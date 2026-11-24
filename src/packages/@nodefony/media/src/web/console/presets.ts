@@ -36,12 +36,14 @@ export interface ICompressorPreset {
  * qui est fort perd jusqu'à 17 dB : 50 dB d'écart en entrée, 30 en sortie.
  */
 export const NIGHT_MODE: Readonly<ICompressorPreset> = Object.freeze({
-  threshold: -32,
-  knee: 18,
-  ratio: 8,
-  attack: 0.004,
-  release: 0.3,
-  trimDb: -9,
+  // Durci après écoute (DT 770 : « […] ») :
+  // le son télé est déjà compressé, il faut un vrai écrasement pour l'entendre.
+  threshold: -42,
+  knee: 6,
+  ratio: 12,
+  attack: 0.002,
+  release: 0.25,
+  trimDb: 0,
 });
 
 export interface IDialoguePreset {
@@ -63,16 +65,17 @@ export interface IDialoguePreset {
  * la tranche est l'identité.
  */
 export const DIALOGUE: Readonly<IDialoguePreset> = Object.freeze({
-  midDb: 2,
-  sideDb: -4,
-  presenceHz: 2800,
-  presenceQ: 0.8,
-  presenceDb: 4,
-  trimDb: -3,
+  // Durci après écoute : +2/−4 dB ne s'entendait pas.
+  midDb: 4,
+  sideDb: -12,
+  presenceHz: 2500,
+  presenceQ: 1,
+  presenceDb: 8,
+  trimDb: -6,
 });
 
 /** Coupe-bas : passe-haut du 2ᵉ ordre (12 dB/octave), Butterworth. */
-export const LOW_CUT = Object.freeze({ hz: 110, q: Math.SQRT1_2 });
+export const LOW_CUT = Object.freeze({ hz: 180, q: Math.SQRT1_2 });
 
 export interface INormalizerPreset {
   targetLufs: number;
