@@ -1,0 +1,34 @@
+/**
+ * Rampes — epic §9 `engine/Ramp.ts`. Tout réglage passe par
+ * `AudioParam.setTargetAtTime` (Web Audio API §1.6.3 : approche exponentielle
+ * de la cible, jamais de discontinuité, donc jamais de clic).
+ */
+import { RAMP_TAU_S } from "../../model/units";
+
+/** Fondu entre deux voies qui n'ont pas le même retard : plus long. */
+export const CROSSFADE_TAU_S = 0.03;
+
+/**
+ * Mène un paramètre vers `target`, en partant de sa valeur de l'instant.
+ *
+ * @param tau - constante de temps, en s : 63 % du chemin en `tau`, −60 dB en ≈ 7 `tau`
+ * @param delay - attente avant de partir, en s (la valeur est tenue jusque-là)
+ */
+export function rampTo(
+  ctx: BaseAudioContext,
+  param: AudioParam,
+  target: number,
+  tau = RAMP_TAU_S,
+  delay = 0,
+): void {
+  const now = ctx.currentTime + delay;
+  // `cancelAndHoldAtTime` fige la valeur en cours ; sans lui (Firefox), on
+  // repart de la valeur lue, ce qui revient au même à l'instant présent.
+  if (typeof param.cancelAndHoldAtTime === "function")
+    param.cancelAndHoldAtTime(now);
+  else {
+    param.cancelScheduledValues(now);
+    param.setValueAtTime(param.value, now);
+  }
+  param.setTargetAtTime(target, now, tau);
+}

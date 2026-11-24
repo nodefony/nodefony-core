@@ -1,0 +1,258 @@
+/**
+ * Intensité perçue (LUFS) — UIT-R BS.1770-4 (filtre K, carré moyen, portes) et
+ * EBU Tech 3341 (fenêtres « momentary » 400 ms et « short-term » 3 s).
+ *
+ * Tout le calcul tient dans UNE fonction close, {@link loudnessKernel} : elle
+ * ne lit rien hors d'elle-même, si bien que son texte (`toString()`) est
+ * envoyé tel quel au fil audio (`AudioWorklet`), et que le MÊME code est
+ * éprouvé ici dans Node. N'y référencer aucun symbole du module.
+ *
+ * Écarts assumés avec la norme :
+ *  - l'intégrée range les blocs de 400 ms dans un histogramme au pas de
+ *    0,1 LU (mémoire bornée pour une TV allumée des heures, comme le mode
+ *    « histogram » de libebur128). Chaque case garde la SOMME de ses
+ *    énergies : la moyenne est exacte, seule la porte relative est arrondie
+ *    à sa case (elle laisse passer des blocs jusqu'à 0,1 LU sous le seuil) ;
+ *  - `maxPeak` est une crête d'ÉCHANTILLON, pas la crête vraie (« true peak »,
+ *    annexe 2 de BS.1770, suréchantillonnage ×4) ;
+ *  - avant 3 s de signal, `shortTerm` porte sur ce qui existe (≥ 400 ms).
+ */
+
+export interface IBiquadCoefficients {
+  b0: number;
+  b1: number;
+  b2: number;
+  a1: number;
+  a2: number;
+}
+
+export interface IKWeighting {
+  /** Étage 1 : plateau des aigus (effet acoustique de la tête). */
+  shelf: IBiquadCoefficients;
+  /** Étage 2 : passe-haut (courbe B révisée, « RLB »). */
+  highpass: IBiquadCoefficients;
+}
+
+export interface ILoudnessMeter {
+  /**
+   * Avale `frames` échantillons de chaque canal (tous de poids 1 : gauche,
+   * droite). `channels` vide = silence.
+   */
+  process(channels: ArrayLike<ArrayLike<number>>, frames: number): void;
+  /** Blocs de 100 ms terminés depuis la remise à zéro (un relevé par bloc). */
+  readonly blocks: number;
+  readonly momentary: number;
+  readonly shortTerm: number;
+  readonly integrated: number;
+  /** Crête d'échantillon depuis la remise à zéro, en dBFS. */
+  readonly maxPeak: number;
+  reset(): void;
+}
+
+export interface ILoudnessKernel {
+  kWeighting(sampleRate: number): IKWeighting;
+  createMeter(sampleRate: number, channelCount: number): ILoudnessMeter;
+}
+
+export function loudnessKernel(): ILoudnessKernel {
+  /** Blocs de 100 ms : pas des portes (recouvrement de 75 % des blocs de 400 ms). */
+  const STEP_S = 0.1;
+  const MOMENTARY_STEPS = 4;
+  const SHORT_STEPS = 30;
+  const ABSOLUTE_GATE = -70;
+  const RELATIVE_GATE = -10;
+  const OFFSET = -0.691;
+  /** Histogramme de l'intégrée : −70 … +5 LUFS, pas de 0,1 LU. */
+  const BIN_PER_LU = 10;
+  const BINS = 750;
+
+  /**
+   * Coefficients du filtre K à une fréquence d'échantillonnage quelconque.
+   * BS.1770 ne les donne qu'à 48 kHz ; ils sont recalculés depuis les
+   * paramètres analogiques (fréquence, gain, Q) qui redonnent, à 48 kHz, les
+   * valeurs de la norme (tableaux 1 et 2).
+   */
+  const kWeighting = (sampleRate: number) => {
+    const f1 = 1681.974450955533;
+    const gain = 3.999843853973347;
+    const q1 = 0.7071752369554196;
+    const k1 = Math.tan((Math.PI * f1) / sampleRate);
+    const vh = Math.pow(10, gain / 20);
+    const vb = Math.pow(vh, 0.4996667741545416);
+    const d1 = 1 + k1 / q1 + k1 * k1;
+    const shelf = {
+      b0: (vh + (vb * k1) / q1 + k1 * k1) / d1,
+      b1: (2 * (k1 * k1 - vh)) / d1,
+      b2: (vh - (vb * k1) / q1 + k1 * k1) / d1,
+      a1: (2 * (k1 * k1 - 1)) / d1,
+      a2: (1 - k1 / q1 + k1 * k1) / d1,
+    };
+    const f2 = 38.13547087602444;
+    const q2 = 0.5003270373238773;
+    const k2 = Math.tan((Math.PI * f2) / sampleRate);
+    const d2 = 1 + k2 / q2 + k2 * k2;
+    // Numérateur [1, −2, 1] non normalisé, comme dans la norme.
+    const highpass = {
+      b0: 1,
+      b1: -2,
+      b2: 1,
+      a1: (2 * (k2 * k2 - 1)) / d2,
+      a2: (1 - k2 / q2 + k2 * k2) / d2,
+    };
+    return { shelf, highpass };
+  };
+
+  const lufs = (meanSquare: number) =>
+    meanSquare > 0 ? OFFSET + 10 * Math.log10(meanSquare) : -Infinity;
+
+  const createMeter = (sampleRate: number, channelCount: number) => {
+    const { shelf, highpass } = kWeighting(sampleRate);
+    const stepFrames = Math.round(sampleRate * STEP_S);
+    // État des deux étages (forme directe II transposée), 4 valeurs par canal.
+    const z = new Float64Array(channelCount * 4);
+    /** Énergie (somme des carrés moyens des canaux) des 30 derniers blocs de 100 ms. */
+    const ring = new Float64Array(SHORT_STEPS);
+    const histogram = new Uint32Array(BINS);
+    /** Somme des énergies rangées dans chaque case : la moyenne reste exacte. */
+    const binEnergy = new Float64Array(BINS);
+
+    let filled = 0; // échantillons dans le bloc en cours
+    let sum = 0; // somme des carrés du bloc en cours, tous canaux
+    let steps = 0; // blocs de 100 ms terminés
+    let head = 0; // prochaine case de l'anneau
+    let peak = 0;
+    let integratedCache = -Infinity;
+    let dirty = false;
+
+    const mean = (count: number) => {
+      const n = Math.min(count, steps, SHORT_STEPS);
+      if (n === 0) return 0;
+      let total = 0;
+      for (let i = 1; i <= n; i++)
+        total += ring[(head - i + SHORT_STEPS) % SHORT_STEPS];
+      return total / n;
+    };
+
+    const closeStep = () => {
+      ring[head] = sum / stepFrames;
+      head = (head + 1) % SHORT_STEPS;
+      steps++;
+      sum = 0;
+      filled = 0;
+      if (steps < MOMENTARY_STEPS) return;
+      // Un bloc de 400 ms toutes les 100 ms : porte absolue, puis histogramme.
+      const block = mean(MOMENTARY_STEPS);
+      const l = lufs(block);
+      if (l <= ABSOLUTE_GATE) return;
+      const bin = Math.min(
+        BINS - 1,
+        Math.floor((l - ABSOLUTE_GATE) * BIN_PER_LU),
+      );
+      histogram[bin]++;
+      binEnergy[bin] += block;
+      dirty = true;
+    };
+
+    const integrate = () => {
+      let count = 0;
+      let total = 0;
+      for (let i = 0; i < BINS; i++) {
+        count += histogram[i];
+        total += binEnergy[i];
+      }
+      if (count === 0) return -Infinity;
+      // Porte relative : 10 LU sous l'intensité des blocs passés par la porte absolue.
+      const gate = lufs(total / count) + RELATIVE_GATE;
+      const from = Math.max(0, Math.floor((gate - ABSOLUTE_GATE) * BIN_PER_LU));
+      count = 0;
+      total = 0;
+      for (let i = from; i < BINS; i++) {
+        count += histogram[i];
+        total += binEnergy[i];
+      }
+      return count === 0 ? -Infinity : lufs(total / count);
+    };
+
+    return {
+      process(channels: ArrayLike<ArrayLike<number>>, frames: number) {
+        const active = Math.min(channels.length, channelCount);
+        let at = 0;
+        while (at < frames) {
+          const run = Math.min(frames - at, stepFrames - filled);
+          for (let c = 0; c < active; c++) {
+            const x = channels[c];
+            const o = c * 4;
+            let s1 = z[o];
+            let s2 = z[o + 1];
+            let s3 = z[o + 2];
+            let s4 = z[o + 3];
+            let acc = 0;
+            for (let i = at; i < at + run; i++) {
+              const v = x[i];
+              const a = v < 0 ? -v : v;
+              if (a > peak) peak = a;
+              const y = shelf.b0 * v + s1;
+              s1 = shelf.b1 * v - shelf.a1 * y + s2;
+              s2 = shelf.b2 * v - shelf.a2 * y;
+              const w = highpass.b0 * y + s3;
+              s3 = highpass.b1 * y - highpass.a1 * w + s4;
+              s4 = highpass.b2 * y - highpass.a2 * w;
+              acc += w * w;
+            }
+            // Un état dénormalisé ralentit le calcul flottant : on le remet à zéro.
+            z[o] = s1 > -1e-30 && s1 < 1e-30 ? 0 : s1;
+            z[o + 1] = s2 > -1e-30 && s2 < 1e-30 ? 0 : s2;
+            z[o + 2] = s3 > -1e-30 && s3 < 1e-30 ? 0 : s3;
+            z[o + 3] = s4 > -1e-30 && s4 < 1e-30 ? 0 : s4;
+            sum += acc;
+          }
+          filled += run;
+          at += run;
+          if (filled >= stepFrames) closeStep();
+        }
+      },
+      get blocks() {
+        return steps;
+      },
+      get momentary() {
+        return steps < MOMENTARY_STEPS
+          ? -Infinity
+          : lufs(mean(MOMENTARY_STEPS));
+      },
+      get shortTerm() {
+        return steps < MOMENTARY_STEPS ? -Infinity : lufs(mean(SHORT_STEPS));
+      },
+      get integrated() {
+        if (dirty) {
+          integratedCache = integrate();
+          dirty = false;
+        }
+        return integratedCache;
+      },
+      get maxPeak() {
+        return peak > 0 ? 20 * Math.log10(peak) : -Infinity;
+      },
+      reset() {
+        z.fill(0);
+        ring.fill(0);
+        histogram.fill(0);
+        binEnergy.fill(0);
+        filled = 0;
+        sum = 0;
+        steps = 0;
+        head = 0;
+        peak = 0;
+        integratedCache = -Infinity;
+        dirty = false;
+      },
+    };
+  };
+
+  return { kWeighting, createMeter };
+}
+
+/** Le calcul, pour le fil principal et pour les tests. */
+export const LOUDNESS: ILoudnessKernel = loudnessKernel();
+
+/** Cible de programme de l'EBU R 128 (et de la délibération CSA 2011-29 pour la TV française). */
+export const TARGET_LUFS = -23;

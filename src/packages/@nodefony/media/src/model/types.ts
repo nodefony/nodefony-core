@@ -1,0 +1,94 @@
+/**
+ * Vocabulaire média partagé — réduction de l'epic nodefony-core#459 §5
+ * (`nodefony/media`). ISOMORPHE : aucun DOM, aucun Web Audio ; ce dossier
+ * s'importe tel quel dans Node (les tests le prouvent).
+ *
+ * Écart de nommage : la règle du dépôt préfixe les interfaces par `I`
+ * (`ILevel` pour le `Level` de l'epic). Les alias (`Gain`, `SourceKind`) gardent
+ * le nom de l'epic.
+ */
+
+/** Nature d'une source : elle décide de ce qu'on a le droit de lui faire (cf `policy.ts`). */
+export type SourceKind = "voice" | "music" | "broadcast";
+
+/** Disposition des canaux : `input` s'observe, `output` se choisit. */
+export type ChannelLayout = "mono" | "stereo" | number;
+
+/** Gain en décibels ; `-Infinity` = coupé. */
+export type Gain = number;
+
+/**
+ * Niveau mesuré, en dBFS : 0 = pleine échelle, `-Infinity` = silence numérique.
+ * `rms` est la valeur efficace BRUTE (un sinus pleine échelle y lit −3,01 dB,
+ * comme l'élément `level` de GStreamer), pas la convention AES17 (+3,01 dB).
+ */
+export interface ILevel {
+  peak: number;
+  rms: number;
+  /** Horodatage de la mesure, en ms (horloge du moteur). */
+  at: number;
+}
+
+export interface IStereoLevel {
+  left: ILevel;
+  right: ILevel;
+}
+
+/**
+ * Intensité perçue, en LUFS (UIT-R BS.1770-4, EBU R 128 / Tech 3341).
+ * HORS epic (§11 exclut les LUFS) : proposé comme extension du modèle.
+ */
+export interface ILoudness {
+  /** Fenêtre glissante de 400 ms. */
+  momentary: number;
+  /** Fenêtre glissante de 3 s. */
+  shortTerm: number;
+  /** Depuis la dernière remise à zéro, avec portes à −70 LUFS puis −10 LU. */
+  integrated: number;
+  /** Crête d'échantillon la plus haute depuis la remise à zéro, en dBFS. */
+  maxPeak: number;
+  at: number;
+}
+
+/**
+ * Une piste proposée. `lang` et `role` ne sont PAS dans l'epic : une piste de
+ * télévision ne se distingue de sa voisine que par eux (cf `tracks.ts`).
+ */
+export interface ITrackDescriptor {
+  id: string;
+  kind: SourceKind;
+  layout: ChannelLayout;
+  label: string;
+  deviceId?: string;
+  programId?: string;
+  /** Code de langue tel que diffusé (ISO 639-2, dont `qaa`…`qtz` d'usage local). */
+  lang?: string;
+  role?: TrackRole;
+}
+
+/** Ce qu'une piste apporte de plus que sa langue. */
+export type TrackRole = "main" | "original" | "description" | "alternate";
+
+/** Une piste finie proposée au public, et ce qui la compose. */
+export interface IProgram {
+  id: string;
+  label: string;
+  tracks: ITrackDescriptor[];
+}
+
+/** Retards, en ms. `null` : le moteur ne le dit pas. */
+export interface ILatencyReport {
+  base: number | null;
+  output: number | null;
+  roundTrip?: number;
+}
+
+/**
+ * État d'une session audio. `interrupted` n'est pas dans la spécification Web
+ * Audio (§1.1 : `suspended`, `running`, `closed`) : il est relayé s'il existe
+ * (Safari), sinon DÉRIVÉ — `suspended` alors qu'un `resume()` vient d'échouer.
+ */
+export type SessionState = "suspended" | "running" | "interrupted" | "closed";
+
+/** Pourquoi les LUFS manquent : `off` = pas demandés, `failed` = mesure refusée. */
+export type LoudnessStatus = "off" | "loading" | "on" | "failed";

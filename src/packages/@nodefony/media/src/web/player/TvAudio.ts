@@ -1,0 +1,267 @@
+/**
+ * Le son du lecteur TV : UN moteur, UNE tranche `music`, trois points de
+ * mesure. C'est la « couche 3 » de l'epic (§6) à l'échelle d'un lecteur : le
+ * composant n'y voit ni bus ni nœud.
+ *
+ * `kind` : la TV est une source **`music`**, pas `broadcast`. Epic §5 :
+ * `music` = « vidéo lue, fichier, instrument » — c'est littéralement un
+ * `<video>` lu par le navigateur — et lui sont appliqués « gain, mute,
+ * vumètre ». `broadcast` (« apport encodé hors navigateur ») interdit « tout
+ * traitement : 0 dB » : ni fader, ni mode nuit, ni mono. Le flux vient bien
+ * d'un diffuseur, mais ici c'est le SPECTATEUR qui règle son écoute, pas une
+ * régie qui doit le transmettre intact.
+ */
+import type { BandResolution, IBandLayout } from "../../model/bands";
+import { fireMedia } from "../../model/events";
+import type { IMediaBus } from "../../model/events";
+import type {
+  ILoudness,
+  IStereoLevel,
+  LoudnessStatus,
+} from "../../model/types";
+import { createChannelStrip } from "../console/ChannelStrip";
+import type { IChannelStrip } from "../console/ChannelStrip";
+import {
+  NEUTRAL_SETTINGS,
+  clampGainDb,
+  normalizerGain,
+} from "../console/presets";
+import type { IStripSettings } from "../console/presets";
+import { createAudioEngine } from "../engine/AudioEngine";
+import type { IAudioEngine, MediaTransport } from "../engine/AudioEngine";
+import type { IAudioSessionOptions } from "../engine/AudioSession";
+import { createLevelTap } from "../engine/taps/LevelTap";
+import type { ILevelTap } from "../engine/taps/LevelTap";
+import { createLoudnessTap } from "../engine/taps/LoudnessTap";
+import type { ILoudnessTap } from "../engine/taps/LoudnessTap";
+import { createSpectrumTap } from "../engine/taps/SpectrumTap";
+import type { ISpectrumTap } from "../engine/taps/SpectrumTap";
+
+/** Où mesurer : avant tout traitement, ou après le fader (ce qu'on entend). */
+export type TapPoint = "input" | "output";
+
+export interface IMeterOptions {
+  /** Fenêtre du vumètre, en échantillons (≥ l'intervalle entre deux lectures). */
+  levelFft: number;
+  spectrumFft: number;
+  resolution: BandResolution;
+}
+
+export interface ITvAudio {
+  readonly engine: IAudioEngine;
+  readonly settings: Readonly<IStripSettings>;
+  /** Le son d'un élément traverse la tranche. */
+  readonly active: boolean;
+  /** Branche le `<video>` (source `music`). Lève `MediaRouteError` (cf le moteur). */
+  attach(video: HTMLMediaElement, transport: MediaTransport): void;
+  detach(): void;
+  release(): Promise<void>;
+  close(): Promise<void>;
+  /** Applique des réglages (retenus même si rien n'est encore branché). */
+  apply(settings: IStripSettings): void;
+  // ── Mesures ──
+  /** Pose (ou repose) les points de mesure du vumètre et du spectre. */
+  openMeters(options: IMeterOptions): void;
+  /** Retire vumètre et spectre : le son n'a jamais été touché, plus rien ne mesure. */
+  closeMeters(): void;
+  /** Bandes du spectre en cours, ou `null` si les mesures sont fermées. */
+  readonly bands: IBandLayout | null;
+  /** Niveaux G/D de la SORTIE dans `out` ; `false` si rien à mesurer. */
+  levels(out: IStereoLevel): boolean;
+  /** Spectre de la SORTIE dans `out` (dBFS efficaces par bande) ; `false` si rien à mesurer. */
+  spectrum(out: Float32Array): boolean;
+  /** Demande l'affichage des LUFS (panneau ouvert). La normalisation les demande d'elle-même. */
+  watchLoudness(on: boolean): void;
+  readonly loudnessStatus: LoudnessStatus;
+  /** Dernier relevé LUFS de l'ENTRÉE (objet réutilisé), ou `null`. */
+  readonly loudness: ILoudness | null;
+  /** Nouvelle chaîne : l'intensité intégrée repart de zéro. */
+  newProgram(): void;
+  /** Correction d'intensité en place, en dB. */
+  readonly normalizationDb: number;
+  /** Réduction du compresseur à cet instant, en dB (≤ 0). */
+  reduction(): number;
+}
+
+/**
+ * @param bus - le centre de notification du service média : y partent
+ *   `onSessionState`, `onSource`, `onLoudnessStatus`, `onLoudness`, `onNormalization`.
+ */
+export function createTvAudio(
+  bus: IMediaBus,
+  options: IAudioSessionOptions = {},
+): ITvAudio {
+  const engine = createAudioEngine(bus, options);
+  const wanted: IStripSettings = { ...NEUTRAL_SETTINGS };
+  let strip: IChannelStrip | null = null;
+  let levelTap: ILevelTap | null = null;
+  let spectrumTap: ISpectrumTap | null = null;
+  let loudnessTap: ILoudnessTap | null = null;
+  let loudnessStatus: LoudnessStatus = "off";
+  let watching = false;
+  let wasActive = false;
+  const isActive = () => engine.attached !== null && strip !== null;
+  const changed = () => {
+    const now = isActive();
+    if (now === wasActive) return;
+    wasActive = now;
+    fireMedia(bus, "onSource", now);
+  };
+  const setStatus = (status: LoudnessStatus) => {
+    if (status === loudnessStatus) return;
+    loudnessStatus = status;
+    fireMedia(bus, "onLoudnessStatus", status);
+  };
+
+  const ensureStrip = (ctx: AudioContext): IChannelStrip => {
+    if (strip === null) {
+      strip = createChannelStrip(ctx, "music");
+      strip.output.connect(ctx.destination);
+    }
+    return strip;
+  };
+
+  const normalize = (reading: ILoudness, blocks: number) => {
+    fireMedia(bus, "onLoudness", reading, blocks);
+    if (strip === null || !wanted.normalize) return;
+    const next = normalizerGain(reading, blocks, strip.trimDb);
+    if (next === strip.trimDb) return;
+    strip.trim(next);
+    fireMedia(bus, "onNormalization", next);
+  };
+
+  /** Le worklet tourne si quelqu'un regarde les LUFS ou si la normalisation s'en sert. */
+  const syncLoudness = () => {
+    const ctx = engine.session.context;
+    const need =
+      (watching || wanted.normalize) &&
+      strip !== null &&
+      engine.attached !== null;
+    if (!need) {
+      loudnessTap?.remove();
+      loudnessTap = null;
+      if (loudnessStatus !== "failed") setStatus("off");
+      return;
+    }
+    if (ctx === null || strip === null) return;
+    if (loudnessTap !== null || loudnessStatus === "loading") return;
+    if (loudnessStatus === "failed") return;
+    setStatus("loading");
+    const from = strip.input;
+    void (async () => {
+      try {
+        const tap = await createLoudnessTap(ctx, from);
+        loudnessTap = tap;
+        tap.onReading = normalize;
+        setStatus("on");
+        // La demande a pu tomber pendant le chargement du module.
+        syncLoudness();
+      } catch {
+        setStatus("failed");
+      }
+    })();
+  };
+
+  const closeMeters = () => {
+    levelTap?.remove();
+    spectrumTap?.remove();
+    levelTap = null;
+    spectrumTap = null;
+  };
+
+  return {
+    engine,
+    get settings() {
+      return wanted;
+    },
+    get active() {
+      return isActive();
+    },
+    attach(video, transport) {
+      const source = { kind: "music", transport } as const;
+      const refusal = engine.refusal(video, source);
+      const ctx = engine.session.context;
+      if (refusal !== null || ctx === null)
+        throw refusal ?? new Error("contexte audio absent");
+      const s = ensureStrip(ctx);
+      engine.attach(video, source, s.input);
+      s.apply(wanted);
+      syncLoudness();
+      changed();
+    },
+    detach() {
+      closeMeters();
+      engine.detach();
+      syncLoudness();
+      changed();
+    },
+    async release() {
+      closeMeters();
+      loudnessTap?.remove();
+      loudnessTap = null;
+      if (loudnessStatus !== "failed") setStatus("off");
+      await engine.release();
+      changed();
+    },
+    async close() {
+      closeMeters();
+      loudnessTap = null;
+      strip = null;
+      await engine.close();
+      changed();
+    },
+    apply(settings) {
+      wanted.dialogue = settings.dialogue;
+      wanted.night = settings.night;
+      wanted.lowCut = settings.lowCut;
+      wanted.mono = settings.mono;
+      wanted.normalize = settings.normalize;
+      wanted.gainDb = clampGainDb(settings.gainDb);
+      strip?.apply(wanted);
+      syncLoudness();
+    },
+    openMeters(o) {
+      const ctx = engine.session.context;
+      if (ctx === null || strip === null) return;
+      closeMeters();
+      levelTap = createLevelTap(ctx, strip.output, o.levelFft);
+      spectrumTap = createSpectrumTap(ctx, strip.output, {
+        resolution: o.resolution,
+        fftSize: o.spectrumFft,
+      });
+    },
+    closeMeters,
+    get bands() {
+      return spectrumTap === null ? null : spectrumTap.layout;
+    },
+    levels(out) {
+      if (levelTap === null || engine.attached === null) return false;
+      levelTap.read(out);
+      return true;
+    },
+    spectrum(out) {
+      if (spectrumTap === null || engine.attached === null) return false;
+      spectrumTap.read(out);
+      return true;
+    },
+    watchLoudness(on) {
+      watching = on;
+      syncLoudness();
+    },
+    get loudnessStatus() {
+      return loudnessStatus;
+    },
+    get loudness() {
+      return loudnessTap === null ? null : loudnessTap.reading;
+    },
+    newProgram() {
+      loudnessTap?.reset();
+    },
+    get normalizationDb() {
+      return strip === null ? 0 : strip.trimDb;
+    },
+    reduction() {
+      return strip === null ? 0 : strip.reduction();
+    },
+  };
+}

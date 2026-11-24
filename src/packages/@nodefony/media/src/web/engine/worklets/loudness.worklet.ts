@@ -1,0 +1,84 @@
+/**
+ * Processeur d'intensité (LUFS) du fil audio — epic §9 `worklets/`.
+ *
+ * Il n'y a PAS de fichier servi à part : le module est fabriqué à partir du
+ * texte de deux fonctions closes ({@link loudnessKernel} et
+ * {@link loudnessWorkletMain}) et chargé par une adresse `blob:` (la CSP de
+ * l'application le permet, constaté). Aucune des deux ne doit référencer un
+ * symbole de module : seul leur texte voyage.
+ */
+import { loudnessKernel } from "../../../model/loudness";
+import type { ILoudnessKernel, ILoudnessMeter } from "../../../model/loudness";
+
+export const LOUDNESS_PROCESSOR = "nodefony-loudness";
+
+/** Relevé envoyé au fil principal, un par bloc de 100 ms. */
+export interface ILoudnessMessage {
+  m: number;
+  s: number;
+  i: number;
+  p: number;
+  n: number;
+}
+
+interface IWorkletProcessor {
+  readonly port: MessagePort;
+}
+
+/** Ce que le processeur lit de l'`AudioWorkletGlobalScope` (Web Audio API §1.32.2). */
+export interface IWorkletScope {
+  readonly sampleRate: number;
+  AudioWorkletProcessor: new () => IWorkletProcessor;
+  registerProcessor(name: string, processor: new () => IWorkletProcessor): void;
+}
+
+export function loudnessWorkletMain(
+  scope: IWorkletScope,
+  kernel: ILoudnessKernel,
+  name: string,
+): void {
+  class LoudnessProcessor extends scope.AudioWorkletProcessor {
+    meter: ILoudnessMeter;
+    sent: number;
+    constructor() {
+      super();
+      this.meter = kernel.createMeter(scope.sampleRate, 2);
+      this.sent = 0;
+      // `onmessage` démarre le port de lui-même ; `addEventListener` exigerait `start()`.
+      // oxlint-disable-next-line unicorn/prefer-add-event-listener
+      this.port.onmessage = (e: MessageEvent<unknown>) => {
+        if (e.data === "reset") {
+          this.meter.reset();
+          this.sent = 0;
+        }
+      };
+    }
+    process(inputs: Float32Array[][]): boolean {
+      // Entrée débranchée : aucun canal. Le temps passe quand même (silence).
+      const channels = inputs.length > 0 ? inputs[0] : [];
+      const frames = channels.length > 0 ? channels[0].length : 128;
+      this.meter.process(channels, frames);
+      const n = this.meter.blocks;
+      if (n !== this.sent) {
+        this.sent = n;
+        const message = {
+          m: this.meter.momentary,
+          s: this.meter.shortTerm,
+          i: this.meter.integrated,
+          p: this.meter.maxPeak,
+          n,
+        };
+        // Un `MessagePort` n'a pas d'origine cible (ce n'est pas `window.postMessage`).
+        // oxlint-disable-next-line unicorn/require-post-message-target-origin
+        this.port.postMessage(message);
+      }
+      return true;
+    }
+  }
+  scope.registerProcessor(name, LoudnessProcessor);
+}
+
+/** Le texte du module à charger par `audioWorklet.addModule()`. */
+export function loudnessWorkletSource(): string {
+  return `(${loudnessWorkletMain.toString()})(globalThis, (${loudnessKernel.toString()})(), ${JSON.stringify(LOUDNESS_PROCESSOR)});`;
+}
