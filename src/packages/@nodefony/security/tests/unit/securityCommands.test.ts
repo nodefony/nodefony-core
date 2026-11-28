@@ -466,3 +466,63 @@ describe("security:mcp:token --ttl — une durée qui s'écrit, et qui se borne"
     }
   });
 });
+
+describe("security:user:list en direct — la base que le SERVEUR a ouverte (#538)", () => {
+  const avecComptes = (vus: unknown[] = []) =>
+    commandeAvecKernel(SecurityUserList, {
+      users: {
+        listPage: async (filtre: unknown) => {
+          vus.push(filtre);
+          return { items: [utilisateurAvecCredential], hasNext: true };
+        },
+      },
+    });
+
+  it("un producteur : la CLI écrit exactement la part que l'invite reçoit — secrets compris absents", async () => {
+    const cmd = avecComptes();
+    for (const json of [false, true]) {
+      let ecrit = "";
+      const espion = vi
+        .spyOn(process.stdout, "write")
+        .mockImplementation((chunk: unknown) => {
+          ecrit += String(chunk);
+          return true;
+        });
+      try {
+        await cmd.generate(json ? { json } : {});
+      } finally {
+        espion.mockRestore();
+      }
+      const direct = await cmd.readState(json ? ["--json"] : []);
+      expect(direct?.parts).toEqual([
+        json ? { text: ecrit, mediaType: "application/json" } : { text: ecrit },
+      ]);
+      const texte = JSON.stringify(direct);
+      expect(texte).toContain("cci");
+      expect(texte).not.toContain("HACHAGE-SECRET-A-NE-PAS-FUIR");
+      expect(texte).not.toContain("gho_JETON_SECRET");
+    }
+  });
+
+  it("les filtres passent tels quels ; option inconnue, argument ou service absent : sous-processus", async () => {
+    const vus: unknown[] = [];
+    const cmd = avecComptes(vus);
+    await cmd.readState(["-r", "ROLE_ADMIN", "--query", "cc", "-l", "5"]);
+    expect(vus).toEqual([{ limit: 5, q: "cc", role: "ROLE_ADMIN" }]);
+    expect(await cmd.readState(["--nope"])).toBeNull();
+    expect(await cmd.readState(["cci"])).toBeNull();
+    expect(
+      await commandeAvecKernel(SecurityUserList, {}).readState([]),
+    ).toBeNull();
+  });
+
+  it("readState ne touche ni la sortie standard ni le code de sortie", async () => {
+    const stdout = vi.spyOn(process.stdout, "write");
+    const code = process.exitCode;
+    await avecComptes().readState([]);
+    await commandeAvecKernel(SecurityUserList, {}).readState([]);
+    expect(stdout).not.toHaveBeenCalled();
+    expect(process.exitCode).toBe(code);
+    stdout.mockRestore();
+  });
+});
