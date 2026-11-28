@@ -281,6 +281,10 @@ describe("signaux d'arrêt du superviseur — processus réel", () => {
       );
       await waitFile(`${marker}.ready`);
       run.child.kill("SIGINT");
+      // La fenêtre court depuis que l'enfant a TRAITÉ le premier signal, pas
+      // depuis l'envoi : sous charge, l'écart dépassait la marge et le second
+      // tombait dans la fenêtre (rouge vu en suite complète). On part du fait.
+      await waitFile(`${marker}.stopping`);
       await new Promise((r) => setTimeout(r, DUPLICATE_SIGNAL_WINDOW_MS + 200));
       run.child.kill("SIGINT");
       const { code } = await run.ended;
