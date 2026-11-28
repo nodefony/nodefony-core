@@ -17,7 +17,12 @@ import Builder from "./Builder";
 import { extend } from "../Tools";
 import type { KernelEventKey, RunLifetime } from "../types/ICommand";
 import type { IRunProfile } from "../kernel/runProfile";
-import type { ICommandResult, IReadStateContext } from "./readState";
+import type {
+  ICommandResult,
+  ICompleteContext,
+  ICompletionItem,
+  IReadStateContext,
+} from "./readState";
 import { tagCommandAction } from "../kernel/lifecycleTags";
 import { usageHint } from "../cli/usageHint";
 import {
@@ -329,6 +334,30 @@ class Command extends Service {
     args: readonly string[],
     ctx: IReadStateContext,
   ): Promise<ICommandResult | null>;
+
+  /**
+   * Propose les mots qui peuvent suivre — Tab dans l'invite du superviseur,
+   * servi par le serveur vivant (`command.complete`, forme LSP). Ce que le
+   * manifeste ne connaît pas : les VALEURS que seule l'application qui tourne
+   * sait nommer (`env NF_<Tab>` → les variables qu'elle déclare et lit).
+   * FACULTATIVE : absente, Tab ne propose que le manifeste — options et
+   * sous-commandes.
+   *
+   * Même contrat que {@link Command.readState} : lecture seule, et elle rend
+   * la main vite — Tab doit rester imperceptible, l'invite n'attend pas plus
+   * d'une seconde. Un `detail` ne porte jamais une valeur : la bande
+   * s'affiche à l'écran.
+   *
+   * @param args - les mots après le nom de la commande, le dernier étant le
+   *   mot en cours (vide après un blanc) : `["--json", "NF_"]`.
+   * @param ctx - l'abandon.
+   * @returns les propositions qui prolongent le dernier mot, ou `null` : rien
+   *   à proposer ici (le manifeste suffit).
+   */
+  public complete?(
+    args: readonly string[],
+    ctx: ICompleteContext,
+  ): Promise<readonly ICompletionItem[] | null>;
   public currentCommand?: Cmd | undefined;
   private eventsRegistered: boolean = false;
   /**

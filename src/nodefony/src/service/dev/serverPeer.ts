@@ -10,11 +10,16 @@
  */
 import { JsonRpcPeer } from "../../realtime/JsonRpcPeer";
 import {
+  boundCompletionItems,
   DEV_READY,
   LIVE_COMMAND_TIMEOUT_MS,
+  LIVE_COMPLETE_TIMEOUT_MS,
+  NOT_LIVE,
   sendRpcToServer,
+  type CommandCompleteResult,
   type CommandExecuteResult,
   type DevActions,
+  type ICommandCompleteParams,
   type ICommandExecuteParams,
   type IServerChannel,
 } from "./devChannel";
@@ -26,7 +31,7 @@ export interface IServerPeerChild extends IServerChannel {
 
 /**
  * Le pair du superviseur vers un serveur enfant : `ready` dès `dev.ready`,
- * `execute` pour une commande en direct.
+ * `execute` pour une commande en direct, `complete` pour Tab.
  *
  * Verrouillé par `tests/devLiveChannel.test.ts`.
  */
@@ -103,6 +108,35 @@ export class ServerPeer {
         ? LIVE_COMMAND_TIMEOUT_MS
         : { timeoutMs: LIVE_COMMAND_TIMEOUT_MS, signal },
     );
+  }
+
+  /**
+   * Demande au serveur ce que Tab peut proposer, sous
+   * {@link LIVE_COMPLETE_TIMEOUT_MS} : Tab doit rester imperceptible. Les
+   * propositions reçues sont rebornées — elles viennent du fil.
+   *
+   * @param params - la commande et ses mots, le dernier en cours.
+   * @param signal - l'abandon (la saisie a changé).
+   * @returns les propositions ; `{ live: false }` : le manifeste suffit.
+   * @throws Quand le serveur répond une erreur, ne répond pas à temps, ou
+   *   disparaît — l'invite se contente alors du manifeste.
+   */
+  async complete(
+    params: ICommandCompleteParams,
+    signal?: AbortSignal,
+  ): Promise<CommandCompleteResult> {
+    if (this.#disposed) throw new Error("server exited");
+    const result = await this.#peer.requestAs<DevActions, "command.complete">(
+      "command.complete",
+      params,
+      signal === undefined
+        ? LIVE_COMPLETE_TIMEOUT_MS
+        : { timeoutMs: LIVE_COMPLETE_TIMEOUT_MS, signal },
+    );
+    // Une réponse du fil : seul `live: true` porte des propositions.
+    return result.live
+      ? { live: true, items: boundCompletionItems(result.items) }
+      : NOT_LIVE;
   }
 
   /** Ferme le pair : les requêtes en vol sont rejetées dans l'instant. Idempotent. */

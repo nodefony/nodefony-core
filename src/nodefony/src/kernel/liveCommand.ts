@@ -2,21 +2,22 @@
  * L'exécuteur de `command.execute` dans le serveur vivant (ADR-0013 §6,
  * amendement #538 lot 3) : il retrouve la commande par son nom et appelle son
  * `readState()` — jamais `generate()`, qui terminerait le serveur, écraserait
- * `kernel.command` et écrirait sur sa sortie standard.
+ * `kernel.command` et écrirait sur sa sortie standard. Il porte aussi Tab
+ * (`command.complete`), servi par `complete()`.
  */
 import type Command from "../command/Command";
 import type { IReadStateContext } from "../command/readState";
-import { NOT_LIVE } from "../service/dev/devChannel";
+import { NOT_LIVE, type CommandExecuteResult } from "../service/dev/devChannel";
 import type { IRpcCall } from "../realtime/JsonRpcPeer";
 import type { LiveCommandExecutor } from "./supervisorLink";
 
 /**
  * Ce que l'exécuteur touche du CLI — `CliKernel.findCommand` le satisfait :
  * intégrées ET commandes de module, que `Cli.getCommand` ne voit pas. D'une
- * commande, il ne lit que `readState`.
+ * commande, il ne lit que `readState` et `complete`.
  */
 export interface ICommandLookup {
-  findCommand(name: string): Pick<Command, "readState"> | null;
+  findCommand(name: string): Pick<Command, "readState" | "complete"> | null;
 }
 
 /** Le contexte d'un `readState()` servi par un appel du pair. */
@@ -47,7 +48,9 @@ class CallReadStateContext implements IReadStateContext {
 export function liveCommandExecutor(
   cli: ICommandLookup | null,
 ): LiveCommandExecutor {
-  return async (params, call) => {
+  const execute = async (
+    ...[params, call]: Parameters<LiveCommandExecutor>
+  ): Promise<CommandExecuteResult> => {
     const command = cli?.findCommand(params.command);
     if (command?.readState === undefined) return NOT_LIVE;
     const result = await command.readState(
@@ -58,4 +61,14 @@ export function liveCommandExecutor(
       ? NOT_LIVE
       : { live: true, code: result.code, parts: result.parts };
   };
+  const complete: NonNullable<LiveCommandExecutor["complete"]> = async (
+    params,
+    call,
+  ) => {
+    const command = cli?.findCommand(params.command);
+    if (command?.complete === undefined) return NOT_LIVE;
+    const items = await command.complete(params.arguments, call);
+    return items === null ? NOT_LIVE : { live: true, items };
+  };
+  return Object.assign(execute, { complete });
 }

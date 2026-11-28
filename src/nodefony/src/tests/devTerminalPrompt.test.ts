@@ -872,6 +872,32 @@ describe("plein écran — Tab et Ctrl+R (#538, D11, D12)", () => {
     terminal.close();
   });
 
+  it("Tab : une réponse tardive porte son détail (« posée ») jusqu'à la bande", async () => {
+    const probe: IPromptAction = {
+      id: "probe",
+      matches: (input) => input.startsWith("/probe"),
+      complete: async (prefix) =>
+        prefix === "/probe "
+          ? [
+              { text: "/probe NF_A", detail: "posée" },
+              { text: "/probe NF_BB", detail: "absente — requise" },
+            ]
+          : [],
+      run: async () => 0,
+    };
+    const { written, input, terminal } = prompted(false, 120, 30, false, [
+      probe,
+    ]);
+    input.type("/probe ");
+    input.type(TAB);
+    await new Promise((resolve) => setImmediate(resolve));
+    await nextFrame();
+    const lines = await screen(written, 120, 30);
+    expect(lines).to.include("▸ NF_A   posée");
+    expect(lines).to.include("  NF_BB  absente — requise");
+    terminal.close();
+  });
+
   it("mot en cours VIDE : Tab montre les propositions, n'en écrit aucune ; la frappe qui n'en laisse plus aucune la ferme", async () => {
     const { written, input, terminal } = prompted(false, 120, 30, true);
     input.type("/nodefony build ");

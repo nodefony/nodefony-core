@@ -17,7 +17,11 @@ import Command from "../command/Command";
 import { createTestModule } from "../testing";
 import type { ICommandResult } from "../command/readState";
 import { liveCommandExecutor } from "../kernel/liveCommand";
-import { buildProjectEnvReport, readEnvState } from "../cli/env";
+import {
+  buildProjectEnvReport,
+  completeEnvState,
+  readEnvState,
+} from "../cli/env";
 import { DEV_CHILD_ENV, NOT_LIVE } from "../service/dev/devChannel";
 import type { IRpcCall, IRpcProgressUpdate } from "../realtime/JsonRpcPeer";
 import type { IReadStateContext } from "../command/readState";
@@ -122,6 +126,44 @@ describe("exécuteur de command.execute — le serveur vivant appelle readState(
       ),
       { live: true, code: 0, parts: [{ text: "3 articles\n" }] },
     );
+  });
+
+  it("Tab : complete() de la commande sert command.complete ; absente ou null → live: false", async () => {
+    const { call } = fakeCall();
+    const seen: (readonly string[])[] = [];
+    const execute = liveCommandExecutor({
+      findCommand: (name) =>
+        name === "env"
+          ? {
+              complete: async (args) => {
+                seen.push(args);
+                return args.at(-1) === "NF_"
+                  ? [{ label: "NF_A", detail: "posée" }]
+                  : null;
+              },
+            }
+          : name === "bare"
+            ? {}
+            : null,
+    });
+    assert.ok(execute.complete !== undefined);
+    assert.deepEqual(
+      await execute.complete({ command: "env", arguments: ["NF_"] }, call),
+      { live: true, items: [{ label: "NF_A", detail: "posée" }] },
+    );
+    assert.deepEqual(
+      await execute.complete({ command: "env", arguments: ["--js"] }, call),
+      NOT_LIVE,
+    );
+    assert.deepEqual(
+      await execute.complete({ command: "bare", arguments: [""] }, call),
+      NOT_LIVE,
+    );
+    assert.deepEqual(
+      await execute.complete({ command: "nope", arguments: [""] }, call),
+      NOT_LIVE,
+    );
+    assert.deepEqual(seen, [["NF_"], ["--js"]]);
   });
 
   it("les intégrées qui se servent en direct ne sont jamais de cycle de vie", () => {
@@ -232,5 +274,45 @@ describe("nodefony env en direct — ce que le SERVEUR a lu, pas le disque", () 
     assert.ok(text?.parts[0] !== undefined && "text" in text.parts[0]);
     assert.ok(!("mediaType" in text.parts[0]));
     assert.equal(await env.readState(["--example"], ctx), null);
+  });
+
+  it("Tab après env : les noms que le SERVEUR voit, posée ou absente — jamais la valeur", async () => {
+    vi.spyOn(process, "cwd").mockReturnValue(dir);
+    // Ce que le superviseur pose au SEUL serveur : Tab le propose.
+    process.env[DEV_CHILD_ENV] = "1";
+    const cli = new CliKernel("development");
+    cli.registerBuiltinCommands();
+    const env = cli.getCommand("env");
+    assert.ok(env?.complete !== undefined);
+    const signal = new AbortController().signal;
+    const items = await env.complete([DEV_CHILD_ENV.slice(0, -2)], { signal });
+    assert.deepEqual(
+      items?.find((i) => i.label === DEV_CHILD_ENV),
+      { label: DEV_CHILD_ENV, detail: "posée · framework" },
+    );
+    // Le disque n'est pas le serveur : le `.env` qu'il n'a pas lu ne se propose pas.
+    const all = await env.complete([""], { signal });
+    assert.ok(all !== null);
+    assert.ok(!all.some((i) => i.label === "NF_LIVE_DISK_ONLY"));
+    // Jamais la valeur — éprouvé sur un environnement qui porte un secret.
+    const secret = "valeur-qui-ne-doit-jamais-sortir";
+    const injected = await completeEnvState([""], { NF_TAB_PROBE: secret });
+    assert.deepEqual(
+      injected?.find((i) => i.label === "NF_TAB_PROBE"),
+      { label: "NF_TAB_PROBE", detail: "posée · non déclarée" },
+    );
+    assert.ok(!JSON.stringify(injected).includes(secret));
+    // Option, valeur d'option, --example : le manifeste suffit.
+    assert.equal(await env.complete(["--js"], { signal }), null);
+    assert.equal(await env.complete(["--env", ""], { signal }), null);
+    assert.equal(await env.complete(["--example", ""], { signal }), null);
+    // Un nom déjà tapé : env n'en prend qu'un.
+    assert.deepEqual(await env.complete(["NF_X", ""], { signal }), []);
+    // `env <nom>` en direct : la variable que le serveur voit ; un nom que
+    // rien ne porte sort en 1, comme `printenv`.
+    const one = await readEnvState([DEV_CHILD_ENV], 80);
+    assert.equal(one?.code, 0);
+    assert.ok(one.text.includes(DEV_CHILD_ENV));
+    assert.equal((await readEnvState(["NF_TAB_NOPE"], 80))?.code, 1);
   });
 });

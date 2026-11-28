@@ -3,11 +3,14 @@ import { afterEach, beforeEach, describe, it, vi } from "vitest";
 import {
   DEV_CHANNEL,
   DEV_CHILD_ENV,
+  boundCompletionItems,
+  isCommandCompleteParams,
   isCommandExecuteParams,
   isDevChannelMessage,
   LIVE_COMMAND_TIMEOUT_MS,
   LIVE_RESULT_TOO_LARGE,
   MAX_LIVE_REQUEST_BYTES,
+  MAX_COMPLETION_ITEMS,
   MAX_LIVE_RESULT_BYTES,
   NOT_LIVE,
   sendRpcToServer,
@@ -291,5 +294,114 @@ describe("voie en direct — serveur ⇄ superviseur", () => {
     routeServerMessages({ ...routes, isCurrent: () => true })(message);
     routeServerMessages({ ...routes, isCurrent: () => false })(message);
     assert.strictEqual(frames.length, 1);
+  });
+});
+
+describe("Tab en direct — command.complete (#538)", () => {
+  const COMPLETE = { command: "env", arguments: ["NF_"] } as const;
+
+  it("la commande propose, le superviseur reçoit des propositions bornées", async () => {
+    const seen: unknown[] = [];
+    const execute = Object.assign(() => NOT_LIVE, {
+      complete: async (params: unknown) => {
+        seen.push(params);
+        return {
+          live: true as const,
+          items: [
+            { label: "NF_A", detail: "posée" },
+            { label: "deux mots" }, // un blanc casserait la ligne : écarté
+            { label: "" },
+            { label: "NF_B", detail: "x".repeat(500) },
+          ],
+        };
+      },
+    });
+    const { peer } = wire(execute);
+    await until(() => peer.ready);
+    const result = await peer.complete(COMPLETE);
+    assert.deepStrictEqual(seen, [COMPLETE]);
+    assert.ok(result.live);
+    assert.deepStrictEqual(
+      result.items.map((i) => i.label),
+      ["NF_A", "NF_B"],
+    );
+    assert.strictEqual(result.items[1]?.detail?.length, 80);
+  });
+
+  it("un exécuteur sans complete : la méthode n'est pas servie, Tab se rabat sur le manifeste", async () => {
+    const { peer } = wire(() => NOT_LIVE);
+    await until(() => peer.ready);
+    await assert.rejects(peer.complete(COMPLETE), {
+      code: JsonRpcError.METHOD_NOT_FOUND,
+    });
+  });
+
+  it("paramètres vérifiés : sans mot en cours, ou nom vide, refusés en -32602", async () => {
+    let calls = 0;
+    const execute = Object.assign(() => NOT_LIVE, {
+      complete: async () => {
+        calls++;
+        return NOT_LIVE;
+      },
+    });
+    const { peer } = wire(execute);
+    await until(() => peer.ready);
+    await assert.rejects(peer.complete({ command: "env", arguments: [] }), {
+      code: JsonRpcError.INVALID_PARAMS,
+    });
+    await assert.rejects(peer.complete({ command: "", arguments: [""] }), {
+      code: JsonRpcError.INVALID_PARAMS,
+    });
+    assert.strictEqual(calls, 0);
+    assert.strictEqual(isCommandCompleteParams(COMPLETE), true);
+  });
+
+  it("le superviseur reborne ce qu'il reçoit : un pair qui déverse ne passe pas", async () => {
+    // Un serveur forgé : il répond à la requête par mille propositions, dont
+    // une à blanc — la borne du VRAI serveur ne protège pas d'un autre.
+    const frames: object[] = [];
+    const child = {
+      connected: true,
+      send: (
+        message: DevChannelMessage,
+        callback: (e: Error | null) => void,
+      ) => {
+        if (message.type === "rpc") frames.push(message.frame);
+        callback(null);
+        return true;
+      },
+      once: () => child,
+    };
+    const peer = new ServerPeer(child, () => {});
+    const pending = peer.complete(COMPLETE);
+    const request = frames.find(
+      (frame) => "method" in frame && frame.method === "command.complete",
+    );
+    assert.ok(request !== undefined && "id" in request);
+    peer.receive({
+      jsonrpc: "2.0",
+      id: request.id,
+      result: {
+        live: true,
+        items: [
+          { label: "a b" },
+          ...Array.from({ length: 1_000 }, (_, i) => ({ label: `NF_${i}` })),
+        ],
+      },
+    });
+    const result = await pending;
+    assert.ok(result.live);
+    assert.strictEqual(result.items.length, MAX_COMPLETION_ITEMS);
+    assert.strictEqual(result.items[0]?.label, "NF_0");
+  });
+
+  it("au plus MAX_COMPLETION_ITEMS propositions, dans leur ordre", () => {
+    const many = Array.from({ length: 1_000 }, (_, i) => ({
+      label: `NF_${i}`,
+    }));
+    const bounded = boundCompletionItems(many);
+    assert.strictEqual(bounded.length, MAX_COMPLETION_ITEMS);
+    assert.strictEqual(bounded[0]?.label, "NF_0");
+    assert.deepStrictEqual(boundCompletionItems("pas un tableau"), []);
   });
 });
