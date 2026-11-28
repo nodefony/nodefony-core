@@ -63,14 +63,12 @@ import { childExecArgv } from "./detachedStart";
 import { refreshProjectSymbols } from "../../cli/symbolsGenerate";
 import {
   clearRuntimeState,
-  defaultDevPorts,
   devSupervisorPidFile,
   discoverDevProcesses,
   findRuntimeConflict,
   readSupervisorSuspension,
   missingWorkspaceDists,
   probePorts,
-  isPortListening,
   readRuntimeState,
   readyAnnouncement,
   readCwdsOf,
@@ -82,7 +80,6 @@ import {
   spawnsAsGroupLeader,
   waitGroupDead,
   terminateDevProcesses,
-  waitPortsFree,
   onProcessEnded,
 } from "./devProcess";
 import { installShutdownSignals } from "./shutdownSignals";
@@ -147,6 +144,7 @@ import {
   type IRunCapturedOptions,
 } from "./capturedCommand";
 import { crashVerdict } from "./crashVerdict";
+import { ServerPortWatch } from "./serverPorts";
 
 // Les règles du watch vivent dans `devWatch.ts` ; le superviseur les ré-exporte
 // pour que chaque consommateur garde son import. Importées puis exportées (et non
@@ -243,8 +241,6 @@ const SUSPENSION_RECHECK_MS = 1000;
 
 /** Pause avant un redémarrage après crash rapide (laisse les ports se libérer). */
 const RETRY_DELAY_MS = 1200;
-/** Délai max d'attente de libération des ports avant un restart. */
-const PORTS_FREE_TIMEOUT_MS = 5000;
 /**
  * Délai max d'attente de l'écoute des ports après un (re)spawn avant de signaler
  * un boot qui ne vient pas. Le boot dev peut être lent (Vite + modules) → marge
@@ -357,48 +353,12 @@ export class DevSupervisor {
    * superviseur annonce lui-même qu'il est prêt.
    */
   readonly #childDebug: boolean;
-  /**
-   * Ports imposés à la construction (`options.ports` / `NF_DEV_PORTS`). `null`
-   * = on APPREND les ports réels de l'enfant (cf {@link DevSupervisor.ports}) —
-   * indispensable depuis `servers.portPolicy: "auto"` : l'enfant peut écouter
-   * ailleurs que sur 5151/5152, et le superviseur doit suivre, pas supposer.
-   */
-  readonly #portsOverride: readonly number[] | null;
+  /** Ports surveillés et leur état — seul propriétaire de leurs relevés. */
+  readonly #portWatch: ServerPortWatch;
   /** Source des commandes intégrées (cf {@link DevSupervisorOptions.builtinManifest}). */
   readonly #builtinSource: (() => ICliManifest) | null;
   /** Commandes intégrées, bâties au premier besoin de l'invite puis retenues. */
   #builtins: ICliManifest | null = null;
-  /**
-   * Derniers ports EFFECTIVEMENT publiés par l'enfant (state file). Mémorisés tant
-   * que le superviseur vit : au restart, l'enfant est mort et son state file purgé,
-   * mais il faut quand même attendre que SES ports se libèrent — sinon il en
-   * prendrait de nouveaux à chaque reload et l'onglet du navigateur casserait.
-   */
-  #observedPorts: readonly number[] = [];
-  /**
-   * Ports tenus par un AUTRE projet Nodefony, constatés au démarrage. Deux usages,
-   * tous deux vitaux depuis que le port peut glisser :
-   * - ne pas ATTENDRE leur libération (elle ne viendra pas) ;
-   * - ne pas les prendre pour une readiness (sonder « ça écoute » sur le serveur
-   *   du voisin dirait OUI alors que notre enfant n'est même pas booté).
-   */
-  readonly #foreignHeldPorts = new Set<number>();
-  /**
-   * Ports DÉJÀ occupés à l'instant du lancement — par n'importe qui, pas seulement
-   * par un autre projet Nodefony (un service quelconque, un banc, un conteneur).
-   *
-   * Notre enfant n'existe pas encore quand ce relevé est pris : ce qui écoute là
-   * appartient donc forcément à quelqu'un d'autre, et « ça écoute » ne peut pas
-   * valoir « notre serveur est prêt ». Sans cette distinction, le superviseur
-   * annonçait un démarrage réussi 1,5 s après le lancement — en voyant le socket
-   * du voisin — pendant que l'application bootait encore, et finissait par servir
-   * un tout autre port (vécu, mesuré : « ✓ serveur prêt — ports 5371 » quand le
-   * serveur écoutait sur 5372).
-   *
-   * Recomposé à CHAQUE attente de ports (donc à chaque démarrage et à chaque
-   * rechargement) : un port libéré entre-temps ne doit pas rester suspect à vie.
-   */
-  readonly #preHeldPorts = new Set<number>();
   /** Fichier verrou single-instance (PID du superviseur courant). */
   readonly #pidFile: string;
   /**
@@ -512,37 +472,14 @@ export class DevSupervisor {
     // Ports + pidfile = source de vérité PARTAGÉE avec les commandes d'introspection
     // (`nodefony status`/`stop`, cf devProcess.ts) : une divergence écrivain/lecteur
     // serait un bug (status ne verrait jamais l'instance). Définis une seule fois là-bas.
-    this.#portsOverride = options.ports ?? null;
+    this.#portWatch = new ServerPortWatch(
+      this.#cwd,
+      options.ports ?? null,
+      (msg, color) => this.#log(msg, color),
+    );
     this.#builtinSource = options.builtinManifest ?? null;
     this.#pidFile = devSupervisorPidFile(this.#cwd);
     this.#standalone = !existsSync(path.resolve(this.#cwd, "turbo.json"));
-  }
-
-  /**
-   * Ports que le superviseur surveille — **résolus à chaque lecture**, jamais figés
-   * au constructeur.
-   *
-   * Avant `portPolicy: "auto"`, `[5151, 5152]` était une certitude. Ce n'en est plus
-   * une : si un autre projet tient 5151, l'enfant écoute ailleurs et le PUBLIE
-   * (state file). Un superviseur qui aurait mémorisé les ports au démarrage
-   * attendrait ensuite la libération de ports que personne ne tient, et déclarerait
-   * « boot bloqué » sur un serveur qui répond très bien.
-   */
-  get #ports(): readonly number[] {
-    if (this.#portsOverride) return this.#portsOverride;
-    const live = defaultDevPorts(this.#cwd);
-    if (this.#observedPorts.length === 0) return live;
-    // Union : les ports que l'enfant tenait (à attendre libres au restart) ET ceux
-    // qu'il tient / prendra. Set → pas de doublon si rien n'a bougé.
-    return [...new Set([...live, ...this.#observedPorts])];
-  }
-
-  /** Mémorise les ports réellement pris par l'enfant (lus dans son state file). */
-  #observePorts(): void {
-    const state = readRuntimeState(this.#cwd);
-    if (state && state.ports.length > 0) {
-      this.#observedPorts = [...state.ports];
-    }
   }
 
   /**
@@ -991,7 +928,7 @@ export class DevSupervisor {
     // booter sur un dist périmé = routes manquantes en 404 silencieux).
     await this.#ensureBuilt();
     // Un ancien enfant peut encore tenir les ports le temps de mourir.
-    await this.#waitPortsFree();
+    await this.#portWatch.waitPortsFree();
     this.#spawnChild();
     this.#startWatch();
     this.#log(
@@ -1263,7 +1200,7 @@ export class DevSupervisor {
         const pids = conflictHere.mine.map((p) => p.pid).join(", ");
         this.#log(
           `⛔ un runtime Nodefony ${otherMode} de CE projet tourne déjà (pid ${pids}) ` +
-            `sur les ports ${this.#ports.join("/")} — le mode dev ne peut pas démarrer par-dessus`,
+            `sur les ports ${this.#portWatch.ports.join("/")} — le mode dev ne peut pas démarrer par-dessus`,
           "red",
         );
         this.#log("arrête-le d'abord : `nodefony stop`", "red");
@@ -1275,7 +1212,7 @@ export class DevSupervisor {
       //     jamais d'attente muette ni de kill trans-projet.
       const others = [...conflictHere.foreign, ...devHere.foreign];
       if (others.length > 0) {
-        const busy = await probePorts(this.#ports);
+        const busy = await probePorts(this.#portWatch.ports);
         const taken = busy.filter((p) => p.listening).map((p) => p.port);
         const who = others
           .map((p) => `pid ${p.pid} (${p.cwd ?? "dossier inconnu"})`)
@@ -1287,7 +1224,7 @@ export class DevSupervisor {
           // publie ce qu'il a pris. On informe donc, on ne barre plus la route.
           // (En `portPolicy: "strict"`, c'est l'enfant qui refusera — bruyamment,
           // au bind : le seul endroit qui SAIT vraiment.)
-          for (const p of taken) this.#foreignHeldPorts.add(p);
+          for (const p of taken) this.#portWatch.markForeign(p);
           this.#log(
             `ports ${taken.join(", ")} occupés par un AUTRE projet Nodefony ` +
               `(${who}) — non touchés ; cette app prendra les premiers ports libres`,
@@ -1677,7 +1614,7 @@ export class DevSupervisor {
     const deadline = t0 + READY_TIMEOUT_MS;
     for (;;) {
       if (this.#child !== child || this.#stopping) return; // restart/stop → abandon
-      if (await this.#anyPortListening()) {
+      if (await this.#portWatch.anyPortListening(child.pid)) {
         // Ports à l'écoute ≠ boot SAIN : un module peut être tombé en fail-soft
         // (cascade silencieuse « vert mais cassé »). On interroge `livez` (HTTP
         // loopback, observation externe) pour le dire HAUT (fail-loud DX). MAIS les
@@ -1685,7 +1622,7 @@ export class DevSupervisor {
         // (`booted:true`, `#probeDegraded` renvoie null tant qu'il est en cours) par
         // re-sonde brève, pour ne pas crier « dégradé » sur la race port-up/boot.
         const degraded = await waitBootVerdict(
-          this.#ports[0],
+          this.#portWatch.ports[0],
           DEGRADED_SETTLE_MS,
           { aborted: () => this.#child !== child || this.#stopping },
         );
@@ -1694,7 +1631,7 @@ export class DevSupervisor {
         // d'eux est déjà pris, l'écoute a glissé et c'est le voisin qui répond là.
         const served = readyAnnouncement(
           readRuntimeState(this.#cwd),
-          this.#ports,
+          this.#portWatch.ports,
         );
         if (degraded === true) {
           this.#log(
@@ -1726,7 +1663,7 @@ export class DevSupervisor {
         if (this.#child === child && !this.#isStopping()) {
           this.#log(
             `⚠ serveur toujours pas à l'écoute après ${Math.round(READY_TIMEOUT_MS / 1000)}s ` +
-              `(ports ${this.#ports.join(", ")}) — boot bloqué ? voir les logs ci-dessus`,
+              `(ports ${this.#portWatch.ports.join(", ")}) — boot bloqué ? voir les logs ci-dessus`,
             "yellow",
           );
           this.#replayBuildIssues();
@@ -1736,44 +1673,6 @@ export class DevSupervisor {
       }
       await delay(READY_POLL_MS);
     }
-  }
-
-  /**
-   * `true` si AU MOINS UN port surveillé accepte une connexion. « Au moins un »
-   * et pas « tous » : la liste est une CONVENTION du superviseur (5151/5152),
-   * pas la topologie réelle — une app `https: false` n'ouvre JAMAIS 5152 et un
-   * « tous » criait « boot bloqué ? » à 30 s sur un serveur qui répondait très
-   * bien (même règle que la readiness de `launchDetached`, vécu 2×).
-   */
-  async #anyPortListening(): Promise<boolean> {
-    // 1. La vérité, quand elle existe : l'enfant a PUBLIÉ ses ports (state file).
-    //    On vérifie que c'est bien LUI (pid) — un state file d'un autre run ne
-    //    doit jamais signer notre readiness.
-    const state = readRuntimeState(this.#cwd);
-    if (state && this.#child && state.pid === this.#child.pid) {
-      this.#observePorts();
-      const states = await Promise.all(
-        state.ports.map((p) => this.#isPortFree(p)),
-      );
-      return states.some((free) => !free);
-    }
-    // 2. Un AUTRE projet tient les ports par défaut : sonder « un port écoute »
-    //    répondrait OUI… en voyant SON serveur. Faux READY (l'enfant, lui, n'est
-    //    peut-être même pas booté). Tant que notre enfant n'a rien publié, on
-    //    considère qu'il n'est pas prêt — jamais on ne s'attribue le voisin.
-    if (this.#foreignHeldPorts.size > 0) return false;
-    // 3. Aucun conflit connu : sonde classique (couvre un enfant qui ne publie
-    //    pas — app console, dist antérieur au state file). Les ports qu'un tiers
-    //    tenait DÉJÀ au lancement en sont retirés : ils répondraient OUI sans
-    //    rien devoir à notre enfant, et le démarrage s'annoncerait fini avant
-    //    d'avoir commencé — sur l'adresse de quelqu'un d'autre, qui plus est.
-    // UNE lecture : le getter relit le state file à chaque appel.
-    const ports = this.#ports;
-    if (ports.length === 0) return true;
-    const mine = ports.filter((p) => !this.#preHeldPorts.has(p));
-    if (mine.length === 0) return false;
-    const states = await Promise.all(mine.map((p) => this.#isPortFree(p)));
-    return states.some((free) => !free);
   }
 
   /**
@@ -1808,7 +1707,7 @@ export class DevSupervisor {
   async #respawnAfterPorts(): Promise<void> {
     await delay(RETRY_DELAY_MS);
     if (this.#stopping) return;
-    await this.#waitPortsFree();
+    await this.#portWatch.waitPortsFree();
     if (this.#isStopping()) return;
     this.#spawnChild();
   }
@@ -1959,7 +1858,7 @@ export class DevSupervisor {
     this.#terminal?.setActivity("arrêt du serveur");
     await this.#killChild();
     this.#terminal?.setActivity("libération des ports");
-    await this.#waitPortsFree();
+    await this.#portWatch.waitPortsFree();
     this.#spawnRetries = 0;
     this.#spawnChild(true);
     await this.#waitChildSettled();
@@ -1982,7 +1881,7 @@ export class DevSupervisor {
     while (Date.now() < deadline) {
       if (this.#isStopping() || this.#child !== child) return;
       if (child.exitCode !== null || child.signalCode !== null) return;
-      if (await this.#anyPortListening()) return;
+      if (await this.#portWatch.anyPortListening(child.pid)) return;
       await delay(READY_POLL_MS);
     }
   }
@@ -2218,36 +2117,6 @@ export class DevSupervisor {
     if (await waitGroupDead(b.pid, 2000)) return;
     this.#signalGroup(b, "SIGKILL");
     await waitGroupDead(b.pid, 1000);
-  }
-
-  /**
-   * `true` si rien n'écoute sur `port` en loopback — le contraire de
-   * {@link isPortListening}, dont il hérite la garde « boucle bloquée ».
-   */
-  async #isPortFree(port: number): Promise<boolean> {
-    return !(await isPortListening(port));
-  }
-
-  /** Attend que tous les ports surveillés soient libres (ou expire). */
-  async #waitPortsFree(timeoutMs = PORTS_FREE_TIMEOUT_MS): Promise<void> {
-    // Les ports tenus par un AUTRE projet ne se libéreront pas — les attendre,
-    // c'est brûler le timeout entier à chaque démarrage dès qu'une seconde app
-    // tourne. On n'attend que ce qui NOUS revient : l'enfant glissera sur le reste.
-    // Nouveau relevé : un port libéré depuis la dernière attente redevient NÔTRE.
-    this.#preHeldPorts.clear();
-    const mine = this.#ports.filter((p) => !this.#foreignHeldPorts.has(p));
-    if (mine.length === 0) return;
-    const busy: number[] = [];
-    for (const s of await waitPortsFree(mine, timeoutMs)) {
-      if (s.listening) busy.push(s.port);
-    }
-    if (busy.length === 0) return;
-    // Ce qui écoute ici n'est PAS notre enfant : il n'est pas encore lancé.
-    for (const p of busy) this.#preHeldPorts.add(p);
-    this.#log(
-      `ports encore occupés après ${timeoutMs}ms : ${busy.join(", ")} — relance quand même`,
-      "yellow",
-    );
   }
 
   /** Arrête le superviseur : ferme le watcher, tue le groupe, libère le verrou. */
