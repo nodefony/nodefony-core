@@ -1,18 +1,19 @@
 ---
 name: nodefony-framework-dev
 metadata:
-  version: 2.4.0
+  version: 2.5.0
 description: >
   Kit de dev du CŒUR backend de Nodefony : core (`nodefony`), `@nodefony/http` (pipeline, serveurs,
   WS, sessions), `@nodefony/framework` (Router, Controller, décorateurs) et les modules (services,
   stores, ORM). À charger DÈS qu'une tâche va ÉDITER du code backend, avant la première
   modification : porte les règles absolues (perf-mémoire, TS strict, lazy alloc, cleanup listeners,
   ALS), les conventions de structure/config, les recettes vérifiées au source, les gotchas et les
-  RFC hors ligne. Déclencheurs : toute édition de code back — "modifier du code backend", "coder
+  RFC hors ligne. Déclencheurs : "modifier du code backend", "coder
   dans le kernel", "toucher au cœur ou au pipeline", "créer un service injectable/module/controller", "commande CLI",
   "entité/repository/adapter ORM", "store et pagination", "listPage/contrat IPage", "endpoint
   HTTP/WS ou data plane admin", "décorateur route", "@IsGranted/@Idempotent", "realtime/WebSocket",
   "service gRPC", "firewall", "certificats TLS", "structure d'un module", "defineConfig",
+  "découper un gros fichier",
   "où brancher ce comportement ?".
 ---
 
@@ -359,6 +360,7 @@ entre les deux voies → skill **`nodefony-inspect`**.
 | **Conventions de STRUCTURE** : arborescence du dépôt, squelette d'un module, `package.json`/`exports`/`.d.ts`, `defineConfig`+`env.ts` de l'app, config d'un module en 2 fichiers                                      | `references/conventions.md`                          |
 | **PORTABILITÉ 3 plateformes** : chemin qui voyage vs qu'on ouvre, `import()` = URL, arbres de process sans groupes (Windows), capacité constatée, éprouver Windows sans machine Windows                                | `references/portabilite.md`                          |
 | **Durcir le TYPAGE** au-delà de `strict` (`exactOptionalPropertyTypes`, `noUncheckedIndexedAccess`) : méthode par cliquet, codemods `scripts/typing/`, pièges                                                          | `references/typage-strict.md`                        |
+| **DÉCOUPER un gros fichier** (`Kernel.ts`, `DevSupervisor.ts`) en modules sans changer un comportement : carte, tests de caractérisation, agent extracteur + prompt, preuves, ancres par symbole                       | `references/decoupe-fichier.md`                      |
 
 > Review/attaque sécurité d'un diff (red/blue-team, conformité) → skill **`nodefony-security-review`**.
 > RFC full-text rare (hors `references/rfc/`) → skill **`nodefony-rfc`** (raw GitHub + proxy r.jina.ai).

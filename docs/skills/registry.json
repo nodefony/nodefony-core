@@ -6351,7 +6351,7 @@
       "name": "nodefony-framework-dev",
       "summary": "Kit de dev du CŒUR backend de Nodefony : core (`nodefony`), `@nodefony/http` (pipeline, serveurs, WS, sessions), `@nodefony/framework` (Router, Controller, décorateurs) et les modules (services, stores, ORM).",
       "family": "Développer le framework",
-      "version": "2.4.0",
+      "version": "2.5.0",
       "keywords": [
         "nodefony",
         "@nodefony/http",
@@ -6375,18 +6375,20 @@
         "certificats TLS",
         "structure d'un module",
         "defineConfig",
+        "découper un gros fichier",
         "où brancher ce comportement ?"
       ],
-      "description": "Kit de dev du CŒUR backend de Nodefony : core (`nodefony`), `@nodefony/http` (pipeline, serveurs, WS, sessions), `@nodefony/framework` (Router, Controller, décorateurs) et les modules (services, stores, ORM). À charger DÈS qu'une tâche va ÉDITER du code backend, avant la première modification : porte les règles absolues (perf-mémoire, TS strict, lazy alloc, cleanup listeners, ALS), les conventions de structure/config, les recettes vérifiées au source, les gotchas et les RFC hors ligne. Déclencheurs : toute édition de code back — \"modifier du code backend\", \"coder dans le kernel\", \"toucher au cœur ou au pipeline\", \"créer un service injectable/module/controller\", \"commande CLI\", \"entité/repository/adapter ORM\", \"store et pagination\", \"listPage/contrat IPage\", \"endpoint HTTP/WS ou data plane admin\", \"décorateur route\", \"@IsGranted/@Idempotent\", \"realtime/WebSocket\", \"service gRPC\", \"firewall\", \"certificats TLS\", \"structure d'un module\", \"defineConfig\", \"où brancher ce comportement ?\".",
+      "description": "Kit de dev du CŒUR backend de Nodefony : core (`nodefony`), `@nodefony/http` (pipeline, serveurs, WS, sessions), `@nodefony/framework` (Router, Controller, décorateurs) et les modules (services, stores, ORM). À charger DÈS qu'une tâche va ÉDITER du code backend, avant la première modification : porte les règles absolues (perf-mémoire, TS strict, lazy alloc, cleanup listeners, ALS), les conventions de structure/config, les recettes vérifiées au source, les gotchas et les RFC hors ligne. Déclencheurs : \"modifier du code backend\", \"coder dans le kernel\", \"toucher au cœur ou au pipeline\", \"créer un service injectable/module/controller\", \"commande CLI\", \"entité/repository/adapter ORM\", \"store et pagination\", \"listPage/contrat IPage\", \"endpoint HTTP/WS ou data plane admin\", \"décorateur route\", \"@IsGranted/@Idempotent\", \"realtime/WebSocket\", \"service gRPC\", \"firewall\", \"certificats TLS\", \"structure d'un module\", \"defineConfig\", \"découper un gros fichier\", \"où brancher ce comportement ?\".",
       "cost": {
-        "bodyLines": 412,
-        "approxTokens": 9859
+        "bodyLines": 413,
+        "approxTokens": 9928
       },
       "requires": [],
       "resources": {
         "references": [
           "conventions.md",
           "core.md",
+          "decoupe-fichier.md",
           "framework.md",
           "gotchas.md",
           "grpc.md",
@@ -6398,7 +6400,7 @@
           "security.md",
           "typage-strict.md"
         ],
-        "referenceFilesTotal": 106,
+        "referenceFilesTotal": 107,
         "scripts": []
       },
       "related": [
@@ -6435,7 +6437,7 @@
           {
             "key": "description de 1 à 1024 caractères",
             "ok": true,
-            "detail": "996",
+            "detail": "995",
             "advisory": false
           },
           {
@@ -6477,7 +6479,7 @@
           {
             "key": "corps < 500 lignes",
             "ok": true,
-            "detail": "412",
+            "detail": "413",
             "advisory": true
           }
         ]
