@@ -221,6 +221,14 @@ Ordre : garde `NF_CLI_DELEGATED` → `findProjectRoot(cwd)` → `<root>/node_mod
   `runEnvCommand` (CLI, environnement relu sur le disque par `appEnvironment`) et rendu en
   part `text` par `readEnvState` (serveur vivant, `Env.readState` — `processEnv: process.env`,
   ce que le SERVEUR a lu ; `.env` modifié ne relance pas le serveur de dev).
+- `env <nom>` (`IEnvRequest.name`, un seul positionnel ; deux, ou avec `--example` → usage) :
+  `envReport.ts#narrowEnvReport` (pur — cascade gardée, chaque liste filtrée ; nom introuvable →
+  note + `closestMatch`) ; introuvable → exit **1** (`printenv`), requise absente → 78.
+- Tab après `env` (invite de dev) : `env.ts#completeEnvState(args, processEnv)` →
+  `envReport.ts#envCompletionItems` (déclarées, réglages de modules, `NF__`, framework, hors
+  catalogue ; détail `posée`/`absente — requise`/`absente — défaut`/`posée · non déclarée`,
+  JAMAIS la valeur). `null` sur une option, après `--env`/`--cwd`, avec `--example` ; `[]` si
+  un nom est déjà tapé. Servi par `Env.complete` (`command.complete`).
 - Catalogue lu par import de `<projet>/dist/index.js` → `getEnvCatalog(mod.env)`. Pas de build →
   `null`, et le rapport le DIT (`catalogAvailable: false` + note) au lieu d'échouer.
 - Exit **78** (`EX_CONFIG`) si une variable requise manque. Requise = ni `default` ni `optional`,

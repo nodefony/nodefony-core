@@ -488,7 +488,7 @@ délai, annulation et flux sont le travail d'un pair JSON-RPC, et le cœur en a 
 | codec     | `src/nodefony/src/realtime/IFrameCodec.ts#IFrameCodec`, négocié      | aucun : l'IPC sérialise (JSON, défaut de Node)                                                |
 | enveloppe | `src/nodefony/src/realtime/JsonRpcPeer.ts#JsonRpcPeer`               | **le même `JsonRpcPeer`**, sortie `IJsonRpcFrameSink.send`                                    |
 
-**Une seule action : `command.execute`.** Le canal est typé par une table, source unique des
+**~~Une seule action~~ Deux actions : `command.execute`, et `command.complete` (Tab, amendement #538 plus bas).** Le canal est typé par une table, source unique des
 deux côtés (`request` chez le superviseur, `registerCall` chez le serveur), dans
 `src/nodefony/src/service/dev/devChannel.ts` :
 
@@ -706,6 +706,26 @@ interface IRpcCall {
   (superviseur → serveur). Contrat, remparts et branchement d'un backend d'inférence :
   [ADR-0030](0030-services-portes-par-le-superviseur.md).
 
+**Amendement #538 — une seconde action, `command.complete` (Tab).** Le manifeste ne connaît
+que des noms d'options et de sous-commandes ; les VALEURS que seule l'application qui tourne sait
+nommer (`/nodefony env NF_<Tab>` → les variables qu'elle déclare et que le serveur a lues) se
+demandent au serveur. Forme de `textDocument/completion` (LSP 3.17), réduite à une ligne
+d'invite : `{ command, arguments }` — le dernier argument est le mot en cours, vide après un blanc —
+rend `{ live: true, items: { label, detail? }[] }` ou `{ live: false }` (le `null` de LSP : le
+manifeste suffit). Servie par la méthode FACULTATIVE `Command.complete(args, ctx)`, sur le modèle
+de `readState` (`src/nodefony/src/command/Command.ts#Command.complete`), portée par l'exécuteur en
+direct (`src/nodefony/src/kernel/supervisorLink.ts#LiveCommandExecutor`) : `Kernel.ts` n'a pas
+bougé.
+
+- **Délai 1 s** (`LIVE_COMPLETE_TIMEOUT_MS`) : Tab doit rester imperceptible ; `env` répond en ~12 ms.
+- **Jamais d'attente de `dev.ready`** : serveur absent, en démarrage, en rechargement ou tombé →
+  le manifeste seul, comme pour toute erreur ou tout délai
+  (`src/nodefony/src/service/dev/liveRoute.ts#LiveCommandRoute.completer`).
+- **Bornée des deux côtés** (`src/nodefony/src/service/dev/devChannel.ts#boundCompletionItems`) :
+  200 propositions, un mot sans blanc, un détail de 80 caractères. Une liste coupée n'est pas
+  marquée `isIncomplete` : chaque Tab redemande, et la bande filtre ce qu'elle a reçu.
+- **Un `detail` ne porte jamais une valeur** : la bande s'affiche, et une capture la publie.
+
 ### 7. Une action d'invite — le contrat que partagent commandes et assistant
 
 Posé par #538, figé ici pour que #539 ne le rouvre pas.
@@ -752,6 +772,12 @@ interface IConfirmDecision {
   `computeCompletions`, `src/nodefony/src/cli/completion.ts#readCliManifest` et `src/nodefony/src/cli/completion.ts#computeCompletions`) en #538,
   **lignes du shell** (`!<ligne>`, `src/nodefony/src/service/dev/promptAction.ts#shellLineAction`) en #538 ;
   **assistant** en #539.
+
+**Amendement #538 — une proposition de Tab peut porter un détail.** `complete` rend des
+`PromptCompletion` : une chaîne, ou `{ text, detail }` que la bande montre en colonne à côté du
+mot (« posée », « absente — requise »)
+(`src/nodefony/src/service/dev/promptAction.ts#IPromptCompletion`). Élargissement COMPATIBLE :
+une action qui rend des chaînes n'a rien à changer, #539 compris.
 
 **Amendement #538 (lot 3) — trois voies d'exécution, la voie en direct CONSTATÉE.**
 `IPromptAction` et `IPromptIO` ne bougent pas. Mesuré : `npx nodefony inspect routes --json`
@@ -1211,17 +1237,18 @@ appris à leurs dépens. Relevé hors ligne : skill `nodefony-rfc`, `references/
 est JSON-RPC 2.0, portée par notre `JsonRpcPeer`. LSP est l'antériorité la plus proche (JSON-RPC sur
 un tube local, deux pairs symétriques) ; MCP et A2A ne fournissent que des formes de contenu.
 
-| Source                                                                                     | Ce que l'ADR reprend                                                                                                                                                        | Où il s'écarte, et pourquoi                                                                                                                                            |
-| ------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **JSON-RPC 2.0** (§4 requête, §4.1 notification, §4.2 paramètres, §5 réponse, §5.1 erreur) | l'enveloppe : corrélation par `id`, notification sans `id`, une réponse par requête, `params` structuré, codes `-32601` / `-32603`, plage `-32000` à `-32099` pour `-32010` | pas de lot : le pair classe un tableau `invalid`, comme sur la socket. Le préfixe réservé de la norme est `rpc.` ; `$/` vient de LSP                                   |
-| **LSP 3.17 — `$/cancelRequest`** (base protocol, « Cancellation Support »)                 | la notification `{ id }`, et « A request that got canceled still needs to return from the server and send a response back », avec `RequestCancelled` (`-32800`)             | l'appelant n'attend pas cette réponse : il a déjà rejeté, il l'ignore                                                                                                  |
-| **LSP 3.17 — `$/progress`** (« Progress Support »)                                         | `{ token, value }`, jeton entier ou chaîne, valide jusqu'à la réponse                                                                                                       | le jeton voyage dans le champ frère `meta`, pas dans `params` (`workDoneToken`) ; il vaut l'`id` par défaut, là où LSP les distingue pour une progression hors requête |
-| **LSP 3.17 — `$/` notifications**                                                          | « free to ignore the notification » ; une REQUÊTE `$/…` reçoit `-32601`                                                                                                     | interceptées par le pair : elles n'atteignent jamais les écouteurs de l'application                                                                                    |
-| **LSP 3.17 — `workspace/executeCommand`**                                                  | une méthode générique, `{ command, arguments }`                                                                                                                             | `columns` en plus ; la réponse est en parts typées, pas une valeur libre                                                                                               |
-| **MCP 2026-07-28 — `tools/call`**                                                          | `name` + `arguments` → `content[]` typé ; une part `text` toujours présente                                                                                                 | — (une porte MCP traduit `command.execute` champ pour champ)                                                                                                           |
-| **MCP 2026-07-28 — délais** (`spec/basic/patterns/cancellation.mdx`)                       | délai configurable par requête ; un délai expiré annule la requête ; une progression ne repousse pas le délai                                                               | les NOMS de MCP (`notifications/cancelled`, `notifications/progress`) ne sont pas repris : MCP réserve l'annulation au client, notre pair est symétrique               |
-| **A2A 1.0.1 — `Part`** (`a2a.proto`)                                                       | le contenu typé : `text`, `data` (valeur JSON), `raw` (octets en base64), `url`, avec `mediaType`                                                                           | seuls `text` et `data` sont émis ; `raw` et `url` sont réservés (image, #539). Ni tâche ni message A2A : le canal n'emprunte que la part                               |
-| **IPC de Node** (`child_process`, option `serialization`)                                  | `"json"`, le défaut                                                                                                                                                         | `"advanced"` mesuré et écarté (§6) ; la valeur de retour de `send()` n'est pas un accusé d'émission (constaté, §6)                                                     |
+| Source                                                                                     | Ce que l'ADR reprend                                                                                                                                                                                                           | Où il s'écarte, et pourquoi                                                                                                                                            |
+| ------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **JSON-RPC 2.0** (§4 requête, §4.1 notification, §4.2 paramètres, §5 réponse, §5.1 erreur) | l'enveloppe : corrélation par `id`, notification sans `id`, une réponse par requête, `params` structuré, codes `-32601` / `-32603`, plage `-32000` à `-32099` pour `-32010`                                                    | pas de lot : le pair classe un tableau `invalid`, comme sur la socket. Le préfixe réservé de la norme est `rpc.` ; `$/` vient de LSP                                   |
+| **LSP 3.17 — `$/cancelRequest`** (base protocol, « Cancellation Support »)                 | la notification `{ id }`, et « A request that got canceled still needs to return from the server and send a response back », avec `RequestCancelled` (`-32800`)                                                                | l'appelant n'attend pas cette réponse : il a déjà rejeté, il l'ignore                                                                                                  |
+| **LSP 3.17 — `$/progress`** (« Progress Support »)                                         | `{ token, value }`, jeton entier ou chaîne, valide jusqu'à la réponse                                                                                                                                                          | le jeton voyage dans le champ frère `meta`, pas dans `params` (`workDoneToken`) ; il vaut l'`id` par défaut, là où LSP les distingue pour une progression hors requête |
+| **LSP 3.17 — `$/` notifications**                                                          | « free to ignore the notification » ; une REQUÊTE `$/…` reçoit `-32601`                                                                                                                                                        | interceptées par le pair : elles n'atteignent jamais les écouteurs de l'application                                                                                    |
+| **LSP 3.17 — `textDocument/completion`** (`CompletionItem`, `CompletionList`)              | `label` (le texte inséré) et `detail` (« additional information »), résultat `null` = rien à proposer — devenus `{ label, detail? }` et `live: false` de `command.complete` ; `isIncomplete` non repris (chaque Tab redemande) | —                                                                                                                                                                      |
+| **LSP 3.17 — `workspace/executeCommand`**                                                  | une méthode générique, `{ command, arguments }`                                                                                                                                                                                | `columns` en plus ; la réponse est en parts typées, pas une valeur libre                                                                                               |
+| **MCP 2026-07-28 — `tools/call`**                                                          | `name` + `arguments` → `content[]` typé ; une part `text` toujours présente                                                                                                                                                    | — (une porte MCP traduit `command.execute` champ pour champ)                                                                                                           |
+| **MCP 2026-07-28 — délais** (`spec/basic/patterns/cancellation.mdx`)                       | délai configurable par requête ; un délai expiré annule la requête ; une progression ne repousse pas le délai                                                                                                                  | les NOMS de MCP (`notifications/cancelled`, `notifications/progress`) ne sont pas repris : MCP réserve l'annulation au client, notre pair est symétrique               |
+| **A2A 1.0.1 — `Part`** (`a2a.proto`)                                                       | le contenu typé : `text`, `data` (valeur JSON), `raw` (octets en base64), `url`, avec `mediaType`                                                                                                                              | seuls `text` et `data` sont émis ; `raw` et `url` sont réservés (image, #539). Ni tâche ni message A2A : le canal n'emprunte que la part                               |
+| **IPC de Node** (`child_process`, option `serialization`)                                  | `"json"`, le défaut                                                                                                                                                                                                            | `"advanced"` mesuré et écarté (§6) ; la valeur de retour de `send()` n'est pas un accusé d'émission (constaté, §6)                                                     |
 
 ## Alternatives écartées
 
