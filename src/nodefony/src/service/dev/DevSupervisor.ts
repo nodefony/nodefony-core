@@ -22,13 +22,12 @@ import { waitBootVerdict } from "./bootVerdict";
 import {
   DEV_BUILD_ISSUE_ENV,
   DEV_RELOAD_ENV,
+  devSupervisorMode,
   isDebugRequested,
   mouseCaptureBlocker,
   readDevMouseRequest,
   readDevPaint,
   readDevUiRequest,
-  readOutputFlag,
-  resolveOutputMode,
   type StartupOutputMode,
 } from "./outputMode";
 import {
@@ -36,20 +35,13 @@ import {
   copyToClipboard,
   describeCopy,
 } from "./clipboard";
-import {
-  DEV_TERMINAL_ENV,
-  encodeTerminalVerdict,
-  isTerminal,
-} from "../../runtime/isTerminal";
+import { isTerminal } from "../../runtime/isTerminal";
 import { ERASE_LINE } from "./statusLine";
 import {
   DEV_CHANNEL,
   DEV_CHILD_ENV,
   listenToServer,
   sendToServer,
-  type DevChannelMessage,
-  type IDevHeldPlan,
-  type IDevHeldPlanAck,
 } from "./devChannel";
 import { HeldReadyAnnouncer, HeldServiceRegistry } from "./heldServices";
 import { LiveCommandRoute } from "./liveRoute";
@@ -144,6 +136,12 @@ import {
   type IWorkspaceInfo,
 } from "./devBuildPlan";
 import {
+  relayedTerminalEnv,
+  relayServerOutput,
+  routeServerMessages,
+  type IServerMessageRoutes,
+} from "./serverMessages";
+import {
   failedTaskOutput,
   runCapturedCommand,
   type IRunCapturedOptions,
@@ -185,6 +183,17 @@ export {
   runCapturedCommand,
 };
 export type { IBinInvocation, IRunCapturedOptions, IWorkspaceInfo };
+
+// Le rendu vu du superviseur vit dans `outputMode.ts`, l'aiguillage de la sortie
+// et des messages du serveur dans `serverMessages.ts` ; le superviseur les
+// ré-exporte, même patron que le watch.
+export {
+  devSupervisorMode,
+  relayedTerminalEnv,
+  relayServerOutput,
+  routeServerMessages,
+};
+export type { IServerMessageRoutes };
 
 /** Options du superviseur de dev. */
 export interface DevSupervisorOptions {
@@ -281,149 +290,6 @@ export function readProjectName(cwd: string): string {
     /* pas de package.json lisible : le dossier */
   }
   return path.basename(cwd);
-}
-
-/**
- * Le rendu du démarrage, vu du superviseur — il en dérive où écrire ses
- * lignes `[dev]` et s'il doit libérer une zone épinglée. Une valeur invalide
- * rend `human` : la commande l'a déjà refusée en la nommant.
- *
- * @param argv - la ligne de commande.
- * @param env - l'environnement.
- * @returns le rendu.
- */
-export function devSupervisorMode(
-  argv: readonly string[],
-  env: Readonly<Record<string, string | undefined>>,
-): StartupOutputMode {
-  try {
-    return resolveOutputMode(
-      readOutputFlag(argv),
-      env,
-      env.NF_NO_TTY ? false : isTerminal(process.stdout),
-    );
-  } catch {
-    return "human";
-  }
-}
-
-/**
- * Les variables posées sur un serveur dont la sortie est relayée : le verdict
- * du terminal (lu par la porte `runtime/isTerminal.ts`, puis retiré de son
- * environnement) et `FORCE_COLOR` pour les bibliothèques de couleur de
- * l'écosystème, qui ne lisent pas notre verdict. Un `FORCE_COLOR` ou un
- * `NO_COLOR` déjà posé par l'utilisateur est respecté.
- *
- * @param env - l'environnement du superviseur.
- * @param size - dimensions du terminal du superviseur.
- * @param colorDepth - profondeur de couleur du terminal (`getColorDepth()`).
- * @returns les variables à ajouter à l'environnement du serveur.
- */
-export function relayedTerminalEnv(
-  env: Readonly<Record<string, string | undefined>>,
-  size: { columns: number | undefined; rows: number | undefined },
-  colorDepth: number,
-): Record<string, string> {
-  const out: Record<string, string> = {
-    [DEV_TERMINAL_ENV]: encodeTerminalVerdict({
-      columns: size.columns && size.columns > 0 ? size.columns : 80,
-      rows: size.rows && size.rows > 0 ? size.rows : 24,
-    }),
-  };
-  const colored = shouldColorize(env, true);
-  if (colored && env.FORCE_COLOR === undefined && colorDepth > 1) {
-    // Échelle de l'écosystème : 1 = 16 couleurs, 2 = 256, 3 = 16 millions.
-    out.FORCE_COLOR = colorDepth >= 24 ? "3" : colorDepth >= 8 ? "2" : "1";
-  }
-  return out;
-}
-
-/**
- * Verse la sortie du serveur dans le terminal du superviseur, son seul
- * écrivain (ADR-0013 §1).
- *
- * @param child - le serveur, lancé avec des tubes.
- * @param terminal - le terminal de développement.
- */
-export function relayServerOutput(
-  child: ChildProcess,
-  terminal: DevTerminal,
-): void {
-  child.stdout?.on("data", (chunk: Buffer) =>
-    terminal.ingest("server", "out", chunk),
-  );
-  child.stderr?.on("data", (chunk: Buffer) =>
-    terminal.ingest("server", "err", chunk),
-  );
-}
-
-/** Ce que l'aiguillage des messages du serveur sait atteindre — injecté, donc éprouvable. */
-export interface IServerMessageRoutes {
-  /** Le serveur émetteur est-il encore le serveur COURANT ? */
-  isCurrent: () => boolean;
-  /** Applique un plan de services portés et rend son acquittement. */
-  applyHeldPlan: (plan: IDevHeldPlan) => IDevHeldPlanAck;
-  /**
-   * Arrête les services portés de tout propriétaire absent de `owners`
-   * (`held-owners`, une fois par démarrage du serveur).
-   */
-  retainHeldOwners: (owners: readonly string[]) => void;
-  /** Renvoie l'acquittement au serveur ÉMETTEUR. */
-  reply: (ack: IDevHeldPlanAck) => void;
-  /** Remet une trame JSON-RPC au pair du serveur ÉMETTEUR (voie en direct). */
-  receiveRpc: (frame: object) => void;
-  /** Le terminal en rendu humain, `null` ailleurs (`plain`, `json`, `--debug`). */
-  terminal: Pick<
-    DevTerminal,
-    "setStatus" | "setRuntime" | "setActivity"
-  > | null;
-}
-
-/**
- * Aiguille les messages d'UN serveur enfant : le plan de services portés est
- * appliqué et acquitté dans TOUS les rendus — il n'a rien à voir avec le
- * terminal, et le serveur attend son acquittement — ; le reste nourrit la
- * barre d'état quand il y en a une. Un serveur remplacé n'est plus écouté :
- * son plan arriverait après celui de son successeur et le défairait.
- *
- * @param routes - ce que l'aiguillage peut atteindre.
- * @returns le gestionnaire à brancher sur le canal du serveur.
- */
-export function routeServerMessages(
-  routes: IServerMessageRoutes,
-): (message: DevChannelMessage) => void {
-  return (message) => {
-    if (!routes.isCurrent()) return;
-    if (message.type === "held-plan") {
-      routes.reply(routes.applyHeldPlan(message));
-      return;
-    }
-    if (message.type === "held-owners") {
-      routes.retainHeldOwners(message.owners);
-      return;
-    }
-    if (message.type === "rpc") {
-      routes.receiveRpc(message.frame);
-      return;
-    }
-    const terminal = routes.terminal;
-    if (terminal === null) return;
-    if (message.type === "status-view") {
-      terminal.setStatus(message.view, message.context, "ready");
-    } else if (message.type === "runtime") {
-      terminal.setRuntime({
-        rssBytes: message.rssBytes,
-        cpuPercent: message.cpuPercent,
-        eluPercent: message.eluPercent,
-      });
-    } else if (message.type === "boot-step") {
-      // Le cycle du noyau, suivi en direct dans la barre.
-      terminal.setActivity(message.step, {
-        done: message.done,
-        total: message.total,
-      });
-    }
-  };
 }
 
 /**

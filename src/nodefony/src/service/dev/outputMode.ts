@@ -1,8 +1,9 @@
 /**
  * Le rendu du démarrage — `human`, `plain` ou `json` — et la façon de le choisir.
  *
- * Module minuscule et sans dépendance : le noyau le lit dès le splash (avant
- * qu'une commande n'ait pris la main), le superviseur de développement et la
+ * Module minuscule, qui ne dépend que de la porte du terminal
+ * (`runtime/isTerminal`) : le noyau le lit dès le splash (avant qu'une
+ * commande n'ait pris la main), le superviseur de développement et la
  * commande `development` aussi. Une seule règle, lue par les trois.
  */
 
@@ -10,6 +11,7 @@
 export type StartupOutputMode = "human" | "plain" | "json";
 
 import type { IBootNotice } from "../../kernel/bootReport";
+import { isTerminal } from "../../runtime/isTerminal";
 
 /** Valeurs admises, dans l'ordre où l'aide les cite. */
 export const OUTPUT_MODES: readonly StartupOutputMode[] = [
@@ -55,7 +57,7 @@ export function readOutputFlag(argv: readonly string[]): string | undefined {
  *
  * @param flag - valeur de `--output`, si elle a été donnée.
  * @param env - l'environnement, injecté.
- * @param isTerminal - `stdout` est-il un terminal (constaté par l'appelant) ?
+ * @param stdoutIsTerminal - `stdout` est-il un terminal (constaté par l'appelant) ?
  * @returns le rendu à produire.
  * @throws RangeError Quand `--output` ou `NF_OUTPUT` porte une valeur
  *   inconnue — une valeur acceptée puis ignorée apprendrait qu'elle a un sens.
@@ -63,7 +65,7 @@ export function readOutputFlag(argv: readonly string[]): string | undefined {
 export function resolveOutputMode(
   flag: string | undefined,
   env: Readonly<Record<string, string | undefined>>,
-  isTerminal: boolean,
+  stdoutIsTerminal: boolean,
 ): StartupOutputMode {
   for (const [source, value] of [
     ["--output", flag],
@@ -77,7 +79,7 @@ export function resolveOutputMode(
       `${source}=${value || "(vide)"} inconnu — valeurs admises : ${OUTPUT_MODES.join(", ")}`,
     );
   }
-  return isTerminal ? "human" : "plain";
+  return stdoutIsTerminal ? "human" : "plain";
 }
 
 /**
@@ -333,4 +335,28 @@ export function reloadCount(
 ): number {
   const n = Number(env[DEV_RELOAD_ENV] ?? 0);
   return Number.isInteger(n) && n > 0 ? n : 0;
+}
+
+/**
+ * Le rendu du démarrage, vu du superviseur — il en dérive où écrire ses
+ * lignes `[dev]` et s'il doit libérer une zone épinglée. Une valeur invalide
+ * rend `human` : la commande l'a déjà refusée en la nommant.
+ *
+ * @param argv - la ligne de commande.
+ * @param env - l'environnement.
+ * @returns le rendu.
+ */
+export function devSupervisorMode(
+  argv: readonly string[],
+  env: Readonly<Record<string, string | undefined>>,
+): StartupOutputMode {
+  try {
+    return resolveOutputMode(
+      readOutputFlag(argv),
+      env,
+      env.NF_NO_TTY ? false : isTerminal(process.stdout),
+    );
+  } catch {
+    return "human";
+  }
 }

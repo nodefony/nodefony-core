@@ -5,7 +5,7 @@
  * en vol soient rejetées dans l'instant au lieu d'attendre leur délai.
  *
  * Il ne reçoit rien que le superviseur ne lui remette : l'aiguillage des
- * messages du serveur (`DevSupervisor.ts#routeServerMessages`) lui passe les
+ * messages du serveur (`serverMessages.ts#routeServerMessages`) lui passe les
  * trames `rpc`, à un seul endroit.
  */
 import { JsonRpcPeer } from "../../realtime/JsonRpcPeer";

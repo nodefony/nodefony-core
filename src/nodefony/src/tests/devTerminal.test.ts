@@ -307,6 +307,28 @@ describe("environnement d'un serveur relayé (#536)", () => {
         .FORCE_COLOR,
     ).to.equal(undefined);
   });
+
+  it("FORCE_COLOR suit la profondeur : 24 bits → 3, 8 bits → 2, 4 bits → 1, monochrome → absent", () => {
+    const size = { columns: 80, rows: 24 };
+    expect(relayedTerminalEnv({}, size, 24).FORCE_COLOR).to.equal("3");
+    expect(relayedTerminalEnv({}, size, 8).FORCE_COLOR).to.equal("2");
+    expect(relayedTerminalEnv({}, size, 4).FORCE_COLOR).to.equal("1");
+    expect(relayedTerminalEnv({}, size, 1).FORCE_COLOR).to.equal(undefined);
+  });
+
+  it("des dimensions absentes ou nulles reviennent à 80×24", () => {
+    for (const size of [
+      { columns: undefined, rows: undefined },
+      { columns: 0, rows: 0 },
+    ]) {
+      const env = relayedTerminalEnv({}, size, 1);
+      expect(parseTerminalVerdict(env[DEV_TERMINAL_ENV] ?? "")).to.deep.equal({
+        input: false,
+        columns: 80,
+        rows: 24,
+      });
+    }
+  });
 });
 
 /**

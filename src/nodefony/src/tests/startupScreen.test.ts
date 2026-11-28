@@ -60,6 +60,7 @@ import {
   type IBootReport,
 } from "../kernel/bootReport";
 import type { DevProcessInfo } from "../service/dev/devProcess";
+import { devSupervisorMode } from "../service/dev/DevSupervisor";
 import Pdu from "../syslog/Pdu";
 
 const ESC = "\x1b";
@@ -476,6 +477,29 @@ describe("choix du rendu", () => {
       supportsHyperlinks({ FORCE_HYPERLINK: "0", WT_SESSION: "1" }, true),
     ).to.equal(false);
     expect(supportsHyperlinks({ FORCE_HYPERLINK: "1" }, false)).to.equal(true);
+  });
+
+  // `devSupervisorMode` : le rendu vu du superviseur. Chaque cas fixe `--output`
+  // ou `NF_NO_TTY`, pour ne jamais dépendre du terminal qui lance les tests.
+  it("superviseur : --output json (ou --output=plain) l'emporte, quel que soit le terminal", () => {
+    expect(devSupervisorMode(["--output", "json"], {})).to.equal("json");
+    expect(devSupervisorMode(["--output=plain"], {})).to.equal("plain");
+    expect(
+      devSupervisorMode(["--output", "json"], { NF_OUTPUT: "plain" }),
+    ).to.equal("json");
+  });
+
+  it("superviseur : une valeur invalide rend human sans lever", () => {
+    expect(devSupervisorMode(["--output", "yaml"], {})).to.equal("human");
+    expect(devSupervisorMode(["--output="], {})).to.equal("human");
+    expect(devSupervisorMode([], { NF_OUTPUT: "x" })).to.equal("human");
+  });
+
+  it("superviseur : NF_NO_TTY sans --output rend plain, quel que soit le terminal", () => {
+    expect(devSupervisorMode([], { NF_NO_TTY: "1" })).to.equal("plain");
+    expect(
+      devSupervisorMode(["--output", "json"], { NF_NO_TTY: "1" }),
+    ).to.equal("json");
   });
 });
 
