@@ -146,6 +146,7 @@ import {
   runCapturedCommand,
   type IRunCapturedOptions,
 } from "./capturedCommand";
+import { crashVerdict } from "./crashVerdict";
 
 // Les règles du watch vivent dans `devWatch.ts` ; le superviseur les ré-exporte
 // pour que chaque consommateur garde son import. Importées puis exportées (et non
@@ -240,10 +241,6 @@ const SPIN = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "�
  */
 const SUSPENSION_RECHECK_MS = 1000;
 
-/** Au-delà de cette durée de vie, un crash n'est plus considéré « rapide ». */
-const FAST_CRASH_MS = 3000;
-/** Nombre maximal de redémarrages auto après un crash rapide (anti-boucle). */
-const MAX_SPAWN_RETRIES = 3;
 /** Pause avant un redémarrage après crash rapide (laisse les ports se libérer). */
 const RETRY_DELAY_MS = 1200;
 /** Délai max d'attente de libération des ports avant un restart. */
@@ -1780,77 +1777,30 @@ export class DevSupervisor {
   }
 
   /**
-   * Sortie **non sollicitée** de l'enfant. Crash rapide (< {@link FAST_CRASH_MS})
+   * Sortie **non sollicitée** de l'enfant. Crash rapide (≤ `FAST_CRASH_MS`, `crashVerdict.ts`)
    * → probable port pas encore libre : retry borné après attente des ports. Crash
    * tardif ou exit propre → on attend une sauvegarde (workflow nodemon).
+   *
+   * Le verdict est celui de {@link crashVerdict} ; cette méthode l'APPLIQUE :
+   * elle écrit la ligne, tient le compteur de reprises et relance.
    */
   #onChildCrash(code: number | null, signal: NodeJS.Signals | null): void {
-    const uptime = Date.now() - this.#childSpawnedAt;
-    const killed = signal === "SIGTERM" || signal === "SIGKILL";
-    // Boot raté SÉMANTIQUE (canal = code de sortie, pas d'IPC) : le Kernel enfant
-    // s'est arrêté « sans jamais démarrer » — soit aucun serveur en écoute
-    // (EX_UNAVAILABLE, garde-fou 0-serveur), soit config invalide (EX_CONFIG).
-    // Ce n'est NI un crash runtime à retry, NI un arrêt propre : message honnête
-    // + on attend une correction (le watch relancera à la prochaine sauvegarde).
-    // Le « pourquoi » détaillé a déjà été imprimé par l'enfant (stdout hérité).
-    if (!killed && (code === SysExit.UNAVAILABLE || code === SysExit.CONFIG)) {
-      const why =
-        code === SysExit.CONFIG
-          ? "configuration invalide"
-          : "aucun serveur démarré";
-      this.#log(
-        `le serveur ne démarre pas (${why}, code ${code}) — ` +
-          `corrige puis sauvegarde (voir le diagnostic ci-dessus)`,
-        "red",
-      );
-      this.#spawnRetries = 0;
-      return;
-    }
-    if (killed || !code) {
-      // Signal EXTERNE (on est dans le chemin « non sollicité » : ce superviseur
-      // n'a rien demandé) — un autre process a tué le serveur, typiquement un
-      // kill de port d'un AUTRE lancement dev (vécu : app imbriquée tmp/<app>
-      // SIGKILLée par le start.sh du repo). Le dire, sinon le message est une
-      // énigme (« SIGKILL ?? ») et ce superviseur relancera au prochain save →
-      // guerre de ports silencieuse.
-      if (killed) {
-        this.#log(
-          `serveur tué par un signal EXTERNE (${signal}) — un autre process a ` +
-            `pris les ports (autre lancement dev, kill de port ?). Sauvegarde un ` +
-            `fichier pour relancer ICI, ou arrête ce superviseur (Ctrl+C) si ` +
-            `l'autre runtime est légitime`,
-          "yellow",
-        );
-      } else {
-        this.#log(
-          `serveur arrêté (code ${code}) — en attente d'un changement`,
-          "yellow",
-        );
-      }
-      this.#spawnRetries = 0;
-      return;
-    }
-    if (uptime > FAST_CRASH_MS) {
-      this.#log(
-        `serveur arrêté (code ${code}) — en attente d'un changement`,
-        "red",
-      );
-      this.#spawnRetries = 0;
-      return;
-    }
-    if (this.#spawnRetries >= MAX_SPAWN_RETRIES) {
-      this.#log(
-        `crash rapide ×${this.#spawnRetries} — abandon ; corrige puis sauvegarde`,
-        "red",
-      );
-      this.#spawnRetries = 0;
-      return;
-    }
-    this.#spawnRetries += 1;
-    this.#log(
-      `crash rapide (${uptime}ms) — retry ${this.#spawnRetries}/${MAX_SPAWN_RETRIES}`,
-      "yellow",
+    const verdict = crashVerdict(
+      code,
+      signal,
+      Date.now() - this.#childSpawnedAt,
+      this.#spawnRetries,
     );
+    if (!verdict.retry) {
+      this.#log(verdict.message, verdict.color);
+      // Toute sortie sans reprise rend son quota entier à la série suivante.
+      this.#spawnRetries = 0;
+      return;
+    }
+    // La ligne annonce la reprise DÉJÀ comptée : `crashVerdict` l'a composée
+    // avec `retries + 1`.
+    this.#spawnRetries += 1;
+    this.#log(verdict.message, verdict.color);
     void this.#respawnAfterPorts();
   }
 
