@@ -30,3 +30,24 @@ export interface IReadStateContext {
    */
   progress(update: IRpcProgressUpdate): boolean;
 }
+
+/**
+ * Une proposition de complétion venue du serveur vivant (`command.complete`) :
+ * la forme de `CompletionItem` du protocole LSP, réduite à ce qu'une invite
+ * dessine.
+ */
+export interface ICompletionItem {
+  /** Le mot proposé, tel qu'il s'écrira dans la saisie (`NF_DATABASE_URL`). */
+  readonly label: string;
+  /**
+   * Ce que la bande montre à côté (« posée », « absente — requise »). Jamais
+   * une valeur : la bande s'affiche à l'écran, et une capture la publie.
+   */
+  readonly detail?: string;
+}
+
+/** Ce que reçoit `Command.complete`. */
+export interface ICompleteContext {
+  /** Abandonné quand la saisie change, ou quand le superviseur disparaît. */
+  readonly signal: AbortSignal;
+}

@@ -3,6 +3,7 @@ import {
   parseNfEnvOverrides,
   pathLooksSecret,
 } from "../config/envOverride";
+import type { ICompletionItem } from "../command/readState";
 import {
   isEnvVarRequired,
   isSensitiveEnvVar,
@@ -496,4 +497,89 @@ export function buildEnvReport(input: {
     catalogAvailable: catalog !== null,
     notes,
   };
+}
+
+/**
+ * Le rapport réduit à UNE variable — `nodefony env NF_LOG_LEVEL`. La cascade
+ * des fichiers reste entière (c'est elle qui explique la provenance) ; chaque
+ * liste ne garde que ce qui porte ce nom. Un nom que rien ne porte le DIT, avec
+ * le nom proche quand il y en a un : un rapport vide se lirait « tout va bien ».
+ *
+ * Pure : le code de sortie suit le rapport réduit — 78 seulement si CETTE
+ * variable est requise et manque.
+ *
+ * @param report - le rapport complet.
+ * @param name - le nom exact, casse comprise (les variables sont sensibles à
+ *   la casse sous linux et macOS).
+ * @returns un rapport neuf ; `report` n'est pas modifié.
+ */
+export function narrowEnvReport(report: IEnvReport, name: string): IEnvReport {
+  const narrowed: IEnvReport = {
+    ...report,
+    vars: report.vars.filter((v) => v.name === name),
+    overrides: report.overrides.filter((o) => o.envKey === name),
+    unknown: report.unknown.filter((u) => u.name === name),
+    reserved: report.reserved.filter((r) => r.name === name),
+    settings: report.settings.filter((s) => s.name === name),
+    inconsistencies: report.inconsistencies.filter((i) => i.name === name),
+    notes: [...report.notes],
+  };
+  const found =
+    narrowed.vars.length +
+    narrowed.overrides.length +
+    narrowed.unknown.length +
+    narrowed.reserved.length +
+    narrowed.settings.length;
+  if (found === 0) {
+    const suggestion = closestMatch(name, [
+      ...report.vars.map((v) => v.name),
+      ...report.settings.map((s) => s.name),
+      ...report.reserved.map((r) => r.name),
+    ]);
+    narrowed.notes.push(
+      `${name} : ni déclarée par l'application, ni présente dans l'environnement` +
+        (suggestion === null ? "" : ` — vouliez-vous dire ${suggestion} ?`),
+    );
+  }
+  return narrowed;
+}
+
+/**
+ * Ce que Tab propose après `env` : les variables que l'application DÉCLARE
+ * (`env.ts`, réglages des modules) et celles que l'environnement POSE (hors
+ * catalogue, surcharges `NF__…`, variables du framework), chacune marquée
+ * posée ou absente. Jamais la valeur : la bande s'affiche à l'écran, et un
+ * secret y serait publié par la première capture.
+ *
+ * @param report - le rapport de l'environnement décrit (celui du serveur, en
+ *   direct).
+ * @returns les propositions, triées par nom, sans doublon.
+ */
+export function envCompletionItems(report: IEnvReport): ICompletionItem[] {
+  const items = new Map<string, string>();
+  const put = (name: string, detail: string): void => {
+    if (!items.has(name)) items.set(name, detail);
+  };
+  for (const v of report.vars) {
+    put(
+      v.name,
+      v.value !== null
+        ? "posée"
+        : v.missing
+          ? "absente — requise"
+          : v.default !== undefined
+            ? "absente — défaut"
+            : "absente",
+    );
+  }
+  for (const s of report.settings) {
+    put(s.name, `${s.value === null ? "absente" : "posée"} · ${s.module}`);
+  }
+  for (const o of report.overrides)
+    put(o.envKey, `posée · surcharge ${o.module}`);
+  for (const r of report.reserved) put(r.name, "posée · framework");
+  for (const u of report.unknown) put(u.name, "posée · non déclarée");
+  return [...items.keys()]
+    .sort()
+    .map((label) => ({ label, detail: items.get(label) ?? "" }));
 }

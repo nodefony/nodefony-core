@@ -1516,7 +1516,11 @@ export class DevSupervisor {
           },
           quit: () => void this.#shutdown(),
         }),
-        cliCommandAction(() => this.#cliManifest(), this.#promptLauncher()),
+        cliCommandAction(
+          () => this.#cliManifest(),
+          this.#promptLauncher(),
+          this.#live.completer(),
+        ),
         shellLineAction(this.#shellLauncher()),
         terminalLineAction(this.#terminalLauncher()),
       ],

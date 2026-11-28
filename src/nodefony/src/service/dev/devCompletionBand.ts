@@ -13,6 +13,11 @@ import type { IRegion } from "./devLayout";
 import type { InputEvent } from "./inputDecoder";
 import type { ScreenCharset } from "./startupScreen";
 
+/** Le mot proposé seul : le début de la ligne est déjà dans l'invite. */
+function wordOf(candidate: string): string {
+  return candidate.slice(candidate.lastIndexOf(" ") + 1);
+}
+
 /** Propositions montrées au plus à la fois : la bande défile au-delà. */
 const COMPLETION_ROWS = 8;
 
@@ -42,12 +47,15 @@ export class CompletionBand implements IDevBand {
   /**
    * @param candidates - les saisies entières proposées, dans l'ordre des
    *   actions.
+   * @param paint - couleur, jeu de caractères, et le détail de certaines
+   *   propositions (« posée »), montré estompé à côté du mot.
    */
   constructor(
     readonly candidates: readonly string[],
     readonly paint: {
       readonly color: boolean;
       readonly charset: ScreenCharset;
+      readonly details?: ReadonlyMap<string, string> | null;
     },
     readonly hooks: ICompletionHooks,
   ) {}
@@ -99,18 +107,39 @@ export class CompletionBand implements IDevBand {
       0,
       Math.min(this.#selected - Math.floor(room / 2), shown.length - room),
     );
+    const details = this.paint.details ?? null;
+    // Les détails s'alignent sur le mot le plus long montré : une colonne.
+    let column = 0;
+    if (details !== null) {
+      for (const candidate of shown) {
+        if (!details.has(candidate)) continue;
+        column = Math.max(column, visibleWidth(wordOf(candidate)));
+      }
+    }
     for (let i = start; i < shown.length && out.length <= room; i++) {
       const candidate = shown[i];
       if (candidate === undefined) break;
       const on = i === this.#selected;
-      // Le mot proposé seul : le début de la ligne est déjà dans l'invite.
-      const word = candidate.slice(candidate.lastIndexOf(" ") + 1);
-      const line = fitToWidth(
-        `${on ? (ascii ? ">" : "▸") : " "} ${word}`,
-        width,
-        ellipsis,
+      const word = wordOf(candidate);
+      const detail = details?.get(candidate);
+      const marked = `${on ? (ascii ? ">" : "▸") : " "} ${word}`;
+      if (detail === undefined) {
+        const line = fitToWidth(marked, width, ellipsis);
+        out.push(on ? paint("1;7", line) : line);
+        continue;
+      }
+      // Le mot d'abord : un détail ne le pousse jamais hors de la ligne.
+      const padded = `${marked}${" ".repeat(Math.max(0, column - visibleWidth(word)))}  `;
+      const free = width - visibleWidth(padded);
+      if (free < 4) {
+        const line = fitToWidth(marked, width, ellipsis);
+        out.push(on ? paint("1;7", line) : line);
+        continue;
+      }
+      const tail = fitToWidth(detail, free, ellipsis);
+      out.push(
+        on ? paint("1;7", `${padded}${tail}`) : `${padded}${paint("2", tail)}`,
       );
-      out.push(on ? paint("1;7", line) : line);
     }
     while (out.length < region.height) out.push("");
     return out.slice(0, region.height);

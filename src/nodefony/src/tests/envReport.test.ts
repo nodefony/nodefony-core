@@ -1,6 +1,11 @@
 import { describe, it } from "vitest";
 import { assert } from "vitest";
-import { buildEnvReport } from "../cli/envReport";
+import {
+  buildEnvReport,
+  envCompletionItems,
+  narrowEnvReport,
+} from "../cli/envReport";
+import { parseEnvArgv } from "../cli/env";
 import { renderEnvReport } from "../cli/envRender";
 import { envFileOrder } from "../runtime/loadEnv";
 import type { NamedEnvVarMeta } from "../config/defineEnv";
@@ -372,5 +377,79 @@ describe("rapport d'environnement (nodefony env)", () => {
     assert.lengthOf(rows, 2);
     const cols = rows.map((l) => l.lastIndexOf(".env"));
     assert.equal(cols[0], cols[1]);
+  });
+});
+
+describe("nodefony env <nom> et Tab après env (#538)", () => {
+  const report = () =>
+    buildEnvReport({
+      runtimeEnv: "development",
+      processEnv: { NF_PORT: "5152", NF_PROT: "1", NF_API_KEY: "sk-secret-42" },
+      files: [{ source: ".env", vars: { NF_PORT: "5152" } }],
+      catalog: [
+        meta("NF_PORT", { kind: "number" }),
+        meta("NF_DATABASE_URL"),
+        meta("NF_LOG_DRIVER", { default: "stdout" }),
+        meta("NF_API_KEY"),
+      ],
+    });
+
+  it("le rapport réduit à UNE variable : la cascade reste, le reste part", () => {
+    const full = report();
+    const one = narrowEnvReport(full, "NF_PORT");
+    assert.deepEqual(
+      one.vars.map((v) => v.name),
+      ["NF_PORT"],
+    );
+    assert.deepEqual(one.unknown, []);
+    assert.deepEqual(one.levels, full.levels);
+    // Le rapport d'origine n'est pas touché.
+    assert.isAbove(full.vars.length, 1);
+    assert.deepEqual(full.notes, one.notes);
+  });
+
+  it("un nom que rien ne porte le DIT, avec le nom proche", () => {
+    const one = narrowEnvReport(report(), "NF_PORTT");
+    assert.deepEqual(one.vars, []);
+    assert.include(one.notes.at(-1) ?? "", "NF_PORTT : ni déclarée");
+    assert.include(one.notes.at(-1) ?? "", "vouliez-vous dire NF_PORT ?");
+    // Une variable posée hors catalogue se trouve, elle.
+    assert.deepEqual(
+      narrowEnvReport(report(), "NF_PROT").unknown.map((u) => u.name),
+      ["NF_PROT"],
+    );
+  });
+
+  it("Tab : posée, absente, requise, sur son défaut, non déclarée — triées, jamais la valeur", () => {
+    const items = envCompletionItems(report());
+    assert.deepEqual(items, [
+      { label: "NF_API_KEY", detail: "posée" },
+      { label: "NF_DATABASE_URL", detail: "absente — requise" },
+      { label: "NF_LOG_DRIVER", detail: "absente — défaut" },
+      { label: "NF_PORT", detail: "posée" },
+      { label: "NF_PROT", detail: "posée · non déclarée" },
+    ]);
+    assert.notInclude(JSON.stringify(items), "sk-secret-42");
+    assert.notInclude(JSON.stringify(items), "5152");
+  });
+
+  it("le parseur prend UN nom ; deux, ou un nom avec --example, sont refusés", () => {
+    const one = parseEnvArgv(["env", "NF_PORT", "--json"]);
+    assert.isFalse("error" in one);
+    if (!("error" in one)) {
+      assert.equal(one.name, "NF_PORT");
+      assert.isTrue(one.json);
+    }
+    const none = parseEnvArgv(["env"]);
+    assert.isFalse("error" in none);
+    if (!("error" in none)) assert.isNull(none.name);
+    assert.deepEqual(parseEnvArgv(["env", "NF_A", "NF_B"]), {
+      error: "un seul nom de variable — « NF_B » en trop",
+    });
+    assert.isTrue("error" in parseEnvArgv(["env", "NF_A", "--example"]));
+    // La valeur de --env n'est pas un nom.
+    const target = parseEnvArgv(["env", "--env", "production"]);
+    assert.isFalse("error" in target);
+    if (!("error" in target)) assert.isNull(target.name);
   });
 });

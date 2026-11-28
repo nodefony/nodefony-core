@@ -25,6 +25,7 @@ import type { ChildProcess } from "node:child_process";
 import { isAbsolute } from "node:path";
 import type { IQuestion, QuestionValue } from "../../cli/question";
 import { isWireAnswer, isWireQuestion } from "../../cli/questionWire";
+import type { ICompletionItem } from "../../command/readState";
 import type { RpcPart } from "../../realtime/JsonRpcPeer";
 import type { IStartupView, IStatusContext } from "./startupScreen";
 import {
@@ -230,12 +231,41 @@ export type CommandExecuteResult =
       readonly parts: readonly RpcPart[];
     };
 
-/** La réponse « cette commande ne se sert pas en direct », partagée et figée. */
-export const NOT_LIVE: CommandExecuteResult = Object.freeze({ live: false });
+/**
+ * La réponse « cette commande ne se sert pas en direct », partagée et figée —
+ * à `command.execute` comme à `command.complete`.
+ */
+export const NOT_LIVE: { readonly live: false } = Object.freeze({
+  live: false,
+});
 
-/** Les actions que le serveur expose au superviseur — une seule. */
+/**
+ * Ce que Tab demande au serveur : la commande et ses mots, le dernier étant
+ * celui en cours (vide après un blanc) — la forme d'une requête
+ * `textDocument/completion` (LSP), réduite à une ligne d'invite.
+ */
+export interface ICommandCompleteParams {
+  /** Nom de la commande, tel que le manifeste le connaît (`env`). */
+  readonly command: string;
+  /** Les mots après le nom, le dernier en cours : `["--json", "NF_"]`. */
+  readonly arguments: readonly string[];
+}
+
+/**
+ * La réponse à Tab. `live: false` : la commande ne propose rien d'elle-même,
+ * le manifeste suffit — une DONNÉE, pas une erreur.
+ */
+export type CommandCompleteResult =
+  | { readonly live: false }
+  | { readonly live: true; readonly items: readonly ICompletionItem[] };
+
+/** Les actions que le serveur expose au superviseur. */
 export type DevActions = {
   "command.execute": { in: ICommandExecuteParams; out: CommandExecuteResult };
+  "command.complete": {
+    in: ICommandCompleteParams;
+    out: CommandCompleteResult;
+  };
 };
 
 /** Les notifications que le serveur émet vers le superviseur. */
@@ -306,6 +336,69 @@ export function isCommandExecuteParams(
     if (bytes > MAX_LIVE_REQUEST_BYTES) return false;
   }
   return true;
+}
+
+/**
+ * Délai d'une complétion. Tab doit rester imperceptible : au-delà, l'invite
+ * se contente du manifeste — `env`, la seule servie, répond en ~12 ms.
+ */
+export const LIVE_COMPLETE_TIMEOUT_MS = 1_000;
+
+/** Propositions rendues au plus : une bande n'en montre que huit à la fois. */
+export const MAX_COMPLETION_ITEMS = 200;
+/** Longueur maximale d'un mot proposé, et de son détail. */
+const MAX_COMPLETION_LABEL_LENGTH = 256;
+const MAX_COMPLETION_DETAIL_LENGTH = 80;
+
+/**
+ * Des paramètres de `command.complete` exploitables : nom non vide, au moins
+ * un mot (celui en cours), le tout sous {@link MAX_LIVE_REQUEST_BYTES}. Même
+ * règle que {@link isCommandExecuteParams}, la largeur en moins.
+ *
+ * @param value - les `params` reçus.
+ * @returns `true` si la requête peut être servie.
+ */
+export function isCommandCompleteParams(
+  value: unknown,
+): value is ICommandCompleteParams {
+  if (!isJsonObject(value)) return false;
+  const { command, arguments: args } = value;
+  if (!Array.isArray(args) || args.length === 0) return false;
+  return isCommandExecuteParams({ command, arguments: args, columns: 1 });
+}
+
+/**
+ * Les propositions telles qu'elles partent sur le fil : au plus
+ * {@link MAX_COMPLETION_ITEMS}, mots vides, trop longs ou portant un blanc
+ * écartés (ils casseraient la ligne), détail tronqué. Le serveur les borne,
+ * le superviseur les reborne : chacun juge ce qu'il reçoit.
+ *
+ * @param items - ce qu'une commande, ou le fil, a rendu.
+ * @returns les propositions exploitables, dans leur ordre.
+ */
+export function boundCompletionItems(
+  items: unknown,
+): readonly ICompletionItem[] {
+  if (!Array.isArray(items)) return [];
+  const out: ICompletionItem[] = [];
+  for (const item of items) {
+    if (out.length === MAX_COMPLETION_ITEMS) break;
+    if (!isJsonObject(item)) continue;
+    const { label, detail } = item;
+    if (
+      typeof label !== "string" ||
+      label.length === 0 ||
+      label.length > MAX_COMPLETION_LABEL_LENGTH ||
+      /\s/.test(label)
+    )
+      continue;
+    out.push(
+      typeof detail === "string" && detail.length > 0
+        ? { label, detail: detail.slice(0, MAX_COMPLETION_DETAIL_LENGTH) }
+        : { label },
+    );
+  }
+  return out;
 }
 
 /** Au-delà, un plan n'est plus une déclaration mais un déversement. */

@@ -4,6 +4,7 @@
  * Figé par l'ADR : il ne bouge pas d'un lot à l'autre, chacun l'implémente.
  */
 import type { IQuestion, IQuestionOutcome } from "../../cli/question";
+import type { ICompletionItem } from "../../command/readState";
 import { redactSecrets } from "../../runtime/redact";
 import {
   PROMPT_INTERRUPTED_CODE,
@@ -74,11 +75,15 @@ export interface IPromptAction {
   matches(input: string): boolean;
   /**
    * Les saisies ENTIÈRES qui prolongent `prefix` (Tab) : `/re` → `/restart`,
-   * `/nodefony build --f` → `/nodefony build --force`.
+   * `/nodefony build --f` → `/nodefony build --force`. Une proposition est
+   * une chaîne, ou `{ text, detail }` quand la bande doit dire quelque chose
+   * à côté (« posée », « absente ») — jamais une valeur.
    *
    * @param prefix - la saisie, du début au curseur.
    */
-  complete?(prefix: string): readonly string[] | Promise<readonly string[]>;
+  complete?(
+    prefix: string,
+  ): readonly PromptCompletion[] | Promise<readonly PromptCompletion[]>;
   /**
    * Un libellé : l'action ouvre SON onglet (`run`), titré ainsi — sa sortie y
    * reste, à l'abri du trafic du serveur, et son issue ✓ / ✗ s'y lit. Absent,
@@ -291,6 +296,27 @@ export function splitPromptLine(line: string): string[] | null {
  * code de sortie (`promptLaunch.ts#launchPromptCommand`, posé par le
  * superviseur).
  */
+/**
+ * Une proposition de Tab qui porte un détail : la saisie entière, et ce que
+ * la bande montre à côté du mot (`ICompletionItem.detail`).
+ */
+export interface IPromptCompletion {
+  readonly text: string;
+  readonly detail?: string;
+}
+
+/** Une proposition de Tab : la saisie entière, avec ou sans détail. */
+export type PromptCompletion = string | IPromptCompletion;
+
+/**
+ * Tab vers le serveur vivant (`command.complete`) : `argv` = le nom de la
+ * commande puis ses mots, le dernier en cours. `null` : rien de plus que le
+ * manifeste — serveur absent, pas prêt, muet, ou commande sans `complete()`.
+ */
+export type PromptCommandCompleter = (
+  argv: readonly string[],
+) => Promise<readonly ICompletionItem[] | null>;
+
 export type PromptCommandLauncher = (
   argv: readonly string[],
   io: IPromptIO,
@@ -312,11 +338,15 @@ export type PromptCommandLauncher = (
  *   ne se lance — sans lui, rien ne dit qu'une commande refuse l'invite.
  * @param launch - le lanceur. Absent : la commande est refusée avec la ligne
  *   à taper dans un autre terminal.
+ * @param completeLive - Tab vers le serveur vivant : les mots que seule
+ *   l'application connaît (`env NF_<Tab>`), ajoutés APRÈS ceux du manifeste.
+ *   Absent, ou `null` rendu : le manifeste seul.
  * @returns l'action.
  */
 export function cliCommandAction(
   manifest?: () => ICliManifest | null,
   launch?: PromptCommandLauncher,
+  completeLive?: PromptCommandCompleter,
 ): IPromptAction {
   const head = `${PROMPT_COMMAND_PREFIX}${CLI_PROMPT_COMMAND.id}`;
   const nameOf = (input: string): string =>
@@ -343,7 +373,9 @@ export function cliCommandAction(
           /\s/.test(trimmed.charAt(head.length)))
       );
     },
-    complete: (prefix: string): readonly string[] => {
+    complete: (
+      prefix: string,
+    ): readonly PromptCompletion[] | Promise<readonly PromptCompletion[]> => {
       const line = prefix.trimStart();
       if (!line.startsWith(PROMPT_COMMAND_PREFIX)) return [];
       if (line.length <= head.length)
@@ -373,7 +405,34 @@ export function cliCommandAction(
         seen.add(word);
         out.push(`${lead} ${word}`);
       }
-      return out;
+      // Le mot en cours n'est ni une option ni le nom de la commande :
+      // l'application qui tourne peut en savoir plus que le manifeste. Ce
+      // qui suit une option à valeur (`--env <e>`), la commande en juge.
+      const command =
+        before[0] === undefined
+          ? undefined
+          : findPromptCommand(read, before[0]);
+      if (
+        completeLive === undefined ||
+        command === undefined ||
+        typed.startsWith("-") ||
+        !isPromptCommand(command)
+      ) {
+        return out;
+      }
+      return completeLive([command.name, ...words.slice(1)]).then((items) => {
+        if (items === null) return out;
+        const merged: PromptCompletion[] = [...out];
+        for (const item of items) {
+          if (!item.label.startsWith(typed) || seen.has(item.label)) continue;
+          seen.add(item.label);
+          const text = `${lead} ${item.label}`;
+          merged.push(
+            item.detail === undefined ? text : { text, detail: item.detail },
+          );
+        }
+        return merged;
+      });
     },
     run: async (
       input: string,

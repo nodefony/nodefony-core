@@ -44,6 +44,8 @@ import {
 import {
   DEV_CHANNEL,
   DEV_READY,
+  boundCompletionItems,
+  isCommandCompleteParams,
   isCommandExecuteParams,
   LIVE_RESULT_TOO_LARGE,
   listenToSupervisor,
@@ -52,10 +54,12 @@ import {
   sendRpcToSupervisor,
   sendToSupervisor,
   terminateOnSupervisorLoss,
+  type CommandCompleteResult,
   type CommandExecuteResult,
   type DevActions,
   type DevChannelMessage,
   type DevEvents,
+  type ICommandCompleteParams,
   type ICommandExecuteParams,
   type IDevChannelEndpoint,
   type ISupervisorLossTarget,
@@ -78,13 +82,43 @@ const noop = (): void => {};
  * `{ live: false }` quand la commande ne se sert pas en mémoire. `call.signal`
  * est abandonné quand l'invite annule.
  */
-export type LiveCommandExecutor = (
+export type LiveCommandExecutor = ((
   params: ICommandExecuteParams,
   call: IRpcCall,
-) => CommandExecuteResult | Promise<CommandExecuteResult>;
+) => CommandExecuteResult | Promise<CommandExecuteResult>) & {
+  /**
+   * Sert Tab (`command.complete`) — `{ live: false }` quand la commande ne
+   * propose rien d'elle-même. Absente : la méthode n'est pas servie, et Tab
+   * se contente du manifeste. Portée PAR l'exécuteur : la voie en direct reste
+   * un seul objet, que le noyau branche d'un geste.
+   */
+  readonly complete?: (
+    params: ICommandCompleteParams,
+    call: IRpcCall,
+  ) => Promise<CommandCompleteResult>;
+};
 
 /** Le pair du serveur : il émet `dev.ready`, ne reçoit que des requêtes. */
 type ServerDevPeer = JsonRpcPeer<DevEvents, DefaultEventsMap, DevActions>;
+
+/**
+ * Sert UNE requête `command.complete` : paramètres vérifiés, propositions
+ * bornées (`boundCompletionItems`) — une commande qui en rendrait mille ne
+ * fait pas déborder le fil.
+ */
+async function serveLiveCompletion(
+  params: unknown,
+  call: IRpcCall,
+  complete: NonNullable<LiveCommandExecutor["complete"]>,
+): Promise<CommandCompleteResult> {
+  if (!isCommandCompleteParams(params)) {
+    throw new RpcError("invalid params", JsonRpcError.INVALID_PARAMS);
+  }
+  const result = await complete(params, call);
+  return result.live
+    ? { live: true, items: boundCompletionItems(result.items) }
+    : result;
+}
 
 /**
  * Sert UNE requête `command.execute` : paramètres vérifiés (ils viennent du
@@ -252,6 +286,12 @@ export class SupervisorLink {
     peer.registerCall("command.execute", (params, call) =>
       serveLiveCommand(params, call, execute),
     );
+    const complete = execute.complete;
+    if (complete !== undefined) {
+      peer.registerCall("command.complete", (params, call) =>
+        serveLiveCompletion(params, call, complete),
+      );
+    }
     const unlisten = this.listen((message) => {
       if (message.type === "rpc") peer.receive(message.frame);
     });

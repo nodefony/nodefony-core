@@ -366,6 +366,49 @@ describe("cliCommandAction — Tab par computeCompletions (D12)", () => {
     expect(complete("nodefony b")).to.deep.equal([]);
   });
 
+  it("Tab en direct : les mots du serveur APRÈS ceux du manifeste, avec leur détail", async () => {
+    const calls: (readonly string[])[] = [];
+    const live = cliCommandAction(
+      () => ({
+        ...manifest,
+        commands: [...manifest.commands, command("env", ["--json"])],
+      }),
+      undefined,
+      async (argv) => {
+        calls.push(argv);
+        return [
+          { label: "NF_PORT", detail: "posée" },
+          { label: "NF_DATABASE_URL", detail: "absente — requise" },
+          { label: "AUTRE" },
+        ];
+      },
+    );
+    expect(await live.complete?.("/nodefony env NF_")).to.deep.equal([
+      { text: "/nodefony env NF_PORT", detail: "posée" },
+      { text: "/nodefony env NF_DATABASE_URL", detail: "absente — requise" },
+    ]);
+    expect(calls).to.deep.equal([["env", "NF_"]]);
+    // Une option se complète au manifeste seul, sans aller-retour.
+    expect(live.complete?.("/nodefony env --j")).to.deep.equal([
+      "/nodefony env --json",
+    ]);
+    // Le nom de la commande, une commande refusée : jamais le serveur.
+    await live.complete?.("/nodefony en");
+    await live.complete?.("/nodefony development ");
+    expect(calls).to.have.length(1);
+  });
+
+  it("Tab en direct qui ne sait rien (null) : le manifeste seul", async () => {
+    const live = cliCommandAction(
+      () => manifest,
+      undefined,
+      async () => null,
+    );
+    expect(await live.complete?.("/nodefony create ")).to.include(
+      "/nodefony create app",
+    );
+  });
+
   it("isPromptCommand : la règle commune à la bande et à Tab", () => {
     const [development, , build] = RUNTIME_MANIFEST.commands;
     expect(isPromptCommand(build!)).to.equal(true);
