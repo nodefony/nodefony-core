@@ -1,8 +1,12 @@
+import { Console } from "node:console";
+import { Writable } from "node:stream";
+import { parseArgs } from "node:util";
 import {
   CONSOLE_DATA_RUN_PROFILE,
   OptionsCommandInterface,
   CliKernel,
   Command,
+  type ICommandResult,
 } from "nodefony";
 import type { UserService } from "@nodefony/user";
 
@@ -22,6 +26,30 @@ const RESET = "\x1b[0m";
 
 /** Défaut volontairement BORNÉ — une liste se borne, toujours. */
 const DEFAULT_LIMIT = 50;
+
+/** Les filtres de la liste, tels que les options les portent. */
+interface IUserListOptions {
+  query?: string;
+  role?: string;
+  limit?: string;
+  json?: boolean;
+}
+
+/**
+ * `console.table` rendu dans une chaîne : la CLI et l'invite écrivent le MÊME
+ * tableau. La console écrit en synchrone dans son flux, qui ne fait que garder.
+ */
+function tableText(rows: readonly object[]): string {
+  const chunks: string[] = [];
+  const sink = new Writable({
+    write(chunk: Buffer | string, _encoding, done) {
+      chunks.push(String(chunk));
+      done();
+    },
+  });
+  new Console({ stdout: sink, stderr: sink, colorMode: false }).table(rows);
+  return chunks.join("");
+}
 
 /**
  * `nodefony security:user:list` — qui a un compte dans cette application.
@@ -66,15 +94,9 @@ class SecurityUserList extends Command {
     this.addOption("-j, --json", "sortie JSON (scripts/CI)");
   }
 
-  override async generate(opts: {
-    query?: string;
-    role?: string;
-    limit?: string;
-    json?: boolean;
-  }): Promise<this> {
-    const users = this.kernel?.container?.get("users") as
-      UserService | undefined;
-    if (!users) {
+  override async generate(opts: IUserListOptions): Promise<this> {
+    const text = await this.#produce(opts);
+    if (text === null) {
       this.log(
         `service « users » absent — l'application ne provisionne pas son ` +
           `annuaire utilisateurs.`,
@@ -83,6 +105,55 @@ class SecurityUserList extends Command {
       process.exitCode = 1;
       return this;
     }
+    process.stdout.write(text);
+    return this;
+  }
+
+  /**
+   * Servie EN DIRECT à l'invite du superviseur : la base que le serveur a
+   * déjà ouverte, lue par le même producteur que la CLI. Lecture bornée
+   * (`listPage`). `null` — la commande part en sous-processus — pour l'aide,
+   * une option inconnue, un argument, ou sans service `users`.
+   */
+  override async readState(
+    args: readonly string[],
+  ): Promise<ICommandResult | null> {
+    let opts: IUserListOptions;
+    try {
+      const { values, positionals } = parseArgs({
+        args: [...args],
+        options: {
+          query: { type: "string", short: "q" },
+          role: { type: "string", short: "r" },
+          limit: { type: "string", short: "l" },
+          json: { type: "boolean", short: "j" },
+        },
+        allowPositionals: true,
+        strict: true,
+      });
+      if (positionals.length > 0) return null;
+      opts = values;
+    } catch {
+      return null;
+    }
+    const text = await this.#produce(opts);
+    if (text === null) return null;
+    return {
+      code: 0,
+      parts: [opts.json ? { text, mediaType: "application/json" } : { text }],
+    };
+  }
+
+  /**
+   * Le producteur UNIQUE de la liste : la CLI l'écrit, l'invite le rend en
+   * part `text`.
+   *
+   * @returns le texte, ou `null` sans service `users`.
+   */
+  async #produce(opts: IUserListOptions): Promise<string | null> {
+    const users = this.kernel?.container?.get("users") as
+      UserService | undefined;
+    if (!users) return null;
 
     const limit = Number.parseInt(opts.limit ?? "", 10);
     const page = await users.listPage({
@@ -107,30 +178,25 @@ class SecurityUserList extends Command {
     }));
 
     if (opts.json) {
-      process.stdout.write(
-        `${JSON.stringify({ items: rows, hasNext: page.hasNext }, null, 2)}\n`,
-      );
-      return this;
+      return `${JSON.stringify({ items: rows, hasNext: page.hasNext }, null, 2)}\n`;
     }
 
     if (rows.length === 0) {
-      process.stdout.write(
+      return (
         `aucun compte${opts.query || opts.role ? " pour ce filtre" : ""} — ` +
-          `nodefony security:user:add <identifiant>\n`,
+        `nodefony security:user:add <identifiant>\n`
       );
-      return this;
     }
 
-    process.stdout.write(`\n${BOLD}👤 Comptes${RESET}\n`);
-    console.table(rows);
-    process.stdout.write(
+    return (
+      `\n${BOLD}👤 Comptes${RESET}\n` +
+      tableText(rows) +
       `${rows.length} compte(s)` +
-        (page.hasNext
-          ? `${DIM} — page bornée, il y en a d'autres (--limit)${RESET}`
-          : "") +
-        `\n\n`,
+      (page.hasNext
+        ? `${DIM} — page bornée, il y en a d'autres (--limit)${RESET}`
+        : "") +
+      `\n\n`
     );
-    return this;
   }
 }
 
