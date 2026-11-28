@@ -77,7 +77,7 @@ export interface IRunCapturedOptions {
    * pris sur le bilan, au lieu d'attendre la borne d'inactivité.
    */
   readonly turbo?: boolean;
-  /** Silence toléré après le bilan de turbo (défaut {@link TURBO_FREEZE_GRACE_MS}). */
+  /** Silence toléré après le bilan de turbo (défaut `TURBO_FREEZE_GRACE_MS`, `turboFreeze.ts`). */
   readonly turboGraceMs?: number;
 }
 

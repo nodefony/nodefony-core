@@ -450,7 +450,7 @@ flowchart LR
   serveur relancé écoute. Une sauvegarde reçue entre-temps est rejouée ensuite, même après un
   build en échec — jamais un second build pendant que le serveur importe `dist/`, que rolldown
   vide avant d'écrire.
-- **Le dossier `frontend/` est exclu de la surveillance** (`devBuildPlan.ts#APP_DEV_BUILD_ARGS`) : une modification
+- **Le dossier `frontend/` est exclu de la surveillance** (`devWatch.ts#isIgnoredWatchPath`) : une modification
   front ne doit surtout pas redémarrer le serveur, sinon on perd le HMR de Vite.
 - **Hors monorepo**, jamais turbo, qui n'a rien à ordonner. Mais un module LOCAL (`modules/<nom>`,
   né de `create module`) est un workspace que l'app charge par son `dist/` et laisse hors de son
@@ -587,7 +587,7 @@ mesurables **au runtime** :
 | Les `.d.ts` atterrissent au milieu du JavaScript          | `declarationDir` absent du `tsconfig.declarations.json`            | Le déclarer explicitement (`./dist/types`)                                                                 |
 | `frontend:build` ne reconstruit rien                      | Comportement normal : le manifeste est plus récent que les sources | `--force` (`frontend-build.ts#FrontendBuild.generate` casse l'exit code en cas d'échec réel)               |
 | La documentation d'un module installé n'apparaît pas      | `docs` absent du champ `files` du paquet                           | L'ajouter — `listModuleDocs()` lit `docs/` dans `node_modules` (`docsReader.ts#gitLastUpdated`)            |
-| Modification front qui redémarre le serveur               | Le fichier vit hors du dossier surveillé comme frontend            | Le placer sous `frontend/` (exclu, `devBuildPlan.ts#APP_DEV_BUILD_ARGS`)                                   |
+| Modification front qui redémarre le serveur               | Le fichier vit hors du dossier surveillé comme frontend            | Le placer sous `frontend/` (exclu, `devWatch.ts#isIgnoredWatchPath`)                                       |
 
 ## 🧪 Tests & couverture
 
