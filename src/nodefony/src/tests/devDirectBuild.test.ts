@@ -25,6 +25,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll } from "vitest";
 import {
+  APP_DEV_BUILD_ARGS,
   DIRECT_BINS,
   directBuildPlan,
   PACKAGE_DECLARATIONS_ARGS,
@@ -112,6 +113,42 @@ describe("directBuildPlan — qui se rebâtit sans turbo", () => {
       declarations,
       ["tsgo", ...PACKAGE_DECLARATIONS_ARGS].join(" "),
     );
+  });
+});
+
+describe("arguments et binaires figés du rebuild", () => {
+  it("les listes d'arguments ont leur contenu exact et sont gelées", () => {
+    assert.deepStrictEqual(
+      [...APP_DEV_BUILD_ARGS],
+      ["-c", "rolldown.config.ts", "--sourcemap"],
+    );
+    assert.deepStrictEqual(
+      [...PACKAGE_DEV_BUILD_ARGS],
+      ["-c", "rolldown.config.ts"],
+    );
+    assert.deepStrictEqual(
+      [...PACKAGE_DECLARATIONS_ARGS],
+      ["-p", "tsconfig.declarations.json"],
+    );
+    for (const args of [
+      APP_DEV_BUILD_ARGS,
+      PACKAGE_DEV_BUILD_ARGS,
+      PACKAGE_DECLARATIONS_ARGS,
+    ]) {
+      assert.ok(Object.isFrozen(args));
+    }
+  });
+
+  it("DIRECT_BINS : trois binaires, chacun avec son paquet, table gelée", () => {
+    assert.deepStrictEqual(
+      { ...DIRECT_BINS },
+      {
+        rolldown: "rolldown",
+        tsgo: "@typescript/native-preview",
+        turbo: "turbo",
+      },
+    );
+    assert.ok(Object.isFrozen(DIRECT_BINS));
   });
 });
 
@@ -206,6 +243,48 @@ describe("readWorkspaceInfo — nom et script build d'un workspace", () => {
   });
 });
 
+describe("readWorkspaceInfo — manifestes de forme inattendue", () => {
+  it("nom non textuel, JSON non objet ou script build non textuel", () => {
+    const dir = path.join(scratch, "ws-shapes");
+    mkdirSync(dir, { recursive: true });
+    const write = (file: string, content: string): string => {
+      const target = path.join(dir, file);
+      writeFileSync(target, content);
+      return target;
+    };
+    assert.strictEqual(
+      readWorkspaceInfo(write("name-number.json", '{"name":42}'), dir),
+      null,
+    );
+    for (const { file, content } of [
+      { file: "null.json", content: "null" },
+      { file: "string.json", content: '"@x/nom"' },
+      { file: "number.json", content: "7" },
+    ]) {
+      assert.strictEqual(
+        readWorkspaceInfo(write(file, content), dir),
+        null,
+        file,
+      );
+    }
+    // Script build non textuel, ou `scripts` qui n'est pas un objet : pas de build.
+    assert.deepStrictEqual(
+      readWorkspaceInfo(
+        write("build-number.json", '{"name":"@x/b","scripts":{"build":1}}'),
+        dir,
+      ),
+      { name: "@x/b", dir, buildScript: undefined },
+    );
+    assert.deepStrictEqual(
+      readWorkspaceInfo(
+        write("scripts-null.json", '{"name":"@x/s","scripts":null}'),
+        dir,
+      ),
+      { name: "@x/s", dir, buildScript: undefined },
+    );
+  });
+});
+
 describe("resolveLocalBin — le fichier qu'exécute un binaire du projet", () => {
   it("résout rolldown depuis un workspace du dépôt, vers un fichier qui existe", () => {
     const cli = resolveLocalBin(
@@ -293,6 +372,30 @@ describe("resolveLocalBin — le fichier qu'exécute un binaire du projet", () =
     assert.strictEqual(
       resolveLocalBin(path.join(scratch, "fantome"), "fantome"),
       null,
+    );
+  });
+
+  it("sans champ bin, ou table qui ne nomme pas le binaire demandé → null", () => {
+    const root = path.join(scratch, "bins-null");
+    const noBin = path.join(root, "node_modules", "sans-bin");
+    const other = path.join(root, "node_modules", "autre-bin");
+    mkdirSync(path.join(other, "bin"), { recursive: true });
+    mkdirSync(noBin, { recursive: true });
+    writeFileSync(
+      path.join(noBin, "package.json"),
+      JSON.stringify({ name: "sans-bin" }),
+    );
+    writeFileSync(
+      path.join(other, "package.json"),
+      JSON.stringify({ name: "autre-bin", bin: { x: "./bin/x.mjs" } }),
+    );
+    writeFileSync(path.join(other, "bin", "x.mjs"), "");
+    assert.strictEqual(resolveLocalBin(root, "sans-bin"), null);
+    // Le binaire demandé (par défaut le nom du paquet) n'est pas dans la table.
+    assert.strictEqual(resolveLocalBin(root, "autre-bin"), null);
+    assert.strictEqual(
+      resolveLocalBin(root, "autre-bin", "x"),
+      path.join(other, "bin", "x.mjs"),
     );
   });
 });

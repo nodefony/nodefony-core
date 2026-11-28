@@ -10,11 +10,9 @@ import {
   writeFileSync,
 } from "node:fs";
 import { setTimeout as delay } from "node:timers/promises";
-import { createRequire } from "node:module";
 import { Nodefony } from "../../Nodefony";
 import path from "node:path";
 import { SysExit } from "../../cli/sysexits";
-import { portableSpawn } from "../../cli/execPortable";
 import {
   packageManagerExecArgs,
   resolvePackageManager,
@@ -116,12 +114,6 @@ import { buildPromptMenu } from "./devMenuBand";
 import { INSPECT_SUBJECTS } from "../../kernel/inspect/adminSubjects";
 import { ANSI } from "./ansi";
 import {
-  describeTurboFreeze,
-  TurboFreezeWatch,
-  turboVerbosityArgs,
-  type ITurboFreezeVerdict,
-} from "./turboFreeze";
-import {
   APP_MODULES_DIR,
   attachWatcherErrorGuard,
   CORE_BROWSER_SOURCE_ROOT,
@@ -138,6 +130,24 @@ import {
   type IWatchHandle,
   type WatchFunction,
 } from "./devWatch";
+import {
+  APP_DEV_BUILD_ARGS,
+  DIRECT_BINS,
+  directBuildPlan,
+  isRootDistStale,
+  PACKAGE_DECLARATIONS_ARGS,
+  PACKAGE_DEV_BUILD_ARGS,
+  planBinInvocation,
+  readWorkspaceInfo,
+  resolveLocalBin,
+  type IBinInvocation,
+  type IWorkspaceInfo,
+} from "./devBuildPlan";
+import {
+  failedTaskOutput,
+  runCapturedCommand,
+  type IRunCapturedOptions,
+} from "./capturedCommand";
 
 // Les règles du watch vivent dans `devWatch.ts` ; le superviseur les ré-exporte
 // pour que chaque consommateur garde son import. Importées puis exportées (et non
@@ -158,6 +168,23 @@ export {
   watchSources,
 };
 export type { ISourceWatcher, IWatchHandle, WatchFunction };
+
+// Le plan de build vit dans `devBuildPlan.ts` et l'exécution capturée dans
+// `capturedCommand.ts` ; le superviseur les ré-exporte, même patron que le watch.
+export {
+  APP_DEV_BUILD_ARGS,
+  DIRECT_BINS,
+  directBuildPlan,
+  failedTaskOutput,
+  isRootDistStale,
+  PACKAGE_DECLARATIONS_ARGS,
+  PACKAGE_DEV_BUILD_ARGS,
+  planBinInvocation,
+  readWorkspaceInfo,
+  resolveLocalBin,
+  runCapturedCommand,
+};
+export type { IBinInvocation, IRunCapturedOptions, IWorkspaceInfo };
 
 /** Options du superviseur de dev. */
 export interface DevSupervisorOptions {
@@ -188,203 +215,10 @@ export interface DevSupervisorOptions {
 }
 
 /**
- * Arguments du build de l'application en DÉVELOPPEMENT — le `rolldown -c` de
- * `npm run build`, plus `--sourcemap`.
- *
- * Le socle `nodefony/bundler` n'émet pas de sourcemaps par défaut : c'est le bon
- * défaut pour un build de production et pour les paquets publiés. Mais en
- * développement, le serveur exécute `dist/` : sans maps, une pile d'appels pointe
- * vers le `.js` compilé (lignes décalées) et un point d'arrêt posé dans le `.ts`
- * ne s'arrête jamais. Le drapeau CLI SURCHARGE la config, donc une application
- * déjà générée en profite sans toucher à son `rolldown.config.ts`, et le build de
- * production (`npm run build`) reste sans maps.
- */
-export const APP_DEV_BUILD_ARGS: readonly string[] = Object.freeze([
-  "-c",
-  "rolldown.config.ts",
-  "--sourcemap",
-]);
-
-/** Workspace du dépôt qui contient un fichier modifié. */
-export interface IWorkspaceInfo {
-  /** Nom npm du workspace (`@nodefony/test`). */
-  name: string;
-  /** Dossier absolu du workspace. */
-  dir: string;
-  /** Son script `build`, tel qu'écrit dans son `package.json`. */
-  buildScript: string | undefined;
-}
-
-/** Build d'un paquet au gabarit standard : rolldown seul. */
-const ROLLDOWN_BUILD = "rolldown -c rolldown.config.ts";
-/** Build d'un paquet au gabarit standard : rolldown, puis ses déclarations. */
-const ROLLDOWN_DECLARATIONS_BUILD = `${ROLLDOWN_BUILD} && tsgo -p tsconfig.declarations.json`;
-
-/**
- * Binaires que le superviseur lance par leur FICHIER (sans le lanceur du
- * gestionnaire de paquets) → paquet qui les déclare. Ce sont des scripts Node :
- * `node <fichier>` les exécute sur les trois systèmes, sans shell.
- */
-export const DIRECT_BINS: Readonly<Record<string, string>> = Object.freeze({
-  rolldown: "rolldown",
-  tsgo: "@typescript/native-preview",
-  // Le lanceur de turbo est un script Node qui choisit le binaire natif de la
-  // plateforme : `npm exec` coûtait ~0,46 s des ~0,7 s d'un build à cache
-  // chaud, à chaque démarrage (#64).
-  turbo: "turbo",
-});
-
-/**
  * Lignes « ↻ changement » écrites par cycle : au-delà, une seule ligne dit que
  * le reste est regroupé (un `git checkout` touche des milliers de fichiers).
  */
 export const WATCH_LOG_MAX = 5;
-
-/** Comment lancer un binaire du projet — cf {@link planBinInvocation}. */
-export interface IBinInvocation {
-  /** Fichier du binaire, lancé sous `node` ; `null` → lanceur du gestionnaire. */
-  readonly file: string | null;
-  /** Arguments du binaire, options de journal de turbo comprises. */
-  readonly args: readonly string[];
-  /** Un `turbo run` : la garde de gel (#479) s'applique, QUELLE QUE SOIT la voie. */
-  readonly turbo: boolean;
-}
-
-/**
- * Décide comment lancer le binaire `bin` : par son fichier quand
- * {@link DIRECT_BINS} le connaît et qu'il se résout, sinon par le lanceur.
- *
- * La garde de gel de turbo suit le BINAIRE, pas la voie : la porter sur une
- * seule branche la perdrait le jour où turbo change de voie.
- *
- * @param bin - nom du binaire (`turbo`, `rolldown`, `tsgo`).
- * @param args - arguments de la commande.
- * @param resolveFile - résout le fichier d'un binaire de {@link DIRECT_BINS}.
- * @param ci - valeur de `CI` : turbo y écrit son journal détaillé.
- * @returns le plan de lancement.
- */
-export function planBinInvocation(
-  bin: string,
-  args: readonly string[],
-  resolveFile: (pkg: string, bin: string) => string | null,
-  ci: string | undefined,
-): IBinInvocation {
-  const turbo = bin === "turbo";
-  // L'option de journal va AVANT la sous-commande : un `--` l'enverrait aux tâches.
-  const binArgs = turbo ? [...turboVerbosityArgs(ci), ...args] : args;
-  const owner = DIRECT_BINS[bin];
-  const file = owner === undefined ? null : resolveFile(owner, bin);
-  return { file, args: binArgs, turbo };
-}
-
-/** Arguments rolldown du gabarit standard, identiques au script `build`. */
-export const PACKAGE_DEV_BUILD_ARGS: readonly string[] = Object.freeze([
-  "-c",
-  "rolldown.config.ts",
-]);
-
-/** Arguments tsgo qui régénèrent les déclarations d'un paquet. */
-export const PACKAGE_DECLARATIONS_ARGS: readonly string[] = Object.freeze([
-  "-p",
-  "tsconfig.declarations.json",
-]);
-
-/**
- * Dit si un workspace peut être rebâti SANS turbo, en mode développement.
- *
- * Turbo coûte, pour une seule sauvegarde, son lanceur et le calcul des
- * empreintes de la clôture `^build` (~3,5 s mesurées, contre ~1,6 s pour les
- * deux étapes lancées directement). Un paquet dont le script `build` est
- * EXACTEMENT le gabarit standard rejoue ce script étape par étape — rolldown,
- * puis tsgo s'il y en a —, aux mêmes arguments : même sortie, même verdict.
- * Tout autre script (étape d'interface, types par un script npm…) garde
- * turbo : on ne devine pas ce qu'un build fait de plus.
- *
- * @param buildScript - le script `build` du `package.json` du workspace.
- * @returns `null` si le paquet garde turbo ; sinon si son script régénère
- *   aussi ses déclarations (`tsgo`).
- */
-export function directBuildPlan(
-  buildScript: string | undefined,
-): { declarations: boolean } | null {
-  if (buildScript === ROLLDOWN_BUILD) return { declarations: false };
-  if (buildScript === ROLLDOWN_DECLARATIONS_BUILD) {
-    return { declarations: true };
-  }
-  return null;
-}
-
-/**
- * Lit le workspace décrit par un `package.json` : son nom et son script
- * `build`.
- *
- * @param manifestPath - chemin du `package.json`.
- * @param dir - dossier du workspace.
- * @returns le workspace, ou `null` si le fichier est illisible ou sans nom.
- */
-export function readWorkspaceInfo(
-  manifestPath: string,
-  dir: string,
-): IWorkspaceInfo | null {
-  let manifest: unknown;
-  try {
-    manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
-  } catch {
-    return null;
-  }
-  if (typeof manifest !== "object" || manifest === null) return null;
-  if (!("name" in manifest) || typeof manifest.name !== "string") return null;
-  let buildScript: string | undefined;
-  if (
-    "scripts" in manifest &&
-    typeof manifest.scripts === "object" &&
-    manifest.scripts !== null &&
-    "build" in manifest.scripts &&
-    typeof manifest.scripts.build === "string"
-  ) {
-    buildScript = manifest.scripts.build;
-  }
-  return { name: manifest.name, dir, buildScript };
-}
-
-/**
- * Chemin du fichier qu'exécute le binaire `bin` du paquet `pkg`, tel que
- * Node le résout depuis `fromDir` — ou `null` s'il est introuvable.
- *
- * Lancer ce fichier par `node` évite le lanceur du gestionnaire de paquets
- * (`npm exec` coûte ~0,9 s par appel). Le chemin est celui que le gestionnaire
- * aurait exécuté : même résolution, même version.
- *
- * @param fromDir - dossier depuis lequel résoudre (celui du build).
- * @param pkg - paquet qui déclare le binaire (`rolldown`).
- * @param bin - nom du binaire dans son champ `bin`.
- * @returns le chemin absolu du fichier, ou `null`.
- */
-export function resolveLocalBin(
-  fromDir: string,
-  pkg: string,
-  bin: string = pkg,
-): string | null {
-  try {
-    const require = createRequire(path.join(fromDir, "package.json"));
-    const manifestPath = require.resolve(`${pkg}/package.json`);
-    const manifest: unknown = JSON.parse(readFileSync(manifestPath, "utf8"));
-    if (typeof manifest !== "object" || manifest === null) return null;
-    if (!("bin" in manifest)) return null;
-    const field: unknown = manifest.bin;
-    let relative: unknown = typeof field === "string" ? field : undefined;
-    if (typeof field === "object" && field !== null) {
-      for (const [name, value] of Object.entries(field)) {
-        if (name === bin) relative = value;
-      }
-    }
-    if (typeof relative !== "string") return null;
-    const file = path.resolve(path.dirname(manifestPath), relative);
-    return existsSync(file) ? file : null;
-  } catch {
-    return null;
-  }
-}
 
 /** Frames braille du spinner de build (mêmes que le BootReporter enfant). */
 const SPIN = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"] as const;
@@ -403,16 +237,6 @@ const FAST_CRASH_MS = 3000;
 const MAX_SPAWN_RETRIES = 3;
 /** Pause avant un redémarrage après crash rapide (laisse les ports se libérer). */
 const RETRY_DELAY_MS = 1200;
-/**
- * Silence au-delà duquel un build lancé par le superviseur est déclaré CALÉ.
- *
- * Une borne d'INACTIVITÉ, pas de durée : un premier build complet dure
- * légitimement plusieurs minutes, mais il parle (turbo relaie la sortie de
- * chaque tâche). Vécu sous Windows + Node 26 : `turbo.exe` affiche son résumé
- * puis ne rend jamais la main — le démarrage restait figé sur « Vérification du
- * framework », sans fin et sans un mot.
- */
-const BUILD_IDLE_TIMEOUT_MS = 120_000;
 /** Délai max d'attente de libération des ports avant un restart. */
 const PORTS_FREE_TIMEOUT_MS = 5000;
 /**
@@ -441,38 +265,6 @@ const SWAP_SETTLE_MAX_MS = 10000;
 const DEGRADED_SETTLE_MS = 5000;
 
 /**
- * Ne garde, d'une sortie turbo en échec, que les lignes des tâches qui ont
- * ÉCHOUÉ.
- *
- * turbo rejoue la sortie de CHAQUE paquet, cache compris : pour une erreur dans
- * un seul module, des centaines de lignes de bundles réussis l'enterraient. Une
- * sortie sans préfixe de tâche (rolldown seul) est rendue telle quelle ; si
- * aucune tâche n'est identifiée comme fautive, tout est rendu — mieux vaut un
- * mur qu'une erreur tue.
- *
- * @param output - sortie capturée du build.
- * @returns la sortie utile.
- */
-export function failedTaskOutput(output: string): string {
-  const lines = output.split("\n");
-  const prefix = /^([^\s:]+:[^\s:]+): /;
-  const failed = new Set<string>();
-  for (const line of lines) {
-    const task = prefix.exec(line)?.[1];
-    if (task && /\bERROR\b|npm error|Build failed/u.test(line))
-      failed.add(task);
-  }
-  if (failed.size === 0) return output;
-  return lines
-    .filter((line) => {
-      const task = prefix.exec(line)?.[1];
-      // Les lignes sans préfixe (résumé final de turbo) restent.
-      return task === undefined || failed.has(task);
-    })
-    .join("\n");
-}
-
-/**
  * Le nom du projet tel que le donne son `package.json` — repli : le nom du
  * dossier. Sert la barre du plein écran avant le premier bilan du serveur.
  *
@@ -489,70 +281,6 @@ export function readProjectName(cwd: string): string {
     /* pas de package.json lisible : le dossier */
   }
   return path.basename(cwd);
-}
-
-/**
- * `true` si le `dist/index.js` de l'application est absent, bâti pour la
- * production (sans sourcemaps), ou plus ancien qu'une de ses sources : fichiers
- * racine (`index.ts`, `nodefony.config.ts`, `env.ts`) et sources de l'app sous
- * `nodefony/` et `config/`.
- *
- * La règle vaut DANS le dépôt du framework comme dans une application
- * autonome : l'app racine du dépôt n'est pas un workspace turbo, `turbo run
- * build` ne la couvre donc pas. Restreinte aux trois fichiers racine, elle
- * laissait une config éditée serveur arrêté (`nodefony/config/security.ts`)
- * démarrer sur l'ancien `dist`, sans un mot. `modules/` n'y est PAS : un
- * module local est hors du bundle de l'app, sa fraîcheur se juge sur SON dist.
- * Une app est petite : la marche récursive coûte quelques stats, une fois, au
- * boot.
- *
- * @param cwd - la racine de l'application.
- * @returns `true` s'il faut rebâtir.
- */
-export function isRootDistStale(cwd: string): boolean {
-  const dist = path.join(cwd, "dist", "index.js");
-  if (!existsSync(dist)) return true;
-  // Un dist SANS maps vient de `npm run build` (production) : le dev le rebâtit,
-  // sinon les piles d'appels restent sur le `.js` jusqu'à la première édition.
-  if (!existsSync(`${dist}.map`)) return true;
-  let distMtime: number;
-  try {
-    distMtime = statSync(dist).mtimeMs;
-  } catch {
-    return true;
-  }
-  const newer = (p: string): boolean => {
-    try {
-      return statSync(p).mtimeMs > distMtime;
-    } catch {
-      return false;
-    }
-  };
-  if (
-    ["index.ts", "nodefony.config.ts", "env.ts"].some((src) =>
-      newer(path.join(cwd, src)),
-    )
-  ) {
-    return true;
-  }
-  // `nodefony` porte `nodefony/config/` ; `config` racine n'est gardé que pour
-  // l'existant.
-  for (const dirName of ["nodefony", "config"]) {
-    const dir = path.join(cwd, dirName);
-    if (!existsSync(dir)) continue;
-    try {
-      for (const entry of readdirSync(dir, {
-        withFileTypes: true,
-        recursive: true,
-      })) {
-        if (!entry.isFile() || !entry.name.endsWith(".ts")) continue;
-        if (newer(path.join(entry.parentPath, entry.name))) return true;
-      }
-    } catch {
-      // dossier illisible → ne bloque pas la détection
-    }
-  }
-  return false;
 }
 
 /**
@@ -627,163 +355,6 @@ export function relayServerOutput(
   child.stderr?.on("data", (chunk: Buffer) =>
     terminal.ingest("server", "err", chunk),
   );
-}
-
-/** Options de {@link runCapturedCommand}. */
-export interface IRunCapturedOptions {
-  /**
-   * La commande devient chef de son propre groupe (POSIX ; ignoré sous
-   * Windows, où l'arbre se suit par filiation). Elle ne reçoit alors plus le
-   * Ctrl+C du terminal : seul un appelant qui tue lui-même l'arbre à l'arrêt
-   * peut le demander.
-   */
-  readonly detached?: boolean;
-  /** Reçoit le processus lancé, pour pouvoir tuer son arbre à l'arrêt. */
-  readonly onSpawn?: (child: ChildProcess) => void;
-  /**
-   * La commande est un `turbo run` : son bilan est lu, et un turbo qui l'a
-   * affiché puis se tait `turboGraceMs` est FIGÉ (#479) — arbre arrêté, verdict
-   * pris sur le bilan, au lieu d'attendre la borne d'inactivité.
-   */
-  readonly turbo?: boolean;
-  /** Silence toléré après le bilan de turbo (défaut {@link TURBO_FREEZE_GRACE_MS}). */
-  readonly turboGraceMs?: number;
-}
-
-/**
- * Lance une commande en CAPTURANT sa sortie au lieu de l'hériter — le
- * spinner remplace le mur de logs turbo/rolldown. La sortie n'est révélée que sur
- * ÉCHEC (le dev doit voir l'erreur de build : fail-loud).
- *
- * Muette plus de `idleMs`, la commande est déclarée calée : son ARBRE est tué
- * (`signalProcessGroup`), et l'échec la NOMME dans la sortie — c'est cette
- * sortie que le verdict de build rejoue après le démarrage.
- *
- * @param cmd - l'exécutable.
- * @param args - ses arguments.
- * @param cwd - le répertoire de travail.
- * @param idleMs - silence toléré avant de déclarer la commande calée.
- * @param options - groupe de processus propre, et accès au processus lancé.
- * @returns `ok` (sortie 0 et jamais calée) et la sortie capturée.
- */
-export function runCapturedCommand(
-  cmd: string,
-  args: readonly string[],
-  cwd: string,
-  idleMs = BUILD_IDLE_TIMEOUT_MS,
-  options: IRunCapturedOptions = {},
-): Promise<{ ok: boolean; output: string }> {
-  return new Promise((resolve) => {
-    let output = "";
-    let stalled = false;
-    let frozen: ITurboFreezeVerdict | null = null;
-    let idle: ReturnType<typeof setTimeout> | null = null;
-    let confirm: ReturnType<typeof setImmediate> | null = null;
-    let lastOutputAt = Date.now();
-    const turboWatch = options.turbo
-      ? new TurboFreezeWatch(lastOutputAt, options.turboGraceMs)
-      : null;
-    // `portableSpawn` : sous Windows le gestionnaire est un `.cmd`, et
-    // `shell: true` concaténerait les arguments sans les échapper (DEP0190).
-    const run = portableSpawn(cmd, args);
-    const p = spawn(run.file, run.args, {
-      cwd,
-      stdio: ["ignore", "pipe", "pipe"],
-      detached: options.detached === true && spawnsAsGroupLeader(),
-      windowsVerbatimArguments: run.windowsVerbatimArguments,
-    });
-    options.onSpawn?.(p);
-    const kill = (): void => {
-      if (p.pid !== undefined) signalProcessGroup(p.pid, "SIGKILL");
-    };
-    // Échéance du minuteur : une sortie qui arrive ne le réarme pas (`check`
-    // recalcule le silence au réveil) — sauf si elle RAPPROCHE l'échéance, ce que
-    // fait seul le bilan de turbo (borne de gel plus courte que l'inactivité).
-    let dueAt = 0;
-    const schedule = (ms: number, now: number): void => {
-      if (idle) clearTimeout(idle);
-      dueAt = now + ms;
-      idle = setTimeout(check, ms);
-      idle.unref();
-    };
-    // Une seule horloge pour les deux bornes : le gel (bilan + silence court)
-    // et l'inactivité (silence long, sans bilan).
-    function check(confirmed = false): void {
-      const now = Date.now();
-      const verdict = turboWatch?.verdict(now) ?? null;
-      // Un silence se CONSTATE : au réveil d'un superviseur bloqué, les minuteurs
-      // passent avant la lecture du tube — ce qui y attend est lu d'abord
-      // (`setImmediate` suit la phase d'entrées-sorties), puis on retranche.
-      if (!confirmed && (verdict || now - lastOutputAt >= idleMs)) {
-        confirm = setImmediate(() => {
-          confirm = null;
-          check(true);
-        });
-        return;
-      }
-      if (verdict) {
-        frozen = verdict;
-        output += describeTurboFreeze(verdict, turboWatch?.logTail ?? []);
-        kill();
-        return;
-      }
-      const silent = now - lastOutputAt;
-      if (silent >= idleMs) {
-        stalled = true;
-        output +=
-          `\n${[cmd, ...args].join(" ")} : aucune sortie depuis ` +
-          `${Math.round(idleMs / 1000)} s — déclaré calé, arbre tué (pid ${p.pid})\n`;
-        kill();
-        return;
-      }
-      schedule(
-        Math.max(
-          1,
-          Math.min(idleMs - silent, turboWatch?.remaining(now) ?? idleMs),
-        ),
-        now,
-      );
-    }
-    const heard = (now: number): void => {
-      lastOutputAt = now;
-      if (turboWatch === null) return;
-      const remaining = turboWatch.remaining(now);
-      if (now + remaining < dueAt) schedule(Math.max(1, remaining), now);
-    };
-    const settle = (ok: boolean): void => {
-      if (idle) clearTimeout(idle);
-      if (confirm) clearImmediate(confirm);
-      if (turboWatch) {
-        output += turboWatch.flush();
-        // Turbo en échec sous `CI` : la fin de son journal détaillé dit où.
-        if (!frozen && !ok && turboWatch.logTail.length > 0) {
-          output += `\n[turbo] fin du journal détaillé :\n${turboWatch.logTail.slice(-20).join("\n")}\n`;
-        }
-      }
-      // Figé : le BILAN dit le verdict — un échec annoncé ne devient jamais un vert.
-      if (frozen) resolve({ ok: frozen.code === 0, output });
-      else resolve({ ok: ok && !stalled, output });
-    };
-    schedule(idleMs, lastOutputAt);
-    // Décodage par flux : un caractère multi-octets (`✓`, `─` de rolldown) coupé
-    // entre deux morceaux se recolle, au lieu de devenir U+FFFD.
-    p.stdout.setEncoding("utf8");
-    p.stderr.setEncoding("utf8");
-    p.stdout.on("data", (text: string) => {
-      const now = Date.now();
-      output += text;
-      turboWatch?.stdout(text, now);
-      heard(now);
-    });
-    p.stderr.on("data", (text: string) => {
-      const now = Date.now();
-      // Le journal détaillé de turbo est gardé à part, jamais mêlé à la sortie.
-      output += turboWatch ? turboWatch.stderr(text, now) : text;
-      heard(now);
-    });
-    p.once("exit", (code) => settle(code === 0));
-    p.once("error", () => settle(false));
-  });
 }
 
 /** Ce que l'aiguillage des messages du serveur sait atteindre — injecté, donc éprouvable. */
