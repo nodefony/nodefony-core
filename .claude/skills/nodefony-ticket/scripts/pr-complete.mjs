@@ -12,7 +12,9 @@
  * « Development » se pose par un mot-clé de fermeture vers la branche PAR
  * DÉFAUT seulement, à la main (colonne de droite du ticket) ailleurs, et par
  * aucune API — une PR vers `release/*` ne fermera jamais son ticket ; on le
- * ferme à la main après fusion (`ticket-close.mjs`).
+ * ferme à la main après fusion (`ticket-close.mjs`). Vers la branche par
+ * défaut, un ticket cité par `Refs #N` seul est une ÉTAPE : il ne reçoit pas
+ * de `Closes`, qui le fermerait à la première fusion.
  *
  * @usage node .claude/skills/nodefony-ticket/scripts/pr-complete.mjs 799
  * @usage node .claude/skills/nodefony-ticket/scripts/pr-complete.mjs 799 --dry-run
@@ -50,6 +52,26 @@ export function referencedIssues(pr) {
   const branch = ticketOfBranch(pr.headRefName);
   if (branch !== null) add(branch);
   return found;
+}
+
+/**
+ * Les tickets que le corps cite par `Refs #N` SANS mot-clé de fermeture : une
+ * étape d'un chantier plus long. Leur poser un `Closes` fermerait le parent à
+ * la première fusion — vécu sur #957, fermé par sa première étape (#963).
+ *
+ * @param {string | undefined} body
+ * @returns {Set<number>}
+ */
+export function partialIssues(body) {
+  const refs = new Set();
+  const closed = new Set();
+  for (const m of (body ?? "").matchAll(
+    /\b(refs?|close[sd]?|fix(?:e[sd])?|resolve[sd]?)\b:?\s+#(\d+)/giu,
+  )) {
+    (/^refs?$/iu.test(m[1]) ? refs : closed).add(Number(m[2]));
+  }
+  for (const n of closed) refs.delete(n);
+  return refs;
 }
 
 /**
@@ -108,7 +130,21 @@ export function planPrCompletion({ pr, issues, defaultBranch, projectTitle }) {
   const linked = new Set(
     (pr.closingIssuesReferences ?? []).map((i) => i.number),
   );
-  const unlinked = issues.map((i) => i.number).filter((n) => !linked.has(n));
+  // Vers `release/*`, `Refs` est la seule forme possible : ce n'est pas un signe d'étape.
+  const partial =
+    pr.baseRefName === defaultBranch ? partialIssues(pr.body) : new Set();
+  const steps = issues
+    .map((i) => i.number)
+    .filter((n) => !linked.has(n) && partial.has(n));
+  if (steps.length > 0) {
+    notes.push(
+      `${steps.map((n) => `#${n}`).join(" ")} cité(s) en \`Refs\` seulement : étape d'un chantier, AUCUN « Closes » posé — ` +
+        `le ticket se ferme à la main avec sa dernière étape (ticket-close.mjs).`,
+    );
+  }
+  const unlinked = issues
+    .map((i) => i.number)
+    .filter((n) => !linked.has(n) && !partial.has(n));
   if (unlinked.length > 0) {
     if (pr.baseRefName === defaultBranch) {
       for (const n of unlinked)

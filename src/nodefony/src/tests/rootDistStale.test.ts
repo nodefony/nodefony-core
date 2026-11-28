@@ -86,6 +86,12 @@ describe.each([
     expect(isRootDistStale(cwd)).toBe(true);
   });
 
+  it("config racine héritée (`config/*.ts`) plus récente → à rebâtir", () => {
+    mkdirSync(path.join(cwd, "config"), { recursive: true });
+    touch(cwd, path.join("config", "legacy.ts"));
+    expect(isRootDistStale(cwd)).toBe(true);
+  });
+
   it("module local plus récent → pas le dist de l'app (il a le sien)", () => {
     touch(cwd, path.join("modules", "local", "index.ts"));
     expect(isRootDistStale(cwd)).toBe(false);

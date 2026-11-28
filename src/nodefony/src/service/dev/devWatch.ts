@@ -222,13 +222,23 @@ export function attachWatcherErrorGuard(
   log: (message: string) => void,
 ): void {
   watcher.on("error", (error: unknown) => {
-    // Un émetteur peut rejeter n'importe quoi, `undefined` compris.
-    const err = error as Partial<NodeJS.ErrnoException> | null | undefined;
-    const code = err?.code ? `${err.code} ` : "";
-    const where = err?.path ? ` sur ${err.path}` : "";
-    log(
-      `watch : ${code}${err?.message ?? String(error)}${where} — ignoré, surveillance maintenue`,
-    );
+    // Un émetteur peut rejeter n'importe quoi, `undefined` compris : chaque champ
+    // se CONSTATE au lieu de se supposer.
+    const fields: object =
+      typeof error === "object" && error !== null ? error : {};
+    const code =
+      "code" in fields && typeof fields.code === "string" && fields.code !== ""
+        ? `${fields.code} `
+        : "";
+    const where =
+      "path" in fields && typeof fields.path === "string" && fields.path !== ""
+        ? ` sur ${fields.path}`
+        : "";
+    const message =
+      "message" in fields && typeof fields.message === "string"
+        ? fields.message
+        : String(error);
+    log(`watch : ${code}${message}${where} — ignoré, surveillance maintenue`);
   });
 }
 

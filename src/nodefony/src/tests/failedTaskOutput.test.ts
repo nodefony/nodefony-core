@@ -30,6 +30,21 @@ describe("failedTaskOutput", () => {
     ]);
   });
 
+  it("deux tâches fautives, chacune par un déclencheur distinct : les deux restent", () => {
+    const deux = [
+      "a:build: ok",
+      "b:build: npm error code 1",
+      "c:build: Build failed with 2 errors",
+      "d:build: ok",
+      "résumé",
+    ].join("\n");
+    expect(failedTaskOutput(deux).split("\n")).toEqual([
+      "b:build: npm error code 1",
+      "c:build: Build failed with 2 errors",
+      "résumé",
+    ]);
+  });
+
   it("aucune tâche identifiée : tout est rendu, rien n'est tu", () => {
     const brut = "✗ rolldown: Expected expression";
     expect(failedTaskOutput(brut)).toBe(brut);

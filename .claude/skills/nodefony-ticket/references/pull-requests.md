@@ -58,6 +58,9 @@ défaut.
 
 - **PR vers `dev`** : `Closes #N` au corps (`ticket-start` l'écrit). Le lien apparaît, la fusion
   ferme le ticket.
+- **PR d'ÉTAPE vers `dev`** (un chantier en plusieurs PR) : `Refs #N` seul au corps.
+  `pr-complete` n'y ajoute pas de `Closes`, qui fermerait le ticket à la première fusion ; il se
+  ferme à la main avec la dernière étape.
 - **PR vers `release/x.y.x`** : `Refs #N` au corps — `Closes #N` ne fermerait rien et ferait croire
   le contraire. Le lien se pose **à la main** (le ticket → colonne de droite → Development → la
   PR) ; `ticket-start` et `pr-complete` affichent l'adresse du ticket. Le ticket se ferme **à la
