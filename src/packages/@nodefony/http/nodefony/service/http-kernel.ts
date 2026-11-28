@@ -312,7 +312,7 @@ class HttpKernel extends Service implements IHttpKernelInterface {
   // Zones stateless dont on a déjà signalé qu'une route y demandait une
   // session. Lazy : `null` tant que la contradiction ne se produit pas — le cas
   // est une anomalie de configuration, il ne doit rien coûter aux autres.
-  #statelessIntentVues: Set<string> | null = null;
+  #seenStatelessIntents: Set<string> | null = null;
   // Config du module `@nodefony/http` (schéma Zod `config/config.ts`, défauts
   // appliqués) : typée à la source pour que les lectures `options.http.*`
   // ne soient plus `any` (sac hérité de `DefaultOptionsService`).
@@ -1610,9 +1610,9 @@ class HttpKernel extends Service implements IHttpKernelInterface {
     if (context.security?.stateless === true) {
       if (intent) {
         const name = context.security.name;
-        this.#statelessIntentVues ??= new Set();
-        if (!this.#statelessIntentVues.has(name)) {
-          this.#statelessIntentVues.add(name);
+        this.#seenStatelessIntents ??= new Set();
+        if (!this.#seenStatelessIntents.has(name)) {
+          this.#seenStatelessIntents.add(name);
           this.log(
             `Zone "${name}" is stateless: the session requested by this route is ` +
               `IGNORED (no session opened, no cookie sent). Drop \`stateless: true\` ` +
