@@ -70,7 +70,7 @@ Détail déporté hors du corps — chargé seulement quand la tâche l'exige (d
 | --- | --- | --: |
 | `references/conventions.md` | Conventions de structure — modules, types, configuration | 215 |
 | `references/core.md` | Core (nodefony) — référence complète (recettes + API + internals + gotchas) | 761 |
-| `references/decoupe-fichier.md` | Découper un gros fichier en modules — le protocole | 191 |
+| `references/decoupe-fichier.md` | Découper un gros fichier en modules — le protocole | 198 |
 | `references/framework.md` | @nodefony/framework (Router/Controller/admin) — référence complète (recettes + API + internals + gotchas) | 617 |
 | `references/gotchas.md` | Gotchas & diagnostic — règles durables (vérité courante) | 95 |
 | `references/grpc.md` | gRPC — servir et faire évoluer un service déclaré par un module | 95 |

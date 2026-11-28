@@ -168,8 +168,15 @@ passe DANS le fichier ; elle casse quand le symbole en SORT. D'où :
    conclusion — il cherche un comportement déplacé (ordre d'arrêt, remise à zéro d'un compteur,
    listener, `process.exit`).
 2. **L'auteur voit le diff AVANT le commit** sur toute étape de risque moyen ou élevé.
-3. Commit (message avec les mesures avant/après), puis `NF_RUN_CLI_BOOT=1 npm run test:all`
-   (`-- --dialects` si l'hôte touche l'ORM), push, CI verte sur les trois systèmes.
+3. Commit (message avec les mesures avant/après), push, CI verte sur les trois systèmes — à
+   CHAQUE étape : elle ne coûte rien et reste la seule preuve sous Windows.
+4. **`NF_RUN_CLI_BOOT=1 npm run test:all` UNE fois, après la dernière étape**
+   (`-- --dialects` si l'hôte touche l'ORM), pas à chaque extraction : une passe complète coûte
+   plus que la découpe d'une étape, et la suite du workspace, lancée à chaque étape, couvre déjà
+   l'hôte. Rouge → `git bisect` sur les commits de la découpe (un par étape, chacun vert sur sa
+   suite : ~9 étapes = 3 ou 4 passes). Une étape qui touche le terminal, les signaux, le verrou
+   d'instance ou le build garde, elle, son test ciblé du démarrage réel avant son push :
+   `cd src/nodefony && NF_RUN_CLI_BOOT=1 npx vitest run src/tests/CliIntegration.test.ts`.
 
 ## 8. Pièges déjà payés
 

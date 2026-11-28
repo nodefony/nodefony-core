@@ -28,6 +28,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, afterEach } from "vitest";
 import {
+  APP_MODULES_DIR,
   attachWatcherErrorGuard,
   hasWatchedSourceNewerThan,
   type ISourceWatcher,
@@ -959,5 +960,57 @@ describe("DevSupervisor — code navigateur du cœur : rebâti, serveur CONSERV�
       }
     }
     assert.deepStrictEqual(offenders, []);
+  });
+});
+
+describe("DevSupervisor — constantes et cas limites de la règle du watch", () => {
+  it("le dossier des modules locaux s'appelle `modules`, et il est surveillé tel quel", () => {
+    assert.strictEqual(APP_MODULES_DIR, "modules");
+    assert.ok(DEV_WATCH_PATHS.includes(APP_MODULES_DIR));
+  });
+
+  it("la liste surveillée par défaut est figée : contenu, ordre et gel", () => {
+    assert.deepStrictEqual(
+      [...DEV_WATCH_PATHS],
+      [
+        "src",
+        "nodefony",
+        "config",
+        APP_MODULES_DIR,
+        "index.ts",
+        "nodefony.config.ts",
+        "env.ts",
+      ],
+    );
+    assert.ok(Object.isFrozen(DEV_WATCH_PATHS));
+  });
+
+  it("un fichier navigateur du cœur est reconnu, sauf sous `tests/` (les deux séparateurs)", () => {
+    assert.strictEqual(
+      isBrowserOnlySource("src/nodefony/src/client/debugbar/DebugBar.ts"),
+      true,
+    );
+    assert.strictEqual(
+      isBrowserOnlySource("src\\nodefony\\src\\client\\realtime\\x.ts"),
+      true,
+    );
+    assert.strictEqual(
+      isBrowserOnlySource("src/nodefony/src/client/tests/x.test.ts"),
+      false,
+    );
+    assert.strictEqual(
+      isBrowserOnlySource("src\\nodefony\\src\\client\\tests\\x.ts"),
+      false,
+    );
+  });
+
+  it("`modules/<nom>` seul, sans sous-chemin, n'est le module d'aucun fichier", () => {
+    assert.strictEqual(localModuleDirOf("modules/blog"), null);
+    assert.strictEqual(localModuleDirOf("modules"), null);
+    assert.strictEqual(localModuleDirOf("src/modules/blog/a.ts"), null);
+    assert.strictEqual(
+      localModuleDirOf("modules\\blog\\src\\a.ts"),
+      "modules/blog",
+    );
   });
 });
