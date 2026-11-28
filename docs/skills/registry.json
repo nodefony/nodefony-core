@@ -642,12 +642,32 @@
         "node scripts/gates/check-type-assertions.mjs --update   # abaisse les plafonds (jamais ne les monte)",
         "node scripts/gates/check-type-assertions.mjs --triage   # relevé : d'où vient chaque valeur convertie (#572)"
       ],
-      "options": [],
+      "options": [
+        {
+          "flag": "--timeout-ms",
+          "help": "délai laissé à oxlint, en millisecondes (défaut 120000)"
+        }
+      ],
       "env": [],
-      "output": "l'écart par paquet ; sortie 0 tenu · 1 refusé · 78 oxlint n'a pas répondu",
+      "output": "l'écart par paquet ; sortie 0 tenu · 1 refusé · 78 oxlint n'a pas répondu (ou figé au-delà du délai)",
       "calledBy": [
         "node.js.yml",
         ".githooks/_read-only-gates.sh"
+      ],
+      "testedBy": [
+        "scripts/gates/check-type-assertions.test.mjs"
+      ]
+    },
+    {
+      "path": "scripts/gates/check-type-assertions.test.mjs",
+      "test": true,
+      "purpose": "Suite du cliquet des conversions de type — le délai laissé à oxlint.",
+      "usage": [],
+      "options": [],
+      "env": [],
+      "output": "",
+      "calledBy": [
+        "npm run test:tooling"
       ],
       "testedBy": []
     },

@@ -26,7 +26,8 @@
  * @usage    node scripts/gates/check-type-assertions.mjs            # contrôle
  * @usage    node scripts/gates/check-type-assertions.mjs --update   # abaisse les plafonds (jamais ne les monte)
  * @usage    node scripts/gates/check-type-assertions.mjs --triage   # relevé : d'où vient chaque valeur convertie (#572)
- * @output   l'écart par paquet ; sortie 0 tenu · 1 refusé · 78 oxlint n'a pas répondu
+ * @option   --timeout-ms délai laissé à oxlint, en millisecondes (défaut 120000)
+ * @output   l'écart par paquet ; sortie 0 tenu · 1 refusé · 78 oxlint n'a pas répondu (ou figé au-delà du délai)
  * @output   --triage : tableau paquet × famille, détail dans tmp/reports/type-assertions-triage.json
  */
 import { execFileSync } from "node:child_process";
@@ -48,6 +49,19 @@ const CEILINGS = path.join(
 const RULE = "typescript/no-unsafe-type-assertion";
 const UPDATE = process.argv.includes("--update");
 const TRIAGE = process.argv.includes("--triage");
+/**
+ * Délai laissé à oxlint, qui rend la main en quelques secondes sur les trois
+ * systèmes. Sans borne, un oxlint figé (vécu : runner macOS, Node 24) tient
+ * l'étape jusqu'au délai du JOB — vingt minutes perdues, et une annulation qui
+ * ne nomme rien. Avec elle, le gate sort 78 en disant que c'est oxlint.
+ */
+const TIMEOUT_ARG = process.argv.indexOf("--timeout-ms");
+const OXLINT_TIMEOUT_MS =
+  TIMEOUT_ARG === -1 ? 120_000 : Number(process.argv[TIMEOUT_ARG + 1]);
+if (!Number.isInteger(OXLINT_TIMEOUT_MS) || OXLINT_TIMEOUT_MS <= 0) {
+  console.error("check-type-assertions : --timeout-ms attend un entier > 0.");
+  process.exit(2);
+}
 
 /** Paquet d'un fichier : `nodefony`, `packages/@nodefony/http`, `modules/test`… */
 function packageOf(file) {
@@ -89,9 +103,19 @@ function collect() {
         encoding: "utf8",
         maxBuffer: 256 * 1024 * 1024,
         stdio: ["ignore", "pipe", "pipe"],
+        // oxlint 1.x lint DANS ce processus (liaison native) : aucun petit-enfant
+        // ne garde les tubes ouverts, tuer ce processus suffit à rendre la main.
+        timeout: OXLINT_TIMEOUT_MS,
+        killSignal: "SIGKILL",
       },
     );
   } catch (e) {
+    if (e.code === "ETIMEDOUT") {
+      console.error(
+        `check-type-assertions : oxlint n'a pas rendu la main en ${OXLINT_TIMEOUT_MS} ms — tué. Relancer ; un second blocage se signale.`,
+      );
+      process.exit(78);
+    }
     // oxlint sort 1 quand il trouve : c'est le cas nominal, la sortie est là.
     out = e.stdout;
   }
