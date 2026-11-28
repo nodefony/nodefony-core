@@ -10,7 +10,7 @@ import FrontendStatus from "../../command/frontend-status";
 import type { IViteSupervisorStatus } from "../../interfaces/IViteSupervisor";
 
 const STATUS: IViteSupervisorStatus = {
-  state: "running",
+  state: "ready",
   host: "127.0.0.1",
   port: 5173,
   origin: "http://127.0.0.1:5173",
