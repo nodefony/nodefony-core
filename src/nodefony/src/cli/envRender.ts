@@ -440,14 +440,18 @@ export function renderEnvReport(
     out.push(
       ...renderLines(
         [
+          // Ce qui est CONSTATÉ : aucune déclaration de l'application ne la lit.
+          // « Lue par personne » affirmait ce que ce rapport ne peut pas savoir :
+          // un script du projet ou la CI la lisent sans rien déclarer (vécu :
+          // `NF_DOCKERHUB_TOKEN`, lue par l'outillage de publication du dépôt).
           ...report.unknown.map((u): ILine => ({
             state: "avertissement",
             name: u.name,
-            value: "lue par personne",
+            value: "non déclarée",
             origin: sourceLabel(u.origin),
             note: u.suggestion
-              ? `vouliez-vous dire ${u.suggestion} ? sinon cette variable est sans effet`
-              : "sans effet : aucune déclaration ne la lit (faute de frappe ?)",
+              ? `vouliez-vous dire ${u.suggestion} ? sinon l'application ne la lit pas`
+              : "l'application ne la lit pas — faute de frappe, ou variable d'un outil hors de l'application (script, CI) ?",
           })),
           ...report.inconsistencies.map((i): ILine => ({
             state: "avertissement",

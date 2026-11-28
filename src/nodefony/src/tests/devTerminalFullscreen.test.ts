@@ -32,6 +32,7 @@ import {
 } from "../service/dev/outputMode";
 import type { IDevBand } from "../service/dev/devBand";
 import { invertColumns } from "../service/dev/devSelection";
+import { ESCAPE_TIMEOUT_MS } from "../service/dev/inputDecoder";
 import type { IStartupView } from "../service/dev/startupScreen";
 import { TERMINAL_PROBE } from "../service/dev/terminalCapability";
 
@@ -1648,16 +1649,37 @@ describe("plein écran — la bande (#903)", () => {
 });
 
 describe("plein écran — le terminal fait défiler le journal (#903, D2)", () => {
-  /** Le même scénario sur deux terminaux : défilement confié, diff seul. */
+  /**
+   * Le même scénario sur deux terminaux : défilement confié, diff seul.
+   *
+   * 🔴 Les deux terminaux vivent sur une horloge SIMULÉE, avancée du même temps
+   * à chaque étape. Chacun arme ses propres minuteurs — l'image (16 ms) et
+   * l'Échap seul (`ESCAPE_TIMEOUT_MS`) : sur l'horloge réelle, le minuteur
+   * d'Échap du premier partait avant la touche suivante et celui du second
+   * non — l'un lisait Échap puis Fin, l'autre `\x1b\x1b[F`. Rouge sous
+   * Windows en CI, reproduit en local en retardant l'étape 11 d'un seul
+   * terminal. L'horloge réelle ne revient que pour l'émulateur qui LIT
+   * l'écran (xterm écrit par minuteur) ; un minuteur plus long que l'étape
+   * serait alors abandonné, pour les deux terminaux à la fois.
+   */
   async function both(
     steps: ReadonlyArray<(t: ReturnType<typeof fullscreen>) => void>,
   ): Promise<{ scroll: string[]; diff: string[] }> {
+    const settle = ESCAPE_TIMEOUT_MS + 50;
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const scroll = fullscreen({ paint: "scroll", mouse: true });
     const diff = fullscreen({ paint: "diff", mouse: true });
     for (const t of [scroll, diff]) t.terminal.setStatus(null, ctx, "ready");
+    vi.advanceTimersByTime(settle);
+    vi.useRealTimers();
     for (const [i, step] of steps.entries()) {
-      for (const t of [scroll, diff]) step(t);
-      await nextFrame();
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      try {
+        for (const t of [scroll, diff]) step(t);
+        vi.advanceTimersByTime(settle);
+      } finally {
+        vi.useRealTimers();
+      }
       expect(
         await screen(scroll.stdout.written),
         `écran différent après l'étape ${i}`,

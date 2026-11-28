@@ -154,6 +154,22 @@ describe("rapport d'environnement (nodefony env)", () => {
     );
   });
 
+  it("une NF_ hors catalogue se dit NON DÉCLARÉE, jamais « lue par personne »", () => {
+    // Le rapport ne voit que les déclarations de l'application : un script du
+    // projet ou la CI peuvent la lire sans rien déclarer (vécu :
+    // NF_DOCKERHUB_TOKEN, lue par l'outillage de publication du dépôt).
+    const report = buildEnvReport({
+      runtimeEnv: "development",
+      processEnv: { NF_DOCKERHUB_TOKEN: "x" },
+      files: [],
+      catalog: [meta("NF_PORT", { kind: "number" })],
+    });
+    const text = renderEnvReport(report, { projectRoot: null, width: 200 });
+    assert.notInclude(text, "lue par personne");
+    assert.match(text, /NF_DOCKERHUB_TOKEN\s.*non déclarée/u);
+    assert.include(text, "outil hors de l'application");
+  });
+
   it("n'accuse PAS l'utilisateur des variables que le framework pose lui-même", () => {
     // Vécu, et mesuré par le banc de découvrabilité : `nodefony env` rangeait
     // `NF_CLI_DELEGATED` — posée par SON PROPRE lanceur au moment où il passe la
