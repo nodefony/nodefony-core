@@ -641,11 +641,11 @@ export function nextActions(
   skipped: readonly ISkippedCheck[],
 ): IAction[] {
   const actions: IAction[] = [];
-  const vus = new Set<string>();
+  const seen = new Set<string>();
   const add = (command: string, why: string): void => {
     const cleaned = command.replace(/^`|`$/gu, "").trim();
-    if (cleaned === "" || vus.has(cleaned)) return;
-    vus.add(cleaned);
+    if (cleaned === "" || seen.has(cleaned)) return;
+    seen.add(cleaned);
     actions.push({ command: cleaned, why: why });
   };
   for (const { title, items } of findingGroups(report)) {
