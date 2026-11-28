@@ -29,6 +29,7 @@
 import { beforeAll, afterAll } from "vitest";
 import { expect } from "vitest";
 import https from "node:https";
+import { randomUUID } from "node:crypto";
 import { totpCode, base32Decode } from "@nodefony/security";
 import { IS_PROD_TARGET } from "../helpers/targetEnv";
 
@@ -51,7 +52,9 @@ const USERS = "/nodefony/user/api/users";
  * en même temps que ce fichier. Un décor muté ne se partage pas.
  */
 const HOLDER = "durable-bricks-totp";
-const HOLDER_PASSWORD = "durable-bricks-secret-1";
+// Tiré à chaque run : aucun identifiant figé dans l'arbre (gitleaks), et le
+// compte est supprimé en fin de suite — personne n'a à le connaître.
+const HOLDER_PASSWORD = `dbt-${randomUUID()}`;
 // Cible des endpoints webhook. Elle n'est JAMAIS jointe par ces cas : on y
 // éprouve le MAGASIN (créer, relire, modifier, supprimer), pas la livraison.
 // Mais elle traverse le garde anti-SSRF, dont la politique CHANGE avec le
