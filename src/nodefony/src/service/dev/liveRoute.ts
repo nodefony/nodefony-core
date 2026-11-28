@@ -14,6 +14,7 @@ import { SysExit } from "../../cli/sysexits";
 import { RpcError, RpcTimeoutError } from "../../realtime/JsonRpcPeer";
 import { redactSecrets } from "../../runtime/redact";
 import {
+  isCommandCompleteParams,
   isCommandExecuteParams,
   LIVE_COMMAND_TIMEOUT_MS,
   LIVE_RESULT_TOO_LARGE,
@@ -21,6 +22,7 @@ import {
 import {
   findPromptCommand,
   type IPromptIO,
+  type PromptCommandCompleter,
   type PromptCommandLauncher,
 } from "./promptAction";
 import { PROMPT_INTERRUPTED_CODE } from "./promptLaunch";
@@ -101,6 +103,31 @@ export class LiveCommandRoute {
     return async (argv, io, signal) => {
       const code = await this.#tryLive(argv, io, signal);
       return code ?? fallback(argv, io, signal);
+    };
+  }
+
+  /**
+   * Tab vers le serveur vivant (`command.complete`). Jamais d'attente : un
+   * serveur qui démarre, recharge ou est tombé ne retient pas Tab — l'invite
+   * se contente alors du manifeste, comme pour toute erreur ou tout délai.
+   *
+   * @returns le complément que reçoit l'action `/nodefony` de l'invite.
+   */
+  completer(): PromptCommandCompleter {
+    return async (argv) => {
+      const command = argv[0];
+      const peer = this.#peer;
+      if (command === undefined || this.#crashed || peer?.ready !== true) {
+        return null;
+      }
+      const params = { command, arguments: argv.slice(1) };
+      if (!isCommandCompleteParams(params)) return null;
+      try {
+        const result = await peer.complete(params);
+        return result.live ? result.items : null;
+      } catch {
+        return null;
+      }
     };
   }
 

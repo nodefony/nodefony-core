@@ -112,4 +112,32 @@ describe("CompletionBand — les propositions de Tab", () => {
       expect(visibleWidth(line)).to.be.at.most(16);
     }
   });
+
+  it("un détail (« posée ») s'aligne en colonne à droite du mot ; le mot ne se coupe jamais pour lui", () => {
+    const candidates = [
+      "/nodefony env NF_DATABASE_URL",
+      "/nodefony env NF_PORT",
+      "/nodefony env NF_X",
+    ];
+    const band = new CompletionBand(
+      candidates,
+      {
+        color: false,
+        charset: "unicode",
+        details: new Map([
+          ["/nodefony env NF_DATABASE_URL", "absente — requise"],
+          ["/nodefony env NF_PORT", "posée"],
+        ]),
+      },
+      { draft: () => "/nodefony env NF_", fill: vi.fn(), close: vi.fn() },
+    );
+    const lines = band.render(region(band.height(72)));
+    expect(lines[1]).to.equal("▸ NF_DATABASE_URL  absente — requise");
+    expect(lines[2]).to.equal("  NF_PORT          posée");
+    expect(lines[3]).to.equal("  NF_X");
+    // Trop étroit pour le détail : le mot seul.
+    const narrow = band.render(region(4, 20));
+    expect(narrow[2]).to.equal("  NF_PORT");
+    for (const line of narrow) expect(visibleWidth(line)).to.be.at.most(20);
+  });
 });

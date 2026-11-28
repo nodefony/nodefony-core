@@ -126,6 +126,7 @@ import {
   type IConfirmDecision,
   type IConfirmRequest,
   type IPromptAction,
+  type PromptCompletion,
   type IPromptIO,
 } from "./promptAction";
 
@@ -2270,7 +2271,9 @@ export class DevTerminal {
       return;
     }
     const version = editor.version;
-    const answers: (readonly string[] | Promise<readonly string[]>)[] = [];
+    const answers: (
+      readonly PromptCompletion[] | Promise<readonly PromptCompletion[]>
+    )[] = [];
     let pending = false;
     for (const action of state.actions) {
       const answer = action.complete?.(prefix);
@@ -2278,7 +2281,7 @@ export class DevTerminal {
       if (answer instanceof Promise) pending = true;
       answers.push(answer);
     }
-    const apply = (lists: readonly (readonly string[])[]): void => {
+    const apply = (lists: readonly (readonly PromptCompletion[])[]): void => {
       if (
         this.#prompt !== state ||
         this.#editorOf(state) !== editor ||
@@ -2287,7 +2290,18 @@ export class DevTerminal {
         return;
       }
       const seen = new Set<string>();
-      for (const list of lists) for (const c of list) seen.add(c);
+      // Le détail d'une proposition (« posée ») : alloué au premier qui en porte.
+      let details: Map<string, string> | null = null;
+      for (const list of lists) {
+        for (const c of list) {
+          const text = typeof c === "string" ? c : c.text;
+          if (seen.has(text)) continue;
+          seen.add(text);
+          if (typeof c !== "string" && c.detail !== undefined) {
+            (details ??= new Map()).set(text, c.detail);
+          }
+        }
+      }
       const candidates = [...seen];
       const only = candidates.length === 1 ? candidates[0] : undefined;
       if (only !== undefined) {
@@ -2310,7 +2324,7 @@ export class DevTerminal {
             this.#scheduleFrame();
             return;
           }
-          this.#openCompletion(full, state, candidates);
+          this.#openCompletion(full, state, candidates, details);
           return;
         }
       }
@@ -2318,7 +2332,7 @@ export class DevTerminal {
       this.#syncMenu(full, state);
     };
     if (!pending) {
-      const lists: (readonly string[])[] = [];
+      const lists: (readonly PromptCompletion[])[] = [];
       for (const answer of answers)
         if (!(answer instanceof Promise)) lists.push(answer);
       apply(lists);
@@ -2343,11 +2357,12 @@ export class DevTerminal {
     full: IFullscreenState,
     state: IPromptState,
     candidates: readonly string[],
+    details: ReadonlyMap<string, string> | null = null,
   ): void {
     this.#completion?.close();
     const band = new CompletionBand(
       candidates,
-      { color: this.#color, charset: this.#charset },
+      { color: this.#color, charset: this.#charset, details },
       {
         draft: () => this.#editorOf(state).text,
         fill: (text) => {

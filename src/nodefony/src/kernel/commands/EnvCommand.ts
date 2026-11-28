@@ -1,8 +1,14 @@
 import Command, { OptionsCommandInterface } from "../../command/Command";
 import CliKernel from "../CliKernel";
-import { runEnvCommand, readEnvState, ENV_USAGE } from "../../cli/env";
+import {
+  runEnvCommand,
+  readEnvState,
+  completeEnvState,
+  ENV_USAGE,
+} from "../../cli/env";
 import type {
   ICommandResult,
+  ICompletionItem,
   IReadStateContext,
 } from "../../command/readState";
 import { usageExamples } from "../../cli/usageReport";
@@ -39,8 +45,9 @@ const options: OptionsCommandInterface = {
  *
  * @example
  * ```bash
- * nodefony env           # cascade, variables, provenance, ce qui est ignoré
- * nodefony env --json    # même rapport, pour un script ou un agent
+ * nodefony env               # cascade, variables, provenance, ce qui est ignoré
+ * nodefony env NF_LOG_LEVEL  # la même chose, pour cette seule variable
+ * nodefony env --json        # même rapport, pour un script ou un agent
  * ```
  */
 class Env extends Command {
@@ -49,6 +56,10 @@ class Env extends Command {
       ...options,
       examples: () => usageExamples(ENV_USAGE),
     });
+    this.addArgument(
+      "[name]",
+      "une seule variable (NF_LOG_LEVEL) — Tab les propose dans l'invite de développement",
+    );
     this.addOption("-j, --json", "sortie JSON (scriptable)");
     this.addOption(
       "--example",
@@ -68,8 +79,14 @@ class Env extends Command {
     );
   }
 
-  override async generate(opts?: { json?: boolean }): Promise<this> {
-    const code = await runEnvCommand(opts?.json ? ["env", "--json"] : ["env"]);
+  override async generate(
+    name?: string,
+    opts?: { json?: boolean },
+  ): Promise<this> {
+    const argv = ["env"];
+    if (typeof name === "string") argv.push(name);
+    if (opts?.json) argv.push("--json");
+    const code = await runEnvCommand(argv);
     await this.terminate(code);
     return this;
   }
@@ -94,6 +111,18 @@ class Env extends Command {
           : { text: out.text },
       ],
     };
+  }
+
+  /**
+   * Tab après `env` dans l'invite du superviseur : les variables que
+   * l'application déclare et que le SERVEUR a lues, posée ou absente, jamais
+   * leur valeur — même producteur que le rapport
+   * (`cli/env.ts#completeEnvState`).
+   */
+  override async complete(
+    args: readonly string[],
+  ): Promise<readonly ICompletionItem[] | null> {
+    return completeEnvState(args);
   }
 }
 

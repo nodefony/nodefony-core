@@ -37,8 +37,11 @@ import {
 import { renderEnvReport } from "./envRender";
 import { isTerminal } from "../runtime/isTerminal";
 import { shouldColorize, usableWidth } from "../kernel/checks/report";
+import type { ICompletionItem } from "../command/readState";
 import {
   buildEnvReport,
+  envCompletionItems,
+  narrowEnvReport,
   type IEnvFileInput,
   type IEnvReport,
   type IModuleShortcut,
@@ -79,6 +82,8 @@ interface IEnvRequest {
   targetEnv: string | null;
   /** `true` si l'on veut seulement la page d'aide. */
   help: boolean;
+  /** `nodefony env NF_X` : le rapport réduit à cette variable ; `null` : tout. */
+  name: string | null;
 }
 
 /** Parse l'argv après le mot `env`. */
@@ -91,6 +96,7 @@ export function parseEnvArgv(argv: string[]): IEnvRequest | { error: string } {
   let cwd = process.cwd();
   let targetEnv: string | null = null;
   let help = false;
+  let name: string | null = null;
   for (let i = 0; i < rest.length; i++) {
     const word = rest[i];
     if (word === "--help" || word === "-h") {
@@ -115,6 +121,10 @@ export function parseEnvArgv(argv: string[]): IEnvRequest | { error: string } {
         };
       }
       targetEnv = value;
+    } else if (word !== undefined && !word.startsWith("-") && name === null) {
+      name = word;
+    } else if (word !== undefined && !word.startsWith("-")) {
+      return { error: `un seul nom de variable — « ${word} » en trop` };
     } else {
       return { error: `option inconnue : ${word}` };
     }
@@ -125,8 +135,16 @@ export function parseEnvArgv(argv: string[]): IEnvRequest | { error: string } {
   if (check && !example && !help) {
     return { error: "--check n'a de sens qu'avec --example" };
   }
-  return { json, example, check, cwd, targetEnv, help };
+  if (name !== null && example && !help) {
+    return {
+      error: "--example dérive le fichier entier : pas de nom de variable",
+    };
+  }
+  return { json, example, check, cwd, targetEnv, help, name };
 }
+
+/** Code de `nodefony env <nom>` quand rien ne porte ce nom — celui de `printenv`. */
+const ENV_NAME_NOT_FOUND = 1;
 
 /** La page d'aide — `nodefony env --help`, et le rappel après un refus. */
 export const ENV_USAGE: IUsagePage = {
@@ -135,7 +153,7 @@ export const ENV_USAGE: IUsagePage = {
     "le fichier .env lu, la valeur effective de chaque variable, " +
     "et d'où elle vient",
   synopsis: [
-    "nodefony env [--json] [--env <e>] [--cwd <chemin>]",
+    "nodefony env [<nom>] [--json] [--env <e>] [--cwd <chemin>]",
     "nodefony env --example [--check] [--cwd <chemin>]",
   ],
   sections: [
@@ -151,6 +169,12 @@ export const ENV_USAGE: IUsagePage = {
     },
   ],
   options: [
+    {
+      term: "<nom>",
+      text:
+        "une seule variable (NF_LOG_LEVEL) — dans l'invite de nodefony " +
+        "development, Tab propose les noms, posés ou absents",
+    },
     { term: "-j, --json", text: "la même réponse, exploitable par un script" },
     {
       term: "--env <e>",
@@ -176,6 +200,10 @@ export const ENV_USAGE: IUsagePage = {
   examples: [
     { term: "nodefony env", text: "l'environnement d'ici, en entier" },
     {
+      term: "nodefony env NF_LOG_LEVEL",
+      text: "une seule variable : sa valeur, d'où elle vient, ce qu'elle masque",
+    },
+    {
       term: "nodefony env --env production",
       text: "ce qui manquera là-bas, sans y aller",
     },
@@ -185,6 +213,10 @@ export const ENV_USAGE: IUsagePage = {
     },
   ],
   exitCodes: [
+    {
+      term: "1",
+      text: "avec <nom> : aucune variable de ce nom, ni déclarée ni posée (comme printenv)",
+    },
     { term: "66", text: "aucune application ici (EX_NOINPUT)" },
     {
       term: "69",
@@ -195,8 +227,8 @@ export const ENV_USAGE: IUsagePage = {
     {
       term: "78",
       text:
-        "une variable requise manque, ou .env.example diverge sous --check " +
-        "(EX_CONFIG)",
+        "une variable requise manque (la variable nommée, avec <nom>), ou " +
+        ".env.example diverge sous --check (EX_CONFIG)",
     },
   ],
 };
@@ -811,18 +843,20 @@ async function renderEnvRequest(
   projectRoot: string | null,
   target: IEnvRenderTarget,
 ): Promise<{ code: number; text: string }> {
-  const report = await buildProjectEnvReport(
+  const full = await buildProjectEnvReport(
     projectRoot,
     parsed.cwd,
     parsed.targetEnv,
     target.processEnv,
   );
   if (projectRoot === null) {
-    report.notes.push(
+    full.notes.push(
       "aucun projet Nodefony ici (nodefony.config.ts introuvable en remontant) — " +
         "seul l'environnement du shell est décrit",
     );
   }
+  const report =
+    parsed.name === null ? full : narrowEnvReport(full, parsed.name);
   const text = parsed.json
     ? `${JSON.stringify(report, null, 2)}\n`
     : renderEnvReport(report, {
@@ -835,10 +869,18 @@ async function renderEnvRequest(
       });
   // Une variable requise absente n'est pas un avis : l'application ne démarrera
   // pas. Le code de sortie le dit, pour qu'un script s'arrête là.
-  return {
-    code: report.vars.some((v) => v.missing) ? SysExit.CONFIG : SysExit.OK,
-    text,
-  };
+  if (report.vars.some((v) => v.missing)) return { code: SysExit.CONFIG, text };
+  // Un nom que rien ne porte sort en 1, comme `printenv NOM` : un script qui
+  // teste une variable n'a pas à lire le texte.
+  const unknownName =
+    parsed.name !== null &&
+    report.vars.length +
+      report.settings.length +
+      report.overrides.length +
+      report.reserved.length +
+      report.unknown.length ===
+      0;
+  return { code: unknownName ? ENV_NAME_NOT_FOUND : SysExit.OK, text };
 }
 
 /**
@@ -854,6 +896,45 @@ async function renderEnvRequest(
  *   `--example` (il écrit un fichier), `--cwd` (un AUTRE projet que celui que
  *   ce serveur sert).
  */
+/**
+ * Tab après `env`, servi par le serveur vivant (`command.complete`) : les
+ * variables que l'application déclare et que le SERVEUR a lues, marquées
+ * posée ou absente — jamais leur valeur ({@link envCompletionItems}).
+ *
+ * @param args - les mots après `env`, le dernier en cours.
+ * @param processEnv - l'environnement décrit : celui du serveur par défaut.
+ * @returns les propositions qui prolongent le dernier mot ; `null` quand le
+ *   mot n'est pas un nom de variable (option, valeur de `--env` ou de
+ *   `--cwd`, `--example`) : le manifeste suffit.
+ */
+export async function completeEnvState(
+  args: readonly string[],
+  processEnv: Readonly<Record<string, string | undefined>> = process.env,
+): Promise<ICompletionItem[] | null> {
+  const typed = args.at(-1) ?? "";
+  const before = args.slice(0, -1);
+  const previous = before.at(-1);
+  if (
+    typed.startsWith("-") ||
+    previous === "--env" ||
+    previous === "--cwd" ||
+    before.includes("--cwd") ||
+    before.includes("--example")
+  ) {
+    return null;
+  }
+  const parsed = parseEnvArgv(["env", ...before]);
+  // Un nom déjà tapé : `env` n'en prend qu'un.
+  if ("error" in parsed || parsed.name !== null) return [];
+  const report = await buildProjectEnvReport(
+    findProjectRoot(parsed.cwd),
+    parsed.cwd,
+    null,
+    processEnv,
+  );
+  return envCompletionItems(report).filter((i) => i.label.startsWith(typed));
+}
+
 export async function readEnvState(
   args: readonly string[],
   columns: number,
