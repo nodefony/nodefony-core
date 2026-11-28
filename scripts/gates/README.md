@@ -186,8 +186,17 @@ check-type-assertions — cliquet : le total des conversions de type qui RESSERR
 - **Usage** : `node scripts/gates/check-type-assertions.mjs            # contrôle`
 - **Usage** : `node scripts/gates/check-type-assertions.mjs --update   # abaisse les plafonds (jamais ne les monte)`
 - **Usage** : `node scripts/gates/check-type-assertions.mjs --triage   # relevé : d'où vient chaque valeur convertie (#572)`
-- **Produit** : l'écart par paquet ; sortie 0 tenu · 1 refusé · 78 oxlint n'a pas répondu
+- **Option** `--timeout-ms` — délai laissé à oxlint, en millisecondes (défaut 120000)
+- **Produit** : l'écart par paquet ; sortie 0 tenu · 1 refusé · 78 oxlint n'a pas répondu (ou figé au-delà du délai)
 - **Appelé par** : `node.js.yml` · `.githooks/_read-only-gates.sh`
+- **Testé par** : `gates/check-type-assertions.test.mjs`
+
+## [`check-type-assertions.test.mjs`](check-type-assertions.test.mjs)
+
+Suite du cliquet des conversions de type — le délai laissé à oxlint.
+
+- **Lancé par** : `npm run test:tooling`
+- **Utilise** : `gates/check-type-assertions.mjs`
 
 ## [`dev-credentials.test.mjs`](dev-credentials.test.mjs)
 
