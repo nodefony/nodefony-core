@@ -133,11 +133,11 @@ export function extractSkippedModules(journal: string): string[] {
   const withoutColors = journal.replace(/\x1b\[[0-9;]*m/gu, "");
   const pattern =
     /MODULE LOAD: échec non bloquant \(fail-soft\) de "([^"]+)" — (.*)$/gmu;
-  const vus = new Set<string>();
+  const seen = new Set<string>();
   for (const m of withoutColors.matchAll(pattern)) {
-    vus.add(`${m[1] ?? ""} — ${(m[2] ?? "").trim()}`);
+    seen.add(`${m[1] ?? ""} — ${(m[2] ?? "").trim()}`);
   }
-  return [...vus];
+  return [...seen];
 }
 
 /** Ce qu'un runtime dit de sa DISPONIBILITÉ — « peut-il servir maintenant ? ». */

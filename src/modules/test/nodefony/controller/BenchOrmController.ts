@@ -148,7 +148,7 @@ class BenchOrmController extends Controller {
     );
     const seq = ++writeSeq;
     const target = rows[0] as { rowid?: number } | undefined;
-    const maj = target?.rowid
+    const updated = target?.rowid
       ? await repo("llx_facture").updateOne(
           { rowid: target.rowid },
           {
@@ -158,9 +158,9 @@ class BenchOrmController extends Controller {
         )
       : null;
     return this.renderJson({
-      lus: rows.length,
+      read: rows.length,
       seq,
-      maj: maj ? 1 : 0,
+      updated: updated ? 1 : 0,
     });
   }
 
@@ -185,7 +185,7 @@ class BenchOrmController extends Controller {
     );
     const seq = ++writeSeq;
     const target = rows[0] as { rowid?: number } | undefined;
-    const maj = target?.rowid
+    const updated = target?.rowid
       ? await repo("llx_facture").updateOne(
           { rowid: target.rowid },
           {
@@ -195,9 +195,9 @@ class BenchOrmController extends Controller {
         )
       : null;
     return this.renderJson({
-      lus: rows.length,
+      read: rows.length,
       seq,
-      maj: maj ? 1 : 0,
+      updated: updated ? 1 : 0,
     });
   }
 
@@ -235,7 +235,7 @@ class BenchOrmController extends Controller {
     );
     const seq = ++writeSeq;
     const target = rows[0] as { rowid?: number } | undefined;
-    const maj = target?.rowid
+    const updated = target?.rowid
       ? await repo("llx_facture").updateOne(
           { rowid: target.rowid },
           {
@@ -245,9 +245,9 @@ class BenchOrmController extends Controller {
         )
       : null;
     return this.renderJson({
-      lus: rows.length,
+      read: rows.length,
       seq,
-      maj: maj ? 1 : 0,
+      updated: updated ? 1 : 0,
     });
   }
 

@@ -242,14 +242,23 @@ export const DEFAULT_EXCEPTIONS = [
     reason:
       "EN-TÊTE de colonne : cet objet part dans `console.table`, qui imprime " +
       "le nom de la propriété en tête de colonne, à côté de `rôles` et " +
-      "`verrouillé` — que le dictionnaire ne voit pas, leurs accents les " +
-      "protégeant. L'angliciser seule rendrait la table à moitié traduite chez " +
+      "`verrouillé`. L'angliciser seule rendrait la table à moitié traduite chez " +
       "l'utilisateur. Le même objet est le corps de `--json` : les deux sorties " +
       "sont un seul contrat.",
   },
   {
     path: "src/packages/@nodefony/security/nodefony/command/security-user-list.ts",
     identifier: "actif",
+    reason: "même en-tête de colonne que `identifiant` ci-dessus.",
+  },
+  {
+    path: "src/packages/@nodefony/security/nodefony/command/security-user-list.ts",
+    identifier: "rôles",
+    reason: "même en-tête de colonne que `identifiant` ci-dessus.",
+  },
+  {
+    path: "src/packages/@nodefony/security/nodefony/command/security-user-list.ts",
+    identifier: "verrouillé",
     reason: "même en-tête de colonne que `identifiant` ci-dessus.",
   },
 ];
@@ -294,7 +303,8 @@ export function splitIdentifier(identifier) {
     if (!part) continue;
     // Acronyme (suivi d'une minuscule ou de la fin), mot capitalisé ou
     // minuscule, suite de chiffres — les trois alternatives sont disjointes.
-    for (const m of part.matchAll(/[A-Z]+(?![a-z])|[A-Z]?[a-z]+|\d+/g))
+    // Unicode : `créerRapport` → `créer`, `Rapport` ; en ASCII, l'accent coupait le mot.
+    for (const m of part.matchAll(/\p{Lu}+(?!\p{Ll})|\p{Lu}?\p{Ll}+|\p{N}+/gu))
       words.push(m[0]);
   }
   return words;
@@ -313,7 +323,10 @@ export function splitIdentifier(identifier) {
  */
 export function frenchWordOf(word) {
   const w = normalizeWord(word);
-  if (w.length < 3) return null;
+  // Une lettre latine accentuée n'existe pas en anglais : le mot est français
+  // par construction, qu'il soit homographe (`élément`) ou absent du dictionnaire.
+  const accented = /[À-ÖØ-öø-ɏ]/u.test(word);
+  if (w.length < 3) return accented ? w : null;
   if (FRENCH_DICTIONARY.has(w)) return w;
   if (ENGLISH_INFLECTIONS.has(w)) return null;
   // Pluriel régulier (`controles`) — jamais sur `-ss`, ni sur `-ies` hors liste.
@@ -329,7 +342,7 @@ export function frenchWordOf(word) {
     return w.slice(0, -1);
   if (w.endsWith("aux") && FRENCH_DICTIONARY.has(w.slice(0, -3) + "al"))
     return w.slice(0, -3) + "al";
-  return null;
+  return accented ? w : null;
 }
 
 /**
@@ -645,7 +658,22 @@ const KEYWORDS = new Set([
 
 const MODIFIERS =
   "(?:(?:export|default|declare|abstract|public|private|protected|static|readonly|override|accessor|async|get|set)\\s+)*";
-const IDENT = "[A-Za-z_$][\\w$]*";
+/**
+ * Ce qui suit le nom d'une déclaration nommée, par genre — le témoin qui la
+ * distingue d'une phrase où le mot-clé apparaît (texte JSX non blanchi).
+ */
+const DECLARATION_FOLLOWERS = {
+  function: /^\s*[(<]/,
+  class: /^\s*(?:[{<]|extends\b|implements\b)/,
+  interface: /^\s*(?:[{<]|extends\b)/,
+  type: /^\s*[=<]/,
+  enum: /^\s*\{/,
+  namespace: /^\s*[{.]/,
+};
+
+// Unicode : un identifiant accentué (`clé`) est un identifiant ; en ASCII, il
+// était INVISIBLE — chaque expression qui l'emploie porte donc le drapeau `u`.
+const IDENT = "[\\p{L}_$][\\p{L}\\p{N}_$]*";
 
 const ARROW_PRECEDING_WORDS = new Set([
   ...REGEX_PRECEDING_KEYWORDS,
@@ -775,7 +803,7 @@ function bindingsOf(pattern, offset, push) {
       }
     } else {
       const m =
-        /^(?:\.\.\.)?\s*(?:(?:public|private|protected|readonly|override)\s+)*(?:this\b)?\s*(#?[A-Za-z_$][\w$]*)\s*[?!]?\s*$/.exec(
+        /^(?:\.\.\.)?\s*(?:(?:public|private|protected|readonly|override)\s+)*(?:this\b)?\s*(#?[\p{L}_$][\p{L}\p{N}_$]*)\s*[?!]?\s*$/u.exec(
           trimmed,
         );
       if (m && m[1] !== "this") push(m[1], local + trimmed.indexOf(m[1]));
@@ -821,13 +849,21 @@ export function extractDeclaredIdentifiers(stripped) {
   for (const m of stripped.matchAll(
     new RegExp(
       `\\b(function\\s*\\*?|class|interface|type|enum|namespace)\\s+(${IDENT})`,
-      "g",
+      "gu",
     ),
   )) {
     const kind = m[1].replace(/\s*\*$/, "").trim();
     const name = m[2];
     const namePos = m.index + m[0].length - name.length;
-    if (kind === "type" && stripped[m.index + m[0].length] === "(") continue; // `type(...)` appel
+    // Une déclaration se reconnaît à ce qui SUIT son nom. Sans ce témoin, un
+    // texte JSX (« le type déclaré », « une interface stable ») passait pour
+    // `type déclaré` ; `type(...)`, un appel, tombe de la même façon.
+    if (
+      !DECLARATION_FOLLOWERS[kind].test(
+        stripped.slice(m.index + m[0].length, m.index + m[0].length + 80),
+      )
+    )
+      continue;
     push(name, namePos);
     if (kind === "function") {
       const paren = stripped.indexOf("(", m.index + m[0].length);
@@ -853,7 +889,7 @@ export function extractDeclaredIdentifiers(stripped) {
       if (end <= 0) continue;
       masked.push([start, end]);
     } else {
-      const id = /^#?[A-Za-z_$][\w$]*/.exec(stripped.slice(start));
+      const id = /^#?[\p{L}_$][\p{L}\p{N}_$]*/u.exec(stripped.slice(start));
       if (!id) continue;
       end = start + id[0].length;
     }
@@ -862,7 +898,7 @@ export function extractDeclaredIdentifiers(stripped) {
 
   // catch (e)
   for (const m of stripped.matchAll(
-    new RegExp(`\\bcatch\\s*\\(\\s*(${IDENT})`, "g"),
+    new RegExp(`\\bcatch\\s*\\(\\s*(${IDENT})`, "gu"),
   ))
     push(m[1], m.index + m[0].length - m[1].length);
 
@@ -870,7 +906,7 @@ export function extractDeclaredIdentifiers(stripped) {
   for (const m of stripped.matchAll(
     new RegExp(
       `^[ \\t]*${MODIFIERS}\\*?\\s*(#?${IDENT})\\s*(?:<[^>()]*>)?\\s*\\(`,
-      "gm",
+      "gmu",
     ),
   )) {
     const name = m[1];
@@ -912,7 +948,7 @@ export function extractDeclaredIdentifiers(stripped) {
     masked.push([m.index, close + 1]);
   }
   for (const m of stripped.matchAll(
-    new RegExp(`(?<![\\w$)\\]])\\s*(${IDENT})\\s*=>`, "g"),
+    new RegExp(`(?<![\\w$)\\]])\\s*(${IDENT})\\s*=>`, "gu"),
   ))
     push(m[1], m.index + m[0].indexOf(m[1]));
 
@@ -923,7 +959,7 @@ export function extractDeclaredIdentifiers(stripped) {
     for (let k = from; k < to; k++) if (chars[k] !== "\n") chars[k] = " ";
   const unpatterned = chars.join("");
   for (const m of unpatterned.matchAll(
-    new RegExp(`(^|[{,;])[ \\t]*${MODIFIERS}(#?${IDENT})[?!]?:(?!:)`, "gm"),
+    new RegExp(`(^|[{,;])[ \\t]*${MODIFIERS}(#?${IDENT})[?!]?:(?!:)`, "gmu"),
   )) {
     const name = m[2];
     if (KEYWORDS.has(name.replace(/^#/, ""))) continue;
@@ -935,12 +971,12 @@ export function extractDeclaredIdentifiers(stripped) {
   for (const m of unpatterned.matchAll(
     new RegExp(
       `^[ \\t]*(?:(?:public|private|protected|static|readonly|override|accessor|declare)\\s+)+(#?${IDENT})\\s*[?!]?\\s*=(?!=)`,
-      "gm",
+      "gmu",
     ),
   ))
     push(m[1], m.index + m[0].indexOf(m[1]));
   for (const m of unpatterned.matchAll(
-    new RegExp(`^[ \\t]*(#${IDENT})\\s*=(?!=)`, "gm"),
+    new RegExp(`^[ \\t]*(#${IDENT})\\s*=(?!=)`, "gmu"),
   ))
     push(m[1], m.index + m[0].indexOf(m[1]));
 

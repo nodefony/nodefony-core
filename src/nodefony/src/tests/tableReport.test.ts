@@ -12,7 +12,7 @@ import {
   columnsOf,
   formatCell,
   renderTable,
-  repartir,
+  distributeWidths,
   type TableRow,
 } from "../cli/tableReport";
 
@@ -71,18 +71,18 @@ describe("colonnesDe — l'union des clés, dans l'ordre du producteur", () => {
 
 describe("repartir — les colonnes LARGES cèdent, pas les courtes", () => {
   it("laisse tout le monde servi quand la place suffit", () => {
-    assert.deepStrictEqual(repartir([10, 5, 5], 40), [10, 5, 5]);
+    assert.deepStrictEqual(distributeWidths([10, 5, 5], 40), [10, 5, 5]);
   });
 
   it("🔴 rogne la plus large d'abord — rogner à parts égales tue les courtes", () => {
-    const r = repartir([40, 8, 6], 40);
+    const r = distributeWidths([40, 8, 6], 40);
     assert.isBelow(r[0] ?? 0, 40, "la large a cédé");
     assert.equal(r[1], 8, "la courte est intacte");
     assert.equal(r[2], 6);
   });
 
   it("ne descend jamais une colonne sous le seuil du lisible", () => {
-    for (const largeur of repartir([30, 30, 30], 10)) {
+    for (const largeur of distributeWidths([30, 30, 30], 10)) {
       assert.isAtLeast(largeur, 6);
     }
   });
