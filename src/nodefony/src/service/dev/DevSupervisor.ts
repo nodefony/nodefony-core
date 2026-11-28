@@ -1,6 +1,5 @@
-import { tabPalette } from "./tabPalette";
 import { spawn, type ChildProcess } from "node:child_process";
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, statSync } from "node:fs";
 import { setTimeout as delay } from "node:timers/promises";
 import { Nodefony } from "../../Nodefony";
 import path from "node:path";
@@ -15,17 +14,8 @@ import {
   DEV_RELOAD_ENV,
   devSupervisorMode,
   isDebugRequested,
-  mouseCaptureBlocker,
-  readDevMouseRequest,
-  readDevPaint,
-  readDevUiRequest,
   type StartupOutputMode,
 } from "./outputMode";
-import {
-  chooseClipboardRoutes,
-  copyToClipboard,
-  describeCopy,
-} from "./clipboard";
 import { isTerminal } from "../../runtime/isTerminal";
 import { ERASE_LINE } from "./statusLine";
 import {
@@ -36,11 +26,7 @@ import {
 } from "./devChannel";
 import { HeldReadyAnnouncer, HeldServiceRegistry } from "./heldServices";
 import { LiveCommandRoute } from "./liveRoute";
-import {
-  DevTerminal,
-  probeTerminal,
-  type IDevFullscreenOptions,
-} from "./DevTerminal";
+import { DevTerminal } from "./DevTerminal";
 import { shouldColorize } from "../../kernel/checks/report";
 import { brandMark, resolveBrandCharset } from "../../cli/brand";
 import {
@@ -127,6 +113,11 @@ import {
 import { crashVerdict } from "./crashVerdict";
 import { ServerPortWatch } from "./serverPorts";
 import { SingleInstanceLock } from "./singleInstance";
+import {
+  fullscreenOptions,
+  processTerminalEnvironment,
+  readProjectName,
+} from "./devTerminalSetup";
 
 // Les règles du watch vivent dans `devWatch.ts` ; le superviseur les ré-exporte
 // pour que chaque consommateur garde son import. Importées puis exportées (et non
@@ -175,6 +166,10 @@ export {
   routeServerMessages,
 };
 export type { IServerMessageRoutes };
+
+// Le nom du projet pour la barre vit avec la négociation du terminal
+// (`devTerminalSetup.ts`) ; importé puis exporté, même patron que le watch.
+export { readProjectName };
 
 /** Options du superviseur de dev. */
 export interface DevSupervisorOptions {
@@ -247,25 +242,6 @@ const SWAP_SETTLE_MAX_MS = 10000;
  * (anti-pattern « au loup », l'inverse du but de la sonde).
  */
 const DEGRADED_SETTLE_MS = 5000;
-
-/**
- * Le nom du projet tel que le donne son `package.json` — repli : le nom du
- * dossier. Sert la barre du plein écran avant le premier bilan du serveur.
- *
- * @param cwd - la racine du projet.
- * @returns le nom.
- */
-export function readProjectName(cwd: string): string {
-  try {
-    const { name } = JSON.parse(
-      readFileSync(path.join(cwd, "package.json"), "utf8"),
-    ) as { name?: unknown };
-    if (typeof name === "string" && name.length > 0) return name;
-  } catch {
-    /* pas de package.json lisible : le dossier */
-  }
-  return path.basename(cwd);
-}
 
 /**
  * Superviseur de développement « auto-restart » (modèle nodemon, cloud-native :
@@ -498,8 +474,13 @@ export class DevSupervisor {
       return;
     }
     const color = shouldColorize(process.env, true);
-    const charset = resolveBrandCharset(process.platform, process.env);
-    const fullscreen = await this.#fullscreenOptions();
+    const environment = processTerminalEnvironment();
+    const charset = resolveBrandCharset(environment.platform, environment.env);
+    const fullscreen = await fullscreenOptions(environment, {
+      write: (text) => this.#out.write(text),
+      quit: () => void this.#shutdown(),
+      writeTerminal: (sequence) => this.#terminal?.writeRaw(sequence) ?? false,
+    });
     const terminal = new DevTerminal({
       stdout: process.stdout,
       stderr: process.stderr,
@@ -561,115 +542,6 @@ export class DevSupervisor {
         });
       }
     });
-  }
-
-  /**
-   * Le plein écran, s'il est demandé (`--ui`, `NF_DEV_UI=1`) et CONSTATÉ :
-   * un clavier qui est un terminal, et une réponse à la sonde. Sinon la
-   * surface `inline`, en le disant — jamais une déduction de la plateforme.
-   */
-  async #fullscreenOptions(): Promise<IDevFullscreenOptions | null> {
-    const mouse = readDevMouseRequest(
-      process.argv,
-      process.env,
-      process.platform,
-    );
-    if (mouse.invalid !== null) {
-      this.#out.write(
-        `[dev] NF_DEV_MOUSE=${mouse.invalid} ignorée : 1 demande la capture de la souris, 0 l'interdit\n`,
-      );
-    }
-    const options = await this.#negotiateFullscreen();
-    if (options === null) {
-      if (mouse.capture && !mouse.byDefault) {
-        this.#out.write(
-          "[dev] souris non captée : elle ne se capte qu'en plein écran (--ui)\n",
-        );
-      }
-      return null;
-    }
-    return { ...options, mouse: mouse.capture && this.#mouseAllowed() };
-  }
-
-  /**
-   * Le plein écran sans la souris : voulu (demandé, ou défaut de la
-   * plateforme), clavier en terminal, sonde répondue — ou `null`. Le repli
-   * n'est DIT que s'il contredit une demande : par défaut, l'affichage en
-   * ligne est la conduite normale d'un terminal qui ne répond pas.
-   */
-  async #negotiateFullscreen(): Promise<IDevFullscreenOptions | null> {
-    const request = readDevUiRequest(
-      process.argv,
-      process.env,
-      process.platform,
-    );
-    if (request.invalid !== null) {
-      this.#out.write(
-        `[dev] NF_DEV_UI=${request.invalid} ignorée : 1 demande le plein écran, 0 l'interdit\n`,
-      );
-    }
-    if (!request.fullscreen) return null;
-    const stdin = process.stdin;
-    if (!isTerminal(stdin) || typeof stdin.setRawMode !== "function") {
-      if (!request.byDefault) {
-        this.#out.write(
-          "[dev] plein écran demandé, mais le clavier n'est pas un terminal — affichage en ligne\n",
-        );
-      }
-      return null;
-    }
-    const probe = await probeTerminal(stdin, process.stdout);
-    if (!probe.fullscreen) {
-      if (!request.byDefault) {
-        this.#out.write(
-          "[dev] plein écran demandé, mais le terminal n'a pas répondu à la sonde — affichage en ligne\n",
-        );
-      }
-      return null;
-    }
-    const paint = readDevPaint(process.env, process.platform);
-    if (paint.invalid !== null) {
-      this.#out.write(
-        `[dev] NF_DEV_PAINT=${paint.invalid} ignorée : scroll, diff ou full\n`,
-      );
-    }
-    if (paint.reason !== null) this.#out.write(`[dev] ${paint.reason}\n`);
-    return {
-      input: stdin,
-      synchronized: probe.synchronized,
-      tabPalette: tabPalette(probe.background, process.stdout.getColorDepth()),
-      paint: paint.paint,
-      onQuit: () => void this.#shutdown(),
-      // La séquence OSC 52 part sur NOTRE terminal, par `DevTerminal` : une
-      // copie qui finit après la sortie du plein écran n'écrit plus rien.
-      copy: async (text) =>
-        describeCopy(
-          await copyToClipboard(
-            text,
-            chooseClipboardRoutes(process.env, process.platform),
-            {
-              writeTerminal: (sequence) =>
-                this.#terminal?.writeRaw(sequence) ?? false,
-            },
-          ),
-        ),
-    };
-  }
-
-  /**
-   * La plateforme permet-elle la capture de la souris ? Un refus est dit,
-   * jamais tu.
-   */
-  #mouseAllowed(): boolean {
-    const blocker = mouseCaptureBlocker(
-      process.platform,
-      process.versions.node,
-    );
-    if (blocker === null) return true;
-    this.#out.write(
-      `[dev] souris laissée au terminal : ${blocker} — molette et PgUp défilent\n`,
-    );
-    return false;
   }
 
   /**
