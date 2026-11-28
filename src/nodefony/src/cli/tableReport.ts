@@ -59,8 +59,8 @@ export function formatCell(value: unknown): string {
   if (typeof value === "object") {
     // Un objet imbriqué n'a pas sa place dans une cellule : on dit sa forme,
     // et `--json` reste la porte pour son contenu.
-    const clés = Object.keys(value);
-    return clés.length ? `{${clés.join(", ")}}` : "{}";
+    const keys = Object.keys(value);
+    return keys.length ? `{${keys.join(", ")}}` : "{}";
   }
   if (typeof value === "string") return value;
   if (
@@ -76,7 +76,7 @@ export function formatCell(value: unknown): string {
 }
 
 /** Tronque en gardant une marque de troncature — jamais en silence. */
-function tronquer(text: string, width: number): string {
+function truncate(text: string, width: number): string {
   if (text.length <= width) return text;
   return width <= 1 ? "…" : `${text.slice(0, width - 1)}…`;
 }
@@ -88,13 +88,13 @@ function tronquer(text: string, width: number): string {
  * @returns les noms de colonnes, sans doublon.
  */
 export function columnsOf(rows: readonly TableRow[]): string[] {
-  const vues: string[] = [];
+  const seen: string[] = [];
   for (const row of rows) {
-    for (const clé of Object.keys(row)) {
-      if (!vues.includes(clé)) vues.push(clé);
+    for (const key of Object.keys(row)) {
+      if (!seen.includes(key)) seen.push(key);
     }
   }
-  return vues;
+  return seen;
 }
 
 /**
@@ -109,7 +109,7 @@ export function columnsOf(rows: readonly TableRow[]): string[] {
  * @param available - place totale pour les contenus (séparateurs déduits).
  * @returns la largeur retenue pour chaque colonne, dans le même ordre.
  */
-export function repartir(
+export function distributeWidths(
   requested: readonly number[],
   available: number,
 ): number[] {
@@ -147,17 +147,17 @@ function splitConstants(
   columns: readonly string[],
 ): {
   variables: string[];
-  constants: { clé: string; value: string }[];
+  constants: { key: string; value: string }[];
 } {
   const variables: string[] = [];
-  const constants: { clé: string; value: string }[] = [];
-  for (const clé of columns) {
-    const values = new Set(rows.map((r) => formatCell(r[clé])));
+  const constants: { key: string; value: string }[] = [];
+  for (const key of columns) {
+    const values = new Set(rows.map((r) => formatCell(r[key])));
     if (values.size === 1 && variables.length > 0) {
-      constants.push({ clé, value: [...values][0] ?? "" });
+      constants.push({ key: key, value: [...values][0] ?? "" });
       continue;
     }
-    variables.push(clé);
+    variables.push(key);
   }
   return { variables, constants };
 }
@@ -175,7 +175,7 @@ function splitConstants(
  * @param p - la peinture.
  * @returns les lignes à écrire.
  */
-function fiches(
+function renderCards(
   rows: readonly TableRow[],
   columns: readonly string[],
   width: number,
@@ -190,8 +190,8 @@ function fiches(
   const { variables, constants } = splitConstants(rows, columns);
   const shown = variables.length > 0 ? variables : columns;
   if (constants.length > 0) {
-    for (const { clé, value } of constants) {
-      for (const l of wrap(`${clé} = ${value}`, width - 4, "")) {
+    for (const { key, value } of constants) {
+      for (const l of wrap(`${key} = ${value}`, width - 4, "")) {
         lines.push(p.dim(`  ${l}`));
       }
     }
@@ -203,8 +203,8 @@ function fiches(
   );
   for (const [i, row] of rows.entries()) {
     if (i > 0) lines.push("");
-    for (const clé of shown) {
-      const value = formatCell(row[clé]);
+    for (const key of shown) {
+      const value = formatCell(row[key]);
       // 🔴 REPLIÉ, jamais tronqué. La fiche existe précisément parce que la
       // valeur ne tenait pas sur une ligne de tableau ; la couper ici perdrait
       // ce qu'on est venu chercher, en ayant dépensé une ligne par champ pour
@@ -213,7 +213,7 @@ function fiches(
       const usable = Math.max(MIN_COLUMN, width - col - 4);
       const chunks = value === "" ? [""] : wrap(value, usable, "");
       for (const [j, chunk] of chunks.entries()) {
-        const label = j === 0 ? tronquer(clé, col).padEnd(col) : "".padEnd(col);
+        const label = j === 0 ? truncate(key, col).padEnd(col) : "".padEnd(col);
         lines.push(`  ${p.dim(label)}  ${chunk}`);
       }
     }
@@ -245,14 +245,14 @@ export function renderTable(
   // route. Comprimer d'abord donnait huit colonnes de huit caractères, toutes
   // tronquées — un tableau qui tient dans l'écran sans plus rien dire.
   if (opts.cards) {
-    return fiches(rows, columns, width, p);
+    return renderCards(rows, columns, width, p);
   }
 
-  const { kept, constants, omitted } = elaguer(rows, columns, width);
+  const { kept, constants, omitted } = prune(rows, columns, width);
 
-  const cells = rows.map((row) => kept.map((clé) => formatCell(row[clé])));
-  const requested = kept.map((clé, i) =>
-    Math.max(clé.length, ...cells.map((c) => (c[i] ?? "").length)),
+  const cells = rows.map((row) => kept.map((key) => formatCell(row[key])));
+  const requested = kept.map((key, i) =>
+    Math.max(key.length, ...cells.map((c) => (c[i] ?? "").length)),
   );
 
   // 2 espaces entre colonnes, 2 de marge à gauche.
@@ -261,14 +261,14 @@ export function renderTable(
   // Même comprimé au minimum, ça ne tient pas : le tableau cède la place aux
   // fiches plutôt que de rendre des colonnes d'une lettre.
   if (available < kept.length * MIN_COLUMN) {
-    return fiches(rows, columns, width, p);
+    return renderCards(rows, columns, width, p);
   }
-  const selected = repartir(requested, available);
+  const selected = distributeWidths(requested, available);
   const cols = kept;
 
   const line = (values: readonly string[], teinte: (t: string) => string) =>
     `  ${values
-      .map((v, i) => tronquer(v, selected[i] ?? 0).padEnd(selected[i] ?? 0))
+      .map((v, i) => truncate(v, selected[i] ?? 0).padEnd(selected[i] ?? 0))
       .join("  ")
       .trimEnd()}`
       .replace(/^ {2}/u, "  ")
@@ -280,11 +280,11 @@ export function renderTable(
   // Un filet sous l'en-tête, de la largeur réellement occupée : il sépare sans
   // encadrer. Les bordures de `console.table` coûtaient trois caractères par
   // colonne — sur neuf colonnes, un quart de l'écran.
-  const occupée = Math.min(
+  const occupied = Math.min(
     width,
     selected.reduce((n, x) => n + x, 0) + separators,
   );
-  lines.push(p.dim(`  ${"─".repeat(Math.max(0, occupée - 2))}`));
+  lines.push(p.dim(`  ${"─".repeat(Math.max(0, occupied - 2))}`));
   for (const c of cells) lines.push(line(c, (t) => t));
   // Ce qui a été retiré se DIT, avec sa valeur : une colonne qu'on ne voit
   // plus et dont on ignore le contenu vaut moins qu'une colonne absente.
@@ -292,7 +292,7 @@ export function renderTable(
   if (constants.length) {
     notes.push(
       `identique partout : ${constants
-        .map(({ clé, value }) => `${clé} = ${value}`)
+        .map(({ key, value }) => `${key} = ${value}`)
         .join(" · ")}`,
     );
   }
@@ -325,19 +325,19 @@ export function renderTable(
  * @param width - largeur utile.
  * @returns les colonnes gardées, et celles retirées avec leur valeur unique.
  */
-function elaguer(
+function prune(
   rows: readonly TableRow[],
   columns: readonly string[],
   width: number,
 ): {
   kept: string[];
-  constants: { clé: string; value: string }[];
+  constants: { key: string; value: string }[];
   omitted: string[];
 } {
-  const request = (clé: string): number =>
-    Math.max(clé.length, ...rows.map((r) => formatCell(r[clé]).length));
+  const request = (key: string): number =>
+    Math.max(key.length, ...rows.map((r) => formatCell(r[key]).length));
   const fits = (list: readonly string[]): boolean =>
-    list.reduce((n, clé) => n + Math.min(request(clé), USABLE_WIDTH), 0) +
+    list.reduce((n, key) => n + Math.min(request(key), USABLE_WIDTH), 0) +
       2 * (list.length - 1) +
       2 <=
     width;

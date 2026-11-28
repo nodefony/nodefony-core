@@ -133,8 +133,11 @@ const debugbar = (): Debugbar =>
 
 const hot = (import.meta as { hot?: { data: Record<string, unknown> } }).hot;
 // Compteur conservé entre deux rechargements : absent au premier.
-if (hot) hot.data.majs = ((hot.data.majs as number | undefined) ?? 0) + 1;
-const MAJS_A_CHAUD = hot ? ((hot.data.majs as number | undefined) ?? 1) - 1 : 0;
+if (hot)
+  hot.data.hotUpdates = ((hot.data.hotUpdates as number | undefined) ?? 0) + 1;
+const HOT_UPDATES = hot
+  ? ((hot.data.hotUpdates as number | undefined) ?? 1) - 1
+  : 0;
 
 /** Les quatre vitrines, pour les comparer d'un clic. */
 const FRONTS = [
@@ -402,7 +405,7 @@ const FRONTS = [
                 {{ count() }} clic{{ count() > 1 ? "s" : "" }}
               </button>
               <p class="hint">
-                {{ majsAChaud }} rechargement{{ majsAChaud > 1 ? "s" : "" }} à
+                {{ hotUpdates }} rechargement{{ hotUpdates > 1 ? "s" : "" }} à
                 chaud depuis le dernier chargement complet — l'état ci-dessus y
                 a survécu.
               </p>
@@ -606,7 +609,7 @@ const FRONTS = [
 export class AppComponent implements OnInit, OnDestroy {
   readonly ngVersion = VERSION.full;
   readonly accent = ACCENT;
-  readonly majsAChaud = MAJS_A_CHAUD;
+  readonly hotUpdates = HOT_UPDATES;
   readonly fronts = FRONTS;
   readonly count = signal(0);
   readonly data = signal<ApiData | null>(null);

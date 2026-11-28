@@ -121,8 +121,11 @@ const debugbar = (): Debugbar =>
 
 const hot = (import.meta as { hot?: { data: Record<string, unknown> } }).hot;
 // Compteur conservé entre deux rechargements : absent au premier.
-if (hot) hot.data.majs = ((hot.data.majs as number | undefined) ?? 0) + 1;
-const MAJS_A_CHAUD = hot ? ((hot.data.majs as number | undefined) ?? 1) - 1 : 0;
+if (hot)
+  hot.data.hotUpdates = ((hot.data.hotUpdates as number | undefined) ?? 0) + 1;
+const HOT_UPDATES = hot
+  ? ((hot.data.hotUpdates as number | undefined) ?? 1) - 1
+  : 0;
 
 /** Les quatre vitrines, pour les comparer d'un clic. */
 const FRONTS = [
@@ -795,8 +798,8 @@ function HmrCard() {
         {count} clic{count > 1 ? "s" : ""}
       </button>
       <p className="hint">
-        {MAJS_A_CHAUD} rechargement{MAJS_A_CHAUD > 1 ? "s" : ""} à chaud depuis
-        le dernier chargement complet — l'état ci-dessus y a survécu.
+        {HOT_UPDATES} rechargement{HOT_UPDATES > 1 ? "s" : ""} à chaud depuis le
+        dernier chargement complet — l'état ci-dessus y a survécu.
       </p>
       <p className="hint">
         Édite <code>frontend/src/App.tsx</code> : Vite recompile, le compteur ne

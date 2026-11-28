@@ -497,13 +497,13 @@ export function buildStartMenu(input: IStartMenuInput): {
       (e) => e.contexts.includes(context) && e.group[context] === groupTitle,
     );
     const rendered: StartMenuItem[] = [];
-    const vues = new Set<string>();
+    const seen = new Set<string>();
     for (const entry of entries) {
       const summary = input.describe(entry.value);
       if (summary === null) {
         continue; // commande retirée du CLI → sortie du menu, sans erreur
       }
-      vues.add(entry.value);
+      seen.add(entry.value);
       rendered.push(choice(entry.value, summary, entry.when));
     }
     // Puis TOUT le reste du groupe, dérivé de commander. Sans conseil d'usage —
@@ -511,10 +511,10 @@ export function buildStartMenu(input: IStartMenuInput): {
     // catalogue dit dans quel ORDRE lire, il ne décide plus de ce qui EXISTE.
     if (context === "project") {
       for (const cmd of input.builtinCommands ?? []) {
-        if (vues.has(cmd.name)) continue;
+        if (seen.has(cmd.name)) continue;
         if ((cmd.requiredArgs ?? 0) > 0) continue;
         if (!cmd.group || MENU_GROUP_LABELS[cmd.group] !== groupTitle) continue;
-        vues.add(cmd.name);
+        seen.add(cmd.name);
         rendered.push(
           choice(
             cmd.name,

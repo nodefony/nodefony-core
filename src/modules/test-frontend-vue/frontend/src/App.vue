@@ -134,8 +134,8 @@ const debugbar = (): Debugbar =>
   (globalThis as { __NODEFONY_DEBUGBAR__?: Debugbar }).__NODEFONY_DEBUGBAR__;
 
 const hot = (import.meta as { hot?: { data: Record<string, unknown> } }).hot;
-if (hot) hot.data.majs = ((hot.data.majs as number) ?? 0) + 1;
-const MAJS_A_CHAUD = hot ? ((hot.data.majs as number) ?? 1) - 1 : 0;
+if (hot) hot.data.hotUpdates = ((hot.data.hotUpdates as number) ?? 0) + 1;
+const HOT_UPDATES = hot ? ((hot.data.hotUpdates as number) ?? 1) - 1 : 0;
 
 /** Les quatre vitrines, pour les comparer d'un clic. */
 const FRONTS = [
@@ -586,7 +586,7 @@ useNodefonyChannel("live:salon", (m) =&gt; …)</code></pre>
               {{ count }} clic{{ count > 1 ? "s" : "" }}
             </button>
             <p class="hint">
-              {{ MAJS_A_CHAUD }} rechargement{{ MAJS_A_CHAUD > 1 ? "s" : "" }} à
+              {{ HOT_UPDATES }} rechargement{{ HOT_UPDATES > 1 ? "s" : "" }} à
               chaud depuis le dernier chargement complet — l'état ci-dessus y a
               survécu.
             </p>
