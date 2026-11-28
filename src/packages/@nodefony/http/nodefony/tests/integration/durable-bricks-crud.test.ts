@@ -41,6 +41,17 @@ const STATUS = "/nodefony/security/api/totp/status";
 const TOTP_LIST = "/nodefony/security/api/totp/list";
 const AUDIT = "/nodefony/security/api/audit/events";
 const WEBHOOKS = "/nodefony/security/api/webhooks";
+const USERS = "/nodefony/user/api/users";
+/**
+ * Le compte qui porte le 2FA éprouvé ici — le SIEN, jamais `admin`.
+ *
+ * 🔴 Enrôler le compte d'administration PARTAGÉ ouvrait une fenêtre où toute
+ * autre suite qui s'y connecte recevait « MFA requise » (202) au lieu d'une
+ * session : vécu sous Windows en CI, `live-syslog.test.ts` (framework) joué
+ * en même temps que ce fichier. Un décor muté ne se partage pas.
+ */
+const HOLDER = "durable-bricks-totp";
+const HOLDER_PASSWORD = "durable-bricks-secret-1";
 // Cible des endpoints webhook. Elle n'est JAMAIS jointe par ces cas : on y
 // éprouve le MAGASIN (créer, relire, modifier, supprimer), pas la livraison.
 // Mais elle traverse le garde anti-SSRF, dont la politique CHANGE avec le
@@ -170,13 +181,37 @@ describe("briques durables — le cycle ENTIER par les vraies routes", () => {
     admin = await loginAs("admin", "secret-de-dev-42");
   });
 
-  afterAll(async () => {
-    // Le décor se rend comme on l'a trouvé : un 2FA laissé actif sur le compte
-    // d'administration ferait échouer les passes suivantes au login.
-    if (admin) await post(DISABLE, admin);
-  });
-
   describe("2FA — créer, relire, supprimer, constater l'absence", () => {
+    let holder = "";
+    let holderId = "";
+
+    /** Id du compte porteur, ou `null` s'il n'existe pas. */
+    async function holderIdOf(): Promise<string | null> {
+      const list = await get(`${USERS}?q=${encodeURIComponent(HOLDER)}`, admin);
+      const items =
+        (list.body as { items?: Array<{ id: string; identifier: string }> })
+          .items ?? [];
+      return items.find((u) => u.identifier === HOLDER)?.id ?? null;
+    }
+
+    beforeAll(async () => {
+      // Décor PROPRE : un compte survivant d'un run interrompu porterait son 2FA.
+      const stale = await holderIdOf();
+      if (stale) await del(`${USERS}/${stale}`, admin);
+      const created = await post(USERS, admin, {
+        identifier: HOLDER,
+        plainPassword: HOLDER_PASSWORD,
+        roles: ["ROLE_USER"],
+      });
+      expect(created.status, JSON.stringify(created.body)).to.equal(201);
+      holderId = (created.body as { id: string }).id;
+      holder = await loginAs(HOLDER, HOLDER_PASSWORD);
+    });
+
+    afterAll(async () => {
+      if (holderId) await del(`${USERS}/${holderId}`, admin);
+    });
+
     it("refuse l'enrôlement anonyme : la route est dans la zone protégée", async () => {
       const res = await post(ENROLL, undefined);
       // 401 attendu ; un 404 dirait que la route n'est pas montée, ce qui
@@ -187,14 +222,14 @@ describe("briques durables — le cycle ENTIER par les vraies routes", () => {
     it("déroule le cycle complet et la relecture suit chaque étape", async () => {
       // ── Départ : aucun second facteur. Sans ce témoin, un compte déjà enrôlé
       //    rendrait la suite verte sans qu'on ait rien écrit.
-      const avant = await totpStatus(admin);
+      const avant = await totpStatus(holder);
       expect(
         avant.enabled,
         "décor sale : le compte porte déjà un 2FA",
       ).to.equal(false);
 
       // ── CRÉER : le secret n'est rendu qu'une fois.
-      const enrolled = await post(ENROLL, admin);
+      const enrolled = await post(ENROLL, holder);
       expect(enrolled.status, JSON.stringify(enrolled.body)).to.equal(200);
       const { secretBase32, otpauthUri } = enrolled.body as {
         secretBase32?: string;
@@ -205,7 +240,7 @@ describe("briques durables — le cycle ENTIER par les vraies routes", () => {
 
       // Tant qu'il n'est pas confirmé, le secret est EN ATTENTE : il ne doit
       // pas compter comme un facteur actif.
-      const pending = await totpStatus(admin);
+      const pending = await totpStatus(holder);
       expect(
         pending.enabled,
         "un secret non confirmé ne doit pas activer",
@@ -214,7 +249,7 @@ describe("briques durables — le cycle ENTIER par les vraies routes", () => {
       // ── CONFIRMER : le code se calcule depuis le secret, comme le ferait une
       //    application d'authentification.
       const code = totpCode(base32Decode(secretBase32!));
-      const confirmed = await post(CONFIRM, admin, { code });
+      const confirmed = await post(CONFIRM, holder, { code });
       expect(confirmed.status, JSON.stringify(confirmed.body)).to.equal(200);
       const { recoveryCodes } = confirmed.body as { recoveryCodes?: string[] };
       expect(recoveryCodes, "codes de récupération absents").to.be.an("array");
@@ -228,12 +263,12 @@ describe("briques durables — le cycle ENTIER par les vraies routes", () => {
         enabledEvent,
         "l'activation du 2FA n'a laissé aucune trace d'audit",
       ).to.not.equal(undefined);
-      expect(enabledEvent!.actor).to.equal("admin");
-      expect(enabledEvent!.resource).to.equal("admin");
+      expect(enabledEvent!.actor).to.equal(HOLDER);
+      expect(enabledEvent!.resource).to.equal(HOLDER);
       expect(enabledEvent!.outcome).to.equal("success");
 
       // ── RELIRE : c'est ici, et seulement ici, que la persistance se prouve.
-      const actif = await totpStatus(admin);
+      const actif = await totpStatus(holder);
       expect(actif.enabled, "secret non relu après écriture").to.equal(true);
       expect(actif.recoveryCodesRemaining).to.equal(recoveryCodes!.length);
 
@@ -251,7 +286,9 @@ describe("briques durables — le cycle ENTIER par les vraies routes", () => {
       ).to.be.greaterThan(0);
       const mine = items.find((i) => {
         const who = i.userId ?? i.subject ?? i.user ?? "";
-        return typeof who === "string" && who.includes("admin");
+        return (
+          typeof who === "string" && (who === holderId || who.includes(HOLDER))
+        );
       });
       expect(
         mine,
@@ -259,7 +296,7 @@ describe("briques durables — le cycle ENTIER par les vraies routes", () => {
       ).to.not.equal(undefined);
 
       // ── SUPPRIMER.
-      const disabled = await post(DISABLE, admin);
+      const disabled = await post(DISABLE, holder);
       expect(disabled.status, JSON.stringify(disabled.body)).to.equal(200);
       const disabledEvent = await auditOf(
         admin,
@@ -270,12 +307,12 @@ describe("briques durables — le cycle ENTIER par les vraies routes", () => {
         disabledEvent,
         "la désactivation du 2FA par son titulaire n'a laissé aucune trace",
       ).to.not.equal(undefined);
-      expect(disabledEvent!.actor).to.equal("admin");
-      expect(disabledEvent!.resource).to.equal("admin");
+      expect(disabledEvent!.actor).to.equal(HOLDER);
+      expect(disabledEvent!.resource).to.equal(HOLDER);
 
       // ── CONSTATER L'ABSENCE : un store qui ne supprime pas rendrait ce
       //    dernier appel identique au précédent.
-      const apres = await totpStatus(admin);
+      const apres = await totpStatus(holder);
       expect(apres.enabled, "le secret survit à sa suppression").to.equal(
         false,
       );
@@ -283,13 +320,13 @@ describe("briques durables — le cycle ENTIER par les vraies routes", () => {
     });
 
     it("refuse un code faux, sans dire lequel des deux motifs", async () => {
-      const enrolled = await post(ENROLL, admin);
+      const enrolled = await post(ENROLL, holder);
       expect(enrolled.status).to.equal(200);
-      const res = await post(CONFIRM, admin, { code: "000000" });
+      const res = await post(CONFIRM, holder, { code: "000000" });
       expect(res.status, JSON.stringify(res.body)).to.equal(400);
       // Et l'échec ne laisse RIEN d'actif derrière lui.
-      expect((await totpStatus(admin)).enabled).to.equal(false);
-      await post(DISABLE, admin);
+      expect((await totpStatus(holder)).enabled).to.equal(false);
+      await post(DISABLE, holder);
     });
   });
 
