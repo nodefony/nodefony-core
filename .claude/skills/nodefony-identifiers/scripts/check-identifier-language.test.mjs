@@ -260,6 +260,45 @@ describe("frenchWordOf — la décision mot à mot", () => {
       assert.equal(frenchWordOf(w), null, w);
   });
 
+  it("PIÈGE : le pluriel d'un participe de deux lettres (`vus`, `lus`) sort quand même", () => {
+    // `vu` et `lu` sont trop courts pour être retenus, et la règle du pluriel
+    // exige plus de trois lettres : `const vus = new Set()` passait sans un mot.
+    for (const w of ["vus", "vues", "lus", "Vus"])
+      assert.notEqual(frenchWordOf(w), null, w);
+    // `vue` reste le cadre d'interface : jamais un mot français.
+    assert.equal(frenchWordOf("vue"), null);
+  });
+
+  it("PIÈGE : un mot accentué est français par construction, homographe ou absent du dictionnaire", () => {
+    // `element` est un homographe exclu, `créer` un verbe : sous accent, aucun
+    // des deux n'est de l'anglais.
+    for (const w of ["élément", "Clé", "créer", "déjà"])
+      assert.notEqual(frenchWordOf(w), null, w);
+  });
+
+  it("PIÈGE : un identifiant accentué est vu à la déclaration, pas ignoré par l'extracteur", () => {
+    // `[A-Za-z_$]` ne voyait pas `clé` : `for (const clé of …)` passait le contrôle.
+    const src =
+      "const clé = 1;\nfor (const élément of x) {}\nfunction créerRapport() {}\nlet count = 0;\n";
+    assert.deepEqual(
+      analyzeSource(src, "a.ts")
+        .map((f) => f.identifier)
+        .sort(),
+      ["clé", "créerRapport", "élément"].sort(),
+    );
+  });
+
+  it("PIÈGE : un texte JSX « le type déclaré », « une classe à part » n'est pas une déclaration", () => {
+    const src =
+      "const x = (\n  <p>\n    Croire le type déclaré. Une class à part, une interface stable, réponse type à une compromission.\n  </p>\n);\ntype Clé = string;\nclass Rôle {}\ninterface Entrée<T> {}\n";
+    assert.deepEqual(
+      analyzeSource(src, "a.tsx")
+        .map((f) => f.identifier)
+        .sort(),
+      ["Clé", "Entrée", "Rôle"].sort(),
+    );
+  });
+
   it("PIÈGE : le mot `de` dans `deSerialize` et `non` dans `nonNull` ne sortent pas", () => {
     assert.deepEqual(judgeIdentifier("deSerialize").words, []);
     assert.deepEqual(judgeIdentifier("nonNull").words, []);
