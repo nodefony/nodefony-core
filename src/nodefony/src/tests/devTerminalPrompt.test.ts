@@ -263,6 +263,22 @@ describe("plein écran — l'invite (#538)", () => {
     terminal.close();
   });
 
+  it("Ctrl+D : dans une saisie, efface le caractère sous le curseur ; sur une invite vide, arrête au PREMIER appui", async () => {
+    const { written, input, quit, terminal } = prompted();
+    terminal.setStatus(
+      null,
+      { project: "mon-app", readyAt: "16:48", reloads: 0 },
+      "ready",
+    );
+    input.type("ab\x1b[D\x04");
+    expect(quit).not.toHaveBeenCalled();
+    await nextFrame();
+    expect((await screen(written)).some((l) => l === "❯ a")).to.equal(true);
+    input.type("\x7f\x04");
+    expect(quit).toHaveBeenCalledTimes(1);
+    terminal.close();
+  });
+
   it("le second Ctrl+C après le délai ne fait que prévenir à nouveau", () => {
     const { input, quit, terminal } = prompted();
     const now = vi.spyOn(Date, "now");
