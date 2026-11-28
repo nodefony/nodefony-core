@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { planPrCompletion, referencedIssues } from "./pr-complete.mjs";
+import {
+  partialIssues,
+  planPrCompletion,
+  referencedIssues,
+} from "./pr-complete.mjs";
 
 const ISSUE = {
   number: 797,
@@ -54,10 +58,31 @@ describe("pr-complete — remplir la colonne de droite d'une pull request", () =
   it("vers la branche par défaut, le ticket non relié reçoit son « Closes »", () => {
     const plan = planPrCompletion({
       ...CTX,
-      pr: { ...BARE, baseRefName: "dev" },
+      pr: { ...BARE, body: "Le corps.", baseRefName: "dev" },
       issues: [ISSUE],
     });
     expect(kinds(plan)).toContain("closes:#797");
+  });
+
+  it("un ticket cité en `Refs` seulement est une ÉTAPE : jamais de « Closes », même nommé par la branche", () => {
+    const plan = planPrCompletion({
+      ...CTX,
+      pr: {
+        ...BARE,
+        baseRefName: "dev",
+        headRefName: "refactor/797-step-2",
+      },
+      issues: [ISSUE],
+    });
+    expect(kinds(plan).some((k) => k.startsWith("closes:"))).toBe(false);
+    expect(plan.notes.join("\n")).toMatch(
+      /#797 cité\(s\) en `Refs` seulement/u,
+    );
+  });
+
+  it("`Refs` et `Closes` du même ticket : la fermeture l'emporte", () => {
+    expect([...partialIssues("Refs #797\n\nCloses #797")]).toEqual([]);
+    expect([...partialIssues("Refs #5, refs #6\nfixes #6")]).toEqual([5]);
   });
 
   it("une PR complète ne reçoit aucun geste", () => {
