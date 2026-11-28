@@ -478,7 +478,7 @@ const scratch = path.resolve(kernel.tmpDir!.path, "build"); // jetable
 
 En développement, `nodefony development` fait tourner l'application sous un **superviseur** qui
 surveille ses sources (`src/`, `nodefony/`, `config/`, les modules locaux, `nodefony.config.ts`,
-`env.ts` — `DevSupervisor.ts#DEV_WATCH_PATHS`) et la relance à chaque modification. C'est ce qu'on
+`env.ts` — `devWatch.ts#DEV_WATCH_PATHS`) et la relance à chaque modification. C'est ce qu'on
 veut quand on édite à la main. Mais si c'est le serveur lui-même qui écrit dans ces sources (un
 générateur de code, une migration à chaud, l'installation d'un module), le superviseur voit
 l'écriture et relance l'application au milieu de l'opération. Le travail en cours meurt avec elle,

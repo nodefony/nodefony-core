@@ -196,8 +196,8 @@ module :
 
 9. **En développement, le superviseur régénère** (décision du 2026-11-12). Le constat de départ :
    modifier un `.proto` ne déclenchait rien, pour deux raisons.
-   `DevSupervisor.ts#isIgnoredWatchPath` ignore tout fichier qui n'est pas en `.ts`, et le
-   `proto/` à la racine de l'application est hors de `DevSupervisor.ts#DEV_WATCH_PATHS` (celui
+   `devWatch.ts#isIgnoredWatchPath` ignore tout fichier qui n'est pas en `.ts`, et le
+   `proto/` à la racine de l'application est hors de `devWatch.ts#DEV_WATCH_PATHS` (celui
    d'un module local, sous `modules/`, y est déjà). Décision :
    - le superviseur surveille aussi les `.proto` de tout dossier qui porte un `buf.gen.yaml` ;
    - un changement lance `buf generate` dans ce dossier, depuis le superviseur lui-même. Le

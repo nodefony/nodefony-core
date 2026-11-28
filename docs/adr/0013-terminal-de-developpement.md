@@ -858,7 +858,7 @@ readState?(args: readonly string[], ctx: IReadStateContext): Promise<ICommandRes
   sérialisable et sous la borne de 1 Mio, et `generate()` qui imprime exactement les parts
   `text` de `readState()`.
 - **`env` en direct rend ce que le SERVEUR a lu**, pas le disque d'aujourd'hui — c'est tout son
-  intérêt : `DevSupervisor.ts#isIgnoredWatchPath` ignore les fichiers non `.ts`, donc modifier
+  intérêt : `devWatch.ts#isIgnoredWatchPath` ignore les fichiers non `.ts`, donc modifier
   `.env` ne relance rien, et le serveur garde en silence ce qu'il a lu au démarrage. Le
   producteur pur `src/nodefony/src/cli/envReport.ts#buildEnvReport` reçoit le `process.env` du
   serveur. `src/nodefony/src/cli/env.ts#buildProjectEnvReport` ne convient pas tel quel : il
