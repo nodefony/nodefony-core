@@ -72,9 +72,9 @@ export function resolveOutputMode(
     ["NF_OUTPUT", env.NF_OUTPUT],
   ] as const) {
     if (value === undefined) continue;
-    if ((OUTPUT_MODES as readonly string[]).includes(value)) {
-      return value as StartupOutputMode;
-    }
+    // La liste rend la valeur déjà typée : ni élargir la liste, ni forcer la valeur.
+    const mode = OUTPUT_MODES.find((candidate) => candidate === value);
+    if (mode !== undefined) return mode;
     throw new RangeError(
       `${source}=${value || "(vide)"} inconnu — valeurs admises : ${OUTPUT_MODES.join(", ")}`,
     );
