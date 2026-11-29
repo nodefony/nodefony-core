@@ -402,7 +402,10 @@ vérifié dans la doc). Les 13 paquets neufs ne peuvent donc pas naître par OID
 2. déclarer un publieur de confiance sur **chacun des 15** — `create-nodefony` COMPRIS,
    il est publiable et absent du registre — même dépôt, même **nom de fichier** de
    workflow (saisi seul, extension incluse, **sensible à la casse** : première cause d'`ENEEDAUTH`
-   citée par la doc) ; un seul publieur par paquet ;
+   citée par la doc) ; un seul publieur par paquet. ⏳ La déclaration **expire** si aucune
+   publication de la forge ne la valide **sous 2 jours** (doc npm, « Trusted publisher
+   configuration expiry ») : elle se pose donc juste avant le tag, jamais à l'avance ;
+   expirée, elle se supprime et se recrée ;
 3. `Settings → Publishing access → Require two-factor authentication and disallow tokens`.
 4. **basculer l'accueil — il affirme un ÉTAT de publication, à TROIS endroits.** `README.md`
    (§ Démarrage, puis le bloc « État ») et `AGENTS.md` (§ État — le premier que lira un agent

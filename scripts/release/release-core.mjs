@@ -2406,7 +2406,15 @@ export function versionDeReference(distTags, estPlusRecente) {
  * du canal (`_npmUser`) est le seul indice LISIBLE : publiée depuis le poste,
  * elle dit que la forge n'a peut-être jamais reçu le droit. Vécu
  * (10.0.0-beta.4) : `@nodefony/ai`, né du poste, a cassé le lot au 4ᵉ paquet.
- * Un indice, pas une preuve — d'où une alerte, jamais un refus.
+ * Un indice, pas une preuve — d'où une alerte, jamais un refus. Et jamais un
+ * refus sur la forge non plus : c'est sa PREMIÈRE publication qui valide la
+ * déclaration, refuser la rendrait impossible.
+ *
+ * Le message porte aussi le DÉLAI, que npm impose sans le montrer ailleurs
+ * que sur la page du paquet : une déclaration neuve que la forge n'a pas
+ * validée sous 2 jours EXPIRE, et l'expirée ne se modifie plus (doc npm,
+ * « Trusted publisher configuration expiry »). Vécu (#985) : déclarée un mois
+ * avant le tag, elle aurait expiré bien avant lui.
  *
  * @param auteurs - `[{ nom, auteur }]`, `auteur` = `_npmUser` lu sur le canal
  *   (`null` si le paquet n'y a aucune version)
@@ -2427,7 +2435,12 @@ export function verdictPublieurDeConfiance(auteurs) {
       "\n\n  Leur publieur de confiance n'est peut-être pas déclaré : la forge y rendrait\n" +
       "  E404 au milieu du lot. Vérifier AVANT le tag, sur npmjs.com → Settings →\n" +
       "  Trusted Publisher (GitHub Actions) : dépôt et workflow `release.yml`,\n" +
-      "  environnement VIDE, publication directe autorisée.",
+      "  environnement VIDE, publication directe autorisée.\n\n" +
+      "  ⏳ Une déclaration que la forge n'a pas encore validée EXPIRE 2 jours après\n" +
+      "  sa création (« Pending validation » sur la page du paquet) : la poser moins\n" +
+      "  de 2 jours avant le tag, jamais à l'avance. Une fois expirée, elle ne se\n" +
+      "  modifie plus : la supprimer, puis la recréer. Constater par `npm trust list <paquet>`\n" +
+      "  (code à deux facteurs, depuis le poste).",
   };
 }
 
