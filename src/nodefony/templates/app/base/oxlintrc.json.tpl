@@ -165,6 +165,12 @@
     // et les doublures de test pour des fautes. 175 sites dans le dépôt, aucun
     // défaut à l'échantillon relu ; sous `--deny-warnings`, elle cassait le lint.
     "typescript/no-unsafe-class-instance-assignment": "off",
+    // Coupée : neuve dans oxlint-tsgolint 7.0.2009, elle refuse `void` devant
+    // autre chose qu'un appel. Or `void x;` est l'idiome courant pour « lu
+    // exprès » (paramètre inutilisé, variable d'un test de types), et
+    // `() => void n++` rend une flèche `void` ; sous `--deny-warnings`, elle
+    // cassait le lint sans défaut à corriger.
+    "typescript/no-meaningless-void-operator": "off",
     "typescript/consistent-type-exports": "error",
     "typescript/restrict-plus-operands": "error",
     "typescript/switch-exhaustiveness-check": "error",
