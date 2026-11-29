@@ -98,10 +98,15 @@ function serve({
       return url in files ? reply(200, files[url]) : reply(404, "");
     },
   });
-  const body = WEBMCP_TOOLS_JS.replace(/^<script>/, "").replace(
-    /<\/script>$/,
-    "",
-  );
+  // Découpage exact de l'enveloppe connue, sans expression régulière : le
+  // gabarit est une constante, et un écart doit faire échouer le banc.
+  const OPEN = "<script>";
+  const CLOSE = "</script>";
+  if (!WEBMCP_TOOLS_JS.startsWith(OPEN) || !WEBMCP_TOOLS_JS.endsWith(CLOSE))
+    throw new Error(
+      "WEBMCP_TOOLS_JS n'est plus enveloppé dans <script>…</script>",
+    );
+  const body = WEBMCP_TOOLS_JS.slice(OPEN.length, -CLOSE.length);
   // Le moteur SÉRIALISÉ, injecté comme le fait le générateur (`SEARCH_ENGINE_JS`) :
   // sous sa forme importée, une dépendance ajoutée passerait ici et casserait la
   // page du lecteur.
