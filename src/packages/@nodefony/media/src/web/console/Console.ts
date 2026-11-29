@@ -9,7 +9,10 @@
  *  - `addGroup()` crée un sous-groupe (un bus, donc une sommation), relié au master ;
  *  - `assign()` déplace une tranche d'un bus à l'autre, à chaud, en fondu ;
  *  - une tranche `broadcast` n'a PAS de tranche : sa source va droit aux bus,
- *    chaque réglage lève `MediaPolicyError`, et le solo des autres ne la coupe pas.
+ *    chaque réglage lève `MediaPolicyError`. Le solo d'une autre la fait taire
+ *    quand même — en DÉBRANCHANT ses câbles directs (coupure franche : aucun
+ *    nœud n'est là pour une rampe), rebranchés à la fin du solo. Écouter seul
+ *    n'est pas traiter le programme (retour de l'utilisateur, 29/11 : « […] »).
  *
  * Réduction (sous-ticket 4) : ni envois pré-fader, ni mix-minus, ni ducking.
  */
@@ -98,6 +101,8 @@ export function createConsole(graph: IAudioGraph): IConsole {
   const channels = new Map<string, IConsoleChannel>();
   /** Applique le solo : relu en entier à chaque changement. */
   const strips = new Map<string, IChannelStrip>();
+  /** Tranches `broadcast` : débrancher (`true`) ou rebrancher leurs câbles. */
+  const cutters = new Map<string, (cut: boolean) => void>();
 
   const busOf = (id: string): IBus => {
     const bus = id === MASTER_BUS ? master : groups.get(id);
@@ -111,10 +116,11 @@ export function createConsole(graph: IAudioGraph): IConsole {
       [...channels.values()].map((c) => ({
         id: c.id,
         solo: c.state.solo,
-        safe: c.locked,
+        safe: false,
       })),
     );
     for (const [id, strip] of strips) strip.soloMute(silenced.has(id));
+    for (const [id, cut] of cutters) cut(silenced.has(id));
   };
 
   const desk: IConsole = {
@@ -147,6 +153,8 @@ export function createConsole(graph: IAudioGraph): IConsole {
         graph.connect(source, into, { fixed: true });
         strips.set(id, strip);
       }
+      /** `broadcast` tue par le solo d'une autre : câbles débranchés, affectations gardées. */
+      let soloCut = false;
       const state: IChannelState = {
         gainDb: 0,
         lowCut: false,
@@ -208,13 +216,24 @@ export function createConsole(graph: IAudioGraph): IConsole {
         },
         assign(busId, on) {
           const bus = busOf(busId);
-          if (on) graph.connect(out, bus);
-          else graph.disconnect(out, bus);
+          // Coupée par un solo : l'affectation est retenue, posée à la fin du solo.
+          if (!soloCut) {
+            if (on) graph.connect(out, bus);
+            else graph.disconnect(out, bus);
+          }
           state.assigned = state.assigned.filter((b) => b !== busId);
           if (on) state.assigned.push(busId);
         },
       };
       channels.set(id, channel);
+      if (locked)
+        cutters.set(id, (cut) => {
+          if (cut === soloCut) return;
+          soloCut = cut;
+          for (const b of state.assigned)
+            if (cut) graph.disconnect(out, busOf(b));
+            else graph.connect(out, busOf(b));
+        });
       channel.assign(MASTER_BUS, true);
       applySolo();
       return channel;
@@ -225,6 +244,7 @@ export function createConsole(graph: IAudioGraph): IConsole {
       if (channel === undefined) return;
       channels.delete(id);
       strips.delete(id);
+      cutters.delete(id);
       graph.isolate(`${id}:tranche`);
       graph.detachSource(id);
       applySolo();

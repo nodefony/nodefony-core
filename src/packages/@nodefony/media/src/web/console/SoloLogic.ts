@@ -4,8 +4,9 @@
  *
  * Solo « en place » (comme Tone.js `Channel.solo`) : dès qu'UNE tranche est en
  * solo, toutes les autres se taisent — sauf celles qui sont elles-mêmes en
- * solo, et celles qui sont PROTÉGÉES (« solo safe »). Une tranche `broadcast`
- * est protégée d'office : on n'a le droit de rien lui faire, pas même la couper.
+ * solo, et celles qui sont PROTÉGÉES (« solo safe », réglage d'une console
+ * pro, posé à la main). Une tranche `broadcast` ne l'est PAS d'office : écouter
+ * une autre tranche seule la fait taire aussi (cf `Console.ts`).
  */
 export interface ISoloState {
   id: string;
