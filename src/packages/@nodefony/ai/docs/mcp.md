@@ -697,6 +697,14 @@ révisions antérieures que les clients déployés emploient encore (`MCP_SUPPOR
 - **Avant d'exposer une donnée**, se demander si elle supporterait d'être lue par qui atteint la
   porte. En développement, la porte est bornée par sa garde de transport et par la politique
   `dev` de son module.
+- **Chaque appel d'outil laisse UNE ligne `INFO`** au journal de la porte, HTTP comme stdio :
+  `MCP — outil « shop_stock » réussi en 3.2 ms · client claude-code 2.1.0 · appelant 127.0.0.1`.
+  L'issue vaut `réussi`, `erreur` (outil inconnu, `isError`, exception), `annulé` ou `refusé`
+  (scope manquant) ; l'appelant est le sujet du jeton, sinon l'adresse, sinon `stdio`. Le client
+  est celui que la requête DÉCLARE dans `_meta` (`io.modelcontextprotocol/clientInfo`) : une donnée
+  non vérifiée, bornée et purgée de ses caractères de contrôle avant d'entrer au journal, qui ne
+  décide de rien. Un client de la révision `2025-11-25` ne se présente qu'à `initialize` : sans
+  session, ses appels disent « client non déclaré ».
 
 ## ⚡ Performance & mémoire
 
@@ -707,6 +715,8 @@ révisions antérieures que les clients déployés emploient encore (`MCP_SUPPOR
   d'intervalle (`MCP_PROGRESS_MIN_INTERVAL_MS`, `src/packages/@nodefony/ai/nodefony/mcp/progress.ts#MCP_PROGRESS_MIN_INTERVAL_MS`).
 - **Aucun écouteur ajouté pour l'annulation** : le signal est celui du contexte, alloué à la
   première lecture et abattu par le noyau.
+- **La ligne d'un appel d'outil** coûte deux lectures d'horloge et un témoin d'annulation, pour
+  `tools/call` seul ; une porte sans journal, ou toute autre méthode, n'en paie rien.
 
 ## ⚠️ Pièges
 
@@ -729,7 +739,8 @@ Trois étages, chacun dans le paquet qui porte ce qu'il éprouve :
 
 - **Sans serveur — `@nodefony/ai` (`npm test`)** : `tests/gate.test.ts` (la porte : définition
   refusée au démarrage, gardes, statuts, appelant, versions par porte, cache, instructions, flux),
-  `mcpTools`, `mcpGuard`, `mcpCaller`, `mcpProgress`, `mcpStream` (`tests/*.test.ts`) ;
+  `mcpTools`, `mcpGuard`, `mcpCaller`, `mcpProgress`, `mcpStream`, `mcpToolCallTrace` (la ligne de chaque
+  appel d'outil sur les deux transports, identité déclarée piégée comprise) (`tests/*.test.ts`) ;
 - **Sans serveur — `@nodefony/devkit` (`npm test`)** : le catalogue `nodefony_*`
   (`tests/mcp.test.ts`, `tests/mcpCatalog.test.ts`), les outils d'administration face à un appelant
   sans droits (`tests/mcpAdminPlane.attack.test.ts`), le document RFC 9728

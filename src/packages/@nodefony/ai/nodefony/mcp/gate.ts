@@ -27,6 +27,11 @@ import type {
 } from "nodefony";
 import type { Controller } from "@nodefony/framework";
 import { mcpConfigSchema } from "../config/config";
+import {
+  formatToolCallLine,
+  toolCallOutcome,
+  type McpToolCallOutcome,
+} from "./audit";
 import { mcpCallerRoles } from "./caller";
 import { checkMcpAccess, isRelayedRequest } from "./guard";
 import {
@@ -70,8 +75,11 @@ import {
  */
 export const MCP_STREAM_MAX_EVENT_BYTES = 16 * 1024 * 1024;
 
-/** Sévérités qu'une porte MCP écrit au journal. */
-export type McpGateSeverity = "DEBUG" | "WARNING" | "ERROR" | "CRITIC";
+/**
+ * Sévérités qu'une porte MCP écrit au journal — `INFO` porte la ligne de
+ * chaque appel d'outil.
+ */
+export type McpGateSeverity = "DEBUG" | "INFO" | "WARNING" | "ERROR" | "CRITIC";
 
 /** Un objet a-t-il la forme d'un outil MCP (nom, description, schéma, handler) ? */
 function isMcpToolLike(value: unknown): value is IMcpTool {
@@ -429,6 +437,11 @@ interface IAdmittedCaller {
   readonly caller: IMcpCaller;
   /** À qui appartiennent les appels que ce message peut annuler. */
   readonly callerKey: string;
+  /**
+   * Ce que le journal nomme quand aucun jeton ne désigne l'appelant : l'adresse
+   * distante, ou `stdio`.
+   */
+  readonly address: string;
   /** Ce que le vérificateur a établi — relu par un outil `actsForUser`. */
   readonly principal: IAccessPrincipal | null;
   /** Un scope manquant se dit-il par un défi `WWW-Authenticate` ? */
@@ -823,7 +836,13 @@ export function defineMcpGate(definition: IMcpGateDefinition): IMcpGate {
 
     return dispatch(
       body,
-      { caller, callerKey, principal, challenge: gateProtected },
+      {
+        caller,
+        callerKey,
+        address: request.remoteAddress ?? "adresse inconnue",
+        principal,
+        challenge: gateProtected,
+      },
       request,
       modules,
       runtime,
@@ -889,6 +908,7 @@ export function defineMcpGate(definition: IMcpGateDefinition): IMcpGate {
         },
         // Un seul appelant : le process qui a lancé la commande.
         callerKey: STDIO_CALLER_KEY,
+        address: STDIO_CALLER_KEY,
         principal: null,
         // Aucun jeton à élargir : `callMcpTool` rend l'`isError`.
         challenge: false,
@@ -916,6 +936,14 @@ export function defineMcpGate(definition: IMcpGateDefinition): IMcpGate {
   ): Promise<IMcpGateResponse<S>> {
     const log = runtime?.log;
     const { caller, principal } = admitted;
+    // ─── La trace d'un appel d'outil ────────────────────────────────────────
+    // UNE ligne INFO par `tools/call`, quelle qu'en soit l'issue. Une porte
+    // sans journal, comme toute autre méthode, ne paie rien : ni horloge, ni
+    // témoin d'annulation.
+    const trace: IToolCallClock | null =
+      log !== undefined && "method" in body && body.method === "tools/call"
+        ? { log, startedAt: performance.now(), cancelled: false }
+        : null;
     // Ramassés À CHAQUE requête, jamais mémorisés : un module ajouté — ou
     // rechargé par le superviseur de développement — apparaît sans cache à
     // invalider. Le nombre d'outils retenus est annoncé, pour qu'un agent
@@ -945,6 +973,7 @@ export function defineMcpGate(definition: IMcpGateDefinition): IMcpGate {
         const metadataUrl = protectedResourceMetadataUrl(
           settings.authorization.resource,
         );
+        if (trace !== null) logToolCall(body, admitted, trace, "refused");
         return failure(
           caller.authenticated ? 403 : 401,
           JsonRpcError.INVALID_REQUEST,
@@ -1007,7 +1036,12 @@ export function defineMcpGate(definition: IMcpGateDefinition): IMcpGate {
         transport: stream.transport,
         cancellation: trackCancellation(
           cancellationFor(admitted.callerKey, log),
-          admitted.onCancelled,
+          trace === null
+            ? admitted.onCancelled
+            : () => {
+                trace.cancelled = true;
+                admitted.onCancelled?.();
+              },
         ),
         serverInfo: runtime?.serverInfo ?? serverInfo(),
         versions,
@@ -1033,6 +1067,20 @@ export function defineMcpGate(definition: IMcpGateDefinition): IMcpGate {
             : String(error)
         }`,
         "ERROR",
+      );
+    }
+    if (trace !== null) {
+      logToolCall(
+        body,
+        admitted,
+        trace,
+        toolCallOutcome(
+          reply.body,
+          reply.failure !== undefined,
+          // Annulé par notification, ou client parti (flux fermé, entrée
+          // standard close) : l'outil a pu rendre, personne n'a lu.
+          trace.cancelled || exchange.signal?.aborted === true,
+        ),
       );
     }
 
@@ -1139,6 +1187,33 @@ export function defineMcpGate(definition: IMcpGateDefinition): IMcpGate {
       ];
     },
   });
+}
+
+/** L'horloge d'un appel d'outil tracé — allouée pour un `tools/call` seul. */
+interface IToolCallClock {
+  readonly log: NonNullable<IMcpGateRuntime["log"]>;
+  readonly startedAt: number;
+  /** Le client a annulé l'appel par `notifications/cancelled`. */
+  cancelled: boolean;
+}
+
+/** Écrit la ligne `INFO` d'un appel d'outil. */
+function logToolCall(
+  body: object,
+  admitted: IAdmittedCaller,
+  clock: IToolCallClock,
+  outcome: McpToolCallOutcome,
+): void {
+  clock.log(
+    formatToolCallLine({
+      params: "params" in body ? body.params : undefined,
+      subject: admitted.caller.subject,
+      address: admitted.address,
+      durationMs: performance.now() - clock.startedAt,
+      outcome,
+    }),
+    "INFO",
+  );
 }
 
 /** Écrit une réponse décrite sur un controller. */
