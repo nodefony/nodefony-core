@@ -2279,6 +2279,19 @@ describe("verdictPublieurDeConfiance — un paquet né du poste se signale AVANT
     expect(v?.message).toContain("Trusted Publisher");
   });
 
+  // Vécu (#985) : déclaré le 29 nov. sur `@nodefony/notification`, « Pending
+  // validation » jusqu'au 1er déc. — la 10.1.0 est prévue fin décembre. npm
+  // fait EXPIRER une déclaration que la forge n'a pas validée sous 2 jours ;
+  // l'expirée ne se modifie plus. La déclarer « à l'avance » ne sert à rien.
+  it("🔴 dit qu'une déclaration non validée expire sous 2 jours — la poser juste avant le tag", () => {
+    const v = verdictPublieurDeConfiance([
+      { nom: "@nodefony/notification", auteur: "mainteneur <m@example.org>" },
+    ]);
+    expect(v?.message).toContain("2 jours");
+    expect(v?.message).toContain("expirée");
+    expect(v?.message).toContain("npm trust list");
+  });
+
   it("un paquet sans version sur le canal n'est pas un suspect", () => {
     expect(
       verdictPublieurDeConfiance([{ nom: "@nodefony/neuf", auteur: null }]),

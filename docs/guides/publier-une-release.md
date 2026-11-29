@@ -261,7 +261,12 @@ Trois contraintes, chacune payée d'un `ENEEDAUTH` qui n'en dit pas la cause :
 > dans les réglages d'un paquet **qui existe déjà**, et npm n'a pas de « publieur en attente ». Les
 > paquets existent depuis la `10.0.0-alpha.1` : ce cas ne revient que pour un paquet **ajouté** au
 > lot, qui naît à la main, depuis le poste du mainteneur, avec le code à deux facteurs —
-> `npm run release -- --version <v> --publish`. Son publieur de confiance se déclare **ensuite**.
+> `npm run release -- --version <v> --publish`. Son publieur de confiance se déclare **ensuite**,
+> et **moins de 2 jours avant le tag** qui le publiera par la forge : npm fait expirer une
+> déclaration qu'aucune publication de la forge n'a validée sous 2 jours (« Pending validation »
+> sur la page du paquet), et une déclaration expirée ne se modifie plus — il faut la supprimer
+> puis la recréer. Réserver un nom longtemps avant la version qui le remplira est donc possible ;
+> y déclarer le publieur de confiance à ce moment-là ne sert à rien.
 
 > ⚠️ **Un vert ne prouve pas que l'authentification fonctionne.** En `--dry-run`, npm n'émet qu'un
 > **avertissement** quand les identifiants manquent ; `ENEEDAUTH` n'est levé que hors dry-run
@@ -316,7 +321,9 @@ un mauvais changelog. La réécriture est le geste humain de la release, et le s
 1. **Déclarer un publieur de confiance** sur chacun des paquets publiés (npmjs.com → Settings du
    paquet) : même dépôt, même **nom de fichier** de workflow. Tous les champs sont sensibles à la
    casse, et npm **ne valide rien** à l'enregistrement — une erreur ne se voit qu'à la publication
-   suivante. Un seul publieur par paquet.
+   suivante. Un seul publieur par paquet. La déclaration **expire si la forge ne publie pas ce
+   paquet sous 2 jours** : la poser juste avant le tag, et la constater par
+   `npm trust list <paquet>` (code à deux facteurs).
 2. **Settings → Publishing access → Require two-factor authentication and disallow tokens.**
 3. **Déprécier les paquets historiques** — `npm deprecate <paquet> "<message>"`, réversible et sans
    effet sur les installations existantes. **Dans cet ordre** : déprécier avant d'avoir publié

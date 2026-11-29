@@ -275,7 +275,11 @@ dist-tags NON (ils se recalent du poste) ; Publishing access → 2FA, jetons ref
 confiance n'a jamais été déclaré. Un `--dry-run` ne vérifie PAS le droit de publier.
 `verdictPublieurDeConfiance` l'annonce en répétition : auteur (`_npmUser`) de la dernière version
 du canal ≠ `GitHub Actions <npm-oidc-no-reply@github.com>`. C'est un indice, pas une preuve (npm
-ne laisse pas lire la déclaration sans connexion) : à l'alerte, déclarer AVANT le tag.
+ne laisse pas lire la déclaration sans connexion) : à l'alerte, déclarer AVANT le tag — et **moins
+de 2 jours avant** : une déclaration que la forge n'a pas validée sous 2 jours EXPIRE (« Pending
+validation » sur npmjs.com) et ne se modifie plus. Réserver un nom des semaines à l'avance est
+possible, y déclarer le publieur de confiance ne l'est pas. Constat : `npm trust list <paquet>`,
+dans le terminal de l'auteur (2FA) ; elle a mis du temps à montrer une déclaration fraîche.
 
 **Le raisonnement est PUR, et c'est ce qui le rend éprouvable.** Une release ne se répète pas : ce
 qui DÉCIDE vit donc hors des entrées-sorties, dans `scripts/release/release-core.mjs` — validation
