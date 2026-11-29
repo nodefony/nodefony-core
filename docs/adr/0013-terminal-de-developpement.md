@@ -72,9 +72,9 @@ Les faits qui contraignent la solution, au code :
 - `src/nodefony/src/service/dev/DevSupervisor.ts#DevSupervisor.#spawnChild` — le serveur est lancé `detached` sous
   POSIX : un groupe en arrière-plan qui LIT le terminal reçoit `SIGTTIN` et est suspendu. Seul le
   superviseur (il reçoit Ctrl+C, `SIGINT` — `DevSupervisor.ts#DevSupervisor.#forceShutdown`) peut lire le clavier.
-- `src/nodefony/src/service/dev/DevSupervisor.ts#DevSupervisor.#clearSpin` — `stdio: ["inherit", "inherit", "inherit",
+- `src/nodefony/src/service/dev/DevSupervisor.ts#DevSupervisor.#spawnChild` — `stdio: ["inherit", "inherit", "inherit",
 "ipc"]` : le serveur écrit directement dans le terminal.
-- `src/nodefony/src/service/dev/DevSupervisor.ts#DevSupervisor.#symbolsFailed` (`#log`) et `src/nodefony/src/service/dev/DevSupervisor.ts#DevSupervisor.#log` (`#startSpin`) — le
+- `src/nodefony/src/service/dev/DevSupervisor.ts#DevSupervisor.#log` et `src/nodefony/src/service/dev/DevBuilder.ts#DevBuilder.#startSpin` — le
   superviseur écrit lui aussi en direct, et anime son spinner de build par `\r`.
 - Un terminal ne fige rien dans son propre historique. Une zone de défilement (`DECSTBM`) a été
   essayée en #533 : historique vidé, Windows Terminal ne garde pas ce qui en sort, terminal cassé

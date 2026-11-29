@@ -92,8 +92,8 @@ check. Sortie : marqueurs `>>>` sur stdout. Exit 0 = UP, exit 1 = crash/timeout.
 
 > ✅ **Édit de la config app** (`nodefony.config.ts` / `env.ts` racine) en `development` : pris en
 > compte **automatiquement**. Le DevSupervisor surveille ces fichiers (`#paths`) → une modif rebuild
-> le root (`rolldown -c`) puis restart l'enfant. Au lancement, `#ensureBuilt` (turbo + vérif des `dist`
-> sur disque) et `#rootDistStale` (mtime `index.ts`/`nodefony.config.ts`/`env.ts` vs `dist/index.js`)
+> le root (`rolldown -c`) puis restart l'enfant. Au lancement, `DevBuilder.ensureBuilt` (turbo + vérif des `dist`
+> sur disque) et `DevBuilder#rootDistStale` (mtime `index.ts`/`nodefony.config.ts`/`env.ts` vs `dist/index.js`)
 > garantissent déjà un dist root frais. Le boot lit la config depuis `dist/{index,nodefony.config,env}.js`,
 > pas la source → c'est le superviseur qui referme l'écart. cf [[feedback_root_dist_stale_modules]].
 > ⚠️ En **`--cluster`** (runtime prod, PAS de superviseur), rebuilder le root manuellement avant le
@@ -111,7 +111,7 @@ check. Sortie : marqueurs `>>>` sur stdout. Exit 0 = UP, exit 1 = crash/timeout.
 ## Contexte critique (pourquoi spawn detached + binaire direct)
 
 - En mode `development`, `start.sh` spawn le **DevSupervisor** (`nodefony development`), pas le serveur
-  directement. Le superviseur garantit le dist au boot (`#ensureBuilt`), spawn l'enfant serveur, et
+  directement. Le superviseur garantit le dist au boot (`DevBuilder.ensureBuilt`), spawn l'enfant serveur, et
   auto-restart au changement backend. `start.sh` build aussi le module test conditionnellement (mtime
   source vs dist) — défense en profondeur côté routes de test.
 - `nodefony development > log 2>&1 &` meurt immédiatement (SIGHUP du subshell) → le script utilise
@@ -174,9 +174,9 @@ d'une mesure ne rend pas une mesure fausse, il rend une mesure qu'on croira vrai
 
 Ce qu'il fait :
 
-- **Boot durci** : `#ensureBuilt` AVANT le 1er spawn — `turbo run build` PUIS vérification des `dist`
+- **Boot durci** : `DevBuilder.ensureBuilt` AVANT le 1er spawn — `turbo run build` PUIS vérification des `dist`
   **sur disque** (anti « cache turbo trompeur » : exit 0 sans restaurer un dist supprimé = 404
-  silencieux) ; `#rootDistStale` rebuild le root (`rolldown -c`) si une source racine a bougé.
+  silencieux) ; `DevBuilder#rootDistStale` rebuild le root (`rolldown -c`) si une source racine a bougé.
 - **Auto-restart backend** : watch chokidar des sources backend (`frontend/`, `dist/`, `tests/`
   exclus) → rebuild **ciblé** (`turbo --filter` + `rolldown -c` root si touché) → **group-kill** de
   l'enfant (`process.kill(-pid)` ; ses hôtes Vite, détachés, s'arrêtent avec lui par leur canal) → attente ports libres

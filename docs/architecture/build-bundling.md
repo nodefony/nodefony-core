@@ -431,7 +431,7 @@ flowchart LR
   RB --> K["group-kill + redémarrage du serveur"]
 ```
 
-- **Le rebuild est ciblé, pas global.** `DevSupervisor.#build()` (`DevSupervisor.ts#DevSupervisor.#build`) reconstruit
+- **Le rebuild est ciblé, pas global.** `DevBuilder.build()` (`DevBuilder.ts#DevBuilder.build`) reconstruit
   les seuls workspaces touchés, puis l'app racine (`rolldown -c`) si un fichier de la racine a
   bougé. Un `npm run build` complet coûtait plus de quatre-vingts secondes pour un fichier.
 - **Un paquet au script `build` standard se rebâtit sans turbo.** Quand ce script est EXACTEMENT
