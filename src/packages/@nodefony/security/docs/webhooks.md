@@ -162,7 +162,7 @@ Trois partis pris, tous vérifiables dans le code :
    une clé dérivée HKDF propre au domaine webhook (`deriveWebhookKey()`, `webhookCipher.ts#deriveWebhookKey`).
 3. **Le tiers ne peut pas nuire au framework.** File bornée, concurrence bornée, historique borné,
    abandon annoncé : le dispatcher est écrit pour qu'un endpoint mort coûte un log, pas une panne
-   (`WebhookDispatcher.#enqueue()`, `WebhookDispatcher.ts#WebhookDispatcher.#enqueue`).
+   (file d'envoi commune du cœur, `src/nodefony/src/delivery/DeliveryQueue.ts#DeliveryQueue.enqueue`).
 
 ## 🚀 Démarrage rapide
 
@@ -625,7 +625,7 @@ sequenceDiagram
   A->>D: onAuditEvent(event) — synchrone, hot-path
   D->>D: endpointCount() == 0 ? → retour immédiat
   D->>D: filtre enabled + matchesSubscription
-  D->>Q: #enqueue (ou DROP si pleine)
+  D->>Q: enqueue (ou DROP si pleine)
   Note over D,Q: pump différé — queueMicrotask, hors de la pile de record()
   Q->>D: #process(job) — au plus maxConcurrent
   D->>D: resolveTarget → SSRF + IP pinnée
@@ -636,7 +636,7 @@ sequenceDiagram
     D->>S: markDelivery(ok) — failureCount = 0
   else 429 / 408 / 5xx / réseau
     N-->>D: échec réessayable
-    D->>Q: #scheduleRetry après backoffMs(attempt)
+    D->>Q: verdict « retry » — la file replanifie après backoffMs(attempt)
   else 3xx / 4xx
     N-->>D: échec définitif
     D->>S: markDelivery(ko) — failureCount++ → auto-disable ?
@@ -652,7 +652,7 @@ gardes empêchent le journal d'audit de payer le prix des webhooks :
 1. **Court-circuit à coût nul** — `endpointCount()` (`webhooks.ts#WebhookService.endpointCount`) lit la taille d'une `Map` :
    zéro endpoint = retour immédiat, aucune allocation (le cas dominant).
 2. **Travail lourd différé** — JSON, HMAC et réseau partent dans un `queueMicrotask` coalescé
-   (`#schedulePump()`, `WebhookDispatcher.ts#WebhookDispatcher.#schedulePump`), jamais dans la pile de l'appelant.
+   (`src/nodefony/src/delivery/DeliveryQueue.ts#DeliveryQueue.#schedulePump`), jamais dans la pile de l'appelant.
 3. **Zéro E/S pour router** — `getSnapshot()` lit un **cache mémoire**, jamais le store : aucune
    requête n'est faite pour décider qui doit recevoir un événement. Le cache est chargé au boot
    (`#reloadSnapshot()`), tenu à jour par chaque écriture CRUD **du même pod**, et **rechargé quand
@@ -702,16 +702,17 @@ rafale d'événements ne déclenche **qu'une** relecture, et qu'un store en pann
 | `3xx`                                    | **échec définitif** | redirection non suivie = configuration cliente à corriger |
 | `4xx` (hors 408/429)                     | **échec définitif** | erreur cliente : réessayer ne changera rien               |
 
-Le délai suit un **backoff exponentiel déterministe** — `backoffMs()` (`WebhookDispatcher.ts#backoffMs`) :
-`5 s × 2^tentative`, plafonné à 5 min (`MAX_BACKOFF_MS`, `WebhookDispatcher.ts#MAX_BACKOFF_MS`).
+Le délai suit un **backoff exponentiel déterministe** — `backoffMs()` (`src/nodefony/src/delivery/DeliveryQueue.ts#backoffMs`, règle de la file
+commune) : `5 s × 2^tentative`, plafonné à 5 min.
 
 | Tentative | 0   | 1    | 2    | 3    | 4    | 5     | 6+          |
 | --------- | --- | ---- | ---- | ---- | ---- | ----- | ----------- |
 | Délai     | 5 s | 10 s | 20 s | 40 s | 80 s | 160 s | 300 s (max) |
 
-Avec le défaut `maxRetries: 5`, une livraison est tentée **6 fois** sur environ 4 min 15 avant
-abandon. Chaque retry **repasse par la file bornée** (`#scheduleRetry()`,
-`WebhookDispatcher.ts#WebhookDispatcher.#scheduleRetry`) : un pic de retries ne peut pas contourner le plafond mémoire.
+Avec le défaut `maxRetries: 5`, une livraison est tentée **6 fois** sur environ 2 min 35 (5 + 10 + 20 + 40 + 80 s) avant
+abandon. Un retry en attente **compte dans la borne `maxQueue`**
+(`src/nodefony/src/delivery/DeliveryQueue.ts#DeliveryQueue.#defer`) : un pic de retries ne peut pas contourner le plafond mémoire, et
+un retry déjà admis n'est jamais jeté à sa reprise — c'est le message NEUF qui l'est.
 
 > [!NOTE]
 > Le backoff est **déterministe, sans jitter**. Sur un seul pod c'est sans conséquence ; sur N pods
@@ -756,20 +757,20 @@ sont `unref()` (`webhooks.ts#WebhookService.#attachDispatcher`), donc ils n'emp�
 Section `webhooks` du schéma Zod (`webhooksSchema`, `security/nodefony/config/config.ts#webhooksSchema`), lue via
 `use("@nodefony/security", { webhooks: … })`.
 
-| Option                 | Type       | Défaut     | Effet                                                                                                       |
-| ---------------------- | ---------- | ---------- | ----------------------------------------------------------------------------------------------------------- |
-| `enabled`              | `boolean`  | `true`     | Coupe la brique entière (le service reste inerte, aucun store ni clé résolus).                              |
-| `store`                | `string`   | `"auto"`   | Registre des endpoints : `auto` suit l'infra database déclarée, sinon `memory`/`drizzle`/`mongoose`.        |
-| `encryptionKey`        | `string?`  | _(aucune)_ | Matériel de clé des secrets au repos. **Absente en prod = webhooks OFF** ; en dev = clé éphémère + WARNING. |
-| `signAlg`              | `"sha256"` | `"sha256"` | Schéma de signature Standard Webhooks v1 (seule valeur admise ; slot Ed25519 réservé).                      |
-| `timestampToleranceS`  | `int > 0`  | `300`      | Fenêtre anti-rejeu **recommandée au récepteur** (voir la note ci-dessous).                                  |
-| `maxRetries`           | `int ≥ 0`  | `5`        | Réessais après la 1ʳᵉ tentative → 6 envois au total.                                                        |
-| `autoDisableThreshold` | `int ≥ 0`  | `20`       | Échecs consécutifs avant désactivation automatique. `0` = jamais.                                           |
-| `deliveryTimeoutMs`    | `int > 0`  | `10000`    | Délai dur d'une tentative ; au-delà, `req.destroy()` (`webhookDelivery.ts#deliverWebhook`).                 |
-| `maxConcurrent`        | `int > 0`  | `8`        | Livraisons simultanées : borne les sockets/FD qu'un endpoint lent peut immobiliser.                         |
-| `maxQueue`             | `int > 0`  | `1000`     | File d'attente ; au-delà, **abandon** annoncé par log (best-effort, mémoire bornée).                        |
-| `denyPrivateIps`       | `boolean`  | `true`     | Contrôle SSRF. `false` **saute entièrement** la résolution et le contrôle d'IP (dev only).                  |
-| `allowHttp`            | `boolean`  | `false`    | Autorise `http://`. Prod : `https://` obligatoire.                                                          |
+| Option                 | Type       | Défaut     | Effet                                                                                                            |
+| ---------------------- | ---------- | ---------- | ---------------------------------------------------------------------------------------------------------------- |
+| `enabled`              | `boolean`  | `true`     | Coupe la brique entière (le service reste inerte, aucun store ni clé résolus).                                   |
+| `store`                | `string`   | `"auto"`   | Registre des endpoints : `auto` suit l'infra database déclarée, sinon `memory`/`drizzle`/`mongoose`.             |
+| `encryptionKey`        | `string?`  | _(aucune)_ | Matériel de clé des secrets au repos. **Absente en prod = webhooks OFF** ; en dev = clé éphémère + WARNING.      |
+| `signAlg`              | `"sha256"` | `"sha256"` | Schéma de signature Standard Webhooks v1 (seule valeur admise ; slot Ed25519 réservé).                           |
+| `timestampToleranceS`  | `int > 0`  | `300`      | Fenêtre anti-rejeu **recommandée au récepteur** (voir la note ci-dessous).                                       |
+| `maxRetries`           | `int ≥ 0`  | `5`        | Réessais après la 1ʳᵉ tentative → 6 envois au total.                                                             |
+| `autoDisableThreshold` | `int ≥ 0`  | `20`       | Échecs consécutifs avant désactivation automatique. `0` = jamais.                                                |
+| `deliveryTimeoutMs`    | `int > 0`  | `10000`    | Délai dur d'une tentative ; au-delà, `req.destroy()` (`webhookDelivery.ts#deliverWebhook`).                      |
+| `maxConcurrent`        | `int > 0`  | `8`        | Livraisons simultanées : borne les sockets/FD qu'un endpoint lent peut immobiliser.                              |
+| `maxQueue`             | `int > 0`  | `1000`     | File d'attente, retries en attente compris ; au-delà, **abandon** annoncé par log (best-effort, mémoire bornée). |
+| `denyPrivateIps`       | `boolean`  | `true`     | Contrôle SSRF. `false` **saute entièrement** la résolution et le contrôle d'IP (dev only).                       |
+| `allowHttp`            | `boolean`  | `false`    | Autorise `http://`. Prod : `https://` obligatoire.                                                               |
 
 > [!NOTE]
 > `timestampToleranceS` est **transporté** dans la politique de livraison
@@ -969,8 +970,8 @@ qu'il y en a.
 | Mécanisme | Borne | Ancrage |
 | --- | --- | --- |
 | Court-circuit hot-path | 0 allocation si `endpointCount() == 0` | `WebhookDispatcher.ts#IWebhookDispatcherDeps.endpointCount` |
-| File d'attente | `maxQueue` (1000) puis **abandon** + log | `WebhookDispatcher.ts#WebhookDispatcher.#enqueue` |
-| Sockets / FD simultanés | `maxConcurrent` (8) | `WebhookDispatcher.#pump()` (`WebhookDispatcher.ts#WebhookDispatcher.#pump`) |
+| File d'attente | `maxQueue` (1000), retries en attente compris, puis **abandon** + log | `src/nodefony/src/delivery/DeliveryQueue.ts#DeliveryQueue.enqueue` |
+| Sockets / FD simultanés | `maxConcurrent` (8) | `src/nodefony/src/delivery/DeliveryQueue.ts#DeliveryQueue.#pump` |
 | Durée d'une tentative | 10 s puis `req.destroy()` | `webhookDelivery.ts#deliverWebhook` |
 | Historique par endpoint | 20 entrées, corps requête 8 Ko, réponse 2 Ko | `webhooks.ts#MAX_RECORDED_BODY` · `webhookDelivery.ts#RESPONSE_BODY_CAP` |
 | Allocations paresseuses | file, `Set` de timers, historique : `null` tant qu'inutilisés | `WebhookDispatcher.ts#WebhookDispatcher.#queue` |

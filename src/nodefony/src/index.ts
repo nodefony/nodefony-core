@@ -1009,6 +1009,23 @@ export type {
   IPeriodicHost,
   IPeriodicKernel,
 } from "./kernel/periodicTask";
+// File d'envoi commune des messages sortants (webhooks, notifications) : file
+// bornée, réessais, identifiant stable, pertes comptées — une seule copie (ADR-0031 N6).
+export {
+  DeliveryQueue,
+  backoffMs,
+  MAX_TIMER_DELAY_MS,
+} from "./delivery/DeliveryQueue";
+export type {
+  DeliveryOutcome,
+  DeliverySettlement,
+  IDeliveryCounters,
+  IDeliveryJob,
+  IDeliveryQueueOptions,
+  IDeliveryRecord,
+  IDeliveryStore,
+  IEnqueueOptions,
+} from "./delivery/DeliveryQueue";
 
 export type {
   IBootReport,

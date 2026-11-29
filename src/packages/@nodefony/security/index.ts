@@ -456,6 +456,11 @@ export { deriveTotpKey } from "./nodefony/src/totp/totpCipher";
 
 // ─── Webhooks sortants (P6.13) — endpoints chiffrés + store pluggable ────────
 export { MemoryWebhookStore } from "./nodefony/src/webhook/MemoryWebhookStore";
+// Classement d'une réponse HTTP sortante (2xx / réessayable / définitif) — la
+// règle des webhooks, appelée telle quelle par tout envoi HTTP sortant (ADR-0031
+// N6) ; la file et ses réessais vivent au cœur (`DeliveryQueue`).
+export { classifyDelivery } from "./nodefony/src/webhook/WebhookDispatcher";
+export type { IDeliveryResult } from "./nodefony/src/webhook/webhookDelivery";
 // Vocabulaire de tri PUBLIC des endpoints — importé par les adapters (drizzle,
 // mongoose) au lieu d'y être recopié. Côté SQL il sert AUSSI de garde : le nom
 // de colonne est concaténé dans le `ORDER BY`, aucun paramètre ne le lie.

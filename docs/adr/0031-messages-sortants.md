@@ -118,19 +118,31 @@ Novu, que l'on devine sans documentation (S-notif-30, S-notif-23).
 **Décision (validée par l'auteur le 2026-11-29) :** une règle déjà codée pour les webhooks est
 appelée par le module, pas réécrite.
 
-| Règle                                                   | Où elle vit                                                                                                | Geste                                                                                               |
-| ------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
-| Garde contre les adresses internes (S-notif-19)         | `src/packages/@nodefony/security/nodefony/src/net/fetchPublic.ts#fetchPublic`, `ssrfGuard.ts`              | déjà publique (`@nodefony/security`) : appelée telle quelle                                         |
-| Délai entre deux essais, essai réessayable ou définitif | `src/packages/@nodefony/security/nodefony/src/webhook/WebhookDispatcher.ts#backoffMs`, `#classifyDelivery` | **à extraire** du dispatcher, puis appelée par les deux                                             |
-| File bornée, envois en parallèle, perte comptée         | `WebhookDispatcher.ts#WebhookDispatcher` (`maxQueue`, `droppedCount`)                                      | **à extraire** : une file d'envoi commune ; le rangement en base (N3) s'y branche pour les messages |
-| Identifiant stable d'un essai à l'autre (N4)            | `WebhookDispatcher.ts#WebhookDispatcher.#process` (`job.messageId`)                                        | même règle, portée par la file commune                                                              |
+| Règle                                           | Où elle vit                                                                                   | Geste                                                                              |
+| ----------------------------------------------- | --------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| Garde contre les adresses internes (S-notif-19) | `src/packages/@nodefony/security/nodefony/src/net/fetchPublic.ts#fetchPublic`, `ssrfGuard.ts` | publique (`@nodefony/security`) : appelée telle quelle                             |
+| Essai HTTP réessayable ou définitif             | `src/packages/@nodefony/security/nodefony/src/webhook/WebhookDispatcher.ts#classifyDelivery`  | publique (`@nodefony/security`) : classe la réponse que rend `fetchPublic`         |
+| Délai entre deux essais                         | `src/nodefony/src/delivery/DeliveryQueue.ts#backoffMs`                                        | au cœur (`nodefony`), porté par la file commune                                    |
+| File bornée, envois en parallèle, perte comptée | `src/nodefony/src/delivery/DeliveryQueue.ts#DeliveryQueue`                                    | au cœur ; les webhooks passent par elle (`WebhookDispatcher.ts#WebhookDispatcher`) |
+| Identifiant stable d'un essai à l'autre (N4)    | `DeliveryQueue.ts#DeliveryQueue.#process` (`job.messageId`)                                   | porté par la file commune                                                          |
+| Rangement de ce qui attend (N3), issue finale   | `DeliveryQueue.ts#IDeliveryStore`, `IDeliveryQueueOptions.onSettled`                          | crochets de la file : le module y branche sa table, et ses lettres mortes          |
 
-- Le lieu de la file commune (cœur `nodefony` ou `@nodefony/security`) se tranche au ticket du
-  code, sous la garde des dépendances entre paquets (`scripts/gates/check-package-deps.mjs`).
-- Un test compare les deux sorties tant que les webhooks n'ont pas basculé sur la file commune.
-- Les webhooks gardent leur file **non persistée** (ADR-0023 §W7) : la file commune rend le
-  rangement en base possible pour eux aussi, mais l'y brancher amenderait W7 — une décision à part,
-  non prise ici.
+- **Lieu tranché (#987) : le cœur `nodefony`.** La file n'a rien de sécuritaire, et ce sont ses
+  voisins du cœur qu'elle appelle (l'anneau `CircularBuffer`, le vocabulaire S9 d'ADR-0021) ; un
+  producteur qui n'est pas un webhook — le module de notification, un planificateur au calendrier
+  (#998) — n'a pas à installer la sécurité pour envoyer. Le cœur ne dépend de rien et security
+  dépend déjà de lui : aucun cycle (`scripts/gates/check-package-deps.mjs`). Ce qui reste propre à
+  HTTP (`classifyDelivery`) reste à côté de `fetchPublic`.
+- La file ne connaît pas le protocole : la fonction d'envoi rend un verdict (`sent`, `retry`,
+  `failed`, `cancelled`). Le courriel aura sa propre règle de classement (RFC 5321 : 4xx passager,
+  5xx définitif).
+- **Deux écarts de comportement avec l'ancien dispatcher**, voulus : (1) la borne `maxQueue`
+  compte AUSSI les réessais en attente — avant, une destination qui refuse en une milliseconde
+  accumulait des réessais hors borne, environ R × 155 s de messages à R envois par seconde ; un
+  réessai déjà admis n'est en revanche jamais jeté à sa reprise ; (2) une attente au-delà de
+  2³¹−1 ms (~24,8 jours) se fait par tranches, `setTimeout` partant sinon tout de suite.
+- Les webhooks gardent leur file **non persistée** (ADR-0023 §W7) : aucun rangement n'y est
+  branché ; l'y brancher amenderait W7 — une décision à part, non prise ici.
 
 ### N7. La nature du message se déclare à l'envoi ; le module tient la désinscription
 

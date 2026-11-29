@@ -1,7 +1,10 @@
 import {
+  DeliveryQueue,
   MAX_CHANNEL_PATTERN_WILDCARDS,
   compileChannelPattern,
   countWildcards,
+  type DeliveryOutcome,
+  type IDeliveryJob,
 } from "nodefony";
 import type { IAuditEvent } from "../../contracts/IAuditEvent";
 import type { IWebhookEndpoint } from "../../contracts/IWebhookEndpoint";
@@ -18,19 +21,19 @@ import type { IDeliveryResult } from "./webhookDelivery";
  * - **Hot-path protégé** : `onAuditEvent` (appelé dans le fire-and-forget de
  *   `AuditService.record`) court-circuite à **coût nul** quand aucun endpoint
  *   n'est configuré (cas dominant). Sinon il empile seulement ; le travail
- *   (JSON/signature/réseau) est **différé** hors de la pile via un pump microtask.
- * - **Concurrence bornée** : au plus `maxConcurrent` livraisons en vol → un
- *   endpoint lent/mort ne peut pas saturer sockets/FD/mémoire.
- * - **File bornée** : au-delà de `maxQueue`, les livraisons sont **abandonnées**
- *   (best-effort) — jamais de croissance mémoire illimitée sous un pic.
- * - **Lazy alloc** : ni file ni Set de timers tant qu'aucune livraison.
+ *   (JSON/signature/réseau) est **différé** hors de la pile.
+ * - **File, parallélisme, réessais, identifiant stable, pertes comptées** : portés
+ *   par la file d'envoi commune du cœur (`DeliveryQueue`, ADR-0031 N6) — ce
+ *   fichier ne garde que ce qui est propre aux webhooks : abonnements, signature,
+ *   garde contre les adresses internes, suivi des livraisons. File **non
+ *   persistée** (ADR-0023 W7) : aucun rangement n'y est branché.
  *
  * Toutes les E/S et le temps sont **injectés** (`deps`) → logique testable sans
  * réseau ni timers réels.
  */
 
-const MAX_BACKOFF_MS = 300_000; // 5 min
-const BASE_BACKOFF_MS = 5_000;
+/** Délai entre deux essais — règle de la file commune, ré-exportée pour l'existant. */
+export { backoffMs } from "nodefony";
 
 /**
  * Motifs compilés par liste d'abonnement — une fois par tableau `events`, jamais par
@@ -120,11 +123,6 @@ export function classifyDelivery(
   return "fail"; // 3xx (non suivi) / 4xx → ne pas réessayer
 }
 
-/** Backoff exponentiel déterministe (jitter cross-pod = slice Redis cluster). */
-export function backoffMs(attempt: number): number {
-  return Math.min(MAX_BACKOFF_MS, BASE_BACKOFF_MS * 2 ** attempt);
-}
-
 /** Trace d'une livraison terminée, poussée à `recordDelivery` (historique). */
 export interface IWebhookDeliveryRecord {
   readonly messageId: string;
@@ -178,32 +176,29 @@ export interface IWebhookDispatcherDeps {
   log(message: string): void;
 }
 
-interface Job {
-  readonly ep: IWebhookEndpoint;
-  readonly event: IAuditEvent;
-  readonly attempt: number;
-  /**
-   * `webhook-id` du message, `null` avant la première tentative. Créé une fois,
-   * repris à chaque réessai : c'est ce qui permet au destinataire de dédupliquer.
-   */
-  readonly messageId: string | null;
-}
-
 export class WebhookDispatcher {
   readonly #deps: IWebhookDispatcherDeps;
-  /** File des livraisons en attente (lazy, bornée à `policy.maxQueue`). */
-  #queue: Job[] | null = null;
-  /** Livraisons en vol (≤ `policy.maxConcurrent`). */
-  #inFlight = 0;
-  /** Annulations des retries planifiés (lazy) — vidées au shutdown. */
-  #timers: Set<() => void> | null = null;
-  /** Livraisons abandonnées (file pleine) — observabilité. */
-  #dropped = 0;
-  #pumpScheduled = false;
+  /** File d'envoi commune — bornes prises à la politique, figée à la construction. */
+  readonly #queue: DeliveryQueue<IAuditEvent, IWebhookEndpoint>;
   #stopped = false;
 
   constructor(deps: IWebhookDispatcherDeps) {
     this.#deps = deps;
+    const { maxQueue, maxConcurrent, maxRetries } = deps.policy;
+    this.#queue = new DeliveryQueue<IAuditEvent, IWebhookEndpoint>({
+      maxQueue,
+      maxConcurrent,
+      maxRetries,
+      send: (job) => this.#process(job),
+      newMessageId: () => deps.newMessageId(),
+      now: () => deps.now(),
+      schedule: (fn, ms) => deps.schedule(fn, ms),
+      onSaturated: (dropped) => {
+        deps.log(
+          `webhooks: file pleine (${deps.policy.maxQueue}) — ${dropped} livraison(s) abandonnée(s) (best-effort)`,
+        );
+      },
+    });
   }
 
   /**
@@ -219,70 +214,35 @@ export class WebhookDispatcher {
     for (const ep of this.#deps.getSnapshot()) {
       if (!ep.enabled) continue;
       if (!matchesSubscription(ep.events, event.action)) continue;
-      this.#enqueue({ ep, event, attempt: 0, messageId: null });
+      // Le destinataire voyage à plat (contexte) : aucun objet d'enveloppe.
+      this.#queue.enqueue(event, ep);
     }
   }
 
-  /** Empile une livraison ; **abandonne** (best-effort) si la file est pleine. */
-  #enqueue(job: Job): void {
-    if (this.#stopped) return;
-    this.#queue ??= [];
-    if (this.#queue.length >= this.#deps.policy.maxQueue) {
-      this.#dropped++;
-      if (this.#dropped === 1 || this.#dropped % 100 === 0) {
-        this.#deps.log(
-          `webhooks: file pleine (${this.#deps.policy.maxQueue}) — ${this.#dropped} livraison(s) abandonnée(s) (best-effort)`,
-        );
-      }
-      return;
-    }
-    this.#queue.push(job);
-    this.#schedulePump();
-  }
-
-  /** Déclenche le pump hors de la pile courante (1 microtask coalescée). */
-  #schedulePump(): void {
-    if (this.#pumpScheduled || this.#stopped) return;
-    this.#pumpScheduled = true;
-    queueMicrotask(() => {
-      this.#pumpScheduled = false;
-      this.#pump();
-    });
-  }
-
-  /** Lance des livraisons jusqu'à `maxConcurrent`. */
-  #pump(): void {
-    if (this.#queue === null || this.#stopped) return;
-    const max = this.#deps.policy.maxConcurrent;
-    while (this.#inFlight < max) {
-      const job = this.#queue.shift();
-      if (job === undefined) break; // file vide
-      this.#inFlight++;
-      void this.#process(job).finally(() => {
-        this.#inFlight--;
-        if (this.#queue !== null && this.#queue.length > 0) {
-          this.#schedulePump();
-        }
-      });
-    }
-  }
-
-  /** Signe + livre une tentative ; gère succès / retry / échec définitif. */
-  async #process(job: Job): Promise<void> {
-    const { event, attempt } = job;
+  /**
+   * Signe + livre une tentative ; rend à la file son verdict. Le succès et
+   * l'échec définitif sont tracés ICI ; un essai réessayé ne l'est pas.
+   */
+  async #process(
+    job: IDeliveryJob<IAuditEvent, IWebhookEndpoint>,
+  ): Promise<DeliveryOutcome> {
+    const event = job.payload;
+    const target = job.context;
+    if (target === undefined) return "cancelled";
+    const attempt = job.attempt;
     // L'abonnement d'AUJOURD'HUI, pas la copie prise à l'empilement : supprimé,
     // désactivé ou désabonné de cet événement depuis, la tentative s'arrête ; et
     // elle part vers l'URL et sous le secret du moment.
-    const ep = this.#deps.currentEndpoint(job.ep.id);
+    const ep = this.#deps.currentEndpoint(target.id);
     if (
       ep === null ||
       !ep.enabled ||
       !matchesSubscription(ep.events, event.action)
     ) {
-      return;
+      return "cancelled";
     }
     try {
-      const id = job.messageId ?? this.#deps.newMessageId();
+      const id = job.messageId;
       const nowMs = this.#deps.now();
       const tsS = Math.floor(nowMs / 1000);
       const payload: IWebhookPayload<IAuditEvent> = {
@@ -320,7 +280,7 @@ export class WebhookDispatcher {
           requestBody: body,
           responseBody: null,
         });
-        return;
+        return "failed";
       }
 
       const result = await this.#deps.deliver(ep.url, body, headers, {
@@ -329,12 +289,9 @@ export class WebhookDispatcher {
         allowHttp: this.#deps.policy.allowHttp,
       });
 
-      if (
-        classifyDelivery(result) === "retry" &&
-        attempt < this.#deps.policy.maxRetries
-      ) {
-        this.#scheduleRetry(job, id);
-        return;
+      // Réessai : la file replanifie sous le MÊME `webhook-id`, après backoff.
+      if (classifyDelivery(result) === "retry" && !job.lastAttempt) {
+        return "retry";
       }
       await this.#deps.markDelivery(ep.id, result); // succès OU échec définitif
       // Trace l'issue FINALE (pas les retries intermédiaires) → historique récent.
@@ -349,45 +306,23 @@ export class WebhookDispatcher {
         requestBody: body,
         responseBody: result.responseBody ?? null,
       });
+      return result.ok ? "sent" : "failed";
     } catch (e) {
       this.#deps.log(
         `webhook dispatch ${ep.id}: ${e instanceof Error ? e.message : String(e)}`,
       );
+      return "failed";
     }
-  }
-
-  /**
-   * Replanifie la livraison après backoff (repasse par la file bornée), sous le
-   * MÊME `webhook-id` que la tentative échouée.
-   */
-  #scheduleRetry(job: Job, messageId: string): void {
-    if (this.#stopped) return;
-    this.#timers ??= new Set();
-    const cancel = this.#deps.schedule(() => {
-      this.#timers?.delete(cancel);
-      this.#enqueue({
-        ep: job.ep,
-        event: job.event,
-        attempt: job.attempt + 1,
-        messageId,
-      });
-    }, backoffMs(job.attempt));
-    this.#timers.add(cancel);
   }
 
   /** Livraisons abandonnées pour cause de file pleine (observabilité). */
   droppedCount(): number {
-    return this.#dropped;
+    return this.#queue.droppedTotal;
   }
 
   /** Arrêt propre : stoppe l'admission, annule les retries, vide la file. */
   shutdown(): void {
     this.#stopped = true;
-    if (this.#timers !== null) {
-      for (const cancel of this.#timers) cancel();
-      this.#timers.clear();
-      this.#timers = null;
-    }
-    this.#queue = null;
+    this.#queue.shutdown();
   }
 }
