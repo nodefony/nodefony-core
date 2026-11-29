@@ -11,6 +11,10 @@
  * L'hôte `ignore-stop` est le témoin : à la perte de son canal, il se fige
  * dans son `stop` et SURVIT. S'il est mort après la sortie du superviseur,
  * c'est que le superviseur l'a arrêté — personne d'autre ne l'aurait fait.
+ *
+ * Ses builds aussi (#971) : sans `dist/`, le superviseur lance le faux
+ * `rolldown` du projet (`fixtures/fakeBuildTools.ts`) avant tout serveur — le
+ * câblage du superviseur vers `DevBuilder` s'éprouve sur le vrai chemin.
  */
 import { spawn, type ChildProcess } from "node:child_process";
 import {
@@ -34,10 +38,15 @@ import {
 } from "../service/dev/devChannel";
 import {
   isPidAlive,
+  signalProcessGroup,
   spawnsAsGroupLeader,
   waitAllDead,
 } from "../service/dev/devProcess";
 import { DUPLICATE_SIGNAL_WINDOW_MS } from "../service/dev/shutdownSignals";
+import {
+  type FakeBuildMode,
+  installFakeBuildTools,
+} from "./fixtures/fakeBuildTools";
 import { HELD_HOST_CWD } from "./fixtures/held/hostCwd";
 
 const HELD_DIR = path.join(
@@ -57,14 +66,31 @@ const TSX = pathToFileURL(
 const pids = new Set<number>();
 const dirs: string[] = [];
 
+/** Le pid écrit dans `file`, s'il est un entier strictement positif — sinon `null`. */
+function readPid(file: string): number | null {
+  if (!existsSync(file)) return null;
+  const pid = Number(readFileSync(file, "utf8"));
+  return Number.isInteger(pid) && pid > 0 ? pid : null;
+}
+
 afterEach(async () => {
-  // L'hôte a écrit son PID dans le projet jetable : abattu même si son état
-  // n'est jamais parvenu au test — un `ignore-stop` orphelin tourne à 100 %.
+  // L'hôte, le build et son petit-enfant ont écrit leur PID dans le projet
+  // jetable : abattus même si leur état n'est jamais parvenu au test — un
+  // `ignore-stop` orphelin tourne à 100 %. Jamais un pid non constaté : un
+  // fichier lu vide vaut 0, et `process.kill(0, …)` vise le GROUPE de
+  // l'appelant — vitest, npm et le shell avec lui.
   for (const d of dirs) {
-    const file = path.join(d, "host.pid");
-    if (existsSync(file)) pids.add(Number(readFileSync(file, "utf8")));
+    // Le GROUPE du build : son petit-enfant n'écrit son pid qu'une fois prêt,
+    // et un cas tombé avant le laisserait tenir le dossier (axiome 7).
+    const build = readPid(path.join(d, "buildpid"));
+    if (build !== null) signalProcessGroup(build, "SIGKILL");
+    for (const name of ["host.pid", "buildpid", "grandchild"]) {
+      const pid = readPid(path.join(d, name));
+      if (pid !== null) pids.add(pid);
+    }
   }
   for (const pid of pids) {
+    if (pid <= 0) continue;
     try {
       process.kill(pid, "SIGKILL");
     } catch {
@@ -97,10 +123,20 @@ async function freePorts(): Promise<number[]> {
   return [await one(), await one()];
 }
 
-/** Un projet autonome déjà construit : le superviseur ne lance aucun build. */
-function makeProject(): string {
+/**
+ * Un projet autonome déjà construit : le superviseur ne lance aucun build.
+ * Avec `build`, il n'a PAS de `dist/` : le superviseur lance le faux
+ * `rolldown` du projet, dans ce mode, avant tout serveur.
+ */
+function makeProject(build?: FakeBuildMode): string {
   const dir = mkdtempSync(path.join(os.tmpdir(), "nf-held-sup-"));
   dirs.push(dir);
+  if (build !== undefined) {
+    installFakeBuildTools(dir);
+    writeFileSync(path.join(dir, "package.json"), '{"name":"app"}');
+    writeFileSync(path.join(dir, "mode"), build);
+    return dir;
+  }
   mkdirSync(path.join(dir, "dist"));
   writeFileSync(path.join(dir, "dist", "index.js"), "export {};\n");
   writeFileSync(path.join(dir, "dist", "index.js.map"), "{}\n");
@@ -137,10 +173,14 @@ interface IBenchEvent {
   pid?: number;
   accepted?: boolean;
   status?: { key: string; state: string; pid: number | null };
+  /** Évènement `server` : le verdict du build de démarrage reçu, ou `null`. */
+  buildIssue?: string | null;
 }
 
 interface IBench {
   supervisor: ChildProcess;
+  /** Le projet jetable, répertoire du superviseur. */
+  cwd: string;
   /** Le port qu'écoute le faux serveur en mode `lossWitness`. */
   port: number;
   /** Le témoin écrit par le faux serveur au bout de son arrêt (#908). */
@@ -158,9 +198,9 @@ async function launch(
   stopGraceMs: number,
   crashOnce = false,
   mode?: string,
-  extra: { script?: string; lossWitness?: boolean } = {},
+  extra: { script?: string; lossWitness?: boolean; build?: FakeBuildMode } = {},
 ): Promise<IBench> {
-  const cwd = makeProject();
+  const cwd = makeProject(extra.build);
   const ports = await freePorts();
   const lossWitness = path.join(cwd, "loss-witness");
   const config = {
@@ -240,6 +280,7 @@ async function launch(
     });
   return {
     supervisor,
+    cwd,
     port: ports[0] as number,
     lossWitness,
     events,
@@ -438,6 +479,114 @@ describe.skipIf(process.platform === "win32")(
       expect(await deadWithin(hostPid, 2_000), "hôte porté survivant").to.equal(
         true,
       );
+    }, 40_000);
+  },
+);
+
+/** Attend qu'un pid valide soit écrit dans le projet du banc, borné. */
+async function waitPid(
+  bench: IBench,
+  name: string,
+  timeoutMs = 20_000,
+): Promise<number> {
+  const file = path.join(bench.cwd, name);
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const pid = readPid(file);
+    if (pid !== null) return pid;
+    await new Promise((r) => setTimeout(r, 25));
+  }
+  throw new Error(
+    `aucun pid dans ${name} en ${timeoutMs} ms — sortie du banc :\n${bench.output()}`,
+  );
+}
+
+// #971 — le verdict d'un build de démarrage en échec part avec le serveur
+// (`DEV_BUILD_ISSUE_ENV`), qui en fait un point de son bilan. Le build réussi
+// est le témoin : sans lui, un verdict posé en dur passerait.
+describe("superviseur réel — le verdict du build de démarrage (#971) — linux · macOS · Windows", () => {
+  it("build de démarrage en échec : le serveur lancé reçoit son verdict", async () => {
+    const bench = await launch(300, false, "ok", { build: "fail" });
+    const server = await bench.waitFor((e) => e.type === "server");
+    expect(server.buildIssue, bench.output()).to.be.a("string");
+    expect(server.buildIssue).to.contain("build en ÉCHEC");
+    bench.supervisor.kill("SIGKILL");
+    await bench.exited;
+  }, 40_000);
+
+  it("build de démarrage réussi : le serveur lancé ne reçoit aucun verdict", async () => {
+    const bench = await launch(300, false, "ok", { build: "ok" });
+    const server = await bench.waitFor((e) => e.type === "server");
+    expect(server.buildIssue, bench.output()).to.equal(null);
+    // Le build a bien tourné : sans lui, ce témoin ne dirait rien.
+    expect(readFileSync(path.join(bench.cwd, "calls"), "utf8")).to.contain(
+      "rolldown.config.ts",
+    );
+    bench.supervisor.kill("SIGKILL");
+    await bench.exited;
+  }, 40_000);
+});
+
+// #971 — un build lancé par le superviseur meurt avec lui : laissé vivant, il
+// écrirait `dist/` pendant que le développeur relance. Il n'est atteint que
+// parce que le superviseur le rend chef de son groupe et le retient
+// (`DevBuilder.supervise`), puis l'abat à l'arrêt (`DevBuilder.killBuild`).
+//
+// L'arrêt FORCÉ (`DevBuilder.forceKill`) n'a pas de cas ici, et c'est un
+// constat : l'arrêt propre abat le build en ~2 s (SIGTERM, puis SIGKILL), et
+// un second signal n'est recevable qu'après `DUPLICATE_SIGNAL_WINDOW_MS` (3 s).
+// `forceKill` est donc redondant en pratique : il ne servirait que si le
+// SIGKILL de `killBuild` ne venait pas à bout du groupe dans sa seconde.
+// Sous Windows, aucun arrêt gracieux d'un arbre (axiome 6) : un signal y tue
+// le superviseur net, sans arrêt propre à éprouver.
+describe.skipIf(process.platform === "win32")(
+  "superviseur réel — l'arrêt pendant un build (#971)",
+  () => {
+    it("arrêt propre pendant le build de démarrage : l'ARBRE du build meurt avec le superviseur, aucun serveur lancé", async () => {
+      const bench = await launch(300, false, "ok", { build: "hang" });
+      const build = await waitPid(bench, "buildpid");
+      const grandchild = await waitPid(bench, "grandchild");
+      bench.supervisor.kill("SIGTERM");
+      const { code } = await bench.exited;
+      expect(code, bench.output()).to.equal(0);
+      expect(
+        await deadWithin(grandchild, 1_000),
+        "petit-enfant du build survivant",
+      ).to.equal(true);
+      expect(await deadWithin(build, 1_000), "build survivant").to.equal(true);
+      // Un serveur lancé puis abattu aussitôt meurt avant d'avoir parlé :
+      // c'est la sortie du superviseur, sur la même horloge, qui le dit.
+      expect(
+        bench.events.some((e) => e.type === "server"),
+        "serveur lancé malgré l'arrêt",
+      ).to.equal(false);
+      expect(bench.output(), "serveur lancé malgré l'arrêt").not.to.contain(
+        "superviseur actif",
+      );
+      // Un build tué exprès n'est pas un échec : rien à annoncer.
+      expect(bench.output(), "échec annoncé pour un build tué").not.to.contain(
+        "build en ÉCHEC",
+      );
+    }, 40_000);
+
+    it("build sourd à SIGTERM : l'arrêt propre l'abat quand même, par SIGKILL", async () => {
+      const bench = await launch(300, false, "ok", { build: "deaf" });
+      const build = await waitPid(bench, "buildpid");
+      const grandchild = await waitPid(bench, "grandchild");
+      const t0 = performance.now();
+      bench.supervisor.kill("SIGTERM");
+      const { code } = await bench.exited;
+      const elapsed = performance.now() - t0;
+      expect(code, bench.output()).to.equal(0);
+      // Le témoin : un build qui serait mort au SIGTERM n'éprouverait rien.
+      expect(elapsed, "le build n'a pas résisté au SIGTERM").to.be.at.least(
+        1_500,
+      );
+      expect(await deadWithin(build, 1_000), "build survivant").to.equal(true);
+      expect(
+        await deadWithin(grandchild, 1_000),
+        "petit-enfant du build survivant",
+      ).to.equal(true);
     }, 40_000);
   },
 );
