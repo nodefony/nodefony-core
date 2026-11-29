@@ -421,6 +421,16 @@ Sous-chemin exporté, importé par les tests de **toute application générée**
   jetable puis LÈVE — la panne tombe sur le cas SUIVANT. `stop()` restaure les deux fichiers, y
   compris leur absence. Le port est IMPOSÉ, jamais découvert (même raison que `runningAppPort`).
 
+## Livraison sortante (`src/delivery/DeliveryQueue.ts`) — file d'envoi COMMUNE (ADR-0031 N6)
+
+- `DeliveryQueue<T>` : file bornée + parallélisme + réessais `backoffMs` (5 s ×2, plafond 5 min) + identifiant stable + compteurs S9 (`sentTotal`/`droppedTotal`/`failedTotal`, getters, 0 alloc) + `pending`/`inFlight`. Consommateurs : `WebhookDispatcher` (security), module notification (#84), planificateur au calendrier (#998).
+- Protocole INCONNU : `send(job)` rend `sent|retry|failed|cancelled`. Classement HTTP = `classifyDelivery` (security, à côté de `fetchPublic`).
+- Borne `maxQueue` = prêts + réessais en ATTENTE (mémoire ≤ maxQueue + maxConcurrent). Réessai admis jamais jeté à sa reprise. Message jeté : 0 alloc sans `onSettled`.
+- Attente : anneau `CircularBuffer` (16 cases puis double) — jamais `Array.shift()` (O(n) : 8,5 s → 1,0 s sur 100 000 en file). Délai > `MAX_TIMER_DELAY_MS` (2³¹−1) → tranches (`setTimeout` partirait tout de suite).
+- Crochets : `store` (`put` au dépôt/replanification, `remove` au règlement ; `restore()` s'arrête à la place manquante SANS jeter) · `onSettled(job, sent|failed|cancelled|dropped)` = lettres mortes · `onSaturated` (1ʳᵉ perte puis 1/100) · `onError` (tout ce qui lève).
+- Gotchas : `#process` ne rejette JAMAIS (un crochet qui lève → `onError`, un `onError` qui lève → avalé) · planificateur synchrone, double rappel, ou qui lève → gardés · réglages hors bornes → `RangeError` à la construction · `delayMs` non fini/négatif → `RangeError` · enregistrement corrompu à `restore` → assaini.
+- Preuves : `src/tests/deliveryQueue.test.ts` (47, aux limites). Ne PAS fusionner avec `BackplanePublishQueue` (realtime) : bornée en OCTETS, au plus un envoi, sans réessai, canaux prioritaires — autre règle, même vocabulaire S9.
+
 ## Client isomorphe (`src/client/`) — subpaths navigateur
 
 Build rolldown dédié (`createClientConfig`, `tsconfigClient.json` `types:[]`), shims `node:util/events/cli-color`, sortie `dist/client/`.
