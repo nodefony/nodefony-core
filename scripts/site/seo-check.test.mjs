@@ -314,4 +314,34 @@ describe("hreflang — codes et cibles", () => {
     ]).map((x) => x.defect);
     expect(d.join()).toMatch(/est noindex/);
   });
+
+  it("préversion : deux versions toutes deux noindex ne sont pas un défaut", () => {
+    // Le canal /next/ pose noindex sur CHAQUE page : une page noindex ne
+    // transmet aucun hreflang au moteur, il n'y a rien à protéger.
+    const set = [
+      ["fr", "https://x.test/a/"],
+      ["en", "https://x.test/b/"],
+      ["x-default", "https://x.test/b/"],
+    ];
+    const d = hreflangDefects([
+      mk("a/index.html", "https://x.test/a/", set, "noindex"),
+      mk("b/index.html", "https://x.test/b/", set, "noindex"),
+    ]);
+    expect(d).toEqual([]);
+  });
+
+  it("une page indexée qui annonce une version noindex reste un défaut, des deux côtés", () => {
+    const set = [
+      ["fr", "https://x.test/a/"],
+      ["en", "https://x.test/b/"],
+    ];
+    const d = hreflangDefects([
+      mk("a/index.html", "https://x.test/a/", set),
+      mk("b/index.html", "https://x.test/b/", set, "noindex"),
+    ]);
+    // a (indexée) → b noindex : défaut. b (noindex) → a : rien à protéger.
+    expect(d.map((x) => `${x.path} ${x.defect}`)).toEqual([
+      "a/index.html hreflang en : b/index.html est noindex",
+    ]);
+  });
 });

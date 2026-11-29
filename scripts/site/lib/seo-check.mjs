@@ -341,6 +341,7 @@ export function hreflangDefects(heads) {
   for (const h of heads) if (h.head.canonical) byUrl.set(h.head.canonical, h);
   for (const { path, head } of heads) {
     if (head.hreflang.size === 0) continue;
+    const selfNoindex = isNoindex(head);
     const own = [...head.hreflang].filter(([l]) => l !== "x-default");
     if (!own.some(([, u]) => u === head.canonical))
       out.push({
@@ -358,7 +359,9 @@ export function hreflangDefects(heads) {
         out.push({ path, defect: `hreflang ${lang} : ${url} absente du site` });
         continue;
       }
-      if (isNoindex(target.head))
+      // Seule une page INDEXÉE transmet ses hreflang au moteur : une page
+      // noindex (la préversion /next/ l'est entière) n'a rien à protéger.
+      if (!selfNoindex && isNoindex(target.head))
         out.push({
           path,
           defect: `hreflang ${lang} : ${target.path} est noindex`,
