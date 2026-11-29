@@ -2185,6 +2185,23 @@
       ]
     },
     {
+      "path": "scripts/site/lib/webmcp-tools.mjs",
+      "test": false,
+      "purpose": "Les outils WebMCP du site de documentation : chaque page DÉCLARE à l'agent du navigateur deux outils en lecture seule — chercher dans la documentation, et lire une page en Markdown.",
+      "usage": [
+        "import { WEBMCP_TOOLS_JS } from \"./lib/webmcp-tools.mjs\""
+      ],
+      "options": [],
+      "env": [],
+      "output": "",
+      "calledBy": [
+        "scripts/site/build-docs-site.mjs"
+      ],
+      "testedBy": [
+        "scripts/site/webmcp-tools.test.mjs"
+      ]
+    },
+    {
       "path": "scripts/site/llms-plan.test.mjs",
       "test": true,
       "purpose": "Éprouve le plan `llms.txt` du site et le résumé de page qu'il cite.",
@@ -2353,6 +2370,19 @@
       "path": "scripts/site/translations.test.mjs",
       "test": true,
       "purpose": "L'adresse d'une traduction suit la convention : `/<langue>` + celle de la source.",
+      "usage": [],
+      "options": [],
+      "env": [],
+      "output": "",
+      "calledBy": [
+        "npm run test:tooling"
+      ],
+      "testedBy": []
+    },
+    {
+      "path": "scripts/site/webmcp-tools.test.mjs",
+      "test": true,
+      "purpose": "Les outils WebMCP du site, exécutés TELS QU'ILS SONT SERVIS : la chaîne `WEBMCP_TOOLS_JS` tourne dans un faux document (node:vm), avec le moteur de recherche sérialisé comme le fait le générateur (`searchDocs.toString()`). Aucun navigateur n'implémente encore WebMCP hors d'un essai de Chrome : c'est ce banc qui dit que les deux outils répondent juste. /",
       "usage": [],
       "options": [],
       "env": [],

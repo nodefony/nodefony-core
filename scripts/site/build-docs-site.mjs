@@ -125,6 +125,7 @@ import {
   translationGroups,
   translationPath,
 } from "./lib/translations.mjs";
+import { WEBMCP_TOOLS_JS } from "./lib/webmcp-tools.mjs";
 import { pageSummary } from "./lib/page-summary.mjs";
 import {
   authorName,
@@ -999,6 +1000,9 @@ function buildNav(pages, current) {
   parts.push(`<div class="nav-mods">${familyBlocks.join("")}</div>`);
   parts.push(SEARCH_ENGINE_JS);
   parts.push(NAV_FILTER_JS);
+  // Les outils WebMCP de la page (`lib/webmcp-tools.mjs`) : ils appellent le
+  // moteur et l'index ci-dessus, d'où leur place APRÈS eux.
+  parts.push(WEBMCP_TOOLS_JS);
   return parts.join("");
 }
 
