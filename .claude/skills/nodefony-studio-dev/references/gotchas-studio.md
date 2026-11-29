@@ -47,7 +47,7 @@
 - **🔴 UI PRÉ-BÂTIE (`NF_STUDIO_UI=static`) : l'écran peut montrer du code QUI N'EXISTE PLUS dans la source.**
   Le piège se referme en TROIS temps, et chacun seul est inoffensif : (1) `npm run build:ui` **ne purge pas**
   `dist/frontend/` → deux générations de chunks cohabitent et `index.html` peut désigner l'ANCIENNE ; (2) le
-  `start.sh` déclenche `#ensureBuilt` → `turbo run build`, qui **RESTAURE un `dist` depuis son cache** et écrase
+  `start.sh` déclenche `DevBuilder.ensureBuilt` → `turbo run build`, qui **RESTAURE un `dist` depuis son cache** et écrase
   le build qu'on venait de faire à la main ; (3) `PrebuiltUi` lit `index.html` **au démarrage** — un build
   postérieur au boot n'est pas vu. Symptôme : on lit à l'écran une table Mantine qu'on a REMPLACÉE, et l'on
   accuse son propre composant. **Diagnostic en une commande — comparer ce qui est SERVI à ce qui est BÂTI :**

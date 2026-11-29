@@ -107,13 +107,13 @@ if [ "$MODE" = "cluster" ]; then
   echo ">>> BUILD front prod (vite build par entry, idempotent)"
   (cd "$ROOT" && npm run build:front 2>&1 | grep -iE "built:|skipped|failed" | tail -2)
 elif [ "$FORCE_BUILD" -eq 1 ]; then
-  # En dev, la vérification turbo est NATIVE (DevSupervisor #ensureBuilt au boot) —
+  # En dev, la vérification turbo est NATIVE (DevBuilder.ensureBuilt au boot) —
   # le build explicite ne sert qu'au forçage manuel.
   echo ">>> BUILD src/modules/test (--force-build)"
   (cd "$TEST_MODULE" && npm run build 2>&1 | tail -2)
   echo ">>> build OK"
 else
-  echo ">>> build délégué au DevSupervisor natif (#ensureBuilt, turbo cache)"
+  echo ">>> build délégué au DevSupervisor natif (ensureBuilt, turbo cache)"
 fi
 
 # ── 3. LANCEMENT DÉTACHÉ NATIF (spawn + readiness + health + exit code) ───────
