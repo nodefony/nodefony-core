@@ -31,6 +31,18 @@ describe("isProcessGroupAlive — sonde injectée", () => {
     ).to.equal(true);
   });
 
+  it("une sonde qui lève autre chose qu'une erreur système : mort, sans lever", () => {
+    expect(
+      isProcessGroupAlive(42, {
+        platform: "linux",
+        probe: () => {
+          // oxlint-disable-next-line typescript/only-throw-error -- le cas éprouvé : une valeur levée qui n'est PAS une Error
+          throw null;
+        },
+      }),
+    ).to.equal(false);
+  });
+
   it("Windows : pas de groupes, le pid seul (l'arbre part d'un coup par taskkill /T /F)", () => {
     const asked: number[] = [];
     isProcessGroupAlive(42, {

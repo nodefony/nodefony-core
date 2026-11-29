@@ -1,7 +1,14 @@
 import path from "node:path";
-import { readFileSync } from "node:fs";
 import type { DevProcessInfo, DevProcessWithCwd } from "./devProcess";
-import { foreignProjectRoots, readRuntimeState } from "./devProcess";
+import {
+  foreignProjectRoots,
+  readProjectName,
+  readRuntimeState,
+} from "./devProcess";
+
+// La lecture du nom vit avec celle des manifestes de workspaces : elle reste
+// importable d'ici, où elle a toujours été.
+export { readProjectName };
 
 /**
  * Un projet Nodefony vivant sur ce poste — ce que `nodefony status` affiche et ce
@@ -33,31 +40,6 @@ export interface IProjectRuntime {
   readonly procs: readonly DevProcessInfo[];
   /** Ports que ce projet déclare tenir (triés). */
   readonly ports: readonly number[];
-}
-
-/**
- * Lit le nom d'un projet dans son `package.json`.
- *
- * Repli sur le nom du DOSSIER, jamais sur une chaîne inventée : un projet sans
- * `package.json` lisible reste désignable, et l'appelant sait par `nameSource`
- * que le nom n'a pas été déclaré.
- *
- * @param root - racine du projet.
- * @returns le nom déclaré, ou `null` si aucun n'est lisible.
- */
-export function readProjectName(root: string): string | null {
-  try {
-    const raw: unknown = JSON.parse(
-      readFileSync(path.join(root, "package.json"), "utf8"),
-    );
-    if (typeof raw !== "object" || raw === null || !("name" in raw)) {
-      return null;
-    }
-    const { name } = raw;
-    return typeof name === "string" && name.length > 0 ? name : null;
-  } catch {
-    return null;
-  }
 }
 
 /** Dépendances injectables de {@link buildProjectTable} — aucun I/O par défaut imposé. */
