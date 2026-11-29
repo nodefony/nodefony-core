@@ -41,7 +41,7 @@ import { extractSkippedModules, waitBootVerdict } from "./bootVerdict";
  * Pur outillage de process (spawn + sonde ports + log file) : AUCUN boot kernel dans
  * le process appelant → exécuté par le fast-path standalone de `CliKernel.start`
  * (même famille que `status`/`stop`). Le kill préalable n'est PAS dupliqué ici :
- * le child le porte nativement (`#claimSingleInstance` dev balaie les résiduels ;
+ * le child le porte nativement (`singleInstance.ts#SingleInstanceLock.claim` dev balaie les résiduels ;
  * prod/cluster refuse fail-loud un runtime concurrent).
  *
  * Fail-fast SANS heuristique fragile : contrairement au script (détection « log figé
