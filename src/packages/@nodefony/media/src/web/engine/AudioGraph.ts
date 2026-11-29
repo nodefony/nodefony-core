@@ -14,8 +14,9 @@
  *    reçu, et ses connexions sont des câbles directs (0 dB, sans rampe) ;
  *  - toute autre connexion est un `GainNode` mené en rampe : brancher ou
  *    débrancher à chaud ne produit aucune discontinuité ;
- *  - un bus est UN `GainNode` : ses entrées s'y additionnent (Web Audio API
- *    §1.5, « fan-in »), son gain est son fader ;
+ *  - un bus est un `GainNode` où ses entrées s'additionnent (Web Audio API
+ *    §1.5, « fan-in ») et dont le gain est le fader, suivi d'un second pour
+ *    son mute — entre les deux, le point d'écoute AFL du solo ;
  *  - le graphe reste sans cycle : une boucle sans retard est muette dans
  *    Web Audio (§1.5.2), on la refuse au branchement.
  */
@@ -31,7 +32,7 @@ import { rampTo } from "./Ramp";
  * alors porter `crossOrigin`, sinon Web Audio ne reçoit que du silence
  * (Web Audio API §1.25, sortie « muette » d'une source sans CORS).
  */
-export type MediaTransport = "hls.js" | "natif" | "cors";
+export type MediaTransport = "mse" | "native" | "cors";
 
 /** Ce qui sort du son : une source, un bus, une tranche. */
 export interface IOutlet {
@@ -106,6 +107,11 @@ export interface IBus extends IInlet, IOutlet {
   /** Fader du bus, en dB (`-Infinity` = fermé). */
   readonly faderDb: Gain;
   readonly muted: boolean;
+  /**
+   * Point d'écoute « après le fader, avant le mute » : ce qu'un solo AFL
+   * (« after-fader listen ») prend. Une dérivation seulement.
+   */
+  readonly postFader: AudioNode;
   fader(db: Gain): void;
   mute(on: boolean): void;
 }
@@ -409,15 +415,19 @@ export function createAudioGraph(
       node.channelCount = 2;
       node.channelCountMode = "explicit";
       node.channelInterpretation = "speakers";
+      // Le mute est un second nœud : entre les deux, le point d'écoute AFL
+      // (on doit pouvoir écouter un bus coupé, à son niveau de fader).
+      const gate = ctx.createGain();
+      node.connect(gate);
       let faderDb: Gain = 0;
       let muted = false;
-      const apply = () => rampTo(ctx, node.gain, muted ? 0 : dbToGain(faderDb));
       const bus: IBus = {
         id,
         role: "bus",
         label,
         input: node,
-        output: node,
+        output: gate,
+        postFader: node,
         get faderDb() {
           return faderDb;
         },
@@ -426,11 +436,11 @@ export function createAudioGraph(
         },
         fader(db) {
           faderDb = Number.isNaN(db) ? 0 : db;
-          apply();
+          rampTo(ctx, node.gain, dbToGain(faderDb));
         },
         mute(on) {
           muted = on;
-          apply();
+          rampTo(ctx, gate.gain, on ? 0 : 1);
         },
       };
       buses.set(id, bus);
@@ -442,6 +452,7 @@ export function createAudioGraph(
       const bus = buses.get(id);
       if (bus === undefined) return;
       graph.isolate(id);
+      bus.input.disconnect();
       bus.output.disconnect();
       buses.delete(id);
       labels.delete(id);

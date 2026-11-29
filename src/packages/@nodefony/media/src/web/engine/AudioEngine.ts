@@ -20,7 +20,7 @@
  *    mémorisée par élément, `attach()` refusé tant que la session ne tourne
  *    pas, et `detach()` qui rebranche la source en direct au lieu de fermer.
  * 2. HLS natif (Safari, iPhone) : la source rend du SILENCE (bug WebKit). Le
- *    moteur refuse `transport === "natif"`, et toute adresse qui n'est pas un
+ *    moteur refuse `transport === "native"`, et toute adresse qui n'est pas un
  *    `blob:` MSE.
  * 3. Contexte suspendu ou fermé = l'IMAGE se fige aussi (`currentTime`
  *    n'avance plus) : l'horloge de la vidéo est celle de son audio.
@@ -78,7 +78,7 @@ export interface IRouteProbe {
  * origine, donc jamais « tainted », et hors du bug de silence du HLS natif.
  */
 export function routeRefusal(p: IRouteProbe): MediaRouteError | null {
-  if (p.transport === "natif")
+  if (p.transport === "native")
     return new MediaRouteError(
       "native-hls",
       "HLS natif (Safari, iPhone) : Web Audio n'y reçoit que du silence",
@@ -254,7 +254,9 @@ export function createAudioEngine(
       const refusal = this.refusal(element, source);
       const ctx = session.context;
       if (refusal !== null || ctx === null)
-        throw refusal ?? new Error("contexte audio absent");
+        throw (
+          refusal ?? new MediaRouteError("not-running", "contexte audio absent")
+        );
       if (attached === element) return;
       if (attached !== null) this.detach();
       elementNode(ctx, element).connect(into);

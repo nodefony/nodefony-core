@@ -18,11 +18,23 @@
  *  - `voice` reçoit `insert` et `channels` : l'epic ne lui interdit rien
  *    (« Interdit : — »), §10 appelle `ch.mono(true)` sur une voix, et le
  *    coupe-bas est le premier geste d'une tranche voix.
+ *
+ * `broadcast` — ÉCART à l'epic §5 (« tout traitement interdit : 0 dB »),
+ * décidé à l'écoute et à porter à l'ADR : un programme protégé garde son
+ * NIVEAU réglable, jamais de TRAITEMENT.
+ *  - `fader` (le niveau dans le mix) et `mute` lui sont permis : sans eux, on
+ *    ne peut pas le MIXER avec le reste. À 0 dB — le défaut — sa sortie reste
+ *    identique à son entrée ;
+ *  - `gain` (le trim d'entrée), `insert`, `channels`, `pan`, `spatial`,
+ *    `normalize` restent interdits : ils TRANSFORMERAIENT le programme.
+ * D'où deux traitements distincts : `gain` = gain d'entrée, `fader` = niveau
+ * de la tranche dans le mix.
  */
 import type { SourceKind } from "./types";
 
 export type Treatment =
   | "gain"
+  | "fader"
   | "mute"
   | "level"
   | "speech"
@@ -44,6 +56,7 @@ export const POLICY: Readonly<Record<SourceKind, readonly Treatment[]>> =
     voice: [
       ...MEASURES,
       "gain",
+      "fader",
       "mute",
       "speech",
       "spatial",
@@ -55,6 +68,7 @@ export const POLICY: Readonly<Record<SourceKind, readonly Treatment[]>> =
     music: [
       ...MEASURES,
       "gain",
+      "fader",
       "mute",
       "ducking",
       "insert",
@@ -62,9 +76,10 @@ export const POLICY: Readonly<Record<SourceKind, readonly Treatment[]>> =
       "pan",
       "normalize",
     ],
-    // « tout traitement » interdit : 0 dB, ni spatialisation, ni ducking, ni
-    // conversion de canaux. Seule la mesure, qui ne touche pas au son.
-    broadcast: [...MEASURES],
+    // Programme protégé : la mesure, et son NIVEAU dans le mix (fader, mute).
+    // Aucun traitement : ni gain d'entrée, ni insert, ni conversion de
+    // canaux, ni balance, ni spatialisation, ni ducking, ni normalisation.
+    broadcast: [...MEASURES, "fader", "mute"],
   });
 
 export function allows(kind: SourceKind, treatment: Treatment): boolean {

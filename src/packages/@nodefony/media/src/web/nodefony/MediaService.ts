@@ -21,8 +21,8 @@ import type { IMediaEventMap, MediaEvent } from "../../model/events";
 import { toProgram } from "../../model/tracks";
 import type { IAudioTrackOption } from "../../model/tracks";
 import type { IAudioSessionOptions } from "../engine/AudioSession";
-import { createTvAudio } from "../player/TvAudio";
-import type { ITvAudio } from "../player/TvAudio";
+import { createPlayerAudio } from "../player/PlayerAudio";
+import type { IPlayerAudio } from "../player/PlayerAudio";
 import { FULL_PROFILE, createMeterFeed } from "../ui/MeterFeed";
 import type { IMeterFeed, IMeterProfile } from "../ui/MeterFeed";
 
@@ -43,7 +43,7 @@ export interface IMediaServiceOptions extends IAudioSessionOptions {
 
 export class MediaService extends Service {
   /** Le son du lecteur : session, tranche, points de mesure. */
-  readonly audio: ITvAudio;
+  readonly audio: IPlayerAudio;
   /** La boucle de mesure (vumètre, barre-graphe), partagée par tous les afficheurs. */
   readonly meters: IMeterFeed;
 
@@ -51,7 +51,7 @@ export class MediaService extends Service {
     // Conteneur et centre de notification : ceux que `Service` crée. Le kernel
     // client n'expose pas les siens (cf le rapport, « socle nodefony/client »).
     super(MEDIA_SERVICE);
-    this.audio = createTvAudio(this, options);
+    this.audio = createPlayerAudio(this, options);
     this.meters = createMeterFeed(this.audio, options.profile ?? FULL_PROFILE);
   }
 

@@ -338,19 +338,23 @@ export function createMeterPainter(
   };
 }
 
-/** Lit le thème dans les variables CSS de l'application (une fois, au montage). */
+/**
+ * Lit le thème dans les variables CSS de l'application (une fois, au montage) :
+ * `--media-ok`, `--media-warn`, `--media-bad`, `--media-band`, `--media-text`.
+ * Aucune n'est requise : chacune a sa valeur par défaut.
+ */
 export function readTheme(el: Element): IMeterTheme {
   const css = getComputedStyle(el);
   const v = (name: string, fallback: string) =>
     css.getPropertyValue(name).trim() || fallback;
   return {
-    ok: v("--pi-ok", "#6dffa8"),
-    warn: v("--pi-warn", "#ffc66d"),
-    bad: v("--pi-bad", "#ff9a9a"),
-    band: v("--pi-accent-2", "#4d8dff"),
+    ok: v("--media-ok", "#6dffa8"),
+    warn: v("--media-warn", "#ffc66d"),
+    bad: v("--media-bad", "#ff9a9a"),
+    band: v("--media-band", "#4d8dff"),
     off: "rgb(255 255 255 / 0.09)",
     hold: "#ffffff",
-    text: v("--pi-muted", "#9fb0c6"),
+    text: v("--media-text", "#9fb0c6"),
     grid: "rgb(255 255 255 / 0.07)",
     font: css.fontFamily || "system-ui, sans-serif",
   };

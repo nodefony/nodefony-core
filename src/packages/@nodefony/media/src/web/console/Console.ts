@@ -8,11 +8,21 @@
  *  - `addChannel()` branche la source, lui donne une tranche et l'envoie au master ;
  *  - `addGroup()` crée un sous-groupe (un bus, donc une sommation), relié au master ;
  *  - `assign()` déplace une tranche d'un bus à l'autre, à chaud, en fondu ;
- *  - une tranche `broadcast` n'a PAS de tranche : sa source va droit aux bus,
- *    chaque réglage lève `MediaPolicyError`. Le solo d'une autre la fait taire
- *    quand même — en DÉBRANCHANT ses câbles directs (coupure franche : aucun
- *    nœud n'est là pour une rampe), rebranchés à la fin du solo. Écouter seul
- *    n'est pas traiter le programme (retour de l'utilisateur, 29/11 : « […] »).
+ *  - une source `broadcast` est un PROGRAMME PROTÉGÉ : pas de tranche, aucun
+ *    traitement possible (chaque réglage de traitement lève
+ *    `MediaPolicyError`), mais son NIVEAU se règle — un `GainNode` pour son
+ *    fader, un second pour son mute, en rampe. À 0 dB (le défaut), ils
+ *    multiplient par 1 : la sortie est l'entrée. Des nœuds à lui plutôt que le
+ *    gain de ses câbles : un seul fader pour tous les bus où il part, un
+ *    point de mesure « après le fader », et le PFL pris juste avant ;
+ *  - le SOLO est une écoute de contrôle (cf `SoloLogic.ts`) : chaque point en
+ *    solo part sur le bus de solo, et les haut-parleurs passent du master au
+ *    bus de solo, en fondu. Le master n'est JAMAIS modifié par un solo.
+ *
+ *   tranche ── PFL (avant fader) ou AFL (après), jamais après le mute ──┐
+ *   sous-groupe ── AFL (après son fader) ──┴─ bus de solo ─ haut-parleurs
+ *
+ * L'écoute est une DÉRIVATION, comme un vumètre : elle ne s'insère nulle part.
  *
  * Réduction (sous-ticket 4) : ni envois pré-fader, ni mix-minus, ni ducking.
  */
@@ -20,20 +30,23 @@ import { MediaPolicyError, allows } from "../../model/policy";
 import type { Treatment } from "../../model/policy";
 import { FADER_MAX_DB } from "../../model/faderLaw";
 import type { Gain, SourceKind } from "../../model/types";
+import { clampDb, dbToGain } from "../../model/units";
 import { MediaGraphError } from "../engine/AudioGraph";
 import type {
   IAudioGraph,
   IBus,
-  IInlet,
   IOutlet,
   ISource,
   SourceSpec,
 } from "../engine/AudioGraph";
+import { rampTo } from "../engine/Ramp";
 import { createChannelStrip } from "./ChannelStrip";
 import type { IChannelStrip } from "./ChannelStrip";
-import { soloMutes } from "./SoloLogic";
+import { monitorSource } from "./SoloLogic";
+import type { MonitorSource, SoloMode } from "./SoloLogic";
 
 export const MASTER_BUS = "master";
+export const SOLO_BUS = "solo";
 
 /** Les réglages d'une tranche de console, tels qu'ils sont en place. */
 export interface IChannelState {
@@ -56,9 +69,9 @@ export interface IConsoleChannel {
   readonly label: string;
   readonly kind: SourceKind;
   readonly source: ISource;
-  /** `null` pour une source `broadcast` : aucun nœud ne lui est inséré. */
+  /** `null` pour une source `broadcast` : aucun traitement ne lui est inséré. */
   readonly strip: IChannelStrip | null;
-  /** Tout traitement interdit (`broadcast`) : 0 dB, tel quel. */
+  /** Programme protégé (`broadcast`) : niveau seul (fader, mute), aucun traitement. */
   readonly locked: boolean;
   /** Où mesurer l'entrée (après le gain d'entrée). */
   readonly meterIn: AudioNode;
@@ -72,6 +85,7 @@ export interface IConsoleChannel {
   mono(on: boolean): void;
   pan(value: number): void;
   mute(on: boolean): void;
+  /** Écoute (PFL ou AFL, selon le mode) : envoie la tranche sur le bus de solo. Ne touche pas au mix. */
   solo(on: boolean): void;
   fader(db: Gain): void;
   /** Envoie (ou cesse d'envoyer) la tranche vers ce bus. Permis à tout `kind`. */
@@ -82,6 +96,18 @@ export interface IConsole {
   readonly graph: IAudioGraph;
   readonly master: IBus;
   readonly groups: readonly IBus[];
+  /** Le bus de solo : ce que la régie écoute tant qu'un solo est actif. */
+  readonly soloBus: IBus;
+  /** Ce que les haut-parleurs écoutent en ce moment. */
+  readonly monitor: MonitorSource;
+  /** Où le solo des tranches prend son écoute : PFL (défaut) ou AFL. */
+  readonly soloMode: SoloMode;
+  /** Bascule PFL ⇄ AFL ; les solos en cours changent de prise, en fondu. */
+  setSoloMode(mode: SoloMode): void;
+  /** Sous-groupes en solo (AFL). */
+  readonly soloedGroups: readonly string[];
+  /** Écoute AFL d'un sous-groupe : après son fader, avant son mute. */
+  soloGroup(id: string, on: boolean): void;
   readonly channels: readonly IConsoleChannel[];
   channel(id: string): IConsoleChannel | null;
   /** Une source de plus, sur sa tranche, envoyée au master. */
@@ -96,13 +122,16 @@ export interface IConsole {
 export function createConsole(graph: IAudioGraph): IConsole {
   const ctx = graph.context;
   const master = graph.createBus(MASTER_BUS, "Master");
-  graph.connect(master, graph.speakers, { fixed: true });
+  const soloBus = graph.createBus(SOLO_BUS, "Solo");
+  // Câble à gain (pas `fixed`) : c'est lui que le solo mène à zéro, en fondu.
+  graph.connect(master, graph.speakers);
   const groups = new Map<string, IBus>();
   const channels = new Map<string, IConsoleChannel>();
-  /** Applique le solo : relu en entier à chaque changement. */
-  const strips = new Map<string, IChannelStrip>();
-  /** Tranches `broadcast` : débrancher (`true`) ou rebrancher leurs câbles. */
-  const cutters = new Map<string, (cut: boolean) => void>();
+  const soloedGroups = new Set<string>();
+  let monitor: MonitorSource = "master";
+  let soloMode: SoloMode = "pfl";
+  /** Les deux prises d'écoute de chaque tranche. */
+  const taps = new Map<string, Record<SoloMode, IOutlet>>();
 
   const busOf = (id: string): IBus => {
     const bus = id === MASTER_BUS ? master : groups.get(id);
@@ -111,23 +140,68 @@ export function createConsole(graph: IAudioGraph): IConsole {
     return bus;
   };
 
-  const applySolo = () => {
-    const silenced = soloMutes(
-      [...channels.values()].map((c) => ({
-        id: c.id,
-        solo: c.state.solo,
-        safe: false,
-      })),
-    );
-    for (const [id, strip] of strips) strip.soloMute(silenced.has(id));
-    for (const [id, cut] of cutters) cut(silenced.has(id));
+  /** Bascule la régie : master ou bus de solo, les deux câbles en rampe. */
+  const applyMonitor = () => {
+    const next = monitorSource([
+      ...[...channels.values()].map((c) => ({ id: c.id, solo: c.state.solo })),
+      ...[...soloedGroups].map((id) => ({ id, solo: true })),
+    ]);
+    if (next === monitor) return;
+    monitor = next;
+    if (next === "solo") {
+      graph.disconnect(master, graph.speakers);
+      graph.connect(soloBus, graph.speakers);
+    } else {
+      graph.disconnect(soloBus, graph.speakers);
+      graph.connect(master, graph.speakers);
+    }
   };
+  /** Le point AFL d'un sous-groupe, vu du graphe. */
+  const afl = (bus: IBus): IOutlet => ({
+    id: `${bus.id}:afl`,
+    output: bus.postFader,
+  });
 
   const desk: IConsole = {
     graph,
     master,
     get groups() {
       return [...groups.values()];
+    },
+    soloBus,
+    get monitor() {
+      return monitor;
+    },
+    get soloMode() {
+      return soloMode;
+    },
+    setSoloMode(mode) {
+      if (mode === soloMode) return;
+      const from = soloMode;
+      soloMode = mode;
+      // Fondu croisé entre les deux prises : l'une vers 0, l'autre vers 1.
+      for (const c of channels.values()) {
+        const tap = taps.get(c.id);
+        if (!c.state.solo || tap === undefined) continue;
+        graph.disconnect(tap[from], soloBus);
+        graph.connect(tap[mode], soloBus);
+      }
+    },
+    get soloedGroups() {
+      return [...soloedGroups];
+    },
+    soloGroup(id, on) {
+      const bus = groups.get(id);
+      if (bus === undefined)
+        throw new MediaGraphError("unknown", `sous-groupe « ${id} » inconnu`);
+      if (on) {
+        soloedGroups.add(id);
+        graph.connect(afl(bus), soloBus);
+      } else {
+        soloedGroups.delete(id);
+        graph.disconnect(afl(bus), soloBus);
+      }
+      applyMonitor();
     },
     get channels() {
       return [...channels.values()];
@@ -143,18 +217,46 @@ export function createConsole(graph: IAudioGraph): IConsole {
       const strip = locked
         ? null
         : createChannelStrip(ctx, kind, { faderMaxDb: FADER_MAX_DB });
-      /** Ce qui part vers les bus : la tranche, ou la source elle-même. */
+      /**
+       * Programme protégé : son niveau (fader), puis son mute — et rien
+       * d'autre. Deux gains à 1 par défaut : l'identité.
+       */
+      const level = strip === null ? ctx.createGain() : null;
+      const gate = level === null ? null : ctx.createGain();
+      if (level !== null && gate !== null) level.connect(gate);
+      /**
+       * Ce qui part vers les bus : la sortie de la tranche, ou le niveau du
+       * programme. Sans `kind` pour ce dernier : ses câbles vers les bus
+       * sont en fondu, comme ceux de toute tranche.
+       */
       const out: IOutlet =
         strip === null
-          ? source
+          ? { id: `${id}:tranche`, output: gate ?? source.output }
           : { id: `${id}:tranche`, output: strip.output, kind };
-      if (strip !== null) {
-        const into: IInlet = { id: out.id, input: strip.input };
-        graph.connect(source, into, { fixed: true });
-        strips.set(id, strip);
-      }
-      /** `broadcast` tue par le solo d'une autre : câbles débranchés, affectations gardées. */
-      let soloCut = false;
+      graph.connect(
+        source,
+        {
+          id: out.id,
+          input: strip === null ? (level ?? out.output) : strip.input,
+        },
+        { fixed: true },
+      );
+      /**
+       * Les deux prises d'écoute. PFL : avant le fader et le mute. AFL : après
+       * le fader (et la balance), avant le mute. Sans `kind` : l'écoute est une
+       * dérivation, son câble porte un gain même pour un `broadcast`.
+       */
+      const tap: Record<SoloMode, IOutlet> = {
+        pfl: {
+          id: `${id}:pfl`,
+          output: strip === null ? source.output : strip.preFader,
+        },
+        afl: {
+          id: `${id}:afl`,
+          output: strip === null ? (level ?? source.output) : strip.postFader,
+        },
+      };
+      taps.set(id, tap);
       const state: IChannelState = {
         gainDb: 0,
         lowCut: false,
@@ -171,6 +273,12 @@ export function createConsole(graph: IAudioGraph): IConsole {
           throw new MediaPolicyError(kind, treatment);
         return strip;
       };
+      /** Le niveau d'un programme protégé : son fader puis son mute, en rampe. */
+      const applyLevel = () => {
+        if (level === null || gate === null) return;
+        rampTo(ctx, level.gain, dbToGain(state.faderDb));
+        rampTo(ctx, gate.gain, state.muted ? 0 : 1);
+      };
       const channel: IConsoleChannel = {
         id,
         label: source.label,
@@ -179,7 +287,7 @@ export function createConsole(graph: IAudioGraph): IConsole {
         strip,
         locked,
         meterIn: strip === null ? source.output : strip.input,
-        meterOut: strip === null ? source.output : strip.output,
+        meterOut: out.output,
         state,
         allows: (treatment) => allows(kind, treatment),
         gain(db) {
@@ -201,41 +309,37 @@ export function createConsole(graph: IAudioGraph): IConsole {
           state.pan = s.panValue;
         },
         mute(on) {
-          need("mute").mute(on);
+          if (level === null) need("mute").mute(on);
           state.muted = on;
+          applyLevel();
         },
         solo(on) {
-          // Écouter seule une tranche ne la traite pas : permis à tout `kind`.
+          // Écouter une tranche ne la traite pas : permis à tout `kind`.
           state.solo = on;
-          applySolo();
+          if (on) graph.connect(tap[soloMode], soloBus);
+          else graph.disconnect(tap[soloMode], soloBus);
+          applyMonitor();
         },
         fader(db) {
-          const s = need("gain");
-          s.fader(db);
-          state.faderDb = s.settings.gainDb;
+          if (level === null) {
+            const s = need("fader");
+            s.fader(db);
+            state.faderDb = s.settings.gainDb;
+            return;
+          }
+          state.faderDb = clampDb(db, -Infinity, FADER_MAX_DB);
+          applyLevel();
         },
         assign(busId, on) {
           const bus = busOf(busId);
-          // Coupée par un solo : l'affectation est retenue, posée à la fin du solo.
-          if (!soloCut) {
-            if (on) graph.connect(out, bus);
-            else graph.disconnect(out, bus);
-          }
+          if (on) graph.connect(out, bus);
+          else graph.disconnect(out, bus);
           state.assigned = state.assigned.filter((b) => b !== busId);
           if (on) state.assigned.push(busId);
         },
       };
       channels.set(id, channel);
-      if (locked)
-        cutters.set(id, (cut) => {
-          if (cut === soloCut) return;
-          soloCut = cut;
-          for (const b of state.assigned)
-            if (cut) graph.disconnect(out, busOf(b));
-            else graph.connect(out, busOf(b));
-        });
       channel.assign(MASTER_BUS, true);
-      applySolo();
       return channel;
     },
 
@@ -243,11 +347,12 @@ export function createConsole(graph: IAudioGraph): IConsole {
       const channel = channels.get(id);
       if (channel === undefined) return;
       channels.delete(id);
-      strips.delete(id);
-      cutters.delete(id);
       graph.isolate(`${id}:tranche`);
+      graph.isolate(`${id}:pfl`);
+      graph.isolate(`${id}:afl`);
+      taps.delete(id);
       graph.detachSource(id);
-      applySolo();
+      applyMonitor();
     },
 
     addGroup(id, label) {
@@ -260,8 +365,13 @@ export function createConsole(graph: IAudioGraph): IConsole {
     dispose() {
       // Retirer pendant le parcours d'une `Map` est défini : l'itérateur suit.
       for (const id of channels.keys()) desk.removeChannel(id);
-      for (const id of groups.keys()) graph.removeBus(id);
+      for (const id of groups.keys()) {
+        graph.isolate(`${id}:afl`);
+        graph.removeBus(id);
+      }
       groups.clear();
+      soloedGroups.clear();
+      graph.removeBus(SOLO_BUS);
       graph.removeBus(MASTER_BUS);
     },
   };

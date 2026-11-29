@@ -11,7 +11,7 @@ import type { IBandLayout } from "../../model/bands";
 import type { IStereoLevel } from "../../model/types";
 import { CLIP_DBFS, METER_FLOOR_DBFS } from "../../model/units";
 import { silentStereo } from "../engine/taps/LevelTap";
-import type { IMeterOptions, ITvAudio } from "../player/TvAudio";
+import type { IMeterOptions, IPlayerAudio } from "../player/PlayerAudio";
 import { SPECTRUM_FLOOR_DB } from "./MeterPainter";
 import type { IMeterFrame } from "./MeterPainter";
 
@@ -74,7 +74,7 @@ export interface IMeterFeed {
 }
 
 export function createMeterFeed(
-  audio: ITvAudio,
+  audio: IPlayerAudio,
   profile: Readonly<IMeterProfile>,
 ): IMeterFeed {
   const listeners = new Set<MeterListener>();

@@ -27,7 +27,7 @@ import {
   normalizerGain,
 } from "../console/presets";
 import type { IStripSettings } from "../console/presets";
-import { createAudioEngine } from "../engine/AudioEngine";
+import { MediaRouteError, createAudioEngine } from "../engine/AudioEngine";
 import type { IAudioEngine, MediaTransport } from "../engine/AudioEngine";
 import type { IAudioSessionOptions } from "../engine/AudioSession";
 import { createLevelTap } from "../engine/taps/LevelTap";
@@ -47,7 +47,7 @@ export interface IMeterOptions {
   resolution: BandResolution;
 }
 
-export interface ITvAudio {
+export interface IPlayerAudio {
   readonly engine: IAudioEngine;
   readonly settings: Readonly<IStripSettings>;
   /** Le son d'un élément traverse la tranche. */
@@ -87,10 +87,10 @@ export interface ITvAudio {
  * @param bus - le centre de notification du service média : y partent
  *   `onSessionState`, `onSource`, `onLoudnessStatus`, `onLoudness`, `onNormalization`.
  */
-export function createTvAudio(
+export function createPlayerAudio(
   bus: IMediaBus,
   options: IAudioSessionOptions = {},
-): ITvAudio {
+): IPlayerAudio {
   const engine = createAudioEngine(bus, options);
   const wanted: IStripSettings = { ...NEUTRAL_SETTINGS };
   let strip: IChannelStrip | null = null;
@@ -182,7 +182,9 @@ export function createTvAudio(
       const refusal = engine.refusal(video, source);
       const ctx = engine.session.context;
       if (refusal !== null || ctx === null)
-        throw refusal ?? new Error("contexte audio absent");
+        throw (
+          refusal ?? new MediaRouteError("not-running", "contexte audio absent")
+        );
       const s = ensureStrip(ctx);
       engine.attach(video, source, s.input);
       s.apply(wanted);

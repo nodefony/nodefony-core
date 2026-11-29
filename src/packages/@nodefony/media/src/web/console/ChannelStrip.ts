@@ -21,7 +21,13 @@
  *  - `gain()` : le gain d'ENTRÉE (« trim »), sur le nœud d'entrée lui-même ;
  *  - `pan()` : un `StereoPannerNode` inséré avant le fader à la PREMIÈRE
  *    balance demandée (au centre, il est l'identité d'un signal stéréo) ;
- *  - `mute()` et `soloMute()` : le fader mené à zéro, sans perdre sa position.
+ *  - `mute()` : un `GainNode` à lui, APRÈS le fader, mené à zéro — le fader
+ *    garde sa position et son gain ;
+ *  - `postFader` : le point d'écoute APRÈS le fader et la balance, AVANT le
+ *    mute — l'écoute AFL (« after-fader listen ») ;
+ *  - `preFader` : le point d'écoute AVANT le fader et le mute (après trim,
+ *    coupe-bas, mono, balance) — un `GainNode` à 1, donc l'identité. C'est là
+ *    que la console prend son écoute PFL (« pre-fader listen », le solo).
  */
 import { assertAllowed } from "../../model/policy";
 import type { Gain, SourceKind } from "../../model/types";
@@ -54,7 +60,17 @@ export interface IChannelStrip {
   readonly kind: SourceKind;
   /** Où brancher la source ; point d'écoute « avant tout traitement ». */
   readonly input: AudioNode;
-  /** À brancher sur la sortie ; point d'écoute « après le fader ». */
+  /**
+   * Point d'écoute « avant le fader et le mute » : ce qu'un solo PFL prend.
+   * Une dérivation seulement — rien ne s'y insère.
+   */
+  readonly preFader: AudioNode;
+  /**
+   * Point d'écoute « après le fader et la balance, avant le mute » : ce qu'un
+   * solo AFL prend. Une dérivation seulement.
+   */
+  readonly postFader: AudioNode;
+  /** À brancher sur la sortie : après le fader et le mute. */
   readonly output: AudioNode;
   readonly settings: Readonly<IStripSettings>;
   /** Correction d'intensité en place, en dB (cf {@link IChannelStrip.trim}). */
@@ -72,8 +88,6 @@ export interface IChannelStrip {
   pan(value: number): void;
   /** Coupe la tranche ; le fader garde sa position. */
   mute(on: boolean): void;
-  /** Coupée parce qu'une AUTRE tranche est en solo (cf `SoloLogic`). */
-  soloMute(on: boolean): void;
   dialogue(on: boolean): void;
   night(on: boolean): void;
   lowCut(on: boolean): void;
@@ -103,7 +117,6 @@ export function createChannelStrip(
   let inputDb = 0;
   let panValue = 0;
   let muted = false;
-  let soloMuted = false;
   const clampFader =
     options.faderMinDb === undefined && options.faderMaxDb === undefined
       ? clampGainDb
@@ -121,6 +134,8 @@ export function createChannelStrip(
     return {
       kind,
       input,
+      preFader: input,
+      postFader: input,
       output: input,
       settings,
       trimDb: 0,
@@ -130,8 +145,9 @@ export function createChannelStrip(
       fader: () => assertAllowed(kind, "gain"),
       gain: () => assertAllowed(kind, "gain"),
       pan: () => assertAllowed(kind, "pan"),
-      mute: () => assertAllowed(kind, "mute"),
-      soloMute: () => assertAllowed(kind, "mute"),
+      // Cette tranche-ci n'a AUCUN nœud : le niveau d'un programme protégé
+      // (fader, mute) est porté par la console, pas par elle.
+      mute: () => assertAllowed(kind, "gain"),
       dialogue: refuse,
       night: refuse,
       lowCut: refuse,
@@ -205,10 +221,14 @@ export function createChannelStrip(
   const wet = ctx.createGain();
   wet.gain.value = 0;
   const level = ctx.createGain(); // correction d'intensité
+  // Point d'écoute pré-fader : gain 1, jamais réglé (× 1 est exact).
+  const pre = ctx.createGain();
   const fader = ctx.createGain();
+  // Le mute, après le fader : entre les deux, le point d'écoute AFL.
+  const gate = ctx.createGain();
   tone.connect(dry).connect(level);
   compressor.connect(wet).connect(level);
-  level.connect(fader);
+  level.connect(pre).connect(fader).connect(gate);
 
   let compressorWired = false;
   let unwire: ReturnType<typeof setTimeout> | null = null;
@@ -217,9 +237,7 @@ export function createChannelStrip(
     rampTo(
       ctx,
       fader.gain,
-      muted || soloMuted
-        ? 0
-        : dbToGain(settings.gainDb + (settings.dialogue ? DIALOGUE.trimDb : 0)),
+      dbToGain(settings.gainDb + (settings.dialogue ? DIALOGUE.trimDb : 0)),
     );
   /** La balance n'existe qu'une fois demandée : une tranche TV n'en paie pas le nœud. */
   let panner: StereoPannerNode | null = null;
@@ -235,7 +253,9 @@ export function createChannelStrip(
   const strip: IChannelStrip = {
     kind,
     input,
-    output: fader,
+    preFader: pre,
+    postFader: fader,
+    output: gate,
     settings,
     get trimDb() {
       return trimDb;
@@ -266,19 +286,15 @@ export function createChannelStrip(
         // stéréo (Web Audio API §1.31.2) : les deux branchements se font
         // dans le même tour, donc entre deux blocs de rendu.
         panner = ctx.createStereoPanner();
-        level.connect(panner).connect(fader);
-        level.disconnect(fader);
+        level.connect(panner).connect(pre);
+        level.disconnect(pre);
       }
       rampTo(ctx, panner.pan, panValue);
     },
     mute(on) {
       assertAllowed(kind, "mute");
       muted = on;
-      setFader();
-    },
-    soloMute(on) {
-      soloMuted = on;
-      setFader();
+      rampTo(ctx, gate.gain, on ? 0 : 1);
     },
     dialogue(on) {
       assertAllowed(kind, "insert");

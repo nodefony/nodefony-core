@@ -1,0 +1,1054 @@
+/*
+ * Le moteur média en RENDU RÉEL, sous Node : chaque mesure construit un vrai
+ * graphe Web Audio dans un `OfflineAudioContext` (paquet `node-web-audio-api`,
+ * IRCAM — l'implémentation Rust de la spécification), le rend, et juge les
+ * ÉCHANTILLONS obtenus. Ce sont les mesures du banc Chrome hors temps réel,
+ * avec les mêmes critères et les mêmes tolérances.
+ *
+ * Restent au banc Chrome (Playwright), parce qu'elles exigent un navigateur —
+ * 8 mesures :
+ *  - `LevelTap` contre `ffmpeg -af astats` sur le même fichier (2) : il faut
+ *    `decodeAudioData` d'un WAV et un `ffmpeg` sur la machine ;
+ *  - la session (6) : politique d'autoplay (`unlock()` sans geste →
+ *    `interrupted`), clic → `running`, `suspend()`, `close()`, ordre des
+ *    événements, latences, graphe temps réel. Rien de cela n'existe hors
+ *    d'une page.
+ * Et tout ce qui touche un `<video>` : `MediaElementAudioSourceNode` n'existe
+ * pas dans ce paquet.
+ *
+ * Typage : `node-web-audio-api` déclare ses classes comme celles du DOM
+ * (`OfflineAudioContext = globalThis.OfflineAudioContext`). Le contexte passe
+ * donc tel quel là où le moteur attend un `BaseAudioContext` — aucun
+ * adaptateur. Rien n'est posé sur `globalThis`, sauf `AudioWorkletNode` le
+ * temps du test LUFS (le moteur l'instancie par son nom global), retiré après.
+ */
+import { AudioWorkletNode, OfflineAudioContext } from "node-web-audio-api";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { MediaPolicyError, dbToGain } from "../src/index";
+import type { ILoudness, SourceKind } from "../src/index";
+import { createChannelStrip } from "../src/web/console/ChannelStrip";
+import { createConsole } from "../src/web/console/Console";
+import type {
+  IConsole,
+  IConsoleChannel,
+} from "../src/web/console/Console";
+import type { SoloMode } from "../src/web/console/SoloLogic";
+import { createAudioGraph } from "../src/web/engine/AudioGraph";
+import type {
+  IAudioGraph,
+  IBus,
+  ISource,
+} from "../src/web/engine/AudioGraph";
+import { createLoudnessTap } from "../src/web/engine/taps/LoudnessTap";
+import {
+  maxDifference,
+  noise,
+  sine,
+} from "../src/web/testing/signals";
+
+const SR = 48000;
+const A20 = dbToGain(-20);
+
+// ── Outils de mesure (purs) ──
+
+const db = (x: number): number => (x > 0 ? 20 * Math.log10(x) : -Infinity);
+
+function peakOf(a: Float32Array, from = 0): number {
+  let p = 0;
+  for (let i = Math.round(from); i < a.length; i++)
+    p = Math.max(p, Math.abs(a[i] ?? 0));
+  return p;
+}
+
+function rmsOf(a: Float32Array, from = 0): number {
+  const start = Math.round(from);
+  let s = 0;
+  for (let i = start; i < a.length; i++) s += (a[i] ?? 0) ** 2;
+  return Math.sqrt(s / (a.length - start));
+}
+
+/** Plus grande dérivée seconde entre `from` et `to` : une discontinuité s'y voit. */
+function curve(a: Float32Array, from: number, to = a.length): number {
+  let m = 0;
+  for (let i = Math.round(from) + 2; i < to; i++)
+    m = Math.max(
+      m,
+      Math.abs((a[i] ?? 0) - 2 * (a[i - 1] ?? 0) + (a[i - 2] ?? 0)),
+    );
+  return m;
+}
+
+/** Dérivée seconde maximale d'un sinus de crête `amplitude` à `hz`. */
+const sineCurve = (amplitude: number, hz: number): number =>
+  amplitude * ((2 * Math.PI * hz) / SR) ** 2;
+
+/** Amplitude (dBFS) de la raie `hz` entre `t0` et `t1`, par corrélation. */
+function ampIn(x: Float32Array, hz: number, t0: number, t1: number): number {
+  const from = Math.round(t0 * SR);
+  const to = Math.round(t1 * SR);
+  let c = 0;
+  let s = 0;
+  for (let i = from; i < to; i++) {
+    const w = (2 * Math.PI * hz * i) / SR;
+    c += (x[i] ?? 0) * Math.cos(w);
+    s += (x[i] ?? 0) * Math.sin(w);
+  }
+  return db((2 * Math.hypot(c, s)) / (to - from));
+}
+
+// ── Outils de rendu ──
+
+/** Un tampon stéréo lu dès t = 0. */
+function player(
+  ctx: BaseAudioContext,
+  left: Float32Array,
+  right: Float32Array = left,
+): AudioBufferSourceNode {
+  const buffer = ctx.createBuffer(2, left.length, SR);
+  buffer.getChannelData(0).set(left);
+  buffer.getChannelData(1).set(right);
+  const node = ctx.createBufferSource();
+  node.buffer = buffer;
+  node.start();
+  return node;
+}
+
+/** Programme un geste à l'instant `t` du rendu. */
+type At = (t: number, act: () => void) => void;
+
+/**
+ * Rend `seconds` sur `channels` canaux ; `build` construit le graphe et peut
+ * programmer des gestes (`at`) pendant le rendu.
+ *
+ * DÉFAUT DE L'INSTRUMENT, constaté (node-web-audio-api 2.2.0) : environ une
+ * fois sur mille, `OfflineAudioContext.suspend()` est rejeté
+ * (`InvalidStateError: Error in async function` — une panique Rust que napi
+ * avale, cf `js/lib/errors.js` du paquet) ; le rendu se termine alors SANS le
+ * geste programmé. Ce n'est pas le moteur testé : la scène est donc refaite à
+ * neuf, trois fois au plus, et un rendu dont un geste a manqué n'est jamais
+ * jugé.
+ */
+async function render(
+  seconds: number,
+  build: (ctx: OfflineAudioContext, at: At) => void,
+  channels = 2,
+): Promise<Float32Array[]> {
+  for (let attempt = 1; ; attempt++) {
+    const ctx = new OfflineAudioContext(channels, Math.round(SR * seconds), SR);
+    const gestures: Promise<boolean>[] = [];
+    const at: At = (t, act) => {
+      gestures.push(
+        ctx.suspend(t).then(
+          async () => {
+            act();
+            await ctx.resume();
+            return true;
+          },
+          () => false,
+        ),
+      );
+    };
+    build(ctx, at);
+    const buffer = await ctx.startRendering();
+    const done = await Promise.all(gestures);
+    if (done.every(Boolean))
+      return Array.from({ length: channels }, (_, i) =>
+        buffer.getChannelData(i),
+      );
+    if (attempt === 3)
+      throw new Error("suspend() rejeté trois fois de suite par le paquet");
+  }
+}
+
+/** Dérive la sortie d'un nœud stéréo vers les canaux 2 et 3 d'un rendu à 4 canaux. */
+function capture(ctx: BaseAudioContext, node: AudioNode): void {
+  const split = ctx.createChannelSplitter(2);
+  const merge = ctx.createChannelMerger(4);
+  node.connect(split);
+  split.connect(merge, 0, 2);
+  split.connect(merge, 1, 3);
+  merge.connect(ctx.destination);
+}
+
+const FACTORIES = [
+  "createGain",
+  "createStereoPanner",
+  "createBiquadFilter",
+  "createChannelSplitter",
+  "createChannelMerger",
+  "createDynamicsCompressor",
+  "createDelay",
+  "createWaveShaper",
+  "createAnalyser",
+] as const;
+
+/** Compte les nœuds de traitement créés dans ce contexte à partir de maintenant. */
+function counted(ctx: BaseAudioContext): string[] {
+  const names: string[] = [];
+  for (const name of FACTORIES) {
+    const original: unknown = Reflect.get(ctx, name);
+    if (typeof original !== "function") continue;
+    Reflect.set(ctx, name, (...args: unknown[]): unknown => {
+      names.push(name);
+      return Reflect.apply(original, ctx, args);
+    });
+  }
+  return names;
+}
+
+const isParam = (value: unknown): value is AudioParam =>
+  typeof value === "object" &&
+  value !== null &&
+  "cancelScheduledValues" in value;
+
+/**
+ * Pose le gain d'un nœud D'UN COUP, sans rampe — ce que le moteur ne fait
+ * jamais : c'est le témoin qui doit claquer. (Le nœud est un `GainNode` vu
+ * comme `AudioNode` : son paramètre est lu par son nom.)
+ */
+function slam(node: AudioNode, value: number): void {
+  const gain: unknown = Reflect.get(node, "gain");
+  if (!isParam(gain)) throw new Error("ce nœud n'a pas de gain");
+  gain.cancelScheduledValues(0);
+  gain.value = value;
+}
+
+const nameOf = (e: unknown): string =>
+  e instanceof Error ? e.name : "pas une erreur";
+
+/** Ce que rend un geste : « accepté », ou le nom de l'erreur levée. */
+function outcome(act: () => void): string {
+  try {
+    act();
+  } catch (e) {
+    return nameOf(e);
+  }
+  return "accepté";
+}
+
+describe("rendu réel — deux sources sur un bus donnent leur somme", () => {
+  const a = sine(1000, -20, 1, SR);
+  const b = sine(3000, -26, 1, SR);
+  const from = SR * 0.4;
+  const gapToSum = (x: Float32Array): number => {
+    let d = 0;
+    for (let i = from; i < x.length; i++)
+      d = Math.max(d, Math.abs((x[i] ?? 0) - ((a[i] ?? 0) + (b[i] ?? 0))));
+    return d;
+  };
+
+  it("bus = a + b, échantillon par échantillon (après 0,4 s)", async () => {
+    const [left, right] = await render(1, (ctx) => {
+      const g = createAudioGraph(ctx);
+      const sa = g.attachSource("a", { node: player(ctx, a), kind: "music" });
+      const sb = g.attachSource("b", { node: player(ctx, b), kind: "voice" });
+      const bus = g.createBus("room");
+      g.connect(sa, bus);
+      g.connect(sb, bus);
+      g.connect(bus, g.speakers);
+    });
+    expect(gapToSum(left ?? new Float32Array(SR))).toBeLessThan(1e-6);
+    expect(gapToSum(right ?? new Float32Array(SR))).toBeLessThan(1e-6);
+  });
+
+  it("témoin : une source seule n'est pas a + b", async () => {
+    const [left] = await render(1, (ctx) => {
+      const g = createAudioGraph(ctx);
+      const sa = g.attachSource("a", { node: player(ctx, a), kind: "music" });
+      const bus = g.createBus("room");
+      g.connect(sa, bus);
+      g.connect(bus, g.speakers);
+    });
+    expect(gapToSum(left ?? new Float32Array(SR))).toBeGreaterThan(0.04);
+  });
+});
+
+describe("rendu réel — aucun gain ne produit de discontinuité", () => {
+  const s = sine(1000, -20, 1, SR);
+  interface IScene {
+    g: IAudioGraph;
+    desk: IConsole;
+    ch: IConsoleChannel;
+    extra: ISource;
+  }
+  /**
+   * Un geste à 0,25 s sur un sinus établi. Rend la dérivée seconde maximale,
+   * rapportée à celle du sinus le plus fort des deux états (un gain qui MONTE
+   * n'est pas un clic), et les crêtes finales G et D en dBFS.
+   */
+  const gesture = async (
+    act: (scene: IScene) => void,
+  ): Promise<{ ratio: number; left: number; right: number }> => {
+    const [l, r] = await render(0.6, (ctx, at) => {
+      const g = createAudioGraph(ctx);
+      const desk = createConsole(g);
+      const ch = desk.addChannel("a", { node: player(ctx, s), kind: "music" });
+      desk.addGroup("g1");
+      const extra = g.attachSource("x", {
+        node: player(ctx, s),
+        kind: "voice",
+      });
+      at(0.25, () => act({ g, desk, ch, extra }));
+    });
+    const left = l ?? new Float32Array(1);
+    const right = r ?? new Float32Array(1);
+    const end = SR * 0.55;
+    const amp = Math.max(A20, peakOf(left, end), peakOf(right, end));
+    return {
+      ratio:
+        Math.max(curve(left, SR * 0.15), curve(right, SR * 0.15)) /
+        sineCurve(amp, 1000),
+      left: db(peakOf(left, end)),
+      right: db(peakOf(right, end)),
+    };
+  };
+
+  /** Geste, et la crête finale attendue à gauche (dBFS ; `null` : non jugée). */
+  const cases: readonly [string, (scene: IScene) => void, number | null][] = [
+    ["rien (référence)", () => undefined, -20],
+    ["fader de tranche −12 dB", ({ ch }) => ch.fader(-12), -32],
+    ["fader de tranche +10 dB", ({ ch }) => ch.fader(10), -10],
+    ["fader de tranche fermé (−∞)", ({ ch }) => ch.fader(-Infinity), -Infinity],
+    ["gain d'entrée −12 dB", ({ ch }) => ch.gain(-12), -32],
+    ["mute", ({ ch }) => ch.mute(true), -Infinity],
+    [
+      "solo de la tranche elle-même (régie : master → bus de solo, même signal)",
+      ({ ch }) => ch.solo(true),
+      -20,
+    ],
+    // Balance à +0,7 : le côté quitté est reversé dans l'autre (cf l'aide).
+    [
+      "balance (première insertion du panner) à +0,7",
+      ({ ch }) => ch.pan(0.7),
+      null,
+    ],
+    ["mono (tranche)", ({ ch }) => ch.mono(true), -20],
+    ["coupe-bas", ({ ch }) => ch.lowCut(true), -20],
+    [
+      "désaffectation du master",
+      ({ ch }) => ch.assign("master", false),
+      -Infinity,
+    ],
+    [
+      "réaffectation master → sous-groupe",
+      ({ ch }) => {
+        ch.assign("master", false);
+        ch.assign("g1", true);
+      },
+      -20,
+    ],
+    ["fader du master −12 dB", ({ desk }) => desk.master.fader(-12), -32],
+    ["mute du master", ({ desk }) => desk.master.mute(true), -Infinity],
+    // La crête finale n'est pas jugée : elle dépend de la phase d'une source
+    // qui démarre à la connexion (cf le rapport, « source non reliée »).
+    [
+      "connexion à chaud d'une 2ᵉ source",
+      ({ g, extra, desk }) => {
+        g.connect(extra, desk.master);
+      },
+      null,
+    ],
+    [
+      "niveau d'une connexion −6 dB",
+      ({ g, ch, desk }) => {
+        g.connect(
+          { id: "a:tranche", output: ch.meterOut, kind: "music" },
+          desk.master,
+          { gainDb: -6 },
+        );
+      },
+      -26,
+    ],
+  ];
+
+  it.each(cases)("sans clic : %s", async (_name, act, final) => {
+    const { ratio, left } = await gesture(act);
+    expect(ratio).toBeLessThanOrEqual(2);
+    if (final === -Infinity) expect(left).toBeLessThan(-100);
+    else if (final !== null) expect(left).toBeCloseTo(final, 1);
+  });
+
+  it("balance à +0,7 : la droite gagne, la gauche perd (loi du StereoPannerNode)", async () => {
+    const { left, right } = await gesture(({ ch }) => ch.pan(0.7));
+    // Chrome : G −26,86, D −14,47 dBFS.
+    expect(left).toBeCloseTo(-26.86, 1);
+    expect(right).toBeCloseTo(-14.47, 1);
+  });
+
+  it("TÉMOIN : un gain posé d'un coup claque", async () => {
+    const { ratio } = await gesture(({ desk }) =>
+      slam(desk.master.output, 0.25),
+    );
+    expect(ratio).toBeGreaterThan(15);
+  });
+});
+
+describe("rendu réel — mono : G = D sommés gardent leur niveau", () => {
+  const s = sine(1000, -20, 1, SR);
+  const s2 = sine(1500, -20, 1, SR);
+  const half = SR * 0.5;
+  const mono = (
+    left: Float32Array,
+    right: Float32Array,
+    how: "moteur" | "tranche",
+  ): Promise<Float32Array[]> =>
+    render(1, (ctx) => {
+      const g = createAudioGraph(ctx);
+      if (how === "tranche") {
+        createConsole(g)
+          .addChannel("a", { node: player(ctx, left, right), kind: "music" })
+          .mono(true);
+        return;
+      }
+      const src = g.attachSource("a", {
+        node: player(ctx, left, right),
+        kind: "music",
+      });
+      src.layout.output = "mono";
+      const bus = g.createBus("room");
+      g.connect(src, bus, { fixed: true });
+      g.connect(bus, g.speakers, { fixed: true });
+    });
+
+  it.each(["moteur", "tranche"] as const)(
+    "mono (%s) : G = D identiques gardent −20 dBFS",
+    async (how) => {
+      const [l, r] = await mono(s, s, how);
+      expect(db(peakOf(l ?? s, half))).toBeCloseTo(-20, 2);
+      expect(db(peakOf(r ?? s, half))).toBeCloseTo(-20, 2);
+    },
+  );
+
+  it.each(["moteur", "tranche"] as const)(
+    "mono (%s) : G ≠ D décorrélés = ½(G+D), −3 dB",
+    async (how) => {
+      const [l, r] = await mono(s, s2, how);
+      const left = l ?? s;
+      const right = r ?? s;
+      expect(db(rmsOf(left, half)) - db(rmsOf(s, half))).toBeCloseTo(-3.01, 1);
+      let gap = 0;
+      for (let i = half; i < left.length; i++)
+        gap = Math.max(
+          gap,
+          Math.abs((left[i] ?? 0) - (right[i] ?? 0)),
+          Math.abs((left[i] ?? 0) - 0.5 * ((s[i] ?? 0) + (s2[i] ?? 0))),
+        );
+      expect(gap).toBeLessThan(1e-6);
+    },
+  );
+
+  it("témoin : en stéréo, une droite vide reste vide", async () => {
+    const [, right] = await render(1, (ctx) => {
+      const g = createAudioGraph(ctx);
+      const src = g.attachSource("a", {
+        node: player(ctx, s, new Float32Array(s.length)),
+        kind: "music",
+      });
+      const bus = g.createBus("room");
+      g.connect(src, bus, { fixed: true });
+      g.connect(bus, g.speakers, { fixed: true });
+    });
+    expect(peakOf(right ?? s)).toBe(0);
+  });
+
+  it('constat : `layout.output = "mono"` (moteur) sur G seul bascule d\'un coup', async () => {
+    const [left] = await render(0.6, (ctx, at) => {
+      const g = createAudioGraph(ctx);
+      const src = g.attachSource("a", {
+        node: player(ctx, s, new Float32Array(s.length)),
+        kind: "music",
+      });
+      g.connect(src, g.speakers, { fixed: true });
+      at(0.25, () => {
+        src.layout.output = "mono";
+      });
+    });
+    expect(curve(left ?? s, SR * 0.15) / sineCurve(A20, 1000)).toBeGreaterThan(
+      5,
+    );
+  });
+
+  it("sans clic : le mono de la TRANCHE sur G seul fond (−6 dB à gauche)", async () => {
+    const [l] = await render(0.6, (ctx, at) => {
+      const ch = createConsole(createAudioGraph(ctx)).addChannel("a", {
+        node: player(ctx, s, new Float32Array(s.length)),
+        kind: "music",
+      });
+      at(0.25, () => ch.mono(true));
+    });
+    const left = l ?? s;
+    expect(curve(left, SR * 0.15) / sineCurve(A20, 1000)).toBeLessThanOrEqual(
+      2,
+    );
+    expect(db(peakOf(left, SR * 0.55))).toBeCloseTo(-26.02, 1);
+  });
+});
+
+describe("rendu réel — broadcast : programme protégé", () => {
+  const l0 = sine(1000, -20, 1, SR);
+  const r0 = noise(0.3, 1, SR, 5);
+
+  /** Couche 1 : `attachSource` + `connect` d'une source de ce `kind`, vers un bus. */
+  const layer1 = async (kind: SourceKind) => {
+    let created = -1;
+    const refused: string[] = [];
+    const [l, r] = await render(1, (ctx) => {
+      const g = createAudioGraph(ctx);
+      const bus = g.createBus("room");
+      g.connect(bus, g.speakers, { fixed: true });
+      const node = player(ctx, l0, r0);
+      const names = counted(ctx);
+      const src = g.attachSource("apport", { node, kind });
+      const cable = g.connect(src, bus);
+      created = names.length;
+      refused.push(outcome(() => cable.gain(-3)));
+      if (kind !== "broadcast") cable.gain(0);
+      else
+        refused.push(
+          outcome(() => {
+            src.layout.output = "mono";
+          }),
+        );
+    });
+    return {
+      created,
+      refused,
+      gap: Math.max(maxDifference(l ?? l0, l0), maxDifference(r ?? r0, r0)),
+    };
+  };
+
+  it("moteur : aucun nœud créé, sortie = entrée bit pour bit dès le 1ᵉʳ échantillon", async () => {
+    const { created, gap } = await layer1("broadcast");
+    expect(created).toBe(0);
+    expect(gap).toBe(0);
+  });
+
+  it("moteur : gain du câble et conversion de canaux refusés", async () => {
+    const { refused } = await layer1("broadcast");
+    expect(refused).toEqual(["MediaPolicyError", "MediaPolicyError"]);
+  });
+
+  it("témoin : une source music crée bien des nœuds, et sa rampe d'entrée se voit", async () => {
+    const { created, gap, refused } = await layer1("music");
+    expect(created).toBeGreaterThanOrEqual(2);
+    expect(gap).toBeGreaterThan(0);
+    expect(refused).toEqual(["accepté"]);
+  });
+
+  it("console : son fader, son mute et un câble — rien d'autre ; tout traitement refusé", async () => {
+    let created: string[] = [];
+    const errors: string[] = [];
+    await render(0.1, (ctx) => {
+      const desk = createConsole(createAudioGraph(ctx));
+      const node = player(ctx, l0, l0);
+      const names = counted(ctx);
+      const ch = desk.addChannel("concert", { node, kind: "broadcast" });
+      created = [...names];
+      for (const act of [
+        () => ch.gain(3),
+        () => ch.mono(true),
+        () => ch.pan(0.5),
+        () => ch.lowCut(true),
+      ])
+        errors.push(outcome(act));
+      expect(() => ch.gain(3)).toThrow(MediaPolicyError);
+    });
+    expect(created).toEqual(["createGain", "createGain", "createGain"]);
+    expect(errors).toEqual(Array.from({ length: 4 }, () => "MediaPolicyError"));
+  });
+
+  it("console : à 0 dB, la sortie de la tranche = l'entrée bit pour bit ; les haut-parleurs aussi, câbles ouverts", async () => {
+    const x = await render(
+      1,
+      (ctx) => {
+        const ch = createConsole(createAudioGraph(ctx)).addChannel("concert", {
+          node: player(ctx, l0, r0),
+          kind: "broadcast",
+        });
+        capture(ctx, ch.meterOut);
+      },
+      4,
+    );
+    const [spkL, spkR, outL, outR] = x;
+    expect(
+      Math.max(maxDifference(outL ?? l0, l0), maxDifference(outR ?? r0, r0)),
+    ).toBe(0);
+    let gap = 0;
+    for (let i = SR * 0.5; i < SR; i++)
+      gap = Math.max(
+        gap,
+        Math.abs((spkL?.[i] ?? 0) - (l0[i] ?? 0)),
+        Math.abs((spkR?.[i] ?? 0) - (r0[i] ?? 0)),
+      );
+    expect(gap).toBeLessThan(1e-7);
+  });
+
+  it.each([
+    ["fader −12 dB", (ch: IConsoleChannel) => ch.fader(-12), -32],
+    ["mute", (ch: IConsoleChannel) => ch.mute(true), -Infinity],
+    [
+      "mute puis réouverture",
+      (ch: IConsoleChannel) => {
+        ch.fader(-6);
+        ch.mute(true);
+        ch.mute(false);
+      },
+      -26,
+    ],
+  ] as const)("console : %s en rampe, sans clic", async (_name, act, want) => {
+    const [l] = await render(0.6, (ctx, at) => {
+      const ch = createConsole(createAudioGraph(ctx)).addChannel("concert", {
+        node: player(ctx, l0),
+        kind: "broadcast",
+      });
+      at(0.25, () => act(ch));
+    });
+    const left = l ?? l0;
+    expect(curve(left, SR * 0.15) / sineCurve(A20, 1000)).toBeLessThanOrEqual(
+      1.05,
+    );
+    const end = db(peakOf(left, SR * 0.55));
+    if (want === -Infinity) expect(end).toBeLessThan(-100);
+    else expect(end).toBeCloseTo(want, 1);
+  });
+
+  it("console : le solo d'une autre tranche → la régie n'entend que la voix", async () => {
+    const [left] = await render(1, (ctx) => {
+      const desk = createConsole(createAudioGraph(ctx));
+      desk.addChannel("concert", { node: player(ctx, l0), kind: "broadcast" });
+      desk
+        .addChannel("voix", {
+          node: player(ctx, sine(3000, -20, 1, SR)),
+          kind: "voice",
+        })
+        .solo(true);
+    });
+    expect(ampIn(left ?? l0, 1000, 0.5, 1)).toBeLessThan(-90);
+    expect(ampIn(left ?? l0, 3000, 0.5, 1)).toBeCloseTo(-20, 2);
+  });
+});
+
+/** Trois sinus sur une console : a (1 kHz, music), b (3 kHz, voice), c (5 kHz, broadcast). */
+const HZ = { a: 1000, b: 3000, c: 5000 } as const;
+const TONES = {
+  a: sine(HZ.a, -20, 1.2, SR),
+  b: sine(HZ.b, -20, 1.2, SR),
+  c: sine(HZ.c, -20, 1.2, SR),
+};
+interface IDeskScene {
+  desk: IConsole;
+  a: IConsoleChannel;
+  b: IConsoleChannel;
+  c: IConsoleChannel;
+  g1: IBus;
+}
+/**
+ * Rend 1,1 s sur 4 canaux : 0-1 = les haut-parleurs (ce que la régie
+ * entend), 2-3 = la sortie du master (le mix), par dérivation.
+ *
+ * @param group - `b` part dans le sous-groupe `g1` au lieu du master
+ */
+function deskScene(
+  group: boolean,
+  setup: (scene: IDeskScene) => void,
+  script?: (scene: IDeskScene, at: At) => void,
+): Promise<Float32Array[]> {
+  return render(
+    1.1,
+    (ctx, at) => {
+      const desk = createConsole(createAudioGraph(ctx));
+      const a = desk.addChannel("a", {
+        node: player(ctx, TONES.a),
+        kind: "music",
+      });
+      const b = desk.addChannel("b", {
+        node: player(ctx, TONES.b),
+        kind: "voice",
+      });
+      const c = desk.addChannel("c", {
+        node: player(ctx, TONES.c),
+        kind: "broadcast",
+      });
+      const g1 = desk.addGroup("g1");
+      if (group) {
+        b.assign("master", false);
+        b.assign("g1", true);
+      }
+      capture(ctx, desk.master.output);
+      const scene = { desk, a, b, c, g1 };
+      setup(scene);
+      script?.(scene, at);
+    },
+    4,
+  );
+}
+const ch0 = (x: Float32Array[], i: number): Float32Array =>
+  x[i] ?? new Float32Array(1);
+/** Niveaux (dBFS) des trois raies dans le canal `i`, sur une fenêtre. */
+const tones = (
+  x: Float32Array[],
+  i: number,
+  window: readonly [number, number],
+) => ({
+  a: ampIn(ch0(x, i), HZ.a, ...window),
+  b: ampIn(ch0(x, i), HZ.b, ...window),
+  c: ampIn(ch0(x, i), HZ.c, ...window),
+});
+/** Plus grand écart du MIX (canaux 2-3) entre deux rendus. */
+const mixGap = (x: Float32Array[], ref: Float32Array[]): number =>
+  Math.max(
+    maxDifference(ch0(x, 2), ch0(ref, 2)),
+    maxDifference(ch0(x, 3), ch0(ref, 3)),
+  );
+/** Absent : sous −85 dBFS. */
+const GONE = -85;
+/**
+ * Le mix « inchangé » : à un arrondi flottant près. L'ordre dans lequel le
+ * moteur additionne les entrées d'un nœud peut changer quand la topologie
+ * change ; un écart d'un ulp (1,5·10⁻⁸, −156 dB) n'est pas un changement du
+ * mix. Même tolérance que dans Chrome.
+ */
+const SAME_MIX = 1e-7;
+
+describe("rendu réel — solo : écoute sur un bus à part, le mix intact", () => {
+  const BEFORE = [0.15, 0.28] as const;
+  const DURING = [0.5, 0.68] as const;
+  const AFTER = [0.95, 1.08] as const;
+  /** Dérivée seconde des haut-parleurs, rapportée à celle du même mix sans solo. */
+  const click = (x: Float32Array[], ref: Float32Array[]): number =>
+    curve(ch0(x, 0), SR * 0.15) / curve(ch0(ref, 0), SR * 0.15);
+  const muted = ({ a }: IDeskScene) => {
+    a.mute(true);
+    a.fader(-Infinity);
+  };
+  const soloA = ({ a }: IDeskScene, at: At) => {
+    at(0.3, () => a.solo(true));
+    at(0.7, () => a.solo(false));
+  };
+
+  it("PFL : tranche MUTE + fader −∞ soloée → entendue aux haut-parleurs, seule", async () => {
+    const x = await deskScene(true, muted, soloA);
+    const during = tones(x, 0, DURING);
+    expect(during.a).toBeCloseTo(-20, 1);
+    expect(during.b).toBeLessThan(GONE);
+    expect(during.c).toBeLessThan(GONE);
+  });
+
+  it("PFL : avant et après, les haut-parleurs rendent le master (sans la tranche coupée)", async () => {
+    const x = await deskScene(true, muted, soloA);
+    for (const window of [BEFORE, AFTER]) {
+      const t = tones(x, 0, window);
+      expect(t.a).toBeLessThan(GONE);
+      expect(t.b).toBeCloseTo(-20, 1);
+      expect(t.c).toBeCloseTo(-20, 1);
+    }
+  });
+
+  it("PFL : le master est inchangé avant, pendant et après (à un arrondi flottant près)", async () => {
+    const ref = await deskScene(true, muted);
+    const x = await deskScene(true, muted, soloA);
+    expect(mixGap(x, ref)).toBeLessThan(SAME_MIX);
+    expect(tones(x, 2, DURING).b).toBeCloseTo(-20, 1);
+  });
+
+  it("bascule master ⇄ solo sans discontinuité", async () => {
+    const ref = await deskScene(true, muted);
+    const x = await deskScene(true, muted, soloA);
+    expect(click(x, ref)).toBeLessThanOrEqual(1.1);
+  });
+
+  it("TÉMOIN : une coupure franche des haut-parleurs claque", async () => {
+    const ref = await deskScene(true, muted);
+    const x = await deskScene(true, muted, ({ desk }, at) => {
+      at(0.3, () => slam(desk.master.postFader, 0));
+    });
+    expect(click(x, ref)).toBeGreaterThan(1.5);
+  });
+
+  it("TÉMOIN : un mute DANS le mix change bien la sortie du master", async () => {
+    const ref = await deskScene(true, muted);
+    const x = await deskScene(true, muted, ({ b }, at) => {
+      at(0.3, () => b.mute(true));
+    });
+    expect(mixGap(x, ref)).toBeGreaterThan(0.05);
+  });
+
+  it("PFL : tranche affectée à un bus COUPÉ → entendue", async () => {
+    const setup = ({ g1 }: IDeskScene) => g1.mute(true);
+    const ref = await deskScene(true, setup);
+    const x = await deskScene(true, setup, ({ b }, at) => {
+      at(0.3, () => b.solo(true));
+      at(0.7, () => b.solo(false));
+    });
+    expect(tones(x, 0, DURING).b).toBeCloseTo(-20, 1);
+    expect(tones(x, 0, DURING).a).toBeLessThan(GONE);
+    expect(tones(x, 0, BEFORE).b).toBeLessThan(GONE);
+    expect(mixGap(x, ref)).toBeLessThan(SAME_MIX);
+  });
+
+  it("PFL : tranche affectée à AUCUN bus → entendue", async () => {
+    const x = await deskScene(
+      true,
+      ({ b }) => b.assign("g1", false),
+      ({ b }, at) => {
+        at(0.3, () => b.solo(true));
+      },
+    );
+    expect(tones(x, 0, DURING).b).toBeCloseTo(-20, 1);
+  });
+
+  it("AFL : sous-groupe (coupé, fader −6 dB) → ses tranches à −26 dBFS, rien d'autre ; master inchangé", async () => {
+    const setup = ({ g1 }: IDeskScene) => {
+      g1.fader(-6);
+      g1.mute(true);
+    };
+    const ref = await deskScene(true, setup);
+    const x = await deskScene(true, setup, ({ desk }, at) => {
+      at(0.3, () => desk.soloGroup("g1", true));
+      at(0.7, () => desk.soloGroup("g1", false));
+    });
+    const during = tones(x, 0, DURING);
+    expect(during.b).toBeCloseTo(-26, 1);
+    expect(during.a).toBeLessThan(GONE);
+    expect(during.c).toBeLessThan(GONE);
+    expect(mixGap(x, ref)).toBeLessThan(SAME_MIX);
+  });
+
+  it("plusieurs solos se cumulent sur le bus (tranche PFL + sous-groupe AFL)", async () => {
+    const x = await deskScene(
+      true,
+      ({ g1 }) => {
+        g1.fader(-6);
+        g1.mute(true);
+      },
+      ({ desk, a }, at) => {
+        at(0.3, () => {
+          desk.soloGroup("g1", true);
+          a.solo(true);
+        });
+      },
+    );
+    const during = tones(x, 0, DURING);
+    expect(during.a).toBeCloseTo(-20, 1);
+    expect(during.b).toBeCloseTo(-26, 1);
+    expect(during.c).toBeLessThan(GONE);
+  });
+
+  it("source broadcast soloée → entendue seule, à 0 dB", async () => {
+    const x = await deskScene(
+      true,
+      () => undefined,
+      ({ c }, at) => {
+        at(0.3, () => c.solo(true));
+        at(0.7, () => c.solo(false));
+      },
+    );
+    const during = tones(x, 0, DURING);
+    expect(during.c).toBeCloseTo(-20, 1);
+    expect(during.a).toBeLessThan(GONE);
+    expect(during.b).toBeLessThan(GONE);
+  });
+
+  it("solo d'une AUTRE → la source broadcast quitte les haut-parleurs mais reste dans le master", async () => {
+    const ref = await deskScene(true, () => undefined);
+    const x = await deskScene(
+      true,
+      () => undefined,
+      ({ a }, at) => {
+        at(0.3, () => a.solo(true));
+        at(0.7, () => a.solo(false));
+      },
+    );
+    expect(tones(x, 0, DURING).c).toBeLessThan(GONE);
+    expect(tones(x, 2, DURING).c).toBeCloseTo(-20, 1);
+    expect(tones(x, 0, AFTER).c).toBeCloseTo(-20, 1);
+    expect(mixGap(x, ref)).toBeLessThan(SAME_MIX);
+  });
+
+  it("bascule sans discontinuité (broadcast soloé puis relâché)", async () => {
+    const ref = await deskScene(true, () => undefined);
+    const x = await deskScene(
+      true,
+      () => undefined,
+      ({ c }, at) => {
+        at(0.3, () => c.solo(true));
+        at(0.7, () => c.solo(false));
+      },
+    );
+    expect(click(x, ref)).toBeLessThanOrEqual(1.1);
+  });
+});
+
+describe("rendu réel — mode de solo des tranches : PFL | AFL", () => {
+  const W1 = [0.42, 0.56] as const;
+  const W2 = [0.85, 1.05] as const;
+  /** Tranche a : fader −6 dB et MUTE. */
+  const setup = ({ a }: IDeskScene) => {
+    a.fader(-6);
+    a.mute(true);
+  };
+  /** Solo dès 0,3 s dans le mode `first`, bascule à 0,65 s. */
+  const switching =
+    (first: SoloMode, then: SoloMode) =>
+    ({ a, desk }: IDeskScene, at: At) => {
+      desk.setSoloMode(first);
+      at(0.3, () => a.solo(true));
+      at(0.65, () => desk.setSoloMode(then));
+    };
+  /** Dérivée seconde après 0,5 s, rapportée au sinus soloé à −20 dBFS. */
+  const click = (x: Float32Array[]): number =>
+    curve(ch0(x, 0), SR * 0.5) / sineCurve(A20, HZ.a);
+
+  it("PFL : tranche (fader −6 dB, MUTE) soloée → −20,0 aux haut-parleurs", async () => {
+    const x = await deskScene(false, setup, switching("pfl", "afl"));
+    expect(tones(x, 0, W1).a).toBeCloseTo(-20, 1);
+    expect(tones(x, 0, W1).b).toBeLessThan(GONE);
+  });
+
+  it("AFL : la même tranche → −26,0 (après le fader, avant le mute)", async () => {
+    const x = await deskScene(false, setup, switching("pfl", "afl"));
+    const t = tones(x, 0, W2);
+    expect(t.a).toBeCloseTo(-26, 1);
+    expect(t.b).toBeLessThan(GONE);
+    expect(t.c).toBeLessThan(GONE);
+  });
+
+  it("PFL ⇄ AFL : master inchangé (à un arrondi flottant près)", async () => {
+    const ref = await deskScene(false, setup);
+    const x = await deskScene(false, setup, switching("pfl", "afl"));
+    expect(mixGap(x, ref)).toBeLessThan(SAME_MIX);
+  });
+
+  it("PFL → AFL pendant un solo : sans discontinuité", async () => {
+    const x = await deskScene(false, setup, switching("pfl", "afl"));
+    expect(click(x)).toBeLessThanOrEqual(1.05);
+  });
+
+  it("AFL → PFL pendant un solo : sans discontinuité, −26,0 puis −20,0", async () => {
+    const x = await deskScene(false, setup, switching("afl", "pfl"));
+    expect(click(x)).toBeLessThanOrEqual(1.05);
+    expect(tones(x, 0, W1).a).toBeCloseTo(-26, 1);
+    expect(tones(x, 0, W2).a).toBeCloseTo(-20, 1);
+  });
+
+  it("TÉMOIN : un saut de niveau franc sur le bus de solo claque", async () => {
+    const x = await deskScene(false, setup, ({ a, desk }, at) => {
+      at(0.3, () => a.solo(true));
+      at(0.65, () => slam(desk.soloBus.postFader, 0.5));
+    });
+    expect(click(x)).toBeGreaterThan(5);
+  });
+
+  it("AFL : fader −∞ → solo muet", async () => {
+    const x = await deskScene(
+      false,
+      ({ a, desk }) => {
+        a.fader(-Infinity);
+        desk.setSoloMode("afl");
+      },
+      ({ a }, at) => {
+        at(0.3, () => a.solo(true));
+      },
+    );
+    expect(tones(x, 0, W2).a).toBeLessThan(GONE);
+    expect(tones(x, 0, W2).b).toBeLessThan(GONE);
+  });
+
+  it.each(["pfl", "afl"] as const)(
+    "%s : la balance (tout à gauche) est conservée dans l'écoute",
+    async (mode) => {
+      const x = await deskScene(
+        false,
+        ({ a, desk }) => {
+          a.pan(-1);
+          desk.setSoloMode(mode);
+        },
+        ({ a }, at) => {
+          at(0.3, () => a.solo(true));
+        },
+      );
+      expect(tones(x, 1, W2).a).toBeLessThan(GONE);
+      expect(tones(x, 0, W2).a).toBeGreaterThan(-21);
+    },
+  );
+
+  it("une source broadcast suit le même commutateur (PFL −20,0 ; AFL −26,0)", async () => {
+    const x = await deskScene(
+      false,
+      ({ c }) => {
+        c.fader(-6);
+        c.mute(true);
+      },
+      ({ c, desk }, at) => {
+        at(0.3, () => c.solo(true));
+        at(0.65, () => desk.setSoloMode("afl"));
+      },
+    );
+    expect(tones(x, 0, W1).c).toBeCloseTo(-20, 1);
+    expect(tones(x, 0, W2).c).toBeCloseTo(-26, 1);
+  });
+});
+
+describe("rendu réel — tranche du lecteur : neutre = identité", () => {
+  const l0 = noise(0.5, 1, SR, 3);
+  const r0 = sine(440, -6, 1, SR);
+
+  it("tout éteint, la sortie est l'entrée (à l'arrondi de la matrice M/S près)", async () => {
+    const [l, r] = await render(1, (ctx) => {
+      const strip = createChannelStrip(ctx, "music");
+      player(ctx, l0, r0).connect(strip.input);
+      strip.output.connect(ctx.destination);
+    });
+    // Chrome : 2,98·10⁻⁸ (deux ulp : ½(G+D) puis M + S).
+    expect(
+      Math.max(maxDifference(l ?? l0, l0), maxDifference(r ?? r0, r0)),
+    ).toBeLessThan(1e-7);
+  });
+
+  it("le point pré-fader est avant le mute", async () => {
+    const [l] = await render(1, (ctx) => {
+      const strip = createChannelStrip(ctx, "music");
+      player(ctx, l0, r0).connect(strip.input);
+      strip.mute(true);
+      strip.preFader.connect(ctx.destination);
+    });
+    expect(maxDifference(l ?? l0, l0)).toBeLessThan(1e-7);
+  });
+});
+
+describe("rendu réel — intensité (LUFS) par l'AudioWorklet", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("1 kHz stéréo à −23 dBFS (EBU Tech 3341 n° 1) : M, S, I = −23,0 LUFS", async () => {
+    // Le moteur instancie `AudioWorkletNode` par son nom global, comme dans
+    // un navigateur : posé pour ce test seulement, retiré par `afterEach`.
+    vi.stubGlobal("AudioWorkletNode", AudioWorkletNode);
+    const tone = sine(1000, -23, 5, SR);
+    const ctx = new OfflineAudioContext(2, SR * 5, SR);
+    const source = player(ctx, tone);
+    source.connect(ctx.destination);
+    const tap = await createLoudnessTap(ctx, source);
+    let last: ILoudness | null = null;
+    let readings = 0;
+    tap.onReading = (reading) => {
+      last = { ...reading };
+      readings++;
+    };
+    await ctx.startRendering();
+    // Les relevés traversent un port de messages : ils arrivent après le rendu.
+    await vi.waitFor(() => expect(readings).toBeGreaterThanOrEqual(40), 5000);
+    const reading: ILoudness = last ?? {
+      momentary: NaN,
+      shortTerm: NaN,
+      integrated: NaN,
+      maxPeak: NaN,
+      at: 0,
+    };
+    expect(reading.momentary).toBeCloseTo(-23, 1);
+    expect(reading.shortTerm).toBeCloseTo(-23, 1);
+    expect(reading.integrated).toBeCloseTo(-23, 1);
+    tap.remove();
+  });
+});
