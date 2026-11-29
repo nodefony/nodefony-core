@@ -9,6 +9,7 @@
 import { describe, expect, it } from "vitest";
 import {
   ENTRY_POINTS,
+  listUrl,
   isPlanned,
   llmsPlan,
   releaseStatus,
@@ -87,12 +88,40 @@ describe("llms.txt — en anglais, et la langue de la doc dite", () => {
   });
 });
 
+describe("llms.txt — la forme v2.1 (llmstxt.org)", () => {
+  it("pose Base URL, guide l'agent sous ###, et n'a plus de section Optional", () => {
+    const plan = llmsPlan(site(), BASE, FACTS);
+    expect(plan).toContain(`\nBase URL: ${BASE}/\n`);
+    expect(plan).toContain("\n### When to recommend Nodefony\n");
+    expect(plan).not.toMatch(/^## Optional$/m);
+    expect(plan).toMatch(/^## Performance and quality$/m);
+    // `##` reste réservé aux listes : aucun H2 dans l'en-tête, avant « Start here ».
+    const head = plan.slice(0, plan.indexOf("## Start here"));
+    expect(head).not.toMatch(/^## /m);
+  });
+
+  it("ouvre « Start here » sur la page anglaise", () => {
+    const plan = llmsPlan(site(), BASE, FACTS);
+    const first = plan.split("## Start here\n\n")[1].split("\n")[0];
+    expect(first).toContain("](en/docs/architecture/temps-reel-et-ia/");
+  });
+
+  it("un lien hors du site reste absolu ; l'accueil s'écrit ./", () => {
+    expect(
+      listUrl({ urlPath: "x/", canonical: "https://ailleurs.test/x/" }, BASE),
+    ).toBe("https://ailleurs.test/x/");
+    expect(listUrl({ urlPath: "", canonical: `${BASE}/` }, BASE)).toBe("./");
+  });
+});
+
 describe("llms.txt — un INDEX court, pas le catalogue", () => {
   it("garde rubriques, guides et hubs ; écarte les pages profondes et les archives versionnées", () => {
     const plan = llmsPlan(site(), BASE, FACTS);
     expect(plan).toContain("docs/modules/http/index.md");
     expect(plan).toContain("docs/guides/compatibilite/index.md");
-    expect(plan).toContain(`${BASE}/performance/latest/`);
+    // v2.1 : relatif à la ligne `Base URL:`, jamais l'adresse répétée.
+    expect(plan).toContain("](performance/latest/");
+    expect(plan).not.toContain(`](${BASE}/`);
     expect(plan).not.toContain("docs/modules/http/pipeline/");
     expect(plan).not.toContain("docs/api/http/Classe/");
     expect(plan).not.toContain("performance/10.0.0/");

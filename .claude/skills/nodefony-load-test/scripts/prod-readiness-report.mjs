@@ -1266,6 +1266,8 @@ function seoOf(slug) {
     head: seo.seoHead({
       image: seo.siteImage(SITE_URL),
       noindex: process.argv.includes("--noindex"),
+      // Le plan qui couvre la page (llms.txt v2) : un seul, à la racine du site.
+      describedBy: `${SITE_URL}/llms.txt`,
       title,
       description,
       url,

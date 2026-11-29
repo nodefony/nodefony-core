@@ -1535,6 +1535,8 @@ function renderPage(d, published, index, publishedPaths) {
         lang,
         alternates: d.alternates ?? [],
         noindex: IS_NEXT,
+        // Le plan qui couvre la page (llms.txt v2) : un seul, à la racine du site.
+        describedBy: `${SITE_URL}/llms.txt`,
         jsonLd: [
           techArticle({
             title: d.title,
@@ -1561,6 +1563,7 @@ function renderPage(d, published, index, publishedPaths) {
       // HTML, en un seul appel, au bon grain. C'est ce qui remplace un
       // `llms-full.txt` de trois mégaoctets — qu'un lecteur tronquerait par le
       // haut, lisant un tiers arbitraire du corpus en croyant l'avoir lu entier.
+      // La norme dit de même (llms.txt v2 : lire le plan, puis suivre les liens).
       `<link rel="alternate" type="text/markdown" href="index.md">`,
     subtitle: badges ? `<span class="badges">${badges}</span>` : "",
     sections: [nextBanner(rel(d.url, "/")), html],

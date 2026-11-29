@@ -80,6 +80,8 @@ export function readSeoHead(html) {
   let canonical = null;
   let canonicalCount = 0;
   let robots = null;
+  /** le `llms.txt` qui couvre la page (`rel="describedby"`) */
+  let describedBy = null;
   /** hreflang → adresse, x-default compris */
   const hreflang = new Map();
   for (const tag of head.match(/<(?:meta|link)\s[^>]*>/gi) ?? []) {
@@ -88,7 +90,9 @@ export function readSeoHead(html) {
       if (a.get("rel") === "canonical") {
         canonicalCount++;
         canonical = decode(a.get("href") ?? "");
-      } else if (a.get("rel") === "alternate" && a.has("hreflang"))
+      } else if (a.get("rel") === "describedby")
+        describedBy = decode(a.get("href") ?? "");
+      else if (a.get("rel") === "alternate" && a.has("hreflang"))
         hreflang.set(a.get("hreflang"), decode(a.get("href") ?? ""));
       continue;
     }
@@ -119,6 +123,7 @@ export function readSeoHead(html) {
     description: meta.get("description") ?? "",
     canonical: canonical ?? "",
     robots,
+    describedBy,
     meta,
     jsonLd,
     hreflang,
@@ -167,6 +172,19 @@ export function pageDefects(head) {
   const ogUrl = head.meta.get("og:url");
   if (ogUrl && head.canonical && ogUrl !== head.canonical)
     out.push(`og:url (${ogUrl}) ≠ canonique (${head.canonical})`);
+  // Une page INDEXABLE dit quel plan la couvre (llms.txt v2, `rel="describedby"`),
+  // et ne s'interdit pas d'extrait : sans extrait, elle n'est éligible à aucune
+  // fonction d'IA de la recherche (Google, « AI features and your website »).
+  if (!isNoindex(head)) {
+    if (!head.describedBy)
+      out.push('sans rel="describedby" vers le llms.txt qui couvre la page');
+    else if (!head.describedBy.startsWith("https://"))
+      out.push(`rel="describedby" non absolu : ${head.describedBy}`);
+    if (/\bnosnippet\b|max-snippet:\s*0\b/i.test(head.robots ?? ""))
+      out.push(
+        "extrait interdit (nosnippet, max-snippet:0) : la page ne peut pas être citée par les fonctions d'IA de la recherche",
+      );
+  }
   if (head.jsonLd.length === 0) out.push("sans données structurées (ld+json)");
   for (const raw of head.jsonLd) {
     let data;
