@@ -141,5 +141,5 @@ Le plan pour les moteurs au format sitemap 0.9 — fonctions PURES, éprouvées 
 Les pages TRADUITES du site : qui traduit quoi, et la traduction est-elle à jour de sa source ?
 
 - **Usage** : `import { translationGroups, staleTranslations, sourceFingerprint } from "./lib/translations.mjs"`
-- **Appelé par** : `site/build-docs-site.mjs`
+- **Appelé par** : `site/build-docs-site.mjs` · `.claude/skills/nodefony-documentation/scripts/doc-lint.mjs`
 - **Testé par** : `site/translations.test.mjs`

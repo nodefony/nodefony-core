@@ -56,7 +56,10 @@ const QS = path.join(
 // Section « Démarrage rapide » : du titre H2 (icône canonique tolérée) au H2 suivant.
 // Découpe en deux temps — un lookahead `$` en mode `m` matcherait la fin de la LIGNE
 // du titre et renverrait une section vide.
-const QUICKSTART_TITLE = /^##\s+(?:\S+\s+)?D[ée]marrage rapide[^\n]*\n/im;
+// Une traduction anglaise (`translationOf`, `lang: en`) titre la même section « Quick start » :
+// ses exemples sont recompilés comme ceux de sa source, une traduction ne doit pas casser le code.
+const QUICKSTART_TITLE =
+  /^##\s+(?:\S+\s+)?(?:D[ée]marrage rapide|Quick start)[^\n]*\n/im;
 const NEXT_H2 = /^##\s/m;
 const quickstartOf = (src) => {
   const t = src.match(QUICKSTART_TITLE);

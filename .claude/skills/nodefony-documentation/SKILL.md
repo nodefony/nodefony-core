@@ -92,7 +92,12 @@ sur la résolution des liens, exactement le défaut que ces briques existent pou
   `build-docs-site.mjs`, et il contrôle que le plan et l'index de recherche décrivent le même
   corpus. Il tourne APRÈS les trois rendus dans `pages.yml`. Pas de `llms-full.txt` : concaténer
   le corpus ferait 3 Mo, qu'un lecteur tronque par le haut — il lirait un tiers arbitraire en
-  croyant avoir tout lu. Le bon grain est la page.
+  croyant avoir tout lu. Le bon grain est la page, et c'est ce que dit la norme : sa v2
+  (llmstxt.org) a retiré l'expansion en contexte ; l'agent lit `llms.txt` puis suit les liens.
+  Le résumé ciblé pour les agents est une PAGE traduite en anglais, en tête du plan
+  (`ENTRY_POINTS`). ⚠️ Google Search n'emploie PAS `llms.txt` (guide « Optimizing for
+  generative AI search ») : il sert les agents de code ; pour Google, c'est la page HTML
+  indexable, son `hreflang` et ses données structurées qui comptent.
 
 ## Briques front — API exacte
 
@@ -323,7 +328,7 @@ le module évolue. Ce qui compte pour qui écrit de la doc ou touche au site :
 <!-- prettier-ignore -->
 | Script | Rôle |
 | --- | --- |
-| `scripts/doc-lint.mjs <page.md>` | **Definition of Done bloquante** (frontmatter, sections, ≥3 ancres, compteur tests, liens vivants, 0 HTML brut). **5 régimes** selon la nature de la page — brique · hub `index.md` · glossaire `lexique.md` · index de dossier `README.md` · ADR `NNNN-*.md` (cf standard §8bis-\*) |
+| `scripts/doc-lint.mjs <page.md>` | **Definition of Done bloquante** (frontmatter, sections, ≥3 ancres, compteur tests, liens vivants, 0 HTML brut). **6 régimes** selon la nature de la page — brique · hub `index.md` · glossaire `lexique.md` · index de dossier `README.md` · ADR `NNNN-*.md` (cf standard §8bis-\*) · traduction (`translationOf` : jugée sur la FORME de sa source et son empreinte, jamais sur des titres français) |
 | `scripts/anchor-check.mjs <page.md>` | **Exactitude des ancres CODE** : résout chaque `fichier:ligne` contre le code réel, et chaque `<fichier>#<Symbole>` contre l'AST du fichier (`lib/code-declarations.mjs`) ; exit 1 sur SUSPECT, LINE_OUT, FILE_NOT_FOUND ou SYMBOL_NOT_FOUND (gate CI) — l'INDÉCIS ne bloque pas |
 | `scripts/anchor-migrate.mjs <pages\|dossiers>` | **Convertit `fichier:ligne` en `<fichier>.ts#<Symbole>`** : lit `anchor-check --json` (une seule détection), cherche dans l'AST du fichier visé (`lib/code-declarations.mjs`) la déclaration qui ENGLOBE la ligne, ou le symbole cité devant l'ancre s'il est déclaré ailleurs ; sinon le fichier seul. Une ancre courte sans fichier est retirée avec son séparateur (`--keep-orphans` : laissée). `--history <f.json>` résout chaque ancre dans le code de SA date (révisions qui encadrent la version de la page qui la porte) et LAISSE celle dont les révisions divergent ou dont le symbole a disparu — sans lui, une ligne qui a glissé depuis l'écriture est convertie vers la déclaration d'AUJOURD'HUI. Sans `--apply` : bilan seul. ⚠️ Un dossier ignoré par git (`tmp/`) rend 0 ancre : passer les fichiers. Autotest : `anchor-migrate.selftest.mjs`. |
 | `scripts/anchor-inpage.mjs <page.md>` | **Ancres INTERNES** : chaque `](#section)` mène-t-il à un titre de la page ? (sommaires morts) |
@@ -332,6 +337,7 @@ le module évolue. Ce qui compte pour qui écrit de la doc ou touche au site :
 | `scripts/mermaid-check.mjs` | **Syntaxe des schémas, corpus ENTIER** : parse chaque bloc mermaid avec le mermaid que résout Studio (Chrome sans interface). Le site rend sans mermaid — une syntaxe refusée n'y casse rien et ne se voit que dans Studio (vécu : `-->\|@services\|`, un `@` en tête d'étiquette lu comme identifiant d'arête). Exit 1 au premier refus, chaque page nommée |
 | `scripts/examples.mjs` (via `doc-lint`) | **Garde des exemples d'une page PUBLIÉE** : refuse `process.env` dans un bloc de code (la variable se déclare dans `env.ts`, se lit `ctx.env.X`, ou `import { env } from "../../env"` hors config) et une base sous `nodefony/databases/` (le framework range sous `var/databases/`). La prose et les commentaires ne sont pas jugés. Exception DITE, avec sa raison : `<!-- doc-lint: process-env — raison -->` sur la ligne avant la fence. Éprouvée par `scripts/examples.selftest.mjs` |
 | `scripts/figures.mjs` (via `doc-lint`) | **Lisibilité des figures** : refuse une courbe sans couleur ni taille déclarées, avertit d'un schéma vertical de plus de 4 rangs. Éprouvé par `figures.selftest.mjs` |
+| `scripts/translation-parity.mjs` (via `doc-lint`) | **Parité d'une traduction** : mêmes sections de niveau 2, mêmes blocs de code dans le même ordre et du même langage, mêmes ancres `<fichier>#<Symbole>` que sa source — ce qui ne se traduit pas. Le texte, lui, est tenu par l'empreinte `sourceHash` (`scripts/site/lib/translations.mjs#sourceFingerprint`, seul calcul du dépôt). Éprouvée par `translation-parity.selftest.mjs` |
 | `scripts/doc-lint.mjs --instructions <racines>` | **Dérive des fichiers d'INSTRUCTIONS** (`CLAUDE.md`, `MEMORY.md`) : un identifiant FRANÇAIS qu'ils citent et que le code ne porte plus a forcément été renommé — la page ne l'a pas suivi. Dictionnaire emprunté à `check:lang` (jamais une copie). Ne mord PAS sur un symbole anglais absent : mesuré, 49 sur 55 étaient des retraits énoncés, des travaux futurs ou des noms empruntés |
 | `scripts/symboles.selftest.mjs` | Éprouve ce contrôle : il doit attraper un identifiant français disparu ET se taire sur un retrait annoncé. Lancé par la forge avec le gate |
 | `scripts/gen-counters.mjs [topic]` | Compteurs de tests **comptés réellement** depuis `scripts/test-map.json` (JAMAIS de photo figée) |

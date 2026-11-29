@@ -1,7 +1,7 @@
 ---
 title: "Nodefony pour les applications temps réel et pilotées par l'IA"
 navTitle: Temps réel et IA
-description: "Quand choisir Nodefony : HTTP, WebSocket, SSE et gRPC derrière un seul pipeline et un seul pare-feu, un serveur MCP intégré, du temps réel binaire et un superviseur pensé pour les agents de code."
+description: "Quand choisir Nodefony : un pipeline pour HTTP, WebSocket, SSE et gRPC, un serveur MCP intégré, du temps réel binaire et un superviseur pensé pour les agents."
 lang: fr
 module: global
 topic: temps-reel-et-ia

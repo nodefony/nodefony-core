@@ -5,7 +5,7 @@ lang: fr
 audience: [developer]
 topic: skills
 status: stable
-updated: 2026-11-12
+updated: 2026-11-29
 generated: .claude/skills/nodefony-skill/scripts/skills-doc.mjs
 source: ".claude/skills/nodefony-documentation/SKILL.md"
 ---
@@ -28,12 +28,12 @@ source: ".claude/skills/nodefony-documentation/SKILL.md"
 | --- | --- |
 | Version | `3.2.0` |
 | Famille | Développer le framework |
-| Corps | 486 lignes |
-| Coût d'activation | ~9 119 tokens (le corps est chargé à l'invocation) |
+| Corps | 492 lignes |
+| Coût d'activation | ~9 369 tokens (le corps est chargé à l'invocation) |
 | Description | 877 / 1024 caractères |
 | Déclencheurs | 18 |
 | Ressources `references/` | 2 page(s) |
-| Scripts | 20 |
+| Scripts | 22 |
 | Conformité | ✅ conforme au standard |
 
 ## Ce qu'il fait
@@ -105,6 +105,8 @@ script, donc toujours à jour après régénération.
 | `scripts/render-figures.mjs` | Rend les figures mermaid d'une page COMME LE LECTEUR LES VOIT, dans les deux moteurs, et les dépose en images — pour les REGARDER avant de dire « fait ». | `--console-seulement` `--only` `--show-toplevel` | — |
 | `scripts/symboles.mjs` | Dérive des SYMBOLES cités par les fichiers d'instructions (`CLAUDE.md`, `MEMORY.md`) après un renommage du français vers l'anglais. | — | — |
 | `scripts/symboles.selftest.mjs` | Éprouve le contrôle de dérive des symboles : il doit ATTRAPER un symbole que le code ne porte plus, et ne PAS crier sur ce qui est vivant, externe ou hors grammaire. Un gate qu'on n'a jamais vu échouer n'est pas un gate. | — | — |
+| `scripts/translation-parity.mjs` | Parité d'une TRADUCTION avec sa page source — la règle que `doc-lint` applique à toute page qui déclare `translationOf`. | — | — |
+| `scripts/translation-parity.selftest.mjs` | Auto-contrôle de la parité d'une traduction (`translation-parity.mjs`). | — | — |
 | `lib/code-declarations.mjs` | Déclarations NOMMÉES d'un fichier source, avec leur plage de lignes — la seule source qui résout une ancre de doc par symbole (`<fichier>.ts#<Symbole>`, `<fichier>.ts#<Classe.membre>`). | — | — |
 | `lib/slug-heading.mjs` | Slug d'un titre de page — la SEULE implémentation côté Node. | — | — |
 
@@ -123,6 +125,8 @@ Usage : node gen-counters.mjs [topic...]   (sans args : tous les topics)
 node .claude/skills/nodefony-documentation/scripts/mermaid-check.mjs
 Usage : node render-figures.mjs <page.md> [--console-seulement]
 `@usage` node .claude/skills/nodefony-documentation/scripts/symboles.selftest.mjs
+import { translationParityDefects } from "./translation-parity.mjs"
+node .claude/skills/nodefony-documentation/scripts/translation-parity.selftest.mjs
 ```
 
 **Toutes les variables lues par ce skill** : `NF_AUTRE` · `NF_HOOK` · `NF_JWT_KEYSET` · `NF_X` · `PG_URL`
@@ -134,6 +138,13 @@ Usage : node render-figures.mjs <page.md> [--console-seulement]
 
 ```bash
 node .claude/skills/nodefony-documentation/scripts/mermaid-check.mjs
+```
+
+#### `scripts/translation-parity.mjs`
+
+
+```bash
+import { translationParityDefects } from "./translation-parity.mjs"
 ```
 
 ## Conformité au standard Agent Skills
@@ -155,7 +166,7 @@ node .claude/skills/nodefony-documentation/scripts/mermaid-check.mjs
 | aucun renvoi vers un skill inexistant | projet | ✅ |  | Nodefony : un renvoi vers un skill fusionné/retiré envoie dans le vide |
 | aucun renvoi vers une ressource inexistante | projet | ✅ |  | Nodefony : un renvoi `references/x.md` vers un fichier absent envoie l'agent dans le vide |
 | aucun numéro de ticket dans la prose | projet | ✅ |  | Nodefony : un numéro d'issue est un pointeur MORT dans un skill — la règle s'y écrit intemporelle (anti-journal) |
-| corps < 500 lignes | recommandé | ✅ | 486 | best-practices : corps court (index) + détail en `references/` (divulgation progressive) |
+| corps < 500 lignes | recommandé | ✅ | 492 | best-practices : corps court (index) + détail en `references/` (divulgation progressive) |
 
 _Le validateur officiel `skills-ref validate` couvre les règles normatives ; ce gate y ajoute les contrôles projet et un rappel des recommandations._
 

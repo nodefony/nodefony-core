@@ -2177,7 +2177,8 @@
       "env": [],
       "output": "",
       "calledBy": [
-        "scripts/site/build-docs-site.mjs"
+        "scripts/site/build-docs-site.mjs",
+        ".claude/skills/nodefony-documentation/scripts/doc-lint.mjs"
       ],
       "testedBy": [
         "scripts/site/translations.test.mjs"
@@ -5930,8 +5931,8 @@
       ],
       "description": "Kit de dev de la DOCUMENTATION Nodefony, trois faces. (1) Le SITE PUBLIC : générateur `build-docs-site.mjs`, tri de ce qui devient public (dossier, statut, clé `publish`), liens relatifs, flux GitHub Pages unique, gate anti-lien-mort. (2) Le PORTAIL de la console d'administration et le module `@nodefony/documentation` (DocLayout, MarkdownDoc, data plane anti-traversée). (3) Le SYSTÈME D'ÉCRITURE : standard de rédaction et ses gates doc-lint, anchor-check, code-check, gen-counters. Déclencheurs : \"publier la doc\", \"site de documentation\", \"GitHub Pages\", \"cette page doit-elle être publique ?\", \"retirer une page du site\", \"publish\", \"portail doc\", \"DocLayout\", \"MarkdownDoc\", \"écrire une page de doc\", \"doc de référence\", \"standard de rédaction\", \"doc-lint\", \"anchor-check\", \"corpus doc\", \"reprendre la doc\", \"la doc dit-elle encore vrai ?\", \"corriger un écart doc↔code\".",
       "cost": {
-        "bodyLines": 486,
-        "approxTokens": 9119
+        "bodyLines": 492,
+        "approxTokens": 9369
       },
       "requires": [
         "base de données"
@@ -6267,6 +6268,28 @@
             "selfDocumented": false
           },
           {
+            "path": "scripts/translation-parity.mjs",
+            "purpose": "Parité d'une TRADUCTION avec sa page source — la règle que `doc-lint` applique à toute page qui déclare `translationOf`.",
+            "usage": [
+              "import { translationParityDefects } from \"./translation-parity.mjs\""
+            ],
+            "options": [],
+            "env": [],
+            "output": "",
+            "selfDocumented": true
+          },
+          {
+            "path": "scripts/translation-parity.selftest.mjs",
+            "purpose": "Auto-contrôle de la parité d'une traduction (`translation-parity.mjs`).",
+            "usage": [
+              "node .claude/skills/nodefony-documentation/scripts/translation-parity.selftest.mjs"
+            ],
+            "options": [],
+            "env": [],
+            "output": "",
+            "selfDocumented": false
+          },
+          {
             "path": "lib/code-declarations.mjs",
             "purpose": "Déclarations NOMMÉES d'un fichier source, avec leur plage de lignes — la seule source qui résout une ancre de doc par symbole (`<fichier>.ts#<Symbole>`, `<fichier>.ts#<Classe.membre>`).",
             "usage": [],
@@ -6357,7 +6380,7 @@
           {
             "key": "corps < 500 lignes",
             "ok": true,
-            "detail": "486",
+            "detail": "492",
             "advisory": true
           }
         ]
