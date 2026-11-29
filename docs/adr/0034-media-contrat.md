@@ -1,0 +1,406 @@
+---
+adr: TBD
+title: nodefony/media et nodefony/media/web — figer le contrat du modèle média partagé et du moteur audio du navigateur
+lang: fr
+navTitle: Modèle média et moteur audio
+date: 2026-11-29
+status: proposed
+deciders: [Christophe CAMENSULI]
+tags: [client, media, audio, web-audio, isomorphisme, release-10]
+---
+
+# ADR-00XX — `nodefony/media` et `nodefony/media/web` : figer le contrat
+
+> **Brouillon rédigé dans l'application d'origine**, à côté du code qu'il décrit
+> (`app/frontend/src/client/media/`). Le jour de la migration :
+>
+> - il part dans `docs/adr/` du core sous le prochain numéro libre (0032 au
+>   29/11/2026) ;
+> - il est référencé dans `docs/adr/README.md` ;
+> - il passe `anchor-check`.
+>
+> Il répond au ticket **#624**, sous-ticket 1 de l'epic **#459**.
+
+## Statut
+
+**Proposé** (2026-11-29). Il ne s'agit plus d'un ADR « design only » au sens de
+l'ADR-0007 : une partie du contrat est **déjà implémentée et mesurée** dans une
+application réelle. Il s'agit d'un lecteur TV en direct et d'une console de
+mixage, sur un Raspberry Pi 3B+, avec un kiosque Chromium, Chrome, Brave et
+Safari iOS. Le reste est conçu et reporté.
+
+Chaque décision porte l'une de ces trois mentions :
+
+- **[mesuré]** : implémentée, avec un critère chiffré qui passe ;
+- **[écart]** : implémentée, mais contraire à ce que l'epic #459 écrivait ; la
+  décision tranche en faveur du terrain ;
+- **[conçu]** : non implémentée ; contrat à respecter le jour où elle le sera.
+
+## Contexte
+
+Nodefony 10 n'a aucun traitement média côté client, et aucun vocabulaire
+partagé entre trois acteurs : le hub, le boîtier d'apport (#460) et le
+navigateur. L'epic #459 a instruit :
+
+- l'état de l'art (§1) ;
+- les spécifications (§2) ;
+- la transposition d'une console vers Web Audio (§3) ;
+- un modèle partagé (§5) ;
+- trois couches (§6) ;
+- une arborescence (§9) et une esquisse d'API (§10).
+
+Rien ne pouvait s'écrire avant que ce contrat soit figé. Entre-temps, le
+sous-ticket 4 (moteur, session, sources typées, routage) a été livré dans
+l'application d'origine, avec une console complète et un lecteur TV. Le terrain a confirmé
+le modèle, et en a corrigé plusieurs points. Cet ADR fige le résultat.
+
+## Décisions
+
+### D1 — Deux sous-chemins, un modèle isomorphe et un moteur navigateur [mesuré]
+
+| Sous-chemin              | Contenu                                                                                                                                   | Dépendances                                                     |
+| ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
+| `nodefony/media`         | le **modèle** : types, unités, loi de fader, politique par `kind`, balistique, bandes, intensité BS.1770, pistes                          | aucune : ni DOM, ni Web Audio, ni `nodefony`                    |
+| `nodefony/media/web`     | l'**implémentation Web Audio** : moteur, session, graphe, console, points de mesure, vumètres canvas, façade de lecteur, service Nodefony | DOM + Web Audio ; `nodefony/client` pour le seul `MediaService` |
+| `nodefony/media/testing` | [conçu] signaux de référence et rendu hors temps réel pour les tests des applications                                                     | `nodefony/media`                                                |
+
+- **Emplacement** : `src/nodefony/src/client/media/{model,web}`.
+- **Aucune dépendance à mediasoup** : le pont vit dans `src/modules/mediasoup`.
+- **Invariant** : un test prouve que `model/` n'importe ni `nodefony`, ni un
+  symbole DOM, ni Web Audio.
+- **Invariant** : aucune référence à `process` (garde `clientBundleNoProcess`).
+
+### D2 — Le vocabulaire partagé [mesuré, deux écarts]
+
+Les types du §5 de l'epic sont repris **à l'identique**, sauf deux écarts :
+
+| Type               | Contrat                                                                                                                         |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------- |
+| `SourceKind`       | `"voice" \| "music" \| "broadcast"`, **obligatoire, sans défaut**. Un `attachSource` sans `kind` est refusé par le compilateur. |
+| `ChannelLayout`    | `"mono" \| "stereo" \| number` ; `input` observé, `output` choisi                                                               |
+| `ILevel`           | `{ peak, rms, at }`, en dBFS et en ms. **Même échelle** que GStreamer `level`, mesurée à 0,00 dB près sur le même fichier.      |
+| `Gain`             | décibels ; `-Infinity` = fermé                                                                                                  |
+| `IMixMinusSpec`    | `{ from: busId, exclude: sourceId[] }` [conçu]                                                                                  |
+| `ITrackDescriptor` | `{ id, kind, layout, label, deviceId?, programId?, lang?, role? }` **[écart : `lang` et `role` ajoutés]**                       |
+| `IProgram`         | `{ id, label, tracks }`                                                                                                         |
+| `ILatencyReport`   | `{ base, output, roundTrip? }` en ms, **`null` admis** **[écart]**                                                              |
+
+**Pourquoi `lang` et `role`.** Une même chaîne porte plusieurs pistes :
+français, VO (`qaa`), audiodescription (`qad`), allemand (`deu`). Leur ordre
+change d'une ouverture à l'autre, et l'ensemble change d'une qualité à l'autre.
+Une piste se désigne donc **par sa langue, jamais par son index**.
+
+Le rôle (`main`, `original`, `description`) se déduit du code de langue par
+convention, car aucun diffuseur observé ne le signale. EN 300 468 §6.4.11 le
+prévoit pourtant (`supplementary_audio_descriptor`).
+
+**Pourquoi `null`.** Au moment de la création du contexte, `outputLatency` vaut
+0 et ne prend sa valeur réelle (32 à 48 ms) qu'ensuite. En `"playback"`,
+`baseLatency` vaut 21,3 ms : la fourchette « 3 à 12 ms » de l'epic §10 est
+fausse. `null` veut dire « le moteur ne le sait pas encore » ; `0` mentirait.
+
+### D3 — La politique par `kind` : niveau permis, traitement interdit [mesuré, écart]
+
+Un **traitement** est ce qu'une source a le droit de subir. La liste est
+fermée : `Treatment` dans `model/policy.ts`. L'implémentation a dû séparer deux
+notions que l'epic confondait sous « gain » :
+
+- **`gain`** : le gain d'entrée de la tranche (trim). Il **transforme** la
+  source.
+- **`fader`** : le niveau de la tranche **dans le mix**. Il ne change pas le
+  programme, seulement sa place.
+
+| `kind`      | Permis                                                                                                        | Interdit                                                                                     |
+| ----------- | ------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| `voice`     | `level`, `loudness`, `gain`, `fader`, `mute`, `speech`, `spatial`, `voicePreset`, `insert`, `channels`, `pan` | `ducking`, `normalize`, `noiseReduction` hors `voicePreset`                                  |
+| `music`     | `level`, `loudness`, `gain`, `fader`, `mute`, `ducking`, `insert`, `channels`, `pan`, `normalize`             | `spatial`, `speech`, `voicePreset`, `noiseReduction`, `voiceCompressor`                      |
+| `broadcast` | `level`, `loudness`, **`fader`, `mute`**                                                                      | **tout traitement** : `gain`, `insert`, `channels`, `pan`, `spatial`, `ducking`, `normalize` |
+
+**Écart : un `broadcast` se mixe.** L'epic disait « route directe, 0 dB, tout
+traitement interdit ». Sur une console, c'est inutilisable : on ne pouvait ni
+baisser ni couper une radio, ce que l'utilisateur a refusé. Le contrat devient :
+
+- **niveau par défaut 0 dB** : à 0 dB, la sortie de la tranche est l'entrée
+  **bit pour bit** dès le premier échantillon (écart mesuré : 0) ;
+- **aucun traitement possible** : trim, coupe-bas, mono et balance lèvent
+  `MediaPolicyError` ;
+- **couche 1 inchangée** : `engine.connect()` d'un `broadcast` reste un câble
+  **direct, sans nœud**, et un `gainDb` sur ce câble est refusé. Le critère du
+  sous-ticket 4 (« traverse à 0 dB sans nœud inséré ») reste vrai à la lettre
+  en couche 1. Seule la console insère **un** nœud de niveau, qui porte son
+  fader et son mute.
+
+**La TV est une source `music`, pas `broadcast`.** C'est le **spectateur** qui
+règle son écoute (dialogue, nuit, mono), pas une régie qui doit transmettre le
+programme intact. `broadcast` est réservé à ce qui doit traverser sans
+traitement : un apport de régie, un boîtier (#460), une radio dans une console.
+
+### D4 — Le moteur (couche 1) [mesuré]
+
+- **Un seul `AudioContext` par page**, détenu par le moteur. Le moteur le
+  **reçoit** (`createContext` injectable). C'est ce qui permet de tout prouver
+  hors temps réel, dans Chrome comme sous Node.
+- **Aucun contexte avant le premier usage** : une page qui n'ouvre pas le son
+  ne paie rien.
+- **Session** : `suspended`, `running` et `closed` (spécification), plus
+  `interrupted`, relayé quand le navigateur le fournit (la lib DOM de
+  TypeScript le déclare déjà).
+  - `unlock()` porte un délai (`resumeTimeoutMs`) : un `resume()` sans geste
+    peut rester **en attente** au lieu d'être rejeté.
+- **Sources** : `SourceSpec` = exactement **une** origine parmi `element`,
+  `stream`, `track` et `node`, et toujours un `kind`.
+- **Source « élément média »** (`<audio>`, `<video>`), absente de l'epic,
+  qu'imposent trois propriétés de `createMediaElementSource()` :
+  1. **Une fois par élément, pour toujours.** Un second appel lève
+     `InvalidStateError`, même depuis un autre contexte. Registre `WeakMap`
+     élément → source ; « revenir au son direct » veut dire un contournement
+     (`bypass`), jamais un détachement.
+  2. **Transports admis** (`MediaTransport`) :
+     - `"mse"` : `blob:`, hls.js ou dash.js ;
+     - `"cors"` : `crossorigin="anonymous"` et `Access-Control-Allow-Origin`.
+
+     Refusés, avec un code typé (`RefusalCode`) : `"native"` (HLS natif
+     WebKit rend du **silence**), `not-mse`, `not-cors`, `not-running`.
+     Le refus a lieu **avant** la lecture : le son n'est jamais entendu hors du
+     moteur.
+
+  3. **L'horloge vidéo est asservie au contexte.** Si le contexte est
+     suspendu, **l'image se fige**, alors que `paused` reste `false`. Une
+     session qui tombe doit être relevée, sinon la vidéo gèle.
+- **Graphe** : sans cycle, vérifié à la connexion (`MediaGraphError("cycle")`),
+  et exportable pour la debugbar (`dump()`).
+
+### D5 — Aucun saut de gain [mesuré]
+
+Tout changement de niveau passe par `setTargetAtTime` (τ ≈ 10 ms) ; un câble
+retiré est d'abord fondu à zéro (8 τ ≈ −70 dB).
+
+**Critère** : la dérivée seconde du signal, pendant toute bascule (fader, mute,
+solo, PFL/AFL, master/solo), reste au plus **× 1,0 à × 1,44** celle du signal
+sans bascule. Un saut témoin donne × 2 à × 38. Ce critère est porté par les
+tests de rendu, qui tombent si une rampe devient un saut (21 tests sur 62).
+
+### D6 — La console (couche 2) [mesuré, en partie conçu]
+
+**Ordre de la tranche**, figé :
+
+```
+source → trim (gain) → coupe-bas → mono (matrice M/S, en rampe) → balance
+       → [prise PFL] → fader → [prise AFL] → mute → affectations aux bus
+```
+
+- **Mono** par une rampe sur les côtés d'une matrice M/S, et non par
+  `channelCount = 1`. Le résultat est le même, ½(G + D), mais sans bascule
+  franche [écart de méthode].
+- **Bus** : somme, puis fader, puis mute ; prise AFL après le fader et avant le
+  mute.
+- **Sous-groupes et master** : des bus. Le master n'a pas de solo.
+- **Solo = écoute de contrôle, jamais un réglage** (pratique des consoles pro,
+  Midas et Yamaha) :
+  - un **bus de solo** séparé ; tant qu'un solo est actif, les haut-parleurs
+    passent du master au bus de solo, en fondu croisé ;
+  - le **master n'est jamais modifié** : écart au rendu sans solo ≤ 1,5·10⁻⁸,
+    soit l'arrondi de l'ordre de sommation ;
+  - **tranches** : PFL ou AFL, par un **commutateur global** ; PFL par défaut ;
+  - **sous-groupes** : toujours AFL ;
+  - **un solo s'entend même si la tranche est coupée**, fader fermé ou
+    affectée à aucun bus (PFL) ;
+  - le **solo en place** (SIP, qui coupe les autres) est **refusé** : il
+    modifie le mix, donc ce que reçoit le public ou un enregistrement.
+- **Loi de fader** : 0 dB aux trois quarts de la course, −∞ en bas, +10 dB en
+  haut (`model/faderLaw.ts`).
+- [conçu] Envois pré et post fader, matrice, **mix-minus** (sous-ticket 5),
+  **ducking** (sous-ticket 6).
+
+### D7 — Mesurer sans toucher au signal [mesuré]
+
+- **Points de mesure** (`taps`) : ce sont des **dérivations**. En retirer un ne
+  change pas le signal (écart nul).
+- **`LevelTap`** : crête et RMS en dBFS, identiques à GStreamer `level`.
+- **`LoudnessTap`** : EBU R128 et BS.1770 (M, S, I) dans un `AudioWorklet`.
+  - Écarts mesurés : −19,99 contre −20,0 donné par `ffmpeg -af ebur128` ; les
+    portes de l'EBU Tech 3341 sont retrouvées.
+  - Le worklet est chargé par un `blob:`, accepté sous `'strict-dynamic'`.
+- **`SpectrumTap`** : bandes d'octave ou de tiers d'octave.
+- **Profils de mesure** (`complet`, `allégé`, `calme`) : le coût est réglable
+  pour les petits clients. Kiosque Pi : 2 % du fil principal en profil allégé.
+- [conçu] Détection de parole (VAD worklet) et `RecorderTap` (sous-ticket 6).
+
+### D8 — Au-dessus de la console : des préréglages d'écoute [écart]
+
+L'epic classait l'égaliseur, le compresseur et le LUFS **hors périmètre**. Pour
+un lecteur, c'est pourtant **le besoin principal** :
+
+- dialogue renforcé ;
+- mode nuit ;
+- coupe-bas ;
+- niveau constant à −23 LUFS (délibération CSA 2011-29).
+
+Les traitements `insert`, `channels`, `loudness` et `normalize` entrent donc
+dans la politique (D3), et les préréglages d'écoute deviennent un niveau
+au-dessus de la console. Ils sont portés par `console/presets.ts` et la façade
+`PlayerAudio`.
+
+**Règle** : un préréglage se valide **à l'oreille, sur du vrai programme**.
+Les premiers réglages, choisis sur les courbes, étaient inaudibles sur du son
+TV déjà compressé à la diffusion.
+
+Un préréglage à compresseur porte un `trimDb` :
+`DynamicsCompressorNode` ajoute un gain de rattrapage non réglable (+9 dB
+mesurés).
+
+### D9 — La couche 3, et la façade de lecteur [mesuré en partie, conçu]
+
+- **`createPlayerAudio(element, …)`** [mesuré] : une tranche `music` et trois
+  points de mesure pour **un** lecteur. Le composant ne voit ni bus ni nœud.
+- **`createConference()`** [conçu] : `addParticipant`, `layout`, `playMedia`,
+  `programs` / `listenTo`, `mixMinusFor`. Aucun bus visible (sous-ticket 10).
+- **Mode contrôle** (`Monitor`), **`ProgramSelector`** avec fondu croisé
+  (sous-ticket 8) [conçu].
+  - Le terrain sur le choix d'une piste : la bascule à chaud dans hls.js n'est
+    pas fiable ; changer de langue relance le lecteur sur la bonne piste.
+- **Spatialisation HRTF** [conçu], réservée à `voice` par la politique
+  (sous-ticket 7). **Bloquée par le sous-ticket 0** : l'annulation d'écho du
+  son rendu par Web Audio n'est **pas vérifiée**.
+
+### D10 — Le média est un service Nodefony [mesuré]
+
+- `MediaService extends Service` (`nodefony/client`) : nom, conteneur, journal,
+  centre de notification. Le moteur publie sur **ce** bus (`onSessionState`,
+  `onSource`, `onLoudness`…) ; il n'existe aucun émetteur maison.
+- `composeMedia(kernel)` enregistre le service par `kernel.set("media", …)`,
+  typé par augmentation de `NodefonyKernelServices`, et ferme le contexte à
+  l'arrêt du kernel.
+- Les **frictions rencontrées** deviennent des tickets du socle client. Ce ne
+  sont pas des décisions de cet ADR :
+  - le kernel n'expose pas de `fire` public ;
+  - `Event` n'est pas exporté ;
+  - `Service` n'a pas de carte d'événements typée ;
+  - il n'y a pas de cycle de vie par service ;
+  - `configureNodefony({ kernel })` lève si le kernel n'a pas de socket ;
+  - `onVisibility` n'est pas typé.
+
+### D11 — Les erreurs portent des codes, pas des phrases [mesuré]
+
+Trois classes d'erreur, chacune avec un code stable :
+
+- `MediaRouteError.reason` (`RefusalCode`) ;
+- `MediaGraphError.fault` (`duplicate`, `unknown`, `cycle`, `unsupported`) ;
+- `MediaPolicyError.kind` et `MediaPolicyError.treatment`.
+
+Seuls les codes font partie du contrat ; les messages (aujourd'hui en
+français) n'en font pas partie. Une application traduit à partir du code.
+
+Restent à externaliser avant la publication :
+
+- les libellés de langue de `model/tracks.ts` ;
+- « coupé », rendu par `formatDb` ;
+- les libellés de `dump()`.
+
+### D12 — Tester le son : sous Node d'abord, dans le navigateur ensuite [mesuré, écart avec #631]
+
+Le ticket #631 partait d'une prémisse : « le traitement audio n'existe pas dans
+Node ». Elle est fausse depuis `node-web-audio-api` (IRCAM : la spécification
+implémentée en Rust, exposée par napi).
+
+- **`model/`** : tests unitaires Node.
+- **`web/`, rendu réel** : `OfflineAudioContext` de `node-web-audio-api`, en
+  devDependency **version exacte**, sous vitest.
+  - 62 tests en environ 1 s, avec les **mêmes tolérances** que dans Chrome ;
+  - LUFS compris, par son `AudioWorklet` ;
+  - aucun adaptateur : ses classes sont typées comme celles du DOM.
+- **Piège connu** (2.2.0) : `OfflineAudioContext.suspend()` échoue parfois en
+  silence (panique Rust avalée), et le geste programmé n'a pas lieu. Le test
+  refait la scène, trois fois au plus, et **ne juge jamais** un rendu dont un
+  geste a manqué. Ce défaut est à signaler en amont.
+- **Banc navigateur** (Playwright, Chrome) : ce que Node ne peut pas prouver.
+  - les éléments `<audio>` et `<video>` (`MediaElementAudioSourceNode` n'existe
+    pas sans DOM) ;
+  - la politique d'autoplay et les états de session ;
+  - la comparaison à une référence ffmpeg.
+
+  #631 se recentre sur ce périmètre.
+
+### D13 — Budgets de taille [mesuré, à trancher]
+
+| Sous-chemin          | Budget de l'epic | Mesuré (esbuild minifié, gzip −9) |
+| -------------------- | ---------------- | --------------------------------- |
+| `nodefony/media/web` | ≤ 15 Ko          | **13,9 Ko**                       |
+| `nodefony/media`     | ≤ 3 Ko           | **3,6 Ko**, dépassement           |
+
+**Proposition : porter le budget du modèle à 4 Ko.** Ce qui dépasse, c'est le
+calcul BS.1770 (filtre K, portes) et la balistique. Ils doivent rester **dans
+le modèle** : le Pi et le boîtier (#460) mesurent avec GStreamer et doivent
+afficher la **même** échelle que le navigateur. Les déplacer dans `web/` les
+couperait du serveur.
+
+## Capture minimale de la voix (exigée par #624 pour la transcription, Epic #621) [conçu, non instruit ici]
+
+l'application d'origine n'a pas de micro en production. Cette section fixe l'emplacement et
+la forme ; les valeurs restent à mesurer.
+
+- **Fichier** : `web/capture/VoiceCapture.ts`.
+- **Fonction** :
+
+  ```ts
+  captureVoice(options?: IVoiceCaptureOptions): Promise<IVoiceCapture>
+  ```
+
+  `IVoiceCapture` expose :
+  - `source`, un `IStreamSource` de `kind: "voice"`, branchable dans le moteur ;
+  - `frames()`, un itérateur de trames Opus prêtes pour la socket ;
+  - `stop()`.
+
+- **Contraintes `getUserMedia`** : `echoCancellation`, `noiseSuppression` et
+  `autoGainControl` à `true` par défaut pour la voix. Le repli `music` les met
+  à `false`.
+- **Encodage** : Opus (RFC 6716) par WebCodecs `AudioEncoder`, avec repli sur
+  `MediaRecorder` (`audio/webm;codecs=opus`) quand `AudioEncoder` est absent
+  (Safari ancien).
+- **Trames** : des `Uint8Array` dans la charge d'un canal, par le codec CBOR
+  négocié de la socket. Jamais de base64.
+- La capture est une **source** du moteur, pas un second chemin : le moteur de
+  #459 la reprend telle quelle.
+
+## Pièges à inscrire au §12 de l'epic
+
+| Piège                                                 | Effet                                           | Statut                          |
+| ----------------------------------------------------- | ----------------------------------------------- | ------------------------------- |
+| `createMediaElementSource` une seule fois par élément | `InvalidStateError` au second appel             | mesuré                          |
+| HLS natif WebKit dans Web Audio                       | silence sans erreur                             | mesuré, source refusée          |
+| Contexte suspendu                                     | **image vidéo figée**, `paused === false`       | mesuré                          |
+| `resume()` sans geste                                 | promesse en attente, jamais rejetée             | mesuré, `resumeTimeoutMs`       |
+| Source sans CORS dans Web Audio                       | silence sans erreur                             | mesuré, `not-cors`              |
+| CSP `media-src` sans l'hôte du flux                   | radio muette                                    | mesuré                          |
+| Remuxage fMP4 (ffmpeg)                                | son en retard de 0,6 à 1,4 s                    | mesuré, garder le TS            |
+| Rendu audio séparé avec hls.js                        | première image en retard d'environ 3,5 s        | mesuré                          |
+| Passe-haut « ouvert »                                 | pas neutre : il faut un fondu, pas un paramètre | mesuré                          |
+| `DynamicsCompressorNode`                              | +9 dB de rattrapage non réglable                | mesuré, `trimDb`                |
+| `node-web-audio-api` 2.2.0 `suspend()`                | geste hors ligne manqué, en silence             | mesuré, test refait             |
+| Annulation d'écho du son Web Audio                    | écho sur haut-parleurs                          | **NON VÉRIFIÉ** (sous-ticket 0) |
+
+## Conséquences
+
+- **#625** (modèle) est livrable dès la migration. Il manque `schemas.ts` (zod)
+  et le contrôle de taille.
+- **Sous-ticket 4** : fait. Son critère `broadcast` se lit selon D3.
+- **#631** : recentré par D12.
+- **Sous-tickets 5 à 10** : ils s'écrivent contre ce contrat.
+- **#460** (boîtier) : il importe `nodefony/media` pour son `hello`, ses
+  niveaux (`ILevel`, même échelle que GStreamer `level`) et ses pistes
+  (`ITrackDescriptor` avec `lang` et `role`).
+- **Coût accepté** : un `broadcast` porte un nœud dans la console, et le
+  modèle pèse 4 Ko au lieu de 3.
+
+## Références
+
+- Epic #459, §1 à §13. Retour de terrain : commentaire « moteur audio d'un
+  lecteur TV en direct ».
+- W3C Web Audio API 1.0 : §1.1 (états), §4.2 (mélange des canaux),
+  `createMediaElementSource`.
+- ITU-R BS.1770-4, EBU R128, EBU Tech 3341. Délibération CSA 2011-29.
+- EN 300 468 §6.4.11 (`supplementary_audio_descriptor`). RFC 8216 (HLS).
+  RFC 6716 (Opus).
+- `node-web-audio-api` (IRCAM-ISMM) ; GStreamer `level`.
+- Code : `client/media/` ; tests : `tests/clientMedia*.test.ts` ; migration :
+  `client/media/MIGRATION.md`.
