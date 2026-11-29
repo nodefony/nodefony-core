@@ -704,9 +704,13 @@ export class DevBuilder {
   /**
    * Tue l'arbre du build en cours (SIGTERM, SIGKILL après 2 s) et attend sa
    * fin : laissé vivant, turbo/rolldown écrirait `dist/` pendant que le
-   * développeur relance.
+   * développeur relance. L'indicateur de build s'efface aussitôt : sa
+   * minuterie n'attend pas la mort du build.
    */
   async killBuild(): Promise<void> {
+    // L'indicateur se tait dès l'arrêt demandé, pas à la mort du build : un
+    // build sourd à SIGTERM le laisserait réécrire la ligne jusqu'au SIGKILL.
+    if (this.#spinTimer !== null) this.#clearSpin();
     const b = this.#buildChild;
     if (b === null) return;
     // Pas de raccourci sur la sortie du CHEF : l'enveloppe `npm exec` meurt
