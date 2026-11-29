@@ -324,10 +324,13 @@ Ce que Nodefony fait, et ne fait pas :
 - **il ne publie que ce qui est déclaré** (`publishMcpTools`, `src/packages/@nodefony/ai/nodefony/mcp/tools.ts#publishMcpTools`) :
   sans annotation, le champ n'est pas émis et les défauts de la spec s'appliquent. Aucune promesse
   n'est inventée au nom de l'auteur de l'outil ;
-- **les sept outils intégrés** (`nodefony_inspect`, `_card`, `_check`, `_symbols`, `_docs`,
-  `_admin_list`, `_admin_call`) se publient `readOnlyHint: true`, `openWorldHint: false` : ils lisent
-  l'état de l'application et n'en sortent pas — `admin_call` n'atteint que le catalogue de lecture
-  du plan d'administration ;
+- **les neuf outils intégrés** de `@nodefony/devkit` se publient `readOnlyHint: true`,
+  `openWorldHint: false` : ils lisent l'état de l'application et n'en sortent pas —
+  `admin_call` n'atteint que le catalogue de lecture du plan d'administration, `observe` mesure le
+  trafic sans en produire. **Une exception, déclarée** : `nodefony_profile_route` ÉMET des
+  requêtes vers l'application, qu'une application mal écrite pourrait traiter comme une
+  écriture ; il se publie donc `readOnlyHint: false`, `destructiveHint: false`,
+  `idempotentHint: true`, `openWorldHint: false` ;
 - **un indice n'est JAMAIS une autorisation.** La spec l'impose au client : « clients **MUST**
   consider tool annotations to be untrusted unless they come from trusted servers ». Côté serveur,
   la seule décision reste la collecte : un outil à `scopes` n'est servi qu'à l'appelant qui les

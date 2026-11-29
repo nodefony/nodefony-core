@@ -477,24 +477,27 @@ agent invente : faute d'une marche à suivre, il écrit un CRUD à la main, un
 service à méthodes `static` que le conteneur ne voit pas, un contrôle de droits
 dans le corps de l'action.
 
-Le paquet livre donc douze **skills** au format [Agent Skills](https://agentskills.io) :
+Le paquet livre donc quinze **skills** au format [Agent Skills](https://agentskills.io) :
 un qui porte la conduite commune de toute tâche, un qui part du symptôme d'une panne,
 et un par geste où l'invention coûte cher :
 
-| Skill                           | Le besoin qu'il couvre                                           |
-| ------------------------------- | ---------------------------------------------------------------- |
-| `nodefony-dev`                  | conduire une tâche de bout en bout, avant toute modification     |
-| `nodefony-add-crud`             | exposer une ressource REST complète, entité comprise             |
-| `nodefony-add-service`          | ajouter de la logique métier réutilisable, vue du conteneur      |
-| `nodefony-authentication`       | connecter un utilisateur ou un programme, sans rien réécrire     |
-| `nodefony-protect-route`        | réserver une route à qui est habilité                            |
-| `nodefony-add-realtime-channel` | ouvrir un canal temps réel où le serveur pousse                  |
-| `nodefony-browser`              | voir **et mesurer** un écran, sans navigateur sur le poste       |
-| `nodefony-migrate-schema`       | faire évoluer le schéma d'une base et le porter en production    |
-| `nodefony-devops`               | exploiter l'application en conteneur, sans réécrire son contrat  |
-| `nodefony-troubleshoot`         | partir d'un symptôme de panne pour trouver le geste qui la règle |
-| `nodefony-security-review`      | relire la sécurité d'un diff avant de le commiter                |
-| `nodefony-upgrade`              | monter le framework de version sans rien laisser derrière        |
+| Skill                            | Le besoin qu'il couvre                                           |
+| -------------------------------- | ---------------------------------------------------------------- |
+| `nodefony-dev`                   | conduire une tâche de bout en bout, avant toute modification     |
+| `nodefony-add-crud`              | exposer une ressource REST complète, entité comprise             |
+| `nodefony-add-service`           | ajouter de la logique métier réutilisable, vue du conteneur      |
+| `nodefony-authentication`        | connecter un utilisateur ou un programme, sans rien réécrire     |
+| `nodefony-protect-route`         | réserver une route à qui est habilité                            |
+| `nodefony-add-realtime-channel`  | ouvrir un canal temps réel où le serveur pousse                  |
+| `nodefony-add-realtime-binary`   | faire passer des octets sur la socket, sans base64               |
+| `nodefony-add-realtime-presence` | afficher qui est là sur un canal, juste sur plusieurs serveurs   |
+| `nodefony-add-grpc-service`      | servir un service gRPC, du contrat `.proto` au contrôleur        |
+| `nodefony-browser`               | voir **et mesurer** un écran, sans navigateur sur le poste       |
+| `nodefony-migrate-schema`        | faire évoluer le schéma d'une base et le porter en production    |
+| `nodefony-devops`                | exploiter l'application en conteneur, sans réécrire son contrat  |
+| `nodefony-troubleshoot`          | partir d'un symptôme de panne pour trouver le geste qui la règle |
+| `nodefony-security-review`       | relire la sécurité d'un diff avant de le commiter                |
+| `nodefony-upgrade`               | monter le framework de version sans rien laisser derrière        |
 
 Tous portent le préfixe `nodefony-` : leurs pointeurs arrivent dans le dossier où
 vous écrivez aussi les vôtres, et sans namespace un skill maison du même nom
@@ -541,7 +544,7 @@ absente sans `NODE_ENV`) ; les skills, eux, doivent se mettre à jour par npm.
 | `mcp.enabled`        | `boolean`  | `true`                                             | Répond-on aux requêtes MCP ? Coupé → `404`     |
 | `mcp.allowedOrigins` | `string[]` | `[]`                                               | Origines de navigateur admises ; vide = aucune |
 | `mcp.allowRemote`    | `boolean`  | `false`                                            | Accepter un appel d'une adresse non locale     |
-| `mcp.tools`          | `string[]` | les sept outils intégrés (`BUILTIN_MCP_TOOL_KEYS`) | Allowlist des outils — lecture seule           |
+| `mcp.tools`          | `string[]` | les neuf outils intégrés (`BUILTIN_MCP_TOOL_KEYS`) | Allowlist des outils intégrés                  |
 
 Les clés, leurs types et leurs défauts viennent du schéma Zod
 (`nodefony/config/config.ts`) — **source unique** dont dérivent la

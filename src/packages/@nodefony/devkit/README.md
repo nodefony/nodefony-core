@@ -341,8 +341,10 @@ pour une lecture, et un outil qui modifie quoi que ce soit DOIT se déclarer
 `readOnlyHint: false`, avec `destructiveHint` (`true` s'il efface ou écrase).
 Sans annotation, la spécification MCP tient l'outil pour une écriture
 destructive : l'agent de code demande alors confirmation pour la moindre
-lecture. Les sept outils intégrés se publient `readOnlyHint: true`,
-`openWorldHint: false`. Grille de choix et erreurs à éviter :
+lecture. Les outils intégrés se publient `readOnlyHint: true`,
+`openWorldHint: false`, sauf `nodefony_profile_route` : il émet des requêtes
+vers l'application, et se déclare donc `readOnlyHint: false`,
+`destructiveHint: false`. Grille de choix et erreurs à éviter :
 `node_modules/@nodefony/ai/docs/mcp.md`, « Dire ce que fait l'outil ».
 
 Un outil peut aussi se **réserver** — `scopes: ["shop:read"]` (tous exigés) ou
@@ -354,13 +356,16 @@ c'est fermé par défaut, et c'est voulu. Détail et pièges :
 
 ## Les skills d'agent
 
-Le paquet livre huit **skills** au format [Agent Skills](https://agentskills.io)
+Le paquet livre quinze **skills** au format [Agent Skills](https://agentskills.io)
 — la marche à suivre complète pour les tâches où un agent, sans eux, inventerait
-du code : créer une ressource REST, ajouter un service injectable, réserver une
-route à qui est habilité, ouvrir un canal temps réel, faire évoluer le schéma
-d'une base sans la détruire, voir puis MESURER un écran dans un navigateur
-piloté — plus un skill qui conduit toute tâche de développement et un qui décrit
-l'exploitation en conteneur. Ils sont lus par tout client conforme (Claude Code, Cursor, Copilot,
+du code : créer une ressource REST, ajouter un service injectable, connecter un
+utilisateur, réserver une route à qui est habilité, ouvrir un canal temps réel,
+y faire passer des octets, y afficher qui est là, servir un service gRPC, faire
+évoluer le schéma d'une base sans la détruire, voir puis MESURER un écran dans un
+navigateur piloté, relire la sécurité d'un diff, monter de version — plus un
+skill qui conduit toute tâche de développement, un qui part du symptôme d'une
+panne et un qui décrit l'exploitation en conteneur. La liste complète :
+[`docs/index.md`](docs/index.md), section « Les skills d'agent ». Ils sont lus par tout client conforme (Claude Code, Cursor, Copilot,
 VS Code, Codex, Goose…).
 
 `nodefony create app` les met à disposition à la création. Après un
@@ -426,7 +431,7 @@ plus aucun paquet ne livre est **signalé, jamais supprimé** — vous avez pu e
 | `mcp.enabled`        | `boolean`  | `true`          | Interrupteur de la porte MCP                          |
 | `mcp.allowedOrigins` | `string[]` | `[]`            | Origines navigateur admises sur la porte MCP          |
 | `mcp.allowRemote`    | `boolean`  | `false`         | Accepte un client hors de la boucle locale            |
-| `mcp.tools`          | `string[]` | les sept outils | Outils exposés                                        |
+| `mcp.tools`          | `string[]` | les neuf outils | Outils exposés                                        |
 | `mcp.authorization`  | objet      | —               | Autorisation OAuth de la porte (voir `docs/index.md`) |
 
 La source unique est le schéma Zod de `nodefony/config/config.ts` : c'est lui qui

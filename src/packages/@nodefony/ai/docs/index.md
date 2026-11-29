@@ -6,8 +6,8 @@ module: "@nodefony/ai"
 topic: overview
 audience: [developer]
 tags: [module, ia, mcp, agent]
-status: draft
-updated: 2026-10-16
+status: experimental
+updated: 2026-11-29
 source: "src/packages/@nodefony/ai/docs/index.md"
 ---
 
