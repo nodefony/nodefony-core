@@ -86,9 +86,14 @@ export interface IDeliveryCounters {
 }
 
 /** Un essai tel que `send` et les crochets le reçoivent. */
-export interface IDeliveryJob<T> {
+export interface IDeliveryJob<T, C = undefined> {
   /** Ce qu'il faut envoyer, tel que le producteur l'a déposé. */
   readonly payload: T;
+  /**
+   * Contexte déposé avec le message (le destinataire d'un webhook, par exemple),
+   * porté À PLAT dans l'essai : aucun objet d'enveloppe par message.
+   */
+  readonly context: C | undefined;
   /** Numéro de l'essai : 0 pour le premier. */
   readonly attempt: number;
   /** Identifiant du message, le MÊME à chaque essai. */
@@ -101,8 +106,9 @@ export interface IDeliveryJob<T> {
  * Un message rangé hors de la mémoire : ce qu'il faut pour le reprendre après un
  * redémarrage, à son échéance.
  */
-export interface IDeliveryRecord<T> {
+export interface IDeliveryRecord<T, C = undefined> {
   readonly payload: T;
+  readonly context: C | undefined;
   readonly attempt: number;
   readonly messageId: string;
   /** Échéance de l'essai, en millisecondes depuis l'époque Unix. */
@@ -120,13 +126,13 @@ export interface IDeliveryRecord<T> {
  * asynchrone garde sa propre file d'écriture. Une exception est rapportée à
  * `onError`, jamais propagée.
  */
-export interface IDeliveryStore<T> {
-  put(record: IDeliveryRecord<T>): void;
+export interface IDeliveryStore<T, C = undefined> {
+  put(record: IDeliveryRecord<T, C>): void;
   remove(messageId: string): void;
 }
 
 /** Réglages et dépendances d'une {@link DeliveryQueue}. */
-export interface IDeliveryQueueOptions<T> {
+export interface IDeliveryQueueOptions<T, C = undefined> {
   /** Messages en attente au plus, réessais en attente compris (entier ≥ 1). */
   readonly maxQueue: number;
   /** Envois en vol au plus (entier ≥ 1). */
@@ -137,7 +143,7 @@ export interface IDeliveryQueueOptions<T> {
    * Fait un essai et rend son verdict. Une exception — levée ou rejetée — compte
    * comme `failed` et part dans `onError`.
    */
-  send(job: IDeliveryJob<T>): Promise<DeliveryOutcome>;
+  send(job: IDeliveryJob<T, C>): Promise<DeliveryOutcome>;
   /** Crée l'identifiant d'un message neuf. */
   newMessageId(): string;
   /** Horloge, en millisecondes depuis l'époque Unix. */
@@ -159,11 +165,11 @@ export interface IDeliveryQueueOptions<T> {
    * Issue finale de chaque message — le crochet où ranger les échecs et les pertes
    * (lettres mortes), ou tracer les envois. Absent : rien n'est appelé.
    */
-  onSettled?(job: IDeliveryJob<T>, settlement: DeliverySettlement): void;
+  onSettled?(job: IDeliveryJob<T, C>, settlement: DeliverySettlement): void;
   /** Reçoit toute exception : de `send`, d'un crochet, du rangement. */
-  onError?(error: unknown, job: IDeliveryJob<T> | null): void;
+  onError?(error: unknown, job: IDeliveryJob<T, C> | null): void;
   /** Rangement hors mémoire ; absent = la file vit en mémoire seule. */
-  store?: IDeliveryStore<T>;
+  store?: IDeliveryStore<T, C>;
 }
 
 /** Ce qu'un producteur peut demander en déposant un message. */
@@ -173,8 +179,9 @@ export interface IEnqueueOptions {
 }
 
 /** Un essai en cours de vie — forme fixe, mis à jour en place d'un essai à l'autre. */
-class DeliveryJob<T> implements IDeliveryJob<T> {
+class DeliveryJob<T, C> implements IDeliveryJob<T, C> {
   readonly payload: T;
+  readonly context: C | undefined;
   attempt: number;
   /** Vide tant que le premier essai n'est pas parti, sans rangement. */
   messageId: string;
@@ -182,11 +189,13 @@ class DeliveryJob<T> implements IDeliveryJob<T> {
 
   constructor(
     payload: T,
+    context: C | undefined,
     attempt: number,
     messageId: string,
     lastAttempt: boolean,
   ) {
     this.payload = payload;
+    this.context = context;
     this.attempt = attempt;
     this.messageId = messageId;
     this.lastAttempt = lastAttempt;
@@ -219,17 +228,18 @@ function safeDelay(ms: number): number {
  *   now: Date.now,
  *   schedule: (fn, ms) => { const t = setTimeout(fn, ms); t.unref(); return () => clearTimeout(t); },
  * });
- * queue.enqueue(mail);
+ * queue.enqueue(mail);                        // cas courant
+ * queue.enqueue(mail, undefined, { delayMs }); // dépôt différé
  * ```
  */
-export class DeliveryQueue<T> implements IDeliveryCounters {
-  readonly #options: IDeliveryQueueOptions<T>;
+export class DeliveryQueue<T, C = undefined> implements IDeliveryCounters {
+  readonly #options: IDeliveryQueueOptions<T, C>;
   readonly #maxQueue: number;
   readonly #maxConcurrent: number;
   readonly #maxRetries: number;
-  readonly #store: IDeliveryStore<T> | null;
+  readonly #store: IDeliveryStore<T, C> | null;
   /** Messages prêts à partir (alloué au premier dépôt). */
-  #ready: CircularBuffer<DeliveryJob<T>> | null = null;
+  #ready: CircularBuffer<DeliveryJob<T, C>> | null = null;
   /** Annulations des attentes planifiées (alloué à la première). */
   #timers: Set<() => void> | null = null;
   /** Messages qui attendent leur échéance (réessai ou dépôt différé). */
@@ -247,7 +257,7 @@ export class DeliveryQueue<T> implements IDeliveryCounters {
    *   entier dans ses bornes — une file à zéro place ou à zéro envoi ne partirait
    *   jamais, sans un mot.
    */
-  constructor(options: IDeliveryQueueOptions<T>) {
+  constructor(options: IDeliveryQueueOptions<T, C>) {
     assertCount("maxQueue", options.maxQueue, 1);
     assertCount("maxConcurrent", options.maxConcurrent, 1);
     assertCount("maxRetries", options.maxRetries, 0);
@@ -288,12 +298,14 @@ export class DeliveryQueue<T> implements IDeliveryCounters {
    * courante, ou après `delayMs`.
    *
    * @param payload - ce qu'il faut envoyer.
+   * @param context - contexte porté à plat avec le message (rendu par
+   *   `job.context`) ; évite au producteur un objet d'enveloppe par message.
    * @param options - {@link IEnqueueOptions}.
    * @returns `false` si le message est refusé : file pleine (compté dans
    *   `droppedTotal`) ou file arrêtée.
    * @throws RangeError si `delayMs` n'est pas un nombre fini ≥ 0.
    */
-  enqueue(payload: T, options?: IEnqueueOptions): boolean {
+  enqueue(payload: T, context?: C, options?: IEnqueueOptions): boolean {
     const delayMs = options?.delayMs ?? 0;
     if (!Number.isFinite(delayMs) || delayMs < 0) {
       throw new RangeError(
@@ -307,7 +319,7 @@ export class DeliveryQueue<T> implements IDeliveryCounters {
       (ready === null ? 0 : ready.length) + this.#deferred >=
       this.#maxQueue
     ) {
-      this.#drop(payload);
+      this.#drop(payload, context);
       return false;
     }
     // Avec un rangement, l'identifiant est sa clé : il naît au dépôt. Sans, il
@@ -318,7 +330,13 @@ export class DeliveryQueue<T> implements IDeliveryCounters {
       if (id === null) return false;
       messageId = id;
     }
-    const job = new DeliveryJob(payload, 0, messageId, this.#maxRetries === 0);
+    const job = new DeliveryJob(
+      payload,
+      context,
+      0,
+      messageId,
+      this.#maxRetries === 0,
+    );
     if (delayMs > 0) {
       this.#defer(job, delayMs, true);
     } else {
@@ -340,7 +358,7 @@ export class DeliveryQueue<T> implements IDeliveryCounters {
    * @param records - les enregistrements relus du rangement.
    * @returns le nombre d'enregistrements pris en charge.
    */
-  restore(records: Iterable<IDeliveryRecord<T>>): number {
+  restore(records: Iterable<IDeliveryRecord<T, C>>): number {
     const now = this.#options.now();
     let taken = 0;
     for (const r of records) {
@@ -354,6 +372,7 @@ export class DeliveryQueue<T> implements IDeliveryCounters {
       if (messageId === null) break;
       const job = new DeliveryJob(
         r.payload,
+        r.context,
         attempt,
         messageId,
         attempt >= this.#maxRetries,
@@ -383,7 +402,7 @@ export class DeliveryQueue<T> implements IDeliveryCounters {
   }
 
   /** Met en file prête (la place a été vérifiée par l'appelant). */
-  #push(job: DeliveryJob<T>): void {
+  #push(job: DeliveryJob<T, C>): void {
     this.#ready ??= new CircularBuffer(
       this.#maxQueue,
       Math.min(INITIAL_SLOTS, this.#maxQueue),
@@ -397,7 +416,7 @@ export class DeliveryQueue<T> implements IDeliveryCounters {
    * Jamais rangé, donc rien à retirer du rangement ; l'essai n'existe que si
    * `onSettled` doit le recevoir.
    */
-  #drop(payload: T): void {
+  #drop(payload: T, context: C | undefined): void {
     this.#dropped++;
     const options = this.#options;
     if (
@@ -411,6 +430,7 @@ export class DeliveryQueue<T> implements IDeliveryCounters {
     // Une lettre morte a besoin d'une clé — payée par celui qui les range.
     const job = new DeliveryJob(
       payload,
+      context,
       0,
       this.#freshId() ?? "",
       this.#maxRetries === 0,
@@ -422,7 +442,7 @@ export class DeliveryQueue<T> implements IDeliveryCounters {
    * Attend `delayMs` puis remet en file prête ; `persist` = ranger l'échéance.
    * Un délai au-delà de {@link MAX_TIMER_DELAY_MS} se fait par tranches.
    */
-  #defer(job: DeliveryJob<T>, delayMs: number, persist: boolean): void {
+  #defer(job: DeliveryJob<T, C>, delayMs: number, persist: boolean): void {
     if (persist) this.#put(job, this.#options.now() + delayMs);
     this.#deferred++;
     this.#wait(job, delayMs);
@@ -433,7 +453,7 @@ export class DeliveryQueue<T> implements IDeliveryCounters {
    * le message, compté et réglé `failed` — appelée depuis un minuteur, une
    * exception tuerait le processus.
    */
-  #wait(job: DeliveryJob<T>, delayMs: number): void {
+  #wait(job: DeliveryJob<T, C>, delayMs: number): void {
     const hop = delayMs > MAX_TIMER_DELAY_MS ? MAX_TIMER_DELAY_MS : delayMs;
     const rest = delayMs - hop;
     this.#timers ??= new Set();
@@ -485,18 +505,19 @@ export class DeliveryQueue<T> implements IDeliveryCounters {
   }
 
   /** Message perdu sur une exception : compté `failed`, rapporté, réglé. */
-  #lost(job: DeliveryJob<T>, error: unknown): void {
+  #lost(job: DeliveryJob<T, C>, error: unknown): void {
     this.#failed++;
     this.#report(error, job);
     this.#settle(job, "failed");
   }
 
   /** Range l'échéance d'un message, si un rangement est branché. */
-  #put(job: DeliveryJob<T>, dueAt: number): void {
+  #put(job: DeliveryJob<T, C>, dueAt: number): void {
     const store = this.#store;
     if (store === null) return;
-    const record: IDeliveryRecord<T> = {
+    const record: IDeliveryRecord<T, C> = {
       payload: job.payload,
+      context: job.context,
       attempt: job.attempt,
       messageId: job.messageId,
       dueAt,
@@ -505,7 +526,7 @@ export class DeliveryQueue<T> implements IDeliveryCounters {
   }
 
   /** Règle un message : retiré du rangement, puis crochet `onSettled`. */
-  #settle(job: DeliveryJob<T>, settlement: DeliverySettlement): void {
+  #settle(job: DeliveryJob<T, C>, settlement: DeliverySettlement): void {
     const store = this.#store;
     if (store !== null && job.messageId !== "") {
       this.#guard(() => store.remove(job.messageId), job);
@@ -517,7 +538,7 @@ export class DeliveryQueue<T> implements IDeliveryCounters {
   }
 
   /** Exécute un geste qui ne doit rien interrompre ; une exception va à `onError`. */
-  #guard(fn: () => void, job: DeliveryJob<T> | null): void {
+  #guard(fn: () => void, job: DeliveryJob<T, C> | null): void {
     try {
       fn();
     } catch (error) {
@@ -525,7 +546,7 @@ export class DeliveryQueue<T> implements IDeliveryCounters {
     }
   }
 
-  #report(error: unknown, job: DeliveryJob<T> | null): void {
+  #report(error: unknown, job: DeliveryJob<T, C> | null): void {
     try {
       this.#options.onError?.(error, job);
     } catch {
@@ -560,7 +581,7 @@ export class DeliveryQueue<T> implements IDeliveryCounters {
    * Un essai : verdict, puis réessai, ou règlement et comptage. Ne rejette JAMAIS
    * — la promesse n'est attendue par personne.
    */
-  async #process(job: DeliveryJob<T>): Promise<void> {
+  async #process(job: DeliveryJob<T, C>): Promise<void> {
     try {
       if (job.messageId === "") job.messageId = this.#options.newMessageId();
       const outcome = await this.#options.send(job);

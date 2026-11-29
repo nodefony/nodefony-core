@@ -176,26 +176,16 @@ export interface IWebhookDispatcherDeps {
   log(message: string): void;
 }
 
-/**
- * Ce qu'une livraison emporte dans la file : l'abonnement visé et l'événement.
- * Le numéro d'essai et le `webhook-id` (le même à chaque réessai, pour que le
- * destinataire déduplique) sont tenus par la file commune.
- */
-interface IWebhookJob {
-  readonly ep: IWebhookEndpoint;
-  readonly event: IAuditEvent;
-}
-
 export class WebhookDispatcher {
   readonly #deps: IWebhookDispatcherDeps;
   /** File d'envoi commune — bornes prises à la politique, figée à la construction. */
-  readonly #queue: DeliveryQueue<IWebhookJob>;
+  readonly #queue: DeliveryQueue<IAuditEvent, IWebhookEndpoint>;
   #stopped = false;
 
   constructor(deps: IWebhookDispatcherDeps) {
     this.#deps = deps;
     const { maxQueue, maxConcurrent, maxRetries } = deps.policy;
-    this.#queue = new DeliveryQueue<IWebhookJob>({
+    this.#queue = new DeliveryQueue<IAuditEvent, IWebhookEndpoint>({
       maxQueue,
       maxConcurrent,
       maxRetries,
@@ -224,7 +214,8 @@ export class WebhookDispatcher {
     for (const ep of this.#deps.getSnapshot()) {
       if (!ep.enabled) continue;
       if (!matchesSubscription(ep.events, event.action)) continue;
-      this.#queue.enqueue({ ep, event });
+      // Le destinataire voyage à plat (contexte) : aucun objet d'enveloppe.
+      this.#queue.enqueue(event, ep);
     }
   }
 
@@ -232,13 +223,17 @@ export class WebhookDispatcher {
    * Signe + livre une tentative ; rend à la file son verdict. Le succès et
    * l'échec définitif sont tracés ICI ; un essai réessayé ne l'est pas.
    */
-  async #process(job: IDeliveryJob<IWebhookJob>): Promise<DeliveryOutcome> {
-    const { event } = job.payload;
+  async #process(
+    job: IDeliveryJob<IAuditEvent, IWebhookEndpoint>,
+  ): Promise<DeliveryOutcome> {
+    const event = job.payload;
+    const target = job.context;
+    if (target === undefined) return "cancelled";
     const attempt = job.attempt;
     // L'abonnement d'AUJOURD'HUI, pas la copie prise à l'empilement : supprimé,
     // désactivé ou désabonné de cet événement depuis, la tentative s'arrête ; et
     // elle part vers l'URL et sous le secret du moment.
-    const ep = this.#deps.currentEndpoint(job.payload.ep.id);
+    const ep = this.#deps.currentEndpoint(target.id);
     if (
       ep === null ||
       !ep.enabled ||

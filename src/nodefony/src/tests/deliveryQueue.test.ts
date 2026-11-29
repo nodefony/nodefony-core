@@ -343,7 +343,7 @@ describe("DeliveryQueue — délais", () => {
     "delayMs %s → RangeError, rien n'est déposé",
     (value) => {
       const d = decor([]);
-      expect(() => d.queue.enqueue("a", { delayMs: value })).toThrow(
+      expect(() => d.queue.enqueue("a", undefined, { delayMs: value })).toThrow(
         RangeError,
       );
       expect(d.queue.pending).toBe(0);
@@ -352,7 +352,7 @@ describe("DeliveryQueue — délais", () => {
 
   it("delayMs : le premier essai attend son échéance", async () => {
     const d = decor([]);
-    d.queue.enqueue("a", { delayMs: 60_000 });
+    d.queue.enqueue("a", undefined, { delayMs: 60_000 });
     await flush();
     expect(d.calls).toHaveLength(0);
     expect(d.queue.pending).toBe(1);
@@ -364,7 +364,7 @@ describe("DeliveryQueue — délais", () => {
   it("au-delà de 2³¹−1 ms, l'attente se fait par tranches — jamais un départ immédiat", async () => {
     const d = decor([]);
     const year = 365 * 24 * 3600 * 1000;
-    d.queue.enqueue("a", { delayMs: year });
+    d.queue.enqueue("a", undefined, { delayMs: year });
     const hops: number[] = [];
     while (d.calls.length === 0) {
       const t = d.timers.find((x) => !x.cancelled)!;
@@ -556,7 +556,15 @@ describe("DeliveryQueue — réentrance et arrêt", () => {
     expect(d.queue.pending).toBe(0);
     expect(d.queue.enqueue("b")).toBe(false);
     expect(
-      d.queue.restore([{ payload: "c", attempt: 0, messageId: "k", dueAt: 0 }]),
+      d.queue.restore([
+        {
+          payload: "c",
+          context: undefined,
+          attempt: 0,
+          messageId: "k",
+          dueAt: 0,
+        },
+      ]),
     ).toBe(0);
     await flush();
     expect(d.calls).toHaveLength(1);
@@ -578,6 +586,83 @@ describe("DeliveryQueue — réentrance et arrêt", () => {
     expect(d.queue.sentTotal).toBe(1);
     expect(d.live()).toBe(0);
     expect(d.queue.inFlight).toBe(0);
+  });
+});
+
+describe("DeliveryQueue — contexte porté à plat", () => {
+  it("le contexte voyage avec le message : essais, réessai, rangement, reprise, perte", async () => {
+    interface ITarget {
+      id: string;
+    }
+    const seen: (ITarget | undefined)[] = [];
+    const settled: [ITarget | undefined, DeliverySettlement][] = [];
+    const rows = new Map<string, IDeliveryRecord<string, ITarget>>();
+    const t1: ITarget = { id: "wh_1" };
+    const timers: (() => void)[] = [];
+    let ids = 0;
+    const outcomes: DeliveryOutcome[] = ["retry", "sent"];
+    const q = new DeliveryQueue<string, ITarget>({
+      maxQueue: 1,
+      maxConcurrent: 1,
+      maxRetries: 2,
+      send: async (job) => {
+        seen.push(job.context);
+        return outcomes.shift() ?? "sent";
+      },
+      newMessageId: () => `m${++ids}`,
+      now: () => 0,
+      schedule: (fn) => {
+        timers.push(fn);
+        return () => undefined;
+      },
+      onSettled: (job, s) => void settled.push([job.context, s]),
+      store: {
+        put: (r) => void rows.set(r.messageId, r),
+        remove: (id) => void rows.delete(id),
+      },
+    });
+    q.enqueue("a", t1);
+    expect(q.enqueue("b", { id: "wh_2" })).toBe(false); // jeté : le contexte suit quand même
+    await flush();
+    expect(rows.get("m1")!.context).toBe(t1); // rangé avec le réessai
+    timers.shift()!();
+    await flush();
+    expect(seen).toEqual([t1, t1]); // le MÊME objet, sans copie
+    expect(seen[1]).toBe(t1);
+    expect(settled).toEqual([
+      [{ id: "wh_2" }, "dropped"],
+      [t1, "sent"],
+    ]);
+
+    const back = new DeliveryQueue<string, ITarget>({
+      maxQueue: 1,
+      maxConcurrent: 1,
+      maxRetries: 0,
+      send: async (job) => {
+        seen.push(job.context);
+        return "sent";
+      },
+      newMessageId: () => "x",
+      now: () => 0,
+      schedule: () => () => undefined,
+    });
+    back.restore([
+      { payload: "r", context: t1, attempt: 0, messageId: "k", dueAt: 0 },
+    ]);
+    await flush();
+    expect(seen.at(-1)).toBe(t1);
+  });
+
+  it("sans contexte, job.context vaut undefined", async () => {
+    const d = decor([], {
+      send: async (job) => {
+        expect(job.context).toBeUndefined();
+        return "sent";
+      },
+    });
+    d.queue.enqueue("a");
+    await flush();
+    expect(d.queue.sentTotal).toBe(1);
   });
 });
 
@@ -604,7 +689,7 @@ describe("DeliveryQueue — rangement hors mémoire", () => {
   it("un dépôt différé est rangé avec son échéance", () => {
     const { rows, store } = memoryStore();
     const d = decor([], { store });
-    d.queue.enqueue("a", { delayMs: 1_000 });
+    d.queue.enqueue("a", undefined, { delayMs: 1_000 });
     expect(rows.get("m1")!.dueAt).toBe(d.clock + 1_000);
   });
 
@@ -629,6 +714,7 @@ describe("DeliveryQueue — rangement hors mémoire", () => {
     const next = decor([], { store });
     const future: IDeliveryRecord<string> = {
       payload: "b",
+      context: undefined,
       attempt: 2,
       messageId: "kept-b",
       dueAt: next.clock + 30_000,
@@ -654,6 +740,7 @@ describe("DeliveryQueue — rangement hors mémoire", () => {
     const d = decor([], { store, maxQueue: 2 });
     const records = ["x", "y", "z", "w"].map((p) => ({
       payload: p,
+      context: undefined,
       attempt: 0,
       messageId: `k-${p}`,
       dueAt: 0,
@@ -667,10 +754,23 @@ describe("DeliveryQueue — rangement hors mémoire", () => {
   it("enregistrements corrompus : numéro d'essai, échéance et identifiant assainis", async () => {
     const d = decor([], { maxRetries: 3 });
     const bad = [
-      { payload: "neg", attempt: -3, messageId: "k1", dueAt: Number.NaN },
-      { payload: "frac", attempt: 1.5, messageId: "", dueAt: 0 },
+      {
+        payload: "neg",
+        context: undefined,
+        attempt: -3,
+        messageId: "k1",
+        dueAt: Number.NaN,
+      },
+      {
+        payload: "frac",
+        context: undefined,
+        attempt: 1.5,
+        messageId: "",
+        dueAt: 0,
+      },
       {
         payload: "over",
+        context: undefined,
         attempt: 9,
         messageId: "k3",
         dueAt: Number.NEGATIVE_INFINITY,
