@@ -47,7 +47,12 @@ import type { IAudioSession, IAudioSessionOptions } from "./AudioSession";
 export type { MediaTransport } from "./AudioGraph";
 
 export type RefusalCode =
-  "native-hls" | "no-web-audio" | "not-ready" | "not-mse" | "not-running";
+  | "native-hls"
+  | "no-web-audio"
+  | "not-ready"
+  | "not-mse"
+  | "not-cors"
+  | "not-running";
 
 export class MediaRouteError extends Error {
   readonly reason: RefusalCode;
@@ -63,6 +68,8 @@ export interface IRouteProbe {
   /** `video.currentSrc` (ou `video.src`). */
   src: string;
   hasAudioContext: boolean;
+  /** `element.crossOrigin` : exigé pour `transport: "cors"`. */
+  crossOrigin?: string | null;
 }
 
 /**
@@ -83,6 +90,13 @@ export function routeRefusal(p: IRouteProbe): MediaRouteError | null {
     );
   if (p.src === "")
     return new MediaRouteError("not-ready", "la vidéo n'a pas encore démarré");
+  if (p.transport === "cors")
+    return (p.crossOrigin ?? null) === null
+      ? new MediaRouteError(
+          "not-cors",
+          "flux d'une autre origine sans crossOrigin : Web Audio n'en recevrait que du silence",
+        )
+      : null;
   if (!p.src.startsWith("blob:"))
     return new MediaRouteError(
       "not-mse",
@@ -168,6 +182,7 @@ export function createAudioEngine(
       transport,
       src: element.currentSrc || element.src,
       hasAudioContext: hasAudioContext() || ctx !== null,
+      crossOrigin: element.crossOrigin,
     });
     if (refusal !== null) return refusal;
     if (ctx === null || session.state !== "running")

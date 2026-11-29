@@ -24,8 +24,14 @@ import type { ChannelLayout, Gain, SourceKind } from "../../model/types";
 import { RAMP_TAU_S, dbToGain } from "../../model/units";
 import { rampTo } from "./Ramp";
 
-/** Comment un `<video>` est nourri, tel que le lecteur le nomme. */
-export type MediaTransport = "hls.js" | "natif";
+/**
+ * Comment un `<audio>`/`<video>` est nourri, tel que le lecteur le nomme :
+ * MSE par hls.js (adresse `blob:`), HLS natif (refusé), ou un flux d'une
+ * AUTRE origine qui l'autorise par CORS (radio sur Internet) — l'élément doit
+ * alors porter `crossOrigin`, sinon Web Audio ne reçoit que du silence
+ * (Web Audio API §1.25, sortie « muette » d'une source sans CORS).
+ */
+export type MediaTransport = "hls.js" | "natif" | "cors";
 
 /** Ce qui sort du son : une source, un bus, une tranche. */
 export interface IOutlet {
