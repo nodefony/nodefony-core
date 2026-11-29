@@ -73,21 +73,21 @@ export const SCAFFOLD_VERSIONS: Record<string, string> = {
   // développement et MEURT en production — `Cannot find package
   // '@node-rs/argon2'`, échec critique du boot, sur le chemin par défaut.
   "@node-rs/argon2": "^2.2.2",
-  "@types/node": "^26.6.7",
+  "@types/node": "^26.6.11",
   "@typescript/native-preview": "^7.0.0-dev.20260707.2",
   oxlint: "^1.95.0",
   // Les règles TYPÉES d'oxlint (`typeAware` du gabarit `.oxlintrc.json`) :
   // sans ce paquet, `npm run lint` sort en erreur « Failed to find tsgolint ».
-  "oxlint-tsgolint": "^7.0.2008",
+  "oxlint-tsgolint": "^7.0.2009",
   prettier: "^3.10.1",
   rolldown: "^1.3.3",
   typescript: "^6.0.3",
-  vitest: "^5.1.1",
+  vitest: "^5.1.2",
   // Mesure de couverture. DÉCLARÉE, et non installée à la demande par un script
   // `coverage:setup` : elle pèse 60 Ko, quand playwright et lighthouse — eux
   // restés à la demande — pèsent 5 et 21 Mo. Un installateur pour 60 Ko est une
   // entrée de plus dans un `package.json` que personne ne lit jusqu'au bout.
-  "@vitest/coverage-v8": "^5.1.1",
+  "@vitest/coverage-v8": "^5.1.2",
   // ── gRPC — la carte gRPC de la démo (`create app --demo`) ; le générateur
   // `create controller --kind grpc` (#764) lira la même table ──
   //
@@ -105,7 +105,7 @@ export const SCAFFOLD_VERSIONS: Record<string, string> = {
   react: "^19.3.1",
   "react-dom": "^19.3.1",
   "@vitejs/plugin-react": "^6.3.0",
-  "@types/react": "^19.3.1",
+  "@types/react": "^19.3.3",
   "@types/react-dom": "^19.3.0",
   // La scène 3D du jeu Prisme de la démo (`create app --demo`) : chargée à la
   // demande sur sa seule page, jamais par le framework.
@@ -117,7 +117,7 @@ export const SCAFFOLD_VERSIONS: Record<string, string> = {
   katex: "^0.19.1",
   vue: "^3.5.46",
   "@vitejs/plugin-vue": "^6.0.11",
-  svelte: "^5.59.1",
+  svelte: "^5.59.2",
   "@sveltejs/vite-plugin-svelte": "^7.3.2",
   // Contrôle de l'INTÉRIEUR des composants, enchaîné par le script `typecheck`
   // (`FRONTEND_PARAMS.componentTypecheck`) : `tsgo` ne lit ni un `.vue` ni un

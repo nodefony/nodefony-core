@@ -59,11 +59,11 @@
     "@nodefony/http": "^10.0.3",
     "@nodefony/orm-core": "^10.0.3",
     "@nodefony/security": "^10.0.3",
-    "@types/node": "26.6.7",
-    "@vitest/coverage-v8": "5.1.1",
+    "@types/node": "26.6.11",
+    "@vitest/coverage-v8": "5.1.2",
     "nodefony": "^10.0.3",
     "reflect-metadata": "0.2.2",
-    "vitest": "5.1.1"
+    "vitest": "5.1.2"
   },
   "private": false,
   "engines": {

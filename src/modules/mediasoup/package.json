@@ -42,11 +42,11 @@
     "@nodefony/frontend": "*",
     "@nodefony/http": "*",
     "@nodefony/orm-core": "*",
-    "@types/node": "26.6.7",
+    "@types/node": "26.6.11",
     "@vitejs/plugin-vue": "^6.0.11",
-    "@vitest/coverage-v8": "5.1.1",
+    "@vitest/coverage-v8": "5.1.2",
     "nodefony": "*",
-    "vitest": "5.1.1"
+    "vitest": "5.1.2"
   },
   "license": "Apache-2.0"
 }

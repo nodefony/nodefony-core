@@ -19,7 +19,7 @@
     "vite"
   ],
   "dependencies": {
-    "svelte": "5.59.1",
+    "svelte": "5.59.2",
     "tslib": "2.9.1"
   },
   "peerDependencies": {
@@ -35,7 +35,7 @@
     "@nodefony/frontend": "*",
     "@nodefony/http": "*",
     "@sveltejs/vite-plugin-svelte": "^7.3.2",
-    "@types/node": "26.6.7",
+    "@types/node": "26.6.11",
     "nodefony": "*",
     "svelte-check": "4.7.8"
   },
