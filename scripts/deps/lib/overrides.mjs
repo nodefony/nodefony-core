@@ -43,11 +43,21 @@ export const ACCEPTED_OVERRIDE_BREACHES = {
  * La forme globale (`"dep": spec`) n'est pas confrontée : elle vaut pour tous
  * les consommateurs, et chacun déclare sa plage.
  *
+ * Un override imbriqué vaut pour TOUT le sous-arbre de `parent`, pas pour ses
+ * seules dépendances directes : chaque descendant installé qui déclare `dep` est
+ * confronté à son tour, sous la clé `parent>descendant>dep`. Vécu :
+ * `"@angular/build": { "rolldown": "$rolldown" }` — un correctif pour Angular,
+ * qui épingle 1.3.1 — imposait aussi rolldown 1.3.4 au vite 8.3.8 d'Angular, qui
+ * déclare `~1.2.18` : le défaut même qui avait vidé la page de Studio, et la
+ * garde, qui ne lisait que le parent, rendait vert. `MORT` ne se dit alors que
+ * si personne, dans le sous-arbre, ne déclare plus `dep`.
+ *
  * @param {Record<string, unknown> | undefined} overrides - champ `overrides` de la racine
- * @param {{ rootVersion: (name: string) => string | null, declared: (parent: string) => { version: string, deps: Record<string, string> } | null }} read
+ * @param {{ rootVersion: (name: string) => string | null, declared: (parent: string) => { version: string, deps: Record<string, string> } | null, subtree?: (parent: string) => Array<{ name: string, version: string, deps: Record<string, string> }> }} read
  *   `rootVersion` : version installée d'une dépendance directe (résout `$dep`) ;
- *   `declared` : version installée de `parent` et ses dépendances déclarées, ou `null` s'il n'est pas installé.
- * @param {Record<string, string>} [accepted] - exceptions motivées, clé `parent>dep`
+ *   `declared` : version installée de `parent` et ses dépendances déclarées, ou `null` s'il n'est pas installé ;
+ *   `subtree` : les descendants installés de `parent` (lui exclu), chacun avec ses dépendances déclarées.
+ * @param {Record<string, string>} [accepted] - exceptions motivées, clé `parent>dep` ou `parent>descendant>dep`
  * @returns {Array<{ key: string, parent: string, parentVersion?: string, dep?: string, declared?: string, forced?: string, verdict: string, reason?: string }>}
  */
 export function overrideBreaches(
@@ -62,6 +72,8 @@ export function overrideBreaches(
     const parent = keyName(key);
     const info = read.declared(parent);
     if (info === null) continue; // non installé : rien à confronter
+    // Lu une fois par parent, et seulement s'il porte un override imbriqué.
+    const descendants = read.subtree?.(parent) ?? [];
     for (const [k, v] of Object.entries(val)) {
       const dep = keyName(k);
       const spec = typeof v === "string" ? v : v?.["."];
@@ -69,31 +81,49 @@ export function overrideBreaches(
       const forced = spec.startsWith("$")
         ? read.rootVersion(spec.slice(1))
         : spec;
-      const pair = `${parent}>${dep}`;
-      const base = { key: pair, parent, parentVersion: info.version, dep };
-      const declared = info.deps[dep];
-      if (declared === undefined) {
-        out.push({ ...base, forced: forced ?? spec, verdict: "MORT" });
+      const declarers = [];
+      if (info.deps[dep] !== undefined)
+        declarers.push({
+          key: `${parent}>${dep}`,
+          version: info.version,
+          declared: info.deps[dep],
+        });
+      for (const d of descendants)
+        if (d.deps[dep] !== undefined)
+          declarers.push({
+            key: `${parent}>${d.name}>${dep}`,
+            version: d.version,
+            declared: d.deps[dep],
+          });
+      if (declarers.length === 0) {
+        out.push({
+          key: `${parent}>${dep}`,
+          parent,
+          parentVersion: info.version,
+          dep,
+          forced: forced ?? spec,
+          verdict: "MORT",
+        });
         continue;
       }
-      if (forced === null || !semver.validRange(declared)) continue;
-      const exact = semver.valid(forced);
-      const inRange = exact
-        ? semver.satisfies(forced, declared, { includePrerelease: true })
-        : semver.intersects(forced, declared);
-      if (inRange) continue;
-      const floor = semver.minVersion(declared);
-      const patchOnly =
-        exact !== null &&
-        floor !== null &&
-        semver.major(exact) === floor.major &&
-        semver.minor(exact) === floor.minor;
-      const entry = { ...base, declared, forced };
-      if (patchOnly) out.push({ ...entry, verdict: "correctif" });
-      else if (Object.hasOwn(accepted, pair)) {
-        covered.add(pair);
-        out.push({ ...entry, verdict: "accepté", reason: accepted[pair] });
-      } else out.push({ ...entry, verdict: "HORS-PLAGE" });
+      if (forced === null) continue;
+      for (const { key: pair, version, declared } of declarers) {
+        const verdict = rangeVerdict(forced, declared);
+        if (verdict === null) continue;
+        const entry = {
+          key: pair,
+          parent,
+          parentVersion: version,
+          dep,
+          declared,
+          forced,
+        };
+        if (verdict === "correctif") out.push({ ...entry, verdict });
+        else if (Object.hasOwn(accepted, pair)) {
+          covered.add(pair);
+          out.push({ ...entry, verdict: "accepté", reason: accepted[pair] });
+        } else out.push({ ...entry, verdict: "HORS-PLAGE" });
+      }
     }
   }
   // Une exception ne se juge que si son tiers est installé — même règle que
@@ -107,6 +137,30 @@ export function overrideBreaches(
         reason,
       });
   return out;
+}
+
+/**
+ * Une version forcée sort-elle de la plage déclarée, et de combien ?
+ *
+ * @param {string} forced - version (ou plage) imposée
+ * @param {string} declared - plage déclarée par le tiers
+ * @returns {"correctif" | "hors" | null} `null` dans la plage (ou plage illisible),
+ *   `correctif` si seule la version de correctif diffère du plancher déclaré.
+ */
+function rangeVerdict(forced, declared) {
+  if (!semver.validRange(declared)) return null;
+  const exact = semver.valid(forced);
+  const inRange = exact
+    ? semver.satisfies(forced, declared, { includePrerelease: true })
+    : semver.intersects(forced, declared);
+  if (inRange) return null;
+  const floor = semver.minVersion(declared);
+  return exact !== null &&
+    floor !== null &&
+    semver.major(exact) === floor.major &&
+    semver.minor(exact) === floor.minor
+    ? "correctif"
+    : "hors";
 }
 
 /**

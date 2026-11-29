@@ -64,6 +64,38 @@ describe("overrideBreaches — un override ne pousse pas un tiers hors de sa pla
       "vite>rolldown": "EXCEPTION-SANS-OBJET",
     });
   });
+  it("vécu : un correctif pour Angular qui déborde sur SON vite (~1.2.18) → HORS-PLAGE sous la clé du descendant", () => {
+    const sub = {
+      ...read,
+      declared: () => ({ version: "22.3.0", deps: { rolldown: "1.3.1" } }),
+      subtree: () => [
+        { name: "vite", version: "8.3.8", deps: { rolldown: "~1.2.18" } },
+        { name: "autre", version: "1.0.0", deps: { semver: "^7" } },
+      ],
+    };
+    const got = overrideBreaches(
+      { "@angular/build": { rolldown: "1.3.4" } },
+      sub,
+      {},
+    ).map((b) => [b.key, b.verdict, b.parentVersion]);
+    expect(got).toEqual([
+      ["@angular/build>rolldown", "correctif", "22.3.0"],
+      ["@angular/build>vite>rolldown", "HORS-PLAGE", "8.3.8"],
+    ]);
+  });
+  it("un descendant seul déclare la dépendance → pas MORT, il est confronté", () => {
+    const sub = {
+      ...read,
+      declared: () => ({ version: "1.0.0", deps: {} }),
+      subtree: () => [{ name: "x", version: "2.0.0", deps: { y: "^1.0.0" } }],
+    };
+    expect(
+      overrideBreaches({ p: { y: "1.4.0" } }, sub, {}).map((b) => b.verdict),
+    ).toEqual([]);
+    expect(
+      overrideBreaches({ p: { z: "1.0.0" } }, sub, {}).map((b) => b.verdict),
+    ).toEqual(["MORT"]);
+  });
   it("parent non installé → rien à confronter, jamais un verdict supposé", () => {
     expect(verdicts({ absent: { x: "1.0.0" } })).toEqual({});
     expect(verdicts({}, { "absent>x": "motif" })).toEqual({});

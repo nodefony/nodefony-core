@@ -734,20 +734,60 @@ const readPkg = (name) => {
     return null;
   }
 };
+const declaredDeps = (p) => ({
+  ...p.peerDependencies,
+  ...p.optionalDependencies,
+  ...p.dependencies,
+});
+// Résolution de Node : `<dir>/node_modules/<name>`, en remontant jusqu'à la
+// racine — c'est ainsi qu'un vite imbriqué sous Angular trouve SON rolldown.
+const resolveInstalledDir = (fromDir, name) => {
+  for (let d = fromDir; ; d = path.dirname(d)) {
+    const candidate = path.join(d, "node_modules", name);
+    if (fs.existsSync(path.join(candidate, "package.json"))) return candidate;
+    if (d === ROOT || path.dirname(d) === d) return null;
+  }
+};
+// Les descendants installés de `parent` (dépendances ET optionnelles ; un pair
+// vient du consommateur, il n'est pas dans le sous-arbre), chacun une fois.
+const subtreeOf = (parent) => {
+  const start = resolveInstalledDir(ROOT, parent);
+  if (start === null) return [];
+  const seen = new Set([fs.realpathSync(start)]);
+  const queue = [start];
+  const out = [];
+  while (queue.length > 0) {
+    const dir = queue.pop();
+    let p;
+    try {
+      p = JSON.parse(fs.readFileSync(path.join(dir, "package.json"), "utf8"));
+    } catch {
+      continue;
+    }
+    if (dir !== start)
+      out.push({ name: p.name, version: p.version, deps: declaredDeps(p) });
+    for (const name of Object.keys({
+      ...p.optionalDependencies,
+      ...p.dependencies,
+    })) {
+      const child = resolveInstalledDir(dir, name);
+      if (child === null) continue;
+      const real = fs.realpathSync(child);
+      if (seen.has(real)) continue;
+      seen.add(real);
+      queue.push(child);
+    }
+  }
+  return out;
+};
 const breaches = overrideBreaches(overridesRacine, {
   rootVersion: (name) => readPkg(name)?.version ?? null,
   declared: (parent) => {
     const p = readPkg(parent);
     if (p === null) return null;
-    return {
-      version: p.version,
-      deps: {
-        ...p.peerDependencies,
-        ...p.optionalDependencies,
-        ...p.dependencies,
-      },
-    };
+    return { version: p.version, deps: declaredDeps(p) };
   },
+  subtree: subtreeOf,
 });
 const breachFatals = breaches.filter(
   (b) => b.verdict === "HORS-PLAGE" || b.verdict === "EXCEPTION-SANS-OBJET",
