@@ -6,6 +6,7 @@
 export type * from "./model/types";
 export * from "./model/events";
 export * from "./model/units";
+export * from "./model/faderLaw";
 export * from "./model/policy";
 export * from "./model/ballistics";
 export * from "./model/bands";

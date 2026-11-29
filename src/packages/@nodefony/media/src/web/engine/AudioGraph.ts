@@ -1,0 +1,570 @@
+/**
+ * Graphe — epic §9 `engine/AudioGraph.ts` et §10 « couche 1 » : des SOURCES
+ * typées entrent, des BUS les additionnent, des CONNEXIONS les relient, et un
+ * bus finit sur les haut-parleurs.
+ *
+ * Le graphe REÇOIT son contexte (epic §4.3) : temps réel ou
+ * `OfflineAudioContext`, il ne fait pas la différence — c'est ce qui permet de
+ * le prouver hors temps réel.
+ *
+ * Règles tenues ici :
+ *  - une source porte un `kind` OBLIGATOIRE (epic §5) : c'est lui qui dit ce
+ *    que les couches du dessus ont le droit de lui faire ;
+ *  - une source `broadcast` n'a AUCUN nœud à elle : sa sortie est le nœud
+ *    reçu, et ses connexions sont des câbles directs (0 dB, sans rampe) ;
+ *  - toute autre connexion est un `GainNode` mené en rampe : brancher ou
+ *    débrancher à chaud ne produit aucune discontinuité ;
+ *  - un bus est UN `GainNode` : ses entrées s'y additionnent (Web Audio API
+ *    §1.5, « fan-in »), son gain est son fader ;
+ *  - le graphe reste sans cycle : une boucle sans retard est muette dans
+ *    Web Audio (§1.5.2), on la refuse au branchement.
+ */
+import { MediaPolicyError } from "../../model/policy";
+import type { ChannelLayout, Gain, SourceKind } from "../../model/types";
+import { RAMP_TAU_S, dbToGain } from "../../model/units";
+import { rampTo } from "./Ramp";
+
+/** Comment un `<video>` est nourri, tel que le lecteur le nomme. */
+export type MediaTransport = "hls.js" | "natif";
+
+/** Ce qui sort du son : une source, un bus, une tranche. */
+export interface IOutlet {
+  readonly id: string;
+  readonly output: AudioNode;
+  /** Le type de ce qui sort : `broadcast` impose un câble direct. */
+  readonly kind?: SourceKind;
+}
+
+/** Ce qui reçoit du son : un bus, une tranche, les haut-parleurs. */
+export interface IInlet {
+  readonly id: string;
+  readonly input: AudioNode;
+}
+
+interface ISourceBase {
+  /** OBLIGATOIRE, sans défaut : voix, musique, ou apport à ne pas toucher. */
+  kind: SourceKind;
+  /** Nom affiché ; à défaut, l'identifiant. */
+  label?: string;
+  /** Canaux de ce qui entre, si l'appelant le sait (sinon : lu sur la piste, ou stéréo). */
+  layout?: ChannelLayout;
+}
+
+/** Un `<audio>` / `<video>` (une fois par élément, pour toujours : cf `AudioEngine`). */
+export interface IElementSource extends ISourceBase {
+  element: HTMLMediaElement;
+  transport: MediaTransport;
+}
+/** Un flux (micro, WebRTC, `captureStream()`). */
+export interface IStreamSource extends ISourceBase {
+  stream: MediaStream;
+}
+/** Une piste audio seule (consumer WebRTC). */
+export interface ITrackSource extends ISourceBase {
+  track: MediaStreamTrack;
+}
+/** Un nœud du même contexte : oscillateur, tampon lu en boucle, sortie d'un worklet. */
+export interface INodeSource extends ISourceBase {
+  node: AudioNode;
+}
+
+/** Ce qu'on branche : exactement UNE origine, et toujours un `kind`. */
+export type SourceSpec =
+  IElementSource | IStreamSource | ITrackSource | INodeSource;
+
+export type SourceOrigin = "element" | "stream" | "track" | "node";
+
+export interface ISourceLayout {
+  /** Ce qui entre (observé ou déclaré). */
+  readonly input: ChannelLayout;
+  /**
+   * Ce qui sort : `"stereo"` (défaut ; un mono est copié à gauche et à droite)
+   * ou `"mono"` (somme normalisée `½(G + D)`, Web Audio API §4.2). Bascule
+   * FRANCHE (`channelCount`) : pour un passage en fondu, le bouton mono de la
+   * tranche. Interdit sur `broadcast`.
+   */
+  output: ChannelLayout;
+}
+
+export interface ISource extends IOutlet {
+  readonly role: "source";
+  readonly kind: SourceKind;
+  readonly label: string;
+  readonly origin: SourceOrigin;
+  readonly layout: ISourceLayout;
+}
+
+export interface IBus extends IInlet, IOutlet {
+  readonly role: "bus";
+  readonly label: string;
+  /** Fader du bus, en dB (`-Infinity` = fermé). */
+  readonly faderDb: Gain;
+  readonly muted: boolean;
+  fader(db: Gain): void;
+  mute(on: boolean): void;
+}
+
+export interface ISpeakers extends IInlet {
+  readonly role: "speakers";
+}
+
+export interface IConnectOptions {
+  /** Niveau de l'envoi, en dB (défaut 0). Refusé sur `broadcast`. */
+  gainDb?: Gain;
+  /** Câble fixe : branché d'un coup, sans `GainNode` (une source vers SA tranche). */
+  fixed?: boolean;
+}
+
+export interface IConnection {
+  readonly from: string;
+  readonly to: string;
+  readonly gainDb: Gain;
+  /** Câble direct (aucun nœud) : `fixed`, ou source `broadcast`. */
+  readonly direct: boolean;
+  /** Change le niveau de l'envoi, en rampe. */
+  gain(db: Gain): void;
+}
+
+export type GraphRole = "source" | "bus" | "speakers" | "insert";
+
+export interface IGraphNode {
+  id: string;
+  role: GraphRole;
+  label: string;
+  kind?: SourceKind;
+}
+
+export interface IGraphEdge {
+  from: string;
+  to: string;
+  gainDb: Gain;
+  direct: boolean;
+}
+
+/** L'état du graphe, pour le dessiner (schéma du signal, debugbar). */
+export interface IGraphDump {
+  nodes: IGraphNode[];
+  edges: IGraphEdge[];
+}
+
+export type GraphFault = "duplicate" | "unknown" | "cycle" | "unsupported";
+
+export class MediaGraphError extends Error {
+  readonly fault: GraphFault;
+  constructor(fault: GraphFault, message: string) {
+    super(message);
+    this.name = "MediaGraphError";
+    this.fault = fault;
+  }
+}
+
+/** Ce que le graphe demande au moteur pour un élément média (cf `AudioEngine`). */
+export interface IElementPort {
+  /** Le nœud source de cet élément (créé une fois, mémorisé). Lève `MediaRouteError`. */
+  acquire(spec: IElementSource): AudioNode;
+  /** La source quitte le graphe : l'élément retrouve le son direct. */
+  release(element: HTMLMediaElement): void;
+}
+
+export interface IAudioGraphOptions {
+  elements?: IElementPort;
+}
+
+export interface IAudioGraph {
+  readonly context: BaseAudioContext;
+  /** La sortie physique (`destination`). */
+  readonly speakers: ISpeakers;
+  readonly sources: readonly ISource[];
+  readonly buses: readonly IBus[];
+  attachSource(id: string, spec: SourceSpec): ISource;
+  /** Retire la source et tous ses câbles. */
+  detachSource(id: string): void;
+  createBus(id: string, label?: string): IBus;
+  removeBus(id: string): void;
+  /** Relie `from` à `to` (idempotent : rappelé, il ne fait que régler le niveau). */
+  connect(from: IOutlet, to: IInlet, options?: IConnectOptions): IConnection;
+  /** Défait le câble, en fondu s'il porte un gain. */
+  disconnect(from: IOutlet, to: IInlet): void;
+  connected(from: IOutlet, to: IInlet): boolean;
+  /** Retire tout ce qui touche à ce point (tranche qui s'en va). */
+  isolate(id: string): void;
+  dump(): IGraphDump;
+}
+
+interface IWire {
+  from: IOutlet;
+  to: IInlet;
+  /** `null` : câble direct. */
+  node: GainNode | null;
+  gainDb: Gain;
+  /** `false` : en cours de fondu vers zéro, sera retiré. */
+  live: boolean;
+  timer: ReturnType<typeof setTimeout> | null;
+}
+
+interface ISourceEntry {
+  source: ISource;
+  raw: AudioNode;
+  element: HTMLMediaElement | null;
+}
+
+const key = (from: string, to: string) => `${from}\u0000${to}`;
+
+/** Seul un contexte temps réel sait lire un flux (et voit le temps passer). */
+const isRealtime = (ctx: BaseAudioContext): ctx is AudioContext =>
+  "createMediaStreamSource" in ctx;
+
+const layoutOf = (count: number): ChannelLayout =>
+  count === 1 ? "mono" : count === 2 ? "stereo" : count;
+
+/** Temps laissé à un fondu vers zéro avant de retirer le câble : 8 τ ≈ −70 dB. */
+const FADE_OUT_MS = RAMP_TAU_S * 8 * 1000;
+
+export function createAudioGraph(
+  ctx: BaseAudioContext,
+  options: IAudioGraphOptions = {},
+): IAudioGraph {
+  const sources = new Map<string, ISourceEntry>();
+  const buses = new Map<string, IBus>();
+  const wires = new Map<string, IWire>();
+  const labels = new Map<string, string>();
+  const speakers: ISpeakers = {
+    id: "speakers",
+    role: "speakers",
+    input: ctx.destination,
+  };
+
+  const taken = (id: string) =>
+    id === speakers.id || sources.has(id) || buses.has(id);
+  const claim = (id: string) => {
+    if (taken(id))
+      throw new MediaGraphError("duplicate", `« ${id} » existe déjà`);
+  };
+
+  /** `to` mène-t-il déjà à `from` ? (parcours des câbles posés) */
+  const reaches = (start: string, goal: string): boolean => {
+    const seen = new Set<string>();
+    const todo = [start];
+    for (let at = todo.pop(); at !== undefined; at = todo.pop()) {
+      if (at === goal) return true;
+      if (seen.has(at)) continue;
+      seen.add(at);
+      for (const w of wires.values()) if (w.from.id === at) todo.push(w.to.id);
+    }
+    return false;
+  };
+
+  const unplug = (w: IWire) => {
+    if (w.timer !== null) clearTimeout(w.timer);
+    w.timer = null;
+    if (w.node === null) w.from.output.disconnect(w.to.input);
+    else {
+      w.from.output.disconnect(w.node);
+      w.node.disconnect();
+    }
+    wires.delete(key(w.from.id, w.to.id));
+  };
+
+  const rawNode = (spec: SourceSpec): AudioNode => {
+    if ("node" in spec) return spec.node;
+    if ("element" in spec) {
+      if (options.elements === undefined)
+        throw new MediaGraphError(
+          "unsupported",
+          "ce graphe ne sait pas brancher un élément média (pas de moteur)",
+        );
+      return options.elements.acquire(spec);
+    }
+    if (!isRealtime(ctx))
+      throw new MediaGraphError(
+        "unsupported",
+        "un flux ne se lit que dans un contexte temps réel",
+      );
+    return ctx.createMediaStreamSource(
+      "stream" in spec ? spec.stream : new MediaStream([spec.track]),
+    );
+  };
+
+  const inputLayout = (spec: SourceSpec): ChannelLayout => {
+    if (spec.layout !== undefined) return spec.layout;
+    const track =
+      "track" in spec
+        ? spec.track
+        : "stream" in spec
+          ? spec.stream.getAudioTracks()[0]
+          : undefined;
+    const count = track?.getSettings().channelCount;
+    return count === undefined ? "stereo" : layoutOf(count);
+  };
+
+  const graph: IAudioGraph = {
+    context: ctx,
+    speakers,
+    get sources() {
+      return [...sources.values()].map((e) => e.source);
+    },
+    get buses() {
+      return [...buses.values()];
+    },
+
+    attachSource(id, spec) {
+      claim(id);
+      const { kind } = spec;
+      const raw = rawNode(spec);
+      const input = inputLayout(spec);
+      const origin: SourceOrigin =
+        "node" in spec
+          ? "node"
+          : "element" in spec
+            ? "element"
+            : "stream" in spec
+              ? "stream"
+              : "track";
+      const label = spec.label ?? id;
+      let source: ISource;
+      if (kind === "broadcast") {
+        // Aucun nœud : ce qui sort EST ce qui est entré.
+        source = {
+          id,
+          role: "source",
+          kind,
+          label,
+          origin,
+          output: raw,
+          layout: {
+            input,
+            get output() {
+              return input;
+            },
+            set output(_next: ChannelLayout) {
+              throw new MediaPolicyError(kind, "channels");
+            },
+          },
+        };
+      } else {
+        // Sortie stéréo explicite : un mono y est copié à gauche et à droite.
+        const out = ctx.createGain();
+        out.channelCount = 2;
+        out.channelCountMode = "explicit";
+        out.channelInterpretation = "speakers";
+        raw.connect(out);
+        let output: ChannelLayout = "stereo";
+        source = {
+          id,
+          role: "source",
+          kind,
+          label,
+          origin,
+          output: out,
+          layout: {
+            input,
+            get output() {
+              return output;
+            },
+            set output(next: ChannelLayout) {
+              if (next !== "mono" && next !== "stereo")
+                throw new MediaGraphError(
+                  "unsupported",
+                  "sortie d'une source : « mono » ou « stereo »",
+                );
+              output = next;
+              // Un seul canal « explicit » : les entrées y sont sommées par
+              // `½(G + D)` ; en aval, ce mono est recopié à gauche et à droite.
+              out.channelCount = next === "mono" ? 1 : 2;
+            },
+          },
+        };
+      }
+      labels.set(id, label);
+      sources.set(id, {
+        source,
+        raw,
+        element: "element" in spec ? spec.element : null,
+      });
+      return source;
+    },
+
+    detachSource(id) {
+      const entry = sources.get(id);
+      if (entry === undefined) return;
+      graph.isolate(id);
+      if (entry.source.output !== entry.raw) {
+        entry.raw.disconnect(entry.source.output);
+        entry.source.output.disconnect();
+      }
+      sources.delete(id);
+      labels.delete(id);
+      if (entry.element !== null) options.elements?.release(entry.element);
+    },
+
+    createBus(id, label = id) {
+      claim(id);
+      const node = ctx.createGain();
+      node.channelCount = 2;
+      node.channelCountMode = "explicit";
+      node.channelInterpretation = "speakers";
+      let faderDb: Gain = 0;
+      let muted = false;
+      const apply = () => rampTo(ctx, node.gain, muted ? 0 : dbToGain(faderDb));
+      const bus: IBus = {
+        id,
+        role: "bus",
+        label,
+        input: node,
+        output: node,
+        get faderDb() {
+          return faderDb;
+        },
+        get muted() {
+          return muted;
+        },
+        fader(db) {
+          faderDb = Number.isNaN(db) ? 0 : db;
+          apply();
+        },
+        mute(on) {
+          muted = on;
+          apply();
+        },
+      };
+      buses.set(id, bus);
+      labels.set(id, label);
+      return bus;
+    },
+
+    removeBus(id) {
+      const bus = buses.get(id);
+      if (bus === undefined) return;
+      graph.isolate(id);
+      bus.output.disconnect();
+      buses.delete(id);
+      labels.delete(id);
+    },
+
+    connect(from, to, opts = {}) {
+      const k = key(from.id, to.id);
+      const direct = opts.fixed === true || from.kind === "broadcast";
+      if (opts.gainDb !== undefined && opts.gainDb !== 0 && direct) {
+        if (from.kind === "broadcast")
+          throw new MediaPolicyError("broadcast", "gain");
+        throw new MediaGraphError(
+          "unsupported",
+          "un câble fixe ne porte pas de gain",
+        );
+      }
+      let wire = wires.get(k);
+      if (wire === undefined) {
+        if (from.id === to.id || reaches(to.id, from.id))
+          throw new MediaGraphError(
+            "cycle",
+            `relier « ${from.id} » à « ${to.id} » fermerait une boucle`,
+          );
+        let node: GainNode | null = null;
+        if (direct) from.output.connect(to.input);
+        else {
+          node = ctx.createGain();
+          node.gain.value = 0;
+          from.output.connect(node);
+          node.connect(to.input);
+        }
+        wire = { from, to, node, gainDb: 0, live: true, timer: null };
+        wires.set(k, wire);
+      }
+      const w = wire;
+      if (w.timer !== null) clearTimeout(w.timer);
+      w.timer = null;
+      w.live = true;
+      w.gainDb = opts.gainDb ?? w.gainDb;
+      if (w.node !== null) rampTo(ctx, w.node.gain, dbToGain(w.gainDb));
+      return {
+        from: from.id,
+        to: to.id,
+        direct: w.node === null,
+        get gainDb() {
+          return w.gainDb;
+        },
+        gain(db) {
+          if (w.node === null) {
+            if (from.kind === "broadcast")
+              throw new MediaPolicyError("broadcast", "gain");
+            throw new MediaGraphError(
+              "unsupported",
+              "un câble fixe ne porte pas de gain",
+            );
+          }
+          w.gainDb = db;
+          if (w.live) rampTo(ctx, w.node.gain, dbToGain(db));
+        },
+      };
+    },
+
+    disconnect(from, to) {
+      const w = wires.get(key(from.id, to.id));
+      if (w === undefined || !w.live) return;
+      if (w.node === null) {
+        unplug(w);
+        return;
+      }
+      w.live = false;
+      rampTo(ctx, w.node.gain, 0);
+      // Hors temps réel, l'horloge du mur ne dit rien du rendu : le câble
+      // reste, à zéro. En temps réel, il est retiré une fois le fondu fini.
+      if (isRealtime(ctx))
+        w.timer = setTimeout(() => {
+          w.timer = null;
+          if (!w.live) unplug(w);
+        }, FADE_OUT_MS);
+    },
+
+    connected(from, to) {
+      return wires.get(key(from.id, to.id))?.live === true;
+    },
+
+    isolate(id) {
+      // Retirer pendant le parcours d'une `Map` est défini : l'itérateur suit.
+      for (const w of wires.values())
+        if (w.from.id === id || w.to.id === id) unplug(w);
+    },
+
+    dump() {
+      const nodes = new Map<string, IGraphNode>();
+      for (const { source: s } of sources.values())
+        nodes.set(s.id, {
+          id: s.id,
+          role: "source",
+          label: s.label,
+          kind: s.kind,
+        });
+      for (const b of buses.values())
+        nodes.set(b.id, { id: b.id, role: "bus", label: b.label });
+      nodes.set(speakers.id, {
+        id: speakers.id,
+        role: "speakers",
+        label: "haut-parleurs",
+      });
+      const edges: IGraphEdge[] = [];
+      for (const w of wires.values()) {
+        if (!w.live) continue;
+        // Un point que le graphe n'a pas créé (une tranche) : un insert.
+        for (const end of [w.from, w.to])
+          if (!nodes.has(end.id)) {
+            const node: IGraphNode = {
+              id: end.id,
+              role: "insert",
+              label: labels.get(end.id) ?? end.id,
+            };
+            if ("kind" in end && end.kind !== undefined) node.kind = end.kind;
+            nodes.set(end.id, node);
+          }
+        edges.push({
+          from: w.from.id,
+          to: w.to.id,
+          gainDb: w.gainDb,
+          direct: w.node === null,
+        });
+      }
+      return { nodes: [...nodes.values()], edges };
+    },
+  };
+  return graph;
+}

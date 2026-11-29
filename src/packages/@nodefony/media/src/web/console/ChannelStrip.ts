@@ -15,10 +15,17 @@
  *    plutôt que par le `channelCount = 1` de l'epic, qui basculerait d'un coup ;
  *  - une source `broadcast` n'a AUCUN de ces nœuds : entrée et sortie sont le
  *    même point, et chaque réglage lève `MediaPolicyError`.
+ *
+ * Console (sous-ticket 4) — la même tranche porte aussi, sans nœud de plus
+ * tant qu'on ne s'en sert pas :
+ *  - `gain()` : le gain d'ENTRÉE (« trim »), sur le nœud d'entrée lui-même ;
+ *  - `pan()` : un `StereoPannerNode` inséré avant le fader à la PREMIÈRE
+ *    balance demandée (au centre, il est l'identité d'un signal stéréo) ;
+ *  - `mute()` et `soloMute()` : le fader mené à zéro, sans perdre sa position.
  */
 import { assertAllowed } from "../../model/policy";
 import type { Gain, SourceKind } from "../../model/types";
-import { dbToGain } from "../../model/units";
+import { clampDb, dbToGain } from "../../model/units";
 import { CROSSFADE_TAU_S, rampTo } from "../engine/Ramp";
 import {
   DIALOGUE,
@@ -29,6 +36,16 @@ import {
   clampGainDb,
 } from "./presets";
 import type { IStripSettings } from "./presets";
+
+/** Bornes du gain d'entrée (« trim »), en dB. */
+export const TRIM_MIN_DB = -20;
+export const TRIM_MAX_DB = 20;
+
+export interface IChannelStripOptions {
+  /** Bornes du fader, en dB (défaut : celles du lecteur TV, −24 … +6). */
+  faderMinDb?: number;
+  faderMaxDb?: number;
+}
 
 /** Temps laissé au compresseur fraîchement branché pour remplir son pré-retard. */
 const COMPRESSOR_PRIME_S = 0.02;
@@ -42,8 +59,21 @@ export interface IChannelStrip {
   readonly settings: Readonly<IStripSettings>;
   /** Correction d'intensité en place, en dB (cf {@link IChannelStrip.trim}). */
   readonly trimDb: Gain;
+  /** Gain d'entrée en place, en dB. */
+  readonly inputDb: Gain;
+  /** Balance en place : −1 (gauche) … 0 … +1 (droite). */
+  readonly panValue: number;
+  readonly muted: boolean;
   /** Fader en dB (borné), en rampe. */
   fader(db: Gain): void;
+  /** Gain d'ENTRÉE (« trim »), en dB, borné à ±20 : avant tout traitement. */
+  gain(db: Gain): void;
+  /** Balance gauche/droite, −1 … +1. */
+  pan(value: number): void;
+  /** Coupe la tranche ; le fader garde sa position. */
+  mute(on: boolean): void;
+  /** Coupée parce qu'une AUTRE tranche est en solo (cf `SoloLogic`). */
+  soloMute(on: boolean): void;
   dialogue(on: boolean): void;
   night(on: boolean): void;
   lowCut(on: boolean): void;
@@ -66,9 +96,19 @@ export interface IChannelStrip {
 export function createChannelStrip(
   ctx: BaseAudioContext,
   kind: SourceKind,
+  options: IChannelStripOptions = {},
 ): IChannelStrip {
   const settings: IStripSettings = { ...NEUTRAL_SETTINGS };
   let trimDb = 0;
+  let inputDb = 0;
+  let panValue = 0;
+  let muted = false;
+  let soloMuted = false;
+  const clampFader =
+    options.faderMinDb === undefined && options.faderMaxDb === undefined
+      ? clampGainDb
+      : (db: number) =>
+          clampDb(db, options.faderMinDb ?? -Infinity, options.faderMaxDb ?? 0);
 
   // Entrée stéréo explicite : une chaîne mono est copiée à gauche et à droite.
   const input = ctx.createGain();
@@ -84,7 +124,14 @@ export function createChannelStrip(
       output: input,
       settings,
       trimDb: 0,
+      inputDb: 0,
+      panValue: 0,
+      muted: false,
       fader: () => assertAllowed(kind, "gain"),
+      gain: () => assertAllowed(kind, "gain"),
+      pan: () => assertAllowed(kind, "pan"),
+      mute: () => assertAllowed(kind, "mute"),
+      soloMute: () => assertAllowed(kind, "mute"),
       dialogue: refuse,
       night: refuse,
       lowCut: refuse,
@@ -170,8 +217,12 @@ export function createChannelStrip(
     rampTo(
       ctx,
       fader.gain,
-      dbToGain(settings.gainDb + (settings.dialogue ? DIALOGUE.trimDb : 0)),
+      muted || soloMuted
+        ? 0
+        : dbToGain(settings.gainDb + (settings.dialogue ? DIALOGUE.trimDb : 0)),
     );
+  /** La balance n'existe qu'une fois demandée : une tranche TV n'en paie pas le nœud. */
+  let panner: StereoPannerNode | null = null;
   /** Les côtés portent deux réglages : mono (zéro) et dialogue (atténués). */
   const setSides = () =>
     rampTo(
@@ -189,8 +240,44 @@ export function createChannelStrip(
     get trimDb() {
       return trimDb;
     },
+    get inputDb() {
+      return inputDb;
+    },
+    get panValue() {
+      return panValue;
+    },
+    get muted() {
+      return muted;
+    },
     fader(db) {
-      settings.gainDb = clampGainDb(db);
+      settings.gainDb = clampFader(db);
+      setFader();
+    },
+    gain(db) {
+      inputDb = clampDb(db, TRIM_MIN_DB, TRIM_MAX_DB);
+      rampTo(ctx, input.gain, dbToGain(inputDb));
+    },
+    pan(value) {
+      assertAllowed(kind, "pan");
+      panValue = Number.isNaN(value) ? 0 : Math.min(1, Math.max(-1, value));
+      if (panner === null) {
+        if (panValue === 0) return;
+        // Inséré au centre, où il ne change pas un échantillon d'un signal
+        // stéréo (Web Audio API §1.31.2) : les deux branchements se font
+        // dans le même tour, donc entre deux blocs de rendu.
+        panner = ctx.createStereoPanner();
+        level.connect(panner).connect(fader);
+        level.disconnect(fader);
+      }
+      rampTo(ctx, panner.pan, panValue);
+    },
+    mute(on) {
+      assertAllowed(kind, "mute");
+      muted = on;
+      setFader();
+    },
+    soloMute(on) {
+      soloMuted = on;
       setFader();
     },
     dialogue(on) {

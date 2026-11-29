@@ -42,7 +42,13 @@ export function createLevelTap(
       measureInto(buffer, at, out.right);
     },
     remove() {
-      from.disconnect(splitter);
+      // Le point mesuré a pu quitter le graphe avant son vumètre (source
+      // retirée, tous ses câbles avec) : `disconnect(cible)` lèverait alors.
+      try {
+        from.disconnect(splitter);
+      } catch {
+        // Déjà débranché : rien à défaire.
+      }
       splitter.disconnect();
     },
   };

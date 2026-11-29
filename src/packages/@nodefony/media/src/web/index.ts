@@ -1,10 +1,13 @@
 /**
  * `media/web` — l'implémentation Web Audio, navigateur seulement (epic §9).
- * Réduction : moteur + session, une tranche, trois points de mesure, la
- * façade du lecteur TV. Ni bus, ni envois, ni spatialisation, ni conférence.
+ * Moteur + session, sources typées, bus et connexions (sous-ticket 4), la
+ * console (tranches, sous-groupes, master, solo), trois points de mesure, la
+ * façade du lecteur TV. Ni envois pré-fader, ni mix-minus, ni spatialisation,
+ * ni conférence (sous-tickets suivants).
  */
 export * from "./engine/Ramp";
 export * from "./engine/AudioSession";
+export * from "./engine/AudioGraph";
 export * from "./engine/AudioEngine";
 export type * from "./engine/taps/Tap";
 export * from "./engine/taps/LevelTap";
@@ -13,6 +16,10 @@ export * from "./engine/taps/LoudnessTap";
 export * from "./engine/worklets/loudness.worklet";
 export * from "./console/presets";
 export * from "./console/ChannelStrip";
+export * from "./console/SoloLogic";
+export * from "./console/Console";
+export * from "./ui/LedMeter";
+export * from "./ui/LevelFeed";
 export * from "./player/TvAudio";
 export * from "./ui/MeterPainter";
 export * from "./ui/MeterFeed";

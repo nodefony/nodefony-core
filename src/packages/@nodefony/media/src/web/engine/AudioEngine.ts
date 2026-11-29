@@ -1,7 +1,15 @@
 /**
- * Moteur — epic §9 `engine/AudioEngine.ts`, réduit à ce qu'un lecteur
- * demande : LE contexte (par la session), et le branchement d'un élément
- * `<video>` sur une entrée du graphe.
+ * Moteur — epic §9 `engine/AudioEngine.ts` et §10 « couche 1 » : LE contexte
+ * (par la session), des sources typées, des bus, des connexions
+ * (`attachSource`, `createBus`, `connect`, `speakers` — le routage lui-même
+ * vit dans `AudioGraph.ts`), et le branchement direct d'un élément `<video>`
+ * sur une entrée (`attach`, le chemin du lecteur TV).
+ *
+ * Le contexte ne naît qu'au premier `session.unlock()` (un geste) : avant, le
+ * graphe n'existe pas et `attachSource` / `createBus` lèvent `not-running`.
+ * ÉCART avec l'esquisse §10, où `createAudioEngine()` allume la table
+ * aussitôt : ici, pas de contexte tant que personne n'a demandé de son (un
+ * `AudioContext` créé sans geste reste suspendu et coûte un fil audio).
  *
  * Pièges absorbés ici (constatés au banc, Chrome, 2026-11) :
  *
@@ -20,11 +28,23 @@
  */
 import type { IMediaBus } from "../../model/events";
 import type { SourceKind } from "../../model/types";
+import { createAudioGraph } from "./AudioGraph";
+import type {
+  IAudioGraph,
+  IBus,
+  IConnectOptions,
+  IConnection,
+  IInlet,
+  IOutlet,
+  ISource,
+  ISpeakers,
+  MediaTransport,
+  SourceSpec,
+} from "./AudioGraph";
 import { createAudioSession, hasAudioContext } from "./AudioSession";
 import type { IAudioSession, IAudioSessionOptions } from "./AudioSession";
 
-/** Comment le `<video>` est nourri, tel que `boxPlayer` le nomme. */
-export type MediaTransport = "hls.js" | "natif";
+export type { MediaTransport } from "./AudioGraph";
 
 export type RefusalCode =
   "native-hls" | "no-web-audio" | "not-ready" | "not-mse" | "not-running";
@@ -71,7 +91,10 @@ export function routeRefusal(p: IRouteProbe): MediaRouteError | null {
   return null;
 }
 
-/** Une source branchée. `kind` est OBLIGATOIRE, sans défaut (epic §5). */
+/**
+ * Un élément branché par `attach()` (le chemin du lecteur). `kind` est
+ * OBLIGATOIRE, sans défaut (epic §5). Pour le graphe : {@link SourceSpec}.
+ */
 export interface ISourceOptions {
   kind: SourceKind;
   transport: MediaTransport;
@@ -108,6 +131,22 @@ export interface IAudioEngine {
   release(): Promise<void>;
   /** Ferme le contexte. DÉFINITIF : tout élément déjà branché restera muet. */
   close(): Promise<void>;
+
+  // ── Le routage (epic §10, couche 1) ──
+  /** Le graphe du contexte, ou `null` avant le premier `unlock()`. */
+  readonly graph: IAudioGraph | null;
+  /** Les haut-parleurs. Lève `not-running` sans contexte. */
+  readonly speakers: ISpeakers;
+  /**
+   * Fait entrer une source : un élément, un flux, une piste ou un nœud.
+   * `kind` est obligatoire — le compilateur refuse de l'omettre.
+   */
+  attachSource(id: string, spec: SourceSpec): ISource;
+  detachSource(id: string): void;
+  /** Un point de sommation, avec son fader. */
+  createBus(id: string, label?: string): IBus;
+  connect(from: IOutlet, to: IInlet, options?: IConnectOptions): IConnection;
+  disconnect(from: IOutlet, to: IInlet): void;
 }
 
 export function createAudioEngine(
@@ -118,6 +157,75 @@ export function createAudioEngine(
   let attached: HTMLMediaElement | null = null;
   /** Une source par élément, pour toujours (un second appel lèverait). */
   const sources = new WeakMap<HTMLMediaElement, MediaElementAudioSourceNode>();
+  let graph: IAudioGraph | null = null;
+
+  const refusalOf = (
+    element: HTMLMediaElement,
+    transport: MediaTransport,
+  ): MediaRouteError | null => {
+    const ctx = session.context;
+    const refusal = routeRefusal({
+      transport,
+      src: element.currentSrc || element.src,
+      hasAudioContext: hasAudioContext() || ctx !== null,
+    });
+    if (refusal !== null) return refusal;
+    if (ctx === null || session.state !== "running")
+      return new MediaRouteError(
+        "not-running",
+        "session audio non démarrée : un geste de l'utilisateur est requis",
+      );
+    return null;
+  };
+
+  /** Le nœud de cet élément : créé une fois, puis repris (débranché de tout). */
+  const elementNode = (
+    ctx: AudioContext,
+    element: HTMLMediaElement,
+  ): MediaElementAudioSourceNode => {
+    let node = sources.get(element);
+    if (node === undefined) {
+      node = ctx.createMediaElementSource(element);
+      sources.set(element, node);
+    } else {
+      // Élément déjà connu, resté branché en direct depuis son départ.
+      node.disconnect();
+    }
+    return node;
+  };
+
+  /** Le graphe du contexte en place ; un contexte fermé puis recréé en a un neuf. */
+  const graphOf = (): IAudioGraph | null => {
+    const ctx = session.context;
+    if (ctx === null || ctx.state === "closed") return null;
+    if (graph?.context !== ctx)
+      graph = createAudioGraph(ctx, {
+        elements: {
+          acquire(spec) {
+            const refusal = refusalOf(spec.element, spec.transport);
+            if (refusal !== null) throw refusal;
+            return elementNode(ctx, spec.element);
+          },
+          release(element) {
+            // Une fois par élément, pour toujours : le son repart en direct.
+            const node = sources.get(element);
+            if (node === undefined || ctx.state === "closed") return;
+            node.disconnect();
+            node.connect(ctx.destination);
+          },
+        },
+      });
+    return graph;
+  };
+  const needGraph = (): IAudioGraph => {
+    const g = graphOf();
+    if (g === null)
+      throw new MediaRouteError(
+        "not-running",
+        "moteur éteint : `session.unlock()` d'abord, dans un geste de l'utilisateur",
+      );
+    return g;
+  };
 
   return {
     session,
@@ -125,19 +233,7 @@ export function createAudioEngine(
       return attached;
     },
     refusal(element, source) {
-      const ctx = session.context;
-      const refusal = routeRefusal({
-        transport: source.transport,
-        src: element.currentSrc || element.src,
-        hasAudioContext: hasAudioContext() || ctx !== null,
-      });
-      if (refusal !== null) return refusal;
-      if (ctx === null || session.state !== "running")
-        return new MediaRouteError(
-          "not-running",
-          "session audio non démarrée : un geste de l'utilisateur est requis",
-        );
-      return null;
+      return refusalOf(element, source.transport);
     },
     attach(element, source, into) {
       const refusal = this.refusal(element, source);
@@ -146,15 +242,7 @@ export function createAudioEngine(
         throw refusal ?? new Error("contexte audio absent");
       if (attached === element) return;
       if (attached !== null) this.detach();
-      let node = sources.get(element);
-      if (node === undefined) {
-        node = ctx.createMediaElementSource(element);
-        sources.set(element, node);
-      } else {
-        // Élément déjà connu, resté branché en direct depuis son `detach()`.
-        node.disconnect();
-      }
-      node.connect(into);
+      elementNode(ctx, element).connect(into);
       attached = element;
     },
     detach() {
@@ -177,7 +265,30 @@ export function createAudioEngine(
     },
     async close() {
       attached = null;
+      graph = null;
       await session.close();
+    },
+
+    get graph() {
+      return graphOf();
+    },
+    get speakers() {
+      return needGraph().speakers;
+    },
+    attachSource(id, spec) {
+      return needGraph().attachSource(id, spec);
+    },
+    detachSource(id) {
+      graphOf()?.detachSource(id);
+    },
+    createBus(id, label) {
+      return needGraph().createBus(id, label);
+    },
+    connect(from, to, wiring) {
+      return needGraph().connect(from, to, wiring);
+    },
+    disconnect(from, to) {
+      graphOf()?.disconnect(from, to);
     },
   };
 }
