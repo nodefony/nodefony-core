@@ -27,6 +27,8 @@ import semver from "semver";
 export const ACCEPTED_OVERRIDE_BREACHES = {
   "@esbuild-kit/core-utils>esbuild":
     "sécurité — écarte la version d'esbuild signalée par Dependabot",
+  "@angular/build>vite":
+    "une seule copie de vite ET de rolldown — sans lui, le vite 8.3 d'Angular garde rolldown 1.2 à côté du nôtre ; éprouvé (#999) : 230 morceaux bâtis valides, fronts Angular servis et construits",
 };
 
 /**
