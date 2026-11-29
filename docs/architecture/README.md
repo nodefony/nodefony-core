@@ -7,12 +7,12 @@ topic: architecture-index
 audience: [developer, devops]
 tags: [architecture, index]
 status: stable
-updated: 2026-07-22
+updated: 2026-11-29
 ---
 
 # Architecture
 
-> Sept pages sur ce qui ne relève **d'aucun module en particulier** : ce qui tient l'ensemble
+> Huit pages sur ce qui ne relève **d'aucun module en particulier** : ce qui tient l'ensemble
 > debout. Un guide vous dit quoi taper ; ces pages-ci vous disent ce qui se passe pendant que
 > vous tapez — et c'est ce qui sert quand quelque chose ne se comporte pas comme prévu.
 
@@ -22,7 +22,10 @@ updated: 2026-07-22
 [
   { "icon": "🗺️", "title": "Vue d'ensemble", "href": "vue-ensemble.md", "featured": true,
     "desc": "Ce qu'est Nodefony, ce qu'il n'est pas, ses partis pris — et ce que chacun coûte. La page à lire en premier si vous évaluez le framework.",
-    "meta": "le territoire avant le détail" }
+    "meta": "le territoire avant le détail" },
+  { "icon": "⚡", "title": "Temps réel et IA", "href": "temps-reel-et-ia.md",
+    "desc": "Quand choisir Nodefony pour une application temps réel ou pilotée par des agents : un pipeline pour HTTP, WebSocket, SSE et gRPC, MCP intégré, binaire CBOR — et quand ne pas le choisir.",
+    "meta": "la page à donner à qui doit décider" }
 ]
 ```
 

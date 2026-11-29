@@ -1375,6 +1375,8 @@ const html = doc({
       url: HOME_URL,
       type: "website",
       noindex: CHANNEL === "next",
+      // Le plan qui couvre la page (llms.txt v2) : un seul, à la racine du site.
+      describedBy: `${SITE_URL}/llms.txt`,
       jsonLd: [
         websiteNode(SITE_URL),
         softwareNode({

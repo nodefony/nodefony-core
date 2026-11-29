@@ -175,6 +175,7 @@ describe("check-site-seo — réciprocité hreflang", () => {
         alternates,
         jsonLd: { "@type": "WebPage", url },
         image: siteImage(SITE),
+        describedBy: `${SITE}/llms.txt`,
       },
     )}</head></html>`;
   const alt = translationGroups([fr, en()]).get(fr.url);

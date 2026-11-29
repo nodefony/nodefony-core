@@ -42,7 +42,7 @@ Construit le SITE de documentation publié — toute la doc Nodefony en HTML aut
 - **Usage** : `node scripts/site/build-docs-site.mjs [--out tmp/sites/docs] [--mount /docs] [--channel published|next] [--quiet]`
 - **Usage** : `node scripts/site/build-docs-site.mjs --list`
 - **Appelé par** : `node.js.yml` · `.githooks/pre-push` · `site/build-site.mjs` · `.claude/skills/nodefony-devkit-bench/scripts/bench-first-impression.mjs` · `.claude/skills/nodefony-documentation/scripts/doc-lint.mjs` · `.claude/skills/nodefony-documentation/scripts/render-figures.mjs`
-- **Utilise** : `lib/repo-root.mjs` · `deps/shims/deepmerge/index.js` · `site/lib/admonitions.mjs` · `site/lib/adr-publication.mjs` · `site/lib/api-reference.mjs` · `site/lib/html-text.mjs` · `site/lib/markdown-source.mjs` · `site/lib/module-docs.mjs` · `site/lib/out-dir.mjs` · `site/lib/page-summary.mjs` · `site/lib/seo-head.mjs` · `site/lib/site-nav.mjs` · `site/lib/site-versions.mjs` · `site/lib/translations.mjs` · `site/markdown-highlight.mjs`
+- **Utilise** : `lib/repo-root.mjs` · `deps/shims/deepmerge/index.js` · `site/lib/admonitions.mjs` · `site/lib/adr-publication.mjs` · `site/lib/api-reference.mjs` · `site/lib/html-text.mjs` · `site/lib/markdown-source.mjs` · `site/lib/module-docs.mjs` · `site/lib/out-dir.mjs` · `site/lib/page-summary.mjs` · `site/lib/seo-head.mjs` · `site/lib/site-nav.mjs` · `site/lib/site-versions.mjs` · `site/lib/translations.mjs` · `site/lib/webmcp-tools.mjs` · `site/markdown-highlight.mjs`
 
 ## [`build-perf-site.mjs`](build-perf-site.mjs)
 
@@ -188,3 +188,10 @@ L'adresse d'une traduction suit la convention : `/<langue>` + celle de la source
 
 - **Lancé par** : `npm run test:tooling`
 - **Utilise** : `site/lib/markdown-source.mjs` · `site/lib/seo-check.mjs` · `site/lib/seo-head.mjs` · `site/lib/translations.mjs`
+
+## [`webmcp-tools.test.mjs`](webmcp-tools.test.mjs)
+
+Les outils WebMCP du site, exécutés TELS QU'ILS SONT SERVIS : la chaîne `WEBMCP_TOOLS_JS` tourne dans un faux document (node:vm), avec le moteur de recherche sérialisé comme le fait le générateur (`searchDocs.toString()`). Aucun navigateur n'implémente encore WebMCP hors d'un essai de Chrome : c'est ce banc qui dit que les deux outils répondent juste. /
+
+- **Lancé par** : `npm run test:tooling`
+- **Utilise** : `site/lib/webmcp-tools.mjs`

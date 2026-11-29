@@ -141,5 +141,13 @@ Le plan pour les moteurs au format sitemap 0.9 — fonctions PURES, éprouvées 
 Les pages TRADUITES du site : qui traduit quoi, et la traduction est-elle à jour de sa source ?
 
 - **Usage** : `import { translationGroups, staleTranslations, sourceFingerprint } from "./lib/translations.mjs"`
-- **Appelé par** : `site/build-docs-site.mjs`
+- **Appelé par** : `site/build-docs-site.mjs` · `.claude/skills/nodefony-documentation/scripts/doc-lint.mjs`
 - **Testé par** : `site/translations.test.mjs`
+
+## [`webmcp-tools.mjs`](webmcp-tools.mjs)
+
+Les outils WebMCP du site de documentation : chaque page DÉCLARE à l'agent du navigateur deux outils en lecture seule — chercher dans la documentation, et lire une page en Markdown.
+
+- **Usage** : `import { WEBMCP_TOOLS_JS } from "./lib/webmcp-tools.mjs"`
+- **Appelé par** : `site/build-docs-site.mjs`
+- **Testé par** : `site/webmcp-tools.test.mjs`

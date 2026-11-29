@@ -504,7 +504,7 @@ describe("MCP — le REGISTRE d'outils (ce qu'une application ajoute)", () => {
    * tient tout outil pour DESTRUCTIF (`readOnlyHint: false`,
    * `destructiveHint: true`). Un client prudent demandait donc confirmation pour
    * chaque lecture — inutilisable — et un client pressé n'en demandait jamais.
-   * Les sept outils intégrés ne font que LIRE : ils le disent.
+   * Les outils intégrés ne font que LIRE, et le disent — sauf `nodefony_profile_route`, qui émet des requêtes et le déclare.
    */
   it("🔴 les outils intégrés se publient en LECTURE SEULE, fermés sur l'application", () => {
     // Les outils DÉCLARÉS, pas ceux servis à un anonyme : les deux outils

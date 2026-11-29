@@ -23,6 +23,7 @@ function page({
     `<title>${title}</title>`,
     `<meta name="description" content="${description}">`,
     `<link rel="canonical" href="${url}">`,
+    `<link rel="describedby" href="https://x.test/llms.txt">`,
     `<meta property="og:type" content="article">`,
     `<meta property="og:site_name" content="Nodefony">`,
     `<meta property="og:image" content="https://x.test/og-image.png">`,
@@ -137,6 +138,35 @@ describe("siteDefects — un site", () => {
 });
 
 describe("balises en double (faux verts)", () => {
+  it("exige d'une page indexable le llms.txt qui la couvre (llms.txt v2)", () => {
+    expect(pageDefects(readSeoHead(page({ drop: ["describedby"] })))).toContain(
+      'sans rel="describedby" vers le llms.txt qui couvre la page',
+    );
+    // Une page retirée de l'index n'est listée par aucun plan : rien à déclarer.
+    expect(
+      pageDefects(
+        readSeoHead(
+          page({
+            drop: ["describedby"],
+            extraHead: '<meta name="robots" content="noindex">',
+          }),
+        ),
+      ),
+    ).toEqual([]);
+  });
+
+  it.each([["nosnippet"], ["max-snippet:0"]])(
+    "refuse une page indexable qui s'interdit l'extrait (%s)",
+    (directive) => {
+      const defects = pageDefects(
+        readSeoHead(
+          page({ extraHead: `<meta name="robots" content="${directive}">` }),
+        ),
+      );
+      expect(defects.some((d) => d.startsWith("extrait interdit"))).toBe(true);
+    },
+  );
+
   it.each([
     ["description", '<meta name="description" content="Autre">'],
     ["canonical", '<link rel="canonical" href="https://x.test/z/">'],

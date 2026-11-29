@@ -4,11 +4,13 @@
 // Usage : node doc-lint.mjs /tmp/corpus/*.md
 import fs, { readFileSync, existsSync } from "node:fs";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { resoudreCorpus, instructionsDe } from "./corpus.mjs";
 import { indexerIdentifiants, symbolesFantomes } from "./symboles.mjs";
 import { defautsDesFigures } from "./figures.mjs";
 import { exampleDefects } from "./examples.mjs";
 import { SYMBOL_ANCHOR_RE } from "./anchor-context.mjs";
+import { translationParityDefects } from "./translation-parity.mjs";
 
 // Les compteurs sont des ARTEFACTS régénérables (gen-counters.mjs) → tmp/scratch/doc-work/.
 import { execSync } from "node:child_process";
@@ -212,6 +214,14 @@ for (const f of files) {
   // Une page générée le DÉCLARE (`generated: <script>`) — on ne le déduit ni du chemin ni
   // du nom, qui changeraient au prochain producteur.
   const isGenerated = Boolean(fm.generated);
+  // 6ᵉ RÉGIME — une TRADUCTION. Elle se reconnaît à `translationOf`, qui nomme sa
+  // source. Lui réclamer « Lexique », « Pièges », « Pour aller plus loin » serait lui
+  // demander d'écrire en français : elle porte ces sections DANS SA LANGUE. Elle se
+  // juge donc sur ce qui ne se traduit pas — la forme de sa source
+  // (`translation-parity.mjs`) et l'empreinte du texte traduit — et la source, elle,
+  // passe le standard complet. Le site refuse déjà de bâtir une traduction
+  // périmée ; ce contrôle le dit avant, à l'endroit où l'on écrit.
+  const isTranslation = Boolean(fm.translationOf);
 
   // 1) Frontmatter minimal (convention A). Un index de dossier ne porte pas les champs de
   // publication (`title`/`updated`/`source`) : il n'est ni rendu, ni versionné comme une page.
@@ -223,7 +233,19 @@ for (const f of files) {
       ? ["title", "topic", "audience", "status", "generated", "source"]
       : isIndexReadme
         ? ["module", "topic", "audience", "status"]
-        : ["title", "topic", "audience", "updated", "source", "status"]) {
+        : isTranslation
+          ? [
+              "title",
+              "topic",
+              "audience",
+              "updated",
+              "source",
+              "status",
+              "lang",
+              "translationOf",
+              "sourceHash",
+            ]
+          : ["title", "topic", "audience", "updated", "source", "status"]) {
     if (!fm[k]) errs.push(`frontmatter manquant: ${k}`);
   }
   if (isAdr && fm.status && !ADR_STATUS.test(fm.status))
@@ -261,17 +283,18 @@ for (const f of files) {
   const isRoot = f.replace(/^\.\//, "") === "docs/index.md";
 
   // 2) Sections obligatoires (un régime par nature de page).
-  const required = isIndexReadme
-    ? []
-    : isGenerated
-      ? REQUIRED_GENERATED
-      : isAdr
-        ? REQUIRED_ADR
-        : isHub
-          ? REQUIRED_HUB
-          : isLexique
-            ? REQUIRED_LEXIQUE
-            : REQUIRED;
+  const required =
+    isIndexReadme || isTranslation
+      ? []
+      : isGenerated
+        ? REQUIRED_GENERATED
+        : isAdr
+          ? REQUIRED_ADR
+          : isHub
+            ? REQUIRED_HUB
+            : isLexique
+              ? REQUIRED_LEXIQUE
+              : REQUIRED;
   for (const r of required)
     if (!r.re.test(src)) errs.push(`section manquante: ${r.key}`);
 
@@ -292,7 +315,8 @@ for (const f of files) {
     isLexique ||
     isIndexReadme ||
     isAdr ||
-    isGenerated;
+    isGenerated ||
+    isTranslation;
   if (!testsOptOut) {
     if (!TESTS_HEADING.test(src))
       errs.push("section « Tests » manquante (ou `tests: none` si justifié)");
@@ -315,15 +339,34 @@ for (const f of files) {
     );
   // « Retour au hub » pour une page de module ; « Retour » suffit pour une page
   // transverse, qui n'a pas de hub de module au-dessus d'elle — seulement la racine.
-  if (
-    !isHub &&
-    !isIndexReadme &&
-    !isAdr &&
-    !/⬆️\s+\*\*Retour(\s+au\s+hub)?\*\*/m.test(src)
-  )
+  // Une traduction dit « retour » dans sa langue : seul le repère ⬆️ en gras est commun.
+  const backLink = isTranslation
+    ? /⬆️\s+\*\*[^*\n]+\*\*/m
+    : /⬆️\s+\*\*Retour(\s+au\s+hub)?\*\*/m;
+  if (!isHub && !isIndexReadme && !isAdr && !backLink.test(src))
     errs.push(
       "retour manquant (1ʳᵉ ligne de « Pour aller plus loin » : `- ⬆️ **Retour au hub** : …`)",
     );
+
+  // 4ter) TRADUCTION — la forme de sa source, et une empreinte à jour. Un seul calcul
+  // d'empreinte dans le dépôt : celui du site (`translations.mjs#sourceFingerprint`).
+  if (isTranslation) {
+    const sourcePath = path.resolve(path.dirname(f), fm.translationOf);
+    if (!existsSync(sourcePath))
+      errs.push(`translationOf vise ${fm.translationOf}, introuvable`);
+    else {
+      const sourceSrc = readFileSync(sourcePath, "utf8");
+      errs.push(...translationParityDefects(src, sourceSrc));
+      const { sourceFingerprint } = await import(
+        pathToFileURL(path.join(REPO, "scripts/site/lib/translations.mjs")).href
+      );
+      const expected = sourceFingerprint(sourceSrc);
+      if (fm.sourceHash !== expected)
+        errs.push(
+          `traduction périmée : sourceHash « ${fm.sourceHash || "absent"} », la source est à « ${expected} » — mettre la traduction à jour, puis sourceHash: ${expected}`,
+        );
+    }
+  }
 
   // 5) Ancres <fichier>#<Symbole> présentes (une doc « code = vérité » sans ancre = suspecte).
   // Un hub oriente et ne cite pas le code : lui réclamer des ancres fabriquerait du faux.

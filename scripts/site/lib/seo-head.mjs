@@ -294,6 +294,9 @@ export function ogLocale(lang) {
  * @param p.jsonLd - un nœud schema.org ou une liste de nœuds
  * @param p.image - image d'aperçu ({@link siteImage}) — exigée par Open Graph
  * @param p.noindex - page à NE PAS indexer (site `/next/`, page introuvable)
+ * @param p.describedBy - adresse ABSOLUE du `llms.txt` qui couvre la page
+ *   (`rel="describedby"`, llms.txt v2) ; omise sur une page non indexable,
+ *   qu'aucun plan ne liste
  * @returns les balises, une par ligne
  * @throws Error si une adresse n'est pas absolue, ou si `alternates` omet la page
  */
@@ -308,9 +311,12 @@ export function seoHead({
   jsonLd,
   noindex = false,
   image,
+  describedBy,
 }) {
   if (!url.startsWith("https://"))
     throw new Error(`adresse canonique non absolue : ${url}`);
+  if (describedBy !== undefined && !describedBy.startsWith("https://"))
+    throw new Error(`llms.txt non absolu : ${describedBy}`);
   if (alternates.length > 0 && !alternates.some((a) => a.url === url))
     throw new Error(`alternates de ${url} : la page doit s'y lister elle-même`);
   for (const a of alternates)
@@ -343,7 +349,14 @@ export function seoHead({
   const json = JSON.stringify(graph).replace(/</g, "\\u003c");
   return [
     `<meta name="description" content="${attr(description)}">`,
-    ...(noindex ? [`<meta name="robots" content="noindex">`] : []),
+    // Une page indexable lève les limites d'extrait et d'aperçu : être cité par
+    // les fonctions d'IA de la recherche exige d'être « éligible à un extrait ».
+    noindex
+      ? `<meta name="robots" content="noindex">`
+      : `<meta name="robots" content="max-snippet:-1, max-image-preview:large">`,
+    ...(describedBy !== undefined && !noindex
+      ? [`<link rel="describedby" href="${attr(describedBy)}">`]
+      : []),
     `<link rel="canonical" href="${attr(url)}">`,
     `<meta property="og:type" content="${attr(type)}">`,
     `<meta property="og:site_name" content="${SITE_NAME}">`,

@@ -264,6 +264,8 @@ for (const page of PROSE) {
       head: seoHead({
         image: siteImage(SITE_URL),
         noindex: NOINDEX,
+        // Le plan qui couvre la page (llms.txt v2) : un seul, à la racine du site.
+        describedBy: `${SITE_URL}/llms.txt`,
         title: page.titre,
         description: clipSummary(page.sous),
         url: canonicalOf(`${page.slug}/`),
@@ -463,6 +465,8 @@ writeFileSync(
       seoHead({
         image: siteImage(SITE_URL),
         noindex: NOINDEX,
+        // Le plan qui couvre la page (llms.txt v2) : un seul, à la racine du site.
+        describedBy: `${SITE_URL}/llms.txt`,
         title: INDEX_TITLE,
         description: INDEX_DESCRIPTION,
         url: canonicalOf(""),
