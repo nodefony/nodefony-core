@@ -446,6 +446,8 @@ export class DevBuilder {
         undefined,
         path.join(this.#cwd, dir),
       );
+      // Arrêt demandé pendant le build : il a été tué exprès, rien à annoncer.
+      if (this.#isStopping()) return;
       if (res.ok) {
         this.#stopSpin(
           `${ANSI.green}✓${ANSI.reset}`,
@@ -473,6 +475,7 @@ export class DevBuilder {
         : "Premier build de l'app (rolldown)",
     );
     const res = await this.#runBin("rolldown", APP_DEV_BUILD_ARGS);
+    if (this.#isStopping()) return;
     if (res.ok) {
       this.#stopSpin(
         `${ANSI.green}✓${ANSI.reset}`,

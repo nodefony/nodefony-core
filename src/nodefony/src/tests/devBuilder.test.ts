@@ -23,6 +23,10 @@ import { DevBuilder, type IBuildTerminal } from "../service/dev/DevBuilder";
 import { APP_DEV_BUILD_ARGS } from "../service/dev/devBuildPlan";
 import { signalProcessGroup } from "../service/dev/devProcess";
 import { ERASE_LINE } from "../service/dev/statusLine";
+import {
+  type FakeBuildMode,
+  installFakeBuildTools,
+} from "./fixtures/fakeBuildTools";
 
 const dirs: string[] = [];
 /** Les builds lancés par un cas, attendus avant de supprimer leur dossier. */
@@ -32,6 +36,10 @@ const runs: Promise<unknown>[] = [];
 // qu'un process a pour répertoire courant ne se supprime pas.
 afterEach(async () => {
   for (const d of dirs) {
+    // Le GROUPE du build : son petit-enfant n'écrit son pid qu'une fois prêt,
+    // et un cas tombé avant le laisserait tenir le dossier (axiome 7).
+    const build = readPid(path.join(d, "buildpid"));
+    if (build !== null) signalProcessGroup(build, "SIGKILL");
     for (const name of ["buildpid", "grandchild"]) {
       const pid = readPid(path.join(d, name));
       // Jamais un pid non constaté : `process.kill(0, …)` vise le GROUPE de
@@ -59,7 +67,7 @@ afterEach(async () => {
   }
 });
 
-type Mode = "ok" | "fail" | "hang";
+type Mode = FakeBuildMode;
 
 /**
  * Une application STANDALONE (sans `turbo.json`) et son faux `rolldown`.
@@ -73,38 +81,7 @@ function app(mode: Mode = "ok") {
     mkdtempSync(path.join(os.tmpdir(), "nf-dev-builder-")),
   );
   dirs.push(root);
-  const file = (name: string) => JSON.stringify(path.join(root, name));
-  // rolldown note ses seuls arguments ; turbo et tsgo les préfixent de leur nom.
-  for (const [pkgName, bin, prefix] of [
-    ["rolldown", "rolldown", ""],
-    ["turbo", "turbo", "turbo "],
-    ["@typescript/native-preview", "tsgo", "tsgo "],
-  ] as const) {
-    const pkg = path.join(root, "node_modules", ...pkgName.split("/"));
-    mkdirSync(path.join(pkg, "bin"), { recursive: true });
-    writeFileSync(
-      path.join(pkg, "package.json"),
-      JSON.stringify({ name: pkgName, bin: { [bin]: "bin/cli.mjs" } }),
-    );
-    writeFileSync(
-      path.join(pkg, "bin", "cli.mjs"),
-      `import { appendFileSync, readFileSync, renameSync, writeFileSync } from "node:fs";\n` +
-        // Un pid s'écrit d'un bloc : lu à moitié écrit, il vaudrait 0.
-        `const pidTo = (f, pid) => { writeFileSync(f + ".tmp", String(pid)); renameSync(f + ".tmp", f); };\n` +
-        `import { spawn } from "node:child_process";\n` +
-        `appendFileSync(${file("calls")}, process.cwd() + "\\t" + ${JSON.stringify(prefix)} + process.argv.slice(2).join(" ") + "\\n");\n` +
-        `const mode = readFileSync(${file("mode")}, "utf8");\n` +
-        `if (mode === "fail") { console.log("ERREUR de compilation : index.ts"); process.exit(1); }\n` +
-        `if (mode === "hang") {\n` +
-        // Le petit-enfant, dans le groupe du build : seul l'arrêt de l'ARBRE l'atteint.
-        `  pidTo(${file("buildpid")}, process.pid);\n` +
-        `  const g = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000); setTimeout(() => process.exit(1), 30000)"], { stdio: "ignore" });\n` +
-        `  pidTo(${file("grandchild")}, g.pid);\n` +
-        `  setInterval(() => {}, 1000);\n` +
-        `  setTimeout(() => process.exit(1), 30000).unref();\n` +
-        `} else process.exit(0);\n`,
-    );
-  }
+  installFakeBuildTools(root);
   writeFileSync(path.join(root, "package.json"), '{"name":"app"}');
   writeFileSync(path.join(root, "mode"), mode);
   const calls = () =>
@@ -360,6 +337,30 @@ describe("DevBuilder — l'arrêt d'un build en cours", () => {
     expect(await b.build(["src/index.ts"])).to.equal(false);
     expect(a.calls()).to.deep.equal([]);
   });
+
+  it("build de démarrage tué par l'arrêt : ni verdict ni échec annoncé, l'étape suivante ne part pas", async () => {
+    const a = app("hang");
+    mkdirSync(path.join(a.root, "modules", "alpha"), { recursive: true });
+    writeFileSync(
+      path.join(a.root, "modules", "alpha", "package.json"),
+      '{"name":"alpha"}',
+    );
+    const h = host();
+    const b = builder(a.root, h);
+    b.supervise();
+    const run = b.ensureBuilt();
+    runs.push(run);
+    await waitPid(path.join(a.root, "grandchild"));
+    h.state.stopping = true;
+    await b.killBuild();
+    await run;
+    expect(b.bootBuildVerdict).to.equal(undefined);
+    expect(h.out.join("")).not.to.include("ÉCHEC");
+    // Le module seul : l'app, après lui, n'est pas lancée.
+    expect(a.calls().map(([cwd]) => cwd)).to.deep.equal([
+      path.join(a.root, "modules", "alpha"),
+    ]);
+  }, 20_000);
 
   it("sans superviseur, le build n'est pas retenu : l'arrêt ne l'atteint pas", async () => {
     // Hors supervision (`--no-watch`), le build reste dans le groupe du

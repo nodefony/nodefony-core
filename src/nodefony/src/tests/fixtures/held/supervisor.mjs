@@ -4,6 +4,9 @@
 // NF_DEV_CHILD=1, il joue le serveur enfant. Lancé sous `--import tsx/esm`,
 // que le superviseur transmet à son enfant.
 //
+// L'évènement `server` porte aussi `buildIssue` : le verdict du build de
+// démarrage reçu dans l'environnement (`DEV_BUILD_ISSUE_ENV`), ou `null`.
+//
 // argv[2] = { cwd, ports, plan, crashOnce?, lossWitness? } — `crashOnce` :
 // chemin d'un témoin ; le PREMIER serveur plante (code 1) dès son plan
 // acquitté, et le superviseur le relance (crash rapide), comme après un
@@ -97,7 +100,14 @@ if (process.env.NF_DEV_CHILD === "1") {
   // l'annonce, pour ne pas retarder l'envoi.
   const { IGNORE_SEND_ERROR } =
     await import("../../../service/dev/heldChannel.ts");
-  report({ type: "server", pid: process.pid });
+  const { DEV_BUILD_ISSUE_ENV } =
+    await import("../../../service/dev/outputMode.ts");
+  // Le verdict d'un build de démarrage en échec, tel que le serveur le reçoit.
+  report({
+    type: "server",
+    pid: process.pid,
+    buildIssue: process.env[DEV_BUILD_ISSUE_ENV] ?? null,
+  });
   process.send(config.plan, IGNORE_SEND_ERROR);
   setInterval(() => {}, 1_000);
 } else {
