@@ -362,6 +362,73 @@ describe("DevBuilder — l'arrêt d'un build en cours", () => {
     ]);
   }, 20_000);
 
+  // #972 : chaque sortie « arrêt demandé » arrête AUSSI la minuterie de
+  // l'indicateur — laissée en route, elle réécrit la ligne courante pendant
+  // tout l'arrêt, par-dessus les dernières lignes du serveur.
+  it.each([
+    ["rebuild d'un cycle", "build"],
+    ["démarrage, dépôt du framework (turbo)", "repo"],
+    ["démarrage autonome, module local", "module"],
+    ["démarrage autonome, app", "app"],
+  ] as const)(
+    "arrêt pendant un build (%s) : l'indicateur s'efface, puis n'écrit plus rien",
+    async (_label, kind) => {
+      const a = kind === "repo" ? repo() : app();
+      writeFileSync(path.join(a.root, "mode"), "hang");
+      if (kind === "module") {
+        mkdirSync(path.join(a.root, "modules", "alpha"), { recursive: true });
+        writeFileSync(
+          path.join(a.root, "modules", "alpha", "package.json"),
+          '{"name":"alpha"}',
+        );
+      }
+      const h = host(true);
+      const b = builder(a.root, h);
+      b.supervise();
+      const run =
+        kind === "build" ? b.build(["src/index.ts"]) : b.ensureBuilt();
+      runs.push(run);
+      await waitPid(path.join(a.root, "grandchild"));
+      // L'indicateur tourne : sa minuterie a déjà réécrit la ligne.
+      await until(() => h.out.length > 1);
+      h.state.stopping = true;
+      await b.killBuild();
+      await run;
+      // La ligne est rendue propre…
+      expect(h.out.at(-1)).to.equal(ERASE_LINE);
+      const written = h.out.length;
+      await delay(250);
+      // … et plus rien ne l'écrit : 250 ms, c'est trois images de l'indicateur.
+      expect(h.out.slice(written)).to.deep.equal([]);
+    },
+    20_000,
+  );
+
+  it("build sourd à SIGTERM : l'indicateur se tait dès l'arrêt demandé, pas à la mort du build", async () => {
+    // Sourd, le build survit 2 s au SIGTERM de `killBuild` : la minuterie ne
+    // doit pas l'attendre (sous Windows, où `deaf` vaut `hang`, l'arbre meurt
+    // aussitôt — le cas reste juste, sans la fenêtre).
+    const a = app("deaf");
+    const h = host(true);
+    const b = builder(a.root, h);
+    b.supervise();
+    const run = b.build(["src/index.ts"]);
+    runs.push(run);
+    await waitPid(path.join(a.root, "grandchild"));
+    await until(() => h.out.length > 1);
+    h.state.stopping = true;
+    const written = h.out.length;
+    const kill = b.killBuild();
+    await delay(300);
+    // Pendant l'arrêt, plus aucune image : seul l'effacement de la ligne.
+    expect(
+      h.out.slice(written).filter((text) => text !== ERASE_LINE),
+      "aucune image de l'indicateur pendant l'arrêt",
+    ).to.deep.equal([]);
+    await kill;
+    expect(await run).to.equal(false);
+  }, 30_000);
+
   it("sans superviseur, le build n'est pas retenu : l'arrêt ne l'atteint pas", async () => {
     // Hors supervision (`--no-watch`), le build reste dans le groupe du
     // terminal : c'est le Ctrl+C du terminal qui l'atteint, pas `killBuild`.
