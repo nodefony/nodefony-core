@@ -764,6 +764,34 @@ describe("devProcess — missingWorkspaceDists (post-condition build)", () => {
       rmSync(root, { recursive: true, force: true });
     }
   });
+
+  it("manifestes de forme inattendue : constatés, jamais crus", () => {
+    const root = path.join(os.tmpdir(), `nf-devbuild-shape-${process.pid}`);
+    try {
+      mkdirSync(path.join(root, "pkgs", "b"), { recursive: true });
+      writeFileSync(path.join(root, "pkgs", "b", "rolldown.config.ts"), "");
+      // `name` non-texte : le dossier le remplace, rien d'autre ne passe.
+      writeFileSync(
+        path.join(root, "pkgs", "b", "package.json"),
+        JSON.stringify({ name: 42 }),
+      );
+      // Un motif non-texte dans la liste : ignoré, les autres restent lus.
+      writeFileSync(
+        path.join(root, "package.json"),
+        JSON.stringify({ workspaces: [7, "pkgs/*"] }),
+      );
+      assert.deepStrictEqual(missingWorkspaceDists(root), ["b"]);
+      // `workspaces` qui n'est pas une liste (forme `{ packages }`) : rien à
+      // vérifier, sans lever.
+      writeFileSync(
+        path.join(root, "package.json"),
+        JSON.stringify({ workspaces: { packages: ["pkgs/*"] } }),
+      );
+      assert.deepStrictEqual(missingWorkspaceDists(root), []);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
 });
 
 // ─── Multi-projet : scoping par cwd (splitByProject / processCwd) ─────────────

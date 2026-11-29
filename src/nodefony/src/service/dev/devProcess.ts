@@ -1327,7 +1327,7 @@ export function isProcessGroupAlive(
     probe(platform === "win32" ? pgid : -pgid);
     return true;
   } catch (error) {
-    return (error as NodeJS.ErrnoException).code === "EPERM";
+    return error instanceof Error && "code" in error && error.code === "EPERM";
   }
 }
 
@@ -2276,6 +2276,31 @@ function resolveWorkspaceDirs(cwd: string, globs: readonly string[]): string[] {
 }
 
 /**
+ * Lit le nom d'un projet dans son `package.json`.
+ *
+ * Repli sur le nom du DOSSIER, jamais sur une chaîne inventée : un projet sans
+ * `package.json` lisible reste désignable, et l'appelant sait par `nameSource`
+ * que le nom n'a pas été déclaré.
+ *
+ * @param root - racine du projet.
+ * @returns le nom déclaré, ou `null` si aucun n'est lisible.
+ */
+export function readProjectName(root: string): string | null {
+  try {
+    const raw: unknown = JSON.parse(
+      readFileSync(path.join(root, "package.json"), "utf8"),
+    );
+    if (typeof raw !== "object" || raw === null || !("name" in raw)) {
+      return null;
+    }
+    const { name } = raw;
+    return typeof name === "string" && name.length > 0 ? name : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Liste les workspaces qui DEVRAIENT produire un dist (présence d'un `rolldown.config.ts`)
  * mais dont le dossier `dist/` est absent ou vide — renvoie leurs **noms de package**
  * (pour `turbo --filter`). On cible l'ABSENCE de build, pas l'entrée exacte (le core
@@ -2292,10 +2317,19 @@ function resolveWorkspaceDirs(cwd: string, globs: readonly string[]): string[] {
 export function missingWorkspaceDists(cwd: string): string[] {
   let globs: readonly string[];
   try {
-    const root = JSON.parse(
+    const root: unknown = JSON.parse(
       readFileSync(path.join(cwd, "package.json"), "utf8"),
-    ) as { workspaces?: string[] };
-    globs = root.workspaces ?? [];
+    );
+    const workspaces =
+      typeof root === "object" && root !== null && "workspaces" in root
+        ? root.workspaces
+        : undefined;
+    // Une liste de motifs, ou rien : une autre forme ne se devine pas.
+    globs = Array.isArray(workspaces)
+      ? workspaces.filter(
+          (glob: unknown): glob is string => typeof glob === "string",
+        )
+      : [];
   } catch {
     return []; // pas de package.json racine lisible → rien à vérifier
   }
@@ -2303,17 +2337,9 @@ export function missingWorkspaceDists(cwd: string): string[] {
   for (const dir of resolveWorkspaceDirs(cwd, globs)) {
     if (!existsSync(path.join(dir, "rolldown.config.ts"))) continue; // pas de build attendu
     if (distIsBuilt(dir)) continue;
-    // dist absent/vide → résout le NOM de package (pour `turbo --filter`).
-    let name = path.basename(dir);
-    try {
-      const pj = JSON.parse(
-        readFileSync(path.join(dir, "package.json"), "utf8"),
-      ) as { name?: string };
-      if (pj.name) name = pj.name;
-    } catch {
-      /* package.json illisible → garde le basename du dossier */
-    }
-    missing.push(name);
+    // dist absent/vide → le NOM de package (pour `turbo --filter`) ; sans nom
+    // déclaré lisible, celui du dossier.
+    missing.push(readProjectName(dir) ?? path.basename(dir));
   }
   return missing;
 }
