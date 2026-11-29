@@ -246,6 +246,12 @@ export class ViteConfigGenerator {
       cert: fs.readFileSync(${JSON.stringify(toGeneratedPath(opts.https.certPath))}),
     },\n`
       : "";
+    // PAS de `strict: "extended"` (Vite 8.4) : il étend le contrôle de
+    // `fs.allow` aux modules qu'un plugin `load`, sauf les identifiants en
+    // `\0`. Or `@vitejs/plugin-react` 6.3 sert son runtime sous l'identifiant
+    // `/@react-refresh`, sans `\0` : refusé (404), la page React lève « can't
+    // detect preamble » et le rafraîchissement à chaud tombe. Mesuré en A/B
+    // (#999). À reprendre le jour où plugin-react préfixe son module virtuel.
     const fsBlock = `    fs: {
       allow: [
 ${fsAllowLines}

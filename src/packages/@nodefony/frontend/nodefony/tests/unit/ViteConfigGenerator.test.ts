@@ -227,6 +227,14 @@ describe("ViteConfigGenerator — toMjs()", () => {
     expect(out).to.include("allow: [");
   });
 
+  it("n'émet pas fs.strict « extended » : il refuse le runtime /@react-refresh de plugin-react", () => {
+    for (const mode of ["development", "production"] as const) {
+      const out = gen.toMjs([baseEntry], mode);
+      expect(out).to.include("fs: {");
+      expect(out).not.to.include("extended");
+    }
+  });
+
   // --- Séparateurs Windows (CI windows-latest) ----------------------------
   // Le fichier généré est du JS/ESM : un backslash brut y est un caractère
   // d'échappement de string. `path.resolve` sur win32 produit des `\` — tout
