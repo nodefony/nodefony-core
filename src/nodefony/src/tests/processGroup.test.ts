@@ -4,8 +4,15 @@
  * ce que l'arrêt du build doit attendre, pas la sortie du chef.
  */
 import { spawn } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { isProcessGroupAlive, waitGroupDead } from "../service/dev/devProcess";
+import {
+  isProcessGroupAlive,
+  procGroupHasLiveMember,
+  waitGroupDead,
+} from "../service/dev/devProcess";
 
 const errno = (code: string): Error => Object.assign(new Error(code), { code });
 
@@ -17,6 +24,7 @@ describe("isProcessGroupAlive — sonde injectée", () => {
       probe: (pid) => {
         asked.push(pid);
       },
+      liveMember: () => null,
     });
     expect(alive).to.equal(true);
     expect(asked).to.deep.equal([-42]);
@@ -50,14 +58,129 @@ describe("isProcessGroupAlive — sonde injectée", () => {
       probe: (pid) => {
         asked.push(pid);
       },
+      liveMember: () => null,
     });
     expect(asked).to.deep.equal([42]);
   });
 
   it("waitGroupDead rend false à l'échéance tant qu'un membre répond", async () => {
     expect(
-      await waitGroupDead(42, 60, { platform: "linux", probe: () => {} }),
+      await waitGroupDead(42, 60, {
+        platform: "linux",
+        probe: () => {},
+        liveMember: () => null,
+      }),
     ).to.equal(false);
+  });
+
+  it("un groupe qui répond, mais ne garde que des zombies : mort, sans attendre la borne", async () => {
+    const zombies = {
+      platform: "linux",
+      probe: () => {},
+      liveMember: () => false,
+    } as const;
+    expect(isProcessGroupAlive(42, zombies)).to.equal(false);
+    const t0 = Date.now();
+    expect(await waitGroupDead(42, 2_000, zombies)).to.equal(true);
+    expect(Date.now() - t0).to.be.below(1_000);
+  });
+
+  it("un membre vivant constaté, ou la capacité absente : vivant, comme la sonde le dit", () => {
+    for (const liveMember of [() => true, () => null]) {
+      expect(
+        isProcessGroupAlive(42, {
+          platform: "linux",
+          probe: () => {},
+          liveMember,
+        }),
+      ).to.equal(true);
+    }
+  });
+});
+
+describe("procGroupHasLiveMember — l'état lu dans /proc (faux /proc)", () => {
+  /** Un faux `/proc` : une ligne `stat` par pid, au format du noyau. */
+  function fakeProc(stats: Record<string, string>): string {
+    const root = mkdtempSync(path.join(os.tmpdir(), "nf-fake-proc-"));
+    for (const [name, line] of Object.entries(stats)) {
+      mkdirSync(path.join(root, name));
+      writeFileSync(path.join(root, name, "stat"), `${line} 0 -1 4194560\n`);
+    }
+    return root;
+  }
+  // `self` : NOUS, sous notre pid — sinon la capacité n'est pas constatée.
+  const self = `${process.pid} (node) R 1 ${process.pid}`;
+
+  it("le groupe ne garde que des zombies, ou des morts : aucun vivant", () => {
+    const root = fakeProc({
+      self,
+      "14": "14 (node) Z 1 14",
+      "21": "21 (node) Z 1 14",
+      "23": "23 (sh) X 1 14",
+      "30": "30 (node) S 1 99", // vivant, mais d'un AUTRE groupe
+    });
+    // Le chef vivant, mais d'un autre groupe (pid réutilisé) : il ne compte pas.
+    const reused = fakeProc({ self, "14": "14 (node) S 1 99" });
+    mkdirSync(path.join(root, "sys")); // pas un pid : ignoré
+    try {
+      expect(procGroupHasLiveMember(14, root)).to.equal(false);
+      expect(procGroupHasLiveMember(14, reused)).to.equal(false);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+      rmSync(reused, { recursive: true, force: true });
+    }
+  });
+
+  it("un membre vivant, même au nom piégé « ) », chef mort ou vivant : vivant", () => {
+    const root = fakeProc({
+      self,
+      "14": "14 (node) Z 1 14",
+      "22": "22 (a ) Z b)) S 14 14",
+    });
+    const alive = fakeProc({ self, "14": "14 (node) S 1 14" });
+    try {
+      expect(procGroupHasLiveMember(14, root)).to.equal(true);
+      expect(procGroupHasLiveMember(14, alive)).to.equal(true);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+      rmSync(alive, { recursive: true, force: true });
+    }
+  });
+
+  it("un chef zombie dont des threads tournent encore : vivant", () => {
+    const root = fakeProc({ self, "14": "14 (node) Z 1 14" });
+    mkdirSync(path.join(root, "14", "task", "14"), { recursive: true });
+    mkdirSync(path.join(root, "14", "task", "15"));
+    try {
+      expect(procGroupHasLiveMember(14, root)).to.equal(true);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("pas de /proc lisible : la capacité manque, null — jamais un verdict deviné", () => {
+    const root = fakeProc({ "14": "14 (node) Z 1 14" });
+    try {
+      expect(procGroupHasLiveMember(14, path.join(root, "absent"))).to.equal(
+        null,
+      );
+      expect(procGroupHasLiveMember(14, root), "sans self/stat").to.equal(null);
+      // Un /proc d'un autre espace de noms de PID : `self` n'y est pas NOUS.
+      const foreign = fakeProc({
+        self: "1 (node) R 0 1",
+        "14": "14 (node) Z 1 14",
+      });
+      try {
+        expect(
+          procGroupHasLiveMember(14, foreign),
+          "autre espace de noms",
+        ).to.equal(null);
+      } finally {
+        rmSync(foreign, { recursive: true, force: true });
+      }
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });
 
@@ -79,8 +202,9 @@ describe.skipIf(process.platform === "win32")(
       await exited;
       expect(isProcessGroupAlive(pgid)).to.equal(true);
       process.kill(-pgid, "SIGKILL"); // tout le groupe
-      // Budget LARGE, assertion intacte : l'orphelin tué reste zombie — donc
-      // membre du groupe — jusqu'à ce qu'init le récolte, et sous une passe
+      // Budget LARGE, assertion intacte : sans /proc lisible (macOS), l'orphelin
+      // tué reste zombie — donc membre du groupe — jusqu'à ce qu'init le récolte
+      // (sous linux, un zombie ne compte plus : `procGroupHasLiveMember`), et sous une passe
       // parallèle chargée cette récolte a dépassé 2 s (rouge isolé vert 3/3).
       // Un membre vivant ne meurt jamais, quel que soit le délai : 10 s ne
       // masquent aucun défaut, ils cessent seulement de mesurer la machine.

@@ -1301,6 +1301,85 @@ export interface GroupProbeDeps {
   platform?: NodeJS.Platform;
   /** `process.kill(pid, 0)` : lève si personne ne répond. */
   probe?: (pid: number) => void;
+  /**
+   * Un membre VIVANT du groupe existe-t-il ? `null` quand la capacité manque —
+   * le verdict reste alors celui de `probe`. Défaut :
+   * {@link procGroupHasLiveMember}.
+   */
+  liveMember?: (pgid: number) => boolean | null;
+}
+
+/**
+ * Un membre VIVANT du groupe de processus `pgid` existe-t-il, lu dans `/proc` ?
+ * Un zombie (`Z` : mort, pas encore ramassé par son parent) ou un mort (`X`)
+ * ne compte pas — dans un conteneur sans process d'init, où le superviseur est
+ * le PID 1, l'orphelin d'un build tué reste zombie sans fin, et `kill(-pgid, 0)`
+ * le dit vivant.
+ *
+ * Le chef est lu d'abord : vivant, il répond en une lecture — le cas courant.
+ *
+ * Limite : un membre passé sous un autre utilisateur (`setuid`), invisible
+ * sous `hidepid=2`, serait dit mort — un build ne change pas d'utilisateur.
+ *
+ * @param pgid - le pid du chef de groupe.
+ * @param procRoot - la racine de `/proc`, injectable en test.
+ * @returns `true` / `false`, ou `null` quand `/proc` n'est pas lisible
+ *   (macOS, BSD, Windows) : la capacité se constate, elle ne se déduit pas de
+ *   la plateforme.
+ */
+export function procGroupHasLiveMember(
+  pgid: number,
+  procRoot = "/proc",
+): boolean | null {
+  // Un chef `Z` dont le thread principal est sorti, mais d'autres threads non,
+  // VIT : `task/` les liste — un vrai zombie n'y garde que lui-même (constaté).
+  const isLive = (name: string, state: string): boolean => {
+    if (state === "X") return false;
+    if (state !== "Z") return true;
+    try {
+      return readdirSync(path.join(procRoot, name, "task")).length > 1;
+    } catch {
+      return false;
+    }
+  };
+  // « pid (comm) ÉTAT ppid pgrp … » — `comm` peut contenir espaces et « ) ».
+  const member = (
+    name: string,
+  ): { pid: number; live: boolean; pgrp: number } | null => {
+    let stat: string;
+    try {
+      stat = readFileSync(path.join(procRoot, name, "stat"), "utf8");
+    } catch {
+      return null; // parti entre la liste et la lecture
+    }
+    const [state = "", , pgrp = ""] = stat
+      .slice(stat.lastIndexOf(")") + 2)
+      .split(" ", 3);
+    return {
+      pid: Number.parseInt(stat, 10),
+      live: isLive(name, state),
+      pgrp: Number(pgrp),
+    };
+  };
+  // La capacité : un `/proc` qui NOUS voit sous notre pid. Monté depuis un
+  // autre espace de noms de PID, ses numéros ne sont pas les nôtres — il dirait
+  // mort un groupe vivant, et l'arrêt sauterait le SIGKILL.
+  if (member("self")?.pid !== process.pid) return null;
+  const leader = member(String(pgid));
+  if (leader?.pgrp === pgid && leader.live) return true;
+  let entries: string[];
+  try {
+    entries = readdirSync(procRoot);
+  } catch {
+    return null;
+  }
+  for (const name of entries) {
+    const first = name.charCodeAt(0);
+    if (first < 48 || first > 57) continue; // pas un pid
+    const m = member(name);
+    if (m?.pgrp === pgid && m.live) return true;
+  }
+  return false;
 }
 
 /**
@@ -1308,10 +1387,13 @@ export interface GroupProbeDeps {
  * peut être sorti pendant que ses descendants travaillent : c'est le GROUPE
  * qu'on interroge (`kill(-pgid, 0)`), pas son chef. Sous Windows, sans groupes,
  * l'arbre est tué d'un coup par `taskkill /T /F` : seul le pid se sonde.
+ * Un groupe qui répond n'est vivant que s'il garde un membre qui n'est pas
+ * zombie, quand `/proc` permet de le constater ({@link procGroupHasLiveMember}).
  *
  * @param pgid - le pid du chef de groupe (un enfant lancé `detached`).
- * @param deps - plateforme et sonde, injectables en test.
- * @returns `true` tant qu'un membre répond (EPERM compris : il existe).
+ * @param deps - plateforme, sonde et lecteur de membres vivants, injectables en test.
+ * @returns `true` tant qu'un membre répond (EPERM compris : il existe) et
+ *   n'est pas un zombie ; sans `/proc` lisible, la réponse de la sonde.
  */
 export function isProcessGroupAlive(
   pgid: number,
@@ -1325,14 +1407,16 @@ export function isProcessGroupAlive(
     });
   try {
     probe(platform === "win32" ? pgid : -pgid);
-    return true;
   } catch (error) {
     return error instanceof Error && "code" in error && error.code === "EPERM";
   }
+  // Le groupe répond — un zombie aussi : seul un membre VIVANT compte.
+  return (deps.liveMember ?? procGroupHasLiveMember)(pgid) ?? true;
 }
 
 /**
- * Attend la mort EFFECTIVE de tout le groupe `pgid` (poll court).
+ * Attend la mort EFFECTIVE de tout le groupe `pgid` (poll court) : plus aucun
+ * membre vivant, zombies exclus quand `/proc` le constate.
  *
  * @param pgid - le pid du chef de groupe.
  * @param timeoutMs - échéance.
