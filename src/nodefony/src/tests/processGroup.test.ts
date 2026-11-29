@@ -10,7 +10,9 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   isProcessGroupAlive,
+  parseTaskkillTree,
   procGroupHasLiveMember,
+  rememberKilledTree,
   waitGroupDead,
 } from "../service/dev/devProcess";
 
@@ -51,16 +53,47 @@ describe("isProcessGroupAlive — sonde injectée", () => {
     ).to.equal(false);
   });
 
-  it("Windows : pas de groupes, le pid seul (l'arbre part d'un coup par taskkill /T /F)", () => {
+  it("Windows : pas de groupes — le chef vivant suffit, sans sonder les descendants", () => {
     const asked: number[] = [];
-    isProcessGroupAlive(42, {
+    const alive = isProcessGroupAlive(42, {
       platform: "win32",
       probe: (pid) => {
         asked.push(pid);
       },
-      liveMember: () => null,
+      treeMembers: () => [43, 44],
     });
+    expect(alive).to.equal(true);
     expect(asked).to.deep.equal([42]);
+  });
+
+  it("Windows : chef mort, petit-enfant terminé par taskkill qui répond encore — VIVANT (#1001)", () => {
+    // `TerminateProcess` est asynchrone : `taskkill /T /F` rend la main pendant
+    // qu'un descendant meurt encore, et le chef part souvent le premier.
+    const living = new Set([44]);
+    const probe = (pid: number): void => {
+      if (!living.has(pid)) throw errno("ESRCH");
+    };
+    const deps = {
+      platform: "win32",
+      probe,
+      treeMembers: () => [43, 44],
+    } as const;
+    expect(isProcessGroupAlive(42, deps)).to.equal(true);
+    living.delete(44);
+    expect(isProcessGroupAlive(42, deps)).to.equal(false);
+  });
+
+  it("Windows : un arbre retenu par rememberKilledTree est celui que la sonde consulte", () => {
+    // Racine fictive (morte), descendant = ce process (vivant) : l'entrée survit
+    // à l'élagage, qui n'oublie que les arbres entièrement morts.
+    const root = 2_147_483_000;
+    rememberKilledTree(root, [process.pid]);
+    const probe = (pid: number): void => {
+      if (pid !== process.pid) throw errno("ESRCH");
+    };
+    expect(isProcessGroupAlive(root, { platform: "win32", probe })).to.equal(
+      true,
+    );
   });
 
   it("waitGroupDead rend false à l'échéance tant qu'un membre répond", async () => {
@@ -181,6 +214,39 @@ describe("procGroupHasLiveMember — l'état lu dans /proc (faux /proc)", () => 
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
+  });
+});
+
+describe("parseTaskkillTree — l'arbre que taskkill DIT avoir terminé", () => {
+  it("suit la filiation depuis la racine, sans la racine ni l'appelant", () => {
+    const out =
+      "SUCCESS: The process with PID 30 (child process of PID 20) has been terminated.\r\n" +
+      "SUCCESS: The process with PID 20 (child process of PID 10) has been terminated.\r\n" +
+      "SUCCESS: The process with PID 10 (child process of PID 7) has been terminated.\r\n";
+    expect(parseTaskkillTree(out, 10, 7)).to.deep.equal([20, 30]);
+  });
+
+  it("le texte traduit ne compte pas : seuls les deux nombres et leur ordre", () => {
+    const out =
+      "Opération réussie : le processus avec PID 21 (processus enfant de PID 10) a été arrêté.\r\n" +
+      "Der Prozess mit PID 22 (untergeordneter Prozess von PID 21) wurde beendet.\r\n";
+    expect(parseTaskkillTree(out, 10, 7)).to.deep.equal([21, 22]);
+  });
+
+  it("ignore ce qui n'est pas une ligne à deux nombres, et ce qui n'est pas de l'arbre", () => {
+    const out =
+      "\r\n" +
+      "SUCCESS: The process with PID 99 (child process of PID 98) has been terminated.\r\n" +
+      "ligne parasite 1 2 3\r\n" +
+      "SUCCESS: The process with PID 21 (child process of PID 10) has been terminated.\r\n";
+    expect(parseTaskkillTree(out, 10, 7)).to.deep.equal([21]);
+    expect(parseTaskkillTree("", 10, 7)).to.deep.equal([]);
+  });
+
+  it("un ordre inversé par une langue ne fait jamais attendre l'appelant", () => {
+    // (parent, enfant) au lieu de (enfant, parent) : la racine passe pour
+    // l'enfant de… l'appelant, exclu d'office.
+    expect(parseTaskkillTree("PID 7 PID 10\r\n", 10, 7)).to.deep.equal([]);
   });
 });
 
