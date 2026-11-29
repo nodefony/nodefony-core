@@ -499,6 +499,11 @@ export class DevSupervisor {
     await this.#builder.ensureBuilt();
     // Un ancien enfant peut encore tenir les ports le temps de mourir.
     await this.#portWatch.waitPortsFree();
+    // Arrêt demandé pendant le build ou l'attente des ports : `#shutdown`
+    // attend la fin du build, puis l'enfant. Lancé maintenant, un serveur
+    // naîtrait pour être abattu — et la surveillance s'ouvrirait après sa
+    // fermeture.
+    if (this.#stopping) return;
     this.#spawnChild();
     this.#startWatch();
     this.#log(
