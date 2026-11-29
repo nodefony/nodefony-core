@@ -138,7 +138,7 @@ describe("🔴 GATE — une question passe par `ask()` (#538 lot 2b-1)", () => {
       // La porte elle-même.
       "nodefony/src/cli/ask.ts",
       // Le clavier brut du superviseur : des raccourcis, pas une question.
-      "nodefony/src/service/dev/DevSupervisor.ts",
+      "nodefony/src/service/dev/devTerminalSetup.ts",
     ]);
     const found = offenders(
       /\bstdin\??\.isTTY\b|isTerminal\(\s*(?:process\.)?stdin\b/u,

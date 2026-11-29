@@ -47,8 +47,13 @@ export interface IProjectRuntime {
  */
 export function readProjectName(root: string): string | null {
   try {
-    const raw = readFileSync(path.join(root, "package.json"), "utf8");
-    const name: unknown = (JSON.parse(raw) as { name?: unknown }).name;
+    const raw: unknown = JSON.parse(
+      readFileSync(path.join(root, "package.json"), "utf8"),
+    );
+    if (typeof raw !== "object" || raw === null || !("name" in raw)) {
+      return null;
+    }
+    const { name } = raw;
     return typeof name === "string" && name.length > 0 ? name : null;
   } catch {
     return null;

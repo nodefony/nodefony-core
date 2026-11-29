@@ -1,6 +1,5 @@
-import { tabPalette } from "./tabPalette";
 import { spawn, type ChildProcess } from "node:child_process";
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, statSync } from "node:fs";
 import { setTimeout as delay } from "node:timers/promises";
 import { Nodefony } from "../../Nodefony";
 import path from "node:path";
@@ -15,17 +14,8 @@ import {
   DEV_RELOAD_ENV,
   devSupervisorMode,
   isDebugRequested,
-  mouseCaptureBlocker,
-  readDevMouseRequest,
-  readDevPaint,
-  readDevUiRequest,
   type StartupOutputMode,
 } from "./outputMode";
-import {
-  chooseClipboardRoutes,
-  copyToClipboard,
-  describeCopy,
-} from "./clipboard";
 import { isTerminal } from "../../runtime/isTerminal";
 import { ERASE_LINE } from "./statusLine";
 import {
@@ -35,21 +25,10 @@ import {
   sendToServer,
 } from "./devChannel";
 import { HeldReadyAnnouncer, HeldServiceRegistry } from "./heldServices";
-import { LiveCommandRoute } from "./liveRoute";
-import {
-  DevTerminal,
-  probeTerminal,
-  type IDevFullscreenOptions,
-} from "./DevTerminal";
+import { DevTerminal } from "./DevTerminal";
 import { shouldColorize } from "../../kernel/checks/report";
 import { brandMark, resolveBrandCharset } from "../../cli/brand";
-import {
-  mergeManifests,
-  readCliManifest,
-  type ICliManifest,
-} from "../../cli/completion";
-import { buildStatusPanel } from "./devStatusPanel";
-import { collectDevStatus } from "./devStatusReport";
+import { type ICliManifest } from "../../cli/completion";
 import { childExecArgv } from "./detachedStart";
 import { refreshProjectSymbols } from "../../cli/symbolsGenerate";
 import {
@@ -65,23 +44,6 @@ import {
 } from "./devProcess";
 import { installShutdownSignals } from "./shutdownSignals";
 import { RestartCycle } from "./restartCycle";
-import {
-  cliCommandAction,
-  type PromptCommandLauncher,
-  type PromptShellLauncher,
-  type PromptTerminalLauncher,
-  shellLineAction,
-  supervisorActions,
-  terminalLineAction,
-} from "./promptAction";
-import {
-  type IPromptLaunch,
-  launchInTerminal,
-  launchPromptCommand,
-  promptShell,
-} from "./promptLaunch";
-import { buildPromptMenu } from "./devMenuBand";
-import { INSPECT_SUBJECTS } from "../../kernel/inspect/adminSubjects";
 import { ANSI } from "./ansi";
 import {
   APP_MODULES_DIR,
@@ -127,6 +89,12 @@ import {
 import { crashVerdict } from "./crashVerdict";
 import { ServerPortWatch } from "./serverPorts";
 import { SingleInstanceLock } from "./singleInstance";
+import { PromptSession } from "./devPromptSetup";
+import {
+  fullscreenOptions,
+  processTerminalEnvironment,
+  readProjectName,
+} from "./devTerminalSetup";
 
 // Les règles du watch vivent dans `devWatch.ts` ; le superviseur les ré-exporte
 // pour que chaque consommateur garde son import. Importées puis exportées (et non
@@ -175,6 +143,10 @@ export {
   routeServerMessages,
 };
 export type { IServerMessageRoutes };
+
+// Le nom du projet pour la barre vit avec la négociation du terminal
+// (`devTerminalSetup.ts`) ; importé puis exporté, même patron que le watch.
+export { readProjectName };
 
 /** Options du superviseur de dev. */
 export interface DevSupervisorOptions {
@@ -249,25 +221,6 @@ const SWAP_SETTLE_MAX_MS = 10000;
 const DEGRADED_SETTLE_MS = 5000;
 
 /**
- * Le nom du projet tel que le donne son `package.json` — repli : le nom du
- * dossier. Sert la barre du plein écran avant le premier bilan du serveur.
- *
- * @param cwd - la racine du projet.
- * @returns le nom.
- */
-export function readProjectName(cwd: string): string {
-  try {
-    const { name } = JSON.parse(
-      readFileSync(path.join(cwd, "package.json"), "utf8"),
-    ) as { name?: unknown };
-    if (typeof name === "string" && name.length > 0) return name;
-  } catch {
-    /* pas de package.json lisible : le dossier */
-  }
-  return path.basename(cwd);
-}
-
-/**
  * Superviseur de développement « auto-restart » (modèle nodemon, cloud-native :
  * le process serveur est jetable).
  *
@@ -335,14 +288,12 @@ export class DevSupervisor {
    * superviseur annonce lui-même qu'il est prêt.
    */
   readonly #childDebug: boolean;
+  /** L'invite : lancements, report du rechargement, voie en direct, manifeste. */
+  readonly #prompt: PromptSession;
   /** Verrou d'instance unique du projet — seul à lire et écrire le pidfile. */
   readonly #instanceLock: SingleInstanceLock;
   /** Ports surveillés et leur état — seul propriétaire de leurs relevés. */
   readonly #portWatch: ServerPortWatch;
-  /** Source des commandes intégrées (cf {@link DevSupervisorOptions.builtinManifest}). */
-  readonly #builtinSource: (() => ICliManifest) | null;
-  /** Commandes intégrées, bâties au premier besoin de l'invite puis retenues. */
-  #builtins: ICliManifest | null = null;
   /**
    * App STANDALONE (générée par `create app`) vs monorepo du framework — signal :
    * `turbo.json` (l'orchestrateur multi-workspace n'existe que dans le repo).
@@ -368,18 +319,6 @@ export class DevSupervisor {
    * `null`. Sert aussi à ne l.annoncer QU.UNE fois, et à dire quand elle se lève.
    */
   #suspendedBy: string | null = null;
-  /**
-   * Les commandes lancées depuis l'invite qui tournent encore (une entrée par
-   * lancement, son nom) : tant qu'il en reste, le rechargement est DIFFÉRÉ —
-   * le lancement est l'enfant du superviseur, une relance ne le tue pas, mais
-   * un build sous une commande qui écrit sous `src/` lirait un état à moitié
-   * écrit. `/restart` passe outre.
-   */
-  readonly #launches: string[] = [];
-  /** La voie en direct des commandes de l'invite (`liveRoute.ts`). */
-  readonly #live = new LiveCommandRoute(() => this.#cliManifest());
-  /** Le report en cours (noms des lancements), pour ne l'annoncer qu'une fois. */
-  #deferredBy: string | null = null;
   /**
    * Problèmes du build INITIAL (verdict + tail de sortie), rejoués APRÈS le
    * boot de l'enfant : le splash ASCII + les logs de boot noient le verdict
@@ -422,7 +361,7 @@ export class DevSupervisor {
       {
         isStopping: () => this.#isStopping(),
         isSuspended: () => this.#isSuspended(),
-        isDeferred: () => this.#isDeferred(),
+        isDeferred: () => this.#prompt.isDeferred(),
         build: (files) => this.#buildStep(files),
         needsSwap: (files) => needsServerRestart(files),
         swap: () => this.#swapChild(),
@@ -459,7 +398,16 @@ export class DevSupervisor {
       options.ports ?? null,
       (msg, color) => this.#log(msg, color),
     );
-    this.#builtinSource = options.builtinManifest ?? null;
+    this.#prompt = new PromptSession(
+      this.#cwd,
+      options.builtinManifest ?? null,
+      process.argv[1],
+      {
+        restart: () => this.#restartFromPrompt(),
+        quit: () => void this.#shutdown(),
+        log: (msg, color) => this.#log(msg, color),
+      },
+    );
     this.#instanceLock = new SingleInstanceLock(this.#cwd, this.#portWatch, {
       log: (msg, color) => this.#log(msg, color),
       write: (chunk) => this.#write(chunk),
@@ -473,21 +421,6 @@ export class DevSupervisor {
    * même terminal — c'est la condition de la barre de #533. Le plein écran
    * (#537) s'y ajoute s'il est demandé ET que le terminal répond à la sonde.
    */
-  /**
-   * Le manifeste que lit l'invite : les commandes intégrées EN MÉMOIRE, plus
-   * celles des modules que seul le disque connaît — la fusion du TAB du shell
-   * (`mergeManifests`), une seule règle.
-   */
-  #cliManifest(): ICliManifest | null {
-    if (this.#builtins === null && this.#builtinSource !== null) {
-      this.#builtins = this.#builtinSource();
-    }
-    const cached = readCliManifest(this.#cwd);
-    return this.#builtins === null
-      ? cached
-      : mergeManifests(this.#builtins, cached);
-  }
-
   async #ownTerminal(): Promise<void> {
     if (
       this.#mode !== "human" ||
@@ -498,8 +431,13 @@ export class DevSupervisor {
       return;
     }
     const color = shouldColorize(process.env, true);
-    const charset = resolveBrandCharset(process.platform, process.env);
-    const fullscreen = await this.#fullscreenOptions();
+    const environment = processTerminalEnvironment();
+    const charset = resolveBrandCharset(environment.platform, environment.env);
+    const fullscreen = await fullscreenOptions(environment, {
+      write: (text) => this.#out.write(text),
+      quit: () => void this.#shutdown(),
+      writeTerminal: (sequence) => this.#terminal?.writeRaw(sequence) ?? false,
+    });
     const terminal = new DevTerminal({
       stdout: process.stdout,
       stderr: process.stderr,
@@ -512,41 +450,7 @@ export class DevSupervisor {
     });
     this.#terminal = terminal;
     process.once("exit", () => terminal.close());
-    // L'invite (#538) : les verbes du superviseur, `/nodefony <commande>`,
-    // la bande qui les propose, l'historique du projet.
-    terminal.attachPrompt({
-      root: this.#cwd,
-      cliManifest: () => this.#cliManifest(),
-      menu: () =>
-        buildPromptMenu({
-          manifest: this.#cliManifest(),
-          inspectSubjects: INSPECT_SUBJECTS,
-        }),
-      actions: [
-        ...supervisorActions({
-          restart: () => this.#restartFromPrompt(),
-          clear: () => terminal.clearView(),
-          close: () => terminal.closeView(),
-          help: () => terminal.showHelp(),
-          // Le rapport de `nodefony status`, tel quel (D10) ; le superviseur se
-          // compte lui-même, comme le data plane compte le serveur.
-          status: async (signal) => {
-            const report = await collectDevStatus(this.#cwd, {
-              includeSelf: true,
-            });
-            if (!signal.aborted) terminal.openPanel(buildStatusPanel(report));
-          },
-          quit: () => void this.#shutdown(),
-        }),
-        cliCommandAction(
-          () => this.#cliManifest(),
-          this.#promptLauncher(),
-          this.#live.completer(),
-        ),
-        shellLineAction(this.#shellLauncher()),
-        terminalLineAction(this.#terminalLauncher()),
-      ],
-    });
+    this.#prompt.attach(terminal);
     // Le serveur écrit dans un tube : il ne reçoit pas `SIGWINCH`. La barre
     // se recompose ici, et la taille lui est relayée.
     process.stdout.on("resize", () => {
@@ -561,115 +465,6 @@ export class DevSupervisor {
         });
       }
     });
-  }
-
-  /**
-   * Le plein écran, s'il est demandé (`--ui`, `NF_DEV_UI=1`) et CONSTATÉ :
-   * un clavier qui est un terminal, et une réponse à la sonde. Sinon la
-   * surface `inline`, en le disant — jamais une déduction de la plateforme.
-   */
-  async #fullscreenOptions(): Promise<IDevFullscreenOptions | null> {
-    const mouse = readDevMouseRequest(
-      process.argv,
-      process.env,
-      process.platform,
-    );
-    if (mouse.invalid !== null) {
-      this.#out.write(
-        `[dev] NF_DEV_MOUSE=${mouse.invalid} ignorée : 1 demande la capture de la souris, 0 l'interdit\n`,
-      );
-    }
-    const options = await this.#negotiateFullscreen();
-    if (options === null) {
-      if (mouse.capture && !mouse.byDefault) {
-        this.#out.write(
-          "[dev] souris non captée : elle ne se capte qu'en plein écran (--ui)\n",
-        );
-      }
-      return null;
-    }
-    return { ...options, mouse: mouse.capture && this.#mouseAllowed() };
-  }
-
-  /**
-   * Le plein écran sans la souris : voulu (demandé, ou défaut de la
-   * plateforme), clavier en terminal, sonde répondue — ou `null`. Le repli
-   * n'est DIT que s'il contredit une demande : par défaut, l'affichage en
-   * ligne est la conduite normale d'un terminal qui ne répond pas.
-   */
-  async #negotiateFullscreen(): Promise<IDevFullscreenOptions | null> {
-    const request = readDevUiRequest(
-      process.argv,
-      process.env,
-      process.platform,
-    );
-    if (request.invalid !== null) {
-      this.#out.write(
-        `[dev] NF_DEV_UI=${request.invalid} ignorée : 1 demande le plein écran, 0 l'interdit\n`,
-      );
-    }
-    if (!request.fullscreen) return null;
-    const stdin = process.stdin;
-    if (!isTerminal(stdin) || typeof stdin.setRawMode !== "function") {
-      if (!request.byDefault) {
-        this.#out.write(
-          "[dev] plein écran demandé, mais le clavier n'est pas un terminal — affichage en ligne\n",
-        );
-      }
-      return null;
-    }
-    const probe = await probeTerminal(stdin, process.stdout);
-    if (!probe.fullscreen) {
-      if (!request.byDefault) {
-        this.#out.write(
-          "[dev] plein écran demandé, mais le terminal n'a pas répondu à la sonde — affichage en ligne\n",
-        );
-      }
-      return null;
-    }
-    const paint = readDevPaint(process.env, process.platform);
-    if (paint.invalid !== null) {
-      this.#out.write(
-        `[dev] NF_DEV_PAINT=${paint.invalid} ignorée : scroll, diff ou full\n`,
-      );
-    }
-    if (paint.reason !== null) this.#out.write(`[dev] ${paint.reason}\n`);
-    return {
-      input: stdin,
-      synchronized: probe.synchronized,
-      tabPalette: tabPalette(probe.background, process.stdout.getColorDepth()),
-      paint: paint.paint,
-      onQuit: () => void this.#shutdown(),
-      // La séquence OSC 52 part sur NOTRE terminal, par `DevTerminal` : une
-      // copie qui finit après la sortie du plein écran n'écrit plus rien.
-      copy: async (text) =>
-        describeCopy(
-          await copyToClipboard(
-            text,
-            chooseClipboardRoutes(process.env, process.platform),
-            {
-              writeTerminal: (sequence) =>
-                this.#terminal?.writeRaw(sequence) ?? false,
-            },
-          ),
-        ),
-    };
-  }
-
-  /**
-   * La plateforme permet-elle la capture de la souris ? Un refus est dit,
-   * jamais tu.
-   */
-  #mouseAllowed(): boolean {
-    const blocker = mouseCaptureBlocker(
-      process.platform,
-      process.versions.node,
-    );
-    if (blocker === null) return true;
-    this.#out.write(
-      `[dev] souris laissée au terminal : ${blocker} — molette et PgUp défilent\n`,
-    );
-    return false;
   }
 
   /**
@@ -1179,109 +974,6 @@ export class DevSupervisor {
     return this.#held;
   }
 
-  /**
-   * L'environnement d'un lancement de l'invite — commande du CLI ou ligne du
-   * shell : celui du superviseur, plus le verdict de terminal relayé (largeur
-   * de l'onglet, couleurs) que reçoit aussi le serveur.
-   *
-   * @param columns - la largeur de l'onglet.
-   */
-  #promptEnv(columns: number): IPromptLaunch["env"] {
-    return {
-      ...process.env,
-      ...relayedTerminalEnv(
-        process.env,
-        { columns, rows: process.stdout.rows },
-        process.stdout.getColorDepth(),
-      ),
-    };
-  }
-
-  /**
-   * Le lanceur des lignes `!` (#538) : la ligne au shell de l'utilisateur
-   * (`promptLaunch.ts#promptShell`), dans le projet, le terminal relayé.
-   *
-   * Au contraire d'une commande du CLI, une ligne du shell ne diffère PAS le
-   * rechargement (`#launches`) : la commande lit le `dist` qu'un rechargement
-   * réécrit, la ligne non — et une ligne longue (`!tail -f`) gèlerait sinon
-   * tout rechargement jusqu'à sa fin.
-   */
-  /**
-   * Le lanceur des lignes `/term` (#538) : la ligne au shell de l'utilisateur,
-   * terminal PRÊTÉ (`promptLaunch.ts#launchInTerminal`) — environnement du
-   * superviseur tel quel, le programme parle au vrai terminal. Comme une ligne
-   * `!`, il ne diffère pas le rechargement.
-   *
-   * `SIGQUIT` (Ctrl+\) est absorbé le temps du programme : le groupe de
-   * premier plan le livre aussi au superviseur, que l'action par défaut
-   * tuerait. Sous Windows, il n'existe pas.
-   */
-  #terminalLauncher(): PromptTerminalLauncher {
-    const shell = promptShell(process.platform, process.env);
-    return async (line, io, signal) => {
-      const absorb = (): void => {};
-      const quits = process.platform !== "win32";
-      if (quits) process.on("SIGQUIT", absorb);
-      try {
-        return await launchInTerminal(
-          { line, cwd: this.#cwd, env: process.env, shell },
-          io,
-          signal,
-        );
-      } finally {
-        if (quits) process.removeListener("SIGQUIT", absorb);
-      }
-    };
-  }
-
-  #shellLauncher(): PromptShellLauncher {
-    const shell = promptShell(process.platform, process.env);
-    return (line, io, signal) =>
-      launchPromptCommand(
-        {
-          file: line,
-          args: [],
-          cwd: this.#cwd,
-          env: this.#promptEnv(io.columns),
-          shell,
-        },
-        io,
-        signal,
-      );
-  }
-
-  /**
-   * Le lanceur des commandes de l'invite (#538, lot 2a) : le MÊME bin que
-   * celui par lequel on est entré — le lanceur a déjà tranché entre CLI
-   * global et CLI local —, les mêmes drapeaux `node` que le serveur, et le
-   * verdict de terminal relayé (largeur, couleurs) que le serveur reçoit.
-   * Sans bin connu : aucun lanceur, l'invite donne la ligne à taper. Le
-   * serveur vivant est interrogé d'abord (`liveRoute.ts`) : ce sous-processus
-   * n'est que le repli.
-   */
-  #promptLauncher(): PromptCommandLauncher | undefined {
-    const bin = process.argv[1];
-    if (bin === undefined) return undefined;
-    return this.#live.launcher(async (argv, io, signal) => {
-      const name = argv[0] ?? "";
-      this.#launches.push(name);
-      try {
-        return await launchPromptCommand(
-          {
-            file: process.execPath,
-            args: [...childExecArgv(process.execArgv), bin, ...argv],
-            cwd: this.#cwd,
-            env: this.#promptEnv(io.columns),
-          },
-          io,
-          signal,
-        );
-      } finally {
-        this.#launches.splice(this.#launches.indexOf(name), 1);
-      }
-    });
-  }
-
   /** (Re)lance le serveur enfant — même commande + flag enfant, en leader de groupe. */
   #spawnChild(reload = false): void {
     this.#childSpawnedAt = Date.now();
@@ -1338,7 +1030,7 @@ export class DevSupervisor {
     this.#child = child;
     // Un pair par enfant : disposé à la fermeture de SON canal, il rejette
     // dans l'instant les requêtes en vol (ADR-0013 §6).
-    const peer = this.#live.connect(child, (context, err) =>
+    const peer = this.#prompt.live.connect(child, (context, err) =>
       this.#log(`voie en direct (${context}) : ${String(err)}`, "yellow"),
     );
     if (terminal) relayServerOutput(child, terminal);
@@ -1361,7 +1053,7 @@ export class DevSupervisor {
       this.#child = null;
       if (this.#stopping) return;
       terminal?.setPhase("crashed");
-      this.#live.crashed();
+      this.#prompt.live.crashed();
       this.#onChildCrash(code, signal);
     });
     // Confirme « framework ready » par OBSERVATION EXTERNE (sonde de ports),
@@ -1375,7 +1067,7 @@ export class DevSupervisor {
    * boot qui **ne vient jamais** (enfant vivant mais muet : import qui pend, hook
    * lifecycle bloqué) en émettant un avertissement après {@link READY_TIMEOUT_MS}.
    *
-   * 100 % OBSERVATION EXTERNE (sonde TCP loopback, cf {@link #isPortFree}) — aucun
+   * 100 % OBSERVATION EXTERNE (sonde TCP loopback, `serverPorts.ts#ServerPortWatch.anyPortListening`) — aucun
    * IPC avec l'enfant (choix d'architecture). La sonde s'efface dès qu'un restart
    * remplace l'enfant ({@link #child} change) ou que le superviseur s'arrête.
    */
@@ -1576,33 +1268,8 @@ export class DevSupervisor {
   }
 
   /**
-   * Une commande lancée depuis l'invite tourne encore : le cycle attend sa fin
-   * (cf {@link DevSupervisor.#launches}). On DIT pourquoi, une fois, et quand
-   * le report se lève — comme pour une suspension.
-   */
-  #isDeferred(): boolean {
-    if (this.#launches.length > 0) {
-      if (this.#deferredBy === null) {
-        this.#deferredBy = [...new Set(this.#launches)]
-          .map((n) => `nodefony ${n}`)
-          .join(", ");
-        this.#log(
-          `⏸ ${this.#deferredBy} lancée depuis l'invite — rechargement différé (/restart le force)`,
-          "yellow",
-        );
-      }
-      return true;
-    }
-    if (this.#deferredBy !== null) {
-      this.#log(`▶ ${this.#deferredBy} terminée — rechargement`, "green");
-      this.#deferredBy = null;
-    }
-    return false;
-  }
-
-  /**
    * Le verbe `restart` de l'invite : relance le serveur — et force le
-   * rechargement que diffère un lancement en cours (`#isDeferred`),
+   * rechargement que diffère un lancement en cours (`devPromptSetup.ts#PromptSession.isDeferred`),
    * sous la garde du cycle — jamais pendant un rechargement en vol.
    *
    * @returns `false` si rien n'a été lancé.
@@ -1615,7 +1282,7 @@ export class DevSupervisor {
     try {
       restarted = await this.#cycle.restartNow();
       // Forcé : le report annoncé est levé, ses fichiers viennent d'être bâtis.
-      if (restarted) this.#deferredBy = null;
+      if (restarted) this.#prompt.clearDeferral();
     } finally {
       // Refusé ou en échec : la barre ne reste pas sur « redémarrage ».
       if (!restarted && before !== null) this.#terminal?.setPhase(before);
