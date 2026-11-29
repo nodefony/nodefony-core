@@ -25,15 +25,18 @@ import { signalProcessGroup } from "../service/dev/devProcess";
 import { ERASE_LINE } from "../service/dev/statusLine";
 
 const dirs: string[] = [];
+/** Les builds lancés par un cas, attendus avant de supprimer leur dossier. */
+const runs: Promise<unknown>[] = [];
 // Un cas tombé en route ne laisse aucun process : le build et son petit-enfant
 // sont abattus et attendus AVANT la suppression — sous Windows, un dossier
 // qu'un process a pour répertoire courant ne se supprime pas.
 afterEach(async () => {
-  for (const d of dirs.splice(0)) {
+  for (const d of dirs) {
     for (const name of ["buildpid", "grandchild"]) {
-      const file = path.join(d, name);
-      if (!existsSync(file)) continue;
-      const pid = Number(readFileSync(file, "utf8"));
+      const pid = readPid(path.join(d, name));
+      // Jamais un pid non constaté : `process.kill(0, …)` vise le GROUPE de
+      // l'appelant — vitest, npm et le shell avec lui.
+      if (pid === null) continue;
       try {
         process.kill(pid, "SIGKILL");
       } catch {
@@ -41,7 +44,18 @@ afterEach(async () => {
       }
       await until(() => !alive(pid), 5_000);
     }
-    rmSync(d, { recursive: true, force: true });
+  }
+  // Le build capturé réglé, ses flux sont fermés : sous Windows, un dossier
+  // qu'un process tient encore ne se supprime pas (EPERM). Les réessais ne
+  // sont qu'une ceinture.
+  await Promise.allSettled(runs.splice(0));
+  for (const d of dirs.splice(0)) {
+    rmSync(d, {
+      recursive: true,
+      force: true,
+      maxRetries: 10,
+      retryDelay: 100,
+    });
   }
 });
 
@@ -74,16 +88,18 @@ function app(mode: Mode = "ok") {
     );
     writeFileSync(
       path.join(pkg, "bin", "cli.mjs"),
-      `import { appendFileSync, readFileSync, writeFileSync } from "node:fs";\n` +
+      `import { appendFileSync, readFileSync, renameSync, writeFileSync } from "node:fs";\n` +
+        // Un pid s'écrit d'un bloc : lu à moitié écrit, il vaudrait 0.
+        `const pidTo = (f, pid) => { writeFileSync(f + ".tmp", String(pid)); renameSync(f + ".tmp", f); };\n` +
         `import { spawn } from "node:child_process";\n` +
         `appendFileSync(${file("calls")}, process.cwd() + "\\t" + ${JSON.stringify(prefix)} + process.argv.slice(2).join(" ") + "\\n");\n` +
         `const mode = readFileSync(${file("mode")}, "utf8");\n` +
         `if (mode === "fail") { console.log("ERREUR de compilation : index.ts"); process.exit(1); }\n` +
         `if (mode === "hang") {\n` +
         // Le petit-enfant, dans le groupe du build : seul l'arrêt de l'ARBRE l'atteint.
-        `  writeFileSync(${file("buildpid")}, String(process.pid));\n` +
+        `  pidTo(${file("buildpid")}, process.pid);\n` +
         `  const g = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000); setTimeout(() => process.exit(1), 30000)"], { stdio: "ignore" });\n` +
-        `  writeFileSync(${file("grandchild")}, String(g.pid));\n` +
+        `  pidTo(${file("grandchild")}, g.pid);\n` +
         `  setInterval(() => {}, 1000);\n` +
         `  setTimeout(() => process.exit(1), 30000).unref();\n` +
         `} else process.exit(0);\n`,
@@ -144,7 +160,24 @@ function freshDist(dir: string): void {
   writeFileSync(path.join(dir, "dist", "index.js.map"), "{}");
 }
 
+/** Le pid écrit dans `file`, s'il est un entier strictement positif — sinon `null`. */
+function readPid(file: string): number | null {
+  if (!existsSync(file)) return null;
+  const pid = Number(readFileSync(file, "utf8"));
+  return Number.isInteger(pid) && pid > 0 ? pid : null;
+}
+
+/** Attend qu'un pid valide soit écrit dans `file`. */
+async function waitPid(file: string): Promise<number> {
+  let pid: number | null = null;
+  await until(() => (pid = readPid(file)) !== null);
+  if (pid === null) throw new Error(`aucun pid dans ${file}`);
+  return pid;
+}
+
 function alive(pid: number): boolean {
+  // `kill(0)` ou un pid négatif viserait un GROUPE, jamais un process.
+  if (pid <= 0) throw new Error(`pid non constaté : ${pid}`);
   try {
     process.kill(pid, 0);
     return true;
@@ -305,9 +338,9 @@ describe("DevBuilder — l'arrêt d'un build en cours", () => {
     const b = builder(a.root, h);
     b.supervise();
     const run = b.build(["src/index.ts"]);
+    runs.push(run);
     const marker = path.join(a.root, "grandchild");
-    await until(() => existsSync(marker));
-    const grandchild = Number(readFileSync(marker, "utf8"));
+    const grandchild = await waitPid(marker);
     expect(alive(grandchild)).to.equal(true);
     h.state.stopping = true;
     await b.killBuild();
@@ -334,16 +367,13 @@ describe("DevBuilder — l'arrêt d'un build en cours", () => {
     const a = app("hang");
     const h = host();
     const b = builder(a.root, h);
-    void b.build(["src/index.ts"]);
+    runs.push(b.build(["src/index.ts"]));
     const marker = path.join(a.root, "grandchild");
-    await until(() => existsSync(marker));
-    const grandchild = Number(readFileSync(marker, "utf8"));
+    const grandchild = await waitPid(marker);
     await b.killBuild();
     await delay(200);
     expect(alive(grandchild), "le petit-enfant vit toujours").to.equal(true);
-    expect(
-      alive(Number(readFileSync(path.join(a.root, "buildpid"), "utf8"))),
-    ).to.equal(true);
+    expect(alive(await waitPid(path.join(a.root, "buildpid")))).to.equal(true);
   }, 20_000);
 
   it("forceKill : SIGKILL à l'arbre du build, sans l'attendre", async () => {
@@ -352,9 +382,9 @@ describe("DevBuilder — l'arrêt d'un build en cours", () => {
     const b = builder(a.root, h);
     b.supervise();
     const run = b.build(["src/index.ts"]);
+    runs.push(run);
     const marker = path.join(a.root, "grandchild");
-    await until(() => existsSync(marker));
-    const grandchild = Number(readFileSync(marker, "utf8"));
+    const grandchild = await waitPid(marker);
     b.forceKill();
     await until(() => !alive(grandchild));
     expect(await run).to.equal(false);
