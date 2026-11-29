@@ -45,11 +45,11 @@
     "@nodefony/framework": "^10.0.3",
     "@nodefony/http": "^10.0.3",
     "@types/chai": "5.2.3",
-    "@types/node": "26.6.7",
-    "@vitest/coverage-v8": "5.1.1",
+    "@types/node": "26.6.11",
+    "@vitest/coverage-v8": "5.1.2",
     "nodefony": "^10.0.3",
     "vite": "8.3.8",
-    "vitest": "5.1.1"
+    "vitest": "5.1.2"
   },
   "private": false,
   "engines": {

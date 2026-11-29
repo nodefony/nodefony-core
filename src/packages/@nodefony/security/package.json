@@ -69,10 +69,10 @@
     "@nodefony/framework": "^10.0.3",
     "@nodefony/http": "^10.0.3",
     "@nodefony/user": "^10.0.3",
-    "@types/node": "26.6.7",
-    "@vitest/coverage-v8": "5.1.1",
+    "@types/node": "26.6.11",
+    "@vitest/coverage-v8": "5.1.2",
     "nodefony": "^10.0.3",
-    "vitest": "5.1.1"
+    "vitest": "5.1.2"
   },
   "license": "Apache-2.0",
   "readmeFilename": "README.md",

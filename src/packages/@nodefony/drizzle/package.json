@@ -67,7 +67,7 @@
     "@nodefony/security": "^10.0.3",
     "@nodefony/user": "^10.0.3",
     "@types/better-sqlite3": "9.6.0",
-    "@types/node": "26.6.7",
+    "@types/node": "26.6.11",
     "@types/pg": "8.23.1",
     "better-sqlite3": "13.2.0",
     "drizzle-kit": "0.31.11",

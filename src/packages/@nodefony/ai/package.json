@@ -55,9 +55,9 @@
     "@modelcontextprotocol/sdk": "1.32.2",
     "@nodefony/framework": "^10.0.3",
     "@nodefony/http": "^10.0.3",
-    "@types/node": "26.6.7",
+    "@types/node": "26.6.11",
     "nodefony": "^10.0.3",
-    "vitest": "5.1.1"
+    "vitest": "5.1.2"
   },
   "repository": {
     "type": "git",
