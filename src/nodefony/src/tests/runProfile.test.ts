@@ -8,6 +8,8 @@ import {
   runWorksOnSchema,
   storeConnectivity,
   runWillServeTraffic,
+  mayOpenConnections,
+  undeclaredDaemonError,
   type IRunProfile,
 } from "../kernel/runProfile";
 import * as fromKernel from "../kernel/Kernel";
@@ -147,6 +149,70 @@ describe("runNeedsExternalServices — point d'appel unique de la question", () 
   });
 });
 
+describe("mayOpenConnections — un renoncement est retenu sur le kernel", () => {
+  it("autorise un run de données, sans rien retenir", () => {
+    const kernel: {
+      runProfile: IRunProfile;
+      declinedConnections?: string[] | null;
+    } = { runProfile: CONSOLE_DATA_RUN_PROFILE, declinedConnections: null };
+    assert.equal(mayOpenConnections(kernel, "@nodefony/redis"), true);
+    assert.equal(kernel.declinedConnections, null);
+  });
+
+  it("refuse un run console et retient chaque service UNE fois, dans l'ordre", () => {
+    const kernel: {
+      runProfile: IRunProfile;
+      declinedConnections?: string[] | null;
+    } = { runProfile: CONSOLE_RUN_PROFILE };
+    assert.equal(mayOpenConnections(kernel, "@nodefony/drizzle"), false);
+    assert.equal(mayOpenConnections(kernel, "@nodefony/redis"), false);
+    assert.equal(mayOpenConnections(kernel, "@nodefony/drizzle"), false);
+    assert.deepEqual(kernel.declinedConnections, [
+      "@nodefony/drizzle",
+      "@nodefony/redis",
+    ]);
+  });
+
+  it("sans kernel : refuse, sans rien retenir ni lever", () => {
+    assert.equal(mayOpenConnections(null, "@nodefony/redis"), false);
+    assert.equal(mayOpenConnections(undefined, "@nodefony/redis"), false);
+  });
+});
+
+describe("undeclaredDaemonError — un démon qui n'a rien déclaré et n'a rien branché", () => {
+  const silent = { name: "chat:worker", runProfile: null };
+
+  it("nomme la commande, les services, et la ligne à ajouter", () => {
+    const message = undeclaredDaemonError(silent, [
+      "@nodefony/drizzle",
+      "@nodefony/redis",
+    ]);
+    assert.ok(message);
+    assert.match(message, /« chat:worker »/);
+    assert.match(message, /@nodefony\/drizzle, @nodefony\/redis n'ont rien/);
+    assert.match(
+      undeclaredDaemonError(silent, ["@nodefony/redis"]) ?? "",
+      /@nodefony\/redis n'a rien/,
+    );
+    assert.match(message, /runProfile: CONSOLE_DATA_RUN_PROFILE/);
+  });
+
+  it("se tait quand la commande a DÉCLARÉ son profil, même sans connexion", () => {
+    for (const runProfile of [CONSOLE_RUN_PROFILE, CONSOLE_DATA_RUN_PROFILE]) {
+      assert.equal(
+        undeclaredDaemonError({ name: "pur", runProfile }, ["@nodefony/redis"]),
+        null,
+      );
+    }
+  });
+
+  it("se tait quand aucun service n'a renoncé, ou sans commande", () => {
+    assert.equal(undeclaredDaemonError(silent, null), null);
+    assert.equal(undeclaredDaemonError(silent, []), null);
+    assert.equal(undeclaredDaemonError(null, ["@nodefony/redis"]), null);
+  });
+});
+
 describe("runWorksOnSchema — seule la famille orm:* le déclare", () => {
   it("répond `true` sur le profil de travail du schéma, `false` sur les autres", () => {
     assert.equal(
@@ -232,6 +298,7 @@ describe("surface publique — une seule implémentation, ré-exportée à l'ide
     assert.equal(fromKernel.runWorksOnSchema, runWorksOnSchema);
     assert.equal(fromKernel.storeConnectivity, storeConnectivity);
     assert.equal(fromKernel.runWillServeTraffic, runWillServeTraffic);
+    assert.equal(fromKernel.mayOpenConnections, mayOpenConnections);
   });
 
   it("le barrel `nodefony` expose les MÊMES références", () => {
@@ -244,5 +311,6 @@ describe("surface publique — une seule implémentation, ré-exportée à l'ide
     assert.equal(fromBarrel.runNeedsExternalServices, runNeedsExternalServices);
     assert.equal(fromBarrel.runWorksOnSchema, runWorksOnSchema);
     assert.equal(fromBarrel.storeConnectivity, storeConnectivity);
+    assert.equal(fromBarrel.mayOpenConnections, mayOpenConnections);
   });
 });

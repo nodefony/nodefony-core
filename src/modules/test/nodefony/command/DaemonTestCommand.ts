@@ -1,4 +1,4 @@
-import { Command } from "nodefony";
+import { Command, CONSOLE_RUN_PROFILE } from "nodefony";
 import type { CliKernel, OptionsCommandInterface } from "nodefony";
 
 const options: OptionsCommandInterface = {
@@ -11,6 +11,9 @@ const options: OptionsCommandInterface = {
   // Jamais depuis l'invite : un démon ne rend jamais la main à son onglet.
   prompt: "refuse",
   lifetime: "longrunning",
+  // Démon PUR : il ne lit ni n'écrit rien — il le DÉCLARE, sinon le Kernel
+  // signale en ERROR les connexions auxquelles ses services ont renoncé.
+  runProfile: CONSOLE_RUN_PROFILE,
 };
 
 /**

@@ -1814,6 +1814,13 @@ ${r.stderr}`,
           null,
           "le daemon doit rester VIVANT (park), pas terminer seul",
         );
+        // Lu APRÈS la tenue : le Kernel ne juge le démon qu'en le parquant, donc
+        // après le marqueur de prêt. Un démon qui DÉCLARE son profil — même sans
+        // connexion — n'est jamais repris (la base du dépôt, elle, a renoncé).
+        assert.ok(
+          !out.includes("tourne sans connexion"),
+          `un démon qui DÉCLARE son profil n'est pas repris\n${out.slice(-1500)}`,
+        );
       } finally {
         await killAndWait(child); // SIGTERM = docker stop / k8s
       }

@@ -4,7 +4,7 @@ import {
   Service,
   BootConfigurationError,
   projectEntityDialectMismatches,
-  runNeedsExternalServices,
+  mayOpenConnections,
   runWorksOnSchema,
   redactUrlCredentials,
 } from "nodefony";
@@ -175,7 +175,11 @@ class DrizzleService extends Service {
       // Pas de `log` avant de relancer : c'est le cycle de vie du kernel qui
       // journalise l'échec, UNE fois, avec le module et la sanction. Le faire
       // aussi ici imprimait la même erreur trois fois (dont deux stacks).
-      await this.connectAll(runNeedsExternalServices(this.kernel));
+      // Sans connecteur, rien à refuser : la question n'est pas posée.
+      const declared = Object.keys(this.#config()?.connectors ?? {}).length > 0;
+      await this.connectAll(
+        declared && mayOpenConnections(this.kernel, "@nodefony/drizzle"),
+      );
     });
     // Tous les ORM sont ouverts à `onReady` : une entité dont le connecteur
     // n'existe pas ne sera servie par rien — le DIRE (règle d'orm-core).

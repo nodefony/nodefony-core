@@ -1,6 +1,6 @@
 import mongoose from "mongoose";
 import type { ConnectOptions } from "mongoose";
-import { Service, runNeedsExternalServices } from "nodefony";
+import { Service, mayOpenConnections } from "nodefony";
 import type { Module } from "nodefony";
 import {
   queryFlowMonitor,
@@ -64,7 +64,11 @@ class MongooseService extends Service {
       // appelée explicitement reste un ORDRE de connexion.
       // Pas de `log` avant de relancer : le cycle de vie du kernel journalise
       // l'échec, UNE fois, avec le module et la sanction (cf DrizzleService).
-      await this.connectAll(runNeedsExternalServices(this.kernel));
+      // Sans connecteur, rien à refuser : la question n'est pas posée.
+      const declared = Object.keys(this.#config()?.connectors ?? {}).length > 0;
+      await this.connectAll(
+        declared && mayOpenConnections(this.kernel, "@nodefony/mongoose"),
+      );
     });
     // Tous les ORM sont ouverts à `onReady` : une entité dont le connecteur
     // n'existe pas ne sera servie par rien — le DIRE (règle d'orm-core).
