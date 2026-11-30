@@ -36,9 +36,19 @@ describe("isProcessGroupAlive — sonde injectée", () => {
     expect(
       isProcessGroupAlive(42, { platform: "linux", probe: throwing("ESRCH") }),
     ).to.equal(false);
+    // EPERM = le groupe EXISTE, comme un succès : le même filtre des zombies
+    // s'applique — injecté, sinon c'est le /proc du runner qu'on lit.
+    const eperm = (liveMember: () => boolean | null) =>
+      isProcessGroupAlive(42, {
+        platform: "linux",
+        probe: throwing("EPERM"),
+        liveMember,
+      });
+    expect(eperm(() => null)).to.equal(true);
     expect(
-      isProcessGroupAlive(42, { platform: "linux", probe: throwing("EPERM") }),
-    ).to.equal(true);
+      eperm(() => false),
+      "EPERM, zombies seuls",
+    ).to.equal(false);
   });
 
   it("une sonde qui lève autre chose qu'une erreur système : mort, sans lever", () => {

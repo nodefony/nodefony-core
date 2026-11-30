@@ -169,12 +169,12 @@ describe("runWatched — le mécanisme réel", () => {
   const fixture = path.join(dir, "leaves-orphan.mjs");
   let orphanPid = 0;
   // Le script lance un petit-enfant DÉTACHÉ qui HÉRITE de sa sortie et vit
-  // 30 s, annonce son pid, puis se termine tout de suite.
+  // 120 s, annonce son pid, puis se termine tout de suite.
   fs.writeFileSync(
     fixture,
     [
       'import { spawn } from "node:child_process";',
-      'const c = spawn(process.execPath, ["-e", "setTimeout(() => {}, 30000)"], { detached: true, stdio: "inherit" });',
+      'const c = spawn(process.execPath, ["-e", "setTimeout(() => {}, 120000)"], { detached: true, stdio: "inherit" });',
       "c.unref();",
       'console.log("ORPHAN_PID=" + c.pid);',
     ].join("\n"),
@@ -207,11 +207,13 @@ describe("runWatched — le mécanisme réel", () => {
     const elapsed = Date.now() - started;
     expect(code).toBe(0);
     expect(orphanPid).toBeGreaterThan(0);
-    // 30 s d'orphelin : s'il fallait l'attendre, on le verrait ici.
-    expect(elapsed).toBeLessThan(15000);
+    // 120 s d'orphelin : l'attendre dépasserait la borne ET le délai du
+    // test. La borne garde un écart ×2 — sous Windows, la lecture de la table
+    // des processus a coûté plus de 15 s sur une machine de CI chargée.
+    expect(elapsed).toBeLessThan(60000);
     expect(err).toContain("un descendant garde sa sortie ouverte");
     expect(err).toContain(`DÉTACHÉ pid ${orphanPid}`);
-  }, 40000);
+  }, 90000);
 
   it("une commande muette au-delà de --idle : l'inventaire la nomme, sans l'interrompre", async () => {
     const { code, err } = await new Promise((resolve) => {
