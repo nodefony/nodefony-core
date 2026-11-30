@@ -795,7 +795,9 @@ d'une salle reste abonné tant que sa connexion vit, la règle n'est pas rejoué
 suite, on retire son appartenance (là où la règle la lit), PUIS on l'éjecte :
 `getRealtimeHub().evictUser(canal, compte)` coupe tous ses onglets, sur tous les serveurs
 (`realtime:closed { reason: "evicted" }`). L'éjection seule ne suffit pas — son navigateur rejoue
-`subscribe` au rechargement, et c'est la règle qui tranche alors. Détail :
+`subscribe` au rechargement, et c'est la règle qui tranche alors. Sur un canal durable, une règle
+qui rend `{ generation }` et une éjection qui la vise (`evictUser(canal, compte, génération)`)
+empêchent qu'un ordre capté sur un bus partagé, rejoué plus tard, recoupe le membre réadmis. Détail :
 [canaux à membres](./canaux-a-membres.md). Fermer la connexion entière, c'est la révocation
 ([verrou 4](#-verrou-4--la-révocation--une-socket-survit-à-sa-session)).
 

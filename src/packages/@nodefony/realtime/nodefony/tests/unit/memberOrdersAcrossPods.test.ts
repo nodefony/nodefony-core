@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { PLATFORM_BUS_CHANNELS, PLATFORM_BUS_PREFIX } from "nodefony";
+import { PLATFORM_BUS_CHANNELS, PLATFORM_BUS_PREFIX, ownField } from "nodefony";
 import type { IBackplaneInfo } from "nodefony";
 import { RealtimeController } from "../../src/server/RealtimeController";
 import { RealtimeHub, getRealtimeHub } from "../../src/server/RealtimeHub";
@@ -256,7 +256,7 @@ describe("#623 lot 2 — 🔴 l'entrée du canal de contrôle : liste fermée, c
     expect(closedOf(alice)).to.deep.equal([]);
   });
 
-  it("la génération RÉSERVÉE est acceptée et ignorée : toutes les générations sont éjectées", async () => {
+  it("un ordre qui porte une génération éjecte un membre admis SANS génération (canal sans `allow`) — comme en 10.0", async () => {
     const alice = await tab("alice", true);
     await alice.subscribe("room:1");
     const { a, inject } = pods();
@@ -320,6 +320,193 @@ describe("#623 lot 2 — 🔴 l'entrée du canal de contrôle : liste fermée, c
         channel: "x".repeat(MAX_CONTROL_FIELD_LENGTH + 1),
       }),
     ).toBe(null);
+  });
+});
+
+describe("#725 — génération d'appartenance : une éjection rejouée ne recoupe pas un membre réadmis", () => {
+  const control = PLATFORM_BUS_CHANNELS.control;
+  /** Génération d'appartenance tenue par « l'application », par compte. */
+  let generations: Map<string, number>;
+
+  /** `room:*` admet par `{ generation }` (ou par `true` quand `mode` le dit). */
+  function generationPolicy(mode: "grant" | "true" | "async" = "grant"): void {
+    generations = new Map([
+      ["alice", 1],
+      ["bob", 1],
+    ]);
+    getRealtimeHub().registerChannelPolicy("room:*", {
+      allow: (_channel, who) => {
+        const g = who.id === null ? undefined : generations.get(who.id);
+        if (g === undefined) return false;
+        if (mode === "true") return true;
+        return mode === "async"
+          ? Promise.resolve({ generation: g })
+          : { generation: g };
+      },
+    });
+  }
+
+  /** L'ordre d'éjection tel qu'il est parti sur le bus (ce que capte un espion). */
+  function capturedEviction(): unknown {
+    const sent = wire.find(
+      (m) => m.channel === control && ownField(m.payload, "op") === "evictUser",
+    );
+    expect(sent, "l'éjection est partie sur le bus").not.toBe(undefined);
+    return sent?.payload;
+  }
+
+  it("🔴 rejouée après la réadmission (génération + 1), l'éjection captée n'éjecte plus", async () => {
+    const alice = await tab("alice", true);
+    generationPolicy();
+    await alice.subscribe("room:1");
+    const { a, b, inject } = pods();
+
+    b.evictUser("room:1", "alice", 1);
+    expect(closedOf(alice)).to.deep.equal([
+      { channel: "room:1", reason: "evicted" },
+    ]);
+    const replay = capturedEviction();
+    expect(replay).to.deep.equal({
+      op: "evictUser",
+      channel: "room:1",
+      user: "alice",
+      generation: 1,
+    });
+
+    generations.set("alice", 2); // réadmise : la génération CROÎT
+    await alice.subscribe("room:1");
+    expect(a.channelMembers("room:1").map((c) => c.userId)).to.deep.equal([
+      "alice",
+    ]);
+
+    inject({ channel: control, payload: replay, originId: "pod-1" });
+    expect(closedOf(alice)).to.have.length(1);
+    expect(a.channelMembers("room:1").map((c) => c.userId)).to.deep.equal([
+      "alice",
+    ]);
+    expect(a.probe().ingressRejectedTotal).toBe(0);
+    a.publish("room:1", { n: 1 });
+    expect(alice.messages("room:1")).to.have.length(1);
+  });
+
+  it("la génération visée ou une plus récente éjecte ; seuls les membres du compte sont touchés", async () => {
+    const alice = await tab("alice", true);
+    const bob = await tab("bob");
+    generationPolicy();
+    generations.set("alice", 3);
+    for (const h of [alice, bob]) await h.subscribe("room:1");
+    const { a, inject } = pods();
+
+    inject({
+      channel: control,
+      payload: {
+        op: "evictUser",
+        channel: "room:1",
+        user: "alice",
+        generation: 2,
+      },
+      originId: "pod-1",
+    });
+    expect(closedOf(alice), "admise à 3, l'ordre vise 2").to.deep.equal([]);
+    inject({
+      channel: control,
+      payload: {
+        op: "evictUser",
+        channel: "room:1",
+        user: "alice",
+        generation: 3,
+      },
+      originId: "pod-1",
+    });
+    expect(closedOf(alice)).to.deep.equal([
+      { channel: "room:1", reason: "evicted" },
+    ]);
+    expect(closedOf(bob)).to.deep.equal([]);
+    expect(a.channelMembers("room:1").map((c) => c.userId)).to.deep.equal([
+      "bob",
+    ]);
+  });
+
+  it("un ordre SANS génération (exemplaire 10.0) éjecte toutes les générations", async () => {
+    const alice = await tab("alice", true);
+    generationPolicy();
+    generations.set("alice", 9);
+    await alice.subscribe("room:1");
+    const { inject } = pods();
+    inject({
+      channel: control,
+      payload: { op: "evictUser", channel: "room:1", user: "alice" },
+      originId: "pod-1",
+    });
+    expect(closedOf(alice)).to.deep.equal([
+      { channel: "room:1", reason: "evicted" },
+    ]);
+  });
+
+  it("application sans génération (`allow` booléen) : un ordre qui en porte une éjecte quand même — comportement 10.0", async () => {
+    const alice = await tab("alice", true);
+    generationPolicy("true");
+    await alice.subscribe("room:1");
+    const { a } = pods();
+    expect(a.evictUser("room:1", "alice", 0)).toBe(1);
+    expect(closedOf(alice)).to.deep.equal([
+      { channel: "room:1", reason: "evicted" },
+    ]);
+  });
+
+  it("`allow` asynchrone qui rend `{ generation }` : la génération est retenue de même", async () => {
+    const alice = await tab("alice", true);
+    generationPolicy("async");
+    generations.set("alice", 5);
+    await alice.subscribe("room:1");
+    const { a } = pods();
+    expect(a.channelMembers("room:1")).to.have.length(1);
+    expect(a.evictUser("room:1", "alice", 4)).toBe(0);
+    expect(a.evictUser("room:1", "alice", 5)).toBe(1);
+  });
+
+  it.each([
+    ["génération négative", { generation: -1 }],
+    ["génération non entière", { generation: 1.5 }],
+    ["génération textuelle", { generation: "1" }],
+    ["objet vide", {}],
+    ["génération héritée du prototype", Object.create({ generation: 1 })],
+  ])(
+    "admission mal formée (%s) → refus `forbidden`, jamais prise pour un `true`",
+    async (_label, verdict: unknown) => {
+      const alice = await tab("alice", true);
+      getRealtimeHub().registerChannelPolicy("room:*", {
+        // Forme fausse volontaire : ce que rendrait une application fautive.
+        allow: () => verdict as boolean,
+      });
+      await alice.subscribe("room:1");
+      expect(alice.denials()).toMatchObject([
+        { channel: "room:1", reason: "forbidden" },
+      ]);
+      expect(getRealtimeHub().subscriberCount("room:1")).toBe(0);
+    },
+  );
+
+  it("sens négatif : une génération qui n'est pas un entier ≥ 0 n'éjecte rien et ne part pas", async () => {
+    const alice = await tab("alice", true);
+    generationPolicy();
+    await alice.subscribe("room:1");
+    const { a } = pods();
+    for (const g of [-1, 1.5, Number.NaN, Number.MAX_SAFE_INTEGER + 1])
+      expect(a.evictUser("room:1", "alice", g)).toBe(0);
+    expect(wire).to.deep.equal([]);
+    expect(closedOf(alice)).to.deep.equal([]);
+  });
+
+  it("le désabonnement efface la génération retenue : un membre réabonné par `true` redevient éjectable par toute génération", async () => {
+    const alice = await tab("alice", true);
+    generationPolicy();
+    generations.set("alice", 7);
+    await alice.subscribe("room:1");
+    await alice.unsubscribe("room:1");
+    getRealtimeHub().registerChannelPolicy("room:*", { allow: () => true });
+    await alice.subscribe("room:1");
+    expect(getRealtimeHub().evictUser("room:1", "alice", 0)).toBe(1);
   });
 });
 

@@ -173,6 +173,29 @@ du canal — ses onglets, quel que soit l'exemplaire qui les sert. Il rend le no
 éjectées **ici** ; les autres exemplaires l'appliquent sans compte rendu. Un compte vide n'éjecte
 rien. La même règle vaut : retirer l'appartenance là où `allow` la lit, **puis** éjecter.
 
+**La génération d'appartenance** protège un canal **durable** (`chat:general`) contre le rejeu
+d'une éjection. L'application tient, à côté de l'appartenance, un entier qui **croît** à chaque
+réadmission ; `allow` le rend sous la forme `{ generation }` au lieu de `true` ; l'éjection le
+vise : `evictUser(canal, compte, génération)`. Seules les connexions admises à cette génération ou
+avant sont éjectées. Un ordre capté puis rejoué après la réadmission vise une génération morte : il
+ne coupe plus rien. Une connexion admise par `true`, ou un ordre sans génération, gardent le
+comportement d'avant : tout le compte est éjecté (plus large, jamais moins).
+
+<!-- prettier-ignore -->
+```ts
+allow(channel: string, who: ISubscriberIdentity) {
+  const m = this.members.find(channel, who.id);  // la ligne d'appartenance, en base
+  return m === null ? false : { generation: m.generation };
+}
+
+// Exclure : retirer l'appartenance, PUIS éjecter à la génération qu'elle portait.
+getRealtimeHub().evictUser(channel, userId, m.generation);
+// Réadmettre : nouvelle ligne à m.generation + 1 — un rejeu de l'ordre ci-dessus ne la touche pas.
+```
+
+Une génération mal formée (négative, non entière, héritée du prototype) **refuse** l'abonné ;
+`evictUser` avec une génération qui n'est pas un entier ≥ 0 n'éjecte rien et ne part pas sur le bus.
+
 **Un accès borné dans le temps** (l'invité d'un événement, un abonnement qui expire) ne se périme
 pas seul : le verdict d'`allow` est retenu sur la connexion, et le hub ne relit rien. À l'échéance,
 l'application rejoue sa règle et éjecte qui n'y a plus droit. Un seul minuteur suffit, visé sur
@@ -220,10 +243,10 @@ vient pas de ce processus. Jamais un geste muet.
 - **Appeler un geste PAR CONNEXION depuis une requête HTTP** en cluster : la connexion est peut-être
   tenue par un autre exemplaire. Passer par la socket, par `allow` (section suivante), ou par un
   geste par NOM (`evictUser`, `closeChannel`), qui atteint tous les exemplaires.
-- **Un bus partagé** (Redis mutualisé) : un tiers qui peut y écrire, même sans le secret, peut
-  rejouer un ordre d'éjection capté. Sur un canal durable (`chat:general`), il recouperait le compte
-  à chaque retour. L'effet reste une coupure, jamais une entrée ; changer le secret du bus rend
-  caducs les ordres déjà captés. **Le bus doit être privé.**
+- **Un canal durable sans génération d'appartenance, sur un bus partagé** : un tiers qui peut
+  écrire sur le bus, même sans le secret, peut rejouer un ordre d'éjection capté et recouper le
+  compte à chaque retour. `allow` qui rend `{ generation }` et `evictUser(canal, compte, génération)`
+  ferment ce rejeu ; sans eux, changer le secret du bus rend caducs les ordres déjà captés.
 
 ## 🌐 Plusieurs exemplaires (pods, `nodefony cluster`)
 
@@ -257,11 +280,14 @@ marcherait en développement et une fois sur N en production serait le pire des 
   gestionnaire entrant, refus de `allow` rendu au seul appelant, connexion fermée ou désabonnée
   pendant l'attente ; fin du canal, producteur libéré, écouteur conservé, fabrique rejouée.
 - **Entre exemplaires** (`memberOrdersAcrossPods.test.ts`) : fin et éjection d'un compte données sur
-  un hub atteignent les membres de l'autre ; canal de contrôle jamais diffusé ; ordres mal formés
+  un hub atteignent les membres de l'autre ; génération d'appartenance (rejeu sans effet, génération
+  visée ou plus récente éjectée, ordre sans génération et `allow` booléen comme avant, admission mal
+  formée refusée) ; canal de contrôle jamais diffusé ; ordres mal formés
   ou visant un canal de la plateforme rejetés et comptés (`ingressRejectedTotal`), ordre d'un type
   inconnu de cette version jeté et compté à part (`ingressUnknownDiscardedTotal`). Sur un
   **Redis réel** (`memberOrdersRedis.test.ts`, gate Redis) : ordre scellé appliqué, ordre non scellé
-  ignoré, et le rejeu d'une éjection captée — le risque accepté — décrit par un test. Sur le **bus du
+  ignoré, et une éjection captée puis rejouée après la réadmission qui ne recoupe plus le compte
+  (génération d'appartenance). Sur le **bus du
   cluster** (`clusterIpc.e2e.test.ts`, `npm run test:cluster`) : deux vrais processus.
 - **Client** (`NodefonySocketClosed.test.ts`) : canal imposé inscrit et rejoué, canal terminé retiré
   pour tous ses consommateurs et jamais rejoué, attente d'acquittement rejetée, trame mal formée

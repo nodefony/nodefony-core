@@ -1458,7 +1458,8 @@ export abstract class RealtimeController<
           // Admis par sa règle ET servi. Ses trames entrantes passeront le
           // verrou une fois (lecture ET écriture), puis seront admises le
           // temps de l'abonnement : une admission ne vaut pas droit d'écrire.
-          open: (ch) => this.openChannel(ctx, state, ch),
+          open: (ch, generation) =>
+            this.openChannel(ctx, state, ch, generation),
           deny: (ch, reason, detail, retryAfterMs) => {
             this.refuseChannel(state, ch, reason, detail, retryAfterMs);
             this.log(`WS subscribe refusé (${reason}) → ${ch}`, "DEBUG");
@@ -1498,11 +1499,17 @@ export abstract class RealtimeController<
     state.peer.notify("realtime:denied", denied);
   }
 
-  /** Ouvre l'abonnement au hub et l'acquitte — canal sans `allow`, ou admis par sa règle. */
+  /**
+   * Ouvre l'abonnement au hub et l'acquitte — canal sans `allow`, ou admis par sa règle.
+   *
+   * @param generation - génération d'appartenance rendue par `allow`, retenue
+   *   par le hub sur ce membre (`evictUser` la compare) ; absente sinon.
+   */
   private openChannel(
     ctx: WebsocketContext,
     state: IRealtimeConnectionState,
     channel: string,
+    generation?: number,
   ): void {
     // Sink de CETTE connexion : pousse la charge fan-outée par le hub sur son peer.
     // Quand le canal a plusieurs abonnés, le hub a construit la frame une fois
@@ -1571,6 +1578,7 @@ export abstract class RealtimeController<
       (payload) => JsonRpcPeer.buildNotification(channel, payload),
       // La connexion entre au registre du canal : membre identifiable.
       this.connectionOf(ctx, state),
+      generation,
     );
     if (ok) {
       state.channels.set(channel, sink);

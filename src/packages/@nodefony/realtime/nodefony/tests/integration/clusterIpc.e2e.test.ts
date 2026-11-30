@@ -25,7 +25,12 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { fork, type ChildProcess, type Serializable } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { ClusterRelay, type IRelayWorker, CLUSTER_RT_KIND } from "nodefony";
+import {
+  ClusterRelay,
+  type IRelayWorker,
+  CLUSTER_RT_KIND,
+  ownField,
+} from "nodefony";
 import {
   openTab as openScreenTab,
   screenOf,
@@ -372,6 +377,65 @@ describe.skipIf(!NF_RUN_CLUSTER_E2E)(
       a!.child.send({ cmd: "close-channel", channel: "room:ipc" });
       const ended = { alice: ["evicted", "evicted"], bob: ["ended"] };
       expect(await closedOnB(ended)).toEqual(ended);
+    });
+
+    it("🔴 #725 — S-rt-48 entre deux PROCESSUS : l'éjection qui vise une génération morte ne coupe pas le membre réadmis sur B", async () => {
+      const [a, b] = await spawnN(2);
+      const memberOn = async (
+        w: ForkedWorker,
+        user: string,
+        generation?: number,
+      ): Promise<void> => {
+        w.events.length = 0;
+        w.child.send({ cmd: "member", channel: "gen:ipc", user, generation });
+        await w.awaitEvent(
+          (e) => e.cmd === "ack" && e.op === "member" && e.pid === w.pid,
+        );
+      };
+      // Alice RÉADMISE : sa génération courante est 2 ; Bob admis par `true`.
+      await memberOn(b!, "alice", 2);
+      await memberOn(b!, "bob");
+
+      // L'ordre d'AVANT la réadmission (génération 1) — celui qu'un lecteur du
+      // bus rejouerait. Puis un témoin, du MÊME émetteur (ordre par émetteur
+      // garanti) : quand Bob sort, l'ordre périmé a été traité.
+      a!.child.send({
+        cmd: "evict-user",
+        channel: "gen:ipc",
+        user: "alice",
+        generation: 1,
+      });
+      a!.child.send({ cmd: "evict-user", channel: "gen:ipc", user: "bob" });
+
+      const end = Date.now() + 3000;
+      let closed: unknown;
+      for (;;) {
+        b!.events.length = 0;
+        b!.child.send({ cmd: "closed" });
+        closed = (await b!.awaitEvent((e) => e.cmd === "closed")).closed;
+        if (ownField(closed, "bob") !== undefined || Date.now() > end) break;
+        await new Promise((r) => setTimeout(r, 20));
+      }
+      expect(closed).toEqual({ bob: ["evicted"] });
+
+      // La génération COURANTE, elle, éjecte bien à travers le bus du cluster.
+      a!.child.send({
+        cmd: "evict-user",
+        channel: "gen:ipc",
+        user: "alice",
+        generation: 2,
+      });
+      const evicted = { bob: ["evicted"], alice: ["evicted"] };
+      const until = Date.now() + 3000;
+      for (;;) {
+        b!.events.length = 0;
+        b!.child.send({ cmd: "closed" });
+        closed = (await b!.awaitEvent((e) => e.cmd === "closed")).closed;
+        if (ownField(closed, "alice") !== undefined || Date.now() > until)
+          break;
+        await new Promise((r) => setTimeout(r, 20));
+      }
+      expect(closed).toEqual(evicted);
     });
 
     /** Pose un présent sur `w` (`user` absent = anonyme) et attend son acquittement. */

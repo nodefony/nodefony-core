@@ -12,6 +12,7 @@ import type { ContextType } from "@nodefony/http";
 // un import du cœur EN SOURCE en ouvrirait un second que le contrôleur ne lit pas.
 import {
   RequestContext,
+  isAdmissionGranted,
   type ChannelAllowFunction,
   type ISubscriberIdentity,
   type RequestContextPayload,
@@ -910,7 +911,7 @@ async function emissionVerdict(
   );
   const rule = getRealtimeHub().resolveChannelAdmission(channel);
   if (rule === null) throw new Error(`banc : aucune règle pour ${channel}`);
-  return rule.allow(channel, who);
+  return isAdmissionGranted(await rule.allow(channel, who));
 }
 
 describe("#622 — admission par l'identité de bout en bout (motif user:*)", () => {

@@ -38,9 +38,11 @@ décrit SON serveur, il ne doit pas traverser. Le framework diffuse `user:` lui-
   par CONNEXION (`subscribeConnection`, `evictConnection`, `channelMembers`) sont locaux au
   serveur qui tient la socket : appelle-les depuis une entrée client (`@RealtimeInbound`, qui
   s'exécute par construction sur ce serveur), jamais depuis une requête HTTP routée au hasard.
-- **Bus partagé = bus privé.** Un ordre d'éjection capté sur le bus peut être rejoué par qui y
-  écrit : l'effet reste une coupure (jamais une admission), et changer le secret rend caducs les
-  ordres captés. Risque écrit et accepté (ADR-0022 §6).
+- **Canal durable sur bus partagé = génération d'appartenance.** Un ordre d'éjection capté sur
+  le bus peut être rejoué par qui y écrit. `allow` qui rend `{ generation }` (un entier qui CROÎT
+  à chaque réadmission) et `evictUser(canal, compte, génération)` le rendent inopérant après la
+  réadmission. Sans génération, l'effet reste une coupure (jamais une admission) et changer le
+  secret rend caducs les ordres captés (ADR-0022 §6 d4).
 
 ## 2. Reconnexion — ce qui est rejoué, ce qui ne l'est pas
 

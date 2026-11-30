@@ -154,7 +154,7 @@ export const CHAT_LESSON = {
       layer: "service",
       blocks: [
         {
-          text: "Qui entre : une classe, parce que la règle lit la base. Une seule instance sert tous les abonnés ; seul `true` admet, une exception vaut refus, et la réponse est RETENUE sur la connexion.",
+          text: "Qui entre : une classe, parce que la règle lit la base. Une seule instance sert tous les abonnés ; une exception vaut refus, et la réponse est RETENUE sur la connexion. Un membre est admis avec sa génération — sa date d'entrée, `joinedAt` — : l'exclusion la vise, et un ordre d'éjection rejoué après sa réintégration ne le coupe plus.",
           excerpt: { file: ADMISSION, region: "rooms-admission-class" },
         },
         {

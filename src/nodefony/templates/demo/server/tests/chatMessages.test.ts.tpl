@@ -42,6 +42,7 @@ import ChatService, {
 } from "../nodefony/service/ChatService";
 import { RateLimiter } from "../nodefony/kit/rateLimit";
 import { RoomRefusal } from "../nodefony/service/RoomService";
+import { roomAdmissionVerdict } from "../nodefony/service/RoomAdmission";
 import { memoryArchive } from "./memoryArchive";
 
 /** Un message de salon, réduit à ce que le test regarde. */
@@ -519,5 +520,53 @@ describe("chat — le débit d'écriture est borné par compte", () => {
     expect(quota.take("c")).toBe(0);
     expect(quota.take("b")).toBeGreaterThan(0);
     expect(quota.take("a")).toBe(0);
+  });
+});
+
+describe("chat — le verdict d'admission porte la génération du membre (ADR-0022 §6 d4)", () => {
+  const NOW = 1_700_000_000_000;
+  const privateRoom = { access: "private" as const, locked: false };
+
+  it("un membre est admis AVEC sa génération : son joinedAt", () => {
+    expect(
+      roomAdmissionVerdict(
+        {
+          room: privateRoom,
+          member: true,
+          invitations: [],
+          generation: NOW - 5,
+        },
+        NOW,
+      ),
+    ).toEqual({ generation: NOW - 5 });
+  });
+
+  it("le salon public admet par `true` : aucune ligne de membre, aucune génération", () => {
+    expect(
+      roomAdmissionVerdict(
+        {
+          room: { access: "public", locked: false },
+          member: false,
+          invitations: [],
+          generation: null,
+        },
+        NOW,
+      ),
+    ).toBe(true);
+  });
+
+  it("refusé reste `false`, même si une génération traînait", () => {
+    expect(
+      roomAdmissionVerdict(
+        { room: privateRoom, member: false, invitations: [], generation: 7 },
+        NOW,
+      ),
+    ).toBe(false);
+    expect(
+      roomAdmissionVerdict(
+        { room: null, member: false, invitations: [], generation: null },
+        NOW,
+      ),
+    ).toBe(false);
   });
 });

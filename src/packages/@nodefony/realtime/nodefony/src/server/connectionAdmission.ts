@@ -1,4 +1,4 @@
-import { isPromise } from "nodefony";
+import { admissionGenerationOf, isPromise } from "nodefony";
 import type { ChannelAllowFunction, ISubscriberIdentity } from "nodefony";
 import { ADMISSION_GRANTED, type AdmissionBudget } from "./admissionBudget";
 import { resolveBackplaneOriginId } from "../backplane/originId";
@@ -17,8 +17,13 @@ export interface IChannelAdmissionRule {
  * Ce que la file d'admission demande à sa connexion — ouvrir le canal, le refuser, journaliser. Implémenté par `RealtimeController`, une fois par connexion.
  */
 export interface IAdmissionHost {
-  /** Ouvre l'abonnement admis (et l'acquitte). */
-  open(channel: string): void;
+  /**
+   * Ouvre l'abonnement admis (et l'acquitte).
+   *
+   * @param generation - génération d'appartenance rendue par `allow`, à
+   *   retenir sur le membre ; `undefined` pour une admission par `true`.
+   */
+  open(channel: string, generation: number | undefined): void;
   /** Rend le refus observable (`realtime:denied`) ; `detail` n'est rédigé qu'hors production. */
   deny(
     channel: string,
@@ -58,7 +63,7 @@ interface IPendingAdmission {
  *   arrivent dans l'ordre de leurs échéances, la plus ancienne non tranchée est
  *   donc toujours la prochaine à expirer.
  *
- * Seul `=== true` admet ; une exception ou un rejet valent `forbidden` ; un
+ * Seuls `=== true` et `{ generation }` (entier ≥ 0) admettent ; une exception ou un rejet valent `forbidden` ; un
  * délai dépassé ou une saturation valent `unavailable`, et un verdict arrivé
  * après coup est ignoré.
  */
@@ -222,10 +227,17 @@ export class ConnectionAdmission {
     );
   }
 
-  /** Verdict d'une règle : seul `true` admet. */
+  /** Verdict d'une règle : `true` admet, `{ generation }` admet en retenant la génération ; tout le reste refuse. */
   #conclude(channel: string, verdict: unknown): void {
     if (verdict === true) {
-      this.#open(channel);
+      this.#open(channel, undefined);
+      return;
+    }
+    // Une admission-objet se lit EXPLICITEMENT, par la lecture unique du cœur
+    // (champ propre, entier ≥ 0) : une forme fausse refuse, jamais un `true`.
+    const generation = admissionGenerationOf(verdict);
+    if (generation !== undefined) {
+      this.#open(channel, generation);
       return;
     }
     this.#host.deny(
@@ -235,8 +247,13 @@ export class ConnectionAdmission {
         ? undefined
         : verdict === false
           ? `la règle d'admission (allow) du canal « ${channel} » a refusé cette identité`
-          : `la règle d'admission (allow) du canal « ${channel} » a rendu une ` +
-            `valeur de type ${typeof verdict} : seul \`true\` admet`,
+          : typeof verdict === "object" && verdict !== null
+            ? `la règle d'admission (allow) du canal « ${channel} » a rendu un ` +
+              `objet sans génération recevable : \`{ generation }\` exige un ` +
+              `entier ≥ 0`
+            : `la règle d'admission (allow) du canal « ${channel} » a rendu une ` +
+              `valeur de type ${typeof verdict} : seuls \`true\` et ` +
+              `\`{ generation }\` admettent`,
     );
   }
 
@@ -266,9 +283,9 @@ export class ConnectionAdmission {
   }
 
   /** Ouvre le canal admis ; un échec d'ouverture est journalisé, jamais propagé (rappel de promesse ou de minuteur). */
-  #open(channel: string): void {
+  #open(channel: string, generation: number | undefined): void {
     try {
-      this.#host.open(channel);
+      this.#host.open(channel, generation);
     } catch (error) {
       this.#host.warn(
         `canal « ${channel} » admis mais non ouvert : ` +

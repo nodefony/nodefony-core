@@ -457,12 +457,19 @@ export type {
 export type {
   ISubscriberIdentity,
   IChannelAdmission,
+  IChannelAdmissionGrant,
+  ChannelAdmissionVerdict,
   ChannelAllowFunction,
   ChannelAdmissionClass,
   ChannelAllow,
   IChannelPolicy,
   IChannelPolicies,
   IChannelPresenceOptions,
+} from "./realtime/channelAdmission";
+export {
+  admissionGenerationOf,
+  isAdmissionGranted,
+  isMembershipGeneration,
 } from "./realtime/channelAdmission";
 export {
   USER_CHANNEL_PREFIX,

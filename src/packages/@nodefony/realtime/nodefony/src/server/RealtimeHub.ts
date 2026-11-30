@@ -82,6 +82,7 @@ import {
   isUnknownControlOrder,
   readControlOrder,
   type ControlOrder,
+  type IEvictUserOrder,
 } from "../backplane/controlOrder";
 import type { IRealtimeAuthenticator } from "../../interfaces/IRealtimeAuthenticator";
 import type {
@@ -378,6 +379,14 @@ interface ChannelState {
    * froid), jamais lu par le fan-out.
    */
   members: Map<ChannelSink, RealtimeConnection> | null;
+  /**
+   * Génération d'appartenance de chaque membre admis par une
+   * `{ generation }` d'`allow` (ADR-0022 §6 d4) — lue par `evictUser`, jamais
+   * par le fan-out. `null` tant qu'aucune admission n'en a porté ; une entrée
+   * vit et meurt avec celle de `members`. Un membre absent d'ici (admis par
+   * `true`, ou sans `allow`) est éjecté par toute génération.
+   */
+  generations: Map<ChannelSink, number> | null;
   /**
    * Présence locale du canal (ADR-0025) — `null` pour un canal dont la
    * politique ne déclare pas `presence` : aucune structure, aucun minuteur.
@@ -795,6 +804,9 @@ export class RealtimeHub {
    *
    * @param member - la connexion qui s'abonne : inscrite au registre du canal,
    *   elle devient un membre identifiable ({@link channelMembers}).
+   * @param generation - génération d'appartenance rendue par `allow`
+   *   (`{ generation }`), retenue sur ce membre et comparée par
+   *   {@link evictUser} ; absente pour une admission par `true` ou sans `allow`.
    * @returns `true` si abonné, `false` si canal inconnu ou fermé par le plancher.
    */
   subscribeClient(
@@ -803,6 +815,7 @@ export class RealtimeHub {
     factory: ChannelFactory,
     buildFrame?: ChannelFrameBuilder,
     member?: RealtimeConnection,
+    generation?: number,
   ): boolean {
     // 🔴 Un `*` désigne un MOTIF de politique, jamais un canal. Sans ce refus,
     // un client pourrait s'abonner littéralement à `chat:room:*` : le nom ne
@@ -849,6 +862,12 @@ export class RealtimeHub {
           if (settings !== null) this.#openPresence(st, channel, settings);
         }
         st.members.set(sink, member);
+        // Le sink est neuf à chaque abonnement : aucune entrée périmée à effacer.
+        if (generation !== undefined)
+          (st.generations ??= new Map<ChannelSink, number>()).set(
+            sink,
+            generation,
+          );
         const presence = st.presence;
         if (presence !== null) {
           presence.join(presenceKeyOf(member));
@@ -1043,6 +1062,7 @@ export class RealtimeHub {
       owned: false,
       sinks: singleSink(sink),
       members: null,
+      generations: null,
       presence: null,
       buildFrame: buildFrame ?? null,
       messages: 0,
@@ -1086,6 +1106,7 @@ export class RealtimeHub {
       owned: false,
       sinks: singleSink(sink),
       members: null,
+      generations: null,
       presence: null,
       buildFrame: null,
       messages: 0,
@@ -1315,6 +1336,13 @@ export class RealtimeHub {
       }
     }
     st.members?.delete(sink);
+    const generations = st.generations;
+    if (
+      generations !== null &&
+      generations.delete(sink) &&
+      generations.size === 0
+    )
+      st.generations = null;
     if (st.sinks.size === 0) {
       try {
         st.dispose?.();
@@ -1640,19 +1668,27 @@ export class RealtimeHub {
    * `allow` exclut** (ADR-0022 §6 décision 3) : pour que le compte ne revienne
    * pas, l'application retire l'appartenance là où `allow` la lit.
    *
-   * ⚠️ Sur un bus PARTAGÉ, un tiers qui y écrit peut rejouer un ordre capté :
-   * sur un canal durable, il recouperait le compte à chaque réadmission (risque
-   * accepté et borné, ADR-0022 §6 d4) — bus privé exigé ; changer le secret du
-   * bus rend caducs les ordres déjà captés.
+   * **Génération d'appartenance** (ADR-0022 §6 d4) : quand `allow` admet par
+   * `{ generation }`, passer ici la génération COURANTE de l'appartenance retirée.
+   * Seules les connexions admises à cette génération ou avant sont éjectées ;
+   * l'ordre, capté sur un bus partagé puis rejoué après la réadmission (à une
+   * génération supérieure), ne recoupe plus le compte. Sans génération, toutes
+   * les connexions du compte sont éjectées, comme celles admises par `true`.
    *
    * @param channel - nom exact du canal.
    * @param user - identifiant du compte (`IRealtimeConnection.userId`).
+   * @param generation - génération visée, entier ≥ 0 ; absente = toutes.
    * @returns le nombre de connexions de CE pod éjectées. Un nom vide ou de plus
-   *   de 1 024 caractères n'éjecte rien et ne part pas sur le bus.
+   *   de 1 024 caractères, ou une génération qui n'est pas un entier ≥ 0,
+   *   n'éjecte rien et ne part pas sur le bus.
    */
-  evictUser(channel: string, user: string): number {
-    if (!this.#sendControl({ op: "evictUser", channel, user })) return 0;
-    return this.#evictUserLocal(channel, user);
+  evictUser(channel: string, user: string, generation?: number): number {
+    const order: IEvictUserOrder =
+      generation === undefined
+        ? { op: "evictUser", channel, user }
+        : { op: "evictUser", channel, user, generation };
+    if (!this.#sendControl(order)) return 0;
+    return this.#evictUserLocal(channel, user, generation);
   }
 
   /**
@@ -1680,20 +1716,37 @@ export class RealtimeHub {
       this.#ingressRejectedTotal += 1;
       return;
     }
-    // `generation` (réservée, 10.x) est ignorée : toutes les générations sont éjectées.
     if (order.op === "close") this.#closeLocal(order.channel);
-    else this.#evictUserLocal(order.channel, order.user);
+    else this.#evictUserLocal(order.channel, order.user, order.generation);
   }
 
-  /** Éjecte de `channel` les connexions de CE pod dont le compte est `user`. */
-  #evictUserLocal(channel: string, user: string): number {
-    const members = this.#channels?.get(channel)?.members;
-    if (members == null) return 0;
+  /**
+   * Éjecte de `channel` les connexions de CE pod dont le compte est `user` — admises à `generation` ou avant quand elle est donnée.
+   *
+   * Un membre sans génération retenue (admis par `true`) est toujours éjecté :
+   * plus large, jamais moins qu'en 10.0.
+   */
+  #evictUserLocal(
+    channel: string,
+    user: string,
+    generation: number | undefined,
+  ): number {
+    const st = this.#channels?.get(channel);
+    const members = st?.members;
+    if (st === undefined || members == null) return 0;
     let evicted = 0;
-    // `end` désabonne (retire l'entrée courante) : défini pendant l'itération d'une `Map`.
-    for (const member of members.values())
-      if (member.userId === user && member.end(channel, "evicted"))
-        evicted += 1;
+    // `end` désabonne (retire l'entrée courante de `members` ET de
+    // `generations`) : défini pendant l'itération d'une `Map`, et la génération
+    // du membre est lue avant.
+    for (const [sink, member] of members) {
+      if (member.userId !== user) continue;
+      if (generation !== undefined) {
+        const admittedAt = st.generations?.get(sink);
+        // Réadmis APRÈS la génération visée : l'ordre (rejoué) ne le concerne pas.
+        if (admittedAt !== undefined && admittedAt > generation) continue;
+      }
+      if (member.end(channel, "evicted")) evicted += 1;
+    }
     return evicted;
   }
 
