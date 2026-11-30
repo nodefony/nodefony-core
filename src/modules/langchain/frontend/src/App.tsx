@@ -19,7 +19,7 @@ import {
   readDarkTheme,
   type IDebugBarHandle,
 } from "./homeEffects";
-import { AgentPanel } from "./AgentPanel";
+import { AgentChat } from "./AgentChat";
 import "./showcase.css";
 import "./accent.css";
 import "./agent.css";
@@ -179,21 +179,8 @@ export function App() {
         </div>
       </header>
 
-      <main className="nf-main">
-        <div className="nf-hero">
-          <img
-            className="nf-hero-logo"
-            src={NODEFONY_LOGO}
-            alt=""
-            width={80}
-            height={80}
-          />
-          <h1>Un agent LangChain dans Nodefony</h1>
-          <p className="nf-sub">
-            Nodefony fait le serveur et la gouvernance, LangChain fait l'IA.
-          </p>
-        </div>
-        <AgentPanel />
+      <main className="lc-main">
+        <AgentChat dark={dark} />
       </main>
     </>
   );

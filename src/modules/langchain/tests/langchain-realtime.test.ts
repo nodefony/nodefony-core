@@ -29,6 +29,7 @@ function fakeAgent(): ILangchainService & {
     threads,
     seen,
     status: () => ({ ready: true, model: "factice" }),
+    toolsFor: () => ["weather"],
     ask: async (question, caller, onEvent, signal, threadId) => {
       callers.push(caller);
       threads.push(threadId);
@@ -152,7 +153,11 @@ describe("LangchainController — socket de l'agent", () => {
     );
     await h.connect();
     const status = await h.call<{ model: string }>("langchain:status");
-    expect(status).toEqual({ ready: true, model: "factice" });
+    expect(status).toEqual({
+      ready: true,
+      model: "factice",
+      tools: ["weather"],
+    });
     h.dispose();
   });
 

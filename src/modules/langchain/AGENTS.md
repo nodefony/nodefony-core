@@ -19,7 +19,7 @@ Agent LangChain hébergé par Nodefony : il se sert des outils MCP de l'applicat
 - `nodefony/mcp/mcp-tools.ts` — les outils MCP du module (`weather`), servis par la porte `/mcp` ET déclarés par `getMcpTools()` : l’agent hébergé les ramasse de là. Un outil de plus = une entrée ici.
 - `McpController` + `nodefony/mcp/mcp-gate.ts` — porte MCP locale `POST /mcp`, générée par `nodefony create controller mcp --kind mcp --module langchain`.
 - `LangchainController` — socket sous `/api/langchain/realtime`. Action `langchain:ask` (anonyme permis, une question à la fois par connexion, 2000 caractères max), notification ciblée `langchain:agent` (`IAgentEvent`). Le service est injecté par le constructeur (`@Inject("LangchainService")`).
-- `frontend/` — entry Vite react ; `AgentPanel.tsx` = le panneau de l'agent.
+- `frontend/` — entry Vite react. `AgentChat.tsx` = le chat (fil, pastilles d'outil dépliables, saisie en bas, « Nouvelle conversation » → `langchain:reset`) ; `AgentFlow.tsx` = les coulisses (React Flow 13 + dagre, même dessin que le `FlowGraph` de Studio, chiffres en direct calculés par le chat, plein écran). Les dépendances front (`@xyflow/react`, `dagre`, `@tabler/icons-react`) suivent les versions de Studio : une seule copie dans le dépôt.
 - `nodefony/config/config.ts` — schéma Zod = **source unique des défauts**. `defineModuleConfig.ts` = builder pur (valide et gèle, ne retape jamais une valeur).
 
 ## Config

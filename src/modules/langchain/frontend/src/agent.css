@@ -1,15 +1,20 @@
-/* Le panneau de l'agent — sur les jetons de thème de showcase.css. */
-.lc-panel {
-  max-width: 760px;
-  margin: 0 auto 64px;
-  padding: 0 16px;
+/*
+ * Le chat de l'agent — sur les jetons de thème de showcase.css (clair et
+ * sombre). Règles de la famille : une surface colorée est un VOILE
+ * translucide, jamais un aplat ; jamais de boîte dans une boîte (un bloc de
+ * code garde son fond, pas de cadre) ; focus de champ sobre, contour franc
+ * au clavier seulement.
+ */
+.lc-main {
+  padding: 0 max(16px, env(safe-area-inset-right, 0px)) 0
+    max(16px, env(safe-area-inset-left, 0px));
 }
-.lc-panel h2 {
-  margin: 0 0 8px;
-}
-.lc-hint {
-  color: var(--muted);
-  margin: 0 0 20px;
+.lc-shell {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 420px;
+  gap: 32px;
+  max-width: 1320px;
+  margin: 0 auto;
 }
 .lc-sr {
   position: absolute;
@@ -19,84 +24,469 @@
   clip-path: inset(50%);
   white-space: nowrap;
 }
-.lc-form {
+
+/* ── La conversation ─────────────────────────────────────────────────── */
+.lc-chat {
   display: flex;
-  gap: 8px;
+  flex-direction: column;
+  width: 100%;
+  max-width: 760px;
+  min-height: calc(100vh - 64px);
+  margin: 0 auto;
 }
-.lc-form input {
+.lc-hero {
+  padding: 36px 0 20px;
+  text-align: center;
+}
+.lc-hero img {
+  display: block;
+  margin: 0 auto 10px;
+}
+.lc-hero h1 {
+  margin: 0 0 6px;
+  font-size: clamp(1.4rem, 3vw, 1.9rem);
+}
+.lc-hero p {
+  margin: 0;
+  color: var(--muted);
+}
+.lc-thread {
+  display: flex;
   flex: 1;
-  min-width: 0;
-  padding: 10px 12px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--bg-soft);
-  color: var(--fg);
-  font: inherit;
+  flex-direction: column;
+  gap: 22px;
+  margin: 16px 0 0;
+  padding: 0;
+  list-style: none;
 }
-.lc-form input:focus-visible,
-.lc-panel button:focus-visible {
-  outline: 2px solid var(--link);
-  outline-offset: 2px;
+.lc-msg p {
+  margin: 0;
+  white-space: pre-wrap;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
 }
-.lc-form button {
-  padding: 10px 18px;
-  border: 0;
-  border-radius: 10px;
-  background: var(--link);
-  color: var(--bg);
-  font: inherit;
+.lc-who {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--muted);
+  font-size: 0.78em;
   font-weight: 600;
-  cursor: pointer;
 }
-.lc-panel button:disabled {
-  opacity: 0.55;
-  cursor: default;
+.lc-msg-user {
+  align-self: flex-end;
+  max-width: 80%;
+  padding: 10px 14px;
+  border-radius: 18px 18px 4px 18px;
+  background: color-mix(in srgb, var(--link) 14%, transparent);
+}
+.lc-msg-user .lc-who {
+  text-align: right;
+}
+.lc-msg-agent {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+}
+.lc-failure {
+  color: var(--accent);
+}
+
+/* L'agent réfléchit : trois points. */
+.lc-typing {
+  display: inline-flex;
+  gap: 5px;
+  padding: 6px 0;
+}
+.lc-typing span {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--muted);
+  animation: lc-blink 1.2s infinite ease-in-out;
+}
+.lc-typing span:nth-child(2) {
+  animation-delay: 0.15s;
+}
+.lc-typing span:nth-child(3) {
+  animation-delay: 0.3s;
+}
+@keyframes lc-blink {
+  0%,
+  80%,
+  100% {
+    opacity: 0.25;
+  }
+  40% {
+    opacity: 1;
+  }
+}
+
+/* ── Les outils appelés : une pastille, dépliable ────────────────────── */
+.lc-tool {
+  max-width: 100%;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--green) 12%, transparent);
+  font-size: 0.88em;
+}
+.lc-tool.lc-tool-error {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+.lc-tool summary {
+  padding: 5px 12px;
+  cursor: pointer;
+  list-style-position: inside;
+}
+.lc-tool-args {
+  color: var(--fg);
+}
+.lc-tool-state {
+  color: var(--muted);
+}
+.lc-tool-body {
+  padding: 0 12px 10px;
+}
+.lc-tool-body p {
+  margin: 6px 0 4px;
+  color: var(--muted);
+  font-size: 0.9em;
+}
+.lc-tool-body pre {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--code-bg);
+  color: var(--code-fg);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* ── La zone de saisie, fixée en bas du fil ──────────────────────────── */
+.lc-dock {
+  position: sticky;
+  bottom: 0;
+  padding: 20px 0 16px;
+  background: linear-gradient(transparent, var(--bg) 35%);
 }
 .lc-examples {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
-  margin: 10px 0 24px;
+  gap: 8px;
+  margin-bottom: 12px;
 }
 .lc-examples button {
-  padding: 4px 10px;
+  padding: 6px 12px;
   border: 1px solid var(--border);
   border-radius: 999px;
-  background: transparent;
-  color: var(--muted);
+  background: color-mix(in srgb, var(--card) 70%, transparent);
+  color: var(--fg);
   font: inherit;
-  font-size: 0.85em;
+  font-size: 0.88em;
   cursor: pointer;
 }
-.lc-steps {
-  list-style: none;
-  margin: 0 0 16px;
-  padding: 0;
-  display: grid;
-  gap: 6px;
+.lc-composer {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  padding: 8px 8px 8px 16px;
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  background: color-mix(in srgb, var(--card) 85%, transparent);
+  backdrop-filter: blur(10px);
+  transition: border-color 0.2s;
 }
-.lc-step {
-  padding: 6px 10px;
-  border-left: 3px solid var(--green);
-  background: var(--wash-green);
-  border-radius: 6px;
+.lc-composer:focus-within {
+  border-color: color-mix(in srgb, var(--fg) 30%, var(--border));
+}
+.lc-composer textarea {
+  flex: 1;
+  min-width: 0;
+  min-height: 24px;
+  max-height: 200px;
+  padding: 6px 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--fg);
+  font: inherit;
+  line-height: 1.5;
+  resize: none;
+  field-sizing: content;
+}
+.lc-composer button {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--fg);
+  color: var(--bg);
+  cursor: pointer;
+}
+.lc-composer button svg {
+  width: 18px;
+  height: 18px;
+}
+.lc-shell button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.lc-shell button:focus-visible {
+  outline: 2px solid var(--link);
+  outline-offset: 2px;
+}
+.lc-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 16px;
+  margin: 8px 4px 0;
+  color: var(--muted);
+  font-size: 0.8em;
+}
+.lc-meta span {
+  margin-right: auto;
+}
+.lc-meta button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--link);
+  font: inherit;
+  cursor: pointer;
+}
+.lc-backstage-toggle {
+  display: none;
+}
+
+/* ── Les coulisses : le schéma, à côté du chat ───────────────────────── */
+.lc-backstage {
+  position: sticky;
+  top: 80px;
+  align-self: start;
+  padding-top: 36px;
+}
+.lc-backstage h2 {
+  margin: 0 0 4px;
+  font-size: 1.05rem;
+}
+.lc-backstage-lead {
+  margin: 0 0 12px;
+  color: var(--muted);
+  font-size: 0.86em;
+}
+.lc-flow {
+  margin: 0;
+}
+.lc-flow-canvas {
+  height: 560px;
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--card) 60%, transparent);
+  overflow: hidden;
+}
+.lc-flow {
+  position: relative;
+}
+/* Le nœud React Flow est transparent : la carte porte le dessin. */
+.lc-flow .react-flow__node {
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.lc-flow .react-flow__handle {
+  opacity: 0;
+}
+/* Une carte teintée à SA couleur (voile, jamais un aplat). */
+.lc-card {
+  width: 196px;
+  min-height: 72px;
+  padding: 9px 10px;
+  border: 1px solid color-mix(in srgb, var(--lc-accent) 55%, transparent);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--lc-accent) 9%, var(--card));
+  color: var(--fg);
+  font-size: 12px;
+  cursor: pointer;
+  contain: layout paint;
+  transition:
+    box-shadow 0.25s,
+    border-color 0.25s;
+}
+.lc-card-outside {
+  border-style: dashed;
+}
+.lc-card-selected {
+  border-width: 2px;
+}
+.lc-card-active {
+  border-color: var(--lc-accent);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--lc-accent) 26%, transparent);
+}
+.lc-card-head {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+}
+.lc-card-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--lc-accent) 18%, transparent);
+  color: var(--lc-accent);
+}
+.lc-card-text {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  gap: 1px;
+}
+.lc-card-text strong {
+  line-height: 1.2;
+}
+.lc-card-text small {
+  color: var(--muted);
+  font-size: 10.5px;
+  line-height: 1.25;
   overflow-wrap: anywhere;
 }
-.lc-step.lc-error {
-  border-left-color: var(--accent);
+.lc-card-metrics {
+  margin: 7px 0 0;
+  padding-top: 5px;
+  border-top: 1px solid color-mix(in srgb, var(--lc-accent) 25%, transparent);
 }
-.lc-kind {
+.lc-card-metrics div {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+}
+.lc-card-metrics dt {
   color: var(--muted);
+  font-size: 10.5px;
 }
-.lc-data {
-  font-size: 0.85em;
+.lc-card-metrics dd {
+  margin: 0;
+  font-size: 10.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  overflow-wrap: anywhere;
 }
-.lc-answer {
-  white-space: pre-wrap;
-  font-size: 1.1em;
-  line-height: 1.55;
-  min-height: 1.55em;
+/* Le voyant d'état : vert actif (qui pulse), orange échec, gris au repos. */
+.lc-dot {
+  flex: none;
+  width: 9px;
+  height: 9px;
+  margin-top: 3px;
+  border-radius: 50%;
+  transition:
+    opacity 0.25s,
+    background-color 0.25s;
 }
-.lc-failure {
-  color: var(--accent);
+.lc-dot.is-ok {
+  background: var(--green);
+}
+.lc-dot.is-warn {
+  background: var(--accent);
+}
+.lc-dot.is-idle {
+  background: var(--muted);
+  opacity: 0.45;
+}
+.lc-dot.is-pulse {
+  animation: lc-pulse 1.4s ease-in-out infinite;
+}
+@keyframes lc-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+/* Plein écran : le schéma prend la fenêtre, Échap ou la croix le referme. */
+.lc-flow-full-toggle {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 5;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--card);
+  color: var(--fg);
+  cursor: pointer;
+}
+.lc-flow-full {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  padding: 16px;
+  background: var(--bg);
+}
+.lc-flow-full .lc-flow-canvas {
+  height: calc(100vh - 110px);
+}
+.lc-flow-full .lc-flow-full-toggle {
+  top: 24px;
+  right: 24px;
+}
+.lc-flow-info {
+  margin-top: 10px;
+  color: var(--muted);
+  font-size: 0.86em;
+  line-height: 1.5;
+}
+.lc-flow-info strong {
+  color: var(--fg);
+}
+
+/* ── Écran étroit : le chat seul, les coulisses à la demande ─────────── */
+@media (max-width: 1100px) {
+  .lc-shell {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .lc-backstage-toggle {
+    display: inline;
+  }
+  .lc-backstage {
+    display: none;
+  }
+  .lc-shell-open .lc-backstage {
+    position: fixed;
+    top: 64px;
+    right: 0;
+    bottom: 0;
+    z-index: 30;
+    display: block;
+    width: min(440px, 100vw);
+    padding: 20px 16px;
+    border-left: 1px solid var(--border);
+    background: var(--bg);
+    overflow-y: auto;
+  }
+  .lc-flow-canvas {
+    height: 520px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lc-dot.is-pulse {
+    animation: none;
+  }
+  .lc-typing span {
+    animation: none;
+    opacity: 0.6;
+  }
+  .lc-card,
+  .lc-composer {
+    transition: none;
+  }
 }

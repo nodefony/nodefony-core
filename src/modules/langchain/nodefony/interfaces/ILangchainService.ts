@@ -39,4 +39,12 @@ export interface ILangchainService {
    * @param threadId - le fil à effacer de la mémoire de l'agent
    */
   forget(threadId: string): Promise<void>;
+
+  /**
+   * Les outils que cet appelant verrait — ce que la gouvernance laisse passer.
+   *
+   * @param caller - ce que la connexion a établi de l'appelant
+   * @returns les noms des outils servis
+   */
+  toolsFor(caller: IMcpCaller): string[];
 }

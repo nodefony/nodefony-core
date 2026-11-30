@@ -76,8 +76,11 @@ class LangchainController extends RealtimeController {
    * ouverte à l'anonyme : un nom de modèle n'est pas un secret.
    */
   @RealtimeAction("langchain:status", { authenticated: false })
-  status(): { ready: boolean; model: string } {
-    return this.agent.status();
+  status(): { ready: boolean; model: string; tools: string[] } {
+    return {
+      ...this.agent.status(),
+      tools: this.agent.toolsFor(this.#caller()),
+    };
   }
 
   /** Nouvelle conversation : l'agent oublie ce qui a été dit sur cette connexion. */

@@ -134,11 +134,7 @@ class LangchainService extends Service implements ILangchainService {
     signal?: AbortSignal,
     threadId?: string,
   ): Promise<IAgentAnswer> {
-    const tools = collectMcpTools({
-      modules: { [this.module.name]: this.module },
-      caller,
-      onSkip: (why) => this.log(`outil MCP écarté — ${why}`, "WARNING"),
-    });
+    const tools = this.#collect(caller);
     const { model, checkpointer, runAgent } = await this.#loadEngine();
     if (threadId !== undefined) await this.#touch(threadId, checkpointer);
     return runAgent({
@@ -150,6 +146,19 @@ class LangchainService extends Service implements ILangchainService {
       memory: threadId === undefined ? undefined : { checkpointer, threadId },
       onEvent,
       signal,
+    });
+  }
+
+  toolsFor(caller: IMcpCaller): string[] {
+    return this.#collect(caller).map((tool) => tool.name);
+  }
+
+  /** Les outils de CE module servis à cet appelant (règle de la porte MCP). */
+  #collect(caller: IMcpCaller) {
+    return collectMcpTools({
+      modules: { [this.module.name]: this.module },
+      caller,
+      onSkip: (why) => this.log(`outil MCP écarté — ${why}`, "WARNING"),
     });
   }
 
