@@ -4726,7 +4726,20 @@ function runControllerScaffold(
   // (adresse locale, ou jeton) — elle se place donc, comme `/nodefony/mcp`,
   // hors de toute zone, sans `bypassFirewall` (réservé au cœur). Une porte
   // nommée `mcp` prend `/mcp` tout court, jamais `/mcp/mcp`.
-  const mcpRoute = kebab === "mcp" ? "/mcp" : `/mcp/${kebab}`;
+  //
+  // Dans un MODULE, la porte se range sous SON préfixe (`/blog/mcp`) et sa
+  // route en porte le nom (`blog-mcp`) : chemins et noms de route sont
+  // GLOBAUX à l'application, et deux modules qui génèrent chacun leur porte se
+  // disputaient `/mcp` et `mcp-mcp`. Un nom qui répète le préfixe (`mcp`, ou
+  // celui du module) ne se répète pas.
+  const mcpScope =
+    target.kind === "module"
+      ? toKebabCase(declaredModuleName(target, writer))
+      : null;
+  const gateName = kebab === "mcp" || kebab === mcpScope ? null : kebab;
+  const present = (part: string | null): part is string => part !== null;
+  const mcpRoute = `/${[mcpScope, "mcp", gateName].filter(present).join("/")}`;
+  const mcpRouteName = [mcpScope, gateName, "mcp"].filter(present).join("-");
   const route =
     String(answers.route) || (kind === "mcp" ? mcpRoute : `/api/${kebab}`);
   // Capacités de la CIBLE (deps de son package.json) : les templates dégradent
@@ -4802,6 +4815,7 @@ function runControllerScaffold(
     nameClass,
     kebab,
     route,
+    mcpRouteName,
     pascal,
     camel: pascal.charAt(0).toLowerCase() + pascal.slice(1),
     // La porte MCP : préfixe de ses outils d'exemple, exposition, et la route
@@ -5488,6 +5502,24 @@ function readNodefonyName(file: string, writer: ScaffoldWriter): string | null {
 }
 
 /**
+ * Nom Nodefony d'une cible : celui que son `index.ts` déclare
+ * (`super("blog", …)`), sinon le nom npm sans sa portée (`@app/blog` → `blog`).
+ *
+ * Seule source du PRÉFIXE qu'un module donne à ce qu'on génère chez lui — ses
+ * commandes (`blog:publish`), le chemin et le nom de sa porte MCP
+ * (`/blog/mcp`, `blog-mcp`) : deux dérivations finiraient par diverger.
+ */
+function declaredModuleName(
+  target: IScaffoldTarget,
+  writer: ScaffoldWriter,
+): string {
+  return (
+    readNodefonyName(path.join(target.dir, "index.ts"), writer) ??
+    target.name.slice(target.name.lastIndexOf("/") + 1)
+  );
+}
+
+/**
  * Première méthode d'un service qu'une commande peut appeler SANS argument.
  *
  * On cherche une méthode **publique** dont tous les paramètres sont facultatifs
@@ -5770,9 +5802,7 @@ function runCommandScaffold(
   const moduleName = String(answers.module ?? "");
   const target = resolveScaffoldTarget(projectRoot, moduleName, writer);
   const indexPath = path.join(target.dir, "index.ts");
-  const prefix =
-    readNodefonyName(indexPath, writer) ??
-    (target.name.split("/").pop() as string);
+  const prefix = declaredModuleName(target, writer);
   // L'action seule suffit — mais `create command blog:publish` est le réflexe
   // naturel de qui lit `nodefony blog:publish` dans l'aide. On strippe le
   // préfixe redondant au lieu de refuser (même tolérance que le suffixe

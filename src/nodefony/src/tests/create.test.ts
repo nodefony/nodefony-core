@@ -6431,6 +6431,8 @@ describe("nodefony create — scaffold 3 fronts (spec + moteur + CLI)", () => {
       // Le controller SERT la porte, il ne la définit pas : aucune ligne de
       // protocole, aucun contrôle d'accès dans la classe.
       assert.include(ctrl, '@controller("/mcp")');
+      // Le nom de route est GLOBAL : `mcp`, jamais le bégaiement `mcp-mcp`.
+      assert.include(ctrl, '@route("mcp", {');
       assert.include(ctrl, "mcpGate.serve(this, input.body)");
       // Schéma VIDE : entrée brute, la porte valide sa trame dans SON protocole.
       assert.include(ctrl, "schema: {},");
@@ -6473,6 +6475,51 @@ describe("nodefony create — scaffold 3 fronts (spec + moteur + CLI)", () => {
       assert.match(index, /@controllers\(\[[^\]]*McpController\]\)/u);
       assert.notInclude(index, "GateService");
       assert.include((r.notes ?? []).join("\n"), "PORTE LOCALE");
+      assertNoEtaResidue(dest);
+    });
+
+    it("mcp dans un module : chemin et nom de route sous le préfixe DU module", () => {
+      // Chemins et noms de route sont globaux à l'application : deux modules
+      // qui génèrent chacun leur porte se disputaient `/mcp` et `mcp-mcp`.
+      const dest = path.join(tmp, "mcpmod");
+      scaffold(dest, { name: "mcpmod", preset: "minimal" });
+      const mod = path.join(dest, "modules", "shop");
+      mkdirSync(path.join(mod, "nodefony"), { recursive: true });
+      writeFileSync(
+        path.join(mod, "package.json"),
+        JSON.stringify({ name: "@mcpmod/shop" }),
+      );
+      // Le nom DÉCLARÉ (`super("boutique")`) l'emporte sur le nom npm : c'est
+      // lui qui existe au runtime, comme pour le préfixe des commandes.
+      writeFileSync(
+        path.join(mod, "index.ts"),
+        'import { Module } from "nodefony";\n' +
+          'import { controllers } from "@nodefony/framework";\n\n' +
+          "@controllers([])\nclass Shop extends Module {\n" +
+          '  constructor(kernel: never) {\n    super("boutique", kernel);\n  }\n}\n' +
+          "export default Shop;\n",
+      );
+      const read = (name: string) =>
+        readFileSync(path.join(mod, "nodefony", "controllers", name), "utf8");
+      controller(dest, { name: "mcp", kind: "mcp", module: "@mcpmod/shop" });
+      const gate = read("McpController.ts");
+      assert.include(gate, '@controller("/boutique/mcp")');
+      assert.include(gate, '@route("boutique-mcp", {');
+      assert.include(gate, "http://localhost:5151/boutique/mcp");
+      // Une seconde porte, nommée, dans le même module : rangée SOUS la première.
+      controller(dest, {
+        name: "atelier",
+        kind: "mcp",
+        module: "@mcpmod/shop",
+      });
+      const second = read("AtelierController.ts");
+      assert.include(second, '@controller("/boutique/mcp/atelier")');
+      assert.include(second, '@route("boutique-atelier-mcp", {');
+      // L'application racine, elle, n'est pas touchée.
+      assert.notInclude(
+        readFileSync(path.join(dest, "index.ts"), "utf8"),
+        "McpController",
+      );
       assertNoEtaResidue(dest);
     });
 
