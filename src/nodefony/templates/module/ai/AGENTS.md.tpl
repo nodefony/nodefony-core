@@ -63,6 +63,7 @@ l'app. Config invalide → boot FATAL, champ nommé.
 
 - Ne pas redéclarer `options` dans le service (la classe `Service` l'assigne via `super()`).
 - Ajouter un controller/front : `nodefony create controller|front <nom> --module <%= it.name %>` (câble l'`index.ts` seul).
+- Offrir un outil à un agent IA : `nodefony create controller mcp --kind mcp --module <%= it.name %>` → porte `POST /mcp`, `nodefony/mcp/mcp-tools.ts` (un outil = une entrée) et son test — jamais un outil MCP écrit à la main. Pour que l'agent de code du développeur les voie aussi : `getMcpTools(): IMcpTool[] { return mcpTools; }` dans `index.ts`.
 - Ajouter une commande CLI : `nodefony create command <action> --module <%= it.pkgName %>` → `nodefony <%= it.name %>:<action>` (le préfixe est ajouté seul, le `this.addCommand(…)` aussi).
 - Ajouter un service : `nodefony create service <Nom> --module <%= it.pkgName %>` (câble le `@services([…])` seul). Un service Nodefony est `@injectable()` + `extends Service` — une classe à méthodes `static` compile mais reste invisible au conteneur.
 - Build : `rolldown` → `dist/index.js` (chargé par le Kernel). En dev, le superviseur rebuild tout seul.

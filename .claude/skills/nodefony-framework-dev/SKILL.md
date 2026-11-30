@@ -72,19 +72,20 @@ section correspondante de `nodefony-frontend-dev` (et inversement).
 
 **Passer la main** :
 
-| Besoin                                                        | Skill                                          |
-| ------------------------------------------------------------- | ---------------------------------------------- |
-| Scaffolder un module DANS UNE APP (workspace `modules/<nom>`) | **CLI** : `nodefony create module`             |
-| Écrire un **service** DANS UNE APP (jamais à la main)         | **CLI** : `nodefony create service <Nom>`      |
-| Scaffolder un package `@nodefony/*` du REPO (src/packages/)   | `nodefony-create-module`                       |
-| Module à front Vite (React/Vue/Angular) — repo                | `nodefony-create-frontend-module`              |
-| Frontend Studio (page/dashboard/composant React)              | `nodefony-studio-dev`                          |
-| Lancer la suite mémoire (avant commit pipeline)               | `nodefony-check-memory-health`                 |
-| Démarrer/redémarrer le serveur dev                            | `nodefony-start-server`                        |
-| Conformité RFC HTTP/WS/CORS/cookies                           | `nodefony-rfc`                                 |
-| Revue sécurité du diff avant commit                           | `nodefony-security-review`                     |
-| Typer un truc tordu (utility types, @types/node)              | §1 « Doc TypeScript / @types/node » ci-dessous |
-| Charge / stress HTTP+WS                                       | `nodefony-load-test`                           |
+| Besoin                                                        | Skill                                                 |
+| ------------------------------------------------------------- | ----------------------------------------------------- |
+| Scaffolder un module DANS UNE APP (workspace `modules/<nom>`) | **CLI** : `nodefony create module`                    |
+| Écrire un **service** DANS UNE APP (jamais à la main)         | **CLI** : `nodefony create service <Nom>`             |
+| Offrir un **outil à un agent IA** (porte MCP) DANS UNE APP    | **CLI** : `nodefony create controller mcp --kind mcp` |
+| Scaffolder un package `@nodefony/*` du REPO (src/packages/)   | `nodefony-create-module`                              |
+| Module à front Vite (React/Vue/Angular) — repo                | `nodefony-create-frontend-module`                     |
+| Frontend Studio (page/dashboard/composant React)              | `nodefony-studio-dev`                                 |
+| Lancer la suite mémoire (avant commit pipeline)               | `nodefony-check-memory-health`                        |
+| Démarrer/redémarrer le serveur dev                            | `nodefony-start-server`                               |
+| Conformité RFC HTTP/WS/CORS/cookies                           | `nodefony-rfc`                                        |
+| Revue sécurité du diff avant commit                           | `nodefony-security-review`                            |
+| Typer un truc tordu (utility types, @types/node)              | §1 « Doc TypeScript / @types/node » ci-dessous        |
+| Charge / stress HTTP+WS                                       | `nodefony-load-test`                                  |
 
 **Déclencher EN PLUS pendant le dev (orchestration — ne pas coder « de mémoire » sur ces sujets)** :
 
