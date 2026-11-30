@@ -2,20 +2,27 @@ import { Service, Module, injectable } from "nodefony";
 import type { IMcpCaller } from "nodefony";
 import { collectMcpTools } from "@nodefony/ai";
 import type { BaseChatModel } from "@langchain/core/language_models/chat_models";
+import type { BaseCheckpointSaver } from "@langchain/langgraph";
 import type { ILangchainService } from "../interfaces/ILangchainService";
-import type {
-  IAgentAnswer,
-  IAgentEventSink,
-  IAgentTurn,
-} from "../interfaces/IAgentEvent";
+import type { IAgentAnswer, IAgentEventSink } from "../interfaces/IAgentEvent";
 import type { ILangchainConfig } from "../config/config";
 import { defineLangchainConfig } from "../config/defineModuleConfig";
 
 /** Le moteur de l'agent, chargé au premier appel. */
 interface IAgentEngine {
   model: BaseChatModel;
+  /** La mémoire des conversations — le checkpointer LangGraph, en mémoire vive. */
+  checkpointer: BaseCheckpointSaver;
   runAgent: typeof import("../src/runAgent").runAgent;
 }
+
+/**
+ * Fils de conversation gardés en mémoire au plus : au-delà, le plus ancien
+ * est oublié. Une connexion fermée n'efface pas son fil (la socket n'en
+ * prévient pas l'action) — c'est cette borne qui empêche la mémoire de croître
+ * sans fin.
+ */
+const THREADS_MAX = 100;
 
 /**
  * Héberge l'agent LangChain : il répond aux questions avec les outils MCP de
@@ -32,6 +39,8 @@ class LangchainService extends Service implements ILangchainService {
   module: Module;
   private readonly cfg: ILangchainConfig;
   #engine: Promise<IAgentEngine> | null = null;
+  /** Fils connus, du plus ancien au plus récent (un `Set` garde l'ordre). */
+  #threads: Set<string> | null = null;
 
   constructor(module: Module) {
     // La config que le module a VALIDÉE à `onKernelRegister` — relue par le
@@ -89,11 +98,12 @@ class LangchainService extends Service implements ILangchainService {
   /** Charge LangChain et construit le modèle — une fois, au premier appel. */
   #loadEngine(): Promise<IAgentEngine> {
     this.#engine ??= (async () => {
-      const [model, { runAgent }] = await Promise.all([
+      const [model, { runAgent }, { MemorySaver }] = await Promise.all([
         this.#createModel(),
         import("../src/runAgent"),
+        import("@langchain/langgraph"),
       ]);
-      return { model, runAgent };
+      return { model, checkpointer: new MemorySaver(), runAgent };
     })().catch((error: unknown) => {
       // Un échec de chargement ne se met pas en cache : la question suivante
       // retente, au lieu de relire la même promesse rejetée jusqu'au redémarrage.
@@ -122,24 +132,51 @@ class LangchainService extends Service implements ILangchainService {
     caller: IMcpCaller,
     onEvent: IAgentEventSink,
     signal?: AbortSignal,
-    history?: readonly IAgentTurn[],
+    threadId?: string,
   ): Promise<IAgentAnswer> {
     const tools = collectMcpTools({
       modules: { [this.module.name]: this.module },
       caller,
       onSkip: (why) => this.log(`outil MCP écarté — ${why}`, "WARNING"),
     });
-    const { model, runAgent } = await this.#loadEngine();
+    const { model, checkpointer, runAgent } = await this.#loadEngine();
+    if (threadId !== undefined) await this.#touch(threadId, checkpointer);
     return runAgent({
       model,
       tools,
       caller,
       systemPrompt: this.cfg.systemPrompt,
       question,
-      history,
+      memory: threadId === undefined ? undefined : { checkpointer, threadId },
       onEvent,
       signal,
     });
+  }
+
+  /** Oublie un fil — « Nouvelle conversation ». */
+  async forget(threadId: string): Promise<void> {
+    this.#threads?.delete(threadId);
+    if (this.#engine === null) return;
+    const { checkpointer } = await this.#engine;
+    await checkpointer.deleteThread(threadId);
+  }
+
+  /**
+   * Marque un fil comme le plus récent ; au-delà de {@link THREADS_MAX}, le plus
+   * ancien est effacé du checkpointer.
+   */
+  async #touch(
+    threadId: string,
+    checkpointer: BaseCheckpointSaver,
+  ): Promise<void> {
+    this.#threads ??= new Set();
+    this.#threads.delete(threadId);
+    this.#threads.add(threadId);
+    if (this.#threads.size <= THREADS_MAX) return;
+    const oldest = this.#threads.values().next().value;
+    if (oldest === undefined) return;
+    this.#threads.delete(oldest);
+    await checkpointer.deleteThread(oldest);
   }
 }
 

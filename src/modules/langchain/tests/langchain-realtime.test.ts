@@ -1,5 +1,6 @@
 import { describe, it, expect, afterEach } from "vitest";
-import { fakeModel, AIMessage } from "langchain";
+import { fakeModel, AIMessage, HumanMessage } from "langchain";
+import { MemorySaver } from "@langchain/langgraph";
 import { getRealtimeHub } from "@nodefony/realtime";
 import { createRealtimeHarness } from "@nodefony/realtime/testing";
 import type { IMcpCaller } from "nodefony";
@@ -7,40 +8,51 @@ import LangchainController from "../nodefony/controllers/LangchainController";
 import { runAgent } from "../nodefony/src/runAgent";
 import { weatherTool } from "../nodefony/mcp/mcp-tools";
 import type { ILangchainService } from "../nodefony/interfaces/ILangchainService";
-import type { IAgentTurn } from "../nodefony/interfaces/IAgentEvent";
 
 /**
- * Un service réel en tout, sauf le modèle : `runAgent` + l'outil `weather`,
- * au modèle factice. Il retient l'appelant reçu, pour qu'un test puisse
- * affirmer ce que la connexion a établi.
+ * Un service réel en tout, sauf le modèle : `runAgent` + l'outil `weather` +
+ * un VRAI checkpointer LangGraph, au modèle factice. Il retient l'appelant et
+ * le fil reçus, et le nombre de questions que le modèle a vues — c'est ce qui
+ * prouve que la mémoire tient.
  */
 function fakeAgent(): ILangchainService & {
   callers: IMcpCaller[];
-  histories: IAgentTurn[][];
+  threads: (string | undefined)[];
+  seen: number[];
 } {
   const callers: IMcpCaller[] = [];
-  const histories: IAgentTurn[][] = [];
+  const threads: (string | undefined)[] = [];
+  const seen: number[] = [];
+  const checkpointer = new MemorySaver();
   return {
     callers,
-    histories,
+    threads,
+    seen,
     status: () => ({ ready: true, model: "factice" }),
-    ask: (question, caller, onEvent, signal, history) => {
+    ask: async (question, caller, onEvent, signal, threadId) => {
       callers.push(caller);
-      // Copie : le contrôleur continue de remplir SA liste après l'appel.
-      histories.push([...(history ?? [])]);
-      return runAgent({
-        model: fakeModel()
-          .respondWithTools([{ name: "weather", args: { city: "Lyon" } }])
-          .respond(new AIMessage("Il pleut à Lyon, 7 °C.")),
+      threads.push(threadId);
+      const model = fakeModel()
+        .respondWithTools([{ name: "weather", args: { city: "Lyon" } }])
+        .respond(new AIMessage("Il pleut à Lyon, 7 °C."));
+      const answer = await runAgent({
+        model,
         tools: [weatherTool],
         caller,
         systemPrompt: "",
         question,
-        history,
+        memory: threadId === undefined ? undefined : { checkpointer, threadId },
         onEvent,
         signal,
       });
+      seen.push(
+        (model.calls[0]?.messages ?? []).filter((m) =>
+          HumanMessage.isInstance(m),
+        ).length,
+      );
+      return answer;
     },
+    forget: (threadId) => checkpointer.deleteThread(threadId),
   };
 }
 
@@ -124,12 +136,13 @@ describe("LangchainController — socket de l'agent", () => {
     await h.call("langchain:reset");
     await h.call("langchain:ask", { question: "Bonjour" });
 
-    expect(agent.histories[0]).toEqual([]);
-    expect(agent.histories[1]).toEqual([
-      { role: "user", content: "Météo à Lyon ?" },
-      { role: "assistant", content: "Il pleut à Lyon, 7 °C." },
-    ]);
-    expect(agent.histories[2]).toEqual([]);
+    // Questions vues par le modèle : la 2e voit la 1re ; après reset, plus rien.
+    expect(agent.seen).toEqual([1, 2, 1]);
+    // Un même fil pour la conversation, un fil NEUF après reset — tiré par
+    // le serveur, jamais reçu du client.
+    expect(agent.threads[0]).toBeTypeOf("string");
+    expect(agent.threads[1]).toBe(agent.threads[0]);
+    expect(agent.threads[2]).not.toBe(agent.threads[0]);
     h.dispose();
   });
 

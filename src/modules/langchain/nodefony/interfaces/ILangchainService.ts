@@ -1,5 +1,5 @@
 import type { IMcpCaller } from "nodefony";
-import type { IAgentAnswer, IAgentEventSink, IAgentTurn } from "./IAgentEvent";
+import type { IAgentAnswer, IAgentEventSink } from "./IAgentEvent";
 
 /**
  * API publique de `LangchainService` (injectable, nom `langchain`).
@@ -22,7 +22,7 @@ export interface ILangchainService {
    * @param caller - ce que la connexion a établi de l'appelant
    * @param onEvent - reçoit le texte et les appels d'outils au fil de l'eau
    * @param signal - abattu quand le client s'en va : la boucle s'arrête
-   * @param history - les échanges précédents de la conversation
+   * @param threadId - le fil de conversation : même fil, même mémoire
    * @returns la réponse finale et les outils appelés
    */
   ask(
@@ -30,6 +30,13 @@ export interface ILangchainService {
     caller: IMcpCaller,
     onEvent: IAgentEventSink,
     signal?: AbortSignal,
-    history?: readonly IAgentTurn[],
+    threadId?: string,
   ): Promise<IAgentAnswer>;
+
+  /**
+   * Oublie un fil de conversation — « Nouvelle conversation ».
+   *
+   * @param threadId - le fil à effacer de la mémoire de l'agent
+   */
+  forget(threadId: string): Promise<void>;
 }

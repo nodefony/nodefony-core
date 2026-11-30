@@ -1,16 +1,8 @@
-import {
-  createAgent,
-  AIMessage,
-  AIMessageChunk,
-  HumanMessage,
-} from "langchain";
+import { createAgent, AIMessageChunk, HumanMessage } from "langchain";
 import type { BaseChatModel } from "@langchain/core/language_models/chat_models";
+import type { BaseCheckpointSaver } from "@langchain/langgraph";
 import type { IMcpCaller, IMcpTool, IMcpToolRun } from "nodefony";
-import type {
-  IAgentAnswer,
-  IAgentEventSink,
-  IAgentTurn,
-} from "../interfaces/IAgentEvent";
+import type { IAgentAnswer, IAgentEventSink } from "../interfaces/IAgentEvent";
 import { toLangchainTool } from "./toLangchainTool";
 
 /** Ce qu'il faut pour faire répondre l'agent à UNE question. */
@@ -25,8 +17,12 @@ export interface IRunAgentOptions {
   systemPrompt: string;
   /** La question posée. */
   question: string;
-  /** Les échanges précédents, rejoués au modèle avant la question. */
-  history?: readonly IAgentTurn[] | undefined;
+  /**
+   * La mémoire de l'agent (checkpointer LangGraph) et le fil de conversation :
+   * même `threadId`, même mémoire — appels d'outils et résultats compris.
+   * Absents, chaque question repart de zéro.
+   */
+  memory?: { checkpointer: BaseCheckpointSaver; threadId: string } | undefined;
   /** Reçoit le texte et les appels d'outils au fil de l'eau. */
   onEvent: IAgentEventSink;
   /** Abattu quand le client s'en va : la boucle s'arrête. */
@@ -96,21 +92,22 @@ export async function runAgent(
     model: options.model,
     tools: options.tools.map((mcp) => toLangchainTool(mcp, bridge)),
     systemPrompt: options.systemPrompt,
+    ...(options.memory === undefined
+      ? {}
+      : { checkpointer: options.memory.checkpointer }),
   });
 
   let text = "";
   const stream = await agent.stream(
+    // Seule la NOUVELLE question part : le checkpointer rejoue le reste du fil.
+    { messages: [new HumanMessage(options.question)] },
     {
-      messages: [
-        ...(options.history ?? []).map((turn) =>
-          turn.role === "user"
-            ? new HumanMessage(turn.content)
-            : new AIMessage(turn.content),
-        ),
-        new HumanMessage(options.question),
-      ],
+      streamMode: ["messages", "values"],
+      signal,
+      ...(options.memory === undefined
+        ? {}
+        : { configurable: { thread_id: options.memory.threadId } }),
     },
-    { streamMode: ["messages", "values"], signal },
   );
   for await (const [mode, chunk] of stream) {
     if (mode === "messages") {

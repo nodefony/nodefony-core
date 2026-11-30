@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { route, controller } from "@nodefony/framework";
 import { RealtimeController, RealtimeAction } from "@nodefony/realtime";
 import type { ContextType } from "@nodefony/http";
@@ -9,21 +10,10 @@ import {
   type IMcpCaller,
 } from "nodefony";
 import type { ILangchainService } from "../interfaces/ILangchainService";
-import type {
-  IAgentAnswer,
-  IAgentEvent,
-  IAgentTurn,
-} from "../interfaces/IAgentEvent";
+import type { IAgentAnswer, IAgentEvent } from "../interfaces/IAgentEvent";
 
 /** Longueur maximale d'une question — au-delà, c'est un document, pas une question. */
 const QUESTION_MAX_CHARS = 2000;
-
-/**
- * Messages gardés en mémoire de conversation (questions et réponses) : de quoi
- * suivre « et à Paris ? », sans laisser grossir sans fin ce que chaque tour
- * renvoie au modèle.
- */
-const HISTORY_MAX_TURNS = 20;
 
 /**
  * LangchainController — la socket de l'agent (JSON-RPC 2.0).
@@ -47,11 +37,12 @@ class LangchainController extends RealtimeController {
   /** Une question à la fois par connexion : un modèle local occupe le processeur. */
   #asking = false;
   /**
-   * La conversation de CETTE connexion — gardée ici, jamais reçue du client :
-   * un client ne peut pas fabriquer l'historique qu'il fait lire au modèle.
-   * `null` tant qu'aucune question n'a été posée (allocation paresseuse).
+   * Le fil de conversation de CETTE connexion (`thread_id` du checkpointer
+   * LangGraph). Tiré ici, jamais reçu du client : un client ne peut ni lire
+   * ni prolonger la conversation d'un autre. `null` tant qu'aucune question
+   * n'a été posée (allocation paresseuse).
    */
-  #history: IAgentTurn[] | null = null;
+  #threadId: string | null = null;
 
   constructor(
     context: ContextType,
@@ -91,8 +82,10 @@ class LangchainController extends RealtimeController {
 
   /** Nouvelle conversation : l'agent oublie ce qui a été dit sur cette connexion. */
   @RealtimeAction("langchain:reset", { authenticated: false })
-  reset(): { reset: true } {
-    this.#history = null;
+  async reset(): Promise<{ reset: true }> {
+    const threadId = this.#threadId;
+    this.#threadId = null;
+    if (threadId !== null) await this.agent.forget(threadId);
     return { reset: true };
   }
 
@@ -133,23 +126,14 @@ class LangchainController extends RealtimeController {
     }
     this.#asking = true;
     try {
-      const history = this.#history ?? [];
-      const answer = await this.agent.ask(
+      this.#threadId ??= randomUUID();
+      return await this.agent.ask(
         question,
         this.#caller(),
         (event: IAgentEvent) => this.notifyClient("langchain:agent", event),
         undefined,
-        history,
+        this.#threadId,
       );
-      history.push(
-        { role: "user", content: question },
-        { role: "assistant", content: answer.text },
-      );
-      if (history.length > HISTORY_MAX_TURNS) {
-        history.splice(0, history.length - HISTORY_MAX_TURNS);
-      }
-      this.#history = history;
-      return answer;
     } finally {
       this.#asking = false;
     }
