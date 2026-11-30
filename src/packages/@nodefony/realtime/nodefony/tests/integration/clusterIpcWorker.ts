@@ -86,9 +86,24 @@ class RoomRt extends RealtimeController {
     super("RoomRt", ctx);
   }
   override createRealtimeChannel(channel: string): (() => void) | null {
-    return channel.startsWith("room:") ? () => {} : null;
+    return channel.startsWith("room:") || channel.startsWith("gen:")
+      ? () => {}
+      : null;
   }
 }
+
+/**
+ * Génération d'appartenance par compte (#725), tenue ici comme une application
+ * la tiendrait en base : posée par `member` (champ `generation`), rendue par
+ * `allow` sur les canaux `gen:`.
+ */
+const generations = new Map<string, number>();
+hub.registerChannelPolicy("gen:*", {
+  allow: (_channel, who) => {
+    const g = who.id === null ? undefined : generations.get(who.id);
+    return g === undefined ? true : { generation: g };
+  },
+});
 
 /** Connexions réelles ouvertes par `member`, avec leur compte. */
 const members: { user: string; tab: IRealtimeHarness<RoomRt> }[] = [];
@@ -175,6 +190,8 @@ process.on("message", (raw: unknown) => {
       // porte le backplane) abonnée à `channel` par le client.
       const user = text("user") || "anonymous";
       const channel = text("channel");
+      const generation = ownField(raw, "generation");
+      if (typeof generation === "number") generations.set(user, generation);
       const tab = createRealtimeHarness((ctx) => new RoomRt(ctx), {
         identity: createTestIdentity({ identifier: user }),
         resetHub: false,
@@ -189,7 +206,12 @@ process.on("message", (raw: unknown) => {
       break;
     }
     case "evict-user": {
-      const count = hub.evictUser(text("channel"), text("user"));
+      const generation = ownField(raw, "generation");
+      const count = hub.evictUser(
+        text("channel"),
+        text("user"),
+        typeof generation === "number" ? generation : undefined,
+      );
       sendToMaster({ cmd: "ack", op: "evict-user", count, pid: process.pid });
       break;
     }
