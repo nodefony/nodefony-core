@@ -753,6 +753,20 @@ scaffolds `controller`/`front` EXISTANTS, ciblés sur le module (`--module`). Ga
 (`@nodefony/realtime` pour `--controller realtime|duplex`, `@nodefony/frontend` pour un front).
 Puis `npm install` (le symlink de workspace **est** ce qui rend le module chargeable) + build.
 
+⚠️ **Le dossier se CONSTATE, et `--dir` choisit parmi les dossiers DÉCLARÉS.** `modules/` n'est que
+le layout d'une application : un monorepo de paquets scopés y fait naître un paquet publiable
+(`moduleLayout.ts#resolveModuleLayout`), et un dépôt qui déclare plusieurs dossiers vise le sien par
+`--dir src/modules` ou `--dir src/modules/<nom>` (`moduleLayout.ts#selectModuleDir`, porté par
+`IScaffoldRequest.target` — `dir` reste le point de départ de la recherche du projet). Dossier non
+déclaré → refus avant tout fichier. `--dir` était lu SANS EFFET : le module partait dans le premier
+dossier scopé sans un mot. La garde qui protège l'`AGENTS.md` écrit à la main se juge sur le layout
+du DÉPÔT, jamais sur le dossier visé — un module privé du framework reste dans un dépôt de paquets.
+
+⚠️ **Une brique se juge ATTEIGNABLE** (`engine.ts#readAppDependencyNames` : dépendances + paquets des
+workspaces déclarés). Ne lire que les dépendances refusait `--controller realtime` dans le dépôt du
+framework (où `@nodefony/realtime` est un workspace) et faisait AJOUTER par `create front` une
+dépendance racine vers un paquet qui y vit déjà.
+
 > **Pourquoi un workspace npm** : `Kernel.loadModule` importe un module PAR SON NOM → il doit être
 > résolvable par npm. Bénéfice : le module naît paquet (publiable tel quel). Cf `resolveModuleEntry`
 > (§ ci-dessous) — sans lui, ce nom n'était pas résolvable depuis l'app.

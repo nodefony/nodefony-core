@@ -352,6 +352,29 @@ nodefony create service Billing                                  # service @inje
 nodefony create command import --phase onReady                    # commande CLI <module>:import
 ```
 
+**Où naît un module.** Le dossier se **constate** dans les `workspaces` du `package.json` racine,
+jamais ne se devine (`moduleLayout.ts#resolveModuleLayout`) : une application crée dans `modules/`,
+un monorepo qui déclare un dossier de paquets scopés (`src/packages/@acme/*`) y fait naître un
+paquet **publiable**. Un dépôt qui déclare **plusieurs** dossiers de modules choisit le sien par
+`--dir` (`moduleLayout.ts#selectModuleDir`) :
+
+```bash
+nodefony create module langchain --dir src/modules     # module PRIVÉ, sous le scope du dépôt
+nodefony create module langchain --dir src/modules/langchain   # même chose, chemin complet
+```
+
+Le dossier doit être un dossier de workspaces **déclaré** — le Kernel importe un module par son
+nom, un module posé ailleurs ne se chargerait pas : sinon la commande refuse avant d'écrire, en
+nommant les dossiers possibles. Dossier scopé → paquet publiable sous ce scope ; non scopé → module
+privé. Pour les autres types, `--dir` n'est qu'un point de départ : on remonte au
+`nodefony.config.ts` du projet.
+
+**Une brique se juge ATTEIGNABLE, pas seulement déclarée** (`engine.ts#readAppDependencyNames`) :
+un paquet de workspace est lié dans `node_modules` par le gestionnaire, donc l'application l'importe
+sans le déclarer. Dans le dépôt du framework, `@nodefony/realtime` et `@nodefony/frontend` sont des
+workspaces : `--controller realtime` et `--frontend react` y sont acceptés, et le `package.json`
+racine n'est pas complété d'une dépendance vers un paquet qui y vit déjà.
+
 > `service` et `command` existent parce qu'une mesure les a réclamés, pas par symétrie. Sans
 > générateur de service, un agent produit une classe à méthodes `static` : elle compile, elle
 > marche, et elle reste **invisible au conteneur**. Sans générateur de commande, il n'a aucun
