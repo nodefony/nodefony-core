@@ -77,11 +77,12 @@ modules/langchain/
 │   ├── config/defineModuleConfig.ts ← builder pur (valide, gèle)
 │   ├── service/LangchainService.ts ← l'agent, injectable (`container.get("langchain")`)
 │   ├── controllers/LangchainController.ts ← socket : `langchain:ask`, `langchain:ping`
+│   ├── controllers/McpController.ts ← porte MCP locale `POST /mcp` (générée : `--kind mcp`)
+│   ├── mcp/mcp-tools.ts        ← les outils MCP (`weather`) : porte ET agent hébergé
 │   ├── interfaces/             ← l'API publique du service, les événements de l'agent
 │   └── src/
 │       ├── runAgent.ts         ← la boucle LangChain, pure (testable au modèle factice)
 │       ├── toLangchainTool.ts  ← outil MCP → outil LangChain, via `callMcpTool`
-│       ├── weatherTool.ts      ← l'outil MCP de démonstration
 │       └── errors/             ← erreurs typées (code machine + contexte)
 ├── docs/                       ← documentation, surfacée dans Studio
 └── tests/

@@ -5,7 +5,7 @@ import { createRealtimeHarness } from "@nodefony/realtime/testing";
 import type { IMcpCaller } from "nodefony";
 import LangchainController from "../nodefony/controllers/LangchainController";
 import { runAgent } from "../nodefony/src/runAgent";
-import { weatherTool } from "../nodefony/src/weatherTool";
+import { weatherTool } from "../nodefony/mcp/mcp-tools";
 import type { ILangchainService } from "../nodefony/interfaces/ILangchainService";
 
 /**

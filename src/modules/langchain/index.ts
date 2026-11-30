@@ -9,7 +9,8 @@ import LangchainService from "./nodefony/service/LangchainService";
 import LangchainController from "./nodefony/controllers/LangchainController";
 import LangchainPageController from "./nodefony/controllers/LangchainPageController";
 import { registerLangchainPageEntry } from "./nodefony/frontend/registerLangchainPageEntry";
-import { weatherTool } from "./nodefony/src/weatherTool";
+import { mcpTools } from "./nodefony/mcp/mcp-tools";
+import McpController from "./nodefony/controllers/McpController";
 
 /**
  * @nodefony/langchain — Agent LangChain hébergé par Nodefony : il se sert des outils MCP de l'application
@@ -33,7 +34,7 @@ declare module "nodefony" {
 
 // Les controllers du module se déclarent ici — `nodefony create controller <nom>
 // --module langchain` les ajoute à cette liste (et à ce dossier) tout seul.
-@controllers([LangchainController, LangchainPageController])
+@controllers([LangchainController, LangchainPageController, McpController])
 @services([LangchainService])
 class LangchainModule extends Module {
   constructor(kernel: Kernel) {
@@ -67,7 +68,7 @@ class LangchainModule extends Module {
    * consommateurs.
    */
   override getMcpTools(): IMcpTool[] {
-    return [weatherTool];
+    return mcpTools;
   }
 
   /**

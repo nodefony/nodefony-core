@@ -3,7 +3,7 @@ import { fakeModel, AIMessage, ToolMessage } from "langchain";
 import type { IMcpCaller, IMcpTool } from "nodefony";
 import { mcpText } from "@nodefony/ai";
 import { runAgent } from "../nodefony/src/runAgent";
-import { weatherTool } from "../nodefony/src/weatherTool";
+import { weatherTool } from "../nodefony/mcp/mcp-tools";
 import type { IAgentEvent } from "../nodefony/interfaces/IAgentEvent";
 
 const ANONYMOUS: IMcpCaller = { authenticated: false, scopes: [], roles: [] };

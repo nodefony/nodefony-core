@@ -15,7 +15,8 @@ Agent LangChain hébergé par Nodefony : il se sert des outils MCP de l'applicat
 - `LangchainService` — `@injectable`, nom `langchain`. `ask(question, caller, onEvent, signal?)` : ramasse les outils SERVIS à l'appelant (`collectMcpTools`), charge LangChain + `ChatOllama` au PREMIER appel (rien au boot), délègue à `runAgent`.
 - `nodefony/src/runAgent.ts` — boucle `createAgent` PURE (ni kernel ni socket) : `streamMode: ["messages", "values"]` ; réponse = dernier message de l'état final.
 - `nodefony/src/toLangchainTool.ts` — `IMcpTool` → `tool()` LangChain, JSON Schema passé TEL QUEL ; exécution par `callMcpTool`, jamais `handler` en direct.
-- `nodefony/src/weatherTool.ts` — outil MCP `weather`, déclaré par `getMcpTools()` du module.
+- `nodefony/mcp/mcp-tools.ts` — les outils MCP du module (`weather`), servis par la porte `/mcp` ET déclarés par `getMcpTools()` : l’agent hébergé les ramasse de là. Un outil de plus = une entrée ici.
+- `McpController` + `nodefony/mcp/mcp-gate.ts` — porte MCP locale `POST /mcp`, générée par `nodefony create controller mcp --kind mcp --module langchain`.
 - `LangchainController` — socket sous `/api/langchain/realtime`. Action `langchain:ask` (anonyme permis, une question à la fois par connexion, 2000 caractères max), notification ciblée `langchain:agent` (`IAgentEvent`). Le service est injecté par le constructeur (`@Inject("LangchainService")`).
 - `frontend/` — entry Vite react ; `AgentPanel.tsx` = le panneau de l'agent.
 - `nodefony/config/config.ts` — schéma Zod = **source unique des défauts**. `defineModuleConfig.ts` = builder pur (valide et gèle, ne retape jamais une valeur).
