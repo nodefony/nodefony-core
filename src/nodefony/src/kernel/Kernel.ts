@@ -74,6 +74,7 @@ import {
   CONSOLE_RUN_PROFILE,
   runIsLongLived,
   runWillServeTraffic,
+  undeclaredDaemonError,
 } from "./runProfile";
 import { findSetReservedKeys } from "../config/configProvenance";
 import nodefonyError from "../Error";
@@ -338,6 +339,7 @@ export {
   runWorksOnSchema,
   storeConnectivity,
   runNeedsExternalServices,
+  mayOpenConnections,
   runWillServeTraffic,
 } from "./runProfile";
 export type { IRunProfile, RunLifetime } from "./runProfile";
@@ -455,6 +457,13 @@ class Kernel extends Service implements IKernel {
    * aucune application ne se sert. Lire {@link Kernel.readinessBlocked}.
    */
   private readiness: ReadinessRegistry | null = null;
+
+  /**
+   * Services qui ont renoncé à ouvrir leurs connexions au boot, faute de
+   * `externalServices` déclaré (posé par {@link mayOpenConnections}). `null` tant
+   * qu'aucun n'a renoncé — lazy. Lu par {@link finishOrPark} avant de parquer un démon.
+   */
+  declinedConnections: string[] | null = null;
   /**
    * Publication sur disque et journal de bascule de la mise en service
    * ({@link KernelReadinessPublisher}) — famille READY, par composition.
@@ -1472,6 +1481,11 @@ class Kernel extends Service implements IKernel {
   private finishOrPark(code: number): Promise<this> {
     const longrunning = runIsLongLived(this.runProfile, this.command);
     if (longrunning && !this.runProfile.servers) {
+      const undeclared = undeclaredDaemonError(
+        this.command,
+        this.declinedConnections,
+      );
+      if (undeclared !== null) this.log(undeclared, "ERROR");
       this.log(
         "CONSOLE long-running — park (no server, until signal)",
         "DEBUG",

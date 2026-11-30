@@ -991,6 +991,7 @@ export {
   CONSOLE_DATA_RUN_PROFILE,
   CONSOLE_SCHEMA_RUN_PROFILE,
   runIsLongLived,
+  mayOpenConnections,
   runNeedsExternalServices,
   runWillServeTraffic,
   runWorksOnSchema,

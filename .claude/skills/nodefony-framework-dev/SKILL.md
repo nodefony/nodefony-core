@@ -213,6 +213,12 @@ Pour un type tordu ou une signature `@types/node` exacte, `curl` la source brute
   **« si aucune base ne tourne, ma commande a-t-elle encore un sens ? »** Oui → ne rien déclarer.
   Non → déclarer, et l'échec de connexion sera alors FRANC (fatal en dev comme en prod), ce qui
   est le comportement voulu.
+  **Un DÉMON (`lifetime: "longrunning"`) qui ne déclare AUCUN profil** et dont un service a
+  renoncé à se connecter est signalé en ERROR au moment où le Kernel le parque
+  (`runProfile.ts#undeclaredDaemonError`) : un worker sans déclaration publie pour lui seul. Un
+  service qui renonce à une connexion configurée le dit par `mayOpenConnections(kernel, nom)`,
+  jamais par la question nue — sinon il échappe au signalement. Démon de calcul pur : déclarer
+  `CONSOLE_RUN_PROFILE`, qui exprime l'intention et fait taire l'ERROR.
   ⚠️ Ne JAMAIS « rattraper » l'absence de connexion en gardant l'ORM côté consommateur
   (`if (!orm.isConnected()) return`) : un store connecté rendu muet est **fail-OPEN** — une
   denylist qui ne lit rien accepte un jeton révoqué, un audit qui n'écrit rien ne laisse aucune

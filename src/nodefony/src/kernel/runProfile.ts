@@ -161,6 +161,69 @@ export function runNeedsExternalServices(
 }
 
 /**
+ * Un service peut-il ouvrir ses connexions au boot ? Même réponse que
+ * {@link runNeedsExternalServices} — mais un refus est RETENU sur le kernel.
+ *
+ * Les services qui renoncent à se connecter (cache, ORM) l'appellent à la place
+ * de la question nue : la liste des renoncements permet au Kernel de dire, quand
+ * il parque un démon, ce que ce démon n'a pas branché. Sans elle, un worker qui
+ * publie sur un bus distant tourne sans erreur et ne publie que pour lui-même.
+ * Un service sans rien à connecter ne l'appelle pas : il n'a renoncé à rien.
+ *
+ * @param kernel - le kernel courant, ou `null` hors kernel (aucun renoncement retenu).
+ * @param service - le nom du service qui demande, tel qu'il sera affiché.
+ * @returns `true` si le run a déclaré `externalServices`.
+ */
+export function mayOpenConnections(
+  kernel:
+    | {
+        runProfile?: IRunProfile | null;
+        declinedConnections?: string[] | null;
+      }
+    | null
+    | undefined,
+  service: string,
+): boolean {
+  if (runNeedsExternalServices(kernel)) return true;
+  if (kernel) {
+    const declined = (kernel.declinedConnections ??= []);
+    if (!declined.includes(service)) declined.push(service);
+  }
+  return false;
+}
+
+/**
+ * Le message d'erreur d'un démon qui n'a rien déclaré et dont des services ont
+ * renoncé à se connecter — `null` quand il n'y a rien à dire.
+ *
+ * Une commande qui DÉCLARE son profil a exprimé son intention, y compris
+ * `externalServices: false` (un démon de calcul pur) : elle n'est jamais
+ * reprise. Seule l'ABSENCE de déclaration est une faute probable, parce que
+ * le défaut ne connecte rien.
+ *
+ * @param command - la commande résolue (son nom, son profil déclaré ou `null`).
+ * @param declined - les services qui ont renoncé (`Kernel.declinedConnections`).
+ * @returns le texte à journaliser en ERROR, ou `null`.
+ */
+export function undeclaredDaemonError(
+  command: { name: string; runProfile: IRunProfile | null } | null | undefined,
+  declined: readonly string[] | null,
+): string | null {
+  // Sans commande, `undefined !== null` : rien à dire non plus.
+  if (command?.runProfile !== null) return null;
+  if (!declined?.length) return null;
+  return (
+    `Le démon « ${command.name} » tourne sans connexion : ${declined.join(", ")} ` +
+    `${declined.length > 1 ? "n'ont" : "n'a"} rien ouvert, car la commande ne ` +
+    "déclare pas son profil. Ses données " +
+    "restent en mémoire et ses publications temps réel ne quittent pas ce " +
+    "process. S'il lit, écrit ou publie : `runProfile: CONSOLE_DATA_RUN_PROFILE` " +
+    "dans les options de la commande ; s'il n'en a pas besoin : " +
+    "`runProfile: CONSOLE_RUN_PROFILE`, qui le dit et fait taire ce message."
+  );
+}
+
+/**
  * Ce run reste-t-il VIVANT jusqu'à un signal ? — serveur, ou démon console
  * (consommateur de file, agent, tâche planifiée).
  *

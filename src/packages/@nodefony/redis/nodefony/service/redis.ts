@@ -3,7 +3,7 @@ import {
   Container,
   Module,
   Service,
-  runNeedsExternalServices,
+  mayOpenConnections,
   type Severity,
   type Msgid,
   type Message,
@@ -145,7 +145,12 @@ class RedisService extends Service {
     // ici — une garde écrite dessus ne garderait rien, en production comprise.
     // (Trouvé par le banc, pas à la relecture.)
     const kernel = this.module.kernel;
-    if (kernel && !runNeedsExternalServices(kernel)) {
+    const hasConnections = Object.keys(config.connections).length > 0;
+    if (
+      kernel &&
+      hasConnections &&
+      !mayOpenConnections(kernel, "@nodefony/redis")
+    ) {
       this.log(
         "Ce run ne déclare pas `externalServices` — 0 connexion Redis ouverte " +
           "(une commande qui lit ou écrit des données le déclare via " +
