@@ -2,7 +2,7 @@ import { defineMcpGate } from "@nodefony/ai";
 import { mcpTools } from "./mcp-tools";
 
 /**
- * La porte MCP `/mcp` — définie UNE fois, validée au chargement : une clé
+ * La porte MCP `/langchain/mcp` — définie UNE fois, validée au chargement : une clé
  * mal écrite, un outil mal formé ou un nom en double arrêtent le démarrage en
  * nommant la faute, jamais la première requête.
  *

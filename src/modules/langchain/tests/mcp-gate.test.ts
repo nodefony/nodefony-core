@@ -4,7 +4,7 @@ import { mcpGate } from "../nodefony/mcp/mcp-gate";
 import { mcpTools } from "../nodefony/mcp/mcp-tools";
 
 /**
- * La porte MCP `/mcp`, éprouvée SANS serveur : `gate.respond()` est la
+ * La porte MCP `/langchain/mcp`, éprouvée SANS serveur : `gate.respond()` est la
  * mécanique que `gate.serve()` exécute derrière la route, sur une requête
  * décrite. Ce qui est vrai ici est vrai sur le réseau — les en-têtes en moins.
  */
@@ -29,7 +29,7 @@ const CALL_WEATHER = {
   params: { name: "weather", arguments: { city: "Lyon" } },
 };
 
-describe("porte MCP /mcp", () => {
+describe("porte MCP /langchain/mcp", () => {
   it("liste ses outils, et eux seuls", async () => {
     const response = await mcpGate.respond(
       local({ jsonrpc: "2.0", id: 1, method: "tools/list" }),

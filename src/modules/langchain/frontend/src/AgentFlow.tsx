@@ -157,7 +157,7 @@ const BLOCKS: readonly IBlock[] = [
   },
   {
     id: "gate",
-    title: "Porte MCP /mcp",
+    title: "Porte MCP /langchain/mcp",
     sub: "générée : --kind mcp",
     icon: <IconDoorEnter size={18} />,
     color: SLATE,

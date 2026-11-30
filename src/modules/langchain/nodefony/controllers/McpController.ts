@@ -7,7 +7,7 @@ import { mcpGate } from "../mcp/mcp-gate";
  * McpController — la porte Model Context Protocol de l'application : celle
  * par laquelle un agent IA appelle les outils qu'elle décide de lui offrir.
  *
- * Une porte MCP EST un controller : une route `POST /mcp`, rien de
+ * Une porte MCP EST un controller : une route `POST /langchain/mcp`, rien de
  * plus. Tout le protocole — négociation de version, catalogue, appel d'outil,
  * progression sur flux SSE, annulation, gardes de transport —
  * est tenu par la porte définie dans `../mcp/mcp-gate.ts`
@@ -19,12 +19,14 @@ import { mcpGate } from "../mcp/mcp-gate";
  * la porte le publie au prochain démarrage.
  *
  * ```bash
- * curl -s http://localhost:5151/mcp \
+ * curl -s http://localhost:5151/langchain/mcp \
  *   -H 'content-type: application/json' \
- *   -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"mcp_echo","arguments":{"text":"bonjour"}}}'
+ *   -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"weather","arguments":{"city":"Lyon"}}}'
  * ```
  */
-@controller("/mcp")
+// Sous le préfixe du module : une application qui monte plusieurs portes MCP
+// (un module chacune) ne les voit pas se disputer `/mcp`.
+@controller("/langchain/mcp")
 class McpController extends Controller {
   constructor(context: ContextType) {
     super("mcp", context);
@@ -38,7 +40,8 @@ class McpController extends Controller {
    */
   // `requirements.methods`, pas l'option `method` : seule la première
   // restreint la correspondance de la route.
-  @route("mcp-mcp", {
+  // Nom de route GLOBAL à l'application : préfixé du module, comme le chemin.
+  @route("langchain-mcp", {
     path: "",
     requirements: { methods: ["POST", "GET", "DELETE"] },
     // Schéma VIDE : l'action reçoit l'entrée brute — la porte MCP valide

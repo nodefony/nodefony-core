@@ -194,7 +194,7 @@ class LangchainService extends Service implements ILangchainService {
    * recopiée. Un outil retenu n'est même pas montré au modèle : il ne peut ni
    * le choisir, ni en deviner l'existence.
    *
-   * ⚠️ Ceux de CE module seulement — ce qu'il CHOISIT, comme sa porte `/mcp`.
+   * ⚠️ Ceux de CE module seulement — ce qu'il CHOISIT, comme sa porte `/langchain/mcp`.
    * Ramasser ceux de tous les modules chargés donnait, en développement,
    * 13 outils et ~3 500 jetons de définitions (`test_crash` compris, servi à un
    * anonyme) : un modèle local au contexte de 4 096 jetons ne répondait plus.
