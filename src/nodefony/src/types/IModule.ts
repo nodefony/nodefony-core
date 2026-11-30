@@ -84,6 +84,10 @@ export interface IModule extends IService {
    * Une déclaration qui lève, rend autre chose qu'un tableau, porte un nom hors
    * forme ou déjà pris est ÉCARTÉE avec un motif journalisé — jamais en silence,
    * sinon son auteur chercherait la faute dans un handler jamais appelé.
+   *
+   * Les outils se GÉNÈRENT : `npx nodefony create controller mcp --kind mcp
+   * --module <m>` pose `nodefony/mcp/mcp-tools.ts` ; ce hook n'a plus qu'à rendre
+   * `mcpTools`.
    */
   getMcpTools?(): IMcpTool[];
 

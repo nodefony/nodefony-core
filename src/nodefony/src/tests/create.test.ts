@@ -1216,6 +1216,41 @@ describe("nodefony create — scaffold 3 fronts (spec + moteur + CLI)", () => {
       assert.include(agents, "ai:sync");
     });
 
+    it("🔴 un agent qui veut offrir un outil MCP trouve la COMMANDE, app et module", () => {
+      // Vécu : un agent du dépôt lui-même a écrit un outil MCP à la main — les
+      // points d'entrée qu'il lit (AGENTS.md, TSDoc d'IMcpTool) ne nommaient
+      // pas `--kind mcp`, que seule la doc du module ai citait. Une capacité
+      // absente de la porte n'existe pour personne.
+      const dest = path.join(tmp, "porte-mcp");
+      scaffold(dest, {
+        name: "portemcp",
+        preset: "complete",
+        frontend: "none",
+      });
+      const app = readFileSync(path.join(dest, "AGENTS.md"), "utf8");
+      const ligne = app
+        .split("\n")
+        .find((l) => l.includes("--kind mcp") && l.includes("agent IA"));
+      assert.isDefined(ligne, "l'AGENTS.md de l'app ne nomme pas la porte MCP");
+      runScaffold(
+        {
+          type: "module",
+          answers: { name: "outils", controller: "none" },
+          dir: dest,
+          force: false,
+        },
+        version,
+      );
+      const local = readFileSync(
+        path.join(dest, "modules", "outils", "AGENTS.md"),
+        "utf8",
+      );
+      assert.include(
+        local,
+        "nodefony create controller mcp --kind mcp --module outils",
+      );
+    });
+
     it("🔴 la porte nomme TOUS les moteurs front, et sa cellule reste une cellule", () => {
       // La porte les citait de mémoire — « React/Vue/Angular » —, et Svelte y
       // manquait depuis son ajout sans que rien ne l'ait dit. La liste est

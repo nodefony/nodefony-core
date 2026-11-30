@@ -189,6 +189,12 @@ export interface IMcpToolDefinition {
  * par fermeture au moment de la déclaration — le déclarant est un module, il a
  * déjà tout sous la main.
  *
+ * ⭐ **Ne l'écris pas à la main : génère-le.**
+ * `npx nodefony create controller mcp --kind mcp [--module <m>]` pose la porte
+ * `POST /mcp`, le fichier `nodefony/mcp/mcp-tools.ts` (un outil = une
+ * entrée de `mcpTools`) et son test ; `--expose oauth` la met derrière un jeton. L'exemple
+ * ci-dessous montre ce que ce fichier contient, pas un geste à recopier.
+ *
  * @example
  * ```ts
  * import { Module, type IMcpTool } from "nodefony";
