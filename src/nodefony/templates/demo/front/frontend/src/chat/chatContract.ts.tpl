@@ -73,6 +73,12 @@ export const MESSAGE_MAX_BYTES = 65_536;
 /** Au plus deux cents messages par lecture de l'historique. */
 export const CHAT_HISTORY_LIMIT = 200;
 
+/**
+ * Les derniers messages qu'un salon donne à qui y entre — à l'ouverture comme
+ * à chaque reconnexion (trame `history`).
+ */
+export const ROOM_HISTORY_SIZE = 50;
+
 /** Au plus cinq pièces par message… */
 export const ATTACHMENT_MAX_COUNT = 5;
 
@@ -194,8 +200,14 @@ export interface ChatMessage {
  * deux trames ne fausse jamais le compte. La frappe est un
  * message du canal, jamais un état de la présence (RFC 6121 §4.4.1, ADR-0025
  * P4) : elle suit les mêmes droits que le salon.
+ *
+ * `history` n'est jamais diffusé : c'est l'état que le salon donne à CHAQUE
+ * abonné qui arrive (ouverture, reconnexion) — ses derniers messages, reçus
+ * après l'accusé d'abonnement et toujours AVANT le direct. Il peut recouvrir
+ * ce que la page montre déjà : elle le recoupe par `id` (`catchUpMessages`).
  */
 export type RoomFrame =
+  | { kind: "history"; messages: ChatMessage[] }
   | { kind: "message"; message: ChatMessage }
   | { kind: "reactions"; messageId: string; reactions: ChatReaction[] }
   | { kind: "typing"; author: string };
@@ -222,7 +234,7 @@ export function nextTyping(
 ): string | null {
   if (frame.kind === "message")
     return current === frame.message.author ? null : current;
-  if (frame.kind === "reactions") return current;
+  if (frame.kind === "reactions" || frame.kind === "history") return current;
   return frame.author === me ? current : frame.author;
 }
 

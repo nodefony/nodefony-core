@@ -229,8 +229,9 @@ function isTimeZone(zone: string): boolean {
 /**
  * La query de l'historique — elle arrive en texte, en décimal strict. Pas de
  * `since` sur un instant : chaque pod a son horloge, et un rattrapage borné
- * par l'heure double ou perd des messages. La page relit les derniers, et les
- * recoupe par `id` (`catchUpMessages`).
+ * par l'heure double ou perd des messages. La page n'appelle pas cette route :
+ * le salon lui remet ses derniers messages à chaque abonnement (trame
+ * `history`), qu'elle recoupe par `id` (`catchUpMessages`).
  */
 export const HistoryQuery = z.strictObject({
   limit: decimal(1, CHAT_HISTORY_LIMIT).default(50),

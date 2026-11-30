@@ -183,8 +183,8 @@ function versionOf(message: ChatMessage): number {
 }
 
 /**
- * Rattrape la page sur l'historique relu après une (re)connexion — les
- * `limit` derniers messages du salon. La page n'a pas vu ce qui s'est dit
+ * Rattrape la page sur l'historique que le salon remet à chaque
+ * (ré)abonnement — ses `limit` derniers messages. La page n'a pas vu ce qui s'est dit
  * pendant la coupure : si la page relue RECOUPE ce qu'elle montrait (un `id`
  * commun), ou si le salon n'a rien de plus ancien (page incomplète), on
  * fusionne. Sinon il y a un TROU entre les deux : les messages plus anciens

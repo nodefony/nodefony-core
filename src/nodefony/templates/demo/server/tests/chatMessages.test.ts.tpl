@@ -253,6 +253,12 @@ describe("chat — la page remplace un message par sa version reçue", () => {
       ),
     ).toBe("user");
   });
+
+  it("l'historique remis à l'arrivée ne touche pas à « écrit… »", () => {
+    expect(nextTyping("user", { kind: "history", messages: [] }, "admin")).toBe(
+      "user",
+    );
+  });
 });
 
 describe("chat — qui modifie, qui retire (XEP-0308, 0424, 0425)", () => {
