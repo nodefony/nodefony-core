@@ -1143,7 +1143,10 @@ interface IDevBand {
   Sous VS Code, Maj+Option+2 à 9 arrivent en `ESC @` à `ESC (` (le chiffre avec Maj sur un
   clavier américain), qui valent aussi Alt+2 à Alt+9 (`DevTerminal.ts#tabRank`) ; Maj+Option+1
   y tape `´`, un caractère du clavier français que macOS rend avant toute traduction — jamais pris
-  pour un onglet, il appartient à l'invite.
+  pour un onglet, il appartient à l'invite. Ces symboles ne valent un rang que sous un terminal
+  qui se DÉCLARE VS Code (`TERM_PROGRAM=vscode`, `devTerminalSetup.ts#translatesByUsKeyPosition`) :
+  ailleurs ce sont les touches d'un autre clavier — sous Terminal.app, Option+1 d'un AZERTY
+  envoie `ESC &`, qui menait au septième onglet.
 
 - **Onglets livrés à l'étape 3** : un onglet est une DONNÉE (`devView.ts#DevView` : son filtre de
   canaux, sa position de lecture, sa page propre, son cache de repli, ce qu'il n'a pas montré),
