@@ -638,7 +638,7 @@ const CONTROLLER_SPEC: IScaffoldTypeSpec = {
     {
       key: "route",
       label:
-        "Route de base (vide = /api/<nom> — couverte par la zone firewall ^/api)",
+        "Route de base (vide = /api/<nom> — couverte par la zone firewall ^/api ; porte MCP : /mcp/<nom>, ou /<module>/mcp dans un module)",
       type: "string",
       default: "",
       pattern: "^$|^/[A-Za-z0-9/_-]*$",

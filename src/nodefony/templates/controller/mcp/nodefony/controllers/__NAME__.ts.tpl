@@ -38,7 +38,7 @@ class <%= it.nameClass %> extends Controller {
    */
   // `requirements.methods`, pas l'option `method` : seule la première
   // restreint la correspondance de la route.
-  @route("<%= it.kebab %>-mcp", {
+  @route("<%= it.mcpRouteName %>", {
     path: "",
     requirements: { methods: ["POST", "GET", "DELETE"] },
     // Schéma VIDE : l'action reçoit l'entrée brute — la porte MCP valide
