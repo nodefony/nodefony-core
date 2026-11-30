@@ -217,6 +217,24 @@ describe("devTerminalSetup — le plein écran", () => {
     expect(lines).to.deep.equal([]);
   });
 
+  // #1006 — la table du clavier américain ne vaut que là où le terminal le
+  // déclare : ailleurs, `ESC &` est Option+1 d'un AZERTY, pas l'onglet 7.
+  it("les symboles des chiffres valent un rang SEULEMENT sous un terminal qui se déclare vscode", async () => {
+    const { host: h } = host();
+    const vscode = await negotiateFullscreen(
+      machine({ answer: ANSWER, env: { TERM_PROGRAM: "vscode" } }),
+      h,
+    );
+    expect(vscode?.usKeyPositions).to.equal(true);
+    for (const TERM_PROGRAM of ["Apple_Terminal", "iTerm.app", undefined]) {
+      const other = await negotiateFullscreen(
+        machine({ answer: ANSWER, env: { TERM_PROGRAM } }),
+        h,
+      );
+      expect(other?.usKeyPositions, String(TERM_PROGRAM)).to.equal(false);
+    }
+  });
+
   it("rendu invalide (NF_DEV_PAINT) : ignoré, et dit", async () => {
     const { host: h, lines } = host();
     const environment = machine({

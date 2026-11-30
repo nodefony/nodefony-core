@@ -83,6 +83,7 @@ function fullscreen(
     mouse?: boolean;
     copy?: (text: string) => Promise<string>;
     paint?: DevPaint;
+    usKeyPositions?: boolean;
   } = {},
 ) {
   const stdout = output(options.columns, options.rows);
@@ -100,6 +101,9 @@ function fullscreen(
       ...(options.mouse === undefined ? {} : { mouse: options.mouse }),
       ...(options.copy === undefined ? {} : { copy: options.copy }),
       ...(options.paint === undefined ? {} : { paint: options.paint }),
+      ...(options.usKeyPositions === undefined
+        ? {}
+        : { usKeyPositions: options.usKeyPositions }),
     },
   });
   return { stdout, input, quit, terminal };
@@ -1318,10 +1322,34 @@ describe("plein écran — onglets serveur et vite (#903)", () => {
     terminal.close();
   });
 
+  // #1006 — sous Terminal.app ou iTerm2, Option+1 d'un AZERTY arrive en
+  // `ESC &` : la table américaine en faisait l'onglet 7.
+  it("hors VS Code, Alt+symbole n'est pas un rang : seul le chiffre change d'onglet", async () => {
+    const { input, terminal } = fullscreen();
+    terminal.ingest("server", "out", lines(5));
+    terminal.ingest("vite:default", "out", vite(2));
+    await nextFrame();
+    input.type("@");
+    await nextFrame();
+    expect(terminal.activeView, "ESC @ n'est pas l'onglet 2").to.equal(
+      "server",
+    );
+    input.type("2");
+    await nextFrame();
+    expect(terminal.activeView).to.equal("vite");
+    input.type("!");
+    await nextFrame();
+    expect(terminal.activeView, "ESC ! n'est pas l'onglet 1").to.equal("vite");
+    input.type("1");
+    await nextFrame();
+    expect(terminal.activeView).to.equal("server");
+    terminal.close();
+  });
+
   it("Alt+symbole de la rangée des chiffres (VS Code, clavier français) : même onglet que Alt+chiffre", async () => {
     // Maj+Option+1 d'un clavier français arrive en `ESC !` sous VS Code
     // (xterm.js traduit par la position de la touche sur un clavier américain).
-    const { input, terminal } = fullscreen();
+    const { input, terminal } = fullscreen({ usKeyPositions: true });
     terminal.ingest("server", "out", lines(5));
     terminal.ingest("vite:default", "out", vite(2));
     await nextFrame();
