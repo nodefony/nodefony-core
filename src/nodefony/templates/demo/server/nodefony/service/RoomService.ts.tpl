@@ -124,6 +124,18 @@ export interface IAccount {
   identifier: string;
 }
 
+/**
+ * Les faits d'admission de la règle pure, plus la GÉNÉRATION d'appartenance que le framework retient sur la connexion (ADR-0022 §6 d4).
+ */
+export interface IRoomAdmissionFacts extends IAdmissionFacts {
+  /**
+   * `joinedAt` de la ligne de membre : la ligne est supprimée à l'exclusion
+   * et recréée à l'entrée, donc la valeur CROÎT à chaque réintégration ;
+   * `null` hors membre (invité, salon public).
+   */
+  readonly generation: number | null;
+}
+
 /** Un événement tel que la liste le montre — jamais l'organisateur ni la description. */
 function toRoomEvent(
   event: EventRow,
@@ -490,24 +502,34 @@ class RoomService extends Service implements IMessageArchive {
    * ni les invitations ne sont lues — une requête au lieu de deux à quatre, à
    * chaque envoi et à chaque « j'écris ».
    *
+   * Rend aussi la GÉNÉRATION d'appartenance : le `joinedAt` de la ligne de
+   * membre, lu par la même requête.
+   *
    * @param roomId - le salon demandé
    * @param userId - l'identité stable du compte ; `null` pour un anonyme
    */
   async admissionFacts(
     roomId: string,
     userId: string | null,
-  ): Promise<IAdmissionFacts> {
+  ): Promise<IRoomAdmissionFacts> {
     const { rooms, members, events, attendees } = this.#repos();
     const room = await rooms.findOne({ id: roomId });
-    if (room === null) return { room: null, member: false, invitations: [] };
+    if (room === null)
+      return { room: null, member: false, invitations: [], generation: null };
     const facts = { access: room.access, locked: room.locked };
     if (userId === null || (room.access === "public" && !room.locked))
-      return { room: facts, member: false, invitations: [] };
-    if (await members.exists({ roomId, userId }))
-      return { room: facts, member: true, invitations: [] };
+      return { room: facts, member: false, invitations: [], generation: null };
+    const member = await members.findOne({ roomId, userId });
+    if (member !== null)
+      return {
+        room: facts,
+        member: true,
+        invitations: [],
+        generation: member.joinedAt,
+      };
     const invited = await attendees.find({ userId });
     if (invited.length === 0)
-      return { room: facts, member: false, invitations: [] };
+      return { room: facts, member: false, invitations: [], generation: null };
     const byEvent = new Map(invited.map((row) => [row.eventId, row.partstat]));
     const roomEvents = await events.find({
       roomId,
@@ -516,6 +538,7 @@ class RoomService extends Service implements IMessageArchive {
     return {
       room: facts,
       member: false,
+      generation: null,
       invitations: roomEvents.map((event) => ({
         start: event.start,
         end: event.end,
@@ -1194,10 +1217,17 @@ class RoomService extends Service implements IMessageArchive {
         problem,
       );
     const { members, reads } = this.#repos();
-    await members.deleteOne({ roomId, userId });
+    // La ligne retirée rend sa génération (`joinedAt`) : l'éjection vise
+    // CETTE appartenance. Réintégré plus tard, le membre a une ligne neuve, un
+    // `joinedAt` plus grand — un ordre rejoué ne le coupe plus (ADR-0022 §6 d4).
+    const removed = await members.findOneAndDelete({ roomId, userId });
     await reads.delete({ roomId, userId });
     if (room.access === "private" || room.locked)
-      getRealtimeHub().evictUser(roomChannel(roomId), userId);
+      getRealtimeHub().evictUser(
+        roomChannel(roomId),
+        userId,
+        removed?.joinedAt,
+      );
     pushRoomsChanged(userId);
   }
   // #endregion
