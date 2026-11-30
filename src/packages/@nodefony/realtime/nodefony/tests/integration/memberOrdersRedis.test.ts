@@ -210,29 +210,55 @@ describe.skipIf(!REDIS_UP)("#623 — ordres de contrôle sur Redis", () => {
     ]);
   });
 
-  it("⚠️ RISQUE ACCEPTÉ (S-rt-48) : une éjection scellée captée puis rejouée recoupe le compte réadmis sur un canal durable", async () => {
-    // Ce test DÉCRIT le risque écrit dans l'ADR-0022 §6 d4. #725 le retournera en
-    // livrant la génération d'appartenance (champ `generation` de l'ordre).
-    const alice = await tab("alice", true);
+  it("🔴 S-rt-48 tient : une éjection scellée captée puis rejouée après la réadmission ne recoupe pas le compte", async () => {
+    // ADR-0022 §6 d4 : l'application tient la génération d'appartenance, `allow`
+    // la rend, l'ordre d'éjection la vise. Rejoué, il vise une génération morte.
+    const alice = await tab("alice", true); // remet le hub à zéro : politique APRÈS
+    const generations = new Map([["alice", 1]]);
+    getRealtimeHub().registerChannelPolicy("chat:general", {
+      allow: (_channel, who) => {
+        const g = who.id === null ? undefined : generations.get(who.id);
+        return g === undefined ? false : { generation: g };
+      },
+    });
     await alice.subscribe("chat:general");
-    const { b } = await pods();
+    await alice.subscribe("chat:sentinel");
+    const { a, b } = await pods();
     const spy = await connected();
     const captured: string[] = [];
     await spy.subscribe(bus, (raw) => {
       if (raw.includes(PLATFORM_BUS_CHANNELS.control)) captured.push(raw);
     });
 
-    b.evictUser("chat:general", "alice");
+    b.evictUser("chat:general", "alice", 1);
     await until(() => closedOf(alice).length === 1, "première éjection");
     await until(() => captured.length === 1, "l'espion capte l'ordre scellé");
 
-    await alice.subscribe("chat:general"); // réadmise
+    generations.set("alice", 2); // réadmise : la génération CROÎT
+    await alice.subscribe("chat:general");
     const replayer = await connected();
     await replayer.publish(bus, captured[0] ?? "");
-    await until(() => closedOf(alice).length === 2, "le rejeu recoupe");
-    expect(closedOf(alice)[1]).to.deep.equal({
-      channel: "chat:general",
-      reason: "evicted",
-    });
+    // Témoin : une fin publiée APRÈS le rejeu, par le même client Redis ; quand
+    // elle agit sur A, le rejeu a été traité (un seul serveur Redis = un ordre).
+    await replayer.publish(
+      bus,
+      sealBackplaneEnvelope(
+        {
+          channel: PLATFORM_BUS_CHANNELS.control,
+          payload: { op: "close", channel: "chat:sentinel" },
+          originId: "pod-b",
+        },
+        SECRET,
+      ),
+    );
+    await until(() => closedOf(alice).length === 2, "le témoin agit");
+    expect(closedOf(alice)).to.deep.equal([
+      { channel: "chat:general", reason: "evicted" },
+      { channel: "chat:sentinel", reason: "ended" },
+    ]);
+    expect(a.channelMembers("chat:general").map((c) => c.userId)).to.deep.equal(
+      ["alice"],
+    );
+    expect(a.probe().ingressRejectedTotal).toBe(0);
   });
 });

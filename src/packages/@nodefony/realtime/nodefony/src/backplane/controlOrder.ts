@@ -1,4 +1,4 @@
-import { ownField } from "nodefony";
+import { isMembershipGeneration, ownField } from "nodefony";
 
 /**
  * Ordres de contrôle entre serveurs — la LISTE FERMÉE de ce qui circule sur le
@@ -31,10 +31,12 @@ export interface IEvictUserOrder {
   /** Identifiant du compte (`IRealtimeConnection.userId`). */
   readonly user: string;
   /**
-   * Génération d'appartenance visée — RÉSERVÉE : aucun exemplaire 10.0 ne
-   * l'émet, et un exemplaire qui ne sait pas s'en servir l'ignore et éjecte
-   * toutes les générations (plus large, jamais moins). Elle portera en 10.x la
-   * parade au rejeu d'une éjection sur un canal durable (ADR-0022 §6 d4, S-rt-48).
+   * Génération d'appartenance visée : seules les connexions admises à cette
+   * génération ou avant sont éjectées, et celles admises sans génération
+   * (`allow` booléen) le sont toujours. Absente = toutes les générations. Un
+   * exemplaire 10.0 l'ignore et éjecte tout (plus large, jamais moins) : un
+   * déploiement progressif reste sûr. C'est la parade au rejeu d'une éjection
+   * sur un canal durable (ADR-0022 §6 d4, S-rt-48).
    */
   readonly generation?: number;
 }
@@ -104,11 +106,6 @@ export function readControlOrder(payload: unknown): ControlOrder | null {
   if (!isBoundedBusText(user)) return null;
   const generation = ownField(payload, "generation");
   if (generation === undefined) return { op, channel, user };
-  if (
-    typeof generation !== "number" ||
-    !Number.isSafeInteger(generation) ||
-    generation < 0
-  )
-    return null;
+  if (!isMembershipGeneration(generation)) return null;
   return { op, channel, user, generation };
 }

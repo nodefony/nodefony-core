@@ -40,7 +40,7 @@ import type { IBackplaneMessage } from "../../interfaces/IBackplane.js";
  * plus rien de vivant. Une éjection vise `(canal, compte)` : rejouée sur un canal
  * DURABLE, elle recoupe le compte à chaque réadmission — risque accepté en 10.0,
  * borné (écrire sur le bus est requis ; changer le secret rend caducs les ordres
- * captés), parade réservée par le champ optionnel `generation` de l'ordre. Un
+ * captés), parade = la génération d'appartenance (`generation` de l'ordre, #725). Un
  * anti-rejeu par horodatage exigerait des horloges alignées entre pods.
  *
  * **Aucune reconversion de la charge** (ADR-0021 S6) : à l'envoi, la charge est

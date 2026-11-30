@@ -1,3 +1,4 @@
+import { ownField } from "../runtime/ownField";
 import type { RealtimeIdentity } from "./RealtimeEventMap";
 
 /**
@@ -31,6 +32,71 @@ export interface ISubscriberIdentity extends RealtimeIdentity {
 }
 
 /**
+ * Admission qui porte la GÉNÉRATION d'appartenance de l'abonné — la forme que rend `allow` quand l'application veut qu'une éjection rejouée ne recoupe pas un membre réadmis (ADR-0022 §6 décision 4).
+ *
+ * La génération est un entier tenu par l'APPLICATION, là où `allow` lit
+ * l'appartenance, et qui CROÎT strictement entre une éjection et la
+ * réadmission suivante. La connexion la retient ; un ordre `evictUser` qui
+ * vise la génération `g` n'éjecte que les connexions admises à `g` ou avant.
+ * Rejoué après la réadmission, il vise une génération morte.
+ *
+ * @example
+ * ```ts
+ * allow(channel, who) {
+ *   const m = this.members.find(channel, who.id);
+ *   return m === null ? false : { generation: m.generation };
+ * }
+ * ```
+ */
+export interface IChannelAdmissionGrant {
+  /** Génération d'appartenance — entier ≥ 0 (`Number.isSafeInteger`) ; toute autre valeur REFUSE l'abonné. */
+  readonly generation: number;
+}
+
+/**
+ * Ce que rend une règle `allow` : `true` admet, une {@link IChannelAdmissionGrant} admet en retenant la génération, toute autre valeur refuse.
+ */
+export type ChannelAdmissionVerdict = boolean | IChannelAdmissionGrant;
+
+/**
+ * La valeur est-elle une génération d'appartenance recevable — entier sûr, positif ou nul ?
+ *
+ * Seule définition de la génération : lue à l'admission (`allow`) ET sur
+ * l'ordre d'éjection venu du bus — deux copies divergeraient en silence.
+ *
+ * @param value - valeur reçue (forme inconnue).
+ */
+export function isMembershipGeneration(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+}
+
+/**
+ * Génération que porte un verdict d'`allow` bien formé `{ generation }` — `undefined` pour `true`, un refus ou une forme fausse.
+ *
+ * Lecture par champ PROPRE (`ownField`) : un objet dont le prototype porterait
+ * `generation` n'admet pas.
+ *
+ * @param verdict - valeur rendue par `allow` (forme inconnue).
+ */
+export function admissionGenerationOf(verdict: unknown): number | undefined {
+  if (typeof verdict !== "object" || verdict === null) return undefined;
+  const generation = ownField(verdict, "generation");
+  return isMembershipGeneration(generation) ? generation : undefined;
+}
+
+/**
+ * Un verdict d'`allow` admet-il — `true`, ou une {@link IChannelAdmissionGrant} bien formée ?
+ *
+ * Seule lecture du verdict, quelle que soit la livraison (socket, flux SSE,
+ * émission d'un webhook) : une valeur qui n'admet pas ici n'admet nulle part.
+ *
+ * @param verdict - valeur rendue par `allow` (forme inconnue).
+ */
+export function isAdmissionGranted(verdict: unknown): boolean {
+  return verdict === true || admissionGenerationOf(verdict) !== undefined;
+}
+
+/**
  * Règle d'admission d'un canal écrite en CLASSE — la forme à prendre dès que la règle lit les données de l'application (une appartenance en base) : ses services lui arrivent par le constructeur.
  *
  * La classe étend `Service` et porte `@injectable` ; elle est résolue UNE fois,
@@ -46,9 +112,10 @@ export interface IChannelAdmission {
    * Contrat (ADR-0021 §S10 bis) :
    * - ses arguments, et rien d'autre — ni contexte de requête, ni session : à
    *   l'émission d'un webhook il n'y en a pas ;
-   * - seul `=== true` admet ; une exception ou une promesse rejetée valent
-   *   refus `forbidden` ; un délai dépassé rend `unavailable`, jamais une
-   *   admission, et un verdict arrivé après le délai est ignoré ;
+   * - seuls `=== true` et une {@link IChannelAdmissionGrant} bien formée
+   *   admettent ; une exception ou une promesse rejetée valent refus
+   *   `forbidden` ; un délai dépassé rend `unavailable`, jamais une admission,
+   *   et un verdict arrivé après le délai est ignoré ;
    * - il peut être appelé plus d'une fois pour un même abonné (rejeu à la
    *   reconnexion) : idempotent et sans effet de bord ;
    * - **prix assumé** : une réponse retenue ne se périme pas seule — un membre
@@ -56,9 +123,13 @@ export interface IChannelAdmission {
    *
    * @param channel - nom exact du canal demandé.
    * @param who - identité d'admission gelée de l'abonné.
-   * @returns `true` pour admettre ; toute autre valeur refuse.
+   * @returns `true` pour admettre, `{ generation }` pour admettre en retenant
+   *   la génération d'appartenance ; toute autre valeur refuse.
    */
-  allow(channel: string, who: ISubscriberIdentity): boolean | Promise<boolean>;
+  allow(
+    channel: string,
+    who: ISubscriberIdentity,
+  ): ChannelAdmissionVerdict | Promise<ChannelAdmissionVerdict>;
 }
 
 /**
@@ -69,7 +140,7 @@ export interface IChannelAdmission {
 export type ChannelAllowFunction = (
   channel: string,
   who: ISubscriberIdentity,
-) => boolean | Promise<boolean>;
+) => ChannelAdmissionVerdict | Promise<ChannelAdmissionVerdict>;
 
 /**
  * Classe d'admission telle qu'elle se déclare dans une politique : un constructeur `@injectable` qui produit un {@link IChannelAdmission}.
