@@ -130,6 +130,9 @@ export default defineConfig({
       "nodefony/tests/http/memory.test.ts",
       // Décor à part (nginx + haproxy) : `vitest.proxy.config.ts`, job « Décor (proxy) ».
       "nodefony/tests/integration/reverse-proxy.test.ts",
+      // Bancs qui saturent une ressource du serveur ENTIER (budget par IP…) :
+      // joués SEULS après la passe parallèle, `vitest.exclusive.config.ts`.
+      "nodefony/tests/**/*.exclusive.test.ts",
     ],
     setupFiles: [r("./nodefony/tests/vitest.setup.ts")],
     // Sonde le mode du serveur (route publique /livez) → NF_TEST_ENV, lu
