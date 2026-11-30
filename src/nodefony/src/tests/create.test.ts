@@ -7941,6 +7941,22 @@ describe("nodefony create — scaffold 3 fronts (spec + moteur + CLI)", () => {
             (configAfter.match(/"@nodefony\/frontend"/gu) ?? []).length,
             (configBefore.match(/"@nodefony\/frontend"/gu) ?? []).length,
           );
+          // Racine d'un monorepo ÉTABLI : ni l'AGENTS.md écrit à la main, ni la
+          // chaîne de build (turbo) ne sont réécrits par le front du module.
+          assert.equal(
+            readFileSync(path.join(dest, "AGENTS.md"), "utf8"),
+            "# le mien\n",
+          );
+          const scripts = (
+            JSON.parse(readFileSync(manifestPath, "utf8")) as {
+              scripts: Record<string, string>;
+            }
+          ).scripts;
+          assert.equal(scripts["build"], "turbo run build");
+          assert.isTrue(
+            (r.notes ?? []).some((n) => n.includes("NON modifié")),
+            "le scaffold DIT qu'il n'a pas touché au build racine",
+          );
         });
 
         it("dossier non déclaré : refusé AVANT tout fichier, dossiers possibles nommés", () => {

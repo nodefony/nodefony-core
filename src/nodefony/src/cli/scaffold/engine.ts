@@ -3494,18 +3494,32 @@ function readAppDependencyNames(
 }
 
 /**
- * Scaffold IN-PROJECT d'un module applicatif : un WORKSPACE npm sous
- * `modules/<nom>/` (package.json + build rolldown + config Zod + tests + docs),
- * déclaré dans les workspaces de l'app et dans le manifeste `modules`.
+ * Ce dépôt est-il un monorepo de paquets ÉTABLI (un dossier de paquets scopés
+ * déclaré en workspace — le dépôt du framework en tête) ?
  *
- * Ce scaffold pose la COQUILLE et rien d'autre : le controller et le frontend
- * éventuels sont rendus par les scaffolds `controller` et `front` EXISTANTS,
- * ciblés sur le module fraîchement créé. Aucun template n'est dupliqué — la
- * commande qui sait poser un controller reste la seule à savoir le faire.
+ * Un tel dépôt a sa racine écrite à la MAIN : son `AGENTS.md` décrit le dépôt,
+ * pas une application générée, et ses scripts appartiennent à sa propre chaîne
+ * (turbo, nx…). Aucun scaffold n'y réécrit l'un ni ne greffe d'étape à l'autre.
+ * La règle a UNE implémentation : elle était recopiée dans le scaffold de module
+ * et dans `refreshAgentsGuide`, et manquait à `create front`, qui réécrivait
+ * l'`AGENTS.md` du framework et chaînait son build racine.
  *
- * @throws hors projet, module déjà présent (sans `--force`), nom en collision,
- *   ou brique manquante dans l'app (realtime/frontend) — avec le geste exact.
+ * @param projectRoot - racine du projet.
+ * @param writer - lecteur de la transaction.
+ * @returns `true` pour un monorepo de paquets.
  */
+function isPackagesRepository(
+  projectRoot: string,
+  writer: ScaffoldWriter,
+): boolean {
+  return (
+    resolveModuleLayout(
+      readRootManifest(projectRoot, writer),
+      path.basename(projectRoot),
+    ).kind === "packages"
+  );
+}
+
 /**
  * Régénère le BLOC encadré de l'`AGENTS.md` de l'application depuis son état réel.
  *
@@ -3547,6 +3561,9 @@ function refreshProjectAgents(
   written: string[],
   writer: ScaffoldWriter,
 ): void {
+  // La garde vit ICI, pas chez les appelants : chacun l'aurait recopiée, et
+  // `create front` l'avait oubliée.
+  if (isPackagesRepository(projectRoot, writer)) return;
   const appName =
     readRootManifest(projectRoot, writer).name ?? path.basename(projectRoot);
   const appDeps = readAppDependencyNames(projectRoot, writer);
@@ -3767,13 +3784,9 @@ export function refreshAgentsGuide(
 ): IAgentsGuideRefresh {
   const file = "AGENTS.md";
   const writer = new ScaffoldWriter();
-  const manifest = readRootManifest(projectRoot, writer);
-  // Même garde que le scaffold de module : dans un monorepo de paquets, la
-  // racine décrit le dépôt, écrite à la main — le gabarit d'app la détruirait.
-  if (
-    resolveModuleLayout(manifest, path.basename(projectRoot)).kind ===
-    "packages"
-  ) {
+  // Dans un monorepo de paquets, la racine décrit le dépôt, écrite à la main —
+  // le gabarit d'app la détruirait. Dit `skipped` plutôt que `unchanged`.
+  if (isPackagesRepository(projectRoot, writer)) {
     return { status: "skipped", file };
   }
   const agentsPath = path.join(projectRoot, file);
@@ -4207,6 +4220,23 @@ function demoDescription(appName: string): string {
   return `Démo de ${appName} — ce que Nodefony sait faire, dans du code qui tourne`;
 }
 
+/**
+ * Scaffold IN-PROJECT d'un module : un WORKSPACE npm (package.json + build
+ * rolldown + config Zod + tests + docs), déclaré dans le manifeste `modules`.
+ *
+ * Le dossier se CONSTATE dans les workspaces (`modules/<nom>/` pour une
+ * application, le dossier de paquets scopés pour un monorepo) ; `--dir` choisit
+ * parmi les dossiers déclarés ({@link IScaffoldRequest.target}).
+ *
+ * Ce scaffold pose la COQUILLE et rien d'autre : le controller et le frontend
+ * éventuels sont rendus par les scaffolds `controller` et `front` EXISTANTS,
+ * ciblés sur le module fraîchement créé. Aucun template n'est dupliqué — la
+ * commande qui sait poser un controller reste la seule à savoir le faire.
+ *
+ * @throws hors projet, dossier non déclaré, module déjà présent (sans
+ *   `--force`), nom en collision, ou brique manquante dans l'app
+ *   (realtime/frontend) — avec le geste exact.
+ */
 function runModuleScaffold(
   request: IScaffoldRequest,
   answers: TScaffoldAnswers,
@@ -4456,22 +4486,11 @@ function runModuleScaffold(
   // remplacé, tout le reste de la page appartient à l'utilisateur.
   // Une app née avant ce mécanisme y gagne son AGENTS.md au premier module.
   //
-  // ⚠️ JAMAIS dans un DÉPÔT en layout `packages` : dans un monorepo établi,
-  // l'AGENTS.md de la racine est écrit à la MAIN — il décrit le dépôt, pas une
-  // app générée. Le réécrire depuis le gabarit d'app détruirait ce travail, et
-  // le scaffold n'a aucun moyen de le distinguer d'un fichier qu'il aurait
-  // lui-même produit. Jugé sur le DÉPÔT, pas sur le dossier visé : un module
-  // privé posé par `--dir src/modules` dans le framework reste dans ce dépôt.
-  if (repoLayout.kind !== "packages") {
-    refreshProjectAgents(
-      eta,
-      packageRoot,
-      projectRoot,
-      version,
-      written,
-      writer,
-    );
-  }
+  // ⚠️ Jamais dans un monorepo de paquets : sa racine est écrite à la main.
+  // La garde vit DANS `refreshProjectAgents` (`isPackagesRepository`), jugée
+  // sur le DÉPÔT et non sur le dossier visé — un module privé posé par
+  // `--dir src/modules` dans le framework reste dans ce dépôt.
+  refreshProjectAgents(eta, packageRoot, projectRoot, version, written, writer);
   return { dest, files: written.sort(), linked: [], notes };
 }
 
@@ -8211,11 +8230,16 @@ function runFrontScaffold(
       written.push(path.relative(target.dir, configPath));
     }
   }
-  const buildWired = appendScriptStep(
-    appManifest.data["scripts"],
-    "build",
-    "nodefony frontend:build",
-  );
+  // Un monorepo établi a sa propre chaîne de construction (turbo, nx…) : ses
+  // scripts racine ne sont pas à nous, on n'y greffe rien — on le DIT.
+  const packagesRepository = isPackagesRepository(projectRoot, writer);
+  const buildWired =
+    !packagesRepository &&
+    appendScriptStep(
+      appManifest.data["scripts"],
+      "build",
+      "nodefony frontend:build",
+    );
   const scripts = manifest.data["scripts"];
   // Même geste pour le contrôle des composants : une cible née sans front n'a
   // qu'un `tsgo` dans son `typecheck`, aveugle aux `.vue`/`.svelte`/gabarits.
@@ -8297,6 +8321,11 @@ function runFrontScaffold(
       : []),
     ...(wireNote ? [wireNote] : []),
     ...(frontendWireNote ? [frontendWireNote] : []),
+    ...(packagesRepository
+      ? [
+          "dépôt de paquets : script « build » racine NON modifié (sa chaîne lui appartient) — le front se bâtit par `nodefony frontend:build`",
+        ]
+      : []),
     ...(tsWire.note ? [tsWire.note] : []),
     ...(front.componentTypecheck !== null &&
     !(isPlainObject(scripts) && typeof scripts["typecheck"] === "string")
