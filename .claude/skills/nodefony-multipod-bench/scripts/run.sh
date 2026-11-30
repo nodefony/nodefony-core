@@ -25,6 +25,10 @@ BENCH_DIR="${1:-$ROOT/tmp/bench/multipod}"
 SECRET="${NF_BENCH_SECRET:-bench-secret-0123456789abcdefghij}"
 REDIS="${REDIS_URL:-redis://:nodefony-dev@127.0.0.1:6379}"
 LOGS="${TMPDIR:-/tmp}"
+# Canal d'état `chat:state` (#884) : la « base partagée » des pods, et la durée
+# d'une lecture d'état — la fenêtre où un direct venu d'un autre pod est retenu.
+STATE_FILE="$BENCH_DIR/state.json"
+SNAPSHOT_DELAY_MS="${NF_BENCH_SNAPSHOT_DELAY_MS:-400}"
 
 # Un port occupé par autre chose (le serveur du dépôt, un Vite) doit être VU,
 # pas écrasé : on refuse de démarrer plutôt que de tuer le travail de quelqu'un.
@@ -47,6 +51,7 @@ lancer() {
   ( cd "$dir" && \
     REDIS_URL="$REDIS" \
     NF_REALTIME_BACKPLANE_SECRET="$secret" \
+    NF_BENCH_STATE_FILE="$STATE_FILE" NF_BENCH_SNAPSHOT_DELAY_MS="$SNAPSHOT_DELAY_MS" \
     NF_POD_NAME="$nom" NF_PORT="$http" NF_PORT_HTTPS="$https" \
     nohup npx nodefony production > "$LOGS/bench-$nom.log" 2>&1 < /dev/null & disown ) \
     >/dev/null 2>&1

@@ -9968,8 +9968,8 @@
       ],
       "description": "Monte un banc MULTI-PODS réel — plusieurs applications partageant un bus Redis — pour prouver un comportement cluster invisible aux tests unitaires : fan-out cross-pod, cloisonnement entre applications, injection depuis le bus, latence et débit de bout en bout. Fournit le décor (Redis docker, apps liées au framework, ports dédiés), les scripts de mesure (latence, charge, coût de publication, forge d'enveloppe scellée), la matrice d'attaque du backplane et les pièges du lancement multi-instances. À charger AVANT de monter le décor ou de lancer un script : sans le protocole, un banc saturé mesure un backlog et non une latence, et une infra éteinte en route rend les tests silencieusement verts. Déclencheurs : \"banc multi-pods\", \"tester en cluster\", \"cross-pod\", \"deux apps\", \"plusieurs pods\", \"injection backplane\", \"bus Redis partagé\", \"fan-out cross-pod\", \"prouver en réel\", \"backplane secret\", \"est-ce que ça marche à plusieurs instances ?\", \"les apps sont-elles cloisonnées ?\".",
       "cost": {
-        "bodyLines": 152,
-        "approxTokens": 3865
+        "bodyLines": 153,
+        "approxTokens": 3963
       },
       "requires": [
         "serveur UP",
@@ -10297,6 +10297,10 @@
               {
                 "name": "NF_BENCH_SECRET",
                 "help": ""
+              },
+              {
+                "name": "NF_BENCH_SNAPSHOT_DELAY_MS",
+                "help": ""
               }
             ],
             "output": "",
@@ -10348,6 +10352,17 @@
                 "help": ""
               }
             ],
+            "output": "",
+            "selfDocumented": false
+          },
+          {
+            "path": "scripts/snapshot-pods.mjs",
+            "purpose": "L'ÉTAT d'un canal remis à l'arrivant, entre DEUX PODS réels (#884) — bus Redis, WebSocket brut parlant le JSON-RPC de la socket Nodefony.",
+            "usage": [
+              "node snapshot-pods.mjs [portA] [portB] [délaiMs]"
+            ],
+            "options": [],
+            "env": [],
             "output": "",
             "selfDocumented": false
           },
@@ -10428,7 +10443,7 @@
           {
             "key": "corps < 500 lignes",
             "ok": true,
-            "detail": "152",
+            "detail": "153",
             "advisory": true
           }
         ]

@@ -110,6 +110,7 @@
     ".claude/skills/nodefony-multipod-bench/scripts/presence-soak.mjs",
     ".claude/skills/nodefony-multipod-bench/scripts/pubcost.mjs",
     ".claude/skills/nodefony-multipod-bench/scripts/setup.sh",
+    ".claude/skills/nodefony-multipod-bench/scripts/snapshot-pods.mjs",
     ".claude/skills/nodefony-release/scripts/compare-dts-exports.mjs",
     ".claude/skills/nodefony-release/scripts/compare-exports.mjs",
     ".claude/skills/nodefony-rfc/references/mcp-2026-07-28/schema/schema.ts",
