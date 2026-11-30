@@ -1036,12 +1036,17 @@ describe("signalProcessGroup — le verdict, pas l'intention", () => {
   it("Windows : l'arbre est emporté par taskkill, pas par un kill de pid", () => {
     const killed: number[] = [];
     const ran: { file: string; args: string[] }[] = [];
+    const recorded: [number, readonly number[]][] = [];
     const outcome = signalProcessGroup(4212, "SIGTERM", {
       platform: "win32",
       runTreeKill: (cmd) => {
         ran.push(cmd);
-        return true;
+        return (
+          "SUCCESS: The process with PID 4300 (child process of PID 4212) has been terminated.\r\n" +
+          `SUCCESS: The process with PID 4212 (child process of PID ${process.pid}) has been terminated.\r\n`
+        );
       },
+      recordTree: (root, members) => void recorded.push([root, members]),
       killPid: (p) => {
         killed.push(p);
       },
@@ -1049,13 +1054,15 @@ describe("signalProcessGroup — le verdict, pas l'intention", () => {
     assert.strictEqual(outcome, "forced-tree");
     assert.deepStrictEqual(ran[0]!.args, ["/PID", "4212", "/T", "/F"]);
     assert.deepStrictEqual(killed, []); // l'enfant direct n'est PAS visé séparément
+    // Les descendants terminés sont RETENUS : la sonde les attendra (#1001).
+    assert.deepStrictEqual(recorded, [[4212, [4300]]]);
   });
 
   it("Windows sans taskkill : repli sur l'enfant direct, et on l'ANNONCE (single)", () => {
     const killed: number[] = [];
     const outcome = signalProcessGroup(4212, "SIGTERM", {
       platform: "win32",
-      runTreeKill: () => false, // binaire absent / refusé
+      runTreeKill: () => null, // binaire absent / refusé
       killPid: (p) => {
         killed.push(p);
       },
@@ -1067,7 +1074,7 @@ describe("signalProcessGroup — le verdict, pas l'intention", () => {
   it("Windows, process déjà mort : `gone`, jamais `single` (pas de faux orphelin)", () => {
     const outcome = signalProcessGroup(4212, "SIGTERM", {
       platform: "win32",
-      runTreeKill: () => false,
+      runTreeKill: () => null,
       killPid: () => {
         throw new Error("ESRCH");
       },

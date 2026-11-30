@@ -167,14 +167,15 @@ Chaque contexte (HTTP + WS) reçoit un `requestId` UUID v4 à la construction (`
 
 ## Tests (vitest — mocha retiré)
 
-**Runner unique = Vitest 4** (mocha retiré : suppression totale, gate audit). 3 suites = 3 configs :
+**Runner unique = Vitest 4** (mocha retiré : suppression totale, gate audit). Une config par suite :
 
-| Commande                   | Config                         | Spec                                             | Portée           | Serveur requis  |
-| -------------------------- | ------------------------------ | ------------------------------------------------ | ---------------- | --------------- |
-| `npm test`                 | `vitest.config.ts`             | `tests/unit/**`                                  | pur, hors réseau | non             |
-| `npm run test:integration` | `vitest.integration.config.ts` | `tests/{http,integration,routing,websockets}/**` | non-régression   | oui (5151/5152) |
-| `npm run test:load`        | `vitest.load.config.ts`        | `tests/load/**` + `tests/http/memory.test.ts`    | charge/heap/leak | oui             |
-| `npm run test:memory`      | `vitest.load.config.ts`        | `tests/http/memory.test.ts` seul (le GATE)       | gate mémoire     | oui             |
+| Commande                             | Config                         | Spec                                             | Portée                                                             | Serveur requis  |
+| ------------------------------------ | ------------------------------ | ------------------------------------------------ | ------------------------------------------------------------------ | --------------- |
+| `npm test`                           | `vitest.config.ts`             | `tests/unit/**`                                  | pur, hors réseau                                                   | non             |
+| `npm run test:integration`           | `vitest.integration.config.ts` | `tests/{http,integration,routing,websockets}/**` | non-régression                                                     | oui (5151/5152) |
+| `npm run test:integration:exclusive` | `vitest.exclusive.config.ts`   | `tests/**/*.exclusive.test.ts`                   | bancs qui saturent une ressource du serveur ENTIER (budget par IP) | oui, et SEUL    |
+| `npm run test:load`                  | `vitest.load.config.ts`        | `tests/load/**` + `tests/http/memory.test.ts`    | charge/heap/leak                                                   | oui             |
+| `npm run test:memory`                | `vitest.load.config.ts`        | `tests/http/memory.test.ts` seul (le GATE)       | gate mémoire                                                       | oui             |
 
 > **Aucun compte de tests n'est écrit ici** : il se périme au premier test ajouté et personne ne le
 > recale. Le compte réel se demande au runner (`npm test 2>&1 | tail -3`), l'inventaire au disque
@@ -218,6 +219,7 @@ Cartographie **par sujet** (pour trouver où poser un test, ou où un comporteme
 ### Suites séparées — charge vs non-régression
 
 - **Non-régression rapide** : `npm run test:integration` (`vitest.integration.config.ts`). Exclut `tests/load/**` + `tests/http/memory.test.ts`. C'est la suite à lancer systématiquement.
+- **Bancs exclusifs** : `*.exclusive.test.ts`, exclus de la passe d'intégration, joués SEULS par `npm run test:integration:exclusive` — la commande racine `npm run test:integration` (donc la CI) et `test:all` les enchaînent APRÈS le turbo parallèle. Turbo lance les intégrations de http, framework, devkit, ai et frontend EN MÊME TEMPS contre le même serveur : un banc qui pose ou sature une ressource globale (plafond `wsMaxConnectionsPerIp` réglé à chaud, rempli depuis 127.0.0.1) vole les places des autres suites et se fait voler la sienne. Tout banc de ce genre va là, jamais dans la passe parallèle.
 - **Charge / mémoire / leak / scopes DI** : `npm run test:load` (`vitest.load.config.ts` = `tests/load/**` + `memory.test.ts`). À lancer AVANT tout commit touchant Kernel / pipeline request / cycle de vie / mémoire — pas à chaque non-régression (sinon trop lent).
 - Gate perf seul : `npm run test:memory` (= `vitest.load.config.ts` filtré sur `memory.test.ts`).
 - ✅ **`tests/load/ws-messages-load.test.ts > sustained heap < 30 MB`** : le faux positif (delta ~160–185 MB) venait de la **sonde `/nodefony/test/memory` qui lisait `heapUsed` sans forcer le GC**, sur un serveur **sans `--expose-gc`** → on mesurait le **garbage transitoire** des 5000 frames, pas du retenu. **Jamais une fuite ni une régression** (identique sous mocha). Le vrai bug de rétention WS-sous-charge (session SQLite par connexion) avait déjà été corrigé à part (`WebSocketController` sans `startSession` global). **Fix** : la sonde force `global.gc?.()` (heap retenu) + `start.sh` lance le serveur avec `--expose-gc`. **Preuve** : avec GC forcé, delta < 30 MB, suite load 26/28 verte. ⚠️ Le gate mémoire **exige** un serveur lancé via `start.sh` (qui pose `--expose-gc`) — sinon le faux positif revient. Cf mémoire `project_ws_sustained_heap_finding`.

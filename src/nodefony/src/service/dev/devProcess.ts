@@ -1031,21 +1031,115 @@ export type TreeSignalOutcome = "group" | "forced-tree" | "single" | "gone";
 /** Dépendances de {@link signalProcessGroup} — injectées pour éprouver Windows sans Windows. */
 export interface SignalTreeDeps {
   readonly platform?: NodeJS.Platform;
-  /** Lance le programme de kill d'arbre ; `true` si l'arbre a été traité. */
-  readonly runTreeKill?: (cmd: { file: string; args: string[] }) => boolean;
+  /**
+   * Lance le programme de kill d'arbre ; rend sa sortie standard si l'arbre a
+   * été traité, `null` sinon (binaire absent, refus).
+   */
+  readonly runTreeKill?: (cmd: {
+    file: string;
+    args: string[];
+  }) => string | null;
+  /** Retient les descendants que l'outil DIT avoir terminés. Défaut : {@link rememberKilledTree}. */
+  readonly recordTree?: (rootPid: number, members: readonly number[]) => void;
   readonly killPid?: (pid: number, signal: NodeJS.Signals) => void;
   readonly killGroup?: (pid: number, signal: NodeJS.Signals) => void;
 }
 
 /** Lance `taskkill` et CONSTATE le résultat (code 128 = process déjà parti : succès). */
-function defaultRunTreeKill(cmd: { file: string; args: string[] }): boolean {
+function defaultRunTreeKill(cmd: {
+  file: string;
+  args: string[];
+}): string | null {
   try {
     const res = spawnSync(cmd.file, cmd.args, { encoding: "utf8" });
-    if (res.error) return false; // binaire absent (image Windows nue) → repli
-    return res.status === 0 || res.status === 128;
+    if (res.error) return null; // binaire absent (image Windows nue) → repli
+    if (res.status !== 0 && res.status !== 128) return null;
+    return typeof res.stdout === "string" ? res.stdout : "";
   } catch {
-    return false;
+    return null;
   }
+}
+
+/**
+ * Les descendants de `rootPid` que `taskkill /T` DIT avoir terminés — fonction PURE.
+ *
+ * Chaque ligne de succès porte deux nombres, le pid terminé puis celui de son
+ * parent (« PID 5678 (child process of PID 1234) », « PID 5678 (processus enfant
+ * de PID 1234) »…). Le texte est traduit, les nombres et leur ordre ne le sont
+ * pas : on ne lit que les lignes à DEUX entiers, et on suit la filiation depuis
+ * la racine. Les erreurs partent sur la sortie d'erreur, jamais lue ici.
+ *
+ * @param output - la sortie standard de `taskkill /PID <root> /T /F`.
+ * @param rootPid - la racine de l'arbre emporté (exclue du résultat).
+ * @param selfPid - le process appelant, parent de la racine : jamais un membre.
+ * @returns les pids des descendants, dans l'ordre de la filiation.
+ */
+export function parseTaskkillTree(
+  output: string,
+  rootPid: number,
+  selfPid: number = process.pid,
+): number[] {
+  const childrenOf = new Map<number, number[]>();
+  for (const line of output.split("\n")) {
+    const ids = line.match(/\d+/gu);
+    if (ids?.length !== 2) continue;
+    const child = Number(ids[0]);
+    const parent = Number(ids[1]);
+    const siblings = childrenOf.get(parent);
+    if (siblings === undefined) childrenOf.set(parent, [child]);
+    else siblings.push(child);
+  }
+  const members: number[] = [];
+  const seen = new Set<number>([rootPid, selfPid]);
+  const queue = [rootPid];
+  for (const pid of queue) {
+    for (const child of childrenOf.get(pid) ?? []) {
+      if (seen.has(child) || child <= 0) continue;
+      seen.add(child);
+      members.push(child);
+      queue.push(child);
+    }
+  }
+  return members;
+}
+
+/**
+ * Arbres Windows emportés par `taskkill /T`, par racine — ce qui y tient lieu de
+ * GROUPE pour {@link isProcessGroupAlive}. `TerminateProcess` est asynchrone :
+ * un descendant « terminé » répond encore un instant après que `taskkill` a
+ * rendu la main, et la racine meurt souvent la première ; sonder la racine
+ * seule déclarait l'arbre mort trop tôt (axiome 7). Alloué au premier arbre.
+ */
+let killedTrees: Map<number, readonly number[]> | null = null;
+
+/**
+ * Retient les descendants terminés de `rootPid` (fusionnés avec un relevé
+ * précédent de la même racine : le second `taskkill` d'une racine déjà morte
+ * ne relève plus rien). Les arbres entièrement morts sont oubliés au passage :
+ * la table ne garde que des arbres en train de mourir.
+ *
+ * @param rootPid - la racine emportée.
+ * @param members - ses descendants, cf {@link parseTaskkillTree}.
+ */
+export function rememberKilledTree(
+  rootPid: number,
+  members: readonly number[],
+): void {
+  killedTrees ??= new Map();
+  for (const [root, pids] of killedTrees) {
+    if (!isPidAlive(root) && !pids.some(isPidAlive)) killedTrees.delete(root);
+  }
+  const previous = killedTrees.get(rootPid);
+  const merged =
+    previous === undefined
+      ? members
+      : [...previous, ...members.filter((p) => !previous.includes(p))];
+  if (merged.length > 0) killedTrees.set(rootPid, merged);
+}
+
+/** Les descendants retenus de `rootPid`, cf {@link rememberKilledTree}. */
+function killedTreeMembers(rootPid: number): readonly number[] | undefined {
+  return killedTrees?.get(rootPid);
 }
 
 /**
@@ -1090,8 +1184,14 @@ export function signalProcessGroup(
     });
   const tree = killTreeCommand(pid, platform);
   if (tree) {
-    const ran = (deps.runTreeKill ?? defaultRunTreeKill)(tree);
-    if (ran) return "forced-tree";
+    const output = (deps.runTreeKill ?? defaultRunTreeKill)(tree);
+    if (output !== null) {
+      (deps.recordTree ?? rememberKilledTree)(
+        pid,
+        parseTaskkillTree(output, pid),
+      );
+      return "forced-tree";
+    }
     try {
       killPid(pid, signal); // repli : l'enfant direct au moins
     } catch {
@@ -1307,6 +1407,21 @@ export interface GroupProbeDeps {
    * {@link procGroupHasLiveMember}.
    */
   liveMember?: (pgid: number) => boolean | null;
+  /**
+   * Windows : les descendants de `pgid` que l'arrêt de l'arbre a constatés.
+   * Défaut : la table tenue par {@link signalProcessGroup}.
+   */
+  treeMembers?: (pgid: number) => readonly number[] | undefined;
+}
+
+/** `probe(pid)` répond-il ? EPERM compris : le process existe. */
+function responds(probe: (pid: number) => void, pid: number): boolean {
+  try {
+    probe(pid);
+    return true;
+  } catch (error) {
+    return error instanceof Error && "code" in error && error.code === "EPERM";
+  }
 }
 
 /**
@@ -1386,7 +1501,8 @@ export function procGroupHasLiveMember(
  * Un membre du groupe de processus `pgid` vit-il encore ? Le chef de groupe
  * peut être sorti pendant que ses descendants travaillent : c'est le GROUPE
  * qu'on interroge (`kill(-pgid, 0)`), pas son chef. Sous Windows, sans groupes,
- * l'arbre est tué d'un coup par `taskkill /T /F` : seul le pid se sonde.
+ * le chef ET les descendants que `taskkill /T` a dit terminer se sondent un à
+ * un : la terminaison y est asynchrone, et le chef meurt souvent le premier.
  * Un groupe qui répond n'est vivant que s'il garde un membre qui n'est pas
  * zombie, quand `/proc` permet de le constater ({@link procGroupHasLiveMember}).
  *
@@ -1405,11 +1521,12 @@ export function isProcessGroupAlive(
     ((pid: number): void => {
       process.kill(pid, 0);
     });
-  try {
-    probe(platform === "win32" ? pgid : -pgid);
-  } catch (error) {
-    return error instanceof Error && "code" in error && error.code === "EPERM";
+  if (platform === "win32") {
+    if (responds(probe, pgid)) return true;
+    const members = (deps.treeMembers ?? killedTreeMembers)(pgid);
+    return members?.some((pid) => responds(probe, pid)) ?? false;
   }
+  if (!responds(probe, -pgid)) return false;
   // Le groupe répond — un zombie aussi : seul un membre VIVANT compte.
   return (deps.liveMember ?? procGroupHasLiveMember)(pgid) ?? true;
 }

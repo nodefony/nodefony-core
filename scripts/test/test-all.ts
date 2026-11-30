@@ -753,6 +753,14 @@ async function main(): Promise<void> {
         "npx turbo run test:integration --continue",
         phases,
       );
+      // Les bancs EXCLUSIFS saturent une ressource du serveur entier (budget de
+      // connexions par IP) : joués SEULS, une fois la passe parallèle finie —
+      // au milieu, ils volaient les places des autres suites (#1001).
+      await phase(
+        "Suite d'intégration — bancs exclusifs",
+        "npm run test:integration:exclusive --workspace @nodefony/http",
+        phases,
+      );
       // La suite de conformité officielle de Connect (#695) contre le MÊME
       // serveur : ~4 900 cas normatifs gRPC, gRPC-Web et Connect, quelques
       // secondes. Un cas connu en échec qui se met à passer la fait échouer.

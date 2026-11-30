@@ -26,6 +26,7 @@
     "clean": "node --eval \"require('node:fs').rmSync('dist',{recursive:true,force:true})\"",
     "test": "vitest run",
     "test:integration": "vitest run --config vitest.integration.config.ts",
+    "test:integration:exclusive": "vitest run --config vitest.exclusive.config.ts",
     "test:load": "vitest run --config vitest.load.config.ts",
     "test:memory": "vitest run --config vitest.load.config.ts nodefony/tests/http/memory.test.ts",
     "coverage": "vitest run --coverage",
