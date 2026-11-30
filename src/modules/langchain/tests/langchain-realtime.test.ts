@@ -114,7 +114,7 @@ describe("LangchainController — socket de l'agent", () => {
       question: "Météo à Lyon ?",
     });
 
-    expect(answer).toEqual({
+    expect(answer).toMatchObject({
       text: "Il pleut à Lyon, 7 °C.",
       tools: ["weather"],
     });

@@ -29,7 +29,7 @@ import {
   IconX,
 } from "@tabler/icons-react";
 import { NODEFONY_LOGO } from "./brand";
-import ReactMarkdown from "react-markdown";
+import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { AgentFlow, type AgentPhase, type IFlowLive } from "./AgentFlow";
 
@@ -39,6 +39,76 @@ import { AgentFlow, type AgentPhase, type IFlowLive } from "./AgentFlow";
  * texte, jamais du balisage injecté dans la page.
  */
 const REMARK_PLUGINS = [remarkGfm];
+
+/** Un tableau trop large défile dans SON cadre, jamais la page entière. */
+const MARKDOWN_COMPONENTS: Components = {
+  table: ({ children }) => (
+    <div className="lc-table">
+      <table>{children}</table>
+    </div>
+  ),
+};
+
+/** La taille du contexte rendue par `langchain:ask` (`IAgentContext`). */
+interface IContextView {
+  messages: number;
+  tokens: number;
+  estimated: boolean;
+  window: number | null;
+}
+
+/** Le contexte reçu, relu : un champ absent ou mal formé, et rien ne s'affiche. */
+function readContext(value: unknown): IContextView | null {
+  const messages = read(value, "messages");
+  const tokens = read(value, "tokens");
+  if (typeof messages !== "number" || typeof tokens !== "number") return null;
+  const window = read(value, "window");
+  return {
+    messages,
+    tokens,
+    estimated: read(value, "estimated") === true,
+    window: typeof window === "number" && window > 0 ? window : null,
+  };
+}
+
+/** `4829` → `4,8 k` ; `1000000` → `1 M`. */
+const COMPACT = new Intl.NumberFormat("fr-FR", {
+  notation: "compact",
+  maximumFractionDigits: 1,
+});
+
+/** La jauge du contexte, dans la carte de saisie : ce que porte la conversation. */
+function ContextGauge({ context }: { context: IContextView | null }) {
+  if (context === null) return null;
+  const tokens = `${context.estimated ? "≈ " : ""}${COMPACT.format(context.tokens)}`;
+  const share =
+    context.window === null
+      ? null
+      : Math.min(1, context.tokens / context.window);
+  return (
+    <span
+      className="lc-context"
+      title={
+        `Contexte envoyé au modèle à son dernier tour : consigne, outils et ` +
+        `${context.messages} messages du fil` +
+        (context.estimated
+          ? " — estimé : ce modèle ne compte pas ses jetons."
+          : ".")
+      }
+    >
+      {share !== null && (
+        <span className="lc-context-bar" aria-hidden="true">
+          <span style={{ width: `${Math.max(3, share * 100)}%` }} />
+        </span>
+      )}
+      {context.window === null
+        ? `${tokens} jetons`
+        : `${tokens} / ${COMPACT.format(context.window)} jetons`}
+      {" · "}
+      {context.messages} messages
+    </span>
+  );
+}
 
 /** Un modèle répond en quelques secondes ; une boucle à outils, plus. */
 const ASK_TIMEOUT_MS = 120_000;
@@ -278,6 +348,7 @@ export function AgentChat({ dark }: { dark: boolean }) {
   const [backstage, setBackstage] = useState(false);
   const [tools, setTools] = useState<string[]>([]);
   const [stats, setStats] = useState<IStats>(NO_STATS);
+  const [context, setContext] = useState<IContextView | null>(null);
   /** Début de la question en cours, et du tour du modèle en cours. */
   const askStart = useRef(0);
   const turnStart = useRef(0);
@@ -431,6 +502,7 @@ export function AgentChat({ dark }: { dark: boolean }) {
         decisionMs: now - turnStart.current,
         answerMs: now - askStart.current,
       }));
+      setContext(readContext(read(result, "context")));
       setPhase("answer");
     } catch (error) {
       setPhase("idle");
@@ -447,6 +519,7 @@ export function AgentChat({ dark }: { dark: boolean }) {
     await socketRef.current?.request("langchain:reset").catch(() => null);
     setMessages([]);
     setStats(NO_STATS);
+    setContext(null);
     setPhase("idle");
     inputRef.current?.focus();
   };
@@ -465,7 +538,20 @@ export function AgentChat({ dark }: { dark: boolean }) {
       },
       agent: {
         metrics: [
-          { label: "mémoire du fil", value: `${stats.questions} question(s)` },
+          {
+            label: "mémoire du fil",
+            value:
+              context === null
+                ? `${stats.questions} question(s)`
+                : `${context.messages} messages`,
+          },
+          {
+            label: "contexte",
+            value:
+              context === null
+                ? "—"
+                : `${context.estimated ? "≈ " : ""}${COMPACT.format(context.tokens)} jetons`,
+          },
         ],
       },
       model: {
@@ -485,7 +571,7 @@ export function AgentChat({ dark }: { dark: boolean }) {
         status: stats.lastToolOk ? "idle" : "warn",
       },
     }),
-    [stats, tools],
+    [stats, tools, context],
   );
 
   const onSubmit = (event: SubmitEvent<HTMLFormElement>): void => {
@@ -532,6 +618,7 @@ export function AgentChat({ dark }: { dark: boolean }) {
           disabled={busy}
           onChange={chooseModel}
         />
+        <ContextGauge context={context} />
         <button
           type="submit"
           className="lc-send"
@@ -629,7 +716,10 @@ export function AgentChat({ dark }: { dark: boolean }) {
                       ))}
                       {message.text !== "" && (
                         <div className="lc-md">
-                          <ReactMarkdown remarkPlugins={REMARK_PLUGINS}>
+                          <ReactMarkdown
+                            remarkPlugins={REMARK_PLUGINS}
+                            components={MARKDOWN_COMPONENTS}
+                          >
                             {message.text}
                           </ReactMarkdown>
                         </div>

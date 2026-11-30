@@ -32,10 +32,18 @@ describe("runAgent — modèle factice", () => {
       onEvent: (event) => events.push(event),
     });
 
-    expect(answer).toEqual({
+    expect(answer).toMatchObject({
       text: "Il pleut à Lyon, 7 °C.",
       tools: ["weather"],
     });
+    // Question, appel d'outil, résultat, réponse : quatre messages. Le modèle
+    // factice ne compte pas ses jetons, donc ils sont ESTIMÉS, et le disent.
+    expect(answer.context).toMatchObject({
+      messages: 4,
+      estimated: true,
+      window: null,
+    });
+    expect(answer.context.tokens).toBeGreaterThan(0);
     // L'outil a tourné : son résultat est celui de NOTRE code, pas du modèle.
     expect(events).toContainEqual({
       type: "tool-call",
@@ -52,6 +60,34 @@ describe("runAgent — modèle factice", () => {
     expect(model.calls[1]?.messages.some((m) => m instanceof ToolMessage)).toBe(
       true,
     );
+  });
+
+  it("le compte du fournisseur prime sur l'estimation, fenêtre comprise", async () => {
+    const model = fakeModel().respond(
+      new AIMessage({
+        content: "Bonjour.",
+        usage_metadata: {
+          input_tokens: 4829,
+          output_tokens: 3,
+          total_tokens: 4832,
+        },
+        response_metadata: { context_window: 1_000_000 },
+      }),
+    );
+    const answer = await runAgent({
+      model,
+      tools: [],
+      caller: ANONYMOUS,
+      systemPrompt: "Réponds en français.",
+      question: "Bonjour ?",
+      onEvent: () => undefined,
+    });
+    expect(answer.context).toEqual({
+      messages: 2,
+      tokens: 4829,
+      estimated: false,
+      window: 1_000_000,
+    });
   });
 
   it("un échec métier de l'outil revient au modèle en texte, marqué erreur", async () => {

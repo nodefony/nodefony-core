@@ -1,8 +1,19 @@
-import { createAgent, AIMessageChunk, HumanMessage } from "langchain";
+import {
+  createAgent,
+  AIMessage,
+  AIMessageChunk,
+  HumanMessage,
+  countTokensApproximately,
+  type BaseMessage,
+} from "langchain";
 import type { BaseChatModel } from "@langchain/core/language_models/chat_models";
 import type { BaseCheckpointSaver } from "@langchain/langgraph";
 import type { IMcpCaller, IMcpTool, IMcpToolRun } from "nodefony";
-import type { IAgentAnswer, IAgentEventSink } from "../interfaces/IAgentEvent";
+import type {
+  IAgentAnswer,
+  IAgentContext,
+  IAgentEventSink,
+} from "../interfaces/IAgentEvent";
 import { toLangchainTool } from "./toLangchainTool";
 
 /** Ce qu'il faut pour faire répondre l'agent à UNE question. */
@@ -98,6 +109,12 @@ export async function runAgent(
   });
 
   let text = "";
+  let context: IAgentContext = {
+    messages: 0,
+    tokens: 0,
+    estimated: true,
+    window: null,
+  };
   const stream = await agent.stream(
     // Seule la NOUVELLE question part : le checkpointer rejoue le reste du fil.
     { messages: [new HumanMessage(options.question)] },
@@ -119,7 +136,39 @@ export async function runAgent(
     } else {
       const last = chunk.messages.at(-1);
       if (last !== undefined) text = textOf(last.content);
+      context = measureContext(chunk.messages);
     }
   }
-  return { text, tools: called };
+  return { text, tools: called, context };
+}
+
+/**
+ * La taille du contexte, lue sur l'état du fil : le compte de jetons que le
+ * fournisseur a rendu à son DERNIER appel (porté par le dernier message du
+ * modèle), sinon une estimation sur les messages seuls.
+ *
+ * @param messages - les messages du fil, mémoire comprise
+ */
+export function measureContext(
+  messages: readonly BaseMessage[],
+): IAgentContext {
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    const message = messages[index];
+    if (!AIMessage.isInstance(message)) continue;
+    const counted = message.usage_metadata?.input_tokens;
+    if (counted === undefined || counted <= 0) break;
+    const window: unknown = message.response_metadata.context_window;
+    return {
+      messages: messages.length,
+      tokens: counted,
+      estimated: false,
+      window: typeof window === "number" ? window : null,
+    };
+  }
+  return {
+    messages: messages.length,
+    tokens: countTokensApproximately([...messages]),
+    estimated: true,
+    window: null,
+  };
 }

@@ -163,6 +163,49 @@ function describe(message: BaseMessage): string {
   return `Utilisateur : ${message.text}`;
 }
 
+/** Un nombre lu dans un objet reçu, `0` s'il manque. */
+function count(record: Record<string, unknown>, key: string): number {
+  const value = record[key];
+  return typeof value === "number" && Number.isFinite(value) ? value : 0;
+}
+
+/**
+ * Le compte de jetons d'un tour, au format de LangChain, et la fenêtre du
+ * modèle. L'ENTRÉE additionne les jetons lus et écrits en cache : c'est tout
+ * ce que le modèle a reçu, donc la taille réelle du contexte.
+ */
+function readUsage(parsed: Record<string, unknown>): {
+  usage_metadata?: {
+    input_tokens: number;
+    output_tokens: number;
+    total_tokens: number;
+  };
+  response_metadata: { context_window?: number };
+} {
+  const response_metadata: { context_window?: number } = {};
+  if (isRecord(parsed.modelUsage)) {
+    const first: unknown = Object.values(parsed.modelUsage)[0];
+    if (isRecord(first) && count(first, "contextWindow") > 0) {
+      response_metadata.context_window = count(first, "contextWindow");
+    }
+  }
+  if (!isRecord(parsed.usage)) return { response_metadata };
+  const usage = parsed.usage;
+  const input =
+    count(usage, "input_tokens") +
+    count(usage, "cache_creation_input_tokens") +
+    count(usage, "cache_read_input_tokens");
+  const output = count(usage, "output_tokens");
+  return {
+    usage_metadata: {
+      input_tokens: input,
+      output_tokens: output,
+      total_tokens: input + output,
+    },
+    response_metadata,
+  };
+}
+
 /**
  * Lit la réponse de `claude -p --output-format json` et la traduit en message
  * LangChain : des `tool_calls`, ou un texte.
@@ -188,9 +231,16 @@ export function parseClaudeTurn(stdout: string, turn: number): AIMessage {
       id: `cc_${turn}_${index}`,
       type: "tool_call" as const,
     }));
-    return new AIMessage({ content: "", tool_calls: toolCalls });
+    return new AIMessage({
+      content: "",
+      tool_calls: toolCalls,
+      ...readUsage(parsed),
+    });
   }
-  return new AIMessage(typeof output.text === "string" ? output.text : "");
+  return new AIMessage({
+    content: typeof output.text === "string" ? output.text : "",
+    ...readUsage(parsed),
+  });
 }
 
 /**

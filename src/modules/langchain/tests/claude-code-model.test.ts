@@ -61,7 +61,7 @@ describe("ClaudeCodeChatModel", () => {
       onEvent: () => {},
     });
 
-    expect(answer).toEqual({
+    expect(answer).toMatchObject({
       text: "Il pleut à Lyon, 7 °C.",
       tools: ["weather"],
     });
@@ -107,6 +107,28 @@ describe("ClaudeCodeChatModel", () => {
     expect(args[args.indexOf("--system-prompt") + 1]).toContain(
       "Consigne de l'application.",
     );
+  });
+
+  it("lit le compte de jetons (cache compris) et la fenêtre du modèle", () => {
+    const stdout = JSON.stringify({
+      type: "result",
+      is_error: false,
+      structured_output: { kind: "answer", text: "ok" },
+      usage: {
+        input_tokens: 2,
+        cache_creation_input_tokens: 4178,
+        cache_read_input_tokens: 649,
+        output_tokens: 4,
+      },
+      modelUsage: { "claude-haiku": { contextWindow: 1_000_000 } },
+    });
+    const message = parseClaudeTurn(stdout, 1);
+    expect(message.usage_metadata).toEqual({
+      input_tokens: 4829,
+      output_tokens: 4,
+      total_tokens: 4833,
+    });
+    expect(message.response_metadata.context_window).toBe(1_000_000);
   });
 
   it("une erreur signalée par Claude Code remonte, jamais une réponse vide", () => {

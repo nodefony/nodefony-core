@@ -151,7 +151,7 @@
 .lc-md {
   max-width: 100%;
   line-height: 1.65;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 .lc-md p {
   white-space: normal;
@@ -198,15 +198,37 @@
   padding: 0;
   background: none;
 }
+/* Un tableau : son cadre défile s'il est plus large que la colonne, l'en-tête
+   se distingue par un voile, les lignes alternent à peine. */
+.lc-table {
+  max-width: 100%;
+  overflow-x: auto;
+  border: 1px solid color-mix(in srgb, var(--fg) 12%, transparent);
+  border-radius: 12px;
+}
 .lc-md table {
+  min-width: 100%;
   border-collapse: collapse;
-  font-size: 0.94em;
+  font-size: 0.9em;
+  line-height: 1.45;
 }
 .lc-md th,
 .lc-md td {
-  padding: 4px 12px 4px 0;
-  border-bottom: 1px solid var(--border);
+  padding: 7px 14px;
   text-align: left;
+  vertical-align: top;
+  overflow-wrap: normal;
+}
+.lc-md th {
+  background: color-mix(in srgb, var(--fg) 6%, transparent);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.lc-md td {
+  border-top: 1px solid color-mix(in srgb, var(--fg) 9%, transparent);
+}
+.lc-md tbody tr:nth-child(even) {
+  background: color-mix(in srgb, var(--fg) 3%, transparent);
 }
 .lc-who {
   display: flex;
@@ -431,6 +453,32 @@
 .lc-shell button:focus-visible {
   outline: 2px solid var(--link);
   outline-offset: 2px;
+}
+
+/* La jauge du contexte : ce que porte la conversation, à côté de l'envoi. */
+.lc-context {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 0.76em;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.lc-context-bar {
+  position: relative;
+  width: 44px;
+  height: 5px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--fg) 10%, transparent);
+  overflow: hidden;
+}
+.lc-context-bar span {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: inherit;
+  background: var(--link);
 }
 
 /* ── Les coulisses : un panneau latéral, ouvert à la demande ─────────── */
