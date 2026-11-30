@@ -1,4 +1,10 @@
-import { Kernel, Module, services, type IMcpTool } from "nodefony";
+import {
+  Kernel,
+  Module,
+  services,
+  type IAdminBrokerLike,
+  type IMcpTool,
+} from "nodefony";
 import { controllers } from "@nodefony/framework";
 import config, { type ILangchainConfigInput } from "./nodefony/config/config";
 import {
@@ -9,7 +15,7 @@ import LangchainService from "./nodefony/service/LangchainService";
 import LangchainController from "./nodefony/controllers/LangchainController";
 import LangchainPageController from "./nodefony/controllers/LangchainPageController";
 import { registerLangchainPageEntry } from "./nodefony/frontend/registerLangchainPageEntry";
-import { mcpTools } from "./nodefony/mcp/mcp-tools";
+import { createUsersTool, mcpTools } from "./nodefony/mcp/mcp-tools";
 import McpController from "./nodefony/controllers/McpController";
 
 /**
@@ -68,8 +74,18 @@ class LangchainModule extends Module {
    * consommateurs.
    */
   override getMcpTools(): IMcpTool[] {
-    return mcpTools;
+    // Construits une fois, au premier ramassage : ils sont relus à chaque
+    // question de l'agent.
+    this.#mcpTools ??= [
+      ...mcpTools,
+      createUsersTool(
+        () => this.get<IAdminBrokerLike>("adminBroker") ?? undefined,
+      ),
+    ];
+    return this.#mcpTools;
   }
+
+  #mcpTools: IMcpTool[] | null = null;
 
   /**
    * Déclare l'entry frontend auprès du FrontendService — AVANT

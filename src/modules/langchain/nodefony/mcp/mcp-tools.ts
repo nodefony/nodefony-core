@@ -1,4 +1,6 @@
 import { mcpText, type IMcpTool } from "@nodefony/ai";
+import { adminCallerFromMcp, callAdminEndpoint } from "nodefony";
+import type { IAdminBrokerLike } from "nodefony";
 
 /**
  * Les outils que la porte MCP `/mcp` offre à un agent IA — et eux seuls. Le
@@ -108,4 +110,72 @@ export const weatherTool: IMcpTool = {
   },
 };
 
+/** Plafond d'une liste rendue au modèle : au-delà, il faut filtrer (`q`). */
+const USERS_LIMIT_MAX = 50;
+
+/**
+ * L'outil `users` : les comptes de l'application, lus par le PLAN
+ * D'ADMINISTRATION (`user/users`), sous l'identité de qui parle à l'agent.
+ *
+ * ⭐ Aucune règle d'accès ici : c'est la garde de la lecture d'administration
+ * (`ROLE_NODEFONY_ADMIN`) qui décide, la même que pour la console et pour
+ * `nodefony_admin_call`. Un anonyme ou un utilisateur ordinaire reçoit son
+ * refus, que l'agent rapporte ; l'outil reste visible, pour que le refus
+ * s'explique au lieu de passer pour une absence. Les comptes rendus sont le
+ * DTO rédigé du module utilisateur — jamais un hash.
+ *
+ * @param broker - le plan d'administration, résolu À L'APPEL (absent : la
+ *   lecture le dit, l'outil ne plante pas)
+ */
+export function createUsersTool(
+  broker: () => IAdminBrokerLike | undefined,
+): IMcpTool {
+  return {
+    name: "users",
+    description:
+      "Lists the user accounts of this application (identifier, roles, " +
+      "enabled). Reserved to platform administrators: for anyone else the " +
+      "application refuses, and the refusal says why — report it as is.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        q: { type: "string", description: "Filter on the identifier" },
+        limit: {
+          type: "integer",
+          minimum: 1,
+          maximum: USERS_LIMIT_MAX,
+          description: "How many accounts (default 20)",
+        },
+      },
+      additionalProperties: false,
+    },
+    annotations: {
+      title: "Comptes de l'application",
+      readOnlyHint: true,
+      openWorldHint: false,
+    },
+    handler: async (args, caller) => {
+      const limit =
+        typeof args.limit === "number" && Number.isInteger(args.limit)
+          ? Math.min(Math.max(args.limit, 1), USERS_LIMIT_MAX)
+          : 20;
+      const query: Record<string, string> = { limit: String(limit) };
+      if (typeof args.q === "string" && args.q.trim() !== "") {
+        query.q = args.q.trim();
+      }
+      const read = await callAdminEndpoint(
+        broker(),
+        { namespace: "user", path: "users", query, label: "les comptes" },
+        adminCallerFromMcp(caller),
+      );
+      return read.ok ? mcpText(read.data) : mcpText(read.message, true);
+    },
+  };
+}
+
+/**
+ * Les outils STATIQUES du module, ceux que sa porte `/langchain/mcp` publie.
+ * `users` n'y est pas : il lui faut le plan d'administration, qu'il reçoit du
+ * module (`getMcpTools()`).
+ */
 export const mcpTools: IMcpTool[] = [weatherTool];
