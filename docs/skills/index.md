@@ -207,7 +207,7 @@ source: "docs/skills/index.md"
 | [`nodefony-check-externals`](nodefony-check-externals.md) | — | 116 | 0 | 0 | ✅ |
 | [`nodefony-check-memory-health`](nodefony-check-memory-health.md) | 2.0.1 | 114 | 0 | 0 | ✅ |
 | [`nodefony-create-frontend-module`](nodefony-create-frontend-module.md) | — | 262 | 1 | 0 | ✅ |
-| [`nodefony-create-module`](nodefony-create-module.md) | — | 291 | 1 | 0 | ✅ |
+| [`nodefony-create-module`](nodefony-create-module.md) | — | 297 | 1 | 0 | ✅ |
 | [`nodefony-debug`](nodefony-debug.md) | 1.2.0 | 255 | 0 | 0 | ✅ |
 | [`nodefony-decision-making`](nodefony-decision-making.md) | 3.5.0 | 130 | 7 | 0 | ✅ |
 | [`nodefony-devkit-bench`](nodefony-devkit-bench.md) | 1.5.0 | 453 | 10 | 21 | ✅ |

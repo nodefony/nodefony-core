@@ -141,7 +141,11 @@ import { envFileOrder } from "../../runtime/loadEnv";
 import { LOGIN_PAGE_PATH, LOGIN_PAGE_SKINS } from "../../runtime/authRoutes";
 import { testDatabaseName, testDatabaseUrl } from "../../runtime/e2eDatabase";
 import { isPlainObject } from "../../runtime/isPlainObject";
-import { resolveModuleLayout, type IRootManifest } from "./moduleLayout";
+import {
+  resolveModuleLayout,
+  selectModuleDir,
+  type IRootManifest,
+} from "./moduleLayout";
 import {
   parseEntityFields,
   parseEntityIndexes,
@@ -246,9 +250,20 @@ export type { IScaffoldCaps } from "./spec";
 export interface IScaffoldRequest {
   type: string;
   answers: TScaffoldAnswers;
-  /** Dossier cible complet (défaut : `./<name>` relatif au cwd de l'appelant). */
+  /**
+   * `app` : dossier cible complet (défaut : `./<name>` relatif au cwd de
+   * l'appelant). Autres types : point de départ de la recherche du projet
+   * (on remonte jusqu'au `nodefony.config.ts`).
+   */
   dir: string;
   force: boolean;
+  /**
+   * `module` seulement : dossier où le module naît, demandé EXPLICITEMENT
+   * (`create module --dir`), relatif au cwd ou absolu. Un dossier de workspaces
+   * déclaré (`src/modules`) ou le dossier complet du module
+   * (`src/modules/<nom>`). Absent : le dossier constaté par défaut.
+   */
+  target?: string | undefined;
 }
 
 export interface IScaffoldResult {
@@ -3424,29 +3439,87 @@ function detectFrontendEngine(
   return null;
 }
 
+/**
+ * Les paquets que l'application ATTEINT : ses dépendances déclarées, plus les
+ * paquets de ses workspaces.
+ *
+ * Un workspace est lié dans `node_modules` par le gestionnaire : l'application
+ * l'importe par son nom sans le déclarer. Lire les seules dépendances faisait
+ * conclure, dans un monorepo comme le dépôt du framework (où `@nodefony/realtime`
+ * et `@nodefony/frontend` SONT des workspaces), qu'une brique manquait : `create
+ * module --controller realtime` était refusé, et `create front` ajoutait au
+ * `package.json` racine une dépendance vers un paquet qui y vit déjà.
+ *
+ * @param projectRoot - racine de l'application.
+ * @param writer - lecteur de la transaction (voit les fichiers en attente).
+ * @returns les noms de paquets atteignables.
+ */
 function readAppDependencyNames(
   projectRoot: string,
   writer: ScaffoldWriter,
 ): Set<string> {
-  return dependencyNames(
-    readPackageManifest(path.join(projectRoot, "package.json"), writer),
-    ["dependencies", "devDependencies"],
+  const manifest = readPackageManifest(
+    path.join(projectRoot, "package.json"),
+    writer,
   );
+  const names = dependencyNames(manifest, ["dependencies", "devDependencies"]);
+  const workspaces = manifest.data["workspaces"];
+  if (!Array.isArray(workspaces)) return names;
+  for (const entry of workspaces) {
+    if (typeof entry !== "string" || entry.startsWith("!")) continue;
+    // Normaliser AVANT de filtrer : un manifeste écrit sous Windows porte des `\`.
+    const pattern = entry.replaceAll("\\", "/");
+    const dirs = pattern.endsWith("/*")
+      ? (() => {
+          const parent = path.join(
+            projectRoot,
+            ...pattern.slice(0, -2).split("/"),
+          );
+          return writer.exists(parent)
+            ? writer
+                .listDir(parent)
+                .filter((e) => e.isDirectory)
+                .map((e) => path.join(parent, e.name))
+            : [];
+        })()
+      : [path.join(projectRoot, ...pattern.split("/"))];
+    for (const dir of dirs) {
+      const file = path.join(dir, "package.json");
+      if (!writer.exists(file)) continue;
+      const name = readPackageManifest(file, writer).data["name"];
+      if (typeof name === "string") names.add(name);
+    }
+  }
+  return names;
 }
 
 /**
- * Scaffold IN-PROJECT d'un module applicatif : un WORKSPACE npm sous
- * `modules/<nom>/` (package.json + build rolldown + config Zod + tests + docs),
- * déclaré dans les workspaces de l'app et dans le manifeste `modules`.
+ * Ce dépôt est-il un monorepo de paquets ÉTABLI (un dossier de paquets scopés
+ * déclaré en workspace — le dépôt du framework en tête) ?
  *
- * Ce scaffold pose la COQUILLE et rien d'autre : le controller et le frontend
- * éventuels sont rendus par les scaffolds `controller` et `front` EXISTANTS,
- * ciblés sur le module fraîchement créé. Aucun template n'est dupliqué — la
- * commande qui sait poser un controller reste la seule à savoir le faire.
+ * Un tel dépôt a sa racine écrite à la MAIN : son `AGENTS.md` décrit le dépôt,
+ * pas une application générée, et ses scripts appartiennent à sa propre chaîne
+ * (turbo, nx…). Aucun scaffold n'y réécrit l'un ni ne greffe d'étape à l'autre.
+ * La règle a UNE implémentation : elle était recopiée dans le scaffold de module
+ * et dans `refreshAgentsGuide`, et manquait à `create front`, qui réécrivait
+ * l'`AGENTS.md` du framework et chaînait son build racine.
  *
- * @throws hors projet, module déjà présent (sans `--force`), nom en collision,
- *   ou brique manquante dans l'app (realtime/frontend) — avec le geste exact.
+ * @param projectRoot - racine du projet.
+ * @param writer - lecteur de la transaction.
+ * @returns `true` pour un monorepo de paquets.
  */
+function isPackagesRepository(
+  projectRoot: string,
+  writer: ScaffoldWriter,
+): boolean {
+  return (
+    resolveModuleLayout(
+      readRootManifest(projectRoot, writer),
+      path.basename(projectRoot),
+    ).kind === "packages"
+  );
+}
+
 /**
  * Régénère le BLOC encadré de l'`AGENTS.md` de l'application depuis son état réel.
  *
@@ -3488,6 +3561,9 @@ function refreshProjectAgents(
   written: string[],
   writer: ScaffoldWriter,
 ): void {
+  // La garde vit ICI, pas chez les appelants : chacun l'aurait recopiée, et
+  // `create front` l'avait oubliée.
+  if (isPackagesRepository(projectRoot, writer)) return;
   const appName =
     readRootManifest(projectRoot, writer).name ?? path.basename(projectRoot);
   const appDeps = readAppDependencyNames(projectRoot, writer);
@@ -3708,13 +3784,9 @@ export function refreshAgentsGuide(
 ): IAgentsGuideRefresh {
   const file = "AGENTS.md";
   const writer = new ScaffoldWriter();
-  const manifest = readRootManifest(projectRoot, writer);
-  // Même garde que le scaffold de module : dans un monorepo de paquets, la
-  // racine décrit le dépôt, écrite à la main — le gabarit d'app la détruirait.
-  if (
-    resolveModuleLayout(manifest, path.basename(projectRoot)).kind ===
-    "packages"
-  ) {
+  // Dans un monorepo de paquets, la racine décrit le dépôt, écrite à la main —
+  // le gabarit d'app la détruirait. Dit `skipped` plutôt que `unchanged`.
+  if (isPackagesRepository(projectRoot, writer)) {
     return { status: "skipped", file };
   }
   const agentsPath = path.join(projectRoot, file);
@@ -4148,6 +4220,23 @@ function demoDescription(appName: string): string {
   return `Démo de ${appName} — ce que Nodefony sait faire, dans du code qui tourne`;
 }
 
+/**
+ * Scaffold IN-PROJECT d'un module : un WORKSPACE npm (package.json + build
+ * rolldown + config Zod + tests + docs), déclaré dans le manifeste `modules`.
+ *
+ * Le dossier se CONSTATE dans les workspaces (`modules/<nom>/` pour une
+ * application, le dossier de paquets scopés pour un monorepo) ; `--dir` choisit
+ * parmi les dossiers déclarés ({@link IScaffoldRequest.target}).
+ *
+ * Ce scaffold pose la COQUILLE et rien d'autre : le controller et le frontend
+ * éventuels sont rendus par les scaffolds `controller` et `front` EXISTANTS,
+ * ciblés sur le module fraîchement créé. Aucun template n'est dupliqué — la
+ * commande qui sait poser un controller reste la seule à savoir le faire.
+ *
+ * @throws hors projet, dossier non déclaré, module déjà présent (sans
+ *   `--force`), nom en collision, ou brique manquante dans l'app
+ *   (realtime/frontend) — avec le geste exact.
+ */
 function runModuleScaffold(
   request: IScaffoldRequest,
   answers: TScaffoldAnswers,
@@ -4176,7 +4265,24 @@ function runModuleScaffold(
   // dossier de paquets scopés (le dépôt du framework en tête) y fait naître un
   // paquet PUBLIABLE. Sans ça, l'auteur du framework écrivait à la main le
   // squelette que sa propre commande produit — et il dérivait en silence.
-  const layout = resolveModuleLayout(appManifest, path.basename(projectRoot));
+  const repoLayout = resolveModuleLayout(
+    appManifest,
+    path.basename(projectRoot),
+  );
+  // `--dir` choisit PARMI les dossiers de workspaces déclarés — un dépôt qui en
+  // déclare plusieurs (le framework : paquets publiés ET modules applicatifs)
+  // ne pouvait sinon créer que dans le premier, et `--dir` était lu sans effet.
+  const layout =
+    request.target === undefined
+      ? repoLayout
+      : selectModuleDir(
+          repoLayout,
+          path
+            .relative(projectRoot, path.resolve(request.target))
+            .split(path.sep)
+            .join("/"),
+          name,
+        );
   const dest = path.join(projectRoot, ...layout.createDir.split("/"), name);
   if (
     writer.exists(dest) &&
@@ -4380,20 +4486,11 @@ function runModuleScaffold(
   // remplacé, tout le reste de la page appartient à l'utilisateur.
   // Une app née avant ce mécanisme y gagne son AGENTS.md au premier module.
   //
-  // ⚠️ JAMAIS en layout `packages` : dans un monorepo établi, l'AGENTS.md de la
-  // racine est écrit à la MAIN — il décrit le dépôt, pas une app générée. Le
-  // réécrire depuis le gabarit d'app détruirait ce travail, et le scaffold n'a
-  // aucun moyen de le distinguer d'un fichier qu'il aurait lui-même produit.
-  if (!data.publishable) {
-    refreshProjectAgents(
-      eta,
-      packageRoot,
-      projectRoot,
-      version,
-      written,
-      writer,
-    );
-  }
+  // ⚠️ Jamais dans un monorepo de paquets : sa racine est écrite à la main.
+  // La garde vit DANS `refreshProjectAgents` (`isPackagesRepository`), jugée
+  // sur le DÉPÔT et non sur le dossier visé — un module privé posé par
+  // `--dir src/modules` dans le framework reste dans ce dépôt.
+  refreshProjectAgents(eta, packageRoot, projectRoot, version, written, writer);
   return { dest, files: written.sort(), linked: [], notes };
 }
 
@@ -8133,11 +8230,16 @@ function runFrontScaffold(
       written.push(path.relative(target.dir, configPath));
     }
   }
-  const buildWired = appendScriptStep(
-    appManifest.data["scripts"],
-    "build",
-    "nodefony frontend:build",
-  );
+  // Un monorepo établi a sa propre chaîne de construction (turbo, nx…) : ses
+  // scripts racine ne sont pas à nous, on n'y greffe rien — on le DIT.
+  const packagesRepository = isPackagesRepository(projectRoot, writer);
+  const buildWired =
+    !packagesRepository &&
+    appendScriptStep(
+      appManifest.data["scripts"],
+      "build",
+      "nodefony frontend:build",
+    );
   const scripts = manifest.data["scripts"];
   // Même geste pour le contrôle des composants : une cible née sans front n'a
   // qu'un `tsgo` dans son `typecheck`, aveugle aux `.vue`/`.svelte`/gabarits.
@@ -8219,6 +8321,11 @@ function runFrontScaffold(
       : []),
     ...(wireNote ? [wireNote] : []),
     ...(frontendWireNote ? [frontendWireNote] : []),
+    ...(packagesRepository
+      ? [
+          "dépôt de paquets : script « build » racine NON modifié (sa chaîne lui appartient) — le front se bâtit par `nodefony frontend:build`",
+        ]
+      : []),
     ...(tsWire.note ? [tsWire.note] : []),
     ...(front.componentTypecheck !== null &&
     !(isPlainObject(scripts) && typeof scripts["typecheck"] === "string")

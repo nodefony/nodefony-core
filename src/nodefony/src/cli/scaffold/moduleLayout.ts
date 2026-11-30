@@ -114,3 +114,65 @@ export function resolveModuleLayout(
     workspaceDeclared: workspaces.includes("modules/*"),
   };
 }
+
+/**
+ * Applique le dossier DEMANDÉ (`create module --dir`) au layout constaté.
+ *
+ * Le layout par défaut prend le premier dossier de paquets scopés ; un dépôt
+ * qui en déclare plusieurs (le framework : `src/packages/@nodefony/*` ET
+ * `src/modules/*`) doit pouvoir viser l'autre. Le dossier demandé n'est
+ * accepté que s'il est un dossier de workspaces DÉCLARÉ : le Kernel importe un
+ * module par son NOM, donc un module posé hors workspace ne se chargerait pas.
+ *
+ * Deux formes, comme `create app --dir` : le dossier de workspaces
+ * (`src/modules`) ou le dossier complet du module (`src/modules/<nom>`).
+ *
+ * - dossier scopé (`<prefixe>/@<scope>`) → paquet PUBLIABLE, sous ce scope ;
+ * - dossier non scopé (`src/modules`, `modules`) → module PRIVÉ, sous le scope
+ *   du dépôt — c'est ce que sont les modules applicatifs du framework.
+ *
+ * Fonction PURE, comme {@link resolveModuleLayout}.
+ *
+ * @param layout - layout constaté par {@link resolveModuleLayout}.
+ * @param requested - dossier demandé, RELATIF à la racine du projet, en `/` ;
+ *   `""` (la racine elle-même) = aucun choix, le layout reste celui constaté.
+ * @param name - nom (kebab) du module à créer.
+ * @returns le layout à appliquer.
+ * @throws Error si le dossier n'est pas un dossier de workspaces déclaré — le
+ *   message nomme ceux qui le sont.
+ */
+export function selectModuleDir(
+  layout: IModuleLayout,
+  requested: string,
+  name: string,
+): IModuleLayout {
+  // Normaliser AVANT de comparer : un chemin tapé sous Windows porte des `\`.
+  const rel = requested.replaceAll("\\", "/").replace(/\/+$/u, "");
+  if (rel === "" || rel === ".") return layout;
+  const slash = rel.lastIndexOf("/");
+  const dir = layout.targetDirs.includes(rel)
+    ? rel
+    : slash > 0 &&
+        rel.slice(slash + 1) === name &&
+        layout.targetDirs.includes(rel.slice(0, slash))
+      ? rel.slice(0, slash)
+      : null;
+  if (dir === null) {
+    throw new Error(
+      `--dir ${requested} : ce n'est pas un dossier de modules déclaré dans les ` +
+        `workspaces du package.json (le Kernel importe un module par son nom). ` +
+        `Dossiers possibles : ${layout.targetDirs.join(", ")}`,
+    );
+  }
+  if (dir === layout.createDir) return layout;
+  const scoped = SCOPED_WORKSPACE_RE.exec(`${dir}/*`);
+  return {
+    kind: scoped ? "packages" : "modules",
+    createDir: dir,
+    scope: scoped?.[2] ?? layout.scope,
+    targetDirs: layout.targetDirs,
+    // `dir` vient de `targetDirs`, donc d'une entrée `<dir>/*` des workspaces —
+    // sauf le `modules` qu'une app SANS workspaces y reçoit d'office.
+    workspaceDeclared: dir !== "modules" || layout.workspaceDeclared,
+  };
+}

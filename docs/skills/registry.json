@@ -3854,8 +3854,8 @@
       ],
       "description": "Scaffold d'un package @nodefony/* du REPO FRAMEWORK (src/packages/) — package.json, tsconfig, rolldown, structure nodefony/{interfaces,service,command,src,config}/, index.ts (Module + @services + exports), CLAUDE.md, MEMORY.md, README.md, peerDeps, manifeste `modules`. Dans une APPLICATION, le scaffold d'un module est une commande — `nodefony create module <nom>` — et ce skill s'y délègue au lieu de la réimplémenter (une seule source de templates). À charger AVANT d'écrire le moindre fichier d'un module neuf : recomposer le squelette à la main produit un module non conforme (types, exports, config, docs) que rien ne signale. Déclencheurs : \"crée un module\", \"scaffold module\", \"nouveau module nodefony\", \"génère un module\", \"create module\", \"bootstrap module\", \"module @nodefony/...\", \"j'ai besoin d'un nouveau paquet\", \"ajouter un module au framework\", \"structure d'un module neuf\".",
       "cost": {
-        "bodyLines": 291,
-        "approxTokens": 4497
+        "bodyLines": 297,
+        "approxTokens": 4624
       },
       "requires": [],
       "resources": {
@@ -3930,7 +3930,7 @@
           {
             "key": "corps < 500 lignes",
             "ok": true,
-            "detail": "291",
+            "detail": "297",
             "advisory": true
           }
         ]

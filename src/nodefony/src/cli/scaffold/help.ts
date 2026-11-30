@@ -465,9 +465,31 @@ const INSTALLS: ReadonlySet<TScaffoldType> = new Set([
   "entity",
 ]);
 
+/**
+ * `--dir` selon le type — le même drapeau ne désigne pas la même chose.
+ *
+ * Une application naît DANS le dossier ; un module naît dans un dossier de
+ * workspaces ; les autres scaffolds écrivent dans un projet EXISTANT, et le
+ * dossier ne sert qu'à le retrouver (on remonte au `nodefony.config.ts`). Un
+ * texte commun disait « dossier cible » pour les trois : faux pour deux.
+ *
+ * @param type - le type de scaffold, ou `undefined` pour le catalogue.
+ * @returns l'entrée d'aide de `--dir`.
+ */
+function dirOption(type: TScaffoldType | undefined): IUsageEntry {
+  const text =
+    type === "app"
+      ? "dossier cible (défaut : ./<nom>)"
+      : type === "module"
+        ? "dossier de workspaces où le créer (défaut : le 1er déclaré)"
+        : type === undefined
+          ? "app : dossier cible ; autres : un dossier du projet visé"
+          : "un dossier du projet visé (défaut : le dossier courant)";
+  return { term: "--dir <chemin>", text };
+}
+
 /** Les options COMMUNES à tous les types — celles que la spec ne porte pas. */
 const SHARED_OPTIONS: readonly IUsageEntry[] = [
-  { term: "--dir <chemin>", text: "dossier cible (défaut : ./<nom>)" },
   { term: "-f, --force", text: "accepte un dossier cible non vide" },
   {
     term: "-y, --yes",
@@ -520,6 +542,7 @@ export function usagePageFor(type: TScaffoldType): IUsagePage {
       ...(INSTALLS.has(type) ? [INSTALL_OPTION] : []),
       ...(type === "entity" ? [MIGRATE_OPTION] : []),
       ...(type === "app" ? APP_OPTIONS : []),
+      dirOption(type),
       ...SHARED_OPTIONS,
     ],
     examples: doc.examples,
@@ -572,7 +595,7 @@ export function usageCatalog(): IUsagePage {
           "machine, contexte du projet compris.",
       },
     ],
-    options: SHARED_OPTIONS,
+    options: [dirOption(undefined), ...SHARED_OPTIONS],
     examples: [
       {
         term: "nodefony create app mon-app",

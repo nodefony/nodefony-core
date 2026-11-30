@@ -4678,6 +4678,24 @@ describe("nodefony create — scaffold 3 fronts (spec + moteur + CLI)", () => {
   });
 
   describe("moteur — choix frontend", () => {
+    /**
+     * Motif : le lint du dépôt du framework (plugin React) refusait la page
+     * générée — `key={i}` dans `Rich`. Une application générée ne le voyait
+     * pas (sa grille n'a pas le plugin React), si bien que le défaut ne
+     * mordait que le jour où le framework se servait de son propre générateur.
+     * Pas de directive pour le taire : chez l'application, elle serait morte.
+     */
+    it("react : la page rendue ne prend jamais l'index d'un tableau pour clé", () => {
+      const dest = path.join(tmp, "rkey");
+      scaffold(dest, { name: "rkey", preset: "minimal", frontend: "react" });
+      const app = readFileSync(
+        path.join(dest, "frontend", "src", "App.tsx"),
+        "utf8",
+      );
+      assert.notMatch(app, /key=\{(i|index|idx)\}/u);
+      assert.notInclude(app, "no-array-index-key");
+    });
+
     it("react : entry tsx + AppController + registerEntry + deps + jsx", () => {
       const dest = path.join(tmp, "rapp");
       scaffold(dest, { name: "rapp", preset: "minimal", frontend: "react" });
@@ -7810,6 +7828,168 @@ describe("nodefony create — scaffold 3 fronts (spec + moteur + CLI)", () => {
         assert.include(config, 'use("@acme/blog", {})');
         assert.include(config, "src/packages/@acme/");
         assert.notInclude(config, "(modules/) — créé par");
+      });
+
+      /**
+       * Motif : le dépôt du framework déclare DEUX dossiers de modules — les
+       * paquets publiés (`src/packages/@nodefony/*`) et les modules applicatifs
+       * (`src/modules/*`, `mediasoup`). La commande ne savait créer que dans le
+       * premier, et `--dir src/modules` était lu SANS EFFET : le module partait
+       * dans `src/packages/` sans un mot, alors que l'aide promettait « dossier
+       * cible ». L'auteur écrivait donc à la main ce que la commande produit.
+       */
+      describe("--dir choisit le dossier de workspaces (target)", () => {
+        const modIn = (dest: string, target: string) =>
+          runScaffold(
+            {
+              type: "module",
+              answers: { name: "blog", controller: "none" },
+              dir: dest,
+              force: false,
+              target,
+            },
+            version,
+          );
+
+        it("--dir src/modules : naît PRIVÉ dans src/modules, sous le scope du dépôt", () => {
+          const dest = mono("mono");
+          const r = modIn(dest, path.join(dest, "src", "modules"));
+          assert.equal(r.dest, path.join(dest, "src", "modules", "blog"));
+          const pkg = readJson(path.join(r.dest, "package.json"));
+          assert.equal(pkg["name"] as unknown as string, "@acme/blog");
+          assert.equal(pkg["private"] as unknown as boolean, true);
+          assert.isFalse(
+            existsSync(path.join(dest, "src", "packages", "@acme", "blog")),
+            "rien ne doit naître dans le dossier par défaut",
+          );
+          assert.include(
+            readFileSync(path.join(dest, "nodefony.config.ts"), "utf8"),
+            'use("@acme/blog", {})',
+          );
+        });
+
+        it("module privé DANS un dépôt de paquets : l'AGENTS.md écrit à la main reste intact", () => {
+          const dest = mono("mono");
+          modIn(dest, path.join(dest, "src", "modules"));
+          assert.equal(
+            readFileSync(path.join(dest, "AGENTS.md"), "utf8"),
+            "# le mien\n",
+          );
+        });
+
+        /**
+         * Motif : dans le dépôt du framework, `@nodefony/realtime` et
+         * `@nodefony/frontend` sont des WORKSPACES, pas des dépendances de la
+         * racine. La commande ne lisait que les dépendances : `--controller
+         * realtime` était refusé (« absent de l'app »), et `create front`
+         * AJOUTAIT au package.json racine une dépendance vers un paquet qui y
+         * vit déjà — plus une seconde entrée au manifeste `modules`.
+         */
+        it("brique fournie par un WORKSPACE : atteignable, la racine n'est pas touchée", () => {
+          const dest = mono("mono");
+          const manifestPath = path.join(dest, "package.json");
+          const manifest = JSON.parse(readFileSync(manifestPath, "utf8")) as {
+            dependencies?: Record<string, string>;
+            devDependencies?: Record<string, string>;
+          };
+          for (const block of [
+            manifest.dependencies,
+            manifest.devDependencies,
+          ]) {
+            if (block) {
+              delete block["@nodefony/realtime"];
+              delete block["@nodefony/frontend"];
+            }
+          }
+          writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
+          for (const [dir, name] of [
+            ["realtime", "@nodefony/realtime"],
+            ["frontend", "@nodefony/frontend"],
+          ] as const) {
+            const ws = path.join(dest, "src", "modules", dir);
+            mkdirSync(ws, { recursive: true });
+            writeFileSync(
+              path.join(ws, "package.json"),
+              `${JSON.stringify({ name }, null, 2)}\n`,
+            );
+          }
+          const before = readFileSync(manifestPath, "utf8");
+          const configBefore = readFileSync(
+            path.join(dest, "nodefony.config.ts"),
+            "utf8",
+          );
+          const r = runScaffold(
+            {
+              type: "module",
+              answers: {
+                name: "blog",
+                controller: "realtime",
+                frontend: "react",
+              },
+              dir: dest,
+              force: false,
+              target: path.join(dest, "src", "modules"),
+            },
+            version,
+          );
+          assert.equal(r.dest, path.join(dest, "src", "modules", "blog"));
+          const after = JSON.parse(readFileSync(manifestPath, "utf8")) as {
+            dependencies?: Record<string, string>;
+          };
+          assert.notProperty(
+            after.dependencies ?? {},
+            "@nodefony/frontend",
+            "le paquet vit dans un workspace : la racine n'a pas à le déclarer",
+          );
+          assert.equal(
+            (before.match(/"@nodefony\/realtime"/gu) ?? []).length,
+            (
+              readFileSync(manifestPath, "utf8").match(
+                /"@nodefony\/realtime"/gu,
+              ) ?? []
+            ).length,
+          );
+          // Le manifeste ne reçoit QUE le module neuf — aucune seconde entrée
+          // `@nodefony/frontend`.
+          const configAfter = readFileSync(
+            path.join(dest, "nodefony.config.ts"),
+            "utf8",
+          );
+          assert.equal(
+            (configAfter.match(/"@nodefony\/frontend"/gu) ?? []).length,
+            (configBefore.match(/"@nodefony\/frontend"/gu) ?? []).length,
+          );
+          // Racine d'un monorepo ÉTABLI : ni l'AGENTS.md écrit à la main, ni la
+          // chaîne de build (turbo) ne sont réécrits par le front du module.
+          assert.equal(
+            readFileSync(path.join(dest, "AGENTS.md"), "utf8"),
+            "# le mien\n",
+          );
+          const scripts = (
+            JSON.parse(readFileSync(manifestPath, "utf8")) as {
+              scripts: Record<string, string>;
+            }
+          ).scripts;
+          assert.equal(scripts["build"], "turbo run build");
+          assert.isTrue(
+            (r.notes ?? []).some((n) => n.includes("NON modifié")),
+            "le scaffold DIT qu'il n'a pas touché au build racine",
+          );
+        });
+
+        it("dossier non déclaré : refusé AVANT tout fichier, dossiers possibles nommés", () => {
+          const dest = mono("mono");
+          assert.throws(
+            () => modIn(dest, path.join(dest, "src", "ailleurs")),
+            /src\/packages\/@acme, src\/modules/u,
+          );
+          assert.isFalse(
+            existsSync(path.join(dest, "src", "ailleurs", "blog")),
+          );
+          assert.isFalse(
+            existsSync(path.join(dest, "src", "packages", "@acme", "blog")),
+          );
+        });
       });
     });
 

@@ -25,10 +25,11 @@ dans `CLAUDE.md` racine et observées sur les modules existants (`@nodefony/http
 Le scaffold d'un module d'**application** vit maintenant dans le **CLI**. Ce skill ne le
 réimplémente PAS : deux scaffolders qui divergent, c'est le bug que ce projet a déjà payé.
 
-| Cible                                                           | Qui scaffolde                                                              |
-| --------------------------------------------------------------- | -------------------------------------------------------------------------- |
-| Module d'une **APP** (`modules/<nom>/` d'un projet utilisateur) | **`nodefony create module <nom>`** — le CLI. Ce skill DÉLÈGUE.             |
-| Package **`@nodefony/*` du repo framework** (`src/packages/`)   | Ce skill (templates de `references/templates.md`) — le CLI ne le fait pas. |
+| Cible                                                            | Qui scaffolde                                                        |
+| ---------------------------------------------------------------- | -------------------------------------------------------------------- |
+| Module d'une **APP** (`modules/<nom>/` d'un projet utilisateur)  | **`nodefony create module <nom>`** — le CLI. Ce skill DÉLÈGUE.       |
+| Paquet **publié** du repo framework (`src/packages/@nodefony/`)  | **`nodefony create module <nom>`** — dossier constaté (1ᵉʳ scopé).   |
+| Module **privé** du repo framework (`src/modules/`, `mediasoup`) | **`nodefony create module <nom> --dir src/modules`** — le CLI aussi. |
 
 **Cas APP → lancer la commande, ne rien recopier à la main :**
 
@@ -47,9 +48,14 @@ Ce que l'IA apporte **en plus** de la commande (c'est ça, la valeur du skill) :
 options, des `CLAUDE.md`/`MEMORY.md` sur-mesure (pas un gabarit figé), la vérification
 post-build, et l'explication du POURQUOI. Jamais la mécanique.
 
-> **Pourquoi le repo framework n'est pas couvert par le CLI** : son layout (`src/packages/@nodefony/*`,
-> `src/modules/*`, chaîne de build turbo, types consommés en SOURCE) n'est pas celui d'une app générée
-> (`modules/*`). Le CLI cible les apps ; le repo reste servi par les templates de ce skill.
+> **Le repo framework EST couvert par le CLI** : le dossier se constate dans les `workspaces`
+> (`moduleLayout.ts#resolveModuleLayout`), `--dir` choisit parmi les dossiers déclarés
+> (`moduleLayout.ts#selectModuleDir`), et une brique fournie par un workspace compte comme
+> atteignable (`engine.ts#readAppDependencyNames`). **Toujours `--dry-run` d'abord** : il montre le
+> dossier visé et le `nodefony.config.ts` réécrit. Les templates de `references/templates.md` ne
+> servent plus qu'à LIRE les conventions — recomposer un module à la main fait dériver le squelette
+> (vécu : `z.object` et un `try`/`catch` recopiés, quand le dépôt exige `z.strictObject` et
+> `parseModuleConfig`).
 
 ## Quand l'utiliser
 

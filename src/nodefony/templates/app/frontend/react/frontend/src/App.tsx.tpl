@@ -116,11 +116,16 @@ function DebugBarButton() {
 
 /** Un texte de l'accueil : ses fragments de code rendus dans `<code>`. */
 function Rich({ text }: { text: readonly IHomeText[] }) {
+  let offset = 0;
   return (
     <>
-      {text.map((part, i) =>
-        part.code ? <code key={i}>{part.text}</code> : part.text,
-      )}
+      {text.map((part) => {
+        // Clé = POSITION du fragment dans le texte : unique, et tirée de la
+        // donnée — l'index du tableau ne dit rien de ce qu'il désigne.
+        const at = offset;
+        offset += part.text.length;
+        return part.code ? <code key={at}>{part.text}</code> : part.text;
+      })}
     </>
   );
 }
