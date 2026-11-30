@@ -1,7 +1,7 @@
 ---
 name: nodefony-add-realtime-presence
 metadata:
-  version: 1.2.0
+  version: 1.2.1
 description: >
   Affiche qui est là sur un canal temps réel Nodefony — qui est en ligne dans un salon, combien de
   spectateurs, dans combien d'onglets — par l'option de présence que le framework tient lui-même,
@@ -93,10 +93,24 @@ Avec une **famille de salons privés** et une **grâce** — la forme du chat de
     anonymous: true,
     presence: { grace: PRESENCE_GRACE_MS },
   })
-  room(): () => void {
-    return () => {};
+  room(channel: string): IRealtimeChannelProvider {
+    // Le service, jamais `this` : le canal survit à la connexion qui l'ouvre.
+    const chat = this.chat;
+    const roomId = roomIdOf(channel);
+    return {
+      snapshot: async (): Promise<RoomFrame | undefined> =>
+        roomId === null
+          ? undefined
+          : {
+              kind: "history",
+              messages: await chat.recent(roomId, ROOM_HISTORY_SIZE),
+            },
+    };
   }
 ```
+
+Le même canal remet à chaque arrivant ses derniers messages (`snapshot`, skill
+`nodefony-add-realtime-channel`) — la présence et l'historique arrivent ensemble, après l'accusé.
 
 La présence suit l'**admission** : seul un abonné admis par `allow` figure dans la liste. Elle ne
 remplace donc jamais la politique — un canal à présence sans politique montre ses présents à tout
