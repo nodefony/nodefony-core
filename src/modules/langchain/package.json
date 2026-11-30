@@ -1,0 +1,37 @@
+{
+  "name": "@nodefony/langchain",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Agent LangChain hébergé par Nodefony : il se sert des outils MCP de l'application",
+  "main": "dist/index.js",
+  "//types": "La SOURCE, pas un .d.ts généré : ce module est privé, il ne part jamais sur npm. Pointer index.ts rend son type de config lisible sans build préalable — sinon le premier `npm run typecheck` d'une app fraîche échoue sur des types pas encore produits.",
+  "types": "./index.ts",
+  "scripts": {
+    "build": "rolldown -c rolldown.config.ts",
+    "clean": "node --eval \"require('node:fs').rmSync('dist',{recursive:true,force:true})\"",
+    "typecheck": "tsgo --noEmit",
+    "test": "vitest run"
+  },
+  "nodefony": {
+    "configSchema": "./dist/nodefony/config/configSchema.js"
+  },
+  "peerDependencies": {
+    "nodefony": "^10.0.3",
+    "@nodefony/framework": "^10.0.3",
+    "@nodefony/realtime": "^10.0.3",
+    "@nodefony/frontend": "^10.0.3",
+    "@nodefony/http": "^10.0.3"
+  },
+  "dependencies": {
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "vite": "^8.4.0",
+    "@vitejs/plugin-react": "^6.3.0",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0"
+  }
+}

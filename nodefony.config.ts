@@ -67,6 +67,7 @@ export type { IDocumentationConfigInput } from "@nodefony/documentation";
 export type { IStudioConfigInput } from "@nodefony/studio";
 export type { IDevkitConfigInput } from "@nodefony/devkit";
 export type { IAiConfigInput } from "@nodefony/ai";
+export type { ILangchainConfigInput } from "@nodefony/langchain";
 
 /** Type du catalogue d'env → `ctx.env` typé + auto-complété dans la fonction de config. */
 type Env = typeof env;
@@ -255,5 +256,8 @@ export default defineConfig<Env>((ctx) => ({
      * divulgation. Un module non chargé n'est même pas importé : coût nul.
      */
     use("@nodefony/devkit", devkitConfig(ctx), { policy: "dev" }),
+
+    // Module local du projet (src/modules/) — créé par `nodefony create module`.
+    use("@nodefony/langchain", {}),
   ],
 }));
