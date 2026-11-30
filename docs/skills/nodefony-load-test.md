@@ -5,7 +5,7 @@ lang: fr
 audience: [developer]
 topic: skills
 status: stable
-updated: 2026-11-28
+updated: 2026-11-30
 generated: .claude/skills/nodefony-skill/scripts/skills-doc.mjs
 source: ".claude/skills/nodefony-load-test/SKILL.md"
 ---
@@ -33,7 +33,7 @@ source: ".claude/skills/nodefony-load-test/SKILL.md"
 | Description | 1023 / 1024 caractères |
 | Déclencheurs | 16 |
 | Ressources `references/` | 5 page(s) |
-| Scripts | 83 |
+| Scripts | 85 |
 | Conformité | ✅ conforme au standard |
 
 ## Ce qu'il fait
@@ -42,7 +42,7 @@ Charge, stress et DIMENSIONNEMENT HTTP/WebSocket de Nodefony : suites Vitest ver
 
 ## Prérequis
 
-Ce que le décor doit fournir pour que ses scripts disent quelque chose : **serveur UP** · **redis** · **dist à jour (npm run build)** · **docker** · **base de données**.
+Ce que le décor doit fournir pour que ses scripts disent quelque chose : **serveur UP** · **redis** · **dist à jour (npm run build)** · **docker** · **base de données** · **dist à jour (npm run build) ; l'environnement (NODE_ENV** · **NF_*) vient de l'appelant**.
 
 ## Skills voisins
 
@@ -80,7 +80,7 @@ Détail déporté hors du corps — chargé seulement quand la tâche l'exige (d
 | Fichier | Ce qu'il couvre | Lignes |
 | --- | --- | --: |
 | `references/ab-perf-mono-prod.md` | Niveau 3 — A/B perf mono prod : détails | 148 |
-| `references/catalogue.md` | Catalogue des scripts — ce que chacun prouve | 429 |
+| `references/catalogue.md` | Catalogue des scripts — ce que chacun prouve | 431 |
 | `references/profil-compare.md` | Profil comparé — le coût d'une requête face à un témoin équitable | 88 |
 | `references/protocoles-bancs-charge.md` | Protocoles détaillés des bancs de charge les plus utilisés | 245 |
 | `references/reperes-empiriques.md` | Repères empiriques — pour situer un résultat | 30 |
@@ -120,6 +120,8 @@ script, donc toujours à jour après régénération.
 | `scripts/debug-runtime-e2e.mjs` | Banc e2e TERRAIN — debug runtime par-module à chaud — sans navigateur. | — | — |
 | `scripts/decor-probe.mjs` | Garde de DÉCOR d'un banc de débit Nodefony — préchargée (`node --import`) dans le serveur mesuré. À la PREMIÈRE requête, elle refuse (code 3) si un hook du chemin de requête a un écouteur : un seul suffit à faire passer chaque requête par `fireAsync` (une Promise, une microtâche), coût qu'une application sans ce hook ne paie pas — et que le banc imputerait au framework. Vécu deux fois sur #508, les deux fois posé par le module test (`onRequestScope`, puis `beforeResolve`) ; la seconde n'a été vue qu'au chronométrage in situ, parce que rien ne la cherchait. | — | — |
 | `scripts/dev-restart-cycle.mjs` | dev-restart-cycle.mjs — simule un développeur sous le DevSupervisor : modifie un fichier backend, chronomètre jusqu'à la remise en écoute, N cycles, médiane. Le fichier est RESTAURÉ à la fin. Prérequis : serveur de dev lancé par start.sh (journal /tmp/nodefony-server.log). Usage : node dev-restart-cycle.mjs <fichier-backend> [cycles=5] NF_DEV_CYCLE_FRONT=default,vue,angular → chronomètre AUSSI le retour du FRONT : l'instant où le relais `/_vite/<famille>/@vite/client` du serveur RELANCÉ rend 200 pour chaque famille. […] | — | `NF_DEV_CYCLE_FRONT` `NF_DEV_CYCLE_HTTPS_PORT` `NF_DEV_CYCLE_PORT` |
+| `scripts/footprint-bench.mjs` | Banc — EMPREINTE d'un process Nodefony qui ne sort pas (démon, serveur) ou coût d'IMPORT paquet par paquet : RSS et tas après GC, pic RSS, CPU, durée jusqu'au dernier module chargé, nombre de modules par paquet. N runs, médiane. | `--app` `--bare` `--input-type` `--label` `--ready` `--runs` | — |
+| `scripts/footprint-hook.mjs` | Crochet de banc (`footprint-bench.mjs`) — chargé par `--import=<ce fichier>`. Compte chaque module chargé PAR PAQUET (ESM et CJS, crochets synchrones de `node:module`), attend que le chargement se taise, force deux collectes, écrit la mesure dans `NF_FOOTPRINT_OUT`, puis sort. | — | `NF_FOOTPRINT_OUT` `NF_FOOTPRINT_QUIET_S` |
 | `scripts/graceful-shutdown-e2e.mjs` | Banc e2e du GRACEFUL SHUTDOWN (@nodefony/http, trous 1+3 revue 0.7) — sans navigateur. | `--detach` `--wait` | `H2C_URL` `HTTP_SLOW_URL` `PORT` `WS_URL` |
 | `scripts/grpc-stream-throughput.mjs` | Débit d'un flux serveur gRPC comparé à la socket binaire (#695, critère 22 ; ADR-0026 D4 « plancher par message de l'adaptateur »). | `--runs` `--sizes` `--out` `--profile` `--profile-seconds` `--serve-raw` | — |
 | `scripts/grpc-unary-overhead.mjs` | Surcoût du pipeline Nodefony par appel gRPC UNAIRE, et débit de ses refus (#695, critères 8 et 27 ; ADR-0026 D4 et D5). | `--runs` `--sizes` `--calls` `--seconds` `--workers` `--concurrency` `--out` `--profile` `--camp` `--profile-seconds` `--serve-raw` `--load` | — |
@@ -199,6 +201,7 @@ node .claude/skills/nodefony-load-test/scripts/console-boot-bench.mjs 7 tmp/benc
 Usage : node cut-analyze.mjs <dossier> <témoin> <coupe…> [--partial] [--json <fichier>]
 node .claude/skills/nodefony-load-test/scripts/debug-runtime-e2e.mjs
 Usage : node dev-restart-cycle.mjs <fichier-backend> [cycles=5]
+node .claude/skills/nodefony-load-test/scripts/footprint-bench.mjs --app <dir> --runs 5 --label worker -- worker:probe
 node .claude/skills/nodefony-load-test/scripts/graceful-shutdown-e2e.mjs
 node .claude/skills/nodefony-load-test/scripts/grpc-stream-throughput.mjs
 node .claude/skills/nodefony-load-test/scripts/grpc-unary-overhead.mjs
@@ -242,7 +245,7 @@ node .claude/skills/load-test/scripts/ws-messages.mjs
 node .claude/skills/nodefony-load-test/scripts/ws-tls-batching.mjs
 ```
 
-**Toutes les variables lues par ce skill** : `BAD` · `BARE` · `BATCH` · `BENCH_BODY` · `BENCH_CONN` · `BENCH_DUR` · `BENCH_EXPECT_STATUS` · `BENCH_HEADER` · `BENCH_INDEX_TARGET` · `BENCH_LOGIN` · `BENCH_METHOD` · `BENCH_PATH` · `BENCH_PROTO` · `BENCH_ROLE` · `BENCH_STREAMS` · `BENCH_THERM_TARGET` · `BENCH_THREADS` · `BENCH_URL` · `BENCH_WARMUP` · `BODY` · `BURST` · `BURSTS` · `CALLS` · `CAP` · `CHANNEL` · `CLIENTS` · `CONC` · `DUR` · `DURATION` · `E2E_ROLE` · `ERR_RUPTURE` · `H2C_URL` · `HEAP_URL` · `HOLD_MS` · `HOST` · `HTTP_PATH` · `HTTP_PATHS` · `HTTP_RPS` · `HTTP_SLOW_URL` · `HTTP_STEP` · `HTTP_URL` · `JSON_OUT` · `LINES` · `METHOD` · `MODE` · `MSG_HZ` · `NF_ADMIN_PASSWORD` · `NF_ADMIN_USER` · `NF_BENCH_ADMIN_PASSWORD` · `NF_BENCH_ADMIN_USER` · `NF_BENCH_CUT` · `NF_BENCH_HEAP_FILE` · `NF_BENCH_OUT` · `NF_BENCH_PASSWORD` · `NF_BENCH_USER` · `NF_BISECT_WT` · `NF_DATABASE_URL` · `NF_DEV_CYCLE_FRONT` · `NF_DEV_CYCLE_HTTPS_PORT` · `NF_DEV_CYCLE_PORT` · `NF_HOST` · `NF_NATIVE_SAMPLE` · `NF_NATIVE_TOP` · `NF_PARITY_CAMPS` · `NF_PG_URL` · `NF_PORT` · `NF_PORT_HTTP` · `NF_PORT_HTTPS` · `NF_PROFILE_APP_ROOT` · `NF_PROFILE_DIR` · `NF_PROMISE_COUNTER_PORT` · `NF_SPAN_DIR` · `NF_SPAN_PROBE_OUT` · `NF_SPAN_SET` · `NF_STEPS` · `NF_USER_PASSWORD` · `NF_WAIT` · `NF_WAIT_APP_ROOT` · `NF_WAIT_CUTS` · `NF_WAIT_DIR` · `NF_WAIT_PROBE_OUT` · `NODE_TLS_REJECT_UNAUTHORIZED` · `ONLY` · `ORM_PATH` · `ORM_STEP` · `OUT` · `PAIRS` · `PASSES` · `PAYLOAD` · `PG_CONTAINER` · `PG_URL` · `PORT` · `PROBE` · `RATE` · `REFUSAL_PATHS` · `REFUSAL_STEP` · `REPS` · `RL_URL` · `ROUTE` · `ROWS` · `RUNS` · `SCOPES_URL` · `SEC` · `SERIES` · `SETTLE` · `SOAK_MIN` · `STAGES` · `STAGE_MS` · `STEP` · `STEPS` · `THRESHOLD` · `TIMEOUT_MS` · `TRIES` · `URL` · `VARIANT` · `WARMUP` · `WID` · `WITNESS` · `WORKERS` · `WS_BATCH_PAYLOAD` · `WS_PATH` · `WS_STEP` · `WS_URL` · `XENV`
+**Toutes les variables lues par ce skill** : `BAD` · `BARE` · `BATCH` · `BENCH_BODY` · `BENCH_CONN` · `BENCH_DUR` · `BENCH_EXPECT_STATUS` · `BENCH_HEADER` · `BENCH_INDEX_TARGET` · `BENCH_LOGIN` · `BENCH_METHOD` · `BENCH_PATH` · `BENCH_PROTO` · `BENCH_ROLE` · `BENCH_STREAMS` · `BENCH_THERM_TARGET` · `BENCH_THREADS` · `BENCH_URL` · `BENCH_WARMUP` · `BODY` · `BURST` · `BURSTS` · `CALLS` · `CAP` · `CHANNEL` · `CLIENTS` · `CONC` · `DUR` · `DURATION` · `E2E_ROLE` · `ERR_RUPTURE` · `H2C_URL` · `HEAP_URL` · `HOLD_MS` · `HOST` · `HTTP_PATH` · `HTTP_PATHS` · `HTTP_RPS` · `HTTP_SLOW_URL` · `HTTP_STEP` · `HTTP_URL` · `JSON_OUT` · `LINES` · `METHOD` · `MODE` · `MSG_HZ` · `NF_ADMIN_PASSWORD` · `NF_ADMIN_USER` · `NF_BENCH_ADMIN_PASSWORD` · `NF_BENCH_ADMIN_USER` · `NF_BENCH_CUT` · `NF_BENCH_HEAP_FILE` · `NF_BENCH_OUT` · `NF_BENCH_PASSWORD` · `NF_BENCH_USER` · `NF_BISECT_WT` · `NF_DATABASE_URL` · `NF_DEV_CYCLE_FRONT` · `NF_DEV_CYCLE_HTTPS_PORT` · `NF_DEV_CYCLE_PORT` · `NF_FOOTPRINT_OUT` · `NF_FOOTPRINT_QUIET_S` · `NF_HOST` · `NF_NATIVE_SAMPLE` · `NF_NATIVE_TOP` · `NF_PARITY_CAMPS` · `NF_PG_URL` · `NF_PORT` · `NF_PORT_HTTP` · `NF_PORT_HTTPS` · `NF_PROFILE_APP_ROOT` · `NF_PROFILE_DIR` · `NF_PROMISE_COUNTER_PORT` · `NF_SPAN_DIR` · `NF_SPAN_PROBE_OUT` · `NF_SPAN_SET` · `NF_STEPS` · `NF_USER_PASSWORD` · `NF_WAIT` · `NF_WAIT_APP_ROOT` · `NF_WAIT_CUTS` · `NF_WAIT_DIR` · `NF_WAIT_PROBE_OUT` · `NODE_TLS_REJECT_UNAUTHORIZED` · `ONLY` · `ORM_PATH` · `ORM_STEP` · `OUT` · `PAIRS` · `PASSES` · `PAYLOAD` · `PG_CONTAINER` · `PG_URL` · `PORT` · `PROBE` · `RATE` · `REFUSAL_PATHS` · `REFUSAL_STEP` · `REPS` · `RL_URL` · `ROUTE` · `ROWS` · `RUNS` · `SCOPES_URL` · `SEC` · `SERIES` · `SETTLE` · `SOAK_MIN` · `STAGES` · `STAGE_MS` · `STEP` · `STEPS` · `THRESHOLD` · `TIMEOUT_MS` · `TRIES` · `URL` · `VARIANT` · `WARMUP` · `WID` · `WITNESS` · `WORKERS` · `WS_BATCH_PAYLOAD` · `WS_PATH` · `WS_STEP` · `WS_URL` · `XENV`
 
 ### Détail des scripts auto-documentés
 
@@ -275,6 +278,16 @@ Produit : médianes wall/uptime/heapUsed/rss en JSON (défaut : tmp/bench/consol
 ```bash
 node .claude/skills/nodefony-load-test/scripts/console-boot-bench.mjs 7 tmp/bench/<sujet>-console-boot-before.json
 node .claude/skills/nodefony-load-test/scripts/console-boot-bench.mjs 7 tmp/bench/<sujet>-console-boot.json -- inspect routes --json
+```
+
+#### `scripts/footprint-bench.mjs`
+
+Produit : médianes en JSON, `tmp/bench/footprint-<label>.json` ; journaux `tmp/bench/footprint-<label>-<i>.log`
+
+```bash
+node .claude/skills/nodefony-load-test/scripts/footprint-bench.mjs --app <dir> --runs 5 --label worker -- worker:probe
+node .claude/skills/nodefony-load-test/scripts/footprint-bench.mjs --app <dir> --runs 3 --imports nodefony,@nodefony/http,@nodefony/drizzle
+node .claude/skills/nodefony-load-test/scripts/footprint-bench.mjs --app <dir> --runs 5 --label node-nu --bare
 ```
 
 #### `scripts/grpc-stream-throughput.mjs`

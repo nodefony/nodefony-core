@@ -7368,7 +7368,9 @@
         "redis",
         "dist à jour (npm run build)",
         "docker",
-        "base de données"
+        "base de données",
+        "dist à jour (npm run build) ; l'environnement (NODE_ENV",
+        "NF_*) vient de l'appelant"
       ],
       "resources": {
         "references": [
@@ -8028,6 +8030,62 @@
               },
               {
                 "name": "NF_DEV_CYCLE_PORT",
+                "help": ""
+              }
+            ],
+            "output": "",
+            "selfDocumented": false
+          },
+          {
+            "path": "scripts/footprint-bench.mjs",
+            "purpose": "Banc — EMPREINTE d'un process Nodefony qui ne sort pas (démon, serveur) ou coût d'IMPORT paquet par paquet : RSS et tas après GC, pic RSS, CPU, durée jusqu'au dernier module chargé, nombre de modules par paquet. N runs, médiane.",
+            "usage": [
+              "node .claude/skills/nodefony-load-test/scripts/footprint-bench.mjs --app <dir> --runs 5 --label worker -- worker:probe",
+              "node .claude/skills/nodefony-load-test/scripts/footprint-bench.mjs --app <dir> --runs 3 --imports nodefony,@nodefony/http,@nodefony/drizzle",
+              "node .claude/skills/nodefony-load-test/scripts/footprint-bench.mjs --app <dir> --runs 5 --label node-nu --bare"
+            ],
+            "options": [
+              {
+                "flag": "--app",
+                "help": ""
+              },
+              {
+                "flag": "--bare",
+                "help": ""
+              },
+              {
+                "flag": "--input-type",
+                "help": ""
+              },
+              {
+                "flag": "--label",
+                "help": ""
+              },
+              {
+                "flag": "--ready",
+                "help": ""
+              },
+              {
+                "flag": "--runs",
+                "help": ""
+              }
+            ],
+            "env": [],
+            "output": "médianes en JSON, `tmp/bench/footprint-<label>.json` ; journaux `tmp/bench/footprint-<label>-<i>.log`",
+            "selfDocumented": true
+          },
+          {
+            "path": "scripts/footprint-hook.mjs",
+            "purpose": "Crochet de banc (`footprint-bench.mjs`) — chargé par `--import=<ce fichier>`. Compte chaque module chargé PAR PAQUET (ESM et CJS, crochets synchrones de `node:module`), attend que le chargement se taise, force deux collectes, écrit la mesure dans `NF_FOOTPRINT_OUT`, puis sort.",
+            "usage": [],
+            "options": [],
+            "env": [
+              {
+                "name": "NF_FOOTPRINT_OUT",
+                "help": ""
+              },
+              {
+                "name": "NF_FOOTPRINT_QUIET_S",
                 "help": ""
               }
             ],
