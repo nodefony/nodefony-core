@@ -1824,6 +1824,10 @@ ${r.stderr}`,
       } finally {
         await killAndWait(child); // SIGTERM = docker stop / k8s
       }
+      // Sous Windows, aucun arrêt gracieux (axiome 6) : `kill` y vaut
+      // TerminateProcess, le démon meurt sans passer par onKernelTerminate.
+      // Le reste du contrat (vivant, sans serveur, non repris) y est joué.
+      if (process.platform === "win32") return;
       assert.ok(
         /DAEMON graceful shutdown/i.test(out),
         `SIGTERM doit déclencher le graceful shutdown (onKernelTerminate)\n${out.slice(-1500)}`,
