@@ -37,6 +37,12 @@ function tabsLabel(tabs: number): string {
   return tabs === 1 ? "1 onglet ouvert" : `${tabs} onglets ouverts`;
 }
 
+/**
+ * Un point par onglet, quatre au plus. Des clés fixes : les points sont
+ * identiques et décoratifs, l'index d'un tableau n'est jamais une clé React.
+ */
+const TAB_DOTS = ["tab-1", "tab-2", "tab-3", "tab-4"] as const;
+
 /** Ce que le lecteur d'écran entend : les arrivées et départs du moment. */
 function announcementOf(rows: readonly IRosterRow[]): string {
   const said: string[] = [];
@@ -379,10 +385,12 @@ export function ChatPeople({
                 {row.state !== "left" && (
                   <span className="person-tabs" title={tabsLabel(row.tabs)}>
                     <span className="sr-only">{tabsLabel(row.tabs)}</span>
-                    {Array.from({ length: Math.min(row.tabs, 4) }, (_, i) => (
-                      <i key={i} aria-hidden="true" />
+                    {TAB_DOTS.slice(0, row.tabs).map((dot) => (
+                      <i key={dot} aria-hidden="true" />
                     ))}
-                    {row.tabs > 4 && <b aria-hidden="true">+{row.tabs - 4}</b>}
+                    {row.tabs > TAB_DOTS.length && (
+                      <b aria-hidden="true">+{row.tabs - TAB_DOTS.length}</b>
+                    )}
                   </span>
                 )}
                 {!row.me &&
