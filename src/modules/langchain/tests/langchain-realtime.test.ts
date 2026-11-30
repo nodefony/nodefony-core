@@ -103,6 +103,16 @@ describe("LangchainController — socket de l'agent", () => {
     h.dispose();
   });
 
+  it("langchain:status dit le modèle en service, à l'anonyme aussi", async () => {
+    const h = createRealtimeHarness(
+      (ctx) => new LangchainController(ctx, fakeAgent()),
+    );
+    await h.connect();
+    const status = await h.call<{ model: string }>("langchain:status");
+    expect(status).toEqual({ ready: true, model: "factice" });
+    h.dispose();
+  });
+
   it("répond à l'action langchain:ping", async () => {
     const h = createRealtimeHarness(
       (ctx) => new LangchainController(ctx, fakeAgent()),

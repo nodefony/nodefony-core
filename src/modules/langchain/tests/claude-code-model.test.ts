@@ -70,7 +70,13 @@ describe("ClaudeCodeChatModel", () => {
     expect(claude.calls[0]?.prompt).toContain('"name":"weather"');
     expect(claude.calls[0]?.prompt).toContain("Quel temps fait-il à Lyon ?");
     // 2e tour : Claude relit le relevé que NOTRE outil a rendu.
-    expect(claude.calls[1]?.prompt).toContain("Résultat de l'outil weather");
+    expect(claude.calls[1]?.prompt).toContain("L'agent a exécuté weather");
+    // Le schéma n'accepte QUE les fonctions réelles : un nom libre laissait le
+    // modèle tenter l'appel en natif (2 essais sur 8, mesuré).
+    const args = claude.calls[0]?.args ?? [];
+    expect(args[args.indexOf("--json-schema") + 1]).toContain(
+      '"enum":["weather"]',
+    );
     expect(claude.calls[1]?.prompt).toContain('"temperature":7');
   });
 

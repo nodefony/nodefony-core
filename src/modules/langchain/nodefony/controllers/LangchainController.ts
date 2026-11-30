@@ -63,6 +63,16 @@ class LangchainController extends RealtimeController {
   }
 
   /**
+   * Le modèle en service (`claude-code:haiku`, `ollama:llama3.2:latest`) — ce
+   * que le schéma de la page affiche sur le nœud du modèle. Lecture pure,
+   * ouverte à l'anonyme : un nom de modèle n'est pas un secret.
+   */
+  @RealtimeAction("langchain:status", { authenticated: false })
+  status(): { ready: boolean; model: string } {
+    return this.agent.status();
+  }
+
+  /**
    * Pose une question à l'agent ; son travail revient au fil de l'eau.
    *
    * Ouverte à l'anonyme À DESSEIN : la gouvernance ne se joue pas à la porte

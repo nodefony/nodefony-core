@@ -50,36 +50,58 @@ export interface IClaudeCodeChatModelFields {
 
 /**
  * Le schéma que `claude -p --json-schema` impose à la réponse : soit des
- * appels d'outils, soit la réponse finale. C'est lui qui remplace l'appel
+ * demandes de fonctions, soit la réponse finale. C'est lui qui remplace l'appel
  * d'outil natif de l'API — Claude Code ne rend pas de `tool_use` à son
  * appelant, il les exécuterait lui-même.
+ *
+ * Les noms permis sont ÉNUMÉRÉS : sans fonction, seule la réponse est
+ * possible. Mesuré : avec un nom libre et des outils présentés comme tels, le
+ * modèle tentait 2 fois sur 8 d'appeler l'outil EN NATIF (« No such tool
+ * available ») au lieu de le demander.
+ *
+ * @param names - les fonctions que le modèle peut demander
  */
-const TURN_SCHEMA = JSON.stringify({
-  type: "object",
-  properties: {
-    kind: { type: "string", enum: ["tool_calls", "answer"] },
-    text: { type: "string" },
-    calls: {
-      type: "array",
-      items: {
-        type: "object",
-        properties: {
-          name: { type: "string" },
-          args: { type: "object" },
+function turnSchema(names: readonly string[]): string {
+  if (names.length === 0) {
+    return JSON.stringify({
+      type: "object",
+      properties: {
+        kind: { type: "string", enum: ["answer"] },
+        text: { type: "string" },
+      },
+      required: ["kind", "text"],
+    });
+  }
+  return JSON.stringify({
+    type: "object",
+    properties: {
+      kind: { type: "string", enum: ["tool_calls", "answer"] },
+      text: { type: "string" },
+      calls: {
+        type: "array",
+        items: {
+          type: "object",
+          properties: {
+            name: { type: "string", enum: names },
+            args: { type: "object" },
+          },
+          required: ["name", "args"],
         },
-        required: ["name", "args"],
       },
     },
-  },
-  required: ["kind"],
-});
+    required: ["kind"],
+  });
+}
 
 /** Ce qu'on demande au modèle, en plus de la consigne de l'application. */
 const PROTOCOL =
-  "Tu es le modèle d'un agent. À chaque tour, décide la prochaine étape : " +
-  'pour appeler des outils, rends kind="tool_calls" et calls ; pour ' +
-  "répondre à l'utilisateur, rends kind=\"answer\" et text. N'appelle un " +
-  "outil que si la question l'exige, et seulement parmi ceux listés.";
+  "Tu es le cerveau d'un agent, et tu n'exécutes RIEN toi-même : tu n'as " +
+  "aucun outil, n'en appelle aucun. L'agent, lui, peut exécuter les fonctions " +
+  "de l'application listées dans le message. À chaque tour, rends UNIQUEMENT " +
+  "ta décision dans la sortie structurée : pour que l'agent exécute des " +
+  'fonctions, kind="tool_calls" et calls (nom exact, arguments selon leur ' +
+  'schéma) ; pour répondre à l\'utilisateur, kind="answer" et text. Ne ' +
+  "demande une fonction que si la question l'exige.";
 
 /** Lancement réel : `claude` dans le dossier temporaire, prompt sur l'entrée. */
 const spawnClaude: ClaudeRunner = (command, args, prompt, signal) =>
@@ -124,7 +146,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 /** Une ligne de conversation, telle que le modèle la relit. */
 function describe(message: BaseMessage): string {
   if (ToolMessage.isInstance(message)) {
-    return `Résultat de l'outil ${message.name ?? "?"} (${message.tool_call_id}) : ${message.text}`;
+    return `L'agent a exécuté ${message.name ?? "?"} (${message.tool_call_id}), résultat : ${message.text}`;
   }
   if (AIMessage.isInstance(message)) {
     const calls = message.tool_calls ?? [];
@@ -132,7 +154,7 @@ function describe(message: BaseMessage): string {
       return calls
         .map(
           (call) =>
-            `Assistant appelle l'outil ${call.name} (${call.id ?? "?"}) avec ${JSON.stringify(call.args)}`,
+            `Tu as demandé ${call.name} (${call.id ?? "?"}) avec ${JSON.stringify(call.args)}`,
         )
         .join("\n");
     }
@@ -236,14 +258,16 @@ export class ClaudeCodeChatModel extends BaseChatModel {
       .map(describe)
       .join("\n");
     const prompt =
-      `Outils disponibles : ${JSON.stringify(this.#tools)}\n\n` +
+      (this.#tools.length === 0
+        ? ""
+        : `Fonctions que l'agent peut exécuter POUR toi (demande-les dans calls) : ${JSON.stringify(this.#tools)}\n\n`) +
       `Conversation :\n${conversation}\n\nDécide la prochaine étape.`;
     const args = [
       "-p",
       "--output-format",
       "json",
       "--json-schema",
-      TURN_SCHEMA,
+      turnSchema(this.#tools.map((tool) => tool.name)),
       "--system-prompt",
       system === "" ? PROTOCOL : `${system}\n\n${PROTOCOL}`,
       "--tools",
