@@ -133,6 +133,21 @@ export async function fullscreenOptions(
 }
 
 /**
+ * Le terminal traduit-il Option+touche par la POSITION de la touche sur un
+ * clavier américain ? C'est ce que fait celui de VS Code (xterm.js, et ses
+ * dérivés qui se déclarent `vscode`) — le terminal le DÉCLARE par
+ * `TERM_PROGRAM`, rien n'est déduit de la plateforme.
+ *
+ * @param env - l'environnement du superviseur.
+ * @returns `true` sous un terminal qui se déclare `vscode`.
+ */
+export function translatesByUsKeyPosition(
+  env: Readonly<Record<string, string | undefined>>,
+): boolean {
+  return env.TERM_PROGRAM === "vscode";
+}
+
+/**
  * Le plein écran sans la souris : voulu (demandé, ou défaut de la
  * plateforme), clavier en terminal, sonde répondue — ou `null`. Le repli
  * n'est DIT que s'il contredit une demande : par défaut, l'affichage en
@@ -190,6 +205,7 @@ export async function negotiateFullscreen(
       environment.stdout.getColorDepth(),
     ),
     paint: paint.paint,
+    usKeyPositions: translatesByUsKeyPosition(environment.env),
     onQuit: () => host.quit(),
     // La séquence OSC 52 part sur NOTRE terminal, par `DevTerminal` : une
     // copie qui finit après la sortie du plein écran n'écrit plus rien.

@@ -277,6 +277,13 @@ export interface IDevFullscreenOptions {
    */
   copy?: (text: string) => Promise<string>;
   /**
+   * Le terminal traduit Option+Maj+chiffre par la POSITION de la touche sur
+   * un clavier AMÉRICAIN (`ESC !` pour 1) — celui de VS Code (xterm.js,
+   * `macOptionIsMeta`). Absent : seul le chiffre désigne un onglet ; ailleurs,
+   * `ESC &` est Option+1 d'un clavier français, pas l'onglet 7 (#1006).
+   */
+  usKeyPositions?: boolean;
+  /**
    * Comment une image passe à l'écran : `"scroll"` (le défaut) fait défiler
    * la région du journal par le terminal (`DECSTBM` + `SU`/`SD`) et n'écrit
    * que les lignes neuves ; `"diff"` réécrit chaque ligne changée ;
@@ -382,16 +389,22 @@ function spinnerFrame(charset: ScreenCharset): string {
 /**
  * Le rang d'onglet (1 à 9) qu'une touche tapée avec Alt désigne, ou 0.
  *
- * Le chiffre, ou son symbole avec Maj sur un clavier AMÉRICAIN (`!` à `(`) :
- * avec `macOptionIsMeta`, le terminal de VS Code (xterm.js) traduit par la
- * POSITION de la touche sur ce clavier, si bien que Maj+Option+1 d'un clavier
- * français y arrive en `ESC !` — quand Terminal.app et iTerm2 envoient
- * `ESC 1`. Les deux mènent au même onglet.
+ * Le chiffre — et, si le terminal traduit par POSITION (`usKeyPositions`),
+ * son symbole avec Maj sur un clavier AMÉRICAIN (`!` à `(`) : avec
+ * `macOptionIsMeta`, le terminal de VS Code (xterm.js) envoie `ESC !` pour
+ * Maj+Option+1 d'un clavier français, quand Terminal.app et iTerm2 envoient
+ * `ESC 1`. Hors VS Code, ces symboles sont des touches d'un AUTRE clavier :
+ * Option+1 d'un AZERTY y arrive en `ESC &`, qui menait au 7ᵉ onglet (#1006).
+ *
+ * @param key - la touche tapée avec Alt.
+ * @param usKeyPositions - le terminal traduit par position (VS Code).
+ * @returns le rang, ou 0.
  */
-function tabRank(key: string): number {
+function tabRank(key: string, usKeyPositions: boolean): number {
   if (key.length !== 1) return 0;
   const digit = TAB_DIGITS.indexOf(key);
-  return digit >= 0 ? digit + 1 : TAB_SHIFTED_DIGITS.indexOf(key) + 1;
+  if (digit >= 0) return digit + 1;
+  return usKeyPositions ? TAB_SHIFTED_DIGITS.indexOf(key) + 1 : 0;
 }
 
 /** Les chiffres des onglets, et leurs symboles avec Maj (clavier américain). */
@@ -564,6 +577,8 @@ interface IFullscreenState {
   input: IDevTerminalInput;
   synchronized: boolean;
   readonly tabPalette: ITabPalette | null;
+  /** Les symboles de la rangée des chiffres valent un rang (VS Code). */
+  readonly usKeyPositions: boolean;
   paint: DevPaint;
   /**
    * `write` a rendu `false` : aucune image ne part avant `drain`. Les
@@ -1469,6 +1484,7 @@ export class DevTerminal {
       input: options.input,
       synchronized: options.synchronized,
       tabPalette: options.tabPalette ?? null,
+      usKeyPositions: options.usKeyPositions === true,
       paint: options.paint ?? "scroll",
       awaitingDrain: false,
       onDrain: () => {
@@ -2169,7 +2185,10 @@ export class DevTerminal {
           this.showHelp();
           return true;
         }
-        const rank = event.alt && !event.ctrl ? tabRank(event.key) : 0;
+        const rank =
+          event.alt && !event.ctrl
+            ? tabRank(event.key, full.usKeyPositions)
+            : 0;
         if (rank > 0) {
           const view = this.#shownViews()[rank - 1];
           if (view !== undefined) this.#selectView(full, view);
