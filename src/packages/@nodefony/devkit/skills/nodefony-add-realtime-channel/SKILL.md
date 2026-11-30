@@ -1,7 +1,7 @@
 ---
 name: nodefony-add-realtime-channel
 metadata:
-  version: 3.1.1
+  version: 3.2.0
 description: >
   Branche le temps réel d'une application Nodefony par ses briques — canal, route appelée par la
   socket, entrée client, action, canal personnel, flux SSE, contrat typé — au lieu d'un WebSocket
@@ -239,9 +239,12 @@ charge)`. La charge est un objet, un tableau, des octets ou rien — **un scalai
   (`publish("c", 42)` → `TypeError`) : écris `{ value: 42 }`. Un canal au nom calculé se publie par
   son nom (``getRealtimeHub().publish(`room:${id}`, charge)``).
 - **État ou événement ?** Une position, une jauge : seule la dernière valeur compte — garde-la et
-  diffuse au rythme du serveur (`setInterval`, `unref()`) — un relais direct à chaque réception ne se
-  tolère qu'à faible cadence (quelques trames par seconde). Un message de
-  chat : chacun compte — persiste-le AVANT de le publier (§3).
+  diffuse au rythme du serveur (`setInterval`, `unref()`) ; un relais à chaque réception ne se tolère
+  qu'à faible cadence. Un message de chat : chacun compte — persiste-le AVANT de le publier (§3).
+- **L'abonné qui ARRIVE voit l'état sans attendre** : la fabrique rend `{ dispose, snapshot }`.
+  `snapshot()` rend l'état courant (objet, ou Promise d'un objet lu en base), envoyé à CET abonné
+  seul, après l'accusé et AVANT le direct (`IRealtimeChannelProvider`) — l'historique d'un salon se
+  sert ainsi, sans route de rattrapage ; un état-liste se dédoublonne côté client par identifiant.
 - **Une famille de canaux** (`room:*`) : le motif pose la POLITIQUE de toute la famille ET sert
   ses noms — `room:42` est servi, la méthode reçoit le nom réel. Une surcharge de
   `createRealtimeChannel` ne sert qu'à FILTRER : dès qu'elle existe, elle seule décide, et son
