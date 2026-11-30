@@ -3,14 +3,24 @@ import type { IMcpCaller } from "nodefony";
 import { collectMcpTools } from "@nodefony/ai";
 import type { BaseChatModel } from "@langchain/core/language_models/chat_models";
 import type { BaseCheckpointSaver } from "@langchain/langgraph";
-import type { ILangchainService } from "../interfaces/ILangchainService";
+import type {
+  IAskOptions,
+  ILangchainService,
+} from "../interfaces/ILangchainService";
 import type { IAgentAnswer, IAgentEventSink } from "../interfaces/IAgentEvent";
 import type { ILangchainConfig } from "../config/config";
 import { defineLangchainConfig } from "../config/defineModuleConfig";
+import {
+  claudeChoices,
+  discoverOllamaChoices,
+  parseModelId,
+  type IModelCatalog,
+  type IModelChoice,
+} from "../src/modelCatalog";
+import { LangchainError } from "../src/errors/LangchainError";
 
 /** Le moteur de l'agent, chargé au premier appel. */
 interface IAgentEngine {
-  model: BaseChatModel;
   /** La mémoire des conversations — le checkpointer LangGraph, en mémoire vive. */
   checkpointer: BaseCheckpointSaver;
   runAgent: typeof import("../src/runAgent").runAgent;
@@ -25,14 +35,21 @@ interface IAgentEngine {
 const THREADS_MAX = 100;
 
 /**
+ * Durée de vie du catalogue des modèles : Ollama n'est interrogé qu'une fois
+ * par minute, quel que soit le nombre de pages ouvertes.
+ */
+const CATALOG_TTL_MS = 60_000;
+
+/**
  * Héberge l'agent LangChain : il répond aux questions avec les outils MCP de
- * l'application, ceux que l'appelant a le droit d'appeler.
+ * l'application, ceux que l'appelant a le droit d'appeler, avec le modèle
+ * choisi dans le catalogue.
  *
  * - `@injectable()` nomme la CLASSE (`@Inject("LangchainService")`) ;
  *   `super("langchain", …)` nomme l'INSTANCE (`container.get("langchain")`).
- * - LangChain et le client Ollama ne sont chargés qu'à la PREMIÈRE question :
- *   une application qui démarre sans que personne ne parle à l'agent ne paie
- *   ni leur import ni leur mémoire.
+ * - LangChain, LangGraph et les clients de modèle ne sont chargés qu'à la
+ *   PREMIÈRE question : une application qui démarre sans que personne ne
+ *   parle à l'agent ne paie ni leur import ni leur mémoire.
  */
 @injectable()
 class LangchainService extends Service implements ILangchainService {
@@ -41,6 +58,10 @@ class LangchainService extends Service implements ILangchainService {
   #engine: Promise<IAgentEngine> | null = null;
   /** Fils connus, du plus ancien au plus récent (un `Set` garde l'ordre). */
   #threads: Set<string> | null = null;
+  /** Modèles déjà construits, par identifiant (`claude-code:haiku`). */
+  #models: Map<string, Promise<BaseChatModel>> | null = null;
+  /** Le catalogue, et l'instant où il a été établi. */
+  #catalog: { at: number; value: Promise<IModelCatalog> } | null = null;
 
   constructor(module: Module) {
     // La config que le module a VALIDÉE à `onKernelRegister` — relue par le
@@ -62,48 +83,100 @@ class LangchainService extends Service implements ILangchainService {
    * `initialize` : un `initialize` sur un service n'est jamais appelé.
    */
   async init(): Promise<this> {
-    this.log(`agent langchain prêt — modèle ${this.#modelLabel()}`, "DEBUG");
+    this.log(`agent langchain prêt — modèle ${this.#defaultId()}`, "DEBUG");
     return this;
   }
 
   status(): { ready: boolean; model: string } {
-    return { ready: this.cfg.enabled, model: this.#modelLabel() };
+    return { ready: this.cfg.enabled, model: this.#defaultId() };
   }
 
-  /** Le modèle en service, tel qu'on le montre : `ollama:llama3.2:latest`… */
-  #modelLabel(): string {
+  /** Le modèle par défaut, celui de la configuration. */
+  #defaultId(): string {
     return this.cfg.provider === "claude-code"
       ? `claude-code:${this.cfg.claudeModel}`
       : `ollama:${this.cfg.model}`;
   }
 
-  /** Construit le modèle du `provider` configuré — seul son client est chargé. */
-  async #createModel(): Promise<BaseChatModel> {
-    if (this.cfg.provider === "claude-code") {
+  /**
+   * Les modèles que la page peut choisir : ceux de Claude Code permis par la
+   * configuration, et ceux d'Ollama installés ET capables d'appeler un outil.
+   * Établi au plus une fois par minute.
+   */
+  models(): Promise<IModelCatalog> {
+    const now = Date.now();
+    if (this.#catalog === null || now - this.#catalog.at > CATALOG_TTL_MS) {
+      this.#catalog = { at: now, value: this.#buildCatalog() };
+    }
+    return this.#catalog.value;
+  }
+
+  async #buildCatalog(): Promise<IModelCatalog> {
+    const ollama: IModelChoice[] = this.cfg.ollamaDiscovery
+      ? await discoverOllamaChoices(this.cfg.ollamaUrl, fetch)
+      : [
+          {
+            id: `ollama:${this.cfg.model}`,
+            provider: "ollama",
+            name: this.cfg.model,
+            label: `Ollama · ${this.cfg.model}`,
+          },
+        ];
+    const models = [...claudeChoices(this.cfg.claudeModels), ...ollama];
+    const preferred = this.#defaultId();
+    const current = models.some((model) => model.id === preferred)
+      ? preferred
+      : (models[0]?.id ?? preferred);
+    return { models, current };
+  }
+
+  /**
+   * Le modèle d'un identifiant — construit une fois, gardé ensuite. Seul le
+   * client de son fournisseur est chargé.
+   */
+  #modelFor(id: string): Promise<BaseChatModel> {
+    this.#models ??= new Map();
+    let model = this.#models.get(id);
+    if (model === undefined) {
+      model = this.#createModel(id).catch((error: unknown) => {
+        // Un échec ne se met pas en cache : la question suivante retente.
+        this.#models?.delete(id);
+        throw error;
+      });
+      this.#models.set(id, model);
+    }
+    return model;
+  }
+
+  async #createModel(id: string): Promise<BaseChatModel> {
+    const parsed = parseModelId(id);
+    if (parsed === null) {
+      throw new LangchainError(`modèle mal nommé : ${id}`, "UNKNOWN_MODEL");
+    }
+    if (parsed.provider === "claude-code") {
       const { ClaudeCodeChatModel } =
         await import("../src/ClaudeCodeChatModel");
       return new ClaudeCodeChatModel({
-        model: this.cfg.claudeModel,
+        model: parsed.name,
         command: this.cfg.claudeCommand,
       });
     }
     const { ChatOllama } = await import("@langchain/ollama");
     return new ChatOllama({
-      model: this.cfg.model,
+      model: parsed.name,
       baseUrl: this.cfg.ollamaUrl,
       temperature: this.cfg.temperature,
     });
   }
 
-  /** Charge LangChain et construit le modèle — une fois, au premier appel. */
+  /** Charge LangGraph et la boucle — une fois, au premier appel. */
   #loadEngine(): Promise<IAgentEngine> {
     this.#engine ??= (async () => {
-      const [model, { runAgent }, { MemorySaver }] = await Promise.all([
-        this.#createModel(),
+      const [{ runAgent }, { MemorySaver }] = await Promise.all([
         import("../src/runAgent"),
         import("@langchain/langgraph"),
       ]);
-      return { model, checkpointer: new MemorySaver(), runAgent };
+      return { checkpointer: new MemorySaver(), runAgent };
     })().catch((error: unknown) => {
       // Un échec de chargement ne se met pas en cache : la question suivante
       // retente, au lieu de relire la même promesse rejetée jusqu'au redémarrage.
@@ -126,16 +199,35 @@ class LangchainService extends Service implements ILangchainService {
    * 13 outils et ~3 500 jetons de définitions (`test_crash` compris, servi à un
    * anonyme) : un modèle local au contexte de 4 096 jetons ne répondait plus.
    * Un outil d'un autre module s'ajoute par choix explicite, jamais en bloc.
+   *
+   * 🔒 Le modèle demandé doit figurer au CATALOGUE : un client ne choisit
+   * jamais un modèle hors de la liste que le serveur propose.
+   *
+   * @throws LangchainError `UNKNOWN_MODEL` si le modèle n'est pas au catalogue
    */
   async ask(
     question: string,
     caller: IMcpCaller,
     onEvent: IAgentEventSink,
-    signal?: AbortSignal,
-    threadId?: string,
+    options: IAskOptions = {},
   ): Promise<IAgentAnswer> {
+    let modelId = this.#defaultId();
+    if (options.model !== undefined) {
+      const catalog = await this.models();
+      if (!catalog.models.some((model) => model.id === options.model)) {
+        throw new LangchainError(
+          `modèle hors catalogue : ${options.model}`,
+          "UNKNOWN_MODEL",
+        );
+      }
+      modelId = options.model;
+    }
     const tools = this.#collect(caller);
-    const { model, checkpointer, runAgent } = await this.#loadEngine();
+    const [model, { checkpointer, runAgent }] = await Promise.all([
+      this.#modelFor(modelId),
+      this.#loadEngine(),
+    ]);
+    const { threadId } = options;
     if (threadId !== undefined) await this.#touch(threadId, checkpointer);
     return runAgent({
       model,
@@ -145,7 +237,7 @@ class LangchainService extends Service implements ILangchainService {
       question,
       memory: threadId === undefined ? undefined : { checkpointer, threadId },
       onEvent,
-      signal,
+      signal: options.signal,
     });
   }
 

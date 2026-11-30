@@ -8,6 +8,7 @@ import LangchainController from "../nodefony/controllers/LangchainController";
 import { runAgent } from "../nodefony/src/runAgent";
 import { weatherTool } from "../nodefony/mcp/mcp-tools";
 import type { ILangchainService } from "../nodefony/interfaces/ILangchainService";
+import { LangchainError } from "../nodefony/src/errors/LangchainError";
 
 /**
  * Un service réel en tout, sauf le modèle : `runAgent` + l'outil `weather` +
@@ -30,7 +31,27 @@ function fakeAgent(): ILangchainService & {
     seen,
     status: () => ({ ready: true, model: "factice" }),
     toolsFor: () => ["weather"],
-    ask: async (question, caller, onEvent, signal, threadId) => {
+    models: () =>
+      Promise.resolve({
+        models: [
+          {
+            id: "claude-code:haiku",
+            provider: "claude-code",
+            name: "haiku",
+            label: "Claude Code · haiku",
+          },
+        ],
+        current: "claude-code:haiku",
+      }),
+    ask: async (question, caller, onEvent, options = {}) => {
+      const { threadId, signal } = options;
+      // Le service réel refuse un modèle hors catalogue : le faux aussi.
+      if (
+        options.model !== undefined &&
+        options.model !== "claude-code:haiku"
+      ) {
+        throw new LangchainError("hors catalogue", "UNKNOWN_MODEL");
+      }
       callers.push(caller);
       threads.push(threadId);
       const model = fakeModel()
@@ -144,6 +165,24 @@ describe("LangchainController — socket de l'agent", () => {
     expect(agent.threads[0]).toBeTypeOf("string");
     expect(agent.threads[1]).toBe(agent.threads[0]);
     expect(agent.threads[2]).not.toBe(agent.threads[0]);
+    h.dispose();
+  });
+
+  it("un modèle hors catalogue est REFUSÉ en faute de l'appelant, l'agent ne tourne pas", async () => {
+    const agent = fakeAgent();
+    const h = createRealtimeHarness(
+      (ctx) => new LangchainController(ctx, agent),
+    );
+    await h.connect();
+    const catalog = await h.call<{ current: string }>("langchain:models");
+    expect(catalog.current).toBe("claude-code:haiku");
+    await expect(
+      h.call("langchain:ask", { question: "Météo ?", model: "ollama:inconnu" }),
+    ).rejects.toThrow(/hors catalogue/u);
+    await expect(
+      h.call("langchain:ask", { question: "Météo ?", model: 42 }),
+    ).rejects.toThrow(/model/u);
+    expect(agent.seen).toHaveLength(0);
     h.dispose();
   });
 

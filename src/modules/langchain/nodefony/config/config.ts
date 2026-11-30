@@ -68,6 +68,27 @@ export const langchainConfigSchema = z.strictObject({
     )
     .meta({ env: "NF_LANGCHAIN_CLAUDE_MODEL" }),
 
+  /**
+   * Les modèles Claude Code proposés dans le sélecteur de la page — la liste
+   * PERMISE : un client ne peut pas en demander un autre.
+   */
+  claudeModels: z
+    .array(z.string().min(1))
+    .min(1)
+    .default(["haiku", "sonnet"])
+    .describe("Modèles Claude Code proposés au choix (alias ou noms)."),
+
+  /**
+   * Propose les modèles Ollama INSTALLÉS qui savent appeler un outil
+   * (capacité constatée par `/api/show`). `false` : seul `model` est proposé.
+   */
+  ollamaDiscovery: z
+    .boolean()
+    .default(true)
+    .describe(
+      "Découvre les modèles Ollama installés capables d'appeler un outil.",
+    ),
+
   /** L'exécutable Claude Code — à changer s'il n'est pas dans le `PATH`. */
   claudeCommand: z
     .string()

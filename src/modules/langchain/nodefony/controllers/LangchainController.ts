@@ -10,10 +10,15 @@ import {
   type IMcpCaller,
 } from "nodefony";
 import type { ILangchainService } from "../interfaces/ILangchainService";
+import type { IModelCatalog } from "../src/modelCatalog";
+import { LangchainError } from "../src/errors/LangchainError";
 import type { IAgentAnswer, IAgentEvent } from "../interfaces/IAgentEvent";
 
 /** Longueur maximale d'une question — au-delà, c'est un document, pas une question. */
 const QUESTION_MAX_CHARS = 2000;
+
+/** Longueur maximale d'un identifiant de modèle reçu du client. */
+const MODEL_ID_MAX_CHARS = 120;
 
 /**
  * LangchainController — la socket de l'agent (JSON-RPC 2.0).
@@ -83,6 +88,15 @@ class LangchainController extends RealtimeController {
     };
   }
 
+  /**
+   * Les modèles que la page peut proposer, et celui par défaut. Lecture pure,
+   * ouverte à l'anonyme : la liste est celle que le serveur PERMET.
+   */
+  @RealtimeAction("langchain:models", { authenticated: false })
+  models(): Promise<IModelCatalog> {
+    return this.agent.models();
+  }
+
   /** Nouvelle conversation : l'agent oublie ce qui a été dit sur cette connexion. */
   @RealtimeAction("langchain:reset", { authenticated: false })
   async reset(): Promise<{ reset: true }> {
@@ -114,6 +128,19 @@ class LangchainController extends RealtimeController {
         ? params.question
         : undefined;
     const question = typeof raw === "string" ? raw.trim() : "";
+    const rawModel: unknown =
+      typeof params === "object" && params !== null && "model" in params
+        ? params.model
+        : undefined;
+    if (
+      rawModel !== undefined &&
+      (typeof rawModel !== "string" || rawModel.length > MODEL_ID_MAX_CHARS)
+    ) {
+      throw new RpcError(
+        "langchain:ask — « model » : un identifiant du catalogue",
+        JsonRpcError.INVALID_PARAMS,
+      );
+    }
     if (question === "" || question.length > QUESTION_MAX_CHARS) {
       throw new RpcError(
         `langchain:ask — « question » : texte de 1 à ${QUESTION_MAX_CHARS} caractères`,
@@ -134,9 +161,18 @@ class LangchainController extends RealtimeController {
         question,
         this.#caller(),
         (event: IAgentEvent) => this.notifyClient("langchain:agent", event),
-        undefined,
-        this.#threadId,
+        { threadId: this.#threadId, model: rawModel },
       );
+    } catch (error) {
+      // Un modèle hors catalogue est une faute de l'appelant, dite comme telle
+      // — pas une panne opaque.
+      if (error instanceof LangchainError && error.code === "UNKNOWN_MODEL") {
+        throw new RpcError(
+          "langchain:ask — modèle hors catalogue (voir langchain:models)",
+          JsonRpcError.INVALID_PARAMS,
+        );
+      }
+      throw error;
     } finally {
       this.#asking = false;
     }

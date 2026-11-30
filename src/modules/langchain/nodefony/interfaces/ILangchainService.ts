@@ -1,5 +1,16 @@
 import type { IMcpCaller } from "nodefony";
 import type { IAgentAnswer, IAgentEventSink } from "./IAgentEvent";
+import type { IModelCatalog } from "../src/modelCatalog";
+
+/** Ce qui accompagne une question, au-delà d'elle-même. */
+export interface IAskOptions {
+  /** Abattu quand le client s'en va : la boucle s'arrête. */
+  signal?: AbortSignal | undefined;
+  /** Le fil de conversation : même fil, même mémoire. */
+  threadId?: string | undefined;
+  /** Le modèle choisi (`claude-code:haiku`) — doit figurer au catalogue. */
+  model?: string | undefined;
+}
 
 /**
  * API publique de `LangchainService` (injectable, nom `langchain`).
@@ -9,8 +20,14 @@ import type { IAgentAnswer, IAgentEventSink } from "./IAgentEvent";
  * changer.
  */
 export interface ILangchainService {
-  /** Snapshot de lecture — état courant du service. */
+  /** Snapshot de lecture — état courant du service et modèle par défaut. */
   status(): { ready: boolean; model: string };
+
+  /**
+   * Les modèles qu'un client peut choisir, et celui par défaut : Claude Code
+   * permis par la config, Ollama installés et capables d'appeler un outil.
+   */
+  models(): Promise<IModelCatalog>;
 
   /**
    * Pose une question à l'agent, qui se sert des outils MCP de l'application.
@@ -21,16 +38,15 @@ export interface ILangchainService {
    * @param question - la question, en langage naturel
    * @param caller - ce que la connexion a établi de l'appelant
    * @param onEvent - reçoit le texte et les appels d'outils au fil de l'eau
-   * @param signal - abattu quand le client s'en va : la boucle s'arrête
-   * @param threadId - le fil de conversation : même fil, même mémoire
+   * @param options - annulation, fil de conversation, modèle choisi
    * @returns la réponse finale et les outils appelés
+   * @throws LangchainError `UNKNOWN_MODEL` si le modèle n'est pas au catalogue
    */
   ask(
     question: string,
     caller: IMcpCaller,
     onEvent: IAgentEventSink,
-    signal?: AbortSignal,
-    threadId?: string,
+    options?: IAskOptions,
   ): Promise<IAgentAnswer>;
 
   /**
