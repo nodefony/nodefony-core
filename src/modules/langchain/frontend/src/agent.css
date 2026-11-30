@@ -5,16 +5,28 @@
  * code garde son fond, pas de cadre) ; focus de champ sobre, contour franc
  * au clavier seulement.
  */
+/* ── L'application occupe la fenêtre ; seul le fil défile ───────────────
+ * La barre de debug (développement) publie sa hauteur, que `body` réserve
+ * déjà en marge basse : l'application prend le reste, ni plus ni moins. */
+.lc-app {
+  display: flex;
+  flex-direction: column;
+  height: calc(100dvh - var(--nodefony-debugbar-height, 0px));
+  min-height: 420px;
+}
+.lc-app > .nf-topbar {
+  flex: none;
+}
 .lc-main {
-  padding: 0 max(16px, env(safe-area-inset-right, 0px)) 0
-    max(16px, env(safe-area-inset-left, 0px));
+  display: flex;
+  flex: 1;
+  min-height: 0;
 }
 .lc-shell {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 420px;
-  gap: 32px;
-  max-width: 1320px;
-  margin: 0 auto;
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
 }
 .lc-sr {
   position: absolute;
@@ -28,35 +40,104 @@
 /* ── La conversation ─────────────────────────────────────────────────── */
 .lc-chat {
   display: flex;
+  flex: 1;
   flex-direction: column;
-  width: 100%;
-  max-width: 760px;
-  min-height: calc(100vh - 64px);
-  margin: 0 auto;
+  min-width: 0;
+  min-height: 0;
 }
-.lc-hero {
-  padding: 36px 0 20px;
-  text-align: center;
+
+/* La barre fine du chat : titre en conversation, gestes à droite. */
+.lc-chatbar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 12px;
+  min-height: 48px;
+  padding: 6px 16px;
 }
-.lc-hero img {
-  display: block;
-  margin: 0 auto 10px;
-}
-.lc-hero h1 {
-  margin: 0 0 6px;
-  font-size: clamp(1.4rem, 3vw, 1.9rem);
-}
-.lc-hero p {
+.lc-chatbar-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
   margin: 0;
-  color: var(--muted);
+  overflow: hidden;
+  font-size: 0.95rem;
+  font-weight: 600;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
-.lc-thread {
+.lc-chatbar-title img {
+  flex: none;
+}
+.lc-chatbar-tools {
+  display: flex;
+  flex: none;
+  gap: 4px;
+  margin-left: auto;
+}
+.lc-ghost {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.86em;
+  cursor: pointer;
+}
+.lc-ghost:hover:not(:disabled),
+.lc-ghost[aria-expanded="true"] {
+  background: color-mix(in srgb, var(--fg) 8%, transparent);
+  color: var(--fg);
+}
+
+/* À vide : la marque et la saisie au centre, comme l'accueil d'un assistant. */
+.lc-welcome {
   display: flex;
   flex: 1;
   flex-direction: column;
-  gap: 22px;
-  margin: 16px 0 0;
-  padding: 0;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  max-width: 720px;
+  min-height: 0;
+  margin: 0 auto;
+  padding: 0 16px 8vh;
+  overflow-y: auto;
+  text-align: center;
+}
+.lc-welcome h1 {
+  margin: 12px 0 6px;
+  font-size: clamp(1.5rem, 3.2vw, 2rem);
+  letter-spacing: -0.01em;
+}
+.lc-welcome-lead {
+  margin: 0 0 28px;
+  color: var(--muted);
+}
+.lc-welcome .lc-composer {
+  width: 100%;
+  text-align: left;
+}
+
+/* En conversation : le fil défile dans SA colonne, la saisie reste dessous. */
+.lc-scroll {
+  flex: 1;
+  min-height: 0;
+  padding: 0 16px;
+  overflow-y: auto;
+}
+.lc-thread {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  max-width: 760px;
+  margin: 0 auto;
+  padding: 12px 0 24px;
   list-style: none;
 }
 .lc-msg p {
@@ -65,22 +146,87 @@
   line-height: 1.6;
   overflow-wrap: anywhere;
 }
+/* La réponse de l’agent, rendue depuis son Markdown : le rythme d’un texte,
+   pas d’une fiche — marges courtes, code sur son fond, tableau sans cadre. */
+.lc-md {
+  max-width: 100%;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+.lc-md p {
+  white-space: normal;
+}
+.lc-md > * + * {
+  margin-top: 0.7em;
+}
+.lc-md ul,
+.lc-md ol {
+  margin-bottom: 0;
+  padding-left: 1.4em;
+}
+.lc-md ul {
+  list-style: disc;
+}
+.lc-md ol {
+  list-style: decimal;
+}
+.lc-md li + li {
+  margin-top: 0.25em;
+}
+.lc-md h1,
+.lc-md h2,
+.lc-md h3 {
+  margin-bottom: 0;
+  font-size: 1.02em;
+}
+.lc-md code {
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: var(--code-bg);
+  color: var(--code-fg);
+  font-size: 0.9em;
+}
+.lc-md pre {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--code-bg);
+  color: var(--code-fg);
+  overflow-x: auto;
+}
+.lc-md pre code {
+  padding: 0;
+  background: none;
+}
+.lc-md table {
+  border-collapse: collapse;
+  font-size: 0.94em;
+}
+.lc-md th,
+.lc-md td {
+  padding: 4px 12px 4px 0;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+}
 .lc-who {
-  display: block;
-  margin-bottom: 4px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
   color: var(--muted);
   font-size: 0.78em;
   font-weight: 600;
 }
+.lc-who-model {
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--fg) 7%, transparent);
+  font-weight: 500;
+}
 .lc-msg-user {
   align-self: flex-end;
   max-width: 80%;
-  padding: 10px 14px;
-  border-radius: 18px 18px 4px 18px;
+  padding: 10px 16px;
+  border-radius: 20px;
   background: color-mix(in srgb, var(--link) 14%, transparent);
-}
-.lc-msg-user .lc-who {
-  text-align: right;
 }
 .lc-msg-agent {
   display: grid;
@@ -160,18 +306,26 @@
   overflow-wrap: anywhere;
 }
 
-/* ── La zone de saisie, fixée en bas du fil ──────────────────────────── */
+/* ── La saisie : sous le fil en conversation, au centre à vide ───────── */
 .lc-dock {
-  position: sticky;
-  bottom: 0;
-  padding: 20px 0 16px;
-  background: linear-gradient(transparent, var(--bg) 35%);
+  flex: none;
+  width: 100%;
+  max-width: 792px;
+  margin: 0 auto;
+  padding: 0 16px 12px;
+}
+.lc-note {
+  margin: 6px 0 0;
+  color: var(--muted);
+  font-size: 0.75em;
+  text-align: center;
 }
 .lc-examples {
   display: flex;
   flex-wrap: wrap;
+  justify-content: center;
   gap: 8px;
-  margin-bottom: 12px;
+  margin-top: 16px;
 }
 .lc-examples button {
   padding: 6px 12px;
@@ -183,14 +337,16 @@
   font-size: 0.88em;
   cursor: pointer;
 }
+/* La carte de saisie : le texte en haut, le modèle et l'envoi en dessous. */
 .lc-composer {
   display: flex;
-  align-items: flex-end;
-  gap: 8px;
-  padding: 8px 8px 8px 16px;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 10px 10px 16px;
   border: 1px solid var(--border);
-  border-radius: 20px;
-  background: color-mix(in srgb, var(--card) 85%, transparent);
+  border-radius: 22px;
+  background: color-mix(in srgb, var(--card) 88%, transparent);
+  box-shadow: 0 8px 28px -16px color-mix(in srgb, var(--fg) 45%, transparent);
   backdrop-filter: blur(10px);
   transition: border-color 0.2s;
 }
@@ -198,11 +354,10 @@
   border-color: color-mix(in srgb, var(--fg) 30%, var(--border));
 }
 .lc-composer textarea {
-  flex: 1;
-  min-width: 0;
+  width: 100%;
   min-height: 24px;
-  max-height: 200px;
-  padding: 6px 0;
+  max-height: 220px;
+  padding: 2px 6px 2px 0;
   border: 0;
   outline: none;
   background: transparent;
@@ -212,21 +367,61 @@
   resize: none;
   field-sizing: content;
 }
-.lc-composer button {
+.lc-composer-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.lc-model {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  margin: 0 auto 0 -8px;
+  color: var(--muted);
+  font-size: 0.84em;
+}
+.lc-model select {
+  max-width: 100%;
+  padding: 5px 28px 5px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-overflow: ellipsis;
+  cursor: pointer;
+  appearance: none;
+  /* Large comme le modèle CHOISI, pas comme le plus long du catalogue. */
+  field-sizing: content;
+}
+.lc-model select:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--fg) 8%, transparent);
+  color: var(--fg);
+}
+.lc-model select:focus-visible {
+  outline: 2px solid var(--link);
+  outline-offset: 1px;
+}
+.lc-model svg {
+  position: absolute;
+  right: 9px;
+  pointer-events: none;
+}
+.lc-model-none {
+  padding: 5px 10px;
+}
+.lc-send {
   display: grid;
   flex: none;
   place-items: center;
-  width: 36px;
-  height: 36px;
+  width: 34px;
+  height: 34px;
   border: 0;
-  border-radius: 50%;
+  border-radius: 10px;
   background: var(--fg);
   color: var(--bg);
   cursor: pointer;
-}
-.lc-composer button svg {
-  width: 18px;
-  height: 18px;
 }
 .lc-shell button:disabled {
   opacity: 0.4;
@@ -236,45 +431,60 @@
   outline: 2px solid var(--link);
   outline-offset: 2px;
 }
-.lc-meta {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px 16px;
-  margin: 8px 4px 0;
-  color: var(--muted);
-  font-size: 0.8em;
-}
-.lc-meta span {
-  margin-right: auto;
-}
-.lc-meta button {
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--link);
-  font: inherit;
-  cursor: pointer;
-}
-.lc-backstage-toggle {
-  display: none;
-}
 
-/* ── Les coulisses : le schéma, à côté du chat ───────────────────────── */
+/* ── Les coulisses : un panneau latéral, ouvert à la demande ─────────── */
 .lc-backstage {
-  position: sticky;
-  top: 80px;
-  align-self: start;
-  padding-top: 36px;
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  width: min(580px, 46vw);
+  min-height: 0;
+  padding: 10px 16px 12px;
+  border-left: 1px solid var(--border);
+  background: color-mix(in srgb, var(--card) 45%, transparent);
+  overflow-y: auto;
+}
+.lc-backstage-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
 }
 .lc-backstage h2 {
-  margin: 0 0 4px;
-  font-size: 1.05rem;
+  margin: 0;
+  font-size: 1rem;
 }
 .lc-backstage-lead {
-  margin: 0 0 12px;
+  margin: 2px 0 10px;
   color: var(--muted);
-  font-size: 0.86em;
+  font-size: 0.84em;
+}
+.lc-icon-button {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+.lc-icon-button:hover {
+  background: color-mix(in srgb, var(--fg) 8%, transparent);
+  color: var(--fg);
+}
+/* Dans le panneau, le schéma prend toute la hauteur laissée libre. */
+.lc-backstage .lc-flow {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+.lc-backstage .lc-flow-canvas {
+  flex: 1;
+  height: auto;
+  min-height: 360px;
 }
 .lc-flow {
   margin: 0;
@@ -448,32 +658,35 @@
   color: var(--fg);
 }
 
-/* ── Écran étroit : le chat seul, les coulisses à la demande ─────────── */
-@media (max-width: 1100px) {
-  .lc-shell {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .lc-backstage-toggle {
-    display: inline;
-  }
+/* ── Écran étroit : les coulisses passent PAR-DESSUS le chat ─────────── */
+@media (max-width: 1000px) {
   .lc-backstage {
-    display: none;
-  }
-  .lc-shell-open .lc-backstage {
     position: fixed;
-    top: 64px;
+    top: 0;
     right: 0;
-    bottom: 0;
+    bottom: var(--nodefony-debugbar-height, 0px);
     z-index: 30;
-    display: block;
-    width: min(440px, 100vw);
-    padding: 20px 16px;
-    border-left: 1px solid var(--border);
+    width: min(520px, 100vw);
     background: var(--bg);
-    overflow-y: auto;
+    box-shadow: -12px 0 32px -20px
+      color-mix(in srgb, var(--fg) 60%, transparent);
   }
-  .lc-flow-canvas {
-    height: 520px;
+}
+/* Téléphone : les gestes de la barre en icônes, le titre garde la place. */
+@media (max-width: 560px) {
+  .lc-ghost {
+    padding: 7px;
+  }
+  .lc-ghost-text {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .lc-msg-user {
+    max-width: 90%;
   }
 }
 

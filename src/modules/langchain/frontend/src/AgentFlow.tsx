@@ -233,6 +233,7 @@ function Block({ data }: NodeProps<BlockNode>) {
           </span>
           <span
             className={`lc-dot is-${status}${data.active ? " is-pulse" : ""}`}
+            role="img"
             aria-label={`État : ${status}`}
           />
         </div>

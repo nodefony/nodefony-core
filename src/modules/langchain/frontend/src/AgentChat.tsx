@@ -1,13 +1,16 @@
 /**
- * Le chat de l'agent — une conversation, comme un vrai chat : vos messages à
- * droite, ceux de l'agent à gauche, chaque outil qu'il appelle en pastille
- * dépliable, et la zone de saisie en bas. À droite, les « coulisses » : le
- * schéma de ce qui se passe, qui s'anime pendant que l'agent travaille.
+ * Le chat de l'agent, mis en page comme un chat d'assistant : à vide, la
+ * marque et la saisie au centre de l'écran ; en conversation, une barre fine
+ * en haut, le fil qui défile dans sa colonne et la saisie collée dessous. La
+ * carte de saisie porte le CHOIX DU MODÈLE (Claude Code, Ollama), en bas à
+ * gauche ; un bouton ouvre les « coulisses » — le schéma vivant de l'agent —
+ * en panneau latéral.
  *
- * Tout passe par la socket Nodefony du module : `langchain:ask` porte la
- * question, `langchain:agent` rapporte chaque étape à CETTE page seule. La
- * mémoire de la conversation vit côté serveur (checkpointer LangGraph) :
- * `langchain:reset` en ouvre une nouvelle.
+ * Tout passe par la socket Nodefony du module : `langchain:models` donne le
+ * catalogue, `langchain:ask` porte la question et le modèle choisi,
+ * `langchain:agent` rapporte chaque étape à CETTE page seule. La mémoire de la
+ * conversation vit côté serveur (checkpointer LangGraph) : `langchain:reset`
+ * en ouvre une nouvelle.
  */
 import {
   useEffect,
@@ -18,11 +21,43 @@ import {
   type SubmitEvent,
 } from "react";
 import { NodefonySocket } from "nodefony/client";
+import {
+  IconArrowUp,
+  IconChevronDown,
+  IconLayoutSidebarRight,
+  IconMessagePlus,
+  IconX,
+} from "@tabler/icons-react";
 import { NODEFONY_LOGO } from "./brand";
+import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
 import { AgentFlow, type AgentPhase, type IFlowLive } from "./AgentFlow";
+
+/**
+ * Le Markdown de l'agent, listes et tableaux GFM compris. Le HTML brut qu'il
+ * écrirait n'est JAMAIS rendu (défaut de react-markdown) : sa sortie reste du
+ * texte, jamais du balisage injecté dans la page.
+ */
+const REMARK_PLUGINS = [remarkGfm];
 
 /** Un modèle répond en quelques secondes ; une boucle à outils, plus. */
 const ASK_TIMEOUT_MS = 120_000;
+
+/** Le modèle choisi, retenu par CE navigateur (simple confort). */
+const MODEL_KEY = "nf-langchain-model";
+
+/** Les fournisseurs, dans l'ordre du sélecteur. */
+const PROVIDERS = [
+  ["claude-code", "Claude Code"],
+  ["ollama", "Ollama"],
+] as const;
+
+/** Un modèle du catalogue servi par `langchain:models`. */
+interface IModelChoice {
+  id: string;
+  provider: string;
+  name: string;
+}
 
 /** Un outil appelé pendant une réponse : ses arguments, puis son résultat. */
 interface IToolUse {
@@ -41,6 +76,8 @@ interface IMessage {
   tools: IToolUse[];
   pending: boolean;
   failure: string | null;
+  /** Le modèle qui a répondu (messages de l'agent). */
+  model: string | null;
 }
 
 /** Ce qui arrive du réseau n'est pas fiable : on lit, on ne présume pas. */
@@ -52,6 +89,64 @@ function read(value: unknown, key: string): unknown {
 
 function asText(value: unknown): string {
   return typeof value === "string" ? value : "";
+}
+
+/**
+ * Attend que la socket soit OUVERTE. `connect()` seul ne suffit pas : appelé
+ * pendant une connexion déjà en cours (double montage de React en
+ * développement), il rend la main AVANT l'ouverture, et une requête partie
+ * aussitôt échoue.
+ */
+async function whenConnected(socket: NodefonySocket): Promise<void> {
+  await socket.connect();
+  if (socket.state === "connected") return;
+  await new Promise<void>((resolve, reject) => {
+    const off = socket.onState((state) => {
+      if (state === "connected") {
+        off();
+        resolve();
+      } else if (state === "error" || state === "disconnected") {
+        off();
+        reject(new Error(`socket ${state}`));
+      }
+    });
+  });
+}
+
+/** Le catalogue reçu, filtré : un modèle mal formé n'est pas proposé. */
+function readCatalog(value: unknown): IModelChoice[] {
+  const list = read(value, "models");
+  if (!Array.isArray(list)) return [];
+  return list.flatMap((item: unknown) => {
+    const id = asText(read(item, "id"));
+    const provider = asText(read(item, "provider"));
+    const name = asText(read(item, "name"));
+    return id === "" || name === "" ? [] : [{ id, provider, name }];
+  });
+}
+
+function loadChoice(): string | null {
+  try {
+    return localStorage.getItem(MODEL_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function saveChoice(id: string): void {
+  try {
+    localStorage.setItem(MODEL_KEY, id);
+  } catch {
+    // stockage refusé (navigation privée) : le choix vaut pour la page
+  }
+}
+
+/** `claude-code:haiku` → `Claude Code · haiku`. */
+function modelLabel(id: string, models: readonly IModelChoice[]): string {
+  const model = models.find((m) => m.id === id);
+  if (model === undefined) return id;
+  const provider = PROVIDERS.find(([key]) => key === model.provider);
+  return `${provider?.[1] ?? model.provider} · ${model.name}`;
 }
 
 /** Les arguments d'un appel, lisibles d'un coup d'œil : `Lyon`, `Brest`. */
@@ -126,16 +221,60 @@ function ToolPill({ tool }: { tool: IToolUse }) {
   );
 }
 
-/** Le chat complet : en-tête, fil, saisie, et les coulisses à côté. */
+/** Le sélecteur de modèle, en bas à gauche de la carte de saisie. */
+function ModelPicker({
+  models,
+  value,
+  disabled,
+  onChange,
+}: {
+  models: readonly IModelChoice[];
+  value: string;
+  disabled: boolean;
+  onChange: (id: string) => void;
+}) {
+  if (models.length === 0) {
+    return <span className="lc-model lc-model-none">{value}</span>;
+  }
+  return (
+    <label className="lc-model">
+      <span className="lc-sr">Modèle</span>
+      <select
+        value={value}
+        disabled={disabled}
+        onChange={(event) => onChange(event.target.value)}
+      >
+        {PROVIDERS.map(([provider, title]) => {
+          const group = models.filter((m) => m.provider === provider);
+          return group.length === 0 ? null : (
+            <optgroup key={provider} label={title}>
+              {group.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {title} · {m.name}
+                </option>
+              ))}
+            </optgroup>
+          );
+        })}
+      </select>
+      <IconChevronDown size={14} aria-hidden="true" />
+    </label>
+  );
+}
+
+/** Le chat complet : barre, fil, saisie, et les coulisses à la demande. */
 export function AgentChat({ dark }: { dark: boolean }) {
   const socketRef = useRef<NodefonySocket | null>(null);
   const nextId = useRef(0);
   const endRef = useRef<HTMLDivElement | null>(null);
+  const inputRef = useRef<HTMLTextAreaElement | null>(null);
   const [messages, setMessages] = useState<IMessage[]>([]);
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
   const [phase, setPhase] = useState<AgentPhase>("idle");
+  const [models, setModels] = useState<IModelChoice[]>([]);
   const [model, setModel] = useState("…");
+  const [offline, setOffline] = useState(false);
   const [backstage, setBackstage] = useState(false);
   const [tools, setTools] = useState<string[]>([]);
   const [stats, setStats] = useState<IStats>(NO_STATS);
@@ -199,22 +338,48 @@ export function AgentChat({ dark }: { dark: boolean }) {
         });
       }
     });
-    void socket
-      .connect()
-      .then(() => socket.request("langchain:status"))
-      .then((status) => {
-        setModel(asText(read(status, "model")) || "…");
+    // Un montage démonté (double montage de développement) ne touche plus à
+    // l'état : seul le dernier fait foi.
+    let alive = true;
+    void whenConnected(socket)
+      .then(() =>
+        Promise.all([
+          socket.request("langchain:models"),
+          socket.request("langchain:status"),
+        ]),
+      )
+      .then(([catalog, status]) => {
+        if (!alive) return;
+        const list = readCatalog(catalog);
+        const stored = loadChoice();
+        setModels(list);
+        setModel(
+          stored !== null && list.some((m) => m.id === stored)
+            ? stored
+            : asText(read(catalog, "current")) || "…",
+        );
         const served = read(status, "tools");
         setTools(Array.isArray(served) ? served.map(String) : []);
       })
-      .catch(() => setModel("socket indisponible"));
-    return off;
+      .catch(() => {
+        if (alive) setOffline(true);
+      });
+    return () => {
+      alive = false;
+      off();
+    };
   }, []);
 
   // Le dernier message reste en vue pendant que l'agent écrit.
   useEffect(() => {
     endRef.current?.scrollIntoView({ block: "end", behavior: "smooth" });
   }, [messages]);
+
+  const chooseModel = (id: string): void => {
+    setModel(id);
+    saveChoice(id);
+    inputRef.current?.focus();
+  };
 
   const send = async (text: string): Promise<void> => {
     const socket = socketRef.current;
@@ -227,6 +392,8 @@ export function AgentChat({ dark }: { dark: boolean }) {
     turnStart.current = askStart.current;
     setStats((s) => ({ ...s, questions: s.questions + 1 }));
     nextId.current += 2;
+    // Catalogue pas encore reçu : le serveur prend son modèle par défaut.
+    const chosen = models.some((m) => m.id === model) ? model : undefined;
     setMessages((list) => [
       ...list,
       {
@@ -236,6 +403,7 @@ export function AgentChat({ dark }: { dark: boolean }) {
         tools: [],
         pending: false,
         failure: null,
+        model: null,
       },
       {
         id: nextId.current,
@@ -244,12 +412,13 @@ export function AgentChat({ dark }: { dark: boolean }) {
         tools: [],
         pending: true,
         failure: null,
+        model: chosen === undefined ? null : modelLabel(chosen, models),
       },
     ]);
     try {
       const result = await socket.request(
         "langchain:ask",
-        { question },
+        chosen === undefined ? { question } : { question, model: chosen },
         ASK_TIMEOUT_MS,
       );
       // La réponse finale fait foi : un modèle qui ne diffuse pas son texte
@@ -269,6 +438,7 @@ export function AgentChat({ dark }: { dark: boolean }) {
       patchAgent((m) => ({ ...m, pending: false, failure }));
     } finally {
       setBusy(false);
+      inputRef.current?.focus();
     }
   };
 
@@ -278,6 +448,7 @@ export function AgentChat({ dark }: { dark: boolean }) {
     setMessages([]);
     setStats(NO_STATS);
     setPhase("idle");
+    inputRef.current?.focus();
   };
 
   // Les chiffres de chaque bloc des coulisses, recalculés à chaque étape.
@@ -334,125 +505,200 @@ export function AgentChat({ dark }: { dark: boolean }) {
     }
   };
 
+  const empty = messages.length === 0;
+  const label = offline ? "socket indisponible" : modelLabel(model, models);
+
+  const composer = (
+    <form className="lc-composer" onSubmit={onSubmit}>
+      <label className="lc-sr" htmlFor="lc-question">
+        Question
+      </label>
+      <textarea
+        id="lc-question"
+        ref={inputRef}
+        rows={empty ? 2 : 1}
+        value={draft}
+        maxLength={2000}
+        placeholder={
+          empty ? "Demande la météo d'une ville…" : "Répondre à l'agent…"
+        }
+        onChange={(event) => setDraft(event.target.value)}
+        onKeyDown={onKeyDown}
+      />
+      <div className="lc-composer-row">
+        <ModelPicker
+          models={models}
+          value={offline ? label : model}
+          disabled={busy}
+          onChange={chooseModel}
+        />
+        <button
+          type="submit"
+          className="lc-send"
+          disabled={busy || draft.trim() === ""}
+          aria-label="Envoyer"
+          title="Envoyer (Entrée)"
+        >
+          <IconArrowUp size={18} stroke={2.4} aria-hidden="true" />
+        </button>
+      </div>
+    </form>
+  );
+
   return (
     <div className={backstage ? "lc-shell lc-shell-open" : "lc-shell"}>
       <section className="lc-chat" aria-label="Conversation avec l'agent">
-        <header className="lc-hero">
-          <img src={NODEFONY_LOGO} alt="" width={56} height={56} />
-          <h1>Un agent LangChain dans Nodefony</h1>
-          <p>
-            Nodefony fait le serveur et la gouvernance, LangChain fait l'IA.
-          </p>
+        <header className="lc-chatbar">
+          {!empty && (
+            <h1 className="lc-chatbar-title">
+              <img src={NODEFONY_LOGO} alt="" width={22} height={22} />
+              Un agent LangChain dans Nodefony
+            </h1>
+          )}
+          <div className="lc-chatbar-tools">
+            {!empty && (
+              <button
+                type="button"
+                className="lc-ghost"
+                onClick={() => void reset()}
+                disabled={busy}
+              >
+                <IconMessagePlus size={16} aria-hidden="true" />
+                <span className="lc-ghost-text">Nouvelle conversation</span>
+              </button>
+            )}
+            <button
+              type="button"
+              className="lc-ghost"
+              aria-expanded={backstage}
+              aria-controls="lc-backstage"
+              onClick={() => setBackstage(!backstage)}
+            >
+              <IconLayoutSidebarRight size={16} aria-hidden="true" />
+              <span className="lc-ghost-text">Coulisses</span>
+            </button>
+          </div>
         </header>
 
-        <ol className="lc-thread" aria-live="polite">
-          {messages.map((message) =>
-            message.role === "user" ? (
-              <li key={message.id} className="lc-msg lc-msg-user">
-                <span className="lc-who">Vous</span>
-                <p>{message.text}</p>
-              </li>
-            ) : (
-              <li key={message.id} className="lc-msg lc-msg-agent">
-                <span className="lc-who">Agent</span>
-                {message.tools.map((tool) => (
-                  <ToolPill key={tool.id} tool={tool} />
-                ))}
-                {message.text !== "" && <p>{message.text}</p>}
-                {message.pending && message.text === "" && (
-                  <p className="lc-typing" aria-label="L'agent réfléchit">
-                    <span />
-                    <span />
-                    <span />
-                  </p>
-                )}
-                {message.failure !== null && (
-                  <p className="lc-failure" role="alert">
-                    {message.failure}
-                  </p>
-                )}
-              </li>
-            ),
-          )}
-        </ol>
-        <div ref={endRef} />
-
-        <div className="lc-dock">
-          {messages.length === 0 && (
+        {empty ? (
+          <div className="lc-welcome">
+            <img src={NODEFONY_LOGO} alt="" width={52} height={52} />
+            <h1>Un agent LangChain dans Nodefony</h1>
+            <p className="lc-welcome-lead">
+              Nodefony fait le serveur et la gouvernance, LangChain fait l'IA.
+            </p>
+            {composer}
             <div className="lc-examples" role="group" aria-label="Exemples">
               {EXAMPLES.map((example) => (
                 <button
                   key={example}
                   type="button"
-                  disabled={busy}
+                  disabled={busy || offline}
                   onClick={() => void send(example)}
                 >
                   {example}
                 </button>
               ))}
             </div>
-          )}
-          <form className="lc-composer" onSubmit={onSubmit}>
-            <label className="lc-sr" htmlFor="lc-question">
-              Question
-            </label>
-            <textarea
-              id="lc-question"
-              rows={1}
-              value={draft}
-              maxLength={2000}
-              placeholder="Demande la météo d'une ville…"
-              onChange={(event) => setDraft(event.target.value)}
-              onKeyDown={onKeyDown}
-            />
-            <button
-              type="submit"
-              disabled={busy || draft.trim() === ""}
-              aria-label="Envoyer"
-              title="Envoyer"
-            >
-              <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                <path
-                  d="M12 19V5M5 12l7-7 7 7"
-                  stroke="currentColor"
-                  strokeWidth="2.2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-              </svg>
-            </button>
-          </form>
-          <p className="lc-meta">
-            <span>
-              Modèle : <code>{model}</code>
-            </span>
-            <button
-              type="button"
-              onClick={() => void reset()}
-              disabled={busy || messages.length === 0}
-            >
-              Nouvelle conversation
-            </button>
-            <button
-              type="button"
-              className="lc-backstage-toggle"
-              aria-expanded={backstage}
-              onClick={() => setBackstage(!backstage)}
-            >
-              {backstage ? "Masquer les coulisses" : "Voir les coulisses"}
-            </button>
-          </p>
-        </div>
+          </div>
+        ) : (
+          <>
+            <div className="lc-scroll">
+              <ol className="lc-thread" aria-live="polite">
+                {messages.map((message) =>
+                  message.role === "user" ? (
+                    <li key={message.id} className="lc-msg lc-msg-user">
+                      <p>{message.text}</p>
+                    </li>
+                  ) : (
+                    <li key={message.id} className="lc-msg lc-msg-agent">
+                      <span className="lc-who">
+                        <img
+                          src={NODEFONY_LOGO}
+                          alt=""
+                          width={18}
+                          height={18}
+                        />
+                        Agent
+                        {message.model !== null && (
+                          <span className="lc-who-model">{message.model}</span>
+                        )}
+                      </span>
+                      {message.tools.map((tool) => (
+                        <ToolPill key={tool.id} tool={tool} />
+                      ))}
+                      {message.text !== "" && (
+                        <div className="lc-md">
+                          <ReactMarkdown remarkPlugins={REMARK_PLUGINS}>
+                            {message.text}
+                          </ReactMarkdown>
+                        </div>
+                      )}
+                      {message.pending && message.text === "" && (
+                        <p
+                          className="lc-typing"
+                          role="img"
+                          aria-label="L'agent réfléchit"
+                        >
+                          <span />
+                          <span />
+                          <span />
+                        </p>
+                      )}
+                      {message.failure !== null && (
+                        <p className="lc-failure" role="alert">
+                          {message.failure}
+                        </p>
+                      )}
+                    </li>
+                  ),
+                )}
+              </ol>
+              <div ref={endRef} />
+            </div>
+            <div className="lc-dock">
+              {composer}
+              <p className="lc-note">
+                L'agent n'appelle que les outils que vous avez le droit
+                d'appeler
+                {tools.length > 0 && (
+                  <>
+                    {" "}
+                    : <code>{tools.join(", ")}</code>
+                  </>
+                )}
+                .
+              </p>
+            </div>
+          </>
+        )}
       </section>
 
-      <aside className="lc-backstage" aria-label="Coulisses de l'agent">
-        <h2>Coulisses</h2>
-        <p className="lc-backstage-lead">
-          Ce qui se passe pendant que l'agent répond — clique un bloc pour
-          savoir ce qu'il fait.
-        </p>
-        <AgentFlow phase={phase} model={model} live={live} dark={dark} />
-      </aside>
+      {backstage && (
+        <aside
+          id="lc-backstage"
+          className="lc-backstage"
+          aria-label="Coulisses de l'agent"
+        >
+          <header className="lc-backstage-head">
+            <h2>Coulisses</h2>
+            <button
+              type="button"
+              className="lc-icon-button"
+              onClick={() => setBackstage(false)}
+              aria-label="Fermer les coulisses"
+              title="Fermer"
+            >
+              <IconX size={16} aria-hidden="true" />
+            </button>
+          </header>
+          <p className="lc-backstage-lead">
+            Ce qui se passe pendant que l'agent répond — clique un bloc pour
+            savoir ce qu'il fait.
+          </p>
+          <AgentFlow phase={phase} model={label} live={live} dark={dark} />
+        </aside>
+      )}
     </div>
   );
 }

@@ -121,7 +121,7 @@ export function App() {
   const [dark, toggleTheme] = useDarkTheme();
   const dev = DEV_HOME;
   return (
-    <>
+    <div className="lc-app">
       <header className="nf-topbar">
         <a className="nf-brand" href="/">
           <img src={NODEFONY_LOGO} alt="" width={30} height={30} />
@@ -182,6 +182,6 @@ export function App() {
       <main className="lc-main">
         <AgentChat dark={dark} />
       </main>
-    </>
+    </div>
   );
 }
