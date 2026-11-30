@@ -47,6 +47,10 @@ export const langchainConfigSchema = z.strictObject({
    * Qui fait le cerveau de l'agent : Ollama en local (défaut, sans clé), ou
    * Claude Code (`claude -p`, installé et connecté sur le poste — mode de
    * développement). L'agent, ses outils et la page ne changent pas.
+   *
+   * ⚠️ `claude-code` jamais en production : les conditions d'Anthropic
+   * interdisent de servir les demandes d'autres personnes par un abonnement
+   * claude.ai — un produit utilise une clé d'API (voir `ClaudeCodeChatModel`).
    */
   provider: z
     .enum(["ollama", "claude-code"])

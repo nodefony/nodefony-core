@@ -34,6 +34,15 @@ Deux cerveaux au choix (`provider`), l'agent et ses outils ne changent pas :
 - `claude-code` — `claude -p`, Claude Code installé et connecté sur le poste
   (mode de développement : il consomme l'abonnement de qui le lance).
 
+> ⚠️ **`claude-code` : jamais en production, ni pour servir d'autres
+> personnes.** Les [conditions d'Anthropic](https://code.claude.com/docs/en/legal-and-compliance)
+> interdisent à une application de faire passer les demandes de ses
+> utilisateurs par un abonnement claude.ai (Free, Pro, Max) : un produit
+> s'authentifie par une clé d'API de la Claude Console. Ce provider sert la
+> démonstration et le développement sur votre poste, avec votre compte. Claude
+> Code est sous licence propriétaire : le module ne l'embarque pas, il lance
+> l'exécutable que vous avez installé.
+
 Sans le provider choisi, les tests passent (modèle factice) mais la page
 répond une erreur.
 

@@ -206,6 +206,16 @@ export function parseClaudeTurn(stdout: string, turn: number): AIMessage {
  * Mode de DÉVELOPPEMENT : il suppose `claude` installé et connecté sur le
  * poste, consomme l'abonnement de son utilisateur, et ne diffuse pas le texte
  * au fil de l'eau (la réponse arrive d'un bloc).
+ *
+ * ⚠️ **Jamais en production, ni pour servir d'autres personnes.** Les
+ * conditions d'Anthropic interdisent à une application de faire passer les
+ * demandes de ses utilisateurs par un abonnement claude.ai (Free, Pro, Max) :
+ * un produit s'authentifie par une clé d'API de la Claude Console
+ * (https://code.claude.com/docs/en/legal-and-compliance). Ce modèle sert la
+ * démonstration et le développement sur SON poste, avec SON compte. Claude
+ * Code (et le Claude Agent SDK) sont de plus sous licence propriétaire :
+ * Nodefony ne les embarque pas, il lance l'exécutable que l'utilisateur a
+ * installé.
  */
 export class ClaudeCodeChatModel extends BaseChatModel {
   readonly #fields: IClaudeCodeChatModelFields;
