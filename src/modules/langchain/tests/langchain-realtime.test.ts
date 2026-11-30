@@ -7,19 +7,27 @@ import LangchainController from "../nodefony/controllers/LangchainController";
 import { runAgent } from "../nodefony/src/runAgent";
 import { weatherTool } from "../nodefony/mcp/mcp-tools";
 import type { ILangchainService } from "../nodefony/interfaces/ILangchainService";
+import type { IAgentTurn } from "../nodefony/interfaces/IAgentEvent";
 
 /**
  * Un service réel en tout, sauf le modèle : `runAgent` + l'outil `weather`,
  * au modèle factice. Il retient l'appelant reçu, pour qu'un test puisse
  * affirmer ce que la connexion a établi.
  */
-function fakeAgent(): ILangchainService & { callers: IMcpCaller[] } {
+function fakeAgent(): ILangchainService & {
+  callers: IMcpCaller[];
+  histories: IAgentTurn[][];
+} {
   const callers: IMcpCaller[] = [];
+  const histories: IAgentTurn[][] = [];
   return {
     callers,
+    histories,
     status: () => ({ ready: true, model: "factice" }),
-    ask: (question, caller, onEvent, signal) => {
+    ask: (question, caller, onEvent, signal, history) => {
       callers.push(caller);
+      // Copie : le contrôleur continue de remplir SA liste après l'appel.
+      histories.push([...(history ?? [])]);
       return runAgent({
         model: fakeModel()
           .respondWithTools([{ name: "weather", args: { city: "Lyon" } }])
@@ -28,6 +36,7 @@ function fakeAgent(): ILangchainService & { callers: IMcpCaller[] } {
         caller,
         systemPrompt: "",
         question,
+        history,
         onEvent,
         signal,
       });
@@ -100,6 +109,27 @@ describe("LangchainController — socket de l'agent", () => {
       h.call("langchain:ask", { question: "x".repeat(2001) }),
     ).rejects.toThrow(/question/u);
     expect(agent.callers).toHaveLength(0);
+    h.dispose();
+  });
+
+  it("la conversation se SUIT : la 2e question reçoit la 1re et sa réponse ; reset oublie", async () => {
+    const agent = fakeAgent();
+    const h = createRealtimeHarness(
+      (ctx) => new LangchainController(ctx, agent),
+    );
+    await h.connect();
+
+    await h.call("langchain:ask", { question: "Météo à Lyon ?" });
+    await h.call("langchain:ask", { question: "Et à Paris ?" });
+    await h.call("langchain:reset");
+    await h.call("langchain:ask", { question: "Bonjour" });
+
+    expect(agent.histories[0]).toEqual([]);
+    expect(agent.histories[1]).toEqual([
+      { role: "user", content: "Météo à Lyon ?" },
+      { role: "assistant", content: "Il pleut à Lyon, 7 °C." },
+    ]);
+    expect(agent.histories[2]).toEqual([]);
     h.dispose();
   });
 

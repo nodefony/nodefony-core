@@ -1,7 +1,16 @@
-import { createAgent, AIMessageChunk } from "langchain";
+import {
+  createAgent,
+  AIMessage,
+  AIMessageChunk,
+  HumanMessage,
+} from "langchain";
 import type { BaseChatModel } from "@langchain/core/language_models/chat_models";
 import type { IMcpCaller, IMcpTool, IMcpToolRun } from "nodefony";
-import type { IAgentAnswer, IAgentEventSink } from "../interfaces/IAgentEvent";
+import type {
+  IAgentAnswer,
+  IAgentEventSink,
+  IAgentTurn,
+} from "../interfaces/IAgentEvent";
 import { toLangchainTool } from "./toLangchainTool";
 
 /** Ce qu'il faut pour faire répondre l'agent à UNE question. */
@@ -16,6 +25,8 @@ export interface IRunAgentOptions {
   systemPrompt: string;
   /** La question posée. */
   question: string;
+  /** Les échanges précédents, rejoués au modèle avant la question. */
+  history?: readonly IAgentTurn[] | undefined;
   /** Reçoit le texte et les appels d'outils au fil de l'eau. */
   onEvent: IAgentEventSink;
   /** Abattu quand le client s'en va : la boucle s'arrête. */
@@ -89,7 +100,16 @@ export async function runAgent(
 
   let text = "";
   const stream = await agent.stream(
-    { messages: [{ role: "user", content: options.question }] },
+    {
+      messages: [
+        ...(options.history ?? []).map((turn) =>
+          turn.role === "user"
+            ? new HumanMessage(turn.content)
+            : new AIMessage(turn.content),
+        ),
+        new HumanMessage(options.question),
+      ],
+    },
     { streamMode: ["messages", "values"], signal },
   );
   for await (const [mode, chunk] of stream) {

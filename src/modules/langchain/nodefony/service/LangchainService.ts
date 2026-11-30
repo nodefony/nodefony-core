@@ -3,7 +3,11 @@ import type { IMcpCaller } from "nodefony";
 import { collectMcpTools } from "@nodefony/ai";
 import type { BaseChatModel } from "@langchain/core/language_models/chat_models";
 import type { ILangchainService } from "../interfaces/ILangchainService";
-import type { IAgentAnswer, IAgentEventSink } from "../interfaces/IAgentEvent";
+import type {
+  IAgentAnswer,
+  IAgentEventSink,
+  IAgentTurn,
+} from "../interfaces/IAgentEvent";
 import type { ILangchainConfig } from "../config/config";
 import { defineLangchainConfig } from "../config/defineModuleConfig";
 
@@ -118,6 +122,7 @@ class LangchainService extends Service implements ILangchainService {
     caller: IMcpCaller,
     onEvent: IAgentEventSink,
     signal?: AbortSignal,
+    history?: readonly IAgentTurn[],
   ): Promise<IAgentAnswer> {
     const tools = collectMcpTools({
       modules: { [this.module.name]: this.module },
@@ -131,6 +136,7 @@ class LangchainService extends Service implements ILangchainService {
       caller,
       systemPrompt: this.cfg.systemPrompt,
       question,
+      history,
       onEvent,
       signal,
     });

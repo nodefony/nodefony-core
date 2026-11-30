@@ -21,6 +21,16 @@ export type IAgentEvent =
  */
 export type IAgentEventSink = (event: IAgentEvent) => void;
 
+/**
+ * Un échange déjà tenu, rejoué au modèle pour qu'il suive la conversation
+ * (« et à Paris ? »). Gardé CÔTÉ SERVEUR, par connexion : un client ne peut pas
+ * fabriquer l'historique qu'il fait lire au modèle.
+ */
+export interface IAgentTurn {
+  role: "user" | "assistant";
+  content: string;
+}
+
 /** Ce que rend une question posée à l'agent, une fois la boucle terminée. */
 export interface IAgentAnswer {
   /** Le dernier message du modèle — la réponse. */

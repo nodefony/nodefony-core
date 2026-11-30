@@ -9,10 +9,21 @@ import {
   type IMcpCaller,
 } from "nodefony";
 import type { ILangchainService } from "../interfaces/ILangchainService";
-import type { IAgentAnswer, IAgentEvent } from "../interfaces/IAgentEvent";
+import type {
+  IAgentAnswer,
+  IAgentEvent,
+  IAgentTurn,
+} from "../interfaces/IAgentEvent";
 
 /** Longueur maximale d'une question — au-delà, c'est un document, pas une question. */
 const QUESTION_MAX_CHARS = 2000;
+
+/**
+ * Messages gardés en mémoire de conversation (questions et réponses) : de quoi
+ * suivre « et à Paris ? », sans laisser grossir sans fin ce que chaque tour
+ * renvoie au modèle.
+ */
+const HISTORY_MAX_TURNS = 20;
 
 /**
  * LangchainController — la socket de l'agent (JSON-RPC 2.0).
@@ -35,6 +46,12 @@ const QUESTION_MAX_CHARS = 2000;
 class LangchainController extends RealtimeController {
   /** Une question à la fois par connexion : un modèle local occupe le processeur. */
   #asking = false;
+  /**
+   * La conversation de CETTE connexion — gardée ici, jamais reçue du client :
+   * un client ne peut pas fabriquer l'historique qu'il fait lire au modèle.
+   * `null` tant qu'aucune question n'a été posée (allocation paresseuse).
+   */
+  #history: IAgentTurn[] | null = null;
 
   constructor(
     context: ContextType,
@@ -70,6 +87,13 @@ class LangchainController extends RealtimeController {
   @RealtimeAction("langchain:status", { authenticated: false })
   status(): { ready: boolean; model: string } {
     return this.agent.status();
+  }
+
+  /** Nouvelle conversation : l'agent oublie ce qui a été dit sur cette connexion. */
+  @RealtimeAction("langchain:reset", { authenticated: false })
+  reset(): { reset: true } {
+    this.#history = null;
+    return { reset: true };
   }
 
   /**
@@ -109,11 +133,23 @@ class LangchainController extends RealtimeController {
     }
     this.#asking = true;
     try {
-      return await this.agent.ask(
+      const history = this.#history ?? [];
+      const answer = await this.agent.ask(
         question,
         this.#caller(),
         (event: IAgentEvent) => this.notifyClient("langchain:agent", event),
+        undefined,
+        history,
       );
+      history.push(
+        { role: "user", content: question },
+        { role: "assistant", content: answer.text },
+      );
+      if (history.length > HISTORY_MAX_TURNS) {
+        history.splice(0, history.length - HISTORY_MAX_TURNS);
+      }
+      this.#history = history;
+      return answer;
     } finally {
       this.#asking = false;
     }
