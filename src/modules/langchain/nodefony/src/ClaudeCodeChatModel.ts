@@ -231,16 +231,33 @@ export function parseClaudeTurn(stdout: string, turn: number): AIMessage {
       id: `cc_${turn}_${index}`,
       type: "tool_call" as const,
     }));
-    return new AIMessage({
-      content: "",
-      tool_calls: toolCalls,
-      ...readUsage(parsed),
-    });
+    return withUsage(
+      new AIMessage({ content: "", tool_calls: toolCalls }),
+      parsed,
+    );
   }
-  return new AIMessage({
-    content: typeof output.text === "string" ? output.text : "",
-    ...readUsage(parsed),
-  });
+  return withUsage(
+    new AIMessage(typeof output.text === "string" ? output.text : ""),
+    parsed,
+  );
+}
+
+/**
+ * Pose sur le message le compte de jetons et la fenêtre lus dans la sortie.
+ *
+ * ⚠️ `Object.assign`, pas une affectation : le type de `usage_metadata` dépend
+ * d'une « structure » générique de message, qui le réduit à `undefined` sous
+ * `exactOptionalPropertyTypes` (config de l'application racine). À
+ * l'exécution, LangChain lit bien ce champ — Ollama le remplit de même.
+ */
+function withUsage(
+  message: AIMessage,
+  parsed: Record<string, unknown>,
+): AIMessage {
+  const { usage_metadata, response_metadata } = readUsage(parsed);
+  if (usage_metadata !== undefined) Object.assign(message, { usage_metadata });
+  Object.assign(message.response_metadata, response_metadata);
+  return message;
 }
 
 /**

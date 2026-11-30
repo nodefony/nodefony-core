@@ -1,6 +1,5 @@
 import {
   createAgent,
-  AIMessage,
   AIMessageChunk,
   HumanMessage,
   countTokensApproximately,
@@ -143,6 +142,22 @@ export async function runAgent(
 }
 
 /**
+ * Les jetons d'entrée comptés par le fournisseur, lus défensivement : sous
+ * `exactOptionalPropertyTypes`, le rétrécissement par `AIMessage.isInstance`
+ * rend `never` — on lit donc le champ comme une donnée reçue.
+ *
+ * @returns le compte, ou `null` si le fournisseur n'en a rendu aucun
+ */
+function inputTokens(message: BaseMessage): number | null {
+  if (!("usage_metadata" in message)) return null;
+  const usage: unknown = message.usage_metadata;
+  if (typeof usage !== "object" || usage === null) return null;
+  if (!("input_tokens" in usage)) return null;
+  const counted = usage.input_tokens;
+  return typeof counted === "number" && counted > 0 ? counted : null;
+}
+
+/**
  * La taille du contexte, lue sur l'état du fil : le compte de jetons que le
  * fournisseur a rendu à son DERNIER appel (porté par le dernier message du
  * modèle), sinon une estimation sur les messages seuls.
@@ -152,12 +167,15 @@ export async function runAgent(
 export function measureContext(
   messages: readonly BaseMessage[],
 ): IAgentContext {
-  for (let index = messages.length - 1; index >= 0; index -= 1) {
-    const message = messages[index];
-    if (!AIMessage.isInstance(message)) continue;
-    const counted = message.usage_metadata?.input_tokens;
-    if (counted === undefined || counted <= 0) break;
-    const window: unknown = message.response_metadata.context_window;
+  // Le DERNIER message du modèle porte le compte de son dernier appel.
+  const last = messages.findLast((message) => message.type === "ai");
+  const counted = last === undefined ? null : inputTokens(last);
+  if (last !== undefined && counted !== null) {
+    const meta: unknown = last.response_metadata;
+    const window =
+      typeof meta === "object" && meta !== null && "context_window" in meta
+        ? meta.context_window
+        : undefined;
     return {
       messages: messages.length,
       tokens: counted,
