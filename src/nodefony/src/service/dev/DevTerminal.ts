@@ -1548,14 +1548,21 @@ export class DevTerminal {
    * Hors plein écran, ou déjà prêté : `task` tourne telle quelle. L'arrêt
    * pendant le prêt (`leaveFullscreen`) n'attend pas la touche.
    *
+   * L'écran d'avant garde ce qu'on y écrit : un en-tête y nomme le programme
+   * prêté, et la ligne de la touche s'en efface au retour. Restée, elle
+   * s'affichait au prêt SUIVANT, programme en marche — la touche partait
+   * alors au programme, et l'on croyait l'écran figé (#1007).
+   *
    * @param task - le programme, lancé pendant le prêt.
+   * @param title - ce qui est prêté, tel que l'en-tête le nomme (la ligne
+   *   tapée, secrets masqués) ; absent, l'en-tête dit « terminal prêté ».
    * @returns ce que rend `task`.
    */
-  async suspend<T>(task: () => Promise<T>): Promise<T> {
+  async suspend<T>(task: () => Promise<T>, title?: string): Promise<T> {
     const full = this.#full;
     // Hors plein écran (`undefined`) ou déjà prêté.
     if (full?.lent !== null) return task();
-    this.#lend(full);
+    this.#lend(full, title);
     try {
       return await task();
     } finally {
@@ -1564,8 +1571,11 @@ export class DevTerminal {
     }
   }
 
-  /** Rend le terminal au programme : l'inverse de `#enterFullscreen`, état gardé. */
-  #lend(full: IFullscreenState): void {
+  /**
+   * Rend le terminal au programme : l'inverse de `#enterFullscreen`, état
+   * gardé. Une ligne d'en-tête, sur l'écran d'avant, dit ce qui le tient.
+   */
+  #lend(full: IFullscreenState, title?: string): void {
     full.lent = () => {};
     if (full.frameTimer) clearTimeout(full.frameTimer);
     full.frameTimer = null;
@@ -1579,7 +1589,13 @@ export class DevTerminal {
     full.input.removeListener("data", full.onData);
     full.input.setRawMode?.(false);
     full.input.pause();
-    this.#stdout.write(LEAVE_FULLSCREEN);
+    const ascii = this.#charset === "ascii";
+    const text =
+      `${ascii ? "--" : "──"} ${title ?? "terminal prêté"}` +
+      `${ascii ? " - " : " · "}retour à nodefony à la fin du programme`;
+    this.#stdout.write(
+      `${LEAVE_FULLSCREEN}${this.#color ? `\x1b[2m${text}\x1b[22m` : text}\n`,
+    );
   }
 
   /**
@@ -1594,6 +1610,9 @@ export class DevTerminal {
     return new Promise<void>((resolve) => {
       const done = (): void => {
         full.input.removeListener("data", done);
+        // La ligne n'a plus rien à dire : restée sur l'écran d'avant, elle
+        // reparaîtrait au prêt suivant, programme en marche.
+        this.#stdout.write("\r\x1b[2K");
         full.lent = () => {};
         resolve();
       };
@@ -2811,9 +2830,9 @@ export class DevTerminal {
       write,
       confirm: (request) =>
         this.#confirmInView(view, request, controller.signal, write),
-      suspend: (task) => {
+      suspend: (task, title) => {
         loan.lent = true;
-        return this.suspend(task);
+        return this.suspend(task, title);
       },
       ask: (question, signal) => this.#askInView(view, question, signal, write),
       columns: this.#size().columns,

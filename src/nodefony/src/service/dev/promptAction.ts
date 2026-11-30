@@ -54,8 +54,9 @@ export interface IPromptIO {
    * le reprend : le plein écran est quitté (mode cuit, écran d'avant), le
    * rendu s'arrête et l'ingestion continue ; `task` finie, une touche ramène
    * l'écran. Pendant le prêt, Ctrl+C va au programme, jamais au superviseur.
+   * `title` nomme ce qui est prêté dans l'en-tête écrit sur l'écran d'avant.
    */
-  suspend<T>(task: () => Promise<T>): Promise<T>;
+  suspend<T>(task: () => Promise<T>, title?: string): Promise<T>;
   /**
    * Le build que le superviseur mène en ce moment, s'il y en a un. La
    * promesse rend `true` quand il réussit ; `false` s'il échoue, si `signal`
@@ -629,18 +630,19 @@ export function terminalLineAction(
         );
         return Promise.resolve(64);
       }
+      const shown = redactSecrets(
+        line.length > PROMPT_LINE_MAX
+          ? `${line.slice(0, PROMPT_LINE_MAX)}…`
+          : line,
+      );
       if (launch === undefined) {
-        const shown =
-          line.length > PROMPT_LINE_MAX
-            ? `${line.slice(0, PROMPT_LINE_MAX)}…`
-            : line;
         io.write(
-          `« ${redactSecrets(shown)} » ne se lance pas depuis cette invite — dans un autre terminal\n`,
+          `« ${shown} » ne se lance pas depuis cette invite — dans un autre terminal\n`,
           "err",
         );
         return Promise.resolve(1);
       }
-      return io.suspend(() => launch(line, io, signal));
+      return io.suspend(() => launch(line, io, signal), `${head} ${shown}`);
     },
   };
 }

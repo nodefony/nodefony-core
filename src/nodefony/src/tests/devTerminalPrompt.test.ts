@@ -1861,6 +1861,65 @@ describe("plein écran — `/term`, le terminal prêté (#538)", () => {
     terminal.close();
   });
 
+  // #1007 — l'écran d'avant garde ce qu'on y écrit. Restée, la ligne de la
+  // touche reparaissait au prêt suivant, programme en marche : la touche
+  // partait au programme, et l'on croyait Nodefony figé.
+  it("l'écran d'avant : un en-tête nomme le programme, la ligne de la touche s'efface au retour (#1007)", async () => {
+    const prog = program();
+    const { input, terminal, written } = prompted(false, COLS, ROWS, false, [
+      prog.action,
+    ]);
+    /** L'écran d'avant (tampon normal), tel qu'un terminal le rend. */
+    const before = async (): Promise<string[]> => {
+      const term = new xterm.Terminal({
+        cols: COLS,
+        rows: ROWS,
+        allowProposedApi: true,
+      });
+      await new Promise<void>((resolve) =>
+        term.write(written.join(""), resolve),
+      );
+      const buf = term.buffer.normal;
+      const lines: string[] = [];
+      for (let i = 0; i < buf.length; i++) {
+        lines.push(buf.getLine(i)?.translateToString(true) ?? "");
+      }
+      term.dispose();
+      return lines;
+    };
+    await nextFrame();
+    input.type("/term npm init" + ENTER);
+    await nextFrame();
+    expect(
+      (await before()).some((l) =>
+        l.includes(
+          "── /term npm init · retour à nodefony à la fin du programme",
+        ),
+      ),
+      "l'en-tête nomme la ligne prêtée",
+    ).to.equal(true);
+    prog.finish(0);
+    await nextFrame();
+    input.type("x");
+    await nextFrame();
+    await nextFrame();
+    expect(terminal.lent).to.equal(false);
+    // Le prêt suivant, programme en marche : l'écran d'avant ne dit pas
+    // d'appuyer sur une touche — et l'en-tête masque un secret de la ligne.
+    input.type("/term psql postgres://alice:s3cr3t@db/app" + ENTER);
+    await nextFrame();
+    expect(terminal.lent).to.equal(true);
+    const shown = await before();
+    expect(
+      shown.some((l) => l.includes("une touche pour revenir")),
+      shown.filter(Boolean).join("\n"),
+    ).to.equal(false);
+    expect(shown.some((l) => l.includes("── /term psql"))).to.equal(true);
+    expect(shown.join("\n")).to.not.include("s3cr3t");
+    prog.finish(0);
+    terminal.close();
+  });
+
   it("l'arrêt pendant le prêt interrompt le programme, sans attendre de touche ni quitter deux fois le plein écran", async () => {
     const prog = program();
     const { input, terminal, written } = prompted(false, COLS, ROWS, false, [
