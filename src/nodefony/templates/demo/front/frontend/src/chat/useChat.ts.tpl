@@ -11,6 +11,7 @@ import {
   CHAT_REALTIME_PATH,
   messagePreview,
   nextTyping,
+  ROOM_HISTORY_SIZE,
   type ChatContract,
   type ChatMessage,
 } from "./chatContract";
@@ -33,9 +34,6 @@ import {
   type IMemberRow,
   type IRosterRow,
 } from "./roster";
-
-/** Messages rechargés à l'ouverture d'un salon et à chaque reconnexion. */
-const HISTORY_SIZE = 50;
 
 /** Un signal de frappe au plus toutes les deux secondes. */
 const TYPING_THROTTLE_MS = 2000;
@@ -405,32 +403,22 @@ export function useChat(): IChatRoom {
     };
     reloadMembers.current = loadMembers;
     // #endregion
-    // #region chat-history-client
-    // Relu à chaque connexion, APRÈS l'abonnement effectif : un message publié
-    // entre la lecture et l'abonnement serait perdu. La page relue se recoupe
-    // par `id` avec ce qu'on montrait ; un trou remplace au lieu de fusionner.
-    const loadHistory = () => {
-      socket
-        .whenSubscribed(channel)
-        .then(() =>
-          socket.get("/demo/chat/rooms/{room}/history", {
-            params: { room: roomId },
-            query: { limit: HISTORY_SIZE },
-          }),
-        )
-        .then((past) => {
-          if (live)
-            setMessages((known) => catchUpMessages(known, past, HISTORY_SIZE));
-        })
-        .catch(() => {
-          // Refus, salon quitté ou coupure : le refus du canal le dira.
-        });
-    };
-    // #endregion
     const offs = [
       // #region chat-room-client
       // Le canal du salon porte ses messages ET sa frappe, typés par le contrat.
       socket.on(channel, (frame) => {
+        // #region chat-history-client
+        // L'historique arrive SEUL, à chaque (ré)abonnement, avant le direct :
+        // le salon le donne à qui entre. Il se recoupe par `id` avec ce qu'on
+        // montrait ; un trou remplace au lieu de fusionner.
+        if (frame.kind === "history") {
+          const past = frame.messages;
+          setMessages((known) =>
+            catchUpMessages(known, past, ROOM_HISTORY_SIZE),
+          );
+          return;
+        }
+        // #endregion
         // Ni sa propre frappe, ni celle d'un auteur dont le message vient d'arriver.
         const self = socket.identity?.userIdentifier ?? null;
         setTyping((current) => nextTyping(current, frame, self));
@@ -509,16 +497,11 @@ export function useChat(): IChatRoom {
         setRoomId(LOBBY_ROOM_ID);
       }),
       socket.onState((next) => {
-        if (next !== "connected") return;
-        loadHistory();
-        loadMembers();
+        if (next === "connected") loadMembers();
       }),
     ];
     socket.subscribe(channel);
-    if (socket.state === "connected") {
-      loadHistory();
-      loadMembers();
-    }
+    if (socket.state === "connected") loadMembers();
     return () => {
       live = false;
       if (reloadMembers.current === loadMembers) reloadMembers.current = null;

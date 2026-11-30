@@ -66,6 +66,8 @@ import type {
 import type { RealtimePublish } from "../../interfaces/IRealtimeController";
 import type { IClientLogsLimits } from "../../interfaces/IClientLogsLimits";
 import type { IChannelPolicy } from "../../interfaces/IChannelPolicy";
+import type { IRealtimeChannelProvider } from "../../interfaces/IRealtimeChannelProvider";
+import { isThenable } from "../guards";
 import type {
   IRealtimeConnProbe,
   IRealtimeProbe,
@@ -327,18 +329,33 @@ export class ChannelFrame {
 /**
  * Fabrique le provider PARTAGÉ d'un canal (listener/ticker qui pousse via `publish`).
  * Appelée UNE fois, au 1ᵉʳ abonné. Renvoie son `dispose` (appelé au dernier
- * désabonné) ou `null` si le canal est inconnu. Le provider doit capturer des deps
- * **long-lived** (kernel/syslog/broker, valeurs simples) — JAMAIS la connexion qui
- * a déclenché la création (elle peut fermer alors que le provider partagé survit).
+ * désabonné), ou un {@link IRealtimeChannelProvider} quand elle sert aussi l'état
+ * courant à chaque nouvel abonné (`snapshot`), ou `null` si le canal est inconnu.
+ * Le provider doit capturer des deps **long-lived** (kernel/syslog/broker, valeurs
+ * simples) — JAMAIS la connexion qui a déclenché la création (elle peut fermer
+ * alors que le provider partagé survit).
  */
 export type ChannelFactory = (
   channel: string,
   publish: RealtimePublish,
-) => (() => void) | null;
+) => (() => void) | IRealtimeChannelProvider | null;
 
 interface ChannelState {
   /** dispose du provider partagé (`null` brièvement pendant la création). */
   dispose: (() => void) | null;
+  /**
+   * État courant à donner à chaque nouvel abonné ({@link IRealtimeChannelProvider.snapshot}),
+   * posé avec `dispose` par la fabrique. `null` = la fabrique n'en sert pas : rien
+   * n'est appelé. Lu au seul abonnement, jamais par le fan-out. Typé `unknown` :
+   * une fabrique JavaScript peut rendre n'importe quoi, le hub le vérifie.
+   */
+  snapshot: (() => unknown) | null;
+  /**
+   * Abonnés dont l'état courant est en cours de lecture (`snapshot()` a rendu une
+   * Promise), chacun remplacé dans `sinks` par le tampon qui retient son direct.
+   * `null` hors de ces instants — alloué à la première lecture asynchrone.
+   */
+  pending: Map<ChannelSink, PendingSnapshot> | null;
   /**
    * Le canal a-t-il un **propriétaire** — c'est-à-dire une fabrique qui a
    * répondu de lui et fourni un provider réel ? `false` = état **passif** :
@@ -395,10 +412,69 @@ export interface IChannelPolicyClaim {
 }
 
 /**
- * Fabrique intégrée du canal personnel : il n'a pas de source, seul `publish`
- * l'alimente. Partagée par tous les canaux `user:` — aucune allocation par canal.
+ * Nettoyage vide, PARTAGÉ — aucune allocation par canal. Sert le canal personnel
+ * (sans source, seul `publish` l'alimente) et toute fabrique qui rend un
+ * {@link IRealtimeChannelProvider} sans `dispose`.
  */
-const USER_CHANNEL_DISPOSE = (): void => {};
+const NOOP_DISPOSE = (): void => {};
+
+/**
+ * Messages retenus au plus pour UN abonné pendant la lecture asynchrone de son
+ * état ; au-delà, l'attente est abandonnée et l'abonné reçoit le direct sans
+ * état. Borne la mémoire d'une lecture qui ne finit jamais sur un canal actif,
+ * sans armer de minuteur : un canal calme ne retient rien, donc ne coûte rien.
+ */
+const SNAPSHOT_PENDING_LIMIT = 1024;
+
+/**
+ * Un abonné dont l'état courant est en cours de lecture. Son `holder` tient sa
+ * place dans le canal et RETIENT ce qui y est publié, pour le livrer APRÈS l'état :
+ * un état lu avant une mise à jour ne l'écrase jamais. Le fan-out n'y voit qu'un
+ * abonné comme un autre — son chemin ne change pas.
+ */
+class PendingSnapshot {
+  /** L'abonné réel, rendu à sa place à la fin de l'attente. */
+  readonly sink: ChannelSink;
+  /** Tient la place de `sink` dans le canal tant que l'état n'est pas arrivé. */
+  readonly holder: ChannelSink;
+  /** Charges publiées pendant l'attente, dans l'ordre — allouées au premier message. */
+  held: unknown[] | null = null;
+  /**
+   * Débordement : l'état ne sera plus livré, le retenu est parti et le tampon
+   * RELAIE désormais tout droit, jusqu'à la fin de la lecture qui rend sa place à
+   * `sink`. Pourquoi ne pas la lui rendre sur-le-champ : le débordement survient
+   * pendant la diffusion, qui parcourt le `Set` des abonnés — `sink` remis dans
+   * le `Set` à cet instant serait visité par la même boucle, et recevrait deux
+   * fois le message courant.
+   */
+  abandoned = false;
+
+  constructor(sink: ChannelSink, overflow: () => void) {
+    this.sink = sink;
+    this.holder = (payload, frame) => {
+      if (this.abandoned) {
+        sink(payload, frame);
+        return;
+      }
+      const held = (this.held ??= []);
+      if (held.length < SNAPSHOT_PENDING_LIMIT) {
+        held.push(payload);
+        return;
+      }
+      this.abandoned = true;
+      this.held = null;
+      overflow();
+      for (const kept of held) {
+        try {
+          sink(kept);
+        } catch {
+          /* même filet que le fan-out */
+        }
+      }
+      sink(payload, frame);
+    };
+  }
+}
 
 /** Identité sous laquelle une connexion figure dans la présence : nommée ⇔ compte local (ADR-0025 P3). */
 function presenceKeyOf(member: RealtimeConnection): string | null {
@@ -940,20 +1016,30 @@ export class RealtimeHub {
       // fabrique — elle décide. Sink inscrit avant (même invariant qu'à la
       // création), et retiré si la fabrique ne connaît pas le canal.
       st.sinks.add(sink);
-      const dispose = this.#createProvider(channel, factory);
-      if (dispose === null) {
+      if (!this.#startProvider(st, channel, factory)) {
         st.sinks.delete(sink);
         return false;
       }
-      st.dispose = dispose;
-      st.owned = true;
       if (buildFrame !== undefined) st.buildFrame = buildFrame;
+      // Les écouteurs arrivés AVANT la fabrique n'ont jamais reçu l'état : il
+      // existe désormais, ils le reçoivent. Le nouvel abonné, lui, l'aura de
+      // son appelant (après l'acquittement, pour une connexion cliente).
+      if (st.snapshot !== null) {
+        // Une COPIE, et c'est voulu : une lecture asynchrone remplace l'écouteur
+        // par son tampon dans `sinks` ; le `Set` vivant ferait visiter ce tampon
+        // par la même boucle, qui relancerait une lecture pour lui.
+        const listeners = Array.from(st.sinks);
+        for (const listener of listeners)
+          if (listener !== sink) this.#deliverSnapshot(st, channel, listener);
+      }
       return true;
     }
     // 1ᵉʳ abonné : on inscrit le sink AVANT de créer le provider (capte son 1ᵉʳ push).
     // `forward` résolu UNE fois ici (cold path) puis lu en O(1) sur `publish`.
     st = {
       dispose: null,
+      snapshot: null,
+      pending: null,
       owned: false,
       sinks: singleSink(sink),
       members: null,
@@ -963,13 +1049,10 @@ export class RealtimeHub {
       forward: this.#isBroadcast(channel),
     };
     channels.set(channel, st);
-    const dispose = this.#createProvider(channel, factory);
-    if (dispose === null) {
+    if (!this.#startProvider(st, channel, factory)) {
       channels.delete(channel); // canal inconnu → rien créé, on nettoie
       return false;
     }
-    st.dispose = dispose;
-    st.owned = true;
     return true;
   }
 
@@ -992,10 +1075,14 @@ export class RealtimeHub {
     const st = channels.get(channel);
     if (st !== undefined) {
       st.sinks.add(sink);
+      // Un écouteur est un abonné comme un autre : il reçoit l'état courant.
+      if (st.snapshot !== null) this.#deliverSnapshot(st, channel, sink);
       return;
     }
     channels.set(channel, {
       dispose: null,
+      snapshot: null,
+      pending: null,
       owned: false,
       sinks: singleSink(sink),
       members: null,
@@ -1007,6 +1094,154 @@ export class RealtimeHub {
   }
 
   /**
+   * Envoie à UN abonné l'état courant du canal, quand sa fabrique en sert un
+   * ({@link IRealtimeChannelProvider.snapshot}) — no-op sinon.
+   *
+   * Séparé de {@link subscribe} parce que le MOMENT appartient à l'appelant : une
+   * connexion cliente le reçoit APRÈS l'acquittement de son abonnement, que seul
+   * le contrôleur émet ; envoyé pendant `subscribe`, l'état précéderait la
+   * réponse qu'il complète. Chemin froid : une fois par abonnement.
+   *
+   * @param channel - le canal auquel `sink` vient d'être abonné.
+   * @param sink - l'abonné, et lui seul.
+   */
+  sendSnapshot(channel: string, sink: ChannelSink): void {
+    const st = this.#channels?.get(channel);
+    if (st !== undefined && st.snapshot !== null)
+      this.#deliverSnapshot(st, channel, sink);
+  }
+
+  /**
+   * Appelle `snapshot()` et livre l'état au seul `sink` — tout de suite s'il est
+   * synchrone ; sinon `sink` cède sa place à un tampon qui retient le direct
+   * jusqu'à l'état ({@link PendingSnapshot}). Une fabrique fautive (exception,
+   * rejet, scalaire) n'empêche pas l'abonnement : rien n'est envoyé, et c'est
+   * signalé UNE fois par famille de canaux — un `room:*` fautif ne produit pas
+   * un avertissement par salon.
+   */
+  #deliverSnapshot(st: ChannelState, channel: string, sink: ChannelSink): void {
+    const snapshot = st.snapshot;
+    if (snapshot === null) return;
+    // Un état déjà en lecture pour cet abonné arrivera : pas de seconde lecture.
+    if (st.pending?.has(sink) === true) return;
+    let state: unknown;
+    try {
+      state = snapshot();
+    } catch (err) {
+      this.#snapshotFailed(channel, "a levé", err);
+      return;
+    }
+    if (isThenable(state)) this.#holdUntilState(st, channel, sink, state);
+    else this.#sendState(channel, sink, state);
+  }
+
+  /** Livre un état à `sink` s'il respecte le contrat de `publish` (ADR-0021 S1). */
+  #sendState(channel: string, sink: ChannelSink, state: unknown): void {
+    if (state === undefined) return;
+    if (!isRealtimePayload(state)) {
+      this.#notifyOnce(
+        `snapshot:${channelFamily(channel)}`,
+        `realtime: snapshot() du canal « ${channel} » — ${realtimePayloadError(channel, state).message} ; l'abonné est inscrit, sans l'état courant`,
+      );
+      return;
+    }
+    try {
+      sink(state);
+    } catch {
+      /* une connexion fautive ne casse pas l'abonnement — même filet que le fan-out */
+    }
+  }
+
+  /** Signale un `snapshot()` en échec (exception, rejet, attente abandonnée). */
+  #snapshotFailed(channel: string, what: string, err?: unknown): void {
+    const why =
+      err instanceof Error
+        ? ` (${err.message})`
+        : typeof err === "string"
+          ? ` (${err})`
+          : "";
+    this.#notifyOnce(
+      `snapshot:${channelFamily(channel)}`,
+      `realtime: snapshot() du canal « ${channel} » ${what}${why} — l'abonné est inscrit, sans l'état courant`,
+    );
+  }
+
+  /**
+   * Lecture ASYNCHRONE de l'état : `sink` cède sa place dans le canal à un tampon
+   * qui retient le direct, puis reçoit l'état et le retenu, dans cet ordre.
+   * Chemin froid — une fois par abonnement à un canal qui lit son état ainsi.
+   */
+  #holdUntilState(
+    st: ChannelState,
+    channel: string,
+    sink: ChannelSink,
+    reading: Promise<unknown>,
+  ): void {
+    // Abonné déjà reparti entre `subscribe` et cet appel : rien à retenir.
+    if (!st.sinks.has(sink)) return;
+    const entry = new PendingSnapshot(sink, () => {
+      this.#snapshotFailed(
+        channel,
+        `est resté en attente pendant plus de ${SNAPSHOT_PENDING_LIMIT} messages — état abandonné`,
+      );
+    });
+    st.sinks.delete(sink);
+    st.sinks.add(entry.holder);
+    (st.pending ??= new Map<ChannelSink, PendingSnapshot>()).set(sink, entry);
+    reading.then(
+      (state) => {
+        this.#settleState(st, channel, entry, true, state);
+      },
+      (err: unknown) => {
+        if (
+          this.#settleState(st, channel, entry, false, undefined) &&
+          !entry.abandoned
+        )
+          this.#snapshotFailed(channel, "a échoué", err);
+      },
+    );
+  }
+
+  /**
+   * Fin d'une lecture, toujours hors de la diffusion (rappel d'une Promise) : rend
+   * sa place à l'abonné, lui livre l'état (si `withState` et que l'attente n'a pas
+   * débordé) PUIS le direct retenu, dans l'ordre.
+   *
+   * @returns `false` si l'attente n'existe plus — abonné reparti, canal fermé :
+   *   rien n'est fait.
+   */
+  #settleState(
+    st: ChannelState,
+    channel: string,
+    entry: PendingSnapshot,
+    withState: boolean,
+    state: unknown,
+  ): boolean {
+    const pending = st.pending;
+    if (pending === null || pending.get(entry.sink) !== entry) return false;
+    pending.delete(entry.sink);
+    if (pending.size === 0) st.pending = null;
+    st.sinks.delete(entry.holder);
+    // Canal fermé pendant la lecture (`clear`) : l'abonné n'a plus de place à reprendre.
+    if (this.#channels?.get(channel) !== st) return false;
+    st.sinks.add(entry.sink);
+    if (withState && !entry.abandoned)
+      this.#sendState(channel, entry.sink, state);
+    const held = entry.held;
+    entry.held = null;
+    if (held !== null) {
+      for (const payload of held) {
+        try {
+          entry.sink(payload);
+        } catch {
+          /* même filet que le fan-out */
+        }
+      }
+    }
+    return true;
+  }
+
+  /**
    * Le canal a-t-il un propriétaire (une fabrique a fourni son provider) ?
    * `false` = inconnu, ou tenu par de seuls écouteurs ({@link listen}).
    */
@@ -1015,26 +1250,38 @@ export class RealtimeHub {
   }
 
   /**
-   * Crée le provider d'un canal : fabrique de l'abonné d'abord, registre des
-   * canaux SYSTÈME en dernier recours. `null` = canal inconnu des deux.
+   * Démarre le provider d'un canal et le pose sur son état (`dispose`, `snapshot`,
+   * `owned`) : fabrique de l'abonné d'abord, registre des canaux SYSTÈME en
+   * dernier recours. Chemin froid — une fois par canal ouvert.
+   *
+   * @returns `false` = canal inconnu des deux ; l'état n'est pas touché.
    */
-  #createProvider(
+  #startProvider(
+    st: ChannelState,
     channel: string,
     factory: ChannelFactory,
-  ): (() => void) | null {
+  ): boolean {
     const publishFn = this.#publishFn;
-    const dispose = factory(channel, publishFn);
-    if (dispose !== null) return dispose;
-    // Inconnu du controller → dernier recours : factory de canal SYSTÈME
-    // (plateforme) enregistrée par un module bas niveau (nodefony:audit…).
-    const sys = this.#systemChannelFactories?.get(channel);
-    if (sys) return sys(channel, publishFn);
-    // Canal personnel : fabrique intégrée, sans source. Une demande venue du
-    // réseau n'arrive ici qu'après le verrou et la règle d'admission, qui ont
-    // déjà dit « c'est le tien » ; un service du serveur, lui, peut l'écouter.
-    return channel.startsWith(USER_CHANNEL_PREFIX)
-      ? USER_CHANNEL_DISPOSE
-      : null;
+    let made = factory(channel, publishFn);
+    if (made === null) {
+      // Inconnu du controller → dernier recours : factory de canal SYSTÈME
+      // (plateforme) enregistrée par un module bas niveau (nodefony:audit…).
+      const sys = this.#systemChannelFactories?.get(channel);
+      if (sys !== undefined) made = sys(channel, publishFn);
+      // Canal personnel : fabrique intégrée, sans source. Une demande venue du
+      // réseau n'arrive ici qu'après le verrou et la règle d'admission, qui ont
+      // déjà dit « c'est le tien » ; un service du serveur, lui, peut l'écouter.
+      else if (channel.startsWith(USER_CHANNEL_PREFIX)) made = NOOP_DISPOSE;
+      if (made === null) return false;
+    }
+    if (typeof made === "function") {
+      st.dispose = made;
+    } else {
+      st.dispose = made.dispose ?? NOOP_DISPOSE;
+      st.snapshot = made.snapshot ?? null;
+    }
+    st.owned = true;
+    return true;
   }
 
   /**
@@ -1046,6 +1293,17 @@ export class RealtimeHub {
     const st = channels?.get(channel);
     if (!channels || !st) return;
     st.sinks.delete(sink);
+    // Reparti pendant la lecture de son état : c'est son tampon qui tient sa
+    // place. La lecture, à son terme, ne trouvera plus d'attente et ne fera rien.
+    const pending = st.pending;
+    if (pending !== null) {
+      const entry = pending.get(sink);
+      if (entry !== undefined) {
+        st.sinks.delete(entry.holder);
+        pending.delete(sink);
+        if (pending.size === 0) st.pending = null;
+      }
+    }
     const presence = st.presence;
     if (presence !== null) {
       const member = st.members?.get(sink);

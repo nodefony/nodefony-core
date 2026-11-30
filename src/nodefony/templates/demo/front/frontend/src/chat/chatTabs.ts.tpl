@@ -129,7 +129,7 @@ export const CHAT_LESSON = {
           excerpt: { file: CONTROLLER, region: "chat-link-route" },
         },
         {
-          text: "Tous les salons, déclarés UNE fois par un motif. Une classe d'admission tranche qui entre (lue en base, au `subscribe`) ; `presence` donne la liste des présents à qui est admis, et `grace` retient un départ cinq secondes — un rechargement de page ne fait pas « parti, revenu ». Le motif pose la règle ET sert chaque salon : aucune surcharge à écrire.",
+          text: "Tous les salons, déclarés UNE fois par un motif. Une classe d'admission tranche qui entre (lue en base, au `subscribe`) ; `presence` donne la liste des présents à qui est admis, et `grace` retient un départ cinq secondes — un rechargement de page ne fait pas « parti, revenu ». Le motif pose la règle ET sert chaque salon : aucune surcharge à écrire. La méthode rend `snapshot` : les derniers messages, lus en base, que le framework remet à chaque abonné qui arrive, après l'accusé et avant le direct.",
           excerpt: { file: CONTROLLER, region: "chat-room", step: 1 },
         },
         {
@@ -288,7 +288,7 @@ export const CHAT_LESSON = {
           excerpt: { file: HOOK, region: "chat-room-client", step: 1 },
         },
         {
-          text: "À chaque connexion, la page relit l'historique par la socket déjà ouverte : les messages manqués pendant une coupure reviennent.",
+          text: "L'historique n'est pas demandé : le salon le donne à chaque abonnement, ouverture comme reconnexion, en première trame et avant le direct. La page le recoupe par `id` — les messages manqués pendant une coupure reviennent, sans route à appeler ni course à éviter.",
           excerpt: { file: HOOK, region: "chat-history-client", step: 2 },
         },
         {
@@ -447,7 +447,7 @@ export const CHAT_LESSON = {
     {
       name: "RealtimeChannel",
       from: "@nodefony/realtime",
-      role: "un canal — ou une famille par motif — auquel la page s'abonne : qui entre (`allow`), lecture anonyme, présence ; la méthode rend son nettoyage.",
+      role: "un canal — ou une famille par motif — auquel la page s'abonne : qui entre (`allow`), lecture anonyme, présence ; la méthode rend son nettoyage, ou l'état à remettre à chaque arrivant (`snapshot`).",
       file: CONTROLLER,
       region: "chat-room",
     },

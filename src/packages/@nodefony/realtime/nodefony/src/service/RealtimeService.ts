@@ -243,7 +243,11 @@ class RealtimeService extends Service {
     sink: ChannelSink,
     factory: ChannelFactory,
   ): boolean {
-    return this.getHub().subscribe(channel, sink, factory);
+    const hub = this.getHub();
+    if (!hub.subscribe(channel, sink, factory)) return false;
+    // Aucun acquittement à attendre côté serveur : l'état courant suit aussitôt.
+    hub.sendSnapshot(channel, sink);
+    return true;
   }
 
   /**

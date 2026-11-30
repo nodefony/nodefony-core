@@ -30,16 +30,18 @@ import type {
   ChannelAllow,
   RpcActionHandler,
 } from "nodefony";
+import { isRealtimePayload, realtimePayloadError } from "nodefony";
 import type {
   RealtimePublish,
   RealtimeInboundHandler,
 } from "../interfaces/IRealtimeController";
 import type { IChannelPolicy } from "../interfaces/IChannelPolicy";
+import type { IRealtimeChannelProvider } from "../interfaces/IRealtimeChannelProvider";
 import type {
   ContractPolicyNames,
   RealtimeContractOf,
 } from "../src/server/ContractRealtimeController";
-import { isCallable, isRecord } from "../src/guards";
+import { isCallable, isRecord, isThenable } from "../src/guards";
 import { presenceDefect, samePresence } from "../src/server/channelPresence";
 
 /** Clés de métadonnées posées sur le constructor de la classe controller. */
@@ -328,13 +330,15 @@ export const DEFAULT_ACTION_POLICY: IChannelPolicy = Object.freeze({
  * **strict**, cf {@link RealtimeChannel}) et même `publish`.
  *
  * Retour : `dispose` (idempotent) appelé au dernier `unsubscribe` ET au close
- * de la connexion qui hébergeait le sink. `null` impossible pour une méthode
- * décorée (un match exact réussi DOIT démarrer un provider) — c'est le contrat.
+ * de la connexion qui hébergeait le sink — ou un {@link IRealtimeChannelProvider}
+ * qui sert en plus l'état courant à chaque nouvel abonné (`snapshot`). `null`
+ * impossible pour une méthode décorée (un match exact réussi DOIT démarrer un
+ * provider) — c'est le contrat.
  */
 export type RealtimeChannelFactory = (
   channel: string,
   publish: RealtimePublish,
-) => () => void;
+) => (() => void) | IRealtimeChannelProvider;
 
 /**
  * Décorateur **méthode** — expose une **action RPC** request→response du
@@ -616,6 +620,16 @@ export function getRealtimeActions(
   return out;
 }
 
+/**
+ * L'état rendu par un `snapshot()` décoré, s'il respecte le contrat de `publish`
+ * (ADR-0021 S1). Sinon lève l'erreur de `publish`, mot pour mot : le hub la
+ * rattrape (exception ou rejet) et la signale sans bloquer l'abonné.
+ */
+function checkedState(channel: string, state: unknown): object | undefined {
+  if (!isRealtimePayload(state)) throw realtimePayloadError(channel, state);
+  return state;
+}
+
 /** Lecture (lazy, au handshake) du registre des canaux décorés. */
 export function getRealtimeChannels(
   instance: object,
@@ -627,11 +641,24 @@ export function getRealtimeChannels(
     const fn = methodOf(instance, prop);
     if (!isCallable(fn)) continue;
     const factory = fn.bind(instance);
-    // Appelée à l'ouverture du canal (1ᵉʳ abonné), jamais par frame : la
-    // libération rendue se vérifie ici plutôt que de la croire sur parole.
+    // Appelée à l'ouverture du canal (1ᵉʳ abonné), jamais par frame : ce que
+    // rend la méthode se vérifie ici plutôt que de le croire sur parole.
     out[name] = (channel, publish) => {
-      const dispose = factory(channel, publish);
-      return isCallable(dispose) ? (): void => void dispose() : NO_DISPOSE;
+      const made = factory(channel, publish);
+      if (isCallable(made)) return (): void => void made();
+      if (!isRecord(made)) return NO_DISPOSE;
+      const { dispose, snapshot } = made;
+      return {
+        dispose: isCallable(dispose) ? (): void => void dispose() : NO_DISPOSE,
+        snapshot: isCallable(snapshot)
+          ? (): object | undefined | PromiseLike<object | undefined> => {
+              const state = snapshot();
+              return isThenable(state)
+                ? state.then((read) => checkedState(channel, read))
+                : checkedState(channel, state);
+            }
+          : undefined,
+      };
     };
   }
   return out;

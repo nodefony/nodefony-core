@@ -71,6 +71,7 @@ import type {
 } from "../../interfaces/IRealtimeController";
 import type { IRealtimeHandshake } from "../../interfaces/IRealtimeHandshake";
 import type { IRealtimeToken } from "../../interfaces/IRealtimeToken";
+import type { IRealtimeChannelProvider } from "../../interfaces/IRealtimeChannelProvider";
 import type { IRealtimeConnectionState } from "../../interfaces/IRealtimeConnectionState";
 import {
   getRealtimeActions,
@@ -383,7 +384,7 @@ export abstract class RealtimeController<
   createRealtimeChannel(
     _channel: string,
     _publish: RealtimePublish,
-  ): (() => void) | null {
+  ): (() => void) | IRealtimeChannelProvider | null {
     return null;
   }
 
@@ -1359,8 +1360,12 @@ export abstract class RealtimeController<
     if (!state) return;
     // Déjà suivi : rien à rouvrir, mais l'acquittement est dû — un client qui
     // réémet son `subscribe` attendrait sinon une réponse qui ne vient jamais.
-    if (state.channels.has(channel)) {
+    const held = state.channels.get(channel);
+    if (held !== undefined) {
       this.acknowledgeSubscription(state, channel);
+      // Redemander un canal tenu vaut resynchronisation : l'état courant est
+      // renvoyé (MQTT 5 [MQTT-3.8.4-4], XEP-0045 §17.3).
+      getRealtimeHub().sendSnapshot(channel, held);
       return;
     }
     const admission = state.admission;
@@ -1556,9 +1561,9 @@ export abstract class RealtimeController<
           servedByPattern = true;
           return byPattern(ch, publish);
         }
-        const dispose = this.createRealtimeChannel(ch, publish);
-        if (dispose !== null) servedByPattern = true;
-        return dispose;
+        const made = this.createRealtimeChannel(ch, publish);
+        if (made !== null) servedByPattern = true;
+        return made;
       },
       // Le hub ignore JSON-RPC : c'est l'abonné qui lui dit comment fabriquer la
       // frame du canal. Appelé au plus une fois par publication, jamais par abonné ;
@@ -1574,6 +1579,9 @@ export abstract class RealtimeController<
       // APRÈS `channels.set` : à l'émission de l'acquittement, le sink est déjà
       // inscrit au hub, donc toute publication postérieure est livrée.
       this.acknowledgeSubscription(state, channel);
+      // L'état courant suit l'acquittement qu'il complète, et précède toute
+      // publication suivante : tout ceci est synchrone.
+      getRealtimeHub().sendSnapshot(channel, sink);
       this.log(`WS subscribe → ${channel}`, "DEBUG");
       return;
     }

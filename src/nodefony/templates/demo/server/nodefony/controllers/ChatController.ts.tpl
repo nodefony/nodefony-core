@@ -14,6 +14,7 @@ import {
   RealtimeBroadcast,
   RealtimeChannel,
 } from "@nodefony/realtime";
+import type { IRealtimeChannelProvider } from "@nodefony/realtime";
 import { HttpError } from "@nodefony/http";
 import type { ContextType } from "@nodefony/http";
 import {
@@ -37,16 +38,19 @@ import {
 import { attachmentProblem } from "../../frontend/src/chat/attachments";
 import {
   PRESENCE_GRACE_MS,
+  ROOM_HISTORY_SIZE,
   type ChatContract,
   type ChatLinkPreview,
   type ChatMessage,
   type ChatPerson,
   type ChatReaction,
+  type RoomFrame,
 } from "../../frontend/src/chat/chatContract";
 import {
   ONLINE_CHANNEL,
   ROOM_CHANNEL_PATTERN,
   admissionOf,
+  roomIdOf,
   type IRoomEvent,
   type IRoomMember,
   type IRoomView,
@@ -754,14 +758,31 @@ class ChatController extends ContractRealtimeController<ChatContract> {
    * refuse ailleurs. La présence suit l'abonnement : qui est admis figure dans
    * la liste, nommé s'il a un compte, compté sinon ; un départ attend `grace`
    * avant d'être annoncé (ADR-0025 P5).
+   *
+   * `snapshot` donne à CHAQUE abonné qui arrive — ouverture, reconnexion —
+   * les derniers messages du salon, lus en base : le framework l'envoie après
+   * l'accusé d'abonnement et retient le direct jusque-là, si bien qu'aucun
+   * message ne tombe entre la lecture et l'abonnement. La page n'a ni route à
+   * appeler ni course à éviter.
    */
   @RealtimeChannel(ROOM_CHANNEL_PATTERN, {
     allow: RoomAdmission,
     anonymous: true,
     presence: { grace: PRESENCE_GRACE_MS },
   })
-  room(): () => void {
-    return () => {};
+  room(channel: string): IRealtimeChannelProvider {
+    // Le service, jamais `this` : le canal survit à la connexion qui l'ouvre.
+    const chat = this.chat;
+    const roomId = roomIdOf(channel);
+    return {
+      snapshot: async (): Promise<RoomFrame | undefined> =>
+        roomId === null
+          ? undefined
+          : {
+              kind: "history",
+              messages: await chat.recent(roomId, ROOM_HISTORY_SIZE),
+            },
+    };
   }
   // #endregion
 

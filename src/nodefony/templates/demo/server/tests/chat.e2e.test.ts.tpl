@@ -78,16 +78,21 @@ async function listener(roomId = LOBBY_ROOM_ID) {
   const messages: ChatMessage[] = [];
   const typing: string[] = [];
   const reactions: { messageId: string; reactions: ChatReaction[] }[] = [];
+  const histories: ChatMessage[][] = [];
+  // L'ordre d'arrivée des trames, par nature : l'historique doit ouvrir la marche.
+  const kinds: string[] = [];
   socket.on(channel, (frame) => {
+    kinds.push(frame.kind);
     if (frame.kind === "message") messages.push(frame.message);
     else if (frame.kind === "reactions") reactions.push(frame);
+    else if (frame.kind === "history") histories.push(frame.messages);
     else typing.push(frame.author);
   });
   socket.subscribe(channel);
   // Le serveur ACQUITTE l'abonnement : sans cette attente, un message envoyé
   // aussitôt partirait avant que l'abonné soit inscrit.
   await socket.whenSubscribed(channel);
-  return { socket, messages, typing, reactions };
+  return { socket, messages, typing, reactions, histories, kinds };
 }
 
 /** Une route d'un salon. */
@@ -175,6 +180,27 @@ demoDescribe("discussion — le salon public", () => {
       : undefined;
     expect(found).toBeDefined();
     expect(Reflect.get(found ?? {}, "id")).toBe(id);
+  });
+
+  it("le salon donne son historique à qui arrive, en première trame, avant le direct", async () => {
+    const before = unique("déjà dit");
+    const res0 = await send(before);
+    expect(res0.status).toBe(200);
+    await res0.body?.cancel();
+    // Aucune route appelée : l'abonnement seul rapporte l'historique.
+    const late = await listener();
+    const after = unique("dit ensuite");
+    const res1 = await send(after);
+    expect(res1.status).toBe(200);
+    await res1.body?.cancel();
+    await waitFor("le message direct chez l'arrivant", () =>
+      late.messages.some((m) => m.text === after),
+    );
+    expect(late.kinds.at(0)).toBe("history");
+    expect(late.histories).toHaveLength(1);
+    expect(late.histories[0]?.some((m) => m.text === before)).toBe(true);
+    // Le direct ne double pas l'historique : le message d'avant n'arrive qu'une fois.
+    expect(late.messages.some((m) => m.text === before)).toBe(false);
   });
 
   it("un message de 64 Kio passe ; un octet de plus est refusé, rien n'est diffusé", async () => {

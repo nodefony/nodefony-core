@@ -9,6 +9,8 @@ banc — identique partout : ce sont les **variables de lancement** qui distingu
 (`NF_POD_NAME`, ports, présence ou non de `NF_REALTIME_BACKPLANE_SECRET`).
 
 ```ts
+import { readFile, writeFile } from "node:fs/promises";
+import { setTimeout as delay } from "node:timers/promises";
 import { route, controller } from "@nodefony/framework";
 import {
   RealtimeController,
@@ -17,9 +19,20 @@ import {
   RealtimeInbound,
   getRealtimeHub,
 } from "@nodefony/realtime";
-import type { RealtimePublish } from "@nodefony/realtime";
+import type {
+  IRealtimeChannelProvider,
+  RealtimePublish,
+} from "@nodefony/realtime";
 import type { RpcActionHandler } from "nodefony";
 import type { ContextType } from "@nodefony/http";
+
+/**
+ * L'état du canal `chat:state` vit dans un fichier COMMUN aux pods — la base
+ * partagée d'une application réelle. Lu une fois au chargement du module.
+ */
+const STATE_FILE = process.env.NF_BENCH_STATE_FILE ?? "";
+/** Durée d'une lecture d'état (ms) : ouvre la fenêtre où le direct doit être retenu. */
+const SNAPSHOT_DELAY_MS = Number(process.env.NF_BENCH_SNAPSHOT_DELAY_MS ?? 0);
 
 /**
  * Banc F83 — endpoint temps réel avec un canal **broadcast** (`chat:`), donc
@@ -55,6 +68,20 @@ class ChatController extends RealtimeController {
     };
     getRealtimeHub().publish("chat:room1", payload);
     return { published: payload };
+  }
+
+  /**
+   * Change l'état : écrit la base PUIS publie le direct (#884,
+   * `snapshot-pods.mjs`). `{ v }` dans le corps.
+   */
+  @route("chat-state", { path: "/state", requirements: { methods: ["POST"] } })
+  async state(): Promise<unknown> {
+    const body = (this.body ?? {}) as { v?: number };
+    const v = Number(body.v ?? 0);
+    await writeFile(STATE_FILE, JSON.stringify({ v }));
+    const pod = process.env.NF_POD_NAME ?? String(process.pid);
+    getRealtimeHub().publish("chat:state", { v, source: "live", pod });
+    return { v, pod };
   }
 
   /** Rafale de N publications (banc de charge cross-pod). */
@@ -110,7 +137,7 @@ class ChatController extends RealtimeController {
   }
 
   protected override realtimeChannels(): string[] {
-    return ["chat:room1", "chat:lobby"];
+    return ["chat:room1", "chat:lobby", "chat:state"];
   }
 
   /**
@@ -138,6 +165,29 @@ class ChatController extends RealtimeController {
   protected override realtimeActions(): Record<string, RpcActionHandler> {
     return {
       "chat:ping": () => ({ pong: true, pid: process.pid }),
+    };
+  }
+
+  /**
+   * Canal d'ÉTAT (#884) : chaque abonné qui arrive reçoit l'état lu dans la
+   * base partagée — sur SON pod, après l'accusé, avant le direct. La lecture
+   * dure `NF_BENCH_SNAPSHOT_DELAY_MS` : un direct publié par un autre pod
+   * pendant ce temps doit arriver APRÈS l'état.
+   */
+  @RealtimeChannel("chat:state")
+  stateChannel(): IRealtimeChannelProvider {
+    return {
+      snapshot: async () => {
+        if (SNAPSHOT_DELAY_MS > 0) await delay(SNAPSHOT_DELAY_MS);
+        const raw = await readFile(STATE_FILE, "utf8").catch(() => "{}");
+        const read: unknown = JSON.parse(raw);
+        const v =
+          typeof read === "object" && read !== null && "v" in read
+            ? Number(read.v)
+            : 0;
+        const pod = process.env.NF_POD_NAME ?? String(process.pid);
+        return { v, source: "snapshot", pod };
+      },
     };
   }
 

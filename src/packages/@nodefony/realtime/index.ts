@@ -644,6 +644,7 @@ export type {
   RealtimeActionHandler,
 } from "./nodefony/interfaces/IRealtimeController";
 export type { IChannelPolicy } from "./nodefony/interfaces/IChannelPolicy";
+export type { IRealtimeChannelProvider } from "./nodefony/interfaces/IRealtimeChannelProvider";
 // Porte aussi l'augmentation de `IWebsocketConnectionState` (@nodefony/http) :
 // sans cet export, le .d.ts publié ne l'importerait jamais.
 export type { IRealtimeConnectionState } from "./nodefony/interfaces/IRealtimeConnectionState";

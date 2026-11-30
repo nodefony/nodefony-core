@@ -885,8 +885,9 @@ le début (`ScaffoldService.subscribe()`, `ScaffoldService.ts#ScaffoldService.su
 
 > [!TIP]
 > Retiens la règle sous cette forme : **s'abonner avant de lancer**, sauf si le producteur du canal
-> rejoue explicitement son historique. Un canal sans historique ne rattrape rien — c'est une
-> propriété du module : un abonnement ne donne accès qu'à l'avenir.
+> donne son état à l'arrivant. Un canal dont la fabrique rend `snapshot` (`IRealtimeChannelProvider`)
+> envoie à chaque nouvel abonné son état courant, après l'accusé et avant le direct ; un canal sans
+> `snapshot` ne rattrape rien — l'abonnement ne donne alors accès qu'à l'avenir.
 
 ### Et le streaming du protocole ?
 

@@ -6,6 +6,7 @@ import type {
   IRealtimeContract,
 } from "nodefony";
 import type { IRealtimeConnection } from "./IRealtimeConnection";
+import type { IRealtimeChannelProvider } from "./IRealtimeChannelProvider";
 
 /**
  * Publie une charge sur un canal (notification serveur→client) — forme LIBRE :
@@ -121,13 +122,14 @@ export type RealtimeActionHandler = {
 export interface IRealtimeController {
   /**
    * Crée le provider d'un canal au `subscribe` (démarre listener/ticker, pousse via
-   * `publish`) et renvoie son `dispose` (appelé au `unsubscribe` ET à la fermeture).
-   * `null` si le canal est inconnu.
+   * `publish`) et renvoie son `dispose` (appelé au `unsubscribe` ET à la fermeture),
+   * ou un {@link IRealtimeChannelProvider} qui sert aussi l'état courant à chaque
+   * nouvel abonné. `null` si le canal est inconnu.
    */
   createRealtimeChannel(
     channel: string,
     publish: RealtimePublish,
-  ): (() => void) | null;
+  ): (() => void) | IRealtimeChannelProvider | null;
 }
 
 export default IRealtimeController;
