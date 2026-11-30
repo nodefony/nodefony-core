@@ -3439,14 +3439,58 @@ function detectFrontendEngine(
   return null;
 }
 
+/**
+ * Les paquets que l'application ATTEINT : ses dépendances déclarées, plus les
+ * paquets de ses workspaces.
+ *
+ * Un workspace est lié dans `node_modules` par le gestionnaire : l'application
+ * l'importe par son nom sans le déclarer. Lire les seules dépendances faisait
+ * conclure, dans un monorepo comme le dépôt du framework (où `@nodefony/realtime`
+ * et `@nodefony/frontend` SONT des workspaces), qu'une brique manquait : `create
+ * module --controller realtime` était refusé, et `create front` ajoutait au
+ * `package.json` racine une dépendance vers un paquet qui y vit déjà.
+ *
+ * @param projectRoot - racine de l'application.
+ * @param writer - lecteur de la transaction (voit les fichiers en attente).
+ * @returns les noms de paquets atteignables.
+ */
 function readAppDependencyNames(
   projectRoot: string,
   writer: ScaffoldWriter,
 ): Set<string> {
-  return dependencyNames(
-    readPackageManifest(path.join(projectRoot, "package.json"), writer),
-    ["dependencies", "devDependencies"],
+  const manifest = readPackageManifest(
+    path.join(projectRoot, "package.json"),
+    writer,
   );
+  const names = dependencyNames(manifest, ["dependencies", "devDependencies"]);
+  const workspaces = manifest.data["workspaces"];
+  if (!Array.isArray(workspaces)) return names;
+  for (const entry of workspaces) {
+    if (typeof entry !== "string" || entry.startsWith("!")) continue;
+    // Normaliser AVANT de filtrer : un manifeste écrit sous Windows porte des `\`.
+    const pattern = entry.replaceAll("\\", "/");
+    const dirs = pattern.endsWith("/*")
+      ? (() => {
+          const parent = path.join(
+            projectRoot,
+            ...pattern.slice(0, -2).split("/"),
+          );
+          return writer.exists(parent)
+            ? writer
+                .listDir(parent)
+                .filter((e) => e.isDirectory)
+                .map((e) => path.join(parent, e.name))
+            : [];
+        })()
+      : [path.join(projectRoot, ...pattern.split("/"))];
+    for (const dir of dirs) {
+      const file = path.join(dir, "package.json");
+      if (!writer.exists(file)) continue;
+      const name = readPackageManifest(file, writer).data["name"];
+      if (typeof name === "string") names.add(name);
+    }
+  }
+  return names;
 }
 
 /**

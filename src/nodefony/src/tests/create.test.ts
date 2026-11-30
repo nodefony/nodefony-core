@@ -7859,6 +7859,90 @@ describe("nodefony create — scaffold 3 fronts (spec + moteur + CLI)", () => {
           );
         });
 
+        /**
+         * Motif : dans le dépôt du framework, `@nodefony/realtime` et
+         * `@nodefony/frontend` sont des WORKSPACES, pas des dépendances de la
+         * racine. La commande ne lisait que les dépendances : `--controller
+         * realtime` était refusé (« absent de l'app »), et `create front`
+         * AJOUTAIT au package.json racine une dépendance vers un paquet qui y
+         * vit déjà — plus une seconde entrée au manifeste `modules`.
+         */
+        it("brique fournie par un WORKSPACE : atteignable, la racine n'est pas touchée", () => {
+          const dest = mono("mono");
+          const manifestPath = path.join(dest, "package.json");
+          const manifest = JSON.parse(readFileSync(manifestPath, "utf8")) as {
+            dependencies?: Record<string, string>;
+            devDependencies?: Record<string, string>;
+          };
+          for (const block of [
+            manifest.dependencies,
+            manifest.devDependencies,
+          ]) {
+            if (block) {
+              delete block["@nodefony/realtime"];
+              delete block["@nodefony/frontend"];
+            }
+          }
+          writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
+          for (const [dir, name] of [
+            ["realtime", "@nodefony/realtime"],
+            ["frontend", "@nodefony/frontend"],
+          ] as const) {
+            const ws = path.join(dest, "src", "modules", dir);
+            mkdirSync(ws, { recursive: true });
+            writeFileSync(
+              path.join(ws, "package.json"),
+              `${JSON.stringify({ name }, null, 2)}\n`,
+            );
+          }
+          const before = readFileSync(manifestPath, "utf8");
+          const configBefore = readFileSync(
+            path.join(dest, "nodefony.config.ts"),
+            "utf8",
+          );
+          const r = runScaffold(
+            {
+              type: "module",
+              answers: {
+                name: "blog",
+                controller: "realtime",
+                frontend: "react",
+              },
+              dir: dest,
+              force: false,
+              target: path.join(dest, "src", "modules"),
+            },
+            version,
+          );
+          assert.equal(r.dest, path.join(dest, "src", "modules", "blog"));
+          const after = JSON.parse(readFileSync(manifestPath, "utf8")) as {
+            dependencies?: Record<string, string>;
+          };
+          assert.notProperty(
+            after.dependencies ?? {},
+            "@nodefony/frontend",
+            "le paquet vit dans un workspace : la racine n'a pas à le déclarer",
+          );
+          assert.equal(
+            (before.match(/"@nodefony\/realtime"/gu) ?? []).length,
+            (
+              readFileSync(manifestPath, "utf8").match(
+                /"@nodefony\/realtime"/gu,
+              ) ?? []
+            ).length,
+          );
+          // Le manifeste ne reçoit QUE le module neuf — aucune seconde entrée
+          // `@nodefony/frontend`.
+          const configAfter = readFileSync(
+            path.join(dest, "nodefony.config.ts"),
+            "utf8",
+          );
+          assert.equal(
+            (configAfter.match(/"@nodefony\/frontend"/gu) ?? []).length,
+            (configBefore.match(/"@nodefony\/frontend"/gu) ?? []).length,
+          );
+        });
+
         it("dossier non déclaré : refusé AVANT tout fichier, dossiers possibles nommés", () => {
           const dest = mono("mono");
           assert.throws(
