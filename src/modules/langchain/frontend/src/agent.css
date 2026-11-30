@@ -179,11 +179,12 @@
   margin-bottom: 0;
   font-size: 1.02em;
 }
+/* Code EN LIGNE : un voile, jamais un aplat sombre au milieu du texte. */
 .lc-md code {
   padding: 1px 5px;
   border-radius: 5px;
-  background: var(--code-bg);
-  color: var(--code-fg);
+  background: color-mix(in srgb, var(--fg) 8%, transparent);
+  color: var(--fg);
   font-size: 0.9em;
 }
 .lc-md pre {

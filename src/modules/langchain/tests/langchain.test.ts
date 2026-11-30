@@ -32,6 +32,17 @@ describe("langchain", () => {
   // les clés qu'il ne connaît PAS, si bien que l'application démarrerait en
   // ignorant ce qui a été écrit. Le schéma est `strictObject` pour cette raison,
   // et ce cas est ce qui l'empêche de redevenir un `object` au premier refactor.
+  it("pose sa zone : la socket lit la session, la porte MCP reste hors zone", () => {
+    // Sans zone, `this.user` vaut null même connecté : l'agent servait
+    // l'administrateur comme un anonyme.
+    const zone = defaults["module-security"].areas.langchain;
+    const covers = (path: string) => new RegExp(zone.pattern).test(path);
+    expect(zone.authenticators).toEqual(["session", "anonymous"]);
+    expect(covers("/api/langchain/realtime")).toBe(true);
+    expect(covers("/langchain/mcp")).toBe(false);
+    expect(covers("/langchain")).toBe(false);
+  });
+
   it("refuse une clé INCONNUE plutôt que de l'ignorer", () => {
     expect(() =>
       defineLangchainConfig({ gretting: "faute de frappe" }),

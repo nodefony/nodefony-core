@@ -1,6 +1,5 @@
 import { Service, Module, injectable } from "nodefony";
 import type { IMcpCaller } from "nodefony";
-import { collectMcpTools } from "@nodefony/ai";
 import type { BaseChatModel } from "@langchain/core/language_models/chat_models";
 import type { BaseCheckpointSaver } from "@langchain/langgraph";
 import type {
@@ -18,6 +17,7 @@ import {
   type IModelChoice,
 } from "../src/modelCatalog";
 import { LangchainError } from "../src/errors/LangchainError";
+import { selectAgentTools, undeclaredAgentTools } from "../src/agentTools";
 
 /** Le moteur de l'agent, chargé au premier appel. */
 interface IAgentEngine {
@@ -62,6 +62,8 @@ class LangchainService extends Service implements ILangchainService {
   #models: Map<string, Promise<BaseChatModel>> | null = null;
   /** Le catalogue, et l'instant où il a été établi. */
   #catalog: { at: number; value: Promise<IModelCatalog> } | null = null;
+  /** Les noms de la config `tools` ont-ils été confrontés aux modules chargés ? */
+  #toolsChecked = false;
 
   constructor(module: Module) {
     // La config que le module a VALIDÉE à `onKernelRegister` — relue par le
@@ -194,7 +196,8 @@ class LangchainService extends Service implements ILangchainService {
    * recopiée. Un outil retenu n'est même pas montré au modèle : il ne peut ni
    * le choisir, ni en deviner l'existence.
    *
-   * ⚠️ Ceux de CE module seulement — ce qu'il CHOISIT, comme sa porte `/langchain/mcp`.
+   * ⚠️ Ceux de CE module, plus ceux d'autres modules NOMMÉS dans la config
+   * `tools` — ce qu'il CHOISIT, comme sa porte `/langchain/mcp`.
    * Ramasser ceux de tous les modules chargés donnait, en développement,
    * 13 outils et ~3 500 jetons de définitions (`test_crash` compris, servi à un
    * anonyme) : un modèle local au contexte de 4 096 jetons ne répondait plus.
@@ -245,10 +248,28 @@ class LangchainService extends Service implements ILangchainService {
     return this.#collect(caller).map((tool) => tool.name);
   }
 
-  /** Les outils de CE module servis à cet appelant (règle de la porte MCP). */
+  /**
+   * Les outils servis à cet appelant (règle de la porte MCP) : ceux de CE
+   * module, et ceux d'autres modules nommés dans la config `tools`.
+   */
   #collect(caller: IMcpCaller) {
-    return collectMcpTools({
-      modules: { [this.module.name]: this.module },
+    const modules = this.module.kernel?.modules;
+    // Au premier ramassage, pas au démarrage du service : les autres modules
+    // ne sont pas forcément tous chargés quand celui-ci s'initialise.
+    if (!this.#toolsChecked) {
+      this.#toolsChecked = true;
+      for (const name of undeclaredAgentTools(this.cfg.tools, modules)) {
+        this.log(
+          `outil « ${name} » (config tools) : aucun module chargé ne le déclare — ignoré`,
+          "WARNING",
+        );
+      }
+    }
+    return selectAgentTools({
+      ownName: this.module.name,
+      own: this.module,
+      modules,
+      named: this.cfg.tools,
       caller,
       onSkip: (why) => this.log(`outil MCP écarté — ${why}`, "WARNING"),
     });

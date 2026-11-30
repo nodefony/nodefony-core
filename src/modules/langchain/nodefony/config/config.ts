@@ -101,6 +101,27 @@ export const langchainConfigSchema = z.strictObject({
     .describe("Exécutable Claude Code lancé par le provider `claude-code`."),
 
   /**
+   * Les outils MCP d'AUTRES modules que l'agent peut appeler, nommés un par un
+   * (`["nodefony_inspect"]` : celui du devkit). Vide par défaut : l'agent ne
+   * voit que les outils de son module. Jamais « tous » : 13 outils et ~3 500
+   * jetons de définitions faisaient taire un modèle local.
+   *
+   * ⚠️ Un outil ouvert ici est servi à QUICONQUE parle à l'agent, sous la seule
+   * règle des scopes de l'outil. Une protection de PORTE n'est pas rejouée :
+   * la porte du devkit n'accepte qu'un appelant local, l'agent, lui, répond à
+   * la page — qui peut être jointe de loin.
+   *
+   * Un nom qu'aucun module chargé ne déclare (le devkit est absent en
+   * production) est signalé au journal, jamais fatal.
+   */
+  tools: z
+    .array(z.string().min(1))
+    .default([])
+    .describe(
+      "Outils MCP d'autres modules ouverts à l'agent, nommés un par un (ex. nodefony_inspect).",
+    ),
+
+  /**
    * Le modèle servi par Ollama, en local, sans clé. Un modèle qui sait appeler
    * des outils est requis : `llama3.2` le fait (3B, tient sur un processeur).
    */
@@ -150,7 +171,28 @@ export type ILangchainConfigInput = z.input<typeof langchainConfigSchema>;
 /** Config telle que le CODE la lit — défauts appliqués, rien d'optionnel. */
 export type ILangchainConfig = z.output<typeof langchainConfigSchema>;
 
-/** Défauts matérialisés (passés au `super()` du Module). */
-const defaults: ILangchainConfig = langchainConfigSchema.parse({});
+/**
+ * Défauts matérialisés (passés au `super()` du Module), et la ZONE du module
+ * posée chez `@nodefony/security` (`module-security`, consommée par le Kernel
+ * avant la validation du schéma).
+ *
+ * 🔴 Sans zone, la poignée de main de la socket ne lit JAMAIS la session :
+ * `this.user` vaut `null` même connecté, et l'agent sert tout le monde comme
+ * un anonyme — un outil qui exige un rôle (`nodefony_inspect` sur les routes)
+ * refusait l'administrateur. Mode « first » : la session identifie qui en a
+ * une, l'anonyme passe toujours. La porte `/langchain/mcp` reste HORS zone :
+ * elle est son propre mécanisme d'accès.
+ */
+const defaults = {
+  ...langchainConfigSchema.parse({}),
+  "module-security": {
+    areas: {
+      langchain: {
+        pattern: "^/api/langchain/",
+        authenticators: ["session", "anonymous"],
+      },
+    },
+  },
+};
 
 export default defaults;
