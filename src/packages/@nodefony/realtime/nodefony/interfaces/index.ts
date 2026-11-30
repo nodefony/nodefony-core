@@ -23,6 +23,7 @@ export type {
 } from "./IRealtimeController";
 
 export type { IChannelPolicy } from "./IChannelPolicy";
+export type { IRealtimeChannelProvider } from "./IRealtimeChannelProvider";
 
 export type { IRealtimeConnectionState } from "./IRealtimeConnectionState";
 export type { IRealtimeConnection } from "./IRealtimeConnection";

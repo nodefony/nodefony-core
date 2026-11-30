@@ -203,6 +203,9 @@ describe("@RealtimeChannel — registre des canaux pub/sub", () => {
     });
     expect(seenChannel).to.equal("ch1");
     expect(publishedCount).to.equal(1);
+    // Une méthode qui rend une fonction garde la forme fonction (pas d'objet).
+    if (typeof dispose !== "function")
+      throw new Error("forme fonction attendue");
     dispose();
     expect(publishedCount).to.equal(-1);
   });
