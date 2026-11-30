@@ -1732,24 +1732,15 @@ ${r.stderr}`,
       }
     });
 
-    // ─── Modes BATCH / DAEMON — SKIP (dette assumée, cf ci-dessous) ────────────
-    // Ces deux e2e spawnent les commandes de DÉMO `test:batch`/`test:daemon`, qui
-    // vivent dans le module `@nodefony/test` — devenu `policy:"dev"` (ses routes ne
-    // doivent pas être servies en production). Conséquence STRUCTURELLE :
-    //   • en production (défaut des subprocess) le module test n'est pas chargé →
-    //     `unknown command 'test:batch'` ;
-    //   • en `development` (seul env qui le charge), le boot passe par le couple
-    //     superviseur/enfant : sans `NF_DEV_CHILD=1` la sortie des commandes
-    //     de module n'atteint pas stdout, et avec, le module `frontend` démarre Vite
-    //     (process vivant) → le mode ONESHOT ne peut jamais terminer.
-    // Le MÉCANISME sous-jacent (oneshot → `terminate`, daemon → `park`, `lifetime`)
-    // reste couvert UNITAIREMENT par `KernelLifecycle.test.ts` (terminate()/park).
-    // Réactiver quand les commandes de démo des modes de boot migreront hors d'un
-    // module dev-only (module de banc mandatory) OU que le boot dev exposera la
-    // sortie des commandes de module. Ce N'EST PAS un problème de flush Syslog
-    // (filet anti-perte présent et fonctionnel) ni une régression (pré-existant).
-    it.skip("test:batch → mode BATCH : exit 0, AUCUN serveur, terminaison propre", async () => {
-      const r = await runCli(["test:batch"], CLI_TIMEOUT_MS);
+    // ─── Modes BATCH / DAEMON — les commandes de démo du module `test` ─────────
+    // Le module `test` est `policy:"dev"` : seul `development` le charge, d'où
+    // `NODE_ENV` imposé (vitest pose le sien). `-d` rend visibles les marqueurs, des
+    // logs INFO. Ni l'une ni l'autre n'est `nodefony development` : aucun
+    // superviseur, aucun Vite — la sortie arrive directe et le oneshot termine.
+    it("test:batch → mode BATCH : exit 0, AUCUN serveur, terminaison propre", async () => {
+      const r = await runCli(["-d", "test:batch"], CLI_TIMEOUT_MS, {
+        NODE_ENV: "development",
+      });
       assert.strictEqual(
         r.code,
         0,
@@ -1772,13 +1763,13 @@ ${r.stderr}`,
     });
 
     // ─── Mode DAEMON (CONSOLE long-running, 0 serveur, SIGTERM → graceful) ─────
-    // SKIP — même dette que `test:batch` ci-dessus (commande de démo d'un module
-    // dev-only + boot dev qui n'expose pas la sortie ; `park`/`lifetime` couverts
-    // unitairement dans `KernelLifecycle.test.ts`).
-    it.skip("test:daemon → mode DAEMON : reste vivant sans serveur, SIGTERM = graceful", async () => {
-      const child = spawn(process.execPath, [BIN, "test:daemon"], {
+    // Joué en `development` (seul env qui charge le module `test`, `policy:"dev"`)
+    // et en `-d` : le marqueur de prêt est un log INFO, masqué sans lui. La commande
+    // n'est pas `nodefony development` : aucun superviseur, la sortie arrive directe.
+    it("test:daemon → mode DAEMON : reste vivant sans serveur, SIGTERM = graceful", async () => {
+      const child = spawn(process.execPath, [BIN, "-d", "test:daemon"], {
         cwd: REPO_ROOT,
-        env: { ...process.env },
+        env: { ...process.env, NODE_ENV: "development" },
       });
       let out = "";
       try {
@@ -1810,6 +1801,14 @@ ${r.stderr}`,
           !SERVER_NET_RE.test(out),
           `un daemon CONSOLE ne démarre AUCUN serveur réseau\n${out.slice(-1500)}`,
         );
+        // Un oneshot sort juste APRÈS son ready : on lui laisse le temps de le faire.
+        await new Promise<void>((resolve) => {
+          const hold = setTimeout(resolve, 2_000);
+          child.once("exit", () => {
+            clearTimeout(hold);
+            resolve();
+          });
+        });
         assert.strictEqual(
           child.exitCode,
           null,
