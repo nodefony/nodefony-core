@@ -259,7 +259,8 @@ export default defineConfig<Env>((ctx) => ({
 
     // Module local du projet (src/modules/) — créé par `nodefony create module`.
     // Démonstration d'un agent LangChain : `dev` seulement — son action est
-    // ouverte à l'anonyme et un modèle local occupe le processeur.
-    use("@nodefony/langchain", {}, { policy: "dev" }),
+    // ouverte à l'anonyme, et son modèle (Claude Code ici, `claude -p` du
+    // poste) consomme l'abonnement de qui le lance.
+    use("@nodefony/langchain", { provider: "claude-code" }, { policy: "dev" }),
   ],
 }));

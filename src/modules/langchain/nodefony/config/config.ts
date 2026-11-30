@@ -44,6 +44,38 @@ export const langchainConfigSchema = z.strictObject({
     .describe("Active les fonctionnalités du module langchain"),
 
   /**
+   * Qui fait le cerveau de l'agent : Ollama en local (défaut, sans clé), ou
+   * Claude Code (`claude -p`, installé et connecté sur le poste — mode de
+   * développement). L'agent, ses outils et la page ne changent pas.
+   */
+  provider: z
+    .enum(["ollama", "claude-code"])
+    .default("ollama")
+    .describe(
+      "Modèle de l'agent : `ollama` (local) ou `claude-code` (`claude -p`). " +
+        "Env `NF_LANGCHAIN_PROVIDER`.",
+    )
+    .meta({ env: "NF_LANGCHAIN_PROVIDER" }),
+
+  /** Modèle Claude quand `provider` vaut `claude-code` — alias ou nom complet. */
+  claudeModel: z
+    .string()
+    .min(1)
+    .default("haiku")
+    .describe(
+      "Modèle Claude interrogé par `claude -p` (`haiku`, `sonnet`…). " +
+        "Env `NF_LANGCHAIN_CLAUDE_MODEL`.",
+    )
+    .meta({ env: "NF_LANGCHAIN_CLAUDE_MODEL" }),
+
+  /** L'exécutable Claude Code — à changer s'il n'est pas dans le `PATH`. */
+  claudeCommand: z
+    .string()
+    .min(1)
+    .default("claude")
+    .describe("Exécutable Claude Code lancé par le provider `claude-code`."),
+
+  /**
    * Le modèle servi par Ollama, en local, sans clé. Un modèle qui sait appeler
    * des outils est requis : `llama3.2` le fait (3B, tient sur un processeur).
    */

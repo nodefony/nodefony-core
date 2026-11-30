@@ -49,26 +49,46 @@ class LangchainService extends Service implements ILangchainService {
    * `initialize` : un `initialize` sur un service n'est jamais appelé.
    */
   async init(): Promise<this> {
-    this.log(`agent langchain prêt — modèle ${this.cfg.model}`, "DEBUG");
+    this.log(`agent langchain prêt — modèle ${this.#modelLabel()}`, "DEBUG");
     return this;
   }
 
   status(): { ready: boolean; model: string } {
-    return { ready: this.cfg.enabled, model: this.cfg.model };
+    return { ready: this.cfg.enabled, model: this.#modelLabel() };
+  }
+
+  /** Le modèle en service, tel qu'on le montre : `ollama:llama3.2:latest`… */
+  #modelLabel(): string {
+    return this.cfg.provider === "claude-code"
+      ? `claude-code:${this.cfg.claudeModel}`
+      : `ollama:${this.cfg.model}`;
+  }
+
+  /** Construit le modèle du `provider` configuré — seul son client est chargé. */
+  async #createModel(): Promise<BaseChatModel> {
+    if (this.cfg.provider === "claude-code") {
+      const { ClaudeCodeChatModel } =
+        await import("../src/ClaudeCodeChatModel");
+      return new ClaudeCodeChatModel({
+        model: this.cfg.claudeModel,
+        command: this.cfg.claudeCommand,
+      });
+    }
+    const { ChatOllama } = await import("@langchain/ollama");
+    return new ChatOllama({
+      model: this.cfg.model,
+      baseUrl: this.cfg.ollamaUrl,
+      temperature: this.cfg.temperature,
+    });
   }
 
   /** Charge LangChain et construit le modèle — une fois, au premier appel. */
   #loadEngine(): Promise<IAgentEngine> {
     this.#engine ??= (async () => {
-      const [{ ChatOllama }, { runAgent }] = await Promise.all([
-        import("@langchain/ollama"),
+      const [model, { runAgent }] = await Promise.all([
+        this.#createModel(),
         import("../src/runAgent"),
       ]);
-      const model = new ChatOllama({
-        model: this.cfg.model,
-        baseUrl: this.cfg.ollamaUrl,
-        temperature: this.cfg.temperature,
-      });
       return { model, runAgent };
     })().catch((error: unknown) => {
       // Un échec de chargement ne se met pas en cache : la question suivante

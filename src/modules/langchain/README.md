@@ -27,19 +27,28 @@ L'outil `weather` est un outil MCP ordinaire de l'application
 (`getMcpTools()`) : l'agent hébergé et tout agent extérieur passé par la porte
 MCP s'en servent, sans une ligne de plus.
 
-Prérequis : [Ollama](https://ollama.com) en local, avec un modèle qui sait
-appeler des outils (`ollama pull llama3.2`). Sans lui, les tests passent
-(modèle factice) mais la page répond une erreur.
+Deux cerveaux au choix (`provider`), l'agent et ses outils ne changent pas :
+
+- `ollama` (défaut) — [Ollama](https://ollama.com) en local, avec un modèle qui
+  sait appeler des outils (`ollama pull llama3.2`) ;
+- `claude-code` — `claude -p`, Claude Code installé et connecté sur le poste
+  (mode de développement : il consomme l'abonnement de qui le lance).
+
+Sans le provider choisi, les tests passent (modèle factice) mais la page
+répond une erreur.
 
 ## Configuration
 
-| Clé            | Défaut                     | Variable                  |
-| -------------- | -------------------------- | ------------------------- |
-| `enabled`      | `true`                     | —                         |
-| `model`        | `"llama3.2:latest"`        | `NF_LANGCHAIN_MODEL`      |
-| `ollamaUrl`    | `"http://127.0.0.1:11434"` | `NF_LANGCHAIN_OLLAMA_URL` |
-| `temperature`  | `0`                        | —                         |
-| `systemPrompt` | consigne en français       | —                         |
+| Clé             | Défaut                     | Variable                    |
+| --------------- | -------------------------- | --------------------------- |
+| `enabled`       | `true`                     | —                           |
+| `provider`      | `"ollama"`                 | `NF_LANGCHAIN_PROVIDER`     |
+| `claudeModel`   | `"haiku"`                  | `NF_LANGCHAIN_CLAUDE_MODEL` |
+| `claudeCommand` | `"claude"`                 | —                           |
+| `model`         | `"llama3.2:latest"`        | `NF_LANGCHAIN_MODEL`        |
+| `ollamaUrl`     | `"http://127.0.0.1:11434"` | `NF_LANGCHAIN_OLLAMA_URL`   |
+| `temperature`   | `0`                        | —                           |
+| `systemPrompt`  | consigne en français       | —                           |
 
 La source unique est le schéma Zod de `nodefony/config/config.ts` : c'est lui qui porte
 les défauts, les descriptions et la validation. Une clé inconnue ou mal typée fait échouer

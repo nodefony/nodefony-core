@@ -13,6 +13,7 @@ Agent LangChain hébergé par Nodefony : il se sert des outils MCP de l'applicat
 
 - `index.ts` — `LangchainModule extends Module`, nom kernel `langchain`. Valide sa config à `onKernelRegister`.
 - `LangchainService` — `@injectable`, nom `langchain`. `ask(question, caller, onEvent, signal?)` : ramasse les outils SERVIS à l'appelant (`collectMcpTools`), charge LangChain + `ChatOllama` au PREMIER appel (rien au boot), délègue à `runAgent`.
+- `nodefony/src/ClaudeCodeChatModel.ts` — modèle LangChain servi par `claude -p` (`provider: "claude-code"`) : un processus par tour, lancé dans `os.tmpdir()` (aucun CLAUDE.md de projet), `--tools ""` + `--strict-mcp-config` (Claude Code n'exécute RIEN, LangChain exécute les outils), `--json-schema` impose `tool_calls` ou `answer`. Exécuteur injectable (`runner`) pour les tests.
 - `nodefony/src/runAgent.ts` — boucle `createAgent` PURE (ni kernel ni socket) : `streamMode: ["messages", "values"]` ; réponse = dernier message de l'état final.
 - `nodefony/src/toLangchainTool.ts` — `IMcpTool` → `tool()` LangChain, JSON Schema passé TEL QUEL ; exécution par `callMcpTool`, jamais `handler` en direct.
 - `nodefony/mcp/mcp-tools.ts` — les outils MCP du module (`weather`), servis par la porte `/mcp` ET déclarés par `getMcpTools()` : l’agent hébergé les ramasse de là. Un outil de plus = une entrée ici.
@@ -23,13 +24,16 @@ Agent LangChain hébergé par Nodefony : il se sert des outils MCP de l'applicat
 
 ## Config
 
-| Clé            | Type      | Défaut                     | Env                       |
-| -------------- | --------- | -------------------------- | ------------------------- |
-| `enabled`      | `boolean` | `true`                     | —                         |
-| `model`        | `string`  | `"llama3.2:latest"`        | `NF_LANGCHAIN_MODEL`      |
-| `ollamaUrl`    | `url`     | `"http://127.0.0.1:11434"` | `NF_LANGCHAIN_OLLAMA_URL` |
-| `temperature`  | `number`  | `0`                        | —                         |
-| `systemPrompt` | `string`  | consigne en français       | —                         |
+| Clé             | Type                        | Défaut                     | Env                         |
+| --------------- | --------------------------- | -------------------------- | --------------------------- |
+| `enabled`       | `boolean`                   | `true`                     | —                           |
+| `provider`      | `"ollama" \| "claude-code"` | `"ollama"`                 | `NF_LANGCHAIN_PROVIDER`     |
+| `claudeModel`   | `string`                    | `"haiku"`                  | `NF_LANGCHAIN_CLAUDE_MODEL` |
+| `claudeCommand` | `string`                    | `"claude"`                 | —                           |
+| `model`         | `string`                    | `"llama3.2:latest"`        | `NF_LANGCHAIN_MODEL`        |
+| `ollamaUrl`     | `url`                       | `"http://127.0.0.1:11434"` | `NF_LANGCHAIN_OLLAMA_URL`   |
+| `temperature`   | `number`                    | `0`                        | —                           |
+| `systemPrompt`  | `string`                    | consigne en français       | —                           |
 
 Chargement : `use("@nodefony/langchain", { … })` dans le `nodefony.config.ts` de
 l'app. Config invalide → boot FATAL, champ nommé.
