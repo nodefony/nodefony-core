@@ -4678,6 +4678,24 @@ describe("nodefony create — scaffold 3 fronts (spec + moteur + CLI)", () => {
   });
 
   describe("moteur — choix frontend", () => {
+    /**
+     * Motif : le lint du dépôt du framework (plugin React) refusait la page
+     * générée — `key={i}` dans `Rich`. Une application générée ne le voyait
+     * pas (sa grille n'a pas le plugin React), si bien que le défaut ne
+     * mordait que le jour où le framework se servait de son propre générateur.
+     * Pas de directive pour le taire : chez l'application, elle serait morte.
+     */
+    it("react : la page rendue ne prend jamais l'index d'un tableau pour clé", () => {
+      const dest = path.join(tmp, "rkey");
+      scaffold(dest, { name: "rkey", preset: "minimal", frontend: "react" });
+      const app = readFileSync(
+        path.join(dest, "frontend", "src", "App.tsx"),
+        "utf8",
+      );
+      assert.notMatch(app, /key=\{(i|index|idx)\}/u);
+      assert.notInclude(app, "no-array-index-key");
+    });
+
     it("react : entry tsx + AppController + registerEntry + deps + jsx", () => {
       const dest = path.join(tmp, "rapp");
       scaffold(dest, { name: "rapp", preset: "minimal", frontend: "react" });
