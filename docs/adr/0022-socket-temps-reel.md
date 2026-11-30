@@ -1021,16 +1021,20 @@ Exemple : un capteur pousse 5 000 petites trames par seconde sur une connexion ;
       rejouée, elle ne désigne plus rien de vivant.
     - Une **éjection** vise **`(canal, compte)`**. Rejouée sur un canal DURABLE (`chat:general`),
       elle recoupe le compte à chaque réadmission : déni ciblé, sans le secret, qu'aucun compteur
-      ne voit (S-rt-48). **Risque accepté en 10.0**, borné par trois faits : l'effet reste une
+      ne voit (S-rt-48). **Risque accepté en 10.0, levé en 10.1 (#725)** — puce suivante —, borné par trois faits : l'effet reste une
       coupure, jamais une admission ; il exige d'écrire sur le bus ; changer le secret rend
       caduques les ordres déjà captés. La page d'exploitation l'écrit : bus privé exigé.
-    - **La parade est réservée sans rupture.** La forme vérifiée de l'ordre d'éjection accepte
+    - **La parade, réservée sans rupture en 10.0, est livrée en 10.1 (#725).** La forme vérifiée de l'ordre d'éjection accepte
       dès 10.0 un champ optionnel `generation` (entier ; absent = toutes les générations). Un
       exemplaire qui ne sait pas s'en servir l'ignore et éjecte toutes les générations — plus
       large, jamais moins. En 10.x, une génération d'appartenance lue par `allow` et augmentée à
       chaque réadmission l'alimentera : rejoué, l'ordre viserait une génération morte. Sans
-      horloge et sans mémoire des ordres déjà vus.
-      <!-- porté par #725 -->
+      horloge et sans mémoire des ordres déjà vus. **Livré** : `allow` rend `true` OU
+      `{ generation }` (élargissement additif, `IChannelAdmissionGrant` au cœur ; lecture unique
+      `isAdmissionGranted` / `admissionGenerationOf`, forme fausse = refus) ; le hub retient la
+      génération sur le membre ; `evictUser(canal, compte, génération?)` n'éjecte que les
+      connexions admises à cette génération ou avant, et toujours celles admises par `true`.
+      S-rt-48 tient pour l'application qui tient la génération.
     - Écartés : un identifiant d'admission frappé par le pod — les admissions sont locales, le
       modérateur ne nommerait que l'onglet qu'il voit et les autres onglets du compte (S-rt-4)
       resteraient servis ; la génération dès 10.0 — elle élargit le contrat d'`allow`, publié

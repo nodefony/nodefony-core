@@ -788,6 +788,10 @@ Sur la socket, la trame `subscribe` tourne dans la bulle de contexte de la conne
   borné (coupure seule, écriture sur le bus requise, rotation du secret), parade réservée par
   le champ optionnel `generation` de l'ordre, alimentée en 10.x (#725). Tient pour une fin (instance
   dans le nom).
+- **Verdict 10.1 (#725)** : **TIENT** pour l'application qui tient une génération d'appartenance —
+  `allow` rend `{ generation }`, `evictUser` la vise, l'ordre rejoué après la réadmission ne coupe
+  plus rien (`memberOrdersRedis.test.ts`, Redis réel). Une application sans génération garde le
+  comportement 10.0.
 
 ### S-rt-49 — Un agent muni de l'émission écrit `login.success` pour `admin`
 
