@@ -18,11 +18,14 @@ describe("langchain", () => {
   it("applique ses défauts", () => {
     const config = defineLangchainConfig({});
     expect(config.enabled).toBe(true);
-    expect(config.greeting).toBe(defaults.greeting);
+    expect(config.model).toBe(defaults.model);
+    expect(config.ollamaUrl).toBe("http://127.0.0.1:11434");
   });
 
   it("refuse une config invalide", () => {
-    expect(() => defineLangchainConfig({ greeting: "" })).toThrow(/greeting/u);
+    expect(() => defineLangchainConfig({ ollamaUrl: "pas une url" })).toThrow(
+      /ollamaUrl/u,
+    );
   });
 
   // Une faute de frappe n'est pas une valeur invalide : Zod retire par défaut

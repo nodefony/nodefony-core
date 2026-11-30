@@ -12,17 +12,23 @@ Agent LangChain hébergé par Nodefony : il se sert des outils MCP de l'applicat
 ## Composants
 
 - `index.ts` — `LangchainModule extends Module`, nom kernel `langchain`. Valide sa config à `onKernelRegister`.
-- `LangchainService` — `@injectable`, nom `langchain`. Se récupère par `container.get("langchain")`.
-- `LangchainController` — saveur `realtime`, monté sous `/api/langchain` (socket Nodefony : canaux pub/sub + actions RPC). Un controller TRADUIT (HTTP/WS ↔ service), il ne décide pas.
-- `frontend/` — entry Vite react (HMR en dev, statics buildés en prod).
+- `LangchainService` — `@injectable`, nom `langchain`. `ask(question, caller, onEvent, signal?)` : ramasse les outils SERVIS à l'appelant (`collectMcpTools`), charge LangChain + `ChatOllama` au PREMIER appel (rien au boot), délègue à `runAgent`.
+- `nodefony/src/runAgent.ts` — boucle `createAgent` PURE (ni kernel ni socket) : `streamMode: ["messages", "values"]` ; réponse = dernier message de l'état final.
+- `nodefony/src/toLangchainTool.ts` — `IMcpTool` → `tool()` LangChain, JSON Schema passé TEL QUEL ; exécution par `callMcpTool`, jamais `handler` en direct.
+- `nodefony/src/weatherTool.ts` — outil MCP `weather`, déclaré par `getMcpTools()` du module.
+- `LangchainController` — socket sous `/api/langchain/realtime`. Action `langchain:ask` (anonyme permis, une question à la fois par connexion, 2000 caractères max), notification ciblée `langchain:agent` (`IAgentEvent`). Le service est injecté par le constructeur (`@Inject("LangchainService")`).
+- `frontend/` — entry Vite react ; `AgentPanel.tsx` = le panneau de l'agent.
 - `nodefony/config/config.ts` — schéma Zod = **source unique des défauts**. `defineModuleConfig.ts` = builder pur (valide et gèle, ne retape jamais une valeur).
 
 ## Config
 
-| Clé        | Type      | Défaut                   |
-| ---------- | --------- | ------------------------ |
-| `enabled`  | `boolean` | `true`                   |
-| `greeting` | `string`  | `"Bonjour de langchain"` |
+| Clé            | Type      | Défaut                     | Env                       |
+| -------------- | --------- | -------------------------- | ------------------------- |
+| `enabled`      | `boolean` | `true`                     | —                         |
+| `model`        | `string`  | `"llama3.2:latest"`        | `NF_LANGCHAIN_MODEL`      |
+| `ollamaUrl`    | `url`     | `"http://127.0.0.1:11434"` | `NF_LANGCHAIN_OLLAMA_URL` |
+| `temperature`  | `number`  | `0`                        | —                         |
+| `systemPrompt` | `string`  | consigne en français       | —                         |
 
 Chargement : `use("@nodefony/langchain", { … })` dans le `nodefony.config.ts` de
 l'app. Config invalide → boot FATAL, champ nommé.
@@ -60,6 +66,10 @@ l'app. Config invalide → boot FATAL, champ nommé.
 
 ## Gotchas
 
+- **Nom ET description d'outil dans la MÊME langue (anglais).** `weather` + description française : `llama3.2` n'appelle jamais l'outil et écrit en texte un faux appel dont le nom est la description. Mesuré, reproductible.
+- `llama3.2` appelle parfois un outil sans raison (« qui es-tu ? » → `weather`) : la consigne n'y peut rien. Ce qui doit être GARANTI (qui a droit à quel outil) vit à la collecte, pas dans le prompt.
+- L'appelant de l'agent n'a AUCUN scope (pas de jeton délégué) : un outil à `scopes` reste retenu pour tous. Comment un agent hébergé hérite des droits de l'utilisateur n'est pas tranché.
+- Le client parti, la boucle va à son terme : la socket n'expose pas de signal de fin de connexion à une action.
 - Ne pas redéclarer `options` dans le service (la classe `Service` l'assigne via `super()`).
 - Ajouter un controller/front : `nodefony create controller|front <nom> --module langchain` (câble l'`index.ts` seul).
 - Ajouter une commande CLI : `nodefony create command <action> --module @nodefony/langchain` → `nodefony langchain:<action>` (le préfixe est ajouté seul, le `this.addCommand(…)` aussi).

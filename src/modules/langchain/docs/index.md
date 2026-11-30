@@ -15,7 +15,13 @@ l'équipe le lit dans l'admin, sans quitter l'application.
 
 ## Ce que fait le module
 
-À remplir : le problème que ce module résout, et pour qui.
+Il héberge un agent LangChain.js dans l'application. L'agent ne voit pas le
+monde : il appelle les **outils MCP de l'application**, et seulement ceux que
+l'appelant a le droit d'appeler — Nodefony fait le serveur et la gouvernance,
+LangChain fait l'IA.
+
+La page `/langchain` pose une question par la socket Nodefony ; le texte de
+l'agent et chaque outil qu'il appelle s'affichent en direct.
 
 ## Configuration
 
@@ -23,9 +29,8 @@ Le module se charge et se configure depuis le manifeste de l'app (`nodefony.conf
 
 ```ts
 use("@nodefony/langchain", {
-  enabled: true,
-  greeting: "Bonjour",
-}),
+  model: "llama3.2:latest", // un modèle Ollama qui sait appeler des outils
+}, { policy: "dev" }),
 ```
 
 Les clés disponibles, leurs types et leurs défauts viennent du schéma Zod
@@ -38,10 +43,20 @@ le formulaire d'édition de Studio en dérivent tous les trois.
 
 ```ts
 const svc = container.get<LangchainService>("langchain");
-svc.status(); // { ready: true }
+svc.status(); // { ready: true, model: "llama3.2:latest" }
+await svc.ask("Météo à Lyon ?", caller, (event) => console.log(event));
 ```
 
-## À suivre
+## Socket
 
-- Les routes exposées (une fois vos controllers écrits).
-- Les décisions d'architecture qui méritent d'être expliquées plutôt que devinées.
+| Nom               | Sens                       | Contenu                                      |
+| ----------------- | -------------------------- | -------------------------------------------- |
+| `langchain:ask`   | action (requête → réponse) | `{ question }` → `{ text, tools }`           |
+| `langchain:agent` | notification, CETTE page   | `token`, `tool-call`, `tool-result` (au fil) |
+| `langchain:ping`  | action                     | `{ pong, ts, pid }`                          |
+
+## Tester sans modèle
+
+`runAgent` est une fonction pure : un test lui passe `fakeModel()` de
+LangChain, sans réseau ni clé, et vérifie que l'outil de l'application a
+vraiment tourné (`tests/agent.test.ts`).

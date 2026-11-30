@@ -1,3 +1,6 @@
+import type { IMcpCaller } from "nodefony";
+import type { IAgentAnswer, IAgentEventSink } from "./IAgentEvent";
+
 /**
  * API publique de `LangchainService` (injectable, nom `langchain`).
  *
@@ -7,8 +10,24 @@
  */
 export interface ILangchainService {
   /** Snapshot de lecture — état courant du service. */
-  status(): { ready: boolean };
+  status(): { ready: boolean; model: string };
 
-  /** Exemple de méthode métier — à remplacer par la vôtre. */
-  greet(who?: string): string;
+  /**
+   * Pose une question à l'agent, qui se sert des outils MCP de l'application.
+   *
+   * Les outils sont ramassés POUR CET APPELANT, à chaque question : un outil
+   * qu'il n'a pas le droit d'appeler n'est même pas montré au modèle.
+   *
+   * @param question - la question, en langage naturel
+   * @param caller - ce que la connexion a établi de l'appelant
+   * @param onEvent - reçoit le texte et les appels d'outils au fil de l'eau
+   * @param signal - abattu quand le client s'en va : la boucle s'arrête
+   * @returns la réponse finale et les outils appelés
+   */
+  ask(
+    question: string,
+    caller: IMcpCaller,
+    onEvent: IAgentEventSink,
+    signal?: AbortSignal,
+  ): Promise<IAgentAnswer>;
 }

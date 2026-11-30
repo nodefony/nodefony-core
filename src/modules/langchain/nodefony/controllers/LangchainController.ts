@@ -1,55 +1,45 @@
 import { route, controller } from "@nodefony/framework";
-
-import {
-  RealtimeController,
-  RealtimeChannel,
-  RealtimeAction,
-  RealtimeInbound,
-} from "@nodefony/realtime";
-import type { RealtimePublish } from "@nodefony/realtime";
+import { RealtimeController, RealtimeAction } from "@nodefony/realtime";
 import type { ContextType } from "@nodefony/http";
+import {
+  Inject,
+  JsonRpcError,
+  JsonRpcServerError,
+  RpcError,
+  type IMcpCaller,
+} from "nodefony";
+import type { ILangchainService } from "../interfaces/ILangchainService";
+import type { IAgentAnswer, IAgentEvent } from "../interfaces/IAgentEvent";
+
+/** Longueur maximale d'une question — au-delà, c'est un document, pas une question. */
+const QUESTION_MAX_CHARS = 2000;
 
 /**
- * La diffusion du canal, tant qu'au moins un client écoute. `null` dès le départ
- * du dernier abonné : un pod sans spectateur ne retient rien, et ne publie rien.
+ * LangchainController — la socket de l'agent (JSON-RPC 2.0).
  *
- * Hors de la classe, parce qu'un controller est instancié PAR CONNEXION alors
- * que le canal est unique pour le pod — c'est ce décalage qui permet à ce qu'une
- * connexion envoie d'atteindre toutes les autres. (Un champ `static #` ferait le
- * même travail, mais TypeScript refuse un identifiant privé statique dans une
- * classe décorée : TS18036.)
- */
-let publishToChannel: RealtimePublish | null = null;
-
-/**
- * LangchainController — endpoint temps réel de la socket Nodefony (JSON-RPC
- * 2.0). La base {@link RealtimeController} porte TOUT le protocole (handshake,
- * pub/sub par canal, actions requête→réponse, cleanup, fan-out par le hub) :
- * cette classe ne déclare QUE son métier — ses canaux et ses actions, par
- * DÉCORATEURS ({@link RealtimeChannel} / {@link RealtimeAction}) qui posent au
- * passage la politique d'autorisation de chaque nom.
+ * Une question part par l'action `langchain:ask` ; pendant que l'agent
+ * travaille, chaque étape (texte, outil appelé, résultat) revient à CETTE
+ * connexion seule par la notification `langchain:agent` ; la réponse finale
+ * est le résultat de l'action.
  *
- * Généré par `nodefony create controller --kind realtime`.
- *
- * Côté client (navigateur OU script Node — la façade est isomorphe, le
- * subpath `nodefony/client` est sa porte explicite) :
+ * Côté client :
  * ```ts
  * import { NodefonySocket } from "nodefony/client";
- * // URL RELATIVE, résolue contre la page (https → wss automatique) ;
- * // `.shared()` = UNE socket par URL, partagée par toute la page.
  * const socket = NodefonySocket.shared({ url: "/api/langchain/realtime" });
- * socket.on("langchain:events", (msg) => console.log("reçu", msg));
+ * socket.on("langchain:agent", (event) => console.log(event));
  * await socket.connect();
- * socket.subscribe("langchain:events");        // flux serveur → client
- * socket.emit("langchain:say", { text: "bonjour" }); // client → TOUS
- * const pong = await socket.request("langchain:ping", {}); // RPC aller-retour
+ * const answer = await socket.request("langchain:ask", { question: "Météo à Lyon ?" });
  * ```
- * (React : `NodefonyProvider` + hooks `nodefony/react` — `useNodefony()`,
- * `useNodefonyChannelData()` — cf la vitrine `frontend/src/` d'une app complete.)
  */
 @controller("/api/langchain")
 class LangchainController extends RealtimeController {
-  constructor(context: ContextType) {
+  /** Une question à la fois par connexion : un modèle local occupe le processeur. */
+  #asking = false;
+
+  constructor(
+    context: ContextType,
+    @Inject("LangchainService") private readonly agent: ILangchainService,
+  ) {
     super("langchain", context);
   }
 
@@ -64,11 +54,8 @@ class LangchainController extends RealtimeController {
 
   /**
    * Action RPC (requête→réponse) — liveness + round-trip mesurable client.
-   *
-   * ⚠ Une action SANS `policy` est FERMÉE par défaut (connexion authentifiée
-   * exigée) : une action est une méthode que le pair APPELLE et qui AGIT.
-   * Celle-ci est en LECTURE pure → ouverte à l'anonyme, et on l'ÉCRIT
-   * (`authenticated: false`) pour que l'ouverture soit un choix visible.
+   * Lecture pure, donc ouverte à l'anonyme, et on l'ÉCRIT pour que
+   * l'ouverture soit un choix visible.
    */
   @RealtimeAction("langchain:ping", { authenticated: false })
   ping() {
@@ -76,50 +63,70 @@ class LangchainController extends RealtimeController {
   }
 
   /**
-   * Le canal de démonstration. Annoncé au `realtime:welcome` par le décorateur
-   * (rien d'autre à déclarer). Son fournisseur est créé au 1ᵉʳ `subscribe` et son
-   * nettoyage est GARANTI au dernier `unsubscribe`/close (1 fournisseur par canal
-   * par pod, fan-out par le hub) — zéro coût quand personne n'écoute.
+   * Pose une question à l'agent ; son travail revient au fil de l'eau.
    *
-   * Il ne produit RIEN tout seul : il retient de quoi diffuser, et c'est
-   * {@link say} qui alimente. Un battement périodique — une trame par seconde et
-   * par client, pour ne rien dire — coûterait du réseau et du processeur en
-   * permanence, et enseignerait l'inverse de ce que cette socket défend : une
-   * socket qui se tait quand il ne se passe rien n'est pas endormie, elle est
-   * bien élevée. L'état de la connexion suffit à prouver qu'elle est vivante.
+   * Ouverte à l'anonyme À DESSEIN : la gouvernance ne se joue pas à la porte
+   * de l'action mais à la collecte des outils — un anonyme parle à l'agent,
+   * l'agent ne lui sert que les outils publics. C'est ce que la démonstration
+   * montre.
    *
-   * Sans `policy`, un CANAL reste LIBRE (contrairement à une action) : un flux
-   * se lit, une action agit. Pour le fermer : `@RealtimeChannel(name, { roles })`.
+   * `params` vient du réseau : la question est bornée, et tout le reste ignoré.
+   *
+   * ⚠️ Le client parti, la boucle va à son terme : la socket n'expose pas de
+   * signal de fin de connexion à une action, et en poser un écouteur par
+   * question sur le contexte n'est pas le geste — le service accepte déjà un
+   * `signal`, il attend que la plateforme en fournisse un.
    */
-  @RealtimeChannel("langchain:events")
-  events(_channel: string, publish: RealtimePublish): () => void {
-    publishToChannel = publish;
-    return () => {
-      publishToChannel = null;
-    };
+  @RealtimeAction("langchain:ask", { authenticated: false })
+  async ask(params: unknown): Promise<IAgentAnswer> {
+    const raw: unknown =
+      typeof params === "object" && params !== null && "question" in params
+        ? params.question
+        : undefined;
+    const question = typeof raw === "string" ? raw.trim() : "";
+    if (question === "" || question.length > QUESTION_MAX_CHARS) {
+      throw new RpcError(
+        `langchain:ask — « question » : texte de 1 à ${QUESTION_MAX_CHARS} caractères`,
+        JsonRpcError.INVALID_PARAMS,
+      );
+    }
+    if (this.#asking) {
+      throw new RpcError(
+        "langchain:ask — une question est déjà en cours sur cette connexion",
+        JsonRpcServerError.DEFAULT,
+        { status: 409 },
+      );
+    }
+    this.#asking = true;
+    try {
+      return await this.agent.ask(
+        question,
+        this.#caller(),
+        (event: IAgentEvent) => this.notifyClient("langchain:agent", event),
+      );
+    } finally {
+      this.#asking = false;
+    }
   }
 
   /**
-   * Ce qu'une page envoie, et que TOUTES reçoivent (canal FULL-DUPLEX entrant) —
-   * la démonstration tient en deux onglets ouverts côte à côte.
+   * L'appelant tel que la connexion l'a ÉTABLI — jamais ce qu'il prétend.
    *
-   * `params` vient du réseau : il n'est pas fiable. On borne la longueur et on ne
-   * garde que ce qu'on sait typer ; le reste est jeté sans réponse. Affiché comme
-   * du TEXTE côté page (jamais injecté en HTML), ce salon est inoffensif.
+   * Aucun scope : il n'y a pas de jeton délégué ici, seulement l'identité de
+   * la session. Un outil qui exige des scopes reste donc retenu pour tous —
+   * fermé par défaut, en attendant que la démonstration tranche comment un
+   * agent hébergé hérite des droits de l'utilisateur qui lui parle.
    */
-  @RealtimeInbound("langchain:say")
-  say(params: unknown): void {
-    const raw: unknown =
-      typeof params === "object" && params !== null && "text" in params
-        ? params.text
-        : undefined;
-    const text = typeof raw === "string" ? raw.trim().slice(0, 140) : "";
-    if (!text) return;
-    publishToChannel?.("langchain:events", {
-      text,
-      ts: Date.now(),
-      pid: process.pid,
-    });
+  #caller(): IMcpCaller {
+    const user = this.user;
+    return user === null
+      ? { authenticated: false, scopes: [], roles: [] }
+      : {
+          authenticated: true,
+          scopes: [],
+          roles: user.roles,
+          subject: user.identifier,
+        };
   }
 }
 

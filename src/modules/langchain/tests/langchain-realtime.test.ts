@@ -1,7 +1,39 @@
 import { describe, it, expect, afterEach } from "vitest";
+import { fakeModel, AIMessage } from "langchain";
 import { getRealtimeHub } from "@nodefony/realtime";
 import { createRealtimeHarness } from "@nodefony/realtime/testing";
+import type { IMcpCaller } from "nodefony";
 import LangchainController from "../nodefony/controllers/LangchainController";
+import { runAgent } from "../nodefony/src/runAgent";
+import { weatherTool } from "../nodefony/src/weatherTool";
+import type { ILangchainService } from "../nodefony/interfaces/ILangchainService";
+
+/**
+ * Un service réel en tout, sauf le modèle : `runAgent` + l'outil `weather`,
+ * au modèle factice. Il retient l'appelant reçu, pour qu'un test puisse
+ * affirmer ce que la connexion a établi.
+ */
+function fakeAgent(): ILangchainService & { callers: IMcpCaller[] } {
+  const callers: IMcpCaller[] = [];
+  return {
+    callers,
+    status: () => ({ ready: true, model: "factice" }),
+    ask: (question, caller, onEvent, signal) => {
+      callers.push(caller);
+      return runAgent({
+        model: fakeModel()
+          .respondWithTools([{ name: "weather", args: { city: "Lyon" } }])
+          .respond(new AIMessage("Il pleut à Lyon, 7 °C.")),
+        tools: [weatherTool],
+        caller,
+        systemPrompt: "",
+        question,
+        onEvent,
+        signal,
+      });
+    },
+  };
+}
 
 /** Lit un champ d'une valeur reçue du réseau, sans présumer de sa forme. */
 function field(value: unknown, key: string): unknown {
@@ -11,83 +43,73 @@ function field(value: unknown, key: string): unknown {
 }
 
 /**
- * Tests de la socket de LangchainController, sans serveur ni navigateur.
- *
- * `createRealtimeHarness` monte le controller sur une fausse connexion et
- * parle son protocole : il envoie les frames JSON-RPC qu'un client enverrait
- * et rend celles qui sortent. Tout le décor (faux contexte HTTP, remise à zéro
- * du hub, pose d'une identité) vit dans `@nodefony/realtime/testing` — il n'y a
- * rien à recopier ici.
- *
- * Pour éprouver un canal ou une action PROTÉGÉS (`{ roles }`), passer au
- * harnais l'identité ET le verrou de frame, tous deux fournis par
- * `@nodefony/security/testing` — le verrou est celui du pare-feu, jamais une
- * copie :
- *
- * ```ts
- * const h = createRealtimeHarness((ctx) => new LangchainController(ctx), {
- *   identity: createTestIdentity({ roles: ["ROLE_USER"] }),
- *   frameAuthorizer: createTestFrameAuthorizer(getRealtimeHub()),
- * });
- * ```
- *
- * Sans verrou, une politique déclarée n'est appliquée par personne — c'est
- * aussi vrai au runtime : c'est `@nodefony/security` qui la fait respecter.
- * Un verrou écrit à la main qui ne regarde que « connecté ou non » laisse
- * passer un canal mal protégé : le test reste vert, et ne prouve rien.
+ * La socket de l'agent, sans serveur ni navigateur : `createRealtimeHarness`
+ * monte le contrôleur sur une fausse connexion et parle son protocole.
  */
-describe("LangchainController — socket", () => {
+describe("LangchainController — socket de l'agent", () => {
   afterEach(() => getRealtimeHub().clear());
 
-  it("annonce ses canaux et ses actions au client qui se connecte", async () => {
-    const h = createRealtimeHarness((ctx) => new LangchainController(ctx));
+  it("annonce ses actions au client qui se connecte", async () => {
+    const h = createRealtimeHarness(
+      (ctx) => new LangchainController(ctx, fakeAgent()),
+    );
     const welcome = await h.connect();
-    // Lus d’abord, comparés ensuite : la ligne ne dépend plus de la longueur
-    // du nom du canal, et le formateur la laisse telle quelle.
-    const channels = field(welcome.params, "channels");
     const methods = field(welcome.params, "methods");
-    expect(channels).toContain("langchain:events");
     expect(methods).toContain("langchain:ping");
+    expect(methods).toContain("langchain:ask");
+    h.dispose();
+  });
+
+  it("⭐ une question : l'outil est appelé, son travail arrive en direct, puis la réponse", async () => {
+    const agent = fakeAgent();
+    const h = createRealtimeHarness(
+      (ctx) => new LangchainController(ctx, agent),
+    );
+    await h.connect();
+
+    const answer = await h.call("langchain:ask", {
+      question: "Météo à Lyon ?",
+    });
+
+    expect(answer).toEqual({
+      text: "Il pleut à Lyon, 7 °C.",
+      tools: ["weather"],
+    });
+    const live = h.received
+      .filter((frame) => frame.method === "langchain:agent")
+      .map((frame) => field(frame.params, "type"));
+    expect(live).toEqual(expect.arrayContaining(["tool-call", "tool-result"]));
+    // Une connexion sans session est un appelant anonyme — jamais un opérateur.
+    expect(agent.callers).toEqual([
+      { authenticated: false, scopes: [], roles: [] },
+    ]);
+    h.dispose();
+  });
+
+  it("une question vide ou démesurée est refusée, l'agent n'est pas appelé", async () => {
+    const agent = fakeAgent();
+    const h = createRealtimeHarness(
+      (ctx) => new LangchainController(ctx, agent),
+    );
+    await h.connect();
+
+    await expect(h.call("langchain:ask", { question: "  " })).rejects.toThrow(
+      /question/u,
+    );
+    await expect(
+      h.call("langchain:ask", { question: "x".repeat(2001) }),
+    ).rejects.toThrow(/question/u);
+    expect(agent.callers).toHaveLength(0);
     h.dispose();
   });
 
   it("répond à l'action langchain:ping", async () => {
-    const h = createRealtimeHarness((ctx) => new LangchainController(ctx));
+    const h = createRealtimeHarness(
+      (ctx) => new LangchainController(ctx, fakeAgent()),
+    );
     await h.connect();
     const pong = await h.call<{ pong: boolean }>("langchain:ping");
     expect(pong.pong).toBe(true);
-    h.dispose();
-  });
-
-  it("accepte l'abonnement au canal libre, et le libère à la fermeture", async () => {
-    const h = createRealtimeHarness((ctx) => new LangchainController(ctx));
-    await h.connect();
-    await h.subscribe("langchain:events");
-    expect(h.denials()).toHaveLength(0);
-    h.close(); // le fournisseur du canal est disposé — plus rien ne diffuse
-    h.dispose();
-  });
-
-  it("ce qu'une connexion envoie ressort sur le canal (et rien d'autre)", async () => {
-    const h = createRealtimeHarness((ctx) => new LangchainController(ctx));
-    await h.connect();
-    await h.subscribe("langchain:events");
-    await h.notify("langchain:say", { text: "bonjour" });
-    // La lecture est sortie de l'assertion À DESSEIN : sa longueur dépend du
-    // nom du canal, donc la forme que le formateur impose en dépendrait aussi.
-    // Un gabarit ne peut pas être conforme pour les noms courts SEULEMENT.
-    const recus = h.messages("langchain:events");
-    expect(recus).toMatchObject([{ text: "bonjour" }]);
-    h.dispose();
-  });
-
-  it("un canal qui n'existe pas est REFUSÉ, jamais ignoré en silence", async () => {
-    // Un abonnement sans réponse est indiscernable d'un canal calme : on
-    // chercherait le bug côté producteur alors qu'il est dans le NOM.
-    const h = createRealtimeHarness((ctx) => new LangchainController(ctx));
-    await h.connect();
-    await h.subscribe("langchain:canal-inexistant");
-    expect(h.denials()).toMatchObject([{ reason: "unknown" }]);
     h.dispose();
   });
 });

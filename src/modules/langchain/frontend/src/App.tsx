@@ -1,13 +1,10 @@
 /**
- * Page d'accueil de @nodefony/langchain — c'est TA page.
+ * Page de @nodefony/langchain — un agent LangChain hébergé par l'application.
  *
- * Ce que voit tout visiteur : la marque, le thème, la session, puis le nom de
- * l'application. Rien de plus en production : ni mot de passe, ni version, ni
- * lien vers la console d'administration.
- *
- * En DÉVELOPPEMENT seulement : la présentation du framework, les liens utiles
- * et où personnaliser la page. Ce contenu vit dans `devHome.ts`, qui vaut
- * `null` dans le build de production — c'est là qu'est la garde, pas ici.
+ * La barre du haut garde la session : se connecter change ce que l'agent a le
+ * droit d'appeler, puisque ses outils sont ramassés pour l'appelant. En
+ * DÉVELOPPEMENT seulement, la barre porte aussi les liens utiles (`devHome.ts`,
+ * `null` dans le build de production — c'est là qu'est la garde, pas ici).
  */
 import { useEffect, useState } from "react";
 // La liaison React de la connexion : l'état de session en hook, la page de
@@ -15,22 +12,17 @@ import { useEffect, useState } from "react";
 import { useNodefonyLogin } from "nodefony/react";
 import { loginPagePath } from "nodefony/client";
 import { NODEFONY_LOGO } from "./brand";
-import {
-  DEV_HOME,
-  type IHomeCard,
-  type IHomeSection,
-  type IHomeText,
-} from "./devHome";
+import { DEV_HOME } from "./devHome";
 import {
   applyDarkTheme,
   findDebugBar,
-  findDemo,
   readDarkTheme,
-  startPointerLight,
   type IDebugBarHandle,
 } from "./homeEffects";
+import { AgentPanel } from "./AgentPanel";
 import "./showcase.css";
 import "./accent.css";
+import "./agent.css";
 
 const MOON = (
   <svg
@@ -114,94 +106,7 @@ function DebugBarButton() {
   );
 }
 
-/** Un texte de l'accueil : ses fragments de code rendus dans `<code>`. */
-function Rich({ text }: { text: readonly IHomeText[] }) {
-  let offset = 0;
-  return (
-    <>
-      {text.map((part) => {
-        // Clé = POSITION du fragment dans le texte : unique, et tirée de la
-        // donnée — l'index du tableau ne dit rien de ce qu'il désigne.
-        const at = offset;
-        offset += part.text.length;
-        return part.code ? <code key={at}>{part.text}</code> : part.text;
-      })}
-    </>
-  );
-}
-
-/** Une carte de l'accueil, lien ou non. */
-function Card({ card }: { card: IHomeCard }) {
-  const className = card.tone === "safe" ? "nf-card nf-safe" : "nf-card";
-  const body = (
-    <>
-      <h3>{card.title}</h3>
-      {card.creds !== null && (
-        <p className="nf-creds">
-          <code>{card.creds.user}</code>
-          {card.creds.password !== null && (
-            <>
-              {" / "}
-              <code>{card.creds.password}</code>
-            </>
-          )}
-        </p>
-      )}
-      <p>
-        <Rich text={card.text} />
-      </p>
-      {card.go !== null && <span className="nf-go">{card.go}</span>}
-      {card.skins !== null && (
-        <form className="nf-skins" action={card.skins.action} method="get">
-          <select
-            name="skin"
-            defaultValue={card.skins.selected}
-            aria-label="Habillage de la page de connexion"
-          >
-            {card.skins.options.map((skin) => (
-              <option key={skin} value={skin}>
-                {skin}
-              </option>
-            ))}
-          </select>
-          <button type="submit">Voir</button>
-        </form>
-      )}
-    </>
-  );
-  return card.href !== null ? (
-    <a className={className} href={card.href}>
-      {body}
-    </a>
-  ) : (
-    <div className={className}>{body}</div>
-  );
-}
-
-/** Une section de l'accueil : son titre, son accroche, ses cartes. */
-function Section({ section }: { section: IHomeSection }) {
-  const titleId = `${section.id}-title`;
-  return (
-    <section
-      className={section.band ? "nf-section nf-band" : "nf-section"}
-      aria-labelledby={titleId}
-    >
-      <div className="nf-sec-head">
-        <p className="nf-kicker">{section.kicker}</p>
-        <h2 id={titleId}>{section.title}</h2>
-        <p>{section.intro}</p>
-      </div>
-      <div className="nf-grid">
-        {section.cards.map((card) => (
-          <Card key={card.title} card={card} />
-        ))}
-      </div>
-      {section.note !== null && <p className="nf-note">{section.note}</p>}
-    </section>
-  );
-}
-
-/** Accueil : la marque et la session ; en développement, de quoi démarrer. */
+/** La page de l'agent : la marque, la session, puis le panneau de l'agent. */
 export function App() {
   const { state: login, flow } = useNodefonyLogin();
   // Reprend la session existante au montage (cookie de session, s'il y en a un).
@@ -214,9 +119,6 @@ export function App() {
     if (providerLogout !== null) window.location.assign(providerLogout);
   };
   const [dark, toggleTheme] = useDarkTheme();
-  // La démo est-elle chargée ? Le serveur le dit dans la page (développement).
-  const demo = DEV_HOME === null ? null : findDemo();
-  useEffect(() => startPointerLight(".nf-card"), []);
   const dev = DEV_HOME;
   return (
     <>
@@ -286,59 +188,12 @@ export function App() {
             width={80}
             height={80}
           />
-          {dev !== null ? (
-            <>
-              <h1>{dev.hero.title}</h1>
-              <p className="nf-sub">{dev.hero.sub}</p>
-              <p className="nf-sig">{dev.hero.sig}</p>
-              <div className="nf-badges">
-                <span className="nf-badge nf-agentic">{dev.hero.lead}</span>
-                <span className="nf-badge nf-front">
-                  <svg
-                    viewBox="0 0 24 24"
-                    fill="currentColor"
-                    aria-hidden="true"
-                  >
-                    <path d={dev.front.logo} />
-                  </svg>
-                  {dev.front.name} {dev.front.version}
-                </span>
-                {dev.hero.badges.map((badge) => (
-                  <span key={badge} className="nf-badge">
-                    {badge}
-                  </span>
-                ))}
-              </div>
-              <div
-                className="nf-install"
-                role="img"
-                aria-label={`Commande d'installation : ${dev.hero.install.command} ${dev.hero.install.arg}`}
-              >
-                <span className="nf-p">$</span>
-                <span>
-                  {dev.hero.install.command} <b>{dev.hero.install.arg}</b>
-                </span>
-              </div>
-              {demo !== null ? (
-                <div className="nf-cta">
-                  <a className="nf-btn nf-primary" href={demo}>
-                    {dev.demoLabel}
-                  </a>
-                </div>
-              ) : (
-                <p className="nf-learn">
-                  {dev.learn.label} : <code>{dev.learn.command}</code> —{" "}
-                  {dev.learn.note}
-                </p>
-              )}
-            </>
-          ) : (
-            <h1>@nodefony/langchain</h1>
-          )}
+          <h1>Un agent LangChain dans Nodefony</h1>
+          <p className="nf-sub">
+            Nodefony fait le serveur et la gouvernance, LangChain fait l'IA.
+          </p>
         </div>
-        {dev?.sections.map((section) => (
-          <Section key={section.id} section={section} />
-        ))}
+        <AgentPanel />
       </main>
     </>
   );

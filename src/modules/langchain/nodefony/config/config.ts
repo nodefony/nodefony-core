@@ -15,7 +15,7 @@ import { z } from "zod";
  * SURCHARGE (précédence croissante) :
  *   • défauts du schéma (ce fichier) ;
  *   • app : `use("@nodefony/langchain", { … })` dans `nodefony.config.ts` ;
- *   • déploiement : un NOM COURT, si le champ en déclare un — `.meta({ env: "NF_LANGCHAIN_HOTE" })`
+ *   • déploiement : un NOM COURT, si le champ en déclare un — `.meta({ env: "NF_LANGCHAIN_MODEL" })`
  *     sur le champ suffit : le Kernel l'applique, `nodefony env` et `.env.example`
  *     le montrent. C'est le contrat de PRODUCTION (nom stable, documenté) ;
  *   • banc, dépannage : `NF__LANGCHAIN__<CHEMIN>=valeur` (override générique, `__` = niveau).
@@ -43,12 +43,48 @@ export const langchainConfigSchema = z.strictObject({
     .default(true)
     .describe("Active les fonctionnalités du module langchain"),
 
-  /** Exemple : à remplacer par la vraie config du module. */
-  greeting: z
+  /**
+   * Le modèle servi par Ollama, en local, sans clé. Un modèle qui sait appeler
+   * des outils est requis : `llama3.2` le fait (3B, tient sur un processeur).
+   */
+  model: z
     .string()
     .min(1)
-    .default("Bonjour de langchain")
-    .describe("Message renvoyé par le service (exemple de champ configurable)"),
+    .default("llama3.2:latest")
+    .describe(
+      "Modèle Ollama interrogé par l'agent — il doit savoir appeler des outils. " +
+        "Env `NF_LANGCHAIN_MODEL`.",
+    )
+    .meta({ env: "NF_LANGCHAIN_MODEL" }),
+
+  /** Où joindre Ollama — le port par défaut de son installation locale. */
+  ollamaUrl: z
+    .url()
+    .default("http://127.0.0.1:11434")
+    .describe("URL du serveur Ollama. Env `NF_LANGCHAIN_OLLAMA_URL`.")
+    .meta({ env: "NF_LANGCHAIN_OLLAMA_URL" }),
+
+  /** 0 = les réponses les plus stables : une démonstration doit se rejouer. */
+  temperature: z
+    .number()
+    .min(0)
+    .max(2)
+    .default(0)
+    .describe("Température du modèle (0 = réponses les plus reproductibles)."),
+
+  /**
+   * La consigne permanente. Elle ne GARANTIT rien — un petit modèle appelle
+   * parfois un outil sans raison : ce qui doit être garanti (qui a droit à
+   * quel outil) vit dans le code, à la collecte des outils.
+   */
+  systemPrompt: z
+    .string()
+    .min(1)
+    .default(
+      "Tu es l'assistant d'une application Nodefony. Réponds en français, " +
+        "brièvement. Ne te sers d'un outil que si la question l'exige.",
+    )
+    .describe("Consigne permanente donnée au modèle."),
 });
 
 /** Config telle que l'APP l'écrit dans `use()` — tous les champs optionnels. */

@@ -258,6 +258,8 @@ export default defineConfig<Env>((ctx) => ({
     use("@nodefony/devkit", devkitConfig(ctx), { policy: "dev" }),
 
     // Module local du projet (src/modules/) — créé par `nodefony create module`.
-    use("@nodefony/langchain", {}),
+    // Démonstration d'un agent LangChain : `dev` seulement — son action est
+    // ouverte à l'anonyme et un modèle local occupe le processeur.
+    use("@nodefony/langchain", {}, { policy: "dev" }),
   ],
 }));

@@ -1,4 +1,4 @@
-import { Kernel, Module, services } from "nodefony";
+import { Kernel, Module, services, type IMcpTool } from "nodefony";
 import { controllers } from "@nodefony/framework";
 import config, { type ILangchainConfigInput } from "./nodefony/config/config";
 import {
@@ -9,6 +9,7 @@ import LangchainService from "./nodefony/service/LangchainService";
 import LangchainController from "./nodefony/controllers/LangchainController";
 import LangchainPageController from "./nodefony/controllers/LangchainPageController";
 import { registerLangchainPageEntry } from "./nodefony/frontend/registerLangchainPageEntry";
+import { weatherTool } from "./nodefony/src/weatherTool";
 
 /**
  * @nodefony/langchain — Agent LangChain hébergé par Nodefony : il se sert des outils MCP de l'application
@@ -59,6 +60,16 @@ class LangchainModule extends Module {
   override configSchema(): unknown {
     return langchainConfigJsonSchema();
   }
+
+  /**
+   * Les outils MCP du module — l'agent hébergé ici s'en sert, et tout agent
+   * extérieur aussi par la porte MCP de l'application : un outil, deux
+   * consommateurs.
+   */
+  override getMcpTools(): IMcpTool[] {
+    return [weatherTool];
+  }
+
   /**
    * Déclare l'entry frontend auprès du FrontendService — AVANT
    * onKernelReady pour que le superviseur Vite démarre avec elle.

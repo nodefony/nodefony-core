@@ -1,0 +1,108 @@
+import { createAgent, AIMessageChunk } from "langchain";
+import type { BaseChatModel } from "@langchain/core/language_models/chat_models";
+import type { IMcpCaller, IMcpTool, IMcpToolRun } from "nodefony";
+import type { IAgentAnswer, IAgentEventSink } from "../interfaces/IAgentEvent";
+import { toLangchainTool } from "./toLangchainTool";
+
+/** Ce qu'il faut pour faire répondre l'agent à UNE question. */
+export interface IRunAgentOptions {
+  /** Le modèle de chat — Ollama en démo, `fakeModel()` en test. */
+  model: BaseChatModel;
+  /** Les outils servis à cet appelant (`collectMcpTools`). */
+  tools: readonly IMcpTool[];
+  /** L'appelant établi par la connexion. */
+  caller: IMcpCaller;
+  /** La consigne permanente donnée au modèle. */
+  systemPrompt: string;
+  /** La question posée. */
+  question: string;
+  /** Reçoit le texte et les appels d'outils au fil de l'eau. */
+  onEvent: IAgentEventSink;
+  /** Abattu quand le client s'en va : la boucle s'arrête. */
+  signal?: AbortSignal | undefined;
+}
+
+/** Signal jamais abattu — pour une question qu'on ne peut pas annuler. */
+const NEVER_ABORTED = new AbortController().signal;
+
+/** Ignore la progression : l'agent n'en relaie pas encore au navigateur. */
+function ignoreProgress(): void {}
+
+/** Texte d'un message de modèle — `content` est une chaîne ou des blocs. */
+function textOf(content: unknown): string {
+  if (typeof content === "string") return content;
+  if (!Array.isArray(content)) return "";
+  // `Array.isArray` rend un `any[]` : on le relit en `unknown[]`, et chaque
+  // bloc se prouve avant d'être lu.
+  const blocks: readonly unknown[] = content;
+  let text = "";
+  for (const block of blocks) {
+    if (
+      typeof block === "object" &&
+      block !== null &&
+      "text" in block &&
+      typeof block.text === "string"
+    ) {
+      text += block.text;
+    }
+  }
+  return text;
+}
+
+/**
+ * Fait répondre un agent LangChain à une question, avec les outils MCP de
+ * l'application, en diffusant son travail au fil de l'eau.
+ *
+ * Fonction PURE vis-à-vis de Nodefony : ni kernel, ni socket, ni config. Le
+ * service lui passe un modèle et des outils, un test lui passe `fakeModel()` —
+ * c'est ce qui rend la boucle testable sans réseau ni clé.
+ *
+ * Le texte part par morceaux (`streamMode: "messages"`) ; la réponse finale est
+ * le dernier message du modèle, lu sur l'état final (`"values"`), et non la
+ * concaténation des morceaux — un modèle qui ne diffuse pas (le modèle factice)
+ * rendrait sinon une réponse vide.
+ *
+ * @param options - modèle, outils, appelant, question, sink, annulation
+ * @returns la réponse finale et les outils appelés
+ */
+export async function runAgent(
+  options: IRunAgentOptions,
+): Promise<IAgentAnswer> {
+  const signal = options.signal ?? NEVER_ABORTED;
+  const called: string[] = [];
+  const onEvent: IAgentEventSink = (event) => {
+    if (event.type === "tool-call") called.push(event.name);
+    options.onEvent(event);
+  };
+  const run: IMcpToolRun = { signal, progress: ignoreProgress };
+  const bridge = {
+    served: options.tools,
+    caller: options.caller,
+    onEvent,
+    run,
+  };
+  const agent = createAgent({
+    model: options.model,
+    tools: options.tools.map((mcp) => toLangchainTool(mcp, bridge)),
+    systemPrompt: options.systemPrompt,
+  });
+
+  let text = "";
+  const stream = await agent.stream(
+    { messages: [{ role: "user", content: options.question }] },
+    { streamMode: ["messages", "values"], signal },
+  );
+  for await (const [mode, chunk] of stream) {
+    if (mode === "messages") {
+      const [message] = chunk;
+      if (message instanceof AIMessageChunk) {
+        const piece = textOf(message.content);
+        if (piece !== "") onEvent({ type: "token", text: piece });
+      }
+    } else {
+      const last = chunk.messages.at(-1);
+      if (last !== undefined) text = textOf(last.content);
+    }
+  }
+  return { text, tools: called };
+}

@@ -1,25 +1,33 @@
 import { Service, Module, injectable } from "nodefony";
+import type { IMcpCaller } from "nodefony";
+import { collectMcpTools } from "@nodefony/ai";
+import type { BaseChatModel } from "@langchain/core/language_models/chat_models";
 import type { ILangchainService } from "../interfaces/ILangchainService";
+import type { IAgentAnswer, IAgentEventSink } from "../interfaces/IAgentEvent";
 import type { ILangchainConfig } from "../config/config";
 import { defineLangchainConfig } from "../config/defineModuleConfig";
 
+/** Le moteur de l'agent, chargé au premier appel. */
+interface IAgentEngine {
+  model: BaseChatModel;
+  runAgent: typeof import("../src/runAgent").runAgent;
+}
+
 /**
- * Service principal du module — la logique vit ici, pas dans les controllers :
- * la même méthode sert HTTP, la socket, la CLI ou un autre module. Guide
- * complet (deux noms, injection, cycle de vie, tâche périodique) :
- * `node_modules/nodefony/docs/service.md`.
+ * Héberge l'agent LangChain : il répond aux questions avec les outils MCP de
+ * l'application, ceux que l'appelant a le droit d'appeler.
  *
  * - `@injectable()` nomme la CLASSE (`@Inject("LangchainService")`) ;
  *   `super("langchain", …)` nomme l'INSTANCE (`container.get("langchain")`).
- * - Ne pas redéclarer `options` : `Service` l'assigne par le 4ᵉ argument du
- *   `super()` ; `cfg` en garde la référence typée.
- * - Ne recopie pas ce fichier pour un autre service :
- *   `npx nodefony create service <Nom> [--inject <Autre>]` l'écrit à jour.
+ * - LangChain et le client Ollama ne sont chargés qu'à la PREMIÈRE question :
+ *   une application qui démarre sans que personne ne parle à l'agent ne paie
+ *   ni leur import ni leur mémoire.
  */
 @injectable()
 class LangchainService extends Service implements ILangchainService {
   module: Module;
   private readonly cfg: ILangchainConfig;
+  #engine: Promise<IAgentEngine> | null = null;
 
   constructor(module: Module) {
     // La config que le module a VALIDÉE à `onKernelRegister` — relue par le
@@ -41,17 +49,65 @@ class LangchainService extends Service implements ILangchainService {
    * `initialize` : un `initialize` sur un service n'est jamais appelé.
    */
   async init(): Promise<this> {
-    this.log("service langchain initialisé", "DEBUG");
+    this.log(`agent langchain prêt — modèle ${this.cfg.model}`, "DEBUG");
     return this;
   }
 
-  /** Exemple de méthode métier — à remplacer par la vôtre. */
-  greet(who = "monde"): string {
-    return `${this.cfg.greeting}, ${who} !`;
+  status(): { ready: boolean; model: string } {
+    return { ready: this.cfg.enabled, model: this.cfg.model };
   }
 
-  status(): { ready: boolean } {
-    return { ready: this.cfg.enabled };
+  /** Charge LangChain et construit le modèle — une fois, au premier appel. */
+  #loadEngine(): Promise<IAgentEngine> {
+    this.#engine ??= (async () => {
+      const [{ ChatOllama }, { runAgent }] = await Promise.all([
+        import("@langchain/ollama"),
+        import("../src/runAgent"),
+      ]);
+      const model = new ChatOllama({
+        model: this.cfg.model,
+        baseUrl: this.cfg.ollamaUrl,
+        temperature: this.cfg.temperature,
+      });
+      return { model, runAgent };
+    })().catch((error: unknown) => {
+      // Un échec de chargement ne se met pas en cache : la question suivante
+      // retente, au lieu de relire la même promesse rejetée jusqu'au redémarrage.
+      this.#engine = null;
+      throw error;
+    });
+    return this.#engine;
+  }
+
+  /**
+   * Pose une question à l'agent.
+   *
+   * ⭐ Les outils sont ramassés POUR CET APPELANT, à chaque question, par
+   * `collectMcpTools` — la règle d'accès de la porte MCP, appelée et non
+   * recopiée. Un outil retenu n'est même pas montré au modèle : il ne peut ni
+   * le choisir, ni en deviner l'existence.
+   */
+  async ask(
+    question: string,
+    caller: IMcpCaller,
+    onEvent: IAgentEventSink,
+    signal?: AbortSignal,
+  ): Promise<IAgentAnswer> {
+    const tools = collectMcpTools({
+      modules: this.module.kernel?.modules,
+      caller,
+      onSkip: (why) => this.log(`outil MCP écarté — ${why}`, "WARNING"),
+    });
+    const { model, runAgent } = await this.#loadEngine();
+    return runAgent({
+      model,
+      tools,
+      caller,
+      systemPrompt: this.cfg.systemPrompt,
+      question,
+      onEvent,
+      signal,
+    });
   }
 }
 

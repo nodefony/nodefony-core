@@ -7,14 +7,39 @@ Module applicatif Nodefony — un **workspace npm**
 manifeste `modules` de `nodefony.config.ts` de l'app :
 
 ```ts
-use("@nodefony/langchain", { enabled: true }),
+use("@nodefony/langchain", {}, { policy: "dev" }),
 ```
+
+## Ce que montre le module
+
+Un agent LangChain.js vit DANS l'application et se sert de ses outils MCP —
+ceux que l'appelant a le droit d'appeler. Page : `/langchain`.
+
+1. La page envoie la question par la socket Nodefony (`langchain:ask`).
+2. `LangchainService` ramasse les outils servis à CET appelant
+   (`collectMcpTools`, la règle de la porte MCP), et fait tourner l'agent.
+3. Chaque outil passe par `callMcpTool` : refus des arguments inconnus, scopes
+   exigés par l'appel — la même voie que la porte MCP, jamais le handler en direct.
+4. Le texte et les appels d'outils reviennent à la page en direct
+   (notification `langchain:agent`).
+
+L'outil `weather` est un outil MCP ordinaire de l'application
+(`getMcpTools()`) : l'agent hébergé et tout agent extérieur passé par la porte
+MCP s'en servent, sans une ligne de plus.
+
+Prérequis : [Ollama](https://ollama.com) en local, avec un modèle qui sait
+appeler des outils (`ollama pull llama3.2`). Sans lui, les tests passent
+(modèle factice) mais la page répond une erreur.
 
 ## Configuration
 
-- `enabled` (`boolean`, défaut `true`) — interrupteur du module.
-- `greeting` (`string`, défaut `"Bonjour de langchain"`) — exemple de champ, à
-  remplacer par la vôtre.
+| Clé            | Défaut                     | Variable                  |
+| -------------- | -------------------------- | ------------------------- |
+| `enabled`      | `true`                     | —                         |
+| `model`        | `"llama3.2:latest"`        | `NF_LANGCHAIN_MODEL`      |
+| `ollamaUrl`    | `"http://127.0.0.1:11434"` | `NF_LANGCHAIN_OLLAMA_URL` |
+| `temperature`  | `0`                        | —                         |
+| `systemPrompt` | consigne en français       | —                         |
 
 La source unique est le schéma Zod de `nodefony/config/config.ts` : c'est lui qui porte
 les défauts, les descriptions et la validation. Une clé inconnue ou mal typée fait échouer
@@ -50,9 +75,14 @@ modules/langchain/
 ├── nodefony/
 │   ├── config/config.ts        ← schéma Zod = source unique des défauts
 │   ├── config/defineModuleConfig.ts ← builder pur (valide, gèle)
-│   ├── service/LangchainService.ts ← la logique, injectable (`container.get("langchain")`)
-│   ├── interfaces/             ← l'API publique du service
-│   └── src/errors/             ← erreurs typées (code machine + contexte)
+│   ├── service/LangchainService.ts ← l'agent, injectable (`container.get("langchain")`)
+│   ├── controllers/LangchainController.ts ← socket : `langchain:ask`, `langchain:ping`
+│   ├── interfaces/             ← l'API publique du service, les événements de l'agent
+│   └── src/
+│       ├── runAgent.ts         ← la boucle LangChain, pure (testable au modèle factice)
+│       ├── toLangchainTool.ts  ← outil MCP → outil LangChain, via `callMcpTool`
+│       ├── weatherTool.ts      ← l'outil MCP de démonstration
+│       └── errors/             ← erreurs typées (code machine + contexte)
 ├── docs/                       ← documentation, surfacée dans Studio
 └── tests/
 ```
