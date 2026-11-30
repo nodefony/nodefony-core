@@ -1988,6 +1988,12 @@ export async function runCreateCommand(argv: string[]): Promise<number> {
     answers,
     dir,
     force: parsed.force,
+    // `create module --dir` désigne OÙ le module naît, parmi les dossiers de
+    // workspaces déclarés ; il reste aussi le point de départ de la recherche
+    // du projet (`dir`), qu'il atteint en remontant.
+    ...(type === "module" && parsed.dir !== undefined
+      ? { target: parsed.dir }
+      : {}),
   };
   let result;
   try {

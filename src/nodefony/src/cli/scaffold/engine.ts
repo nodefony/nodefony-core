@@ -141,7 +141,11 @@ import { envFileOrder } from "../../runtime/loadEnv";
 import { LOGIN_PAGE_PATH, LOGIN_PAGE_SKINS } from "../../runtime/authRoutes";
 import { testDatabaseName, testDatabaseUrl } from "../../runtime/e2eDatabase";
 import { isPlainObject } from "../../runtime/isPlainObject";
-import { resolveModuleLayout, type IRootManifest } from "./moduleLayout";
+import {
+  resolveModuleLayout,
+  selectModuleDir,
+  type IRootManifest,
+} from "./moduleLayout";
 import {
   parseEntityFields,
   parseEntityIndexes,
@@ -246,9 +250,20 @@ export type { IScaffoldCaps } from "./spec";
 export interface IScaffoldRequest {
   type: string;
   answers: TScaffoldAnswers;
-  /** Dossier cible complet (défaut : `./<name>` relatif au cwd de l'appelant). */
+  /**
+   * `app` : dossier cible complet (défaut : `./<name>` relatif au cwd de
+   * l'appelant). Autres types : point de départ de la recherche du projet
+   * (on remonte jusqu'au `nodefony.config.ts`).
+   */
   dir: string;
   force: boolean;
+  /**
+   * `module` seulement : dossier où le module naît, demandé EXPLICITEMENT
+   * (`create module --dir`), relatif au cwd ou absolu. Un dossier de workspaces
+   * déclaré (`src/modules`) ou le dossier complet du module
+   * (`src/modules/<nom>`). Absent : le dossier constaté par défaut.
+   */
+  target?: string | undefined;
 }
 
 export interface IScaffoldResult {
@@ -4176,7 +4191,24 @@ function runModuleScaffold(
   // dossier de paquets scopés (le dépôt du framework en tête) y fait naître un
   // paquet PUBLIABLE. Sans ça, l'auteur du framework écrivait à la main le
   // squelette que sa propre commande produit — et il dérivait en silence.
-  const layout = resolveModuleLayout(appManifest, path.basename(projectRoot));
+  const repoLayout = resolveModuleLayout(
+    appManifest,
+    path.basename(projectRoot),
+  );
+  // `--dir` choisit PARMI les dossiers de workspaces déclarés — un dépôt qui en
+  // déclare plusieurs (le framework : paquets publiés ET modules applicatifs)
+  // ne pouvait sinon créer que dans le premier, et `--dir` était lu sans effet.
+  const layout =
+    request.target === undefined
+      ? repoLayout
+      : selectModuleDir(
+          repoLayout,
+          path
+            .relative(projectRoot, path.resolve(request.target))
+            .split(path.sep)
+            .join("/"),
+          name,
+        );
   const dest = path.join(projectRoot, ...layout.createDir.split("/"), name);
   if (
     writer.exists(dest) &&
@@ -4380,11 +4412,13 @@ function runModuleScaffold(
   // remplacé, tout le reste de la page appartient à l'utilisateur.
   // Une app née avant ce mécanisme y gagne son AGENTS.md au premier module.
   //
-  // ⚠️ JAMAIS en layout `packages` : dans un monorepo établi, l'AGENTS.md de la
-  // racine est écrit à la MAIN — il décrit le dépôt, pas une app générée. Le
-  // réécrire depuis le gabarit d'app détruirait ce travail, et le scaffold n'a
-  // aucun moyen de le distinguer d'un fichier qu'il aurait lui-même produit.
-  if (!data.publishable) {
+  // ⚠️ JAMAIS dans un DÉPÔT en layout `packages` : dans un monorepo établi,
+  // l'AGENTS.md de la racine est écrit à la MAIN — il décrit le dépôt, pas une
+  // app générée. Le réécrire depuis le gabarit d'app détruirait ce travail, et
+  // le scaffold n'a aucun moyen de le distinguer d'un fichier qu'il aurait
+  // lui-même produit. Jugé sur le DÉPÔT, pas sur le dossier visé : un module
+  // privé posé par `--dir src/modules` dans le framework reste dans ce dépôt.
+  if (repoLayout.kind !== "packages") {
     refreshProjectAgents(
       eta,
       packageRoot,

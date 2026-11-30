@@ -7811,6 +7811,68 @@ describe("nodefony create — scaffold 3 fronts (spec + moteur + CLI)", () => {
         assert.include(config, "src/packages/@acme/");
         assert.notInclude(config, "(modules/) — créé par");
       });
+
+      /**
+       * Motif : le dépôt du framework déclare DEUX dossiers de modules — les
+       * paquets publiés (`src/packages/@nodefony/*`) et les modules applicatifs
+       * (`src/modules/*`, `mediasoup`). La commande ne savait créer que dans le
+       * premier, et `--dir src/modules` était lu SANS EFFET : le module partait
+       * dans `src/packages/` sans un mot, alors que l'aide promettait « dossier
+       * cible ». L'auteur écrivait donc à la main ce que la commande produit.
+       */
+      describe("--dir choisit le dossier de workspaces (target)", () => {
+        const modIn = (dest: string, target: string) =>
+          runScaffold(
+            {
+              type: "module",
+              answers: { name: "blog", controller: "none" },
+              dir: dest,
+              force: false,
+              target,
+            },
+            version,
+          );
+
+        it("--dir src/modules : naît PRIVÉ dans src/modules, sous le scope du dépôt", () => {
+          const dest = mono("mono");
+          const r = modIn(dest, path.join(dest, "src", "modules"));
+          assert.equal(r.dest, path.join(dest, "src", "modules", "blog"));
+          const pkg = readJson(path.join(r.dest, "package.json"));
+          assert.equal(pkg["name"] as unknown as string, "@acme/blog");
+          assert.equal(pkg["private"] as unknown as boolean, true);
+          assert.isFalse(
+            existsSync(path.join(dest, "src", "packages", "@acme", "blog")),
+            "rien ne doit naître dans le dossier par défaut",
+          );
+          assert.include(
+            readFileSync(path.join(dest, "nodefony.config.ts"), "utf8"),
+            'use("@acme/blog", {})',
+          );
+        });
+
+        it("module privé DANS un dépôt de paquets : l'AGENTS.md écrit à la main reste intact", () => {
+          const dest = mono("mono");
+          modIn(dest, path.join(dest, "src", "modules"));
+          assert.equal(
+            readFileSync(path.join(dest, "AGENTS.md"), "utf8"),
+            "# le mien\n",
+          );
+        });
+
+        it("dossier non déclaré : refusé AVANT tout fichier, dossiers possibles nommés", () => {
+          const dest = mono("mono");
+          assert.throws(
+            () => modIn(dest, path.join(dest, "src", "ailleurs")),
+            /src\/packages\/@acme, src\/modules/u,
+          );
+          assert.isFalse(
+            existsSync(path.join(dest, "src", "ailleurs", "blog")),
+          );
+          assert.isFalse(
+            existsSync(path.join(dest, "src", "packages", "@acme", "blog")),
+          );
+        });
+      });
     });
 
     it("délègue le controller au scaffold controller (0 template dupliqué)", () => {
