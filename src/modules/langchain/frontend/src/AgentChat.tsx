@@ -161,28 +161,6 @@ function asText(value: unknown): string {
   return typeof value === "string" ? value : "";
 }
 
-/**
- * Attend que la socket soit OUVERTE. `connect()` seul ne suffit pas : appelé
- * pendant une connexion déjà en cours (double montage de React en
- * développement), il rend la main AVANT l'ouverture, et une requête partie
- * aussitôt échoue.
- */
-async function whenConnected(socket: NodefonySocket): Promise<void> {
-  await socket.connect();
-  if (socket.state === "connected") return;
-  await new Promise<void>((resolve, reject) => {
-    const off = socket.onState((state) => {
-      if (state === "connected") {
-        off();
-        resolve();
-      } else if (state === "error" || state === "disconnected") {
-        off();
-        reject(new Error(`socket ${state}`));
-      }
-    });
-  });
-}
-
 /** Le catalogue reçu, filtré : un modèle mal formé n'est pas proposé. */
 function readCatalog(value: unknown): IModelChoice[] {
   const list = read(value, "models");
@@ -413,7 +391,10 @@ export function AgentChat({ dark }: { dark: boolean }) {
     // Un montage démonté (double montage de développement) ne touche plus à
     // l'état : seul le dernier fait foi.
     let alive = true;
-    void whenConnected(socket)
+    // `connect()` rappelé pendant une connexion en cours attend la MÊME
+    // ouverture (#1033) : le double montage de développement est couvert.
+    void socket
+      .connect()
       .then(() =>
         Promise.all([
           socket.request("langchain:models"),

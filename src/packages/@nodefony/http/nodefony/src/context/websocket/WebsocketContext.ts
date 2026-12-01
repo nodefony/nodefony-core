@@ -421,17 +421,29 @@ class WebsocketContext extends Context implements IWebsocketContextInterface {
     );
     // Teardown is now wired: onClose → fire("onFinish") → leaveScope + clean.
     this.teardownWired = true;
-    await this.fireAsync("onConnect", this, this.connection);
-    this.requestEnded = true;
-    // ⚠️ `handleMessage` est async et peut rejeter (erreur de routage relancée
-    // après le close 1011, ou erreur du contrôleur) : `ws` n'attend pas la
-    // promesse → rejet non géré. Le capter imposerait un `.catch` (une promesse
-    // de plus) PAR MESSAGE sur le chemin chaud : laissé en l'état, signalé.
-    this.connection.on(
-      "message",
-      // oxlint-disable-next-line typescript/no-misused-promises
-      AsyncResource.bind(this.handleMessage.bind(this)),
-    );
+    // `ws` lit le flux dès l'acceptation : une trame que le client envoie
+    // aussitôt l'ouverture serait émise PENDANT les écouteurs `onConnect`, avant
+    // l'écouteur `message` posé ci-dessous — perdue sans un mot (#1041). En
+    // pause jusque-là : rien n'est perdu, l'ordre est gardé, aucune allocation.
+    const connection = this.connection;
+    connection.pause();
+    try {
+      await this.fireAsync("onConnect", this, connection);
+      this.requestEnded = true;
+      // ⚠️ `handleMessage` est async et peut rejeter (erreur de routage relancée
+      // après le close 1011, ou erreur du contrôleur) : `ws` n'attend pas la
+      // promesse → rejet non géré. Le capter imposerait un `.catch` (une promesse
+      // de plus) PAR MESSAGE sur le chemin chaud : laissé en l'état, signalé.
+      connection.on(
+        "message",
+        // oxlint-disable-next-line typescript/no-misused-promises
+        AsyncResource.bind(this.handleMessage.bind(this)),
+      );
+    } finally {
+      // Aussi sur un échec d'`onConnect` : une socket restée en pause ne lirait
+      // plus la trame de fermeture du client, et attendrait le délai de `ws`.
+      connection.resume();
+    }
     this.logRequest(null, this.acceptedProtocol ?? null);
     // Handshake accepté : fin du canal `nodefony.http.request`, au même point
     // que la ligne d'accès — donc sur la même durée.

@@ -49,6 +49,12 @@ export function handshake(
     }, options.timeoutMs ?? 10_000);
     ws.once("open", () => {
       clearTimeout(timer);
+      // `ws` délivre au tick suivant une trame arrivée avec le 101
+      // (`setSocket` → `unshift(head)`), AVANT que l'`await` de l'appelant ne
+      // reprenne : son écouteur `message` la manquait (welcome perdu au hasard).
+      // En pause jusqu'au tour de boucle suivant, où il est posé.
+      ws.pause();
+      setImmediate(() => ws.resume());
       resolve({ kind: "open", ws });
     });
     ws.once("unexpected-response", (_req, res) => {
