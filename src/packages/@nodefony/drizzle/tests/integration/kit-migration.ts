@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -47,7 +48,17 @@ export const REPO_ROOT = path.resolve(
   "..",
   "..",
   "..",
+  "..",
 );
+
+// Un niveau de moins posait les décors sous `src/tmp/scratch` : DANS le code
+// que `noTypeMetadata` balaye, qui lisait un fichier supprimé entre-temps
+// (ENOENT, CI rouge au hasard). La racine se CONSTATE à son `turbo.json`.
+if (!existsSync(path.join(REPO_ROOT, "turbo.json"))) {
+  throw new Error(
+    `kit-migration : REPO_ROOT (${REPO_ROOT}) n'est pas la racine du dépôt — turbo.json absent`,
+  );
+}
 
 /** Ce que la migration doit couvrir. */
 export interface IKitMigrationOptions {

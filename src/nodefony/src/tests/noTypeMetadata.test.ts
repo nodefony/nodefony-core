@@ -34,6 +34,21 @@ const PRUNED = new Set([
 ]);
 
 /**
+ * Lit un fichier, ou rend `null` s'il a disparu depuis qu'on l'a listé.
+ *
+ * @param file - chemin absolu.
+ * @returns le contenu, ou `null` sur ENOENT ; toute autre erreur remonte.
+ */
+function readIfPresent(file: string): string | null {
+  try {
+    return readFileSync(file, "utf8");
+  } catch (e) {
+    if (e instanceof Error && "code" in e && e.code === "ENOENT") return null;
+    throw e;
+  }
+}
+
+/**
  * Collecte les sources TypeScript (et leurs gabarits) sous une racine.
  *
  * @param dir - dossier à explorer.
@@ -113,7 +128,11 @@ describe("injection — aucune métadonnée de type lue (ADR-0018)", () => {
   it("aucune clé `design:*` dans le code du dépôt ni ses gabarits", () => {
     const findings: string[] = [];
     for (const file of files) {
-      for (const f of findTypeMetadataKeys(readFileSync(file, "utf8"))) {
+      // Un banc voisin peut supprimer son décor entre la liste et la lecture :
+      // un fichier disparu n'a plus rien à juger.
+      const text = readIfPresent(file);
+      if (text === null) continue;
+      for (const f of findTypeMetadataKeys(text)) {
         findings.push(`${path.relative(REPO_ROOT, file)}:${f.line}  ${f.text}`);
       }
     }
