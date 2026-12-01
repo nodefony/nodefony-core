@@ -56,8 +56,10 @@ const HOLDER = "durable-bricks-totp";
 // FIXE, jamais tiré au hasard : un UUID contient parfois une suite (`123`,
 // `abc`) que la politique des mots de passe refuse — mesuré, 11 refus sur
 // 2 000 tirages, soit un échec au hasard sur ~200 passes. Ce mot de passe est
-// accepté par la politique par défaut (vérifié contre PasswordPolicy).
-const HOLDER_PASSWORD = "dbt-Velours-Hibou-82";
+// accepté par la politique par défaut (vérifié contre PasswordPolicy). Une
+// PHRASE lisible, comme DEV_FIXTURE_PASSWORD : une valeur d'apparence aléatoire
+// est prise pour une clé d'API par l'analyse de secrets (gitleaks, CI).
+const HOLDER_PASSWORD = "titulaire-de-test-2fa";
 // Cible des endpoints webhook. Elle n'est JAMAIS jointe par ces cas : on y
 // éprouve le MAGASIN (créer, relire, modifier, supprimer), pas la livraison.
 // Mais elle traverse le garde anti-SSRF, dont la politique CHANGE avec le
