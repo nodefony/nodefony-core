@@ -123,17 +123,16 @@ jobs:
       # si le défaut est celui d'une plateforme ou de tout le monde.
       fail-fast: false
       matrix:
+        # Le PLANCHER partout — `engines: >=24`, et c'est la version que pose
+        # la CI générée pour l'application de l'utilisateur (`ci.yml.tpl`) :
+        # on éprouve la version la plus ancienne qu'on prétend servir, sur les
+        # trois systèmes.
+        # macOS sur une PR : seuls test-unit et test-integration (#1048) — la
+        # matrice complète tourne au push (dev, release/**). Garde :
+        # scripts/ci/macos-on-pr.test.mjs.
+        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-latest","windows-latest"]' || '["ubuntu-latest","macos-latest","windows-latest"]') }}
+        node-version: ["24.x"]
         include:
-          # Le PLANCHER partout — `engines: >=24`, et c'est la version que pose
-          # la CI générée pour l'application de l'utilisateur (`ci.yml.tpl`) :
-          # on éprouve la version la plus ancienne qu'on prétend servir, sur les
-          # trois systèmes.
-          - os: ubuntu-latest
-            node-version: "24.x"
-          - os: macos-latest
-            node-version: "24.x"
-          - os: windows-latest
-            node-version: "24.x"
           # Une seule variante HAUTE, et sur le système le moins cher. La
           # dimension que ce job croise est la PLATEFORME ; la version de Node
           # est déjà croisée six fois par `node.js.yml` sur le code du dépôt.

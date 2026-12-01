@@ -117,7 +117,10 @@ jobs:
       # des deux autres — c'est la moitié de l'intérêt d'une matrice.
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        # macOS sur une PR : seuls test-unit et test-integration (#1048) — la
+        # matrice complète tourne au push (dev, release/**). Garde :
+        # scripts/ci/macos-on-pr.test.mjs.
+        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-latest","windows-latest"]' || '["ubuntu-latest","macos-latest","windows-latest"]') }}
     timeout-minutes: 25
 
     steps:
