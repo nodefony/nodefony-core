@@ -1,4 +1,5 @@
 import { USER, signInElsewhere } from "./browser.mjs";
+import { parseWaitMs } from "./probes.mjs";
 
 /**
  * Attend que le défilement se pose : la position de la fenêtre ne bouge plus
@@ -38,10 +39,21 @@ async function settleScroll(page) {
  * @param {import("playwright").Page} page - la page pilotée.
  * @param {{ verb: string, target: string, value?: string }[]} actions - la séquence.
  * @returns {Promise<{ code: number, message: string } | null>} `null` si tout a
- *   été joué ; sinon le code de sortie à rendre (64 usage, 65 cible
+ *   été joué ; sinon le code de sortie à rendre (64 usage — dont un
+ *   `NF_BROWSER_WAIT_MS` malformé —, 65 cible
  *   introuvable) et le message qui nomme l'action.
  */
 export async function playActions(page, actions) {
+  // Le délai de CHAQUE action : 15 s par défaut, réglable pour un écran lent
+  // (réponse d'un modèle de langage). Malformé, il refuse la séquence plutôt
+  // que d'attendre en silence un autre délai que celui demandé.
+  const { waitMs, invalid } = parseWaitMs(process.env.NF_BROWSER_WAIT_MS);
+  if (invalid !== null) {
+    return {
+      code: 64, // EX_USAGE
+      message: `NF_BROWSER_WAIT_MS attend un entier de millisecondes entre 1000 et 600000, reçu « ${invalid} »`,
+    };
+  }
   for (const { verb, target, value } of actions) {
     if (verb === "connecter") {
       if (!USER) {
@@ -129,7 +141,7 @@ export async function playActions(page, actions) {
       // pourtant présent. Il suffit qu'il soit attaché au document.
       await locator.waitFor({
         state: verb === "deposer" ? "attached" : "visible",
-        timeout: 15000,
+        timeout: waitMs,
       });
       if (verb === "clic") await locator.click();
       else if (verb === "double") await locator.dblclick();
@@ -155,7 +167,7 @@ export async function playActions(page, actions) {
         message:
           `Action « ${verb}:${target} » impossible\n` +
           `Page réellement ouverte : ${page.url()}\n` +
-          "→ le libellé a changé, l'élément n'est pas encore rendu, ou il faut " +
+          `→ le libellé a changé, l'élément n'est pas rendu au bout de ${waitMs / 1000} s (NF_BROWSER_WAIT_MS l'allonge), ou il faut ` +
           "agir sur autre chose avant lui (NF_BROWSER_ACTIONS accepte une séquence, séparée par « | »).",
       };
     }

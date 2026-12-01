@@ -24,6 +24,7 @@
  * `@env` NF_BROWSER_LOGIN chemin du formulaire de connexion de TON application — requis dès qu'un identifiant est donné, aucun défaut n'est deviné
  * `@env` NF_BROWSER_USER identifiant de connexion ; si absent, aucune authentification n'est tentée
  * `@env` NF_BROWSER_PASSWORD mot de passe associé
+ * `@env` NF_BROWSER_WAIT_MS délai d'attente de chaque action, en millisecondes (défaut 15000, bornes 1000–600000) — un écran qui attend un modèle de langage en demande souvent 60000
  * `@env` NF_BROWSER_ACTIONS séquence d'interactions AVANT mesure, séparées par `|` —
  *                        `verbe:cible[=valeur]` : clic (défaut), double, droit, survol,
  *                        saisir, choisir, deposer, touche, voir, defiler, molette, attendre. Un écran qui se déplie

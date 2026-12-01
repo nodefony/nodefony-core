@@ -560,6 +560,29 @@ export function parseWidths(raw) {
   return { widths, invalidWidths };
 }
 
+/** Délai d'attente d'une action, en millisecondes, quand rien n'est réglé. */
+export const DEFAULT_WAIT_MS = 15_000;
+
+/**
+ * Analyse le délai d'attente de chaque action (`NF_BROWSER_WAIT_MS`).
+ *
+ * Bornes 1 000–600 000 ms : en deçà une page ordinaire n'a pas le temps de se
+ * rendre, au-delà une sonde bloquée ne rend plus la main. Une valeur malformée
+ * ou hors bornes est RENDUE invalide, jamais remplacée en silence par le
+ * défaut : on croirait attendre 60 s quand on en attend 15.
+ *
+ * @param {string|undefined} raw - délai en millisecondes ; absent ou vide = défaut.
+ * @returns {{ waitMs: number, invalid: string | null }}
+ */
+export function parseWaitMs(raw) {
+  const text = (raw ?? "").trim();
+  if (text === "") return { waitMs: DEFAULT_WAIT_MS, invalid: null };
+  const n = Number(text);
+  return Number.isInteger(n) && n >= 1000 && n <= 600_000
+    ? { waitMs: n, invalid: null }
+    : { waitMs: DEFAULT_WAIT_MS, invalid: text };
+}
+
 /**
  * Agrège les verdicts des familles mesurées en un verdict de page.
  *
