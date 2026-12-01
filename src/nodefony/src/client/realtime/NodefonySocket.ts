@@ -930,6 +930,11 @@ export class NodefonySocket<
   // Transport courant ({@link IRealtimeTransport}) — recréé à chaque (re)connexion.
   // L'orchestration (reconnect/heartbeat/state) vit ici ; le transport reste « bête ».
   private transport: IRealtimeTransport | null = null;
+  // Promesse de la DERNIÈRE tentative d'ouverture : un `connect()` rappelé
+  // pendant qu'elle est en vol la rend au lieu de rendre la main avant
+  // l'ouverture (#1033). Posée par `openSocket`, jamais effacée : elle n'est
+  // lue que dans l'état « connecting » avec un transport, où elle est en vol.
+  private _opening: Promise<void> | null = null;
   private readonly transportFactory: RealtimeTransportFactory;
   private _state: RealtimeState = "disconnected";
   // Moteur protocole JSON-RPC 2.0 ISOMORPHE — le MÊME que la connexion serveur
@@ -1244,7 +1249,9 @@ export class NodefonySocket<
   }
 
   /**
-   * Ouvre la connexion WS. Idempotent — si déjà ouverte, no-op.
+   * Ouvre la connexion WS. Idempotent — si déjà ouverte, no-op ; rappelé
+   * pendant une connexion en cours, il rend la promesse de CETTE tentative (le
+   * double montage de React en développement appelle `connect()` deux fois).
    *
    * Se règle sur CETTE tentative : résout à l'ouverture, rejette si la socket se
    * ferme avant de s'ouvrir (délai `connectTimeout` dépassé, réseau,
@@ -1267,11 +1274,11 @@ export class NodefonySocket<
   async connect(url?: string): Promise<void> {
     // « connecting » SANS transport = la sonde d'un échec court : un connect()
     // (ex. après login) ne doit pas se perdre dans ce court-circuit.
-    if (
-      this._state === "connected" ||
-      (this._state === "connecting" && this.transport !== null)
-    )
+    if (this._state === "connected") return;
+    if (this._state === "connecting" && this.transport !== null) {
+      if (this._opening !== null) return this._opening;
       return;
+    }
     this.intentionalClose = false;
     this.opts.url = url ?? this.requireUrl();
     // Échantillonneur armé à la connexion, coupé par `disconnect()` : armé dans
@@ -2792,7 +2799,7 @@ export class NodefonySocket<
   }
 
   private openSocket(): Promise<void> {
-    return new Promise((resolve, reject) => {
+    const attempt = new Promise<void>((resolve, reject) => {
       // Nouvelle tentative = nouvelle session serveur : rien n'y est abonné tant
       // que le welcome de CETTE connexion n'est pas arrivé.
       this._welcomed = false;
@@ -2941,6 +2948,8 @@ export class NodefonySocket<
         reject(e instanceof Error ? e : new Error(String(e), { cause: e }));
       }
     });
+    this._opening = attempt;
+    return attempt;
   }
 
   /**
