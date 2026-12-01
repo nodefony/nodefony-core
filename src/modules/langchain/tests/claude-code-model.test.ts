@@ -6,7 +6,7 @@ import {
   type ClaudeRunner,
 } from "../nodefony/src/ClaudeCodeChatModel";
 import { runAgent } from "../nodefony/src/runAgent";
-import { weatherTool } from "../nodefony/mcp/mcp-tools";
+import { offlineWeatherTool as weatherTool } from "./helpers/offlineWeather";
 
 const ANONYMOUS: IMcpCaller = { authenticated: false, scopes: [], roles: [] };
 

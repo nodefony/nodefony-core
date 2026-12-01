@@ -1,7 +1,8 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import type { IMcpGateRequest, IMcpGateResponse } from "@nodefony/ai";
 import { mcpGate } from "../nodefony/mcp/mcp-gate";
 import { mcpTools } from "../nodefony/mcp/mcp-tools";
+import { offlineWeatherFetch } from "./helpers/offlineWeather";
 
 /**
  * La porte MCP `/langchain/mcp`, éprouvée SANS serveur : `gate.respond()` est la
@@ -30,6 +31,15 @@ const CALL_WEATHER = {
 };
 
 describe("porte MCP /langchain/mcp", () => {
+  // La porte sert l'outil de l'APPLICATION, qui lit le `fetch` global à
+  // l'appel : on lui substitue le faux Open-Meteo — jamais de réseau ici.
+  beforeAll(() => {
+    vi.stubGlobal("fetch", offlineWeatherFetch);
+  });
+  afterAll(() => {
+    vi.unstubAllGlobals();
+  });
+
   it("liste ses outils, et eux seuls", async () => {
     const response = await mcpGate.respond(
       local({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
