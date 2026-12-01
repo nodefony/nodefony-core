@@ -1211,7 +1211,10 @@ jobs:
           VERSION=1.9.4
           SHA256=97e13d58d2733a0e62cd2571d1d5f0c02823f0d25282f08bddedf1ad9c5d1736
           ARCHIVE="grpcurl_${VERSION}_linux_x86_64.tar.gz"
-          curl -sSfL -o "$RUNNER_TEMP/$ARCHIVE" \
+          # Reprises : le CDN des releases GitHub rend par moments un statut
+          # hors norme (618) — un rouge qui ne dit rien du code.
+          curl -sSfL --retry 5 --retry-all-errors --retry-delay 3 \
+            -o "$RUNNER_TEMP/$ARCHIVE" \
             "https://github.com/fullstorydev/grpcurl/releases/download/v${VERSION}/${ARCHIVE}"
           echo "$SHA256  $RUNNER_TEMP/$ARCHIVE" | sha256sum -c -
           tar -xzf "$RUNNER_TEMP/$ARCHIVE" -C /usr/local/bin grpcurl
