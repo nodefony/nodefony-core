@@ -222,7 +222,7 @@ Grammaire : `verbe:cible[=valeur]`, séquence séparée par `|`, verbe facultati
 cible cherchée d'abord comme **texte visible** puis comme sélecteur CSS. Verbes : `clic` · `double`
 · `droit` (clic droit) · `survol` · `saisir:Nom=mon-app` · `deposer:input[type=file]=tmp/scratch/a.png`
 (joint un fichier, champ caché compris) · `touche:Enter` · `voir` · `defiler:600` · `molette:600`
-· `attendre` · `connecter:` (se connecte dans un AUTRE onglet, sans recharger la page — qui s'ouvre
+· `attendre` (15 s au plus par action ; `NF_BROWSER_WAIT_MS=60000` pour un écran qui attend un modèle de langage) · `connecter:` (se connecte dans un AUTRE onglet, sans recharger la page — qui s'ouvre
 alors anonyme : c'est le passage « sans session » → « avec session » qu'on observe).
 
 - 🔴 **`voir` plutôt qu'un clic pour amener dans la vue** : sur un formulaire, le texte d'une

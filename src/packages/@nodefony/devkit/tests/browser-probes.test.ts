@@ -40,6 +40,16 @@ const parseWidths = fonctionDe<(raw: string | undefined) => IParseWidths>(
   probes,
   "parseWidths",
 );
+
+interface IParseWaitMs {
+  waitMs: number;
+  invalid: string | null;
+}
+
+const parseWaitMs = fonctionDe<(raw: string | undefined) => IParseWaitMs>(
+  probes,
+  "parseWaitMs",
+);
 const verdictGlobal = fonctionDe<(verdicts: string[]) => string>(
   probes,
   "verdictGlobal",
@@ -187,6 +197,25 @@ describe("parseWidths — largeurs d'écran", () => {
     const r = parseWidths("0,-5,abc,10000,240,4000");
     expect(r.widths).toEqual([240, 4000]);
     expect(r.invalidWidths).toEqual(["0", "-5", "abc", "10000"]);
+  });
+});
+
+describe("parseWaitMs — délai d'attente d'une action (#1037)", () => {
+  it("absent ou vide : 15 s", () => {
+    expect(parseWaitMs(undefined)).toEqual({ waitMs: 15000, invalid: null });
+    expect(parseWaitMs("  ")).toEqual({ waitMs: 15000, invalid: null });
+  });
+
+  it("retient un entier de millisecondes dans les bornes", () => {
+    expect(parseWaitMs("60000")).toEqual({ waitMs: 60000, invalid: null });
+    expect(parseWaitMs("1000").waitMs).toBe(1000);
+    expect(parseWaitMs("600000").waitMs).toBe(600000);
+  });
+
+  it("sens négatif : texte, unité, décimal et hors bornes sont RENDUS invalides, jamais avalés", () => {
+    for (const raw of ["abc", "60s", "1500.5", "999", "600001", "-1"]) {
+      expect(parseWaitMs(raw), raw).toEqual({ waitMs: 15000, invalid: raw });
+    }
   });
 });
 
@@ -1079,6 +1108,33 @@ describe("watchNetwork — pourquoi une application n'a jamais démarré", () =>
       "pageerror",
     ]) {
       expect(page.listenerCount(e)).toBe(0);
+    }
+  });
+});
+
+describe("playActions — NF_BROWSER_WAIT_MS est BRANCHÉ (#1037)", async () => {
+  const actions = await chargerModule(
+    "../skills/nodefony-browser/scripts/lib/actions.mjs",
+  );
+  const playActions = fonctionDe<
+    (
+      page: object,
+      list: unknown[],
+    ) => Promise<{ code: number; message: string } | null>
+  >(actions, "playActions");
+
+  it("malformé : la séquence est refusée (64) en nommant la valeur ; absent : elle part", async () => {
+    const before = process.env.NF_BROWSER_WAIT_MS;
+    try {
+      process.env.NF_BROWSER_WAIT_MS = "60s";
+      const refused = await playActions({}, []);
+      expect(refused?.code).toBe(64);
+      expect(refused?.message).toContain("« 60s »");
+      delete process.env.NF_BROWSER_WAIT_MS;
+      expect(await playActions({}, [])).toBe(null);
+    } finally {
+      if (before === undefined) delete process.env.NF_BROWSER_WAIT_MS;
+      else process.env.NF_BROWSER_WAIT_MS = before;
     }
   });
 });
