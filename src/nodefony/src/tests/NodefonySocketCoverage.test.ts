@@ -122,6 +122,34 @@ describe("NodefonySocket — cycle de connexion", () => {
     expect(client.state).to.equal("connected");
   });
 
+  it("connect() rappelé pendant la connexion : attend l'ouverture de la MÊME tentative (#1033)", async () => {
+    // Le double montage de React en développement : deux connect() avant que
+    // la socket ne s'ouvre. Le second ne doit pas rendre la main plus tôt.
+    const client = newClient();
+    const first = client.connect();
+    let secondSettled = false;
+    const second = client.connect().then(() => {
+      secondSettled = true;
+    });
+    for (let i = 0; i < 5; i += 1) await Promise.resolve();
+    expect(secondSettled, "rend la main avant l'ouverture").to.equal(false);
+    expect(transports.length, "une seule tentative").to.equal(1);
+    current().fireOpen();
+    await Promise.all([first, second]);
+    expect(secondSettled).to.equal(true);
+    expect(client.state).to.equal("connected");
+    client.disconnect();
+  });
+
+  it("connect() rappelé pendant la connexion : fermée avant d'ouvrir, les DEUX rejettent (#1033)", async () => {
+    const client = newClient({ autoReconnect: false });
+    const first = client.connect();
+    const second = client.connect();
+    current().fireClose(1006);
+    await expect(first).rejects.toThrow(/fermée avant ouverture/);
+    await expect(second).rejects.toThrow(/fermée avant ouverture/);
+  });
+
   it("URL http(s) normalisée en ws(s) au connect", async () => {
     const a = newClient({ url: "http://localhost/realtime" });
     const pa = a.connect();
