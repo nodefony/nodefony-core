@@ -1,5 +1,6 @@
 import { defineConfig } from "vitest/config";
 import { transformCache } from "../../../scripts/test/vitest/perf.ts";
+import { tmpGuard } from "../../../scripts/test/vitest/tmp-guard.ts";
 
 /**
  * Config Vitest du module — suite UNITAIRE, qui ne frappe jamais le réseau.
@@ -22,6 +23,9 @@ export default defineConfig({
     // Socle commun du dépôt : le cache de transformation reste hors de la forge
     // (gate vitestPerfPreset, src/nodefony/src/tests).
     ...transformCache,
+    // Dossier temporaire propre à la passe, contrôlé et supprimé au teardown
+    // (scripts/test/vitest/tmp-guard.ts) : un test qui ne nettoie pas fait échouer la passe.
+    globalSetup: tmpGuard(),
     include: ["tests/**/*.test.ts"],
     exclude: ["**/node_modules/**", "**/dist/**", "tests/**/*.e2e.test.ts"],
   },
