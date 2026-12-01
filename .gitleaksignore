@@ -69,3 +69,11 @@
 # clé. Le commit `d469bc6a` l'a remplacée par un texte sans entropie ; la
 # branche étant publiée, l'historique ne se réécrit pas.
 16d754ddd3187d0b334536937e3a72946fb141c0:src/nodefony/src/tests/startPanel.test.ts:generic-api-key:14
+
+# Un mot de passe de TEST, pas un secret : celui d'un compte fabriqué par le
+# banc d'intégration `durable-bricks-crud` et supprimé à la fin du même test.
+# Il n'ouvre rien hors de ce banc. Écrit une fois en valeur d'apparence
+# aléatoire (commit `c00c00ab4`), il a été remplacé au commit suivant par une
+# phrase lisible que gitleaks ne prend plus pour une clé. L'historique de la
+# branche publiée ne se réécrit pas.
+c00c00ab43338113bcce9ff581e1df4ef564584f:src/packages/@nodefony/http/nodefony/tests/integration/durable-bricks-crud.test.ts:generic-api-key:60
