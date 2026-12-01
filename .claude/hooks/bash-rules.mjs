@@ -222,6 +222,22 @@ export function bashVerdict(
         };
     }
 
+    // 9bis. `git push`/`git commit` passés à head/tail : `head` ferme le tuyau après N lignes,
+    //      et git — qui exécute encore son hook (pre-push = `verify`, des milliers de lignes)
+    //      — meurt de SIGPIPE, SANS message. Vécu : un push jamais arrivé, une PR en fusion
+    //      automatique sur son seul commit d'ouverture.
+    if (stages.length > 1 && verbs[0][0] === "git") {
+      const g = gitArgs(verbs[0][1]);
+      const cut = verbs
+        .slice(1)
+        .find(([v, a]) => (v === "head" || v === "tail") && !a.includes("-f"));
+      if (cut && (g[0] === "push" || g[0] === "commit"))
+        return {
+          decision: "deny",
+          reason: `REFUS — \`git ${g[0]}\` passé à \`${cut[0]}\` : son hook (pre-push, pre-commit) écrit encore quand \`${cut[0]}\` ferme le tuyau, et git meurt de SIGPIPE SANS rien dire — le ${g[0] === "push" ? "push n'arrive jamais" : "commit n'a jamais lieu"}. Capture ENTIÈRE : \`git ${g[0]} … > tmp/runs/${g[0]}.log 2>&1; echo "exit $?"\`, puis filtre le fichier.`,
+        };
+    }
+
     // 10. `$?` lu après un pipe : c'est le code de la DERNIÈRE étape (`tail`, `grep`, `tee`),
     //     pas de la commande — un vert faux (360 fois, 125 sessions).
     if (stages.length > 1 && !pipefail) {
