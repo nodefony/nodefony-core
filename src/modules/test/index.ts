@@ -20,6 +20,7 @@ import GraphqlController from "./nodefony/controller/GraphqlController";
 import HtmlController from "./nodefony/controller/HtmlController";
 import RouterController from "./nodefony/controller/RouteController";
 import WebsocketController from "./nodefony/controller/WebSocketController";
+import WsEarlyFrameController from "./nodefony/controller/WsEarlyFrameController";
 import FrameworkController from "./nodefony/controller/FrameworkController";
 import SessionRuntimeController from "./nodefony/controller/SessionRuntimeController";
 import DecoratorController from "./nodefony/controller/DecoratorController";
@@ -147,6 +148,8 @@ function overlayProbe(context: unknown): void {
   OpenapiController,
   RouterController,
   WebsocketController,
+  // #1041 — trame envoyée dès l'ouverture, onConnect qui attend
+  WsEarlyFrameController,
   FrameworkController,
   SessionRuntimeController,
   DecoratorController,
