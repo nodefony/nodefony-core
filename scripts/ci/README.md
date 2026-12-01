@@ -26,7 +26,7 @@ Index de tout l'outillage : [`scripts/`](../README.md).
 
 Gate — toute action GitHub tierce est épinglée par SHA de commit.
 
-- **Lancé par** : `node.js.yml` · `npm run test:tooling`
+- **Lancé par** : `node.js.yml` · `npm run test:tooling` · `rerun-unacquired.yml`
 - **Utilise** : `ci/action-pins.mjs`
 
 ## [`code-scanning-gate.mjs`](code-scanning-gate.mjs)
@@ -47,20 +47,39 @@ Fait ROUGIR l'analyse de code tant qu'une alerte reste ouverte sur la branche an
 
 Gate — l'analyse de code rougit tant qu'une alerte reste ouverte.
 
-- **Lancé par** : `npm run test:tooling`
+- **Lancé par** : `npm run test:tooling` · `rerun-unacquired.yml`
 - **Utilise** : `ci/code-scanning-gate.mjs`
 
 ## [`macos-on-pr.test.mjs`](macos-on-pr.test.mjs)
 
 Gate — sur une PR, macOS ne joue que les tests unitaires et d'intégration (#1048).
 
-- **Lancé par** : `e2e-autonomes.yml` · `memory.yml` · `node.js.yml` · `scaffold.yml` · `npm run test:tooling`
+- **Lancé par** : `e2e-autonomes.yml` · `memory.yml` · `node.js.yml` · `scaffold.yml` · `npm run test:tooling` · `rerun-unacquired.yml`
 
 ## [`no-cancel.test.mjs`](no-cancel.test.mjs)
 
 Gate — aucun workflow du dépôt n'arrête de lui-même une exécution en cours.
 
-- **Lancé par** : `node.js.yml` · `npm run test:tooling`
+- **Lancé par** : `node.js.yml` · `npm run test:tooling` · `rerun-unacquired.yml`
+
+## [`rerun-unacquired.mjs`](rerun-unacquired.mjs)
+
+Relance un run de CI dont seuls des jobs JAMAIS ATTRIBUÉS ont échoué (#1050).
+
+- **Usage** : `GITHUB_TOKEN=… GITHUB_REPOSITORY=org/dépôt NF_RUN_ID=<run> NF_RUN_ATTEMPT=<n> node scripts/ci/rerun-unacquired.mjs`
+- **Variable** `GITHUB_REPOSITORY`
+- **Variable** `GITHUB_TOKEN`
+- **Variable** `NF_RUN_ATTEMPT`
+- **Variable** `NF_RUN_ID`
+- **Appelé par** : `rerun-unacquired.yml`
+- **Testé par** : `ci/rerun-unacquired.test.mjs`
+
+## [`rerun-unacquired.test.mjs`](rerun-unacquired.test.mjs)
+
+Gate — relance des jobs macOS jamais attribués (#1050).
+
+- **Lancé par** : `node.js.yml` · `rerun-unacquired.yml` · `npm run test:tooling`
+- **Utilise** : `ci/rerun-unacquired.mjs`
 
 ## [`run-watched.mjs`](run-watched.mjs)
 
@@ -74,5 +93,5 @@ Lance une commande de la forge et REND LA MAIN quand elle se termine — même s
 
 Le lanceur de la forge rend la main quand la commande finit, même si un descendant détaché garde sa sortie ouverte — et il nomme ce descendant.
 
-- **Lancé par** : `node.js.yml` · `npm run test:tooling`
+- **Lancé par** : `node.js.yml` · `npm run test:tooling` · `rerun-unacquired.yml`
 - **Utilise** : `ci/run-watched.mjs`

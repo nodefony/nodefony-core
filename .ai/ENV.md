@@ -15,7 +15,7 @@
 | Infrastructure | 14 |
 | Interrupteur de coût | 9 |
 | Décor de banc | 42 |
-| Runtime produit | 95 |
+| Runtime produit | 97 |
 
 ## Décor de banc
 
@@ -171,7 +171,7 @@ déclarée n'a pas été exercée.
 | `NF_RUN_PERF` | micro-bancs de performance (seuils non déterministes) |
 | `NF_RUN_WS_RUPTURE` | sondes de rupture WebSocket (épuisent les ports) |
 
-## Runtime produit (95)
+## Runtime produit (97)
 
 Lues par le produit : leur vérité est le TSDoc de leur site de lecture, et
 c'est là qu'elle doit rester — la recopier ici en ferait une seconde vérité.
@@ -186,7 +186,7 @@ Ce relevé donne le premier site de lecture, pour y aller directement.
 | `NF_ADMIN_PASSWORD` | `src/packages/@nodefony/http/nodefony/tests/websockets/presence-e2e.test.ts:49` |
 | `NF_ALLOW_LONG_BRANCH_COMMIT` | `scripts/repo/commit-guard.mjs:175` |
 | `NF_BENCH_AUDIT_NOMINAL` | `src/packages/@nodefony/http/nodefony/service/http-kernel.ts:977` |
-| `NF_BENCH_ROUTE` | `src/modules/test/index.ts:122` |
+| `NF_BENCH_ROUTE` | `src/modules/test/index.ts:123` |
 | `NF_BIND_ALL` | `scripts/test/test-all.ts:853` |
 | `NF_BOOT_TIMEOUT_MS` | `src/nodefony/src/kernel/Kernel.ts:3097` |
 | `NF_BOOT_WARN_MS` | `src/nodefony/src/kernel/Kernel.ts:3109` |
@@ -267,6 +267,8 @@ Ce relevé donne le premier site de lecture, pour y aller directement.
 | `NF_REDIS_PASSWORD` | `src/packages/@nodefony/realtime/nodefony/tests/helpers/redisDecor.ts:7` |
 | `NF_REDIS_PORT` | `src/nodefony/src/tests/envShortcuts.test.ts:251` |
 | `NF_RELEASE_REPO` | `scripts/release/pack-all.mjs:104` |
+| `NF_RUN_ATTEMPT` | `scripts/ci/rerun-unacquired.mjs:153` |
+| `NF_RUN_ID` | `scripts/ci/rerun-unacquired.mjs:152` |
 | `NF_START` | `src/nodefony/src/kernel/Kernel.ts:598` |
 | `NF_TEST_ENV` | `src/packages/@nodefony/devkit/tests/integration/mcp-http.test.ts:67` |
 | `NF_TLS_CA_FILE` | `src/packages/@nodefony/http/nodefony/tests/unit/httpRegisterTrust.test.ts:62` |

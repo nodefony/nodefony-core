@@ -420,10 +420,10 @@ jobs:
 
       # Un tag d'action se DÉPLACE ; un SHA non. Couvre la forge ET les
       # workflows que chaque application générée exécutera.
-      - name: Gate — actions épinglées par SHA (dépôt + gabarits) · aucune annulation de CI · macOS sur PR
+      - name: Gate — actions épinglées par SHA (dépôt + gabarits) · aucune annulation de CI · macOS sur PR · relance des jobs jamais attribués
         if: matrix.os == 'ubuntu-latest' && matrix.node-version == '26.x'
         shell: bash
-        run: npx vitest run scripts/ci/actions-pinned.test.mjs scripts/ci/no-cancel.test.mjs scripts/ci/macos-on-pr.test.mjs
+        run: npx vitest run scripts/ci/actions-pinned.test.mjs scripts/ci/no-cancel.test.mjs scripts/ci/macos-on-pr.test.mjs scripts/ci/rerun-unacquired.test.mjs
 
       - name: Gate — licences des dépendances de production
         if: matrix.os == 'ubuntu-latest' && matrix.node-version == '26.x'
