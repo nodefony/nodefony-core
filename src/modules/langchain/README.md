@@ -25,7 +25,13 @@ ceux que l'appelant a le droit d'appeler. Page : `/langchain`.
 
 L'outil `weather` est un outil MCP ordinaire de l'application
 (`getMcpTools()`) : l'agent hébergé et tout agent extérieur passé par la porte
-MCP s'en servent, sans une ligne de plus.
+MCP s'en servent, sans une ligne de plus. Il interroge
+[Open-Meteo](https://open-meteo.com) (gratuit hors usage commercial, sans clé ;
+licence CC BY 4.0, d'où la source citée dans chaque relevé) : il faut donc le
+réseau. Un échec — ville inconnue, service en panne, 8 s sans réponse — revient
+à l'agent en texte, qu'il rapporte. Les tests, eux, ne touchent jamais le
+réseau : ils prennent l'outil branché sur un faux service
+(`tests/helpers/offlineWeather.ts`).
 
 Deux cerveaux au choix (`provider`), l'agent et ses outils ne changent pas :
 

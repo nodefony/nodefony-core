@@ -46,28 +46,186 @@ import type { IAdminBrokerLike } from "nodefony";
  * porte de développement de `@nodefony/devkit`, si le module de l'application
  * les déclare : `getMcpTools(): IMcpTool[] { return mcpTools; }`.
  */
-/** Un relevé météo — inventé : la démonstration porte sur le MÉCANISME. */
+/**
+ * Le service météo : Open-Meteo — gratuit hors usage commercial, SANS clé ni
+ * compte. Sa licence (CC BY 4.0) exige de citer la source : chaque relevé la
+ * porte (`source`).
+ */
+const GEOCODING_URL = "https://geocoding-api.open-meteo.com/v1/search";
+const FORECAST_URL = "https://api.open-meteo.com/v1/forecast";
+const WEATHER_SOURCE = "Open-Meteo (CC BY 4.0)";
+
+/** Délai par défaut d'un appel complet (position puis relevé). */
+const WEATHER_TIMEOUT_MS = 8000;
+
+/**
+ * Le ciel, du code WMO (norme de l'Organisation météorologique mondiale, que
+ * rend Open-Meteo) au mot français. Un code absent se rend tel quel.
+ */
+const WMO_SKY = new Map<number, string>([
+  [0, "ciel dégagé"],
+  [1, "plutôt dégagé"],
+  [2, "partiellement nuageux"],
+  [3, "couvert"],
+  [45, "brouillard"],
+  [48, "brouillard givrant"],
+  [51, "bruine légère"],
+  [53, "bruine"],
+  [55, "bruine dense"],
+  [56, "bruine verglaçante légère"],
+  [57, "bruine verglaçante"],
+  [61, "pluie faible"],
+  [63, "pluie"],
+  [65, "pluie forte"],
+  [66, "pluie verglaçante faible"],
+  [67, "pluie verglaçante"],
+  [71, "neige faible"],
+  [73, "neige"],
+  [75, "neige forte"],
+  [77, "grains de neige"],
+  [80, "averses faibles"],
+  [81, "averses"],
+  [82, "averses violentes"],
+  [85, "averses de neige faibles"],
+  [86, "averses de neige"],
+  [95, "orage"],
+  [96, "orage avec grêle faible"],
+  [99, "orage avec grêle forte"],
+]);
+
+/** Une ville trouvée par le géocodage. */
+interface IPlace {
+  name: string;
+  country: string | null;
+  latitude: number;
+  longitude: number;
+}
+
+/** Ce que l'outil rend à l'agent. */
 interface IWeatherReading {
+  city: string;
+  country: string | null;
   temperature: number;
   sky: string;
   windKmh: number;
+  observedAt: string;
+  source: string;
+}
+
+/** Un échec du service, dont le message part tel quel à l'agent. */
+class WeatherServiceError extends Error {}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 /**
- * Relevés de démonstration, par ville en minuscules — écrits d'avance pour que
- * la démo tourne sans réseau ni clé, et qu'un test affirme une valeur exacte.
+ * Lit le corps JSON d'une réponse, ou lève un échec lisible par l'agent —
+ * jamais le détail du réseau, qui reste au journal.
  */
-const READINGS = new Map<string, IWeatherReading>([
-  ["lyon", { temperature: 7, sky: "pluie", windKmh: 25 }],
-  ["brest", { temperature: 11, sky: "averses", windKmh: 48 }],
-  ["marseille", { temperature: 16, sky: "soleil", windKmh: 30 }],
-  ["paris", { temperature: 9, sky: "nuageux", windKmh: 18 }],
-]);
+async function readJson(
+  fetchImpl: typeof fetch,
+  url: URL,
+  signal: AbortSignal,
+): Promise<unknown> {
+  const response = await fetchImpl(url, {
+    signal,
+    headers: { accept: "application/json" },
+  });
+  if (!response.ok) {
+    throw new WeatherServiceError(
+      `le service météo répond HTTP ${response.status}`,
+    );
+  }
+  return response.json();
+}
+
+/** La ville la plus probable pour ce nom, ou `null` si personne ne la connaît. */
+async function geocode(
+  fetchImpl: typeof fetch,
+  city: string,
+  signal: AbortSignal,
+): Promise<IPlace | null> {
+  const url = new URL(GEOCODING_URL);
+  url.searchParams.set("name", city);
+  url.searchParams.set("count", "1");
+  url.searchParams.set("language", "fr");
+  url.searchParams.set("format", "json");
+  const body = await readJson(fetchImpl, url, signal);
+  const results = isRecord(body) ? body.results : undefined;
+  const first: unknown = Array.isArray(results) ? results[0] : undefined;
+  if (!isRecord(first)) {
+    return null;
+  }
+  const { name, country, latitude, longitude } = first;
+  if (
+    typeof name !== "string" ||
+    typeof latitude !== "number" ||
+    typeof longitude !== "number"
+  ) {
+    throw new WeatherServiceError("réponse de géocodage inattendue");
+  }
+  return {
+    name,
+    country: typeof country === "string" ? country : null,
+    latitude,
+    longitude,
+  };
+}
+
+/** Le relevé COURANT à cette position. */
+async function currentWeather(
+  fetchImpl: typeof fetch,
+  place: IPlace,
+  signal: AbortSignal,
+): Promise<IWeatherReading> {
+  const url = new URL(FORECAST_URL);
+  url.searchParams.set("latitude", String(place.latitude));
+  url.searchParams.set("longitude", String(place.longitude));
+  url.searchParams.set("current", "temperature_2m,weather_code,wind_speed_10m");
+  url.searchParams.set("timezone", "auto");
+  const body = await readJson(fetchImpl, url, signal);
+  const current = isRecord(body) ? body.current : undefined;
+  if (!isRecord(current)) {
+    throw new WeatherServiceError("réponse météo inattendue");
+  }
+  const { time, temperature_2m, weather_code, wind_speed_10m } = current;
+  if (
+    typeof time !== "string" ||
+    typeof temperature_2m !== "number" ||
+    typeof weather_code !== "number" ||
+    typeof wind_speed_10m !== "number"
+  ) {
+    throw new WeatherServiceError("réponse météo inattendue");
+  }
+  return {
+    city: place.name,
+    country: place.country,
+    temperature: temperature_2m,
+    sky: WMO_SKY.get(weather_code) ?? `code WMO ${weather_code}`,
+    windKmh: wind_speed_10m,
+    observedAt: time,
+    source: WEATHER_SOURCE,
+  };
+}
+
+/** Ce qu'on peut changer à l'outil `weather` — les tests, surtout. */
+export interface IWeatherToolOptions {
+  /** Le `fetch` à employer ; un test en injecte un faux, jamais le réseau. */
+  fetch?: typeof fetch | undefined;
+  /** Délai d'un appel complet, en millisecondes (défaut 8 000). */
+  timeoutMs?: number | undefined;
+}
 
 /**
- * L'outil `weather` — un outil MCP ordinaire de l'application, à deux
+ * Fabrique l'outil `weather` — un outil MCP ordinaire de l'application, à deux
  * consommateurs sans une ligne de plus : l'agent LangChain hébergé par ce
  * module (en process), et tout agent extérieur qui passe par la porte `/mcp`.
+ *
+ * Il interroge Open-Meteo : la ville devient une position (géocodage), puis
+ * la position un relevé courant. Tout échec — ville inconnue, service en
+ * panne, délai dépassé — revient à l'agent en `isError`, jamais en exception.
+ * Le délai se combine à l'annulation de l'agent (`run.signal`).
  *
  * ⚠️ **La description est en anglais, comme le nom — c'est mesuré, pas un
  * goût.** Avec un nom anglais et une description française, `llama3.2` ne
@@ -75,40 +233,66 @@ const READINGS = new Map<string, IWeatherReading>([
  * « nom » était la description (2 essais sur 2). Nom et description dans la
  * même langue : l'outil est appelé à chaque essai, et le modèle répond en
  * français comme le demande sa consigne.
+ *
+ * @param options - `fetch` injecté et délai ; défauts : `fetch` global, 8 s
+ * @returns l'outil, prêt à servir
  */
-export const weatherTool: IMcpTool = {
-  name: "weather",
-  description:
-    "Returns the CURRENT weather of a city (temperature in °C, sky, wind). " +
-    "Use it whenever someone asks what the weather is like somewhere.",
-  inputSchema: {
-    type: "object",
-    properties: {
-      city: { type: "string", description: "City name, as the user gave it" },
+export function createWeatherTool(options: IWeatherToolOptions = {}): IMcpTool {
+  const timeoutMs = options.timeoutMs ?? WEATHER_TIMEOUT_MS;
+  return {
+    name: "weather",
+    description:
+      "Returns the CURRENT weather of any city in the world (temperature " +
+      "in °C, sky, wind). Use it whenever someone asks what the weather is " +
+      "like somewhere.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        city: {
+          type: "string",
+          description: "City name, as the user gave it",
+        },
+      },
+      required: ["city"],
+      additionalProperties: false,
     },
-    required: ["city"],
-    additionalProperties: false,
-  },
-  // Lecture pure, sans sortir de l'application : aucune confirmation utile.
-  annotations: {
-    title: "Météo d'une ville",
-    readOnlyHint: true,
-    openWorldHint: false,
-  },
-  handler: (args) => {
-    const city = typeof args.city === "string" ? args.city.trim() : "";
-    if (city === "") {
-      return mcpText("Indique une ville (argument « city »).", true);
-    }
-    const reading = READINGS.get(city.toLowerCase());
-    return reading
-      ? mcpText({ city, ...reading })
-      : mcpText(
-          `Aucun relevé pour « ${city} ». Villes connues : ${[...READINGS.keys()].join(", ")}.`,
-          true,
-        );
-  },
-};
+    // Lecture pure, mais vers une API tierce : le monde OUVERT.
+    annotations: {
+      title: "Météo d'une ville",
+      readOnlyHint: true,
+      openWorldHint: true,
+    },
+    handler: async (args, _caller, run) => {
+      const city = typeof args.city === "string" ? args.city.trim() : "";
+      if (city === "") {
+        return mcpText("Indique une ville (argument « city »).", true);
+      }
+      // Le `fetch` global se lit à l'APPEL : un test le remplace sans
+      // reconstruire l'outil de l'application.
+      const fetchImpl = options.fetch ?? globalThis.fetch;
+      const timeout = AbortSignal.timeout(timeoutMs);
+      const signal = run ? AbortSignal.any([run.signal, timeout]) : timeout;
+      try {
+        const place = await geocode(fetchImpl, city, signal);
+        if (place === null) {
+          return mcpText(`Ville introuvable : « ${city} ».`, true);
+        }
+        return mcpText(await currentWeather(fetchImpl, place, signal));
+      } catch (error) {
+        const reason =
+          error instanceof WeatherServiceError
+            ? error.message
+            : timeout.aborted
+              ? `pas de réponse en ${timeoutMs / 1000} s`
+              : "service injoignable";
+        return mcpText(`Météo indisponible : ${reason}.`, true);
+      }
+    },
+  };
+}
+
+/** L'outil `weather` de l'application, branché sur le vrai service. */
+export const weatherTool: IMcpTool = createWeatherTool();
 
 /** Plafond d'une liste rendue au modèle : au-delà, il faut filtrer (`q`). */
 const USERS_LIMIT_MAX = 50;

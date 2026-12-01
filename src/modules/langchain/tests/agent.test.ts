@@ -3,7 +3,7 @@ import { fakeModel, AIMessage, ToolMessage } from "langchain";
 import type { IMcpCaller, IMcpTool } from "nodefony";
 import { mcpText } from "@nodefony/ai";
 import { runAgent } from "../nodefony/src/runAgent";
-import { weatherTool } from "../nodefony/mcp/mcp-tools";
+import { offlineWeatherTool as weatherTool } from "./helpers/offlineWeather";
 import type { IAgentEvent } from "../nodefony/interfaces/IAgentEvent";
 
 const ANONYMOUS: IMcpCaller = { authenticated: false, scopes: [], roles: [] };
@@ -106,7 +106,9 @@ describe("runAgent — modèle factice", () => {
 
     const result = events.find((event) => event.type === "tool-result");
     expect(result).toMatchObject({ name: "weather", isError: true });
-    expect(result?.type === "tool-result" ? result.text : "").toContain("lyon");
+    expect(result?.type === "tool-result" ? result.text : "").toContain(
+      "Ville introuvable : « Tombouctou »",
+    );
   });
 
   it("l'exécution passe par callMcpTool : un argument inconnu est refusé, le handler ne tourne pas", async () => {
