@@ -57,15 +57,17 @@ function isHttp2Session(target: unknown): target is ServerHttp2Session {
  * en douceur — GOAWAY annoncé puis définitif, les flux en cours vont à leur
  * terme ({@link closeIdleSession}, RFC 9113 §9.1 et §6.8).
  *
- * **Le contournement** (Node 24, 26) : `closeSession` marque la session détruite
+ * **Le contournement** (Node 24, et 26 avant 26.14.0) : `closeSession` marque la session détruite
  * PUIS appelle `session.setTimeout(0)`, qui sort aussitôt sur un objet détruit ;
  * le minuteur retient alors la session (~2,4 Ko) pendant `timeoutMs`. Il est
  * désarmé à la réception du GOAWAY, AVANT la destruction — c'est ainsi que
  * ferment un proxy et un client Node, même par `destroy()` ; et
  * `closeIdleSession` le désarme avant de fermer. Signalé à Node :
- * https://github.com/nodejs/node/issues/66885 (corrigé par nodejs/node#66886,
- * absent de la 26.13). Une coupure TCP sans GOAWAY garde la rétention, bornée
- * au délai.
+ * https://github.com/nodejs/node/issues/66885 (corrigé par nodejs/node#66886
+ * en 26.14.0, absent de 24.x). L'écouteur reste tant qu'une ligne de `engines`
+ * ne porte pas le correctif : il ne coûte qu'un `once` par session, et le
+ * conditionner à `process.version` déduirait une capacité au lieu de la
+ * constater. Une coupure TCP sans GOAWAY garde la rétention, bornée au délai.
  *
  * Coût par requête : nul — un écouteur par serveur, et la fermeture n'agit qu'à
  * l'échéance.
