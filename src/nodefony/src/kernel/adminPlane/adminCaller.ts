@@ -1,4 +1,5 @@
 import { ADMIN_DEFAULT_ROLE } from "./adminRbac";
+import type { IMcpCaller } from "../../types/IMcpTool";
 
 /**
  * Qui appelle le plan d'administration, tel qu'il se PRÉSENTE.
@@ -127,4 +128,32 @@ export function refusedAdminScopes(
   return requested.filter(
     (scope) => scope === ADMIN_SCOPE_READ || scope === ADMIN_SCOPE_WRITE,
   );
+}
+
+/**
+ * Présente un appelant MCP au plan d'administration.
+ *
+ * Aucune décision ici : les rôles ont été posés par la porte, qui seule sait si
+ * elle est protégée et par qui. Cette fonction ne fait que TRADUIRE — et c'est
+ * volontaire : la traduction est le seul endroit où une identité pourrait se
+ * perdre, alors elle ne fait rien d'autre que la transporter.
+ *
+ * Une seule traduction pour tous les appelants MCP : les outils du devkit (porte
+ * `/nodefony/mcp`) et ceux d'un agent hébergé par l'application la partagent,
+ * pour que la garde de rôle d'une lecture d'administration morde pareil des deux
+ * côtés.
+ *
+ * @param caller - l'appelant établi par la porte.
+ * @returns la même identité, dans le vocabulaire du plan d'administration.
+ */
+export function adminCallerFromMcp(caller: IMcpCaller): IAdminCaller {
+  return {
+    user: null,
+    roles: caller.roles,
+    label: caller.subject
+      ? `le porteur « ${caller.subject} »`
+      : caller.authenticated
+        ? "un porteur authentifié"
+        : "un appelant anonyme",
+  };
 }

@@ -2,15 +2,18 @@
 /**
  * Le délai d'inactivité des sessions HTTP/2 est désarmé quand le client ferme.
  *
- * Node (24, 26) ne le désarme pas lui-même : `closeSession` marque la session
- * détruite avant d'appeler `setTimeout(0)`, qui sort alors sans rien faire. Le
- * minuteur garde la session fermée en vie jusqu'à son échéance (~2,4 Ko par
- * session, vu au gate mémoire). `session.timeout` le rend observable :
- * `setTimeout(0)` effectif le remet à 0, l'appel avorté le laisse au délai.
+ * Node 24 et Node 26 avant 26.14.0 ne le désarment pas eux-mêmes :
+ * `closeSession` marque la session détruite avant d'appeler `setTimeout(0)`,
+ * qui sort alors sans rien faire. Le minuteur garde la session fermée en vie
+ * jusqu'à son échéance (~2,4 Ko par session, vu au gate mémoire).
+ * `session.timeout` le rend observable : `setTimeout(0)` effectif le remet à 0,
+ * l'appel avorté le laisse au délai.
  *
- * Le témoin sans contournement fige le défaut de Node (nodejs/node#66885) : le
- * jour où il rougit, Node est corrigé et `setHttp2SessionTimeout` peut
- * redevenir un simple `server.setTimeout`.
+ * Le témoin sans contournement fige le comportement de Node par ligne
+ * (nodejs/node#66885, corrigé par nodejs/node#66886 en 26.14.0) : il rougit le
+ * jour où une ligne change — rétroportage en 24.x, régression en 26.x. Quand
+ * toutes les lignes de `engines` portent le correctif, `setHttp2SessionTimeout`
+ * peut se passer de son écouteur `goaway`.
  */
 import { expect } from "vitest";
 import http2 from "node:http2";
@@ -24,6 +27,15 @@ const TIMEOUT = 30_000;
 
 /** `timeout` existe à l'exécution sur la session et le serveur HTTP/2, pas dans leurs types. */
 const timeoutOf = (target: object): unknown => Reflect.get(target, "timeout");
+
+/**
+ * Node désarme-t-il lui-même le minuteur d'une session fermée ? Table des
+ * lignes corrigées (nodejs/node#66886) : 26.14.0 et au-delà ; aucune 24.x.
+ */
+function nodeDisarmsClosedSession(version: string): boolean {
+  const [major = 0, minor = 0] = version.split(".").map(Number);
+  return major > 26 || (major === 26 && minor >= 14);
+}
 
 /** Une requête, fermeture par le client, puis la session serveur une fois fermée. */
 async function closedServerSession(
@@ -53,13 +65,27 @@ async function closedServerSession(
 }
 
 describe("setHttp2SessionTimeout — le minuteur ne survit pas à la session", () => {
-  it("témoin : server.setTimeout seul laisse le minuteur armé (défaut de Node)", async () => {
+  it(`témoin : server.setTimeout seul — Node ${process.versions.node} ${
+    nodeDisarmsClosedSession(process.versions.node)
+      ? "désarme lui-même"
+      : "laisse le minuteur armé"
+  }`, async () => {
     const session = await closedServerSession(
       (server) => server.setTimeout(TIMEOUT, () => {}),
       (client) => client.close(),
     );
     expect(session.destroyed).to.equal(true);
-    expect(timeoutOf(session), "Node n'a pas désarmé").to.equal(TIMEOUT);
+    expect(
+      timeoutOf(session),
+      "comportement de Node hors de la table nodeDisarmsClosedSession",
+    ).to.equal(nodeDisarmsClosedSession(process.versions.node) ? 0 : TIMEOUT);
+  });
+
+  it("table des lignes corrigées : 24.x non, 26.13 non, 26.14 oui, 27 oui", () => {
+    expect(nodeDisarmsClosedSession("24.16.0")).to.equal(false);
+    expect(nodeDisarmsClosedSession("26.13.1")).to.equal(false);
+    expect(nodeDisarmsClosedSession("26.14.0")).to.equal(true);
+    expect(nodeDisarmsClosedSession("27.0.0")).to.equal(true);
   });
 
   for (const [name, close] of [

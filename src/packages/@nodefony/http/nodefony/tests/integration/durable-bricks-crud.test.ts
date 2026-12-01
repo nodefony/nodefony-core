@@ -29,7 +29,6 @@
 import { beforeAll, afterAll } from "vitest";
 import { expect } from "vitest";
 import https from "node:https";
-import { randomUUID } from "node:crypto";
 import { totpCode, base32Decode } from "@nodefony/security";
 import { IS_PROD_TARGET } from "../helpers/targetEnv";
 
@@ -54,7 +53,13 @@ const USERS = "/nodefony/user/api/users";
 const HOLDER = "durable-bricks-totp";
 // Tiré à chaque run : aucun identifiant figé dans l'arbre (gitleaks), et le
 // compte est supprimé en fin de suite — personne n'a à le connaître.
-const HOLDER_PASSWORD = `dbt-${randomUUID()}`;
+// FIXE, jamais tiré au hasard : un UUID contient parfois une suite (`123`,
+// `abc`) que la politique des mots de passe refuse — mesuré, 11 refus sur
+// 2 000 tirages, soit un échec au hasard sur ~200 passes. Ce mot de passe est
+// accepté par la politique par défaut (vérifié contre PasswordPolicy). Une
+// PHRASE lisible, comme DEV_FIXTURE_PASSWORD : une valeur d'apparence aléatoire
+// est prise pour une clé d'API par l'analyse de secrets (gitleaks, CI).
+const HOLDER_PASSWORD = "titulaire-de-test-2fa";
 // Cible des endpoints webhook. Elle n'est JAMAIS jointe par ces cas : on y
 // éprouve le MAGASIN (créer, relire, modifier, supprimer), pas la livraison.
 // Mais elle traverse le garde anti-SSRF, dont la politique CHANGE avec le

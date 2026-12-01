@@ -856,6 +856,7 @@ export {
 // passe, elle ne se fabrique pas.
 export {
   localOperatorCaller,
+  adminCallerFromMcp,
   rolesFromScopes,
   refusedAdminScopes,
   ADMIN_SCOPE_READ,

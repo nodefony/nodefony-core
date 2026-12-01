@@ -67,6 +67,7 @@ export type { IDocumentationConfigInput } from "@nodefony/documentation";
 export type { IStudioConfigInput } from "@nodefony/studio";
 export type { IDevkitConfigInput } from "@nodefony/devkit";
 export type { IAiConfigInput } from "@nodefony/ai";
+export type { ILangchainConfigInput } from "@nodefony/langchain";
 
 /** Type du catalogue d'env → `ctx.env` typé + auto-complété dans la fonction de config. */
 type Env = typeof env;
@@ -255,5 +256,17 @@ export default defineConfig<Env>((ctx) => ({
      * divulgation. Un module non chargé n'est même pas importé : coût nul.
      */
     use("@nodefony/devkit", devkitConfig(ctx), { policy: "dev" }),
+
+    // Module local du projet (src/modules/) — créé par `nodefony create module`.
+    // Démonstration d'un agent LangChain : `dev` seulement — son action est
+    // ouverte à l'anonyme, et son modèle (Claude Code ici, `claude -p` du
+    // poste) consomme l'abonnement de qui le lance.
+    // `tools` : le 2ᵉ temps de la démo — « Quelles routes expose cette
+    // application ? » par l'outil du devkit (développement seulement).
+    use(
+      "@nodefony/langchain",
+      { provider: "claude-code", tools: ["nodefony_inspect"] },
+      { policy: "dev" },
+    ),
   ],
 }));

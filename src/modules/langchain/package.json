@@ -1,0 +1,54 @@
+{
+  "name": "@nodefony/langchain",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Agent LangChain hébergé par Nodefony : il se sert des outils MCP de l'application",
+  "main": "dist/index.js",
+  "//types": "La SOURCE, pas un .d.ts généré : ce module est privé, il ne part jamais sur npm. Pointer index.ts rend son type de config lisible sans build préalable — sinon le premier `npm run typecheck` d'une app fraîche échoue sur des types pas encore produits.",
+  "types": "./index.ts",
+  "scripts": {
+    "build": "rolldown -c rolldown.config.ts",
+    "clean": "node --eval \"require('node:fs').rmSync('dist',{recursive:true,force:true})\"",
+    "typecheck": "tsgo --noEmit",
+    "test": "vitest run"
+  },
+  "nodefony": {
+    "configSchema": "./dist/nodefony/config/configSchema.js"
+  },
+  "peerDependencies": {
+    "@nodefony/ai": "^10.0.3",
+    "@nodefony/framework": "^10.0.3",
+    "@nodefony/frontend": "^10.0.3",
+    "@nodefony/http": "^10.0.3",
+    "@nodefony/realtime": "^10.0.3",
+    "nodefony": "^10.0.3"
+  },
+  "dependencies": {
+    "@langchain/core": "1.5.1",
+    "@langchain/langgraph": "1.7.5",
+    "@langchain/ollama": "1.3.1",
+    "langchain": "1.6.8",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@nodefony/ai": "*",
+    "@nodefony/framework": "*",
+    "@nodefony/frontend": "*",
+    "@nodefony/http": "*",
+    "@nodefony/realtime": "*",
+    "@tabler/icons-react": "3.54.0",
+    "@types/dagre": "0.7.54",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.0",
+    "@xyflow/react": "13.0.3",
+    "dagre": "0.8.5",
+    "nodefony": "*",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-markdown": "^10.1.0",
+    "remark-gfm": "^4.0.1",
+    "vite": "^8.4.0"
+  }
+}

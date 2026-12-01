@@ -2,6 +2,7 @@ import {
   INSPECT_SUBJECTS,
   readAdminSubject,
   callAdminEndpoint,
+  adminCallerFromMcp,
   outlineMarkdown,
   ADMIN_SCOPE_READ,
   adminReadCatalog,
@@ -16,7 +17,6 @@ import type {
   IDoctorReport,
   IAdminBrokerLike,
   InspectResult,
-  IAdminCaller,
   IAdminCatalogView,
   IMcpTool,
   IMcpToolAnnotations,
@@ -1080,29 +1080,6 @@ export function builtinMcpTools(
         readRequestLogs(deps.broker, requestId, caller),
       onShutdown: deps.onShutdown,
     }),
-  };
-}
-
-/**
- * Présente un appelant MCP au plan d'administration.
- *
- * Aucune décision ici : les rôles ont été posés par la porte, qui seule sait si
- * elle est protégée et par qui. Cette fonction ne fait que TRADUIRE — et c'est
- * volontaire : la traduction est le seul endroit où une identité pourrait se
- * perdre, alors elle ne fait rien d'autre que la transporter.
- *
- * @param caller - l'appelant établi par la porte.
- * @returns la même identité, dans le vocabulaire du plan d'administration.
- */
-function adminCallerFromMcp(caller: IMcpCaller): IAdminCaller {
-  return {
-    user: null,
-    roles: caller.roles,
-    label: caller.subject
-      ? `le porteur « ${caller.subject} »`
-      : caller.authenticated
-        ? "un porteur authentifié"
-        : "un appelant anonyme",
   };
 }
 
