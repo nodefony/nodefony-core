@@ -63,17 +63,16 @@ describe("runAgent — modèle factice", () => {
   });
 
   it("le compte du fournisseur prime sur l'estimation, fenêtre comprise", async () => {
-    const model = fakeModel().respond(
-      new AIMessage({
-        content: "Bonjour.",
-        usage_metadata: {
-          input_tokens: 4829,
-          output_tokens: 3,
-          total_tokens: 4832,
-        },
-        response_metadata: { context_window: 1_000_000 },
-      }),
-    );
+    const reply = new AIMessage("Bonjour.");
+    Object.assign(reply, {
+      usage_metadata: {
+        input_tokens: 4829,
+        output_tokens: 3,
+        total_tokens: 4832,
+      },
+    });
+    Object.assign(reply.response_metadata, { context_window: 1_000_000 });
+    const model = fakeModel().respond(reply);
     const answer = await runAgent({
       model,
       tools: [],

@@ -402,9 +402,10 @@ export function AgentChat({ dark }: { dark: boolean }) {
           const index = m.tools.findIndex(
             (t) => t.name === name && t.result === null,
           );
-          if (index < 0) return m;
+          const current = m.tools[index];
+          if (current === undefined) return m;
           const updated = m.tools.slice();
-          updated[index] = { ...m.tools[index], result, isError };
+          updated[index] = { ...current, result, isError };
           return { ...m, tools: updated };
         });
       }

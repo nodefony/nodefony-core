@@ -11,6 +11,12 @@
     "noImplicitReturns": true,
     "noImplicitOverride": true,
     "noFallthroughCasesInSwitch": true,
+    "noUncheckedIndexedAccess": true,
+    "exactOptionalPropertyTypes": true,
+    "isolatedModules": true,
+    "noUncheckedSideEffectImports": true,
+    "allowUnreachableCode": false,
+    "allowUnusedLabels": false,
     "experimentalDecorators": true,
     "emitDecoratorMetadata": false,
     "esModuleInterop": true,
@@ -23,7 +29,6 @@
   "include": [
     "index.ts",
     "rolldown.config.ts",
-    "vitest.config.ts",
     "nodefony/**/*.ts",
     "frontend/src/**/*",
     "tests/**/*.ts"
