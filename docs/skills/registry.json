@@ -2597,7 +2597,8 @@
       "output": "",
       "calledBy": [
         "node.js.yml",
-        "npm run test:tooling"
+        "npm run test:tooling",
+        "rerun-unacquired.yml"
       ],
       "testedBy": []
     },
@@ -2649,7 +2650,8 @@
       "env": [],
       "output": "",
       "calledBy": [
-        "npm run test:tooling"
+        "npm run test:tooling",
+        "rerun-unacquired.yml"
       ],
       "testedBy": []
     },
@@ -2666,7 +2668,8 @@
         "memory.yml",
         "node.js.yml",
         "scaffold.yml",
-        "npm run test:tooling"
+        "npm run test:tooling",
+        "rerun-unacquired.yml"
       ],
       "testedBy": []
     },
@@ -2680,6 +2683,56 @@
       "output": "",
       "calledBy": [
         "node.js.yml",
+        "npm run test:tooling",
+        "rerun-unacquired.yml"
+      ],
+      "testedBy": []
+    },
+    {
+      "path": "scripts/ci/rerun-unacquired.mjs",
+      "test": false,
+      "purpose": "Relance un run de CI dont seuls des jobs JAMAIS ATTRIBUÉS ont échoué (#1050).",
+      "usage": [
+        "GITHUB_TOKEN=… GITHUB_REPOSITORY=org/dépôt NF_RUN_ID=<run> NF_RUN_ATTEMPT=<n> node scripts/ci/rerun-unacquired.mjs"
+      ],
+      "options": [],
+      "env": [
+        {
+          "name": "GITHUB_REPOSITORY",
+          "help": ""
+        },
+        {
+          "name": "GITHUB_TOKEN",
+          "help": ""
+        },
+        {
+          "name": "NF_RUN_ATTEMPT",
+          "help": ""
+        },
+        {
+          "name": "NF_RUN_ID",
+          "help": ""
+        }
+      ],
+      "output": "",
+      "calledBy": [
+        "rerun-unacquired.yml"
+      ],
+      "testedBy": [
+        "scripts/ci/rerun-unacquired.test.mjs"
+      ]
+    },
+    {
+      "path": "scripts/ci/rerun-unacquired.test.mjs",
+      "test": true,
+      "purpose": "Gate — relance des jobs macOS jamais attribués (#1050).",
+      "usage": [],
+      "options": [],
+      "env": [],
+      "output": "",
+      "calledBy": [
+        "node.js.yml",
+        "rerun-unacquired.yml",
         "npm run test:tooling"
       ],
       "testedBy": []
@@ -2714,7 +2767,8 @@
       "output": "",
       "calledBy": [
         "node.js.yml",
-        "npm run test:tooling"
+        "npm run test:tooling",
+        "rerun-unacquired.yml"
       ],
       "testedBy": []
     },

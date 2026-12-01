@@ -1,0 +1,57 @@
+name: Relance des jobs jamais attribués
+
+# GitHub manque de machines macOS arm64 : un job peut rester en file puis être
+# abandonné SANS avoir tourné (« The job was not acquired by Runner »). Relevé
+# du 1er oct. au 1er déc. : plus de 200 jobs macOS dans ce cas. L'agrégateur du
+# workflow rougit, et la branche affiche un rouge qui ne dit rien du code (#1050).
+#
+# Ce workflow relance le run — deux fois au plus — quand TOUS ses jobs en échec
+# sont des jobs jamais attribués ou les agrégateurs qui en dépendent. Un vrai
+# rouge interdit la relance : elle masquerait un test instable. La règle vit
+# dans `scripts/ci/rerun-unacquired.mjs`, éprouvée par son test.
+#
+# La liste ci-dessous nomme chaque workflow qui vise macOS ; la garde
+# `scripts/ci/rerun-unacquired.test.mjs` refuse qu'un workflow macOS en manque.
+on:
+  workflow_run:
+    workflows:
+      - "nodefony-core"
+      - "Code généré (3 systèmes)"
+      - "Preuves e2e autonomes"
+      - "Charge et mémoire (pipeline)"
+    types: [completed]
+
+# `actions: write` pour relancer ; rien d'autre. Ce workflow ne lit que le code
+# de la branche par défaut (jamais celui d'une PR) et n'installe aucune
+# dépendance : le script n'utilise que Node.
+permissions:
+  actions: write
+  contents: read
+
+jobs:
+  rerun:
+    name: Relancer les jobs jamais attribués
+    if: >-
+      github.event.workflow_run.conclusion == 'failure' ||
+      github.event.workflow_run.conclusion == 'cancelled'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout (scripts de CI seulement)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/ci
+
+      - name: Setup Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24.x"
+
+      - name: Décider et relancer
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          NF_RUN_ID: ${{ github.event.workflow_run.id }}
+          NF_RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+        run: node scripts/ci/rerun-unacquired.mjs

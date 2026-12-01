@@ -102,6 +102,15 @@ au **push** sur `dev` et `release/**` et en lancement manuel, donc avant toute
 publication. La règle s'écrit par une même expression dans chaque matrice, gardée
 par `scripts/ci/macos-on-pr.test.mjs`.
 
+**Un job jamais attribué est relancé, pas compté vert.** Au push, l'abandon faute
+de machine frappe encore (annotation « The job was not acquired by Runner »).
+`rerun-unacquired.yml` relance alors le run, deux fois au plus, mais seulement si
+TOUS ses jobs en échec sont des jobs jamais attribués ou les agrégateurs qui en
+dépendent (`ci-ok`, « Trois moteurs exercés ») : un vrai rouge interdit la
+relance, qui masquerait un test instable. La règle vit dans
+`scripts/ci/rerun-unacquired.mjs` ; son test exige aussi que tout workflow qui
+vise macOS soit surveillé.
+
 <!-- prettier-ignore -->
 | Workflow | Job | Ce qu'il prouve | Décor |
 | --- | --- | --- | --- |
