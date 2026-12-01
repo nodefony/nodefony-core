@@ -50,6 +50,12 @@ Gate — l'analyse de code rougit tant qu'une alerte reste ouverte.
 - **Lancé par** : `npm run test:tooling`
 - **Utilise** : `ci/code-scanning-gate.mjs`
 
+## [`macos-on-pr.test.mjs`](macos-on-pr.test.mjs)
+
+Gate — sur une PR, macOS ne joue que les tests unitaires et d'intégration (#1048).
+
+- **Lancé par** : `e2e-autonomes.yml` · `memory.yml` · `node.js.yml` · `scaffold.yml` · `npm run test:tooling`
+
 ## [`no-cancel.test.mjs`](no-cancel.test.mjs)
 
 Gate — aucun workflow du dépôt n'arrête de lui-même une exécution en cours.

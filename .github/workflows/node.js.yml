@@ -159,7 +159,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        # macOS sur une PR : seuls test-unit et test-integration (#1048) — la
+        # matrice complète tourne au push (dev, release/**). Garde :
+        # scripts/ci/macos-on-pr.test.mjs.
+        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-latest","windows-latest"]' || '["ubuntu-latest","macos-latest","windows-latest"]') }}
         node-version: ["24.x", "26.x"]
     timeout-minutes: 15
 
@@ -417,10 +420,10 @@ jobs:
 
       # Un tag d'action se DÉPLACE ; un SHA non. Couvre la forge ET les
       # workflows que chaque application générée exécutera.
-      - name: Gate — actions épinglées par SHA (dépôt + gabarits) · aucune annulation de CI
+      - name: Gate — actions épinglées par SHA (dépôt + gabarits) · aucune annulation de CI · macOS sur PR
         if: matrix.os == 'ubuntu-latest' && matrix.node-version == '26.x'
         shell: bash
-        run: npx vitest run scripts/ci/actions-pinned.test.mjs scripts/ci/no-cancel.test.mjs
+        run: npx vitest run scripts/ci/actions-pinned.test.mjs scripts/ci/no-cancel.test.mjs scripts/ci/macos-on-pr.test.mjs
 
       - name: Gate — licences des dépendances de production
         if: matrix.os == 'ubuntu-latest' && matrix.node-version == '26.x'
@@ -884,7 +887,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        # macOS sur une PR : seuls test-unit et test-integration (#1048) — la
+        # matrice complète tourne au push (dev, release/**). Garde :
+        # scripts/ci/macos-on-pr.test.mjs.
+        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-latest","windows-latest"]' || '["ubuntu-latest","macos-latest","windows-latest"]') }}
         node-version: ["26.x"]
     timeout-minutes: 20
 

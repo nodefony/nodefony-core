@@ -2654,6 +2654,23 @@
       "testedBy": []
     },
     {
+      "path": "scripts/ci/macos-on-pr.test.mjs",
+      "test": true,
+      "purpose": "Gate — sur une PR, macOS ne joue que les tests unitaires et d'intégration (#1048).",
+      "usage": [],
+      "options": [],
+      "env": [],
+      "output": "",
+      "calledBy": [
+        "e2e-autonomes.yml",
+        "memory.yml",
+        "node.js.yml",
+        "scaffold.yml",
+        "npm run test:tooling"
+      ],
+      "testedBy": []
+    },
+    {
       "path": "scripts/ci/no-cancel.test.mjs",
       "test": true,
       "purpose": "Gate — aucun workflow du dépôt n'arrête de lui-même une exécution en cours.",
