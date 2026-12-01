@@ -57,7 +57,14 @@
   "dependencies": {
     "tslib": "<%= it.pkg["tslib"] %>"
   }
-<% } else { %>  "dependencies": {
+<% } else { %><% if (it.repo) { %>  "devDependencies": {
+    "nodefony": "*",
+    "@nodefony/framework": "*",
+<% if (it.needsRealtime) { %>    "@nodefony/realtime": "*",
+<% } %><% if (it.front) { %>    "@nodefony/frontend": "*",
+<% } %>    "@nodefony/http": "*"
+  },
+<% } %>  "dependencies": {
     "zod": "<%= it.pkg["zod"] %>"
   }
 <% } %>}

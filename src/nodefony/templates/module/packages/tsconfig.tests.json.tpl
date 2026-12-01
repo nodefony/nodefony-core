@@ -2,7 +2,9 @@
   "extends": "./tsconfig.json",
   "compilerOptions": {
     "noEmit": true,
-    "types": ["node", "vitest/globals"],
+<% if (it.repo) { %>    "rootDir": "<%= it.repo.root %>",
+    "allowImportingTsExtensions": true,
+<% } %>    "types": ["node", "vitest/globals"],
     "noUnusedLocals": false,
     "noUnusedParameters": false
   },

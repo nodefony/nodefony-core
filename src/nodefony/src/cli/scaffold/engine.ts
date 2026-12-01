@@ -3834,6 +3834,65 @@ interface IModuleTemplateInput {
   moduleDir: string;
   /** Version de départ du module. */
   version: string;
+  /**
+   * Outillage du dépôt du FRAMEWORK, constaté à sa racine
+   * ({@link detectRepositoryTooling}), ou `null` dans une application.
+   */
+  repo: IRepositoryTooling | null;
+}
+
+/**
+ * Socle Vitest que le dépôt du framework impose à chaque configuration d'un
+ * espace de travail : `transformCache` (gate `vitestPerfPreset`) et `tmpGuard`
+ * (gate `vitest-tmp-guard`). Chemins relatifs à la racine, en `/` : ils
+ * voyagent jusque dans l'`import` du gabarit.
+ */
+const REPOSITORY_VITEST_BASE = [
+  "scripts/test/vitest/perf.ts",
+  "scripts/test/vitest/tmp-guard.ts",
+] as const;
+
+/** Ce qu'un module né DANS le dépôt du framework doit savoir de lui. */
+interface IRepositoryTooling {
+  /** Chemin du module vers la racine du dépôt, en `/` (`../../..`). */
+  root: string;
+  /**
+   * Le même, vu du dossier PARENT du module (`../..`) : un gabarit écrit
+   * `"../<%= it.repo.fromParent %>/…"`, un spécificateur d'import visiblement
+   * RELATIF — le gate anti-dépendance fantôme prendrait sinon l'expression eta
+   * pour un nom de paquet.
+   */
+  fromParent: string;
+}
+
+/**
+ * Le module naît-il dans le dépôt du FRAMEWORK, qui exige plus qu'une
+ * application : rigueur de compilation complète, socle Vitest partagé, et des
+ * `devDependencies` vers les paquets du framework pour que turbo les bâtisse
+ * AVANT le module ?
+ *
+ * Le dépôt se reconnaît à ce que le gabarit va importer — le socle Vitest à sa
+ * racine —, jamais à son nom : présent, l'importer est juste ; absent (une
+ * application, un autre monorepo), l'import casserait. Une capacité se
+ * CONSTATE.
+ *
+ * @param projectRoot - racine du projet.
+ * @param dest - dossier du module à créer.
+ * @param writer - lecteur de la transaction.
+ * @returns l'outillage du dépôt, ou `null` hors du dépôt du framework.
+ */
+function detectRepositoryTooling(
+  projectRoot: string,
+  dest: string,
+  writer: ScaffoldWriter,
+): IRepositoryTooling | null {
+  const present = REPOSITORY_VITEST_BASE.every((rel) =>
+    writer.exists(path.join(projectRoot, ...rel.split("/"))),
+  );
+  if (!present) return null;
+  const toRoot = (from: string): string =>
+    path.relative(from, projectRoot).split(path.sep).join("/");
+  return { root: toRoot(dest), fromParent: toRoot(path.dirname(dest)) };
 }
 
 /**
@@ -3868,6 +3927,7 @@ function buildModuleTemplateData(input: IModuleTemplateInput) {
     publishable: input.publishable,
     moduleDir: input.moduleDir,
     version: input.version,
+    repo: input.repo,
   };
 }
 
@@ -4188,6 +4248,9 @@ export function renderDemoModule(
       .split(path.sep)
       .join("/"),
     version: "0.1.0",
+    // Rendue dans `src/demo/` (gitignoré) par le dépôt, ou dans une
+    // application : aucun gate du dépôt ne la lit, elle garde le gabarit d'app.
+    repo: null,
   });
   const files: string[] = [];
   renderModuleSkeleton(eta, packageRoot, dest, data, files, writer);
@@ -4349,6 +4412,7 @@ function runModuleScaffold(
             writer,
           )
         : "0.1.0",
+    repo: detectRepositoryTooling(projectRoot, dest, writer),
   });
   const eta = new Eta(ETA_OPTIONS);
   const written: string[] = [];
