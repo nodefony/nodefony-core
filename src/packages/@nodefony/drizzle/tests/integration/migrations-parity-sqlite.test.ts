@@ -3,8 +3,9 @@ import Database from "better-sqlite3";
 import {
   assertSchemasMatch,
   buildDerivedDatabase,
+  FRAMEWORK_TABLES,
   groupIndexes,
-  readInitialMigration,
+  readFrameworkMigrations,
   releaseDerivedDatabase,
   type IObservedSchema,
   type QueryFn,
@@ -81,7 +82,7 @@ describe("Migrations ↔ DDL dérivé — parité (sqlite)", () => {
 
   beforeAll(async () => {
     // Base A — la PRODUCTION : on applique le fichier de migration, rien d'autre.
-    statements = readInitialMigration("sqlite");
+    statements = readFrameworkMigrations("sqlite");
     const migratedDb = new Database(":memory:");
     for (const statement of statements) {
       migratedDb.exec(statement);
@@ -105,9 +106,9 @@ describe("Migrations ↔ DDL dérivé — parité (sqlite)", () => {
   it("les deux chemins construisent les MÊMES tables", () => {
     assert.equal(
       derived.tables.length,
-      9,
-      "le schéma du framework compte neuf tables — si ce nombre change, la " +
-        "migration initiale doit être regénérée, pas ce test ajusté",
+      FRAMEWORK_TABLES.length,
+      "le schéma du framework compte FRAMEWORK_TABLES — une table neuve s'y " +
+        "ajoute, avec sa migration générée",
     );
     assert.deepEqual(migrated.tables, derived.tables);
   });
@@ -117,11 +118,11 @@ describe("Migrations ↔ DDL dérivé — parité (sqlite)", () => {
   });
 
   it("la migration porte le marqueur de format et se découpe en instructions", () => {
-    // `readInitialMigration` a déjà refusé un fichier sans marqueur ; ce cas
+    // `readFrameworkMigrations` a déjà refusé un fichier sans marqueur ; ce cas
     // vérifie le DÉCOUPAGE, sans quoi une instruction collée à la suivante
     // s'appliquerait en une seule — ou pas du tout.
     assert.ok(
-      statements.length >= 9,
+      statements.length >= FRAMEWORK_TABLES.length,
       `au moins une instruction par table, obtenu ${statements.length}`,
     );
     assert.ok(
@@ -130,8 +131,8 @@ describe("Migrations ↔ DDL dérivé — parité (sqlite)", () => {
     );
     assert.equal(
       statements.filter((s) => s.startsWith("CREATE TABLE")).length,
-      9,
-      "neuf instructions CREATE TABLE",
+      FRAMEWORK_TABLES.length,
+      "une instruction CREATE TABLE par table du framework",
     );
   });
 });

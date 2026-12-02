@@ -1,4 +1,11 @@
-import { entityRegistry, ormRegistry } from "@nodefony/orm-core";
+import {
+  DELIVERY_OUTBOX_ENTITY,
+  entityRegistry,
+  ormRegistry,
+  RepositoryDeliveryOutbox,
+} from "@nodefony/orm-core";
+import type { IDeliveryOutboxRow } from "@nodefony/orm-core";
+import { getDeliveryOutboxFactory, registerDeliveryOutbox } from "nodefony";
 import type { Connection } from "mongoose";
 import {
   registerTokenStore,
@@ -41,6 +48,7 @@ import {
 } from "./entity/idempotencyEntity";
 import { USER_TABLE_NAME } from "@nodefony/user";
 import { registerUserEntity } from "./entity/userEntity";
+import { registerDeliveryOutboxEntity } from "./entity/deliveryOutboxEntity";
 import { MongooseTokenStore } from "./src/MongooseTokenStore";
 import { MongooseWebAuthnCredentialStore } from "./src/MongooseWebAuthnCredentialStore";
 import { MongooseWebhookStore } from "./src/MongooseWebhookStore";
@@ -217,6 +225,28 @@ export function registerMongooseFrameworkStores(): IFrameworkStoresReport {
         MongooseWebhookStore.from(
           resolveConnectedOrm(`webhooks.store "mongoose"`),
         ),
+      );
+    },
+  );
+
+  // ── Boîte d'envoi durable (ADR-0031 N3) — registre du cœur `nodefony` ───────
+  // Même store que Drizzle (orm-core, sur IRepository) : seule la collection est
+  // propre à Mongoose. Fabrique paresseuse, résolue après la connexion.
+  wire(
+    DELIVERY_OUTBOX_ENTITY,
+    () => registerDeliveryOutboxEntity(FRAMEWORK_CONNECTOR),
+    () => {
+      if (getDeliveryOutboxFactory("mongoose")) {
+        return;
+      }
+      registerDeliveryOutbox(
+        "mongoose",
+        () =>
+          new RepositoryDeliveryOutbox(
+            resolveConnectedOrm(
+              `delivery outbox "mongoose"`,
+            ).getRepository<IDeliveryOutboxRow>(DELIVERY_OUTBOX_ENTITY),
+          ),
       );
     },
   );

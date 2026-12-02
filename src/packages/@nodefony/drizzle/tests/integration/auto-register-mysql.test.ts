@@ -11,6 +11,7 @@ import {
 import type { ISecurityConfig } from "@nodefony/security";
 import { listIdempotencyStores } from "@nodefony/framework";
 import type { Container } from "nodefony";
+import { listDeliveryOutboxes } from "nodefony";
 import {
   registerDrizzleFrameworkStores,
   FRAMEWORK_CONNECTOR,
@@ -24,7 +25,7 @@ import {
  * par process, comme un boot réel. AUCUNE connexion MySQL requise ici (pur
  * registre) — la preuve runtime vit dans les e2e `*-mysql.e2e.test.ts`.
  *
- * Ce test GRAVE la matrice de portage courante : les 8 briques framework
+ * Ce test GRAVE la matrice de portage courante : les 9 briques framework
  * portées sqlite+postgres+mysql — il casse PAR DESIGN si une brique régresse.
  */
 
@@ -34,7 +35,7 @@ const minimalConfig = {
 } as unknown as ISecurityConfig;
 
 describe("registerDrizzleFrameworkStores — auto-register mysql (S4)", () => {
-  it("report : les 8 briques framework registered, plus AUCUNE unported", () => {
+  it("report : les 9 briques framework registered, plus AUCUNE unported", () => {
     const report = registerDrizzleFrameworkStores("mysql");
     assert.deepStrictEqual(report.registered, [
       "session",
@@ -44,19 +45,21 @@ describe("registerDrizzleFrameworkStores — auto-register mysql (S4)", () => {
       "webauthn_credential",
       "totp_secret",
       "webhook_endpoint",
+      "delivery_outbox",
       "idempotency_key",
     ]);
     assert.strictEqual(report.appOwned.length, 0);
     assert.deepStrictEqual([...report.unported], []);
   });
 
-  it("les registres reflètent le RÉEL : fabriques présentes pour les 8 briques portées", () => {
+  it("les registres reflètent le RÉEL : fabriques présentes pour les 9 briques portées", () => {
     assert.ok(listTokenStores().includes("drizzle"));
     assert.ok(listWebAuthnStores().includes("drizzle"));
     assert.ok(listTotpStores().includes("drizzle"));
     assert.ok(listIdempotencyStores().includes("drizzle"));
     assert.ok(listAuditStores().includes("drizzle"));
     assert.ok(listWebhookStores().includes("drizzle"));
+    assert.ok(listDeliveryOutboxes().includes("drizzle"));
   });
 
   it("fail-loud : la fabrique déclarée pour mysql REFUSE un ORM connecté d'un autre dialecte", async () => {
@@ -70,6 +73,7 @@ describe("registerDrizzleFrameworkStores — auto-register mysql (S4)", () => {
       "webauthn_credential",
       "totp_secret",
       "webhook_endpoint",
+      "delivery_outbox",
       "idempotency_key",
     ]) {
       entityRegistry.unregister(name, FRAMEWORK_CONNECTOR);

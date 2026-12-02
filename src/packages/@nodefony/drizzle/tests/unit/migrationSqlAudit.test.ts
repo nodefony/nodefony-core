@@ -261,16 +261,16 @@ describe("auditMigrationSql — ce qui détruit, ce qui verrouille", () => {
       assert.deepEqual(a.blocking, []);
     });
 
-    it("la migration initiale RÉELLE ne déclenche aucun refus", async () => {
-      const { readInitialMigration } =
+    it("les migrations RÉELLEMENT publiées ne déclenchent aucun refus", async () => {
+      const { readFrameworkMigrations } =
         await import("../integration/migrations-parity");
       for (const dialect of ["sqlite", "postgres", "mysql"] as const) {
-        const sql = readInitialMigration(dialect).join("\n");
+        const sql = readFrameworkMigrations(dialect).join("\n");
         const a = auditMigrationSql(sql, dialect);
         assert.deepEqual(
           a.destructive,
           [],
-          `0000_framework_init crée des tables, il ne détruit rien (${dialect})`,
+          `les migrations du framework créent des tables, elles ne détruisent rien (${dialect})`,
         );
       }
     });

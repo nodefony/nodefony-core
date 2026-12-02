@@ -11,6 +11,7 @@ import {
 import type { ISecurityConfig } from "@nodefony/security";
 import { listIdempotencyStores } from "@nodefony/framework";
 import type { Container } from "nodefony";
+import { listDeliveryOutboxes } from "nodefony";
 import {
   registerDrizzleFrameworkStores,
   FRAMEWORK_CONNECTOR,
@@ -33,6 +34,7 @@ const FRAMEWORK_ENTITIES = [
   "webauthn_credential",
   "totp_secret",
   "webhook_endpoint",
+  "delivery_outbox",
   "idempotency_key",
 ] as const;
 
@@ -45,6 +47,7 @@ const WIRE_ORDER = [
   "webauthn_credential",
   "totp_secret",
   "webhook_endpoint",
+  "delivery_outbox",
   "idempotency_key",
 ] as const;
 
@@ -54,7 +57,7 @@ const minimalConfig = {
 } as unknown as ISecurityConfig;
 
 describe("registerDrizzleFrameworkStores — auto-register sqlite (lot 0.8)", () => {
-  it("dialecte sqlite : les 8 entités déclarées + fabriques enregistrées", () => {
+  it("dialecte sqlite : les 9 entités déclarées + fabriques enregistrées", () => {
     const report = registerDrizzleFrameworkStores("sqlite");
     assert.deepStrictEqual(report.registered, [...WIRE_ORDER]);
     assert.strictEqual(report.appOwned.length, 0);
@@ -70,6 +73,7 @@ describe("registerDrizzleFrameworkStores — auto-register sqlite (lot 0.8)", ()
     assert.ok(listWebAuthnStores().includes("drizzle"));
     assert.ok(listTotpStores().includes("drizzle"));
     assert.ok(listWebhookStores().includes("drizzle"));
+    assert.ok(listDeliveryOutboxes().includes("drizzle"));
     assert.ok(listIdempotencyStores().includes("drizzle"));
   });
 
