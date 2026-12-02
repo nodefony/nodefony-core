@@ -1,4 +1,5 @@
-import type { ITransaction } from "@nodefony/orm-core";
+import { runAfterCommit } from "@nodefony/orm-core";
+import type { AfterCommitCallback, ITransaction } from "@nodefony/orm-core";
 import type { DrizzleDb } from "./DrizzleRepository";
 
 /**
@@ -71,6 +72,8 @@ export class DrizzleTransaction implements ITransaction {
   readonly #db: DrizzleDb;
   readonly #driver: ITxDriver;
   #done = false;
+  // Paresseux : la plupart des transactions n'inscrivent aucun rappel.
+  #afterCommit: AfterCommitCallback[] | null = null;
 
   /**
    * @param db - handle Drizzle lié à la connexion **déjà en `BEGIN`**.
@@ -110,6 +113,10 @@ export class DrizzleTransaction implements ITransaction {
       return;
     }
     this.#done = true;
+    // Détachés AVANT l'instruction : un COMMIT en échec ne les exécute pas, et
+    // un second #finish (rollback automatique) ne les retrouve pas.
+    const callbacks = this.#afterCommit;
+    this.#afterCommit = null;
     try {
       await this.#driver.exec(statement);
       this.#driver.release();
@@ -117,6 +124,20 @@ export class DrizzleTransaction implements ITransaction {
       this.#driver.release(error);
       throw error;
     }
+    if (statement === "COMMIT") {
+      runAfterCommit(callbacks);
+    }
+  }
+
+  /**
+   * Inscrit un rappel exécuté après un `COMMIT` réussi ; jeté au `ROLLBACK`.
+   *
+   * @param callback - travail à faire une fois la transaction validée.
+   * @throws si la transaction est déjà terminée.
+   */
+  afterCommit(callback: AfterCommitCallback): void {
+    this.#assertLive("afterCommit");
+    (this.#afterCommit ??= []).push(callback);
   }
 
   /** Crée un savepoint nommé (nom validé — anti-injection, cf {@link assertSavepointName}). */

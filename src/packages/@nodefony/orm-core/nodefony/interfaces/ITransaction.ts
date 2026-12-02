@@ -29,6 +29,26 @@ export interface ITransaction {
   rollbackTo(name: string): Promise<void>;
 
   /**
+   * Inscrit un rappel exécuté une fois la transaction VALIDÉE, jamais avant ni
+   * après une annulation — le patron « boîte d'envoi transactionnelle » : ce
+   * qui part vers l'extérieur (un message, un événement) ne part que si
+   * l'écriture qui le déclenche est durable.
+   *
+   * Le rappel est synchrone ; un travail asynchrone se lance depuis lui et
+   * traite ses propres erreurs. Tous les rappels s'exécutent dans l'ordre
+   * d'inscription ; si l'un lève, la première erreur sort de `commit()` (ou de
+   * `IOrm.transaction()`), les données étant déjà validées.
+   *
+   * Optionnel pour ne pas rompre un adaptateur tiers : un consommateur qui en a
+   * besoin REFUSE nommément un adaptateur qui ne le porte pas, jamais ne
+   * l'ignore. Les adaptateurs du dépôt (Drizzle, Mongoose) le portent.
+   *
+   * @param callback - travail à faire après validation.
+   * @throws si la transaction est déjà terminée.
+   */
+  afterCommit?(callback: () => void): void;
+
+  /**
    * Expose l'objet transaction natif du driver (trappe bas niveau).
    *
    * @typeParam C - type natif attendu (ex. `Transaction` de l'ORM).

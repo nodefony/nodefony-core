@@ -461,6 +461,10 @@ many-to-one|many-to-many`), `target`, `field`, `foreignKey?` (omise → dérivé
 
 **`ITransaction`** — `orm-core/nodefony/interfaces/ITransaction.ts#ITransaction` : `commit()`, `rollback()`,
 `savepoint(name)`, `rollbackTo(name)`, `getNative<C>()`. **2PC cross-ORM NON garanti** (1 tx = 1 ORM).
+`afterCommit?(cb)` (optionnel au contrat, porté par Drizzle et Mongoose) : rappel synchrone exécuté
+APRÈS validation, jamais à l'annulation — boîte d'envoi transactionnelle (un message ne part que si
+l'écriture est durable). Règle unique `runAfterCommit` (orm-core) ; un consommateur qui en dépend
+refuse nommément un adaptateur qui ne le porte pas.
 Savepoints driver-dépendants (no-op possible : Mongo).
 
 ### 2.2 Classes de base + registres
