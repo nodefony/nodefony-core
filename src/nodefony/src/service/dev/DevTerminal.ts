@@ -86,6 +86,12 @@ import {
   type IPromptMenu,
 } from "./devMenuBand";
 import { HistorySearchBand } from "./devHistorySearch";
+import {
+  FilteredTranscript,
+  type LogFilter,
+  parseLogFilter,
+} from "./devLogFilter";
+import { LogFilterBand } from "./devLogFilterBand";
 import { CompletionBand } from "./devCompletionBand";
 import type { ICliManifest } from "../../cli/completion";
 import { PanelCursor, type IPanelSpec } from "./devPanel";
@@ -123,6 +129,7 @@ import {
 import {
   describeUnmatchedInput,
   PROMPT_COMMAND_PREFIX,
+  PROMPT_FILTER_PREFIX,
   type IConfirmDecision,
   type IConfirmRequest,
   type IPromptAction,
@@ -440,6 +447,11 @@ const RUN_HINT_RUNNING =
  */
 const RUN_SPIN_DELAY_MS = 150;
 const RUN_HINT_DONE = "terminée · Échap ou /close ferme cet onglet";
+/** Ce que dit `&` ou Ctrl+F sur un panneau, qui n'a pas de journal (#1059). */
+const FILTER_NO_JOURNAL =
+  "un panneau n'a pas de journal à filtrer — Échap le ferme";
+/** Longueur au plus du filtre dans un titre d'onglet : la ligne d'onglets tient. */
+const TAB_FILTER_MAX = 16;
 /**
  * L'issue d'une action ratée, telle que son onglet la dit : interrompue
  * (Ctrl+C, 130), non lancée (build en échec, programme introuvable, 127), ou
@@ -777,6 +789,11 @@ export class DevTerminal {
   /** La recherche Ctrl+R ouverte, et sa fermeture. */
   #search: {
     readonly band: HistorySearchBand;
+    readonly close: () => void;
+  } | null = null;
+  /** Le filtre Ctrl+F ouvert (#1059), et sa fermeture. */
+  #filterBand: {
+    readonly band: LogFilterBand;
     readonly close: () => void;
   } | null = null;
 
@@ -1170,6 +1187,8 @@ export class DevTerminal {
       this.#menuData = null;
       this.#search?.close();
       this.#search = null;
+      this.#filterBand?.close();
+      this.#filterBand = null;
       this.#completion?.close();
       this.#completion = null;
       const index = full.foci.indexOf(focus);
@@ -1963,7 +1982,7 @@ export class DevTerminal {
     }
     const range = this.#range(full);
     if (range === null) return;
-    const text = extractSelection(this.#active.transcript, range);
+    const text = extractSelection(this.#active.reader, range);
     if (text.length === 0) return;
     this.#copyText(full, text);
   }
@@ -2453,6 +2472,103 @@ export class DevTerminal {
   }
 
   /**
+   * Pose le filtre d'un onglet (#1059) — `null` le retire. Rien n'est jeté :
+   * la vue filtrée relit l'historique, qui reste entier. L'onglet repart au
+   * direct : une ancre prise dans l'autre vue n'y désigne plus rien.
+   */
+  #setFilter(view: DevView, filter: LogFilter | null): void {
+    view.filtered =
+      filter === null ? null : new FilteredTranscript(view.transcript, filter);
+    view.anchor = null;
+    this.#scheduleFrame();
+  }
+
+  /** Garde un filtre dans l'historique de l'invite : ↑ le rappelle. */
+  #rememberFilter(state: IPromptState, view: DevView, text: string): void {
+    const kept = state.history.remember(
+      text,
+      this.#historyKey(view),
+      Date.now(),
+    );
+    if (kept.kept) state.history.settle(kept.entry, 0, null);
+  }
+
+  /**
+   * `&vite -route` validé dans l'invite : le filtre de l'onglet affiché, sans
+   * écho dans le journal qu'il filtre. Illisible (expression non fermée), il
+   * reste dans la saisie et l'erreur s'affiche dans la barre.
+   */
+  #submitFilter(
+    full: IFullscreenState,
+    state: IPromptState,
+    editor: LineEditor,
+    text: string,
+  ): void {
+    const view = this.#active;
+    if (view.kind === "panel") {
+      this.#notify(full, FILTER_NO_JOURNAL);
+      return;
+    }
+    const parsed = parseLogFilter(
+      text.trimStart().slice(PROMPT_FILTER_PREFIX.length),
+    );
+    if (!parsed.ok) {
+      this.#notify(full, parsed.error);
+      return;
+    }
+    editor.take();
+    this.#rememberFilter(state, view, text);
+    this.#setFilter(view, parsed.filter);
+  }
+
+  /**
+   * Ctrl+F sur une invite vide (D3) : le filtre en bande, appliqué à chaque
+   * touche. Entrée le garde (et l'ajoute à l'historique), Échap rend celui
+   * d'avant l'ouverture.
+   */
+  #openFilter(full: IFullscreenState, state: IPromptState): void {
+    if (this.#filterBand !== null) return;
+    const view = this.#active;
+    if (view.kind === "panel") {
+      this.#notify(full, FILTER_NO_JOURNAL);
+      return;
+    }
+    const before = view.filtered;
+    const band = new LogFilterBand(
+      { color: this.#color, charset: this.#charset },
+      {
+        apply: (term) => {
+          const parsed = parseLogFilter(term);
+          if (!parsed.ok) return parsed.error;
+          this.#setFilter(view, parsed.filter);
+          return null;
+        },
+        count: () =>
+          view.filtered === null
+            ? ""
+            : `${view.filtered.length}/${view.filtered.total}`,
+        close: (keep) => {
+          this.#filterBand?.close();
+          this.#filterBand = null;
+          if (!keep) {
+            view.filtered = before;
+            view.anchor = null;
+          } else if (view.filtered !== null) {
+            this.#rememberFilter(
+              state,
+              view,
+              `${PROMPT_FILTER_PREFIX}${view.filtered.filter.source}`,
+            );
+          }
+          this.#scheduleFrame();
+        },
+      },
+      before?.filter.source ?? "",
+    );
+    this.#filterBand = { band, close: this.openBand(band) };
+  }
+
+  /**
    * Ouvre ou referme la bande `/nodefony` selon la saisie de l'onglet
    * affiché : ouverte tant qu'elle commence par `/`, sur une ligne et sans
    * pièce jointe, sauf retirée par Échap — jusqu'à ce que la saisie quitte
@@ -2608,6 +2724,16 @@ export class DevTerminal {
             this.#openSearch(full, state);
             return true;
           }
+          // Ctrl+F filtre sur une invite VIDE ; sinon il avance le curseur
+          // (readline), comme Ctrl+D efface ou arrête selon la saisie (D3).
+          if (
+            event.ctrl &&
+            event.key === "f" &&
+            this.#editorOf(state).text === ""
+          ) {
+            this.#openFilter(full, state);
+            return true;
+          }
           if (!event.ctrl && event.key === "tab") {
             this.#setPromptFocus(state, true);
             this.#complete(full, state);
@@ -2681,6 +2807,13 @@ export class DevTerminal {
     editor: LineEditor,
   ): void {
     const text = editor.text;
+    if (
+      !text.includes("\n") &&
+      text.trimStart().startsWith(PROMPT_FILTER_PREFIX)
+    ) {
+      this.#submitFilter(full, state, editor, text);
+      return;
+    }
     const action =
       text.trim() === ""
         ? undefined
@@ -3339,7 +3472,7 @@ export class DevTerminal {
       items: views.map((view) =>
         view === active
           ? {
-              title: view.title,
+              title: this.#tabTitle(view),
               unseen: 0,
               alert: false,
               outcome: view.outcome,
@@ -3347,7 +3480,7 @@ export class DevTerminal {
               ...this.#busyOf(view),
             }
           : {
-              title: view.title,
+              title: this.#tabTitle(view),
               unseen: view.unseen,
               alert: view.alert,
               outcome: view.outcome,
@@ -3377,6 +3510,32 @@ export class DevTerminal {
     }
     view.anchor = anchor;
     this.#scheduleFrame();
+  }
+
+  /** Le libellé d'un onglet, marqué de son filtre (`serveur ⧩ vite`). */
+  #tabTitle(view: DevView): string {
+    const filtered = view.filtered;
+    if (filtered === null) return view.title;
+    const source = filtered.filter.source;
+    const shown =
+      source.length > TAB_FILTER_MAX
+        ? `${source.slice(0, TAB_FILTER_MAX - 1)}${this.#charset === "ascii" ? "~" : "…"}`
+        : source;
+    return `${view.title} ${this.#charset === "ascii" ? "&" : "⧩"} ${shown}`;
+  }
+
+  /**
+   * Le filtre de l'onglet affiché, pour la dernière ligne de la barre — le
+   * compte, ou qu'aucune ligne ne passe (un onglet filtré et muet
+   * ressemblerait à un serveur muet). `null` sans filtre.
+   */
+  #filterHint(view: DevView): string | null {
+    const filtered = view.filtered;
+    if (filtered === null) return null;
+    const source = filtered.filter.source;
+    return filtered.length === 0
+      ? `aucune ligne ne correspond à « ${source} » — ${PROMPT_FILTER_PREFIX} pour tout revoir`
+      : `filtre « ${source} » : ${filtered.length}/${filtered.total} lignes — ${PROMPT_FILTER_PREFIX} pour tout revoir`;
   }
 
   /**
@@ -3424,7 +3583,8 @@ export class DevTerminal {
     views: readonly DevView[] = this.#shownViews(),
   ): IFrameModel {
     const view = this.#active;
-    const help = full.notice ?? this.#runHint(view);
+    const help = full.notice ?? this.#filterHint(view) ?? this.#runHint(view);
+    const partial = this.#partialOf(view);
     // Avant le premier bilan du serveur (un build peut durer), la barre dit
     // déjà la phase : un écran alternatif vide ressemble à un programme figé.
     const context =
@@ -3438,7 +3598,8 @@ export class DevTerminal {
             ...(this.#version === null ? {} : { version: this.#version }),
           });
     return {
-      transcript: view.transcript,
+      // Filtré, l'onglet montre ses lignes retenues (#1059).
+      transcript: view.reader,
       anchor: view.anchor,
       status:
         context === null
@@ -3475,7 +3636,13 @@ export class DevTerminal {
       // superviseur (sans lui, un long build laissait l'écran figé), et dans
       // l'onglet d'une commande un `Password:` ou un tourniquet — invisibles
       // sinon tant que la commande ne passe pas à la ligne.
-      partial: this.#partialOf(view),
+      // Sous un filtre, la ligne en cours ne paraît que si elle passe.
+      partial:
+        partial === "" ||
+        view.filtered === null ||
+        view.filtered.filter.test(partial)
+          ? partial
+          : "",
       tabs: this.#tabs(views),
       tabPalette: full.tabPalette,
       band: this.#bands.at(-1) ?? null,
@@ -3500,7 +3667,7 @@ export class DevTerminal {
     if (full.range?.of !== selection) {
       full.range = {
         of: selection,
-        value: selectionRange(selection, this.#active.transcript),
+        value: selectionRange(selection, this.#active.reader),
       };
     }
     return full.range.value;

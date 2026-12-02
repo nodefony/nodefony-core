@@ -10,7 +10,11 @@
  * Pur : ni terminal, ni horloge, ni fichier. `DevTerminal` lui prête la
  * recherche et ce qu'Entrée doit écrire.
  */
-import { fitToWidth, textUnits, visibleWidth } from "../../runtime/textWidth";
+import {
+  fitToWidth,
+  visibleWidth,
+  withoutLastGrapheme,
+} from "../../runtime/textWidth";
 import type { IDevBand } from "./devBand";
 import type { IRegion } from "./devLayout";
 import type { InputEvent } from "./inputDecoder";
@@ -170,14 +174,7 @@ export class HistorySearchBand implements IDevBand {
       return true;
     }
     if (key === "backspace") {
-      // Le dernier graphème, pas la dernière unité UTF-16 (un émoji, un accent).
-      let cut = 0;
-      let at = 0;
-      for (const unit of textUnits(this.#term)) {
-        cut = at;
-        at += unit.text.length;
-      }
-      this.#term = this.#term.slice(0, cut);
+      this.#term = withoutLastGrapheme(this.#term);
       return true;
     }
     if (key === "space") {

@@ -2863,7 +2863,7 @@ class Kernel extends Service implements IKernel {
       const int: number = Events[this.command.kernelEvent];
       const res = !!(this.progress & int);
       this.log(
-        `Ckeck Command event : ${String(this.getEventName(int))}   Progress:  ${String(index)}  :  Complete : ${res}`,
+        `Check Command event : ${String(this.getEventName(int))}   Progress:  ${String(index)}  :  Complete : ${res}`,
         "DEBUG",
         `COMMAND ${this.command.name}`,
       );

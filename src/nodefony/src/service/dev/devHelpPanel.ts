@@ -13,7 +13,9 @@ import type { IGesture } from "./devBand";
 import type { IPanelPage, IPanelSpec, PanelRow } from "./devPanel";
 import {
   CLI_PROMPT_COMMAND,
+  FILTER_PROMPT_LINE,
   PROMPT_COMMAND_PREFIX,
+  PROMPT_FILTER_PREFIX,
   PROMPT_SHELL_PREFIX,
   SHELL_PROMPT_LINE,
   SUPERVISOR_VERBS,
@@ -58,6 +60,11 @@ export function buildHelpPanel(input: {
   });
   prompt.push({
     kind: "entry",
+    key: FILTER_PROMPT_LINE.usage,
+    value: FILTER_PROMPT_LINE.does,
+  });
+  prompt.push({
+    kind: "entry",
     key: TERM_PROMPT_COMMAND.usage,
     value: TERM_PROMPT_COMMAND.does,
   });
@@ -67,7 +74,7 @@ export function buildHelpPanel(input: {
   });
   prompt.push({
     kind: "text",
-    text: `Une commande commence par « ${PROMPT_COMMAND_PREFIX} », une ligne du shell par « ${PROMPT_SHELL_PREFIX} » ; une saisie sans l'un ni l'autre n'en est pas une.`,
+    text: `Une commande commence par « ${PROMPT_COMMAND_PREFIX} », une ligne du shell par « ${PROMPT_SHELL_PREFIX} », un filtre du journal par « ${PROMPT_FILTER_PREFIX} » ; une saisie sans aucun des trois n'en est pas une.`,
   });
   prompt.push({ kind: "heading", text: "Gestes" });
   for (const gesture of input.gestures) {
