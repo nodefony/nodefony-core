@@ -301,13 +301,13 @@ export interface IRepository<T = unknown> {
 
   /**
    * Met à jour **toutes** les entités correspondant au critère et retourne le
-   * **nombre** de lignes modifiées (parité de signature avec
-   * {@link IRepository.delete}).
+   * **nombre** de lignes VISÉES par le critère — une ligne dont la valeur ne
+   * change pas compte (parité de signature avec {@link IRepository.delete}).
    *
    * @param criteria - filtre de sélection. Un champ inconnu lève
    *   `UnknownCriteriaField`.
    * @param data - champs à modifier.
-   * @returns le nombre d'entités mises à jour.
+   * @returns le nombre d'entités visées par le critère.
    */
   updateMany(criteria: Criteria<T>, data: Partial<T>): Promise<number>;
 

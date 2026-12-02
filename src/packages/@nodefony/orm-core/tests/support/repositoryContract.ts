@@ -506,6 +506,14 @@ export function runRepositoryContract(
     await seed();
     assert.equal(await repo.updateMany({ age: 25 }, { score: 5 }), 2);
     assert.equal(await repo.updateMany({ age: 999 }, { score: 5 }), 0);
+    // Lignes VISÉES, pas lignes dont la valeur a changé : les trois moteurs SQL
+    // comptent ainsi ; un compte « modifiées » rend 0 à un prolongement de bail
+    // qui retombe sur la même valeur, et l'appelant conclut qu'il n'a plus rien.
+    assert.equal(
+      await repo.updateMany({ age: 25 }, { score: 5 }),
+      2,
+      "une valeur inchangée compte comme visée",
+    );
   });
 
   it("increment : delta côté SQL, ligne rendue, null si introuvable", async () => {
