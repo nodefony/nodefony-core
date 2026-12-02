@@ -96,7 +96,7 @@ Un contrat commun, plusieurs implémentations : écris contre le contrat, choisi
 | --- | --- | --- |
 | `@nodefony/orm-core` | jamais directement — c'est le contrat, tiré par l'adaptateur que tu choisis | — |
 | `@nodefony/drizzle` | **le défaut** : SQL (PostgreSQL, MySQL/MariaDB, SQLite), `nodefony create entity` cible lui | tes données sont des documents sans schéma stable |
-| `@nodefony/mongoose` | MongoDB, données orientées document — il tient les huit stores du framework, comme `drizzle` | tu as besoin de clés étrangères ou de migrations versionnées : seul le SQL les tient |
+| `@nodefony/mongoose` | MongoDB, données orientées document — il tient les neuf stores du framework, comme `drizzle` | tu as besoin de clés étrangères ou de migrations versionnées : seul le SQL les tient |
 | `@nodefony/redis` | cache, sessions partagées entre pods, backplane du temps réel en cluster | un seul processus : les sessions en mémoire et le backplane local suffisent |
 
 **L'arbitrage qui revient le plus souvent** : `drizzle` ou `mongoose` ? Le générateur d'entités
@@ -108,7 +108,7 @@ SQL.
 
 **La couverture d'un adaptateur est ADAPTÉE à sa nature.** Chaque adaptateur déclare les
 _stores_ qu'il sait tenir (`nodefony.stores` de son `package.json`) : `drizzle` et `mongoose` les
-huit, `redis` quatre (`session`, `tokens`, `passkeys`, `idempotency`) — un cache ne garde pas un
+neuf, `redis` quatre (`session`, `tokens`, `passkeys`, `idempotency`) — un cache ne garde pas un
 journal d'audit ni des comptes. Conséquence pratique : `redis` complète une base, il ne la remplace
 pas, et `nodefony inspect stores` dit où chaque donnée atterrit RÉELLEMENT dans ton application.
 
@@ -129,6 +129,15 @@ deux hubs temps réel qui ne se parlent pas.
 `@nodefony/studio` tire `@nodefony/frontend` : le déclarer suffit à avoir les deux.
 
 `@nodefony/devkit` se déclare `policy: "dev"` : hors développement, il n'est même pas importé.
+
+## Joindre un utilisateur
+
+| Paquet                   | Prends-le quand…                                                                                                                                                        | Ne le prends pas si…                                                                                      |
+| ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| `@nodefony/notification` | l'application prévient ses utilisateurs (courriel, SMS, poussée…) : envoi direct ou notification routée sur plusieurs canaux, réessais, rangement en base avant l'envoi | le message n'a pas à survivre à un redémarrage ni à être réessayé : un appel direct au fournisseur suffit |
+
+Avec une base (`drizzle` ou `mongoose`), un message en attente est rangé AVANT l'envoi et repris
+après un redémarrage ; sans base, il attend en mémoire, et toute perte est comptée.
 
 ## Intelligence artificielle
 
@@ -170,7 +179,9 @@ dossier.
   { "icon": "📘", "title": "@nodefony/documentation", "href": "../../packages/@nodefony/documentation/docs/index.md",
     "desc": "Le portail qui rend ces pages, et son data plane.", "meta": "méta" },
   { "icon": "🧰", "title": "@nodefony/devkit", "href": "../../packages/@nodefony/devkit/docs/index.md",
-    "desc": "Carte de visite de l'application, portes de découverte pour un agent.", "meta": "développement" }
+    "desc": "Carte de visite de l'application, portes de découverte pour un agent.", "meta": "développement" },
+  { "icon": "📨", "title": "@nodefony/notification", "href": "../../packages/@nodefony/notification/docs/index.md",
+    "desc": "Joindre un utilisateur : envoi direct ou routé, rangé en base avant l'envoi.", "meta": "messages" }
 ]
 ```
 

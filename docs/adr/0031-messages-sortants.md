@@ -82,10 +82,27 @@ mémoire, et toute perte est comptée et écrite dans les journaux — la garant
 
 - Motif : la perte silencieuse est le premier reproche fait à Symfony (#35521), Rails (#57213) et
   AdonisJS (file en mémoire par défaut, perdue à l'arrêt).
-- À trancher au ticket du code : ranger le message dans la **même transaction** que l'écriture qui
-  le déclenche (l'utilisateur créé), pour qu'une annulation n'envoie rien — la course que Laravel
-  (`afterCommit`) et Rails 7.2 ont dû corriger après coup ; la forme stockée, lisible par la
-  version suivante (S-notif-14).
+- Tranché au ticket du code (#84, décisions de l'auteur D1 à D4) :
+  - **D1 — même transaction.** `send(…, { transaction })` range le message dans la transaction
+    de l'écriture qui le déclenche, et ne le remet à la file qu'après validation
+    (`ITransaction.afterCommit`, porté par Drizzle et Mongoose) ; une annulation n'envoie rien —
+    la course que Laravel (`afterCommit`) et Rails 7.2 ont dû corriger après coup. Une transaction
+    qui ne porte pas `afterCommit` est refusée nommément, sans base comme avec.
+  - **D2 — forme stockée (S-notif-14).** Colonnes fixes (identifiant, file, essai, échéance,
+    bail) et un corps JSON `{ channel, message }` qui porte `formatVersion`. Une ligne d'une
+    version inconnue, ou d'un canal absent de l'instance, n'est jamais jetée : elle reste en base,
+    et une ligne de journal la nomme par son identifiant.
+  - **D3 — un rangement générique, au cœur.** La boîte d'envoi (`IDeliveryOutbox`, table
+    `delivery_outbox`, colonne `queue`) appartient au cœur, pas au module : implémentation
+    mémoire de référence, une implémentation sur le dépôt d'orm-core pour Drizzle (SQLite,
+    PostgreSQL, MariaDB/MySQL) et Mongoose, et un banc de contrat partagé par les cinq moteurs.
+    La file d'envoi garde l'identifiant choisi par le producteur (N4).
+  - **D4 — plusieurs exemplaires.** Chaque instance tient ses messages sous un bail
+    (`claimedBy`, `leaseUntil`) qu'elle prolonge à chaque balayage (une minute par défaut) ;
+    une instance morte cesse de prolonger, et une autre reprend ses messages par compare-and-set
+    à l'expiration. L'arrêt rend les baux ; un message que la file pleine ne peut prendre rend le
+    sien (`releaseOne`) et attend en base le balayage suivant. Le bail vaut au moins deux
+    balayages : plus court, une instance vivante se ferait reprendre ses messages.
 
 ### N4. Un identifiant stable par message
 
@@ -249,8 +266,7 @@ et un fournisseur par API de courriel s'en passe.
   message dans l'application et messagerie d'équipe (N9) ; le contrat SMS et poussée mobile et
   leurs faux canaux (N9) ; le premier fournisseur SMS (N10) ; Mailpit dans l'intégration continue
   (N11) ; la documentation.
-- **Ce qui reste à trancher au ticket du code** : la même transaction que l'écriture qui déclenche
-  (N3), la forme stockée (S-notif-14), le lieu de la file commune (N6), le débit par fournisseur et
+- **Ce qui reste à trancher au ticket du code** : le débit par fournisseur et
   par destinataire (S-notif-7, S-notif-17), la tâche planifiée à plusieurs exemplaires (S-notif-12).
 
 ## Références

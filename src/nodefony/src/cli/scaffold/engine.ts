@@ -3746,18 +3746,53 @@ function inheritRepositoryMetadata(
   if (root.author !== undefined) manifest["author"] = root.author;
   if (root.engines !== undefined) manifest["engines"] = root.engines;
   if (typeof root.repository === "object" && root.repository !== null) {
-    manifest["repository"] = { ...root.repository, directory };
+    const repository: Record<string, unknown> = {
+      ...root.repository,
+      directory,
+    };
+    const url = repository["url"];
+    if (typeof url === "string") repository["url"] = publishableGitUrl(url);
+    manifest["repository"] = repository;
   }
   if (root.homepage !== undefined) manifest["homepage"] = root.homepage;
   if (root.bugs !== undefined) manifest["bugs"] = root.bugs;
   manifest["publishConfig"] = { access: "public" };
   writePackageManifest(rendered, writer);
-  const license = path.join(projectRoot, "LICENSE");
-  if (writer.exists(license)) {
-    const target = path.join(dest, "LICENSE");
+  for (const name of LICENSE_FILE_NAMES) {
+    const license = path.join(projectRoot, name);
+    if (!writer.exists(license)) continue;
+    const target = path.join(dest, name);
     writer.write(target, writer.read(license));
     written.push(target);
+    break;
   }
+}
+
+/**
+ * Noms sous lesquels npm emporte d'office un texte de licence posé à la racine
+ * d'un paquet. La liste est celle du registre : un fichier nommé autrement ne
+ * voyage que s'il figure dans `files`. La garde de publication porte la même
+ * (`scripts/release/release-core.mjs#FICHIERS_LICENCE`) ; un test compare les deux.
+ */
+export const LICENSE_FILE_NAMES: readonly string[] = [
+  "LICENSE",
+  "LICENSE.txt",
+  "LICENSE.md",
+  "LICENCE",
+  "LICENCE.txt",
+  "LICENCE.md",
+];
+
+/**
+ * Rend publiable l'URL de dépôt héritée de la racine : `git://` n'est plus servi
+ * par GitHub depuis 2022, le lien « Repository » de npmjs.com n'atteindrait
+ * rien, et la garde de publication le refuse. Toute autre URL passe telle quelle.
+ *
+ * @param url - URL du dépôt lue dans le manifeste racine.
+ * @returns l'URL en `git+https://` si elle était en `git://`.
+ */
+export function publishableGitUrl(url: string): string {
+  return url.startsWith("git://") ? `git+https://${url.slice(6)}` : url;
 }
 
 /**

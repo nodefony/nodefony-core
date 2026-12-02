@@ -1,4 +1,11 @@
-import { entityRegistry, ormRegistry } from "@nodefony/orm-core";
+import {
+  DELIVERY_OUTBOX_ENTITY,
+  entityRegistry,
+  ormRegistry,
+  RepositoryDeliveryOutbox,
+} from "@nodefony/orm-core";
+import type { IDeliveryOutboxRow } from "@nodefony/orm-core";
+import { getDeliveryOutboxFactory, registerDeliveryOutbox } from "nodefony";
 import {
   registerTokenStore,
   getTokenStoreFactory,
@@ -55,6 +62,7 @@ import { DrizzleWebAuthnCredentialStore } from "./src/DrizzleWebAuthnCredentialS
 import { DrizzleTotpSecretStore } from "./src/DrizzleTotpSecretStore";
 import { DrizzleWebhookStore } from "./src/DrizzleWebhookStore";
 import { DrizzleIdempotencyStore } from "./src/DrizzleIdempotencyStore";
+import { registerDeliveryOutboxEntity } from "./entity/deliveryOutboxEntity";
 
 /**
  * AUTO-ENREGISTREMENT des backends framework portés par Drizzle — « charger le
@@ -93,6 +101,7 @@ const TOTP_PORTED: readonly SqlDialect[] = ALL_DIALECTS;
 const USER_PORTED: readonly SqlDialect[] = ALL_DIALECTS;
 const AUDIT_PORTED: readonly SqlDialect[] = ALL_DIALECTS;
 const WEBHOOK_PORTED: readonly SqlDialect[] = ALL_DIALECTS;
+const DELIVERY_OUTBOX_PORTED: readonly SqlDialect[] = ALL_DIALECTS;
 
 /** Bilan de l'auto-enregistrement (loggé par le module — jamais silencieux). */
 export interface IFrameworkStoresReport {
@@ -358,6 +367,31 @@ export function registerDrizzleFrameworkStores(
           resolveConnectedOrm(`webhooks.store "drizzle"`, dialect),
         ),
       );
+    },
+  );
+
+  // ── Boîte d'envoi durable (ADR-0031 N3) — registre du cœur `nodefony` ───────
+  // Le store est écrit une fois sur IRepository (orm-core) ; seule l'entité est
+  // propre à Drizzle. Fabrique paresseuse : le consommateur (notifications,
+  // webhooks) la résout quand il en a besoin, après la connexion.
+  wire(
+    DELIVERY_OUTBOX_ENTITY,
+    DELIVERY_OUTBOX_PORTED,
+    () => registerDeliveryOutboxEntity(FRAMEWORK_CONNECTOR, dialect),
+    () => {
+      if (getDeliveryOutboxFactory("drizzle")) {
+        return;
+      }
+      registerDeliveryOutbox("drizzle", () => {
+        const orm = resolveConnectedOrm(`delivery outbox "drizzle"`, dialect);
+        return new RepositoryDeliveryOutbox(
+          orm.getRepository<IDeliveryOutboxRow>(DELIVERY_OUTBOX_ENTITY),
+          {
+            connector: orm.name,
+            ...(orm.location === undefined ? {} : { location: orm.location }),
+          },
+        );
+      });
     },
   );
 

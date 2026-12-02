@@ -12,7 +12,8 @@
       "totp",
       "audit",
       "webhooks",
-      "idempotency"
+      "idempotency",
+      "notification"
     ],
     "configSchema": "./dist/nodefony/config/configSchema.js",
     "stability": "experimental"

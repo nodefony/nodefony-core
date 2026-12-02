@@ -669,12 +669,18 @@ export class MongooseOrm extends Orm {
       throw new Error(`MongooseOrm "${this.name}": not connected.`);
     }
     const session = await connection.startSession();
+    // Le passage EN COURS : `withTransaction` peut rejouer la closure, et seuls
+    // les rappels `afterCommit` du passage validé doivent partir.
+    const attempt: { tx: MongooseTransaction | null } = { tx: null };
     try {
       // Managée : commit si la closure résout, abort si elle rejette (+ retries).
       // `withTransaction` rend la valeur du DERNIER passage réussi de la closure.
-      return await session.withTransaction(() =>
-        work(new MongooseTransaction(session)),
-      );
+      const result = await session.withTransaction(() => {
+        attempt.tx = new MongooseTransaction(session);
+        return work(attempt.tx);
+      });
+      attempt.tx?.settleCommitted();
+      return result;
     } finally {
       await session.endSession();
     }

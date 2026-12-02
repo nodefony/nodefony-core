@@ -12,6 +12,7 @@ import { registerAuditEntities } from "../../nodefony/entity/auditEventEntity";
 import { registerTotpSecretEntity } from "../../nodefony/entity/totpSecretEntity";
 import { registerWebAuthnCredentialEntity } from "../../nodefony/entity/webAuthnCredentialEntity";
 import { registerWebhookEndpointEntity } from "../../nodefony/entity/webhookEndpointEntity";
+import { registerDeliveryOutboxEntity } from "../../nodefony/entity/deliveryOutboxEntity";
 
 /**
  * BANC DE PARITÉ **migrations ↔ DDL dérivé** — la seule preuve que développement
@@ -55,7 +56,8 @@ const MODULE_ROOT = path.resolve(
 const FORMAT_MARKER = "-- nodefony:migration format=1";
 
 /**
- * Les dix tables du schéma du framework, dans l'ordre alphabétique.
+ * Les tables du schéma du framework, dans l'ordre alphabétique — SEULE source du
+ * compte que les bancs de parité affirment.
  *
  * Écrite ici plutôt que déduite : sur MySQL, la base est PARTAGÉE avec les autres
  * suites (l'utilisateur applicatif ne peut pas en créer une), donc le banc doit
@@ -68,6 +70,7 @@ const FORMAT_MARKER = "-- nodefony:migration format=1";
 export const FRAMEWORK_TABLES = [
   "access_token",
   "audit_event",
+  "delivery_outbox",
   "denied_jti",
   "idempotency_key",
   "session",
@@ -102,34 +105,58 @@ export interface IObservedSchema {
 export type QueryFn = (sql: string) => Record<string, unknown>[];
 
 /**
- * Lit les instructions d'un fichier de migration, marqueur de format vérifié.
+ * Lit les instructions de TOUTES les migrations publiées du framework, dans
+ * l'ordre du journal, marqueur de format vérifié pour chaque fichier.
+ *
+ * Toutes, pas la seule initiale : une table ajoutée par une migration suivante
+ * échapperait sinon à la parité avec le DDL dérivé — c'est précisément ce
+ * qu'une base de production reçoit.
  *
  * Le marqueur n'est pas décoratif : c'est la porte de sortie prévue pour changer
  * d'outil un jour. Un format inconnu doit être un REFUS, jamais une lecture « au
  * mieux » qui appliquerait des instructions mal découpées.
  *
- * @param dialect - dialecte dont on lit la migration initiale.
- * @returns les instructions, dans l'ordre du fichier.
- * @throws AssertionError si le marqueur manque.
+ * @param dialect - dialecte dont on lit les migrations.
+ * @returns les instructions, fichier après fichier, dans l'ordre du journal.
+ * @throws AssertionError si un marqueur manque ou si le journal est vide.
  */
-export function readInitialMigration(dialect: SqlDialect): string[] {
-  const file = path.join(
-    MODULE_ROOT,
-    "migrations",
-    dialect,
-    "0000_framework_init.sql",
+export function readFrameworkMigrations(dialect: SqlDialect): string[] {
+  const dir = path.join(MODULE_ROOT, "migrations", dialect);
+  const journal: unknown = JSON.parse(
+    fs.readFileSync(path.join(dir, "meta", "_journal.json"), "utf8"),
   );
-  const body = fs.readFileSync(file, "utf8");
+  const entries =
+    typeof journal === "object" && journal !== null && "entries" in journal
+      ? journal.entries
+      : null;
   assert.ok(
-    body.startsWith(FORMAT_MARKER),
-    `${dialect}/0000_framework_init.sql ne porte pas « ${FORMAT_MARKER} » : ` +
-      `un applicateur ne doit PAS deviner le format d'un fichier qu'il exécute.`,
+    Array.isArray(entries) && entries.length > 0,
+    `${dialect}/meta/_journal.json ne liste aucune migration`,
   );
-  return body
-    .slice(FORMAT_MARKER.length)
-    .split("--> statement-breakpoint")
-    .map((chunk) => chunk.trim())
-    .filter((chunk) => chunk.length > 0);
+  const statements: string[] = [];
+  for (const entry of entries) {
+    const tag: unknown =
+      typeof entry === "object" && entry !== null && "tag" in entry
+        ? entry.tag
+        : null;
+    assert.ok(
+      typeof tag === "string",
+      `entrée de journal sans tag (${dialect})`,
+    );
+    const body = fs.readFileSync(path.join(dir, `${tag}.sql`), "utf8");
+    assert.ok(
+      body.startsWith(FORMAT_MARKER),
+      `${dialect}/${tag}.sql ne porte pas « ${FORMAT_MARKER} » : ` +
+        `un applicateur ne doit PAS deviner le format d'un fichier qu'il exécute.`,
+    );
+    for (const chunk of body
+      .slice(FORMAT_MARKER.length)
+      .split("--> statement-breakpoint")) {
+      const statement = chunk.trim();
+      if (statement.length > 0) statements.push(statement);
+    }
+  }
+  return statements;
 }
 
 /** Normalise un type natif : la casse seule ne fait pas une différence. */
@@ -244,7 +271,7 @@ export function assertSchemasMatch(
   }
 }
 
-/** Les huit enregistreurs d'entités du framework, dans l'ordre du schéma. */
+/** Les enregistreurs d'entités du framework, dans l'ordre du schéma. */
 const REGISTRARS = [
   registerSessionEntity,
   registerTokenEntities,
@@ -253,10 +280,11 @@ const REGISTRARS = [
   registerTotpSecretEntity,
   registerWebAuthnCredentialEntity,
   registerWebhookEndpointEntity,
+  registerDeliveryOutboxEntity,
 ] as const;
 
 /**
- * Monte une base par le DDL dérivé : les dix entités du framework, puis
+ * Monte une base par le DDL dérivé : toutes les entités du framework, puis
  * `connect()` — exactement ce que fait une application en développement.
  *
  * @param connector - clé d'ORM, propre au test (le registre est global).

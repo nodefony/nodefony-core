@@ -147,6 +147,8 @@ export const BRICK_PURPOSE: Record<string, string> = {
     "Abonnements webhooks sortants : endpoints cibles et secrets de signature.",
   idempotency:
     "Clés d'idempotence : déduplique les requêtes rejouées (anti double-effet).",
+  notification:
+    "Boîte d'envoi des notifications : message rangé avant l'envoi, repris après un redémarrage.",
 };
 
 /** Libellés lisibles par brique (terme explicite FR + tech en second). */
@@ -159,6 +161,7 @@ export const BRICK_LABEL: Record<string, string> = {
   audit: "Audit",
   webhooks: "Webhooks",
   idempotency: "Idempotence",
+  notification: "Notifications",
 };
 
 export const PROVENANCE_LABEL: Record<StoreProvenance, string> = {
@@ -257,6 +260,7 @@ const BRICK_ORDER = [
   "audit",
   "webhooks",
   "idempotency",
+  "notification",
 ];
 
 /** Trie les briques dans l'ordre canonique (stable pour le reste). */

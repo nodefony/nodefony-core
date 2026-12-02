@@ -1,0 +1,123 @@
+import { z } from "zod";
+
+/**
+ * @nodefony/notification — CONFIGURATION DU MODULE (schéma Zod = source unique).
+ *
+ * ⭐ TL;DR : CE SCHÉMA EST LA CONFIG. Chaque `.default(...)` est la valeur d'usine ;
+ * changer un défaut du module = ÉDITER ICI (et nulle part ailleurs). L'app, elle,
+ * ne surcharge que ses écarts, via `use("@nodefony/notification", { … })`.
+ *
+ * RÈGLE D'OR (ADR-0006) : ce fichier porte le schéma commenté (type + validation +
+ * défaut + doc) ET matérialise les défauts par `parse({})`. Le builder
+ * (`defineNotificationConfig`) importe le schéma d'ici et ne retape aucune valeur —
+ * un défaut écrit à deux endroits finit toujours par diverger.
+ *
+ * SURCHARGE (précédence croissante) :
+ *   • défauts du schéma (ce fichier) ;
+ *   • app : `use("@nodefony/notification", { … })` dans `nodefony.config.ts` ;
+ *   • déploiement : un NOM COURT, si le champ en déclare un — `.meta({ env: "NF_NOTIFICATION_HOTE" })`
+ *     sur le champ suffit : le Kernel l'applique, `nodefony env` et `.env.example`
+ *     le montrent. C'est le contrat de PRODUCTION (nom stable, documenté) ;
+ *   • banc, dépannage : `NF__NOTIFICATION__<CHEMIN>=valeur` (override générique, `__` = niveau).
+ *
+ * Le schéma reste **PUR** : aucune lecture de `process.env`, aucun accès au kernel
+ * (il est évalué à l'import — le kernel n'existe pas encore).
+ *
+ * Champ sensible (clé, mot de passe) → `.meta({ secret: true })` EN DERNIER de la
+ * chaîne : chaque méthode zod clone, une `.default()` posée après `.meta()` perdrait
+ * la métadonnée. Ces flags ressortent dans le JSON Schema lu par Studio.
+ */
+/**
+ * ⚠️ `strictObject`, et non `object` : une clé INCONNUE doit être REFUSÉE, pas
+ * retirée en silence. C'est le défaut par défaut de Zod, et il coûte cher —
+ * `use("@nodefony/notification", { gretting: "…" })` produisait une application qui
+ * démarre en IGNORANT ce que l'utilisateur a écrit, sans un mot. Le typage du
+ * registre `NodefonyModuleConfig` attrape la faute de frappe à la COMPILATION ;
+ * ceci l'attrape au DÉMARRAGE, pour tout ce qui contourne le compilateur — une
+ * config chargée d'un fichier, un `as never`, un override d'environnement.
+ */
+export const notificationConfigSchema = z
+  .strictObject({
+    /** Interrupteur du module — l'app peut le charger sans l'activer. */
+    enabled: z
+      .boolean()
+      .default(true)
+      .describe("Active l'envoi des notifications"),
+
+    /**
+     * Où attend un message avant de partir (ADR-0031 N3). `auto` suit la base
+     * déclarée par l'application (`drizzle`, `mongoose`) et retombe en mémoire
+     * sans base ; `memory` force l'attente en mémoire, perdue à l'arrêt.
+     */
+    store: z
+      .string()
+      .min(1)
+      .default("auto")
+      .describe(
+        "Rangement des messages en attente : auto, memory, drizzle ou mongoose",
+      )
+      .meta({ env: "NF_NOTIFICATION_STORE" }),
+
+    /** Messages en attente au plus, réessais compris — au-delà, perte comptée (sans base) ou attente en base. */
+    maxQueue: z
+      .number()
+      .int()
+      .min(1)
+      .default(1000)
+      .describe("Messages en attente en mémoire au plus, réessais compris"),
+
+    /** Envois en vol au plus, tous canaux confondus. */
+    maxConcurrent: z
+      .number()
+      .int()
+      .min(1)
+      .default(4)
+      .describe("Envois simultanés au plus"),
+
+    /** Réessais au plus après le premier essai (délai croissant, plafonné à 5 min). */
+    maxRetries: z
+      .number()
+      .int()
+      .min(0)
+      .default(5)
+      .describe("Réessais au plus après le premier essai"),
+
+    /**
+     * Durée du bail d'une instance sur les messages qu'elle tient en base :
+     * passé ce délai sans prolongation (instance morte), une autre les reprend.
+     */
+    leaseMs: z
+      .number()
+      .int()
+      .min(1000)
+      .default(300_000)
+      .describe("Durée du bail d'une instance sur ses messages rangés (ms)"),
+
+    /**
+     * Période du balayage : prolonge nos baux, reprend ceux d'une instance
+     * morte. Une requête indexée par balayage.
+     */
+    sweepIntervalMs: z
+      .number()
+      .int()
+      .min(1000)
+      .default(60_000)
+      .describe("Période du balayage des messages rangés (ms)"),
+  })
+  // Un bail plus court que deux balayages expirerait entre deux prolongations :
+  // une instance VIVANTE se ferait reprendre ses messages, envoyés deux fois.
+  .refine((c) => c.leaseMs >= 2 * c.sweepIntervalMs, {
+    message: "leaseMs doit valoir au moins deux sweepIntervalMs",
+    path: ["leaseMs"],
+  });
+
+/** Config telle que l'APP l'écrit dans `use()` — tous les champs optionnels. */
+export type INotificationConfigInput = z.input<typeof notificationConfigSchema>;
+
+/** Config telle que le CODE la lit — défauts appliqués, rien d'optionnel. */
+export type INotificationConfig = z.output<typeof notificationConfigSchema>;
+
+/** Défauts matérialisés (passés au `super()` du Module). */
+const defaults: INotificationConfig = notificationConfigSchema.parse({});
+
+export default defaults;

@@ -58,6 +58,10 @@ export {
 // ─── Options de lecture — garde portable partagée par tous les adapters ───────
 export { assertOrderOption } from "./nodefony/src/readOptions";
 
+// ─── Rappels « après validation » — règle unique, appelée par chaque adapter ─
+export { runAfterCommit } from "./nodefony/src/afterCommit";
+export type { AfterCommitCallback } from "./nodefony/src/afterCommit";
+
 // ─── Runtime (P5.2) — registres singletons + classes de base ────────────────
 export { OrmRegistry, ormRegistry } from "./nodefony/src/OrmRegistry";
 export { EntityRegistry, entityRegistry } from "./nodefony/src/EntityRegistry";
@@ -183,3 +187,10 @@ export type {
   RepositoryMetadata,
   DecoratedClass,
 } from "./nodefony/src/decorators/index";
+// Boîte d'envoi durable (ADR-0031 N3) écrite une fois sur IRepository : Drizzle
+// et Mongoose ne fournissent que leur entité `delivery_outbox`.
+export {
+  RepositoryDeliveryOutbox,
+  DELIVERY_OUTBOX_ENTITY,
+} from "./nodefony/src/RepositoryDeliveryOutbox";
+export type { IDeliveryOutboxRow } from "./nodefony/src/RepositoryDeliveryOutbox";

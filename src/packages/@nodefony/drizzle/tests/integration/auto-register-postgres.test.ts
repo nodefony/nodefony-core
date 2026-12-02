@@ -11,6 +11,7 @@ import {
 import type { ISecurityConfig } from "@nodefony/security";
 import { listIdempotencyStores } from "@nodefony/framework";
 import type { Container } from "nodefony";
+import { listDeliveryOutboxes } from "nodefony";
 import {
   registerDrizzleFrameworkStores,
   FRAMEWORK_CONNECTOR,
@@ -26,7 +27,7 @@ import {
  *
  * Contrat de portage : session (S1), User + access_token + webauthn_credential
  * + totp_secret (S2), audit_event + webhook_endpoint (S3), idempotency_key
- * (Slice 0) — les 8 briques framework portées sqlite+postgres.
+ * (Slice 0) — les 9 briques framework portées sqlite+postgres.
  */
 
 const nullContainer = { get: () => null } as unknown as Container;
@@ -35,7 +36,7 @@ const minimalConfig = {
 } as unknown as ISecurityConfig;
 
 describe("registerDrizzleFrameworkStores — auto-register postgres (S2)", () => {
-  it("report : les 8 briques framework registered, plus AUCUNE unported", () => {
+  it("report : les 9 briques framework registered, plus AUCUNE unported", () => {
     const report = registerDrizzleFrameworkStores("postgres");
     assert.deepStrictEqual(report.registered, [
       "session",
@@ -45,19 +46,21 @@ describe("registerDrizzleFrameworkStores — auto-register postgres (S2)", () =>
       "webauthn_credential",
       "totp_secret",
       "webhook_endpoint",
+      "delivery_outbox",
       "idempotency_key",
     ]);
     assert.strictEqual(report.appOwned.length, 0);
     assert.deepStrictEqual([...report.unported], []);
   });
 
-  it("les registres reflètent le RÉEL : fabriques présentes pour les 8 briques portées", () => {
+  it("les registres reflètent le RÉEL : fabriques présentes pour les 9 briques portées", () => {
     assert.ok(listTokenStores().includes("drizzle"));
     assert.ok(listWebAuthnStores().includes("drizzle"));
     assert.ok(listTotpStores().includes("drizzle"));
     assert.ok(listIdempotencyStores().includes("drizzle"));
     assert.ok(listAuditStores().includes("drizzle"));
     assert.ok(listWebhookStores().includes("drizzle"));
+    assert.ok(listDeliveryOutboxes().includes("drizzle"));
   });
 
   it("fail-loud : la fabrique déclarée pour postgres REFUSE un ORM connecté d'un autre dialecte", async () => {
@@ -77,6 +80,7 @@ describe("registerDrizzleFrameworkStores — auto-register postgres (S2)", () =>
       "webauthn_credential",
       "totp_secret",
       "webhook_endpoint",
+      "delivery_outbox",
       "idempotency_key",
     ]) {
       entityRegistry.unregister(name, FRAMEWORK_CONNECTOR);

@@ -839,5 +839,5 @@ NF_MYSQL_URL=mysql://nodefony:nodefony-dev@127.0.0.1:3306/nodefony npm test
 - [Configuration du module](index.md#-configuration) — la clé `ddl` et le bloc `migrations`
 - [Dialectes](index.md#dialectes--une-base-par-déploiement-un-seul-code) — porter ses entités sur
   PostgreSQL et MySQL
-- [Les huit stores du framework](index.md#les-huit-stores-du-framework--la-persistance-clé-en-main) —
+- [Les neuf stores du framework](index.md#les-neuf-stores-du-framework--la-persistance-clé-en-main) —
   ce que le paquet livre déjà, migrations comprises

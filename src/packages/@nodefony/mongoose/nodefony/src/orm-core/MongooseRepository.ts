@@ -541,7 +541,9 @@ export class MongooseRepository<T = unknown> implements IRepository<T> {
           data,
           this.#sessionOptions(),
         );
-        return writeCount(res.modifiedCount);
+        // Lignes VISÉES (`matchedCount`), comme les moteurs SQL : `modifiedCount`
+        // rend 0 quand la valeur écrite est déjà là (contrat `IRepository.updateMany`).
+        return writeCount(res.matchedCount);
       },
       (n) => n,
     );

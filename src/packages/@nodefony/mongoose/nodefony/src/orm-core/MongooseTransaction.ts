@@ -1,6 +1,6 @@
 import type { ClientSession } from "mongoose";
-import { SavepointNotSupportedError } from "@nodefony/orm-core";
-import type { ITransaction } from "@nodefony/orm-core";
+import { runAfterCommit, SavepointNotSupportedError } from "@nodefony/orm-core";
+import type { AfterCommitCallback, ITransaction } from "@nodefony/orm-core";
 
 /**
  * Adapte une `ClientSession` MongoDB au contrat portable {@link ITransaction}.
@@ -16,6 +16,8 @@ import type { ITransaction } from "@nodefony/orm-core";
 export class MongooseTransaction implements ITransaction {
   readonly #session: ClientSession;
   #done = false;
+  // Paresseux : la plupart des transactions n'inscrivent aucun rappel.
+  #afterCommit: AfterCommitCallback[] | null = null;
 
   /**
    * @param session - session MongoDB transactionnelle sous-jacente.
@@ -40,7 +42,10 @@ export class MongooseTransaction implements ITransaction {
       return;
     }
     this.#done = true;
+    const callbacks = this.#afterCommit;
+    this.#afterCommit = null;
     await this.#session.commitTransaction();
+    runAfterCommit(callbacks);
   }
 
   /** Annule la transaction (no-op si déjà terminée — idempotent). */
@@ -49,7 +54,45 @@ export class MongooseTransaction implements ITransaction {
       return;
     }
     this.#done = true;
+    this.#afterCommit = null;
     await this.#session.abortTransaction();
+  }
+
+  /**
+   * Inscrit un rappel exécuté après la validation ; jeté à l'annulation.
+   *
+   * En mode managé, `session.withTransaction` peut REJOUER la closure : chaque
+   * passage reçoit une transaction neuve, et seuls les rappels du passage
+   * validé s'exécutent (cf {@link MongooseTransaction.settleCommitted}).
+   *
+   * @param callback - travail à faire une fois la transaction validée.
+   * @throws si la transaction est déjà terminée.
+   */
+  afterCommit(callback: AfterCommitCallback): void {
+    if (this.#done) {
+      throw new Error(
+        "MongooseTransaction: afterCommit() called after the transaction ended.",
+      );
+    }
+    (this.#afterCommit ??= []).push(callback);
+  }
+
+  /**
+   * Constate la validation faite par `session.withTransaction` (mode managé)
+   * et exécute les rappels inscrits — no-op si la transaction était déjà
+   * terminée par un `commit()` manuel. INTERNE à `MongooseOrm.transaction`.
+   *
+   * @internal
+   * @throws la première erreur levée par un rappel, après que tous ont été appelés.
+   */
+  settleCommitted(): void {
+    if (this.#done) {
+      return;
+    }
+    this.#done = true;
+    const callbacks = this.#afterCommit;
+    this.#afterCommit = null;
+    runAfterCommit(callbacks);
   }
 
   /**

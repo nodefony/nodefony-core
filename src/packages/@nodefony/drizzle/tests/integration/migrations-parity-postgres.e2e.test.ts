@@ -2,8 +2,9 @@ import assert from "node:assert/strict";
 import {
   assertSchemasMatch,
   buildDerivedDatabase,
+  FRAMEWORK_TABLES,
   groupIndexes,
-  readInitialMigration,
+  readFrameworkMigrations,
   releaseDerivedDatabase,
   type IObservedSchema,
 } from "./migrations-parity";
@@ -121,7 +122,7 @@ describe.skipIf(!PG_URL)("Migrations ↔ DDL dérivé — parité (postgres)", (
 
     // Base A — la PRODUCTION : le fichier de migration, appliqué tel quel.
     await admin.query(`SET search_path TO ${MIGRATED}`);
-    for (const statement of readInitialMigration("postgres")) {
+    for (const statement of readFrameworkMigrations("postgres")) {
       await admin.query(statement);
     }
     await admin.query(`SET search_path TO public`);
@@ -147,7 +148,11 @@ describe.skipIf(!PG_URL)("Migrations ↔ DDL dérivé — parité (postgres)", (
   });
 
   it("les deux chemins construisent les MÊMES tables", () => {
-    assert.equal(derived.tables.length, 9, "neuf tables au schéma framework");
+    assert.equal(
+      derived.tables.length,
+      FRAMEWORK_TABLES.length,
+      "les tables du schéma framework",
+    );
     assert.deepEqual(migrated.tables, derived.tables);
   });
 

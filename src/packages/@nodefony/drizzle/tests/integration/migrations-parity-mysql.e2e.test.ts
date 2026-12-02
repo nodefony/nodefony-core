@@ -4,7 +4,7 @@ import {
   assertSchemasMatch,
   buildDerivedDatabase,
   groupIndexes,
-  readInitialMigration,
+  readFrameworkMigrations,
   releaseDerivedDatabase,
   type IObservedSchema,
 } from "./migrations-parity";
@@ -125,7 +125,7 @@ describe.skipIf(!MYSQL_URL)("Migrations ↔ DDL dérivé — parité (mysql)", (
     // Phase A — la PRODUCTION : le fichier de migration, appliqué tel quel sur
     // un vrai serveur. C'est aussi la seule preuve que ce SQL s'exécute.
     await dropFrameworkTables();
-    for (const statement of readInitialMigration("mysql")) {
+    for (const statement of readFrameworkMigrations("mysql")) {
       await admin!.query(statement);
     }
     migrated = await introspect();
@@ -153,7 +153,7 @@ describe.skipIf(!MYSQL_URL)("Migrations ↔ DDL dérivé — parité (mysql)", (
     assert.equal(
       derived.tables.length,
       FRAMEWORK_TABLES.length,
-      "le schéma du framework compte neuf tables",
+      "les tables du schéma framework",
     );
     assert.deepEqual(migrated.tables, derived.tables);
   });

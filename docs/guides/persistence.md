@@ -27,7 +27,7 @@ related: project_config_clarity_chantier_kit, project_resilience_no_silent_degra
 # Guide — Persistance & stores (infra déclarée)
 
 > Où Nodefony range ses données durables — utilisateurs, jetons, passkeys, audit, webhooks,
-> idempotence, sessions — **sans configurer huit briques une par une**. Vous déclarez votre
+> idempotence, sessions, notifications — **sans configurer neuf briques une par une**. Vous déclarez votre
 > **infrastructure** (une ou deux URL), le framework **dérive** où va chaque brique.
 
 📍 [Documentation](../index.md) › [Guides](README.md) › **Persistance & stores**

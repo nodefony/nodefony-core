@@ -6,7 +6,7 @@ import {
   LIKE_ESCAPE_CHAR,
   escapeLikeTerm,
 } from "@nodefony/orm-core";
-import type { IOrm, IRepository } from "@nodefony/orm-core";
+import type { IOrm, IRepository, ITransaction } from "@nodefony/orm-core";
 import { SavepointNotSupportedError } from "@nodefony/orm-core";
 
 /**
@@ -506,6 +506,14 @@ export function runRepositoryContract(
     await seed();
     assert.equal(await repo.updateMany({ age: 25 }, { score: 5 }), 2);
     assert.equal(await repo.updateMany({ age: 999 }, { score: 5 }), 0);
+    // Lignes VISÉES, pas lignes dont la valeur a changé : les trois moteurs SQL
+    // comptent ainsi ; un compte « modifiées » rend 0 à un prolongement de bail
+    // qui retombe sur la même valeur, et l'appelant conclut qu'il n'a plus rien.
+    assert.equal(
+      await repo.updateMany({ age: 25 }, { score: 5 }),
+      2,
+      "une valeur inchangée compte comme visée",
+    );
   });
 
   it("increment : delta côté SQL, ligne rendue, null si introuvable", async () => {
@@ -660,6 +668,66 @@ export function runRepositoryContract(
       /boom/,
     );
     assert.equal(await repo.count({}), 0);
+  });
+
+  it("transaction : afterCommit — les rappels partent APRÈS la validation, dans l'ordre, une seule fois", async () => {
+    await repo.delete({});
+    const seen: string[] = [];
+    await orm.transaction(async (tx) => {
+      assert.ok(tx.afterCommit, "l'adaptateur du dépôt porte afterCommit");
+      tx.afterCommit(() => seen.push("premier"));
+      await repo.withTransaction(tx).create({ name: "ac", age: 1, score: 1 });
+      tx.afterCommit(() => seen.push("second"));
+      seen.push("fin du travail");
+    });
+    assert.deepEqual(seen, ["fin du travail", "premier", "second"]);
+    assert.equal(await repo.count({}), 1);
+  });
+
+  it("transaction : afterCommit — une annulation n'exécute AUCUN rappel", async () => {
+    await repo.delete({});
+    let calls = 0;
+    await assert.rejects(
+      orm.transaction(async (tx) => {
+        tx.afterCommit?.(() => calls++);
+        await repo
+          .withTransaction(tx)
+          .create({ name: "ac-rb", age: 1, score: 1 });
+        throw new Error("annulée");
+      }),
+      /annulée/,
+    );
+    assert.equal(calls, 0);
+    assert.equal(await repo.count({}), 0);
+  });
+
+  it("transaction : afterCommit — un rappel qui lève n'empêche pas les suivants, et son erreur remonte données validées", async () => {
+    await repo.delete({});
+    let after = 0;
+    await assert.rejects(
+      orm.transaction(async (tx) => {
+        tx.afterCommit?.(() => {
+          throw new Error("rappel fautif");
+        });
+        tx.afterCommit?.(() => after++);
+        await repo
+          .withTransaction(tx)
+          .create({ name: "ac-err", age: 1, score: 1 });
+      }),
+      /rappel fautif/,
+    );
+    assert.equal(after, 1, "le rappel suivant a quand même tourné");
+    assert.equal(await repo.count({}), 1, "les données SONT validées");
+  });
+
+  it("transaction : afterCommit — inscrire sur une transaction terminée est refusé", async () => {
+    const ended: { tx: ITransaction | null } = { tx: null };
+    await orm.transaction(async (tx) => {
+      ended.tx = tx;
+    });
+    const tx = ended.tx;
+    assert.ok(tx?.afterCommit);
+    assert.throws(() => tx.afterCommit?.(() => undefined), /afterCommit/);
   });
 
   // Capacité DÉCLARÉE par le harnais. Un driver sans savepoints (MongoDB) ne
