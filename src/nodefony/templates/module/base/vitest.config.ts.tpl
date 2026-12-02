@@ -1,5 +1,7 @@
 import { defineConfig } from "vitest/config";
-
+<% if (it.repo) { %>import { transformCache } from "../<%= it.repo.fromParent %>/scripts/test/vitest/perf.ts";
+import { tmpGuard } from "../<%= it.repo.fromParent %>/scripts/test/vitest/tmp-guard.ts";
+<% } %>
 /**
  * Config Vitest du module — suite UNITAIRE, qui ne frappe jamais le réseau.
  *
@@ -18,7 +20,12 @@ import { defineConfig } from "vitest/config";
  */
 export default defineConfig({
   test: {
-    include: ["tests/**/*.test.ts"],
+<% if (it.repo) { %>    // Socle du dépôt du framework : dossier temporaire propre à la passe, contrôlé
+    // et supprimé au teardown (un test qui ne nettoie pas fait échouer la passe),
+    // et cache de transformation hors de la forge.
+    globalSetup: tmpGuard(),
+    ...transformCache,
+<% } %>    include: ["tests/**/*.test.ts"],
     exclude: ["**/node_modules/**", "**/dist/**", "tests/**/*.e2e.test.ts"],
   },
   oxc: {

@@ -8073,6 +8073,152 @@ describe("nodefony create — scaffold 3 fronts (spec + moteur + CLI)", () => {
           );
         });
       });
+
+      /**
+       * Motif (#1036) : `@nodefony/langchain`, né de `create module --dir
+       * src/modules` DANS le dépôt du framework, a pris quatre rouges de CI
+       * corrigés à la main — turbo le bâtissait avant le cœur (pairs seuls),
+       * et trois gates du dépôt refusaient sa config : rigueur `tsconfig`
+       * (`tsconfigStrictness`), cache de transformation (`vitestPerfPreset`),
+       * garde des dossiers temporaires (`vitest-tmp-guard`).
+       *
+       * Le dépôt se reconnaît au socle Vitest posé à sa racine — ce que le
+       * gabarit importe —, jamais à son nom : un autre monorepo et une
+       * application gardent le gabarit d'aujourd'hui.
+       */
+      describe("dépôt du FRAMEWORK : le module naît conforme à ses gates", () => {
+        /** Options exigées par `tsconfigStrictness` dans un tsconfig du dépôt. */
+        const REPO_STRICTNESS = {
+          noUncheckedIndexedAccess: true,
+          exactOptionalPropertyTypes: true,
+          isolatedModules: true,
+          noUncheckedSideEffectImports: true,
+          allowUnreachableCode: false,
+          allowUnusedLabels: false,
+        } as const;
+
+        /** Monorepo qui porte le socle Vitest du dépôt du framework. */
+        const frameworkRepo = (name: string): string => {
+          const dest = mono(name);
+          const socle = path.join(dest, "scripts", "test", "vitest");
+          mkdirSync(socle, { recursive: true });
+          writeFileSync(path.join(socle, "perf.ts"), "export {};\n");
+          writeFileSync(path.join(socle, "tmp-guard.ts"), "export {};\n");
+          return dest;
+        };
+
+        const compilerOptions = (dir: string, file = "tsconfig.json") =>
+          (
+            JSON.parse(readFileSync(path.join(dir, file), "utf8")) as {
+              compilerOptions: Record<string, unknown>;
+              include?: string[];
+            }
+          ).compilerOptions;
+
+        it("paquet PUBLIABLE : rigueur du dépôt, socle Vitest, tests typés depuis la racine", () => {
+          const dest = frameworkRepo("fw");
+          const r = mod(dest, { name: "blog", controller: "none" });
+          assert.equal(
+            r.dest,
+            path.join(dest, "src", "packages", "@acme", "blog"),
+          );
+          assert.deepInclude(compilerOptions(r.dest), REPO_STRICTNESS);
+          const vitest = readFileSync(
+            path.join(r.dest, "vitest.config.ts"),
+            "utf8",
+          );
+          assert.include(
+            vitest,
+            'import { transformCache } from "../../../../scripts/test/vitest/perf.ts";',
+          );
+          assert.include(
+            vitest,
+            'import { tmpGuard } from "../../../../scripts/test/vitest/tmp-guard.ts";',
+          );
+          assert.match(vitest, /globalSetup:\s*tmpGuard\(/u);
+          assert.include(vitest, "...transformCache");
+          // `vitest.config.ts` importe hors du paquet : sans `rootDir` à la
+          // racine, le typecheck des tests lève TS6059.
+          assert.deepInclude(compilerOptions(r.dest, "tsconfig.tests.json"), {
+            rootDir: "../../../..",
+            allowImportingTsExtensions: true,
+          });
+          assertNoEtaResidue(r.dest);
+        });
+
+        it('module PRIVÉ (--dir src/modules) : frères en devDependencies "*", rigueur, socle', () => {
+          const dest = frameworkRepo("fw");
+          const r = runScaffold(
+            {
+              type: "module",
+              answers: { name: "blog", controller: "none" },
+              dir: dest,
+              force: false,
+              target: path.join(dest, "src", "modules"),
+            },
+            version,
+          );
+          assert.equal(r.dest, path.join(dest, "src", "modules", "blog"));
+          const pkg = readJson(path.join(r.dest, "package.json"));
+          const peers = Object.keys(pkg["peerDependencies"] ?? {});
+          assert.isNotEmpty(peers);
+          // turbo ordonne sur dependencies + devDependencies, jamais sur les
+          // pairs : chaque frère local doit y avoir son arête.
+          for (const nom of peers) {
+            assert.equal(
+              pkg["devDependencies"]?.[nom],
+              "*",
+              `devDependencies.${nom}`,
+            );
+          }
+          assert.deepInclude(compilerOptions(r.dest), REPO_STRICTNESS);
+          const tsconfig = JSON.parse(
+            readFileSync(path.join(r.dest, "tsconfig.json"), "utf8"),
+          ) as { include: string[] };
+          // Son import du socle sort du module (rootDir `./`) : TS6059.
+          assert.notInclude(tsconfig.include, "vitest.config.ts");
+          const vitest = readFileSync(
+            path.join(r.dest, "vitest.config.ts"),
+            "utf8",
+          );
+          assert.include(vitest, '"../../../scripts/test/vitest/tmp-guard.ts"');
+          assert.match(vitest, /globalSetup:\s*tmpGuard\(/u);
+          assert.include(vitest, "...transformCache");
+          assertNoEtaResidue(r.dest);
+        });
+
+        it("sans le socle (autre monorepo, application) : le gabarit d'aujourd'hui", () => {
+          const cases = [
+            mod(mono("autre"), { name: "blog", controller: "none" }).dest,
+            mod(app("plain"), { name: "blog", controller: "none" }).dest,
+          ];
+          for (const dir of cases) {
+            const options = compilerOptions(dir);
+            for (const name of Object.keys(REPO_STRICTNESS)) {
+              assert.notProperty(options, name, `${dir} : ${name}`);
+            }
+            const vitest = readFileSync(
+              path.join(dir, "vitest.config.ts"),
+              "utf8",
+            );
+            assert.notInclude(vitest, "tmpGuard");
+            assert.notInclude(vitest, "transformCache");
+            assertNoEtaResidue(dir);
+          }
+          // Le module PRIVÉ d'une application ne déclare aucune devDependency
+          // vers le framework : il vient de npm, déjà bâti.
+          const plain = readJson(path.join(cases[1]!, "package.json"));
+          assert.isUndefined(plain["devDependencies"]);
+          assert.include(
+            (
+              JSON.parse(
+                readFileSync(path.join(cases[1]!, "tsconfig.json"), "utf8"),
+              ) as { include: string[] }
+            ).include,
+            "vitest.config.ts",
+          );
+        });
+      });
     });
 
     it("délègue le controller au scaffold controller (0 template dupliqué)", () => {

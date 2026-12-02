@@ -1409,6 +1409,7 @@
         "src/packages/@nodefony/user/vitest.config.ts"
       ],
       "testedBy": [
+        "src/nodefony/src/tests/create.test.ts",
         "src/nodefony/src/tests/vitestPerfPreset.test.ts"
       ]
     },
@@ -1457,6 +1458,7 @@
         "scripts/test/vitest/vitest.tooling.config.ts"
       ],
       "testedBy": [
+        "src/nodefony/src/tests/create.test.ts",
         "scripts/gates/vitest-tmp-guard.test.mjs"
       ]
     },
