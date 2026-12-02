@@ -426,8 +426,8 @@ restant : `upsert.target` (`IndexColumn[]`). PAS de générique par dialecte (mu
 drizzle = scénario G2).
 
 **Portées (specs colKit, auto-register par le wire de `registerStores.ts` — plus de `@entity`
-ni d'enregistrement app top-level) — LES 8 BRIQUES sur LES 3 DIALECTES** : `idempotency`
-(Slice 0 + S4) · `session` (S1) · **`User` + `access_token`/`denied_jti`/`subject_revocation` +
+ni d'enregistrement app top-level) — LES 9 BRIQUES sur LES 3 DIALECTES** : `idempotency`
+(Slice 0 + S4) · `delivery_outbox` (boîte d'envoi, #84) · `session` (S1) · **`User` + `access_token`/`denied_jti`/`subject_revocation` +
 `webauthn_credential` + `totp_secret` (S2)** · **`audit_event` + `webhook_endpoint` (S3)** ·
 **mysql/mariadb (S4)**. Preuves :
 

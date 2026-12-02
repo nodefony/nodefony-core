@@ -10,11 +10,28 @@ manifeste `modules` de `nodefony.config.ts` de l'app :
 use("@nodefony/notification", { enabled: true }),
 ```
 
+## Envoyer
+
+```ts
+const notifications = this.get<NotificationService>("notification");
+await notifications.send("mail", { to: "a@example.org", subject: "Bienvenue" });
+await notifications.notify({ mail: welcomeMail, sms: welcomeSms });
+```
+
+Un canal (`INotificationChannel`) remet UN message et rend un verdict ; la file, les
+réessais, l'identifiant stable, le rangement en base et la reprise sont au module. Avec une
+base, le message est rangé AVANT l'envoi et repris après un redémarrage ; dans une
+transaction (`{ transaction: tx }`), il ne part qu'après validation. Pour les tests,
+`MemoryChannel` garde chaque remise. Détail : [`docs/index.md`](./docs/index.md).
+
 ## Configuration
 
 - `enabled` (`boolean`, défaut `true`) — interrupteur du module.
-- `greeting` (`string`, défaut `"Bonjour de notification"`) — exemple de champ, à
-  remplacer par la vôtre.
+- `store` (`auto` | `memory` | `drizzle` | `mongoose`, défaut `auto`, env
+  `NF_NOTIFICATION_STORE`) — où attend un message avant de partir.
+- `maxQueue` (1000), `maxConcurrent` (4), `maxRetries` (5) — bornes de la file.
+- `leaseMs` (300 000), `sweepIntervalMs` (60 000) — bail d'une instance sur ses messages
+  rangés et période du balayage ; le bail doit valoir au moins deux balayages.
 
 La source unique est le schéma Zod de `nodefony/config/config.ts` : c'est lui qui porte
 les défauts, les descriptions et la validation. Une clé inconnue ou mal typée fait échouer

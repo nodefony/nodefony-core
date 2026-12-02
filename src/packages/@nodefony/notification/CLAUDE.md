@@ -17,7 +17,11 @@ notification/
 ├── nodefony/
 │   ├── config/{config.ts,defineModuleConfig.ts}  ← schéma Zod (source unique) + builder
 │   ├── service/NotificationService.ts        ← service injectable
-│   ├── interfaces/INotificationService.ts    ← contrat public
+│   ├── interfaces/INotificationService.ts    ← contrat public du service
+│   ├── interfaces/INotificationChannel.ts    ← contrat d'un canal + registre augmentable
+│   ├── src/Notifier.ts                       ← moteur PUR (file, boîte d'envoi, baux)
+│   ├── src/OutboxWriter.ts                   ← crochets sync de la file → écritures ordonnées
+│   ├── src/channels/MemoryChannel.ts         ← faux canal public (tests d'app)
 │   └── src/errors/NotificationError.ts       ← erreurs typées
 ├── tests/                                      ← vitest
 └── docs/                                       ← doc du module (surfacée dans Studio)
@@ -31,6 +35,14 @@ notification/
 - **Config Zod** : `config/config.ts` est la SOURCE UNIQUE (type + validation +
   défaut + doc). Un défaut ne se retape nulle part ailleurs. Validée au boot
   (`onKernelRegister`) → plante propre, jamais un `undefined.x` silencieux.
+- **Un canal ne porte QUE la remise** : file, réessais, identifiant, rangement, reprise et
+  compteurs sont au module, pour tous les canaux (ADR-0031 N2-N4). Un canal qui recode un
+  réessai double ceux de la file.
+- **Le moteur `Notifier` ne connaît pas le Kernel** : horloge, minuteurs, identifiants et
+  journal injectés — c'est ce qui rend les bancs déterministes. Le cycle de vie est au service.
+- **Rangement = la boîte d'envoi du CŒUR** (`IDeliveryOutbox`, file `notification`) : le
+  module ne dépend d'aucun ORM, et les 5 moteurs passent le même banc
+  (`deliveryOutboxContract.ts`). Une ligne illisible n'est jamais jetée.
 - **TypeScript strict** — zéro `any`, zéro `@ts-ignore`, ESM seul, imports Node
   préfixés `node:`, interfaces préfixées `I`.
 
