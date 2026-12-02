@@ -1,5 +1,11 @@
 # @nodefony/notification
 
+<!-- nf-en:begin — GÉNÉRÉ par scripts/generate/readmes.mjs depuis la description du package.json — ne pas éditer ici. -->
+
+> **@nodefony/notification** — Outgoing notifications for Nodefony: direct send per channel or routed notification, retries and a durable outbox stored before sending, resumed after a restart. Part of [Nodefony](https://nodefony.net/), the fullstack Node.js framework with HTTP and WebSocket in one context, binary CBOR realtime, gRPC and MCP for AI agents. [Documentation](https://nodefony.net/docs/modules/notification/).
+
+<!-- nf-en:end -->
+
 Joindre un utilisateur — envoi direct par canal ou notification routée, rangée en base avant l'envoi
 
 Module applicatif Nodefony — un **workspace npm**
