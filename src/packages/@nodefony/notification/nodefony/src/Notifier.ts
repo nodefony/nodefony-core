@@ -68,8 +68,8 @@ export interface INotifierStatus {
   readonly inFlight: number;
 }
 
-/** Un objet JavaScript ordinaire (lecture d'un corps relu de la base). */
-function isObject(value: unknown): value is Record<string, unknown> {
+/** Un objet JavaScript ordinaire (corps relu de la base, message déposé). */
+export function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
 }
 
@@ -200,7 +200,8 @@ export class Notifier {
    *
    * @returns l'identifiant stable du message, le même à chaque essai.
    * @throws NotificationError avant tout dépôt : notificateur non démarré,
-   *   canal inconnu, délai invalide, transaction sans `afterCommit`.
+   *   canal inconnu, message refusé par le canal (`validate`), délai invalide,
+   *   transaction sans `afterCommit`.
    */
   async send(
     channel: string,
@@ -208,7 +209,7 @@ export class Notifier {
     options?: ISendOptions,
   ): Promise<string> {
     const queue = this.#ready();
-    this.#assertChannel(channel);
+    this.#assertMessage(channel, message);
     const delayMs = readDelay(options);
     const transaction = options?.transaction;
     assertCommitHook(transaction);
@@ -221,7 +222,8 @@ export class Notifier {
    *
    * @param messages - nom du canal → message de ce canal.
    * @returns nom du canal → identifiant du message déposé.
-   * @throws NotificationError avant tout dépôt si un canal est inconnu.
+   * @throws NotificationError avant tout dépôt si un canal est inconnu ou
+   *   refuse son message.
    */
   async notify(
     messages: Readonly<Record<string, unknown>>,
@@ -231,7 +233,9 @@ export class Notifier {
     const entries: [string, unknown][] = Object.entries(messages).filter(
       ([, message]) => message !== undefined,
     );
-    for (const [channel] of entries) this.#assertChannel(channel);
+    for (const [channel, message] of entries) {
+      this.#assertMessage(channel, message);
+    }
     const delayMs = readDelay(options);
     const transaction = options?.transaction;
     assertCommitHook(transaction);
@@ -317,13 +321,17 @@ export class Notifier {
     return queue;
   }
 
-  #assertChannel(channel: string): void {
-    if (this.#channels.has(channel)) return;
-    throw new NotificationError(
-      `canal « ${channel} » inconnu (inscrits : ${[...this.#channels.keys()].join(", ") || "aucun"})`,
-      "NOTIFICATION_UNKNOWN_CHANNEL",
-      { channel },
-    );
+  /** Canal inscrit ET message qu'il accepte — avant tout dépôt. */
+  #assertMessage(channel: string, message: unknown): void {
+    const target = this.#channels.get(channel);
+    if (target === undefined) {
+      throw new NotificationError(
+        `canal « ${channel} » inconnu (inscrits : ${[...this.#channels.keys()].join(", ") || "aucun"})`,
+        "NOTIFICATION_UNKNOWN_CHANNEL",
+        { channel },
+      );
+    }
+    target.validate?.(message);
   }
 
   async #deposit(

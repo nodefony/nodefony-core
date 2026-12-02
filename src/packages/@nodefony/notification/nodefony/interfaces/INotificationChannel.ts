@@ -1,4 +1,5 @@
 import type { DeliveryOutcome } from "nodefony";
+import type { IMailMessage } from "./IMailMessage";
 
 /**
  * Ce qu'un canal reçoit avec le message, à chaque essai : de quoi dédoublonner
@@ -25,6 +26,13 @@ export interface INotificationChannel<TMessage> {
   /** Nom du canal, clé du registre {@link INotificationChannelRegistry}. */
   readonly name: string;
   /**
+   * Refuse un message malformé AU DÉPÔT, avant tout rangement : la faute
+   * remonte à l'appelant au lieu de devenir un échec en arrière-plan. Facultatif.
+   *
+   * @throws NotificationError nommant le champ fautif.
+   */
+  validate?(message: TMessage): void;
+  /**
    * Remet le message. Une exception — levée ou rejetée — compte comme un échec
    * définitif et part dans le journal, avec l'identifiant du message.
    *
@@ -49,8 +57,11 @@ export interface INotificationChannel<TMessage> {
  * }
  * ```
  */
-// L'interface vide EST le point d'extension (declaration merging). Volontaire.
-export interface INotificationChannelRegistry {}
+// L'interface EST le point d'extension (declaration merging) : un module qui
+// apporte un canal y ajoute son entrée. `mail` est livré par ce module.
+export interface INotificationChannelRegistry {
+  mail: IMailMessage;
+}
 
 /** Nom d'un canal déclaré au registre. */
 export type NotificationChannelName = Extract<

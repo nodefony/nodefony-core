@@ -241,6 +241,24 @@ Il se charge au premier envoi : une application qui n'envoie pas de courriel ne 
 (S-notif-8). Le reste du module ne dépend pas de lui : le contrat du fournisseur reste le nôtre,
 et un fournisseur par API de courriel s'en passe.
 
+Mise en œuvre (#988), lue au source de `nodemailer` 10.6.1 et non supposée :
+
+- **Une variable** : `NF_NOTIFICATION_MAIL_URL` (`smtp://` ou `smtps://`, secrète), plus
+  `NF_NOTIFICATION_MAIL_FROM`. Sans URL, le canal n'est pas inscrit, et le démarrage le dit :
+  aucun envoi réel sans configuration explicite (S-notif-21, S-notif-25).
+- **Refus au dépôt** : un canal peut déclarer `validate(message)`, appelé avant tout rangement.
+  Une fin de ligne dans un en-tête y est REFUSÉE (S-notif-16) : `nodemailer` la remplacerait par
+  une espace (`MimeNode.encodeHeaderValue`), et l'appelant ne l'apprendrait jamais.
+- **Réessai** : `err.permanent` de `nodemailer` (classe de réponse RFC 5321) tranche quand le
+  serveur a répondu ; sans réponse, seuls les codes réseau se réessaient.
+- **Garde sur l'URL** : sa requête passe devant les options (`shared.parseConnectionUrl`) ; les clés
+  qui journaliseraient le contenu (S-notif-20), changeraient de transport ou rouvriraient la
+  lecture de fichiers et d'URL sont retirées, avec un avertissement.
+- **Pas d'identifiants en clair** : sans `requireTLS`, `nodemailer` émet AUTH en clair quand un
+  tiers retire STARTTLS (RFC 3207 §6) — constaté sur le fil par le banc d'attaque. Des
+  identifiants sur `smtp://` imposent donc `requireTLS` ; y renoncer s'écrit dans l'URL, et
+  s'avertit.
+
 ## Alternatives écartées
 
 - **Le courriel seul** (Rails, Django, AdonisJS, NestJS) : une alerte sur trois canaux

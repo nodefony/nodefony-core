@@ -30,31 +30,70 @@ Deux façons d'envoyer :
 
 ## Démarrage rapide
 
-```ts
-import {
-  MemoryChannel,
-  type NotificationService,
-} from "@nodefony/notification";
+Le canal courriel est livré par le module : une variable suffit à l'inscrire.
 
-// Le registre associe le NOM du canal au type de son message.
-declare module "@nodefony/notification" {
-  interface INotificationChannelRegistry {
-    mail: { to: string; subject: string };
-  }
-}
+```bash
+NF_NOTIFICATION_MAIL_URL=smtp://user:pass@smtp.example.org:587
+NF_NOTIFICATION_MAIL_FROM="Mon application <noreply@example.org>"
+```
+
+```ts
+import type { NotificationService } from "@nodefony/notification";
 
 const notifications = this.get<NotificationService>("notification");
-notifications.registerChannel(
-  new MemoryChannel<{ to: string; subject: string }>("mail"),
-);
 const messageId = await notifications.send("mail", {
   to: "a@example.org",
   subject: "Bienvenue",
+  text: "Votre compte est ouvert.",
 });
+```
+
+Un canal apporté par l'application s'ajoute au registre, qui associe le NOM du canal au type de
+son message — `send("sms", …)` refuse alors à la compilation ce qui n'est pas un SMS :
+
+```ts
+declare module "@nodefony/notification" {
+  interface INotificationChannelRegistry {
+    sms: { to: string; text: string };
+  }
+}
+notifications.registerChannel(new SmsChannel());
 ```
 
 Un canal s'inscrit **avant `onReady`** (au démarrage du module qui l'apporte) : la reprise des
 messages rangés ne relit que les canaux inscrits.
+
+## Canal courriel (`mail`)
+
+| Clé                      | Variable                    | Rôle                                                                                  |
+| ------------------------ | --------------------------- | ------------------------------------------------------------------------------------- |
+| `notification.mail.url`  | `NF_NOTIFICATION_MAIL_URL`  | `smtp://…:587` (STARTTLS si proposé) ou `smtps://…:465` ; secrète, jamais journalisée |
+| `notification.mail.from` | `NF_NOTIFICATION_MAIL_FROM` | expéditeur par défaut, quand le message n'en donne pas                                |
+
+- **Sans `url`, le canal n'est pas inscrit** — le démarrage le dit, et `send("mail", …)` refuse
+  nommément. Aucune application n'écrit à une vraie adresse sans l'avoir configuré.
+- **`nodemailer` se charge au premier envoi** (`MailChannel.ts#nodemailerTransport`) : une
+  application qui n'envoie pas de courriel ne le charge pas.
+- **Le `Message-ID` dérive de l'identifiant stable** : `<identifiant@domaine-de-l'expéditeur>`,
+  le même à chaque essai — un serveur qui a déjà reçu le message le reconnaît.
+- **Un en-tête ne porte aucune fin de ligne** : un sujet, une adresse ou un `replyTo` qui en
+  contient est refusé AU DÉPÔT (`NOTIFICATION_MAIL_HEADER_INJECTION`), jamais réécrit en silence.
+- **Réessai** : une réponse 4xx du serveur et une coupure réseau (`ECONNECTION`, `ETIMEDOUT`,
+  `EDNS`, `ESOCKET`) se réessaient ; un refus 5xx, des identifiants refusés ou un échec TLS non.
+- **La requête de l'URL ne passe pas devant les gardes** : `debug`, `logger`, `transactionLog`
+  (journal du contenu), `sendmail`, `streamTransport`, `jsonTransport`, `SES` (autre transport),
+  `disableFileAccess`, `disableUrlAccess` sont retirées, avec un avertissement. `pool=true` et
+  les options `tls.*` restent.
+- **Des identifiants sur `smtp://` imposent le chiffrement** : `requireTLS=true` est posé si
+  l'URL ne le règle pas — sinon un tiers qui retire STARTTLS de la réponse du serveur
+  (RFC 3207 §6) recevrait le mot de passe en clair. `requireTLS=false` ou
+  `tls.rejectUnauthorized=false` écrits dans l'URL sont gardés, mais avertis au démarrage.
+  Sans identifiants (Mailpit), rien n'est imposé.
+- **Le journal ne porte que des codes** : identifiant du message, code `nodemailer`, code SMTP —
+  jamais une adresse, un corps ni la réponse du serveur.
+
+En développement, Mailpit (`docker compose --profile mail up -d mailpit`) reçoit tout :
+`NF_NOTIFICATION_MAIL_URL=smtp://127.0.0.1:1025`, boîte sur `http://localhost:8025`.
 
 ## Configuration
 
@@ -129,6 +168,9 @@ class SmsChannel implements INotificationChannel<ISms> {
 Verdicts : `sent`, `retry` (passager, réessayé), `failed` (définitif), `cancelled`. Une exception
 compte comme un échec définitif et part dans le journal avec l'identifiant du message.
 
+Facultatif, `validate(message)` refuse un message malformé AU DÉPÔT, avant tout rangement : la
+faute remonte à l'appelant au lieu de devenir un échec en arrière-plan.
+
 ## Tests d'application
 
 `MemoryChannel` (`MemoryChannel.ts#MemoryChannel`) garde chaque remise (`deliveries`) et rend le
@@ -146,3 +188,5 @@ verdict qu'on lui dicte — de quoi éprouver réessais et échecs sans réseau.
 | `NOTIFICATION_TRANSACTION_WITHOUT_COMMIT_HOOK` | transaction sans `afterCommit`                       |
 | `NOTIFICATION_NOT_STARTED`                     | envoi avant le démarrage du Kernel, ou après l'arrêt |
 | `NOTIFICATION_STORE_UNAVAILABLE`               | rangement nommé introuvable, en production           |
+| `NOTIFICATION_MAIL_INVALID`                    | courriel malformé (champ nommé) — rien n'est déposé  |
+| `NOTIFICATION_MAIL_HEADER_INJECTION`           | fin de ligne dans un en-tête — rien n'est déposé     |

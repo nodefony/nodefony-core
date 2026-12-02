@@ -1,9 +1,25 @@
 import { defineConfig } from "vitest/config";
 import { transformCache } from "../../../../scripts/test/vitest/perf.ts";
 import { tmpGuard } from "../../../../scripts/test/vitest/tmp-guard.ts";
+import {
+  gateReporter,
+  MAILPIT_GATE,
+  type GateExpectations,
+} from "../../../../scripts/test/vitest/gates.ts";
 
 /**
- * Config Vitest du module — suite UNITAIRE, qui ne frappe jamais le réseau.
+ * Décors que cette passe exige — lus aussi par l'onglet Décors de la console.
+ * `proof` porte sur le nom d'un cas PASSÉ : le décor a SERVI, pas seulement
+ * été posé. Sans Mailpit, le banc saute et la passe le NOMME (rouge sous `CI`
+ * sauf absence énoncée par `NF_GATES_ALLOW`).
+ */
+export const expectations: GateExpectations = () => [
+  { gate: MAILPIT_GATE, proof: "Mailpit réel" },
+];
+
+/**
+ * Config Vitest du module — suite UNITAIRE ; seul le banc Mailpit frappe le
+ * réseau, et seulement si son décor est posé.
  *
  * ⚠️ Le bloc `oxc` est OBLIGATOIRE : Vitest transforme les tests via oxc/rolldown,
  * qui ne lit PAS le `experimentalDecorators` du tsconfig. Sans lui, les décorateurs
@@ -25,6 +41,7 @@ export default defineConfig({
     // et cache de transformation hors de la forge.
     globalSetup: tmpGuard(),
     ...transformCache,
+    reporters: ["default", gateReporter(expectations)],
     include: ["tests/**/*.test.ts"],
     exclude: ["**/node_modules/**", "**/dist/**", "tests/**/*.e2e.test.ts"],
   },

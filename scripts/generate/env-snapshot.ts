@@ -61,6 +61,7 @@ import {
   REDIS_GATE,
   MONGO_GATE,
   LOKI_GATE,
+  MAILPIT_GATE,
   OPENSEARCH_GATE,
   PROXY_GATE,
   KEYCLOAK_GATE,
@@ -208,6 +209,7 @@ const GATES: ReadonlyArray<{ gate: EnvGate }> = [
   { gate: OPENSEARCH_GATE },
   { gate: PROXY_GATE },
   { gate: KEYCLOAK_GATE },
+  { gate: MAILPIT_GATE },
 ];
 
 /**
