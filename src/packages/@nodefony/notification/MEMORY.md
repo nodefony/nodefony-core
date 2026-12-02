@@ -50,6 +50,8 @@ Joindre un utilisateur — envoi direct par canal ou notification routée, rang�
 - La clé de CONTENEUR (`super("notification", …)`) n'est pas le nom de la CLASSE.
 - `nodemailer` REMPLACE une fin de ligne d'en-tête par une espace (`MimeNode.encodeHeaderValue`) : sans `checkMailMessage`, l'appelant ne saurait jamais. Garder le refus.
 - `nodemailer` : la requête de l'URL passe DEVANT l'objet d'options (`shared.parseConnectionUrl`) — `?debug=true` journaliserait les corps. D'où `FORBIDDEN_URL_KEYS`.
+- `nodemailer` envoie AUTH EN CLAIR si STARTTLS manque et que `requireTLS` n'est pas posé (vu sur le fil). `readMailConnection` pose `requireTLS=true` dès qu'il y a des identifiants sur `smtp://` ; `requireTLS=false` / `tls.rejectUnauthorized=false` explicites = `warnings`. Avec `requireTLS`, nodemailer émet STARTTLS même non annoncé → 454 = `retry`.
+- `openMailChannel` (pur) porte toute la décision d'inscription et le journal de démarrage ; le service ne fait qu'inscrire. Banc d'attaque sur fil SMTP réel (`node:net`) : `tests/mailChannel.attack.test.ts`.
 - Aucun `import … from "nodemailer"` hors `import type` : seul `import("nodemailer")` de `MailChannel.ts` (garde dans `tests/mailChannel.test.ts`).
 - `mail` est déclaré au registre PAR le module : un test/une app qui redéclare `mail` avec un autre type → conflit TS.
 - Banc réel `tests/mailpit.test.ts` (`MAILPIT_GATE`) : Mailpit range `MessageID` SANS chevrons ; recherche `message-id:<id>`.

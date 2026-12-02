@@ -254,6 +254,10 @@ Mise en œuvre (#988), lue au source de `nodemailer` 10.6.1 et non supposée :
 - **Garde sur l'URL** : sa requête passe devant les options (`shared.parseConnectionUrl`) ; les clés
   qui journaliseraient le contenu (S-notif-20), changeraient de transport ou rouvriraient la
   lecture de fichiers et d'URL sont retirées, avec un avertissement.
+- **Pas d'identifiants en clair** : sans `requireTLS`, `nodemailer` émet AUTH en clair quand un
+  tiers retire STARTTLS (RFC 3207 §6) — constaté sur le fil par le banc d'attaque. Des
+  identifiants sur `smtp://` imposent donc `requireTLS` ; y renoncer s'écrit dans l'URL, et
+  s'avertit.
 
 ## Alternatives écartées
 

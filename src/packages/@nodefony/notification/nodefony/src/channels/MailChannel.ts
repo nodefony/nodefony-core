@@ -57,7 +57,26 @@ export interface IMailConnection {
   readonly display: string;
   /** Clés retirées de la requête, avec leur motif. */
   readonly removed: readonly string[];
+  /** Renoncements au chiffrement que l'URL demande EXPLICITEMENT — gardés, mais avertis. */
+  readonly warnings: readonly string[];
 }
+
+/**
+ * Options de la requête qui affaiblissent le chiffrement : permises (un relais
+ * interne peut l'exiger), jamais en silence.
+ */
+const WEAKENING_URL_VALUES: ReadonlyArray<readonly [string, string, string]> = [
+  [
+    "requireTLS",
+    "false",
+    "les identifiants partent en clair si le serveur ne propose pas STARTTLS",
+  ],
+  [
+    "tls.rejectUnauthorized",
+    "false",
+    "le certificat du serveur n'est pas vérifié",
+  ],
+];
 
 /**
  * Lit l'URL SMTP de la configuration et retire les options que la requête
@@ -87,10 +106,29 @@ export function readMailConnection(raw: string): IMailConnection {
       removed.push(`${key} (${reason})`);
     }
   }
+  // STARTTLS retiré par un tiers sur le chemin (RFC 3207 §6) : sans
+  // `requireTLS`, nodemailer envoie AUTH en clair — vu sur le fil
+  // (`tests/mailChannel.attack.test.ts`). Des identifiants sur smtp:// imposent
+  // donc le chiffrement ; seul un `requireTLS=false` ÉCRIT y renonce.
+  const hasCredentials = url.username !== "" || url.password !== "";
+  if (
+    url.protocol === "smtp:" &&
+    hasCredentials &&
+    !url.searchParams.has("requireTLS")
+  ) {
+    url.searchParams.set("requireTLS", "true");
+  }
+  const warnings: string[] = [];
+  for (const [key, value, risk] of WEAKENING_URL_VALUES) {
+    if (url.searchParams.get(key) === value) {
+      warnings.push(`${key}=${value} : ${risk}`);
+    }
+  }
   return {
     href: url.href,
     display: `${url.protocol}//${url.host}`,
     removed,
+    warnings,
   };
 }
 
@@ -384,6 +422,52 @@ export class MailChannel implements INotificationChannel<IMailMessage> {
       // Un transport jamais ouvert n'a rien à fermer.
     }
   }
+}
+
+/**
+ * Ouvre le canal courriel d'après `notification.mail` — sans empêcher le
+ * démarrage (S-notif-25) : URL absente = INFO, illisible = ERROR, canal non
+ * inscrit dans les deux cas. Ce qui est retiré ou affaibli dans l'URL est
+ * averti ; le journal ne porte jamais les identifiants (S-notif-20). Le
+ * transport, lui, attend le premier envoi.
+ *
+ * @param config - `notification.mail` validée.
+ * @param log - journal du service.
+ * @returns le canal à inscrire, ou `null`.
+ */
+export function openMailChannel(
+  config: { readonly url: string | null; readonly from: string | null },
+  log: IMailChannelOptions["log"],
+): MailChannel | null {
+  if (config.url === null) {
+    log(
+      "canal courriel non inscrit : notification.mail.url absente (NF_NOTIFICATION_MAIL_URL)",
+      "INFO",
+    );
+    return null;
+  }
+  let connection: IMailConnection;
+  try {
+    connection = readMailConnection(config.url);
+  } catch (error) {
+    log(
+      `canal courriel non inscrit : ${error instanceof NotificationError ? error.message : "notification.mail.url invalide"}`,
+      "ERROR",
+    );
+    return null;
+  }
+  for (const removed of connection.removed) {
+    log(`notification.mail.url : option « ${removed} » retirée`, "WARNING");
+  }
+  for (const warning of connection.warnings) {
+    log(`notification.mail.url : ${warning}`, "WARNING");
+  }
+  log(`canal courriel inscrit → ${connection.display}`, "INFO");
+  return new MailChannel({
+    from: config.from,
+    transport: nodemailerTransport(connection.href),
+    log,
+  });
 }
 
 function toEnvelope(
