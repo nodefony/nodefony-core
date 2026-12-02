@@ -33,6 +33,7 @@ import {
   LOKI_GATE,
   OPENSEARCH_GATE,
   KEYCLOAK_GATE,
+  MAILPIT_GATE,
   gateEnv,
   type EnvGate,
 } from "../../../../scripts/test/vitest/gates";
@@ -49,6 +50,7 @@ const GATES: readonly EnvGate[] = [
   LOKI_GATE,
   OPENSEARCH_GATE,
   KEYCLOAK_GATE,
+  MAILPIT_GATE,
 ];
 
 /**

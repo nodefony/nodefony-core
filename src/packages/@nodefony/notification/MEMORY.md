@@ -17,13 +17,18 @@ Joindre un utilisateur — envoi direct par canal ou notification routée, rang�
 | `Notifier`                     | `nodefony/src/Notifier.ts`                    | moteur PUR (horloge/minuteur/ids/journal injectés) — testé sans Kernel |
 | `OutboxWriter`                 | `nodefony/src/OutboxWriter.ts`                | crochets SYNC `put`/`remove` de la file → écritures async ordonnées    |
 | `MemoryChannel`                | `nodefony/src/channels/MemoryChannel.ts`      | faux canal public (tests d'app), `deliveries` + verdict dicté          |
+| `MailChannel`                  | `nodefony/src/channels/MailChannel.ts`        | canal `mail` SMTP ; transport fabriqué au 1ᵉʳ `deliver`, une fois      |
+| `checkMailMessage`             | idem                                          | forme + CR/LF d'en-tête refusés ; rend l'expéditeur résolu             |
+| `classifyMailError`            | idem                                          | `permanent` true→failed / false→retry ; sinon code réseau→retry        |
+| `readMailConnection`           | idem                                          | URL nettoyée (`FORBIDDEN_URL_KEYS`) + `display` sans identifiants      |
+| `IMailMessage`                 | `nodefony/interfaces/IMailMessage.ts`         | entrée `mail` du registre ; `IMailTransport` = seam de test            |
 | `INotificationChannel`         | `nodefony/interfaces/INotificationChannel.ts` | `name` + `deliver(message, IChannelDelivery)` → `DeliveryOutcome`      |
 | `INotificationChannelRegistry` | idem                                          | registre AUGMENTABLE nom → type de message (typage de `send`)          |
 | `notificationConfigSchema`     | `nodefony/config/config.ts`                   | source unique des défauts                                              |
 
 ## Config
 
-`enabled` · `store` (`auto`|`memory`|`drizzle`|`mongoose`, env `NF_NOTIFICATION_STORE`) · `maxQueue` 1000 · `maxConcurrent` 4 · `maxRetries` 5 · `leaseMs` 300000 · `sweepIntervalMs` 60000. `refine` : `leaseMs >= 2*sweepIntervalMs`. Surcharge env : `NF__NOTIFICATION__<CHEMIN>`.
+`enabled` · `mail.url` (null, `smtp://`|`smtps://`, secret, env `NF_NOTIFICATION_MAIL_URL`) · `mail.from` (null, env `NF_NOTIFICATION_MAIL_FROM`) · `store` (`auto`|`memory`|`drizzle`|`mongoose`, env `NF_NOTIFICATION_STORE`) · `maxQueue` 1000 · `maxConcurrent` 4 · `maxRetries` 5 · `leaseMs` 300000 · `sweepIntervalMs` 60000. `refine` : `leaseMs >= 2*sweepIntervalMs`. Surcharge env : `NF__NOTIFICATION__<CHEMIN>`.
 
 ## Behaviors
 
@@ -35,11 +40,19 @@ Joindre un utilisateur — envoi direct par canal ou notification routée, rang�
 - Ligne illisible (format ≠ 1, corps invalide, canal absent) : jamais jetée, ERROR une fois par `messageId` (Set paresseux), reste sous notre bail jusqu'à l'arrêt.
 - `send` de la file : `writer.isLost(id)` → `cancelled` (bail repris par une autre instance) ; le job EST l'`IChannelDelivery` (zéro alloc).
 - `notify` : valide TOUS les canaux avant le premier dépôt ; dépôts séquentiels (même transaction).
+- Dépôt : `#assertMessage` = canal inscrit + `channel.validate?.(message)` — refus AVANT tout rangement.
+- Canal `mail` : inscrit dans le ctor du service SI `mail.url` (sinon INFO) ; URL illisible = ERROR, boot continu ; clé interdite de la requête = WARNING + retirée. `onTerminate` : `notifier.stop()` puis `mail.close()`.
+- `MailChannel.deliver` : revalide (ligne relue en base) → `failed` ; fabrique en échec → `retry` + fabrique retentée ; `Message-ID` = `<messageId@domaine de from>`.
 - `stop()` : annule le balayage, attend celui en cours, `queue.shutdown()`, `writer.flush()`, `outbox.release(Q, owner)`.
 
 ## Gotchas
 
 - La clé de CONTENEUR (`super("notification", …)`) n'est pas le nom de la CLASSE.
+- `nodemailer` REMPLACE une fin de ligne d'en-tête par une espace (`MimeNode.encodeHeaderValue`) : sans `checkMailMessage`, l'appelant ne saurait jamais. Garder le refus.
+- `nodemailer` : la requête de l'URL passe DEVANT l'objet d'options (`shared.parseConnectionUrl`) — `?debug=true` journaliserait les corps. D'où `FORBIDDEN_URL_KEYS`.
+- Aucun `import … from "nodemailer"` hors `import type` : seul `import("nodemailer")` de `MailChannel.ts` (garde dans `tests/mailChannel.test.ts`).
+- `mail` est déclaré au registre PAR le module : un test/une app qui redéclare `mail` avec un autre type → conflit TS.
+- Banc réel `tests/mailpit.test.ts` (`MAILPIT_GATE`) : Mailpit range `MessageID` SANS chevrons ; recherche `message-id:<id>`.
 - `INotifierOptions` : fonctions en PROPRIÉTÉS (appelées détachées) — une méthode y déclenche `unbound-method`.
 - `releaseOne` VIDE `claimedBy` (pas seulement `leaseUntil`) : sinon le `renew` suivant du détenteur reprend le bail, et le message n'est jamais repris.
 - Tests hors `tsconfig.json` : les `@ts-expect-error` de typage par canal ne mordent que via `tsconfig.tests.json` (`npm run typecheck` lance les deux).

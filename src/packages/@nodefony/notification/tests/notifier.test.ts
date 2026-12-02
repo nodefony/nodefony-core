@@ -26,8 +26,8 @@ import {
 } from "../index";
 
 declare module "../nodefony/interfaces/INotificationChannel" {
+  // `mail` est déclaré par le module lui-même (IMailMessage).
   interface INotificationChannelRegistry {
-    mail: { to: string; subject: string };
     sms: { to: string; text: string };
   }
 }

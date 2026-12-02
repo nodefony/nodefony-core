@@ -570,6 +570,21 @@ export const MONGO_BOOT_GATE: EnvGate = {
 };
 
 /**
+ * Mailpit (canal courriel de `@nodefony/notification`). Le faux transport prouve
+ * ce que le canal ENVOIE ; seul un vrai serveur SMTP prouve que le message est
+ * ACCEPTÉ et arrive, sous le `Message-ID` dérivé de l'identifiant stable. Deux
+ * variables : le SMTP où l'on écrit, l'API HTTP où l'on relit.
+ */
+export const MAILPIT_GATE: EnvGate = {
+  label: "Mailpit (boîte aux lettres réelle)",
+  service: { name: "mailpit", profile: "mail" },
+  values: () => ({
+    NF_MAILPIT_SMTP_TEST_URL: `smtp://127.0.0.1:${fromCompose("MAILPIT_SMTP_PORT", "1025")}`,
+    NF_MAILPIT_TEST_URL: `http://127.0.0.1:${fromCompose("MAILPIT_UI_PORT", "8025")}`,
+  }),
+};
+
+/**
  * Loki (destination de logs LB.4, driver `loki`). Le driver mocké prouve le
  * format LogQL/push ; SEUL un vrai Loki prouve qu'il l'ACCEPTE (labels, fenêtre
  * de rejet des timestamps, `query_range`). Serveur du compose = HTTP simple sans
@@ -731,7 +746,7 @@ export const GRPCURL_EXPECTATION: GateExpectation = {
 
 /** Famille d'un décor, pour le ranger dans l'onglet Décors de la console. */
 export type TestbedFamily =
-  "database" | "cache" | "observability" | "identity" | "network";
+  "database" | "cache" | "observability" | "identity" | "network" | "messaging";
 
 /** Un décor du catalogue : sa gate et ce qu'il faut pour le PRÉSENTER. */
 export interface ITestbedEntry {
@@ -811,6 +826,13 @@ export const TESTBED_CATALOG: readonly ITestbedEntry[] = [
     purpose: "Transport des journaux vers un OpenSearch réel.",
   },
   {
+    id: "mailpit",
+    gate: MAILPIT_GATE,
+    family: "messaging",
+    purpose:
+      "Le canal courriel remet un vrai message à un serveur SMTP, relu par son API.",
+  },
+  {
     id: "keycloak",
     gate: KEYCLOAK_GATE,
     family: "identity",
@@ -845,6 +867,7 @@ export const TEST_ALL_GATES: readonly EnvGate[] = [
   LOKI_GATE,
   OPENSEARCH_GATE,
   KEYCLOAK_GATE,
+  MAILPIT_GATE,
 ];
 
 /** Un outil du compose : aucun test ne l'exige, il sert l'humain. */
@@ -870,7 +893,6 @@ export const DEV_TOOLS: readonly IDevTool[] = [
     what: "passage unique au démarrage",
     oneShot: true,
   },
-  { service: "mailpit", label: "Mailpit", what: "boîte aux lettres de dev" },
   {
     service: "browser",
     label: "Navigateur piloté",

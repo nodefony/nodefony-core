@@ -36,8 +36,46 @@ import { z } from "zod";
  * ceci l'attrape au DÉMARRAGE, pour tout ce qui contourne le compilateur — une
  * config chargée d'un fichier, un `as never`, un override d'environnement.
  */
+/**
+ * Le canal courriel (ADR-0031 N12). Sans `url`, il n'est pas inscrit : aucune
+ * application n'écrit à une vraie adresse sans l'avoir configuré (S-notif-21).
+ */
+const mailSchema = z.strictObject({
+  /**
+   * Connexion SMTP en UNE valeur (S-notif-25) : `smtp://user:pass@hôte:587`
+   * (STARTTLS si le serveur le propose) ou `smtps://…:465` (TLS d'emblée).
+   * Contient le mot de passe : jamais journalisée.
+   */
+  url: z
+    .string()
+    .min(1)
+    .refine((value) => /^smtps?:\/\//i.test(value), {
+      message: "doit commencer par smtp:// ou smtps://",
+    })
+    .nullable()
+    .default(null)
+    .describe(
+      "Connexion SMTP du canal courriel (smtp://user:pass@hôte:587 ou smtps://…:465) ; absente = canal non inscrit",
+    )
+    .meta({ env: "NF_NOTIFICATION_MAIL_URL", secret: true }),
+
+  /** Expéditeur par défaut, quand le message n'en donne pas. */
+  from: z
+    .string()
+    .min(1)
+    .nullable()
+    .default(null)
+    .describe(
+      "Expéditeur par défaut des courriels (Nom <adresse@domaine>) ; absent = chaque message donne le sien",
+    )
+    .meta({ env: "NF_NOTIFICATION_MAIL_FROM" }),
+});
+
 export const notificationConfigSchema = z
   .strictObject({
+    /** Le canal courriel — inscrit seulement si `mail.url` est posé. */
+    mail: mailSchema.default(() => mailSchema.parse({})),
+
     /** Interrupteur du module — l'app peut le charger sans l'activer. */
     enabled: z
       .boolean()

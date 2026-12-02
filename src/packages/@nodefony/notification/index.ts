@@ -80,5 +80,7 @@ export type {
 } from "./nodefony/src/Notifier";
 export { MemoryChannel } from "./nodefony/src/channels/MemoryChannel";
 export type { IMemoryDelivery } from "./nodefony/src/channels/MemoryChannel";
+export { MailChannel, MAIL_CHANNEL } from "./nodefony/src/channels/MailChannel";
+export type { IMailChannelOptions } from "./nodefony/src/channels/MailChannel";
 export { NotificationError } from "./nodefony/src/errors/NotificationError";
 export type * from "./nodefony/interfaces";

@@ -27,6 +27,12 @@ import type { INotificationConfig } from "../config/config";
 import { defineNotificationConfig } from "../config/defineModuleConfig";
 import { Notifier, type INotifierStatus } from "../src/Notifier";
 import { NotificationError } from "../src/errors/NotificationError";
+import {
+  MailChannel,
+  nodemailerTransport,
+  readMailConnection,
+  type IMailConnection,
+} from "../src/channels/MailChannel";
 
 /** Minuteur réel, sans retenir l'arrêt du processus. */
 function schedule(fn: () => void, ms: number): () => void {
@@ -55,6 +61,7 @@ class NotificationService extends Service implements INotificationService {
   module: Module;
   private readonly cfg: INotificationConfig;
   readonly #notifier: Notifier;
+  readonly #mail: MailChannel | null;
 
   constructor(module: Module) {
     // La config que le module a VALIDÉE à `onKernelRegister`, relue par le même
@@ -80,13 +87,58 @@ class NotificationService extends Service implements INotificationService {
       newMessageId: () => randomUUID(),
       log: (message, severity) => this.log(message, severity),
     });
+    this.#mail = merged.enabled ? this.#openMail() : null;
     if (merged.enabled) {
       this.kernel?.once("onBoot", () => this.#open());
       this.kernel?.once("onReady", () => {
         void this.#notifier.recover();
       });
-      this.kernel?.once("onTerminate", () => this.#notifier.stop());
+      this.kernel?.once("onTerminate", async () => {
+        await this.#notifier.stop();
+        await this.#mail?.close();
+      });
     }
+  }
+
+  /**
+   * Inscrit le canal courriel si `notification.mail.url` est posé — sinon le
+   * dit, sans empêcher le démarrage (S-notif-25). Une URL illisible est écartée
+   * avec une ERREUR : le reste du module sert. Le transport, lui, attend le
+   * premier envoi.
+   */
+  #openMail(): MailChannel | null {
+    const { url, from } = this.cfg.mail;
+    if (url === null) {
+      this.log(
+        "canal courriel non inscrit : notification.mail.url absente (NF_NOTIFICATION_MAIL_URL)",
+        "INFO",
+      );
+      return null;
+    }
+    let connection: IMailConnection;
+    try {
+      connection = readMailConnection(url);
+    } catch (error) {
+      this.log(
+        `canal courriel non inscrit : ${error instanceof Error ? error.message : String(error)}`,
+        "ERROR",
+      );
+      return null;
+    }
+    for (const removed of connection.removed) {
+      this.log(
+        `notification.mail.url : option « ${removed} » retirée`,
+        "WARNING",
+      );
+    }
+    const mail = new MailChannel({
+      from,
+      transport: nodemailerTransport(connection.href),
+      log: (message, severity) => this.log(message, severity),
+    });
+    this.#notifier.registerChannel(mail);
+    this.log(`canal courriel inscrit → ${connection.display}`, "INFO");
+    return mail;
   }
 
   /** {@inheritDoc INotificationService.registerChannel} */

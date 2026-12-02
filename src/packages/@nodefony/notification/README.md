@@ -20,7 +20,11 @@ use("@nodefony/notification", { enabled: true }),
 
 ```ts
 const notifications = this.get<NotificationService>("notification");
-await notifications.send("mail", { to: "a@example.org", subject: "Bienvenue" });
+await notifications.send("mail", {
+  to: "a@example.org",
+  subject: "Bienvenue",
+  text: "Votre compte est ouvert.",
+});
 await notifications.notify({ mail: welcomeMail, sms: welcomeSms });
 ```
 
@@ -38,6 +42,10 @@ transaction (`{ transaction: tx }`), il ne part qu'après validation. Pour les t
 - `maxQueue` (1000), `maxConcurrent` (4), `maxRetries` (5) — bornes de la file.
 - `leaseMs` (300 000), `sweepIntervalMs` (60 000) — bail d'une instance sur ses messages
   rangés et période du balayage ; le bail doit valoir au moins deux balayages.
+- `mail.url` (env `NF_NOTIFICATION_MAIL_URL`, `smtp://` ou `smtps://`, secrète) — connexion
+  du canal courriel ; absente, le canal n'est pas inscrit. `mail.from` (env
+  `NF_NOTIFICATION_MAIL_FROM`) — expéditeur par défaut. `nodemailer` ne se charge qu'au
+  premier envoi.
 
 La source unique est le schéma Zod de `nodefony/config/config.ts` : c'est lui qui porte
 les défauts, les descriptions et la validation. Une clé inconnue ou mal typée fait échouer

@@ -17,7 +17,7 @@ export type TestbedContainerState =
   | "unknown";
 
 export type TestbedFamily =
-  "database" | "cache" | "observability" | "identity" | "network";
+  "database" | "cache" | "observability" | "identity" | "network" | "messaging";
 
 export interface TestbedBox {
   id: string;
@@ -78,6 +78,7 @@ export const FAMILY_TITLES: ReadonlyArray<readonly [TestbedFamily, string]> = [
   ["observability", "Observabilité"],
   ["identity", "Identité"],
   ["network", "Réseau"],
+  ["messaging", "Courriel et notifications"],
 ];
 
 /** Filtre des boîtes. */

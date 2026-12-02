@@ -859,7 +859,12 @@ jobs:
           # une exigence inexistante se périme sans bruit et fait croire à une
           # couverture perdue. Les deux topologies restent éprouvées par
           # `orm.yml`, une fois, sur Linux.
-          NF_GATES_ALLOW: NF_PG_URL,NF_MYSQL_URL,NF_REDIS_URL,NF_REDIS_TEST_URL,NF_MONGO_TEST_URI,NF_LOKI_TEST_URL,NF_OPENSEARCH_TEST_URL
+          #
+          # Mailpit (canal courriel de `@nodefony/notification`) : aucune tâche
+          # de la forge ne le lève ENCORE — le conteneur de service et sa passe
+          # sont l'objet du ticket #87. D'ici là l'absence est ÉNONCÉE, et le
+          # banc tourne localement par `npm run test:all`, qui lève le décor.
+          NF_GATES_ALLOW: NF_PG_URL,NF_MYSQL_URL,NF_REDIS_URL,NF_REDIS_TEST_URL,NF_MONGO_TEST_URI,NF_LOKI_TEST_URL,NF_OPENSEARCH_TEST_URL,NF_MAILPIT_SMTP_TEST_URL,NF_MAILPIT_TEST_URL
         run: node scripts/ci/run-watched.mjs npm test
 
   # ─── Filet CLI — exerce le BINAIRE `nodefony`, sur les deux plateformes ─────
