@@ -187,3 +187,10 @@ export type {
   RepositoryMetadata,
   DecoratedClass,
 } from "./nodefony/src/decorators/index";
+// Boîte d'envoi durable (ADR-0031 N3) écrite une fois sur IRepository : Drizzle
+// et Mongoose ne fournissent que leur entité `delivery_outbox`.
+export {
+  RepositoryDeliveryOutbox,
+  DELIVERY_OUTBOX_ENTITY,
+} from "./nodefony/src/RepositoryDeliveryOutbox";
+export type { IDeliveryOutboxRow } from "./nodefony/src/RepositoryDeliveryOutbox";
