@@ -113,6 +113,14 @@ export interface ISupervisorVerbs {
    * @returns `false` si un rechargement est déjà en cours.
    */
   restart(): Promise<boolean>;
+  /**
+   * Bascule le mode débogage et relance le serveur sans quitter le Deck :
+   * débogueur ouvert et journal au niveau DEBUG, ou retour au mode normal.
+   *
+   * @returns le mode atteint, ou `null` si un rechargement est déjà en cours
+   *   (rien n'a basculé).
+   */
+  debug(): Promise<"on" | "off" | null>;
   /** Vide l'onglet affiché. */
   clear(): void;
   /**
@@ -146,7 +154,8 @@ export const PROMPT_COMMAND_PREFIX = "/";
  * texte d'invite et la complétion les lisent.
  */
 export const SUPERVISOR_VERBS: readonly {
-  readonly id: "status" | "restart" | "clear" | "close" | "help" | "quit";
+  readonly id:
+    "status" | "restart" | "debug" | "clear" | "close" | "help" | "quit";
   /** Autres noms reconnus, sans le préfixe. */
   readonly aliases: readonly string[];
   readonly does: string;
@@ -160,6 +169,11 @@ export const SUPERVISOR_VERBS: readonly {
     id: "restart",
     aliases: ["reboot"],
     does: "relancer le serveur — force un rechargement différé",
+  },
+  {
+    id: "debug",
+    aliases: [],
+    does: "relancer en débogage (débogueur 9229, journal DEBUG) — à nouveau : mode normal",
   },
   { id: "clear", aliases: [], does: "vider l'onglet affiché" },
   {
@@ -686,7 +700,7 @@ export function describeUnmatchedInput(input: string): string {
 
 /**
  * Les verbes du superviseur comme actions de l'invite : `/status`, `/restart` (ou
- * `/reboot`), `/clear`, `/close`, `/help`, `/quit` (ou `/exit`). Le préfixe est
+ * `/reboot`), `/debug`, `/clear`, `/close`, `/help`, `/quit` (ou `/exit`). Le préfixe est
  * exigé, et aucun ne prend d'argument : un verbe suivi d'autre chose n'est
  * pas le verbe.
  *
@@ -721,6 +735,20 @@ export function supervisorActions(verbs: ISupervisorVerbs): IPromptAction[] {
               return 1;
             }
             return 0;
+          case "debug": {
+            const mode = await verbs.debug();
+            if (mode === null) {
+              io.write("un rechargement est déjà en cours\n", "err");
+              return 1;
+            }
+            io.write(
+              mode === "on"
+                ? "débogage : serveur relancé, débogueur ouvert et journal DEBUG — /debug pour revenir\n"
+                : "débogage coupé : serveur relancé en mode normal\n",
+              "out",
+            );
+            return 0;
+          }
           case "clear":
             verbs.clear();
             return 0;

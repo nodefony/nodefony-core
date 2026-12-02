@@ -67,6 +67,17 @@ export function parseInspectArgs(
 }
 
 /**
+ * Une option d'inspection (`--inspect`, `--inspect-brk`, avec ou sans valeur)
+ * figure-t-elle dans ces arguments ? Sans valider la valeur : c'est
+ * {@link parseInspectArgs} qui la juge, au démarrage du serveur.
+ *
+ * @param args - `process.argv` ou son équivalent de test.
+ */
+export function hasInspectArg(args: readonly string[]): boolean {
+  return args.some((a) => INSPECT_ARG.test(a));
+}
+
+/**
  * Ouvre l'inspecteur DANS le process serveur, avant le chargement de l'application.
  *
  * Appelée par l'enfant supervisé (donc rouverte à chaque redémarrage, sur le même

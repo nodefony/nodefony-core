@@ -50,6 +50,8 @@ export type IPromptTerminal = Pick<
 export interface IPromptHost {
   /** Relancer le serveur (`/restart`) ; `false` si rien n'a été lancé. */
   readonly restart: () => Promise<boolean>;
+  /** Basculer le mode débogage et relancer (`/debug`) ; `null` si rien n'a basculé. */
+  readonly debug: () => Promise<"on" | "off" | null>;
   /** Arrêter le superviseur. */
   readonly quit: () => void;
   /** Une ligne `[dev]` du superviseur. */
@@ -78,6 +80,7 @@ export class PromptSession {
   /** Le bin par lequel on est entré (`process.argv[1]`) ; absent : aucun lanceur. */
   readonly #bin: string | undefined;
   readonly #restart: IPromptHost["restart"];
+  readonly #debug: IPromptHost["debug"];
   readonly #quit: IPromptHost["quit"];
   readonly #log: IPromptHost["log"];
 
@@ -97,6 +100,7 @@ export class PromptSession {
     this.#builtinSource = builtinSource;
     this.#bin = bin;
     this.#restart = host.restart;
+    this.#debug = host.debug;
     this.#quit = host.quit;
     this.#log = host.log;
   }
@@ -126,6 +130,7 @@ export class PromptSession {
       actions: [
         ...supervisorActions({
           restart: () => this.#restart(),
+          debug: () => this.#debug(),
           clear: () => terminal.clearView(),
           close: () => terminal.closeView(),
           help: () => terminal.showHelp(),

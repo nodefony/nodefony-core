@@ -35,6 +35,7 @@ import {
   onProcessEnded,
 } from "./devProcess";
 import { installShutdownSignals } from "./shutdownSignals";
+import { DebugSession } from "./debugSession";
 import { RestartCycle } from "./restartCycle";
 import { ANSI } from "./ansi";
 import {
@@ -276,6 +277,12 @@ export class DevSupervisor {
    * superviseur annonce lui-même qu'il est prêt.
    */
   readonly #childDebug: boolean;
+  /**
+   * Mode débogage demandé depuis le Deck (`/debug`) : le serveur est relancé
+   * avec `--debug --inspect`, sa sortie TRANSITE toujours par le terminal —
+   * au contraire de `--debug` tapé au shell, la porte de secours (ADR-0013 §10).
+   */
+  readonly #debugSession = new DebugSession();
   /** L'invite : lancements, report du rechargement, voie en direct, manifeste. */
   readonly #prompt: PromptSession;
   /** Verrou d'instance unique du projet — seul à lire et écrire le pidfile. */
@@ -366,6 +373,7 @@ export class DevSupervisor {
       process.argv[1],
       {
         restart: () => this.#restartFromPrompt(),
+        debug: () => this.#debugSession.toggle(() => this.#restartFromPrompt()),
         quit: () => void this.#shutdown(),
         log: (msg, color) => this.#log(msg, color),
       },
@@ -582,7 +590,11 @@ export class DevSupervisor {
     // Sauf l'inspection : le serveur ouvre la sienne (`--inspect` de la commande).
     const child = spawn(
       process.execPath,
-      [...childExecArgv(process.execArgv), ...process.argv.slice(1)],
+      [
+        ...childExecArgv(process.execArgv),
+        // Complétés en mode débogage (`/debug`, `debugSession.ts#DebugSession`).
+        ...this.#debugSession.args(process.argv.slice(1)),
+      ],
       {
         cwd: this.#cwd,
         // `NF_DEV_RELOAD` : ce lancement suit une modification — le serveur
