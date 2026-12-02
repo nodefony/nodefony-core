@@ -163,7 +163,7 @@ Utiles sur le poste du développeur ou pour une mesure ponctuelle.
 | `NF_WITH_DEV_MODULES` | Dérogation : charge les modules de développement hors développement (`1`), pour une mesure. | non chargés | le poste seulement |
 | `NF_WITH_DEV_MODULES_TTL_MIN` | Durée de vie, en minutes, d'un runtime en dérogation NF_WITH_DEV_MODULES. | 30 (plafond 240) | le poste seulement |
 
-## Réglages des modules (12)
+## Réglages des modules (13)
 
 Chaque module peut donner un nom court à un réglage de sa configuration.
 La variable n'est lue que si l'application charge le module. Sa valeur est
@@ -187,6 +187,12 @@ valeur lui-même ou s'en passe : la colonne « Rôle » dit lequel.
 | Variable | Réglage | Rôle | Défaut du schéma | Où la poser |
 | --- | --- | --- | --- | --- |
 | `NF_MONGODB_DEBUG` | `debug` | Active la trace Mongoose des requêtes (`mongoose.set('debug')`). Défaut false. Mettre true en dev pour voir chaque opération. Surchargé par l'env `NF_MONGODB_DEBUG` (true/false, 1/0, yes/no, on/off). Reco prod : false. | false | le poste seulement |
+
+### `@nodefony/notification`
+
+| Variable | Réglage | Rôle | Défaut du schéma | Où la poser |
+| --- | --- | --- | --- | --- |
+| `NF_NOTIFICATION_STORE` | `store` | Rangement des messages en attente : auto, memory, drizzle ou mongoose | auto | variables de la plateforme |
 
 ### `@nodefony/realtime`
 

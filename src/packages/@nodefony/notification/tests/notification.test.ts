@@ -15,16 +15,27 @@ describe("notification", () => {
     expect(NotificationModule).toBeTypeOf("function");
   });
 
-  it("applique ses défauts", () => {
+  it("applique ses défauts : rangement auto, bail de 5 min, balayage chaque minute", () => {
     const config = defineNotificationConfig({});
     expect(config.enabled).toBe(true);
-    expect(config.greeting).toBe(defaults.greeting);
+    expect(config.store).toBe("auto");
+    expect(config.leaseMs).toBe(300_000);
+    expect(config.sweepIntervalMs).toBe(60_000);
+    expect(config).toEqual(defaults);
   });
 
   it("refuse une config invalide", () => {
-    expect(() => defineNotificationConfig({ greeting: "" })).toThrow(
-      /greeting/u,
+    expect(() => defineNotificationConfig({ maxQueue: 0 })).toThrow(
+      /maxQueue/u,
     );
+  });
+
+  // Un bail qui expire entre deux prolongations ferait reprendre les messages
+  // d'une instance VIVANTE : envoyés deux fois.
+  it("refuse un bail plus court que deux balayages", () => {
+    expect(() =>
+      defineNotificationConfig({ leaseMs: 60_000, sweepIntervalMs: 60_000 }),
+    ).toThrow(/leaseMs/u);
   });
 
   // Une faute de frappe n'est pas une valeur invalide : Zod retire par défaut
@@ -32,8 +43,8 @@ describe("notification", () => {
   // ignorant ce qui a été écrit. Le schéma est `strictObject` pour cette raison,
   // et ce cas est ce qui l'empêche de redevenir un `object` au premier refactor.
   it("refuse une clé INCONNUE plutôt que de l'ignorer", () => {
-    expect(() =>
-      defineNotificationConfig({ gretting: "faute de frappe" }),
-    ).toThrow(/gretting/u);
+    expect(() => defineNotificationConfig({ stroe: "drizzle" })).toThrow(
+      /stroe/u,
+    );
   });
 });

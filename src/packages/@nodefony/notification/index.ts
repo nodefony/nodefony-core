@@ -66,3 +66,19 @@ export default NotificationModule;
 // entrer l'augmentation dans son programme : `use("@nodefony/notification", { … })`
 // accepterait alors n'importe quelle clé, que Zod retirerait en silence au boot.
 export type { INotificationConfigInput } from "./nodefony/config/config";
+
+export { default as NotificationService } from "./nodefony/service/NotificationService";
+export {
+  Notifier,
+  NOTIFICATION_FORMAT_VERSION,
+  NOTIFICATION_QUEUE,
+} from "./nodefony/src/Notifier";
+export type {
+  INotifierOptions,
+  INotifierStatus,
+  NotifierLogSeverity,
+} from "./nodefony/src/Notifier";
+export { MemoryChannel } from "./nodefony/src/channels/MemoryChannel";
+export type { IMemoryDelivery } from "./nodefony/src/channels/MemoryChannel";
+export { NotificationError } from "./nodefony/src/errors/NotificationError";
+export type * from "./nodefony/interfaces";

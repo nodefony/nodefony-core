@@ -1,0 +1,530 @@
+import {
+  DeliveryQueue,
+  type DeliveryOutcome,
+  type DeliverySettlement,
+  type IDeliveryJob,
+  type IDeliveryOutbox,
+  type IDeliveryRecord,
+  type IOutboxRecord,
+} from "nodefony";
+import type {
+  INotificationChannel,
+  INotificationTransaction,
+  ISendOptions,
+} from "../interfaces/INotificationChannel";
+import { NotificationError } from "./errors/NotificationError";
+import { OutboxWriter } from "./OutboxWriter";
+
+/** File de la boîte d'envoi propre aux notifications (colonne `queue`). */
+export const NOTIFICATION_QUEUE = "notification";
+
+/**
+ * Version du format de `body` dans la boîte d'envoi : `{ channel, message }`.
+ * Une ligne d'une autre version n'est jamais jetée (ADR-0031 N3, décision D2).
+ */
+export const NOTIFICATION_FORMAT_VERSION = 1;
+
+/** Gravité d'une ligne de journal du notificateur. */
+export type NotifierLogSeverity = "ERROR" | "WARNING" | "INFO" | "DEBUG";
+
+/**
+ * Réglages et dépendances d'un {@link Notifier}. Les fonctions sont des
+ * PROPRIÉTÉS, appelées détachées : elles ne doivent rien attendre de `this`.
+ */
+export interface INotifierOptions {
+  /** Messages en attente au plus, réessais compris (entier ≥ 1). */
+  readonly maxQueue: number;
+  /** Envois en vol au plus (entier ≥ 1). */
+  readonly maxConcurrent: number;
+  /** Réessais au plus après le premier essai (entier ≥ 0). */
+  readonly maxRetries: number;
+  /** Identifiant de l'instance : détenteur des baux de la boîte d'envoi. */
+  readonly instanceId: string;
+  /** Durée d'un bail, prolongé à chaque balayage (millisecondes). */
+  readonly leaseMs: number;
+  /** Période du balayage : prolongation des baux, reprise des orphelins. */
+  readonly sweepIntervalMs: number;
+  /** Horloge, en millisecondes depuis l'époque Unix. */
+  readonly now: () => number;
+  /** Minuteur annulable (posé en `unref()` pour un minuteur réel). */
+  readonly schedule: (fn: () => void, ms: number) => () => void;
+  /** Crée l'identifiant d'un message neuf. */
+  readonly newMessageId: () => string;
+  /** Écrit une ligne de journal ; aucun corps de message n'y entre. */
+  readonly log: (message: string, severity: NotifierLogSeverity) => void;
+  /** Délai avant le réessai qui suit l'essai `attempt` (défaut de la file). */
+  readonly backoff?: (attempt: number) => number;
+}
+
+/** Instantané d'un notificateur (compteurs au vocabulaire ADR-0021 S9). */
+export interface INotifierStatus {
+  /** Rangement en base branché (`true`), ou attente en mémoire seule. */
+  readonly durable: boolean;
+  readonly channels: readonly string[];
+  readonly sentTotal: number;
+  readonly failedTotal: number;
+  readonly droppedTotal: number;
+  readonly pending: number;
+  readonly inFlight: number;
+}
+
+/** Un objet JavaScript ordinaire (lecture d'un corps relu de la base). */
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
+}
+
+/**
+ * Le moteur du module : registre des canaux, file d'envoi commune, boîte
+ * d'envoi durable et ses baux. Aucune dépendance au Kernel — horloge, minuteur,
+ * identifiants et journal sont injectés, ce qui le rend éprouvable sans
+ * serveur ; le service du module le branche au cycle de vie.
+ *
+ * - **Sans base** : le message attend en mémoire ; une perte (file pleine,
+ *   arrêt) est comptée et journalisée.
+ * - **Avec base** : le message est rangé AVANT de partir — dans la transaction
+ *   de l'appelant s'il en donne une —, sous le bail de cette instance, puis
+ *   remis à la file après validation. Le balayage prolonge les baux et reprend
+ *   ceux d'une instance morte ; l'arrêt rend les baux.
+ *
+ * Une notification routée passe par l'envoi direct de chaque canal : une seule
+ * file, les mêmes réessais, les mêmes compteurs (ADR-0031 N2).
+ */
+export class Notifier {
+  readonly #options: INotifierOptions;
+  readonly #channels = new Map<string, INotificationChannel<unknown>>();
+  #queue: DeliveryQueue<unknown, string> | null = null;
+  #outbox: IDeliveryOutbox<unknown> | null = null;
+  #writer: OutboxWriter | null = null;
+  #cancelSweep: (() => void) | null = null;
+  #sweeping: Promise<void> | null = null;
+  /** Lignes illisibles déjà signalées : une ligne de journal par processus. */
+  #reported: Set<string> | null = null;
+  #stopped = false;
+
+  /** @param options - {@link INotifierOptions}. */
+  constructor(options: INotifierOptions) {
+    this.#options = options;
+  }
+
+  /**
+   * Inscrit un canal sous son nom.
+   *
+   * @throws NotificationError `NOTIFICATION_CHANNEL_TAKEN` si le nom est pris.
+   */
+  registerChannel(channel: INotificationChannel<unknown>): void {
+    if (this.#channels.has(channel.name)) {
+      throw new NotificationError(
+        `canal « ${channel.name} » déjà inscrit`,
+        "NOTIFICATION_CHANNEL_TAKEN",
+        { channel: channel.name },
+      );
+    }
+    this.#channels.set(channel.name, channel);
+  }
+
+  /** Vrai une fois {@link Notifier.start} appelé, jusqu'à l'arrêt. */
+  get started(): boolean {
+    return this.#queue !== null && !this.#stopped;
+  }
+
+  /**
+   * Ouvre la file. Synchrone : un envoi est possible dès le retour. La reprise
+   * des messages rangés attend {@link Notifier.recover}, quand tous les canaux
+   * sont inscrits.
+   *
+   * @param outbox - boîte d'envoi durable, ou `null` pour l'attente en mémoire.
+   */
+  start(outbox: IDeliveryOutbox<unknown> | null): void {
+    if (this.#queue !== null) return;
+    const o = this.#options;
+    const log = o.log;
+    this.#outbox = outbox;
+    this.#writer =
+      outbox === null
+        ? null
+        : new OutboxWriter(outbox, o.instanceId, (error, messageId) => {
+            log(
+              `message ${messageId} : écriture en base en échec — ${describe(error)}`,
+              "ERROR",
+            );
+          });
+    const channels = this.#channels;
+    const writer = this.#writer;
+    this.#queue = new DeliveryQueue<unknown, string>({
+      maxQueue: o.maxQueue,
+      maxConcurrent: o.maxConcurrent,
+      maxRetries: o.maxRetries,
+      newMessageId: o.newMessageId,
+      now: o.now,
+      schedule: o.schedule,
+      ...(o.backoff === undefined ? {} : { backoff: o.backoff }),
+      ...(writer === null ? {} : { store: writer }),
+      send: (job: IDeliveryJob<unknown, string>): Promise<DeliveryOutcome> => {
+        if (writer?.isLost(job.messageId) === true) {
+          return Promise.resolve("cancelled");
+        }
+        const channel = channels.get(job.context ?? "");
+        if (channel === undefined) {
+          return Promise.reject(
+            new NotificationError(
+              `canal « ${job.context ?? ""} » absent`,
+              "NOTIFICATION_UNKNOWN_CHANNEL",
+            ),
+          );
+        }
+        // L'essai EST la livraison décrite au canal : aucune allocation de plus.
+        return channel.deliver(job.payload, job);
+      },
+      onSettled: (job, settlement: DeliverySettlement) => {
+        if (settlement === "failed" || settlement === "dropped") {
+          log(
+            `message ${job.messageId} (${job.context ?? "?"}) : ${settlement === "failed" ? "échec définitif" : "perdu, file pleine"} après ${job.attempt + 1} essai(s)`,
+            "WARNING",
+          );
+        }
+      },
+      onSaturated: (dropped) => {
+        log(
+          `file des notifications pleine : ${dropped} message(s) perdu(s) depuis le démarrage`,
+          "WARNING",
+        );
+      },
+      onError: (error, job) => {
+        log(`message ${job?.messageId ?? "?"} : ${describe(error)}`, "ERROR");
+      },
+    });
+  }
+
+  /**
+   * Envoi DIRECT : dépose un message pour un canal.
+   *
+   * @returns l'identifiant stable du message, le même à chaque essai.
+   * @throws NotificationError avant tout dépôt : notificateur non démarré,
+   *   canal inconnu, délai invalide, transaction sans `afterCommit`.
+   */
+  async send(
+    channel: string,
+    message: unknown,
+    options?: ISendOptions,
+  ): Promise<string> {
+    const queue = this.#ready();
+    this.#assertChannel(channel);
+    const delayMs = readDelay(options);
+    const transaction = options?.transaction;
+    assertCommitHook(transaction);
+    return this.#deposit(queue, channel, message, delayMs, transaction);
+  }
+
+  /**
+   * Notification ROUTÉE : un message par canal, chacun déposé par l'envoi
+   * direct, mêmes options pour tous (délai, transaction).
+   *
+   * @param messages - nom du canal → message de ce canal.
+   * @returns nom du canal → identifiant du message déposé.
+   * @throws NotificationError avant tout dépôt si un canal est inconnu.
+   */
+  async notify(
+    messages: Readonly<Record<string, unknown>>,
+    options?: ISendOptions,
+  ): Promise<Record<string, string>> {
+    const queue = this.#ready();
+    const entries: [string, unknown][] = Object.entries(messages).filter(
+      ([, message]) => message !== undefined,
+    );
+    for (const [channel] of entries) this.#assertChannel(channel);
+    const delayMs = readDelay(options);
+    const transaction = options?.transaction;
+    assertCommitHook(transaction);
+    const ids: Record<string, string> = {};
+    // Une à une : dans une transaction, les écritures se suivent.
+    for (const [channel, message] of entries) {
+      ids[channel] = await this.#deposit(
+        queue,
+        channel,
+        message,
+        delayMs,
+        transaction,
+      );
+    }
+    return ids;
+  }
+
+  /**
+   * Reprise et entretien des baux : un premier balayage tout de suite (les
+   * messages rangés par une instance arrêtée ou morte), puis à chaque période.
+   * Sans base, ne fait rien.
+   */
+  async recover(): Promise<void> {
+    if (
+      this.#outbox === null ||
+      this.#stopped ||
+      this.#sweeping !== null ||
+      this.#cancelSweep !== null
+    ) {
+      return;
+    }
+    await this.#runSweep();
+  }
+
+  /**
+   * Arrêt : plus de dépôt, attentes annulées, écritures en cours terminées,
+   * baux rendus — une autre instance reprend aussitôt ce qui attendait.
+   */
+  async stop(): Promise<void> {
+    if (this.#stopped) return;
+    this.#stopped = true;
+    this.#cancelSweep?.();
+    this.#cancelSweep = null;
+    await this.#sweeping;
+    this.#queue?.shutdown();
+    const outbox = this.#outbox;
+    if (outbox === null) return;
+    await this.#writer?.flush();
+    try {
+      await outbox.release(NOTIFICATION_QUEUE, this.#options.instanceId);
+    } catch (error) {
+      this.#options.log(
+        `baux non rendus à l'arrêt — repris à leur expiration : ${describe(error)}`,
+        "WARNING",
+      );
+    }
+  }
+
+  /** Instantané : mode, canaux, compteurs. */
+  status(): INotifierStatus {
+    const q = this.#queue;
+    return {
+      durable: this.#outbox !== null,
+      channels: [...this.#channels.keys()],
+      sentTotal: q?.sentTotal ?? 0,
+      failedTotal: q?.failedTotal ?? 0,
+      droppedTotal: q?.droppedTotal ?? 0,
+      pending: q?.pending ?? 0,
+      inFlight: q?.inFlight ?? 0,
+    };
+  }
+
+  #ready(): DeliveryQueue<unknown, string> {
+    const queue = this.#queue;
+    if (queue === null || this.#stopped) {
+      throw new NotificationError(
+        this.#stopped
+          ? "notifications arrêtées : plus aucun dépôt"
+          : "notifications pas encore démarrées (le service les ouvre au démarrage du Kernel)",
+        "NOTIFICATION_NOT_STARTED",
+      );
+    }
+    return queue;
+  }
+
+  #assertChannel(channel: string): void {
+    if (this.#channels.has(channel)) return;
+    throw new NotificationError(
+      `canal « ${channel} » inconnu (inscrits : ${[...this.#channels.keys()].join(", ") || "aucun"})`,
+      "NOTIFICATION_UNKNOWN_CHANNEL",
+      { channel },
+    );
+  }
+
+  async #deposit(
+    queue: DeliveryQueue<unknown, string>,
+    channel: string,
+    message: unknown,
+    delayMs: number,
+    transaction: INotificationTransaction | undefined,
+  ): Promise<string> {
+    const o = this.#options;
+    const messageId = o.newMessageId();
+    const outbox = this.#outbox;
+    if (outbox === null) {
+      const enqueue = (): void => {
+        queue.enqueue(
+          message,
+          channel,
+          delayMs > 0 ? { delayMs, messageId } : { messageId },
+        );
+      };
+      onCommit(transaction, enqueue);
+      return messageId;
+    }
+    const now = o.now();
+    const dueAt = now + delayMs;
+    await outbox.insert(
+      {
+        messageId,
+        queue: NOTIFICATION_QUEUE,
+        formatVersion: NOTIFICATION_FORMAT_VERSION,
+        attempt: 0,
+        dueAt,
+        createdAt: now,
+        body: { channel, message },
+        claimedBy: o.instanceId,
+        leaseUntil: now + o.leaseMs,
+      },
+      transaction,
+    );
+    onCommit(transaction, () => {
+      this.#load([
+        { payload: message, context: channel, attempt: 0, messageId, dueAt },
+      ]);
+    });
+    return messageId;
+  }
+
+  /**
+   * Remet des messages rangés à la file. Ce qu'elle ne peut pas prendre (pleine)
+   * reste en base, bail rendu : le balayage le reprendra quand la place revient.
+   */
+  #load(records: readonly IDeliveryRecord<unknown, string>[]): void {
+    const queue = this.#queue;
+    if (queue === null || records.length === 0) return;
+    const taken = queue.restore(records);
+    const writer = this.#writer;
+    for (let i = taken; i < records.length; i++) {
+      const record = records[i];
+      if (record === undefined) continue;
+      writer?.releaseOne(record.messageId);
+      this.#options.log(
+        `message ${record.messageId} : file pleine, laissé en base — repris au prochain balayage`,
+        "WARNING",
+      );
+    }
+  }
+
+  async #runSweep(): Promise<void> {
+    const sweep = this.#sweep();
+    this.#sweeping = sweep;
+    try {
+      await sweep;
+    } finally {
+      this.#sweeping = null;
+      if (!this.#stopped) {
+        this.#cancelSweep = this.#options.schedule(() => {
+          this.#cancelSweep = null;
+          void this.#runSweep();
+        }, this.#options.sweepIntervalMs);
+      }
+    }
+  }
+
+  /** Un balayage : prolonger nos baux, reprendre les baux expirés, à la place libre. */
+  async #sweep(): Promise<void> {
+    const outbox = this.#outbox;
+    const queue = this.#queue;
+    if (outbox === null || queue === null) return;
+    const o = this.#options;
+    try {
+      const now = o.now();
+      const until = now + o.leaseMs;
+      await outbox.renew(NOTIFICATION_QUEUE, o.instanceId, until);
+      const room = o.maxQueue - queue.pending;
+      if (room <= 0 || this.#stopped) return;
+      const rows = await outbox.claimExpired(
+        NOTIFICATION_QUEUE,
+        o.instanceId,
+        now,
+        until,
+        room,
+      );
+      const records: IDeliveryRecord<unknown, string>[] = [];
+      for (const row of rows) {
+        const record = this.#readRow(row);
+        if (record !== null) records.push(record);
+      }
+      if (records.length > 0) {
+        o.log(
+          `${records.length} notification(s) reprise(s) de la base`,
+          "INFO",
+        );
+      }
+      this.#load(records);
+    } catch (error) {
+      o.log(
+        `balayage des notifications en échec : ${describe(error)}`,
+        "ERROR",
+      );
+    }
+  }
+
+  /**
+   * Une ligne relue → un enregistrement de la file, ou `null` si elle ne se lit
+   * pas ici. Une ligne illisible n'est JAMAIS jetée : elle reste en base, sous
+   * notre bail jusqu'à l'arrêt, et se signale une fois — une instance d'une
+   * autre version, ou qui porte le canal, la reprendra.
+   */
+  #readRow(row: IOutboxRecord): IDeliveryRecord<unknown, string> | null {
+    let problem: string;
+    const body = row.body;
+    if (row.formatVersion !== NOTIFICATION_FORMAT_VERSION) {
+      problem = `format ${row.formatVersion} inconnu de cette version (attendu ${NOTIFICATION_FORMAT_VERSION})`;
+    } else if (
+      !isObject(body) ||
+      typeof body["channel"] !== "string" ||
+      !("message" in body)
+    ) {
+      problem = "corps illisible (canal ou message absent)";
+    } else if (!this.#channels.has(body["channel"])) {
+      problem = `canal « ${body["channel"]} » non inscrit sur cette instance`;
+    } else {
+      return {
+        payload: body["message"],
+        context: body["channel"],
+        attempt: row.attempt,
+        messageId: row.messageId,
+        dueAt: row.dueAt,
+      };
+    }
+    const reported = (this.#reported ??= new Set());
+    if (!reported.has(row.messageId)) {
+      reported.add(row.messageId);
+      this.#options.log(
+        `message ${row.messageId} laissé en base : ${problem}`,
+        "ERROR",
+      );
+    }
+    return null;
+  }
+}
+
+/** Délai demandé, validé. */
+function readDelay(options: ISendOptions | undefined): number {
+  const delayMs = options?.delayMs ?? 0;
+  if (!Number.isFinite(delayMs) || delayMs < 0) {
+    throw new NotificationError(
+      `delayMs invalide (${String(delayMs)}) — un nombre fini ≥ 0`,
+      "NOTIFICATION_INVALID_DELAY",
+    );
+  }
+  return delayMs;
+}
+
+/**
+ * Refuse NOMMÉMENT une transaction qui ne sait pas dire sa validation : sans
+ * elle, une annulation enverrait quand même (contrat `ITransaction.afterCommit`).
+ */
+function assertCommitHook(
+  transaction: INotificationTransaction | undefined,
+): void {
+  if (transaction !== undefined && transaction.afterCommit === undefined) {
+    throw new NotificationError(
+      "la transaction fournie ne porte pas afterCommit : impossible de n'envoyer qu'après validation",
+      "NOTIFICATION_TRANSACTION_WITHOUT_COMMIT_HOOK",
+    );
+  }
+}
+
+/** `fn` après validation de la transaction, ou tout de suite sans transaction. */
+function onCommit(
+  transaction: INotificationTransaction | undefined,
+  fn: () => void,
+): void {
+  if (transaction?.afterCommit === undefined) {
+    fn();
+    return;
+  }
+  transaction.afterCommit(fn);
+}
+
+function describe(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}

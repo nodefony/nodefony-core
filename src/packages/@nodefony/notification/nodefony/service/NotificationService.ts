@@ -1,30 +1,62 @@
-import { Service, Module, injectable } from "nodefony";
+import { randomUUID } from "node:crypto";
+import {
+  AUTO_STORE,
+  EMPTY_INFRA,
+  Module,
+  Service,
+  durableStoreRemedy,
+  getDeliveryOutboxFactory,
+  injectable,
+  listDeliveryOutboxes,
+  resolveAutoStore,
+  storeConnectivity,
+  type IDeliveryOutbox,
+} from "nodefony";
 import type { INotificationService } from "../interfaces/INotificationService";
+import type {
+  INotificationChannel,
+  INotificationChannelRegistry,
+  ISendOptions,
+  NotificationChannelName,
+  RoutedMessageIds,
+  RoutedNotification,
+} from "../interfaces/INotificationChannel";
 import type { INotificationConfig } from "../config/config";
 import { defineNotificationConfig } from "../config/defineModuleConfig";
+import { Notifier, type INotifierStatus } from "../src/Notifier";
+import { NotificationError } from "../src/errors/NotificationError";
+
+/** Minuteur réel, sans retenir l'arrêt du processus. */
+function schedule(fn: () => void, ms: number): () => void {
+  const timer = setTimeout(fn, ms);
+  timer.unref();
+  return () => clearTimeout(timer);
+}
 
 /**
- * Service principal du module — la logique vit ici, pas dans les controllers :
- * la même méthode sert HTTP, la socket, la CLI ou un autre module. Guide
- * complet (deux noms, injection, cycle de vie, tâche périodique) :
- * `node_modules/nodefony/docs/service.md`.
+ * Joindre un utilisateur : envoi DIRECT par canal, ou notification ROUTÉE sur
+ * plusieurs canaux (ADR-0031 N2). Nom au conteneur : `notification`.
  *
- * - `@injectable()` nomme la CLASSE (`@Inject("NotificationService")`) ;
- *   `super("notification", …)` nomme l'INSTANCE (`container.get("notification")`).
- * - Ne pas redéclarer `options` : `Service` l'assigne par le 4ᵉ argument du
- *   `super()` ; `cfg` en garde la référence typée.
- * - Ne recopie pas ce fichier pour un autre service :
- *   `npx nodefony create service <Nom> [--inject <Autre>]` l'écrit à jour.
+ * Cycle de vie : le rangement se résout au démarrage du Kernel (`onBoot`, la
+ * base est connectée), la reprise des messages rangés part à `onReady` (les
+ * canaux sont inscrits), l'arrêt rend les baux (`onTerminate`). Un canal
+ * s'inscrit donc avant `onReady` — au démarrage du module qui l'apporte.
+ *
+ * @example
+ * ```ts
+ * const notifications = this.get<NotificationService>("notification");
+ * await notifications.send("mail", { to, subject: "Mot de passe oublié" });
+ * ```
  */
 @injectable()
 class NotificationService extends Service implements INotificationService {
   module: Module;
   private readonly cfg: INotificationConfig;
+  readonly #notifier: Notifier;
 
   constructor(module: Module) {
-    // La config que le module a VALIDÉE à `onKernelRegister` — relue par le
-    // même builder, jamais affirmée : un `as` ferait taire le typage sans rien
-    // vérifier.
+    // La config que le module a VALIDÉE à `onKernelRegister`, relue par le même
+    // builder, jamais affirmée.
     const merged = defineNotificationConfig(module.options);
     super(
       "notification",
@@ -34,24 +66,125 @@ class NotificationService extends Service implements INotificationService {
     );
     this.module = module;
     this.cfg = merged;
+    this.#notifier = new Notifier({
+      maxQueue: merged.maxQueue,
+      maxConcurrent: merged.maxConcurrent,
+      maxRetries: merged.maxRetries,
+      instanceId: randomUUID(),
+      leaseMs: merged.leaseMs,
+      sweepIntervalMs: merged.sweepIntervalMs,
+      now: Date.now,
+      schedule,
+      newMessageId: () => randomUUID(),
+      log: (message, severity) => this.log(message, severity),
+    });
+    if (merged.enabled) {
+      this.kernel?.once("onBoot", () => this.#open());
+      this.kernel?.once("onReady", () => {
+        void this.#notifier.recover();
+      });
+      this.kernel?.once("onTerminate", () => this.#notifier.stop());
+    }
+  }
+
+  /** {@inheritDoc INotificationService.registerChannel} */
+  registerChannel<K extends NotificationChannelName>(
+    channel: INotificationChannel<INotificationChannelRegistry[K]> & {
+      readonly name: K;
+    },
+  ): void {
+    this.#notifier.registerChannel(channel);
+  }
+
+  /** {@inheritDoc INotificationService.send} */
+  send<K extends NotificationChannelName>(
+    channel: K,
+    message: INotificationChannelRegistry[K],
+    options?: ISendOptions,
+  ): Promise<string> {
+    return this.#notifier.send(channel, message, options);
+  }
+
+  /** {@inheritDoc INotificationService.notify} */
+  notify(
+    notification: RoutedNotification,
+    options?: ISendOptions,
+  ): Promise<RoutedMessageIds> {
+    return this.#notifier.notify(notification, options);
+  }
+
+  /** {@inheritDoc INotificationService.status} */
+  status(): INotifierStatus & { readonly enabled: boolean } {
+    return { enabled: this.cfg.enabled, ...this.#notifier.status() };
   }
 
   /**
-   * Démarrage, appelé UNE fois après la construction. ⚠️ `init`, pas
-   * `initialize` : un `initialize` sur un service n'est jamais appelé.
+   * Résout le rangement (`store`) et ouvre la file. Doctrine des stores du
+   * framework : un rangement EXPLICITE qui ne s'ouvre pas avorte le démarrage
+   * en production, et retombe en mémoire, annoncé, ailleurs.
    */
-  async init(): Promise<this> {
-    this.log("service notification initialisé", "DEBUG");
-    return this;
-  }
-
-  /** Exemple de méthode métier — à remplacer par la vôtre. */
-  greet(who = "monde"): string {
-    return `${this.cfg.greeting}, ${who} !`;
-  }
-
-  status(): { ready: boolean } {
-    return { ready: this.cfg.enabled };
+  #open(): void {
+    const configured = this.cfg.store;
+    let name = configured;
+    let reason = `store explicitement configuré ("${configured}")`;
+    const connectivity = storeConnectivity(this.kernel);
+    if (name === AUTO_STORE) {
+      const auto = resolveAutoStore(
+        "durable",
+        this.kernel?.infra ?? EMPTY_INFRA,
+        listDeliveryOutboxes(),
+        "memory",
+        connectivity,
+      );
+      name = auto.store;
+      reason = auto.reason;
+    }
+    const production = this.kernel?.environment === "production";
+    let outbox: IDeliveryOutbox<unknown> | null = null;
+    if (name !== "memory") {
+      try {
+        const factory = getDeliveryOutboxFactory(name);
+        if (factory === undefined) {
+          throw new NotificationError(
+            `inconnu (enregistrés : ${listDeliveryOutboxes().join(", ")})`,
+            "NOTIFICATION_UNKNOWN_STORE",
+          );
+        }
+        outbox = factory();
+      } catch (error) {
+        const message = `notification.store "${name}" : ${error instanceof Error ? error.message : String(error)}`;
+        if (production) {
+          throw new NotificationError(
+            `${message} — démarrage interrompu`,
+            "NOTIFICATION_STORE_UNAVAILABLE",
+            { store: name },
+          );
+        }
+        this.log(
+          `${message} — les messages attendront en mémoire, perdus à l'arrêt`,
+          "CRITIC",
+        );
+        name = "memory";
+        reason = `repli : ${message}`;
+      }
+    }
+    if (outbox === null && production) {
+      this.log(
+        `notification.store "memory" en PRODUCTION — un message en attente est perdu à l'arrêt. ` +
+          durableStoreRemedy(connectivity),
+        "WARNING",
+      );
+    }
+    this.kernel?.registerStoreResolution({
+      brick: "notification",
+      nature: "durable",
+      configured,
+      resolved: name,
+      available: listDeliveryOutboxes(),
+      reason,
+      configPath: "notification.store",
+    });
+    this.#notifier.start(outbox);
   }
 }
 
