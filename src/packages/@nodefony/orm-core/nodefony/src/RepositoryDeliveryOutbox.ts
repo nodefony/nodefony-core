@@ -127,6 +127,15 @@ export class RepositoryDeliveryOutbox implements IDeliveryOutbox<ITransaction> {
     );
   }
 
+  /** {@inheritDoc IDeliveryOutbox.releaseOne} */
+  async releaseOne(messageId: string, owner: string): Promise<boolean> {
+    const released = await this.#repo.updateMany(
+      { messageId, claimedBy: owner },
+      { leaseUntil: 0 },
+    );
+    return released > 0;
+  }
+
   /** {@inheritDoc IDeliveryOutbox.count} */
   count(queue: string): Promise<number> {
     return this.#repo.count({ queue });

@@ -115,6 +115,16 @@ export interface IDeliveryOutbox<TTransaction = never> {
    */
   release(queue: string, owner: string): Promise<number>;
 
+  /**
+   * Rend le bail d'UN message, seulement si `owner` le tient encore : la ligne
+   * redevient reprenable aussitôt. Sert au message rangé que l'instance ne peut
+   * pas prendre en charge (sa file est pleine) — sans quoi elle le garderait,
+   * bail prolongé à chaque battement, sans jamais l'envoyer.
+   *
+   * @returns `true` si le bail a été rendu.
+   */
+  releaseOne(messageId: string, owner: string): Promise<boolean>;
+
   /** Nombre de messages rangés dans la file, quel que soit leur bail. */
   count(queue: string): Promise<number>;
 }

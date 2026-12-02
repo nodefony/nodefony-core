@@ -138,6 +138,15 @@ export class MemoryDeliveryOutbox implements IDeliveryOutbox {
     return Promise.resolve(released);
   }
 
+  releaseOne(messageId: string, owner: string): Promise<boolean> {
+    const row = this.#rows.get(messageId);
+    if (row === undefined || row.claimedBy !== owner) {
+      return Promise.resolve(false);
+    }
+    row.leaseUntil = 0;
+    return Promise.resolve(true);
+  }
+
   count(queue: string): Promise<number> {
     let total = 0;
     for (const row of this.#rows.values()) if (row.queue === queue) total++;

@@ -293,6 +293,30 @@ export function runDeliveryOutboxContract<TTransaction>(
       ]);
     });
 
+    it("rend le bail d'UN message, seulement sous le bail de son détenteur", async () => {
+      await outbox().insert(record("m-one", { claimedBy: "pod-a" }));
+      await outbox().insert(record("m-kept", { claimedBy: "pod-a" }));
+      assert.equal(
+        await outbox().releaseOne("m-one", "pod-b"),
+        false,
+        "une instance ne rend pas le bail d'une autre",
+      );
+      assert.equal(await outbox().releaseOne("m-absent", "pod-a"), false);
+      assert.equal(await outbox().releaseOne("m-one", "pod-a"), true);
+      const claimed = await outbox().claimExpired(
+        QUEUE,
+        "pod-c",
+        T0,
+        T0 + MINUTE,
+        10,
+      );
+      assert.deepEqual(
+        claimed.map((r) => r.messageId),
+        ["m-one"],
+        "seul le message rendu devient reprenable",
+      );
+    });
+
     it("deux instances qui reprennent en même temps ne gagnent jamais la même ligne", async () => {
       const rounds = 5;
       const perRound = 20;
