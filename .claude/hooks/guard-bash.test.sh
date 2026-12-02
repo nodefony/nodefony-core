@@ -148,6 +148,8 @@ EOF" \
   'npm test 2>&1 | tail -20' 'npx vitest run x.test.ts | head -50' \
   'npm run build 2>&1 | grep -i error | head' 'npx tsc --noEmit -p . | tail -5' \
   'npm run test:memory 2>&1 | tail -30' \
+  'git push -q 2>&1 | rg -v "^remote:" | head -3' 'git push | tail -5' \
+  'git commit -q -m x | head -2' 'git -C src push origin dev 2>&1 | head' \
   'npx vitest run | grep FAIL; echo "exit $?"' 'node x.mjs | tee tmp/runs/a.log; echo $?' \
   'git add . && git commit -m x' 'git -C src add -A' 'git add --all' \
   'git commit --no-verify -m x' 'git push --no-verify' \
@@ -179,7 +181,7 @@ for c in 'git commit -m "docs: pas de trailer Co-Authored"' 'npm test > tmp/runs
   'set -o pipefail; node a.mjs | grep x; echo $?' 'ls 2>&1 | grep x' 'git log --oneline | head -5' \
   'rg -n foo src | head -20' 'npm run dev | tail -f' 'git add -- a.ts b.ts' 'git add -u' \
   'gh issue comment 618 --body "x && y"' 'rm -f a.txt' 'rm -r vide/' 'echo "rm -rf x"' \
-  'node -e "a | tail; echo $?"'; do
+  'node -e "a | tail; echo $?"' 'git push > tmp/runs/push.log 2>&1' 'git show HEAD | head -40'; do
   t PASSE "$c"
 done
 
