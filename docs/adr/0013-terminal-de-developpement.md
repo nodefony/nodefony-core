@@ -1060,6 +1060,20 @@ image.**
 transit de la sortie. `--no-watch` : pas de superviseur, le serveur dessine sa barre comme
 aujourd'hui (§1).
 
+**Pourquoi `--debug` reste hors du terminal.** Trois raisons, chacune suffisante :
+
+- **Le contrat de `--debug` est le journal BRUT, rien de caché** — chaque ligne, dans l'ordre,
+  telle qu'émise. Le terminal, lui, transforme ce qu'il montre : il met le journal en sourdine
+  pendant le démarrage (`BootReporter`), redessine par image et efface des lignes, superpose la
+  barre d'état, et ne garde qu'un historique borné (10 000 entrées ou 8 Mio, éviction par la
+  tête, §3). On ne débogue pas sur une sortie retouchée.
+- **C'est la porte de SECOURS du terminal lui-même.** Quand le défaut est dans le rendu, dans
+  le transit ou dans un crash survenu avant le verdict (§1), il faut une voie qui ne passe pas
+  par le code soupçonné. Une porte de secours qui traverserait le terminal masquerait
+  précisément les défauts du terminal.
+- **Le périmètre de la bascule était borné** : #536 exigeait « `plain` et `--debug`
+  inchangés », gardé par `src/nodefony/src/tests/startupScreen.test.ts`.
+
 ### 11. Zone centrale à plusieurs vues (amendement #903)
 
 Le socle sur lequel Vite (#692), l'invite (#538) et l'assistant (#539) se branchent — posé
