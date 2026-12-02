@@ -1035,6 +1035,13 @@ export type {
   IDeliveryStore,
   IEnqueueOptions,
 } from "./delivery/DeliveryQueue";
+// Boîte d'envoi durable (ADR-0031 N3) : contrat partagé par les rangements
+// Drizzle et Mongoose, implémentation mémoire de référence.
+export { MemoryDeliveryOutbox } from "./delivery/MemoryDeliveryOutbox";
+export type {
+  IDeliveryOutbox,
+  IOutboxRecord,
+} from "./delivery/IDeliveryOutbox";
 
 export type {
   IBootReport,
