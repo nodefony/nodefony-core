@@ -58,6 +58,7 @@ import {
   FRONTEND_PARAMS,
   wireGrantableScope,
   renderDemoModule,
+  LICENSE_FILE_NAMES,
 } from "../cli/scaffold/engine";
 import { ScaffoldWriter, diffLines } from "../cli/scaffold/writer";
 import { readBrandFavicon, readBrandLogo } from "../cli/scaffold/brandAssets";
@@ -7787,6 +7788,54 @@ describe("nodefony create — scaffold 3 fronts (spec + moteur + CLI)", () => {
           "Texte de la licence\n",
         );
         assert.isTrue(existsSync(path.join(r.dest, ".gitignore")));
+      });
+
+      /**
+       * Motif payé en CI (#84) : `@nodefony/notification`, né de la commande
+       * dans le dépôt du framework, a été refusé par la garde de publication —
+       * la racine porte `LICENSE.txt` (seul `LICENSE` était cherché) et une URL
+       * `git://` (recopiée telle quelle, morte depuis 2022).
+       */
+      it("hérite d'une licence sous un AUTRE nom reconnu par npm, et d'une URL de dépôt publiable", () => {
+        const dest = mono("mono");
+        rmSync(path.join(dest, "LICENSE"));
+        writeFileSync(path.join(dest, "LICENSE.txt"), "Texte en .txt\n");
+        const manifestPath = path.join(dest, "package.json");
+        const manifest = readJson(manifestPath);
+        manifest["repository"] = {
+          type: "git",
+          url: "git://example.test/acme.git",
+        };
+        writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
+        const r = mod(dest, { name: "blog", controller: "none" });
+        assert.equal(
+          readFileSync(path.join(r.dest, "LICENSE.txt"), "utf8"),
+          "Texte en .txt\n",
+        );
+        assert.deepEqual(
+          readJson(path.join(r.dest, "package.json"))["repository"],
+          {
+            type: "git",
+            url: "git+https://example.test/acme.git",
+            directory: "src/packages/@acme/blog",
+          },
+        );
+      });
+
+      it("reconnaît les MÊMES noms de licence que la garde de publication", async () => {
+        // Chemin CALCULÉ : la cible vit hors de ce paquet (cf imageCheck.test.ts).
+        const cible = new URL(
+          "../../../../scripts/release/release-core.mjs",
+          import.meta.url,
+        ).href;
+        const depot: unknown = await import(cible);
+        const names =
+          typeof depot === "object" &&
+          depot !== null &&
+          "FICHIERS_LICENCE" in depot
+            ? depot.FICHIERS_LICENCE
+            : undefined;
+        assert.deepEqual(names, [...LICENSE_FILE_NAMES]);
       });
 
       it("le code rendu du paquet n'affirme aucun type", () => {
