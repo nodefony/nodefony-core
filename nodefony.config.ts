@@ -68,6 +68,7 @@ export type { IStudioConfigInput } from "@nodefony/studio";
 export type { IDevkitConfigInput } from "@nodefony/devkit";
 export type { IAiConfigInput } from "@nodefony/ai";
 export type { ILangchainConfigInput } from "@nodefony/langchain";
+export type { INotificationConfigInput } from "@nodefony/notification";
 
 /** Type du catalogue d'env → `ctx.env` typé + auto-complété dans la fonction de config. */
 type Env = typeof env;
@@ -268,5 +269,8 @@ export default defineConfig<Env>((ctx) => ({
       { provider: "claude-code", tools: ["nodefony_inspect"] },
       { policy: "dev" },
     ),
+
+    // Module local du projet (src/packages/@nodefony/) — créé par `nodefony create module`.
+    use("@nodefony/notification", {}),
   ],
 }));

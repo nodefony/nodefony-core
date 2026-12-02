@@ -1,0 +1,57 @@
+{
+  "name": "@nodefony/notification",
+  "version": "10.0.3",
+  "type": "module",
+  "description": "Joindre un utilisateur — envoi direct par canal ou notification routée, rangée en base avant l'envoi",
+  "main": "./dist/index.js",
+  "types": "./dist/types/index.d.ts",
+  "exports": {
+    ".": {
+      "nodefony-source": "./index.ts",
+      "types": "./dist/types/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "docs"
+  ],
+  "scripts": {
+    "build": "rolldown -c rolldown.config.ts && tsgo -p tsconfig.declarations.json",
+    "clean": "node --eval \"require('node:fs').rmSync('dist',{recursive:true,force:true})\"",
+    "typecheck": "tsgo --noEmit -p tsconfig.json && tsgo --noEmit -p tsconfig.tests.json",
+    "test": "vitest run"
+  },
+  "nodefony": {
+    "configSchema": "./dist/nodefony/config/configSchema.js"
+  },
+  "peerDependencies": {
+    "nodefony": "^10.0.3",
+    "@nodefony/framework": "^10.0.3",
+    "zod": "^4.6.7",
+    "@nodefony/http": "^10.0.3"
+  },
+  "devDependencies": {
+    "nodefony": "^10.0.3",
+    "@nodefony/framework": "^10.0.3",
+    "@nodefony/http": "^10.0.3"
+  },
+  "dependencies": {
+    "tslib": "2.9.1"
+  },
+  "license": "Apache-2.0",
+  "author": "Christophe CAMENSULI <ccamensuli@gmail.com>",
+  "engines": {
+    "node": "^24.16.0 || >=26.0.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git://github.com/nodefony/nodefony-core.git",
+    "directory": "src/packages/@nodefony/notification"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}
