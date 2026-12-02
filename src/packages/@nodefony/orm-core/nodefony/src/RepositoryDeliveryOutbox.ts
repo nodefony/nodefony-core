@@ -38,8 +38,31 @@ export class RepositoryDeliveryOutbox implements IDeliveryOutbox<ITransaction> {
   readonly #repo: IRepository<IDeliveryOutboxRow>;
 
   /** @param repo - repository de l'entité {@link DELIVERY_OUTBOX_ENTITY}. */
-  constructor(repo: IRepository<IDeliveryOutboxRow>) {
+  readonly #connector: string | undefined;
+  readonly #location: string | undefined;
+
+  /**
+   * @param repo - dépôt de l'entité `delivery_outbox`, sur le connecteur visé.
+   * @param where - connecteur ORM porteur et emplacement physique (fichier
+   *   SQLite), publiés au registre des stores (Studio, `inspect stores`).
+   */
+  constructor(
+    repo: IRepository<IDeliveryOutboxRow>,
+    where?: { readonly connector?: string; readonly location?: string },
+  ) {
     this.#repo = repo;
+    this.#connector = where?.connector;
+    this.#location = where?.location;
+  }
+
+  /** Connecteur ORM porteur — lu par `readStoreConnector`. */
+  get connector(): string | undefined {
+    return this.#connector;
+  }
+
+  /** Emplacement physique de la base, ou `undefined` (réseau, mémoire). */
+  get location(): string | undefined {
+    return this.#location;
   }
 
   /** {@inheritDoc IDeliveryOutbox.insert} */

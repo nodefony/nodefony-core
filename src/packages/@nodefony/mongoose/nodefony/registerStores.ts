@@ -239,15 +239,13 @@ export function registerMongooseFrameworkStores(): IFrameworkStoresReport {
       if (getDeliveryOutboxFactory("mongoose")) {
         return;
       }
-      registerDeliveryOutbox(
-        "mongoose",
-        () =>
-          new RepositoryDeliveryOutbox(
-            resolveConnectedOrm(
-              `delivery outbox "mongoose"`,
-            ).getRepository<IDeliveryOutboxRow>(DELIVERY_OUTBOX_ENTITY),
-          ),
-      );
+      registerDeliveryOutbox("mongoose", () => {
+        const orm = resolveConnectedOrm(`delivery outbox "mongoose"`);
+        return new RepositoryDeliveryOutbox(
+          orm.getRepository<IDeliveryOutboxRow>(DELIVERY_OUTBOX_ENTITY),
+          { connector: orm.name },
+        );
+      });
     },
   );
 

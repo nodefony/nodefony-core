@@ -8,6 +8,8 @@ import {
   getDeliveryOutboxFactory,
   injectable,
   listDeliveryOutboxes,
+  readStoreConnector,
+  readStoreLocation,
   resolveAutoStore,
   storeConnectivity,
   type IDeliveryOutbox,
@@ -138,6 +140,7 @@ class NotificationService extends Service implements INotificationService {
       );
       name = auto.store;
       reason = auto.reason;
+      this.log(`notification.store "auto" → "${name}" (${reason})`, "INFO");
     }
     const production = this.kernel?.environment === "production";
     let outbox: IDeliveryOutbox<unknown> | null = null;
@@ -183,6 +186,8 @@ class NotificationService extends Service implements INotificationService {
       available: listDeliveryOutboxes(),
       reason,
       configPath: "notification.store",
+      location: readStoreLocation(outbox),
+      connector: readStoreConnector(outbox),
     });
     this.#notifier.start(outbox);
   }

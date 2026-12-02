@@ -2,7 +2,7 @@
   "schema": "nodefony.skills-registry/1",
   "standard": "agent-skills",
   "generatedBy": ".claude/skills/nodefony-skill/scripts/skills-doc.mjs",
-  "generatedAt": "2026-12-01",
+  "generatedAt": "2026-12-02",
   "count": 44,
   "repoScripts": [
     {
@@ -1399,6 +1399,7 @@
         "src/packages/@nodefony/http/vitest.integration.config.ts",
         "src/packages/@nodefony/http/vitest.proxy.config.ts",
         "src/packages/@nodefony/mongoose/vitest.config.ts",
+        "src/packages/@nodefony/notification/vitest.config.ts",
         "src/packages/@nodefony/orm-core/vitest.config.ts",
         "src/packages/@nodefony/realtime/vitest.cluster.config.ts",
         "src/packages/@nodefony/realtime/vitest.compat.config.ts",
@@ -1447,6 +1448,7 @@
         "src/packages/@nodefony/http/vitest.load.config.ts",
         "src/packages/@nodefony/http/vitest.proxy.config.ts",
         "src/packages/@nodefony/mongoose/vitest.config.ts",
+        "src/packages/@nodefony/notification/vitest.config.ts",
         "src/packages/@nodefony/orm-core/vitest.config.ts",
         "src/packages/@nodefony/realtime/vitest.cluster.config.ts",
         "src/packages/@nodefony/realtime/vitest.compat.config.ts",

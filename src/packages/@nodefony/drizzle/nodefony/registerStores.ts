@@ -382,16 +382,16 @@ export function registerDrizzleFrameworkStores(
       if (getDeliveryOutboxFactory("drizzle")) {
         return;
       }
-      registerDeliveryOutbox(
-        "drizzle",
-        () =>
-          new RepositoryDeliveryOutbox(
-            resolveConnectedOrm(
-              `delivery outbox "drizzle"`,
-              dialect,
-            ).getRepository<IDeliveryOutboxRow>(DELIVERY_OUTBOX_ENTITY),
-          ),
-      );
+      registerDeliveryOutbox("drizzle", () => {
+        const orm = resolveConnectedOrm(`delivery outbox "drizzle"`, dialect);
+        return new RepositoryDeliveryOutbox(
+          orm.getRepository<IDeliveryOutboxRow>(DELIVERY_OUTBOX_ENTITY),
+          {
+            connector: orm.name,
+            ...(orm.location === undefined ? {} : { location: orm.location }),
+          },
+        );
+      });
     },
   );
 

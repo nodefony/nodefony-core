@@ -98,6 +98,12 @@ export const RESERVED_ENTITY_NAMES: readonly IReservedEntity[] = [
     module: "security",
     advice: "table interne du module de sécurité — choisis un autre nom",
   },
+  {
+    name: "delivery_outbox",
+    module: "nodefony",
+    advice:
+      "boîte d'envoi du framework (messages rangés avant l'envoi : notifications) — choisis un autre nom",
+  },
 ];
 
 /**

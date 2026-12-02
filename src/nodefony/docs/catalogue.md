@@ -130,6 +130,15 @@ deux hubs temps réel qui ne se parlent pas.
 
 `@nodefony/devkit` se déclare `policy: "dev"` : hors développement, il n'est même pas importé.
 
+## Joindre un utilisateur
+
+| Paquet                   | Prends-le quand…                                                                                                                                                        | Ne le prends pas si…                                                                                      |
+| ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| `@nodefony/notification` | l'application prévient ses utilisateurs (courriel, SMS, poussée…) : envoi direct ou notification routée sur plusieurs canaux, réessais, rangement en base avant l'envoi | le message n'a pas à survivre à un redémarrage ni à être réessayé : un appel direct au fournisseur suffit |
+
+Avec une base (`drizzle` ou `mongoose`), un message en attente est rangé AVANT l'envoi et repris
+après un redémarrage ; sans base, il attend en mémoire, et toute perte est comptée.
+
 ## Intelligence artificielle
 
 | Paquet         | Prends-le quand…                                                                                                                                      | Ne le prends pas si…                 |
@@ -170,7 +179,9 @@ dossier.
   { "icon": "📘", "title": "@nodefony/documentation", "href": "../../packages/@nodefony/documentation/docs/index.md",
     "desc": "Le portail qui rend ces pages, et son data plane.", "meta": "méta" },
   { "icon": "🧰", "title": "@nodefony/devkit", "href": "../../packages/@nodefony/devkit/docs/index.md",
-    "desc": "Carte de visite de l'application, portes de découverte pour un agent.", "meta": "développement" }
+    "desc": "Carte de visite de l'application, portes de découverte pour un agent.", "meta": "développement" },
+  { "icon": "📨", "title": "@nodefony/notification", "href": "../../packages/@nodefony/notification/docs/index.md",
+    "desc": "Joindre un utilisateur : envoi direct ou routé, rangé en base avant l'envoi.", "meta": "messages" }
 ]
 ```
 
