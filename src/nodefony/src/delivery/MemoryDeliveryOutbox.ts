@@ -143,6 +143,7 @@ export class MemoryDeliveryOutbox implements IDeliveryOutbox {
     if (row === undefined || row.claimedBy !== owner) {
       return Promise.resolve(false);
     }
+    row.claimedBy = null;
     row.leaseUntil = 0;
     return Promise.resolve(true);
   }

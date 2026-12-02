@@ -303,6 +303,11 @@ export function runDeliveryOutboxContract<TTransaction>(
       );
       assert.equal(await outbox().releaseOne("m-absent", "pod-a"), false);
       assert.equal(await outbox().releaseOne("m-one", "pod-a"), true);
+      assert.equal(
+        await outbox().renew(QUEUE, "pod-a", T0 + 10 * MINUTE),
+        1,
+        "un bail rendu n'est plus prolongé par son ancien détenteur",
+      );
       const claimed = await outbox().claimExpired(
         QUEUE,
         "pod-c",

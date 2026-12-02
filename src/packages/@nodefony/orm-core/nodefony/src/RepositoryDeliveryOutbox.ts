@@ -131,7 +131,7 @@ export class RepositoryDeliveryOutbox implements IDeliveryOutbox<ITransaction> {
   async releaseOne(messageId: string, owner: string): Promise<boolean> {
     const released = await this.#repo.updateMany(
       { messageId, claimedBy: owner },
-      { leaseUntil: 0 },
+      { claimedBy: null, leaseUntil: 0 },
     );
     return released > 0;
   }

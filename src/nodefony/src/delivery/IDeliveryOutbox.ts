@@ -117,9 +117,11 @@ export interface IDeliveryOutbox<TTransaction = never> {
 
   /**
    * Rend le bail d'UN message, seulement si `owner` le tient encore : la ligne
-   * redevient reprenable aussitôt. Sert au message rangé que l'instance ne peut
-   * pas prendre en charge (sa file est pleine) — sans quoi elle le garderait,
-   * bail prolongé à chaque battement, sans jamais l'envoyer.
+   * n'est plus à personne (`claimedBy` vidé) et redevient reprenable aussitôt
+   * — le prochain `renew` de `owner` ne la reprend donc pas. Sert au message
+   * rangé que l'instance ne peut pas prendre en charge (sa file est pleine) —
+   * sans quoi elle le garderait, bail prolongé à chaque battement, sans jamais
+   * l'envoyer.
    *
    * @returns `true` si le bail a été rendu.
    */
