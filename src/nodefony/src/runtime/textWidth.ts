@@ -198,6 +198,45 @@ export function visibleWidth(text: string): number {
 }
 
 /**
+ * Le texte sans son dernier graphème — ce que Retour arrière efface : un
+ * émoji ou une lettre accentuée entiers, jamais une demi-unité UTF-16.
+ *
+ * @param text - le texte, sans séquence de contrôle.
+ * @returns le texte raccourci d'un graphème.
+ */
+export function withoutLastGrapheme(text: string): string {
+  let cut = 0;
+  let at = 0;
+  for (const unit of textUnits(text)) {
+    cut = at;
+    at += unit.text.length;
+  }
+  return text.slice(0, cut);
+}
+
+/**
+ * Le texte tel que l'œil le lit : couleurs, effacements et balises
+ * d'hyperlien retirés — ce qu'une recherche doit comparer, sans quoi
+ * `KERNEL onPreStart` ne se trouve pas dans `ESC[36mEVENT KERNELESC[39m onPreStart`.
+ *
+ * @param text - le texte, séquences de contrôle comprises.
+ * @returns le texte sans aucune séquence ; le même objet s'il n'en portait pas.
+ */
+export function visibleText(text: string): string {
+  let esc = text.indexOf("\x1b");
+  if (esc === -1) return text;
+  let out = "";
+  let from = 0;
+  while (esc !== -1) {
+    out += text.slice(from, esc);
+    // Un ESC isolé (séquence tronquée) ne se lit pas non plus.
+    from = esc + (controlSequenceLength(text, esc) || 1);
+    esc = text.indexOf("\x1b", from);
+  }
+  return out + text.slice(from);
+}
+
+/**
  * Largeur de `text[start, end)`, tranche sans séquence de contrôle : l'ASCII
  * imprimable compte une colonne sans segmenteur, seuls les morceaux non ASCII
  * passent par `Intl.Segmenter`. Une barre d'état (`·`, `✓` entre deux

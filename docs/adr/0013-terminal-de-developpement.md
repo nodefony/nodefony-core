@@ -931,6 +931,25 @@ readState?(args: readonly string[], ctx: IReadStateContext): Promise<ICommandRes
   (couleurs, souris, images) ; et un programme qui veut TOUTES les touches exige un préfixe
   pour sortir de son onglet. Le contrat `suspend` n'en est pas fermé : un onglet pourra
   s'ajouter là où `node-pty` est CONSTATÉ présent, le prêt restant le repli.
+- **Une ligne `&<filtre>` filtre le journal de l'onglet affiché (#1059)** — `&vite -route`,
+  repris du `&motif` de `less`, parce que `/` appartient aux commandes. Ce n'est pas une
+  action : rien ne se lance, rien ne s'écrit dans le journal qu'on filtre, mais la ligne entre
+  à l'historique (↑ la rappelle). Grammaire : termes tous exigés, `-terme` exclu, `/motif/`
+  expression régulière ; **casse intelligente** — une majuscule rend la casse exacte, donc
+  `&ERROR` vise la colonne de niveau et laisse les routes `…/error` que `&error` attrape
+  (`src/nodefony/src/service/dev/devLogFilter.ts#parseLogFilter`). `&` seul retire le filtre.
+  Le filtre porte sur le TEXTE affiché, couleurs et liens retirés
+  (`src/nodefony/src/runtime/textWidth.ts#visibleText`) : l'écran ne garde ni niveau ni
+  module par ligne. Il n'agit que sur l'affichage : l'onglet lit son historique à travers une
+  vue qui ne retient que des numéros
+  (`src/nodefony/src/service/dev/devLogFilter.ts#FilteredTranscript`), et le retirer rend
+  tout. L'onglet le dit dans son titre (`serveur ⧩ vite`) et la barre donne le compte, ou dit
+  qu'aucune ligne ne passe. **Ctrl+F sur une invite VIDE** ouvre la même chose en bande,
+  appliquée à chaque touche (`src/nodefony/src/service/dev/devLogFilterBand.ts#LogFilterBand`) :
+  Entrée garde, Échap rend le filtre d'avant. Sur une saisie non vide, Ctrl+F reste « caractère
+  suivant », la convention readline — la règle de Ctrl+D, qui efface ou arrête selon la saisie.
+  Filtrer par niveau ou par module, depuis le journal structuré (`logs/search`), est un autre
+  geste : il interroge le serveur, celui-ci ne coûte rien.
 
 ### 8. L'assistant : un client de l'application, jamais un passe-droit
 
@@ -1263,6 +1282,7 @@ appris à leurs dépens. Relevé hors ligne : skill `nodefony-rfc`, `references/
 | **Textual**                                                               | régions et segments immuables en cache                                 | liste plate de régions, pas d'arbre de composants                               |
 | **Ink**                                                                   | rendu par ligne                                                        | aucune dépendance d'exécution (voir Alternatives)                               |
 | **`!cmd` d'IPython, `:!cmd` de Vim, mode `!` de Claude Code**             | une ligne préfixée par `!` part au shell, telle que tapée              | son propre onglet, sans terminal : un programme interactif n'y a pas de clavier |
+| **`&motif` de less ; `--smart-case` de ripgrep, `smartcase` de Vim**      | `&` filtre les lignes affichées ; une majuscule rend la casse exacte   | `-terme` exclut, là où less inverse par `&!` : `!` est le préfixe du shell      |
 | **Claude Code sous Windows Terminal (ConPTY)**                            | repeinte complète, les écritures positionnées y laissant des fragments | — (repris tel quel, §2)                                                         |
 | **string-width**                                                          | préfixe ASCII compté sans segmenteur, un seul `Intl.Segmenter`         | aucune dépendance : la règle est reprise dans `textWidth.ts`                    |
 

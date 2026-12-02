@@ -8,7 +8,13 @@
  * filtre, sans rouvrir le terminal.
  */
 import type { DevHistory, MergedTranscript } from "./devHistory";
-import { FrameHeights, type IScrollAnchor, type ViewOutcome } from "./devFrame";
+import {
+  FrameHeights,
+  type IScrollAnchor,
+  type ITranscriptReader,
+  type ViewOutcome,
+} from "./devFrame";
+import type { FilteredTranscript } from "./devLogFilter";
 import type { PanelCursor } from "./devPanel";
 import type { PendingQuestion } from "./devQuestion";
 
@@ -114,6 +120,11 @@ export class DevView {
    * l'écran (#538, lot 2b-2) — `null` tant qu'aucune n'a été posée.
    */
   asking: PendingQuestion[] | null = null;
+  /**
+   * Son filtre d'affichage (`&vite`, Ctrl+F — #1059), `null` sans filtre :
+   * créé au premier filtre posé, jamais alloué pour un onglet qui n'en a pas.
+   */
+  filtered: FilteredTranscript | null = null;
 
   /**
    * @param history - l'historique par canal.
@@ -140,6 +151,15 @@ export class DevView {
     this.match = (channel) => channel === promptChannel || match(channel);
     this.alwaysShown = alwaysShown;
     this.transcript = history.merge(this.match);
+  }
+
+  /**
+   * Ce que l'image et la sélection lisent : ses lignes vues à travers son
+   * filtre, sinon tout son historique. Le compte des non-vues et l'effacement
+   * lisent toujours l'historique entier (`transcript`).
+   */
+  get reader(): ITranscriptReader {
+    return this.filtered ?? this.transcript;
   }
 
   /** Entrées arrivées depuis la dernière image qui l'a montré. */

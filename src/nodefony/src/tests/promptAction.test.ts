@@ -173,7 +173,7 @@ describe("supervisorActions — les verbes de l'invite", () => {
       "commande inconnue : /nope — /help pour l'aide\n",
     );
     expect(describeUnmatchedInput("quit")).to.equal(
-      "les commandes commencent par « / », une ligne du shell par « ! » — /help pour l'aide\n",
+      "les commandes commencent par « / », une ligne du shell par « ! », un filtre du journal par « & » — /help pour l'aide\n",
     );
   });
 });

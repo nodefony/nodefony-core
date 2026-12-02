@@ -1958,3 +1958,165 @@ describe("plein écran — `/term`, le terminal prêté (#538)", () => {
     terminal.close();
   });
 });
+
+describe("plein écran — le filtre du journal, & et Ctrl+F (#1059)", () => {
+  const CTRL_F = "\x06";
+  const ESCAPE = "\x1b";
+  const JOURNAL = [
+    "INFO    MODULE studio      : studio UI delivery: vite",
+    "DEBUG   reverse-proxy      : mount /_vite/default/ (module)",
+    "DEBUG   MODULE test        : route + [GET] /nodefony/test/fw/error/sync",
+    "INFO    frontend           : vite [vue] ready on 127.0.0.1:5181",
+    "ERROR   MODULE demo        : demo.ts a planté",
+  ];
+  // La barre d'état porte ses messages en 120×30, le décor réel.
+  const W = 120;
+  const H = 30;
+  /** Une invite au décor du Deck : barre d'état posée, journal réel. */
+  function deck() {
+    const set = prompted(false, W, H);
+    set.terminal.setStatus(
+      null,
+      { project: "mon-app", readyAt: "16:48", reloads: 0 },
+      "ready",
+    );
+    for (const line of JOURNAL)
+      set.terminal.ingest("server", "out", `${line}\n`);
+    return set;
+  }
+  const shows = (lines: readonly string[], text: string): boolean =>
+    lines.some((l) => l.includes(text));
+
+  it("&vite -mount ne montre que les lignes retenues, sans écho ; & seul rend tout", async () => {
+    const { written, input, terminal } = deck();
+    input.type("&vite -mount" + ENTER);
+    await nextFrame();
+    let lines = await screen(written, W, H);
+    expect(shows(lines, "studio UI delivery: vite")).to.equal(true);
+    expect(shows(lines, "vite [vue] ready")).to.equal(true);
+    expect(shows(lines, "mount /_vite/default/")).to.equal(false);
+    expect(shows(lines, "route + [GET]")).to.equal(false);
+    // Le filtre ne s'écrit pas dans le journal qu'il filtre.
+    expect(shows(lines, "❯ &vite")).to.equal(false);
+    expect(shows(lines, "filtre « vite -mount » : 2/5 lignes")).to.equal(true);
+    input.type("&" + ENTER);
+    await nextFrame();
+    lines = await screen(written, W, H);
+    expect(shows(lines, "mount /_vite/default/")).to.equal(true);
+    expect(shows(lines, "route + [GET]")).to.equal(true);
+    expect(shows(lines, "filtre «")).to.equal(false);
+    terminal.close();
+  });
+
+  it("casse intelligente : &ERROR garde le niveau, laisse la route /error", async () => {
+    const { written, input, terminal } = deck();
+    input.type("&ERROR" + ENTER);
+    await nextFrame();
+    const lines = await screen(written, W, H);
+    expect(shows(lines, "demo.ts a planté")).to.equal(true);
+    expect(shows(lines, "/fw/error/sync")).to.equal(false);
+    terminal.close();
+  });
+
+  it("une ligne arrivée après coup passe le filtre en direct", async () => {
+    const { written, input, terminal } = deck();
+    input.type("&vite" + ENTER);
+    terminal.ingest(
+      "server",
+      "out",
+      "vite [angular] ready on 127.0.0.1:5177\n",
+    );
+    terminal.ingest("server", "out", "rien à voir\n");
+    await nextFrame();
+    const lines = await screen(written, W, H);
+    expect(shows(lines, "vite [angular] ready")).to.equal(true);
+    expect(shows(lines, "rien à voir")).to.equal(false);
+    terminal.close();
+  });
+
+  it("aucune ligne ne passe : la barre le dit", async () => {
+    const { written, input, terminal } = deck();
+    input.type("&introuvable" + ENTER);
+    await nextFrame();
+    expect(
+      shows(
+        await screen(written, W, H),
+        "aucune ligne ne correspond à « introuvable »",
+      ),
+    ).to.equal(true);
+    terminal.close();
+  });
+
+  it("une expression non fermée reste dans la saisie, l'erreur dite, rien filtré", async () => {
+    const { written, input, terminal } = deck();
+    input.type("&/ready" + ENTER);
+    await nextFrame();
+    const lines = await screen(written, W, H);
+    expect(shows(lines, "expression non fermée")).to.equal(true);
+    expect(lines.some((l) => l === "❯ &/ready")).to.equal(true);
+    expect(shows(lines, "mount /_vite/default/")).to.equal(true);
+    terminal.close();
+  });
+
+  it("↑ rappelle le filtre : il est gardé dans l'historique", async () => {
+    const { written, input, terminal } = deck();
+    input.type("&vite" + ENTER);
+    input.type(UP);
+    await nextFrame();
+    expect((await screen(written, W, H)).some((l) => l === "❯ &vite")).to.equal(
+      true,
+    );
+    terminal.close();
+  });
+
+  it("le titre de l'onglet porte le filtre", async () => {
+    const { written, input, terminal } = deck();
+    terminal.addView({ id: "run:1", title: "run", channels: "run:1" });
+    input.type("&vite" + ENTER);
+    await nextFrame();
+    expect(shows(await screen(written, W, H), "serveur ⧩ vite")).to.equal(true);
+    terminal.close();
+  });
+
+  it("Ctrl+F sur une invite vide filtre à la frappe ; Échap rend le journal entier", async () => {
+    const { written, input, terminal } = deck();
+    input.type(CTRL_F);
+    expect(terminal.band).to.not.equal(null);
+    input.type("ready");
+    await nextFrame();
+    let lines = await screen(written, W, H);
+    expect(shows(lines, "vite [vue] ready")).to.equal(true);
+    expect(shows(lines, "mount /_vite/default/")).to.equal(false);
+    expect(shows(lines, "& ready")).to.equal(true);
+    input.type(ESCAPE);
+    // Échap seul : attendre la bande RETIRÉE, pas une durée.
+    await vi.waitFor(() => expect(terminal.band).to.equal(null));
+    await nextFrame();
+    lines = await screen(written, W, H);
+    expect(shows(lines, "mount /_vite/default/")).to.equal(true);
+    terminal.close();
+  });
+
+  it("Ctrl+F puis Entrée garde le filtre", async () => {
+    const { written, input, terminal } = deck();
+    input.type(CTRL_F + "ready" + ENTER);
+    await nextFrame();
+    expect(terminal.band).to.equal(null);
+    const lines = await screen(written, W, H);
+    expect(shows(lines, "mount /_vite/default/")).to.equal(false);
+    expect(shows(lines, "filtre « ready » : 1/5 lignes")).to.equal(true);
+    terminal.close();
+  });
+
+  it("Ctrl+F dans une saisie avance le curseur, comme avant (D3)", async () => {
+    const { written, input, terminal } = deck();
+    // Ctrl+A au début, Ctrl+F avance d'un caractère, puis on insère.
+    input.type("ab\x01" + CTRL_F + "X");
+    await nextFrame();
+    expect(terminal.band).to.equal(null);
+    expect((await screen(written, W, H)).some((l) => l === "❯ aXb")).to.equal(
+      true,
+    );
+    terminal.close();
+  });
+});

@@ -217,6 +217,20 @@ export const SHELL_PROMPT_LINE = {
 } as const;
 
 /**
+ * Le préfixe d'un filtre du journal : `&vite -route`, repris du `&motif` de
+ * `less` (#1059). Un geste de l'écran, pas une action : il ne lance rien et
+ * ne s'écrit pas dans le journal qu'il filtre.
+ */
+export const PROMPT_FILTER_PREFIX = "&";
+
+/** Le filtre du journal dans l'invite (`devLogFilter.ts#parseLogFilter`). */
+export const FILTER_PROMPT_LINE = {
+  id: "filter",
+  usage: `${PROMPT_FILTER_PREFIX}mot -mot /regex/`,
+  does: "ne montrer, dans l'onglet, que les lignes qui contiennent chaque mot et aucun -mot ; une majuscule rend la casse exacte ; « & » seul rend tout",
+} as const;
+
+/**
  * La porte des programmes INTERACTIFS : `/term <ligne>` — un éditeur,
  * `npm init`, `git add -p`. La ligne part au shell comme une ligne `!`, mais
  * le terminal lui est prêté, clavier compris (`promptAction.ts#terminalLineAction`).
@@ -686,7 +700,7 @@ const PROMPT_VERB_MAX = 64;
 
 /**
  * Ce que l'invite répond à une saisie qu'aucune action ne reconnaît : la
- * commande inconnue nommée, ou — sans préfixe — les deux règles rappelées.
+ * commande inconnue nommée, ou — sans préfixe — les trois préfixes rappelés.
  *
  * @param input - la saisie refusée.
  * @returns le message, fin de ligne comprise.
@@ -695,7 +709,7 @@ export function describeUnmatchedInput(input: string): string {
   const help = `${PROMPT_COMMAND_PREFIX}help pour l'aide`;
   return input.trim().startsWith(PROMPT_COMMAND_PREFIX)
     ? `commande inconnue : ${PROMPT_COMMAND_PREFIX}${promptVerb(input)} — ${help}\n`
-    : `les commandes commencent par « ${PROMPT_COMMAND_PREFIX} », une ligne du shell par « ${PROMPT_SHELL_PREFIX} » — ${help}\n`;
+    : `les commandes commencent par « ${PROMPT_COMMAND_PREFIX} », une ligne du shell par « ${PROMPT_SHELL_PREFIX} », un filtre du journal par « ${PROMPT_FILTER_PREFIX} » — ${help}\n`;
 }
 
 /**
