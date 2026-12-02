@@ -31,8 +31,8 @@ coverageModule: drizzle
 # @nodefony/drizzle — l'ORM SQL par défaut
 
 > Le module que rencontre **toute application Nodefony** : il ouvre les connexions SQL, sert les
-> repositories de tes entités, et fournit au framework les **huit briques durables** (session,
-> utilisateurs, jetons, passkeys, 2FA, audit, webhooks, idempotence) sans que tu écrives une ligne de
+> repositories de tes entités, et fournit au framework les **neuf briques durables** (session,
+> utilisateurs, jetons, passkeys, 2FA, audit, webhooks, idempotence, notifications) sans que tu écrives une ligne de
 > câblage. **Trois dialectes** — SQLite, PostgreSQL, MySQL/MariaDB — derrière un même contrat de
 > repository ; le schéma de **tes** entités, lui, s'écrit pour un dialecte (cf
 > [Dialectes](#dialectes--une-base-par-déploiement-un-seul-code)). C'est le **driver SQL** des contrats de
@@ -61,7 +61,7 @@ Deux flux à distinguer, et c'est toute la lecture de cette page :
 
 1. **Le flux applicatif** (trait plein) — tes entités, tes repositories, tes transactions.
 2. **Le flux framework** (pointillés) — les briques durables que le module **déclare tout seul** au
-   démarrage, décrites dans [les huit stores](#les-huit-stores-du-framework--la-persistance-clé-en-main).
+   démarrage, décrites dans [les neuf stores](#les-neuf-stores-du-framework--la-persistance-clé-en-main).
 
 ## 📖 Lexique
 
@@ -113,8 +113,8 @@ fait retenir comme référence SQL du framework :
 Un adapter ORM classique s'arrête à « je traduis un repository en SQL ». Celui-ci va deux pas plus
 loin, et ces deux pas expliquent la taille de cette page.
 
-**1. Il porte le framework, pas seulement ton métier.** Les huit briques durables (session, users,
-jetons, passkeys, TOTP, audit, webhooks, idempotence) ont leurs tables **dans le module**, déclarées
+**1. Il porte le framework, pas seulement ton métier.** Les neuf briques durables (session, users,
+jetons, passkeys, TOTP, audit, webhooks, idempotence, notifications) ont leurs tables **dans le module**, déclarées
 au démarrage par `registerDrizzleFrameworkStores()` (`registerStores.ts#registerDrizzleFrameworkStores`). Aucune application
 n'écrit de `registerXStore(...)`.
 
@@ -140,7 +140,7 @@ parcours suit un ordre qui a une raison.
 
 1. [Démarrage rapide](#-démarrage-rapide) — la config, une entité, une requête. Copie-colle, ça marche.
 2. [Configuration](#-configuration) — ce que tu peux régler, et ce qui se résout tout seul.
-3. [Les huit stores](#les-huit-stores-du-framework--la-persistance-clé-en-main) — pourquoi tu n'as
+3. [Les neuf stores](#les-neuf-stores-du-framework--la-persistance-clé-en-main) — pourquoi tu n'as
    rien câblé et que la session persiste quand même.
 4. [Le tutoriel d'entité d'orm-core](../../orm-core/docs/tutorial-entity.md) — pour aller au-delà d'une table.
 
@@ -178,7 +178,7 @@ Le tableau pour situer en cinq secondes ; les cards en dessous pour savoir où l
 | [Repository](#-api-publique--du-repository-au-sql-brut)                   | CRUD portable, opérateurs riches, pagination      | à chaque requête                             |
 | [Transactions](#transactions--une-connexion-dédiée-jamais-le-pool)        | tout-ou-rien sur plusieurs écritures              | une opération ne doit jamais rester à moitié |
 | [Trappe SQL](#trappe-sql-brut--quand-labstraction-ne-suffit-plus)         | CTE, fenêtres, jointures arbitraires              | l'abstraction ne couvre pas ton besoin       |
-| [Les 8 stores](#les-huit-stores-du-framework--la-persistance-clé-en-main) | session, users, jetons, audit… durables           | jamais : c'est déjà branché                  |
+| [Les 9 stores](#les-neuf-stores-du-framework--la-persistance-clé-en-main) | session, users, jetons, audit… durables           | jamais : c'est déjà branché                  |
 | [Migrations](#migrations--deux-chemins-un-seul-schéma)                    | créer et faire évoluer les tables                 | avant le premier déploiement                 |
 | [Studio](#-observabilité--studio)                                         | voir les connexions, les entités, le graphe       | tu veux comprendre ce qui tourne             |
 
@@ -196,7 +196,7 @@ Le tableau pour situer en cinq secondes ; les cards en dessous pour savoir où l
   { "icon": "🔒", "title": "transactions", "href": "#transactions--une-connexion-dédiée-jamais-le-pool",
     "desc": "Ce qui réussit ensemble est commité ensemble, une exception annule tout. La section explique pourquoi une transaction emprunte une connexion dédiée au pool, et pourquoi seul `repo.withTransaction(tx)` y entre réellement — l'erreur classique coûte l'atomicité sans prévenir.",
     "meta": "une opération ne doit jamais rester à moitié" },
-  { "icon": "📦", "title": "stores", "href": "#les-huit-stores-du-framework--la-persistance-clé-en-main",
+  { "icon": "📦", "title": "stores", "href": "#les-neuf-stores-du-framework--la-persistance-clé-en-main",
     "desc": "Session, utilisateurs, jetons, passkeys, TOTP, audit, webhooks, idempotence : leurs tables vivent dans le module, leurs fabriques s'inscrivent seules dans les registres de `http`, `security` et `framework`. Rien à écrire.",
     "meta": "à lire pour savoir où sont tes données, ou pour couper la déclaration" },
   { "icon": "🗃️", "title": "dialectes", "href": "#dialectes--une-base-par-déploiement-un-seul-code",
@@ -331,7 +331,7 @@ curl -s http://localhost:5151/nodefony/orm/api/entities | head -20
 
 > [!TIP]
 > Tu n'as déclaré **aucun** store. Les tables `session`, `User`, `access_token`… apparaissent quand
-> même : c'est l'[auto-enregistrement](#les-huit-stores-du-framework--la-persistance-clé-en-main).
+> même : c'est l'[auto-enregistrement](#les-neuf-stores-du-framework--la-persistance-clé-en-main).
 
 ## ⚙️ Configuration
 
@@ -367,7 +367,7 @@ importable et testable sans serveur.
 | `migrations.check`         | `"fail" \| "warn" \| "off"`         | _par environnement_ | Schéma en retard : `fail` retient `/readyz` (production), `warn` ailleurs.                             |
 | `migrations.lockTimeoutMs` | `number`                            | `30000`             | Attente du verrou de migration entre exemplaires.                                                      |
 | `migrations.divergence`    | `"report" \| "fail" \| "off"`       | `"report"`          | Conduite face à une migration appliquée qui a changé depuis.                                           |
-| `frameworkEntities`        | `boolean`                           | `true`              | Déclare (ou non) le schéma des huit briques durables sur `default`.                                    |
+| `frameworkEntities`        | `boolean`                           | `true`              | Déclare (ou non) le schéma des neuf briques durables sur `default`.                                    |
 
 Table dérivée de `drizzleConfigSchema` (`config.ts#drizzleConfigSchema`) et de `SQL_DIALECTS` (`config.ts#SQL_DIALECTS`).
 
@@ -682,7 +682,7 @@ sequenceDiagram
   K->>M: onKernelRegister
   M->>M: defineDrizzleConfig() — valide, applique l'env, gèle
   M->>M: registerDrizzleFrameworkStores(dialecte)
-  Note over M: entités des 8 briques + fabriques<br/>dans les registres http/security/framework
+  Note over M: entités des 9 briques + fabriques<br/>dans les registres http/security/framework
   K->>S: onBoot
   S->>O: new DrizzleOrm(nom, {dialect, filename, url})
   O->>O: connexion + CREATE TABLE IF NOT EXISTS (dérivé)
@@ -707,7 +707,7 @@ connexion**, donc leurs tables sont créées au moment où l'ORM s'ouvre.
 | `DrizzleTransaction`   | `BEGIN`/`COMMIT`/`ROLLBACK` pilotés à la main, sur les trois dialectes | `DrizzleTransaction.ts#DrizzleTransaction.rollback`                                     |
 | `defineTable`          | une spécification logique → la table du dialecte demandé, typée        | `colKit.ts#defineTable`                                                                 |
 | `queryKit` (interne)   | le SQL brut des entités framework, émis **et exécuté** par dialecte    | `findUserIdBySocialProvider()` (`queryKit.ts#findUserIdBySocialProvider`)               |
-| `registerStores`       | l'auto-enregistrement des huit briques                                 | `registerDrizzleFrameworkStores()` (`registerStores.ts#registerDrizzleFrameworkStores`) |
+| `registerStores`       | l'auto-enregistrement des neuf briques                                 | `registerDrizzleFrameworkStores()` (`registerStores.ts#registerDrizzleFrameworkStores`) |
 
 ### Le DDL dérivé — comment les tables apparaissent
 
@@ -832,9 +832,9 @@ fonctions de fenêtre, sous-requêtes corrélées, jointures arbitraires. Deux c
 ce SQL n'est plus portable entre dialectes, et il **ne passe pas** par la sonde de profilage des
 requêtes.
 
-## Les huit stores du framework — la persistance clé en main
+## Les neuf stores du framework — la persistance clé en main
 
-C'est la partie qui distingue ce module d'un simple adapter : **charger `@nodefony/drizzle` rend huit
+C'est la partie qui distingue ce module d'un simple adapter : **charger `@nodefony/drizzle` rend neuf
 briques durables disponibles**, sans aucun câblage.
 
 <!-- prettier-ignore -->
@@ -848,8 +848,9 @@ briques durables disponibles**, sans aucun câblage.
 | Audit | `audit_event` | `IAuditStore` | le journal de sécurité, append-only |
 | Webhooks | `webhook_endpoint` | `IWebhookStore` | le registre des destinataires |
 | Idempotence | `idempotency_key` | `IIdempotencyStore` (core) | la dédup des mutations, **partagée** |
+| Notifications | `delivery_outbox` | `IDeliveryOutbox` (core) | les messages en attente d'envoi, repris après un redémarrage |
 
-Les huit sont portées sur les **trois** dialectes. Chaque table est déclarée par une spécification
+Les neuf sont portées sur les **trois** dialectes. Chaque table est déclarée par une spécification
 logique traduite par le colKit — par exemple la session (`SESSION_TABLE`, `sessionEntity.ts#SESSION_TABLE`)
 ou l'idempotence (`createIdempotencyTable`, `idempotencyEntity.ts#createIdempotencyTable`).
 
@@ -1099,7 +1100,7 @@ depuis vitest, jamais figés dans ce texte :
 
 - **intégration** — la config Zod, le banc orm-core, la jointure très complexe (CTE, fenêtres,
   sous-requêtes corrélées via la trappe native), le stockage de session, l'entité `User`, et chacun
-  des huit stores ;
+  des neuf stores ;
 - **bancs de contrat partagés** — les invariants que **tous** les backends doivent tenir, importés de
   leur module propriétaire (session et pagination depuis `http`, pagination d'audit depuis `security`)
   et rejoués ici ;

@@ -461,7 +461,7 @@ Tous auto-enregistrés, tous portés sur les **3 dialectes** (cf `*_PORTED` dans
 
 **Portabilité multi-dialecte** : `connector.dialect` + chargement paresseux de pg/mysql + **colKit**
 (`defineTable`, `mysqlJsonCompat`) + **queryKit** + repository PK-portable (`#pickOne`, chemins mysql sans
-RETURNING) + typage cross-dialecte (`DrizzleTable`/`execTable`) + OFFSET-sans-LIMIT routé. Les 8
+RETURNING) + typage cross-dialecte (`DrizzleTable`/`execTable`) + OFFSET-sans-LIMIT routé. Les 9
 briques framework sont portées et prouvées sur PostgreSQL et MySQL/MariaDB. Les fichiers de
 migration sont générés, versionnés, publiés et prouvés équivalents au DDL dérivé sur les 3
 dialectes, et les six commandes les écrivent et les posent sous verrou. L'état se lit AUSSI depuis

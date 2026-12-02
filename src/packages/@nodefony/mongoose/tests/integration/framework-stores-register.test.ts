@@ -1,7 +1,12 @@
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
-import { entityRegistry, ormRegistry } from "@nodefony/orm-core";
+import { listDeliveryOutboxes } from "nodefony";
+import {
+  DELIVERY_OUTBOX_ENTITY,
+  entityRegistry,
+  ormRegistry,
+} from "@nodefony/orm-core";
 import {
   listAuditStores,
   listTokenStores,
@@ -81,6 +86,12 @@ const BRICKS: readonly StoreManifestBrick[] = [
     backends: listIdempotencyStores,
     entityPresent: has(IDEMPOTENCY_ENTITY_NAME),
   },
+  // Boîte d'envoi du cœur : la brique `notification` y range ses messages.
+  {
+    brick: "notification",
+    backends: listDeliveryOutboxes,
+    entityPresent: has(DELIVERY_OUTBOX_ENTITY),
+  },
 ];
 
 describe("Mongoose — couverture des briques framework", () => {
@@ -103,6 +114,7 @@ describe("Mongoose — couverture des briques framework", () => {
       AUDIT_ENTITY_NAMES.events,
       WEBHOOK_ENDPOINT_ENTITY,
       IDEMPOTENCY_ENTITY_NAME,
+      DELIVERY_OUTBOX_ENTITY,
     ]) {
       entityRegistry.unregister(entity, FRAMEWORK_CONNECTOR);
     }

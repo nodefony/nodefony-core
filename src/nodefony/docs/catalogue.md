@@ -96,7 +96,7 @@ Un contrat commun, plusieurs implémentations : écris contre le contrat, choisi
 | --- | --- | --- |
 | `@nodefony/orm-core` | jamais directement — c'est le contrat, tiré par l'adaptateur que tu choisis | — |
 | `@nodefony/drizzle` | **le défaut** : SQL (PostgreSQL, MySQL/MariaDB, SQLite), `nodefony create entity` cible lui | tes données sont des documents sans schéma stable |
-| `@nodefony/mongoose` | MongoDB, données orientées document — il tient les huit stores du framework, comme `drizzle` | tu as besoin de clés étrangères ou de migrations versionnées : seul le SQL les tient |
+| `@nodefony/mongoose` | MongoDB, données orientées document — il tient les neuf stores du framework, comme `drizzle` | tu as besoin de clés étrangères ou de migrations versionnées : seul le SQL les tient |
 | `@nodefony/redis` | cache, sessions partagées entre pods, backplane du temps réel en cluster | un seul processus : les sessions en mémoire et le backplane local suffisent |
 
 **L'arbitrage qui revient le plus souvent** : `drizzle` ou `mongoose` ? Le générateur d'entités
@@ -108,7 +108,7 @@ SQL.
 
 **La couverture d'un adaptateur est ADAPTÉE à sa nature.** Chaque adaptateur déclare les
 _stores_ qu'il sait tenir (`nodefony.stores` de son `package.json`) : `drizzle` et `mongoose` les
-huit, `redis` quatre (`session`, `tokens`, `passkeys`, `idempotency`) — un cache ne garde pas un
+neuf, `redis` quatre (`session`, `tokens`, `passkeys`, `idempotency`) — un cache ne garde pas un
 journal d'audit ni des comptes. Conséquence pratique : `redis` complète une base, il ne la remplace
 pas, et `nodefony inspect stores` dit où chaque donnée atterrit RÉELLEMENT dans ton application.
 

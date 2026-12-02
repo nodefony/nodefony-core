@@ -28,4 +28,5 @@ export const DURABLE_BRICKS: readonly string[] = [
   "audit",
   "webhooks",
   "idempotency",
+  "notification",
 ];
