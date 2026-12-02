@@ -109,6 +109,7 @@ function prompted(
   });
   const verbs = {
     restart: vi.fn(async () => true),
+    debug: vi.fn(async () => "on" as const),
     clear: vi.fn(),
     close: vi.fn(() => terminal.closeView()),
     help: vi.fn(() => terminal.showHelp()),

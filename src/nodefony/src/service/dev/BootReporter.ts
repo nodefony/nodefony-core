@@ -35,6 +35,7 @@ import {
   type IScreenSymbols,
   type ScreenCharset,
   type IStartupView,
+  type IStatusContext,
 } from "./startupScreen";
 
 /** Frames braille du spinner (rotation fluide, 10 étapes). */
@@ -117,6 +118,12 @@ class BootReporter {
   readonly #animated: boolean;
   /** Sink écran coupé pendant le boot (tout rendu dédié, hors --debug). */
   readonly #muted: boolean;
+  /**
+   * Débogage dans un terminal (le Deck, `/debug`) : rien ne s'anime, mais le
+   * bilan part quand même au superviseur, qui tient la barre d'état. Jamais
+   * dessiné ici : un `--debug` tapé au shell ne voit aucune barre.
+   */
+  readonly #relaysStatus: boolean;
   readonly #color: boolean;
   readonly #hyperlinks: boolean;
   /** Ce démarrage est-il un rechargement à chaud ? */
@@ -187,6 +194,7 @@ class BootReporter {
     // la sortie. Seul `json` le coupe — un flux JSON ne supporte aucune ligne
     // étrangère ; les erreurs partent alors sur la sortie d'erreur.
     this.#muted = !opts.debug && (this.#animated || opts.mode === "json");
+    this.#relaysStatus = opts.debug && opts.mode === "human" && opts.tty;
     this.#color =
       opts.mode === "human" && shouldColorize(process.env, opts.tty);
     this.#hyperlinks =
@@ -511,7 +519,39 @@ class BootReporter {
           ];
     }
     process.stdout.write(`${lines.join("\n")}\n`);
-    if (this.#animated && view.ready) this.#showStatus(view);
+    if (view.ready) {
+      if (this.#animated) this.#showStatus(view);
+      else if (this.#relaysStatus) this.#sendStatus(view);
+    }
+  }
+
+  /** Ce que la barre d'état affiche à côté du bilan : projet, heure, rechargements. */
+  #statusContext(): IStatusContext {
+    // L'heure où le serveur est devenu prêt — figée : un redimensionnement
+    // redessine le bloc, il ne le change pas.
+    if (this.#readyAt === null) {
+      const now = new Date();
+      this.#readyAt = `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
+    }
+    return {
+      project: this.#kernel.projectName,
+      readyAt: this.#readyAt,
+      reloads: reloadCount(process.env),
+    };
+  }
+
+  /**
+   * Envoie le bilan au superviseur (`status-view`), qui dessine la barre.
+   *
+   * @returns `false` sans superviseur pour le recevoir.
+   */
+  #sendStatus(view: IStartupView): boolean {
+    return this.#kernel.supervisorLink.send({
+      channel: DEV_CHANNEL,
+      type: "status-view",
+      view,
+      context: this.#statusContext(),
+    });
   }
 
   /**
@@ -524,28 +564,8 @@ class BootReporter {
    * barre. Sans superviseur (`--no-watch`), il la dessine lui-même.
    */
   #showStatus(view: IStartupView): void {
-    // L'heure où le serveur est devenu prêt — figée : un redimensionnement
-    // redessine le bloc, il ne le change pas.
-    if (this.#readyAt === null) {
-      const now = new Date();
-      this.#readyAt = `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
-    }
-    const context = {
-      project: this.#kernel.projectName,
-      readyAt: this.#readyAt,
-      reloads: reloadCount(process.env),
-    };
-    if (
-      this.#status === null &&
-      this.#kernel.supervisorLink.send({
-        channel: DEV_CHANNEL,
-        type: "status-view",
-        view,
-        context,
-      })
-    ) {
-      return;
-    }
+    if (this.#status === null && this.#sendStatus(view)) return;
+    const context = this.#statusContext();
     const size = terminalSize();
     const lines = renderStatusBar(
       view,

@@ -60,6 +60,7 @@ const RUNTIME_MANIFEST = {
 describe("supervisorActions — les verbes de l'invite", () => {
   const verbs = {
     restart: vi.fn(async () => true),
+    debug: vi.fn(async (): Promise<"on" | "off" | null> => "on"),
     clear: vi.fn(),
     close: vi.fn(() => true),
     help: vi.fn(),
@@ -98,6 +99,7 @@ describe("supervisorActions — les verbes de l'invite", () => {
       "help",
       "quit",
       "restart",
+      "debug",
       "status",
     ] as const) {
       expect(await find(`/${id}`)?.run(`/${id}`, io(), signal)).to.equal(0);
@@ -129,10 +131,35 @@ describe("supervisorActions — les verbes de l'invite", () => {
     expect(sink.out).to.deep.equal(["err:un rechargement est déjà en cours\n"]);
   });
 
+  it("debug : dit le mode atteint, et refuse (code 1) pendant un rechargement", async () => {
+    const signal = new AbortController().signal;
+    const run = async (mode: "on" | "off" | null) => {
+      const sink = io();
+      const code = await supervisorActions({
+        ...verbs,
+        debug: async () => mode,
+      })
+        .find((a) => a.id === "debug")
+        ?.run("/debug", sink, signal);
+      return { code, out: sink.out };
+    };
+    const on = await run("on");
+    expect(on.code).to.equal(0);
+    expect(on.out[0]).to.contain("débogueur ouvert et journal DEBUG");
+    const off = await run("off");
+    expect(off.code).to.equal(0);
+    expect(off.out[0]).to.contain("mode normal");
+    expect(await run(null)).to.deep.equal({
+      code: 1,
+      out: ["err:un rechargement est déjà en cours\n"],
+    });
+  });
+
   it("complete : le nom principal d'abord, l'autre nom seulement s'il est seul à prolonger", () => {
     expect(find("/restart")?.complete?.("/re")).to.deep.equal(["/restart"]);
     expect(find("/restart")?.complete?.("/reb")).to.deep.equal(["/reboot"]);
     expect(find("/quit")?.complete?.("/ex")).to.deep.equal(["/exit"]);
+    expect(find("/debug")?.complete?.("/de")).to.deep.equal(["/debug"]);
     expect(find("/restart")?.complete?.("re")).to.deep.equal([]);
   });
 

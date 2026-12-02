@@ -205,6 +205,43 @@ describe("Kernel — émissions vers le superviseur (NF_DEV_CHILD)", () => {
     assert.strictEqual(message.type, "boot-step");
   });
 
+  // Le Deck relance le serveur avec `--debug` (`/debug`) : rien ne s'anime,
+  // mais le bilan doit QUAND MÊME rejoindre la barre d'état du superviseur —
+  // sans lui, elle resterait sur « démarrage » pendant toute la session.
+  const readyTypes = (
+    debug: boolean,
+    mode: "human" | "plain",
+    tty: boolean,
+  ) => {
+    process.env[DEV_CHILD_ENV] = "1";
+    const k = mkKernel();
+    vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+    const sent = withFakeIpc((log) => {
+      new BootReporter(k, {
+        debug,
+        tty,
+        mode,
+        reload: false,
+        inspector: null,
+      }).attach();
+      k.emit("onPostReady");
+      return log;
+    });
+    // Arrête l'échantillonneur de mesures lancé au « prêt ».
+    k.emit("onTerminate");
+    return sent.map(([message]) =>
+      isDevChannelMessage(message) ? message.type : "?",
+    );
+  };
+
+  it("débogage dans un terminal (/debug du Deck) : le bilan part au superviseur (status-view)", () => {
+    assert.ok(readyTypes(true, "human", true).includes("status-view"));
+  });
+
+  it("débogage hors terminal (plain) : aucun status-view — rien ne réclame de barre", () => {
+    assert.ok(!readyTypes(true, "plain", false).includes("status-view"));
+  });
+
   it("sans NF_DEV_CHILD : rien ne part, même avec un canal IPC présent", () => {
     delete process.env[DEV_CHILD_ENV];
     const k = mkKernel();

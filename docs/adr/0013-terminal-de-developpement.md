@@ -21,6 +21,10 @@ outils MCP le sont — #535, #536, #537 et #540 fermés. Restent proposés le §
 le §8 (l'assistant local, #539), ouverts sans jalon : l'ADR passera à « accepté » quand ils seront
 tranchés ou retirés.
 
+**Nom (#1057)** : ce terminal se nomme le **Deck** — le pupitre devant lequel on pilote
+l'application. C'est le nom employé dans la documentation et à l'écran ; le code garde ses
+noms (`DevTerminal`, `DevSupervisor`).
+
 **Amendement proposé (2026-11-23)**, issu de l'audit du terminal
 ([#896](https://github.com/nodefony/nodefony-core/issues/896)), décisions D1 à D7 validées par
 l'auteur et portées par [#903](https://github.com/nodefony/nodefony-core/issues/903) : le §11
@@ -765,7 +769,8 @@ interface IConfirmDecision {
 - **Une commande commence par `/`** (`/help`, `/quit`), à la manière de Claude Code : une saisie
   sans préfixe n'est pas une commande, elle reste libre pour l'assistant (#539), et l'invite le
   dit au lieu de deviner (`src/nodefony/src/service/dev/promptAction.ts#describeUnmatchedInput`).
-- Implémentations : **verbes du superviseur** (`/status`, `/restart` ou `/reboot`, `/clear`,
+- Implémentations : **verbes du superviseur** (`/status`, `/restart` ou `/reboot`, `/debug` —
+  relance en débogage, cf §10 —, `/clear`,
   `/close` — ferme l'onglet d'une commande finie ou un panneau —, `/help`, `/quit` ou `/exit` —
   tout arrêter, serveur et superviseur — `src/nodefony/src/service/dev/promptAction.ts#SUPERVISOR_VERBS`) et **commandes
   du CLI** (`nodefony <cmd>` en sous-processus, complétion par `readCliManifest` /
@@ -1059,6 +1064,31 @@ image.**
 `plain` (agent sans terminal), `json`, `--debug`, production : ni plein écran, ni invite, ni
 transit de la sortie. `--no-watch` : pas de superviseur, le serveur dessine sa barre comme
 aujourd'hui (§1).
+
+**Pourquoi `--debug` reste hors du terminal.** Trois raisons, chacune suffisante :
+
+- **Le contrat de `--debug` est le journal BRUT, rien de caché** — chaque ligne, dans l'ordre,
+  telle qu'émise. Le terminal, lui, transforme ce qu'il montre : il met le journal en sourdine
+  pendant le démarrage (`BootReporter`), redessine par image et efface des lignes, superpose la
+  barre d'état, et ne garde qu'un historique borné (10 000 entrées ou 8 Mio, éviction par la
+  tête, §3). On ne débogue pas sur une sortie retouchée.
+- **C'est la porte de SECOURS du terminal lui-même.** Quand le défaut est dans le rendu, dans
+  le transit ou dans un crash survenu avant le verdict (§1), il faut une voie qui ne passe pas
+  par le code soupçonné. Une porte de secours qui traverserait le terminal masquerait
+  précisément les défauts du terminal.
+- **Le périmètre de la bascule était borné** : #536 exigeait « `plain` et `--debug`
+  inchangés », gardé par `src/nodefony/src/tests/startupScreen.test.ts`.
+
+**Déboguer SANS quitter le Deck : le verbe `/debug` (#1057).** Il relance le serveur avec
+`--debug --inspect` (journal au niveau DEBUG, débogueur sur `127.0.0.1:9229` rouvert à chaque
+rechargement) ; tapé à nouveau, il revient au mode normal. La sortie TRANSITE par le Deck,
+l'historique et l'invite restent — c'est un confort, pas la porte de secours, qui demeure
+`--debug` tapé au shell. Le mode survit aux rechargements et aux reprises après crash ; une
+relance refusée (rechargement en vol) ne bascule rien. Un lancement qui ouvre déjà un débogueur
+(`nodefony debug`, `--inspect…`) garde le sien. Sous `-d`, rien ne s'anime, mais le bilan
+part quand même au superviseur (`status-view`), sans quoi la barre resterait sur « démarrage » ;
+il n'est jamais dessiné par le serveur lui-même. Code : `src/nodefony/src/service/dev/debugSession.ts#DebugSession`,
+`src/nodefony/src/service/dev/BootReporter.ts#BootReporter.#sendStatus`.
 
 ### 11. Zone centrale à plusieurs vues (amendement #903)
 

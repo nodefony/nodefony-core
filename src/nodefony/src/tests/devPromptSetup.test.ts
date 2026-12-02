@@ -78,6 +78,7 @@ function session(bin: string | undefined, dir = os.tmpdir()) {
   const lines: [string, string][] = [];
   const prompt = new PromptSession(dir, null, bin, {
     restart: () => Promise.resolve(true),
+    debug: () => Promise.resolve("on" as const),
     quit: () => {},
     log: (msg, color) => void lines.push([color, msg]),
   });
@@ -170,6 +171,7 @@ describe("PromptSession — l'invite sur le terminal", () => {
       undefined,
       {
         restart: () => Promise.resolve(true),
+        debug: () => Promise.resolve("on" as const),
         quit: () => {},
         log: () => {},
       },
