@@ -176,6 +176,12 @@ export interface IDeliveryQueueOptions<T, C = undefined> {
 export interface IEnqueueOptions {
   /** Attendre ce délai avant le premier essai (millisecondes finies, ≥ 0). */
   readonly delayMs?: number;
+  /**
+   * Identifiant du message, choisi par le producteur — celui qu'il a déjà rendu
+   * à son appelant ou écrit dans un journal. Absent ou vide : la file le crée.
+   * L'unicité est à la charge du producteur.
+   */
+  readonly messageId?: string;
 }
 
 /** Un essai en cours de vie — forme fixe, mis à jour en place d'un essai à l'autre. */
@@ -313,19 +319,20 @@ export class DeliveryQueue<T, C = undefined> implements IDeliveryCounters {
       );
     }
     if (this.#stopped) return false;
+    const given = options?.messageId ?? "";
     // La place d'abord : un message jeté n'alloue rien (chemin d'une rafale).
     const ready = this.#ready;
     if (
       (ready === null ? 0 : ready.length) + this.#deferred >=
       this.#maxQueue
     ) {
-      this.#drop(payload, context);
+      this.#drop(payload, context, given);
       return false;
     }
     // Avec un rangement, l'identifiant est sa clé : il naît au dépôt. Sans, il
-    // naît au premier essai.
-    let messageId = "";
-    if (this.#store !== null) {
+    // naît au premier essai — sauf si le producteur l'a choisi.
+    let messageId = given;
+    if (messageId === "" && this.#store !== null) {
       const id = this.#freshId();
       if (id === null) return false;
       messageId = id;
@@ -416,7 +423,7 @@ export class DeliveryQueue<T, C = undefined> implements IDeliveryCounters {
    * Jamais rangé, donc rien à retirer du rangement ; l'essai n'existe que si
    * `onSettled` doit le recevoir.
    */
-  #drop(payload: T, context: C | undefined): void {
+  #drop(payload: T, context: C | undefined, messageId: string): void {
     this.#dropped++;
     const options = this.#options;
     if (
@@ -432,7 +439,7 @@ export class DeliveryQueue<T, C = undefined> implements IDeliveryCounters {
       payload,
       context,
       0,
-      this.#freshId() ?? "",
+      messageId === "" ? (this.#freshId() ?? "") : messageId,
       this.#maxRetries === 0,
     );
     this.#guard(() => options.onSettled?.(job, "dropped"), job);

@@ -165,6 +165,26 @@ describe("DeliveryQueue — réessais", () => {
     expect(d.calls.map((c) => c.messageId)).toEqual(["m1", "m2"]);
   });
 
+  it("l'identifiant CHOISI par le producteur est gardé : essais, réessai, rangement, perte", async () => {
+    const { rows, store } = memoryStore();
+    const d = decor(["retry"], { store, maxQueue: 1 });
+    expect(d.queue.enqueue("a", undefined, { messageId: "choisi" })).toBe(true);
+    expect([...rows.keys()]).toEqual(["choisi"]);
+    // File pleine : la lettre morte porte AUSSI l'identifiant choisi.
+    d.queue.enqueue("b", undefined, { messageId: "jete" });
+    await flush();
+    await d.fire();
+    expect(d.calls.map((c) => c.messageId)).toEqual(["choisi", "choisi"]);
+    expect(d.settled.map(([p, id, s]) => [p, id, s])).toEqual([
+      ["b", "jete", "dropped"],
+      ["a", "choisi", "sent"],
+    ]);
+    // Vide = absent : la file en crée un.
+    d.queue.enqueue("c", undefined, { messageId: "" });
+    await flush();
+    expect(d.calls.at(-1)?.messageId).toBe("m1");
+  });
+
   it("le délai plafonne à 5 minutes, même à un essai démesuré", () => {
     expect(backoffMs(20)).toBe(300_000);
     expect(backoffMs(10_000)).toBe(300_000);
