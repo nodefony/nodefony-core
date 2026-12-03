@@ -149,6 +149,60 @@ async function waitPid(file: string): Promise<number> {
   return pid;
 }
 
+/**
+ * Attend le petit-enfant d'un faux build `hang` — ou le FAIT qui rend
+ * l'attente vaine : le build a rendu la main avant de le lancer.
+ *
+ * Attendre le seul fichier `grandchild` faisait d'un build mort en route une
+ * « attente dépassée » au bout de 10 s, sans rien de plus (#1045, vécu sous
+ * Windows) : ni s'il avait démarré, ni s'il vivait encore. Un build tué de
+ * l'extérieur — un PID réattribué, puis signalé par le nettoyage d'une autre
+ * suite (#1067) — tombe désormais aussitôt, en le disant. Le délai ne sert plus
+ * qu'à un build VIVANT et lent (une passe Windows : 0,5 s mesuré pour 10 s).
+ *
+ * @param root - la racine de l'application jetable.
+ * @param run - le build en cours ; sa fin est le fait attendu en concurrence.
+ * @returns le pid du petit-enfant, prêt (son écouteur est posé).
+ */
+async function waitGrandchild(
+  root: string,
+  run: Promise<unknown>,
+): Promise<number> {
+  let ended: string | null = null;
+  run.then(
+    (value) => void (ended = `rendu ${String(value)}`),
+    (error: unknown) => void (ended = `rejeté : ${String(error)}`),
+  );
+  const file = path.join(root, "grandchild");
+  let pid: number | null = null;
+  try {
+    await until(() => (pid = readPid(file)) !== null || ended !== null);
+  } catch {
+    throw new Error(
+      `petit-enfant absent après 10 s, build toujours en cours — ${describeFakeBuild(root)}`,
+    );
+  }
+  if (pid !== null) return pid;
+  throw new Error(
+    `le build a fini (${String(ended)}) AVANT de lancer son petit-enfant — ` +
+      `tué de l'extérieur ? ${describeFakeBuild(root)}`,
+  );
+}
+
+/** L'état du faux build, relevé dans son dossier : de quoi trancher un échec. */
+function describeFakeBuild(root: string): string {
+  const calls = existsSync(path.join(root, "calls"))
+    ? "lancé"
+    : "jamais lancé (`calls` absent)";
+  const build = readPid(path.join(root, "buildpid"));
+  // Sondé, jamais signalé : le numéro a pu être réattribué (#1067).
+  const state =
+    build === null
+      ? "aucun `buildpid`"
+      : `\`buildpid\` ${build} ${alive(build) ? "vivant" : "mort"}`;
+  return `faux build ${calls}, ${state}`;
+}
+
 function alive(pid: number): boolean {
   // `kill(0)` ou un pid négatif viserait un GROUPE, jamais un process.
   if (pid <= 0) throw new Error(`pid non constaté : ${pid}`);
@@ -313,8 +367,7 @@ describe("DevBuilder — l'arrêt d'un build en cours", () => {
     b.supervise();
     const run = b.build(["src/index.ts"]);
     runs.push(run);
-    const marker = path.join(a.root, "grandchild");
-    const grandchild = await waitPid(marker);
+    const grandchild = await waitGrandchild(a.root, run);
     expect(alive(grandchild)).to.equal(true);
     h.state.stopping = true;
     await b.killBuild();
@@ -347,7 +400,7 @@ describe("DevBuilder — l'arrêt d'un build en cours", () => {
     b.supervise();
     const run = b.ensureBuilt();
     runs.push(run);
-    await waitPid(path.join(a.root, "grandchild"));
+    await waitGrandchild(a.root, run);
     h.state.stopping = true;
     await b.killBuild();
     await run;
@@ -385,7 +438,7 @@ describe("DevBuilder — l'arrêt d'un build en cours", () => {
       const run =
         kind === "build" ? b.build(["src/index.ts"]) : b.ensureBuilt();
       runs.push(run);
-      await waitPid(path.join(a.root, "grandchild"));
+      await waitGrandchild(a.root, run);
       // L'indicateur tourne : sa minuterie a déjà réécrit la ligne.
       await until(() => h.out.length > 1);
       h.state.stopping = true;
@@ -411,7 +464,7 @@ describe("DevBuilder — l'arrêt d'un build en cours", () => {
     b.supervise();
     const run = b.build(["src/index.ts"]);
     runs.push(run);
-    await waitPid(path.join(a.root, "grandchild"));
+    await waitGrandchild(a.root, run);
     await until(() => h.out.length > 1);
     h.state.stopping = true;
     const written = h.out.length;
@@ -432,9 +485,9 @@ describe("DevBuilder — l'arrêt d'un build en cours", () => {
     const a = app("hang");
     const h = host();
     const b = builder(a.root, h);
-    runs.push(b.build(["src/index.ts"]));
-    const marker = path.join(a.root, "grandchild");
-    const grandchild = await waitPid(marker);
+    const run = b.build(["src/index.ts"]);
+    runs.push(run);
+    const grandchild = await waitGrandchild(a.root, run);
     await b.killBuild();
     await delay(200);
     expect(alive(grandchild), "le petit-enfant vit toujours").to.equal(true);
@@ -448,8 +501,7 @@ describe("DevBuilder — l'arrêt d'un build en cours", () => {
     b.supervise();
     const run = b.build(["src/index.ts"]);
     runs.push(run);
-    const marker = path.join(a.root, "grandchild");
-    const grandchild = await waitPid(marker);
+    const grandchild = await waitGrandchild(a.root, run);
     b.forceKill();
     await until(() => !alive(grandchild));
     expect(await run).to.equal(false);
