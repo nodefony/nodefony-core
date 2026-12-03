@@ -335,7 +335,9 @@ function verify() {
       );
   }
   // Mémoire IA : sauvegardée (dépôt git de ~/.claude).
-  const memDirty = sh("git", ["-C", MEM, "status", "--porcelain"]);
+  // Le SEUL dossier mémoire du projet : `~/.claude` porte aussi d'autres projets
+  // et des skills synchronisés, que la recette de clôture ne commite pas.
+  const memDirty = sh("git", ["-C", MEM, "status", "--porcelain", "--", "."]);
   if (memDirty.ok && memDirty.out) fails.push("mémoire IA non commitée");
   const memAhead = sh("git", ["-C", MEM, "rev-list", "--count", "@{u}..HEAD"]);
   if (memAhead.ok && memAhead.out !== "0")
