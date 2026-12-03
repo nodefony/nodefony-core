@@ -5062,6 +5062,40 @@ describe("nodefony create — scaffold 3 fronts (spec + moteur + CLI)", () => {
       assertNoEtaResidue(adest);
     });
 
+    it("noUncheckedIndexedAccess posé pour l'application, quel que soit le front (#885)", () => {
+      // Sans l'option, `tableau[i]` est typé toujours défini et la règle de
+      // lint `no-unnecessary-condition` refuse la garde `if (tableau[i])`.
+      const option = /"noUncheckedIndexedAccess":\s*true/u;
+      for (const frontend of [
+        "none",
+        "react",
+        "vue",
+        "svelte",
+        "angular",
+      ] as const) {
+        const dest = path.join(tmp, `nuia-${frontend}`);
+        scaffold(dest, {
+          name: `nuia${frontend}`,
+          preset: "minimal",
+          frontend,
+        });
+        assert.match(
+          readFileSync(path.join(dest, "tsconfig.json"), "utf8"),
+          option,
+          frontend,
+        );
+      }
+      // `ngc` contrôle les composants Angular par SON tsconfig, qui
+      // n'étend pas celui de la racine.
+      assert.match(
+        readFileSync(
+          path.join(tmp, "nuia-angular", "frontend", "tsconfig.app.json"),
+          "utf8",
+        ),
+        option,
+      );
+    });
+
     it("svelte : App.svelte (runes) + shim + plugin en devDeps — complete ET minimal", () => {
       // Vitrine complète — mêmes preuves que vue (socle agnostique, pas de
       // WebSocket à la main), en syntaxe runes ($state) + mount() Svelte 5.
@@ -8243,7 +8277,11 @@ describe("nodefony create — scaffold 3 fronts (spec + moteur + CLI)", () => {
           ];
           for (const dir of cases) {
             const options = compilerOptions(dir);
+            // `noUncheckedIndexedAccess` suit l'application qui héberge le
+            // module (#885) ; les cinq autres restent propres au dépôt.
+            assert.propertyVal(options, "noUncheckedIndexedAccess", true, dir);
             for (const name of Object.keys(REPO_STRICTNESS)) {
+              if (name === "noUncheckedIndexedAccess") continue;
               assert.notProperty(options, name, `${dir} : ${name}`);
             }
             const vitest = readFileSync(
