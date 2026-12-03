@@ -1038,25 +1038,30 @@ describe("signalProcessGroup — le verdict, pas l'intention", () => {
     const killed: number[] = [];
     const ran: { file: string; args: string[] }[] = [];
     const recorded: [number, readonly number[]][] = [];
-    const outcome = signalProcessGroup(4212, "SIGTERM", {
+    // Pids DÉRIVÉS de celui du worker : le parseur écarte l'appelant de l'arbre, et
+    // un pid fixe finit par lui être attribué quand le système recycle ses numéros
+    // (vécu : worker 4300 en suite complète, arbre rendu vide).
+    const root = process.pid + 1;
+    const child = process.pid + 2;
+    const outcome = signalProcessGroup(root, "SIGTERM", {
       platform: "win32",
       runTreeKill: (cmd) => {
         ran.push(cmd);
         return (
-          "SUCCESS: The process with PID 4300 (child process of PID 4212) has been terminated.\r\n" +
-          `SUCCESS: The process with PID 4212 (child process of PID ${process.pid}) has been terminated.\r\n`
+          `SUCCESS: The process with PID ${child} (child process of PID ${root}) has been terminated.\r\n` +
+          `SUCCESS: The process with PID ${root} (child process of PID ${process.pid}) has been terminated.\r\n`
         );
       },
-      recordTree: (root, members) => void recorded.push([root, members]),
+      recordTree: (pid, members) => void recorded.push([pid, members]),
       killPid: (p) => {
         killed.push(p);
       },
     });
     assert.strictEqual(outcome, "forced-tree");
-    assert.deepStrictEqual(ran[0]!.args, ["/PID", "4212", "/T", "/F"]);
+    assert.deepStrictEqual(ran[0]!.args, ["/PID", String(root), "/T", "/F"]);
     assert.deepStrictEqual(killed, []); // l'enfant direct n'est PAS visé séparément
     // Les descendants terminés sont RETENUS : la sonde les attendra (#1001).
-    assert.deepStrictEqual(recorded, [[4212, [4300]]]);
+    assert.deepStrictEqual(recorded, [[root, [child]]]);
   });
 
   it("Windows sans taskkill : repli sur l'enfant direct, et on l'ANNONCE (single)", () => {
