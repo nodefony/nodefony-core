@@ -207,6 +207,13 @@ describe("ViteConfigGenerator — toMjs()", () => {
     expect(out).to.include(JSON.stringify(process.cwd().replace(/\\/g, "/")));
   });
 
+  it("durcit l'accès disque : fs.strict « extended » sous server.fs (#1069)", () => {
+    const out = gen.toMjs([baseEntry], "development");
+    // Dans le bloc `fs`, et pas ailleurs : un `strict` posé à côté serait ignoré
+    // par Vite, et le contrôle des modules chargés par un greffon resterait éteint.
+    expect(out).to.match(/fs: \{\s*strict: "extended",\s*allow: \[/);
+  });
+
   it("déduplique les roots identiques dans fs.allow", () => {
     const out = gen.toMjs(
       [
@@ -225,14 +232,6 @@ describe("ViteConfigGenerator — toMjs()", () => {
     const out = gen.toMjs([baseEntry], "production");
     expect(out).to.include("fs: {");
     expect(out).to.include("allow: [");
-  });
-
-  it("n'émet pas fs.strict « extended » : il refuse le runtime /@react-refresh de plugin-react", () => {
-    for (const mode of ["development", "production"] as const) {
-      const out = gen.toMjs([baseEntry], mode);
-      expect(out).to.include("fs: {");
-      expect(out).not.to.include("extended");
-    }
   });
 
   // --- Séparateurs Windows (CI windows-latest) ----------------------------
