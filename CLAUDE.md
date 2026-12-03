@@ -489,6 +489,31 @@ Nodefony est une **plateforme générique** pour construire :
 
 ---
 
+## 🎛️ Le Deck — le terminal de développement, élément à part entière du framework
+
+**Le Deck** (nom validé, #1057) est le pupitre devant lequel on pilote l'application en
+développement : ce que `nodefony development` affiche et écoute. C'est le nom de la doc et de
+l'écran ; le code garde les siens. Décision qui fait foi :
+[ADR-0013](docs/adr/0013-terminal-de-developpement.md) — à relire AVANT d'y toucher.
+
+- **Un seul propriétaire du terminal : le superviseur** (`src/nodefony/src/service/dev/DevSupervisor.ts#DevSupervisor`),
+  qui survit aux rechargements du serveur ; l'écran est composé par `src/nodefony/src/service/dev/DevTerminal.ts#DevTerminal`
+  sur un modèle d'écran pur (onglets, vues, bandes), dans `src/nodefony/src/service/dev/`.
+- **L'invite `❯` s'aiguille sur le PRÉFIXE, jamais par un modèle** : `/commande` (verbes du
+  superviseur `src/nodefony/src/service/dev/promptAction.ts#SUPERVISOR_VERBS`, puis commandes du CLI), `!ligne` (shell, dans
+  un onglet), `/term ligne` (terminal prêté), `&filtre` ou Ctrl+F (filtre du journal). Une
+  saisie SANS préfixe est réservée à l'assistant (#539) — l'invite le dit
+  (`src/nodefony/src/service/dev/promptAction.ts#describeUnmatchedInput`).
+- **Une commande, un producteur** : une commande qui fournit `readState()`
+  (`src/nodefony/src/command/Command.ts#Command.readState`) répond en direct depuis le serveur
+  vivant, sinon elle part en sous-processus ; la CLI, l'invite et demain la porte MCP lisent
+  le MÊME producteur — jamais une seconde implémentation pour une surface.
+- **L'assistant est un CLIENT de l'application, jamais un passe-droit** (ADR-0013 §8) : il ne
+  dispose que des outils MCP de l'application, sous le même RBAC, avec confirmation hors
+  lecture. Le Deck reste entièrement utilisable sans modèle.
+
+---
+
 ## 🛠 Commandes CLI par module
 
 > Chaque module Nodefony peut enregistrer des commandes CLI via `module.addCommand(Ctor)`.
