@@ -3,8 +3,8 @@ import { DEV_CHILD_ENV } from "./devChannelBase";
 import {
   onProcessEnded,
   spawnsAsGroupLeader,
+  signalChildTree,
   signalExitedGroup,
-  signalProcessGroup,
 } from "./devProcess";
 import {
   HELD_CHANNEL,
@@ -230,7 +230,7 @@ export class HostHolder {
     this.#clearTimers();
     const child = this.#child;
     if (child !== null && !hasExited(child) && typeof child.pid === "number") {
-      signalProcessGroup(child.pid, "SIGKILL");
+      signalChildTree(child, "SIGKILL");
     }
     this.#setState("stopped");
   }
@@ -262,7 +262,7 @@ export class HostHolder {
     // en attente BORNÉE — un process qui survit à SIGKILL ne doit pas suspendre
     // l'arrêt de la session.
     if (!exitedInGrace && typeof child.pid === "number") {
-      signalProcessGroup(child.pid, "SIGKILL");
+      signalChildTree(child, "SIGKILL");
       if (!(await exitedWithin(child, TREE_DEATH_WAIT_MS))) {
         this.#lastError = `held host "${this.key}" survived SIGKILL (pid ${child.pid})`;
       }
@@ -279,7 +279,7 @@ export class HostHolder {
   async #previousGone(): Promise<void> {
     const child = this.#child;
     if (child === null || hasExited(child)) return;
-    if (typeof child.pid === "number") signalProcessGroup(child.pid, "SIGKILL");
+    if (typeof child.pid === "number") signalChildTree(child, "SIGKILL");
     if (!(await exitedWithin(child, TREE_DEATH_WAIT_MS))) {
       throw new Error(
         `previous held host "${this.key}" survived SIGKILL (pid ${child.pid})`,
@@ -346,7 +346,7 @@ export class HostHolder {
       child.stderr?.on("data", onErr);
       const killTree = (): void => {
         if (typeof child.pid === "number" && !hasExited(child))
-          signalProcessGroup(child.pid, "SIGKILL");
+          signalChildTree(child, "SIGKILL");
       };
       const settle = (): void => {
         settled = true;
@@ -534,8 +534,7 @@ export class HostHolder {
       // signal n'a pas abouti, le prochain tour le renvoie — jamais un hôte
       // gelé laissé `ready` à vie.
       this.#killReason = `held host "${this.key}" unresponsive`;
-      if (typeof child.pid === "number")
-        signalProcessGroup(child.pid, "SIGKILL");
+      if (typeof child.pid === "number") signalChildTree(child, "SIGKILL");
       return;
     }
     this.#awaitedSeq = ++this.#pingSeq;

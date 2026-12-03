@@ -1220,6 +1220,49 @@ export function signalProcessGroup(
   return self ? "single" : "gone";
 }
 
+/** Ce qu'il faut savoir d'un enfant pour viser son arbre — une poignée, pas un PID. */
+export type HeldChild = Pick<ChildProcess, "pid" | "exitCode" | "signalCode">;
+
+/**
+ * Envoie `signal` à l'ARBRE d'un enfant qu'on TIENT — jamais à un PID rendu au système.
+ *
+ * Un PID n'appartient à l'enfant que tant que sa sortie n'est pas constatée : tant
+ * que Node n'a pas émis `exit`, la poignée du process reste ouverte, et le système
+ * ne peut pas réattribuer ce numéro. Après, il le peut — et Windows le fait presque
+ * aussitôt. Le PID désigne alors un process ÉTRANGER, et `taskkill /T /F` emporte
+ * son arbre entier. C'est la seule voie d'arbre sous Windows : sur un enfant sorti,
+ * rien n'est donc envoyé (`gone`).
+ *
+ * Sous POSIX, le GROUPE survit à son chef (un `npm exec` meurt avant le `turbo`
+ * qu'il a lancé) et son identifiant n'est pas réattribué tant qu'un membre vit :
+ * on le vise encore, mais jamais le PID seul en repli.
+ *
+ * @param child - l'enfant tel que `spawn` l'a rendu (`pid`, `exitCode`, `signalCode`).
+ * @param signal - le signal à porter.
+ * @param deps - cf {@link SignalTreeDeps}.
+ * @returns ce qui a été atteint, cf {@link TreeSignalOutcome}.
+ */
+export function signalChildTree(
+  child: HeldChild,
+  signal: NodeJS.Signals,
+  deps: SignalTreeDeps = {},
+): TreeSignalOutcome {
+  const pid = child.pid;
+  if (typeof pid !== "number" || pid <= 0) return "gone";
+  if (child.exitCode === null && child.signalCode === null) {
+    return signalProcessGroup(pid, signal, deps);
+  }
+  // Sorti : seul un groupe POSIX reste atteignable sans viser un PID rendu —
+  // règle portée par `signalExitedGroup`, jamais recopiée.
+  const outcome = signalExitedGroup(
+    pid,
+    signal,
+    deps.platform ?? process.platform,
+    deps.killGroup,
+  );
+  return outcome === "group" ? "group" : "gone";
+}
+
 /** Supprime le pidfile du superviseur (best-effort, idempotent). */
 export function clearSupervisorPidFile(cwd: string): void {
   try {

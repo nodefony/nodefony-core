@@ -66,6 +66,26 @@ groupe). Une seule implémentation porte les deux : **`signalProcessGroup`** (`d
 exportée par le cœur). Ne jamais écrire un `child.kill()` de plus dès qu'il peut y avoir des
 petits-enfants (Vite → esbuild, superviseur → serveur → Vite).
 
+### Un PID libéré est REDONNÉ — on signale une POIGNÉE, jamais un numéro
+
+Windows réattribue presque aussitôt le numéro d'un process mort. Un signal envoyé à un PID déjà
+sorti — `taskkill /PID <n> /T /F` compris — abat donc l'arbre d'un **étranger**, et ce
+`TerminateProcess` le fait sortir en code 1. Vécu (#1067) : des nettoyages de tests visaient des
+PID déjà rendus ; turbo faisant tourner les suites en parallèle, ils abattaient le process de
+travail vitest d'une AUTRE suite — « Worker exited unexpectedly with exit code 1 », sur un
+fichier différent à chaque run, alors que tous les tests étaient verts.
+
+- **SIGNALER** exige la poignée d'un enfant dont la sortie n'est pas constatée :
+  **`signalChildTree(child, signal)`** (`devProcess.ts`, barrel `nodefony`) — sorti, rien sous
+  Windows ; sous POSIX seul son GROUPE (un numéro de groupe ne se redonne pas tant qu'un membre
+  vit, règle de `signalExitedGroup`). Sinon, arrêter par le **propriétaire** de la poignée
+  (`killBuild()`, `stop()`, l'annulation du lancement).
+- **SONDER** un PID sans poignée reste permis (`isPidAlive`, `waitAllDead`) : au pire on attend
+  pour rien. Mais une sonde de MORT par PID ment sous Windows (elle peut répondre pour
+  l'étranger) — un test y prouve la mort par l'événement `exit` ou par l'ordre d'un registre.
+- **Garde** : `bancsPortables.test.ts` refuse `signalProcessGroup(` dans un test ou un script,
+  hors exceptions déclarées avec leur raison.
+
 ### Pas d'arrêt gracieux d'arbre — à ÉNONCER
 
 `taskkill` sans `/F` poste un `WM_CLOSE` aux **fenêtres**, qu'un process console n'a pas : la

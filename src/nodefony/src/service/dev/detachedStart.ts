@@ -26,7 +26,8 @@ import {
   probePorts,
   readRuntimeState,
   detectPortShift,
-  signalProcessGroup,
+  signalChildTree,
+  type HeldChild,
   splitByProject,
   formatForeignRuntimes,
   type PortState,
@@ -578,7 +579,7 @@ export async function launchDetached(
     if (contested.length > 0) {
       if (child.pid) {
         try {
-          signalProcessGroup(child.pid, "SIGKILL");
+          signalChildTree(child, "SIGKILL");
         } catch {
           /* déjà mort */
         }
@@ -633,7 +634,7 @@ export async function launchDetached(
         const skipped = extractSkippedModules(readLog(logFile));
         // Pas de runtime à moitié debout laissé derrière : l'appelant a reçu un
         // échec, il n'appellera pas l'arrêt. Même geste que le plafond dépassé.
-        if (child.pid) await abortDetachedRuntime(child.pid);
+        await abortDetachedRuntime(child);
         return {
           ok: false,
           pid: child.pid ?? null,
@@ -681,7 +682,7 @@ export async function launchDetached(
   }
 
   // Plafond dépassé : pas de runtime zombie à moitié booté.
-  if (child.pid) await abortDetachedRuntime(child.pid);
+  await abortDetachedRuntime(child);
   return {
     ok: false,
     pid: child.pid ?? null,
@@ -703,21 +704,21 @@ export async function launchDetached(
  * échoue sur « port occupé ». On relève donc l'arbre (découverte de `stop`) et on
  * l'arrête par la MÊME implémentation que `nodefony stop` (SIGTERM aux racines,
  * puis SIGKILL un à un des récalcitrants). Découverte impossible (Windows, `ps`
- * absent) : le group-kill reste le repli — sous Windows il suit l'arbre.
+ * absent) : le group-kill reste le repli — sous Windows il suit l'arbre, tant
+ * que le process lancé vit : sorti, son PID a pu être réattribué, et rien ne
+ * lui est plus envoyé.
  *
- * @param pid - process lancé par le démarrage détaché
+ * @param child - process lancé par le démarrage détaché (sa poignée, pas son PID)
  */
-async function abortDetachedRuntime(pid: number): Promise<void> {
+async function abortDetachedRuntime(child: HeldChild): Promise<void> {
+  const pid = child.pid;
+  if (typeof pid !== "number") return;
   const discovery = discoverDevProcessesDetailed({});
   const tree = discovery.supported ? processSubtree(pid, discovery.procs) : [];
   if (tree.length > 0) await terminateDevProcesses(tree);
   // Ceinture : la racine peut échapper au relevé (titre non reconnu), son
   // groupe est tué quoi qu'il arrive — un groupe déjà vide ne coûte rien.
-  try {
-    signalProcessGroup(pid, "SIGKILL");
-  } catch {
-    /* déjà mort */
-  }
+  signalChildTree(child, "SIGKILL");
 }
 
 /**

@@ -40,6 +40,7 @@ import {
   parsePsRow,
   parseTasklistImage,
   processSubtree,
+  signalChildTree,
   signalProcessGroup,
   isTcpPort,
   parseLsofCwd,
@@ -1116,6 +1117,90 @@ describe("signalProcessGroup — le verdict, pas l'intention", () => {
         throw new Error("ESRCH");
       },
     });
+    assert.strictEqual(outcome, "gone");
+  });
+});
+
+describe("signalChildTree — jamais un PID rendu au système (#1067)", () => {
+  // Un enfant déjà sorti : Node a émis `exit`, la poignée est refermée, et le
+  // système peut redonner son numéro à n'importe qui.
+  const exited = { pid: 4212, exitCode: 0, signalCode: null };
+  const killedBySignal = {
+    pid: 4212,
+    exitCode: null,
+    signalCode: "SIGTERM" as const,
+  };
+  const living = { pid: 4212, exitCode: null, signalCode: null };
+
+  it("Windows, enfant VIVANT : l'arbre part par taskkill, comme signalProcessGroup", () => {
+    const ran: string[][] = [];
+    const outcome = signalChildTree(living, "SIGKILL", {
+      platform: "win32",
+      runTreeKill: (cmd) => {
+        ran.push(cmd.args);
+        return "";
+      },
+      recordTree: () => {},
+    });
+    assert.strictEqual(outcome, "forced-tree");
+    assert.deepStrictEqual(ran, [["/PID", "4212", "/T", "/F"]]);
+  });
+
+  it("Windows, enfant SORTI : aucun taskkill, aucun kill — son PID peut désigner un étranger", () => {
+    for (const child of [exited, killedBySignal]) {
+      const ran: string[][] = [];
+      const killed: number[] = [];
+      const outcome = signalChildTree(child, "SIGKILL", {
+        platform: "win32",
+        runTreeKill: (cmd) => {
+          ran.push(cmd.args);
+          return "";
+        },
+        killPid: (p) => void killed.push(p),
+        killGroup: (p) => void killed.push(-p),
+      });
+      assert.strictEqual(outcome, "gone");
+      assert.deepStrictEqual(ran, []);
+      assert.deepStrictEqual(killed, []);
+    }
+  });
+
+  it("POSIX, enfant SORTI : le groupe seul est visé, jamais le PID en repli", () => {
+    const groups: number[] = [];
+    const pids: number[] = [];
+    const outcome = signalChildTree(exited, "SIGKILL", {
+      platform: "linux",
+      killGroup: (p) => void groups.push(p),
+      killPid: (p) => void pids.push(p),
+    });
+    assert.strictEqual(outcome, "group");
+    assert.deepStrictEqual(groups, [4212]);
+    assert.deepStrictEqual(pids, []);
+  });
+
+  it("POSIX, enfant SORTI et groupe vide : `gone`, et toujours pas le PID", () => {
+    const pids: number[] = [];
+    const outcome = signalChildTree(exited, "SIGKILL", {
+      platform: "darwin",
+      killGroup: () => {
+        throw new Error("ESRCH");
+      },
+      killPid: (p) => void pids.push(p),
+    });
+    assert.strictEqual(outcome, "gone");
+    assert.deepStrictEqual(pids, []);
+  });
+
+  it("enfant jamais lancé (pid absent) : `gone`, rien n'est envoyé", () => {
+    const outcome = signalChildTree(
+      { pid: undefined, exitCode: null, signalCode: null },
+      "SIGKILL",
+      {
+        platform: "linux",
+        killGroup: () => assert.fail("rien ne doit partir"),
+        killPid: () => assert.fail("rien ne doit partir"),
+      },
+    );
     assert.strictEqual(outcome, "gone");
   });
 });

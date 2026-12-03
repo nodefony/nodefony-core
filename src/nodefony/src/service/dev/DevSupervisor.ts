@@ -30,7 +30,7 @@ import {
   readSupervisorSuspension,
   readRuntimeState,
   readyAnnouncement,
-  signalProcessGroup,
+  signalChildTree,
   spawnsAsGroupLeader,
   onProcessEnded,
 } from "./devProcess";
@@ -931,7 +931,7 @@ export class DevSupervisor {
 
   /**
    * Envoie un signal à l'**arbre** de l'enfant — Vite et tout descendant compris —
-   * via l'unique implémentation du dépôt ({@link signalProcessGroup}).
+   * via l'unique implémentation du dépôt ({@link signalChildTree}), qui refuse un enfant déjà sorti.
    *
    * Ce point était le plus coûteux du chantier Windows : il retombait sur
    * `child.kill()`, qui n'atteint que l'enfant DIRECT. Chaque rechargement laissait
@@ -949,7 +949,7 @@ export class DevSupervisor {
       }
       return;
     }
-    const outcome = signalProcessGroup(c.pid, signal);
+    const outcome = signalChildTree(c, signal);
     if (outcome === "single" && !this.#orphanRiskWarned) {
       this.#orphanRiskWarned = true;
       this.#log(

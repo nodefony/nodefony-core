@@ -40,7 +40,11 @@ serveHeldService({
     if (mode === "grandchild-then-crash" && !existsSync(spec.marker)) {
       const grandchild = spawn(
         process.execPath,
-        ["-e", "setInterval(() => {}, 1000)"],
+        // Fin d'office à 60 s : un test tombé ne laisse pas d'immortel derrière lui.
+        [
+          "-e",
+          "setInterval(() => {}, 1000); setTimeout(() => process.exit(0), 60_000)",
+        ],
         {
           stdio: "ignore",
         },

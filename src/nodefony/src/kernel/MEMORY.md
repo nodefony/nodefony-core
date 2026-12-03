@@ -622,6 +622,7 @@ Redéfini localement — import circulaire `IKernel→Kernel→Command→IKernel
 - `interfacesFilter({})` → l'instantané lui-même (aucun critère posé = rien à filtrer)
 - `getDependencies()` : devDependencies exclus, doublons possibles si dep dans deux sections
 - `Command.setEvents()` : `eventsRegistered` guard ajouté — idempotent
+- **Signaler un arbre = par sa POIGNÉE** : `signalChildTree(child, sig)` (`service/dev/devProcess.ts`), jamais `signalProcessGroup(pid)` sur un PID peut-être sorti — Windows redonne le numéro, `taskkill /T /F` abat un étranger (exit 1). Sorti ⇒ rien sous Windows, groupe seul sous POSIX (`signalExitedGroup`). Sonder un PID reste permis. Garde : `tests/bancsPortables.test.ts`.
 - `nodeSecurity` (`checks/nodeSecurity.ts`) : Node de CE poste en retard d'une publication de
   sécurité de SA série → section « SÉCURITÉ DE NODE », INFORMATION hors verdict (relever `engines`
   = rupture). Source = `nodejs.org/dist/index.json` (champ `security`), jamais une table écrite ;

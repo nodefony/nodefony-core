@@ -23,6 +23,7 @@ import {
 } from "../service/dev/devChannel";
 import {
   isPidAlive,
+  signalExitedGroup,
   terminateDevProcesses,
   type DevProcessInfo,
 } from "../service/dev/devProcess";
@@ -59,8 +60,25 @@ const TSX = pathToFileURL(
 const dir = mkdtempSync(path.join(os.tmpdir(), "nf-held-limits-"));
 let markers = 0;
 const marker = (): string => path.join(dir, `m${++markers}`);
-/** PID à tuer en fin de test s'ils survivent (un échec ne doit rien laisser). */
+/**
+ * PID d'hôtes et de descendants que le test ne tient pas : en fin de test, leur
+ * GROUPE POSIX est abattu s'il vit encore (un échec ne doit rien laisser).
+ * Jamais le PID lui-même : sorti, Windows le redonne presque aussitôt, et le
+ * signal abattait un process étranger — le process de travail vitest d'une
+ * autre suite (#1067). Sous Windows, `signalExitedGroup` n'envoie donc rien :
+ * l'hôte y sort de lui-même quand son canal se ferme.
+ */
 const strays: number[] = [];
+
+/**
+ * Témoin EXTÉRIEUR de la mort d'un hôte que le teneur a déjà constatée
+ * (`exit`). Il ne parle que là où un PID ne se recycle pas dans la seconde :
+ * sous Windows un PID libéré est réattribué aussitôt, et `isPidAlive` y répond
+ * pour un étranger (vu sur la forge, L10b et #1067) — le témoin s'y tait.
+ */
+function pidGone(pid: number): boolean {
+  return process.platform === "win32" || !isPidAlive(pid);
+}
 
 const hosts: HostHolder[] = [];
 const registries: HeldServiceRegistry[] = [];
@@ -68,13 +86,7 @@ const registries: HeldServiceRegistry[] = [];
 afterEach(async () => {
   await Promise.all(hosts.splice(0).map((h) => h.stop()));
   await Promise.all(registries.splice(0).map((r) => r.stopAll()));
-  for (const pid of strays.splice(0)) {
-    try {
-      process.kill(pid, "SIGKILL");
-    } catch {
-      // déjà mort : c'est ce qu'on voulait
-    }
-  }
+  for (const pid of strays.splice(0)) signalExitedGroup(pid, "SIGKILL");
 });
 
 afterAll(() => {
@@ -142,7 +154,7 @@ describe("L1 — un hôte condamné qui tarde à sortir (audit B1)", () => {
       {},
       (s) => {
         if (oldPid !== 0 && s.pid !== null && s.pid !== oldPid) {
-          oldAliveAtSpawn ??= isPidAlive(oldPid);
+          oldAliveAtSpawn ??= !pidGone(oldPid);
         }
       },
     );
@@ -237,7 +249,7 @@ describe("L2 — un arrêt qui croise un démarrage ou une relance (audit I1)", 
     const stops = [host.stop(), host.stop(), host.stop()];
     expect(stops[1]).toBe(stops[0]);
     await Promise.all(stops);
-    expect(isPidAlive(pid as number)).toBe(false);
+    expect(pidGone(pid as number)).toBe(true);
     expect(host.status()).toMatchObject({ state: "stopped", pid: null });
   });
 
@@ -291,7 +303,7 @@ describe("L3 — un PID rendu au système n'est plus jamais visé (audit I2)", (
     const { pid } = await host.start();
     host.kill();
     expect(host.status().state).toBe("stopped");
-    await until(() => !isPidAlive(pid as number));
+    await until(() => pidGone(pid as number));
     await sleep(100);
     expect(
       states()
@@ -555,8 +567,7 @@ describe("L10 — 50 plans alternés en rafale sur une même clé", () => {
     const finalPid = final.data?.pid as number;
     for (const pid of readyPids(events)) if (pid !== finalPid) strays.push(pid);
     await until(
-      () =>
-        [...readyPids(events)].every((p) => p === finalPid || !isPidAlive(p)),
+      () => [...readyPids(events)].every((p) => p === finalPid || pidGone(p)),
       10_000,
     );
     expect(isPidAlive(finalPid)).toBe(true);
@@ -616,16 +627,11 @@ describe("L10b — plans espacés : on remplace des instances en démarrage ET d
     // La mort des remplacées est PROUVÉE par l'ordre du registre : une
     // instance ne démarre qu'après l'`exit` constaté de la précédente (L1) —
     // la finale prête, les neuf autres sont mortes. La sonde par PID n'en est
-    // qu'un témoin extérieur, et sous Windows elle ment : un PID libéré y est
-    // réattribué aussitôt, et `isPidAlive` répond pour un autre process (vécu
-    // sur la forge). Elle ne tourne donc que là où un PID ne se recycle pas
-    // dans la seconde.
-    if (process.platform !== "win32") {
-      await until(
-        () => [...all].every((p) => p === finalPid || !isPidAlive(p)),
-        10_000,
-      );
-    }
+    // qu'un témoin extérieur (`pidGone`).
+    await until(
+      () => [...all].every((p) => p === finalPid || pidGone(p)),
+      10_000,
+    );
     expect(isPidAlive(finalPid)).toBe(true);
   });
 });
@@ -653,7 +659,7 @@ describe("L11 — 20 services à la fois, puis stopAll", () => {
     const pids = [...readyPids(events)];
     strays.push(...pids);
     await registry.stopAll();
-    expect(pids.filter(isPidAlive)).toEqual([]);
+    expect(pids.filter((p) => !pidGone(p))).toEqual([]);
   }, 60_000);
 
   it("killAll pendant un REMPLACEMENT : le successeur, qui attendait la mort de l'ancien, ne naît jamais (audit #692, M1)", async () => {
@@ -673,7 +679,7 @@ describe("L11 — 20 services à la fois, puis stopAll", () => {
     registry.apply(plan([declaration("vite:a", "f2")]));
     const from = events.length;
     registry.killAll();
-    await until(() => !isPidAlive(first.pid as number), 3_000);
+    await until(() => pidGone(first.pid as number), 3_000);
     // Témoin : au-delà de la mort de f1, f2 n'a reçu aucun PID.
     await sleep(500);
     const born = events

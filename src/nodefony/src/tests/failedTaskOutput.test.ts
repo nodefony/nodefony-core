@@ -4,7 +4,7 @@ import {
   failedTaskOutput,
   runCapturedCommand,
 } from "../service/dev/DevSupervisor";
-import { signalProcessGroup } from "../service/dev/devProcess";
+import { signalChildTree } from "../service/dev/devProcess";
 
 /**
  * Un build qui échoue sous le superviseur montre SON erreur, pas la sortie
@@ -223,10 +223,12 @@ describe.skipIf(process.platform === "win32")(
       const c = child as ChildProcess | null;
       expect(c?.pid).toBeTypeOf("number");
       expect(alive(grandchild)).toBe(true);
-      expect(signalProcessGroup(c?.pid ?? 0, "SIGTERM")).toBe("group");
+      expect(c === null ? "gone" : signalChildTree(c, "SIGTERM")).toBe("group");
       await new Promise((resolve) => setTimeout(resolve, 300));
       const survived = alive(grandchild);
-      if (survived) process.kill(grandchild, "SIGKILL");
+      // Filet par le GROUPE du chef, jamais par le PID du petit-enfant : sorti,
+      // ce numéro peut désigner un étranger (#1067).
+      if (survived && c !== null) signalChildTree(c, "SIGKILL");
       expect(survived, "petit-enfant survivant").toBe(false);
     }, 20_000);
   },

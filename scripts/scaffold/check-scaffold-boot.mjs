@@ -57,7 +57,7 @@ import { packageManagerCommandLines, packageManagerToolchain } from "nodefony";
 import { REPO_ROOT as ROOT } from "../lib/repo-root.mjs";
 // La source TypeScript, comme `scripts/repo/turbo.mjs` : l'implémentation
 // UNIQUE qui tue un arbre (groupe POSIX, `taskkill /T` sous Windows).
-import { signalProcessGroup } from "../../src/nodefony/src/service/dev/devProcess.ts";
+import { signalChildTree } from "../../src/nodefony/src/service/dev/devProcess.ts";
 import { tailOf } from "../lib/tail-of.mjs";
 
 const PACKAGE_MANAGERS = ["npm", "pnpm", "yarn", "bun"];
@@ -283,8 +283,9 @@ async function stopServer() {
     );
   }
   // Toujours : un Vite resté orphelin garderait le décor pour répertoire
-  // courant, et Windows refuserait de le supprimer. Sans survivant, no-op.
-  if (server.pid !== undefined) signalProcessGroup(server.pid, "SIGKILL");
+  // courant, et Windows refuserait de le supprimer. Serveur déjà sorti : sous Windows rien
+  // n'est envoyé (son PID a pu être réattribué), sous POSIX seul son groupe est visé.
+  signalChildTree(server, "SIGKILL");
   if (!dead) await serverExited;
   server = null;
 }

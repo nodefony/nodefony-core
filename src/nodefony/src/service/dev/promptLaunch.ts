@@ -32,7 +32,8 @@ import {
 import { IGNORE_SEND_ERROR } from "./heldChannel";
 import {
   onProcessEnded,
-  signalProcessGroup,
+  signalChildTree,
+  type HeldChild,
   spawnsAsGroupLeader,
 } from "./devProcess";
 import type { IPromptIO } from "./promptAction";
@@ -90,7 +91,7 @@ export const PROMPT_NOT_STARTED_CODE = 127;
  * Lance une commande et relaie sa sortie à l'invite jusqu'à sa fin.
  *
  * L'interruption (`signal`) emporte l'ARBRE — la commande et ses enfants —
- * par {@link signalProcessGroup}, seule implémentation du dépôt : `SIGTERM`,
+ * par {@link signalChildTree}, seule implémentation du dépôt : `SIGTERM`,
  * puis `SIGKILL` passé {@link PROMPT_KILL_GRACE_MS}. Sous Windows, il n'y a
  * pas de groupe : l'arbre est tué net (`taskkill /T /F`), sans arrêt propre.
  *
@@ -111,9 +112,9 @@ export function launchPromptCommand(
   io: Pick<IPromptIO, "write" | "ask">,
   signal: AbortSignal,
   killTree: (
-    pid: number,
+    child: HeldChild,
     signal: NodeJS.Signals,
-  ) => unknown = signalProcessGroup,
+  ) => unknown = signalChildTree,
 ): Promise<number> {
   if (signal.aborted) return Promise.resolve(PROMPT_INTERRUPTED_CODE);
   return new Promise<number>((resolve) => {
@@ -196,10 +197,12 @@ export function launchPromptCommand(
     function onAbort(): void {
       interrupted = true;
       asking?.abort();
-      const pid = child.pid;
-      if (pid === undefined) return;
-      killTree(pid, "SIGTERM");
-      force = setTimeout(() => killTree(pid, "SIGKILL"), PROMPT_KILL_GRACE_MS);
+      if (child.pid === undefined) return;
+      killTree(child, "SIGTERM");
+      force = setTimeout(
+        () => killTree(child, "SIGKILL"),
+        PROMPT_KILL_GRACE_MS,
+      );
       force.unref();
     }
     signal.addEventListener("abort", onAbort, { once: true });
@@ -249,7 +252,7 @@ export interface ITerminalLaunch {
  *
  * L'interruption (`signal`) ne sert qu'à l'arrêt du superviseur : `SIGTERM`
  * à l'enfant direct, puis `SIGKILL` passé {@link PROMPT_KILL_GRACE_MS}, par
- * {@link signalProcessGroup}. N'étant pas chef de groupe, l'enfant ne
+ * {@link signalChildTree}. N'étant pas chef de groupe, l'enfant ne
  * l'emporte pas avec lui sous POSIX : un petit-enfant survit si le shell ne
  * s'est pas effacé devant la commande (`sh -c` d'une commande simple s'efface
  * — `exec`). Sous Windows, `taskkill /T` suit la filiation.
@@ -269,9 +272,9 @@ export function launchInTerminal(
   signal: AbortSignal,
   stdio: StdioOptions = "inherit",
   killTree: (
-    pid: number,
+    child: HeldChild,
     signal: NodeJS.Signals,
-  ) => unknown = signalProcessGroup,
+  ) => unknown = signalChildTree,
 ): Promise<number> {
   if (signal.aborted) return Promise.resolve(PROMPT_INTERRUPTED_CODE);
   return new Promise<number>((resolve) => {
@@ -301,10 +304,12 @@ export function launchInTerminal(
     };
     function onAbort(): void {
       interrupted = true;
-      const pid = child.pid;
-      if (pid === undefined) return;
-      killTree(pid, "SIGTERM");
-      force = setTimeout(() => killTree(pid, "SIGKILL"), PROMPT_KILL_GRACE_MS);
+      if (child.pid === undefined) return;
+      killTree(child, "SIGTERM");
+      force = setTimeout(
+        () => killTree(child, "SIGKILL"),
+        PROMPT_KILL_GRACE_MS,
+      );
       force.unref();
     }
     signal.addEventListener("abort", onAbort, { once: true });

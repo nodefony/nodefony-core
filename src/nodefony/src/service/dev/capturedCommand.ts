@@ -10,7 +10,7 @@
 
 import { spawn, type ChildProcess } from "node:child_process";
 import { portableSpawn } from "../../cli/execPortable";
-import { signalProcessGroup, spawnsAsGroupLeader } from "./devProcess";
+import { signalChildTree, spawnsAsGroupLeader } from "./devProcess";
 import {
   describeTurboFreeze,
   TurboFreezeWatch,
@@ -87,7 +87,7 @@ export interface IRunCapturedOptions {
  * ÉCHEC (le dev doit voir l'erreur de build : fail-loud).
  *
  * Muette plus de `idleMs`, la commande est déclarée calée : son ARBRE est tué
- * (`signalProcessGroup`), et l'échec la NOMME dans la sortie — c'est cette
+ * (`signalChildTree`), et l'échec la NOMME dans la sortie — c'est cette
  * sortie que le verdict de build rejoue après le démarrage.
  *
  * @param cmd - l'exécutable.
@@ -125,7 +125,7 @@ export function runCapturedCommand(
     });
     options.onSpawn?.(p);
     const kill = (): void => {
-      if (p.pid !== undefined) signalProcessGroup(p.pid, "SIGKILL");
+      signalChildTree(p, "SIGKILL");
     };
     // Échéance du minuteur : une sortie qui arrive ne le réarme pas (`check`
     // recalcule le silence au réveil) — sauf si elle RAPPROCHE l'échéance, ce que

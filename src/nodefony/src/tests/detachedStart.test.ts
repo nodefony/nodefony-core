@@ -15,6 +15,7 @@ import fs from "node:fs";
 import {
   childEnv,
   launchDetached,
+  type DetachedStartResult,
   parseDetachArgs,
   isDetachRequested,
   DETACH_CHILD_ENV,
@@ -192,6 +193,18 @@ describe("parseDetachArgs — parse + strip anti-récursion", () => {
 });
 
 /**
+ * Le PID du child qu'un lancement a LAISSÉ VIVRE — `undefined` sinon.
+ *
+ * Un lancement refusé (`ok: false`) a déjà abattu l'arbre par sa poignée
+ * (`detachedStart.ts#abortDetachedRuntime`) : son PID est rendu au système, et
+ * Windows le redonne presque aussitôt. Le viser encore abattait un process
+ * étranger — le process de travail vitest d'une autre suite (#1067).
+ */
+function leftAlive(r: DetachedStartResult): number | undefined {
+  return r.ok && r.pid !== null ? r.pid : undefined;
+}
+
+/**
  * Tue un child factice détaché (leader de son groupe).
  *
  * À appeler depuis un `finally`, JAMAIS en fin de corps de test : une assertion
@@ -333,7 +346,7 @@ describe("launchDetached — readiness / crash / timeout (child factices)", () =
         ports: [p1, p2],
         waitSec: 15,
       });
-      childPid = r.pid as number;
+      childPid = leftAlive(r);
       assert.strictEqual(
         r.ok,
         true,
@@ -374,7 +387,7 @@ describe("launchDetached — readiness / crash / timeout (child factices)", () =
         ports: [p1, p2],
         waitSec: 15,
       });
-      childPid = r.pid as number;
+      childPid = leftAlive(r);
       assert.strictEqual(
         r.ok,
         true,
@@ -440,7 +453,7 @@ describe("launchDetached — readiness / crash / timeout (child factices)", () =
         ports: [conv1, conv2], // la CONVENTION du parent — aucun ne sera ouvert
         waitSec: 15,
       });
-      childPid = r.pid as number;
+      childPid = leftAlive(r);
       assert.strictEqual(
         r.ok,
         true,
@@ -522,7 +535,7 @@ describe("launchDetached — readiness / crash / timeout (child factices)", () =
         ports: [contested],
         waitSec: 15,
       });
-      childPid = r.pid as number;
+      childPid = leftAlive(r);
       assert.strictEqual(
         r.ok,
         false,
@@ -537,7 +550,7 @@ describe("launchDetached — readiness / crash / timeout (child factices)", () =
       assert.match(r.reason ?? "", /NF_PORT=0/u);
       // Pas de runtime laissé à moitié debout : l'appelant a reçu un échec, il
       // n'appellera pas l'arrêt (même geste que le boot dégradé).
-      const survivants = await waitAllDead([childPid], 5000);
+      const survivants = await waitAllDead(r.pid === null ? [] : [r.pid], 5000);
       assert.deepStrictEqual(
         survivants,
         [],
@@ -584,7 +597,7 @@ describe("launchDetached — readiness / crash / timeout (child factices)", () =
         ports: [conv1, conv2],
         waitSec: 2,
       });
-      childPid = r.pid as number;
+      childPid = leftAlive(r);
       assert.strictEqual(
         r.ok,
         false,
@@ -639,7 +652,7 @@ describe("launchDetached — readiness / crash / timeout (child factices)", () =
         ports: [wanted],
         waitSec: 15,
       });
-      childPid = r.pid as number;
+      childPid = leftAlive(r);
       assert.strictEqual(
         r.ok,
         true,
@@ -703,7 +716,7 @@ describe("launchDetached — readiness / crash / timeout (child factices)", () =
         ports: [real],
         waitSec: 15,
       });
-      childPid = r.pid as number;
+      childPid = leftAlive(r);
       assert.strictEqual(
         r.ok,
         true,
@@ -787,7 +800,7 @@ describe("launchDetached — readiness / crash / timeout (child factices)", () =
         },
         onProgress: (m) => progress.push(m),
       });
-      childPid = r.pid as number;
+      childPid = leftAlive(r);
       assert.strictEqual(r.ok, false);
       assert.ok(r.reason?.includes("readiness non atteinte"), String(r.reason));
       assert.ok(pauses <= 4, `${pauses} pauses — le plafond compte des tours`);
@@ -822,7 +835,7 @@ describe("launchDetached — readiness / crash / timeout (child factices)", () =
         ports: [p1],
         waitSec: 2,
       });
-      childPid = r.pid as number;
+      childPid = leftAlive(r);
       assert.strictEqual(r.ok, false);
       assert.strictEqual(r.exitCode, 69);
       assert.ok(r.reason?.includes("readiness non atteinte"));
@@ -895,7 +908,7 @@ describe("l'environnement du child détaché — ce qui ne franchit PAS le spawn
         ports: [p1],
         waitSec: 15,
       });
-      childPid = r.pid as number;
+      childPid = leftAlive(r);
       assert.strictEqual(r.ok, true, `attendu ok — reason: ${r.reason}`);
       const journal = fs.readFileSync(log, "utf8");
       assert.ok(
