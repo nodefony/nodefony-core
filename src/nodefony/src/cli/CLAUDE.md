@@ -547,7 +547,9 @@ GABARITS du preset `complete` (compose, `.env`), contenu de l'application géné
 
 **Le paquet `nodefony` est un contributeur comme les autres** : `scaffold/contribute.ts#contribute`
 (déclaré `nodefony.contribute`, ENTRÉE de `rolldown.config.ts` — que rien n'importe, le treeshake la
-retirerait) pose le `Dockerfile` en copie suivie. `installedPackageRoots` découvre donc
+retirerait) pose le `Dockerfile` et `.oxlintrc.json` (si `oxlint` est déclaré, `appUsesOxlint`) en
+copie suivie — jamais `tsconfig.json` : une option de compilation posée par une montée casserait le
+typecheck. `installedPackageRoots` découvre donc
 `node_modules/nodefony` en premier (sauf dans le dépôt qui le produit). Rendu UNIQUE :
 `renderAppDockerfile` / `appDockerfileData` (`scaffold/engine.ts`), que le contexte de `create app`
 étale — égalité éprouvée par gestionnaire (`appDockerfile.test.ts`). Gestionnaire = champ

@@ -4,11 +4,41 @@ import {
   packageManagerFromField,
   resolvePackageManager,
 } from "../packageManager";
-import { renderAppDockerfile } from "./engine";
-import { manifestString, parsePackageManifest } from "./packageManifest";
+import { renderAppDockerfile, renderAppOxlintrc } from "./engine";
+import {
+  dependencyNames,
+  manifestString,
+  parsePackageManifest,
+} from "./packageManifest";
 
 /** Chemin du `Dockerfile` dans l'application, en `/` (il voyage). */
 export const APP_DOCKERFILE_PATH = "Dockerfile";
+
+/** Chemin de la grille de lint dans l'application, en `/` (il voyage). */
+export const APP_OXLINTRC_PATH = ".oxlintrc.json";
+
+/**
+ * L'application lint-elle avec oxlint ? Constaté dans SON manifeste, jamais
+ * supposé : une application qui a choisi un autre linter n'a que faire de la
+ * grille, et la lui poser serait du bruit à expliquer.
+ *
+ * @param context - contexte de la contribution
+ * @returns `true` si `oxlint` est déclaré dans un bloc de dépendances
+ */
+export function appUsesOxlint(
+  context: Pick<IAppContributionContext, "read">,
+): boolean {
+  const text = context.read("package.json");
+  if (text === null) return false;
+  try {
+    return dependencyNames(parsePackageManifest(text, "package.json")).has(
+      "oxlint",
+    );
+  } catch {
+    // Manifeste illisible : rien ne dit que l'application lint avec oxlint.
+    return false;
+  }
+}
 
 /**
  * Le gestionnaire de paquets d'une application déjà créée : le champ
@@ -47,27 +77,38 @@ export function appPackageManager(
 
 /**
  * Contribution du paquet `nodefony` à une application (`nodefony.contribute`) :
- * son `Dockerfile`, en COPIE SUIVIE.
+ * son `Dockerfile` et sa grille de lint `.oxlintrc.json`, en COPIES SUIVIES.
  *
- * Posé par `create app`, il était une semence que plus rien ne rafraîchissait :
- * un piège corrigé dans le gabarit n'atteignait aucune application existante.
- * Suivi, il est remplacé par `scaffold:sync --update` (et donc `nodefony
- * upgrade`) tant que l'application ne l'a pas retouché ; une copie retouchée
- * est rapportée `modified` et gardée. Une copie identique à la livraison
- * s'inscrit au registre d'elle-même — c'est le cas d'une application qui vient
- * d'être créée.
+ * Posés par `create app`, ils étaient des semences que plus rien ne
+ * rafraîchissait : un piège corrigé dans le gabarit n'atteignait aucune
+ * application existante (vécu : `consistent-return` relâché dans la grille,
+ * jamais arrivé dans une application montée de version). Suivis, ils sont
+ * remplacés par `scaffold:sync --update` (et donc `nodefony upgrade`) tant que
+ * l'application ne les a pas retouchés ; une copie retouchée est rapportée
+ * `modified`, gardée, et la nouvelle livraison posée À CÔTÉ
+ * (`<fichier>.nodefony-new`). Une copie identique à la livraison s'inscrit au
+ * registre d'elle-même — c'est le cas d'une application qui vient d'être créée.
  *
- * Gestionnaire introuvable (ni champ, ni verrou) → rien n'est posé : rendre le
- * fichier pour un outil deviné remplacerait une copie intacte par une fausse.
+ * Le `tsconfig.json`, lui, n'est PAS suivi : une option de compilation ajoutée
+ * change les types, et la remplacer au détour d'une montée de version casserait
+ * le typecheck de code qui compilait.
+ *
+ * Chaque fichier n'est posé que si l'application dit en avoir l'usage —
+ * gestionnaire constaté pour le `Dockerfile` (un outil deviné remplacerait une
+ * copie intacte par une fausse), `oxlint` déclaré pour la grille.
  *
  * @param context - contexte fourni par `runAppContributions`
  */
 export function contribute(context: IAppContributionContext): void {
   const manager = appPackageManager(context);
-  if (manager === null) return;
-  context.write(
-    APP_DOCKERFILE_PATH,
-    renderAppDockerfile(context.appName, manager),
-    { tracked: true },
-  );
+  if (manager !== null) {
+    context.write(
+      APP_DOCKERFILE_PATH,
+      renderAppDockerfile(context.appName, manager),
+      { tracked: true },
+    );
+  }
+  if (appUsesOxlint(context)) {
+    context.write(APP_OXLINTRC_PATH, renderAppOxlintrc(), { tracked: true });
+  }
 }

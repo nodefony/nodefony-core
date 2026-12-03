@@ -7,7 +7,7 @@ audience: [developer, devops]
 tags: [montée de version, upgrade, npm, AGENTS.md, skills, lockstep, beta]
 version: "doc"
 status: stable
-updated: 2026-10-13
+updated: 2026-12-03
 source: "docs/guides/montee-de-version.md"
 navTitle: Monter de version
 related: docs/guides/compatibilite.md, src/nodefony/src/cli/upgrade.ts, src/nodefony/src/kernel/checks/freshness.ts
@@ -165,13 +165,13 @@ corrige sans décision humaine, et une vérification qui rougirait pour eux ne p
 
 ## 📖 Lexique
 
-| Terme                         | Ce que c'est                                                                                                                             |
-| ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| **Bloc framework**            | La partie d'`AGENTS.md` entre `<!-- nodefony:start -->` et `<!-- nodefony:end -->`, rendue par le framework. Le reste vous appartient.   |
-| **Pointeur de skill**         | Un court fichier sous `.agents/skills/` qui renvoie au skill livré dans `node_modules` : le contenu suit `npm install`, le pointeur non. |
-| **Copie livrée**              | Un fichier qu'un paquet dépose dans l'application (`Dockerfile`, thème Keycloak), suivi par empreinte dans `scaffold.lock.json`.         |
-| **Intacte / retouchée**       | Une copie dont l'empreinte est celle de la livraison précédente est intacte, donc remplaçable ; sinon elle est à vous, et gardée.        |
-| **Verrouillage** (_lockstep_) | Tous les paquets Nodefony sortent sur la même version : on les monte ensemble.                                                           |
+| Terme                         | Ce que c'est                                                                                                                                       |
+| ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Bloc framework**            | La partie d'`AGENTS.md` entre `<!-- nodefony:start -->` et `<!-- nodefony:end -->`, rendue par le framework. Le reste vous appartient.             |
+| **Pointeur de skill**         | Un court fichier sous `.agents/skills/` qui renvoie au skill livré dans `node_modules` : le contenu suit `npm install`, le pointeur non.           |
+| **Copie livrée**              | Un fichier qu'un paquet dépose dans l'application (`Dockerfile`, `.oxlintrc.json`, thème Keycloak), suivi par empreinte dans `scaffold.lock.json`. |
+| **Intacte / retouchée**       | Une copie dont l'empreinte est celle de la livraison précédente est intacte, donc remplaçable ; sinon elle est à vous, et gardée.                  |
+| **Verrouillage** (_lockstep_) | Tous les paquets Nodefony sortent sur la même version : on les monte ensemble.                                                                     |
 
 ## ⚠️ Pièges
 
@@ -198,6 +198,21 @@ corrige sans décision humaine, et une vérification qui rougirait pour eux ne p
   registre. S'il est identique à la livraison, la première montée l'y inscrit d'elle-même ; s'il
   diffère (retouché, ou rendu par une bêta plus ancienne), il est rapporté `modified` et reste à
   vous. Pour le remettre sous suivi : supprimez-le, puis `npx nodefony scaffold:sync` le repose.
+- **La grille de lint `.oxlintrc.json` est aussi une copie livrée** (depuis la 10.1), posée
+  seulement si l'application déclare `oxlint` (`contribute.ts#appUsesOxlint`). Une application
+  plus ancienne n'a pas d'empreinte au registre : sa grille est gardée telle quelle, et la première
+  montée pose la grille courante à côté, sous `.oxlintrc.json.nodefony-new`. Comparez — une règle
+  relâchée depuis, comme `consistent-return`, n'arrive que par là —, reportez ce que vous gardez,
+  supprimez le `.nodefony-new`. Une grille identique à la livraison entre au registre d'elle-même.
+- **Le `tsconfig.json` n'est jamais rafraîchi**, volontairement : une option de compilation
+  ajoutée change les types, et la poser pendant une montée casserait le typecheck de code qui
+  compilait. Une option ajoutée au gabarit ne vaut donc que pour les applications neuves. Depuis
+  la 10.1, le gabarit pose `"noUncheckedIndexedAccess": true` : `tableau[i]` et `objet[clé]`
+  sont typés `T | undefined`, et la garde `if (tableau[i])` n'est plus refusée par le lint
+  (`no-unnecessary-condition`). Pour l'adopter dans une application existante, ajoutez la ligne
+  à `compilerOptions` de `tsconfig.json` — et, avec un front Angular, de
+  `frontend/tsconfig.app.json` —, puis corrigez ce que `npm run typecheck` signale : chaque
+  accès indexé dont le résultat est utilisé sans garde.
 
 ## 🧪 Tests & couverture
 
@@ -207,6 +222,7 @@ corrige sans décision humaine, et une vérification qui rougirait pour eux ne p
 | Unitaires | `nodefony` `upgradeCommand.test.ts` | le bloc périmé est réécrit et lui seul, la simulation n'écrit rien, une absence n'est pas comblée, un monorepo n'est pas touché, `doctor` nomme `nodefony upgrade`, `--check` ne compte ni copie retouchée ni absence |
 | Unitaires | `nodefony` `upgradeTo.test.ts` | `--to` réécrit dépendances, `devDependencies` et surcharges à la même version (épinglée gardée, `workspace:`/`$`/`*` intacts), relève l'outillage sous le plancher sans rien descendre ni ajouter, `typescript` intact ; installe une fois par le gestionnaire de l'app ; passe la main au binaire installé quand la cible n'est pas la version qui tourne ; refuse de descendre de majeure ; hors ligne, un canal ne s'écrit pas ; `--check` nomme chaque plage avec son champ et la version publiée, se tait en CI ; sans `--to`, rien ne change — registre et installation injectés, sans réseau |
 | Unitaires | `nodefony` `appDockerfile.test.ts` | `create app` et la contribution rendent le même `Dockerfile` pour npm, pnpm, yarn et bun ; une copie intacte est remplacée par `--update`, une retouchée gardée `modified` ; gestionnaire introuvable = rien posé ; le paquet `nodefony` est découvert, sauf dans le dépôt qui le produit |
+| Unitaires | `nodefony` `appOxlintrc.test.ts` | `create app` et la contribution rendent la même grille de lint (préréglages et fronts) ; une copie intacte est remplacée par `--update` ; une grille posée avant le registre est gardée et la livraison posée à côté ; une application qui ne déclare pas `oxlint` ne la reçoit pas |
 | Unitaires (CLI) | `nodefony` `standaloneHelp.test.ts`, `manPage.test.ts` | `upgrade` répond à `--help` sans démarrer l'application ; la page de manuel décrit le CLI réel |
 | Bout en bout | application créée par `nodefony@10.0.0-beta.2` publiée, montée sur les tarballs de la version suivante | avant : `--check` sort en 1 et `doctor` signale ; après : `--check` sort en 0, le texte hors marqueurs est identique octet pour octet |
 
