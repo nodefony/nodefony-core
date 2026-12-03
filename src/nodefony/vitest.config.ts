@@ -115,12 +115,22 @@ export default defineConfig({
     // échouait sur « lifecycle_function_unavailable », ce qui ressemble à un
     // défaut de la liaison alors que c'est une résolution de module.
     //
-    // Deux ancres EXACTES plutôt qu'une condition globale : `conditions:
+    // Trois ancres EXACTES plutôt qu'une condition globale : `conditions:
     // ["browser"]` s'appliquerait à toutes les dépendances de toute la suite du
     // cœur, pour le besoin d'un seul fichier. Et des ancres par PRÉFIXE
     // détourneraient `svelte/internal/client` — celui qu'importent les fixtures
     // compilées, et qui n'a qu'une seule construction.
+    //
+    // `svelte/internal/init-operations` (Svelte ≥ 5.60) : sans condition
+    // `browser`, son export rend la version SERVEUR, inerte — les opérations DOM
+    // ne s'initialisent jamais, et tout `mount()` lève `invalid_bundler_config`.
     alias: [
+      {
+        find: /^svelte\/internal\/init-operations$/,
+        replacement: r(
+          "../../node_modules/svelte/src/internal/init-operations.js",
+        ),
+      },
       {
         find: /^svelte$/,
         replacement: r("../../node_modules/svelte/src/index-client.js"),

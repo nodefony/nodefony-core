@@ -113,12 +113,10 @@ describe.skipIf(!MYSQL_URL)("Migrations ↔ DDL dérivé — parité (mysql)", (
     const mysql = await import("mysql2/promise");
     const url = new URL(MYSQL_URL as string);
     database = url.pathname.replace(/^\//, "");
+    // L'URL ENTIÈRE, pas ses morceaux : ses paramètres (`allowPublicKeyRetrieval`,
+    // `ssl`) sont des options de connexion que la décomposer perdrait.
     admin = await mysql.createConnection({
-      host: url.hostname,
-      port: Number(url.port || 3306),
-      user: decodeURIComponent(url.username),
-      password: decodeURIComponent(url.password),
-      database,
+      uri: MYSQL_URL as string,
       multipleStatements: false,
     });
 
