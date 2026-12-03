@@ -47,6 +47,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { playActions } from "./lib/actions.mjs";
 import path from "node:path";
 import * as decor from "./lib/browser.mjs";
+import { importDependency } from "./lib/dependencies.mjs";
 import { open, goTo, LOGIN, OUTPUT } from "./lib/browser.mjs";
 import { sourceWcag } from "./lib/wcag.mjs";
 import {
@@ -157,7 +158,7 @@ async function axeSource() {
   if (explicite) return readFileSync(explicite, "utf8");
   const sibling = new URL("./axe.min.js", import.meta.url);
   if (existsSync(sibling)) return readFileSync(sibling, "utf8");
-  const { default: axe } = await import("axe-core");
+  const { default: axe } = await importDependency("axe-core");
   return axe.source;
 }
 

@@ -20,6 +20,7 @@
  */
 import { existsSync, mkdirSync, rmSync } from "node:fs";
 import path from "node:path";
+import { importDependency } from "./dependencies.mjs";
 import {
   environmentDefaults,
   authStateName,
@@ -44,12 +45,13 @@ import {
  */
 let launchers;
 try {
-  const { chromium, firefox, webkit } = await import("playwright");
+  const { chromium, firefox, webkit } = await importDependency("playwright");
   launchers = { chromium, firefox, webkit };
 } catch {
   console.error(
     "Playwright est absent — c'est lui qui pilote le navigateur.\n\n" +
-      "  npm i -D playwright && npx playwright install chromium\n\n" +
+      "  npx nodefony see --install   (pose le pilote hors du projet)\n" +
+      "  npm i -D playwright           (si le projet doit le porter)\n\n" +
       "Autre voie, si tu préfères ne rien poser sur ta machine : exécuter ces\n" +
       "sondes dans un conteneur qui embarque déjà navigateur et pilote.",
   );

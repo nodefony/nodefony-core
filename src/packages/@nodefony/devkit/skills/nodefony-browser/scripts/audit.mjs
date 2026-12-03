@@ -32,6 +32,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
+import { importDependency } from "./lib/dependencies.mjs";
 import {
   BASE,
   COLOR_SCHEME,
@@ -62,11 +63,12 @@ if (FORMFACTOR !== "desktop" && FORMFACTOR !== "mobile") {
 const tools = {};
 for (const name of ["lighthouse", "playwright"]) {
   try {
-    tools[name] = await import(name);
+    tools[name] = await importDependency(name);
   } catch {
     console.error(
       `${name} est absent — cet audit ne peut pas avoir lieu sans lui.\n\n` +
-        `  npm i -D lighthouse playwright && npx playwright install chromium\n\n` +
+        `  npx nodefony see --audit --install   (hors du projet)\n` +
+        `  npm i -D lighthouse playwright       (si le projet doit les porter)\n\n` +
         "Les deux sont des pairs OPTIONNELS : seuls ceux qui auditent une page\n" +
         "les installent, personne ne les paie sans les vouloir.",
     );
@@ -82,7 +84,8 @@ const { chromium } = tools.playwright;
 // sévères : le pire des deux. Une page à 100 sur mobile y tombait à 96.
 const desktopConfig =
   FORMFACTOR === "desktop"
-    ? (await import("lighthouse/core/config/desktop-config.js")).default
+    ? (await importDependency("lighthouse/core/config/desktop-config.js"))
+        .default
     : undefined;
 
 /**

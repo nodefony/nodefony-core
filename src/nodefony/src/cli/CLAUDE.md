@@ -281,9 +281,19 @@ trois commandes n'aurait fait que gonfler une autre surface. Ce qu'un lecteur
 compte, ce sont les entrées qu'il voit — dans un `package.json` comme dans un
 `--help`.
 
-**N'installe rien sans `--install`** : playwright pèse 5 Mo, lighthouse 21, et les
-navigateurs se comptent en centaines. La commande NOMME ce qui manque et la ligne
-qui l'installe — un échec de résolution, lui, envoie chercher au mauvais endroit.
+**N'installe rien sans `--install`, et jamais dans le projet.** La commande NOMME ce qui manque —
+un échec de résolution, lui, envoie chercher au mauvais endroit. `--install` pose les paquets dans
+un cache utilisateur (`browserDependencyCache` : `%LOCALAPPDATA%`, `~/Library/Caches`,
+`$XDG_CACHE_HOME` ; `NF_BROWSER_DEPS_DIR` le déplace) : `playwright-core` à la place de
+`playwright` (aucun navigateur téléchargé), plages lues dans le `package.json` du devkit, version
+hors plage = absente. Présent = atteignable DEPUIS la sonde (`createRequire`), comme son `import` —
+le projet prime, et pnpm ne fait plus déclarer manquant l'`axe-core` du devkit.
+
+⚠️ **Le cache se sert par un chargeur, jamais par un chemin calculé** : `load.mjs`
+(`renderDependencyLoader`, alias `playwright` → `playwright-core`) importe DEPUIS le cache, donc
+avec l'algorithme de Node. Calculé à la main, `playwright-core` se chargeait par son entrée CJS et
+perdait `chromium`. Côté sondes, `lib/dependencies.mjs#importDependency` : projet d'abord, chargeur
+ensuite ; nom de variable et de chargeur confrontés par `seeCommand.test.ts`.
 
 ## Complétion shell — `cli/completion.ts`
 

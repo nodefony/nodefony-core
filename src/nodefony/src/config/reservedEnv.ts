@@ -96,6 +96,10 @@ export const RESERVED_ENV = Object.freeze({
       placement: "workstation",
     },
   },
+  NF_BROWSER_DEPS_DIR: {
+    name: "NF_BROWSER_DEPS_DIR",
+    role: "cache, hors du projet, des dépendances des sondes de `nodefony see` (posé par `see --install`, transmis à la sonde)",
+  },
   NF_MODE_START: {
     name: "NF_MODE_START",
     role: "posée par la commande de démarrage — le mode par lequel l'application a été lancée",

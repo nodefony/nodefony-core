@@ -37,8 +37,12 @@ npx nodefony see / --install    # la même, en posant d'abord `playwright` et `a
 ```
 
 La commande résout elle-même la sonde et **dit ce qui manque** plutôt que d'échouer sur une trace de
-résolution. Elle n'installe rien sans `--install` : l'outillage d'un navigateur piloté pèse des
-centaines de mégaoctets une fois les navigateurs posés.
+résolution. Elle n'installe rien sans `--install`, qui pose le pilote (`playwright-core`, sans
+navigateur) et les paquets d'audit dans un cache utilisateur, **hors du projet** : ni son
+`package.json` ni son verrou ne changent. Un paquet que le projet porte déjà passe en premier ; le
+cache n'est consulté qu'à défaut (`lib/dependencies.mjs`, variable `NF_BROWSER_DEPS_DIR`, qui le
+déplace). Toute sonde neuve importe ses dépendances par `importDependency`, jamais par un
+`import()` nu : celui-ci ne verrait pas le cache.
 
 Hors d'une application Nodefony, le premier pas s'écrit en toutes lettres : `npm i -D playwright
 axe-core`, puis `npx playwright install chromium` si aucun navigateur n'est déjà là (§ suivant), et
