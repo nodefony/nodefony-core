@@ -185,10 +185,11 @@ let wsContentLogging: boolean | null = null;
 // Fusion de déclarations : la classe reçoit, typés, les champs que les modules
 // déclarent sur `IWebsocketConnectionState` (cf son TSDoc). Tous optionnels, et
 // aucun code émis — l'instance n'en porte aucun tant qu'un module ne l'a pas posé.
-// oxlint-disable-next-line typescript/no-unsafe-declaration-merging
+// oxlint-disable-next-line typescript/no-unsafe-declaration-merging -- fusion VOULUE, cf ci-dessus
 interface WebsocketContext extends IWebsocketConnectionState {}
 export { WebsocketContext as default };
 
+// oxlint-disable-next-line typescript/no-unsafe-declaration-merging -- la règle vise la CLASSE (oxlint ≥ 1.96)
 class WebsocketContext extends Context implements IWebsocketContextInterface {
   override request: WsIncomingMessage | null;
   override response: WebsocketResponse | null = null;

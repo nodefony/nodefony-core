@@ -486,7 +486,9 @@ export const MYSQL_COMMUNITY_GATE: EnvGate = {
       `mysql://${fromCompose("MYSQL_USER", "nodefony")}` +
       `:${fromCompose("MYSQL_PASSWORD", "nodefony-dev")}` +
       `@127.0.0.1:${fromCompose("MYSQL_PORT", "3307")}` +
-      `/${fromCompose("MYSQL_DATABASE", "nodefony")}`,
+      `/${fromCompose("MYSQL_DATABASE", "nodefony")}` +
+      // MySQL 8 + mysql2 ≥ 3.26 : sans TLS, le premier contact après un redémarrage (cache caching_sha2 vide) exige la clé publique du serveur — permise ici parce que le décor est en boucle locale. Le produit ne l'impose jamais : son diagnostic nomme les deux remèdes (orm-core connectionDiagnosis.ts#diagnoseConnectionFailure).
+      "?allowPublicKeyRetrieval=true",
   }),
   provision: () =>
     benchDatabasesGrant(

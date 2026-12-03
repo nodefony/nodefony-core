@@ -305,6 +305,28 @@ export function diagnoseConnectionFailure(
     };
   }
 
+  // Refus CÔTÉ CLIENT, pas côté serveur : MySQL 8 demande l'authentification
+  // complète de `caching_sha2_password` (cache du serveur vide — après un
+  // redémarrage, ou un `FLUSH PRIVILEGES`), et `mysql2` ≥ 3.26 refuse, sans TLS,
+  // d'aller chercher la clé publique RSA du serveur, qu'un intermédiaire pourrait
+  // substituer. Ni l'adresse ni les identifiants ne sont en cause.
+  if (code === "PUBLIC_KEY_RETRIEVAL_NOT_ALLOWED") {
+    return {
+      verdict: "answered",
+      code,
+      explanation:
+        `le serveur MySQL de ${where} a répondu et demande l'authentification ` +
+        `complète de caching_sha2_password : sans TLS, le pilote mysql2 refuse ` +
+        `d'aller chercher la clé publique du serveur, qu'un intermédiaire pourrait ` +
+        `substituer. Cela survient au premier contact après un redémarrage du ` +
+        `serveur, même si l'application se connectait la veille. Remède : chiffrer ` +
+        `la connexion (paramètre ssl de l'URL, par exemple ` +
+        `« ?ssl={"rejectUnauthorized":true} ») ; sur un réseau de confiance ` +
+        `seulement (boucle locale, réseau privé du conteneur), ajouter ` +
+        `« ?allowPublicKeyRetrieval=true » à l'URL.`,
+    };
+  }
+
   if (code !== null && ANSWERED_CODES.has(code)) {
     const portHint =
       target.port !== null
