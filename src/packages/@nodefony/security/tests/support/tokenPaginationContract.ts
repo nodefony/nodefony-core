@@ -86,6 +86,19 @@ export function tokenSeed(): IAccessTokenRecord[] {
   return out;
 }
 
+/**
+ * Les jetons du seed qu'un store a le droit de purger : révoqués ou expirés.
+ *
+ * Ce n'est pas la règle de purge recopiée — c'est une propriété du SEED : ses
+ * révocations et ses échéances sont datées de 1970, donc purgeables pour toute
+ * rétention de moins d'un demi-siècle (le banc Redis en pose 30 jours).
+ */
+function purgeableSeedIds(): string[] {
+  return tokenSeed()
+    .filter((r) => r.revokedAt !== null || r.expiresAt !== null)
+    .map((r) => r.id);
+}
+
 export interface TokenPaginationHarness {
   /** Le store sous test (résolu paresseusement). */
   store: () => ITokenStore;
@@ -93,6 +106,16 @@ export interface TokenPaginationHarness {
   clear: () => Promise<void>;
   /** Capacité de pagination du backend. */
   mode: "offset" | "cursor";
+  /**
+   * Quand le store efface un jeton purgeable — la règle est la même partout,
+   * seul le MOMENT diffère. `deferred` (défaut) : par un balayage différé, le
+   * seed reste entier pendant le banc. `realtime` : à l'échéance, comme Redis
+   * par l'expiration de sa clé (au moins 1 s) — le banc attend alors que les
+   * purgeables aient DISPARU, puis compte sans eux. Attendre ce fait plutôt
+   * que lire vite : sous charge, plus d'une seconde sépare le seed de la
+   * lecture, et le compte dépendait de la vitesse du poste (#1062).
+   */
+  purge?: "deferred" | "realtime";
 }
 
 /** Collecte toutes les pages d'un listing par curseur (dédup SCAN par id). */
@@ -116,10 +139,50 @@ async function collectByCursor(
 export function runTokenPaginationContract(
   harness: TokenPaginationHarness,
 ): void {
+  const realtime = harness.purge === "realtime";
+  // Les totaux du mode `offset` comptent le seed ENTIER : aucun store à offset
+  // ne purge en temps réel. Un tel couple se déclarerait sans être éprouvé.
+  if (realtime && harness.mode === "offset") {
+    throw new Error(
+      "purge temps réel déclarée sur un store à offset : attentes non prévues",
+    );
+  }
+  /** Les identifiants du seed qu'une collecte filtrée doit rendre, triés. */
+  const expectedIds = (
+    keep: (r: IAccessTokenRecord) => boolean = () => true,
+  ): string[] => {
+    const purged = new Set(realtime ? purgeableSeedIds() : []);
+    return tokenSeed()
+      .filter((r) => keep(r) && !purged.has(r.id))
+      .map((r) => r.id)
+      .sort();
+  };
+  const idsOf = (records: IAccessTokenRecord[]): string[] =>
+    records.map((r) => r.id).sort();
+
   describe(`listPage / countTokens — contrat de pagination jetons (${harness.mode})`, () => {
     beforeAll(async () => {
       await harness.clear();
       for (const record of tokenSeed()) await harness.store().put(record);
+      if (!realtime) return;
+      // Le FAIT attendu : chaque purgeable a quitté le store (lecture brute
+      // par identifiant). Le délai ne borne qu'un store qui ne purgerait pas.
+      const deadline = Date.now() + 5_000;
+      let left = purgeableSeedIds();
+      while (left.length > 0) {
+        const still: string[] = [];
+        for (const id of left) {
+          if ((await harness.store().findById(id)) !== null) still.push(id);
+        }
+        left = still;
+        if (left.length === 0) break;
+        if (Date.now() > deadline) {
+          throw new Error(
+            `purge temps réel déclarée, mais ${left.join(", ")} toujours présents après 5 s`,
+          );
+        }
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
     });
     const store = () => harness.store();
 
@@ -382,20 +445,29 @@ export function runTokenPaginationContract(
         );
       });
 
+      // Les comptes littéraux gardent la dérivation : 12 / 8 / 5 sur le seed
+      // entier, 7 / 4 / 1 une fois les 5 purgeables partis.
       it("curseur : collecte toutes les pages (ensemble complet)", async () => {
-        const all = await collectByCursor(store(), {});
-        assert.equal(all.length, 12);
+        const expected = expectedIds();
+        assert.equal(expected.length, realtime ? 7 : 12);
+        assert.deepEqual(idsOf(await collectByCursor(store(), {})), expected);
       });
 
       it("curseur : filtre kind appliqué sur chaque page", async () => {
+        const expected = expectedIds((r) => r.kind === PAT);
+        assert.equal(expected.length, realtime ? 4 : 8);
         const pats = await collectByCursor(store(), { kind: PAT });
-        assert.equal(pats.length, 8);
+        assert.deepEqual(idsOf(pats), expected);
         assert.ok(pats.every((r) => r.kind === "pat"));
       });
 
       it("curseur : filtre subjectId", async () => {
-        const s1 = await collectByCursor(store(), { subjectId: "s1" });
-        assert.equal(s1.length, 5);
+        const expected = expectedIds((r) => r.subjectId === "s1");
+        assert.equal(expected.length, realtime ? 1 : 5);
+        assert.deepEqual(
+          idsOf(await collectByCursor(store(), { subjectId: "s1" })),
+          expected,
+        );
       });
 
       it("countTokens = -1 (capacité réduite Redis assumée)", async () => {

@@ -29,13 +29,26 @@ function globToRegExp(glob: string | undefined): RegExp | null {
   return new RegExp(`^${escaped}$`);
 }
 
-/** Double déterministe : SCAN paginant (curseur = index sérialisé en string, "0" = fin). */
+/**
+ * Double déterministe : SCAN paginant (curseur = index sérialisé en string,
+ * "0" = fin), et l'EXPIRATION des clés comme le vrai serveur — sans elle, le
+ * banc sans serveur ne verrait jamais la purge en temps réel que le contrat
+ * attend de ce store.
+ */
 class FakePaginatingRedis {
   readonly #hashes = new Map<string, Record<string, string>>();
   readonly #strings = new Map<string, string>();
   readonly #sets = new Map<string, Set<string>>();
+  /** Échéance (epoch ms) des clés à durée de vie. */
+  readonly #deadlines = new Map<string, number>();
 
+  /** Efface une clé échue, comme l'expiration paresseuse de Redis. */
+  #expireIfDue(key: string): void {
+    const at = this.#deadlines.get(key);
+    if (at !== undefined && at <= Date.now()) void this.del(key);
+  }
   del(key: string): Promise<number> {
+    this.#deadlines.delete(key);
     const had =
       this.#hashes.delete(key) ||
       this.#strings.delete(key) ||
@@ -47,16 +60,23 @@ class FakePaginatingRedis {
     return Promise.resolve(Object.keys(fields).length);
   }
   hGetAll(key: string): Promise<Record<string, string>> {
+    this.#expireIfDue(key);
     return Promise.resolve(this.#hashes.get(key) ?? {});
   }
-  expire(): Promise<boolean> {
-    return Promise.resolve(true);
+  expire(key: string, seconds: number): Promise<boolean> {
+    const exists =
+      this.#hashes.has(key) || this.#strings.has(key) || this.#sets.has(key);
+    if (exists) this.#deadlines.set(key, Date.now() + seconds * 1000);
+    return Promise.resolve(exists);
   }
   get(key: string): Promise<string | null> {
+    this.#expireIfDue(key);
     return Promise.resolve(this.#strings.get(key) ?? null);
   }
-  set(key: string, value: string): Promise<unknown> {
+  set(key: string, value: string, options?: { EX?: number }): Promise<unknown> {
     this.#strings.set(key, value);
+    if (options?.EX === undefined) this.#deadlines.delete(key);
+    else this.#deadlines.set(key, Date.now() + options.EX * 1000);
     return Promise.resolve("OK");
   }
   sAdd(key: string, member: string): Promise<number> {
@@ -75,6 +95,7 @@ class FakePaginatingRedis {
     const start = Number.parseInt(cursor, 10) || 0;
     const count = options?.COUNT ?? 10;
     const re = globToRegExp(options?.MATCH);
+    for (const key of this.#deadlines.keys()) this.#expireIfDue(key);
     const all = [...this.#hashes.keys()].filter((k) => !re || re.test(k));
     const slice = all.slice(start, start + count);
     const nextIndex = start + count;
@@ -87,6 +108,7 @@ class FakePaginatingRedis {
     this.#hashes.clear();
     this.#strings.clear();
     this.#sets.clear();
+    this.#deadlines.clear();
   }
 }
 
@@ -122,4 +144,7 @@ runTokenPaginationContract({
     else fake.flush();
   },
   mode: "cursor",
+  // Un jeton purgeable reçoit une durée de vie d'au moins 1 s
+  // (`RedisTokenStore.#ttlSeconds`) : Redis l'efface à l'échéance.
+  purge: "realtime",
 });
