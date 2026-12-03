@@ -459,7 +459,7 @@ export function createLaunchFinder(sourcesByPath, pkgText) {
     // (`pack-all.mjs`, `fix-dts-extensions.mjs`), qu'aucun runner ne ramasse.
     if (/\.test\.[cm]?[jt]sx?$/u.test(base)) {
       // TOUS les dossiers ancêtres, pas le seul parent : le runner DESCEND —
-      // `vitest run scripts/deps` lance `scripts/deps/shims/deepmerge/index.test.mjs`.
+      // `vitest run scripts/deps` lance `scripts/deps/shims/<paquet>/index.test.mjs`.
       // Au-delà du parent, un ancêtre d'UN seul segment (`scripts`) est exclu :
       // ce mot nu figure dans les workflows comme simple argument (`git add docs
       // scripts`) et blanchirait tout test du dépôt.
