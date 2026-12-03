@@ -336,18 +336,40 @@ export function missingDependencies(
  * @param cache - le cache des dépendances.
  * @param missing - les noms demandés par les sondes.
  * @param ranges - les plages du devkit ({@link browserDependencyRanges}).
- * @returns le code de sortie de l'installation.
+ * @returns le code de sortie de l'installation ; 1, sans rien écrire, si une
+ *   plage du devkit n'est pas une plage semver.
  */
 export function installIntoCache(
   cache: string,
   missing: readonly string[],
   ranges: ReadonlyMap<string, string>,
 ): number {
+  // Chaque spécification part sur la ligne de commande de `npm` — sous Windows,
+  // celle de `cmd.exe`. La plage est lue dans le devkit, pas saisie par
+  // l'utilisateur ; elle n'y entre pourtant que reconnue par semver, comme la
+  // cible de `upgrade`. Jugé AVANT toute écriture : un refus ne laisse rien.
+  const specs: string[] = [];
+  for (const name of missing) {
+    const pkg = cachePackageName(name);
+    const range = ranges.get(name);
+    if (range === undefined) {
+      specs.push(pkg);
+      continue;
+    }
+    if (semver.validRange(range) === null) {
+      process.stderr.write(
+        `[nodefony] plage illisible pour ${name} dans le devkit : « ${range} » — installation refusée.\n`,
+      );
+      return 1;
+    }
+    specs.push(`${pkg}@${range}`);
+  }
   mkdirSync(cache, { recursive: true });
-  const manifest = path.join(cache, "package.json");
-  if (!existsSync(manifest)) {
+  // Création EXCLUSIVE plutôt qu'un `existsSync` suivi d'une écriture : entre
+  // les deux, un second `see --install` aurait pu poser le sien.
+  try {
     writeFileSync(
-      manifest,
+      path.join(cache, "package.json"),
       `${JSON.stringify(
         {
           name: "nodefony-browser-dependencies",
@@ -358,17 +380,16 @@ export function installIntoCache(
         null,
         2,
       )}\n`,
+      { flag: "wx" },
     );
+  } catch (error) {
+    if (!(error instanceof Error && "code" in error && error.code === "EEXIST"))
+      throw error;
   }
   writeFileSync(
     path.join(cache, BROWSER_DEPS_LOADER),
     renderDependencyLoader(),
   );
-  const specs = missing.map((name) => {
-    const range = ranges.get(name);
-    const pkg = cachePackageName(name);
-    return range === undefined ? pkg : `${pkg}@${range}`;
-  });
   const npm = portableSpawn("npm", [
     "install",
     "--no-audit",

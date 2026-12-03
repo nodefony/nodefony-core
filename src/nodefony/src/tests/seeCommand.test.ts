@@ -11,6 +11,7 @@ import {
   BROWSER_SCRIPTS_DIR,
   browserDependencyCache,
   cachePackageName,
+  installIntoCache,
   missingDependencies,
   pickMode,
   renderDependencyLoader,
@@ -184,6 +185,19 @@ describe("commande see — ce qui manque se constate", () => {
     expect(missingDependencies(script, "inspect", cache)).toEqual([
       "playwright",
     ]);
+  });
+
+  it("une plage illisible du devkit refuse l'installation, sans rien écrire ni lancer npm", () => {
+    // La spécification part sur la ligne de commande de `npm` (sous Windows,
+    // celle de `cmd.exe`) : seule une plage semver y entre.
+    const cache = path.join(tmp, "plage-illisible", "cache");
+    const status = installIntoCache(
+      cache,
+      ["playwright"],
+      new Map([["playwright", "1.0 & calc"]]),
+    );
+    expect(status).toBe(1);
+    expect(fs.existsSync(cache)).toBe(false);
   });
 
   it("sans chargeur, le cache ne sert rien — la sonde ne saurait pas l'atteindre", () => {
