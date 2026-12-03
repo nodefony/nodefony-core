@@ -1465,8 +1465,8 @@ step(
 
 step(
   "le code généré COMPILE sous les options strictes du framework",
-  "Le gabarit s'arrête à `strict` (choix de l'application) ; qui active " +
-    "`noUncheckedIndexedAccess` ou `exactOptionalPropertyTypes` — les options " +
+  "Le gabarit pose `noUncheckedIndexedAccess` et s'arrête là (choix de " +
+    "l'application) ; qui active aussi `exactOptionalPropertyTypes` — option " +
     "du dépôt — ne doit pas hériter d'un code engendré qui ne compile plus.",
   () => {
     // `tsgo` appelé DIRECTEMENT : le script `typecheck` de l'app enchaîne
