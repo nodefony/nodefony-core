@@ -31,7 +31,7 @@
  */
 import { describe, it } from "vitest";
 import { assert } from "vitest";
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { lstatSync, readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 
 const REPO_ROOT = path.resolve(import.meta.dirname, "../../../..");
@@ -151,6 +151,104 @@ describe("Bancs et scripts — la sonde de port vient du framework", () => {
           `Utiliser \`isPortListening(port)\` (une connexion en boucle locale, aucun ` +
           `outil système) ou \`readRuntimeState(cwd)\` pour le PID de qui écoute — ` +
           `tous deux au barrel \`nodefony\`.`,
+      );
+    });
+  }
+});
+
+/** Tous les fichiers de test (`*.test.ts`, `*.test.mjs`) sous une racine, en profondeur. */
+const testsSous = (racine: string): string[] => {
+  const trouves: string[] = [];
+  const descendre = (dir: string): void => {
+    let entrees: string[];
+    try {
+      entrees = readdirSync(dir);
+    } catch {
+      return;
+    }
+    for (const nom of entrees) {
+      if (nom === "node_modules" || nom === "dist" || nom.startsWith("."))
+        continue;
+      const p = path.join(dir, nom);
+      // `lstat` : une fixture du chercheur de fichiers boucle par liens symboliques.
+      const st = lstatSync(p);
+      if (st.isDirectory()) descendre(p);
+      else if (st.isFile() && /\.test\.(ts|mjs)$/.test(nom)) trouves.push(p);
+    }
+  };
+  descendre(racine);
+  return trouves;
+};
+
+/**
+ * Un kill d'ARBRE par PID nu. Sous Windows, il lance `taskkill /PID <n> /T /F` :
+ * si le process de ce numéro est mort, Windows a pu redonner le numéro, et c'est
+ * l'arbre d'un ÉTRANGER qui tombe. Vécu (#1067) : les nettoyages de tests
+ * visaient des PID déjà rendus, et abattaient les process de travail vitest des
+ * suites que turbo fait tourner en parallèle — « Worker exited unexpectedly with
+ * exit code 1 » sur un fichier différent à chaque run, tous les tests verts.
+ */
+const ARBRE_PAR_PID = /\bsignalProcessGroup\s*\(/;
+
+/**
+ * Les fichiers qui gardent le droit — chacun avec sa raison. Une exception qui
+ * ne trouve plus rien à excuser est signalée : elle mentirait.
+ */
+const ARBRE_PAR_PID_PERMIS = new Map<string, string>([
+  [
+    "src/nodefony/src/tests/devProcess.test.ts",
+    "éprouve signalProcessGroup lui-même, plateforme et gestes INJECTÉS : aucun signal ne part",
+  ],
+  [
+    "src/nodefony/src/tests/detachedStart.test.ts",
+    "killDetached ne vise que l'enfant d'un lancement RÉUSSI (leftAlive), vivant par construction : launchDetached ne rend pas sa poignée",
+  ],
+]);
+
+const ICI = path
+  .relative(REPO_ROOT, import.meta.filename)
+  .split(path.sep)
+  .join("/");
+const tests = [path.join(REPO_ROOT, "src"), path.join(REPO_ROOT, "scripts")]
+  .flatMap(testsSous)
+  .concat(scripts)
+  .filter((f) => path.relative(REPO_ROOT, f).split(path.sep).join("/") !== ICI);
+
+describe("Tests et scripts — un arbre se tue par sa POIGNÉE, jamais par un PID rendu", () => {
+  it("des tests sont bien balayés (sinon ce test ne prouve rien)", () => {
+    assert.isAbove(tests.length, 100, "trop peu de fichiers de test trouvés");
+  });
+
+  const fautifs = new Set<string>();
+  for (const fichier of tests) {
+    const relatif = path.relative(REPO_ROOT, fichier).split(path.sep).join("/");
+    const code = readFileSync(fichier, "utf8")
+      .split("\n")
+      .filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l))
+      .join("\n");
+    if (ARBRE_PAR_PID.test(code)) fautifs.add(relatif);
+  }
+
+  for (const relatif of fautifs) {
+    if (ARBRE_PAR_PID_PERMIS.has(relatif)) continue;
+    it(`${relatif} — passe par signalChildTree`, () => {
+      assert.fail(
+        `${relatif} tue un ARBRE par un PID nu (\`signalProcessGroup(pid, …)\`). ` +
+          `Sous Windows c'est \`taskkill /T /F\` : si ce process est déjà sorti, son ` +
+          `numéro a pu être redonné, et l'arbre d'un étranger tombe (#1067). ` +
+          `Tenir la poignée : \`signalChildTree(child, signal)\` (barrel \`nodefony\`) ` +
+          `ne vise qu'un enfant dont la sortie n'est pas constatée — ou arrêter par ` +
+          `le PROPRIÉTAIRE (\`killBuild()\`, \`stop()\`, l'annulation du lancement). ` +
+          `Exception justifiée : l'ajouter à ARBRE_PAR_PID_PERMIS avec sa raison.`,
+      );
+    });
+  }
+
+  for (const [relatif, raison] of ARBRE_PAR_PID_PERMIS) {
+    it(`exception encore utile : ${relatif}`, () => {
+      assert.isTrue(
+        fautifs.has(relatif),
+        `${relatif} ne tue plus d'arbre par PID nu — retirer son exception (« ${raison} »).`,
       );
     });
   }

@@ -21,7 +21,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { afterEach, describe, expect, it } from "vitest";
 import { DevBuilder, type IBuildTerminal } from "../service/dev/DevBuilder";
 import { APP_DEV_BUILD_ARGS } from "../service/dev/devBuildPlan";
-import { signalProcessGroup } from "../service/dev/devProcess";
+import { signalChildTree } from "../service/dev/devProcess";
 import { ERASE_LINE } from "../service/dev/statusLine";
 import {
   type FakeBuildMode,
@@ -29,29 +29,25 @@ import {
 } from "./fixtures/fakeBuildTools";
 
 const dirs: string[] = [];
+/** Les builders du cas : c'est EUX qui tiennent la poignée de leur build. */
+const builders: DevBuilder[] = [];
 /** Les builds lancés par un cas, attendus avant de supprimer leur dossier. */
 const runs: Promise<unknown>[] = [];
-// Un cas tombé en route ne laisse aucun process : le build et son petit-enfant
-// sont abattus et attendus AVANT la suppression — sous Windows, un dossier
-// qu'un process a pour répertoire courant ne se supprime pas.
+// Un cas tombé en route ne laisse aucun process : le build est arrêté par son
+// PROPRIÉTAIRE (`killBuild`, qui tient la poignée), et son petit-enfant attendu
+// mort AVANT la suppression — sous Windows, un dossier qu'un process a pour
+// répertoire courant ne se supprime pas (axiome 7).
+//
+// Jamais un PID relu dans un fichier : le build y a écrit le sien, puis il est
+// mort, et Windows redonne ce numéro presque aussitôt. Le signaler abattait un
+// process ÉTRANGER — le process de travail vitest d'une autre suite, que turbo
+// fait tourner en parallèle (#1067). Sonder ce PID reste permis : au pire on
+// attend pour rien ; le petit-enfant, lui, se termine seul au bout de 30 s.
 afterEach(async () => {
+  await Promise.allSettled(builders.splice(0).map((b) => b.killBuild()));
   for (const d of dirs) {
-    // Le GROUPE du build : son petit-enfant n'écrit son pid qu'une fois prêt,
-    // et un cas tombé avant le laisserait tenir le dossier (axiome 7).
-    const build = readPid(path.join(d, "buildpid"));
-    if (build !== null) signalProcessGroup(build, "SIGKILL");
-    for (const name of ["buildpid", "grandchild"]) {
-      const pid = readPid(path.join(d, name));
-      // Jamais un pid non constaté : `process.kill(0, …)` vise le GROUPE de
-      // l'appelant — vitest, npm et le shell avec lui.
-      if (pid === null) continue;
-      try {
-        process.kill(pid, "SIGKILL");
-      } catch {
-        // déjà mort
-      }
-      await until(() => !alive(pid), 5_000);
-    }
+    const pid = readPid(path.join(d, "grandchild"));
+    if (pid !== null) await until(() => !alive(pid), 5_000).catch(() => {});
   }
   // Le build capturé réglé, ses flux sont fermés : sous Windows, un dossier
   // qu'un process tient encore ne se supprime pas (EPERM). Les réessais ne
@@ -119,15 +115,16 @@ function host(tty = false) {
       log: (msg: string, color: string) => void logs.push([color, msg]),
       isStopping: () => state.stopping,
       signalGroup: (child: ChildProcess, signal: NodeJS.Signals) => {
-        if (typeof child.pid === "number")
-          signalProcessGroup(child.pid, signal);
+        signalChildTree(child, signal);
       },
     },
   };
 }
 
 function builder(root: string, h: ReturnType<typeof host>): DevBuilder {
-  return new DevBuilder(root, h.stream, h.host);
+  const b = new DevBuilder(root, h.stream, h.host);
+  builders.push(b);
+  return b;
 }
 
 /** Un dist à jour : présent, avec ses maps, plus récent que toute source. */

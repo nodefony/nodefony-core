@@ -1117,6 +1117,12 @@ export {
   // hors du cœur (Vite et son service esbuild) : la recopier ailleurs ferait
   // réapparaître, dans le paquet suivant, l'angle mort qu'on vient de fermer ici.
   signalProcessGroup,
+  // Le même arrêt d'arbre, à partir de la POIGNÉE d'un enfant : il refuse de viser
+  // un enfant déjà sorti dont le PID a pu être réattribué (Windows le fait aussitôt,
+  // et `taskkill /T` emporterait l'arbre d'un étranger). La voie à prendre dès
+  // qu'on tient le `ChildProcess`.
+  signalChildTree,
+  type HeldChild,
   // Préfixe du titre des hôtes Vite : `nodefony status`/`stop` le reconnaissent
   // en tête de ligne `ps`. Exposé pour que `@nodefony/frontend` compose le titre
   // sur LA constante, jamais sur une copie du littéral.

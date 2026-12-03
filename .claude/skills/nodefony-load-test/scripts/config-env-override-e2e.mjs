@@ -21,7 +21,7 @@ import { dirname, resolve } from "node:path";
 // groupes de process n'existent pas (axiome 5), et cette fonction est
 // l'implémentation UNIQUE du dépôt — elle passe par `taskkill /T /F` là-bas et
 // ÉNONCE ce qu'elle a pu atteindre au lieu de le supposer.
-import { signalProcessGroup } from "nodefony";
+import { signalChildTree } from "nodefony";
 
 const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
 // racine repo = 4 niveaux au-dessus de .claude/skills/nodefony-load-test/scripts
@@ -67,13 +67,13 @@ function bootServer(extraEnv) {
  * « Port 5173 is already in use », et `status` — privé de `ps` sous Windows —
  * lisait le fichier d'état du RÉSIDU. Trois symptômes, une cause.
  *
- * `signalProcessGroup` est l'implémentation unique du dépôt et RÉPOND ce qu'elle
+ * `signalChildTree` est l'implémentation unique du dépôt et RÉPOND ce qu'elle
  * a atteint : on le vérifie au lieu de l'espérer. `single` signifie que seul
  * l'enfant direct est tombé — les Vite petits-enfants sont encore là, et le
  * banc suivant en héritera : c'est exactement ce qu'il faut dire tout haut.
  */
 function killGroup(child) {
-  const verdict = signalProcessGroup(child.pid, "SIGKILL");
+  const verdict = signalChildTree(child, "SIGKILL");
   if (verdict === "single") {
     console.error(
       `⚠ arbre NON emporté (pid ${child.pid}) : seul l'enfant direct est tombé — ` +

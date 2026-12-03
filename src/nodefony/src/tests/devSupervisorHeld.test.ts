@@ -38,7 +38,8 @@ import {
 } from "../service/dev/devChannel";
 import {
   isPidAlive,
-  signalProcessGroup,
+  signalChildTree,
+  signalExitedGroup,
   spawnsAsGroupLeader,
   waitAllDead,
 } from "../service/dev/devProcess";
@@ -65,6 +66,8 @@ const TSX = pathToFileURL(
 /** Les PID à abattre en fin de test, quoi qu'il arrive. */
 const pids = new Set<number>();
 const dirs: string[] = [];
+/** Les superviseurs lancés : le test en tient la POIGNÉE, seule voie sûre pour les tuer. */
+const supervisors: ChildProcess[] = [];
 
 /** Le pid écrit dans `file`, s'il est un entier strictement positif — sinon `null`. */
 function readPid(file: string): number | null {
@@ -74,34 +77,33 @@ function readPid(file: string): number | null {
 }
 
 afterEach(async () => {
-  // L'hôte, le build et son petit-enfant ont écrit leur PID dans le projet
-  // jetable : abattus même si leur état n'est jamais parvenu au test — un
-  // `ignore-stop` orphelin tourne à 100 %. Jamais un pid non constaté : un
-  // fichier lu vide vaut 0, et `process.kill(0, …)` vise le GROUPE de
-  // l'appelant — vitest, npm et le shell avec lui.
+  // Le superviseur se tue par SA poignée (`signalChildTree`) : vivant, sous
+  // Windows `taskkill /T` emporte avec lui serveur, hôtes et build, rattachés.
+  // L'hôte, le serveur et le build ont écrit leur PID dans le projet jetable :
+  // ces numéros ne se signalent jamais SEULS — morts, Windows les a peut-être
+  // déjà redonnés, et le signal abattait un process étranger (le process de
+  // travail vitest d'une autre suite, #1067). Seul leur GROUPE POSIX est visé,
+  // puis ils se SONDENT pour attendre la mort avant de supprimer le dossier
+  // (axiome 7).
+  for (const s of supervisors.splice(0)) signalChildTree(s, "SIGKILL");
   for (const d of dirs) {
-    // Le GROUPE du build : son petit-enfant n'écrit son pid qu'une fois prêt,
-    // et un cas tombé avant le laisserait tenir le dossier (axiome 7).
-    const build = readPid(path.join(d, "buildpid"));
-    if (build !== null) signalProcessGroup(build, "SIGKILL");
     for (const name of ["host.pid", "buildpid", "grandchild"]) {
       const pid = readPid(path.join(d, name));
       if (pid !== null) pids.add(pid);
     }
   }
-  for (const pid of pids) {
-    if (pid <= 0) continue;
-    try {
-      process.kill(pid, "SIGKILL");
-    } catch {
-      /* déjà mort */
-    }
-  }
-  // Attendre la mort EFFECTIVE avant de supprimer (axiome 7) : sous Windows,
+  // POSIX : serveur, hôtes et build sont chacun chef de SON groupe, que la mort
+  // du superviseur n'atteint pas. `signalExitedGroup` vise le GROUPE, jamais le
+  // PID seul — un numéro de groupe ne se redonne pas tant qu'un membre vit.
+  // Sous Windows il n'envoie rien : le groupe n'existe pas.
+  for (const pid of pids) if (pid > 0) signalExitedGroup(pid, "SIGKILL");
   // `kill` rend la main avant que le process ne soit parti, et un dossier qui
   // reste son répertoire courant refuse la suppression (`EPERM`, vu sur la
   // forge). Les réessais ne sont qu'une ceinture.
-  await waitAllDead([...pids], 5_000);
+  await waitAllDead(
+    [...pids].filter((pid) => pid > 0),
+    5_000,
+  );
   pids.clear();
   for (const d of dirs.splice(0)) {
     rmSync(d, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
@@ -217,6 +219,7 @@ async function launch(
     ["--import", TSX, extra.script ?? BENCH, JSON.stringify(config)],
     { cwd, env, stdio: ["ignore", "pipe", "pipe"] },
   );
+  supervisors.push(supervisor);
   if (supervisor.pid !== undefined) pids.add(supervisor.pid);
   const events: IBenchEvent[] = [];
   const waiters = new Set<() => void>();

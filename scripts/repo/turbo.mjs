@@ -41,7 +41,7 @@ import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
 // La SOURCE, pas le barrel `nodefony` : ce lanceur bâtit le `dist` qu'il
 // faudrait sinon importer. Node retire les types nativement (`engines` >= 24).
-import { signalProcessGroup } from "../../src/nodefony/src/service/dev/devProcess.ts";
+import { signalChildTree } from "../../src/nodefony/src/service/dev/devProcess.ts";
 // La règle du gel vit dans le PRODUIT (le superviseur de dev l'emploie aussi) :
 // une implémentation, deux clients.
 import {
@@ -56,7 +56,7 @@ export const GRACE_SECONDS = TURBO_FREEZE_GRACE_MS / 1000;
 
 /** Arrête l'arbre de `child` par l'implémentation unique du cœur. */
 function killTree(child) {
-  signalProcessGroup(child.pid, "SIGKILL");
+  signalChildTree(child, "SIGKILL");
 }
 
 /** Le shim node de turbo, lancé par `process.execPath` : aucun shell, aucun `.cmd`. */

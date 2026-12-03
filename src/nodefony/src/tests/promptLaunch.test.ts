@@ -56,16 +56,18 @@ function alive(pid: number): boolean {
   }
 }
 
-// Filet : un processus que le test n'a pas réussi à tuer ne lui survit pas.
-const spawned: number[] = [];
+/**
+ * Filet : un processus que le test n'a pas réussi à tuer ne lui survit pas.
+ * Les lancements du cas, arrêtés en fin de test par leur ANNULATION : c'est le
+ * lanceur qui tient la poignée de la commande, et lui seul sait viser son arbre
+ * sans risque. Jamais par les PID que la commande a écrits : morts, Windows les
+ * redonne presque aussitôt, et le signal abattait un process étranger — le
+ * process de travail vitest d'une autre suite (#1067).
+ */
+const launches: AbortController[] = [];
+
 afterEach(() => {
-  for (const pid of spawned.splice(0)) {
-    try {
-      process.kill(pid, "SIGKILL");
-    } catch {
-      // déjà mort
-    }
-  }
+  for (const controller of launches.splice(0)) controller.abort();
 });
 
 describe("launchPromptCommand — une commande de l'invite en sous-processus", () => {
@@ -86,6 +88,7 @@ describe("launchPromptCommand — une commande de l'invite en sous-processus", (
   it("Ctrl+C interrompt l'ARBRE : la commande et le processus qu'elle a lancé", async () => {
     const { out, io } = recorder();
     const controller = new AbortController();
+    launches.push(controller);
     // La commande lance un petit-enfant qui partage sa sortie, puis attend.
     const script = [
       'const { spawn } = require("node:child_process");',
@@ -106,7 +109,6 @@ describe("launchPromptCommand — une commande de l'invite en sous-processus", (
       },
       { timeout: 5000, interval: 20 },
     );
-    spawned.push(pids.parent, pids.grandchild);
     controller.abort();
     expect(await ended).to.equal(PROMPT_INTERRUPTED_CODE);
     await vi.waitFor(
@@ -132,6 +134,7 @@ describe("launchPromptCommand — une commande de l'invite en sous-processus", (
   it("déjà interrompue : rien ne se lance", async () => {
     const { out, io } = recorder();
     const controller = new AbortController();
+    launches.push(controller);
     controller.abort();
     const killTree = vi.fn();
     const code = await launchPromptCommand(
@@ -250,6 +253,7 @@ describe("launchPromptCommand — les questions remontent au superviseur (lot 2b
 
   it("Ctrl+C pendant une question : la question est retirée, la commande interrompue", async () => {
     const controller = new AbortController();
+    launches.push(controller);
     const { out, err, io } = recorder();
     let pending: AbortSignal | null = null;
     const ended = launchPromptCommand(
@@ -395,6 +399,7 @@ describe("launchPromptCommand — une ligne `!` confiée au shell (#538)", () =>
     );
     const { out, io } = recorder();
     const controller = new AbortController();
+    launches.push(controller);
     const ended = launchPromptCommand(
       line(`${nodeBin} "${script}"`),
       io,
@@ -412,7 +417,6 @@ describe("launchPromptCommand — une ligne `!` confiée au shell (#538)", () =>
       },
       { timeout: 5000, interval: 20 },
     );
-    spawned.push(pids.parent, pids.grandchild);
     controller.abort();
     expect(await ended).to.equal(PROMPT_INTERRUPTED_CODE);
     await vi.waitFor(
@@ -491,6 +495,7 @@ describe("launchInTerminal — `/term`, une ligne qui prend le terminal (#538)",
     );
     const { io } = recorder();
     const controller = new AbortController();
+    launches.push(controller);
     const ended = launchInTerminal(
       term(`${nodeBin} "${script}" "${pidFile}"`),
       io,
@@ -507,7 +512,6 @@ describe("launchInTerminal — `/term`, une ligne qui prend le terminal (#538)",
       },
       { timeout: 5000, interval: 20 },
     );
-    spawned.push(pid);
     controller.abort();
     expect(await ended).to.equal(PROMPT_INTERRUPTED_CODE);
     await vi.waitFor(() => expect(alive(pid)).to.equal(false), {
@@ -530,6 +534,7 @@ describe("launchInTerminal — `/term`, une ligne qui prend le terminal (#538)",
 
   it("déjà interrompue : rien ne se lance", async () => {
     const controller = new AbortController();
+    launches.push(controller);
     controller.abort();
     const { io } = recorder();
     expect(
