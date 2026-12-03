@@ -313,7 +313,9 @@ décor Keycloak sans que le cœur en sache rien. Le paquet `nodefony` passe par 
 **`Dockerfile`** de l'application, en copie suivie (`contribute.ts#contribute`) : les correctifs de
 l'image atteignent ainsi les applications existantes, tant que leur `Dockerfile` est intact. Le
 gestionnaire de paquets se relit dans l'application (champ `packageManager`, sinon le verrou) ;
-sans l'un ni l'autre, rien n'est posé. `create app` joue les contributions après
+sans l'un ni l'autre, rien n'est posé. La grille de lint `.oxlintrc.json` suit le même chemin,
+posée seulement si l'application déclare `oxlint` ; le `tsconfig.json`, lui, reste une semence :
+une option de compilation ajoutée au détour d'une montée casserait du code qui compilait. `create app` joue les contributions après
 l'installation, avant le premier commit (le registre entre donc dans ce commit) ; la commande les
 rejoue après un `--no-install`, et `--update` après un `npm update`. Elle sort en 1 si une
 contribution échoue. Le même geste existe dans le plan d'administration, en développement

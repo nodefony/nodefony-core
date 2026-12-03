@@ -917,6 +917,9 @@ export function findPackageRoot(): string {
 /** Gabarit du `Dockerfile` d'une application, relatif à la racine du paquet. */
 const APP_DOCKERFILE_TEMPLATE = ["templates", "app", "base", "Dockerfile.tpl"];
 
+/** Gabarit de la grille de lint d'une application, relatif à la racine du paquet. */
+const APP_OXLINTRC_TEMPLATE = ["templates", "app", "base", "oxlintrc.json.tpl"];
+
 /** Ce que le gabarit `Dockerfile.tpl` lit — cf {@link appDockerfileData}. */
 export interface IAppDockerfileData {
   /** Nom de l'application : titre et étiquettes OCI de l'image. */
@@ -988,6 +991,31 @@ export function renderAppDockerfile(
   );
   if (rendered.includes("<%")) {
     throw new Error("tag eta résiduel dans Dockerfile");
+  }
+  return rendered;
+}
+
+/**
+ * Rend la grille de lint (`.oxlintrc.json`) d'une application, telle que
+ * `create app` l'écrit.
+ *
+ * Même gabarit et mêmes options du moteur que le layer `base` ; la grille ne
+ * dépend d'aucune réponse (préréglage, front, base) — l'égalité des deux rendus
+ * est éprouvée par `appOxlintrc.test.ts`.
+ *
+ * @param packageRoot - racine du paquet `nodefony` (défaut : celle de ce fichier)
+ * @returns le texte de `.oxlintrc.json`
+ * @throws si le gabarit laisse une balise non rendue
+ */
+export function renderAppOxlintrc(
+  packageRoot: string = findPackageRoot(),
+): string {
+  const rendered = new Eta(ETA_OPTIONS).renderString(
+    readFileSync(path.join(packageRoot, ...APP_OXLINTRC_TEMPLATE), "utf8"),
+    {},
+  );
+  if (rendered.includes("<%")) {
+    throw new Error("tag eta résiduel dans .oxlintrc.json");
   }
   return rendered;
 }

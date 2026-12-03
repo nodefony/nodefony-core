@@ -11,7 +11,7 @@ description: >
   version", "upgrade nodefony", "npm update nodefony", "une nouvelle version est sortie", "mes paquets
   nodefony sont en retard", "après la mise à jour plus rien ne compile", "AGENTS.md est périmé".
 metadata:
-  version: 1.3.2
+  version: 1.3.3
 ---
 
 # nodefony-upgrade — les paquets, puis l'application, puis la preuve
@@ -124,6 +124,11 @@ puis la procédure de `nodefony-migrate-schema`.
   `NF_IMAGE_NODE`, `NF_IMAGE_RUNTIME`, que compose et la CI relaient. Retouché, il est rapporté
   `modified` et ne suit plus. Le gestionnaire se relit dans l'application (champ
   `packageManager`, sinon le verrou) : sans l'un ni l'autre, `upgrade` n'y touche pas.
+- **`.oxlintrc.json` est aussi une copie livrée** (si `oxlint` est déclaré). Une grille d'une
+  application plus ancienne n'est pas au registre : elle est gardée, et la grille courante posée à
+  côté (`.oxlintrc.json.nodefony-new`) — compare, reporte, supprime. Le `tsconfig.json` n'est
+  JAMAIS rafraîchi : une option ajoutée au gabarit (`noUncheckedIndexedAccess`) s'adopte à la
+  main, puis `npm run typecheck` nomme ce qu'elle révèle.
 
 ## 4. Gate — la montée est faite quand
 
