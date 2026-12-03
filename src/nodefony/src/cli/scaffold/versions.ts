@@ -38,7 +38,7 @@ export const SCAFFOLD_VERSIONS: Record<string, string> = {
   // absence et l'application meurt au premier accès.
   "better-sqlite3": "13.2.0",
   pg: "8.23.1",
-  mysql2: "3.26.0",
+  mysql2: "3.26.1",
   // Pilote MongoDB, en dépendance de DÉVELOPPEMENT d'une application MongoDB :
   // seul le décor e2e l'importe, pour vider sa base avant la suite — Mongoose
   // n'a pas de `orm:reset`. Même version que celle de `@nodefony/mongoose`,
@@ -79,7 +79,7 @@ export const SCAFFOLD_VERSIONS: Record<string, string> = {
   // Les règles TYPÉES d'oxlint (`typeAware` du gabarit `.oxlintrc.json`) :
   // sans ce paquet, `npm run lint` sort en erreur « Failed to find tsgolint ».
   "oxlint-tsgolint": "^7.0.2009",
-  prettier: "^3.10.1",
+  prettier: "^3.10.2",
   rolldown: "^1.3.4",
   typescript: "^6.0.3",
   vitest: "^5.1.2",
@@ -115,10 +115,10 @@ export const SCAFFOLD_VERSIONS: Record<string, string> = {
   // par `import()` au premier bloc qui en a besoin.
   "highlight.js": "^11.12.0",
   katex: "^0.19.1",
-  vue: "^3.5.46",
+  vue: "^3.5.47",
   "@vitejs/plugin-vue": "^6.1.1",
   svelte: "^5.60.0",
-  "@sveltejs/vite-plugin-svelte": "^7.3.2",
+  "@sveltejs/vite-plugin-svelte": "^7.3.3",
   // Contrôle de l'INTÉRIEUR des composants, enchaîné par le script `typecheck`
   // (`FRONTEND_PARAMS.componentTypecheck`) : `tsgo` ne lit ni un `.vue` ni un
   // `.svelte`. Tous deux chargent le paquet `typescript`, que l'application

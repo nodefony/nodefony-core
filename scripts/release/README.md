@@ -52,7 +52,7 @@ Noyau de la mesure de surface publique : ce qu'un paquet expose, et ce qui a cha
 Le noyau de la mesure de surface publique, éprouvé sur des déclarations écrites ici : chaque verdict qui ferait passer une rupture pour un ajout, ou du bruit pour une rupture, a son cas. /
 
 - **Lancé par** : `npm run test:release`
-- **Utilise** : `deps/shims/deepmerge/index.d.ts` · `release/api-diff-core.mjs`
+- **Utilise** : `release/api-diff-core.mjs`
 
 ## [`api-diff.mjs`](api-diff.mjs)
 
@@ -117,14 +117,14 @@ Les types publiés d'un paquet n'importent-ils que ce que l'installeur RECEVRA ?
 - **Usage** : `node scripts/release/dts-deps.mjs`
 - **Appelé par** : `release/peers.mjs`
 - **Testé par** : `release/dts-deps.test.mjs`
-- **Utilise** : `lib/workspaces.mjs` · `deps/shims/deepmerge/index.d.ts` · `deps/shims/deepmerge/index.js`
+- **Utilise** : `lib/workspaces.mjs`
 
 ## [`dts-deps.test.mjs`](dts-deps.test.mjs)
 
 Les types publiés n'importent-ils que ce que l'installeur reçoit ? Branches pures d'abord (disque injecté), puis le contrôle RÉEL des `dist` du dépôt — c'est lui qui a rendu les 14 `TS7016` de `@nodefony/http` et du cœur visibles sans réseau (cf `dts-deps.mjs`).
 
 - **Lancé par** : `npm run test:release`
-- **Utilise** : `deps/shims/deepmerge/index.d.ts` · `deps/shims/deepmerge/index.js` · `release/dts-deps.mjs`
+- **Utilise** : `release/dts-deps.mjs`
 
 ## [`env-docs.test.mjs`](env-docs.test.mjs)
 
@@ -139,14 +139,13 @@ Post-processing des `.d.ts` générés : ajoute les extensions AUX SPECIFIERS RE
 - **Usage** : `node scripts/release/fix-dts-extensions.mjs <dir> [--quiet]`
 - **Appelé par** : `release/pack-all.mjs`
 - **Testé par** : `release/fix-dts-extensions.test.mjs`
-- **Utilise** : `deps/shims/deepmerge/index.d.ts` · `deps/shims/deepmerge/index.js`
 
 ## [`fix-dts-extensions.test.mjs`](fix-dts-extensions.test.mjs)
 
 Réécriture des specifiers relatifs des `.d.ts` publiés : un import que node16 ne résout pas, et TOUT consommateur perd les types de l'entrée qui le porte.
 
 - **Lancé par** : `npm run test:release`
-- **Utilise** : `deps/shims/deepmerge/index.d.ts` · `deps/shims/deepmerge/index.js` · `release/fix-dts-extensions.mjs`
+- **Utilise** : `release/fix-dts-extensions.mjs`
 
 ## [`hub-description.mjs`](hub-description.mjs)
 
@@ -195,14 +194,13 @@ Construit, ÉPROUVE puis (option) publie l'image de démonstration `nodefony/nod
 - **Usage** : `node scripts/release/image-gate.mjs --files <inventaire.txt>`
 - **Appelé par** : `npm run release:image-gate` · `release/image-demo.sh` · `release/smoke-docker.sh`
 - **Testé par** : `release/image-gate.test.mjs`
-- **Utilise** : `deps/shims/deepmerge/index.js`
 
 ## [`image-gate.test.mjs`](image-gate.test.mjs)
 
 Le contrôle qui refuse une image porteuse d'un secret, éprouvé SANS docker.
 
 - **Lancé par** : `npm run test:release`
-- **Utilise** : `deps/shims/deepmerge/index.js` · `release/image-gate.mjs`
+- **Utilise** : `release/image-gate.mjs`
 
 ## [`image-labels-gate.mjs`](image-labels-gate.mjs)
 
@@ -259,7 +257,7 @@ Les pairs des paquets publiés tiennent-ils leur promesse ? Branches pures d'abo
 La confrontation des README publiés, éprouvée SANS npm ni réseau.
 
 - **Lancé par** : `npm run test:release`
-- **Utilise** : `deps/shims/deepmerge/index.js` · `release/readme-gate.mjs`
+- **Utilise** : `release/readme-gate.mjs`
 
 ## [`release-core.mjs`](release-core.mjs)
 
@@ -274,7 +272,7 @@ release-core.mjs — le RAISONNEMENT d'une release, sans aucune entrée/sortie.
 Suite du cœur de release — écrite pour FAIRE ÉCHOUER le script, pas pour l'accompagner.
 
 - **Lancé par** : `npm run test:release`
-- **Utilise** : `lib/workspaces.mjs` · `deps/shims/deepmerge/index.d.ts` · `deps/shims/deepmerge/index.js` · `release/release-core.mjs` · `release/release.mjs`
+- **Utilise** : `lib/workspaces.mjs` · `release/release-core.mjs` · `release/release.mjs`
 
 ## [`release-workflow.test.mjs`](release-workflow.test.mjs)
 
@@ -291,7 +289,7 @@ release.mjs — PRÉPARE une release Nodefony, et refuse tout ce qui ne se rattr
 - **Variable** `GITHUB_ACTIONS`
 - **Appelé par** : `npm run release` · `node.js.yml` · `release-preflight.yml` · `release.yml`
 - **Testé par** : `release/release-core.test.mjs`
-- **Utilise** : `lib/workspaces.mjs` · `gates/size-check.mjs` · `deps/shims/deepmerge/index.js` · `generate/generate-man.mjs` · `release/accueil-gate.mjs` · `release/api-diff-core.mjs` · `release/api-diff.mjs` · `release/attendre-ci.mjs` · `release/pack-all.mjs` · `release/readme-gate.mjs` · `release/release-core.mjs`
+- **Utilise** : `lib/workspaces.mjs` · `gates/size-check.mjs` · `generate/generate-man.mjs` · `release/accueil-gate.mjs` · `release/api-diff-core.mjs` · `release/api-diff.mjs` · `release/attendre-ci.mjs` · `release/pack-all.mjs` · `release/readme-gate.mjs` · `release/release-core.mjs`
 
 ## [`smoke-docker.sh`](smoke-docker.sh)
 
@@ -314,7 +312,6 @@ Smoke test release (modèle B) + preuve Dockerfile/graceful shutdown/frontend.
 Les types d'un paquet du cœur se résolvent-ils DEPUIS SON TARBALL ?
 
 - **Lancé par** : `npm run test:release`
-- **Utilise** : `deps/shims/deepmerge/index.d.ts`
 
 ## [`types-rigor.mjs`](types-rigor.mjs)
 
