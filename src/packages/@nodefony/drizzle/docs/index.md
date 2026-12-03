@@ -436,6 +436,23 @@ Pour les dialectes réseau, la connexion fait un **ping réel** au démarrage : 
 sont paresseux, sans ce `SELECT 1` une base morte « se connecterait » et n'échouerait qu'à la première
 requête métier (`#connectPostgres()`, `DrizzleOrm.ts#DrizzleOrm.#connectPostgres` · `#connectMysql()`, `DrizzleOrm.ts#DrizzleOrm.#connectMysql`).
 
+**MySQL 8 sans TLS : `PUBLIC_KEY_RETRIEVAL_NOT_ALLOWED`.** Le compte d'un MySQL 8 s'authentifie
+par `caching_sha2_password`. Tant que le serveur garde le compte en cache, la connexion passe ; au
+premier contact après un redémarrage du serveur, il exige l'authentification complète. Sans TLS,
+le pilote `mysql2` (3.26 et au-delà) refuse alors d'aller chercher la clé publique du serveur,
+qu'un intermédiaire pourrait substituer : l'application qui démarrait la veille échoue ce matin. Le
+message de démarrage nomme la cause (`connectionDiagnosis.ts#diagnoseConnectionFailure`), et l'URL
+porte le remède, car toute option du pilote passe par ses paramètres :
+
+```bash
+NF_DATABASE_URL='mysql://app:secret@db:3306/prod?ssl={"rejectUnauthorized":true}'  # chiffrer : le remède
+NF_DATABASE_URL='mysql://app:secret@127.0.0.1:3306/app?allowPublicKeyRetrieval=true'  # réseau de confiance seulement
+```
+
+Nodefony ne pose jamais `allowPublicKeyRetrieval` de lui-même : ce serait défaire, pour toutes les
+applications, la protection que le pilote vient d'ajouter. MariaDB n'est pas concerné (il
+n'emploie pas `caching_sha2_password` par défaut).
+
 ## Dialectes — une base par déploiement, un seul code
 
 Trois dialectes au même contrat. Le tableau dit ce qu'il faut installer et ce qu'on obtient.

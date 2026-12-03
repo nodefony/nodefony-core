@@ -104,6 +104,7 @@ export interface RpcError {
   /** Code JSON-RPC 2.0 (`-32000`…`-32099` applicatif, ou codes protocole). */
   code: number;
 }
+// oxlint-disable-next-line no-unsafe-declaration-merging -- la règle vise la CLASSE (oxlint ≥ 1.96)
 export class RpcError extends Error {
   override readonly name = "RpcError";
   readonly data?: unknown;

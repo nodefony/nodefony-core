@@ -141,7 +141,7 @@ export interface IGuardedEmitResult {
  */
 // La fusion ne fait que RETYPER des méthodes héritées d'`EventEmitter`, toutes
 // implémentées : aucun membre déclaré ici n'est absent à l'exécution.
-// oxlint-disable-next-line typescript/no-unsafe-declaration-merging
+// oxlint-disable-next-line typescript/no-unsafe-declaration-merging -- fusion VOULUE, cf ci-dessus
 interface Event {
   on(eventName: string | symbol, listener: EventListener): this;
   once(eventName: string | symbol, listener: EventListener): this;
@@ -153,6 +153,7 @@ interface Event {
   ): this;
 }
 
+// oxlint-disable-next-line typescript/no-unsafe-declaration-merging -- la règle vise la CLASSE (oxlint ≥ 1.96)
 class Event extends EventEmitter {
   /**
    * @param settings - objet de config dont les clés `onXxx` sont auto-bindées

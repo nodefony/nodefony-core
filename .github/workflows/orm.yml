@@ -325,7 +325,8 @@ jobs:
       - name: Drizzle — kit de colonnes sur MySQL Community 8.4
         working-directory: src/packages/@nodefony/drizzle
         env:
-          NF_MYSQL_URL: mysql://nodefony:nodefony-dev@127.0.0.1:3307/nodefony
+          # MySQL 8 + mysql2 ≥ 3.26 : sans TLS, le premier contact après un redémarrage (cache caching_sha2 vide) exige la clé publique du serveur — permise ici parce que le décor est en boucle locale. Le produit ne l'impose jamais : son diagnostic nomme les deux remèdes (orm-core connectionDiagnosis.ts#diagnoseConnectionFailure).
+          NF_MYSQL_URL: mysql://nodefony:nodefony-dev@127.0.0.1:3307/nodefony?allowPublicKeyRetrieval=true
           # Passe FILTRÉE : ces trois fichiers ne visent que MySQL, et le job
           # pose `NF_PG_URL` — sans le dire ici, le `gateReporter` du paquet
           # réclame un cas « (postgres) » et rougit la passe. PostgreSQL est

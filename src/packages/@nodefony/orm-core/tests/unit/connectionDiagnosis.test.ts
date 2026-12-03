@@ -197,6 +197,37 @@ describe("diagnoseConnectionFailure — ce qu'on ne sait pas", () => {
   });
 });
 
+describe("diagnoseConnectionFailure — MySQL 8 sans TLS (mysql2 ≥ 3.26)", () => {
+  const target = { host: "127.0.0.1", port: 3307 };
+
+  it("🔴 PUBLIC_KEY_RETRIEVAL_NOT_ALLOWED : nomme la cause et les DEUX remèdes, dans l'ordre", () => {
+    const d = diagnoseConnectionFailure(
+      { code: "PUBLIC_KEY_RETRIEVAL_NOT_ALLOWED" },
+      target,
+    );
+    assert.equal(d.verdict, "answered");
+    assert.equal(d.code, "PUBLIC_KEY_RETRIEVAL_NOT_ALLOWED");
+    assert.ok(d.explanation.includes("127.0.0.1:3307"));
+    assert.ok(d.explanation.includes("caching_sha2_password"));
+    // Le remède sûr d'abord : chiffrer. L'échappement ensuite, borné.
+    const tls = d.explanation.indexOf("ssl");
+    const retrieval = d.explanation.indexOf("allowPublicKeyRetrieval=true");
+    assert.ok(tls >= 0 && retrieval > tls, d.explanation);
+    assert.ok(d.explanation.includes("réseau de confiance"));
+    // Le symptôme est intermittent : il faut le dire, sinon on cherche ailleurs.
+    assert.ok(d.explanation.includes("redémarrage"));
+  });
+
+  it("n'envoie PAS vérifier l'adresse ni les identifiants — le serveur a répondu, il attend une preuve", () => {
+    const d = diagnoseConnectionFailure(
+      { code: "PUBLIC_KEY_RETRIEVAL_NOT_ALLOWED" },
+      target,
+    );
+    assert.ok(!d.explanation.includes("NF_DATABASE_URL / connectors"));
+    assert.ok(!d.explanation.includes("AUTRE SERVEUR"));
+  });
+});
+
 describe("diagnoseConnectionFailure — la BASE manque (#609)", () => {
   const pg = parseConnectionTarget(
     "postgres://nodefony:secret@127.0.0.1:5432/blog",

@@ -38,7 +38,7 @@ export const SCAFFOLD_VERSIONS: Record<string, string> = {
   // absence et l'application meurt au premier accès.
   "better-sqlite3": "13.2.0",
   pg: "8.23.1",
-  mysql2: "3.24.6",
+  mysql2: "3.26.0",
   // Pilote MongoDB, en dépendance de DÉVELOPPEMENT d'une application MongoDB :
   // seul le décor e2e l'importe, pour vider sa base avant la suite — Mongoose
   // n'a pas de `orm:reset`. Même version que celle de `@nodefony/mongoose`,
@@ -75,7 +75,7 @@ export const SCAFFOLD_VERSIONS: Record<string, string> = {
   "@node-rs/argon2": "^2.2.2",
   "@types/node": "^26.6.11",
   "@typescript/native-preview": "^7.0.0-dev.20260707.2",
-  oxlint: "^1.95.0",
+  oxlint: "^1.96.0",
   // Les règles TYPÉES d'oxlint (`typeAware` du gabarit `.oxlintrc.json`) :
   // sans ce paquet, `npm run lint` sort en erreur « Failed to find tsgolint ».
   "oxlint-tsgolint": "^7.0.2009",
@@ -101,10 +101,10 @@ export const SCAFFOLD_VERSIONS: Record<string, string> = {
   "@connectrpc/connect-node": "2.3.0",
   "@bufbuild/protobuf": "2.17.0",
   // ── Frontend (consommées par FRONTEND_PARAMS) ──
-  vite: "^8.4.0",
+  vite: "^8.4.1",
   react: "^19.3.1",
   "react-dom": "^19.3.1",
-  "@vitejs/plugin-react": "^6.3.0",
+  "@vitejs/plugin-react": "^6.3.1",
   "@types/react": "^19.3.3",
   "@types/react-dom": "^19.3.0",
   // La scène 3D du jeu Prisme de la démo (`create app --demo`) : chargée à la
@@ -116,15 +116,15 @@ export const SCAFFOLD_VERSIONS: Record<string, string> = {
   "highlight.js": "^11.12.0",
   katex: "^0.19.1",
   vue: "^3.5.46",
-  "@vitejs/plugin-vue": "^6.0.11",
-  svelte: "^5.59.2",
+  "@vitejs/plugin-vue": "^6.1.1",
+  svelte: "^5.60.0",
   "@sveltejs/vite-plugin-svelte": "^7.3.2",
   // Contrôle de l'INTÉRIEUR des composants, enchaîné par le script `typecheck`
   // (`FRONTEND_PARAMS.componentTypecheck`) : `tsgo` ne lit ni un `.vue` ni un
   // `.svelte`. Tous deux chargent le paquet `typescript`, que l'application
   // déclare déjà — pairs `typescript >=5` et `^5 || ^6`.
   "vue-tsc": "^3.3.14",
-  "svelte-check": "^4.7.8",
+  "svelte-check": "^4.7.9",
   // Prettier 3 ne lit un `.svelte` qu'avec ce greffon, DÉCLARÉ dans la config
   // (`plugins`) : sans lui, `format:check` passait sans regarder les composants.
   "prettier-plugin-svelte": "^4.2.0",
@@ -136,12 +136,12 @@ export const SCAFFOLD_VERSIONS: Record<string, string> = {
   // Un caret laisserait une application générée tirer la mineure suivante
   // avant qu'analogjs l'ait suivie. Monter les deux ENSEMBLE, et prouver par
   // `frontend-families.test.ts` sur le serveur de développement.
-  "@angular/core": "~22.3.0",
-  "@angular/common": "~22.3.0",
-  "@angular/platform-browser": "~22.3.0",
-  "@analogjs/vite-plugin-angular": "^3.0.0",
+  "@angular/core": "~22.3.2",
+  "@angular/common": "~22.3.2",
+  "@angular/platform-browser": "~22.3.2",
+  "@analogjs/vite-plugin-angular": "^3.0.1",
   "@angular/build": "~22.3.0",
-  "@angular/compiler-cli": "~22.3.0",
+  "@angular/compiler-cli": "~22.3.2",
 };
 
 /**

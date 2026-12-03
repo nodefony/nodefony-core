@@ -28,7 +28,11 @@ export const ENGINES = Object.freeze(
       key: "mysql",
       dialect: "mysql",
       driver: "mysql2",
-      admin: "mysql://root:nodefony-dev@127.0.0.1:3307/",
+      // MySQL 8 + mysql2 ≥ 3.26 : sans TLS, l'authentification complète de
+      // caching_sha2_password exige la clé publique du serveur — permise ici,
+      // décor en boucle locale. Le paramètre suit l'URL de l'application.
+      admin:
+        "mysql://root:nodefony-dev@127.0.0.1:3307/?allowPublicKeyRetrieval=true",
     },
     {
       key: "mariadb",
@@ -75,12 +79,8 @@ export async function recreateDatabases(engine, databases, user) {
     );
   }
   const mysql = await import("mysql2/promise");
-  const conn = await mysql.createConnection({
-    host: admin.hostname,
-    port: Number(admin.port || 3306),
-    user: decodeURIComponent(admin.username),
-    password: decodeURIComponent(admin.password),
-  });
+  // L'URL entière : ses paramètres sont des options de connexion.
+  const conn = await mysql.createConnection({ uri: admin.toString() });
   try {
     await conn.query(
       `CREATE USER IF NOT EXISTS '${user.name}'@'%' IDENTIFIED BY '${user.password}'`,
@@ -99,7 +99,7 @@ export async function recreateDatabases(engine, databases, user) {
   return Object.fromEntries(
     databases.map((db) => [
       db,
-      `mysql://${user.name}:${user.password}@${admin.hostname}:${admin.port || 3306}/${db}`,
+      `mysql://${user.name}:${user.password}@${admin.hostname}:${admin.port || 3306}/${db}${admin.search}`,
     ]),
   );
 }
@@ -127,12 +127,8 @@ export async function dropDatabases(engine, databases) {
     return;
   }
   const mysql = await import("mysql2/promise");
-  const conn = await mysql.createConnection({
-    host: admin.hostname,
-    port: Number(admin.port || 3306),
-    user: decodeURIComponent(admin.username),
-    password: decodeURIComponent(admin.password),
-  });
+  // L'URL entière : ses paramètres sont des options de connexion.
+  const conn = await mysql.createConnection({ uri: admin.toString() });
   try {
     for (const db of databases) {
       await conn.query(`DROP DATABASE IF EXISTS \`${db}\``);

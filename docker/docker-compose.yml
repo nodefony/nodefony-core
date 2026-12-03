@@ -180,7 +180,7 @@ services:
   # --- MySQL (profile mysql — PREUVE DE COMPAT du dialecte, port 3307) ---
   # Le quotidien libre = mariadb (ci-dessus) ; ce service ne sert qu'à prouver
   # que le dialecte `mysql` de l'adapter tourne AUSSI sur MySQL Community
-  # (mêmes e2e, autre port) : NF_MYSQL_URL=mysql://…@127.0.0.1:3307/nodefony
+  # (mêmes e2e, autre port) : NF_MYSQL_URL=mysql://…@127.0.0.1:3307/nodefony?allowPublicKeyRetrieval=true
   # Démarrage : `docker compose -f docker/docker-compose.yml --profile mysql up -d mysql`
   mysql:
     image: mysql:8.4
