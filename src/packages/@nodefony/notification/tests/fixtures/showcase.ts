@@ -90,25 +90,21 @@ export const SHOWCASE_DATA = {
     {
       name: "React 19",
       icon: "react",
-      accent: "#61dafb",
       text: "Module front React",
     },
     {
       name: "Vue 3",
       icon: "vue",
-      accent: "#4fc08d",
       text: "Module front Vue 3",
     },
     {
       name: "Angular",
       icon: "angular",
-      accent: "#dd0031",
       text: "Module front Angular",
     },
     {
       name: "Svelte 5",
       icon: "svelte",
-      accent: "#ff3e00",
       text: "Module front Svelte 5, runes",
     },
   ],

@@ -150,7 +150,9 @@ Dans le module qui envoie — l'application est un module :
 nodefony/notifications/
 ├── _layout.html.eta            ← facultatif : remplace la mise en page par défaut
 ├── _layout.text.eta            ← facultatif : signature du texte, par exemple
+├── _layout.css                 ← facultatif : feuille de TOUS les courriels (vos couleurs)
 ├── welcome/                    ← sendTemplate(…, "welcome", …)
+│   ├── style.css               ← facultatif : feuille de ce gabarit, toutes langues
 │   ├── en.subject.eta
 │   ├── en.text.eta
 │   ├── en.html.eta             ← facultatif ; exige en.text.eta
@@ -163,15 +165,27 @@ nodefony/notifications/
 - **La langue** suit RFC 4647 (`lookup`) : `de-CH` prend `de` ; une liste de préférences est
   essayée dans l'ordre ; une langue absente ou illisible retombe sur la langue de l'application
   (`locale` de `nodefony.config.ts`). Rien ne convient → `NOTIFICATION_TEMPLATE_NOT_FOUND`.
-- **Dans le gabarit** : les valeurs de `data`, plus `locale`, `dir` (`ltr`/`rtl`),
-  `link("/chemin")` et `theme` (couleurs claires du layout). Ces noms sont réservés, comme
-  `subject` et `body`.
-- **Boîtes, bandeaux et code** : une couleur en ligne ne change pas en thème sombre. Le layout
-  offre donc des classes qui portent leur surcharge sombre — `nf-soft` (fond de boîte),
-  `nf-line` (bordure), `nf-code` (bloc de code), `nf-accent` (bandeau aux couleurs du bouton),
-  `nf-muted`, `nf-button` — et le gabarit écrit à côté la valeur claire, pour les messageries
-  qui ignorent `<style>` :
-  `<div class="nf-soft" style="background-color: <%= theme.soft %>">`.
+- **Dans le gabarit** : les valeurs de `data`, plus `locale`, `dir` (`ltr`/`rtl`) et
+  `link("/chemin")`. Ces noms sont réservés, comme `subject`, `body`, `css` et `width` (lus
+  par le layout).
+- **Le style s'écrit en CSS, avec des classes** — comme une page web. Au rendu, le composeur
+  recopie chaque règle dans l'attribut `style` des éléments qu'elle vise : c'est la seule forme
+  que lisent Gmail (compte non Google) et Outlook classique. Les `@media` restent dans
+  `<style>` : thème sombre et écran étroit, pour Apple Mail et Outlook récent. Ordre de la
+  cascade : le layout, puis `_layout.css` de l'application, puis `style.css` du gabarit.
+  - **Thème sombre** : `@media (prefers-color-scheme: dark) { .ma-boite { background-color: #111 !important; } }`
+    — `!important`, sinon le style recopié en ligne l'emporte.
+  - **Un raccourci ne remplace pas ses côtés** : le moteur fusionne propriété par propriété ;
+    pour annuler le `border-top` du layout, écrire `border-top: 0`, pas seulement `border: 0`.
+  - **`var(--x)`** est remplacé par sa valeur (Gmail et Outlook ne le lisent pas) ; pas dans un
+    `@media`, où une valeur s'écrit en clair.
+  - **Classes du layout** à surcharge sombre, prêtes à l'emploi : `nf-soft` (boîte), `nf-line`
+    (bordure), `nf-code`, `nf-accent` (bandeau), `nf-muted`, `nf-button`, `nf-col` (colonne
+    étirée sur téléphone).
+- **Largeur** : 600 px par défaut ; `<% layout("@layout", { width: 960 }) %>` pour une lettre
+  d'information. Les colonnes côte à côte s'écrivent en `inline-block` à `max-width` (elles se
+  replient seules), doublées d'une table dans `<!--[if mso]>` pour Outlook classique — gabarit
+  d'exemple : `tests/fixtures/notifications/showcase/`.
 - **Images** : hébergées, par adresse absolue — `<img src="<%= link("/logo.png") %>" alt="…"
 width="…" height="…">`, fichier dans `public/` de l'application. En PNG ou JPEG : Gmail et
   Outlook n'affichent pas le SVG. Jamais d'image en `data:` (refusée par Gmail), jamais de texte
@@ -199,9 +213,9 @@ peut faire de même avec `_layout.text.eta`.
 | CRLF seul, lignes de 78 caractères au plus, sujet en mot MIME      | RFC 5322 §2.1.1, §2.3 ; RFC 2047 (nodemailer)                  |
 | Document HTML valide, `lang` et `dir` de la langue retenue         | WHATWG HTML — 0 erreur au Nu checker du W3C                    |
 | `<title>` égal au sujet                                            | SpamAssassin `HTML_TITLE_SUBJ_DIFF`                            |
-| Thème clair en ligne, sombre par `prefers-color-scheme`            | CSS Color Adjustment 1 ; Media Queries 5                       |
+| Styles recopiés en ligne, sombre par `prefers-color-scheme`        | CSS Color Adjustment 1 ; Media Queries 5                       |
 | Contraste ≥ 4,5:1 dans les deux thèmes, liens soulignés            | WCAG 2.2 §1.4.3, §1.4.1 — testé (`templateLayout.test.ts`)     |
-| Colonne de 600 px, table fantôme pour Outlook classique            | relevé caniemail (`html-check` de Mailpit)                     |
+| Colonne de 600 px (ou `width`), table fantôme pour Outlook         | relevé caniemail (`html-check` de Mailpit)                     |
 | Images hébergées (PNG, `alt`, taille), aucun script ni texte caché | ce qu'un filtre antispam lit comme de l'obscurcissement        |
 | Score SpamAssassin négatif ou nul                                  | `sa-check` de Mailpit (profil `mail`) — gabarit d'exemple : −1 |
 

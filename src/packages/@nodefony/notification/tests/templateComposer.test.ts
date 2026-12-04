@@ -129,7 +129,9 @@ describe("composer un message depuis un gabarit traduit (#85)", () => {
       data: { name: "<script>O'Brien</script>" },
     });
     expect(out.html).toContain(
-      "<p>Hello &lt;script&gt;O&#39;Brien&lt;/script&gt;</p>",
+      // L'inlining resérialise le document (WHATWG) : `'` n'a pas à être
+      // échappé dans un texte ; `<` et `>` le restent.
+      "<p>Hello &lt;script&gt;O'Brien&lt;/script&gt;</p>",
     );
     expect(out.html).not.toContain("<script>");
     expect(out.subject).toBe("Welcome <script>O'Brien</script>");
@@ -145,16 +147,14 @@ describe("composer un message depuis un gabarit traduit (#85)", () => {
 
   it("habille le HTML du gabarit de mise en page : document complet, titre = sujet, langue et sens", async () => {
     const en = await composer().compose("welcome", { data: { name: "Ada" } });
-    expect(
-      en.html?.startsWith('<!DOCTYPE html>\n<html lang="en" dir="ltr">'),
-    ).toBe(true);
+    expect(en.html).toMatch(/^<!DOCTYPE html>\s*<html lang="en" dir="ltr"/);
     expect(en.html).toContain("<title>Welcome Ada</title>");
     expect(en.html).toContain(
       '<meta name="color-scheme" content="light dark">',
     );
     expect(en.html).toContain("@media (prefers-color-scheme: dark)");
     const ar = await composer().compose("welcome", { locale: "ar-EG" });
-    expect(ar.html).toContain('<html lang="ar" dir="rtl">');
+    expect(ar.html).toContain('<html lang="ar" dir="rtl"');
   });
 
   it("le gabarit de mise en page de l'application remplace celui du module", async () => {
@@ -190,6 +190,38 @@ describe("composer un message depuis un gabarit traduit (#85)", () => {
     }
   });
 
+  it("recopie en ligne la feuille du layout, de l'application (_layout.css) puis du gabarit (style.css)", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "nf-notif-css-"));
+    try {
+      await put(path.join(dir, "_layout.css"), ".brand { color: #111111; }");
+      await put(
+        path.join(dir, "promo", "style.css"),
+        [
+          ".brand { color: #222222; }",
+          ".box { padding: 7px; }",
+          "@media (prefers-color-scheme: dark) { .box { color: #eeeeee !important; } }",
+        ].join("\n"),
+      );
+      await put(path.join(dir, "promo", "en.subject.eta"), "S");
+      await put(path.join(dir, "promo", "en.text.eta"), "T");
+      await put(
+        path.join(dir, "promo", "en.html.eta"),
+        '<% layout("@layout", { width: 720 }) %><p class="brand box">H</p>',
+      );
+      const { html = "" } = await composer({ appDir: dir }).compose("promo");
+      // Cascade : le gabarit, venu en dernier, l'emporte sur l'application.
+      expect(html).toMatch(
+        /<p class="brand box" style="color:#222222;padding:7px;?">/,
+      );
+      expect(html).toMatch(/class="nf-card" style="[^"]*max-width:\s*720px/);
+      const sheet = /<style>([\s\S]*?)<\/style>/.exec(html)?.[1] ?? "";
+      expect(sheet).toContain(".box { color: #eeeeee !important; }");
+      expect(sheet).not.toContain(".brand");
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
   it("l'application remplace un gabarit de module LANGUE PAR LANGUE", async () => {
     const fr = await composer().compose("security:password-reset", {
       locale: "fr",
@@ -216,6 +248,10 @@ describe("composer un message depuis un gabarit traduit (#85)", () => {
       "NOTIFICATION_TEMPLATE_INVALID",
     );
     expect(await codeOf(c.compose("welcome", { data: { link: "x" } }))).toBe(
+      "NOTIFICATION_TEMPLATE_INVALID",
+    );
+    // `width` atteindrait le layout (Eta lui passe les données du gabarit).
+    expect(await codeOf(c.compose("welcome", { data: { width: 5 } }))).toBe(
       "NOTIFICATION_TEMPLATE_INVALID",
     );
     expect(await codeOf(c.compose("../welcome"))).toBe(

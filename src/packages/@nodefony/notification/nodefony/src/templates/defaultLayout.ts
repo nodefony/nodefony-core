@@ -73,26 +73,30 @@ const FONT =
  * - document HTML complet et VALIDE (WHATWG) : `<!DOCTYPE html>`, `lang` et
  *   `dir` de la langue retenue, `<meta charset="utf-8">`, `<title>` égal au
  *   sujet (SpamAssassin `HTML_TITLE_SUBJ_DIFF`) ;
+ * - styles en FEUILLE, jamais en ligne : le composeur les recopie en ligne au
+ *   rendu (`inlineStyles`), donc une feuille venue après — celle de
+ *   l'application (`_layout.css`), puis celle du gabarit (`style.css`), reçues
+ *   en `css` — les surcharge par la seule cascade ;
  * - thèmes : `<meta name="color-scheme" content="light dark">` et la
  *   propriété sur la racine (CSS Color Adjustment 1 §2), surcouche sombre par
- *   `@media (prefers-color-scheme: dark)` (Media Queries 5 §12.5) ;
- * - styles essentiels EN LIGNE (Gmail ignore `<style>` pour un compte non
- *   Google), `<style>` dans `<head>` seulement (Gmail le refuse dans `<body>`) ;
- * - colonne de 600 px au plus ; Outlook classique, qui ignore `max-width`, la
- *   reçoit d'une table placée dans un commentaire conditionnel — un commentaire
- *   pour tout autre lecteur, donc HTML valide. Sa cellule porte aussi fond,
- *   bordure et marges de la carte : ce moteur n'applique `padding` qu'aux
- *   cellules (relevé caniemail par le `html-check` de Mailpit) ;
- * - classes de composants qui portent leur surcharge sombre — `nf-soft` (boîte),
- *   `nf-line` (bordure), `nf-code`, `nf-accent` (bandeau), `nf-col` (colonne
- *   étirée sur un écran étroit) : un gabarit écrit à côté la valeur claire
- *   (`theme`), seule vue des messageries qui ignorent `<style>` ;
+ *   `@media (prefers-color-scheme: dark)` (Media Queries 5 §12.5), en
+ *   `!important` pour l'emporter sur le style recopié en ligne ;
+ * - colonne de 600 px au plus, ou la largeur que le gabarit demande
+ *   (`layout("@layout", { width: 960 })`) ; Outlook classique, qui ignore
+ *   `max-width`, la reçoit d'une table placée dans un commentaire conditionnel
+ *   — un commentaire pour tout autre lecteur, donc HTML valide. Sa cellule
+ *   porte aussi fond, bordure et marges de la carte : ce moteur n'applique
+ *   `padding` qu'aux cellules (relevé caniemail par le `html-check` de Mailpit) ;
+ * - classes de composants à surcharge sombre — `nf-soft` (boîte), `nf-line`
+ *   (bordure), `nf-code`, `nf-accent` (bandeau), `nf-muted`, `nf-button`,
+ *   `nf-col` (colonne étirée sur un écran étroit) ;
  * - aucune image dans le layout, aucun script, aucun texte caché : rien de ce
  *   qu'un filtre antispam lit comme de l'obscurcissement ;
  * - liens soulignés (WCAG 2.2 §1.4.1 : pas la couleur seule), texte à 16 px et
  *   interligne 1,5 (§1.4.12).
  */
-export const DEFAULT_HTML_LAYOUT = `<!DOCTYPE html>
+export const DEFAULT_HTML_LAYOUT = `<% const width = Number(it.width) > 0 ? Number(it.width) : 600 %>
+<!DOCTYPE html>
 <html lang="<%= locale %>" dir="<%= dir %>">
 <head>
 <meta charset="utf-8">
@@ -101,7 +105,12 @@ export const DEFAULT_HTML_LAYOUT = `<!DOCTYPE html>
 <title><%= subject %></title>
 <style>
 :root { color-scheme: light dark; }
-body { margin: 0; padding: 0; }
+body { margin: 0; padding: 0; background-color: ${L.page}; color: ${L.text}; }
+.nf-page { padding: 24px 12px; background-color: ${L.page}; color: ${L.text};
+  font-family: ${FONT}; font-size: 16px; line-height: 1.5; }
+.nf-card { margin: 0 auto; padding: 32px 24px; background-color: ${L.card};
+  color: ${L.text}; border: 1px solid ${L.border};
+  border-top: 3px solid ${L.accent}; border-radius: 8px; }
 a { color: ${L.link}; text-decoration: underline; }
 .nf-button { display: inline-block; padding: 12px 24px;
   border-radius: 6px; background-color: ${L.button};
@@ -115,12 +124,6 @@ a { color: ${L.link}; text-decoration: underline; }
   .nf-col { max-width: 100% !important; }
 }
 @media (prefers-color-scheme: dark) {
-  .nf-soft { background-color: ${D.soft} !important; }
-  .nf-line { border-color: ${D.border} !important; }
-  .nf-code { background-color: ${D.code} !important;
-    color: ${D.codeText} !important; }
-  .nf-accent { background-color: ${D.button} !important;
-    color: ${D.buttonText} !important; }
   body, .nf-page { background-color: ${D.page} !important;
     color: ${D.text} !important; }
   .nf-card { background-color: ${D.card} !important;
@@ -130,26 +133,26 @@ a { color: ${L.link}; text-decoration: underline; }
   .nf-button { background-color: ${D.button} !important;
     color: ${D.buttonText} !important; }
   .nf-muted { color: ${D.muted} !important; }
+  .nf-soft { background-color: ${D.soft} !important; }
+  .nf-line { border-color: ${D.border} !important; }
+  .nf-code { background-color: ${D.code} !important;
+    color: ${D.codeText} !important; }
+  .nf-accent { background-color: ${D.button} !important;
+    color: ${D.buttonText} !important; }
 }
+<%~ css %>
 </style>
 </head>
-<body class="nf-page" style="margin: 0; padding: 0;
-  background-color: ${L.page}; color: ${L.text};">
+<body>
 <div role="article" aria-roledescription="email" aria-label="<%= subject %>"
-  lang="<%= locale %>" dir="<%= dir %>" class="nf-page"
-  style="background-color: ${L.page}; color: ${L.text};
-  font-family: ${FONT}; font-size: 16px; line-height: 1.5;
-  padding: 24px 12px;">
+  lang="<%= locale %>" dir="<%= dir %>" class="nf-page">
 <!--[if mso]>
-<table role="presentation" width="600" align="center" cellpadding="0"
+<table role="presentation" width="<%= width %>" align="center" cellpadding="0"
   cellspacing="0" border="0"><tr><td style="padding: 32px 24px;
   background-color: ${L.card}; border: 1px solid ${L.border};
   border-top: 3px solid ${L.accent};">
 <![endif]-->
-<div class="nf-card" style="max-width: 600px; margin: 0 auto;
-  padding: 32px 24px; background-color: ${L.card}; color: ${L.text};
-  border: 1px solid ${L.border}; border-top: 3px solid ${L.accent};
-  border-radius: 8px;">
+<div class="nf-card" style="max-width: <%= width %>px;">
 <%~ body %>
 </div>
 <!--[if mso]>

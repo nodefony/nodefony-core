@@ -7,14 +7,30 @@ import type {
   IComposeOptions,
 } from "../../interfaces/IComposedMessage";
 import { NotificationError } from "../errors/NotificationError";
-import { DEFAULT_HTML_LAYOUT, LAYOUT_PALETTE } from "./defaultLayout";
+import { DEFAULT_HTML_LAYOUT } from "./defaultLayout";
+import { inlineStyles } from "./inlineStyles";
 
 /** Les parties d'un gabarit, une par fichier `<langue>.<partie>.eta`. */
 const PARTS = ["subject", "text", "html"] as const;
 type Part = (typeof PARTS)[number];
 
-/** Noms que le composeur fournit lui-même au gabarit : refusés dans `data`. */
-const RESERVED = ["locale", "dir", "link", "theme", "subject", "body"] as const;
+/**
+ * Noms que le composeur fournit lui-même au gabarit, ou que le layout lit :
+ * refusés dans `data` — Eta passe au layout les données du gabarit, une clé
+ * `width` de l'appelant changerait la largeur du courriel.
+ */
+const RESERVED = [
+  "locale",
+  "dir",
+  "link",
+  "css",
+  "width",
+  "subject",
+  "body",
+] as const;
+
+/** Feuille d'un gabarit, partagée par ses langues. */
+const TEMPLATE_STYLESHEET = "style.css";
 
 const TEMPLATE_NAME = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
 const FILE_NAME = /^(.+)\.(subject|text|html)\.eta$/;
@@ -26,6 +42,8 @@ type LocaleParts = Partial<Record<Part, TemplateFunction>>;
 /** Un gabarit chargé : ses langues et le choix de la langue, bâti une fois. */
 interface ITemplateSet {
   readonly locales: ReadonlyMap<string, LocaleParts>;
+  /** `style.css` du dossier le plus prioritaire qui en porte une, sinon `""`. */
+  readonly css: string;
   readonly pick: (requested: IComposeOptions["locale"]) => string;
 }
 
@@ -140,6 +158,8 @@ export class TemplateComposer {
   // Gabarits en cours de chargement ou chargés ; un échec est oublié.
   readonly #sets = new Map<string, Promise<ITemplateSet>>();
   #layouts: Promise<void> | null = null;
+  // Feuille de l'application (`_layout.css`), lue avec les layouts.
+  #layoutCss = "";
 
   constructor(options: ITemplateComposerOptions) {
     this.#options = options;
@@ -179,9 +199,8 @@ export class TemplateComposer {
       locale,
       dir: textDirection(locale),
       link: this.#link,
-      // Couleurs claires du layout, pour les styles en ligne d’un gabarit : la
-      // classe `nf-*` posée à côté porte la surcharge sombre.
-      theme: LAYOUT_PALETTE.light,
+      // Après la feuille du layout : l'application, puis le gabarit.
+      css: `${this.#layoutCss}\n${set.css}`,
     };
     const out: { subject?: string; text?: string; html?: string } = {};
     if (parts.subject !== undefined) {
@@ -203,7 +222,7 @@ export class TemplateComposer {
         .trimEnd()}\n`;
     }
     if (parts.html !== undefined) {
-      out.html = this.#html.render(parts.html, locals);
+      out.html = await inlineStyles(this.#html.render(parts.html, locals));
     }
     return out;
   }
@@ -261,6 +280,7 @@ export class TemplateComposer {
     // Langue → fichiers de SON dossier ; un dossier plus prioritaire remplace
     // la langue entière, jamais une partie isolée.
     const files = new Map<string, Map<Part, string>>();
+    let stylesheet: string | null = null;
     for (const dir of dirs) {
       let entries: string[];
       try {
@@ -271,6 +291,10 @@ export class TemplateComposer {
       }
       const found = new Map<string, Map<Part, string>>();
       for (const entry of entries) {
+        if (entry === TEMPLATE_STYLESHEET) {
+          stylesheet = path.join(dir, entry);
+          continue;
+        }
         if (!entry.endsWith(".eta")) continue;
         const match = FILE_NAME.exec(entry);
         const locale = match === null ? null : canonicalLocale(match[1]);
@@ -292,6 +316,7 @@ export class TemplateComposer {
       for (const [locale, parts] of found) files.set(locale, parts);
     }
     const locales = new Map<string, LocaleParts>();
+    const css = stylesheet === null ? "" : readFile(stylesheet, "utf8");
     await Promise.all(
       [...files].map(async ([locale, parts]) => {
         if (parts.has("html") && !parts.has("text")) {
@@ -328,6 +353,7 @@ export class TemplateComposer {
     const fallback = lookup(defaultLocale);
     return {
       locales,
+      css: await css,
       pick: (requested) => {
         const chosen = lookup(requested);
         if (chosen !== "") return chosen;
@@ -343,7 +369,9 @@ export class TemplateComposer {
 
   /**
    * Gabarits de mise en page `@layout` : celui de l'application
-   * (`_layout.html.eta`, `_layout.text.eta`) s'il existe, sinon celui du module.
+   * (`_layout.html.eta`, `_layout.text.eta`) s'il existe, sinon celui du
+   * module ; et la feuille de l'application (`_layout.css`), ajoutée après
+   * celle du layout pour tous ses courriels.
    */
   #loadLayouts(): Promise<void> {
     if (this.#options.cache && this.#layouts !== null) return this.#layouts;
@@ -355,19 +383,21 @@ export class TemplateComposer {
   }
 
   async #registerLayouts(): Promise<void> {
-    const [html, text] = await Promise.all([
-      this.#readLayout("html", DEFAULT_HTML_LAYOUT),
-      this.#readLayout("text", "<%~ body %>"),
+    const [html, text, css] = await Promise.all([
+      this.#readLayout("_layout.html.eta", DEFAULT_HTML_LAYOUT),
+      this.#readLayout("_layout.text.eta", "<%~ body %>"),
+      this.#readLayout("_layout.css", ""),
     ]);
+    this.#layoutCss = css;
     this.#html.loadTemplate(LAYOUT_NAME, this.#html.compile(html));
     this.#plain.loadTemplate(LAYOUT_NAME, this.#plain.compile(text));
   }
 
-  async #readLayout(part: "html" | "text", fallback: string): Promise<string> {
+  async #readLayout(file: string, fallback: string): Promise<string> {
     const { appDir } = this.#options;
     if (appDir === null) return fallback;
     try {
-      return await readFile(path.join(appDir, `_layout.${part}.eta`), "utf8");
+      return await readFile(path.join(appDir, file), "utf8");
     } catch (error) {
       if (isMissing(error)) return fallback;
       throw error;

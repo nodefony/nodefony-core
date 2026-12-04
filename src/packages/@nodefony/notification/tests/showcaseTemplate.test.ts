@@ -88,28 +88,48 @@ describe("Gabarit publicitaire de grande taille (showcase)", () => {
     }
   });
 
-  it("ne pose de couleur en ligne que tirée de `theme`, sur un élément à classe nf-*", () => {
-    // Une couleur en ligne ne change pas en thème sombre : seules les classes du
-    // layout (`nf-soft`, `nf-code`, `nf-accent`…) portent la surcharge sombre.
-    // Les contrastes de ces couples sont mesurés par `templateLayout.test.ts`.
+  it("ne porte aucun style en ligne dans sa source : tout vient de style.css", () => {
+    // Une couleur écrite en ligne ne change pas en thème sombre, et ne se
+    // surcharge pas : le gabarit s'écrit en classes, le composeur recopie.
     const source = readFileSync(
       join(FIXTURE_NOTIFICATIONS, "showcase", "fr.html.eta"),
       "utf8",
     );
-    const tags = [
-      ...source.matchAll(/<[a-z]+\s[^>]*style="[^"]*"[^>]*>/gi),
-    ].map((m) => m[0]);
-    let colored = 0;
-    for (const tag of tags) {
-      const values = [
-        ...tag.matchAll(/(?<![-\w])(?:background-)?color\s*:\s*([^;"]+)/gi),
-      ].map((m) => m[1]?.trim() ?? "");
-      if (values.length === 0) continue;
-      colored += 1;
-      for (const value of values) expect(value).toMatch(/^<%= theme\.\w+ %>$/);
-      expect(tag).toMatch(/class="[^"]*\bnf-[a-z]+/);
-    }
-    expect(colored).toBeGreaterThan(0);
+    const outsideOutlook = source.replaceAll(
+      /<!--\[if mso\][\s\S]*?<!\[endif\]-->/g,
+      "",
+    );
+    expect(outsideOutlook).not.toMatch(/\sstyle=/i);
+  });
+
+  it("part avec ses styles EN LIGNE ; le <style> ne garde que le thème sombre et l'écran étroit", () => {
+    const sheets = [...html.matchAll(/<style>([\s\S]*?)<\/style>/g)].map(
+      (m) => m[1] ?? "",
+    );
+    // Un seul <style>, dans <head> (Gmail le refuse dans <body>).
+    expect(sheets).toHaveLength(1);
+    expect(html.indexOf("<style>")).toBeLessThan(html.indexOf("</head>"));
+    const sheet = sheets[0] ?? "";
+    expect(sheet).toContain("@media (prefers-color-scheme: dark)");
+    expect(sheet).toContain("@media (max-width: 620px)");
+    // Hors des @media, aucune règle du gabarit ne reste : elle est en ligne.
+    const outsideMedia = sheet.replaceAll(
+      /@media[^{]*\{(?:[^{}]*\{[^{}]*\})*[^{}]*\}/g,
+      "",
+    );
+    expect(outsideMedia).not.toMatch(/\.sc-/);
+    expect(html).not.toContain("var(");
+    const cards = [...html.matchAll(/<div class="sc-card[^"]*"[^>]*>/g)].map(
+      (m) => m[0],
+    );
+    expect(cards.length).toBeGreaterThan(9);
+    for (const card of cards)
+      expect(card).toMatch(/style="[^"]*background-color:#fff/);
+  });
+
+  it("prend la largeur demandée au layout, Outlook classique compris", () => {
+    expect(html).toMatch(/class="nf-card" style="[^"]*max-width:\s*960px/);
+    expect(html).toContain('<table role="presentation" width="960"');
   });
 
   it("part en multipart/alternative, texte avant HTML, CRLF et lignes ≤ 78", () => {
