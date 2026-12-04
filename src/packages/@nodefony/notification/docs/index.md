@@ -98,6 +98,29 @@ En développement, Mailpit (`docker compose --profile mail up -d mailpit`) reço
 score anti-spam (onglet « Spam », API `/api/v1/message/<id>/sa-check`), avec les règles qu'il
 déclenche. Mailpit marche sans lui ; seul le score manque.
 
+### Essayer avec un vrai compte SMTP
+
+Mailpit accepte tout : seul un vrai fournisseur dit si le message est **accepté**. Le dépôt du
+framework a un banc pour ça, manuel, qui saute sans ses deux variables et n'existe pas en
+intégration continue (le compte est personnel). Elles se posent dans le `.env` du poste, jamais
+commité :
+
+```sh
+# Free : port 465 chiffré d'emblée (587 + STARTTLS sinon). Dans l'identifiant
+# ET le mot de passe, @ : / % s'écrivent %40 %3A %2F %25.
+NF_NOTIFICATION_REAL_SMTP_URL='smtps://login%40free.fr:mot-de-passe@smtp.free.fr:465'
+NF_NOTIFICATION_REAL_TO='destinataire@exemple.fr'
+```
+
+```bash
+cd src/packages/@nodefony/notification && npx vitest run tests/realSmtp.test.ts
+```
+
+Le banc compose le gabarit `welcome` de l'application (texte et HTML) et le remet par le canal
+courriel, l'expéditeur étant le compte de l'URL : un fournisseur grand public refuse tout autre
+expéditeur. Vert = le serveur a répondu `250`. Pour comparer le rendu, envoyer le même gabarit à
+Mailpit et ouvrir les deux.
+
 ## Composer depuis un gabarit traduit
 
 Un message s'écrit une fois par langue, en fichiers [Eta](https://eta.js.org), et part en une
