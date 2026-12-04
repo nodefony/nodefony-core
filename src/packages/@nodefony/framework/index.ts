@@ -645,6 +645,7 @@ export {
 } from "./nodefony/config/defineModuleConfig";
 export type {
   IController,
+  IControllerNotifications,
   IRoute,
   IResolver,
   IAdminBroker,

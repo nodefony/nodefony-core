@@ -271,6 +271,11 @@ export default defineConfig<Env>((ctx) => ({
     ),
 
     // Module local du projet (src/packages/@nodefony/) — créé par `nodefony create module`.
-    use("@nodefony/notification", {}),
+    // `publicUrl` = base des liens des courriels (`link()` des gabarits de
+    // nodefony/notifications/) ; en production, NF_NOTIFICATION_PUBLIC_URL.
+    use(
+      "@nodefony/notification",
+      ctx.isProd ? {} : { publicUrl: "https://localhost:5152" },
+    ),
   ],
 }));

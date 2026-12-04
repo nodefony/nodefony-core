@@ -239,6 +239,9 @@ export default {
     headers: {
       coop: "same-origin",
       corp: "same-origin",
+      // `public/shared/` : ressources publiques, incluables par toute origine
+      // (cas des images d'un courriel lues par un webmail) — banc corpByPath.
+      corpByPath: { "/test/shared/": "cross-origin" },
       permissionsPolicy: "camera=(), microphone=(), geolocation=()",
     },
     // P6 J9 — passkeys WebAuthn : store `auto` → suit l'infra ; sans infra déclarée

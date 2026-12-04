@@ -310,6 +310,21 @@ export const BENCH_DECOR: Record<string, IEnvDeclaration> = {
       "La sonde s'arrête à 8000 : elle mesure alors SON plafond, pas celui du produit — le vrai plafond exige de relever cette borne.",
     group: "sonde de rupture WebSocket",
   },
+  NF_NOTIFICATION_REAL_SMTP_URL: {
+    what: "Compte SMTP PERSONNEL (Free, OVH, Gmail…) sur lequel le banc manuel `notification/tests/realSmtp.test.ts` envoie les gabarits, pour prouver qu'un vrai fournisseur les accepte — Mailpit accepte tout.",
+    values:
+      "URL `smtps://identifiant:mot-de-passe@hôte:465` ou `smtp://…:587`, `@` de l'identifiant écrit `%40` ; l'identifiant sert aussi d'expéditeur. Secret : dans `.env` (lu sans être appliqué), jamais commité, jamais en CI.",
+    absent:
+      "Le banc saute (skip, donc vert) : aucune preuve qu'un fournisseur réel accepte les messages. Voulu en CI — le compte est personnel.",
+    group: "banc courriel sur compte réel",
+  },
+  NF_NOTIFICATION_REAL_TO: {
+    what: "Adresse qui reçoit les courriels du banc manuel sur compte SMTP réel — l'endroit où l'on va REGARDER le rendu (webmail, client lourd).",
+    values: "adresse courriel",
+    absent:
+      "Le banc saute (skip, donc vert), même si `NF_NOTIFICATION_REAL_SMTP_URL` est posée.",
+    group: "banc courriel sur compte réel",
+  },
   NF_WS_RUPTURE_STEP: {
     what: "Pas d'augmentation des connexions entre deux paliers de la sonde de rupture.",
     values: "entier — défaut 1000",

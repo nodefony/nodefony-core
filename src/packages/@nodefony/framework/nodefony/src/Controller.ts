@@ -19,7 +19,10 @@ import type {
   IRequestUser,
   MaybePromise,
 } from "nodefony";
-import type { IController } from "../interfaces/index.js";
+import type {
+  IController,
+  IControllerNotifications,
+} from "../interfaces/index.js";
 import Route from "./Route";
 import Router from "../service/router";
 import {
@@ -452,6 +455,30 @@ class Controller extends Service implements IController {
    */
   get user(): IRequestUser | null {
     return RequestContext.getAuthenticatedUser();
+  }
+
+  /**
+   * Le service de notification de l'application (`@nodefony/notification`) :
+   * envoyer, composer depuis un gabarit traduit, ou les deux en une ligne.
+   * Résolu à la lecture, aucun coût tant qu'on ne s'en sert pas.
+   *
+   * @example
+   * ```ts
+   * await this.notifications.sendTemplate("mail", "welcome", { to: email }, {
+   *   locale: profile.locale,
+   *   data: { name },
+   * });
+   * ```
+   * @throws Error si le module `@nodefony/notification` n'est pas chargé.
+   */
+  get notifications(): IControllerNotifications {
+    const service = this.get<IControllerNotifications>("notification");
+    if (service === null) {
+      throw new Error(
+        "this.notifications : le module @nodefony/notification n'est pas chargé — l'ajouter par use(\"@nodefony/notification\") dans nodefony.config.ts",
+      );
+    }
+    return service;
   }
 
   get method(): HTTPMethod | undefined {

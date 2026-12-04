@@ -28,17 +28,19 @@
     "configSchema": "./dist/nodefony/config/configSchema.js"
   },
   "peerDependencies": {
-    "nodefony": "^10.0.3",
     "@nodefony/framework": "^10.0.3",
-    "zod": "^4.6.7",
-    "@nodefony/http": "^10.0.3"
+    "@nodefony/http": "^10.0.3",
+    "nodefony": "^10.0.3",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
-    "nodefony": "^10.0.3",
     "@nodefony/framework": "^10.0.3",
-    "@nodefony/http": "^10.0.3"
+    "@nodefony/http": "^10.0.3",
+    "nodefony": "^10.0.3"
   },
   "dependencies": {
+    "@css-inline/css-inline": "0.25.0",
+    "eta": "4.6.1",
     "nodemailer": "10.6.3",
     "tslib": "2.9.1"
   },

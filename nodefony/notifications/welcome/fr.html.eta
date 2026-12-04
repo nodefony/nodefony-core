@@ -1,0 +1,6 @@
+<% layout("@layout") %>
+<h1 style="margin: 0 0 16px; font-size: 22px; line-height: 1.3;">Bonjour <%= name %>,</h1>
+<p style="margin: 0 0 24px;">Votre compte est prêt.</p>
+<p style="margin: 0 0 24px;"><a class="nf-button" href="<%= link("/") %>">Ouvrir mon compte</a></p>
+<p class="nf-muted" style="margin: 0;">Si le bouton ne fonctionne pas, copiez cette adresse : <%= link("/") %><br>
+Si vous n'avez pas créé ce compte, ignorez ce message.</p>

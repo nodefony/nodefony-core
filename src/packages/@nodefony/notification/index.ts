@@ -8,6 +8,7 @@ import {
   notificationConfigJsonSchema,
 } from "./nodefony/config/defineModuleConfig";
 import NotificationService from "./nodefony/service/NotificationService";
+import type { INotificationService } from "./nodefony/interfaces/INotificationService";
 
 /**
  * @nodefony/notification — Joindre un utilisateur — envoi direct par canal ou notification routée, rangée en base avant l'envoi
@@ -26,6 +27,12 @@ declare module "nodefony" {
   interface NodefonyModuleConfig {
     "@nodefony/notification": INotificationConfigInput;
   }
+}
+
+// `this.notifications` d'un contrôleur rend ce service, typé : le framework
+// n'en dépend pas, c'est ce module qui se décrit à lui.
+declare module "@nodefony/framework" {
+  interface IControllerNotifications extends INotificationService {}
 }
 
 // Les controllers du module se déclarent ici — `nodefony create controller <nom>
@@ -83,4 +90,13 @@ export type { IMemoryDelivery } from "./nodefony/src/channels/MemoryChannel";
 export { MailChannel, MAIL_CHANNEL } from "./nodefony/src/channels/MailChannel";
 export type { IMailChannelOptions } from "./nodefony/src/channels/MailChannel";
 export { NotificationError } from "./nodefony/src/errors/NotificationError";
+export {
+  TemplateComposer,
+  createLinkBuilder,
+} from "./nodefony/src/templates/TemplateComposer";
+export type { ITemplateComposerOptions } from "./nodefony/src/templates/TemplateComposer";
+export {
+  DEFAULT_HTML_LAYOUT,
+  LAYOUT_PALETTE,
+} from "./nodefony/src/templates/defaultLayout";
 export type * from "./nodefony/interfaces";

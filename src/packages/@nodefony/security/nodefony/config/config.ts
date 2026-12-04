@@ -397,6 +397,25 @@ const headersSchema = z
       .enum(["same-origin", "same-site", "cross-origin"])
       .optional()
       .describe("Cross-Origin-Resource-Policy."),
+    corpByPath: z
+      .record(
+        z
+          .string()
+          .regex(
+            /^\/(?:[^/?#\s]+\/)*$/,
+            "un préfixe de chemin commence ET finit par « / » (`/mail/`) : `/mail` couvrirait aussi `/mailbox/`",
+          ),
+        z.enum(["same-origin", "same-site", "cross-origin"]),
+      )
+      .default({})
+      .describe(
+        "Cross-Origin-Resource-Policy PAR PRÉFIXE DE CHEMIN, à la place de `corp` " +
+          'pour ce qui est servi dessous : `{ "/mail/": "cross-origin" }` laisse un ' +
+          "webmail afficher les images d'un courriel quand le reste du site garde " +
+          "`same-origin`. Le préfixe le plus long l'emporte ; chemin comparé sous sa " +
+          "forme normalisée (WHATWG URL). N'ouvrir que des ressources PUBLIQUES : " +
+          "`cross-origin` les rend chargeables par toute origine.",
+      ),
     originAgentCluster: z
       .boolean()
       .optional()

@@ -1,0 +1,57 @@
+<% layout("@layout") %>
+NODEFONY <%= version %>
+
+Le framework Node.js fullstack
+Temps réel natif · développement agentic-ready · socle TypeScript isomorphe
+
+Une action de contrôleur. Deux transports. La même session, la même
+sécurité, le même code.
+
+<%= badges.join(" · ") %>
+
+
+Démarrer en une commande :
+
+    $ <%= installCommand %>
+
+
+FONCTIONNALITÉS
+Bâti sur les modules natifs de la plateforme
+
+<% for (const feature of features) { %>
+* <%= feature.title %>
+  <%= feature.text %>
+
+<% } %>
+
+AGENTIC READY
+Un framework qui se décrit aux agents IA
+
+Nodefony est conçu pour être développé avec un agent : l'outillage, la
+connaissance et l'introspection sont livrés avec le framework.
+
+<% for (const item of agentic) { %>
+* <%= item.title %>
+  <%= item.text %>
+
+<% } %>
+
+FRONTENDS DE DÉMO
+Quatre frameworks, un seul serveur
+
+<% for (const demo of demos) { %>
+* <%= demo.name %> : <%= demo.text %>
+<% } %>
+
+
+STUDIO — console d'administration
+Observabilité, routes, services, config effective et provenance, sessions,
+documentation des modules : l'état réel de l'application, en direct.
+
+
+<%= stack.join(" · ") %>
+nodefony.net — licence Apache 2.0, open source depuis 2017.
+
+--
+Vous recevez ce courriel de démonstration parce que vous développez avec
+Nodefony. Pour ne plus en recevoir, répondez simplement à ce message.

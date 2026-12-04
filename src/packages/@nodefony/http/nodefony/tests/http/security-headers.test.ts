@@ -127,6 +127,15 @@ describe("Portée — la politique suit le type de la réponse (ADR-0024 §C11)"
     expect(h["content-type"]).to.match(/^video\/webm/);
     expect(h["content-security-policy"]).to.equal(narrow(h));
   });
+
+  it("corpByPath : un statique sous le préfixe est incluable partout, son voisin non", async () => {
+    // Module test : `corp: "same-origin"`, `corpByPath: { "/test/shared/": "cross-origin" }`.
+    const shared = await head("/test/shared/pixel.svg");
+    expect(shared["content-type"]).to.match(/^image\/svg\+xml/);
+    expect(shared["cross-origin-resource-policy"]).to.equal("cross-origin");
+    const neighbour = await head("/test/oceans-clip.webm");
+    expect(neighbour["cross-origin-resource-policy"]).to.equal("same-origin");
+  });
 });
 
 describe("CSP per-route (@Csp) — directives additionnelles fusionnées", () => {

@@ -98,6 +98,8 @@ export interface IFirewallDefensesDescription {
     coop?: string | undefined;
     coep?: string | undefined;
     corp?: string | undefined;
+    /** CORP propre à un préfixe de chemin (`headers.corpByPath`) — vide par défaut. */
+    corpByPath: Readonly<Record<string, string>>;
     originAgentCluster?: boolean | undefined;
     permissionsPolicy?: string | undefined;
   };

@@ -1,0 +1,8 @@
+<% layout("@layout") %>
+Hello <%= name %>,
+
+Your account is ready. Open it here:
+<%= link("/") %>
+
+
+If you did not create this account, ignore this message.

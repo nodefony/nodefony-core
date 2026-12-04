@@ -71,6 +71,7 @@ export interface FirewallDefenses {
     coop?: string;
     coep?: string;
     corp?: string;
+    corpByPath?: Record<string, string>;
     originAgentCluster?: boolean;
     permissionsPolicy?: string;
   };

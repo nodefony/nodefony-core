@@ -91,6 +91,13 @@ const DECLARED: { file: string; kind: "logo" | "favicon"; why: string }[] = [
     why: "application de développement du dépôt (page d'accueil, vitrines)",
   },
   {
+    file: path.join("public", "mail", "showcase", "logo.png"),
+    kind: "logo",
+    why:
+      "courriel vitrine de @nodefony/notification : seul le préfixe /mail/ est " +
+      "servi en CORP cross-origin (corpByPath), une image hors de lui est bloquée par les webmails",
+  },
+  {
     file: path.join("public", "favicon.ico"),
     kind: "favicon",
     why: "application de développement du dépôt",

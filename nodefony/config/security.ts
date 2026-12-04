@@ -190,6 +190,13 @@ export const securityConfig = (ctx: ConfigContext<typeof env>) =>
           : {}),
       },
     },
+    // Images des courriels (`public/mail/`) : un webmail lu dans un navigateur
+    // les charge depuis SA page, une inclusion cross-origin que CORP
+    // `same-origin` bloque — le courriel arriverait sans images. Ne ranger
+    // sous `/mail/` que des ressources publiques.
+    headers: {
+      corpByPath: { "/mail/": "cross-origin" },
+    },
     // Hiérarchie de rôles (RBAC, niveau A de l'autorisation) — ROLE_X hérite
     // des rôles listés (résolu au boot en DFS ; cycle → throw). Additif :
     // un rôle gagne les droits des rôles couverts, jamais l'inverse.

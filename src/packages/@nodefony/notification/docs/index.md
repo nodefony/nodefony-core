@@ -94,11 +94,139 @@ messages rangés ne relit que les canaux inscrits.
 
 En développement, Mailpit (`docker compose --profile mail up -d mailpit`) reçoit tout :
 `NF_NOTIFICATION_MAIL_URL=smtp://127.0.0.1:1025`, boîte sur `http://localhost:8025`.
+`docker compose --profile mail up -d` démarre aussi SpamAssassin : chaque message reçu a son
+score anti-spam (onglet « Spam », API `/api/v1/message/<id>/sa-check`), avec les règles qu'il
+déclenche. Mailpit marche sans lui ; seul le score manque. Il n'applique que ses règles
+locales (structure MIME, HTML, contraste, mots du sujet) : la réputation de l'IP et des
+adresses se juge au serveur du destinataire, et ses contrôles réseau dépassaient le délai de
+Mailpit.
+
+### Essayer avec un vrai compte SMTP
+
+Mailpit accepte tout : seul un vrai fournisseur dit si le message est **accepté**. Le dépôt du
+framework a un banc pour ça, **local seulement** : il saute sans ses deux variables, que
+l'intégration continue n'a jamais, et aucune attente de décor ne le réclame (le compte est
+personnel). Elles se posent dans le `.env` du poste, jamais commité :
+
+```sh
+# Free : port 465 chiffré d'emblée (587 + STARTTLS sinon). Dans l'identifiant
+# ET le mot de passe, @ : / % s'écrivent %40 %3A %2F %25.
+NF_NOTIFICATION_REAL_SMTP_URL='smtps://login%40free.fr:mot-de-passe@smtp.free.fr:465'
+NF_NOTIFICATION_REAL_TO='destinataire@exemple.fr'
+```
+
+```bash
+cd src/packages/@nodefony/notification && npx vitest run tests/realSmtp.test.ts
+```
+
+Le banc compose deux gabarits — `welcome` de l'application, et `showcase`, la page d'accueil en
+lettre publicitaire, sans liens ni images (`tests/fixtures/notifications/`) — et les remet par
+le canal courriel, l'expéditeur étant le compte de l'URL : un fournisseur grand public refuse tout autre
+expéditeur. Vert = le serveur a répondu `250`. Pour comparer le rendu, envoyer le même gabarit à
+Mailpit et ouvrir les deux.
+
+## Composer depuis un gabarit traduit
+
+Un message s'écrit une fois par langue, en fichiers [Eta](https://eta.js.org), et part en une
+ligne — depuis un contrôleur, `this.notifications` est le service :
+
+```ts
+await this.notifications.sendTemplate(
+  "mail",
+  "welcome",
+  { to: user.email },
+  { locale: user.locale, data: { name: user.name } },
+);
+```
+
+`compose(gabarit, { locale, data })` rend seulement `{ subject, text, html }`, pour un canal qui
+les assemble autrement.
+
+### Où vivent les gabarits
+
+Dans le module qui envoie — l'application est un module :
+
+```
+nodefony/notifications/
+├── _layout.html.eta            ← facultatif : remplace la mise en page par défaut
+├── _layout.text.eta            ← facultatif : signature du texte, par exemple
+├── _layout.css                 ← facultatif : feuille de TOUS les courriels (vos couleurs)
+├── welcome/                    ← sendTemplate(…, "welcome", …)
+│   ├── style.css               ← facultatif : feuille de ce gabarit, toutes langues
+│   ├── en.subject.eta
+│   ├── en.text.eta
+│   ├── en.html.eta             ← facultatif ; exige en.text.eta
+│   └── fr.subject.eta …
+└── security/password-reset/    ← remplace « security:password-reset », langue par langue
+```
+
+- **`"nom"`** désigne un gabarit de l'application ; **`"module:nom"`** celui d'un module, que
+  l'application remplace **langue par langue** en posant `nodefony/notifications/<module>/<nom>/`.
+- **La langue** suit RFC 4647 (`lookup`) : `de-CH` prend `de` ; une liste de préférences est
+  essayée dans l'ordre ; une langue absente ou illisible retombe sur la langue de l'application
+  (`locale` de `nodefony.config.ts`). Rien ne convient → `NOTIFICATION_TEMPLATE_NOT_FOUND`.
+- **Dans le gabarit** : les valeurs de `data`, plus `locale`, `dir` (`ltr`/`rtl`) et
+  `link("/chemin")`. Ces noms sont réservés, comme `subject`, `body`, `css` et `width` (lus
+  par le layout).
+- **Le style s'écrit en CSS, avec des classes** — comme une page web. Au rendu, le composeur
+  recopie chaque règle dans l'attribut `style` des éléments qu'elle vise : c'est la seule forme
+  que lisent Gmail (compte non Google) et Outlook classique. Les `@media` restent dans
+  `<style>` : thème sombre et écran étroit, pour Apple Mail et Outlook récent. Ordre de la
+  cascade : le layout, puis `_layout.css` de l'application, puis `style.css` du gabarit.
+  - **Thème sombre** : `@media (prefers-color-scheme: dark) { .ma-boite { background-color: #111 !important; } }`
+    — `!important`, sinon le style recopié en ligne l'emporte.
+  - **Un raccourci ne remplace pas ses côtés** : le moteur fusionne propriété par propriété ;
+    pour annuler le `border-top` du layout, écrire `border-top: 0`, pas seulement `border: 0`.
+  - **`var(--x)`** est remplacé par sa valeur (Gmail et Outlook ne le lisent pas) ; pas dans un
+    `@media`, où une valeur s'écrit en clair.
+  - **Classes du layout** à surcharge sombre, prêtes à l'emploi : `nf-soft` (boîte), `nf-line`
+    (bordure), `nf-code`, `nf-accent` (bandeau), `nf-muted`, `nf-button`, `nf-col` (colonne
+    étirée sur téléphone).
+- **Largeur** : 600 px par défaut ; `<% layout("@layout", { width: 960 }) %>` pour une lettre
+  d'information. Les colonnes côte à côte s'écrivent en `inline-block` à `max-width` (elles se
+  replient seules), doublées d'une table dans `<!--[if mso]>` pour Outlook classique — gabarit
+  d'exemple : `tests/fixtures/notifications/showcase/`.
+- **Images** : hébergées, par adresse absolue — `<img src="<%= link("/logo.png") %>" alt="…"
+width="…" height="…">`, fichier dans `public/` de l'application. En PNG ou JPEG : Gmail et
+  Outlook n'affichent pas le SVG. Jamais d'image en `data:` (refusée par Gmail), jamais de texte
+  porté par une image seule (un filtre antispam le lit comme de l'obscurcissement).
+- **Échappement** : `<%= x %>` échappe dans le HTML, jamais dans le sujet ni le texte ;
+  `<%~ x %>` n'échappe nulle part.
+- **Production** : les gabarits compilés sont gardés ; ailleurs ils sont relus à chaque envoi.
+
+### Liens : l'adresse configurée, jamais l'hôte de la requête
+
+`link("/reset?t=…")` construit l'URL absolue depuis `notification.publicUrl`
+(`NF_NOTIFICATION_PUBLIC_URL`). L'en-tête `Host` d'une requête est choisi par le client : un lien
+de réinitialisation bâti dessus partirait vers le serveur de l'attaquant. Sans `publicUrl`, un
+gabarit qui appelle `link` est refusé (`NOTIFICATION_PUBLIC_URL_MISSING`) ; un chemin qui sortirait
+de l'origine (`//autre.hôte`, `https://…`, `\`) aussi (`NOTIFICATION_LINK_INVALID`).
+
+### La mise en page par défaut, et les normes qu'elle tient
+
+Un gabarit HTML l'appelle par `<% layout("@layout") %>` et n'écrit que son contenu ; le texte
+peut faire de même avec `_layout.text.eta`.
+
+| Exigence                                                           | Source                                                         |
+| ------------------------------------------------------------------ | -------------------------------------------------------------- |
+| Texte toujours présent, avant le HTML (`multipart/alternative`)    | RFC 2046 §5.1.4 ; SpamAssassin `MIME_HTML_ONLY`                |
+| CRLF seul, lignes de 78 caractères au plus, sujet en mot MIME      | RFC 5322 §2.1.1, §2.3 ; RFC 2047 (nodemailer)                  |
+| Document HTML valide, `lang` et `dir` de la langue retenue         | WHATWG HTML — 0 erreur au Nu checker du W3C                    |
+| `<title>` égal au sujet                                            | SpamAssassin `HTML_TITLE_SUBJ_DIFF`                            |
+| Styles recopiés en ligne, sombre par `prefers-color-scheme`        | CSS Color Adjustment 1 ; Media Queries 5                       |
+| Contraste ≥ 4,5:1 dans les deux thèmes, liens soulignés            | WCAG 2.2 §1.4.3, §1.4.1 — testé (`templateLayout.test.ts`)     |
+| Colonne de 600 px (ou `width`), table fantôme pour Outlook         | relevé caniemail (`html-check` de Mailpit)                     |
+| Images hébergées (PNG, `alt`, taille), aucun script ni texte caché | ce qu'un filtre antispam lit comme de l'obscurcissement        |
+| Score SpamAssassin négatif ou nul                                  | `sa-check` de Mailpit (profil `mail`) — gabarit d'exemple : −1 |
+
+Couleurs : celles des courriels Keycloak du thème `nodefony` — même identité, que le message parte
+de Keycloak ou de l'application.
 
 ## Configuration
 
 ```ts
 use("@nodefony/notification", {
+  publicUrl: "https://app.example.org", // base des liens des gabarits (NF_NOTIFICATION_PUBLIC_URL)
   store: "auto", // auto · memory · drizzle · mongoose   (NF_NOTIFICATION_STORE)
   maxQueue: 1000, // messages en attente en mémoire, réessais compris
   maxConcurrent: 4, // envois simultanés, tous canaux confondus
@@ -180,13 +308,17 @@ verdict qu'on lui dicte — de quoi éprouver réessais et échecs sans réseau.
 
 `NotificationError` porte un `code` machine :
 
-| Code                                           | Cause                                                |
-| ---------------------------------------------- | ---------------------------------------------------- |
-| `NOTIFICATION_UNKNOWN_CHANNEL`                 | canal non inscrit — rien n'est déposé                |
-| `NOTIFICATION_CHANNEL_TAKEN`                   | deux canaux sous le même nom                         |
-| `NOTIFICATION_INVALID_DELAY`                   | `delayMs` négatif ou non fini                        |
-| `NOTIFICATION_TRANSACTION_WITHOUT_COMMIT_HOOK` | transaction sans `afterCommit`                       |
-| `NOTIFICATION_NOT_STARTED`                     | envoi avant le démarrage du Kernel, ou après l'arrêt |
-| `NOTIFICATION_STORE_UNAVAILABLE`               | rangement nommé introuvable, en production           |
-| `NOTIFICATION_MAIL_INVALID`                    | courriel malformé (champ nommé) — rien n'est déposé  |
-| `NOTIFICATION_MAIL_HEADER_INJECTION`           | fin de ligne dans un en-tête — rien n'est déposé     |
+| Code                                           | Cause                                                                                    |
+| ---------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| `NOTIFICATION_UNKNOWN_CHANNEL`                 | canal non inscrit — rien n'est déposé                                                    |
+| `NOTIFICATION_CHANNEL_TAKEN`                   | deux canaux sous le même nom                                                             |
+| `NOTIFICATION_INVALID_DELAY`                   | `delayMs` négatif ou non fini                                                            |
+| `NOTIFICATION_TRANSACTION_WITHOUT_COMMIT_HOOK` | transaction sans `afterCommit`                                                           |
+| `NOTIFICATION_NOT_STARTED`                     | envoi avant le démarrage du Kernel, ou après l'arrêt                                     |
+| `NOTIFICATION_STORE_UNAVAILABLE`               | rangement nommé introuvable, en production                                               |
+| `NOTIFICATION_MAIL_INVALID`                    | courriel malformé (champ nommé) — rien n'est déposé                                      |
+| `NOTIFICATION_MAIL_HEADER_INJECTION`           | fin de ligne dans un en-tête — rien n'est déposé                                         |
+| `NOTIFICATION_TEMPLATE_NOT_FOUND`              | gabarit, module ou langue introuvable                                                    |
+| `NOTIFICATION_TEMPLATE_INVALID`                | fichier mal nommé, HTML sans texte, sujet sur plusieurs lignes, clé réservée dans `data` |
+| `NOTIFICATION_PUBLIC_URL_MISSING`              | `link()` appelé sans `publicUrl` configurée                                              |
+| `NOTIFICATION_LINK_INVALID`                    | chemin qui sortirait de l'origine configurée                                             |
