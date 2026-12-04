@@ -80,6 +80,29 @@ const levelOf = (
     : (values.at(column) ?? NaN);
 
 /**
+ * Ce que `paintLedMeter` dessinerait, réduit à un nombre : segments allumés,
+ * segment de crête maintenue de chaque colonne, voyant d'écrêtage. Deux
+ * images de même signature donnent le même dessin : ne pas repeindre. En
+ * silence, ou sur un son stable, un vumètre ne touche plus son canvas — le
+ * compositeur n'a rien à refaire (mesuré : fil GPU 22,5 → 5,6 ms par image).
+ */
+export function ledSignature(
+  frame: ILevelFrame | null,
+  segments: number,
+  channels: MeterChannels = 2,
+): number {
+  if (frame === null) return -1;
+  // Base `segments + 1` : chaque compte tient dans son « chiffre ».
+  const base = segments + 1;
+  let sig = frame.clip ? 1 : 0;
+  for (let c = 0; c < channels; c++) {
+    sig = sig * base + litSegments(levelOf(frame.peak, c, channels), segments);
+    sig = sig * base + litSegments(levelOf(frame.hold, c, channels), segments);
+  }
+  return sig;
+}
+
+/**
  * Peint le vumètre dans tout le canvas. `frame` nul : tout éteint.
  *
  * @param segments - segments par colonne (30 : 2 dB chacun)

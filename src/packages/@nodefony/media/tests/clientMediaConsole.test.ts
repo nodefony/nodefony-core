@@ -47,6 +47,7 @@ import {
   ledThreshold,
   ledZone,
   litSegments,
+  ledSignature,
   paintLedMeter,
 } from "../src/web/ui/LedMeter";
 import type { LedCanvas } from "../src/web/ui/LedMeter";
@@ -1060,6 +1061,29 @@ describe("vumètre à LED — échelle", () => {
     expect(new Set(g.rects.map((r) => r.x))).toEqual(new Set([0]));
     expect(g.rects[0]?.w).toBe(10);
     expect(lit(g, 0)).toBe(20);
+  });
+
+  it("signature : même dessin, même nombre ; un segment ou l'écrêtage la change", () => {
+    const a = frame();
+    expect(ledSignature(a, 30, 2)).toBe(ledSignature(frame(), 30, 2));
+    // −21,5 et −20,5 dBFS : même segment (2 dB chacun, bord à −20).
+    const at = (db: number) => ({ ...frame(), peak: Float32Array.of(db, -40) });
+    expect(ledSignature(at(-21.5), 30, 2)).toBe(ledSignature(at(-20.5), 30, 2));
+    const louder = { ...frame(), peak: Float32Array.of(-14, -40) };
+    expect(ledSignature(louder, 30, 2)).not.toBe(ledSignature(a, 30, 2));
+    const right = { ...frame(), hold: Float32Array.of(-20, -30) };
+    expect(ledSignature(right, 30, 2)).not.toBe(ledSignature(a, 30, 2));
+    expect(ledSignature({ ...frame(), clip: true }, 30, 2)).not.toBe(
+      ledSignature(a, 30, 2),
+    );
+    // Mono : D plus fort que G ne change rien tant que la plus forte est la même.
+    const swapped = {
+      ...frame(),
+      peak: Float32Array.of(-40, -20),
+      hold: Float32Array.of(-40, -20),
+    };
+    expect(ledSignature(swapped, 30, 1)).toBe(ledSignature(a, 30, 1));
+    expect(ledSignature(null, 30, 2)).not.toBe(ledSignature(a, 30, 2));
   });
 
   it("silence et hors échelle", () => {
