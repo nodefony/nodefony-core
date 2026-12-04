@@ -1,0 +1,130 @@
+/**
+ * Couleurs du gabarit de mise en page par défaut, thème clair et thème sombre.
+ * SEULE source : la feuille du gabarit en est tirée, et le banc de contraste
+ * (`tests/templateLayout.test.ts`) les vérifie contre WCAG 2.2 §1.4.3 (4,5:1
+ * pour le texte) — un filtre antispam pénalise aussi un texte trop proche de
+ * son fond (SpamAssassin `HTML_FONT_LOW_CONTRAST`).
+ *
+ * Le thème CLAIR est celui des styles en ligne : c'est le seul que voient les
+ * clients qui ignorent `prefers-color-scheme` (Gmail, Yahoo, Outlook classique),
+ * et c'est sur lui que Gmail applique sa propre inversion en mode sombre.
+ *
+ * Mêmes couleurs que l'enveloppe des courriels Keycloak du thème `nodefony`
+ * (`@nodefony/security`, `keycloak/themes/nodefony/email/html/template.ftl`) :
+ * un utilisateur reçoit la même identité, que le message parte de Keycloak ou
+ * de l'application.
+ */
+export const LAYOUT_PALETTE = {
+  light: {
+    page: "#f1f3f5",
+    card: "#ffffff",
+    text: "#343a40",
+    muted: "#5c636a",
+    link: "#0067ba",
+    border: "#dee2e6",
+    accent: "#0067ba",
+    buttonText: "#ffffff",
+    button: "#0067ba",
+  },
+  dark: {
+    page: "#1a1b1e",
+    card: "#242424",
+    text: "#c9c9c9",
+    muted: "#8f8f8f",
+    link: "#74b3e3",
+    border: "#424242",
+    accent: "#4792cd",
+    buttonText: "#1a1b1e",
+    button: "#74b3e3",
+  },
+} as const;
+
+/** Couples texte / fond que le gabarit affiche — ceux que le banc mesure. */
+export const LAYOUT_CONTRAST_PAIRS = [
+  ["text", "card"],
+  ["muted", "card"],
+  ["link", "card"],
+  ["text", "page"],
+  ["muted", "page"],
+  ["buttonText", "button"],
+] as const;
+
+const L = LAYOUT_PALETTE.light;
+const D = LAYOUT_PALETTE.dark;
+const FONT =
+  "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif";
+
+/**
+ * Gabarit de mise en page HTML par défaut d'un courriel, au format Eta. Un
+ * gabarit l'appelle par `<% layout("@layout") %>` et n'écrit que son contenu ;
+ * l'application le remplace en posant `nodefony/notifications/_layout.html.eta`.
+ *
+ * Ce qu'il tient, et pourquoi :
+ * - document HTML complet et VALIDE (WHATWG) : `<!DOCTYPE html>`, `lang` et
+ *   `dir` de la langue retenue, `<meta charset="utf-8">`, `<title>` égal au
+ *   sujet (SpamAssassin `HTML_TITLE_SUBJ_DIFF`) ;
+ * - thèmes : `<meta name="color-scheme" content="light dark">` et la
+ *   propriété sur la racine (CSS Color Adjustment 1 §2), surcouche sombre par
+ *   `@media (prefers-color-scheme: dark)` (Media Queries 5 §12.5) ;
+ * - styles essentiels EN LIGNE (Gmail ignore `<style>` pour un compte non
+ *   Google), `<style>` dans `<head>` seulement (Gmail le refuse dans `<body>`) ;
+ * - colonne de 600 px au plus ; Outlook classique, qui ignore `max-width`, la
+ *   reçoit d'une table placée dans un commentaire conditionnel — un commentaire
+ *   pour tout autre lecteur, donc HTML valide ;
+ * - aucune image, aucun script, aucun texte caché : rien de ce qu'un filtre
+ *   antispam lit comme de l'obscurcissement ;
+ * - liens soulignés (WCAG 2.2 §1.4.1 : pas la couleur seule), texte à 16 px et
+ *   interligne 1,5 (§1.4.12).
+ */
+export const DEFAULT_HTML_LAYOUT = `<!DOCTYPE html>
+<html lang="<%= locale %>" dir="<%= dir %>">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title><%= subject %></title>
+<style>
+:root { color-scheme: light dark; }
+body { margin: 0; padding: 0; }
+a { color: ${L.link}; text-decoration: underline; }
+.nf-button { display: inline-block; padding: 12px 24px;
+  border-radius: 6px; background-color: ${L.button};
+  color: ${L.buttonText}; font-weight: 600; text-decoration: none; }
+.nf-muted { color: ${L.muted}; font-size: 14px; }
+@media (prefers-color-scheme: dark) {
+  body, .nf-page { background-color: ${D.page} !important;
+    color: ${D.text} !important; }
+  .nf-card { background-color: ${D.card} !important;
+    border-color: ${D.border} !important; color: ${D.text} !important;
+    border-top-color: ${D.accent} !important; }
+  a { color: ${D.link} !important; }
+  .nf-button { background-color: ${D.button} !important;
+    color: ${D.buttonText} !important; }
+  .nf-muted { color: ${D.muted} !important; }
+}
+</style>
+</head>
+<body class="nf-page" style="margin: 0; padding: 0;
+  background-color: ${L.page}; color: ${L.text};">
+<div role="article" aria-roledescription="email" aria-label="<%= subject %>"
+  lang="<%= locale %>" dir="<%= dir %>" class="nf-page"
+  style="background-color: ${L.page}; color: ${L.text};
+  font-family: ${FONT}; font-size: 16px; line-height: 1.5;
+  padding: 24px 12px;">
+<!--[if mso]>
+<table role="presentation" width="600" align="center" cellpadding="0"
+  cellspacing="0" border="0"><tr><td>
+<![endif]-->
+<div class="nf-card" style="max-width: 600px; margin: 0 auto;
+  padding: 32px 24px; background-color: ${L.card}; color: ${L.text};
+  border: 1px solid ${L.border}; border-top: 3px solid ${L.accent};
+  border-radius: 8px;">
+<%~ body %>
+</div>
+<!--[if mso]>
+</td></tr></table>
+<![endif]-->
+</div>
+</body>
+</html>
+`;

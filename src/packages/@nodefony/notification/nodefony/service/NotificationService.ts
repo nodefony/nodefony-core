@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
+import path from "node:path";
 import {
   AUTO_STORE,
+  DEFAULT_LOCALE,
   EMPTY_INFRA,
   Module,
   Service,
@@ -28,6 +30,16 @@ import { defineNotificationConfig } from "../config/defineModuleConfig";
 import { Notifier, type INotifierStatus } from "../src/Notifier";
 import { NotificationError } from "../src/errors/NotificationError";
 import { openMailChannel, type MailChannel } from "../src/channels/MailChannel";
+import { TemplateComposer } from "../src/templates/TemplateComposer";
+import type {
+  IComposedMessage,
+  IComposeOptions,
+  ISendTemplateOptions,
+  TemplateMessage,
+} from "../interfaces/IComposedMessage";
+
+/** Dossier des gabarits d'un module, application comprise — comme `nodefony/views`. */
+const TEMPLATES_DIR = path.join("nodefony", "notifications");
 
 /** Minuteur réel, sans retenir l'arrêt du processus. */
 function schedule(fn: () => void, ms: number): () => void {
@@ -57,6 +69,7 @@ class NotificationService extends Service implements INotificationService {
   private readonly cfg: INotificationConfig;
   readonly #notifier: Notifier;
   readonly #mail: MailChannel | null;
+  #composer: TemplateComposer | null = null;
 
   constructor(module: Module) {
     // La config que le module a VALIDÉE à `onKernelRegister`, relue par le même
@@ -133,6 +146,58 @@ class NotificationService extends Service implements INotificationService {
     options?: ISendOptions,
   ): Promise<RoutedMessageIds> {
     return this.#notifier.notify(notification, options);
+  }
+
+  /** {@inheritDoc INotificationService.sendTemplate} */
+  async sendTemplate<K extends NotificationChannelName>(
+    channel: K,
+    template: string,
+    message: TemplateMessage<K>,
+    options: ISendTemplateOptions = {},
+  ): Promise<string> {
+    const composed = await this.compose(template, options);
+    // Le canal revalide le message fusionné au dépôt (`validate`) : un sujet
+    // absent du gabarit d'un courriel est refusé là, nommé.
+    return this.#notifier.send(channel, { ...message, ...composed }, options);
+  }
+
+  /** {@inheritDoc INotificationService.compose} */
+  compose(
+    template: string,
+    options?: IComposeOptions,
+  ): Promise<IComposedMessage> {
+    // Paresseux : une application qui n'écrit jamais de gabarit ne paie ni
+    // moteur ni lecture de dossier. Créé APRÈS le chargement de l'application,
+    // dont il lit le dossier et la langue.
+    this.#composer ??= this.#createComposer();
+    return this.#composer.compose(template, options);
+  }
+
+  #createComposer(): TemplateComposer {
+    const kernel = this.kernel;
+    const found = Object.values(kernel?.getModules() ?? {}).find(
+      (module) => module.isApp,
+    );
+    const app = found instanceof Module ? found : null;
+    // Clé `locale` de la config d'application, ramenée à une étiquette BCP 47
+    // canonique au boot (`normalizeAppLocale`).
+    const options: unknown = app?.options;
+    const locale: unknown =
+      typeof options === "object" && options !== null && "locale" in options
+        ? options.locale
+        : undefined;
+    return new TemplateComposer({
+      defaultLocale: typeof locale === "string" ? locale : DEFAULT_LOCALE,
+      publicUrl: this.cfg.publicUrl,
+      cache: kernel?.environment === "production",
+      appDir: app === null ? null : path.join(app.path, TEMPLATES_DIR),
+      moduleDir: (name) => {
+        const module = kernel?.getModule(name);
+        return module === undefined
+          ? null
+          : path.join(module.path, TEMPLATES_DIR);
+      },
+    });
   }
 
   /** {@inheritDoc INotificationService.status} */

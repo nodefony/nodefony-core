@@ -1,4 +1,10 @@
 import type {
+  IComposedMessage,
+  IComposeOptions,
+  ISendTemplateOptions,
+  TemplateMessage,
+} from "./IComposedMessage";
+import type {
   INotificationChannel,
   INotificationChannelRegistry,
   ISendOptions,
@@ -49,6 +55,46 @@ export interface INotificationService {
     notification: RoutedNotification,
     options?: ISendOptions,
   ): Promise<RoutedMessageIds>;
+
+  /**
+   * Compose un message depuis un gabarit, dans la langue du DESTINATAIRE
+   * (ADR-0031 N11). `"welcome"` est un gabarit de l'application
+   * (`nodefony/notifications/welcome/`) ; `"security:password-reset"` un
+   * gabarit du module `security`, que l'application remplace langue par langue
+   * en posant `nodefony/notifications/security/password-reset/<langue>.*.eta`.
+   *
+   * @returns sujet, texte et HTML rendus — à répandre dans le message du canal.
+   * @throws NotificationError `NOTIFICATION_TEMPLATE_NOT_FOUND` (aucune version
+   *   ni dans la langue demandée ni dans celle de l'application),
+   *   `NOTIFICATION_TEMPLATE_INVALID` (fichier mal nommé, HTML sans texte, sujet
+   *   sur plusieurs lignes, nom réservé dans `data`),
+   *   `NOTIFICATION_PUBLIC_URL_MISSING` / `NOTIFICATION_LINK_INVALID` (lien).
+   */
+  compose(
+    template: string,
+    options?: IComposeOptions,
+  ): Promise<IComposedMessage>;
+
+  /**
+   * Compose ET dépose, en une ligne : le gabarit fournit sujet, texte et HTML,
+   * l'appelant le reste du message (destinataires…). Mêmes règles que
+   * {@link INotificationService.compose} puis {@link INotificationService.send}.
+   *
+   * @example
+   * ```ts
+   * await notifications.sendTemplate("mail", "welcome", { to: user.email }, {
+   *   locale: profile.locale,
+   *   data: { name: user.name },
+   * });
+   * ```
+   * @returns l'identifiant stable du message déposé.
+   */
+  sendTemplate<K extends NotificationChannelName>(
+    channel: K,
+    template: string,
+    message: TemplateMessage<K>,
+    options?: ISendTemplateOptions,
+  ): Promise<string>;
 
   /** Instantané : mode (base ou mémoire), canaux, compteurs. */
   status(): {

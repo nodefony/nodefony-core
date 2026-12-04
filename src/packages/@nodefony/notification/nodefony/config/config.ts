@@ -76,6 +76,34 @@ export const notificationConfigSchema = z
     /** Le canal courriel — inscrit seulement si `mail.url` est posé. */
     mail: mailSchema.default(() => mailSchema.parse({})),
 
+    /**
+     * Adresse publique de l'application, base de tout lien d'un message
+     * (`link("/chemin")` dans un gabarit) — jamais l'en-tête `Host` de la requête
+     * qui déclenche l'envoi, qu'un client forge à volonté (ADR-0031 N11,
+     * S-notif-18). `https://app.example.org` ou `https://example.org/app` : ni
+     * requête, ni fragment, ni identifiants.
+     */
+    publicUrl: z
+      .url({ protocol: /^https?$/ })
+      .refine(
+        (value) => {
+          const url = new URL(value);
+          return (
+            url.search === "" &&
+            url.hash === "" &&
+            url.username === "" &&
+            url.password === ""
+          );
+        },
+        { message: "ni requête, ni fragment, ni identifiants" },
+      )
+      .nullable()
+      .default(null)
+      .describe(
+        "Adresse publique de l'application, base des liens des messages (https://app.example.org) ; absente = un gabarit qui construit un lien est refusé",
+      )
+      .meta({ env: "NF_NOTIFICATION_PUBLIC_URL" }),
+
     /** Interrupteur du module — l'app peut le charger sans l'activer. */
     enabled: z
       .boolean()
