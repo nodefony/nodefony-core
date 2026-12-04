@@ -1003,11 +1003,55 @@ function launcher() {
 
 describe("plein écran — un lancement, son onglet (#538, lot 2a)", () => {
   const ALT_1 = "\x1b1";
-  const settle = async (): Promise<void> => {
-    await nextFrame();
-  };
+  /**
+   * Attente au-delà du délai d'Échap : un Échap seul n'est rendu qu'après un
+   * court silence. Elle RYTHME une saisie, elle ne conclut jamais un test.
+   */
+  const pastEscape = (): Promise<void> =>
+    new Promise((resolve) => setTimeout(resolve, 120));
   const tabs = (lines: readonly string[]): string =>
     lines.find((l) => l.includes("1 serveur")) ?? "";
+  /** Sous charge, un rendu se fait attendre bien plus que 40 ms (#1083). */
+  const WAIT = { timeout: 5000, interval: 20 };
+
+  /**
+   * Le lancement n° `index + 1`, attendu comme un FAIT : `runs[0]?.done(2)`
+   * sur un lancement pas encore enregistré ne faisait RIEN, sans le dire, et
+   * l'échec tombait plus loin sur un onglet resté « en cours » (#1083).
+   */
+  const launched = async (
+    runs: ReturnType<typeof launcher>["runs"],
+    index = 0,
+  ): Promise<ReturnType<typeof launcher>["runs"][number]> => {
+    await vi.waitFor(() => {
+      if (runs.length <= index)
+        throw new Error(
+          `lancement n° ${index + 1} absent : ${runs.length} enregistré(s)`,
+        );
+    }, WAIT);
+    const run = runs[index];
+    if (run === undefined)
+      throw new Error(`lancement n° ${index + 1} introuvable`);
+    return run;
+  };
+
+  /**
+   * L'écran, relu jusqu'à ce que `check` y passe : le rendu est un fait
+   * observable, pas un délai deviné. Une ABSENCE ne s'y attend jamais seule —
+   * elle passerait avant que l'écran ait changé ; elle accompagne un témoin.
+   */
+  const rendered = async (
+    written: readonly string[],
+    check: (lines: string[]) => void,
+    cols = COLS,
+  ): Promise<string[]> => {
+    let lines: string[] = [];
+    await vi.waitFor(async () => {
+      lines = await screen(written, cols);
+      check(lines);
+    }, WAIT);
+    return lines;
+  };
 
   it("addView sans canal : la poignée écrit dans le canal au nom de l'onglet", async () => {
     const { written, input, terminal } = prompted();
@@ -1015,12 +1059,16 @@ describe("plein écran — un lancement, son onglet (#538, lot 2a)", () => {
     expect(handle.channel).to.equal("agent:1");
     handle.write("bonjour\n");
     input.type(ALT_2);
-    await settle();
-    expect((await screen(written)).some((l) => l === "bonjour")).to.equal(true);
+    await rendered(written, (l) => expect(l).to.contain("bonjour"));
     handle.close();
     handle.write("après\n");
-    await settle();
-    expect((await screen(written)).some((l) => l === "après")).to.equal(false);
+    // Témoin : l'onglet fermé a quitté l'écran (seul, serveur n'a plus de
+    // barre d'onglets) — il y était, son départ est un changement observable.
+    const after = await rendered(written, (l) =>
+      expect(l.some((x) => x.includes("agent"))).to.equal(false),
+    );
+    expect(terminal.activeView).to.equal("server");
+    expect(after).to.not.contain("après");
     terminal.close();
   });
 
@@ -1031,23 +1079,21 @@ describe("plein écran — un lancement, son onglet (#538, lot 2a)", () => {
     ]);
     terminal.ingest("server", "out", "prêt\n");
     input.type("/fake build" + ENTER);
-    await settle();
+    const run = await launched(runs);
     expect(runs).to.have.length(1);
-    runs[0]?.io.write("compilé\n");
-    await settle();
-    let lines = await screen(written);
-    expect(lines.some((l) => l === "❯ /fake build")).to.equal(true);
-    expect(lines.some((l) => l === "compilé")).to.equal(true);
-    expect(lines.some((l) => l === "prêt")).to.equal(false);
-    expect(tabs(lines)).to.contain("build");
-    runs[0]?.done(0);
-    await settle();
-    expect(tabs(await screen(written))).to.match(/✓ \d+ build/);
+    run.io.write("compilé\n");
+    let lines = await rendered(written, (l) => {
+      expect(l).to.contain("❯ /fake build");
+      expect(l).to.contain("compilé");
+      expect(tabs(l)).to.contain("build");
+    });
+    expect(lines).to.not.contain("prêt");
+    run.done(0);
+    await rendered(written, (l) => expect(tabs(l)).to.match(/✓ \d+ build/));
     input.type(ALT_1);
-    await settle();
-    lines = await screen(written);
-    expect(lines.some((l) => l === "compilé")).to.equal(false);
-    expect(lines.some((l) => l === "❯ /fake build")).to.equal(false);
+    lines = await rendered(written, (l) => expect(l).to.contain("prêt"));
+    expect(lines).to.not.contain("compilé");
+    expect(lines).to.not.contain("❯ /fake build");
     terminal.close();
   });
 
@@ -1057,10 +1103,8 @@ describe("plein écran — un lancement, son onglet (#538, lot 2a)", () => {
       action,
     ]);
     input.type("/fake build" + ENTER);
-    await settle();
-    runs[0]?.done(2);
-    await settle();
-    expect(tabs(await screen(written))).to.match(/✗ \d+ build/);
+    (await launched(runs)).done(2);
+    await rendered(written, (l) => expect(tabs(l)).to.match(/✗ \d+ build/));
     terminal.close();
   });
 
@@ -1080,24 +1124,23 @@ describe("plein écran — un lancement, son onglet (#538, lot 2a)", () => {
       "ready",
     );
     input.type("/fake build" + ENTER);
-    await settle();
+    await launched(runs);
     input.type("/fake build" + ENTER);
-    await settle();
-    expect(runs).to.have.length(1);
-    const refused = await screen(written);
-    expect(refused.join("\n")).to.contain("une commande tourne encore");
     // La saisie refusée reste dans le tampon : l'écho du lancement, et elle.
-    expect(refused.filter((l) => l === "❯ /fake build")).to.have.length(2);
+    await rendered(written, (l) => {
+      expect(l.join("\n")).to.contain("une commande tourne encore");
+      expect(l.filter((x) => x === "❯ /fake build")).to.have.length(2);
+    });
+    expect(runs).to.have.length(1);
     input.type("\x15");
     input.type(ALT_1);
-    await settle();
+    expect(terminal.activeView).to.equal("server");
     input.type("/status" + ENTER);
-    await settle();
-    expect(verbs.status).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() => expect(verbs.status).toHaveBeenCalledTimes(1), WAIT);
     input.type("/fake test" + ENTER);
-    await settle();
+    await launched(runs, 1);
+    await rendered(written, (l) => expect(tabs(l)).to.contain("test"));
     expect(runs).to.have.length(2);
-    expect(tabs(await screen(written))).to.contain("test");
     terminal.close();
   });
 
@@ -1107,37 +1150,36 @@ describe("plein écran — un lancement, son onglet (#538, lot 2a)", () => {
       action,
     ]);
     input.type("/fake un" + ENTER);
-    await settle();
+    const first = await launched(runs);
     input.type(ALT_1);
-    await settle();
+    expect(terminal.activeView).to.equal("server");
     input.type("/fake deux" + ENTER);
-    await settle();
+    const second = await launched(runs, 1);
     input.type(CTRL_C);
-    await settle();
-    expect(runs[1]?.signal.aborted).to.equal(true);
-    expect(runs[0]?.signal.aborted).to.equal(false);
-    expect(tabs(await screen(written))).to.match(/✗ \d+ deux/);
+    await rendered(written, (l) => expect(tabs(l)).to.match(/✗ \d+ deux/));
+    expect(second.signal.aborted).to.equal(true);
+    expect(first.signal.aborted).to.equal(false);
     terminal.close();
   });
 
   it("↑ dans l'onglet d'une commande rappelle les saisies de l'invite — la sienne comprise", async () => {
     const { action, runs } = launcher();
-    const { written, input, terminal } = prompted(false, COLS, ROWS, false, [
-      action,
-    ]);
+    const { written, input, terminal, verbs } = prompted(
+      false,
+      COLS,
+      ROWS,
+      false,
+      [action],
+    );
     input.type("/clear" + ENTER);
-    await settle();
+    await vi.waitFor(() => expect(verbs.clear).toHaveBeenCalledTimes(1), WAIT);
     input.type("/fake build" + ENTER);
-    await settle();
-    runs[0]?.done(0);
-    await settle();
-    expect(tabs(await screen(written))).to.match(/✓ \d+ build/);
+    (await launched(runs)).done(0);
+    await rendered(written, (l) => expect(tabs(l)).to.match(/✓ \d+ build/));
     input.type(UP);
-    await nextFrame();
-    expect((await screen(written)).at(-1)).to.equal("❯ /fake build");
+    await rendered(written, (l) => expect(l.at(-1)).to.equal("❯ /fake build"));
     input.type(UP);
-    await nextFrame();
-    expect((await screen(written)).at(-1)).to.equal("❯ /clear");
+    await rendered(written, (l) => expect(l.at(-1)).to.equal("❯ /clear"));
     terminal.close();
   });
 
@@ -1147,27 +1189,31 @@ describe("plein écran — un lancement, son onglet (#538, lot 2a)", () => {
       action,
     ]);
     input.type("/fake build" + ENTER);
-    await settle();
-    runs[0]?.io.write("passe un\n");
-    runs[0]?.done(1);
-    await settle();
+    const first = await launched(runs);
+    first.io.write("passe un\n");
+    first.done(1);
+    await rendered(written, (l) => expect(tabs(l)).to.match(/✗ \d+ build/));
     input.type("/fake build" + ENTER);
-    await settle();
-    expect(runs).to.have.length(2);
-    let lines = await screen(written);
-    expect(lines.filter((l) => l === "❯ /fake build")).to.have.length(2);
+    const second = await launched(runs, 1);
     // L'issue précédente est effacée tant que la relance tourne.
-    expect(tabs(lines)).to.not.contain("✗");
+    let lines = await rendered(written, (l) => {
+      expect(l.filter((x) => x === "❯ /fake build")).to.have.length(2);
+      expect(tabs(l)).to.contain("build");
+      expect(tabs(l)).to.not.contain("✗");
+    });
     expect(tabs(lines)).to.not.contain("build 2");
-    runs[1]?.done(0);
+    expect(runs).to.have.length(2);
+    second.done(0);
+    await rendered(written, (l) => expect(tabs(l)).to.match(/✓ \d+ build/));
     input.type(ALT_1);
-    await settle();
+    expect(terminal.activeView).to.equal("server");
     input.type("/fake build" + ENTER);
-    await settle();
+    await launched(runs, 2);
+    lines = await rendered(written, (l) =>
+      expect(l.filter((x) => x === "❯ /fake build")).to.have.length(3),
+    );
     expect(runs).to.have.length(3);
-    lines = await screen(written);
     expect(tabs(lines)).to.not.contain("build 2");
-    expect(lines.filter((l) => l === "❯ /fake build")).to.have.length(3);
     expect(lines).to.contain("passe un");
     terminal.close();
   });
@@ -1178,13 +1224,13 @@ describe("plein écran — un lancement, son onglet (#538, lot 2a)", () => {
       action,
     ]);
     input.type("/fake build" + ENTER);
-    await settle();
+    await launched(runs);
     input.type(ALT_1);
-    await settle();
+    expect(terminal.activeView).to.equal("server");
     input.type("/fake build" + ENTER);
-    await settle();
+    await launched(runs, 1);
+    await rendered(written, (l) => expect(tabs(l)).to.contain("build 2"));
     expect(runs).to.have.length(2);
-    expect(tabs(await screen(written))).to.contain("build 2");
     terminal.close();
   });
 
@@ -1194,17 +1240,17 @@ describe("plein écran — un lancement, son onglet (#538, lot 2a)", () => {
       action,
     ]);
     input.type("/fake build" + ENTER);
-    await settle();
-    runs[0]?.done(0);
-    await settle();
+    (await launched(runs)).done(0);
+    await rendered(written, (l) => expect(tabs(l)).to.match(/✓ \d+ build/));
     input.type("/fake test" + ENTER);
-    await settle();
-    const lines = await screen(written);
+    await launched(runs, 1);
+    const lines = await rendered(written, (l) => {
+      expect(tabs(l)).to.match(/\[\d+ test\]/);
+      expect(l).to.contain("❯ /fake test");
+    });
     expect(tabs(lines)).to.match(/✓ \d+ build/);
-    expect(tabs(lines)).to.match(/\[\d+ test\]/);
     // L'onglet affiché est le neuf : la saisie de « build » n'y est pas.
-    expect(lines.some((l) => l === "❯ /fake build")).to.equal(false);
-    expect(lines.some((l) => l === "❯ /fake test")).to.equal(true);
+    expect(lines).to.not.contain("❯ /fake build");
     terminal.close();
   });
 
@@ -1219,33 +1265,33 @@ describe("plein écran — un lancement, son onglet (#538, lot 2a)", () => {
       "ready",
     );
     input.type("/fake inspect" + ENTER);
-    await settle();
+    const run = await launched(runs);
     // Tant qu'elle tourne, Échap ne ferme rien.
     input.type("\x1b");
-    await settle();
-    await settle();
-    expect(tabs(await screen(written))).to.contain("inspect");
-    runs[0]?.done(1);
-    await settle();
-    expect((await screen(written)).join("\n")).to.contain(
-      "Échap ferme cet onglet",
+    await pastEscape();
+    expect(terminal.activeView).to.equal("run:1");
+    expect(
+      tabs(
+        await rendered(written, (l) => expect(tabs(l)).to.contain("1 serveur")),
+      ),
+    ).to.contain("inspect");
+    run.done(1);
+    await rendered(written, (l) =>
+      expect(l.join("\n")).to.contain("Échap ferme cet onglet"),
     );
     // Une saisie en cours n'est pas effacée : la barre dit le geste.
     input.type("x");
     input.type("\x1b");
-    await vi.waitFor(async () =>
-      expect((await screen(written)).join("\n")).to.contain(
-        "saisie en cours — Ctrl+C l'efface",
-      ),
+    const kept = await rendered(written, (l) =>
+      expect(l.join("\n")).to.contain("saisie en cours — Ctrl+C l'efface"),
     );
-    const kept = await screen(written);
     expect(tabs(kept)).to.contain("inspect");
-    expect(kept.some((l) => l === "❯ x")).to.equal(true);
+    expect(kept).to.contain("❯ x");
     input.type("\x15");
     input.type("\x1b");
-    await vi.waitFor(async () =>
-      expect(tabs(await screen(written))).to.not.contain("inspect"),
-    );
+    await rendered(written, (l) => {
+      expect(l.some((x) => x.includes("inspect"))).to.equal(false);
+    });
     terminal.close();
   });
 
@@ -1255,27 +1301,26 @@ describe("plein écran — un lancement, son onglet (#538, lot 2a)", () => {
       action,
     ]);
     input.type("/fake inspect" + ENTER);
-    await settle();
-    runs[0]?.done(0);
-    await settle();
+    (await launched(runs)).done(0);
+    await rendered(written, (l) => expect(tabs(l)).to.match(/✓ \d+ inspect/));
     // Depuis l'onglet fini, une AUTRE commande ouvre son propre onglet.
     input.type("/fake build" + ENTER);
-    await settle();
-    runs[1]?.done(0);
-    await settle();
+    (await launched(runs, 1)).done(0);
+    const lines = await rendered(written, (l) =>
+      expect(tabs(l)).to.match(/✓ \d+ build/),
+    );
     expect(terminal.activeView).to.not.equal("run:1");
-    const lines = await screen(written);
     const row = lines.findIndex((l) => l.includes("1 serveur"));
     expect(row, lines.join("\n")).to.be.greaterThan(-1);
     const column = (lines[row] ?? "").indexOf("inspect") + 1;
+    // Appui et relâche en deux paquets, comme un vrai terminal.
     input.type(`\x1b[<0;${column};${row + 1}M`);
-    await settle();
+    await pastEscape();
     input.type(`\x1b[<0;${column};${row + 1}m`);
     // Au-delà du délai d'Échap : un reste de séquence ne doit rien fermer.
-    await new Promise((r) => setTimeout(r, 120));
-    await settle();
+    await pastEscape();
     expect(terminal.activeView).to.equal("run:1");
-    expect(tabs(await screen(written))).to.contain("inspect");
+    await rendered(written, (l) => expect(tabs(l)).to.contain("inspect"));
     terminal.close();
   });
 
@@ -1285,15 +1330,14 @@ describe("plein écran — un lancement, son onglet (#538, lot 2a)", () => {
       action,
     ]);
     input.type("/fake a" + ENTER);
-    await settle();
-    runs[0]?.done(0);
-    await settle();
+    (await launched(runs)).done(0);
+    await rendered(written, (l) => expect(tabs(l)).to.match(/✓ \d+ a/));
     input.type("/fake b" + ENTER);
-    await settle();
-    runs[1]?.done(0);
-    await settle();
+    (await launched(runs, 1)).done(0);
+    const lines = await rendered(written, (l) =>
+      expect(tabs(l)).to.match(/✓ \d+ b/),
+    );
     expect(terminal.activeView).to.equal("run:2");
-    const lines = await screen(written);
     const row = lines.findIndex((l) => l.includes("1 serveur"));
     expect(row, lines.join("\n")).to.be.greaterThan(-1);
     const column = (lines[row] ?? "").indexOf(" a") + 2;
@@ -1302,11 +1346,14 @@ describe("plein écran — un lancement, son onglet (#538, lot 2a)", () => {
     input.type(
       `\x1b\x1b[<0;${column};${row + 1}M\x1b[<0;${column};${row + 1}m`,
     );
-    await new Promise((r) => setTimeout(r, 120));
-    await settle();
+    await pastEscape();
     expect(terminal.activeView).to.equal("run:1");
-    const after = tabs(await screen(written));
-    expect(after).to.not.contain(" b");
+    const after = tabs(
+      await rendered(written, (l) => {
+        expect(tabs(l)).to.contain(" a");
+        expect(tabs(l)).to.not.contain(" b");
+      }),
+    );
     expect(after).to.contain(" a");
     terminal.close();
   });
@@ -1324,21 +1371,36 @@ describe("plein écran — un lancement, son onglet (#538, lot 2a)", () => {
         "ready",
       );
       input.type("/fake lent" + ENTER);
-      await settle();
+      const run = await launched(runs);
       // Sous le délai d'apparition : l'onglet et la règle restent fixes.
-      let lines = await screen(written, 100);
+      let lines = await rendered(
+        written,
+        (l) => expect(tabs(l)).to.contain("lent"),
+        100,
+      );
       expect(tabs(lines)).to.not.match(/[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]/u);
       vi.setSystemTime(Date.now() + 1500);
-      await new Promise((resolve) => setTimeout(resolve, 200));
-      lines = await screen(written, 100);
-      expect(tabs(lines)).to.match(/[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] \d+ lent/u);
-      expect(lines.join("\n")).to.match(
-        /[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] commande en cours · Ctrl\+C l'interrompt · l'onglet reste ouvert après · 1,5 s/u,
+      await rendered(
+        written,
+        (l) => {
+          expect(tabs(l)).to.match(/[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] \d+ lent/u);
+          // La durée court depuis le lancement : au moins 1,5 s, jamais un
+          // chiffre exact qu'un runner lent dépasse.
+          const shown =
+            /[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] commande en cours · Ctrl\+C l'interrompt · l'onglet reste ouvert après · (\d+),(\d) s/u.exec(
+              l.join("\n"),
+            );
+          expect(shown, l.join("\n")).to.not.equal(null);
+          expect(Number(`${shown?.[1]}.${shown?.[2]}`)).to.be.at.least(1.5);
+        },
+        100,
       );
-      runs[0]?.done(0);
-      await settle();
-      lines = await screen(written, 100);
-      expect(tabs(lines)).to.match(/✓ \d+ lent/);
+      run.done(0);
+      lines = await rendered(
+        written,
+        (l) => expect(tabs(l)).to.match(/✓ \d+ lent/),
+        100,
+      );
       expect(lines.join("\n")).to.not.contain("commande en cours");
       terminal.close();
     } finally {
@@ -1357,23 +1419,37 @@ describe("plein écran — un lancement, son onglet (#538, lot 2a)", () => {
       "ready",
     );
     input.type("/fake inspect" + ENTER);
-    await settle();
-    expect((await screen(written, 100)).join("\n")).to.contain(
-      "commande en cours · Ctrl+C l'interrompt",
+    const run = await launched(runs);
+    await rendered(
+      written,
+      (l) =>
+        expect(l.join("\n")).to.contain(
+          "commande en cours · Ctrl+C l'interrompt",
+        ),
+      100,
     );
     // Fini HORS de vue : aucun message passager — c'est la ligne durable
-    // qui le dit au retour.
+    // qui le dit au retour. Témoin de la fin : le ✗ de l'onglet.
     input.type(ALT_1);
-    await settle();
-    expect((await screen(written, 100)).join("\n")).to.not.contain(
-      "ferme cet onglet",
+    expect(terminal.activeView).to.equal("server");
+    run.done(1);
+    const away = await rendered(
+      written,
+      (l) => expect(tabs(l)).to.match(/✗ \d+ inspect/),
+      100,
     );
-    runs[0]?.done(1);
-    await settle();
+    expect(away.join("\n")).to.not.contain("ferme cet onglet");
     input.type(ALT_2);
-    await settle();
-    const back = (await screen(written, 100)).join("\n");
-    expect(back).to.contain("échec · Échap ou /close ferme cet onglet");
+    const back = (
+      await rendered(
+        written,
+        (l) =>
+          expect(l.join("\n")).to.contain(
+            "échec · Échap ou /close ferme cet onglet",
+          ),
+        100,
+      )
+    ).join("\n");
     expect(back).to.not.contain("le prochain lancement ferme");
     terminal.close();
   });
@@ -1391,16 +1467,20 @@ describe("plein écran — un lancement, son onglet (#538, lot 2a)", () => {
     );
     for (const [i, name] of ["a", "b", "c", "d"].entries()) {
       input.type(`/fake ${name}` + ENTER);
-      await settle();
-      runs[i]?.done(0);
-      await settle();
+      (await launched(runs, i)).done(0);
+      await rendered(
+        written,
+        (l) => expect(tabs(l)).to.match(new RegExp(`✓ \\d+ ${name}\\b`)),
+        160,
+      );
     }
-    await vi.waitFor(
-      async () =>
-        expect((await screen(written, 160)).join("\n")).to.contain(
+    await rendered(
+      written,
+      (l) =>
+        expect(l.join("\n")).to.contain(
           "4 ouverts : le prochain lancement ferme le plus ancien fini",
         ),
-      { timeout: 5000 },
+      160,
     );
     terminal.close();
   });
@@ -1411,17 +1491,16 @@ describe("plein écran — un lancement, son onglet (#538, lot 2a)", () => {
       action,
     ]);
     input.type("/close" + ENTER);
-    await settle();
-    expect((await screen(written)).join("\n")).to.contain(
-      "cet onglet ne se ferme pas",
+    await rendered(written, (l) =>
+      expect(l.join("\n")).to.contain("cet onglet ne se ferme pas"),
     );
     input.type("/fake build" + ENTER);
-    await settle();
-    runs[0]?.done(0);
-    await settle();
+    (await launched(runs)).done(0);
+    await rendered(written, (l) => expect(tabs(l)).to.match(/✓ \d+ build/));
     input.type("/close" + ENTER);
-    await settle();
-    expect(tabs(await screen(written))).to.not.contain("build");
+    await rendered(written, (l) => {
+      expect(l.some((x) => x.includes("build"))).to.equal(false);
+    });
     terminal.close();
   });
 
@@ -1436,27 +1515,43 @@ describe("plein écran — un lancement, son onglet (#538, lot 2a)", () => {
       { project: "mon-app", readyAt: "16:48", reloads: 0 },
       "ready",
     );
-    for (const name of ["aa", "bb", "cc", "dd", "ee"]) {
+    for (const [i, name] of ["aa", "bb", "cc", "dd"].entries()) {
       input.type(ALT_1);
-      await settle();
+      expect(terminal.activeView).to.equal("server");
       input.type(`/fake ${name}` + ENTER);
-      await settle();
+      await launched(runs, i);
     }
-    expect(runs).to.have.length(4);
-    expect((await screen(written, 200)).join("\n")).to.contain(
-      "4 commandes tournent déjà",
+    input.type(ALT_1);
+    input.type("/fake ee" + ENTER);
+    await rendered(
+      written,
+      (l) => expect(l.join("\n")).to.contain("4 commandes tournent déjà"),
+      200,
     );
+    expect(runs).to.have.length(4);
     for (const run of runs) run.done(0);
+    await rendered(
+      written,
+      (l) => expect(tabs(l).match(/✓/g)).to.have.length(4),
+      200,
+    );
     input.type("\x15");
     input.type(ALT_1);
-    await settle();
+    expect(terminal.activeView).to.equal("server");
     input.type("/fake ee" + ENTER);
-    await settle();
-    expect(runs).to.have.length(5);
-    const line = tabs(await screen(written, 200));
-    expect(line).to.not.contain("aa");
+    await launched(runs, 4);
+    const line = tabs(
+      await rendered(
+        written,
+        (l) => {
+          expect(tabs(l)).to.contain("ee");
+          expect(tabs(l)).to.not.contain("aa");
+        },
+        200,
+      ),
+    );
     expect(line).to.contain("bb");
-    expect(line).to.contain("ee");
+    expect(runs).to.have.length(5);
     terminal.close();
   });
 });
