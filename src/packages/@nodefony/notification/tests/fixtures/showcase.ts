@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 const here = dirname(fileURLToPath(import.meta.url));
 
 /** Gabarits de test : `showcase` reprend la page d'accueil de l'application de dev ; ses
- * images sont servies par l'application (`public/mail/showcase/`, logo `public/nodefony-logo.png`). */
+ * images sont servies par l'application (`public/mail/showcase/`, logo compris : `security.headers.corpByPath` n'ouvre que `/mail/`). */
 export const FIXTURE_NOTIFICATIONS = join(here, "notifications");
 
 function packageVersion(): string {

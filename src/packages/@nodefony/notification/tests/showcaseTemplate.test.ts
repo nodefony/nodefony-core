@@ -72,13 +72,19 @@ describe("Gabarit publicitaire de grande taille (showcase)", () => {
     expect(html).toContain(`<title>${escaped}</title>`);
   });
 
-  it("déclare chaque image : hébergée sous publicUrl, PNG, alt, largeur et hauteur", () => {
+  it("déclare chaque image : hébergée sous /mail/, versionnée, PNG, alt, largeur et hauteur", () => {
     const images = [...html.matchAll(/<img\s[^>]*>/gi)].map((m) => m[0]);
     expect(images.length).toBeGreaterThan(10);
     for (const img of images) {
       // Hébergée : Gmail refuse `data:`, et le SVG ne s'affiche ni dans Gmail
       // ni dans Outlook.
-      expect(img).toMatch(new RegExp(`src="${PUBLIC_URL}/[^"]+\\.png"`));
+      // Sous `/mail/` : le seul préfixe que le CORP de l'application ouvre à
+      // un webmail (`security.headers.corpByPath`) — ailleurs, l'image est
+      // bloquée. Versionnée : le navigateur du destinataire garde une copie
+      // 30 jours, et ne verrait sinon ni une image changée ni un en-tête neuf.
+      expect(img).toMatch(
+        new RegExp(`src="${PUBLIC_URL}/mail/[^"?]+\\.png\\?v=[^"&]+"`),
+      );
       // `alt` toujours présent (vide = décorative, WCAG 2.2 §1.1.1) ; taille
       // déclarée, sinon la page saute quand l'image arrive — ou ne s'affiche
       // pas, quand le lecteur bloque les images distantes.
