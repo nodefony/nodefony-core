@@ -422,8 +422,12 @@ services:
   # titre différent du sujet…), de quoi éprouver un gabarit avant de l'envoyer.
   # Joint seulement par le réseau interne : AUCUN port publié, car l'image
   # accepte toute adresse (`--allowed-ips=0.0.0.0/0` dans son point d'entrée).
-  # Au démarrage elle met ses règles à jour (`sa-update`) et s'inscrit aux
-  # réseaux collaboratifs Razor, Pyzor et DCC : il lui faut Internet.
+  # Au démarrage elle met ses règles à jour (`sa-update`, il lui faut Internet).
+  # Analyse en règles LOCALES seulement (`--local`) : les contrôles réseau
+  # (listes noires DNS, Razor, Pyzor, DCC) jugent la réputation de l'IP et des
+  # adresses, pas le gabarit — et coûtaient 7 à 14 s par message (délais DNS
+  # de Docker), au-delà de ce qu'attend Mailpit, qui rendait alors un délai
+  # dépassé au lieu du score.
   # Démarrer : `docker compose -f docker/docker-compose.yml --profile mail up -d`.
   spamassassin:
     image: instantlinux/spamassassin:4.0.2-3
@@ -431,6 +435,8 @@ services:
     restart: unless-stopped
     profiles: ["mail"]
     networks: [nodefony]
+    environment:
+      EXTRA_OPTIONS: --nouser-config --local
     volumes:
       # Règles téléchargées par `sa-update` et identité Razor, gardées entre
       # deux démarrages (sinon chaque lancement les retélécharge).
