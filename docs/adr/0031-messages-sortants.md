@@ -41,6 +41,11 @@ ADR-0023) ; le message dans l'application a son transport, le hub temps réel (A
 | RFC 6376 (DKIM), RFC 9989 (DMARC, remplace RFC 7489) | signature et alignement du domaine, exigés des envois en nombre                              | N12      |
 | RFC 2369, RFC 8058                                   | désinscription en un clic : adresse HTTPS, `POST` sans cookie, en-têtes signés               | N7       |
 | RFC 3464                                             | forme des rapports de non-livraison (rebonds)                                                | N11      |
+| RFC 2045, 2046 §5.1.4, 2047, 5322 §2.1.1 et §2.3     | texte toujours joint et AVANT le HTML ; CRLF ; lignes ≤ 78 ; en-tête non ASCII en mot MIME   | N11      |
+| RFC 8255 (`multipart/multilingual`)                  | écartée : une langue par destinataire, choisie avant l’envoi                                 | N11      |
+| WHATWG HTML, CSS Color Adjustment 1, Media Queries 5 | document valide (`lang`, `dir`) ; `color-scheme` + `prefers-color-scheme` pour le sombre     | N11      |
+| WCAG 2.2 §1.4.1, §1.4.3, §1.4.12                     | contraste ≥ 4,5:1 dans les deux thèmes, liens soulignés, texte 16 px interligne 1,5          | N11      |
+| caniemail, règles SpamAssassin                       | styles en ligne, table fantôme Outlook ; titre = sujet, ni image, ni script, ni texte caché  | N11      |
 | RFC 8030, 8291, 8292 (Web Push)                      | envoi chiffré `aes128gcm`, authentification VAPID, sans fournisseur propriétaire             | N9       |
 | Google, Yahoo (envois en nombre, 2024)               | SPF, DKIM et DMARC ; désinscription en un clic honorée sous deux jours ; plaintes sous 0,3 % | N7, N8   |
 | CNIL (art. L34-5 CPCE), FTC (CAN-SPAM)               | le consentement et la désinscription dépendent de la **finalité** du message                 | N7       |
@@ -224,6 +229,9 @@ sien. **Le fournisseur n'est pas choisi** : il le sera dans le ticket de ce paqu
   par langue ; la langue rendue est choisie par la règle UNIQUE du cœur,
   `src/nodefony/src/runtime/locale.ts#lookupLocale` (RFC 4647 §3.4 : `de-CH` → `de` → défaut),
   que la négociation `Accept-Language` d'une application (#379) réutilisera.
+- **Mise en forme** : une mise en page par défaut tient les normes de la table ci-dessus, chacune
+  éprouvée (`src/packages/@nodefony/notification/tests/templateLayout.test.ts`) ; le détail vit
+  dans la doc du module, section « Composer depuis un gabarit traduit ».
 - **Liens** : l'adresse de base des liens vient de la configuration, jamais de l'en-tête `Host`
   de la requête (S-notif-18).
 - **Journal** : envoyé, échoué, rebond et plainte sont des faits communs à tous les fournisseurs ;

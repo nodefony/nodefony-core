@@ -28,6 +28,21 @@ await notifications.send("mail", {
 await notifications.notify({ mail: welcomeMail, sms: welcomeSms });
 ```
 
+Depuis un gabarit traduit (`nodefony/notifications/welcome/<langue>.{subject,text,html}.eta`),
+en une ligne dans un contrôleur — la langue la plus proche est choisie, les liens partent de
+`publicUrl`, jamais de l’hôte de la requête :
+
+```ts
+await this.notifications.sendTemplate(
+  "mail",
+  "welcome",
+  { to },
+  { locale, data: { name } },
+);
+```
+
+Normes tenues par la mise en page par défaut et emplacement des gabarits : [`docs/index.md`](docs/index.md).
+
 Un canal (`INotificationChannel`) remet UN message et rend un verdict ; la file, les
 réessais, l'identifiant stable, le rangement en base et la reprise sont au module. Avec une
 base, le message est rangé AVANT l'envoi et repris après un redémarrage ; dans une

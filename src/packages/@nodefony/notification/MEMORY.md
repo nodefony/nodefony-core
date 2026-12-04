@@ -10,25 +10,29 @@ Joindre un utilisateur — envoi direct par canal ou notification routée, rang�
 
 ## Core Components
 
-| Symbole                        | Fichier                                       | Rôle                                                                   |
-| ------------------------------ | --------------------------------------------- | ---------------------------------------------------------------------- |
-| `NotificationModule`           | `index.ts`                                    | classe Module — `@services`, valide la config                          |
-| `NotificationService`          | `nodefony/service/NotificationService.ts`     | clé conteneur `notification` ; cycle de vie + résolution du store      |
-| `Notifier`                     | `nodefony/src/Notifier.ts`                    | moteur PUR (horloge/minuteur/ids/journal injectés) — testé sans Kernel |
-| `OutboxWriter`                 | `nodefony/src/OutboxWriter.ts`                | crochets SYNC `put`/`remove` de la file → écritures async ordonnées    |
-| `MemoryChannel`                | `nodefony/src/channels/MemoryChannel.ts`      | faux canal public (tests d'app), `deliveries` + verdict dicté          |
-| `MailChannel`                  | `nodefony/src/channels/MailChannel.ts`        | canal `mail` SMTP ; transport fabriqué au 1ᵉʳ `deliver`, une fois      |
-| `checkMailMessage`             | idem                                          | forme + CR/LF d'en-tête refusés ; rend l'expéditeur résolu             |
-| `classifyMailError`            | idem                                          | `permanent` true→failed / false→retry ; sinon code réseau→retry        |
-| `readMailConnection`           | idem                                          | URL nettoyée (`FORBIDDEN_URL_KEYS`) + `display` sans identifiants      |
-| `IMailMessage`                 | `nodefony/interfaces/IMailMessage.ts`         | entrée `mail` du registre ; `IMailTransport` = seam de test            |
-| `INotificationChannel`         | `nodefony/interfaces/INotificationChannel.ts` | `name` + `deliver(message, IChannelDelivery)` → `DeliveryOutcome`      |
-| `INotificationChannelRegistry` | idem                                          | registre AUGMENTABLE nom → type de message (typage de `send`)          |
-| `notificationConfigSchema`     | `nodefony/config/config.ts`                   | source unique des défauts                                              |
+| Symbole                               | Fichier                                       | Rôle                                                                     |
+| ------------------------------------- | --------------------------------------------- | ------------------------------------------------------------------------ |
+| `NotificationModule`                  | `index.ts`                                    | classe Module — `@services`, valide la config                            |
+| `NotificationService`                 | `nodefony/service/NotificationService.ts`     | clé conteneur `notification` ; cycle de vie + résolution du store        |
+| `Notifier`                            | `nodefony/src/Notifier.ts`                    | moteur PUR (horloge/minuteur/ids/journal injectés) — testé sans Kernel   |
+| `OutboxWriter`                        | `nodefony/src/OutboxWriter.ts`                | crochets SYNC `put`/`remove` de la file → écritures async ordonnées      |
+| `MemoryChannel`                       | `nodefony/src/channels/MemoryChannel.ts`      | faux canal public (tests d'app), `deliveries` + verdict dicté            |
+| `MailChannel`                         | `nodefony/src/channels/MailChannel.ts`        | canal `mail` SMTP ; transport fabriqué au 1ᵉʳ `deliver`, une fois        |
+| `checkMailMessage`                    | idem                                          | forme + CR/LF d'en-tête refusés ; rend l'expéditeur résolu               |
+| `classifyMailError`                   | idem                                          | `permanent` true→failed / false→retry ; sinon code réseau→retry          |
+| `readMailConnection`                  | idem                                          | URL nettoyée (`FORBIDDEN_URL_KEYS`) + `display` sans identifiants        |
+| `IMailMessage`                        | `nodefony/interfaces/IMailMessage.ts`         | entrée `mail` du registre ; `IMailTransport` = seam de test              |
+| `INotificationChannel`                | `nodefony/interfaces/INotificationChannel.ts` | `name` + `deliver(message, IChannelDelivery)` → `DeliveryOutcome`        |
+| `INotificationChannelRegistry`        | idem                                          | registre AUGMENTABLE nom → type de message (typage de `send`)            |
+| `notificationConfigSchema`            | `nodefony/config/config.ts`                   | source unique des défauts                                                |
+| `TemplateComposer`                    | `nodefony/src/templates/TemplateComposer.ts`  | PUR : gabarit Eta par langue → `{subject,text,html}` ; 2 moteurs Eta     |
+| `createLinkBuilder`                   | idem                                          | `link("/x")` depuis `publicUrl`, jamais `Host` ; refuse hors origine     |
+| `DEFAULT_HTML_LAYOUT`                 | `nodefony/src/templates/defaultLayout.ts`     | mise en page `@layout` ; `LAYOUT_PALETTE` = couleurs Keycloak `nodefony` |
+| `IComposedMessage`, `TemplateMessage` | `nodefony/interfaces/IComposedMessage.ts`     | `sendTemplate` : message SANS subject/text/html (venus du gabarit)       |
 
 ## Config
 
-`enabled` · `mail.url` (null, `smtp://`|`smtps://`, secret, env `NF_NOTIFICATION_MAIL_URL`) · `mail.from` (null, env `NF_NOTIFICATION_MAIL_FROM`) · `store` (`auto`|`memory`|`drizzle`|`mongoose`, env `NF_NOTIFICATION_STORE`) · `maxQueue` 1000 · `maxConcurrent` 4 · `maxRetries` 5 · `leaseMs` 300000 · `sweepIntervalMs` 60000. `refine` : `leaseMs >= 2*sweepIntervalMs`. Surcharge env : `NF__NOTIFICATION__<CHEMIN>`.
+`publicUrl` (null, http(s) sans requête/fragment/identifiants, env `NF_NOTIFICATION_PUBLIC_URL`) · `enabled` · `mail.url` (null, `smtp://`|`smtps://`, secret, env `NF_NOTIFICATION_MAIL_URL`) · `mail.from` (null, env `NF_NOTIFICATION_MAIL_FROM`) · `store` (`auto`|`memory`|`drizzle`|`mongoose`, env `NF_NOTIFICATION_STORE`) · `maxQueue` 1000 · `maxConcurrent` 4 · `maxRetries` 5 · `leaseMs` 300000 · `sweepIntervalMs` 60000. `refine` : `leaseMs >= 2*sweepIntervalMs`. Surcharge env : `NF__NOTIFICATION__<CHEMIN>`.
 
 ## Behaviors
 
@@ -43,6 +47,9 @@ Joindre un utilisateur — envoi direct par canal ou notification routée, rang�
 - Dépôt : `#assertMessage` = canal inscrit + `channel.validate?.(message)` — refus AVANT tout rangement.
 - Canal `mail` : inscrit dans le ctor du service SI `mail.url` (sinon INFO) ; URL illisible = ERROR, boot continu ; clé interdite de la requête = WARNING + retirée. `onTerminate` : `notifier.stop()` puis `mail.close()`.
 - `MailChannel.deliver` : revalide (ligne relue en base) → `failed` ; fabrique en échec → `retry` + fabrique retentée ; `Message-ID` = `<messageId@domaine de from>`.
+- Gabarits : `<module>/nodefony/notifications/<nom>/<langue>.{subject,text,html}.eta`. `"nom"` = app ; `"module:nom"` = dossier du module puis `app/…/notifications/<module>/<nom>/` (la langue ENTIÈRE du plus prioritaire gagne). Langue : `createLocaleLookup(available, "")` (RFC 4647) puis langue de l’app (`options.locale` du module `isApp`) ; sinon NOT_FOUND. Composeur paresseux au 1ᵉʳ `compose` ; cache des compilés seulement en `production`.
+- `compose` : clés réservées (`locale dir link subject body`) refusées dans `data` ; sujet rendu SANS échappement, une ligne non vide ; texte CRLF→LF + une fin de ligne ; HTML sans texte = INVALID (RFC 2046).
+- `Controller.notifications` (framework) lit le service `notification` ; typé par l’augmentation `IControllerNotifications extends INotificationService` posée dans `index.ts`.
 - `stop()` : annule le balayage, attend celui en cours, `queue.shutdown()`, `writer.flush()`, `outbox.release(Q, owner)`.
 
 ## Gotchas
@@ -59,3 +66,6 @@ Joindre un utilisateur — envoi direct par canal ou notification routée, rang�
 - `releaseOne` VIDE `claimedBy` (pas seulement `leaseUntil`) : sinon le `renew` suivant du détenteur reprend le bail, et le message n'est jamais repris.
 - Tests hors `tsconfig.json` : les `@ts-expect-error` de typage par canal ne mordent que via `tsconfig.tests.json` (`npm run typecheck` lance les deux).
 - Le module lit le `dist` du cœur et d'orm-core : `releaseOne is not a function` / `messageId` inconnu dans `IEnqueueOptions` = dist périmé → rebuild.
+- Eta lit `autoEscape` sur l’INSTANCE à la compilation (l’option par appel est ignorée) : d’où `#html` (échappe) et `#plain` (sujet, texte). `autoTrim` par défaut retire le saut de ligne après `%>` — un gabarit texte met une ligne vide de plus.
+- `streamTransport` de nodemailer garde les LF : pour mesurer le fil (CRLF, ≤ 78), `newline: "windows"` (le transport SMTP réécrit en CRLF).
+- Outlook classique n’applique `padding` qu’aux cellules : la table fantôme `[if mso]` porte fond, bordure et marges de la carte. Preuves de norme : `templateLayout.test.ts` (WCAG, MIME brut) ; HTML au Nu checker W3C et `html-check` Mailpit faits à la main.

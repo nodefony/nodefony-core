@@ -27,12 +27,13 @@ Module Nodefony : routeur HTTP+WS, Controller, Resolver, décorateurs `@route`/`
 
 ## Interfaces
 
-| Interface      | Fichier                               | Implémentée par                                                     |
-| -------------- | ------------------------------------- | ------------------------------------------------------------------- |
-| `IController`  | `nodefony/interfaces/IController.ts`  | `Controller` — `route` est `readonly` dans l'interface (covariance) |
-| `IRoute`       | `nodefony/interfaces/IRoute.ts`       | `Route`                                                             |
-| `IResolver`    | `nodefony/interfaces/IResolver.ts`    | `Resolver`                                                          |
-| `IAdminBroker` | `nodefony/interfaces/IAdminBroker.ts` | `AdminBroker` — étend `IAdminRegistry` (core)                       |
+| Interface                  | Fichier                                           | Implémentée par                                                                                                                                                                                                                        |
+| -------------------------- | ------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `IController`              | `nodefony/interfaces/IController.ts`              | `Controller` — `route` est `readonly` dans l'interface (covariance)                                                                                                                                                                    |
+| `IRoute`                   | `nodefony/interfaces/IRoute.ts`                   | `Route`                                                                                                                                                                                                                                |
+| `IResolver`                | `nodefony/interfaces/IResolver.ts`                | `Resolver`                                                                                                                                                                                                                             |
+| `IAdminBroker`             | `nodefony/interfaces/IAdminBroker.ts`             | `AdminBroker` — étend `IAdminRegistry` (core)                                                                                                                                                                                          |
+| `IControllerNotifications` | `nodefony/interfaces/IControllerNotifications.ts` | VIDE, augmentée par `@nodefony/notification` (`extends INotificationService`) — type de `Controller.notifications` ; framework ne dépend pas de notification. Module absent → erreur qui dit d’ajouter `use("@nodefony/notification")` |
 
 ## Admin data plane — `IAdminApi` / `AdminBroker`
 
