@@ -94,6 +94,9 @@ messages rangés ne relit que les canaux inscrits.
 
 En développement, Mailpit (`docker compose --profile mail up -d mailpit`) reçoit tout :
 `NF_NOTIFICATION_MAIL_URL=smtp://127.0.0.1:1025`, boîte sur `http://localhost:8025`.
+`docker compose --profile mail up -d` démarre aussi SpamAssassin : chaque message reçu a son
+score anti-spam (onglet « Spam », API `/api/v1/message/<id>/sa-check`), avec les règles qu'il
+déclenche. Mailpit marche sans lui ; seul le score manque.
 
 ## Composer depuis un gabarit traduit
 
@@ -152,16 +155,17 @@ de l'origine (`//autre.hôte`, `https://…`, `\`) aussi (`NOTIFICATION_LINK_INV
 Un gabarit HTML l'appelle par `<% layout("@layout") %>` et n'écrit que son contenu ; le texte
 peut faire de même avec `_layout.text.eta`.
 
-| Exigence                                                        | Source                                                     |
-| --------------------------------------------------------------- | ---------------------------------------------------------- |
-| Texte toujours présent, avant le HTML (`multipart/alternative`) | RFC 2046 §5.1.4 ; SpamAssassin `MIME_HTML_ONLY`            |
-| CRLF seul, lignes de 78 caractères au plus, sujet en mot MIME   | RFC 5322 §2.1.1, §2.3 ; RFC 2047 (nodemailer)              |
-| Document HTML valide, `lang` et `dir` de la langue retenue      | WHATWG HTML — 0 erreur au Nu checker du W3C                |
-| `<title>` égal au sujet                                         | SpamAssassin `HTML_TITLE_SUBJ_DIFF`                        |
-| Thème clair en ligne, sombre par `prefers-color-scheme`         | CSS Color Adjustment 1 ; Media Queries 5                   |
-| Contraste ≥ 4,5:1 dans les deux thèmes, liens soulignés         | WCAG 2.2 §1.4.3, §1.4.1 — testé (`templateLayout.test.ts`) |
-| Colonne de 600 px, table fantôme pour Outlook classique         | relevé caniemail (`html-check` de Mailpit)                 |
-| Aucune image, aucun script, aucun texte caché                   | ce qu'un filtre antispam lit comme de l'obscurcissement    |
+| Exigence                                                        | Source                                                         |
+| --------------------------------------------------------------- | -------------------------------------------------------------- |
+| Texte toujours présent, avant le HTML (`multipart/alternative`) | RFC 2046 §5.1.4 ; SpamAssassin `MIME_HTML_ONLY`                |
+| CRLF seul, lignes de 78 caractères au plus, sujet en mot MIME   | RFC 5322 §2.1.1, §2.3 ; RFC 2047 (nodemailer)                  |
+| Document HTML valide, `lang` et `dir` de la langue retenue      | WHATWG HTML — 0 erreur au Nu checker du W3C                    |
+| `<title>` égal au sujet                                         | SpamAssassin `HTML_TITLE_SUBJ_DIFF`                            |
+| Thème clair en ligne, sombre par `prefers-color-scheme`         | CSS Color Adjustment 1 ; Media Queries 5                       |
+| Contraste ≥ 4,5:1 dans les deux thèmes, liens soulignés         | WCAG 2.2 §1.4.3, §1.4.1 — testé (`templateLayout.test.ts`)     |
+| Colonne de 600 px, table fantôme pour Outlook classique         | relevé caniemail (`html-check` de Mailpit)                     |
+| Aucune image, aucun script, aucun texte caché                   | ce qu'un filtre antispam lit comme de l'obscurcissement        |
+| Score SpamAssassin négatif ou nul                               | `sa-check` de Mailpit (profil `mail`) — gabarit d'exemple : −1 |
 
 Couleurs : celles des courriels Keycloak du thème `nodefony` — même identité, que le message parte
 de Keycloak ou de l'application.
