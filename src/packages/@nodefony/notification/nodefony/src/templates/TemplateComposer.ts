@@ -50,7 +50,15 @@ function isPart(value: string | undefined): value is Part {
 /** Sens d'écriture d'une langue (`rtl` pour l'arabe, l'hébreu…). */
 function textDirection(locale: string): "ltr" | "rtl" {
   try {
-    return new Intl.Locale(locale).getTextInfo().direction === "rtl"
+    // `getTextInfo` (Intl Locale Info, ES2024) manque aux `lib` antérieures
+    // d'un tsconfig consommateur : lu comme une capacité, pas comme un type.
+    const intl: object = new Intl.Locale(locale);
+    const read: unknown = Reflect.get(intl, "getTextInfo");
+    if (typeof read !== "function") return "ltr";
+    const info: unknown = Reflect.apply(read, intl, []);
+    return typeof info === "object" &&
+      info !== null &&
+      Reflect.get(info, "direction") === "rtl"
       ? "rtl"
       : "ltr";
   } catch {
