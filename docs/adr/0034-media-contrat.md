@@ -98,7 +98,11 @@ qui ne montre aucun bus.
 - **Aucune dépendance à mediasoup** : le pont vit dans `src/modules/mediasoup`.
 - **Invariant** : un test prouve que `model/` n'importe ni `nodefony`, ni un
   symbole DOM, ni Web Audio.
-- **Invariant** : aucune référence à `process` (garde `clientBundleNoProcess`).
+- **Invariant** : aucune globale Node au chargement. Garde :
+  `src/tests/clientBundleNoProcess.test.ts`, qui importe chaque entrée de
+  `dist/client/` dans un Node privé de `process`. Sa liste `ENTRIES` est
+  écrite en dur : les deux sous-chemins média y sont ajoutés, sinon ils ne
+  sont pas gardés.
 
 ### D2 — Le vocabulaire partagé [mesuré, deux écarts]
 
