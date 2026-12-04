@@ -2433,6 +2433,9 @@ class Kernel extends Service implements IKernel {
     for (const w of report.warnings) {
       this.log(w, "WARNING");
     }
+    for (const e of report.errors) {
+      this.log(e, "ERROR");
+    }
   }
 
   /**

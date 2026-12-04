@@ -346,8 +346,11 @@ export interface AppConfigInput {
    */
   modules?: ModuleManifestInput;
   /**
-   * Locale par défaut de l'app (fallback translation/dates), override par requête.
-   * @default "en_en"
+   * Langue par défaut de l'application, étiquette BCP 47 (`fr`, `de-CH`) : repli quand
+   * aucune langue demandée n'est disponible (`lookupLocale`). L'ancienne forme `fr_FR`
+   * est lue `fr-FR` avec un avertissement ; une valeur qui n'est pas une étiquette est
+   * ignorée au profit de `en`, avec une erreur au journal.
+   * @default "en"
    * @reactivity boot
    */
   locale?: string;

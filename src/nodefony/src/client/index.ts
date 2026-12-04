@@ -478,6 +478,13 @@ export type {
   ILoginPageHero,
 } from "../runtime/authRoutes";
 export { safeRedirectPath } from "../runtime/safeRedirect";
+export {
+  DEFAULT_LOCALE,
+  canonicalLocale,
+  createLocaleLookup,
+  lookupLocale,
+} from "../runtime/locale";
+export type { RequestedLocales } from "../runtime/locale";
 export { CSP_NONCE_META_PROPERTY } from "../runtime/cspNonce";
 export { readCspNonce, adoptStyles } from "./cspStyles";
 export type { StyleRoot } from "./cspStyles";

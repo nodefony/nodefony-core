@@ -367,7 +367,11 @@ export const appConfigSchema = z.object({
   locale: z
     .string()
     .optional()
-    .describe("Locale par défaut de l'application (i18n). Défaut : `en_en`."),
+    .describe(
+      "Langue par défaut de l'application, étiquette BCP 47 (`fr`, `de-CH`) : repli " +
+        "quand aucune langue demandée n'est disponible. L'ancienne forme `fr_FR` est " +
+        "lue `fr-FR` avec un avertissement. Défaut : `en`.",
+    ),
   templating: z
     .string()
     .optional()

@@ -218,8 +218,12 @@ sien. **Le fournisseur n'est pas choisi** : il le sera dans le ticket de ce paqu
 - **Gabarits** : le moteur des vues, Eta, est le seul (`src/nodefony/src/config/types.ts`) — un
   message se rend avec lui, échappement par défaut (S-notif-18). Aucun second moteur.
 - **Langue** : elle se choisit par **destinataire**, jamais par la requête qui déclenche l'envoi
-  (S-notif-29). L'application la fournit avec l'adresse, puisque le contrat d'identité n'en porte
-  pas ; un gabarit se décline par langue avec repli sur une langue par défaut.
+  (S-notif-29). Dans l'ordre : celle que l'application passe explicitement avec l'adresse, puis
+  celle du profil du destinataire (`src/packages/@nodefony/user/nodefony/contracts/IUserProfile.ts#IUserProfile.locale`,
+  claim OIDC `locale`), puis la clé `locale` de l'application (défaut `en`). Un gabarit se décline
+  par langue ; la langue rendue est choisie par la règle UNIQUE du cœur,
+  `src/nodefony/src/runtime/locale.ts#lookupLocale` (RFC 4647 §3.4 : `de-CH` → `de` → défaut),
+  que la négociation `Accept-Language` d'une application (#379) réutilisera.
 - **Liens** : l'adresse de base des liens vient de la configuration, jamais de l'en-tête `Host`
   de la requête (S-notif-18).
 - **Journal** : envoyé, échoué, rebond et plainte sont des faits communs à tous les fournisseurs ;
