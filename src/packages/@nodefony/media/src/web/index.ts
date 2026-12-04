@@ -9,6 +9,7 @@ export * from "./engine/Ramp";
 export * from "./engine/AudioSession";
 export * from "./engine/AudioGraph";
 export * from "./engine/AudioEngine";
+export * from "./engine/AudioOutputs";
 export type * from "./engine/taps/Tap";
 export * from "./engine/taps/LevelTap";
 export * from "./engine/taps/SpectrumTap";

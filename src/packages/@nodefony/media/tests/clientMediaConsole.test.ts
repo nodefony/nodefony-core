@@ -22,6 +22,18 @@ import {
 import type { SourceSpec } from "../src/web/engine/AudioGraph";
 import { MASTER_BUS, createConsole } from "../src/web/console/Console";
 import {
+  DEFAULT_DEVICE,
+  createDeviceOutput,
+  listOutputDevices,
+  nameOutputs,
+  setSpeakersDevice,
+} from "../src/web/engine/AudioOutputs";
+import type {
+  IDeviceDirectory,
+  IDeviceInfo,
+  ISinkElement,
+} from "../src/web/engine/AudioOutputs";
+import {
   EQ_GAIN_MAX_DB,
   EQ_MID_MAX_HZ,
   EQ_MID_MIN_HZ,
@@ -798,6 +810,156 @@ describe("console — égaliseur 3 bandes et auxiliaires", () => {
     d.dispose();
     expect(d.graph.dump().edges).toEqual([]);
     expect(d.graph.buses).toEqual([]);
+  });
+});
+
+describe("sorties physiques — choix de l'appareil", () => {
+  const out = (deviceId: string, label = ""): IDeviceInfo => ({
+    deviceId,
+    kind: "audiooutput",
+    label,
+  });
+  /** Un annuaire d'appareils factice : il note les pistes refermées. */
+  const directory = (
+    devices: readonly IDeviceInfo[],
+    granted = true,
+  ): IDeviceDirectory & { stopped: number } => {
+    const dir = {
+      stopped: 0,
+      enumerateDevices: () => Promise.resolve(devices),
+      getUserMedia: () =>
+        granted
+          ? Promise.resolve({
+              getTracks: () => [
+                {
+                  stop: () => {
+                    dir.stopped++;
+                  },
+                },
+              ],
+            })
+          : Promise.reject(new Error("NotAllowedError")),
+    };
+    return dir;
+  };
+
+  it("liste les sorties sans les pseudo-appareils de Chrome, entrées exclues", async () => {
+    const list = await listOutputDevices(
+      directory([
+        out("default", "Par défaut - Haut-parleurs MacBook Pro"),
+        out("communications", "Communications"),
+        out("a1", "Haut-parleurs MacBook Pro"),
+        out("b2", "OpenRun by Shokz"),
+        { deviceId: "m1", kind: "audioinput", label: "Micro MacBook Pro" },
+      ]),
+    );
+    expect(list.devices).toEqual([
+      { id: "a1", label: "Haut-parleurs MacBook Pro" },
+      { id: "b2", label: "OpenRun by Shokz" },
+    ]);
+    expect(list.named).toBe(true);
+  });
+
+  it("sans accès accordé, les noms manquent : « Sortie n »", async () => {
+    const list = await listOutputDevices(directory([out("a1"), out("b2")]));
+    expect(list.devices.map((d) => d.label)).toEqual(["Sortie 1", "Sortie 2"]);
+    expect(list.named).toBe(false);
+  });
+
+  it("nommer ouvre le micro et le referme aussitôt ; un refus rend false", async () => {
+    const yes = directory([]);
+    expect(await nameOutputs(yes)).toBe(true);
+    expect(yes.stopped).toBe(1);
+    expect(await nameOutputs(directory([], false))).toBe(false);
+  });
+
+  it("la régie change d'appareil par setSinkId, si le contexte le sait", async () => {
+    const asked: string[] = [];
+    const able = {
+      setSinkId: (id: string) => {
+        asked.push(id);
+        return Promise.resolve();
+      },
+    };
+    expect(await setSpeakersDevice(asBase(fakeGraphContext()), "a1")).toBe(
+      false,
+    );
+    const ctx = Object.assign(fakeGraphContext(), able);
+    expect(await setSpeakersDevice(asBase(ctx), "b2")).toBe(true);
+    expect(asked).toEqual(["b2"]);
+  });
+
+  it("une sortie en flux joue le flux sur l'appareil, en change, puis s'arrête", async () => {
+    const stream = { id: "flux" };
+    const node = Object.assign(fakeNode("stream-destination"), { stream });
+    const ctx = {
+      createMediaStreamDestination: () =>
+        node as unknown as MediaStreamAudioDestinationNode,
+    };
+    const log: string[] = [];
+    const player: ISinkElement = {
+      srcObject: null,
+      setSinkId: (id) => {
+        log.push(`sink:${id}`);
+        return Promise.resolve();
+      },
+      play: () => {
+        log.push("play");
+        return Promise.resolve();
+      },
+      pause: () => log.push("pause"),
+    };
+    const o = await createDeviceOutput(ctx, "sortie:aux1", "b2", () => player);
+    expect(o.id).toBe("sortie:aux1");
+    expect(o.deviceId).toBe("b2");
+    expect(player.srcObject).toBe(o.stream);
+    await o.setDevice("b2");
+    await o.setDevice(DEFAULT_DEVICE);
+    expect(o.deviceId).toBe(DEFAULT_DEVICE);
+    o.dispose();
+    expect(log).toEqual(["sink:b2", "play", "sink:", "pause"]);
+    expect(player.srcObject).toBeNull();
+  });
+});
+
+describe("console — aiguillage du solo", () => {
+  const desk = () =>
+    createConsole(createAudioGraph(asBase(fakeGraphContext())));
+  const toSpeakers = (d: ReturnType<typeof createConsole>) =>
+    d.graph
+      .dump()
+      .edges.filter((e) => e.to === "speakers")
+      .map((e) => e.from);
+
+  it("par défaut, le solo remplace le master aux haut-parleurs", () => {
+    const d = desk();
+    const a = d.addChannel("a", source("music"));
+    a.solo(true);
+    expect(d.soloing).toBe(true);
+    expect(d.monitor).toBe("solo");
+  });
+
+  it("solo à part : le master ne quitte jamais les haut-parleurs", () => {
+    const d = desk();
+    const a = d.addChannel("a", source("music"));
+    d.setSoloRoute("separate");
+    a.solo(true);
+    expect(d.soloing).toBe(true);
+    expect(d.monitor).toBe("master");
+    expect(toSpeakers(d)).toEqual(["master"]);
+  });
+
+  it("changer d'aiguillage pendant un solo bascule la régie", () => {
+    const d = desk();
+    const a = d.addChannel("a", source("music"));
+    a.solo(true);
+    d.setSoloRoute("separate");
+    expect(d.monitor).toBe("master");
+    d.setSoloRoute("speakers");
+    expect(d.monitor).toBe("solo");
+    a.solo(false);
+    expect(d.soloing).toBe(false);
+    expect(d.monitor).toBe("master");
   });
 });
 

@@ -790,6 +790,28 @@ describe("rendu réel — solo : écoute sur un bus à part, le mix intact", () 
     expect(click(x, ref)).toBeLessThanOrEqual(1.1);
   });
 
+  it("solo À PART : les haut-parleurs rendent le master, inchangé, pendant le solo", async () => {
+    const separate = (scene: IDeskScene) => {
+      muted(scene);
+      scene.desk.setSoloRoute("separate");
+    };
+    const ref = await deskScene(true, separate);
+    const x = await deskScene(true, separate, soloA);
+    expect(maxDifference(ch0(x, 0), ch0(ref, 0))).toBeLessThan(SAME_MIX);
+    expect(tones(x, 0, DURING).a).toBeLessThan(GONE);
+    expect(tones(x, 0, DURING).b).toBeCloseTo(-20, 1);
+  });
+
+  it("solo : passer de la régie à « à part » pendant le solo, sans discontinuité", async () => {
+    const ref = await deskScene(true, muted);
+    const x = await deskScene(true, muted, (scene, at) => {
+      soloA(scene, at);
+      at(0.5, () => scene.desk.setSoloRoute("separate"));
+    });
+    expect(click(x, ref)).toBeLessThanOrEqual(1.1);
+    expect(tones(x, 0, [0.6, 0.68]).b).toBeCloseTo(-20, 1);
+  });
+
   it("TÉMOIN : une coupure franche des haut-parleurs claque", async () => {
     const ref = await deskScene(true, muted);
     const x = await deskScene(true, muted, ({ desk }, at) => {

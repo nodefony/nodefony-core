@@ -78,6 +78,16 @@ export interface ISendState {
   muted: boolean;
 }
 
+/**
+ * Où part le bus de solo :
+ *  - `speakers` (défaut) : sur la régie, À LA PLACE du master, en fondu
+ *    croisé — une seule paire d'oreilles, un seul appareil ;
+ *  - `separate` : nulle part par la console — le master ne quitte jamais les
+ *    haut-parleurs, et le solo s'écoute sur sa propre sortie (un casque),
+ *    que l'application branche sur `soloBus`.
+ */
+export type SoloRoute = "speakers" | "separate";
+
 /** Envoi fermé, prise post-fader : l'état de tout rotatif au départ. */
 export const CLOSED_SEND: Readonly<ISendState> = Object.freeze({
   db: -Infinity,
@@ -148,6 +158,12 @@ export interface IConsole {
   readonly soloBus: IBus;
   /** Ce que les haut-parleurs écoutent en ce moment. */
   readonly monitor: MonitorSource;
+  /** Un solo est-il actif (tranche, sous-groupe ou auxiliaire) ? */
+  readonly soloing: boolean;
+  /** Où part le bus de solo : à la place du master, ou à part. */
+  readonly soloRoute: SoloRoute;
+  /** Change l'aiguillage du solo ; la régie suit, en fondu croisé. */
+  setSoloRoute(route: SoloRoute): void;
   /** Où le solo des tranches prend son écoute : PFL (défaut) ou AFL. */
   readonly soloMode: SoloMode;
   /** Bascule PFL ⇄ AFL ; les solos en cours changent de prise, en fondu. */
@@ -186,6 +202,8 @@ export function createConsole(graph: IAudioGraph): IConsole {
   const forget = new Map<string, (auxId: string) => void>();
   const soloedGroups = new Set<string>();
   let monitor: MonitorSource = "master";
+  let soloing = false;
+  let soloRoute: SoloRoute = "speakers";
   let soloMode: SoloMode = "pfl";
   /** Les deux prises d'écoute de chaque tranche. */
   const taps = new Map<string, Record<SoloMode, IOutlet>>();
@@ -197,12 +215,21 @@ export function createConsole(graph: IAudioGraph): IConsole {
     return bus;
   };
 
-  /** Bascule la régie : master ou bus de solo, les deux câbles en rampe. */
+  /**
+   * Bascule la régie : master ou bus de solo, les deux câbles en rampe. Solo
+   * à part (`separate`) : la régie garde le master.
+   */
   const applyMonitor = () => {
-    const next = monitorSource([
-      ...[...channels.values()].map((c) => ({ id: c.id, solo: c.state.solo })),
-      ...[...soloedGroups].map((id) => ({ id, solo: true })),
-    ]);
+    soloing =
+      monitorSource([
+        ...[...channels.values()].map((c) => ({
+          id: c.id,
+          solo: c.state.solo,
+        })),
+        ...[...soloedGroups].map((id) => ({ id, solo: true })),
+      ]) === "solo";
+    const next: MonitorSource =
+      soloing && soloRoute === "speakers" ? "solo" : "master";
     if (next === monitor) return;
     monitor = next;
     if (next === "solo") {
@@ -228,6 +255,16 @@ export function createConsole(graph: IAudioGraph): IConsole {
     soloBus,
     get monitor() {
       return monitor;
+    },
+    get soloing() {
+      return soloing;
+    },
+    get soloRoute() {
+      return soloRoute;
+    },
+    setSoloRoute(route) {
+      soloRoute = route;
+      applyMonitor();
     },
     get soloMode() {
       return soloMode;
