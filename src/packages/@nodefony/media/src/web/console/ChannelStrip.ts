@@ -26,8 +26,17 @@
  *  - `postFader` : le point d'écoute APRÈS le fader et la balance, AVANT le
  *    mute — l'écoute AFL (« after-fader listen ») ;
  *  - `preFader` : le point d'écoute AVANT le fader et le mute (après trim,
- *    coupe-bas, mono, balance) — un `GainNode` à 1, donc l'identité. C'est là
- *    que la console prend son écoute PFL (« pre-fader listen », le solo).
+ *    coupe-bas, mono, égaliseur, balance) — un `GainNode` à 1, donc
+ *    l'identité. C'est là que la console prend son écoute PFL (« pre-fader
+ *    listen », le solo) et ses envois pré-fader ;
+ *  - `eq()` : un égaliseur 3 bandes de console — grave en plateau (80 Hz),
+ *    médium en cloche à fréquence réglable (100 Hz … 8 kHz), aigu en plateau
+ *    (12 kHz), ±15 dB chacun. Trois `BiquadFilterNode` insérés après
+ *    l'intensité et avant la balance, à la PREMIÈRE demande : à 0 dB, un
+ *    filtre en plateau ou en cloche a ses coefficients de numérateur égaux à
+ *    ceux du dénominateur, il est l'identité (à l'arrondi flottant près). Le
+ *    lecteur TV ne le demande jamais et n'en paie pas les nœuds. `on: false`
+ *    ramène les trois gains à 0 dB en rampe, en gardant les réglages.
  */
 import { assertAllowed } from "../../model/policy";
 import type { Gain, SourceKind } from "../../model/types";
@@ -46,6 +55,66 @@ import type { IStripSettings } from "./presets";
 /** Bornes du gain d'entrée (« trim »), en dB. */
 export const TRIM_MIN_DB = -20;
 export const TRIM_MAX_DB = 20;
+
+/** Égaliseur 3 bandes : correction maximale de chaque bande, en dB (±). */
+export const EQ_GAIN_MAX_DB = 15;
+/** Fréquence du plateau grave, en Hz (fixe, comme sur une console). */
+export const EQ_LOW_HZ = 80;
+/** Fréquence du plateau aigu, en Hz (fixe). */
+export const EQ_HIGH_HZ = 12_000;
+/** Course de la fréquence du médium, en Hz. */
+export const EQ_MID_MIN_HZ = 100;
+export const EQ_MID_MAX_HZ = 8_000;
+/** Largeur de la cloche du médium : Q = 0,7, environ deux octaves. */
+export const EQ_MID_Q = 0.7;
+
+/** Les réglages de l'égaliseur d'une tranche. */
+export interface IEqSettings {
+  /** Égaliseur en service ; éteint, les trois bandes reviennent à 0 dB. */
+  on: boolean;
+  /** Plateau grave, en dB (±15). */
+  lowDb: number;
+  /** Cloche du médium, en dB (±15). */
+  midDb: number;
+  /** Fréquence du médium, en Hz (100 … 8 000). */
+  midHz: number;
+  /** Plateau aigu, en dB (±15). */
+  highDb: number;
+}
+
+/** Égaliseur à plat : en service, les trois bandes à 0 dB, médium à 1 kHz. */
+export const FLAT_EQ: Readonly<IEqSettings> = Object.freeze({
+  on: true,
+  lowDb: 0,
+  midDb: 0,
+  midHz: 1_000,
+  highDb: 0,
+});
+
+/** Une valeur bornée ; un `NaN` ou un infini garde la valeur en place. */
+const bounded = (value: number, min: number, max: number, keep: number) =>
+  Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : keep;
+
+/** Fusionne une demande partielle dans les réglages en place, bornée. */
+export function nextEq(
+  current: Readonly<IEqSettings>,
+  patch: Partial<IEqSettings>,
+): IEqSettings {
+  const band = (value: number | undefined, keep: number) =>
+    value === undefined
+      ? keep
+      : bounded(value, -EQ_GAIN_MAX_DB, EQ_GAIN_MAX_DB, keep);
+  return {
+    on: patch.on ?? current.on,
+    lowDb: band(patch.lowDb, current.lowDb),
+    midDb: band(patch.midDb, current.midDb),
+    midHz:
+      patch.midHz === undefined
+        ? current.midHz
+        : bounded(patch.midHz, EQ_MID_MIN_HZ, EQ_MID_MAX_HZ, current.midHz),
+    highDb: band(patch.highDb, current.highDb),
+  };
+}
 
 export interface IChannelStripOptions {
   /** Bornes du fader, en dB (défaut : celles du lecteur TV, −24 … +6). */
@@ -80,6 +149,13 @@ export interface IChannelStrip {
   /** Balance en place : −1 (gauche) … 0 … +1 (droite). */
   readonly panValue: number;
   readonly muted: boolean;
+  /** Égaliseur 3 bandes en place. */
+  readonly eqSettings: Readonly<IEqSettings>;
+  /**
+   * Règle l'égaliseur (champs absents : inchangés), en rampe. Insère ses
+   * trois filtres à la première demande qui sort du plat.
+   */
+  eq(patch: Partial<IEqSettings>): void;
   /** Fader en dB (borné), en rampe. */
   fader(db: Gain): void;
   /** Gain d'ENTRÉE (« trim »), en dB, borné à ±20 : avant tout traitement. */
@@ -113,6 +189,7 @@ export function createChannelStrip(
   options: IChannelStripOptions = {},
 ): IChannelStrip {
   const settings: IStripSettings = { ...NEUTRAL_SETTINGS };
+  let eqSettings: IEqSettings = { ...FLAT_EQ };
   let trimDb = 0;
   let inputDb = 0;
   let panValue = 0;
@@ -142,6 +219,8 @@ export function createChannelStrip(
       inputDb: 0,
       panValue: 0,
       muted: false,
+      eqSettings,
+      eq: refuse,
       fader: () => assertAllowed(kind, "gain"),
       gain: () => assertAllowed(kind, "gain"),
       pan: () => assertAllowed(kind, "pan"),
@@ -241,6 +320,60 @@ export function createChannelStrip(
     );
   /** La balance n'existe qu'une fois demandée : une tranche TV n'en paie pas le nœud. */
   let panner: StereoPannerNode | null = null;
+  /** L'égaliseur non plus : grave, médium, aigu, dans cet ordre. */
+  let eqBands: {
+    low: BiquadFilterNode;
+    mid: BiquadFilterNode;
+    high: BiquadFilterNode;
+  } | null = null;
+  /**
+   * Insère `first … last` entre `prev` et `next`, à la place de leur câble.
+   * Les deux branchements se font dans le même tour, donc entre deux blocs de
+   * rendu ; ce qui s'insère est l'identité au moment où il entre (balance au
+   * centre, égaliseur à plat) : pas un échantillon ne change.
+   */
+  const insert = (
+    prev: AudioNode,
+    next: AudioNode,
+    first: AudioNode,
+    last: AudioNode,
+  ): void => {
+    prev.connect(first);
+    last.connect(next);
+    prev.disconnect(next);
+  };
+  const band = (type: BiquadFilterType, hz: number): BiquadFilterNode => {
+    const f = ctx.createBiquadFilter();
+    f.type = type;
+    f.frequency.value = hz;
+    f.gain.value = 0;
+    return f;
+  };
+  /** Les gains en service : ceux des réglages, ou 0 dB si l'égaliseur est éteint. */
+  const applyEq = (): void => {
+    const neutral =
+      !eqSettings.on ||
+      (eqSettings.lowDb === 0 &&
+        eqSettings.midDb === 0 &&
+        eqSettings.highDb === 0);
+    if (eqBands === null) {
+      // Rien à corriger : l'égaliseur reste hors du graphe. La fréquence du
+      // médium est retenue et posée à l'insertion.
+      if (neutral) return;
+      const low = band("lowshelf", EQ_LOW_HZ);
+      const peak = band("peaking", eqSettings.midHz);
+      peak.Q.value = EQ_MID_Q;
+      const high = band("highshelf", EQ_HIGH_HZ);
+      low.connect(peak).connect(high);
+      insert(level, panner ?? pre, low, high);
+      eqBands = { low, mid: peak, high };
+    }
+    const on = eqSettings.on;
+    rampTo(ctx, eqBands.low.gain, on ? eqSettings.lowDb : 0);
+    rampTo(ctx, eqBands.mid.gain, on ? eqSettings.midDb : 0);
+    rampTo(ctx, eqBands.high.gain, on ? eqSettings.highDb : 0);
+    rampTo(ctx, eqBands.mid.frequency, eqSettings.midHz);
+  };
   /** Les côtés portent deux réglages : mono (zéro) et dialogue (atténués). */
   const setSides = () =>
     rampTo(
@@ -269,6 +402,14 @@ export function createChannelStrip(
     get muted() {
       return muted;
     },
+    get eqSettings() {
+      return eqSettings;
+    },
+    eq(patch) {
+      assertAllowed(kind, "insert");
+      eqSettings = nextEq(eqSettings, patch);
+      applyEq();
+    },
     fader(db) {
       settings.gainDb = clampFader(db);
       setFader();
@@ -283,11 +424,9 @@ export function createChannelStrip(
       if (panner === null) {
         if (panValue === 0) return;
         // Inséré au centre, où il ne change pas un échantillon d'un signal
-        // stéréo (Web Audio API §1.31.2) : les deux branchements se font
-        // dans le même tour, donc entre deux blocs de rendu.
+        // stéréo (Web Audio API §1.31.2) ; après l'égaliseur s'il existe.
         panner = ctx.createStereoPanner();
-        level.connect(panner).connect(pre);
-        level.disconnect(pre);
+        insert(eqBands?.high ?? level, pre, panner, panner);
       }
       rampTo(ctx, panner.pan, panValue);
     },

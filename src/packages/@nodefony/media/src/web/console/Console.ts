@@ -24,7 +24,23 @@
  *
  * L'écoute est une DÉRIVATION, comme un vumètre : elle ne s'insère nulle part.
  *
- * Réduction (sous-ticket 4) : ni envois pré-fader, ni mix-minus, ni ducking.
+ * Auxiliaires (ADR #624, D6) — le rotatif AUX d'une console :
+ *
+ *   tranche ── prise pré (après la balance, avant le fader) ──┐
+ *           └─ prise post (après le fader ET le mute) ────────┴─ envoi (son niveau) ─ aux ─ (à câbler)
+ *
+ *  - `addAux()` crée un bus auxiliaire, relié à RIEN : ni au master, ni aux
+ *    haut-parleurs. On l'écoute en solo (AFL, comme un sous-groupe) ; sa
+ *    sortie en flux viendra avec nodefony-core#1095 ;
+ *  - `send(aux, { db, pre })` règle l'envoi d'une tranche : un câble à gain du
+ *    graphe, en rampe. Fermé (`-Infinity`, le défaut), aucun câble n'est posé ;
+ *  - pré-fader : ignore le fader, PAS le mute — la prise est avant le mute,
+ *    le câble est donc mené à zéro quand la tranche est coupée ;
+ *  - passer de pré à post est un fondu croisé entre les deux câbles ;
+ *  - un `broadcast` a ses envois (un envoi est un NIVEAU, pas un traitement) :
+ *    prise pré = la source elle-même, prise post = après son niveau.
+ *
+ * Réduction : ni mix-minus, ni ducking.
  */
 import { MediaPolicyError, allows } from "../../model/policy";
 import type { Treatment } from "../../model/policy";
@@ -40,13 +56,29 @@ import type {
   SourceSpec,
 } from "../engine/AudioGraph";
 import { rampTo } from "../engine/Ramp";
-import { createChannelStrip } from "./ChannelStrip";
-import type { IChannelStrip } from "./ChannelStrip";
+import { FLAT_EQ, createChannelStrip } from "./ChannelStrip";
+import type { IChannelStrip, IEqSettings } from "./ChannelStrip";
 import { monitorSource } from "./SoloLogic";
 import type { MonitorSource, SoloMode } from "./SoloLogic";
 
 export const MASTER_BUS = "master";
 export const SOLO_BUS = "solo";
+/** Niveau d'envoi maximal, en dB : la course d'un fader. */
+export const SEND_MAX_DB = FADER_MAX_DB;
+
+/** Un envoi d'une tranche vers un auxiliaire. */
+export interface ISendState {
+  /** Niveau de l'envoi, en dB (`-Infinity` = fermé). */
+  db: Gain;
+  /** Prise avant le fader (`true`) ou après le fader et le mute. */
+  pre: boolean;
+}
+
+/** Envoi fermé, prise post-fader : l'état de tout rotatif au départ. */
+export const CLOSED_SEND: Readonly<ISendState> = Object.freeze({
+  db: -Infinity,
+  pre: false,
+});
 
 /** Les réglages d'une tranche de console, tels qu'ils sont en place. */
 export interface IChannelState {
@@ -54,6 +86,10 @@ export interface IChannelState {
   gainDb: Gain;
   lowCut: boolean;
   mono: boolean;
+  /** Égaliseur 3 bandes. */
+  eq: IEqSettings;
+  /** Envois, par auxiliaire (absent = fermé). */
+  sends: Partial<Record<string, ISendState>>;
   /** Balance, −1 … +1. */
   pan: number;
   muted: boolean;
@@ -83,6 +119,13 @@ export interface IConsoleChannel {
   gain(db: Gain): void;
   lowCut(on: boolean): void;
   mono(on: boolean): void;
+  /** Égaliseur 3 bandes (champs absents : inchangés). Refusé à `broadcast`. */
+  eq(patch: Partial<IEqSettings>): void;
+  /**
+   * Envoi vers un auxiliaire : niveau en dB et/ou prise pré/post (absents :
+   * inchangés). Permis à tout `kind`.
+   */
+  send(auxId: string, patch: Partial<ISendState>): void;
   pan(value: number): void;
   mute(on: boolean): void;
   /** Écoute (PFL ou AFL, selon le mode) : envoie la tranche sur le bus de solo. Ne touche pas au mix. */
@@ -104,10 +147,16 @@ export interface IConsole {
   readonly soloMode: SoloMode;
   /** Bascule PFL ⇄ AFL ; les solos en cours changent de prise, en fondu. */
   setSoloMode(mode: SoloMode): void;
-  /** Sous-groupes en solo (AFL). */
+  /** Sous-groupes et auxiliaires en solo (AFL). */
   readonly soloedGroups: readonly string[];
-  /** Écoute AFL d'un sous-groupe : après son fader, avant son mute. */
+  /** Écoute AFL d'un sous-groupe ou d'un auxiliaire : après son fader, avant son mute. */
   soloGroup(id: string, on: boolean): void;
+  /** Les auxiliaires : des bus nourris par les envois, reliés à rien. */
+  readonly auxes: readonly IBus[];
+  /** Un auxiliaire de plus, relié à rien (on l'écoute en solo). */
+  addAux(id: string, label?: string): IBus;
+  /** Retire un auxiliaire et les envois qui le nourrissent. */
+  removeAux(id: string): void;
   readonly channels: readonly IConsoleChannel[];
   channel(id: string): IConsoleChannel | null;
   /** Une source de plus, sur sa tranche, envoyée au master. */
@@ -126,7 +175,10 @@ export function createConsole(graph: IAudioGraph): IConsole {
   // Câble à gain (pas `fixed`) : c'est lui que le solo mène à zéro, en fondu.
   graph.connect(master, graph.speakers);
   const groups = new Map<string, IBus>();
+  const auxes = new Map<string, IBus>();
   const channels = new Map<string, IConsoleChannel>();
+  /** Par tranche : oublie ses envois vers un auxiliaire retiré. */
+  const forget = new Map<string, (auxId: string) => void>();
   const soloedGroups = new Set<string>();
   let monitor: MonitorSource = "master";
   let soloMode: SoloMode = "pfl";
@@ -191,9 +243,12 @@ export function createConsole(graph: IAudioGraph): IConsole {
       return [...soloedGroups];
     },
     soloGroup(id, on) {
-      const bus = groups.get(id);
+      const bus = groups.get(id) ?? auxes.get(id);
       if (bus === undefined)
-        throw new MediaGraphError("unknown", `sous-groupe « ${id} » inconnu`);
+        throw new MediaGraphError(
+          "unknown",
+          `sous-groupe ou auxiliaire « ${id} » inconnu`,
+        );
       if (on) {
         soloedGroups.add(id);
         graph.connect(afl(bus), soloBus);
@@ -261,6 +316,8 @@ export function createConsole(graph: IAudioGraph): IConsole {
         gainDb: 0,
         lowCut: false,
         mono: false,
+        eq: { ...FLAT_EQ },
+        sends: {},
         pan: 0,
         muted: false,
         solo: false,
@@ -279,6 +336,37 @@ export function createConsole(graph: IAudioGraph): IConsole {
         rampTo(ctx, level.gain, dbToGain(state.faderDb));
         rampTo(ctx, gate.gain, state.muted ? 0 : 1);
       };
+      /** Les deux prises d'envoi : avant le fader (celle du PFL), après le mute. */
+      const sendTap = (pre: boolean): IOutlet => (pre ? tap.pfl : out);
+      /** Prises où un câble d'envoi est posé, par auxiliaire. */
+      const wired = new Map<string, boolean>();
+      /**
+       * Pose ou règle le câble d'un envoi. Le niveau en service est celui du
+       * rotatif ; en pré-fader, zéro si la tranche est coupée (la prise est
+       * avant le mute). Rotatif fermé et aucun câble : rien n'est posé.
+       */
+      const applySend = (auxId: string): void => {
+        const aux = auxes.get(auxId);
+        const send = state.sends[auxId];
+        if (aux === undefined || send === undefined) return;
+        const db = send.pre && state.muted ? -Infinity : send.db;
+        const was = wired.get(auxId);
+        if (was !== undefined && was !== send.pre) {
+          // Pré ⇄ post : fondu croisé entre les deux prises.
+          graph.disconnect(sendTap(was), aux);
+          wired.delete(auxId);
+        }
+        if (!wired.has(auxId) && db === -Infinity) return;
+        graph.connect(sendTap(send.pre), aux, { gainDb: db });
+        wired.set(auxId, send.pre);
+      };
+      // L'auxiliaire retiré : son envoi est oublié (le graphe a déjà isolé le câble).
+      forget.set(id, (auxId) => {
+        wired.delete(auxId);
+        state.sends = Object.fromEntries(
+          Object.entries(state.sends).filter(([aux]) => aux !== auxId),
+        );
+      });
       const channel: IConsoleChannel = {
         id,
         label: source.label,
@@ -303,6 +391,28 @@ export function createConsole(graph: IAudioGraph): IConsole {
           need("channels").mono(on);
           state.mono = on;
         },
+        eq(patch) {
+          const s = need("insert");
+          s.eq(patch);
+          state.eq = { ...s.eqSettings };
+        },
+        send(auxId, patch) {
+          if (!auxes.has(auxId))
+            throw new MediaGraphError(
+              "unknown",
+              `auxiliaire « ${auxId} » inconnu`,
+            );
+          // Un envoi est un niveau, pas un traitement : permis à tout `kind`.
+          const current = state.sends[auxId] ?? CLOSED_SEND;
+          state.sends[auxId] = {
+            db:
+              patch.db === undefined
+                ? current.db
+                : clampDb(patch.db, -Infinity, SEND_MAX_DB),
+            pre: patch.pre ?? current.pre,
+          };
+          applySend(auxId);
+        },
         pan(value) {
           const s = need("pan");
           s.pan(value);
@@ -312,6 +422,8 @@ export function createConsole(graph: IAudioGraph): IConsole {
           if (level === null) need("mute").mute(on);
           state.muted = on;
           applyLevel();
+          // Les envois pré-fader prennent avant le mute : ils suivent à part.
+          for (const auxId of Object.keys(state.sends)) applySend(auxId);
         },
         solo(on) {
           // Écouter une tranche ne la traite pas : permis à tout `kind`.
@@ -347,6 +459,7 @@ export function createConsole(graph: IAudioGraph): IConsole {
       const channel = channels.get(id);
       if (channel === undefined) return;
       channels.delete(id);
+      forget.delete(id);
       graph.isolate(`${id}:tranche`);
       graph.isolate(`${id}:pfl`);
       graph.isolate(`${id}:afl`);
@@ -362,9 +475,29 @@ export function createConsole(graph: IAudioGraph): IConsole {
       return bus;
     },
 
+    get auxes() {
+      return [...auxes.values()];
+    },
+
+    addAux(id, label) {
+      const bus = graph.createBus(id, label);
+      auxes.set(id, bus);
+      return bus;
+    },
+
+    removeAux(id) {
+      if (!auxes.has(id)) return;
+      if (soloedGroups.delete(id)) applyMonitor();
+      graph.isolate(`${id}:afl`);
+      graph.removeBus(id);
+      auxes.delete(id);
+      for (const drop of forget.values()) drop(id);
+    },
+
     dispose() {
       // Retirer pendant le parcours d'une `Map` est défini : l'itérateur suit.
       for (const id of channels.keys()) desk.removeChannel(id);
+      for (const id of auxes.keys()) desk.removeAux(id);
       for (const id of groups.keys()) {
         graph.isolate(`${id}:afl`);
         graph.removeBus(id);

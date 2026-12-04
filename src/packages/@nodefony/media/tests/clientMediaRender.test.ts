@@ -339,6 +339,16 @@ describe("rendu réel — aucun gain ne produit de discontinuité", () => {
     ],
     ["fader du master −12 dB", ({ desk }) => desk.master.fader(-12), -32],
     ["mute du master", ({ desk }) => desk.master.mute(true), -Infinity],
+    // Insertion des trois filtres À CHAUD, puis cloche à +12 dB sur la raie.
+    ["égaliseur : médium +12 dB à 1 kHz", ({ ch }) => ch.eq({ midDb: 12 }), -8],
+    [
+      "envoi pré-fader ouvert vers un auxiliaire (le mix ne bouge pas)",
+      ({ desk, ch }) => {
+        desk.addAux("x1");
+        ch.send("x1", { db: 0, pre: true });
+      },
+      -20,
+    ],
     // La crête finale n'est pas jugée : elle dépend de la phase d'une source
     // qui démarre à la connexion (cf le rapport, « source non reliée »).
     [
@@ -366,6 +376,20 @@ describe("rendu réel — aucun gain ne produit de discontinuité", () => {
     expect(ratio).toBeLessThanOrEqual(2);
     if (final === -Infinity) expect(left).toBeLessThan(-100);
     else if (final !== null) expect(left).toBeCloseTo(final, 1);
+  });
+
+  /*
+   * Égaliseur : un gain de FILTRE posé d'un coup ne claque pas comme un gain
+   * d'amplitude — l'état du filtre lisse la transition. Mesuré : une
+   * correction qui MONTE ne distingue pas la rampe du saut (le signal grandit
+   * de toute façon) ; une correction qui DESCEND, si : médium −15 dB sur la
+   * raie, saut × 2,18, rampe × 1,00. La garde est donc écrite sur une coupe,
+   * au seuil de l'ADR (× 1,44).
+   */
+  it("sans clic : égaliseur, médium −15 dB à chaud sur la raie (seuil × 1,44)", async () => {
+    const { ratio, left } = await gesture(({ ch }) => ch.eq({ midDb: -15 }));
+    expect(ratio).toBeLessThanOrEqual(1.44);
+    expect(left).toBeCloseTo(-35, 1);
   });
 
   it("balance à +0,7 : la droite gagne, la gauche perd (loi du StereoPannerNode)", async () => {
@@ -1050,5 +1074,225 @@ describe("rendu réel — intensité (LUFS) par l'AudioWorklet", () => {
     expect(reading.shortTerm).toBeCloseTo(-23, 1);
     expect(reading.integrated).toBeCloseTo(-23, 1);
     tap.remove();
+  });
+});
+
+// ── Égaliseur 3 bandes et auxiliaires (console) ──
+
+describe("rendu réel — égaliseur 3 bandes de la tranche", () => {
+  /** Trois raies à −20 dBFS : sous le plateau grave, au médium, au-dessus du plateau aigu. */
+  const LOW = 30;
+  const MID = 1000;
+  const HIGH = 18_000;
+  const mix = (() => {
+    const [a, b, c] = [LOW, MID, HIGH].map((hz) => sine(hz, -20, 1, SR));
+    const out = new Float32Array(a?.length ?? 0);
+    for (let i = 0; i < out.length; i++)
+      out[i] = (a?.[i] ?? 0) + (b?.[i] ?? 0) + (c?.[i] ?? 0);
+    return out;
+  })();
+  /** Niveaux des trois raies à la sortie de la tranche, en régime établi. */
+  const eqScene = async (
+    setup: (ch: IConsoleChannel) => void,
+  ): Promise<{ low: number; mid: number; high: number; out: Float32Array }> => {
+    const [l] = await render(1, (ctx) => {
+      const desk = createConsole(createAudioGraph(ctx));
+      const ch = desk.addChannel("a", {
+        node: player(ctx, mix),
+        kind: "music",
+      });
+      setup(ch);
+    });
+    const out = l ?? new Float32Array(1);
+    return {
+      low: ampIn(out, LOW, 0.4, 0.9),
+      mid: ampIn(out, MID, 0.4, 0.9),
+      high: ampIn(out, HIGH, 0.4, 0.9),
+      out,
+    };
+  };
+
+  it("à plat (inséré puis éteint), la sortie est l'entrée — à l'arrondi flottant près", async () => {
+    const ref = await eqScene(() => undefined);
+    const x = await eqScene((ch) => {
+      ch.eq({ lowDb: 12, midDb: -9, highDb: 6 });
+      ch.eq({ on: false });
+    });
+    expect(
+      maxDifference(x.out.subarray(SR * 0.3), ref.out.subarray(SR * 0.3)),
+    ).toBeLessThan(1e-6);
+  });
+
+  it("grave +6 dB : la raie de 30 Hz monte, le médium et l'aigu ne bougent pas", async () => {
+    const x = await eqScene((ch) => ch.eq({ lowDb: 6 }));
+    expect(x.low).toBeGreaterThan(-20 + 5);
+    expect(x.low).toBeLessThan(-20 + 6.1);
+    expect(x.mid).toBeCloseTo(-20, 0);
+    expect(x.high).toBeCloseTo(-20, 1);
+  });
+
+  it("aigu +6 dB : la raie de 18 kHz monte, le grave et le médium ne bougent pas", async () => {
+    const x = await eqScene((ch) => ch.eq({ highDb: 6 }));
+    expect(x.high).toBeGreaterThan(-20 + 4.5);
+    expect(x.high).toBeLessThan(-20 + 6.1);
+    expect(x.mid).toBeCloseTo(-20, 0);
+    expect(x.low).toBeCloseTo(-20, 1);
+  });
+
+  it("médium −15 dB centré sur 1 kHz : la raie de 1 kHz perd 15 dB, exactement", async () => {
+    const x = await eqScene((ch) => ch.eq({ midDb: -15, midHz: 1000 }));
+    expect(x.mid).toBeCloseTo(-35, 1);
+    expect(x.low).toBeCloseTo(-20, 0);
+    expect(x.high).toBeCloseTo(-20, 0);
+  });
+
+  it("médium déplacé à 4 kHz : la raie de 1 kHz s'en écarte (moins de la moitié de la correction)", async () => {
+    const x = await eqScene((ch) => ch.eq({ midDb: 12, midHz: 4000 }));
+    expect(x.mid).toBeLessThan(-20 + 6);
+  });
+
+  it("éteint, les réglages restent ; rallumé, la correction revient", async () => {
+    const x = await eqScene((ch) => {
+      ch.eq({ midDb: -15 });
+      ch.eq({ on: false });
+      expect(ch.state.eq).toMatchObject({ on: false, midDb: -15 });
+      ch.eq({ on: true });
+    });
+    expect(x.mid).toBeCloseTo(-35, 1);
+  });
+
+  it("broadcast : l'égaliseur est un traitement, refusé", async () => {
+    await render(0.1, (ctx) => {
+      const desk = createConsole(createAudioGraph(ctx));
+      const c = desk.addChannel("c", {
+        node: player(ctx, mix),
+        kind: "broadcast",
+      });
+      expect(outcome(() => c.eq({ lowDb: 3 }))).toBe("MediaPolicyError");
+    });
+  });
+});
+
+describe("rendu réel — auxiliaires : envois pré et post fader", () => {
+  const WINDOW = [0.5, 0.9] as const;
+  /**
+   * Rend 1,1 s sur 4 canaux : 0-1 = les haut-parleurs, 2-3 = la sortie de
+   * l'auxiliaire `x1` (relié à rien, capté par dérivation).
+   */
+  const auxScene = (
+    setup: (scene: IDeskScene & { aux: IBus }) => void,
+    script?: (scene: IDeskScene & { aux: IBus }, at: At) => void,
+  ): Promise<Float32Array[]> =>
+    render(
+      1.1,
+      (ctx, at) => {
+        const desk = createConsole(createAudioGraph(ctx));
+        const a = desk.addChannel("a", {
+          node: player(ctx, TONES.a),
+          kind: "music",
+        });
+        const b = desk.addChannel("b", {
+          node: player(ctx, TONES.b),
+          kind: "voice",
+        });
+        const c = desk.addChannel("c", {
+          node: player(ctx, TONES.c),
+          kind: "broadcast",
+        });
+        const g1 = desk.addGroup("g1");
+        const aux = desk.addAux("x1", "Aux 1");
+        capture(ctx, aux.output);
+        const scene = { desk, a, b, c, g1, aux };
+        setup(scene);
+        script?.(scene, at);
+      },
+      4,
+    );
+
+  it("un auxiliaire neuf est muet, et ne part pas aux haut-parleurs", async () => {
+    const x = await auxScene(({ a }) => a.send("x1", { db: 0 }));
+    const speakers = tones(x, 0, WINDOW);
+    expect(speakers.a).toBeCloseTo(-20, 1);
+    expect(tones(x, 2, WINDOW).a).toBeCloseTo(-20, 1);
+    // Les rotatifs fermés n'envoient rien.
+    expect(tones(x, 2, WINDOW).b).toBeLessThan(GONE);
+    expect(tones(x, 2, WINDOW).c).toBeLessThan(GONE);
+  });
+
+  it("post-fader : l'envoi suit le fader (−6) et son propre niveau (−6) → −32", async () => {
+    const x = await auxScene(({ a }) => {
+      a.fader(-6);
+      a.send("x1", { db: -6 });
+    });
+    expect(tones(x, 2, WINDOW).a).toBeCloseTo(-32, 1);
+  });
+
+  it("post-fader : tranche coupée → envoi muet", async () => {
+    const x = await auxScene(({ a }) => {
+      a.send("x1", { db: 0 });
+      a.mute(true);
+    });
+    expect(tones(x, 2, WINDOW).a).toBeLessThan(GONE);
+  });
+
+  it("pré-fader : fader fermé → l'envoi reste à son niveau (−20 −6 = −26)", async () => {
+    const x = await auxScene(({ b }) => {
+      b.fader(-Infinity);
+      b.send("x1", { db: -6, pre: true });
+    });
+    expect(tones(x, 2, WINDOW).b).toBeCloseTo(-26, 1);
+    expect(tones(x, 0, WINDOW).b).toBeLessThan(GONE);
+  });
+
+  it("pré-fader : tranche coupée → envoi muet (la prise est avant le mute, le câble suit)", async () => {
+    const x = await auxScene(({ b }) => {
+      b.send("x1", { db: 0, pre: true });
+      b.mute(true);
+    });
+    expect(tones(x, 2, WINDOW).b).toBeLessThan(GONE);
+  });
+
+  it("broadcast : envoyé à 0 dB, il arrive dans l'auxiliaire bit pour bit", async () => {
+    const x = await auxScene(({ c }) => c.send("x1", { db: 0 }));
+    const from = SR * 0.5;
+    const tone = TONES.c.subarray(from, SR * 1.1);
+    expect(maxDifference(ch0(x, 2).subarray(from), tone)).toBe(0);
+    expect(maxDifference(ch0(x, 3).subarray(from), tone)).toBe(0);
+  });
+
+  it("le solo d'une tranche ne change pas l'auxiliaire (à l'arrondi flottant près)", async () => {
+    const setup = ({ a, b }: IDeskScene) => {
+      a.send("x1", { db: -3 });
+      b.send("x1", { db: -3, pre: true });
+    };
+    const ref = await auxScene(setup);
+    const x = await auxScene(setup, ({ c }, at) => at(0.3, () => c.solo(true)));
+    expect(mixGap(x, ref)).toBeLessThan(SAME_MIX);
+  });
+
+  it("solo AFL de l'auxiliaire : la régie l'entend, le master est intact", async () => {
+    const x = await auxScene(
+      ({ a }) => a.send("x1", { db: -6 }),
+      ({ desk }, at) => at(0.3, () => desk.soloGroup("x1", true)),
+    );
+    const heard = tones(x, 0, WINDOW);
+    expect(heard.a).toBeCloseTo(-26, 1);
+    expect(heard.b).toBeLessThan(GONE);
+  });
+
+  it("pré ⇄ post à chaud : fondu croisé sans discontinuité", async () => {
+    const setup = ({ a }: IDeskScene) => {
+      a.fader(-6);
+      a.send("x1", { db: 0 });
+    };
+    const ref = await auxScene(setup);
+    const x = await auxScene(setup, ({ a }, at) =>
+      at(0.3, () => a.send("x1", { pre: true })),
+    );
+    expect(
+      curve(ch0(x, 2), SR * 0.15) / curve(ch0(ref, 2), SR * 0.15),
+    ).toBeLessThanOrEqual(2);
+    // Après la bascule, la prise pré ignore le fader : −20.
+    expect(tones(x, 2, [0.7, 1.0]).a).toBeCloseTo(-20, 1);
   });
 });

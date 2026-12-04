@@ -22,6 +22,11 @@ import {
 import type { SourceSpec } from "../src/web/engine/AudioGraph";
 import { MASTER_BUS, createConsole } from "../src/web/console/Console";
 import {
+  EQ_GAIN_MAX_DB,
+  EQ_MID_MAX_HZ,
+  EQ_MID_MIN_HZ,
+} from "../src/web/console/ChannelStrip";
+import {
   monitorSource,
   soloFeeds,
 } from "../src/web/console/SoloLogic";
@@ -658,6 +663,121 @@ describe("console — tranches, sous-groupes, master", () => {
     d.dispose();
     expect(d.graph.dump().edges).toEqual([]);
     expect(d.graph.sources).toEqual([]);
+    expect(d.graph.buses).toEqual([]);
+  });
+});
+
+describe("console — égaliseur 3 bandes et auxiliaires", () => {
+  const desk = () => {
+    const fake = fakeGraphContext();
+    return { fake, desk: createConsole(createAudioGraph(asBase(fake))) };
+  };
+  const edges = (d: ReturnType<typeof createConsole>) =>
+    d.graph.dump().edges.map((e) => `${e.from}>${e.to}`);
+
+  it("l'égaliseur n'insère ses trois filtres qu'à la première correction", () => {
+    const { desk: d, fake } = desk();
+    const film = d.addChannel("film", source("music"));
+    const biquads = () => fake.created.filter((t) => t === "biquad").length;
+    const before = biquads();
+    film.eq({ lowDb: 0, midHz: 2000 });
+    film.eq({ on: false });
+    expect(biquads()).toBe(before);
+    film.eq({ on: true, midDb: 4 });
+    film.eq({ highDb: -3 });
+    expect(biquads()).toBe(before + 3);
+    expect(film.state.eq).toEqual({
+      on: true,
+      lowDb: 0,
+      midDb: 4,
+      midHz: 2000,
+      highDb: -3,
+    });
+  });
+
+  it("l'égaliseur borne ses réglages ; un NaN garde la valeur en place", () => {
+    const { desk: d } = desk();
+    const alice = d.addChannel("alice", source("voice"));
+    alice.eq({ lowDb: 40, midDb: -40, midHz: 20, highDb: 3 });
+    expect(alice.state.eq).toMatchObject({
+      lowDb: EQ_GAIN_MAX_DB,
+      midDb: -EQ_GAIN_MAX_DB,
+      midHz: EQ_MID_MIN_HZ,
+    });
+    alice.eq({ midHz: 50_000, highDb: Number.NaN });
+    expect(alice.state.eq.midHz).toBe(EQ_MID_MAX_HZ);
+    expect(alice.state.eq.highDb).toBe(3);
+  });
+
+  it("broadcast : l'égaliseur est refusé, les envois sont permis", () => {
+    const { desk: d } = desk();
+    d.addAux("x1");
+    const concert = d.addChannel("concert", source("broadcast"));
+    expect(concert.allows("insert")).toBe(false);
+    expect(() => concert.eq({ lowDb: 3 })).toThrow(MediaPolicyError);
+    concert.send("x1", { db: 0 });
+    expect(edges(d)).toContain("concert:tranche>x1");
+  });
+
+  it("un auxiliaire n'est relié à rien ; un rotatif fermé ne pose aucun câble", () => {
+    const { desk: d } = desk();
+    const alice = d.addChannel("alice", source("voice"));
+    d.addAux("x1", "Aux 1");
+    expect(d.auxes.map((a) => a.id)).toEqual(["x1"]);
+    alice.send("x1", { pre: true });
+    expect(edges(d).filter((e) => e.includes("x1"))).toEqual([]);
+    expect(alice.state.sends).toEqual({ x1: { db: -Infinity, pre: true } });
+    expect(() => alice.send("inconnu", { db: 0 })).toThrow(MediaGraphError);
+  });
+
+  it("post-fader part de la sortie de la tranche, pré-fader de la prise PFL", () => {
+    const { desk: d } = desk();
+    const alice = d.addChannel("alice", source("voice"));
+    d.addAux("x1");
+    alice.send("x1", { db: -6 });
+    expect(edges(d)).toContain("alice:tranche>x1");
+    alice.send("x1", { pre: true });
+    expect(edges(d)).toContain("alice:pfl>x1");
+    expect(edges(d)).not.toContain("alice:tranche>x1");
+    const wire = d.graph.dump().edges.find((e) => e.to === "x1");
+    expect(wire?.gainDb).toBe(-6);
+  });
+
+  it("pré-fader : couper la tranche ferme le câble, la rouvrir le rend", () => {
+    const { desk: d } = desk();
+    const alice = d.addChannel("alice", source("voice"));
+    d.addAux("x1");
+    alice.send("x1", { db: -3, pre: true });
+    alice.mute(true);
+    const gain = () => d.graph.dump().edges.find((e) => e.to === "x1")?.gainDb;
+    expect(gain()).toBe(-Infinity);
+    expect(alice.state.sends.x1?.db).toBe(-3);
+    alice.mute(false);
+    expect(gain()).toBe(-3);
+  });
+
+  it("solo AFL d'un auxiliaire ; le retirer efface ses envois et rend la régie au master", () => {
+    const { desk: d } = desk();
+    const alice = d.addChannel("alice", source("voice"));
+    d.addAux("x1");
+    alice.send("x1", { db: 0 });
+    d.soloGroup("x1", true);
+    expect(d.monitor).toBe("solo");
+    expect(edges(d)).toContain("x1:afl>solo");
+    d.removeAux("x1");
+    expect(d.monitor).toBe("master");
+    expect(d.auxes).toEqual([]);
+    expect(alice.state.sends).toEqual({});
+    expect(edges(d).filter((e) => e.includes("x1"))).toEqual([]);
+  });
+
+  it("dispose() retire aussi les auxiliaires", () => {
+    const { desk: d } = desk();
+    const alice = d.addChannel("alice", source("voice"));
+    d.addAux("x1");
+    alice.send("x1", { db: 0, pre: true });
+    d.dispose();
+    expect(d.graph.dump().edges).toEqual([]);
     expect(d.graph.buses).toEqual([]);
   });
 });

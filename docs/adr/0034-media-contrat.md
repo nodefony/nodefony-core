@@ -229,9 +229,20 @@ tests de rendu, qui tombent si une rampe devient un saut (21 tests sur 62).
 **Ordre de la tranche**, figé :
 
 ```
-source → trim (gain) → coupe-bas → mono (matrice M/S, en rampe) → balance
-       → [prise PFL] → fader → [prise AFL] → mute → affectations aux bus
+source → trim (gain) → coupe-bas → mono (matrice M/S, en rampe) → égaliseur
+       → balance → [prise PFL, envois pré] → fader → [prise AFL] → mute
+       → affectations aux bus, envois post
 ```
+
+- **Égaliseur 3 bandes** [mesuré, 2026-12-04] : grave en plateau (80 Hz),
+  médium en cloche réglable (100 Hz … 8 kHz, Q = 0,7), aigu en plateau
+  (12 kHz), ±15 dB chacun ; un `insert` (D3), refusé à `broadcast`. Trois
+  `BiquadFilterNode` insérés à la **première correction** seulement, comme
+  la balance ; à plat ou éteint, la sortie est l'entrée à l'arrondi
+  flottant près (écart < 10⁻⁶). Gains en rampe : un gain de filtre posé d'un
+  coup ne claque pas en montant, mais claque en coupant (médium −15 dB sur la
+  raie : × 2,18 posé d'un coup, × 1,00 en rampe) ; le test D5 porte donc sur
+  une coupe.
 
 - **Mono** par une rampe sur les côtés d'une matrice M/S, et non par
   `channelCount = 1`. Le résultat est le même, ½(G + D), mais sans bascule
@@ -255,8 +266,9 @@ source → trim (gain) → coupe-bas → mono (matrice M/S, en rampe) → balanc
   haut (`model/faderLaw.ts`).
 - [conçu] **Ducking** (sous-ticket 6).
 
-**Sorties en flux, envois, mix-minus** [conçu, sous-ticket 5]. Ce contrat
-est écrit avant le code, pour que le sous-ticket ne le réinvente pas :
+**Sorties en flux, envois, mix-minus** [envois mesurés le 2026-12-04 ;
+sorties et mix-minus conçus, sous-ticket 5]. Ce contrat est écrit avant le
+code, pour que le sous-ticket ne le réinvente pas :
 
 - **Une sortie** est un bus dont la destination est un
   `MediaStreamAudioDestinationNode`. Elle expose `.stream`, un
@@ -276,8 +288,15 @@ est écrit avant le code, pour que le sous-ticket ne le réinvente pas :
   - **pré-fader** : prise après la balance, avant le fader ; l'envoi ignore
     le fader de la tranche, pas son mute. C'est le « post-EQ, pré-fader »
     d'un retour de scène : le mix du musicien ne bouge pas quand la façade
-    déplace ses faders. Aucune prise avant l'égaliseur n'est proposée : la
-    tranche n'a qu'un coupe-bas.
+    déplace ses faders. Aucune prise avant l'égaliseur n'est proposée.
+  - **Mesuré** (`createConsole`, `addAux`, `channel.send(aux, { db, pre })`) :
+    un auxiliaire est un bus relié à **rien** (sa sortie en flux attend la
+    sortie ci-dessus) ; on l'écoute par son solo AFL, comme un sous-groupe.
+    Un envoi est un câble à gain du graphe ; fermé (`-Infinity`, le défaut),
+    aucun câble n'est posé. Pré-fader, le câble part de la prise PFL et est
+    mené à zéro quand la tranche est coupée ; passer de pré à post est un
+    fondu croisé entre deux câbles (D5). Le solo d'une tranche ne change pas
+    un auxiliaire (même tolérance que le master).
 - **Envois d'une source `broadcast` : permis** [tranché le 2026-12-04].
   - **Pourquoi.** Un envoi est un **niveau**, de même nature que le fader
     déjà permis par D3, et non un traitement. La liste fermée de D3 ne change
@@ -291,7 +310,8 @@ est écrit avant le code, pour que le sous-ticket ne le réinvente pas :
     sa prise pré-fader est la sortie de la source elle-même, et sa prise
     post-fader suit son nœud de niveau (fader, mute).
   - **Invariant.** À 0 dB, la copie arrivée dans le bus est l'entrée **bit
-    pour bit** (écart nul), comme pour le fader en D3. Un test le prouve.
+    pour bit** (écart nul), comme pour le fader en D3. Mesuré
+    (`clientMediaRender.test.ts`, « broadcast : envoyé à 0 dB »).
   - **Question réservée.** Aujourd'hui, un bus n'a aucun traitement (somme,
     fader, mute). Le jour où un bus en portera un, par exemple le préréglage
     « voix » du master, un `broadcast` qui y arrive sera traité avec le
