@@ -604,6 +604,27 @@ y joint les cookies de sa victime, et la réponse — son profil — atterrit da
 page hostile, où une attaque de type Spectre peut la lire. Avec `same-origin`, le navigateur
 bloque la réponse AVANT qu'elle n'entre dans ce processus.
 
+**Ouvrir UN dossier, pas le site** — `corpByPath` donne sa propre valeur à tout ce qui est servi
+sous un préfixe de chemin (`firewall.ts#Firewall.applySecurityHeaders`). Cas d'école : les
+images d'un courriel. Un webmail affiché dans un navigateur (Gmail, Outlook, Free…) charge
+`https://ton-app/mail/logo.png` depuis SA page — une inclusion cross-origin, que `same-origin`
+bloque : le courriel arrive sans ses images.
+
+```ts
+use("@nodefony/security", {
+  headers: {
+    corp: "same-origin", // le site reste fermé
+    corpByPath: { "/mail/": "cross-origin" }, // les images des courriels s'affichent partout
+  },
+});
+```
+
+Un préfixe commence et finit par `/` (`/mail` couvrirait aussi `/mailbox/` : refusé au
+démarrage). Le plus long l'emporte (`/public/private/` sur `/public/`), le chemin est comparé
+sous sa forme normalisée, et seul CORP change — la politique de contenu reste celle du site.
+N'y ranger que des ressources **publiques** : `cross-origin` les rend chargeables par toute
+origine, cookies de la victime compris.
+
 ### `Origin-Agent-Cluster` — un bac à sable par origine
 
 **La menace** : plusieurs origines partageant heap et processus, donc des canaux auxiliaires
@@ -641,6 +662,7 @@ Dérivé du schéma Zod `headersSchema` (`config.ts#headersSchema`).
 | `coop` | enum, optionnel | absent | `Cross-Origin-Opener-Policy`. |
 | `coep` | enum, optionnel | absent | `Cross-Origin-Embedder-Policy`. |
 | `corp` | enum, optionnel | absent | `Cross-Origin-Resource-Policy`. |
+| `corpByPath` | préfixe → enum | `{}` | `Cross-Origin-Resource-Policy` propre à un préfixe de chemin (`/mail/`), à la place de `corp`. |
 | `originAgentCluster` | booléen, optionnel | absent | Émet `Origin-Agent-Cluster: ?1`. |
 | `permissionsPolicy` | chaîne, optionnelle | absent | Valeur de `Permissions-Policy`. |
 
@@ -923,6 +945,7 @@ porte sa description, ce qui en fait la référence toujours à jour des défaut
 | `<script>` inline bloqué                                 | Le template ne reprend pas le nonce                                                                          | Rendre `<script nonce="…">` depuis `context.cspNonce`                                                        |
 | CSP contenant `'nonce-{{nonce}}'` littéral               | `cspNonces` désactivé, placeholder laissé                                                                    | Nodefony purge le résiduel (`securityHeaders.ts#ISecurityHeadersOptions.cspNonces`) ; retirer le placeholder |
 | Une extension `script-src` de module sans effet          | Second en-tête / directive dupliquée (ignorée, W3C CSP3 §3)                                                  | Déclarer un fragment via `registerCspOrigins()`, jamais un `setHeader`                                       |
+| Images d'un courriel absentes dans un webmail            | `corp: "same-origin"` refuse l'inclusion par la page du webmail                                              | `corpByPath: { "/mail/": "cross-origin" }`, et ranger les images publiques sous `/mail/`                     |
 | Assets tiers cassés après activation de l'isolation      | `coep: "require-corp"` exige CORP/CORS sur **chaque** ressource                                              | Retirer `coep` ou faire annoncer les ressources                                                              |
 | HSTS absent en développement                             | Posé sur TLS uniquement (`http-kernel.ts#HttpKernel.getErrorRenderer`)                                       | Comportement conforme RFC 6797 — vérifier sur le port HTTPS                                                  |
 | Le CSP est plus large en dev qu'en prod                  | `@nodefony/frontend` déclare les origines Vite (`FrontendService.ts#FrontendService.#buildEntries`)          | Attendu : le fragment n'existe pas en production                                                             |

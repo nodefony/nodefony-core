@@ -133,6 +133,32 @@ interface IHeaderCapableResponse {
  * `@nodefony/http` au runtime (résolution par le container). `null` = en-tête
  * non émis.
  */
+/** Préfixe de `headers.corpByPath` et la table d'en-têtes qu'il sert. */
+interface ICorpOverride {
+  readonly prefix: string;
+  readonly headers: SecurityHeaders;
+}
+
+/**
+ * Chemin d'une requête, sans la reconstruire : `request.pathname` (forme
+ * normalisée WHATWG — découpe canonique ou URL parsée) en premier, car lire
+ * `req.url` sur le getter paresseux HTTP construirait l'URL à CHAQUE requête.
+ * WebSocket (URL posée sur la requête, pas de pathname) → `url`.
+ *
+ * @param req - requête du contexte, absente sur un contexte incomplet.
+ * @returns le chemin, ou `null` si la requête n'en porte pas.
+ */
+function pathnameOf(
+  req: { pathname?: unknown; url?: unknown } | null | undefined,
+): string | null {
+  if (!req) return null;
+  const rp = req.pathname;
+  if (typeof rp === "string") return rp;
+  const url = req.url;
+  if (typeof url === "string") return url || null;
+  return url instanceof URL ? url.pathname : null;
+}
+
 interface ITransportSecurityHeaders {
   strictTransportSecurity: string | null;
   frameOptions: string | null;
@@ -202,6 +228,9 @@ class Firewall extends Service implements IFirewall {
   // En-têtes de sécurité applicatifs (CSP, Referrer-Policy, COOP/COEP/CORP…) —
   // null si désactivés. Le socle transport (nosniff/frame/HSTS) reste dans http.
   #securityHeaders: SecurityHeaders | null = null;
+  // `headers.corpByPath` : tables composées au démarrage, préfixe le plus long
+  // d'abord — null sans surcharge (cas courant : aucun chemin lu par réponse).
+  #corpByPath: readonly ICorpOverride[] | null = null;
   // Fragments CSP déclarés par module (origines Vite dev…) — null tant qu'aucun
   // module n'en enregistre. Mergés dans le CSP de base au (dé)enregistrement.
   #cspFragments: Map<string, CspFragment> | null = null;
@@ -347,10 +376,18 @@ class Firewall extends Service implements IFirewall {
         this.#config.headers.cspReport,
       );
       this.#cspBase = this.#composeCspBase(this.#config.headers.csp);
-      this.#securityHeaders = this.#newSecurityHeaders({
+      this.#installSecurityHeaders({
         ...this.#config.headers,
         csp: this.#cspBase,
       });
+      for (const [prefix, corp] of Object.entries(
+        this.#config.headers.corpByPath,
+      )) {
+        this.log(
+          `Cross-Origin-Resource-Policy « ${corp} » servi sous ${prefix} (headers.corpByPath)`,
+          "INFO",
+        );
+      }
       // Collecteur local : seulement si la politique désigne NOTRE route. Un
       // collecteur tiers (URL écrite par l’application) reçoit sans nous.
       if (
@@ -796,6 +833,7 @@ class Firewall extends Service implements IFirewall {
         coop: config.headers.coop,
         coep: config.headers.coep,
         corp: config.headers.corp,
+        corpByPath: { ...config.headers.corpByPath },
         originAgentCluster: config.headers.originAgentCluster,
         permissionsPolicy: config.headers.permissionsPolicy,
       },
@@ -910,20 +948,8 @@ class Firewall extends Service implements IFirewall {
     if (this.#configError) return true; // fail-closed : tout capturer
     if (!this.#areas) return false; // aucune zone → court-circuit hot-path
     // Pathname extrait UNE fois (vs N fois si chaque area.match le recalculait).
-    // F-B : `request.pathname` (string, forme normalisée WHATWG garantie —
-    // découpe canonique ou URL parsée) en premier : lire `req.url` sur le
-    // getter paresseux HTTP construirait l'URL à CHAQUE requête. WS (URL
-    // posée sur la requête, pas de pathname) → branche historique.
-    const req = context.request;
-    if (!req) return false;
-    const rp = (req as { pathname?: unknown }).pathname;
-    let pathname: string;
-    if (typeof rp === "string") {
-      pathname = rp;
-    } else {
-      if (!req.url) return false;
-      pathname = req.url instanceof URL ? req.url.pathname : String(req.url);
-    }
+    const pathname = pathnameOf(context.request);
+    if (pathname === null) return false;
     const area = this.matchPath(
       pathname,
       (context as { domain?: string }).domain,
@@ -1281,11 +1307,25 @@ class Firewall extends Service implements IFirewall {
     contentType?: string | null,
     servedAsFile = false,
   ): void {
-    const sh = this.#securityHeaders;
+    let sh = this.#securityHeaders;
     if (!sh) return;
     const response = (context as { response?: IHeaderCapableResponse | null })
       .response;
     if (typeof response?.setHeader !== "function") return;
+    // CORP par chemin (`headers.corpByPath`) : le chemin n'est lu que si une
+    // surcharge existe ; tables composées au démarrage, aucune allocation.
+    const overrides = this.#corpByPath;
+    if (overrides !== null) {
+      const pathname = pathnameOf(context.request);
+      if (pathname !== null) {
+        for (const override of overrides) {
+          if (pathname.startsWith(override.prefix)) {
+            sh = override.headers;
+            break;
+          }
+        }
+      }
+    }
     // CSP per-route (`@Csp`, P6) : directives additionnelles posées par le Resolver
     // sur le contexte au match (`null` = cas courant → 0 composition). Le merge
     // n'est payé QUE sur ces routes.
@@ -1431,10 +1471,7 @@ class Firewall extends Service implements IFirewall {
     const csp = mergeCspFragments(this.#cspMerged ?? this.#cspBase, [fragment]);
     fragments.set(moduleName, fragment);
     this.#cspMerged = csp;
-    this.#securityHeaders = this.#newSecurityHeaders({
-      ...config.headers,
-      csp,
-    });
+    this.#installSecurityHeaders({ ...config.headers, csp });
   }
 
   /**
@@ -1594,7 +1631,36 @@ class Firewall extends Service implements IFirewall {
         ? mergeCspFragments(base, this.#cspFragments.values())
         : base;
     this.#cspMerged = csp === base ? null : csp;
-    this.#securityHeaders = this.#newSecurityHeaders({ ...headers, csp });
+    this.#installSecurityHeaders({ ...headers, csp });
+  }
+
+  /**
+   * Pose la table des en-têtes applicatifs ET celles des chemins à CORP
+   * propre (`headers.corpByPath`) : mêmes options, seule la valeur de CORP
+   * change, une table par valeur distincte — partagée par ses préfixes.
+   */
+  #installSecurityHeaders(
+    headers: ConstructorParameters<typeof SecurityHeaders>[0],
+  ): void {
+    const main = this.#newSecurityHeaders(headers);
+    this.#securityHeaders = main;
+    const byPath = this.#config?.headers.corpByPath;
+    if (byPath === undefined) {
+      this.#corpByPath = null;
+      return;
+    }
+    const byValue = new Map<string, SecurityHeaders>();
+    const overrides: ICorpOverride[] = [];
+    for (const [prefix, corp] of Object.entries(byPath)) {
+      let table = corp === headers.corp ? main : byValue.get(corp);
+      if (table === undefined) {
+        table = this.#newSecurityHeaders({ ...headers, corp });
+        byValue.set(corp, table);
+      }
+      overrides.push({ prefix, headers: table });
+    }
+    overrides.sort((a, b) => b.prefix.length - a.prefix.length);
+    this.#corpByPath = overrides.length > 0 ? overrides : null;
   }
 
   /**
