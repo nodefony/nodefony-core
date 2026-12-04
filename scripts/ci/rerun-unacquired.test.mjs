@@ -15,6 +15,7 @@ import {
   AGGREGATORS,
   MAX_ATTEMPT,
   UNACQUIRED_MARK,
+  api,
   decideRerun,
   isUnacquired,
 } from "./rerun-unacquired.mjs";
@@ -103,6 +104,51 @@ describe("relance — la décision", () => {
       isUnacquired([{ message: "Process completed with exit code 1." }]),
     ).toBe(false);
     expect(isUnacquired([])).toBe(false);
+  });
+});
+
+describe("relance — les hoquets de l'API de GitHub (#1085)", () => {
+  /** Requête simulée : rend les statuts dans l'ordre, et compte les appels. */
+  const scripted = (...steps) => {
+    const calls = { count: 0 };
+    const request = async () => {
+      const step = steps[Math.min(calls.count, steps.length - 1)];
+      calls.count += 1;
+      if (step instanceof Error) throw step;
+      return new Response(step === 204 ? null : JSON.stringify({ step }), {
+        status: step,
+      });
+    };
+    return { calls, request };
+  };
+  const opts = (request) => ({ token: "t", request, delaysMs: [0, 0] });
+
+  it("réessaie un 502 et rend le corps du 200 qui suit", async () => {
+    const { calls, request } = scripted(502, 200);
+    await expect(api("/x", opts(request))).resolves.toEqual({ step: 200 });
+    expect(calls.count).toBe(2);
+  });
+
+  it("réessaie une erreur réseau et un 429", async () => {
+    const { calls, request } = scripted(
+      new TypeError("fetch failed"),
+      429,
+      200,
+    );
+    await expect(api("/x", opts(request))).resolves.toEqual({ step: 200 });
+    expect(calls.count).toBe(3);
+  });
+
+  it("lève au PREMIER appel sur une erreur du client (404)", async () => {
+    const { calls, request } = scripted(404, 200);
+    await expect(api("/x", opts(request))).rejects.toThrow(/→ 404/);
+    expect(calls.count).toBe(1);
+  });
+
+  it("lève avec le dernier statut après trois 502", async () => {
+    const { calls, request } = scripted(502);
+    await expect(api("/x", opts(request))).rejects.toThrow(/→ 502/);
+    expect(calls.count).toBe(3);
   });
 });
 

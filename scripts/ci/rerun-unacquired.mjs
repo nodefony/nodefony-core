@@ -82,28 +82,59 @@ export function isUnacquired(annotations) {
 }
 
 /**
+ * Délais avant chaque réessai d'un appel transitoire (ms) : trois tentatives au plus.
+ * Le filet ne doit pas tomber au premier hoquet de GitHub (#1085, un 502 a
+ * laissé `dev` rouge sans que rien ne soit relancé).
+ */
+export const RETRY_DELAYS_MS = [2_000, 6_000];
+
+/** Statut que GitHub rend quand il a trébuché, pas quand la requête est fausse. */
+const isTransient = (status) => status >= 500 || status === 429;
+
+/**
  * Appelle l'API REST de GitHub et rend le corps JSON (ou `null` sans corps).
  *
+ * Une réponse 5xx, un 429 ou une erreur réseau se réessaient après chaque délai
+ * de `delaysMs` ; une erreur du client (4xx) lève tout de suite.
+ *
  * @param {string} route - chemin sous `https://api.github.com`
- * @param {{ method?: string, token: string }} options - verbe et jeton
+ * @param {{ method?: string, token: string, request?: typeof fetch, delaysMs?: readonly number[] }} options
+ *   - verbe, jeton ; `request` et `delaysMs` se remplacent dans les tests
  * @returns {Promise<unknown>}
- * @throws Quand l'API répond hors 2xx.
+ * @throws Quand l'API répond hors 2xx, ou que la dernière tentative échoue.
  */
-async function api(route, { method = "GET", token }) {
-  const response = await fetch(`https://api.github.com${route}`, {
-    method,
-    headers: {
-      accept: "application/vnd.github+json",
-      authorization: `Bearer ${token}`,
-      "x-github-api-version": "2022-11-28",
-    },
-  });
-  if (!response.ok) {
-    throw new Error(
-      `${method} ${route} → ${response.status} ${await response.text()}`,
+export async function api(
+  route,
+  { method = "GET", token, request = fetch, delaysMs = RETRY_DELAYS_MS },
+) {
+  for (let attempt = 0; ; attempt += 1) {
+    const last = attempt >= delaysMs.length;
+    let response;
+    try {
+      response = await request(`https://api.github.com${route}`, {
+        method,
+        headers: {
+          accept: "application/vnd.github+json",
+          authorization: `Bearer ${token}`,
+          "x-github-api-version": "2022-11-28",
+        },
+      });
+    } catch (error) {
+      if (last) throw error;
+    }
+    if (response?.ok) {
+      return response.status === 204 ? null : response.json();
+    }
+    if (response && (last || !isTransient(response.status))) {
+      throw new Error(
+        `${method} ${route} → ${response.status} ${await response.text()}`,
+      );
+    }
+    console.log(
+      `::warning::${method} ${route} → ${response?.status ?? "erreur réseau"}, nouvel essai (${attempt + 2}/${delaysMs.length + 1})`,
     );
+    await new Promise((resolve) => setTimeout(resolve, delaysMs[attempt]));
   }
-  return response.status === 204 ? null : response.json();
 }
 
 /**
