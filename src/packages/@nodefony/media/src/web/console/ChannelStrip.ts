@@ -29,9 +29,9 @@
  *    coupe-bas, mono, égaliseur, balance) — un `GainNode` à 1, donc
  *    l'identité. C'est là que la console prend son écoute PFL (« pre-fader
  *    listen », le solo) et ses envois pré-fader ;
- *  - `eq()` : un égaliseur 3 bandes de console — grave en plateau (80 Hz),
- *    médium en cloche à fréquence réglable (100 Hz … 8 kHz), aigu en plateau
- *    (12 kHz), ±15 dB chacun. Trois `BiquadFilterNode` insérés après
+ *  - `eq()` : un égaliseur 3 bandes de console — grave en plateau (repère
+ *    80 Hz), médium en cloche à fréquence réglable (100 Hz … 8 kHz), aigu en
+ *    plateau (repère 12 kHz), ±15 dB chacun. Trois `BiquadFilterNode` insérés après
  *    l'intensité et avant la balance, à la PREMIÈRE demande : à 0 dB, un
  *    filtre en plateau ou en cloche a ses coefficients de numérateur égaux à
  *    ceux du dénominateur, il est l'identité (à l'arrondi flottant près). Le
@@ -58,10 +58,23 @@ export const TRIM_MAX_DB = 20;
 
 /** Égaliseur 3 bandes : correction maximale de chaque bande, en dB (±). */
 export const EQ_GAIN_MAX_DB = 15;
-/** Fréquence du plateau grave, en Hz (fixe, comme sur une console). */
+/**
+ * Repères des plateaux, en Hz : ce qu'une console grave sur sa face (80 Hz,
+ * 12 kHz) — le point où, bouton à fond, le plateau est à 3 dB de son plein
+ * effet.
+ */
 export const EQ_LOW_HZ = 80;
-/** Fréquence du plateau aigu, en Hz (fixe). */
 export const EQ_HIGH_HZ = 12_000;
+/**
+ * Fréquences réellement données aux `BiquadFilterNode`. Pour Web Audio, la
+ * fréquence d'un plateau est le MILIEU de sa pente (Audio EQ Cookbook, S = 1) :
+ * posé à 80 Hz, le grave n'y fait que la moitié de sa correction (+7,5 dB sur
+ * +15). Placé à 121 Hz (×1,52) et l'aigu à 8,9 kHz (÷1,35), un bouton à
+ * +15 dB donne +12,0 dB aux repères — calculé sur les formules de la
+ * spécification, mesuré en rendu réel (test « repères à −3 dB »).
+ */
+export const EQ_LOW_SHELF_HZ = 121;
+export const EQ_HIGH_SHELF_HZ = 8_900;
 /** Course de la fréquence du médium, en Hz. */
 export const EQ_MID_MIN_HZ = 100;
 export const EQ_MID_MAX_HZ = 8_000;
@@ -360,10 +373,10 @@ export function createChannelStrip(
       // Rien à corriger : l'égaliseur reste hors du graphe. La fréquence du
       // médium est retenue et posée à l'insertion.
       if (neutral) return;
-      const low = band("lowshelf", EQ_LOW_HZ);
+      const low = band("lowshelf", EQ_LOW_SHELF_HZ);
       const peak = band("peaking", eqSettings.midHz);
       peak.Q.value = EQ_MID_Q;
-      const high = band("highshelf", EQ_HIGH_HZ);
+      const high = band("highshelf", EQ_HIGH_SHELF_HZ);
       low.connect(peak).connect(high);
       insert(level, panner ?? pre, low, high);
       eqBands = { low, mid: peak, high };

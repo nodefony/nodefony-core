@@ -242,7 +242,11 @@ source → trim (gain) → coupe-bas → mono (matrice M/S, en rampe) → égali
   flottant près (écart < 10⁻⁶). Gains en rampe : un gain de filtre posé d'un
   coup ne claque pas en montant, mais claque en coupant (médium −15 dB sur la
   raie : × 2,18 posé d'un coup, × 1,00 en rampe) ; le test D5 porte donc sur
-  une coupe.
+  une coupe. **Repères des plateaux** : 80 Hz et 12 kHz sont, comme sur la
+  face d'une console, le point à 3 dB du plein effet. Pour Web Audio, la
+  fréquence d'un plateau est le milieu de sa pente (Audio EQ Cookbook,
+  S = 1) : posé à 80 Hz, le grave n'y donnait que +7,5 dB sur +15 (mesuré).
+  Les filtres sont donc placés à 121 Hz et 8,9 kHz : +12,0 dB aux repères.
 
 - **Mono** par une rampe sur les côtés d'une matrice M/S, et non par
   `channelCount = 1`. Le résultat est le même, ½(G + D), mais sans bascule

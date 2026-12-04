@@ -26,7 +26,12 @@ import { AudioWorkletNode, OfflineAudioContext } from "node-web-audio-api";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { MediaPolicyError, dbToGain } from "../src/index";
 import type { ILoudness, SourceKind } from "../src/index";
-import { createChannelStrip } from "../src/web/console/ChannelStrip";
+import {
+  EQ_HIGH_HZ,
+  EQ_LOW_HZ,
+  createChannelStrip,
+} from "../src/web/console/ChannelStrip";
+import type { IEqSettings } from "../src/web/console/ChannelStrip";
 import { createConsole } from "../src/web/console/Console";
 import type {
   IConsole,
@@ -1190,6 +1195,24 @@ describe("rendu réel — égaliseur 3 bandes de la tranche", () => {
       ch.eq({ on: true });
     });
     expect(x.mid).toBeCloseTo(-35, 1);
+  });
+
+  it("repères à −3 dB : grave et aigu à +15 dB donnent +12 dB à 80 Hz et à 12 kHz", async () => {
+    const at = async (hz: number, patch: Partial<IEqSettings>) => {
+      const [l] = await render(1, (ctx) => {
+        const desk = createConsole(createAudioGraph(ctx));
+        const ch = desk.addChannel("a", {
+          node: player(ctx, sine(hz, -20, 1, SR)),
+          kind: "music",
+        });
+        ch.eq(patch);
+      });
+      return ampIn(l ?? new Float32Array(1), hz, 0.4, 0.9) + 20;
+    };
+    expect(await at(EQ_LOW_HZ, { lowDb: 15 })).toBeCloseTo(12, 0);
+    expect(await at(EQ_HIGH_HZ, { highDb: 15 })).toBeCloseTo(12, 0);
+    // Une octave plus loin, le plateau est presque entier.
+    expect(await at(EQ_LOW_HZ / 2, { lowDb: 15 })).toBeGreaterThan(13.5);
   });
 
   it("broadcast : l'égaliseur est un traitement, refusé", async () => {
