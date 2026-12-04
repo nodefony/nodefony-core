@@ -264,15 +264,35 @@ est écrit avant le code, pour que le sous-ticket ne le réinvente pas :
   (`ChannelLayout`). Une sortie vers un pair WebRTC est **mono** par
   défaut : Opus n'émet en stéréo que si le SDP le négocie (RFC 7587,
   paramètre `stereo`, défaut 0). Un enregistrement peut être stéréo.
-- **Un envoi** copie le signal d'une tranche vers un bus, avec son propre
-  niveau, en rampe (D5).
+- **Un envoi** est le rotatif AUX d'une console : il copie le signal d'une
+  tranche vers un bus, avec son propre niveau, en rampe (D5). La tranche
+  continue vers ses bus d'affectation sans changement.
   - **post-fader** (défaut) : prise après le fader et le mute ; l'envoi suit
-    le mix.
+    le mix (réverb, enregistrement).
   - **pré-fader** : prise après la balance, avant le fader ; l'envoi ignore
-    le fader de la tranche, pas son mute.
-  - Un envoi est un **niveau**, pas un traitement. Il est donc proposé
-    **permis pour tous les `kind`**, `broadcast` compris : la liste fermée de
-    D3 reste inchangée. À confirmer à l'implémentation.
+    le fader de la tranche, pas son mute. C'est le « post-EQ, pré-fader »
+    d'un retour de scène : le mix du musicien ne bouge pas quand la façade
+    déplace ses faders. Aucune prise avant l'égaliseur n'est proposée : la
+    tranche n'a qu'un coupe-bas.
+- **Envois d'une source `broadcast` : permis** [tranché le 2026-12-04].
+  - **Pourquoi.** Un envoi est un **niveau**, de même nature que le fader
+    déjà permis par D3, et non un traitement. La liste fermée de D3 ne change
+    pas. L'interdire exclurait d'office la radio de tout mix-minus : l'invité
+    au téléphone parlerait sur une émission qu'il n'entend pas, et un
+    enregistrement par sortie ne la contiendrait pas.
+  - **Précédent dans le code.** La prise d'écoute PFL/AFL d'un `broadcast`
+    est déjà une dérivation qui porte un gain (`web/console/Console.ts`,
+    les deux prises d'écoute).
+  - **Sans tranche.** Un `broadcast` n'a ni trim, ni coupe-bas, ni balance :
+    sa prise pré-fader est la sortie de la source elle-même, et sa prise
+    post-fader suit son nœud de niveau (fader, mute).
+  - **Invariant.** À 0 dB, la copie arrivée dans le bus est l'entrée **bit
+    pour bit** (écart nul), comme pour le fader en D3. Un test le prouve.
+  - **Question réservée.** Aujourd'hui, un bus n'a aucun traitement (somme,
+    fader, mute). Le jour où un bus en portera un, par exemple le préréglage
+    « voix » du master, un `broadcast` qui y arrive sera traité avec le
+    mix. Il faudra alors trancher : l'accepter (la règle protège la source,
+    pas le mix) ou refuser l'envoi d'un `broadcast` vers un bus traité.
 - **Le mix-minus** (`IMixMinusSpec = { from, exclude }`) est une sortie
   alimentée par les envois post-fader de **toutes les tranches affectées à
   `from`, sauf celles d'`exclude`**.
