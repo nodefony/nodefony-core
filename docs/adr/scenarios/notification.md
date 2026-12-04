@@ -290,3 +290,38 @@ Le champ « A fait changer » garde la trace des cas qui ont coûté : il ne se 
 - **Tient si** : le nom ne ment pas le jour où un canal s'ajoute ; il se devine sans
   documentation ; il est en anglais (identifiant).
 - **A fait changer** : —
+
+## Pièces jointes
+
+### S-notif-31 — La facture relue après un redémarrage
+
+- **Situation** : une facture PDF est déposée, le SMTP tombe, le serveur redémarre ; le message
+  est relu en base et part au réessai.
+- **Tient si** : la pièce relue est octet pour octet celle déposée, sur les cinq moteurs — et le
+  premier essai, servi par la file en mémoire, emprunte le même chemin que le réessai.
+- **A fait changer** : N13-D3 (forme rangée unique en base64, `prepare()` au dépôt) — sans lui,
+  `JSON.stringify` d'un `Uint8Array` rend `{"0":37,…}`, et seul le réessai casse.
+
+### S-notif-32 — Le fichier déposé par un pod, envoyé par un autre
+
+- **Situation** : plusieurs pods partagent la boîte d'envoi ; le pod A dépose un message dont la
+  pièce est un fichier, le pod A s'arrête, le pod B reprend l'envoi.
+- **Tient si** : la pièce se lit depuis un stockage que tous les pods voient (disque partagé,
+  S3, MinIO), au moment de l'envoi ; une pièce disparue échoue en la nommant, sans réessai sans
+  fin.
+- **A fait changer** : N13-D1 (référence relue par un lecteur nommé).
+
+### S-notif-33 — La même brochure à dix mille clients
+
+- **Situation** : une brochure de 2 Mo part à 10 000 destinataires, un envoi chacun ; puis 1000
+  factures attendent leur réessai pendant une panne SMTP.
+- **Tient si** : ni la base ni la mémoire ne recopient les octets par message au-delà d'une borne
+  basse ; le pire cas en RAM se calcule depuis la configuration.
+- **A fait changer** : N13-D1 et N13-D2 (référence pour le partagé ; 256 Kio en ligne).
+
+### S-notif-34 — Un fichier de 2 Go derrière une clé
+
+- **Situation** : une clé de référence désigne par erreur une vidéo de 2 Go.
+- **Tient si** : la taille est refusée AVANT d'être lue en mémoire, et le message échoue en
+  nommant la pièce.
+- **A fait changer** : N13-D2 (`maxBytes` passé au lecteur).
