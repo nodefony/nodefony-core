@@ -54,6 +54,36 @@ sous-ticket 4 (moteur, session, sources typées, routage) a été livré dans
 l'application d'origine, avec une console complète et un lecteur TV. Le terrain a confirmé
 le modèle, et en a corrigé plusieurs points. Cet ADR fige le résultat.
 
+### Ce que la brique apporte, et ce qu'elle n'invente pas
+
+Les pièces existent séparément. Relevé de l'instruction de l'epic (§1, le
+2026-09-22), **non revérifié pour cet ADR** :
+
+| Qui                                    | Quoi                                                                           | Limite                   |
+| -------------------------------------- | ------------------------------------------------------------------------------ | ------------------------ |
+| Web Audio API (W3C)                    | graphe de nœuds, `GainNode` comme point de sommation, `PannerNode` HRTF        | des nœuds, pas un modèle |
+| Tone.js, classe `Channel`              | tranche de console (volume, pan, solo, mute), envois par nom                   | musique ; solo qui coupe |
+| LiveKit, démo « Spatial Audio » (2023) | un `PannerNode` par piste distante                                             | dans une application     |
+| Thèse MCT « Meet in Space » (2021)     | HRTF par participant ; intelligibilité et charge cognitive mesurées, au casque | un prototype             |
+| Microsoft Teams (2023)                 | audio spatial en conférence                                                    | natif, pas navigateur    |
+| Régies broadcast                       | le **mix-minus** (N-1) : le mixage moins la source à qui on le renvoie         | matériel                 |
+
+Aucune bibliothèque ne réunit ces pièces pour des sources WebRTC et des
+lecteurs. **Énoncé de nouveauté**, la seule promesse que cet ADR défend :
+
+> une **console** (tranches, bus, solo d'écoute, mix-minus), sous une
+> **session** qui absorbe les pièges du navigateur (autoplay, contexte
+> suspendu, horloge vidéo asservie), sur un **modèle isomorphe** qui parle la
+> même échelle que GStreamer, et dont les **sorties sont des flux**
+> (`MediaStream`) autant que des haut-parleurs.
+
+Au 2026-12-04, trois des quatre termes sont mesurés. Le quatrième, les
+sorties en flux, est [conçu] (D6) : c'est lui qui rend le mix-minus utile.
+
+La console est un modèle mental, pas une obligation : l'utilisateur réel est
+un développeur web, pas un ingénieur du son. D'où la façade de couche 3 (D9),
+qui ne montre aucun bus.
+
 ## Décisions
 
 ### D1 — Deux sous-chemins, un modèle isomorphe et un moteur navigateur [mesuré]
@@ -147,6 +177,16 @@ traitement : un apport de régie, un boîtier (#460), une radio dans une console
   TypeScript le déclare déjà).
   - `unlock()` porte un délai (`resumeTimeoutMs`) : un `resume()` sans geste
     peut rester **en attente** au lieu d'être rejeté.
+  - **`interrupted` n'est jamais déduit par la lib.** L'instruction de l'epic
+    proposait « contexte `suspended` et `resume()` rejeté ». C'est
+    impraticable : sans geste, la promesse reste en attente (mesuré). Un
+    délai dépassé laisse l'état à `suspended` et rend la main à
+    l'application, qui demande un geste.
+  - **La session ne connaît pas la sortie physique.** Aucune API standard ne
+    dit si l'écoute se fait au casque ou sur haut-parleurs. Le libellé d'un
+    `MediaDeviceInfo` n'est qu'un indice, illisible sans permission micro.
+    Toute décision qui en dépend (D9, spatialisation) se **déclare** par
+    l'application ou l'utilisateur, sans détection automatique.
 - **Sources** : `SourceSpec` = exactement **une** origine parmi `element`,
   `stream`, `track` et `node`, et toujours un `kind`.
 - **Source « élément média »** (`<audio>`, `<video>`), absente de l'epic,
@@ -209,8 +249,51 @@ source → trim (gain) → coupe-bas → mono (matrice M/S, en rampe) → balanc
     modifie le mix, donc ce que reçoit le public ou un enregistrement.
 - **Loi de fader** : 0 dB aux trois quarts de la course, −∞ en bas, +10 dB en
   haut (`model/faderLaw.ts`).
-- [conçu] Envois pré et post fader, matrice, **mix-minus** (sous-ticket 5),
-  **ducking** (sous-ticket 6).
+- [conçu] **Ducking** (sous-ticket 6).
+
+**Sorties en flux, envois, mix-minus** [conçu, sous-ticket 5]. Ce contrat
+est écrit avant le code, pour que le sous-ticket ne le réinvente pas :
+
+- **Une sortie** est un bus dont la destination est un
+  `MediaStreamAudioDestinationNode`. Elle expose `.stream`, un
+  `MediaStream` qui peut aller à un producer mediasoup, un `MediaRecorder`
+  ou un pair WebRTC. Les haut-parleurs restent une sortie parmi d'autres,
+  pas la sortie unique. Plusieurs sorties coexistent ; aucune ne débranche
+  les autres.
+- **Nombre de canaux** : choisi à la création de la sortie
+  (`ChannelLayout`). Une sortie vers un pair WebRTC est **mono** par
+  défaut : Opus n'émet en stéréo que si le SDP le négocie (RFC 7587,
+  paramètre `stereo`, défaut 0). Un enregistrement peut être stéréo.
+- **Un envoi** copie le signal d'une tranche vers un bus, avec son propre
+  niveau, en rampe (D5).
+  - **post-fader** (défaut) : prise après le fader et le mute ; l'envoi suit
+    le mix.
+  - **pré-fader** : prise après la balance, avant le fader ; l'envoi ignore
+    le fader de la tranche, pas son mute.
+  - Un envoi est un **niveau**, pas un traitement. Il est donc proposé
+    **permis pour tous les `kind`**, `broadcast` compris : la liste fermée de
+    D3 reste inchangée. À confirmer à l'implémentation.
+- **Le mix-minus** (`IMixMinusSpec = { from, exclude }`) est une sortie
+  alimentée par les envois post-fader de **toutes les tranches affectées à
+  `from`, sauf celles d'`exclude`**.
+  - Il se construit par **somme de N − 1 envois**, jamais par soustraction
+    (`master − source` en opposition de phase). Toute différence de
+    latence ou de traitement entre les deux chemins laisserait un résidu de
+    la voix exclue.
+  - L'ensemble se met à jour quand une tranche rejoint ou quitte `from`,
+    sans saut (D5).
+  - **Coût** : N mix-minus sur N sources, c'est N × (N − 1) envois. C'est
+    raisonnable pour une régie ou une petite salle (une dizaine de
+    sources). Au-delà, le mixage par auditeur se fait côté serveur
+    (Asterisk, ou ce qu'un pont SIP fournit), pas dans un onglet.
+- **Le solo ne touche aucune sortie.** C'est une écoute de contrôle : comme
+  le master, une sortie rend le même signal, solo actif ou non.
+- **Critères de fin du sous-ticket 5** :
+  - une sortie qui exclut une source ne contient, à la fréquence de cette
+    source, que le bruit de rendu, alors que les autres sources y sont à leur
+    niveau ;
+  - activer un solo ne change aucune sortie (même tolérance que le master) ;
+  - ajouter ou retirer une tranche de `from` respecte le critère de D5.
 
 ### D7 — Mesurer sans toucher au signal [mesuré]
 
@@ -262,6 +345,39 @@ mesurés).
 - **Spatialisation HRTF** [conçu], réservée à `voice` par la politique
   (sous-ticket 7). **Bloquée par le sous-ticket 0** : l'annulation d'écho du
   son rendu par Web Audio n'est **pas vérifiée**.
+  - **Mode déclaré, jamais deviné** (D4) : `"hrtf"` au casque,
+    `"stereo"` (`StereoPannerNode`) sur haut-parleurs. Défaut : `"stereo"`.
+    C'est le seul mode sans risque connu pour l'écho, et le HRTF n'est
+    fidèle qu'au casque.
+  - Le rendu HRTF dépend du navigateur : la spécification ne normalise pas
+    le jeu de fonctions de transfert. La lib promet une **direction**, pas
+    une précision de localisation.
+  - La spatialisation est **locale** : elle s'applique à l'écoute de chacun.
+    Une sortie en flux (D6) ne porte jamais un placement HRTF : renvoyé
+    dans WebRTC, il serait replié en mono.
+
+**Qui entend qui : décidé par le serveur, jamais par la couche 3.**
+[conçu, invariant de `createConference()`]
+
+Dans une conférence SFU (mediasoup), le serveur choisit les flux qu'un
+participant reçoit. Il lit le niveau que chaque émetteur inscrit dans
+l'extension RTP `ssrc-audio-level` (RFC 6464), sans décoder le son, par
+`AudioLevelObserver` ou `ActiveSpeakerObserver`. Il met ensuite en pause
+ou reprend les consumers. Pour la lib, les conséquences sont les
+suivantes :
+
+- `createConference()` **ne sélectionne aucun orateur**. Elle reçoit des
+  pistes qui parlent ou se taisent, parce que le serveur a mis leur consumer
+  en pause.
+- Une piste en pause est une **source qui se tait**, pas une source retirée.
+  La tranche reste en place, et la reprise ne coûte ni renégociation ni
+  reconstruction du graphe.
+- La **détection de parole locale** (VAD, sous-ticket 6) sert à
+  l'**affichage** (qui parle, à mettre en avant), jamais au routage. Deux
+  arbitres du « qui parle » produiraient deux vérités.
+- Les règles de sélection (orateurs prioritaires, hystérésis, N actifs)
+  vivent côté serveur, dans le module mediasoup. Elles sont hors de cet
+  ADR.
 
 ### D10 — Le média est un service Nodefony [mesuré]
 
@@ -379,6 +495,29 @@ la forme ; les valeurs restent à mesurer.
 | `node-web-audio-api` 2.2.0 `suspend()`                | geste hors ligne manqué, en silence             | mesuré, test refait             |
 | Annulation d'écho du son Web Audio                    | écho sur haut-parleurs                          | **NON VÉRIFIÉ** (sous-ticket 0) |
 
+## Hors périmètre
+
+Ces sujets sont écartés par décision, pas par oubli :
+
+- **La téléphonie.** Le SIP passe par Asterisk (#242, piloté par ARI), et
+  c'est Asterisk qui mixe pour un téléphone. La lib n'a ni tonalités DTMF
+  ni générateur d'appel.
+  - L'**envoi** de touches sur le réseau relève du pont mediasoup :
+    `RTCRtpSender.dtmf.insertDTMF()` (WebRTC 1.0), avec `telephone-event`
+    (RFC 4733) négocié.
+  - La **réception** n'a aucune API côté navigateur : elle se fait sur le
+    serveur.
+  - Le DTMF dans la bande, mélangé au son, n'est jamais une option : Opus
+    déforme les fréquences.
+- **La sélection des orateurs** : elle se fait côté serveur (D9).
+- **Le code de `nodefony-client`.** La lib a été réécrite sur son concept
+  (console, bus, pistes), sans reprendre une ligne de code.
+- **La détection automatique casque / haut-parleurs** : aucune API
+  standard ne la permet (D4).
+- **L'égaliseur paramétrique par tranche et l'automation** : en
+  conférence, personne ne les règle. Les préréglages d'écoute (D8)
+  couvrent le besoin du lecteur.
+
 ## Conséquences
 
 - **#625** (modèle) est livrable dès la migration. Il manque `schemas.ts` (zod)
@@ -386,6 +525,13 @@ la forme ; les valeurs restent à mesurer.
 - **Sous-ticket 4** : fait. Son critère `broadcast` se lit selon D3.
 - **#631** : recentré par D12.
 - **Sous-tickets 5 à 10** : ils s'écrivent contre ce contrat.
+  - Le 5 (sorties en flux, envois, mix-minus) passe **en premier** : sans
+    sortie en flux, le mix-minus n'a nulle part où aller, et l'énoncé de
+    nouveauté n'est tenu qu'aux trois quarts.
+- **Sous-ticket 0** (écho du son Web Audio) : il exige deux postes avec micro
+  et haut-parleurs. Le Pi n'a pas de micro ; le banc #631 doit le prévoir.
+  Tant qu'il n'est pas fait, le mode de spatialisation par défaut reste
+  `"stereo"` (D9).
 - **#460** (boîtier) : il importe `nodefony/media` pour son `hello`, ses
   niveaux (`ILevel`, même échelle que GStreamer `level`) et ses pistes
   (`ITrackDescriptor` avec `lang` et `role`).
