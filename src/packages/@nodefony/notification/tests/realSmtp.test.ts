@@ -32,8 +32,16 @@ const root = join(
   "..",
 );
 
-function readSetting(name: string): string | undefined {
-  const fromProcess = process.env[name];
+/**
+ * La valeur de l'environnement, sinon celle du `.env`. L'appelant lit
+ * `process.env.NF_…` EN TOUTES LETTRES : c'est la forme que le catalogue des
+ * variables (`npm run env:snapshot`) relève — un nom passé en argument lui
+ * échappe, et la variable n'est alors documentée nulle part.
+ */
+function readSetting(
+  name: string,
+  fromProcess: string | undefined,
+): string | undefined {
   if (fromProcess !== undefined && fromProcess !== "") return fromProcess;
   const file = join(root, ".env");
   if (!existsSync(file)) return undefined;
@@ -41,8 +49,14 @@ function readSetting(name: string): string | undefined {
   return value === "" ? undefined : value;
 }
 
-const SMTP = readSetting("NF_NOTIFICATION_REAL_SMTP_URL");
-const TO = readSetting("NF_NOTIFICATION_REAL_TO");
+const SMTP = readSetting(
+  "NF_NOTIFICATION_REAL_SMTP_URL",
+  process.env.NF_NOTIFICATION_REAL_SMTP_URL,
+);
+const TO = readSetting(
+  "NF_NOTIFICATION_REAL_TO",
+  process.env.NF_NOTIFICATION_REAL_TO,
+);
 
 /** Les gabarits envoyés : où ils vivent, et leurs valeurs. */
 const CASES = [

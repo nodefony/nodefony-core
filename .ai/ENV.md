@@ -14,7 +14,7 @@
 | --- | ---: |
 | Infrastructure | 14 |
 | Interrupteur de coût | 9 |
-| Décor de banc | 42 |
+| Décor de banc | 44 |
 | Runtime produit | 97 |
 
 ## Décor de banc
@@ -35,6 +35,13 @@ rien : elle change ce qui est EXÉCUTÉ.
 | --- | --- | --- | --- |
 | `NF_PERF_COUNT` | Nombre de messages publiés par la mesure de débit du banc cluster temps réel. | entier — défaut 5000 | La mesure porte sur 5000 messages. |
 | `NF_RT_CHANNEL` | Canal temps réel sur lequel les exemplaires du banc cluster se parlent. | nom de canal — défaut `nodefony:rt:e2e` | Les exemplaires partagent le canal par défaut : deux bancs lancés en même temps se mélangent, et le verdict dépend du voisin. |
+
+### banc courriel sur compte réel
+
+| Variable | Rôle | Valeurs | Absente ⇒ |
+| --- | --- | --- | --- |
+| `NF_NOTIFICATION_REAL_SMTP_URL` | Compte SMTP PERSONNEL (Free, OVH, Gmail…) sur lequel le banc manuel `notification/tests/realSmtp.test.ts` envoie les gabarits, pour prouver qu'un vrai fournisseur les accepte — Mailpit accepte tout. | URL `smtps://identifiant:mot-de-passe@hôte:465` ou `smtp://…:587`, `@` de l'identifiant écrit `%40` ; l'identifiant sert aussi d'expéditeur. Secret : dans `.env` (lu sans être appliqué), jamais commité, jamais en CI. | Le banc saute (skip, donc vert) : aucune preuve qu'un fournisseur réel accepte les messages. Voulu en CI — le compte est personnel. |
+| `NF_NOTIFICATION_REAL_TO` | Adresse qui reçoit les courriels du banc manuel sur compte SMTP réel — l'endroit où l'on va REGARDER le rendu (webmail, client lourd). | adresse courriel | Le banc saute (skip, donc vert), même si `NF_NOTIFICATION_REAL_SMTP_URL` est posée. |
 
 ### banc d'adoption de base (migrations)
 
