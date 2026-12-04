@@ -48,6 +48,10 @@ import {
 } from "../src/web/engine/worklets/loudness.worklet";
 import type { ILoudnessMessage } from "../src/web/engine/worklets/loudness.worklet";
 import {
+  LEVELS_PROCESSOR,
+  levelsWorkletSource,
+} from "../src/web/engine/worklets/levels.worklet";
+import {
   DIALOGUE,
   GAIN_MAX_DB,
   GAIN_MIN_DB,
@@ -992,5 +996,78 @@ describe("socle nodefony/client — le média est un service du kernel client", 
         /\b(document|window|navigator|AudioContext|AudioNode|AudioParam|HTMLElement|HTMLMediaElement|requestAnimationFrame|localStorage)\b/,
       );
     }
+  });
+});
+
+describe("worklet de crêtes — le texte envoyé au fil audio", () => {
+  interface IFakeLevels {
+    port: { onmessage: ((e: { data: unknown }) => void) | null };
+    process(inputs: Float32Array[][]): boolean;
+  }
+  const boot = (every: number) => {
+    const sent: Float32Array[] = [];
+    const registered = new Map<
+      string,
+      new (o: { processorOptions?: unknown }) => IFakeLevels
+    >();
+    class Base {
+      port = {
+        onmessage: null as ((e: { data: unknown }) => void) | null,
+        // Le clonage structuré d'un vrai port copie le tableau.
+        postMessage: (m: Float32Array) => sent.push(Float32Array.from(m)),
+      };
+    }
+    const scope = {
+      AudioWorkletProcessor: Base,
+      registerProcessor: (
+        name: string,
+        ctor: new (o: { processorOptions?: unknown }) => IFakeLevels,
+      ) => registered.set(name, ctor),
+    };
+    // Évalué SEUL, comme dans l'AudioWorkletGlobalScope.
+    // oxlint-disable-next-line no-new-func
+    new Function("globalThis", levelsWorkletSource())(scope);
+    const Processor = registered.get(LEVELS_PROCESSOR);
+    if (Processor === undefined) throw new Error("processeur non enregistré");
+    return { processor: new Processor({ processorOptions: { every } }), sent };
+  };
+  const block = (...values: number[]) => {
+    const b = new Float32Array(128);
+    values.forEach((v, i) => (b[i * 7] = v));
+    return b;
+  };
+
+  it("crête par canal et par entrée, tous les `every` blocs, puis remise à zéro", () => {
+    const { processor, sent } = boot(2);
+    const silent = new Float32Array(128);
+    // Entrée 0 stéréo, entrée 1 libre (aucun canal), entrée 2 : gauche seule.
+    processor.process([
+      [block(0.25, -0.5), block(0.1)],
+      [],
+      [block(0.3), silent],
+    ]);
+    expect(sent).toHaveLength(0);
+    processor.process([[block(0.4), block(-0.9)], [], [silent, silent]]);
+    expect(sent).toHaveLength(1);
+    expect(Array.from(sent[0] ?? [])).toEqual(
+      [0.5, 0.9, 0, 0, 0.3, 0].map((v) => Math.fround(v)),
+    );
+    processor.process([[block(0.2), silent], [], [silent, silent]]);
+    processor.process([[silent, silent], [], [silent, silent]]);
+    expect(Array.from(sent[1] ?? [])[0]).toBeCloseTo(0.2, 6);
+  });
+
+  it("silence : un envoi à zéro, puis plus rien ; « stop » libère le nœud", () => {
+    const { processor, sent } = boot(1);
+    const silent = new Float32Array(128);
+    processor.process([[block(0.5), block(0.5)]]);
+    processor.process([[silent, silent]]);
+    processor.process([[silent, silent]]);
+    processor.process([[silent, silent]]);
+    expect(sent).toHaveLength(2);
+    expect(Array.from(sent[1] ?? [])).toEqual([0, 0]);
+    expect(processor.process([[silent, silent]])).toBe(true);
+    processor.port.onmessage?.({ data: "stop" });
+    expect(processor.process([[silent, silent]])).toBe(false);
   });
 });

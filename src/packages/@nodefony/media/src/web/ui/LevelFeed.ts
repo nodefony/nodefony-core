@@ -5,13 +5,17 @@
  *
  * Une seule boucle `requestAnimationFrame` pour tous les points ; elle ne
  * tourne que s'il y a au moins un point ET que l'onglet est visible. Chaque
- * point est un `LevelTap` : une dérivation, qui ne change pas un échantillon.
+ * point est une dérivation, qui ne change pas un échantillon : une entrée de
+ * la banque de crêtes (un processeur du fil audio pour tous les points, voir
+ * {@link createPeakLevelFeed}) ou, à défaut, un `LevelTap` (deux analyseurs).
  */
 import { holdInto, settleInto } from "../../model/ballistics";
 import type { IStereoLevel } from "../../model/types";
 import { CLIP_DBFS, METER_FLOOR_DBFS } from "../../model/units";
 import { createLevelTap, silentStereo } from "../engine/taps/LevelTap";
 import type { ILevelTap } from "../engine/taps/LevelTap";
+import { createPeakBank } from "../engine/taps/PeakBank";
+import type { IPeakBank, IPeakReader } from "../engine/taps/PeakBank";
 
 /** Ce qu'un vumètre affiche. Les tableaux sont RÉUTILISÉS d'une image à l'autre. */
 export interface ILevelFrame {
@@ -32,10 +36,15 @@ export interface ILevelFeed {
   watch(node: AudioNode, listener: LevelListener): () => void;
   /** Points de mesure en place. */
   readonly size: number;
+  /** Ce qui mesure : la banque du fil audio, ou deux analyseurs par point. */
+  readonly engine: "worklet" | "analysers";
 }
 
 interface IPoint {
-  tap: ILevelTap;
+  /** Crêtes : entrée de la banque ou analyseurs. */
+  tap: IPeakReader;
+  /** Les analyseurs, quand le flux mesure aussi la valeur efficace. */
+  full: ILevelTap | null;
   listener: LevelListener;
   frame: ILevelFrame;
   since: Float64Array;
@@ -58,6 +67,8 @@ export interface ILevelFeedOptions {
    * à LED n'affiche rien d'autre ; `frame.rms` reste alors au plancher.
    */
   rms?: boolean;
+  /** Banque de crêtes du fil audio : remplace les analyseurs (crête seule). */
+  peaks?: IPeakBank;
 }
 
 export function createLevelFeed(
@@ -65,7 +76,8 @@ export function createLevelFeed(
   options: ILevelFeedOptions = {},
 ): ILevelFeed {
   const everyMs = Math.max(0, options.everyMs ?? 0);
-  const withRms = options.rms ?? true;
+  const bank = options.peaks ?? null;
+  const withRms = bank === null && (options.rms ?? true);
   const points = new Set<IPoint>();
   const levels: IStereoLevel = silentStereo();
   const measured = new Float32Array(2);
@@ -81,8 +93,8 @@ export function createLevelFeed(
     const dt = last === 0 ? 0 : Math.min(0.5, (now - last) / 1000);
     last = now;
     for (const p of points) {
-      if (withRms) {
-        p.tap.read(levels);
+      if (p.full !== null) {
+        p.full.read(levels);
         measured[0] = levels.left.rms;
         measured[1] = levels.right.rms;
         settleInto(p.frame.rms, measured, dt, METER_FLOOR_DBFS);
@@ -115,9 +127,17 @@ export function createLevelFeed(
     get size() {
       return points.size;
     },
+    engine: bank === null ? "analysers" : "worklet",
     watch(node, listener) {
+      let tap: IPeakReader;
+      let full: ILevelTap | null = null;
+      if (bank === null) {
+        full = createLevelTap(ctx, node, FFT_SIZE, buffer);
+        tap = full;
+      } else tap = bank.attach(node);
       const point: IPoint = {
-        tap: createLevelTap(ctx, node, FFT_SIZE, buffer),
+        tap,
+        full: withRms ? full : null,
         listener,
         frame: {
           peak: new Float32Array(2).fill(METER_FLOOR_DBFS),
@@ -144,4 +164,28 @@ export function createLevelFeed(
       };
     },
   };
+}
+
+/**
+ * La boucle la plus légère disponible : la banque de crêtes du fil audio (un
+ * nœud pour tous les vumètres, chaque échantillon vu une fois, rien à
+ * parcourir côté page), sinon deux analyseurs par point — page non sécurisée
+ * (HTTP hors `localhost`) ou module refusé. Crête seule dans les deux cas.
+ */
+export async function createPeakLevelFeed(
+  ctx: BaseAudioContext,
+  options: Omit<ILevelFeedOptions, "rms" | "peaks"> = {},
+): Promise<ILevelFeed> {
+  const everyMs = Math.max(0, options.everyMs ?? 0);
+  // Un envoi du processeur par image au moins (16 ms), ou par `everyMs`.
+  const every = Math.max(
+    1,
+    Math.round((ctx.sampleRate * Math.max(16, everyMs)) / 1000 / 128),
+  );
+  try {
+    const peaks = await createPeakBank(ctx, every);
+    return createLevelFeed(ctx, { ...options, rms: false, peaks });
+  } catch {
+    return createLevelFeed(ctx, { ...options, rms: false });
+  }
 }

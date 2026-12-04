@@ -9,6 +9,7 @@ import {
   loudnessWorkletSource,
 } from "../worklets/loudness.worklet";
 import type { ILoudnessMessage } from "../worklets/loudness.worklet";
+import { loadWorklet } from "../worklets/loadWorklet";
 import type { ITap } from "./Tap";
 
 export interface ILoudnessTap extends ITap {
@@ -22,23 +23,9 @@ export interface ILoudnessTap extends ITap {
   reset(): void;
 }
 
-const modules = new WeakMap<BaseAudioContext, Promise<void>>();
-
 /** Charge le processeur dans ce contexte, une seule fois. */
 export function loadLoudnessWorklet(ctx: BaseAudioContext): Promise<void> {
-  let ready = modules.get(ctx);
-  if (ready === undefined) {
-    const url = URL.createObjectURL(
-      new Blob([loudnessWorkletSource()], { type: "text/javascript" }),
-    );
-    ready = ctx.audioWorklet.addModule(url).finally(() => {
-      URL.revokeObjectURL(url);
-    });
-    modules.set(ctx, ready);
-    // Un échec (CSP, navigateur ancien) ne doit pas rester en cache.
-    ready.catch(() => modules.delete(ctx));
-  }
-  return ready;
+  return loadWorklet(ctx, LOUDNESS_PROCESSOR, loudnessWorkletSource);
 }
 
 const isMessage = (data: unknown): data is ILoudnessMessage =>

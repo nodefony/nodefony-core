@@ -1,0 +1,153 @@
+/**
+ * Banque de crêtes : les vumètres d'une console mesurés par UN processeur du
+ * fil audio (`levels.worklet.ts`) au lieu d'un répartiteur et de deux
+ * `AnalyserNode` chacun. Chaque point de mesure occupe une entrée d'un nœud ;
+ * au-delà de {@link BANK_INPUTS} points, un second nœud s'ouvre.
+ *
+ * Le processeur poste les crêtes linéaires de toutes ses entrées toutes les
+ * ~17 ms ; la page n'a plus qu'à les lire (54 nombres) au lieu de parcourir
+ * 54 fenêtres de 2048 échantillons à chaque image.
+ */
+import { gainToDb } from "../../../model/units";
+import { loadWorklet } from "../worklets/loadWorklet";
+import {
+  LEVELS_PROCESSOR,
+  levelsWorkletSource,
+} from "../worklets/levels.worklet";
+import type { ILevelsProcessorOptions } from "../worklets/levels.worklet";
+import type { ITap } from "./Tap";
+
+/** Entrées par nœud de la banque. */
+export const BANK_INPUTS = 32;
+
+/** Un point de mesure : ce que `LevelFeed` lit à chaque image. */
+export interface IPeakReader extends ITap {
+  /** Crêtes G puis D, en dBFS, depuis la lecture précédente, dans `out` (longueur 2). */
+  readPeak(out: Float32Array): void;
+}
+
+export interface IPeakBank {
+  /** Pose un point de mesure sur `node`. */
+  attach(node: AudioNode): IPeakReader;
+  /** Points en place. */
+  readonly size: number;
+}
+
+interface IBlock {
+  node: AudioWorkletNode;
+  /**
+   * Crêtes reçues, deux par entrée. Plusieurs envois entre deux images se
+   * cumulent (maximum) ; le premier envoi après une lecture remplace.
+   */
+  latest: Float32Array;
+  consumed: boolean;
+  /** Entrées libres (pile). */
+  free: number[];
+}
+
+/**
+ * Charge le processeur, puis rend la banque.
+ *
+ * @param every - blocs de 128 échantillons entre deux envois du processeur.
+ * @throws si `AudioWorklet` manque (page non sécurisée : HTTP hors
+ *   `localhost`) ou si le module est refusé : l'appelant garde les analyseurs.
+ */
+export async function createPeakBank(
+  ctx: BaseAudioContext,
+  every = 6,
+): Promise<IPeakBank> {
+  if (typeof AudioWorkletNode === "undefined" || !("audioWorklet" in ctx))
+    throw new Error("AudioWorklet indisponible (contexte non sécurisé ?)");
+  await loadWorklet(ctx, LEVELS_PROCESSOR, levelsWorkletSource);
+  const blocks: IBlock[] = [];
+  let size = 0;
+
+  const open = (): IBlock => {
+    const processorOptions: ILevelsProcessorOptions = { every };
+    const node = new AudioWorkletNode(ctx, LEVELS_PROCESSOR, {
+      numberOfInputs: BANK_INPUTS,
+      numberOfOutputs: 0,
+      // Deux canaux « discrete » : un mono arrive à gauche, comme dans le
+      // répartiteur des analyseurs ; rien n'est remixé.
+      channelCount: 2,
+      channelCountMode: "explicit",
+      channelInterpretation: "discrete",
+      processorOptions,
+    });
+    const free: number[] = [];
+    for (let i = BANK_INPUTS - 1; i >= 0; i--) free.push(i);
+    const block: IBlock = {
+      node,
+      latest: new Float32Array(BANK_INPUTS * 2),
+      consumed: true,
+      free,
+    };
+    node.port.addEventListener("message", (e: MessageEvent<unknown>) => {
+      const d = e.data;
+      if (!(d instanceof Float32Array)) return;
+      const latest = block.latest;
+      const n = Math.min(d.length, latest.length);
+      if (block.consumed) {
+        for (let i = 0; i < n; i++) latest[i] = d[i] ?? 0;
+        block.consumed = false;
+      } else
+        for (let i = 0; i < n; i++) {
+          const v = d[i] ?? 0;
+          if (v > (latest[i] ?? 0)) latest[i] = v;
+        }
+    });
+    node.port.start();
+    blocks.push(block);
+    return block;
+  };
+
+  const close = (block: IBlock) => {
+    // « stop » : le processeur rend `false`, le nœud peut être libéré.
+    // Un `MessagePort` n'a pas d'origine cible (ce n'est pas `window.postMessage`).
+    // oxlint-disable-next-line unicorn/require-post-message-target-origin
+    block.node.port.postMessage("stop");
+    block.node.port.close();
+    const i = blocks.indexOf(block);
+    if (i >= 0) blocks.splice(i, 1);
+  };
+
+  // Le premier nœud tout de suite : s'il est refusé, l'appelant le sait ici
+  // et garde les analyseurs, au lieu d'un vumètre cassé au premier `attach`.
+  open();
+
+  return {
+    get size() {
+      return size;
+    },
+    attach(from) {
+      const block = blocks.find((b) => b.free.length > 0) ?? open();
+      const slot = block.free.pop() ?? 0;
+      block.latest[2 * slot] = 0;
+      block.latest[2 * slot + 1] = 0;
+      from.connect(block.node, 0, slot);
+      size++;
+      let attached = true;
+      return {
+        readPeak(out) {
+          out[0] = gainToDb(block.latest[2 * slot] ?? 0);
+          out[1] = gainToDb(block.latest[2 * slot + 1] ?? 0);
+          block.consumed = true;
+        },
+        remove() {
+          if (!attached) return;
+          attached = false;
+          // Le point mesuré a pu quitter le graphe avant son vumètre (source
+          // retirée, tous ses câbles avec) : `disconnect(cible)` lèverait alors.
+          try {
+            from.disconnect(block.node, 0, slot);
+          } catch {
+            // Déjà débranché : rien à défaire.
+          }
+          block.free.push(slot);
+          size--;
+          if (block.free.length === BANK_INPUTS) close(block);
+        },
+      };
+    },
+  };
+}

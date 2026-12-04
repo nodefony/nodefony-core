@@ -46,6 +46,11 @@ import type {
 } from "../src/web/engine/AudioGraph";
 import { createLoudnessTap } from "../src/web/engine/taps/LoudnessTap";
 import {
+  BANK_INPUTS,
+  createPeakBank,
+} from "../src/web/engine/taps/PeakBank";
+import { createPeakLevelFeed } from "../src/web/ui/LevelFeed";
+import {
   maxDifference,
   noise,
   sine,
@@ -1156,6 +1161,78 @@ describe("rendu réel — intensité (LUFS) par l'AudioWorklet", () => {
     expect(reading.shortTerm).toBeCloseTo(-23, 1);
     expect(reading.integrated).toBeCloseTo(-23, 1);
     tap.remove();
+  });
+});
+
+describe("rendu réel — vumètres par la banque de crêtes (AudioWorklet)", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("chaque point rend la crête de SON signal ; un mono reste à gauche", async () => {
+    vi.stubGlobal("AudioWorkletNode", AudioWorkletNode);
+    const ctx = new OfflineAudioContext(2, SR, SR);
+    const loud = player(ctx, sine(1000, -6, 1, SR));
+    const soft = player(ctx, sine(1000, -20, 1, SR), new Float32Array(SR));
+    const mono = ctx.createGain();
+    mono.channelCount = 1;
+    mono.channelCountMode = "explicit";
+    const monoSrc = player(ctx, sine(1000, -12, 1, SR));
+    monoSrc.connect(mono);
+    const bank = await createPeakBank(ctx, 6);
+    const a = bank.attach(loud);
+    const b = bank.attach(soft);
+    const c = bank.attach(mono);
+    expect(bank.size).toBe(3);
+    const out = new Float32Array(2);
+    let messages = 0;
+    await ctx.startRendering();
+    // Les envois traversent un port : ils arrivent après le rendu, et se
+    // cumulent (maximum) tant que personne ne lit.
+    await vi.waitFor(() => {
+      a.readPeak(out);
+      messages++;
+      expect(out[0]).toBeCloseTo(-6, 1);
+    }, 5000);
+    expect(messages).toBeGreaterThan(0);
+    a.readPeak(out);
+    expect(out[0]).toBeCloseTo(-6, 1);
+    expect(out[1]).toBeCloseTo(-6, 1);
+    b.readPeak(out);
+    expect(out[0]).toBeCloseTo(-20, 1);
+    expect(out[1]).toBe(-Infinity);
+    c.readPeak(out);
+    expect(out[0]).toBeCloseTo(-12, 1);
+    expect(out[1]).toBe(-Infinity);
+    a.remove();
+    b.remove();
+    c.remove();
+    // Retirer deux fois ne lève pas.
+    c.remove();
+    expect(bank.size).toBe(0);
+  });
+
+  it(`au-delà de ${String(BANK_INPUTS)} points, un second nœud ; tout se retire`, async () => {
+    vi.stubGlobal("AudioWorkletNode", AudioWorkletNode);
+    const ctx = new OfflineAudioContext(2, SR / 10, SR);
+    const bank = await createPeakBank(ctx, 6);
+    const readers = Array.from({ length: BANK_INPUTS + 3 }, () =>
+      bank.attach(ctx.createGain()),
+    );
+    expect(bank.size).toBe(BANK_INPUTS + 3);
+    for (const r of readers) r.remove();
+    expect(bank.size).toBe(0);
+    // Le premier nœud a été fermé : un nouveau point en rouvre un.
+    const again = bank.attach(ctx.createGain());
+    expect(bank.size).toBe(1);
+    again.remove();
+  });
+
+  it("sans AudioWorklet (page non sécurisée), la boucle garde les analyseurs", async () => {
+    const ctx = new OfflineAudioContext(2, SR / 10, SR);
+    expect((await createPeakLevelFeed(ctx)).engine).toBe("analysers");
+    vi.stubGlobal("AudioWorkletNode", AudioWorkletNode);
+    expect((await createPeakLevelFeed(ctx)).engine).toBe("worklet");
   });
 });
 
