@@ -124,7 +124,7 @@ describe("headers.corpByPath — CORP propre à un préfixe de chemin", () => {
           securityConfigSchema.parse({
             headers: { corpByPath: { [prefix]: "cross-origin" } },
           }),
-        undefined,
+        Error,
         `préfixe accepté à tort : « ${prefix} »`,
       );
     }
