@@ -96,14 +96,17 @@ En développement, Mailpit (`docker compose --profile mail up -d mailpit`) reço
 `NF_NOTIFICATION_MAIL_URL=smtp://127.0.0.1:1025`, boîte sur `http://localhost:8025`.
 `docker compose --profile mail up -d` démarre aussi SpamAssassin : chaque message reçu a son
 score anti-spam (onglet « Spam », API `/api/v1/message/<id>/sa-check`), avec les règles qu'il
-déclenche. Mailpit marche sans lui ; seul le score manque.
+déclenche. Mailpit marche sans lui ; seul le score manque. Il n'applique que ses règles
+locales (structure MIME, HTML, contraste, mots du sujet) : la réputation de l'IP et des
+adresses se juge au serveur du destinataire, et ses contrôles réseau dépassaient le délai de
+Mailpit.
 
 ### Essayer avec un vrai compte SMTP
 
 Mailpit accepte tout : seul un vrai fournisseur dit si le message est **accepté**. Le dépôt du
-framework a un banc pour ça, manuel, qui saute sans ses deux variables et n'existe pas en
-intégration continue (le compte est personnel). Elles se posent dans le `.env` du poste, jamais
-commité :
+framework a un banc pour ça, **local seulement** : il saute sans ses deux variables, que
+l'intégration continue n'a jamais, et aucune attente de décor ne le réclame (le compte est
+personnel). Elles se posent dans le `.env` du poste, jamais commité :
 
 ```sh
 # Free : port 465 chiffré d'emblée (587 + STARTTLS sinon). Dans l'identifiant
@@ -116,8 +119,9 @@ NF_NOTIFICATION_REAL_TO='destinataire@exemple.fr'
 cd src/packages/@nodefony/notification && npx vitest run tests/realSmtp.test.ts
 ```
 
-Le banc compose le gabarit `welcome` de l'application (texte et HTML) et le remet par le canal
-courriel, l'expéditeur étant le compte de l'URL : un fournisseur grand public refuse tout autre
+Le banc compose deux gabarits — `welcome` de l'application, et `showcase`, la page d'accueil en
+lettre publicitaire, sans liens ni images (`tests/fixtures/notifications/`) — et les remet par
+le canal courriel, l'expéditeur étant le compte de l'URL : un fournisseur grand public refuse tout autre
 expéditeur. Vert = le serveur a répondu `250`. Pour comparer le rendu, envoyer le même gabarit à
 Mailpit et ouvrir les deux.
 
