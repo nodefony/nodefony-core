@@ -174,6 +174,20 @@ describe("Controller — setContext()", () => {
 
 // ─── content-type helpers ───────────────────────────────────────────────────
 
+describe("Controller — this.notifications", () => {
+  it('rend le service "notification" du conteneur, résolu à la lecture', () => {
+    const { c, ctx } = makeController();
+    const service = { send: async () => "id" };
+    ctx.container.set("notification", service);
+    expect(c.notifications).to.equal(service);
+  });
+
+  it("module absent : une erreur qui dit quoi ajouter, jamais un undefined", () => {
+    const { c } = makeController();
+    expect(() => c.notifications).toThrow(/use\("@nodefony\/notification"\)/);
+  });
+});
+
 describe("Controller — setContextJson / setContextHtml", () => {
   it("delegate to the context", () => {
     const { c, calls } = makeController();

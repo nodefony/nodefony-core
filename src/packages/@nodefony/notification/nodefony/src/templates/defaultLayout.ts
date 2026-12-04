@@ -70,7 +70,9 @@ const FONT =
  *   Google), `<style>` dans `<head>` seulement (Gmail le refuse dans `<body>`) ;
  * - colonne de 600 px au plus ; Outlook classique, qui ignore `max-width`, la
  *   reçoit d'une table placée dans un commentaire conditionnel — un commentaire
- *   pour tout autre lecteur, donc HTML valide ;
+ *   pour tout autre lecteur, donc HTML valide. Sa cellule porte aussi fond,
+ *   bordure et marges de la carte : ce moteur n'applique `padding` qu'aux
+ *   cellules (relevé caniemail par le `html-check` de Mailpit) ;
  * - aucune image, aucun script, aucun texte caché : rien de ce qu'un filtre
  *   antispam lit comme de l'obscurcissement ;
  * - liens soulignés (WCAG 2.2 §1.4.1 : pas la couleur seule), texte à 16 px et
@@ -113,7 +115,9 @@ a { color: ${L.link}; text-decoration: underline; }
   padding: 24px 12px;">
 <!--[if mso]>
 <table role="presentation" width="600" align="center" cellpadding="0"
-  cellspacing="0" border="0"><tr><td>
+  cellspacing="0" border="0"><tr><td style="padding: 32px 24px;
+  background-color: ${L.card}; border: 1px solid ${L.border};
+  border-top: 3px solid ${L.accent};">
 <![endif]-->
 <div class="nf-card" style="max-width: 600px; margin: 0 auto;
   padding: 32px 24px; background-color: ${L.card}; color: ${L.text};
