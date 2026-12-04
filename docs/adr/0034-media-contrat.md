@@ -487,16 +487,23 @@ implémentée en Rust, exposée par napi).
 
 ### D13 — Budgets de taille [mesuré, tranché le 2026-12-04]
 
-| Sous-chemin          | Budget de l'epic  | Mesuré (esbuild minifié, gzip −9) |
-| -------------------- | ----------------- | --------------------------------- |
-| `nodefony/media/web` | ≤ 15 Ko           | **13,9 Ko**                       |
-| `nodefony/media`     | ≤ 3 Ko → **4 Ko** | **3,6 Ko**                        |
+| Sous-chemin          | Budget de l'epic    | Mesuré (esbuild minifié, gzip −9)   |
+| -------------------- | ------------------- | ----------------------------------- |
+| `nodefony/media/web` | ≤ 15 Ko → **18 Ko** | **16,6 Ko** (13,9 Ko avant console) |
+| `nodefony/media`     | ≤ 3 Ko → **4 Ko**   | **3,5 Ko**                          |
 
 **Décision : le budget du modèle passe à 4 Ko.** Ce qui dépasse 3 Ko, c'est le
 calcul BS.1770 (filtre K, portes) et la balistique. Ils doivent rester **dans
 le modèle** : le Pi et le boîtier (#460) mesurent avec GStreamer et doivent
 afficher la **même** échelle que le navigateur. Les déplacer dans `web/` les
 couperait du serveur.
+
+**Décision : le budget du moteur passe à 18 Ko** (2026-12-04). L'épreuve sur
+une application réelle (#1093) y a ajouté la console complète — égaliseur
+3 bandes, envois AUX pré/post, sorties vers un appareil choisi, liste des
+appareils — puis les vumètres par un processeur du fil audio (`PeakBank`,
++1 Ko, qui retire 74 analyseurs du graphe et 57 % du script de la page sur le
+Pi). 18 Ko laisse la même marge qu'avant (≈ 8 %) au-dessus des 16,6 Ko mesurés.
 
 ## Capture minimale de la voix (exigée par #624 pour la transcription, Epic #621) [conçu, non instruit ici]
 
