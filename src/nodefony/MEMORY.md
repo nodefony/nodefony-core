@@ -421,6 +421,11 @@ Sous-chemin exporté, importé par les tests de **toute application générée**
   jetable puis LÈVE — la panne tombe sur le cas SUIVANT. `stop()` restaure les deux fichiers, y
   compris leur absence. Le port est IMPOSÉ, jamais découvert (même raison que `runningAppPort`).
 
+## Langue (`src/runtime/locale.ts`) — choix UNIQUE, isomorphe (barrel + `nodefony/client`)
+
+- `lookupLocale(requested, available, fallback)` : RFC 4647 §3.4 Lookup (`de-CH` → `de` → `fallback`), liste demandée = ordre de préférence ; ne lève jamais, jamais vide. `createLocaleLookup(available, fallback)` = index `Map` bâti 1× pour un ensemble fixe. `canonicalLocale(x)` : `Intl.getCanonicalLocales`, `_` → `-`, > 35 car. ou invalide → `null`. Consommateurs : notification (#85), négociation `Accept-Language` (#379) — jamais une 2ᵉ règle.
+- Clé app `locale` : défaut `DEFAULT_LOCALE` = `en`. Normalisée dans `defineConfig.ts#normalizeAppLocale` (après les surcharges `NF__APP__*`, avant Zod) : `fr_FR` → `fr-FR` + WARNING ; invalide → `en` + ERROR (`AppEnvOverrideReport.errors`, surfacé par `Kernel.surfaceAppEnvOverrides`) — jamais un refus au boot.
+
 ## Livraison sortante (`src/delivery/DeliveryQueue.ts`) — file d'envoi COMMUNE (ADR-0031 N6)
 
 - `DeliveryQueue<T>` : file bornée + parallélisme + réessais `backoffMs` (5 s ×2, plafond 5 min) + identifiant stable + compteurs S9 (`sentTotal`/`droppedTotal`/`failedTotal`, getters, 0 alloc) + `pending`/`inFlight`. Consommateurs : `WebhookDispatcher` (security), module notification (#84), planificateur au calendrier (#998).

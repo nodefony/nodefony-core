@@ -40,7 +40,8 @@ function makeCtx(over: Partial<ConfigContext> = {}): ConfigContext {
  */
 const GOLDEN_DEFAULTS = {
   modules: [],
-  locale: "en_en",
+  // Changement VOULU : `en_en` n'était pas une étiquette BCP 47 (#1087).
+  locale: "en",
   templating: "eta",
   // Deadline globale du shutdown (0.7) — filet anti-listener-pendu de terminate.
   shutdownDeadline: 15_000,

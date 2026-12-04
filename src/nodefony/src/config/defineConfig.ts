@@ -19,6 +19,7 @@
  * ```
  */
 import { extend } from "../Tools";
+import { DEFAULT_LOCALE, canonicalLocale } from "../runtime/locale";
 import { defaultAppConfig } from "./defaults";
 import { validateAppConfig } from "./schema";
 import {
@@ -44,8 +45,10 @@ const APP_SEGMENT = "app";
 export interface AppEnvOverrideReport {
   /** Overrides appliqués (chemin + drapeau secret pour la rédaction au log). */
   readonly applied: ReadonlyArray<{ path: string[]; secret: boolean }>;
-  /** Messages « did you mean » pour les chemins `NF__APP__*` non résolus. */
+  /** Avertissements : chemins `NF__APP__*` non résolus (« did you mean »), valeurs normalisées. */
   readonly warnings: string[];
+  /** Valeurs inexploitables écartées au profit du défaut (journal ERROR, jamais un refus au boot). */
+  readonly errors: string[];
 }
 
 /**
@@ -93,7 +96,38 @@ export function applyAppEnvOverrides(
       );
     }
   }
-  return { applied, warnings };
+  return { applied, warnings, errors: [] };
+}
+
+/**
+ * Ramène la clé `locale` d'une config app fusionnée à une étiquette BCP 47 canonique.
+ *
+ * Jamais un refus au démarrage : l'ancienne forme (`fr_FR`) est lue `fr-FR` avec
+ * un avertissement ; une valeur qui n'est pas une étiquette est écartée au profit de
+ * {@link DEFAULT_LOCALE}, avec une erreur. Pur : les messages vont au rapport.
+ *
+ * @param merged - config app fusionnée (mutée en place)
+ * @param report - rapport surfacé par le Kernel une fois son logger prêt
+ */
+export function normalizeAppLocale(
+  merged: { locale?: string },
+  report: AppEnvOverrideReport,
+): void {
+  if (!("locale" in merged)) return;
+  const value = merged.locale;
+  const canonical = canonicalLocale(value);
+  if (canonical === value) return;
+  if (canonical !== null) {
+    merged.locale = canonical;
+    report.warnings.push(
+      `Config app : locale ${JSON.stringify(value)} lue "${canonical}" (étiquette BCP 47) — écrire "${canonical}" dans la configuration.`,
+    );
+    return;
+  }
+  merged.locale = DEFAULT_LOCALE;
+  report.errors.push(
+    `Config app : locale ${JSON.stringify(value)} n'est pas une étiquette BCP 47 — ignorée, "${DEFAULT_LOCALE}" utilisée.`,
+  );
 }
 
 /**
@@ -197,6 +231,7 @@ function mergeAndValidate(userInput: AppConfigInput): ResolvedAppConfig {
     merged as Record<string, unknown>,
     process.env,
   );
+  normalizeAppLocale(merged, report);
   validateAppConfig(merged);
   Object.defineProperty(merged, APP_ENV_REPORT, {
     value: report,

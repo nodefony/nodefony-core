@@ -24,6 +24,7 @@
  *    DevSupervisor) ni de `devServer` (config webpack legacy ; Phase 14 = Vite côté
  *    module frontend).
  */
+import { DEFAULT_LOCALE } from "../runtime/locale";
 import type { ResolvedAppConfig } from "./types";
 
 /**
@@ -36,7 +37,7 @@ export const defaultAppConfig: ResolvedAppConfig = {
   modules: [],
 
   // ── Application ──
-  locale: "en_en",
+  locale: DEFAULT_LOCALE,
   templating: "eta",
   // Pas de défaut ici : sans choix écrit, le gestionnaire se DÉDUIT du verrou
   // (cf `resolvePackageManager`) — un défaut posé masquerait le projet pnpm.
