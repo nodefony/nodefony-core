@@ -46,7 +46,10 @@ import {
   ledThreshold,
   ledZone,
   litSegments,
+  paintLedMeter,
 } from "../src/web/ui/LedMeter";
+import type { LedCanvas } from "../src/web/ui/LedMeter";
+import type { ILevelFrame } from "../src/web/ui/LevelFeed";
 
 /*
  * Sous-ticket 4 de l'epic nodefony-core#459 — ce qui se prouve SANS Web Audio :
@@ -976,6 +979,53 @@ describe("vumètre à LED — échelle", () => {
     expect(ledZone(-9)).toBe("warn");
     expect(ledZone(-8)).toBe("bad");
     expect(ledZone(0)).toBe("bad");
+  });
+
+  /** Un canvas factice : il note chaque segment peint (x, largeur, couleur). */
+  const canvas = () => {
+    const rects: { x: number; w: number; color: string }[] = [];
+    const g: LedCanvas & { rects: typeof rects } = {
+      rects,
+      fillStyle: "",
+      clearRect: () => undefined,
+      fillRect(x, _y, w) {
+        rects.push({
+          x,
+          w,
+          color: typeof g.fillStyle === "string" ? g.fillStyle : "motif",
+        });
+      },
+    };
+    return g;
+  };
+  const THEME = { ok: "ok", warn: "warn", bad: "bad", off: "off" };
+  /** G à −20 dBFS, D à −40 : une source mono poussée à gauche par la balance. */
+  const frame = (): ILevelFrame => ({
+    peak: Float32Array.of(-20, -40),
+    rms: Float32Array.of(-23, -43),
+    hold: Float32Array.of(-20, -40),
+    clip: false,
+  });
+  const lit = (g: ReturnType<typeof canvas>, x: number) =>
+    g.rects.filter((r) => r.x === x && r.color !== "off").length;
+
+  it("stéréo : deux colonnes séparées, chacune son canal", () => {
+    const g = canvas();
+    paintLedMeter(g, 20, 310, frame(), 30, THEME, 2);
+    const xs = [...new Set(g.rects.map((r) => r.x))];
+    expect(xs).toHaveLength(2);
+    const [left = 0, right = 0] = xs;
+    expect(right - left).toBeGreaterThan(g.rects[0]?.w ?? 0);
+    expect(lit(g, left)).toBe(20);
+    expect(lit(g, right)).toBe(10);
+  });
+
+  it("mono : une colonne pleine largeur, la plus forte des deux crêtes", () => {
+    const g = canvas();
+    paintLedMeter(g, 10, 310, frame(), 30, THEME, 1);
+    expect(new Set(g.rects.map((r) => r.x))).toEqual(new Set([0]));
+    expect(g.rects[0]?.w).toBe(10);
+    expect(lit(g, 0)).toBe(20);
   });
 
   it("silence et hors échelle", () => {

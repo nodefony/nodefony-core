@@ -57,32 +57,62 @@ export function litSegments(
 }
 
 /**
+ * Colonnes d'un vumètre : 2 (gauche, droite) pour une tranche stéréo, 1 pour
+ * une tranche mono — la plus forte des deux crêtes, parce que la balance peut
+ * avoir déséquilibré G et D d'une source qui n'en a qu'un.
+ */
+export type MeterChannels = 1 | 2;
+
+/** Ce que le dessin demande au canvas (un faux, en test). */
+export type LedCanvas = Pick<
+  CanvasRenderingContext2D,
+  "clearRect" | "fillRect" | "fillStyle"
+>;
+
+/** Le niveau d'une colonne : son canal, ou le plus fort des deux en mono. */
+const levelOf = (
+  values: Float32Array,
+  column: number,
+  channels: MeterChannels,
+): number =>
+  channels === 1
+    ? Math.max(values.at(0) ?? NaN, values.at(1) ?? NaN)
+    : (values.at(column) ?? NaN);
+
+/**
  * Peint le vumètre dans tout le canvas. `frame` nul : tout éteint.
  *
  * @param segments - segments par colonne (30 : 2 dB chacun)
+ * @param channels - colonnes : 2 (G, D) ou 1 (mono)
  */
 export function paintLedMeter(
-  g: CanvasRenderingContext2D,
+  g: LedCanvas,
   width: number,
   height: number,
   frame: ILevelFrame | null,
   segments = 30,
   theme: ILedTheme = LED_THEME,
+  channels: MeterChannels = 2,
 ): void {
   g.clearRect(0, 0, width, height);
-  const gap = Math.max(1, Math.round(width * 0.12));
-  const colW = Math.floor((width - gap) / 2);
+  // Écart franc entre G et D : deux colonnes, pas une barre.
+  const gap = channels === 1 ? 0 : Math.max(1, Math.round(width * 0.16));
+  const colW = Math.floor((width - gap) / channels);
   // La première rangée est le voyant d'écrêtage.
   const step = height / (segments + 1);
   const segH = Math.max(1, Math.floor(step) - 1);
-  for (let c = 0; c < 2; c++) {
+  for (let c = 0; c < channels; c++) {
     const x = c * (colW + gap);
     g.fillStyle = frame?.clip === true ? theme.bad : theme.off;
     g.fillRect(x, 0, colW, segH);
     const lit =
-      frame === null ? 0 : litSegments(frame.peak[c] ?? NaN, segments);
+      frame === null
+        ? 0
+        : litSegments(levelOf(frame.peak, c, channels), segments);
     const held =
-      frame === null ? 0 : litSegments(frame.hold[c] ?? NaN, segments);
+      frame === null
+        ? 0
+        : litSegments(levelOf(frame.hold, c, channels), segments);
     for (let i = 0; i < segments; i++) {
       const on = i < lit || (held > 0 && i === held - 1);
       g.fillStyle = on ? theme[ledZone(ledThreshold(i, segments))] : theme.off;
