@@ -47,26 +47,59 @@ function loadInliner(): Promise<Inliner> {
 }
 
 /**
- * Une balise telle que le sérialiseur l’écrit (valeurs toujours entre `"`,
- * aucune espace avant `>` : motif sans retour arrière quadratique), un `<style>` ou un
- * commentaire — ces deux derniers rendus tels quels : CSS et tables
- * conditionnelles d'Outlook ne sont pas des attributs.
+ * Éléments à texte brut : le sérialiseur WHATWG écrit leur contenu SANS
+ * l'échapper (HTML § « Serializing HTML fragments »). Un `<` y est du CSS, du
+ * script ou du texte, jamais une balise — il ne se touche pas.
  */
-const MARKUP =
-  /<style\b[^>]*>[\s\S]*?<\/style>|<!--[\s\S]*?-->|<[a-zA-Z][^\s/>]*(?:\s+[^\s"'>/=]+(?:="[^"]*")?)*>/g;
+const RAW_TEXT_ELEMENTS = [
+  "style",
+  "script",
+  "xmp",
+  "iframe",
+  "noembed",
+  "noframes",
+  "noscript",
+] as const;
+
+/**
+ * Un élément à texte brut entier, un commentaire, ou une balise ouvrante —
+ * seule la dernière (groupe 1) voit ses attributs échappés. Écrit pour
+ * TOUTE forme que l'HTML accepte, pas seulement celle que le sérialiseur
+ * produit aujourd'hui : casse indifférente, balise fermante à espaces ou
+ * attributs (`</style >`), commentaire fermé par `--!>` ou vide (`<!-->`,
+ * `<!--->`). Une alternative par élément plutôt qu'une référence arrière
+ * (`\1`), proscrite contre le ReDoS ; aucune n'a de retour arrière
+ * quadratique : chaque contenu s'arrête à sa première fermeture.
+ */
+const MARKUP = new RegExp(
+  [
+    ...RAW_TEXT_ELEMENTS.map(
+      (name) => `<${name}\\b[^>]*>[\\s\\S]*?<\\/${name}(?:[\\s/][^>]*)?>`,
+    ),
+    "<!--(?:>|->|[\\s\\S]*?--!?>)",
+    `(<[a-z][^\\s/>]*(?:\\s+[^\\s"'>/=]+(?:="[^"]*")?)*>)`,
+  ].join("|"),
+  "gi",
+);
 const ATTRIBUTE_VALUE = /="([^"]*)"/g;
 
 /**
  * Échappe `<` et `>` dans les valeurs d'attribut. Le sérialiseur du moteur
  * les laisse en clair (`aria-label="<script>…"`) : valide et inerte, mais la
  * sérialisation WHATWG les échappe désormais contre les XSS par mutation — et
- * c'est ce que rendait Eta avant l'inlining.
+ * c'est ce que rendait Eta avant l'inlining. Le contenu des éléments à texte
+ * brut et des commentaires (CSS, tables conditionnelles d'Outlook) est rendu
+ * tel quel.
+ *
+ * @internal exporté pour ses tests seuls.
+ * @param html - document sérialisé
+ * @returns le document, valeurs d'attribut échappées
  */
-function escapeAttributeBrackets(html: string): string {
-  return html.replace(MARKUP, (markup) =>
-    markup.charCodeAt(1) === 33 /* ! */ || markup.startsWith("<style")
+export function escapeAttributeBrackets(html: string): string {
+  return html.replace(MARKUP, (markup, tag: string | undefined) =>
+    tag === undefined
       ? markup
-      : markup.replace(ATTRIBUTE_VALUE, (whole, value: string) =>
+      : tag.replace(ATTRIBUTE_VALUE, (whole, value: string) =>
           value.includes("<") || value.includes(">")
             ? `="${value.replaceAll("<", "&lt;").replaceAll(">", "&gt;")}"`
             : whole,
