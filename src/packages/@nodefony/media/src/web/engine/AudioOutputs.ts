@@ -19,8 +19,11 @@
  *
  * Contraintes du navigateur, constatées :
  *  - contexte SÉCURISÉ exigé (HTTPS ou localhost) : `canChooseOutput()` ;
- *  - les NOMS des appareils ne sont donnés qu'après un accès au micro
- *    accordé : `nameOutputs()` l'ouvre un instant et le referme ;
+ *  - Chrome CACHE les appareils — pas seulement leurs noms — tant que
+ *    l'accès au micro n'est pas accordé : `enumerateDevices()` ne rend alors
+ *    qu'une entrée anonyme, sans identifiant, par sens (constaté, Chrome sur
+ *    macOS, 2026-12-04). `revealDevices()` ouvre le micro un instant et le
+ *    referme ; la liste dit `hidden` tant que ce n'est pas fait ;
  *  - deux sorties vers le même appareil s'additionnent (le système mixe).
  *
  * Rien n'est lu au chargement du module : le DOM n'est touché qu'à l'appel.
@@ -34,14 +37,20 @@ export const DEFAULT_DEVICE = "";
 export interface IOutputDevice {
   /** Identifiant à passer à `setSinkId` (propre à l'origine de la page). */
   readonly id: string;
-  /** Nom affiché ; « Sortie n » tant que les noms ne sont pas accordés. */
+  /** Nom affiché ; « Entrée n » / « Sortie n » si le navigateur le tait. */
   readonly label: string;
 }
 
-export interface IOutputList {
+/** Le sens d'un appareil audio. */
+export type AudioDeviceKind = "audioinput" | "audiooutput";
+
+export interface IDeviceList {
+  /** Les appareils réels, sans les pseudo-appareils du navigateur. */
   readonly devices: readonly IOutputDevice[];
-  /** Les noms sont-ils connus ? (sinon : `nameOutputs()`) */
-  readonly named: boolean;
+  /** Le navigateur cache les appareils : `revealDevices()` d'abord. */
+  readonly hidden: boolean;
+  /** Le nom de l'appareil par défaut du système, s'il est connu (sinon `""`). */
+  readonly defaultLabel: string;
 }
 
 /** Ce que ce module lit d'un appareil (`MediaDeviceInfo` y suffit). */
@@ -105,32 +114,37 @@ export function canChooseOutput(): boolean {
 /** Pseudo-appareils de Chrome, doublons d'un vrai : on donne le nôtre. */
 const PSEUDO = new Set([DEFAULT_DEVICE, "default", "communications"]);
 
-/** Les appareils de sortie, sans les pseudo-appareils. */
-export async function listOutputDevices(
+/** « Par défaut - OpenRun by Shokz (Bluetooth) » → « OpenRun by Shokz (Bluetooth) ». */
+const DEFAULT_PREFIX = /^[^-]*-\s*/;
+
+/** Les appareils audio d'un sens, sans les pseudo-appareils. */
+export async function listAudioDevices(
+  kind: AudioDeviceKind,
   media: IDeviceDirectory = navigator.mediaDevices,
-): Promise<IOutputList> {
-  const all = await media.enumerateDevices();
-  const outs = all.filter(
-    (d) => d.kind === "audiooutput" && !PSEUDO.has(d.deviceId),
-  );
+): Promise<IDeviceList> {
+  const all = (await media.enumerateDevices()).filter((d) => d.kind === kind);
+  const real = all.filter((d) => !PSEUDO.has(d.deviceId));
+  const fallback = kind === "audioinput" ? "Entrée" : "Sortie";
+  const byDefault = all.find((d) => d.deviceId === "default")?.label ?? "";
   return {
-    devices: outs.map((d, i) => ({
+    devices: real.map((d, i) => ({
       id: d.deviceId,
-      label: d.label === "" ? `Sortie ${String(i + 1)}` : d.label,
+      label: d.label === "" ? `${fallback} ${String(i + 1)}` : d.label,
     })),
-    named: outs.length > 0 && outs.every((d) => d.label !== ""),
+    hidden: all.some((d) => d.deviceId === DEFAULT_DEVICE),
+    defaultLabel: byDefault.replace(DEFAULT_PREFIX, ""),
   };
 }
 
 /**
- * Ouvre le micro un instant, puis le referme : c'est ce qui donne les noms
- * des appareils. Le micro ouvert est celui par défaut du système — un casque
+ * Ouvre le micro un instant, puis le referme : c'est ce qui fait montrer au
+ * navigateur ses appareils (entrées et sorties) et leurs noms. Le micro ouvert est celui par défaut du système — un casque
  * Bluetooth choisi comme ENTRÉE passerait en mode appel (mono, qualité
  * téléphone) le temps de l'accès.
  *
  * @returns `false` si l'accès est refusé
  */
-export async function nameOutputs(
+export async function revealDevices(
   media: IDeviceDirectory = navigator.mediaDevices,
 ): Promise<boolean> {
   try {
@@ -140,6 +154,36 @@ export async function nameOutputs(
   } catch {
     return false;
   }
+}
+
+/**
+ * Les contraintes d'une ENTRÉE de console : l'appareil choisi (`exact` : pas
+ * de repli silencieux sur un autre micro), et aucun traitement du navigateur.
+ * Par défaut, `getUserMedia` applique ceux d'une visio — annulation d'écho,
+ * réduction de bruit, gain automatique — qui pompent le niveau et colorent
+ * le son ; une tranche de console veut le signal brut, elle a ses propres
+ * réglages.
+ *
+ * Canaux : traitements coupés, Chrome ouvre l'entrée en STÉRÉO (constaté,
+ * 2026-12-04 : 2 canaux, contre 1 avec les traitements) — une voix arriverait
+ * sur une tranche stéréo. Mono demandé par défaut (`ideal` : un appareil qui
+ * ne sait faire que l'autre n'est pas refusé).
+ *
+ * @param channels - 1 (une voix, défaut) ou 2 (micro stéréo, carte son)
+ */
+export function inputConstraints(
+  deviceId: string,
+  channels: 1 | 2 = 1,
+): MediaStreamConstraints {
+  return {
+    audio: {
+      ...(deviceId === DEFAULT_DEVICE ? {} : { deviceId: { exact: deviceId } }),
+      channelCount: { ideal: channels },
+      echoCancellation: false,
+      noiseSuppression: false,
+      autoGainControl: false,
+    },
+  };
 }
 
 /** Un contexte qui sait changer d'appareil (Chrome 110+). */

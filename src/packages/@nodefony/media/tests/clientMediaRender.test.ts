@@ -448,6 +448,33 @@ describe("rendu réel — mono : G = D sommés gardent leur niveau", () => {
       g.connect(bus, g.speakers, { fixed: true });
     });
 
+  /** Une source DÉCLARÉE mono, rendue par la console (tranche au neutre). */
+  const declared = (
+    left: Float32Array,
+    right: Float32Array,
+  ): Promise<Float32Array[]> =>
+    render(1, (ctx) => {
+      createConsole(createAudioGraph(ctx)).addChannel("a", {
+        node: player(ctx, left, right),
+        kind: "voice",
+        layout: "mono",
+      });
+    });
+
+  it("déclarée mono : un flux à deux canaux est sommé ½(G + D) dès l'entrée", async () => {
+    // G seul : −20 à gauche, rien à droite → −26 des deux côtés.
+    const [l, r] = await declared(s, new Float32Array(s.length));
+    const lv = l ?? new Float32Array(1);
+    const rv = r ?? new Float32Array(1);
+    expect(db(peakOf(lv, half))).toBeCloseTo(-26, 1);
+    expect(maxDifference(lv.subarray(half), rv.subarray(half))).toBe(0);
+  });
+
+  it("déclarée mono : G = D identiques (micro dupliqué) gardent −20 dBFS", async () => {
+    const [l] = await declared(s, s);
+    expect(db(peakOf(l ?? new Float32Array(1), half))).toBeCloseTo(-20, 1);
+  });
+
   it.each(["moteur", "tranche"] as const)(
     "mono (%s) : G = D identiques gardent −20 dBFS",
     async (how) => {

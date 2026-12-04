@@ -24,8 +24,9 @@ import { MASTER_BUS, createConsole } from "../src/web/console/Console";
 import {
   DEFAULT_DEVICE,
   createDeviceOutput,
-  listOutputDevices,
-  nameOutputs,
+  inputConstraints,
+  listAudioDevices,
+  revealDevices,
   setSpeakersDevice,
 } from "../src/web/engine/AudioOutputs";
 import type {
@@ -846,34 +847,67 @@ describe("sorties physiques — choix de l'appareil", () => {
     return dir;
   };
 
-  it("liste les sorties sans les pseudo-appareils de Chrome, entrées exclues", async () => {
-    const list = await listOutputDevices(
+  it("accès accordé : les sorties réelles, le nom de l'appareil par défaut", async () => {
+    // Ce que Chrome rend, constaté sur macOS, micro accordé.
+    const list = await listAudioDevices(
+      "audiooutput",
       directory([
-        out("default", "Par défaut - Haut-parleurs MacBook Pro"),
-        out("communications", "Communications"),
-        out("a1", "Haut-parleurs MacBook Pro"),
-        out("b2", "OpenRun by Shokz"),
+        out("default", "Par défaut - OpenRun by Shokz (Bluetooth)"),
+        out("e9c54be655", "Haut-parleurs MacBook Pro (Built-in)"),
+        out("0569df2f77", "OpenRun by Shokz (Bluetooth)"),
         { deviceId: "m1", kind: "audioinput", label: "Micro MacBook Pro" },
       ]),
     );
     expect(list.devices).toEqual([
-      { id: "a1", label: "Haut-parleurs MacBook Pro" },
-      { id: "b2", label: "OpenRun by Shokz" },
+      { id: "e9c54be655", label: "Haut-parleurs MacBook Pro (Built-in)" },
+      { id: "0569df2f77", label: "OpenRun by Shokz (Bluetooth)" },
     ]);
-    expect(list.named).toBe(true);
+    expect(list.hidden).toBe(false);
+    expect(list.defaultLabel).toBe("OpenRun by Shokz (Bluetooth)");
   });
 
-  it("sans accès accordé, les noms manquent : « Sortie n »", async () => {
-    const list = await listOutputDevices(directory([out("a1"), out("b2")]));
-    expect(list.devices.map((d) => d.label)).toEqual(["Sortie 1", "Sortie 2"]);
-    expect(list.named).toBe(false);
+  it("accès non accordé : Chrome cache les appareils eux-mêmes", async () => {
+    // Constaté : une seule entrée anonyme, sans identifiant, par sens.
+    const list = await listAudioDevices("audiooutput", directory([out("")]));
+    expect(list.devices).toEqual([]);
+    expect(list.hidden).toBe(true);
+    expect(list.defaultLabel).toBe("");
   });
 
-  it("nommer ouvre le micro et le referme aussitôt ; un refus rend false", async () => {
+  it("les entrées se listent de même, « Entrée n » si le nom manque", async () => {
+    const list = await listAudioDevices(
+      "audioinput",
+      directory([
+        { deviceId: "m1", kind: "audioinput", label: "" },
+        out("a1", "Haut-parleurs"),
+      ]),
+    );
+    expect(list.devices).toEqual([{ id: "m1", label: "Entrée 1" }]);
+  });
+
+  it("révéler ouvre le micro et le referme aussitôt ; un refus rend false", async () => {
     const yes = directory([]);
-    expect(await nameOutputs(yes)).toBe(true);
+    expect(await revealDevices(yes)).toBe(true);
     expect(yes.stopped).toBe(1);
-    expect(await nameOutputs(directory([], false))).toBe(false);
+    expect(await revealDevices(directory([], false))).toBe(false);
+  });
+
+  it("une entrée de console : l'appareil exact, sans traitement de visio", () => {
+    const raw = {
+      echoCancellation: false,
+      noiseSuppression: false,
+      autoGainControl: false,
+    };
+    const mono = { channelCount: { ideal: 1 } };
+    expect(inputConstraints("m2")).toEqual({
+      audio: { deviceId: { exact: "m2" }, ...mono, ...raw },
+    });
+    expect(inputConstraints(DEFAULT_DEVICE)).toEqual({
+      audio: { ...mono, ...raw },
+    });
+    expect(inputConstraints("m2", 2)).toMatchObject({
+      audio: { channelCount: { ideal: 2 } },
+    });
   });
 
   it("la régie change d'appareil par setSinkId, si le contexte le sait", async () => {

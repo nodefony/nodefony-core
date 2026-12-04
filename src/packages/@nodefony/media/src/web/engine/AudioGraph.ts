@@ -53,7 +53,12 @@ interface ISourceBase {
   kind: SourceKind;
   /** Nom affiché ; à défaut, l'identifiant. */
   label?: string;
-  /** Canaux de ce qui entre, si l'appelant le sait (sinon : lu sur la piste, ou stéréo). */
+  /**
+   * Canaux de ce qui entre, si l'appelant le sait (sinon : lu sur la piste,
+   * ou stéréo). DÉCLARÉ `"mono"`, il l'est vraiment : ce qui arrive sur deux
+   * canaux est sommé en ½(G + D) dès l'entrée — un micro que le navigateur
+   * ouvre en stéréo (Chrome, traitements coupés) reste une voix mono.
+   */
   layout?: ChannelLayout;
 }
 
@@ -359,7 +364,14 @@ export function createAudioGraph(
         out.channelCount = 2;
         out.channelCountMode = "explicit";
         out.channelInterpretation = "speakers";
-        raw.connect(out);
+        if (spec.layout === "mono") {
+          // Déclaré mono : sommé ½(G + D) (Web Audio §4.2), puis recopié G/D.
+          const sum = ctx.createGain();
+          sum.channelCount = 1;
+          sum.channelCountMode = "explicit";
+          sum.channelInterpretation = "speakers";
+          raw.connect(sum).connect(out);
+        } else raw.connect(out);
         let output: ChannelLayout = "stereo";
         source = {
           id,
