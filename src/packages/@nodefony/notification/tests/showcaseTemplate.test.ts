@@ -7,12 +7,13 @@ import { FIXTURE_NOTIFICATIONS, SHOWCASE_DATA } from "./fixtures/showcase";
 
 /**
  * Un gabarit du volume d'une vraie lettre d'information — la page d'accueil de
- * l'application de dev, en publicité, sans liens ni images — tient-il les
- * mêmes normes que le petit gabarit d'exemple ? La taille change ce qui casse :
- * Gmail tronque un message au-delà de 102 Ko, la boucle de rendu multiplie les
- * blocs, et chaque style en ligne ajouté peut figer une couleur que le thème
- * sombre ne repeindra plus.
+ * l'application de dev, en publicité : bandeau, boîtes, icônes, logo — tient-il
+ * les mêmes normes que le petit gabarit d'exemple ? La taille change ce qui
+ * casse : Gmail tronque un message au-delà de 102 Ko, une image mal déclarée
+ * disparaît ou déforme la page, et une couleur écrite en ligne sans sa classe
+ * reste claire sur le fond sombre.
  */
+const PUBLIC_URL = "https://mail.example.org";
 let subject = "";
 let text = "";
 let html = "";
@@ -21,7 +22,7 @@ let raw = "";
 beforeAll(async () => {
   const composer = new TemplateComposer({
     defaultLocale: "fr",
-    publicUrl: null,
+    publicUrl: PUBLIC_URL,
     cache: false,
     appDir: FIXTURE_NOTIFICATIONS,
     moduleDir: () => null,
@@ -62,9 +63,8 @@ describe("Gabarit publicitaire de grande taille (showcase)", () => {
     expect(Buffer.byteLength(raw)).toBeLessThan(102 * 1024);
   });
 
-  it("n'a ni lien, ni image, ni script, et son <title> est le sujet", () => {
-    expect(html).not.toMatch(/<a\s|<img\s|<script|<iframe/i);
-    // Le sujet est échappé dans le <title> : comparer à sa forme HTML.
+  it("n'a ni lien, ni script, et son <title> est le sujet", () => {
+    expect(html).not.toMatch(/<a\s|<script|<iframe/i);
     const escaped = subject
       .replaceAll("&", "&amp;")
       .replaceAll("<", "&lt;")
@@ -72,15 +72,44 @@ describe("Gabarit publicitaire de grande taille (showcase)", () => {
     expect(html).toContain(`<title>${escaped}</title>`);
   });
 
-  it("ne fige aucune couleur de texte ni de fond : le thème sombre les repeint", () => {
-    // Les couleurs de texte et de fond viennent des classes du layout, que la
-    // requête `prefers-color-scheme: dark` surcharge ; une couleur en ligne dans
-    // le gabarit resterait claire sur fond sombre (WCAG 2.2 §1.4.3).
+  it("déclare chaque image : hébergée sous publicUrl, PNG, alt, largeur et hauteur", () => {
+    const images = [...html.matchAll(/<img\s[^>]*>/gi)].map((m) => m[0]);
+    expect(images.length).toBeGreaterThan(10);
+    for (const img of images) {
+      // Hébergée : Gmail refuse `data:`, et le SVG ne s'affiche ni dans Gmail
+      // ni dans Outlook.
+      expect(img).toMatch(new RegExp(`src="${PUBLIC_URL}/[^"]+\\.png"`));
+      // `alt` toujours présent (vide = décorative, WCAG 2.2 §1.1.1) ; taille
+      // déclarée, sinon la page saute quand l'image arrive — ou ne s'affiche
+      // pas, quand le lecteur bloque les images distantes.
+      expect(img).toMatch(/\salt="[^"]*"/);
+      expect(img).toMatch(/\swidth="\d+"/);
+      expect(img).toMatch(/\sheight="\d+"/);
+    }
+  });
+
+  it("ne pose de couleur en ligne que tirée de `theme`, sur un élément à classe nf-*", () => {
+    // Une couleur en ligne ne change pas en thème sombre : seules les classes du
+    // layout (`nf-soft`, `nf-code`, `nf-accent`…) portent la surcharge sombre.
+    // Les contrastes de ces couples sont mesurés par `templateLayout.test.ts`.
     const source = readFileSync(
       join(FIXTURE_NOTIFICATIONS, "showcase", "fr.html.eta"),
       "utf8",
     );
-    expect(source).not.toMatch(/(?<![-\w])color\s*:|background/i);
+    const tags = [
+      ...source.matchAll(/<[a-z]+\s[^>]*style="[^"]*"[^>]*>/gi),
+    ].map((m) => m[0]);
+    let colored = 0;
+    for (const tag of tags) {
+      const values = [
+        ...tag.matchAll(/(?<![-\w])(?:background-)?color\s*:\s*([^;"]+)/gi),
+      ].map((m) => m[1]?.trim() ?? "");
+      if (values.length === 0) continue;
+      colored += 1;
+      for (const value of values) expect(value).toMatch(/^<%= theme\.\w+ %>$/);
+      expect(tag).toMatch(/class="[^"]*\bnf-[a-z]+/);
+    }
+    expect(colored).toBeGreaterThan(0);
   });
 
   it("part en multipart/alternative, texte avant HTML, CRLF et lignes ≤ 78", () => {

@@ -25,6 +25,9 @@ export const LAYOUT_PALETTE = {
     accent: "#0067ba",
     buttonText: "#ffffff",
     button: "#0067ba",
+    soft: "#f1f5fa",
+    code: "#1b2130",
+    codeText: "#e9ecef",
   },
   dark: {
     page: "#1a1b1e",
@@ -36,6 +39,9 @@ export const LAYOUT_PALETTE = {
     accent: "#4792cd",
     buttonText: "#1a1b1e",
     button: "#74b3e3",
+    soft: "#1c1d20",
+    code: "#141517",
+    codeText: "#e9ecef",
   },
 } as const;
 
@@ -47,6 +53,10 @@ export const LAYOUT_CONTRAST_PAIRS = [
   ["text", "page"],
   ["muted", "page"],
   ["buttonText", "button"],
+  ["text", "soft"],
+  ["muted", "soft"],
+  ["link", "soft"],
+  ["codeText", "code"],
 ] as const;
 
 const L = LAYOUT_PALETTE.light;
@@ -73,8 +83,12 @@ const FONT =
  *   pour tout autre lecteur, donc HTML valide. Sa cellule porte aussi fond,
  *   bordure et marges de la carte : ce moteur n'applique `padding` qu'aux
  *   cellules (relevé caniemail par le `html-check` de Mailpit) ;
- * - aucune image, aucun script, aucun texte caché : rien de ce qu'un filtre
- *   antispam lit comme de l'obscurcissement ;
+ * - classes de composants qui portent leur surcharge sombre — `nf-soft` (boîte),
+ *   `nf-line` (bordure), `nf-code`, `nf-accent` (bandeau), `nf-col` (colonne
+ *   étirée sur un écran étroit) : un gabarit écrit à côté la valeur claire
+ *   (`theme`), seule vue des messageries qui ignorent `<style>` ;
+ * - aucune image dans le layout, aucun script, aucun texte caché : rien de ce
+ *   qu'un filtre antispam lit comme de l'obscurcissement ;
  * - liens soulignés (WCAG 2.2 §1.4.1 : pas la couleur seule), texte à 16 px et
  *   interligne 1,5 (§1.4.12).
  */
@@ -93,7 +107,20 @@ a { color: ${L.link}; text-decoration: underline; }
   border-radius: 6px; background-color: ${L.button};
   color: ${L.buttonText}; font-weight: 600; text-decoration: none; }
 .nf-muted { color: ${L.muted}; font-size: 14px; }
+.nf-soft { background-color: ${L.soft}; }
+.nf-line { border-color: ${L.border}; }
+.nf-code { background-color: ${L.code}; color: ${L.codeText}; }
+.nf-accent { background-color: ${L.button}; color: ${L.buttonText}; }
+@media (max-width: 620px) {
+  .nf-col { max-width: 100% !important; }
+}
 @media (prefers-color-scheme: dark) {
+  .nf-soft { background-color: ${D.soft} !important; }
+  .nf-line { border-color: ${D.border} !important; }
+  .nf-code { background-color: ${D.code} !important;
+    color: ${D.codeText} !important; }
+  .nf-accent { background-color: ${D.button} !important;
+    color: ${D.buttonText} !important; }
   body, .nf-page { background-color: ${D.page} !important;
     color: ${D.text} !important; }
   .nf-card { background-color: ${D.card} !important;

@@ -163,8 +163,19 @@ nodefony/notifications/
 - **La langue** suit RFC 4647 (`lookup`) : `de-CH` prend `de` ; une liste de préférences est
   essayée dans l'ordre ; une langue absente ou illisible retombe sur la langue de l'application
   (`locale` de `nodefony.config.ts`). Rien ne convient → `NOTIFICATION_TEMPLATE_NOT_FOUND`.
-- **Dans le gabarit** : les valeurs de `data`, plus `locale`, `dir` (`ltr`/`rtl`) et
-  `link("/chemin")`. Ces noms sont réservés, comme `subject` et `body`.
+- **Dans le gabarit** : les valeurs de `data`, plus `locale`, `dir` (`ltr`/`rtl`),
+  `link("/chemin")` et `theme` (couleurs claires du layout). Ces noms sont réservés, comme
+  `subject` et `body`.
+- **Boîtes, bandeaux et code** : une couleur en ligne ne change pas en thème sombre. Le layout
+  offre donc des classes qui portent leur surcharge sombre — `nf-soft` (fond de boîte),
+  `nf-line` (bordure), `nf-code` (bloc de code), `nf-accent` (bandeau aux couleurs du bouton),
+  `nf-muted`, `nf-button` — et le gabarit écrit à côté la valeur claire, pour les messageries
+  qui ignorent `<style>` :
+  `<div class="nf-soft" style="background-color: <%= theme.soft %>">`.
+- **Images** : hébergées, par adresse absolue — `<img src="<%= link("/logo.png") %>" alt="…"
+width="…" height="…">`, fichier dans `public/` de l'application. En PNG ou JPEG : Gmail et
+  Outlook n'affichent pas le SVG. Jamais d'image en `data:` (refusée par Gmail), jamais de texte
+  porté par une image seule (un filtre antispam le lit comme de l'obscurcissement).
 - **Échappement** : `<%= x %>` échappe dans le HTML, jamais dans le sujet ni le texte ;
   `<%~ x %>` n'échappe nulle part.
 - **Production** : les gabarits compilés sont gardés ; ailleurs ils sont relus à chaque envoi.
@@ -182,17 +193,17 @@ de l'origine (`//autre.hôte`, `https://…`, `\`) aussi (`NOTIFICATION_LINK_INV
 Un gabarit HTML l'appelle par `<% layout("@layout") %>` et n'écrit que son contenu ; le texte
 peut faire de même avec `_layout.text.eta`.
 
-| Exigence                                                        | Source                                                         |
-| --------------------------------------------------------------- | -------------------------------------------------------------- |
-| Texte toujours présent, avant le HTML (`multipart/alternative`) | RFC 2046 §5.1.4 ; SpamAssassin `MIME_HTML_ONLY`                |
-| CRLF seul, lignes de 78 caractères au plus, sujet en mot MIME   | RFC 5322 §2.1.1, §2.3 ; RFC 2047 (nodemailer)                  |
-| Document HTML valide, `lang` et `dir` de la langue retenue      | WHATWG HTML — 0 erreur au Nu checker du W3C                    |
-| `<title>` égal au sujet                                         | SpamAssassin `HTML_TITLE_SUBJ_DIFF`                            |
-| Thème clair en ligne, sombre par `prefers-color-scheme`         | CSS Color Adjustment 1 ; Media Queries 5                       |
-| Contraste ≥ 4,5:1 dans les deux thèmes, liens soulignés         | WCAG 2.2 §1.4.3, §1.4.1 — testé (`templateLayout.test.ts`)     |
-| Colonne de 600 px, table fantôme pour Outlook classique         | relevé caniemail (`html-check` de Mailpit)                     |
-| Aucune image, aucun script, aucun texte caché                   | ce qu'un filtre antispam lit comme de l'obscurcissement        |
-| Score SpamAssassin négatif ou nul                               | `sa-check` de Mailpit (profil `mail`) — gabarit d'exemple : −1 |
+| Exigence                                                           | Source                                                         |
+| ------------------------------------------------------------------ | -------------------------------------------------------------- |
+| Texte toujours présent, avant le HTML (`multipart/alternative`)    | RFC 2046 §5.1.4 ; SpamAssassin `MIME_HTML_ONLY`                |
+| CRLF seul, lignes de 78 caractères au plus, sujet en mot MIME      | RFC 5322 §2.1.1, §2.3 ; RFC 2047 (nodemailer)                  |
+| Document HTML valide, `lang` et `dir` de la langue retenue         | WHATWG HTML — 0 erreur au Nu checker du W3C                    |
+| `<title>` égal au sujet                                            | SpamAssassin `HTML_TITLE_SUBJ_DIFF`                            |
+| Thème clair en ligne, sombre par `prefers-color-scheme`            | CSS Color Adjustment 1 ; Media Queries 5                       |
+| Contraste ≥ 4,5:1 dans les deux thèmes, liens soulignés            | WCAG 2.2 §1.4.3, §1.4.1 — testé (`templateLayout.test.ts`)     |
+| Colonne de 600 px, table fantôme pour Outlook classique            | relevé caniemail (`html-check` de Mailpit)                     |
+| Images hébergées (PNG, `alt`, taille), aucun script ni texte caché | ce qu'un filtre antispam lit comme de l'obscurcissement        |
+| Score SpamAssassin négatif ou nul                                  | `sa-check` de Mailpit (profil `mail`) — gabarit d'exemple : −1 |
 
 Couleurs : celles des courriels Keycloak du thème `nodefony` — même identité, que le message parte
 de Keycloak ou de l'application.

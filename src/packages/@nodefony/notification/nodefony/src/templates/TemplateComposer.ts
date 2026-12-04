@@ -7,14 +7,14 @@ import type {
   IComposeOptions,
 } from "../../interfaces/IComposedMessage";
 import { NotificationError } from "../errors/NotificationError";
-import { DEFAULT_HTML_LAYOUT } from "./defaultLayout";
+import { DEFAULT_HTML_LAYOUT, LAYOUT_PALETTE } from "./defaultLayout";
 
 /** Les parties d'un gabarit, une par fichier `<langue>.<partie>.eta`. */
 const PARTS = ["subject", "text", "html"] as const;
 type Part = (typeof PARTS)[number];
 
 /** Noms que le composeur fournit lui-même au gabarit : refusés dans `data`. */
-const RESERVED = ["locale", "dir", "link", "subject", "body"] as const;
+const RESERVED = ["locale", "dir", "link", "theme", "subject", "body"] as const;
 
 const TEMPLATE_NAME = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
 const FILE_NAME = /^(.+)\.(subject|text|html)\.eta$/;
@@ -179,6 +179,9 @@ export class TemplateComposer {
       locale,
       dir: textDirection(locale),
       link: this.#link,
+      // Couleurs claires du layout, pour les styles en ligne d’un gabarit : la
+      // classe `nf-*` posée à côté porte la surcharge sombre.
+      theme: LAYOUT_PALETTE.light,
     };
     const out: { subject?: string; text?: string; html?: string } = {};
     if (parts.subject !== undefined) {
