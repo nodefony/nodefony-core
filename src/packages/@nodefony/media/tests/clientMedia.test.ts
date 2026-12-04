@@ -22,6 +22,7 @@ import {
   listenMedia,
   mapBins,
   measureInto,
+  peakOf,
   meterFraction,
   preferredTrack,
   settle,
@@ -141,6 +142,21 @@ describe("vumètre — crête et valeur efficace en dBFS", () => {
     expect(out.peak).toBeCloseTo(-6.0206, 4);
     expect(out.rms).toBeCloseTo(-6.0206, 4);
     expect(out.at).toBe(12);
+  });
+
+  it("crête seule : la même que measureInto, sans la valeur efficace", () => {
+    // Un bruit déterministe, crête négative la plus forte.
+    const block = Float32Array.from(
+      { length: 2048 },
+      (_, i) => Math.sin(i * 0.37) * 0.6 * Math.cos(i * 0.011),
+    );
+    block[777] = -0.93;
+    const out = { peak: 0, rms: 0, at: 0 };
+    measureInto(block, 0, out);
+    expect(peakOf(block)).toBeCloseTo(0.93, 6);
+    expect(20 * Math.log10(peakOf(block))).toBeCloseTo(out.peak, 6);
+    expect(peakOf(new Float32Array(16))).toBe(0);
+    expect(peakOf(Float32Array.of(0.25, 0.5))).toBe(0.5);
   });
 });
 

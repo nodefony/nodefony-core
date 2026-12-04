@@ -222,6 +222,8 @@ interface IWire {
 interface ISourceEntry {
   source: ISource;
   raw: AudioNode;
+  /** Premier nœud après `raw` : somme mono, sortie, ou `raw` lui-même. */
+  inlet: AudioNode;
   element: HTMLMediaElement | null;
 }
 
@@ -328,6 +330,8 @@ export function createAudioGraph(
       claim(id);
       const { kind } = spec;
       const raw = rawNode(spec);
+      /** Le nœud où la source est branchée (elle-même si rien n'est inséré). */
+      let inlet: AudioNode = raw;
       const input = inputLayout(spec);
       const origin: SourceOrigin =
         "node" in spec
@@ -364,6 +368,7 @@ export function createAudioGraph(
         out.channelCount = 2;
         out.channelCountMode = "explicit";
         out.channelInterpretation = "speakers";
+        inlet = out;
         if (spec.layout === "mono") {
           // Déclaré mono : sommé ½(G + D) (Web Audio §4.2), puis recopié G/D.
           const sum = ctx.createGain();
@@ -371,6 +376,7 @@ export function createAudioGraph(
           sum.channelCountMode = "explicit";
           sum.channelInterpretation = "speakers";
           raw.connect(sum).connect(out);
+          inlet = sum;
         } else raw.connect(out);
         let output: ChannelLayout = "stereo";
         source = {
@@ -403,6 +409,7 @@ export function createAudioGraph(
       sources.set(id, {
         source,
         raw,
+        inlet,
         element: "element" in spec ? spec.element : null,
       });
       return source;
@@ -413,7 +420,11 @@ export function createAudioGraph(
       if (entry === undefined) return;
       graph.isolate(id);
       if (entry.source.output !== entry.raw) {
-        entry.raw.disconnect(entry.source.output);
+        // Le PREMIER nœud après la source (la somme mono, ou la sortie) : la
+        // source n'est branchée qu'à lui. Débrancher un câble absent lève
+        // (InvalidAccessError) et interromprait tout le démontage.
+        entry.raw.disconnect(entry.inlet);
+        if (entry.inlet !== entry.source.output) entry.inlet.disconnect();
         entry.source.output.disconnect();
       }
       sources.delete(id);

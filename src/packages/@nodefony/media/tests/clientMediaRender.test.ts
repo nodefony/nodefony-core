@@ -470,6 +470,25 @@ describe("rendu réel — mono : G = D sommés gardent leur niveau", () => {
     expect(maxDifference(lv.subarray(half), rv.subarray(half))).toBe(0);
   });
 
+  it("déclarée mono : la retirer, puis tout démonter, ne lève pas", () => {
+    // Le défaut : `raw.disconnect(sortie)` alors que la source n'est branchée
+    // qu'à la somme mono → InvalidAccessError, et le démontage s'arrêtait là.
+    const ctx = new OfflineAudioContext(2, SR, SR);
+    const d = createConsole(createAudioGraph(ctx));
+    d.addChannel("a", {
+      node: player(ctx, s, s),
+      kind: "voice",
+      layout: "mono",
+    });
+    d.addChannel("b", {
+      node: player(ctx, s, s),
+      kind: "voice",
+      layout: "mono",
+    });
+    expect(() => d.removeChannel("a")).not.toThrow();
+    expect(() => d.dispose()).not.toThrow();
+  });
+
   it("déclarée mono : G = D identiques (micro dupliqué) gardent −20 dBFS", async () => {
     const [l] = await declared(s, s);
     expect(db(peakOf(l ?? new Float32Array(1), half))).toBeCloseTo(-20, 1);

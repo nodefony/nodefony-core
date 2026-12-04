@@ -362,6 +362,13 @@ export function createChannelStrip(
     f.gain.value = 0;
     return f;
   };
+  /** Les cibles déjà données aux filtres (gains à 0 et médium à l'insertion). */
+  const eqApplied = { low: 0, mid: 0, high: 0, hz: NaN };
+  /** Mène `param` vers `target` s'il n'y va pas déjà ; rend la cible. */
+  const lead = (param: AudioParam, target: number, was: number): number => {
+    if (target !== was) rampTo(ctx, param, target);
+    return target;
+  };
   /** Les gains en service : ceux des réglages, ou 0 dB si l'égaliseur est éteint. */
   const applyEq = (): void => {
     const neutral =
@@ -380,12 +387,28 @@ export function createChannelStrip(
       low.connect(peak).connect(high);
       insert(level, panner ?? pre, low, high);
       eqBands = { low, mid: peak, high };
+      eqApplied.hz = eqSettings.midHz;
     }
+    // Ne mener que ce qui change : un cran d'aigu ne relance pas trois autres
+    // rampes (chaque paramètre en automation fait recalculer les coefficients
+    // de son filtre à chaque échantillon, pendant ≈ 7 τ).
     const on = eqSettings.on;
-    rampTo(ctx, eqBands.low.gain, on ? eqSettings.lowDb : 0);
-    rampTo(ctx, eqBands.mid.gain, on ? eqSettings.midDb : 0);
-    rampTo(ctx, eqBands.high.gain, on ? eqSettings.highDb : 0);
-    rampTo(ctx, eqBands.mid.frequency, eqSettings.midHz);
+    eqApplied.low = lead(
+      eqBands.low.gain,
+      on ? eqSettings.lowDb : 0,
+      eqApplied.low,
+    );
+    eqApplied.mid = lead(
+      eqBands.mid.gain,
+      on ? eqSettings.midDb : 0,
+      eqApplied.mid,
+    );
+    eqApplied.high = lead(
+      eqBands.high.gain,
+      on ? eqSettings.highDb : 0,
+      eqApplied.high,
+    );
+    eqApplied.hz = lead(eqBands.mid.frequency, eqSettings.midHz, eqApplied.hz);
   };
   /** Les côtés portent deux réglages : mono (zéro) et dialogue (atténués). */
   const setSides = () =>

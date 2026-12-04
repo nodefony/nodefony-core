@@ -90,11 +90,14 @@ interface IFakeNode {
   disconnect(next?: IFakeNode): void;
 }
 
+/** Rampes demandées à tous les paramètres factices (pour compter un réglage). */
+let rampCount = 0;
 const fakeParam = (value: number): IFakeParam => ({
   value,
   target: null,
   cancelAndHoldAtTime: () => undefined,
   setTargetAtTime(target) {
+    rampCount++;
     this.target = target;
   },
 });
@@ -691,6 +694,39 @@ describe("console — égaliseur 3 bandes et auxiliaires", () => {
   };
   const edges = (d: ReturnType<typeof createConsole>) =>
     d.graph.dump().edges.map((e) => `${e.from}>${e.to}`);
+
+  it("un cran d'égaliseur ne mène qu'un paramètre", () => {
+    const { desk: d } = desk();
+    const film = d.addChannel("film", source("music"));
+    film.eq({ midDb: 3 });
+    const ramps = (f: () => void) => {
+      const before = rampCount;
+      f();
+      return rampCount - before;
+    };
+    expect(ramps(() => film.eq({ highDb: 2 }))).toBe(1);
+    expect(ramps(() => film.eq({ midHz: 3000 }))).toBe(1);
+    expect(ramps(() => film.eq({ highDb: 2 }))).toBe(0);
+    // Éteindre : les trois gains reviennent à 0, la fréquence ne bouge pas.
+    expect(ramps(() => film.eq({ on: false }))).toBe(2);
+  });
+
+  it("un cran d'envoi règle le câble posé : une rampe, aucun câble de plus", () => {
+    const { desk: d } = desk();
+    const film = d.addChannel("film", source("music"));
+    d.addAux("aux1", "Aux 1");
+    film.send("aux1", { db: -6 });
+    const wires = d.graph.dump().edges.length;
+    const before = rampCount;
+    film.send("aux1", { db: -5.5 });
+    expect(rampCount - before).toBe(1);
+    expect(d.graph.dump().edges).toHaveLength(wires);
+    expect(film.state.sends.aux1?.db).toBe(-5.5);
+    // Pré ⇄ post : toujours un seul câble vivant vers l'auxiliaire.
+    film.send("aux1", { pre: true });
+    film.send("aux1", { db: -4 });
+    expect(edges(d).filter((e) => e.endsWith(">aux1"))).toHaveLength(1);
+  });
 
   it("l'égaliseur n'insère ses trois filtres qu'à la première correction", () => {
     const { desk: d, fake } = desk();

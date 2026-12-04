@@ -53,6 +53,7 @@ import { MediaGraphError } from "../engine/AudioGraph";
 import type {
   IAudioGraph,
   IBus,
+  IConnection,
   IOutlet,
   ISource,
   SourceSpec,
@@ -380,8 +381,12 @@ export function createConsole(graph: IAudioGraph): IConsole {
       };
       /** Les deux prises d'envoi : avant le fader (celle du PFL), après le mute. */
       const sendTap = (pre: boolean): IOutlet => (pre ? tap.pfl : out);
-      /** Prises où un câble d'envoi est posé, par auxiliaire. */
-      const wired = new Map<string, boolean>();
+      /**
+       * Câbles d'envoi posés, par auxiliaire : la prise (pré ou post) et le
+       * câble lui-même. Un cran de rotatif règle le câble gardé — une rampe,
+       * rien d'alloué — au lieu de repasser par `graph.connect`.
+       */
+      const wired = new Map<string, { pre: boolean; wire: IConnection }>();
       /**
        * Pose ou règle le câble d'un envoi. Le niveau en service est celui du
        * rotatif ; en pré-fader, zéro si la tranche est coupée (la prise est
@@ -394,14 +399,18 @@ export function createConsole(graph: IAudioGraph): IConsole {
         const db =
           send.muted || (send.pre && state.muted) ? -Infinity : send.db;
         const was = wired.get(auxId);
-        if (was !== undefined && was !== send.pre) {
+        if (was !== undefined && was.pre === send.pre && !was.wire.direct) {
+          was.wire.gain(db);
+          return;
+        }
+        if (was !== undefined && was.pre !== send.pre) {
           // Pré ⇄ post : fondu croisé entre les deux prises.
-          graph.disconnect(sendTap(was), aux);
+          graph.disconnect(sendTap(was.pre), aux);
           wired.delete(auxId);
         }
         if (!wired.has(auxId) && db === -Infinity) return;
-        graph.connect(sendTap(send.pre), aux, { gainDb: db });
-        wired.set(auxId, send.pre);
+        const wire = graph.connect(sendTap(send.pre), aux, { gainDb: db });
+        wired.set(auxId, { pre: send.pre, wire });
       };
       // L'auxiliaire retiré : son envoi est oublié (le graphe a déjà isolé le câble).
       forget.set(id, (auxId) => {

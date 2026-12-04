@@ -17,7 +17,7 @@ import type { ILevelTap } from "../engine/taps/LevelTap";
 export interface ILevelFrame {
   /** Crête G, D, en dBFS, retombée appliquée. */
   peak: Float32Array;
-  /** Valeur efficace G, D. */
+  /** Valeur efficace G, D ; au plancher si le flux est en crête seule (`rms: false`). */
   rms: Float32Array;
   /** Crête maintenue G, D. */
   hold: Float32Array;
@@ -43,26 +43,52 @@ interface IPoint {
 }
 
 const CLIP_HOLD_MS = 1200;
+/** Fenêtre des analyseurs : 43 ms à 48 kHz, elle couvre deux images à 60 Hz. */
+const FFT_SIZE = 2048;
 
-export function createLevelFeed(ctx: BaseAudioContext): ILevelFeed {
+export interface ILevelFeedOptions {
+  /**
+   * Intervalle minimal entre deux mesures, en ms (0 : chaque image). 33 sur
+   * un Pi : la moitié du travail, et aucune crête perdue tant que l'intervalle
+   * reste sous la fenêtre (43 ms) — la retombée suit `dt`, elle reste juste.
+   */
+  everyMs?: number;
+  /**
+   * Mesurer la valeur efficace (défaut). `false` : crête seule — un vumètre
+   * à LED n'affiche rien d'autre ; `frame.rms` reste alors au plancher.
+   */
+  rms?: boolean;
+}
+
+export function createLevelFeed(
+  ctx: BaseAudioContext,
+  options: ILevelFeedOptions = {},
+): ILevelFeed {
+  const everyMs = Math.max(0, options.everyMs ?? 0);
+  const withRms = options.rms ?? true;
   const points = new Set<IPoint>();
   const levels: IStereoLevel = silentStereo();
   const measured = new Float32Array(2);
+  /** Un seul tampon de lecture pour tous les points : il reste en cache. */
+  const buffer = new Float32Array(FFT_SIZE);
   let handle = 0;
   let last = 0;
   let watching = false;
 
   const tick = (now: number) => {
     handle = requestAnimationFrame(tick);
+    if (last !== 0 && now - last < everyMs) return;
     const dt = last === 0 ? 0 : Math.min(0.5, (now - last) / 1000);
     last = now;
     for (const p of points) {
-      p.tap.read(levels);
-      measured[0] = levels.left.rms;
-      measured[1] = levels.right.rms;
-      settleInto(p.frame.rms, measured, dt, METER_FLOOR_DBFS);
-      measured[0] = levels.left.peak;
-      measured[1] = levels.right.peak;
+      if (withRms) {
+        p.tap.read(levels);
+        measured[0] = levels.left.rms;
+        measured[1] = levels.right.rms;
+        settleInto(p.frame.rms, measured, dt, METER_FLOOR_DBFS);
+        measured[0] = levels.left.peak;
+        measured[1] = levels.right.peak;
+      } else p.tap.readPeak(measured);
       if (measured[0] >= CLIP_DBFS || measured[1] >= CLIP_DBFS)
         p.clipUntil = now + CLIP_HOLD_MS;
       settleInto(p.frame.peak, measured, dt, METER_FLOOR_DBFS);
@@ -91,7 +117,7 @@ export function createLevelFeed(ctx: BaseAudioContext): ILevelFeed {
     },
     watch(node, listener) {
       const point: IPoint = {
-        tap: createLevelTap(ctx, node),
+        tap: createLevelTap(ctx, node, FFT_SIZE, buffer),
         listener,
         frame: {
           peak: new Float32Array(2).fill(METER_FLOOR_DBFS),
