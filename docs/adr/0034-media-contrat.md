@@ -437,14 +437,14 @@ implémentée en Rust, exposée par napi).
 
   #631 se recentre sur ce périmètre.
 
-### D13 — Budgets de taille [mesuré, à trancher]
+### D13 — Budgets de taille [mesuré, tranché le 2026-12-04]
 
-| Sous-chemin          | Budget de l'epic | Mesuré (esbuild minifié, gzip −9) |
-| -------------------- | ---------------- | --------------------------------- |
-| `nodefony/media/web` | ≤ 15 Ko          | **13,9 Ko**                       |
-| `nodefony/media`     | ≤ 3 Ko           | **3,6 Ko**, dépassement           |
+| Sous-chemin          | Budget de l'epic  | Mesuré (esbuild minifié, gzip −9) |
+| -------------------- | ----------------- | --------------------------------- |
+| `nodefony/media/web` | ≤ 15 Ko           | **13,9 Ko**                       |
+| `nodefony/media`     | ≤ 3 Ko → **4 Ko** | **3,6 Ko**                        |
 
-**Proposition : porter le budget du modèle à 4 Ko.** Ce qui dépasse, c'est le
+**Décision : le budget du modèle passe à 4 Ko.** Ce qui dépasse 3 Ko, c'est le
 calcul BS.1770 (filtre K, portes) et la balistique. Ils doivent rester **dans
 le modèle** : le Pi et le boîtier (#460) mesurent avec GStreamer et doivent
 afficher la **même** échelle que le navigateur. Les déplacer dans `web/` les
