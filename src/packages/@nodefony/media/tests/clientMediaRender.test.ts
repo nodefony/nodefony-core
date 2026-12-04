@@ -342,6 +342,15 @@ describe("rendu réel — aucun gain ne produit de discontinuité", () => {
     // Insertion des trois filtres À CHAUD, puis cloche à +12 dB sur la raie.
     ["égaliseur : médium +12 dB à 1 kHz", ({ ch }) => ch.eq({ midDb: 12 }), -8],
     [
+      "mute d'un envoi ouvert (le mix ne bouge pas)",
+      ({ desk, ch }) => {
+        desk.addAux("x1");
+        ch.send("x1", { db: 0 });
+        ch.send("x1", { muted: true });
+      },
+      -20,
+    ],
+    [
       "envoi pré-fader ouvert vers un auxiliaire (le mix ne bouge pas)",
       ({ desk, ch }) => {
         desk.addAux("x1");
@@ -1250,6 +1259,15 @@ describe("rendu réel — auxiliaires : envois pré et post fader", () => {
       b.mute(true);
     });
     expect(tones(x, 2, WINDOW).b).toBeLessThan(GONE);
+  });
+
+  it("mute de l'envoi : l'auxiliaire se tait, les haut-parleurs gardent la tranche", async () => {
+    const x = await auxScene(({ a }) => {
+      a.send("x1", { db: 0 });
+      a.send("x1", { muted: true });
+    });
+    expect(tones(x, 2, WINDOW).a).toBeLessThan(GONE);
+    expect(tones(x, 0, WINDOW).a).toBeCloseTo(-20, 1);
   });
 
   it("broadcast : envoyé à 0 dB, il arrive dans l'auxiliaire bit pour bit", async () => {

@@ -36,6 +36,8 @@
  *    graphe, en rampe. Fermé (`-Infinity`, le défaut), aucun câble n'est posé ;
  *  - pré-fader : ignore le fader, PAS le mute — la prise est avant le mute,
  *    le câble est donc mené à zéro quand la tranche est coupée ;
+ *  - le mute de l'ENVOI coupe ce seul envoi (câble à zéro), en gardant le
+ *    niveau du rotatif ; la tranche continue vers ses bus ;
  *  - passer de pré à post est un fondu croisé entre les deux câbles ;
  *  - un `broadcast` a ses envois (un envoi est un NIVEAU, pas un traitement) :
  *    prise pré = la source elle-même, prise post = après son niveau.
@@ -72,12 +74,15 @@ export interface ISendState {
   db: Gain;
   /** Prise avant le fader (`true`) ou après le fader et le mute. */
   pre: boolean;
+  /** Envoi coupé : le câble est mené à zéro, le niveau du rotatif est gardé. */
+  muted: boolean;
 }
 
 /** Envoi fermé, prise post-fader : l'état de tout rotatif au départ. */
 export const CLOSED_SEND: Readonly<ISendState> = Object.freeze({
   db: -Infinity,
   pre: false,
+  muted: false,
 });
 
 /** Les réglages d'une tranche de console, tels qu'ils sont en place. */
@@ -122,8 +127,8 @@ export interface IConsoleChannel {
   /** Égaliseur 3 bandes (champs absents : inchangés). Refusé à `broadcast`. */
   eq(patch: Partial<IEqSettings>): void;
   /**
-   * Envoi vers un auxiliaire : niveau en dB et/ou prise pré/post (absents :
-   * inchangés). Permis à tout `kind`.
+   * Envoi vers un auxiliaire : niveau en dB, prise pré/post, mute de l'envoi
+   * (absents : inchangés). Permis à tout `kind`.
    */
   send(auxId: string, patch: Partial<ISendState>): void;
   pan(value: number): void;
@@ -349,7 +354,8 @@ export function createConsole(graph: IAudioGraph): IConsole {
         const aux = auxes.get(auxId);
         const send = state.sends[auxId];
         if (aux === undefined || send === undefined) return;
-        const db = send.pre && state.muted ? -Infinity : send.db;
+        const db =
+          send.muted || (send.pre && state.muted) ? -Infinity : send.db;
         const was = wired.get(auxId);
         if (was !== undefined && was !== send.pre) {
           // Pré ⇄ post : fondu croisé entre les deux prises.
@@ -410,6 +416,7 @@ export function createConsole(graph: IAudioGraph): IConsole {
                 ? current.db
                 : clampDb(patch.db, -Infinity, SEND_MAX_DB),
             pre: patch.pre ?? current.pre,
+            muted: patch.muted ?? current.muted,
           };
           applySend(auxId);
         },

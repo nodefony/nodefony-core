@@ -726,7 +726,9 @@ describe("console — égaliseur 3 bandes et auxiliaires", () => {
     expect(d.auxes.map((a) => a.id)).toEqual(["x1"]);
     alice.send("x1", { pre: true });
     expect(edges(d).filter((e) => e.includes("x1"))).toEqual([]);
-    expect(alice.state.sends).toEqual({ x1: { db: -Infinity, pre: true } });
+    expect(alice.state.sends).toEqual({
+      x1: { db: -Infinity, pre: true, muted: false },
+    });
     expect(() => alice.send("inconnu", { db: 0 })).toThrow(MediaGraphError);
   });
 
@@ -754,6 +756,23 @@ describe("console — égaliseur 3 bandes et auxiliaires", () => {
     expect(alice.state.sends.x1?.db).toBe(-3);
     alice.mute(false);
     expect(gain()).toBe(-3);
+  });
+
+  it("le mute d'un envoi ferme son câble et garde le niveau du rotatif", () => {
+    const { desk: d } = desk();
+    const alice = d.addChannel("alice", source("voice"));
+    d.addAux("x1");
+    d.addAux("x2");
+    alice.send("x1", { db: -3 });
+    alice.send("x2", { db: -9, pre: true });
+    alice.send("x1", { muted: true });
+    const gain = (aux: string) =>
+      d.graph.dump().edges.find((e) => e.to === aux)?.gainDb;
+    expect(gain("x1")).toBe(-Infinity);
+    expect(gain("x2")).toBe(-9);
+    expect(alice.state.sends.x1).toEqual({ db: -3, pre: false, muted: true });
+    alice.send("x1", { muted: false });
+    expect(gain("x1")).toBe(-3);
   });
 
   it("solo AFL d'un auxiliaire ; le retirer efface ses envois et rend la régie au master", () => {
