@@ -298,6 +298,44 @@ Plancher estimé en tranches natives avec un worklet de crêtes à 27 entrées :
 
 D4 et D5 sont à faire, mais ne suffisent pas.
 
+### D8 — Une cible matérielle par scène [tranché le 2026-12-05]
+
+La spec ne change pas : rien n'est retiré, aucune scène n'est allégée. C'est la
+**machine visée** qui dépend de la scène.
+
+| Scène                                                               | Doit tenir sur                   | État                                                         |
+| ------------------------------------------------------------------- | -------------------------------- | ------------------------------------------------------------ |
+| TV du kiosque (une ou deux sources, dialogue, nuit, LUFS, vumètres) | **Pi 3 B+**                      | Probable (la scène synthé tient à 1,000), scène TV à mesurer |
+| Console multipiste (11 pistes, démonstration)                       | Ordinateur ou tablette récents   | Tient sur le Mac                                             |
+| Conférence, plateau, podcast (N invités WebRTC, mix-minus)          | La machine de chaque participant | Conçu (`0034-media-contrat.md`)                                   |
+
+Pourquoi :
+
+- La console fait partie de `nodefony/media/web`, qui tourne dans **le
+  navigateur de l'utilisateur**. Le Pi 3 n'est que la machine la plus faible du
+  projet.
+- Sur ce Pi, le plancher de la console complète est de 101–104 % (D7). La seule
+  piste pour tenir, le mélangeur tout Rust (C1), coûte plusieurs jours, sans
+  garantie de résultat.
+- Les produits de ce genre tournent tous sur un ordinateur ou une tablette :
+  - Cleanfeed et IPDTL : liaisons radio et télévision dans le navigateur,
+    mix-minus ;
+  - StreamYard, Riverside, Zencastr : studios de direct et de podcast ;
+  - BandLab, Soundtrap : logiciels de musique.
+
+  Le seul cas « petit boîtier », c'est l'écoute TV augmentée (renfort des
+  dialogues, mode nuit), qui ne demande qu'une ou deux tranches. Ce relevé est
+  fait de mémoire, à sourcer avant la migration de cet ADR.
+
+Conséquences :
+
+- Le banc Pi devient un **garde-fou de la scène TV**. Elle doit tenir (zéro
+  coupure, rapport ≥ 0,995) après chaque changement de la console ou du moteur.
+- La console multipiste sur Pi reste mesurable (`npm run bench:pi`), mais elle
+  n'est plus un critère d'acceptation.
+- D4, D5, D6 et C1 restent valables, mais ne bloquent plus rien. On les fera
+  quand un ticket touchera les vumètres, ou si une cible plus faible apparaît.
+
 ## Pistes [conçu], à prouver en temps réel
 
 ### C1 — Tout le mélangeur dans un seul worklet Rust
@@ -367,10 +405,14 @@ cycles,instructions,cache-misses` sur le fil audio, pour A, E, D et B (exige
 
 ## Conséquences
 
-- La console ne tient pas encore le temps réel sur Pi 3 avec la spec complète.
-  Les gains disponibles tout de suite (D4 et D5, ≈ 5 à 8 points) ne suffisent
-  pas.
-- Le prochain pas utile n'est pas du code, mais de la mesure :
+- La console multipiste ne tient pas le temps réel sur Pi 3 avec la spec
+  complète. Les gains disponibles tout de suite (D4 et D5, ≈ 5 à 8 points) ne
+  suffisent pas. **Ce n'est plus bloquant** : sa cible est le navigateur de
+  bureau (D8).
+- Reste à faire : ajouter la scène TV au banc et prouver qu'elle tient sur le
+  Pi.
+- Si le multipiste sur Pi redevient un objectif, le prochain pas n'est pas du
+  code, mais de la mesure :
   - le banc sur le vrai kiosque (D6) ;
   - le plancher au silence (Q2) ;
   - les compteurs matériels (Q1).
