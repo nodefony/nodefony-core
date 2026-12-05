@@ -9,6 +9,17 @@ import {
   nodemailerTransport,
   readMailConnection,
 } from "../nodefony/src/channels/MailChannel";
+import { TemplateComposer } from "../nodefony/src/templates/TemplateComposer";
+import {
+  INVOICE,
+  INVOICE_LOGO_CID,
+  invoiceAttachments,
+  invoiceFilename,
+  invoicePdf,
+  invoiceTemplateData,
+  readLogo,
+} from "./fixtures/invoice";
+import { FIXTURE_NOTIFICATIONS } from "./fixtures/showcase";
 
 const SMTP = gateValue(MAILPIT_GATE, "NF_MAILPIT_SMTP_TEST_URL");
 const API = gateValue(MAILPIT_GATE, "NF_MAILPIT_TEST_URL");
@@ -69,6 +80,30 @@ async function waitForMessage(
     }
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
+}
+
+/** Pièces d'un message Mailpit, sous la clé `Inline` ou `Attachments`. */
+function mailpitParts(
+  detail: unknown,
+  key: "Inline" | "Attachments",
+): { part: string; name: string; cid: string }[] {
+  if (typeof detail !== "object" || detail === null || !(key in detail)) {
+    return [];
+  }
+  const list: unknown = Reflect.get(detail, key);
+  return Array.isArray(list)
+    ? list.flatMap((a: unknown) =>
+        typeof a === "object" && a !== null && "PartID" in a && "FileName" in a
+          ? [
+              {
+                part: String(a.PartID),
+                name: String(a.FileName),
+                cid: "ContentID" in a ? String(a.ContentID) : "",
+              },
+            ]
+          : [],
+      )
+    : [];
 }
 
 describe.skipIf(SMTP === undefined || API === undefined)(
@@ -196,6 +231,71 @@ describe.skipIf(SMTP === undefined || API === undefined)(
           await fetch(`${API ?? ""}/api/v1/message/${summary.ID}/raw`)
         ).text();
         expect(raw).toMatch(/Content-Type: text\/calendar; ?method=REQUEST/i);
+        await fetch(`${API ?? ""}/api/v1/messages`, {
+          method: "DELETE",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ IDs: [summary.ID] }),
+        });
+      } finally {
+        await mail.close();
+      }
+    });
+
+    it("cas d'école : la facture au design de l'accueil arrive, logo en ligne sous son cid, PDF intact", async () => {
+      const connection = readMailConnection(SMTP ?? "");
+      const mail = new MailChannel({
+        from: "Nodefony Cloud <factures@example.org>",
+        transport: nodemailerTransport(connection.href),
+        log: () => {},
+      });
+      const composer = new TemplateComposer({
+        defaultLocale: "fr",
+        publicUrl: "https://app.example.org",
+        cache: false,
+        appDir: FIXTURE_NOTIFICATIONS,
+        moduleDir: () => null,
+      });
+      const logo = readLogo();
+      const pdf = invoicePdf(INVOICE, logo);
+      const { subject, text, html } = await composer.compose("invoice", {
+        locale: "fr",
+        data: invoiceTemplateData(INVOICE, pdf.length),
+      });
+      if (subject === undefined || text === undefined || html === undefined) {
+        throw new Error("le gabarit invoice doit rendre sujet, texte ET HTML");
+      }
+      const id = randomUUID();
+      try {
+        const outcome = await mail.deliver(
+          mail.prepare({
+            to: "ada@example.org",
+            subject,
+            text,
+            html,
+            attachments: invoiceAttachments(INVOICE, logo, pdf),
+          }),
+          { messageId: id, attempt: 0, lastAttempt: true },
+        );
+        expect(outcome).toBe("sent");
+        const summary = await waitForMessage(API ?? "", id);
+        expect(summary.Subject).toBe(subject);
+        const base = `${API ?? ""}/api/v1/message/${summary.ID}`;
+        const detail: unknown = await (await fetch(base)).json();
+        const inline = mailpitParts(detail, "Inline");
+        const joined = mailpitParts(detail, "Attachments");
+        // Le logo est une partie LIÉE au HTML (multipart/related), pas une pièce à part.
+        expect(inline.map((p) => p.cid)).toEqual([INVOICE_LOGO_CID]);
+        expect(joined.map((p) => p.name)).toEqual([invoiceFilename(INVOICE)]);
+        const bytes = async (part: string): Promise<Buffer> =>
+          Buffer.from(
+            await (await fetch(`${base}/part/${part}`)).arrayBuffer(),
+          );
+        expect(
+          (await bytes(inline[0]?.part ?? "")).equals(Buffer.from(logo)),
+        ).toBe(true);
+        expect(
+          (await bytes(joined[0]?.part ?? "")).equals(Buffer.from(pdf)),
+        ).toBe(true);
         await fetch(`${API ?? ""}/api/v1/messages`, {
           method: "DELETE",
           headers: { "content-type": "application/json" },
