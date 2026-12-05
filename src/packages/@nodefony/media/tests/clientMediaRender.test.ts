@@ -144,6 +144,13 @@ type At = (t: number, act: () => void) => void;
  * geste programmé. Ce n'est pas le moteur testé : la scène est donc refaite à
  * neuf, trois fois au plus, et un rendu dont un geste a manqué n'est jamais
  * jugé.
+ *
+ * CAUSE, mesurée le 2026-12-05 : `suspend()` n'enregistre son point d'arrêt
+ * qu'à l'exécution de sa tâche native, APRÈS l'appel ; si le rendu démarre
+ * avant, le point est refusé. Sous charge (cœurs saturés, comme la suite
+ * entière en parallèle) : 10 rendus rejetés sur 650 sans attente, 0 sur 650
+ * avec {@link settleSuspends}. Sans elle, trois rejets de suite arrivaient
+ * pendant `npm run verify`.
  */
 async function render(
   seconds: number,
@@ -166,6 +173,7 @@ async function render(
       );
     };
     build(ctx, at);
+    if (gestures.length > 0) await settleSuspends();
     const buffer = await ctx.startRendering();
     const done = await Promise.all(gestures);
     if (done.every(Boolean))
@@ -176,6 +184,10 @@ async function render(
       throw new Error("suspend() rejeté trois fois de suite par le paquet");
   }
 }
+
+/** Laisse au paquet le temps d'enregistrer les `suspend()` demandés, avant `startRendering()`. */
+const settleSuspends = (): Promise<void> =>
+  new Promise((resolve) => setTimeout(resolve, 20));
 
 /** Dérive la sortie d'un nœud stéréo vers les canaux 2 et 3 d'un rendu à 4 canaux. */
 function capture(ctx: BaseAudioContext, node: AudioNode): void {
@@ -796,6 +808,13 @@ const mixGap = (x: Float32Array[], ref: Float32Array[]): number =>
     maxDifference(ch0(x, 2), ch0(ref, 2)),
     maxDifference(ch0(x, 3), ch0(ref, 3)),
   );
+/**
+ * Rendus lourds (plusieurs secondes d'audio, un AudioWorklet) : sous la
+ * charge de la suite entière en parallèle, ils dépassaient les 5 s par
+ * défaut de Vitest (constaté : LUFS et ducking, « Test timed out in
+ * 5000ms »), sans aucun écart de mesure. Seul le temps est relevé.
+ */
+const HEAVY = { timeout: 30_000 } as const;
 /** Absent : sous −85 dBFS. */
 const GONE = -85;
 /**
@@ -1134,7 +1153,7 @@ describe("rendu réel — tranche du lecteur : neutre = identité", () => {
   });
 });
 
-describe("rendu réel — intensité (LUFS) par l'AudioWorklet", () => {
+describe("rendu réel — intensité (LUFS) par l'AudioWorklet", HEAVY, () => {
   afterEach(() => {
     vi.unstubAllGlobals();
   });
@@ -1688,7 +1707,10 @@ describe("rendu réel — sorties en flux et mix-minus (nodefony-core#1095)", ()
   });
 });
 
-describe("rendu réel — détection de parole, ducking, enregistrement (nodefony-core#1097)", () => {
+/** Le titre à part : la ligne du `describe` tient dans la largeur, son corps n'est pas réindenté. */
+const VAD_SUITE =
+  "rendu réel — détection de parole, ducking, enregistrement (nodefony-core#1097)";
+describe(VAD_SUITE, HEAVY, () => {
   afterEach(() => {
     vi.unstubAllGlobals();
   });
@@ -1881,6 +1903,7 @@ describe("rendu réel — détection de parole, ducking, enregistrement (nodefon
         },
         () => false,
       );
+      await settleSuspends();
       const buffer = await ctx.startRendering();
       if (await changed) mix = buffer.getChannelData(2);
     }
@@ -1972,6 +1995,7 @@ describe("rendu réel — détection de parole, ducking, enregistrement (nodefon
         },
         () => false,
       );
+      await settleSuspends();
       const buffer = await ctx.startRendering();
       if (await changed) mix = buffer.getChannelData(2);
     }
