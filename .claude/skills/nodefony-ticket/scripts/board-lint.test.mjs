@@ -149,6 +149,53 @@ describe("lintBoard — chaque incohérence est vue", () => {
     expect(findings[0].unlock).toContain("ticket-close.mjs 798");
   });
 
+  it("FERME-APRES-OUVERT : un fermé rangé après un ouvert de sa grappe est signalé, avec son geste", () => {
+    // Vécu : #87 et #1092, fermés, intercalés entre les ouverts de l'Epic #83.
+    const findings = lintBoard({
+      items: [
+        sain(83, { jours: 2 }),
+        sain(84, { parent: 83, state: "CLOSED", status: "Done", ordre: 2.1 }),
+        sain(1113, { parent: 83, ordre: 2.111 }),
+        sain(1092, {
+          parent: 83,
+          state: "CLOSED",
+          status: "Done",
+          ordre: 2.118,
+        }),
+        sain(88, { parent: 83, ordre: 2.12 }),
+      ],
+      issues: [issueSaine(83), issueSaine(1113), issueSaine(88)],
+      now: MAINTENANT,
+    });
+    const f = findings.filter((x) => x.code === "FERME-APRES-OUVERT");
+    expect(f.map((x) => [x.n, x.severity])).toEqual([[1092, "avertissement"]]);
+    expect(f[0].message).toContain("après #1113");
+    expect(f[0].unlock).toContain("ticket-reorder.mjs 1092=");
+  });
+
+  it("FERME-APRES-OUVERT : se tait hors grappe, d'un jalon à l'autre, et quand les fermés sont en tête", () => {
+    const findings = lintBoard({
+      items: [
+        sain(83, { jours: 1 }),
+        sain(84, { parent: 83, state: "CLOSED", status: "Done", ordre: 2.1 }),
+        sain(1113, { parent: 83, ordre: 2.111 }),
+        // Autre jalon : son ordre ne se compare pas à celui de 10.0.0.
+        sain(90, {
+          parent: 83,
+          state: "CLOSED",
+          status: "Done",
+          milestone: "10.1.0",
+          ordre: 9,
+        }),
+        // Sans parent : pas de grappe.
+        sain(7, { state: "CLOSED", status: "Done", ordre: 99 }),
+      ],
+      issues: [issueSaine(83), issueSaine(1113)],
+      now: MAINTENANT,
+    });
+    expect(codes(findings)).not.toContain("FERME-APRES-OUVERT");
+  });
+
   it("FERME-PAS-DONE : un ticket fermé et « Done » ne dit rien, et n'entre dans AUCUN autre contrôle", () => {
     // Sans statut d'ordre ni de jalon, un fermé compté parmi les ouverts
     // lèverait SANS-ORDRE, HORS-JALON… : il doit être écarté avant.
