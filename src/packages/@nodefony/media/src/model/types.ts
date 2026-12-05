@@ -92,3 +92,17 @@ export type SessionState = "suspended" | "running" | "interrupted" | "closed";
 
 /** Pourquoi les LUFS manquent : `off` = pas demandés, `failed` = mesure refusée. */
 export type LoudnessStatus = "off" | "loading" | "on" | "failed";
+
+/**
+ * Mix-minus (N − 1) : le mixage d'un bus MOINS des sources, pour le leur
+ * renvoyer — l'invité au téléphone entend l'antenne sans sa propre voix (ADR
+ * #624, D6). Il se construit par SOMME des envois des autres sources, jamais
+ * par soustraction : `master − source` en opposition de phase laisserait un
+ * résidu au moindre écart de latence ou de traitement entre les deux chemins.
+ */
+export interface IMixMinusSpec {
+  /** Le bus dont on prend les sources : `master` (toutes), ou un sous-groupe. */
+  readonly from: string;
+  /** Les sources à ne pas y mettre (identifiants de canal). */
+  readonly exclude: readonly string[];
+}

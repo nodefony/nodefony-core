@@ -77,8 +77,9 @@ lecteurs. **Énoncé de nouveauté**, la seule promesse que cet ADR défend :
 > même échelle que GStreamer, et dont les **sorties sont des flux**
 > (`MediaStream`) autant que des haut-parleurs.
 
-Au 2026-12-04, trois des quatre termes sont mesurés. Le quatrième, les
-sorties en flux, est [conçu] (D6) : c'est lui qui rend le mix-minus utile.
+Au 2026-12-05, les quatre termes sont mesurés. Le dernier, les sorties en
+flux, avec le mix-minus qu'elles rendent utile, est livré par
+nodefony-core#1095 (D6).
 
 La console est un modèle mental, pas une obligation : l'utilisateur réel est
 un développeur web, pas un ingénieur du son. D'où la façade de couche 3 (D9),
@@ -271,7 +272,7 @@ source → trim (gain) → coupe-bas → mono (matrice M/S, en rampe) → égali
 - [conçu] **Ducking** (sous-ticket 6).
 
 **Sorties en flux, envois, mix-minus** [envois mesurés le 2026-12-04 ;
-sorties et mix-minus conçus, sous-ticket 5]. Ce contrat est écrit avant le
+sorties et mix-minus mesurés le 2026-12-05, sous-ticket 5, nodefony-core#1095]. Ce contrat est écrit avant le
 code, pour que le sous-ticket ne le réinvente pas :
 
 - **Une sortie** est un bus dont la destination est un
@@ -336,7 +337,26 @@ code, pour que le sous-ticket ne le réinvente pas :
     (Asterisk, ou ce qu'un pont SIP fournit), pas dans un onglet.
 - **Le solo ne touche aucune sortie.** C'est une écoute de contrôle : comme
   le master, une sortie rend le même signal, solo actif ou non.
-- **Critères de fin du sous-ticket 5** :
+- **Mesuré** (2026-12-05, `addOutput`, `createMixMinus`, `removeOutput`,
+  `outputs` ; tests « sorties en flux et mix-minus » de
+  `clientMediaRender.test.ts`) :
+  - une sortie est un bus du graphe, suivi d'un
+    `MediaStreamAudioDestinationNode` (canaux « explicit », mixage
+    « speakers » : en mono, (G + D) / 2). Son `stream` vaut `null` en rendu
+    hors ligne, où le contexte ne fabrique pas de flux ;
+  - `addOutput(id, feed)` copie `master`, un sous-groupe ou un auxiliaire
+    par un câble fixe ;
+  - « arriver à `from` », pour le master, c'est y aller directement ou par un
+    sous-groupe : une tranche déplacée dans un sous-groupe reste dans le
+    mix-minus du master. Pour un sous-groupe, c'est lui être affectée ;
+  - les membres changent par les câbles du graphe, donc en fondu. Le test
+    du retrait TOMBE si l'on remplace le fondu par un saut : vérifié par
+    mutation (rapport 54 pour une borne de 2) ;
+  - piège de mesure : un geste tombe sur une frontière de bloc (128
+    échantillons), où les raies du banc de test passent par zéro ou
+    s'annulent (3 kHz seule, 1 + 5 kHz ensemble). Un saut y serait invisible :
+    les tests de fondu prennent la raie de 1 kHz seule.
+- **Critères de fin du sous-ticket 5** (tenus) :
   - une sortie qui exclut une source ne contient, à la fréquence de cette
     source, que le bruit de rendu, alors que les autres sources y sont à leur
     niveau ;

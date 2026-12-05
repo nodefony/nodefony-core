@@ -36,6 +36,7 @@ import { createConsole } from "../src/web/console/Console";
 import type {
   IConsole,
   IConsoleChannel,
+  IStreamOutput,
 } from "../src/web/console/Console";
 import type { SoloMode } from "../src/web/console/SoloLogic";
 import { createAudioGraph } from "../src/web/engine/AudioGraph";
@@ -1480,5 +1481,184 @@ describe("rendu réel — auxiliaires : envois pré et post fader", () => {
     ).toBeLessThanOrEqual(2);
     // Après la bascule, la prise pré ignore le fader : −20.
     expect(tones(x, 2, [0.7, 1.0]).a).toBeCloseTo(-20, 1);
+  });
+});
+
+describe("rendu réel — sorties en flux et mix-minus (nodefony-core#1095)", () => {
+  const WINDOW = [0.5, 1.0] as const;
+  interface IOutScene extends IDeskScene {
+    out: IStreamOutput;
+  }
+  /**
+   * Rend 1,1 s sur 4 canaux : 0-1 = les haut-parleurs, 2-3 = la SORTIE (son
+   * bus), par dérivation. `make` ouvre la sortie une fois la console posée.
+   */
+  const outScene = (
+    make: (scene: IDeskScene) => IStreamOutput,
+    setup?: (scene: IOutScene) => void,
+    script?: (scene: IOutScene, at: At) => void,
+  ): Promise<Float32Array[]> =>
+    render(
+      1.1,
+      (ctx, at) => {
+        const desk = createConsole(createAudioGraph(ctx));
+        const a = desk.addChannel("a", {
+          node: player(ctx, TONES.a),
+          kind: "music",
+        });
+        const b = desk.addChannel("b", {
+          node: player(ctx, TONES.b),
+          kind: "voice",
+        });
+        const c = desk.addChannel("c", {
+          node: player(ctx, TONES.c),
+          kind: "broadcast",
+        });
+        const g1 = desk.addGroup("g1");
+        const base = { desk, a, b, c, g1 };
+        const out = make(base);
+        capture(ctx, out.bus.output);
+        const scene = { ...base, out };
+        setup?.(scene);
+        script?.(scene, at);
+      },
+      4,
+    );
+  const minusB = ({ desk }: IDeskScene) =>
+    desk.createMixMinus("mm", { from: "master", exclude: ["b"] });
+
+  it("mix-minus sans b : b n'y est qu'au bruit de rendu, a et c à leur niveau ; les haut-parleurs gardent b", async () => {
+    const x = await outScene(minusB);
+    const out = tones(x, 2, WINDOW);
+    expect(out.a).toBeCloseTo(-20, 1);
+    expect(out.c).toBeCloseTo(-20, 1);
+    expect(out.b).toBeLessThan(GONE);
+    expect(tones(x, 0, WINDOW).b).toBeCloseTo(-20, 1);
+  });
+
+  it("broadcast seul dans un mix-minus : il y arrive bit pour bit", async () => {
+    const x = await outScene(({ desk }) =>
+      desk.createMixMinus("mm", { from: "master", exclude: ["a", "b"] }),
+    );
+    const from = SR * 0.5;
+    const tone = TONES.c.subarray(from, SR * 1.1);
+    expect(maxDifference(ch0(x, 2).subarray(from), tone)).toBe(0);
+    expect(maxDifference(ch0(x, 3).subarray(from), tone)).toBe(0);
+  });
+
+  it("mix-minus d'un sous-groupe : seules ses tranches y entrent", async () => {
+    const x = await outScene(
+      ({ desk }) => desk.createMixMinus("mm", { from: "g1", exclude: [] }),
+      ({ b }) => {
+        b.assign("master", false);
+        b.assign("g1", true);
+      },
+    );
+    const out = tones(x, 2, WINDOW);
+    expect(out.b).toBeCloseTo(-20, 1);
+    expect(out.a).toBeLessThan(GONE);
+    expect(out.c).toBeLessThan(GONE);
+  });
+
+  it("mix-minus du master : une tranche passée par un sous-groupe y reste", async () => {
+    const x = await outScene(minusB, ({ a }) => {
+      a.assign("master", false);
+      a.assign("g1", true);
+    });
+    expect(tones(x, 2, WINDOW).a).toBeCloseTo(-20, 1);
+  });
+
+  it("sortie du master : elle rend le mix du master", async () => {
+    const x = await outScene(({ desk }) => desk.addOutput("rec", "master"));
+    expect(
+      maxDifference(ch0(x, 2).subarray(SR * 0.5), ch0(x, 0).subarray(SR * 0.5)),
+    ).toBeLessThan(SAME_MIX);
+  });
+
+  it("sortie d'un auxiliaire : elle rend ses envois", async () => {
+    const x = await outScene(({ desk, a }) => {
+      desk.addAux("x1");
+      a.send("x1", { db: -6 });
+      return desk.addOutput("retour", "x1");
+    });
+    const out = tones(x, 2, WINDOW);
+    expect(out.a).toBeCloseTo(-26, 1);
+    expect(out.b).toBeLessThan(GONE);
+  });
+
+  it.each([
+    ["mix-minus", minusB],
+    [
+      "sortie du master",
+      ({ desk }: IDeskScene) => desk.addOutput("rec", "master"),
+    ],
+  ] as const)(
+    "le solo ne change pas la %s (à l'arrondi flottant près)",
+    async (_, make) => {
+      const ref = await outScene(make);
+      const x = await outScene(make, undefined, ({ a, c }, at) => {
+        at(0.3, () => a.solo(true));
+        at(0.6, () => c.solo(true));
+      });
+      expect(mixGap(x, ref)).toBeLessThan(SAME_MIX);
+    },
+  );
+
+  /** Dérivée seconde de la sortie, rapportée à celle du même rendu sans geste. */
+  const click = (x: Float32Array[], ref: Float32Array[]): number =>
+    curve(ch0(x, 2), SR * 0.15) / curve(ch0(ref, 2), SR * 0.15);
+  /**
+   * Les gestes tombent sur une frontière de bloc (128 échantillons) : les
+   * raies b (3 kHz) y passent par zéro, et a + c (1 et 5 kHz) s'y annulent —
+   * un saut y serait invisible. La raie a SEULE y vaut ±0,087 : un saut s'y
+   * voit (rapport ≈ 50), une rampe non.
+   */
+  const onlyA = ({ desk }: IDeskScene) =>
+    desk.createMixMinus("mm", { from: "master", exclude: ["b", "c"] });
+  const groupMinus = ({ desk }: IDeskScene) =>
+    desk.createMixMinus("mm", { from: "g1", exclude: [] });
+
+  it("une tranche qui QUITTE `from` sort du mix-minus en fondu (D5)", async () => {
+    const ref = await outScene(onlyA);
+    const x = await outScene(onlyA, undefined, ({ a }, at) =>
+      at(0.3, () => a.assign("master", false)),
+    );
+    expect(click(x, ref)).toBeLessThanOrEqual(2);
+    expect(tones(x, 2, [0.7, 1.0]).a).toBeLessThan(GONE);
+  });
+
+  it("une tranche qui REJOINT `from` entre dans le mix-minus en fondu (D5)", async () => {
+    const ref = await outScene(groupMinus, ({ a }) => a.assign("g1", true));
+    const x = await outScene(groupMinus, undefined, ({ a }, at) =>
+      at(0.3, () => a.assign("g1", true)),
+    );
+    expect(click(x, ref)).toBeLessThanOrEqual(2);
+    expect(tones(x, 2, [0.7, 1.0]).a).toBeCloseTo(-20, 1);
+  });
+
+  it("TÉMOIN : la même sortie coupée d'un SAUT au même instant claque", async () => {
+    const ref = await outScene(onlyA);
+    const x = await outScene(onlyA, undefined, ({ out }, at) =>
+      at(0.3, () => slam(out.bus.postFader, 0)),
+    );
+    expect(click(x, ref)).toBeGreaterThan(5);
+  });
+
+  it("hors ligne, une sortie n'a pas de flux ; mono par défaut ; retirée, elle n'est plus listée", () => {
+    const ctx = new OfflineAudioContext(2, SR / 10, SR);
+    const desk = createConsole(createAudioGraph(ctx));
+    for (const id of ["a", "b", "c"])
+      desk.addChannel(id, { node: player(ctx, TONES.a), kind: "music" });
+    const mm = desk.createMixMinus("mm", { from: "master", exclude: ["b"] });
+    const rec = desk.addOutput("rec", "master", { layout: "stereo" });
+    expect(mm.stream).toBeNull();
+    expect(mm.channels).toBe(1);
+    expect(rec.channels).toBe(2);
+    expect(mm.members).toEqual(["a", "c"]);
+    expect(desk.outputs.map((o) => o.id)).toEqual(["mm", "rec"]);
+    desk.removeOutput("rec");
+    desk.removeChannel("a");
+    expect(desk.outputs.map((o) => o.id)).toEqual(["mm"]);
+    expect(mm.members).toEqual(["c"]);
   });
 });

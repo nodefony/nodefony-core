@@ -30,8 +30,8 @@
  *           └─ prise post (après le fader ET le mute) ────────┴─ envoi (son niveau) ─ aux ─ (à câbler)
  *
  *  - `addAux()` crée un bus auxiliaire, relié à RIEN : ni au master, ni aux
- *    haut-parleurs. On l'écoute en solo (AFL, comme un sous-groupe) ; sa
- *    sortie en flux viendra avec nodefony-core#1095 ;
+ *    haut-parleurs. On l'écoute en solo (AFL, comme un sous-groupe), et on
+ *    en fait un flux par `addOutput(id, auxId)` ;
  *  - `send(aux, { db, pre })` règle l'envoi d'une tranche : un câble à gain du
  *    graphe, en rampe. Fermé (`-Infinity`, le défaut), aucun câble n'est posé ;
  *  - pré-fader : ignore le fader, PAS le mute — la prise est avant le mute,
@@ -42,12 +42,40 @@
  *  - un `broadcast` a ses envois (un envoi est un NIVEAU, pas un traitement) :
  *    prise pré = la source elle-même, prise post = après son niveau.
  *
- * Réduction : ni mix-minus, ni ducking.
+ * Sorties en flux et mix-minus (ADR #624, D6 ; nodefony-core#1095) :
+ *
+ *   bus (master, sous-groupe, aux) ══ sortie ─ MediaStreamAudioDestinationNode ─ .stream
+ *   tranches de `from` sauf `exclude` ── envois post-fader ─ mix-minus ─ (idem)
+ *
+ *  - une SORTIE est un bus dont la destination est un flux (`MediaStream`) :
+ *    pour un producer mediasoup, un `MediaRecorder`, un pair WebRTC. Les
+ *    haut-parleurs restent une sortie parmi d'autres ; plusieurs coexistent,
+ *    aucune ne débranche les autres. Mono par défaut : Opus n'émet en stéréo
+ *    que si le SDP le négocie (RFC 7587, `stereo`, défaut 0) ;
+ *  - `addOutput(id, feed)` copie un bus existant, par un câble fixe : à 0 dB,
+ *    bit pour bit ;
+ *  - `createMixMinus(id, { from, exclude })` est une sortie nourrie par les
+ *    envois post-fader (après le fader et le mute) de toutes les tranches qui
+ *    arrivent à `from` — directement ou par un sous-groupe s'il s'agit du
+ *    master —, sauf `exclude`. SOMME de N − 1 envois, jamais soustraction.
+ *    Une tranche qui rejoint ou quitte `from` y entre ou en sort en fondu ;
+ *  - le SOLO ne touche aucune sortie : c'est une écoute de contrôle, sur son
+ *    propre bus, comme pour le master ;
+ *  - coût en N² : N mix-minus sur N sources, N × (N − 1) envois. Une dizaine
+ *    de sources tient dans un onglet ; au-delà, le mixage par auditeur se fait
+ *    côté serveur.
+ *
+ * Réduction : ni ducking.
  */
 import { MediaPolicyError, allows } from "../../model/policy";
 import type { Treatment } from "../../model/policy";
 import { FADER_MAX_DB } from "../../model/faderLaw";
-import type { Gain, SourceKind } from "../../model/types";
+import type {
+  ChannelLayout,
+  Gain,
+  IMixMinusSpec,
+  SourceKind,
+} from "../../model/types";
 import { clampDb, dbToGain } from "../../model/units";
 import { MediaGraphError } from "../engine/AudioGraph";
 import type {
@@ -151,6 +179,35 @@ export interface IConsoleChannel {
   assign(busId: string, on: boolean): void;
 }
 
+/** Options d'une sortie en flux. */
+export interface IOutputOptions {
+  label?: string;
+  /** Canaux du flux : `mono` (le défaut), `stereo`, ou un nombre. */
+  layout?: ChannelLayout;
+}
+
+/** Une sortie en flux : un bus dont la destination est un `MediaStream`. */
+export interface IStreamOutput {
+  readonly id: string;
+  readonly label: string;
+  /** Canaux du flux. */
+  readonly channels: number;
+  /** Le bus de la sortie : sa sommation, son fader, son mute. */
+  readonly bus: IBus;
+  /**
+   * Le flux. `null` quand le contexte n'en fabrique pas : un
+   * `OfflineAudioContext` n'a pas de `createMediaStreamDestination`.
+   */
+  readonly stream: MediaStream | null;
+}
+
+/** Un mix-minus : une sortie nourrie par les envois de N − 1 tranches. */
+export interface IMixMinus extends IStreamOutput {
+  readonly spec: IMixMinusSpec;
+  /** Les tranches qui y entrent en ce moment. */
+  readonly members: readonly string[];
+}
+
 export interface IConsole {
   readonly graph: IAudioGraph;
   readonly master: IBus;
@@ -186,6 +243,18 @@ export interface IConsole {
   removeChannel(id: string): void;
   /** Un sous-groupe, relié au master. */
   addGroup(id: string, label?: string): IBus;
+  /** Les sorties en flux (mix-minus compris). */
+  readonly outputs: readonly IStreamOutput[];
+  /** Une sortie en flux qui copie un bus : `master`, un sous-groupe, un auxiliaire. */
+  addOutput(id: string, feed: string, options?: IOutputOptions): IStreamOutput;
+  /** Un mix-minus : les tranches de `spec.from`, sauf `spec.exclude`. */
+  createMixMinus(
+    id: string,
+    spec: IMixMinusSpec,
+    options?: IOutputOptions,
+  ): IMixMinus;
+  /** Retire une sortie (ou un mix-minus) ; son flux se tait. */
+  removeOutput(id: string): void;
   /** Retire tout ce que la console a posé dans le graphe. */
   dispose(): void;
 }
@@ -224,6 +293,97 @@ export function createConsole(
   let soloMode: SoloMode = "pfl";
   /** Les deux prises d'écoute de chaque tranche. */
   const taps = new Map<string, Record<SoloMode, IOutlet>>();
+  /** La prise post-fader de chaque tranche (après le fader et le mute). */
+  const posts = new Map<string, IOutlet>();
+  /** Les sorties en flux, et ce qu'il faut défaire pour les retirer. */
+  const outputs = new Map<
+    string,
+    { output: IStreamOutput; close: () => void }
+  >();
+  /** Les mix-minus et les tranches qui y entrent. */
+  const minus = new Map<
+    string,
+    { spec: IMixMinusSpec; bus: IBus; members: Set<string> }
+  >();
+
+  /** La tranche arrive-t-elle à ce bus ? Au master : par lui ou par un sous-groupe. */
+  const reaches = (c: IConsoleChannel, from: string): boolean =>
+    from === MASTER_BUS
+      ? c.state.assigned.length > 0
+      : c.state.assigned.includes(from);
+
+  /**
+   * Remet chaque mix-minus d'accord avec les affectations : une tranche qui
+   * rejoint `from` y entre, une qui le quitte en sort — en fondu, par les
+   * câbles du graphe (D5).
+   */
+  const refreshMinus = (): void => {
+    for (const mm of minus.values()) {
+      const target = new Set(
+        [...channels.values()]
+          .filter(
+            (c) => reaches(c, mm.spec.from) && !mm.spec.exclude.includes(c.id),
+          )
+          .map((c) => c.id),
+      );
+      for (const id of target) {
+        const post = posts.get(id);
+        if (post === undefined || mm.members.has(id)) continue;
+        graph.connect(post, mm.bus);
+        mm.members.add(id);
+      }
+      // Retirer d'un `Set` pendant son parcours est défini : l'itérateur suit.
+      for (const id of mm.members) {
+        if (target.has(id)) continue;
+        const post = posts.get(id);
+        if (post !== undefined) graph.disconnect(post, mm.bus);
+        mm.members.delete(id);
+      }
+    }
+  };
+
+  /** Canaux d'une disposition : mono 1, stéréo 2, sinon le nombre (1 à 32). */
+  const channelCount = (layout: ChannelLayout): number =>
+    layout === "mono"
+      ? 1
+      : layout === "stereo"
+        ? 2
+        : Math.min(32, Math.max(1, Math.round(layout)));
+
+  /**
+   * Ouvre une sortie : un bus, puis son flux. Mixage des canaux « speakers » :
+   * une sortie mono reçoit (G + D) / 2, comme le prévoit Web Audio.
+   */
+  const openOutput = (id: string, opts: IOutputOptions): IStreamOutput => {
+    const label = opts.label ?? id;
+    const count = channelCount(opts.layout ?? "mono");
+    const bus = graph.createBus(id, label);
+    const node =
+      typeof AudioContext !== "undefined" && ctx instanceof AudioContext
+        ? ctx.createMediaStreamDestination()
+        : null;
+    if (node !== null) {
+      node.channelCount = count;
+      node.channelCountMode = "explicit";
+      node.channelInterpretation = "speakers";
+      bus.output.connect(node);
+    }
+    const output: IStreamOutput = {
+      id,
+      label,
+      channels: count,
+      bus,
+      stream: node?.stream ?? null,
+    };
+    outputs.set(id, {
+      output,
+      close: () => {
+        node?.disconnect();
+        graph.removeBus(id);
+      },
+    });
+    return output;
+  };
 
   const busOf = (id: string): IBus => {
     const bus = id === MASTER_BUS ? master : groups.get(id);
@@ -372,6 +532,7 @@ export function createConsole(
         },
       };
       taps.set(id, tap);
+      posts.set(id, out);
       const state: IChannelState = {
         gainDb: 0,
         lowCut: false,
@@ -518,6 +679,7 @@ export function createConsole(
           else graph.disconnect(out, bus);
           state.assigned = state.assigned.filter((b) => b !== busId);
           if (on) state.assigned.push(busId);
+          refreshMinus();
         },
       };
       channels.set(id, channel);
@@ -534,6 +696,9 @@ export function createConsole(
       graph.isolate(`${id}:pfl`);
       graph.isolate(`${id}:afl`);
       taps.delete(id);
+      posts.delete(id);
+      // Ses envois de mix-minus sont déjà débranchés avec la tranche.
+      for (const mm of minus.values()) mm.members.delete(id);
       graph.detachSource(id);
       strips.get(id)?.dispose?.();
       strips.delete(id);
@@ -545,6 +710,48 @@ export function createConsole(
       groups.set(id, bus);
       graph.connect(bus, master, { fixed: true });
       return bus;
+    },
+
+    get outputs() {
+      return [...outputs.values()].map((o) => o.output);
+    },
+
+    addOutput(id, feed, opts = {}) {
+      const source =
+        feed === MASTER_BUS ? master : (groups.get(feed) ?? auxes.get(feed));
+      if (source === undefined)
+        throw new MediaGraphError("unknown", `bus « ${feed} » inconnu`);
+      const output = openOutput(id, opts);
+      // Câble fixe : la sortie EST le bus copié, bit pour bit.
+      graph.connect(source, output.bus, { fixed: true });
+      return output;
+    },
+
+    createMixMinus(id, spec, opts = {}) {
+      busOf(spec.from);
+      const output = openOutput(id, opts);
+      const mm = {
+        spec: { from: spec.from, exclude: [...spec.exclude] },
+        bus: output.bus,
+        members: new Set<string>(),
+      };
+      minus.set(id, mm);
+      refreshMinus();
+      return {
+        ...output,
+        spec: mm.spec,
+        get members() {
+          return [...mm.members];
+        },
+      };
+    },
+
+    removeOutput(id) {
+      const entry = outputs.get(id);
+      if (entry === undefined) return;
+      minus.delete(id);
+      outputs.delete(id);
+      entry.close();
     },
 
     get auxes() {
@@ -568,6 +775,7 @@ export function createConsole(
 
     dispose() {
       // Retirer pendant le parcours d'une `Map` est défini : l'itérateur suit.
+      for (const id of outputs.keys()) desk.removeOutput(id);
       for (const id of channels.keys()) desk.removeChannel(id);
       for (const id of auxes.keys()) desk.removeAux(id);
       for (const id of groups.keys()) {
