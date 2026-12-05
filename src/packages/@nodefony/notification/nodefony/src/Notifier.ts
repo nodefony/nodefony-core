@@ -7,6 +7,8 @@ import {
   type IDeliveryRecord,
   type IOutboxRecord,
   type IUnsubscribeStore,
+  type UnsubscribeSource,
+  UNSUBSCRIBE_ALL_TOPICS,
   UNSUBSCRIBE_FIELD_LENGTHS,
 } from "nodefony";
 import type {
@@ -21,6 +23,7 @@ import {
   CHANNEL_NAME,
   DEFAULT_UNSUBSCRIBE_TOPIC,
   assertTopic,
+  type IUnsubscribeClaim,
 } from "./unsubscribe/UnsubscribeLinks";
 import { OutboxWriter } from "./OutboxWriter";
 
@@ -448,6 +451,42 @@ export class Notifier {
     assertTopic(topic);
     // Avant le dépôt, le message n'a pas d'identifiant : le lien n'en porte pas.
     return this.#unsubscribeLink(this.#channel(channel), message, topic, null);
+  }
+
+  /**
+   * Range le refus porté par un lien de désinscription suivi (#989 D6, D11).
+   * La date vient de l'horloge injectée ; canal, destinataire et sujet viennent
+   * du jeton ouvert, jamais de la requête.
+   *
+   * @param claim - ce que le jeton porte, une fois ouvert.
+   * @param source - `one-click` (POST RFC 8058) ou `page` (bouton de la page).
+   * @param allTopics - `true` : tous les sujets du canal (`*`, D13).
+   * @returns `true` si le refus est nouveau, `false` s'il était déjà rangé.
+   * @throws NotificationError `NOTIFICATION_UNSUBSCRIBE_UNAVAILABLE` sans
+   *   registre — un refus tenu en mémoire s'effacerait au redémarrage.
+   */
+  recordUnsubscribe(
+    claim: IUnsubscribeClaim,
+    source: UnsubscribeSource,
+    allTopics: boolean,
+  ): Promise<boolean> {
+    const store = this.#unsubscribes;
+    if (store === null) {
+      return Promise.reject(
+        new NotificationError(
+          "désinscription impossible : aucune base pour garder les désinscriptions (ADR-0031 N8)",
+          "NOTIFICATION_UNSUBSCRIBE_UNAVAILABLE",
+        ),
+      );
+    }
+    return store.add({
+      channel: claim.channel,
+      recipient: claim.recipient,
+      topic: allTopics ? UNSUBSCRIBE_ALL_TOPICS : claim.topic,
+      source,
+      messageId: claim.messageId,
+      createdAt: this.#options.now(),
+    });
   }
 
   /** Le canal inscrit sous ce nom. */

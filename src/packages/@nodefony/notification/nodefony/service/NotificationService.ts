@@ -51,7 +51,9 @@ import {
   UnsubscribeLinks,
   assertTopic,
   normalizeMailAddress,
+  type IUnsubscribeClaim,
 } from "../src/unsubscribe/UnsubscribeLinks";
+import type { IUnsubscribeRequest } from "../src/unsubscribe/unsubscribeEndpoint";
 import type {
   IComposedMessage,
   IComposeOptions,
@@ -285,6 +287,36 @@ class NotificationService extends Service implements INotificationService {
     }
     // Avant tout dépôt, aucun identifiant de message : le lien n'en porte pas.
     return this.#unsubscribe.url(MAIL_CHANNEL, recipient, topic, null);
+  }
+
+  /**
+   * Ouvre le jeton d'un lien de désinscription reçu au clic.
+   *
+   * @returns ce que porte le jeton, ou `null` s'il est illisible, altéré,
+   *   scellé par une autre clé, ou qu'aucune clé n'est configurée.
+   */
+  openUnsubscribeToken(token: string): IUnsubscribeClaim | null {
+    return this.#unsubscribe.open(token);
+  }
+
+  /**
+   * Range le refus d'un lien de désinscription suivi (#989 D6).
+   *
+   * @param claim - le jeton ouvert par {@link openUnsubscribeToken}.
+   * @param request - origine du refus et portée (ce sujet ou tous).
+   * @returns `true` si le refus est nouveau.
+   * @throws NotificationError `NOTIFICATION_UNSUBSCRIBE_UNAVAILABLE` sans
+   *   registre des désinscriptions.
+   */
+  recordUnsubscribe(
+    claim: IUnsubscribeClaim,
+    request: IUnsubscribeRequest,
+  ): Promise<boolean> {
+    return this.#notifier.recordUnsubscribe(
+      claim,
+      request.source,
+      request.allTopics,
+    );
   }
 
   /** {@inheritDoc INotificationService.compose} */

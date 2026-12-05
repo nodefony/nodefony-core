@@ -28,6 +28,18 @@ import type {
   IMailTransport,
 } from "../nodefony/interfaces/IMailMessage";
 import type { ISendOptions } from "../nodefony/interfaces/INotificationChannel";
+import { Router } from "@nodefony/framework";
+import UnsubscribeController, {
+  UNSUBSCRIBE_ROUTE,
+  mountUnsubscribeRoute,
+  unsubscribeDeps,
+} from "../nodefony/controller/UnsubscribeController";
+import {
+  UNSUBSCRIBE_STATUS,
+  handleUnsubscribe,
+  readUnsubscribeRequest,
+} from "../nodefony/src/unsubscribe/unsubscribeEndpoint";
+import { renderUnsubscribePage } from "../nodefony/src/unsubscribe/unsubscribePage";
 
 /**
  * #989 lot L1 — nature d'un envoi, refus nommés, jeton de désinscription et
@@ -821,5 +833,277 @@ describe("NotificationService — registre des désinscriptions du rangement (#9
     } finally {
       log.mockRestore();
     }
+  });
+});
+
+/** Le jeton d'un lien : ce qui suit le préfixe de la route. */
+function tokenOf(url: string): string {
+  return url.slice(url.lastIndexOf("/") + 1);
+}
+
+describe("Route de désinscription — lecture du corps (#989 D6, D11, D13)", () => {
+  it.each([
+    ["List-Unsubscribe=One-Click décodé", { "List-Unsubscribe": "One-Click" }],
+    ["corps vide (objet)", {}],
+    ["corps absent", undefined],
+    ["texte brut", "List-Unsubscribe=One-Click"],
+    ["octets non décodés", new Uint8Array([1, 2, 3])],
+  ])("%s → clic en un geste, ce sujet", (_label, body) => {
+    expect(readUnsubscribeRequest(body)).toEqual({
+      source: "one-click",
+      allTopics: false,
+    });
+  });
+
+  it("scope=topic → page, ce sujet ; scope=all → page, tous les sujets", () => {
+    expect(readUnsubscribeRequest({ scope: "topic" })).toEqual({
+      source: "page",
+      allTopics: false,
+    });
+    expect(readUnsubscribeRequest({ scope: "all" })).toEqual({
+      source: "page",
+      allTopics: true,
+    });
+  });
+
+  it.each([["autre"], [""], [["all"]], [1]])(
+    "scope=%o → illisible (null)",
+    (scope) => {
+      expect(readUnsubscribeRequest({ scope })).toBeNull();
+    },
+  );
+});
+
+describe("Route de désinscription — décision (#989 D6)", () => {
+  /** Service sur base, clé posée, et le jeton d'Ada pour la lettre. */
+  function routeWorld(messageId: string | null = null) {
+    const world = buildService({ unsubscribe: { secret: SECRET } });
+    const token = tokenOf(
+      links().url("mail", "ada@example.org", "newsletter", messageId),
+    );
+    return { ...world, token, deps: unsubscribeDeps(world.svc) };
+  }
+
+  it("GET et HEAD : la page propose de confirmer, et RIEN n'est rangé (un analyseur ouvre les liens seul)", async () => {
+    const { token, deps } = routeWorld();
+    for (const method of ["GET", "HEAD"]) {
+      const result = await handleUnsubscribe(method, token, undefined, deps);
+      expect(result.state).toBe("confirm");
+      expect(result.claim).toMatchObject({
+        channel: "mail",
+        recipient: "ada@example.org",
+        topic: "newsletter",
+      });
+      expect(UNSUBSCRIBE_STATUS[result.state]).toBe(200);
+    }
+    expect(await unitDb?.count()).toBe(0);
+  });
+
+  it("POST en un clic (RFC 8058) : refus rangé, source one-click, message du jeton — puis le promotionnel est refusé, le service part", async () => {
+    const { svc, sent, token, deps } = routeWorld("m-42");
+    const result = await handleUnsubscribe(
+      "POST",
+      token,
+      { "List-Unsubscribe": "One-Click" },
+      deps,
+    );
+    expect(result.state).toBe("done");
+    expect(UNSUBSCRIBE_STATUS.done).toBe(200);
+    expect(
+      await unitDb?.get("mail", "ada@example.org", "newsletter"),
+    ).toMatchObject({ source: "one-click", messageId: "m-42" });
+    await expect(svc.send("mail", NEWS, PROMO)).rejects.toMatchObject({
+      code: "NOTIFICATION_RECIPIENT_UNSUBSCRIBED",
+    });
+    await svc.send("mail", NEWS);
+    await vi.waitFor(() => expect(sent).toHaveLength(1));
+  });
+
+  it("POST du bouton « ne plus rien recevoir » : sujet « * », source page ; un autre sujet est refusé aussi", async () => {
+    const { svc, token, deps } = routeWorld();
+    const result = await handleUnsubscribe(
+      "POST",
+      token,
+      { scope: "all" },
+      deps,
+    );
+    expect(result).toMatchObject({ state: "done", allTopics: true });
+    expect(
+      await unitDb?.get("mail", "ada@example.org", UNSUBSCRIBE_ALL_TOPICS),
+    ).toMatchObject({ source: "page", messageId: null });
+    await expect(
+      svc.send("mail", NEWS, { purpose: "promotional", topic: "promotions" }),
+    ).rejects.toMatchObject({ code: "NOTIFICATION_RECIPIENT_UNSUBSCRIBED" });
+  });
+
+  it("POST répété : 200 à chaque fois, un seul refus rangé", async () => {
+    const { token, deps } = routeWorld();
+    for (let i = 0; i < 2; i++) {
+      const result = await handleUnsubscribe("POST", token, {}, deps);
+      expect(result.state).toBe("done");
+    }
+    expect(await unitDb?.count()).toBe(1);
+  });
+
+  it("jeton falsifié, scellé par une autre clé, ou vide : 404, rien de rangé, quelle que soit la méthode", async () => {
+    const { token, deps } = routeWorld();
+    const flipped = `${token.slice(0, -2)}${token.at(-2) === "A" ? "B" : "A"}${token.at(-1) ?? ""}`;
+    const foreign = tokenOf(
+      links({ secret: "une-autre-cle-de-desinscription-0123456789" }).url(
+        "mail",
+        "ada@example.org",
+        "newsletter",
+        null,
+      ),
+    );
+    for (const bad of [flipped, foreign, "", "gcm1.xxx"]) {
+      for (const method of ["GET", "POST"]) {
+        const result = await handleUnsubscribe(method, bad, {}, deps);
+        expect(result.state).toBe("invalid");
+        expect(UNSUBSCRIBE_STATUS[result.state]).toBe(404);
+      }
+    }
+    expect(await unitDb?.count()).toBe(0);
+  });
+
+  it("POST au formulaire illisible : 400, rien de rangé", async () => {
+    const { token, deps } = routeWorld();
+    const result = await handleUnsubscribe("POST", token, { scope: "x" }, deps);
+    expect(result.state).toBe("bad-request");
+    expect(UNSUBSCRIBE_STATUS[result.state]).toBe(400);
+    expect(await unitDb?.count()).toBe(0);
+  });
+
+  it("sans registre (store memory) : 503 au GET comme au POST — la page ne promet pas ce qu'elle ne peut tenir", async () => {
+    const { svc } = buildService({
+      store: "memory",
+      unsubscribe: { secret: SECRET },
+    });
+    const token = tokenOf(svc.unsubscribeUrl("ada@example.org", "newsletter"));
+    for (const method of ["GET", "POST"]) {
+      const result = await handleUnsubscribe(
+        method,
+        token,
+        {},
+        unsubscribeDeps(svc),
+      );
+      expect(result.state).toBe("unavailable");
+      expect(UNSUBSCRIBE_STATUS[result.state]).toBe(503);
+    }
+  });
+
+  it("registre qui rejette : 503 et l'erreur rendue pour le journal, jamais un 200", async () => {
+    const { token, deps } = routeWorld();
+    const boom = new Error("base injoignable");
+    const failing = { ...deps!, record: () => Promise.reject(boom) };
+    const result = await handleUnsubscribe("POST", token, {}, failing);
+    expect(result).toMatchObject({
+      state: "unavailable",
+      error: "base injoignable",
+    });
+  });
+
+  it("module absent : 404", async () => {
+    const { token } = routeWorld();
+    const result = await handleUnsubscribe("POST", token, {}, null);
+    expect(result.state).toBe("invalid");
+  });
+
+  it("le Notifier sans registre refuse d'enregistrer, nommé", async () => {
+    const notifier = new Notifier({
+      maxQueue: 10,
+      maxConcurrent: 1,
+      maxRetries: 0,
+      instanceId: "i",
+      leaseMs: 1000,
+      sweepIntervalMs: 100,
+      now: () => 0,
+      schedule: () => () => {},
+      newMessageId: () => "m",
+      log: () => {},
+    });
+    await expect(
+      notifier.recordUnsubscribe(
+        {
+          channel: "mail",
+          recipient: "ada@example.org",
+          topic: "newsletter",
+          messageId: null,
+        },
+        "page",
+        false,
+      ),
+    ).rejects.toMatchObject({ code: "NOTIFICATION_UNSUBSCRIBE_UNAVAILABLE" });
+  });
+});
+
+describe("Route de désinscription — page (#989 D6)", () => {
+  const base = {
+    recipient: "ada@example.org",
+    topic: "newsletter",
+    allTopics: false,
+    nonce: "n0nce",
+    appName: "Demo",
+  };
+
+  it("confirmation : un formulaire POST vers la MÊME adresse, deux boutons, aucun script", () => {
+    const html = renderUnsubscribePage({ ...base, state: "confirm" });
+    expect(html).toContain('<form method="post">');
+    expect(html).not.toMatch(/action=/);
+    expect(html).toContain('name="scope" value="topic"');
+    expect(html).toContain('name="scope" value="all"');
+    expect(html).not.toMatch(/<script/i);
+    expect(html).toContain('<style nonce="n0nce">');
+    expect(html).toContain("ada@example.org");
+    expect(html).toContain("« newsletter »");
+  });
+
+  it("toute valeur est échappée (sujet, nom de l'application, nonce)", () => {
+    const html = renderUnsubscribePage({
+      ...base,
+      state: "confirm",
+      topic: "a<b",
+      appName: `<img src=x onerror="1">`,
+      nonce: `"><script>`,
+    });
+    expect(html).not.toContain("<img");
+    expect(html).not.toMatch(/<script/i);
+    expect(html).toContain("a&lt;b");
+  });
+
+  it.each([
+    ["done", "Désinscription enregistrée"],
+    ["invalid", "Lien invalide"],
+    ["unavailable", "momentanément impossible"],
+    ["bad-request", "Demande incomprise"],
+  ] as const)("état %s : « %s », sans formulaire", (state, title) => {
+    const html = renderUnsubscribePage({ ...base, state });
+    expect(html).toContain(title);
+    expect(html).not.toContain("<form");
+  });
+
+  it("refus de tout : la page le dit", () => {
+    const html = renderUnsubscribePage({
+      ...base,
+      state: "done",
+      allTopics: true,
+    });
+    expect(html).toContain("aucun message promotionnel");
+  });
+});
+
+describe("Route de désinscription — montage", () => {
+  it("chemin <path>/{token}, GET HEAD POST, hors pare-feu ; montée une seule fois", () => {
+    const module = { name: "notification", log() {} } as unknown as Module;
+    mountUnsubscribeRoute(module, "/notification/unsubscribe");
+    mountUnsubscribeRoute(module, "/notification/unsubscribe");
+    const routes = Router.getRoutesForController(UnsubscribeController);
+    expect(routes).toHaveLength(1);
+    expect(routes[0]).toMatchObject({
+      name: UNSUBSCRIBE_ROUTE,
+      path: "/notification/unsubscribe/{token}",
+      bypassFirewall: true,
+    });
+    expect(routes[0]?.requirements?.methods).toEqual(["GET", "HEAD", "POST"]);
   });
 });
