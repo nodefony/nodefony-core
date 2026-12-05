@@ -1,5 +1,5 @@
 <% layout("@layout", { width: 640 }) %>
-<p class="sc-brand"><span class="sc-brand-name">Nodefony</span><span class="sc-version">Facture</span></p>
+<p class="sc-brand"><img src="cid:<%= logoCid %>" alt="" width="19" height="30"><span class="sc-brand-name">Nodefony</span><span class="sc-version">Facture</span></p>
 
 <div class="sc-hero">
 <% /* Centré par l'attribut align d'une cellule : lu par toutes les messageries, quand margin: auto ne l'est pas de Gmail. */ %>

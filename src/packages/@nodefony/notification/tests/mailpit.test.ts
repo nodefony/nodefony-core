@@ -82,6 +82,46 @@ async function waitForMessage(
   }
 }
 
+/**
+ * Ce que le HTML d'un courriel emploie et qu'au moins une messagerie IGNORE,
+ * selon le contrôle de Mailpit (données caniemail.com) : titre → raison pour
+ * laquelle l'ignorer ne casse rien. Le 100 % « supporté » n'existe pas — la
+ * grille compte `margin` ou `<body>` comme partiels sous Outlook Windows —, mais
+ * chaque propriété IGNORÉE quelque part se déclare ici, ou le test tombe.
+ */
+const DEGRADES_GRACEFULLY: Readonly<Record<string, string>> = {
+  "<body> element":
+    "le gabarit @layout repose sur la table centrale, pas sur <body>",
+  "<style> element":
+    "les styles sont recopiés en ligne ; <style> ne porte que le thème sombre",
+  "@media":
+    "thème sombre et repli étroit : un bonus, la version claire reste lisible",
+  "border-radius": "les coins restent carrés, rien ne disparaît",
+  "max-width":
+    "Outlook Windows reçoit la largeur par la table de son commentaire conditionnel",
+};
+
+/** Titres des propriétés que le contrôle HTML de Mailpit dit ignorées quelque part. */
+function unsupportedFeatures(check: unknown): string[] {
+  if (typeof check !== "object" || check === null || !("Warnings" in check)) {
+    return [];
+  }
+  const warnings: unknown = Reflect.get(check, "Warnings");
+  return Array.isArray(warnings)
+    ? warnings.flatMap((w: unknown) => {
+        if (typeof w !== "object" || w === null || !("Title" in w)) return [];
+        const score: unknown = "Score" in w ? w.Score : null;
+        const unsupported: unknown =
+          typeof score === "object" && score !== null && "Unsupported" in score
+            ? score.Unsupported
+            : 0;
+        return typeof unsupported === "number" && unsupported > 0
+          ? [String(w.Title)]
+          : [];
+      })
+    : [];
+}
+
 /** Pièces d'un message Mailpit, sous la clé `Inline` ou `Attachments`. */
 function mailpitParts(
   detail: unknown,
@@ -296,6 +336,12 @@ describe.skipIf(SMTP === undefined || API === undefined)(
         expect(
           (await bytes(joined[0]?.part ?? "")).equals(Buffer.from(pdf)),
         ).toBe(true);
+        // Aucune propriété ignorée par une messagerie sans dégradation déclarée.
+        const check: unknown = await (await fetch(`${base}/html-check`)).json();
+        const undeclared = unsupportedFeatures(check).filter(
+          (title) => !Object.hasOwn(DEGRADES_GRACEFULLY, title),
+        );
+        expect(undeclared).toEqual([]);
         await fetch(`${API ?? ""}/api/v1/messages`, {
           method: "DELETE",
           headers: { "content-type": "application/json" },
