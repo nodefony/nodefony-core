@@ -625,6 +625,13 @@ export type {
 } from "./runtime/authRoutes";
 export { safeRedirectPath } from "./runtime/safeRedirect";
 export {
+  deriveKey,
+  encryptSecret,
+  decryptSecret,
+  generateEphemeralKey,
+} from "./runtime/secretCipher";
+export type { IKeyDerivation } from "./runtime/secretCipher";
+export {
   DEFAULT_LOCALE,
   canonicalLocale,
   createLocaleLookup,

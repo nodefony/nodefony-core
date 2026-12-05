@@ -5,7 +5,7 @@ import {
   encryptSecret,
   decryptSecret,
   generateEphemeralKey,
-} from "../../nodefony/src/crypto/secretCipher";
+} from "../runtime/secretCipher";
 
 /**
  * Brique générique de chiffrement réversible (AES-256-GCM + HKDF). On prouve :

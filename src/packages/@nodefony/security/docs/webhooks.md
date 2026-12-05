@@ -955,7 +955,7 @@ pas dans chaque méthode par un `if (!connected) return []`.
 | HMAC                    | RFC 2104 (via `node:crypto`)          | `signStandardWebhook()` (`webhookSignature.ts#signStandardWebhook`)                |
 | Schéma de signature     | Standard Webhooks v1                  | `webhookSignatureHeaders()` (`webhookSignature.ts#webhookSignatureHeaders`)        |
 | Dérivation de clé       | RFC 5869 (HKDF-SHA256)                | `deriveWebhookKey()` (`webhookCipher.ts#deriveWebhookKey`)                         |
-| Chiffrement au repos    | AES-256-GCM (chiffrement authentifié) | `secretCipher.ts#encryptSecret`                                                    |
+| Chiffrement au repos    | AES-256-GCM (chiffrement authentifié) | `runtime/secretCipher.ts#encryptSecret`                                            |
 | SSRF                    | OWASP A10:2021, CAPEC-664             | `assertPublicUrl()` (`ssrfGuard.ts#assertPublicUrl`)                               |
 | Plages non routables    | RFC 1918, 6598, 3927, 7526            | `BLOCKED_V4` (`ssrfGuard.ts#BLOCKED_V4`), `BLOCKED_V6` (`ssrfGuard.ts#BLOCKED_V6`) |
 | Réessai sur `429`/`408` | RFC 6585, RFC 9110                    | `classifyDelivery()` (`WebhookDispatcher.ts#classifyDelivery`)                     |
