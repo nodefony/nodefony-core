@@ -46,6 +46,9 @@ notification/
 - **Rangement = la boîte d'envoi du CŒUR** (`IDeliveryOutbox`, file `notification`) : le
   module ne dépend d'aucun ORM, et les 5 moteurs passent le même banc
   (`deliveryOutboxContract.ts`). Une ligne illisible n'est jamais jetée.
+- **Désinscriptions = le registre du CŒUR** (`IUnsubscribeStore`, même nom de rangement que
+  la boîte d'envoi) : sans lui, AUCUN message promotionnel ne part (ADR-0031 N8) — jamais
+  un repli en mémoire, un refus effacé au redémarrage réécrirait à qui l'a refusé.
 - **TypeScript strict** — zéro `any`, zéro `@ts-ignore`, ESM seul, imports Node
   préfixés `node:`, interfaces préfixées `I`.
 

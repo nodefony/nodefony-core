@@ -8,13 +8,16 @@ import {
   Service,
   durableStoreRemedy,
   getDeliveryOutboxFactory,
+  getUnsubscribeStoreFactory,
   injectable,
   listDeliveryOutboxes,
+  listUnsubscribeStores,
   readStoreConnector,
   readStoreLocation,
   resolveAutoStore,
   storeConnectivity,
   type IDeliveryOutbox,
+  type IUnsubscribeStore,
 } from "nodefony";
 import type { INotificationService } from "../interfaces/INotificationService";
 import type {
@@ -392,7 +395,45 @@ class NotificationService extends Service implements INotificationService {
       location: readStoreLocation(outbox),
       connector: readStoreConnector(outbox),
     });
-    this.#notifier.start(outbox);
+    this.#notifier.start(outbox, this.#openUnsubscribes(name));
+  }
+
+  /**
+   * Registre des désinscriptions du rangement résolu (`notification.store`).
+   * Jamais fatal, production comprise (ADR-0031 N8) : sans registre, les
+   * messages promotionnels sont refusés, ceux de service partent. Le refus
+   * n'est annoncé que si l'application a posé la clé de désinscription — sans
+   * elle, elle n'envoie pas de promotionnel, et rien n'est à dire.
+   *
+   * @param store - le rangement RÉSOLU (`memory` après un repli compris).
+   */
+  #openUnsubscribes(store: string): IUnsubscribeStore | null {
+    const warn = (cause: string): null => {
+      if (this.cfg.unsubscribe.secret !== null) {
+        this.log(`messages promotionnels refusés : ${cause}`, "WARNING");
+      }
+      return null;
+    };
+    if (store === "memory") {
+      return warn(
+        `notification.store "memory" — aucune base pour garder les désinscriptions, un refus s'effacerait au redémarrage`,
+      );
+    }
+    const factory = getUnsubscribeStoreFactory(store);
+    if (factory === undefined) {
+      return warn(
+        `notification.store "${store}" ne range pas de désinscriptions (rangements qui le font : ${listUnsubscribeStores().join(", ") || "aucun"})`,
+      );
+    }
+    try {
+      return factory();
+    } catch (error) {
+      this.log(
+        `messages promotionnels refusés : registre des désinscriptions "${store}" indisponible — ${error instanceof Error ? error.message : String(error)}`,
+        "ERROR",
+      );
+      return null;
+    }
   }
 }
 

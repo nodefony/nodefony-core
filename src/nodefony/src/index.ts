@@ -1062,6 +1062,19 @@ export type {
   IDeliveryOutbox,
   IOutboxRecord,
 } from "./delivery/IDeliveryOutbox";
+// Registre des désinscriptions (ADR-0031 N8) : contrat partagé par les
+// rangements Drizzle et Mongoose, implémentation mémoire de référence (tests).
+export { MemoryUnsubscribeStore } from "./delivery/MemoryUnsubscribeStore";
+export {
+  registerUnsubscribeStore,
+  getUnsubscribeStoreFactory,
+  listUnsubscribeStores,
+} from "./delivery/unsubscribeStoreRegistry";
+export type { UnsubscribeStoreFactory } from "./delivery/unsubscribeStoreRegistry";
+export type {
+  IUnsubscribeRecord,
+  IUnsubscribeStore,
+} from "./delivery/IUnsubscribeStore";
 
 export type {
   IBootReport,

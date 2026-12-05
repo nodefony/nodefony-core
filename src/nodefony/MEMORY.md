@@ -438,6 +438,13 @@ Sous-chemin exporté, importé par les tests de **toute application générée**
 - Coût mesuré (A/B contre l’ancien dispatcher webhooks, profil CPU comparé) : ≈ +0,6 µs par livraison = la couche `async` de la frontière générique (`.then` à la place : aucun gain, écarté ; anneau préalloué : pénalise les petites files, écarté) ; perte refusée ≈ 7 ns ; 20 000 en file −50 %, 100 000 −89 %.
 - Preuves : `src/tests/deliveryQueue.test.ts` (49, aux limites). Ne PAS fusionner avec `BackplanePublishQueue` (realtime) : bornée en OCTETS, au plus un envoi, sans réessai, canaux prioritaires — autre règle, même vocabulaire S9.
 
+## Registre des désinscriptions (`src/delivery/IUnsubscribeStore.ts`) — ADR-0031 N8
+
+- `IUnsubscribeStore` : `add({recipient, topic, createdAt})` → `true` si nouveau (idempotent, concurrent = un seul `true`) · `has(recipient, topic)` · `remove` (re-consentement) · `count`. Comparaison EXACTE (casse comprise) : la normalisation est au CANAL (`recipientOf`), jamais au rangement — un interclassement MySQL insensible déroge, le banc le dit.
+- `MemoryUnsubscribeStore` : référence de TESTS (sujet → destinataire → date, lookup 0 alloc). **Jamais enregistré** au registre : sans base, pas de publicité.
+- Registre `registerUnsubscribeStore(nom, fabrique)` / `getUnsubscribeStoreFactory` / `listUnsubscribeStores` : même nom que la boîte d’envoi (`drizzle`, `mongoose`) ; fabrique paresseuse.
+- Banc UNIQUE : `src/tests/support/unsubscribeStoreContract.ts` (`runUnsubscribeStoreContract({store, clear})`) — bornes 254 car. / sujet 64, non-ASCII, concurrent.
+
 ## Client isomorphe (`src/client/`) — subpaths navigateur
 
 Build rolldown dédié (`createClientConfig`, `tsconfigClient.json` `types:[]`), shims `node:util/events/cli-color`, sortie `dist/client/`.

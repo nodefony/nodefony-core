@@ -3,7 +3,15 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { Container, type Module } from "nodefony";
+import {
+  Container,
+  MemoryDeliveryOutbox,
+  MemoryUnsubscribeStore,
+  registerDeliveryOutbox,
+  registerUnsubscribeStore,
+  type IUnsubscribeStore,
+  type Module,
+} from "nodefony";
 import NotificationService from "../nodefony/service/NotificationService";
 import { Notifier, type INotifierOptions } from "../nodefony/src/Notifier";
 import { MailChannel } from "../nodefony/src/channels/MailChannel";
@@ -46,8 +54,14 @@ const NEWS = {
   text: "Rien de neuf.",
 } satisfies IMailMessage;
 
-/** Canal courriel réel, transport factice qui garde les enveloppes. */
-function mailWorld(withLinks: UnsubscribeLinks | null = links()) {
+/**
+ * Canal courriel réel, transport factice qui garde les enveloppes ; registre
+ * des désinscriptions en mémoire par défaut, `null` pour « sans base ».
+ */
+function mailWorld(
+  withLinks: UnsubscribeLinks | null = links(),
+  unsubscribes: IUnsubscribeStore | null = new MemoryUnsubscribeStore(),
+) {
   const sent: IMailEnvelope[] = [];
   const logs: Array<[string, string]> = [];
   const transport = (): Promise<IMailTransport> =>
@@ -89,8 +103,8 @@ function mailWorld(withLinks: UnsubscribeLinks | null = links()) {
   };
   const notifier = new Notifier(options);
   notifier.registerChannel(mail);
-  notifier.start(null);
-  return { notifier, sent, logs, mail };
+  notifier.start(null, unsubscribes);
+  return { notifier, sent, logs, mail, unsubscribes };
 }
 
 describe("Jeton de désinscription — chiffré, authentifié, sans base (#989 D4)", () => {
@@ -379,8 +393,20 @@ afterAll(async () => {
 });
 
 /**
+ * Rangement « en base » du banc : boîte d'envoi et registre des désinscriptions
+ * en mémoire, enregistrés sous un nom qui n'est pas `memory` — ce que fera un
+ * module d'ORM. Le registre ouvert par le dernier service est gardé ici.
+ */
+let unitDb: MemoryUnsubscribeStore | null = null;
+registerDeliveryOutbox("unit-db", () => new MemoryDeliveryOutbox());
+registerUnsubscribeStore(
+  "unit-db",
+  () => (unitDb = new MemoryUnsubscribeStore()),
+);
+
+/**
  * Service monté sur un faux kernel (module `demo` porteur du gabarit `news`),
- * canal courriel réel sur transport factice.
+ * canal courriel réel sur transport factice, rangement `unit-db` par défaut.
  */
 function buildService(options: Record<string, unknown>) {
   const container = new Container();
@@ -399,7 +425,7 @@ function buildService(options: Record<string, unknown>) {
   const module = {
     container,
     notificationsCenter: false,
-    options: { store: "memory", publicUrl: PUBLIC, ...options },
+    options: { store: "unit-db", publicUrl: PUBLIC, ...options },
   } as unknown as Module;
   const svc = new NotificationService(module);
   const sent: IMailEnvelope[] = [];
@@ -513,5 +539,174 @@ describe("NotificationService — configuration et lien public", () => {
       path: "/notification/unsubscribe",
       mailto: null,
     });
+  });
+});
+
+describe("Registre des désinscriptions — un désinscrit ne reçoit plus de publicité (#989 D5)", () => {
+  const ADA = "ada@example.org";
+
+  it("désinscrit du sujet : promotionnel refusé et nommé, rien de déposé ; un autre sujet part", async () => {
+    const { notifier, sent, unsubscribes } = mailWorld();
+    await unsubscribes?.add({
+      recipient: ADA,
+      topic: "newsletter",
+      createdAt: 0,
+    });
+    await expect(notifier.send("mail", NEWS, PROMO)).rejects.toMatchObject({
+      code: "NOTIFICATION_RECIPIENT_UNSUBSCRIBED",
+      context: { channel: "mail", topic: "newsletter" },
+    });
+    expect(notifier.status().pending + notifier.status().inFlight).toBe(0);
+    await notifier.send("mail", NEWS, {
+      purpose: "promotional",
+      topic: "promo",
+    });
+    await vi.waitFor(() => expect(sent).toHaveLength(1));
+  });
+
+  it("désinscrit : un message de SERVICE part toujours", async () => {
+    const { notifier, sent, unsubscribes } = mailWorld();
+    await unsubscribes?.add({
+      recipient: ADA,
+      topic: "newsletter",
+      createdAt: 0,
+    });
+    await unsubscribes?.add({ recipient: ADA, topic: "default", createdAt: 0 });
+    await notifier.send("mail", NEWS);
+    await vi.waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]?.headers?.["List-Unsubscribe"]).toBeUndefined();
+  });
+
+  it("la clé du registre est l'adresse NORMALISÉE par le canal (Ada <Ada@Example.org> → ada@example.org)", async () => {
+    const { notifier, unsubscribes } = mailWorld();
+    await unsubscribes?.add({
+      recipient: ADA,
+      topic: "newsletter",
+      createdAt: 0,
+    });
+    await expect(
+      notifier.send("mail", { ...NEWS, to: "ADA@EXAMPLE.ORG" }, PROMO),
+    ).rejects.toMatchObject({ code: "NOTIFICATION_RECIPIENT_UNSUBSCRIBED" });
+  });
+
+  it("le refus ne nomme pas le destinataire : une adresse ne part pas au journal", async () => {
+    const { notifier, unsubscribes } = mailWorld();
+    await unsubscribes?.add({
+      recipient: ADA,
+      topic: "newsletter",
+      createdAt: 0,
+    });
+    const error: unknown = await notifier
+      .send("mail", NEWS, PROMO)
+      .catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(Error);
+    expect(JSON.stringify(error) + String(error)).not.toMatch(/ada@|lovelace/i);
+  });
+
+  it("notification routée : un destinataire désinscrit refuse TOUT, avant le premier dépôt", async () => {
+    const { notifier, sent, unsubscribes } = mailWorld();
+    await unsubscribes?.add({
+      recipient: ADA,
+      topic: "newsletter",
+      createdAt: 0,
+    });
+    await expect(
+      notifier.notify({ mail: NEWS } as never, PROMO),
+    ).rejects.toMatchObject({
+      code: "NOTIFICATION_RECIPIENT_UNSUBSCRIBED",
+    });
+    expect(notifier.status().pending + notifier.status().inFlight).toBe(0);
+    expect(sent).toHaveLength(0);
+  });
+
+  it("sans registre (sans base) : promotionnel refusé, la cause dite ; le service part (ADR-0031 N8)", async () => {
+    const { notifier, sent } = mailWorld(links(), null);
+    expect(notifier.status().unsubscribes).toBe(false);
+    await expect(notifier.send("mail", NEWS, PROMO)).rejects.toMatchObject({
+      code: "NOTIFICATION_UNSUBSCRIBE_UNAVAILABLE",
+      message: expect.stringContaining("aucune base"),
+    });
+    expect(() => notifier.unsubscribeLinkFor("mail", NEWS)).toThrow(
+      expect.objectContaining({ code: "NOTIFICATION_UNSUBSCRIBE_UNAVAILABLE" }),
+    );
+    await notifier.send("mail", NEWS);
+    await vi.waitFor(() => expect(sent).toHaveLength(1));
+  });
+
+  it("registre qui ne répond pas : promotionnel refusé, rien de déposé — dans le doute, on n'écrit pas", async () => {
+    const down: IUnsubscribeStore = {
+      add: () => Promise.reject(new Error("base injoignable")),
+      has: () => Promise.reject(new Error("base injoignable")),
+      remove: () => Promise.reject(new Error("base injoignable")),
+      count: () => Promise.reject(new Error("base injoignable")),
+    };
+    const { notifier, sent } = mailWorld(links(), down);
+    expect(notifier.status().unsubscribes).toBe(true);
+    await expect(notifier.send("mail", NEWS, PROMO)).rejects.toThrow(
+      "base injoignable",
+    );
+    expect(notifier.status().pending + notifier.status().inFlight).toBe(0);
+    await notifier.send("mail", NEWS);
+    await vi.waitFor(() => expect(sent).toHaveLength(1));
+  });
+});
+
+describe("NotificationService — registre des désinscriptions du rangement (#989 D5)", () => {
+  it("rangement en base : le registre est ouvert, un refus enregistré bloque sendTemplate promotionnel", async () => {
+    const { svc, sent } = buildService({ unsubscribe: { secret: SECRET } });
+    expect(svc.status().unsubscribes).toBe(true);
+    await unitDb?.add({
+      recipient: "ada@example.org",
+      topic: "newsletter",
+      createdAt: 0,
+    });
+    await expect(
+      svc.sendTemplate(
+        "mail",
+        "demo:news",
+        { to: "Ada <ada@example.org>" },
+        { locale: "en", ...PROMO },
+      ),
+    ).rejects.toMatchObject({ code: "NOTIFICATION_RECIPIENT_UNSUBSCRIBED" });
+    expect(sent).toHaveLength(0);
+  });
+
+  it("store memory avec la clé posée : WARNING au démarrage, promotionnel refusé avant composition, démarrage non bloqué", async () => {
+    const log = vi.spyOn(NotificationService.prototype, "log");
+    try {
+      const { svc } = buildService({
+        store: "memory",
+        unsubscribe: { secret: SECRET },
+      });
+      expect(svc.status().unsubscribes).toBe(false);
+      expect(log).toHaveBeenCalledWith(
+        expect.stringContaining("messages promotionnels refusés"),
+        "WARNING",
+      );
+      await expect(
+        svc.sendTemplate(
+          "mail",
+          "demo:news",
+          { to: "ada@example.org" },
+          { locale: "en", ...PROMO },
+        ),
+      ).rejects.toMatchObject({ code: "NOTIFICATION_UNSUBSCRIBE_UNAVAILABLE" });
+    } finally {
+      log.mockRestore();
+    }
+  });
+
+  it("store memory SANS clé : aucun avertissement — l'application n'envoie pas de promotionnel", () => {
+    const log = vi.spyOn(NotificationService.prototype, "log");
+    try {
+      buildService({ store: "memory" });
+      expect(
+        log.mock.calls.some(([message]) =>
+          String(message).includes("promotionnels refusés"),
+        ),
+      ).toBe(false);
+    } finally {
+      log.mockRestore();
+    }
   });
 });
