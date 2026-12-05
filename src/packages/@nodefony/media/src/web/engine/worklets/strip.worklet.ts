@@ -1,24 +1,27 @@
 /**
- * Processeur de TRANCHE : tout le traitement d'une voie de console dans un
- * seul nœud, calculé par un module WebAssembly compilé depuis Rust
- * (`app/frontend/wasm/strip/`). Il remplace la chaîne de nœuds natifs de
- * `ChannelStrip.ts` (une quarantaine de nœuds par tranche) : même calcul,
- * même ordre, en une boucle.
+ * Processeur de BANQUE DE TRANCHES : jusqu'à {@link STRIP_SLOTS} voies de
+ * console dans un seul nœud, chacune calculée par un module WebAssembly
+ * compilé depuis Rust (`app/frontend/wasm/strip/`). Une tranche remplace la
+ * chaîne de nœuds natifs de `ChannelStrip.ts` (une quarantaine de nœuds) :
+ * même calcul, même ordre, en une boucle. Un seul nœud pour plusieurs
+ * tranches : sur le Pi, chaque nœud worklet coûte ~30 µs par bloc, même
+ * vide.
  *
- * - Les réglages arrivent par le port du nœud, en événements
- *   {@link StripEvent} : « paramètre, cible, τ, instant ». Le MODULE calcule
- *   les rampes, comme le navigateur après `cancelAndHoldAtTime` puis
+ * - Emplacement `k` : entrée `k`, sorties `3k` (PRÉ : écoute PFL, envois
+ *   pré-fader), `3k + 1` (POST : après fader, avant mute), `3k + 2` (SORTIE).
+ *   Un emplacement libre ne calcule rien.
+ * - Les réglages arrivent par le port, en événements {@link StripEvent} :
+ *   « emplacement, paramètre, cible, τ, instant ». Le MODULE calcule les
+ *   rampes, comme le navigateur après `cancelAndHoldAtTime` puis
  *   `setTargetAtTime`. Pas d'`AudioParam` : sur le Pi, 16 paramètres en
  *   rampe coûtent au navigateur ~100 µs par nœud et par bloc, plus que tout
- *   le calcul de la tranche. Un événement arrivé en retard (instant déjà
+ *   le calcul d'une tranche. Un événement arrivé en retard (instant déjà
  *   rendu) s'applique au premier échantillon du bloc suivant.
- * - Trois sorties stéréo : PRÉ (avant fader : écoute PFL, envois pré-fader),
- *   POST (après fader, avant mute : écoute AFL), SORTIE (après le mute).
  * - Le binaire arrive par `processorOptions.wasm` (un `ArrayBuffer`) et se
  *   compile dans le fil audio, UNE fois par contexte : une seule instance
- *   tient toutes les tranches (`create()` rend leur numéro). Une instance
- *   par tranche épuise l'espace d'adressage du Pi (~10 Go réservés par
- *   mémoire WebAssembly, 512 Go en tout) vers la cinquantième.
+ *   tient toutes les tranches de tous les nœuds. Une instance par tranche
+ *   épuise l'espace d'adressage du Pi (~10 Go réservés par mémoire
+ *   WebAssembly, 512 Go en tout) vers la cinquantième.
  *
  * Comme les autres processeurs : le module est le TEXTE de
  * {@link stripWorkletMain}, chargé par une adresse `blob:`. La fonction ne
@@ -26,6 +29,14 @@
  */
 
 export const STRIP_PROCESSOR = "nodefony-strip";
+
+/** Emplacements par nœud : 3 sorties chacun, 30 en tout. */
+export const STRIP_SLOTS = 10;
+
+/** `param` d'un {@link StripEvent} qui ouvre l'emplacement (réglages au repos). */
+export const STRIP_OPEN = -1;
+/** `param` d'un {@link StripEvent} qui libère l'emplacement (tranche remise à neuf). */
+export const STRIP_CLOSE = -2;
 
 /** Les paramètres, dans l'ordre du module Rust (`src/lib.rs`). */
 export const STRIP_PARAMS = [
@@ -81,11 +92,12 @@ export interface IStripConstants {
 }
 
 /**
- * Un réglage, posté au port du nœud : `[paramètre (indice dans
- * STRIP_PARAMS), cible, τ en secondes (0 : valeur posée), instant en
- * secondes du contexte]`.
+ * Un réglage, posté au port du nœud : `[emplacement, paramètre (indice dans
+ * STRIP_PARAMS, ou STRIP_OPEN, STRIP_CLOSE), cible, τ en secondes (0 :
+ * valeur posée), instant en secondes du contexte]`.
  */
 export type StripEvent = readonly [
+  slot: number,
   param: number,
   target: number,
   tau: number,
@@ -108,6 +120,8 @@ interface IStripExports {
   output_ptr(): number;
   /** Numéro de la nouvelle tranche, −1 si toutes sont prises. */
   create(): number;
+  /** Remet une tranche à neuf (`configure` à rappeler). */
+  reset(id: number): void;
   /** Recalculs de coefficients depuis l'instanciation, toutes tranches. */
   retunes(): number;
   configure(
@@ -151,6 +165,9 @@ export interface IStripScope {
 export function stripWorkletMain(
   scope: IStripScope,
   name: string,
+  slots: number,
+  open: number,
+  close: number,
   defaults: readonly number[],
 ): void {
   const BLOCK = 128;
@@ -167,7 +184,7 @@ export function stripWorkletMain(
     typeof x.schedule === "function" &&
     x.memory instanceof WebAssembly.Memory;
   const isEvent = (d: unknown): d is StripEvent =>
-    Array.isArray(d) && d.length === 4 && d.every((v) => typeof v === "number");
+    Array.isArray(d) && d.length === 5 && d.every((v) => typeof v === "number");
 
   /** L'instance commune à toutes les tranches de ce contexte, et ses vues. */
   interface IShared {
@@ -192,50 +209,68 @@ export function stripWorkletMain(
     return shared;
   };
 
-  class StripProcessor extends scope.AudioWorkletProcessor {
-    /** `null` : le module n'a pas pu s'instancier — la tranche rend du silence. */
+  class StripBankProcessor extends scope.AudioWorkletProcessor {
+    /** `null` : le module n'a pas pu s'instancier — la banque rend du silence. */
     io: IShared | null;
-    /** Le numéro de cette tranche dans l'instance commune. */
-    id: number;
+    /** Numéro de tranche du module, par emplacement. */
+    ids: number[];
+    /** Emplacements ouverts (les autres ne calculent rien). */
+    live: boolean[];
     constructor(options: { processorOptions?: unknown }) {
       super();
       this.io = null;
-      this.id = -1;
+      this.ids = [];
+      this.live = [];
       const o = options.processorOptions;
       try {
         if (!isOptions(o)) throw new Error("processorOptions.wasm manquant");
         const io = instantiate(o.wasm);
-        const id = io.dsp.create();
-        if (id < 0) throw new Error("plus de tranche libre dans le module");
         const c = o.constants;
-        io.dsp.configure(
-          id,
-          scope.sampleRate,
-          c.presenceHz,
-          c.presenceQ,
-          c.cutHz,
-          c.cutQDb,
-          c.lowShelfHz,
-          c.highShelfHz,
-          c.midQ,
-        );
-        // Valeurs au repos : celles d'où partent les premières rampes.
-        for (const [k, v] of defaults.entries()) io.dsp.preset(id, k, v);
+        const configure = (id: number) => {
+          io.dsp.configure(
+            id,
+            scope.sampleRate,
+            c.presenceHz,
+            c.presenceQ,
+            c.cutHz,
+            c.cutQDb,
+            c.lowShelfHz,
+            c.highShelfHz,
+            c.midQ,
+          );
+          // Valeurs au repos : celles d'où partent les premières rampes.
+          for (const [k, v] of defaults.entries()) io.dsp.preset(id, k, v);
+        };
+        for (let k = 0; k < slots; k++) {
+          const id = io.dsp.create();
+          if (id < 0) throw new Error("plus de tranche libre dans le module");
+          configure(id);
+          this.ids.push(id);
+          this.live.push(false);
+        }
         this.io = io;
-        this.id = id;
         this.port.addEventListener("message", (e: MessageEvent<unknown>) => {
           const d = e.data;
           if (isEvent(d)) {
-            const [param, target, tau, time] = d;
-            io.dsp.schedule(
-              id,
-              param,
-              target,
-              tau,
-              Math.round(time * scope.sampleRate),
-            );
+            const [slot, param, target, tau, time] = d;
+            // `at()` : un emplacement hors banque rend `undefined`.
+            const id = this.ids.at(slot);
+            if (id === undefined) return;
+            if (param === open) this.live[slot] = true;
+            else if (param === close) {
+              this.live[slot] = false;
+              io.dsp.reset(id);
+              configure(id);
+            } else
+              io.dsp.schedule(
+                id,
+                param,
+                target,
+                tau,
+                Math.round(time * scope.sampleRate),
+              );
           } else if (d === "stats") {
-            // Mesure à la demande (banc) : le fil audio ne poste rien de lui-même.
+            // Mesure à la demande (banc, tests) : le fil audio ne poste rien de lui-même.
             // oxlint-disable-next-line unicorn/require-post-message-target-origin
             this.port.postMessage({ retunes: io.dsp.retunes() });
           }
@@ -253,30 +288,41 @@ export function stripWorkletMain(
       const io = this.io;
       // Sans module, les sorties restent à zéro (le navigateur les remet à zéro).
       if (io === null) return true;
-      // Entrée débranchée : aucun canal. `at()` dit « peut-être absent ».
-      const channels = inputs.at(0) ?? [];
-      const left = channels.at(0);
-      if (left === undefined) io.input.fill(0);
-      else {
-        io.input.set(left, 0);
-        io.input.set(channels.at(1) ?? left, BLOCK);
-      }
-      io.dsp.process(this.id, scope.currentFrame);
+      const frame = scope.currentFrame;
       const out = io.output;
-      for (let o = 0; o < 3; o++) {
-        const pair = outputs.at(o);
-        if (pair === undefined) continue;
-        pair[0]?.set(out.subarray(2 * o * BLOCK, (2 * o + 1) * BLOCK));
-        pair[1]?.set(out.subarray((2 * o + 1) * BLOCK, (2 * o + 2) * BLOCK));
+      for (let k = 0; k < this.ids.length; k++) {
+        if (!(this.live.at(k) ?? false)) continue;
+        // Entrée débranchée : aucun canal. `at()` dit « peut-être absent ».
+        const channels = inputs.at(k) ?? [];
+        const left = channels.at(0);
+        if (left === undefined) io.input.fill(0);
+        else {
+          io.input.set(left, 0);
+          io.input.set(channels.at(1) ?? left, BLOCK);
+        }
+        io.dsp.process(this.ids[k] ?? -1, frame);
+        for (let o = 0; o < 3; o++) {
+          const pair = outputs.at(3 * k + o);
+          if (pair === undefined) continue;
+          pair[0]?.set(out.subarray(2 * o * BLOCK, (2 * o + 1) * BLOCK));
+          pair[1]?.set(out.subarray((2 * o + 1) * BLOCK, (2 * o + 2) * BLOCK));
+        }
       }
       return true;
     }
   }
-  scope.registerProcessor(name, StripProcessor);
+  scope.registerProcessor(name, StripBankProcessor);
 }
 
 /** Le texte du module à charger par `audioWorklet.addModule()`. */
 export function stripWorkletSource(): string {
   const defaults = JSON.stringify(STRIP_PARAMS.map((p) => STRIP_DEFAULTS[p]));
-  return `(${stripWorkletMain.toString()})(globalThis, ${JSON.stringify(STRIP_PROCESSOR)}, ${defaults});`;
+  const args = [
+    JSON.stringify(STRIP_PROCESSOR),
+    STRIP_SLOTS,
+    STRIP_OPEN,
+    STRIP_CLOSE,
+    defaults,
+  ].join(", ");
+  return `(${stripWorkletMain.toString()})(globalThis, ${args});`;
 }

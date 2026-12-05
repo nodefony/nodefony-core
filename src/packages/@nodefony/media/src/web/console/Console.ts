@@ -60,7 +60,7 @@ import type {
 } from "../engine/AudioGraph";
 import { rampTo } from "../engine/Ramp";
 import { FLAT_EQ, createChannelStrip } from "./ChannelStrip";
-import type { IChannelStrip, IEqSettings } from "./ChannelStrip";
+import type { IChannelStrip, IEqSettings, StripFactory } from "./ChannelStrip";
 import { monitorSource } from "./SoloLogic";
 import type { MonitorSource, SoloMode } from "./SoloLogic";
 
@@ -190,8 +190,24 @@ export interface IConsole {
   dispose(): void;
 }
 
-export function createConsole(graph: IAudioGraph): IConsole {
+/** Options de {@link createConsole}. */
+export interface IConsoleOptions {
+  /**
+   * Fabrique des tranches : {@link createChannelStrip} par défaut. Lue à
+   * chaque `addChannel` : une fonction qui en délègue à une autre peut
+   * changer de fabrique en route (une banque WebAssembly prête plus tard).
+   */
+  strips?: StripFactory;
+}
+
+export function createConsole(
+  graph: IAudioGraph,
+  options: IConsoleOptions = {},
+): IConsole {
   const ctx = graph.context;
+  const makeStrip = options.strips ?? createChannelStrip;
+  /** Les tranches posées, pour leur rendre ce qu'elles occupent au retrait. */
+  const strips = new Map<string, IChannelStrip>();
   const master = graph.createBus(MASTER_BUS, "Master");
   const soloBus = graph.createBus(SOLO_BUS, "Solo");
   // Câble à gain (pas `fixed`) : c'est lui que le solo mène à zéro, en fondu.
@@ -314,7 +330,8 @@ export function createConsole(graph: IAudioGraph): IConsole {
       const locked = kind === "broadcast";
       const strip = locked
         ? null
-        : createChannelStrip(ctx, kind, { faderMaxDb: FADER_MAX_DB });
+        : makeStrip(ctx, kind, { faderMaxDb: FADER_MAX_DB });
+      if (strip !== null) strips.set(id, strip);
       /**
        * Programme protégé : son niveau (fader), puis son mute — et rien
        * d'autre. Deux gains à 1 par défaut : l'identité.
@@ -518,6 +535,8 @@ export function createConsole(graph: IAudioGraph): IConsole {
       graph.isolate(`${id}:afl`);
       taps.delete(id);
       graph.detachSource(id);
+      strips.get(id)?.dispose?.();
+      strips.delete(id);
       applyMonitor();
     },
 

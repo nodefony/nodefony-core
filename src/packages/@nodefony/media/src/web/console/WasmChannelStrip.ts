@@ -1,9 +1,11 @@
 /**
- * POC — la tranche de console en UN nœud : un `AudioWorkletNode` dont le
- * calcul est un module WebAssembly compilé depuis Rust
- * (`app/frontend/wasm/strip/`). Même interface que {@link createChannelStrip}
- * (`IChannelStrip`), mêmes réglages, mêmes rampes : les deux s'échangent, et
- * les tests de rendu comparent leurs sorties échantillon par échantillon.
+ * POC — les tranches de console en WebAssembly (Rust,
+ * `app/frontend/wasm/strip/`), regroupées en BANQUE : un `AudioWorkletNode`
+ * porte {@link STRIP_SLOTS} tranches (un emplacement chacune), un nouveau
+ * nœud s'ouvre quand tous sont pris. Chaque tranche a la même interface que
+ * {@link createChannelStrip} (`IChannelStrip`), mêmes réglages, mêmes
+ * rampes : les deux s'échangent, et les tests de rendu comparent leurs
+ * sorties échantillon par échantillon.
  *
  * Différences assumées du POC :
  *  - tous les étages calculent toujours (égaliseur, balance, présence,
@@ -12,18 +14,22 @@
  *
  * Les réglages partent en événements par le port du nœud (pas
  * d'`AudioParam`, trop coûteux sur le Pi) : le module calcule les rampes.
- *
- * Les trois points d'écoute sont trois `GainNode` à 1 branchés sur les trois
- * sorties du processeur (PRÉ, POST, SORTIE) : la console s'y branche comme
- * sur ceux de la tranche native.
+ * L'entrée d'une tranche est un `GainNode` à 1 branché sur l'entrée de son
+ * emplacement ; ses trois points d'écoute (PRÉ, POST, SORTIE), trois
+ * `GainNode` à 1 branchés sur ses trois sorties : la console s'y branche
+ * comme sur ceux de la tranche native.
  */
 import { assertAllowed } from "../../model/policy";
 import { RAMP_TAU_S, clampDb, dbToGain } from "../../model/units";
+import type { SourceKind } from "../../model/types";
 import { CROSSFADE_TAU_S } from "../engine/Ramp";
 import { loadWorklet } from "../engine/worklets/loadWorklet";
 import {
+  STRIP_CLOSE,
+  STRIP_OPEN,
   STRIP_PARAMS,
   STRIP_PROCESSOR,
+  STRIP_SLOTS,
   stripWorkletSource,
 } from "../engine/worklets/strip.worklet";
 import type {
@@ -46,8 +52,8 @@ import type {
   IChannelStrip,
   IChannelStripOptions,
   IEqSettings,
+  StripFactory,
 } from "./ChannelStrip";
-import type { SourceKind } from "../../model/types";
 import {
   DIALOGUE,
   LOW_CUT,
@@ -68,13 +74,107 @@ export const STRIP_CONSTANTS: Readonly<IStripConstants> = Object.freeze({
   midQ: EQ_MID_Q,
 });
 
-/** Charge le processeur de tranche dans ce contexte, une fois. */
-export function loadStripWorklet(ctx: BaseAudioContext): Promise<void> {
-  return loadWorklet(ctx, STRIP_PROCESSOR, stripWorkletSource);
+/** Une banque de tranches WebAssembly, prête : la création est synchrone. */
+export interface IStripBank {
+  /** Le nœud du worklet de chaque groupe d'emplacements (mesure, tests). */
+  readonly nodes: readonly AudioWorkletNode[];
+  /** Une tranche sur un emplacement libre ; la native pour un `broadcast`. */
+  readonly create: StripFactory;
 }
 
 /**
- * @param wasm - le binaire `strip.wasm` (copié vers chaque processeur).
+ * Charge le processeur de banque dans ce contexte (une fois) et rend la
+ * banque. Ne crée aucun nœud : le premier s'ouvre à la première tranche.
+ * @param wasm - le binaire `strip.wasm` (copié vers chaque nœud).
+ * @throws si `AudioWorklet` manque ou si le module est refusé.
+ */
+export async function createStripBank(
+  ctx: BaseAudioContext,
+  wasm: ArrayBuffer,
+): Promise<IStripBank> {
+  await loadWorklet(ctx, STRIP_PROCESSOR, stripWorkletSource);
+  const nodes: AudioWorkletNode[] = [];
+  /** Emplacements libres, par nœud. */
+  const free = new Map<AudioWorkletNode, number[]>();
+
+  const open = (): AudioWorkletNode => {
+    const processorOptions: IStripProcessorOptions = {
+      wasm,
+      constants: STRIP_CONSTANTS,
+    };
+    const node = new AudioWorkletNode(ctx, STRIP_PROCESSOR, {
+      numberOfInputs: STRIP_SLOTS,
+      numberOfOutputs: 3 * STRIP_SLOTS,
+      outputChannelCount: Array.from({ length: 3 * STRIP_SLOTS }, () => 2),
+      // Comme l'entrée native : stéréo explicite, un mono copié à gauche et à droite.
+      channelCount: 2,
+      channelCountMode: "explicit",
+      channelInterpretation: "speakers",
+      processorOptions,
+    });
+    nodes.push(node);
+    free.set(
+      node,
+      Array.from({ length: STRIP_SLOTS }, (_, k) => STRIP_SLOTS - 1 - k),
+    );
+    return node;
+  };
+  const take = (): { node: AudioWorkletNode; slot: number } => {
+    for (const [node, slots] of free) {
+      const slot = slots.pop();
+      if (slot !== undefined) return { node, slot };
+    }
+    const node = open();
+    const slot = free.get(node)?.pop() ?? 0;
+    return { node, slot };
+  };
+
+  const create: StripFactory = (ctx2, kind, options = {}) => {
+    // Un programme protégé n'a aucun traitement : rien à porter.
+    if (kind === "broadcast") return createChannelStrip(ctx2, kind, options);
+    assertAllowed(kind, "gain");
+    const { node, slot } = take();
+    const post = (param: number, target: number, tau: number) => {
+      const event: StripEvent = [slot, param, target, tau, ctx.currentTime];
+      // Le port d'un nœud n'a pas d'origine cible (ce n'est pas `window.postMessage`).
+      // oxlint-disable-next-line unicorn/require-post-message-target-origin
+      node.port.postMessage(event);
+    };
+    post(STRIP_OPEN, 0, 0);
+    const input = ctx.createGain();
+    input.connect(node, 0, slot);
+    const tap = (output: number) => {
+      const g = ctx.createGain();
+      node.connect(g, 3 * slot + output);
+      return g;
+    };
+    const taps = [tap(0), tap(1), tap(2)] as const;
+    let disposed = false;
+    return stripControls(ctx, kind, options, {
+      input,
+      taps,
+      ramp: (name, target, tau = RAMP_TAU_S) => {
+        post(STRIP_PARAMS.indexOf(name), target, tau);
+      },
+      dispose: () => {
+        if (disposed) return;
+        disposed = true;
+        input.disconnect();
+        for (const [o, g] of taps.entries()) node.disconnect(g, 3 * slot + o);
+        post(STRIP_CLOSE, 0, 0);
+        free.get(node)?.push(slot);
+      },
+    });
+  };
+  return { nodes, create };
+}
+
+/** Une banque par contexte, pour {@link createWasmChannelStrip}. */
+const banks = new WeakMap<BaseAudioContext, Promise<IStripBank>>();
+
+/**
+ * Une tranche WebAssembly, sur la banque de ce contexte (créée au premier
+ * appel) : plusieurs tranches partagent ses nœuds.
  * @throws si `AudioWorklet` manque ou si le module est refusé.
  */
 export async function createWasmChannelStrip(
@@ -83,50 +183,35 @@ export async function createWasmChannelStrip(
   wasm: ArrayBuffer,
   options: IChannelStripOptions = {},
 ): Promise<IChannelStrip> {
-  // Un programme protégé n'a aucun traitement : rien à porter.
-  if (kind === "broadcast") return createChannelStrip(ctx, kind, options);
-  assertAllowed(kind, "gain");
-  await loadStripWorklet(ctx);
+  let bank = banks.get(ctx);
+  if (bank === undefined) {
+    bank = createStripBank(ctx, wasm);
+    banks.set(ctx, bank);
+  }
+  return (await bank).create(ctx, kind, options);
+}
 
-  const processorOptions: IStripProcessorOptions = {
-    wasm,
-    constants: STRIP_CONSTANTS,
-  };
-  const node = new AudioWorkletNode(ctx, STRIP_PROCESSOR, {
-    numberOfInputs: 1,
-    numberOfOutputs: 3,
-    outputChannelCount: [2, 2, 2],
-    // Comme l'entrée native : stéréo explicite, un mono copié à gauche et à droite.
-    channelCount: 2,
-    channelCountMode: "explicit",
-    channelInterpretation: "speakers",
-    processorOptions,
-  });
-  const tap = (output: number) => {
-    const g = ctx.createGain();
-    node.connect(g, output);
-    return g;
-  };
-  const pre = tap(0);
-  const post = tap(1);
-  const out = tap(2);
+/** Ce que les réglages d'une tranche pilotent. */
+interface IStripIo {
+  input: AudioNode;
+  taps: readonly [AudioNode, AudioNode, AudioNode];
   /**
    * `rampTo()` de la tranche native, en événement pour le module : tenir la
    * valeur à l'instant présent, puis approcher `target` avec la constante de
-   * temps `tau` (0 : valeur posée). Le module calcule la rampe.
+   * temps `tau` (0 : valeur posée).
    */
-  const ramp = (name: StripParam, target: number, tau: number = RAMP_TAU_S) => {
-    const event: StripEvent = [
-      STRIP_PARAMS.indexOf(name),
-      target,
-      tau,
-      ctx.currentTime,
-    ];
-    // Le port d'un nœud n'a pas d'origine cible (ce n'est pas `window.postMessage`).
-    // oxlint-disable-next-line unicorn/require-post-message-target-origin
-    node.port.postMessage(event);
-  };
+  ramp: (name: StripParam, target: number, tau?: number) => void;
+  dispose: () => void;
+}
 
+/** Les réglages de la tranche native, traduits en rampes du module. */
+function stripControls(
+  ctx: BaseAudioContext,
+  kind: SourceKind,
+  options: IChannelStripOptions,
+  io: IStripIo,
+): IChannelStrip {
+  const { ramp } = io;
   const settings: IStripSettings = { ...NEUTRAL_SETTINGS };
   let eqSettings: IEqSettings = { ...FLAT_EQ };
   let eqTouched = false;
@@ -140,17 +225,19 @@ export async function createWasmChannelStrip(
       : (db: number) =>
           clampDb(db, options.faderMinDb ?? -Infinity, options.faderMaxDb ?? 0);
 
-  const setFader = () =>
+  const setFader = () => {
     ramp(
       "fader",
       dbToGain(settings.gainDb + (settings.dialogue ? DIALOGUE.trimDb : 0)),
     );
-  const setSides = () =>
+  };
+  const setSides = () => {
     ramp(
       "sideGain",
       settings.mono ? 0 : settings.dialogue ? dbToGain(DIALOGUE.sideDb) : 1,
       CROSSFADE_TAU_S,
     );
+  };
   const applyEq = () => {
     const on = eqSettings.on;
     if (!eqTouched) {
@@ -166,10 +253,10 @@ export async function createWasmChannelStrip(
 
   const strip: IChannelStrip = {
     kind,
-    input: node,
-    preFader: pre,
-    postFader: post,
-    output: out,
+    input: io.input,
+    preFader: io.taps[0],
+    postFader: io.taps[1],
+    output: io.taps[2],
     settings,
     get trimDb() {
       return trimDb;
@@ -256,6 +343,7 @@ export async function createWasmChannelStrip(
     reduction() {
       return 0;
     },
+    dispose: io.dispose,
   };
   return strip;
 }
