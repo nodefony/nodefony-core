@@ -303,11 +303,11 @@ D4 et D5 sont à faire, mais ne suffisent pas.
 La spec ne change pas : rien n'est retiré, aucune scène n'est allégée. C'est la
 **machine visée** qui dépend de la scène.
 
-| Scène                                                               | Doit tenir sur                   | État                                                         |
-| ------------------------------------------------------------------- | -------------------------------- | ------------------------------------------------------------ |
-| TV du kiosque (une ou deux sources, dialogue, nuit, LUFS, vumètres) | **Pi 3 B+**                      | Probable (la scène synthé tient à 1,000), scène TV à mesurer |
-| Console multipiste (11 pistes, démonstration)                       | Ordinateur ou tablette récents   | Tient sur le Mac                                             |
-| Conférence, plateau, podcast (N invités WebRTC, mix-minus)          | La machine de chaque participant | Conçu (`0034-media-contrat.md`)                                   |
+| Scène                                                               | Doit tenir sur                   | État                                                                                         |
+| ------------------------------------------------------------------- | -------------------------------- | -------------------------------------------------------------------------------------------- |
+| TV du kiosque (une ou deux sources, dialogue, nuit, LUFS, vumètres) | **Pi 3 B+**                      | Mesuré : fil audio à 16 %, rapport 1,000 ; 0 puis 9 coupures (0,4 s) en 2 × 30 s, à élucider |
+| Console multipiste (11 pistes, démonstration)                       | Ordinateur ou tablette récents   | Tient sur le Mac                                                                             |
+| Conférence, plateau, podcast (N invités WebRTC, mix-minus)          | La machine de chaque participant | Conçu (`0034-media-contrat.md`)                                                                   |
 
 Pourquoi :
 
@@ -326,6 +326,25 @@ Pourquoi :
   Le seul cas « petit boîtier », c'est l'écoute TV augmentée (renfort des
   dialogues, mode nuit), qui ne demande qu'une ou deux tranches. Ce relevé est
   fait de mémoire, à sourcer avant la migration de cet ADR.
+
+Mesure de la scène TV (2026-12-05, `npm run bench:pi -- --scene tv`) [mesuré] :
+
+- Conditions : première chaîne box, et le cas le plus lourd. Le dialogue, le
+  mode nuit, la coupure des graves, la normalisation et +3 dB sont tous actifs,
+  enregistrés d'avance dans le stockage du lecteur. Panneau son fermé, comme
+  sur le kiosque.
+- Au neutre, le lecteur ne passe pas du tout par Web Audio.
+- Résultats :
+  - fil audio à 16 % d'un cœur : la marge de calcul est large ;
+  - fils vidéo : Media 45-48 %, compositeur 44 % ;
+  - rapport temps audio / temps réel 1,000 ;
+  - 0 coupure au premier passage, 9 au second (0,4 s).
+- Ces coupures ne viennent pas de la charge du fil audio. Hypothèses, non
+  vérifiées :
+  - l'ordonnancement, puisque le fil est en `TS` face aux fils vidéo (la
+    priorité temps réel est à tester ici : elle ne changeait pas le DÉBIT
+    (M6), mais elle peut changer la LATENCE) ;
+  - un à-coup du flux.
 
 Conséquences :
 
