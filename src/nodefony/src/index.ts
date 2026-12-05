@@ -1071,9 +1071,15 @@ export {
   listUnsubscribeStores,
 } from "./delivery/unsubscribeStoreRegistry";
 export type { UnsubscribeStoreFactory } from "./delivery/unsubscribeStoreRegistry";
+export {
+  UNSUBSCRIBE_ALL_TOPICS,
+  UNSUBSCRIBE_FIELD_LENGTHS,
+  UNSUBSCRIBE_SOURCES,
+} from "./delivery/IUnsubscribeStore";
 export type {
   IUnsubscribeRecord,
   IUnsubscribeStore,
+  UnsubscribeSource,
 } from "./delivery/IUnsubscribeStore";
 
 export type {

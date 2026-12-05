@@ -1,5 +1,10 @@
 import { Buffer } from "node:buffer";
-import { decryptSecret, deriveKey, encryptSecret } from "nodefony";
+import {
+  decryptSecret,
+  deriveKey,
+  encryptSecret,
+  UNSUBSCRIBE_FIELD_LENGTHS,
+} from "nodefony";
 import { NotificationError } from "../errors/NotificationError";
 import { createLinkBuilder } from "../templates/TemplateComposer";
 
@@ -8,10 +13,21 @@ export const DEFAULT_UNSUBSCRIBE_TOPIC = "default";
 
 /**
  * Sujet : ce qu'un destinataire refuse (« lettre », « promotions »). Court, sans
- * espace ni caractère de contrôle — il entre dans le jeton et, plus tard, dans
- * la clé du registre des refus.
+ * espace ni caractère de contrôle — il entre dans le jeton et dans la clé du
+ * registre des refus. `*` est hors alphabet : réservé à « tous les sujets »
+ * (`UNSUBSCRIBE_ALL_TOPICS`, #989 D13).
  */
-const TOPIC = /^[A-Za-z0-9._:-]{1,64}$/;
+const TOPIC = new RegExp(
+  `^[A-Za-z0-9._:-]{1,${UNSUBSCRIBE_FIELD_LENGTHS.topic}}$`,
+);
+
+/**
+ * Nom de canal : même alphabet que le sujet, borné par la colonne du registre
+ * des refus où il entre comme clé (#989 D10).
+ */
+export const CHANNEL_NAME = new RegExp(
+  `^[A-Za-z0-9._:-]{1,${UNSUBSCRIBE_FIELD_LENGTHS.channel}}$`,
+);
 
 /**
  * Domaine HKDF du jeton : une clé maître partagée avec une autre brique en
@@ -24,18 +40,29 @@ const TOKEN_DERIVATION = {
 } as const;
 
 /**
- * Longueur au-delà de laquelle un jeton n'est même pas décodé : base64url du
- * format `gcm1` (12 + 16 octets d'en-tête) pour un sujet de 64 et une adresse
- * de 320 octets (RFC 5321 §4.5.3.1) tient sous 600 caractères.
+ * Longueur au-delà de laquelle un jeton n'est même pas décodé. Clair au pire :
+ * sujet 64 + canal 32 + message 64 octets, destinataire de 254 caractères tous
+ * sur 4 octets (1 016), 3 séparateurs = 1 179 octets ; `gcm1` y ajoute 12 + 16
+ * octets, base64url les porte à 1 610 caractères, plus le préfixe `gcm1.`.
  */
-const MAX_TOKEN_LENGTH = 640;
+const MAX_TOKEN_LENGTH = 1_640;
 
-/** Ce que porte un jeton de désinscription, une fois ouvert. */
+/**
+ * Ce que porte un jeton de désinscription, une fois ouvert : la clé du refus à
+ * ranger (#989 D10) et le message dont le lien vient (D12).
+ */
 export interface IUnsubscribeClaim {
+  /** Canal du message. */
+  readonly channel: string;
   /** Destinataire, sous la forme normalisée qui sert de clé. */
   readonly recipient: string;
   /** Sujet refusé. */
   readonly topic: string;
+  /**
+   * Message dont le lien vient, ou `null` : le lien visible du corps est
+   * fabriqué avant que le message ait un identifiant.
+   */
+  readonly messageId: string | null;
 }
 
 /** Réglages d'un {@link UnsubscribeLinks}. */
@@ -131,22 +158,44 @@ export class UnsubscribeLinks {
   }
 
   /**
-   * Lien de désinscription d'un destinataire pour un sujet.
+   * Lien de désinscription d'un destinataire pour un sujet, sur un canal.
    *
+   * @param channel - nom du canal, conforme à {@link CHANNEL_NAME}.
    * @param recipient - destinataire déjà normalisé par le canal.
    * @param topic - sujet vérifié.
-   * @throws NotificationError `NOTIFICATION_UNSUBSCRIBE_UNAVAILABLE`, avec la cause.
+   * @param messageId - message qui porte le lien, ou `null` s'il n'en a pas
+   *   encore (lien du corps, fabriqué avant le dépôt).
+   * @throws NotificationError `NOTIFICATION_UNSUBSCRIBE_UNAVAILABLE`, avec la
+   *   cause ; `NOTIFICATION_PROMOTIONAL_RECIPIENT` pour un destinataire plus
+   *   long que sa colonne du registre — son refus ne pourrait pas être rangé.
    */
-  url(recipient: string, topic: string): string {
+  url(
+    channel: string,
+    recipient: string,
+    topic: string,
+    messageId: string | null,
+  ): string {
     if (this.#key === null || this.prefix === null) {
       throw new NotificationError(
         `message promotionnel refusé : aucun lien de désinscription possible — ${this.unavailable ?? "indisponible"}`,
         "NOTIFICATION_UNSUBSCRIBE_UNAVAILABLE",
       );
     }
-    // Le sujet ne porte pas de saut de ligne (TOPIC) : il sépare sans ambiguïté.
+    if (recipient.length > UNSUBSCRIBE_FIELD_LENGTHS.recipient) {
+      throw new NotificationError(
+        `message promotionnel refusé : destinataire de plus de ${UNSUBSCRIBE_FIELD_LENGTHS.recipient} caractères (RFC 5321 §4.5.3.1.3)`,
+        "NOTIFICATION_PROMOTIONAL_RECIPIENT",
+        { channel },
+      );
+    }
+    // Sujet, canal et identifiant ne portent pas de saut de ligne (alphabets,
+    // UUID) : ils séparent sans ambiguïté ; le destinataire, en dernier, garde
+    // tout le reste.
     const token = encryptSecret(
-      Buffer.from(`${topic}\n${recipient}`, "utf8"),
+      Buffer.from(
+        `${topic}\n${channel}\n${messageId ?? ""}\n${recipient}`,
+        "utf8",
+      ),
       this.#key,
     );
     return this.prefix + token;
@@ -155,9 +204,9 @@ export class UnsubscribeLinks {
   /**
    * Ouvre un jeton reçu au clic.
    *
-   * @returns destinataire et sujet, ou `null` pour un jeton illisible, altéré,
-   *   scellé par une autre clé, ou quand aucune clé n'est configurée — jamais
-   *   d'exception : le jeton vient d'un inconnu.
+   * @returns la clé du refus et le message d'origine, ou `null` pour un jeton
+   *   illisible, altéré, scellé par une autre clé, ou quand aucune clé n'est
+   *   configurée — jamais d'exception : le jeton vient d'un inconnu.
    */
   open(token: string): IUnsubscribeClaim | null {
     if (this.#key === null || token.length > MAX_TOKEN_LENGTH) return null;
@@ -167,11 +216,30 @@ export class UnsubscribeLinks {
     } catch {
       return null;
     }
-    const cut = plain.indexOf("\n");
-    if (cut === -1) return null;
-    const topic = plain.slice(0, cut);
-    const recipient = plain.slice(cut + 1);
-    if (!TOPIC.test(topic) || recipient.length === 0) return null;
-    return { recipient, topic };
+    const afterTopic = plain.indexOf("\n");
+    const afterChannel = plain.indexOf("\n", afterTopic + 1);
+    const afterMessage = plain.indexOf("\n", afterChannel + 1);
+    if (afterTopic === -1 || afterChannel === -1 || afterMessage === -1) {
+      return null;
+    }
+    const topic = plain.slice(0, afterTopic);
+    const channel = plain.slice(afterTopic + 1, afterChannel);
+    const messageId = plain.slice(afterChannel + 1, afterMessage);
+    const recipient = plain.slice(afterMessage + 1);
+    if (
+      !TOPIC.test(topic) ||
+      !CHANNEL_NAME.test(channel) ||
+      messageId.length > UNSUBSCRIBE_FIELD_LENGTHS.messageId ||
+      recipient.length === 0 ||
+      recipient.length > UNSUBSCRIBE_FIELD_LENGTHS.recipient
+    ) {
+      return null;
+    }
+    return {
+      channel,
+      recipient,
+      topic,
+      messageId: messageId === "" ? null : messageId,
+    };
   }
 }

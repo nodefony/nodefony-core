@@ -26,7 +26,9 @@ export interface INotificationService {
    * Inscrit un canal. À faire avant `onReady` : la reprise des messages rangés
    * ne relit que les canaux inscrits.
    *
-   * @throws NotificationError `NOTIFICATION_CHANNEL_TAKEN` si le nom est pris.
+   * @throws NotificationError `NOTIFICATION_CHANNEL_TAKEN` si le nom est pris,
+   *   `NOTIFICATION_INVALID_CHANNEL` s'il sort de 1 à 32 caractères parmi
+   *   lettres, chiffres, « . _ : - » (il entre dans la clé des désinscriptions).
    */
   registerChannel<K extends NotificationChannelName>(
     channel: INotificationChannel<INotificationChannelRegistry[K], unknown> & {

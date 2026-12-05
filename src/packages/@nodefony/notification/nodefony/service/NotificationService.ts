@@ -32,7 +32,11 @@ import type { INotificationConfig } from "../config/config";
 import { defineNotificationConfig } from "../config/defineModuleConfig";
 import { Notifier, type INotifierStatus } from "../src/Notifier";
 import { NotificationError } from "../src/errors/NotificationError";
-import { openMailChannel, type MailChannel } from "../src/channels/MailChannel";
+import {
+  MAIL_CHANNEL,
+  openMailChannel,
+  type MailChannel,
+} from "../src/channels/MailChannel";
 import {
   DISK_ATTACHMENT_SOURCE,
   DiskAttachmentSource,
@@ -120,8 +124,8 @@ class NotificationService extends Service implements INotificationService {
       schedule,
       newMessageId: () => randomUUID(),
       log: (message, severity) => this.log(message, severity),
-      unsubscribeLink: (recipient, topic) => ({
-        url: unsubscribe.url(recipient, topic),
+      unsubscribeLink: (channel, recipient, topic, messageId) => ({
+        url: unsubscribe.url(channel, recipient, topic, messageId),
         prefix: unsubscribe.prefix ?? "",
         topic,
       }),
@@ -279,7 +283,8 @@ class NotificationService extends Service implements INotificationService {
         { field: "address" },
       );
     }
-    return this.#unsubscribe.url(recipient, topic);
+    // Avant tout dépôt, aucun identifiant de message : le lien n'en porte pas.
+    return this.#unsubscribe.url(MAIL_CHANNEL, recipient, topic, null);
   }
 
   /** {@inheritDoc INotificationService.compose} */

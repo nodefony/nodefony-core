@@ -9,6 +9,8 @@ import {
   MemoryUnsubscribeStore,
   registerDeliveryOutbox,
   registerUnsubscribeStore,
+  UNSUBSCRIBE_ALL_TOPICS,
+  type IUnsubscribeRecord,
   type IUnsubscribeStore,
   type Module,
 } from "nodefony";
@@ -47,6 +49,21 @@ function links(
 }
 
 const PROMO: ISendOptions = { purpose: "promotional", topic: "newsletter" };
+
+/** Un refus rangé pour Ada, par courriel, au sujet de la lettre. */
+function refusal(
+  overrides: Partial<IUnsubscribeRecord> = {},
+): IUnsubscribeRecord {
+  return {
+    channel: "mail",
+    recipient: "ada@example.org",
+    topic: "newsletter",
+    source: "one-click",
+    messageId: null,
+    createdAt: 0,
+    ...overrides,
+  };
+}
 
 const NEWS = {
   to: "Ada Lovelace <Ada@Example.org>",
@@ -94,8 +111,13 @@ function mailWorld(
     ...(withLinks === null
       ? {}
       : {
-          unsubscribeLink: (recipient: string, topic: string) => ({
-            url: withLinks.url(recipient, topic),
+          unsubscribeLink: (
+            channel: string,
+            recipient: string,
+            topic: string,
+            messageId: string | null,
+          ) => ({
+            url: withLinks.url(channel, recipient, topic, messageId),
             prefix: withLinks.prefix ?? "",
             topic,
           }),
@@ -108,22 +130,62 @@ function mailWorld(
 }
 
 describe("Jeton de désinscription — chiffré, authentifié, sans base (#989 D4)", () => {
-  it("ouvre ce qu'il a scellé : destinataire et sujet", () => {
+  it("ouvre ce qu'il a scellé : canal, destinataire, sujet et message (D10, D12)", () => {
     const l = links();
-    const url = l.url("ada@example.org", "newsletter");
+    const url = l.url("mail", "ada@example.org", "newsletter", "id-42");
     expect(url.startsWith(`${PUBLIC}/notification/unsubscribe/gcm1.`)).toBe(
       true,
     );
     const token = url.slice(l.prefix?.length ?? 0);
     expect(l.open(token)).toEqual({
+      channel: "mail",
       recipient: "ada@example.org",
       topic: "newsletter",
+      messageId: "id-42",
     });
   });
 
+  it("sans message : messageId revient à null", () => {
+    const l = links();
+    const url = l.url("mail", "ada@example.org", "newsletter", null);
+    expect(l.open(url.slice(l.prefix?.length))?.messageId).toBeNull();
+  });
+
+  it("porte chaque champ à sa borne, adresse non ASCII comprise, et reste sous la longueur décodée", () => {
+    const l = links();
+    const longest = `${"é".repeat(64)}@${"d".repeat(185)}.org`;
+    expect(longest.length).toBe(254);
+    const url = l.url("c".repeat(32), longest, "t".repeat(64), "m".repeat(64));
+    expect(l.open(url.slice(l.prefix?.length))).toEqual({
+      channel: "c".repeat(32),
+      recipient: longest,
+      topic: "t".repeat(64),
+      messageId: "m".repeat(64),
+    });
+  });
+
+  it("scellé par nous mais hors bornes (canal, message, destinataire) : open rend null", () => {
+    const l = links();
+    for (const url of [
+      l.url("nom de canal", "ada@example.org", "newsletter", null),
+      l.url("c".repeat(33), "ada@example.org", "newsletter", null),
+      l.url("mail", "ada@example.org", "newsletter", "m".repeat(65)),
+    ]) {
+      expect(l.open(url.slice(l.prefix?.length))).toBeNull();
+    }
+  });
+
+  it("destinataire plus long que sa colonne (254) : url lève un refus nommé", () => {
+    expect(() =>
+      links().url("mail", `${"a".repeat(250)}@x.org`, "newsletter", null),
+    ).toThrow(
+      expect.objectContaining({ code: "NOTIFICATION_PROMOTIONAL_RECIPIENT" }),
+    );
+  });
+
   it("opaque : ni l'adresse ni le sujet dans le lien, même en base64", () => {
-    const url = links().url("ada@example.org", "newsletter");
-    for (const clear of ["ada@example.org", "newsletter"]) {
+    const url = links().url("mail", "ada@example.org", "newsletter", "id-1");
+    for (const clear of ["ada@example.org", "newsletter", "id-1"]) {
       expect(url).not.toContain(clear);
       expect(url).not.toContain(Buffer.from(clear).toString("base64url"));
     }
@@ -131,7 +193,9 @@ describe("Jeton de désinscription — chiffré, authentifié, sans base (#989 D
 
   it("infalsifiable : un octet changé, une autre clé, un jeton fabriqué → null", () => {
     const l = links();
-    const token = l.url("ada@example.org", "default").slice(l.prefix?.length);
+    const token = l
+      .url("mail", "ada@example.org", "default", null)
+      .slice(l.prefix?.length);
     const i = token.length - 4;
     const tampered =
       token.slice(0, i) + (token[i] === "A" ? "B" : "A") + token.slice(i + 1);
@@ -165,7 +229,7 @@ describe("Jeton de désinscription — chiffré, authentifié, sans base (#989 D
       const l = links(options);
       expect(l.unavailable).toContain(cause);
       expect(l.prefix).toBeNull();
-      expect(() => l.url("ada@example.org", "default")).toThrow(
+      expect(() => l.url("mail", "ada@example.org", "default", null)).toThrow(
         expect.objectContaining({
           code: "NOTIFICATION_UNSUBSCRIBE_UNAVAILABLE",
           message: expect.stringContaining(cause),
@@ -209,7 +273,7 @@ describe("Nature d'un envoi — transactionnel par défaut, promotionnel déclar
     expect(sent[0]?.headers).toBeUndefined();
   });
 
-  it("promotionnel : List-Unsubscribe et List-Unsubscribe-Post, jeton du destinataire normalisé et du sujet", async () => {
+  it("promotionnel : List-Unsubscribe et List-Unsubscribe-Post, jeton du canal, du destinataire normalisé, du sujet et du message", async () => {
     const l = links();
     const { notifier, sent } = mailWorld(l);
     await notifier.send("mail", NEWS, PROMO);
@@ -222,9 +286,23 @@ describe("Nature d'un envoi — transactionnel par défaut, promotionnel déclar
     expect(match).not.toBeNull();
     const token = (match?.[1] ?? "").slice(l.prefix?.length);
     expect(l.open(token)).toEqual({
+      channel: "mail",
       recipient: "ada@example.org",
       topic: "newsletter",
+      messageId: "id-1",
     });
+  });
+
+  it("le message de l'en-tête est celui que send rend", async () => {
+    const l = links();
+    const { notifier, sent } = mailWorld(l);
+    await notifier.send("mail", NEWS);
+    const id = await notifier.send("mail", NEWS, PROMO);
+    await vi.waitFor(() => expect(sent).toHaveLength(2));
+    const url = /<([^>]+)>/.exec(sent[1]?.headers?.["List-Unsubscribe"] ?? "");
+    expect(l.open((url?.[1] ?? "").slice(l.prefix?.length))?.messageId).toBe(
+      id,
+    );
   });
 
   it("promotionnel sans topic : sujet « default »", async () => {
@@ -305,6 +383,32 @@ describe("Promotionnel — un destinataire, une désinscription possible (#989 D
     });
   });
 
+  it.each([
+    ["un blanc", "mon canal"],
+    ["un saut de ligne", "mail\nsms"],
+    ["vide", ""],
+    ["33 caractères", "c".repeat(33)],
+  ])(
+    "nom de canal avec %s : NOTIFICATION_INVALID_CHANNEL à l'inscription (il entre dans la clé du registre)",
+    (_cas, name) => {
+      const { notifier } = mailWorld();
+      expect(() =>
+        notifier.registerChannel(new MemoryChannel<{ body: string }>(name)),
+      ).toThrow(
+        expect.objectContaining({ code: "NOTIFICATION_INVALID_CHANNEL" }),
+      );
+    },
+  );
+
+  it("destinataire de plus de 254 caractères : NOTIFICATION_PROMOTIONAL_RECIPIENT, rien de déposé", async () => {
+    const { notifier, sent } = mailWorld();
+    await expect(
+      notifier.send("mail", { ...NEWS, to: `${"a".repeat(250)}@x.org` }, PROMO),
+    ).rejects.toMatchObject({ code: "NOTIFICATION_PROMOTIONAL_RECIPIENT" });
+    expect(notifier.status().pending + notifier.status().inFlight).toBe(0);
+    expect(sent).toHaveLength(0);
+  });
+
   it("canal sans destinataire identifiable : NOTIFICATION_PROMOTIONAL_UNSUPPORTED", async () => {
     const { notifier } = mailWorld();
     notifier.registerChannel(new MemoryChannel<{ body: string }>("sms"));
@@ -357,7 +461,7 @@ describe("Promotionnel — lien visible dans le corps (#989 D9)", () => {
   it("présent dans le corps : aucun WARNING", async () => {
     const l = links();
     const { notifier, sent, logs } = mailWorld(l);
-    const link = l.url("ada@example.org", "newsletter");
+    const link = l.url("mail", "ada@example.org", "newsletter", null);
     await notifier.send(
       "mail",
       { ...NEWS, html: `<p><a href="${link}">Se désinscrire</a></p>` },
@@ -460,10 +564,16 @@ describe("NotificationService.sendTemplate promotionnel — unsubscribeUrl offer
     const inBody = /Unsubscribe: (\S+)/.exec(sent[0]?.text ?? "")?.[1] ?? "";
     const inHeader =
       /<([^>]+)>/.exec(sent[0]?.headers?.["List-Unsubscribe"] ?? "")?.[1] ?? "";
-    for (const url of [inBody, inHeader]) {
+    // Le corps est rendu avant le dépôt : son lien ne porte pas de message.
+    for (const [url, messageId] of [
+      [inBody, null],
+      [inHeader, expect.any(String)],
+    ] as const) {
       expect(l.open(url.slice(l.prefix?.length))).toEqual({
+        channel: "mail",
         recipient: "ada@example.org",
         topic: "newsletter",
+        messageId,
       });
     }
   });
@@ -501,8 +611,10 @@ describe("NotificationService — configuration et lien public", () => {
     const url = svc.unsubscribeUrl("Ada <ADA@example.org>");
     const l = links();
     expect(l.open(url.slice(l.prefix?.length))).toEqual({
+      channel: "mail",
       recipient: "ada@example.org",
       topic: "default",
+      messageId: null,
     });
     expect(() => svc.unsubscribeUrl("a@x.org, b@y.org")).toThrow(
       expect.objectContaining({ code: "NOTIFICATION_PROMOTIONAL_RECIPIENT" }),
@@ -547,11 +659,7 @@ describe("Registre des désinscriptions — un désinscrit ne reçoit plus de pu
 
   it("désinscrit du sujet : promotionnel refusé et nommé, rien de déposé ; un autre sujet part", async () => {
     const { notifier, sent, unsubscribes } = mailWorld();
-    await unsubscribes?.add({
-      recipient: ADA,
-      topic: "newsletter",
-      createdAt: 0,
-    });
+    await unsubscribes?.add(refusal());
     await expect(notifier.send("mail", NEWS, PROMO)).rejects.toMatchObject({
       code: "NOTIFICATION_RECIPIENT_UNSUBSCRIBED",
       context: { channel: "mail", topic: "newsletter" },
@@ -564,14 +672,34 @@ describe("Registre des désinscriptions — un désinscrit ne reçoit plus de pu
     await vi.waitFor(() => expect(sent).toHaveLength(1));
   });
 
+  it("désinscrit de TOUT (« * ») : chaque sujet promotionnel du canal est refusé, le service part", async () => {
+    const { notifier, sent, unsubscribes } = mailWorld();
+    await unsubscribes?.add(
+      refusal({ topic: UNSUBSCRIBE_ALL_TOPICS, source: "page" }),
+    );
+    for (const topic of ["newsletter", "promo", "default"]) {
+      await expect(
+        notifier.send("mail", NEWS, { purpose: "promotional", topic }),
+      ).rejects.toMatchObject({
+        code: "NOTIFICATION_RECIPIENT_UNSUBSCRIBED",
+        context: { channel: "mail", topic },
+      });
+    }
+    await notifier.send("mail", NEWS);
+    await vi.waitFor(() => expect(sent).toHaveLength(1));
+  });
+
+  it("un refus sur un AUTRE canal ne bloque pas le courriel (D10)", async () => {
+    const { notifier, sent, unsubscribes } = mailWorld();
+    await unsubscribes?.add(refusal({ channel: "sms" }));
+    await notifier.send("mail", NEWS, PROMO);
+    await vi.waitFor(() => expect(sent).toHaveLength(1));
+  });
+
   it("désinscrit : un message de SERVICE part toujours", async () => {
     const { notifier, sent, unsubscribes } = mailWorld();
-    await unsubscribes?.add({
-      recipient: ADA,
-      topic: "newsletter",
-      createdAt: 0,
-    });
-    await unsubscribes?.add({ recipient: ADA, topic: "default", createdAt: 0 });
+    await unsubscribes?.add(refusal());
+    await unsubscribes?.add(refusal({ topic: "default" }));
     await notifier.send("mail", NEWS);
     await vi.waitFor(() => expect(sent).toHaveLength(1));
     expect(sent[0]?.headers?.["List-Unsubscribe"]).toBeUndefined();
@@ -579,11 +707,7 @@ describe("Registre des désinscriptions — un désinscrit ne reçoit plus de pu
 
   it("la clé du registre est l'adresse NORMALISÉE par le canal (Ada <Ada@Example.org> → ada@example.org)", async () => {
     const { notifier, unsubscribes } = mailWorld();
-    await unsubscribes?.add({
-      recipient: ADA,
-      topic: "newsletter",
-      createdAt: 0,
-    });
+    await unsubscribes?.add(refusal());
     await expect(
       notifier.send("mail", { ...NEWS, to: "ADA@EXAMPLE.ORG" }, PROMO),
     ).rejects.toMatchObject({ code: "NOTIFICATION_RECIPIENT_UNSUBSCRIBED" });
@@ -591,11 +715,7 @@ describe("Registre des désinscriptions — un désinscrit ne reçoit plus de pu
 
   it("le refus ne nomme pas le destinataire : une adresse ne part pas au journal", async () => {
     const { notifier, unsubscribes } = mailWorld();
-    await unsubscribes?.add({
-      recipient: ADA,
-      topic: "newsletter",
-      createdAt: 0,
-    });
+    await unsubscribes?.add(refusal());
     const error: unknown = await notifier
       .send("mail", NEWS, PROMO)
       .catch((e: unknown) => e);
@@ -605,11 +725,7 @@ describe("Registre des désinscriptions — un désinscrit ne reçoit plus de pu
 
   it("notification routée : un destinataire désinscrit refuse TOUT, avant le premier dépôt", async () => {
     const { notifier, sent, unsubscribes } = mailWorld();
-    await unsubscribes?.add({
-      recipient: ADA,
-      topic: "newsletter",
-      createdAt: 0,
-    });
+    await unsubscribes?.add(refusal());
     await expect(
       notifier.notify({ mail: NEWS } as never, PROMO),
     ).rejects.toMatchObject({
@@ -637,6 +753,7 @@ describe("Registre des désinscriptions — un désinscrit ne reçoit plus de pu
     const down: IUnsubscribeStore = {
       add: () => Promise.reject(new Error("base injoignable")),
       has: () => Promise.reject(new Error("base injoignable")),
+      get: () => Promise.reject(new Error("base injoignable")),
       remove: () => Promise.reject(new Error("base injoignable")),
       count: () => Promise.reject(new Error("base injoignable")),
     };
@@ -655,11 +772,7 @@ describe("NotificationService — registre des désinscriptions du rangement (#9
   it("rangement en base : le registre est ouvert, un refus enregistré bloque sendTemplate promotionnel", async () => {
     const { svc, sent } = buildService({ unsubscribe: { secret: SECRET } });
     expect(svc.status().unsubscribes).toBe(true);
-    await unitDb?.add({
-      recipient: "ada@example.org",
-      topic: "newsletter",
-      createdAt: 0,
-    });
+    await unitDb?.add(refusal());
     await expect(
       svc.sendTemplate(
         "mail",

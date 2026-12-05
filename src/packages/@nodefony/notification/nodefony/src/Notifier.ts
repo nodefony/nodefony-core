@@ -7,6 +7,7 @@ import {
   type IDeliveryRecord,
   type IOutboxRecord,
   type IUnsubscribeStore,
+  UNSUBSCRIBE_FIELD_LENGTHS,
 } from "nodefony";
 import type {
   IDepositContext,
@@ -17,6 +18,7 @@ import type {
 } from "../interfaces/INotificationChannel";
 import { NotificationError } from "./errors/NotificationError";
 import {
+  CHANNEL_NAME,
   DEFAULT_UNSUBSCRIBE_TOPIC,
   assertTopic,
 } from "./unsubscribe/UnsubscribeLinks";
@@ -67,8 +69,10 @@ export interface INotifierOptions {
    * tout message promotionnel est refusé.
    */
   readonly unsubscribeLink?: (
+    channel: string,
     recipient: string,
     topic: string,
+    messageId: string | null,
   ) => IUnsubscribeLink;
 }
 
@@ -143,9 +147,17 @@ export class Notifier {
   /**
    * Inscrit un canal sous son nom.
    *
-   * @throws NotificationError `NOTIFICATION_CHANNEL_TAKEN` si le nom est pris.
+   * @throws NotificationError `NOTIFICATION_CHANNEL_TAKEN` si le nom est pris,
+   *   `NOTIFICATION_INVALID_CHANNEL` s'il sort de l'alphabet borné des noms
+   *   (il entre dans la clé du registre des refus, #989 D10).
    */
   registerChannel(channel: INotificationChannel<unknown, unknown>): void {
+    if (typeof channel.name !== "string" || !CHANNEL_NAME.test(channel.name)) {
+      throw new NotificationError(
+        `nom de canal invalide (${JSON.stringify(channel.name)}) — 1 à ${UNSUBSCRIBE_FIELD_LENGTHS.channel} caractères parmi lettres, chiffres, « . _ : - »`,
+        "NOTIFICATION_INVALID_CHANNEL",
+      );
+    }
     if (this.#channels.has(channel.name)) {
       throw new NotificationError(
         `canal « ${channel.name} » déjà inscrit`,
@@ -257,14 +269,24 @@ export class Notifier {
     const queue = this.#ready();
     const topic = readTopic(options);
     const target = this.#channel(channel);
-    const context = this.#assertMessage(target, message, topic);
+    // Tiré AVANT le lien : l'en-tête de désinscription porte le message (D12).
+    const messageId = this.#options.newMessageId();
+    const context = this.#assertMessage(target, message, topic, messageId);
     const delayMs = readDelay(options);
     const transaction = options?.transaction;
     assertCommitHook(transaction);
     if (context.unsubscribe !== null) {
       await this.#assertSubscribed(target, message, context.unsubscribe.topic);
     }
-    return this.#deposit(queue, target, message, context, delayMs, transaction);
+    return this.#deposit(
+      queue,
+      target,
+      message,
+      context,
+      messageId,
+      delayMs,
+      transaction,
+    );
   }
 
   /**
@@ -287,10 +309,13 @@ export class Notifier {
     const topic = readTopic(options);
     const targets: INotificationChannel<unknown, unknown>[] = [];
     const contexts: IDepositContext[] = [];
+    const messageIds: string[] = [];
     for (const [channel, message] of entries) {
       const target = this.#channel(channel);
+      const messageId = this.#options.newMessageId();
       targets.push(target);
-      contexts.push(this.#assertMessage(target, message, topic));
+      messageIds.push(messageId);
+      contexts.push(this.#assertMessage(target, message, topic, messageId));
     }
     const delayMs = readDelay(options);
     const transaction = options?.transaction;
@@ -316,10 +341,12 @@ export class Notifier {
       const entry = entries[i];
       const target = targets[i];
       const context = contexts[i];
+      const messageId = messageIds[i];
       if (
         entry === undefined ||
         target === undefined ||
-        context === undefined
+        context === undefined ||
+        messageId === undefined
       ) {
         continue;
       }
@@ -328,6 +355,7 @@ export class Notifier {
         target,
         entry[1],
         context,
+        messageId,
         delayMs,
         transaction,
       );
@@ -418,7 +446,8 @@ export class Notifier {
     topic: string = DEFAULT_UNSUBSCRIBE_TOPIC,
   ): IUnsubscribeLink {
     assertTopic(topic);
-    return this.#unsubscribeLink(this.#channel(channel), message, topic);
+    // Avant le dépôt, le message n'a pas d'identifiant : le lien n'en porte pas.
+    return this.#unsubscribeLink(this.#channel(channel), message, topic, null);
   }
 
   /** Le canal inscrit sous ce nom. */
@@ -440,18 +469,25 @@ export class Notifier {
    * puis le lien (#989 D3, D4).
    *
    * @param topic - sujet d'un message promotionnel, `null` pour un transactionnel.
+   * @param messageId - identifiant que le dépôt donnera au message.
    */
   #assertMessage(
     target: INotificationChannel<unknown, unknown>,
     message: unknown,
     topic: string | null,
+    messageId: string,
   ): IDepositContext {
     const context: IDepositContext =
       topic === null
         ? TRANSACTIONAL
         : {
             purpose: "promotional",
-            unsubscribe: this.#unsubscribeLink(target, message, topic),
+            unsubscribe: this.#unsubscribeLink(
+              target,
+              message,
+              topic,
+              messageId,
+            ),
           };
     target.validate?.(message, context);
     return context;
@@ -462,6 +498,7 @@ export class Notifier {
     target: INotificationChannel<unknown, unknown>,
     message: unknown,
     topic: string,
+    messageId: string | null,
   ): IUnsubscribeLink {
     if (target.recipientOf === undefined || target.prepare === undefined) {
       throw new NotificationError(
@@ -484,7 +521,7 @@ export class Notifier {
         "NOTIFICATION_UNSUBSCRIBE_UNAVAILABLE",
       );
     }
-    return link(recipient, topic);
+    return link(target.name, recipient, topic, messageId);
   }
 
   /**
@@ -500,7 +537,7 @@ export class Notifier {
     const store = this.#unsubscribes;
     // Déjà refusés par #unsubscribeLink : jamais atteint sans les deux.
     if (store === null || target.recipientOf === undefined) return;
-    if (await store.has(target.recipientOf(message), topic)) {
+    if (await store.has(target.name, target.recipientOf(message), topic)) {
       throw new NotificationError(
         `message promotionnel refusé : le destinataire s'est désinscrit du sujet « ${topic} »`,
         "NOTIFICATION_RECIPIENT_UNSUBSCRIBED",
@@ -519,6 +556,7 @@ export class Notifier {
     target: INotificationChannel<unknown, unknown>,
     deposited: unknown,
     context: IDepositContext,
+    messageId: string,
     delayMs: number,
     transaction: INotificationTransaction | undefined,
   ): Promise<string> {
@@ -528,7 +566,6 @@ export class Notifier {
       target.prepare === undefined
         ? deposited
         : target.prepare(deposited, context);
-    const messageId = o.newMessageId();
     const outbox = this.#outbox;
     if (outbox === null) {
       const enqueue = (): void => {
