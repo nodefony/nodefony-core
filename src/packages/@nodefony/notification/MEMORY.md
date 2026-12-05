@@ -10,31 +10,32 @@ Joindre un utilisateur — envoi direct par canal ou notification routée, rang�
 
 ## Core Components
 
-| Symbole                                          | Fichier                                            | Rôle                                                                            |
-| ------------------------------------------------ | -------------------------------------------------- | ------------------------------------------------------------------------------- |
-| `NotificationModule`                             | `index.ts`                                         | classe Module — `@services`, valide la config                                   |
-| `NotificationService`                            | `nodefony/service/NotificationService.ts`          | clé conteneur `notification` ; cycle de vie + résolution du store               |
-| `Notifier`                                       | `nodefony/src/Notifier.ts`                         | moteur PUR (horloge/minuteur/ids/journal injectés) — testé sans Kernel          |
-| `OutboxWriter`                                   | `nodefony/src/OutboxWriter.ts`                     | crochets SYNC `put`/`remove` de la file → écritures async ordonnées             |
-| `MemoryChannel`                                  | `nodefony/src/channels/MemoryChannel.ts`           | faux canal public (tests d'app), `deliveries` + verdict dicté                   |
-| `MailChannel`                                    | `nodefony/src/channels/MailChannel.ts`             | canal `mail` SMTP ; transport fabriqué au 1ᵉʳ `deliver`, une fois               |
-| `checkMailMessage`                               | idem                                               | forme + CR/LF d'en-tête refusés ; rend l'expéditeur résolu                      |
-| `classifyMailError`                              | idem                                               | `permanent` true→failed / false→retry ; sinon code réseau→retry                 |
-| `checkAttachments`                               | `nodefony/src/channels/mailAttachments.ts`         | pièces : forme `deposit` (content                                               | source+key) ou `stored` (base64 | source+key), D2+D4 |
-| `prepareMailMessage`                             | idem                                               | forme rangée : octets → base64 UNE fois ; sans pièce = même référence           |
-| `resolveAttachments`                             | idem                                               | à l’envoi : base64 décodé, références lues avec `maxBytes` restant, recompte    |
-| `DiskAttachmentSource`                           | `nodefony/src/attachments/DiskAttachmentSource.ts` | lecteur `disk` : `check` lexical, `realpath` racine+cible, lecture ≤ maxBytes+1 |
-| `isInsideRoot`                                   | idem                                               | appartenance stricte, grammaire injectable (`path.win32`)                       |
-| `IAttachmentSource`, `IAttachmentSourceRegistry` | `nodefony/interfaces/IAttachmentSource.ts`         | `check?(key)` + `read(key,{maxBytes})` ; registre nom → type de clé (`disk`)    |
-| `readMailConnection`                             | idem                                               | URL nettoyée (`FORBIDDEN_URL_KEYS`) + `display` sans identifiants               |
-| `IMailMessage`                                   | `nodefony/interfaces/IMailMessage.ts`              | entrée `mail` du registre ; `IMailTransport` = seam de test                     |
-| `INotificationChannel`                           | `nodefony/interfaces/INotificationChannel.ts`      | `name` + `deliver(message, IChannelDelivery)` → `DeliveryOutcome`               |
-| `INotificationChannelRegistry`                   | idem                                               | registre AUGMENTABLE nom → type de message (typage de `send`)                   |
-| `notificationConfigSchema`                       | `nodefony/config/config.ts`                        | source unique des défauts                                                       |
-| `TemplateComposer`                               | `nodefony/src/templates/TemplateComposer.ts`       | PUR : gabarit Eta par langue → `{subject,text,html}` ; 2 moteurs Eta            |
-| `createLinkBuilder`                              | idem                                               | `link("/x")` depuis `publicUrl`, jamais `Host` ; refuse hors origine            |
-| `DEFAULT_HTML_LAYOUT`                            | `nodefony/src/templates/defaultLayout.ts`          | mise en page `@layout` ; `LAYOUT_PALETTE` = couleurs Keycloak `nodefony`        |
-| `IComposedMessage`, `TemplateMessage`            | `nodefony/interfaces/IComposedMessage.ts`          | `sendTemplate` : message SANS subject/text/html (venus du gabarit)              |
+| Symbole                                          | Fichier                                            | Rôle                                                                                                    |
+| ------------------------------------------------ | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| `NotificationModule`                             | `index.ts`                                         | classe Module — `@services`, valide la config                                                           |
+| `NotificationService`                            | `nodefony/service/NotificationService.ts`          | clé conteneur `notification` ; cycle de vie + résolution du store                                       |
+| `Notifier`                                       | `nodefony/src/Notifier.ts`                         | moteur PUR (horloge/minuteur/ids/journal injectés) — testé sans Kernel                                  |
+| `OutboxWriter`                                   | `nodefony/src/OutboxWriter.ts`                     | crochets SYNC `put`/`remove` de la file → écritures async ordonnées                                     |
+| `MemoryChannel`                                  | `nodefony/src/channels/MemoryChannel.ts`           | faux canal public (tests d'app), `deliveries` + verdict dicté                                           |
+| `MailChannel`                                    | `nodefony/src/channels/MailChannel.ts`             | canal `mail` SMTP ; transport fabriqué au 1ᵉʳ `deliver`, une fois                                       |
+| `checkMailMessage`                               | idem                                               | forme + CR/LF d'en-tête refusés ; rend l'expéditeur résolu                                              |
+| `classifyMailError`                              | idem                                               | `permanent` true→failed / false→retry ; sinon code réseau→retry                                         |
+| `checkAttachments`                               | `nodefony/src/channels/mailAttachments.ts`         | pièces : forme `deposit` (content                                                                       | source+key) ou `stored` (base64 | source+key), D2+D4 |
+| `findRepeatedInlineReferences`                   | idem                                               | `cid` déclarés cités ≥ 2× dans le HTML → paires à plat `[cid, n…]` ; `validate` → WARNING, jamais refus |
+| `prepareMailMessage`                             | idem                                               | forme rangée : octets → base64 UNE fois ; sans pièce = même référence                                   |
+| `resolveAttachments`                             | idem                                               | à l’envoi : base64 décodé, références lues avec `maxBytes` restant, recompte                            |
+| `DiskAttachmentSource`                           | `nodefony/src/attachments/DiskAttachmentSource.ts` | lecteur `disk` : `check` lexical, `realpath` racine+cible, lecture ≤ maxBytes+1                         |
+| `isInsideRoot`                                   | idem                                               | appartenance stricte, grammaire injectable (`path.win32`)                                               |
+| `IAttachmentSource`, `IAttachmentSourceRegistry` | `nodefony/interfaces/IAttachmentSource.ts`         | `check?(key)` + `read(key,{maxBytes})` ; registre nom → type de clé (`disk`)                            |
+| `readMailConnection`                             | idem                                               | URL nettoyée (`FORBIDDEN_URL_KEYS`) + `display` sans identifiants                                       |
+| `IMailMessage`                                   | `nodefony/interfaces/IMailMessage.ts`              | entrée `mail` du registre ; `IMailTransport` = seam de test                                             |
+| `INotificationChannel`                           | `nodefony/interfaces/INotificationChannel.ts`      | `name` + `deliver(message, IChannelDelivery)` → `DeliveryOutcome`                                       |
+| `INotificationChannelRegistry`                   | idem                                               | registre AUGMENTABLE nom → type de message (typage de `send`)                                           |
+| `notificationConfigSchema`                       | `nodefony/config/config.ts`                        | source unique des défauts                                                                               |
+| `TemplateComposer`                               | `nodefony/src/templates/TemplateComposer.ts`       | PUR : gabarit Eta par langue → `{subject,text,html}` ; 2 moteurs Eta                                    |
+| `createLinkBuilder`                              | idem                                               | `link("/x")` depuis `publicUrl`, jamais `Host` ; refuse hors origine                                    |
+| `DEFAULT_HTML_LAYOUT`                            | `nodefony/src/templates/defaultLayout.ts`          | mise en page `@layout` ; `LAYOUT_PALETTE` = couleurs Keycloak `nodefony`                                |
+| `IComposedMessage`, `TemplateMessage`            | `nodefony/interfaces/IComposedMessage.ts`          | `sendTemplate` : message SANS subject/text/html (venus du gabarit)                                      |
 
 ## Config
 
@@ -51,7 +52,7 @@ Joindre un utilisateur — envoi direct par canal ou notification routée, rang�
 - `send` de la file : `writer.isLost(id)` → `cancelled` (bail repris par une autre instance) ; le job EST l'`IChannelDelivery` (zéro alloc).
 - `notify` : valide TOUS les canaux avant le premier dépôt ; dépôts séquentiels (même transaction).
 - Dépôt : `#assertMessage` = canal inscrit + `channel.validate?.(message)` — refus AVANT tout rangement. Puis `#deposit` range `channel.prepare?.(message)` (forme rangée) en file ET en base : `deliver` reçoit toujours cette forme (`INotificationChannel<TMessage, TStored>`).
-- Pièces jointes (`mail`) : `validate` = `checkAttachments(deposit)` (lecteur inscrit + `check`) ; `deliver` = `checkAttachments(stored)` puis `resolveAttachments` AVANT le transport — null/trop gros → failed, lecteur qui lève → retry, lecteur non inscrit → failed. Journal : index de la pièce + nom du lecteur, jamais clé ni nom de fichier. Lecteurs : `#sources` Map paresseuse du service, passée au canal en fonction de recherche ; `disk` inscrit au ctor si `mail.attachments.root` (résolue sur `kernel.path`).
+- Pièces jointes (`mail`) : `validate` = `checkAttachments(deposit)` (lecteur inscrit + `check`) puis `findRepeatedInlineReferences` → WARNING par `cid` cité ≥ 2× (Apple Mail perd les dimensions ; au dépôt seul, jamais à l’essai) ; `deliver` = `checkAttachments(stored)` puis `resolveAttachments` AVANT le transport — null/trop gros → failed, lecteur qui lève → retry, lecteur non inscrit → failed. Journal : index de la pièce + nom du lecteur, jamais clé ni nom de fichier. Lecteurs : `#sources` Map paresseuse du service, passée au canal en fonction de recherche ; `disk` inscrit au ctor si `mail.attachments.root` (résolue sur `kernel.path`).
 - Canal `mail` : inscrit dans le ctor du service SI `mail.url` (sinon INFO) ; URL illisible = ERROR, boot continu ; clé interdite de la requête = WARNING + retirée. `onTerminate` : `notifier.stop()` puis `mail.close()`.
 - `MailChannel.deliver` : revalide (ligne relue en base) → `failed` ; fabrique en échec → `retry` + fabrique retentée ; `Message-ID` = `<messageId@domaine de from>`.
 - Gabarits : `<module>/nodefony/notifications/<nom>/<langue>.{subject,text,html}.eta`. `"nom"` = app ; `"module:nom"` = dossier du module puis `app/…/notifications/<module>/<nom>/` (la langue ENTIÈRE du plus prioritaire gagne). Langue : `createLocaleLookup(available, "")` (RFC 4647) puis langue de l’app (`options.locale` du module `isApp`) ; sinon NOT_FOUND. Composeur paresseux au 1ᵉʳ `compose` ; cache des compilés seulement en `production`.

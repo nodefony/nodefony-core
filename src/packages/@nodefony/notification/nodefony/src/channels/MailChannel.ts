@@ -15,6 +15,7 @@ import { isObject, type NotifierLogSeverity } from "../Notifier";
 import { NotificationError } from "../errors/NotificationError";
 import {
   checkAttachments,
+  findRepeatedInlineReferences,
   prepareMailMessage,
   resolveAttachments,
   type AttachmentSourceLookup,
@@ -434,6 +435,17 @@ export class MailChannel implements INotificationChannel<
       "deposit",
       this.#sources,
     );
+    // Au dépôt seulement : un avertissement par message, jamais un par essai.
+    const repeated = findRepeatedInlineReferences(
+      message.html,
+      message.attachments,
+    );
+    for (let i = 0; i < repeated.length; i += 2) {
+      this.#options.log(
+        `courriel : image intégrée « cid:${repeated[i]} » citée ${repeated[i + 1]} fois dans le HTML — Apple Mail perd alors les dimensions demandées. Remède : une partie par image (mêmes octets, cid distincts), taille aussi en CSS`,
+        "WARNING",
+      );
+    }
   }
 
   /** {@inheritDoc INotificationChannel.prepare} */
