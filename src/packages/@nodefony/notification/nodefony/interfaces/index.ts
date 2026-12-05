@@ -24,11 +24,14 @@ export type {
 } from "./IAttachmentSource";
 export type {
   IChannelDelivery,
+  IDepositContext,
   INotificationChannel,
   INotificationChannelRegistry,
   INotificationTransaction,
   ISendOptions,
+  IUnsubscribeLink,
   NotificationChannelName,
+  NotificationPurpose,
   RoutedMessageIds,
   RoutedNotification,
 } from "./INotificationChannel";

@@ -8,11 +8,17 @@ import {
   type IOutboxRecord,
 } from "nodefony";
 import type {
+  IDepositContext,
   INotificationChannel,
   INotificationTransaction,
   ISendOptions,
+  IUnsubscribeLink,
 } from "../interfaces/INotificationChannel";
 import { NotificationError } from "./errors/NotificationError";
+import {
+  DEFAULT_UNSUBSCRIBE_TOPIC,
+  assertTopic,
+} from "./unsubscribe/UnsubscribeLinks";
 import { OutboxWriter } from "./OutboxWriter";
 
 /** File de la boîte d'envoi propre aux notifications (colonne `queue`). */
@@ -54,7 +60,25 @@ export interface INotifierOptions {
   readonly log: (message: string, severity: NotifierLogSeverity) => void;
   /** Délai avant le réessai qui suit l'essai `attempt` (défaut de la file). */
   readonly backoff?: (attempt: number) => number;
+  /**
+   * Fabrique la désinscription d'un message promotionnel (#989 D4) ; lève, en
+   * nommant la cause, quand l'application ne peut pas en fabriquer. Absente :
+   * tout message promotionnel est refusé.
+   */
+  readonly unsubscribeLink?: (
+    recipient: string,
+    topic: string,
+  ) => IUnsubscribeLink;
 }
+
+/**
+ * Contexte de tout message transactionnel : partagé, aucune allocation par
+ * envoi — et défaut d'un canal appelé directement, hors du dépôt.
+ */
+export const TRANSACTIONAL: IDepositContext = Object.freeze({
+  purpose: "transactional",
+  unsubscribe: null,
+});
 
 /** Instantané d'un notificateur (compteurs au vocabulaire ADR-0021 S9). */
 export interface INotifierStatus {
@@ -204,7 +228,9 @@ export class Notifier {
    * @returns l'identifiant stable du message, le même à chaque essai.
    * @throws NotificationError avant tout dépôt : notificateur non démarré,
    *   canal inconnu, message refusé par le canal (`validate`), délai invalide,
-   *   transaction sans `afterCommit`.
+   *   transaction sans `afterCommit`, nature ou sujet invalide, message
+   *   promotionnel impossible (canal sans promotionnel, plusieurs
+   *   destinataires, aucun lien de désinscription).
    */
   async send(
     channel: string,
@@ -212,11 +238,13 @@ export class Notifier {
     options?: ISendOptions,
   ): Promise<string> {
     const queue = this.#ready();
-    const target = this.#assertMessage(channel, message);
+    const topic = readTopic(options);
+    const target = this.#channel(channel);
+    const context = this.#assertMessage(target, message, topic);
     const delayMs = readDelay(options);
     const transaction = options?.transaction;
     assertCommitHook(transaction);
-    return this.#deposit(queue, target, message, delayMs, transaction);
+    return this.#deposit(queue, target, message, context, delayMs, transaction);
   }
 
   /**
@@ -236,9 +264,13 @@ export class Notifier {
     const entries: [string, unknown][] = Object.entries(messages).filter(
       ([, message]) => message !== undefined,
     );
+    const topic = readTopic(options);
     const targets: INotificationChannel<unknown, unknown>[] = [];
+    const contexts: IDepositContext[] = [];
     for (const [channel, message] of entries) {
-      targets.push(this.#assertMessage(channel, message));
+      const target = this.#channel(channel);
+      targets.push(target);
+      contexts.push(this.#assertMessage(target, message, topic));
     }
     const delayMs = readDelay(options);
     const transaction = options?.transaction;
@@ -248,11 +280,19 @@ export class Notifier {
     for (let i = 0; i < entries.length; i++) {
       const entry = entries[i];
       const target = targets[i];
-      if (entry === undefined || target === undefined) continue;
+      const context = contexts[i];
+      if (
+        entry === undefined ||
+        target === undefined ||
+        context === undefined
+      ) {
+        continue;
+      }
       ids[entry[0]] = await this.#deposit(
         queue,
         target,
         entry[1],
+        context,
         delayMs,
         transaction,
       );
@@ -328,11 +368,25 @@ export class Notifier {
     return queue;
   }
 
-  /** Canal inscrit ET message qu'il accepte — avant tout dépôt. */
-  #assertMessage(
+  /**
+   * Lien de désinscription qu'un message promotionnel recevra — pour le placer
+   * dans le corps AVANT de le composer (`sendTemplate`, #989 D9). Mêmes refus
+   * qu'au dépôt : canal inconnu ou sans promotionnel, plusieurs destinataires,
+   * aucun lien possible.
+   *
+   * @param topic - sujet ; absent = `default`.
+   */
+  unsubscribeLinkFor(
     channel: string,
     message: unknown,
-  ): INotificationChannel<unknown, unknown> {
+    topic: string = DEFAULT_UNSUBSCRIBE_TOPIC,
+  ): IUnsubscribeLink {
+    assertTopic(topic);
+    return this.#unsubscribeLink(this.#channel(channel), message, topic);
+  }
+
+  /** Le canal inscrit sous ce nom. */
+  #channel(channel: string): INotificationChannel<unknown, unknown> {
     const target = this.#channels.get(channel);
     if (target === undefined) {
       throw new NotificationError(
@@ -341,8 +395,54 @@ export class Notifier {
         { channel },
       );
     }
-    target.validate?.(message);
     return target;
+  }
+
+  /**
+   * Message que le canal accepte, avec sa nature — avant tout dépôt. Un message
+   * promotionnel reçoit ici sa désinscription : destinataire unique d'abord,
+   * puis le lien (#989 D3, D4).
+   *
+   * @param topic - sujet d'un message promotionnel, `null` pour un transactionnel.
+   */
+  #assertMessage(
+    target: INotificationChannel<unknown, unknown>,
+    message: unknown,
+    topic: string | null,
+  ): IDepositContext {
+    const context: IDepositContext =
+      topic === null
+        ? TRANSACTIONAL
+        : {
+            purpose: "promotional",
+            unsubscribe: this.#unsubscribeLink(target, message, topic),
+          };
+    target.validate?.(message, context);
+    return context;
+  }
+
+  /** Destinataire unique du message, puis son lien de désinscription. */
+  #unsubscribeLink(
+    target: INotificationChannel<unknown, unknown>,
+    message: unknown,
+    topic: string,
+  ): IUnsubscribeLink {
+    if (target.recipientOf === undefined || target.prepare === undefined) {
+      throw new NotificationError(
+        `canal « ${target.name} » : il ne porte pas de message promotionnel (aucune désinscription possible)`,
+        "NOTIFICATION_PROMOTIONAL_UNSUPPORTED",
+        { channel: target.name },
+      );
+    }
+    const recipient = target.recipientOf(message);
+    const link = this.#options.unsubscribeLink;
+    if (link === undefined) {
+      throw new NotificationError(
+        "message promotionnel refusé : aucune fabrique de lien de désinscription",
+        "NOTIFICATION_UNSUBSCRIBE_UNAVAILABLE",
+      );
+    }
+    return link(recipient, topic);
   }
 
   /**
@@ -354,13 +454,16 @@ export class Notifier {
     queue: DeliveryQueue<unknown, string>,
     target: INotificationChannel<unknown, unknown>,
     deposited: unknown,
+    context: IDepositContext,
     delayMs: number,
     transaction: INotificationTransaction | undefined,
   ): Promise<string> {
     const o = this.#options;
     const channel = target.name;
     const message =
-      target.prepare === undefined ? deposited : target.prepare(deposited);
+      target.prepare === undefined
+        ? deposited
+        : target.prepare(deposited, context);
     const messageId = o.newMessageId();
     const outbox = this.#outbox;
     if (outbox === null) {
@@ -511,6 +614,36 @@ export class Notifier {
     }
     return null;
   }
+}
+
+/**
+ * Nature demandée (#989 D1, D2), validée.
+ *
+ * @returns le sujet d'un message promotionnel, `null` pour un transactionnel.
+ * @throws NotificationError `NOTIFICATION_INVALID_PURPOSE` (nature inconnue),
+ *   `NOTIFICATION_INVALID_TOPIC` (sujet malformé, ou posé sur un transactionnel).
+ */
+function readTopic(options: ISendOptions | undefined): string | null {
+  const purpose: unknown = options?.purpose ?? "transactional";
+  const topic = options?.topic;
+  if (purpose === "transactional") {
+    if (topic !== undefined) {
+      throw new NotificationError(
+        "topic posé sur un message transactionnel — seul un message promotionnel se refuse par sujet",
+        "NOTIFICATION_INVALID_TOPIC",
+      );
+    }
+    return null;
+  }
+  if (purpose !== "promotional") {
+    throw new NotificationError(
+      `purpose invalide (${JSON.stringify(purpose)}) — "transactional" ou "promotional"`,
+      "NOTIFICATION_INVALID_PURPOSE",
+    );
+  }
+  const chosen = topic ?? DEFAULT_UNSUBSCRIBE_TOPIC;
+  assertTopic(chosen);
+  return chosen;
 }
 
 /** Délai demandé, validé. */

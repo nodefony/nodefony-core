@@ -137,11 +137,13 @@ const WELCOME = {
 async function sendOverWire(
   message: IStoredMailMessage,
   url = `smtp://127.0.0.1:${smtp.port}`,
+  unsubscribeMailto: string | null = null,
 ): Promise<{ outcome: string; session: ISmtpSession; logs: string[] }> {
   const before = smtp.sessions.length;
   const logs: string[] = [];
   const mail = new MailChannel({
     from: "App <noreply@example.org>",
+    unsubscribeMailto,
     transport: nodemailerTransport(readMailConnection(url).href),
     log: (line) => logs.push(line),
   });
@@ -183,6 +185,74 @@ describe("RED-TEAM courriel — contrôle positif sur le fil", () => {
     expect(session.commands).toContain("RCPT TO:<cache@example.org>");
     expect(session.data[0]).not.toContain("cache@example.org");
   });
+});
+
+describe("Courriel promotionnel — en-têtes de désinscription sur le fil (RFC 2369, RFC 8058, #989 D8)", () => {
+  /**
+   * En-têtes DÉPLIÉS (RFC 5322 §2.2.3) : nodemailer plie `List-Unsubscribe`
+   * après les deux-points et après la virgule — un pli légitime, qu'un lecteur
+   * conforme retire. Un pli tombé DANS un lien y laisserait un blanc, que la
+   * comparaison exacte attraperait.
+   */
+  function unfoldedHeaders(data: string): string[] {
+    const end = data.indexOf("\r\n\r\n");
+    return (end === -1 ? data : data.slice(0, end))
+      .replace(/\r\n(?=[ \t])/g, "")
+      .split("\r\n");
+  }
+  const LINK =
+    "https://app.example.org/notification/unsubscribe/gcm1.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
+
+  it("List-Unsubscribe entre chevrons et List-Unsubscribe-Post, un seul champ de chaque", async () => {
+    const { outcome, session } = await sendOverWire({
+      ...WELCOME,
+      unsubscribe: LINK,
+    });
+    expect(outcome).toBe("sent");
+    const lines = unfoldedHeaders(session.data[0] ?? "");
+    expect(lines.filter((l) => /^List-Unsubscribe:/i.test(l))).toEqual([
+      `List-Unsubscribe: <${LINK}>`,
+    ]);
+    expect(lines.filter((l) => /^List-Unsubscribe-Post:/i.test(l))).toEqual([
+      "List-Unsubscribe-Post: List-Unsubscribe=One-Click",
+    ]);
+  });
+
+  it("mailto: configuré : EN SECOND, après le lien HTTPS", async () => {
+    const { session } = await sendOverWire(
+      { ...WELCOME, unsubscribe: LINK },
+      undefined,
+      "desinscription@example.org",
+    );
+    const lines = unfoldedHeaders(session.data[0] ?? "");
+    expect(lines).toContain(
+      `List-Unsubscribe: <${LINK}>, <mailto:desinscription@example.org?subject=unsubscribe>`,
+    );
+  });
+
+  it("message transactionnel : aucun en-tête de désinscription", async () => {
+    const { session } = await sendOverWire(WELCOME);
+    expect(session.data[0] ?? "").not.toMatch(/List-Unsubscribe/i);
+  });
+
+  it.each([
+    [
+      "chevron et seconde adresse",
+      "https://a.example/x>, <https://evil.test/y",
+    ],
+    ["fin de ligne", "https://a.example/x\r\nBcc: victime@evil.test"],
+    ["schéma non HTTPS", "http://a.example/x"],
+    ["javascript:", "javascript:alert(1)"],
+  ])(
+    "lien relu de la base malformé (%s) : refusé, aucune session SMTP",
+    async (_cas, unsubscribe) => {
+      const before = smtp.sessions.length;
+      const { outcome, logs } = await sendOverWire({ ...WELCOME, unsubscribe });
+      expect(outcome).toBe("failed");
+      expect(smtp.sessions.length).toBe(before);
+      expect(logs.join("\n")).toContain("NOTIFICATION_MAIL_INVALID");
+    },
+  );
 });
 
 describe("RED-TEAM courriel — STARTTLS retiré (RFC 3207 §6)", () => {

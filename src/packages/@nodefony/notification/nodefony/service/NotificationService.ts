@@ -39,6 +39,12 @@ import type {
   IAttachmentSource,
 } from "../interfaces/IAttachmentSource";
 import { TemplateComposer } from "../src/templates/TemplateComposer";
+import {
+  DEFAULT_UNSUBSCRIBE_TOPIC,
+  UnsubscribeLinks,
+  assertTopic,
+  normalizeMailAddress,
+} from "../src/unsubscribe/UnsubscribeLinks";
 import type {
   IComposedMessage,
   IComposeOptions,
@@ -77,6 +83,7 @@ class NotificationService extends Service implements INotificationService {
   private readonly cfg: INotificationConfig;
   readonly #notifier: Notifier;
   readonly #mail: MailChannel | null;
+  readonly #unsubscribe: UnsubscribeLinks;
   #composer: TemplateComposer | null = null;
   /** Lecteurs de pièces jointes, par nom — créé à la première inscription. */
   #sources: Map<string, IAttachmentSource> | null = null;
@@ -93,6 +100,12 @@ class NotificationService extends Service implements INotificationService {
     );
     this.module = module;
     this.cfg = merged;
+    const unsubscribe = new UnsubscribeLinks({
+      secret: merged.unsubscribe.secret,
+      publicUrl: merged.publicUrl,
+      path: merged.unsubscribe.path,
+    });
+    this.#unsubscribe = unsubscribe;
     this.#notifier = new Notifier({
       maxQueue: merged.maxQueue,
       maxConcurrent: merged.maxConcurrent,
@@ -104,7 +117,24 @@ class NotificationService extends Service implements INotificationService {
       schedule,
       newMessageId: () => randomUUID(),
       log: (message, severity) => this.log(message, severity),
+      unsubscribeLink: (recipient, topic) => ({
+        url: unsubscribe.url(recipient, topic),
+        prefix: unsubscribe.prefix ?? "",
+        topic,
+      }),
     });
+    // Une clé posée sans le reste est une configuration à moitié faite : la
+    // dire. Rien de posé : l'application n'envoie pas de promotionnel, silence.
+    if (
+      merged.enabled &&
+      merged.unsubscribe.secret !== null &&
+      unsubscribe.unavailable !== null
+    ) {
+      this.log(
+        `messages promotionnels refusés : ${unsubscribe.unavailable}`,
+        "WARNING",
+      );
+    }
     if (merged.enabled) this.#openDiskSource();
     this.#mail = merged.enabled ? this.#openMail() : null;
     if (merged.enabled) {
@@ -127,7 +157,7 @@ class NotificationService extends Service implements INotificationService {
    */
   #openMail(): MailChannel | null {
     const mail = openMailChannel(
-      this.cfg.mail,
+      { ...this.cfg.mail, unsubscribeMailto: this.cfg.unsubscribe.mailto },
       (message, severity) => this.log(message, severity),
       (name) => this.#sources?.get(name),
     );
@@ -203,10 +233,50 @@ class NotificationService extends Service implements INotificationService {
     message: TemplateMessage<K>,
     options: ISendTemplateOptions = {},
   ): Promise<string> {
-    const composed = await this.compose(template, options);
+    let composeOptions: IComposeOptions = options;
+    if (options.purpose === "promotional") {
+      // Le lien visible dans le corps (#989 D9), offert au gabarit sous
+      // `unsubscribeUrl` — fabriqué AVANT de composer : un message qui ne peut
+      // pas être promotionnel est refusé sans rendre de gabarit.
+      const data = options.data ?? {};
+      if (Object.hasOwn(data, "unsubscribeUrl")) {
+        throw new NotificationError(
+          "data.unsubscribeUrl est posé par le module pour un message promotionnel",
+          "NOTIFICATION_TEMPLATE_INVALID",
+          { key: "unsubscribeUrl" },
+        );
+      }
+      const link = this.#notifier.unsubscribeLinkFor(
+        channel,
+        message,
+        options.topic,
+      );
+      composeOptions = {
+        ...options,
+        data: { ...data, unsubscribeUrl: link.url },
+      };
+    }
+    const composed = await this.compose(template, composeOptions);
     // Le canal revalide le message fusionné au dépôt (`validate`) : un sujet
     // absent du gabarit d'un courriel est refusé là, nommé.
     return this.#notifier.send(channel, { ...message, ...composed }, options);
+  }
+
+  /** {@inheritDoc INotificationService.unsubscribeUrl} */
+  unsubscribeUrl(
+    address: string,
+    topic: string = DEFAULT_UNSUBSCRIBE_TOPIC,
+  ): string {
+    assertTopic(topic);
+    const recipient = normalizeMailAddress(address);
+    if (recipient === null) {
+      throw new NotificationError(
+        "unsubscribeUrl : UNE adresse attendue (adresse@domaine ou Nom <adresse@domaine>)",
+        "NOTIFICATION_PROMOTIONAL_RECIPIENT",
+        { field: "address" },
+      );
+    }
+    return this.#unsubscribe.url(recipient, topic);
   }
 
   /** {@inheritDoc INotificationService.compose} */
