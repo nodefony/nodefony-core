@@ -168,7 +168,10 @@ await this.notifications.sendTemplate(
 - **`filename`** obligatoire, accents permis (encodé selon RFC 2231 par `nodemailer`) ; refusé
   s'il porte un caractère de contrôle, `/` ou `\`, ou dépasse 255 octets. **`contentType`**
   facultatif (déduit de l'extension), syntaxe RFC 2045 vérifiée. **`cid`** pour une image
-  intégrée au HTML (`<img src="cid:logo@app">`).
+  intégrée au HTML (`<img src="cid:logo@app">`). Une partie citée **deux fois** est acceptée,
+  mais le dépôt journalise un avertissement qui nomme l'identifiant : Apple Mail y perd les
+  dimensions demandées. Le remède : une partie par image (mêmes octets, `cid` distincts), et la
+  taille posée aussi en CSS.
 - **Bornes** : 20 pièces, 13 Mio au total références comprises — 18,65 Mo une fois encodés, sous
   les 20 Mo qu'Outlook accepte. Un gros média part en **lien**, jamais en pièce jointe.
 
