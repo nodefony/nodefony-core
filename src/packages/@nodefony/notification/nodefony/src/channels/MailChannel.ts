@@ -1,3 +1,4 @@
+import { createPrivateKey, type KeyObject } from "node:crypto";
 import type { DeliveryOutcome } from "nodefony";
 import type {
   IChannelDelivery,
@@ -322,13 +323,120 @@ function describeMailError(error: unknown): string {
 }
 
 /**
+ * En-têtes couverts par la signature DKIM (`h=`) : ceux que RFC 6376 §5.4.1
+ * recommande, les en-têtes MIME, et `List-Unsubscribe-Post`, sans lequel RFC
+ * 8058 §4 n'autorise pas le clic unique. Épinglés ICI plutôt que hérités du
+ * défaut de nodemailer, qui n'a compris `List-Unsubscribe-Post` que tard : la
+ * garantie ne dépend pas de la version installée. Un champ absent du message
+ * n'entre pas dans `h=`.
+ */
+export const DKIM_SIGNED_HEADERS =
+  "From:Sender:Reply-To:Subject:Date:Message-ID:To:Cc:MIME-Version:" +
+  "Content-Type:Content-Transfer-Encoding:In-Reply-To:References:" +
+  "List-Id:List-Help:List-Unsubscribe:List-Unsubscribe-Post:List-Subscribe:" +
+  "List-Post:List-Owner:List-Archive";
+
+/** Taille de clé RSA en deçà de laquelle un signataire n'a pas le droit de signer (RFC 8301 §3.2). */
+const DKIM_MIN_BITS = 1024;
+
+/** Taille de clé RSA recommandée (RFC 8301 §3.2 : « SHOULD use at least 2048 bits »). */
+const DKIM_RECOMMENDED_BITS = 2048;
+
+/** Signature DKIM prête pour le transport : la clé est lue UNE fois, au démarrage. */
+export interface IDkimSigning {
+  /** Domaine signataire (`d=`). */
+  readonly domainName: string;
+  /** Sélecteur (`s=`). */
+  readonly keySelector: string;
+  /** Clé privée RSA déjà analysée. */
+  readonly privateKey: KeyObject;
+}
+
+/**
+ * Lit `notification.mail.dkim` et contrôle la clé AVANT le premier envoi.
+ * nodemailer, lui, avale l'échec de signature et envoie le message NON signé
+ * sans rien dire (`dkim/sign.js`, `catch → return false`) : seul ce contrôle
+ * le rend visible. Ne refuse jamais le démarrage — un champ manquant ou une
+ * clé refusée = ERROR et `null` (canal non signé) ; le journal ne recopie
+ * jamais la clé.
+ *
+ * @param dkim - `notification.mail.dkim` validée.
+ * @param log - journal du service.
+ * @returns la signature à passer au transport, ou `null`.
+ */
+export function readDkimSigning(
+  dkim: {
+    readonly domain: string | null;
+    readonly selector: string | null;
+    readonly privateKey: string | null;
+  },
+  log: IMailChannelOptions["log"],
+): IDkimSigning | null {
+  const { domain, selector, privateKey } = dkim;
+  if (domain === null && selector === null && privateKey === null) return null;
+  if (domain === null || selector === null || privateKey === null) {
+    const missing = [
+      domain === null ? "domain" : null,
+      selector === null ? "selector" : null,
+      privateKey === null ? "privateKey" : null,
+    ].filter((name) => name !== null);
+    log(
+      `courriel NON signé : notification.mail.dkim incomplet, manque ${missing.join(", ")}`,
+      "ERROR",
+    );
+    return null;
+  }
+  let key: KeyObject;
+  try {
+    // Sur une ligne (variable d'environnement), les fins de ligne s'écrivent `\n`.
+    key = createPrivateKey(
+      privateKey.includes("\\n")
+        ? privateKey.replaceAll("\\n", "\n")
+        : privateKey,
+    );
+  } catch {
+    log(
+      "courriel NON signé : notification.mail.dkim.privateKey illisible (PEM non chiffré attendu)",
+      "ERROR",
+    );
+    return null;
+  }
+  const type = key.asymmetricKeyType;
+  if (type !== "rsa") {
+    log(
+      `courriel NON signé : clé DKIM ${type ?? "inconnue"}, nodemailer ne signe qu'en RSA (rsa-sha256)`,
+      "ERROR",
+    );
+    return null;
+  }
+  const bits = key.asymmetricKeyDetails?.modulusLength ?? 0;
+  if (bits < DKIM_MIN_BITS) {
+    log(
+      `courriel NON signé : clé DKIM de ${bits} bits, RFC 8301 en exige au moins ${DKIM_MIN_BITS}`,
+      "ERROR",
+    );
+    return null;
+  }
+  if (bits < DKIM_RECOMMENDED_BITS) {
+    log(
+      `clé DKIM de ${bits} bits : RFC 8301 recommande ${DKIM_RECOMMENDED_BITS}`,
+      "WARNING",
+    );
+  }
+  log(`courriel signé DKIM → d=${domain}; s=${selector}`, "INFO");
+  return { domainName: domain, keySelector: selector, privateKey: key };
+}
+
+/**
  * Fabrique le transport `nodemailer` — chargé ICI, au premier envoi, jamais à
  * l'import du module (ADR-0031 N12, S-notif-8).
  *
  * @param href - URL nettoyée par {@link readMailConnection}.
+ * @param dkim - signature lue par {@link readDkimSigning} ; absente, le message part non signé.
  */
 export function nodemailerTransport(
   href: string,
+  dkim: IDkimSigning | null = null,
 ): () => Promise<IMailTransport> {
   return async () => {
     const { createTransport } = await import("nodemailer");
@@ -339,6 +447,18 @@ export function nodemailerTransport(
       url: href,
       disableFileAccess: true,
       disableUrlAccess: true,
+      ...(dkim === null
+        ? {}
+        : {
+            dkim: {
+              domainName: dkim.domainName,
+              keySelector: dkim.keySelector,
+              privateKey: dkim.privateKey,
+              // sha1 est interdit (RFC 8301 §3.1) : épinglé, jamais hérité.
+              hashAlgo: "sha256",
+              headerFieldNames: DKIM_SIGNED_HEADERS,
+            },
+          }),
     });
     return {
       sendMail: (envelope) =>
@@ -678,6 +798,8 @@ export function openMailChannel(
     readonly attachments?: IAttachmentLimits;
     /** `notification.unsubscribe.mailto`. */
     readonly unsubscribeMailto?: string | null;
+    /** `notification.mail.dkim` ; absente, le message part non signé. */
+    readonly dkim?: Parameters<typeof readDkimSigning>[0];
   },
   log: IMailChannelOptions["log"],
   sources?: AttachmentSourceLookup,
@@ -706,6 +828,8 @@ export function openMailChannel(
     log(`notification.mail.url : ${warning}`, "WARNING");
   }
   log(`canal courriel inscrit → ${connection.display}`, "INFO");
+  const dkim =
+    config.dkim === undefined ? null : readDkimSigning(config.dkim, log);
   return new MailChannel({
     from: config.from,
     ...(config.attachments === undefined
@@ -713,7 +837,7 @@ export function openMailChannel(
       : { attachments: config.attachments }),
     ...(sources === undefined ? {} : { sources }),
     unsubscribeMailto: config.unsubscribeMailto ?? null,
-    transport: nodemailerTransport(connection.href),
+    transport: nodemailerTransport(connection.href, dkim),
     log,
   });
 }

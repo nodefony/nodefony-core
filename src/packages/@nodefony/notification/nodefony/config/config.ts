@@ -90,6 +90,66 @@ const attachmentsSchema = z
   });
 
 /**
+ * Nom DNS d'un domaine ou d'un sélecteur DKIM (RFC 6376 §3.1, `sub-domain`
+ * de RFC 5321) : étiquettes ASCII de 1 à 63 caractères, ni tiret en tête ni en
+ * queue. Un nom internationalisé s'écrit sous sa forme `xn--`.
+ */
+const DNS_NAME =
+  /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$/;
+
+/**
+ * Signature DKIM des courriels par l'application (RFC 6376, #989 L5). RFC 8058
+ * §4 exige qu'une signature couvre `List-Unsubscribe` ET
+ * `List-Unsubscribe-Post` ; un relais qui signe ne couvre pas toujours le
+ * second. Les trois champs vont ensemble : un seul absent, ou une clé
+ * illisible, et le canal part NON signé avec une ERROR au démarrage — le
+ * démarrage n'est jamais refusé, et un message transactionnel part toujours.
+ */
+const dkimSchema = z.strictObject({
+  /** Domaine signataire (`d=`), dont le DNS publie la clé publique. */
+  domain: z
+    .string()
+    .max(253)
+    .regex(DNS_NAME, {
+      message: "un nom de domaine ASCII (example.org, forme xn-- si accentué)",
+    })
+    .nullable()
+    .default(null)
+    .describe(
+      "Domaine signataire DKIM des courriels (d=) ; absent = l'application ne signe pas",
+    )
+    .meta({ env: "NF_NOTIFICATION_MAIL_DKIM_DOMAIN" }),
+
+  /** Sélecteur (`s=`) : la clé publique est lue en `<sélecteur>._domainkey.<domaine>`. */
+  selector: z
+    .string()
+    .max(63)
+    .regex(DNS_NAME, {
+      message: "un sélecteur DNS (2026a, mail.prod)",
+    })
+    .nullable()
+    .default(null)
+    .describe(
+      "Sélecteur DKIM (s=) : la clé publique est publiée en <sélecteur>._domainkey.<domaine>",
+    )
+    .meta({ env: "NF_NOTIFICATION_MAIL_DKIM_SELECTOR" }),
+
+  /**
+   * Clé privée RSA au format PEM, non chiffrée (2048 bits recommandés, RFC
+   * 8301 §3.2). Sur une seule ligne, les fins de ligne s'écrivent `\n`.
+   */
+  privateKey: z
+    .string()
+    .min(1)
+    .nullable()
+    .default(null)
+    .describe(
+      "Clé privée RSA DKIM au format PEM, non chiffrée (2048 bits recommandés ; sur une ligne, fins de ligne écrites \\n)",
+    )
+    .meta({ env: "NF_NOTIFICATION_MAIL_DKIM_PRIVATE_KEY", secret: true }),
+});
+
+/**
  * Le canal courriel (ADR-0031 N12). Sans `url`, il n'est pas inscrit : aucune
  * application n'écrit à une vraie adresse sans l'avoir configuré (S-notif-21).
  */
@@ -125,6 +185,9 @@ const mailSchema = z.strictObject({
 
   /** Bornes des pièces jointes et racine du lecteur `disk`. */
   attachments: attachmentsSchema.default(() => attachmentsSchema.parse({})),
+
+  /** Signature DKIM par l'application (RFC 6376) ; absente, le relais seul signe. */
+  dkim: dkimSchema.default(() => dkimSchema.parse({})),
 });
 
 /**
