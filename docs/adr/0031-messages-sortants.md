@@ -50,6 +50,9 @@ ADR-0023) ; le message dans l'application a son transport, le hub temps réel (A
 | Google, Yahoo (envois en nombre, 2024)               | SPF, DKIM et DMARC ; désinscription en un clic honorée sous deux jours ; plaintes sous 0,3 % | N7, N8   |
 | CNIL (art. L34-5 CPCE), FTC (CAN-SPAM)               | le consentement et la désinscription dépendent de la **finalité** du message                 | N7       |
 | SMS, poussée mobile                                  | aucune norme ouverte d'envoi utilisée par les frameworks ; API propres à chaque fournisseur  | N9       |
+| RFC 2183 §2.3, RFC 2231                              | pièce jointe : nom de fichier SANS dossier ; nom non ASCII encodé en paramètre étendu        | N13      |
+| RFC 2045 §5.1, §6.8                                  | syntaxe `type/sous-type` et paramètres ; une pièce binaire voyage en base64                  | N13      |
+| RFC 1870 (`SIZE`)                                    | le serveur annonce sa taille maximale ; nos bornes sont le plus petit dénominateur commun    | N13      |
 
 Antériorités (versions lues le 2026-11-29) : Symfony Mailer et Notifier 8.2, Laravel 13,
 Rails 8.1 et Noticed 3.2, AdonisJS mail 10.4, NestJS (`@nestjs/mail` 0.0.2), Django 6.1, Novu 3.21.
@@ -270,6 +273,55 @@ Mise en œuvre (#988), lue au source de `nodemailer` 10.6.1 et non supposée :
   tiers retire STARTTLS (RFC 3207 §6) — constaté sur le fil par le banc d'attaque. Des
   identifiants sur `smtp://` imposent donc `requireTLS` ; y renoncer s'écrit dans l'URL, et
   s'avertit.
+
+### N13. Pièces jointes : octets bornés ou référence relue à l'envoi
+
+Chaque point a été tranché par l'auteur, le 2026-12-05, sur le code de `MailChannel`, de
+`Notifier`, de la boîte d'envoi et de `nodemailer` 10.6.1 (#1092 ; scénarios S-notif-31 à 34).
+
+Antériorités lues : AdonisJS range le chemin (`attach`) et déconseille les octets en file
+(« `attachData` should not be used when queueing emails »), Rails reconstruit le message à
+l'exécution du job, Laravel référence un disque de stockage (`Attachment::fromStorageDisk`) ;
+aucun ne prévient que le fichier doit encore exister, sur le pod qui envoie. Les messageries
+plafonnent un message à 20-25 Mo encodés (Gmail, Outlook) et remplacent au-delà la pièce par un
+lien : un gros média part en lien signé, jamais en pièce jointe.
+
+- **D1 — Deux formes.** **Décision (validée par l'auteur le 2026-12-05) :** `content` (octets)
+  pour la petite pièce produite à la volée ; `{ source, key }` pour le reste, relu AU MOMENT de
+  l'envoi par un lecteur `IAttachmentSource` que l'application inscrit par son nom
+  (`registerAttachmentSource`, comme `registerChannel`), nom vérifié à la compilation par un
+  registre de types. Le module livre un lecteur : un disque sous une racine déclarée (NFS
+  compris), clé sortant de la racine refusée. S3, MinIO ou un autre stockage : l'application
+  écrit le lecteur avec son SDK — aucune dépendance ajoutée. Lecteur qui rend `null` (pièce
+  absente) → `failed`, qui lève (stockage en panne) → `retry`. `nodemailer` garde
+  `disableFileAccess` et `disableUrlAccess` : il ne lit jamais un chemin.
+- **D2 — Bornes, réglables.** **Décision (validée par l'auteur le 2026-12-05) :** 256 Kio
+  d'octets en ligne par message (la file garde jusqu'à `maxQueue` messages en RAM, réessais
+  compris : 256 Mo au pire par pod) ; 13 Mio au total, références comprises (18,65 Mo encodés,
+  sous les 20 Mo d'Outlook ; 14 Mio en feraient 20,09) ; 20 pièces. Octets en ligne et nombre
+  refusés au dépôt ; le total d'une référence se vérifie AVANT de la lire : le lecteur reçoit
+  `maxBytes` (`stat`, `ContentLength`) et lit au plus `maxBytes + 1` octets ; le module recompte.
+- **D3 — Une forme rangée, la même en mémoire et en base.** **Décision (validée par l'auteur le
+  2026-12-05) :** le contrat de canal gagne un membre OPTIONNEL `prepare(message)`, qui rend la
+  forme rangée ; le canal courriel y encode les octets UNE fois en base64 par `Buffer`. Mesuré
+  sur 256 Kio : base64 ×1,33 (0,5 ms) contre hex ×2, latin1 ×2,05 et refusé par `jsonb`
+  (`\u0000`), tableau de nombres ×3,57 ; `toBase64` natif absent de Node 24. Une colonne binaire
+  changerait le schéma du cœur pour au plus 85 Kio gagnés par message. Format rangé : 1 si les
+  pièces sortent avec la 10.1.0 (`@nodefony/notification@10.0.0` n'est qu'un nom réservé) ; au-delà,
+  une ligne AVEC pièces passe au format 2, qu'une version antérieure laisse en base au lieu de
+  l'envoyer amputée.
+- **D4 — Noms et types.** **Décision (validée par l'auteur le 2026-12-05) :** `filename`
+  obligatoire, refusé s'il porte un caractère de contrôle, `/` ou `\`, ou s'il dépasse 255
+  octets — refuser plutôt que laisser `nodemailer` réécrire en silence (S-notif-16) ; son
+  encodage reste à `nodemailer` (RFC 2231 et mot MIME pour les clients non conformes).
+  `contentType` facultatif (déduit de l'extension), syntaxe vérifiée, SANS liste blanche : un
+  relais accepte puis le destinataire rejette par un rebond — aucune liste ne protège la
+  délivrabilité, la doc nomme les types que les messageries refusent. `cid` facultatif (image
+  intégrée).
+- **D5 — À l'appel seulement.** **Décision (validée par l'auteur le 2026-12-05) :** les pièces
+  vivent dans le message de `send` ou `sendTemplate`, jamais dans le gabarit : la fusion
+  `{ ...message, ...composed }` donnerait le dernier mot au gabarit, et lui seul ne sait pas quel
+  fichier est la facture 1042.
 
 ## Alternatives écartées
 

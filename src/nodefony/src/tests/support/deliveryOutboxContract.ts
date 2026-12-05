@@ -117,6 +117,40 @@ export function runDeliveryOutboxContract<TTransaction>(
       assert.equal(got.leaseUntil, T0 + MINUTE);
     });
 
+    it("rend octet pour octet un corps qui porte une pièce jointe de 256 Kio encodée en base64", async () => {
+      // La forme rangée d'un courriel (ADR-0031 N13-D3) : octets nuls et hauts
+      // compris, que `latin1` ou `jsonb` n'auraient pas portés tels quels.
+      const bytes = new Uint8Array(256 * 1024);
+      for (let i = 0; i < bytes.length; i++) bytes[i] = (i * 151 + 7) % 256;
+      const base64 = Buffer.from(bytes).toString("base64");
+      const body = {
+        channel: "mail",
+        message: {
+          to: "ada@example.org",
+          subject: "Facture 1042",
+          attachments: [
+            {
+              filename: "Facture été n°1042.pdf",
+              contentType: "application/pdf",
+              base64,
+            },
+          ],
+        },
+      };
+      await outbox().insert(record("m-attach", { body, leaseUntil: 0 }));
+      const [got] = await outbox().claimExpired(
+        QUEUE,
+        "pod-b",
+        T0,
+        T0 + MINUTE,
+        10,
+      );
+      assert.ok(got, "la ligne au bail rendu doit être reprise");
+      // Chaîne base64 identique ⇒ octets identiques : rien n'a été tronqué,
+      // réencodé ni normalisé par le moteur.
+      assert.deepEqual(got.body, body);
+    });
+
     it("refuse un identifiant déjà rangé, sans toucher à l'original", async () => {
       await outbox().insert(
         record("m-dup", { body: { v: "original" }, leaseUntil: 0 }),

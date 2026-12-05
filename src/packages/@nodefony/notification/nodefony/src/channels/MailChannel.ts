@@ -5,11 +5,24 @@ import type {
 } from "../../interfaces/INotificationChannel";
 import type {
   IMailEnvelope,
+  IMailEnvelopeAttachment,
   IMailMessage,
   IMailTransport,
+  IStoredMailMessage,
 } from "../../interfaces/IMailMessage";
+import defaults from "../../config/config";
 import { isObject, type NotifierLogSeverity } from "../Notifier";
 import { NotificationError } from "../errors/NotificationError";
+import {
+  checkAttachments,
+  prepareMailMessage,
+  resolveAttachments,
+  type AttachmentSourceLookup,
+  type IAttachmentLimits,
+} from "./mailAttachments";
+
+/** Aucun lecteur inscrit : toute référence est refusée, nommée. */
+const NO_SOURCES: AttachmentSourceLookup = () => undefined;
 
 /** Nom du canal courriel au registre. */
 export const MAIL_CHANNEL = "mail";
@@ -319,6 +332,11 @@ export function nodemailerTransport(
           subject: envelope.subject,
           ...(envelope.text === undefined ? {} : { text: envelope.text }),
           ...(envelope.html === undefined ? {} : { html: envelope.html }),
+          ...(envelope.attachments === undefined
+            ? {}
+            : {
+                attachments: envelope.attachments.map(toNodemailerAttachment),
+              }),
           messageId: envelope.messageId,
         }),
       close: () => {
@@ -328,10 +346,46 @@ export function nodemailerTransport(
   };
 }
 
+/**
+ * Pièce jointe pour `nodemailer` : des octets (`Buffer`, vu sans copie), jamais
+ * un chemin ni une URL — le transport garde `disableFileAccess` et
+ * `disableUrlAccess`. Encodage du nom (RFC 2231, mot MIME) laissé à `nodemailer`.
+ */
+function toNodemailerAttachment(attachment: IMailEnvelopeAttachment): {
+  filename: string;
+  content: Buffer;
+  contentType?: string;
+  cid?: string;
+} {
+  const { content } = attachment;
+  return {
+    filename: attachment.filename,
+    content: Buffer.from(
+      content.buffer,
+      content.byteOffset,
+      content.byteLength,
+    ),
+    ...(attachment.contentType === undefined
+      ? {}
+      : { contentType: attachment.contentType }),
+    ...(attachment.cid === undefined ? {} : { cid: attachment.cid }),
+  };
+}
+
 /** Options d'un {@link MailChannel}. */
 export interface IMailChannelOptions {
   /** Expéditeur par défaut (`notification.mail.from`), ou `null`. */
   readonly from: string | null;
+  /**
+   * Bornes des pièces jointes (`notification.mail.attachments`) ; absentes, les
+   * défauts du schéma de configuration.
+   */
+  readonly attachments?: IAttachmentLimits;
+  /**
+   * Lecteurs de pièces jointes inscrits, par nom ; absent, toute pièce
+   * désignée par une clé est refusée.
+   */
+  readonly sources?: AttachmentSourceLookup;
   /** Fabrique du transport, appelée au PREMIER envoi seulement. */
   readonly transport: () => Promise<IMailTransport>;
   /** Journal : codes et identifiants, jamais d'adresse ni de corps. */
@@ -355,35 +409,78 @@ export interface IMailChannelOptions {
  * });
  * ```
  */
-export class MailChannel implements INotificationChannel<IMailMessage> {
+export class MailChannel implements INotificationChannel<
+  IMailMessage,
+  IStoredMailMessage
+> {
   readonly name = MAIL_CHANNEL;
   readonly #options: IMailChannelOptions;
+  readonly #limits: IAttachmentLimits;
+  readonly #sources: AttachmentSourceLookup;
   #transport: Promise<IMailTransport> | null = null;
 
   constructor(options: IMailChannelOptions) {
     this.#options = options;
+    this.#limits = options.attachments ?? defaults.mail.attachments;
+    this.#sources = options.sources ?? NO_SOURCES;
   }
 
   /** {@inheritDoc INotificationChannel.validate} */
   validate(message: IMailMessage): void {
     checkMailMessage(message, this.#options.from);
+    checkAttachments(
+      message.attachments,
+      this.#limits,
+      "deposit",
+      this.#sources,
+    );
+  }
+
+  /** {@inheritDoc INotificationChannel.prepare} */
+  prepare(message: IMailMessage): IStoredMailMessage {
+    return prepareMailMessage(message);
   }
 
   /** {@inheritDoc INotificationChannel.deliver} */
   async deliver(
-    message: IMailMessage,
+    message: IStoredMailMessage,
     delivery: IChannelDelivery,
   ): Promise<DeliveryOutcome> {
     const log = this.#options.log;
     let from: string;
     try {
       from = checkMailMessage(message, this.#options.from);
+      checkAttachments(
+        message.attachments,
+        this.#limits,
+        "stored",
+        this.#sources,
+      );
     } catch (error) {
       log(
         `courriel ${delivery.messageId} refusé : ${error instanceof NotificationError ? error.code : "invalide"}`,
         "ERROR",
       );
       return "failed";
+    }
+    // Les pièces AVANT le transport : une pièce absente n'ouvre pas de session SMTP.
+    let attachments: readonly IMailEnvelopeAttachment[] | undefined;
+    if (message.attachments !== undefined && message.attachments.length > 0) {
+      const resolved = await resolveAttachments(
+        message.attachments,
+        this.#limits,
+        this.#sources,
+      );
+      if ("outcome" in resolved) {
+        log(
+          `courriel ${delivery.messageId} essai ${delivery.attempt + 1} : ${resolved.reason} → ${resolved.outcome}`,
+          resolved.outcome === "retry" && !delivery.lastAttempt
+            ? "WARNING"
+            : "ERROR",
+        );
+        return resolved.outcome;
+      }
+      attachments = resolved.attachments;
     }
     let transport: IMailTransport;
     try {
@@ -399,7 +496,9 @@ export class MailChannel implements INotificationChannel<IMailMessage> {
       return "retry";
     }
     try {
-      await transport.sendMail(toEnvelope(message, from, delivery.messageId));
+      await transport.sendMail(
+        toEnvelope(message, from, delivery.messageId, attachments),
+      );
       return "sent";
     } catch (error) {
       const outcome = classifyMailError(error);
@@ -433,11 +532,17 @@ export class MailChannel implements INotificationChannel<IMailMessage> {
  *
  * @param config - `notification.mail` validée.
  * @param log - journal du service.
+ * @param sources - lecteurs de pièces jointes inscrits.
  * @returns le canal à inscrire, ou `null`.
  */
 export function openMailChannel(
-  config: { readonly url: string | null; readonly from: string | null },
+  config: {
+    readonly url: string | null;
+    readonly from: string | null;
+    readonly attachments?: IAttachmentLimits;
+  },
   log: IMailChannelOptions["log"],
+  sources?: AttachmentSourceLookup,
 ): MailChannel | null {
   if (config.url === null) {
     log(
@@ -465,15 +570,20 @@ export function openMailChannel(
   log(`canal courriel inscrit → ${connection.display}`, "INFO");
   return new MailChannel({
     from: config.from,
+    ...(config.attachments === undefined
+      ? {}
+      : { attachments: config.attachments }),
+    ...(sources === undefined ? {} : { sources }),
     transport: nodemailerTransport(connection.href),
     log,
   });
 }
 
 function toEnvelope(
-  message: IMailMessage,
+  message: IStoredMailMessage,
   from: string,
   messageId: string,
+  attachments: readonly IMailEnvelopeAttachment[] | undefined,
 ): IMailEnvelope {
   return {
     from,
@@ -484,6 +594,7 @@ function toEnvelope(
     subject: message.subject,
     ...(message.text === undefined ? {} : { text: message.text }),
     ...(message.html === undefined ? {} : { html: message.html }),
+    ...(attachments === undefined ? {} : { attachments }),
     messageId: mailMessageId(messageId, from),
   };
 }

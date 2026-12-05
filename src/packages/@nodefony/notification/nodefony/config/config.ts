@@ -37,6 +37,59 @@ import { z } from "zod";
  * config chargée d'un fichier, un `as never`, un override d'environnement.
  */
 /**
+ * Pièces jointes des courriels (ADR-0031 N13-D2). Les octets EN LIGNE attendent
+ * en mémoire avec le message : `maxQueue × maxInlineBytes` est le pire cas en RAM
+ * d'un pod (1000 × 256 Kio = 256 Mo). Le total, références comprises, reste sous
+ * les 20 Mo encodés qu'Outlook accepte (13 Mio → 18,65 Mo en base64 ; 14 Mio en
+ * feraient 20,09).
+ */
+const attachmentsSchema = z
+  .strictObject({
+    /** Octets en ligne (`content`) d'un message, toutes pièces confondues. */
+    maxInlineBytes: z
+      .number()
+      .int()
+      .min(0)
+      .default(256 * 1024)
+      .describe(
+        "Octets en ligne (content) des pièces jointes d'un courriel, au plus — ils attendent en mémoire et en base",
+      ),
+    /** Total d'un message, pièces lues par un lecteur comprises. */
+    maxTotalBytes: z
+      .number()
+      .int()
+      .min(1)
+      .default(13 * 1024 * 1024)
+      .describe(
+        "Octets de toutes les pièces jointes d'un courriel, références comprises, au plus",
+      ),
+    /** Pièces d'un message au plus. */
+    maxCount: z
+      .number()
+      .int()
+      .min(0)
+      .default(20)
+      .describe("Pièces jointes d'un courriel, au plus"),
+    /**
+     * Racine du lecteur `disk` : une clé `{ source: "disk", key }` se lit sous
+     * ce dossier, jamais au-dehors. Relative = au dossier de l'application.
+     * Absente = lecteur `disk` non inscrit.
+     */
+    root: z
+      .string()
+      .min(1)
+      .nullable()
+      .default(null)
+      .describe(
+        "Dossier du lecteur de pièces jointes « disk » (partagé entre les pods : NFS, volume) ; absent = lecteur non inscrit",
+      ),
+  })
+  .refine((c) => c.maxInlineBytes <= c.maxTotalBytes, {
+    message: "maxInlineBytes ne peut dépasser maxTotalBytes",
+    path: ["maxInlineBytes"],
+  });
+
+/**
  * Le canal courriel (ADR-0031 N12). Sans `url`, il n'est pas inscrit : aucune
  * application n'écrit à une vraie adresse sans l'avoir configuré (S-notif-21).
  */
@@ -69,6 +122,9 @@ const mailSchema = z.strictObject({
       "Expéditeur par défaut des courriels (Nom <adresse@domaine>) ; absent = chaque message donne le sien",
     )
     .meta({ env: "NF_NOTIFICATION_MAIL_FROM" }),
+
+  /** Bornes des pièces jointes et racine du lecteur `disk`. */
+  attachments: attachmentsSchema.default(() => attachmentsSchema.parse({})),
 });
 
 export const notificationConfigSchema = z

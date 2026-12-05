@@ -30,6 +30,14 @@ import { defineNotificationConfig } from "../config/defineModuleConfig";
 import { Notifier, type INotifierStatus } from "../src/Notifier";
 import { NotificationError } from "../src/errors/NotificationError";
 import { openMailChannel, type MailChannel } from "../src/channels/MailChannel";
+import {
+  DISK_ATTACHMENT_SOURCE,
+  DiskAttachmentSource,
+} from "../src/attachments/DiskAttachmentSource";
+import type {
+  AttachmentSourceName,
+  IAttachmentSource,
+} from "../interfaces/IAttachmentSource";
 import { TemplateComposer } from "../src/templates/TemplateComposer";
 import type {
   IComposedMessage,
@@ -70,6 +78,8 @@ class NotificationService extends Service implements INotificationService {
   readonly #notifier: Notifier;
   readonly #mail: MailChannel | null;
   #composer: TemplateComposer | null = null;
+  /** Lecteurs de pièces jointes, par nom — créé à la première inscription. */
+  #sources: Map<string, IAttachmentSource> | null = null;
 
   constructor(module: Module) {
     // La config que le module a VALIDÉE à `onKernelRegister`, relue par le même
@@ -95,6 +105,7 @@ class NotificationService extends Service implements INotificationService {
       newMessageId: () => randomUUID(),
       log: (message, severity) => this.log(message, severity),
     });
+    if (merged.enabled) this.#openDiskSource();
     this.#mail = merged.enabled ? this.#openMail() : null;
     if (merged.enabled) {
       this.kernel?.once("onBoot", () => this.#open());
@@ -115,16 +126,53 @@ class NotificationService extends Service implements INotificationService {
    * premier envoi.
    */
   #openMail(): MailChannel | null {
-    const mail = openMailChannel(this.cfg.mail, (message, severity) =>
-      this.log(message, severity),
+    const mail = openMailChannel(
+      this.cfg.mail,
+      (message, severity) => this.log(message, severity),
+      (name) => this.#sources?.get(name),
     );
     if (mail !== null) this.#notifier.registerChannel(mail);
     return mail;
   }
 
+  /**
+   * Inscrit le lecteur `disk` si `notification.mail.attachments.root` est posé
+   * — relative, la racine part du dossier de l'application. Aucune lecture du
+   * disque ici : une racine absente se constate au premier envoi, en réessai.
+   */
+  #openDiskSource(): void {
+    const root = this.cfg.mail.attachments.root;
+    if (root === null) return;
+    const resolved = path.resolve(this.kernel?.path ?? process.cwd(), root);
+    this.#addSource(new DiskAttachmentSource(resolved));
+    this.log(
+      `lecteur de pièces jointes « ${DISK_ATTACHMENT_SOURCE} » inscrit → ${resolved}`,
+      "INFO",
+    );
+  }
+
+  /** {@inheritDoc INotificationService.registerAttachmentSource} */
+  registerAttachmentSource(
+    source: IAttachmentSource & { readonly name: AttachmentSourceName },
+  ): void {
+    this.#addSource(source);
+  }
+
+  #addSource(source: IAttachmentSource): void {
+    const sources = (this.#sources ??= new Map());
+    if (sources.has(source.name)) {
+      throw new NotificationError(
+        `lecteur de pièces jointes « ${source.name} » déjà inscrit`,
+        "NOTIFICATION_ATTACHMENT_SOURCE_TAKEN",
+        { source: source.name },
+      );
+    }
+    sources.set(source.name, source);
+  }
+
   /** {@inheritDoc INotificationService.registerChannel} */
   registerChannel<K extends NotificationChannelName>(
-    channel: INotificationChannel<INotificationChannelRegistry[K]> & {
+    channel: INotificationChannel<INotificationChannelRegistry[K], unknown> & {
       readonly name: K;
     },
   ): void {

@@ -1,3 +1,55 @@
+import type {
+  AttachmentSourceName,
+  IAttachmentSourceRegistry,
+} from "./IAttachmentSource";
+
+/** Ce que toute pièce jointe déclare, quelle que soit sa forme. */
+interface IMailAttachmentHead {
+  /**
+   * Nom du fichier tel que le destinataire le voit — accents permis (encodé
+   * par RFC 2231). Refusé s'il porte un caractère de contrôle, `/` ou `\`, ou
+   * s'il dépasse 255 octets en UTF-8.
+   */
+  readonly filename: string;
+  /**
+   * Type MIME (`application/pdf`, `text/calendar; method=REQUEST`), syntaxe
+   * RFC 2045 vérifiée. Absent : déduit de l'extension du nom.
+   */
+  readonly contentType?: string;
+  /** Identifiant d'une image intégrée au HTML (`<img src="cid:logo">`). */
+  readonly cid?: string;
+}
+
+/**
+ * Pièce jointe donnée par ses OCTETS : la petite pièce produite à la volée
+ * (facture, relevé). Une chaîne est encodée en UTF-8. Le total des octets en
+ * ligne d'un message est borné (`notification.mail.attachments.maxInlineBytes`,
+ * 256 Kio) : ils attendent en mémoire et en base avec le message.
+ */
+export interface IMailInlineAttachment extends IMailAttachmentHead {
+  readonly content: Uint8Array | string;
+  readonly source?: never;
+  readonly key?: never;
+}
+
+/**
+ * Pièce jointe désignée par une CLÉ, relue au moment de l'envoi par le lecteur
+ * `source` (ADR-0031 N13-D1) : le fichier partagé, le gros document. Absente à
+ * l'envoi, le message échoue en la nommant.
+ */
+export type IMailSourceAttachment = {
+  readonly [S in AttachmentSourceName]: IMailAttachmentHead & {
+    /** Lecteur inscrit par `registerAttachmentSource` (`disk` est livré). */
+    readonly source: S;
+    /** Ce que le lecteur sait retrouver : chemin sous la racine, clé d'objet… */
+    readonly key: Extract<IAttachmentSourceRegistry[S], string>;
+    readonly content?: never;
+  };
+}[AttachmentSourceName];
+
+/** Une pièce jointe : par ses octets, ou par une clé relue à l'envoi. */
+export type IMailAttachment = IMailInlineAttachment | IMailSourceAttachment;
+
 /**
  * Un courriel à remettre par le canal `mail` : destinataires, sujet et corps,
  * texte ou HTML. Tous les champs d'en-tête refusent une fin de ligne
@@ -30,6 +82,58 @@ export interface IMailMessage {
   readonly bcc?: string | readonly string[];
   /** Adresse de réponse. */
   readonly replyTo?: string;
+  /**
+   * Pièces jointes — 20 au plus, 13 Mio au total références comprises
+   * (`notification.mail.attachments`). Données à l'appel (`send`,
+   * `sendTemplate`), jamais par un gabarit.
+   *
+   * @example
+   * ```ts
+   * await notifications.send("mail", {
+   *   to: client.email,
+   *   subject: "Votre facture 1042",
+   *   text: "Vous trouverez votre facture en pièce jointe.",
+   *   attachments: [
+   *     { filename: "Facture 1042.pdf", content: pdf, contentType: "application/pdf" },
+   *     { filename: "Conditions générales.pdf", source: "disk", key: "cgv/2026.pdf" },
+   *   ],
+   * });
+   * ```
+   */
+  readonly attachments?: readonly IMailAttachment[];
+}
+
+/**
+ * Pièce jointe telle qu'elle attend dans la file et dans la boîte d'envoi : les
+ * octets en ligne encodés UNE fois en base64 (`base64`), au dépôt — la même
+ * forme en mémoire et en base, si bien que le premier essai et le réessai
+ * après redémarrage lisent la même chose (ADR-0031 N13-D3, S-notif-31).
+ */
+export type IStoredMailAttachment =
+  | (IMailAttachmentHead & {
+      /** Octets de la pièce, base64 standard (RFC 4648 §4). */
+      readonly base64: string;
+    })
+  | (IMailAttachmentHead & {
+      readonly source: string;
+      readonly key: string;
+    });
+
+/**
+ * Courriel tel que le canal le reçoit à chaque essai : le message déposé, ses
+ * pièces jointes sous leur forme rangée ({@link IStoredMailAttachment}). Relu
+ * de la base, il est revérifié avant de partir.
+ */
+export type IStoredMailMessage = Omit<IMailMessage, "attachments"> & {
+  readonly attachments?: readonly IStoredMailAttachment[];
+};
+
+/** Pièce jointe remise au transport : octets résolus, références relues. */
+export interface IMailEnvelopeAttachment {
+  readonly filename: string;
+  readonly content: Uint8Array;
+  readonly contentType?: string;
+  readonly cid?: string;
 }
 
 /**
@@ -45,6 +149,8 @@ export interface IMailEnvelope {
   readonly subject: string;
   readonly text?: string;
   readonly html?: string;
+  /** Pièces jointes, octets résolus. */
+  readonly attachments?: readonly IMailEnvelopeAttachment[];
   /** `<identifiant@domaine>` — le même à chaque essai du même message. */
   readonly messageId: string;
 }

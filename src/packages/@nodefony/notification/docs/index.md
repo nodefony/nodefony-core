@@ -12,7 +12,7 @@ status: draft
 > l'envoi.
 
 Cette page est **surfacée dans Studio** (onglet Docs du module). Les décisions qu'elle applique
-vivent dans l'[ADR-0031](../../../../../docs/adr/0031-messages-sortants.md) (N2 à N4).
+vivent dans l'[ADR-0031](../../../../../docs/adr/0031-messages-sortants.md) (N2 à N4, N13 pour les pièces jointes).
 
 ## Ce que fait le module
 
@@ -125,6 +125,88 @@ le canal courriel, l'expéditeur étant le compte de l'URL : un fournisseur gran
 expéditeur. Vert = le serveur a répondu `250`. Pour comparer le rendu, envoyer le même gabarit à
 Mailpit et ouvrir les deux.
 
+### Pièces jointes
+
+Une pièce se donne de deux façons (ADR-0031 N13), toujours **à l'appel** — `send` ou
+`sendTemplate`, jamais dans un gabarit, qui ne sait pas quel fichier est la facture 1042 :
+
+```ts
+await this.notifications.sendTemplate(
+  "mail",
+  "invoice",
+  {
+    to: client.email,
+    attachments: [
+      // Par ses OCTETS : la petite pièce produite à la volée (256 Kio en tout par message).
+      {
+        filename: "Facture été n°1042.pdf",
+        content: pdf,
+        contentType: "application/pdf",
+      },
+      // Par une CLÉ, relue AU MOMENT de l'envoi : rien n'est recopié dans la boîte d'envoi.
+      {
+        filename: "Conditions générales.pdf",
+        source: "disk",
+        key: "cgv/2026.pdf",
+      },
+    ],
+  },
+  { locale: client.locale, data: { invoice } },
+);
+```
+
+- **`content`** — un `Uint8Array` (un `Buffer` en est un) ou une chaîne, encodée en UTF-8
+  (relevé CSV, invitation `text/calendar; method=REQUEST`). Ces octets attendent avec le message,
+  en mémoire et en base : le pire cas en RAM d'un pod est `maxQueue × maxInlineBytes`
+  (1000 × 256 Kio). Au-delà, passer par une clé.
+- **`{ source, key }`** — un lecteur inscrit relit la pièce à chaque essai, depuis n'importe quel
+  pod. Absente → le message échoue en la nommant (pas de réessai sans fin) ; stockage en panne →
+  réessai. Le module livre le lecteur **`disk`**, inscrit quand
+  `notification.mail.attachments.root` est posé : la clé est un chemin relatif à cette racine,
+  refusé au dépôt s'il en sort (`../`, chemin absolu), et un lien symbolique qui en sort se lit
+  comme une pièce absente. Pour un dossier partagé entre pods, un volume monté partout (NFS).
+- **`filename`** obligatoire, accents permis (encodé selon RFC 2231 par `nodemailer`) ; refusé
+  s'il porte un caractère de contrôle, `/` ou `\`, ou dépasse 255 octets. **`contentType`**
+  facultatif (déduit de l'extension), syntaxe RFC 2045 vérifiée. **`cid`** pour une image
+  intégrée au HTML (`<img src="cid:logo@app">`).
+- **Bornes** : 20 pièces, 13 Mio au total références comprises — 18,65 Mo une fois encodés, sous
+  les 20 Mo qu'Outlook accepte. Un gros média part en **lien**, jamais en pièce jointe.
+
+Un lecteur pour S3, MinIO ou une base s'écrit avec le SDK de l'application — le module n'en
+dépend pas. Il vérifie la taille AVANT de lire et ne rend jamais plus de `maxBytes + 1` octets :
+
+```ts
+import type { IAttachmentSource } from "@nodefony/notification";
+
+declare module "@nodefony/notification" {
+  interface IAttachmentSourceRegistry {
+    invoices: string; // nom du lecteur → type de ses clés
+  }
+}
+
+const invoices = {
+  name: "invoices" as const,
+  async read(key, { maxBytes }) {
+    const head = await s3
+      .send(new HeadObjectCommand({ Bucket, Key: key }))
+      .catch(() => null);
+    if (head === null) return null; // absente → échec définitif
+    if ((head.ContentLength ?? 0) > maxBytes)
+      return new Uint8Array(maxBytes + 1); // trop grosse
+    const object = await s3.send(new GetObjectCommand({ Bucket, Key: key }));
+    return (await object.Body?.transformToByteArray()) ?? null; // exception → réessai
+  },
+} satisfies IAttachmentSource;
+// Au démarrage du module qui l'apporte, avant le premier envoi :
+notifications.registerAttachmentSource(invoices);
+```
+
+**Ce que le module ne filtre pas** : le type. Aucune liste blanche ne protège la délivrabilité —
+un relais accepte, puis le destinataire rejette par un rebond. Gmail et Outlook refusent les
+exécutables et les scripts (`.exe`, `.bat`, `.cmd`, `.com`, `.js`, `.vbs`, `.ps1`, `.jar`,
+`.msi`, `.scr`…), **y compris dans une archive** : consulter leurs listes à jour avant d'envoyer
+autre chose qu'un document.
+
 ## Composer depuis un gabarit traduit
 
 Un message s'écrit une fois par langue, en fichiers [Eta](https://eta.js.org), et part en une
@@ -233,6 +315,14 @@ use("@nodefony/notification", {
   maxRetries: 5, // réessais après le premier essai
   leaseMs: 300_000, // bail d'une instance sur ses messages rangés
   sweepIntervalMs: 60_000, // période du balayage
+  mail: {
+    attachments: {
+      maxInlineBytes: 256 * 1024, // octets en ligne (content) d'un courriel
+      maxTotalBytes: 13 * 1024 * 1024, // toutes pièces, références comprises
+      maxCount: 20, // pièces d'un courriel
+      root: "var/attachments", // racine du lecteur « disk » ; absente = lecteur non inscrit
+    },
+  },
 }),
 ```
 
@@ -299,6 +389,12 @@ compte comme un échec définitif et part dans le journal avec l'identifiant du 
 Facultatif, `validate(message)` refuse un message malformé AU DÉPÔT, avant tout rangement : la
 faute remonte à l'appelant au lieu de devenir un échec en arrière-plan.
 
+Facultatif, `prepare(message)` rend la forme sous laquelle le message ATTEND — dans la file
+comme dans la boîte d'envoi — et que `deliver` reçoit : ce qui ne traverse pas JSON (des
+octets) s'y encode une fois, au dépôt. Sans lui, un `Uint8Array` partirait intact au premier
+essai, servi par la file en mémoire, et deviendrait `{"0":37,…}` au réessai relu en base. Le
+second paramètre de type le dit : `INotificationChannel<IMessage, IStoredMessage>`.
+
 ## Tests d'application
 
 `MemoryChannel` (`MemoryChannel.ts#MemoryChannel`) garde chaque remise (`deliveries`) et rend le
@@ -318,6 +414,11 @@ verdict qu'on lui dicte — de quoi éprouver réessais et échecs sans réseau.
 | `NOTIFICATION_STORE_UNAVAILABLE`               | rangement nommé introuvable, en production                                               |
 | `NOTIFICATION_MAIL_INVALID`                    | courriel malformé (champ nommé) — rien n'est déposé                                      |
 | `NOTIFICATION_MAIL_HEADER_INJECTION`           | fin de ligne dans un en-tête — rien n'est déposé                                         |
+| `NOTIFICATION_ATTACHMENT_TOO_MANY`             | plus de pièces que `mail.attachments.maxCount`                                           |
+| `NOTIFICATION_ATTACHMENT_TOO_LARGE`            | octets en ligne au-delà de `mail.attachments.maxInlineBytes`                             |
+| `NOTIFICATION_ATTACHMENT_SOURCE_UNKNOWN`       | `source` d'une pièce : lecteur non inscrit                                               |
+| `NOTIFICATION_ATTACHMENT_SOURCE_TAKEN`         | deux lecteurs de pièces sous le même nom                                                 |
+| `NOTIFICATION_ATTACHMENT_KEY_REFUSED`          | clé du lecteur `disk` qui sort de sa racine                                              |
 | `NOTIFICATION_TEMPLATE_NOT_FOUND`              | gabarit, module ou langue introuvable                                                    |
 | `NOTIFICATION_TEMPLATE_INVALID`                | fichier mal nommé, HTML sans texte, sujet sur plusieurs lignes, clé réservée dans `data` |
 | `NOTIFICATION_PUBLIC_URL_MISSING`              | `link()` appelé sans `publicUrl` configurée                                              |
