@@ -599,11 +599,15 @@ describe("console — tranches, sous-groupes, master", () => {
     expect(edges(d)).toContain("film:afl>solo");
     expect(edges(d)).not.toContain("film:pfl>solo");
     expect(d.monitor).toBe("solo");
-    // La prise AFL est le nœud du fader : avant le nœud de mute (la sortie).
-    expect(film.strip?.postFader).not.toBe(film.meterOut);
+    // La prise AFL est le nœud du fader : avant le nœud de mute (la sortie
+    // de la tranche). Après le mute, le gain du ducking (une tranche music),
+    // où se lit le vumètre de sortie : il voit la musique baissée.
+    const muteNode = film.strip?.output ?? asNode(fakeNode("x"));
+    expect(film.strip?.postFader).not.toBe(muteNode);
     expect(asFake(film.strip?.postFader ?? asNode(fakeNode("x"))).to).toContain(
-      asFake(film.meterOut),
+      asFake(muteNode),
     );
+    expect(asFake(muteNode).to).toContain(asFake(film.meterOut));
     // Un solo pris en AFL part de la prise AFL ; un broadcast suit le même mode.
     concert.solo(true);
     expect(edges(d)).toContain("concert:afl>solo");
@@ -648,10 +652,12 @@ describe("console — tranches, sous-groupes, master", () => {
     film.fader(-Infinity);
     expect(film.state.faderDb).toBe(-Infinity);
     film.fader(-10);
+    // Le mute est le nœud de sortie de la tranche (le ducking vient après).
+    const muteNode = film.strip?.output ?? asNode(fakeNode("x"));
     film.mute(true);
-    expect(asFake(film.meterOut).gain.target).toBe(0);
+    expect(asFake(muteNode).gain.target).toBe(0);
     film.mute(false);
-    expect(asFake(film.meterOut).gain.target).toBe(1);
+    expect(asFake(muteNode).gain.target).toBe(1);
     expect(
       asFake(film.strip?.postFader ?? asNode(fakeNode("x"))).gain.target,
     ).toBeCloseTo(0.3162, 4);

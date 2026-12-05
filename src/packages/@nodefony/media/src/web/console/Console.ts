@@ -65,7 +65,19 @@
  *    de sources tient dans un onglet ; au-delà, le mixage par auditeur se fait
  *    côté serveur.
  *
- * Réduction : ni ducking.
+ * Ducking (nodefony-core#1097, ADR média D3, D5, D7) :
+ *  - permis à `music` seule ; `voice` et `broadcast` lèvent `MediaPolicyError` ;
+ *  - chaque tranche `music` porte un gain à elle, APRÈS le mute (à 1 :
+ *    l'identité). Les envois post-fader, le mix-minus et le vumètre de sortie
+ *    voient donc la musique baissée, comme l'antenne ;
+ *  - la commande se joue dans le fil audio : la détection de parole
+ *    (`voiceActivity.worklet`) rend la PRÉSENCE de la voix (0 à 1, en rampe),
+ *    qui mène ce gain par son `AudioParam` : gain = 1 + présence × (g − 1),
+ *    g = la profondeur demandée. Aucun aller et retour par le fil principal ;
+ *  - les voix qui commandent sont prises APRÈS leur mute : une voix coupée
+ *    ne baisse plus la musique, qu'elle soit à l'antenne ou non ;
+ *  - une détection par jeu de voix et d'enveloppe, partagée entre les
+ *    tranches qu'elle baisse (chaque processeur coûte au fil audio).
  */
 import { MediaPolicyError, allows } from "../../model/policy";
 import type { Treatment } from "../../model/policy";
@@ -73,10 +85,11 @@ import { FADER_MAX_DB } from "../../model/faderLaw";
 import type {
   ChannelLayout,
   Gain,
+  IDuckingSpec,
   IMixMinusSpec,
   SourceKind,
 } from "../../model/types";
-import { clampDb, dbToGain } from "../../model/units";
+import { RAMP_TAU_S, clampDb, dbToGain } from "../../model/units";
 import { MediaGraphError } from "../engine/AudioGraph";
 import type {
   IAudioGraph,
@@ -87,6 +100,10 @@ import type {
   SourceSpec,
 } from "../engine/AudioGraph";
 import { rampTo } from "../engine/Ramp";
+import {
+  createVoiceActivityNode,
+  loadVoiceActivityWorklet,
+} from "../engine/taps/VoiceActivityTap";
 import { FLAT_EQ, createChannelStrip } from "./ChannelStrip";
 import type { IChannelStrip, IEqSettings, StripFactory } from "./ChannelStrip";
 import { monitorSource } from "./SoloLogic";
@@ -142,6 +159,8 @@ export interface IChannelState {
   faderDb: Gain;
   /** Bus où la tranche est envoyée. */
   assigned: string[];
+  /** Ducking en service (`null` : aucun). */
+  ducking: IDuckingSpec | null;
 }
 
 export interface IConsoleChannel {
@@ -177,6 +196,17 @@ export interface IConsoleChannel {
   fader(db: Gain): void;
   /** Envoie (ou cesse d'envoyer) la tranche vers ce bus. Permis à tout `kind`. */
   assign(busId: string, on: boolean): void;
+  /**
+   * Baisse la tranche tant qu'une des voix désignées parle (`null` : plus de
+   * ducking). Permis à `music` seule. Les contrôles sont faits AVANT la
+   * promesse (erreur levée tout de suite) ; la promesse attend le chargement
+   * du processeur de détection.
+   *
+   * @throws MediaPolicyError sur une source `voice` ou `broadcast`
+   * @throws MediaGraphError `unknown` (voix inconnue), `unsupported` (voix
+   *   qui n'est pas `voice`, profondeur non positive, liste vide)
+   */
+  duck(spec: IDuckingSpec | null): Promise<void>;
 }
 
 /** Options d'une sortie en flux. */
@@ -306,6 +336,90 @@ export function createConsole(
     { output: IStreamOutput; close: () => void }
   >();
   /** Les mix-minus et les tranches qui y entrent. */
+  /**
+   * Une détection de parole qui commande : ses voix, et combien de tranches
+   * elle baisse. Clé : les voix triées et l'enveloppe.
+   */
+  interface IDucker {
+    key: string;
+    node: AudioWorkletNode;
+    /** Les sorties des voix branchées sur sa détection. */
+    inputs: Map<string, AudioNode>;
+    users: number;
+  }
+  const duckers = new Map<string, IDucker>();
+  /** Le ducking de chaque tranche `music` : son gain, l'échelle qui le mène, sa commande. */
+  interface IDuck {
+    gain: GainNode;
+    scale: GainNode | null;
+    ducker: IDucker | null;
+    /** Le dernier appel à `duck()` : un chargement dépassé n'est pas appliqué. */
+    generation: number;
+  }
+  const ducks = new Map<string, IDuck>();
+  /** Le temps d'un fondu, avant de débrancher (comme le graphe). */
+  const FADE_MS = RAMP_TAU_S * 8 * 1000;
+  const realtime =
+    typeof AudioContext !== "undefined" && ctx instanceof AudioContext;
+  /** Après le fondu, en temps réel ; hors ligne, le nœud reste, à zéro. */
+  const afterFade = (act: () => void): void => {
+    if (realtime) setTimeout(act, FADE_MS);
+  };
+  /** Débranche `from` de `to`, s'ils l'étaient encore. */
+  const unplug = (from: AudioNode, to: AudioNode): void => {
+    try {
+      from.disconnect(to);
+    } catch {
+      // Déjà débranchés (la tranche a été retirée entre-temps).
+    }
+  };
+
+  const acquireDucker = (spec: IDuckingSpec): IDucker => {
+    const attackMs = spec.attackMs ?? 150;
+    const releaseMs = spec.releaseMs ?? 800;
+    const by = [...new Set(spec.by)].toSorted();
+    const key = `${by.join(",")}|${String(attackMs)}|${String(releaseMs)}`;
+    const known = duckers.get(key);
+    if (known !== undefined) {
+      known.users++;
+      return known;
+    }
+    const node = createVoiceActivityNode(ctx, { attackMs, releaseMs }, 1);
+    const inputs = new Map<string, AudioNode>();
+    for (const id of by) {
+      const post = posts.get(id);
+      if (post === undefined) continue;
+      post.output.connect(node);
+      inputs.set(id, post.output);
+    }
+    const ducker: IDucker = { key, node, inputs, users: 1 };
+    duckers.set(key, ducker);
+    return ducker;
+  };
+
+  const releaseDucker = (ducker: IDucker): void => {
+    ducker.users--;
+    if (ducker.users > 0) return;
+    duckers.delete(ducker.key);
+    afterFade(() => {
+      for (const output of ducker.inputs.values()) unplug(output, ducker.node);
+      ducker.node.disconnect();
+      ducker.node.port.close();
+    });
+  };
+
+  /** Rend la tranche à 1, en fondu, et lâche sa commande. */
+  const releaseDuck = (duck: IDuck): void => {
+    const { scale, ducker } = duck;
+    duck.scale = null;
+    duck.ducker = null;
+    if (scale !== null) {
+      rampTo(ctx, scale.gain, 0);
+      afterFade(() => scale.disconnect());
+    }
+    if (ducker !== null) releaseDucker(ducker);
+  };
+
   const minus = new Map<
     string,
     { spec: IMixMinusSpec; bus: IBus; members: Set<string> }
@@ -509,10 +623,14 @@ export function createConsole(
        * programme. Sans `kind` pour ce dernier : ses câbles vers les bus
        * sont en fondu, comme ceux de toute tranche.
        */
+      /** Le gain du ducking : après le mute, sur les seules tranches qui y ont droit. */
+      const duckGain =
+        strip !== null && allows(kind, "ducking") ? ctx.createGain() : null;
+      if (strip !== null && duckGain !== null) strip.output.connect(duckGain);
       const out: IOutlet =
         strip === null
           ? { id: `${id}:tranche`, output: gate ?? source.output }
-          : { id: `${id}:tranche`, output: strip.output, kind };
+          : { id: `${id}:tranche`, output: duckGain ?? strip.output, kind };
       graph.connect(
         source,
         {
@@ -549,6 +667,7 @@ export function createConsole(
         solo: false,
         faderDb: 0,
         assigned: [],
+        ducking: null,
       };
       /** La tranche, ou l'erreur de politique qui dit pourquoi il n'y en a pas. */
       const need = (treatment: Treatment): IChannelStrip => {
@@ -686,8 +805,67 @@ export function createConsole(
           if (on) state.assigned.push(busId);
           refreshMinus();
         },
+        duck(ducking) {
+          need("ducking");
+          const duck = ducks.get(id);
+          if (duck === undefined) throw new MediaPolicyError(kind, "ducking");
+          if (ducking !== null) {
+            if (ducking.by.length === 0)
+              throw new MediaGraphError(
+                "unsupported",
+                "aucune voix ne commande le ducking",
+              );
+            if (!(ducking.depthDb > 0 && Number.isFinite(ducking.depthDb)))
+              throw new MediaGraphError(
+                "unsupported",
+                `profondeur de ducking invalide : ${String(ducking.depthDb)} dB`,
+              );
+            for (const voiceId of ducking.by) {
+              const voice = channels.get(voiceId);
+              if (voice === undefined)
+                throw new MediaGraphError(
+                  "unknown",
+                  `voix inconnue : « ${voiceId} »`,
+                );
+              if (voice.kind !== "voice")
+                throw new MediaGraphError(
+                  "unsupported",
+                  `« ${voiceId} » n'est pas une voix (${voice.kind}) : elle ne commande pas un ducking`,
+                );
+            }
+          }
+          const generation = ++duck.generation;
+          releaseDuck(duck);
+          state.ducking =
+            ducking === null ? null : { ...ducking, by: [...ducking.by] };
+          if (ducking === null) return Promise.resolve();
+          const depth = dbToGain(-ducking.depthDb) - 1;
+          const wanted = ducking;
+          const apply = async (): Promise<void> => {
+            await loadVoiceActivityWorklet(ctx);
+            if (duck.generation !== generation || !channels.has(id)) return;
+            const ducker = acquireDucker(wanted);
+            const scale = ctx.createGain();
+            scale.gain.value = 0;
+            ducker.node.connect(scale);
+            scale.connect(duck.gain.gain);
+            // La profondeur elle-même arrive en rampe : une voix qui parle
+            // déjà au moment du réglage ne fait pas sauter la musique.
+            rampTo(ctx, scale.gain, depth);
+            duck.scale = scale;
+            duck.ducker = ducker;
+          };
+          return apply();
+        },
       };
       channels.set(id, channel);
+      if (duckGain !== null)
+        ducks.set(id, {
+          gain: duckGain,
+          scale: null,
+          ducker: null,
+          generation: 0,
+        });
       channel.assign(MASTER_BUS, true);
       return channel;
     },
@@ -702,6 +880,20 @@ export function createConsole(
       graph.isolate(`${id}:afl`);
       taps.delete(id);
       posts.delete(id);
+      // Ducking : la tranche baissée lâche sa commande ; une voix qui
+      // commandait est débranchée des détections (la consigne reste).
+      const duck = ducks.get(id);
+      if (duck !== undefined) {
+        duck.generation++;
+        releaseDuck(duck);
+        ducks.delete(id);
+      }
+      for (const ducker of duckers.values()) {
+        const output = ducker.inputs.get(id);
+        if (output === undefined) continue;
+        unplug(output, ducker.node);
+        ducker.inputs.delete(id);
+      }
       // Ses envois de mix-minus sont déjà débranchés avec la tranche.
       for (const mm of minus.values()) mm.members.delete(id);
       graph.detachSource(id);

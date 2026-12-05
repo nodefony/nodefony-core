@@ -46,6 +46,12 @@ import type {
   ISource,
 } from "../src/web/engine/AudioGraph";
 import { createLoudnessTap } from "../src/web/engine/taps/LoudnessTap";
+import { createRecorderTap } from "../src/web/engine/taps/RecorderTap";
+import type { IRecordingDevice } from "../src/web/engine/taps/RecorderTap";
+import { createVoiceActivityTap } from "../src/web/engine/taps/VoiceActivityTap";
+import { MediaGraphError } from "../src/web/engine/AudioGraph";
+import { pinkNoiseLoop } from "../consoleDemo/loops";
+import { VOICE_SECONDS, voiceTrack } from "./referenceVoice";
 import {
   BANK_INPUTS,
   createPeakBank,
@@ -1679,5 +1685,230 @@ describe("rendu réel — sorties en flux et mix-minus (nodefony-core#1095)", ()
     expect(click(x, ref)).toBeLessThanOrEqual(2);
     expect(tones(x, 2, [0.7, 1.0]).a).toBeCloseTo(-20, 1);
     expect(tones(x, 2, [0.1, 0.25]).a).toBeLessThan(GONE);
+  });
+});
+
+describe("rendu réel — détection de parole, ducking, enregistrement (nodefony-core#1097)", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  /** Un tampon mono lu dès t = 0. */
+  const mono = (
+    ctx: BaseAudioContext,
+    data: Float32Array,
+  ): AudioBufferSourceNode => {
+    const buffer = ctx.createBuffer(1, data.length, SR);
+    buffer.getChannelData(0).set(data);
+    const node = ctx.createBufferSource();
+    node.buffer = buffer;
+    node.start();
+    return node;
+  };
+
+  /** Les changements d'état d'un point de détection, sur un signal rendu. */
+  const transitions = async (signal: Float32Array, seconds: number) => {
+    vi.stubGlobal("AudioWorkletNode", AudioWorkletNode);
+    const ctx = new OfflineAudioContext(1, SR * seconds, SR);
+    const source = mono(ctx, signal);
+    source.connect(ctx.destination);
+    const tap = await createVoiceActivityTap(ctx, source);
+    const seen: { speaking: boolean; at: number }[] = [];
+    tap.onChange = (speaking, at) => seen.push({ speaking, at });
+    await ctx.startRendering();
+    return { seen, tap };
+  };
+
+  it("VoiceActivityTap : la voix allume « parle » au début, l'éteint après la tenue", async () => {
+    const { seen, tap } = await transitions(voiceTrack(SR, 0.5, 6), 6);
+    // Les changements traversent un port de messages : ils arrivent après le rendu.
+    await vi.waitFor(() => expect(seen.length).toBeGreaterThanOrEqual(2), 5000);
+    expect(seen[0]?.speaking).toBe(true);
+    expect(seen[0]?.at).toBeGreaterThan(0.5);
+    expect(seen[0]?.at).toBeLessThan(0.8);
+    const off = seen.at(-1);
+    expect(off?.speaking).toBe(false);
+    expect(off?.at).toBeGreaterThan(0.5 + VOICE_SECONDS + 0.3);
+    expect(off?.at).toBeLessThan(0.5 + VOICE_SECONDS + 0.6);
+    expect(tap.speaking).toBe(false);
+    tap.remove();
+  });
+
+  it("VoiceActivityTap : un bruit rose et un silence ne disent rien", async () => {
+    const pink = await transitions(pinkNoiseLoop(SR, 4, -20).left, 4);
+    const silent = await transitions(new Float32Array(SR * 2), 2);
+    // Rien ne doit arriver : on laisse au port le temps qu'il faudrait.
+    await new Promise((r) => setTimeout(r, 300));
+    expect(pink.seen).toEqual([]);
+    expect(silent.seen).toEqual([]);
+  });
+
+  it("retirer un VoiceActivityTap ou un RecorderTap laisse le signal identique (écart nul)", async () => {
+    vi.stubGlobal("AudioWorkletNode", AudioWorkletNode);
+    const signal = voiceTrack(SR, 0.1, 1);
+    const once = async (withTaps: boolean) => {
+      const ctx = new OfflineAudioContext(1, SR, SR);
+      const source = mono(ctx, signal);
+      source.connect(ctx.destination);
+      if (withTaps) {
+        await createVoiceActivityTap(ctx, source);
+        // L'enregistreur du navigateur n'existe pas sous Node : un faux, qui
+        // avale ce qu'on lui branche.
+        const sink = ctx.createGain();
+        sink.gain.value = 0;
+        sink.connect(ctx.destination);
+        createRecorderTap(ctx, source, {
+          open: () => ({
+            input: sink,
+            mimeType: "audio/test",
+            start: () => undefined,
+            stop: () => undefined,
+            close: () => sink.disconnect(),
+          }),
+        }).start();
+      }
+      return (await ctx.startRendering()).getChannelData(0);
+    };
+    const [bare, tapped] = await Promise.all([once(false), once(true)]);
+    expect(maxDifference(tapped, bare)).toBe(0);
+  });
+
+  it("RecorderTap : start, morceaux, stop → un enregistrement non vide, au format de l'appareil", async () => {
+    const ctx = new OfflineAudioContext(1, SR / 10, SR);
+    const source = mono(ctx, new Float32Array(SR / 10));
+    // Les rappels que l'enregistreur reçoit à `start()`.
+    const hooks: {
+      data: ((chunk: Blob) => void) | null;
+      stop: (() => void) | null;
+    } = {
+      data: null,
+      stop: null,
+    };
+    const device: IRecordingDevice = {
+      input: ctx.createGain(),
+      mimeType: "audio/webm;codecs=opus",
+      start: (_slice, data, stop) => {
+        hooks.data = data;
+        hooks.stop = stop;
+      },
+      stop: () => {
+        hooks.data?.(new Blob([new Uint8Array(3)]));
+        hooks.stop?.();
+      },
+      close: () => undefined,
+    };
+    const tap = createRecorderTap(ctx, source, { open: () => device });
+    expect(await tap.stop()).toHaveProperty("size", 0);
+    tap.start(250);
+    expect(tap.recording).toBe(true);
+    hooks.data?.(new Blob([new Uint8Array(5)]));
+    const take = await tap.stop();
+    expect(tap.recording).toBe(false);
+    expect(take.size).toBe(8);
+    expect(take.type).toBe("audio/webm;codecs=opus");
+    tap.remove();
+  });
+
+  /**
+   * Une musique (1 kHz à −20 dBFS, tranche `music`) et l'extrait vocal à
+   * partir de 1 s (tranche `voice`, HORS du master : le mix ne contient que
+   * la musique, dont on lit le niveau). Rendu 7 s, canaux 2-3 = master.
+   */
+  const duckScene = async (
+    setup: (scene: {
+      desk: IConsole;
+      music: IConsoleChannel;
+      voice: IConsoleChannel;
+    }) => Promise<void> | void,
+  ): Promise<Float32Array> => {
+    vi.stubGlobal("AudioWorkletNode", AudioWorkletNode);
+    const ctx = new OfflineAudioContext(4, SR * 7, SR);
+    const desk = createConsole(createAudioGraph(ctx));
+    const music = desk.addChannel("m", {
+      node: player(ctx, sine(HZ.a, -20, 7, SR)),
+      kind: "music",
+    });
+    const voice = desk.addChannel("v", {
+      node: mono(ctx, voiceTrack(SR, 1, 7)),
+      kind: "voice",
+    });
+    voice.assign("master", false);
+    capture(ctx, desk.master.output);
+    await setup({ desk, music, voice });
+    return (await ctx.startRendering()).getChannelData(2);
+  };
+
+  it("ducking : la musique baisse de 12 dB pendant la voix et remonte, sans saut (D5)", async () => {
+    const mix = await duckScene(({ music }) =>
+      music.duck({ by: ["v"], depthDb: 12 }),
+    );
+    expect(ampIn(mix, HZ.a, 0.3, 0.9)).toBeCloseTo(-20, 1);
+    expect(ampIn(mix, HZ.a, 2, 4.5)).toBeCloseTo(-32, 1);
+    // Voix finie à 5 s, tenue 400 ms, remontée 800 ms : revenue avant 6,3 s.
+    expect(ampIn(mix, HZ.a, 6.4, 7)).toBeCloseTo(-20, 1);
+    // Aucune discontinuité : la dérivée seconde ne dépasse pas celle du sinus.
+    expect(curve(mix, SR * 0.1) / sineCurve(A20, HZ.a)).toBeLessThanOrEqual(
+      1.02,
+    );
+  });
+
+  it("ducking : une voix coupée (MUTE) ne baisse plus la musique", async () => {
+    const mix = await duckScene(async ({ music, voice }) => {
+      voice.mute(true);
+      await music.duck({ by: ["v"], depthDb: 12 });
+    });
+    expect(ampIn(mix, HZ.a, 2, 4.5)).toBeCloseTo(-20, 1);
+  });
+
+  it("ducking retiré (duck(null)) : la musique reste à son niveau ; l'état le dit", async () => {
+    let state: unknown = "?";
+    const mix = await duckScene(async ({ music }) => {
+      await music.duck({ by: ["v"], depthDb: 12 });
+      await music.duck(null);
+      state = music.state.ducking;
+    });
+    expect(state).toBeNull();
+    expect(ampIn(mix, HZ.a, 2, 4.5)).toBeCloseTo(-20, 1);
+  });
+
+  it("ducking : refusé à broadcast et à voice (MediaPolicyError), voix inconnue ou non voice (MediaGraphError)", () => {
+    const ctx = new OfflineAudioContext(2, SR / 10, SR);
+    const desk = createConsole(createAudioGraph(ctx));
+    const music = desk.addChannel("m", {
+      node: player(ctx, TONES.a),
+      kind: "music",
+    });
+    const voice = desk.addChannel("v", {
+      node: player(ctx, TONES.b),
+      kind: "voice",
+    });
+    const tv = desk.addChannel("tv", {
+      node: player(ctx, TONES.c),
+      kind: "broadcast",
+    });
+    const spec = { by: ["v"], depthDb: 12 };
+    expect(() => tv.duck(spec)).toThrow(MediaPolicyError);
+    expect(() => voice.duck(spec)).toThrow(MediaPolicyError);
+    const fault = (act: () => unknown): string => {
+      try {
+        act();
+        return "accepté";
+      } catch (e) {
+        return e instanceof MediaGraphError ? e.fault : "autre";
+      }
+    };
+    expect(fault(() => music.duck({ by: ["personne"], depthDb: 12 }))).toBe(
+      "unknown",
+    );
+    expect(fault(() => music.duck({ by: ["tv"], depthDb: 12 }))).toBe(
+      "unsupported",
+    );
+    expect(fault(() => music.duck({ by: [], depthDb: 12 }))).toBe(
+      "unsupported",
+    );
+    expect(fault(() => music.duck({ by: ["v"], depthDb: 0 }))).toBe(
+      "unsupported",
+    );
+    expect(music.state.ducking).toBeNull();
   });
 });

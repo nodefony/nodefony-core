@@ -100,6 +100,22 @@ export type LoudnessStatus = "off" | "loading" | "on" | "failed";
  * par soustraction : `master − source` en opposition de phase laisserait un
  * résidu au moindre écart de latence ou de traitement entre les deux chemins.
  */
+/**
+ * Ducking (nodefony-core#1097) : une tranche `music` baisse tant qu'une des
+ * tranches `voice` désignées parle. La source qui commande est DÉSIGNÉE,
+ * jamais déduite : une chanson contient des voix.
+ */
+export interface IDuckingSpec {
+  /** Les tranches `voice` qui commandent. */
+  readonly by: readonly string[];
+  /** De combien baisser, en dB (> 0). */
+  readonly depthDb: number;
+  /** Descente de la musique quand la voix commence (ms). Défaut 150. */
+  readonly attackMs?: number;
+  /** Remontée quand la voix s'est tue (ms, après 400 ms de tenue). Défaut 800. */
+  readonly releaseMs?: number;
+}
+
 export interface IMixMinusSpec {
   /** Le bus dont on prend les sources : `master` (toutes), ou un sous-groupe. */
   readonly from: string;

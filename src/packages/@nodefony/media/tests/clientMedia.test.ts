@@ -30,8 +30,15 @@ import {
   toProgram,
   trackLabel,
   trackRole,
+  voiceActivityKernel,
 } from "../src/index";
-import type { ILoudness } from "../src/index";
+import type { ILoudness, IVoiceActivityOptions } from "../src/index";
+import { pinkNoiseLoop } from "../consoleDemo/loops";
+import {
+  VOICE_ACTIVITY_PROCESSOR,
+  voiceActivityWorkletSource,
+} from "../src/web/engine/worklets/voiceActivity.worklet";
+import { readVoice } from "./referenceVoice";
 import {
   MediaRouteError,
   createAudioEngine,
@@ -1069,5 +1076,155 @@ describe("worklet de crêtes — le texte envoyé au fil audio", () => {
     expect(processor.process([[silent, silent]])).toBe(true);
     processor.port.onmessage?.({ data: "stop" });
     expect(processor.process([[silent, silent]])).toBe(false);
+  });
+});
+
+/** Passe un signal au détecteur par blocs de 128, comme le fil audio. */
+function detect(
+  signal: Float32Array,
+  sampleRate: number,
+  options?: IVoiceActivityOptions,
+): { speaking: number; transitions: number; first: number } {
+  const detector = voiceActivityKernel().createDetector(sampleRate, options);
+  let on = 0;
+  let first = -1;
+  for (let at = 0; at < signal.length; at += 128) {
+    const block = signal.subarray(at, Math.min(at + 128, signal.length));
+    detector.process([block], block.length);
+    if (detector.speaking) {
+      on += block.length;
+      if (first < 0) first = at / sampleRate;
+    }
+  }
+  return {
+    speaking: on / signal.length,
+    transitions: detector.transitions,
+    first,
+  };
+}
+
+describe("détection de parole — le noyau (nodefony-core#1097)", () => {
+  const voice = readVoice();
+
+  it("l'extrait LibriVox est reconnu comme une voix, presque d'un bout à l'autre", () => {
+    const r = detect(voice.samples, voice.sampleRate);
+    expect(r.first).toBeGreaterThanOrEqual(0);
+    expect(r.first).toBeLessThan(0.3);
+    expect(r.speaking).toBeGreaterThan(0.85);
+    // La tenue de 400 ms couvre les respirations : « parle » ne clignote pas.
+    expect(r.transitions).toBeLessThanOrEqual(3);
+  });
+
+  it("un bruit rose à −20 dBFS n'est jamais une voix (16 et 48 kHz)", () => {
+    for (const rate of [16000, 48000]) {
+      const pink = pinkNoiseLoop(rate, 4, -20).left;
+      const r = detect(pink, rate);
+      expect(r.speaking).toBe(0);
+      expect(r.transitions).toBe(0);
+    }
+  });
+
+  it("un silence n'est jamais une voix", () => {
+    const r = detect(new Float32Array(48000 * 2), 48000);
+    expect(r.speaking).toBe(0);
+    expect(r.transitions).toBe(0);
+  });
+
+  it("la voix dans le bruit rose (rapport signal sur bruit 10 dB) reste une voix", () => {
+    const pink = pinkNoiseLoop(voice.sampleRate, 4, -33).left;
+    const mixed = voice.samples.map((x, i) => x + (pink[i] ?? 0));
+    expect(detect(mixed, voice.sampleRate).speaking).toBeGreaterThan(0.75);
+  });
+
+  it("la voix se tait : « parle » s'éteint après la tenue, pas avant", () => {
+    const silence = new Float32Array(voice.sampleRate * 2);
+    const both = new Float32Array(voice.samples.length + silence.length);
+    both.set(voice.samples);
+    const detector = voiceActivityKernel().createDetector(voice.sampleRate, {
+      holdMs: 400,
+    });
+    let off = -1;
+    for (let at = 0; at < both.length; at += 128) {
+      const block = both.subarray(at, Math.min(at + 128, both.length));
+      const was = detector.speaking;
+      detector.process([block], block.length);
+      if (was && !detector.speaking) off = at / voice.sampleRate;
+    }
+    const end = voice.samples.length / voice.sampleRate;
+    expect(off).toBeGreaterThan(end + 0.3);
+    expect(off).toBeLessThan(end + 0.6);
+  });
+
+  it("l'enveloppe de présence monte et descend en rampe, sans saut", () => {
+    const detector = voiceActivityKernel().createDetector(voice.sampleRate, {
+      attackMs: 150,
+      releaseMs: 800,
+    });
+    const tail = new Float32Array(voice.sampleRate * 2);
+    const both = new Float32Array(voice.samples.length + tail.length);
+    both.set(voice.samples);
+    const envelope = new Float32Array(both.length);
+    for (let at = 0; at < both.length; at += 128) {
+      const n = Math.min(128, both.length - at);
+      detector.process(
+        [both.subarray(at, at + n)],
+        n,
+        envelope.subarray(at, at + n),
+      );
+    }
+    let step = 0;
+    for (let i = 1; i < envelope.length; i++)
+      step = Math.max(
+        step,
+        Math.abs((envelope[i] ?? 0) - (envelope[i - 1] ?? 0)),
+      );
+    // Pente la plus raide : la montée, 1 en 150 ms.
+    expect(step).toBeLessThanOrEqual((1 / (0.15 * voice.sampleRate)) * 1.001);
+    expect(
+      Math.max(...envelope.subarray(voice.sampleRate, 2 * voice.sampleRate)),
+    ).toBe(1);
+    expect(envelope[envelope.length - 1]).toBe(0);
+  });
+
+  it("le worklet voyage par son texte : évalué seul, il détecte et ne parle qu'aux changements", () => {
+    interface IFakeVoice {
+      process(inputs: Float32Array[][], outputs: Float32Array[][]): boolean;
+    }
+    const sent: unknown[] = [];
+    const registered = new Map<
+      string,
+      new (o: { processorOptions?: unknown }) => IFakeVoice
+    >();
+    class Base {
+      port = { postMessage: (m: unknown) => sent.push(m) };
+    }
+    const scope = {
+      sampleRate: voice.sampleRate,
+      currentTime: 0,
+      AudioWorkletProcessor: Base,
+      registerProcessor: (
+        name: string,
+        ctor: new (o: { processorOptions?: unknown }) => IFakeVoice,
+      ) => registered.set(name, ctor),
+    };
+    // Évalué SEUL, comme dans l'AudioWorkletGlobalScope.
+    // oxlint-disable-next-line no-new-func
+    new Function("globalThis", voiceActivityWorkletSource())(scope);
+    const Processor = registered.get(VOICE_ACTIVITY_PROCESSOR);
+    if (Processor === undefined) throw new Error("processeur non enregistré");
+    const processor = new Processor({ processorOptions: { attackMs: 50 } });
+    const both = new Float32Array(voice.samples.length + voice.sampleRate);
+    both.set(voice.samples);
+    const presence = new Float32Array(128);
+    let peak = 0;
+    for (let at = 0; at + 128 <= both.length; at += 128) {
+      scope.currentTime = at / voice.sampleRate;
+      processor.process([[both.subarray(at, at + 128)]], [[presence]]);
+      peak = Math.max(peak, ...presence);
+    }
+    expect(sent).toHaveLength(2);
+    expect(sent[0]).toMatchObject({ s: true });
+    expect(sent[1]).toMatchObject({ s: false });
+    expect(peak).toBe(1);
   });
 });
