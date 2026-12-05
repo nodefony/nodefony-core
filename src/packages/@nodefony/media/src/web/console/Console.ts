@@ -206,6 +206,11 @@ export interface IMixMinus extends IStreamOutput {
   readonly spec: IMixMinusSpec;
   /** Les tranches qui y entrent en ce moment. */
   readonly members: readonly string[];
+  /**
+   * Change les tranches exclues : celle qui part sort en fondu, celle qui
+   * revient entre en fondu (D5).
+   */
+  exclude(ids: readonly string[]): void;
 }
 
 export interface IConsole {
@@ -739,9 +744,15 @@ export function createConsole(
       refreshMinus();
       return {
         ...output,
-        spec: mm.spec,
+        get spec() {
+          return mm.spec;
+        },
         get members() {
           return [...mm.members];
+        },
+        exclude(ids) {
+          mm.spec = { from: mm.spec.from, exclude: [...ids] };
+          refreshMinus();
         },
       };
     },

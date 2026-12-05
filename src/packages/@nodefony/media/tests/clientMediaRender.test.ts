@@ -1660,5 +1660,24 @@ describe("rendu réel — sorties en flux et mix-minus (nodefony-core#1095)", ()
     desk.removeChannel("a");
     expect(desk.outputs.map((o) => o.id)).toEqual(["mm"]);
     expect(mm.members).toEqual(["c"]);
+    // Changer l'exclue : b revient, c part.
+    mm.exclude(["c"]);
+    expect(mm.members).toEqual(["b"]);
+    expect(mm.spec.exclude).toEqual(["c"]);
+  });
+
+  it("une tranche remise par exclude() entre dans le mix-minus en fondu (D5)", async () => {
+    const none = ({ desk }: IDeskScene) =>
+      desk.createMixMinus("mm", { from: "master", exclude: ["a", "b", "c"] });
+    const ref = await outScene(onlyA);
+    const x = await outScene(none, undefined, ({ out }, at) =>
+      at(0.3, () => {
+        if ("exclude" in out && typeof out.exclude === "function")
+          out.exclude(["b", "c"]);
+      }),
+    );
+    expect(click(x, ref)).toBeLessThanOrEqual(2);
+    expect(tones(x, 2, [0.7, 1.0]).a).toBeCloseTo(-20, 1);
+    expect(tones(x, 2, [0.1, 0.25]).a).toBeLessThan(GONE);
   });
 });
