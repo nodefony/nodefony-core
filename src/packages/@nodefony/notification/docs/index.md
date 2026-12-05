@@ -115,8 +115,11 @@ NF_NOTIFICATION_REAL_SMTP_URL='smtps://login%40free.fr:mot-de-passe@smtp.free.fr
 NF_NOTIFICATION_REAL_TO='destinataire@exemple.fr'
 ```
 
+Le compte posé dans `.env` ne suffit pas : sans `NF_RUN_REAL_SMTP=1` sur la ligne de commande, le
+banc saute — un `npm test` n'écrit jamais dans une vraie boîte aux lettres.
+
 ```bash
-cd src/packages/@nodefony/notification && npx vitest run tests/realSmtp.test.ts
+cd src/packages/@nodefony/notification && NF_RUN_REAL_SMTP=1 npx vitest run tests/realSmtp.test.ts
 ```
 
 Le banc compose deux gabarits — `welcome` de l'application, et `showcase`, la page d'accueil en
@@ -423,6 +426,7 @@ verdict qu'on lui dicte — de quoi éprouver réessais et échecs sans réseau.
 | ---------------------------------------------- | ---------------------------------------------------------------------------------------- |
 | `NOTIFICATION_UNKNOWN_CHANNEL`                 | canal non inscrit — rien n'est déposé                                                    |
 | `NOTIFICATION_CHANNEL_TAKEN`                   | deux canaux sous le même nom                                                             |
+| `NOTIFICATION_INVALID_CHANNEL`                 | nom de canal hors de 1 à 32 caractères parmi lettres, chiffres, « . _ : - »              |
 | `NOTIFICATION_INVALID_DELAY`                   | `delayMs` négatif ou non fini                                                            |
 | `NOTIFICATION_TRANSACTION_WITHOUT_COMMIT_HOOK` | transaction sans `afterCommit`                                                           |
 | `NOTIFICATION_NOT_STARTED`                     | envoi avant le démarrage du Kernel, ou après l'arrêt                                     |

@@ -18,10 +18,16 @@ import { FIXTURE_NOTIFICATIONS, SHOWCASE_DATA } from "./fixtures/showcase";
  * l'application et le gros gabarit publicitaire des tests — ce que Mailpit,
  * qui accepte tout, ne peut pas dire. Le compte est personnel : le banc
  * n'existe pas en intégration continue et n'est donc déclaré dans aucune
- * attente de décor. Il saute sans ses deux variables.
+ * attente de décor.
  *
- * Les variables se lisent dans l'environnement, sinon dans le `.env` du dépôt
- * (lu sans l'appliquer à `process.env`, pour ne rien changer aux autres tests).
+ * Il ne part QUE sur demande explicite : `NF_RUN_REAL_SMTP=1`, lue dans
+ * l'environnement du processus SEULEMENT, jamais dans le `.env`. Le compte et
+ * l'adresse vivent dans le `.env` pour qu'on n'ait pas à les retaper ; s'ils
+ * suffisaient à déclencher le banc, chaque `npm test` du module écrirait dans
+ * une vraie boîte aux lettres. La non-régression du fil passe par Mailpit.
+ *
+ * Les deux variables du compte se lisent dans l'environnement, sinon dans le
+ * `.env` du dépôt (lu sans l'appliquer à `process.env`).
  */
 const root = join(
   dirname(fileURLToPath(import.meta.url)),
@@ -72,7 +78,10 @@ const CASES = [
   },
 ];
 
-describe.skipIf(SMTP === undefined || TO === undefined)(
+/** L'interrupteur — environnement du processus uniquement, jamais le `.env`. */
+const REQUESTED = process.env.NF_RUN_REAL_SMTP === "1";
+
+describe.skipIf(!REQUESTED || SMTP === undefined || TO === undefined)(
   "Canal courriel — compte SMTP réel",
   () => {
     it.each(CASES)(
