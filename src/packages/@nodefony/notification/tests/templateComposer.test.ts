@@ -145,6 +145,18 @@ describe("composer un message depuis un gabarit traduit (#85)", () => {
     );
   });
 
+  it("garde le saut de ligne après une valeur en texte ; seule une balise de contrôle « -%> » efface le sien", async () => {
+    await put(
+      path.join(appDir, "lines", "en.text.eta"),
+      '<% layout("@layout") %>\n<% for (const l of lines) { -%>\n- <%= l %>\n<% } -%>\n\nTotal: <%= total %>\nDue: <%= due %>\n',
+    );
+    const out = await composer().compose("lines", {
+      data: { lines: ["a", "b"], total: "3 €", due: "today" },
+    });
+    // Le réglage par défaut d'Eta rendait « - a- bTotal: 3 €Due: today ».
+    expect(out.text).toBe("- a\n- b\n\nTotal: 3 €\nDue: today\n");
+  });
+
   it("habille le HTML du gabarit de mise en page : document complet, titre = sujet, langue et sens", async () => {
     const en = await composer().compose("welcome", { data: { name: "Ada" } });
     expect(en.html).toMatch(/^<!DOCTYPE html>\s*<html lang="en" dir="ltr"/);
@@ -164,8 +176,8 @@ describe("composer un message depuis un gabarit traduit (#85)", () => {
         path.join(dir, "_layout.html.eta"),
         "[<%= subject %>|<%~ body %>]",
       );
-      // Eta retire le saut de ligne qui suit `%>` (autoTrim « nl », comme les
-      // vues) : une ligne vide sépare donc le corps de la signature.
+      // Le texte rend ses sauts de ligne tels qu'écrits : la ligne vide entre
+      // le corps et la signature arrive dans le courriel.
       await put(
         path.join(dir, "_layout.text.eta"),
         "<%~ body %>\n\n-- signature",
@@ -182,7 +194,7 @@ describe("composer un message depuis un gabarit traduit (#85)", () => {
       const out = await composer({ appDir: dir }).compose("hi");
       expect(out).toEqual({
         subject: "S",
-        text: "T\n-- signature\n",
+        text: "T\n\n-- signature\n",
         html: "[S|<b>H</b>]",
       });
     } finally {

@@ -2,8 +2,10 @@ Bonjour <%= name %>,
 
 Votre facture n°<%= invoice.number %> (<%= invoice.period %>) est disponible : le PDF est joint à ce courriel.
 
-<% for (const line of invoice.lines) { %>- <%= line.label %> — <%= line.quantity %> × <%= line.unit %> : <%= line.amount %>
-<% } %>
+<% for (const line of invoice.lines) { -%>
+- <%= line.label %> — <%= line.quantity %> × <%= line.unit %> : <%= line.amount %>
+<% } -%>
+
 Sous-total HT : <%= invoice.subtotal %>
 <%= invoice.vatLabel %> : <%= invoice.vat %>
 Total TTC : <%= invoice.total %>

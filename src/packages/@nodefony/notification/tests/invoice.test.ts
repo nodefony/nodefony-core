@@ -238,6 +238,15 @@ describe("cas d'école — une facture par courriel, logo intégré, PDF joint",
       }
       // Le nom de fichier contient « — », que l'échappement HTML garde tel quel.
       expect(text).toContain(invoiceFilename(INVOICE));
+      // Une LIGNE par article et par total : le moteur texte les collait.
+      const rows = (text ?? "").split("\n");
+      for (const line of view.lines) {
+        expect(rows).toContain(
+          `- ${line.label} — ${line.quantity} × ${line.unit} : ${line.amount}`,
+        );
+      }
+      expect(rows).toContain(`Total TTC : ${view.total}`);
+      expect(rows).toContain(`${view.vatLabel} : ${view.vat}`);
       expect(html).toContain(invoiceFilename(INVOICE));
     });
   });

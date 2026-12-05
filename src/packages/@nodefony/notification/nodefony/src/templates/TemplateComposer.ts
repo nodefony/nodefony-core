@@ -145,6 +145,13 @@ export function createLinkBuilder(
  * le sujet et le texte non — échapper du texte brut y écrirait `&#39;` à la
  * place d'une apostrophe. Eta lit l'échappement sur l'instance, pas à l'appel.
  *
+ * Sauts de ligne du texte : le moteur texte ne retire RIEN de lui-même. Le
+ * réglage d'Eta par défaut (`autoTrim: [false, "nl"]`) mange le saut de ligne
+ * après CHAQUE balise, valeurs comprises : « Total : <%= total %> » se collait à
+ * la ligne suivante. En texte brut, ce saut de ligne est du contenu. Une ligne
+ * qui ne porte qu'une balise de contrôle s'efface par le modificateur d'Eta
+ * `-%>` (`<% for (…) { -%>`) ; les sauts de ligne de tête sont retirés.
+ *
  * Rangement : `<dossier>/<nom>/<langue>.<subject|text|html>.eta`. Pour un
  * gabarit de module (`module:nom`), le dossier de l'application
  * (`notifications/<module>/<nom>/`) passe AVANT celui du module, langue par
@@ -165,7 +172,7 @@ export class TemplateComposer {
     this.#options = options;
     const common = { useWith: true, cache: false } as const;
     this.#html = new Eta({ ...common, autoEscape: true });
-    this.#plain = new Eta({ ...common, autoEscape: false });
+    this.#plain = new Eta({ ...common, autoEscape: false, autoTrim: false });
     this.#link = createLinkBuilder(options.publicUrl);
   }
 
@@ -219,6 +226,7 @@ export class TemplateComposer {
       out.text = `${this.#plain
         .render(parts.text, locals)
         .replace(/\r\n?/g, "\n")
+        .replace(/^\n+/, "")
         .trimEnd()}\n`;
     }
     if (parts.html !== undefined) {
