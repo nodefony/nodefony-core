@@ -625,6 +625,13 @@ export type {
 } from "./runtime/authRoutes";
 export { safeRedirectPath } from "./runtime/safeRedirect";
 export {
+  deriveKey,
+  encryptSecret,
+  decryptSecret,
+  generateEphemeralKey,
+} from "./runtime/secretCipher";
+export type { IKeyDerivation } from "./runtime/secretCipher";
+export {
   DEFAULT_LOCALE,
   canonicalLocale,
   createLocaleLookup,
@@ -1055,6 +1062,25 @@ export type {
   IDeliveryOutbox,
   IOutboxRecord,
 } from "./delivery/IDeliveryOutbox";
+// Registre des désinscriptions (ADR-0031 N8) : contrat partagé par les
+// rangements Drizzle et Mongoose, implémentation mémoire de référence (tests).
+export { MemoryUnsubscribeStore } from "./delivery/MemoryUnsubscribeStore";
+export {
+  registerUnsubscribeStore,
+  getUnsubscribeStoreFactory,
+  listUnsubscribeStores,
+} from "./delivery/unsubscribeStoreRegistry";
+export type { UnsubscribeStoreFactory } from "./delivery/unsubscribeStoreRegistry";
+export {
+  UNSUBSCRIBE_ALL_TOPICS,
+  UNSUBSCRIBE_FIELD_LENGTHS,
+  UNSUBSCRIBE_SOURCES,
+} from "./delivery/IUnsubscribeStore";
+export type {
+  IUnsubscribeRecord,
+  IUnsubscribeStore,
+  UnsubscribeSource,
+} from "./delivery/IUnsubscribeStore";
 
 export type {
   IBootReport,

@@ -780,7 +780,8 @@
       "src/packages/@nodefony/security/tests/unit/tokenStore.test.ts",
       "src/packages/@nodefony/security/tests/unit/tokenPagination.test.ts",
       "src/packages/@nodefony/security/tests/unit/jwtKeystore.test.ts",
-      "src/packages/@nodefony/security/tests/unit/secretCipher.test.ts"
+      "src/packages/@nodefony/security/tests/unit/secretCipherFacade.test.ts",
+      "src/nodefony/src/tests/secretCipher.test.ts"
     ],
     "integration": [
       "src/packages/@nodefony/drizzle/tests/integration/token-store-sqlite.test.ts",

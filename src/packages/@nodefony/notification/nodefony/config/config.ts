@@ -127,10 +127,65 @@ const mailSchema = z.strictObject({
   attachments: attachmentsSchema.default(() => attachmentsSchema.parse({})),
 });
 
+/**
+ * Désinscription en un clic des messages PROMOTIONNELS (RFC 8058, #989). Sans
+ * `secret`, ou sans `publicUrl` en https, un envoi promotionnel est refusé en
+ * nommant la cause — le démarrage ne l'est jamais, et un message
+ * transactionnel part toujours.
+ */
+const unsubscribeSchema = z.strictObject({
+  /**
+   * Clé des jetons de désinscription (AES-256-GCM, sous-clé dérivée par HKDF) :
+   * la MÊME sur tous les exemplaires, et stable — la changer rend illisibles
+   * les liens des courriels déjà envoyés.
+   */
+  secret: z
+    .string()
+    .min(32)
+    .nullable()
+    .default(null)
+    .describe(
+      "Clé des liens de désinscription des messages promotionnels (≥ 32 caractères, la même sur tous les exemplaires) ; absente = envoi promotionnel refusé",
+    )
+    .meta({ env: "NF_NOTIFICATION_UNSUBSCRIBE_SECRET", secret: true }),
+
+  /**
+   * Chemin de la route qui reçoit le clic, sous `publicUrl` : `POST` désinscrit,
+   * `GET` affiche une confirmation (#989 D6).
+   */
+  path: z
+    .string()
+    .regex(/^(?:\/[A-Za-z0-9._~-]+)+$/, {
+      message:
+        "un chemin absolu sans « / » final (/notification/unsubscribe), sans requête",
+    })
+    .default("/notification/unsubscribe")
+    .describe("Chemin de la route de désinscription, sous publicUrl"),
+
+  /**
+   * Adresse de désinscription par courriel, proposée EN SECOND dans
+   * `List-Unsubscribe` (RFC 2369 §2) — à qui l'application sait relever et
+   * traiter ces messages. Absente = le lien HTTPS seul, que RFC 8058 suffit.
+   */
+  mailto: z
+    .string()
+    .regex(/^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+$/, {
+      message: "une adresse nue (desinscription@example.org)",
+    })
+    .nullable()
+    .default(null)
+    .describe(
+      "Adresse mailto: de désinscription, en second après le lien HTTPS ; absente = lien HTTPS seul",
+    ),
+});
+
 export const notificationConfigSchema = z
   .strictObject({
     /** Le canal courriel — inscrit seulement si `mail.url` est posé. */
     mail: mailSchema.default(() => mailSchema.parse({})),
+
+    /** Désinscription en un clic des messages promotionnels. */
+    unsubscribe: unsubscribeSchema.default(() => unsubscribeSchema.parse({})),
 
     /**
      * Adresse publique de l'application, base de tout lien d'un message

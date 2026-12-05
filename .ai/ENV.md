@@ -14,7 +14,7 @@
 | --- | ---: |
 | Infrastructure | 14 |
 | Interrupteur de coût | 9 |
-| Décor de banc | 44 |
+| Décor de banc | 45 |
 | Runtime produit | 97 |
 
 ## Décor de banc
@@ -41,7 +41,8 @@ rien : elle change ce qui est EXÉCUTÉ.
 | Variable | Rôle | Valeurs | Absente ⇒ |
 | --- | --- | --- | --- |
 | `NF_NOTIFICATION_REAL_SMTP_URL` | Compte SMTP PERSONNEL (Free, OVH, Gmail…) sur lequel le banc manuel `notification/tests/realSmtp.test.ts` envoie les gabarits, pour prouver qu'un vrai fournisseur les accepte — Mailpit accepte tout. | URL `smtps://identifiant:mot-de-passe@hôte:465` ou `smtp://…:587`, `@` de l'identifiant écrit `%40` ; l'identifiant sert aussi d'expéditeur. Secret : dans `.env` (lu sans être appliqué), jamais commité, jamais en CI. | Le banc saute (skip, donc vert) : aucune preuve qu'un fournisseur réel accepte les messages. Voulu en CI — le compte est personnel. |
-| `NF_NOTIFICATION_REAL_TO` | Adresse qui reçoit les courriels du banc manuel sur compte SMTP réel — l'endroit où l'on va REGARDER le rendu (webmail, client lourd). | adresse courriel | Le banc saute (skip, donc vert), même si `NF_NOTIFICATION_REAL_SMTP_URL` est posée. |
+| `NF_NOTIFICATION_REAL_TO` | Adresse qui reçoit les courriels du banc manuel sur compte SMTP réel — l'endroit où l'on va REGARDER le rendu (webmail, client lourd). | adresse courriel | Le banc saute (skip, donc vert), même si `NF_NOTIFICATION_REAL_SMTP_URL` et `NF_RUN_REAL_SMTP` sont posées. |
+| `NF_RUN_REAL_SMTP` | Interrupteur du banc manuel `notification/tests/realSmtp.test.ts` : sans lui, le compte posé dans `.env` ne déclenche aucun envoi. | `1` sur la ligne de commande — lu dans l'environnement du processus SEULEMENT, jamais dans `.env` | Le banc saute (skip, donc vert) : `npm test` n'écrit jamais dans une vraie boîte aux lettres. |
 
 ### banc d'adoption de base (migrations)
 

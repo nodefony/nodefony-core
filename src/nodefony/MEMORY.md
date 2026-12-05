@@ -438,6 +438,14 @@ Sous-chemin exporté, importé par les tests de **toute application générée**
 - Coût mesuré (A/B contre l’ancien dispatcher webhooks, profil CPU comparé) : ≈ +0,6 µs par livraison = la couche `async` de la frontière générique (`.then` à la place : aucun gain, écarté ; anneau préalloué : pénalise les petites files, écarté) ; perte refusée ≈ 7 ns ; 20 000 en file −50 %, 100 000 −89 %.
 - Preuves : `src/tests/deliveryQueue.test.ts` (49, aux limites). Ne PAS fusionner avec `BackplanePublishQueue` (realtime) : bornée en OCTETS, au plus un envoi, sans réessai, canaux prioritaires — autre règle, même vocabulaire S9.
 
+## Registre des désinscriptions (`src/delivery/IUnsubscribeStore.ts`) — ADR-0031 N8
+
+- `IUnsubscribeRecord` (#989 D10-D14) : clé `(channel, recipient, topic)` + `source` (`UNSUBSCRIBE_SOURCES` : `one-click`|`page`|`mailto`|`api`) + `messageId: string|null` + `createdAt` (ms, > 2³²). Liste de SUPPRESSION : pas de colonne d'état, re-consentement = `remove`. Sujet réservé `UNSUBSCRIBE_ALL_TOPICS` (`*`) = tout le canal. Bornes = `UNSUBSCRIBE_FIELD_LENGTHS` (canal 32, destinataire 254, sujet 64, message 64) — SEULE source, colonnes ORM dessus.
+- `IUnsubscribeStore` : `add(record)` → `true` si nouveau (idempotent : la 1ʳᵉ ligne reste, origine comprise ; concurrent = un seul `true`) · `has(channel, recipient, topic)` = ce sujet OU `*` (une lecture) · `get(clé exacte)` (`*` non étendu) · `remove(clé exacte)` (retirer un sujet laisse `*`) · `count`. Comparaison EXACTE (casse comprise) : la normalisation est au CANAL (`recipientOf`), jamais au rangement — un interclassement MySQL insensible déroge, le banc le dit.
+- `MemoryUnsubscribeStore` : référence de TESTS (canal → destinataire → sujet → refus, `has` 0 alloc). **Jamais enregistré** au registre : sans base, pas de publicité.
+- Registre `registerUnsubscribeStore(nom, fabrique)` / `getUnsubscribeStoreFactory` / `listUnsubscribeStores` : même nom que la boîte d’envoi (`drizzle`, `mongoose`) ; fabrique paresseuse.
+- Banc UNIQUE : `src/tests/support/unsubscribeStoreContract.ts` (`runUnsubscribeStoreContract({store, clear})`) — chaque colonne relue par `get` (date > 2³²), `*`, canaux distincts, 4 origines, bornes `UNSUBSCRIBE_FIELD_LENGTHS`, non-ASCII, concurrent.
+
 ## Client isomorphe (`src/client/`) — subpaths navigateur
 
 Build rolldown dédié (`createClientConfig`, `tsconfigClient.json` `types:[]`), shims `node:util/events/cli-color`, sortie `dist/client/`.
