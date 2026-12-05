@@ -779,12 +779,19 @@ export const VECTEURS = [
   },
   ...[0, -1, 11, 1e9, 2.5, "5"].map((n) => ({
     id: `T38-${String(n)}`,
-    titre: `batches=${JSON.stringify(n)} : borné, réponse rapide`,
+    titre: `batches=${JSON.stringify(n)} : borné à 1-10 lots`,
     run: async () => {
-      const t0 = Date.now();
+      // Le FAIT, pas une horloge : l'outil dit combien de lots il a traités.
+      // Un seuil de temps tombait sur une machine de forge lente (2 584 ms pour
+      // 3 lots de 150 ms sous Windows) sans qu'aucune borne ne manque.
       const r = await poster("locale", appel(B("locale"), { batches: n }));
-      const ms = Date.now() - t0;
-      return ms > 2500 ? `réponse en ${ms} ms : borne non appliquée` : null;
+      const lots = Number(/(\d+) lots traités/.exec(String(r.body))?.[1]);
+      if (!Number.isInteger(lots)) {
+        return `réponse sans décompte de lots : ${String(r.body).slice(0, 160)}`;
+      }
+      return lots >= 1 && lots <= 10
+        ? null
+        : `${lots} lots traités : borne non appliquée`;
     },
   })),
   {
