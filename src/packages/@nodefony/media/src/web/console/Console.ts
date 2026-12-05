@@ -835,16 +835,23 @@ export function createConsole(
             }
           }
           const generation = ++duck.generation;
-          releaseDuck(duck);
           state.ducking =
             ducking === null ? null : { ...ducking, by: [...ducking.by] };
-          if (ducking === null) return Promise.resolve();
+          if (ducking === null) {
+            releaseDuck(duck);
+            return Promise.resolve();
+          }
           const depth = dbToGain(-ducking.depthDb) - 1;
           const wanted = ducking;
           const apply = async (): Promise<void> => {
             await loadVoiceActivityWorklet(ctx);
             if (duck.generation !== generation || !channels.has(id)) return;
+            // Prendre la nouvelle commande AVANT de lâcher l'ancienne : à
+            // voix et enveloppe égales, c'est la MÊME détection, qui garde
+            // son état. Changer la profondeur pendant que la voix parle passe
+            // alors d'une profondeur à l'autre, sans remonter entre les deux.
             const ducker = acquireDucker(wanted);
+            releaseDuck(duck);
             const scale = ctx.createGain();
             scale.gain.value = 0;
             ducker.node.connect(scale);

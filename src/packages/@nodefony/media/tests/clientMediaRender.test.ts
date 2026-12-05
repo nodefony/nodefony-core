@@ -1852,6 +1852,50 @@ describe("rendu réel — détection de parole, ducking, enregistrement (nodefon
     );
   });
 
+  it("ducking : changer la profondeur pendant la voix passe de −32 à −44 sans remonter entre les deux", async () => {
+    // Le changement est asynchrone (`duck()` rend une promesse) : il se joue
+    // pendant une suspension du rendu, attendue avant de reprendre. Même
+    // défaut de l'instrument que `render()` : un `suspend()` rejeté de temps
+    // en temps, la scène est alors refaite.
+    let mix: Float32Array | null = null;
+    for (let attempt = 1; attempt <= 3 && mix === null; attempt++) {
+      vi.stubGlobal("AudioWorkletNode", AudioWorkletNode);
+      const ctx = new OfflineAudioContext(4, SR * 6, SR);
+      const desk = createConsole(createAudioGraph(ctx));
+      const music = desk.addChannel("m", {
+        node: player(ctx, sine(HZ.a, -20, 6, SR)),
+        kind: "music",
+      });
+      const voice = desk.addChannel("v", {
+        node: mono(ctx, voiceTrack(SR, 1, 6)),
+        kind: "voice",
+      });
+      voice.assign("master", false);
+      capture(ctx, desk.master.output);
+      await music.duck({ by: ["v"], depthDb: 12 });
+      const changed = ctx.suspend(3).then(
+        async () => {
+          await music.duck({ by: ["v"], depthDb: 24 });
+          await ctx.resume();
+          return true;
+        },
+        () => false,
+      );
+      const buffer = await ctx.startRendering();
+      if (await changed) mix = buffer.getChannelData(2);
+    }
+    if (mix === null)
+      throw new Error("suspend() rejeté trois fois de suite par le paquet");
+    expect(ampIn(mix, HZ.a, 2, 2.9)).toBeCloseTo(-32, 1);
+    expect(ampIn(mix, HZ.a, 3.5, 4.5)).toBeCloseTo(-44, 1);
+    // Pendant le passage, jamais au-dessus de −32 : la détection a gardé son état.
+    for (let t = 3; t < 3.4; t += 0.02)
+      expect(ampIn(mix, HZ.a, t, t + 0.02)).toBeLessThan(-31.5);
+    expect(curve(mix, SR * 0.1) / sineCurve(A20, HZ.a)).toBeLessThanOrEqual(
+      1.02,
+    );
+  });
+
   it("ducking : une voix coupée (MUTE) ne baisse plus la musique", async () => {
     const mix = await duckScene(async ({ music, voice }) => {
       voice.mute(true);
