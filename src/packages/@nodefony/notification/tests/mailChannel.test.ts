@@ -343,3 +343,63 @@ describe("Canal courriel — URL de connexion", () => {
     ).toThrow(/form/u);
   });
 });
+
+describe("Canal courriel — image intégrée citée deux fois (#1113)", () => {
+  const LOGO = {
+    filename: "logo.png",
+    contentType: "image/png",
+    content: "png",
+  };
+
+  function watched(t: ReturnType<typeof fakeTransport>) {
+    const journal: Array<[string, string]> = [];
+    const mail = new MailChannel({
+      from: "App <noreply@example.org>",
+      transport: t.factory,
+      log: (message, severity) => journal.push([severity, message]),
+    });
+    return { mail, journal };
+  }
+
+  it('deux <img src="cid:logo"> : envoyé, et un avertissement nomme logo et le nombre', async () => {
+    const t = fakeTransport();
+    const { mail, journal } = watched(t);
+    const message = {
+      ...WELCOME,
+      html: '<img src="cid:logo" width="48"><img src="cid:logo" width="256">',
+      attachments: [{ ...LOGO, cid: "logo" }],
+    } satisfies IMailMessage;
+    mail.validate(message);
+    expect(journal).toHaveLength(1);
+    expect(journal[0]?.[0]).toBe("WARNING");
+    expect(journal[0]?.[1]).toContain("« cid:logo » citée 2 fois");
+    expect(await mail.deliver(mail.prepare(message), delivery("m-1"))).toBe(
+      "sent",
+    );
+    expect(t.sent).toHaveLength(1);
+  });
+
+  it("une partie par image, chacune citée une fois : aucun avertissement", () => {
+    const { mail, journal } = watched(fakeTransport());
+    mail.validate({
+      ...WELCOME,
+      html: '<img src="cid:small"><img src="cid:big">',
+      attachments: [
+        { ...LOGO, cid: "small" },
+        { ...LOGO, cid: "big" },
+      ],
+    });
+    expect(journal).toEqual([]);
+  });
+
+  it("schéma en capitales et identifiant encodé en URL (RFC 2392) comptent pour la même partie", () => {
+    const { mail, journal } = watched(fakeTransport());
+    mail.validate({
+      ...WELCOME,
+      html: '<img src="CID:logo%40app"><td style="background:url(cid:logo@app)">',
+      attachments: [{ ...LOGO, cid: "logo@app" }],
+    });
+    expect(journal).toHaveLength(1);
+    expect(journal[0]?.[1]).toContain("« cid:logo@app » citée 2 fois");
+  });
+});

@@ -218,6 +218,60 @@ export function checkAttachments(
  * message — celui de `node:fs` porte le chemin, donc la clé (`EACCES: …, open
  * '/srv/factures/client-42.pdf'`).
  */
+/**
+ * Référence `cid:` dans un HTML (RFC 2392 : schéma insensible à la casse,
+ * identifiant encodé en URL). Une seule classe répétée : linéaire, sans
+ * retour arrière.
+ */
+const CID_REFERENCE = /cid:([^\s"'<>()]+)/gi;
+
+/** Identifiant d'une référence `cid:`, décodé s'il est encodé en URL. */
+function decodeCid(raw: string): string {
+  if (!raw.includes("%")) return raw;
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return raw;
+  }
+}
+
+/**
+ * Relève les images intégrées que le HTML cite plus d'une fois. Apple Mail
+ * rattache chaque `<img src="cid:…">` à SA partie du message : une partie citée
+ * deux fois y perd les dimensions demandées. Ce n'est pas une faute — d'autres
+ * messageries s'en accommodent —, le canal en AVERTIT sans refuser.
+ *
+ * @param html - `message.html`, déjà vérifié comme chaîne ou absent.
+ * @param attachments - `message.attachments`, déjà vérifiées.
+ * @returns paires à plat `[cid, nombre, cid, nombre…]` des identifiants
+ *   déclarés cités au moins deux fois ; vide sinon.
+ */
+export function findRepeatedInlineReferences(
+  html: unknown,
+  attachments: unknown,
+): Array<string | number> {
+  const repeated: Array<string | number> = [];
+  if (typeof html !== "string" || !Array.isArray(attachments)) return repeated;
+  let counts: Map<string, number> | null = null;
+  for (let i = 0; i < attachments.length; i++) {
+    const entry: unknown = attachments[i];
+    if (isObject(entry) && typeof entry.cid === "string") {
+      counts ??= new Map();
+      counts.set(entry.cid, 0);
+    }
+  }
+  if (counts === null) return repeated;
+  for (const match of html.matchAll(CID_REFERENCE)) {
+    const cid = decodeCid(match[1] ?? "");
+    const seen = counts.get(cid);
+    if (seen !== undefined) counts.set(cid, seen + 1);
+  }
+  for (const [cid, count] of counts) {
+    if (count > 1) repeated.push(cid, count);
+  }
+  return repeated;
+}
+
 function describeReadError(error: unknown): string {
   if (isObject(error) && typeof error.code === "string") return error.code;
   return error instanceof Error ? error.name : "erreur inconnue";
