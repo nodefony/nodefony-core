@@ -1,0 +1,61 @@
+/**
+ * Les rendus audio d'un manifeste HLS principal (RFC 8216 §4.3.4.1,
+ * `#EXT-X-MEDIA:TYPE=AUDIO`) — nodefony-core#1099. Une chaîne qui livre ses
+ * langues en listes séparées (`URI=`) peut les faire lire TOUTES à la fois,
+ * un lecteur par langue : la bascule devient un fondu, sans relance du
+ * lecteur.
+ *
+ * Un rendu sans `URI` est mêlé à la vidéo : il ne se lit pas seul, il est
+ * écarté. Fonction pure : aucun réseau.
+ */
+
+export interface IAudioRendition {
+  /** `NAME` : le nom à afficher (« Français », « Version originale »). */
+  name: string;
+  /** `LANGUAGE` tel quel (BCP 47 : `fr`, ou un code d'usage local : `qaa`). */
+  lang: string;
+  /** Adresse de la liste, résolue contre celle du manifeste. */
+  url: string;
+  /** `DEFAULT=YES`. */
+  isDefault: boolean;
+  /** `AUTOSELECT=YES` (l'audiodescription ne l'est jamais). */
+  autoselect: boolean;
+}
+
+/** Attributs d'une ligne de manifeste : `CLÉ=valeur` ou `CLÉ="valeur, avec virgules"`. */
+function attributes(line: string): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const m of line.matchAll(/([A-Z0-9-]+)=("[^"]*"|[^,]*)/g)) {
+    const [, key, raw] = m;
+    out.set(key, raw.startsWith('"') ? raw.slice(1, -1) : raw);
+  }
+  return out;
+}
+
+/**
+ * Les rendus audio lisibles seuls d'un manifeste principal, dans son ordre.
+ *
+ * @param manifest - le texte du manifeste principal
+ * @param base - son adresse (absolue), pour résoudre les `URI` relatives
+ */
+export function parseAudioRenditions(
+  manifest: string,
+  base: string,
+): IAudioRendition[] {
+  const out: IAudioRendition[] = [];
+  for (const line of manifest.split(/\r?\n/)) {
+    if (!line.startsWith("#EXT-X-MEDIA:")) continue;
+    const a = attributes(line.slice("#EXT-X-MEDIA:".length));
+    const uri = a.get("URI");
+    if (a.get("TYPE") !== "AUDIO" || uri === undefined || uri === "") continue;
+    const lang = a.get("LANGUAGE") ?? "und";
+    out.push({
+      name: a.get("NAME") ?? lang,
+      lang,
+      url: new URL(uri, base).href,
+      isDefault: a.get("DEFAULT") === "YES",
+      autoselect: a.get("AUTOSELECT") === "YES",
+    });
+  }
+  return out;
+}
