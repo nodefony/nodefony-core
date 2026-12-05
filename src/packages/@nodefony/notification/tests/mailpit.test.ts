@@ -12,6 +12,7 @@ import {
 import { TemplateComposer } from "../nodefony/src/templates/TemplateComposer";
 import {
   INVOICE,
+  INVOICE_BRAND_CID,
   INVOICE_LOGO_CID,
   invoiceAttachments,
   invoiceFilename,
@@ -324,15 +325,17 @@ describe.skipIf(SMTP === undefined || API === undefined)(
         const inline = mailpitParts(detail, "Inline");
         const joined = mailpitParts(detail, "Attachments");
         // Le logo est une partie LIÉE au HTML (multipart/related), pas une pièce à part.
-        expect(inline.map((p) => p.cid)).toEqual([INVOICE_LOGO_CID]);
+        expect(inline.map((p) => p.cid).sort()).toEqual(
+          [INVOICE_BRAND_CID, INVOICE_LOGO_CID].sort(),
+        );
         expect(joined.map((p) => p.name)).toEqual([invoiceFilename(INVOICE)]);
         const bytes = async (part: string): Promise<Buffer> =>
           Buffer.from(
             await (await fetch(`${base}/part/${part}`)).arrayBuffer(),
           );
-        expect(
-          (await bytes(inline[0]?.part ?? "")).equals(Buffer.from(logo)),
-        ).toBe(true);
+        for (const part of inline) {
+          expect((await bytes(part.part)).equals(Buffer.from(logo))).toBe(true);
+        }
         expect(
           (await bytes(joined[0]?.part ?? "")).equals(Buffer.from(pdf)),
         ).toBe(true);

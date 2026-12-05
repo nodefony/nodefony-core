@@ -41,7 +41,10 @@ body,
   border-bottom: 1px solid #e3e9f2;
   line-height: 30px;
 }
+/* Taille AUSSI en CSS : Apple Mail la lit quand il ignore l’attribut. */
 .sc-brand img {
+  width: 19px;
+  height: 30px;
   display: inline-block;
   vertical-align: middle;
   border: 0;
@@ -76,6 +79,8 @@ body,
 }
 .sc-logo {
   display: block;
+  width: 40px;
+  height: 64px;
   border: 0;
 }
 .sc-hero h1 {

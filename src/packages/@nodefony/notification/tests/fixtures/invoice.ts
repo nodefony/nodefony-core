@@ -31,6 +31,13 @@ export const LOGO_PATH = join(
 /** `cid` du logo : le HTML le cite par `<img src="cid:…">`. */
 export const INVOICE_LOGO_CID = "logo@nodefony";
 
+/**
+ * `cid` du petit logo de la barre de marque : une partie À LUI, mêmes octets.
+ * Apple Mail rattache chaque image à SA partie ; une partie citée deux fois y
+ * perd les dimensions demandées et s’affiche deux fois en grand (161 × 256).
+ */
+export const INVOICE_BRAND_CID = "brand@nodefony";
+
 /** Une ligne facturée ; les prix en centimes, jamais en flottant. */
 export interface IInvoiceLine {
   readonly label: string;
@@ -622,7 +629,7 @@ export function readLogo(): Uint8Array {
   return new Uint8Array(readFileSync(LOGO_PATH));
 }
 
-/** Les deux pièces du courriel : le logo EN LIGNE (cid), le PDF joint. */
+/** Les pièces du courriel : le logo et le petit logo EN LIGNE (un cid chacun), le PDF joint. */
 export function invoiceAttachments(
   invoice: IInvoice,
   logo: Uint8Array,
@@ -634,6 +641,12 @@ export function invoiceAttachments(
       content: logo,
       contentType: "image/png",
       cid: INVOICE_LOGO_CID,
+    },
+    {
+      filename: "nodefony-brand.png",
+      content: logo,
+      contentType: "image/png",
+      cid: INVOICE_BRAND_CID,
     },
     {
       filename: invoiceFilename(invoice),
@@ -652,6 +665,7 @@ export function invoiceTemplateData(
     name: invoice.customer.address[0] ?? invoice.customer.name,
     invoice: invoiceView(invoice),
     logoCid: INVOICE_LOGO_CID,
+    brandCid: INVOICE_BRAND_CID,
     filename: invoiceFilename(invoice),
     fileSize: formatSize(pdfBytes),
   };

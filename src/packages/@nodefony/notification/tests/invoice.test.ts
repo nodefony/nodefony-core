@@ -11,6 +11,7 @@ import { TemplateComposer } from "../nodefony/src/templates/TemplateComposer";
 import { FIXTURE_NOTIFICATIONS } from "./fixtures/showcase";
 import {
   INVOICE,
+  INVOICE_BRAND_CID,
   INVOICE_LOGO_CID,
   decodePng,
   formatEuro,
@@ -188,15 +189,25 @@ describe("cas d'école — une facture par courriel, logo intégré, PDF joint",
       expect(html).not.toMatch(/<script/i);
     });
 
-    it("porte le petit logo de la barre et le grand logo centré par l'attribut align, tous deux intégrés (cid)", async () => {
+    it("porte le petit logo de la barre et le grand logo centré par l'attribut align, chacun sous SON cid, taillé en CSS", async () => {
       const { html } = await invoiceMessage();
-      const sources = [
-        ...(html ?? "").matchAll(/<img[^>]*\ssrc="([^"]*)"/g),
-      ].map((m) => m[1]);
-      // Une seule partie liée sert les deux images : aucune image distante.
-      expect(sources).toEqual([
+      const images = [...(html ?? "").matchAll(/<img[^>]*>/g)].map((m) => m[0]);
+      // Une partie liée PAR image, aucune image distante : Apple Mail perd les
+      // dimensions d'une partie citée deux fois, et affichait deux grands logos.
+      expect(images.map((tag) => /\ssrc="([^"]*)"/.exec(tag)?.[1])).toEqual([
+        `cid:${INVOICE_BRAND_CID}`,
         `cid:${INVOICE_LOGO_CID}`,
-        `cid:${INVOICE_LOGO_CID}`,
+      ]);
+      // La taille vit AUSSI en CSS, que Mail lit quand il ignore l'attribut.
+      expect(
+        images.map((tag) =>
+          /\sstyle="[^"]*width: ?(\d+)px[^"]*height: ?(\d+)px/
+            .exec(tag)
+            ?.slice(1),
+        ),
+      ).toEqual([
+        ["19", "30"],
+        ["40", "64"],
       ]);
       expect(html).toMatch(/class="sc-brand"[^>]*>\s*<img[^>]*\salt=""/);
       // Le grand logo est centré par l'attribut HTML d'une cellule, que toutes
@@ -232,7 +243,7 @@ describe("cas d'école — une facture par courriel, logo intégré, PDF joint",
   });
 
   describe("du dépôt au transport", () => {
-    it("le logo part en ligne sous son cid, le PDF octet pour octet sous son nom accentué", async () => {
+    it("les deux logos partent en ligne sous leur cid, le PDF octet pour octet sous son nom accentué", async () => {
       const { sent, factory } = recordingTransport();
       const mail = new MailChannel({
         from: "Nodefony Cloud <factures@example.org>",
@@ -248,13 +259,18 @@ describe("cas d'école — une facture par courriel, logo intégré, PDF joint",
       });
       expect(outcome).toBe("sent");
       const attachments = sent[0]?.attachments ?? [];
-      expect(attachments).toHaveLength(2);
-      const [inline, joined] = attachments;
-      expect(inline?.cid).toBe(INVOICE_LOGO_CID);
-      expect(inline?.contentType).toBe("image/png");
-      expect(Buffer.from(inline?.content ?? []).equals(Buffer.from(logo))).toBe(
-        true,
-      );
+      expect(attachments).toHaveLength(3);
+      const [inline, brand, joined] = attachments;
+      expect([inline?.cid, brand?.cid]).toEqual([
+        INVOICE_LOGO_CID,
+        INVOICE_BRAND_CID,
+      ]);
+      for (const part of [inline, brand]) {
+        expect(part?.contentType).toBe("image/png");
+        expect(Buffer.from(part?.content ?? []).equals(Buffer.from(logo))).toBe(
+          true,
+        );
+      }
       expect(joined?.cid).toBeUndefined();
       expect(joined?.filename).toBe(
         "Facture n°2026-1042 — Atelier Lumière SARL.pdf",
@@ -264,10 +280,11 @@ describe("cas d'école — une facture par courriel, logo intégré, PDF joint",
         true,
       );
       expect(sent[0]?.html).toContain(`cid:${INVOICE_LOGO_CID}`);
+      expect(sent[0]?.html).toContain(`cid:${INVOICE_BRAND_CID}`);
     });
 
     it("la facture entière tient dans la borne des octets en ligne (256 Kio)", () => {
-      expect(logo.length + pdf.length).toBeLessThan(256 * 1024);
+      expect(2 * logo.length + pdf.length).toBeLessThan(256 * 1024);
     });
   });
 });
