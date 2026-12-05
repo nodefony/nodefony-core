@@ -194,3 +194,13 @@ export {
   DELIVERY_OUTBOX_ENTITY,
 } from "./nodefony/src/RepositoryDeliveryOutbox";
 export type { IDeliveryOutboxRow } from "./nodefony/src/RepositoryDeliveryOutbox";
+// Registre des désinscriptions (ADR-0031 N8, #989) écrit une fois sur
+// IRepository : Drizzle et Mongoose ne fournissent que leur entité
+// `delivery_unsubscribe`.
+export {
+  RepositoryUnsubscribeStore,
+  UNSUBSCRIBE_ENTITY,
+  UNSUBSCRIBE_KEY_LENGTH,
+  unsubscribeKey,
+} from "./nodefony/src/RepositoryUnsubscribeStore";
+export type { IUnsubscribeRow } from "./nodefony/src/RepositoryUnsubscribeStore";

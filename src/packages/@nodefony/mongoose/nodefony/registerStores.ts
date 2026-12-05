@@ -3,9 +3,16 @@ import {
   entityRegistry,
   ormRegistry,
   RepositoryDeliveryOutbox,
+  RepositoryUnsubscribeStore,
+  UNSUBSCRIBE_ENTITY,
 } from "@nodefony/orm-core";
-import type { IDeliveryOutboxRow } from "@nodefony/orm-core";
-import { getDeliveryOutboxFactory, registerDeliveryOutbox } from "nodefony";
+import type { IDeliveryOutboxRow, IUnsubscribeRow } from "@nodefony/orm-core";
+import {
+  getDeliveryOutboxFactory,
+  getUnsubscribeStoreFactory,
+  registerDeliveryOutbox,
+  registerUnsubscribeStore,
+} from "nodefony";
 import type { Connection } from "mongoose";
 import {
   registerTokenStore,
@@ -49,6 +56,7 @@ import {
 import { USER_TABLE_NAME } from "@nodefony/user";
 import { registerUserEntity } from "./entity/userEntity";
 import { registerDeliveryOutboxEntity } from "./entity/deliveryOutboxEntity";
+import { registerUnsubscribeEntity } from "./entity/unsubscribeEntity";
 import { MongooseTokenStore } from "./src/MongooseTokenStore";
 import { MongooseWebAuthnCredentialStore } from "./src/MongooseWebAuthnCredentialStore";
 import { MongooseWebhookStore } from "./src/MongooseWebhookStore";
@@ -243,6 +251,27 @@ export function registerMongooseFrameworkStores(): IFrameworkStoresReport {
         const orm = resolveConnectedOrm(`delivery outbox "mongoose"`);
         return new RepositoryDeliveryOutbox(
           orm.getRepository<IDeliveryOutboxRow>(DELIVERY_OUTBOX_ENTITY),
+          { connector: orm.name },
+        );
+      });
+    },
+  );
+
+  // ── Registre des désinscriptions (ADR-0031 N8, #989) — registre du cœur ─────
+  // Même store que Drizzle (orm-core, sur IRepository) : seule la collection est
+  // propre à Mongoose. Résolu par les notifications sous le nom du rangement de
+  // leur boîte d'envoi, après la connexion.
+  wire(
+    UNSUBSCRIBE_ENTITY,
+    () => registerUnsubscribeEntity(FRAMEWORK_CONNECTOR),
+    () => {
+      if (getUnsubscribeStoreFactory("mongoose")) {
+        return;
+      }
+      registerUnsubscribeStore("mongoose", () => {
+        const orm = resolveConnectedOrm(`unsubscribe store "mongoose"`);
+        return new RepositoryUnsubscribeStore(
+          orm.getRepository<IUnsubscribeRow>(UNSUBSCRIBE_ENTITY),
           { connector: orm.name },
         );
       });

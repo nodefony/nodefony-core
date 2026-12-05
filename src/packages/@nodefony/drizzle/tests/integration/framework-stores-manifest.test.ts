@@ -1,7 +1,11 @@
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { listDeliveryOutboxes } from "nodefony";
-import { DELIVERY_OUTBOX_ENTITY, entityRegistry } from "@nodefony/orm-core";
+import {
+  DELIVERY_OUTBOX_ENTITY,
+  entityRegistry,
+  UNSUBSCRIBE_ENTITY,
+} from "@nodefony/orm-core";
 import {
   listAuditStores,
   listTokenStores,
@@ -106,6 +110,7 @@ describe("Drizzle — couverture des briques framework", () => {
       WEBHOOK_ENDPOINT_ENTITY,
       IDEMPOTENCY_ENTITY_NAME,
       DELIVERY_OUTBOX_ENTITY,
+      UNSUBSCRIBE_ENTITY,
     ]) {
       entityRegistry.unregister(entity, FRAMEWORK_CONNECTOR);
     }

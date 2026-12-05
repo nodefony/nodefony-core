@@ -15,6 +15,13 @@
       "when": 1796173554779,
       "tag": "0001_delivery_outbox",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "5",
+      "when": 1796501470126,
+      "tag": "0002_delivery_unsubscribe",
+      "breakpoints": true
     }
   ]
 }

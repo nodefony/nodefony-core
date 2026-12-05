@@ -426,8 +426,8 @@ restant : `upsert.target` (`IndexColumn[]`). PAS de générique par dialecte (mu
 drizzle = scénario G2).
 
 **Portées (specs colKit, auto-register par le wire de `registerStores.ts` — plus de `@entity`
-ni d'enregistrement app top-level) — LES 9 BRIQUES sur LES 3 DIALECTES** : `idempotency`
-(Slice 0 + S4) · `delivery_outbox` (boîte d'envoi, #84) · `session` (S1) · **`User` + `access_token`/`denied_jti`/`subject_revocation` +
+ni d'enregistrement app top-level) — TOUTES LES BRIQUES sur LES 3 DIALECTES** : `idempotency`
+(Slice 0 + S4) · `delivery_outbox` (boîte d’envoi, #84) · `delivery_unsubscribe` (registre des désinscriptions, #989) · `session` (S1) · **`User` + `access_token`/`denied_jti`/`subject_revocation` +
 `webauthn_credential` + `totp_secret` (S2)** · **`audit_event` + `webhook_endpoint` (S3)** ·
 **mysql/mariadb (S4)**. Preuves :
 
@@ -461,7 +461,7 @@ Tous auto-enregistrés, tous portés sur les **3 dialectes** (cf `*_PORTED` dans
 
 **Portabilité multi-dialecte** : `connector.dialect` + chargement paresseux de pg/mysql + **colKit**
 (`defineTable`, `mysqlJsonCompat`) + **queryKit** + repository PK-portable (`#pickOne`, chemins mysql sans
-RETURNING) + typage cross-dialecte (`DrizzleTable`/`execTable`) + OFFSET-sans-LIMIT routé. Les 9
+RETURNING) + typage cross-dialecte (`DrizzleTable`/`execTable`) + OFFSET-sans-LIMIT routé. Les
 briques framework sont portées et prouvées sur PostgreSQL et MySQL/MariaDB. Les fichiers de
 migration sont générés, versionnés, publiés et prouvés équivalents au DDL dérivé sur les 3
 dialectes, et les six commandes les écrivent et les posent sous verrou. L'état se lit AUSSI depuis

@@ -35,6 +35,12 @@ export const UNSUBSCRIBE_FIELD_LENGTHS = {
   topic: 64,
   /** Identifiant du message (UUID : 36). */
   messageId: 64,
+  /**
+   * Origine du refus ({@link UNSUBSCRIBE_SOURCES}) : une colonne de texte borné
+   * plutôt qu'une énumération gravée en base, pour qu'une origine nouvelle
+   * n'exige pas de migration.
+   */
+  source: 16,
 } as const;
 
 /**

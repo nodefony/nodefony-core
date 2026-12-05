@@ -1,4 +1,6 @@
+| Notifications | `delivery_unsubscribe` | `IUnsubscribeStore` (core) | les refus de messages promotionnels (désinscriptions), consultés avant chaque envoi promotionnel |
 ---
+
 title: "@nodefony/drizzle — l'ORM SQL par défaut"
 navTitle: "@nodefony/drizzle"
 lang: fr
@@ -7,20 +9,20 @@ topic: drizzle
 section: "Persistance"
 audience: [developer]
 tags:
-  [
-    orm,
-    drizzle,
-    sql,
-    sqlite,
-    postgresql,
-    mysql,
-    mariadb,
-    repository,
-    entite,
-    transaction,
-    store,
-    migration,
-  ]
+[
+orm,
+drizzle,
+sql,
+sqlite,
+postgresql,
+mysql,
+mariadb,
+repository,
+entite,
+transaction,
+store,
+migration,
+]
 version: "doc"
 status: stable
 updated: 2026-07-19

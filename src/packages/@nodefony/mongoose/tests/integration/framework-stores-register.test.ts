@@ -6,6 +6,7 @@ import {
   DELIVERY_OUTBOX_ENTITY,
   entityRegistry,
   ormRegistry,
+  UNSUBSCRIBE_ENTITY,
 } from "@nodefony/orm-core";
 import {
   listAuditStores,
@@ -115,6 +116,7 @@ describe("Mongoose — couverture des briques framework", () => {
       WEBHOOK_ENDPOINT_ENTITY,
       IDEMPOTENCY_ENTITY_NAME,
       DELIVERY_OUTBOX_ENTITY,
+      UNSUBSCRIBE_ENTITY,
     ]) {
       entityRegistry.unregister(entity, FRAMEWORK_CONNECTOR);
     }
