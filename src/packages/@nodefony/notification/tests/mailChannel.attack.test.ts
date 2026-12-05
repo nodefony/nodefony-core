@@ -1,6 +1,18 @@
 import net from "node:net";
+import { checkAttachments } from "../nodefony/src/channels/mailAttachments";
+
+/** Bornes d'usine des pièces jointes. */
+const LIMITS = {
+  maxInlineBytes: 262_144,
+  maxTotalBytes: 13_631_488,
+  maxCount: 20,
+};
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { MailChannel, type IMailMessage } from "../index";
+import {
+  MailChannel,
+  type IMailMessage,
+  type IStoredMailMessage,
+} from "../index";
 import {
   checkMailMessage,
   nodemailerTransport,
@@ -115,15 +127,15 @@ afterAll(async () => {
   await smtp.close();
 });
 
-const WELCOME: IMailMessage = {
+const WELCOME = {
   to: "ada@example.org",
   subject: "Bienvenue",
   text: "Votre compte est ouvert.",
-};
+} satisfies IMailMessage;
 
 /** Envoie par le vrai nodemailer ; rend la session SMTP observée et le journal. */
 async function sendOverWire(
-  message: IMailMessage,
+  message: IStoredMailMessage,
   url = `smtp://127.0.0.1:${smtp.port}`,
 ): Promise<{ outcome: string; session: ISmtpSession; logs: string[] }> {
   const before = smtp.sessions.length;
@@ -211,13 +223,12 @@ describe("RED-TEAM courriel — STARTTLS retiré (RFC 3207 §6)", () => {
 });
 
 describe("RED-TEAM courriel — champs étrangers d'un message non typé", () => {
-  it("envelope, raw, headers, attachments, dkim d'un corps de requête ne passent pas sur le fil", async () => {
+  it("envelope, raw, headers, dkim d'un corps de requête ne passent pas sur le fil", async () => {
     const hostile = {
       ...WELCOME,
       envelope: { from: "x@evil.test", to: ["victime@evil.test"] },
       raw: "Subject: remplacé\r\n\r\nmessage forgé",
       headers: { "X-Evil": "1" },
-      attachments: [{ filename: "hosts", path: "/etc/hosts" }],
       list: { unsubscribe: "http://evil.test" },
       icalEvent: { href: "http://169.254.169.254/" },
     };
@@ -265,6 +276,23 @@ describe("RED-TEAM courriel — champs étrangers d'un message non typé", () =>
       }),
     );
   });
+  it.each([
+    ["path", { filename: "hosts", path: "/etc/hosts" }],
+    ["href", { filename: "meta", href: "http://169.254.169.254/" }],
+    ["content en objet", { filename: "x", content: { path: "/etc/hosts" } }],
+    ["raw", { raw: "Content-Type: text/plain\r\n\r\nforgé" }],
+  ])(
+    "pièce jointe par %s (lecture de fichier / SSRF de nodemailer) → refus au dépôt ET à l'envoi",
+    (_, attachment) => {
+      for (const form of ["deposit", "stored"] as const) {
+        expect(() =>
+          checkAttachments([attachment], LIMITS, form, () => undefined),
+        ).toThrow(
+          expect.objectContaining({ code: "NOTIFICATION_MAIL_INVALID" }),
+        );
+      }
+    },
+  );
 });
 
 describe("RED-TEAM courriel — contrebande de commandes et d'en-têtes", () => {

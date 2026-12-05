@@ -21,8 +21,10 @@ export interface IChannelDelivery {
  * pour tous les canaux.
  *
  * @typeParam TMessage - le message que ce canal accepte.
+ * @typeParam TStored - la forme sous laquelle il attend (file, boîte d'envoi)
+ *   et que `deliver` reçoit : celle que rend `prepare`, sinon le message même.
  */
-export interface INotificationChannel<TMessage> {
+export interface INotificationChannel<TMessage, TStored = TMessage> {
   /** Nom du canal, clé du registre {@link INotificationChannelRegistry}. */
   readonly name: string;
   /**
@@ -33,13 +35,24 @@ export interface INotificationChannel<TMessage> {
    */
   validate?(message: TMessage): void;
   /**
+   * Rend la forme RANGÉE du message, appelée une fois au dépôt, après
+   * `validate` et avant la file comme la base : ce qui ne traverse pas JSON
+   * (des octets) s'y encode une seule fois, si bien que le premier essai, servi
+   * par la file en mémoire, et le réessai relu en base reçoivent la même chose
+   * (ADR-0031 N13-D3). Synchrone, sans effet de bord. Facultatif : absent, le
+   * message attend tel quel.
+   */
+  prepare?(message: TMessage): TStored;
+  /**
    * Remet le message. Une exception — levée ou rejetée — compte comme un échec
    * définitif et part dans le journal, avec l'identifiant du message.
    *
+   * @param message - la forme rangée ; relue de la base, elle peut venir d'une
+   *   autre version : le canal la revérifie.
    * @returns `sent`, `retry` (passager), `failed` (définitif) ou `cancelled`.
    */
   deliver(
-    message: TMessage,
+    message: TStored,
     delivery: IChannelDelivery,
   ): Promise<DeliveryOutcome>;
 }

@@ -12,6 +12,10 @@ import type {
   RoutedMessageIds,
   RoutedNotification,
 } from "./INotificationChannel";
+import type {
+  AttachmentSourceName,
+  IAttachmentSource,
+} from "./IAttachmentSource";
 
 /**
  * API publique de `NotificationService` (injectable, nom `notification`) :
@@ -25,9 +29,23 @@ export interface INotificationService {
    * @throws NotificationError `NOTIFICATION_CHANNEL_TAKEN` si le nom est pris.
    */
   registerChannel<K extends NotificationChannelName>(
-    channel: INotificationChannel<INotificationChannelRegistry[K]> & {
+    channel: INotificationChannel<INotificationChannelRegistry[K], unknown> & {
       readonly name: K;
     },
+  ): void;
+
+  /**
+   * Inscrit un lecteur de pièces jointes : les pièces `{ source: nom, key }`
+   * d'un courriel se relisent par lui, au moment de l'envoi (ADR-0031 N13-D1).
+   * Le nom se déclare au registre `IAttachmentSourceRegistry` ; `disk`
+   * est inscrit par le module quand `notification.mail.attachments.root` est
+   * posé. À faire au démarrage, avant le premier envoi.
+   *
+   * @throws NotificationError `NOTIFICATION_ATTACHMENT_SOURCE_TAKEN` si le nom
+   *   est pris.
+   */
+  registerAttachmentSource(
+    source: IAttachmentSource & { readonly name: AttachmentSourceName },
   ): void;
 
   /**

@@ -10,7 +10,7 @@ import type { IMailMessage } from "../nodefony/interfaces/IMailMessage";
 let root = "";
 
 /** Service monté sur un faux kernel : un module `demo` qui porte le gabarit. */
-function buildService(): {
+function buildService(extra: Record<string, unknown> = {}): {
   svc: NotificationService;
   mail: MemoryChannel<IMailMessage> & { readonly name: "mail" };
 } {
@@ -30,7 +30,11 @@ function buildService(): {
   const module = {
     container,
     notificationsCenter: false,
-    options: { store: "memory", publicUrl: "https://app.example.org" },
+    options: {
+      store: "memory",
+      publicUrl: "https://app.example.org",
+      ...extra,
+    },
   } as unknown as Module;
   const svc = new NotificationService(module);
   const mail = new MemoryChannel<IMailMessage>(
@@ -76,6 +80,37 @@ describe("NotificationService.sendTemplate — composer et déposer en une ligne
       subject: "Willkommen Ada",
       text: "Öffnen https://app.example.org/start\n",
     });
+  });
+
+  it("transporte les pièces jointes données à l'appel, signature inchangée (N13-D5)", async () => {
+    const { svc, mail } = buildService();
+    const pdf = new Uint8Array([37, 80, 68, 70]);
+    await svc.sendTemplate(
+      "mail",
+      "demo:welcome",
+      {
+        to: "ada@example.org",
+        attachments: [{ filename: "Facture 1042.pdf", content: pdf }],
+      },
+      { locale: "de-AT", data: { name: "Ada" } },
+    );
+    await vi.waitFor(() => expect(mail.deliveries).toHaveLength(1));
+    expect(mail.deliveries[0]?.message.attachments).toEqual([
+      { filename: "Facture 1042.pdf", content: pdf },
+    ]);
+  });
+
+  it("inscrit le lecteur « disk » quand notification.mail.attachments.root est posé ; un second du même nom est refusé", () => {
+    const reader = {
+      name: "disk" as const,
+      read: () => Promise.resolve(null),
+    };
+    const { svc } = buildService({ mail: { attachments: { root } } });
+    expect(() => svc.registerAttachmentSource(reader)).toThrow(
+      expect.objectContaining({ code: "NOTIFICATION_ATTACHMENT_SOURCE_TAKEN" }),
+    );
+    const { svc: bare } = buildService();
+    expect(() => bare.registerAttachmentSource(reader)).not.toThrow();
   });
 
   it("un gabarit introuvable ne dépose RIEN", async () => {

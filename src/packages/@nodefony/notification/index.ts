@@ -89,6 +89,14 @@ export { MemoryChannel } from "./nodefony/src/channels/MemoryChannel";
 export type { IMemoryDelivery } from "./nodefony/src/channels/MemoryChannel";
 export { MailChannel, MAIL_CHANNEL } from "./nodefony/src/channels/MailChannel";
 export type { IMailChannelOptions } from "./nodefony/src/channels/MailChannel";
+export type {
+  AttachmentSourceLookup,
+  IAttachmentLimits,
+} from "./nodefony/src/channels/mailAttachments";
+export {
+  DiskAttachmentSource,
+  DISK_ATTACHMENT_SOURCE,
+} from "./nodefony/src/attachments/DiskAttachmentSource";
 export { NotificationError } from "./nodefony/src/errors/NotificationError";
 export {
   TemplateComposer,

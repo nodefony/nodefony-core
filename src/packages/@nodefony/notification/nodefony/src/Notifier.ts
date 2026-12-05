@@ -91,7 +91,10 @@ export function isObject(value: unknown): value is Record<string, unknown> {
  */
 export class Notifier {
   readonly #options: INotifierOptions;
-  readonly #channels = new Map<string, INotificationChannel<unknown>>();
+  readonly #channels = new Map<
+    string,
+    INotificationChannel<unknown, unknown>
+  >();
   #queue: DeliveryQueue<unknown, string> | null = null;
   #outbox: IDeliveryOutbox<unknown> | null = null;
   #writer: OutboxWriter | null = null;
@@ -111,7 +114,7 @@ export class Notifier {
    *
    * @throws NotificationError `NOTIFICATION_CHANNEL_TAKEN` si le nom est pris.
    */
-  registerChannel(channel: INotificationChannel<unknown>): void {
+  registerChannel(channel: INotificationChannel<unknown, unknown>): void {
     if (this.#channels.has(channel.name)) {
       throw new NotificationError(
         `canal « ${channel.name} » déjà inscrit`,
@@ -209,11 +212,11 @@ export class Notifier {
     options?: ISendOptions,
   ): Promise<string> {
     const queue = this.#ready();
-    this.#assertMessage(channel, message);
+    const target = this.#assertMessage(channel, message);
     const delayMs = readDelay(options);
     const transaction = options?.transaction;
     assertCommitHook(transaction);
-    return this.#deposit(queue, channel, message, delayMs, transaction);
+    return this.#deposit(queue, target, message, delayMs, transaction);
   }
 
   /**
@@ -233,19 +236,23 @@ export class Notifier {
     const entries: [string, unknown][] = Object.entries(messages).filter(
       ([, message]) => message !== undefined,
     );
+    const targets: INotificationChannel<unknown, unknown>[] = [];
     for (const [channel, message] of entries) {
-      this.#assertMessage(channel, message);
+      targets.push(this.#assertMessage(channel, message));
     }
     const delayMs = readDelay(options);
     const transaction = options?.transaction;
     assertCommitHook(transaction);
     const ids: Record<string, string> = {};
     // Une à une : dans une transaction, les écritures se suivent.
-    for (const [channel, message] of entries) {
-      ids[channel] = await this.#deposit(
+    for (let i = 0; i < entries.length; i++) {
+      const entry = entries[i];
+      const target = targets[i];
+      if (entry === undefined || target === undefined) continue;
+      ids[entry[0]] = await this.#deposit(
         queue,
-        channel,
-        message,
+        target,
+        entry[1],
         delayMs,
         transaction,
       );
@@ -322,7 +329,10 @@ export class Notifier {
   }
 
   /** Canal inscrit ET message qu'il accepte — avant tout dépôt. */
-  #assertMessage(channel: string, message: unknown): void {
+  #assertMessage(
+    channel: string,
+    message: unknown,
+  ): INotificationChannel<unknown, unknown> {
     const target = this.#channels.get(channel);
     if (target === undefined) {
       throw new NotificationError(
@@ -332,16 +342,25 @@ export class Notifier {
       );
     }
     target.validate?.(message);
+    return target;
   }
 
+  /**
+   * Range puis met en file. Le message attend sous la forme que rend
+   * `prepare` du canal — la MÊME en mémoire et en base : le premier essai et le
+   * réessai relu après redémarrage reçoivent la même chose (ADR-0031 N13-D3).
+   */
   async #deposit(
     queue: DeliveryQueue<unknown, string>,
-    channel: string,
-    message: unknown,
+    target: INotificationChannel<unknown, unknown>,
+    deposited: unknown,
     delayMs: number,
     transaction: INotificationTransaction | undefined,
   ): Promise<string> {
     const o = this.#options;
+    const channel = target.name;
+    const message =
+      target.prepare === undefined ? deposited : target.prepare(deposited);
     const messageId = o.newMessageId();
     const outbox = this.#outbox;
     if (outbox === null) {

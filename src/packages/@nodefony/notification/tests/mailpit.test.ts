@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import {
   gateValue,
@@ -102,6 +102,105 @@ describe.skipIf(SMTP === undefined || API === undefined)(
           body: JSON.stringify({ IDs: [stored.ID] }),
         });
         expect(removed.status).toBe(200);
+      } finally {
+        await mail.close();
+      }
+    });
+
+    it("une facture PDF au nom accentué et une invitation de calendrier arrivent intactes (N13)", async () => {
+      const connection = readMailConnection(SMTP ?? "");
+      const mail = new MailChannel({
+        from: "Nodefony <noreply@example.org>",
+        transport: nodemailerTransport(connection.href),
+        log: () => {},
+      });
+      const id = randomUUID();
+      const pdf = new Uint8Array(randomBytes(3000));
+      pdf.set([37, 80, 68, 70, 45, 49, 46, 55, 0, 255]); // « %PDF-1.7 », un octet nul, un octet haut
+      const ics = [
+        "BEGIN:VCALENDAR",
+        "VERSION:2.0",
+        "PRODID:-//nodefony//test//FR",
+        "METHOD:REQUEST",
+        "BEGIN:VEVENT",
+        `UID:${id}@example.org`,
+        "DTSTAMP:20261205T090000Z",
+        "DTSTART:20261210T090000Z",
+        "SUMMARY:Rendez-vous facture",
+        "END:VEVENT",
+        "END:VCALENDAR",
+        "",
+      ].join("\r\n");
+      const filename = "Facture été n°1042 — Société Générale.pdf";
+      try {
+        // Le chemin réel : forme rangée par `prepare`, comme la file et la base.
+        const stored = mail.prepare({
+          to: "ada@example.org",
+          subject: `Facture ${id}`,
+          text: "Vous trouverez votre facture en pièce jointe.",
+          attachments: [
+            { filename, content: pdf, contentType: "application/pdf" },
+            {
+              filename: "invitation.ics",
+              content: ics,
+              contentType: "text/calendar; method=REQUEST",
+            },
+          ],
+        });
+        const outcome = await mail.deliver(stored, {
+          messageId: id,
+          attempt: 0,
+          lastAttempt: false,
+        });
+        expect(outcome).toBe("sent");
+        const summary = await waitForMessage(API ?? "", id);
+        const detail: unknown = await (
+          await fetch(`${API ?? ""}/api/v1/message/${summary.ID}`)
+        ).json();
+        const parts =
+          typeof detail === "object" &&
+          detail !== null &&
+          "Attachments" in detail &&
+          Array.isArray(detail.Attachments)
+            ? detail.Attachments.flatMap((a: unknown) =>
+                typeof a === "object" &&
+                a !== null &&
+                "PartID" in a &&
+                "FileName" in a &&
+                "ContentType" in a
+                  ? [
+                      {
+                        part: String(a.PartID),
+                        name: String(a.FileName),
+                        type: String(a.ContentType),
+                      },
+                    ]
+                  : [],
+              )
+            : [];
+        expect(parts.map((p) => p.name)).toEqual([filename, "invitation.ics"]);
+        const body = async (part: string): Promise<Buffer> =>
+          Buffer.from(
+            await (
+              await fetch(
+                `${API ?? ""}/api/v1/message/${summary.ID}/part/${part}`,
+              )
+            ).arrayBuffer(),
+          );
+        expect(
+          (await body(parts[0]?.part ?? "")).equals(Buffer.from(pdf)),
+        ).toBe(true);
+        expect((await body(parts[1]?.part ?? "")).toString("utf8")).toBe(ics);
+        expect(parts[1]?.type).toMatch(/^text\/calendar/);
+        const raw = await (
+          await fetch(`${API ?? ""}/api/v1/message/${summary.ID}/raw`)
+        ).text();
+        expect(raw).toMatch(/Content-Type: text\/calendar; ?method=REQUEST/i);
+        await fetch(`${API ?? ""}/api/v1/messages`, {
+          method: "DELETE",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ IDs: [summary.ID] }),
+        });
       } finally {
         await mail.close();
       }

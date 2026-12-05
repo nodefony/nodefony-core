@@ -43,6 +43,17 @@ await this.notifications.sendTemplate(
 
 Normes tenues par la mise en page par défaut et emplacement des gabarits : [`docs/index.md`](docs/index.md).
 
+Pièces jointes, données à l’appel (`send`, `sendTemplate`) — par leurs octets pour la petite
+pièce produite à la volée, ou par une clé relue AU MOMENT de l’envoi par un lecteur inscrit
+(`disk` est livré, S3 ou MinIO s’écrivent avec le SDK de l’application) :
+
+```ts
+attachments: [
+  { filename: "Facture 1042.pdf", content: pdf, contentType: "application/pdf" },
+  { filename: "CGV.pdf", source: "disk", key: "cgv/2026.pdf" },
+],
+```
+
 Un canal (`INotificationChannel`) remet UN message et rend un verdict ; la file, les
 réessais, l'identifiant stable, le rangement en base et la reprise sont au module. Avec une
 base, le message est rangé AVANT l'envoi et repris après un redémarrage ; dans une
@@ -61,6 +72,9 @@ transaction (`{ transaction: tx }`), il ne part qu'après validation. Pour les t
   du canal courriel ; absente, le canal n'est pas inscrit. `mail.from` (env
   `NF_NOTIFICATION_MAIL_FROM`) — expéditeur par défaut. `nodemailer` ne se charge qu'au
   premier envoi.
+- `mail.attachments` — `maxInlineBytes` (256 Kio d’octets en ligne par courriel),
+  `maxTotalBytes` (13 Mio, références comprises), `maxCount` (20), `root` (racine du lecteur
+  `disk`, relative au dossier de l’application ; absente, le lecteur n’est pas inscrit).
 
 La source unique est le schéma Zod de `nodefony/config/config.ts` : c'est lui qui porte
 les défauts, les descriptions et la validation. Une clé inconnue ou mal typée fait échouer

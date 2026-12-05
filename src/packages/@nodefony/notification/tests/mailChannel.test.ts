@@ -57,11 +57,11 @@ function channel(
   });
 }
 
-const WELCOME: IMailMessage = {
+const WELCOME = {
   to: "ada@example.org",
   subject: "Bienvenue",
   text: "Votre compte est ouvert.",
-};
+} satisfies IMailMessage;
 
 function delivery(messageId: string, attempt = 0) {
   return { messageId, attempt, lastAttempt: false };
@@ -317,7 +317,24 @@ describe("Canal courriel — URL de connexion", () => {
     expect(defineNotificationConfig({}).mail).toEqual({
       url: null,
       from: null,
+      attachments: {
+        maxInlineBytes: 256 * 1024,
+        maxTotalBytes: 13 * 1024 * 1024,
+        maxCount: 20,
+        root: null,
+      },
     });
+    expect(() =>
+      defineNotificationConfig({
+        mail: { attachments: { maxInlineBytes: 2, maxTotalBytes: 1 } },
+      }),
+    ).toThrow(/maxInlineBytes ne peut dépasser maxTotalBytes/);
+    expect(() =>
+      defineNotificationConfig({
+        // Clé inconnue : refusée au démarrage, pas retirée en silence.
+        mail: { attachments: { maxBytes: 1 } },
+      }),
+    ).toThrow(/maxBytes/);
     expect(() =>
       defineNotificationConfig({ mail: { url: "http://smtp.example.org" } }),
     ).toThrow(/smtp:\/\/ ou smtps:\/\//);

@@ -22,6 +22,9 @@ notification/
 │   ├── src/Notifier.ts                       ← moteur PUR (file, boîte d'envoi, baux)
 │   ├── src/OutboxWriter.ts                   ← crochets sync de la file → écritures ordonnées
 │   ├── src/channels/MemoryChannel.ts         ← faux canal public (tests d'app)
+│   ├── src/channels/MailChannel.ts           ← canal courriel SMTP (nodemailer chargé au 1ᵉʳ envoi)
+│   ├── src/channels/mailAttachments.ts       ← pièces jointes : contrôle, forme rangée, résolution
+│   ├── src/attachments/DiskAttachmentSource.ts ← lecteur `disk` (racine déclarée)
 │   └── src/errors/NotificationError.ts       ← erreurs typées
 ├── tests/                                      ← vitest
 └── docs/                                       ← doc du module (surfacée dans Studio)
