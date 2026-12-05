@@ -207,7 +207,7 @@ export function precedenceBroken(first, second) {
  * c'est ce qui autorise un automate à les rendre tous.
  *
  * @param entree.items - items du tableau, `{ n, title, state, milestone, ordre, jours, prio, status, parent, type }` ;
- *   les items FERMÉS n'y servent qu'au contrôle `FERME-PAS-DONE`, tous les autres ne voient que les ouverts
+ *   les items FERMÉS n'y servent qu'aux contrôles `FERME-PAS-DONE` et `FERME-APRES-OUVERT`, tous les autres ne voient que les ouverts
  * @param entree.issues - issues OUVERTES du dépôt, `{ n, title, milestone, labels, dependsOn }`
  * @param entree.commits - par numéro de ticket, les commits qui le citent `{ sha, date, subject }`
  * @param entree.publies - numéros N des `10.x.y-beta.N` déjà étiquetées (tags git), injectés
@@ -257,6 +257,33 @@ export function lintBoard({
       item.n,
       `fermé mais « ${item.status ?? "sans statut"} » au tableau — se lit « encore ouvert »`,
       `node .claude/skills/nodefony-ticket/scripts/ticket-close.mjs ${item.n} --done`,
+    );
+  }
+
+  // E0bis — un ticket FERMÉ rangé APRÈS un ouvert de sa grappe (même parent,
+  // même jalon : l'ordre ne se compare qu'à l'intérieur d'un jalon). Une grappe
+  // se lit de haut en bas — ce qui est fait, puis ce qui reste — et un fermé
+  // intercalé coupe le reste-à-faire en deux. Vécu : #87 et #1092, fermés,
+  // rangés entre les ouverts de l'Epic #83 ; l'auteur l'a vu, aucun contrôle.
+  const premierOuvert = new Map();
+  for (const item of items) {
+    if (item.parent == null || typeof item.ordre !== "number") continue;
+    const cle = `${item.parent}@${item.milestone ?? "-"}`;
+    const tete = premierOuvert.get(cle);
+    if (tete === undefined || item.ordre < tete.ordre)
+      premierOuvert.set(cle, item);
+  }
+  for (const item of tous) {
+    if (item.state !== "CLOSED" || item.parent == null) continue;
+    if (typeof item.ordre !== "number") continue;
+    const tete = premierOuvert.get(`${item.parent}@${item.milestone ?? "-"}`);
+    if (tete === undefined || item.ordre < tete.ordre) continue;
+    add(
+      "avertissement",
+      "FERME-APRES-OUVERT",
+      item.n,
+      `fermé mais rangé à l'ordre ${item.ordre}, après #${tete.n} encore ouvert (${tete.ordre}) dans la grappe de #${item.parent} — les fermés vont en tête`,
+      `node .claude/skills/nodefony-ticket/scripts/ticket-reorder.mjs ${item.n}=<ordre inférieur à ${tete.ordre}>`,
     );
   }
   const parItem = new Map(items.map((i) => [i.n, i]));

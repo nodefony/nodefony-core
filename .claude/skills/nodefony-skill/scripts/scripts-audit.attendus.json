@@ -119,7 +119,6 @@
     ".claude/skills/nodefony-test-campaign/scripts/test-campaign.sh",
     ".claude/skills/nodefony-ticket/scripts/francise.mjs",
     ".claude/skills/nodefony-ticket/scripts/pose-lexique.mjs",
-    ".claude/skills/nodefony-ticket/scripts/ticket-reorder.mjs",
     "scripts/generate/brand-assets.mjs",
     "scripts/generate/demo-video.mjs",
     "scripts/repo/safe-commit.sh",
