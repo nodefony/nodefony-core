@@ -33,6 +33,9 @@ import {
   trackLabel,
   trackRole,
   canonicalLang,
+  crossLag,
+  driftStep,
+  parseAudioRenditions,
   voiceActivityKernel,
 } from "../src/index";
 import type {
@@ -1369,5 +1372,77 @@ describe("programmes — regrouper les pistes d'une source (nodefony-core#1099)"
     if (source === undefined) throw new Error("aucune source");
     expect(findProgram(source, "ch3/fre")?.tracks[0]?.id).toBe("a1");
     expect(findProgram(source, "ch1/fr-FR")?.tracks[0]?.id).toBe("a1");
+  });
+});
+
+describe("langues d'une chaîne lues ensemble : rendus, décalage, recalage (nodefony-core#1099)", () => {
+  it("les rendus audio d'un manifeste : nom, langue, adresse résolue ; un rendu mêlé à la vidéo est écarté", () => {
+    const master = [
+      "#EXTM3U",
+      '#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="aud",NAME="Français",LANGUAGE="fr",DEFAULT=YES,AUTOSELECT=YES,URI="a1.m3u8?v=ab"',
+      '#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="aud",NAME="Audiodescription, voix",LANGUAGE="qad",DEFAULT=NO,AUTOSELECT=NO,URI="a2.m3u8?v=ab"',
+      '#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="aud",NAME="Mêlée",LANGUAGE="en",DEFAULT=NO',
+      '#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="st",NAME="ST",URI="st.m3u8"',
+      '#EXT-X-STREAM-INF:BANDWIDTH=4000000,AUDIO="aud"',
+      "tsv.m3u8?v=ab",
+    ].join("\r\n");
+    const base =
+      "http://pi.local/api/box-tv/hls/201/sd/master.m3u8?v=ab&min=1";
+    expect(parseAudioRenditions(master, base)).toEqual([
+      {
+        name: "Français",
+        lang: "fr",
+        url: "http://pi.local/api/box-tv/hls/201/sd/a1.m3u8?v=ab",
+        isDefault: true,
+        autoselect: true,
+      },
+      {
+        name: "Audiodescription, voix",
+        lang: "qad",
+        url: "http://pi.local/api/box-tv/hls/201/sd/a2.m3u8?v=ab",
+        isDefault: false,
+        autoselect: false,
+      },
+    ]);
+  });
+
+  /** Bruit déterministe (générateur de Park-Miller). */
+  const noiseOf = (n: number, seed: number): Float32Array => {
+    const out = new Float32Array(n);
+    let s = seed;
+    for (let i = 0; i < n; i++) {
+      s = (s * 16807) % 2147483647;
+      out[i] = s / 2147483647 - 0.5;
+    }
+    return out;
+  };
+
+  it("le fond commun sous deux voix différentes : le décalage retrouvé à l'échantillon près", () => {
+    const n = 4096;
+    const bed = noiseOf(n + 100, 7);
+    const [vf, vo] = [noiseOf(n, 11), noiseOf(n, 13)];
+    // VO en retard de 37 échantillons sur la VF ; chaque voix aussi forte que le fond.
+    const a = new Float32Array(n);
+    const b = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      a[i] = (bed[i + 50] ?? 0) + (vf[i] ?? 0);
+      b[i] = (bed[i + 50 - 37] ?? 0) + (vo[i] ?? 0);
+    }
+    const r = crossLag(a, b, 200);
+    expect(r.lag).toBe(37);
+    expect(r.rho).toBeGreaterThan(0.4);
+    expect(r.rho).toBeLessThan(0.6);
+    // Sans rapport : aucune corrélation à trouver.
+    expect(crossLag(noiseOf(n, 3), noiseOf(n, 5), 200).rho).toBeLessThan(0.1);
+  });
+
+  it("recalage : un saut pour un grand écart, une vitesse douce pour un petit, rien sous 8 ms", () => {
+    expect(driftStep(1.2)).toEqual({ seek: -1.2, rate: 1 });
+    expect(driftStep(-0.4)).toEqual({ seek: 0.4, rate: 1 });
+    expect(driftStep(0.005)).toEqual({ seek: 0, rate: 1 });
+    // En avance de 40 ms : joué 2 % plus lentement, rattrapé en 2 s.
+    expect(driftStep(0.04)).toEqual({ seek: 0, rate: 0.98 });
+    expect(driftStep(-0.02).rate).toBeCloseTo(1.01, 10);
+    expect(driftStep(Number.NaN)).toEqual({ seek: 0, rate: 1 });
   });
 });

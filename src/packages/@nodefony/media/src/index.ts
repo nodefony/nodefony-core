@@ -14,3 +14,5 @@ export * from "./model/loudness";
 export * from "./model/voiceActivity";
 export * from "./model/tracks";
 export * from "./model/programs";
+export * from "./model/sync";
+export * from "./model/hlsRenditions";
