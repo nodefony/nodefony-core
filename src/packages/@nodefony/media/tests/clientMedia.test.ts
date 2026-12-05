@@ -28,10 +28,24 @@ import {
   settle,
   settleInto,
   toProgram,
+  listPrograms,
+  findProgram,
   trackLabel,
   trackRole,
+  canonicalLang,
+  voiceActivityKernel,
 } from "../src/index";
-import type { ILoudness } from "../src/index";
+import type {
+  ILoudness,
+  ITrackDescriptor,
+  IVoiceActivityOptions,
+} from "../src/index";
+import { pinkNoiseLoop } from "../consoleDemo/loops";
+import {
+  VOICE_ACTIVITY_PROCESSOR,
+  voiceActivityWorkletSource,
+} from "../src/web/engine/worklets/voiceActivity.worklet";
+import { readVoice } from "./referenceVoice";
 import {
   MediaRouteError,
   createAudioEngine,
@@ -1069,5 +1083,291 @@ describe("worklet de crêtes — le texte envoyé au fil audio", () => {
     expect(processor.process([[silent, silent]])).toBe(true);
     processor.port.onmessage?.({ data: "stop" });
     expect(processor.process([[silent, silent]])).toBe(false);
+  });
+});
+
+/** Passe un signal au détecteur par blocs de 128, comme le fil audio. */
+function detect(
+  signal: Float32Array,
+  sampleRate: number,
+  options?: IVoiceActivityOptions,
+): { speaking: number; transitions: number; first: number } {
+  const detector = voiceActivityKernel().createDetector(sampleRate, options);
+  let on = 0;
+  let first = -1;
+  for (let at = 0; at < signal.length; at += 128) {
+    const block = signal.subarray(at, Math.min(at + 128, signal.length));
+    detector.process([block], block.length);
+    if (detector.speaking) {
+      on += block.length;
+      if (first < 0) first = at / sampleRate;
+    }
+  }
+  return {
+    speaking: on / signal.length,
+    transitions: detector.transitions,
+    first,
+  };
+}
+
+describe("détection de parole — le noyau (nodefony-core#1097)", () => {
+  const voice = readVoice();
+
+  it("l'extrait LibriVox est reconnu comme une voix, presque d'un bout à l'autre", () => {
+    const r = detect(voice.samples, voice.sampleRate);
+    expect(r.first).toBeGreaterThanOrEqual(0);
+    expect(r.first).toBeLessThan(0.3);
+    expect(r.speaking).toBeGreaterThan(0.85);
+    // La tenue de 400 ms couvre les respirations : « parle » ne clignote pas.
+    expect(r.transitions).toBeLessThanOrEqual(3);
+  });
+
+  it("un bruit rose à −20 dBFS n'est jamais une voix (16 et 48 kHz)", () => {
+    for (const rate of [16000, 48000]) {
+      const pink = pinkNoiseLoop(rate, 4, -20).left;
+      const r = detect(pink, rate);
+      expect(r.speaking).toBe(0);
+      expect(r.transitions).toBe(0);
+    }
+  });
+
+  it("un silence n'est jamais une voix", () => {
+    const r = detect(new Float32Array(48000 * 2), 48000);
+    expect(r.speaking).toBe(0);
+    expect(r.transitions).toBe(0);
+  });
+
+  it("la voix dans le bruit rose (rapport signal sur bruit 10 dB) reste une voix", () => {
+    const pink = pinkNoiseLoop(voice.sampleRate, 4, -33).left;
+    const mixed = voice.samples.map((x, i) => x + (pink[i] ?? 0));
+    expect(detect(mixed, voice.sampleRate).speaking).toBeGreaterThan(0.75);
+  });
+
+  it("la voix se tait : « parle » s'éteint après la tenue, pas avant", () => {
+    const silence = new Float32Array(voice.sampleRate * 2);
+    const both = new Float32Array(voice.samples.length + silence.length);
+    both.set(voice.samples);
+    const detector = voiceActivityKernel().createDetector(voice.sampleRate, {
+      holdMs: 400,
+    });
+    let off = -1;
+    for (let at = 0; at < both.length; at += 128) {
+      const block = both.subarray(at, Math.min(at + 128, both.length));
+      const was = detector.speaking;
+      detector.process([block], block.length);
+      if (was && !detector.speaking) off = at / voice.sampleRate;
+    }
+    const end = voice.samples.length / voice.sampleRate;
+    expect(off).toBeGreaterThan(end + 0.3);
+    expect(off).toBeLessThan(end + 0.6);
+  });
+
+  it("l'enveloppe de présence monte et descend en rampe, sans saut", () => {
+    const detector = voiceActivityKernel().createDetector(voice.sampleRate, {
+      attackMs: 150,
+      releaseMs: 800,
+    });
+    const tail = new Float32Array(voice.sampleRate * 2);
+    const both = new Float32Array(voice.samples.length + tail.length);
+    both.set(voice.samples);
+    const envelope = new Float32Array(both.length);
+    for (let at = 0; at < both.length; at += 128) {
+      const n = Math.min(128, both.length - at);
+      detector.process(
+        [both.subarray(at, at + n)],
+        n,
+        envelope.subarray(at, at + n),
+      );
+    }
+    let step = 0;
+    for (let i = 1; i < envelope.length; i++)
+      step = Math.max(
+        step,
+        Math.abs((envelope[i] ?? 0) - (envelope[i - 1] ?? 0)),
+      );
+    // Pente la plus raide : la montée, 1 en 150 ms.
+    expect(step).toBeLessThanOrEqual((1 / (0.15 * voice.sampleRate)) * 1.001);
+    expect(
+      Math.max(...envelope.subarray(voice.sampleRate, 2 * voice.sampleRate)),
+    ).toBe(1);
+    expect(envelope[envelope.length - 1]).toBe(0);
+  });
+
+  it("configure() à chaud : l'état est gardé, la nouvelle tenue vaut pour la suite", () => {
+    const silence = new Float32Array(voice.sampleRate * 2);
+    const both = new Float32Array(voice.samples.length + silence.length);
+    both.set(voice.samples);
+    const detector = voiceActivityKernel().createDetector(voice.sampleRate);
+    let off = -1;
+    let changes = -1;
+    for (let at = 0; at < both.length; at += 128) {
+      const t = at / voice.sampleRate;
+      if (changes < 0 && t >= 2) {
+        expect(detector.speaking).toBe(true);
+        changes = detector.transitions;
+        detector.configure({ holdMs: 1000 });
+        // Rien ne repart de zéro : toujours « parle », aucun changement.
+        expect(detector.speaking).toBe(true);
+        expect(detector.transitions).toBe(changes);
+      }
+      const was = detector.speaking;
+      const block = both.subarray(at, Math.min(at + 128, both.length));
+      detector.process([block], block.length);
+      if (was && !detector.speaking) off = t;
+    }
+    const end = voice.samples.length / voice.sampleRate;
+    expect(off).toBeGreaterThan(end + 0.9);
+    expect(off).toBeLessThan(end + 1.2);
+  });
+
+  it("le worklet voyage par son texte : évalué seul, il détecte et ne parle qu'aux changements", () => {
+    interface IFakeVoice {
+      process(inputs: Float32Array[][], outputs: Float32Array[][]): boolean;
+    }
+    const sent: unknown[] = [];
+    const registered = new Map<
+      string,
+      new (o: { processorOptions?: unknown }) => IFakeVoice
+    >();
+    class Base {
+      port = { postMessage: (m: unknown) => sent.push(m) };
+    }
+    const scope = {
+      sampleRate: voice.sampleRate,
+      currentTime: 0,
+      AudioWorkletProcessor: Base,
+      registerProcessor: (
+        name: string,
+        ctor: new (o: { processorOptions?: unknown }) => IFakeVoice,
+      ) => registered.set(name, ctor),
+    };
+    // Évalué SEUL, comme dans l'AudioWorkletGlobalScope.
+    // oxlint-disable-next-line no-new-func
+    new Function("globalThis", voiceActivityWorkletSource())(scope);
+    const Processor = registered.get(VOICE_ACTIVITY_PROCESSOR);
+    if (Processor === undefined) throw new Error("processeur non enregistré");
+    const processor = new Processor({ processorOptions: { attackMs: 50 } });
+    const both = new Float32Array(voice.samples.length + voice.sampleRate);
+    both.set(voice.samples);
+    const presence = new Float32Array(128);
+    let peak = 0;
+    for (let at = 0; at + 128 <= both.length; at += 128) {
+      scope.currentTime = at / voice.sampleRate;
+      processor.process([[both.subarray(at, at + 128)]], [[presence]]);
+      peak = Math.max(peak, ...presence);
+    }
+    expect(sent).toHaveLength(2);
+    expect(sent[0]).toMatchObject({ s: true });
+    expect(sent[1]).toMatchObject({ s: false });
+    expect(peak).toBe(1);
+  });
+});
+
+describe("programmes — regrouper les pistes d'une source (nodefony-core#1099)", () => {
+  const regie = (
+    id: string,
+    label: string,
+    extra: Partial<ITrackDescriptor> = {},
+  ): ITrackDescriptor => ({
+    id,
+    kind: "broadcast",
+    layout: "stereo",
+    label,
+    deviceId: "regie",
+    ...extra,
+  });
+
+  it("deux pistes broadcast d'un même deviceId : une source, deux programmes", () => {
+    const sources = listPrograms([
+      regie("t0", "Mixage"),
+      regie("t1", "Ambiance"),
+    ]);
+    expect(sources).toHaveLength(1);
+    expect(sources[0]?.id).toBe("regie");
+    expect(sources[0]?.programs.map((p) => p.label)).toEqual([
+      "Ambiance",
+      "Mixage",
+    ]);
+    expect(sources[0]?.programs.map((p) => p.tracks.length)).toEqual([1, 1]);
+  });
+
+  it("l'ordre et les identifiants ne dépendent pas de l'ordre d'arrivée ni des index", () => {
+    const first = toProgram("ch3", "ch3", [
+      { id: "0", lang: "qaa", label: "" },
+      { id: "1", lang: "fra", label: "" },
+      { id: "2", lang: "qad", label: "" },
+    ]).tracks;
+    // Réouverture : mêmes langues, autres index, autre ordre.
+    const again = toProgram("ch3", "ch3", [
+      { id: "7", lang: "qad", label: "" },
+      { id: "5", lang: "fra", label: "" },
+      { id: "6", lang: "qaa", label: "" },
+    ]).tracks;
+    const ids = (t: ITrackDescriptor[]) =>
+      listPrograms(t)[0]?.programs.map((p) => p.id);
+    expect(ids(first)).toEqual(["ch3/fra", "ch3/qaa", "ch3/qad"]);
+    expect(ids(again)).toEqual(ids(first));
+  });
+
+  it("findProgram retrouve un programme par sa langue d'une ouverture à l'autre", () => {
+    const [source] = listPrograms(
+      toProgram("ch3", "ch3", [
+        { id: "9", lang: "fra", label: "" },
+        { id: "4", lang: "qaa", label: "" },
+      ]).tracks,
+    );
+    if (source === undefined) throw new Error("aucune source");
+    expect(findProgram(source, "ch3/qaa")?.tracks[0]?.id).toBe("4");
+    expect(findProgram(source, "autre/QAA")?.tracks[0]?.id).toBe("4");
+    expect(findProgram(source, "deu")).toBeNull();
+  });
+
+  it("deux pistes de même langue sont départagées, une piste sans source est seule", () => {
+    const sources = listPrograms([
+      regie("a", "Anglais 1", { lang: "eng" }),
+      regie("b", "Anglais 2", { lang: "eng" }),
+      { id: "solo", kind: "music", layout: "stereo", label: "Seule" },
+    ]);
+    expect(sources.map((s) => s.id)).toEqual(["regie", "solo"]);
+    expect(sources[0]?.programs.map((p) => p.id)).toEqual([
+      "regie/eng#a",
+      "regie/eng#b",
+    ]);
+    expect(sources[1]?.programs.map((p) => p.id)).toEqual(["solo/seule"]);
+  });
+
+  it("une langue, trois écritures : la TNT dit fre, le manifeste HLS fr, l'epic fra", () => {
+    for (const code of ["fr", "fre", "FRA", "fr-FR", "fr_CA", " fra "])
+      expect(canonicalLang(code)).toBe("fra");
+    expect(canonicalLang("ger")).toBe("deu");
+    expect(canonicalLang("en-GB")).toBe("eng");
+    // Codes d'usage local et noms : tels quels.
+    expect(canonicalLang("QAA")).toBe("qaa");
+    expect(canonicalLang("voix-off")).toBe("voix-off");
+    expect(canonicalLang("")).toBe("");
+    expect(trackRole("fr-FR")).toBe("main");
+  });
+
+  it("la préférence retenue sur un lecteur retrouve sa piste sur l'autre", () => {
+    // Le lecteur box retient « fr » (manifeste HLS) ; un flux TS dit « fre ».
+    const ts = [
+      { id: "0", lang: "qaa", label: "" },
+      { id: "1", lang: "fre", label: "" },
+    ];
+    expect(preferredTrack(ts, "fr")).toBe("1");
+    const fromTs = listPrograms(toProgram("ch3", "ch3", ts).tracks);
+    const fromHls = listPrograms(
+      toProgram("ch3", "ch3", [
+        { id: "a1", lang: "fr", label: "" },
+        { id: "a0", lang: "qaa", label: "" },
+      ]).tracks,
+    );
+    const ids = (s: typeof fromTs) => s[0]?.programs.map((p) => p.id);
+    expect(ids(fromTs)).toEqual(["ch3/fra", "ch3/qaa"]);
+    expect(ids(fromHls)).toEqual(ids(fromTs));
+    const [source] = fromHls;
+    if (source === undefined) throw new Error("aucune source");
+    expect(findProgram(source, "ch3/fre")?.tracks[0]?.id).toBe("a1");
+    expect(findProgram(source, "ch1/fr-FR")?.tracks[0]?.id).toBe("a1");
   });
 });

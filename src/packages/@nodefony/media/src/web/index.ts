@@ -2,20 +2,26 @@
  * `media/web` — l'implémentation Web Audio, navigateur seulement (epic §9).
  * Moteur + session, sources typées, bus et connexions (sous-ticket 4), la
  * console (tranches, sous-groupes, master, solo), trois points de mesure, la
- * façade du lecteur TV. Ni envois pré-fader, ni mix-minus, ni spatialisation,
- * ni conférence (sous-tickets suivants).
+ * façade du lecteur TV, sorties en flux et mix-minus (#1095), détection de
+ * parole, ducking et enregistrement (#1097). Ni spatialisation, ni conférence
+ * (sous-tickets suivants).
  */
 export * from "./engine/Ramp";
 export * from "./engine/AudioSession";
 export * from "./engine/AudioGraph";
 export * from "./engine/AudioEngine";
 export * from "./engine/AudioOutputs";
+export * from "./engine/ProgramSelector";
+export * from "./engine/Monitor";
 export type * from "./engine/taps/Tap";
 export * from "./engine/taps/LevelTap";
 export * from "./engine/taps/PeakBank";
 export * from "./engine/taps/SpectrumTap";
 export * from "./engine/taps/LoudnessTap";
+export * from "./engine/taps/VoiceActivityTap";
+export * from "./engine/taps/RecorderTap";
 export * from "./engine/worklets/loudness.worklet";
+export * from "./engine/worklets/voiceActivity.worklet";
 export * from "./engine/worklets/levels.worklet";
 export * from "./console/presets";
 export * from "./console/ChannelStrip";

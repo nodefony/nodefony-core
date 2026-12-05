@@ -92,3 +92,41 @@ export type SessionState = "suspended" | "running" | "interrupted" | "closed";
 
 /** Pourquoi les LUFS manquent : `off` = pas demandés, `failed` = mesure refusée. */
 export type LoudnessStatus = "off" | "loading" | "on" | "failed";
+
+/**
+ * Mix-minus (N − 1) : le mixage d'un bus MOINS des sources, pour le leur
+ * renvoyer — l'invité au téléphone entend l'antenne sans sa propre voix (ADR
+ * #624, D6). Il se construit par SOMME des envois des autres sources, jamais
+ * par soustraction : `master − source` en opposition de phase laisserait un
+ * résidu au moindre écart de latence ou de traitement entre les deux chemins.
+ */
+/**
+ * Ducking (nodefony-core#1097) : une tranche `music` baisse tant qu'une des
+ * tranches `voice` désignées parle. La source qui commande est DÉSIGNÉE,
+ * jamais déduite : une chanson contient des voix.
+ */
+export interface IDuckingSpec {
+  /** Les tranches `voice` qui commandent. */
+  readonly by: readonly string[];
+  /** De combien baisser, en dB (> 0). */
+  readonly depthDb: number;
+  /** Descente de la musique quand la voix commence (ms). Défaut 150. */
+  readonly attackMs?: number;
+  /** Remontée quand la voix s'est tue (ms, après la tenue). Défaut 800. */
+  readonly releaseMs?: number;
+  /** Silence nécessaire avant de remonter (ms) : les respirations ne comptent pas. Défaut 400. */
+  readonly holdMs?: number;
+  /**
+   * Forme de la descente et de la remontée : `amplitude` (rampe droite en
+   * gain, le défaut) ou `db` (rampe droite en décibels, plus régulière à
+   * l'oreille).
+   */
+  readonly curve?: "amplitude" | "db";
+}
+
+export interface IMixMinusSpec {
+  /** Le bus dont on prend les sources : `master` (toutes), ou un sous-groupe. */
+  readonly from: string;
+  /** Les sources à ne pas y mettre (identifiants de canal). */
+  readonly exclude: readonly string[];
+}

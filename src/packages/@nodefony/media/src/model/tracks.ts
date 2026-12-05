@@ -65,8 +65,40 @@ const LANGS: Readonly<Partial<Record<string, ILangInfo>>> = Object.freeze({
 
 const norm = (lang: string) => lang.trim().toLowerCase();
 
+/** Codes ISO 639-1 (`fr`) et 639-2/B (`fre`) ramenés au 639-2/T (`fra`). */
+const CANONICAL: Readonly<Partial<Record<string, string>>> = Object.freeze({
+  fr: "fra",
+  fre: "fra",
+  en: "eng",
+  de: "deu",
+  ger: "deu",
+  es: "spa",
+  it: "ita",
+  pt: "por",
+  ar: "ara",
+});
+
+/**
+ * La langue d'une piste sous UNE forme, quelle que soit la façon dont le
+ * flux la nomme : la TNT et les flux MPEG-TS de la box disent `fre`
+ * (ISO 639-2/B), son manifeste HLS `fr` (`EXT-X-MEDIA`, BCP 47), un DASH
+ * `fr-FR`, l'epic `fra`. Sans cela, une préférence retenue sur un lecteur
+ * ne retrouve pas sa piste sur l'autre. Les codes d'usage local (`qaa`,
+ * `qad`) et inconnus passent tels quels, en minuscules ; ce qui n'a pas la
+ * forme d'une étiquette de langue (`voix-off`) aussi.
+ */
+export function canonicalLang(lang: string): string {
+  const code = norm(lang);
+  // Une étiquette de langue : 2 ou 3 lettres, puis région ou écriture.
+  const primary = /^([a-z]{2,3})(?:[-_][a-z0-9]{2,8})*$/.exec(code)?.[1];
+  if (primary === undefined) return code;
+  return CANONICAL[primary] ?? primary;
+}
+
 export function trackRole(lang: string): TrackRole {
-  return LANGS[norm(lang)]?.role ?? "alternate";
+  return (
+    LANGS[norm(lang)]?.role ?? LANGS[canonicalLang(lang)]?.role ?? "alternate"
+  );
 }
 
 /** Nom d'une piste : son libellé s'il en a un, sinon celui de sa langue, sinon le code. */
@@ -86,8 +118,8 @@ export function preferredTrack(
   preferredLang: string | null,
 ): string | null {
   if (preferredLang === null) return null;
-  const want = norm(preferredLang);
-  return tracks.find((t) => norm(t.lang) === want)?.id ?? null;
+  const want = canonicalLang(preferredLang);
+  return tracks.find((t) => canonicalLang(t.lang) === want)?.id ?? null;
 }
 
 /**

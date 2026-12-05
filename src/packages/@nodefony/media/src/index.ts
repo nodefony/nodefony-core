@@ -11,4 +11,6 @@ export * from "./model/policy";
 export * from "./model/ballistics";
 export * from "./model/bands";
 export * from "./model/loudness";
+export * from "./model/voiceActivity";
 export * from "./model/tracks";
+export * from "./model/programs";

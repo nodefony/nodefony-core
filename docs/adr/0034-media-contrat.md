@@ -77,8 +77,9 @@ lecteurs. **Énoncé de nouveauté**, la seule promesse que cet ADR défend :
 > même échelle que GStreamer, et dont les **sorties sont des flux**
 > (`MediaStream`) autant que des haut-parleurs.
 
-Au 2026-12-04, trois des quatre termes sont mesurés. Le quatrième, les
-sorties en flux, est [conçu] (D6) : c'est lui qui rend le mix-minus utile.
+Au 2026-12-05, les quatre termes sont mesurés. Le dernier, les sorties en
+flux, avec le mix-minus qu'elles rendent utile, est livré par
+nodefony-core#1095 (D6).
 
 La console est un modèle mental, pas une obligation : l'utilisateur réel est
 un développeur web, pas un ingénieur du son. D'où la façade de couche 3 (D9),
@@ -268,10 +269,39 @@ source → trim (gain) → coupe-bas → mono (matrice M/S, en rampe) → égali
     modifie le mix, donc ce que reçoit le public ou un enregistrement.
 - **Loi de fader** : 0 dB aux trois quarts de la course, −∞ en bas, +10 dB en
   haut (`model/faderLaw.ts`).
-- [conçu] **Ducking** (sous-ticket 6).
+- **Ducking** [mesuré le 2026-12-05, sous-ticket 6, nodefony-core#1097] :
+  `channel.duck({ by, depthDb, attackMs?, releaseMs? })`.
+  - permis à `music` seule ; `voice` et `broadcast` lèvent
+    `MediaPolicyError` (D3) ; une voix inconnue lève `MediaGraphError`
+    `unknown`, une source qui n'est pas `voice`, `unsupported`. La source qui
+    commande est DÉSIGNÉE, jamais déduite : une chanson contient des voix ;
+  - un `GainNode` à 1 par tranche `music`, APRÈS le mute : envois
+    post-fader, mix-minus et vumètre de sortie voient la musique baissée ;
+  - la commande se joue dans le FIL AUDIO : la détection rend la présence de
+    la voix (0 à 1, rampe linéaire), qui mène ce gain par son `AudioParam`
+    (gain = 1 + présence × (g − 1)). Aucun aller et retour par le fil
+    principal, et un rendu hors ligne le reproduit ;
+  - les voix sont prises APRÈS leur mute : une voix coupée ne baisse rien ;
+  - une détection par jeu de voix, partagée entre les tranches qu'elle
+    baisse. Son enveloppe (attaque, tenue `holdMs`, retour) est celle de la
+    DERNIÈRE demande et se règle À CHAUD par un message au processeur, qui
+    garde son état : changer un réglage pendant la voix ne fait pas remonter
+    la musique (le test tombe si l'on recrée la détection : −23,4 dB au lieu
+    de −32, vérifié par mutation). Une nouvelle profondeur prend la commande
+    avant de lâcher l'ancienne, pour la même raison ;
+  - courbe `amplitude` (défaut, rampe droite en gain) ou `db` (rampe droite
+    en décibels, par une table `WaveShaperNode` propre à chaque tranche :
+    gain = g^présence). Mesuré sur la remontée, rapport du plus grand pas en
+    dB au plus petit : 1,000 en `db`, 3,02 en `amplitude` ;
+  - coût sur Pi 3 NON mesuré : un `GainNode` à 1 de plus par tranche `music`
+    (multipiste : une par piste), un processeur de détection par commande ;
+  - mesuré (Node, extrait LibriVox) : −20,0 → −32,0 dB pendant la voix, retour
+    à −20,0 ; dérivée seconde ≤ 1,02 fois celle du sinus. Le test TOMBE si la
+    rampe de présence devient un saut (rapport 11,4, vérifié par mutation).
+    Dans Chrome : −20,0 → −32,0 → −20,5 dB.
 
 **Sorties en flux, envois, mix-minus** [envois mesurés le 2026-12-04 ;
-sorties et mix-minus conçus, sous-ticket 5]. Ce contrat est écrit avant le
+sorties et mix-minus mesurés le 2026-12-05, sous-ticket 5, nodefony-core#1095]. Ce contrat est écrit avant le
 code, pour que le sous-ticket ne le réinvente pas :
 
 - **Une sortie** est un bus dont la destination est un
@@ -336,7 +366,26 @@ code, pour que le sous-ticket ne le réinvente pas :
     (Asterisk, ou ce qu'un pont SIP fournit), pas dans un onglet.
 - **Le solo ne touche aucune sortie.** C'est une écoute de contrôle : comme
   le master, une sortie rend le même signal, solo actif ou non.
-- **Critères de fin du sous-ticket 5** :
+- **Mesuré** (2026-12-05, `addOutput`, `createMixMinus`, `removeOutput`,
+  `outputs` ; tests « sorties en flux et mix-minus » de
+  `clientMediaRender.test.ts`) :
+  - une sortie est un bus du graphe, suivi d'un
+    `MediaStreamAudioDestinationNode` (canaux « explicit », mixage
+    « speakers » : en mono, (G + D) / 2). Son `stream` vaut `null` en rendu
+    hors ligne, où le contexte ne fabrique pas de flux ;
+  - `addOutput(id, feed)` copie `master`, un sous-groupe ou un auxiliaire
+    par un câble fixe ;
+  - « arriver à `from` », pour le master, c'est y aller directement ou par un
+    sous-groupe : une tranche déplacée dans un sous-groupe reste dans le
+    mix-minus du master. Pour un sous-groupe, c'est lui être affectée ;
+  - les membres changent par les câbles du graphe, donc en fondu. Le test
+    du retrait TOMBE si l'on remplace le fondu par un saut : vérifié par
+    mutation (rapport 54 pour une borne de 2) ;
+  - piège de mesure : un geste tombe sur une frontière de bloc (128
+    échantillons), où les raies du banc de test passent par zéro ou
+    s'annulent (3 kHz seule, 1 + 5 kHz ensemble). Un saut y serait invisible :
+    les tests de fondu prennent la raie de 1 kHz seule.
+- **Critères de fin du sous-ticket 5** (tenus) :
   - une sortie qui exclut une source ne contient, à la fréquence de cette
     source, que le bruit de rendu, alors que les autres sources y sont à leur
     niveau ;
@@ -355,7 +404,31 @@ code, pour que le sous-ticket ne le réinvente pas :
 - **`SpectrumTap`** : bandes d'octave ou de tiers d'octave.
 - **Profils de mesure** (`complet`, `allégé`, `calme`) : le coût est réglable
   pour les petits clients. Kiosque Pi : 2 % du fil principal en profil allégé.
-- [conçu] Détection de parole (VAD worklet) et `RecorderTap` (sous-ticket 6).
+- **`VoiceActivityTap`** [mesuré le 2026-12-05, nodefony-core#1097] :
+  détection de parole dans un `AudioWorklet` chargé par `blob:`, noyau clos
+  dans `model/voiceActivity.ts` (même patron que le LUFS).
+  - Critère : une voix parlée est VOISÉE, donc périodique. Toutes les 20 ms,
+    sur 40 ms décimées vers ~4 kHz : énergie dans 200–1 500 Hz (seuil
+    −50 dB) et maximum de l'autocorrélation normalisée pour une période de
+    voix, 70 à 400 Hz (seuil 0,6). « Parle » après 2 trames voisées, tenue
+    400 ms.
+  - Marges mesurées : un bruit rose n'atteint jamais 0,5 sur 60 s (maximum
+    0,48), un bruit blanc non plus ; la voix de référence est à 0,72 en
+    médiane, détectée 94,6 % du temps, encore 94,6 % avec un bruit rose 5 dB
+    sous elle. Le seuil, d'abord à 0,5, est passé à 0,6 pour cette marge.
+  - Le fil principal ne reçoit qu'un message par CHANGEMENT d'état (un
+    message coûte ~300 µs au bloc qui l'envoie, ADR console-performance-pi
+    M4).
+  - Limites : un instrument mélodique est périodique (une musique est
+    détectée comme une voix) ; un chuchotement n'est pas voisé.
+  - Extrait de référence : « Claude Gueux » (Victor Hugo), LibriVox, domaine
+    public, 4 s (`tests/voix-claude-gueux.wav`).
+- **`RecorderTap`** [mesuré sous Node par un faux enregistreur ; dans Chrome
+  par la page, 2026-12-05] : dérivation vers un
+  `MediaStreamAudioDestinationNode`, flux confié à `MediaRecorder` (Opus en
+  WebM, sinon MP4). L'appareil est injectable : sous Node, où
+  `MediaRecorder` n'existe pas, le test prouve l'écart nul ; le banc
+  navigateur reste #631. Le bouton REC de la console s'en sert.
 
 ### D8 — Au-dessus de la console : des préréglages d'écoute [écart]
 

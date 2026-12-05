@@ -188,6 +188,11 @@ export interface IChannelStrip {
   bypass(): void;
   /** Réduction appliquée par le compresseur à cet instant, en dB (≤ 0). */
   reduction(): number;
+  /**
+   * Rend ce que la tranche occupe hors du graphe (l'emplacement d'une banque
+   * WebAssembly). Absent : rien à rendre, débrancher suffit.
+   */
+  dispose?(): void;
 }
 
 /**
@@ -196,6 +201,13 @@ export interface IChannelStrip {
  * du compresseur, débranché quand le mode nuit est éteint (son coût n'est pas
  * nul sur un Raspberry Pi).
  */
+/** Fabrique une tranche : {@link createChannelStrip}, ou celle d'une banque WebAssembly. */
+export type StripFactory = (
+  ctx: BaseAudioContext,
+  kind: SourceKind,
+  options?: IChannelStripOptions,
+) => IChannelStrip;
+
 export function createChannelStrip(
   ctx: BaseAudioContext,
   kind: SourceKind,
