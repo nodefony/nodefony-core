@@ -73,9 +73,11 @@ body,
   padding: 48px 8px 40px;
   text-align: center;
 }
+.sc-logo-wrap {
+  margin: 0 auto;
+}
 .sc-logo {
   display: block;
-  margin: 0 auto;
   border: 0;
 }
 .sc-hero h1 {

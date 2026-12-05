@@ -188,13 +188,19 @@ describe("cas d'école — une facture par courriel, logo intégré, PDF joint",
       expect(html).not.toMatch(/<script/i);
     });
 
-    it("n'affiche QUE le logo intégré : chaque <img> vise le cid, aucune image distante", async () => {
+    it("affiche le logo UNE fois, intégré (cid) et centré par l'attribut align — aucune image distante", async () => {
       const { html } = await invoiceMessage();
       const sources = [
         ...(html ?? "").matchAll(/<img[^>]*\ssrc="([^"]*)"/g),
       ].map((m) => m[1]);
-      expect(sources).toHaveLength(2);
+      expect(sources).toHaveLength(1);
       expect(new Set(sources)).toEqual(new Set([`cid:${INVOICE_LOGO_CID}`]));
+      // Centré par l'attribut HTML d'une cellule, que toutes les messageries
+      // lisent : Gmail ne garantit pas `margin: auto`, et le logo tombait à
+      // gauche, sous celui de la barre de marque — vu en double.
+      expect(html).toMatch(
+        /<td[^>]*\salign="center"[^>]*>\s*<img[^>]*class="sc-logo"/,
+      );
       // Chaque image a son texte de remplacement (vide = décorative).
       expect(html).not.toMatch(/<img(?![^>]*\salt=)[^>]*>/);
     });

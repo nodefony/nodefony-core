@@ -1,8 +1,9 @@
 <% layout("@layout", { width: 640 }) %>
-<p class="sc-brand"><img src="cid:<%= logoCid %>" alt="" width="19" height="30"><span class="sc-brand-name">Nodefony</span><span class="sc-version">Facture</span></p>
+<p class="sc-brand"><span class="sc-brand-name">Nodefony</span><span class="sc-version">Facture</span></p>
 
 <div class="sc-hero">
-<img class="sc-logo" src="cid:<%= logoCid %>" alt="Nodefony" width="40" height="64">
+<% /* Centré par l'attribut align d'une cellule : lu par toutes les messageries, quand margin: auto ne l'est pas de Gmail. */ %>
+<table role="presentation" align="center" cellpadding="0" cellspacing="0" border="0" class="sc-logo-wrap"><tr><td align="center"><img class="sc-logo" src="cid:<%= logoCid %>" alt="Nodefony" width="40" height="64"></td></tr></table>
 <h1>Votre facture est disponible</h1>
 <p class="sc-sub">Facture n°<%= invoice.number %> · <%= invoice.period %></p>
 <p class="sc-sig">Bonjour <%= name %>, merci de votre confiance. Le PDF est joint à ce courriel.</p>
