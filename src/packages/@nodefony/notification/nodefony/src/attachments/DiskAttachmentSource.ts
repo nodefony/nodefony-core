@@ -1,4 +1,5 @@
-import { open, realpath, stat } from "node:fs/promises";
+import { constants } from "node:fs";
+import { open, realpath } from "node:fs/promises";
 import path from "node:path";
 import type {
   IAttachmentReadOptions,
@@ -40,6 +41,26 @@ function isMissing(error: unknown): boolean {
     isObject(error) && (error.code === "ENOENT" || error.code === "ENOTDIR")
   );
 }
+
+/**
+ * Erreur d'OUVERTURE qui vaut pièce absente : disparue entre `realpath` et
+ * `open`, remplacée par un lien (`ELOOP`, refusé par `O_NOFOLLOW`), ou dossier
+ * (`EISDIR`, que Windows rend à l'ouverture là où POSIX ouvre).
+ */
+function isUnreadable(error: unknown): boolean {
+  return (
+    isMissing(error) ||
+    (isObject(error) && (error.code === "ELOOP" || error.code === "EISDIR"))
+  );
+}
+
+/**
+ * `O_NOFOLLOW` quand le système le fournit — CONSTATÉ, pas déduit de la
+ * plateforme : Windows ne le définit pas, et ses liens exigent un droit que
+ * l'application n'a pas d'ordinaire.
+ */
+const flag: unknown = Reflect.get(constants, "O_NOFOLLOW");
+const OPEN_FLAGS = constants.O_RDONLY | (typeof flag === "number" ? flag : 0);
 
 /**
  * Lecteur de pièces jointes sur un disque — local, ou partagé entre les pods
@@ -107,14 +128,23 @@ export class DiskAttachmentSource implements IAttachmentSource {
       throw error;
     }
     if (!isInsideRoot(root, real)) return null;
-    const info = await stat(real);
-    if (!info.isFile()) return null;
-    // Un octet de plus que permis : de quoi constater qu'une pièce est trop
-    // grosse — ou qu'elle a grossi depuis `stat` — sans jamais la lire entière.
-    const capacity = Math.min(info.size, maxBytes) + 1;
-    const buffer = Buffer.allocUnsafe(capacity);
-    const handle = await open(real, "r");
+    // Ouvrir PUIS constater, sur le descripteur : nature et taille sont celles
+    // du fichier qu'on lit, jamais celles d'un chemin qui a pu changer entre
+    // deux appels (CWE-367). Le chemin ouvert est le chemin réel, contrôlé.
+    let handle;
     try {
+      handle = await open(real, OPEN_FLAGS);
+    } catch (error) {
+      if (isUnreadable(error)) return null;
+      throw error;
+    }
+    try {
+      const info = await handle.stat();
+      if (!info.isFile()) return null;
+      // Un octet de plus que permis : de quoi constater qu'une pièce est trop
+      // grosse — ou qu'elle grossit pendant la lecture — sans la lire entière.
+      const capacity = Math.min(info.size, maxBytes) + 1;
+      const buffer = Buffer.allocUnsafe(capacity);
       let filled = 0;
       while (filled < capacity) {
         const { bytesRead } = await handle.read(

@@ -4,5 +4,4 @@ Bonjour <%= name %>,
 Votre compte est prêt. Ouvrez-le ici :
 <%= link("/") %>
 
-
 Si vous n'avez pas créé ce compte, ignorez ce message.

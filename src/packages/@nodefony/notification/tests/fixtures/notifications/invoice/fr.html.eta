@@ -1,0 +1,42 @@
+<% layout("@layout", { width: 640 }) %>
+<p class="sc-brand"><img src="cid:<%= brandCid %>" alt="" width="19" height="30"><span class="sc-brand-name">Nodefony</span><span class="sc-version">Facture</span></p>
+
+<div class="sc-hero">
+<% /* Centré par l'attribut align d'une cellule : lu par toutes les messageries, quand margin: auto ne l'est pas de Gmail. */ %>
+<table role="presentation" align="center" cellpadding="0" cellspacing="0" border="0" class="sc-logo-wrap"><tr><td align="center"><img class="sc-logo" src="cid:<%= logoCid %>" alt="Nodefony" width="40" height="64"></td></tr></table>
+<h1>Votre facture est disponible</h1>
+<p class="sc-sub">Facture n°<%= invoice.number %> · <%= invoice.period %></p>
+<p class="sc-sig">Bonjour <%= name %>, merci de votre confiance. Le PDF est joint à ce courriel.</p>
+<p class="sc-install"><span class="sc-prompt">Total TTC</span> <%= invoice.total %></p>
+</div>
+
+<div class="sc-section">
+<p class="sc-kicker">Détail</p>
+<h2>Ce que couvre cette facture</h2>
+<p class="sc-lead">Émise le <%= invoice.issuedAt %> par <%= invoice.seller.name %>. Prélèvement SEPA le <%= invoice.dueAt %> : aucune action de votre part.</p>
+</div>
+<div class="sc-card iv-card">
+<table role="presentation" class="iv-table" width="100%" cellpadding="0" cellspacing="0" border="0">
+<tr><td class="iv-th">Désignation</td><td class="iv-th iv-num" align="right">Montant HT</td></tr>
+<% for (const line of invoice.lines) { %><tr><td class="iv-td"><span class="iv-label"><%= line.label %></span><br><span class="iv-detail"><%= line.detail %> · <%= line.quantity %> × <%= line.unit %></span></td><td class="iv-td iv-num" align="right"><%= line.amount %></td></tr>
+<% } %><tr><td class="iv-sum">Sous-total HT</td><td class="iv-sum iv-num" align="right"><%= invoice.subtotal %></td></tr>
+<tr><td class="iv-sum"><%= invoice.vatLabel %></td><td class="iv-sum iv-num" align="right"><%= invoice.vat %></td></tr>
+<tr><td class="iv-grand">Total TTC</td><td class="iv-grand iv-num" align="right"><%= invoice.total %></td></tr>
+</table>
+</div>
+
+<div class="sc-section">
+<p class="sc-kicker">Pièce jointe</p>
+</div>
+<div class="sc-card sc-wide"><table role="presentation"><tr>
+<td class="iv-file"><span class="iv-pdf">PDF</span></td>
+<td><h3><%= filename %></h3>
+<p>Facture au format PDF · <%= fileSize %> · à conserver pour votre comptabilité.</p></td>
+</tr></table></div>
+
+<div class="sc-footer">
+<p class="sc-chips"><span class="sc-chip">Émetteur : <%= invoice.seller.name %></span>
+<span class="sc-chip">Client : <%= invoice.customer.name %></span></p>
+<% for (const line of invoice.legal) { %><p class="sc-note"><%= line %></p>
+<% } %><p class="sc-note">Vous recevez ce courriel parce que vous avez un compte client <%= invoice.seller.name %>. Une question ? Répondez simplement à ce message.</p>
+</div>

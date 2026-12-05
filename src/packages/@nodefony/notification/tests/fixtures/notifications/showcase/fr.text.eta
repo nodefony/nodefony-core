@@ -9,20 +9,18 @@ sécurité, le même code.
 
 <%= badges.join(" · ") %>
 
-
 Démarrer en une commande :
 
     $ <%= installCommand %>
 
-
 FONCTIONNALITÉS
 Bâti sur les modules natifs de la plateforme
 
-<% for (const feature of features) { %>
+<% for (const feature of features) { -%>
 * <%= feature.title %>
   <%= feature.text %>
 
-<% } %>
+<% } -%>
 
 AGENTIC READY
 Un framework qui se décrit aux agents IA
@@ -30,18 +28,18 @@ Un framework qui se décrit aux agents IA
 Nodefony est conçu pour être développé avec un agent : l'outillage, la
 connaissance et l'introspection sont livrés avec le framework.
 
-<% for (const item of agentic) { %>
+<% for (const item of agentic) { -%>
 * <%= item.title %>
   <%= item.text %>
 
-<% } %>
+<% } -%>
 
 FRONTENDS DE DÉMO
 Quatre frameworks, un seul serveur
 
-<% for (const demo of demos) { %>
+<% for (const demo of demos) { -%>
 * <%= demo.name %> : <%= demo.text %>
-<% } %>
+<% } -%>
 
 
 STUDIO — console d'administration

@@ -289,6 +289,18 @@ de l'origine (`//autre.hôte`, `https://…`, `\`) aussi (`NOTIFICATION_LINK_INV
 Un gabarit HTML l'appelle par `<% layout("@layout") %>` et n'écrit que son contenu ; le texte
 peut faire de même avec `_layout.text.eta`.
 
+Le texte rend ses sauts de ligne **tels qu’écrits** : la fin de ligne qui suit
+une valeur (`Total : <%= total %>`) arrive dans le courriel. Une ligne qui ne
+porte qu’une balise de contrôle s’efface par le modificateur `-%>` d’Eta :
+
+```text
+<% for (const line of lines) { -%>
+- <%= line.label %> : <%= line.amount %>
+<% } -%>
+
+Total : <%= total %>
+```
+
 | Exigence                                                           | Source                                                         |
 | ------------------------------------------------------------------ | -------------------------------------------------------------- |
 | Texte toujours présent, avant le HTML (`multipart/alternative`)    | RFC 2046 §5.1.4 ; SpamAssassin `MIME_HTML_ONLY`                |
