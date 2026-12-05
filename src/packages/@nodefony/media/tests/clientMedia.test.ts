@@ -28,11 +28,18 @@ import {
   settle,
   settleInto,
   toProgram,
+  listPrograms,
+  findProgram,
   trackLabel,
   trackRole,
+  canonicalLang,
   voiceActivityKernel,
 } from "../src/index";
-import type { ILoudness, IVoiceActivityOptions } from "../src/index";
+import type {
+  ILoudness,
+  ITrackDescriptor,
+  IVoiceActivityOptions,
+} from "../src/index";
 import { pinkNoiseLoop } from "../consoleDemo/loops";
 import {
   VOICE_ACTIVITY_PROCESSOR,
@@ -1253,5 +1260,114 @@ describe("détection de parole — le noyau (nodefony-core#1097)", () => {
     expect(sent[0]).toMatchObject({ s: true });
     expect(sent[1]).toMatchObject({ s: false });
     expect(peak).toBe(1);
+  });
+});
+
+describe("programmes — regrouper les pistes d'une source (nodefony-core#1099)", () => {
+  const regie = (
+    id: string,
+    label: string,
+    extra: Partial<ITrackDescriptor> = {},
+  ): ITrackDescriptor => ({
+    id,
+    kind: "broadcast",
+    layout: "stereo",
+    label,
+    deviceId: "regie",
+    ...extra,
+  });
+
+  it("deux pistes broadcast d'un même deviceId : une source, deux programmes", () => {
+    const sources = listPrograms([
+      regie("t0", "Mixage"),
+      regie("t1", "Ambiance"),
+    ]);
+    expect(sources).toHaveLength(1);
+    expect(sources[0]?.id).toBe("regie");
+    expect(sources[0]?.programs.map((p) => p.label)).toEqual([
+      "Ambiance",
+      "Mixage",
+    ]);
+    expect(sources[0]?.programs.map((p) => p.tracks.length)).toEqual([1, 1]);
+  });
+
+  it("l'ordre et les identifiants ne dépendent pas de l'ordre d'arrivée ni des index", () => {
+    const first = toProgram("ch3", "ch3", [
+      { id: "0", lang: "qaa", label: "" },
+      { id: "1", lang: "fra", label: "" },
+      { id: "2", lang: "qad", label: "" },
+    ]).tracks;
+    // Réouverture : mêmes langues, autres index, autre ordre.
+    const again = toProgram("ch3", "ch3", [
+      { id: "7", lang: "qad", label: "" },
+      { id: "5", lang: "fra", label: "" },
+      { id: "6", lang: "qaa", label: "" },
+    ]).tracks;
+    const ids = (t: ITrackDescriptor[]) =>
+      listPrograms(t)[0]?.programs.map((p) => p.id);
+    expect(ids(first)).toEqual(["ch3/fra", "ch3/qaa", "ch3/qad"]);
+    expect(ids(again)).toEqual(ids(first));
+  });
+
+  it("findProgram retrouve un programme par sa langue d'une ouverture à l'autre", () => {
+    const [source] = listPrograms(
+      toProgram("ch3", "ch3", [
+        { id: "9", lang: "fra", label: "" },
+        { id: "4", lang: "qaa", label: "" },
+      ]).tracks,
+    );
+    if (source === undefined) throw new Error("aucune source");
+    expect(findProgram(source, "ch3/qaa")?.tracks[0]?.id).toBe("4");
+    expect(findProgram(source, "autre/QAA")?.tracks[0]?.id).toBe("4");
+    expect(findProgram(source, "deu")).toBeNull();
+  });
+
+  it("deux pistes de même langue sont départagées, une piste sans source est seule", () => {
+    const sources = listPrograms([
+      regie("a", "Anglais 1", { lang: "eng" }),
+      regie("b", "Anglais 2", { lang: "eng" }),
+      { id: "solo", kind: "music", layout: "stereo", label: "Seule" },
+    ]);
+    expect(sources.map((s) => s.id)).toEqual(["regie", "solo"]);
+    expect(sources[0]?.programs.map((p) => p.id)).toEqual([
+      "regie/eng#a",
+      "regie/eng#b",
+    ]);
+    expect(sources[1]?.programs.map((p) => p.id)).toEqual(["solo/seule"]);
+  });
+
+  it("une langue, trois écritures : la TNT dit fre, le manifeste HLS fr, l'epic fra", () => {
+    for (const code of ["fr", "fre", "FRA", "fr-FR", "fr_CA", " fra "])
+      expect(canonicalLang(code)).toBe("fra");
+    expect(canonicalLang("ger")).toBe("deu");
+    expect(canonicalLang("en-GB")).toBe("eng");
+    // Codes d'usage local et noms : tels quels.
+    expect(canonicalLang("QAA")).toBe("qaa");
+    expect(canonicalLang("voix-off")).toBe("voix-off");
+    expect(canonicalLang("")).toBe("");
+    expect(trackRole("fr-FR")).toBe("main");
+  });
+
+  it("la préférence retenue sur un lecteur retrouve sa piste sur l'autre", () => {
+    // Le lecteur box retient « fr » (manifeste HLS) ; un flux TS dit « fre ».
+    const ts = [
+      { id: "0", lang: "qaa", label: "" },
+      { id: "1", lang: "fre", label: "" },
+    ];
+    expect(preferredTrack(ts, "fr")).toBe("1");
+    const fromTs = listPrograms(toProgram("ch3", "ch3", ts).tracks);
+    const fromHls = listPrograms(
+      toProgram("ch3", "ch3", [
+        { id: "a1", lang: "fr", label: "" },
+        { id: "a0", lang: "qaa", label: "" },
+      ]).tracks,
+    );
+    const ids = (s: typeof fromTs) => s[0]?.programs.map((p) => p.id);
+    expect(ids(fromTs)).toEqual(["ch3/fra", "ch3/qaa"]);
+    expect(ids(fromHls)).toEqual(ids(fromTs));
+    const [source] = fromHls;
+    if (source === undefined) throw new Error("aucune source");
+    expect(findProgram(source, "ch3/fre")?.tracks[0]?.id).toBe("a1");
+    expect(findProgram(source, "ch1/fr-FR")?.tracks[0]?.id).toBe("a1");
   });
 });

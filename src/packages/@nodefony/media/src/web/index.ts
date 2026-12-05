@@ -11,6 +11,8 @@ export * from "./engine/AudioSession";
 export * from "./engine/AudioGraph";
 export * from "./engine/AudioEngine";
 export * from "./engine/AudioOutputs";
+export * from "./engine/ProgramSelector";
+export * from "./engine/Monitor";
 export type * from "./engine/taps/Tap";
 export * from "./engine/taps/LevelTap";
 export * from "./engine/taps/PeakBank";
