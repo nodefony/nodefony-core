@@ -57,6 +57,32 @@ async function render(
   }
 }
 
+/**
+ * Attend que le processeur de la tranche WebAssembly ait traité les réglages
+ * déjà postés (un port garde l'ordre : sa réponse vient après eux). Rien à
+ * attendre pour la tranche native, dont les `AudioParam` sont synchrones.
+ */
+async function settled(strip: IChannelStrip): Promise<void> {
+  const node = strip.input;
+  if (!(node instanceof AudioWorkletNode)) return;
+  const port = node.port;
+  await new Promise<void>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      reject(new Error("le processeur n'a pas répondu"));
+    }, 5000);
+    port.addEventListener("message", function done(e: MessageEvent<unknown>) {
+      const v = e.data;
+      if (typeof v === "object" && v !== null && "retunes" in v) {
+        port.removeEventListener("message", done);
+        clearTimeout(timer);
+        resolve();
+      }
+    });
+    port.start();
+    port.postMessage("stats");
+  });
+}
+
 async function renderOnce(
   build: Build,
   tap: Tap,
@@ -76,12 +102,14 @@ async function renderOnce(
   const pending: Promise<void>[] = [];
   script(strip, (t, f) => {
     pending.push(
-      ctx.suspend(t).then(() => {
+      ctx.suspend(t).then(async () => {
         f();
+        await settled(strip);
         return ctx.resume();
       }),
     );
   });
+  await settled(strip);
   const rendered = await ctx.startRendering();
   await Promise.all(pending);
   return [
@@ -150,7 +178,7 @@ describe("POC — tranche WebAssembly contre tranche native (rendu réel)", () =
       const a = await render(native, tap, script);
       const b = await render(wasm, tap, script);
       expect(peak(a)).toBeGreaterThan(0.05);
-      expect(maxDiff(a, b)).toBeLessThan(1e-4);
+      expect(maxDiff(a, b)).toBeLessThan(1e-5);
     });
   it("trois tranches dans UNE instance du module : chacune garde son état", async () => {
     vi.stubGlobal("AudioWorkletNode", AudioWorkletNode);
@@ -172,6 +200,7 @@ describe("POC — tranche WebAssembly contre tranche native (rendu réel)", () =
     ];
     const mix = async (build: Build) => {
       const ctx = new OfflineAudioContext(2, SR / 2, SR);
+      const strips: IChannelStrip[] = [];
       for (const [n, set] of settings.entries()) {
         const buffer = ctx.createBuffer(2, SR / 2, SR);
         buffer.getChannelData(0).set(noise(0.5, 10 + n));
@@ -180,16 +209,18 @@ describe("POC — tranche WebAssembly contre tranche native (rendu réel)", () =
         src.buffer = buffer;
         const strip = await build(ctx);
         set(strip);
+        strips.push(strip);
         src.connect(strip.input);
         strip.output.connect(ctx.destination);
         src.start();
       }
+      await Promise.all(strips.map(settled));
       const out = await ctx.startRendering();
       return [out.getChannelData(0).slice(), out.getChannelData(1).slice()];
     };
     const a = await mix(native);
     const b = await mix(wasm);
     expect(peak(a)).toBeGreaterThan(0.1);
-    expect(maxDiff(a, b)).toBeLessThan(1e-4);
+    expect(maxDiff(a, b)).toBeLessThan(1e-5);
   });
 });

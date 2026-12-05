@@ -10,21 +10,26 @@
  *    coupe-bas) : le cas le plus défavorable, sans insertion paresseuse ;
  *  - le mode nuit (compresseur) n'est pas porté : `night(true)` lève.
  *
+ * Les réglages partent en événements par le port du nœud (pas
+ * d'`AudioParam`, trop coûteux sur le Pi) : le module calcule les rampes.
+ *
  * Les trois points d'écoute sont trois `GainNode` à 1 branchés sur les trois
  * sorties du processeur (PRÉ, POST, SORTIE) : la console s'y branche comme
  * sur ceux de la tranche native.
  */
 import { assertAllowed } from "../../model/policy";
-import { clampDb, dbToGain } from "../../model/units";
-import { CROSSFADE_TAU_S, rampTo } from "../engine/Ramp";
+import { RAMP_TAU_S, clampDb, dbToGain } from "../../model/units";
+import { CROSSFADE_TAU_S } from "../engine/Ramp";
 import { loadWorklet } from "../engine/worklets/loadWorklet";
 import {
+  STRIP_PARAMS,
   STRIP_PROCESSOR,
   stripWorkletSource,
 } from "../engine/worklets/strip.worklet";
 import type {
   IStripConstants,
   IStripProcessorOptions,
+  StripEvent,
   StripParam,
 } from "../engine/worklets/strip.worklet";
 import {
@@ -105,11 +110,21 @@ export async function createWasmChannelStrip(
   const pre = tap(0);
   const post = tap(1);
   const out = tap(2);
-  const param = (name: StripParam): AudioParam => {
-    const p = node.parameters.get(name);
-    if (p === undefined)
-      throw new Error(`tranche WebAssembly : paramètre ${name} absent`);
-    return p;
+  /**
+   * `rampTo()` de la tranche native, en événement pour le module : tenir la
+   * valeur à l'instant présent, puis approcher `target` avec la constante de
+   * temps `tau` (0 : valeur posée). Le module calcule la rampe.
+   */
+  const ramp = (name: StripParam, target: number, tau: number = RAMP_TAU_S) => {
+    const event: StripEvent = [
+      STRIP_PARAMS.indexOf(name),
+      target,
+      tau,
+      ctx.currentTime,
+    ];
+    // Le port d'un nœud n'a pas d'origine cible (ce n'est pas `window.postMessage`).
+    // oxlint-disable-next-line unicorn/require-post-message-target-origin
+    node.port.postMessage(event);
   };
 
   const settings: IStripSettings = { ...NEUTRAL_SETTINGS };
@@ -126,15 +141,13 @@ export async function createWasmChannelStrip(
           clampDb(db, options.faderMinDb ?? -Infinity, options.faderMaxDb ?? 0);
 
   const setFader = () =>
-    rampTo(
-      ctx,
-      param("fader"),
+    ramp(
+      "fader",
       dbToGain(settings.gainDb + (settings.dialogue ? DIALOGUE.trimDb : 0)),
     );
   const setSides = () =>
-    rampTo(
-      ctx,
-      param("sideGain"),
+    ramp(
+      "sideGain",
       settings.mono ? 0 : settings.dialogue ? dbToGain(DIALOGUE.sideDb) : 1,
       CROSSFADE_TAU_S,
     );
@@ -144,11 +157,11 @@ export async function createWasmChannelStrip(
       // Comme la tranche native, qui pose la fréquence du médium à l'insertion
       // de ses filtres, sans rampe.
       eqTouched = true;
-      param("eqMidHz").setValueAtTime(eqSettings.midHz, ctx.currentTime);
-    } else rampTo(ctx, param("eqMidHz"), eqSettings.midHz);
-    rampTo(ctx, param("eqLowDb"), on ? eqSettings.lowDb : 0);
-    rampTo(ctx, param("eqMidDb"), on ? eqSettings.midDb : 0);
-    rampTo(ctx, param("eqHighDb"), on ? eqSettings.highDb : 0);
+      ramp("eqMidHz", eqSettings.midHz, 0);
+    } else ramp("eqMidHz", eqSettings.midHz);
+    ramp("eqLowDb", on ? eqSettings.lowDb : 0);
+    ramp("eqMidDb", on ? eqSettings.midDb : 0);
+    ramp("eqHighDb", on ? eqSettings.highDb : 0);
   };
 
   const strip: IChannelStrip = {
@@ -184,33 +197,23 @@ export async function createWasmChannelStrip(
     },
     gain(db) {
       inputDb = clampDb(db, TRIM_MIN_DB, TRIM_MAX_DB);
-      rampTo(ctx, param("trim"), dbToGain(inputDb));
+      ramp("trim", dbToGain(inputDb));
     },
     pan(value) {
       assertAllowed(kind, "pan");
       panValue = Number.isNaN(value) ? 0 : Math.min(1, Math.max(-1, value));
-      rampTo(ctx, param("pan"), panValue);
+      ramp("pan", panValue);
     },
     mute(on) {
       assertAllowed(kind, "mute");
       muted = on;
-      rampTo(ctx, param("gate"), on ? 0 : 1);
+      ramp("gate", on ? 0 : 1);
     },
     dialogue(on) {
       assertAllowed(kind, "insert");
       settings.dialogue = on;
-      rampTo(
-        ctx,
-        param("presenceDb"),
-        on ? DIALOGUE.presenceDb : 0,
-        CROSSFADE_TAU_S,
-      );
-      rampTo(
-        ctx,
-        param("midGain"),
-        on ? dbToGain(DIALOGUE.midDb) : 1,
-        CROSSFADE_TAU_S,
-      );
+      ramp("presenceDb", on ? DIALOGUE.presenceDb : 0, CROSSFADE_TAU_S);
+      ramp("midGain", on ? dbToGain(DIALOGUE.midDb) : 1, CROSSFADE_TAU_S);
       setSides();
       setFader();
     },
@@ -225,8 +228,8 @@ export async function createWasmChannelStrip(
     lowCut(on) {
       assertAllowed(kind, "insert");
       settings.lowCut = on;
-      rampTo(ctx, param("flat"), on ? 0 : 1, CROSSFADE_TAU_S);
-      rampTo(ctx, param("cut"), on ? 1 : 0, CROSSFADE_TAU_S);
+      ramp("flat", on ? 0 : 1, CROSSFADE_TAU_S);
+      ramp("cut", on ? 1 : 0, CROSSFADE_TAU_S);
     },
     mono(on) {
       assertAllowed(kind, "channels");
@@ -236,7 +239,7 @@ export async function createWasmChannelStrip(
     trim(db) {
       assertAllowed(kind, "normalize");
       trimDb = db;
-      rampTo(ctx, param("level"), dbToGain(db), NORMALIZER.tauS);
+      ramp("level", dbToGain(db), NORMALIZER.tauS);
     },
     apply(next) {
       strip.dialogue(next.dialogue);

@@ -5,9 +5,13 @@
  * `ChannelStrip.ts` (une quarantaine de nœuds par tranche) : même calcul,
  * même ordre, en une boucle.
  *
- * - Les réglages sont des `AudioParam` du nœud (`parameterDescriptors`) : les
- *   rampes `setTargetAtTime` restent calculées par le navigateur, comme pour
- *   les nœuds natifs ; le module lit la valeur de chaque échantillon.
+ * - Les réglages arrivent par le port du nœud, en événements
+ *   {@link StripEvent} : « paramètre, cible, τ, instant ». Le MODULE calcule
+ *   les rampes, comme le navigateur après `cancelAndHoldAtTime` puis
+ *   `setTargetAtTime`. Pas d'`AudioParam` : sur le Pi, 16 paramètres en
+ *   rampe coûtent au navigateur ~100 µs par nœud et par bloc, plus que tout
+ *   le calcul de la tranche. Un événement arrivé en retard (instant déjà
+ *   rendu) s'applique au premier échantillon du bloc suivant.
  * - Trois sorties stéréo : PRÉ (avant fader : écoute PFL, envois pré-fader),
  *   POST (après fader, avant mute : écoute AFL), SORTIE (après le mute).
  * - Le binaire arrive par `processorOptions.wasm` (un `ArrayBuffer`) et se
@@ -76,6 +80,18 @@ export interface IStripConstants {
   midQ: number;
 }
 
+/**
+ * Un réglage, posté au port du nœud : `[paramètre (indice dans
+ * STRIP_PARAMS), cible, τ en secondes (0 : valeur posée), instant en
+ * secondes du contexte]`.
+ */
+export type StripEvent = readonly [
+  param: number,
+  target: number,
+  tau: number,
+  time: number,
+];
+
 /** Ce que le nœud passe au processeur. */
 export interface IStripProcessorOptions {
   wasm: ArrayBuffer;
@@ -90,8 +106,6 @@ interface IStripExports {
   memory: WebAssembly.Memory;
   input_ptr(): number;
   output_ptr(): number;
-  params_ptr(): number;
-  lengths_ptr(): number;
   /** Numéro de la nouvelle tranche, −1 si toutes sont prises. */
   create(): number;
   /** Recalculs de coefficients depuis l'instanciation, toutes tranches. */
@@ -107,33 +121,36 @@ interface IStripExports {
     highHz: number,
     midQ: number,
   ): void;
-  process(id: number, frames: number): void;
-}
-
-interface IParamDescriptor {
-  name: string;
-  defaultValue: number;
-  minValue?: number;
-  maxValue?: number;
-  automationRate: "a-rate" | "k-rate";
+  /** Valeur propre d'un paramètre (sa `defaultValue`), sans événement. */
+  preset(id: number, param: number, value: number): void;
+  /** 0 si refusé (file pleine). */
+  schedule(
+    id: number,
+    param: number,
+    target: number,
+    tau: number,
+    frame: number,
+  ): number;
+  process(id: number, start: number): void;
 }
 
 /** Ce que le processeur lit de l'`AudioWorkletGlobalScope`. */
 export interface IStripScope {
   readonly sampleRate: number;
+  /** Image du premier échantillon du bloc en cours. */
+  readonly currentFrame: number;
   AudioWorkletProcessor: new () => IWorkletProcessor;
   registerProcessor(
     name: string,
-    processor: (new (options: {
+    processor: new (options: {
       processorOptions?: unknown;
-    }) => IWorkletProcessor) & { parameterDescriptors: IParamDescriptor[] },
+    }) => IWorkletProcessor,
   ): void;
 }
 
 export function stripWorkletMain(
   scope: IStripScope,
   name: string,
-  params: readonly string[],
   defaults: readonly number[],
 ): void {
   const BLOCK = 128;
@@ -147,16 +164,16 @@ export function stripWorkletMain(
     x: WebAssembly.Exports,
   ): x is WebAssembly.Exports & IStripExports =>
     typeof x.process === "function" &&
-    typeof x.create === "function" &&
+    typeof x.schedule === "function" &&
     x.memory instanceof WebAssembly.Memory;
+  const isEvent = (d: unknown): d is StripEvent =>
+    Array.isArray(d) && d.length === 4 && d.every((v) => typeof v === "number");
 
   /** L'instance commune à toutes les tranches de ce contexte, et ses vues. */
   interface IShared {
     dsp: IStripExports;
     input: Float32Array;
     output: Float32Array;
-    values: Float32Array;
-    lengths: Uint32Array;
   }
   let shared: IShared | null = null;
   const instantiate = (wasm: ArrayBuffer): IShared => {
@@ -171,23 +188,11 @@ export function stripWorkletMain(
       dsp: x,
       input: new Float32Array(buf, x.input_ptr(), 2 * BLOCK),
       output: new Float32Array(buf, x.output_ptr(), 6 * BLOCK),
-      values: new Float32Array(buf, x.params_ptr(), params.length * BLOCK),
-      lengths: new Uint32Array(buf, x.lengths_ptr(), params.length),
     };
     return shared;
   };
 
   class StripProcessor extends scope.AudioWorkletProcessor {
-    // Un accesseur, pas un champ statique initialisé : le transpileur pourrait
-    // l'écrire avec une aide de module, absente du fil audio.
-    static get parameterDescriptors(): IParamDescriptor[] {
-      return params.map((p, i) => ({
-        name: p,
-        defaultValue: defaults[i] ?? 0,
-        ...(p === "pan" ? { minValue: -1, maxValue: 1 } : {}),
-        automationRate: "a-rate",
-      }));
-    }
     /** `null` : le module n'a pas pu s'instancier — la tranche rend du silence. */
     io: IShared | null;
     /** Le numéro de cette tranche dans l'instance commune. */
@@ -214,12 +219,26 @@ export function stripWorkletMain(
           c.highShelfHz,
           c.midQ,
         );
+        // Valeurs au repos : celles d'où partent les premières rampes.
+        for (const [k, v] of defaults.entries()) io.dsp.preset(id, k, v);
         this.io = io;
         this.id = id;
-        // Mesure à la demande (banc) : le fil audio ne poste rien de lui-même.
-        this.port.addEventListener("message", () => {
-          // oxlint-disable-next-line unicorn/require-post-message-target-origin
-          this.port.postMessage({ retunes: io.dsp.retunes() });
+        this.port.addEventListener("message", (e: MessageEvent<unknown>) => {
+          const d = e.data;
+          if (isEvent(d)) {
+            const [param, target, tau, time] = d;
+            io.dsp.schedule(
+              id,
+              param,
+              target,
+              tau,
+              Math.round(time * scope.sampleRate),
+            );
+          } else if (d === "stats") {
+            // Mesure à la demande (banc) : le fil audio ne poste rien de lui-même.
+            // oxlint-disable-next-line unicorn/require-post-message-target-origin
+            this.port.postMessage({ retunes: io.dsp.retunes() });
+          }
         });
         this.port.start();
       } catch (e) {
@@ -230,11 +249,7 @@ export function stripWorkletMain(
         this.port.postMessage({ error });
       }
     }
-    process(
-      inputs: Float32Array[][],
-      outputs: Float32Array[][],
-      parameters: Readonly<Partial<Record<string, Float32Array>>>,
-    ): boolean {
+    process(inputs: Float32Array[][], outputs: Float32Array[][]): boolean {
       const io = this.io;
       // Sans module, les sorties restent à zéro (le navigateur les remet à zéro).
       if (io === null) return true;
@@ -246,18 +261,7 @@ export function stripWorkletMain(
         io.input.set(left, 0);
         io.input.set(channels.at(1) ?? left, BLOCK);
       }
-      for (let k = 0; k < params.length; k++) {
-        const v = parameters[params[k] ?? ""];
-        if (v === undefined) continue;
-        if (v.length === 1) {
-          io.values[k * BLOCK] = v.at(0) ?? 0;
-          io.lengths[k] = 1;
-        } else {
-          io.values.set(v, k * BLOCK);
-          io.lengths[k] = BLOCK;
-        }
-      }
-      io.dsp.process(this.id, BLOCK);
+      io.dsp.process(this.id, scope.currentFrame);
       const out = io.output;
       for (let o = 0; o < 3; o++) {
         const pair = outputs.at(o);
@@ -273,7 +277,6 @@ export function stripWorkletMain(
 
 /** Le texte du module à charger par `audioWorklet.addModule()`. */
 export function stripWorkletSource(): string {
-  const names = JSON.stringify(STRIP_PARAMS);
   const defaults = JSON.stringify(STRIP_PARAMS.map((p) => STRIP_DEFAULTS[p]));
-  return `(${stripWorkletMain.toString()})(globalThis, ${JSON.stringify(STRIP_PROCESSOR)}, ${names}, ${defaults});`;
+  return `(${stripWorkletMain.toString()})(globalThis, ${JSON.stringify(STRIP_PROCESSOR)}, ${defaults});`;
 }
