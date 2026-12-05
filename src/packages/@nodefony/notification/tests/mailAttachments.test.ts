@@ -496,6 +496,12 @@ describe("pièces jointes — lecteur disque (racine déclarée)", () => {
     expect(await send("cgv/absente.pdf")).toBe("failed");
   });
 
+  it("une clé qui désigne un dossier se lit comme une pièce absente — constaté sur le descripteur ouvert", async () => {
+    const disk = new DiskAttachmentSource(root);
+    expect(await disk.read("cgv", { maxBytes: 1000 })).toBeNull();
+    expect(await disk.read(".", { maxBytes: 1000 })).toBeNull();
+  });
+
   it("un lien qui mène hors de la racine se lit comme une pièce absente", async (ctx) => {
     if (!canLink) ctx.skip("liens symboliques refusés sur ce système");
     const disk = new DiskAttachmentSource(root);
