@@ -282,8 +282,17 @@ source → trim (gain) → coupe-bas → mono (matrice M/S, en rampe) → égali
     (gain = 1 + présence × (g − 1)). Aucun aller et retour par le fil
     principal, et un rendu hors ligne le reproduit ;
   - les voix sont prises APRÈS leur mute : une voix coupée ne baisse rien ;
-  - une détection par jeu de voix et d'enveloppe, partagée entre les
-    tranches qu'elle baisse ;
+  - une détection par jeu de voix, partagée entre les tranches qu'elle
+    baisse. Son enveloppe (attaque, tenue `holdMs`, retour) est celle de la
+    DERNIÈRE demande et se règle À CHAUD par un message au processeur, qui
+    garde son état : changer un réglage pendant la voix ne fait pas remonter
+    la musique (le test tombe si l'on recrée la détection : −23,4 dB au lieu
+    de −32, vérifié par mutation). Une nouvelle profondeur prend la commande
+    avant de lâcher l'ancienne, pour la même raison ;
+  - courbe `amplitude` (défaut, rampe droite en gain) ou `db` (rampe droite
+    en décibels, par une table `WaveShaperNode` propre à chaque tranche :
+    gain = g^présence). Mesuré sur la remontée, rapport du plus grand pas en
+    dB au plus petit : 1,000 en `db`, 3,02 en `amplitude` ;
   - coût sur Pi 3 NON mesuré : un `GainNode` à 1 de plus par tranche `music`
     (multipiste : une par piste), un processeur de détection par commande ;
   - mesuré (Node, extrait LibriVox) : −20,0 → −32,0 dB pendant la voix, retour

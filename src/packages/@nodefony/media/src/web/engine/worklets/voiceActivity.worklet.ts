@@ -65,6 +65,16 @@ export function voiceActivityWorkletMain(
         options?.processorOptions ?? {},
       );
       this.sent = 0;
+      // Réglage à chaud de l'enveloppe : `{ configure: { attackMs, … } }`.
+      // `onmessage` démarre le port de lui-même ; `addEventListener` exigerait `start()`.
+      // oxlint-disable-next-line unicorn/prefer-add-event-listener
+      this.port.onmessage = (e: MessageEvent<unknown>) => {
+        const d = e.data;
+        if (typeof d === "object" && d !== null && "configure" in d) {
+          const o: unknown = d.configure;
+          if (typeof o === "object" && o !== null) this.detector.configure(o);
+        }
+      };
     }
     process(inputs: Float32Array[][], outputs: Float32Array[][]): boolean {
       // Entrée débranchée : aucun canal. Le temps passe quand même (silence).

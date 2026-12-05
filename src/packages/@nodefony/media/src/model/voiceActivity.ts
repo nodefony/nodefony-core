@@ -77,8 +77,21 @@ export interface IVoiceActivityDetector {
   readonly levelDb: number;
   /** Secondes avalées depuis la remise à zéro. */
   readonly seconds: number;
+  /**
+   * Change l'enveloppe et la tenue À CHAUD (`attackMs`, `releaseMs`,
+   * `holdMs` ; un champ absent reprend sa valeur par défaut, les seuils
+   * ne changent pas) : l'état — « parle », la présence en cours — est
+   * gardé, rien ne repart de zéro.
+   */
+  configure(options: IVoiceActivityOptions): void;
   reset(): void;
 }
+
+/** Les réglages qu'on peut changer à chaud ({@link IVoiceActivityDetector.configure}). */
+export type VoiceEnvelope = Pick<
+  IVoiceActivityOptions,
+  "attackMs" | "releaseMs" | "holdMs"
+>;
 
 export interface IVoiceActivityKernel {
   createDetector(
@@ -156,12 +169,10 @@ export function voiceActivityKernel(): IVoiceActivityKernel {
       const thresholdDb = options.thresholdDb ?? -50;
       const voicingMin = options.voicing ?? 0.6;
       const onFrames = Math.max(1, Math.round(options.onFrames ?? 2));
-      const holdS = (options.holdMs ?? 400) / 1000;
-      const attackS = Math.max(0.001, (options.attackMs ?? 150) / 1000);
-      const releaseS = Math.max(0.001, (options.releaseMs ?? 800) / 1000);
       // Pente de l'enveloppe par échantillon : linéaire, donc sans saut.
-      const up = 1 / (attackS * sampleRate);
-      const down = 1 / (releaseS * sampleRate);
+      let up = 0;
+      let down = 0;
+      let holdFrames = 0;
 
       const decimate = Math.max(1, Math.round(sampleRate / ANALYSIS_HZ));
       const rate = sampleRate / decimate;
@@ -170,7 +181,14 @@ export function voiceActivityKernel(): IVoiceActivityKernel {
       const hopS = hop / rate;
       const lagMin = Math.max(1, Math.floor(rate / PITCH_MAX_HZ));
       const lagMax = Math.min(size - 2, Math.ceil(rate / PITCH_MIN_HZ));
-      const holdFrames = Math.ceil(holdS / hopS);
+      const setEnvelope = (o: IVoiceActivityOptions): void => {
+        const attackS = Math.max(0.001, (o.attackMs ?? 150) / 1000);
+        const releaseS = Math.max(0.001, (o.releaseMs ?? 800) / 1000);
+        up = 1 / (attackS * sampleRate);
+        down = 1 / (releaseS * sampleRate);
+        holdFrames = Math.ceil((o.holdMs ?? 400) / 1000 / hopS);
+      };
+      setEnvelope(options);
 
       // Passe-haut (2ᵉ ordre) puis passe-bas (4ᵉ ordre) : la bande de la voix,
       // et l'anti-repliement de la décimation.
@@ -286,6 +304,9 @@ export function voiceActivityKernel(): IVoiceActivityKernel {
         },
         get seconds() {
           return samples / sampleRate;
+        },
+        configure(o) {
+          setEnvelope(o);
         },
         reset() {
           clear(hp);

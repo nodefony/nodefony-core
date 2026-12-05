@@ -1896,6 +1896,93 @@ describe("rendu réel — détection de parole, ducking, enregistrement (nodefon
     );
   });
 
+  /** Niveau (dBFS) de la raie de la musique par fenêtres de 20 ms, entre t0 et t1. */
+  const trajectory = (mix: Float32Array, t0: number, t1: number): number[] => {
+    const out: number[] = [];
+    for (let t = t0; t < t1 - 1e-9; t += 0.02)
+      out.push(ampIn(mix, HZ.a, t, t + 0.02));
+    return out;
+  };
+  /** Pas (dB par 20 ms) de la remontée, entre −31 et −21 dB : le plus grand sur le plus petit. */
+  const evenness = (levels: number[]): number => {
+    const steps: number[] = [];
+    for (let i = 1; i < levels.length; i++) {
+      const a = levels[i - 1] ?? 0;
+      const b = levels[i] ?? 0;
+      if (a > -31 && b < -21 && b > a) steps.push(b - a);
+    }
+    return Math.max(...steps) / Math.min(...steps);
+  };
+
+  it("ducking : courbe db, la remontée est droite en décibels ; amplitude, elle ne l'est pas", async () => {
+    const release = (shape: "amplitude" | "db") =>
+      duckScene(({ music }) =>
+        music.duck({ by: ["v"], depthDb: 12, releaseMs: 1500, curve: shape }),
+      );
+    const [amp, decibels] = await Promise.all([
+      release("amplitude"),
+      release("db"),
+    ]);
+    // Même profondeur une fois baissée, quelle que soit la courbe.
+    expect(ampIn(decibels, HZ.a, 2, 4.5)).toBeCloseTo(-32, 1);
+    const dbSteps = evenness(trajectory(decibels, 5, 7));
+    const ampSteps = evenness(trajectory(amp, 5, 7));
+    // Mesuré : 1,000 en db, 3,02 en amplitude (le pas en dB y suit 1/gain).
+    expect(dbSteps).toBeLessThan(1.2);
+    expect(ampSteps).toBeGreaterThan(2);
+    expect(
+      curve(decibels, SR * 0.1) / sineCurve(A20, HZ.a),
+    ).toBeLessThanOrEqual(1.02);
+  });
+
+  it("ducking : la tenue retarde la remontée (200 ms contre 800 ms)", async () => {
+    const hold = (holdMs: number) =>
+      duckScene(({ music }) =>
+        music.duck({ by: ["v"], depthDb: 12, holdMs, releaseMs: 300 }),
+      );
+    const [short, long] = await Promise.all([hold(200), hold(800)]);
+    // Voix finie à 5 s : tenue 200 + remontée 300 → revenue vers 5,55 s.
+    expect(ampIn(short, HZ.a, 5.65, 5.75)).toBeCloseTo(-20, 0);
+    // Tenue 800 ms : toujours baissée au même instant.
+    expect(ampIn(long, HZ.a, 5.65, 5.75)).toBeLessThan(-31);
+  });
+
+  it("ducking : changer le retour pendant la voix garde la détection (pas de remontée) et vaut pour la suite", async () => {
+    let mix: Float32Array | null = null;
+    for (let attempt = 1; attempt <= 3 && mix === null; attempt++) {
+      vi.stubGlobal("AudioWorkletNode", AudioWorkletNode);
+      const ctx = new OfflineAudioContext(4, SR * 7, SR);
+      const desk = createConsole(createAudioGraph(ctx));
+      const music = desk.addChannel("m", {
+        node: player(ctx, sine(HZ.a, -20, 7, SR)),
+        kind: "music",
+      });
+      const voice = desk.addChannel("v", {
+        node: mono(ctx, voiceTrack(SR, 1, 7)),
+        kind: "voice",
+      });
+      voice.assign("master", false);
+      capture(ctx, desk.master.output);
+      await music.duck({ by: ["v"], depthDb: 12, releaseMs: 300 });
+      const changed = ctx.suspend(3).then(
+        async () => {
+          await music.duck({ by: ["v"], depthDb: 12, releaseMs: 3000 });
+          await ctx.resume();
+          return true;
+        },
+        () => false,
+      );
+      const buffer = await ctx.startRendering();
+      if (await changed) mix = buffer.getChannelData(2);
+    }
+    if (mix === null)
+      throw new Error("suspend() rejeté trois fois de suite par le paquet");
+    for (const level of trajectory(mix, 3, 3.4))
+      expect(level).toBeLessThan(-31.5);
+    // Retour de 3 s : une seconde après la fin de la tenue, encore loin de −20.
+    expect(ampIn(mix, HZ.a, 6.3, 6.4)).toBeLessThan(-26);
+  });
+
   it("ducking : une voix coupée (MUTE) ne baisse plus la musique", async () => {
     const mix = await duckScene(async ({ music, voice }) => {
       voice.mute(true);

@@ -1186,6 +1186,33 @@ describe("détection de parole — le noyau (nodefony-core#1097)", () => {
     expect(envelope[envelope.length - 1]).toBe(0);
   });
 
+  it("configure() à chaud : l'état est gardé, la nouvelle tenue vaut pour la suite", () => {
+    const silence = new Float32Array(voice.sampleRate * 2);
+    const both = new Float32Array(voice.samples.length + silence.length);
+    both.set(voice.samples);
+    const detector = voiceActivityKernel().createDetector(voice.sampleRate);
+    let off = -1;
+    let changes = -1;
+    for (let at = 0; at < both.length; at += 128) {
+      const t = at / voice.sampleRate;
+      if (changes < 0 && t >= 2) {
+        expect(detector.speaking).toBe(true);
+        changes = detector.transitions;
+        detector.configure({ holdMs: 1000 });
+        // Rien ne repart de zéro : toujours « parle », aucun changement.
+        expect(detector.speaking).toBe(true);
+        expect(detector.transitions).toBe(changes);
+      }
+      const was = detector.speaking;
+      const block = both.subarray(at, Math.min(at + 128, both.length));
+      detector.process([block], block.length);
+      if (was && !detector.speaking) off = t;
+    }
+    const end = voice.samples.length / voice.sampleRate;
+    expect(off).toBeGreaterThan(end + 0.9);
+    expect(off).toBeLessThan(end + 1.2);
+  });
+
   it("le worklet voyage par son texte : évalué seul, il détecte et ne parle qu'aux changements", () => {
     interface IFakeVoice {
       process(inputs: Float32Array[][], outputs: Float32Array[][]): boolean;

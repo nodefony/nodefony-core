@@ -76,8 +76,13 @@
  *    g = la profondeur demandée. Aucun aller et retour par le fil principal ;
  *  - les voix qui commandent sont prises APRÈS leur mute : une voix coupée
  *    ne baisse plus la musique, qu'elle soit à l'antenne ou non ;
- *  - une détection par jeu de voix et d'enveloppe, partagée entre les
- *    tranches qu'elle baisse (chaque processeur coûte au fil audio).
+ *  - une détection par jeu de voix, partagée entre les tranches qu'elle
+ *    baisse (chaque processeur coûte au fil audio). Son enveloppe (attaque,
+ *    tenue, retour) est celle de la DERNIÈRE demande : elle se règle à chaud,
+ *    par un message au processeur, qui garde son état ;
+ *  - la courbe `db` passe la présence par une table (`WaveShaperNode`) :
+ *    q = (g^p − 1) / (g − 1), donc gain = g^p, droit en décibels. Propre à
+ *    chaque tranche, comme sa profondeur.
  */
 import { MediaPolicyError, allows } from "../../model/policy";
 import type { Treatment } from "../../model/policy";
@@ -343,6 +348,8 @@ export function createConsole(
   interface IDucker {
     key: string;
     node: AudioWorkletNode;
+    /** L'enveloppe en service (clé de comparaison). */
+    envelope: string;
     /** Les sorties des voix branchées sur sa détection. */
     inputs: Map<string, AudioNode>;
     users: number;
@@ -352,6 +359,8 @@ export function createConsole(
   interface IDuck {
     gain: GainNode;
     scale: GainNode | null;
+    /** La table de la courbe `db`, entre la présence et l'échelle. */
+    shape: WaveShaperNode | null;
     ducker: IDucker | null;
     /** Le dernier appel à `duck()` : un chargement dépassé n'est pas appliqué. */
     generation: number;
@@ -375,16 +384,27 @@ export function createConsole(
   };
 
   const acquireDucker = (spec: IDuckingSpec): IDucker => {
-    const attackMs = spec.attackMs ?? 150;
-    const releaseMs = spec.releaseMs ?? 800;
+    const envelope = {
+      attackMs: spec.attackMs ?? 150,
+      releaseMs: spec.releaseMs ?? 800,
+      holdMs: spec.holdMs ?? 400,
+    };
+    const signature = JSON.stringify(envelope);
     const by = [...new Set(spec.by)].toSorted();
-    const key = `${by.join(",")}|${String(attackMs)}|${String(releaseMs)}`;
+    const key = by.join(",");
     const known = duckers.get(key);
     if (known !== undefined) {
       known.users++;
+      if (known.envelope !== signature) {
+        known.envelope = signature;
+        // À chaud : la détection garde son état (« parle », présence).
+        // Un `MessagePort` n'a pas d'origine cible (ce n'est pas `window.postMessage`).
+        // oxlint-disable-next-line unicorn/require-post-message-target-origin
+        known.node.port.postMessage({ configure: envelope });
+      }
       return known;
     }
-    const node = createVoiceActivityNode(ctx, { attackMs, releaseMs }, 1);
+    const node = createVoiceActivityNode(ctx, envelope, 1);
     const inputs = new Map<string, AudioNode>();
     for (const id of by) {
       const post = posts.get(id);
@@ -392,9 +412,33 @@ export function createConsole(
       post.output.connect(node);
       inputs.set(id, post.output);
     }
-    const ducker: IDucker = { key, node, inputs, users: 1 };
+    const ducker: IDucker = {
+      key,
+      node,
+      envelope: signature,
+      inputs,
+      users: 1,
+    };
     duckers.set(key, ducker);
     return ducker;
+  };
+
+  /**
+   * La table de la courbe `db` : présence p (0 à 1) → q = (g^p − 1) / (g − 1),
+   * si bien que 1 + q × (g − 1) = g^p — une rampe droite en décibels. Les
+   * entrées négatives (jamais produites) rendent 0.
+   */
+  const dbCurve = (c: BaseAudioContext, g: number): WaveShaperNode => {
+    const n = 2049;
+    const curve = new Float32Array(n);
+    const half = (n - 1) / 2;
+    for (let i = 0; i < n; i++) {
+      const p = Math.max(0, (i - half) / half);
+      curve[i] = (g ** p - 1) / (g - 1);
+    }
+    const shape = c.createWaveShaper();
+    shape.curve = curve;
+    return shape;
   };
 
   const releaseDucker = (ducker: IDucker): void => {
@@ -410,12 +454,16 @@ export function createConsole(
 
   /** Rend la tranche à 1, en fondu, et lâche sa commande. */
   const releaseDuck = (duck: IDuck): void => {
-    const { scale, ducker } = duck;
+    const { scale, shape, ducker } = duck;
     duck.scale = null;
+    duck.shape = null;
     duck.ducker = null;
     if (scale !== null) {
       rampTo(ctx, scale.gain, 0);
-      afterFade(() => scale.disconnect());
+      afterFade(() => {
+        scale.disconnect();
+        shape?.disconnect();
+      });
     }
     if (ducker !== null) releaseDucker(ducker);
   };
@@ -854,12 +902,21 @@ export function createConsole(
             releaseDuck(duck);
             const scale = ctx.createGain();
             scale.gain.value = 0;
-            ducker.node.connect(scale);
+            const shape =
+              wanted.curve === "db"
+                ? dbCurve(ctx, dbToGain(-wanted.depthDb))
+                : null;
+            if (shape === null) ducker.node.connect(scale);
+            else {
+              ducker.node.connect(shape);
+              shape.connect(scale);
+            }
             scale.connect(duck.gain.gain);
             // La profondeur elle-même arrive en rampe : une voix qui parle
             // déjà au moment du réglage ne fait pas sauter la musique.
             rampTo(ctx, scale.gain, depth);
             duck.scale = scale;
+            duck.shape = shape;
             duck.ducker = ducker;
           };
           return apply();
@@ -870,6 +927,7 @@ export function createConsole(
         ducks.set(id, {
           gain: duckGain,
           scale: null,
+          shape: null,
           ducker: null,
           generation: 0,
         });

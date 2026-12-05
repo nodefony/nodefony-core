@@ -112,8 +112,16 @@ export interface IDuckingSpec {
   readonly depthDb: number;
   /** Descente de la musique quand la voix commence (ms). Défaut 150. */
   readonly attackMs?: number;
-  /** Remontée quand la voix s'est tue (ms, après 400 ms de tenue). Défaut 800. */
+  /** Remontée quand la voix s'est tue (ms, après la tenue). Défaut 800. */
   readonly releaseMs?: number;
+  /** Silence nécessaire avant de remonter (ms) : les respirations ne comptent pas. Défaut 400. */
+  readonly holdMs?: number;
+  /**
+   * Forme de la descente et de la remontée : `amplitude` (rampe droite en
+   * gain, le défaut) ou `db` (rampe droite en décibels, plus régulière à
+   * l'oreille).
+   */
+  readonly curve?: "amplitude" | "db";
 }
 
 export interface IMixMinusSpec {
