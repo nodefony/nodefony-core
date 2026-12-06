@@ -9,28 +9,41 @@
  * `error` viole un MUST ; un `warning` un SHOULD, ou une pratique dont un
  * lecteur répandu dépend.
  *
+ * Ce qu'il ne dit PAS : si les segments se décodent (`decode-check.mjs`) ni
+ * ce qu'ils contiennent (`probe.mjs`). Un manifeste sans défaut ici peut
+ * encore annoncer des segments qu'aucun navigateur ne lit.
+ *
  * @usage    node scripts/hls-check.mjs https://exemple.test/live/index.m3u8
  * @usage    node scripts/hls-check.mjs https://exemple.test/live/index.m3u8 --live 2
+ * @usage    node scripts/hls-check.mjs https://media.exemple.test/index.m3u8 --origin https://app.exemple.test
  * @usage    node scripts/hls-check.mjs ./sortie/index.m3u8
  * @option   --live      relit chaque liste de médias N fois, une durée cible d'écart (direct)
- * @option   --segments  n'essaie pas de charger le premier et le dernier segment si `off`
- * @requires Node 18 ou plus (fetch)
- * @output   JSON : `playlists` (une par manifeste lu), `findings` (`level`, `rule`, `where`, `message`) ; code 1 si une `error`
+ * @option   --segments  `off` : n'essaie pas de charger le premier et le dernier segment
+ * @option   --origin    origine de la page qui lira le flux : vérifie que manifestes et segments l'autorisent (CORS)
+ * @option   --timeout   délai d'une requête, en secondes (défaut 10)
+ * @requires Node 18 ou plus (fetch) ; ni ffmpeg ni ffprobe
+ * @output   JSON : `playlists` (une par manifeste lu), `findings` (`level`, `rule`, `where`, `message`) ; code 1 si une `error`, 2 si le manifeste de départ est illisible
  */
-import { readFile } from "node:fs/promises";
+import { access, readFile } from "node:fs/promises";
 import path from "node:path";
 import process from "node:process";
 import { setTimeout as sleep } from "node:timers/promises";
-import { fail, parseArgs, print } from "./lib/tools.mjs";
+import { fail, numberFlag, parseArgs, print } from "./lib/tools.mjs";
 
-const { flags, rest } = parseArgs(process.argv.slice(2));
+const USAGE =
+  "node scripts/hls-check.mjs <url|fichier> [--live N] [--segments off] [--origin https://app] [--timeout s]";
+const { flags, rest } = parseArgs(process.argv.slice(2), {
+  valued: ["live", "segments", "origin", "timeout"],
+  usage: USAGE,
+});
 const root = rest[0];
-if (root === undefined)
-  fail(
-    "usage : node scripts/hls-check.mjs <url|fichier> [--live N] [--segments off]",
-  );
-const liveRounds = Math.max(0, Number(flags.live) || 0);
-const isUrl = (s) => /^https?:\/\//u.test(s);
+if (root === undefined) fail(`usage : ${USAGE}`);
+const liveRounds = Math.round(numberFlag(flags, "live", 0));
+const timeoutMs = numberFlag(flags, "timeout", 10, 1) * 1000;
+const origin = typeof flags.origin === "string" ? flags.origin : null;
+const isUrl = (s) => /^https?:\/\//iu.test(s);
+if (origin !== null && !isUrl(root))
+  fail("--origin ne vaut que pour un manifeste servi en HTTP(S).");
 
 /** @type {{ level: "error" | "warning", rule: string, where: string, message: string }[]} */
 const findings = [];
@@ -38,28 +51,77 @@ const report = (level, rule, where, message) =>
   findings.push({ level, rule, where, message });
 
 const resolve = (base, uri) =>
-  isUrl(base) ? new URL(uri, base).href : path.resolve(path.dirname(base), uri);
+  isUrl(uri)
+    ? uri
+    : isUrl(base)
+      ? new URL(uri, base).href
+      : path.resolve(path.dirname(base), uri);
+
+/** Pourquoi une requête a échoué, cause réseau comprise (`fetch failed` seul ne dit rien). */
+const reason = (e) =>
+  e instanceof Error
+    ? e.name === "TimeoutError"
+      ? `pas de réponse en ${timeoutMs / 1000} s`
+      : e.cause instanceof Error
+        ? `${e.message} (${e.cause.message})`
+        : e.message
+    : String(e);
+
+const request = (where, headers = {}) =>
+  fetch(where, {
+    cache: "no-store",
+    signal: AbortSignal.timeout(timeoutMs),
+    headers: { ...headers, ...(origin === null ? {} : { origin }) },
+  });
+
+/** L'origine de la page est-elle autorisée à lire cette réponse ? (CORS, sans identifiants) */
+function checkCors(where, response, what) {
+  if (origin === null || new URL(where).origin === origin) return;
+  const allowed = response.headers.get("access-control-allow-origin");
+  if (allowed !== "*" && allowed !== origin)
+    report(
+      "error",
+      "CORS",
+      where,
+      `${what} illisible depuis ${origin} : Access-Control-Allow-Origin ${allowed === null ? "absent" : `vaut « ${allowed} »`} — un lecteur MSE ne pourra pas le charger, et Web Audio n'en recevrait que du silence.`,
+    );
+}
+
+/** Types MIME d'un manifeste (RFC 8216 §4). */
+const PLAYLIST_TYPES = /^(application\/vnd\.apple\.mpegurl|audio\/mpegurl)\b/iu;
+
 async function load(where) {
   if (!isUrl(where)) return readFile(where, "utf8");
-  const r = await fetch(where, { cache: "no-store" });
+  const r = await request(where);
   if (!r.ok) throw new Error(`HTTP ${r.status}`);
+  checkCors(where, r, "manifeste");
+  const type = r.headers.get("content-type") ?? "";
+  if (!PLAYLIST_TYPES.test(type) && !/\.m3u8?$/iu.test(new URL(where).pathname))
+    report(
+      "error",
+      "§4",
+      where,
+      `manifeste non reconnaissable : ni chemin en .m3u8, ni Content-Type application/vnd.apple.mpegurl (reçu « ${type} »).`,
+    );
   return r.text();
 }
 async function reachable(where) {
   if (!isUrl(where)) {
     try {
-      await readFile(where);
+      await access(where);
       return true;
     } catch {
       return false;
     }
   }
-  const r = await fetch(where, {
-    method: "GET",
-    headers: { range: "bytes=0-187" },
-  });
-  await r.body?.cancel();
-  return r.ok;
+  try {
+    const r = await request(where, { range: "bytes=0-187" });
+    await r.body?.cancel();
+    if (r.ok) checkCors(where, r, "segment");
+    return r.ok;
+  } catch {
+    return false;
+  }
 }
 
 /** Les attributs d'une balise (`CLE=valeur,CLE="valeur, avec virgule"`). */
@@ -144,10 +206,10 @@ function checkMedia(where, p) {
     p.segments.reduce((t, x) => t + (x.duration ?? 0), 0) < 3 * target
   )
     report(
-      "error",
-      "§6.2.2",
+      "warning",
+      "§6.3.3",
       where,
-      `direct à ${p.segments.length} segment(s) : une liste sans EXT-X-ENDLIST MUST couvrir au moins trois durées cibles, sinon le lecteur se bloque.`,
+      `direct à ${p.segments.length} segment(s), moins de trois durées cibles : un lecteur ne démarre pas à moins de trois durées cibles de la fin (§6.3.3), il attend donc. Normal dans les premières secondes d'un direct ; au-delà, le serveur retire trop tôt (§6.2.2 : MUST NOT descendre sous trois durées cibles).`,
     );
   if (p.tags.has("#EXT-X-INDEPENDENT-SEGMENTS"))
     report(
@@ -157,14 +219,26 @@ function checkMedia(where, p) {
       "EXT-X-INDEPENDENT-SEGMENTS annoncé : vrai seulement si CHAQUE segment commence par une image décodable seule (IDR) — à vérifier avec scripts/probe.mjs sur un segment.",
     );
   if (
-    p.segments.some((s) => /\.(m4s|mp4)$/u.test(s.uri)) &&
+    p.segments.some((s) => /\.(m4s|mp4|cmf[va])(\?|$)/iu.test(s.uri)) &&
     !p.tags.has("#EXT-X-MAP")
   )
     report(
       "error",
-      "§4.3.2.5",
+      "§3.3",
       where,
-      "segments MP4 fragmentés sans EXT-X-MAP (segment d'initialisation).",
+      "segments MP4 fragmentés sans EXT-X-MAP : un segment fMP4 ne se lit pas sans son segment d'initialisation (§3.3, §4.3.2.5).",
+    );
+  const version = Number(p.tags.get("#EXT-X-VERSION") ?? 1);
+  if (
+    p.tags.has("#EXT-X-MAP") &&
+    !p.tags.has("#EXT-X-I-FRAMES-ONLY") &&
+    version < 6
+  )
+    report(
+      "error",
+      "§7",
+      where,
+      `EXT-X-MAP avec EXT-X-VERSION ${version} : la liste MUST annoncer la version 6 ou plus.`,
     );
 }
 
@@ -178,12 +252,19 @@ function checkMaster(where, p) {
           where,
           `EXT-X-MEDIA sans ${key} (REQUIRED).`,
         );
+    if (m.DEFAULT === "YES" && m.AUTOSELECT === "NO")
+      report(
+        "error",
+        "§4.3.4.1",
+        where,
+        `rendu « ${m.NAME ?? "(sans nom)"} » : DEFAULT=YES avec AUTOSELECT=NO (si AUTOSELECT est présent, il MUST valoir YES).`,
+      );
     if (m.TYPE === "AUDIO" && !m.LANGUAGE)
       report(
         "warning",
         "§4.3.4.1",
         where,
-        `rendu audio « ${m.NAME} » sans LANGUAGE : le lecteur ne saura pas le proposer par langue.`,
+        `rendu audio « ${m.NAME ?? "(sans nom)"} » sans LANGUAGE : le lecteur ne saura pas le proposer par langue.`,
       );
     if (
       m.TYPE === "AUDIO" &&
@@ -194,8 +275,21 @@ function checkMaster(where, p) {
         "warning",
         "§4.3.4.1",
         where,
-        `rendu « ${m.NAME} » en « qad » sans CHARACTERISTICS="public.accessibility.describes-video" : le code de langue n'est qu'une convention, l'attribut est le signal normatif de l'audiodescription.`,
+        `rendu « ${m.NAME ?? "(sans nom)"} » en « qad » sans CHARACTERISTICS="public.accessibility.describes-video" : le code de langue n'est qu'une convention, l'attribut est le signal normatif de l'audiodescription.`,
       );
+  }
+  const names = new Set();
+  for (const m of p.media) {
+    if (!m.NAME) continue;
+    const key = `${m.TYPE}\u0000${m["GROUP-ID"]}\u0000${m.NAME}`;
+    if (names.has(key))
+      report(
+        "error",
+        "§4.3.4.1.1",
+        where,
+        `groupe « ${m["GROUP-ID"]} » : deux rendus nommés « ${m.NAME} » (les NAME d'un groupe MUST différer).`,
+      );
+    names.add(key);
   }
   const groups = new Map();
   for (const m of p.media)
@@ -243,11 +337,14 @@ async function visit(where, depth) {
   try {
     text = await load(where);
   } catch (e) {
+    // Le manifeste de départ introuvable n'est pas un défaut du flux : c'est
+    // un mauvais argument (ou un serveur éteint), dit comme tel.
+    if (depth === 0) fail(`manifeste illisible : ${where} — ${reason(e)}`);
     report(
       "error",
       "§6.2.1",
       where,
-      `manifeste illisible : ${e instanceof Error ? e.message : String(e)}`,
+      `manifeste annoncé mais illisible : ${reason(e)}`,
     );
     return;
   }
@@ -282,9 +379,7 @@ async function visit(where, depth) {
   }
   checkMedia(where, p);
   if (flags.segments !== "off" && p.segments.length > 0) {
-    const [first] = p.segments;
-    const last = p.segments.findLast(() => true);
-    const ends = [first, last];
+    const ends = [p.segments[0], p.segments[p.segments.length - 1]];
     for (const s of new Set(ends)) {
       const u = resolve(where, s.uri);
       if (!(await reachable(u)))
@@ -307,7 +402,18 @@ async function followLive(where, first) {
     await sleep(
       Math.max(1, Number(before.tags.get("#EXT-X-TARGETDURATION")) || 2) * 1000,
     );
-    const now = parse(await load(where));
+    let now;
+    try {
+      now = parse(await load(where));
+    } catch (e) {
+      report(
+        "error",
+        "§6.2.1",
+        where,
+        `relecture ${i + 1} impossible : ${reason(e)} — un lecteur en direct relit le manifeste à chaque durée cible.`,
+      );
+      return;
+    }
     if (
       now.tags.get("#EXT-X-TARGETDURATION") !==
       before.tags.get("#EXT-X-TARGETDURATION")

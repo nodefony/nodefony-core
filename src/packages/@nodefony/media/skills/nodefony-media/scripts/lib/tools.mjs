@@ -1,81 +1,26 @@
 /**
  * Outils communs des scripts du skill `nodefony-media` : lancer ffmpeg et
  * ffprobe SANS shell (les arguments ne sont jamais interprétés — Windows
- * compris), lire les options, rendre une erreur lisible quand l'outil manque.
+ * compris), lire les options, rendre une erreur lisible quand l'outil manque,
+ * quand l'entrée n'existe pas ou quand une source réseau ne répond pas.
  *
  * Aucune dépendance : Node seul.
  */
 import { spawnSync } from "node:child_process";
+import { existsSync } from "node:fs";
 import process from "node:process";
 
-/** Sortie maximale lue d'un outil (une trace d'en-têtes peut être longue). */
+/** Sortie maximale lue d'un outil (un flux vidéo extrait peut être long). */
 const MAX_BUFFER = 512 * 1024 * 1024;
 
-/**
- * Lance un outil et rend sa sortie. Lève une erreur claire s'il est absent.
- *
- * @param {string} tool - `ffmpeg` ou `ffprobe` (cherchés dans le PATH)
- * @param {string[]} args - arguments, passés tels quels
- * @returns {{ status: number, stdout: string, stderr: string }}
- */
-export function run(tool, args) {
-  const r = spawnSync(tool, args, {
-    encoding: "utf8",
-    maxBuffer: MAX_BUFFER,
-    windowsHide: true,
-  });
-  if (r.error) {
-    const missing =
-      /** @type {NodeJS.ErrnoException} */ (r.error).code === "ENOENT";
-    throw new Error(
-      missing
-        ? `${tool} introuvable dans le PATH : installe ffmpeg (ffprobe est livré avec), puis relance.`
-        : `${tool} : ${r.error.message}`,
-    );
-  }
-  return { status: r.status ?? 1, stdout: r.stdout, stderr: r.stderr };
-}
+/** Délai par défaut d'un outil, en secondes : une URL muette ne bloque pas le script. */
+export const DEFAULT_TIMEOUT_S = 120;
+
+/** Variables qui désignent un outil hors du PATH (courant sous Windows). */
+const TOOL_ENV = { ffmpeg: "FFMPEG_PATH", ffprobe: "FFPROBE_PATH" };
 
 /**
- * Lance un outil et rend sa sortie standard en OCTETS (un flux extrait).
- *
- * @param {string} tool - `ffmpeg` ou `ffprobe`
- * @param {string[]} args - arguments, passés tels quels
- * @returns {Uint8Array}
- */
-export function runBytes(tool, args) {
-  const r = spawnSync(tool, args, { maxBuffer: MAX_BUFFER, windowsHide: true });
-  if (r.error) return run(tool, args) && new Uint8Array(0);
-  return new Uint8Array(r.stdout);
-}
-
-/**
- * Lit `--nom valeur` et `--drapeau` ; le reste est positionnel.
- *
- * @param {string[]} argv
- * @returns {{ flags: Record<string, string | true>, rest: string[] }}
- */
-export function parseArgs(argv) {
-  /** @type {Record<string, string | true>} */
-  const flags = {};
-  const rest = [];
-  for (let i = 0; i < argv.length; i++) {
-    const a = argv[i];
-    if (!a.startsWith("--")) {
-      rest.push(a);
-      continue;
-    }
-    const next = argv[i + 1];
-    if (next !== undefined && !next.startsWith("--")) {
-      flags[a.slice(2)] = next;
-      i++;
-    } else flags[a.slice(2)] = true;
-  }
-  return { flags, rest };
-}
-
-/**
- * Termine sur une erreur lisible, code 2 (mauvais usage ou outil absent).
+ * Termine sur une erreur lisible, code 2 (mauvais usage, outil ou entrée absents).
  *
  * @param {string} message
  * @returns {never}
@@ -88,4 +33,119 @@ export function fail(message) {
 /** Écrit un résultat en JSON indenté (lisible par un agent comme par un humain). */
 export function print(value) {
   process.stdout.write(`${JSON.stringify(value, null, 2)}\n`);
+}
+
+/** Une adresse (`https://`, `rtsp://`, `pipe:`…) plutôt qu'un chemin — `C:\…` n'en est pas une. */
+export const isUrl = (s) =>
+  /^[a-z][a-z0-9+.-]+:\/\//iu.test(s) || s.startsWith("pipe:");
+
+/**
+ * Refuse tout de suite un fichier local absent : le message d'ffmpeg (« Error
+ * opening input files ») ne dit pas lequel, ni pourquoi.
+ *
+ * @param {string} input - chemin ou adresse
+ */
+export function needInput(input) {
+  if (!isUrl(input) && !existsSync(input))
+    fail(`fichier introuvable : ${input}`);
+}
+
+/**
+ * Lance un outil et rend sa sortie. Termine le script (code 2) si l'outil
+ * manque, dépasse son délai ou déborde : aucune de ces pannes n'est un
+ * résultat de mesure.
+ *
+ * @param {"ffmpeg" | "ffprobe"} tool - cherché dans le PATH, ou désigné par `FFMPEG_PATH` / `FFPROBE_PATH`
+ * @param {string[]} args - arguments, passés tels quels
+ * @param {{ bytes?: boolean, input?: Uint8Array, timeoutS?: number }} [options]
+ *   `bytes` : sortie standard en octets ; `input` : entrée standard ; `timeoutS` : délai
+ * @returns {{ status: number, stdout: any, stderr: string }}
+ */
+export function run(tool, args, options = {}) {
+  const command = process.env[TOOL_ENV[tool]] || tool;
+  const timeoutS = options.timeoutS ?? DEFAULT_TIMEOUT_S;
+  const r = spawnSync(command, args, {
+    maxBuffer: MAX_BUFFER,
+    windowsHide: true,
+    timeout: timeoutS * 1000,
+    input: options.input,
+  });
+  if (r.error) {
+    const code = /** @type {NodeJS.ErrnoException} */ (r.error).code;
+    if (code === "ENOENT")
+      fail(
+        `${tool} introuvable : installe ffmpeg (ffprobe est livré avec) et mets-le dans le PATH, ou donne son chemin par la variable ${TOOL_ENV[tool]}.`,
+      );
+    if (code === "ETIMEDOUT")
+      fail(
+        `${tool} n'a pas fini en ${timeoutS} s (source qui ne répond pas, ou direct sans fin) : borne la lecture (--duration) ou allonge le délai (--timeout).`,
+      );
+    if (code === "ENOBUFS")
+      fail(
+        `${tool} a produit plus de ${MAX_BUFFER / 1024 / 1024} Mo : réduis l'échantillon (--frames, --duration).`,
+      );
+    fail(`${tool} : ${r.error.message}`);
+  }
+  return {
+    status: r.status ?? 1,
+    stdout: options.bytes ? new Uint8Array(r.stdout) : r.stdout.toString(),
+    stderr: r.stderr.toString(),
+  };
+}
+
+/**
+ * Lit les options. Un drapeau ne prend une valeur que s'il est DÉCLARÉ comme
+ * tel : `--strict fichier.ts` ne fait pas de `fichier.ts` la valeur de
+ * `--strict`. Une option inconnue termine le script — une faute de frappe ne
+ * passe pas pour une mesure sans option.
+ *
+ * @param {string[]} argv
+ * @param {{ valued?: string[], flags?: string[], usage: string }} spec
+ * @returns {{ flags: Record<string, string | true>, rest: string[] }}
+ */
+export function parseArgs(argv, spec) {
+  const valued = new Set(spec.valued ?? []);
+  const known = new Set([...valued, ...(spec.flags ?? [])]);
+  /** @type {Record<string, string | true>} */
+  const flags = {};
+  const rest = [];
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (!a.startsWith("--") || a === "--") {
+      rest.push(a);
+      continue;
+    }
+    const eq = a.indexOf("=");
+    const name = a.slice(2, eq < 0 ? undefined : eq);
+    if (!known.has(name))
+      fail(`option inconnue : --${name}\nusage : ${spec.usage}`);
+    if (!valued.has(name)) {
+      flags[name] = true;
+      continue;
+    }
+    const value = eq < 0 ? argv[++i] : a.slice(eq + 1);
+    if (value === undefined || value === "")
+      fail(`--${name} attend une valeur\nusage : ${spec.usage}`);
+    flags[name] = value;
+  }
+  return { flags, rest };
+}
+
+/**
+ * Une option numérique, vérifiée : `--duration abc` s'arrête ici, pas dans
+ * un message d'ffmpeg.
+ *
+ * @param {Record<string, string | true>} flags
+ * @param {string} name
+ * @param {number | null} fallback - valeur si l'option est absente
+ * @param {number} [min] - borne basse (défaut 0)
+ * @returns {number | null}
+ */
+export function numberFlag(flags, name, fallback, min = 0) {
+  const raw = flags[name];
+  if (raw === undefined) return fallback;
+  const n = Number(raw);
+  if (typeof raw !== "string" || !Number.isFinite(n) || n < min)
+    fail(`--${name} attend un nombre ≥ ${min} (reçu : ${String(raw)})`);
+  return n;
 }

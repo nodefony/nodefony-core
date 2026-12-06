@@ -5,8 +5,14 @@
 > chiffres comparables sans conversion. Cette page dit les correspondances ; GStreamer n'est
 > **pas** une dépendance de la lib.
 >
-> Les commandes supposent `gst-launch-1.0` (paquets `gstreamer1.0-tools`, plugins `good` et `bad`).
-> Vérifier la présence d'un élément avant de bâtir dessus : `gst-inspect-1.0 level`.
+> Les commandes supposent `gst-launch-1.0` (sous Debian : paquets `gstreamer1.0-tools`, plugins
+> `good` et `bad`).
+>
+> ⚠ **Page non rejouée** : contrairement à `ffmpeg.md`, rien ici n'a été exécuté lors de la
+> relecture de ce skill (GStreamer absent de la machine). Les noms d'éléments et de propriétés
+> viennent de la documentation de GStreamer 1.x et varient selon la version et les plugins
+> installés : **vérifier chaque élément avant de bâtir dessus** — `gst-inspect-1.0 level`,
+> `gst-inspect-1.0 hlssink2` — et traiter un élément absent comme une information, pas une panne.
 
 ## 1. Niveaux : l'élément `level`
 
@@ -20,10 +26,12 @@ Chaque message `level` porte, **par canal**, en dB pleine échelle :
 | --------------- | ------------------------------------------- | -------------------------- |
 | `peak`          | crête de la fenêtre (`interval`, en ns)     | crête                      |
 | `rms`           | valeur efficace de la fenêtre               | RMS                        |
-| `decay`         | crête avec retombée (balistique de vumètre) | crête maintenue / retombée |
+| `decay`         | crête avec retombée (balistique de vumètre) | — (calculée à l'affichage) |
 
-Même référence : 0 dB = pleine échelle, silence vers −∞ (la lib borne à `METER_FLOOR_DBFS`).
-Une comparaison honnête prend la **même fenêtre** des deux côtés.
+Même référence : 0 dB = pleine échelle, silence vers −∞ (l'affichage de la lib borne à
+`METER_FLOOR_DBFS`, −60) ; un sinus pleine échelle lit −3,01 dB en `rms` des deux côtés. Une
+comparaison honnête prend la **même fenêtre** des deux côtés. `ILevel` ne porte que `peak`, `rms`
+et `at` : la retombée (`decay`) est recalculée à l'affichage (`settleInto`, `holdInto`).
 
 ## 2. Intensité (LUFS)
 
@@ -44,10 +52,13 @@ UIT-R BS.1770 : momentané, court terme, intégré, plage. À défaut, l'étalon
 | choisir une piste par langue | `-map 0:a:m:language:fra`         | lire les étiquettes `language-code` des pads de `decodebin3` / `parsebin`                       |
 
 `h264parse config-interval=-1` est l'équivalent direct du piège de l'encodeur matériel de
-`ffmpeg.md` § 3 : il réinsère SPS/PPS devant chaque IDR, et un segment se décode seul.
+`ffmpeg.md` § 3 : il réinsère SPS/PPS devant chaque IDR, et un segment se décode seul — à constater
+par `scripts/probe.mjs` sur un segment produit (`beforeParams` à 0).
 
 ## 4. WebRTC
 
 Un serveur ou un boîtier qui publie vers un SFU par GStreamer (`webrtcbin`) peut poser l'extension
-RTP de niveau audio (RFC 6464, `ssrc-audio-level`) : c'est elle que le SFU lit pour choisir qui
-entend qui. La lib ne sélectionne aucun orateur ; elle mixe ce qu'on lui donne.
+RTP de niveau audio (RFC 6464, `urn:ietf:params:rtp-hdrext:ssrc-audio-level`, texte dans
+`rfc/rfc6464.txt`) : c'est elle que le SFU lit pour choisir qui entend qui. L'élément qui la pose
+dépend de la version de GStreamer — à chercher par `gst-inspect-1.0`, non vérifié ici. La lib ne
+sélectionne aucun orateur ; elle mixe ce qu'on lui donne.
