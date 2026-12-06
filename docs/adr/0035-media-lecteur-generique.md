@@ -58,19 +58,19 @@ dans le framework de l'application (Svelte) :
 La détection du HLS natif, le démarrage de hls.js, le branchement du
 désentrelaceur et la reprise sur erreur sont **écrits deux fois**, différemment.
 
-### La preuve de la divergence : ch5
+### La preuve de la divergence : un enregistrement en trames séparées
 
-Le 2026-12-06, un enregistrement de ch5 HD reste sur un écran noir. Constaté :
+Le 2026-12-06, un enregistrement HD 1080i (H.264 High@4.0) reste sur un écran noir dans Chrome. Constaté :
 
 - la chaîne est codée en **trames séparées** : `field_pic_flag = 1` sur toutes
-  les tranches, `frame_mbs_only_flag = 0` (même cas que ch4 SD) ;
+  les tranches, `frame_mbs_only_flag = 0` (même cas qu'une source SD 576i, fixture `paff/field-pictures`) ;
 - hls.js découpe une trame par échantillon (20 ms) ; Chrome refuse :
   `PIPELINE_ERROR_DECODE: Failed to send video packet for decoding: {duration=20000 …}`,
   puis `mediaSourceRequiresReset` ;
 - le Pi sert pourtant des segments justes : ffmpeg décode le premier, image clé
   en tête ;
 - **Safari** (HLS natif, flux TS copié) le lit, mais **le démarrage hésite**.
-  Mesuré le 2026-12-06 (Safari 27.2, MacGyver, segments de 6,4 s et 4 Mo) :
+  Mesuré le 2026-12-06 (Safari 27.2, enregistrement HD 1080i de 12 min, segments de 6,4 s et 4 Mo) :
   première image en **1,8 à 2,4 s** au démarrage, 0,6 à 3,5 s après un saut.
   Safari charge les segments **un par un** (0,45 à 0,77 s chacun, relayés par
   le Pi) et en attend deux avant la première image ; après un saut, il en
@@ -92,7 +92,7 @@ framework). Et d'abord : « […] ».
 ## État de l'art (veille du 2026-12-06)
 
 Détail, mesures et sources : rapport de veille, version 2 (voir l'encadré en
-tête). Conventions reprises : **[mesuré]** sur le segment ch5, **[code lu]**
+tête). Conventions reprises : **[mesuré]** sur un segment PAFF 1080i, **[code lu]**
 dans les sources des projets, **[non vérifié]** à prouver avant de s'y appuyer.
 
 ### Synthèse
@@ -125,7 +125,7 @@ dans les sources des projets, **[non vérifié]** à prouver avant de s'y appuye
 5. **Aucun décodeur WebAssembly prêt à l'emploi ne lit le PAFF** : Broadway et
    tinyh264 sont limités au profil Baseline, OpenH264 refuse l'entrelacé,
    ffmpeg.wasm est GPL. La seule voie est de compiler nous-mêmes le décodeur
-   `h264` de ffmpeg (LGPL) — celui qui lit déjà le segment ch5. Sur Pi 3, ce
+   `h264` de ffmpeg (LGPL) — celui qui lit déjà ce segment PAFF 1080i. Sur Pi 3, ce
    décodage en 1080i n'est pas crédible ; sur poste de bureau, il est
    plausible, à mesurer.
 6. **Les Web Components sont acquis partout** : React 19, Vue, Angular, Svelte
@@ -188,7 +188,7 @@ vient après. Ce qu'il doit savoir lire, et bien :
   un zap et après un déplacement.
 
 **Pourquoi** : c'est ce qui manque aux lecteurs généralistes et ce que le
-terrain a appris à la dure (ch5, les MMCO de l'encodeur de l'opérateur, les pistes
+terrain a appris à la dure (le PAFF, les MMCO de l'encodeur de l'opérateur, les pistes
 qui ne basculent pas à chaud). Une belle interface sur une lecture fragile ne
 vaut rien ; une lecture solide se pare d'une interface en quelques jours.
 
@@ -237,7 +237,7 @@ toucher aux applications. **Écarté** : écrire notre propre moteur HLS.
 
 **Pourquoi un moteur sans framework** : une correction faite une fois vaut pour
 tous les fronts. Un lecteur dans un framework enferme son savoir dans ce
-framework — c'est exactement ce qui est arrivé à ch5.
+framework — c'est exactement ce qui est arrivé au PAFF.
 
 ### D2 — Un Web Component `<nodefony-player>`, au contrat `HTMLVideoElement` [décidé]
 
@@ -322,11 +322,11 @@ réassemblage ne suffit pas** — fusionné ou non, le PAFF est refusé.
 **Coût accepté** : sur le Pi 3, le ré-encodage tourne à 1,07 fois le temps réel
 sur 2,2 à 2,4 cœurs **[mesuré]** — aucune marge, un seul flux PAFF ré-encodé à
 la fois. Et il coûte en qualité : une trame sur deux (`field=top`), réduite à
-1024×576 — la HD de ch5 est vue en SD. C'est le prix à faire baisser par (e)
+1024×576 — une source HD est vue en SD. C'est le prix à faire baisser par (e)
 puis (f).
 
 **Action** : ouvrir un ticket Chromium avec un extrait PAFF et le journal
-`chrome://media-internals` (droits sur l'extrait ch5 à vérifier avant de le
+`chrome://media-internals` (droits sur l'extrait PAFF à vérifier avant de le
 joindre publiquement).
 
 ### b — Budget de poids de l'entrée [décidé]
@@ -350,9 +350,8 @@ mesure, comme D13, une fois le moteur écrit.
 Seul principe acquis : **la lib ne connaît aucun fournisseur**. Le partage
 précis se décide en extrayant le code des deux lecteurs (Plan, étapes 3 et 4).
 
-Pressenti pour l'application : ce qui est propre à la box et au Pi —
-qualités `auto`/`hd`/`sd`/`ld`, variantes ré-encodées (`wireFlavour`), langues
-de l'opérateur (`qaa`, `qad`), ouverture par canal SSE, guide des programmes, logos,
+Pressenti pour l'application : ce qui est propre au fournisseur et au Pi —
+qualités `auto`/`hd`/`sd`/`ld`, variantes ré-encodées (`wireFlavour`), langues de l'opérateur (`qaa`, `qad`), ouverture par canal SSE, guide des programmes, logos,
 zapping par chiffres. La lib reçoit une **source** (URL de manifeste, direct ou
 VOD, et ce que le serveur sait d'elle) et ne connaît aucun fournisseur.
 
@@ -481,14 +480,14 @@ Le streaming d'abord (D0). Classement de la veille, retenu.
 
 Chaque étape est livrable seule et vérifiable :
 
-1. **ch5 en enregistrement, dans l'application** (voie décidée, reportée :
+1. **PAFF en enregistrement, dans l'application** (voie décidée, reportée :
    la lib passe d'abord). Le Pi 3 ne réencode pas pendant la lecture —
    mesuré sur l'enregistrement n° 6 : 0,78× segment par segment, 0,86× en
    continu, 1,04× au mieux sans filtre de boucle. Voie retenue : une version
    1024×576 **préparée en tâche de fond** après l'enregistrement (`nice 19`,
    un à la fois, ~1,1 Go/h sur la carte SD, lisible pendant la préparation),
    servie à Chrome et au kiosque ; Safari garde l'original. La copie
-   réassemblée ne suffit pas (a). _Fini quand_ : MacGyver (ch5 HD) se lit
+   réassemblée ne suffit pas (a). _Fini quand_ : un enregistrement PAFF 1080i se lit
    et se déplace dans Chrome et dans le kiosque. Côté serveur, elle survit à
    l'étape 4 : le moteur demandera cette variante par sa capacité PAFF.
 2. **Le moteur** (D0, D1, D4) : `createPlayer`, `IStreamEngine` (`hlsjs`,
@@ -504,9 +503,9 @@ Chaque étape est livrable seule et vérifiable :
    vérifiées dans le banc.
 4. **Bascule de l'application** : `RecordingPlayer.svelte` puis
    `boxPlayer.svelte` deviennent des écrans au-dessus du Web Component ; ce
-   qui est propre à la box reste autour (c). _Fini quand_ : les deux
+   qui est propre au fournisseur reste autour (c). _Fini quand_ : les deux
    anciens lecteurs n'ont plus de code de lecture, et la TV, le Mac et l'iPhone
-   lisent le direct et les enregistrements, ch5 compris.
+   lisent le direct et les enregistrements, PAFF compris.
 5. **L'assistant serveur** (d), écrit ici dans la lib, avec les leviers du
    démarrage rapide (premier segment court, segment suivant préparé) ; il
    part dans le core avec la lib.

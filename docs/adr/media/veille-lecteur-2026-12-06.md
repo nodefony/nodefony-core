@@ -5,7 +5,7 @@ Date : 6 décembre 2026. Version 2 (remplace le rapport livré plus tôt le mêm
 Convention :
 
 - **[V]** vérifié aujourd'hui : source citée (URL) ou code lu ;
-- **[M]** mesuré le même jour sur le segment ch5 (Chrome de bureau, macOS), transmis à cette veille ;
+- **[M]** mesuré le même jour sur le segment PAFF 1080i (Chrome de bureau, macOS), transmis à cette veille ;
 - **[A]** mon avis ;
 - **[NV]** non vérifié, à prouver avant de s'appuyer dessus.
 
@@ -15,7 +15,7 @@ Sources lues en local, dans des copies jetables téléchargées le 2026-12-06 : 
 
 La version 1 recommandait « PAFF côté client par défaut, par réassemblage du `trun` ». **C'est faux pour Chrome** et c'est retiré.
 
-- **[M]** Un segment ch5 HD 1080i (H.264 High@4.0, `field_pic_flag=1` partout), remuxé en fMP4 par `ffmpeg -c copy`, est refusé par Chrome en MSE : `PIPELINE_ERROR_DECODE`, 0 image décodée. Le refus est le même avec les deux trames fusionnées en un échantillon de 40 ms (`mergePaffSegment`) ou non (20 ms), avec ou sans réparation des MMCO, et avec `--disable-accelerated-video-decode`. ffmpeg décode ce segment sans problème.
+- **[M]** Un segment HD 1080i (H.264 High@4.0, `field_pic_flag=1` partout), remuxé en fMP4 par `ffmpeg -c copy`, est refusé par Chrome en MSE : `PIPELINE_ERROR_DECODE`, 0 image décodée. Le refus est le même avec les deux trames fusionnées en un échantillon de 40 ms (`mergePaffSegment`) ou non (20 ms), avec ou sans réparation des MMCO, et avec `--disable-accelerated-video-decode`. ffmpeg décode ce segment sans problème.
 - Conséquence : dans Chrome, le PAFF exige **un réencodage serveur** (ce que fait le direct aujourd'hui) **ou un décodeur logiciel côté client**. Le réassemblage seul ne suffit pas.
 - Le WebAssembly, écarté en version 1, redevient une voie à instruire : c'est le seul cas de ce lecteur où il sert vraiment (section 4).
 
@@ -123,7 +123,7 @@ Faits clés **[V]** :
 - **[V, code Chromium `main`]** `media/parsers/h264_parser.cc`, `ParseSliceHeader` : si `field_pic_flag` vaut 1, journalise « Interlaced streams not supported » et renvoie `kUnsupportedStream`. Le commentaire dit : « If interlaced streams ever become supported, additional arithmetic will need to be added ». — https://github.com/chromium/chromium/blob/main/media/parsers/h264_parser.cc
 - **[V, code]** `media/gpu/h264_decoder.cc` (décodeurs matériels) : « Interlacing is not supported (frame_mbs_only_flag != 1) » ; plus loin « Code below does not support interlaced stream (per-field pictures) ». Le décodage matériel refuse donc tout l'entrelacé, PAFF et MBAFF. — https://github.com/chromium/chromium/blob/main/media/gpu/h264_decoder.cc
 - **[V, code]** Le décodeur logiciel est `FFmpegVideoDecoder` ; son message d'échec « Failed to send video packet for decoding » correspond à un `avcodec_send_packet` en erreur (`media/ffmpeg/ffmpeg_decoding_loop.cc`). C'est exactement le texte rapporté par un tiers pour du PAFF dans WebView2 : « PIPELINE_ERROR_DECODE: Failed to send video packet for decoding », avec « Frame-coded interlaced and progressive H.264 were unaffected ». — https://github.com/kristofferR/IPTVChecker/pull/291 **[V, page lue]**
-- **Cause exacte du refus logiciel : [NV].** Le ffmpeg de Chromium ne porte pas de patch visible interdisant les trames (j'ai lu `h264_slice.c`, `h264dec.c` : seul patch Chromium, la profondeur de réordonnancement, crbug 495269752 et 559001366). Chrome ouvre le décodeur avec `FF_THREAD_SLICE | FF_THREAD_FRAME` (`ffmpeg_video_decoder.cc` l. 551) ; c'est une piste, pas une preuve. **À relever : le journal `chrome://media-internals` du segment ch5**, qui donne le message d'erreur de ffmpeg.
+- **Cause exacte du refus logiciel : [NV].** Le ffmpeg de Chromium ne porte pas de patch visible interdisant les trames (j'ai lu `h264_slice.c`, `h264dec.c` : seul patch Chromium, la profondeur de réordonnancement, crbug 495269752 et 559001366). Chrome ouvre le décodeur avec `FF_THREAD_SLICE | FF_THREAD_FRAME` (`ffmpeg_video_decoder.cc` l. 551) ; c'est une piste, pas une preuve. **À relever : le journal `chrome://media-internals` du segment PAFF 1080i**, qui donne le message d'erreur de ffmpeg.
 
 ### 3.3 Tickets connus
 
@@ -134,14 +134,14 @@ Faits clés **[V]** :
 - **hls.js #7706** (fermé le 2026-04-17, « Browser issue », « Not Supported ») : TS entrelacé, lu par Firefox, attente infinie dans Chrome/Edge/WebView2/LG. Le mainteneur : « This should be considered a bug in Chrome ». Safari en MSE : erreur de décodage. Le ticket ne dit pas si le flux est PAFF. — https://github.com/video-dev/hls.js/issues/7706
 - `PAFF`, `field_pic_flag`, `field coded` dans video-dev/hls.js, shaka-project/shaka-player, videojs/mux.js, w3c/webcodecs : zéro résultat **[V, `gh search issues`]**.
 
-**Action recommandée [A]** : ouvrir un ticket Chromium avec le segment ch5 et le journal media-internals. Le dossier est solide : ffmpeg amont décode, Chrome refuse sans message exploitable, et le sujet n'est pas suivi.
+**Action recommandée [A]** : ouvrir un ticket Chromium avec le segment PAFF 1080i et le journal media-internals. Le dossier est solide : ffmpeg amont décode, Chrome refuse sans message exploitable, et le sujet n'est pas suivi.
 
 ### 3.4 À quoi sert encore le réassemblage (`format/paff.ts`)
 
 | Navigateur                     | Utilité du réassemblage                                                                                                                                                                                                                                                                                          | Statut                                                                                                                 |
 | ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
 | **Chrome / Edge / WebView2**   | **Aucune** : refus identique fusionné ou non                                                                                                                                                                                                                                                                     | [M]                                                                                                                    |
-| **Firefox**                    | Possible. #7706 dit que Firefox lit un TS entrelacé, sans préciser PAFF. Aucune source ne dit que Firefox lit le PAFF, ni que la fusion l'aide.                                                                                                                                                                  | **[NV] — à mesurer avec le segment ch5**                                                                             |
+| **Firefox**                    | Possible. #7706 dit que Firefox lit un TS entrelacé, sans préciser PAFF. Aucune source ne dit que Firefox lit le PAFF, ni que la fusion l'aide.                                                                                                                                                                  | **[NV] — à mesurer avec le segment PAFF 1080i**                                                                        |
 | **Safari / iPhone / Apple TV** | Probable. tomotv #101 décrit le symptôme sans fusion : « The copy of a PAFF stream writes one coded FIELD per fMP4 sample », image tissée qui scintille dans AVPlayer. Le ticket n'a **pas** essayé la fusion (il a réencodé). L'en-tête de votre `paff.ts` dit que Safari présente 50 « images »/s sans fusion. | Symptôme [V] — https://github.com/keiver/tomotv/issues/101 ; bénéfice de la fusion **[NV] hors de vos propres essais** |
 
 À noter : la règle 1.14 des spécifications HLS d'Apple interdit les échantillons entrelacés (cité par tomotv #101, **[NV]** directement).
@@ -159,7 +159,7 @@ Faits clés **[V]** :
 - La spec : un `EncodedVideoChunk` « is expected to be an access unit » ; un chunk `key` doit contenir une IDR **[V]** — https://www.w3.org/TR/webcodecs-avc-codec-registration/. Rien sur l'entrelacé.
 - Test WPT « Test decoding h.264 interlaced content » : 1 chunk → 1 image, sans préciser PAFF ou MBAFF **[V]** — https://chromium.googlesource.com/external/w3c/web-platform-tests/+/master/webcodecs/videoDecoder-interlaced-h264.https.any.js
 - **WebCodecs utilise-t-il le même décodeur que MSE dans Chrome ?** Le code de `third_party/blink/renderer/modules/webcodecs/video_decoder.cc` crée un `VideoDecoderBroker` (l. 228) avec une préférence matériel/logiciel **[V]** ; ce courtier choisit parmi les mêmes implémentations `media::VideoDecoder` que la lecture, donc `FFmpegVideoDecoder` en logiciel **[A, connaissance de l'architecture Chromium, non relu ligne à ligne]**. Le ticket 456919096 va dans ce sens (même aiguillage matériel/logiciel).
-- **Verdict [A]** : WebCodecs échouera très probablement comme MSE sur le PAFF dans Chrome, puisque le décodeur dessous est le même. **Test à faire, vingt lignes** : `new VideoDecoder` avec `hardwareAcceleration: "prefer-software"`, nourri du segment ch5, trames fusionnées puis séparées. S'il passe, c'est la meilleure voie (zéro octet à télécharger) ; je ne parie pas dessus. S'ajoute le bug ouvert des images clés non-IDR pour vos chaînes sans IDR.
+- **Verdict [A]** : WebCodecs échouera très probablement comme MSE sur le PAFF dans Chrome, puisque le décodeur dessous est le même. **Test à faire, vingt lignes** : `new VideoDecoder` avec `hardwareAcceleration: "prefer-software"`, nourri du segment PAFF 1080i, trames fusionnées puis séparées. S'il passe, c'est la meilleure voie (zéro octet à télécharger) ; je ne parie pas dessus. S'ajoute le bug ouvert des images clés non-IDR pour vos chaînes sans IDR.
 
 ---
 
@@ -181,7 +181,7 @@ Faits clés **[V]** :
 | **libav.js**                                                                                           | 6.11.9 (2026-11-16), LGPL-2.1 [V npm]           | **Pas tel que livré** : ses variantes `h264-aac` décodent « via libopenh264 » ; la variante `webcodecs` n'a que l'analyseur H.264 [V README] — https://github.com/Yahweasel/libav.js | WASM « usually between 1.5 and 3 MiB for fairly complete builds », colle JS jusqu'à 408 Kio [V] | **Base possible** : variante sur mesure avec le décodeur `h264` natif de ffmpeg (`docs/CONFIG.md`) [NV]                                  |
 | **libavjs-webcodecs-polyfill**                                                                         | 0.5.5 (2025-07), 0BSD [V npm]                   | Hérite de libav.js                                                                                                                                                                   | —                                                                                               | Intéressant : expose l'API `VideoDecoder` au-dessus de libav.js ; on code contre WebCodecs, le WASM est le repli                         |
 | **ffmpeg.wasm** (`@ffmpeg/core`)                                                                       | 0.12.10 (2025-01), **GPL-2.0-or-later** [V npm] | Oui en principe (ffmpeg complet) [NV]                                                                                                                                                | ~32 Mo par cœur (64,7 Mo décompressé pour le paquet) [V npm]                                    | **Écarté** : GPL incompatible avec une lib Apache-2.0, modèle « ligne de commande sur fichiers », poids, plus publié depuis janvier 2025 |
-| **Décodeur ffmpeg `h264` compilé par nous** (Emscripten, `--disable-everything --enable-decoder=h264`) | LGPL-2.1                                        | **Oui** : c'est le décodeur qui lit déjà le segment ch5 [M]                                                                                                                        | Estimation 0,8 à 1,5 Mo de WASM, 300 à 500 Ko gzip [A, à mesurer]                               | **Voie recommandée pour le prototype**                                                                                                   |
+| **Décodeur ffmpeg `h264` compilé par nous** (Emscripten, `--disable-everything --enable-decoder=h264`) | LGPL-2.1                                        | **Oui** : c'est le décodeur qui lit déjà le segment PAFF 1080i [M]                                                                                                                   | Estimation 0,8 à 1,5 Mo de WASM, 300 à 500 Ko gzip [A, à mesurer]                               | **Voie recommandée pour le prototype**                                                                                                   |
 | **WebCodecs natif**                                                                                    | —                                               | Très probablement non dans Chrome (3.6)                                                                                                                                              | 0                                                                                               | Tester d'abord, par acquit                                                                                                               |
 
 Aucun projet libre trouvé ne fournit aujourd'hui un décodeur H.264 High entrelacé en WASM prêt à brancher dans un lecteur **[V pour la recherche, non exhaustif]**. Signe que le besoin existe : plusieurs dépôts ouvrent en 2026 des tickets « interlaced / PAFF cannot be decoded » sur leurs décodeurs maison (par exemple https://github.com/storytold/craft-libs/issues/1945, 77 flux de conformité sur 205 refusés pour entrelacé).
@@ -279,19 +279,19 @@ Le jugement « mieux qu'eux tous » est **[A]**.
 7. **WebCodecs** : faire le test de 3.6 maintenant ; sinon veille (crbug 424836493, w3c/webcodecs #650).
 8. **WebAssembly (point « f »)** : reformuler comme en 4.5.
 9. **Sous-titres** : teletext → WebVTT côté Pi ; rendu au-dessus du canvas de désentrelacement.
-10. **Ticket Chromium** : qui l'ouvre, avec quel segment (droits sur l'extrait ch5 à vérifier avant de le joindre publiquement).
+10. **Ticket Chromium** : qui l'ouvre, avec quel segment (droits sur l'extrait PAFF à vérifier avant de le joindre publiquement).
 
 ### 5.5 Prototype WASM : ce qu'il doit prouver [A]
 
-| Question                                                   | Mesure                                            | Seuil pour continuer                   |
-| ---------------------------------------------------------- | ------------------------------------------------- | -------------------------------------- |
-| WebCodecs logiciel décode-t-il le PAFF ?                   | segment ch5, `prefer-software`, fusionné et non | S'il passe : pas de WASM du tout       |
-| Le décodeur ffmpeg `h264` en WASM décode-t-il le segment ? | images sorties / images attendues                 | 100 %                                  |
-| Vitesse sur un portable de 5 ans, mono-fil, dans un Worker | i/s en 1080i                                      | ≥ 2× le temps réel (50 i/s)            |
-| Poids                                                      | WASM gzip                                         | ≤ 500 Ko                               |
-| hls.js accepte-t-il un TS sans vidéo par `fLoader` ?       | lecture audio continue en direct                  | sans erreur sur 10 min                 |
-| Synchro image/son                                          | écart mesuré                                      | ≤ 40 ms, stable                        |
-| Pi 3, 576i                                                 | fil de rendu et fil audio en temps réel           | à titre d'information ; pas un critère |
+| Question                                                   | Mesure                                                 | Seuil pour continuer                   |
+| ---------------------------------------------------------- | ------------------------------------------------------ | -------------------------------------- |
+| WebCodecs logiciel décode-t-il le PAFF ?                   | segment PAFF 1080i, `prefer-software`, fusionné et non | S'il passe : pas de WASM du tout       |
+| Le décodeur ffmpeg `h264` en WASM décode-t-il le segment ? | images sorties / images attendues                      | 100 %                                  |
+| Vitesse sur un portable de 5 ans, mono-fil, dans un Worker | i/s en 1080i                                           | ≥ 2× le temps réel (50 i/s)            |
+| Poids                                                      | WASM gzip                                              | ≤ 500 Ko                               |
+| hls.js accepte-t-il un TS sans vidéo par `fLoader` ?       | lecture audio continue en direct                       | sans erreur sur 10 min                 |
+| Synchro image/son                                          | écart mesuré                                           | ≤ 40 ms, stable                        |
+| Pi 3, 576i                                                 | fil de rendu et fil audio en temps réel                | à titre d'information ; pas un critère |
 
 ---
 
@@ -345,7 +345,7 @@ Priorités = **[A]**. Le streaming d'abord.
 ## Limites de cette veille
 
 - Tailles : blog Video.js (partie prenante), sauf hls.js mesuré localement.
-- La mesure ch5 **[M]** n'a pas été reproduite par la veille elle-même.
+- La mesure sur le segment PAFF 1080i **[M]** n'a pas été reproduite par la veille elle-même.
 - Cause exacte du refus du PAFF par le décodeur logiciel de Chrome : non établie. Je n'ai lu que des extraits du code Chromium ; le lien entre `H264Parser::ParseSliceHeader` et le chemin MSE logiciel n'est pas démontré.
 - issues.chromium.org n'a pas pu être interrogé directement : « aucun ticket PAFF » vaut pour la recherche web et les trackers GitHub.
 - Non vérifiés : WebCodecs avec PAFF ; Firefox et PAFF ; bénéfice de la fusion sur Safari hors de vos essais ; profils pris en charge par Broadway et tinyh264 ; variante libav.js sur mesure ; TS sans vidéo dans hls.js ; Svelte 5 sur Custom Elements Everywhere ; branchement d'un moteur dans Video.js v10.
