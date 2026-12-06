@@ -1,0 +1,223 @@
+/**
+ * L'adaptateur `hlsjs` : hls.js 1.7.x, pour tout navigateur à MSE (ADR
+ * `0035-media-lecteur-generique.md`, D1). Seul fichier de la lib qui nomme hls.js ;
+ * le module se charge à la demande, hors budget (b).
+ *
+ * Repris des deux lecteurs de l'application :
+ *
+ * - un lecteur hls.js **neuf** par chargement : après un déplacement réparé,
+ *   le tampon est vide, Chrome repart forcément de l'image clé réparée ;
+ * - le **segment d'arrivée** reconnu par son numéro (`sn`), pas par son URL :
+ *   tout segment qui ne suit pas le dernier chargé est une arrivée ;
+ * - une erreur de décodage se rattrape **une fois** sur place
+ *   (`recoverMediaError`) ; au-delà, le lecteur décide ;
+ * - un segment d'arrivée commencé un peu plus loin que prévu : on saute le trou.
+ */
+import type Hls from "hls.js";
+import type {
+  FragmentLoaderConstructor,
+  FragmentLoaderContext,
+  HlsConfig,
+  Loader,
+  LoaderCallbacks,
+  LoaderConfiguration,
+  LoaderContext,
+  LoaderStats,
+} from "hls.js";
+import { entryUrl } from "../contract";
+import type { IEngineHost, IStreamEngine } from "../StreamEngine";
+import type { IPlayerAudioTrack } from "../types";
+import { PlayerError } from "../types";
+
+/** La classe hls.js, injectable (tests) ; `loadHls` la charge à la demande. */
+export type HlsClass = typeof Hls;
+
+/** Les réglages hls.js qu'une application peut passer (`hlsConfig`). */
+export type HlsSettings = Partial<HlsConfig>;
+
+/** Charge hls.js (version complète : la « light » ignore les pistes son alternatives). */
+export async function loadHls(): Promise<HlsClass> {
+  return (await import("hls.js")).default;
+}
+
+/** Un segment du manifeste : numéro et début. */
+interface ISegmentMark {
+  readonly sn: number;
+  readonly start: number;
+}
+
+/** Ce que le chargeur d'arrivée doit savoir, relu à chaque segment. */
+interface IEntryPlan {
+  lastSn: number;
+  target: number | null;
+  atMs: number | null;
+}
+
+/** Plus loin que ce trou (s), ce n'est plus un segment d'arrivée décalé : hls.js s'en charge. */
+const MAX_ENTRY_GAP_S = 12;
+
+/**
+ * Un chargeur de segments qui enveloppe celui de hls.js et réécrit l'URL d'une
+ * arrivée (`entryUrl`). Par composition : hériter du chargeur par défaut
+ * mélangerait ses types de contexte.
+ */
+function entryLoader(
+  HlsCtor: HlsClass,
+  plan: IEntryPlan,
+): FragmentLoaderConstructor {
+  const Base = HlsCtor.DefaultConfig.loader;
+  return class EntryLoader implements Loader<FragmentLoaderContext> {
+    private readonly inner: Loader<LoaderContext>;
+    context: FragmentLoaderContext | null = null;
+    constructor(config: HlsConfig) {
+      this.inner = new Base(config);
+    }
+    get stats(): LoaderStats {
+      return this.inner.stats;
+    }
+    load(
+      context: FragmentLoaderContext,
+      config: LoaderConfiguration,
+      callbacks: LoaderCallbacks<FragmentLoaderContext>,
+    ): void {
+      this.context = context;
+      const { sn } = context.frag;
+      if (typeof sn === "number" && sn !== plan.lastSn + 1)
+        context.url = entryUrl(
+          context.url,
+          sn === plan.target ? plan.atMs : null,
+        );
+      const relay: LoaderCallbacks<LoaderContext> = {
+        onSuccess: (response, stats, _c, details) =>
+          callbacks.onSuccess(response, stats, context, details),
+        onError: (error, _c, details, stats) =>
+          callbacks.onError(error, context, details, stats),
+        onTimeout: (stats, _c, details) =>
+          callbacks.onTimeout(stats, context, details),
+      };
+      const { onAbort, onProgress } = callbacks;
+      if (onAbort !== undefined)
+        relay.onAbort = (stats, _c, details) =>
+          onAbort(stats, context, details);
+      if (onProgress !== undefined)
+        relay.onProgress = (stats, _c, data, details) =>
+          onProgress(stats, context, data, details);
+      this.inner.load(context, config, relay);
+    }
+    abort(): void {
+      this.inner.abort();
+    }
+    destroy(): void {
+      this.inner.destroy();
+    }
+  };
+}
+
+/** Saute le trou entre la position et le premier tampon qui suit, s'il est proche. */
+function skipEntryGap(video: HTMLVideoElement): void {
+  const now = video.currentTime;
+  const b = video.buffered;
+  for (let i = 0; i < b.length; i++)
+    if (b.start(i) <= now && now < b.end(i)) return;
+  for (let i = 0; i < b.length; i++) {
+    const start = b.start(i);
+    if (start > now && start - now < MAX_ENTRY_GAP_S) {
+      video.currentTime = start + 0.05;
+      return;
+    }
+  }
+}
+
+export function createHlsEngine(
+  video: HTMLVideoElement,
+  host: IEngineHost,
+  HlsCtor: HlsClass,
+  config: HlsSettings = {},
+): IStreamEngine {
+  let hls: Hls | null = null;
+  let segments: readonly ISegmentMark[] = [];
+  let tracks: readonly IPlayerAudioTrack[] = [];
+  const { Events, ErrorTypes } = HlsCtor;
+
+  const segmentAt = (t: number): ISegmentMark | null => {
+    let found: ISegmentMark | null = null;
+    for (const s of segments) if (s.start <= t + 1e-3) found = s;
+    return found;
+  };
+  const unload = (): void => {
+    hls?.destroy();
+    hls = null;
+  };
+
+  return {
+    kind: "hlsjs",
+    load(request) {
+      unload();
+      const target = request.startAt >= 0 ? segmentAt(request.startAt) : null;
+      const plan: IEntryPlan = {
+        lastSn: -2,
+        target: target?.sn ?? null,
+        atMs: target === null ? null : (request.startAt - target.start) * 1000,
+      };
+      const own: HlsSettings = { startPosition: request.startAt };
+      if (request.audioLang !== null)
+        own.audioPreference = { lang: request.audioLang };
+      if (request.entry) own.fLoader = entryLoader(HlsCtor, plan);
+      const p = new HlsCtor({ ...config, ...own });
+      hls = p;
+      let recovered = false;
+      p.on(Events.ERROR, (_e, data) => {
+        if (!data.fatal) return;
+        if (data.type === ErrorTypes.MEDIA_ERROR && !recovered) {
+          recovered = true;
+          p.recoverMediaError();
+          return;
+        }
+        host.fatal(
+          data.type === ErrorTypes.NETWORK_ERROR
+            ? new PlayerError("network", "flux injoignable", data.details)
+            : new PlayerError(
+                "decode",
+                "le décodeur refuse le flux",
+                data.details,
+              ),
+        );
+      });
+      p.on(Events.MANIFEST_PARSED, (_e, data) => {
+        host.levels(
+          data.levels.map((l) => ({ height: l.height, bitrate: l.bitrate })),
+        );
+      });
+      p.on(Events.LEVEL_LOADED, (_e, data) => {
+        segments = data.details.fragments.flatMap((f) =>
+          typeof f.sn === "number" ? [{ sn: f.sn, start: f.start }] : [],
+        );
+      });
+      p.on(Events.FRAG_LOADED, (_e, data) => {
+        if (typeof data.frag.sn === "number") plan.lastSn = data.frag.sn;
+      });
+      if (request.entry) p.on(Events.FRAG_BUFFERED, () => skipEntryGap(video));
+      p.on(Events.AUDIO_TRACKS_UPDATED, (_e, data) => {
+        tracks = data.audioTracks.map((t, i) => ({
+          id: String(i),
+          lang: t.lang ?? "",
+          label: t.name,
+        }));
+        host.tracks(tracks, null);
+      });
+      p.on(Events.AUDIO_TRACK_SWITCHED, (_e, data) => {
+        host.tracks(tracks, String(data.id));
+      });
+      p.loadSource(request.url);
+      p.attachMedia(video);
+    },
+    unload,
+    liveEdge: () => hls?.liveSyncPosition ?? null,
+    latency: () => (hls === null ? null : hls.latency),
+    nextSegment(t) {
+      for (const s of segments) if (s.start > t + 0.5) return s.start;
+      return null;
+    },
+    destroy: unload,
+  };
+}

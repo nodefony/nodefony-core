@@ -27,7 +27,9 @@ tags: [client, media, video, hls, paff, web-component, isomorphisme, release-10]
 
 **Accepté** par l'auteur le 2026-12-06, recommandations b et d comprises ; c
 se tranche pendant le développement.
-Rien n'est implémenté. Chaque décision porte l'une de ces mentions :
+**Étape 2 en cours** (2026-12-07) : le moteur est écrit et testé sous Node
+(`web/player/`, 44 tests) ; restent le banc Chrome et le test WebCodecs (e).
+Chaque décision porte l'une de ces mentions :
 
 - **[décidé]** : validé par l'auteur, ou tranché par la veille et la mesure, le
   2026-12-06 ;
@@ -289,8 +291,22 @@ surveille la progression réelle (temps courant, images décodées —
 quand le tampon ou l'image n'avancent plus alors que la lecture est demandée.
 Il nourrit les statistiques de qualité de service minimales (D0).
 
-_À trancher à l'écriture_ : le seuil (le direct actuel arme un minuteur de
-calage de 15 s) et la réaction (relance, autre variante, abandon codé).
+**Décidé le 2026-12-07** — les seuils du direct actuel, réglables
+(`firstFrameMs`, `stallMs`, `retries`) :
+
+| Symptôme                                                             | Seuil | Code         |
+| -------------------------------------------------------------------- | ----- | ------------ |
+| aucune image depuis le chargement, lecture demandée                  | 10 s  | `no-picture` |
+| lecture demandée, ni le temps ni les images n'avancent               | 15 s  | `stalled`    |
+| le temps avance, aucune image décodée (flux muet : PAFF dans Chrome) | 15 s  | `no-picture` |
+
+Réaction : un lecteur neuf, à la position (VOD) ou au bord (direct) ;
+5 relances, attente de 1 s × n plafonnée à 30 s, puis l'erreur définitive.
+Un kiosque passe `retries: Infinity`. Rien ne court en pause, lecture refusée
+(pas de geste) ou onglet caché (Chrome y suspend le décodage de l'image).
+Erreurs codées par `PlayerError.reason` (`unsupported`, `network`, `decode`,
+`no-picture`, `stalled`) — `reason` et non `code`, comme `MediaRouteError` :
+le socle Nodefony déclare déjà `Error.code`.
 
 ## Questions instruites (a à f)
 
@@ -315,6 +331,10 @@ réassemblage ne suffit pas** — fusionné ou non, le PAFF est refusé.
 - **La négociation** : le lecteur déclare une **capacité PAFF**
   (`"native" | "merged" | "software" | "none"`) **fondée sur un essai réel**
   (une courte séquence PAFF décodée ou non), jamais sur le nom du navigateur ;
+  décidé le 2026-12-07 : `probePaff({ init, segment, mime })`, une séquence
+  fMP4 **servie par l'application** (demain par l'assistant serveur), essayée
+  dans MSE d'une `<video>` hors du document, résultat retenu pour la page —
+  rien d'embarqué dans le moteur ;
   le serveur sert la copie, la copie réassemblée ou le ré-encodage. Le jour où
   Chrome corrige, ou où le décodeur de secours (f) est prêt, un navigateur
   bascule vers la copie **sans toucher au serveur**.
@@ -343,7 +363,8 @@ Les cinq entrées existantes : 6 / 22 / 8 / 7 / 1 Ko gzip (D13 de l'ADR média).
 **Décidé : moteur ≤ 10 Ko, Web Component ≤ 8 Ko**, hors hls.js et hors
 `web/video`, mesurés par la même commande (`esbuild --bundle --minify`,
 gzip -9), découpés en tranches à la manière de Video.js v10. À réviser sur
-mesure, comme D13, une fois le moteur écrit.
+mesure, comme D13, une fois le moteur écrit. **Mesuré le 2026-12-07 : moteur
+4,2 Ko** gzip (9,4 Ko minifié), hls.js exclu.
 
 ### c — La frontière lib / application [à trancher pendant le développement]
 
@@ -377,7 +398,7 @@ Le lecteur suppose trois services du serveur :
 du segment réparé (mesuré, voir le Contexte) ; un autre lecteur natif qui en
 aurait besoin le recevrait par le **manifeste** (adresses qui désignent déjà
 le segment réparé). La variante PAFF, elle, se choisit à la demande de la
-liste. _À fixer dans le contrat._
+liste (contrat ci-dessous).
 
 **Démarrage rapide** (D0), leviers mesurables côté serveur, valables pour
 tous les lecteurs : un premier segment court (2 s) à l'arrivée ; le Pi qui
@@ -390,6 +411,20 @@ dans le core avec elle (même famille que les contrôleurs HTTP de Nodefony) —
 sert un manifeste et des segments prêts pour le lecteur. Le contrat entre ce
 service et le moteur (paramètres `entry`, `at`, capacité PAFF) est fixé dans
 cet ADR avant d'écrire l'un ou l'autre.
+
+**Contrat fixé le 2026-12-07** (`web/player/contract.ts`) — deux paramètres
+d'URL, rien d'autre :
+
+| Paramètre         | Posé sur                                                        | Par                 | Sens                                                                                                                                  |
+| ----------------- | --------------------------------------------------------------- | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `paff=<capacité>` | l'URL du **manifeste**                                          | `hlsjs` et `native` | `native`, `merged`, `software` ou `none` ; le serveur sert la copie, la copie réassemblée ou le ré-encodage ; absent, il choisit seul |
+| `entry=1&at=<ms>` | le **segment d'arrivée** visé par un déplacement                | `hlsjs` seul        | réparer à partir de l'image clé juste avant `at`, compté depuis le début du segment                                                   |
+| `entry=1`         | toute autre arrivée (segment qui ne suit pas le dernier chargé) | `hlsjs` seul        | réparer à partir de la première image clé                                                                                             |
+
+L'arrivée se reconnaît au **numéro** du segment (`sn`), jamais à son URL : le
+moteur ne connaît aucun schéma d'adresses. La source le demande par
+`entry: true` ; c'est la forme que sert déjà le contrôleur des
+enregistrements.
 
 ### e — WebCodecs [à mesurer]
 
@@ -520,6 +555,14 @@ Chaque étape est livrable seule et vérifiable :
    change de piste son, se déplace dans la VOD, reprend après une coupure
    provoquée et signale un flux muet, dans Chrome sans écran — chaque capacité
    avec son critère chiffré, dont le temps jusqu'à la première image.
+   _Fait le 2026-12-07_ : `PlayerAudio` déménagé ; le moteur
+   (`createPlayer`, adaptateurs, contrat, chien de garde, `probePaff`) et ses
+   tests Node ; zone `web/player` au contrôle isomorphe (hls.js par son seul
+   adaptateur). La console son et le désentrelaceur se branchent par
+   `attach` (une fonction `(video, moteur) => { stop() }`). _Reste_ : le banc
+   Chrome (critère « fini quand », `probePaff` sur les deux fixtures), le test
+   WebCodecs, puis l'entrée `#media/web/player` dans `package.json` (avec
+   l'étape 4, quand l'application l'importera).
 3. **Le Web Component** (D2) : contrat `HTMLVideoElement`, commandes, plein
    écran, télécommande. _Fini quand_ : une page HTML sans framework et une page
    React 19 l'emploient sans adaptateur ; navigation au clavier et accessibilité

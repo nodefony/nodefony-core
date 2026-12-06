@@ -1,0 +1,931 @@
+/**
+ * Le moteur de lecture (`media/web/player`, ADR `0035-media-lecteur-generique.md`, D0,
+ * D1, D4) sous Node : une fausse `<video>`, un faux hls.js, une fausse
+ * horloge. Ce qui se prouve ici : le choix du moteur, le contrat d'URL avec le
+ * serveur, les relances bornées, le chien de garde, les déplacements réparés,
+ * les pistes son par relance. La lecture réelle (décodage, PAFF, images à
+ * l'écran) se prouve au banc Chrome.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  PlayerError,
+  createNativeEngine,
+  createPlayer,
+  entryUrl,
+  forgetPaffProbes,
+  manifestUrl,
+  probePaff,
+  withQuery,
+} from "../src/web/player/index";
+import type {
+  HlsClass,
+  IEngineHost,
+  IPlayer,
+  IPlayerClock,
+  IPlayerEvents,
+  IPlayerOptions,
+  IPlayerState,
+} from "../src/web/player/index";
+
+// ── Faux décor ──
+
+/** Des plages de temps (`buffered`, `seekable`). */
+const ranges = (list: readonly (readonly [number, number])[]) => ({
+  length: list.length,
+  start: (i: number) => list[i]?.[0] ?? 0,
+  end: (i: number) => list[i]?.[1] ?? 0,
+});
+
+class FakeVideo extends EventTarget {
+  private source = "";
+  currentTime = 0;
+  duration = Number.NaN;
+  paused = true;
+  ended = false;
+  readyState = 0;
+  error: { code: number } | null = null;
+  frames = 0;
+  plays = 0;
+  loads = 0;
+  nativeType = "";
+  seekable = ranges([]);
+  buffered = ranges([]);
+  frameCallbacks: (() => void)[] = [];
+  getVideoPlaybackQuality: (() => { totalVideoFrames: number }) | undefined =
+    () => ({ totalVideoFrames: this.frames });
+  requestVideoFrameCallback: ((run: () => void) => number) | undefined =
+    undefined;
+  get src(): string {
+    return this.source;
+  }
+  set src(url: string) {
+    this.source = url;
+    this.frames = 0;
+  }
+  canPlayType(): string {
+    return this.nativeType;
+  }
+  hasAttribute(name: string): boolean {
+    return name === "src" && this.source !== "";
+  }
+  removeAttribute(name: string): void {
+    if (name === "src") this.source = "";
+  }
+  load(): void {
+    this.loads++;
+    this.frames = 0;
+  }
+  play(): Promise<void> {
+    this.plays++;
+    this.paused = false;
+    this.fire("play");
+    return Promise.resolve();
+  }
+  pause(): void {
+    this.paused = true;
+    this.fire("pause");
+  }
+  fire(type: string): void {
+    this.dispatchEvent(new Event(type));
+  }
+  /** Une image décodée et montrée. */
+  draw(n = 1): void {
+    this.frames += n;
+    this.readyState = 4;
+    for (const run of this.frameCallbacks.splice(0)) run();
+    this.fire("timeupdate");
+  }
+}
+const asVideo = (fake: FakeVideo) => fake as unknown as HTMLVideoElement;
+
+/** Une horloge qu'on avance à la main. */
+class FakeClock implements IPlayerClock {
+  t = 0;
+  private tasks: { at: number; run: () => void; live: boolean }[] = [];
+  now = (): number => this.t;
+  schedule = (run: () => void, ms: number): (() => void) => {
+    const task = { at: this.t + ms, run, live: true };
+    this.tasks.push(task);
+    return () => {
+      task.live = false;
+    };
+  };
+  advance(ms: number): void {
+    const end = this.t + ms;
+    for (;;) {
+      const next = this.tasks
+        .filter((x) => x.live && x.at <= end)
+        .reduce<{ at: number; run: () => void; live: boolean } | null>(
+          (a, b) => (a === null || b.at < a.at ? b : a),
+          null,
+        );
+      if (next === null) break;
+      next.live = false;
+      this.t = next.at;
+      next.run();
+    }
+    this.t = end;
+    this.tasks = this.tasks.filter((x) => x.live);
+  }
+}
+
+type Handler = (event: string, data: unknown) => void;
+interface ILoaderContextLike {
+  url: string;
+  frag: { sn: number | "initSegment" };
+}
+interface IFakeLoader {
+  load(context: ILoaderContextLike, config: object, callbacks: object): void;
+}
+
+class FakeLoader {
+  static urls: string[] = [];
+  stats = {};
+  context = null;
+  load(context: ILoaderContextLike): void {
+    FakeLoader.urls.push(context.url);
+  }
+  abort(): void {}
+  destroy(): void {}
+}
+
+class FakeHls {
+  static instances: FakeHls[] = [];
+  static supported = true;
+  static isSupported(): boolean {
+    return FakeHls.supported;
+  }
+  static Events = {
+    ERROR: "hlsError",
+    MANIFEST_PARSED: "hlsManifestParsed",
+    LEVEL_LOADED: "hlsLevelLoaded",
+    FRAG_LOADED: "hlsFragLoaded",
+    FRAG_BUFFERED: "hlsFragBuffered",
+    AUDIO_TRACKS_UPDATED: "hlsAudioTracksUpdated",
+    AUDIO_TRACK_SWITCHED: "hlsAudioTrackSwitched",
+  };
+  static ErrorTypes = {
+    NETWORK_ERROR: "networkError",
+    MEDIA_ERROR: "mediaError",
+    MUX_ERROR: "muxError",
+  };
+  static DefaultConfig = { loader: FakeLoader };
+  readonly handlers = new Map<string, Handler[]>();
+  url = "";
+  media: unknown = null;
+  destroyed = false;
+  recovered = 0;
+  liveSyncPosition: number | null = null;
+  latency = 0;
+  constructor(readonly config: Record<string, unknown>) {
+    FakeHls.instances.push(this);
+  }
+  on(event: string, run: Handler): void {
+    this.handlers.set(event, [...(this.handlers.get(event) ?? []), run]);
+  }
+  emit(event: string, data: unknown): void {
+    for (const run of this.handlers.get(event) ?? []) run(event, data);
+  }
+  loadSource(url: string): void {
+    this.url = url;
+  }
+  attachMedia(media: unknown): void {
+    this.media = media;
+  }
+  recoverMediaError(): void {
+    this.recovered++;
+  }
+  destroy(): void {
+    this.destroyed = true;
+  }
+  /** Le chargeur de segments posé par le moteur. */
+  loader(): IFakeLoader {
+    const L = this.config["fLoader"] as new (config: object) => IFakeLoader;
+    return new L(this.config);
+  }
+  fatal(type: string, details = "x"): void {
+    this.emit(FakeHls.Events.ERROR, { fatal: true, type, details });
+  }
+  /** Les segments d'une VOD de segments de `d` secondes. */
+  segments(count: number, d = 6): void {
+    this.emit(FakeHls.Events.LEVEL_LOADED, {
+      details: {
+        fragments: [
+          { sn: "initSegment", start: 0 },
+          ...Array.from({ length: count }, (_, i) => ({ sn: i, start: i * d })),
+        ],
+      },
+    });
+  }
+}
+const lastHls = (): FakeHls => {
+  const h = FakeHls.instances.at(-1);
+  if (h === undefined) throw new Error("aucun hls.js créé");
+  return h;
+};
+
+const flush = () => new Promise<void>((resolve) => setImmediate(resolve));
+
+interface IRig {
+  video: FakeVideo;
+  clock: FakeClock;
+  player: IPlayer;
+  states: IPlayerState[];
+  events: { type: keyof IPlayerEvents; event: unknown }[];
+}
+
+async function rig(
+  options: Partial<IPlayerOptions> = {},
+  setup: (video: FakeVideo) => void = () => undefined,
+): Promise<IRig> {
+  const video = new FakeVideo();
+  setup(video);
+  const clock = new FakeClock();
+  const player = createPlayer(asVideo(video), {
+    source: { url: "/hls/master.m3u8", live: false },
+    loadHls: () => Promise.resolve(FakeHls as unknown as HlsClass),
+    clock,
+    ...options,
+  });
+  const states: IPlayerState[] = [];
+  const events: IRig["events"] = [];
+  player.subscribe((s) => states.push(s));
+  player.on("error", (event) => events.push({ type: "error", event }));
+  player.on("retry", (event) => events.push({ type: "retry", event }));
+  player.on("firstframe", (event) =>
+    events.push({ type: "firstframe", event }),
+  );
+  await flush();
+  return { video, clock, player, states, events };
+}
+
+/** Fait jouer la vidéo jusqu'à sa première image. */
+function firstImage(r: IRig, after = 800): void {
+  r.clock.advance(after);
+  r.video.draw();
+}
+
+beforeEach(() => {
+  FakeHls.instances = [];
+  FakeHls.supported = true;
+  FakeLoader.urls = [];
+});
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+// ── Le contrat d'URL (ADR § d) ──
+
+describe("player — contrat d'URL avec le serveur", () => {
+  it("ajoute une requête avant le fragment, qu'il y en ait déjà une ou non", () => {
+    expect(withQuery("/a.m3u8", "x=1")).toBe("/a.m3u8?x=1");
+    expect(withQuery("/a.m3u8?v=2", "x=1")).toBe("/a.m3u8?v=2&x=1");
+    expect(withQuery("/a.m3u8?v=2#t", "x=1")).toBe("/a.m3u8?v=2&x=1#t");
+    expect(withQuery("/a.m3u8", "")).toBe("/a.m3u8");
+  });
+
+  it("déclare la capacité PAFF sur le manifeste, rien sans capacité", () => {
+    expect(manifestUrl("/m.m3u8", "none")).toBe("/m.m3u8?paff=none");
+    expect(manifestUrl("/m.m3u8?v=1", "native")).toBe(
+      "/m.m3u8?v=1&paff=native",
+    );
+    expect(manifestUrl("/m.m3u8")).toBe("/m.m3u8");
+  });
+
+  it("le segment d'arrivée : `entry=1&at=<ms>` arrondi et jamais négatif, `entry=1` sans instant", () => {
+    expect(entryUrl("/3.ts", 1234.6)).toBe("/3.ts?entry=1&at=1235");
+    expect(entryUrl("/3.ts", -5)).toBe("/3.ts?entry=1&at=0");
+    expect(entryUrl("/3.ts", null)).toBe("/3.ts?entry=1");
+  });
+});
+
+// ── Choix du moteur ──
+
+describe("player — choix du moteur", () => {
+  it("Safari : le HLS natif, manifeste avec la capacité PAFF", async () => {
+    vi.stubGlobal("navigator", { vendor: "Apple Computer, Inc." });
+    const r = await rig({ paff: "native" }, (v) => {
+      v.nativeType = "maybe";
+    });
+    expect(r.player.state.engine).toBe("native");
+    expect(r.video.src).toBe("/hls/master.m3u8?paff=native");
+    expect(FakeHls.instances).toEqual([]);
+    expect(r.video.plays).toBe(1);
+  });
+
+  it("ailleurs : hls.js, langue préférée dès le départ, lecture lancée", async () => {
+    const r = await rig({
+      paff: "none",
+      audioLang: "qaa",
+      hlsConfig: { maxBufferLength: 12 },
+    });
+    const h = lastHls();
+    expect(r.player.state.engine).toBe("hlsjs");
+    expect(h.url).toBe("/hls/master.m3u8?paff=none");
+    expect(h.media).toBe(r.video);
+    expect(h.config).toMatchObject({
+      startPosition: -1,
+      maxBufferLength: 12,
+      audioPreference: { lang: "qaa" },
+    });
+    expect(h.config["fLoader"]).toBeUndefined();
+    expect(r.video.plays).toBe(1);
+  });
+
+  it("`autoplay: false` ne lance pas la lecture", async () => {
+    const r = await rig({ autoplay: false });
+    expect(r.video.plays).toBe(0);
+    expect(r.player.state.phase).toBe("loading");
+  });
+
+  it("ni MSE ni HLS natif : `unsupported`, sans relance", async () => {
+    FakeHls.supported = false;
+    const r = await rig();
+    expect(r.player.state.phase).toBe("error");
+    expect(r.player.state.error?.reason).toBe("unsupported");
+    expect(r.events.map((e) => e.type)).toEqual(["error"]);
+  });
+
+  it("sans MSE mais avec un HLS natif (navigateur non Apple) : le natif", async () => {
+    FakeHls.supported = false;
+    const r = await rig({}, (v) => {
+      v.nativeType = "maybe";
+    });
+    expect(r.player.state.engine).toBe("native");
+  });
+
+  it("hls.js introuvable (morceau non chargé) : erreur `network` définitive", async () => {
+    const r = await rig({ loadHls: () => Promise.reject(new Error("chunk")) });
+    expect(r.player.state.error?.reason).toBe("network");
+    expect(r.player.state.error?.detail).toBe("engine-load");
+  });
+});
+
+// ── Première image et chien de garde (D4) ──
+
+describe("player — première image et chien de garde", () => {
+  it("mesure le temps jusqu'à la première image, relances remises à zéro", async () => {
+    const r = await rig();
+    firstImage(r, 1200);
+    expect(r.player.state.phase).toBe("playing");
+    expect(r.player.state.firstFrameMs).toBe(1200);
+    expect(r.events).toEqual([{ type: "firstframe", event: { ms: 1200 } }]);
+  });
+
+  it("préfère `requestVideoFrameCallback` quand le navigateur l'a", async () => {
+    const r = await rig({}, (v) => {
+      v.requestVideoFrameCallback = (run) => v.frameCallbacks.push(run);
+    });
+    r.clock.advance(700);
+    for (const run of r.video.frameCallbacks.splice(0)) run();
+    expect(r.player.state.firstFrameMs).toBe(700);
+  });
+
+  it("sans compteur d'images : `playing` fait foi", async () => {
+    const r = await rig({}, (v) => {
+      v.getVideoPlaybackQuality = undefined;
+    });
+    r.clock.advance(500);
+    r.video.fire("playing");
+    expect(r.player.state.firstFrameMs).toBe(500);
+  });
+
+  it("aucune image en 10 s : relance, 1 s × n, puis `no-picture` après 5 relances", async () => {
+    const r = await rig();
+    for (let n = 1; n <= 5; n++) {
+      r.clock.advance(10_000);
+      expect(r.player.state.phase).toBe("retrying");
+      expect(r.events.at(-1)).toMatchObject({
+        type: "retry",
+        event: {
+          attempt: n,
+          delayMs: 1000 * n,
+          cause: { reason: "no-picture" },
+        },
+      });
+      r.clock.advance(1000 * n);
+      expect(FakeHls.instances).toHaveLength(n + 1);
+    }
+    r.clock.advance(10_000);
+    expect(r.player.state.phase).toBe("error");
+    expect(r.player.state.error?.reason).toBe("no-picture");
+    expect(lastHls().destroyed).toBe(true);
+  });
+
+  it("lecture refusée (pas de geste) : aucun délai de première image ne court", async () => {
+    const r = await rig({}, (v) => {
+      v.play = () => Promise.reject(new Error("NotAllowedError"));
+    });
+    r.clock.advance(60_000);
+    expect(r.events).toEqual([]);
+  });
+
+  it("onglet caché : le délai ne court pas (Chrome y suspend l'image)", async () => {
+    vi.stubGlobal("document", { visibilityState: "hidden" });
+    const r = await rig();
+    r.clock.advance(60_000);
+    expect(r.events).toEqual([]);
+  });
+
+  it("lecture figée 15 s (ni temps, ni image) : `stalled`, reprise à la position", async () => {
+    const r = await rig();
+    firstImage(r);
+    r.video.currentTime = 42;
+    r.clock.advance(14_000);
+    expect(r.events.map((e) => e.type)).toEqual(["firstframe"]);
+    r.clock.advance(2000);
+    expect(r.events.at(-1)).toMatchObject({
+      type: "retry",
+      event: { cause: { reason: "stalled" } },
+    });
+    expect(r.player.state.currentTime).toBe(42);
+    r.clock.advance(1000);
+    expect(lastHls().config["startPosition"]).toBe(42);
+  });
+
+  it("le temps avance sans image 15 s (flux muet) : `no-picture`", async () => {
+    const r = await rig();
+    firstImage(r);
+    for (let s = 1; s <= 16; s++) {
+      r.video.currentTime = s;
+      r.clock.advance(1000);
+    }
+    expect(r.events.at(-1)).toMatchObject({
+      type: "retry",
+      event: { cause: { reason: "no-picture", detail: "blind" } },
+    });
+  });
+
+  it("des images qui avancent : aucune alerte, même temps figé", async () => {
+    const r = await rig();
+    firstImage(r);
+    for (let s = 0; s < 30; s++) {
+      r.video.frames += 25;
+      r.clock.advance(1000);
+    }
+    expect(r.events.map((e) => e.type)).toEqual(["firstframe"]);
+  });
+
+  it("en pause : rien ne court", async () => {
+    const r = await rig();
+    firstImage(r);
+    r.player.pause();
+    r.clock.advance(120_000);
+    expect(r.player.state.phase).toBe("paused");
+    expect(r.events.map((e) => e.type)).toEqual(["firstframe"]);
+  });
+
+  it("`retries: Infinity` (kiosque) : relance sans fin, attente plafonnée à 30 s", async () => {
+    const r = await rig({ retries: Number.POSITIVE_INFINITY });
+    for (let n = 1; n <= 35; n++)
+      r.clock.advance(10_000 + Math.min(30_000, 1000 * n));
+    expect(r.player.state.error).toBeNull();
+    const last = r.events.at(-1);
+    expect(last).toMatchObject({
+      type: "retry",
+      event: { attempt: 35, delayMs: 30_000 },
+    });
+  });
+
+  it("une attente ne s'affiche qu'au-delà de 300 ms", async () => {
+    const r = await rig();
+    firstImage(r);
+    r.video.fire("waiting");
+    r.clock.advance(250);
+    expect(r.player.state.phase).toBe("playing");
+    r.clock.advance(100);
+    expect(r.player.state.phase).toBe("waiting");
+    expect(r.states.at(-1)?.phase).toBe("waiting");
+    r.video.fire("playing");
+    expect(r.player.state.phase).toBe("playing");
+  });
+
+  it("`reload` efface l'erreur et le compteur", async () => {
+    const r = await rig({ retries: 0 });
+    r.clock.advance(10_000);
+    expect(r.player.state.phase).toBe("error");
+    r.player.reload();
+    expect(r.player.state.phase).toBe("loading");
+    expect(r.player.state.attempt).toBe(0);
+    expect(FakeHls.instances).toHaveLength(2);
+  });
+});
+
+// ── Erreurs de hls.js ──
+
+describe("player — erreurs de hls.js", () => {
+  it("décodage : une reprise sur place, puis relance `decode`", async () => {
+    const r = await rig();
+    const h = lastHls();
+    h.fatal(FakeHls.ErrorTypes.MEDIA_ERROR);
+    expect(h.recovered).toBe(1);
+    expect(r.events).toEqual([]);
+    h.fatal(FakeHls.ErrorTypes.MEDIA_ERROR, "bufferAppendError");
+    expect(r.events.at(-1)).toMatchObject({
+      type: "retry",
+      event: { cause: { reason: "decode", detail: "bufferAppendError" } },
+    });
+    expect(h.destroyed).toBe(true);
+  });
+
+  it("réseau : relance `network` ; en direct, reprise au bord", async () => {
+    const r = await rig({ source: { url: "/live.m3u8", live: true } });
+    r.video.currentTime = 100;
+    lastHls().fatal(FakeHls.ErrorTypes.NETWORK_ERROR, "manifestLoadError");
+    expect(r.events.at(-1)).toMatchObject({
+      type: "retry",
+      event: { cause: { reason: "network" } },
+    });
+    r.clock.advance(1000);
+    expect(lastHls().config["startPosition"]).toBe(-1);
+  });
+
+  it("une erreur non fatale est laissée à hls.js", async () => {
+    const r = await rig();
+    lastHls().emit(FakeHls.Events.ERROR, {
+      fatal: false,
+      type: "networkError",
+      details: "fragLoadError",
+    });
+    expect(r.events).toEqual([]);
+  });
+
+  it("arrivée refusée sur une VOD réparée : reprise au segment suivant", async () => {
+    const r = await rig({
+      source: { url: "/vod.m3u8", live: false, entry: true },
+    });
+    const h = lastHls();
+    h.segments(10);
+    r.video.currentTime = 13;
+    h.fatal(FakeHls.ErrorTypes.MEDIA_ERROR);
+    h.fatal(FakeHls.ErrorTypes.MEDIA_ERROR);
+    r.clock.advance(1000);
+    expect(lastHls().config["startPosition"]).toBe(18);
+  });
+});
+
+// ── Déplacements ──
+
+describe("player — déplacements", () => {
+  it("VOD réparée : lecteur neuf à l'instant visé, segment d'arrivée demandé avec `at`", async () => {
+    const r = await rig({
+      source: { url: "/vod.m3u8", live: false, entry: true },
+    });
+    lastHls().segments(10);
+    firstImage(r);
+    r.player.seek(20);
+    const h = lastHls();
+    expect(FakeHls.instances).toHaveLength(2);
+    expect(h.config["startPosition"]).toBe(20);
+    expect(r.player.state.currentTime).toBe(20);
+    expect(r.player.state.phase).toBe("loading");
+    // Le segment 3 (18–24 s) est l'arrivée, à 2 s de son début.
+    h.loader().load({ url: "/seg/3.ts", frag: { sn: 3 } }, {}, {});
+    h.emit(FakeHls.Events.FRAG_LOADED, { frag: { sn: 3 } });
+    // Le suivant est une suite : URL intacte.
+    h.loader().load({ url: "/seg/4.ts", frag: { sn: 4 } }, {}, {});
+    // Un segment qui ne suit pas : une autre arrivée, sans instant.
+    h.loader().load({ url: "/seg/7.ts", frag: { sn: 7 } }, {}, {});
+    // Le segment d'initialisation n'est jamais touché.
+    h.loader().load({ url: "/init.mp4", frag: { sn: "initSegment" } }, {}, {});
+    expect(FakeLoader.urls).toEqual([
+      "/seg/3.ts?entry=1&at=2000",
+      "/seg/4.ts",
+      "/seg/7.ts?entry=1",
+      "/init.mp4",
+    ]);
+  });
+
+  it("la position affichée reste sur la cible tant que la lecture n'y est pas", async () => {
+    const r = await rig({
+      source: { url: "/vod.m3u8", live: false, entry: true },
+    });
+    r.player.seek(300);
+    r.video.currentTime = 0;
+    r.video.fire("timeupdate");
+    expect(r.player.state.currentTime).toBe(300);
+    r.video.currentTime = 299;
+    r.video.fire("timeupdate");
+    expect(r.player.state.currentTime).toBe(299);
+  });
+
+  it("le chargeur relaie les rappels avec le contexte du segment", async () => {
+    const seen: string[] = [];
+    class RelayLoader {
+      stats = {};
+      context = null;
+      load(
+        _c: unknown,
+        _f: unknown,
+        cb: Record<string, (...a: unknown[]) => void>,
+      ): void {
+        for (const name of [
+          "onSuccess",
+          "onError",
+          "onTimeout",
+          "onAbort",
+          "onProgress",
+        ]) {
+          cb[name]?.("a", "b", "c", "d");
+        }
+      }
+      abort(): void {
+        seen.push("abort");
+      }
+      destroy(): void {
+        seen.push("destroy");
+      }
+    }
+    FakeHls.DefaultConfig = {
+      loader: RelayLoader as unknown as typeof FakeLoader,
+    };
+    try {
+      await rig({ source: { url: "/vod.m3u8", live: false, entry: true } });
+      const l = lastHls().loader() as IFakeLoader & {
+        abort(): void;
+        destroy(): void;
+      };
+      const context = { url: "/seg/0.ts", frag: { sn: 0 } };
+      const relay =
+        (name: string) =>
+        (...args: unknown[]) =>
+          seen.push(`${name}:${args.includes(context)}`);
+      l.load(
+        context,
+        {},
+        {
+          onSuccess: relay("onSuccess"),
+          onError: relay("onError"),
+          onTimeout: relay("onTimeout"),
+          onAbort: relay("onAbort"),
+          onProgress: relay("onProgress"),
+        },
+      );
+      l.abort();
+      l.destroy();
+    } finally {
+      FakeHls.DefaultConfig = { loader: FakeLoader };
+    }
+    expect(seen).toEqual([
+      "onSuccess:true",
+      "onError:true",
+      "onTimeout:true",
+      "onAbort:true",
+      "onProgress:true",
+      "abort",
+      "destroy",
+    ]);
+  });
+
+  it("un segment d'arrivée commencé plus loin : on saute le trou", async () => {
+    const r = await rig({
+      source: { url: "/vod.m3u8", live: false, entry: true },
+    });
+    r.video.currentTime = 20;
+    r.video.buffered = ranges([[21.5, 30]]);
+    lastHls().emit(FakeHls.Events.FRAG_BUFFERED, {});
+    expect(r.video.currentTime).toBeCloseTo(21.55);
+    // Déjà dans un tampon, ou trou trop grand : on ne touche à rien.
+    r.video.buffered = ranges([[21.5, 30]]);
+    lastHls().emit(FakeHls.Events.FRAG_BUFFERED, {});
+    expect(r.video.currentTime).toBeCloseTo(21.55);
+    r.video.currentTime = 0;
+    r.video.buffered = ranges([[40, 50]]);
+    lastHls().emit(FakeHls.Events.FRAG_BUFFERED, {});
+    expect(r.video.currentTime).toBe(0);
+  });
+
+  it("source sans segment réparé : `currentTime`, pas de lecteur neuf", async () => {
+    const r = await rig();
+    r.player.seek(-3);
+    expect(r.video.currentTime).toBe(0);
+    r.player.seek(50);
+    expect(r.video.currentTime).toBe(50);
+    expect(FakeHls.instances).toHaveLength(1);
+  });
+
+  it("retour au direct : au point de synchronisation de hls.js", async () => {
+    const r = await rig({ source: { url: "/live.m3u8", live: true } });
+    lastHls().liveSyncPosition = 987;
+    lastHls().latency = 4.5;
+    r.player.seekToLive();
+    expect(r.video.currentTime).toBe(987);
+    expect(r.player.state.latency).toBe(4.5);
+    expect(r.player.state.live).toBe(true);
+  });
+});
+
+// ── Pistes son ──
+
+describe("player — pistes son et qualités", () => {
+  const TRACKS = {
+    audioTracks: [
+      { lang: "fr", name: "Français" },
+      { lang: "qaa", name: "VO" },
+      { name: "Sans langue" },
+    ],
+  };
+
+  it("publie les pistes, la piste jouée et les qualités", async () => {
+    const r = await rig();
+    const h = lastHls();
+    h.emit(FakeHls.Events.MANIFEST_PARSED, {
+      levels: [{ height: 1080, bitrate: 8e6, other: 1 }],
+    });
+    h.emit(FakeHls.Events.AUDIO_TRACKS_UPDATED, TRACKS);
+    h.emit(FakeHls.Events.AUDIO_TRACK_SWITCHED, { id: 1 });
+    expect(r.player.state.levels).toEqual([{ height: 1080, bitrate: 8e6 }]);
+    expect(r.player.state.audioTracks).toEqual([
+      { id: "0", lang: "fr", label: "Français" },
+      { id: "1", lang: "qaa", label: "VO" },
+      { id: "2", lang: "", label: "Sans langue" },
+    ]);
+    expect(r.player.state.audioTrack).toBe("1");
+    // Pistes relues (nouveau chargement) : le choix reste s'il existe encore.
+    h.emit(FakeHls.Events.AUDIO_TRACKS_UPDATED, TRACKS);
+    expect(r.player.state.audioTrack).toBe("1");
+  });
+
+  it("changer de langue relance le moteur sur cette langue, à la position", async () => {
+    const r = await rig();
+    const h = lastHls();
+    h.emit(FakeHls.Events.AUDIO_TRACKS_UPDATED, TRACKS);
+    h.emit(FakeHls.Events.AUDIO_TRACK_SWITCHED, { id: 0 });
+    r.video.currentTime = 33;
+    r.player.setAudioTrack("qaa");
+    expect(h.destroyed).toBe(true);
+    expect(lastHls().config).toMatchObject({
+      startPosition: 33,
+      audioPreference: { lang: "qaa" },
+    });
+    // Même piste, ou piste inconnue : rien.
+    r.player.setAudioTrack("0");
+    r.player.setAudioTrack("de");
+    expect(FakeHls.instances).toHaveLength(2);
+  });
+});
+
+// ── Cycle de vie ──
+
+describe("player — branchements et destruction", () => {
+  it("branche l'application sur la vidéo avec le moteur choisi, débranche à la fin", async () => {
+    const stops: string[] = [];
+    const seen: string[] = [];
+    const r = await rig({
+      attach: [
+        (_v, engine) => {
+          seen.push(engine);
+          return { stop: () => stops.push("gpu") };
+        },
+        () => null,
+      ],
+    });
+    expect(seen).toEqual(["hlsjs"]);
+    const h = lastHls();
+    r.player.destroy();
+    r.player.destroy();
+    expect(stops).toEqual(["gpu"]);
+    expect(h.destroyed).toBe(true);
+    // Plus rien ne court ni ne parle.
+    const before = r.states.length;
+    r.video.fire("timeupdate");
+    r.clock.advance(60_000);
+    expect(r.states.length).toBe(before);
+    expect(r.events).toEqual([]);
+  });
+
+  it("détruit avant le choix du moteur : le moteur choisi est aussitôt rendu", async () => {
+    const video = new FakeVideo();
+    const player = createPlayer(asVideo(video), {
+      source: { url: "/m.m3u8", live: false },
+      loadHls: () => Promise.resolve(FakeHls as unknown as HlsClass),
+      clock: new FakeClock(),
+    });
+    player.destroy();
+    await flush();
+    expect(FakeHls.instances).toEqual([]);
+  });
+
+  it("`on` et `subscribe` se désabonnent", async () => {
+    const r = await rig();
+    const got: number[] = [];
+    const off = r.player.on("firstframe", (e) => got.push(e.ms));
+    const unsub = r.player.subscribe(() => got.push(-1));
+    off();
+    unsub();
+    got.length = 0;
+    firstImage(r);
+    expect(got).toEqual([]);
+  });
+
+  it("`play` et `pause` pilotent la vidéo", async () => {
+    const r = await rig({ autoplay: false });
+    await r.player.play();
+    expect(r.video.paused).toBe(false);
+    r.player.pause();
+    expect(r.video.paused).toBe(true);
+  });
+});
+
+// ── L'adaptateur natif ──
+
+describe("player — adaptateur natif", () => {
+  const host = () => {
+    const faults: PlayerError[] = [];
+    const tracks: unknown[] = [];
+    const h: IEngineHost = {
+      tracks: (list) => tracks.push(list),
+      levels: () => undefined,
+      fatal: (e) => faults.push(e),
+    };
+    return { h, faults, tracks };
+  };
+
+  it("charge, se place à l'instant de départ, rapporte les erreurs codées", () => {
+    const v = new FakeVideo();
+    const { h, faults, tracks } = host();
+    const e = createNativeEngine(asVideo(v), h);
+    e.load({ url: "/vod.m3u8", startAt: 90, entry: false, audioLang: null });
+    expect(v.src).toBe("/vod.m3u8");
+    expect(tracks).toEqual([[]]);
+    v.fire("loadedmetadata");
+    expect(v.currentTime).toBe(90);
+    v.error = { code: 3 };
+    v.fire("error");
+    v.error = { code: 2 };
+    v.fire("error");
+    expect(faults.map((f) => [f.reason, f.detail])).toEqual([
+      ["decode", "media:3"],
+      ["network", "media:2"],
+    ]);
+    expect(e.nextSegment(10)).toBeNull();
+  });
+
+  it("bord du direct à 3 s du bout, retard mesuré ; rien sans plage", () => {
+    const v = new FakeVideo();
+    const e = createNativeEngine(asVideo(v), host().h);
+    expect(e.liveEdge()).toBeNull();
+    expect(e.latency()).toBeNull();
+    v.seekable = ranges([[100, 160]]);
+    v.currentTime = 150;
+    expect(e.liveEdge()).toBe(157);
+    expect(e.latency()).toBe(10);
+  });
+
+  it("déchargé ou détruit : plus de source, plus d'erreur rapportée", () => {
+    const v = new FakeVideo();
+    const { h, faults } = host();
+    const e = createNativeEngine(asVideo(v), h);
+    e.load({ url: "/vod.m3u8", startAt: 30, entry: false, audioLang: null });
+    e.unload();
+    expect(v.src).toBe("");
+    v.fire("loadedmetadata");
+    expect(v.currentTime).toBe(0);
+    v.fire("error");
+    e.load({ url: "/vod.m3u8", startAt: -1, entry: false, audioLang: null });
+    e.destroy();
+    v.fire("error");
+    expect(faults).toEqual([]);
+    expect(v.loads).toBe(2);
+  });
+});
+
+// ── Essai de capacité PAFF ──
+
+describe("player — essai PAFF", () => {
+  it("sans MSE (Node, vieux navigateur) : `none`, et l'essai est retenu", async () => {
+    forgetPaffProbes();
+    const sample = {
+      init: "/p/init.mp4",
+      segment: "/p/0.m4s",
+      mime: 'video/mp4; codecs="avc1.640028"',
+    };
+    const first = probePaff(sample);
+    expect(await first).toBe("none");
+    expect(probePaff(sample)).toBe(first);
+    forgetPaffProbes();
+    expect(probePaff(sample)).not.toBe(first);
+  });
+
+  it("type refusé par MSE : `none` sans rien télécharger", async () => {
+    forgetPaffProbes();
+    const fetch = vi.fn();
+    vi.stubGlobal("fetch", fetch);
+    vi.stubGlobal("document", {});
+    vi.stubGlobal("MediaSource", { isTypeSupported: () => false });
+    expect(
+      await probePaff({ init: "/i", segment: "/s", mime: "video/x" }),
+    ).toBe("none");
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("séquence injoignable : `none` (le serveur ré-encode)", async () => {
+    forgetPaffProbes();
+    vi.stubGlobal("fetch", () => Promise.resolve({ ok: false, status: 404 }));
+    vi.stubGlobal("document", {});
+    vi.stubGlobal("MediaSource", { isTypeSupported: () => true });
+    expect(
+      await probePaff({ init: "/i", segment: "/s", mime: "video/mp4" }),
+    ).toBe("none");
+  });
+});

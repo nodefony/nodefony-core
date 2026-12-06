@@ -1,0 +1,46 @@
+/**
+ * `IStreamEngine` — la lecture du flux derrière une interface à nous (ADR
+ * `0035-media-lecteur-generique.md`, D1) : hls.js et le HLS natif aujourd'hui, Shaka ou
+ * un décodeur de secours demain, sans toucher à `createPlayer`.
+ */
+import type {
+  IPlayerAudioTrack,
+  IPlayerLevel,
+  PlayerEngineKind,
+  PlayerError,
+} from "./types";
+
+/** Un chargement : chaque relance et chaque déplacement réparé en font un neuf. */
+export interface IEngineLoad {
+  /** Manifeste, capacité PAFF déjà posée (`manifestUrl`). */
+  readonly url: string;
+  /** Instant de départ en secondes ; `-1` : celui du moteur (bord du direct, début de VOD). */
+  readonly startAt: number;
+  /** Demander au serveur le segment d'arrivée réparé (`entryUrl`). */
+  readonly entry: boolean;
+  /** Langue son préférée, prise dès le départ (pas de bascule à chaud, D9 de l'ADR média). */
+  readonly audioLang: string | null;
+}
+
+/** Ce que le moteur rapporte au lecteur. */
+export interface IEngineHost {
+  tracks(list: readonly IPlayerAudioTrack[], selected: string | null): void;
+  levels(list: readonly IPlayerLevel[]): void;
+  /** Un échec que le moteur ne rattrape plus lui-même : le lecteur décide (relance ou abandon). */
+  fatal(error: PlayerError): void;
+}
+
+export interface IStreamEngine {
+  readonly kind: PlayerEngineKind;
+  /** Arrête le chargement en cours, puis charge `request` d'un tampon vide. */
+  load(request: IEngineLoad): void;
+  /** Arrête le chargement ; `load` peut repartir. */
+  unload(): void;
+  /** Le bord du direct (point de synchronisation) ; `null` s'il n'est pas connu. */
+  liveEdge(): number | null;
+  /** Retard sur le bord du direct, en secondes ; `null` s'il n'est pas connu. */
+  latency(): number | null;
+  /** Début du premier segment après `t` : où reprendre après une arrivée refusée. */
+  nextSegment(t: number): number | null;
+  destroy(): void;
+}

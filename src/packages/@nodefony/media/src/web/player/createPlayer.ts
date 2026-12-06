@@ -1,0 +1,557 @@
+/**
+ * `createPlayer` — le moteur de lecture (ADR `0035-media-lecteur-generique.md`, D0, D1,
+ * D4) : il porte toute l'intelligence de lecture, sans framework.
+ *
+ * - **Choix du moteur** : le HLS natif sur Safari et l'iPhone, hls.js partout
+ *   ailleurs (chargé à la demande), le natif en dernier recours.
+ * - **Capacité PAFF** déclarée au serveur sur l'URL du manifeste (`paff=`,
+ *   contrat § d), mesurée par `probePaff`, jamais déduite du navigateur.
+ * - **Déplacements** : sur une source à segment réparé (`entry`), un lecteur
+ *   neuf qui part de l'instant visé ; ailleurs, `currentTime`.
+ * - **Pistes son** : changées en relançant le moteur sur la langue voulue,
+ *   jamais à chaud (son « robot » constaté dans Chrome, D9 de l'ADR média).
+ * - **Reprises bornées** : `retries` relances (5 par défaut, `Infinity` pour
+ *   un kiosque sans personne devant), attente de 1 s × n plafonnée à 30 s,
+ *   puis une erreur codée.
+ * - **Chien de garde** (D4) : aucune image en `firstFrameMs` (10 s), ou la
+ *   lecture demandée qui n'avance plus pendant `stallMs` (15 s) — ni le temps
+ *   ni les images —, ou le temps qui avance sans image (flux muet) : relance.
+ *
+ * La console son (`createPlayerAudio`) et le désentrelaceur (`deinterlace`)
+ * ne sont pas importés ici (budget, garde 3) : l'application les branche par
+ * `attach`.
+ */
+import { manifestUrl } from "./contract";
+import { createHlsEngine, loadHls } from "./engines/hlsjs";
+import type { HlsClass, HlsSettings } from "./engines/hlsjs";
+import { createNativeEngine } from "./engines/native";
+import type { IEngineHost, IStreamEngine } from "./StreamEngine";
+import type {
+  IPlayerAudioTrack,
+  IPlayerEvents,
+  IPlayerLevel,
+  IPlayerSource,
+  IPlayerState,
+  PaffCapability,
+  PlayerEngineKind,
+  PlayerPhase,
+} from "./types";
+import { PlayerError } from "./types";
+
+/**
+ * Une horloge, remplaçable par les tests.
+ * @internal
+ */
+export interface IPlayerClock {
+  now(): number;
+  /** Programme `run` dans `ms` ; rend de quoi l'annuler. */
+  schedule(run: () => void, ms: number): () => void;
+}
+
+/** Ce que l'application branche sur la `<video>` (désentrelaceur, console son). */
+export type PlayerAttach = (
+  video: HTMLVideoElement,
+  engine: PlayerEngineKind,
+) => { stop(): void } | null;
+
+export interface IPlayerOptions {
+  readonly source: IPlayerSource;
+  /** Capacité PAFF déclarée au serveur ; absente : le serveur choisit seul. */
+  readonly paff?: PaffCapability;
+  /** Forcer un moteur ; `auto` par défaut. */
+  readonly engine?: "auto" | PlayerEngineKind;
+  /** Langue son préférée (`fr`, `qaa`…), prise dès le départ. */
+  readonly audioLang?: string;
+  /** Lancer la lecture dès le chargement ; `true` par défaut. */
+  readonly autoplay?: boolean;
+  /** Relances avant l'erreur définitive ; 5 par défaut, `Infinity` pour un kiosque. */
+  readonly retries?: number;
+  /** Délai de la première image, en ms ; 10 000 par défaut. */
+  readonly firstFrameMs?: number;
+  /** Lecture demandée qui n'avance plus, en ms ; 15 000 par défaut. */
+  readonly stallMs?: number;
+  /** Charger hls.js autrement (autre version, autre découpage) ; `import("hls.js")` par défaut. */
+  readonly loadHls?: () => Promise<HlsClass>;
+  /** Réglages hls.js de l'application (latence du direct, tampons, politiques de chargement). */
+  readonly hlsConfig?: HlsSettings;
+  /** Branchements sur la `<video>`, arrêtés par `destroy`. */
+  readonly attach?: readonly PlayerAttach[];
+  /** @internal */
+  readonly clock?: IPlayerClock;
+}
+
+export interface IPlayer {
+  readonly video: HTMLVideoElement;
+  readonly state: IPlayerState;
+  play(): Promise<void>;
+  pause(): void;
+  /** Se déplacer à `t` secondes. */
+  seek(t: number): void;
+  /** Revenir au bord du direct. */
+  seekToLive(): void;
+  /** Choisir une piste son, par `id` ou par langue : relance le moteur. */
+  setAudioTrack(idOrLang: string): void;
+  /** Relancer, compteur de relances à zéro (« Réessayer »). */
+  reload(): void;
+  /** Observe l'état ; appelé tout de suite avec l'état courant. */
+  subscribe(listener: (state: IPlayerState) => void): () => void;
+  on<K extends keyof IPlayerEvents>(
+    type: K,
+    listener: (event: IPlayerEvents[K]) => void,
+  ): () => void;
+  destroy(): void;
+}
+
+const RETRIES = 5;
+const FIRST_FRAME_MS = 10_000;
+const STALL_MS = 15_000;
+const MAX_RETRY_DELAY_MS = 30_000;
+/** En deçà, une attente ne s'affiche pas (Safari repasse par `waiting` 25 à 430 ms juste après `playing`). */
+const WAITING_MS = 300;
+const TICK_MS = 1000;
+/** `HTMLMediaElement.HAVE_CURRENT_DATA`, en clair : la constante n'existe pas sans DOM. */
+const HAVE_CURRENT_DATA = 2;
+/** Écart toléré entre la position lue et l'instant visé, pendant un déplacement. */
+const SEEK_SLACK_S = 2;
+const VIDEO_EVENTS = [
+  "timeupdate",
+  "durationchange",
+  "loadeddata",
+  "play",
+  "pause",
+  "playing",
+  "waiting",
+  "ended",
+] as const;
+
+const SYSTEM_CLOCK: IPlayerClock = {
+  now: () => performance.now(),
+  schedule(run, ms) {
+    const handle = setTimeout(run, ms);
+    return () => clearTimeout(handle);
+  },
+};
+
+/** Safari (macOS, iPhone, iPad) : le HLS natif, qui lit le TS sans aide. */
+function appleNative(video: HTMLVideoElement): boolean {
+  return (
+    video.canPlayType("application/vnd.apple.mpegurl") !== "" &&
+    typeof navigator !== "undefined" &&
+    // Node a un `navigator`, sans `vendor`.
+    typeof navigator.vendor === "string" &&
+    navigator.vendor.includes("Apple")
+  );
+}
+
+/** Images décodées depuis le dernier chargement ; `null` si le navigateur ne le dit pas. */
+function decodedFrames(video: HTMLVideoElement): number | null {
+  return typeof video.getVideoPlaybackQuality === "function"
+    ? video.getVideoPlaybackQuality().totalVideoFrames
+    : null;
+}
+
+/** Onglet caché : Chrome y suspend le décodage de l'image, le son continue. */
+function hidden(): boolean {
+  return "document" in globalThis && document.visibilityState === "hidden";
+}
+
+export function createPlayer(
+  video: HTMLVideoElement,
+  options: IPlayerOptions,
+): IPlayer {
+  const { source } = options;
+  const clock = options.clock ?? SYSTEM_CLOCK;
+  const retries = options.retries ?? RETRIES;
+  const firstFrameMs = options.firstFrameMs ?? FIRST_FRAME_MS;
+  const stallMs = options.stallMs ?? STALL_MS;
+
+  let engine: IStreamEngine | null = null;
+  let destroyed = false;
+  let wantPlay = options.autoplay ?? true;
+  let audioLang = options.audioLang ?? null;
+  const attached: { stop(): void }[] = [];
+
+  // Le chargement en cours.
+  let loadToken = 0;
+  let loadAt = 0;
+  let firstFrame = false;
+  let frameBudget = firstFrameMs;
+  let lastTick = 0;
+  let lastTime = -1;
+  let lastFrames = -1;
+  let stillMs = 0;
+  let blindMs = 0;
+  let waitingSince: number | null = null;
+  let seekTarget: number | null = null;
+
+  // L'état publié.
+  let tracks: readonly IPlayerAudioTrack[] = [];
+  let selected: string | null = null;
+  let levels: readonly IPlayerLevel[] = [];
+  let attempt = 0;
+  let firstFrameMsSeen: number | null = null;
+  let error: PlayerError | null = null;
+
+  // Minuteurs.
+  let cancelRetry: (() => void) | null = null;
+  let cancelWaiting: (() => void) | null = null;
+  let cancelTick: (() => void) | null = null;
+
+  const subscribers = new Set<(state: IPlayerState) => void>();
+  const listeners: {
+    [K in keyof IPlayerEvents]: Set<(event: IPlayerEvents[K]) => void>;
+  } = { error: new Set(), retry: new Set(), firstframe: new Set() };
+
+  const phase = (): PlayerPhase => {
+    if (error !== null) return "error";
+    if (cancelRetry !== null) return "retrying";
+    if (!firstFrame) return "loading";
+    if (video.ended) return "ended";
+    if (video.paused) return "paused";
+    if (waitingSince !== null && clock.now() - waitingSince >= WAITING_MS)
+      return "waiting";
+    return "playing";
+  };
+  const snapshot = (): IPlayerState => ({
+    phase: phase(),
+    engine: engine?.kind ?? null,
+    live: source.live,
+    currentTime: seekTarget ?? video.currentTime,
+    duration: Number.isNaN(video.duration) ? 0 : video.duration,
+    paused: video.paused,
+    audioTracks: tracks,
+    audioTrack: selected,
+    levels,
+    latency: source.live ? (engine?.latency() ?? null) : null,
+    attempt,
+    firstFrameMs: firstFrameMsSeen,
+    error,
+  });
+  const notify = (): void => {
+    if (destroyed) return;
+    const state = snapshot();
+    for (const fn of subscribers) fn(state);
+  };
+  const emit = <K extends keyof IPlayerEvents>(
+    type: K,
+    event: IPlayerEvents[K],
+  ): void => {
+    for (const fn of listeners[type]) fn(event);
+  };
+
+  const stopRetry = (): void => {
+    cancelRetry?.();
+    cancelRetry = null;
+  };
+  const stopWaiting = (): void => {
+    cancelWaiting?.();
+    cancelWaiting = null;
+    waitingSince = null;
+  };
+
+  const markFirstFrame = (token: number): void => {
+    if (token !== loadToken || firstFrame || destroyed) return;
+    firstFrame = true;
+    firstFrameMsSeen = Math.round(clock.now() - loadAt);
+    attempt = 0;
+    emit("firstframe", { ms: firstFrameMsSeen });
+    notify();
+  };
+  /** Une image décodée depuis le chargement ? La retient ; rend `firstFrame`. */
+  const checkFirstFrame = (): boolean => {
+    if (firstFrame) return true;
+    const frames = decodedFrames(video);
+    if (frames !== null && frames > 0 && video.readyState >= HAVE_CURRENT_DATA)
+      markFirstFrame(loadToken);
+    return firstFrame;
+  };
+
+  const start = (at: number): void => {
+    if (engine === null || destroyed) return;
+    loadToken++;
+    firstFrame = false;
+    frameBudget = firstFrameMs;
+    loadAt = lastTick = clock.now();
+    lastTime = lastFrames = -1;
+    stillMs = blindMs = 0;
+    stopWaiting();
+    engine.load({
+      url: manifestUrl(source.url, options.paff),
+      startAt: at,
+      entry: source.entry === true && engine.kind === "hlsjs",
+      audioLang,
+    });
+    const token = loadToken;
+    if (typeof video.requestVideoFrameCallback === "function")
+      video.requestVideoFrameCallback(() => markFirstFrame(token));
+    if (wantPlay) video.play().catch(() => undefined);
+    notify();
+  };
+
+  /** Où reprendre : le bord du direct, ou la position (le segment suivant si l'arrivée a été refusée). */
+  const resumePoint = (cause: PlayerError): number => {
+    if (source.live || engine === null) return -1;
+    const t = seekTarget ?? video.currentTime;
+    if (cause.reason === "decode" && source.entry === true)
+      return engine.nextSegment(t) ?? t;
+    return t;
+  };
+
+  const fault = (cause: PlayerError): void => {
+    if (destroyed || error !== null || cancelRetry !== null) return;
+    if (cause.reason === "unsupported" || attempt >= retries) {
+      error = cause;
+      engine?.unload();
+      emit("error", cause);
+      notify();
+      return;
+    }
+    attempt++;
+    const delayMs = Math.min(MAX_RETRY_DELAY_MS, 1000 * attempt);
+    const at = resumePoint(cause);
+    if (at > 0) seekTarget = at;
+    engine?.unload();
+    cancelRetry = clock.schedule(() => {
+      cancelRetry = null;
+      start(at);
+    }, delayMs);
+    emit("retry", { attempt, delayMs, cause });
+    notify();
+  };
+
+  /** Le chien de garde (D4), une fois par seconde. */
+  const tick = (): void => {
+    cancelTick = clock.schedule(tick, TICK_MS);
+    const now = clock.now();
+    const dt = now - lastTick;
+    lastTick = now;
+    if (engine === null || error !== null || cancelRetry !== null) return;
+    const playing = !video.paused && !video.ended;
+    const frames = decodedFrames(video);
+    if (!firstFrame) {
+      if (checkFirstFrame() || !playing || hidden()) return;
+      frameBudget -= dt;
+      if (frameBudget <= 0)
+        fault(
+          new PlayerError(
+            "no-picture",
+            `aucune image en ${firstFrameMs} ms`,
+            "first-frame",
+          ),
+        );
+      return;
+    }
+    const moved = video.currentTime !== lastTime;
+    const drew = frames !== null && frames !== lastFrames;
+    lastTime = video.currentTime;
+    lastFrames = frames ?? -1;
+    if (!playing || hidden()) {
+      stillMs = blindMs = 0;
+      return;
+    }
+    stillMs = moved || drew ? 0 : stillMs + dt;
+    if (drew) blindMs = 0;
+    else if (moved && frames !== null) blindMs += dt;
+    if (stillMs >= stallMs)
+      fault(
+        new PlayerError(
+          "stalled",
+          `lecture figée depuis ${stallMs} ms`,
+          "stall",
+        ),
+      );
+    else if (blindMs >= stallMs)
+      fault(
+        new PlayerError("no-picture", "le temps avance sans image", "blind"),
+      );
+  };
+
+  const onVideo = (event: Event): void => {
+    switch (event.type) {
+      case "waiting":
+        if (waitingSince === null) {
+          waitingSince = clock.now();
+          cancelWaiting = clock.schedule(notify, WAITING_MS);
+        }
+        break;
+      case "playing":
+        stopWaiting();
+        if (
+          decodedFrames(video) === null &&
+          typeof video.requestVideoFrameCallback !== "function"
+        )
+          markFirstFrame(loadToken);
+        else checkFirstFrame();
+        break;
+      case "timeupdate":
+        if (
+          seekTarget !== null &&
+          Math.abs(video.currentTime - seekTarget) <= SEEK_SLACK_S
+        )
+          seekTarget = null;
+        checkFirstFrame();
+        break;
+      case "loadeddata":
+        checkFirstFrame();
+        break;
+      case "play":
+        wantPlay = true;
+        break;
+      case "pause":
+        // Une relance vide la vidéo : ce n'est pas l'utilisateur qui met en pause.
+        if (firstFrame && cancelRetry === null) wantPlay = false;
+        break;
+    }
+    notify();
+  };
+
+  const host: IEngineHost = {
+    tracks(list, current) {
+      tracks = list;
+      selected =
+        current ?? (list.some((t) => t.id === selected) ? selected : null);
+      notify();
+    },
+    levels(list) {
+      levels = list;
+      notify();
+    },
+    fatal: fault,
+  };
+
+  /** Relance volontaire : erreur et compteur effacés. */
+  const restart = (at: number): void => {
+    stopRetry();
+    error = null;
+    attempt = 0;
+    seekTarget = at > 0 ? at : null;
+    start(at);
+  };
+
+  const choose = async (): Promise<IStreamEngine | null> => {
+    const forced = options.engine ?? "auto";
+    if (forced === "native" || (forced === "auto" && appleNative(video)))
+      return createNativeEngine(video, host);
+    const HlsCtor = await (options.loadHls ?? loadHls)();
+    if (destroyed) return null;
+    if (HlsCtor.isSupported())
+      return createHlsEngine(video, host, HlsCtor, options.hlsConfig);
+    if (
+      forced === "auto" &&
+      video.canPlayType("application/vnd.apple.mpegurl") !== ""
+    )
+      return createNativeEngine(video, host);
+    return null;
+  };
+
+  /** Le moteur choisi entre en service (ou est rendu, si le lecteur est déjà détruit). */
+  const adopt = (chosen: IStreamEngine | null): void => {
+    if (destroyed) {
+      chosen?.destroy();
+      return;
+    }
+    if (chosen === null) {
+      fault(
+        new PlayerError(
+          "unsupported",
+          "ce navigateur ne lit ni HLS ni MSE",
+          "no-engine",
+        ),
+      );
+      return;
+    }
+    engine = chosen;
+    for (const plug of options.attach ?? []) {
+      const handle = plug(video, chosen.kind);
+      if (handle !== null) attached.push(handle);
+    }
+    start(-1);
+  };
+
+  for (const type of VIDEO_EVENTS) video.addEventListener(type, onVideo);
+  cancelTick = clock.schedule(tick, TICK_MS);
+  void (async () => {
+    let chosen: IStreamEngine | null;
+    try {
+      chosen = await choose();
+    } catch (cause: unknown) {
+      error = new PlayerError(
+        "network",
+        "le moteur de lecture n'a pas pu être chargé",
+        "engine-load",
+        { cause },
+      );
+      emit("error", error);
+      notify();
+      return;
+    }
+    adopt(chosen);
+  })();
+
+  return {
+    video,
+    get state() {
+      return snapshot();
+    },
+    play() {
+      wantPlay = true;
+      return video.play();
+    },
+    pause() {
+      wantPlay = false;
+      video.pause();
+    },
+    seek(t) {
+      if (engine === null || destroyed) return;
+      const target = Math.max(0, t);
+      if (!source.live && source.entry === true && engine.kind === "hlsjs") {
+        restart(target);
+        return;
+      }
+      video.currentTime = target;
+    },
+    seekToLive() {
+      const edge = engine?.liveEdge() ?? null;
+      if (edge !== null) video.currentTime = edge;
+    },
+    setAudioTrack(idOrLang) {
+      const track =
+        tracks.find((t) => t.id === idOrLang) ??
+        tracks.find((t) => t.lang === idOrLang);
+      if (
+        track === undefined ||
+        track.id === selected ||
+        engine?.kind !== "hlsjs"
+      )
+        return;
+      audioLang = track.lang;
+      restart(source.live ? -1 : video.currentTime);
+    },
+    reload() {
+      restart(source.live ? -1 : (seekTarget ?? video.currentTime));
+    },
+    subscribe(listener) {
+      subscribers.add(listener);
+      listener(snapshot());
+      return () => subscribers.delete(listener);
+    },
+    on(type, listener) {
+      listeners[type].add(listener);
+      return () => listeners[type].delete(listener);
+    },
+    destroy() {
+      if (destroyed) return;
+      destroyed = true;
+      stopRetry();
+      stopWaiting();
+      cancelTick?.();
+      cancelTick = null;
+      for (const type of VIDEO_EVENTS) video.removeEventListener(type, onVideo);
+      for (const handle of attached.splice(0)) handle.stop();
+      engine?.destroy();
+      engine = null;
+      subscribers.clear();
+      for (const set of Object.values(listeners)) set.clear();
+    },
+  };
+}

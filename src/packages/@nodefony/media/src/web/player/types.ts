@@ -1,0 +1,121 @@
+/**
+ * `media/web/player` — les types du moteur de lecture (ADR
+ * `0035-media-lecteur-generique.md`, D0, D1, D4). Aucune dépendance : ni hls.js, ni la
+ * console son, ni le désentrelaceur.
+ */
+
+/**
+ * Ce que ce navigateur fait d'une vidéo codée en trames séparées (PAFF),
+ * mesuré par un essai réel (`probePaff`), jamais déduit de son nom (ADR, a) :
+ * `native` la décode telle quelle, `merged` une fois les trames réassemblées,
+ * `software` par un décodeur de secours, `none` pas du tout (le serveur
+ * ré-encode).
+ */
+export type PaffCapability = "native" | "merged" | "software" | "none";
+
+/** Le moteur de lecture du flux (`IStreamEngine`) : hls.js ou le HLS natif d'Apple. */
+export type PlayerEngineKind = "hlsjs" | "native";
+
+/** Ce que l'application donne à lire : la lib ne connaît aucun fournisseur (ADR, c). */
+export interface IPlayerSource {
+  /** URL du manifeste HLS. */
+  readonly url: string;
+  /** Direct (`true`) ou VOD. */
+  readonly live: boolean;
+  /**
+   * Le serveur répare le segment d'arrivée (`entry=1&at=<ms>`, ADR § d) : VOD
+   * tirée d'un flux diffusé, dont les images clés sont suivies de MMCO. Un
+   * déplacement repart alors d'un lecteur neuf, tampon vide.
+   */
+  readonly entry?: boolean;
+}
+
+/**
+ * Où en est la lecture. `waiting` n'apparaît qu'après 300 ms d'attente (un
+ * indicateur qui clignote à chaque `waiting` bref gêne plus qu'il n'aide) ;
+ * `retrying` : une relance est programmée.
+ */
+export type PlayerPhase =
+  "loading" | "playing" | "waiting" | "paused" | "ended" | "retrying" | "error";
+
+/** Une piste son proposée par le flux. */
+export interface IPlayerAudioTrack {
+  readonly id: string;
+  /** Code de langue du manifeste (`fr`, `qaa`, `qad`…), `""` s'il n'en donne pas. */
+  readonly lang: string;
+  readonly label: string;
+}
+
+/** Une qualité proposée par le manifeste. */
+export interface IPlayerLevel {
+  readonly height: number;
+  readonly bitrate: number;
+}
+
+/** L'état observable du lecteur (`subscribe`). */
+export interface IPlayerState {
+  readonly phase: PlayerPhase;
+  /** `null` tant que le moteur n'est pas choisi. */
+  readonly engine: PlayerEngineKind | null;
+  readonly live: boolean;
+  /** Position affichable : pendant un déplacement, l'instant visé. */
+  readonly currentTime: number;
+  readonly duration: number;
+  readonly paused: boolean;
+  readonly audioTracks: readonly IPlayerAudioTrack[];
+  readonly audioTrack: string | null;
+  readonly levels: readonly IPlayerLevel[];
+  /** Retard sur le bord du direct, en secondes ; `null` hors direct. */
+  readonly latency: number | null;
+  /** Relances depuis la dernière image : remis à zéro à chaque première image. */
+  readonly attempt: number;
+  /** Temps jusqu'à la première image du dernier chargement, en ms. */
+  readonly firstFrameMs: number | null;
+  readonly error: PlayerError | null;
+}
+
+/**
+ * Codes d'erreur du lecteur — seuls les codes font partie du contrat (D11 de
+ * l'ADR média) :
+ *
+ * - `unsupported` : ni MSE ni HLS natif ; jamais relancé ;
+ * - `network` : manifeste ou segments injoignables, après les réessais du moteur ;
+ * - `decode` : le décodeur refuse le flux, après une reprise sur place ;
+ * - `no-picture` : aucune image dans le délai, ou le temps avance sans image
+ *   (flux muet : le PAFF dans Chrome, hls.js #7706) ;
+ * - `stalled` : la lecture est demandée et rien n'avance plus.
+ */
+export type PlayerErrorCode =
+  "unsupported" | "network" | "decode" | "no-picture" | "stalled";
+
+/** Une erreur du lecteur : `reason` est stable (comme `MediaRouteError.reason`), le message ne l'est pas. */
+export class PlayerError extends Error {
+  readonly reason: PlayerErrorCode;
+  /** Le détail du moteur (`details` de hls.js, `MediaError.code`…), pour le diagnostic. */
+  readonly detail: string;
+  constructor(
+    code: PlayerErrorCode,
+    message: string,
+    detail = "",
+    options?: ErrorOptions,
+  ) {
+    super(message, options);
+    this.name = "PlayerError";
+    this.reason = code;
+    this.detail = detail;
+  }
+}
+
+/** Les événements du lecteur (`on`). */
+export interface IPlayerEvents {
+  /** Erreur définitive : plus de relance. */
+  readonly error: PlayerError;
+  /** Une relance est programmée. */
+  readonly retry: {
+    readonly attempt: number;
+    readonly delayMs: number;
+    readonly cause: PlayerError;
+  };
+  /** Première image d'un chargement (démarrage, relance, déplacement). */
+  readonly firstframe: { readonly ms: number };
+}

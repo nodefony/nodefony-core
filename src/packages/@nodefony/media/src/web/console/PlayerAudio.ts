@@ -21,11 +21,7 @@ import type {
 } from "../../model/types";
 import { createChannelStrip } from "./ChannelStrip";
 import type { IChannelStrip } from "./ChannelStrip";
-import {
-  NEUTRAL_SETTINGS,
-  clampGainDb,
-  normalizerGain,
-} from "./presets";
+import { NEUTRAL_SETTINGS, clampGainDb, normalizerGain } from "./presets";
 import type { IStripSettings } from "./presets";
 import { MediaRouteError, createAudioEngine } from "../engine/AudioEngine";
 import type { IAudioEngine, MediaTransport } from "../engine/AudioEngine";

@@ -25,8 +25,8 @@ const COMPILE = { timeout: 60_000 };
  *     directive `/// <reference lib="dom" />` rechargerait le DOM en silence ;
  *  3. chaque partie n'importe que ce que son entrée a le droit de tirer ;
  *  4. les `.d.ts` ÉMIS se compilent chez un consommateur sans DOM ni Node ;
- *  5. les entrées navigateur (`web`, `web/video`) se CHARGENT sans DOM : elles
- *     n'y touchent qu'à l'appel ;
+ *  5. les entrées navigateur (`web`, `web/video`, `web/player`) se CHARGENT
+ *     sans DOM : elles n'y touchent qu'à l'appel ;
  *  6. toute la lib compile sous les options du paquet de destination, plus
  *     strictes que celles d'une application.
  */
@@ -192,21 +192,24 @@ const ZONES: {
     inside: ["web/testing", "model"],
   },
   {
+    // Le moteur de lecture : ni la console son ni le désentrelaceur (budget,
+    // ADR lecteur-generique) ; hls.js par son seul adaptateur, à la demande.
+    name: "media/web/player",
+    files: () => filesOf(path.join("web", "player")),
+    inside: ["web/player"],
+    packages: { "hls.js": "web/player/engines/hlsjs.ts" },
+  },
+  {
     name: "media/web",
     files: () =>
       filesOf("web").filter(
         (f) =>
           !show(f).startsWith("web/video/") &&
-          !show(f).startsWith("web/testing/"),
+          !show(f).startsWith("web/testing/") &&
+          !show(f).startsWith("web/player/"),
       ),
     // Le code publié ne tire pas les aides de test (`web/testing`).
-    inside: [
-      "web/console",
-      "web/engine",
-      "web/nodefony",
-      "web/ui",
-      "model",
-    ],
+    inside: ["web/console", "web/engine", "web/nodefony", "web/ui", "model"],
     packages: {
       "nodefony/client": "web/nodefony/MediaService.ts",
       "../../../../Service": "web/nodefony/MediaService.ts",
@@ -312,7 +315,9 @@ describe(
 describe("lib média — chaque entrée ne tire que son poids", COMPILE, () => {
   for (const zone of ZONES) {
     it(`${zone.name} n'importe que ${zone.inside.join(", ")}${
-      zone.packages ? " — et le socle client, par MediaService seul" : ""
+      zone.packages
+        ? ` — et ${Object.keys(zone.packages).join(", ")}, chacun par un seul fichier`
+        : ""
     }`, () => {
       expect(zone.files().length).toBeGreaterThan(0);
       expect(trespasses(zone)).toEqual([]);
@@ -430,11 +435,13 @@ describe(
       expect(HOST.filter((name) => name in globalThis)).toEqual([]);
     });
 
-    it("`media/web` et `media/web/video` se chargent, et exportent", async () => {
+    it("`media/web`, `media/web/video` et `media/web/player` se chargent, et exportent", async () => {
       const web = await import("../src/web/index");
       const video = await import("../src/web/video/index");
+      const player = await import("../src/web/player/index");
       expect(typeof web.createAudioEngine).toBe("function");
       expect(typeof video.deinterlace).toBe("function");
+      expect(typeof player.createPlayer).toBe("function");
       // Le chargement n'a rien posé non plus sur l'hôte.
       expect(HOST.filter((name) => name in globalThis)).toEqual([]);
     });
@@ -545,7 +552,7 @@ describe(
  * Garde 7 — `stripInternal`. Le paquet publie ses `.d.ts` sans ce qui porte
  * `@internal` (exports qui ne servent qu'aux tests). Si une signature PUBLIQUE
  * cite un type interne, le `.d.ts` publié référence un nom qui n'y est plus :
- * rien ne casse ici, tout casse chez l'utilisateur. On émet donc les cinq
+ * rien ne casse ici, tout casse chez l'utilisateur. On émet donc les six
  * entrées comme le paquet (DOM chargé : `web/` en a besoin) et on recompile
  * ce qui est émis.
  */
@@ -554,6 +561,7 @@ const ENTRY_FILES = [
   "format/index.ts",
   "web/index.ts",
   "web/video/index.ts",
+  "web/player/index.ts",
   "web/testing/index.ts",
 ].map((f) => path.join(MEDIA, f));
 
