@@ -184,15 +184,75 @@ List-Unsubscribe=One-Click`, en-têtes couverts par la signature DKIM) et sert l
 - Motifs : la loi distingue les deux par la finalité (CNIL, art. L34-5 CPCE ; FTC, CAN-SPAM) ;
   Google et Yahoo exigent la désinscription en un clic pour les envois en nombre, honorée sous
   deux jours (Yahoo). Laissée à chaque application, cette route serait écrite à côté de la norme.
+- Tranché au ticket du code (#989, décisions de l'auteur D1 à D9) :
+  - **D1 — nature.** `purpose: "transactional" | "promotional"`, défaut `transactional` (aucun
+    appel existant ne casse), sur `send`, `notify` et `sendTemplate` — le défaut d'AWS SNS ;
+    CAN-SPAM oppose « transactional or relationship » à « commercial advertisement ».
+  - **D2 — sujet.** Une désinscription porte sur une adresse POUR un sujet (`topic`, défaut
+    `default`) : RFC 8058 §3.1, l'adresse identifie le destinataire ET la liste.
+  - **D3 — un destinataire.** Un promotionnel n'a qu'un `to`, ni `cc` ni `bcc`, sinon refus
+    nommé au dépôt ; un canal qui ne sait pas nommer son destinataire (`recipientOf`) refuse le
+    promotionnel.
+  - **D4 — jeton.** Canal, adresse normalisée (l'adresse seule, en minuscules), sujet et
+    identifiant du message, chiffrés et authentifiés (AES-256-GCM, sous-clé HKDF propre), sans
+    expiration ni écriture en base à l'envoi (`src/packages/@nodefony/notification/nodefony/src/unsubscribe/UnsubscribeLinks.ts#UnsubscribeLinks`).
+    Le chiffrement réversible vit au cœur (`src/nodefony/src/runtime/secretCipher.ts`). Sans clé
+    ou sans adresse publique HTTPS : promotionnel refusé, cause nommée, démarrage jamais bloqué.
+  - **D6 — route.** `POST <path>/{token}` enregistre le refus et répond 200 sans redirection,
+    corps urlencoded ou multipart, sans cookie, hors pare-feu, exemptée de CSRF ; `GET` et
+    `HEAD` sur la même adresse affichent une page de confirmation et n'écrivent JAMAIS (les
+    analyseurs de liens ouvrent tout). Jeton illisible : 404 ; registre absent ou muet : 503 avec
+    `Retry-After`. La règle est une fonction pure
+    (`src/packages/@nodefony/notification/nodefony/src/unsubscribe/unsubscribeEndpoint.ts#handleUnsubscribe`), le contrôleur la traduit en HTTP.
+  - **D7 — version web du courriel** (« voir dans le navigateur ») : hors de ce lot ; elle exige
+    de conserver le rendu envoyé, et jamais pour un message porteur de secret.
+  - **D8 — en-têtes.** `List-Unsubscribe: <https://…>` entre chevrons, un seul champ, une adresse
+    `mailto:` facultative EN SECOND (RFC 2369 §2), et `List-Unsubscribe-Post:
+List-Unsubscribe=One-Click` ; les en-têtes fournis par l'appelant restent filtrés.
+  - **D9 — lien visible.** `sendTemplate` promotionnel offre `unsubscribeUrl` au gabarit ;
+    l'envoi direct l'obtient par `notifications.unsubscribeUrl(adresse, sujet)`. Sans lien dans
+    le corps, le message part avec un avertissement (exigence de Google aux expéditeurs).
+- **Signature.** Le module ne signe pas d'office : RFC 8058 §4 exige que la signature DKIM couvre
+  les deux en-têtes, et un relais peut n'en couvrir qu'un (constaté chez Free : `-Post` absent).
+  L'application qui envoie depuis son domaine pose `mail.dkim` (N12) ; sinon, la doc dit de
+  vérifier le `h=` du relais.
 
 ### N8. Le module garde les désinscriptions en base ; sans base, pas de publicité
 
-**Décision (validée par l'auteur le 2026-11-29) :** les préférences et désinscriptions vivent dans
-une table du module, en base de données. Sans base, un envoi **publicitaire** est refusé, avec une
+**Décision (validée par l'auteur le 2026-11-29) :** les désinscriptions vivent en base de données. Sans base, un envoi **publicitaire** est refusé, avec une
 erreur qui en donne la raison : une désinscription tenue en mémoire s'effacerait au redémarrage, et
 l'on écrirait de nouveau à qui l'a refusé. Les messages de **service** partent toujours, et le
 démarrage n'est jamais bloqué (règle : une sécurité trop stricte avertit, elle ne bloque pas le
 boot).
+
+- Tranché au ticket du code (#989, décisions de l'auteur D5 et D10 à D14) :
+  - **D5 — un registre au cœur**, sur le modèle de la boîte d'envoi (N3, D3) : contrat
+    `src/nodefony/src/delivery/IUnsubscribeStore.ts#IUnsubscribeStore`, mémoire de référence
+    pour les tests, une implémentation unique sur le dépôt d'orm-core
+    (`src/packages/@nodefony/orm-core/nodefony/src/RepositoryUnsubscribeStore.ts#RepositoryUnsubscribeStore`,
+    entité `delivery_unsubscribe`) pour Drizzle (SQLite, PostgreSQL, MariaDB/MySQL) et Mongoose,
+    et un banc de contrat partagé par les cinq moteurs. Le registre suit le rangement résolu de la
+    boîte d'envoi : aucune clé de configuration de plus. Un registre qui ne répond pas fait
+    échouer l'envoi promotionnel : dans le doute, on n'écrit pas.
+  - **D10 — clé `(channel, recipient, topic)`** : refuser la lettre par courriel ne refuse pas les
+    SMS, et une adresse et un numéro ne partagent jamais une clé. La comparaison est exacte, casse
+    et accents compris : la clé primaire est une empreinte SHA-256 du triplet, puisque MySQL et
+    MariaDB confondent l'une et les autres par défaut ; la normalisation appartient au canal.
+  - **D11 — origine** (`source`) : `one-click` (le `POST` de RFC 8058), `page` (bouton de la
+    page), `mailto`, `api` (l'application) — savoir qui a enregistré le refus. Rebonds et
+    plaintes hors de ce lot : ils touchent aussi les messages de service.
+  - **D12 — `messageId` facultatif** : le message dont le lien a été suivi, porté dans le jeton.
+  - **D13 — sujet réservé `*`** : « ne plus rien recevoir » par ce canal, en une ligne ; hors de
+    l'alphabet des sujets, donc sans collision.
+  - **D14 — pas de colonne d'état** : un nouveau consentement SUPPRIME la ligne. Le module garde une
+    liste de suppression, comme SES, Postmark et SendGrid ; la preuve du consentement (RGPD art. 7
+    §1) appartient au registre d'inscription de l'application.
+- L'application lit et modifie ses refus par `notifications.unsubscribes.{add, remove, has}`
+  (`src/packages/@nodefony/notification/nodefony/interfaces/INotificationUnsubscribes.ts#INotificationUnsubscribes`) ;
+  retirer un sujet laisse en place un refus de tout (`*`).
+- Limite connue : le registre est consulté AU DÉPÔT. Un message différé ou repris après un
+  redémarrage n'est pas revérifié à la remise — l'obligation des deux jours tient tant que le
+  délai reste plus court.
 
 ### N9. Le dépôt maintient les canaux à norme ouverte ; un fournisseur propriétaire est un paquet à part
 
@@ -269,6 +329,15 @@ Mise en œuvre (#988), lue au source de `nodemailer` 10.6.1 et non supposée :
 - **Garde sur l'URL** : sa requête passe devant les options (`shared.parseConnectionUrl`) ; les clés
   qui journaliseraient le contenu (S-notif-20), changeraient de transport ou rouvriraient la
   lecture de fichiers et d'URL sont retirées, avec un avertissement.
+- **Signature DKIM** (#989 L5) : `mail.dkim { domain, selector, privateKey }` (clé privée
+  secrète) signe tous les messages du canal. La clé est contrôlée au démarrage
+  (`src/packages/@nodefony/notification/nodefony/src/channels/MailChannel.ts#readDkimSigning`), car `nodemailer` avale un échec de
+  signature et envoie NON signé sans erreur : RSA seul (`nodemailer` ne signe pas en Ed25519),
+  au moins 1024 bits (RFC 8301), avertissement sous 2048 ; configuration incomplète ou clé refusée
+  → erreur au journal, canal inscrit non signé, démarrage jamais refusé. La liste `h=` et
+  l'empreinte sont fixées ici (`src/packages/@nodefony/notification/nodefony/src/channels/MailChannel.ts#DKIM_SIGNED_HEADERS`), pas héritées
+  du défaut de `nodemailer` : `List-Unsubscribe` et `List-Unsubscribe-Post` sont toujours
+  couverts (RFC 8058 §4). Constaté chez un vrai destinataire : `dkim=pass` chez Gmail.
 - **Pas d'identifiants en clair** : sans `requireTLS`, `nodemailer` émet AUTH en clair quand un
   tiers retire STARTTLS (RFC 3207 §6) — constaté sur le fil par le banc d'attaque. Des
   identifiants sur `smtp://` imposent donc `requireTLS` ; y renoncer s'écrit dans l'URL, et
