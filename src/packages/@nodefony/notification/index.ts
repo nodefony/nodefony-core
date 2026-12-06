@@ -8,6 +8,7 @@ import {
   notificationConfigJsonSchema,
 } from "./nodefony/config/defineModuleConfig";
 import NotificationService from "./nodefony/service/NotificationService";
+import NotificationSend from "./nodefony/command/notification-send";
 import { mountUnsubscribeRoute } from "./nodefony/controller/UnsubscribeController";
 import type { INotificationService } from "./nodefony/interfaces/INotificationService";
 
@@ -43,6 +44,7 @@ declare module "@nodefony/framework" {
 class NotificationModule extends Module {
   constructor(kernel: Kernel) {
     super("notification", kernel, import.meta.url, config);
+    this.addCommand(NotificationSend);
   }
 
   /**

@@ -1,4 +1,4 @@
-import type { DeliveryOutcome } from "nodefony";
+import type { DeliveryOutcome, DeliverySettlement } from "nodefony";
 import type { IMailMessage } from "./IMailMessage";
 
 /**
@@ -170,4 +170,33 @@ export interface ISendOptions {
    * message transactionnel, qu'on ne refuse pas.
    */
   readonly topic?: string;
+}
+
+/**
+ * Ce qu'un appelant peut demander à un envoi dont il ATTEND l'issue
+ * ({@link INotificationService.sendAndWait}) : les options d'un dépôt, plus
+ * la durée de l'attente.
+ */
+export interface IWaitOptions extends ISendOptions {
+  /**
+   * Attente maximale de l'issue finale, en millisecondes (nombre fini > 0) ;
+   * défaut 30 000. Échue, l'issue vaut `pending` : le message continue sa
+   * route, l'appelant cesse seulement de l'attendre.
+   */
+  readonly timeoutMs?: number;
+}
+
+/**
+ * Issue d'un envoi attendu : l'issue FINALE de la file (`sent`, `failed`,
+ * `cancelled`, `dropped`), ou `pending` — encore en route quand l'attente a
+ * pris fin (délai échu, notifications arrêtées).
+ */
+export type WaitOutcome = DeliverySettlement | "pending";
+
+/** Ce que rend {@link INotificationService.sendAndWait}. */
+export interface IWaitedMessage {
+  /** Identifiant stable du message, le même que rendrait `send`. */
+  readonly messageId: string;
+  /** Issue constatée au moment où l'attente a pris fin. */
+  readonly outcome: WaitOutcome;
 }

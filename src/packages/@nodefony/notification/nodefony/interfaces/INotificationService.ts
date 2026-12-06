@@ -9,6 +9,8 @@ import type {
   INotificationChannel,
   INotificationChannelRegistry,
   ISendOptions,
+  IWaitedMessage,
+  IWaitOptions,
   NotificationChannelName,
   RoutedMessageIds,
   RoutedNotification,
@@ -65,6 +67,34 @@ export interface INotificationService {
     message: INotificationChannelRegistry[K],
     options?: ISendOptions,
   ): Promise<string>;
+
+  /**
+   * Envoi direct dont on ATTEND l'issue — pour un script, une commande, un
+   * test : le même dépôt que {@link INotificationService.send} (même file,
+   * mêmes gardes, mêmes réessais), puis l'attente de son issue finale.
+   *
+   * L'attente ne change rien au message : échue, il continue sa route (rangé
+   * en base, une instance de l'application le remettra) et l'issue vaut
+   * `pending`. Une application qui sert du trafic n'en a pas besoin — elle
+   * dépose et passe à la suite.
+   *
+   * @example
+   * ```ts
+   * const { messageId, outcome } = await notifications.sendAndWait("mail", {
+   *   to: "ada@example.org",
+   *   subject: "Essai de configuration",
+   *   text: "Le fournisseur répond.",
+   * }, { timeoutMs: 10_000 });
+   * ```
+   * @returns l'identifiant du message et l'issue constatée.
+   * @throws NotificationError avant tout dépôt, comme `send` ;
+   *   `NOTIFICATION_INVALID_TIMEOUT` si `timeoutMs` n'est pas un nombre fini > 0.
+   */
+  sendAndWait<K extends NotificationChannelName>(
+    channel: K,
+    message: INotificationChannelRegistry[K],
+    options?: IWaitOptions,
+  ): Promise<IWaitedMessage>;
 
   /**
    * Notification ROUTÉE : un message par canal, chacun déposé par l'envoi
