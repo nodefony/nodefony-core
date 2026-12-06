@@ -55,8 +55,8 @@ n'est décodé. ⚠ = **réécrit son tampon en place**.
 | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
 | `hls`    | `planSegments`, `vodPlaylist`, `entryKeys`, `masterPlaylist`, `countSegments`, `nextSequence`, `DESCRIBES_VIDEO`, `IKeyframe`, `ISegment`, `IAudioRenditionSpec`, `IVariantSpec`                                                      | ÉCRIRE des manifestes (RFC 8216) et choisir où entrer ; la LECTURE des rendus est dans `nodefony/media`    |
 | `mpegts` | `psiOf`, `videoPidOf`, `pidOf`, `mapElementaryStream`, `elementaryStream`, `stripM2ts`, `prepareEntry` ⚠, `entrySegment` ⚠, `alignAdts` ⚠, `nullPacket` ⚠, `TS_PACKET` (188), `M2TS_PACKET` (192), `NULL_PID`, `IElementaryStreamMap` | MPEG-TS au niveau des paquets (ISO/IEC 13818-1) : tables, flux élémentaire, segment d'entrée               |
-| `h264`   | `splitNals`, `readSps`, `readPps`, `readSliceMarking`, `isCleanEntry`, `planEntry`, `patchedBytes`, `ueBits`, `NalBitReader`, `INal`, `ISps`, `IPps`, `ISliceMarking`, `IMmco`, `IEntryPlan`, `IBitPatch`                             | lire des en-têtes H.264 (ISO/IEC 14496-10) ; juger et réparer un point d'entrée                            |
-| `paff`   | `readPaffTrack`, `mergePaffSegment`, `paffMerge`, `readSliceInfo`, `isFieldPair`, `fieldPresentationTimes`, `IPaffTrack`, `ISliceInfo`                                                                                                | fondre les deux trames d'une image PAFF en UN échantillon fMP4 (ISO/IEC 14496-12), en réécrivant le `trun` |
+| `h264`   | `splitNals`, `readSps`, `readPps`, `readSliceMarking`, `isCleanEntry`, `planEntry`, `patchedBytes`, `NalBitReader`, `INal`, `ISps`, `IPps`, `ISliceMarking`, `IMmco`, `IEntryPlan`, `IBitPatch`                                       | lire des en-têtes H.264 (ISO/IEC 14496-10) ; juger et réparer un point d'entrée                            |
+| `paff`   | `readPaffTrack`, `mergePaffSegment`, `paffMerge`, `IPaffTrack`                                                                                                                                                                        | fondre les deux trames d'une image PAFF en UN échantillon fMP4 (ISO/IEC 14496-12), en réécrivant le `trun` |
 
 Signatures qui se devinent mal :
 
@@ -96,15 +96,14 @@ Signatures qui se devinent mal :
 | `deinterlace`, `IDeinterlaceOptions`, `IDeinterlaceHandle`, `IDeinterlaceStatus`, `TDeinterlaceFailure`, `TDeinterlaceAlgorithm`, `TFieldOrder`, `TFrameClock`, `TActiveClock` | brancher le désentrelacement d'une `<video>` sur un canvas               |
 | `createRenderer`, `IDeinterlaceRenderer`, `TFrameSource`                                                                                                                       | le rendu seul, sans horloge : pousser des images, dessiner des sorties   |
 | `bwdifReference`, `BWDIF`, `keptParity`, `lumaCoefficients`                                                                                                                    | l'étalon `bwdif` en entiers (identique à ffmpeg), pour vérifier un rendu |
-| `fieldDue`, `isDiscontinuity`, `levelFor`, `degrade`, `chooseClock`, `isHalfFrame`, `freshParity`, `IDeinterlaceLevel`                                                         | les décisions de cadence, pures — utiles à qui écrit sa propre boucle    |
 
-- `deinterlace(video, canvas, onFailure?, options?)` → `IDeinterlaceHandle | null` (`null` : pas
-  de WebGL). `onFailure(why)` est appelé **une fois** : `"black"` (5 s sans image allumée) ou
+- `deinterlace(video, canvas, options?)` → `IDeinterlaceHandle | null` (`null` : pas de WebGL).
+  `options.onFailure(why)` est appelé **une fois** : `"black"` (5 s sans image allumée) ou
   `"frozen"` (2 s de lecture sans image neuve) — masquer le canvas, appeler `stop()`.
 - `IDeinterlaceOptions` (tout facultatif) : `fieldOrder` (`"tff"` · `"bff"`, défaut `tff`),
   `algorithm` (`"bwdif"` · `"bob"` · `"blend"`), `lookahead` (défaut `true` : exact, une image de
   retard), `chroma` (défaut `true`), `adaptive` (défaut `true` : descend d'un cran si l'écran ne
-  suit pas, ne remonte jamais), `clock` et `webgl1` (essais).
+  suit pas, ne remonte jamais), `clock` et `webgl1` (essais), `onFailure` (ci-dessus).
 - `IDeinterlaceHandle` = `{ stop(), status(), setFieldOrder(order) }`. Un mouvement qui tremble
   d'avant en arrière = mauvais ordre des trames : `setFieldOrder`.
 - `status()` : `algorithm` et `rate` réellement appliqués, `clock` (`rvfc` · `pixels` · `ticks`),
@@ -112,6 +111,9 @@ Signatures qui se devinent mal :
   perdus), `half` (flux PAFF reçu trame par trame), `error`.
 - Le canvas est redimensionné à la taille de l'image livrée au GPU ; la `<video>` doit être
   lisible par WebGL (même origine, ou CORS).
+
+Les fonctions marquées `@internal` dans les sources (décisions de cadence du désentrelaceur,
+appariement des trames PAFF, `ueBits`) servent aux tests de la lib et ne sont pas publiées.
 
 ## `nodefony/media/testing` — signaux de référence (isomorphe)
 
@@ -149,7 +151,8 @@ Un fondu sans clic se prouve par `maxStep` du rendu : pas plus grand que la pent
   différent ; défaut `new AudioContext({ latencyHint: "playback" })`), `resumeTimeoutMs` (borne de
   `resume()`, défaut 1500 ms).
 - `SessionState` = `suspended` · `running` · `interrupted` · `closed`. Après un `unlock()` sans
-  geste, l'état n'est pas `running` : ne tester que cela.
+  geste (rejet ou délai) : `suspended`. `interrupted` est RELAYÉ du navigateur, jamais déduit.
+  `deriveSessionState(native)` fait cette correspondance.
 - `engine.release()` débranche l'élément ET **suspend** le contexte (l'élément va disparaître) ;
   `engine.detach()` rend l'élément au son direct, contexte en marche. `composeMedia` ferme le
   contexte quand le kernel se termine (`onTerminate`).

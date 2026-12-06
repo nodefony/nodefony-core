@@ -523,3 +523,80 @@ describe("lib média — compile sous les options du paquet de destination", () 
     ]);
   });
 });
+
+/**
+ * Garde 7 — `stripInternal`. Le paquet publie ses `.d.ts` sans ce qui porte
+ * `@internal` (exports qui ne servent qu'aux tests). Si une signature PUBLIQUE
+ * cite un type interne, le `.d.ts` publié référence un nom qui n'y est plus :
+ * rien ne casse ici, tout casse chez l'utilisateur. On émet donc les cinq
+ * entrées comme le paquet (DOM chargé : `web/` en a besoin) et on recompile
+ * ce qui est émis.
+ */
+const ENTRY_FILES = [
+  "index.ts",
+  "format/index.ts",
+  "web/index.ts",
+  "web/video/index.ts",
+  "web/testing/index.ts",
+].map((f) => path.join(MEDIA, f));
+
+const PUBLISHED: ts.CompilerOptions = {
+  ...OPTIONS,
+  lib: ["lib.es2024.d.ts", "lib.dom.d.ts", "lib.dom.iterable.d.ts"],
+  noEmit: false,
+  declaration: true,
+  emitDeclarationOnly: true,
+  stripInternal: true,
+  rootDir: MEDIA,
+  outDir: path.join(MEDIA, "__published__"),
+};
+
+/** Les `.d.ts` publiés pour ces sources (fichiers virtuels compris). */
+function published(
+  virtual: ReadonlyMap<string, string> = new Map(),
+): Map<string, string> {
+  const out = new Map<string, string>();
+  neutralProgram(ENTRY_FILES, virtual, PUBLISHED).emit(
+    undefined,
+    (name, text) => out.set(name, text),
+  );
+  return out;
+}
+
+/** Ce que reproche un consommateur (DOM, sans `skipLibCheck`) aux `.d.ts` publiés. */
+function publishedErrors(dts: ReadonlyMap<string, string>): string[] {
+  const options = { ...PUBLISHED, noEmit: true, skipLibCheck: false };
+  const program = neutralProgram([...dts.keys()], dts, options);
+  const own = new Set([...dts.keys()].map((f) => path.resolve(f)));
+  return lines(ts.getPreEmitDiagnostics(program)).filter((line) =>
+    [...own].some((f) => line.startsWith(show(f))),
+  );
+}
+
+describe("lib média — les .d.ts publiés (stripInternal) restent complets", () => {
+  it("aucune signature publique ne cite un nom retiré par `@internal`", () => {
+    const dts = published();
+    expect(dts.size).toBeGreaterThan(20);
+    // Les exports internes ont bien quitté le `.d.ts` publié.
+    const video = [...dts].find(([f]) =>
+      f.endsWith("web/video/deinterlace.d.ts"),
+    )?.[1];
+    expect(video).toBeDefined();
+    expect(video).not.toContain("fieldDue");
+    expect(video).toContain("deinterlace");
+    expect(publishedErrors(dts)).toEqual([]);
+  });
+
+  it("le contrôle mord : un type interne cité par une signature publique est vu", () => {
+    const probe = path.join(MEDIA, "format", "__probe__.ts");
+    const source =
+      "/** @internal */\nexport interface IHidden { a: number }\n" +
+      "export function shown(): IHidden { return { a: 1 }; }\n";
+    const dts = new Map<string, string>();
+    neutralProgram([probe], new Map([[probe, source]]), PUBLISHED).emit(
+      undefined,
+      (name, text) => dts.set(name, text),
+    );
+    expect(publishedErrors(dts).some((e) => e.includes("IHidden"))).toBe(true);
+  });
+});

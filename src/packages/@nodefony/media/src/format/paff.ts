@@ -35,7 +35,10 @@ export interface IPaffTrack {
   defaultFlags: number;
 }
 
-/** Ce que l'en-tête de la première tranche d'un échantillon dit de lui. */
+/**
+ * Ce que l'en-tête de la première tranche d'un échantillon dit de lui.
+ * @internal Exporté pour les tests ; hors de l'API publiée (`stripInternal`).
+ */
 export interface ISliceInfo {
   frameNum: number;
   /** `field_pic_flag` : l'échantillon ne porte qu'une trame. */
@@ -174,6 +177,7 @@ export function readPaffTrack(init: Uint8Array): IPaffTrack | null {
  * @param sample - l'échantillon : des NAL préfixés de leur longueur
  * @param track - la piste ({@link readPaffTrack})
  * @returns `null` s'il ne contient pas de tranche lisible
+ * @internal Exporté pour les tests ; hors de l'API publiée (`stripInternal`).
  */
 export function readSliceInfo(
   sample: Uint8Array,
@@ -215,6 +219,7 @@ export function readSliceInfo(
  * parités opposées, et — quand il est lisible — un compteur d'ordre voisin
  * (les deux trames d'une image se suivent à l'affichage ; deux images B
  * consécutives partagent leur `frame_num` mais pas leur compteur).
+ * @internal Exporté pour les tests ; hors de l'API publiée (`stripInternal`).
  */
 export function isFieldPair(
   a: ISliceInfo | null,
@@ -251,6 +256,7 @@ const median = (values: readonly number[]): number =>
  * @param infos - l'en-tête de tranche de chacun ({@link readSliceInfo})
  * @param durations - la durée de chacun, dans l'unité de `times`
  * @returns les instants à retenir, un par échantillon
+ * @internal Exporté pour les tests ; hors de l'API publiée (`stripInternal`).
  */
 export function fieldPresentationTimes(
   times: readonly number[],

@@ -102,16 +102,16 @@ Chaque export, avec sa signature : [`references/api.md`](references/api.md).
 Et pour l'image et les flux — `nodefony/media/format` (serveur ou navigateur) et
 `nodefony/media/web/video` (navigateur) :
 
-| Tu veux…                                                      | La façade                                                                                      |
-| ------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| le manifeste principal : langues, audiodescription, variantes | `masterPlaylist(rendus, variantes)` ; `DESCRIBES_VIDEO` pour l'audiodescription                |
-| relire un enregistrement TS sans le remuxer                   | `planSegments(index, taille, cible)` → `vodPlaylist(segments, uri)`                            |
-| relancer un encodeur de direct sans casser la numérotation    | `nextSequence(manifeste)`, `countSegments(manifeste)`                                          |
-| entrer dans un enregistrement après un déplacement            | `entryKeys(index, segment, ms)` → `prepareEntry(ts, pid, clés)` → `entrySegment(ts, pid, clé)` |
-| rendre un segment TS décodable seul                           | `psiOf(début)` (PAT + PMT à recopier devant), `videoPidOf(psi)`                                |
-| savoir si une image I est une entrée lisible                  | `isCleanEntry(splitNals(flux))` ; la réparer : `planEntry` + `patchedBytes`                    |
-| faire lire un flux PAFF remuxé en fMP4 par un lecteur MSE     | `readPaffTrack(init)` une fois, puis `mergePaffSegment(piste, segment)` à chaque segment       |
-| désentrelacer une `<video>` à l'écran                         | `deinterlace(video, canvas, onFailure, options)` → `stop()`, `status()`, `setFieldOrder()`     |
+| Tu veux…                                                      | La façade                                                                                       |
+| ------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| le manifeste principal : langues, audiodescription, variantes | `masterPlaylist(rendus, variantes)` ; `DESCRIBES_VIDEO` pour l'audiodescription                 |
+| relire un enregistrement TS sans le remuxer                   | `planSegments(index, taille, cible)` → `vodPlaylist(segments, uri)`                             |
+| relancer un encodeur de direct sans casser la numérotation    | `nextSequence(manifeste)`, `countSegments(manifeste)`                                           |
+| entrer dans un enregistrement après un déplacement            | `entryKeys(index, segment, ms)` → `prepareEntry(ts, pid, clés)` → `entrySegment(ts, pid, clé)`  |
+| rendre un segment TS décodable seul                           | `psiOf(début)` (PAT + PMT à recopier devant), `videoPidOf(psi)`                                 |
+| savoir si une image I est une entrée lisible                  | `isCleanEntry(splitNals(flux))` ; la réparer : `planEntry` + `patchedBytes`                     |
+| faire lire un flux PAFF remuxé en fMP4 par un lecteur MSE     | `readPaffTrack(init)` une fois, puis `mergePaffSegment(piste, segment)` à chaque segment        |
+| désentrelacer une `<video>` à l'écran                         | `deinterlace(video, canvas, { onFailure, …options })` → `stop()`, `status()`, `setFieldOrder()` |
 
 - **Ne crée jamais ton propre `AudioContext`.** Un élément n'a qu'UNE
   `MediaElementAudioSourceNode` dans toute sa vie : un second contexte le rend muet pour le
@@ -159,8 +159,8 @@ const stop = media.meters.subscribe((frame, clipping) => {
 
 - `unlock()` **ne lève jamais** : sans geste, Chrome ne rejette pas `resume()`, la promesse reste
   en attente. La session la borne (`resumeTimeoutMs`, 1,5 s) et rend un état qui n'est pas
-  `"running"`. **Ne teste que `=== "running"`** : la valeur rendue dans l'échec (`"suspended"` ou
-  `"interrupted"`) n'est pas un contrat.
+  `"running"` — `"suspended"` : demande un geste. **Teste `=== "running"`**. `"interrupted"` ne
+  vient que du navigateur (Safari : appel, autre application) : la lib ne le déduit jamais.
 - `attach(element, transport)` **dit comment l'élément est nourri**, et lève `MediaRouteError` si
   Web Audio n'en tirerait que du silence :
 
@@ -282,10 +282,12 @@ if (videoPid !== null) {
 import { deinterlace } from "nodefony/media/web/video";
 
 // Le canvas recouvre la <video>, qui reste dessous et joue le son.
-const handle = deinterlace(video, canvas, (why) => {
-  // "black" : le GPU ne reçoit pas l'image ; "frozen" : la lecture avance sans image neuve.
-  canvas.hidden = true; // rendre l'écran à la <video>
-  handle?.stop();
+const handle = deinterlace(video, canvas, {
+  onFailure: (why) => {
+    // "black" : le GPU ne reçoit pas l'image ; "frozen" : la lecture avance sans image neuve.
+    canvas.hidden = true; // rendre l'écran à la <video>
+    handle?.stop();
+  },
 });
 if (handle === null) canvas.hidden = true; // pas de WebGL : la vidéo reste affichée telle quelle
 ```

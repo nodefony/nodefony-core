@@ -1,6 +1,6 @@
 /**
  * Session — epic §4.1 et §9 `engine/AudioSession.ts`, réduite : `unlock()`
- * sur geste, état natif + `interrupted` dérivé, latences. (Ni `devicechange`
+ * sur geste, état natif relayé (jamais déduit, ADR D4), latences. (Ni `devicechange`
  * ni `setSinkId` : la TV n'a qu'une sortie.)
  *
  * Ses changements d'état partent sur le bus reçu (`onSessionState`).
@@ -13,17 +13,17 @@ import type { IMediaBus } from "../../model/events";
 import type { ILatencyReport, SessionState } from "../../model/types";
 
 /**
+ * L'état de la session, RELAYÉ du contexte et jamais déduit (ADR D4) : un
+ * `resume()` rejeté ou sans réponse laisse `suspended` — l'application
+ * demande alors un geste. `interrupted` ne sort que si le navigateur le dit
+ * (Safari : appel téléphonique, autre application qui prend la sortie).
+ *
  * @param native - `AudioContext.state`, ou `null` tant qu'aucun contexte n'existe
- * @param resumeFailed - le dernier `resume()` a été rejeté ou n'a pas abouti
  */
-export function deriveSessionState(
-  native: string | null,
-  resumeFailed: boolean,
-): SessionState {
-  if (native === null) return "suspended";
-  if (native === "running" || native === "closed") return native;
-  if (native === "interrupted") return "interrupted";
-  return resumeFailed ? "interrupted" : "suspended";
+export function deriveSessionState(native: string | null): SessionState {
+  if (native === "running" || native === "closed" || native === "interrupted")
+    return native;
+  return "suspended";
 }
 
 /** Latences du contexte, en ms au dixième (absentes sur certains navigateurs). */
@@ -61,8 +61,6 @@ export interface IAudioSession {
   close(): Promise<void>;
 }
 
-const nativeState = (context: AudioContext): string => context.state;
-
 export const hasAudioContext = (): boolean =>
   typeof globalThis.AudioContext === "function";
 
@@ -82,11 +80,10 @@ export function createAudioSession(
   const resumeTimeoutMs = options.resumeTimeoutMs ?? 1500;
 
   let ctx: AudioContext | null = null;
-  let resumeFailed = false;
   let last: SessionState = "suspended";
 
   const current = (): SessionState =>
-    deriveSessionState(ctx === null ? null : ctx.state, resumeFailed);
+    deriveSessionState(ctx === null ? null : ctx.state);
   const publish = () => {
     const now = current();
     if (now === last) return;
@@ -97,18 +94,15 @@ export function createAudioSession(
   const resume = async (context: AudioContext): Promise<void> => {
     if (context.state === "running" || context.state === "closed") return;
     // Sans geste, Chrome ne REJETTE pas `resume()` : la promesse reste en
-    // attente. Un délai en fait un échec, sinon `interrupted` ne sortirait jamais.
-    const late = new Promise<false>((resolve) => {
-      setTimeout(() => resolve(false), resumeTimeoutMs);
+    // attente. Le délai rend la main à l'application, l'état reste celui du
+    // contexte (`suspended`) : c'est à elle de demander un geste.
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, resumeTimeoutMs);
     });
-    const done = context.resume().then(
-      () => true,
-      () => false,
-    );
-    const ok = await Promise.race([done, late]);
-    // Relu par une fonction : après l'`await`, l'état a pu changer, ce que
-    // le rétrécissement de type fait plus haut ne sait pas.
-    resumeFailed = !ok && nativeState(context) !== "running";
+    const done = context.resume().catch(() => undefined);
+    await Promise.race([done, late]);
+    clearTimeout(timer);
   };
 
   return {
@@ -127,7 +121,6 @@ export function createAudioSession(
       if (ctx === null) {
         ctx = createContext();
         ctx.addEventListener("statechange", () => {
-          if (ctx?.state === "running") resumeFailed = false;
           publish();
         });
       }

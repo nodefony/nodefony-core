@@ -431,7 +431,10 @@ export interface IEntryPlan {
   patches: IBitPatch[];
 }
 
-/** Le code ue(v) de `v`, bit à bit. */
+/**
+ * Le code ue(v) de `v`, bit à bit.
+ * @internal Exporté pour les tests ; hors de l'API publiée (`stripInternal`).
+ */
 export function ueBits(v: number): number[] {
   const x = v + 1;
   const n = Math.floor(Math.log2(x));

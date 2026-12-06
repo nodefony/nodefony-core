@@ -568,20 +568,20 @@ describe("pistes — sélecteur de programme", () => {
 
 describe("session — état dérivé", () => {
   it("sans contexte, la session attend un geste", () => {
-    expect(deriveSessionState(null, false)).toBe("suspended");
+    expect(deriveSessionState(null)).toBe("suspended");
   });
 
   it("relaie les états natifs", () => {
-    expect(deriveSessionState("running", false)).toBe("running");
-    expect(deriveSessionState("closed", true)).toBe("closed");
+    expect(deriveSessionState("running")).toBe("running");
+    expect(deriveSessionState("closed")).toBe("closed");
+    expect(deriveSessionState("suspended")).toBe("suspended");
     // Safari : état non standard, relayé tel quel.
-    expect(deriveSessionState("interrupted", false)).toBe("interrupted");
+    expect(deriveSessionState("interrupted")).toBe("interrupted");
   });
 
-  it("dérive `interrupted` : suspendu ET reprise en échec", () => {
-    expect(deriveSessionState("suspended", false)).toBe("suspended");
-    expect(deriveSessionState("suspended", true)).toBe("interrupted");
-    expect(deriveSessionState("running", true)).toBe("running");
+  it("ne déduit jamais : un état inconnu compte comme `suspended` (ADR D4)", () => {
+    expect(deriveSessionState("")).toBe("suspended");
+    expect(deriveSessionState("autre")).toBe("suspended");
   });
 
   it("rend les latences en millisecondes, `null` quand le navigateur se tait", () => {
@@ -646,17 +646,36 @@ describe("session — unlock, resume, interrupted", () => {
     expect(session.latency).toEqual({ base: 10, output: 20 });
   });
 
-  it("resume() rejeté : `interrupted`, puis `running` quand l'audio revient", async () => {
+  it("resume() rejeté : reste `suspended` (jamais déduit, ADR D4), puis `running` quand l'audio revient", async () => {
     const fake = fakeContext(() => Promise.reject(new Error("refusé")));
-    const session = createAudioSession(bus(), {
+    const events = bus();
+    const seen: string[] = [];
+    listenMedia(events, "onSessionState", (s) => seen.push(s));
+    const session = createAudioSession(events, {
       createContext: () => asContext(fake),
     });
-    expect(await session.unlock()).toBe("interrupted");
+    expect(await session.unlock()).toBe("suspended");
+    expect(seen).toEqual([]);
     fake.emit("running");
     expect(session.state).toBe("running");
+    expect(seen).toEqual(["running"]);
   });
 
-  it("resume() sans réponse (Chrome sans geste) : échec au bout du délai", async () => {
+  it("`interrupted` fourni par le navigateur : relayé et publié", async () => {
+    const fake = running();
+    const events = bus();
+    const seen: string[] = [];
+    listenMedia(events, "onSessionState", (s) => seen.push(s));
+    const session = createAudioSession(events, {
+      createContext: () => asContext(fake),
+    });
+    await session.unlock();
+    fake.emit("interrupted");
+    expect(session.state).toBe("interrupted");
+    expect(seen).toEqual(["running", "interrupted"]);
+  });
+
+  it("resume() sans réponse (Chrome sans geste) : la main revient au bout du délai, `suspended`", async () => {
     vi.useFakeTimers();
     try {
       const fake = fakeContext(() => new Promise<void>(() => undefined));
@@ -666,7 +685,8 @@ describe("session — unlock, resume, interrupted", () => {
       });
       const pending = session.unlock();
       await vi.advanceTimersByTimeAsync(500);
-      expect(await pending).toBe("interrupted");
+      expect(await pending).toBe("suspended");
+      expect(vi.getTimerCount()).toBe(0);
     } finally {
       vi.useRealTimers();
     }

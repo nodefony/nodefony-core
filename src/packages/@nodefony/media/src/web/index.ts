@@ -7,6 +7,7 @@
  * (sous-tickets suivants).
  */
 export * from "./engine/Ramp";
+export * from "./engine/worklets/loadWorklet";
 export * from "./engine/AudioSession";
 export * from "./engine/AudioGraph";
 export * from "./engine/AudioEngine";

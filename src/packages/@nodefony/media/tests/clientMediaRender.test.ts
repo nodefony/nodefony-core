@@ -10,7 +10,7 @@
  *  - `LevelTap` contre `ffmpeg -af astats` sur le même fichier (2) : il faut
  *    `decodeAudioData` d'un WAV et un `ffmpeg` sur la machine ;
  *  - la session (6) : politique d'autoplay (`unlock()` sans geste →
- *    `interrupted`), clic → `running`, `suspend()`, `close()`, ordre des
+ *    `suspended`), clic → `running`, `suspend()`, `close()`, ordre des
  *    événements, latences, graphe temps réel. Rien de cela n'existe hors
  *    d'une page.
  * Et tout ce qui touche un `<video>` : `MediaElementAudioSourceNode` n'existe

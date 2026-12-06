@@ -65,6 +65,13 @@ export interface IDeinterlaceOptions {
   adaptive?: boolean;
   /** Force WebGL 1 (essais, pilote WebGL 2 défaillant). */
   webgl1?: boolean;
+  /**
+   * Appelé une fois, quand le GPU ne peut pas suivre la vidéo : `"black"`
+   * (5 s sans image allumée — le navigateur ne lui livre pas l'image, iOS) ou
+   * `"frozen"` (2 s de lecture sans image neuve — Chrome sur un flux PAFF).
+   * À l'appelant de masquer le canvas et d'appeler `stop()`.
+   */
+  onFailure?: (why: TDeinterlaceFailure) => void;
 }
 
 /** Ce que le désentrelacement a fait — de quoi nourrir un panneau de diagnostic. */
@@ -150,6 +157,7 @@ export function keptParity(order: TFieldOrder, second: boolean): 0 | 1 {
 /**
  * Quelle sortie montrer `elapsedMs` après l'arrivée d'une image : la 2e dès
  * le rafraîchissement le plus proche de la demi-période (20 ms à 25 i/s).
+ * @internal Exporté pour les tests ; hors de l'API publiée (`stripInternal`).
  */
 export function fieldDue(
   elapsedMs: number,
@@ -159,7 +167,10 @@ export function fieldDue(
   return elapsedMs >= halfPeriodMs - refreshMs / 2 ? 1 : 0;
 }
 
-/** Saut de l'horloge média (changement de source, déplacement, retour arrière) : l'image précédente n'est plus la voisine. */
+/**
+ * Saut de l'horloge média (changement de source, déplacement, retour arrière) : l'image précédente n'est plus la voisine.
+ * @internal Exporté pour les tests ; hors de l'API publiée (`stripInternal`).
+ */
 export function isDiscontinuity(
   previous: number,
   current: number,
@@ -168,13 +179,19 @@ export function isDiscontinuity(
   return current < previous || current - previous > 4 * period;
 }
 
-/** Un cran de qualité : l'algorithme, et le nombre de sorties par image. */
+/**
+ * Un cran de qualité : l'algorithme, et le nombre de sorties par image.
+ * @internal Exporté pour les tests ; hors de l'API publiée (`stripInternal`).
+ */
 export interface IDeinterlaceLevel {
   algorithm: TDeinterlaceAlgorithm;
   rate: 1 | 2;
 }
 
-/** `blend` mélange les deux trames : une seule sortie par image a un sens. */
+/**
+ * `blend` mélange les deux trames : une seule sortie par image a un sens.
+ * @internal Exporté pour les tests ; hors de l'API publiée (`stripInternal`).
+ */
 export function levelFor(algorithm: TDeinterlaceAlgorithm): IDeinterlaceLevel {
   return { algorithm, rate: algorithm === "blend" ? 1 : 2 };
 }
@@ -187,6 +204,7 @@ export function levelFor(algorithm: TDeinterlaceAlgorithm): IDeinterlaceLevel {
  * - au-delà de 1,5 × la période (moins de deux rafraîchissements pour trois
  *   images) → `blend` (3 lectures de texture par pixel).
  * Ne remonte jamais (pas d'oscillation).
+ * @internal Exporté pour les tests ; hors de l'API publiée (`stripInternal`).
  */
 export function degrade(
   level: IDeinterlaceLevel,
@@ -218,6 +236,7 @@ export function lumaCoefficients(
  * Horloge d'images : `rvfc` s'il existe ; `pixels` s'il n'a rien dit alors
  * que la vidéo a avancé de 0,5 s — au démarrage (`advancedS`) ou en cours de
  * route (`silentS` : avance de la vidéo depuis son dernier rappel).
+ * @internal Exporté pour les tests ; hors de l'API publiée (`stripInternal`).
  */
 export function chooseClock(
   hasRvfc: boolean,
@@ -239,6 +258,7 @@ export function chooseClock(
  * chacune ne renouvelle qu'UNE trame — l'autre est celle de l'image d'avant.
  * On y entre au-dessus de 37 images/s mesurées, on en sort sous 31 (hystérésis :
  * un flux à 25 i/s n'y entre jamais, un flux à 50 n'en sort pas sur un à-coup).
+ * @internal Exporté pour les tests ; hors de l'API publiée (`stripInternal`).
  */
 export function isHalfFrame(fps: number, current: boolean): boolean {
   return fps > (current ? 31 : 37);
@@ -251,6 +271,7 @@ export function isHalfFrame(fps: number, current: boolean): boolean {
  * hésite (scène fixe, image sautée), on poursuit l'alternance : la parité
  * opposée à la précédente après un nombre impair d'images (`step`), la même
  * après un nombre pair ; sans précédente, la 1re trame de l'ordre annoncé.
+ * @internal Exporté pour les tests ; hors de l'API publiée (`stripInternal`).
  */
 export function freshParity(
   even: number,
@@ -983,20 +1004,17 @@ const WINDOW_MS = 3000;
  *
  * @param video - la vidéo à lire (même origine : sinon WebGL refuse la texture)
  * @param canvas - le canvas qui la remplace à l'écran
- * @param onFailure - appelé une fois, quand le GPU ne peut pas suivre la
- *   vidéo : `"black"` (5 s sans image allumée — le navigateur ne lui livre pas
- *   l'image, iOS) ou `"frozen"` (2 s de lecture sans image neuve — Chrome sur
- *   un flux PAFF). À l'appelant de masquer le canvas et d'appeler `stop()`
- * @param options - ordre des trames, algorithme, image suivante
+ * @param options - ordre des trames, algorithme, image suivante, et
+ *   `onFailure` (le GPU ne suit pas : masquer le canvas, appeler `stop()`)
  * @returns de quoi l'arrêter et lire son état, ou `null` si WebGL est
  *   indisponible (la vidéo reste alors affichée telle quelle)
  */
 export function deinterlace(
   video: HTMLVideoElement,
   canvas: HTMLCanvasElement,
-  onFailure?: (why: TDeinterlaceFailure) => void,
   options: IDeinterlaceOptions = {},
 ): IDeinterlaceHandle | null {
+  const { onFailure } = options;
   const gl2ctx =
     options.webgl1 === true ? null : canvas.getContext("webgl2", CONTEXT);
   const gl: TGl | null = gl2ctx ?? canvas.getContext("webgl", CONTEXT);

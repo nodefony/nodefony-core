@@ -51,7 +51,7 @@
 ## Désentrelacer au client (GPU)
 
 Quand le serveur copie la vidéo, c'est le navigateur qui désentrelace : `deinterlace(video, canvas,
-onFailure, options)` de `nodefony/media/web/video` (le geste : § 6 du `SKILL.md` ; les options et
+options)` de `nodefony/media/web/video` (le geste : § 6 du `SKILL.md` ; les options et
 l'état : `api.md`). Ce qu'elle fait (**C** : mesurer sur ta cible avant de l'activer) :
 
 - **algorithme** : `bwdif` d'ffmpeg (la structure de yadif, le filtre à trois trames `w3fdif`),
