@@ -260,13 +260,20 @@ describe("exemples des commandes — ce qui remet sur la voie après un refus", 
  *
  * Un exemple interpolé ne se lit pas statiquement : il n'est pas rendu, et
  * l'absence d'exemple littéral fait échouer le gate plutôt que de le taire.
+ *
+ * Les TROIS formes de chaîne, en une seule alternance balayée de gauche à
+ * droite : un exemple qui cite un argument (`--subject "Essai"`) est écrit
+ * entre apostrophes par le formateur, et ses guillemets intérieurs doivent
+ * rester DANS la chaîne — lus à part, ils devenaient autant de faux exemples.
  */
 function litExemples(code: string): string[] {
   const bloc = /\bexamples:\s*\[([^\]]*)\]/su.exec(code);
   if (bloc === null) return [];
-  return [...(bloc[1] ?? "").matchAll(/"((?:[^"\\]|\\.)*)"|`([^`$]*)`/gu)].map(
-    (m) => m[1] ?? m[2] ?? "",
-  );
+  return [
+    ...(bloc[1] ?? "").matchAll(
+      /"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'|`([^`$]*)`/gu,
+    ),
+  ].map((m) => m[1] ?? m[2] ?? m[3] ?? "");
 }
 
 describe("descriptions des commandes de MODULES — même colonne, même règle", () => {
