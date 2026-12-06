@@ -53,10 +53,19 @@ export interface IRecorderTap extends ITap {
   stop(): Promise<Blob>;
 }
 
-/** Les formats essayés, dans l'ordre : Opus en WebM (Chrome, Firefox), sinon MP4 (Safari). */
+/**
+ * Les formats essayés, dans l'ordre :
+ *  1. Opus en MP4 (Chrome ≥ 126) : la prise se relit partout — l'iPhone
+ *     (WebKit) lit le WebM de `MediaRecorder` en saccades et en clics, même
+ *     réindexé, mais le MP4 fragmenté que Chrome écrit sans défaut (constaté,
+ *     iOS 27, 2026-12-06). Même codec : rien n'est réencodé ;
+ *  2. MP4 au codec du navigateur (Safari : AAC) ;
+ *  3. Opus en WebM, en secours (Firefox).
+ */
 const TYPES = [
-  { mimeType: "audio/webm;codecs=opus", ext: "webm" },
+  { mimeType: "audio/mp4;codecs=opus", ext: "m4a" },
   { mimeType: "audio/mp4", ext: "m4a" },
+  { mimeType: "audio/webm;codecs=opus", ext: "webm" },
 ] as const;
 
 /** Le premier format que ce navigateur sait enregistrer, ou `null` (pas de `MediaRecorder`). */
