@@ -78,18 +78,14 @@ export function voiceActivityWorkletMain(
     }
     process(inputs: Float32Array[][], outputs: Float32Array[][]): boolean {
       // Entrée débranchée : aucun canal. Le temps passe quand même (silence).
-      const channels = inputs.length > 0 ? inputs[0] : [];
-      const out = outputs.length > 0 ? outputs[0] : [];
+      const channels = inputs[0] ?? [];
+      const out = outputs[0] ?? [];
       const first = out.length > 0 ? out[0] : undefined;
       const frames =
-        first !== undefined
-          ? first.length
-          : channels.length > 0
-            ? channels[0].length
-            : 128;
+        first !== undefined ? first.length : (channels[0]?.length ?? 128);
       this.detector.process(channels, frames, first);
       // Une sortie à plusieurs canaux reçoit la même présence partout.
-      for (let c = 1; c < out.length; c++) if (first) out[c].set(first);
+      for (let c = 1; c < out.length; c++) if (first) out[c]?.set(first);
       const n = this.detector.transitions;
       if (n !== this.sent) {
         this.sent = n;

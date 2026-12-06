@@ -39,6 +39,8 @@ export interface ILevelsScope {
 }
 
 export function levelsWorkletMain(scope: ILevelsScope, name: string): void {
+  /** Ce que le type veut pour un canal absent ; la garde de longueur l'écarte avant. */
+  const NONE = new Float32Array(0);
   class LevelsProcessor extends scope.AudioWorkletProcessor {
     /** Crêtes tenues depuis le dernier envoi, deux par entrée. */
     peaks: Float32Array;
@@ -82,7 +84,7 @@ export function levelsWorkletMain(scope: ILevelsScope, name: string): void {
           // Entrées « discrete » à deux canaux : un mono arrive à gauche, la
           // droite à zéro — comme le répartiteur des analyseurs.
           if (c >= channels.length) continue;
-          const data = channels[c];
+          const data = channels[c] ?? NONE;
           let m = peaks[2 * s + c] ?? 0;
           for (let i = 0; i < data.length; i++) {
             const x = data[i] ?? 0;

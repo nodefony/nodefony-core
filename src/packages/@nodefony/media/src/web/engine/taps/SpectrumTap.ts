@@ -47,7 +47,14 @@ export function createSpectrumTap(
       binsToBands(bins, map, out);
     },
     remove() {
-      from.disconnect(analyser);
+      // Le point mesuré a pu quitter le graphe avant son spectre (source
+      // retirée, tous ses câbles avec), ou `remove()` être appelé deux fois :
+      // `disconnect(cible)` lèverait alors (`InvalidAccessError`).
+      try {
+        from.disconnect(analyser);
+      } catch {
+        // Déjà débranché : rien à défaire.
+      }
     },
   };
 }

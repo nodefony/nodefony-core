@@ -169,6 +169,8 @@ export function createAudioEngine(
 ): IAudioEngine {
   const session = createAudioSession(bus, options);
   let attached: HTMLMediaElement | null = null;
+  /** Le nœud où entre l'élément branché (pour reconnaître un `attach()` répété). */
+  let attachedInto: AudioNode | null = null;
   /** Une source par élément, pour toujours (un second appel lèverait). */
   const sources = new WeakMap<HTMLMediaElement, MediaElementAudioSourceNode>();
   let graph: IAudioGraph | null = null;
@@ -257,16 +259,21 @@ export function createAudioEngine(
         throw (
           refusal ?? new MediaRouteError("not-running", "contexte audio absent")
         );
-      if (attached === element) return;
-      if (attached !== null) this.detach();
+      if (attached === element && attachedInto === into) return;
+      // Même élément, autre entrée : `elementNode` le reprend, débranché de tout.
+      if (attached !== null && attached !== element) this.detach();
+      attached = null;
+      attachedInto = null;
       elementNode(ctx, element).connect(into);
       attached = element;
+      attachedInto = into;
     },
     detach() {
       const ctx = session.context;
       if (ctx === null || attached === null) return;
       const node = sources.get(attached);
       attached = null;
+      attachedInto = null;
       if (node === undefined || ctx.state === "closed") return;
       node.disconnect();
       node.connect(ctx.destination);
@@ -276,12 +283,14 @@ export function createAudioEngine(
       if (ctx === null) return;
       const node = attached === null ? undefined : sources.get(attached);
       attached = null;
+      attachedInto = null;
       if (ctx.state === "closed") return;
       node?.disconnect();
       await session.suspend();
     },
     async close() {
       attached = null;
+      attachedInto = null;
       graph = null;
       await session.close();
     },

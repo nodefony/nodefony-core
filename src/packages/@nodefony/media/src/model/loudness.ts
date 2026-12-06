@@ -116,6 +116,9 @@ export function loudnessKernel(): ILoudnessKernel {
     /** Somme des énergies rangées dans chaque case : la moyenne reste exacte. */
     const binEnergy = new Float64Array(BINS);
 
+    /** Tient lieu d'un canal absent : il se lit comme du silence. */
+    const none: ArrayLike<number> = new Float32Array(0);
+
     let filled = 0; // échantillons dans le bloc en cours
     let sum = 0; // somme des carrés du bloc en cours, tous canaux
     let steps = 0; // blocs de 100 ms terminés
@@ -129,7 +132,7 @@ export function loudnessKernel(): ILoudnessKernel {
       if (n === 0) return 0;
       let total = 0;
       for (let i = 1; i <= n; i++)
-        total += ring[(head - i + SHORT_STEPS) % SHORT_STEPS];
+        total += ring[(head - i + SHORT_STEPS) % SHORT_STEPS] ?? 0;
       return total / n;
     };
 
@@ -148,8 +151,8 @@ export function loudnessKernel(): ILoudnessKernel {
         BINS - 1,
         Math.floor((l - ABSOLUTE_GATE) * BIN_PER_LU),
       );
-      histogram[bin]++;
-      binEnergy[bin] += block;
+      histogram[bin] = (histogram[bin] ?? 0) + 1;
+      binEnergy[bin] = (binEnergy[bin] ?? 0) + block;
       dirty = true;
     };
 
@@ -157,8 +160,8 @@ export function loudnessKernel(): ILoudnessKernel {
       let count = 0;
       let total = 0;
       for (let i = 0; i < BINS; i++) {
-        count += histogram[i];
-        total += binEnergy[i];
+        count += histogram[i] ?? 0;
+        total += binEnergy[i] ?? 0;
       }
       if (count === 0) return -Infinity;
       // Porte relative : 10 LU sous l'intensité des blocs passés par la porte absolue.
@@ -167,8 +170,8 @@ export function loudnessKernel(): ILoudnessKernel {
       count = 0;
       total = 0;
       for (let i = from; i < BINS; i++) {
-        count += histogram[i];
-        total += binEnergy[i];
+        count += histogram[i] ?? 0;
+        total += binEnergy[i] ?? 0;
       }
       return count === 0 ? -Infinity : lufs(total / count);
     };
@@ -180,15 +183,15 @@ export function loudnessKernel(): ILoudnessKernel {
         while (at < frames) {
           const run = Math.min(frames - at, stepFrames - filled);
           for (let c = 0; c < active; c++) {
-            const x = channels[c];
+            const x = channels[c] ?? none;
             const o = c * 4;
-            let s1 = z[o];
-            let s2 = z[o + 1];
-            let s3 = z[o + 2];
-            let s4 = z[o + 3];
+            let s1 = z[o] ?? 0;
+            let s2 = z[o + 1] ?? 0;
+            let s3 = z[o + 2] ?? 0;
+            let s4 = z[o + 3] ?? 0;
             let acc = 0;
             for (let i = at; i < at + run; i++) {
-              const v = x[i];
+              const v = x[i] ?? 0;
               const a = v < 0 ? -v : v;
               if (a > peak) peak = a;
               const y = shelf.b0 * v + s1;

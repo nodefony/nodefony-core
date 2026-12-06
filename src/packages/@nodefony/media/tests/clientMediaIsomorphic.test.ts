@@ -4,6 +4,13 @@ import ts from "typescript";
 import { describe, expect, it } from "vitest";
 
 /**
+ * Chaque cas compile tout ou partie de la lib par l'API de TypeScript : une
+ * à quelques secondes au calme, bien plus sur une machine chargée. Le délai
+ * par défaut (5 s) ferait échouer une passe lente, pas une passe fausse.
+ */
+const COMPILE = { timeout: 60_000 };
+
+/**
  * Ce que ce test prouve : la partie ISOMORPHE de la lib média (`media`,
  * `media/format`) se compile avec la seule bibliothèque standard d'ECMAScript —
  * ni DOM, ni types Node. Un `MediaStream`, un `document`, un `Buffer` ou un
@@ -260,46 +267,50 @@ function consumerErrors(dts: ReadonlyMap<string, string>): string[] {
   ];
 }
 
-describe("lib média — la partie isomorphe ne dépend d'aucun hôte", () => {
-  it("model/ et format/ compilent avec ECMAScript seul (ni DOM, ni Node)", () => {
-    expect(sources.length).toBeGreaterThan(10);
-    expect(diagnostics(sources)).toEqual([]);
-  });
+describe(
+  "lib média — la partie isomorphe ne dépend d'aucun hôte",
+  COMPILE,
+  () => {
+    it("model/ et format/ compilent avec ECMAScript seul (ni DOM, ni Node)", () => {
+      expect(sources.length).toBeGreaterThan(10);
+      expect(diagnostics(sources)).toEqual([]);
+    });
 
-  it("le contrôle mord : un symbole du DOM ou de Node y serait refusé", () => {
-    // Témoin : sans ce cas rouge, un contrôle mal réglé (lib DOM chargée par
-    // erreur) passerait vert sur n'importe quoi.
-    const probe = path.join(MEDIA, "format", "__probe__.ts");
-    const source =
-      "export const a = document.title;\n" +
-      "export const b = Buffer.from([1]);\n" +
-      "export const c = setTimeout(() => 0, 1);\n";
-    const errors = diagnostics([probe], new Map([[probe, source]]));
-    expect(errors.some((e) => e.includes("'document'"))).toBe(true);
-    expect(errors.some((e) => e.includes("'Buffer'"))).toBe(true);
-    expect(errors.some((e) => e.includes("'setTimeout'"))).toBe(true);
-  });
+    it("le contrôle mord : un symbole du DOM ou de Node y serait refusé", () => {
+      // Témoin : sans ce cas rouge, un contrôle mal réglé (lib DOM chargée par
+      // erreur) passerait vert sur n'importe quoi.
+      const probe = path.join(MEDIA, "format", "__probe__.ts");
+      const source =
+        "export const a = document.title;\n" +
+        "export const b = Buffer.from([1]);\n" +
+        "export const c = setTimeout(() => 0, 1);\n";
+      const errors = diagnostics([probe], new Map([[probe, source]]));
+      expect(errors.some((e) => e.includes("'document'"))).toBe(true);
+      expect(errors.some((e) => e.includes("'Buffer'"))).toBe(true);
+      expect(errors.some((e) => e.includes("'setTimeout'"))).toBe(true);
+    });
 
-  it("le programme n'a chargé que les sources et la bibliothèque ECMAScript", () => {
-    expect(strangers(neutralProgram(sources), sources)).toEqual([]);
-  });
+    it("le programme n'a chargé que les sources et la bibliothèque ECMAScript", () => {
+      expect(strangers(neutralProgram(sources), sources)).toEqual([]);
+    });
 
-  it("le contrôle mord : une directive `/// <reference lib>` qui rappelle le DOM est vue", () => {
-    // Avec elle, `document` COMPILE (garde 1 muette) : seule la liste des
-    // fichiers chargés la trahit.
-    const probe = path.join(MEDIA, "format", "__probe__.ts");
-    const source =
-      '/// <reference lib="dom" />\nexport const a = document.title;\n';
-    const virtual = new Map([[probe, source]]);
-    expect(diagnostics([probe], virtual)).toEqual([]);
-    expect(strangers(neutralProgram([probe], virtual), [probe])).toContain(
-      "lib.dom.d.ts",
-    );
-    expect(pulls(probe, source)).toEqual(["/// lib=dom"]);
-  });
-});
+    it("le contrôle mord : une directive `/// <reference lib>` qui rappelle le DOM est vue", () => {
+      // Avec elle, `document` COMPILE (garde 1 muette) : seule la liste des
+      // fichiers chargés la trahit.
+      const probe = path.join(MEDIA, "format", "__probe__.ts");
+      const source =
+        '/// <reference lib="dom" />\nexport const a = document.title;\n';
+      const virtual = new Map([[probe, source]]);
+      expect(diagnostics([probe], virtual)).toEqual([]);
+      expect(strangers(neutralProgram([probe], virtual), [probe])).toContain(
+        "lib.dom.d.ts",
+      );
+      expect(pulls(probe, source)).toEqual(["/// lib=dom"]);
+    });
+  },
+);
 
-describe("lib média — chaque entrée ne tire que son poids", () => {
+describe("lib média — chaque entrée ne tire que son poids", COMPILE, () => {
   for (const zone of ZONES) {
     it(`${zone.name} n'importe que ${zone.inside.join(", ")}${
       zone.packages ? " — et le socle client, par MediaService seul" : ""
@@ -362,75 +373,83 @@ describe("lib média — chaque entrée ne tire que son poids", () => {
   });
 });
 
-describe("lib média — les `.d.ts` émis ne nomment aucun symbole d'hôte (#625)", () => {
-  it("un consommateur sans DOM ni Node compile les déclarations de `media` et `media/format`", () => {
-    const dts = declarations(sources);
-    // Une déclaration par source, plus rien.
-    expect(dts.size).toBe(sources.length);
-    expect(
-      [...dts.keys()].some((f) =>
-        f.endsWith(path.join("format", "index.d.ts")),
-      ),
-    ).toBe(true);
-    expect(consumerErrors(dts)).toEqual([]);
-  });
+describe(
+  "lib média — les `.d.ts` émis ne nomment aucun symbole d'hôte (#625)",
+  COMPILE,
+  () => {
+    it("un consommateur sans DOM ni Node compile les déclarations de `media` et `media/format`", () => {
+      const dts = declarations(sources);
+      // Une déclaration par source, plus rien.
+      expect(dts.size).toBe(sources.length);
+      expect(
+        [...dts.keys()].some((f) =>
+          f.endsWith(path.join("format", "index.d.ts")),
+        ),
+      ).toBe(true);
+      expect(consumerErrors(dts)).toEqual([]);
+    });
 
-  it("le contrôle mord : un type du DOM dans une déclaration émise est refusé", () => {
-    // Le cas que la garde 1 ne voit pas : la directive `/// <reference lib>`
-    // fait compiler la source, mais TypeScript ne la recopie pas dans le
-    // `.d.ts` — qui nomme alors un type que le consommateur n'a pas.
-    const probe = path.join(MEDIA, "format", "__probe__.ts");
-    const source =
-      '/// <reference lib="dom" />\n' +
-      "export const pick = (e: HTMLVideoElement): number => e.videoWidth;\n";
-    const virtual = new Map([[probe, source]]);
-    expect(diagnostics([probe], virtual)).toEqual([]);
-    const dts = declarations([probe], virtual);
-    expect([...dts.values()].join("\n")).toContain("HTMLVideoElement");
-    expect(
-      consumerErrors(dts).some((e) => e.includes("'HTMLVideoElement'")),
-    ).toBe(true);
-  });
-});
+    it("le contrôle mord : un type du DOM dans une déclaration émise est refusé", () => {
+      // Le cas que la garde 1 ne voit pas : la directive `/// <reference lib>`
+      // fait compiler la source, mais TypeScript ne la recopie pas dans le
+      // `.d.ts` — qui nomme alors un type que le consommateur n'a pas.
+      const probe = path.join(MEDIA, "format", "__probe__.ts");
+      const source =
+        '/// <reference lib="dom" />\n' +
+        "export const pick = (e: HTMLVideoElement): number => e.videoWidth;\n";
+      const virtual = new Map([[probe, source]]);
+      expect(diagnostics([probe], virtual)).toEqual([]);
+      const dts = declarations([probe], virtual);
+      expect([...dts.values()].join("\n")).toContain("HTMLVideoElement");
+      expect(
+        consumerErrors(dts).some((e) => e.includes("'HTMLVideoElement'")),
+      ).toBe(true);
+    });
+  },
+);
 
-describe("lib média — les entrées navigateur ne touchent le DOM qu'à l'appel", () => {
-  // Ce fichier tourne sous Node, sans DOM ni Web Audio : importer une entrée
-  // y exécute tout son premier niveau. Une classe qui `extends HTMLElement`,
-  // un `new AudioContext()` ou un `document.createElement` posés hors d'une
-  // fonction lèveraient ici — comme dans un rendu côté serveur ou un worker.
-  const HOST = [
-    "window",
-    "document",
-    "HTMLElement",
-    "AudioContext",
-    "AudioWorkletNode",
-    "AudioWorkletProcessor",
-    "requestAnimationFrame",
-    "WebGLRenderingContext",
-  ];
+describe(
+  "lib média — les entrées navigateur ne touchent le DOM qu'à l'appel",
+  COMPILE,
+  () => {
+    // Ce fichier tourne sous Node, sans DOM ni Web Audio : importer une entrée
+    // y exécute tout son premier niveau. Une classe qui `extends HTMLElement`,
+    // un `new AudioContext()` ou un `document.createElement` posés hors d'une
+    // fonction lèveraient ici — comme dans un rendu côté serveur ou un worker.
+    const HOST = [
+      "window",
+      "document",
+      "HTMLElement",
+      "AudioContext",
+      "AudioWorkletNode",
+      "AudioWorkletProcessor",
+      "requestAnimationFrame",
+      "WebGLRenderingContext",
+    ];
 
-  it("le décor est bien SANS DOM (sinon la garde ne prouverait rien)", () => {
-    expect(HOST.filter((name) => name in globalThis)).toEqual([]);
-  });
+    it("le décor est bien SANS DOM (sinon la garde ne prouverait rien)", () => {
+      expect(HOST.filter((name) => name in globalThis)).toEqual([]);
+    });
 
-  it("`media/web` et `media/web/video` se chargent, et exportent", async () => {
-    const web = await import("../src/web/index");
-    const video = await import("../src/web/video/index");
-    expect(typeof web.createAudioEngine).toBe("function");
-    expect(typeof video.deinterlace).toBe("function");
-    // Le chargement n'a rien posé non plus sur l'hôte.
-    expect(HOST.filter((name) => name in globalThis)).toEqual([]);
-  });
+    it("`media/web` et `media/web/video` se chargent, et exportent", async () => {
+      const web = await import("../src/web/index");
+      const video = await import("../src/web/video/index");
+      expect(typeof web.createAudioEngine).toBe("function");
+      expect(typeof video.deinterlace).toBe("function");
+      // Le chargement n'a rien posé non plus sur l'hôte.
+      expect(HOST.filter((name) => name in globalThis)).toEqual([]);
+    });
 
-  it("le contrôle mord : toucher le DOM au premier niveau fait échouer le chargement", async () => {
-    const probe = `data:text/javascript,${encodeURIComponent(
-      "export const canvas = document.createElement('canvas');",
-    )}`;
-    await expect(import(/* @vite-ignore */ probe)).rejects.toThrow(
-      /document is not defined/u,
-    );
-  });
-});
+    it("le contrôle mord : toucher le DOM au premier niveau fait échouer le chargement", async () => {
+      const probe = `data:text/javascript,${encodeURIComponent(
+        "export const canvas = document.createElement('canvas');",
+      )}`;
+      await expect(import(/* @vite-ignore */ probe)).rejects.toThrow(
+        /document is not defined/u,
+      );
+    });
+  },
+);
 
 /**
  * Les options du paquet de destination (`tsconfigClient.json` de `nodefony`,
@@ -462,21 +481,16 @@ const PACKAGE_OPTIONS: ts.CompilerOptions = {
 };
 
 /**
- * La DETTE connue : les fichiers qui ne compilent pas encore sous ces options
- * (aucun dans `format/` ni `web/video/` hormis un `toSorted`). La liste ne
- * peut que RACCOURCIR : un fichier corrigé doit en sortir, un fichier neuf ne
- * peut pas y entrer. Vide, elle fait de ce cas la garde du jour J.
+ * La DETTE connue : trois fichiers, pour leur seul `toSorted` (ES2023), à
+ * réécrire le jour de la migration — décision prise. Tout le reste compile
+ * sous ces options. La liste ne peut que RACCOURCIR : un fichier corrigé doit
+ * en sortir, un fichier neuf ne peut pas y entrer. Vide, elle fait de ce cas
+ * la garde du jour J.
  */
 const PACKAGE_DEBT = [
-  "format/paff.ts", // `toSorted` (ES2023) seulement
-  "model/hlsRenditions.ts",
-  "model/loudness.ts",
-  "model/programs.ts", // dont `toSorted`
+  "format/paff.ts", // `toSorted` seulement
+  "model/programs.ts", // `toSorted` seulement
   "web/console/Console.ts", // `toSorted` seulement
-  "web/engine/worklets/levels.worklet.ts",
-  "web/engine/worklets/loudness.worklet.ts",
-  "web/engine/worklets/voiceActivity.worklet.ts",
-  "web/ui/LevelFeed.ts",
 ];
 
 /** Les fichiers de la lib en erreur sous les options du paquet, triés. */
@@ -497,32 +511,36 @@ function packageFailures(
   return [...failing].toSorted();
 }
 
-describe("lib média — compile sous les options du paquet de destination", () => {
-  const all = [
-    path.join(MEDIA, "index.ts"),
-    ...filesOf("model"),
-    ...filesOf("format"),
-    ...filesOf("web"),
-  ];
+describe(
+  "lib média — compile sous les options du paquet de destination",
+  COMPILE,
+  () => {
+    const all = [
+      path.join(MEDIA, "index.ts"),
+      ...filesOf("model"),
+      ...filesOf("format"),
+      ...filesOf("web"),
+    ];
 
-  it(
-    "aucun fichier en erreur hors de la dette connue, qui ne peut que raccourcir",
-    { timeout: 60_000 },
-    () => {
-      expect(packageFailures(all)).toEqual(PACKAGE_DEBT);
-    },
-  );
+    it(
+      "aucun fichier en erreur hors de la dette connue, qui ne peut que raccourcir",
+      { timeout: 60_000 },
+      () => {
+        expect(packageFailures(all)).toEqual(PACKAGE_DEBT);
+      },
+    );
 
-  it("le contrôle mord : un accès indexé non gardé et une variable inutile sont refusés", () => {
-    const probe = path.join(MEDIA, "format", "__probe__.ts");
-    const source =
-      "const unused = 1;\n" +
-      "export const first = (a: number[]): number => a[0] + 1;\n";
-    expect(packageFailures([probe], new Map([[probe, source]]))).toEqual([
-      "format/__probe__.ts",
-    ]);
-  });
-});
+    it("le contrôle mord : un accès indexé non gardé et une variable inutile sont refusés", () => {
+      const probe = path.join(MEDIA, "format", "__probe__.ts");
+      const source =
+        "const unused = 1;\n" +
+        "export const first = (a: number[]): number => a[0] + 1;\n";
+      expect(packageFailures([probe], new Map([[probe, source]]))).toEqual([
+        "format/__probe__.ts",
+      ]);
+    });
+  },
+);
 
 /**
  * Garde 7 — `stripInternal`. Le paquet publie ses `.d.ts` sans ce qui porte
@@ -573,30 +591,36 @@ function publishedErrors(dts: ReadonlyMap<string, string>): string[] {
   );
 }
 
-describe("lib média — les .d.ts publiés (stripInternal) restent complets", () => {
-  it("aucune signature publique ne cite un nom retiré par `@internal`", () => {
-    const dts = published();
-    expect(dts.size).toBeGreaterThan(20);
-    // Les exports internes ont bien quitté le `.d.ts` publié.
-    const video = [...dts].find(([f]) =>
-      f.endsWith("web/video/deinterlace.d.ts"),
-    )?.[1];
-    expect(video).toBeDefined();
-    expect(video).not.toContain("fieldDue");
-    expect(video).toContain("deinterlace");
-    expect(publishedErrors(dts)).toEqual([]);
-  });
+describe(
+  "lib média — les .d.ts publiés (stripInternal) restent complets",
+  COMPILE,
+  () => {
+    it("aucune signature publique ne cite un nom retiré par `@internal`", () => {
+      const dts = published();
+      expect(dts.size).toBeGreaterThan(20);
+      // Les exports internes ont bien quitté le `.d.ts` publié.
+      const video = [...dts].find(([f]) =>
+        f.endsWith("web/video/deinterlace.d.ts"),
+      )?.[1];
+      expect(video).toBeDefined();
+      expect(video).not.toContain("fieldDue");
+      expect(video).toContain("deinterlace");
+      expect(publishedErrors(dts)).toEqual([]);
+    });
 
-  it("le contrôle mord : un type interne cité par une signature publique est vu", () => {
-    const probe = path.join(MEDIA, "format", "__probe__.ts");
-    const source =
-      "/** @internal */\nexport interface IHidden { a: number }\n" +
-      "export function shown(): IHidden { return { a: 1 }; }\n";
-    const dts = new Map<string, string>();
-    neutralProgram([probe], new Map([[probe, source]]), PUBLISHED).emit(
-      undefined,
-      (name, text) => dts.set(name, text),
-    );
-    expect(publishedErrors(dts).some((e) => e.includes("IHidden"))).toBe(true);
-  });
-});
+    it("le contrôle mord : un type interne cité par une signature publique est vu", () => {
+      const probe = path.join(MEDIA, "format", "__probe__.ts");
+      const source =
+        "/** @internal */\nexport interface IHidden { a: number }\n" +
+        "export function shown(): IHidden { return { a: 1 }; }\n";
+      const dts = new Map<string, string>();
+      neutralProgram([probe], new Map([[probe, source]]), PUBLISHED).emit(
+        undefined,
+        (name, text) => dts.set(name, text),
+      );
+      expect(publishedErrors(dts).some((e) => e.includes("IHidden"))).toBe(
+        true,
+      );
+    });
+  },
+);

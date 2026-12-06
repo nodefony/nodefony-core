@@ -32,7 +32,10 @@ import type { IAudioEngine, MediaTransport } from "../engine/AudioEngine";
 import type { IAudioSessionOptions } from "../engine/AudioSession";
 import { createLevelTap } from "../engine/taps/LevelTap";
 import type { ILevelTap } from "../engine/taps/LevelTap";
-import { createLoudnessTap } from "../engine/taps/LoudnessTap";
+import {
+  createLoudnessTap,
+  loadLoudnessWorklet,
+} from "../engine/taps/LoudnessTap";
 import type { ILoudnessTap } from "../engine/taps/LoudnessTap";
 import { createSpectrumTap } from "../engine/taps/SpectrumTap";
 import type { ISpectrumTap } from "../engine/taps/SpectrumTap";
@@ -130,35 +133,61 @@ export function createPlayerAudio(
     fireMedia(bus, "onNormalization", next);
   };
 
+  /** Quelqu'un regarde les LUFS, ou la normalisation s'en sert — et il y a de quoi mesurer. */
+  const needsLoudness = () =>
+    (watching || wanted.normalize) &&
+    strip !== null &&
+    engine.attached !== null;
+  /** Un chargement du module est en vol : jamais deux à la fois. */
+  let loading = false;
+  // Relus après une attente : l'analyse de flux les croit figés depuis le test d'avant.
+  const currentStrip = (): IChannelStrip | null => strip;
+  const currentTap = (): ILoudnessTap | null => loudnessTap;
+
+  /** Retire la mesure d'intensité : plus un relevé ne sera publié. */
+  const dropLoudness = () => {
+    loudnessTap?.remove();
+    loudnessTap = null;
+    if (loudnessStatus !== "failed") setStatus("off");
+  };
+
   /** Le worklet tourne si quelqu'un regarde les LUFS ou si la normalisation s'en sert. */
   const syncLoudness = () => {
     const ctx = engine.session.context;
-    const need =
-      (watching || wanted.normalize) &&
-      strip !== null &&
-      engine.attached !== null;
-    if (!need) {
-      loudnessTap?.remove();
-      loudnessTap = null;
-      if (loudnessStatus !== "failed") setStatus("off");
+    if (!needsLoudness()) {
+      dropLoudness();
       return;
     }
     if (ctx === null || strip === null) return;
-    if (loudnessTap !== null || loudnessStatus === "loading") return;
-    if (loudnessStatus === "failed") return;
+    if (loudnessTap !== null || loudnessStatus === "failed") return;
+    // Demande retombée puis revenue pendant le chargement : il est toujours en
+    // vol, on le reprend au lieu d'en lancer un second (deux processeurs
+    // publieraient chaque relevé deux fois, le premier ne serait jamais retiré).
     setStatus("loading");
-    const from = strip.input;
+    if (loading) return;
+    loading = true;
     void (async () => {
+      let tap: ILoudnessTap;
       try {
-        const tap = await createLoudnessTap(ctx, from);
-        loudnessTap = tap;
-        tap.onReading = normalize;
-        setStatus("on");
-        // La demande a pu tomber pendant le chargement du module.
-        syncLoudness();
+        await loadLoudnessWorklet(ctx);
+        // La demande a pu tomber pendant le chargement du module : rien à poser.
+        // Sinon, le point de mesure est lu MAINTENANT (la tranche d'aujourd'hui).
+        const into = currentStrip();
+        if (!needsLoudness() || into === null) return;
+        tap = await createLoudnessTap(ctx, into.input);
       } catch {
         setStatus("failed");
+        return;
+      } finally {
+        loading = false;
       }
+      if (!needsLoudness() || currentTap() !== null) {
+        tap.remove();
+        return;
+      }
+      loudnessTap = tap;
+      tap.onReading = normalize;
+      setStatus("on");
     })();
   };
 
@@ -199,18 +228,21 @@ export function createPlayerAudio(
     },
     async release() {
       closeMeters();
-      loudnessTap?.remove();
-      loudnessTap = null;
-      if (loudnessStatus !== "failed") setStatus("off");
+      dropLoudness();
       await engine.release();
       changed();
     },
     async close() {
       closeMeters();
-      loudnessTap = null;
+      // Un relevé resté en file dans le port ne doit plus rien publier.
+      dropLoudness();
       strip = null;
-      await engine.close();
-      changed();
+      try {
+        await engine.close();
+      } finally {
+        // Même si le navigateur refuse la fermeture, plus rien ne traverse la tranche.
+        changed();
+      }
     },
     apply(settings) {
       wanted.dialogue = settings.dialogue;

@@ -25,7 +25,11 @@
 import { AudioWorkletNode, OfflineAudioContext } from "node-web-audio-api";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { MediaPolicyError, dbToGain } from "../src/index";
-import type { ILoudness, SourceKind } from "../src/index";
+import type {
+  IDuckingSpec,
+  ILoudness,
+  SourceKind,
+} from "../src/index";
 import {
   EQ_HIGH_HZ,
   EQ_LOW_HZ,
@@ -54,6 +58,8 @@ import type { IRecordingDevice } from "../src/web/engine/taps/RecorderTap";
 import { createVoiceActivityTap } from "../src/web/engine/taps/VoiceActivityTap";
 import { MediaGraphError } from "../src/web/engine/AudioGraph";
 import { pinkNoiseLoop } from "../consoleDemo/loops";
+import { renderChannels, renderScene } from "./offlineRender";
+import type { At } from "./offlineRender";
 import { VOICE_SECONDS, voiceTrack } from "./referenceVoice";
 import {
   BANK_INPUTS,
@@ -65,6 +71,13 @@ import {
   noise,
   sine,
 } from "../src/web/testing/signals";
+
+/**
+ * Aucun test d'ici ne mesure SON temps : sous la suite entière en parallèle,
+ * un rendu de 100 ms en prend parfois plusieurs secondes (cf {@link HEAVY}).
+ * Les 5 s par défaut de Vitest passent à 30 s, pour ce fichier seulement.
+ */
+vi.setConfig({ testTimeout: 30_000 });
 
 const SR = 48000;
 const A20 = dbToGain(-20);
@@ -133,64 +146,26 @@ function player(
   return node;
 }
 
-/** Programme un geste à l'instant `t` du rendu. */
-type At = (t: number, act: () => void) => void;
-
 /**
  * Rend `seconds` sur `channels` canaux ; `build` construit le graphe et peut
  * programmer des gestes (`at`) pendant le rendu.
  *
- * DÉFAUT DE L'INSTRUMENT, constaté (node-web-audio-api 2.2.0) : environ une
- * fois sur mille, `OfflineAudioContext.suspend()` est rejeté
- * (`InvalidStateError: Error in async function` — une panique Rust que napi
- * avale, cf `js/lib/errors.js` du paquet) ; le rendu se termine alors SANS le
- * geste programmé. Ce n'est pas le moteur testé : la scène est donc refaite à
- * neuf, trois fois au plus, et un rendu dont un geste a manqué n'est jamais
- * jugé.
- *
- * CAUSE, mesurée le 2026-12-05 : `suspend()` n'enregistre son point d'arrêt
- * qu'à l'exécution de sa tâche native, APRÈS l'appel ; si le rendu démarre
- * avant, le point est refusé. Sous charge (cœurs saturés, comme la suite
- * entière en parallèle) : 10 rendus rejetés sur 650 sans attente, 0 sur 650
- * avec {@link settleSuspends}. Sans elle, trois rejets de suite arrivaient
- * pendant `npm run verify`.
+ * Les échantillons rendus sont COPIÉS hors du tampon du paquet, et un rendu
+ * dont un geste a manqué (`suspend()` refusé) n'est jamais jugé : la scène est
+ * refaite à neuf. Les deux défauts de l'instrument (node-web-audio-api 2.2.0),
+ * leur cause et leurs mesures sont écrits en tête de `offlineRender.ts`.
  */
-async function render(
+function render(
   seconds: number,
   build: (ctx: OfflineAudioContext, at: At) => void,
   channels = 2,
 ): Promise<Float32Array[]> {
-  for (let attempt = 1; ; attempt++) {
+  return renderScene((at) => {
     const ctx = new OfflineAudioContext(channels, Math.round(SR * seconds), SR);
-    const gestures: Promise<boolean>[] = [];
-    const at: At = (t, act) => {
-      gestures.push(
-        ctx.suspend(t).then(
-          async () => {
-            act();
-            await ctx.resume();
-            return true;
-          },
-          () => false,
-        ),
-      );
-    };
     build(ctx, at);
-    if (gestures.length > 0) await settleSuspends();
-    const buffer = await ctx.startRendering();
-    const done = await Promise.all(gestures);
-    if (done.every(Boolean))
-      return Array.from({ length: channels }, (_, i) =>
-        buffer.getChannelData(i),
-      );
-    if (attempt === 3)
-      throw new Error("suspend() rejeté trois fois de suite par le paquet");
-  }
+    return ctx;
+  });
 }
-
-/** Laisse au paquet le temps d'enregistrer les `suspend()` demandés, avant `startRendering()`. */
-const settleSuspends = (): Promise<void> =>
-  new Promise((resolve) => setTimeout(resolve, 20));
 
 /** Dérive la sortie d'un nœud stéréo vers les canaux 2 et 3 d'un rendu à 4 canaux. */
 function capture(ctx: BaseAudioContext, node: AudioNode): void {
@@ -812,12 +787,18 @@ const mixGap = (x: Float32Array[], ref: Float32Array[]): number =>
     maxDifference(ch0(x, 3), ch0(ref, 3)),
   );
 /**
- * Rendus lourds (plusieurs secondes d'audio, un AudioWorklet) : sous la
- * charge de la suite entière en parallèle, ils dépassaient les 5 s par
- * défaut de Vitest (constaté : LUFS et ducking, « Test timed out in
- * 5000ms »), sans aucun écart de mesure. Seul le temps est relevé.
+ * Rendus à AudioWorklet : chaque bloc de 128 échantillons fait un aller-retour
+ * entre le fil de rendu (Rust) et le fil JavaScript du processeur, et ce
+ * passage de main s'effondre dès que les cœurs manquent. Mesuré le 2026-12-06
+ * sur le rendu de 7 s du ducking (12 cœurs) : 2,6 à 3,0 s seul ; 9,8 à 10,8 s
+ * quand trois exemplaires tournent ensemble ; 18,7 s à côté de 12 boucles
+ * vides. Les échantillons, eux, sont les mêmes à chaque fois (Σ x² =
+ * 631,717512). Seul le temps est donc relevé — aucune mesure n'est relâchée.
+ * À 30 s, deux rendus de 7 s en parallèle dépassaient encore (« Test timed out
+ * in 30000ms »), et le rendu abandonné, que rien n'arrête, faisait dépasser
+ * les tests suivants.
  */
-const HEAVY = { timeout: 30_000 } as const;
+const HEAVY = { timeout: 120_000 } as const;
 /** Absent : sous −85 dBFS. */
 const GONE = -85;
 /**
@@ -1193,77 +1174,81 @@ describe("rendu réel — intensité (LUFS) par l'AudioWorklet", HEAVY, () => {
   });
 });
 
-describe("rendu réel — vumètres par la banque de crêtes (AudioWorklet)", () => {
-  afterEach(() => {
-    vi.unstubAllGlobals();
-  });
+describe(
+  "rendu réel — vumètres par la banque de crêtes (AudioWorklet)",
+  HEAVY,
+  () => {
+    afterEach(() => {
+      vi.unstubAllGlobals();
+    });
 
-  it("chaque point rend la crête de SON signal ; un mono reste à gauche", async () => {
-    vi.stubGlobal("AudioWorkletNode", AudioWorkletNode);
-    const ctx = new OfflineAudioContext(2, SR, SR);
-    const loud = player(ctx, sine(1000, -6, 1, SR));
-    const soft = player(ctx, sine(1000, -20, 1, SR), new Float32Array(SR));
-    const mono = ctx.createGain();
-    mono.channelCount = 1;
-    mono.channelCountMode = "explicit";
-    const monoSrc = player(ctx, sine(1000, -12, 1, SR));
-    monoSrc.connect(mono);
-    const bank = await createPeakBank(ctx, 6);
-    const a = bank.attach(loud);
-    const b = bank.attach(soft);
-    const c = bank.attach(mono);
-    expect(bank.size).toBe(3);
-    const out = new Float32Array(2);
-    let messages = 0;
-    await ctx.startRendering();
-    // Les envois traversent un port : ils arrivent après le rendu, et se
-    // cumulent (maximum) tant que personne ne lit.
-    await vi.waitFor(() => {
+    it("chaque point rend la crête de SON signal ; un mono reste à gauche", async () => {
+      vi.stubGlobal("AudioWorkletNode", AudioWorkletNode);
+      const ctx = new OfflineAudioContext(2, SR, SR);
+      const loud = player(ctx, sine(1000, -6, 1, SR));
+      const soft = player(ctx, sine(1000, -20, 1, SR), new Float32Array(SR));
+      const mono = ctx.createGain();
+      mono.channelCount = 1;
+      mono.channelCountMode = "explicit";
+      const monoSrc = player(ctx, sine(1000, -12, 1, SR));
+      monoSrc.connect(mono);
+      const bank = await createPeakBank(ctx, 6);
+      const a = bank.attach(loud);
+      const b = bank.attach(soft);
+      const c = bank.attach(mono);
+      expect(bank.size).toBe(3);
+      const out = new Float32Array(2);
+      let messages = 0;
+      await ctx.startRendering();
+      // Les envois traversent un port : ils arrivent après le rendu, et se
+      // cumulent (maximum) tant que personne ne lit.
+      await vi.waitFor(() => {
+        a.readPeak(out);
+        messages++;
+        expect(out[0]).toBeCloseTo(-6, 1);
+      }, 5000);
+      expect(messages).toBeGreaterThan(0);
       a.readPeak(out);
-      messages++;
       expect(out[0]).toBeCloseTo(-6, 1);
-    }, 5000);
-    expect(messages).toBeGreaterThan(0);
-    a.readPeak(out);
-    expect(out[0]).toBeCloseTo(-6, 1);
-    expect(out[1]).toBeCloseTo(-6, 1);
-    b.readPeak(out);
-    expect(out[0]).toBeCloseTo(-20, 1);
-    expect(out[1]).toBe(-Infinity);
-    c.readPeak(out);
-    expect(out[0]).toBeCloseTo(-12, 1);
-    expect(out[1]).toBe(-Infinity);
-    a.remove();
-    b.remove();
-    c.remove();
-    // Retirer deux fois ne lève pas.
-    c.remove();
-    expect(bank.size).toBe(0);
-  });
+      expect(out[1]).toBeCloseTo(-6, 1);
+      b.readPeak(out);
+      expect(out[0]).toBeCloseTo(-20, 1);
+      expect(out[1]).toBe(-Infinity);
+      c.readPeak(out);
+      expect(out[0]).toBeCloseTo(-12, 1);
+      expect(out[1]).toBe(-Infinity);
+      a.remove();
+      b.remove();
+      c.remove();
+      // Retirer deux fois ne lève pas.
+      c.remove();
+      expect(bank.size).toBe(0);
+    });
 
-  it(`au-delà de ${String(BANK_INPUTS)} points, un second nœud ; tout se retire`, async () => {
-    vi.stubGlobal("AudioWorkletNode", AudioWorkletNode);
-    const ctx = new OfflineAudioContext(2, SR / 10, SR);
-    const bank = await createPeakBank(ctx, 6);
-    const readers = Array.from({ length: BANK_INPUTS + 3 }, () =>
-      bank.attach(ctx.createGain()),
-    );
-    expect(bank.size).toBe(BANK_INPUTS + 3);
-    for (const r of readers) r.remove();
-    expect(bank.size).toBe(0);
-    // Le premier nœud a été fermé : un nouveau point en rouvre un.
-    const again = bank.attach(ctx.createGain());
-    expect(bank.size).toBe(1);
-    again.remove();
-  });
+    it(`au-delà de ${String(BANK_INPUTS)} points, un second nœud ; tout se retire`, async () => {
+      vi.stubGlobal("AudioWorkletNode", AudioWorkletNode);
+      const ctx = new OfflineAudioContext(2, SR / 10, SR);
+      const bank = await createPeakBank(ctx, 6);
+      const readers = Array.from({ length: BANK_INPUTS + 3 }, () =>
+        bank.attach(ctx.createGain()),
+      );
+      expect(bank.size).toBe(BANK_INPUTS + 3);
+      for (const r of readers) r.remove();
+      expect(bank.size).toBe(0);
+      // Le premier nœud a été fermé : un nouveau point en rouvre un.
+      const again = bank.attach(ctx.createGain());
+      expect(bank.size).toBe(1);
+      again.remove();
+    });
 
-  it("sans AudioWorklet (page non sécurisée), la boucle garde les analyseurs", async () => {
-    const ctx = new OfflineAudioContext(2, SR / 10, SR);
-    expect((await createPeakLevelFeed(ctx)).engine).toBe("analysers");
-    vi.stubGlobal("AudioWorkletNode", AudioWorkletNode);
-    expect((await createPeakLevelFeed(ctx)).engine).toBe("worklet");
-  });
-});
+    it("sans AudioWorklet (page non sécurisée), la boucle garde les analyseurs", async () => {
+      const ctx = new OfflineAudioContext(2, SR / 10, SR);
+      expect((await createPeakLevelFeed(ctx)).engine).toBe("analysers");
+      vi.stubGlobal("AudioWorkletNode", AudioWorkletNode);
+      expect((await createPeakLevelFeed(ctx)).engine).toBe("worklet");
+    });
+  },
+);
 
 // ── Égaliseur 3 bandes et auxiliaires (console) ──
 
@@ -1792,7 +1777,7 @@ describe(VAD_SUITE, HEAVY, () => {
           }),
         }).start();
       }
-      return (await ctx.startRendering()).getChannelData(0);
+      return ch0(await renderChannels(ctx), 0);
     };
     const [bare, tapped] = await Promise.all([once(false), once(true)]);
     expect(maxDifference(tapped, bare)).toBe(0);
@@ -1860,7 +1845,7 @@ describe(VAD_SUITE, HEAVY, () => {
     voice.assign("master", false);
     capture(ctx, desk.master.output);
     await setup({ desk, music, voice });
-    return (await ctx.startRendering()).getChannelData(2);
+    return ch0(await renderChannels(ctx), 2);
   };
 
   it("ducking : la musique baisse de 12 dB pendant la voix et remonte, sans saut (D5)", async () => {
@@ -1877,41 +1862,40 @@ describe(VAD_SUITE, HEAVY, () => {
     );
   });
 
-  it("ducking : changer la profondeur pendant la voix passe de −32 à −44 sans remonter entre les deux", async () => {
-    // Le changement est asynchrone (`duck()` rend une promesse) : il se joue
-    // pendant une suspension du rendu, attendue avant de reprendre. Même
-    // défaut de l'instrument que `render()` : un `suspend()` rejeté de temps
-    // en temps, la scène est alors refaite.
-    let mix: Float32Array | null = null;
-    for (let attempt = 1; attempt <= 3 && mix === null; attempt++) {
-      vi.stubGlobal("AudioWorkletNode", AudioWorkletNode);
-      const ctx = new OfflineAudioContext(4, SR * 6, SR);
+  /**
+   * La scène de {@link duckScene} sur `seconds`, dont le réglage du ducking
+   * passe de `before` à `after` à 3 s, en pleine voix. Rend le master.
+   */
+  const duckChange = async (
+    seconds: number,
+    before: Omit<IDuckingSpec, "by">,
+    after: Omit<IDuckingSpec, "by">,
+  ): Promise<Float32Array> => {
+    vi.stubGlobal("AudioWorkletNode", AudioWorkletNode);
+    const rendered = await renderScene(async (at) => {
+      const ctx = new OfflineAudioContext(4, SR * seconds, SR);
       const desk = createConsole(createAudioGraph(ctx));
       const music = desk.addChannel("m", {
-        node: player(ctx, sine(HZ.a, -20, 6, SR)),
+        node: player(ctx, sine(HZ.a, -20, seconds, SR)),
         kind: "music",
       });
       const voice = desk.addChannel("v", {
-        node: mono(ctx, voiceTrack(SR, 1, 6)),
+        node: mono(ctx, voiceTrack(SR, 1, seconds)),
         kind: "voice",
       });
       voice.assign("master", false);
       capture(ctx, desk.master.output);
-      await music.duck({ by: ["v"], depthDb: 12 });
-      const changed = ctx.suspend(3).then(
-        async () => {
-          await music.duck({ by: ["v"], depthDb: 24 });
-          await ctx.resume();
-          return true;
-        },
-        () => false,
-      );
-      await settleSuspends();
-      const buffer = await ctx.startRendering();
-      if (await changed) mix = buffer.getChannelData(2);
-    }
-    if (mix === null)
-      throw new Error("suspend() rejeté trois fois de suite par le paquet");
+      await music.duck({ by: ["v"], ...before });
+      at(3, () => music.duck({ by: ["v"], ...after }));
+      return ctx;
+    });
+    return ch0(rendered, 2);
+  };
+
+  it("ducking : changer la profondeur pendant la voix passe de −32 à −44 sans remonter entre les deux", async () => {
+    // Le changement est asynchrone (`duck()` rend une promesse) : il se joue
+    // pendant une suspension du rendu, attendue avant de reprendre.
+    const mix = await duckChange(6, { depthDb: 12 }, { depthDb: 24 });
     expect(ampIn(mix, HZ.a, 2, 2.9)).toBeCloseTo(-32, 1);
     expect(ampIn(mix, HZ.a, 3.5, 4.5)).toBeCloseTo(-44, 1);
     // Pendant le passage, jamais au-dessus de −32 : la détection a gardé son état.
@@ -1974,36 +1958,11 @@ describe(VAD_SUITE, HEAVY, () => {
   });
 
   it("ducking : changer le retour pendant la voix garde la détection (pas de remontée) et vaut pour la suite", async () => {
-    let mix: Float32Array | null = null;
-    for (let attempt = 1; attempt <= 3 && mix === null; attempt++) {
-      vi.stubGlobal("AudioWorkletNode", AudioWorkletNode);
-      const ctx = new OfflineAudioContext(4, SR * 7, SR);
-      const desk = createConsole(createAudioGraph(ctx));
-      const music = desk.addChannel("m", {
-        node: player(ctx, sine(HZ.a, -20, 7, SR)),
-        kind: "music",
-      });
-      const voice = desk.addChannel("v", {
-        node: mono(ctx, voiceTrack(SR, 1, 7)),
-        kind: "voice",
-      });
-      voice.assign("master", false);
-      capture(ctx, desk.master.output);
-      await music.duck({ by: ["v"], depthDb: 12, releaseMs: 300 });
-      const changed = ctx.suspend(3).then(
-        async () => {
-          await music.duck({ by: ["v"], depthDb: 12, releaseMs: 3000 });
-          await ctx.resume();
-          return true;
-        },
-        () => false,
-      );
-      await settleSuspends();
-      const buffer = await ctx.startRendering();
-      if (await changed) mix = buffer.getChannelData(2);
-    }
-    if (mix === null)
-      throw new Error("suspend() rejeté trois fois de suite par le paquet");
+    const mix = await duckChange(
+      7,
+      { depthDb: 12, releaseMs: 300 },
+      { depthDb: 12, releaseMs: 3000 },
+    );
     for (const level of trajectory(mix, 3, 3.4))
       expect(level).toBeLessThan(-31.5);
     // Retour de 3 s : une seconde après la fin de la tenue, encore loin de −20.
@@ -2247,7 +2206,8 @@ describe("rendu réel — programmes : bascule sans trou, mode contrôle (nodefo
           seen.push(selector.law ?? "aucune");
         });
       };
-    const [lawAuto, lawPower]: string[][] = [[], []];
+    const lawAuto: string[] = [];
+    const lawPower: string[] = [];
     const [same, power] = await Promise.all([
       render(0.5, scene("auto", lawAuto)).then((x) => ch0(x, 0)),
       render(0.5, scene("power", lawPower)).then((x) => ch0(x, 0)),

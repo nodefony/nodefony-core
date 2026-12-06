@@ -42,7 +42,9 @@ export function psiOf(ts: Uint8Array): Uint8Array<ArrayBuffer> | null {
       // Section PAT : pointer_field, puis 8 octets d'en-tête ; 1er programme non nul.
       const sec = i + 5 + (ts[i + 4] ?? 0);
       const len = (((ts[sec + 1] ?? 0) & 0x0f) << 8) | (ts[sec + 2] ?? 0);
-      for (let p = sec + 8; p + 4 <= sec + 3 + len - 4; p += 4) {
+      // Une longueur de section qui ment ne fait rien lire hors du paquet.
+      const end = Math.min(sec + 3 + len - 4, i + TS_PACKET);
+      for (let p = sec + 8; p + 4 <= end; p += 4) {
         const program = ((ts[p] ?? 0) << 8) | (ts[p + 1] ?? 0);
         if (program !== 0) {
           pmtPid = (((ts[p + 2] ?? 0) & 0x1f) << 8) | (ts[p + 3] ?? 0);
@@ -215,8 +217,12 @@ export function prepareEntry(
 /** PID des paquets de bourrage (ISO/IEC 13818-1, §2.4.3.3) : ignorés de tous. */
 export const NULL_PID = 0x1fff;
 
-/** Fait du paquet de `ts` à `at` un paquet de bourrage (réécrit en place). */
+/**
+ * Fait du paquet de `ts` à `at` un paquet de bourrage (réécrit en place).
+ * Rien si le paquet n'est pas entier dans `ts`.
+ */
 export function nullPacket(ts: Uint8Array, at: number): void {
+  if (at < 0 || at + TS_PACKET > ts.length) return;
   ts.fill(0xff, at, at + TS_PACKET);
   ts.set([0x47, NULL_PID >> 8, NULL_PID & 0xff, 0x10], at);
 }
@@ -227,11 +233,12 @@ export function nullPacket(ts: Uint8Array, at: number): void {
  * n'a pas ce début, refuse le segment et le recharge. Les octets orphelins
  * deviennent du bourrage du champ d'adaptation, dans le même paquet ; la
  * longueur du PES baisse d'autant. Rien si le paquet ne s'y prête pas
- * (pas un début de PES audio, `stream_id` 0xC0 à 0xDF, ou aucun mot de
+ * (pas entier dans `ts`, pas un début de PES audio, `stream_id` 0xC0 à 0xDF, ou aucun mot de
  * synchronisation ADTS — ISO/IEC 13818-7 §6.2 — dans le paquet). `ts` est
  * réécrit en place.
  */
 export function alignAdts(ts: Uint8Array, at: number): void {
+  if (at < 0 || at + TS_PACKET > ts.length) return;
   const afc = ((ts[at + 3] ?? 0) >> 4) & 3;
   if ((afc & 1) === 0) return;
   const afSize = (afc & 2) !== 0 ? 1 + (ts[at + 4] ?? 0) : 0;
@@ -259,6 +266,8 @@ export function alignAdts(ts: Uint8Array, at: number): void {
   } else {
     out.set(ts.subarray(at + 4, at + 4 + afSize), 4);
     out[4] = afSize - 1 + n;
+    // Champ de longueur 0 : il n'avait pas d'octet de drapeaux, il lui en faut un.
+    if (afSize === 1) out[5] = 0;
   }
   const pesAt = 4 + afSize + n;
   out.set(ts.subarray(pes, data), pesAt);

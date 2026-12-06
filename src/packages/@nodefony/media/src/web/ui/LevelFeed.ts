@@ -12,6 +12,9 @@
 import { holdInto, settleInto } from "../../model/ballistics";
 import type { IStereoLevel } from "../../model/types";
 import { CLIP_DBFS, METER_FLOOR_DBFS } from "../../model/units";
+
+/** Le seuil d'écrêtage en simple précision, comme les crêtes lues. */
+const CLIP_DBFS_F32 = Math.fround(CLIP_DBFS);
 import { createLevelTap, silentStereo } from "../engine/taps/LevelTap";
 import type { ILevelTap } from "../engine/taps/LevelTap";
 import { createPeakBank } from "../engine/taps/PeakBank";
@@ -101,8 +104,11 @@ export function createLevelFeed(
         measured[0] = levels.left.peak;
         measured[1] = levels.right.peak;
       } else p.tap.readPeak(measured);
-      if (measured[0] >= CLIP_DBFS || measured[1] >= CLIP_DBFS)
-        p.clipUntil = now + CLIP_HOLD_MS;
+      // `measured` est en simple précision, où −0,3 s'arrondit juste SOUS
+      // le seuil : on compare au seuil arrondi de la même façon.
+      for (let c = 0; c < measured.length; c++)
+        if ((measured[c] ?? METER_FLOOR_DBFS) >= CLIP_DBFS_F32)
+          p.clipUntil = now + CLIP_HOLD_MS;
       settleInto(p.frame.peak, measured, dt, METER_FLOOR_DBFS);
       holdInto(p.frame.hold, p.since, measured, now, dt, METER_FLOOR_DBFS);
       p.frame.clip = now < p.clipUntil;

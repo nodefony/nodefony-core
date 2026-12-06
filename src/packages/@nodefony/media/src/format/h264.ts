@@ -142,10 +142,24 @@ function skipScalingList(r: NalBitReader, size: number): void {
 }
 
 /**
+ * Une valeur lue dans le flux, refusée au-delà de la borne que la norme lui
+ * donne : un SPS vient de l'extérieur, et ses champs servent ensuite de
+ * largeurs de lecture et de bornes de boucle.
+ */
+function within(value: number, max: number, name: string): number {
+  if (value > max) throw new RangeError(`${name} hors norme`);
+  return value;
+}
+
+/**
  * Lit un SPS jusqu'à `frame_mbs_only_flag` (le NAL complet, octet d'en-tête
  * compris).
  *
- * @throws RangeError si le NAL est tronqué
+ * @throws RangeError si le NAL est tronqué, ou si un champ sort des bornes de
+ *   la norme (§7.4.2.1.1 : `log2_max_frame_num_minus4` et
+ *   `log2_max_pic_order_cnt_lsb_minus4` de 0 à 12, `pic_order_cnt_type` de 0
+ *   à 2, `num_ref_frames_in_pic_order_cnt_cycle` de 0 à 255,
+ *   `max_num_ref_frames` de 0 à 16)
  */
 export function readSps(nal: Uint8Array): ISps {
   const r = new NalBitReader(nal, 1, nal.length);
@@ -165,19 +179,20 @@ export function readSps(nal: Uint8Array): ISps {
         if (r.bit() === 1) skipScalingList(r, i < 6 ? 16 : 64);
     }
   }
-  const frameNumBits = r.ue() + 4;
-  const pocType = r.ue();
+  const frameNumBits = within(r.ue(), 12, "log2_max_frame_num_minus4") + 4;
+  const pocType = within(r.ue(), 2, "pic_order_cnt_type");
   let pocBits = 0;
   let deltaPocAlwaysZero = false;
-  if (pocType === 0) pocBits = r.ue() + 4;
+  if (pocType === 0)
+    pocBits = within(r.ue(), 12, "log2_max_pic_order_cnt_lsb_minus4") + 4;
   else if (pocType === 1) {
     deltaPocAlwaysZero = r.bit() === 1;
     r.se();
     r.se();
-    const cycle = r.ue();
+    const cycle = within(r.ue(), 255, "num_ref_frames_in_pic_order_cnt_cycle");
     for (let i = 0; i < cycle; i++) r.se();
   }
-  const maxRefFrames = r.ue();
+  const maxRefFrames = within(r.ue(), 16, "max_num_ref_frames");
   r.bit(); // gaps_in_frame_num_value_allowed_flag
   r.ue(); // pic_width_in_mbs_minus1
   r.ue(); // pic_height_in_map_units_minus1
@@ -581,7 +596,13 @@ function playEntry(nals: readonly INal[], patch: boolean): IEntryPlan {
         entered = true;
         const from = Math.max(0, m.frameNum - (refWindow - 1));
         for (let f = from; f < m.frameNum; f++) refs.push(f);
-      } else if (m.sliceType === I) {
+      } else if (
+        m.sliceType === I &&
+        // La 2e trame d'une image codée en trames (PAFF) peut être I elle
+        // aussi : même `frame_num` que la référence qui la précède, ce n'est
+        // pas l'image clé suivante.
+        !(m.field && refs.at(-1) === m.frameNum)
+      ) {
         return { verdict: true, patches }; // image clé suivante : tout le groupe est lisible
       }
       // Listes de références plus longues que les images présentes : ffmpeg

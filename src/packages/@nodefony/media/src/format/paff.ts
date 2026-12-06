@@ -389,6 +389,14 @@ export function mergePaffSegment(
       firstFlags = dv.getUint32(at);
       at += 4;
     }
+    // Le nombre annoncé vient de l'extérieur : avant d'allouer un échantillon,
+    // sa table doit tenir dans le `trun`, et — sans table (tout par défaut) —
+    // il ne peut pas y avoir plus d'échantillons que d'octets dans le segment.
+    const fields = [TRUN_DURATION, TRUN_SIZE, TRUN_FLAGS, TRUN_CTO].filter(
+      (f) => (flags & f) !== 0,
+    ).length;
+    if (at + count * fields * 4 > run.end || count > segment.length)
+      return null;
     const samples: ISample[] = [];
     for (let i = 0; i < count; i++) {
       const s: ISample = { ...defaults };
@@ -410,7 +418,6 @@ export function mergePaffSegment(
       }
       samples.push(s);
     }
-    if (at > run.end) return null;
 
     // Ce que chaque échantillon porte, et quand il se décode (depuis le début du segment).
     const infos: (ISliceInfo | null)[] = [];
@@ -504,6 +511,8 @@ export function mergePaffSegment(
       if (sidx.type !== "sidx" || sidx.start > moof.start) continue;
       const v = segment[sidx.body] ?? 0;
       const refs = sidx.body + (v === 0 ? 20 : 28);
+      // `sidx` trop court pour une référence : rien n'est lu ni écrit hors de lui.
+      if (refs + 16 > sidx.end) continue;
       const n = dv.getUint16(refs + 2);
       if (n !== 1) continue;
       const ref = dv.getUint32(refs + 4);

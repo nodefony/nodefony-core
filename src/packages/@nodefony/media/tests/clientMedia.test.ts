@@ -750,7 +750,7 @@ describe("garde-fous — ce qui ne doit pas passer par Web Audio", () => {
     const radio = {
       ...ok,
       transport: "cors",
-      src: "https://icecast.radiofrance.fr/fip-hifi.aac",
+      src: "https://radio.example/stream-hifi.aac",
     } as const;
     expect(routeRefusal({ ...radio, crossOrigin: "anonymous" })).toBeNull();
     expect(routeRefusal({ ...radio, crossOrigin: null })?.reason).toBe(
