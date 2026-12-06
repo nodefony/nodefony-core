@@ -14,7 +14,7 @@
  * `@env` NF_BROWSER_PASSWORD mot de passe associé
  * `@env` NF_BROWSER_WHOAMI chemin qui répond 2xx à une session authentifiée, et 401/403 ou un 2xx portant `{ user: null }` sinon — prouve une session reprise (défaut `/nodefony/security/api/auth/me` ; vide = aucune reprise)
  * `@env` NF_BROWSER_ENGINE navigateur imposé (chromium, chrome, msedge, firefox, webkit) ; sans lui, le premier qui répond
- * `@env` NF_BROWSER_COLOR_SCHEME schéma de couleurs émulé (light, dark, no-preference) ; sans lui, celui du navigateur
+ * `@env` NF_BROWSER_COLOR_SCHEME schéma de couleurs émulé (light, dark, no-preference) ; sans lui, aucune émulation : celui du navigateur, et chaque `<iframe>` suit le `color-scheme` de son élément
  * `@env` NF_BROWSER_REDUCED_MOTION préférence de mouvement émulée (reduce, no-preference) — `reduce` mesure une page à fondus au repos
  * `@env` NF_BROWSER_STORAGE entrées de stockage local posées AVANT chargement (`clé=valeur`, séparées par des virgules)
  */
@@ -278,7 +278,12 @@ export async function open({ anonymous = false, permissions = [] } = {}) {
     ...(VIEWPORT.mobile
       ? { isMobile: true, hasTouch: true, deviceScaleFactor: 2 }
       : {}),
-    ...(COLOR_SCHEME ? { colorScheme: COLOR_SCHEME } : {}),
+    // Sans schéma demandé : `null`, AUCUNE émulation. Omettre la clé ne suffit
+    // pas — le pilote émule alors `light` sur tous les cadres, et un `<iframe>`
+    // ne suit plus le `color-scheme` de l'élément qui l'embarque (CSS Color
+    // Adjustment 1 §2.3), règle que le moteur applique bel et bien. Mesuré : un
+    // courriel en aperçu restait clair sous `color-scheme: dark`.
+    colorScheme: COLOR_SCHEME ?? null,
     ...(REDUCED_MOTION ? { reducedMotion: REDUCED_MOTION } : {}),
     ...(permissions.length > 0 ? { permissions } : {}),
   };

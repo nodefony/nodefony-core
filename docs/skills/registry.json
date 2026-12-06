@@ -13791,6 +13791,10 @@
                 "help": ""
               },
               {
+                "name": "NF_BROWSER_FRAME",
+                "help": ""
+              },
+              {
                 "name": "NF_BROWSER_FULLPAGE",
                 "help": ""
               },

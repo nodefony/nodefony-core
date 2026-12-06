@@ -45,6 +45,13 @@ fond effectif, rapport de contraste, police, verdict WCAG, taille rendue.
   OUVERTE de l'hôte (`#ma-barre >>> .bouton`), segment après segment. Le fond effectif traverse la
   frontière de la même façon : au-dessus de la racine fantôme, c'est l'hôte qui fait fond.
 
+- **Un document dans un `<iframe>` est hors de portée d'un sélecteur**, et un cadre `sandbox`
+  sans `allow-same-origin` a une origine opaque que la page ne peut pas lire du tout.
+  `NF_BROWSER_FRAME=<sélecteur du cadre>` rejoue la mesure entière DANS son document (le pilote
+  y évalue, pas la page) et la rend sous `frame` : son `theme`, ses `probes`, ses familles. Les
+  sondes de `NF_BROWSER_PROBES` sont cherchées des deux côtés ; celles qui visent l'autre
+  document y sortent `absent`. Cadre introuvable : code 65.
+
 - **Le fond effectif empile TOUTES les couches** jusqu'au premier ancêtre opaque, puis les compose.
   Deux erreurs à ne pas refaire : lire `backgroundColor` sur l'élément rend `rgba(0,0,0,0)` et un
   contraste faux ; s'arrêter à la première couche non transparente traite un voile à 13 % comme un
