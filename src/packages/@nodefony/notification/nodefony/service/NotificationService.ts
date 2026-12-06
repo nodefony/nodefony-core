@@ -48,7 +48,11 @@ import type {
   AttachmentSourceName,
   IAttachmentSource,
 } from "../interfaces/IAttachmentSource";
-import { TemplateComposer } from "../src/templates/TemplateComposer";
+import {
+  TemplateComposer,
+  type ITemplatePreview,
+  type ITemplateSummary,
+} from "../src/templates/TemplateComposer";
 import {
   DEFAULT_UNSUBSCRIBE_TOPIC,
   UnsubscribeLinks,
@@ -431,7 +435,41 @@ class NotificationService extends Service implements INotificationService {
           ? null
           : path.join(module.path, TEMPLATES_DIR);
       },
+      modules: () =>
+        Object.entries(kernel?.getModules() ?? {})
+          .filter(([, module]) => !module.isApp)
+          .map(([name]) => name),
     });
+  }
+
+  /**
+   * Liste les gabarits de courriel de l'application et des modules, avec
+   * leurs langues ou l'erreur qui les empêche de se charger — pour l'aperçu
+   * de développement.
+   *
+   * @returns les gabarits, application d'abord.
+   */
+  listTemplates(): Promise<ITemplateSummary[]> {
+    this.#composer ??= this.#createComposer();
+    return this.#composer.list();
+  }
+
+  /**
+   * Compose un gabarit avec ses données d'exemple (`preview.json`), par le même
+   * chemin que {@link compose} — pour l'aperçu de développement.
+   *
+   * @param template - `nom` ou `module:nom`
+   * @param locale - langue demandée ; absente = langue de l'application
+   * @returns l'aperçu ; une erreur de rendu y est rangée.
+   * @throws NotificationError gabarit introuvable ou illisible, `preview.json`
+   *   invalide.
+   */
+  previewTemplate(
+    template: string,
+    locale?: string | null,
+  ): Promise<ITemplatePreview> {
+    this.#composer ??= this.#createComposer();
+    return this.#composer.preview(template, locale);
   }
 
   /** {@inheritDoc INotificationService.status} */

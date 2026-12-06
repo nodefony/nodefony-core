@@ -10,6 +10,7 @@ import {
 import NotificationService from "./nodefony/service/NotificationService";
 import NotificationSend from "./nodefony/command/notification-send";
 import { mountUnsubscribeRoute } from "./nodefony/controller/UnsubscribeController";
+import { mountPreviewRoutes } from "./nodefony/controller/PreviewController";
 import type { INotificationService } from "./nodefony/interfaces/INotificationService";
 
 /**
@@ -60,6 +61,8 @@ class NotificationModule extends Module {
     if (options.enabled && options.unsubscribe.secret !== null) {
       mountUnsubscribeRoute(this, options.unsubscribe.path);
     }
+    // Aperçu des gabarits : en développement seulement, refusé AU MONTAGE.
+    mountPreviewRoutes(this, this.kernel?.environment);
     return this;
   }
 
@@ -117,7 +120,16 @@ export {
   TemplateComposer,
   createLinkBuilder,
 } from "./nodefony/src/templates/TemplateComposer";
-export type { ITemplateComposerOptions } from "./nodefony/src/templates/TemplateComposer";
+export type {
+  ITemplateComposerOptions,
+  ITemplatePreview,
+  ITemplateSummary,
+} from "./nodefony/src/templates/TemplateComposer";
+export {
+  default as PreviewController,
+  PREVIEW_INDEX_ROUTE,
+  PREVIEW_TEMPLATE_ROUTE,
+} from "./nodefony/controller/PreviewController";
 export {
   DEFAULT_HTML_LAYOUT,
   LAYOUT_PALETTE,

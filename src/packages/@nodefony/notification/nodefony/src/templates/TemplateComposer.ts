@@ -36,12 +36,23 @@ const TEMPLATE_NAME = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
 const FILE_NAME = /^(.+)\.(subject|text|html)\.eta$/;
 const LAYOUT_NAME = "@layout";
 
+/** Données d'exemple de l'aperçu, posées à côté des fichiers du gabarit. */
+const PREVIEW_DATA = "preview.json";
+
+/** Une partie compilée et le fichier d'où elle vient, nommé par ses erreurs. */
+interface ICompiledPart {
+  readonly render: TemplateFunction;
+  readonly file: string;
+}
+
 /** Une langue d'un gabarit : ses parties compilées, toutes d'un même dossier. */
-type LocaleParts = Partial<Record<Part, TemplateFunction>>;
+type LocaleParts = Partial<Record<Part, ICompiledPart>>;
 
 /** Un gabarit chargé : ses langues et le choix de la langue, bâti une fois. */
 interface ITemplateSet {
   readonly locales: ReadonlyMap<string, LocaleParts>;
+  /** Dossiers cherchés, du MOINS au PLUS prioritaire. */
+  readonly dirs: readonly string[];
   /** `style.css` du dossier le plus prioritaire qui en porte une, sinon `""`. */
   readonly css: string;
   readonly pick: (requested: IComposeOptions["locale"]) => string;
@@ -59,6 +70,38 @@ export interface ITemplateComposerOptions {
   readonly appDir: string | null;
   /** `<module>/nodefony/notifications` d'un module chargé, sinon `null`. */
   readonly moduleDir: (module: string) => string | null;
+  /**
+   * Modules chargés, l'application exclue : ceux dont {@link TemplateComposer.list}
+   * parcourt les gabarits. Absent = seuls ceux de l'application sont listés.
+   */
+  readonly modules?: () => Iterable<string>;
+}
+
+/** Un gabarit trouvé par {@link TemplateComposer.list}. */
+export interface ITemplateSummary {
+  /** `nom` (application) ou `module:nom`, tel que `compose` le reçoit. */
+  readonly ref: string;
+  /** Langues disponibles, triées ; vide si le gabarit ne se charge pas. */
+  readonly locales: readonly string[];
+  /** Pourquoi le gabarit ne se charge pas, sinon `null`. */
+  readonly error: NotificationError | null;
+}
+
+/** L'aperçu d'un gabarit : ce que rend `compose` avec ses données d'exemple. */
+export interface ITemplatePreview {
+  readonly ref: string;
+  /** Langues disponibles, triées. */
+  readonly locales: readonly string[];
+  /** Langue retenue pour la demande, par la même règle que `compose`. */
+  readonly locale: string;
+  /** Fichier `preview.json` lu, ou `null` (données vides). */
+  readonly dataFile: string | null;
+  /** Données passées à `compose`. */
+  readonly data: Readonly<Record<string, unknown>>;
+  /** Le message composé, ou `null` si `compose` a levé. */
+  readonly message: IComposedMessage | null;
+  /** L'erreur de `compose` (variable absente, lien refusé…), sinon `null`. */
+  readonly error: NotificationError | null;
 }
 
 function isPart(value: string | undefined): value is Part {
@@ -82,6 +125,53 @@ function textDirection(locale: string): "ltr" | "rtl" {
   } catch {
     return "ltr";
   }
+}
+
+/** Nom de dossier lisible comme un nom de gabarit ou de module. */
+function isTemplateName(name: string): boolean {
+  return TEMPLATE_NAME.test(name);
+}
+
+/** Objet JSON (ni tableau, ni valeur nue) : les valeurs d'un gabarit. */
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** Sous-dossiers d'un dossier ; `[]` s'il n'existe pas. */
+async function subdirectories(dir: string): Promise<string[]> {
+  try {
+    const entries = await readdir(dir, { withFileTypes: true });
+    return entries
+      .filter((entry) => entry.isDirectory() && isTemplateName(entry.name))
+      .map((entry) => entry.name);
+  } catch (error) {
+    if (isMissing(error)) return [];
+    throw error;
+  }
+}
+
+/**
+ * Rapporte une erreur levée en rendant ou en compilant un gabarit à la forme
+ * du module : une `NotificationError` passe telle quelle (lien refusé), même
+ * enveloppée par Eta ; toute autre (variable absente, syntaxe) devient
+ * `NOTIFICATION_TEMPLATE_INVALID`, avec le fichier fautif et la ligne qu'Eta
+ * désigne (option `debug`).
+ */
+function templateError(
+  error: unknown,
+  ref: string,
+  context: { locale?: string; part?: Part; file: string },
+): NotificationError {
+  if (error instanceof NotificationError) return error;
+  if (error instanceof Error && error.cause instanceof NotificationError) {
+    return error.cause;
+  }
+  const detail = error instanceof Error ? error.message : String(error);
+  return new NotificationError(
+    `gabarit « ${ref} » : ${context.file}\n${detail}`,
+    "NOTIFICATION_TEMPLATE_INVALID",
+    { template: ref, ...context },
+  );
 }
 
 function isMissing(error: unknown): boolean {
@@ -170,7 +260,10 @@ export class TemplateComposer {
 
   constructor(options: ITemplateComposerOptions) {
     this.#options = options;
-    const common = { useWith: true, cache: false } as const;
+    // `debug` : une erreur d'exécution nomme sa ligne et en montre le
+    // voisinage (« user is not defined » seul ne dit pas où). Coût : une
+    // affectation par balise, sur un gabarit déjà compilé.
+    const common = { useWith: true, cache: false, debug: true } as const;
     this.#html = new Eta({ ...common, autoEscape: true });
     this.#plain = new Eta({ ...common, autoEscape: false, autoTrim: false });
     this.#link = createLinkBuilder(options.publicUrl);
@@ -209,9 +302,16 @@ export class TemplateComposer {
       // Après la feuille du layout : l'application, puis le gabarit.
       css: `${this.#layoutCss}\n${set.css}`,
     };
+    const render = (engine: Eta, part: Part, compiled: ICompiledPart) => {
+      try {
+        return engine.render(compiled.render, locals);
+      } catch (error) {
+        throw templateError(error, ref, { locale, part, file: compiled.file });
+      }
+    };
     const out: { subject?: string; text?: string; html?: string } = {};
     if (parts.subject !== undefined) {
-      const subject = this.#plain.render(parts.subject, locals).trim();
+      const subject = render(this.#plain, "subject", parts.subject).trim();
       if (subject === "" || /[\r\n]/.test(subject)) {
         throw new NotificationError(
           `gabarit « ${ref} » (${locale}) : le sujet doit tenir sur une ligne non vide`,
@@ -223,16 +323,129 @@ export class TemplateComposer {
     }
     locals.subject = out.subject ?? "";
     if (parts.text !== undefined) {
-      out.text = `${this.#plain
-        .render(parts.text, locals)
+      out.text = `${render(this.#plain, "text", parts.text)
         .replace(/\r\n?/g, "\n")
         .replace(/^\n+/, "")
         .trimEnd()}\n`;
     }
     if (parts.html !== undefined) {
-      out.html = await inlineStyles(this.#html.render(parts.html, locals));
+      out.html = await inlineStyles(render(this.#html, "html", parts.html));
     }
     return out;
+  }
+
+  /**
+   * Liste les gabarits trouvés : ceux de l'application, puis ceux des modules
+   * (`module:nom`, y compris ceux que l'application seule traduit), chacun
+   * avec ses langues — ou l'erreur qui l'empêche de se charger.
+   *
+   * @returns les gabarits, application d'abord, puis par ordre alphabétique.
+   * @throws Error une lecture de dossier qui échoue pour une autre raison
+   *   qu'une absence.
+   */
+  async list(): Promise<ITemplateSummary[]> {
+    const { appDir, moduleDir } = this.#options;
+    const app: string[] = [];
+    const owned = new Set<string>();
+    if (appDir !== null) {
+      for (const name of await subdirectories(appDir)) {
+        const dir = path.join(appDir, name);
+        const entries = await readdir(dir);
+        if (entries.some((entry) => entry.endsWith(".eta"))) {
+          app.push(name);
+        } else if (moduleDir(name) !== null) {
+          // `notifications/<module>/<nom>/` : traduction d'un gabarit de module.
+          for (const sub of await subdirectories(dir)) {
+            owned.add(`${name}:${sub}`);
+          }
+        }
+      }
+    }
+    for (const module of this.#options.modules?.() ?? []) {
+      const dir = moduleDir(module);
+      if (dir === null || !isTemplateName(module)) continue;
+      for (const sub of await subdirectories(dir))
+        owned.add(`${module}:${sub}`);
+    }
+    const refs = [...app.sort(), ...[...owned].sort()];
+    return Promise.all(
+      refs.map(async (ref): Promise<ITemplateSummary> => {
+        try {
+          const set = await this.#load(ref);
+          return { ref, locales: [...set.locales.keys()].sort(), error: null };
+        } catch (error) {
+          if (!(error instanceof NotificationError)) throw error;
+          return { ref, locales: [], error };
+        }
+      }),
+    );
+  }
+
+  /**
+   * Compose `ref` avec ses données d'exemple : `preview.json` posé à côté de
+   * ses fichiers (dossier le plus prioritaire qui en porte un), sinon un objet
+   * vide — une variable absente doit se VOIR. Passe par {@link compose} : ce
+   * qui s'affiche est ce qui part.
+   *
+   * @param ref - `nom` ou `module:nom`
+   * @param locale - langue demandée ; absente = langue de l'application
+   * @returns l'aperçu ; une erreur de rendu y est rangée, jamais levée.
+   * @throws NotificationError le gabarit ne se charge pas (introuvable, mal
+   *   nommé) ou `preview.json` ne se lit pas.
+   */
+  async preview(
+    ref: string,
+    locale?: string | null,
+  ): Promise<ITemplatePreview> {
+    const set = await this.#load(ref);
+    const chosen = set.pick(locale);
+    const { file, data } = await this.#readPreviewData(ref, set.dirs);
+    const base = {
+      ref,
+      locales: [...set.locales.keys()].sort(),
+      locale: chosen,
+      dataFile: file,
+      data,
+    };
+    try {
+      const message = await this.compose(ref, { locale: chosen, data });
+      return { ...base, message, error: null };
+    } catch (error) {
+      if (!(error instanceof NotificationError)) throw error;
+      return { ...base, message: null, error };
+    }
+  }
+
+  /** `preview.json` du dossier le plus prioritaire qui en porte un. */
+  async #readPreviewData(
+    ref: string,
+    dirs: readonly string[],
+  ): Promise<{ file: string | null; data: Readonly<Record<string, unknown>> }> {
+    for (const dir of [...dirs].reverse()) {
+      const file = path.join(dir, PREVIEW_DATA);
+      let source: string;
+      try {
+        source = await readFile(file, "utf8");
+      } catch (error) {
+        if (isMissing(error)) continue;
+        throw error;
+      }
+      let data: unknown;
+      try {
+        data = JSON.parse(source);
+      } catch (error) {
+        throw templateError(error, ref, { file });
+      }
+      if (!isRecord(data)) {
+        throw new NotificationError(
+          `gabarit « ${ref} » : ${file} doit contenir un objet JSON (les valeurs du gabarit)`,
+          "NOTIFICATION_TEMPLATE_INVALID",
+          { template: ref, file },
+        );
+      }
+      return { file, data };
+    }
+    return { file: null, data: {} };
   }
 
   /** Gabarit chargé et compilé — mémoïsé en production, relu sinon. */
@@ -340,9 +553,12 @@ export class TemplateComposer {
         await Promise.all(
           [...parts].map(async ([part, file]) => {
             const source = await readFile(file, "utf8");
-            compiled[part] = (
-              part === "html" ? this.#html : this.#plain
-            ).compile(source);
+            const engine = part === "html" ? this.#html : this.#plain;
+            try {
+              compiled[part] = { render: engine.compile(source), file };
+            } catch (error) {
+              throw templateError(error, ref, { locale, part, file });
+            }
           }),
         );
         locales.set(locale, compiled);
@@ -361,6 +577,7 @@ export class TemplateComposer {
     const fallback = lookup(defaultLocale);
     return {
       locales,
+      dirs,
       css: await css,
       pick: (requested) => {
         const chosen = lookup(requested);

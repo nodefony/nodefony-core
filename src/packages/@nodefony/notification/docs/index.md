@@ -383,6 +383,39 @@ width="…" height="…">`, fichier dans `public/` de l'application. En PNG ou J
 - **Échappement** : `<%= x %>` échappe dans le HTML, jamais dans le sujet ni le texte ;
   `<%~ x %>` n'échappe nulle part.
 - **Production** : les gabarits compilés sont gardés ; ailleurs ils sont relus à chaque envoi.
+- **Une erreur de gabarit** (variable absente, syntaxe) lève `NOTIFICATION_TEMPLATE_INVALID`
+  avec le fichier fautif et la ligne désignée, à l'envoi comme dans l'aperçu.
+
+### Voir un gabarit avant de l'envoyer
+
+En **développement**, `/nodefony/notification/preview` liste les gabarits de l'application et
+des modules ; chacun s'ouvre sur sa page d'aperçu :
+
+```
+/nodefony/notification/preview/welcome?locale=fr&theme=dark
+/nodefony/notification/preview/security:password-reset?locale=en
+```
+
+- **Ce qui s'affiche est ce qui part** : l'aperçu appelle `compose`. Sujet en tête, HTML dans un
+  cadre isolé (`sandbox` : aucun script du gabarit ne s'exécute), version texte à côté.
+- **`theme`** (`light`, `dark`, absent = celui du système) impose le thème au cadre : ses
+  `@media (prefers-color-scheme: dark)` s'appliquent comme chez le destinataire. **`locale`** suit
+  la règle de l'envoi.
+- **Données d'exemple** : `preview.json`, posé à côté des fichiers du gabarit, est un objet passé
+  en `data` :
+
+  ```json
+  { "name": "Ada" }
+  ```
+
+  Sans lui, `data` est vide : une variable que le gabarit lit s'affiche comme une erreur — code,
+  fichier, ligne — plutôt que de se masquer. Pour un gabarit de module, celui du dossier de
+  l'application passe devant celui du module.
+
+- **Jamais hors développement** : la route n'est pas montée, elle répond 404. Rendre un gabarit
+  avec des données choisies par le visiteur, au nom de votre domaine, ferait de la page une
+  machine à courriels d'hameçonnage. Une zone du pare-feu qui protège `/nodefony` protège aussi
+  l'aperçu.
 
 ### Liens : l'adresse configurée, jamais l'hôte de la requête
 
@@ -662,30 +695,30 @@ verdict qu'on lui dicte — de quoi éprouver réessais et échecs sans réseau.
 
 `NotificationError` porte un `code` machine :
 
-| Code                                           | Cause                                                                                                   |
-| ---------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
-| `NOTIFICATION_UNKNOWN_CHANNEL`                 | canal non inscrit — rien n'est déposé                                                                   |
-| `NOTIFICATION_CHANNEL_TAKEN`                   | deux canaux sous le même nom                                                                            |
-| `NOTIFICATION_INVALID_CHANNEL`                 | nom de canal hors de 1 à 32 caractères parmi lettres, chiffres, « . _ : - »                             |
-| `NOTIFICATION_INVALID_DELAY`                   | `delayMs` négatif ou non fini                                                                           |
-| `NOTIFICATION_TRANSACTION_WITHOUT_COMMIT_HOOK` | transaction sans `afterCommit`                                                                          |
-| `NOTIFICATION_NOT_STARTED`                     | envoi avant le démarrage du Kernel, ou après l'arrêt                                                    |
-| `NOTIFICATION_STORE_UNAVAILABLE`               | rangement nommé introuvable, en production                                                              |
-| `NOTIFICATION_MAIL_INVALID`                    | courriel malformé (champ nommé) — rien n'est déposé                                                     |
-| `NOTIFICATION_MAIL_HEADER_INJECTION`           | fin de ligne dans un en-tête — rien n'est déposé                                                        |
-| `NOTIFICATION_ATTACHMENT_TOO_MANY`             | plus de pièces que `mail.attachments.maxCount`                                                          |
-| `NOTIFICATION_ATTACHMENT_TOO_LARGE`            | octets en ligne au-delà de `mail.attachments.maxInlineBytes`                                            |
-| `NOTIFICATION_ATTACHMENT_SOURCE_UNKNOWN`       | `source` d'une pièce : lecteur non inscrit                                                              |
-| `NOTIFICATION_ATTACHMENT_SOURCE_TAKEN`         | deux lecteurs de pièces sous le même nom                                                                |
-| `NOTIFICATION_ATTACHMENT_KEY_REFUSED`          | clé du lecteur `disk` qui sort de sa racine                                                             |
-| `NOTIFICATION_TEMPLATE_NOT_FOUND`              | gabarit, module ou langue introuvable                                                                   |
-| `NOTIFICATION_TEMPLATE_INVALID`                | fichier mal nommé, HTML sans texte, sujet sur plusieurs lignes, clé réservée dans `data`                |
-| `NOTIFICATION_PUBLIC_URL_MISSING`              | `link()` appelé sans `publicUrl` configurée                                                             |
-| `NOTIFICATION_LINK_INVALID`                    | chemin qui sortirait de l'origine configurée                                                            |
-| `NOTIFICATION_INLINER_UNAVAILABLE`             | le moteur qui recopie le CSS en ligne ne se charge pas sur cette plateforme                             |
-| `NOTIFICATION_INVALID_PURPOSE`                 | `purpose` autre que `transactional` ou `promotional`                                                    |
-| `NOTIFICATION_INVALID_TOPIC`                   | sujet hors de 1 à 64 caractères parmi lettres, chiffres, « . _ : - », ou posé sur un message de service |
-| `NOTIFICATION_PROMOTIONAL_RECIPIENT`           | message promotionnel avec plus d'un destinataire, `cc` ou `bcc`                                         |
-| `NOTIFICATION_PROMOTIONAL_UNSUPPORTED`         | canal qui ne sait pas désigner son destinataire (`recipientOf` absent)                                  |
-| `NOTIFICATION_UNSUBSCRIBE_UNAVAILABLE`         | publicité impossible : clé, `publicUrl` HTTPS ou base absente — la cause est nommée                     |
-| `NOTIFICATION_RECIPIENT_UNSUBSCRIBED`          | destinataire qui a refusé ce sujet — rien n'est déposé                                                  |
+| Code                                           | Cause                                                                                                                                                                             |
+| ---------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `NOTIFICATION_UNKNOWN_CHANNEL`                 | canal non inscrit — rien n'est déposé                                                                                                                                             |
+| `NOTIFICATION_CHANNEL_TAKEN`                   | deux canaux sous le même nom                                                                                                                                                      |
+| `NOTIFICATION_INVALID_CHANNEL`                 | nom de canal hors de 1 à 32 caractères parmi lettres, chiffres, « . _ : - »                                                                                                       |
+| `NOTIFICATION_INVALID_DELAY`                   | `delayMs` négatif ou non fini                                                                                                                                                     |
+| `NOTIFICATION_TRANSACTION_WITHOUT_COMMIT_HOOK` | transaction sans `afterCommit`                                                                                                                                                    |
+| `NOTIFICATION_NOT_STARTED`                     | envoi avant le démarrage du Kernel, ou après l'arrêt                                                                                                                              |
+| `NOTIFICATION_STORE_UNAVAILABLE`               | rangement nommé introuvable, en production                                                                                                                                        |
+| `NOTIFICATION_MAIL_INVALID`                    | courriel malformé (champ nommé) — rien n'est déposé                                                                                                                               |
+| `NOTIFICATION_MAIL_HEADER_INJECTION`           | fin de ligne dans un en-tête — rien n'est déposé                                                                                                                                  |
+| `NOTIFICATION_ATTACHMENT_TOO_MANY`             | plus de pièces que `mail.attachments.maxCount`                                                                                                                                    |
+| `NOTIFICATION_ATTACHMENT_TOO_LARGE`            | octets en ligne au-delà de `mail.attachments.maxInlineBytes`                                                                                                                      |
+| `NOTIFICATION_ATTACHMENT_SOURCE_UNKNOWN`       | `source` d'une pièce : lecteur non inscrit                                                                                                                                        |
+| `NOTIFICATION_ATTACHMENT_SOURCE_TAKEN`         | deux lecteurs de pièces sous le même nom                                                                                                                                          |
+| `NOTIFICATION_ATTACHMENT_KEY_REFUSED`          | clé du lecteur `disk` qui sort de sa racine                                                                                                                                       |
+| `NOTIFICATION_TEMPLATE_NOT_FOUND`              | gabarit, module ou langue introuvable                                                                                                                                             |
+| `NOTIFICATION_TEMPLATE_INVALID`                | fichier mal nommé, HTML sans texte, sujet sur plusieurs lignes, clé réservée dans `data`, variable absente ou syntaxe fautive (fichier et ligne nommés), `preview.json` illisible |
+| `NOTIFICATION_PUBLIC_URL_MISSING`              | `link()` appelé sans `publicUrl` configurée                                                                                                                                       |
+| `NOTIFICATION_LINK_INVALID`                    | chemin qui sortirait de l'origine configurée                                                                                                                                      |
+| `NOTIFICATION_INLINER_UNAVAILABLE`             | le moteur qui recopie le CSS en ligne ne se charge pas sur cette plateforme                                                                                                       |
+| `NOTIFICATION_INVALID_PURPOSE`                 | `purpose` autre que `transactional` ou `promotional`                                                                                                                              |
+| `NOTIFICATION_INVALID_TOPIC`                   | sujet hors de 1 à 64 caractères parmi lettres, chiffres, « . _ : - », ou posé sur un message de service                                                                           |
+| `NOTIFICATION_PROMOTIONAL_RECIPIENT`           | message promotionnel avec plus d'un destinataire, `cc` ou `bcc`                                                                                                                   |
+| `NOTIFICATION_PROMOTIONAL_UNSUPPORTED`         | canal qui ne sait pas désigner son destinataire (`recipientOf` absent)                                                                                                            |
+| `NOTIFICATION_UNSUBSCRIBE_UNAVAILABLE`         | publicité impossible : clé, `publicUrl` HTTPS ou base absente — la cause est nommée                                                                                               |
+| `NOTIFICATION_RECIPIENT_UNSUBSCRIBED`          | destinataire qui a refusé ce sujet — rien n'est déposé                                                                                                                            |
