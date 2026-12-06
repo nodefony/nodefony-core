@@ -481,13 +481,16 @@ Le streaming d'abord (D0). Classement de la veille, retenu.
 
 Chaque étape est livrable seule et vérifiable :
 
-1. **Réparation rapide de ch5, dans l'application** (reportée par l'auteur
-   le 2026-12-06 : l'ADR d'abord ; un enregistrement court servira aux
-   essais) : un
-   enregistrement en trames séparées est servi **ré-encodé** au navigateur de
-   type Chrome, comme le direct — la copie réassemblée ne suffit pas (a).
-   _Fini quand_ : MacGyver (ch5 HD) se lit et se déplace dans Chrome et dans
-   le kiosque. Sera absorbée par l'étape 4.
+1. **ch5 en enregistrement, dans l'application** (voie décidée, reportée :
+   la lib passe d'abord). Le Pi 3 ne réencode pas pendant la lecture —
+   mesuré sur l'enregistrement n° 6 : 0,78× segment par segment, 0,86× en
+   continu, 1,04× au mieux sans filtre de boucle. Voie retenue : une version
+   1024×576 **préparée en tâche de fond** après l'enregistrement (`nice 19`,
+   un à la fois, ~1,1 Go/h sur la carte SD, lisible pendant la préparation),
+   servie à Chrome et au kiosque ; Safari garde l'original. La copie
+   réassemblée ne suffit pas (a). _Fini quand_ : MacGyver (ch5 HD) se lit
+   et se déplace dans Chrome et dans le kiosque. Côté serveur, elle survit à
+   l'étape 4 : le moteur demandera cette variante par sa capacité PAFF.
 2. **Le moteur** (D0, D1, D4) : `createPlayer`, `IStreamEngine` (`hlsjs`,
    `native`), capacité PAFF, état, événements, codes d'erreur, chien de garde ;
    tests Node et banc Chrome ; test WebCodecs (e). _Fini quand_ : il lit une
