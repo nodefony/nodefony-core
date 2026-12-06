@@ -1,3 +1,4 @@
+import type { INotificationUnsubscribes } from "./INotificationUnsubscribes";
 import type {
   IComposedMessage,
   IComposeOptions,
@@ -139,6 +140,13 @@ export interface INotificationService {
    *   (pas UNE adresse), `NOTIFICATION_INVALID_TOPIC`.
    */
   unsubscribeUrl(address: string, topic?: string): string;
+
+  /**
+   * Les refus de messages promotionnels du canal courriel : en enregistrer un
+   * venu d'ailleurs, constater un nouveau consentement, ou demander si un
+   * destinataire refuse un sujet.
+   */
+  readonly unsubscribes: INotificationUnsubscribes;
 
   /** Instantané : mode (base ou mémoire), canaux, compteurs. */
   status(): {

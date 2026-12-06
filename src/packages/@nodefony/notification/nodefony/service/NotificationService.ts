@@ -54,6 +54,8 @@ import {
   type IUnsubscribeClaim,
 } from "../src/unsubscribe/UnsubscribeLinks";
 import type { IUnsubscribeRequest } from "../src/unsubscribe/unsubscribeEndpoint";
+import { NotificationUnsubscribes } from "../src/unsubscribe/NotificationUnsubscribes";
+import type { INotificationUnsubscribes } from "../interfaces/INotificationUnsubscribes";
 import type {
   IComposedMessage,
   IComposeOptions,
@@ -93,6 +95,8 @@ class NotificationService extends Service implements INotificationService {
   readonly #notifier: Notifier;
   readonly #mail: MailChannel | null;
   readonly #unsubscribe: UnsubscribeLinks;
+  /** {@inheritDoc INotificationService.unsubscribes} */
+  readonly unsubscribes: INotificationUnsubscribes;
   #composer: TemplateComposer | null = null;
   /** Lecteurs de pièces jointes, par nom — créé à la première inscription. */
   #sources: Map<string, IAttachmentSource> | null = null;
@@ -132,6 +136,7 @@ class NotificationService extends Service implements INotificationService {
         topic,
       }),
     });
+    this.unsubscribes = new NotificationUnsubscribes(this.#notifier);
     // Une clé posée sans le reste est une configuration à moitié faite : la
     // dire. Rien de posé : l'application n'envoie pas de promotionnel, silence.
     if (

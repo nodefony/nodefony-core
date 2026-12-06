@@ -40,6 +40,7 @@ import {
   readUnsubscribeRequest,
 } from "../nodefony/src/unsubscribe/unsubscribeEndpoint";
 import { renderUnsubscribePage } from "../nodefony/src/unsubscribe/unsubscribePage";
+import { NotificationUnsubscribes } from "../nodefony/src/unsubscribe/NotificationUnsubscribes";
 
 /**
  * #989 lot L1 — nature d'un envoi, refus nommés, jeton de désinscription et
@@ -819,6 +820,95 @@ describe("NotificationService — registre des désinscriptions du rangement (#9
     } finally {
       log.mockRestore();
     }
+  });
+
+  it("notifications.unsubscribes : un refus posé par l'application bloque la publicité, son retrait la rétablit", async () => {
+    const { svc, sent } = buildService({ unsubscribe: { secret: SECRET } });
+    const promo = () =>
+      svc.sendTemplate(
+        "mail",
+        "demo:news",
+        { to: "ada@example.org" },
+        { locale: "en", ...PROMO },
+      );
+    // Adresse écrite autrement qu'à l'envoi : la clé est la forme normalisée.
+    expect(
+      await svc.unsubscribes.add("Ada <ADA@Example.org>", "newsletter"),
+    ).toBe(true);
+    expect(await svc.unsubscribes.add("ada@example.org", "newsletter")).toBe(
+      false,
+    );
+    expect(
+      await unitDb?.get("mail", "ada@example.org", "newsletter"),
+    ).toMatchObject({ source: "api", messageId: null });
+    expect(await svc.unsubscribes.has("ada@example.org", "newsletter")).toBe(
+      true,
+    );
+    await expect(promo()).rejects.toMatchObject({
+      code: "NOTIFICATION_RECIPIENT_UNSUBSCRIBED",
+    });
+
+    expect(await svc.unsubscribes.remove("ada@example.org", "newsletter")).toBe(
+      true,
+    );
+    expect(await svc.unsubscribes.has("ada@example.org", "newsletter")).toBe(
+      false,
+    );
+    await promo();
+    await vi.waitFor(() => expect(sent).toHaveLength(1));
+  });
+
+  it("notifications.unsubscribes : « * » refuse tout, et retirer un sujet ne retire pas « * »", async () => {
+    const { svc } = buildService({ unsubscribe: { secret: SECRET } });
+    await svc.unsubscribes.add("ada@example.org", UNSUBSCRIBE_ALL_TOPICS);
+    expect(await svc.unsubscribes.has("ada@example.org", "newsletter")).toBe(
+      true,
+    );
+    expect(await svc.unsubscribes.has("ada@example.org")).toBe(true);
+    expect(await svc.unsubscribes.remove("ada@example.org", "newsletter")).toBe(
+      false,
+    );
+    expect(await svc.unsubscribes.has("ada@example.org", "newsletter")).toBe(
+      true,
+    );
+    expect(
+      await svc.unsubscribes.remove("ada@example.org", UNSUBSCRIBE_ALL_TOPICS),
+    ).toBe(true);
+    expect(await svc.unsubscribes.has("ada@example.org", "newsletter")).toBe(
+      false,
+    );
+  });
+
+  it("notifications.unsubscribes : adresse, sujet et base absente sont refusés en le nommant", async () => {
+    const { svc } = buildService({ unsubscribe: { secret: SECRET } });
+    await expect(
+      svc.unsubscribes.add("a@example.org, b@example.org"),
+    ).rejects.toMatchObject({ code: "NOTIFICATION_PROMOTIONAL_RECIPIENT" });
+    await expect(
+      svc.unsubscribes.has("ada@example.org", "lettre d'été"),
+    ).rejects.toMatchObject({ code: "NOTIFICATION_INVALID_TOPIC" });
+    const memory = buildService({ store: "memory" }).svc;
+    await expect(
+      memory.unsubscribes.remove("ada@example.org"),
+    ).rejects.toMatchObject({ code: "NOTIFICATION_UNSUBSCRIBE_UNAVAILABLE" });
+  });
+
+  it("notifications.unsubscribes avant le démarrage : NOTIFICATION_NOT_STARTED, pas « aucune base »", async () => {
+    const notifier = new Notifier({
+      maxQueue: 1,
+      maxConcurrent: 1,
+      maxRetries: 0,
+      instanceId: "avant",
+      leaseMs: 120_000,
+      sweepIntervalMs: 60_000,
+      now: Date.now,
+      schedule: () => () => {},
+      newMessageId: () => "id",
+      log: () => {},
+    });
+    await expect(
+      new NotificationUnsubscribes(notifier).has("ada@example.org"),
+    ).rejects.toMatchObject({ code: "NOTIFICATION_NOT_STARTED" });
   });
 
   it("store memory SANS clé : aucun avertissement — l'application n'envoie pas de promotionnel", () => {

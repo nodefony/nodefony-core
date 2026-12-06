@@ -470,23 +470,89 @@ export class Notifier {
     source: UnsubscribeSource,
     allTopics: boolean,
   ): Promise<boolean> {
-    const store = this.#unsubscribes;
-    if (store === null) {
-      return Promise.reject(
-        new NotificationError(
-          "désinscription impossible : aucune base pour garder les désinscriptions (ADR-0031 N8)",
-          "NOTIFICATION_UNSUBSCRIBE_UNAVAILABLE",
-        ),
-      );
+    // Sans registre, « aucune base » à tout moment : la route ne parle pas de
+    // démarrage, elle n'existe qu'après lui.
+    if (this.#unsubscribes === null) {
+      return Promise.reject(unsubscribeUnavailable());
     }
-    return store.add({
-      channel: claim.channel,
-      recipient: claim.recipient,
-      topic: allTopics ? UNSUBSCRIBE_ALL_TOPICS : claim.topic,
+    return this.addUnsubscribe(
+      claim.channel,
+      claim.recipient,
+      allTopics ? UNSUBSCRIBE_ALL_TOPICS : claim.topic,
       source,
-      messageId: claim.messageId,
+      claim.messageId,
+    );
+  }
+
+  /**
+   * Range un refus (`*` = tous les sujets du canal). La date vient de l'horloge
+   * injectée. Idempotent : un refus déjà rangé garde sa date et son origine.
+   *
+   * @param recipient - destinataire déjà NORMALISÉ par le canal.
+   * @returns `true` si le refus est nouveau.
+   * @throws NotificationError `NOTIFICATION_NOT_STARTED` avant le démarrage,
+   *   `NOTIFICATION_UNSUBSCRIBE_UNAVAILABLE` sans registre.
+   */
+  async addUnsubscribe(
+    channel: string,
+    recipient: string,
+    topic: string,
+    source: UnsubscribeSource,
+    messageId: string | null,
+  ): Promise<boolean> {
+    return this.#unsubscribeStore().add({
+      channel,
+      recipient,
+      topic,
+      source,
+      messageId,
       createdAt: this.#options.now(),
     });
+  }
+
+  /**
+   * Retire le refus rangé sous cette clé EXACTE : le destinataire consent de
+   * nouveau. Un refus de tous les sujets (`*`) reste en place tant qu'on ne le
+   * retire pas lui-même.
+   *
+   * @returns `true` si un refus a été retiré.
+   * @throws NotificationError comme {@link Notifier.addUnsubscribe}.
+   */
+  async removeUnsubscribe(
+    channel: string,
+    recipient: string,
+    topic: string,
+  ): Promise<boolean> {
+    return this.#unsubscribeStore().remove(channel, recipient, topic);
+  }
+
+  /**
+   * `true` si ce destinataire refuse ce sujet par ce canal — ce sujet, ou tous.
+   * C'est la question que pose chaque envoi promotionnel.
+   *
+   * @throws NotificationError comme {@link Notifier.addUnsubscribe}.
+   */
+  async isUnsubscribed(
+    channel: string,
+    recipient: string,
+    topic: string,
+  ): Promise<boolean> {
+    return this.#unsubscribeStore().has(channel, recipient, topic);
+  }
+
+  /**
+   * Le registre ouvert au démarrage, ou un refus nommé : jamais un repli en
+   * mémoire, un refus effacé au redémarrage réécrirait à qui l'a donné.
+   */
+  #unsubscribeStore(): IUnsubscribeStore {
+    const store = this.#unsubscribes;
+    if (store === null) {
+      // Avant le démarrage, le registre n'est pas encore résolu : le dire tel
+      // quel plutôt qu'annoncer une base absente.
+      if (this.#queue === null && !this.#stopped) this.#ready();
+      throw unsubscribeUnavailable();
+    }
+    return store;
   }
 
   /** Le canal inscrit sous ce nom. */
@@ -754,6 +820,14 @@ export class Notifier {
     }
     return null;
   }
+}
+
+/** Refus d'enregistrer ou de lire un refus faute de registre (ADR-0031 N8). */
+function unsubscribeUnavailable(): NotificationError {
+  return new NotificationError(
+    "désinscription impossible : aucune base pour garder les désinscriptions (ADR-0031 N8)",
+    "NOTIFICATION_UNSUBSCRIBE_UNAVAILABLE",
+  );
 }
 
 /**

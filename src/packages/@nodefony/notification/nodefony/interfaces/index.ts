@@ -1,4 +1,5 @@
 export type { INotificationService } from "./INotificationService";
+export type { INotificationUnsubscribes } from "./INotificationUnsubscribes";
 export type {
   IComposedMessage,
   IComposeOptions,

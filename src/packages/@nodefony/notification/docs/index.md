@@ -479,6 +479,26 @@ PostgreSQL, MariaDB/MySQL et MongoDB. Un refus porte le canal, l'adresse, le suj
 son origine (`one-click`, `page`, `mailto`, `api`), le message dont le lien a été cliqué et sa date.
 La comparaison est exacte, casse et accents compris, sur les quatre moteurs.
 
+L'application lit et modifie les refus du courriel par `notifications.unsubscribes`
+(`INotificationUnsubscribes.ts#INotificationUnsubscribes`) — un refus venu de ses propres
+préférences, ou un nouveau consentement :
+
+```ts
+// La personne coche de nouveau « recevoir la lettre » dans son compte :
+await this.notifications.unsubscribes.remove(user.email, "newsletter");
+await this.notifications.unsubscribes.add(user.email, "*"); // « ne plus rien recevoir »
+const refused = await this.notifications.unsubscribes.has(
+  user.email,
+  "newsletter",
+);
+```
+
+`add` range un refus d'origine `api` ; `remove` retire le refus de CE sujet seulement — un refus
+de tous les sujets (`*`) reste en place tant qu'on ne le retire pas lui-même, car c'est
+l'application qui sait à quoi la personne consent ; `has` répond comme l'envoi, `*` compris.
+L'adresse est normalisée comme au dépôt. La preuve du consentement, elle, reste dans le registre
+d'inscription de l'application : le module ne garde qu'une liste de refus.
+
 Il n'y a **pas de repli en mémoire** : sans base (`store: "memory"`), un envoi promotionnel est
 refusé et le démarrage l'annonce.
 
