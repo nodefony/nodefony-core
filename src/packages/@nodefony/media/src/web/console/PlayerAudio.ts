@@ -19,14 +19,14 @@ import type {
   IStereoLevel,
   LoudnessStatus,
 } from "../../model/types";
-import { createChannelStrip } from "../console/ChannelStrip";
-import type { IChannelStrip } from "../console/ChannelStrip";
+import { createChannelStrip } from "./ChannelStrip";
+import type { IChannelStrip } from "./ChannelStrip";
 import {
   NEUTRAL_SETTINGS,
   clampGainDb,
   normalizerGain,
-} from "../console/presets";
-import type { IStripSettings } from "../console/presets";
+} from "./presets";
+import type { IStripSettings } from "./presets";
 import { MediaRouteError, createAudioEngine } from "../engine/AudioEngine";
 import type { IAudioEngine, MediaTransport } from "../engine/AudioEngine";
 import type { IAudioSessionOptions } from "../engine/AudioSession";

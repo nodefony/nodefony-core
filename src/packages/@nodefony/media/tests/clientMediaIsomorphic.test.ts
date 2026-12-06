@@ -204,7 +204,6 @@ const ZONES: {
       "web/console",
       "web/engine",
       "web/nodefony",
-      "web/player",
       "web/ui",
       "model",
     ],

@@ -21,8 +21,8 @@ import type { IMediaEventMap, MediaEvent } from "../../model/events";
 import { toProgram } from "../../model/tracks";
 import type { IAudioTrackOption } from "../../model/tracks";
 import type { IAudioSessionOptions } from "../engine/AudioSession";
-import { createPlayerAudio } from "../player/PlayerAudio";
-import type { IPlayerAudio } from "../player/PlayerAudio";
+import { createPlayerAudio } from "../console/PlayerAudio";
+import type { IPlayerAudio } from "../console/PlayerAudio";
 import { FULL_PROFILE, createMeterFeed } from "../ui/MeterFeed";
 import type { IMeterFeed, IMeterProfile } from "../ui/MeterFeed";
 

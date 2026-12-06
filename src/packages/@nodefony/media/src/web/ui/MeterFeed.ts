@@ -11,7 +11,7 @@ import type { IBandLayout } from "../../model/bands";
 import type { IStereoLevel } from "../../model/types";
 import { CLIP_DBFS, METER_FLOOR_DBFS } from "../../model/units";
 import { silentStereo } from "../engine/taps/LevelTap";
-import type { IMeterOptions, IPlayerAudio } from "../player/PlayerAudio";
+import type { IMeterOptions, IPlayerAudio } from "../console/PlayerAudio";
 import { SPECTRUM_FLOOR_DB } from "./MeterPainter";
 import type { IMeterFrame } from "./MeterPainter";
 

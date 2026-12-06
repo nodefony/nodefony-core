@@ -22,7 +22,7 @@ import type {
 import type {
   IMeterOptions,
   IPlayerAudio,
-} from "../src/web/player/PlayerAudio";
+} from "../src/web/console/PlayerAudio";
 import {
   LED_THEME,
   ledSignature,
