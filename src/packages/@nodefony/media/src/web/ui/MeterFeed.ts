@@ -132,7 +132,9 @@ export function createMeterFeed(
     settleInto(frame.rms, measured, dt, METER_FLOOR_DBFS);
     measured[0] = levels.left.peak;
     measured[1] = levels.right.peak;
-    if (measured[0] >= CLIP_DBFS || measured[1] >= CLIP_DBFS)
+    // Le seuil se compare aux mesures elles-mêmes : `measured` est en simple
+    // précision, où −0,3 s'arrondit juste SOUS le seuil.
+    if (levels.left.peak >= CLIP_DBFS || levels.right.peak >= CLIP_DBFS)
       clipUntil = now + CLIP_HOLD_MS;
     settleInto(frame.peak, measured, dt, METER_FLOOR_DBFS);
     holdInto(frame.peakHold, peakSince, measured, now, dt, METER_FLOOR_DBFS);
@@ -168,14 +170,17 @@ export function createMeterFeed(
   // Onglet caché : `requestAnimationFrame` s'arrête de lui-même, mais les
   // points d'écoute resteraient branchés pour personne. Posé au premier
   // abonné seulement : construire la boucle ne touche pas au document.
+  // Rendu au dernier désabonnement : sans cela le document retiendrait la
+  // boucle (et le lecteur qu'elle tient) pour toujours.
   let watching = false;
+  const onVisibility = () => {
+    if (document.hidden) stop(true);
+    else start();
+  };
   const watchVisibility = () => {
     if (watching) return;
     watching = true;
-    document.addEventListener("visibilitychange", () => {
-      if (document.hidden) stop(true);
-      else start();
-    });
+    document.addEventListener("visibilitychange", onVisibility);
   };
 
   return {
@@ -190,7 +195,11 @@ export function createMeterFeed(
       start();
       return () => {
         listeners.delete(listener);
-        if (listeners.size === 0) stop(true);
+        if (listeners.size > 0) return;
+        stop(true);
+        if (!watching) return;
+        watching = false;
+        document.removeEventListener("visibilitychange", onVisibility);
       };
     },
   };

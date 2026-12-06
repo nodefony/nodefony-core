@@ -45,11 +45,19 @@ export interface IRecorderTap extends ITap {
   readonly recording: boolean;
   readonly mimeType: string;
   /**
-   * Démarre. `timesliceMs` : un morceau toutes les n ms (défaut 1 000) — un
-   * arrêt brutal de la page ne perd pas tout.
+   * Démarre une prise. `timesliceMs` : un morceau toutes les n ms (défaut
+   * 1 000) — un arrêt brutal de la page ne perd pas tout. Sans effet si une
+   * prise est en cours.
+   *
+   * @throws ce que lève l'enregistreur s'il refuse de démarrer (format non
+   *   pris en charge, flux terminé) ; rien n'est alors « en cours »
    */
   start(timesliceMs?: number): void;
-  /** Arrête et rend l'enregistrement (vide si rien n'a été démarré). */
+  /**
+   * Arrête et rend la prise — y compris celle que l'enregistreur a finie de
+   * lui-même (flux terminé). Vide si rien n'a été démarré, ou si la prise a
+   * déjà été rendue.
+   */
   stop(): Promise<Blob>;
 }
 
@@ -94,17 +102,35 @@ function openMediaRecorder(
     node.stream,
     mimeType === "" ? {} : { mimeType },
   );
+  /**
+   * Les prises dont le « stop » n'est pas encore passé, dans l'ordre. Les
+   * événements d'un `MediaRecorder` sortent dans l'ordre des prises (derniers
+   * morceaux, « stop », puis ceux de la prise suivante) : chacun revient à la
+   * plus ancienne. Deux écouteurs posés une fois — en poser à chaque `start()`
+   * livrerait chaque morceau autant de fois qu'il y a eu de prises.
+   */
+  const takes: { onData: (chunk: Blob) => void; onStop: () => void }[] = [];
+  recorder.addEventListener("dataavailable", (e) => {
+    if (e.data.size > 0) takes.at(0)?.onData(e.data);
+  });
+  recorder.addEventListener("stop", () => {
+    takes.shift()?.onStop();
+  });
   return {
     input: node,
     get mimeType() {
       return recorder.mimeType;
     },
     start(timesliceMs, onData, onStop) {
-      recorder.addEventListener("dataavailable", (e) => {
-        if (e.data.size > 0) onData(e.data);
-      });
-      recorder.addEventListener("stop", onStop, { once: true });
-      recorder.start(timesliceMs);
+      const take = { onData, onStop };
+      takes.push(take);
+      try {
+        recorder.start(timesliceMs);
+      } catch (error) {
+        // Refusé : cette prise n'aura ni morceau ni « stop ».
+        takes.splice(takes.indexOf(take), 1);
+        throw error;
+      }
     },
     stop() {
       if (recorder.state !== "inactive") recorder.stop();
@@ -125,10 +151,10 @@ export function createRecorderTap(
   const mimeType = options.mimeType ?? recordingType()?.mimeType ?? "";
   const device = (options.open ?? openMediaRecorder)(ctx, channels, mimeType);
   from.connect(device.input);
-  const chunks: Blob[] = [];
   let recording = false;
-  let stopped: Promise<Blob> | null = null;
-  let finish: (() => void) | null = null;
+  /** La prise en cours ou finie, tant que `stop()` ne l'a pas rendue. */
+  let pending: Promise<Blob> | null = null;
+  let removed = false;
   const tap: IRecorderTap = {
     get recording() {
       return recording;
@@ -138,27 +164,50 @@ export function createRecorderTap(
     },
     start(timesliceMs = 1000) {
       if (recording) return;
-      chunks.length = 0;
-      recording = true;
-      stopped = new Promise<Blob>((resolve) => {
+      // Chaque prise a SES morceaux et SA promesse : une prise relancée avant
+      // que l'arrêt de la précédente soit livré ne lui prend ni les uns ni
+      // l'autre (la précédente n'aboutirait jamais).
+      const chunks: Blob[] = [];
+      let finish = (): void => undefined;
+      const take = new Promise<Blob>((resolve) => {
         finish = () => resolve(new Blob(chunks, { type: device.mimeType }));
       });
+      // Si l'appareil refuse, il lève ici : rien n'est encore « en cours ».
       device.start(
         timesliceMs,
         (chunk) => chunks.push(chunk),
-        () => finish?.(),
+        () => {
+          // Arrêt venu de l'enregistreur lui-même (flux terminé).
+          if (pending === take) recording = false;
+          finish();
+        },
       );
+      recording = true;
+      pending = take;
     },
     stop() {
-      if (!recording || stopped === null)
+      const take = pending;
+      if (take === null)
         return Promise.resolve(new Blob([], { type: device.mimeType }));
-      recording = false;
-      device.stop();
-      return stopped;
+      pending = null;
+      if (recording) {
+        recording = false;
+        device.stop();
+      }
+      return take;
     },
     remove() {
+      if (removed) return;
+      removed = true;
       if (recording) void tap.stop();
-      from.disconnect(device.input);
+      // Le point mesuré a pu quitter le graphe avant son enregistreur (source
+      // retirée, tous ses câbles avec) : `disconnect(cible)` lèverait alors,
+      // et l'appareil ne serait jamais fermé.
+      try {
+        from.disconnect(device.input);
+      } catch {
+        // Déjà débranché : rien à défaire.
+      }
       device.close();
     },
   };

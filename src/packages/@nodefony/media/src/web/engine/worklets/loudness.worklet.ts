@@ -55,8 +55,8 @@ export function loudnessWorkletMain(
     }
     process(inputs: Float32Array[][]): boolean {
       // Entrée débranchée : aucun canal. Le temps passe quand même (silence).
-      const channels = inputs.length > 0 ? inputs[0] : [];
-      const frames = channels.length > 0 ? channels[0].length : 128;
+      const channels = inputs[0] ?? [];
+      const frames = channels[0]?.length ?? 128;
       this.meter.process(channels, frames);
       const n = this.meter.blocks;
       if (n !== this.sent) {

@@ -75,7 +75,15 @@ export async function createLoudnessTap(
     },
     remove() {
       node.port.removeEventListener("message", onMessage);
-      from.disconnect(node);
+      node.port.close();
+      // Le point mesuré a pu quitter le graphe avant sa mesure (source
+      // retirée, tous ses câbles avec), ou `remove()` être appelé deux fois :
+      // `disconnect(cible)` lèverait alors (`InvalidAccessError`).
+      try {
+        from.disconnect(node);
+      } catch {
+        // Déjà débranché : rien à défaire.
+      }
     },
   };
   function onMessage(e: MessageEvent<unknown>): void {

@@ -1,0 +1,626 @@
+import { readdirSync, readFileSync } from "node:fs";
+import path from "node:path";
+import ts from "typescript";
+import { describe, expect, it } from "vitest";
+
+/**
+ * Chaque cas compile tout ou partie de la lib par l'API de TypeScript : une
+ * à quelques secondes au calme, bien plus sur une machine chargée. Le délai
+ * par défaut (5 s) ferait échouer une passe lente, pas une passe fausse.
+ */
+const COMPILE = { timeout: 60_000 };
+
+/**
+ * Ce que ce test prouve : la partie ISOMORPHE de la lib média (`media`,
+ * `media/format`) se compile avec la seule bibliothèque standard d'ECMAScript —
+ * ni DOM, ni types Node. Un `MediaStream`, un `document`, un `Buffer` ou un
+ * `setTimeout` glissé dans `model/` ou `format/` compile pourtant dans
+ * l'application, dont le `tsconfig` charge `DOM` ET `node` : rien d'autre ne
+ * le verrait, et l'import casserait chez celui qui n'a pas ces globales
+ * (un serveur sans DOM, un worker, un navigateur sans Node).
+ *
+ * Six gardes, chacune avec son cas TÉMOIN (elle doit savoir échouer) :
+ *  1. les sources compilent avec ECMAScript seul ;
+ *  2. le programme n'a CHARGÉ que ces sources et les `lib.es*.d.ts` — une
+ *     directive `/// <reference lib="dom" />` rechargerait le DOM en silence ;
+ *  3. chaque partie n'importe que ce que son entrée a le droit de tirer ;
+ *  4. les `.d.ts` ÉMIS se compilent chez un consommateur sans DOM ni Node ;
+ *  5. les entrées navigateur (`web`, `web/video`) se CHARGENT sans DOM : elles
+ *     n'y touchent qu'à l'appel ;
+ *  6. toute la lib compile sous les options du paquet de destination, plus
+ *     strictes que celles d'une application.
+ */
+const MEDIA = path.join(import.meta.dirname, "..", "client", "media");
+const ISOMORPHIC = ["model", "format", path.join("web", "testing")];
+
+/** Les fichiers `.ts` d'un dossier de la lib, sous-dossiers compris. */
+const filesOf = (dir: string): string[] =>
+  readdirSync(path.join(MEDIA, dir), { recursive: true, encoding: "utf8" })
+    .filter((f) => f.endsWith(".ts"))
+    .map((f) => path.join(MEDIA, dir, f));
+
+/** Chemin d'affichage : relatif à la lib, en `/` quel que soit le système. */
+const show = (file: string): string =>
+  path.relative(MEDIA, file).split(path.sep).join("/");
+
+/** Les sources isomorphes : `index.ts` de la lib, `model/`, `format/` et `web/testing/` (signaux purs, entrée `media/testing`). */
+const sources = [path.join(MEDIA, "index.ts"), ...ISOMORPHIC.flatMap(filesOf)];
+
+/** ECMAScript seul : aucune bibliothèque d'hôte, aucun `@types`. */
+const OPTIONS: ts.CompilerOptions = {
+  target: ts.ScriptTarget.ES2024,
+  module: ts.ModuleKind.ESNext,
+  moduleResolution: ts.ModuleResolutionKind.Bundler,
+  lib: ["lib.es2024.d.ts"],
+  types: [],
+  strict: true,
+  noEmit: true,
+  skipLibCheck: true,
+};
+
+/**
+ * Les globales admises EN PLUS d'ECMAScript : celles de l'API commune minimale
+ * du WinterTC (Ecma TC55), présentes dans Node, les navigateurs, Deno, Bun et
+ * les workers. Une par une, avec la forme réellement employée : en ajouter une
+ * demande de la justifier ici. `URL` : résoudre l'adresse d'un rendu HLS
+ * relative au manifeste (`parseAudioRenditions`).
+ */
+const COMMON = path.join(MEDIA, "__wintertc__.d.ts");
+const COMMON_SOURCE = `declare class URL {
+  constructor(url: string, base?: string | URL);
+  readonly href: string;
+}
+`;
+
+/** Un hôte de compilation qui sert les déclarations communes et des fichiers virtuels. */
+function hostWith(
+  options: ts.CompilerOptions,
+  virtual: ReadonlyMap<string, string>,
+): ts.CompilerHost {
+  const files = new Map([[COMMON, COMMON_SOURCE], ...virtual]);
+  const base = ts.createCompilerHost(options);
+  return {
+    ...base,
+    fileExists: (f) => files.has(f) || base.fileExists(f),
+    // Sans lui, la résolution n'entre pas dans un dossier qui n'existe que
+    // par ses fichiers virtuels (les `.d.ts` émis en mémoire).
+    directoryExists: (d) =>
+      [...files.keys()].some((f) => f.startsWith(`${d}/`)) ||
+      (base.directoryExists?.(d) ?? true),
+    readFile: (f) => files.get(f) ?? base.readFile(f),
+    getSourceFile: (f, v) => {
+      const text = files.get(f);
+      return text === undefined
+        ? base.getSourceFile(f, v)
+        : ts.createSourceFile(f, text, v);
+    },
+  };
+}
+
+/** Le programme « ECMAScript seul » de ces fichiers (réels ou virtuels). */
+function neutralProgram(
+  files: readonly string[],
+  virtual: ReadonlyMap<string, string> = new Map(),
+  options: ts.CompilerOptions = OPTIONS,
+): ts.Program {
+  return ts.createProgram(
+    [COMMON, ...files],
+    options,
+    hostWith(options, virtual),
+  );
+}
+
+/** Les erreurs d'un jeu de diagnostics, une par ligne `fichier:ligne message`. */
+function lines(found: readonly ts.Diagnostic[]): string[] {
+  return found.map((d) => {
+    const where =
+      d.file && d.start !== undefined
+        ? `${show(d.file.fileName)}:${d.file.getLineAndCharacterOfPosition(d.start).line + 1}`
+        : "";
+    return `${where} ${ts.flattenDiagnosticMessageText(d.messageText, "\n")}`;
+  });
+}
+
+const diagnostics = (
+  files: readonly string[],
+  virtual: ReadonlyMap<string, string> = new Map(),
+): string[] => lines(ts.getPreEmitDiagnostics(neutralProgram(files, virtual)));
+
+/**
+ * Ce que le programme a chargé EN PLUS de ses sources, des déclarations
+ * communes et des `lib.es*.d.ts` (et `lib.decorators*`, que ceux-ci tirent) :
+ * `lib.dom.d.ts` rappelé par une directive, un `@types`, un paquet tiers.
+ */
+function strangers(program: ts.Program, own: readonly string[]): string[] {
+  const mine = new Set([COMMON, ...own].map((f) => path.resolve(f)));
+  return program
+    .getSourceFiles()
+    .map((sf) => path.resolve(sf.fileName))
+    .filter((f) => !mine.has(f))
+    .filter(
+      (f) =>
+        !/^lib\.(es\d*|es\d+\.[\w.]+|decorators(\.legacy)?)\.d\.ts$/u.test(
+          path.basename(f),
+        ),
+    )
+    .map((f) => path.basename(f));
+}
+
+/** Tout ce qu'un fichier tire : imports, réexports, `import()`, directives `///`. */
+function pulls(file: string, text = readFileSync(file, "utf8")): string[] {
+  const info = ts.preProcessFile(text, true, true);
+  return [
+    ...info.importedFiles.map((f) => f.fileName),
+    ...info.referencedFiles.map((f) => `/// path=${f.fileName}`),
+    ...info.typeReferenceDirectives.map((f) => `/// types=${f.fileName}`),
+    ...info.libReferenceDirectives.map((f) => `/// lib=${f.fileName}`),
+  ];
+}
+
+/**
+ * Qui a le droit de tirer quoi. Chaque entrée publiée ne paie que son poids :
+ * le modèle et les formats ne tirent rien d'autre qu'eux-mêmes ; le
+ * désentrelaceur ne tire pas le son, ni le son le désentrelaceur ou les
+ * formats ; le socle client n'entre que par `MediaService`.
+ */
+const ZONES: {
+  name: string;
+  files: () => string[];
+  /** Dossiers (relatifs à la lib) où un import relatif peut aboutir. */
+  inside: readonly string[];
+  /**
+   * Imports admis hors de la zone, et le SEUL fichier qui peut les écrire : le
+   * socle client, par son nom de paquet dans une application, par ses chemins
+   * relatifs une fois la lib dans le paquet `nodefony`.
+   */
+  packages?: Readonly<Record<string, string>>;
+}[] = [
+  {
+    name: "media (modèle)",
+    files: () => [path.join(MEDIA, "index.ts"), ...filesOf("model")],
+    inside: ["model"],
+  },
+  { name: "media/format", files: () => filesOf("format"), inside: ["format"] },
+  {
+    name: "media/web/video",
+    files: () => filesOf(path.join("web", "video")),
+    inside: ["web/video", "model"],
+  },
+  {
+    name: "media/testing",
+    files: () => filesOf(path.join("web", "testing")),
+    inside: ["web/testing", "model"],
+  },
+  {
+    name: "media/web",
+    files: () =>
+      filesOf("web").filter(
+        (f) =>
+          !show(f).startsWith("web/video/") &&
+          !show(f).startsWith("web/testing/"),
+      ),
+    // Le code publié ne tire pas les aides de test (`web/testing`).
+    inside: [
+      "web/console",
+      "web/engine",
+      "web/nodefony",
+      "web/player",
+      "web/ui",
+      "model",
+    ],
+    packages: {
+      "nodefony/client": "web/nodefony/MediaService.ts",
+      "../../../../Service": "web/nodefony/MediaService.ts",
+      "../../../INodefonyKernel": "web/nodefony/MediaService.ts",
+    },
+  },
+];
+
+/** Les imports d'une zone qui sortent de ce qu'elle a le droit de tirer. */
+function trespasses(
+  zone: (typeof ZONES)[number],
+  virtual: ReadonlyMap<string, string> = new Map(),
+): string[] {
+  const out: string[] = [];
+  for (const file of [...zone.files(), ...virtual.keys()]) {
+    for (const spec of pulls(file, virtual.get(file))) {
+      if (zone.packages?.[spec] === show(file)) continue;
+      if (!spec.startsWith(".")) {
+        out.push(`${show(file)} → ${spec}`);
+        continue;
+      }
+      const target = show(path.resolve(path.dirname(file), spec));
+      if (!zone.inside.some((dir) => target.startsWith(`${dir}/`)))
+        out.push(`${show(file)} → ${spec}`);
+    }
+  }
+  return out;
+}
+
+/** Les `.d.ts` qu'émettrait le paquet pour ces sources : nom → texte. */
+function declarations(
+  files: readonly string[],
+  virtual: ReadonlyMap<string, string> = new Map(),
+): Map<string, string> {
+  const options: ts.CompilerOptions = {
+    ...OPTIONS,
+    noEmit: false,
+    declaration: true,
+    emitDeclarationOnly: true,
+    rootDir: MEDIA,
+    outDir: path.join(MEDIA, "__dts__"),
+  };
+  const out = new Map<string, string>();
+  neutralProgram(files, virtual, options).emit(undefined, (name, text) => {
+    out.set(name, text);
+  });
+  return out;
+}
+
+/** Ce qu'un consommateur SANS DOM ni Node reproche à ces `.d.ts` (aucun `skipLibCheck`). */
+function consumerErrors(dts: ReadonlyMap<string, string>): string[] {
+  const options = { ...OPTIONS, skipLibCheck: false };
+  const program = neutralProgram([...dts.keys()], dts, options);
+  return [
+    ...lines(ts.getPreEmitDiagnostics(program)),
+    ...strangers(program, [...dts.keys()]).map((f) => `chargé : ${f}`),
+  ];
+}
+
+describe(
+  "lib média — la partie isomorphe ne dépend d'aucun hôte",
+  COMPILE,
+  () => {
+    it("model/ et format/ compilent avec ECMAScript seul (ni DOM, ni Node)", () => {
+      expect(sources.length).toBeGreaterThan(10);
+      expect(diagnostics(sources)).toEqual([]);
+    });
+
+    it("le contrôle mord : un symbole du DOM ou de Node y serait refusé", () => {
+      // Témoin : sans ce cas rouge, un contrôle mal réglé (lib DOM chargée par
+      // erreur) passerait vert sur n'importe quoi.
+      const probe = path.join(MEDIA, "format", "__probe__.ts");
+      const source =
+        "export const a = document.title;\n" +
+        "export const b = Buffer.from([1]);\n" +
+        "export const c = setTimeout(() => 0, 1);\n";
+      const errors = diagnostics([probe], new Map([[probe, source]]));
+      expect(errors.some((e) => e.includes("'document'"))).toBe(true);
+      expect(errors.some((e) => e.includes("'Buffer'"))).toBe(true);
+      expect(errors.some((e) => e.includes("'setTimeout'"))).toBe(true);
+    });
+
+    it("le programme n'a chargé que les sources et la bibliothèque ECMAScript", () => {
+      expect(strangers(neutralProgram(sources), sources)).toEqual([]);
+    });
+
+    it("le contrôle mord : une directive `/// <reference lib>` qui rappelle le DOM est vue", () => {
+      // Avec elle, `document` COMPILE (garde 1 muette) : seule la liste des
+      // fichiers chargés la trahit.
+      const probe = path.join(MEDIA, "format", "__probe__.ts");
+      const source =
+        '/// <reference lib="dom" />\nexport const a = document.title;\n';
+      const virtual = new Map([[probe, source]]);
+      expect(diagnostics([probe], virtual)).toEqual([]);
+      expect(strangers(neutralProgram([probe], virtual), [probe])).toContain(
+        "lib.dom.d.ts",
+      );
+      expect(pulls(probe, source)).toEqual(["/// lib=dom"]);
+    });
+  },
+);
+
+describe("lib média — chaque entrée ne tire que son poids", COMPILE, () => {
+  for (const zone of ZONES) {
+    it(`${zone.name} n'importe que ${zone.inside.join(", ")}${
+      zone.packages ? " — et le socle client, par MediaService seul" : ""
+    }`, () => {
+      expect(zone.files().length).toBeGreaterThan(0);
+      expect(trespasses(zone)).toEqual([]);
+    });
+  }
+
+  it("le contrôle mord : navigateur, module Node, paquet, socle, `import()`, directive", () => {
+    const format = ZONES.find((z) => z.name === "media/format");
+    const web = ZONES.find((z) => z.name === "media/web");
+    const video = ZONES.find((z) => z.name === "media/web/video");
+    if (!format || !web || !video) throw new Error("zones introuvables");
+    const probe = path.join(MEDIA, "format", "__probe__.ts");
+    const source =
+      '/// <reference types="node" />\n' +
+      'import { deinterlace } from "../web/video/deinterlace";\n' +
+      'import fs from "node:fs";\n' +
+      'import { z } from "zod";\n' +
+      'export * from "../model/units";\n' +
+      'export const later = () => import("nodefony/client");\n' +
+      'export { fs, z, deinterlace };\nexport * from "./h264";\n';
+    expect(
+      trespasses({ ...format, files: () => [] }, new Map([[probe, source]])),
+    ).toEqual([
+      "format/__probe__.ts → ../web/video/deinterlace",
+      "format/__probe__.ts → node:fs",
+      "format/__probe__.ts → zod",
+      "format/__probe__.ts → ../model/units",
+      "format/__probe__.ts → nodefony/client",
+      "format/__probe__.ts → /// types=node",
+    ]);
+    // Le son ne tire ni le désentrelaceur ni les formats ; le socle n'entre
+    // que par `MediaService` ; le désentrelaceur ne tire pas le son.
+    const strip = path.join(MEDIA, "web", "console", "__probe__.ts");
+    expect(
+      trespasses(
+        { ...web, files: () => [] },
+        new Map([
+          [
+            strip,
+            'import "../video/deinterlace";\nimport "../../format/hls";\n' +
+              'import "nodefony/client";\nimport "../../model/units";\n',
+          ],
+        ]),
+      ),
+    ).toEqual([
+      "web/console/__probe__.ts → ../video/deinterlace",
+      "web/console/__probe__.ts → ../../format/hls",
+      "web/console/__probe__.ts → nodefony/client",
+    ]);
+    const shader = path.join(MEDIA, "web", "video", "__probe__.ts");
+    expect(
+      trespasses(
+        { ...video, files: () => [] },
+        new Map([[shader, 'import "../engine/AudioEngine";\n']]),
+      ),
+    ).toEqual(["web/video/__probe__.ts → ../engine/AudioEngine"]);
+  });
+});
+
+describe(
+  "lib média — les `.d.ts` émis ne nomment aucun symbole d'hôte (#625)",
+  COMPILE,
+  () => {
+    it("un consommateur sans DOM ni Node compile les déclarations de `media` et `media/format`", () => {
+      const dts = declarations(sources);
+      // Une déclaration par source, plus rien.
+      expect(dts.size).toBe(sources.length);
+      expect(
+        [...dts.keys()].some((f) =>
+          f.endsWith(path.join("format", "index.d.ts")),
+        ),
+      ).toBe(true);
+      expect(consumerErrors(dts)).toEqual([]);
+    });
+
+    it("le contrôle mord : un type du DOM dans une déclaration émise est refusé", () => {
+      // Le cas que la garde 1 ne voit pas : la directive `/// <reference lib>`
+      // fait compiler la source, mais TypeScript ne la recopie pas dans le
+      // `.d.ts` — qui nomme alors un type que le consommateur n'a pas.
+      const probe = path.join(MEDIA, "format", "__probe__.ts");
+      const source =
+        '/// <reference lib="dom" />\n' +
+        "export const pick = (e: HTMLVideoElement): number => e.videoWidth;\n";
+      const virtual = new Map([[probe, source]]);
+      expect(diagnostics([probe], virtual)).toEqual([]);
+      const dts = declarations([probe], virtual);
+      expect([...dts.values()].join("\n")).toContain("HTMLVideoElement");
+      expect(
+        consumerErrors(dts).some((e) => e.includes("'HTMLVideoElement'")),
+      ).toBe(true);
+    });
+  },
+);
+
+describe(
+  "lib média — les entrées navigateur ne touchent le DOM qu'à l'appel",
+  COMPILE,
+  () => {
+    // Ce fichier tourne sous Node, sans DOM ni Web Audio : importer une entrée
+    // y exécute tout son premier niveau. Une classe qui `extends HTMLElement`,
+    // un `new AudioContext()` ou un `document.createElement` posés hors d'une
+    // fonction lèveraient ici — comme dans un rendu côté serveur ou un worker.
+    const HOST = [
+      "window",
+      "document",
+      "HTMLElement",
+      "AudioContext",
+      "AudioWorkletNode",
+      "AudioWorkletProcessor",
+      "requestAnimationFrame",
+      "WebGLRenderingContext",
+    ];
+
+    it("le décor est bien SANS DOM (sinon la garde ne prouverait rien)", () => {
+      expect(HOST.filter((name) => name in globalThis)).toEqual([]);
+    });
+
+    it("`media/web` et `media/web/video` se chargent, et exportent", async () => {
+      const web = await import("../src/web/index");
+      const video = await import("../src/web/video/index");
+      expect(typeof web.createAudioEngine).toBe("function");
+      expect(typeof video.deinterlace).toBe("function");
+      // Le chargement n'a rien posé non plus sur l'hôte.
+      expect(HOST.filter((name) => name in globalThis)).toEqual([]);
+    });
+
+    it("le contrôle mord : toucher le DOM au premier niveau fait échouer le chargement", async () => {
+      const probe = `data:text/javascript,${encodeURIComponent(
+        "export const canvas = document.createElement('canvas');",
+      )}`;
+      await expect(import(/* @vite-ignore */ probe)).rejects.toThrow(
+        /document is not defined/u,
+      );
+    });
+  },
+);
+
+/**
+ * Les options du paquet de destination (`tsconfigClient.json` de `nodefony`,
+ * relevées le 2026-12-06), plus strictes que celles d'une application : accès
+ * indexés non garantis, propriétés optionnelles exactes, variables inutilisées
+ * refusées, et bibliothèque ES2022 (pas de `toSorted`). Un fichier qui compile
+ * ici peut donc casser le jour du départ.
+ */
+const PACKAGE_OPTIONS: ts.CompilerOptions = {
+  target: ts.ScriptTarget.ES2022,
+  module: ts.ModuleKind.ESNext,
+  moduleResolution: ts.ModuleResolutionKind.Bundler,
+  lib: ["lib.es2022.d.ts", "lib.dom.d.ts", "lib.dom.iterable.d.ts"],
+  types: [],
+  strict: true,
+  noImplicitReturns: true,
+  noFallthroughCasesInSwitch: true,
+  noUncheckedIndexedAccess: true,
+  allowUnreachableCode: false,
+  allowUnusedLabels: false,
+  noUncheckedSideEffectImports: true,
+  isolatedModules: true,
+  exactOptionalPropertyTypes: true,
+  noImplicitOverride: true,
+  noUnusedLocals: true,
+  experimentalDecorators: true,
+  noEmit: true,
+  skipLibCheck: true,
+};
+
+/**
+ * La DETTE connue : trois fichiers, pour leur seul `toSorted` (ES2023), à
+ * réécrire le jour de la migration — décision prise. Tout le reste compile
+ * sous ces options. La liste ne peut que RACCOURCIR : un fichier corrigé doit
+ * en sortir, un fichier neuf ne peut pas y entrer. Vide, elle fait de ce cas
+ * la garde du jour J.
+ */
+const PACKAGE_DEBT = [
+  "format/paff.ts", // `toSorted` seulement
+  "model/programs.ts", // `toSorted` seulement
+  "web/console/Console.ts", // `toSorted` seulement
+];
+
+/** Les fichiers de la lib en erreur sous les options du paquet, triés. */
+function packageFailures(
+  files: readonly string[],
+  virtual: ReadonlyMap<string, string> = new Map(),
+): string[] {
+  const program = ts.createProgram(
+    [...files],
+    PACKAGE_OPTIONS,
+    hostWith(PACKAGE_OPTIONS, virtual),
+  );
+  const failing = new Set(
+    ts
+      .getPreEmitDiagnostics(program)
+      .map((d) => (d.file ? show(d.file.fileName) : "(options)")),
+  );
+  return [...failing].toSorted();
+}
+
+describe(
+  "lib média — compile sous les options du paquet de destination",
+  COMPILE,
+  () => {
+    const all = [
+      path.join(MEDIA, "index.ts"),
+      ...filesOf("model"),
+      ...filesOf("format"),
+      ...filesOf("web"),
+    ];
+
+    it(
+      "aucun fichier en erreur hors de la dette connue, qui ne peut que raccourcir",
+      { timeout: 60_000 },
+      () => {
+        expect(packageFailures(all)).toEqual(PACKAGE_DEBT);
+      },
+    );
+
+    it("le contrôle mord : un accès indexé non gardé et une variable inutile sont refusés", () => {
+      const probe = path.join(MEDIA, "format", "__probe__.ts");
+      const source =
+        "const unused = 1;\n" +
+        "export const first = (a: number[]): number => a[0] + 1;\n";
+      expect(packageFailures([probe], new Map([[probe, source]]))).toEqual([
+        "format/__probe__.ts",
+      ]);
+    });
+  },
+);
+
+/**
+ * Garde 7 — `stripInternal`. Le paquet publie ses `.d.ts` sans ce qui porte
+ * `@internal` (exports qui ne servent qu'aux tests). Si une signature PUBLIQUE
+ * cite un type interne, le `.d.ts` publié référence un nom qui n'y est plus :
+ * rien ne casse ici, tout casse chez l'utilisateur. On émet donc les cinq
+ * entrées comme le paquet (DOM chargé : `web/` en a besoin) et on recompile
+ * ce qui est émis.
+ */
+const ENTRY_FILES = [
+  "index.ts",
+  "format/index.ts",
+  "web/index.ts",
+  "web/video/index.ts",
+  "web/testing/index.ts",
+].map((f) => path.join(MEDIA, f));
+
+const PUBLISHED: ts.CompilerOptions = {
+  ...OPTIONS,
+  lib: ["lib.es2024.d.ts", "lib.dom.d.ts", "lib.dom.iterable.d.ts"],
+  noEmit: false,
+  declaration: true,
+  emitDeclarationOnly: true,
+  stripInternal: true,
+  rootDir: MEDIA,
+  outDir: path.join(MEDIA, "__published__"),
+};
+
+/** Les `.d.ts` publiés pour ces sources (fichiers virtuels compris). */
+function published(
+  virtual: ReadonlyMap<string, string> = new Map(),
+): Map<string, string> {
+  const out = new Map<string, string>();
+  neutralProgram(ENTRY_FILES, virtual, PUBLISHED).emit(
+    undefined,
+    (name, text) => out.set(name, text),
+  );
+  return out;
+}
+
+/** Ce que reproche un consommateur (DOM, sans `skipLibCheck`) aux `.d.ts` publiés. */
+function publishedErrors(dts: ReadonlyMap<string, string>): string[] {
+  const options = { ...PUBLISHED, noEmit: true, skipLibCheck: false };
+  const program = neutralProgram([...dts.keys()], dts, options);
+  const own = new Set([...dts.keys()].map((f) => path.resolve(f)));
+  return lines(ts.getPreEmitDiagnostics(program)).filter((line) =>
+    [...own].some((f) => line.startsWith(show(f))),
+  );
+}
+
+describe(
+  "lib média — les .d.ts publiés (stripInternal) restent complets",
+  COMPILE,
+  () => {
+    it("aucune signature publique ne cite un nom retiré par `@internal`", () => {
+      const dts = published();
+      expect(dts.size).toBeGreaterThan(20);
+      // Les exports internes ont bien quitté le `.d.ts` publié.
+      const video = [...dts].find(([f]) =>
+        f.endsWith("web/video/deinterlace.d.ts"),
+      )?.[1];
+      expect(video).toBeDefined();
+      expect(video).not.toContain("fieldDue");
+      expect(video).toContain("deinterlace");
+      expect(publishedErrors(dts)).toEqual([]);
+    });
+
+    it("le contrôle mord : un type interne cité par une signature publique est vu", () => {
+      const probe = path.join(MEDIA, "format", "__probe__.ts");
+      const source =
+        "/** @internal */\nexport interface IHidden { a: number }\n" +
+        "export function shown(): IHidden { return { a: 1 }; }\n";
+      const dts = new Map<string, string>();
+      neutralProgram([probe], new Map([[probe, source]]), PUBLISHED).emit(
+        undefined,
+        (name, text) => dts.set(name, text),
+      );
+      expect(publishedErrors(dts).some((e) => e.includes("IHidden"))).toBe(
+        true,
+      );
+    });
+  },
+);

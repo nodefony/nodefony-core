@@ -85,8 +85,9 @@ export interface ILatencyReport {
 
 /**
  * État d'une session audio. `interrupted` n'est pas dans la spécification Web
- * Audio (§1.1 : `suspended`, `running`, `closed`) : il est relayé s'il existe
- * (Safari), sinon DÉRIVÉ — `suspended` alors qu'un `resume()` vient d'échouer.
+ * Audio (§1.1 : `suspended`, `running`, `closed`) : il est RELAYÉ quand le
+ * navigateur le fournit (Safari), jamais déduit (ADR D4) — un `resume()` en
+ * échec laisse `suspended`.
  */
 export type SessionState = "suspended" | "running" | "interrupted" | "closed";
 

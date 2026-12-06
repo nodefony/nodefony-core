@@ -507,7 +507,7 @@ describe("pistes — sélecteur de programme", () => {
     { id: "0", lang: "fra", label: "" },
     { id: "1", lang: "qaa", label: "" },
     { id: "2", lang: "qad", label: "" },
-    { id: "3", lang: "deu", label: "Deutsch (ch3)" },
+    { id: "3", lang: "deu", label: "Deutsch (Original)" },
     { id: "4", lang: "xyz", label: "" },
   ];
 
@@ -516,7 +516,7 @@ describe("pistes — sélecteur de programme", () => {
       "Français",
       "Version originale",
       "Audiodescription",
-      "Deutsch (ch3)",
+      "Deutsch (Original)",
       "XYZ",
     ]);
     expect(trackLabel({ id: "9", lang: "", label: " " })).toBe("Piste");
@@ -568,20 +568,20 @@ describe("pistes — sélecteur de programme", () => {
 
 describe("session — état dérivé", () => {
   it("sans contexte, la session attend un geste", () => {
-    expect(deriveSessionState(null, false)).toBe("suspended");
+    expect(deriveSessionState(null)).toBe("suspended");
   });
 
   it("relaie les états natifs", () => {
-    expect(deriveSessionState("running", false)).toBe("running");
-    expect(deriveSessionState("closed", true)).toBe("closed");
+    expect(deriveSessionState("running")).toBe("running");
+    expect(deriveSessionState("closed")).toBe("closed");
+    expect(deriveSessionState("suspended")).toBe("suspended");
     // Safari : état non standard, relayé tel quel.
-    expect(deriveSessionState("interrupted", false)).toBe("interrupted");
+    expect(deriveSessionState("interrupted")).toBe("interrupted");
   });
 
-  it("dérive `interrupted` : suspendu ET reprise en échec", () => {
-    expect(deriveSessionState("suspended", false)).toBe("suspended");
-    expect(deriveSessionState("suspended", true)).toBe("interrupted");
-    expect(deriveSessionState("running", true)).toBe("running");
+  it("ne déduit jamais : un état inconnu compte comme `suspended` (ADR D4)", () => {
+    expect(deriveSessionState("")).toBe("suspended");
+    expect(deriveSessionState("autre")).toBe("suspended");
   });
 
   it("rend les latences en millisecondes, `null` quand le navigateur se tait", () => {
@@ -646,17 +646,36 @@ describe("session — unlock, resume, interrupted", () => {
     expect(session.latency).toEqual({ base: 10, output: 20 });
   });
 
-  it("resume() rejeté : `interrupted`, puis `running` quand l'audio revient", async () => {
+  it("resume() rejeté : reste `suspended` (jamais déduit, ADR D4), puis `running` quand l'audio revient", async () => {
     const fake = fakeContext(() => Promise.reject(new Error("refusé")));
-    const session = createAudioSession(bus(), {
+    const events = bus();
+    const seen: string[] = [];
+    listenMedia(events, "onSessionState", (s) => seen.push(s));
+    const session = createAudioSession(events, {
       createContext: () => asContext(fake),
     });
-    expect(await session.unlock()).toBe("interrupted");
+    expect(await session.unlock()).toBe("suspended");
+    expect(seen).toEqual([]);
     fake.emit("running");
     expect(session.state).toBe("running");
+    expect(seen).toEqual(["running"]);
   });
 
-  it("resume() sans réponse (Chrome sans geste) : échec au bout du délai", async () => {
+  it("`interrupted` fourni par le navigateur : relayé et publié", async () => {
+    const fake = running();
+    const events = bus();
+    const seen: string[] = [];
+    listenMedia(events, "onSessionState", (s) => seen.push(s));
+    const session = createAudioSession(events, {
+      createContext: () => asContext(fake),
+    });
+    await session.unlock();
+    fake.emit("interrupted");
+    expect(session.state).toBe("interrupted");
+    expect(seen).toEqual(["running", "interrupted"]);
+  });
+
+  it("resume() sans réponse (Chrome sans geste) : la main revient au bout du délai, `suspended`", async () => {
     vi.useFakeTimers();
     try {
       const fake = fakeContext(() => new Promise<void>(() => undefined));
@@ -666,7 +685,8 @@ describe("session — unlock, resume, interrupted", () => {
       });
       const pending = session.unlock();
       await vi.advanceTimersByTimeAsync(500);
-      expect(await pending).toBe("interrupted");
+      expect(await pending).toBe("suspended");
+      expect(vi.getTimerCount()).toBe(0);
     } finally {
       vi.useRealTimers();
     }
@@ -700,7 +720,7 @@ describe("session — unlock, resume, interrupted", () => {
 describe("garde-fous — ce qui ne doit pas passer par Web Audio", () => {
   const ok = {
     transport: "mse" as const,
-    src: "blob:http://pi.local/8a1f",
+    src: "blob:https://app.example/8a1f",
     hasAudioContext: true,
   };
   const video = (src: string) =>
@@ -721,7 +741,7 @@ describe("garde-fous — ce qui ne doit pas passer par Web Audio", () => {
     expect(
       routeRefusal({
         ...ok,
-        src: "http://pi.local/api/box-tv/hls/201/sd/live.m3u8",
+        src: "https://media.example/hls/201/sd/live.m3u8",
       })?.reason,
     ).toBe("not-mse");
   });
@@ -730,7 +750,7 @@ describe("garde-fous — ce qui ne doit pas passer par Web Audio", () => {
     const radio = {
       ...ok,
       transport: "cors",
-      src: "https://icecast.radiofrance.fr/fip-hifi.aac",
+      src: "https://radio.example/stream-hifi.aac",
     } as const;
     expect(routeRefusal({ ...radio, crossOrigin: "anonymous" })).toBeNull();
     expect(routeRefusal({ ...radio, crossOrigin: null })?.reason).toBe(
@@ -750,7 +770,7 @@ describe("garde-fous — ce qui ne doit pas passer par Web Audio", () => {
     const engine = createAudioEngine(bus());
     expect(() =>
       engine.attach(
-        video("blob:http://pi.local/1"),
+        video("blob:https://app.example/1"),
         { kind: "music", transport: "native" },
         nowhere,
       ),
@@ -765,7 +785,7 @@ describe("garde-fous — ce qui ne doit pas passer par Web Audio", () => {
     });
     await engine.session.unlock();
     expect(
-      engine.refusal(video("blob:http://pi.local/1"), {
+      engine.refusal(video("blob:https://app.example/1"), {
         kind: "music",
         transport: "mse",
       })?.reason,
@@ -774,7 +794,7 @@ describe("garde-fous — ce qui ne doit pas passer par Web Audio", () => {
       createContext: () => asContext(fake),
     });
     await tv.engine.session.unlock();
-    expect(() => tv.attach(video("blob:http://pi.local/1"), "mse")).toThrow(
+    expect(() => tv.attach(video("blob:https://app.example/1"), "mse")).toThrow(
       MediaRouteError,
     );
     expect(tv.active).toBe(false);
@@ -1295,32 +1315,32 @@ describe("programmes — regrouper les pistes d'une source (nodefony-core#1099)"
   });
 
   it("l'ordre et les identifiants ne dépendent pas de l'ordre d'arrivée ni des index", () => {
-    const first = toProgram("ch3", "ch3", [
+    const first = toProgram("ch1", "Chaîne 1", [
       { id: "0", lang: "qaa", label: "" },
       { id: "1", lang: "fra", label: "" },
       { id: "2", lang: "qad", label: "" },
     ]).tracks;
     // Réouverture : mêmes langues, autres index, autre ordre.
-    const again = toProgram("ch3", "ch3", [
+    const again = toProgram("ch1", "Chaîne 1", [
       { id: "7", lang: "qad", label: "" },
       { id: "5", lang: "fra", label: "" },
       { id: "6", lang: "qaa", label: "" },
     ]).tracks;
     const ids = (t: ITrackDescriptor[]) =>
       listPrograms(t)[0]?.programs.map((p) => p.id);
-    expect(ids(first)).toEqual(["ch3/fra", "ch3/qaa", "ch3/qad"]);
+    expect(ids(first)).toEqual(["ch1/fra", "ch1/qaa", "ch1/qad"]);
     expect(ids(again)).toEqual(ids(first));
   });
 
   it("findProgram retrouve un programme par sa langue d'une ouverture à l'autre", () => {
     const [source] = listPrograms(
-      toProgram("ch3", "ch3", [
+      toProgram("ch1", "Chaîne 1", [
         { id: "9", lang: "fra", label: "" },
         { id: "4", lang: "qaa", label: "" },
       ]).tracks,
     );
     if (source === undefined) throw new Error("aucune source");
-    expect(findProgram(source, "ch3/qaa")?.tracks[0]?.id).toBe("4");
+    expect(findProgram(source, "ch1/qaa")?.tracks[0]?.id).toBe("4");
     expect(findProgram(source, "autre/QAA")?.tracks[0]?.id).toBe("4");
     expect(findProgram(source, "deu")).toBeNull();
   });
@@ -1352,25 +1372,25 @@ describe("programmes — regrouper les pistes d'une source (nodefony-core#1099)"
   });
 
   it("la préférence retenue sur un lecteur retrouve sa piste sur l'autre", () => {
-    // Le lecteur box retient « fr » (manifeste HLS) ; un flux TS dit « fre ».
+    // Un manifeste HLS dit « fr » ; un flux TS dit « fre ».
     const ts = [
       { id: "0", lang: "qaa", label: "" },
       { id: "1", lang: "fre", label: "" },
     ];
     expect(preferredTrack(ts, "fr")).toBe("1");
-    const fromTs = listPrograms(toProgram("ch3", "ch3", ts).tracks);
+    const fromTs = listPrograms(toProgram("ch1", "Chaîne 1", ts).tracks);
     const fromHls = listPrograms(
-      toProgram("ch3", "ch3", [
+      toProgram("ch1", "Chaîne 1", [
         { id: "a1", lang: "fr", label: "" },
         { id: "a0", lang: "qaa", label: "" },
       ]).tracks,
     );
     const ids = (s: typeof fromTs) => s[0]?.programs.map((p) => p.id);
-    expect(ids(fromTs)).toEqual(["ch3/fra", "ch3/qaa"]);
+    expect(ids(fromTs)).toEqual(["ch1/fra", "ch1/qaa"]);
     expect(ids(fromHls)).toEqual(ids(fromTs));
     const [source] = fromHls;
     if (source === undefined) throw new Error("aucune source");
-    expect(findProgram(source, "ch3/fre")?.tracks[0]?.id).toBe("a1");
+    expect(findProgram(source, "ch1/fre")?.tracks[0]?.id).toBe("a1");
     expect(findProgram(source, "ch1/fr-FR")?.tracks[0]?.id).toBe("a1");
   });
 });
@@ -1386,20 +1406,19 @@ describe("langues d'une chaîne lues ensemble : rendus, décalage, recalage (nod
       '#EXT-X-STREAM-INF:BANDWIDTH=4000000,AUDIO="aud"',
       "tsv.m3u8?v=ab",
     ].join("\r\n");
-    const base =
-      "http://pi.local/api/box-tv/hls/201/sd/master.m3u8?v=ab&min=1";
+    const base = "https://media.example/hls/201/sd/master.m3u8?v=ab&min=1";
     expect(parseAudioRenditions(master, base)).toEqual([
       {
         name: "Français",
         lang: "fr",
-        url: "http://pi.local/api/box-tv/hls/201/sd/a1.m3u8?v=ab",
+        url: "https://media.example/hls/201/sd/a1.m3u8?v=ab",
         isDefault: true,
         autoselect: true,
       },
       {
         name: "Audiodescription, voix",
         lang: "qad",
-        url: "http://pi.local/api/box-tv/hls/201/sd/a2.m3u8?v=ab",
+        url: "https://media.example/hls/201/sd/a2.m3u8?v=ab",
         isDefault: false,
         autoselect: false,
       },

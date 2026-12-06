@@ -36,7 +36,7 @@ interface ILangInfo {
 }
 
 /**
- * Codes rencontrés sur la TNT et la box. `qaa`…`qtz` sont réservés à un
+ * Codes rencontrés en diffusion (TNT, IPTV). `qaa`…`qtz` sont réservés à un
  * usage local par l'ISO 639-2 ; la diffusion française y range la version
  * originale (`qaa`) et l'audiodescription (`qad`).
  */
@@ -80,7 +80,7 @@ const CANONICAL: Readonly<Partial<Record<string, string>>> = Object.freeze({
 
 /**
  * La langue d'une piste sous UNE forme, quelle que soit la façon dont le
- * flux la nomme : la TNT et les flux MPEG-TS de la box disent `fre`
+ * flux la nomme : la TNT et les flux MPEG-TS d'IPTV disent `fre`
  * (ISO 639-2/B), son manifeste HLS `fr` (`EXT-X-MEDIA`, BCP 47), un DASH
  * `fr-FR`, l'epic `fra`. Sans cela, une préférence retenue sur un lecteur
  * ne retrouve pas sa piste sur l'autre. Les codes d'usage local (`qaa`,

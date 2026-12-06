@@ -52,12 +52,13 @@ export type RefusalCode =
   | "not-ready"
   | "not-mse"
   | "not-cors"
-  | "not-running";
+  | "not-running"
+  | "element-bound";
 
 export class MediaRouteError extends Error {
   readonly reason: RefusalCode;
-  constructor(reason: RefusalCode, message: string) {
-    super(message);
+  constructor(reason: RefusalCode, message: string, options?: ErrorOptions) {
+    super(message, options);
     this.name = "MediaRouteError";
     this.reason = reason;
   }
@@ -169,6 +170,8 @@ export function createAudioEngine(
 ): IAudioEngine {
   const session = createAudioSession(bus, options);
   let attached: HTMLMediaElement | null = null;
+  /** Le nœud où entre l'élément branché (pour reconnaître un `attach()` répété). */
+  let attachedInto: AudioNode | null = null;
   /** Une source par élément, pour toujours (un second appel lèverait). */
   const sources = new WeakMap<HTMLMediaElement, MediaElementAudioSourceNode>();
   let graph: IAudioGraph | null = null;
@@ -200,7 +203,21 @@ export function createAudioEngine(
   ): MediaElementAudioSourceNode => {
     let node = sources.get(element);
     if (node === undefined) {
-      node = ctx.createMediaElementSource(element);
+      try {
+        node = ctx.createMediaElementSource(element);
+      } catch (e) {
+        // Le seul refus prévu par la norme (Web Audio §1.4.2) : l'élément a
+        // déjà une source, dans un autre contexte. L'erreur du navigateur
+        // reste lisible en `cause`. Toute autre erreur est un défaut : elle
+        // sort telle quelle.
+        if (e instanceof DOMException && e.name === "InvalidStateError")
+          throw new MediaRouteError(
+            "element-bound",
+            "cet élément a déjà une source Web Audio, dans un autre contexte : il n'en accepte pas d'autre",
+            { cause: e },
+          );
+        throw e;
+      }
       sources.set(element, node);
     } else {
       // Élément déjà connu, resté branché en direct depuis son départ.
@@ -257,16 +274,21 @@ export function createAudioEngine(
         throw (
           refusal ?? new MediaRouteError("not-running", "contexte audio absent")
         );
-      if (attached === element) return;
-      if (attached !== null) this.detach();
+      if (attached === element && attachedInto === into) return;
+      // Même élément, autre entrée : `elementNode` le reprend, débranché de tout.
+      if (attached !== null && attached !== element) this.detach();
+      attached = null;
+      attachedInto = null;
       elementNode(ctx, element).connect(into);
       attached = element;
+      attachedInto = into;
     },
     detach() {
       const ctx = session.context;
       if (ctx === null || attached === null) return;
       const node = sources.get(attached);
       attached = null;
+      attachedInto = null;
       if (node === undefined || ctx.state === "closed") return;
       node.disconnect();
       node.connect(ctx.destination);
@@ -276,12 +298,14 @@ export function createAudioEngine(
       if (ctx === null) return;
       const node = attached === null ? undefined : sources.get(attached);
       attached = null;
+      attachedInto = null;
       if (ctx.state === "closed") return;
       node?.disconnect();
       await session.suspend();
     },
     async close() {
       attached = null;
+      attachedInto = null;
       graph = null;
       await session.close();
     },

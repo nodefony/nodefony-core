@@ -214,6 +214,9 @@ export function createChannelStrip(
   options: IChannelStripOptions = {},
 ): IChannelStrip {
   const settings: IStripSettings = { ...NEUTRAL_SETTINGS };
+  /** Hors ligne, aucun minuteur : le rendu ne suit pas l'horloge murale (cf Console, AudioGraph). */
+  const realtime =
+    typeof AudioContext !== "undefined" && ctx instanceof AudioContext;
   let eqSettings: IEqSettings = { ...FLAT_EQ };
   let trimDb = 0;
   let inputDb = 0;
@@ -521,6 +524,9 @@ export function createChannelStrip(
       rampTo(ctx, dry.gain, 1, CROSSFADE_TAU_S);
       rampTo(ctx, wet.gain, 0, CROSSFADE_TAU_S);
       // Une fois le fondu fini (≈ 7 τ : −60 dB), le compresseur ne coûte plus rien.
+      // Hors ligne, il reste branché, à gain nul : un minuteur mural y
+      // débrancherait au hasard du rendu, et survivrait au contexte.
+      if (!realtime) return;
       unwire = setTimeout(() => {
         unwire = null;
         if (settings.night || !compressorWired) return;
