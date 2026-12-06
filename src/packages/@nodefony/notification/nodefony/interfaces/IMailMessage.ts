@@ -126,6 +126,12 @@ export type IStoredMailAttachment =
  */
 export type IStoredMailMessage = Omit<IMailMessage, "attachments"> & {
   readonly attachments?: readonly IStoredMailAttachment[];
+  /**
+   * Lien de désinscription d'un message promotionnel, posé au dépôt par le
+   * module (#989) — jamais par l'appelant, dont le message qui porte ce champ
+   * est refusé. Devient `List-Unsubscribe` et `List-Unsubscribe-Post`.
+   */
+  readonly unsubscribe?: string;
 };
 
 /** Pièce jointe remise au transport : octets résolus, références relues. */
@@ -151,6 +157,11 @@ export interface IMailEnvelope {
   readonly html?: string;
   /** Pièces jointes, octets résolus. */
   readonly attachments?: readonly IMailEnvelopeAttachment[];
+  /**
+   * En-têtes posés par le MODULE — la désinscription d'un message promotionnel
+   * (`List-Unsubscribe`, `List-Unsubscribe-Post`). Un appelant n'en pose aucun.
+   */
+  readonly headers?: Readonly<Record<string, string>>;
   /** `<identifiant@domaine>` — le même à chaque essai du même message. */
   readonly messageId: string;
 }

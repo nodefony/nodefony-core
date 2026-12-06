@@ -13,6 +13,7 @@ import { registerTotpSecretEntity } from "../../nodefony/entity/totpSecretEntity
 import { registerWebAuthnCredentialEntity } from "../../nodefony/entity/webAuthnCredentialEntity";
 import { registerWebhookEndpointEntity } from "../../nodefony/entity/webhookEndpointEntity";
 import { registerDeliveryOutboxEntity } from "../../nodefony/entity/deliveryOutboxEntity";
+import { registerUnsubscribeEntity } from "../../nodefony/entity/unsubscribeEntity";
 
 /**
  * BANC DE PARITÉ **migrations ↔ DDL dérivé** — la seule preuve que développement
@@ -71,6 +72,7 @@ export const FRAMEWORK_TABLES = [
   "access_token",
   "audit_event",
   "delivery_outbox",
+  "delivery_unsubscribe",
   "denied_jti",
   "idempotency_key",
   "session",
@@ -281,6 +283,7 @@ const REGISTRARS = [
   registerWebAuthnCredentialEntity,
   registerWebhookEndpointEntity,
   registerDeliveryOutboxEntity,
+  registerUnsubscribeEntity,
 ] as const;
 
 /**

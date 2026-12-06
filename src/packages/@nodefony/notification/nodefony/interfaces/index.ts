@@ -1,4 +1,5 @@
 export type { INotificationService } from "./INotificationService";
+export type { INotificationUnsubscribes } from "./INotificationUnsubscribes";
 export type {
   IComposedMessage,
   IComposeOptions,
@@ -24,11 +25,14 @@ export type {
 } from "./IAttachmentSource";
 export type {
   IChannelDelivery,
+  IDepositContext,
   INotificationChannel,
   INotificationChannelRegistry,
   INotificationTransaction,
   ISendOptions,
+  IUnsubscribeLink,
   NotificationChannelName,
+  NotificationPurpose,
   RoutedMessageIds,
   RoutedNotification,
 } from "./INotificationChannel";

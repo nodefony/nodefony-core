@@ -54,6 +54,21 @@ attachments: [
 ],
 ```
 
+Service ou publicité : un envoi est de service par défaut et part toujours. Une lettre
+d'information se déclare `purpose: "promotional"` — le module consulte les refus avant de
+déposer, pose `List-Unsubscribe` et `List-Unsubscribe-Post` (RFC 8058), offre `unsubscribeUrl`
+au gabarit et sert la route qui reçoit le clic. Il lui faut `unsubscribe.secret`, une
+`publicUrl` en HTTPS et une base :
+
+```ts
+await this.notifications.sendTemplate(
+  "mail",
+  "newsletter",
+  { to },
+  { locale, purpose: "promotional", topic: "newsletter" },
+);
+```
+
 Un canal (`INotificationChannel`) remet UN message et rend un verdict ; la file, les
 réessais, l'identifiant stable, le rangement en base et la reprise sont au module. Avec une
 base, le message est rangé AVANT l'envoi et repris après un redémarrage ; dans une
@@ -72,6 +87,13 @@ transaction (`{ transaction: tx }`), il ne part qu'après validation. Pour les t
   du canal courriel ; absente, le canal n'est pas inscrit. `mail.from` (env
   `NF_NOTIFICATION_MAIL_FROM`) — expéditeur par défaut. `nodemailer` ne se charge qu'au
   premier envoi.
+- `mail.dkim` — `domain`, `selector`, `privateKey` (env `NF_NOTIFICATION_MAIL_DKIM_*`, la clé
+  est secrète) : l'application signe ses courriels en DKIM, `List-Unsubscribe-Post` compris.
+  Clé contrôlée au démarrage (RSA, 1024 bits au moins) ; refusée, le canal part non signé
+  avec une ERROR, jamais un démarrage bloqué.
+- `unsubscribe` — `secret` (env `NF_NOTIFICATION_UNSUBSCRIBE_SECRET`, 32 caractères au
+  moins, secret), `path` (`/notification/unsubscribe`), `mailto` (facultatif) : liens et
+  route de désinscription des messages promotionnels.
 - `mail.attachments` — `maxInlineBytes` (256 Kio d’octets en ligne par courriel),
   `maxTotalBytes` (13 Mio, références comprises), `maxCount` (20), `root` (racine du lecteur
   `disk`, relative au dossier de l’application ; absente, le lecteur n’est pas inscrit).

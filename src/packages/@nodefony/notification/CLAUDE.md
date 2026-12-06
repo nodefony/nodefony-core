@@ -17,6 +17,7 @@ notification/
 ├── nodefony/
 │   ├── config/{config.ts,defineModuleConfig.ts}  ← schéma Zod (source unique) + builder
 │   ├── service/NotificationService.ts        ← service injectable
+│   ├── controller/UnsubscribeController.ts   ← route publique de désinscription (RFC 8058)
 │   ├── interfaces/INotificationService.ts    ← contrat public du service
 │   ├── interfaces/INotificationChannel.ts    ← contrat d'un canal + registre augmentable
 │   ├── src/Notifier.ts                       ← moteur PUR (file, boîte d'envoi, baux)
@@ -46,6 +47,9 @@ notification/
 - **Rangement = la boîte d'envoi du CŒUR** (`IDeliveryOutbox`, file `notification`) : le
   module ne dépend d'aucun ORM, et les 5 moteurs passent le même banc
   (`deliveryOutboxContract.ts`). Une ligne illisible n'est jamais jetée.
+- **Désinscriptions = le registre du CŒUR** (`IUnsubscribeStore`, même nom de rangement que
+  la boîte d'envoi) : sans lui, AUCUN message promotionnel ne part (ADR-0031 N8) — jamais
+  un repli en mémoire, un refus effacé au redémarrage réécrirait à qui l'a refusé.
 - **TypeScript strict** — zéro `any`, zéro `@ts-ignore`, ESM seul, imports Node
   préfixés `node:`, interfaces préfixées `I`.
 

@@ -14,10 +14,19 @@ import {
   type IStoredMailMessage,
 } from "../index";
 import {
+  createHash,
+  createPublicKey,
+  generateKeyPairSync,
+  verify,
+  type KeyObject,
+} from "node:crypto";
+import {
   checkMailMessage,
   nodemailerTransport,
   openMailChannel,
+  readDkimSigning,
   readMailConnection,
+  type IDkimSigning,
 } from "../nodefony/src/channels/MailChannel";
 
 /**
@@ -137,12 +146,15 @@ const WELCOME = {
 async function sendOverWire(
   message: IStoredMailMessage,
   url = `smtp://127.0.0.1:${smtp.port}`,
+  unsubscribeMailto: string | null = null,
+  dkim: IDkimSigning | null = null,
 ): Promise<{ outcome: string; session: ISmtpSession; logs: string[] }> {
   const before = smtp.sessions.length;
   const logs: string[] = [];
   const mail = new MailChannel({
     from: "App <noreply@example.org>",
-    transport: nodemailerTransport(readMailConnection(url).href),
+    unsubscribeMailto,
+    transport: nodemailerTransport(readMailConnection(url).href, dkim),
     log: (line) => logs.push(line),
   });
   try {
@@ -182,6 +194,338 @@ describe("RED-TEAM courriel — contrôle positif sur le fil", () => {
     });
     expect(session.commands).toContain("RCPT TO:<cache@example.org>");
     expect(session.data[0]).not.toContain("cache@example.org");
+  });
+});
+
+describe("Courriel promotionnel — en-têtes de désinscription sur le fil (RFC 2369, RFC 8058, #989 D8)", () => {
+  /**
+   * En-têtes DÉPLIÉS (RFC 5322 §2.2.3) : nodemailer plie `List-Unsubscribe`
+   * après les deux-points et après la virgule — un pli légitime, qu'un lecteur
+   * conforme retire. Un pli tombé DANS un lien y laisserait un blanc, que la
+   * comparaison exacte attraperait.
+   */
+  function unfoldedHeaders(data: string): string[] {
+    const end = data.indexOf("\r\n\r\n");
+    return (end === -1 ? data : data.slice(0, end))
+      .replace(/\r\n(?=[ \t])/g, "")
+      .split("\r\n");
+  }
+  const LINK =
+    "https://app.example.org/notification/unsubscribe/gcm1.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
+
+  it("List-Unsubscribe entre chevrons et List-Unsubscribe-Post, un seul champ de chaque", async () => {
+    const { outcome, session } = await sendOverWire({
+      ...WELCOME,
+      unsubscribe: LINK,
+    });
+    expect(outcome).toBe("sent");
+    const lines = unfoldedHeaders(session.data[0] ?? "");
+    expect(lines.filter((l) => /^List-Unsubscribe:/i.test(l))).toEqual([
+      `List-Unsubscribe: <${LINK}>`,
+    ]);
+    expect(lines.filter((l) => /^List-Unsubscribe-Post:/i.test(l))).toEqual([
+      "List-Unsubscribe-Post: List-Unsubscribe=One-Click",
+    ]);
+  });
+
+  it("mailto: configuré : EN SECOND, après le lien HTTPS", async () => {
+    const { session } = await sendOverWire(
+      { ...WELCOME, unsubscribe: LINK },
+      undefined,
+      "desinscription@example.org",
+    );
+    const lines = unfoldedHeaders(session.data[0] ?? "");
+    expect(lines).toContain(
+      `List-Unsubscribe: <${LINK}>, <mailto:desinscription@example.org?subject=unsubscribe>`,
+    );
+  });
+
+  it("message transactionnel : aucun en-tête de désinscription", async () => {
+    const { session } = await sendOverWire(WELCOME);
+    expect(session.data[0] ?? "").not.toMatch(/List-Unsubscribe/i);
+  });
+
+  it.each([
+    [
+      "chevron et seconde adresse",
+      "https://a.example/x>, <https://evil.test/y",
+    ],
+    ["fin de ligne", "https://a.example/x\r\nBcc: victime@evil.test"],
+    ["schéma non HTTPS", "http://a.example/x"],
+    ["javascript:", "javascript:alert(1)"],
+  ])(
+    "lien relu de la base malformé (%s) : refusé, aucune session SMTP",
+    async (_cas, unsubscribe) => {
+      const before = smtp.sessions.length;
+      const { outcome, logs } = await sendOverWire({ ...WELCOME, unsubscribe });
+      expect(outcome).toBe("failed");
+      expect(smtp.sessions.length).toBe(before);
+      expect(logs.join("\n")).toContain("NOTIFICATION_MAIL_INVALID");
+    },
+  );
+});
+
+/**
+ * Vérificateur DKIM du BANC (RFC 6376 §3.4.2, §3.4.4, §3.7), écrit ici et non
+ * emprunté à nodemailer : vérifier la signature avec le code du signataire ne
+ * prouverait rien. Canonicalisation `relaxed/relaxed`, la seule qu'émet
+ * nodemailer.
+ */
+function verifyDkim(
+  data: string,
+  publicKey: KeyObject,
+): { valid: boolean; tags: Map<string, string> } {
+  // DATA reçu sans la fin de ligne qui précède « . », lignes « .. » encore doublées.
+  const raw = data.replace(/(^|\r\n)\.\./g, "$1.") + "\r\n";
+  const split = raw.indexOf("\r\n\r\n");
+  const head = raw.slice(0, split + 2);
+  const body = raw.slice(split + 4);
+  const fields: Array<{ name: string; raw: string }> = [];
+  for (const line of head.split("\r\n")) {
+    if (line === "") continue;
+    const last = fields.at(-1);
+    if (/^[ \t]/.test(line) && last !== undefined) last.raw += `\r\n${line}`;
+    else
+      fields.push({
+        name: line.slice(0, line.indexOf(":")).trim().toLowerCase(),
+        raw: line,
+      });
+  }
+  const canon = (field: string): string =>
+    field.slice(0, field.indexOf(":")).trim().toLowerCase() +
+    ":" +
+    field
+      .slice(field.indexOf(":") + 1)
+      .replace(/\r\n/g, "")
+      .replace(/[ \t]+/g, " ")
+      .trim();
+  const signature = fields.find((f) => f.name === "dkim-signature");
+  const tags = new Map<string, string>();
+  if (signature === undefined) return { valid: false, tags };
+  for (const part of signature.raw
+    .slice(signature.raw.indexOf(":") + 1)
+    .split(";")) {
+    const eq = part.indexOf("=");
+    if (eq !== -1)
+      tags.set(
+        part.slice(0, eq).trim(),
+        part.slice(eq + 1).replace(/\s+/g, ""),
+      );
+  }
+  const lines = body
+    .split("\r\n")
+    .map((l) => l.replace(/[ \t]+/g, " ").replace(/ $/, ""));
+  while (lines.length > 0 && lines.at(-1) === "") lines.pop();
+  const relaxedBody = lines.length === 0 ? "" : `${lines.join("\r\n")}\r\n`;
+  const bodyHash = createHash("sha256")
+    .update(relaxedBody, "latin1")
+    .digest("base64");
+  if (bodyHash !== tags.get("bh")) return { valid: false, tags };
+  // Chaque nom de h= prend la DERNIÈRE occurrence non encore utilisée (§5.4.2).
+  const used = new Set<number>();
+  let input = "";
+  for (const name of (tags.get("h") ?? "").toLowerCase().split(":")) {
+    for (let i = fields.length - 1; i >= 0; i--) {
+      if (fields[i]?.name === name && !used.has(i)) {
+        used.add(i);
+        input += `${canon(fields[i]?.raw ?? "")}\r\n`;
+        break;
+      }
+    }
+  }
+  input += canon(signature.raw.replace(/(;\s*b\s*=)[^;]*$/, "$1"));
+  const valid = verify(
+    "sha256",
+    Buffer.from(input, "latin1"),
+    publicKey,
+    Buffer.from(tags.get("b") ?? "", "base64"),
+  );
+  return { valid, tags };
+}
+
+describe("Signature DKIM sur le fil (RFC 6376, RFC 8058 §4, RFC 8301, #989 L5)", () => {
+  const LINK =
+    "https://app.example.org/notification/unsubscribe/gcm1.BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB";
+  let signing: IDkimSigning;
+  let publicKey: KeyObject;
+  beforeAll(() => {
+    const pair = generateKeyPairSync("rsa", { modulusLength: 2048 });
+    signing = {
+      domainName: "example.org",
+      keySelector: "banc",
+      privateKey: pair.privateKey,
+    };
+    publicKey = createPublicKey(pair.privateKey);
+  });
+
+  it("promotionnel : rsa-sha256, d= et s= posés, h= couvre List-Unsubscribe ET List-Unsubscribe-Post, signature vérifiée", async () => {
+    const { outcome, session } = await sendOverWire(
+      { ...WELCOME, unsubscribe: LINK },
+      undefined,
+      null,
+      signing,
+    );
+    expect(outcome).toBe("sent");
+    const { valid, tags } = verifyDkim(session.data[0] ?? "", publicKey);
+    expect(tags.get("a")).toBe("rsa-sha256");
+    expect(tags.get("d")).toBe("example.org");
+    expect(tags.get("s")).toBe("banc");
+    const signed = (tags.get("h") ?? "").toLowerCase().split(":");
+    expect(signed).toEqual(
+      expect.arrayContaining([
+        "from",
+        "subject",
+        "list-unsubscribe",
+        "list-unsubscribe-post",
+      ]),
+    );
+    expect(valid).toBe(true);
+  });
+
+  it("transactionnel : signé aussi, la clé sert tous les messages du canal", async () => {
+    const { session } = await sendOverWire(WELCOME, undefined, null, signing);
+    expect(verifyDkim(session.data[0] ?? "", publicKey).valid).toBe(true);
+  });
+
+  it.each([
+    [
+      "List-Unsubscribe-Post réécrit",
+      (d: string) =>
+        d.replace("List-Unsubscribe=One-Click", "List-Unsubscribe=Two-Clicks"),
+    ],
+    [
+      "lien de List-Unsubscribe détourné",
+      (d: string) => d.replace("app.example.org", "evil.example.net"),
+    ],
+    ["corps modifié", (d: string) => d.replace("Votre compte", "Ton compte")],
+  ])("%s en route : la signature ne tient plus", async (_cas, tamper) => {
+    const { session } = await sendOverWire(
+      { ...WELCOME, unsubscribe: LINK },
+      undefined,
+      null,
+      signing,
+    );
+    const data = session.data[0] ?? "";
+    expect(tamper(data)).not.toBe(data);
+    expect(verifyDkim(tamper(data), publicKey).valid).toBe(false);
+  });
+
+  it("sans dkim : aucun DKIM-Signature émis", async () => {
+    const { session } = await sendOverWire({ ...WELCOME, unsubscribe: LINK });
+    expect(session.data[0] ?? "").not.toMatch(/^DKIM-Signature:/im);
+  });
+});
+
+describe("BLUE courriel — lecture de notification.mail.dkim (readDkimSigning)", () => {
+  const pem = (type: "rsa" | "ed25519", modulusLength = 2048): string =>
+    type === "rsa"
+      ? generateKeyPairSync("rsa", { modulusLength }).privateKey.export({
+          type: "pkcs8",
+          format: "pem",
+        })
+      : generateKeyPairSync("ed25519").privateKey.export({
+          type: "pkcs8",
+          format: "pem",
+        });
+  function read(dkim: {
+    domain: string | null;
+    selector: string | null;
+    privateKey: string | null;
+  }) {
+    const lines: Array<[string, string]> = [];
+    const signing = readDkimSigning(dkim, (m, sev) => lines.push([m, sev]));
+    return { signing, lines, all: lines.map(([m]) => m).join("\n") };
+  }
+  const ABSENT = { domain: null, selector: null, privateKey: null };
+
+  it("absente : rien de signé, rien au journal", () => {
+    expect(read(ABSENT)).toMatchObject({ signing: null, lines: [] });
+  });
+
+  it("incomplète : ERROR qui nomme les champs manquants, non signé", () => {
+    const { signing, lines } = read({ ...ABSENT, domain: "example.org" });
+    expect(signing).toBeNull();
+    expect(lines).toEqual([
+      [expect.stringMatching(/manque selector, privateKey/), "ERROR"],
+    ]);
+  });
+
+  it.each([
+    ["texte quelconque", "SECRETKEYMATERIAL-pas-un-pem"],
+    ["clé PUBLIQUE", "PUBLIC"],
+  ])(
+    "clé illisible (%s) : ERROR, non signé, la clé jamais au journal",
+    (_cas, key) => {
+      const privateKey =
+        key === "PUBLIC"
+          ? generateKeyPairSync("rsa", {
+              modulusLength: 1024,
+            }).publicKey.export({ type: "spki", format: "pem" })
+          : key;
+      const { signing, lines, all } = read({
+        domain: "example.org",
+        selector: "s1",
+        privateKey,
+      });
+      expect(signing).toBeNull();
+      expect(lines.map(([, sev]) => sev)).toEqual(["ERROR"]);
+      expect(all).not.toContain("SECRETKEYMATERIAL");
+      expect(all).not.toContain("BEGIN");
+    },
+  );
+
+  it("clé Ed25519 : ERROR (nodemailer ne signe qu'en RSA), non signé", () => {
+    const { signing, all } = read({
+      domain: "example.org",
+      selector: "s1",
+      privateKey: pem("ed25519"),
+    });
+    expect(signing).toBeNull();
+    expect(all).toMatch(/ed25519.*RSA/);
+  });
+
+  it("RSA 512 bits : ERROR (RFC 8301 exige 1024), non signé", () => {
+    const { signing, all } = read({
+      domain: "example.org",
+      selector: "s1",
+      privateKey: pem("rsa", 512),
+    });
+    expect(signing).toBeNull();
+    expect(all).toMatch(/512 bits.*1024/);
+  });
+
+  it("RSA 1024 bits : signée, mais WARNING (2048 recommandés)", () => {
+    const { signing, lines } = read({
+      domain: "example.org",
+      selector: "s1",
+      privateKey: pem("rsa", 1024),
+    });
+    expect(signing).not.toBeNull();
+    expect(lines.map(([, sev]) => sev)).toEqual(["WARNING", "INFO"]);
+  });
+
+  it("PEM sur une ligne, fins de ligne écrites \\n (variable d'environnement) : acceptée", () => {
+    const { signing, all } = read({
+      domain: "example.org",
+      selector: "s1",
+      privateKey: pem("rsa").replaceAll("\n", "\\n"),
+    });
+    expect(signing?.privateKey.asymmetricKeyType).toBe("rsa");
+    expect(all).toBe("courriel signé DKIM → d=example.org; s=s1");
+  });
+
+  it("openMailChannel avec une signature incomplète : canal INSCRIT, ERROR — le transactionnel part toujours", () => {
+    const lines: Array<[string, string]> = [];
+    const mail = openMailChannel(
+      {
+        url: "smtp://127.0.0.1:2525",
+        from: null,
+        dkim: { ...ABSENT, selector: "s1" },
+      },
+      (m, sev) => lines.push([m, sev]),
+    );
+    expect(mail).not.toBeNull();
+    expect(lines.filter(([, sev]) => sev === "ERROR")).toHaveLength(1);
   });
 });
 

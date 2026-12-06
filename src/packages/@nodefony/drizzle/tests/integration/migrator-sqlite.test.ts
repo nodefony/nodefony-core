@@ -648,7 +648,11 @@ describe("Applicateur de migrations (sqlite)", () => {
     const run = await real.migrate();
     assert.deepEqual(
       run.applied.map((a) => `${a.source}/${a.tag}`),
-      ["framework/0000_framework_init", "framework/0001_delivery_outbox"],
+      [
+        "framework/0000_framework_init",
+        "framework/0001_delivery_outbox",
+        "framework/0002_delivery_unsubscribe",
+      ],
     );
 
     const driver = await open();
@@ -658,7 +662,7 @@ describe("Applicateur de migrations (sqlite)", () => {
           `AND name NOT LIKE 'sqlite_%' ORDER BY name`,
         [HISTORY_TABLE],
       );
-      assert.equal(rows.length, 10, "les dix tables du schéma framework");
+      assert.equal(rows.length, 11, "les onze tables du schéma framework");
     } finally {
       await driver.close();
     }

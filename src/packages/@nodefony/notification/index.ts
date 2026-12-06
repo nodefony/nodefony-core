@@ -8,6 +8,7 @@ import {
   notificationConfigJsonSchema,
 } from "./nodefony/config/defineModuleConfig";
 import NotificationService from "./nodefony/service/NotificationService";
+import { mountUnsubscribeRoute } from "./nodefony/controller/UnsubscribeController";
 import type { INotificationService } from "./nodefony/interfaces/INotificationService";
 
 /**
@@ -50,7 +51,13 @@ class NotificationModule extends Module {
    * fautif nommé, plutôt qu'en `undefined.x` au premier appel en production.
    */
   override async onKernelRegister(): Promise<this> {
-    this.options = defineNotificationConfig(this.options);
+    const options = defineNotificationConfig(this.options);
+    this.options = options;
+    // La route qui reçoit le clic n'existe que si un lien peut exister : sans
+    // clé, aucun jeton ne s'ouvre et la route n'aurait rien à servir.
+    if (options.enabled && options.unsubscribe.secret !== null) {
+      mountUnsubscribeRoute(this, options.unsubscribe.path);
+    }
     return this;
   }
 
@@ -98,6 +105,12 @@ export {
   DISK_ATTACHMENT_SOURCE,
 } from "./nodefony/src/attachments/DiskAttachmentSource";
 export { NotificationError } from "./nodefony/src/errors/NotificationError";
+export {
+  default as UnsubscribeController,
+  UNSUBSCRIBE_ROUTE,
+} from "./nodefony/controller/UnsubscribeController";
+export type { IUnsubscribeClaim } from "./nodefony/src/unsubscribe/UnsubscribeLinks";
+export type { IUnsubscribeRequest } from "./nodefony/src/unsubscribe/unsubscribeEndpoint";
 export {
   TemplateComposer,
   createLinkBuilder,

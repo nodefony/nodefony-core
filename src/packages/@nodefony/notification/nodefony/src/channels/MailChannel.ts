@@ -1,6 +1,8 @@
+import { createPrivateKey, type KeyObject } from "node:crypto";
 import type { DeliveryOutcome } from "nodefony";
 import type {
   IChannelDelivery,
+  IDepositContext,
   INotificationChannel,
 } from "../../interfaces/INotificationChannel";
 import type {
@@ -11,7 +13,7 @@ import type {
   IStoredMailMessage,
 } from "../../interfaces/IMailMessage";
 import defaults from "../../config/config";
-import { isObject, type NotifierLogSeverity } from "../Notifier";
+import { TRANSACTIONAL, isObject, type NotifierLogSeverity } from "../Notifier";
 import { NotificationError } from "../errors/NotificationError";
 import {
   checkAttachments,
@@ -21,6 +23,39 @@ import {
   type AttachmentSourceLookup,
   type IAttachmentLimits,
 } from "./mailAttachments";
+import { normalizeMailAddress } from "../unsubscribe/UnsubscribeLinks";
+
+/**
+ * Lien de désinscription tel qu'il peut entrer dans `List-Unsubscribe` : HTTPS
+ * (RFC 8058 §3.1), sans blanc, chevron, virgule ni guillemet — ce qui fermerait
+ * le `<…>` de RFC 2369 §2 ou ouvrirait une seconde adresse.
+ */
+const UNSUBSCRIBE_URL = /^https:\/\/[^\s<>,"]+$/;
+
+/** Valeur de `List-Unsubscribe-Post` (RFC 8058 §3.1) — la seule. */
+export const LIST_UNSUBSCRIBE_POST = "List-Unsubscribe=One-Click";
+
+/**
+ * En-têtes de désinscription en un clic d'un courriel promotionnel (#989 D8) :
+ * `List-Unsubscribe` au format RFC 2369 §2 (adresses entre chevrons, par ordre
+ * de préférence, un seul champ), le lien HTTPS d'abord, l'adresse `mailto:`
+ * facultative ensuite ; et `List-Unsubscribe-Post` (RFC 8058 §3.1).
+ *
+ * @param url - lien HTTPS à jeton.
+ * @param mailto - `notification.unsubscribe.mailto`, ou `null`.
+ */
+export function unsubscribeHeaders(
+  url: string,
+  mailto: string | null,
+): Readonly<Record<string, string>> {
+  return {
+    "List-Unsubscribe":
+      mailto === null
+        ? `<${url}>`
+        : `<${url}>, <mailto:${mailto}?subject=unsubscribe>`,
+    "List-Unsubscribe-Post": LIST_UNSUBSCRIBE_POST,
+  };
+}
 
 /** Aucun lecteur inscrit : toute référence est refusée, nommée. */
 const NO_SOURCES: AttachmentSourceLookup = () => undefined;
@@ -288,13 +323,120 @@ function describeMailError(error: unknown): string {
 }
 
 /**
+ * En-têtes couverts par la signature DKIM (`h=`) : ceux que RFC 6376 §5.4.1
+ * recommande, les en-têtes MIME, et `List-Unsubscribe-Post`, sans lequel RFC
+ * 8058 §4 n'autorise pas le clic unique. Épinglés ICI plutôt que hérités du
+ * défaut de nodemailer, qui n'a compris `List-Unsubscribe-Post` que tard : la
+ * garantie ne dépend pas de la version installée. Un champ absent du message
+ * n'entre pas dans `h=`.
+ */
+export const DKIM_SIGNED_HEADERS =
+  "From:Sender:Reply-To:Subject:Date:Message-ID:To:Cc:MIME-Version:" +
+  "Content-Type:Content-Transfer-Encoding:In-Reply-To:References:" +
+  "List-Id:List-Help:List-Unsubscribe:List-Unsubscribe-Post:List-Subscribe:" +
+  "List-Post:List-Owner:List-Archive";
+
+/** Taille de clé RSA en deçà de laquelle un signataire n'a pas le droit de signer (RFC 8301 §3.2). */
+const DKIM_MIN_BITS = 1024;
+
+/** Taille de clé RSA recommandée (RFC 8301 §3.2 : « SHOULD use at least 2048 bits »). */
+const DKIM_RECOMMENDED_BITS = 2048;
+
+/** Signature DKIM prête pour le transport : la clé est lue UNE fois, au démarrage. */
+export interface IDkimSigning {
+  /** Domaine signataire (`d=`). */
+  readonly domainName: string;
+  /** Sélecteur (`s=`). */
+  readonly keySelector: string;
+  /** Clé privée RSA déjà analysée. */
+  readonly privateKey: KeyObject;
+}
+
+/**
+ * Lit `notification.mail.dkim` et contrôle la clé AVANT le premier envoi.
+ * nodemailer, lui, avale l'échec de signature et envoie le message NON signé
+ * sans rien dire (`dkim/sign.js`, `catch → return false`) : seul ce contrôle
+ * le rend visible. Ne refuse jamais le démarrage — un champ manquant ou une
+ * clé refusée = ERROR et `null` (canal non signé) ; le journal ne recopie
+ * jamais la clé.
+ *
+ * @param dkim - `notification.mail.dkim` validée.
+ * @param log - journal du service.
+ * @returns la signature à passer au transport, ou `null`.
+ */
+export function readDkimSigning(
+  dkim: {
+    readonly domain: string | null;
+    readonly selector: string | null;
+    readonly privateKey: string | null;
+  },
+  log: IMailChannelOptions["log"],
+): IDkimSigning | null {
+  const { domain, selector, privateKey } = dkim;
+  if (domain === null && selector === null && privateKey === null) return null;
+  if (domain === null || selector === null || privateKey === null) {
+    const missing = [
+      domain === null ? "domain" : null,
+      selector === null ? "selector" : null,
+      privateKey === null ? "privateKey" : null,
+    ].filter((name) => name !== null);
+    log(
+      `courriel NON signé : notification.mail.dkim incomplet, manque ${missing.join(", ")}`,
+      "ERROR",
+    );
+    return null;
+  }
+  let key: KeyObject;
+  try {
+    // Sur une ligne (variable d'environnement), les fins de ligne s'écrivent `\n`.
+    key = createPrivateKey(
+      privateKey.includes("\\n")
+        ? privateKey.replaceAll("\\n", "\n")
+        : privateKey,
+    );
+  } catch {
+    log(
+      "courriel NON signé : notification.mail.dkim.privateKey illisible (PEM non chiffré attendu)",
+      "ERROR",
+    );
+    return null;
+  }
+  const type = key.asymmetricKeyType;
+  if (type !== "rsa") {
+    log(
+      `courriel NON signé : clé DKIM ${type ?? "inconnue"}, nodemailer ne signe qu'en RSA (rsa-sha256)`,
+      "ERROR",
+    );
+    return null;
+  }
+  const bits = key.asymmetricKeyDetails?.modulusLength ?? 0;
+  if (bits < DKIM_MIN_BITS) {
+    log(
+      `courriel NON signé : clé DKIM de ${bits} bits, RFC 8301 en exige au moins ${DKIM_MIN_BITS}`,
+      "ERROR",
+    );
+    return null;
+  }
+  if (bits < DKIM_RECOMMENDED_BITS) {
+    log(
+      `clé DKIM de ${bits} bits : RFC 8301 recommande ${DKIM_RECOMMENDED_BITS}`,
+      "WARNING",
+    );
+  }
+  log(`courriel signé DKIM → d=${domain}; s=${selector}`, "INFO");
+  return { domainName: domain, keySelector: selector, privateKey: key };
+}
+
+/**
  * Fabrique le transport `nodemailer` — chargé ICI, au premier envoi, jamais à
  * l'import du module (ADR-0031 N12, S-notif-8).
  *
  * @param href - URL nettoyée par {@link readMailConnection}.
+ * @param dkim - signature lue par {@link readDkimSigning} ; absente, le message part non signé.
  */
 export function nodemailerTransport(
   href: string,
+  dkim: IDkimSigning | null = null,
 ): () => Promise<IMailTransport> {
   return async () => {
     const { createTransport } = await import("nodemailer");
@@ -305,6 +447,18 @@ export function nodemailerTransport(
       url: href,
       disableFileAccess: true,
       disableUrlAccess: true,
+      ...(dkim === null
+        ? {}
+        : {
+            dkim: {
+              domainName: dkim.domainName,
+              keySelector: dkim.keySelector,
+              privateKey: dkim.privateKey,
+              // sha1 est interdit (RFC 8301 §3.1) : épinglé, jamais hérité.
+              hashAlgo: "sha256",
+              headerFieldNames: DKIM_SIGNED_HEADERS,
+            },
+          }),
     });
     return {
       sendMail: (envelope) =>
@@ -338,6 +492,9 @@ export function nodemailerTransport(
             : {
                 attachments: envelope.attachments.map(toNodemailerAttachment),
               }),
+          ...(envelope.headers === undefined
+            ? {}
+            : { headers: { ...envelope.headers } }),
           messageId: envelope.messageId,
         }),
       close: () => {
@@ -387,6 +544,11 @@ export interface IMailChannelOptions {
    * désignée par une clé est refusée.
    */
   readonly sources?: AttachmentSourceLookup;
+  /**
+   * Adresse `mailto:` de désinscription, en second dans `List-Unsubscribe`
+   * (`notification.unsubscribe.mailto`) ; absente ou `null`, le lien HTTPS seul.
+   */
+  readonly unsubscribeMailto?: string | null;
   /** Fabrique du transport, appelée au PREMIER envoi seulement. */
   readonly transport: () => Promise<IMailTransport>;
   /** Journal : codes et identifiants, jamais d'adresse ni de corps. */
@@ -426,9 +588,24 @@ export class MailChannel implements INotificationChannel<
     this.#sources = options.sources ?? NO_SOURCES;
   }
 
-  /** {@inheritDoc INotificationChannel.validate} */
-  validate(message: IMailMessage): void {
+  /**
+   * {@inheritDoc INotificationChannel.validate}
+   *
+   * Un courriel promotionnel dont ni le texte ni le HTML ne porte de lien de
+   * désinscription part quand même, avec un WARNING : Google exige ce lien
+   * visible dans le corps, en plus de l'en-tête (#989 D9).
+   */
+  validate(
+    message: IMailMessage,
+    context: IDepositContext = TRANSACTIONAL,
+  ): void {
     checkMailMessage(message, this.#options.from);
+    if ("unsubscribe" in message) {
+      throw invalid(
+        "unsubscribe",
+        "est posé par le module pour un message promotionnel, jamais par l'appelant",
+      );
+    }
     checkAttachments(
       message.attachments,
       this.#limits,
@@ -446,11 +623,64 @@ export class MailChannel implements INotificationChannel<
         "WARNING",
       );
     }
+    const unsubscribe = context.unsubscribe;
+    if (
+      unsubscribe !== null &&
+      message.text?.includes(unsubscribe.prefix) !== true &&
+      message.html?.includes(unsubscribe.prefix) !== true
+    ) {
+      this.#options.log(
+        `courriel promotionnel (sujet « ${unsubscribe.topic} ») sans lien de désinscription dans le corps — Google l'exige visible : placer unsubscribeUrl (données du gabarit) ou notifications.unsubscribeUrl()`,
+        "WARNING",
+      );
+    }
+  }
+
+  /**
+   * {@inheritDoc INotificationChannel.recipientOf}
+   *
+   * @throws NotificationError `NOTIFICATION_PROMOTIONAL_RECIPIENT` (plusieurs
+   *   destinataires, `cc`, `bcc`), `NOTIFICATION_MAIL_INVALID` (`to` qui n'est
+   *   pas une adresse).
+   */
+  recipientOf(message: unknown): string {
+    if (!isObject(message)) throw invalid("message", "doit être un objet");
+    const { to, cc, bcc } = message;
+    const single: unknown = Array.isArray(to) && to.length === 1 ? to[0] : to;
+    if (typeof single !== "string" || cc !== undefined || bcc !== undefined) {
+      throw new NotificationError(
+        "courriel promotionnel : un seul destinataire, ni cc ni bcc — le lien de désinscription désigne une personne (RFC 8058 §3.1)",
+        "NOTIFICATION_PROMOTIONAL_RECIPIENT",
+        {
+          field:
+            typeof single === "string"
+              ? cc === undefined
+                ? "bcc"
+                : "cc"
+              : "to",
+        },
+      );
+    }
+    const address = normalizeMailAddress(single);
+    if (address === null) {
+      throw new NotificationError(
+        "courriel promotionnel : « to » doit être UNE adresse (adresse@domaine ou Nom <adresse@domaine>)",
+        "NOTIFICATION_PROMOTIONAL_RECIPIENT",
+        { field: "to" },
+      );
+    }
+    return address;
   }
 
   /** {@inheritDoc INotificationChannel.prepare} */
-  prepare(message: IMailMessage): IStoredMailMessage {
-    return prepareMailMessage(message);
+  prepare(
+    message: IMailMessage,
+    context: IDepositContext = TRANSACTIONAL,
+  ): IStoredMailMessage {
+    const stored = prepareMailMessage(message);
+    return context.unsubscribe === null
+      ? stored
+      : { ...stored, unsubscribe: context.unsubscribe.url };
   }
 
   /** {@inheritDoc INotificationChannel.deliver} */
@@ -468,6 +698,14 @@ export class MailChannel implements INotificationChannel<
         "stored",
         this.#sources,
       );
+      // Relu de la base : le lien entre tel quel dans un en-tête.
+      const { unsubscribe } = message;
+      if (
+        unsubscribe !== undefined &&
+        (typeof unsubscribe !== "string" || !UNSUBSCRIBE_URL.test(unsubscribe))
+      ) {
+        throw invalid("unsubscribe", "n'est pas un lien HTTPS utilisable");
+      }
     } catch (error) {
       log(
         `courriel ${delivery.messageId} refusé : ${error instanceof NotificationError ? error.code : "invalide"}`,
@@ -509,7 +747,13 @@ export class MailChannel implements INotificationChannel<
     }
     try {
       await transport.sendMail(
-        toEnvelope(message, from, delivery.messageId, attachments),
+        toEnvelope(
+          message,
+          from,
+          delivery.messageId,
+          attachments,
+          this.#options.unsubscribeMailto ?? null,
+        ),
       );
       return "sent";
     } catch (error) {
@@ -552,6 +796,10 @@ export function openMailChannel(
     readonly url: string | null;
     readonly from: string | null;
     readonly attachments?: IAttachmentLimits;
+    /** `notification.unsubscribe.mailto`. */
+    readonly unsubscribeMailto?: string | null;
+    /** `notification.mail.dkim` ; absente, le message part non signé. */
+    readonly dkim?: Parameters<typeof readDkimSigning>[0];
   },
   log: IMailChannelOptions["log"],
   sources?: AttachmentSourceLookup,
@@ -580,13 +828,16 @@ export function openMailChannel(
     log(`notification.mail.url : ${warning}`, "WARNING");
   }
   log(`canal courriel inscrit → ${connection.display}`, "INFO");
+  const dkim =
+    config.dkim === undefined ? null : readDkimSigning(config.dkim, log);
   return new MailChannel({
     from: config.from,
     ...(config.attachments === undefined
       ? {}
       : { attachments: config.attachments }),
     ...(sources === undefined ? {} : { sources }),
-    transport: nodemailerTransport(connection.href),
+    unsubscribeMailto: config.unsubscribeMailto ?? null,
+    transport: nodemailerTransport(connection.href, dkim),
     log,
   });
 }
@@ -596,8 +847,14 @@ function toEnvelope(
   from: string,
   messageId: string,
   attachments: readonly IMailEnvelopeAttachment[] | undefined,
+  unsubscribeMailto: string | null,
 ): IMailEnvelope {
   return {
+    ...(message.unsubscribe === undefined
+      ? {}
+      : {
+          headers: unsubscribeHeaders(message.unsubscribe, unsubscribeMailto),
+        }),
     from,
     to: message.to,
     ...(message.cc === undefined ? {} : { cc: message.cc }),

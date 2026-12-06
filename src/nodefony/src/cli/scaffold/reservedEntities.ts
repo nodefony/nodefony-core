@@ -104,6 +104,12 @@ export const RESERVED_ENTITY_NAMES: readonly IReservedEntity[] = [
     advice:
       "boîte d'envoi du framework (messages rangés avant l'envoi : notifications) — choisis un autre nom",
   },
+  {
+    name: "delivery_unsubscribe",
+    module: "nodefony",
+    advice:
+      "registre des désinscriptions du framework (refus des messages promotionnels) — choisis un autre nom",
+  },
 ];
 
 /**

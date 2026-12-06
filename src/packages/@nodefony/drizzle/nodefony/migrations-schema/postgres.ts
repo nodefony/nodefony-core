@@ -10,6 +10,7 @@ import { createTotpSecretTable } from "../entity/totpSecretEntity";
 import { createWebAuthnCredentialTable } from "../entity/webAuthnCredentialEntity";
 import { createWebhookEndpointTable } from "../entity/webhookEndpointEntity";
 import { createDeliveryOutboxTable } from "../entity/deliveryOutboxEntity";
+import { createUnsubscribeTable } from "../entity/unsubscribeEntity";
 
 /**
  * Schéma **matérialisé** des tables du framework pour le dialecte `postgres` — la
@@ -51,3 +52,4 @@ export const totpSecret = createTotpSecretTable(DIALECT);
 export const webAuthnCredential = createWebAuthnCredentialTable(DIALECT);
 export const webhookEndpoint = createWebhookEndpointTable(DIALECT);
 export const deliveryOutbox = createDeliveryOutboxTable(DIALECT);
+export const deliveryUnsubscribe = createUnsubscribeTable(DIALECT);

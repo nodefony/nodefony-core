@@ -865,7 +865,7 @@ briques durables disponibles**, sans aucun câblage.
 | Audit | `audit_event` | `IAuditStore` | le journal de sécurité, append-only |
 | Webhooks | `webhook_endpoint` | `IWebhookStore` | le registre des destinataires |
 | Idempotence | `idempotency_key` | `IIdempotencyStore` (core) | la dédup des mutations, **partagée** |
-| Notifications | `delivery_outbox` | `IDeliveryOutbox` (core) | les messages en attente d'envoi, repris après un redémarrage |
+| Notifications | `delivery_outbox`, `delivery_unsubscribe` | `IDeliveryOutbox`, `IUnsubscribeStore` (core) | les messages en attente d'envoi, repris après un redémarrage ; les refus de messages promotionnels (désinscriptions), consultés avant chaque envoi promotionnel |
 
 Les neuf sont portées sur les **trois** dialectes. Chaque table est déclarée par une spécification
 logique traduite par le colKit — par exemple la session (`SESSION_TABLE`, `sessionEntity.ts#SESSION_TABLE`)

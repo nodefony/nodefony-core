@@ -15,6 +15,35 @@ export interface IChannelDelivery {
 }
 
 /**
+ * Nature d'un envoi (#989 D1). `transactional` : le message que le destinataire
+ * attend de son usage du service (mot de passe oublié, facture) — il part
+ * toujours. `promotional` : la publicité, la lettre d'information — il exige un
+ * destinataire unique et porte une désinscription en un clic. Noms de la loi
+ * (CAN-SPAM, 15 U.S.C. 7702) et d'AWS SNS, valables pour tous les canaux.
+ */
+export type NotificationPurpose = "transactional" | "promotional";
+
+/** Désinscription attachée à un message promotionnel, fabriquée au dépôt. */
+export interface IUnsubscribeLink {
+  /** Lien HTTPS à jeton chiffré (RFC 8058) : `POST` y désinscrit, `GET` y confirme. */
+  readonly url: string;
+  /** Début commun de tout lien de désinscription (`https://…/chemin/`). */
+  readonly prefix: string;
+  /** Sujet refusé si le destinataire clique. */
+  readonly topic: string;
+}
+
+/**
+ * Ce que le dépôt sait d'un message au-delà de son contenu, passé au canal qui
+ * le vérifie (`validate`) puis le range (`prepare`).
+ */
+export interface IDepositContext {
+  readonly purpose: NotificationPurpose;
+  /** Présent pour un message promotionnel, `null` sinon. */
+  readonly unsubscribe: IUnsubscribeLink | null;
+}
+
+/**
  * Un canal de notification : il sait remettre UN message par son protocole
  * (SMTP, Web Push, webhook entrant…) et rend un verdict. Les réessais, la file,
  * le rangement en base et les compteurs ne sont pas à lui : le module les porte
@@ -31,18 +60,31 @@ export interface INotificationChannel<TMessage, TStored = TMessage> {
    * Refuse un message malformé AU DÉPÔT, avant tout rangement : la faute
    * remonte à l'appelant au lieu de devenir un échec en arrière-plan. Facultatif.
    *
+   * @param context - nature du message, et sa désinscription s'il est promotionnel.
    * @throws NotificationError nommant le champ fautif.
    */
-  validate?(message: TMessage): void;
+  validate?(message: TMessage, context: IDepositContext): void;
+  /**
+   * Destinataire UNIQUE d'un message promotionnel, sous la forme qui sert de
+   * clé de désinscription (adresse en minuscules, numéro E.164…) : le lien
+   * désigne une personne, pas une liste (RFC 8058 §3.1). Appelé avant
+   * `validate`, sur un message encore non vérifié. Absent : le canal ne porte
+   * pas de message promotionnel, refusé au dépôt. Un canal qui le fournit doit
+   * aussi fournir `prepare`, seul moyen de ranger la désinscription.
+   *
+   * @throws NotificationError si le message a plusieurs destinataires.
+   */
+  recipientOf?(message: unknown): string;
   /**
    * Rend la forme RANGÉE du message, appelée une fois au dépôt, après
    * `validate` et avant la file comme la base : ce qui ne traverse pas JSON
    * (des octets) s'y encode une seule fois, si bien que le premier essai, servi
    * par la file en mémoire, et le réessai relu en base reçoivent la même chose
-   * (ADR-0031 N13-D3). Synchrone, sans effet de bord. Facultatif : absent, le
-   * message attend tel quel.
+   * (ADR-0031 N13-D3). La désinscription d'un message promotionnel s'y range
+   * aussi. Synchrone, sans effet de bord. Facultatif : absent, le message
+   * attend tel quel.
    */
-  prepare?(message: TMessage): TStored;
+  prepare?(message: TMessage, context: IDepositContext): TStored;
   /**
    * Remet le message. Une exception — levée ou rejetée — compte comme un échec
    * définitif et part dans le journal, avec l'identifiant du message.
@@ -115,4 +157,17 @@ export interface ISendOptions {
   readonly transaction?: INotificationTransaction;
   /** Attendre ce délai avant le premier essai (millisecondes finies, ≥ 0). */
   readonly delayMs?: number;
+  /**
+   * Nature du message (#989 D1) ; défaut `transactional`. Un message
+   * `promotional` n'a qu'un destinataire et part avec une désinscription en
+   * un clic — refusé, en nommant la cause, si l'application ne peut pas en
+   * fabriquer (clé ou adresse publique HTTPS absente).
+   */
+  readonly purpose?: NotificationPurpose;
+  /**
+   * Sujet de la désinscription d'un message promotionnel (#989 D2) : le
+   * destinataire refuse CE sujet, pas tous. Défaut `default`. Refusé sur un
+   * message transactionnel, qu'on ne refuse pas.
+   */
+  readonly topic?: string;
 }

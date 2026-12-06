@@ -323,6 +323,7 @@ describe("Canal courriel — URL de connexion", () => {
         maxCount: 20,
         root: null,
       },
+      dkim: { domain: null, selector: null, privateKey: null },
     });
     expect(() =>
       defineNotificationConfig({
@@ -341,6 +342,17 @@ describe("Canal courriel — URL de connexion", () => {
     expect(() =>
       defineNotificationConfig({ mail: { url: "smtp://h", form: "x" } }),
     ).toThrow(/form/u);
+    // DKIM : la forme se refuse au démarrage, la cohérence (champs ensemble,
+    // clé lisible) se constate à l'ouverture du canal sans le refuser.
+    expect(() =>
+      defineNotificationConfig({ mail: { dkim: { domain: "-x.example" } } }),
+    ).toThrow(/nom de domaine/u);
+    expect(() =>
+      defineNotificationConfig({ mail: { dkim: { selector: "a b" } } }),
+    ).toThrow(/sélecteur/u);
+    expect(() =>
+      defineNotificationConfig({ mail: { dkim: { key: "x" } } }),
+    ).toThrow(/key/u);
   });
 });
 

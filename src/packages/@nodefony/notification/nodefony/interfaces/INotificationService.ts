@@ -1,3 +1,4 @@
+import type { INotificationUnsubscribes } from "./INotificationUnsubscribes";
 import type {
   IComposedMessage,
   IComposeOptions,
@@ -26,7 +27,9 @@ export interface INotificationService {
    * Inscrit un canal. À faire avant `onReady` : la reprise des messages rangés
    * ne relit que les canaux inscrits.
    *
-   * @throws NotificationError `NOTIFICATION_CHANNEL_TAKEN` si le nom est pris.
+   * @throws NotificationError `NOTIFICATION_CHANNEL_TAKEN` si le nom est pris,
+   *   `NOTIFICATION_INVALID_CHANNEL` s'il sort de 1 à 32 caractères parmi
+   *   lettres, chiffres, « . _ : - » (il entre dans la clé des désinscriptions).
    */
   registerChannel<K extends NotificationChannelName>(
     channel: INotificationChannel<INotificationChannelRegistry[K], unknown> & {
@@ -113,6 +116,37 @@ export interface INotificationService {
     message: TemplateMessage<K>,
     options?: ISendTemplateOptions,
   ): Promise<string>;
+
+  /**
+   * Lien de désinscription en un clic d'une adresse pour un sujet (RFC 8058,
+   * #989 D9) — à placer VISIBLE dans le corps d'un courriel promotionnel
+   * envoyé sans gabarit (`sendTemplate` l'offre déjà au gabarit, sous
+   * `unsubscribeUrl`). Le jeton est chiffré : l'adresse n'apparaît pas dans le
+   * lien, et il ne se forge pas.
+   *
+   * @example
+   * ```ts
+   * const link = notifications.unsubscribeUrl(user.email, "newsletter");
+   * await notifications.send("mail", {
+   *   to: user.email,
+   *   subject: "Les nouveautés de décembre",
+   *   text: `…\n\nNe plus recevoir cette lettre : ${link}`,
+   * }, { purpose: "promotional", topic: "newsletter" });
+   * ```
+   * @param address - `ada@example.org` ou `Ada <ada@example.org>`.
+   * @param topic - sujet refusé ; défaut `default`.
+   * @throws NotificationError `NOTIFICATION_UNSUBSCRIBE_UNAVAILABLE` (clé ou
+   *   adresse publique HTTPS absente), `NOTIFICATION_PROMOTIONAL_RECIPIENT`
+   *   (pas UNE adresse), `NOTIFICATION_INVALID_TOPIC`.
+   */
+  unsubscribeUrl(address: string, topic?: string): string;
+
+  /**
+   * Les refus de messages promotionnels du canal courriel : en enregistrer un
+   * venu d'ailleurs, constater un nouveau consentement, ou demander si un
+   * destinataire refuse un sujet.
+   */
+  readonly unsubscribes: INotificationUnsubscribes;
 
   /** Instantané : mode (base ou mémoire), canaux, compteurs. */
   status(): {

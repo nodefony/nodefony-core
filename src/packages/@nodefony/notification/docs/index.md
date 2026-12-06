@@ -12,7 +12,8 @@ status: draft
 > l'envoi.
 
 Cette page est **surfacée dans Studio** (onglet Docs du module). Les décisions qu'elle applique
-vivent dans l'[ADR-0031](../../../../../docs/adr/0031-messages-sortants.md) (N2 à N4, N13 pour les pièces jointes).
+vivent dans l'[ADR-0031](../../../../../docs/adr/0031-messages-sortants.md) (N2 à N4, N7 et N8 pour la
+désinscription, N13 pour les pièces jointes).
 
 ## Ce que fait le module
 
@@ -37,38 +38,73 @@ NF_NOTIFICATION_MAIL_URL=smtp://user:pass@smtp.example.org:587
 NF_NOTIFICATION_MAIL_FROM="Mon application <noreply@example.org>"
 ```
 
-```ts
-import type { NotificationService } from "@nodefony/notification";
+Dans un contrôleur, le service est `this.notifications` :
 
-const notifications = this.get<NotificationService>("notification");
-const messageId = await notifications.send("mail", {
-  to: "a@example.org",
-  subject: "Bienvenue",
-  text: "Votre compte est ouvert.",
-});
+```ts
+import { Controller, controller, Post } from "@nodefony/framework";
+import type {} from "@nodefony/notification"; // type this.notifications
+
+@controller("/welcome")
+export class WelcomeController extends Controller {
+  @Post("")
+  async send() {
+    const messageId = await this.notifications.send("mail", {
+      to: "a@example.org",
+      subject: "Bienvenue",
+      text: "Votre compte est ouvert.",
+    });
+    return this.renderJson({ messageId });
+  }
+}
 ```
 
 Un canal apporté par l'application s'ajoute au registre, qui associe le NOM du canal au type de
 son message — `send("sms", …)` refuse alors à la compilation ce qui n'est pas un SMS :
 
 ```ts
+import type {
+  INotificationChannel,
+  INotificationService,
+} from "@nodefony/notification";
+
+interface ISms {
+  to: string;
+  text: string;
+}
+
 declare module "@nodefony/notification" {
   interface INotificationChannelRegistry {
-    sms: { to: string; text: string };
+    sms: ISms;
   }
 }
-notifications.registerChannel(new SmsChannel());
+
+// Le canal complet (fournisseur, identifiant du message) : section « Écrire un canal ».
+class SmsChannel implements INotificationChannel<ISms> {
+  readonly name = "sms"; // le nom, en type littéral, relie le canal au registre
+  async deliver(): Promise<"sent"> {
+    return "sent";
+  }
+}
+
+export function addSms(notifications: INotificationService): void {
+  notifications.registerChannel(new SmsChannel());
+}
 ```
+
+⚠️ Le fichier qui porte le `declare module` doit contenir un `import` ou un `export`. Sans eux,
+TypeScript ne COMPLÈTE pas le paquet : il le REMPLACE par cette seule déclaration, et
+`NotificationService`, `MailChannel` et les autres exports « n'existent plus » (TS2305).
 
 Un canal s'inscrit **avant `onReady`** (au démarrage du module qui l'apporte) : la reprise des
 messages rangés ne relit que les canaux inscrits.
 
 ## Canal courriel (`mail`)
 
-| Clé                      | Variable                    | Rôle                                                                                  |
-| ------------------------ | --------------------------- | ------------------------------------------------------------------------------------- |
-| `notification.mail.url`  | `NF_NOTIFICATION_MAIL_URL`  | `smtp://…:587` (STARTTLS si proposé) ou `smtps://…:465` ; secrète, jamais journalisée |
-| `notification.mail.from` | `NF_NOTIFICATION_MAIL_FROM` | expéditeur par défaut, quand le message n'en donne pas                                |
+| Clé                      | Variable                      | Rôle                                                                                  |
+| ------------------------ | ----------------------------- | ------------------------------------------------------------------------------------- |
+| `notification.mail.url`  | `NF_NOTIFICATION_MAIL_URL`    | `smtp://…:587` (STARTTLS si proposé) ou `smtps://…:465` ; secrète, jamais journalisée |
+| `notification.mail.from` | `NF_NOTIFICATION_MAIL_FROM`   | expéditeur par défaut, quand le message n'en donne pas                                |
+| `notification.mail.dkim` | `NF_NOTIFICATION_MAIL_DKIM_*` | signature DKIM par l'application — voir [Signer en DKIM](#signer-en-dkim)             |
 
 - **Sans `url`, le canal n'est pas inscrit** — le démarrage le dit, et `send("mail", …)` refuse
   nommément. Aucune application n'écrit à une vraie adresse sans l'avoir configuré.
@@ -115,8 +151,11 @@ NF_NOTIFICATION_REAL_SMTP_URL='smtps://login%40free.fr:mot-de-passe@smtp.free.fr
 NF_NOTIFICATION_REAL_TO='destinataire@exemple.fr'
 ```
 
+Le compte posé dans `.env` ne suffit pas : sans `NF_RUN_REAL_SMTP=1` sur la ligne de commande, le
+banc saute — un `npm test` n'écrit jamais dans une vraie boîte aux lettres.
+
 ```bash
-cd src/packages/@nodefony/notification && npx vitest run tests/realSmtp.test.ts
+cd src/packages/@nodefony/notification && NF_RUN_REAL_SMTP=1 npx vitest run tests/realSmtp.test.ts
 ```
 
 Le banc compose deux gabarits — `welcome` de l'application, et `showcase`, la page d'accueil en
@@ -124,6 +163,72 @@ lettre publicitaire, sans liens ni images (`tests/fixtures/notifications/`) — 
 le canal courriel, l'expéditeur étant le compte de l'URL : un fournisseur grand public refuse tout autre
 expéditeur. Vert = le serveur a répondu `250`. Pour comparer le rendu, envoyer le même gabarit à
 Mailpit et ouvrir les deux.
+
+### Signer en DKIM
+
+DKIM (RFC 6376) est un cachet de cire : l'application signe chaque message avec une clé privée, et
+le serveur du destinataire vérifie le cachet avec la clé publique que le domaine publie dans son
+DNS. Un message signé prouve qu'il vient du domaine et qu'il n'a pas été modifié en route.
+
+**Qui doit signer ?** D'ordinaire, le relais SMTP. Mais la désinscription en un clic exige une
+signature qui couvre **à la fois** `List-Unsubscribe` et `List-Unsubscribe-Post` (RFC 8058 §4), et
+beaucoup de relais ne signent que le premier — constaté chez Free : `h=List-Unsubscribe:From:To:…`,
+sans `-Post`. Lire le `h=` de la signature du relais dans un message reçu ; s'il manque un des deux
+en-têtes, l'application signe elle-même :
+
+```bash
+NF_NOTIFICATION_MAIL_DKIM_DOMAIN=example.org
+NF_NOTIFICATION_MAIL_DKIM_SELECTOR=app2026
+NF_NOTIFICATION_MAIL_DKIM_PRIVATE_KEY="-----BEGIN PRIVATE KEY-----\nMIIEv…\n-----END PRIVATE KEY-----"
+```
+
+La clé privée est un **secret** (jamais journalisée) ; les `\n` écrits en toutes lettres sont
+acceptés, pour un PEM tenu sur une ligne. Les trois réglages vont ensemble : un seul posé, et le
+démarrage le dit.
+
+**Créer la paire de clés et publier la clé publique :**
+
+```bash
+openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out dkim-private.pem
+openssl pkey -in dkim-private.pem -pubout -outform DER | base64 | tr -d '\n'
+```
+
+La seconde commande rend la clé publique, à publier dans la zone DNS du domaine :
+
+| Nom (sous-domaine)   | Type | Valeur                                      |
+| -------------------- | ---- | ------------------------------------------- |
+| `app2026._domainkey` | TXT  | `"v=DKIM1; k=rsa; p=<clé publique base64>"` |
+
+- **Le nom court** : beaucoup de consoles ajoutent seules le domaine — écrire
+  `app2026._domainkey.example.org` publie alors `app2026._domainkey.example.org.example.org`.
+- **Une chaîne TXT fait 255 caractères au plus** ; une clé 2048 bits en fait environ 410. Si la
+  console ne coupe pas d'elle-même, écrire deux chaînes entre guillemets, séparées par une espace :
+  le destinataire les recolle (RFC 6376 §3.6.2.2).
+- **Un joker (`*`) du domaine masque le nom** tant que l'enregistrement n'est pas actif : une
+  réponse `CNAME` au lieu du TXT dit que la zone servie n'a pas changé (version de zone non
+  activée, nom mal saisi).
+- **Vérifier sur un résolveur public**, pas celui du poste, qui garde l'ancienne réponse jusqu'à
+  24 h : `dig +short TXT app2026._domainkey.example.org @8.8.8.8`.
+
+**Ce que le module contrôle au démarrage** (`MailChannel.ts#readDkimSigning`) — parce que
+`nodemailer`, lui, avale une clé illisible et envoie le message **non signé, sans erreur** :
+
+- une clé RSA lisible : `nodemailer` ne signe qu'en `rsa-sha256`, une clé Ed25519 est refusée ;
+- 1024 bits au moins (RFC 8301), un avertissement sous 2048 ;
+- clé refusée ou réglage incomplet : une ERROR qui nomme la cause, et le canal part **non
+  signé** — le démarrage n'est jamais refusé, et un courriel de service part toujours.
+
+La liste des en-têtes signés est fixée par le module (`MailChannel.ts#DKIM_SIGNED_HEADERS`), pas
+héritée de `nodemailer` : `List-Unsubscribe` et `List-Unsubscribe-Post` en font toujours partie.
+Seuls ceux que le message porte entrent dans le `h=`.
+
+**Vérifier chez un vrai destinataire** : Gmail, menu ⋮ → « Afficher l'original », ligne
+`DKIM: 'PASS' avec le domaine example.org`. L'en-tête `Authentication-Results` porte
+`dkim=pass header.d=example.org header.s=app2026`.
+
+**DMARC** ne compte cette signature que si le domaine signé est celui de l'expéditeur (`From:`) :
+on dit qu'il est _aligné_ (RFC 9989, qui remplace RFC 7489). Signer `example.org` un message `From:
+…@example.org` ; un relais grand public qui impose son propre expéditeur ne le permet pas.
 
 ### Pièces jointes
 
@@ -319,6 +424,134 @@ Total : <%= total %>
 Couleurs : celles des courriels Keycloak du thème `nodefony` — même identité, que le message parte
 de Keycloak ou de l'application.
 
+## Service ou publicité : désinscrire en un clic
+
+Un « mot de passe oublié » et une lettre d'information ne suivent pas les mêmes règles. Le premier
+doit **toujours** partir ; le second exige qu'on puisse le refuser en un clic — la loi le demande,
+et Gmail comme Yahoo classent en indésirable l'expéditeur qui ne l'offre pas. Chaque envoi déclare
+donc sa nature, et le module applique la règle qui va avec : l'application n'a pas à recoder la
+désinscription (ADR-0031 N7, N8).
+
+```ts
+await this.notifications.sendTemplate(
+  "mail",
+  "newsletter",
+  { to: user.email },
+  {
+    locale: user.locale,
+    data: { month: "décembre" },
+    purpose: "promotional", // défaut : "transactional"
+    topic: "newsletter", // ce que le destinataire refuse ; défaut : "default"
+  },
+);
+```
+
+`purpose` et `topic` valent pour `send`, `notify` et `sendTemplate`. Sans `purpose`, un message est
+de **service** (`transactional`) : aucun appel existant ne change de comportement.
+
+### Ce que le module fait d'un message promotionnel
+
+- **Il consulte les refus AVANT de déposer** : un destinataire qui a refusé ce sujet — ou tous les
+  sujets — n'est pas écrit (`NOTIFICATION_RECIPIENT_UNSUBSCRIBED`, qui nomme le canal et le sujet,
+  jamais l'adresse). Un message de service, lui, part toujours.
+- **Un seul destinataire**, ni `cc` ni `bcc` : le lien de désinscription désigne UNE adresse
+  (RFC 8058 §3.1). Une chaîne qui en porte deux est refusée (`NOTIFICATION_PROMOTIONAL_RECIPIENT`).
+- **Il pose les en-têtes** que lisent Gmail et Yahoo pour afficher leur bouton « Se désabonner » :
+
+  ```text
+  List-Unsubscribe: <https://app.example.org/notification/unsubscribe/…>
+  List-Unsubscribe-Post: List-Unsubscribe=One-Click
+  ```
+
+  Avec `unsubscribe.mailto`, une adresse `mailto:` s'ajoute EN SECOND (RFC 2369 §2). Un en-tête
+  `List-*` fourni par l'appelant est retiré : un seul champ de chaque.
+
+- **Le lien est un jeton chiffré** (AES-256-GCM, clé `unsubscribe.secret`) : l'adresse n'y apparaît
+  pas, il ne se forge pas, il n'expire pas, et l'envoi n'écrit rien en base pour le produire.
+- **Une notification routée** qui contient un destinataire désinscrit est refusée entière, avant le
+  premier dépôt.
+
+### Le lien visible dans le corps
+
+Google exige aussi un lien **visible dans le message**, pas seulement dans les en-têtes. Un gabarit
+promotionnel le reçoit tout fait, sous `unsubscribeUrl` :
+
+```html
+<p><a href="<%= unsubscribeUrl %>">Ne plus recevoir cette lettre</a></p>
+```
+
+Un envoi sans gabarit le demande au service — `notifications.unsubscribeUrl(adresse, sujet)`
+(`INotificationService.ts#INotificationService.unsubscribeUrl`) — et le place dans le texte comme
+dans le HTML. Un message promotionnel dont ni le texte ni le HTML ne porte le lien part quand même,
+avec un avertissement au journal.
+
+### La route qui reçoit le clic
+
+Le module monte la route `notification.unsubscribe` sur `<publicUrl><unsubscribe.path>/{jeton}`
+(`unsubscribeEndpoint.ts#handleUnsubscribe`), dès que la clé est posée :
+
+| Requête       | Réponse                                                                                                 |
+| ------------- | ------------------------------------------------------------------------------------------------------- |
+| `POST`        | enregistre le refus, `200`, **jamais de redirection** — c'est le clic du bouton de Gmail                |
+| `GET`, `HEAD` | une page avec deux boutons, « ce sujet » ou « tous les messages », et n'enregistre **rien**             |
+| jeton altéré  | `404`                                                                                                   |
+| pas de base   | `503` avec `Retry-After`, y compris sur `GET` : la page ne promet pas un refus qu'elle ne tiendrait pas |
+
+- **Le `POST` ne demande ni cookie, ni connexion, ni jeton CSRF** : le serveur de Gmail clique à
+  la place du destinataire (RFC 8058 §3.1). Les corps `application/x-www-form-urlencoded` et
+  `multipart/form-data` sont acceptés.
+- **Le `GET` n'écrit jamais** : les antivirus et les aperçus de messagerie ouvrent les liens tout
+  seuls — une désinscription au simple affichage désinscrirait des gens à leur insu.
+- **La page n'a aucun script**, échappe toute valeur et répond `Cache-Control: no-store`,
+  `Referrer-Policy: no-referrer` (le jeton est dans l'URL) et `X-Robots-Tag: noindex`.
+
+### Les refus sont rangés en base
+
+Un refus effacé au redémarrage ferait réécrire à quelqu'un qui a dit non : les refus vivent donc
+dans une table, `delivery_unsubscribe`, à côté de la boîte d'envoi — la même pour SQLite,
+PostgreSQL, MariaDB/MySQL et MongoDB. Un refus porte le canal, l'adresse, le sujet (`*` = tous),
+son origine (`one-click`, `page`, `mailto`, `api`), le message dont le lien a été cliqué et sa date.
+La comparaison est exacte, casse et accents compris, sur les quatre moteurs.
+
+L'application lit et modifie les refus du courriel par `notifications.unsubscribes`
+(`INotificationUnsubscribes.ts#INotificationUnsubscribes`) — un refus venu de ses propres
+préférences, ou un nouveau consentement :
+
+```ts
+// La personne coche de nouveau « recevoir la lettre » dans son compte :
+await this.notifications.unsubscribes.remove(user.email, "newsletter");
+await this.notifications.unsubscribes.add(user.email, "*"); // « ne plus rien recevoir »
+const refused = await this.notifications.unsubscribes.has(
+  user.email,
+  "newsletter",
+);
+```
+
+`add` range un refus d'origine `api` ; `remove` retire le refus de CE sujet seulement — un refus
+de tous les sujets (`*`) reste en place tant qu'on ne le retire pas lui-même, car c'est
+l'application qui sait à quoi la personne consent ; `has` répond comme l'envoi, `*` compris.
+L'adresse est normalisée comme au dépôt. La preuve du consentement, elle, reste dans le registre
+d'inscription de l'application : le module ne garde qu'une liste de refus.
+
+Il n'y a **pas de repli en mémoire** : sans base (`store: "memory"`), un envoi promotionnel est
+refusé et le démarrage l'annonce.
+
+### Ce qu'il faut pour envoyer de la publicité
+
+| Prérequis                                                                      | Sans lui                                                                               |
+| ------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------- |
+| `unsubscribe.secret`, 32 caractères au moins, le même sur tous les exemplaires | `NOTIFICATION_UNSUBSCRIBE_UNAVAILABLE`, qui nomme la cause                             |
+| `publicUrl` en `https://`                                                      | idem — RFC 8058 exige un lien HTTPS                                                    |
+| une base (`drizzle` ou `mongoose`)                                             | idem, cause « aucune base »                                                            |
+| une signature DKIM qui couvre les deux en-têtes                                | rien ne bloque ; le relais doit le faire, sinon [l'application signe](#signer-en-dkim) |
+
+Dans tous les cas, **le démarrage n'est jamais refusé** et un message de service part toujours.
+Changer la clé rend illisibles les liens des courriels déjà envoyés.
+
+**Limite connue** : les refus sont consultés au dépôt. Un message différé (`delayMs`) ou repris
+après un redémarrage n'est pas revérifié à la remise — sans conséquence tant que le délai reste
+court devant les deux jours qu'accorde Yahoo.
+
 ## Configuration
 
 ```ts
@@ -330,7 +563,17 @@ use("@nodefony/notification", {
   maxRetries: 5, // réessais après le premier essai
   leaseMs: 300_000, // bail d'une instance sur ses messages rangés
   sweepIntervalMs: 60_000, // période du balayage
+  unsubscribe: {
+    secret: env.NF_NOTIFICATION_UNSUBSCRIBE_SECRET, // ≥ 32 caractères ; absente = pas de publicité
+    path: "/notification/unsubscribe", // route du clic, sous publicUrl
+    mailto: null, // adresse mailto: proposée en second, ou null
+  },
   mail: {
+    dkim: {
+      domain: "example.org", // d= de la signature (NF_NOTIFICATION_MAIL_DKIM_DOMAIN)
+      selector: "app2026", // s= : le nom publié <selector>._domainkey (…_SELECTOR)
+      privateKey: env.NF_NOTIFICATION_MAIL_DKIM_PRIVATE_KEY, // PEM RSA, secret
+    },
     attachments: {
       maxInlineBytes: 256 * 1024, // octets en ligne (content) d'un courriel
       maxTotalBytes: 13 * 1024 * 1024, // toutes pièces, références comprises
@@ -419,22 +662,30 @@ verdict qu'on lui dicte — de quoi éprouver réessais et échecs sans réseau.
 
 `NotificationError` porte un `code` machine :
 
-| Code                                           | Cause                                                                                    |
-| ---------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| `NOTIFICATION_UNKNOWN_CHANNEL`                 | canal non inscrit — rien n'est déposé                                                    |
-| `NOTIFICATION_CHANNEL_TAKEN`                   | deux canaux sous le même nom                                                             |
-| `NOTIFICATION_INVALID_DELAY`                   | `delayMs` négatif ou non fini                                                            |
-| `NOTIFICATION_TRANSACTION_WITHOUT_COMMIT_HOOK` | transaction sans `afterCommit`                                                           |
-| `NOTIFICATION_NOT_STARTED`                     | envoi avant le démarrage du Kernel, ou après l'arrêt                                     |
-| `NOTIFICATION_STORE_UNAVAILABLE`               | rangement nommé introuvable, en production                                               |
-| `NOTIFICATION_MAIL_INVALID`                    | courriel malformé (champ nommé) — rien n'est déposé                                      |
-| `NOTIFICATION_MAIL_HEADER_INJECTION`           | fin de ligne dans un en-tête — rien n'est déposé                                         |
-| `NOTIFICATION_ATTACHMENT_TOO_MANY`             | plus de pièces que `mail.attachments.maxCount`                                           |
-| `NOTIFICATION_ATTACHMENT_TOO_LARGE`            | octets en ligne au-delà de `mail.attachments.maxInlineBytes`                             |
-| `NOTIFICATION_ATTACHMENT_SOURCE_UNKNOWN`       | `source` d'une pièce : lecteur non inscrit                                               |
-| `NOTIFICATION_ATTACHMENT_SOURCE_TAKEN`         | deux lecteurs de pièces sous le même nom                                                 |
-| `NOTIFICATION_ATTACHMENT_KEY_REFUSED`          | clé du lecteur `disk` qui sort de sa racine                                              |
-| `NOTIFICATION_TEMPLATE_NOT_FOUND`              | gabarit, module ou langue introuvable                                                    |
-| `NOTIFICATION_TEMPLATE_INVALID`                | fichier mal nommé, HTML sans texte, sujet sur plusieurs lignes, clé réservée dans `data` |
-| `NOTIFICATION_PUBLIC_URL_MISSING`              | `link()` appelé sans `publicUrl` configurée                                              |
-| `NOTIFICATION_LINK_INVALID`                    | chemin qui sortirait de l'origine configurée                                             |
+| Code                                           | Cause                                                                                                   |
+| ---------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| `NOTIFICATION_UNKNOWN_CHANNEL`                 | canal non inscrit — rien n'est déposé                                                                   |
+| `NOTIFICATION_CHANNEL_TAKEN`                   | deux canaux sous le même nom                                                                            |
+| `NOTIFICATION_INVALID_CHANNEL`                 | nom de canal hors de 1 à 32 caractères parmi lettres, chiffres, « . _ : - »                             |
+| `NOTIFICATION_INVALID_DELAY`                   | `delayMs` négatif ou non fini                                                                           |
+| `NOTIFICATION_TRANSACTION_WITHOUT_COMMIT_HOOK` | transaction sans `afterCommit`                                                                          |
+| `NOTIFICATION_NOT_STARTED`                     | envoi avant le démarrage du Kernel, ou après l'arrêt                                                    |
+| `NOTIFICATION_STORE_UNAVAILABLE`               | rangement nommé introuvable, en production                                                              |
+| `NOTIFICATION_MAIL_INVALID`                    | courriel malformé (champ nommé) — rien n'est déposé                                                     |
+| `NOTIFICATION_MAIL_HEADER_INJECTION`           | fin de ligne dans un en-tête — rien n'est déposé                                                        |
+| `NOTIFICATION_ATTACHMENT_TOO_MANY`             | plus de pièces que `mail.attachments.maxCount`                                                          |
+| `NOTIFICATION_ATTACHMENT_TOO_LARGE`            | octets en ligne au-delà de `mail.attachments.maxInlineBytes`                                            |
+| `NOTIFICATION_ATTACHMENT_SOURCE_UNKNOWN`       | `source` d'une pièce : lecteur non inscrit                                                              |
+| `NOTIFICATION_ATTACHMENT_SOURCE_TAKEN`         | deux lecteurs de pièces sous le même nom                                                                |
+| `NOTIFICATION_ATTACHMENT_KEY_REFUSED`          | clé du lecteur `disk` qui sort de sa racine                                                             |
+| `NOTIFICATION_TEMPLATE_NOT_FOUND`              | gabarit, module ou langue introuvable                                                                   |
+| `NOTIFICATION_TEMPLATE_INVALID`                | fichier mal nommé, HTML sans texte, sujet sur plusieurs lignes, clé réservée dans `data`                |
+| `NOTIFICATION_PUBLIC_URL_MISSING`              | `link()` appelé sans `publicUrl` configurée                                                             |
+| `NOTIFICATION_LINK_INVALID`                    | chemin qui sortirait de l'origine configurée                                                            |
+| `NOTIFICATION_INLINER_UNAVAILABLE`             | le moteur qui recopie le CSS en ligne ne se charge pas sur cette plateforme                             |
+| `NOTIFICATION_INVALID_PURPOSE`                 | `purpose` autre que `transactional` ou `promotional`                                                    |
+| `NOTIFICATION_INVALID_TOPIC`                   | sujet hors de 1 à 64 caractères parmi lettres, chiffres, « . _ : - », ou posé sur un message de service |
+| `NOTIFICATION_PROMOTIONAL_RECIPIENT`           | message promotionnel avec plus d'un destinataire, `cc` ou `bcc`                                         |
+| `NOTIFICATION_PROMOTIONAL_UNSUPPORTED`         | canal qui ne sait pas désigner son destinataire (`recipientOf` absent)                                  |
+| `NOTIFICATION_UNSUBSCRIBE_UNAVAILABLE`         | publicité impossible : clé, `publicUrl` HTTPS ou base absente — la cause est nommée                     |
+| `NOTIFICATION_RECIPIENT_UNSUBSCRIBED`          | destinataire qui a refusé ce sujet — rien n'est déposé                                                  |

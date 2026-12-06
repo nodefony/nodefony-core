@@ -379,7 +379,7 @@ consommée est refusé par la garde `lastUsedStep` (`totpOperations.ts#verifyTot
 
 La valeur de `totp.encryptionKey` est une chaîne d'application : passphrase, hex, base64, longueur
 quelconque. AES-256 exige exactement **32 octets de haute entropie**. `deriveKey()`
-(`secretCipher.ts#deriveKey`) passe donc le matériel dans **HKDF-SHA256** (RFC 5869) :
+(`runtime/secretCipher.ts#deriveKey`) passe donc le matériel dans **HKDF-SHA256** (RFC 5869) :
 
 - **Déterministe** — tous les pods d'un cluster dérivent la **même** clé du même secret : un secret
   écrit par un pod se relit par les autres, sans réplication de clé.
@@ -390,17 +390,17 @@ quelconque. AES-256 exige exactement **32 octets de haute entropie**. `deriveKey
 
 ### Le format du blob
 
-`encryptSecret()` (`secretCipher.ts#encryptSecret`) produit une chaîne opaque, préfixée par sa version :
+`encryptSecret()` (`runtime/secretCipher.ts#encryptSecret`) produit une chaîne opaque, préfixée par sa version :
 
 ```
 gcm1.<base64url( iv‖tag‖ciphertext )>
       └ 12 o ┘└16 o┘
 ```
 
-- **IV de 12 octets tiré à chaque chiffrement** (`secretCipher.ts#IV_BYTES`) — deux enrôlements du même
+- **IV de 12 octets tiré à chaque chiffrement** (`runtime/secretCipher.ts#IV_BYTES`) — deux enrôlements du même
   secret donnent deux blobs différents.
 - **GCM = chiffrement authentifié** : le tag de 16 octets fait échouer `decryptSecret()`
-  (`secretCipher.ts#decryptSecret`) si le blob a été altéré **ou** si la clé est la mauvaise. GCM ne distingue
+  (`runtime/secretCipher.ts#decryptSecret`) si le blob a été altéré **ou** si la clé est la mauvaise. GCM ne distingue
   pas les deux cas, par construction — toute manipulation du secret stocké est donc détectée.
 - **Préfixe versionné `gcm1`** : une rotation d'algorithme future pourra cohabiter avec les secrets
   existants.
@@ -732,8 +732,8 @@ vérifie que ta projection n'expose ni secret ni condensat.
 | Fenêtre de dérive           | RFC 6238 §5.2            | `verifyTotp()` (`totpCrypto.ts#verifyTotp`)                                 |
 | Anti-rejeu du code          | RFC 6238 §5.2            | garde `lastUsedStep` (`totpOperations.ts#verifyTotpLogin`)                  |
 | Encodage du secret          | RFC 4648 (base32)        | `base32Encode()` (`totpCrypto.ts#base32Encode`)                             |
-| Dérivation de clé           | RFC 5869 (HKDF)          | `deriveKey()` (`secretCipher.ts#deriveKey`)                                 |
-| Nonce GCM 96 bits           | NIST SP 800-38D §5.2.1.1 | `IV_BYTES` (`secretCipher.ts#IV_BYTES`)                                     |
+| Dérivation de clé           | RFC 5869 (HKDF)          | `deriveKey()` (`runtime/secretCipher.ts#deriveKey`)                         |
+| Nonce GCM 96 bits           | NIST SP 800-38D §5.2.1.1 | `IV_BYTES` (`runtime/secretCipher.ts#IV_BYTES`)                             |
 | Codes de secours            | NIST SP 800-63B §5.1.2   | `generateRecoveryCodes()` (`totpCrypto.ts#generateRecoveryCodes`)           |
 | Backoff des tentatives      | NIST SP 800-63B          | `AuthFlow.completeMfaLogin()` (`authFlow.ts#AuthFlow.completeMfaLogin`)     |
 | Rate limit (429)            | RFC 6585                 | `429` + `Retry-After` (`SessionAuthController.ts#SessionAuthController.me`) |

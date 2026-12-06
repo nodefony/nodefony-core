@@ -8,13 +8,16 @@ import {
   Service,
   durableStoreRemedy,
   getDeliveryOutboxFactory,
+  getUnsubscribeStoreFactory,
   injectable,
   listDeliveryOutboxes,
+  listUnsubscribeStores,
   readStoreConnector,
   readStoreLocation,
   resolveAutoStore,
   storeConnectivity,
   type IDeliveryOutbox,
+  type IUnsubscribeStore,
 } from "nodefony";
 import type { INotificationService } from "../interfaces/INotificationService";
 import type {
@@ -29,7 +32,11 @@ import type { INotificationConfig } from "../config/config";
 import { defineNotificationConfig } from "../config/defineModuleConfig";
 import { Notifier, type INotifierStatus } from "../src/Notifier";
 import { NotificationError } from "../src/errors/NotificationError";
-import { openMailChannel, type MailChannel } from "../src/channels/MailChannel";
+import {
+  MAIL_CHANNEL,
+  openMailChannel,
+  type MailChannel,
+} from "../src/channels/MailChannel";
 import {
   DISK_ATTACHMENT_SOURCE,
   DiskAttachmentSource,
@@ -39,6 +46,16 @@ import type {
   IAttachmentSource,
 } from "../interfaces/IAttachmentSource";
 import { TemplateComposer } from "../src/templates/TemplateComposer";
+import {
+  DEFAULT_UNSUBSCRIBE_TOPIC,
+  UnsubscribeLinks,
+  assertTopic,
+  normalizeMailAddress,
+  type IUnsubscribeClaim,
+} from "../src/unsubscribe/UnsubscribeLinks";
+import type { IUnsubscribeRequest } from "../src/unsubscribe/unsubscribeEndpoint";
+import { NotificationUnsubscribes } from "../src/unsubscribe/NotificationUnsubscribes";
+import type { INotificationUnsubscribes } from "../interfaces/INotificationUnsubscribes";
 import type {
   IComposedMessage,
   IComposeOptions,
@@ -77,6 +94,9 @@ class NotificationService extends Service implements INotificationService {
   private readonly cfg: INotificationConfig;
   readonly #notifier: Notifier;
   readonly #mail: MailChannel | null;
+  readonly #unsubscribe: UnsubscribeLinks;
+  /** {@inheritDoc INotificationService.unsubscribes} */
+  readonly unsubscribes: INotificationUnsubscribes;
   #composer: TemplateComposer | null = null;
   /** Lecteurs de pièces jointes, par nom — créé à la première inscription. */
   #sources: Map<string, IAttachmentSource> | null = null;
@@ -93,6 +113,12 @@ class NotificationService extends Service implements INotificationService {
     );
     this.module = module;
     this.cfg = merged;
+    const unsubscribe = new UnsubscribeLinks({
+      secret: merged.unsubscribe.secret,
+      publicUrl: merged.publicUrl,
+      path: merged.unsubscribe.path,
+    });
+    this.#unsubscribe = unsubscribe;
     this.#notifier = new Notifier({
       maxQueue: merged.maxQueue,
       maxConcurrent: merged.maxConcurrent,
@@ -104,7 +130,25 @@ class NotificationService extends Service implements INotificationService {
       schedule,
       newMessageId: () => randomUUID(),
       log: (message, severity) => this.log(message, severity),
+      unsubscribeLink: (channel, recipient, topic, messageId) => ({
+        url: unsubscribe.url(channel, recipient, topic, messageId),
+        prefix: unsubscribe.prefix ?? "",
+        topic,
+      }),
     });
+    this.unsubscribes = new NotificationUnsubscribes(this.#notifier);
+    // Une clé posée sans le reste est une configuration à moitié faite : la
+    // dire. Rien de posé : l'application n'envoie pas de promotionnel, silence.
+    if (
+      merged.enabled &&
+      merged.unsubscribe.secret !== null &&
+      unsubscribe.unavailable !== null
+    ) {
+      this.log(
+        `messages promotionnels refusés : ${unsubscribe.unavailable}`,
+        "WARNING",
+      );
+    }
     if (merged.enabled) this.#openDiskSource();
     this.#mail = merged.enabled ? this.#openMail() : null;
     if (merged.enabled) {
@@ -127,7 +171,7 @@ class NotificationService extends Service implements INotificationService {
    */
   #openMail(): MailChannel | null {
     const mail = openMailChannel(
-      this.cfg.mail,
+      { ...this.cfg.mail, unsubscribeMailto: this.cfg.unsubscribe.mailto },
       (message, severity) => this.log(message, severity),
       (name) => this.#sources?.get(name),
     );
@@ -203,10 +247,81 @@ class NotificationService extends Service implements INotificationService {
     message: TemplateMessage<K>,
     options: ISendTemplateOptions = {},
   ): Promise<string> {
-    const composed = await this.compose(template, options);
+    let composeOptions: IComposeOptions = options;
+    if (options.purpose === "promotional") {
+      // Le lien visible dans le corps (#989 D9), offert au gabarit sous
+      // `unsubscribeUrl` — fabriqué AVANT de composer : un message qui ne peut
+      // pas être promotionnel est refusé sans rendre de gabarit.
+      const data = options.data ?? {};
+      if (Object.hasOwn(data, "unsubscribeUrl")) {
+        throw new NotificationError(
+          "data.unsubscribeUrl est posé par le module pour un message promotionnel",
+          "NOTIFICATION_TEMPLATE_INVALID",
+          { key: "unsubscribeUrl" },
+        );
+      }
+      const link = this.#notifier.unsubscribeLinkFor(
+        channel,
+        message,
+        options.topic,
+      );
+      composeOptions = {
+        ...options,
+        data: { ...data, unsubscribeUrl: link.url },
+      };
+    }
+    const composed = await this.compose(template, composeOptions);
     // Le canal revalide le message fusionné au dépôt (`validate`) : un sujet
     // absent du gabarit d'un courriel est refusé là, nommé.
     return this.#notifier.send(channel, { ...message, ...composed }, options);
+  }
+
+  /** {@inheritDoc INotificationService.unsubscribeUrl} */
+  unsubscribeUrl(
+    address: string,
+    topic: string = DEFAULT_UNSUBSCRIBE_TOPIC,
+  ): string {
+    assertTopic(topic);
+    const recipient = normalizeMailAddress(address);
+    if (recipient === null) {
+      throw new NotificationError(
+        "unsubscribeUrl : UNE adresse attendue (adresse@domaine ou Nom <adresse@domaine>)",
+        "NOTIFICATION_PROMOTIONAL_RECIPIENT",
+        { field: "address" },
+      );
+    }
+    // Avant tout dépôt, aucun identifiant de message : le lien n'en porte pas.
+    return this.#unsubscribe.url(MAIL_CHANNEL, recipient, topic, null);
+  }
+
+  /**
+   * Ouvre le jeton d'un lien de désinscription reçu au clic.
+   *
+   * @returns ce que porte le jeton, ou `null` s'il est illisible, altéré,
+   *   scellé par une autre clé, ou qu'aucune clé n'est configurée.
+   */
+  openUnsubscribeToken(token: string): IUnsubscribeClaim | null {
+    return this.#unsubscribe.open(token);
+  }
+
+  /**
+   * Range le refus d'un lien de désinscription suivi (#989 D6).
+   *
+   * @param claim - le jeton ouvert par {@link openUnsubscribeToken}.
+   * @param request - origine du refus et portée (ce sujet ou tous).
+   * @returns `true` si le refus est nouveau.
+   * @throws NotificationError `NOTIFICATION_UNSUBSCRIBE_UNAVAILABLE` sans
+   *   registre des désinscriptions.
+   */
+  recordUnsubscribe(
+    claim: IUnsubscribeClaim,
+    request: IUnsubscribeRequest,
+  ): Promise<boolean> {
+    return this.#notifier.recordUnsubscribe(
+      claim,
+      request.source,
+      request.allTopics,
+    );
   }
 
   /** {@inheritDoc INotificationService.compose} */
@@ -322,7 +437,45 @@ class NotificationService extends Service implements INotificationService {
       location: readStoreLocation(outbox),
       connector: readStoreConnector(outbox),
     });
-    this.#notifier.start(outbox);
+    this.#notifier.start(outbox, this.#openUnsubscribes(name));
+  }
+
+  /**
+   * Registre des désinscriptions du rangement résolu (`notification.store`).
+   * Jamais fatal, production comprise (ADR-0031 N8) : sans registre, les
+   * messages promotionnels sont refusés, ceux de service partent. Le refus
+   * n'est annoncé que si l'application a posé la clé de désinscription — sans
+   * elle, elle n'envoie pas de promotionnel, et rien n'est à dire.
+   *
+   * @param store - le rangement RÉSOLU (`memory` après un repli compris).
+   */
+  #openUnsubscribes(store: string): IUnsubscribeStore | null {
+    const warn = (cause: string): null => {
+      if (this.cfg.unsubscribe.secret !== null) {
+        this.log(`messages promotionnels refusés : ${cause}`, "WARNING");
+      }
+      return null;
+    };
+    if (store === "memory") {
+      return warn(
+        `notification.store "memory" — aucune base pour garder les désinscriptions, un refus s'effacerait au redémarrage`,
+      );
+    }
+    const factory = getUnsubscribeStoreFactory(store);
+    if (factory === undefined) {
+      return warn(
+        `notification.store "${store}" ne range pas de désinscriptions (rangements qui le font : ${listUnsubscribeStores().join(", ") || "aucun"})`,
+      );
+    }
+    try {
+      return factory();
+    } catch (error) {
+      this.log(
+        `messages promotionnels refusés : registre des désinscriptions "${store}" indisponible — ${error instanceof Error ? error.message : String(error)}`,
+        "ERROR",
+      );
+      return null;
+    }
   }
 }
 

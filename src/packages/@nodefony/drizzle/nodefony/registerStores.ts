@@ -3,9 +3,16 @@ import {
   entityRegistry,
   ormRegistry,
   RepositoryDeliveryOutbox,
+  RepositoryUnsubscribeStore,
+  UNSUBSCRIBE_ENTITY,
 } from "@nodefony/orm-core";
-import type { IDeliveryOutboxRow } from "@nodefony/orm-core";
-import { getDeliveryOutboxFactory, registerDeliveryOutbox } from "nodefony";
+import type { IDeliveryOutboxRow, IUnsubscribeRow } from "@nodefony/orm-core";
+import {
+  getDeliveryOutboxFactory,
+  getUnsubscribeStoreFactory,
+  registerDeliveryOutbox,
+  registerUnsubscribeStore,
+} from "nodefony";
 import {
   registerTokenStore,
   getTokenStoreFactory,
@@ -63,6 +70,7 @@ import { DrizzleTotpSecretStore } from "./src/DrizzleTotpSecretStore";
 import { DrizzleWebhookStore } from "./src/DrizzleWebhookStore";
 import { DrizzleIdempotencyStore } from "./src/DrizzleIdempotencyStore";
 import { registerDeliveryOutboxEntity } from "./entity/deliveryOutboxEntity";
+import { registerUnsubscribeEntity } from "./entity/unsubscribeEntity";
 
 /**
  * AUTO-ENREGISTREMENT des backends framework portés par Drizzle — « charger le
@@ -102,6 +110,7 @@ const USER_PORTED: readonly SqlDialect[] = ALL_DIALECTS;
 const AUDIT_PORTED: readonly SqlDialect[] = ALL_DIALECTS;
 const WEBHOOK_PORTED: readonly SqlDialect[] = ALL_DIALECTS;
 const DELIVERY_OUTBOX_PORTED: readonly SqlDialect[] = ALL_DIALECTS;
+const UNSUBSCRIBE_PORTED: readonly SqlDialect[] = ALL_DIALECTS;
 
 /** Bilan de l'auto-enregistrement (loggé par le module — jamais silencieux). */
 export interface IFrameworkStoresReport {
@@ -386,6 +395,31 @@ export function registerDrizzleFrameworkStores(
         const orm = resolveConnectedOrm(`delivery outbox "drizzle"`, dialect);
         return new RepositoryDeliveryOutbox(
           orm.getRepository<IDeliveryOutboxRow>(DELIVERY_OUTBOX_ENTITY),
+          {
+            connector: orm.name,
+            ...(orm.location === undefined ? {} : { location: orm.location }),
+          },
+        );
+      });
+    },
+  );
+
+  // ── Registre des désinscriptions (ADR-0031 N8, #989) — registre du cœur ─────
+  // Même patron que la boîte d'envoi : store écrit une fois sur IRepository,
+  // entité propre à Drizzle. Le consommateur (notifications) résout la fabrique
+  // sous le nom du rangement de sa boîte d'envoi, après la connexion.
+  wire(
+    UNSUBSCRIBE_ENTITY,
+    UNSUBSCRIBE_PORTED,
+    () => registerUnsubscribeEntity(FRAMEWORK_CONNECTOR, dialect),
+    () => {
+      if (getUnsubscribeStoreFactory("drizzle")) {
+        return;
+      }
+      registerUnsubscribeStore("drizzle", () => {
+        const orm = resolveConnectedOrm(`unsubscribe store "drizzle"`, dialect);
+        return new RepositoryUnsubscribeStore(
+          orm.getRepository<IUnsubscribeRow>(UNSUBSCRIBE_ENTITY),
           {
             connector: orm.name,
             ...(orm.location === undefined ? {} : { location: orm.location }),

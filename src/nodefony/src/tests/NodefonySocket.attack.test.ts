@@ -948,11 +948,21 @@ describe("RED-TEAM NodefonySocket — serveur WebSocket hostile", () => {
       ws.close(1011, "boom");
     });
     const delays: number[] = [];
-    const c = make({ url: decor.url, reconnectDelay: 1e15 });
+    // Le plafond configurable aussi : sinon son défaut (30 s) borne seul le
+    // délai et le plafond de l'horloge n'est jamais exercé.
+    const c = make({
+      url: decor.url,
+      reconnectDelay: 1e15,
+      reconnectDelayMax: 1e15,
+    });
     c.onReconnect((i) => delays.push(i.delay));
     c.connect().catch(() => {});
-    await wait(200);
+    // Attendre le FAIT (la reconnexion annoncée), jamais une durée fixe :
+    // 200 ms ne suffisaient pas toujours au runner Windows.
+    await until(() => delays.length >= 1, 5000);
     expect(delays.length).to.be.at.least(1);
+    // Fenêtre où une tempête (délai ramené à 1 ms) aurait frappé le serveur.
+    await wait(100);
     // Au-delà, setTimeout ramène à 1 ms : tempête de reconnexions.
     expect(delays[0]).to.be.at.most(2 ** 31 - 1);
     expect(decor.hits()).to.be.at.most(2);
