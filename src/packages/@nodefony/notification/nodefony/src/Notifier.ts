@@ -141,6 +141,13 @@ export class Notifier {
   /** Lignes illisibles déjà signalées : une ligne de journal par processus. */
   #reported: Set<string> | null = null;
   #stopped = false;
+  /**
+   * Attentes d'issue de {@link Notifier.sendAndWait}, par identifiant.
+   * Paresseux : `null` tant que personne n'attend, et de nouveau `null` quand
+   * la dernière attente est servie — un envoi ordinaire ne paie qu'un test.
+   */
+  #waiters: Map<string, (outcome: DeliverySettlement | null) => void> | null =
+    null;
 
   /** @param options - {@link INotifierOptions}. */
   constructor(options: INotifierOptions) {
@@ -232,6 +239,7 @@ export class Notifier {
         return channel.deliver(job.payload, job);
       },
       onSettled: (job, settlement: DeliverySettlement) => {
+        if (this.#waiters !== null) this.#serve(job.messageId, settlement);
         if (settlement === "failed" || settlement === "dropped") {
           log(
             `message ${job.messageId} (${job.context ?? "?"}) : ${settlement === "failed" ? "échec définitif" : "perdu, file pleine"} après ${job.attempt + 1} essai(s)`,
@@ -269,6 +277,46 @@ export class Notifier {
     message: unknown,
     options?: ISendOptions,
   ): Promise<string> {
+    return this.#send(channel, message, options, false);
+  }
+
+  /**
+   * Envoi direct dont l'appelant attend l'issue : même dépôt que
+   * {@link Notifier.send}, l'attente étant inscrite AVANT le dépôt — une
+   * remise plus rapide que le retour de l'appel (canal en mémoire) ne peut
+   * donc pas la devancer.
+   *
+   * @returns l'identifiant et la promesse de l'issue finale ; `null` si les
+   *   notifications s'arrêtent avant.
+   * @throws comme {@link Notifier.send}, avant tout dépôt.
+   */
+  async sendAndWait(
+    channel: string,
+    message: unknown,
+    options?: ISendOptions,
+  ): Promise<{
+    readonly messageId: string;
+    readonly settled: Promise<DeliverySettlement | null>;
+  }> {
+    const watch: { settled: Promise<DeliverySettlement | null> | null } = {
+      settled: null,
+    };
+    const messageId = await this.#send(channel, message, options, (id) => {
+      watch.settled = this.#watch(id);
+    });
+    return {
+      messageId,
+      // Toujours posée : `#send` l'inscrit avant tout dépôt réussi.
+      settled: watch.settled ?? Promise.resolve(null),
+    };
+  }
+
+  async #send(
+    channel: string,
+    message: unknown,
+    options: ISendOptions | undefined,
+    beforeDeposit: ((messageId: string) => void) | false,
+  ): Promise<string> {
     const queue = this.#ready();
     const topic = readTopic(options);
     const target = this.#channel(channel);
@@ -281,15 +329,53 @@ export class Notifier {
     if (context.unsubscribe !== null) {
       await this.#assertSubscribed(target, message, context.unsubscribe.topic);
     }
-    return this.#deposit(
-      queue,
-      target,
-      message,
-      context,
-      messageId,
-      delayMs,
-      transaction,
-    );
+    if (beforeDeposit === false) {
+      return this.#deposit(
+        queue,
+        target,
+        message,
+        context,
+        messageId,
+        delayMs,
+        transaction,
+      );
+    }
+    // L'attente s'inscrit au dernier moment sûr : tout refus est passé, le
+    // dépôt n'a pas commencé. Un dépôt qui échoue la retire.
+    beforeDeposit(messageId);
+    try {
+      return await this.#deposit(
+        queue,
+        target,
+        message,
+        context,
+        messageId,
+        delayMs,
+        transaction,
+      );
+    } catch (error) {
+      this.#serve(messageId, null);
+      throw error;
+    }
+  }
+
+  /** Inscrit l'attente de l'issue d'un message. */
+  #watch(messageId: string): Promise<DeliverySettlement | null> {
+    const waiters = (this.#waiters ??= new Map());
+    return new Promise((resolve) => {
+      waiters.set(messageId, resolve);
+    });
+  }
+
+  /** Rend son issue à l'attente d'un message, s'il y en a une. */
+  #serve(messageId: string, outcome: DeliverySettlement | null): void {
+    const waiters = this.#waiters;
+    if (waiters === null) return;
+    const resolve = waiters.get(messageId);
+    if (resolve === undefined) return;
+    waiters.delete(messageId);
+    if (waiters.size === 0) this.#waiters = null;
+    resolve(outcome);
   }
 
   /**
@@ -394,6 +480,13 @@ export class Notifier {
     this.#cancelSweep = null;
     await this.#sweeping;
     this.#queue?.shutdown();
+    // Ce qui n'a pas d'issue n'en aura plus ici : l'attente prend fin, rendue
+    // `null` — le message, lui, reste en base pour une autre instance.
+    const waiters = this.#waiters;
+    if (waiters !== null) {
+      this.#waiters = null;
+      for (const resolve of waiters.values()) resolve(null);
+    }
     const outbox = this.#outbox;
     if (outbox === null) return;
     await this.#writer?.flush();

@@ -31,8 +31,11 @@ export type {
   INotificationTransaction,
   ISendOptions,
   IUnsubscribeLink,
+  IWaitedMessage,
+  IWaitOptions,
   NotificationChannelName,
   NotificationPurpose,
   RoutedMessageIds,
   RoutedNotification,
+  WaitOutcome,
 } from "./INotificationChannel";

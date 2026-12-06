@@ -15,6 +15,7 @@ import {
   readStoreConnector,
   readStoreLocation,
   resolveAutoStore,
+  runIsLongLived,
   storeConnectivity,
   type IDeliveryOutbox,
   type IUnsubscribeStore,
@@ -24,6 +25,8 @@ import type {
   INotificationChannel,
   INotificationChannelRegistry,
   ISendOptions,
+  IWaitedMessage,
+  IWaitOptions,
   NotificationChannelName,
   RoutedMessageIds,
   RoutedNotification,
@@ -65,6 +68,34 @@ import type {
 
 /** Dossier des gabarits d'un module, application comprise — comme `nodefony/views`. */
 const TEMPLATES_DIR = path.join("nodefony", "notifications");
+
+/** Attente par défaut de {@link NotificationService.sendAndWait}. */
+export const DEFAULT_WAIT_TIMEOUT_MS = 30_000;
+
+/**
+ * Plus grand délai que `setTimeout` respecte : au-delà de 2³¹−1 ms, Node le
+ * ramène à 1 ms (avec un simple avertissement) — une attente « d'un mois »
+ * finirait aussitôt, en `pending`.
+ */
+const MAX_TIMER_MS = 2_147_483_647;
+
+/**
+ * Attente demandée, validée.
+ *
+ * @param timeoutMs - valeur de l'appelant ; absente = défaut.
+ * @returns des millisecondes dans (0, 2³¹−1].
+ * @throws NotificationError `NOTIFICATION_INVALID_TIMEOUT`.
+ */
+export function readWaitTimeout(timeoutMs: number | undefined): number {
+  const value = timeoutMs ?? DEFAULT_WAIT_TIMEOUT_MS;
+  if (!Number.isFinite(value) || value <= 0 || value > MAX_TIMER_MS) {
+    throw new NotificationError(
+      `timeoutMs invalide (${String(value)}) — un nombre fini > 0 et ≤ ${MAX_TIMER_MS}`,
+      "NOTIFICATION_INVALID_TIMEOUT",
+    );
+  }
+  return value;
+}
 
 /** Minuteur réel, sans retenir l'arrêt du processus. */
 function schedule(fn: () => void, ms: number): () => void {
@@ -154,7 +185,19 @@ class NotificationService extends Service implements INotificationService {
     if (merged.enabled) {
       this.kernel?.once("onBoot", () => this.#open());
       this.kernel?.once("onReady", () => {
-        void this.#notifier.recover();
+        // Reprendre les messages ABANDONNÉS (baux expirés) est l'affaire d'un
+        // run qui DURE : un serveur, ou un démon console. Une commande
+        // ponctuelle (`notification:send`, `security:user:add`…) qui les
+        // réclamerait les tiendrait quelques secondes puis les rendrait à
+        // l'arrêt — au mieux du bruit, au pire une remise coupée en route.
+        // Elle dépose et remet SES messages ; la reprise reste aux autres.
+        const kernel = this.kernel;
+        if (
+          kernel?.runProfile.servers === true ||
+          runIsLongLived(kernel?.runProfile, kernel?.command)
+        ) {
+          void this.#notifier.recover();
+        }
       });
       this.kernel?.once("onTerminate", async () => {
         await this.#notifier.stop();
@@ -230,6 +273,34 @@ class NotificationService extends Service implements INotificationService {
     options?: ISendOptions,
   ): Promise<string> {
     return this.#notifier.send(channel, message, options);
+  }
+
+  /** {@inheritDoc INotificationService.sendAndWait} */
+  async sendAndWait<K extends NotificationChannelName>(
+    channel: K,
+    message: INotificationChannelRegistry[K],
+    options?: IWaitOptions,
+  ): Promise<IWaitedMessage> {
+    // Lu AVANT le dépôt : un délai faux ne doit pas laisser un message parti.
+    const timeoutMs = readWaitTimeout(options?.timeoutMs);
+    const { messageId, settled } = await this.#notifier.sendAndWait(
+      channel,
+      message,
+      options,
+    );
+    // Minuteur RETENU (pas d'`unref`), à dessein : entre deux essais, rien
+    // d'autre ne tient le processus éveillé — une commande sortirait en
+    // silence au milieu de son attente. Il est levé dès l'issue connue.
+    let timer: NodeJS.Timeout | undefined;
+    const expired = new Promise<null>((resolve) => {
+      timer = setTimeout(resolve, timeoutMs, null);
+    });
+    try {
+      const outcome = await Promise.race([settled, expired]);
+      return { messageId, outcome: outcome ?? "pending" };
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   /** {@inheritDoc INotificationService.notify} */

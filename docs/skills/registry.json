@@ -2,7 +2,7 @@
   "schema": "nodefony.skills-registry/1",
   "standard": "agent-skills",
   "generatedBy": ".claude/skills/nodefony-skill/scripts/skills-doc.mjs",
-  "generatedAt": "2026-12-04",
+  "generatedAt": "2026-12-06",
   "count": 44,
   "repoScripts": [
     {
@@ -1257,6 +1257,7 @@
         "src/modules/test/nodefony/tests/testbed.test.ts",
         "src/nodefony/src/tests/ciGateVars.test.ts",
         "src/packages/@nodefony/notification/tests/mailpit.test.ts",
+        "src/packages/@nodefony/notification/tests/sendCommand.cli.test.ts",
         "src/packages/@nodefony/realtime/nodefony/tests/integration/RedisBackplane.test.ts",
         "src/packages/@nodefony/realtime/nodefony/tests/integration/redisCluster.e2e.test.ts",
         "src/packages/@nodefony/redis/nodefony/tests/unit/testDbAllocation.test.ts"
