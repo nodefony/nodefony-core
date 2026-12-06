@@ -165,9 +165,17 @@ function stripCode(src) {
       out.push("");
       continue;
     }
-    out.push(line.replace(/`[^`\n]*`/g, "``"));
+    out.push(line);
   }
-  return out.join("\n");
+  // Code en ligne APRÈS les fences : CommonMark le laisse courir sur une fin de
+  // ligne (jamais sur une ligne vide), et le formateur coupe les longues
+  // citations — `<img src="…" alt="…"⏎width="…">` était lu comme du HTML brut.
+  // Les fins de ligne sont rendues telles quelles : les numéros restent justes.
+  return out
+    .join("\n")
+    .replace(/`(?:[^`\n]|\n(?![ \t]*\n))*`/g, (code) =>
+      "``".concat("\n".repeat(code.split("\n").length - 1)),
+    );
 }
 
 function parseFrontmatter(src) {
