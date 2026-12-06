@@ -1,12 +1,12 @@
 import { readFileSync } from "node:fs";
 import { describe, it, expect } from "vitest";
 import {
-  isPair,
-  mergeSegment,
+  isFieldPair,
+  mergePaffSegment,
   paffMerge,
-  parseInit,
-  presentation,
-  sliceInfo,
+  readPaffTrack,
+  fieldPresentationTimes,
+  readSliceInfo,
 } from "../src/format/paff";
 import type { IPaffTrack, ISliceInfo } from "../src/format/paff";
 
@@ -86,7 +86,7 @@ function run(segment: Uint8Array, nth: number): IRun {
 
 describe("init.mp4", () => {
   it("ch4 : piste H.264 entrelacée, de quoi lire ses en-têtes de tranche", () => {
-    expect(parseInit(cstarInit)).toMatchObject({
+    expect(readPaffTrack(cstarInit)).toMatchObject({
       trackId: 1,
       nalLengthSize: 4,
       frameNumBits: 9,
@@ -95,18 +95,18 @@ describe("init.mp4", () => {
     });
   });
   it("un fichier qui n'est pas un init : rien à faire", () => {
-    expect(parseInit(new Uint8Array(64))).toBeNull();
-    expect(parseInit(cstar0)).toBeNull();
+    expect(readPaffTrack(new Uint8Array(64))).toBeNull();
+    expect(readPaffTrack(cstar0)).toBeNull();
   });
 });
 
 describe("en-têtes de tranche (flux réel)", () => {
-  const track = parseInit(cstarInit) as IPaffTrack;
+  const track = readPaffTrack(cstarInit) as IPaffTrack;
   const { samples } = run(cstar0, 0);
   const info = (i: number) => {
     const s = samples[i];
     if (s === undefined) throw new Error("échantillon absent");
-    return sliceInfo(cstar0.subarray(s.at, s.at + s.size), track);
+    return readSliceInfo(cstar0.subarray(s.at, s.at + s.size), track);
   };
   it("ch4 : une trame par échantillon, haute puis basse, même frame_num", () => {
     expect(samples).toHaveLength(48);
@@ -130,8 +130,10 @@ describe("en-têtes de tranche (flux réel)", () => {
     });
   });
   it("un échantillon sans tranche : illisible, donc jamais fusionné", () => {
-    expect(sliceInfo(new Uint8Array([0, 0, 0, 2, 9, 16]), track)).toBeNull();
-    expect(sliceInfo(new Uint8Array(3), track)).toBeNull();
+    expect(
+      readSliceInfo(new Uint8Array([0, 0, 0, 2, 9, 16]), track),
+    ).toBeNull();
+    expect(readSliceInfo(new Uint8Array(3), track)).toBeNull();
   });
 });
 
@@ -148,16 +150,16 @@ describe("appariement des trames", () => {
     poc,
   });
   it("haute + basse de la même image", () => {
-    expect(isPair(f(7, false, 10), f(7, true, 11), track)).toBe(true);
-    expect(isPair(f(7, true, 11), f(7, false, 10), track)).toBe(true);
-    expect(isPair(f(7, false, 255), f(7, true, 0), track)).toBe(true);
+    expect(isFieldPair(f(7, false, 10), f(7, true, 11), track)).toBe(true);
+    expect(isFieldPair(f(7, true, 11), f(7, false, 10), track)).toBe(true);
+    expect(isFieldPair(f(7, false, 255), f(7, true, 0), track)).toBe(true);
   });
   it("pas deux trames de même parité, ni de deux images", () => {
-    expect(isPair(f(7, false, 10), f(7, false, 11), track)).toBe(false);
-    expect(isPair(f(7, false, 10), f(8, true, 11), track)).toBe(false);
+    expect(isFieldPair(f(7, false, 10), f(7, false, 11), track)).toBe(false);
+    expect(isFieldPair(f(7, false, 10), f(8, true, 11), track)).toBe(false);
   });
   it("deux images B voisines partagent leur frame_num, pas leur compteur d'ordre", () => {
-    expect(isPair(f(7, true, 11), f(7, false, 14), track)).toBe(false);
+    expect(isFieldPair(f(7, true, 11), f(7, false, 14), track)).toBe(false);
   });
   it("une image codée entière (PAFF adaptatif) reste seule", () => {
     const frame: ISliceInfo = {
@@ -166,8 +168,8 @@ describe("appariement des trames", () => {
       bottom: false,
       poc: 10,
     };
-    expect(isPair(frame, f(7, true, 11), track)).toBe(false);
-    expect(isPair(null, f(7, true, 11), track)).toBe(false);
+    expect(isFieldPair(frame, f(7, true, 11), track)).toBe(false);
+    expect(isFieldPair(null, f(7, true, 11), track)).toBe(false);
   });
 });
 
@@ -185,7 +187,7 @@ describe("instants d'affichage recalés sur le compteur d'ordre", () => {
     const wrong = [...right];
     wrong[0] = 7200;
     expect(
-      presentation(
+      fieldPresentationTimes(
         wrong,
         pocs.map(info),
         pocs.map(() => 1800),
@@ -197,7 +199,7 @@ describe("instants d'affichage recalés sur le compteur d'ordre", () => {
     const pocs = [252, 253, 254, 255, 0, 1, 2, 3];
     const right = pocs.map((_, i) => 500 + i * 1800);
     expect(
-      presentation(
+      fieldPresentationTimes(
         right,
         pocs.map(info),
         pocs.map(() => 1800),
@@ -209,7 +211,7 @@ describe("instants d'affichage recalés sur le compteur d'ordre", () => {
     const pocs = [0, 2, 4, 6, 8, 10, 12, 14];
     const times = pocs.map((_, i) => i * 1800);
     expect(
-      presentation(
+      fieldPresentationTimes(
         times,
         pocs.map(info),
         pocs.map(() => 1800),
@@ -311,13 +313,13 @@ describe("réassemblage d'un segment PAFF (ch4, octets réels)", () => {
 
 describe("chaînes ordinaires : intactes", () => {
   it("ch2 (images entières) : null", () => {
-    expect(parseInit(france2Init)).not.toBeNull();
+    expect(readPaffTrack(france2Init)).not.toBeNull();
     expect(paffMerge(france2Init, ch2)).toBeNull();
   });
   it("segment tronqué ou étranger : null, jamais d'exception", () => {
-    const track = parseInit(cstarInit) as IPaffTrack;
-    expect(mergeSegment(track, cstar0.subarray(0, 700))).toBeNull();
-    expect(mergeSegment(track, new Uint8Array(0))).toBeNull();
-    expect(mergeSegment(track, cstarInit)).toBeNull();
+    const track = readPaffTrack(cstarInit) as IPaffTrack;
+    expect(mergePaffSegment(track, cstar0.subarray(0, 700))).toBeNull();
+    expect(mergePaffSegment(track, new Uint8Array(0))).toBeNull();
+    expect(mergePaffSegment(track, cstarInit)).toBeNull();
   });
 });

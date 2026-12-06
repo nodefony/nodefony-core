@@ -2,18 +2,20 @@
  * Réassemblage des images PAFF d'un segment fMP4 — sans décoder, sans toucher
  * au flux H.264 : seule la table des échantillons (`trun`) est réécrite.
  *
- * Certaines chaînes de diffusion sont codées en PAFF :
- * chaque TRAME est une image codée à part (`field_pic_flag = 1`, ISO/IEC
- * 14496-10 §7.3.3). En `-c:v copy`, ffmpeg en fait un échantillon MP4 par
- * trame : 50 échantillons/s de 20 ms, que Chrome refuse de décoder et que
- * Safari présente comme 50 « images »/s. Ici, les deux trames d'une même image
- * redeviennent UN échantillon (taille et durée additionnées, leurs octets se
- * suivant déjà dans le `mdat`) : 25 échantillons/s, comme une chaîne ordinaire.
+ * Certains flux de télévision entrelacés sont codés en PAFF (« picture-adaptive
+ * frame-field ») : chaque TRAME est une image codée à part
+ * (`field_pic_flag = 1`, ISO/IEC 14496-10 §7.3.3). En `-c:v copy`, ffmpeg en
+ * fait un échantillon MP4 par trame : 50 échantillons/s de 20 ms, que Chrome
+ * refuse de décoder et que Safari présente comme 50 « images »/s. Ici, les
+ * deux trames d'une même image redeviennent UN échantillon (taille et durée
+ * additionnées, leurs octets se suivant déjà dans le `mdat`) : 25
+ * échantillons/s, comme un flux codé par images entières.
  *
  * Module pur : des octets en entrée, des octets en sortie.
  */
+import { NalBitReader, readSps } from "./h264";
 
-/** Ce qu'il faut savoir du flux vidéo pour lire ses en-têtes de tranche (lu dans `init.mp4`). */
+/** Ce qu'il faut savoir du flux vidéo pour lire ses en-têtes de tranche (lu dans `init.mp4`, cf {@link readPaffTrack}). */
 export interface IPaffTrack {
   /** Identifiant de la piste vidéo (`tkhd`). */
   trackId: number;
@@ -89,126 +91,14 @@ const child = (b: Uint8Array, parent: IBox, type: string): IBox | undefined =>
   boxes(b, parent.body, parent.end).find((x) => x.type === type);
 
 /**
- * Lecteur de bits d'un NAL : saute les octets d'émulation (`00 00 03`,
- * ISO/IEC 14496-10 §7.4.1) et lit les codes Exp-Golomb (§9.1).
- */
-class Bits {
-  readonly #data: Uint8Array;
-  #byte: number;
-  readonly #end: number;
-  #bit = 0;
-  #zeros = 0;
-
-  constructor(data: Uint8Array, from: number, to: number) {
-    this.#data = data;
-    this.#byte = from;
-    this.#end = to;
-  }
-
-  bit(): number {
-    if (this.#byte >= this.#end) throw new RangeError("fin du NAL");
-    const value = ((this.#data[this.#byte] ?? 0) >> (7 - this.#bit)) & 1;
-    if (++this.#bit === 8) {
-      this.#bit = 0;
-      this.#zeros = this.#data[this.#byte] === 0 ? this.#zeros + 1 : 0;
-      this.#byte++;
-      if (this.#zeros >= 2 && this.#data[this.#byte] === 3) {
-        this.#byte++;
-        this.#zeros = 0;
-      }
-    }
-    return value;
-  }
-
-  bits(n: number): number {
-    let v = 0;
-    for (let i = 0; i < n; i++) v = v * 2 + this.bit();
-    return v;
-  }
-
-  /** ue(v). */
-  ue(): number {
-    let zeros = 0;
-    while (this.bit() === 0) if (++zeros > 31) throw new RangeError("ue(v)");
-    return 2 ** zeros - 1 + this.bits(zeros);
-  }
-
-  /** se(v). */
-  se(): number {
-    const k = this.ue();
-    return k % 2 === 1 ? (k + 1) / 2 : -k / 2;
-  }
-}
-
-/** Profils dont le SPS porte `chroma_format_idc` et la suite (ISO/IEC 14496-10 §7.3.2.1.1). */
-const HIGH_PROFILES = new Set([
-  100, 110, 122, 244, 44, 83, 86, 118, 128, 138, 139, 134, 135,
-]);
-
-/**
- * Lit dans un SPS ce que l'en-tête de tranche réclame.
+ * Lit le segment d'initialisation (`init.mp4`) : la piste vidéo H.264, son
+ * SPS, ses valeurs par défaut.
  *
- * @param sps - le NAL complet (octet d'en-tête compris)
- * @returns `null` si le flux est `frame_mbs_only` (jamais de trames codées à part)
+ * @returns `null` si rien n'est à réassembler : pas de piste `avc1`/`avc3`
+ *   avec son SPS dans `avcC`, flux progressif (`frame_mbs_only_flag = 1`), ou
+ *   fichier illisible
  */
-export function parseSps(
-  sps: Uint8Array,
-): Pick<
-  IPaffTrack,
-  "frameNumBits" | "separateColourPlane" | "pocType" | "pocBits"
-> | null {
-  const r = new Bits(sps, 1, sps.length);
-  const profile = r.bits(8);
-  r.bits(16); // contraintes, niveau
-  r.ue(); // seq_parameter_set_id
-  let separateColourPlane = false;
-  if (HIGH_PROFILES.has(profile)) {
-    const chroma = r.ue();
-    if (chroma === 3) separateColourPlane = r.bit() === 1;
-    r.ue(); // bit_depth_luma_minus8
-    r.ue(); // bit_depth_chroma_minus8
-    r.bit(); // qpprime_y_zero_transform_bypass_flag
-    if (r.bit() === 1) {
-      // Matrices de quantification : à traverser pour atteindre la suite (§7.3.2.1.1.1).
-      for (let i = 0; i < (chroma === 3 ? 12 : 8); i++) {
-        if (r.bit() === 0) continue;
-        let last = 8;
-        let next = 8;
-        for (let j = 0; j < (i < 6 ? 16 : 64); j++) {
-          if (next !== 0) next = (last + r.se() + 256) % 256;
-          last = next === 0 ? last : next;
-        }
-      }
-    }
-  }
-  const frameNumBits = r.ue() + 4;
-  const pocType = r.ue();
-  let pocBits = 0;
-  if (pocType === 0) pocBits = r.ue() + 4;
-  else if (pocType === 1) {
-    r.bit();
-    r.se();
-    r.se();
-    const cycle = r.ue();
-    for (let i = 0; i < cycle; i++) r.se();
-  }
-  r.ue(); // max_num_ref_frames
-  r.bit(); // gaps_in_frame_num_value_allowed_flag
-  r.ue(); // pic_width_in_mbs_minus1
-  r.ue(); // pic_height_in_map_units_minus1
-  const frameMbsOnly = r.bit() === 1;
-  return frameMbsOnly
-    ? null
-    : { frameNumBits, separateColourPlane, pocType, pocBits };
-}
-
-/**
- * Lit `init.mp4` : la piste vidéo H.264, son SPS, ses valeurs par défaut.
- *
- * @returns `null` si rien n'est à réassembler : pas de piste `avc1`, ou flux
- *   progressif (`frame_mbs_only_flag = 1`)
- */
-export function parseInit(init: Uint8Array): IPaffTrack | null {
+export function readPaffTrack(init: Uint8Array): IPaffTrack | null {
   try {
     const moov = boxes(init, 0, init.length).find((x) => x.type === "moov");
     if (moov === undefined) return null;
@@ -226,21 +116,22 @@ export function parseInit(init: Uint8Array): IPaffTrack | null {
         (x) => x.type === "avc1" || x.type === "avc3",
       );
       if (entry === undefined) continue;
-      // VisualSampleEntry : 78 octets fixes avant les boîtes filles (14496-12 §12.1.3).
+      // VisualSampleEntry : 78 octets fixes avant les boîtes filles (ISO/IEC 14496-12 §12.1.3).
       const avcC = boxes(init, entry.body + 78, entry.end).find(
         (x) => x.type === "avcC",
       );
       if (avcC === undefined) continue;
-      // avcC (14496-15 §5.3.3.1) : version, profil, compat, niveau, puis
+      // avcC (ISO/IEC 14496-15 §5.3.3.1) : version, profil, compat, niveau, puis
       // 6 bits réservés + lengthSizeMinusOne, 3 bits + nombre de SPS.
       const nalLengthSize = ((init[avcC.body + 4] ?? 0) & 3) + 1;
       const spsCount = (init[avcC.body + 5] ?? 0) & 31;
       if (spsCount === 0) continue;
       const spsLength = dv.getUint16(avcC.body + 6);
-      const sps = parseSps(
+      const sps = readSps(
         init.subarray(avcC.body + 8, avcC.body + 8 + spsLength),
       );
-      if (sps === null) return null;
+      // Flux progressif : jamais de trames codées à part.
+      if (sps.frameMbsOnly) return null;
       const version = init[tkhd.body] ?? 0;
       const trackId = dv.getUint32(tkhd.body + (version === 1 ? 20 : 12));
       let defaultDuration = 0;
@@ -258,7 +149,10 @@ export function parseInit(init: Uint8Array): IPaffTrack | null {
       return {
         trackId,
         nalLengthSize,
-        ...sps,
+        frameNumBits: sps.frameNumBits,
+        separateColourPlane: sps.separateColourPlane,
+        pocType: sps.pocType,
+        pocBits: sps.pocBits,
         defaultDuration,
         defaultSize,
         defaultFlags,
@@ -278,9 +172,10 @@ export function parseInit(init: Uint8Array): IPaffTrack | null {
  * `pic_order_cnt_lsb`.
  *
  * @param sample - l'échantillon : des NAL préfixés de leur longueur
+ * @param track - la piste ({@link readPaffTrack})
  * @returns `null` s'il ne contient pas de tranche lisible
  */
-export function sliceInfo(
+export function readSliceInfo(
   sample: Uint8Array,
   track: IPaffTrack,
 ): ISliceInfo | null {
@@ -295,7 +190,7 @@ export function sliceInfo(
       if (length === 0 || nal + length > sample.length) return null;
       const type = (sample[nal] ?? 0) & 31;
       if (type === 1 || type === 5) {
-        const r = new Bits(sample, nal + 1, nal + length);
+        const r = new NalBitReader(sample, nal + 1, nal + length);
         r.ue(); // first_mb_in_slice
         r.ue(); // slice_type
         r.ue(); // pic_parameter_set_id
@@ -321,7 +216,7 @@ export function sliceInfo(
  * (les deux trames d'une image se suivent à l'affichage ; deux images B
  * consécutives partagent leur `frame_num` mais pas leur compteur).
  */
-export function isPair(
+export function isFieldPair(
   a: ISliceInfo | null,
   b: ISliceInfo | null,
   track: IPaffTrack,
@@ -352,10 +247,12 @@ const median = (values: readonly number[]): number =>
  * Si les trois quarts des échantillons ne tombent pas sur cette droite (autre
  * convention de compteur), les instants d'origine sont gardés.
  *
- * @param times - instants d'affichage d'origine
+ * @param times - instants d'affichage d'origine, un par échantillon
+ * @param infos - l'en-tête de tranche de chacun ({@link readSliceInfo})
+ * @param durations - la durée de chacun, dans l'unité de `times`
  * @returns les instants à retenir, un par échantillon
  */
-export function presentation(
+export function fieldPresentationTimes(
   times: readonly number[],
   infos: readonly (ISliceInfo | null)[],
   durations: readonly number[],
@@ -389,7 +286,7 @@ export function presentation(
   const fit = offsets.filter((o) => Math.abs(o - origin) <= step / 2).length;
   if (fit < offsets.length * 0.75) return [...times];
   return times.map((t, i) => {
-    const c = counts[i];
+    const c = counts[i] ?? null;
     return c === null ? t : origin + c * step;
   });
 }
@@ -423,19 +320,19 @@ const TRUN_CTO = 0x800;
  * (`default-base-is-moof`), un seul `trun` pour la piste vidéo. Toute autre
  * forme rend `null` : le segment est servi tel quel.
  *
- * @param track - la piste vidéo (`parseInit`)
+ * @param track - la piste vidéo ({@link readPaffTrack})
  * @param segment - le segment (`.m4s`)
- * @returns le segment réécrit, ou `null` s'il n'y a rien à fusionner
+ * @returns le segment réécrit (une copie), ou `null` s'il n'y a rien à fusionner
  */
-export function mergeSegment(
+export function mergePaffSegment(
   track: IPaffTrack,
   segment: Uint8Array,
 ): Uint8Array | null {
   try {
     const top = boxes(segment, 0, segment.length);
     const moofs = top.filter((x) => x.type === "moof");
-    if (moofs.length !== 1) return null;
-    const moof = moofs[0];
+    const moof = moofs.at(0);
+    if (moofs.length !== 1 || moof === undefined) return null;
     const dv = view(segment);
 
     // La piste vidéo, et tous les `trun` du `moof` (leur adresse de données bougera).
@@ -516,12 +413,12 @@ export function mergeSegment(
     let clock = 0;
     for (const s of samples) {
       if (data + s.size > segment.length) return null;
-      infos.push(sliceInfo(segment.subarray(data, data + s.size), track));
+      infos.push(readSliceInfo(segment.subarray(data, data + s.size), track));
       starts.push(clock);
       data += s.size;
       clock += s.duration;
     }
-    const shown = presentation(
+    const shown = fieldPresentationTimes(
       samples.map((s, i) => (starts[i] ?? 0) + s.offset),
       infos,
       samples.map((s) => s.duration),
@@ -532,13 +429,14 @@ export function mergeSegment(
     const merged: ISample[] = [];
     let fused = 0;
     for (let i = 0; i < samples.length; i++) {
-      const a = samples[i];
-      const b = samples[i + 1];
+      const a = samples.at(i);
+      const b = samples.at(i + 1);
+      if (a === undefined) continue;
       const start = starts[i] ?? 0;
       const at0 = shown[i] ?? start + a.offset;
       if (
-        i + 1 < samples.length &&
-        isPair(infos[i] ?? null, infos[i + 1] ?? null, track)
+        b !== undefined &&
+        isFieldPair(infos[i] ?? null, infos[i + 1] ?? null, track)
       ) {
         // Taille et durée additionnées ; drapeaux de la PREMIÈRE trame ;
         // instant d'affichage : celui de la trame montrée en premier.
@@ -617,7 +515,9 @@ export function mergeSegment(
 }
 
 /**
- * Réassemble les images PAFF d'un segment, d'après son `init.mp4`.
+ * Réassemble les images PAFF d'un segment, d'après son `init.mp4` : le
+ * raccourci de {@link readPaffTrack} puis {@link mergePaffSegment}, pour qui
+ * ne garde pas la piste d'un segment à l'autre.
  *
  * @returns le segment réécrit, ou `null` s'il n'y a rien à fusionner (flux
  *   progressif, codé par images entières, ou ré-encodé)
@@ -626,6 +526,6 @@ export function paffMerge(
   init: Uint8Array,
   segment: Uint8Array,
 ): Uint8Array | null {
-  const track = parseInit(init);
-  return track === null ? null : mergeSegment(track, segment);
+  const track = readPaffTrack(init);
+  return track === null ? null : mergePaffSegment(track, segment);
 }

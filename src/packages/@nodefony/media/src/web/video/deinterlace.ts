@@ -17,8 +17,8 @@
  *   résultat étant borné par la différence temporelle mesurée (`diff`).
  *
  * IMAGE SUIVANTE — bwdif lit l'image précédente, la courante ET la suivante.
- * Par défaut (`lookahead`) on attend donc la suivante : le résultat est celui
- * de ffmpeg AU BIT PRÈS (vérifié), et l'image prend une image (40 ms) de
+ * Par défaut (`lookahead`) on attend donc la suivante : le calcul est celui
+ * de ffmpeg (cf {@link bwdifReference}), et l'image prend une image (40 ms) de
  * retard sur le son. `lookahead: false` : aucun retard, la suivante est
  * remplacée par la courante (les termes « futur » s'annulent) — la 2e trame
  * de chaque image est alors moins bien reconstruite sur les objets fins et rapides.
@@ -63,11 +63,11 @@ export interface IDeinterlaceOptions {
   clock?: TFrameClock;
   /** Descend d'un cran si l'affichage ne suit pas (50 → 25 sorties/s → `blend`). Défaut `true`. */
   adaptive?: boolean;
-  /** Force WebGL 1 (essais, kiosque). */
+  /** Force WebGL 1 (essais, pilote WebGL 2 défaillant). */
   webgl1?: boolean;
 }
 
-/** Ce que le désentrelacement a fait — pour le panneau ⓘ du lecteur. */
+/** Ce que le désentrelacement a fait — de quoi nourrir un panneau de diagnostic. */
 export interface IDeinterlaceStatus {
   /** Images envoyées au GPU. */
   frames: number;
@@ -106,8 +106,17 @@ export interface IDeinterlaceStatus {
   undecided: number;
 }
 
+/**
+ * Pourquoi le désentrelacement rend la main à la vidéo : `black`, aucune image
+ * allumée n'est sortie du GPU (le navigateur ne lui livre pas l'image) ;
+ * `frozen`, la lecture avance sans image neuve.
+ */
+export type TDeinterlaceFailure = "black" | "frozen";
+
 export interface IDeinterlaceHandle {
+  /** Arrête la boucle et libère les ressources WebGL ; le canvas garde sa dernière image. */
   stop: () => void;
+  /** L'état courant (un nouvel objet à chaque appel). */
   status: () => IDeinterlaceStatus;
   /** Inverse l'ordre des trames à chaud (mouvement qui « tremble » d'avant en arrière = mauvais ordre). */
   setFieldOrder: (order: TFieldOrder) => void;
@@ -150,7 +159,7 @@ export function fieldDue(
   return elapsedMs >= halfPeriodMs - refreshMs / 2 ? 1 : 0;
 }
 
-/** Saut de l'horloge média (zap, déplacement, retour arrière) : l'image précédente n'est plus la voisine. */
+/** Saut de l'horloge média (changement de source, déplacement, retour arrière) : l'image précédente n'est plus la voisine. */
 export function isDiscontinuity(
   previous: number,
   current: number,
@@ -172,9 +181,11 @@ export function levelFor(algorithm: TDeinterlaceAlgorithm): IDeinterlaceLevel {
 
 /**
  * Le cran à tenir, d'après l'intervalle moyen entre deux rafraîchissements :
- * - 50 sorties/s demandent deux rafraîchissements par image (≤ 0,8 × ½ période
- *   de marge) → sinon une sortie par image, même algorithme ;
- * - s'il n'y a même plus un rafraîchissement par image → `blend` (3 lectures).
+ * - deux sorties par image tant que l'intervalle moyen reste ≤ 0,8 × la
+ *   période d'une image (32 ms à 25 i/s : un écran à 50 ou 60 Hz passe, un
+ *   affichage tombé à 30 Hz non) → sinon une sortie par image, même algorithme ;
+ * - au-delà de 1,5 × la période (moins de deux rafraîchissements pour trois
+ *   images) → `blend` (3 lectures de texture par pixel).
  * Ne remonte jamais (pas d'oscillation).
  */
 export function degrade(
@@ -259,8 +270,11 @@ export function freshParity(
 /**
  * bwdif de RÉFÉRENCE, en entiers, identique au C de ffmpeg (`filter_line`,
  * `filter_edge`, `filter_intra` de bwdifdsp.c et le choix des lignes de
- * vf_bwdif.c). Sert d'étalon au shader et aux tests ; n'est pas utilisé à
- * l'exécution.
+ * vf_bwdif.c) : sur un plan 8 bits, mêmes octets que
+ * `ffmpeg -vf bwdif=mode=send_field:deint=all` pour les deux ordres de trames
+ * (rejoué contre ffmpeg 9.0.1 le 2026-12-06, hors des tests du paquet, qui
+ * n'exigent pas ffmpeg). Sert d'étalon au shader et aux tests ; n'est pas
+ * utilisé à l'exécution.
  *
  * @param prev - image précédente (canaux entrelacés, `channels` octets/pixel)
  * @param cur - image courante
@@ -291,6 +305,9 @@ export function bwdifReference(
   const [hf0, hf1, hf2] = BWDIF.hf;
   const [sp0, sp1] = BWDIF.sp;
   const clip = (v: number) => (v < 0 ? 0 : v > 255 ? 255 : v);
+  /** Un échantillon ; hors du tampon (image trop courte pour sa taille annoncée), 0. */
+  const px = (plane: Uint8Array | Uint8ClampedArray, i: number): number =>
+    plane[i] ?? 0;
   for (let y = 0; y < height; y++) {
     const row = y * stride;
     if ((y & 1) === keep) {
@@ -304,25 +321,30 @@ export function bwdifReference(
     const edge = y < 4 || y + 5 > height;
     const spat = !(y < 2 || y + 3 > height);
     for (let i = row; i < row + stride; i++) {
-      const c = cur[i + mrefs];
-      const e = cur[i + prefs];
-      const c3 = cur[i + mrefs3];
-      const e3 = cur[i + prefs3];
+      const c = px(cur, i + mrefs);
+      const e = px(cur, i + prefs);
+      const c3 = px(cur, i + mrefs3);
+      const e3 = px(cur, i + prefs3);
       const spatial = (sp0 * (c + e) - sp1 * (c3 + e3)) >> BWDIF.shift;
       if (intra) {
         out[i] = clip(spatial);
         continue;
       }
-      const p0 = prev2[i];
-      const n0 = next2[i];
+      const p0 = px(prev2, i);
+      const n0 = px(next2, i);
       const d = (p0 + n0) >> 1;
       const td0 = Math.abs(p0 - n0);
       const td1 =
-        (Math.abs(prev[i + mrefs] - c) + Math.abs(prev[i + prefs] - e)) >> 1;
+        (Math.abs(px(prev, i + mrefs) - c) +
+          Math.abs(px(prev, i + prefs) - e)) >>
+        1;
       const td2 =
-        (Math.abs(next[i + mrefs] - c) + Math.abs(next[i + prefs] - e)) >> 1;
+        (Math.abs(px(next, i + mrefs) - c) +
+          Math.abs(px(next, i + prefs) - e)) >>
+        1;
       let diff = Math.max(td0 >> 1, td1, td2);
-      if (causal) diff = Math.max(diff, Math.abs(prev[i] - cur[i]) >> 1);
+      if (causal)
+        diff = Math.max(diff, Math.abs(px(prev, i) - px(cur, i)) >> 1);
       if (diff === 0) {
         out[i] = d;
         continue;
@@ -330,8 +352,8 @@ export function bwdifReference(
       let interpol: number;
       const s2 = 2 * stride;
       if (!edge || spat) {
-        const b = ((prev2[i - s2] + next2[i - s2]) >> 1) - c;
-        const f = ((prev2[i + s2] + next2[i + s2]) >> 1) - e;
+        const b = ((px(prev2, i - s2) + px(next2, i - s2)) >> 1) - c;
+        const f = ((px(prev2, i + s2) + px(next2, i + s2)) >> 1) - e;
         const dc = d - c;
         const de = d - e;
         const max = Math.max(de, dc, Math.min(b, f));
@@ -344,12 +366,15 @@ export function bwdifReference(
         const high =
           (hf0 * (p0 + n0) -
             hf1 *
-              (prev2[i - s2] + next2[i - s2] + prev2[i + s2] + next2[i + s2]) +
+              (px(prev2, i - s2) +
+                px(next2, i - s2) +
+                px(prev2, i + s2) +
+                px(next2, i + s2)) +
             hf2 *
-              (prev2[i - s4] +
-                next2[i - s4] +
-                prev2[i + s4] +
-                next2[i + s4])) >>
+              (px(prev2, i - s4) +
+                px(next2, i - s4) +
+                px(prev2, i + s4) +
+                px(next2, i + s4))) >>
           2;
         interpol = (high + lf0 * (c + e) - lf1 * (c3 + e3)) >> BWDIF.shift;
       } else interpol = spatial;
@@ -370,8 +395,10 @@ const k = (n: number) => n.toFixed(1);
  * Les deux dialectes : GLSL ES 3.00 (WebGL 2 : `texelFetch`, lecture d'un
  * texel EXACT, `highp` garanti) et GLSL ES 1.00 (WebGL 1 : `texture2D` au
  * centre du texel, filtrage NEAREST). `rd` rend des ENTIERS 0..255 : tout le
- * calcul se fait comme dans le C de ffmpeg (`floor` = `>>`), et le résultat
- * lui est identique au bit près (un flottant 32 bits porte ces entiers exactement).
+ * calcul se fait comme dans le C de ffmpeg (`floor` = `>>`) : un flottant
+ * 32 bits porte ces entiers exactement, le shader rend donc ce que rend
+ * {@link bwdifReference} sur les mêmes valeurs (à constater dans un
+ * navigateur : aucun test du paquet n'exécute le shader).
  */
 const head = (gl2: boolean) =>
   gl2
@@ -545,7 +572,7 @@ export interface IDeinterlaceRenderer {
   /**
    * Taille RÉELLE de l'image de réserve. Ce n'est pas forcément
    * `videoWidth × videoHeight` : pour des pixels non carrés, Chrome annonce
-   * 1024 × 576 et livre à WebGL les 720 × 576 codés (constaté sur une chaîne SD).
+   * 1024 × 576 et livre à WebGL les 720 × 576 codés (constaté sur un flux SD 16:9).
    * WebGL ne sait pas interroger la taille d'une texture : on la borne en
    * relisant des pixels (hors de l'image, rien n'est écrit).
    */
@@ -656,7 +683,13 @@ export function createRenderer(
     return t;
   };
   /** [0..2] : de la plus ancienne à la plus récente ; [3] : la réserve, où arrive l'envoi. */
-  let ring = [texture(), texture(), texture(), texture()];
+  type TTexture = ReturnType<typeof texture>;
+  let ring: [TTexture, TTexture, TTexture, TTexture] = [
+    texture(),
+    texture(),
+    texture(),
+    texture(),
+  ];
   let depth = 0;
   let width = 0;
   let height = 0;
@@ -762,7 +795,7 @@ export function createRenderer(
         gl.FRAMEBUFFER,
         gl.COLOR_ATTACHMENT0,
         gl.TEXTURE_2D,
-        ring[3] ?? null,
+        ring[3],
         0,
       );
       let size: readonly [number, number] | null = null;
@@ -938,8 +971,8 @@ const PERIOD_S = 0.04;
 const BLACK_AFTER_S = 5;
 /**
  * Garde-fou GEL : la vidéo avance (horloge, son) mais aucune image neuve
- * n'arrive au GPU depuis 2 s — constaté dans Chrome et Brave sur une chaîne
- * codée en PAFF : l'image du canvas restait figée. On rend la main à la vidéo.
+ * n'arrive au GPU depuis 2 s — constaté dans Chrome et Brave sur un flux
+ * codé en PAFF : l'image du canvas restait figée. On rend la main à la vidéo.
  */
 const STALL_AFTER_S = 2;
 /** Fenêtre de mesure du repli adaptatif. */
@@ -950,9 +983,10 @@ const WINDOW_MS = 3000;
  *
  * @param video - la vidéo à lire (même origine : sinon WebGL refuse la texture)
  * @param canvas - le canvas qui la remplace à l'écran
- * @param onBlack - appelé quand le GPU ne peut pas suivre la vidéo : `"noir"`
- *   (5 s sans image allumée — le navigateur ne lui livre pas l'image, iOS) ou
- *   `"gel"` (2 s de lecture sans image neuve — Chrome sur un flux PAFF)
+ * @param onFailure - appelé une fois, quand le GPU ne peut pas suivre la
+ *   vidéo : `"black"` (5 s sans image allumée — le navigateur ne lui livre pas
+ *   l'image, iOS) ou `"frozen"` (2 s de lecture sans image neuve — Chrome sur
+ *   un flux PAFF). À l'appelant de masquer le canvas et d'appeler `stop()`
  * @param options - ordre des trames, algorithme, image suivante
  * @returns de quoi l'arrêter et lire son état, ou `null` si WebGL est
  *   indisponible (la vidéo reste alors affichée telle quelle)
@@ -960,7 +994,7 @@ const WINDOW_MS = 3000;
 export function deinterlace(
   video: HTMLVideoElement,
   canvas: HTMLCanvasElement,
-  onBlack?: (why: "noir" | "gel") => void,
+  onFailure?: (why: TDeinterlaceFailure) => void,
   options: IDeinterlaceOptions = {},
 ): IDeinterlaceHandle | null {
   const gl2ctx =
@@ -1120,7 +1154,7 @@ export function deinterlace(
     // HAVE_CURRENT_DATA (2) : l'image de la position courante est disponible.
     if (w === 0 || h === 0 || video.readyState < 2) return;
     if (w !== sourceWidth || h !== sourceHeight) {
-      // Nouvelle source (zap SD ↔ HD, contexte restauré) : on repart de zéro,
+      // Nouvelle source (passage SD ↔ HD, contexte restauré) : on repart de zéro,
       // et la taille de l'image livrée sera mesurée au prochain envoi.
       sourceWidth = w;
       sourceHeight = h;
@@ -1292,12 +1326,12 @@ export function deinterlace(
       firstTime ??= time;
       if (time - firstTime > BLACK_AFTER_S) {
         gaveUp = true;
-        onBlack?.("noir");
+        onFailure?.("black");
       }
     }
     // ── Gel ──
     // Soupçon : la vidéo a AVANCÉ d'une seconde sans image neuve. Constaté sur
-    // iPhone (chaîne PAFF, HLS natif) : ce seul critère se déclenchait à tort, image
+    // iPhone (flux PAFF, HLS natif) : ce seul critère se déclenchait à tort, image
     // et son défilant normalement. On vérifie donc par les pixels, toutes les
     // demi-secondes : l'image courante est envoyée, dessinée, et son empreinte
     // comparée à la précédente.
@@ -1343,7 +1377,7 @@ export function deinterlace(
       probeAt = stale;
       if (frozenFor > STALL_AFTER_S) {
         gaveUp = true;
-        onBlack?.("gel");
+        onFailure?.("frozen");
       }
     }
     if (stale <= 1) probeAt = 0;

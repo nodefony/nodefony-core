@@ -1,15 +1,16 @@
 ---
 name: nodefony-media
 metadata:
-  version: 0.2.0
+  version: 0.3.0
 description: >
   Fait entendre, mesurer et mixer le son d'une application Nodefony dans le navigateur, et sert
   sa vidéo sans qu'un lecteur la refuse : lecteur avec vumètre et normalisation, choix de langue,
   écoute de contrôle, console (solo, mix-minus, ducking), sortie en flux, enregistrement, par
-  `nodefony/media` et `nodefony/media/web` plutôt qu'un AudioContext écrit à la main. Dit ce qui
-  rate sans un message (geste, CORS, CSP, HE-AAC, entrelacé, flux sans IDR) et le prouve par
-  quatre scripts (ffprobe, ffmpeg, RFC 8216 hors ligne). À charger AVANT de brancher un son, un
-  vumètre ou une piste, de servir du HLS ou un enregistrement, ou de lancer un de ses scripts.
+  `nodefony/media` et `nodefony/media/web` plutôt qu'un AudioContext à la main ; HLS, MPEG-TS,
+  PAFF, désentrelacement GPU : `nodefony/media/format`, `…/web/video`. Dit ce qui rate sans un
+  message (geste, CORS, CSP, HE-AAC, entrelacé, sans IDR) et le prouve par quatre scripts
+  (ffmpeg, RFC 8216). À charger AVANT de brancher un son, un vumètre ou une piste, de servir du
+  HLS ou un enregistrement, de lancer ses scripts.
   Déclencheurs : "pas de son", "son muet", "son en retard", "vumètre", "normaliser le volume",
   "LUFS", "langue audio", "audiodescription", "console de mixage", "mix-minus", "ducking",
   "enregistrer le son", "servir du HLS", "la vidéo ne se lit pas", "image figée", "image qui se
@@ -43,20 +44,34 @@ description: >
 | Tâche                                              | Lire, dans l'ordre                                                                 |
 | -------------------------------------------------- | ---------------------------------------------------------------------------------- |
 | un lecteur (vidéo ou radio) avec vumètre, réglages | § 4, § 5, puis [`references/api.md`](references/api.md) « Lecteur »                |
+| désentrelacer une vidéo dans le navigateur         | § 6 « Au client », puis `references/api.md` « `nodefony/media/web/video` »         |
 | une console, une écoute de contrôle, un mix-minus  | § 3, § 4, puis `references/api.md` « Console » — et § 7 avant de dire « fait »     |
 | servir un direct ou un enregistrement en HLS       | § 6 et § 7 d'abord (sonder la SOURCE), puis `references/video.md` et `ffmpeg.md`   |
+| écrire un manifeste, réparer un segment d'entrée   | § 6 « Par la lib », puis `references/api.md` « `nodefony/media/format` »           |
 | « pas de son », « image figée », « son en retard » | § 5 (navigateur) ou § 6 (flux) ; puis le script du § 7 qui constate                |
 | un chiffre de performance à annoncer               | [`references/mesures.md`](references/mesures.md) avant de mesurer quoi que ce soit |
 
-## 2. Deux entrées, deux natures
+## 2. Quatre entrées, deux natures
 
-| Entrée               | Nature                                    | Contient                                                                                             |
-| -------------------- | ----------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| `nodefony/media`     | **isomorphe** — Node ET navigateur, 0 DOM | types, unités, loi des faders, politique par `kind`, LUFS, pistes et langues, rendus HLS, programmes |
-| `nodefony/media/web` | **navigateur seul** (Web Audio)           | session, moteur, graphe, console, points de mesure, lecteur, vumètres, `MediaService`                |
+| Entrée                     | Nature                                    | Contient                                                                                             |
+| -------------------------- | ----------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `nodefony/media`           | **isomorphe** — Node ET navigateur, 0 DOM | types, unités, loi des faders, politique par `kind`, LUFS, pistes et langues, rendus HLS, programmes |
+| `nodefony/media/format`    | **isomorphe** — des octets, 0 DOM, 0 Node | manifestes HLS, paquets MPEG-TS et segment d'entrée, en-têtes H.264, réassemblage PAFF en fMP4       |
+| `nodefony/media/web`       | **navigateur seul** (Web Audio)           | session, moteur, graphe, console, points de mesure, lecteur, vumètres, `MediaService`                |
+| `nodefony/media/web/video` | **navigateur seul** (WebGL)               | désentrelacement `bwdif` sur le GPU                                                                  |
 
 Le serveur importe `nodefony/media` pour **parler le même vocabulaire** que le navigateur (pistes,
-niveaux à l'échelle de l'élément `level` de GStreamer). Il n'importe jamais `media/web`.
+niveaux à l'échelle de l'élément `level` de GStreamer) et `nodefony/media/format` pour écrire ses
+manifestes et préparer ses segments. Il n'importe jamais `media/web` ni `media/web/video`.
+
+Quatre entrées **séparées** : chacune ne pèse que ce qu'elle contient. Un lecteur audio n'importe
+ni les formats ni le désentrelaceur ; ne les réexporte pas d'un module commun.
+
+`nodefony/media/format` travaille sur des `Uint8Array` — jamais un `Buffer`, jamais un fichier :
+c'est à l'appelant de lire les octets (côté serveur, `new Uint8Array(buffer.buffer,
+buffer.byteOffset, buffer.byteLength)` donne une vue sans copie). Plusieurs fonctions **réécrivent
+leur tampon en place** (`prepareEntry`, `entrySegment`, `alignAdts`, `nullPacket`) : leur donner
+une copie si l'original doit rester intact (cache, fichier projeté en mémoire).
 
 **Aucun framework d'interface** : la lib appelle Web Audio et le DOM ; Svelte, Vue ou React
 l'appellent, elle ne les connaît pas (§ 5).
@@ -82,6 +97,20 @@ Chaque export, avec sa signature : [`references/api.md`](references/api.md).
 | savoir si quelqu'un parle                                               | `await createVoiceActivityTap(ctx, from)` → `speaking`, `onChange`                         |
 | enregistrer un mix                                                      | `createRecorderTap(ctx, from)` → `start()`, `await stop()` ; `recordingType()` : le format |
 | un routage à toi                                                        | `createAudioEngine(bus)` → `attachSource`, `createBus`, `connect`                          |
+
+Et pour l'image et les flux — `nodefony/media/format` (serveur ou navigateur) et
+`nodefony/media/web/video` (navigateur) :
+
+| Tu veux…                                                      | La façade                                                                                      |
+| ------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| le manifeste principal : langues, audiodescription, variantes | `masterPlaylist(rendus, variantes)` ; `DESCRIBES_VIDEO` pour l'audiodescription                |
+| relire un enregistrement TS sans le remuxer                   | `planSegments(index, taille, cible)` → `vodPlaylist(segments, uri)`                            |
+| relancer un encodeur de direct sans casser la numérotation    | `nextSequence(manifeste)`, `countSegments(manifeste)`                                          |
+| entrer dans un enregistrement après un déplacement            | `entryKeys(index, segment, ms)` → `prepareEntry(ts, pid, clés)` → `entrySegment(ts, pid, clé)` |
+| rendre un segment TS décodable seul                           | `psiOf(début)` (PAT + PMT à recopier devant), `videoPidOf(psi)`                                |
+| savoir si une image I est une entrée lisible                  | `isCleanEntry(splitNals(flux))` ; la réparer : `planEntry` + `patchedBytes`                    |
+| faire lire un flux PAFF remuxé en fMP4 par un lecteur MSE     | `readPaffTrack(init)` une fois, puis `mergePaffSegment(piste, segment)` à chaque segment       |
+| désentrelacer une `<video>` à l'écran                         | `deinterlace(video, canvas, onFailure, options)` → `stop()`, `status()`, `setFieldOrder()`     |
 
 - **Ne crée jamais ton propre `AudioContext`.** Un élément n'a qu'UNE
   `MediaElementAudioSourceNode` dans toute sa vie : un second contexte le rend muet pour le
@@ -183,7 +212,7 @@ jamais un état réactif mis à jour à chaque image. Profils, à passer à
 `composeMedia(kernel, { profile })` : `FULL_PROFILE` (défaut), `LITE_PROFILE` (petite machine),
 `CALM_PROFILE` (`prefers-reduced-motion`).
 
-## 6. Servir la vidéo — ce que les lecteurs refusent
+## 6. Servir la vidéo — ce que les lecteurs refusent, et ce que la lib répare
 
 Un fichier média se sert par `this.renderMediaStream(fichier)` (requêtes `Range` → `206`), jamais
 par un flux écrit à la main ; la sortie d'un processus (ffmpeg en direct) relève du flux d'octets
@@ -201,13 +230,73 @@ chaque ligne ci-dessous se détecte en une commande, et coûte une demi-journée
 | ------------------------------------------- | --------------------------------------------------- | --------------------------------------------------------------- |
 | porte son son en **HE-AAC**                 | MSE : `bufferAppendError` (signalisation implicite) | ré-encoder le son en AAC-LC stéréo 48 kHz                       |
 | a un codec hors AAC / H.264 (MPEG-2, AC-3…) | ne le décode pas, selon le navigateur               | `MediaSource.isTypeSupported()`, sinon ré-encoder               |
-| est **entrelacé**                           | l'affiche tissé : tout ce qui bouge se dédouble     | désentrelacer au serveur (si ré-encodage) ou au client (GPU)    |
-| est codé par **trame** (PAFF)               | MSE : rien en fMP4 ; le lecteur natif lit           | garder le TS, ou fondre les deux trames en un échantillon       |
+| est **entrelacé**                           | l'affiche tissé : tout ce qui bouge se dédouble     | au serveur si l'on ré-encode, sinon au client : `deinterlace`   |
+| est codé par **trame** (PAFF)               | MSE : rien en fMP4 ; le lecteur natif lit           | garder le TS, ou `mergePaffSegment` sur chaque segment fMP4     |
 | n'a **aucune IDR**                          | lecteur natif en TS : son seul                      | fMP4 (init + segments) ; ne pas annoncer `INDEPENDENT-SEGMENTS` |
 | s'ouvre **sans SPS/PPS** devant             | rien jusqu'aux prochains paramètres                 | fMP4 (l'init les porte) ou `dump_extra=freq=keyframe`           |
 | son et image ne partent pas ensemble        | remuxé en fMP4 par ffmpeg : son décalé d'autant     | son en TS                                                       |
-| entre sur une image I suivie de MMCO        | MSE, après un saut : `PIPELINE_ERROR_DECODE`        | entrer sur une image propre, lecteur neuf à chaque saut         |
+| entre sur une image I suivie de MMCO        | MSE, après un saut : `PIPELINE_ERROR_DECODE`        | `prepareEntry` + `entrySegment`, lecteur neuf à chaque saut     |
 | vient d'une autre origine                   | hls.js : erreur réseau ; Web Audio : silence        | CORS sur manifestes ET segments (`hls-check.mjs --origin`)      |
+
+**Par la lib (`nodefony/media/format`)** — le serveur lit les octets, la lib les juge et les
+répare, sans décoder une image :
+
+```ts
+import {
+  entryKeys,
+  entrySegment,
+  planSegments,
+  prepareEntry,
+  psiOf,
+  videoPidOf,
+  vodPlaylist,
+} from "nodefony/media/format";
+
+// Une fois par enregistrement : `index` = ses images clés ({ ms, offset }), `size` = sa taille.
+const segments = planSegments(index, size, 4000); // ≈ 4 s, chacun ouvert sur une image clé
+const manifest = vodPlaylist(segments, (n) => `seg/${n}.ts`);
+const psi = psiOf(head); // PAT + PMT, lues dans le début du fichier (`head`)
+const videoPid = psi === null ? null : videoPidOf(psi);
+
+// Le segment où le lecteur ENTRE après un déplacement à `atMs` dans le segment `seg` :
+// `bytes` = une COPIE des octets [seg.start, seg.end) du fichier (elle est réécrite).
+const keys = entryKeys(index, seg, atMs).map((offset) => offset - seg.start);
+if (videoPid !== null) {
+  const key = prepareEntry(bytes, videoPid, keys); // null : aucune entrée lisible ici
+  entrySegment(bytes, videoPid, key ?? 0); // 0 : la vidéo reste entière, le son est aligné
+}
+// Répondre : `psi` puis `bytes`. Les segments suivants partent tels quels.
+```
+
+- `prepareEntry` rend `null` si aucune image clé du segment n'est une entrée lisible : la vidéo
+  part entière (rang `0`), le décodeur se calera sur ce qu'il peut.
+- Ces fonctions lisent du TS à paquets de **188 octets** : un M2TS (192) passe d'abord par
+  `stripM2ts`, et un rang dans le segment se convertit (× 188 / 192).
+- La lib n'ouvre aucun fichier et ne construit pas l'index des images clés : il vient de ton
+  enregistreur, ou de `ffprobe` (`references/ffmpeg.md`).
+
+**Au client (`nodefony/media/web/video`)** — quand le serveur copie une vidéo entrelacée :
+
+```ts
+import { deinterlace } from "nodefony/media/web/video";
+
+// Le canvas recouvre la <video>, qui reste dessous et joue le son.
+const handle = deinterlace(video, canvas, (why) => {
+  // "black" : le GPU ne reçoit pas l'image ; "frozen" : la lecture avance sans image neuve.
+  canvas.hidden = true; // rendre l'écran à la <video>
+  handle?.stop();
+});
+if (handle === null) canvas.hidden = true; // pas de WebGL : la vidéo reste affichée telle quelle
+```
+
+- La vidéo doit être de la **même origine** que la page, ou servie avec CORS et
+  `crossOrigin` posé : sinon WebGL refuse la texture (`status().error`).
+- Le canvas prend la taille de l'image **décodée** : sa mise à l'échelle (et les pixels non
+  carrés) se règle en CSS, pas par `width`/`height`.
+- `stop()` au démontage, toujours : la boucle tient un contexte WebGL.
+- Défaut `lookahead: true` : rendu exact, image en retard d'une image (40 ms) sur le son ;
+  `lookahead: false` supprime le retard. Sur une machine lente la qualité descend seule
+  (`adaptive`) ; `status()` dit ce qui tourne réellement (`algorithm`, `rate`, `clock`, `cpuMs`).
 
 Le détail, les causes et ce qui est mesuré ou seulement constaté :
 [`references/video.md`](references/video.md). Les commandes ffmpeg, option par option :
@@ -262,6 +351,17 @@ référence dit ce qui y est **vérifié** (texte fourni, commande rejouée) et 
 **constaté** sur un flux réel : ne présente jamais le second comme une règle.
 
 ## 9. Hors de la lib
+
+- **Un lecteur vidéo** : la lib ne charge ni manifeste ni segment et ne pilote aucun `<video>`.
+  C'est hls.js (ou le lecteur natif) qui lit ; `nodefony/media/format` prépare ce qu'il reçoit,
+  `nodefony/media/web/video` redessine ce qu'il affiche.
+- **Démultiplexer, décoder, encoder** : `nodefony/media/format` lit des en-têtes et réécrit des
+  octets en place ; il ne sort ni image ni échantillon audio. Remuxer et ré-encoder restent
+  l'affaire de ffmpeg (`references/ffmpeg.md`).
+- **Lire un fichier, indexer ses images clés, servir un segment** : à l'application
+  (`renderMediaStream`, § 6).
+- **H.265, AV1, MPEG-2 vidéo, les groupes de tranches (FMO)** : `format/` ne lit que du H.264 de
+  diffusion ordinaire.
 
 - **La spatialisation HRTF** et **une façade de conférence** : pas livrées. Ne cherche ni
   `createConference` ni mode `"hrtf"` — placer une voix se fait par la balance (`pan`) de sa tranche.

@@ -1,4 +1,4 @@
-# API — `nodefony/media` et `nodefony/media/web`
+# API — `nodefony/media`, `nodefony/media/format`, `nodefony/media/web`, `nodefony/media/web/video`
 
 > Référence chargée à la demande depuis le `SKILL.md`. Les signatures sont relevées sur le source
 > de la lib : en cas de doute, lire le `.d.ts` du paquet installé (`node_modules/nodefony/`)
@@ -45,6 +45,73 @@ Signatures qui se devinent mal :
 `onLoudnessStatus [status]`, `onLoudness [reading, blocks]` (10 par seconde ; l'objet est
 RÉUTILISÉ, ne pas le garder), `onNormalization [db]`, `onTrack [track]`. Les niveaux des vumètres
 n'y passent pas : `media.meters.subscribe`.
+
+## `nodefony/media/format` — les formats, au niveau des octets (isomorphe)
+
+Des `Uint8Array` et des chaînes en entrée et en sortie : ni DOM, ni module Node, ni fichier. Rien
+n'est décodé. ⚠ = **réécrit son tampon en place**.
+
+| Module   | Exports                                                                                                                                                                                                                               | Sert à                                                                                                     |
+| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `hls`    | `planSegments`, `vodPlaylist`, `entryKeys`, `masterPlaylist`, `countSegments`, `nextSequence`, `DESCRIBES_VIDEO`, `IKeyframe`, `ISegment`, `IAudioRenditionSpec`, `IVariantSpec`                                                      | ÉCRIRE des manifestes (RFC 8216) et choisir où entrer ; la LECTURE des rendus est dans `nodefony/media`    |
+| `mpegts` | `psiOf`, `videoPidOf`, `pidOf`, `mapElementaryStream`, `elementaryStream`, `stripM2ts`, `prepareEntry` ⚠, `entrySegment` ⚠, `alignAdts` ⚠, `nullPacket` ⚠, `TS_PACKET` (188), `M2TS_PACKET` (192), `NULL_PID`, `IElementaryStreamMap` | MPEG-TS au niveau des paquets (ISO/IEC 13818-1) : tables, flux élémentaire, segment d'entrée               |
+| `h264`   | `splitNals`, `readSps`, `readPps`, `readSliceMarking`, `isCleanEntry`, `planEntry`, `patchedBytes`, `ueBits`, `NalBitReader`, `INal`, `ISps`, `IPps`, `ISliceMarking`, `IMmco`, `IEntryPlan`, `IBitPatch`                             | lire des en-têtes H.264 (ISO/IEC 14496-10) ; juger et réparer un point d'entrée                            |
+| `paff`   | `readPaffTrack`, `mergePaffSegment`, `paffMerge`, `readSliceInfo`, `isFieldPair`, `fieldPresentationTimes`, `IPaffTrack`, `ISliceInfo`                                                                                                | fondre les deux trames d'une image PAFF en UN échantillon fMP4 (ISO/IEC 14496-12), en réécrivant le `trun` |
+
+Signatures qui se devinent mal :
+
+- `IKeyframe` = `{ ms, offset }` : temps depuis le début de l'enregistrement, position en octets.
+  L'index se donne **trié**, et c'est l'appelant qui le construit.
+- `planSegments(index, size, targetMs)` → `ISegment[]` = `{ start, end, ms }` (octets du fichier,
+  `end` exclu). Le premier segment commence à l'octet 0, les autres sur une image clé.
+- `vodPlaylist(segments, uri)` : `uri(n)` rend l'adresse du segment `n`. Version 3, `EXT-X-ENDLIST`.
+- `masterPlaylist(rendus, variantes, version = 3)` : les valeurs ne sont **pas échappées** — ni
+  guillemet ni fin de ligne dans un `name` ou une `uri`. Le rendu `isDefault` sort toujours
+  `AUTOSELECT=YES` (RFC 8216 §4.3.4.1). `extra` recopie tels quels des attributs `X-…`.
+- `nextSequence(manifeste)` → le numéro du prochain segment, ou `null` si le manifeste n'en liste
+  aucun (sans `EXT-X-MEDIA-SEQUENCE`, la numérotation part de 0).
+- `entryKeys(index, segment, atMs)` → positions **dans le fichier** des images clés du segment, de
+  la meilleure à la pire ; `atMs` se compte depuis le début du segment. `prepareEntry` attend des
+  rangs **dans le tampon** : retrancher `segment.start`.
+- `psiOf(ts)` → PAT + PMT (2 × 188 octets) du PREMIER programme, ou `null`. Suppose chaque table
+  dans un seul paquet. `videoPidOf(psi)` → le PID du H.264 (`stream_type` 0x1B), ou `null`.
+- `prepareEntry(ts, videoPid, keys)` ⚠ → le rang de l'image clé retenue, ou `null` (tampon
+  intact). `entrySegment(ts, videoPid, key)` ⚠ ne déplace aucun octet : ce qui précède l'entrée
+  devient des paquets nuls, le premier PES audio est aligné sur une trame ADTS.
+- `isCleanEntry(nals)` → `true` · `false` · `null` (les NAL s'arrêtent avant l'image clé
+  suivante : donner plus d'octets). `planEntry(nals)` → `{ verdict, patches }` ;
+  `patchedBytes(patch)` → `[rang dans le NAL, octet][]`, ou `null` si la réécriture toucherait un
+  octet d'échappement. Pour une ENTRÉE seulement, jamais en lecture continue.
+- `readSps`, `readPps`, `readSliceMarking` **lèvent `RangeError`** sur un NAL tronqué ou une
+  syntaxe hors périmètre (FMO) ; `readSliceMarking` rend `null` tant que le SPS ou le PPS manque.
+- `readPaffTrack(init)` → `IPaffTrack`, ou `null` si rien n'est à fondre (pas de H.264, flux
+  progressif). `mergePaffSegment(piste, segment)` → une **copie** réécrite, ou `null` : servir
+  alors le segment tel quel. N'accepte que la forme du muxeur HLS/fMP4 de ffmpeg (un `moof` + son
+  `mdat`, un `trun` vidéo). `paffMerge(init, segment)` fait les deux d'un coup.
+
+## `nodefony/media/web/video` — le désentrelacement (WebGL)
+
+| Exports                                                                                                                                                                        | Sert à                                                                   |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------ |
+| `deinterlace`, `IDeinterlaceOptions`, `IDeinterlaceHandle`, `IDeinterlaceStatus`, `TDeinterlaceFailure`, `TDeinterlaceAlgorithm`, `TFieldOrder`, `TFrameClock`, `TActiveClock` | brancher le désentrelacement d'une `<video>` sur un canvas               |
+| `createRenderer`, `IDeinterlaceRenderer`, `TFrameSource`                                                                                                                       | le rendu seul, sans horloge : pousser des images, dessiner des sorties   |
+| `bwdifReference`, `BWDIF`, `keptParity`, `lumaCoefficients`                                                                                                                    | l'étalon `bwdif` en entiers (identique à ffmpeg), pour vérifier un rendu |
+| `fieldDue`, `isDiscontinuity`, `levelFor`, `degrade`, `chooseClock`, `isHalfFrame`, `freshParity`, `IDeinterlaceLevel`                                                         | les décisions de cadence, pures — utiles à qui écrit sa propre boucle    |
+
+- `deinterlace(video, canvas, onFailure?, options?)` → `IDeinterlaceHandle | null` (`null` : pas
+  de WebGL). `onFailure(why)` est appelé **une fois** : `"black"` (5 s sans image allumée) ou
+  `"frozen"` (2 s de lecture sans image neuve) — masquer le canvas, appeler `stop()`.
+- `IDeinterlaceOptions` (tout facultatif) : `fieldOrder` (`"tff"` · `"bff"`, défaut `tff`),
+  `algorithm` (`"bwdif"` · `"bob"` · `"blend"`), `lookahead` (défaut `true` : exact, une image de
+  retard), `chroma` (défaut `true`), `adaptive` (défaut `true` : descend d'un cran si l'écran ne
+  suit pas, ne remonte jamais), `clock` et `webgl1` (essais).
+- `IDeinterlaceHandle` = `{ stop(), status(), setFieldOrder(order) }`. Un mouvement qui tremble
+  d'avant en arrière = mauvais ordre des trames : `setFieldOrder`.
+- `status()` : `algorithm` et `rate` réellement appliqués, `clock` (`rvfc` · `pixels` · `ticks`),
+  `api` (`webgl2` · `webgl1`), `fps` mesuré, `cpuMs` par passe, `skipped`, `lost` (contextes
+  perdus), `half` (flux PAFF reçu trame par trame), `error`.
+- Le canvas est redimensionné à la taille de l'image livrée au GPU ; la `<video>` doit être
+  lisible par WebGL (même origine, ou CORS).
 
 ## `nodefony/media/web` — le navigateur (Web Audio)
 

@@ -1,5 +1,5 @@
 /**
- * HLS (RFC 8216) côté serveur : découper un enregistrement en segments sur
+ * HLS (RFC 8216) côté production : découper un enregistrement en segments sur
  * ses images clés, écrire le manifeste de VOD et le manifeste principal
  * (rendus audio, variantes), lire ce qu'il faut d'un manifeste de direct pour
  * reprendre sa numérotation, et choisir où ENTRER dans un segment.
@@ -61,7 +61,13 @@ export function planSegments(
   });
 }
 
-/** Le manifeste HLS de VOD. `uri(n)` : l'adresse du segment `n`. */
+/**
+ * Le manifeste de médias d'une VOD (RFC 8216 §4.3.3) : version 3 (durées
+ * décimales), `EXT-X-TARGETDURATION` arrondie par excès (§4.3.3.1 : aucune
+ * durée arrondie ne la dépasse), `EXT-X-ENDLIST`.
+ *
+ * @param uri - l'adresse du segment `n` (compté de 0)
+ */
 export function vodPlaylist(
   segments: readonly ISegment[],
   uri: (n: number) => string,
@@ -114,7 +120,11 @@ export interface IAudioRenditionSpec {
   language?: string;
   /** `DEFAULT=YES` : au plus un par groupe (§4.3.4.1.1). */
   isDefault: boolean;
-  /** `AUTOSELECT` : jamais pour une audiodescription, que l'auditeur choisit. */
+  /**
+   * `AUTOSELECT` : jamais pour une audiodescription, que l'auditeur choisit.
+   * Écrit `YES` d'office pour le rendu par défaut (§4.3.4.1 : `AUTOSELECT`
+   * présent DOIT valoir `YES` quand `DEFAULT=YES`).
+   */
   autoselect: boolean;
   /** `CHARACTERISTICS` : `public.accessibility.describes-video` pour une audiodescription. */
   characteristics?: string;
@@ -156,7 +166,7 @@ export function masterPlaylist(
       `NAME="${r.name}"`,
       ...(r.language === undefined ? [] : [`LANGUAGE="${r.language}"`]),
       `DEFAULT=${yes(r.isDefault)}`,
-      `AUTOSELECT=${yes(r.autoselect)}`,
+      `AUTOSELECT=${yes(r.autoselect || r.isDefault)}`,
       ...(r.characteristics === undefined
         ? []
         : [`CHARACTERISTICS="${r.characteristics}"`]),
@@ -176,19 +186,20 @@ export function masterPlaylist(
   return `${lines.join("\n")}\n`;
 }
 
-/** Nombre de segments listés par un manifeste de médias. */
+/** Nombre de segments listés par un manifeste de médias (ses `#EXTINF`, RFC 8216 §4.3.2.1). */
 export const countSegments = (playlist: string): number =>
   playlist.match(/^#EXTINF:/gm)?.length ?? 0;
 
 /**
  * Numéro qui suit le dernier segment d'un manifeste de direct — pour qu'une
- * relance de l'encodeur continue la numérotation (un lecteur ne revoit jamais
- * un segment qu'il croit déjà lu, RFC 8216 §6.2.2).
+ * relance de l'encodeur continue la numérotation : le numéro d'un segment ne
+ * doit ni décroître ni resservir (RFC 8216 §6.2.2). Sans
+ * `EXT-X-MEDIA-SEQUENCE`, le premier segment porte le numéro 0 (§4.3.3.2).
  *
- * @returns le prochain numéro, ou `null` si le manifeste est vide ou illisible
+ * @returns le prochain numéro, ou `null` si le manifeste ne liste aucun segment
  */
 export function nextSequence(playlist: string): number | null {
-  const m = /^#EXT-X-MEDIA-SEQUENCE:(\d+)$/m.exec(playlist);
+  const m = /^#EXT-X-MEDIA-SEQUENCE:(\d+)\s*$/m.exec(playlist);
   const n = countSegments(playlist);
-  return m === null || n === 0 ? null : Number(m[1]) + n;
+  return n === 0 ? null : Number(m?.[1] ?? 0) + n;
 }

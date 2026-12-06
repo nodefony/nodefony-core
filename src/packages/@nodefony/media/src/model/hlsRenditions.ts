@@ -1,6 +1,6 @@
 /**
  * Les rendus audio d'un manifeste HLS principal (RFC 8216 §4.3.4.1,
- * `#EXT-X-MEDIA:TYPE=AUDIO`) — nodefony-core#1099. Une chaîne qui livre ses
+ * `#EXT-X-MEDIA:TYPE=AUDIO`) — nodefony-core#1099. Un programme qui livre ses
  * langues en listes séparées (`URI=`) peut les faire lire TOUTES à la fois,
  * un lecteur par langue : la bascule devient un fondu, sans relance du
  * lecteur.

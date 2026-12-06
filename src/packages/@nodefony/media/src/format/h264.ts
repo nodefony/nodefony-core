@@ -5,14 +5,21 @@
  * Sert à repérer les « bons » points d'entrée d'un enregistrement de
  * diffusion (cf {@link isCleanEntry}) et au réassemblage PAFF (`paff`).
  *
+ * Les numéros de paragraphe (§) renvoient à ISO/IEC 14496-10 (= UIT-T H.264).
+ *
  * Module pur : des octets en entrée, des valeurs en sortie.
  */
 
 /**
- * Lecteur de bits d'un NAL : saute les octets d'émulation (`00 00 03`,
- * §7.4.1) et lit les codes Exp-Golomb (§9.1).
+ * Lecteur de bits d'un NAL : saute l'octet de prévention d'émulation
+ * (`emulation_prevention_three_byte`, le `03` de `00 00 03` — §7.3.1, §7.4.1)
+ * et lit les codes Exp-Golomb (§9.1).
+ *
+ * @param data - le tampon qui contient le NAL
+ * @param from - rang du premier octet à lire (après l'octet d'en-tête du NAL)
+ * @param to - rang qui suit le dernier octet
  */
-export class Bits {
+export class NalBitReader {
   readonly #data: Uint8Array;
   #byte: number;
   readonly #end: number;
@@ -25,6 +32,11 @@ export class Bits {
     this.#end = to;
   }
 
+  /**
+   * u(1).
+   *
+   * @throws RangeError au-delà de la fin du NAL
+   */
   bit(): number {
     if (this.#byte >= this.#end) throw new RangeError("fin du NAL");
     const value = ((this.#data[this.#byte] ?? 0) >> (7 - this.#bit)) & 1;
@@ -45,6 +57,7 @@ export class Bits {
     return this.#byte * 8 + this.#bit;
   }
 
+  /** u(n), poids fort d'abord. */
   bits(n: number): number {
     let v = 0;
     for (let i = 0; i < n; i++) v = v * 2 + this.bit();
@@ -66,38 +79,60 @@ export class Bits {
 }
 
 /** Profils dont le SPS porte `chroma_format_idc` et la suite (§7.3.2.1.1). */
-export const HIGH_PROFILES = new Set([
+const HIGH_PROFILES = new Set([
   100, 110, 122, 244, 44, 83, 86, 118, 128, 138, 139, 134, 135,
 ]);
 
-/** Ce que l'en-tête de tranche réclame du SPS. */
+/** Ce que l'en-tête de tranche réclame du SPS (§7.3.2.1.1). */
 export interface ISps {
+  /** `seq_parameter_set_id`. */
   id: number;
-  chromaFormat: number;
+  /**
+   * `ChromaArrayType` (§7.4.2.1.1) : `chroma_format_idc`, ou 0 quand les
+   * plans de couleur sont codés à part (`separate_colour_plane_flag`).
+   */
+  chromaArrayType: number;
+  /** `separate_colour_plane_flag` : 2 bits de plus dans l'en-tête de tranche. */
   separateColourPlane: boolean;
+  /** `log2_max_frame_num_minus4 + 4` : largeur de `frame_num`. */
   frameNumBits: number;
+  /** `pic_order_cnt_type` ; 0 : `pic_order_cnt_lsb` est dans la tranche. */
   pocType: number;
+  /** `log2_max_pic_order_cnt_lsb_minus4 + 4` (0 si `pocType !== 0`). */
   pocBits: number;
+  /** `delta_pic_order_always_zero_flag` (`pocType === 1`). */
   deltaPocAlwaysZero: boolean;
   /** `max_num_ref_frames`. */
   maxRefFrames: number;
+  /**
+   * `frame_mbs_only_flag` : flux progressif. `false` : des images peuvent
+   * être codées en trames séparées (PAFF) ou en macroblocs adaptatifs (MBAFF).
+   */
   frameMbsOnly: boolean;
 }
 
-/** Ce que l'en-tête de tranche réclame du PPS. */
+/** Ce que l'en-tête de tranche réclame du PPS (§7.3.2.2). */
 export interface IPps {
+  /** `pic_parameter_set_id`. */
   id: number;
+  /** `seq_parameter_set_id` : le SPS auquel ce PPS se rattache. */
   spsId: number;
+  /** `bottom_field_pic_order_in_frame_present_flag`. */
   bottomFieldPocPresent: boolean;
+  /** `num_ref_idx_l0_default_active_minus1 + 1`. */
   refIdxL0: number;
+  /** `num_ref_idx_l1_default_active_minus1 + 1`. */
   refIdxL1: number;
+  /** `weighted_pred_flag`. */
   weightedPred: boolean;
+  /** `weighted_bipred_idc` (0 à 2). */
   weightedBipred: number;
+  /** `redundant_pic_cnt_present_flag`. */
   redundantPicCnt: boolean;
 }
 
 /** Saute une matrice de quantification (§7.3.2.1.1.1). */
-function skipScalingList(r: Bits, size: number): void {
+function skipScalingList(r: NalBitReader, size: number): void {
   let last = 8;
   let next = 8;
   for (let j = 0; j < size; j++) {
@@ -106,9 +141,14 @@ function skipScalingList(r: Bits, size: number): void {
   }
 }
 
-/** Lit un SPS (le NAL complet, octet d'en-tête compris). */
+/**
+ * Lit un SPS jusqu'à `frame_mbs_only_flag` (le NAL complet, octet d'en-tête
+ * compris).
+ *
+ * @throws RangeError si le NAL est tronqué
+ */
 export function readSps(nal: Uint8Array): ISps {
-  const r = new Bits(nal, 1, nal.length);
+  const r = new NalBitReader(nal, 1, nal.length);
   const profile = r.bits(8);
   r.bits(16); // contraintes, niveau
   const id = r.ue();
@@ -145,7 +185,7 @@ export function readSps(nal: Uint8Array): ISps {
   return {
     id,
     maxRefFrames,
-    chromaFormat: separateColourPlane ? 0 : chromaFormat,
+    chromaArrayType: separateColourPlane ? 0 : chromaFormat,
     separateColourPlane,
     frameNumBits,
     pocType,
@@ -156,11 +196,14 @@ export function readSps(nal: Uint8Array): ISps {
 }
 
 /**
- * Lit un PPS (le NAL complet). Groupes de tranches (FMO) : refusés — aucun
- * diffuseur ne s'en sert, et l'en-tête de tranche en dépendrait.
+ * Lit un PPS (le NAL complet) jusqu'à `redundant_pic_cnt_present_flag`.
+ * Groupes de tranches (FMO, `num_slice_groups_minus1 > 0`) : refusés — la
+ * diffusion ne s'en sert pas, et leur description resterait à traverser.
+ *
+ * @throws RangeError si le NAL est tronqué ou porte des groupes de tranches
  */
 export function readPps(nal: Uint8Array): IPps {
-  const r = new Bits(nal, 1, nal.length);
+  const r = new NalBitReader(nal, 1, nal.length);
   const id = r.ue();
   const spsId = r.ue();
   r.bit(); // entropy_coding_mode_flag
@@ -188,11 +231,12 @@ export function readPps(nal: Uint8Array): IPps {
   };
 }
 
-/** Types de tranche (§7.4.3, modulo 5). */
+/** Types de tranche (`slice_type` modulo 5, §7.4.3, tableau 7-6). */
 const P = 0;
 const B = 1;
 const I = 2;
 const SP = 3;
+const SI = 4;
 
 /** Ce qu'un en-tête de tranche dit du marquage des références. */
 export interface ISliceMarking {
@@ -208,7 +252,8 @@ export interface ISliceMarking {
   l0: number;
   l1: number;
   /**
-   * Opérations MMCO (`memory_management_control_operation`, §7.4.3.3) : vide
+   * Opérations MMCO (`memory_management_control_operation`, §7.3.3.3 et
+   * §7.4.3.3) : vide
    * si l'image suit la fenêtre glissante, ou n'est pas une référence.
    */
   mmco: IMmco[];
@@ -216,14 +261,17 @@ export interface ISliceMarking {
 
 /** Une opération MMCO, et sa place dans le NAL (en bits, octet d'en-tête compris). */
 export interface IMmco {
+  /** `memory_management_control_operation` (1 à 6). */
   op: number;
+  /** Son premier opérande (0 pour l'opération 5, qui n'en a pas). */
   value: number;
+  /** Premier bit de l'opération, et bit qui suit son dernier opérande. */
   from: number;
   to: number;
 }
 
 /** Saute `ref_pic_list_modification` d'une liste (§7.3.3.1). */
-function skipListModification(r: Bits): void {
+function skipListModification(r: NalBitReader): void {
   if (r.bit() === 0) return;
   for (let op = r.ue(); op !== 3; op = r.ue()) {
     if (op > 5) throw new RangeError("modification de liste invalide");
@@ -231,16 +279,16 @@ function skipListModification(r: Bits): void {
   }
 }
 
-/** Saute `pred_weight_table` (§7.3.3.2). */
+/** Saute `pred_weight_table` (§7.3.3.2). `bipred` : tranche B, deux listes. */
 function skipWeights(
-  r: Bits,
+  r: NalBitReader,
   sps: ISps,
   l0: number,
   l1: number,
   bipred: boolean,
 ): void {
   r.ue(); // luma_log2_weight_denom
-  if (sps.chromaFormat !== 0) r.ue(); // chroma_log2_weight_denom
+  if (sps.chromaArrayType !== 0) r.ue(); // chroma_log2_weight_denom
   const lists = bipred ? [l0, l1] : [l0];
   for (const n of lists) {
     for (let i = 0; i < n; i++) {
@@ -248,7 +296,7 @@ function skipWeights(
         r.se();
         r.se();
       }
-      if (sps.chromaFormat !== 0 && r.bit() === 1) {
+      if (sps.chromaArrayType !== 0 && r.bit() === 1) {
         for (let j = 0; j < 2; j++) {
           r.se();
           r.se();
@@ -274,7 +322,7 @@ export function readSliceMarking(
   const head = nal.at(0) ?? 0;
   const refIdc = (head >> 5) & 3;
   const idr = (head & 0x1f) === 5;
-  const r = new Bits(nal, 1, nal.length);
+  const r = new NalBitReader(nal, 1, nal.length);
   const firstMb = r.ue();
   const sliceType = r.ue() % 5;
   const p = pps.get(r.ue());
@@ -305,7 +353,7 @@ export function readSliceMarking(
       if (sliceType === B) l1 = r.ue() + 1;
     }
   }
-  if (sliceType !== I && sliceType !== 4) {
+  if (sliceType !== I && sliceType !== SI) {
     skipListModification(r);
     if (sliceType === B) skipListModification(r);
   }
@@ -336,13 +384,18 @@ export function readSliceMarking(
   return { sliceType, firstMb, frameNum, field, l0, l1, mmco };
 }
 
-/** Une unité NAL trouvée dans un flux Annex B. */
+/** Une unité NAL trouvée dans un flux d'octets (annexe B). */
 export interface INal {
+  /** `nal_unit_type` (1 tranche, 5 tranche IDR, 7 SPS, 8 PPS…, tableau 7-1). */
   type: number;
+  /** Le NAL, octet d'en-tête compris ; une vue sur le flux d'origine, sans copie. */
   data: Uint8Array;
 }
 
-/** Découpe un flux Annex B (`00 00 01`) en NAL, octet d'en-tête compris. */
+/**
+ * Découpe un flux d'octets (annexe B, préfixe `00 00 01`) en NAL, octet
+ * d'en-tête compris. Les `data` sont des vues sur `stream`.
+ */
 export function splitNals(stream: Uint8Array): INal[] {
   const starts: number[] = [];
   for (let i = 0; i + 2 < stream.length; i++) {
@@ -363,8 +416,11 @@ export function splitNals(stream: Uint8Array): INal[] {
 
 /** Bits à réécrire dans un NAL : `[from, from + bits.length)`, en bits. */
 export interface IBitPatch {
+  /** Le NAL visé (la vue rendue par {@link splitNals}). */
   nal: Uint8Array;
+  /** Rang du premier bit, octet d'en-tête du NAL compris. */
   from: number;
+  /** Les nouveaux bits (0 ou 1), dans l'ordre du flux. */
   bits: number[];
 }
 
@@ -443,15 +499,17 @@ const sameMmco = (a: readonly IMmco[], b: readonly IMmco[]) =>
  * référence qui RETIRENT des références antérieures à l'image I (MMCO 1) :
  * en lecture continue, elles existent ; après un déplacement, non — ffmpeg
  * s'en accommode (« mmco: unref short failure »), le décodeur de Chrome
- * refuse tout le flux (`PIPELINE_ERROR_DECODE`). Constaté sur une chaîne HD.
+ * refuse tout le flux (`PIPELINE_ERROR_DECODE`). Constaté sur un flux HD de
+ * télévision numérique (1080i, MBAFF).
  *
  * On rejoue ce que fait le décodeur (ffmpeg, donc Chrome) à l'entrée : son
  * `prev_frame_num` vaut −1 après une remise à zéro, il comble le « trou »
  * jusqu'à l'image I par des images de remplacement (`frame_num` 0 à I−1),
  * dont la fenêtre glissante ne garde que les `max_num_ref_frames − 1`
  * dernières. Puis on suit les références jusqu'à l'image clé suivante :
- * chaque MMCO doit viser une image présente. Vérifié sur un
- * enregistrement HD réel (194 points d'entrée) : le verdict de ffmpeg, et celui de Chrome sur 7.
+ * chaque MMCO doit viser une image présente. Vérifié sur un enregistrement
+ * HD réel (194 points d'entrée) contre le verdict de ffmpeg, et sur 7 d'entre
+ * eux contre celui de Chrome.
  *
  * @param nals - les NAL à partir de l'image clé (SPS et PPS compris)
  * @returns `true` si toutes les MMCO du groupe visent des images présentes ;
@@ -525,7 +583,7 @@ function playEntry(nals: readonly INal[], patch: boolean): IEntryPlan {
       }
       // Listes de références plus longues que les images présentes : ffmpeg
       // complète (« Missing reference picture »), Chrome refuse.
-      if (m.sliceType !== I && m.sliceType !== 4) {
+      if (m.sliceType !== I && m.sliceType !== SI) {
         if (m.l0 > refs.length) return no();
         if (m.sliceType === B && m.l1 > refs.length) return no();
       }
@@ -598,7 +656,7 @@ export function patchedBytes(p: IBitPatch): [number, number][] | null {
 
 /** `pic_parameter_set_id` d'une tranche (3e champ de l'en-tête). */
 function readPpsId(nal: Uint8Array): number {
-  const r = new Bits(nal, 1, nal.length);
+  const r = new NalBitReader(nal, 1, nal.length);
   r.ue();
   r.ue();
   return r.ue();

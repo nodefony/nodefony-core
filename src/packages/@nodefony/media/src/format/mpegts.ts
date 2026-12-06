@@ -11,19 +11,21 @@
  */
 import { patchedBytes, planEntry, splitNals } from "./h264";
 
-/** Paquet TS (ISO/IEC 13818-1). */
+/** Taille d'un paquet TS, en octets (ISO/IEC 13818-1, §2.4.3.2). */
 export const TS_PACKET = 188;
-/** Paquet M2TS : 4 octets d'horodatage, puis un paquet TS. */
+/** Taille d'un paquet M2TS (Blu-ray, AVCHD — hors ISO/IEC 13818-1) : 4 octets d'horodatage, puis un paquet TS. */
 export const M2TS_PACKET = 192;
 
-/** PID d'un paquet TS commençant à `i`. */
+/** PID (13 bits) du paquet TS qui commence à `i`. */
 export const pidOf = (p: Uint8Array, i: number): number =>
   ((p[i + 1] ?? 0) & 0x1f) * 256 + (p[i + 2] ?? 0);
 
 /**
- * La PAT et la PMT d'un début de flux TS (188), à remettre en tête de chaque
- * segment : un segment pris au milieu (après un déplacement) se décode alors
- * seul, sans attendre la prochaine table.
+ * La PAT et la PMT d'un début de flux TS (paquets de 188 octets), à remettre
+ * en tête de chaque segment : un segment pris au milieu (après un déplacement)
+ * se décode alors seul, sans attendre la prochaine table. La PMT retenue est
+ * celle du PREMIER programme de la PAT ; chaque table est supposée tenir dans
+ * un paquet, sans champ d'adaptation (ISO/IEC 13818-1, §2.4.4.3 et §2.4.4.8).
  *
  * @returns les deux paquets bout à bout, ou `null` s'ils sont introuvables
  */
@@ -83,7 +85,8 @@ export function videoPidOf(psi: Uint8Array): number | null {
 }
 
 /** Un flux élémentaire, et où chacun de ses octets se trouve dans le TS. */
-export interface IVideoStream {
+export interface IElementaryStreamMap {
+  /** Le flux élémentaire : les charges utiles bout à bout (une copie). */
   es: Uint8Array;
   /** Le rang dans le TS de l'octet `i` du flux. */
   tsOffset(i: number): number;
@@ -94,14 +97,18 @@ export interface IVideoStream {
  * PES retirés) : en diffusion, les PES vidéo ne s'alignent pas toujours sur les
  * images — seul le flux recollé se découpe en NAL.
  *
+ * Les en-têtes PES sont supposés entiers dans le paquet qui les ouvre (le cas
+ * de tout multiplexeur : 9 octets, plus `PES_header_data_length`, §2.4.3.6).
+ *
  * @param ts - paquets de 188 octets
- * @param limit - octets de flux au plus
+ * @param pid - le PID à recoller (la vidéo : {@link videoPidOf})
+ * @param limit - octets de flux au plus (le paquet qui franchit la borne est gardé entier)
  */
-export function videoStream(
+export function mapElementaryStream(
   ts: Uint8Array,
   pid: number,
   limit: number,
-): IVideoStream {
+): IElementaryStreamMap {
   const parts: Uint8Array[] = [];
   /** Début de chaque morceau : dans le flux, puis dans le TS. */
   const esAt: number[] = [];
@@ -143,12 +150,12 @@ export function videoStream(
   return { es, tsOffset };
 }
 
-/** Le flux élémentaire d'un PID, seul (cf {@link videoStream}). */
+/** Le flux élémentaire d'un PID, seul (cf {@link mapElementaryStream}). */
 export const elementaryStream = (
   ts: Uint8Array,
   pid: number,
   limit: number,
-): Uint8Array => videoStream(ts, pid, limit).es;
+): Uint8Array => mapElementaryStream(ts, pid, limit).es;
 
 /** Paquets 192 → 188 d'un bloc entier. */
 export function stripM2ts(b: Uint8Array): Uint8Array<ArrayBuffer> {
@@ -162,7 +169,7 @@ export function stripM2ts(b: Uint8Array): Uint8Array<ArrayBuffer> {
   return out;
 }
 
-/** Octets de flux vidéo examinés à l'entrée : le groupe d'une image I HD. */
+/** Octets de flux vidéo examinés à l'entrée : de quoi couvrir un groupe d'images en HD. */
 const ENTRY_SCAN = 3_000_000;
 
 /**
@@ -172,8 +179,10 @@ const ENTRY_SCAN = 3_000_000;
  * essayées dans l'ordre (rares refus : images B de tête qui visent le groupe
  * précédent).
  *
+ * @param ts - paquets de 188 octets ; RÉÉCRIT en place si une candidate est retenue
+ * @param videoPid - le PID de la vidéo H.264 ({@link videoPidOf})
  * @param keys - rangs dans `ts` des images clés candidates
- * @returns le rang de l'image clé retenue (`ts` réécrit), ou `null`
+ * @returns le rang de l'image clé retenue, ou `null` (`ts` intact)
  */
 export function prepareEntry(
   ts: Uint8Array,
@@ -181,7 +190,7 @@ export function prepareEntry(
   keys: readonly number[],
 ): number | null {
   for (const k of keys) {
-    const v = videoStream(ts.subarray(k), videoPid, ENTRY_SCAN);
+    const v = mapElementaryStream(ts.subarray(k), videoPid, ENTRY_SCAN);
     const plan = planEntry(splitNals(v.es));
     if (plan.verdict === false) continue;
     const writes: [number, number][] = [];
@@ -206,7 +215,7 @@ export function prepareEntry(
 /** PID des paquets de bourrage (ISO/IEC 13818-1, §2.4.3.3) : ignorés de tous. */
 export const NULL_PID = 0x1fff;
 
-/** Fait du paquet de `ts` à `at` un paquet de bourrage. */
+/** Fait du paquet de `ts` à `at` un paquet de bourrage (réécrit en place). */
 export function nullPacket(ts: Uint8Array, at: number): void {
   ts.fill(0xff, at, at + TS_PACKET);
   ts.set([0x47, NULL_PID >> 8, NULL_PID & 0xff, 0x10], at);
@@ -217,7 +226,10 @@ export function nullPacket(ts: Uint8Array, at: number): void {
  * un PES coupé commence par la fin de la trame précédente — hls.js, qui
  * n'a pas ce début, refuse le segment et le recharge. Les octets orphelins
  * deviennent du bourrage du champ d'adaptation, dans le même paquet ; la
- * longueur du PES baisse d'autant. Rien si le paquet ne s'y prête pas.
+ * longueur du PES baisse d'autant. Rien si le paquet ne s'y prête pas
+ * (pas un début de PES audio, `stream_id` 0xC0 à 0xDF, ou aucun mot de
+ * synchronisation ADTS — ISO/IEC 13818-7 §6.2 — dans le paquet). `ts` est
+ * réécrit en place.
  */
 export function alignAdts(ts: Uint8Array, at: number): void {
   const afc = ((ts[at + 3] ?? 0) >> 4) & 3;
@@ -268,6 +280,10 @@ export function alignAdts(ts: Uint8Array, at: number): void {
  * header »). L'audio garde le début du segment : un lecteur neuf y
  * cale sa ligne de temps (le 1er échantillon reçu = début du segment) —
  * couper le segment la décalerait d'autant.
+ *
+ * @param ts - paquets de 188 octets, réécrits en place
+ * @param videoPid - le PID de la vidéo
+ * @param k - rang dans `ts` de l'image clé d'entrée ({@link prepareEntry})
  */
 export function entrySegment(
   ts: Uint8Array,

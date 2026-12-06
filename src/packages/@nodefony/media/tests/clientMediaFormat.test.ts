@@ -7,12 +7,14 @@ import {
   psiOf,
   stripM2ts,
   videoPidOf,
-  videoStream,
+  mapElementaryStream,
 } from "../src/format/mpegts";
 import {
   DESCRIBES_VIDEO,
+  countSegments,
   entryKeys,
   masterPlaylist,
+  nextSequence,
   planSegments,
   vodPlaylist,
 } from "../src/format/hls";
@@ -138,6 +140,46 @@ describe("HLS — segments et manifestes", () => {
       ].join("\n"),
     );
   });
+
+  it("manifeste principal : le rendu par défaut est AUTOSELECT=YES (RFC 8216 §4.3.4.1)", () => {
+    const m3u8 = masterPlaylist(
+      [
+        {
+          group: "aud",
+          name: "Français",
+          isDefault: true,
+          autoselect: false,
+          uri: "fra.m3u8",
+        },
+      ],
+      [],
+    );
+    expect(m3u8).toContain("DEFAULT=YES,AUTOSELECT=YES");
+  });
+
+  it("numéro du prochain segment d'un manifeste de direct (RFC 8216 §6.2.2)", () => {
+    const live = (sequence: string, n: number, eol = "\n") =>
+      [
+        "#EXTM3U",
+        "#EXT-X-VERSION:3",
+        "#EXT-X-TARGETDURATION:4",
+        ...(sequence === "" ? [] : [`#EXT-X-MEDIA-SEQUENCE:${sequence}`]),
+        ...Array.from({ length: n }, (_, i) => [
+          "#EXTINF:4.000,",
+          `seg${i}.ts`,
+        ]).flat(),
+        "",
+      ].join(eol);
+    expect(countSegments(live("7", 3))).toBe(3);
+    expect(nextSequence(live("7", 3))).toBe(10);
+    // Fins de ligne CRLF (§4.1) : même lecture.
+    expect(nextSequence(live("7", 3, "\r\n"))).toBe(10);
+    // Sans EXT-X-MEDIA-SEQUENCE, le premier segment porte le numéro 0 (§4.3.3.2).
+    expect(nextSequence(live("", 2))).toBe(2);
+    // Aucun segment : rien à continuer.
+    expect(nextSequence(live("7", 0))).toBeNull();
+    expect(nextSequence("")).toBeNull();
+  });
 });
 
 describe("MPEG-TS — paquets", () => {
@@ -177,7 +219,7 @@ describe("MPEG-TS — paquets", () => {
     const a = tsPacket(0xdc, [...pes, 0xaa]);
     const b = tsPacket(0xdc, [0xbb], false);
     const ts = concat([a, tsPacket(0xe6, [1]), b]);
-    const v = videoStream(ts, 0xdc, 1e6);
+    const v = mapElementaryStream(ts, 0xdc, 1e6);
     expect(ts[v.tsOffset(0)]).toBe(0xaa);
     const second = v.es.indexOf(0xbb);
     expect(v.tsOffset(second)).toBe(376 + 4);
