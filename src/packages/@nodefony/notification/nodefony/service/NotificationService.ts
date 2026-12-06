@@ -15,6 +15,7 @@ import {
   readStoreConnector,
   readStoreLocation,
   resolveAutoStore,
+  runIsLongLived,
   storeConnectivity,
   type IDeliveryOutbox,
   type IUnsubscribeStore,
@@ -154,7 +155,19 @@ class NotificationService extends Service implements INotificationService {
     if (merged.enabled) {
       this.kernel?.once("onBoot", () => this.#open());
       this.kernel?.once("onReady", () => {
-        void this.#notifier.recover();
+        // Reprendre les messages ABANDONNÉS (baux expirés) est l'affaire d'un
+        // run qui DURE : un serveur, ou un démon console. Une commande
+        // ponctuelle (`notification:send`, `security:user:add`…) qui les
+        // réclamerait les tiendrait quelques secondes puis les rendrait à
+        // l'arrêt — au mieux du bruit, au pire une remise coupée en route.
+        // Elle dépose et remet SES messages ; la reprise reste aux autres.
+        const kernel = this.kernel;
+        if (
+          kernel?.runProfile.servers === true ||
+          runIsLongLived(kernel?.runProfile, kernel?.command)
+        ) {
+          void this.#notifier.recover();
+        }
       });
       this.kernel?.once("onTerminate", async () => {
         await this.#notifier.stop();
