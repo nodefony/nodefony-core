@@ -4,18 +4,20 @@ title: nodefony/media/web/player — un lecteur de streaming générique, sans f
 lang: fr
 navTitle: Lecteur vidéo générique
 date: 2026-12-06
-status: proposed
+status: accepted
 deciders: [Christophe CAMENSULI]
 tags: [client, media, video, hls, paff, web-component, isomorphisme, release-10]
 ---
 
 # ADR-00XX — `nodefony/media/web/player` : un lecteur de streaming générique
 
-> **Brouillon rédigé dans l'application d'origine**, à côté du code qu'il remplacera
-> (`app/frontend/src/boxPlayer.svelte`, `RecordingPlayer.svelte`). Le jour
-> de la migration, il part dans `docs/adr/` du core sous le prochain numéro
-> libre, comme `0034-media-contrat.md`. Il prolonge la « façade de lecteur » de
-> l'ADR média (D9) et relève de l'epic **#459**.
+> **Le lecteur est développé dans l'application d'origine**, la plateforme multimédia, à
+> côté du code qu'il remplace (`app/frontend/src/boxPlayer.svelte`,
+> `RecordingPlayer.svelte`) ; suivi : epic **l'application d'origine #1**. Le jour de la
+> migration de la lib (epic **#459** du core), le code part avec elle dans
+> `nodefony/media/web/player`, et cet ADR dans `docs/adr/` du core sous le
+> prochain numéro libre, comme `0034-media-contrat.md`. Il prolonge la « façade de
+> lecteur » de l'ADR média (D9).
 >
 > Il s'appuie sur le **rapport de veille du 2026-12-06 (version 2)**, à ranger
 > à côté de lui sous `veille-lecteur-2026-12-06.md` : le détail, les mesures et
@@ -23,8 +25,8 @@ tags: [client, media, video, hls, paff, web-component, isomorphisme, release-10]
 
 ## Statut
 
-**Proposé** (2026-12-06). Rien n'est implémenté. Chaque décision porte l'une de
-ces mentions :
+**Accepté** par l'auteur le 2026-12-06, recommandations b, c et d comprises.
+Rien n'est implémenté. Chaque décision porte l'une de ces mentions :
 
 - **[décidé]** : validé par l'auteur, ou tranché par la veille et la mesure, le
   2026-12-06 ;
@@ -323,7 +325,7 @@ puis (f).
 `chrome://media-internals` (droits sur l'extrait ch5 à vérifier avant de le
 joindre publiquement).
 
-### b — Budget de poids de l'entrée [à trancher]
+### b — Budget de poids de l'entrée [décidé]
 
 Les cinq entrées existantes : 6 / 22 / 8 / 7 / 1 Ko gzip (D13 de l'ADR média).
 
@@ -334,12 +336,12 @@ Les cinq entrées existantes : 6 / 22 / 8 / 7 / 1 Ko gzip (D13 de l'ADR média).
 - Le module WebAssembly, s'il existe (f), est hors budget et jamais chargé sans
   flux PAFF à décoder.
 
-_Recommandation : moteur ≤ 10 Ko, Web Component ≤ 8 Ko_, hors hls.js et hors
+**Décidé : moteur ≤ 10 Ko, Web Component ≤ 8 Ko**, hors hls.js et hors
 `web/video`, mesurés par la même commande (`esbuild --bundle --minify`,
 gzip -9), découpés en tranches à la manière de Video.js v10. À réviser sur
 mesure, comme D13, une fois le moteur écrit.
 
-### c — La frontière lib / application [à trancher]
+### c — La frontière lib / application [décidé]
 
 Restent dans l'application : tout ce qui est propre à la box et au Pi —
 qualités `auto`/`hd`/`sd`/`ld`, variantes ré-encodées (`wireFlavour`), langues
@@ -347,12 +349,12 @@ de l'opérateur (`qaa`, `qad`), ouverture par canal SSE, guide des programmes, l
 zapping par chiffres. La lib reçoit une **source** (URL de manifeste, direct ou
 VOD, et ce que le serveur sait d'elle) et ne connaît aucun fournisseur.
 
-_Recommandation : le zapping et les chiffres restent dans l'application ; la
+**Décidé : le zapping et les chiffres restent dans l'application ; la
 navigation à la télécommande (focus, flèches, lecture, retour) va dans le Web
-Component_, parce que toute application TV en a besoin. CSS Spatial Navigation
+Component**, parce que toute application TV en a besoin. CSS Spatial Navigation
 n'est qu'un brouillon de 2019 : la navigation reste en JavaScript.
 
-### d — Ce que le serveur doit offrir, et où cela vit dans le core [à trancher]
+### d — Ce que le serveur doit offrir [décidé ; contrat à fixer]
 
 Le lecteur suppose trois services du serveur :
 
@@ -373,8 +375,8 @@ trancher dans le contrat_ ; aujourd'hui, Safari démarre sur un segment non
 réparé.
 
 Les fonctions d'octets sont déjà dans la lib ; manquent les **routes** qui les
-servent. _Recommandation : un assistant serveur dans le core_ (même famille que
-les contrôleurs HTTP de Nodefony), qui prend un fichier TS ou une source HLS et
+servent. **Décidé : un assistant serveur dans la lib** — écrit ici, il part
+dans le core avec elle (même famille que les contrôleurs HTTP de Nodefony) —, qui prend un fichier TS ou une source HLS et
 sert un manifeste et des segments prêts pour le lecteur. Le contrat entre ce
 service et le moteur (paramètres `entry`, `at`, capacité PAFF) est fixé dans
 cet ADR avant d'écrire l'un ou l'autre.
@@ -489,7 +491,8 @@ Chaque étape est livrable seule et vérifiable :
    qui est propre à la box reste autour (c). _Fini quand_ : les deux
    anciens lecteurs n'ont plus de code de lecture, et la TV, le Mac et l'iPhone
    lisent le direct et les enregistrements, ch5 compris.
-5. **L'assistant serveur du core** (d), au moment de la migration.
+5. **L'assistant serveur** (d), écrit ici dans la lib, dont le manifeste
+   réparé pour le HLS natif ; il part dans le core avec la lib.
 6. **Prototype du décodeur de secours** (f), seulement si le test WebCodecs
    échoue, et borné par ses seuils.
 
