@@ -1,0 +1,605 @@
+/**
+ * Lecture d'en-têtes H.264 (ISO/IEC 14496-10) — sans décoder une image :
+ * SPS, PPS et en-tête de tranche jusqu'au marquage des images de référence.
+ *
+ * Sert à repérer les « bons » points d'entrée d'un enregistrement de
+ * diffusion (cf {@link isCleanEntry}) et au réassemblage PAFF (`paff`).
+ *
+ * Module pur : des octets en entrée, des valeurs en sortie.
+ */
+
+/**
+ * Lecteur de bits d'un NAL : saute les octets d'émulation (`00 00 03`,
+ * §7.4.1) et lit les codes Exp-Golomb (§9.1).
+ */
+export class Bits {
+  readonly #data: Uint8Array;
+  #byte: number;
+  readonly #end: number;
+  #bit = 0;
+  #zeros = 0;
+
+  constructor(data: Uint8Array, from: number, to: number) {
+    this.#data = data;
+    this.#byte = from;
+    this.#end = to;
+  }
+
+  bit(): number {
+    if (this.#byte >= this.#end) throw new RangeError("fin du NAL");
+    const value = ((this.#data[this.#byte] ?? 0) >> (7 - this.#bit)) & 1;
+    if (++this.#bit === 8) {
+      this.#bit = 0;
+      this.#zeros = this.#data[this.#byte] === 0 ? this.#zeros + 1 : 0;
+      this.#byte++;
+      if (this.#zeros >= 2 && this.#data[this.#byte] === 3) {
+        this.#byte++;
+        this.#zeros = 0;
+      }
+    }
+    return value;
+  }
+
+  /** Position du prochain bit, en bits depuis le début du tampon. */
+  get position(): number {
+    return this.#byte * 8 + this.#bit;
+  }
+
+  bits(n: number): number {
+    let v = 0;
+    for (let i = 0; i < n; i++) v = v * 2 + this.bit();
+    return v;
+  }
+
+  /** ue(v). */
+  ue(): number {
+    let zeros = 0;
+    while (this.bit() === 0) if (++zeros > 31) throw new RangeError("ue(v)");
+    return 2 ** zeros - 1 + this.bits(zeros);
+  }
+
+  /** se(v). */
+  se(): number {
+    const k = this.ue();
+    return k % 2 === 1 ? (k + 1) / 2 : -k / 2;
+  }
+}
+
+/** Profils dont le SPS porte `chroma_format_idc` et la suite (§7.3.2.1.1). */
+export const HIGH_PROFILES = new Set([
+  100, 110, 122, 244, 44, 83, 86, 118, 128, 138, 139, 134, 135,
+]);
+
+/** Ce que l'en-tête de tranche réclame du SPS. */
+export interface ISps {
+  id: number;
+  chromaFormat: number;
+  separateColourPlane: boolean;
+  frameNumBits: number;
+  pocType: number;
+  pocBits: number;
+  deltaPocAlwaysZero: boolean;
+  /** `max_num_ref_frames`. */
+  maxRefFrames: number;
+  frameMbsOnly: boolean;
+}
+
+/** Ce que l'en-tête de tranche réclame du PPS. */
+export interface IPps {
+  id: number;
+  spsId: number;
+  bottomFieldPocPresent: boolean;
+  refIdxL0: number;
+  refIdxL1: number;
+  weightedPred: boolean;
+  weightedBipred: number;
+  redundantPicCnt: boolean;
+}
+
+/** Saute une matrice de quantification (§7.3.2.1.1.1). */
+function skipScalingList(r: Bits, size: number): void {
+  let last = 8;
+  let next = 8;
+  for (let j = 0; j < size; j++) {
+    if (next !== 0) next = (last + r.se() + 256) % 256;
+    last = next === 0 ? last : next;
+  }
+}
+
+/** Lit un SPS (le NAL complet, octet d'en-tête compris). */
+export function readSps(nal: Uint8Array): ISps {
+  const r = new Bits(nal, 1, nal.length);
+  const profile = r.bits(8);
+  r.bits(16); // contraintes, niveau
+  const id = r.ue();
+  let chromaFormat = 1;
+  let separateColourPlane = false;
+  if (HIGH_PROFILES.has(profile)) {
+    chromaFormat = r.ue();
+    if (chromaFormat === 3) separateColourPlane = r.bit() === 1;
+    r.ue(); // bit_depth_luma_minus8
+    r.ue(); // bit_depth_chroma_minus8
+    r.bit(); // qpprime_y_zero_transform_bypass_flag
+    if (r.bit() === 1) {
+      for (let i = 0; i < (chromaFormat === 3 ? 12 : 8); i++)
+        if (r.bit() === 1) skipScalingList(r, i < 6 ? 16 : 64);
+    }
+  }
+  const frameNumBits = r.ue() + 4;
+  const pocType = r.ue();
+  let pocBits = 0;
+  let deltaPocAlwaysZero = false;
+  if (pocType === 0) pocBits = r.ue() + 4;
+  else if (pocType === 1) {
+    deltaPocAlwaysZero = r.bit() === 1;
+    r.se();
+    r.se();
+    const cycle = r.ue();
+    for (let i = 0; i < cycle; i++) r.se();
+  }
+  const maxRefFrames = r.ue();
+  r.bit(); // gaps_in_frame_num_value_allowed_flag
+  r.ue(); // pic_width_in_mbs_minus1
+  r.ue(); // pic_height_in_map_units_minus1
+  const frameMbsOnly = r.bit() === 1;
+  return {
+    id,
+    maxRefFrames,
+    chromaFormat: separateColourPlane ? 0 : chromaFormat,
+    separateColourPlane,
+    frameNumBits,
+    pocType,
+    pocBits,
+    deltaPocAlwaysZero,
+    frameMbsOnly,
+  };
+}
+
+/**
+ * Lit un PPS (le NAL complet). Groupes de tranches (FMO) : refusés — aucun
+ * diffuseur ne s'en sert, et l'en-tête de tranche en dépendrait.
+ */
+export function readPps(nal: Uint8Array): IPps {
+  const r = new Bits(nal, 1, nal.length);
+  const id = r.ue();
+  const spsId = r.ue();
+  r.bit(); // entropy_coding_mode_flag
+  const bottomFieldPocPresent = r.bit() === 1;
+  if (r.ue() !== 0) throw new RangeError("FMO non pris en charge");
+  const refIdxL0 = r.ue() + 1;
+  const refIdxL1 = r.ue() + 1;
+  const weightedPred = r.bit() === 1;
+  const weightedBipred = r.bits(2);
+  r.se(); // pic_init_qp_minus26
+  r.se(); // pic_init_qs_minus26
+  r.se(); // chroma_qp_index_offset
+  r.bit(); // deblocking_filter_control_present_flag
+  r.bit(); // constrained_intra_pred_flag
+  const redundantPicCnt = r.bit() === 1;
+  return {
+    id,
+    spsId,
+    bottomFieldPocPresent,
+    refIdxL0,
+    refIdxL1,
+    weightedPred,
+    weightedBipred,
+    redundantPicCnt,
+  };
+}
+
+/** Types de tranche (§7.4.3, modulo 5). */
+const P = 0;
+const B = 1;
+const I = 2;
+const SP = 3;
+
+/** Ce qu'un en-tête de tranche dit du marquage des références. */
+export interface ISliceMarking {
+  /** Type de tranche modulo 5 : 0 P, 1 B, 2 I, 3 SP, 4 SI. */
+  sliceType: number;
+  /** `first_mb_in_slice` : 0 pour la 1re tranche d'une image. */
+  firstMb: number;
+  /** `frame_num`. */
+  frameNum: number;
+  /** Image codée en trame (`field_pic_flag`). */
+  field: boolean;
+  /** Références actives des listes 0 et 1 (`num_ref_idx_lX_active`). */
+  l0: number;
+  l1: number;
+  /**
+   * Opérations MMCO (`memory_management_control_operation`, §7.4.3.3) : vide
+   * si l'image suit la fenêtre glissante, ou n'est pas une référence.
+   */
+  mmco: IMmco[];
+}
+
+/** Une opération MMCO, et sa place dans le NAL (en bits, octet d'en-tête compris). */
+export interface IMmco {
+  op: number;
+  value: number;
+  from: number;
+  to: number;
+}
+
+/** Saute `ref_pic_list_modification` d'une liste (§7.3.3.1). */
+function skipListModification(r: Bits): void {
+  if (r.bit() === 0) return;
+  for (let op = r.ue(); op !== 3; op = r.ue()) {
+    if (op > 5) throw new RangeError("modification de liste invalide");
+    r.ue();
+  }
+}
+
+/** Saute `pred_weight_table` (§7.3.3.2). */
+function skipWeights(
+  r: Bits,
+  sps: ISps,
+  l0: number,
+  l1: number,
+  bipred: boolean,
+): void {
+  r.ue(); // luma_log2_weight_denom
+  if (sps.chromaFormat !== 0) r.ue(); // chroma_log2_weight_denom
+  const lists = bipred ? [l0, l1] : [l0];
+  for (const n of lists) {
+    for (let i = 0; i < n; i++) {
+      if (r.bit() === 1) {
+        r.se();
+        r.se();
+      }
+      if (sps.chromaFormat !== 0 && r.bit() === 1) {
+        for (let j = 0; j < 2; j++) {
+          r.se();
+          r.se();
+        }
+      }
+    }
+  }
+}
+
+/**
+ * Lit l'en-tête d'une tranche jusqu'au marquage des références (§7.3.3).
+ *
+ * @param nal - le NAL complet (type 1 ou 5)
+ * @param pps - les PPS connus, par identifiant
+ * @param sps - les SPS connus, par identifiant
+ * @returns `null` si un paramètre manque (PPS ou SPS pas encore vus)
+ */
+export function readSliceMarking(
+  nal: Uint8Array,
+  pps: ReadonlyMap<number, IPps>,
+  sps: ReadonlyMap<number, ISps>,
+): ISliceMarking | null {
+  const head = nal.at(0) ?? 0;
+  const refIdc = (head >> 5) & 3;
+  const idr = (head & 0x1f) === 5;
+  const r = new Bits(nal, 1, nal.length);
+  const firstMb = r.ue();
+  const sliceType = r.ue() % 5;
+  const p = pps.get(r.ue());
+  const s = p === undefined ? undefined : sps.get(p.spsId);
+  if (p === undefined || s === undefined) return null;
+  if (s.separateColourPlane) r.bits(2);
+  const frameNum = r.bits(s.frameNumBits);
+  let field = false;
+  if (!s.frameMbsOnly) {
+    field = r.bit() === 1;
+    if (field) r.bit(); // bottom_field_flag
+  }
+  if (idr) r.ue(); // idr_pic_id
+  if (s.pocType === 0) {
+    r.bits(s.pocBits);
+    if (p.bottomFieldPocPresent && !field) r.se();
+  } else if (s.pocType === 1 && !s.deltaPocAlwaysZero) {
+    r.se();
+    if (p.bottomFieldPocPresent && !field) r.se();
+  }
+  if (p.redundantPicCnt) r.ue();
+  if (sliceType === B) r.bit(); // direct_spatial_mv_pred_flag
+  let l0 = p.refIdxL0;
+  let l1 = p.refIdxL1;
+  if (sliceType === P || sliceType === SP || sliceType === B) {
+    if (r.bit() === 1) {
+      l0 = r.ue() + 1;
+      if (sliceType === B) l1 = r.ue() + 1;
+    }
+  }
+  if (sliceType !== I && sliceType !== 4) {
+    skipListModification(r);
+    if (sliceType === B) skipListModification(r);
+  }
+  if (
+    (p.weightedPred && (sliceType === P || sliceType === SP)) ||
+    (p.weightedBipred === 1 && sliceType === B)
+  ) {
+    skipWeights(r, s, l0, l1, sliceType === B);
+  }
+  const mmco: IMmco[] = [];
+  if (refIdc !== 0) {
+    if (idr) r.bits(2);
+    else if (r.bit() === 1) {
+      for (;;) {
+        const from = r.position;
+        const op = r.ue();
+        if (op === 0) break;
+        if (op > 6) throw new RangeError("MMCO invalide");
+        // 1, 3 : difference_of_pic_nums_minus1 ; 2 : long_term_pic_num ;
+        // 3, 6 : long_term_frame_idx ; 4 : max_long_term_frame_idx_plus1.
+        const value = op === 5 ? 0 : r.ue();
+        if (op === 3) r.ue();
+        mmco.push({ op, value, from, to: r.position });
+        if (mmco.length > 64) throw new RangeError("MMCO sans fin");
+      }
+    }
+  }
+  return { sliceType, firstMb, frameNum, field, l0, l1, mmco };
+}
+
+/** Une unité NAL trouvée dans un flux Annex B. */
+export interface INal {
+  type: number;
+  data: Uint8Array;
+}
+
+/** Découpe un flux Annex B (`00 00 01`) en NAL, octet d'en-tête compris. */
+export function splitNals(stream: Uint8Array): INal[] {
+  const starts: number[] = [];
+  for (let i = 0; i + 2 < stream.length; i++) {
+    if (stream[i] === 0 && stream[i + 1] === 0 && stream[i + 2] === 1) {
+      starts.push(i + 3);
+      i += 2;
+    }
+  }
+  return starts.map((from, k) => {
+    let to = starts[k + 1] ?? stream.length + 3;
+    to -= 3;
+    // Le zéro de tête d'un code de début sur 4 octets n'appartient pas au NAL.
+    while (to > from && stream[to - 1] === 0) to--;
+    const data = stream.subarray(from, to);
+    return { type: (data.at(0) ?? 0) & 0x1f, data };
+  });
+}
+
+/** Bits à réécrire dans un NAL : `[from, from + bits.length)`, en bits. */
+export interface IBitPatch {
+  nal: Uint8Array;
+  from: number;
+  bits: number[];
+}
+
+/** Verdict sur un point d'entrée, et les réécritures qui le rendent lisible. */
+export interface IEntryPlan {
+  /** `true` : lisible (après réécriture) ; `false` : non ; `null` : groupe incomplet. */
+  verdict: boolean | null;
+  patches: IBitPatch[];
+}
+
+/** Le code ue(v) de `v`, bit à bit. */
+export function ueBits(v: number): number[] {
+  const x = v + 1;
+  const n = Math.floor(Math.log2(x));
+  const out: number[] = Array.from({ length: n }, () => 0);
+  for (let i = n; i >= 0; i--) out.push(Math.floor(x / 2 ** i) % 2);
+  return out;
+}
+
+/** MMCO 4 (`max_long_term_frame_idx_plus1`). */
+const MMCO_LONG_TERM_MAX = 4;
+
+/**
+ * Des MMCO 4 qui tiennent `size` bits exactement : sans image à long terme,
+ * elles ne changent rien à la mémoire du décodeur. Toute MMCO 1 tient en un
+ * nombre pair de bits (ue + ue), une MMCO 4 aussi (6 à 14 bits, sa valeur
+ * restant sous 16, plafond de ffmpeg) : la place libérée se comble toujours,
+ * dès 6 bits.
+ */
+function neutralMmco(size: number): number[] | null {
+  const out: number[] = [];
+  let rest = size;
+  while (rest > 0) {
+    if (rest < 6 || rest % 2 === 1) return null;
+    const take = rest <= 14 ? rest : Math.min(14, rest - 6);
+    // ue(4) : 5 bits ; reste un ue(w) de longueur impaire `take − 5`.
+    out.push(
+      ...ueBits(MMCO_LONG_TERM_MAX),
+      ...ueBits(2 ** ((take - 6) / 2) - 1),
+    );
+    rest -= take;
+  }
+  return out;
+}
+
+/**
+ * Les MMCO d'une image, réécrites sans celles de `drop` : les autres à
+ * l'identique, puis une MMCO 4 qui reprend la place — même longueur en bits.
+ * `null` si l'image porte des opérations à long terme (2, 3, 4, 6).
+ */
+function rewriteMmco(
+  mmco: readonly IMmco[],
+  drop: ReadonlySet<number>,
+): number[] | null {
+  if (mmco.some((o) => o.op !== 1 && o.op !== 5)) return null;
+  const kept: number[] = [];
+  for (const [i, o] of mmco.entries()) {
+    if (drop.has(i)) continue;
+    kept.push(...ueBits(o.op));
+    if (o.op !== 5) kept.push(...ueBits(o.value));
+  }
+  const size = (mmco.at(-1)?.to ?? 0) - (mmco.at(0)?.from ?? 0);
+  const filler = neutralMmco(size - kept.length);
+  return filler === null ? null : [...kept, ...filler];
+}
+
+/** Même suite d'opérations (deux tranches d'une même image). */
+const sameMmco = (a: readonly IMmco[], b: readonly IMmco[]) =>
+  a.length === b.length &&
+  a.every((o, i) => o.op === b.at(i)?.op && o.value === b.at(i)?.value);
+
+/**
+ * Le flux vidéo qui suit une image clé peut-il être décodé à partir d'elle ?
+ *
+ * Des encodeurs de diffusion font suivre certaines images I (non IDR) d'images de
+ * référence qui RETIRENT des références antérieures à l'image I (MMCO 1) :
+ * en lecture continue, elles existent ; après un déplacement, non — ffmpeg
+ * s'en accommode (« mmco: unref short failure »), le décodeur de Chrome
+ * refuse tout le flux (`PIPELINE_ERROR_DECODE`). Constaté sur une chaîne HD.
+ *
+ * On rejoue ce que fait le décodeur (ffmpeg, donc Chrome) à l'entrée : son
+ * `prev_frame_num` vaut −1 après une remise à zéro, il comble le « trou »
+ * jusqu'à l'image I par des images de remplacement (`frame_num` 0 à I−1),
+ * dont la fenêtre glissante ne garde que les `max_num_ref_frames − 1`
+ * dernières. Puis on suit les références jusqu'à l'image clé suivante :
+ * chaque MMCO doit viser une image présente. Vérifié sur un
+ * enregistrement HD réel (194 points d'entrée) : le verdict de ffmpeg, et celui de Chrome sur 7.
+ *
+ * @param nals - les NAL à partir de l'image clé (SPS et PPS compris)
+ * @returns `true` si toutes les MMCO du groupe visent des images présentes ;
+ *   `false` sinon ; `null` si les NAL s'arrêtent avant l'image clé suivante
+ */
+export function isCleanEntry(nals: readonly INal[]): boolean | null {
+  return playEntry(nals, false).verdict;
+}
+
+/**
+ * Comme {@link isCleanEntry}, mais les MMCO 1 qui visent des images absentes
+ * n'arrêtent pas : elles sortent de la liste, dans chaque tranche de l'image,
+ * et une MMCO 4 reprend leur place, à longueur égale (cf `rewriteMmco`).
+ * Retirer une image qui n'existe pas ne change rien : le décodeur se retrouve
+ * dans l'état où l'aurait mis ffmpeg, qui ignore l'ordre — et Chrome, qui le
+ * refuse, décode.
+ *
+ * ⚠ Pour une ENTRÉE seulement : en lecture continue, l'image visée existe et
+ * doit sortir.
+ */
+export function planEntry(nals: readonly INal[]): IEntryPlan {
+  return playEntry(nals, true);
+}
+
+function playEntry(nals: readonly INal[], patch: boolean): IEntryPlan {
+  const sps = new Map<number, ISps>();
+  const pps = new Map<number, IPps>();
+  const patches: IBitPatch[] = [];
+  const no = (): IEntryPlan => ({ verdict: false, patches: [] });
+  /** `frame_num` des images de référence à court terme, de la plus ancienne à la plus récente. */
+  let refs: number[] = [];
+  let entered = false;
+  /** Image en cours : ses MMCO et leur réécriture, à reporter dans ses autres tranches. */
+  let fix: { mmco: IMmco[]; bits: number[] } | null = null;
+  for (const n of nals) {
+    try {
+      if (n.type === 7) {
+        const s = readSps(n.data);
+        sps.set(s.id, s);
+        continue;
+      }
+      if (n.type === 8) {
+        const p = readPps(n.data);
+        pps.set(p.id, p);
+        continue;
+      }
+      if (n.type !== 1 && n.type !== 5) continue;
+      const m = readSliceMarking(n.data, pps, sps);
+      if (m === null) continue;
+      if (m.firstMb !== 0) {
+        // Autre tranche de la même image : même marquage, même réécriture.
+        if (fix === null) continue;
+        const from = m.mmco.at(0)?.from ?? 0;
+        if (!sameMmco(m.mmco, fix.mmco)) return no();
+        if ((m.mmco.at(-1)?.to ?? 0) - from !== fix.bits.length) return no();
+        patches.push({ nal: n.data, from, bits: fix.bits });
+        continue;
+      }
+      fix = null;
+      const s = sps.get(pps.get(readPpsId(n.data))?.spsId ?? -1);
+      if (s === undefined) continue;
+      const refWindow = Math.max(1, s.maxRefFrames);
+      if (!entered) {
+        // Avant l'entrée, on attend l'image I.
+        if (m.sliceType !== I) continue;
+        entered = true;
+        const from = Math.max(0, m.frameNum - (refWindow - 1));
+        for (let f = from; f < m.frameNum; f++) refs.push(f);
+      } else if (m.sliceType === I) {
+        return { verdict: true, patches }; // image clé suivante : tout le groupe est lisible
+      }
+      // Listes de références plus longues que les images présentes : ffmpeg
+      // complète (« Missing reference picture »), Chrome refuse.
+      if (m.sliceType !== I && m.sliceType !== 4) {
+        if (m.l0 > refs.length) return no();
+        if (m.sliceType === B && m.l1 > refs.length) return no();
+      }
+      const max = 2 ** s.frameNumBits;
+      const wrap = (f: number) => (f > m.frameNum ? f - max : f);
+      const curr = m.field ? 2 * m.frameNum + 1 : m.frameNum;
+      const missing = new Set<number>();
+      for (const [index, op] of m.mmco.entries()) {
+        if (op.op === 5) refs = [];
+        if (op.op !== 1 && op.op !== 3) continue;
+        const target = curr - (op.value + 1);
+        const frame = m.field ? Math.floor(target / 2) : target;
+        const hit = refs.find((f) => wrap(f) === frame);
+        if (hit === undefined) missing.add(index);
+        else refs = refs.filter((f) => f !== hit);
+      }
+      if (missing.size > 0) {
+        // Images absentes : on les retire de la liste des MMCO (cf `rewriteMmco`).
+        const bits = patch ? rewriteMmco(m.mmco, missing) : null;
+        if (bits === null) return no();
+        fix = { mmco: m.mmco, bits };
+        patches.push({ nal: n.data, from: m.mmco.at(0)?.from ?? 0, bits });
+      }
+      if (((n.data.at(0) ?? 0) & 0x60) === 0 || refs.at(-1) === m.frameNum)
+        continue; // pas une référence, ou 2e trame d'une même image
+      // Fenêtre glissante (sans MMCO) : la plus ancienne sort.
+      if (m.mmco.length === 0 && refs.length >= refWindow) refs.shift();
+      refs.push(m.frameNum);
+      if (refs.length > refWindow) return no(); // mémoire du décodeur débordée
+    } catch {
+      return no();
+    }
+  }
+  return { verdict: null, patches };
+}
+
+/**
+ * Les octets d'un NAL que change une réécriture de bits, ou `null` si elle
+ * toucherait un octet d'échappement (`00 00 03`) ou en ferait naître un
+ * besoin : les positions en bits ne vaudraient plus.
+ *
+ * @returns `[rang dans le NAL, nouvel octet][]`
+ */
+export function patchedBytes(p: IBitPatch): [number, number][] | null {
+  const first = p.from >> 3;
+  const last = (p.from + p.bits.length - 1) >> 3;
+  const lo = Math.max(0, first - 2);
+  const hi = Math.min(p.nal.length - 1, last + 2);
+  const copy = Array.from(p.nal.subarray(lo, hi + 1));
+  for (let i = first; i <= last; i++) {
+    if (p.nal[i] === 3 && p.nal[i - 1] === 0 && p.nal[i - 2] === 0) return null;
+  }
+  p.bits.forEach((bit, k) => {
+    const at = p.from + k;
+    const i = (at >> 3) - lo;
+    const mask = 0x80 >> (at & 7);
+    copy[i] = bit === 1 ? (copy[i] ?? 0) | mask : (copy[i] ?? 0) & ~mask;
+  });
+  for (let i = 0; i + 2 < copy.length; i++) {
+    if (copy[i] === 0 && copy[i + 1] === 0 && (copy[i + 2] ?? 0) <= 3)
+      return null;
+  }
+  const out: [number, number][] = [];
+  for (let i = first; i <= last; i++) {
+    const v = copy[i - lo] ?? 0;
+    if (v !== p.nal[i]) out.push([i, v]);
+  }
+  return out;
+}
+
+/** `pic_parameter_set_id` d'une tranche (3e champ de l'en-tête). */
+function readPpsId(nal: Uint8Array): number {
+  const r = new Bits(nal, 1, nal.length);
+  r.ue();
+  r.ue();
+  return r.ue();
+}
