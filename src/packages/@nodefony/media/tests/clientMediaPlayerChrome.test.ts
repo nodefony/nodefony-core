@@ -586,6 +586,12 @@ function chunksOf(
 const lookup = findChrome();
 const ffmpegHere = hasFfmpeg();
 const paffSource = process.env[PAFF_SAMPLE_ENV] ?? null;
+// Un chemin donné mais introuvable est une erreur de saisie : la dire en clair,
+// plutôt que de laisser ffmpeg échouer au milieu de la génération.
+if (paffSource !== null && !existsSync(paffSource))
+  throw new Error(
+    `${PAFF_SAMPLE_ENV}=${paffSource} : fichier introuvable — donner le chemin d'un extrait réel en trames séparées (TS ou tout ce que ffmpeg lit).`,
+  );
 const runnable = lookup.path !== null && ffmpegHere;
 const why = lookup.path === null ? lookup.reason : "ffmpeg introuvable";
 
