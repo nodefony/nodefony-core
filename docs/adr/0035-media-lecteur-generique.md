@@ -1,0 +1,521 @@
+---
+adr: TBD
+title: nodefony/media/web/player — un lecteur de streaming générique, sans framework, et son Web Component
+lang: fr
+navTitle: Lecteur vidéo générique
+date: 2026-12-06
+status: proposed
+deciders: [Christophe CAMENSULI]
+tags: [client, media, video, hls, paff, web-component, isomorphisme, release-10]
+---
+
+# ADR-00XX — `nodefony/media/web/player` : un lecteur de streaming générique
+
+> **Brouillon rédigé dans l'application d'origine**, à côté du code qu'il remplacera
+> (`app/frontend/src/boxPlayer.svelte`, `RecordingPlayer.svelte`). Le jour
+> de la migration, il part dans `docs/adr/` du core sous le prochain numéro
+> libre, comme `0034-media-contrat.md`. Il prolonge la « façade de lecteur » de
+> l'ADR média (D9) et relève de l'epic **#459**.
+>
+> Il s'appuie sur le **rapport de veille du 2026-12-06 (version 2)**, à ranger
+> à côté de lui sous `veille-lecteur-2026-12-06.md` : le détail, les mesures et
+> toutes les sources y sont. Cet ADR n'en garde que les conclusions.
+
+## Statut
+
+**Proposé** (2026-12-06). Rien n'est implémenté. Chaque décision porte l'une de
+ces mentions :
+
+- **[décidé]** : validé par l'auteur, ou tranché par la veille et la mesure, le
+  2026-12-06 ;
+- **[à mesurer]** : la direction est décidée, une mesure doit confirmer avant
+  d'écrire le code ;
+- **[à trancher]** : une recommandation est donnée, la décision reste à prendre.
+
+## Contexte
+
+### Deux lecteurs qui ont divergé
+
+L'application d'origine a **deux lecteurs vidéo**, écrits l'un après l'autre,
+dans le framework de l'application (Svelte) :
+
+| Capacité                                                | `boxPlayer.svelte` (direct, 1669 lignes)                                                                      | `RecordingPlayer.svelte` (enregistrements, 291 lignes)                      |
+| ------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
+| Moteur                                                  | hls.js, ou HLS natif d'Apple                                                                                      | hls.js, ou HLS natif d'Apple                                                |
+| Vidéo codée en trames séparées (PAFF)                   | **oui** : variante ré-encodée par le Pi pour Chrome (`wireFlavour`), copie réassemblée (`mergePaffSegment`) sinon | **non** : jamais lue                                                        |
+| Désentrelacement WebGL (`deinterlace`)                  | oui, ordre des trames réglable et mémorisé, repli si le GPU échoue                                                | oui, ordre `tff` fixe ; coupé en kiosque                                    |
+| Pistes son et langues                                   | oui, mémorisées ; relance du lecteur pour changer de piste (bascule à chaud non fiable, D9 de l'ADR média)        | non                                                                         |
+| Console son (`PlayerAudio`, `createPlayerAudio`)        | oui                                                                                                               | non                                                                         |
+| Se déplacer                                             | retour au direct (`liveSyncPosition`)                                                                             | oui : segment d'arrivée réparé par le serveur (`entry=1&at=`), lecteur neuf |
+| Reprises                                                | réessais bornés, `recoverMediaError`, bascule de qualité après deux erreurs de décodage, minuteur de calage       | relances bornées (4), puis segment suivant                                  |
+| Plein écran, image dans l'image                         | oui (`requestFullscreen`, `webkitEnterFullscreen`, PiP)                                                           | plein écran                                                                 |
+| Télécommande, chiffres, balayage tactile, Media Session | oui                                                                                                               | non                                                                         |
+| Ouverture du flux                                       | canal SSE (`NodefonySse`) et étapes affichées                                                                     | manifeste VOD direct                                                        |
+
+La détection du HLS natif, le démarrage de hls.js, le branchement du
+désentrelaceur et la reprise sur erreur sont **écrits deux fois**, différemment.
+
+### La preuve de la divergence : ch5
+
+Le 2026-12-06, un enregistrement de ch5 HD reste sur un écran noir. Constaté :
+
+- la chaîne est codée en **trames séparées** : `field_pic_flag = 1` sur toutes
+  les tranches, `frame_mbs_only_flag = 0` (même cas que ch4 SD) ;
+- hls.js découpe une trame par échantillon (20 ms) ; Chrome refuse :
+  `PIPELINE_ERROR_DECODE: Failed to send video packet for decoding: {duration=20000 …}`,
+  puis `mediaSourceRequiresReset` ;
+- le Pi sert pourtant des segments justes : ffmpeg décode le premier, image clé
+  en tête ;
+- **Safari** (HLS natif, flux TS copié) le lit, mais **le démarrage hésite**,
+  alors que le Pi sert la liste en 0,02 s et chaque segment de 6,4 s en 0,35 à
+  0,5 s **[mesuré]**. Deux causes possibles, à établir : des segments longs
+  (le HLS natif en met plusieurs en réserve avant la première image), et une
+  arrivée **jamais réparée** — le lecteur natif charge lui-même les segments,
+  le paramètre `entry=1` n'est donc jamais transmis (voir d).
+
+Le lecteur du direct contourne ce cas depuis le 2026-11-24 (variante
+ré-encodée `hdp`) ; celui des enregistrements n'en a jamais rien su. Ce n'est pas une régression : c'est un
+savoir resté dans un seul des deux lecteurs.
+
+### Ce que demande l'auteur
+
+Un lecteur **parfait**, **un seul**, utilisable par toute application Nodefony,
+**quel que soit son framework** (React, Vue, Angular, Svelte, HTML sans
+framework). Et d'abord : « […] ».
+
+## État de l'art (veille du 2026-12-06)
+
+Détail, mesures et sources : rapport de veille, version 2 (voir l'encadré en
+tête). Conventions reprises : **[mesuré]** sur le segment ch5, **[code lu]**
+dans les sources des projets, **[non vérifié]** à prouver avant de s'y appuyer.
+
+### Synthèse
+
+1. **Le paysage a basculé en 2026.** Video.js v10 (disponible le 1er octobre 2026) réécrit et fusionne Video.js, Plyr, Vidstack, Media Chrome et Mux
+   Player. Vidstack passe en maintenance « sécurité seule » jusqu'en janvier
+   2028 ; Media Chrome « will eventually sunset »
+   ([Mux](https://www.mux.com/blog/from-media-chrome-to-video-js-v10-the-evolution-of-html-first-video-players),
+   [Video.js](https://videojs.org/blog/videojs-v10-beta-hello-world-again)).
+2. **Le socle de streaming reste hls.js 1.7.x** : HLS en direct et LL-HLS,
+   transmux TS en worker, Managed Media Source sur iPhone, Apache-2.0, déjà en
+   production chez nous. Shaka (5.3) est le second moteur possible, pas le
+   socle. Le moteur SPF de Video.js v10 est limité (« CMAF-only, no live ») et
+   ne vise pas à remplacer hls.js.
+3. **Personne ne traite le PAFF.** Ni hls.js, ni Shaka, ni mux.js ne lisent
+   `field_pic_flag` **[code lu]**. Chrome refuse le PAFF en MSE **même avec les
+   deux trames fusionnées en un échantillon de 40 ms**, avec ou sans réparation
+   des MMCO, décodeur logiciel forcé ou non **[mesuré, Chrome de bureau
+   sur macOS ; le kiosque Chromium reçoit déjà la variante ré-encodée pour
+   cette raison]**. Son analyseur H.264
+   renvoie « Interlaced streams not supported » sur `field_pic_flag = 1`, et ses
+   décodeurs matériels refusent tout l'entrelacé
+   ([`h264_parser.cc`](https://github.com/chromium/chromium/blob/main/media/parsers/h264_parser.cc),
+   [`h264_decoder.cc`](https://github.com/chromium/chromium/blob/main/media/gpu/h264_decoder.cc)).
+   Aucun ticket Chromium trouvé sous ce nom ; hls.js a classé un cas voisin en
+   « bug in Chrome »
+   ([hls.js #7706](https://github.com/video-dev/hls.js/issues/7706)).
+4. **WebCodecs** passe très probablement par le même décodeur que MSE dans
+   Chrome : à tester (vingt lignes), sans y parier **[non vérifié]**.
+5. **Aucun décodeur WebAssembly prêt à l'emploi ne lit le PAFF** : Broadway et
+   tinyh264 sont limités au profil Baseline, OpenH264 refuse l'entrelacé,
+   ffmpeg.wasm est GPL. La seule voie est de compiler nous-mêmes le décodeur
+   `h264` de ffmpeg (LGPL) — celui qui lit déjà le segment ch5. Sur Pi 3, ce
+   décodage en 1080i n'est pas crédible ; sur poste de bureau, il est
+   plausible, à mesurer.
+6. **Les Web Components sont acquis partout** : React 19, Vue, Angular, Svelte
+   passent 16/16 des tests de
+   [Custom Elements Everywhere](https://custom-elements-everywhere.com/). Leçon
+   de Media Chrome : « we'd use less Shadow DOM ». Le **contrat « élément
+   média »** (tout élément exposant l'API de `<video>` s'habille par n'importe
+   quelle interface) est l'idée commune de Media Chrome et de Video.js v10
+   ([media-chrome.org](https://www.media-chrome.org/docs/en/media-element)).
+
+### Le meilleur de chacun
+
+| Lecteur libre                     | Ce qu'il fait mieux que les autres                                                  | Ce qu'on en prend                                                                         |
+| --------------------------------- | ----------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| **hls.js**                        | Robustesse HLS en direct, LL-HLS, reprise d'erreur, MMS iPhone, transmux TS         | **la bibliothèque**, optionnelle, chargée à la demande (D1, b)                            |
+| **Shaka Player**                  | Largeur (DASH, hors ligne, TV) ; transmuxeur enregistrable (`registerTransmuxer`)   | **l'idée** d'étages enfichables ; second moteur plus tard derrière `IStreamEngine`        |
+| **Video.js v10**                  | État / interface / média séparés par contrats, fonctions en tranches, accessibilité | **l'idée** (contrat, tranches pour tenir les budgets) ; réévaluer comme interface en 2027 |
+| **Media Chrome**                  | Le contrat « tout élément compatible `<video>` »                                    | **l'idée** (D2) ; pas de dépendance, fin de vie annoncée                                  |
+| **libav.js** + polyfill WebCodecs | ffmpeg modulaire en WebAssembly derrière l'API `VideoDecoder`                       | **l'idée**, peut-être la chaîne de compilation, pour le décodeur de secours (f)           |
+| **hevc.js**                       | Un décodeur WebAssembly branché en greffon dans hls.js / Shaka / dash.js            | **le schéma** du moteur de secours                                                        |
+| dash.js, Vidstack, Plyr           | ABR de recherche ; ergonomie par framework ; petite taille                          | rien : pas de DASH chez nous, maintenance minimale, pas de moteur                         |
+
+### Là où on fait mieux qu'eux tous
+
+| Terrain                                   | Chez les autres                     | Chez nous                                                                                                                                     |
+| ----------------------------------------- | ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| Vidéo en trames séparées (PAFF)           | non traitée ; refusée par Chrome    | détectée, contournée par le serveur (ré-encodage, réassemblage pour Safari) — **diagnostiquer et contourner, pas encore décoder** côté client |
+| Désentrelacement                          | aucun lecteur étudié n'en propose   | bwdif en WebGL, 50 i/s, testé à l'octet près contre l'étalon                                                                                  |
+| Console son                               | volume et muet                      | Web Audio multipiste, vumètres, intensité BS.1770 isomorphe                                                                                   |
+| Flux diffusés « sales » (pas d'IDR, MMCO) | « stream issue »                    | segment d'arrivée réparé par le serveur, erreurs codées                                                                                       |
+| Kiosque à GPU faible                      | Tizen, webOS ; personne sur un Pi 3 | mesures en temps réel et budgets dans l'ADR (`0036-media-console-performance-pi.md`)                                                                     |
+| Intégration serveur                       | lecteurs purement clients           | même modèle Node / navigateur, service Nodefony : rend possible la négociation de capacité (a)                                                |
+
+Pour l'interface, la référence 2026 est Video.js v10 : inutile de la
+concurrencer. **Aucun lecteur libre n'est une référence pour la télévision
+diffusée dans le navigateur** : c'est la spécialité à revendiquer (D0), en étant
+honnête sur le PAFF.
+
+## Décisions
+
+Elles sont rangées dans l'ordre du principe n° 1 : la lecture du flux
+d'abord (D0, D1), l'interface ensuite (D2, D3).
+
+### D0 — Principe n° 1 : le streaming est sa spécialité [décidé]
+
+Le lecteur générique est d'abord un **lecteur de streaming** ; l'interface
+vient après. Ce qu'il doit savoir lire, et bien :
+
+- **HLS en direct et en VOD**, avec le HLS natif d'Apple comme avec hls.js ;
+- **le flux TV diffusé tel qu'il arrive** : MPEG-TS, vidéo entrelacée, vidéo
+  codée en trames séparées (PAFF), images clés suivies de MMCO qui gênent les
+  déplacements ;
+- **plusieurs langues** : pistes son et audiodescription, choix mémorisé,
+  changement de piste fiable (relance plutôt que bascule à chaud, D9 de l'ADR
+  média) ;
+- **la reprise sur coupure** : réseau, décodeur, flux qui se fige — bornée,
+  avec des codes d'erreur, et sans action de l'utilisateur quand c'est
+  possible ;
+- **le démarrage rapide** : première image au plus vite, au démarrage, après
+  un zap et après un déplacement.
+
+**Pourquoi** : c'est ce qui manque aux lecteurs généralistes et ce que le
+terrain a appris à la dure (ch5, les MMCO de l'encodeur de l'opérateur, les pistes
+qui ne basculent pas à chaud). Une belle interface sur une lecture fragile ne
+vaut rien ; une lecture solide se pare d'une interface en quelques jours.
+
+**Conséquences sur le rangement** : chaque capacité de streaming a son critère
+chiffré et son test au banc Chrome (temps jusqu'à la première image, taux de
+déplacements réussis, reprise après coupure provoquée), avant toute étape
+d'interface (Plan, étapes 2 et 3).
+
+### D1 — Un moteur sans framework, hls.js derrière `IStreamEngine` [décidé]
+
+Une entrée de la lib, en TypeScript, sur les seules API standard du
+navigateur :
+
+```ts
+const player = createPlayer(video, { source }); // source : direct ou VOD
+player.play();
+player.seek(120);
+player.setAudioTrack("fr");
+const off = player.subscribe((state) => render(state)); // état observable
+player.on("error", (e) => …); // codes typés, comme MediaRouteError (D11 de l'ADR média)
+player.destroy();
+```
+
+Le moteur est la mise en œuvre de D0 ; il porte **toute** l'intelligence :
+choix du moteur de lecture, capacité PAFF et variante demandée (a),
+désentrelacement (`deinterlace`, déjà dans `nodefony/media/web/video`),
+déplacements avec arrivée sur un segment réparé, reprises bornées et chien de
+garde (D4), pistes son et langues, branchement de `createPlayerAudio` (D9 de
+l'ADR média).
+
+**La lecture du flux passe par une interface à nous, `IStreamEngine`** (charger,
+pistes, niveaux, latence, erreurs codées), avec deux adaptateurs livrés :
+
+- **`hlsjs`** — hls.js 1.7.x, le socle, pour tout navigateur à MSE ;
+- **`native`** — le HLS natif de Safari et de l'iPhone.
+
+Restent possibles, sans changer l'API : **Shaka** (DASH, hors ligne) et un
+moteur **« décodage logiciel »** pour le PAFF (f).
+
+**Pourquoi hls.js** : nos flux sont du HLS-TS en direct, son cœur de métier ;
+le terrain est déjà payé dans `boxPlayer.svelte` ; Apache-2.0 ; activité
+maximale. **Pourquoi une interface** : hls.js n'offre aucun point d'extension
+public pour le transmux (`BUFFER_APPENDING` n'est pas un crochet d'édition) ;
+l'interface est ce qui nous laisse changer de moteur, ou en ajouter, sans
+toucher aux applications. **Écarté** : écrire notre propre moteur HLS.
+
+**Pourquoi un moteur sans framework** : une correction faite une fois vaut pour
+tous les fronts. Un lecteur dans un framework enferme son savoir dans ce
+framework — c'est exactement ce qui est arrivé à ch5.
+
+### D2 — Un Web Component `<nodefony-player>`, au contrat `HTMLVideoElement` [décidé]
+
+Un élément personnalisé qui **présente** le moteur : commandes, barre de
+temps, plein écran, image dans l'image, navigation à la télécommande (focus,
+touches), états d'attente et d'erreur.
+
+Son contrat (idée commune de Media Chrome et de Video.js v10) :
+
+- **il expose l'API de `HTMLVideoElement`** (`play()`, `currentTime`,
+  `paused`, `audioTracks`…, et ses événements) : toute interface tierce
+  compatible « élément média » se pose dessus, et une application peut le
+  traiter comme une `<video>` ;
+- **Shadow DOM minimal** : la `<video>` et le canvas du désentrelaceur dedans ;
+  les commandes en light DOM, ou exposées par `part` et slots, pour que
+  l'application les habille ;
+- **événements en minuscules** (seule forme déclarative partout, Vue compris),
+  `bubbles: true, composed: true` pour sortir du Shadow DOM ;
+- données riches en propriétés, scalaires reflétés en attributs ;
+- enregistrement idempotent, aucun effet à l'import du moteur ;
+- publication de `custom-elements.json`, de `HTMLElementTagNameMap` et d'une
+  carte d'événements typés.
+
+**Pourquoi un Web Component** : c'est un standard du navigateur ; React 19,
+Vue, Angular, Svelte et le HTML pur l'emploient **tel quel**, sans adaptateur.
+
+**L'interface est à nous, minimale ; la compatibilité passe par le contrat,
+sans dépendance.** Media Chrome est en fin de vie annoncée, Vidstack en
+maintenance de sécurité, Video.js v10 trop jeune (« API changes are still
+possible »). **À réévaluer mi-2027** : Video.js v10 comme interface au-dessus
+de notre moteur, si le branchement d'un moteur personnalisé y est documenté.
+
+**Option écartée — un composant par framework** : N lecteurs à maintenir, et
+chaque nouveau framework en ajoute un. La divergence actuelle, entre deux
+lecteurs dans le même framework, montre ce que cela donnerait.
+
+### D3 — Des adaptateurs minces, seulement à la demande [décidé]
+
+Un hook React (`useNodefonyPlayer`) ou un composable Vue, d'une vingtaine de
+lignes chacun, qui relaient `subscribe` dans l'état du framework. **Pas avant
+qu'une application le demande** ; ils n'ajoutent aucune logique.
+
+### D4 — Un chien de garde « tampon qui n'avance pas » [décidé]
+
+L'événement d'erreur ne suffit pas : Chrome peut rester **muet** sur un flux
+qu'il ne décode pas (attente infinie rapportée dans hls.js #7706). Le moteur
+surveille la progression réelle (temps courant, images décodées —
+`getVideoPlaybackQuality`, `requestVideoFrameCallback`) et lève une erreur codée
+quand le tampon ou l'image n'avancent plus alors que la lecture est demandée.
+Il nourrit les statistiques de qualité de service minimales (D0).
+
+_À trancher à l'écriture_ : le seuil (le direct actuel arme un minuteur de
+calage de 15 s) et la réaction (relance, autre variante, abandon codé).
+
+## Questions instruites (a à f)
+
+Chacune porte son statut : certaines sont tranchées par la mesure, d'autres
+attendent une décision ou un essai.
+
+### a — Vidéo en trames séparées (PAFF) : le client déclare, le serveur choisit [décidé ; Firefox et Safari à mesurer]
+
+La mesure tranche la question « serveur ou client » : **dans Chrome, le
+réassemblage ne suffit pas** — fusionné ou non, le PAFF est refusé.
+
+- **Chrome, Edge, Chromium du kiosque : ré-encodage par le serveur.** C'est la
+  seule voie qui marche aujourd'hui **[mesuré]** ; c'est la valeur par défaut.
+- **Safari, iPhone : copie.** Le HLS natif lit le PAFF en TS **[constaté sur
+  Mac le 2026-12-06 ; démarrage hésitant, voir le Contexte]**. Le réassemblage
+  (`mergePaffSegment`) ne sert que si Safari reçoit du fMP4 (MSE ou MMS) : le
+  symptôme sans réassemblage y est documenté (image tissée,
+  [tomotv #101](https://github.com/keiver/tomotv/issues/101)), son bénéfice
+  reste **[à mesurer]** sur nos flux.
+- **Firefox : à mesurer** — copie seule, puis copie réassemblée — avant de
+  choisir.
+- **La négociation** : le lecteur déclare une **capacité PAFF**
+  (`"native" | "merged" | "software" | "none"`) **fondée sur un essai réel**
+  (une courte séquence PAFF décodée ou non), jamais sur le nom du navigateur ;
+  le serveur sert la copie, la copie réassemblée ou le ré-encodage. Le jour où
+  Chrome corrige, ou où le décodeur de secours (f) est prêt, un navigateur
+  bascule vers la copie **sans toucher au serveur**.
+
+**Coût accepté** : sur le Pi 3, le ré-encodage tourne à 1,07 fois le temps réel
+sur 2,2 à 2,4 cœurs **[mesuré]** — aucune marge, un seul flux PAFF ré-encodé à
+la fois. Et il coûte en qualité : une trame sur deux (`field=top`), réduite à
+1024×576 — la HD de ch5 est vue en SD. C'est le prix à faire baisser par (e)
+puis (f).
+
+**Action** : ouvrir un ticket Chromium avec un extrait PAFF et le journal
+`chrome://media-internals` (droits sur l'extrait ch5 à vérifier avant de le
+joindre publiquement).
+
+### b — Budget de poids de l'entrée [à trancher]
+
+Les cinq entrées existantes : 6 / 22 / 8 / 7 / 1 Ko gzip (D13 de l'ADR média).
+
+- **hls.js est hors budget**, chargé à la demande (import dynamique, seulement
+  si le navigateur ne lit pas le HLS nativement) : 189,5 Ko gzip mesuré pour la
+  1.7.4 complète. Sa variante `light` retire l'audio alterné et les
+  sous-titres : inutilisable pour le multi-langues.
+- Le module WebAssembly, s'il existe (f), est hors budget et jamais chargé sans
+  flux PAFF à décoder.
+
+_Recommandation : moteur ≤ 10 Ko, Web Component ≤ 8 Ko_, hors hls.js et hors
+`web/video`, mesurés par la même commande (`esbuild --bundle --minify`,
+gzip -9), découpés en tranches à la manière de Video.js v10. À réviser sur
+mesure, comme D13, une fois le moteur écrit.
+
+### c — La frontière lib / application [à trancher]
+
+Restent dans l'application : tout ce qui est propre à la box et au Pi —
+qualités `auto`/`hd`/`sd`/`ld`, variantes ré-encodées (`wireFlavour`), langues
+de l'opérateur (`qaa`, `qad`), ouverture par canal SSE, guide des programmes, logos,
+zapping par chiffres. La lib reçoit une **source** (URL de manifeste, direct ou
+VOD, et ce que le serveur sait d'elle) et ne connaît aucun fournisseur.
+
+_Recommandation : le zapping et les chiffres restent dans l'application ; la
+navigation à la télécommande (focus, flèches, lecture, retour) va dans le Web
+Component_, parce que toute application TV en a besoin. CSS Spatial Navigation
+n'est qu'un brouillon de 2019 : la navigation reste en JavaScript.
+
+### d — Ce que le serveur doit offrir, et où cela vit dans le core [à trancher]
+
+Le lecteur suppose trois services du serveur :
+
+- le **segment d'arrivée réparé** (`prepareEntry`, `entrySegment`,
+  `planEntry` : déjà dans `nodefony/media/format`, isomorphe) ;
+- le **choix de variante PAFF** selon la capacité déclarée (a) — copie,
+  réassemblage (`mergePaffSegment`, déjà dans la lib) ou ré-encodage ;
+- les **sous-titres télétexte DVB convertis en WebVTT** : aucun moteur de
+  lecture ne les traite côté client ; l'extraction se fait côté serveur (sur le
+  Pi aujourd'hui), le rendu au-dessus du canvas du désentrelaceur.
+
+**Trou du lecteur natif** : le HLS natif d'Apple charge lui-même les segments,
+on ne peut rien ajouter à ses requêtes — ni `entry=1&at=`, ni la capacité PAFF.
+Pour lui, le serveur doit tout porter dans le **manifeste** : une liste dont
+les adresses désignent déjà le segment d'arrivée réparé (une liste par
+position de départ), et la variante choisie à la demande de la liste. _À
+trancher dans le contrat_ ; aujourd'hui, Safari démarre sur un segment non
+réparé.
+
+Les fonctions d'octets sont déjà dans la lib ; manquent les **routes** qui les
+servent. _Recommandation : un assistant serveur dans le core_ (même famille que
+les contrôleurs HTTP de Nodefony), qui prend un fichier TS ou une source HLS et
+sert un manifeste et des segments prêts pour le lecteur. Le contrat entre ce
+service et le moteur (paramètres `entry`, `at`, capacité PAFF) est fixé dans
+cet ADR avant d'écrire l'un ou l'autre.
+
+### e — WebCodecs [à mesurer]
+
+Faire maintenant le test de vingt lignes : `VideoDecoder` en
+`prefer-software`, nourri d'un segment PAFF, trames fusionnées puis séparées.
+**S'il passe**, c'est la meilleure voie de décodage côté client (rien à
+télécharger) et (f) devient inutile. **Sinon**, veille : crbug 424836493
+(images clés non-IDR refusées) et w3c/webcodecs #650.
+
+### f — WebAssembly : seulement un décodeur vidéo de secours [décidé ; prototype à mesurer]
+
+**Uniquement** comme décodeur vidéo de secours pour les flux que le navigateur
+refuse (le PAFF dans Chrome), **sur poste de bureau**, en **module optionnel
+hors budget**, et **après un prototype mesuré**. Tout le reste reste sans
+WebAssembly :
+
+- **conversion de flux** : de la manipulation d'octets, que hls.js fait en
+  TypeScript dans un worker, et nos fonctions de `format/` aussi ;
+- **désentrelacement** : le GPU (WebGL, testé à l'octet près contre bwdif) fait
+  mieux qu'un calcul sur le processeur ;
+- **traitement du son sur Pi 3** : mesuré sans gain en temps réel (M8,
+  `0036-media-console-performance-pi.md`).
+
+Le Pi 3 garde le ré-encodage : un décodage 1080i en WebAssembly n'y est pas
+crédible. Le prototype — décodeur `h264` de ffmpeg compilé par nous (LGPL),
+dans un Worker, le son restant dans MSE, l'image rendue par le pipeline WebGL
+existant — doit franchir ces seuils pour continuer :
+
+| Question                                            | Seuil pour continuer                      |
+| --------------------------------------------------- | ----------------------------------------- |
+| WebCodecs logiciel décode-t-il le PAFF ? (e)        | s'il passe : pas de WebAssembly du tout   |
+| Le décodeur en WebAssembly décode-t-il le segment ? | 100 % des images                          |
+| Vitesse, portable de 5 ans, mono-fil, Worker        | ≥ 2 fois le temps réel (50 i/s en 1080i)  |
+| Poids                                               | ≤ 500 Ko gzip                             |
+| hls.js accepte-t-il un TS sans vidéo (`fLoader`) ?  | son continu en direct, 10 min sans erreur |
+| Synchronisation image / son                         | écart ≤ 40 ms, stable                     |
+
+Coûts à ne pas sous-estimer : LGPL (module chargé à part, sources fournies),
+brevets H.264, en-têtes COOP/COEP si multi-fil, perte du plein écran et de
+l'image dans l'image natifs (la `<video>` ne montre plus l'image).
+
+La tranche de console en WebAssembly (`frontend/src/wasmStrip/`) reste ce
+qu'elle est : une preuve de concept de traitement audio, sortie de la lib le
+2026-12-06.
+
+## Le lecteur parfait : priorités
+
+Le streaming d'abord (D0). Classement de la veille, retenu.
+
+| Indispensable                                                                                 | Plus tard                                                                          | Hors périmètre                          |
+| --------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- | --------------------------------------- |
+| Démarrage rapide, reprise sur coupure                                                         | LL-HLS (le serveur doit produire des parts)                                        | DASH / CMAF (prévu par `IStreamEngine`) |
+| TS entrelacé (images entières), désentrelacement GPU                                          | ABR (l'interface le prévoit)                                                       | DRM / EME                               |
+| PAFF par négociation avec le serveur (a)                                                      | Sous-titres générés (Epic #621)                                                    | Hors ligne                              |
+| Multi-langues, audiodescription en piste son                                                  | HEVC / AV1, sondés par `MediaCapabilities`                                         | Multiview sur Pi 3                      |
+| Télétexte → WebVTT (côté serveur, d)                                                          | Vignettes, trick play ; chapitres tirés du guide                                   |                                         |
+| Statistiques de qualité minimales, chien de garde (D4)                                        | Image dans l'image, Document PiP (la voie pour une image dans l'image avec canvas) |                                         |
+| Reprise de lecture des enregistrements                                                        | AirPlay, Chromecast, Remote Playback                                               |                                         |
+| Media Session (précédent / suivant = zapping)                                                 | WebGPU (veille ; WebGL reste la cible)                                             |                                         |
+| Plein écran (piège iPhone : plein écran de la seule `<video>`, sans le canvas — à documenter) | Décodeur WebAssembly de secours (prototype, f)                                     |                                         |
+| Accessibilité dès les premières commandes                                                     | Amélioration des dialogues par la console Web Audio (différenciateur)              |                                         |
+| Télécommande, navigation au clavier (JavaScript maison)                                       |                                                                                    |                                         |
+| Test WebCodecs (e)                                                                            |                                                                                    |                                         |
+
+## Contraintes héritées
+
+- **Isomorphie et contrôle** (`tests/clientMediaIsomorphic.test.ts`) : la
+  nouvelle entrée est une entrée `web`, elle se charge sous Node sans DOM
+  (garde 5), compile sous les options strictes du paquet (garde 6), et ses
+  `.d.ts` publiés passent `stripInternal` (garde 7). Le Web Component ne se
+  déclare (`customElements.define`) qu'à l'import de son entrée, jamais à
+  l'import du moteur.
+- **Budgets** : contrôlés comme les autres entrées (D13, b).
+- **L'application n'entre que par `#media…`** (`tests/mediaImports.test.ts`) :
+  une sixième entrée `#media/web/player` dans le champ `imports`, et dans
+  `ENTRIES`.
+- **Migration** : rien dans le lecteur ne dépend de l'application d'origine ; il part dans
+  `nodefony/media/web/player` avec le reste de la lib (epic #459, `MIGRATION.md`).
+- **Tests** : la logique du moteur (choix du moteur, capacité PAFF, reprises,
+  chien de garde, déplacements) sous Node, sur un faux `<video>` ; la lecture
+  réelle — décodage, variantes PAFF, déplacements, désentrelacement à l'écran —
+  dans le banc Chrome sans écran déjà en place (`tests/headlessChrome.ts`), sur
+  les fixtures techniques (trames séparées, images entières).
+
+## Plan
+
+Chaque étape est livrable seule et vérifiable :
+
+1. **Réparation rapide de ch5, dans l'application** (reportée par l'auteur
+   le 2026-12-06 : l'ADR d'abord ; un enregistrement court servira aux
+   essais) : un
+   enregistrement en trames séparées est servi **ré-encodé** au navigateur de
+   type Chrome, comme le direct — la copie réassemblée ne suffit pas (a).
+   _Fini quand_ : MacGyver (ch5 HD) se lit et se déplace dans Chrome et dans
+   le kiosque. Sera absorbée par l'étape 4.
+2. **Le moteur** (D0, D1, D4) : `createPlayer`, `IStreamEngine` (`hlsjs`,
+   `native`), capacité PAFF, état, événements, codes d'erreur, chien de garde ;
+   tests Node et banc Chrome ; test WebCodecs (e). _Fini quand_ : il lit une
+   fixture en images entières et une en trames séparées, en direct et en VOD,
+   change de piste son, se déplace dans la VOD, reprend après une coupure
+   provoquée et signale un flux muet, dans Chrome sans écran — chaque capacité
+   avec son critère chiffré, dont le temps jusqu'à la première image.
+3. **Le Web Component** (D2) : contrat `HTMLVideoElement`, commandes, plein
+   écran, télécommande. _Fini quand_ : une page HTML sans framework et une page
+   React 19 l'emploient sans adaptateur ; navigation au clavier et accessibilité
+   vérifiées dans le banc.
+4. **Bascule de l'application** : `RecordingPlayer.svelte` puis
+   `boxPlayer.svelte` deviennent des écrans au-dessus du Web Component ; ce
+   qui est propre à la box reste autour (c). _Fini quand_ : les deux
+   anciens lecteurs n'ont plus de code de lecture, et la TV, le Mac et l'iPhone
+   lisent le direct et les enregistrements, ch5 compris.
+5. **L'assistant serveur du core** (d), au moment de la migration.
+6. **Prototype du décodeur de secours** (f), seulement si le test WebCodecs
+   échoue, et borné par ses seuils.
+
+## Conséquences
+
+- Une seule implémentation de la lecture : une correction (comme la capacité
+  PAFF) vaut pour le direct, la VOD et toute application.
+- Une sixième entrée publique à figer avant la migration : son API (D1, D2)
+  passe la même relecture que les autres (`MIGRATION.md`, § 3 ter).
+- Le lecteur du direct, le plus riche, est démonté en dernier : il sert de
+  référence fonctionnelle jusqu'à la bascule.
+- Coût accepté : tant que ni Chrome ni le décodeur de secours ne lisent le PAFF,
+  ces chaînes coûtent un ré-encodage au serveur, et le Pi 3 n'en tient qu'un à
+  la fois (a).
+
+## Références
+
+- ADR `0034-media-contrat.md` : D9 (façade de lecteur), D11 (codes d'erreur), D12
+  (tests), D13 (budgets). ADR `0036-media-console-performance-pi.md` : M8.
+- Rapport de veille du 2026-12-06, version 2 (`veille-lecteur-2026-12-06.md`).
+- ITU-T H.264 §7.4.3 (`field_pic_flag`), §7.4.2.1.1 (SPS). RFC 8216 (HLS).
+  ISO/IEC 14496-12 (fMP4). W3C WebCodecs, registre AVC.
+- WHATWG HTML, Custom Elements ;
+  [Custom Elements Everywhere](https://custom-elements-everywhere.com/).
+- hls.js 1.7.4
+  ([README](https://github.com/video-dev/hls.js/blob/v1.7.4/README.md),
+  [API](https://github.com/video-dev/hls.js/blob/master/docs/API.md)) ;
+  Shaka Player 5.3.7 ; Video.js v10 ; Media Chrome
+  ([contrat « élément média »](https://www.media-chrome.org/docs/en/media-element)).
