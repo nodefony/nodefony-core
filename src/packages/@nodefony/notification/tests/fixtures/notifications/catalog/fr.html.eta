@@ -1,0 +1,102 @@
+<% layout("@layout") %>
+<% /* Chaque composant nf-* du layout, une fois : entrée des bancs emailComponents et Mailpit. */ %>
+<table role="presentation" class="nf-block" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td class="nf-brand"><img src="cid:<%= brandCid %>" alt="" width="19" height="30" style="width: 19px; height: 30px;"> Nodefony Cloud <span class="nf-chip">Sécurité</span></td></tr></table>
+
+<table role="presentation" class="nf-block" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td class="nf-hero" align="center">
+<h1>Nouvelle connexion à votre compte</h1>
+<p>Bonjour <%= name %>, votre compte vient d'être ouvert depuis un appareil inconnu.</p>
+<table role="presentation" align="center" cellpadding="0" cellspacing="0" border="0"><tr><td class="nf-button-cell"><a class="nf-button" href="<%= link("/account/security") %>">Sécuriser mon compte</a></td></tr></table>
+</td></tr></table>
+
+<p class="nf-kicker">Détail</p>
+<table role="presentation" class="nf-facts" width="100%" cellpadding="0" cellspacing="0" border="0">
+<tr><td class="nf-fact-key" width="150">Appareil</td><td class="nf-fact-value">Firefox sur macOS</td></tr>
+<tr><td class="nf-fact-key" width="150">Date</td><td class="nf-fact-value">6 décembre 2026, 21 h 14</td></tr>
+</table>
+
+<table role="presentation" class="nf-block" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td class="nf-alert"><b>Information</b> — votre abonnement se renouvelle le 20 décembre.</td></tr></table>
+<table role="presentation" class="nf-block" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td class="nf-alert nf-alert-success"><b>Fait</b> — votre mot de passe a été modifié.</td></tr></table>
+<table role="presentation" class="nf-block" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td class="nf-alert nf-alert-warning"><b>Action requise</b> — le prélèvement du 5 décembre a échoué.</td></tr></table>
+<table role="presentation" class="nf-block" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td class="nf-alert nf-alert-danger"><b>Ce n'était pas vous ?</b> Sécurisez votre compte maintenant.</td></tr></table>
+
+<table role="presentation" class="nf-block" align="center" cellpadding="0" cellspacing="0" border="0"><tr><td class="nf-otp" align="center">482 913</td></tr></table>
+<p class="nf-muted">Le bouton ne marche pas ? Copiez ce lien :</p>
+<p class="nf-url"><%= link("/login/verify?token=jeton-de-demonstration") %></p>
+
+<table role="presentation" class="nf-block" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td class="nf-panel">
+<table role="presentation" class="nf-amounts" width="100%" cellpadding="0" cellspacing="0" border="0">
+<tr><td class="nf-th">Désignation</td><td class="nf-th nf-num" align="right">Montant HT</td></tr>
+<tr><td class="nf-td">Offre Pro<br><span class="nf-muted">Abonnement mensuel</span></td><td class="nf-td nf-num" align="right">49,00 €</td></tr>
+<tr><td class="nf-subtotal">TVA 20 %</td><td class="nf-subtotal nf-num" align="right">9,80 €</td></tr>
+<tr><td class="nf-total">Total TTC</td><td class="nf-total nf-num" align="right">58,80 €</td></tr>
+</table>
+</td></tr></table>
+
+<table role="presentation" class="nf-table" width="100%" cellpadding="0" cellspacing="0" border="0">
+<tr><td class="nf-th">Route</td><td class="nf-th nf-num" align="right">p99</td></tr>
+<tr><td class="nf-td">GET /api/orders</td><td class="nf-td nf-num" align="right">31 ms</td></tr>
+<tr><td class="nf-td nf-soft">POST /api/orders</td><td class="nf-td nf-soft nf-num" align="right">64 ms</td></tr>
+</table>
+
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>
+<td class="nf-metric" width="50%"><p class="nf-metric-label">Requêtes</p><p class="nf-metric-value">1,24 M</p><p class="nf-muted nf-positive">− 0,05 point d'erreurs : en baisse</p></td>
+<td class="nf-metric" width="50%"><p class="nf-metric-label">Latence p99</p><p class="nf-metric-value">48 ms</p><p class="nf-muted nf-negative">+ 9 ms : en hausse</p></td>
+</tr></table>
+
+<table role="presentation" class="nf-bars" width="100%" cellpadding="0" cellspacing="0" border="0">
+<tr><td width="44" class="nf-muted">lun.</td><td><table role="presentation" width="62%" cellpadding="0" cellspacing="0" border="0"><tr><td class="nf-bar">&nbsp;</td></tr></table></td><td class="nf-num" width="70" align="right">168 k</td></tr>
+<tr><td width="44" class="nf-muted">mar.</td><td><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td class="nf-bar">&nbsp;</td></tr></table></td><td class="nf-num" width="70" align="right">271 k</td></tr>
+</table>
+
+<p>Turbidité : 2,8 NFU (plage &lt; 1,0) — <b class="nf-negative">au-dessus (élevée)</b></p>
+<table role="presentation" class="nf-range" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>
+<td class="nf-range-segment" width="25%">&nbsp;</td><td class="nf-range-segment" width="50%">&nbsp;</td><td class="nf-range-segment nf-range-out" width="25%">&nbsp;</td>
+</tr></table>
+<table role="presentation" class="nf-range" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>
+<td class="nf-range-segment" width="25%">&nbsp;</td><td class="nf-range-segment nf-range-in" width="50%">&nbsp;</td><td class="nf-range-segment" width="25%">&nbsp;</td>
+</tr></table>
+
+<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>
+<td valign="top" width="52"><span class="nf-avatar">AL</span></td>
+<td valign="top"><p><b>Ada Lovelace</b> <span class="nf-muted">a commenté</span></p>
+<table role="presentation" class="nf-block" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td class="nf-quote">Peut-on regrouper les deux pods sur la même ligne ?</td></tr></table></td>
+</tr></table>
+
+<table role="presentation" class="nf-steps" width="100%" cellpadding="0" cellspacing="0" border="0">
+<tr><td width="34" valign="top"><span class="nf-step-mark nf-step-done">1</span></td><td><b>Commande reçue</b> <span class="nf-muted">— 5 décembre</span></td></tr>
+<tr><td width="34" valign="top"><span class="nf-step-mark">2</span></td><td><b>En transit</b> <span class="nf-muted">— livraison prévue le 9 décembre</span></td></tr>
+</table>
+
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>
+<td class="nf-column" width="50%"><p><b>HTTP et WebSocket</b></p><p class="nf-muted">Le même contexte de contrôleur pour les deux.</p></td>
+<td class="nf-column" width="50%"><p><b>Prêt pour les agents</b></p><p class="nf-muted">Une porte MCP sous le même contrôle d'accès.</p></td>
+</tr></table>
+
+<table role="presentation" class="nf-block" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td class="nf-video" align="center">
+<a href="<%= link("/videos/demo") %>"><img src="cid:<%= logoCid %>" alt="Regarder la démo (2 min 14)" width="40" height="64" style="width: 40px; height: 64px;"></a>
+<p><a href="<%= link("/videos/demo") %>">▶ Regarder la démo — 2 min 14</a></p>
+</td></tr></table>
+
+<table role="presentation" class="nf-gallery" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>
+<td width="50%"><img class="nf-image" src="cid:<%= logoCid %>" alt="Logo Nodefony" width="40" height="64" style="width: 40px; height: 64px;"></td>
+<td width="50%"><img class="nf-image" src="cid:<%= brandCid %>" alt="Marque Nodefony" width="19" height="30" style="width: 19px; height: 30px;"></td>
+</tr></table>
+
+<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>
+<td width="64"><span class="nf-file-type">PDF</span></td>
+<td><p><b>rapport-2026-1042.pdf</b></p><p class="nf-muted">184 Ko · à conserver</p></td>
+</tr></table>
+
+<% /* Utilitaires historiques du layout : bandeau, bloc de code, bordure, colonne étirée sur écran étroit. */ %>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>
+<td class="nf-col nf-accent" style="padding: 12px;">Nouveau : la présence multi-serveurs</td>
+</tr><tr>
+<td class="nf-code" style="padding: 12px; font-family: ui-monospace, Menlo, Consolas, monospace;">npx nodefony create notification bienvenue</td>
+</tr><tr>
+<td class="nf-line" style="padding: 12px; border: 1px solid;">Bordure aux couleurs du thème</td>
+</tr></table>
+
+<table role="presentation" class="nf-block" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td class="nf-legal">
+<p>Nodefony Cloud — SAS au capital de 1 000 € · RCS Paris</p>
+<p>Message de sécurité envoyé à chaque connexion depuis un nouvel appareil.</p>
+</td></tr></table>

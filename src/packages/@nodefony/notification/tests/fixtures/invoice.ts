@@ -5,9 +5,9 @@ import { deflateSync, inflateSync } from "node:zlib";
 import type { IMailInlineAttachment } from "../../nodefony/interfaces/IMailMessage";
 
 /*
- * Facture de démonstration : le courriel (gabarit `invoice`) et son PDF joint
- * reprennent le design de la page d'accueil de l'application
- * (`nodefony/views/index.eta`), comme le gabarit `showcase`. Rien ici ne
+ * Facture de démonstration : le courriel (gabarit `invoice`) s'écrit avec les
+ * seuls composants `nf-*` du layout, sans feuille propre ; son PDF joint
+ * reprend la palette de la page d'accueil (`nodefony/views/index.eta`). Rien ici ne
  * dépend d'une bibliothèque : le PDF s'écrit à la main (ISO 32000-1), le logo
  * PNG se décode par `node:zlib` (RFC 2083). Les montants se calculent UNE fois
  * (`invoiceView`) et nourrissent le gabarit comme le PDF.
