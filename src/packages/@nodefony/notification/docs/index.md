@@ -38,28 +38,62 @@ NF_NOTIFICATION_MAIL_URL=smtp://user:pass@smtp.example.org:587
 NF_NOTIFICATION_MAIL_FROM="Mon application <noreply@example.org>"
 ```
 
-```ts
-import type { NotificationService } from "@nodefony/notification";
+Dans un contrôleur, le service est `this.notifications` :
 
-const notifications = this.get<NotificationService>("notification");
-const messageId = await notifications.send("mail", {
-  to: "a@example.org",
-  subject: "Bienvenue",
-  text: "Votre compte est ouvert.",
-});
+```ts
+import { Controller, controller, Post } from "@nodefony/framework";
+import type {} from "@nodefony/notification"; // type this.notifications
+
+@controller("/welcome")
+export class WelcomeController extends Controller {
+  @Post("")
+  async send() {
+    const messageId = await this.notifications.send("mail", {
+      to: "a@example.org",
+      subject: "Bienvenue",
+      text: "Votre compte est ouvert.",
+    });
+    return this.renderJson({ messageId });
+  }
+}
 ```
 
 Un canal apporté par l'application s'ajoute au registre, qui associe le NOM du canal au type de
 son message — `send("sms", …)` refuse alors à la compilation ce qui n'est pas un SMS :
 
 ```ts
+import type {
+  INotificationChannel,
+  INotificationService,
+} from "@nodefony/notification";
+
+interface ISms {
+  to: string;
+  text: string;
+}
+
 declare module "@nodefony/notification" {
   interface INotificationChannelRegistry {
-    sms: { to: string; text: string };
+    sms: ISms;
   }
 }
-notifications.registerChannel(new SmsChannel());
+
+// Le canal complet (fournisseur, identifiant du message) : section « Écrire un canal ».
+class SmsChannel implements INotificationChannel<ISms> {
+  readonly name = "sms"; // le nom, en type littéral, relie le canal au registre
+  async deliver(): Promise<"sent"> {
+    return "sent";
+  }
+}
+
+export function addSms(notifications: INotificationService): void {
+  notifications.registerChannel(new SmsChannel());
+}
 ```
+
+⚠️ Le fichier qui porte le `declare module` doit contenir un `import` ou un `export`. Sans eux,
+TypeScript ne COMPLÈTE pas le paquet : il le REMPLACE par cette seule déclaration, et
+`NotificationService`, `MailChannel` et les autres exports « n'existent plus » (TS2305).
 
 Un canal s'inscrit **avant `onReady`** (au démarrage du module qui l'apporte) : la reprise des
 messages rangés ne relit que les canaux inscrits.
