@@ -132,7 +132,7 @@ class FakeClock implements IPlayerClock {
 type Handler = (event: string, data: unknown) => void;
 interface ILoaderContextLike {
   url: string;
-  frag: { sn: number | "initSegment" };
+  frag: { sn: number | "initSegment"; type: string };
 }
 interface IFakeLoader {
   load(context: ILoaderContextLike, config: object, callbacks: object): void;
@@ -580,19 +580,50 @@ describe("player — déplacements", () => {
     expect(r.player.state.currentTime).toBe(20);
     expect(r.player.state.phase).toBe("loading");
     // Le segment 3 (18–24 s) est l'arrivée, à 2 s de son début.
-    h.loader().load({ url: "/seg/3.ts", frag: { sn: 3 } }, {}, {});
-    h.emit(FakeHls.Events.FRAG_LOADED, { frag: { sn: 3 } });
+    h.loader().load(
+      { url: "/seg/3.ts", frag: { sn: 3, type: "main" } },
+      {},
+      {},
+    );
+    h.emit(FakeHls.Events.FRAG_LOADED, { frag: { sn: 3, type: "main" } });
     // Le suivant est une suite : URL intacte.
-    h.loader().load({ url: "/seg/4.ts", frag: { sn: 4 } }, {}, {});
+    h.loader().load(
+      { url: "/seg/4.ts", frag: { sn: 4, type: "main" } },
+      {},
+      {},
+    );
     // Un segment qui ne suit pas : une autre arrivée, sans instant.
-    h.loader().load({ url: "/seg/7.ts", frag: { sn: 7 } }, {}, {});
+    h.loader().load(
+      { url: "/seg/7.ts", frag: { sn: 7, type: "main" } },
+      {},
+      {},
+    );
     // Le segment d'initialisation n'est jamais touché.
-    h.loader().load({ url: "/init.mp4", frag: { sn: "initSegment" } }, {}, {});
+    h.loader().load(
+      { url: "/init.mp4", frag: { sn: "initSegment", type: "main" } },
+      {},
+      {},
+    );
+    // Les pistes son séparées ne sont ni des arrivées, ni des suites : le 4
+    // reste une suite du 3 malgré le segment son 9 chargé entre-temps.
+    h.loader().load(
+      { url: "/fr/9.ts", frag: { sn: 9, type: "audio" } },
+      {},
+      {},
+    );
+    h.emit(FakeHls.Events.FRAG_LOADED, { frag: { sn: 9, type: "audio" } });
+    h.loader().load(
+      { url: "/seg/4.ts", frag: { sn: 4, type: "main" } },
+      {},
+      {},
+    );
     expect(FakeLoader.urls).toEqual([
       "/seg/3.ts?entry=1&at=2000",
       "/seg/4.ts",
       "/seg/7.ts?entry=1",
       "/init.mp4",
+      "/fr/9.ts",
+      "/seg/4.ts",
     ]);
   });
 
@@ -645,7 +676,7 @@ describe("player — déplacements", () => {
         abort(): void;
         destroy(): void;
       };
-      const context = { url: "/seg/0.ts", frag: { sn: 0 } };
+      const context = { url: "/seg/0.ts", frag: { sn: 0, type: "main" } };
       const relay =
         (name: string) =>
         (...args: unknown[]) =>

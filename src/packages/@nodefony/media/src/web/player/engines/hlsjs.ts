@@ -8,13 +8,16 @@
  * - un lecteur hls.js **neuf** par chargement : après un déplacement réparé,
  *   le tampon est vide, Chrome repart forcément de l'image clé réparée ;
  * - le **segment d'arrivée** reconnu par son numéro (`sn`), pas par son URL :
- *   tout segment qui ne suit pas le dernier chargé est une arrivée ;
+ *   tout segment vidéo qui ne suit pas le dernier chargé est une arrivée. Les
+ *   segments des pistes son séparées (`EXT-X-MEDIA`) n'en sont jamais : leurs
+ *   numéros sont une autre suite, et la réparation ne concerne que l'image ;
  * - une erreur de décodage se rattrape **une fois** sur place
  *   (`recoverMediaError`) ; au-delà, le lecteur décide ;
  * - un segment d'arrivée commencé un peu plus loin que prévu : on saute le trou.
  */
 import type Hls from "hls.js";
 import type {
+  Fragment,
   FragmentLoaderConstructor,
   FragmentLoaderContext,
   HlsConfig,
@@ -53,6 +56,12 @@ interface IEntryPlan {
   atMs: number | null;
 }
 
+/** Un segment de la vidéo (`main`), pas d'une piste son ou de sous-titres. */
+function isVideo(frag: Fragment): boolean {
+  const type: string = frag.type;
+  return type === "main";
+}
+
 /** Plus loin que ce trou (s), ce n'est plus un segment d'arrivée décalé : hls.js s'en charge. */
 const MAX_ENTRY_GAP_S = 12;
 
@@ -82,7 +91,11 @@ function entryLoader(
     ): void {
       this.context = context;
       const { sn } = context.frag;
-      if (typeof sn === "number" && sn !== plan.lastSn + 1)
+      if (
+        isVideo(context.frag) &&
+        typeof sn === "number" &&
+        sn !== plan.lastSn + 1
+      )
         context.url = entryUrl(
           context.url,
           sn === plan.target ? plan.atMs : null,
@@ -194,7 +207,8 @@ export function createHlsEngine(
         );
       });
       p.on(Events.FRAG_LOADED, (_e, data) => {
-        if (typeof data.frag.sn === "number") plan.lastSn = data.frag.sn;
+        if (isVideo(data.frag) && typeof data.frag.sn === "number")
+          plan.lastSn = data.frag.sn;
       });
       if (request.entry) p.on(Events.FRAG_BUFFERED, () => skipEntryGap(video));
       p.on(Events.AUDIO_TRACKS_UPDATED, (_e, data) => {

@@ -27,8 +27,10 @@ tags: [client, media, video, hls, paff, web-component, isomorphisme, release-10]
 
 **Accepté** par l'auteur le 2026-12-06, recommandations b et d comprises ; c
 se tranche pendant le développement.
-**Étape 2 en cours** (2026-12-07) : le moteur est écrit et testé sous Node
-(`web/player/`, 44 tests) ; restent le banc Chrome et le test WebCodecs (e).
+**Étape 2 presque finie** (2026-12-07) : le moteur est écrit, testé sous
+Node (`web/player/`, 44 tests) et au banc Chrome (8 cas, mesures au Plan) ;
+restent les trois cas PAFF du banc, qui attendent un extrait réel en trames
+séparées (`NODEFONY_PAFF_SAMPLE`), dont la mesure WebCodecs (e).
 Chaque décision porte l'une de ces mentions :
 
 - **[décidé]** : validé par l'auteur, ou tranché par la veille et la mesure, le
@@ -430,6 +432,11 @@ enregistrements.
 
 Faire maintenant le test de vingt lignes : `VideoDecoder` en
 `prefer-software`, nourri d'un segment PAFF, trames fusionnées puis séparées.
+**Écrit le 2026-12-07** (banc Chrome, `clientMediaPlayerChrome.test.ts`) :
+son témoin en images entières décode 25 images sur 25 ; la mesure sur le PAFF
+attend un extrait réel (`NODEFONY_PAFF_SAMPLE`), aucun encodeur libre n'en
+produisant et la fixture `paff/field-pictures` étant tronquée (ffmpeg y
+trouve lui-même des erreurs : un refus n'y prouverait rien).
 **S'il passe**, c'est la meilleure voie de décodage côté client (rien à
 télécharger) et (f) devient inutile. **Sinon**, veille : crbug 424836493
 (images clés non-IDR refusées) et w3c/webcodecs #650.
@@ -559,10 +566,35 @@ Chaque étape est livrable seule et vérifiable :
    (`createPlayer`, adaptateurs, contrat, chien de garde, `probePaff`) et ses
    tests Node ; zone `web/player` au contrôle isomorphe (hls.js par son seul
    adaptateur). La console son et le désentrelaceur se branchent par
-   `attach` (une fonction `(video, moteur) => { stop() }`). _Reste_ : le banc
-   Chrome (critère « fini quand », `probePaff` sur les deux fixtures), le test
-   WebCodecs, puis l'entrée `#media/web/player` dans `package.json` (avec
-   l'étape 4, quand l'application l'importera).
+   `attach` (une fonction `(video, moteur) => { stop() }`). Le segment
+   d'arrivée ne vise que les segments vidéo (`main`) : les pistes son
+   séparées ont leur propre suite de numéros.
+
+   **Banc Chrome** (`clientMediaPlayerChrome.test.ts`, 2026-12-07) : médias
+   synthétiques générés par ffmpeg (H.264 entrelacé en images entières, deux
+   pistes son, segments de 2 s), serveur local, hls.js réel. Mesures de trois
+   passages, **sur la machine de développement et en local** — rien ne dit le
+   temps sur le Pi :
+
+   | Capacité                                   | Critère                    | Mesuré            |
+   | ------------------------------------------ | -------------------------- | ----------------- |
+   | Première image, VOD                        | ≤ 3 s                      | 410–568 ms        |
+   | Première image, direct (fenêtre glissante) | ≤ 3 s                      | 26–29 ms          |
+   | Changement de piste son (relance)          | ≤ 3 s, position gardée     | 39–45 ms          |
+   | Déplacements dans la VOD réparée           | 5/5 à ±0,5 s, `at` demandé | 5/5, 21–42 ms     |
+   | Reprise après coupure (503 pendant 4 s)    | ≤ 6 s après la coupure     | 1,07–2,08 s       |
+   | Flux figé sans erreur (segments muets)     | `stalled` ≤ seuil + 1,5 s  | seuil + 4 à 11 ms |
+   | `probePaff`, témoin en images entières     | `native`                   | `native`          |
+
+   La mesure de la première image par le moteur est contrôlée contre une
+   mesure de la page seule (`requestVideoFrameCallback`) : écart ≤ 11 ms.
+
+   _Reste_ : les trois cas PAFF du banc (`probePaff` → `none` attendu,
+   erreur codée en moins de 8 s, WebCodecs séparées et fusionnées), qui
+   attendent un extrait réel **local, jamais commité** désigné par
+   `NODEFONY_PAFF_SAMPLE` ; puis l'entrée `#media/web/player` dans
+   `package.json` (avec l'étape 4, quand l'application l'importera).
+
 3. **Le Web Component** (D2) : contrat `HTMLVideoElement`, commandes, plein
    écran, télécommande. _Fini quand_ : une page HTML sans framework et une page
    React 19 l'emploient sans adaptateur ; navigation au clavier et accessibilité
