@@ -25,7 +25,8 @@ tags: [client, media, video, hls, paff, web-component, isomorphisme, release-10]
 
 ## Statut
 
-**Accepté** par l'auteur le 2026-12-06, recommandations b, c et d comprises.
+**Accepté** par l'auteur le 2026-12-06, recommandations b et d comprises ; c
+se tranche pendant le développement.
 Rien n'est implémenté. Chaque décision porte l'une de ces mentions :
 
 - **[décidé]** : validé par l'auteur, ou tranché par la veille et la mesure, le
@@ -341,17 +342,20 @@ Les cinq entrées existantes : 6 / 22 / 8 / 7 / 1 Ko gzip (D13 de l'ADR média).
 gzip -9), découpés en tranches à la manière de Video.js v10. À réviser sur
 mesure, comme D13, une fois le moteur écrit.
 
-### c — La frontière lib / application [décidé]
+### c — La frontière lib / application [à trancher pendant le développement]
 
-Restent dans l'application : tout ce qui est propre à la box et au Pi —
+Seul principe acquis : **la lib ne connaît aucun fournisseur**. Le partage
+précis se décide en extrayant le code des deux lecteurs (Plan, étapes 3 et 4).
+
+Pressenti pour l'application : ce qui est propre à la box et au Pi —
 qualités `auto`/`hd`/`sd`/`ld`, variantes ré-encodées (`wireFlavour`), langues
 de l'opérateur (`qaa`, `qad`), ouverture par canal SSE, guide des programmes, logos,
 zapping par chiffres. La lib reçoit une **source** (URL de manifeste, direct ou
 VOD, et ce que le serveur sait d'elle) et ne connaît aucun fournisseur.
 
-**Décidé : le zapping et les chiffres restent dans l'application ; la
-navigation à la télécommande (focus, flèches, lecture, retour) va dans le Web
-Component**, parce que toute application TV en a besoin. CSS Spatial Navigation
+_Hypothèse de départ, à confirmer pendant le développement : le zapping et les
+chiffres restent dans l'application ; la navigation à la télécommande (focus,
+flèches, lecture, retour) va dans le Web Component_, parce que toute application TV en a besoin. CSS Spatial Navigation
 n'est qu'un brouillon de 2019 : la navigation reste en JavaScript.
 
 ### d — Ce que le serveur doit offrir [décidé ; contrat à fixer]
