@@ -454,6 +454,31 @@ Le streaming d'abord (D0). Classement de la veille, retenu.
 | Télécommande, navigation au clavier (JavaScript maison)                                       |                                                                                    |                                         |
 | Test WebCodecs (e)                                                                            |                                                                                    |                                         |
 
+## Les entrées [décidé]
+
+| Entrée publique                     | Contenu                                                                             | Budget (b)               |
+| ----------------------------------- | ----------------------------------------------------------------------------------- | ------------------------ |
+| `nodefony/media/web/player`         | le moteur : `createPlayer`, `IStreamEngine`, adaptateurs `hlsjs` et `native`, types | ≤ 10 Ko                  |
+| `nodefony/media/web/player/element` | `defineNodefonyPlayer(tag = "nodefony-player")` : le Web Component                  | ≤ 8 Ko en plus du moteur |
+
+- **Le nom suit l'API** : `createPlayer` s'importe de `…/player`, l'élément
+  `<nodefony-player>` de `…/player/element`. Un nom comme `…/stream` aurait
+  désigné le principe (D0), pas ce qu'on importe.
+- **`PlayerAudio` déménage** de `web/player/` à `web/console/` au début de
+  l'étape 2 : c'est une console (une tranche `ChannelStrip` sur le moteur
+  audio), sa vraie place. Son import public ne change pas : il reste publié
+  par `nodefony/media/web`. Seuls bougent un chemin interne et les mentions
+  du fichier dans `MIGRATION.md`.
+- **L'élément est une entrée à part, et se déclare par une fonction** : la
+  classe `extends HTMLElement` est créée dans `defineNodefonyPlayer()`, pas au
+  premier niveau du module. L'entrée se charge donc sans DOM (garde 5 du
+  contrôle isomorphe), n'a aucun effet à l'import (D2), et l'application
+  choisit le nom de la balise. L'appel est idempotent.
+- **Le moteur ne tire ni la console son ni le désentrelaceur** (garde 3) :
+  `createPlayerAudio` et `deinterlace` lui sont **passés** par l'application
+  (options), jamais importés par lui — sans quoi les 22 Ko de `web` et les
+  7 Ko de `web/video` entreraient dans ses 10 Ko.
+
 ## Contraintes héritées
 
 - **Isomorphie et contrôle** (`tests/clientMediaIsomorphic.test.ts`) : la
@@ -464,10 +489,8 @@ Le streaming d'abord (D0). Classement de la veille, retenu.
   l'import du moteur.
 - **Budgets** : contrôlés comme les autres entrées (D13, b).
 - **L'application n'entre que par `#media…`** (`tests/mediaImports.test.ts`) :
-  une sixième entrée `#media/web/player` dans le champ `imports`, et dans
-  `ENTRIES`. **Nom à trancher au début de l'étape 2** : `web/player/` existe
-  déjà (`PlayerAudio`, publié par `#media/web`) — déplacer `PlayerAudio` ou
-  nommer autrement la nouvelle entrée (`#media/web/stream`…).
+  deux entrées de plus dans le champ `imports` et dans `ENTRIES` (voir
+  « Les entrées », ci-dessous).
 - **Migration** : rien dans le lecteur ne dépend de l'application d'origine ; il part dans
   `nodefony/media/web/player` avec le reste de la lib (epic #459, `MIGRATION.md`).
 - **Tests** : la logique du moteur (choix du moteur, capacité PAFF, reprises,
@@ -516,7 +539,7 @@ Chaque étape est livrable seule et vérifiable :
 
 - Une seule implémentation de la lecture : une correction (comme la capacité
   PAFF) vaut pour le direct, la VOD et toute application.
-- Une sixième entrée publique à figer avant la migration : son API (D1, D2)
+- Deux entrées publiques à figer avant la migration : leur API (D1, D2)
   passe la même relecture que les autres (`MIGRATION.md`, § 3 ter).
 - Le lecteur du direct, le plus riche, est démonté en dernier : il sert de
   référence fonctionnelle jusqu'à la bascule.
