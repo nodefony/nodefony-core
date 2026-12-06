@@ -170,7 +170,9 @@ const stop = media.meters.subscribe((frame, clipping) => {
   | `"cors"`    | `element.crossOrigin` posé AVANT `src` (et un serveur qui envoie les en-têtes CORS) | `not-cors`             |
   | `"native"`  | rien : le HLS natif est toujours refusé, l'élément joue sans mesure                 | `native-hls`           |
 
-  Dans tous les cas : session en `running` (`not-running`), Web Audio présent (`no-web-audio`).
+  Dans tous les cas : session en `running` (`not-running`), Web Audio présent (`no-web-audio`),
+  élément sans source dans un AUTRE contexte (`element-bound`, l'erreur du navigateur en `cause` ;
+  seul `attach` le voit, pas `refusal`).
   Un fichier de la MÊME origine (`<audio src="/son.mp3">`) n'est pas du MSE : poser
   `crossOrigin = "anonymous"` et déclarer `"cors"`.
 

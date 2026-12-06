@@ -1126,6 +1126,19 @@ describe("rendu réel — tranche du lecteur : neutre = identité", () => {
     ).toBeLessThan(1e-7);
   });
 
+  it("mode nuit éteint hors ligne : aucun minuteur mural armé", () => {
+    vi.useFakeTimers();
+    try {
+      const ctx = new OfflineAudioContext(2, SR, SR);
+      const strip = createChannelStrip(ctx, "music");
+      strip.night(true);
+      strip.night(false);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("le point pré-fader est avant le mute", async () => {
     const [l] = await render(1, (ctx) => {
       const strip = createChannelStrip(ctx, "music");

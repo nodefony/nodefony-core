@@ -205,7 +205,10 @@ traitement : un apport de régie, un boîtier (#460), une radio dans une console
      - `"cors"` : `crossorigin="anonymous"` et `Access-Control-Allow-Origin`.
 
      Refusés, avec un code typé (`RefusalCode`) : `"native"` (HLS natif
-     WebKit rend du **silence**), `not-mse`, `not-cors`, `not-running`.
+     WebKit rend du **silence**), `not-mse`, `not-cors`, `not-running`, et
+     `element-bound` (l'élément a déjà une source dans un autre contexte —
+     ajouté le 2026-12-06 : l'`InvalidStateError` du navigateur sortait brute,
+     elle est désormais la `cause` du refus).
      Le refus a lieu **avant** la lecture : le son n'est jamais entendu hors du
      moteur.
 

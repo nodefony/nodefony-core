@@ -167,6 +167,16 @@ describe("lecteur — branchement", () => {
     // Le fader demandé hors bornes est retenu borné.
     expect(tv.settings.gainDb).toBe(GAIN_MAX_DB);
     expect(tv.reduction()).toBe(0);
+    // Le débranchement après fondu n'a lieu qu'en temps réel (`instanceof
+    // AudioContext`) : le contexte factice s'y fait passer, comme dans une page.
+    vi.stubGlobal(
+      "AudioContext",
+      class {
+        static [Symbol.hasInstance](x: unknown): boolean {
+          return x === ctx;
+        }
+      },
+    );
     tv.attach(asElement(fakeElement()), "mse");
     for (const n of ctx.nodes) if (n.type === "compressor") n.reduction = -4;
     // Mode nuit : le compresseur est dans le chemin, sa réduction se lit.
@@ -177,12 +187,14 @@ describe("lecteur — branchement", () => {
     expect(tv.reduction()).toBe(0);
   });
 
-  it("le navigateur refuse la source de l'élément : l'erreur sort, le lecteur reste inactif et muet d'événements, un autre élément passe ensuite", async () => {
+  it("le navigateur refuse la source de l'élément : « element-bound », le lecteur reste inactif et muet d'événements, un autre élément passe ensuite", async () => {
     const { tv, ctx, bus } = bench();
     await tv.engine.session.unlock();
     const bound = fakeElement("blob:https://media.example/ch1");
     ctx.refused.add(bound);
-    expect(refusalOf(() => tv.attach(asElement(bound), "mse"))).toBe("autre");
+    expect(refusalOf(() => tv.attach(asElement(bound), "mse"))).toBe(
+      "element-bound",
+    );
     expect(tv.active).toBe(false);
     expect(bus.of("onSource")).toEqual([]);
     expect(tv.levels(silentStereo())).toBe(false);

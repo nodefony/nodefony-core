@@ -273,21 +273,22 @@ d'une image à l'autre. Profils : `FULL_PROFILE` (tiers d'octave, chaque image),
 
 ### Erreurs
 
-| Erreur             | Code                   | Valeurs                                                                         |
-| ------------------ | ---------------------- | ------------------------------------------------------------------------------- |
-| `MediaRouteError`  | `.reason`              | `native-hls`, `no-web-audio`, `not-ready`, `not-mse`, `not-cors`, `not-running` |
-| `MediaGraphError`  | `.fault`               | `duplicate`, `unknown`, `cycle`, `unsupported`                                  |
-| `MediaPolicyError` | `.kind` + `.treatment` | un traitement refusé à ce `kind`                                                |
+| Erreur             | Code                   | Valeurs                                                                                          |
+| ------------------ | ---------------------- | ------------------------------------------------------------------------------------------------ |
+| `MediaRouteError`  | `.reason`              | `native-hls`, `no-web-audio`, `not-ready`, `not-mse`, `not-cors`, `not-running`, `element-bound` |
+| `MediaGraphError`  | `.fault`               | `duplicate`, `unknown`, `cycle`, `unsupported`                                                   |
+| `MediaPolicyError` | `.kind` + `.treatment` | un traitement refusé à ce `kind`                                                                 |
 
 Quand `MediaRouteError` sort (`routeRefusal(probe)` rend la même décision sans rien brancher) :
 
-| `reason`       | Condition, dans l'ordre où elle est testée                            |
-| -------------- | --------------------------------------------------------------------- |
-| `native-hls`   | `transport: "native"`                                                 |
-| `no-web-audio` | le navigateur n'a pas `AudioContext`                                  |
-| `not-ready`    | l'élément n'a encore ni `currentSrc` ni `src`                         |
-| `not-cors`     | `transport: "cors"` et `element.crossOrigin` nul                      |
-| `not-mse`      | `transport: "mse"` et une source qui ne commence pas par `blob:`      |
-| `not-running`  | pas de contexte, ou session hors `running` : `unlock()` dans un geste |
+| `reason`        | Condition, dans l'ordre où elle est testée                                                                                                                                                                 |
+| --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `native-hls`    | `transport: "native"`                                                                                                                                                                                      |
+| `no-web-audio`  | le navigateur n'a pas `AudioContext`                                                                                                                                                                       |
+| `not-ready`     | l'élément n'a encore ni `currentSrc` ni `src`                                                                                                                                                              |
+| `not-cors`      | `transport: "cors"` et `element.crossOrigin` nul                                                                                                                                                           |
+| `not-mse`       | `transport: "mse"` et une source qui ne commence pas par `blob:`                                                                                                                                           |
+| `not-running`   | pas de contexte, ou session hors `running` : `unlock()` dans un geste                                                                                                                                      |
+| `element-bound` | le navigateur refuse la source : l'élément en a déjà une, dans un AUTRE contexte (`InvalidStateError` en `cause`). Constaté au branchement seulement : `refusal()` et `routeRefusal()` ne le prévoient pas |
 
 Les messages sont en français ; **seuls les codes font contrat** (pour traduire, tester, journaliser).

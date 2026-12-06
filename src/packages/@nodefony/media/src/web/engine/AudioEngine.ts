@@ -52,12 +52,13 @@ export type RefusalCode =
   | "not-ready"
   | "not-mse"
   | "not-cors"
-  | "not-running";
+  | "not-running"
+  | "element-bound";
 
 export class MediaRouteError extends Error {
   readonly reason: RefusalCode;
-  constructor(reason: RefusalCode, message: string) {
-    super(message);
+  constructor(reason: RefusalCode, message: string, options?: ErrorOptions) {
+    super(message, options);
     this.name = "MediaRouteError";
     this.reason = reason;
   }
@@ -202,7 +203,21 @@ export function createAudioEngine(
   ): MediaElementAudioSourceNode => {
     let node = sources.get(element);
     if (node === undefined) {
-      node = ctx.createMediaElementSource(element);
+      try {
+        node = ctx.createMediaElementSource(element);
+      } catch (e) {
+        // Le seul refus prévu par la norme (Web Audio §1.4.2) : l'élément a
+        // déjà une source, dans un autre contexte. L'erreur du navigateur
+        // reste lisible en `cause`. Toute autre erreur est un défaut : elle
+        // sort telle quelle.
+        if (e instanceof DOMException && e.name === "InvalidStateError")
+          throw new MediaRouteError(
+            "element-bound",
+            "cet élément a déjà une source Web Audio, dans un autre contexte : il n'en accepte pas d'autre",
+            { cause: e },
+          );
+        throw e;
+      }
       sources.set(element, node);
     } else {
       // Élément déjà connu, resté branché en direct depuis son départ.

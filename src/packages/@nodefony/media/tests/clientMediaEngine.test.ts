@@ -216,7 +216,7 @@ describe("moteur — une source par élément, pour toujours", () => {
     expect(ctx.elementSources.get(second)?.to).toEqual([strip]);
   });
 
-  it("createMediaElementSource qui lève : l'erreur du navigateur sort telle quelle, rien n'est retenu, et un autre élément passe ensuite", async () => {
+  it("createMediaElementSource qui lève : MediaRouteError « element-bound », l'erreur du navigateur en cause, rien n'est retenu, et l'élément passe ensuite", async () => {
     const { engine, ctx } = bench();
     await engine.session.unlock();
     const bound = fakeElement("blob:https://media.example/ch1");
@@ -227,8 +227,11 @@ describe("moteur — une source par élément, pour toujours", () => {
     } catch (e) {
       thrown = e;
     }
-    expect(thrown).toBeInstanceOf(DOMException);
-    expect((thrown as DOMException).name).toBe("InvalidStateError");
+    expect(thrown).toBeInstanceOf(MediaRouteError);
+    expect((thrown as MediaRouteError).reason).toBe("element-bound");
+    const cause = (thrown as MediaRouteError).cause;
+    expect(cause).toBeInstanceOf(DOMException);
+    expect((cause as DOMException).name).toBe("InvalidStateError");
     expect(engine.attached).toBeNull();
     // L'échec n'est pas gardé : si le navigateur accepte plus tard, l'élément passe.
     ctx.refused.delete(bound);
@@ -245,7 +248,7 @@ describe("moteur — une source par élément, pour toujours", () => {
     const second = fakeElement("blob:https://media.example/ch2");
     attach(engine, first);
     ctx.refused.add(second);
-    expect(reason(() => attach(engine, second))).toBe("autre");
+    expect(reason(() => attach(engine, second))).toBe("element-bound");
     expect(engine.attached).toBeNull();
     expect(ctx.elementSources.get(first)?.to).toEqual([ctx.destination]);
   });
@@ -472,6 +475,19 @@ describe("moteur — un élément dans le graphe (attachSource)", () => {
     ).toBe("not-running");
     expect(engine.graph?.sources).toEqual([]);
     expect(ctx.elementSources.size).toBe(0);
+  });
+
+  it("élément déjà lié à un autre contexte : « element-bound » aussi par le graphe, et rien n'y entre", async () => {
+    const { engine, ctx } = bench();
+    await engine.session.unlock();
+    const video = fakeElement();
+    ctx.refused.add(video);
+    expect(
+      reason(() =>
+        engine.attachSource("tv", { element: asElement(video), ...MUSIC }),
+      ),
+    ).toBe("element-bound");
+    expect(engine.graph?.sources).toEqual([]);
   });
 
   it("detachSource : l'élément est rendu au son direct ; rattaché, sa source est reprise", async () => {
