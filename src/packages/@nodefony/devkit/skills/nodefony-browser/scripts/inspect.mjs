@@ -30,6 +30,9 @@
  *                        saisir, choisir, deposer, touche, voir, defiler, molette, attendre. Un écran qui se déplie
  *                        au clic n'existe pas tant qu'on ne l'a pas ouvert.
  * `@env` NF_BROWSER_FULLPAGE 1 = capture la page ENTIÈRE (défaut : la fenêtre)
+ * `@env` NF_BROWSER_FRAME sélecteur d'un `<iframe>` : la même mesure (thème, sondes, familles)
+ *   est rejouée DANS son document et rendue sous `frame` — y compris un cadre `sandbox` à
+ *   origine opaque, que la page ne peut pas lire. Cadre introuvable → code 65.
  * `@env` NF_BROWSER_PROBES sélecteurs CSS à sonder, séparés par des virgules (`libellé=sélecteur`) ;
  *                        `hôte >>> sélecteur` entre dans le Shadow DOM ouvert de l'hôte
  * `@env` NF_BROWSER_WIDTHS largeurs de la famille responsive (défaut 360,768,1280)
@@ -751,6 +754,26 @@ return (${measurePage.toString()})(args);
 })(${JSON.stringify({ probes: PROBES, families: [...active] })})`;
 
 const measured = await page.evaluate(expression);
+
+// `NF_BROWSER_FRAME` : un cadre `sandbox` sans `allow-same-origin` a une origine
+// OPAQUE — la page ne peut pas lire son document, donc aucun sélecteur ne le
+// traverse. Le pilote, lui, évalue dans n'importe quel cadre : la même
+// expression y est rejouée, et le thème, les sondes et les familles sont ceux
+// que le cadre CALCULE (un courriel dont `prefers-color-scheme` suit le
+// `color-scheme` de l'élément qui l'embarque, par exemple).
+const FRAME = process.env.NF_BROWSER_FRAME ?? "";
+if (FRAME !== "") {
+  const handle = await page.$(FRAME);
+  const frame = (await handle?.contentFrame()) ?? null;
+  if (frame === null) {
+    console.error(
+      `NF_BROWSER_FRAME : aucun <iframe> chargé ne répond à « ${FRAME} » sur ${page.url()}`,
+    );
+    await browser.close();
+    process.exit(65); // EX_DATAERR
+  }
+  measured.frame = { selector: FRAME, ...(await frame.evaluate(expression)) };
+}
 
 // ── Famille axe — l'audit d'accessibilité par un moteur dont c'est le métier ─
 //

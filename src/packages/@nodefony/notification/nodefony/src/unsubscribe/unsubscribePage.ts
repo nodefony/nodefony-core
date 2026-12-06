@@ -1,3 +1,4 @@
+import { escapeHtml } from "../html/escapeHtml";
 import { LAYOUT_PALETTE } from "../templates/defaultLayout";
 import { DEFAULT_UNSUBSCRIBE_TOPIC } from "./UnsubscribeLinks";
 import {
@@ -18,19 +19,6 @@ export interface IUnsubscribePageView {
   readonly nonce: string;
   /** Nom de l'application, en titre. */
   readonly appName: string;
-}
-
-const ESCAPES: Record<string, string> = {
-  "&": "&amp;",
-  "<": "&lt;",
-  ">": "&gt;",
-  '"': "&quot;",
-  "'": "&#39;",
-};
-
-/** Échappe une valeur pour le texte ET les attributs HTML. */
-function escapeHtml(value: string): string {
-  return value.replace(/[&<>"']/g, (c) => ESCAPES[c] ?? c);
 }
 
 const { light, dark } = LAYOUT_PALETTE;

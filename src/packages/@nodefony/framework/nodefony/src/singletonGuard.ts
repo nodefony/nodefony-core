@@ -19,8 +19,9 @@
 /**
  * `true` si l'environnement du kernel est celui du développement.
  *
- * Une seule définition pour tout le paquet : la sonde CSP de `Controller` et le
- * filet des singletons s'allument sur le même critère.
+ * Une seule définition : la sonde CSP de `Controller`, le filet des singletons,
+ * l'aperçu de la page de connexion et les outils de développement des modules
+ * (aperçu des gabarits de courriel) s'allument sur le même critère.
  *
  * @param environment - `kernel.environment`, tel quel.
  * @returns `true` en développement (`"development"` ou son alias `"dev"`).

@@ -18,6 +18,8 @@ notification/
 │   ├── config/{config.ts,defineModuleConfig.ts}  ← schéma Zod (source unique) + builder
 │   ├── service/NotificationService.ts        ← service injectable
 │   ├── controller/UnsubscribeController.ts   ← route publique de désinscription (RFC 8058)
+│   ├── controller/PreviewController.ts       ← aperçu des gabarits, monté en développement SEULEMENT
+│   ├── src/preview/previewPage.ts            ← pages de l'aperçu (PURES, sans script)
 │   ├── interfaces/INotificationService.ts    ← contrat public du service
 │   ├── interfaces/INotificationChannel.ts    ← contrat d'un canal + registre augmentable
 │   ├── src/Notifier.ts                       ← moteur PUR (file, boîte d'envoi, baux)
