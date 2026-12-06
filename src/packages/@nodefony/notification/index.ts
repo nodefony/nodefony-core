@@ -133,5 +133,6 @@ export {
 export {
   DEFAULT_HTML_LAYOUT,
   LAYOUT_PALETTE,
+  LAYOUT_STYLESHEET,
 } from "./nodefony/src/templates/defaultLayout";
 export type * from "./nodefony/interfaces";

@@ -1,0 +1,1281 @@
+{
+  "source": "https://www.caniemail.com/api/data.json",
+  "license": "MIT — © Rémi Parmentier, caniemail.com",
+  "lastUpdate": "2026-09-16 13:05:00 +0000",
+  "clients": [
+    "aol/android",
+    "aol/desktop-webmail",
+    "aol/ios",
+    "apple-mail/ios",
+    "apple-mail/macos",
+    "fastmail/desktop-webmail",
+    "free-fr/desktop-webmail",
+    "gmail/android",
+    "gmail/desktop-webmail",
+    "gmail/ios",
+    "gmail/mobile-webmail",
+    "gmx/android",
+    "gmx/desktop-webmail",
+    "gmx/ios",
+    "hey/desktop-webmail",
+    "ionos-1and1/android",
+    "ionos-1and1/desktop-webmail",
+    "laposte/android",
+    "laposte/desktop-webmail",
+    "laposte/ios",
+    "mail-ru/desktop-webmail",
+    "orange/android",
+    "orange/desktop-webmail",
+    "orange/ios",
+    "outlook/android",
+    "outlook/ios",
+    "outlook/macos",
+    "outlook/outlook-com",
+    "outlook/windows",
+    "outlook/windows-mail",
+    "protonmail/android",
+    "protonmail/desktop-webmail",
+    "protonmail/ios",
+    "rainloop/desktop-webmail",
+    "samsung-email/android",
+    "sfr/android",
+    "sfr/desktop-webmail",
+    "sfr/ios",
+    "t-online-de/desktop-webmail",
+    "thunderbird/macos",
+    "thunderbird/windows",
+    "web-de/android",
+    "web-de/desktop-webmail",
+    "web-de/ios",
+    "wp-pl/desktop-webmail",
+    "yahoo/android",
+    "yahoo/desktop-webmail",
+    "yahoo/ios"
+  ],
+  "features": {
+    "css-accent-color": {
+      "title": "accent-color",
+      "verdicts": "nnnyyn.nnnn...y.....ynnnnnnnnnnnn.ynyn.......nnn"
+    },
+    "css-align-items": {
+      "title": "align-items",
+      "verdicts": "nnnyyy.nnnnynyyyy.y.ynnnyyyynnyyy.yyyy.y.yny.nnn"
+    },
+    "css-animation": {
+      "title": "animation",
+      "verdicts": "nnnyyy.nnnnynyyya.a.nnnnnnnnnnnnn.ynan.n.yny.nnn"
+    },
+    "css-aspect-ratio": {
+      "title": "aspect-ratio",
+      "verdicts": "nnnyyn.nnnnynyyyy.y.ynnnnnnnnnyyy.nyyy.n.yny.nnn"
+    },
+    "css-at-font-face": {
+      "title": "@font-face",
+      "verdicts": "nnnyyn.nnnnnnyyny.n.nnnnnnnnanynn.ynnn.y.nny.nnn"
+    },
+    "css-at-import": {
+      "title": "@import",
+      "verdicts": "nnnyyn.nnnnnnyyny.n.nnnnnnnnyyynn.nnnn.n.nnynnnn"
+    },
+    "css-at-keyframes": {
+      "title": "@keyframes",
+      "verdicts": "nynyyy.nnnnynyyya.n.nnnnnnnnnnnnn.ynnn.y.yny.nyn"
+    },
+    "css-at-media-device-pixel-ratio": {
+      "title": "@media (-webkit-device-pixel-ratio)",
+      "verdicts": "nnnyyy.nnnnynyyyy.n.nyyyyyyynnynn.ynnn.n.yny.nnn"
+    },
+    "css-at-media-hover": {
+      "title": "@media (hover), @media (any-hover)",
+      "verdicts": "nnnyyu.nnnn...u...n.nuuuyyyynnyyy.ynnn.u.....nnn"
+    },
+    "css-at-media-orientation": {
+      "title": "@media (orientation)",
+      "verdicts": "nnnayy.yynnyyyyyy.n.yyyyyyyynnnnn.ynnn.n.yyy.nnn"
+    },
+    "css-at-media-prefers-color-scheme": {
+      "title": "@media (prefers-color-scheme)",
+      "verdicts": "nnnyyyynnnnynynyy.n.nyyyyyyynnnnn.ynnnnn.yny.nnn"
+    },
+    "css-at-media-prefers-reduced-motion": {
+      "title": "@media (prefers-reduced-motion)",
+      "verdicts": "nnnyyn.nnnnynyyyy.n.nyyyyyyynnaaa.ynyn.n.yny.nnn"
+    },
+    "css-at-media": {
+      "title": "@media",
+      "verdicts": "aaayyy.aaanyyyyyy.n.ayyyaaaannyaa.annn.n.yyy.aaa"
+    },
+    "css-at-supports": {
+      "title": "@supports",
+      "verdicts": "yyyyyn.nnnnynyyyy.n.nyyynnnnnnynn.ynnn.n.yny.yyy"
+    },
+    "css-backdrop-filter": {
+      "title": "backdrop-filter",
+      "verdicts": "nnnyyu.nnnnunuuuu.u.yuunnnynnnyyy.yyyy.u.unu.nnn"
+    },
+    "css-background-blend-mode": {
+      "title": "background-blend-mode",
+      "verdicts": "nnnyyy.ayanynyyyy.y.ynnnyyyynnyyy.yyyy.y.yny.nnn"
+    },
+    "css-background-clip": {
+      "title": "background-clip",
+      "verdicts": "nnnyyy.ayanynyyyy.y.ynnnyyyynnyyy.yyyy.y.yny.nnn"
+    },
+    "css-background-color": {
+      "title": "background-color",
+      "verdicts": "yyyyyy.yyyyyayyyy.y.yaaayyyyyyyyy.yyyy.y.yay.yyy"
+    },
+    "css-background-image": {
+      "title": "background-image",
+      "verdicts": "aaayyynyyyyyayyyy.y.yyyyyyyynnyyy.yyyyny.yay.aaa"
+    },
+    "css-background-origin": {
+      "title": "background-origin",
+      "verdicts": "nnnyyy.ayanynyyyy.y.ynnnyyyynnyyy.yyyy.y.yny.nnn"
+    },
+    "css-background-position": {
+      "title": "background-position",
+      "verdicts": "yyyyyy.yyyyyayyyy.y.yyyyyyyynnyyy.yyyy.y.yay.yyy"
+    },
+    "css-background-repeat": {
+      "title": "background-repeat",
+      "verdicts": "yyyyyy.yyyyyayyyy.y.yyyyyyyynnyyy.yyyy.y.yay.yyy"
+    },
+    "css-background-size": {
+      "title": "background-size",
+      "verdicts": "yyyyyy.ayanynyyyy.y.ynnnyyyynnyyy.yyyy.y.yny.yyy"
+    },
+    "css-background": {
+      "title": "background",
+      "verdicts": "aaayyy.yyyyyayyyy.y.yaaayyyyaayyy.yyyy.y.yay.aaa"
+    },
+    "css-block-inline-size": {
+      "title": "block-size & inline-size",
+      "verdicts": "nnnyyy.nnnnynyyyy.y.yunnnnnnnnyyy.yuyy.y.yny.nnn"
+    },
+    "css-border-collapse": {
+      "title": "border-collapse",
+      "verdicts": "yyyyyu.yyyyuyuuuu.u.yuuuyyyyyyyyy.yyyy.y.uyu.yyy"
+    },
+    "css-border-image": {
+      "title": "border-image",
+      "verdicts": "nnnyyy.nnnnynyyyy.y.ynnnnnnnnnyyy.yyyy.y.yny.nnn"
+    },
+    "css-border-inline-block-individual": {
+      "title": "border-inline & border-block individual logical properties",
+      "verdicts": "nnnyau.nnnnynyuyy.u.yuuunnnnnnyyy.ayyy.u.yny.nnn"
+    },
+    "css-border-inline-block-longhand": {
+      "title": "border-inline & border-block longhand properties",
+      "verdicts": "nnnyyu.nnnnynyuyy.u.yuuunnnnnnyyy.yyyy.u.yny.nnn"
+    },
+    "css-border-inline-block": {
+      "title": "border-inline & border-block",
+      "verdicts": "nnnynu.nnnnynyuyy.u.yuuunnnnnnyyy.nyyy.u.yny.nnn"
+    },
+    "css-border-radius-logical": {
+      "title": "border-radius logical properties",
+      "verdicts": "nnnynu.nnnn...u...u.yuuunnnnnnyyy.nyyy.u.....nnn"
+    },
+    "css-border-radius": {
+      "title": "border-radius",
+      "verdicts": "aaayyy.yyyyynyyyy.y.ynnnyyyynnyyy.yyyy.y.yny.aaa"
+    },
+    "css-border-spacing": {
+      "title": "border-spacing",
+      "verdicts": "yyyyyu.yyyyuyuuuu.u.yuuuyynynnyyy.yyyy.y.uyu.yyy"
+    },
+    "css-border": {
+      "title": "border",
+      "verdicts": "yyyyyy.yyyyyyyyyy.y.yyyyyyyyaayyy.yyyy.y.yyy.yyy"
+    },
+    "css-box-shadow": {
+      "title": "box-shadow",
+      "verdicts": "nnnyyy.ananynyyyy.y.ynnnyyyynnyyy.yyyy.y.yny.nnn"
+    },
+    "css-box-sizing": {
+      "title": "box-sizing",
+      "verdicts": "nnnyyy.yyynyyyyyy.y.ynnnyyyynnyyy.yyyy.y.yyy.nnn"
+    },
+    "css-caption-side": {
+      "title": "caption-side",
+      "verdicts": "yyyyyy.yyyyyyyyyy.y.yyyyyyyynnyyy.yyyy.y.yyy.yyy"
+    },
+    "css-clear": {
+      "title": "clear",
+      "verdicts": "aaayyu.ayyuuauuuu.u.yuuuayuynnyyy.yuuu.u.uau.aaa"
+    },
+    "css-clip-path": {
+      "title": "clip-path",
+      "verdicts": "nnnyyy.nnnnynyyyy.y.annnnnnnnnyyy.yyyy.y.yny.nnn"
+    },
+    "css-color-scheme": {
+      "title": "color-scheme CSS property",
+      "verdicts": "nnnyynunnnnununuu.u.nuuunnnnnunyn.yyanny.unu.nnn"
+    },
+    "css-column-count": {
+      "title": "column-count",
+      "verdicts": "nnnyyy.yyynynyyyy.y.yyyyyyyynnyyy.yyyy.y.yny.nnn"
+    },
+    "css-column-layout-properties": {
+      "title": "css column properties",
+      "verdicts": "nnnyyy.yyyy...y...u.yuuuyyyynnyyy.yyyy.y.....nnn"
+    },
+    "css-comments": {
+      "title": "CSS comments",
+      "verdicts": "ayayyu.ayyaunuuuu.a.annnyyyyyyyyy.yaaa.y.unu.aya"
+    },
+    "css-conic-gradient": {
+      "title": "conic-gradient()",
+      "verdicts": "nnnyyynnnnn...y...y.ynnnnnnnnnyyy.ayyyyy.....nnn"
+    },
+    "css-cursor": {
+      "title": "cursor",
+      "verdicts": "uuunauunnnnyanuuu.u.uuuunnnnuuuau.uuuuuy.uuu.aan"
+    },
+    "css-direction": {
+      "title": "direction",
+      "verdicts": "yyyyyy.yyyayyyyyy.y.yyyyyyyyyyyyy.yyyy.y.yyy.yyy"
+    },
+    "css-display-flex": {
+      "title": "display:flex",
+      "verdicts": "yyyyyy.ayayynyyyy.y.ynnnyyyynnyyy.yyyy.y.yny.yyy"
+    },
+    "css-display-grid": {
+      "title": "display:grid",
+      "verdicts": "yyyyyy.ayayynyyyy.y.ynnnyyyynnyyy.yyyy.y.yny.yyy"
+    },
+    "css-display-none": {
+      "title": "display:none",
+      "verdicts": "yyyyyy.yyynyyyyyy.y.yyyyyyyyaayyy.yyyy.y.yyy.yyy"
+    },
+    "css-display": {
+      "title": "display",
+      "verdicts": "aaayya.ayayyayyyy.y.yaaayyyyaayyy.yyyy.y.yay.aaa"
+    },
+    "css-empty-cells": {
+      "title": "empty-cells",
+      "verdicts": "nynyyu.yyyu...u.....nuuuyyyynnyyy.yuuu.......nyn"
+    },
+    "css-filter": {
+      "title": "filter",
+      "verdicts": "nnnyyn.nnnnynyyyy.y.annnnnnnnnyyy.yyyy.y.yny.nnn"
+    },
+    "css-flex-direction": {
+      "title": "flex-direction:column",
+      "verdicts": "nnnyyy.nnnnynyyyy.y.ynnnnyyynnyyy.yyyy.y.yny.nnn"
+    },
+    "css-flex-wrap": {
+      "title": "flex-wrap: wrap",
+      "verdicts": "nnnyyy.nnnnynyyyy.y.ynnnyyyynnyyy.yyyy.y.yny.nnn"
+    },
+    "css-float": {
+      "title": "float",
+      "verdicts": "aaayyy.ayayyayyyy.y.yyyyyyyynnyyy.yyyy.y.yay.aaa"
+    },
+    "css-font-kerning": {
+      "title": "font-kerning",
+      "verdicts": ".n.yy.yyyyy.n.......n...yyyyn.yyy.yuyuny.....nnn"
+    },
+    "css-font-size-adjust": {
+      "title": "font-size-adjust",
+      "verdicts": "uuuyyu.ayayyayuuu.u.yuuuyyyynnyyy.uuuu.y.uau.aaa"
+    },
+    "css-font-size": {
+      "title": "font-size",
+      "verdicts": "aaayyu.yyyyuauuuu.u.yuuuyyyyaayyy.auuu.y.uau.aaa"
+    },
+    "css-font-stretch": {
+      "title": "font-stretch",
+      "verdicts": ".nnyy.unyyy.u.......y...nyyyn.uyy.nnyyuy.....nnn"
+    },
+    "css-font-weight": {
+      "title": "font-weight",
+      "verdicts": "aaayyy.yyyyyyyyyy.y.yyayyyyyaayyy.yyyy.y.yyy.aaa"
+    },
+    "css-font": {
+      "title": "font shorthand",
+      "verdicts": "yyyyyy.yyyyyyyyyy.y.yyyyyyyyyyyyy.yyyy.y.yyy.yyy"
+    },
+    "css-function-clamp": {
+      "title": "clamp()",
+      "verdicts": "nnnyyn.ayayynyyyy.y.ynnnnnnnnnyyy.ayyy.y.yny.nnn"
+    },
+    "css-function-light-dark": {
+      "title": "light-dark()",
+      "verdicts": "unnyyunnnnn.n.a...a.aunnunnnnnuay.auaaay.....unn"
+    },
+    "css-function-max": {
+      "title": "max()",
+      "verdicts": "nnnyyn.ayayynyyyy.y.ynnnnnnnnnyyy.ayyy.y.yny.nnn"
+    },
+    "css-function-min": {
+      "title": "min()",
+      "verdicts": "nnnyyn.ayayynyyyy.y.ynnnnnnnnnyyy.ayyy.y.yny.nnn"
+    },
+    "css-gap": {
+      "title": "gap, column-gap, row-gap",
+      "verdicts": "nnnyyayaaan.n.y...y.ynnnaaaannyyy.yyyyyy.....nnn"
+    },
+    "css-grid-template": {
+      "title": "grid-template-* properties",
+      "verdicts": "nnnyynynnnnunuyuu.y.ynnnnnnnnnyyy.yyyyyy.uuu.nnn"
+    },
+    "css-height": {
+      "title": "height property",
+      "verdicts": "nnnyyy.yyyyyyyyyy.y.yyyyyyyyayyyy.yyyy.y.yyy.nnn"
+    },
+    "css-hyphenate-character": {
+      "title": "hyphenate-character",
+      "verdicts": "nnnyyu.nnnnunuuuu.u.auuunnnnnnyyy.yuuu...unu.nnn"
+    },
+    "css-hyphenate-limit-chars": {
+      "title": "hyphenate-limit-chars",
+      "verdicts": "nnnnnu.nnnnunuuuu.u.yuuunnnnnnyyy.nuuu.n.unu.nnn"
+    },
+    "css-hyphens": {
+      "title": "hyphens",
+      "verdicts": "unuyyu.nnnu...u.....yuuunnnnnnyyy.yyyy.......nnn"
+    },
+    "css-important": {
+      "title": "!important keyword",
+      "verdicts": "aaayyy.aaaaynyyyy.y.ynnnyyyyaaaaa.yaya.y.ynynaaa"
+    },
+    "css-inert-attribute": {
+      "title": "inert",
+      "verdicts": "nnnyyu.nnnnuuuuuu.u.uuuunnnnnnnan.yuuu.u.uuu.nnn"
+    },
+    "css-inline-size": {
+      "title": "inline-size ",
+      "verdicts": "nnnnnn.nnnnynyyyy.y.yynynnnnnnyyy.yyyy.y.yny.nnn"
+    },
+    "css-inset": {
+      "title": "inset",
+      "verdicts": "nnnyyu.nnnnunuuuu.u.nuuunnnnnnynn.nuuu.y.unu.nnn"
+    },
+    "css-intrinsic-size": {
+      "title": "fit-content, min-content, max-content",
+      "verdicts": "nnnyyy.yyay...y...y.ynnnaayynnyyy.nyyy.y.....nnn"
+    },
+    "css-justify-content": {
+      "title": "justify-content",
+      "verdicts": "nnnyyy.nnnnynyyyy.y.ynnnyyyynnyyy.yyyy.y.yny.nnn"
+    },
+    "css-left-right-top-bottom": {
+      "title": "left, right, top, bottom",
+      "verdicts": "nnnyyy.nnnnyyyyyy.y.ayyyyyyynnyyy.ayyy.y.yyy.nnn"
+    },
+    "css-letter-spacing": {
+      "title": "letter-spacing",
+      "verdicts": "yyyyyy.yyyyyyyyyy.y.yyyyyyyyaayyy.yyyy.y.yyy.yyy"
+    },
+    "css-line-height": {
+      "title": "line-height",
+      "verdicts": "yyyyyy.yyyyyyyyyy.y.yayayyyyaayyy.yyyy.y.yyy.yyy"
+    },
+    "css-linear-gradient": {
+      "title": "linear-gradient()",
+      "verdicts": "nnnyyyyayyyynyyyy.y.ynnnnnnnnnyyy.ayyyyy.yny.nnn"
+    },
+    "css-list-style-image": {
+      "title": "list-style-image",
+      "verdicts": "nnnyyy.nnnnyyyyyy.y.yynynnnnnnnny.yyyy.y.yyy.nnn"
+    },
+    "css-list-style-position": {
+      "title": "list-style-position",
+      "verdicts": "yyyyyy.yyyyyyyyyy.y.yyyyyyyynnyyy.yyyy.y.yyy.yyy"
+    },
+    "css-list-style-type": {
+      "title": "list-style-type",
+      "verdicts": "yyyyyy.yyyyyyyyyy.y.yyyyyyyyyyyyy.yyyy.y.yyy.yyy"
+    },
+    "css-list-style": {
+      "title": "list-style",
+      "verdicts": "aaayyy.aaaayyyyyy.y.yyyyyyayaanay.yyyy.y.yyy.aaa"
+    },
+    "css-margin-block-start-end": {
+      "title": "margin-block-start & margin-block-end",
+      "verdicts": "nnnnyu.nnnnynyuyy.u.yuuunnnnnnyyy.yuuu.u.yny.nnn"
+    },
+    "css-margin-inline-block": {
+      "title": "margin-inline & margin-block",
+      "verdicts": "nnnnyy.nnnnynyyyy.y.yyyynnnnnnyyy.nyyy.y.yny.nnn"
+    },
+    "css-margin-inline-start-end": {
+      "title": "margin-inline-start & margin-inline-end",
+      "verdicts": "nnnnyu.nnnnynyuyy.u.yuuunnnnnnyyy.yuuu.u.yny.nnn"
+    },
+    "css-margin": {
+      "title": "margin",
+      "verdicts": "aaayyy.aaaayyyyyy.y.ayyyaaaaaayyy.yyyy.y.yyy.aaa"
+    },
+    "css-mask-image": {
+      "title": "mask-image",
+      "verdicts": "nnnyyu.nnnnunuuuu.u.yuuunnynnnaaa.yuuu...unu.nnn"
+    },
+    "css-max-block-size": {
+      "title": "max-block-size",
+      "verdicts": "unuyyu.nnnu...u.....yuuunynnnnyyy.y..........nnn"
+    },
+    "css-max-height": {
+      "title": "max-height property",
+      "verdicts": "yyyyyy.yyyyyyyyyy.y.yyyyyyyynnyyy.yyyy.y.yyy.yyy"
+    },
+    "css-max-inline-size": {
+      "title": "max-inline-size",
+      "verdicts": "nnnyyu.nnnnunuuuu.u.yuuunnnnnnyyy.yuuu...unu.nnn"
+    },
+    "css-max-width": {
+      "title": "max-width",
+      "verdicts": "yyyyyy.yyyyyyyyyy.y.yyyyyyyyaayyy.yyyy.y.yyy.yyy"
+    },
+    "css-min-block-size": {
+      "title": "min-block-size",
+      "verdicts": "nnnyyu.nnnnunuuuu.u.yuuunnnnnnyyy.yuuu...unu.nnn"
+    },
+    "css-min-height": {
+      "title": "min-height property",
+      "verdicts": "yyyyyy.yyyyyyyyyy.y.yyyyyyyynnyyn.yyyn.y.yyy.yyy"
+    },
+    "css-min-inline-size": {
+      "title": "min-inline-size",
+      "verdicts": "unuyyu.nnnn...u.....yuuunynnnnyyy.yuuu.......nnn"
+    },
+    "css-min-width": {
+      "title": "min-width property",
+      "verdicts": "yyyyyy.yyyyyyyyyy.y.yyyyyyyynnyyy.yyyy.y.yyy.yyy"
+    },
+    "css-mix-blend-mode": {
+      "title": "mix-blend-mode",
+      "verdicts": "nnnyyn.ayanynyyyy.y.ynnnyyyynnyyy.yyyy.y.yny.nnn"
+    },
+    "css-modern-color": {
+      "title": "lch(), oklch(), lab(), oklab()",
+      "verdicts": "nnnyyy.nnnn...y...u.yuuunnnnnunyy.nuuu.n.....nnn"
+    },
+    "css-nesting": {
+      "title": "CSS Nesting",
+      "verdicts": "unuyauunnnnuuuuuu.u.nuaannnnnnaya.auanuy.uuu.nnn"
+    },
+    "css-object-fit": {
+      "title": "object-fit",
+      "verdicts": "nnnyyy.ayanynyyyy.y.ynnnyyyynnyyy.yyyy.y.yny.nnn"
+    },
+    "css-object-position": {
+      "title": "object-position",
+      "verdicts": "nnnyyy.ayanynyyyy.y.ynnnyyyynnyyy.yyyy.y.yny.nnn"
+    },
+    "css-opacity": {
+      "title": "opacity",
+      "verdicts": "nnnyyy.yyynynyyyy.y.nnnnyyyynnyyy.yyyy.y.yny.yyy"
+    },
+    "css-orphans": {
+      "title": "orphans",
+      "verdicts": "nnnyyu.nnnnunuuuu.u.yuuuyyyynnyyy.yuuu...unu.nnn"
+    },
+    "css-outline-offset": {
+      "title": "outline-offset",
+      "verdicts": "nnnyyyynnnn.n.y...y.ynnnnnnnnnyyy.yyyyyy.....nnn"
+    },
+    "css-outline": {
+      "title": "outline",
+      "verdicts": "yyyyyyyyyyyyyyyyy.y.ynnnyyyynnyyy.yyyyyy.yyy.yyy"
+    },
+    "css-overflow-wrap": {
+      "title": "overflow-wrap",
+      "verdicts": "unuaau.nnnu...u.....yuuunnnnnnyyy.yuuu.......nnn"
+    },
+    "css-overflow": {
+      "title": "overflow",
+      "verdicts": "aaaaay.aaaaaaayyy.y.ayayaaaannaaa.ayyy.y.aaa.aaa"
+    },
+    "css-padding-block-start-end": {
+      "title": "padding-block-start & padding-block-end",
+      "verdicts": "nnnnyu.nnnnynyuyy.u.yuuunnnnnnyyy.yuuu.u.yny.nnn"
+    },
+    "css-padding-inline-block": {
+      "title": "padding-inline & padding-block",
+      "verdicts": "nnnnyu.nnnnynyuyy.u.yuuunnnnnnyyy.nuuu.u.yny.nnn"
+    },
+    "css-padding-inline-start-end": {
+      "title": "padding-inline-start & padding-inline-end",
+      "verdicts": "nnnnyu.nnnnynyuyy.u.yuuunnnnnnyyy.yuuu.u.yny.nnn"
+    },
+    "css-padding": {
+      "title": "padding",
+      "verdicts": "yyyyyy.yyyyyyyyyy.y.yyyyyyyyaayyy.yyyy.y.yyy.yyy"
+    },
+    "css-position": {
+      "title": "position",
+      "verdicts": "aaaaaa.nnnnyyyayy.a.naaaanaannyyy.aaaa.y.yyy.aaa"
+    },
+    "css-pseudo-class-active": {
+      "title": ":active",
+      "verdicts": "yynnny.nnnnyyyyyy.n.nyynynaannyyy.nnnn.y.yyy.yyy"
+    },
+    "css-pseudo-class-checked": {
+      "title": ":checked",
+      "verdicts": "yyyyyy.nnnnnnynnn.n.nnnnaaaannnnn.ynnn.y.nny.yyy"
+    },
+    "css-pseudo-class-default": {
+      "title": ":default",
+      "verdicts": "yyyyyuunnnnnnyuuu.u.yuuuyyyannnnn.uuuuny.unu.yyy"
+    },
+    "css-pseudo-class-first-child": {
+      "title": ":first-child",
+      "verdicts": "yyyyyy.nnnnyyyyyy.n.nyyyyyaannynn.ynnn.y.yyy.yyy"
+    },
+    "css-pseudo-class-first-of-type": {
+      "title": ":first-of-type",
+      "verdicts": "yyyyyy.nnnnynyyyy.n.nyyyyyaannynn.ynnn.y.yny.yyy"
+    },
+    "css-pseudo-class-focus-visible": {
+      "title": ":focus-visible",
+      "verdicts": "yyuuyu.nnnnuuuuuu.u.uuuuauaanuyyy.yuuu.u.uuu.yyu"
+    },
+    "css-pseudo-class-focus-within": {
+      "title": ":focus-within",
+      "verdicts": "yyuuyu.nnnnuuuuuu.u.uuuuauannuyyy.yuuu.u.uuu.yyu"
+    },
+    "css-pseudo-class-focus": {
+      "title": ":focus",
+      "verdicts": "yynnny.nnnnnyyyny.n.nyynynaannyyy.ynnn.y.nyy.yyy"
+    },
+    "css-pseudo-class-has": {
+      "title": ":has()",
+      "verdicts": "nnnyyy.nnnnynyyyy.n.nnynnnnnnnnyy.ynnn.n.yny.nnn"
+    },
+    "css-pseudo-class-hover": {
+      "title": ":hover",
+      "verdicts": "yynyyy.aynnynyyyy.n.nyyyynaannyyy.ynnn.y.yny.yyy"
+    },
+    "css-pseudo-class-lang": {
+      "title": "lang()",
+      "verdicts": "nnnyyu.nnnn...u...n.nuuuyynnnnyyy.yunu.u.....nnn"
+    },
+    "css-pseudo-class-last-child": {
+      "title": ":last-child",
+      "verdicts": "yyyyyy.nnnnyyyyyy.n.nyyyyyaannynn.ynnn.y.yyy.yyy"
+    },
+    "css-pseudo-class-last-of-type": {
+      "title": ":last-of-type",
+      "verdicts": "yyyyyy.nnnnynyyyy.n.nyyyyyaannynn.ynnn.y.yny.yyy"
+    },
+    "css-pseudo-class-link": {
+      "title": ":link",
+      "verdicts": "yyyyyy.nnnnyyyyyy.n.nyyyyyaayyynn.ynnn.y.yyy.yyy"
+    },
+    "css-pseudo-class-not": {
+      "title": ":not",
+      "verdicts": "nnnyyy.nnnnynyyyy.n.nyyynnnnnnynn.ynnn.y.yny.nnn"
+    },
+    "css-pseudo-class-nth-child": {
+      "title": ":nth-child",
+      "verdicts": "nnnyyy.nnnnynyyyy.n.nyyynnnnnnynn.ynnn.y.yny.nnn"
+    },
+    "css-pseudo-class-nth-last-child": {
+      "title": ":nth-last-child",
+      "verdicts": "nnnyyy.nnnnynyyyy.n.nyyynnnnnnynn.ynnn.y.yny.nnn"
+    },
+    "css-pseudo-class-nth-last-of-type": {
+      "title": ":nth-last-of-type",
+      "verdicts": "nnnyyy.nnnnynyyyy.n.nyyynnnnnnnnn.ynnn.y.yny.nnn"
+    },
+    "css-pseudo-class-nth-of-type": {
+      "title": ":nth-of-type",
+      "verdicts": "nnnyyy.nnnnynyyyy.n.nyyynnnnnnnnn.ynnn.y.yny.nnn"
+    },
+    "css-pseudo-class-only-child": {
+      "title": ":only-child",
+      "verdicts": "yyyyyy.nnnnyyyyyy.n.nyyyyyaannynn.ynnn.y.yyy.yyy"
+    },
+    "css-pseudo-class-only-of-type": {
+      "title": ":only-of-type",
+      "verdicts": "yyyyyy.nnnnyyyyyy.n.nyyyyyaannynn.ynnn.y.yyy.yyy"
+    },
+    "css-pseudo-class-target": {
+      "title": ":target",
+      "verdicts": "yynnnn.nnnnnyynnn.n.nynnyyaannynn.ynnn.y.nyy.yyy"
+    },
+    "css-pseudo-class-visited": {
+      "title": ":visited",
+      "verdicts": "yynnny.nnnnnynyny.n.nnynyyaannnnn.nnnn.y.nyn.yyy"
+    },
+    "css-pseudo-element-after": {
+      "title": "::after",
+      "verdicts": "nnnyyy.nnnnynyyyy.n.nnnnnaaannynn.ynnn.y.yny.nnn"
+    },
+    "css-pseudo-element-before": {
+      "title": "::before",
+      "verdicts": "nnnyyy.nnnnynyyyy.n.nnnnnaaannynn.ynnn.y.yny.nnn"
+    },
+    "css-pseudo-element-first-letter": {
+      "title": "::first-letter",
+      "verdicts": "yyyyyy.nnnnyyyyyy.n.nnyynaaannynn.ynnn.y.yyy.yyy"
+    },
+    "css-pseudo-element-first-line": {
+      "title": "::first-line",
+      "verdicts": "yyyyyy.nnnnyyyyyy.n.nnyynaaannynn.ynnn.y.yyy.yyy"
+    },
+    "css-pseudo-element-marker": {
+      "title": "::marker",
+      "verdicts": "yyyyyy.nnnn...y...n.nnyynnnnnnnyy.ynnn.y.....yyy"
+    },
+    "css-pseudo-element-placeholder": {
+      "title": "::placeholder",
+      "verdicts": "yyyyyy.nnnnnnynnn.n.nnnnnaaannnnn.ynnn.y.nny.yyy"
+    },
+    "css-radial-gradient": {
+      "title": "radial-gradient()",
+      "verdicts": "nnnyyyyayyyynyyyy.y.yyyynnnnnnyyy.yyyyyy.yny.nnn"
+    },
+    "css-resize": {
+      "title": "resize",
+      "verdicts": "nnnnau.nnnuunnuuu.u.yuunnnnnnnaan.yuun.u.unn.nnn"
+    },
+    "css-rgb": {
+      "title": "rgb()",
+      "verdicts": "aaayyy.aaaayayyyy.y.yaaayyyyaayyy.yyyy.y.yay.aaa"
+    },
+    "css-rgba": {
+      "title": "rgba()",
+      "verdicts": "aaayyy.aaaaynyyyy.y.ynnnyyyynnyyy.yyyy.y.yny.aaa"
+    },
+    "css-scroll-snap": {
+      "title": "scroll-snap",
+      "verdicts": "nnnyyn.nnnn...y...y.ynnnnnnnnnyyy.yyyy.y.....nnn"
+    },
+    "css-selector-adjacent-sibling": {
+      "title": "Adjacent sibling combinator",
+      "verdicts": "yyyyyy.ayanyayyyy.y.yyyyyyyynnynn.ynyn.y.yay.yyy"
+    },
+    "css-selector-attribute": {
+      "title": "Attribute selector",
+      "verdicts": "aaayyy.aaanynyyyn.y.ayyyaaaannnnn.ynyn.y.yny.aaa"
+    },
+    "css-selector-chaining": {
+      "title": "Chaining selectors",
+      "verdicts": "yyyyyy.ayanyayyyy.y.yyyyyyynnnynn.ynyn.y.yay.yyy"
+    },
+    "css-selector-child": {
+      "title": "Child combinator",
+      "verdicts": "yyyyyy.ayanynyyyy.y.yynyyyyynnynn.ynyn.y.yny.yyy"
+    },
+    "css-selector-class": {
+      "title": "Class selector",
+      "verdicts": "yyyyyy.ayanyyyyyy.y.yyyyyyyyyyynn.ynyn.y.yyy.yyy"
+    },
+    "css-selector-descendant": {
+      "title": "Descendant combinator",
+      "verdicts": "yyyyyy.ayanyayyyy.y.yyyyyyyyyyynn.ynyn.y.yay.yyy"
+    },
+    "css-selector-general-sibling": {
+      "title": "General sibling combinator",
+      "verdicts": "yyyyyy.ayanynyyyy.y.yyyyyyyynnynn.ynyn.y.yny.yyy"
+    },
+    "css-selector-grouping": {
+      "title": "Grouping selectors",
+      "verdicts": "yyyyyy.ayanyayyyy.y.yyyyyyyyyyynn.ynyn.y.yay.yyy"
+    },
+    "css-selector-id": {
+      "title": "ID selector",
+      "verdicts": "yyyyyy.ayanyyyyyn.y.yyyyyyyyyyynn.ynyn.y.yyy.yyy"
+    },
+    "css-selector-type": {
+      "title": "Type selector",
+      "verdicts": "yyyyyy.ayanynyyyy.y.yyyyyyyyyyynn.ynyn.y.yny.yyy"
+    },
+    "css-selector-universal": {
+      "title": "Universal selector *",
+      "verdicts": "yyyyyy.ayanyyyyyy.y.nyyyyyyynnynn.ynyn.y.yyy.yyy"
+    },
+    "css-shape-margin": {
+      "title": "shape-margin",
+      "verdicts": "nnnyyu.nnnn...u...u.yuuunnynnnyyy.yuuu.y.....nnn"
+    },
+    "css-shape-outside": {
+      "title": "shape-outside",
+      "verdicts": "nnnyyu.nnnn...u...u.yuuunnynnnyyy.yuuu.y.....nnn"
+    },
+    "css-sytem-ui": {
+      "title": "system-ui, ui-serif, ui-sans-serif, ui-rounded, ui-monospace",
+      "verdicts": "ayyyyy.ayyy.y.y...y.yayyayyynnayy.aayyya.....ayy"
+    },
+    "css-tab-size": {
+      "title": "tab-size",
+      "verdicts": "unuyyu.nnnunnyuny...nuuunyyynnyyy.yuuu...nny.nnn"
+    },
+    "css-table-layout": {
+      "title": "table-layout",
+      "verdicts": "uyuyyu.yyyu...u.....yuuuyynynnyyy.yuuu.......yyy"
+    },
+    "css-text-align-last": {
+      "title": "text-align-last",
+      "verdicts": ".n.yy.yyyyy.........y...nnnnn.yyy.y...y......nnn"
+    },
+    "css-text-align": {
+      "title": "text-align",
+      "verdicts": "aaayyy.ayyayayyyy.y.yaaaayyyaayyy.ayyy.y.yay.aaa"
+    },
+    "css-text-decoration-color": {
+      "title": "text-decoration-color",
+      "verdicts": "yyyyyy.ayanynyyyy.y.yynyyyyynnyyy.yyyy.y.yny.yyy"
+    },
+    "css-text-decoration-line": {
+      "title": "text-decoration-line",
+      "verdicts": "nyyyyu.yyyyunuuuu.u.yuuuyyyynnyyy.yuuu.y.unu.yyy"
+    },
+    "css-text-decoration-skip-ink": {
+      "title": "text-decoration-skip-ink",
+      "verdicts": "nnnyyy.nnnnunuyuu.y.yunnnnnnnnyyy.yuyu.y.unu.nnn"
+    },
+    "css-text-decoration-style": {
+      "title": "text-decoration-style",
+      "verdicts": "nyyyyu.yyyyunuuuu.u.yuuuyyyynnyyy.yuuu.y.unu.yyy"
+    },
+    "css-text-decoration-thickness": {
+      "title": "text-decoration-thickness",
+      "verdicts": "nnnyyy.nnnnynyyyy.y.ynnynnnnnnyyy.nnyy.y.yny.nnn"
+    },
+    "css-text-decoration": {
+      "title": "text-decoration",
+      "verdicts": "yyyyyy.ayayyaayyy.y.yyynyyyyaayyn.yyyn.y.yaa.yyy"
+    },
+    "css-text-emphasis-position": {
+      "title": "text-emphasis-position",
+      "verdicts": "nnnyyu.nnnnynyuyy.u.yuuunnynnnyyy.nuuu.u.yny.nnn"
+    },
+    "css-text-emphasis": {
+      "title": "text-emphasis",
+      "verdicts": "nnnyyu.nyynynyuyy.u.yuuunyyynnyyy.nuuu.u.yny.nnn"
+    },
+    "css-text-indent": {
+      "title": "text-indent",
+      "verdicts": "aaayyy.aaaayyyyyy.y.ayyyyyyyyyyay.yyyy.y.yyy.aaa"
+    },
+    "css-text-justify": {
+      "title": "text-justify",
+      "verdicts": "nnnnnu.nanauauuuu.u.auuunnnaanyan.nuuu.u.unu.nan"
+    },
+    "css-text-orientation": {
+      "title": "text-orientation",
+      "verdicts": "nnnyyu.yyyyunuuuu.u.yuuuyyyynnyyy.yuuu.y.unu.nnn"
+    },
+    "css-text-overflow": {
+      "title": "text-overflow",
+      "verdicts": "nnnyyy.ayayynyyyy.y.yynyyyyynnyyy.nyyy.y.yny.nnn"
+    },
+    "css-text-shadow": {
+      "title": "text-shadow",
+      "verdicts": "yyyyyy.nnnnyyyyyy.y.yyyynnnnnnyyy.yyyy.y.yyy.yyy"
+    },
+    "css-text-transform": {
+      "title": "text-transform",
+      "verdicts": "yyyyyy.yyyyyyyyyy.y.yyyyyyyyaayyy.yyyy.y.yyy.yyy"
+    },
+    "css-text-underline-offset": {
+      "title": "text-underline-offset",
+      "verdicts": "nnnyyy.nnnnynyyyy.y.ynnynnnnnnyyy.ynyy.y.yny.nnn"
+    },
+    "css-text-underline-position": {
+      "title": "text-underline-position",
+      "verdicts": "nnnaau.yyayunuuuu.u.yuuuyanynnyyy.yuuu.y.unu.nnn"
+    },
+    "css-text-wrap": {
+      "title": "text-wrap",
+      "verdicts": "nnnyyu.nnnnunuuuu.u.yuuunnnnnnyyy.yuuu.u.unu.nnn"
+    },
+    "css-transform": {
+      "title": "transform",
+      "verdicts": "nnnyyy.nnnnynyyyy.y.nnnnnnnnnnyyy.yyyy.y.yny.nnn"
+    },
+    "css-transition": {
+      "title": "transition",
+      "verdicts": "aaayyyynnnnuuuauu.y.ynnnnnnnnnuyn.anynuy.uuu.aaa"
+    },
+    "css-unit-calc": {
+      "title": "CSS calc() function",
+      "verdicts": "nnnyyy.ayayynyyyy.y.ynnnnnnnnnyyy.yyyy.yyyny.nnn"
+    },
+    "css-unit-ch": {
+      "title": "ch unit",
+      "verdicts": "nnnyyy.yyyyynyyyy.y.ynnnyyyynnyyy.yyyy.yyyny.nnn"
+    },
+    "css-unit-cm": {
+      "title": "cm unit",
+      "verdicts": "yyyyyy.yyyyyyyyyy.y.yyyyyyyyyyyyy.yyyy.yyyyy.yyy"
+    },
+    "css-unit-em": {
+      "title": "em unit",
+      "verdicts": "yyyyyy.yyyyyyyyyy.y.yyyyyyyyyyyyy.yyyy.yyyyy.yyy"
+    },
+    "css-unit-ex": {
+      "title": "ex unit",
+      "verdicts": "yyyyyy.yyyyyyyyyy.y.yyyyyyyyyyyyy.yyyy.yyyyy.yyy"
+    },
+    "css-unit-in": {
+      "title": "in unit",
+      "verdicts": "yyyyyy.yyyyyyyyyy.y.yyyyyyyyyyyyy.yyyy.yyyyy.yyy"
+    },
+    "css-unit-initial": {
+      "title": "initial unit",
+      "verdicts": "nnnyyy.aaayynyyyy.y.ynnnyyyynnyyy.yyyy.yyyny.nnn"
+    },
+    "css-unit-mm": {
+      "title": "mm unit",
+      "verdicts": "yyyyyy.yyyyyyyyyy.y.yyyyyyyyyyyyy.yyyy.yyyyy.yyy"
+    },
+    "css-unit-pc": {
+      "title": "pc unit",
+      "verdicts": "yyyyyy.yyyyyyyyyy.y.yyyyyyyyyyyyy.yyyy.yyyyy.yyy"
+    },
+    "css-unit-percent": {
+      "title": "% unit",
+      "verdicts": "yyyyyy.yyyyyyyyyy.y.yyyyyyyyyyyyy.yyyy.yyyyy.yyy"
+    },
+    "css-unit-pt": {
+      "title": "pt unit",
+      "verdicts": "yyyyyy.yyyyyyyyyy.y.yyyyyyyyyyyyy.yyyy.yyyyy.yyy"
+    },
+    "css-unit-px": {
+      "title": "px unit",
+      "verdicts": "yyyyyy.yyyyyyyyyy.y.yyyyyyyyyyyyy.yyyy.yyyyy.yyy"
+    },
+    "css-unit-rem": {
+      "title": "rem unit",
+      "verdicts": "nnnyyy.yyyyynyyyy.y.ynnnyyyynnyyy.yyyy.yyyny.nnn"
+    },
+    "css-unit-vh": {
+      "title": "vh unit",
+      "verdicts": "yyyayn.yyyyanyyyy.y.ynnnyyyynnyyy.ynyy.yyany.yyy"
+    },
+    "css-unit-vmax": {
+      "title": "vmax unit",
+      "verdicts": "nnnyyy.yyyyanyyyy.y.ynnnyyyynnyyy.yyyy.yyany.nnn"
+    },
+    "css-unit-vmin": {
+      "title": "vmin unit",
+      "verdicts": "nnnyyy.yyyyanyyyy.y.ynnnyyyynnyyy.ynyy.yyany.nnn"
+    },
+    "css-unit-vw": {
+      "title": "vw unit",
+      "verdicts": "yyyyyn.yyyyynyyyy.y.ynnnyyyynnyyy.yyyy.yyyny.yyy"
+    },
+    "css-user-select": {
+      "title": "user-select",
+      "verdicts": "nnnayu.nnnuunuuuu.u.yuuunnnnnnaaa.yuuu.u.unn.nnn"
+    },
+    "css-variables": {
+      "title": "CSS Variables (Custom Properties)",
+      "verdicts": "nnnyyn.nnnnynyyyy.y.nnnnnnnnnnyyy.yyyy.yyyny.nnn"
+    },
+    "css-vertical-align": {
+      "title": "vertical-align",
+      "verdicts": "yyyyyy.yyyyyyyyyy.y.yyyyyyyyyyyyy.yyyy.y.yyy.yyy"
+    },
+    "css-visibility": {
+      "title": "visibility",
+      "verdicts": "ynyyyy.nnnnyyyyyy.y.ynnnyyyynnyyy.yyyy.y.yyy.yyy"
+    },
+    "css-white-space-collapse": {
+      "title": "white-space-collapse",
+      "verdicts": "nnnyyu.nnnn...u.....yuuunnnnnnyyy.yuuu.......nnn"
+    },
+    "css-white-space": {
+      "title": "white-space",
+      "verdicts": "yyyyyy.ayayayyyay.y.yyyyyyyynnyyy.nayy.y.ayy.aya"
+    },
+    "css-widows": {
+      "title": "widows",
+      "verdicts": "nnnyyu.nnnnunuuuu.u.yuuuyyyynnyyy.yuuu...unu.nnn"
+    },
+    "css-width": {
+      "title": "width property",
+      "verdicts": "yyyyyy.yyyyyyyyyy.a.yyyyyyyyayyyy.yyyy.y.yyy.yyy"
+    },
+    "css-word-break": {
+      "title": "word-break",
+      "verdicts": "nnnaay.ayaannyany.y.ynanaaaaynaya.ayyy.y.nny.nnn"
+    },
+    "css-word-spacing": {
+      "title": "word-spacing",
+      "verdicts": "naayyu.yyyyuauuuu.u.yuuuyyyynnyyy.yuuu.y.uau.aaa"
+    },
+    "css-word-wrap": {
+      "title": "word-wrap",
+      "verdicts": "...yy..aa...............ny.ynnaya.............y."
+    },
+    "css-writing-mode": {
+      "title": "writing-mode",
+      "verdicts": "nnnyyn.ayayynyyyy.y.ynnnyyyynnyyy.yyyy.y.yny.nnn"
+    },
+    "css-z-index": {
+      "title": "z-index",
+      "verdicts": "yyyyyy.nnnnyyyyyy.y.nyyyyyyynnyyy.yyyy.y.yyy.yyy"
+    },
+    "html-abbr": {
+      "title": "<abbr> element",
+      "verdicts": "nnnyyyyyyyy.y.n...y.nunnyyyynnuyy.yuyyyy..y..nnn"
+    },
+    "html-acronym": {
+      "title": "<acronym> element",
+      "verdicts": "nnnyyuuyyyy.y.u...u.nuuuyyyynnyyy.yyyyyy..y..nnn"
+    },
+    "html-address": {
+      "title": "address",
+      "verdicts": "yyyyyy.yyyynyyynn.y.ynnnyyyyyyyyy.yyyy.y.nyy.yyy"
+    },
+    "html-align": {
+      "title": "align attribute",
+      "verdicts": "yyyyyy.yyyyyyyayy.y.yyyyyyayyyyay.yyyy.y.yyy.yyy"
+    },
+    "html-anchor-links": {
+      "title": "Local anchors",
+      "verdicts": "nayyyy.yynynyynyy.n.yynnyyyyyynyn.nnnn.y.nyy.nan"
+    },
+    "html-aria-describedby": {
+      "title": "aria-describedby attribute",
+      "verdicts": "nnnyyn.nnnnnnynny.y.nnnnyyyynnyyy.yyyy.n.nny.nnn"
+    },
+    "html-aria-hidden": {
+      "title": "aria-hidden attribute",
+      "verdicts": "nnnyyy.yyyynnynny.y.ynnnyyyyynyyy.yyyy.n.nny.nnn"
+    },
+    "html-aria-label": {
+      "title": "aria-label attribute",
+      "verdicts": "nnnyyy.yyyynnynny.y.ynnnyyyyynyyy.yyyy.n.nny.nnn"
+    },
+    "html-aria-labelledby": {
+      "title": "aria-labelledby attribute",
+      "verdicts": "nnnyyn.nnnnnnynny.y.ynnnyyynnnyyy.yyyy.n.nny.nnn"
+    },
+    "html-aria-live": {
+      "title": "aria-live attribute",
+      "verdicts": "nnnyyy.yyyynnynny.y.ynnnnnnnanyyy.yyyy.n.nny.nnn"
+    },
+    "html-audio": {
+      "title": "<audio> element",
+      "verdicts": "nnnyyn.nnnnnnnnyn.n.nnnnnnnnnnnnn.yyyy.yynnn.nnn"
+    },
+    "html-background": {
+      "title": "background attribute",
+      "verdicts": "yyyyyyyayayyyynyy.y.yyyyyyyyanyyy.yyyyyy.yyy.yyy"
+    },
+    "html-base": {
+      "title": "<base>",
+      "verdicts": "aaayya.aaaannyany.n.nnnnnaaaynnan.ynnn.y.nny.aaa"
+    },
+    "html-bdi": {
+      "title": "<bdi> element",
+      "verdicts": "nnnyyy.nnnnnnynnn.y.nnnnnnnnnnyyy.yyyy.y.nny.nnn"
+    },
+    "html-blockquote": {
+      "title": "<blockquote> element",
+      "verdicts": "yyyyyy.yyyyyyyayy.y.yyyyyyyyyyyyy.yyyy.y.yyy.yyy"
+    },
+    "html-body": {
+      "title": "<body> element",
+      "verdicts": "nanyyn.aaaayyyayy.n.naaaaanayynnn.ynnn.y.yyy.nan"
+    },
+    "html-button-reset": {
+      "title": "<button type=\"reset\"> element",
+      "verdicts": "nnnyyy.yyaynnynna.y.ayyyynyynnnyy.yyay.a.nny.nnn"
+    },
+    "html-button-submit": {
+      "title": "<button type=\"submit\"> element",
+      "verdicts": "yyyyyy.yyaynnynna.y.ayyyynnnnnnyy.yyay.y.nny.yyn"
+    },
+    "html-cellpadding": {
+      "title": "cellpadding attribute",
+      "verdicts": "yyyyyu.yyyyuyuuuu.u.yuuuyyyyyyyyy.yuuu.y.uyu.yyy"
+    },
+    "html-cellspacing": {
+      "title": "cellspacing attribute",
+      "verdicts": "yyyyyu.yyyyuyuuuu.u.yuuuyyyyyyyyy.yuuu.y.uyu.yyy"
+    },
+    "html-code": {
+      "title": "<code> element",
+      "verdicts": "yyyyyyyyyyy.y.y...y.ynnnyyyyyyyyy.yyyyyy..u..yyy"
+    },
+    "html-command-attribute": {
+      "title": "command and commandfor attributes",
+      "verdicts": "nnnyyu.nnnnnnuu.n.u.uuuununnnnnan.auuu.y.nnu.nnn"
+    },
+    "html-comments": {
+      "title": "HTML comments",
+      "verdicts": "yyyyyu.yyyyuyuuuu.u.yuuuyyyyyyyyy.yuuu.y.uyu.yyy"
+    },
+    "html-del": {
+      "title": "<del> element",
+      "verdicts": "yyyyyy.yyyyyyyyyy.y.yyyyyyyyyyyyy.yyyy.y.yyy.yyy"
+    },
+    "html-dfn": {
+      "title": "<dfn> element",
+      "verdicts": "yyyyyuuyyyy.y.u...u.nuuuyyyyaayyy.yyyyny..y..yyy"
+    },
+    "html-dialog": {
+      "title": "<dialog> element",
+      "verdicts": "nnnyyn.ynnnnnynnn.y.nnnnnnnnnnynn.yyyy.y.nny.nnn"
+    },
+    "html-dir": {
+      "title": "dir attribute",
+      "verdicts": "yyyyyy.yyyaynyyyy.y.yaaayyyyaayyy.yyyy.y.yny.yyy"
+    },
+    "html-div": {
+      "title": "<div> element",
+      "verdicts": "yyyyyy.yyyyyyyyyy.y.yyyyyyyyyyyyy.yyyy.y.yyy.yyy"
+    },
+    "html-doctype": {
+      "title": "HTML5 doctype",
+      "verdicts": "nyyyyy.yyyyyyynyn.y.yyynyyyynynyn.nyyn.n.yyy.nyy"
+    },
+    "html-form": {
+      "title": "<form> element",
+      "verdicts": "yyyyyn.yyaynnynnn.n.nnnnyyaannnnn.yyny.y.nny.yyn"
+    },
+    "html-h1-h6": {
+      "title": "<h1> to <h6> elements",
+      "verdicts": "yyyyyy.yyyyyyyyyy.y.yyyyyyyyyyyyy.yyyy.y.yyy.yyy"
+    },
+    "html-height": {
+      "title": "height attribute",
+      "verdicts": "yyyyyy.yyyyyyynyy.y.yyyyyyyyayyyy.yyyy.y.yyy.yyy"
+    },
+    "html-hidden": {
+      "title": "hidden attribute",
+      "verdicts": "unuyyu.nnnnunuuuu.u.auuunnnnnnyyy.yyyy.y.unu.nnn"
+    },
+    "html-hr": {
+      "title": "<hr> element",
+      "verdicts": "yyyyyuuyyyy.u.u...u.yuuuyyyyyyyyy.yyyyuy..u..yyy"
+    },
+    "html-image-maps": {
+      "title": "Image maps",
+      "verdicts": "nynyyy.yyyyyyynyy.y.yyyyyyyyynnyy.yyyy.y.yyy.nyy"
+    },
+    "html-img": {
+      "title": "<img> element",
+      "verdicts": "yyyyyyyyyyy.u.y...y.yuyyyyyyyyuyy.yuyyuu..u..yyy"
+    },
+    "html-input-checkbox": {
+      "title": "<input type=\"checkbox\"> element",
+      "verdicts": "yyyyyy.yyyynnynnn.n.ynnnyyyynnnnn.ynnn.a.nny.yyy"
+    },
+    "html-input-hidden": {
+      "title": "<input type=\"hidden\"> element",
+      "verdicts": "yyyyyy.yyyynnynnn.n.ynnnyyyynnnnn.ynnn.a.nny.yyy"
+    },
+    "html-input-radio": {
+      "title": "<input type=\"radio\"> element",
+      "verdicts": "yyyyyy.yyyynnynnn.n.ynnnyyyynnnnn.ynnn.a.nny.yyy"
+    },
+    "html-input-reset": {
+      "title": "<input type=\"reset\"> element",
+      "verdicts": "yyyyyy.yyaynnynnn.n.ynnnyyyynnnnn.ynnn.a.nny.yyy"
+    },
+    "html-input-submit": {
+      "title": "<input type=\"submit\"> element",
+      "verdicts": "yyyyyy.yyaynnynnn.n.ynnnyynnnnnnn.ynnn.y.nny.yyn"
+    },
+    "html-input-text": {
+      "title": "<input type=\"text\"> element",
+      "verdicts": "yyyyyy.yyyynnynnn.n.ynnnnyyynnnnn.nnnn.a.nny.nyy"
+    },
+    "html-lang": {
+      "title": "lang attribute",
+      "verdicts": "yayyyy.yyyynnynnn.y.yynyyyyyyyyyy.yyyy.y.nny.aaa"
+    },
+    "html-link": {
+      "title": "<link> element",
+      "verdicts": "nnnyyn.nnnnnnynnn.n.nnnnnnnnyynnn.nnnn.n.nnynnnn"
+    },
+    "html-lists": {
+      "title": "<ul>, <ol> and <dl>",
+      "verdicts": "aaayyy.aaaayyyyyy.y.ayyyaaaaaayyy.yyyy.y.yyy.aaa"
+    },
+    "html-loading-attribute": {
+      "title": "loading attribute",
+      "verdicts": "nnnyyn.nnnnnnyann.y.ynnnnnnnnnnyn.ynyn.y.nny.nnn"
+    },
+    "html-mailto-links": {
+      "title": "mailto: links",
+      "verdicts": "ayyyyy.yyyyyyyyya.y.yaanyyyyyyayy.yyyy.y.yyy.ayy"
+    },
+    "html-marquee": {
+      "title": "<marquee> element",
+      "verdicts": "yayyyn.nnnnnnynnn.a.nynyyyaannyay.yyyy.yynny.yay"
+    },
+    "html-meta-color-scheme": {
+      "title": "color-scheme meta tag",
+      "verdicts": "nnnnyn.ananununuu.u.nuuunnnnnnnnn.nnnn.y.unu.nnn"
+    },
+    "html-meter": {
+      "title": "<meter> element",
+      "verdicts": "nnnyyy.annnnnynnn.y.nnnnyyyynnyyy.yyyy.y.nny.nnn"
+    },
+    "html-object": {
+      "title": "<object> element",
+      "verdicts": "nnnyan.nnnnnnannn.n.nnnnnnnnnnnnn.annn.a.nna.nnn"
+    },
+    "html-p": {
+      "title": "<p> element",
+      "verdicts": "yyyyyy.yyyyyyyyyy.y.yyyyyyyyyyyyy.yyyy.y.yyy.yyy"
+    },
+    "html-picture": {
+      "title": "<picture> element",
+      "verdicts": "nnnyan.nnnnnnynnn.y.nnnnnnnnnnnnn.yyyy.y.nny.nnn"
+    },
+    "html-popover": {
+      "title": "popover attribute",
+      "verdicts": "nnnyyn.nnnnunynun.u.auuunnnnnnyyy.ayyn.n.uny.nnn"
+    },
+    "html-pre": {
+      "title": "<pre> element",
+      "verdicts": "yyyyyyyyyyy.y.yuu.y.yyyyyyyyyyyyy.yyyyyy.uuu.yyy"
+    },
+    "html-progress": {
+      "title": "<progress> element",
+      "verdicts": "nnnyyy.annnnnynnn.y.nnnnnnnnnnyyy.yyyy.y.nny.nnn"
+    },
+    "html-required": {
+      "title": "required attribute",
+      "verdicts": "nnnyyy.annnnnynnn.a.nnnnyynnnnnan.yyan.y.nny.nnn"
+    },
+    "html-role": {
+      "title": "role attribute",
+      "verdicts": "aaayyy.yyyynnynnn.y.ynnnyyyyynyyy.yyyy.y.nny.aaa"
+    },
+    "html-rp": {
+      "title": "<rp> element",
+      "verdicts": "yyyyyy.annnnnynnn.y.nnnnyyyynnyyy.yyyy.y.nny.yyy"
+    },
+    "html-rt": {
+      "title": "<rt> element",
+      "verdicts": "yyyyyy.annnnnynnn.y.nnnnyyyynnyyy.yyyy.y.nny.yyy"
+    },
+    "html-ruby": {
+      "title": "<ruby> element",
+      "verdicts": "yyyyyy.annnnnynnn.y.nnnnyyyynnyyy.yyyy.y.nny.yyy"
+    },
+    "html-select": {
+      "title": "<select> element",
+      "verdicts": "yyyayy.yyaynnynny.n.yyyyyyyynnyyy.ynnn.a.nny.yyn"
+    },
+    "html-semantics": {
+      "title": "HTML5 semantics",
+      "verdicts": "nnnyyy.aaaannyana.y.naaaaaaannyyy.yyyy.y.nny.nnn"
+    },
+    "html-small": {
+      "title": "<small> element",
+      "verdicts": "yyyyyyyyyyyyyyyyn.y.ynnnyyyyyyyyy.yyyyyy.yyy.yyy"
+    },
+    "html-span": {
+      "title": "<span> element",
+      "verdicts": "yyyyyy.yyyyyyyyyy.y.yyyyyyyyyyyyy.yyyy.y.yyy.yyy"
+    },
+    "html-srcset": {
+      "title": "srcset and sizes attributes",
+      "verdicts": "nnnyyn.nnnnnnynnn.y.nnnnnnnnnnnnn.yyyy.y.nny.nnn"
+    },
+    "html-strike": {
+      "title": "<strike> element",
+      "verdicts": "yyyyyy.ayayyyynyy.y.yyyyyyyyyyyyy.yyyy.y.yyy.yyy"
+    },
+    "html-strong": {
+      "title": "<strong> element",
+      "verdicts": "yyyyyy.yyyyyyyyyy.y.yyyyyyyyyyyyy.yyyy.y.yyy.yyy"
+    },
+    "html-style": {
+      "title": "<style> element",
+      "verdicts": "yyyyyy.aaanynyyyynnnyyyyyyyyaaayanynnn.yyynyyyyy"
+    },
+    "html-svg": {
+      "title": "Embedded <svg> image",
+      "verdicts": "nnnyan.nnnnnnynnn.y.nyyynnnnnnyyy.yyyy.yynny.nnn"
+    },
+    "html-table": {
+      "title": "<table> element",
+      "verdicts": "yyyyyy.yyyyyyyyyy.y.yyyyyyyyyyyyy.yyyy.y.yyy.yyy"
+    },
+    "html-target": {
+      "title": "target attribute",
+      "verdicts": "nnnaan.nnnnnnannn.y.nnnnaaanaannn.anyn.a.nna.nnn"
+    },
+    "html-textarea": {
+      "title": "<textarea> element",
+      "verdicts": "yyyyyy.yyyynnynny.n.yyyynyyynnayy.nnnn.a.nny.nyy"
+    },
+    "html-valign": {
+      "title": "valign attribute",
+      "verdicts": "yyyyyy.yyyyyyyyyy.y.yyyyyyyyyyyyy.yyyy.y.yyy.yyy"
+    },
+    "html-video": {
+      "title": "<video> element",
+      "verdicts": "nnnayn.nnnnnnynnn.n.nnnnnnynnnnnn.ayyy.y.nny.nnn"
+    },
+    "html-wbr": {
+      "title": "<wbr> element",
+      "verdicts": "yyyyyy.aynynnnnny.y.nnnyyyyynnyyy.yyyy.y.nnn.yyy"
+    },
+    "html-width": {
+      "title": "width attribute",
+      "verdicts": "yyyyyy.yyyyyyynyy.y.yyyyyyyyayyyy.yyyy.y.yyy.yyy"
+    },
+    "image-apng": {
+      "title": "Animated PNG image format",
+      "verdicts": "yyyyyy.nnynyyyyyy.y.yyyynyyynnyyy.yyyy.yyyyy.yyy"
+    },
+    "image-avif": {
+      "title": "AVIF image format",
+      "verdicts": "yyyyyn.aaaannnynn.y.nyynyyyynnyyy.yyyn.y.nnn.yyy"
+    },
+    "image-base64": {
+      "title": "Base 64 image format",
+      "verdicts": "yyyyyy.nnnnyaynyy.n.yyyyyyyyanyyy.yyny.yyyay.yyy"
+    },
+    "image-bmp": {
+      "title": "BMP image format",
+      "verdicts": "yyyyyy.aayayynyyy.y.yyyyyyyyyyyyy.yyyy.yyyyn.yyy"
+    },
+    "image-gif": {
+      "title": "GIF image format",
+      "verdicts": "yyyyyy.yyyyyyyyyy.y.yyyyyyyyayyyy.yyyy.yyyyy.yyy"
+    },
+    "image-hdr": {
+      "title": "HDR image format",
+      "verdicts": "nnnnnn.nnnnnnnnnn.n.nnyynnnnnnnnn.nnyy.nnnnn.nnn"
+    },
+    "image-heif": {
+      "title": "HEIF image format",
+      "verdicts": "nayyyn.aaaannnnnn.n.nnnnnyynnnnay.nnnn.nnnnn.nay"
+    },
+    "image-ico": {
+      "title": "ICO image format",
+      "verdicts": "yyyyyy.yyyyyyyyyy.y.yyyyyyyynyyyy.ynyy.yyyyy.yyy"
+    },
+    "image-jpg": {
+      "title": "JPG image format",
+      "verdicts": "yyyyyy.yyyyyyyyyy.y.yyyyyyyyyyyyy.yyyy.yyyyy.yyy"
+    },
+    "image-mp4": {
+      "title": "Video as Image Assets",
+      "verdicts": "nyyyyn.nnnnnnynnn.y.nnyynynynnnyy.nnyy.n.nny.nyy"
+    },
+    "image-png": {
+      "title": "PNG image format",
+      "verdicts": "yyyyyy.yyyyyyyyyy.y.yyyyyyyyyyyyy.yyyy.yyyyy.yyy"
+    },
+    "image-svg": {
+      "title": "SVG image format",
+      "verdicts": "yyyyyy.aaaayyyyyy.y.nyyyyyyyyyyyy.yyyy.yyyyy.yyy"
+    },
+    "image-tiff": {
+      "title": "TIFF image format",
+      "verdicts": "nnyyyn.aayannyynn.y.nnnynyynnynyy.nnyy.nnnny.nny"
+    },
+    "image-webp": {
+      "title": "webP image format",
+      "verdicts": "yyyyyy.aaaayyyyyy.y.yyyyyyyynyyyy.yyyy.yyyyy.yyy"
+    }
+  }
+}

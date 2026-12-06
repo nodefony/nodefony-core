@@ -21,6 +21,7 @@ import {
   readLogo,
 } from "./fixtures/invoice";
 import { FIXTURE_NOTIFICATIONS } from "./fixtures/showcase";
+import { DEGRADES_GRACEFULLY } from "./helpers/emailSupport";
 
 const SMTP = gateValue(MAILPIT_GATE, "NF_MAILPIT_SMTP_TEST_URL");
 const API = gateValue(MAILPIT_GATE, "NF_MAILPIT_TEST_URL");
@@ -82,25 +83,6 @@ async function waitForMessage(
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
 }
-
-/**
- * Ce que le HTML d'un courriel emploie et qu'au moins une messagerie IGNORE,
- * selon le contrôle de Mailpit (données caniemail.com) : titre → raison pour
- * laquelle l'ignorer ne casse rien. Le 100 % « supporté » n'existe pas — la
- * grille compte `margin` ou `<body>` comme partiels sous Outlook Windows —, mais
- * chaque propriété IGNORÉE quelque part se déclare ici, ou le test tombe.
- */
-const DEGRADES_GRACEFULLY: Readonly<Record<string, string>> = {
-  "<body> element":
-    "le gabarit @layout repose sur la table centrale, pas sur <body>",
-  "<style> element":
-    "les styles sont recopiés en ligne ; <style> ne porte que le thème sombre",
-  "@media":
-    "thème sombre et repli étroit : un bonus, la version claire reste lisible",
-  "border-radius": "les coins restent carrés, rien ne disparaît",
-  "max-width":
-    "Outlook Windows reçoit la largeur par la table de son commentaire conditionnel",
-};
 
 /** Titres des propriétés que le contrôle HTML de Mailpit dit ignorées quelque part. */
 function unsupportedFeatures(check: unknown): string[] {
@@ -340,6 +322,55 @@ describe.skipIf(SMTP === undefined || API === undefined)(
           (await bytes(joined[0]?.part ?? "")).equals(Buffer.from(pdf)),
         ).toBe(true);
         // Aucune propriété ignorée par une messagerie sans dégradation déclarée.
+        const check: unknown = await (await fetch(`${base}/html-check`)).json();
+        const undeclared = unsupportedFeatures(check).filter(
+          (title) => !Object.hasOwn(DEGRADES_GRACEFULLY, title),
+        );
+        expect(undeclared).toEqual([]);
+        await fetch(`${API ?? ""}/api/v1/messages`, {
+          method: "DELETE",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ IDs: [summary.ID] }),
+        });
+      } finally {
+        await mail.close();
+      }
+    });
+
+    it("le catalogue des composants nf-* passe le contrôle HTML de Mailpit sans propriété ignorée non déclarée", async () => {
+      const connection = readMailConnection(SMTP ?? "");
+      const mail = new MailChannel({
+        from: "Nodefony Cloud <securite@example.org>",
+        transport: nodemailerTransport(connection.href),
+        log: () => {},
+      });
+      const composer = new TemplateComposer({
+        defaultLocale: "fr",
+        publicUrl: "https://app.example.org",
+        cache: false,
+        appDir: FIXTURE_NOTIFICATIONS,
+        moduleDir: () => null,
+      });
+      const { subject, text, html } = await composer.compose("catalog", {
+        locale: "fr",
+        data: {
+          name: "Ada Lovelace",
+          brandCid: INVOICE_BRAND_CID,
+          logoCid: INVOICE_LOGO_CID,
+        },
+      });
+      if (subject === undefined || text === undefined || html === undefined) {
+        throw new Error("le gabarit catalog doit rendre sujet, texte ET HTML");
+      }
+      const id = randomUUID();
+      try {
+        const outcome = await mail.deliver(
+          mail.prepare({ to: "ada@example.org", subject, text, html }),
+          { messageId: id, attempt: 0, lastAttempt: true },
+        );
+        expect(outcome).toBe("sent");
+        const summary = await waitForMessage(API ?? "", id);
+        const base = `${API ?? ""}/api/v1/message/${summary.ID}`;
         const check: unknown = await (await fetch(`${base}/html-check`)).json();
         const undeclared = unsupportedFeatures(check).filter(
           (title) => !Object.hasOwn(DEGRADES_GRACEFULLY, title),

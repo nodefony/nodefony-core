@@ -1,0 +1,10 @@
+Bonjour <%= name %>,
+
+Votre compte vient d'être ouvert depuis un appareil inconnu.
+
+Appareil : Firefox sur macOS
+Date : 6 décembre 2026, 21 h 14
+
+Ce n'était pas vous ? Sécurisez votre compte : <%= link("/account/security") %>
+
+Votre code : 482 913 (valable 10 minutes)

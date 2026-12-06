@@ -41,7 +41,11 @@ await this.notifications.sendTemplate(
 );
 ```
 
-Normes tenues par la mise en page par défaut et emplacement des gabarits : [`docs/index.md`](docs/index.md).
+Le layout fournit des composants prêts à poser — barre de marque, bandeau, bouton, tableau de
+montants, liste clé-valeur, chiffre clé, barres, plage de référence, code à usage unique, alertes,
+étapes, vidéo, galerie… — par des classes `nf-*`, chacune avec sa version sombre et éprouvée
+contre les données de caniemail.com. Catalogue, extraits HTML, normes tenues et emplacement des
+gabarits : [`docs/index.md`](docs/index.md).
 
 En développement, `/nodefony/notification/preview` montre chaque gabarit tel qu'il partira —
 sujet, HTML en thème clair ou sombre, version texte, dans chaque langue — avec les données

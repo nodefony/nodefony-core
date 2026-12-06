@@ -1,7 +1,9 @@
 import { randomUUID } from "node:crypto";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import { inflateSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
-import { MailChannel } from "../index";
+import { LAYOUT_PALETTE, MailChannel } from "../index";
 import type {
   IMailEnvelope,
   IMailMessage,
@@ -171,20 +173,29 @@ describe("cas d'école — une facture par courriel, logo intégré, PDF joint",
   });
 
   describe("le courriel", () => {
-    it("reprend le design de la page d'accueil, en thème clair et sombre", async () => {
+    it("s'écrit avec les seuls composants nf-* du layout, sans feuille propre, en thème clair et sombre", async () => {
       const { html } = await invoiceMessage();
       expect(html).toMatch(/^<!DOCTYPE html>/);
       expect(html).toContain('lang="fr"');
-      // Palette de l'accueil recopiée en ligne : encre, bordure, bleu de titre.
+      expect(
+        existsSync(join(FIXTURE_NOTIFICATIONS, "invoice", "style.css")),
+      ).toBe(false);
+      // Palette du layout recopiée en ligne sur les composants.
+      const { light } = LAYOUT_PALETTE;
       expect(html).toMatch(
-        /class="sc-brand-name"[^>]*style="[^"]*color: ?#0e1726/,
+        new RegExp(
+          `class="nf-brand"[^>]*style="[^"]*border-bottom: ?1px solid ${light.border}`,
+        ),
       );
       expect(html).toMatch(
-        /class="sc-card iv-card"[^>]*style="[^"]*border: ?1px solid #e3e9f2/,
+        new RegExp(
+          `class="nf-panel"[^>]*style="[^"]*background-color: ?${light.soft}`,
+        ),
       );
       expect(html).toMatch(
-        /class="sc-install"[^>]*style="[^"]*background-color: ?#0e1726/,
+        new RegExp(`class="nf-total nf-num"[^>]*style="[^"]*font-weight: ?700`),
       );
+      expect(html).not.toMatch(/class="[^"]*\b(?:sc|iv)-/);
       expect(html).toContain("prefers-color-scheme: dark");
       expect(html).not.toMatch(/<script/i);
     });
@@ -209,12 +220,14 @@ describe("cas d'école — une facture par courriel, logo intégré, PDF joint",
         ["19", "30"],
         ["40", "64"],
       ]);
-      expect(html).toMatch(/class="sc-brand"[^>]*>\s*<img[^>]*\salt=""/);
+      expect(html).toMatch(/class="nf-brand"[^>]*>\s*<img[^>]*\salt=""/);
       // Le grand logo est centré par l'attribut HTML d'une cellule, que toutes
       // les messageries lisent : Gmail ne garantit pas `margin: auto`, et il
       // tombait à gauche, sous celui de la barre de marque — vu en double.
       expect(html).toMatch(
-        /<td[^>]*\salign="center"[^>]*>\s*<img[^>]*class="sc-logo"/,
+        new RegExp(
+          `<td[^>]*\\salign="center"[^>]*>\\s*<img[^>]*src="cid:${INVOICE_LOGO_CID}"`,
+        ),
       );
       // Chaque image a son texte de remplacement (vide = décorative).
       expect(html).not.toMatch(/<img(?![^>]*\salt=)[^>]*>/);
