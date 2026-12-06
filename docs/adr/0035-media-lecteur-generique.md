@@ -459,7 +459,9 @@ Le streaming d'abord (D0). Classement de la veille, retenu.
 - **Budgets** : contrôlés comme les autres entrées (D13, b).
 - **L'application n'entre que par `#media…`** (`tests/mediaImports.test.ts`) :
   une sixième entrée `#media/web/player` dans le champ `imports`, et dans
-  `ENTRIES`.
+  `ENTRIES`. **Nom à trancher au début de l'étape 2** : `web/player/` existe
+  déjà (`PlayerAudio`, publié par `#media/web`) — déplacer `PlayerAudio` ou
+  nommer autrement la nouvelle entrée (`#media/web/stream`…).
 - **Migration** : rien dans le lecteur ne dépend de l'application d'origine ; il part dans
   `nodefony/media/web/player` avec le reste de la lib (epic #459, `MIGRATION.md`).
 - **Tests** : la logique du moteur (choix du moteur, capacité PAFF, reprises,
