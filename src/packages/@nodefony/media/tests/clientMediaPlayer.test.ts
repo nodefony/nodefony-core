@@ -43,7 +43,7 @@ class FakeVideo extends EventTarget {
   paused = true;
   ended = false;
   readyState = 0;
-  error: { code: number } | null = null;
+  error: { code: number; message: string } | null = null;
   frames = 0;
   plays = 0;
   loads = 0;
@@ -540,6 +540,44 @@ describe("player — erreurs de hls.js", () => {
     expect(lastHls().config["startPosition"]).toBe(-1);
   });
 
+  it("erreur de la vidéo que hls.js tait (PAFF dans Chrome) : reprise sur place, puis `decode`", async () => {
+    const r = await rig();
+    const h = lastHls();
+    r.video.error = {
+      code: 3,
+      message:
+        "PipelineStatus::PIPELINE_ERROR_DECODE: Failed to send video packet for decoding",
+    };
+    r.video.fire("error");
+    expect(h.recovered).toBe(1);
+    expect(r.events).toEqual([]);
+    r.video.fire("error");
+    expect(r.events.at(-1)).toMatchObject({
+      type: "retry",
+      event: {
+        cause: { reason: "decode", detail: "media:3 PIPELINE_ERROR_DECODE" },
+      },
+    });
+    // Le lecteur neuf repart avec sa propre reprise ; l'ancien n'écoute plus.
+    r.video.error = { code: 3, message: "autre" };
+    r.clock.advance(1000);
+    r.video.fire("error");
+    expect(lastHls().recovered).toBe(1);
+    expect(h.recovered).toBe(1);
+  });
+
+  it("une vidéo en erreur dont le moteur ne fait rien : relance `decode` après 2 s", async () => {
+    const r = await rig();
+    r.video.error = { code: 4, message: "" };
+    r.clock.advance(1000);
+    expect(r.events).toEqual([]);
+    r.clock.advance(1000);
+    expect(r.events.at(-1)).toMatchObject({
+      type: "retry",
+      event: { cause: { reason: "decode", detail: "media:4" } },
+    });
+  });
+
   it("une erreur non fatale est laissée à hls.js", async () => {
     const r = await rig();
     lastHls().emit(FakeHls.Events.ERROR, {
@@ -881,9 +919,9 @@ describe("player — adaptateur natif", () => {
     expect(tracks).toEqual([[]]);
     v.fire("loadedmetadata");
     expect(v.currentTime).toBe(90);
-    v.error = { code: 3 };
+    v.error = { code: 3, message: "" };
     v.fire("error");
-    v.error = { code: 2 };
+    v.error = { code: 2, message: "" };
     v.fire("error");
     expect(faults.map((f) => [f.reason, f.detail])).toEqual([
       ["decode", "media:3"],

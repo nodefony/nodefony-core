@@ -109,6 +109,8 @@ const MAX_RETRY_DELAY_MS = 30_000;
 /** En deçà, une attente ne s'affiche pas (Safari repasse par `waiting` 25 à 430 ms juste après `playing`). */
 const WAITING_MS = 300;
 const TICK_MS = 1000;
+/** Une `MediaError` dont le moteur ne fait rien au-delà : relance (jamais d'attente sans fin). */
+const MEDIA_ERROR_GRACE_MS = 2000;
 /** `HTMLMediaElement.HAVE_CURRENT_DATA`, en clair : la constante n'existe pas sans DOM. */
 const HAVE_CURRENT_DATA = 2;
 /** Écart toléré entre la position lue et l'instant visé, pendant un déplacement. */
@@ -182,6 +184,7 @@ export function createPlayer(
   let stillMs = 0;
   let blindMs = 0;
   let waitingSince: number | null = null;
+  let mediaErrorMs = 0;
   let seekTarget: number | null = null;
 
   // L'état publié.
@@ -272,6 +275,7 @@ export function createPlayer(
     firstFrame = false;
     frameBudget = firstFrameMs;
     loadAt = lastTick = clock.now();
+    mediaErrorMs = 0;
     lastTime = lastFrames = -1;
     stillMs = blindMs = 0;
     stopWaiting();
@@ -326,6 +330,19 @@ export function createPlayer(
     const dt = now - lastTick;
     lastTick = now;
     if (engine === null || error !== null || cancelRetry !== null) return;
+    // Filet sous tout moteur : une vidéo en erreur est en pause, aucun autre
+    // délai ne court plus pour elle.
+    if (video.error === null) mediaErrorMs = 0;
+    else if ((mediaErrorMs += dt) >= MEDIA_ERROR_GRACE_MS) {
+      fault(
+        new PlayerError(
+          "decode",
+          "la vidéo est en erreur",
+          `media:${video.error.code}`,
+        ),
+      );
+      return;
+    }
     const playing = !video.paused && !video.ended;
     const frames = decodedFrames(video);
     if (!firstFrame) {

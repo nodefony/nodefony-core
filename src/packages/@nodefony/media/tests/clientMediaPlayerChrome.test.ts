@@ -98,10 +98,41 @@ function codecOf(bytes: Uint8Array): string {
   return `avc1.${hex(sps.data[1] ?? 0)}${hex(sps.data[2] ?? 0)}${hex(sps.data[3] ?? 0)}`;
 }
 
+/**
+ * `slice_type` d'une tranche (§ 7.3.3) : deux `ue(v)` après l'octet d'en-tête
+ * (`first_mb_in_slice`, puis `slice_type`). Les octets d'échappement
+ * (`00 00 03`) ne peuvent pas tomber si tôt dans l'en-tête.
+ */
+function sliceType(nal: Uint8Array): number {
+  let bit = 8;
+  const read = (): number => {
+    const b = nal[bit >> 3] ?? 0;
+    const v = (b >> (7 - (bit & 7))) & 1;
+    bit++;
+    return v;
+  };
+  const ue = (): number => {
+    let zeros = 0;
+    while (read() === 0 && zeros < 32) zeros++;
+    let v = 0;
+    for (let i = 0; i < zeros; i++) v = (v << 1) | read();
+    return (1 << zeros) - 1 + v;
+  };
+  ue();
+  return ue() % 5;
+}
+
 /** Une image codée (annexe B) : ses NAL préfixés de `00 00 00 01`. */
 interface IAccessUnit {
   data: Buffer;
+  /**
+   * Image clé : IDR, ou image I (`slice_type` 2 ou 4). Les flux diffusés
+   * étudiés n'ont **aucune IDR** : leurs points d'entrée sont des images I
+   * suivies de MMCO (ADR, Contexte).
+   */
   key: boolean;
+  /** Image IDR (NAL de type 5). */
+  idr: boolean;
 }
 
 /**
@@ -114,6 +145,7 @@ function accessUnits(stream: Uint8Array): IAccessUnit[] {
   const out: IAccessUnit[] = [];
   let current: Uint8Array[] = [];
   let key = false;
+  let idr = false;
   let slice = false;
   const flush = () => {
     if (current.length > 0)
@@ -122,9 +154,10 @@ function accessUnits(stream: Uint8Array): IAccessUnit[] {
           current.flatMap((n) => [Buffer.from([0, 0, 0, 1]), n]),
         ),
         key,
+        idr,
       });
     current = [];
-    key = slice = false;
+    key = idr = slice = false;
   };
   for (const nal of splitNals(stream)) {
     const isSlice = nal.type === 1 || nal.type === 5;
@@ -137,7 +170,9 @@ function accessUnits(stream: Uint8Array): IAccessUnit[] {
       flush();
     current.push(nal.data);
     if (isSlice) slice = true;
-    if (nal.type === 5) key = true;
+    if (nal.type === 5 || (isSlice && [2, 4].includes(sliceType(nal.data))))
+      key = true;
+    if (nal.type === 5) idr = true;
   }
   flush();
   return out;
@@ -148,6 +183,8 @@ interface IMedia {
   /** Témoin : images entières entrelacées, vidéo seule, fMP4. */
   frameSample: { codec: string };
   frameAnnexB: Buffer;
+  /** Témoin GOP ouvert : images I non IDR en tête de chaque GOP sauf le premier. */
+  openGopAnnexB: Buffer;
   /** Extrait PAFF réel, s'il est fourni. */
   paff: { codec: string; annexB: Buffer } | null;
 }
@@ -272,6 +309,33 @@ function generate(dir: string, paffSource: string | null): IMedia {
     dir,
   );
 
+  ffmpeg(
+    [
+      "-f",
+      "lavfi",
+      "-i",
+      "testsrc2=size=720x576:rate=25",
+      "-t",
+      "3",
+      "-c:v",
+      "libx264",
+      "-preset",
+      "veryfast",
+      "-bf",
+      "2",
+      "-flags",
+      "+ildct+ilme",
+      "-x264-params",
+      "open-gop=1:keyint=25:min-keyint=25:scenecut=0:tff=1",
+      "-pix_fmt",
+      "yuv420p",
+      "-f",
+      "h264",
+      "sample/opengop.h264",
+    ],
+    dir,
+  );
+
   let paff: IMedia["paff"] = null;
   if (paffSource !== null) {
     mkdirSync(join(dir, "paff"), { recursive: true });
@@ -340,6 +404,7 @@ function generate(dir: string, paffSource: string | null): IMedia {
     dir,
     frameSample: { codec: codecOf(frame.init) },
     frameAnnexB: readFileSync(join(dir, "sample/frame.h264")),
+    openGopAnnexB: readFileSync(join(dir, "sample/opengop.h264")),
     paff,
   };
 }
@@ -467,6 +532,8 @@ interface ISnap {
   now: number;
   /** Première image montrée, mesurée par la page seule depuis la création du lecteur (ms). */
   firstPresented: number | null;
+  /** Création du lecteur, horloge de la page. */
+  t0: number;
 }
 
 /**
@@ -509,7 +576,7 @@ globalThis.bench = {
       liveEdge: seekable.length > 0 ? seekable.end(seekable.length - 1) : null,
       error: s.error && { reason: s.error.reason, detail: s.error.detail },
       mediaError: v.error ? v.error.code + " " + v.error.message : null,
-      events: this.events, now: performance.now(), firstPresented: this.firstPresented,
+      events: this.events, now: performance.now(), firstPresented: this.firstPresented, t0: this.t0,
     };
   },
 };
@@ -541,16 +608,21 @@ async function pageDecode(arg: {
   });
   decoder.configure(config);
   for (const c of arg.chunks) {
-    if (decoder.state === "closed") break;
+    if (decoder.state === "closed" || error !== null) break;
     const data = Uint8Array.from(atob(c.b64), (ch) => ch.charCodeAt(0));
-    decoder.decode(
-      new EncodedVideoChunk({
-        type: c.key ? "key" : "delta",
-        timestamp: c.ts,
-        duration: c.dur,
-        data,
-      }),
-    );
+    // Un refus (image clé non IDR, flux non pris en charge) est une MESURE.
+    try {
+      decoder.decode(
+        new EncodedVideoChunk({
+          type: c.key ? "key" : "delta",
+          timestamp: c.ts,
+          duration: c.dur,
+          data,
+        }),
+      );
+    } catch (e) {
+      error = e instanceof Error ? `${e.name}: ${e.message}` : String(e);
+    }
   }
   try {
     await decoder.flush();
@@ -566,8 +638,9 @@ function chunksOf(
   units: readonly IAccessUnit[],
   merge: boolean,
   count: number,
+  start = units.findIndex((u) => u.key),
 ) {
-  const from = units.findIndex((u) => u.key);
+  const from = start;
   const kept = units.slice(Math.max(0, from), Math.max(0, from) + count);
   const groups: IAccessUnit[][] = [];
   for (let i = 0; i < kept.length; i += merge ? 2 : 1)
@@ -1015,6 +1088,27 @@ describe.skipIf(!runnable)(
       },
     );
 
+    it(
+      "WebCodecs, témoin entrelacé en images entières, départ sur une image I NON IDR : mesure",
+      { timeout: 20_000 },
+      async () => {
+        // Sépare les deux causes possibles d'un refus du PAFF : l'absence
+        // d'IDR au départ (crbug 424836493), ou les trames séparées.
+        const annexB = media?.openGopAnnexB ?? Buffer.alloc(0);
+        const units = accessUnits(annexB);
+        const nonIdr = units.findIndex((u) => u.key && !u.idr);
+        expect(nonIdr).toBeGreaterThan(0);
+        const r = await inPage(pageDecode, {
+          codec: codecOf(annexB),
+          chunks: chunksOf(units, false, 25, nonIdr),
+        });
+        expect(r.supported).toBe(true);
+        measure(
+          `WebCodecs témoin, départ non IDR : ${r.outputs}/25 ${r.error ?? ""}`,
+        );
+      },
+    );
+
     describe.skipIf(paffSource === null)(
       paffSource === null
         ? `PAFF — SAUTÉ : ${PAFF_SAMPLE_ENV} absent`
@@ -1053,7 +1147,7 @@ describe.skipIf(!runnable)(
             );
             expect(["decode", "no-picture"]).toContain(s.error?.reason);
             measure(
-              `lecture PAFF : ${s.error?.reason} (${s.error?.detail}) — ${s.mediaError ?? "sans MediaError"}`,
+              `lecture PAFF : ${s.error?.reason} (${s.error?.detail}) en ${Math.round((s.events.find((e) => e.type === "error")?.at ?? Number.NaN) - s.t0)} ms depuis la création du lecteur`,
             );
           },
         );

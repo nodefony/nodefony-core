@@ -27,10 +27,12 @@ tags: [client, media, video, hls, paff, web-component, isomorphisme, release-10]
 
 **Accepté** par l'auteur le 2026-12-06, recommandations b et d comprises ; c
 se tranche pendant le développement.
-**Étape 2 presque finie** (2026-12-07) : le moteur est écrit, testé sous
-Node (`web/player/`, 44 tests) et au banc Chrome (8 cas, mesures au Plan) ;
-restent les trois cas PAFF du banc, qui attendent un extrait réel en trames
-séparées (`NODEFONY_PAFF_SAMPLE`), dont la mesure WebCodecs (e).
+**Étape 2 faite côté client** (2026-12-07) : le moteur est écrit, testé
+sous Node (`web/player/`, 46 tests) et au banc Chrome (12 cas, mesures au
+Plan), PAFF compris sur un extrait réel. Le test WebCodecs (e) **échoue** :
+le décodeur de secours (f) devient la seule voie de décodage du PAFF côté
+client. La lecture du PAFF dans Chrome passe, d'ici là, par la variante du
+serveur (étapes 1 et 5).
 Chaque décision porte l'une de ces mentions :
 
 - **[décidé]** : validé par l'auteur, ou tranché par la veille et la mesure, le
@@ -302,6 +304,13 @@ Il nourrit les statistiques de qualité de service minimales (D0).
 | lecture demandée, ni le temps ni les images n'avancent               | 15 s  | `stalled`    |
 | le temps avance, aucune image décodée (flux muet : PAFF dans Chrome) | 15 s  | `no-picture` |
 
+Une `MediaError` compte aussi : sur le PAFF, Chrome lève
+`PIPELINE_ERROR_DECODE` **sans que hls.js ne dise rien**, et la vidéo, passée
+en pause, n'est plus surveillée par les délais qui ne courent qu'en lecture —
+l'attente sans fin, trouvée au banc le 2026-12-07. L'adaptateur `hlsjs`
+écoute donc l'erreur de la `<video>` comme une erreur de décodage, et, sous
+tout moteur, une `MediaError` qui dure 2 s déclenche une relance `decode`.
+
 Réaction : un lecteur neuf, à la position (VOD) ou au bord (direct) ;
 5 relances, attente de 1 s × n plafonnée à 30 s, puis l'erreur définitive.
 Un kiosque passe `retries: Infinity`. Rien ne court en pause, lecture refusée
@@ -336,7 +345,9 @@ réassemblage ne suffit pas** — fusionné ou non, le PAFF est refusé.
   décidé le 2026-12-07 : `probePaff({ init, segment, mime })`, une séquence
   fMP4 **servie par l'application** (demain par l'assistant serveur), essayée
   dans MSE d'une `<video>` hors du document, résultat retenu pour la page —
-  rien d'embarqué dans le moteur ;
+  rien d'embarqué dans le moteur. **Mesuré le 2026-12-07** (banc Chrome, extrait
+  réel 1080i en trames séparées) : `none` ; témoin entrelacé en images
+  entières : `native` ;
   le serveur sert la copie, la copie réassemblée ou le ré-encodage. Le jour où
   Chrome corrige, ou où le décodeur de secours (f) est prêt, un navigateur
   bascule vers la copie **sans toucher au serveur**.
@@ -428,18 +439,32 @@ moteur ne connaît aucun schéma d'adresses. La source le demande par
 `entry: true` ; c'est la forme que sert déjà le contrôleur des
 enregistrements.
 
-### e — WebCodecs [à mesurer]
+### e — WebCodecs [mesuré le 2026-12-07 : échoue sur le PAFF]
 
 Faire maintenant le test de vingt lignes : `VideoDecoder` en
 `prefer-software`, nourri d'un segment PAFF, trames fusionnées puis séparées.
 **Écrit le 2026-12-07** (banc Chrome, `clientMediaPlayerChrome.test.ts`) :
-son témoin en images entières décode 25 images sur 25 ; la mesure sur le PAFF
-attend un extrait réel (`NODEFONY_PAFF_SAMPLE`), aucun encodeur libre n'en
-produisant et la fixture `paff/field-pictures` étant tronquée (ffmpeg y
-trouve lui-même des erreurs : un refus n'y prouverait rien).
-**S'il passe**, c'est la meilleure voie de décodage côté client (rien à
-télécharger) et (f) devient inutile. **Sinon**, veille : crbug 424836493
-(images clés non-IDR refusées) et w3c/webcodecs #650.
+extrait réel local (`NODEFONY_PAFF_SAMPLE`, 1080i High@4.0, `field_pic_flag
+= 1` sur toutes les tranches, aucune IDR), jamais commité. La fixture
+`paff/field-pictures` ne convient pas : tronquée, ffmpeg y trouve lui-même des
+erreurs, et aucun encodeur libre ne produit de PAFF.
+
+| Essai, Chrome de bureau, `prefer-software`                          | Images décodées | Erreur          |
+| ------------------------------------------------------------------- | --------------- | --------------- |
+| PAFF, trames séparées (une trame par morceau, 20 ms)                | 0 / 50          | `EncodingError` |
+| PAFF, trames fusionnées (deux trames par morceau, 40 ms)            | 0 / 25          | `EncodingError` |
+| témoin entrelacé en images entières, départ sur une IDR             | 25 / 25         | —               |
+| témoin entrelacé en images entières, départ sur une image I non IDR | 23 / 25         | —               |
+
+Le dernier témoin écarte l'autre cause possible : Chrome accepte de partir
+d'une image I non IDR (les deux images manquantes sont des B du GOP ouvert
+qui renvoient au GOP précédent). **C'est le codage en trames séparées qui
+est refusé**, par WebCodecs comme par MSE — le même décodeur, comme
+pressenti dans la veille.
+**Conséquence** : WebCodecs ne remplace pas (f) ; l'étape 6 (prototype du
+décodeur de secours) est ouverte, bornée par ses seuils. Veille : le ticket
+Chromium à ouvrir (§ a) ; crbug 424836493 et w3c/webcodecs #650 ne visent
+pas ce cas.
 
 ### f — WebAssembly : seulement un décodeur vidéo de secours [décidé ; prototype à mesurer]
 
@@ -576,24 +601,33 @@ Chaque étape est livrable seule et vérifiable :
    passages, **sur la machine de développement et en local** — rien ne dit le
    temps sur le Pi :
 
-   | Capacité                                   | Critère                    | Mesuré            |
-   | ------------------------------------------ | -------------------------- | ----------------- |
-   | Première image, VOD                        | ≤ 3 s                      | 410–568 ms        |
-   | Première image, direct (fenêtre glissante) | ≤ 3 s                      | 26–29 ms          |
-   | Changement de piste son (relance)          | ≤ 3 s, position gardée     | 39–45 ms          |
-   | Déplacements dans la VOD réparée           | 5/5 à ±0,5 s, `at` demandé | 5/5, 21–42 ms     |
-   | Reprise après coupure (503 pendant 4 s)    | ≤ 6 s après la coupure     | 1,07–2,08 s       |
-   | Flux figé sans erreur (segments muets)     | `stalled` ≤ seuil + 1,5 s  | seuil + 4 à 11 ms |
-   | `probePaff`, témoin en images entières     | `native`                   | `native`          |
+   | Capacité                                     | Critère                      | Mesuré                 |
+   | -------------------------------------------- | ---------------------------- | ---------------------- |
+   | Première image, VOD                          | ≤ 3 s                        | 410–568 ms             |
+   | Première image, direct (fenêtre glissante)   | ≤ 3 s                        | 26–29 ms               |
+   | Changement de piste son (relance)            | ≤ 3 s, position gardée       | 39–45 ms               |
+   | Déplacements dans la VOD réparée             | 5/5 à ±0,5 s, `at` demandé   | 5/5, 21–42 ms          |
+   | Reprise après coupure (503 pendant 4 s)      | ≤ 6 s après la coupure       | 1,07–2,08 s            |
+   | Flux figé sans erreur (segments muets)       | `stalled` ≤ seuil + 1,5 s    | seuil + 4 à 11 ms      |
+   | `probePaff`, témoin en images entières       | `native`                     | `native`               |
+   | `probePaff`, extrait réel en trames séparées | `none`                       | `none`                 |
+   | Lecture du PAFF par hls.js                   | erreur codée en moins de 8 s | `decode` en 331–411 ms |
 
    La mesure de la première image par le moteur est contrôlée contre une
    mesure de la page seule (`requestVideoFrameCallback`) : écart ≤ 11 ms.
 
-   _Reste_ : les trois cas PAFF du banc (`probePaff` → `none` attendu,
-   erreur codée en moins de 8 s, WebCodecs séparées et fusionnées), qui
-   attendent un extrait réel **local, jamais commité** désigné par
-   `NODEFONY_PAFF_SAMPLE` ; puis l'entrée `#media/web/player` dans
-   `package.json` (avec l'étape 4, quand l'application l'importera).
+   Les cas PAFF lisent un extrait réel **local, jamais commité**, désigné
+   par `NODEFONY_PAFF_SAMPLE` ; sans lui, ils sont sautés et le disent.
+
+   **Trames séparées** : le critère « lit une fixture en trames séparées »
+   n'est pas tenable dans Chrome côté client — mesuré, ni MSE ni WebCodecs ne
+   les décodent. Le moteur y fait ce qui est en son pouvoir : il le
+   diagnostique (`probePaff` → `none`, déclaré au serveur) et s'arrête sur une
+   erreur codée en 0,4 s. La lecture passe par la variante du serveur
+   (étapes 1 et 5), ou par le décodeur de secours (étape 6).
+
+   _Reste_ : l'entrée `#media/web/player` dans `package.json`, avec
+   l'étape 4, quand l'application l'importera.
 
 3. **Le Web Component** (D2) : contrat `HTMLVideoElement`, commandes, plein
    écran, télécommande. _Fini quand_ : une page HTML sans framework et une page
@@ -608,7 +642,8 @@ Chaque étape est livrable seule et vérifiable :
    démarrage rapide (premier segment court, segment suivant préparé) ; il
    part dans le core avec la lib.
 6. **Prototype du décodeur de secours** (f), seulement si le test WebCodecs
-   échoue, et borné par ses seuils.
+   échoue, et borné par ses seuils. _Condition remplie le 2026-12-07_ :
+   WebCodecs échoue sur le PAFF (e).
 
 ## Conséquences
 

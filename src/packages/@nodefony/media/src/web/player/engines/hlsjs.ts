@@ -12,7 +12,10 @@
  *   segments des pistes son séparées (`EXT-X-MEDIA`) n'en sont jamais : leurs
  *   numéros sont une autre suite, et la réparation ne concerne que l'image ;
  * - une erreur de décodage se rattrape **une fois** sur place
- *   (`recoverMediaError`) ; au-delà, le lecteur décide ;
+ *   (`recoverMediaError`) ; au-delà, le lecteur décide. Elle vient de hls.js
+ *   **ou de la `<video>`** : sur un flux en trames séparées, Chrome lève
+ *   `PIPELINE_ERROR_DECODE` sans que hls.js ne dise rien (mesuré au banc le
+ *   2026-12-07) ;
  * - un segment d'arrivée commencé un peu plus loin que prévu : on saute le trou.
  */
 import type Hls from "hls.js";
@@ -126,6 +129,12 @@ function entryLoader(
   };
 }
 
+/** Le détail d'une `MediaError` : le code de Chrome s'il y en a un, sinon le début du message. */
+function mediaDetail(error: MediaError): string {
+  const chrome = /PIPELINE_ERROR_\w+/.exec(error.message);
+  return `media:${error.code}${chrome === null ? "" : ` ${chrome[0]}`}`;
+}
+
 /** Saute le trou entre la position et le premier tampon qui suit, s'il est proche. */
 function skipEntryGap(video: HTMLVideoElement): void {
   const now = video.currentTime;
@@ -148,6 +157,7 @@ export function createHlsEngine(
   config: HlsSettings = {},
 ): IStreamEngine {
   let hls: Hls | null = null;
+  let onMediaError: (() => void) | null = null;
   let segments: readonly ISegmentMark[] = [];
   let tracks: readonly IPlayerAudioTrack[] = [];
   const { Events, ErrorTypes } = HlsCtor;
@@ -158,6 +168,8 @@ export function createHlsEngine(
     return found;
   };
   const unload = (): void => {
+    if (onMediaError !== null) video.removeEventListener("error", onMediaError);
+    onMediaError = null;
     hls?.destroy();
     hls = null;
   };
@@ -179,23 +191,30 @@ export function createHlsEngine(
       const p = new HlsCtor({ ...config, ...own });
       hls = p;
       let recovered = false;
-      p.on(Events.ERROR, (_e, data) => {
-        if (!data.fatal) return;
-        if (data.type === ErrorTypes.MEDIA_ERROR && !recovered) {
+      /** Erreur de décodage : une reprise sur place, puis le lecteur décide. */
+      const decodeFailed = (detail: string): void => {
+        if (!recovered) {
           recovered = true;
           p.recoverMediaError();
           return;
         }
         host.fatal(
-          data.type === ErrorTypes.NETWORK_ERROR
-            ? new PlayerError("network", "flux injoignable", data.details)
-            : new PlayerError(
-                "decode",
-                "le décodeur refuse le flux",
-                data.details,
-              ),
+          new PlayerError("decode", "le décodeur refuse le flux", detail),
         );
+      };
+      p.on(Events.ERROR, (_e, data) => {
+        if (!data.fatal) return;
+        if (data.type === ErrorTypes.NETWORK_ERROR)
+          host.fatal(
+            new PlayerError("network", "flux injoignable", data.details),
+          );
+        else decodeFailed(data.details);
       });
+      const mediaError = (): void => {
+        if (video.error !== null) decodeFailed(mediaDetail(video.error));
+      };
+      onMediaError = mediaError;
+      video.addEventListener("error", mediaError);
       p.on(Events.MANIFEST_PARSED, (_e, data) => {
         host.levels(
           data.levels.map((l) => ({ height: l.height, bitrate: l.bitrate })),
