@@ -83,6 +83,21 @@ describe("parseBefore", () => {
   it("ne confond pas une dépendance amont avec une contrainte inverse", () => {
     expect(parseBefore("**Dépend de** : #181")).toEqual([]);
   });
+
+  it("ignore un « avant » écrit DANS la parenthèse qui explique une dépendance", () => {
+    // Vécu (#1115) : « #1125 (premier étage de la preuve avant Mailpit), #86, #88 »
+    // faisait passer #1115 AVANT ses propres dépendances #86 et #88.
+    expect(
+      parseBefore(
+        "**Dépend de** : #1112, #1125 (premier étage de la preuve avant Mailpit), #86, #88 (il renvoie à la doc)",
+      ),
+    ).toEqual([]);
+    expect(
+      parseBefore(
+        "**Dépend de** : #12 (le socle, posé avant tout) — mais à faire AVANT #175",
+      ),
+    ).toEqual([175]);
+  });
 });
 
 describe("citeLeTicket — la borne que `git --grep` ne sait pas exprimer", () => {
