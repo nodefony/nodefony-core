@@ -24,7 +24,7 @@ import { describe, expect, it } from "vitest";
  *     strictes que celles d'une application.
  */
 const MEDIA = path.join(import.meta.dirname, "..", "client", "media");
-const ISOMORPHIC = ["model", "format"];
+const ISOMORPHIC = ["model", "format", path.join("web", "testing")];
 
 /** Les fichiers `.ts` d'un dossier de la lib, sous-dossiers compris. */
 const filesOf = (dir: string): string[] =>
@@ -36,7 +36,7 @@ const filesOf = (dir: string): string[] =>
 const show = (file: string): string =>
   path.relative(MEDIA, file).split(path.sep).join("/");
 
-/** Les sources isomorphes : `index.ts` de la lib et tout `model/`, `format/`. */
+/** Les sources isomorphes : `index.ts` de la lib, `model/`, `format/` et `web/testing/` (signaux purs, entrée `media/testing`). */
 const sources = [path.join(MEDIA, "index.ts"), ...ISOMORPHIC.flatMap(filesOf)];
 
 /** ECMAScript seul : aucune bibliothèque d'hôte, aucun `@types`. */
@@ -180,15 +180,24 @@ const ZONES: {
     inside: ["web/video", "model"],
   },
   {
+    name: "media/testing",
+    files: () => filesOf(path.join("web", "testing")),
+    inside: ["web/testing", "model"],
+  },
+  {
     name: "media/web",
     files: () =>
-      filesOf("web").filter((f) => !show(f).startsWith("web/video/")),
+      filesOf("web").filter(
+        (f) =>
+          !show(f).startsWith("web/video/") &&
+          !show(f).startsWith("web/testing/"),
+      ),
+    // Le code publié ne tire pas les aides de test (`web/testing`).
     inside: [
       "web/console",
       "web/engine",
       "web/nodefony",
       "web/player",
-      "web/testing",
       "web/ui",
       "model",
     ],

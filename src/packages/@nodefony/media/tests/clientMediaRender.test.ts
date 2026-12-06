@@ -2239,11 +2239,11 @@ describe("rendu réel — programmes : bascule sans trou, mode contrôle (nodefo
       (ctx: OfflineAudioContext, at: At) => {
         const one = dc(ctx);
         const selector = createProgramSelector(ctx, { law });
-        selector.add("ch3/fra", one, "ch3");
-        selector.add("ch3/qaa", one, "ch3");
+        selector.add("ch1/fra", one, "ch1");
+        selector.add("ch1/qaa", one, "ch1");
         selector.output.connect(ctx.destination);
         at(Q(120), () => {
-          selector.select("ch3/qaa");
+          selector.select("ch1/qaa");
           seen.push(selector.law ?? "aucune");
         });
       };
@@ -2267,11 +2267,11 @@ describe("rendu réel — programmes : bascule sans trou, mode contrôle (nodefo
     const selector = createProgramSelector(ctx);
     selector.add("fip", ctx.createGain(), "fip");
     selector.add("inter", ctx.createGain(), "inter");
-    selector.add("ch3/fra", ctx.createGain(), "ch3");
+    selector.add("ch1/fra", ctx.createGain(), "ch1");
     expect(selector.law).toBeNull();
     selector.select("inter");
     expect(selector.law).toBe("power");
-    selector.select("ch3/fra");
+    selector.select("ch1/fra");
     expect(selector.law).toBe("power");
   });
 
@@ -2280,7 +2280,7 @@ describe("rendu réel — programmes : bascule sans trou, mode contrôle (nodefo
       await render(0.5, (ctx, at) => {
         const one = dc(ctx);
         const selector = createProgramSelector(ctx);
-        for (const id of ["fra", "qaa", "qad"]) selector.add(id, one, "ch3");
+        for (const id of ["fra", "qaa", "qad"]) selector.add(id, one, "ch1");
         selector.output.connect(ctx.destination);
         at(Q(120), () => selector.select("qaa"));
         at(Q(123), () => selector.select("qad"));

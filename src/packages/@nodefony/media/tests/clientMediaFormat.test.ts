@@ -283,7 +283,7 @@ describe("HLS — où entrer dans un segment", () => {
   });
 });
 
-describe("H.264 — point d'entrée d'un enregistrement de ch2 HD", () => {
+describe("H.264 — point d'entrée d'un enregistrement HD réel", () => {
   const fixtures: unknown = JSON.parse(
     readFileSync(
       new URL("fixtures/h264-entries.json", import.meta.url),

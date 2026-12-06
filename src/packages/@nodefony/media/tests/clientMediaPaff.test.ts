@@ -11,8 +11,8 @@ import {
 import type { IPaffTrack, ISliceInfo } from "../src/format/paff";
 
 /*
- * Fixtures : de VRAIS segments du Pi (ch4 SD, service 678 — PAFF ; ch2
- * SD — images entières), réduits : chaque échantillon vidéo ne garde que ses
+ * Fixtures : de VRAIS segments de diffusion SD (`field-pictures-*` :
+ * PAFF, une trame par échantillon ; `frame-pictures-*` : images entières), réduits : chaque échantillon vidéo ne garde que ses
  * NAL jusqu'au début de sa première tranche, chaque échantillon audio 4 octets.
  * En-têtes, tables et en-têtes de tranche sont ceux du flux d'origine.
  */
@@ -20,11 +20,11 @@ const fixture = (name: string): Uint8Array =>
   new Uint8Array(
     readFileSync(new URL(`./fixtures/paff/${name}`, import.meta.url)),
   );
-const cstarInit = fixture("ch4-init.mp4");
-const cstar0 = fixture("ch4-seg0.m4s");
-const cstar1 = fixture("ch4-seg1.m4s");
-const france2Init = fixture("ch2-init.mp4");
-const ch2 = fixture("ch2-seg.m4s");
+const fieldInit = fixture("field-pictures-init.mp4");
+const field0 = fixture("field-pictures-seg0.m4s");
+const field1 = fixture("field-pictures-seg1.m4s");
+const frameInit = fixture("frame-pictures-init.mp4");
+const frameSeg = fixture("frame-pictures-seg.m4s");
 
 interface IRun {
   dataOffset: number;
@@ -85,8 +85,8 @@ function run(segment: Uint8Array, nth: number): IRun {
 }
 
 describe("init.mp4", () => {
-  it("ch4 : piste H.264 entrelacée, de quoi lire ses en-têtes de tranche", () => {
-    expect(readPaffTrack(cstarInit)).toMatchObject({
+  it("codage par trames : piste H.264 entrelacée, de quoi lire ses en-têtes de tranche", () => {
+    expect(readPaffTrack(fieldInit)).toMatchObject({
       trackId: 1,
       nalLengthSize: 4,
       frameNumBits: 9,
@@ -96,19 +96,19 @@ describe("init.mp4", () => {
   });
   it("un fichier qui n'est pas un init : rien à faire", () => {
     expect(readPaffTrack(new Uint8Array(64))).toBeNull();
-    expect(readPaffTrack(cstar0)).toBeNull();
+    expect(readPaffTrack(field0)).toBeNull();
   });
 });
 
 describe("en-têtes de tranche (flux réel)", () => {
-  const track = readPaffTrack(cstarInit) as IPaffTrack;
-  const { samples } = run(cstar0, 0);
+  const track = readPaffTrack(fieldInit) as IPaffTrack;
+  const { samples } = run(field0, 0);
   const info = (i: number) => {
     const s = samples[i];
     if (s === undefined) throw new Error("échantillon absent");
-    return readSliceInfo(cstar0.subarray(s.at, s.at + s.size), track);
+    return readSliceInfo(field0.subarray(s.at, s.at + s.size), track);
   };
-  it("ch4 : une trame par échantillon, haute puis basse, même frame_num", () => {
+  it("codage par trames : une trame par échantillon, haute puis basse, même frame_num", () => {
     expect(samples).toHaveLength(48);
     expect(info(0)).toEqual({
       frameNum: 107,
@@ -221,13 +221,13 @@ describe("instants d'affichage recalés sur le compteur d'ordre", () => {
   });
 });
 
-describe("réassemblage d'un segment PAFF (ch4, octets réels)", () => {
-  const merged0 = paffMerge(cstarInit, cstar0) as Uint8Array;
-  const merged1 = paffMerge(cstarInit, cstar1) as Uint8Array;
+describe("réassemblage d'un segment PAFF (codage par trames, octets réels)", () => {
+  const merged0 = paffMerge(fieldInit, field0) as Uint8Array;
+  const merged1 = paffMerge(fieldInit, field1) as Uint8Array;
 
   it("48 trames deviennent 24 images de 40 ms", () => {
     expect(merged0).not.toBeNull();
-    const before = run(cstar0, 0).samples;
+    const before = run(field0, 0).samples;
     const after = run(merged0, 0).samples;
     expect(after).toHaveLength(24);
     expect(after.slice(1).every((s) => s.duration === 3600)).toBe(true);
@@ -242,19 +242,19 @@ describe("réassemblage d'un segment PAFF (ch4, octets réels)", () => {
   });
 
   it("les octets du mdat ne changent pas, et chaque image y est retrouvée", () => {
-    const before = run(cstar0, 0);
+    const before = run(field0, 0);
     const after = run(merged0, 0);
     const first = before.samples[0];
     const last = before.samples.at(-1);
     const head = after.samples[0];
     if (first === undefined || last === undefined || head === undefined)
       throw new Error("fixture vide");
-    const video = cstar0.subarray(first.at, last.at + last.size);
+    const video = field0.subarray(first.at, last.at + last.size);
     expect([...merged0.subarray(head.at, head.at + video.length)]).toEqual([
       ...video,
     ]);
     // La piste audio aussi retrouve ses données, à sa nouvelle adresse.
-    const audioBefore = run(cstar0, 1).samples;
+    const audioBefore = run(field0, 1).samples;
     const audioAfter = run(merged0, 1).samples;
     expect(audioAfter.map((s) => s.size)).toEqual(
       audioBefore.map((s) => s.size),
@@ -264,10 +264,10 @@ describe("réassemblage d'un segment PAFF (ch4, octets réels)", () => {
     if (a === undefined || b === undefined)
       throw new Error("piste audio absente");
     expect([...merged0.subarray(b.at, b.at + 64)]).toEqual([
-      ...cstar0.subarray(a.at, a.at + 64),
+      ...field0.subarray(a.at, a.at + 64),
     ]);
     expect(merged0.length).toBe(
-      cstar0.length - (cstar0.length - merged0.length),
+      field0.length - (field0.length - merged0.length),
     );
   });
 
@@ -276,9 +276,9 @@ describe("réassemblage d'un segment PAFF (ch4, octets réels)", () => {
     const mdat = find(merged0, 0, merged0.length, "mdat");
     expect(mdat.start).toBe(moof.end);
     expect(mdat.end).toBe(merged0.length);
-    const old = find(cstar0, 0, cstar0.length, "moof");
+    const old = find(field0, 0, field0.length, "moof");
     expect(old.end - old.start - (moof.end - moof.start)).toBe(
-      cstar0.length - merged0.length,
+      field0.length - merged0.length,
     );
   });
 
@@ -298,7 +298,7 @@ describe("réassemblage d'un segment PAFF (ch4, octets réels)", () => {
   });
 
   it("l'image I de tête retrouve sa place (ffmpeg l'annonçait 0,49 s trop tôt)", () => {
-    const origin = run(cstar0, 0).samples;
+    const origin = run(field0, 0).samples;
     const head = run(merged0, 0).samples[0];
     // Sa 2e trame, bien datée : 20 ms après la 1re.
     const second = (origin[0]?.duration ?? 0) + (origin[1]?.offset ?? 0);
@@ -307,19 +307,19 @@ describe("réassemblage d'un segment PAFF (ch4, octets réels)", () => {
   });
 
   it("déjà réassemblé : plus rien à fusionner", () => {
-    expect(paffMerge(cstarInit, merged0)).toBeNull();
+    expect(paffMerge(fieldInit, merged0)).toBeNull();
   });
 });
 
-describe("chaînes ordinaires : intactes", () => {
-  it("ch2 (images entières) : null", () => {
-    expect(readPaffTrack(france2Init)).not.toBeNull();
-    expect(paffMerge(france2Init, ch2)).toBeNull();
+describe("flux sans trames codées à part : intacts", () => {
+  it("images entières : null", () => {
+    expect(readPaffTrack(frameInit)).not.toBeNull();
+    expect(paffMerge(frameInit, frameSeg)).toBeNull();
   });
   it("segment tronqué ou étranger : null, jamais d'exception", () => {
-    const track = readPaffTrack(cstarInit) as IPaffTrack;
-    expect(mergePaffSegment(track, cstar0.subarray(0, 700))).toBeNull();
+    const track = readPaffTrack(fieldInit) as IPaffTrack;
+    expect(mergePaffSegment(track, field0.subarray(0, 700))).toBeNull();
     expect(mergePaffSegment(track, new Uint8Array(0))).toBeNull();
-    expect(mergePaffSegment(track, cstarInit)).toBeNull();
+    expect(mergePaffSegment(track, fieldInit)).toBeNull();
   });
 });

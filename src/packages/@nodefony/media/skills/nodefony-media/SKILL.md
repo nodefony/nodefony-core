@@ -1,7 +1,7 @@
 ---
 name: nodefony-media
 metadata:
-  version: 0.3.0
+  version: 0.4.0
 description: >
   Fait entendre, mesurer et mixer le son d'une application Nodefony dans le navigateur, et sert
   sa vidéo sans qu'un lecteur la refuse : lecteur avec vumètre et normalisation, choix de langue,
@@ -59,6 +59,7 @@ description: >
 | `nodefony/media/format`    | **isomorphe** — des octets, 0 DOM, 0 Node | manifestes HLS, paquets MPEG-TS et segment d'entrée, en-têtes H.264, réassemblage PAFF en fMP4       |
 | `nodefony/media/web`       | **navigateur seul** (Web Audio)           | session, moteur, graphe, console, points de mesure, lecteur, vumètres, `MediaService`                |
 | `nodefony/media/web/video` | **navigateur seul** (WebGL)               | désentrelacement `bwdif` sur le GPU                                                                  |
+| `nodefony/media/testing`   | **isomorphe** — pour les tests            | signaux de référence déterministes (sinus, bruit) et mesures de saut, pour tester TA chaîne de son   |
 
 Le serveur importe `nodefony/media` pour **parler le même vocabulaire** que le navigateur (pistes,
 niveaux à l'échelle de l'élément `level` de GStreamer) et `nodefony/media/format` pour écrire ses
@@ -370,5 +371,3 @@ référence dit ce qui y est **vérifié** (texte fourni, commande rejouée) et 
 - **La sélection des orateurs** d'une conférence : côté serveur (SFU, extension RTP
   `ssrc-audio-level`, RFC 6464). La lib mixe ce qu'on lui donne.
 - **La détection automatique casque / haut-parleurs** : aucune API ne la permet.
-- **Les signaux de test** (`sine`, `noise`, `maxStep`) : absents de `nodefony/media/web` ; une
-  entrée `nodefony/media/testing` est prévue — vérifier les `exports` installés avant de l'importer.
