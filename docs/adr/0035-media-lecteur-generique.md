@@ -69,12 +69,15 @@ Le 2026-12-06, un enregistrement de ch5 HD reste sur un écran noir. Constaté :
   puis `mediaSourceRequiresReset` ;
 - le Pi sert pourtant des segments justes : ffmpeg décode le premier, image clé
   en tête ;
-- **Safari** (HLS natif, flux TS copié) le lit, mais **le démarrage hésite**,
-  alors que le Pi sert la liste en 0,02 s et chaque segment de 6,4 s en 0,35 à
-  0,5 s **[mesuré]**. Deux causes possibles, à établir : des segments longs
-  (le HLS natif en met plusieurs en réserve avant la première image), et une
-  arrivée **jamais réparée** — le lecteur natif charge lui-même les segments,
-  le paramètre `entry=1` n'est donc jamais transmis (voir d).
+- **Safari** (HLS natif, flux TS copié) le lit, mais **le démarrage hésite**.
+  Mesuré le 2026-12-06 (Safari 27.2, MacGyver, segments de 6,4 s et 4 Mo) :
+  première image en **1,8 à 2,4 s** au démarrage, 0,6 à 3,5 s après un saut.
+  Safari charge les segments **un par un** (0,45 à 0,77 s chacun, relayés par
+  le Pi) et en attend deux avant la première image ; après un saut, il en
+  charge parfois trois de trop avant la cible. Juste après `playing`, il
+  repasse brièvement par `waiting` (25 à 430 ms), et l'indicateur d'attente du
+  lecteur clignote. Il décode sans erreur, et arrive pile sur la cible **sans
+  segment d'arrivée réparé**.
 
 Le lecteur du direct contourne ce cas depuis le 2026-11-24 (variante
 ré-encodée `hdp`) ; celui des enregistrements n'en a jamais rien su. Ce n'est pas une régression : c'est un
@@ -370,13 +373,17 @@ Le lecteur suppose trois services du serveur :
   lecture ne les traite côté client ; l'extraction se fait côté serveur (sur le
   Pi aujourd'hui), le rendu au-dessus du canvas du désentrelaceur.
 
-**Trou du lecteur natif** : le HLS natif d'Apple charge lui-même les segments,
-on ne peut rien ajouter à ses requêtes — ni `entry=1&at=`, ni la capacité PAFF.
-Pour lui, le serveur doit tout porter dans le **manifeste** : une liste dont
-les adresses désignent déjà le segment d'arrivée réparé (une liste par
-position de départ), et la variante choisie à la demande de la liste. _À
-trancher dans le contrat_ ; aujourd'hui, Safari démarre sur un segment non
-réparé.
+**Le lecteur natif** charge lui-même les segments : on ne peut rien ajouter
+à ses requêtes, ni `entry=1&at=` ni la capacité PAFF. Safari n'a pas besoin
+du segment réparé (mesuré, voir le Contexte) ; un autre lecteur natif qui en
+aurait besoin le recevrait par le **manifeste** (adresses qui désignent déjà
+le segment réparé). La variante PAFF, elle, se choisit à la demande de la
+liste. _À fixer dans le contrat._
+
+**Démarrage rapide** (D0), leviers mesurables côté serveur, valables pour
+tous les lecteurs : un premier segment court (2 s) à l'arrivée ; le Pi qui
+prépare le segment suivant pendant qu'il sert le courant. Côté moteur : un
+indicateur d'attente qui ne s'affiche qu'après 300 ms de `waiting`.
 
 Les fonctions d'octets sont déjà dans la lib ; manquent les **routes** qui les
 servent. **Décidé : un assistant serveur dans la lib** — écrit ici, il part
@@ -497,8 +504,9 @@ Chaque étape est livrable seule et vérifiable :
    qui est propre à la box reste autour (c). _Fini quand_ : les deux
    anciens lecteurs n'ont plus de code de lecture, et la TV, le Mac et l'iPhone
    lisent le direct et les enregistrements, ch5 compris.
-5. **L'assistant serveur** (d), écrit ici dans la lib, dont le manifeste
-   réparé pour le HLS natif ; il part dans le core avec la lib.
+5. **L'assistant serveur** (d), écrit ici dans la lib, avec les leviers du
+   démarrage rapide (premier segment court, segment suivant préparé) ; il
+   part dans le core avec la lib.
 6. **Prototype du décodeur de secours** (f), seulement si le test WebCodecs
    échoue, et borné par ses seuils.
 
