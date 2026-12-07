@@ -356,13 +356,14 @@ c'est fermé par défaut, et c'est voulu. Détail et pièges :
 
 ## Les skills d'agent
 
-Le paquet livre quinze **skills** au format [Agent Skills](https://agentskills.io)
+Le paquet livre seize **skills** au format [Agent Skills](https://agentskills.io)
 — la marche à suivre complète pour les tâches où un agent, sans eux, inventerait
 du code : créer une ressource REST, ajouter un service injectable, connecter un
 utilisateur, réserver une route à qui est habilité, ouvrir un canal temps réel,
 y faire passer des octets, y afficher qui est là, servir un service gRPC, faire
 évoluer le schéma d'une base sans la détruire, voir puis MESURER un écran dans un
-navigateur piloté, relire la sécurité d'un diff, monter de version — plus un
+navigateur piloté, envoyer un courriel et le prouver, relire la sécurité d'un
+diff, monter de version — plus un
 skill qui conduit toute tâche de développement, un qui part du symptôme d'une
 panne et un qui décrit l'exploitation en conteneur. La liste complète :
 [`docs/index.md`](docs/index.md), section « Les skills d'agent ». Ils sont lus par tout client conforme (Claude Code, Cursor, Copilot,
@@ -386,6 +387,7 @@ npx nodefony ai:sync            # --dry-run pour voir sans écrire, --json pour 
   = nodefony-dev                   @nodefony/devkit
   = nodefony-devops                @nodefony/devkit
   = nodefony-migrate-schema        @nodefony/devkit
+  = nodefony-notification          @nodefony/devkit
   = nodefony-protect-route         @nodefony/devkit
   = nodefony-security-review       @nodefony/devkit
   = nodefony-troubleshoot          @nodefony/devkit

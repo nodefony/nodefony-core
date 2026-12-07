@@ -20,7 +20,7 @@ source: "docs/skills/index.md"
 
 📍 [Documentation](../index.md) › [Outillage agents](../outillage-agents.md) › **Fiches des skills**
 
-**40 skills** · **40/40 conformes** au standard · régénérer : `node .claude/skills/nodefony-skill/scripts/skills-doc.mjs`
+**41 skills** · **41/41 conformes** au standard · régénérer : `node .claude/skills/nodefony-skill/scripts/skills-doc.mjs`
 
 ## 🧭 Par où commencer
 
@@ -187,6 +187,9 @@ source: "docs/skills/index.md"
   { "icon": "🔧", "title": "dev", "href": "nodefony-dev.md",
     "desc": "Conduit une tâche de développement de bout en bout dans une application Nodefony — comprendre le code en place, choisir la bonne façade, générer plutôt qu'écrire à la main, retrouver la référence installée qu'une recherche ordinaire ne voit pas, puis prouver que c'est fait — et se charge AVANT…",
     "meta": "🟢 conforme v1.3.0 · ⚙️ 1 script · 📎 2 réf" },
+  { "icon": "🔧", "title": "notification", "href": "nodefony-notification.md",
+    "desc": "Envoie un courriel depuis une application Nodefony par le module `@nodefony/notification` : gabarit généré par `nodefony create notification` (déjà traduit et contrôlé), envoi en une ligne par `sendTemplate`, et la preuve avant de dire « envoyé » — contrôle hors ligne `notification:check`,…",
+    "meta": "🟢 conforme v1.0.0 · ⚙️ 1 script · 📎 3 réf" },
   { "icon": "🔧", "title": "protect-route", "href": "nodefony-protect-route.md",
     "desc": "Réserve une route ou une page d'une application Nodefony aux personnes habilitées, par les briques du framework plutôt que par un contrôle écrit dans l'action. Porte les deux étages (zone du pare-feu et garde par route), la hiérarchie de rôles, le renvoi de l'anonyme vers la page de connexion,…",
     "meta": "🟢 conforme" },
@@ -239,7 +242,8 @@ source: "docs/skills/index.md"
 | [`nodefony-add-realtime-presence`](nodefony-add-realtime-presence.md) | 1.2.1 | 325 | 0 | 0 | ✅ |
 | [`nodefony-add-service`](nodefony-add-service.md) | — | 120 | 0 | 0 | ✅ |
 | [`nodefony-authentication`](nodefony-authentication.md) | 1.0.0 | 220 | 0 | 0 | ✅ |
-| [`nodefony-dev`](nodefony-dev.md) | 1.3.0 | 474 | 2 | 1 | ✅ |
+| [`nodefony-dev`](nodefony-dev.md) | 1.3.0 | 475 | 2 | 1 | ✅ |
+| [`nodefony-notification`](nodefony-notification.md) | 1.0.0 | 374 | 3 | 1 | ✅ |
 | [`nodefony-protect-route`](nodefony-protect-route.md) | — | 357 | 0 | 0 | ✅ |
 | [`nodefony-troubleshoot`](nodefony-troubleshoot.md) | 1.1.0 | 208 | 0 | 1 | ✅ |
 | [`nodefony-upgrade`](nodefony-upgrade.md) | 1.3.3 | 130 | 0 | 0 | ✅ |

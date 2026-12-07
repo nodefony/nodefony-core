@@ -52,6 +52,7 @@ de son geste, et ceux-là ne se devinent pas — ils se paient.
 | Se connecter : /login, second facteur, retour après connexion, jeton      | `nodefony-authentication`        |
 | Réserver une route ou une page à des rôles, ouvrir à un partenaire        | `nodefony-protect-route`         |
 | Changer une entité déjà en base, ou déployer un schéma changé             | `nodefony-migrate-schema`        |
+| Envoyer un courriel : bienvenue, facture, mot de passe, lettre d'info     | `nodefony-notification`          |
 | Mettre en production : image, conteneur, variables, santé, plusieurs pods | `nodefony-devops`                |
 | Conclure quoi que ce soit d'un ÉCRAN — affichage, contraste, console      | `nodefony-browser`               |
 | Quelque chose qui marchait ne marche plus : démarrage, 404, journal       | `nodefony-troubleshoot`          |
