@@ -122,7 +122,7 @@ const streams = all.map((s) => {
     });
     if (/HE-AAC/u.test(s.profile ?? ""))
       warnings.push(
-        `piste ${s.index} (${lang ?? "?"}) en ${s.profile} : quand sa signalisation SBR/PS est implicite (cas courant en diffusion), un lecteur MSE peut la refuser dès le premier segment (hls.js : bufferAppendError) — ré-encoder en AAC-LC stéréo 48 kHz (references/ffmpeg.md § 1).`,
+        `piste ${s.index} (${lang ?? "?"}) en ${s.profile} : remuxée en fMP4, un lecteur MSE peut la refuser dès le premier segment (hls.js : bufferAppendError ; signalisation SBR/PS implicite, courante en diffusion) — ré-encoder en AAC-LC stéréo 48 kHz (references/ffmpeg.md § 1). En TS, hls.js la lit, mais le premier segment d'un direct neuf peut le bloquer sans erreur fatale (references/video.md).`,
       );
     else if (!SAFE_AUDIO.has(s.codec_name))
       warnings.push(
