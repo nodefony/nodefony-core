@@ -74,7 +74,9 @@ afterAll(async () => {
  * écoute `smtp.once("error", finish)`, et `SMTPConnection._onError` émet
  * `error` (ECONNECTION) AVANT de rappeler l'envoi avec le refus : le premier
  * gagne. Le message est donc classé `retry` et repart vers un destinataire que
- * le serveur a refusé. `it.fails` : le jour où l'amont corrige, ce test ROUGIT
+ * le serveur a refusé. Signalé en amont :
+ * https://github.com/nodemailer/nodemailer/issues/1942 (le pool n'est pas
+ * touché). `it.fails` : le jour où l'amont corrige, ce test ROUGIT
  * — retirer alors `.fails`, la garde devient la nôtre.
  */
 describe("Refus SMTP sur une connexion pipelinée (défaut amont nodemailer 10.6.4)", () => {
