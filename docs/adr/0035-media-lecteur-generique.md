@@ -835,7 +835,7 @@ décodeur de secours) est ouverte, bornée par ses seuils. Veille : le ticket
 Chromium à ouvrir (§ a) ; crbug 424836493 et w3c/webcodecs #650 ne visent
 pas ce cas.
 
-### f — WebAssembly : seulement un décodeur vidéo de secours [décidé ; prototype à mesurer]
+### f — WebAssembly : seulement un décodeur vidéo de secours [décidé ; prototype : 3 seuils sur 5 franchis]
 
 **Uniquement** comme décodeur vidéo de secours pour les flux que le navigateur
 refuse (le PAFF dans Chrome), **sur poste de bureau**, en **module optionnel
@@ -862,6 +862,25 @@ existant — doit franchir ces seuils pour continuer :
 | Poids                                               | ≤ 500 Ko gzip                             |
 | hls.js accepte-t-il un TS sans vidéo (`fLoader`) ?  | son continu en direct, 10 min sans erreur |
 | Synchronisation image / son                         | écart ≤ 40 ms, stable                     |
+
+**Prototype mesuré le 2026-12-07** (hors dépôt : ffmpeg 7.1, décodeur
+`h264` et son analyseur seuls, `--disable-everything --disable-asm`, LGPL ;
+Emscripten 7.0.3, `-O3 -msimd128 -flto`, mono-fil ; une enveloppe C qui
+décode un flux Annex B et rend une empreinte MD5 de chaque image) sur un
+extrait réel 1080i PAFF de 10,7 s (High, 1920×1080, 267 images), dans Node
+(le moteur V8 de Chrome) :
+
+| Seuil                  | Mesuré                                                      |                |
+| ---------------------- | ----------------------------------------------------------- | -------------- |
+| 100 % des images       | 267 / 267, **empreintes identiques** au ffmpeg natif        | franchi        |
+| ≥ 2 fois le temps réel | **58,8 i/s = 2,35×** (portable de 2018, i9-8950HK, un cœur) | franchi, juste |
+| ≤ 500 Ko gzip          | **380 Ko** (WebAssembly 375 Ko, colle JS 4 Ko)              | franchi        |
+
+Repère : le ffmpeg natif, avec son assembleur, décode le même extrait à
+117 i/s sur un cœur. La marge de vitesse est mince : le rendu (envoi des
+plans YUV à WebGL) et le son ne sont pas comptés. **Restent** les deux
+seuils d'intégration, dans Chrome : hls.js sur un TS sans vidéo (son continu
+10 min) et l'écart image / son (≤ 40 ms).
 
 Coûts à ne pas sous-estimer : LGPL (module chargé à part, sources fournies),
 brevets H.264, en-têtes COOP/COEP si multi-fil, perte du plein écran et de
