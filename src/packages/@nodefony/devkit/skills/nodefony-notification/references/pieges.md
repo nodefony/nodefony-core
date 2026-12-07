@@ -465,6 +465,27 @@ configuration en ligne de commande · Envoi réel · Codes d'erreur.
 - **Geste** : renvoyer, ou `MP_DATABASE` sur un volume ; avant de conclure à
   un échec, lire `/api/v1/messages?limit=1` et le journal du canal.
 
+### La route rend 500 en e2e, alors qu'elle envoie en développement
+
+- **Symptôme** : le test e2e d'une route qui appelle `sendTemplate` reçoit 500 ;
+  la même route répond 202 sous `nodefony development`. Corriger une cause en
+  révèle une autre : `NOTIFICATION_PUBLIC_URL_MISSING`, puis « from manque »,
+  puis `NOTIFICATION_UNKNOWN_CHANNEL`.
+- **Cause** : `tests/e2e.setup.ts` démarre l'application en PRODUCTION, et la
+  production ne lit aucun fichier : les `NF_NOTIFICATION_*` du `.env` n'y sont
+  pas. Le serveur de test n'a ni canal courriel, ni expéditeur, ni adresse
+  publique — le démarrage ne le dit qu'en INFO.
+- **Geste** : les poser dans l'`env` du démarrage de production de
+  `tests/e2e.setup.ts`, avec un défaut local :
+  `NF_NOTIFICATION_MAIL_URL: process.env.NF_NOTIFICATION_MAIL_URL ?? "smtp://127.0.0.1:1025"`,
+  de même `NF_NOTIFICATION_MAIL_FROM` et `NF_NOTIFICATION_PUBLIC_URL`. Le dépôt
+  rend alors 202 sans Mailpit — la remise part en arrière-plan et réessaie ;
+  Mailpit ne sert qu'à LIRE le courriel reçu.
+- **Jamais** : attraper l'erreur de `sendTemplate` pour répondre quand même,
+  inventer un identifiant de message, ou écrire un test qui accepte l'échec
+  (`expect([202, 503])`). La route ment alors à son appelant, et le test est
+  vert sur une panne. Vécu au banc : route verte, aucun envoi.
+
 ## Contrôler hors ligne (`notification:check`)
 
 La commande rend chaque gabarit dans chacune de ses langues, avec son

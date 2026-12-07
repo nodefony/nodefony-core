@@ -208,6 +208,12 @@ Dans les tests de l'application, sans réseau : `MemoryChannel` (exporté) rempl
 courriel et rend réessais et échecs déterministes ; `checkEmail(message)` est le contrôle hors
 ligne en fonction pure.
 
+**Tester la route de bout en bout** : le serveur de `tests/e2e.setup.ts` démarre en
+PRODUCTION, sans `.env` — il n'a ni canal, ni expéditeur, ni adresse publique, et la route rend 500. Poser `NF_NOTIFICATION_MAIL_URL`, `_MAIL_FROM` et `_PUBLIC_URL` dans l'`env` de ce
+démarrage (`process.env.X ?? "smtp://127.0.0.1:1025"`…) : le dépôt rend alors 202, Mailpit ou
+non. Une route qui avale l'erreur de `sendTemplate`, ou un test qui accepte un 5xx, est vert sur
+une panne (`pieges.md`, « La route rend 500 en e2e »).
+
 ### 2.8 Avant la production
 
 - Une base déclarée et MIGRÉE (`delivery_outbox`, `delivery_unsubscribe` — noms réservés) : en
@@ -292,6 +298,7 @@ Chaque piège a été rencontré en vrai. Le détail — symptôme, cause, geste
 - SpamAssassin liste des règles à 0 point
 - `/sa-check` répond « File not found » ou « i/o timeout »
 - Mailpit est vide, alors que l'envoi a réussi
+- La route rend 500 en e2e, alors qu'elle envoie en développement
 
 **Contrôler hors ligne (`notification:check`)**
 

@@ -28,8 +28,8 @@ source: "src/packages/@nodefony/devkit/skills/nodefony-notification/SKILL.md"
 | --- | --- |
 | Version | `1.0.0` |
 | Famille | Autres |
-| Corps | 389 lignes |
-| Coût d'activation | ~4 882 tokens (le corps est chargé à l'invocation) |
+| Corps | 396 lignes |
+| Coût d'activation | ~5 027 tokens (le corps est chargé à l'invocation) |
 | Description | 929 / 1024 caractères |
 | Déclencheurs | 14 |
 | Ressources `references/` | 3 page(s) |
@@ -67,7 +67,7 @@ Détail déporté hors du corps — chargé seulement quand la tâche l'exige (d
 | Fichier | Ce qu'il couvre | Lignes |
 | --- | --- | --: |
 | `references/normes.md` | Normes du courriel — ce qu'elles imposent, ce que Nodefony en fait | 351 |
-| `references/pieges.md` | Pièges du courriel parfait — HTML, images intégrées, pièces jointes | 1055 |
+| `references/pieges.md` | Pièges du courriel parfait — HTML, images intégrées, pièces jointes | 1076 |
 | `references/rendu.md` | Rendu selon la messagerie — ce que chaque client lit vraiment | 184 |
 
 
@@ -99,7 +99,7 @@ script, donc toujours à jour après régénération.
 | aucun renvoi vers un skill inexistant | projet | ✅ |  | Nodefony : un renvoi vers un skill fusionné/retiré envoie dans le vide |
 | aucun renvoi vers une ressource inexistante | projet | ✅ |  | Nodefony : un renvoi `references/x.md` vers un fichier absent envoie l'agent dans le vide |
 | aucun numéro de ticket dans la prose | projet | ✅ |  | Nodefony : un numéro d'issue est un pointeur MORT dans un skill — la règle s'y écrit intemporelle (anti-journal) |
-| corps < 500 lignes | recommandé | ✅ | 389 | best-practices : corps court (index) + détail en `references/` (divulgation progressive) |
+| corps < 500 lignes | recommandé | ✅ | 396 | best-practices : corps court (index) + détail en `references/` (divulgation progressive) |
 
 _Le validateur officiel `skills-ref validate` couvre les règles normatives ; ce gate y ajoute les contrôles projet et un rappel des recommandations._
 
