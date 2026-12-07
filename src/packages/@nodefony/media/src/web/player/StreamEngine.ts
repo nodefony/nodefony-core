@@ -40,6 +40,13 @@ export interface IStreamEngine {
   liveEdge(): number | null;
   /** Retard sur le bord du direct, en secondes ; `null` s'il n'est pas connu. */
   latency(): number | null;
+  /** Débit mesuré du flux vidéo (bits par seconde de média) ; `null` s'il n'est pas connu. */
+  bitrate(): number | null;
+  /**
+   * Cesse de charger sans vider : la dernière image reste à l'écran. Sans
+   * effet si le moteur ne sait pas (HLS natif).
+   */
+  suspend(): void;
   /** Début du premier segment après `t` : où reprendre après une arrivée refusée. */
   nextSegment(t: number): number | null;
   destroy(): void;

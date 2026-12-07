@@ -70,6 +70,9 @@ export function createNativeEngine(
         ? Math.max(0, s.end(s.length - 1) - video.currentTime)
         : null;
     },
+    bitrate: () => null,
+    // Le lecteur d'Apple ne se laisse pas arrêter sans vider la vidéo.
+    suspend: () => undefined,
     nextSegment: () => null,
     destroy() {
       unload();

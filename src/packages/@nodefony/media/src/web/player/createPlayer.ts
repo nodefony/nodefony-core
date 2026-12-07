@@ -92,6 +92,12 @@ export interface IPlayer {
   seek(t: number): void;
   /** Revenir au bord du direct. */
   seekToLive(): void;
+  /**
+   * En direct, pause longue : cesse de charger, la dernière image reste
+   * (le serveur peut libérer la source). `reload()` reprend ; une lecture
+   * relancée sans `reload()` est rattrapée par le chien de garde.
+   */
+  suspend(): void;
   /** Choisir une piste son, par `id` ou par langue : relance le moteur. */
   setAudioTrack(idOrLang: string): void;
   /** Relancer, compteur de relances à zéro (« Réessayer »). */
@@ -233,6 +239,7 @@ export function createPlayer(
     audioTrack: selected,
     levels,
     latency: source.live ? (engine?.latency() ?? null) : null,
+    bitrate: engine?.bitrate() ?? null,
     attempt,
     firstFrameMs: firstFrameMsSeen,
     error,
@@ -538,6 +545,9 @@ export function createPlayer(
         return;
       }
       video.currentTime = target;
+    },
+    suspend() {
+      engine?.suspend();
     },
     seekToLive() {
       const edge = engine?.liveEdge() ?? null;

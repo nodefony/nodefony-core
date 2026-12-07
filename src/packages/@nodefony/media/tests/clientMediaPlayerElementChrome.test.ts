@@ -492,6 +492,45 @@ describe.skipIf(!runnable)(
       });
     });
 
+    it("sans commandes : une surface, comme une <video> sans controls — ni focus, ni clavier, ni clic ; `load()` ne crée qu'un lecteur", async () => {
+      const r = await run<{
+        tabindex: string | null;
+        shortcuts: string | null;
+        keyTaken: boolean;
+        pausedAfterClick: boolean;
+        sameAfterLoad: boolean;
+        withControls: string | null;
+      }>(`
+        const p = document.createElement("nodefony-player");
+        p.id = "p";
+        p.muted = true;
+        p.autoplay = true;
+        document.body.append(p);
+        p.src = ${JSON.stringify(VOD())};
+        p.load();
+        const first = p.player;
+        await new Promise((r) => setTimeout(r, 0));
+        const sameAfterLoad = first !== null && p.player === first;
+        await eb.wait(p, "firstframe", 8000);
+        p.video.click();
+        const pausedAfterClick = p.paused;
+        p.video.focus();
+        const e = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, composed: true, cancelable: true });
+        const keyTaken = !p.dispatchEvent(e);
+        const out = { tabindex: p.getAttribute("tabindex"), shortcuts: p.getAttribute("aria-keyshortcuts"), keyTaken, pausedAfterClick, sameAfterLoad };
+        p.controls = true;
+        return { ...out, withControls: p.getAttribute("tabindex") };
+      `);
+      expect(r).toEqual({
+        tabindex: null,
+        shortcuts: null,
+        keyTaken: false,
+        pausedAfterClick: false,
+        sameAfterLoad: true,
+        withControls: "0",
+      });
+    });
+
     it("axe-core : aucune violation, en lecture avec commandes", async () => {
       const violations = await run<string[]>(`
         document.body.innerHTML = '<main><h1>Banc</h1><nodefony-player id="p" src=${JSON.stringify(VOD())} controls muted autoplay></nodefony-player></main>';

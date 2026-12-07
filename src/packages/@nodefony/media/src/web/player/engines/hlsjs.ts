@@ -65,6 +65,16 @@ function isVideo(frag: Fragment): boolean {
   return type === "main";
 }
 
+/** Les attributs client (`X-…`) d'un rendu `EXT-X-MEDIA` ; `null` s'il n'y en a pas. */
+function clientAttributes(
+  attrs: Readonly<Record<string, unknown>>,
+): Readonly<Record<string, string>> | null {
+  const out: Record<string, string> = {};
+  for (const [key, value] of Object.entries(attrs))
+    if (key.startsWith("X-") && typeof value === "string") out[key] = value;
+  return Object.keys(out).length > 0 ? out : null;
+}
+
 /** Plus loin que ce trou (s), ce n'est plus un segment d'arrivée décalé : hls.js s'en charge. */
 const MAX_ENTRY_GAP_S = 12;
 
@@ -160,6 +170,8 @@ export function createHlsEngine(
   let onMediaError: (() => void) | null = null;
   let segments: readonly ISegmentMark[] = [];
   let tracks: readonly IPlayerAudioTrack[] = [];
+  /** Débit mesuré (moyenne glissante, 1/5 par segment) ; 0 : rien reçu. */
+  let bps = 0;
   const { Events, ErrorTypes } = HlsCtor;
 
   const segmentAt = (t: number): ISegmentMark | null => {
@@ -178,6 +190,7 @@ export function createHlsEngine(
     kind: "hlsjs",
     load(request) {
       unload();
+      bps = 0;
       const target = request.startAt >= 0 ? segmentAt(request.startAt) : null;
       const plan: IEntryPlan = {
         lastSn: -2,
@@ -226,16 +239,25 @@ export function createHlsEngine(
         );
       });
       p.on(Events.FRAG_LOADED, (_e, data) => {
-        if (isVideo(data.frag) && typeof data.frag.sn === "number")
-          plan.lastSn = data.frag.sn;
+        if (!isVideo(data.frag)) return;
+        if (typeof data.frag.sn === "number") plan.lastSn = data.frag.sn;
+        const { duration } = data.frag;
+        if (duration > 0) {
+          const sample = (data.frag.stats.loaded * 8) / duration;
+          bps = bps === 0 ? sample : bps * 0.8 + sample * 0.2;
+        }
       });
       if (request.entry) p.on(Events.FRAG_BUFFERED, () => skipEntryGap(video));
       p.on(Events.AUDIO_TRACKS_UPDATED, (_e, data) => {
-        tracks = data.audioTracks.map((t, i) => ({
-          id: String(i),
-          lang: t.lang ?? "",
-          label: t.name,
-        }));
+        tracks = data.audioTracks.map((t, i) => {
+          const attributes = clientAttributes(t.attrs);
+          return {
+            id: String(i),
+            lang: t.lang ?? "",
+            label: t.name,
+            ...(attributes === null ? {} : { attributes }),
+          };
+        });
         host.tracks(tracks, null);
       });
       // La piste de départ est choisie APRÈS cet événement, annoncée par
@@ -252,6 +274,8 @@ export function createHlsEngine(
     },
     unload,
     liveEdge: () => hls?.liveSyncPosition ?? null,
+    bitrate: () => (bps > 0 ? bps : null),
+    suspend: () => hls?.stopLoad(),
     latency: () => (hls === null ? null : hls.latency),
     nextSegment(t) {
       for (const s of segments) if (s.start > t + 0.5) return s.start;

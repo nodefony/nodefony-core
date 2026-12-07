@@ -11,25 +11,33 @@
           "customElement": true,
           "name": "NodefonyPlayerElement",
           "tagName": "nodefony-player",
-          "superclass": { "name": "HTMLElement" },
-          "description": "Lecteur de streaming (HLS en direct et en VOD, flux diffusés) au contrat HTMLVideoElement. Déclaré par defineNodefonyPlayer(tag?), jamais à l'import.",
+          "superclass": {
+            "name": "HTMLElement"
+          },
+          "description": "Lecteur de streaming (HLS en direct et en VOD, flux diffusés) au contrat HTMLVideoElement. Déclaré par defineNodefonyPlayer(tag?), jamais à l'import. Sans commandes (attribut controls ou slot), c'est une surface : ni focus, ni clavier, ni clic.",
           "attributes": [
             {
               "name": "src",
               "fieldName": "src",
-              "type": { "text": "string" },
+              "type": {
+                "text": "string"
+              },
               "description": "URL du manifeste HLS."
             },
             {
               "name": "live",
               "fieldName": "live",
-              "type": { "text": "boolean" },
+              "type": {
+                "text": "boolean"
+              },
               "description": "Direct (sinon VOD)."
             },
             {
               "name": "entry",
               "fieldName": "entry",
-              "type": { "text": "boolean" },
+              "type": {
+                "text": "boolean"
+              },
               "description": "Le serveur répare le segment d'arrivée (entry=1&at=<ms>) : un déplacement repart d'un lecteur neuf."
             },
             {
@@ -43,25 +51,33 @@
             {
               "name": "autoplay",
               "fieldName": "autoplay",
-              "type": { "text": "boolean" },
+              "type": {
+                "text": "boolean"
+              },
               "description": "Lancer la lecture au chargement."
             },
             {
               "name": "muted",
               "fieldName": "muted",
-              "type": { "text": "boolean" },
+              "type": {
+                "text": "boolean"
+              },
               "description": "Son coupé au départ."
             },
             {
               "name": "controls",
               "fieldName": "controls",
-              "type": { "text": "boolean" },
+              "type": {
+                "text": "boolean"
+              },
               "description": "Montrer la barre de commandes de secours."
             },
             {
               "name": "audio-lang",
               "fieldName": "audioLang",
-              "type": { "text": "string" },
+              "type": {
+                "text": "string"
+              },
               "description": "Langue son préférée (fr, qaa, qad…), prise dès le départ."
             }
           ],
@@ -69,66 +85,102 @@
             {
               "kind": "field",
               "name": "options",
-              "type": { "text": "INodefonyPlayerOptions" },
+              "type": {
+                "text": "INodefonyPlayerOptions"
+              },
               "description": "Réglages du moteur (retries, firstFrameMs, stallMs, hlsConfig, attach, loadHls) ; les changer relance la lecture."
             },
             {
               "kind": "field",
               "name": "labels",
-              "type": { "text": "Partial<INodefonyPlayerLabels>" },
+              "type": {
+                "text": "Partial<INodefonyPlayerLabels>"
+              },
               "description": "Libellés (français par défaut)."
             },
             {
               "kind": "field",
               "name": "canvasRenderer",
-              "type": { "text": "NodefonyCanvasRenderer | null" },
+              "type": {
+                "text": "NodefonyCanvasRenderer | null"
+              },
               "description": "Ce qui dessine dans le canvas (le désentrelaceur) ; le canvas n'est montré que s'il rend une poignée."
             },
             {
               "kind": "field",
               "name": "player",
-              "type": { "text": "IPlayer | null" },
+              "type": {
+                "text": "IPlayer | null"
+              },
               "readonly": true,
               "description": "Le moteur en service."
             },
             {
               "kind": "field",
               "name": "state",
-              "type": { "text": "IPlayerState | null" },
+              "type": {
+                "text": "IPlayerState | null"
+              },
               "readonly": true,
               "description": "L'état du moteur."
             },
             {
               "kind": "field",
               "name": "video",
-              "type": { "text": "HTMLVideoElement" },
+              "type": {
+                "text": "HTMLVideoElement"
+              },
               "readonly": true
             },
             {
               "kind": "field",
               "name": "canvas",
-              "type": { "text": "HTMLCanvasElement" },
+              "type": {
+                "text": "HTMLCanvasElement"
+              },
               "readonly": true
             },
             {
               "kind": "method",
               "name": "setAudioTrack",
               "parameters": [
-                { "name": "idOrLang", "type": { "text": "string" } }
+                {
+                  "name": "idOrLang",
+                  "type": {
+                    "text": "string"
+                  }
+                }
               ]
             },
-            { "kind": "method", "name": "seekToLive" },
-            { "kind": "method", "name": "reload" },
+            {
+              "kind": "method",
+              "name": "seekToLive"
+            },
+            {
+              "kind": "method",
+              "name": "suspend",
+              "description": "En direct, pause longue : cesse de charger, la dernière image reste ; reload() reprend."
+            },
+            {
+              "kind": "method",
+              "name": "reload"
+            },
             {
               "kind": "method",
               "name": "toggleFullscreen",
-              "return": { "type": { "text": "Promise<void>" } }
+              "return": {
+                "type": {
+                  "text": "Promise<void>"
+                }
+              }
             }
           ],
           "events": [
             {
               "name": "statechange",
-              "type": { "text": "CustomEvent<IPlayerState>" },
+              "type": {
+                "text": "CustomEvent<IPlayerState>"
+              },
               "description": "L'état a changé (bubbles, composed)."
             },
             {
@@ -140,12 +192,16 @@
             },
             {
               "name": "firstframe",
-              "type": { "text": "CustomEvent<{ ms: number }>" },
+              "type": {
+                "text": "CustomEvent<{ ms: number }>"
+              },
               "description": "Première image d'un chargement (bubbles, composed)."
             },
             {
               "name": "error",
-              "type": { "text": "CustomEvent<PlayerError>" },
+              "type": {
+                "text": "CustomEvent<PlayerError>"
+              },
               "description": "Erreur définitive, sans bulle comme celle d'une <video> ; detail.reason est le code stable."
             }
           ],
@@ -156,32 +212,62 @@
             }
           ],
           "cssParts": [
-            { "name": "screen", "description": "La surface de l'image." },
-            { "name": "video", "description": "La <video>." },
-            { "name": "canvas", "description": "Le canvas du désentrelaceur." },
+            {
+              "name": "screen",
+              "description": "La surface de l'image."
+            },
+            {
+              "name": "video",
+              "description": "La <video>."
+            },
+            {
+              "name": "canvas",
+              "description": "Le canvas du désentrelaceur."
+            },
             {
               "name": "spinner",
               "description": "L'indicateur d'attente (après 300 ms)."
             },
-            { "name": "message", "description": "Le message d'erreur." },
-            { "name": "retry", "description": "Le bouton « Réessayer »." },
+            {
+              "name": "message",
+              "description": "Le message d'erreur."
+            },
+            {
+              "name": "retry",
+              "description": "Le bouton « Réessayer »."
+            },
             {
               "name": "controls",
               "description": "La barre de commandes de secours."
             },
-            { "name": "play", "description": "Lecture / pause." },
-            { "name": "seek", "description": "La barre de position (VOD)." },
+            {
+              "name": "play",
+              "description": "Lecture / pause."
+            },
+            {
+              "name": "seek",
+              "description": "La barre de position (VOD)."
+            },
             {
               "name": "time",
               "description": "Position et durée, ou « Direct »."
             },
-            { "name": "live", "description": "Revenir au direct." },
-            { "name": "mute", "description": "Couper / rétablir le son." },
+            {
+              "name": "live",
+              "description": "Revenir au direct."
+            },
+            {
+              "name": "mute",
+              "description": "Couper / rétablir le son."
+            },
             {
               "name": "audio",
               "description": "Langue suivante (deux pistes ou plus)."
             },
-            { "name": "fullscreen", "description": "Plein écran." }
+            {
+              "name": "fullscreen",
+              "description": "Plein écran."
+            }
           ]
         },
         {
@@ -191,11 +277,17 @@
             {
               "name": "tag",
               "optional": true,
-              "type": { "text": "string" },
+              "type": {
+                "text": "string"
+              },
               "default": "\"nodefony-player\""
             }
           ],
-          "return": { "type": { "text": "CustomElementConstructor" } },
+          "return": {
+            "type": {
+              "text": "CustomElementConstructor"
+            }
+          },
           "description": "Déclare l'élément sous ce nom (idempotent) et rend sa classe."
         }
       ],

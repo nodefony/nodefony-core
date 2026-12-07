@@ -44,6 +44,11 @@ export interface IPlayerAudioTrack {
   /** Code de langue du manifeste (`fr`, `qaa`, `qad`…), `""` s'il n'en donne pas. */
   readonly lang: string;
   readonly label: string;
+  /**
+   * Attributs client (`X-…`) du rendu `EXT-X-MEDIA`, tels que le serveur les
+   * écrit (ex. `X-DEGRADED: "YES"`) ; absent s'il n'y en a pas.
+   */
+  readonly attributes?: Readonly<Record<string, string>>;
 }
 
 /** Une qualité proposée par le manifeste. */
@@ -67,6 +72,11 @@ export interface IPlayerState {
   readonly levels: readonly IPlayerLevel[];
   /** Retard sur le bord du direct, en secondes ; `null` hors direct. */
   readonly latency: number | null;
+  /**
+   * Débit mesuré du flux vidéo, en bits par seconde de média (moyenne
+   * glissante des segments reçus) ; `null` avant le premier ou en HLS natif.
+   */
+  readonly bitrate: number | null;
   /** Relances depuis la dernière image : remis à zéro à chaque première image. */
   readonly attempt: number;
   /** Temps jusqu'à la première image du dernier chargement, en ms. */

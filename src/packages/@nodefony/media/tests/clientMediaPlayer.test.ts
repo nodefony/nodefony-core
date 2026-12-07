@@ -196,6 +196,10 @@ class FakeHls {
   recoverMediaError(): void {
     this.recovered++;
   }
+  stopped = 0;
+  stopLoad(): void {
+    this.stopped++;
+  }
   destroy(): void {
     this.destroyed = true;
   }
@@ -821,9 +825,9 @@ describe("player — déplacements", () => {
 describe("player — pistes son et qualités", () => {
   const TRACKS = {
     audioTracks: [
-      { lang: "fr", name: "Français" },
-      { lang: "qaa", name: "VO" },
-      { name: "Sans langue" },
+      { lang: "fr", name: "Français", attrs: {} },
+      { lang: "qaa", name: "VO", attrs: {} },
+      { name: "Sans langue", attrs: {} },
     ],
   };
 
@@ -845,6 +849,56 @@ describe("player — pistes son et qualités", () => {
     // Pistes relues (nouveau chargement) : le choix reste s'il existe encore.
     h.emit(FakeHls.Events.AUDIO_TRACKS_UPDATED, TRACKS);
     expect(r.player.state.audioTrack).toBe("1");
+  });
+
+  it("pistes : les attributs client (X-…) du manifeste sont rendus, les autres non", async () => {
+    const r = await rig();
+    lastHls().emit(FakeHls.Events.AUDIO_TRACKS_UPDATED, {
+      audioTracks: [
+        {
+          lang: "fr",
+          name: "Français",
+          attrs: { LANGUAGE: "fr", "X-DEGRADED": "YES" },
+        },
+        { lang: "qaa", name: "VO", attrs: { LANGUAGE: "qaa" } },
+      ],
+    });
+    expect(r.player.state.audioTracks).toEqual([
+      {
+        id: "0",
+        lang: "fr",
+        label: "Français",
+        attributes: { "X-DEGRADED": "YES" },
+      },
+      { id: "1", lang: "qaa", label: "VO" },
+    ]);
+  });
+
+  it("débit mesuré : segments vidéo seuls, moyenne glissante, remis à zéro au chargement", async () => {
+    const r = await rig();
+    const h = lastHls();
+    expect(r.player.state.bitrate).toBeNull();
+    const frag = (type: string, loaded: number) =>
+      h.emit(FakeHls.Events.FRAG_LOADED, {
+        frag: { type, sn: 1, duration: 2, stats: { loaded } },
+      });
+    frag("main", 1_000_000); // 4 Mb/s
+    expect(r.player.state.bitrate).toBe(4_000_000);
+    frag("audio", 10_000_000);
+    expect(r.player.state.bitrate).toBe(4_000_000);
+    frag("main", 2_000_000); // 8 Mb/s → 4 × 0,8 + 8 × 0,2
+    expect(r.player.state.bitrate).toBeCloseTo(4_800_000);
+    r.player.reload();
+    expect(r.player.state.bitrate).toBeNull();
+  });
+
+  it("`suspend` : hls.js cesse de charger, sans vider ni relancer", async () => {
+    const r = await rig();
+    const h = lastHls();
+    r.player.suspend();
+    expect(h.stopped).toBe(1);
+    expect(h.destroyed).toBe(false);
+    expect(FakeHls.instances).toHaveLength(1);
   });
 
   it("la piste choisie au départ est connue sans changement de piste", async () => {

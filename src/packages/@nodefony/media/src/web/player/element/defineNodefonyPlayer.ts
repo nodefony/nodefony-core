@@ -139,6 +139,8 @@ export interface INodefonyPlayerElement extends HTMLElement {
   canvasRenderer: NodefonyCanvasRenderer | null;
   setAudioTrack(idOrLang: string): void;
   seekToLive(): void;
+  /** En direct, pause longue : cesse de charger, la dernière image reste ; `reload()` reprend. */
+  suspend(): void;
   reload(): void;
   toggleFullscreen(): Promise<void>;
   addEventListener<K extends keyof INodefonyPlayerEventMap>(
@@ -271,6 +273,8 @@ export function defineNodefonyPlayer(
     #renderer: NodefonyCanvasRenderer | null = null;
     #drawing: { stop(): void } | null = null;
     #rebuildQueued = false;
+    /** `tabindex` posé par l'élément (pas par l'application) : il le tient à jour. */
+    #ownsTabindex = false;
     #dragging = false;
     #idleTimer: ReturnType<typeof setTimeout> | null = null;
     readonly #onFullscreen = (): void => this.#render();
@@ -312,9 +316,14 @@ export function defineNodefonyPlayer(
             this.#render();
         });
       p.play.addEventListener("click", () => this.#act("toggle"));
-      // Un clic sur l'image lit ou met en pause (pas sur le message d'erreur).
-      p.video.addEventListener("click", () => this.#act("toggle"));
-      p.canvas.addEventListener("click", () => this.#act("toggle"));
+      // Un clic sur l'image lit ou met en pause (pas sur le message d'erreur) —
+      // avec des commandes seulement : sans elles, les gestes sont à l'application.
+      const tap = (): void => {
+        if (this.#interactive()) this.#act("toggle");
+      };
+      p.video.addEventListener("click", tap);
+      p.canvas.addEventListener("click", tap);
+      p.slot.addEventListener("slotchange", () => this.#syncFocus());
       p.mute.addEventListener("click", () => this.#act("mute"));
       p.fullscreen.addEventListener("click", () => this.#act("fullscreen"));
       p.audio.addEventListener("click", () => this.#act("next-audio"));
@@ -336,7 +345,8 @@ export function defineNodefonyPlayer(
     // ── Cycle de vie ──
 
     connectedCallback(): void {
-      if (!this.hasAttribute("tabindex")) this.tabIndex = 0;
+      this.#ownsTabindex = !this.hasAttribute("tabindex") || this.#ownsTabindex;
+      this.#syncFocus();
       if (!this.hasAttribute("role")) this.setAttribute("role", "region");
       this.#applyLabels();
       document.addEventListener("fullscreenchange", this.#onFullscreen);
@@ -358,6 +368,7 @@ export function defineNodefonyPlayer(
     ): void {
       if (before === after) return;
       if (name === "controls") {
+        this.#syncFocus();
         this.#render();
         return;
       }
@@ -529,6 +540,9 @@ export function defineNodefonyPlayer(
     setAudioTrack(idOrLang: string): void {
       this.#player?.setAudioTrack(idOrLang);
     }
+    suspend(): void {
+      this.#player?.suspend();
+    }
     seekToLive(): void {
       this.#player?.seekToLive();
     }
@@ -556,8 +570,8 @@ export function defineNodefonyPlayer(
       if (this.#rebuildQueued) return;
       this.#rebuildQueued = true;
       queueMicrotask(() => {
-        this.#rebuildQueued = false;
-        this.#rebuild();
+        // Déjà fait entre-temps (`load()`) : rien à refaire.
+        if (this.#rebuildQueued) this.#rebuild();
       });
     }
 
@@ -567,6 +581,7 @@ export function defineNodefonyPlayer(
     }
 
     #rebuild(): void {
+      this.#rebuildQueued = false;
       this.#teardown();
       if (!this.isConnected || this.src === "") {
         this.#render();
@@ -621,10 +636,6 @@ export function defineNodefonyPlayer(
     #applyLabels(): void {
       const l = this.#labels;
       this.setAttribute("aria-label", l.player);
-      this.setAttribute(
-        "aria-keyshortcuts",
-        "Enter Space ArrowLeft ArrowRight ArrowDown m f a",
-      );
       const p = this.#parts;
       p.controls.setAttribute("aria-label", l.controls);
       p.seek.setAttribute("aria-label", l.seek);
@@ -716,7 +727,7 @@ export function defineNodefonyPlayer(
     }
 
     #onKey(e: KeyboardEvent): void {
-      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.ctrlKey || e.metaKey || e.altKey || !this.#interactive()) return;
       const zone = this.#zone(e.composedPath()[0]);
       if (zone === null) return;
       const action = playerKeyAction(e.key, {
@@ -801,6 +812,29 @@ export function defineNodefonyPlayer(
           return;
         }
       }
+    }
+
+    /**
+     * Des commandes sont montrées (les nôtres ou celles du slot) : l'élément
+     * prend alors le focus, le clavier et le clic. Sans elles, comme une
+     * `<video>` sans `controls`, il n'est qu'une surface.
+     */
+    #interactive(): boolean {
+      return this.controls || this.#slotted() !== null;
+    }
+
+    #syncFocus(): void {
+      const on = this.#interactive();
+      if (this.#ownsTabindex) {
+        if (on) this.setAttribute("tabindex", "0");
+        else this.removeAttribute("tabindex");
+      }
+      if (on)
+        this.setAttribute(
+          "aria-keyshortcuts",
+          "Enter Space ArrowLeft ArrowRight ArrowDown m f a",
+        );
+      else this.removeAttribute("aria-keyshortcuts");
     }
 
     /** Les commandes posées par l'application dans le slot, s'il y en a. */
