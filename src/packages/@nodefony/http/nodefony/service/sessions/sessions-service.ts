@@ -13,6 +13,7 @@ import {
   AUTO_STORE,
   EMPTY_INFRA,
   resolveAutoStore,
+  resolveExplicitStore,
   storeConnectivity,
   readStoreLocation,
   readStoreConnector,
@@ -259,7 +260,7 @@ class SessionsService extends Service {
     // enregistrés. Valeur explicite respectée.
     let storeName: string = this.options.store;
     const configured = storeName;
-    let reason = `store explicitement configuré ("${configured}")`;
+    let reason: string;
     if (storeName === AUTO_STORE) {
       const auto = resolveAutoStore(
         "session",
@@ -274,6 +275,12 @@ class SessionsService extends Service {
         `session.store "auto" → "${storeName}" (${auto.reason})`,
         "INFO",
       );
+    } else {
+      ({ store: storeName, reason } = resolveExplicitStore(
+        storeName,
+        SessionsService.storageHandlers(),
+        storeConnectivity(this.kernel),
+      ));
     }
     let Storage = SessionsService.getStorage(storeName);
     if (!Storage) {

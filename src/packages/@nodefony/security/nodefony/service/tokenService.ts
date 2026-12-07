@@ -8,6 +8,7 @@ import {
   EMPTY_INFRA,
   canonicalIssuer,
   resolveAutoStore,
+  resolveExplicitStore,
   storeConnectivity,
   durableStoreRemedy,
   readStoreLocation,
@@ -216,7 +217,7 @@ class TokenService extends Service {
     // `auto` (défaut) = suivre l'infra database déclarée, borné aux backends
     // réellement enregistrés ; repli memory ANNONCÉ. Valeur explicite respectée.
     let storeName = config.tokenStore.store;
-    let reason = `store explicitement configuré ("${storeName}")`;
+    let reason: string;
     if (storeName === AUTO_STORE) {
       const auto = resolveAutoStore(
         "durable",
@@ -228,6 +229,12 @@ class TokenService extends Service {
       storeName = auto.store;
       reason = auto.reason;
       this.log(`tokenStore "auto" → "${storeName}" (${auto.reason})`, "INFO");
+    } else {
+      ({ store: storeName, reason } = resolveExplicitStore(
+        storeName,
+        listTokenStores(),
+        storeConnectivity(this.kernel),
+      ));
     }
     const factory = getTokenStoreFactory(storeName);
     if (!factory) {

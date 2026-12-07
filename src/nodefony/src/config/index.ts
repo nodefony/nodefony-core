@@ -34,6 +34,7 @@ export type { AppConfig } from "./schema";
 export {
   resolveInfra,
   resolveAutoStore,
+  resolveExplicitStore,
   readStoreLocation,
   readStoreConnector,
   parseDatabaseUrl,

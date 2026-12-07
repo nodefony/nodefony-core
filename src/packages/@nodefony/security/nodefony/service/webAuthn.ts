@@ -5,6 +5,7 @@ import {
   AUTO_STORE,
   EMPTY_INFRA,
   resolveAutoStore,
+  resolveExplicitStore,
   storeConnectivity,
   durableStoreRemedy,
   deriveStoreBackend,
@@ -241,7 +242,6 @@ class WebAuthnService extends Service {
       // `auto` (défaut) = suivre l'infra database déclarée, borné aux backends
       // enregistrés ; repli memory ANNONCÉ. Valeur explicite respectée.
       let driver = config.passkeys.store;
-      reason = `store explicitement configuré ("${driver}")`;
       if (driver === AUTO_STORE) {
         const auto = resolveAutoStore(
           "durable",
@@ -256,6 +256,12 @@ class WebAuthnService extends Service {
           `passkeys.store "auto" → "${driver}" (${auto.reason})`,
           "INFO",
         );
+      } else {
+        ({ store: driver, reason } = resolveExplicitStore(
+          driver,
+          listWebAuthnStores(),
+          storeConnectivity(this.kernel),
+        ));
       }
       const factory = getWebAuthnStoreFactory(driver);
       if (!factory) {

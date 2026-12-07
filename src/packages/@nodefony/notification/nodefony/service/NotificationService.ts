@@ -15,6 +15,7 @@ import {
   readStoreConnector,
   readStoreLocation,
   resolveAutoStore,
+  resolveExplicitStore,
   runIsLongLived,
   storeConnectivity,
   type IDeliveryOutbox,
@@ -529,7 +530,7 @@ class NotificationService extends Service implements INotificationService {
   #open(): void {
     const configured = this.cfg.store;
     let name = configured;
-    let reason = `store explicitement configuré ("${configured}")`;
+    let reason: string;
     const connectivity = storeConnectivity(this.kernel);
     if (name === AUTO_STORE) {
       const auto = resolveAutoStore(
@@ -542,6 +543,12 @@ class NotificationService extends Service implements INotificationService {
       name = auto.store;
       reason = auto.reason;
       this.log(`notification.store "auto" → "${name}" (${reason})`, "INFO");
+    } else {
+      ({ store: name, reason } = resolveExplicitStore(
+        name,
+        listDeliveryOutboxes(),
+        connectivity,
+      ));
     }
     const production = this.kernel?.environment === "production";
     let outbox: IDeliveryOutbox<unknown> | null = null;
