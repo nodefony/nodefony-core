@@ -87,7 +87,8 @@ describe("cible d'un scaffold — un menu des cibles réelles", () => {
   );
 
   it("hors projet, la question reste une saisie (rien à lister)", () => {
-    const [{ question }] = moduleQuestions;
-    expect(hydrateQuestion(question!, null).type).toBe("string");
+    const first = moduleQuestions[0];
+    if (first === undefined) throw new Error("aucune question de cible");
+    expect(hydrateQuestion(first.question, null).type).toBe("string");
   });
 });
