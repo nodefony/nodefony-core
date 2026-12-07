@@ -46,7 +46,14 @@ les fusionner (le défaut que l'application contourne en direct par la SD
 désentrelacée) ; pas de variante pour les enregistrements tant que l'étape 1
 n'est pas faite. Un zap entre deux chaînes désentrelacées a été refusé
 (« une seule à la fois ») : non reproduit avec un seul spectateur, cause à
-établir.
+établir. Second essai, même soir : le zap passe ; la SD désentrelacée
+s'affiche **écrasée en 4/3**. Cause mesurée sur le Pi : l'encodeur matériel
+n'écrit pas la forme des points (`64:45` à l'entrée, absente à la sortie).
+Corrigé dans l'application : la forme lue à l'entrée, apprise par flux
+(une relance à la 1re ouverture, comme les langues), est réécrite dans
+chaque SPS par le découpeur (`h264_metadata`, recopie) — redimensionner en
+points carrés coûtait +31 % de calcul, mesuré. Idem pour les enregistrements
+SD préparés.
 **Étape 5, première livraison** (2026-12-07) : l'assistant serveur
 `media/server`, VOD tirée d'un fichier TS ; les enregistrements passent par
 lui. **Le relais du direct, livraison 1** (2026-12-07) : `createHlsLiveRelay`,
