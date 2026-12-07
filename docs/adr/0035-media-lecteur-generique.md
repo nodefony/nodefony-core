@@ -296,6 +296,16 @@ natif reste ouverte à une application qui impose `engine: "native"`. L'iPhone
 récent passe par MMS, l'ancien garde le natif : **[à mesurer]** aux essais
 iPhone.
 
+_Relevé par la revue du 2026-12-07_ : la lib applique D1, pas encore
+l'application — le lecteur du direct impose le natif d'après le nom
+« Apple ». _Décidé par l'auteur_ : essai d'abord, puis bascule. Le réglage
+`?moteur=auto` applique D1 (hls.js dès MSE ou MMS) ; sans lui, le chemin
+mesuré reste (zap, essais iPhone). À relever pendant l'essai : zap, son et
+langues, plein écran, reprise, PAFF sous Safari sur Mac, batterie — et
+**AirPlay**, que hls.js coupe sur MMS (`disableRemotePlayback`, imposé par
+Apple sans source de repli). Bon : D1 devient la règle de l'application ;
+sinon cette section dira pourquoi elle impose le natif.
+
 Restent possibles, sans changer l'API : **Shaka** (DASH, hors ligne) et un
 moteur **« décodage logiciel »** pour le PAFF (f).
 
