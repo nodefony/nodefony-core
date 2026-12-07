@@ -121,7 +121,7 @@ class NotificationCheck extends Command {
   constructor(cli: CliKernel) {
     super(
       "notification:check",
-      "contrôle les gabarits de courriel hors ligne, contre les messageries",
+      "contrôle les gabarits de courriel, hors ligne",
       cli,
       {
         ...options,
