@@ -40,6 +40,9 @@ export function createNativeEngine(
     video.load();
   };
   video.addEventListener("error", onError);
+  // Le HLS natif ne dit rien de ses segments : la liste lue, puis l'image prête.
+  video.addEventListener("loadedmetadata", () => host.stage("manifest"));
+  video.addEventListener("loadeddata", () => host.stage("buffered"));
   return {
     kind: "native",
     load(request) {

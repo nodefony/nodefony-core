@@ -81,7 +81,29 @@ export interface IPlayerState {
   readonly attempt: number;
   /** Temps jusqu'à la première image du dernier chargement, en ms. */
   readonly firstFrameMs: number | null;
+  /** La chronologie du dernier chargement (zap, relance, déplacement). */
+  readonly timeline: IPlayerTimeline;
   readonly error: PlayerError | null;
+}
+
+/**
+ * Étape d'un chargement, rapportée par le moteur : `manifest` (la liste de
+ * la variante, avec ses segments), `segment` (premier segment vidéo reçu),
+ * `buffered` (premier segment remis au décodeur).
+ */
+export type PlayerStage = "manifest" | "segment" | "buffered";
+
+/**
+ * Où passe le temps d'un chargement, jusqu'à la première image : chaque
+ * étape en ms depuis l'appel au moteur ; `null` tant qu'elle n'est pas
+ * passée, ou quand le moteur ne la voit pas (le HLS natif ne dit rien de ses
+ * segments). De quoi mesurer un zap au lieu de le deviner.
+ */
+export interface IPlayerTimeline {
+  readonly manifestMs: number | null;
+  readonly segmentMs: number | null;
+  readonly bufferedMs: number | null;
+  readonly firstFrameMs: number | null;
 }
 
 /**
@@ -126,6 +148,9 @@ export interface IPlayerEvents {
     readonly delayMs: number;
     readonly cause: PlayerError;
   };
-  /** Première image d'un chargement (démarrage, relance, déplacement). */
-  readonly firstframe: { readonly ms: number };
+  /** Première image d'un chargement (démarrage, relance, déplacement), et sa chronologie. */
+  readonly firstframe: {
+    readonly ms: number;
+    readonly timeline: IPlayerTimeline;
+  };
 }

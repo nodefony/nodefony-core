@@ -748,6 +748,15 @@ contain`), la `<video>` visible sur les côtés : il prend désormais le
      plus au Pi. Banc Chrome, pause de 10 s pour une limite de 6 s : +13,2 s
      à la reprise sans différé, +3,0 s avec (les 3 s jouées) ;
    - TV : bouton « Liste » dans la barre du direct, comme Retour.
+   - chronologie du chargement (`state.timeline`, et le détail de
+     `firstframe`) : manifeste, premier segment vidéo reçu, remis au
+     décodeur, première image, en ms depuis le chargement ; le HLS natif ne
+     rapporte que la liste et l'image prête. But : mesurer un zap avant d'y
+     toucher (état de l'art : préchargement de la source suivante, dernière
+     image gardée, deux `<video>` en option — à décider sur mesures). Un zap
+     mesuré sur le banc du cas défavorable : ~29 s, presque tout côté
+     serveur (ouverture de la source, premier ré-encodage sans sortie relancé
+     après 12 s) ; le lecteur répond en 40 à 160 ms par requête.
 
 5. **L'assistant serveur** (d), écrit ici dans la lib, avec les leviers du
    démarrage rapide (premier segment court, segment suivant préparé) ; il

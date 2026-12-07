@@ -193,9 +193,9 @@
             {
               "name": "firstframe",
               "type": {
-                "text": "CustomEvent<{ ms: number }>"
+                "text": "CustomEvent<{ ms: number; timeline: IPlayerTimeline }>"
               },
-              "description": "Première image d'un chargement (bubbles, composed)."
+              "description": "Première image d'un chargement et sa chronologie : manifeste, premier segment, tampon, image, en ms (bubbles, composed)."
             },
             {
               "name": "error",

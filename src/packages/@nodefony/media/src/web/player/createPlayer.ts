@@ -35,9 +35,11 @@ import type {
   IPlayerLevel,
   IPlayerSource,
   IPlayerState,
+  IPlayerTimeline,
   PaffCapability,
   PlayerEngineKind,
   PlayerPhase,
+  PlayerStage,
 } from "./types";
 import { PlayerError } from "./types";
 
@@ -214,6 +216,19 @@ export function createPlayer(
   /** Une image a été décodée sur cette source, à un chargement ou un autre. */
   let everDecoded = false;
   let firstFrameMsSeen: number | null = null;
+  const EMPTY_TIMELINE: IPlayerTimeline = {
+    manifestMs: null,
+    segmentMs: null,
+    bufferedMs: null,
+    firstFrameMs: null,
+  };
+  /** La chronologie du chargement en cours. */
+  let timeline: IPlayerTimeline = EMPTY_TIMELINE;
+  const STAGE_FIELD = {
+    manifest: "manifestMs",
+    segment: "segmentMs",
+    buffered: "bufferedMs",
+  } as const satisfies Record<PlayerStage, keyof IPlayerTimeline>;
   let error: PlayerError | null = null;
 
   // Minuteurs.
@@ -250,6 +265,7 @@ export function createPlayer(
     bitrate: engine?.bitrate() ?? null,
     attempt,
     firstFrameMs: firstFrameMsSeen,
+    timeline,
     error,
   });
   const notify = (): void => {
@@ -279,8 +295,9 @@ export function createPlayer(
     firstFrame = true;
     everDecoded = true;
     firstFrameMsSeen = Math.round(clock.now() - loadAt);
+    timeline = { ...timeline, firstFrameMs: firstFrameMsSeen };
     attempt = 0;
-    emit("firstframe", { ms: firstFrameMsSeen });
+    emit("firstframe", { ms: firstFrameMsSeen, timeline });
     notify();
   };
   /** Une image décodée depuis le chargement ? La retient ; rend `firstFrame`. */
@@ -298,6 +315,7 @@ export function createPlayer(
     firstFrame = false;
     frameBudget = firstFrameMs;
     loadAt = lastTick = clock.now();
+    timeline = EMPTY_TIMELINE;
     mediaErrorMs = 0;
     lastTime = lastFrames = -1;
     stillMs = blindMs = 0;
@@ -462,6 +480,11 @@ export function createPlayer(
       notify();
     },
     fatal: fault,
+    stage(stage) {
+      const field = STAGE_FIELD[stage];
+      if (firstFrame || destroyed || timeline[field] !== null) return;
+      timeline = { ...timeline, [field]: Math.round(clock.now() - loadAt) };
+    },
   };
 
   /** Relance volontaire : erreur et compteur effacés. */

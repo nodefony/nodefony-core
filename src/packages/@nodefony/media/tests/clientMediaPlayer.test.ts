@@ -374,7 +374,9 @@ describe("player — première image et chien de garde", () => {
     firstImage(r, 1200);
     expect(r.player.state.phase).toBe("playing");
     expect(r.player.state.firstFrameMs).toBe(1200);
-    expect(r.events).toEqual([{ type: "firstframe", event: { ms: 1200 } }]);
+    expect(r.events).toEqual([
+      { type: "firstframe", event: expect.objectContaining({ ms: 1200 }) },
+    ]);
   });
 
   it("préfère `requestVideoFrameCallback` quand le navigateur l'a", async () => {
@@ -788,15 +790,21 @@ describe("player — déplacements", () => {
     });
     r.video.currentTime = 20;
     r.video.buffered = ranges([[21.5, 30]]);
-    lastHls().emit(FakeHls.Events.FRAG_BUFFERED, {});
+    lastHls().emit(FakeHls.Events.FRAG_BUFFERED, {
+      frag: { type: "main", sn: 0 },
+    });
     expect(r.video.currentTime).toBeCloseTo(21.55);
     // Déjà dans un tampon, ou trou trop grand : on ne touche à rien.
     r.video.buffered = ranges([[21.5, 30]]);
-    lastHls().emit(FakeHls.Events.FRAG_BUFFERED, {});
+    lastHls().emit(FakeHls.Events.FRAG_BUFFERED, {
+      frag: { type: "main", sn: 0 },
+    });
     expect(r.video.currentTime).toBeCloseTo(21.55);
     r.video.currentTime = 0;
     r.video.buffered = ranges([[40, 50]]);
-    lastHls().emit(FakeHls.Events.FRAG_BUFFERED, {});
+    lastHls().emit(FakeHls.Events.FRAG_BUFFERED, {
+      frag: { type: "main", sn: 0 },
+    });
     expect(r.video.currentTime).toBe(0);
   });
 
@@ -849,6 +857,51 @@ describe("player — pistes son et qualités", () => {
     // Pistes relues (nouveau chargement) : le choix reste s'il existe encore.
     h.emit(FakeHls.Events.AUDIO_TRACKS_UPDATED, TRACKS);
     expect(r.player.state.audioTrack).toBe("1");
+  });
+
+  it("chronologie du chargement : manifeste, premier segment, tampon, première image — en ms depuis le chargement", async () => {
+    const r = await rig({ source: { url: "/hls/live.m3u8", live: true } });
+    const h = lastHls();
+    const frames: unknown[] = [];
+    r.player.on("firstframe", (e) => frames.push(e));
+    expect(r.player.state.timeline).toEqual({
+      manifestMs: null,
+      segmentMs: null,
+      bufferedMs: null,
+      firstFrameMs: null,
+    });
+    r.clock.advance(300);
+    h.emit(FakeHls.Events.LEVEL_LOADED, {
+      details: { targetduration: 1, fragments: [] },
+    });
+    r.clock.advance(200);
+    // Un segment son ne compte pas : la vidéo seule fait l'image.
+    h.emit(FakeHls.Events.FRAG_LOADED, {
+      frag: { type: "audio", sn: 0, duration: 1, stats: { loaded: 1 } },
+    });
+    r.clock.advance(100);
+    h.emit(FakeHls.Events.FRAG_LOADED, {
+      frag: { type: "main", sn: 0, duration: 1, stats: { loaded: 1 } },
+    });
+    r.clock.advance(150);
+    h.emit(FakeHls.Events.FRAG_BUFFERED, { frag: { type: "main", sn: 0 } });
+    // Les suivants ne déplacent rien.
+    r.clock.advance(500);
+    h.emit(FakeHls.Events.LEVEL_LOADED, {
+      details: { targetduration: 1, fragments: [] },
+    });
+    firstImage(r, 50);
+    const timeline = {
+      manifestMs: 300,
+      segmentMs: 600,
+      bufferedMs: 750,
+      firstFrameMs: 1300,
+    };
+    expect(r.player.state.timeline).toEqual(timeline);
+    expect(frames).toEqual([{ ms: 1300, timeline }]);
+    // Un nouveau chargement repart de zéro.
+    r.player.reload();
+    expect(r.player.state.timeline.manifestMs).toBeNull();
   });
 
   it("pistes : les attributs client (X-…) du manifeste sont rendus, les autres non", async () => {
@@ -1090,13 +1143,24 @@ describe("player — adaptateur natif", () => {
   const host = () => {
     const faults: PlayerError[] = [];
     const tracks: unknown[] = [];
+    const stages: string[] = [];
     const h: IEngineHost = {
       tracks: (list) => tracks.push(list),
       levels: () => undefined,
       fatal: (e) => faults.push(e),
+      stage: (s) => stages.push(s),
     };
-    return { h, faults, tracks };
+    return { h, faults, tracks, stages };
   };
+
+  it("chronologie : la liste lue (loadedmetadata), puis l'image prête (loadeddata) ; rien des segments", () => {
+    const v = new FakeVideo();
+    const { h, stages } = host();
+    createNativeEngine(asVideo(v), h);
+    v.fire("loadedmetadata");
+    v.fire("loadeddata");
+    expect(stages).toEqual(["manifest", "buffered"]);
+  });
 
   it("charge, se place à l'instant de départ, rapporte les erreurs codées", () => {
     const v = new FakeVideo();

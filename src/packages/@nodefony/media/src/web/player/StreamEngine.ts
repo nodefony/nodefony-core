@@ -8,6 +8,7 @@ import type {
   IPlayerLevel,
   PlayerEngineKind,
   PlayerError,
+  PlayerStage,
 } from "./types";
 
 /** Un chargement : chaque relance et chaque déplacement réparé en font un neuf. */
@@ -30,6 +31,8 @@ export interface IEngineHost {
   levels(list: readonly IPlayerLevel[]): void;
   /** Un échec que le moteur ne rattrape plus lui-même : le lecteur décide (relance ou abandon). */
   fatal(error: PlayerError): void;
+  /** Une étape du chargement en cours (seule la première de chaque sorte compte). */
+  stage(stage: PlayerStage): void;
 }
 
 export interface IStreamEngine {

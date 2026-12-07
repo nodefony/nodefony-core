@@ -322,6 +322,7 @@ export function createHlsEngine(
         );
       });
       p.on(Events.LEVEL_LOADED, (_e, data) => {
+        host.stage("manifest");
         targetDuration = data.details.targetduration;
         segments = data.details.fragments.flatMap((f) =>
           typeof f.sn === "number" ? [{ sn: f.sn, start: f.start }] : [],
@@ -329,6 +330,7 @@ export function createHlsEngine(
       });
       p.on(Events.FRAG_LOADED, (_e, data) => {
         if (!isVideo(data.frag)) return;
+        host.stage("segment");
         if (typeof data.frag.sn === "number") plan.lastSn = data.frag.sn;
         const { duration } = data.frag;
         if (duration > 0) {
@@ -336,7 +338,10 @@ export function createHlsEngine(
           bps = bps === 0 ? sample : bps * 0.8 + sample * 0.2;
         }
       });
-      if (request.entry) p.on(Events.FRAG_BUFFERED, () => skipEntryGap(video));
+      p.on(Events.FRAG_BUFFERED, (_e, data) => {
+        if (isVideo(data.frag)) host.stage("buffered");
+        if (request.entry) skipEntryGap(video);
+      });
       p.on(Events.AUDIO_TRACKS_UPDATED, (_e, data) => {
         tracks = data.audioTracks.map((t, i) => {
           const attributes = clientAttributes(t.attrs);
