@@ -367,7 +367,8 @@ octets, l'index des images clés et un éventuel ré-encodage viennent de l'appl
   ses requêtes), et y nomme la source choisie : `v=o` (la copie) ou `v=r` (la variante). Un
   segment suit ce nom, pas l'état du moment : une variante devenue prête en cours de lecture ne
   change pas la source d'une lecture commencée, et le cache du navigateur ne confond pas les
-  segments des deux (même numéro, autre découpage). `v=r` sans variante → 404. Chaque segment part PAT/PMT devant ; un segment demandé avec `entry=1` est
+  segments des deux (même numéro, autre découpage). `v=r` sans variante → 404. Le dernier
+  segment servi est gardé : une pile qui le demande par plages ne le fait pas relire sur la source. Chaque segment part PAT/PMT devant ; un segment demandé avec `entry=1` est
   réparé à l'image clé lisible juste avant `at`.
 - **La variante** : source PAFF (`fieldCoded === true`), capacité `none` ou absente, et
   `reencode` fourni → la variante si elle est prête, sinon la copie. `native`, `merged`,
@@ -395,6 +396,7 @@ fichier de l'encodeur par son nom, sans dossier (`null` : pas, ou plus, là).
 | `readySegments`                 | segments vidéo exigés avant le premier manifeste (chaque langue : 1)                                                                  | `2`     |
 | `readyMs`                       | attente au plus du premier manifeste, puis `504`                                                                                      | `20000` |
 | `pollMs`                        | relecture des listes pendant l'attente                                                                                                | `250`   |
+| `keep`                          | sources gardées (directs et variantes) ; au-delà, la moins demandée est oubliée                                                       | `32`    |
 
 | Méthode                             | À savoir                                                                                                                                                                                                             |
 | ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -403,7 +405,7 @@ fichier de l'encodeur par son nom, sans dossier (`null` : pas, ou plus, là).
 | `forget(id?)`                       | oublie un direct et sa variante (encodeur relancé : il renumérote depuis 0), ou tous                                                                                                                                 |
 
 - **Les listes** : chaque URI (segments, listes, `URI="…"`) est réduite à son nom, suivie de
-  `?paff=` si le lecteur l'a déclaré. Le relais ne sert rien hors du dossier.
+  `?paff=` si le lecteur l'a déclaré. Le relais ne sert rien hors du dossier ; une clé (`#EXT-X-KEY`, URL absolue, `skd://`, `data:`) reste intacte.
 - **Le premier manifeste** attend que la vidéo ait `readySegments` segments et chaque langue
   un ; les listes et segments suivants répondent sans attendre.
 - **La variante** : PAFF lu une fois, sur le premier segment vidéo — TS, ou fMP4 avec l'`init`

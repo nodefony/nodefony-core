@@ -78,6 +78,8 @@ export interface IHlsLiveRelayOptions {
   readonly readyMs?: number;
   /** Intervalle de relecture pendant l'attente, en ms ; 250 par défaut. */
   readonly pollMs?: number;
+  /** Sources gardées (directs et variantes), les moins demandées oubliées au-delà ; 32 par défaut. */
+  readonly keep?: number;
 }
 
 export interface IHlsLiveRelay {
@@ -136,9 +138,14 @@ export function relayPlaylist(text: string, suffix: string): string {
       const l = line.trim();
       if (l === "") return line;
       if (!l.startsWith("#")) return `${basename(l)}${suffix}`;
-      return line.replace(
-        /URI="([^"]*)"/g,
-        (_m, uri: string) => `URI="${basename(uri)}${suffix}"`,
+      // Les fichiers du dossier (`#EXT-X-MAP`, `#EXT-X-MEDIA`) passent par
+      // le relais ; une clé (`#EXT-X-KEY`, `skd://`, `data:`, URL absolue)
+      // n'est pas un fichier du direct : intacte.
+      if (/^#EXT-X-(?:SESSION-)?KEY:/.test(l)) return line;
+      return line.replace(/URI="([^"]*)"/g, (whole, uri: string) =>
+        /^[a-z][a-z\d+.-]*:/i.test(uri)
+          ? whole
+          : `URI="${basename(uri)}${suffix}"`,
       );
     })
     .join("\n");
@@ -204,6 +211,15 @@ export function liveFieldCoded(
     : hasFieldPictures(elementaryStream(ts, pid, ts.length));
 }
 
+/** Les octets tels quels, sans copie (une copie seulement s'ils sont partagés). */
+const owned = (b: Uint8Array): Uint8Array<ArrayBuffer> =>
+  b.buffer instanceof ArrayBuffer
+    ? new Uint8Array(b.buffer, b.byteOffset, b.byteLength)
+    : new Uint8Array(b);
+
+/** Flux vidéo lu pour juger qu'une image est une IDR (sa première tranche). */
+const ENTRY_HEAD = 32 * 1024;
+
 /**
  * Le segment d'ARRIVÉE d'un direct (`entry=1`) : intact s'il commence par
  * une image IDR que rien ne gêne ; sinon, la vidéo commence à l'image clé
@@ -230,14 +246,16 @@ export function liveEntrySegment(bytes: Uint8Array): Uint8Array<ArrayBuffer> {
     )
       signalled.push(i);
   }
-  const nalsAt = (k: number) =>
-    splitNals(elementaryStream(ts.subarray(k), pid, ts.length));
+  const nalsAt = (k: number, limit: number) =>
+    splitNals(elementaryStream(ts.subarray(k), pid, limit));
+  // La première tranche suit AUD/SPS/PPS/SEI : quelques Ko suffisent pour
+  // savoir si l'image est une IDR, sans extraire tout le segment à chaque image.
   const idrAt = (k: number): boolean =>
-    nalsAt(k).find((n) => n.type === 1 || n.type === 5)?.type === 5;
+    nalsAt(k, ENTRY_HEAD).find((n) => n.type === 1 || n.type === 5)?.type === 5;
   const first = starts.at(0);
   if (first === undefined) return ts;
   if (idrAt(first)) {
-    const plan = planEntry(nalsAt(first));
+    const plan = planEntry(nalsAt(first, ts.length));
     if (plan.verdict !== false && plan.patches.length === 0) return ts;
   }
   const keys = signalled.length > 0 ? signalled : starts.filter(idrAt);
@@ -278,6 +296,7 @@ export function createHlsLiveRelay(
   const readySegments = Math.max(1, options.readySegments ?? 2);
   const readyMs = options.readyMs ?? 20_000;
   const pollMs = Math.max(10, options.pollMs ?? 250);
+  const keep = Math.max(1, options.keep ?? 32);
   /** Par clé : `id`, ou `id` + `#reencoded`. */
   const opened = new Map<string, Promise<ILiveSource | null>>();
   /**
@@ -296,9 +315,18 @@ export function createHlsLiveRelay(
     load: () => Promise<ILiveSource | null>,
   ): Promise<ILiveSource | null> => {
     const known = opened.get(key);
-    if (known !== undefined) return known;
+    if (known !== undefined) {
+      // Demandée : passe en dernière position, la plus loin de l'oubli.
+      opened.delete(key);
+      opened.set(key, known);
+      return known;
+    }
     const source = load();
     opened.set(key, source);
+    for (const old of opened.keys()) {
+      if (opened.size <= keep) break;
+      opened.delete(old);
+    }
     // Un échec ou une absence ne sont pas gardés : la demande suivante réessaie.
     const drop = (): void => {
       if (opened.get(key) === source) opened.delete(key);
@@ -484,7 +512,7 @@ export function createHlsLiveRelay(
         body:
           ext === "ts" && query["entry"] === "1"
             ? liveEntrySegment(bytes)
-            : new Uint8Array(
+            : owned(
                 track === null ? bytes : merged(source, track, name, bytes),
               ),
       };

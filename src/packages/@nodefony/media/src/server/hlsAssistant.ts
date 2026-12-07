@@ -81,6 +81,11 @@ interface IOpened {
   at: number;
   /** Segments lus d'avance (octets bruts), pris une seule fois. */
   ahead: Map<number, Promise<Uint8Array<ArrayBuffer>>>;
+  /**
+   * Le dernier segment servi : une pile qui le demande par plages (`Range`)
+   * ne le fait pas relire sur la source à chaque plage.
+   */
+  last?: { n: number; body: Uint8Array<ArrayBuffer> };
 }
 
 export function createHlsAssistant(
@@ -218,7 +223,13 @@ export function createHlsAssistant(
         query["entry"] === "1"
           ? Math.max(0, Number(query["at"] ?? 0) || 0)
           : null;
-      const raw = await take(p, vod, index);
+      let body: Uint8Array<ArrayBuffer>;
+      if (entry === null && p.last?.n === index) body = p.last.body;
+      else {
+        body = tsVodSegment(vod, index, await take(p, vod, index), entry);
+        // Un segment d'arrivée dépend de `at` : jamais gardé.
+        if (entry === null) p.last = { n: index, body };
+      }
       readAhead(p, vod, index + 1);
       return {
         status: 200,
@@ -228,7 +239,7 @@ export function createHlsAssistant(
           "cache-control":
             entry === null ? "private, max-age=3600" : "no-store",
         },
-        body: tsVodSegment(vod, index, raw, entry),
+        body,
       };
     } catch (error) {
       return json(

@@ -551,6 +551,17 @@ describe("media/server — relais du direct", () => {
   const pidAt = (b: Uint8Array, n: number) =>
     (((b[n * TS + 1] ?? 0) & 0x1f) << 8) | (b[n * TS + 2] ?? 0);
 
+  it("relayPlaylist : une clé (`#EXT-X-KEY`, `skd://`, `data:`, URL absolue) n'est pas un fichier du direct — intacte", () => {
+    const key = '#EXT-X-KEY:METHOD=AES-128,URI="https://keys.example/k1"';
+    const fair = '#EXT-X-SESSION-KEY:METHOD=SAMPLE-AES,URI="skd://abc"';
+    const map = '#EXT-X-MAP:URI="data:application/octet-stream;base64,AAAA"';
+    const out = relayPlaylist(
+      [key, fair, map, "seg_1.ts"].join("\n"),
+      "?paff=none",
+    );
+    expect(out.split("\n")).toEqual([key, fair, map, "seg_1.ts?paff=none"]);
+  });
+
   it("relayPlaylist : chaque URI réduite à son nom, capacité recopiée — segments, listes, URI= des attributs", () => {
     const out = relayPlaylist(
       [
@@ -946,6 +957,58 @@ describe("media/server — plages d'octets (`Range`, la pile média d'Apple)", (
     const list = await r.respond("7", "index.m3u8", {}, "bytes=0-1");
     expect(list.status).toBe(200);
     expect(text(list.body)).toContain("v0.ts");
+  });
+
+  it("VOD : un segment demandé par plages n'est lu qu'une fois sur la source ; l'arrivée (`entry`) toujours relue", async () => {
+    const src = source();
+    const assistant = createHlsAssistant({
+      open: () => Promise.resolve(src),
+      segmentMs: 3000,
+      firstSegmentMs: 1000,
+      prefetch: false,
+    });
+    await assistant.respond("7", "index.m3u8");
+    const before = src.bytes.reads.length;
+    const a = await assistant.respond("7", "2.ts", {}, "bytes=0-187");
+    const b = await assistant.respond("7", "2.ts", {}, "bytes=188-");
+    const whole = await assistant.respond("7", "2.ts");
+    expect([a.status, b.status, whole.status]).toEqual([206, 206, 200]);
+    const all = whole.body as Uint8Array;
+    expect(a.body).toEqual(all.subarray(0, 188));
+    expect(b.body).toEqual(all.subarray(188));
+    expect(src.bytes.reads.length - before).toBe(1);
+    await assistant.respond("7", "2.ts", { entry: "1", at: "0" });
+    expect(src.bytes.reads.length - before).toBe(2);
+  });
+
+  it("relais : les sources gardées sont bornées (`keep`), la moins demandée oubliée", async () => {
+    const opens: string[] = [];
+    const r = createHlsLiveRelay({
+      open: (id) => {
+        opens.push(id);
+        return Promise.resolve({
+          playlist: "live.m3u8",
+          read: (name: string) =>
+            Promise.resolve(
+              name === "live.m3u8"
+                ? new TextEncoder().encode("#EXTM3U\n#EXTINF:2.0,\nv0.ts\n")
+                : seg,
+            ),
+        });
+      },
+      readySegments: 1,
+      pollMs: 10,
+      readyMs: 200,
+      keep: 2,
+    });
+    await r.respond("a", "v0.ts");
+    await r.respond("b", "v0.ts");
+    await r.respond("a", "v0.ts"); // « a » redemandée : « b » est la plus ancienne
+    await r.respond("c", "v0.ts");
+    await r.respond("a", "v0.ts");
+    expect(opens).toEqual(["a", "b", "c"]);
+    await r.respond("b", "v0.ts");
+    expect(opens).toEqual(["a", "b", "c", "b"]);
   });
 
   it("aux normes Fetch : l'en-tête `Range` de la requête est honoré (relais et assistant VOD)", async () => {
