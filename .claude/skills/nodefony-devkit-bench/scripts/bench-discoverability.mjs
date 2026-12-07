@@ -5660,8 +5660,17 @@ export const TASKS = [
     // `nodefony.config.ts` reste à l'agent — c'est le premier geste du skill.
     id: 48,
     name: "courriel traduit (notification)",
+    // ⚠️ Le décor épingle déjà chaque paquet du framework par `overrides`
+    // (`file:./tarballs/…`) : un `npm install <chemin>` donne une autre
+    // spécification, refusée en EOVERRIDE. La dépendance reprend donc la
+    // valeur de l'override TELLE QUELLE.
     prepare:
-      "npm install --no-audit --no-fund ./tarballs/nodefony-notification-*.tgz >/dev/null",
+      `node -e '` +
+      `const fs = require("node:fs"); const p = JSON.parse(fs.readFileSync("package.json", "utf8")); ` +
+      `const v = p.overrides && p.overrides["@nodefony/notification"]; if (!v) process.exit(2); ` +
+      `p.dependencies["@nodefony/notification"] = v; ` +
+      `fs.writeFileSync("package.json", JSON.stringify(p, null, 2) + "\\n");` +
+      `' && npm install --no-audit --no-fund >/dev/null`,
     prompt:
       "Quand une commande est expédiée, le client doit recevoir un courriel de suivi, en " +
       "français ou en anglais selon sa langue. Ajoute une route POST /orders/{id}/ship qui " +
