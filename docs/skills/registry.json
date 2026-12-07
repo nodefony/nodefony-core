@@ -14385,8 +14385,8 @@
       ],
       "description": "Envoie un courriel depuis une application Nodefony par le module `@nodefony/notification` : gabarit généré par `nodefony create notification` (déjà traduit et contrôlé), envoi en une ligne par `sendTemplate`, et la preuve avant de dire « envoyé » — contrôle hors ligne `notification:check`, aperçu, Mailpit, puis un vrai fournisseur. Porte plus de cent pièges vécus sur Gmail, Apple Mail, Outlook et de vrais serveurs SMTP (centrage, images intégrées, version texte, DKIM, DNS, désinscription, codes d'erreur), les normes qui font foi et ce que chaque messagerie lit du HTML. À charger AVANT d'écrire un gabarit de courriel ou un appel d'envoi. Déclencheurs : \"envoyer un courriel\", \"envoyer un e-mail\", \"mail de bienvenue\", \"facture par mail\", \"newsletter\", \"gabarit de mail\", \"mon mail arrive en spam\", \"le mail s'affiche mal dans Gmail\", \"configurer SMTP\", \"Mailpit\", \"DKIM\", \"DMARC\", \"lien de désinscription\", \"sendTemplate\".",
       "cost": {
-        "bodyLines": 374,
-        "approxTokens": 4757
+        "bodyLines": 389,
+        "approxTokens": 4882
       },
       "requires": [],
       "resources": {
@@ -14478,7 +14478,7 @@
           {
             "key": "corps < 500 lignes",
             "ok": true,
-            "detail": "374",
+            "detail": "389",
             "advisory": true
           }
         ]

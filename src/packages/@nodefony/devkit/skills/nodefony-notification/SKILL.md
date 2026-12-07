@@ -52,9 +52,26 @@ description: >
 npm install @nodefony/notification
 ```
 
-Puis dans les modules de `nodefony.config.ts` : `use("@nodefony/notification", {})`. Sans
-cette déclaration, `nodefony create notification` refuse et nomme l'installation. Une clé
-inconnue dans `use()` interrompt le démarrage en la nommant.
+Puis, dans `nodefony.config.ts`, deux lignes :
+
+```ts
+// nodefony.config.ts — à côté des autres ré-exports, et dans `modules`
+export type { INotificationConfigInput } from "@nodefony/notification";
+
+export default defineConfig<typeof env>((ctx) => ({
+  modules: [
+    // …
+    use("@nodefony/notification", {}),
+  ],
+}));
+```
+
+Sans le `use()`, `nodefony create notification` refuse et nomme l'installation. Le ré-export
+fait entrer les types du module dans toute l'application : les clés de `use()` sont vérifiées
+dans l'éditeur, et `this.notifications` est typé dans chaque contrôleur. Aucun import n'est
+donc à écrire dans un contrôleur — ni `import type {}` ni `import "@nodefony/notification"`,
+que le lint de l'application refuse tous deux. Une clé inconnue dans `use()` interrompt le
+démarrage en la nommant.
 
 Le reste se règle par variables — `.env` du poste en développement, environnement du processus
 en production :
@@ -107,8 +124,6 @@ tiennent déjà Gmail, Outlook et Apple Mail : on compose, on n'écrit pas de CS
 Dans un contrôleur, le service est `this.notifications` :
 
 ```ts
-import type {} from "@nodefony/notification"; // type this.notifications
-
 const messageId = await this.notifications.sendTemplate(
   "mail",
   "order-shipped",

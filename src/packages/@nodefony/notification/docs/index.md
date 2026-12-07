@@ -38,11 +38,24 @@ NF_NOTIFICATION_MAIL_URL=smtp://user:pass@smtp.example.org:587
 NF_NOTIFICATION_MAIL_FROM="Mon application <noreply@example.org>"
 ```
 
+Le module se déclare dans `nodefony.config.ts`, avec le ré-export de ses types — c'est lui
+qui type `use()` et `this.notifications` dans toute l'application, sans import dans les
+contrôleurs :
+
+```ts
+import { defineConfig, use } from "nodefony";
+
+export type { INotificationConfigInput } from "@nodefony/notification";
+
+export default defineConfig(() => ({
+  modules: [use("@nodefony/notification", {})],
+}));
+```
+
 Dans un contrôleur, le service est `this.notifications` :
 
 ```ts
 import { Controller, controller, Post } from "@nodefony/framework";
-import type {} from "@nodefony/notification"; // type this.notifications
 
 @controller("/welcome")
 export class WelcomeController extends Controller {
