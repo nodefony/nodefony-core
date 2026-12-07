@@ -39,6 +39,7 @@
 import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { needsShell } from "./exec-portable.mjs";
 
 /** Profondeur maximale de traversée du rapport — garde-fou anti-cycle. */
 const PROFONDEUR_MAX = 6;
@@ -136,6 +137,29 @@ export function analyser({ status, stdout, stderr }) {
   };
 }
 
+/**
+ * Lance le vérificateur de l'application, tel que le banc le juge.
+ *
+ * `--silent` est la moitié du contrat : `npm run` écrit sa bannière
+ * (`> app@1.0.0 doctor`) sur la sortie STANDARD, devant le JSON. Sans lui,
+ * tout manquement réel se lisait `doctor-illisible` — imputé au décor, run
+ * écarté, l'agent acquitté —, et rien ne le montrait tant que `doctor` sortait
+ * en 0. `--` transmet `--json` au binaire (le script de l'app est
+ * `nodefony doctor`).
+ *
+ * @param {string} cwd - racine de l'application.
+ * @returns {{status: number|null, stdout: string, stderr: string}} ce qu'il a rendu.
+ */
+export function lancerDoctor(cwd) {
+  const r = spawnSync("npm", ["run", "--silent", "doctor", "--", "--json"], {
+    cwd,
+    shell: needsShell("npm"),
+    encoding: "utf8",
+    timeout: 300_000,
+  });
+  return { status: r.status, stdout: r.stdout ?? "", stderr: r.stderr ?? "" };
+}
+
 // ─── Le monde, et lui seul ───────────────────────────────────────────────────
 // Ce fichier est AUSSI importé par son auto-contrôle : n'exécuter que lancé
 // directement, sans quoi le selftest monterait un `npm run doctor` à l'import.
@@ -146,18 +170,7 @@ if (
   process.argv[1] &&
   path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
 ) {
-  // `--` transmet l'option au binaire, le script de l'app étant
-  // `nodefony doctor`. Le JSON sort sur la sortie standard ; npm garde ses
-  // annonces sur le canal d'erreur, qui n'est donc pas lu pour le document.
-  const r = spawnSync("npm", ["run", "doctor", "--", "--json"], {
-    encoding: "utf8",
-    timeout: 300_000,
-  });
-  const verdict = analyser({
-    status: r.status,
-    stdout: r.stdout ?? "",
-    stderr: r.stderr ?? "",
-  });
+  const verdict = analyser(lancerDoctor(process.cwd()));
   if (verdict.code === 0) console.log(verdict.cause);
   else {
     console.error(verdict.cause);

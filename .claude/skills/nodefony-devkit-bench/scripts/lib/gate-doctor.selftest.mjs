@@ -18,16 +18,25 @@
  *     serait tronquée à sa première ligne, souvent la moins parlante.
  *  4. le rapport reste borné — un document cyclique ne doit pas faire tourner
  *     le juge à l'infini pendant une nuit de banc.
+ *  5. l'INVOCATION rend un document lisible — `npm run` écrit sa bannière
+ *     (`> app@1.0.0 doctor`) sur la sortie STANDARD, devant le JSON. Sans
+ *     `--silent`, tout manquement réel devenait `doctor-illisible` : imputé au
+ *     décor, run écarté, l'agent acquitté. Le défaut se cachait tant que
+ *     `doctor` sortait en 0 — le juge ne lit le document qu'en cas d'échec.
  *
- * Aucune application n'est montée : le contrôle appelle `analyser`, jamais une
- * copie de sa règle.
+ * Les cas 1 à 4 appellent `analyser`, jamais une copie de sa règle ; le cas 5
+ * lance la VRAIE invocation (`lancerDoctor`) dans une application factice
+ * dont le script `doctor` rend un manquement.
  *
  *   node gate-doctor.selftest.mjs
  *   node gate-doctor.selftest.mjs --prove   # règle amputée : des cas DOIVENT tomber
  *
  * Sorties : 0 tout est distingué · 1 au moins un défaut.
  */
-import { analyser, tousLesConstats } from "./gate-doctor.mjs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { analyser, lancerDoctor, tousLesConstats } from "./gate-doctor.mjs";
 
 const PROVE = process.argv.includes("--prove");
 
@@ -237,6 +246,37 @@ if (PROVE) {
       `(la traversée des sections)`,
   );
   process.exit(0);
+}
+
+// ── 5. L'invocation réelle rend un document LISIBLE ──────────────────────────
+{
+  const app = mkdtempSync(path.join(os.tmpdir(), "nf-gate-doctor-"));
+  try {
+    const rapport = { findings: [{ kind: "dist-stale", message: "périmé" }] };
+    writeFileSync(path.join(app, "rapport.json"), JSON.stringify(rapport));
+    writeFileSync(
+      path.join(app, "doctor.mjs"),
+      'import { readFileSync } from "node:fs";\n' +
+        'process.stdout.write(readFileSync("rapport.json", "utf8"));\n' +
+        "process.exitCode = 1;\n",
+    );
+    writeFileSync(
+      path.join(app, "package.json"),
+      JSON.stringify({
+        name: "app-factice",
+        version: "1.0.0",
+        private: true,
+        scripts: { doctor: "node doctor.mjs" },
+      }),
+    );
+    const v = analyser(lancerDoctor(app));
+    verifier(
+      "l'invocation réelle rend un manquement LISIBLE (pas doctor-illisible)",
+      v.code === 1 && v.cause.includes("CAUSE=doctor-manquement"),
+    );
+  } finally {
+    rmSync(app, { recursive: true, force: true });
+  }
 }
 
 if (rates.length > 0) {
