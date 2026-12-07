@@ -12,13 +12,23 @@ import { expect } from "vitest";
 import { SessionsService } from "@nodefony/http";
 import { RedisSessionStorage } from "../../../index";
 
-/** Service isolé de son constructeur lourd, dans un run de PRODUCTION. */
+/**
+ * Service isolé de son constructeur lourd, dans un run SERVEUR de PRODUCTION.
+ * Un serveur DÉCLARE `externalServices` (son profil de run) : sans cette
+ * déclaration, un store à connexion n'est pas ouvert et la session retombe en
+ * mémoire, comme pour une commande console (#1140).
+ */
 function productionService(store: string): SessionsService {
   return Object.assign(
     Object.create(SessionsService.prototype) as SessionsService,
     {
       options: { store, idleTimeoutS: 1800 },
-      kernel: { environment: "production", on: () => {}, fire: () => {} },
+      kernel: {
+        environment: "production",
+        runProfile: { externalServices: true },
+        on: () => {},
+        fire: () => {},
+      },
       log: () => {},
       fire: () => {},
     },
