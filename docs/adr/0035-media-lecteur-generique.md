@@ -948,7 +948,10 @@ Chaque étape est livrable seule et vérifiable :
    ffmpeg n'y voit rien ; une préparation en échec est retentée trois fois.
    **Lu par l'auteur le 2026-12-07** : l'enregistrement préparé se lit dans
    Chrome (qui refusait l'original) et sur l'iPhone (qui le faisait
-   scintiller). **Reste** : le kiosque.
+   scintiller). Après la correction, le second (13 min, 482 Mo) préparé en
+   689 s, lu dans Chrome. Tant qu'une version n'est pas prête, la page
+   remplace le libellé `decode` de l'élément par l'état de la préparation.
+   **Reste** : le kiosque.
 
 2. **Le moteur** (D0, D1, D4) : `createPlayer`, `IStreamEngine` (`hlsjs`,
    `native`), capacité PAFF, état, événements, codes d'erreur, chien de garde ;
