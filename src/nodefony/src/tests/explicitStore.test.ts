@@ -177,7 +177,14 @@ for (const mode of ["production", "development"] as const) {
           NODE_ENV: mode,
           ...allExplicit,
         });
-        stores = storesOf(result.stdout);
+        // Un démarrage avorté ne rend aucun JSON. L'échec doit tomber dans les
+        // CAS, sous leur nom : levé ici, il ferait compter les dix cas comme
+        // SAUTÉS — et un saut se lit comme un vert.
+        try {
+          stores = storesOf(result.stdout);
+        } catch {
+          stores = new Map();
+        }
       }, 120_000);
 
       it("le démarrage aboutit, sans CRITIC ni ERROR", () => {

@@ -224,8 +224,12 @@ Pour un type tordu ou une signature `@types/node` exacte, `curl` la source brute
   ⚠️ Ne JAMAIS « rattraper » l'absence de connexion en gardant l'ORM côté consommateur
   (`if (!orm.isConnected()) return`) : un store connecté rendu muet est **fail-OPEN** — une
   denylist qui ne lit rien accepte un jeton révoqué, un audit qui n'écrit rien ne laisse aucune
-  trace, pendant que le registre affiche `resolved: "drizzle"`. Le choix du backend appartient à
-  `resolveAutoStore(…, runNeedsExternalServices(kernel))`, seul endroit où il se décide.
+  trace, pendant que le registre affiche `resolved: "drizzle"`. Le choix du backend se décide
+  dans `config/infra.ts`, et nulle part ailleurs : `resolveAutoStore(…, storeConnectivity(kernel))`
+  pour `auto`, `resolveExplicitStore(configured, available, storeConnectivity(kernel))` pour un
+  store explicite. Une brique NEUVE appelle les deux ; une brique qui n'appelle que le premier
+  arrête le démarrage de toute commande console dès qu'une application choisit un rangement
+  durable.
 - **Une commande CLI qui doit LIRE l'état de l'app se déclare `kernelEvent: "onPostReady"`, pas
   `"onReady"`.** Le plan d'administration (`adminBroker`) est peuplé PAR un écouteur de `onReady`
   (`Framework.onKernelReady`), et l'action d'une commande **intégrée** est branchée avant qu'un
