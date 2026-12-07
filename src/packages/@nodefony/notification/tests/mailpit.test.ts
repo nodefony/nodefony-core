@@ -21,7 +21,11 @@ import {
   readLogo,
 } from "./fixtures/invoice";
 import { FIXTURE_NOTIFICATIONS } from "./fixtures/showcase";
-import { DEGRADES_GRACEFULLY } from "./helpers/emailSupport";
+import {
+  checkEmail,
+  EMAIL_DEGRADATIONS,
+} from "../nodefony/src/templates/checkEmail";
+import type { IComposedMessage } from "../nodefony/interfaces/IComposedMessage";
 
 const SMTP = gateValue(MAILPIT_GATE, "NF_MAILPIT_SMTP_TEST_URL");
 const API = gateValue(MAILPIT_GATE, "NF_MAILPIT_TEST_URL");
@@ -103,6 +107,23 @@ function unsupportedFeatures(check: unknown): string[] {
           : [];
       })
     : [];
+}
+
+/**
+ * Le contrôle HTML de Mailpit et le contrôle hors ligne jugent pareil : rien
+ * d'ignoré sans dégradation déclarée (table commune), et chaque fonction que
+ * Mailpit dit ignorée, le contrôle hors ligne l'a vue aussi — sinon il serait
+ * plus permissif que lui, et un vert hors Docker ne dirait rien.
+ */
+function expectSameJudgement(check: unknown, message: IComposedMessage): void {
+  const mailpit = unsupportedFeatures(check);
+  expect(
+    mailpit.filter((title) => !Object.hasOwn(EMAIL_DEGRADATIONS, title)),
+  ).toEqual([]);
+  const offline = new Set(
+    checkEmail(message, { degradations: {} }).map((verdict) => verdict.feature),
+  );
+  expect(mailpit.filter((title) => !offline.has(title))).toEqual([]);
 }
 
 /** Pièces d'un message Mailpit, sous la clé `Inline` ou `Attachments`. */
@@ -321,12 +342,8 @@ describe.skipIf(SMTP === undefined || API === undefined)(
         expect(
           (await bytes(joined[0]?.part ?? "")).equals(Buffer.from(pdf)),
         ).toBe(true);
-        // Aucune propriété ignorée par une messagerie sans dégradation déclarée.
         const check: unknown = await (await fetch(`${base}/html-check`)).json();
-        const undeclared = unsupportedFeatures(check).filter(
-          (title) => !Object.hasOwn(DEGRADES_GRACEFULLY, title),
-        );
-        expect(undeclared).toEqual([]);
+        expectSameJudgement(check, { subject, text, html });
         await fetch(`${API ?? ""}/api/v1/messages`, {
           method: "DELETE",
           headers: { "content-type": "application/json" },
@@ -372,10 +389,7 @@ describe.skipIf(SMTP === undefined || API === undefined)(
         const summary = await waitForMessage(API ?? "", id);
         const base = `${API ?? ""}/api/v1/message/${summary.ID}`;
         const check: unknown = await (await fetch(`${base}/html-check`)).json();
-        const undeclared = unsupportedFeatures(check).filter(
-          (title) => !Object.hasOwn(DEGRADES_GRACEFULLY, title),
-        );
-        expect(undeclared).toEqual([]);
+        expectSameJudgement(check, { subject, text, html });
         await fetch(`${API ?? ""}/api/v1/messages`, {
           method: "DELETE",
           headers: { "content-type": "application/json" },

@@ -416,6 +416,81 @@ des modules ; chacun s'ouvre sur sa page d'aperçu :
   avec des données choisies par le visiteur, au nom de votre domaine, ferait de la page une
   machine à courriels d'hameçonnage. Une zone du pare-feu qui protège `/nodefony` protège aussi
   l'aperçu.
+- **Contrôle hors ligne** : un bandeau en tête de page donne les défauts du courriel affiché — le
+  même contrôle que la commande ci-dessous.
+
+### Contrôler un courriel hors ligne
+
+Savoir si un courriel s'affichera chez Gmail, Outlook ou Orange ne demande ni Docker ni envoi :
+
+```bash
+npx nodefony notification:check                     # tous les gabarits, toutes leurs langues
+npx nodefony notification:check welcome --locale fr # un gabarit, une langue
+npx nodefony notification:check --json              # pour un script ou une CI
+```
+
+Chaque gabarit est rendu avec son `preview.json`, comme dans l'aperçu, puis confronté aux données
+de [caniemail.com](https://www.caniemail.com) sur **48 messageries**, toutes versions comprises.
+La commande sort en **1** au premier défaut, ou si un gabarit ne se rend pas : c'est une barrière
+de CI. Elle n'ouvre ni base ni port.
+
+Dans le code, le même contrôle est une fonction pure, qui ne lève rien
+(`checkEmail.ts#checkEmail`) :
+
+```ts
+import { checkEmail } from "@nodefony/notification";
+
+const message = await this.notifications.compose("welcome", {
+  data: { name: "Ada" },
+});
+const verdicts = checkEmail(message); // [] = rien à redire
+```
+
+| Code                   | Ce qui est reproché                                                                      |
+| ---------------------- | ---------------------------------------------------------------------------------------- |
+| `unsupported-feature`  | une propriété CSS ou un élément HTML ignoré par au moins une messagerie                  |
+| `unknown-property`     | une propriété que les données ne couvrent pas : à éprouver dans Mailpit                  |
+| `non-hex-color`        | une couleur écrite par une fonction : Gmail retire toute la feuille sur `rgb(0 0 0 / 1)` |
+| `glued-important`      | `!important` collé à sa valeur : Orange supprime la déclaration                          |
+| `style-too-large`      | `<style>` de 16 Ko ou plus : Gmail sur ordinateur le jette                               |
+| `message-too-large`    | HTML de 102 Ko ou plus : Gmail le tronque                                                |
+| `forbidden-element`    | `<svg>`, `<video>`, `<audio>`, `<script>`                                                |
+| `embedded-image`       | une image en base64 : bloquée par Gmail et Outlook                                       |
+| `image-attributes`     | une image sans `alt`, `width` ou `height`                                                |
+| `centred-table-margin` | une table centrée par `align` qui porte une marge latérale : le centrage saute           |
+| `relative-link`        | un lien ou une image à adresse relative — `link("/chemin")` construit l'absolue          |
+| `title-mismatch`       | le `<title>` du HTML diffère du sujet                                                    |
+| `missing-text`         | un HTML sans partie texte                                                                |
+
+Les propriétés se lisent dans la CSS **rendue**, styles recopiés en ligne compris — jamais dans
+une liste écrite à la main. Une couleur nommée (`white`, `transparent`) n'est pas reprochée : seule
+une fonction de couleur fait retirer la feuille. Le contenu d'un commentaire conditionnel d'Outlook
+(`<!--[if mso]>`) n'est pas relevé : seul Outlook le lit.
+
+**Une fonction ignorée sans conséquence se déclare.** Ignorer une propriété n'est pas toujours
+grave : sans `border-radius`, les coins restent carrés. La mise en page du module déclare les
+siennes (`EMAIL_DEGRADATIONS`, exportée) ; l'application ajoute les siennes, sous le nom que
+donne le verdict (`feature`) et avec la raison :
+
+```ts
+use("@nodefony/notification", {
+  check: {
+    degradations: {
+      ":hover": "le survol change la couleur du bouton ; sans lui, le bouton reste lisible",
+      "system-ui, ui-serif, ui-sans-serif, ui-rounded, ui-monospace":
+        "Outlook Windows prend la police suivante de la pile",
+    },
+  },
+}),
+```
+
+Les feuilles de l'application (`_layout.css`, `style.css`) partent sans leurs commentaires : GMX,
+WEB.DE et Orange les lisent mal, et ils n'ont rien à faire chez le destinataire.
+
+**Mailpit reste la preuve en conditions réelles** : réception, MIME, SpamAssassin. Le banc Mailpit
+du module vérifie que tout ce que Mailpit dit ignoré, le contrôle hors ligne l'a vu aussi. Les
+données (licence MIT, © Rémi Parmentier) sont embarquées dans le paquet, réduites à ce que le
+contrôle consulte.
 
 ### Liens : l'adresse configurée, jamais l'hôte de la requête
 
@@ -466,7 +541,7 @@ ou donner sa taille à une image passe par des **attributs HTML** (`align`, `wid
 qu'une classe ne pose pas. Les extraits ci-dessous les portent ; les recopier tels quels.
 
 Ce que la feuille respecte, relevé dans les données de [caniemail.com](https://www.caniemail.com)
-et vérifié par un banc sur un extrait figé (`tests/emailComponents.test.ts`) :
+et vérifié par le [contrôle hors ligne](#contrôler-un-courriel-hors-ligne) :
 
 - **tout tient en ligne** : SFR et La Poste ignorent `<style>` ; il ne porte que le thème sombre
   et l'écran étroit, et reste sous **16 Ko** (Gmail ordinateur jette un `<style>` plus gros) ;
@@ -890,6 +965,9 @@ use("@nodefony/notification", {
   maxRetries: 5, // réessais après le premier essai
   leaseMs: 300_000, // bail d'une instance sur ses messages rangés
   sweepIntervalMs: 60_000, // période du balayage
+  check: {
+    degradations: {}, // contrôle hors ligne : fonction ignorée acceptée → pourquoi
+  },
   unsubscribe: {
     secret: env.NF_NOTIFICATION_UNSUBSCRIBE_SECRET, // ≥ 32 caractères ; absente = pas de publicité
     path: "/notification/unsubscribe", // route du clic, sous publicUrl

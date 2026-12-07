@@ -52,6 +52,12 @@ sujet, HTML en thème clair ou sombre, version texte, dans chaque langue — ave
 d'exemple de son `preview.json`. Une variable absente s'y affiche comme une erreur nommant le
 fichier et la ligne. La route n'existe pas en production.
 
+`npx nodefony notification:check` contrôle les gabarits **hors ligne**, sans Docker ni envoi :
+chacun, dans chacune de ses langues, est confronté à ce que 48 messageries prennent en charge
+(couleurs, `<style>` sous 16 Ko, images décrites, liens absolus, partie texte…). Sortie non nulle
+au premier défaut, pour la CI ; `--json` pour un script. Le même contrôle s'appelle dans le code
+(`checkEmail(message)`) et s'affiche en bandeau dans l'aperçu.
+
 Pièces jointes, données à l’appel (`send`, `sendTemplate`) — par leurs octets pour la petite
 pièce produite à la volée, ou par une clé relue AU MOMENT de l’envoi par un lecteur inscrit
 (`disk` est livré, S3 ou MinIO s’écrivent avec le SDK de l’application) :
