@@ -1989,6 +1989,41 @@ function projectConnectors(
 }
 
 /**
+ * Les choix réels d'une source `optionsFrom`, lus dans le contexte du projet.
+ *
+ * La cible vaut `""` pour l'application racine — la valeur qu'attend
+ * `--module` absent — et le NOM du paquet pour un module, celui que
+ * `resolveScaffoldTarget` reconnaît.
+ *
+ * @param source - la source déclarée par la question.
+ * @param context - contexte du projet.
+ * @returns les choix, dans l'ordre du contexte.
+ */
+function questionOptions(
+  source: NonNullable<IScaffoldQuestion["optionsFrom"]>,
+  context: IScaffoldContext,
+): NonNullable<IScaffoldQuestion["choices"]> {
+  switch (source) {
+    case "connectors":
+      return context.connectors.map((c) => ({
+        value: c.name,
+        label: c.name,
+        hint: c.dialect,
+      }));
+    case "entities":
+      return Object.values(context.entities)
+        .flat()
+        .map((name) => ({ value: name, label: name }));
+    case "targets":
+      return context.targets.map((t) =>
+        t.kind === "app"
+          ? { value: "", label: t.name, hint: "application racine" }
+          : { value: t.name, label: t.name, hint: "module" },
+      );
+  }
+}
+
+/**
  * Remplace les réponses possibles d'une question par celles du PROJET RÉEL.
  *
  * Une question marquée `optionsFrom` n'a pas ses choix dans la spec : ils
@@ -2010,16 +2045,7 @@ export function hydrateQuestion(
   context: IScaffoldContext | null,
 ): IScaffoldQuestion {
   if (!question.optionsFrom || !context) return question;
-  const values =
-    question.optionsFrom === "connectors"
-      ? context.connectors.map((c) => ({
-          value: c.name,
-          label: c.name,
-          hint: c.dialect,
-        }))
-      : Object.values(context.entities)
-          .flat()
-          .map((name) => ({ value: name, label: name }));
+  const values = questionOptions(question.optionsFrom, context);
   if (values.length === 0) return question;
   const known = values.some((v) => v.value === question.default);
   // Liste lue dans les FICHIERS — par le terminal comme par Studio, qui
