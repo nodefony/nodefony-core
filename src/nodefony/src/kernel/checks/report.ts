@@ -148,6 +148,8 @@ export type DoctorFamily =
   | "delivered"
   /** Étage 2 — ce que l'environnement VISÉ fera disparaître (`--env`). */
   | "gating"
+  /** Étage 2 — où l'environnement VISÉ rangera ses données durables (`--env`). */
+  | "stores"
   /** Étage 3 — les scripts que le projet DÉCLARE, réellement lancés (`--deep`). */
   | "verify"
   /** Étage 3 — les paquets en retard : un CONSTAT, jamais un manquement. */
@@ -176,6 +178,7 @@ export const TITLES: Record<DoctorFamily, string> = {
   oauth: "Fournisseurs OAuth",
   delivered: "Fichiers livrés par les paquets",
   gating: "Écart avec l'environnement visé",
+  stores: "Rangement des données durables",
   verify: "Gardes du projet, LANCÉES",
   outdated: "Paquets en retard",
 };
@@ -206,6 +209,7 @@ export const FAMILIES: readonly DoctorFamily[] = [
   "oauth",
   "delivered",
   "gating",
+  "stores",
   // L'étage 3 après l'étage 2 : il LANCE des commandes, donc il coûte des
   // secondes là où tout le reste coûte des millisecondes. Ce qui est cher se
   // lit en dernier, et ne s'exécute que sur demande (`--deep`).
@@ -545,6 +549,9 @@ export interface ICountableReport {
  * `service-lost` : un module `policy: "dev"` écarté en production, c'est sa
  * raison d'être. `firewall-zone-open-to-signup` : une SaaS peut vouloir ouvrir
  * une zone à tout compte Google — et une ligne de configuration le déclare.
+ * `store-local-default` : un SQLite local sur volume persistant, pour un seul
+ * exemplaire, est un choix légitime — le constat dit seulement que PERSONNE
+ * ne l'a fait, et le geste qui le rend explicite.
  *
  * 🔴 Vit ICI, pas dans `live.ts` : ce module entre dans le binaire `nodefony`,
  * et importer `live.ts` y tirerait ses imports à effets de bord — dont une
@@ -553,6 +560,7 @@ export interface ICountableReport {
 export const INFORMATIVE_LIVE_KINDS: ReadonlySet<string> = new Set([
   "service-lost",
   "firewall-zone-open-to-signup",
+  "store-local-default",
 ]);
 
 /**

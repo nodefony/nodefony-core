@@ -210,7 +210,10 @@ Nodefony échoue **bruyamment** sur la dégradation, et **doucement** sur la dis
   (`infra.ts#resolveExplicitStore`) ;
 - une **brique durable** résolue en `memory` **en production** → avertissement nommant l'impact
   (jetons, passkeys, audit, webhooks et idempotence perdus au redémarrage, rien de partagé entre
-  pods).
+  pods). Le démarrage ne la refuse pas — un banc éphémère est légitime — mais
+  `nodefony doctor --live --env production` la **refuse avant de déployer** (sortie non nulle),
+  et signale sans échouer le SQLite local choisi **par défaut**, faute de `NF_DATABASE_URL`
+  (`stores.ts#durableStoreFindings`).
 
 Le principe : toute dégradation est **visible**, jamais subie en silence.
 

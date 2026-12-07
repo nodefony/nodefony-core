@@ -107,7 +107,7 @@ Chaque ligne a la commande qui la **prouve**. Une case cochée sans commande est
 | 2   | Elle n'embarque **aucun secret**                          | `npx nodefony image:check <app>` — lit les **couches**, pas l'image aplatie (§5)                        |
 | 3   | Elle démarre et se déclare prête                          | `docker run -d --name t <app>` puis `curl -fsS localhost:5151/readyz`                                   |
 | 4   | Elle s'arrête **proprement**                              | `docker stop t; docker inspect t --format '{{.State.ExitCode}}'` → doit rendre **`0`**                  |
-| 5   | Les variables requises sont posées                        | `npx nodefony doctor --env production`                                                                  |
+| 5   | Variables requises posées, données durables hors mémoire  | `npx nodefony doctor --live --env production`                                                           |
 | 6   | Les secrets sont **montés**, pas dans l'environnement     | Suffixe `_FILE` → [`references/secrets.md`](references/secrets.md)                                      |
 | 7   | Les migrations passent **avant** les nouveaux exemplaires | `kubectl apply -f deploy/migrate-job.yaml`, attendre la fin                                             |
 | 8   | Le frontal est **dérivé**, pas écrit à la main            | `npx nodefony proxy:generate nginx`                                                                     |

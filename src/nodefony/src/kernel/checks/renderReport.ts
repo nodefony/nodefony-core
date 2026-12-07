@@ -380,6 +380,22 @@ export function renderReport(
     }
   }
 
+  const localDefault = manquementsLive(report, "store-local-default");
+  if (localDefault.length > 0) {
+    // Un CONSTAT, pas un verdict : une instance unique sur volume persistant
+    // est un usage légitime. Ce qui est relevé, c'est que personne n'a fait ce
+    // choix — et le geste qui l'écrit le fait taire.
+    section("DONNÉES SUR SQLITE LOCAL PAR DÉFAUT", p.warning);
+    for (const f of localDefault) {
+      for (const [i, l] of wrap(f.message, width, BODY).entries()) {
+        lines.push(i === 0 ? `${ITEM}${p.warning("—")}  ${l.trim()}` : l);
+      }
+      if (f.action) {
+        for (const l of wrap(`→ ${f.action}`, width, BODY)) lines.push(l);
+      }
+    }
+  }
+
   const tellingSummaries = report.lastBoots.filter(worthReporting);
   if (tellingSummaries.length > 0) {
     // APRÈS les problèmes, et c'est un choix : un démarrage passé n'est pas un
@@ -1017,6 +1033,16 @@ function renderSummary(
             ? `${pluralize(modulesEcartes(report).length, "module")} écarté${modulesEcartes(report).length > 1 ? "s" : ""}, rien de perdu`
             : "rien ne disparaît",
     },
+    stores: {
+      n: manquementsLive(report, "store-volatile").length,
+      text:
+        manquementsLive(report, "store-volatile").length > 0
+          ? "briques durables en MÉMOIRE"
+          : manquementsLive(report, "store-local-default").length > 0
+            ? "SQLite local PAR DÉFAUT"
+            : "briques durables sur une infra déclarée",
+      notice: manquementsLive(report, "store-local-default").length > 0,
+    },
   };
   // L'ordre est celui de FAMILLES, le MÊME que la section « non contrôlé » plus
   // bas : deux ordres différents pour les mêmes contrôles, et le lecteur cesse
@@ -1270,6 +1296,14 @@ function findingGroups(
     {
       title: TITLES.delivered,
       items: deliveredFindings(report).map((f) => ({
+        message: f.action ? `${f.message}\n  → ${f.action}` : f.message,
+      })),
+    },
+    // Seul `store-volatile` accuse : le SQLite local par défaut a sa section
+    // (« DONNÉES SUR SQLITE LOCAL PAR DÉFAUT »), comme tout constat informatif.
+    {
+      title: TITLES.stores,
+      items: manquementsLive(report, "store-volatile").map((f) => ({
         message: f.action ? `${f.message}\n  → ${f.action}` : f.message,
       })),
     },

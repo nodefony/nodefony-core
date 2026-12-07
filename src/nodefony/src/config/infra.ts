@@ -223,6 +223,17 @@ export type StoreKind = "durable" | "ephemeral" | "session";
 export interface IAutoStoreResolution {
   store: string;
   reason: string;
+  /**
+   * `true` quand le backend est le repli LOCAL persistant (SQLite pour
+   * `drizzle`) choisi parce que RIEN n'était déclaré — absent sinon.
+   *
+   * Personne n'a fait ce choix : c'est aussi ce que produit un
+   * `NF_DATABASE_URL` oublié. Le contrôle de mise en production
+   * (`doctor --env production`) le signale sur ce seul drapeau, jamais en
+   * relisant la phrase de `reason` ni en recopiant la condition — un SQLite
+   * DÉCLARÉ (`NF_DATABASE_URL=sqlite:…`) est un choix, et ne le porte pas.
+   */
+  localDefault?: true;
 }
 
 /** Catégorie de provenance d'un store résolu (dérivée de la valeur configurée). */
@@ -518,6 +529,7 @@ export function resolveAutoStore(
       return {
         store: local,
         reason: `aucune infra déclarée — backend local persistant "${local}" (mono-nœud)`,
+        localDefault: true,
       };
     }
   }

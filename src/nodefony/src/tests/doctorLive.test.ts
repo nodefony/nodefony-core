@@ -38,6 +38,8 @@ import { countFindings, skippedChecks } from "../kernel/checks/report";
 import { renderReport } from "../kernel/checks/renderReport";
 import type { IAdminApi, IAdminEndpoint } from "../types/IAdminApi";
 import { localOperatorCaller } from "../kernel/adminPlane/adminCaller";
+import { resolveInfra } from "../config/infra";
+import type { IStoreRow } from "../kernel/checks/stores";
 
 /** Un producteur d'administration réduit à ce que la lecture en attend. */
 const producteur = (
@@ -493,6 +495,7 @@ const statique = (): IDoctorReport => ({
     oauth: { ran: false, reason: "non demandé", short: "non demandé" },
     delivered: { ran: false, reason: "non demandé", short: "non demandé" },
     gating: { ran: false, reason: "non demandé", short: "non demandé" },
+    stores: { ran: false, reason: "non demandé", short: "non demandé" },
   },
   // 🔴 Pas de `as unknown as` : il ANNULE le typecheck, et c'est lui qui a
   // laissé ce décor incomplet quand une famille est née — le rendu tombait
@@ -863,5 +866,97 @@ describe("doctor --live — les fichiers livrés par les paquets (#268)", () => 
     assert.include(texte, "Fichiers livrés par les paquets");
     assert.include(texte, `${THEME}/login.ftl`);
     assert.include(texte, `▸ ${DELIVERED_UPDATE_ACTION}`);
+  });
+});
+
+describe("famille `stores` — le rangement des données durables de l'environnement visé (#1147)", () => {
+  /** Une brique durable comme `inspect stores` la décrit. */
+  const brique = (brick: string, configured: string): IStoreRow => ({
+    brick,
+    nature: "durable",
+    configured,
+    available: ["memory", "drizzle"],
+    configPath: `security.${brick}.store`,
+  });
+  /** L'étage 2 visant la production, boot cible injecté. */
+  const viser = (stores: IStoreRow[], env: Record<string, string> = {}) =>
+    collectLiveReport(undefined, localOperatorCaller(), {
+      targetEnv: "production",
+      manifest: [],
+      config: {},
+      readTarget: () => Promise.resolve({ ok: true, services: [] }),
+      readStores: () => Promise.resolve({ ok: true, stores }),
+      readInfra: () => resolveInfra(env),
+    });
+  const rendu = (rapport: IDoctorReport): string =>
+    renderReport(rapport, {
+      width: 100,
+      color: false,
+      now: Date.now(),
+      strict: false,
+    }).join("\n");
+
+  it("🔴 une brique en `memory` fait ÉCHOUER la commande, nommée dans les PROBLÈMES avec son geste", async () => {
+    const live = await viser(
+      [brique("tokens", "memory"), brique("audit", "auto")],
+      {
+        NF_DATABASE_URL: "postgres://db:5432/app",
+      },
+    );
+    assert.isTrue(live.execution.stores.ran);
+    const rapport = attachLive(statique(), live);
+    assert.equal(countFindings(rapport), 1);
+    const texte = rendu(rapport);
+    const problemes = texte.slice(texte.indexOf("PROBLÈMES"));
+    assert.include(problemes, "Rangement des données durables");
+    assert.include(problemes, "« tokens »");
+    assert.include(problemes, 'remplacer "memory" par "auto"');
+    assert.match(texte, /✗\s+Rangement des données durables/u);
+  });
+
+  it("⭐ le SQLite local PAR DÉFAUT informe sans faire échouer — sa section porte le geste", async () => {
+    const live = await viser([
+      brique("tokens", "auto"),
+      brique("audit", "auto"),
+    ]);
+    const rapport = attachLive(statique(), live);
+    assert.equal(countFindings(rapport), 0);
+    const texte = rendu(rapport);
+    assert.include(texte, "DONNÉES SUR SQLITE LOCAL PAR DÉFAUT");
+    assert.include(texte, "sqlite:///chemin/persistant.db");
+    assert.match(
+      texte,
+      /!\s+Rangement des données durables\W+SQLite local PAR DÉFAUT/u,
+    );
+    assert.notInclude(texte, "PROBLÈMES");
+  });
+
+  it("une infra déclarée : la famille est VERTE", async () => {
+    const live = await viser([brique("tokens", "auto")], {
+      NF_DATABASE_URL: "sqlite:///var/data/app.db",
+    });
+    const rapport = attachLive(statique(), live);
+    assert.equal(countFindings(rapport), 0);
+    assert.deepEqual(
+      live.findings.filter((f) => f.source === "kernel/stores"),
+      [],
+    );
+    assert.match(
+      rendu(rapport),
+      /✓\s+Rangement des données durables\W+briques durables sur une infra déclarée/u,
+    );
+  });
+
+  it("sans lecture de l'infra visée, AUCUNE infra n'est supposée : la famille est empêchée", async () => {
+    const live = await collectLiveReport(undefined, localOperatorCaller(), {
+      targetEnv: "production",
+      manifest: [],
+      config: {},
+      readTarget: () => Promise.resolve({ ok: true, services: [] }),
+      readStores: () =>
+        Promise.resolve({ ok: true, stores: [brique("tokens", "auto")] }),
+    });
+    assert.isFalse(live.execution.stores.ran);
+    assert.deepEqual(live.findings, []);
   });
 });

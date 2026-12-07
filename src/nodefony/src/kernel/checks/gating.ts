@@ -226,22 +226,6 @@ export interface ITargetBootInput {
 export const TARGET_BOOT_TIMEOUT_MS = 120_000;
 
 /**
- * Demande à un boot console visant `env` ce qu'il fournit.
- *
- * `nodefony inspect services --json` et rien d'autre : c'est le producteur que
- * la console d'administration et `inspect` lisent déjà, et le dépôt interdit
- * d'en écrire une seconde version. Le sous-processus n'ouvre aucun port (profil
- * console) — il cohabite donc avec un serveur de développement en marche.
- *
- * ⚠️ Les deux étiquettes sont posées ENSEMBLE (`NODE_ENV` et `NF_ENV`) : le
- * mode d'exécution décide du gating `policy`, l'environnement de déploiement
- * décide des surcharges de configuration et des `when()`. N'en poser qu'une
- * ferait diagnostiquer un environnement qui n'existe nulle part.
- *
- * @param input - de quoi relancer le binaire courant.
- * @returns ce que l'environnement visé fournit, ou la raison de son silence.
- */
-/**
  * L'environnement du boot cible, dérivé de celui d'ici.
  *
  * Extrait pour être ÉPROUVÉ : la seule autre façon de constater ce qu'un
@@ -265,74 +249,138 @@ export function targetEnvironment(
   return { ...env, NODE_ENV: target, NF_ENV: target };
 }
 
+/** Ce qu'un boot console visant un environnement a répondu à `inspect`. */
+export type ITargetInspection =
+  | { ok: true; data: unknown }
+  | { ok: false; reason: string; short: string; unlock?: string };
+
+/**
+ * Pose une question `nodefony inspect <sujet> --json` à un boot console visant
+ * `env`, dans un processus À PART.
+ *
+ * Le lancement vit ici, UNE fois : chaque famille qui compare l'environnement
+ * visé (services perdus, rangement des données) le réutilise, et seul le sujet
+ * change. `inspect` et rien d'autre : c'est le producteur que la console
+ * d'administration lit déjà, et le dépôt interdit d'en écrire une seconde
+ * version. Le sous-processus n'ouvre aucun port (profil console) — il cohabite
+ * donc avec un serveur de développement en marche.
+ *
+ * ⚠️ Les deux étiquettes sont posées ENSEMBLE (`NODE_ENV` et `NF_ENV`, cf
+ * {@link targetEnvironment}) : n'en poser qu'une ferait diagnostiquer un
+ * environnement qui n'existe nulle part.
+ *
+ * Ne lève jamais : un boot impossible, en échec ou illisible devient une
+ * raison lisible.
+ *
+ * @param input - de quoi relancer le binaire courant.
+ * @param env - l'environnement visé.
+ * @param subject - le sujet d'`inspect` (`services`, `stores`…).
+ * @returns le document JSON rendu, ou la raison du silence.
+ */
+export function inspectTarget(
+  input: ITargetBootInput,
+  env: string,
+  subject: string,
+): Promise<ITargetInspection> {
+  return new Promise<ITargetInspection>((resolve) => {
+    const child = spawn(
+      input.execPath,
+      [input.binPath, "inspect", subject, "--json"],
+      {
+        cwd: input.cwd,
+        env: targetEnvironment(input.env, env),
+        stdio: ["ignore", "pipe", "pipe"],
+      },
+    );
+    let out = "";
+    let err = "";
+    // Le journal du boot cible part sur la sortie d'erreur : on le garde pour
+    // EXPLIQUER un échec, jamais pour le rendre tel quel — un diagnostic qui
+    // recrache mille lignes de démarrage n'est plus un diagnostic.
+    child.stdout.on("data", (c: Buffer) => (out += c.toString()));
+    child.stderr.on("data", (c: Buffer) => (err += c.toString()));
+    const timer = setTimeout(() => {
+      child.kill("SIGKILL");
+    }, input.timeoutMs ?? TARGET_BOOT_TIMEOUT_MS);
+    // `unref` : ce délai ne doit jamais retenir le processus à lui seul.
+    timer.unref();
+    child.on("error", (e) => {
+      clearTimeout(timer);
+      resolve({
+        ok: false,
+        reason: `le démarrage visant ${env} n'a pas pu être lancé — ${e.message}`,
+        short: "boot impossible",
+      });
+    });
+    child.on("close", (code) => {
+      clearTimeout(timer);
+      if (code !== 0)
+        return resolve({
+          ok: false,
+          reason:
+            `l'application ne démarre pas en ${env} (code ${code ?? "tué"}) — ` +
+            `il n'y a rien à comparer tant qu'elle ne démarre pas${lastLine(err)}`,
+          short: "boot en échec",
+          unlock: `NODE_ENV=${env} npx nodefony inspect ${subject}`,
+        });
+      try {
+        const data: unknown = JSON.parse(out);
+        return resolve({ ok: true, data });
+      } catch (e) {
+        return resolve({
+          ok: false,
+          reason:
+            `le démarrage visant ${env} a répondu autre chose qu'un document ` +
+            `JSON à \`inspect ${subject}\` — ${e instanceof Error ? e.message : String(e)}`,
+          short: "réponse illisible",
+        });
+      }
+    });
+  });
+}
+
+/**
+ * Demande à un boot console visant `env` ce qu'il fournit.
+ *
+ * `nodefony inspect services --json` et rien d'autre : c'est le producteur que
+ * la console d'administration et `inspect` lisent déjà, et le dépôt interdit
+ * d'en écrire une seconde version. Le sous-processus n'ouvre aucun port (profil
+ * console) — il cohabite donc avec un serveur de développement en marche.
+ *
+ * ⚠️ Les deux étiquettes sont posées ENSEMBLE (`NODE_ENV` et `NF_ENV`) : le
+ * mode d'exécution décide du gating `policy`, l'environnement de déploiement
+ * décide des surcharges de configuration et des `when()`. N'en poser qu'une
+ * ferait diagnostiquer un environnement qui n'existe nulle part.
+ *
+ * @param input - de quoi relancer le binaire courant.
+ * @returns ce que l'environnement visé fournit, ou la raison de son silence.
+ */
 export function readTargetProvision(
   input: ITargetBootInput,
 ): (env: string) => Promise<ITargetProvision> {
-  return (env: string) =>
-    new Promise<ITargetProvision>((resolve) => {
-      const child = spawn(
-        input.execPath,
-        [input.binPath, "inspect", "services", "--json"],
-        {
-          cwd: input.cwd,
-          env: targetEnvironment(input.env, env),
-          stdio: ["ignore", "pipe", "pipe"],
-        },
-      );
-      let out = "";
-      let err = "";
-      // Le journal du boot cible part sur la sortie d'erreur : on le garde pour
-      // EXPLIQUER un échec, jamais pour le rendre tel quel — un diagnostic qui
-      // recrache mille lignes de démarrage n'est plus un diagnostic.
-      child.stdout.on("data", (c: Buffer) => (out += c.toString()));
-      child.stderr.on("data", (c: Buffer) => (err += c.toString()));
-      const timer = setTimeout(() => {
-        child.kill("SIGKILL");
-      }, input.timeoutMs ?? TARGET_BOOT_TIMEOUT_MS);
-      // `unref` : ce délai ne doit jamais retenir le processus à lui seul.
-      timer.unref();
-      child.on("error", (e) => {
-        clearTimeout(timer);
-        resolve({
-          ok: false,
-          reason: `le démarrage visant ${env} n'a pas pu être lancé — ${e.message}`,
-          short: "boot impossible",
-        });
-      });
-      child.on("close", (code) => {
-        clearTimeout(timer);
-        if (code !== 0)
-          return resolve({
-            ok: false,
-            reason:
-              `l'application ne démarre pas en ${env} (code ${code ?? "tué"}) — ` +
-              `il n'y a rien à comparer tant qu'elle ne démarre pas${lastLine(err)}`,
-            short: "boot en échec",
-            unlock: `NODE_ENV=${env} npx nodefony inspect services`,
-          });
-        try {
-          const parsed: unknown = JSON.parse(out);
-          if (!Array.isArray(parsed)) throw new Error("liste attendue");
-          return resolve({ ok: true, services: parsed.map(toService) });
-        } catch (e) {
-          return resolve({
-            ok: false,
-            reason:
-              `le démarrage visant ${env} a répondu autre chose qu'une liste ` +
-              `de services — ${(e as Error).message}`,
-            short: "réponse illisible",
-          });
-        }
-      });
-    });
+  return async (env: string) => {
+    const read = await inspectTarget(input, env, "services");
+    if (!read.ok) return read;
+    if (!Array.isArray(read.data))
+      return {
+        ok: false,
+        reason:
+          `le démarrage visant ${env} a répondu autre chose qu'une liste ` +
+          `de services — liste attendue`,
+        short: "réponse illisible",
+      };
+    return { ok: true, services: read.data.map(toService) };
+  };
 }
 
 /** Un élément de la réponse, sans rien affirmer de sa forme. */
 function toService(row: unknown): IProvidedService {
-  const bag = (row ?? {}) as Record<string, unknown>;
+  if (typeof row !== "object" || row === null) return { name: "", module: "" };
+  const name = "name" in row ? row.name : undefined;
+  const module = "module" in row ? row.module : undefined;
   return {
-    name: typeof bag.name === "string" ? bag.name : "",
-    module: typeof bag.module === "string" ? bag.module : "",
+    name: typeof name === "string" ? name : "",
+    module: typeof module === "string" ? module : "",
   };
 }
 
