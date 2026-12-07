@@ -139,6 +139,17 @@ export class PlayerError extends Error {
 }
 
 /** Les événements du lecteur (`on`). */
+/** Pourquoi la vidéo va être vidée (`emptying`). */
+export type PlayerEmptyingReason =
+  /** Un nouveau chargement : relance demandée, déplacement réparé, `reload()`. */
+  | "load"
+  /** Une reprise sur erreur est programmée. */
+  | "retry"
+  /** Erreur définitive. */
+  | "error"
+  /** `destroy()` : la source change ou part. */
+  | "destroy";
+
 export interface IPlayerEvents {
   /** Erreur définitive : plus de relance. */
   readonly error: PlayerError;
@@ -148,6 +159,12 @@ export interface IPlayerEvents {
     readonly delayMs: number;
     readonly cause: PlayerError;
   };
+  /**
+   * La vidéo, qui montre une image, va être vidée (ADR `0035-media-lecteur-generique.md`,
+   * D6) : émis AVANT, de façon synchrone — l'image se lit encore
+   * (`drawImage`). Ce qui la garde à l'écran le fait ici.
+   */
+  readonly emptying: { readonly reason: PlayerEmptyingReason };
   /** Première image d'un chargement (démarrage, relance, déplacement), et sa chronologie. */
   readonly firstframe: {
     readonly ms: number;

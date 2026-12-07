@@ -97,6 +97,12 @@ export interface IHeadlessChrome {
    * est attendue ; une exception de la page devient une erreur ici.
    */
   evaluate: <T>(expression: string, timeoutMs?: number) => Promise<T>;
+  /**
+   * Ce que l'écran montre VRAIMENT (la composition, vidéo comprise), en PNG
+   * encodé en base64 — ce qu'aucune lecture de pixels dans la page ne donne :
+   * une `<video>` vidée ne se relit pas, elle s'affiche (ou non).
+   */
+  screenshot: () => Promise<string>;
   /** Ferme Chrome (le tue s'il ne répond pas) et efface son profil. Ne lève jamais. */
   close: () => Promise<void>;
 }
@@ -284,6 +290,14 @@ export async function launchChrome(
             `page : ${failure.exception?.description ?? failure.text ?? "exception"}`,
           );
         return (reply.result as { value: T }).value;
+      },
+      async screenshot() {
+        const shot = await send(
+          "Page.captureScreenshot",
+          { format: "png" },
+          sessionId,
+        );
+        return String(shot.data);
       },
       close,
     };

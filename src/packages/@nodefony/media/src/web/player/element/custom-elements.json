@@ -79,6 +79,14 @@
                 "text": "string"
               },
               "description": "Langue son préférée (fr, qaa, qad…), prise dès le départ."
+            },
+            {
+              "name": "keep-frame",
+              "fieldName": "keepFrame",
+              "type": {
+                "text": "boolean"
+              },
+              "description": "Garder la dernière image quand la vidéo se vide (zap, reprise, déplacement réparé), jusqu'à l'image suivante ; noir en erreur définitive. Sans lui : noir, comme une <video>."
             }
           ],
           "members": [
@@ -230,6 +238,10 @@
             {
               "name": "canvas",
               "description": "Le canvas du désentrelaceur."
+            },
+            {
+              "name": "still",
+              "description": "La dernière image, gardée pendant que la vidéo se vide (keep-frame)."
             },
             {
               "name": "spinner",

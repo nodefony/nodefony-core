@@ -13,8 +13,14 @@
  *   `statechange`, `retry`, `firstframe`. L'erreur définitive arrive en `error`
  *   (`CustomEvent<PlayerError>`), sans bulle, comme celle d'une `<video>`.
  * - **Scalaires en attributs reflétés** (`src`, `live`, `entry`, `paff`,
- *   `autoplay`, `muted`, `controls`, `audio-lang`), **données riches en
+ *   `autoplay`, `muted`, `controls`, `audio-lang`, `keep-frame`), **données riches en
  *   propriétés** (`options`, `labels`, `canvasRenderer`).
+ *
+ * - **`keep-frame`** (D6) : quand la vidéo se vide (zap, reprise,
+ *   déplacement réparé), la dernière image reste — copiée dans `part="still"`,
+ *   ou tenue par le canvas du désentrelaceur — jusqu'à l'image suivante ;
+ *   noir en erreur définitive. Sans lui : noir, comme une `<video>`. Tant
+ *   qu'une image est gardée, l'hôte porte `data-frame-kept` (habillage).
  *
  * La classe est créée **dans** `defineNodefonyPlayer()` : l'entrée se charge
  * sans DOM (garde 5) et n'a aucun effet à l'import. L'appel est idempotent.
@@ -46,6 +52,7 @@ export const NODEFONY_PLAYER_ATTRIBUTES = [
   "muted",
   "controls",
   "audio-lang",
+  "keep-frame",
 ] as const;
 
 /** Les événements de la `<video>`, relayés sur l'élément sans changer de forme. */
@@ -110,6 +117,8 @@ export interface INodefonyPlayerElement extends HTMLElement {
   autoplay: boolean;
   controls: boolean;
   audioLang: string;
+  /** Garder la dernière image quand la vidéo se vide (zap, reprise, déplacement) ; D6. */
+  keepFrame: boolean;
   // ── Contrat HTMLVideoElement ──
   currentTime: number;
   readonly duration: number;
@@ -194,6 +203,8 @@ const ROVING = ["play", "live", "mute", "audio", "fullscreen"] as const;
 interface IParts {
   video: HTMLVideoElement;
   canvas: HTMLCanvasElement;
+  /** La dernière image, gardée pendant que la vidéo se vide (`keep-frame`). */
+  still: HTMLCanvasElement;
   spinner: HTMLElement;
   spinnerText: HTMLElement;
   message: HTMLElement;
@@ -277,6 +288,8 @@ export function defineNodefonyPlayer(
     #ownsTabindex = false;
     #dragging = false;
     #idleTimer: ReturnType<typeof setTimeout> | null = null;
+    /** Une image d'une source vidée est à l'écran (calque ou canvas du rendu). */
+    #stale = false;
     readonly #onFullscreen = (): void => this.#render();
 
     constructor() {
@@ -293,6 +306,7 @@ export function defineNodefonyPlayer(
       const p: IParts = {
         video: find(root, "video", HTMLVideoElement),
         canvas: find(root, "canvas", HTMLCanvasElement),
+        still: find(root, "still", HTMLCanvasElement),
         spinner: find(root, "spinner", HTMLElement),
         spinnerText: inner(find(root, "spinner", HTMLElement), ".sr"),
         message: find(root, "message", HTMLElement),
@@ -323,6 +337,7 @@ export function defineNodefonyPlayer(
       };
       p.video.addEventListener("click", tap);
       p.canvas.addEventListener("click", tap);
+      p.still.addEventListener("click", tap);
       // Le canvas a la taille de l'image CODÉE (1440 × 1080, 720 × 576 : pixels
       // non carrés) ; il s'affiche au format de la vidéo, que le navigateur
       // annonce en `videoWidth × videoHeight` — sinon `contain` le montrait en
@@ -330,7 +345,8 @@ export function defineNodefonyPlayer(
       const aspect = (): void => {
         const { videoWidth: w, videoHeight: h } = p.video;
         if (w > 0 && h > 0)
-          p.canvas.style.setProperty("--np-ar", String(w / h));
+          for (const c of [p.canvas, p.still])
+            c.style.setProperty("--np-ar", String(w / h));
       };
       p.video.addEventListener("loadedmetadata", aspect);
       p.video.addEventListener("resize", aspect);
@@ -369,6 +385,7 @@ export function defineNodefonyPlayer(
       document.removeEventListener("fullscreenchange", this.#onFullscreen);
       this.#stopCanvas();
       this.#teardown();
+      this.#release();
       if (this.#idleTimer !== null) clearTimeout(this.#idleTimer);
     }
 
@@ -385,6 +402,10 @@ export function defineNodefonyPlayer(
       }
       if (name === "muted") {
         this.#parts.video.muted = after !== null;
+        return;
+      }
+      if (name === "keep-frame") {
+        if (after === null) this.#release();
         return;
       }
       this.#queueRebuild();
@@ -429,6 +450,12 @@ export function defineNodefonyPlayer(
     }
     set controls(value: boolean) {
       this.toggleAttribute("controls", value);
+    }
+    get keepFrame(): boolean {
+      return this.hasAttribute("keep-frame");
+    }
+    set keepFrame(value: boolean) {
+      this.toggleAttribute("keep-frame", value);
     }
     get audioLang(): string {
       return this.getAttribute("audio-lang") ?? "";
@@ -611,6 +638,12 @@ export function defineNodefonyPlayer(
         ...(lang === "" ? {} : { audioLang: lang }),
       });
       this.#player = player;
+      player.on("emptying", ({ reason }) => this.#hold(reason === "error"));
+      // L'image neuve est là : le calque part ; le rendu, lui, la dessine déjà.
+      player.on("firstframe", () => {
+        this.#keep(false);
+        this.#dropStill();
+      });
       for (const type of ["retry", "firstframe"] as const)
         player.on(type, (detail) =>
           this.dispatchEvent(
@@ -630,6 +663,76 @@ export function defineNodefonyPlayer(
           }),
         );
       });
+    }
+
+    /**
+     * La vidéo va se vider (D6) : garder son image si `keep-frame`, sinon
+     * — ou en erreur — noir, canvas du rendu compris.
+     */
+    #hold(failed: boolean): void {
+      // Hors du document (départ de l'élément) : rien à garder.
+      if (!this.keepFrame || failed || !this.isConnected) {
+        this.#keep(true);
+        this.#release();
+        return;
+      }
+      if (this.#stale) return; // déjà gardée : la vidéo n'a rien montré depuis
+      const p = this.#parts;
+      // Le canvas du rendu (désentrelaceur) tient déjà l'image : il ne
+      // dessine plus tant qu'aucune image neuve n'arrive.
+      if (this.#drawing !== null && !p.canvas.hidden) {
+        this.#keep(true);
+        return;
+      }
+      const video = p.video;
+      if (video.videoWidth === 0 || video.videoHeight === 0) return;
+      const still = p.still;
+      still.hidden = false;
+      // À la taille où l'image s'affiche, pas à la taille codée.
+      const box = still.getBoundingClientRect();
+      const ratio = globalThis.devicePixelRatio || 1;
+      const w = Math.round(box.width * ratio);
+      const h = Math.round(box.height * ratio);
+      const ctx = w > 0 && h > 0 ? still.getContext("2d") : null;
+      if (ctx === null) {
+        this.#dropStill();
+        return;
+      }
+      still.width = w;
+      still.height = h;
+      try {
+        ctx.drawImage(video, 0, 0, w, h);
+      } catch {
+        this.#dropStill();
+        return;
+      }
+      this.#keep(true);
+    }
+
+    /** L'image gardée part sans image neuve (erreur, `keep-frame` retiré, départ) : noir. */
+    #release(): void {
+      if (!this.#stale) return;
+      this.#keep(false);
+      this.#dropStill();
+      if (this.#drawing !== null) {
+        // Réaffecter la taille réinitialise le tampon de dessin (WebGL compris).
+        const c = this.#parts.canvas;
+        const w = c.width;
+        c.width = 0;
+        c.width = w;
+      }
+    }
+
+    /** Une image d'une source vidée est à l'écran : `data-frame-kept` sur l'hôte, pour l'habillage. */
+    #keep(on: boolean): void {
+      this.#stale = on;
+      this.toggleAttribute("data-frame-kept", on);
+    }
+
+    #dropStill(): void {
+      const still = this.#parts.still;
+      still.hidden = true;
+      still.width = still.height = 0;
     }
 
     #startCanvas(): void {
@@ -685,6 +788,8 @@ export function defineNodefonyPlayer(
       p.spinnerText.textContent =
         state.phase === "retrying" ? l.retrying : l.loading;
       p.message.hidden = state.error === null;
+      // Erreur définitive : jamais l'image d'une source qui ne joue plus (D6).
+      if (state.error !== null) this.#release();
       if (state.error !== null)
         p.messageText.textContent = l.errors[state.error.reason];
       // Position ou direct.

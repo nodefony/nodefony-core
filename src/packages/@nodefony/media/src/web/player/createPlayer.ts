@@ -38,6 +38,7 @@ import type {
   IPlayerState,
   IPlayerTimeline,
   PaffCapability,
+  PlayerEmptyingReason,
   PlayerEngineKind,
   PlayerPhase,
   PlayerStage,
@@ -232,7 +233,12 @@ export function createPlayer(
   const subscribers = new Set<(state: IPlayerState) => void>();
   const listeners: {
     [K in keyof IPlayerEvents]: Set<(event: IPlayerEvents[K]) => void>;
-  } = { error: new Set(), retry: new Set(), firstframe: new Set() };
+  } = {
+    error: new Set(),
+    retry: new Set(),
+    emptying: new Set(),
+    firstframe: new Set(),
+  };
 
   const phase = (): PlayerPhase => {
     if (error !== null) return "error";
@@ -271,6 +277,12 @@ export function createPlayer(
     event: IPlayerEvents[K],
   ): void => {
     for (const fn of listeners[type]) fn(event);
+  };
+
+  /** La vidéo va être vidée : l'annoncer tant que son image se lit encore (D6). */
+  const emptying = (reason: PlayerEmptyingReason): void => {
+    if (engine !== null && video.readyState >= HAVE_CURRENT_DATA)
+      emit("emptying", { reason });
   };
 
   const stopRetry = (): void => {
@@ -313,6 +325,7 @@ export function createPlayer(
     lastTime = lastFrames = -1;
     stillMs = blindMs = 0;
     stopWaiting();
+    emptying("load");
     engine.load({
       url: manifestUrl(source.url, options.paff),
       startAt: at,
@@ -344,6 +357,7 @@ export function createPlayer(
         : retries;
     if (cause.reason === "unsupported" || attempt >= allowed) {
       error = cause;
+      emptying("error");
       engine?.unload();
       emit("error", cause);
       notify();
@@ -353,6 +367,7 @@ export function createPlayer(
     const delayMs = Math.min(MAX_RETRY_DELAY_MS, 1000 * attempt);
     const at = resumePoint(cause);
     if (at > 0) seekTarget = at;
+    emptying("retry");
     engine?.unload();
     cancelRetry = clock.schedule(() => {
       cancelRetry = null;
@@ -602,6 +617,7 @@ export function createPlayer(
     },
     destroy() {
       if (destroyed) return;
+      emptying("destroy");
       destroyed = true;
       stopRetry();
       stopWaiting();

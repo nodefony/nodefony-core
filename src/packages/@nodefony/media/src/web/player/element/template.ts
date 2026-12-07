@@ -13,6 +13,7 @@ export const NODEFONY_PLAYER_PARTS = [
   "screen",
   "video",
   "canvas",
+  "still",
   "spinner",
   "message",
   "retry",
@@ -29,6 +30,7 @@ export const NODEFONY_PLAYER_PARTS = [
 export const TEMPLATE = `<div part="screen">
 <video part="video" playsinline></video>
 <canvas part="canvas" hidden></canvas>
+<canvas part="still" hidden></canvas>
 <div part="spinner" role="status" hidden><span class="sr"></span></div>
 <div part="message" role="alert" hidden><p></p><button part="retry" type="button"></button></div>
 </div>

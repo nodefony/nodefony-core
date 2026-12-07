@@ -1,7 +1,7 @@
 ---
 name: nodefony-media
 metadata:
-  version: 0.6.0
+  version: 0.7.0
 description: >
   Fait entendre, mesurer et mixer le son d'une application Nodefony dans le navigateur, lit et
   sert sa vidéo sans qu'un lecteur la refuse : lecteur HLS `<nodefony-player>` (relances, langue,
@@ -136,6 +136,7 @@ Et pour lire et servir — `nodefony/media/web/player`, `…/player/element` (na
 | lire un HLS (direct ou VOD) : relances, langue, plein écran | `defineNodefonyPlayer()` puis `<nodefony-player src live>` ; sans élément : `createPlayer(video, { source })` |
 | mettre le direct en pause sans qu'il reparte au direct      | option `timeshift` (secondes de différé)                                                                      |
 | savoir où passe le temps d'un zap                           | `state.timeline`, détail de l'événement `firstframe`                                                          |
+| pas d'écran noir au zap (dernière image gardée)             | attribut `keep-frame` ; sans élément : `player.on("emptying", …)` puis copier l'image                         |
 | dire au serveur si ce navigateur décode le PAFF             | `await probePaff({ init, segment, mime })` → attribut `paff`                                                  |
 | servir un enregistrement TS en HLS, réparé pour Chrome      | `createHlsAssistant({ open, reencode? })` → `respond(id, fichier, query)` ou `handle(request)`                |
 
@@ -320,7 +321,8 @@ const el = document.querySelector("nodefony-player"); // typé : INodefonyPlayer
 el?.addEventListener("error", (e) => showError(e.detail.reason)); // définitive, sans bulle
 ```
 
-- **Attributs** : `src`, `live`, `entry`, `paff`, `audio-lang`, `autoplay`, `muted`, `controls`.
+- **Attributs** : `src`, `live`, `entry`, `paff`, `audio-lang`, `autoplay`, `muted`, `controls`,
+  `keep-frame`.
   Les réglages riches passent par la propriété `options` (`timeshift`, `retries`, `hlsConfig`…).
   Un attribut (sauf `muted` et `controls`) ou `options` changé reconstruit le lecteur au
   microtâche suivant ; `load()` le fait tout de suite. Le détail : [`references/api.md`](references/api.md) « Lecteur vidéo ».
@@ -342,6 +344,9 @@ el?.addEventListener("error", (e) => showError(e.detail.reason)); // définitive
   `--nodefony-player-aspect` le force.
 - **Le son vers la console** : `media.audio.attach(el.video, "mse")` une fois la source posée
   (après `firstframe`), moteur `hlsjs` seulement (`state.engine`) ; HLS natif : pas de mesure.
+- **Pas d'écran noir au zap** : `keep-frame` — la dernière image reste jusqu'à la suivante
+  (aussi aux reprises et aux déplacements) ; `data-frame-kept` sur l'hôte pendant ce temps. Une
+  `<video>` seule devient noire dès que sa source change (mesuré).
 - **Zap lent** : mesurer avant de toucher — `state.timeline` (manifeste, premier segment, remis au
   décodeur, première image, en ms) et le temps d'ouverture côté serveur ([`references/video.md`](references/video.md) « Le direct »).
 - **Borne dédiée** (télévision, kiosque) sans personne pour un geste : le navigateur se lance avec

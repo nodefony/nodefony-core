@@ -42,6 +42,8 @@ enregistrements ; restent l'iPhone (non essayé) et les enregistrements PAFF
 **Étape 5, première livraison** (2026-12-07) : l'assistant serveur
 `media/server`, VOD tirée d'un fichier TS ; les enregistrements passent par
 lui. Le direct suivra.
+**Dernière image gardée** (2026-12-07, D6) : `keep-frame`, plus d'écran
+noir au zap, à la reprise ni au déplacement.
 **Deux fondements corrigés** (2026-12-07) : le choix du moteur se fait par la
 capacité (MSE d'abord), plus par le nom du navigateur (D1) ; la langue change
 à chaud, sans relance (D5).
@@ -402,6 +404,45 @@ manifeste relu et une première image à attendre.
 **Le moteur natif** n'expose toujours pas de pistes (`AudioTrackList`,
 absente de Chrome sans drapeau, n'y est pas branchée) : `setAudioTrack` y
 reste sans effet.
+
+### D6 — La dernière image reste à l'écran quand la vidéo se vide [décidé le 2026-12-07]
+
+**Le constat, au banc Chrome** (capture de l'écran, luminance de la boîte de
+l'élément) : une `<video>` devient **noire** dès que sa source change ou est
+retirée, et le reste pendant tout le chargement de la suivante. Un zap passe
+donc par un écran noir pendant toute l'ouverture de la source. Il en va de
+même à chaque reprise sur erreur et à chaque déplacement réparé, qui
+repartent d'un moteur neuf. Avec le désentrelaceur, l'image restait, mais par
+accident : son canvas WebGL n'est simplement pas effacé.
+
+**Décision** :
+
+- **Le lecteur annonce qu'il va vider la vidéo** : un événement `emptying`,
+  émis juste avant que le moteur ne la vide (nouveau chargement, reprise,
+  erreur définitive, `destroy`). Il est nommé d'après `emptied`, qui vient
+  après. Pendant `emptying`, la dernière image est encore lisible
+  (`drawImage`).
+- **`<nodefony-player keep-frame>`** (booléen, propriété `keepFrame`) : à
+  `emptying`, l'élément copie l'image affichée dans un calque
+  (`part="still"`), à la taille où elle s'affiche (boîte × `devicePixelRatio`),
+  pas à la taille codée. Il la garde jusqu'à la première image suivante.
+  Si le désentrelaceur tourne, son canvas tient déjà l'image : rien à copier.
+- **Sans `keep-frame`**, l'élément reste au contrat de `<video>` : noir. Le
+  canvas du désentrelaceur est vidé lui aussi, et l'accident disparaît.
+- **En erreur définitive, noir** : l'image gardée est retirée, et le canvas
+  vidé. L'ancienne source ne doit jamais avoir l'air de jouer encore.
+- L'image est retirée aussi quand l'élément quitte le document, ou que
+  `keep-frame` est enlevé. Le calque rend sa mémoire (canvas à 0 × 0).
+
+**Pourquoi un attribut, et non un comportement par défaut** : un `src`
+retiré pour de bon ne doit pas laisser d'image fantôme, et une `<video>` ne
+garde rien. L'écran qui zappe le demande. **Pourquoi un événement du lecteur,
+et non un crochet de l'élément** : seul le lecteur sait quand il vide la
+vidéo (reprise, déplacement réparé, zap), et une application qui utilise
+`createPlayer` sans l'élément peut aussi s'en servir. **Écarté** : deux
+`<video>` (mémoire doublée pendant le chargement, pour le même résultat
+visible) ; le préchargement de la source suivante (≤ 2 s de gain, seulement
+sur les zaps préparés, coût d'API) — à reconsidérer sur mesures.
 
 ## Questions instruites (a à f)
 
@@ -808,7 +849,8 @@ contain`), la `<video>` visible sur les côtés : il prend désormais le
      décodeur, première image, en ms depuis le chargement ; le HLS natif ne
      rapporte que la liste et l'image prête. But : mesurer un zap avant d'y
      toucher (état de l'art : préchargement de la source suivante, dernière
-     image gardée, deux `<video>` en option — à décider sur mesures). Un zap
+     image gardée, deux `<video>` en option — à décider sur mesures ; la
+     dernière image gardée est décidée et faite le 2026-12-07, D6). Un zap
      mesuré sur le banc du cas défavorable : ~29 s, presque tout côté
      serveur (ouverture de la source, premier ré-encodage sans sortie relancé
      après 12 s) ; le lecteur répond en 40 à 160 ms par requête.

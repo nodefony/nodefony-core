@@ -179,7 +179,7 @@ rien → erreur `unsupported`. `engine: "native"` impose le natif sans charger h
 | `setAudioTrack(idOrLang)` | par `id` ou par langue : bascule à chaud (image continue, son coupé ~0,4 s) ; retenue pour les relances ; hls.js seulement |
 | `reload()`                | relancer, erreur et compteur effacés (« Réessayer »)                                                                       |
 | `subscribe(listener)`     | appelé tout de suite avec l'état courant, puis à chaque changement ; rend de quoi se désabonner                            |
-| `on(type, listener)`      | `error`, `retry`, `firstframe` ; rend de quoi se désabonner                                                                |
+| `on(type, listener)`      | `error`, `retry`, `emptying`, `firstframe` ; rend de quoi se désabonner                                                    |
 | `destroy()`               | arrête tout, branchements `attach` compris                                                                                 |
 
 `IPlayerState` :
@@ -198,7 +198,10 @@ rien → erreur `unsupported`. `engine: "native"` impose le natif sans charger h
 | `timeline`                         | `{ manifestMs, segmentMs, bufferedMs, firstFrameMs }`, en ms depuis l'appel au moteur, pour le dernier chargement ; `null` tant que l'étape n'est pas passée. Le HLS natif ne rapporte que `manifestMs` (liste lue) et `bufferedMs` (image prête) |
 
 Événements (`on`) : `error` (`PlayerError`, définitive), `retry` (`{ attempt, delayMs, cause }`),
-`firstframe` (`{ ms, timeline }`, à chaque chargement : démarrage, relance, déplacement réparé).
+`emptying` (`{ reason: "load" | "retry" | "error" | "destroy" }` : la vidéo, qui montre une image,
+va être vidée — émis AVANT, de façon synchrone, l'image se lit encore par `drawImage` ; jamais sur
+une vidéo vide, ni pour un changement de langue), `firstframe` (`{ ms, timeline }`, à chaque
+chargement : démarrage, relance, déplacement réparé).
 
 | `PlayerError.reason` | Quand                                                                                         |
 | -------------------- | --------------------------------------------------------------------------------------------- |
@@ -248,8 +251,9 @@ n'est déclaré à l'import. Autres exports : `NODEFONY_PLAYER_TAG`, `NODEFONY_P
 | `autoplay`   | `autoplay`  | **absent : rien ne se lance** ; présent : lancé, un refus avalé                       |
 | `muted`      | —           | posé sur la `<video>` ; la propriété `muted` est celle de la `<video>`, non reflétée  |
 | `controls`   | `controls`  | la barre de commandes de secours                                                      |
+| `keep-frame` | `keepFrame` | la dernière image reste quand la vidéo se vide (zap, reprise, déplacement réparé)     |
 
-Tout attribut changé — sauf `muted` et `controls` — reconstruit le lecteur au microtâche suivant ;
+Tout attribut changé — sauf `muted`, `controls` et `keep-frame` — reconstruit le lecteur au microtâche suivant ;
 la propriété `options` aussi. `load()` reconstruit tout de suite et annule la reconstruction
 programmée : après `src = …`, `load()` puis `play()` trouve le lecteur.
 
@@ -268,7 +272,14 @@ null`), `options` (`INodefonyPlayerOptions` = `IPlayerOptions` sans `source`, `p
   `statechange` (`CustomEvent<IPlayerState>`), `retry`, `firstframe` en `bubbles` + `composed` ;
   `error` (`CustomEvent<PlayerError>`, l'erreur définitive du lecteur) SANS bulle, comme celle
   d'une `<video>` — l'`error` de la `<video>` n'est pas relayé : lire `el.error`.
-- **Habillage** : `::part(screen | video | canvas | spinner | message | retry | controls | play |
+- **`keep-frame`** (ADR lecteur, D6) : à `emptying`, l'image affichée est copiée dans
+  `part="still"` à la taille où elle s'affiche (boîte × `devicePixelRatio`) — ou tenue par le
+  canvas du désentrelaceur, sans copie — jusqu'à la première image suivante ; l'hôte porte
+  `data-frame-kept` pendant ce temps (pour un voile translucide, par ex.). Noir en erreur
+  définitive, au départ de l'élément, ou `keep-frame` retiré. Sans lui : noir, comme une
+  `<video>`, canvas du désentrelaceur compris. Mesuré au banc Chrome : changement de source
+  ≈ 2 ms dans la page, copie comprise.
+- **Habillage** : `::part(screen | video | canvas | still | spinner | message | retry | controls | play |
 seek | time | live | mute | audio | fullscreen)` ; `--nodefony-player-aspect` force le format
   du canvas — un NOMBRE (`1.7778`), pas `16/9` ; l'hôte est en `aspect-ratio: 16/9` par défaut ;
   `data-idle` posé après 3 s sans geste pendant la lecture (commandes effacées). Feuille adoptée,

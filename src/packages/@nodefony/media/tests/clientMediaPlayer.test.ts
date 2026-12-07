@@ -207,6 +207,8 @@ class FakeHls {
   }
   destroy(): void {
     this.destroyed = true;
+    // Comme hls.js : la vidéo détachée est vidée, plus aucune image.
+    if (this.media instanceof FakeVideo) this.media.readyState = 0;
   }
   /** Le chargeur de segments posé par le moteur. */
   loader(): IFakeLoader {
@@ -1118,6 +1120,63 @@ describe("player — pistes son et qualités", () => {
 });
 
 // ── Cycle de vie ──
+
+describe("player — la vidéo va être vidée (`emptying`, D6)", () => {
+  /** Les annonces, et si le moteur avait déjà vidé la vidéo à ce moment-là. */
+  const watch = (r: IRig) => {
+    const seen: { reason: string; emptied: boolean }[] = [];
+    r.player.on("emptying", ({ reason }) =>
+      seen.push({ reason, emptied: lastHls().destroyed }),
+    );
+    return seen;
+  };
+
+  it("annoncé AVANT de vider une vidéo qui montre une image : déplacement réparé, reprise, destroy ; jamais sur une vidéo vide", async () => {
+    const r = await rig({
+      source: { url: "/hls/master.m3u8", live: false, entry: true },
+    });
+    const seen = watch(r);
+    // Rien n'est encore montré : rien à annoncer, même en relançant.
+    r.player.seek(10);
+    expect(seen).toEqual([]);
+    firstImage(r);
+    r.player.seek(30);
+    expect(seen).toEqual([{ reason: "load", emptied: false }]);
+    firstImage(r);
+    lastHls().fatal(FakeHls.ErrorTypes.NETWORK_ERROR, "fragLoadError");
+    expect(seen.at(-1)).toEqual({ reason: "retry", emptied: false });
+    // La reprise repart d'une vidéo vide : pas de seconde annonce.
+    r.clock.advance(1000);
+    expect(seen).toHaveLength(2);
+    firstImage(r);
+    r.player.destroy();
+    expect(seen.at(-1)).toEqual({ reason: "destroy", emptied: false });
+    expect(seen).toHaveLength(3);
+  });
+
+  it("erreur définitive : `error`, annoncé avant de vider", async () => {
+    const r = await rig({ retries: 0 });
+    const seen = watch(r);
+    firstImage(r);
+    lastHls().fatal(FakeHls.ErrorTypes.NETWORK_ERROR, "fragLoadError");
+    expect(seen).toEqual([{ reason: "error", emptied: false }]);
+    expect(r.player.state.phase).toBe("error");
+  });
+
+  it("changer de langue (à chaud) ne vide rien", async () => {
+    const r = await rig();
+    const seen = watch(r);
+    firstImage(r);
+    lastHls().emit(FakeHls.Events.AUDIO_TRACKS_UPDATED, {
+      audioTracks: [
+        { lang: "fr", name: "Français", attrs: {} },
+        { lang: "en", name: "English", attrs: {} },
+      ],
+    });
+    r.player.setAudioTrack("en");
+    expect(seen).toEqual([]);
+  });
+});
 
 describe("player — branchements et destruction", () => {
   it("branche l'application sur la vidéo avec le moteur choisi, débranche à la fin", async () => {
