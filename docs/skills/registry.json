@@ -3,7 +3,7 @@
   "standard": "agent-skills",
   "generatedBy": ".claude/skills/nodefony-skill/scripts/skills-doc.mjs",
   "generatedAt": "2026-12-07",
-  "count": 44,
+  "count": 45,
   "repoScripts": [
     {
       "path": "scripts/lib/conformance-verdict.mjs",
@@ -3398,7 +3398,7 @@
       "testedBy": []
     }
   ],
-  "conformant": 44,
+  "conformant": 45,
   "skills": [
     {
       "name": "nodefony-browser",
@@ -13999,8 +13999,8 @@
       ],
       "description": "Conduit une tâche de développement de bout en bout dans une application Nodefony — comprendre le code en place, choisir la bonne façade, générer plutôt qu'écrire à la main, retrouver la référence installée qu'une recherche ordinaire ne voit pas, puis prouver que c'est fait — et se charge AVANT la première modification, quelle que soit la tâche. Les gestes spécialisés ont leur propre skill (ressource REST, service, canal temps réel, garde de route, migration de schéma, écran vu au navigateur) ; celui-ci porte la conduite commune, les pièges du serveur et du front, et dit lequel prendre. Déclencheurs : \"je veux ajouter une fonctionnalité\", \"comment on code dans ce framework\", \"par où je commence\", \"où est la doc de ça\", \"comment ça marche ici\", \"avant de coder\", \"est-ce que j'écris ça à la main\", \"comment vérifier que c'est bon\", \"mon changement est-il fini\", \"je ne trouve rien sur ce sujet\", \"ce n'est pas documenté\", \"je touche au frontend\", \"mon composant charge des données\", \"mon écran n'affiche rien\".",
       "cost": {
-        "bodyLines": 474,
-        "approxTokens": 8300
+        "bodyLines": 479,
+        "approxTokens": 8417
       },
       "requires": [],
       "resources": {
@@ -14112,7 +14112,7 @@
           {
             "key": "corps < 500 lignes",
             "ok": true,
-            "detail": "474",
+            "detail": "479",
             "advisory": true
           }
         ]
@@ -14355,6 +14355,137 @@
       "links": {
         "source": "src/packages/@nodefony/devkit/skills/nodefony-migrate-schema/SKILL.md",
         "doc": "docs/skills/nodefony-migrate-schema.md"
+      }
+    },
+    {
+      "name": "nodefony-notification",
+      "summary": "Envoie un courriel depuis une application Nodefony par le module `@nodefony/notification` : gabarit généré par `nodefony create notification` (déjà traduit et contrôlé), envoi en une ligne par `sendTemplate`, et la preuve avant de dire « envoyé » — contrôle hors ligne `notification:check`, aperçu, Mailpit, puis un vrai fournisseur.",
+      "family": "Autres",
+      "version": "1.0.0",
+      "keywords": [
+        "@nodefony/notification",
+        "sendTemplate",
+        "notification:check"
+      ],
+      "triggers": [
+        "envoyer un courriel",
+        "envoyer un e-mail",
+        "mail de bienvenue",
+        "facture par mail",
+        "newsletter",
+        "gabarit de mail",
+        "mon mail arrive en spam",
+        "le mail s'affiche mal dans Gmail",
+        "configurer SMTP",
+        "Mailpit",
+        "DKIM",
+        "DMARC",
+        "lien de désinscription",
+        "sendTemplate"
+      ],
+      "description": "Envoie un courriel depuis une application Nodefony par le module `@nodefony/notification` : gabarit généré par `nodefony create notification` (déjà traduit et contrôlé), envoi en une ligne par `sendTemplate`, et la preuve avant de dire « envoyé » — contrôle hors ligne `notification:check`, aperçu, Mailpit, puis un vrai fournisseur. Porte plus de cent pièges vécus sur Gmail, Apple Mail, Outlook et de vrais serveurs SMTP (centrage, images intégrées, version texte, DKIM, DNS, désinscription, codes d'erreur), les normes qui font foi et ce que chaque messagerie lit du HTML. À charger AVANT d'écrire un gabarit de courriel ou un appel d'envoi. Déclencheurs : \"envoyer un courriel\", \"envoyer un e-mail\", \"mail de bienvenue\", \"facture par mail\", \"newsletter\", \"gabarit de mail\", \"mon mail arrive en spam\", \"le mail s'affiche mal dans Gmail\", \"configurer SMTP\", \"Mailpit\", \"DKIM\", \"DMARC\", \"lien de désinscription\", \"sendTemplate\".",
+      "cost": {
+        "bodyLines": 396,
+        "approxTokens": 5027
+      },
+      "requires": [],
+      "resources": {
+        "references": [
+          "normes.md",
+          "pieges.md",
+          "rendu.md"
+        ],
+        "referenceFilesTotal": 3,
+        "scripts": [
+          {
+            "path": "scripts/caniemail-grid.mjs",
+            "purpose": "Régénère la grille « dernier verdict » de caniemail.com en Markdown — celle de `references/rendu.md` : une ligne par propriété, une colonne par messagerie.",
+            "usage": [],
+            "options": [
+              {
+                "flag": "--data",
+                "help": ""
+              }
+            ],
+            "env": [],
+            "output": "",
+            "selfDocumented": false
+          }
+        ]
+      },
+      "related": [
+        "nodefony-browser",
+        "nodefony-devops",
+        "nodefony-migrate-schema"
+      ],
+      "conformance": {
+        "ok": true,
+        "checks": [
+          {
+            "key": "name conforme et égal au dossier",
+            "ok": true,
+            "detail": null,
+            "advisory": false
+          },
+          {
+            "key": "en-tête analysable par un vrai parseur YAML",
+            "ok": true,
+            "detail": null,
+            "advisory": false
+          },
+          {
+            "key": "description de 1 à 1024 caractères",
+            "ok": true,
+            "detail": "929",
+            "advisory": false
+          },
+          {
+            "key": "aucun champ hors standard",
+            "ok": true,
+            "detail": null,
+            "advisory": false
+          },
+          {
+            "key": "compatibility ≤ 500 caractères (si présent)",
+            "ok": true,
+            "detail": "absent",
+            "advisory": false
+          },
+          {
+            "key": "dossier de ressources nommé `references/`",
+            "ok": true,
+            "detail": null,
+            "advisory": false
+          },
+          {
+            "key": "aucun renvoi vers un skill inexistant",
+            "ok": true,
+            "detail": null,
+            "advisory": false
+          },
+          {
+            "key": "aucun renvoi vers une ressource inexistante",
+            "ok": true,
+            "detail": null,
+            "advisory": false
+          },
+          {
+            "key": "aucun numéro de ticket dans la prose",
+            "ok": true,
+            "detail": null,
+            "advisory": false
+          },
+          {
+            "key": "corps < 500 lignes",
+            "ok": true,
+            "detail": "396",
+            "advisory": true
+          }
+        ]
+      },
+      "links": {
+        "source": "src/packages/@nodefony/devkit/skills/nodefony-notification/SKILL.md",
+        "doc": "docs/skills/nodefony-notification.md"
       }
     },
     {

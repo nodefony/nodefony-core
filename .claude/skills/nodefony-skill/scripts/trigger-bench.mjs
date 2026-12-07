@@ -266,6 +266,10 @@ const CASES = [
     "nodefony-add-realtime-binary",
   ],
   ["envoyer un message dans un salon privé", "nodefony-add-realtime-channel"],
+  ["envoyer un courriel de bienvenue", "nodefony-notification"],
+  ["mon mail arrive en spam", "nodefony-notification"],
+  ["le mail s'affiche mal dans Gmail", "nodefony-notification"],
+  ["configurer SMTP et Mailpit", "nodefony-notification"],
   ["expose un service gRPC", "nodefony-add-grpc-service"],
   [
     "un client Go doit appeler l'application avec un contrat protobuf",
@@ -325,6 +329,7 @@ const CASES = [
  * MORDRE le banc quand on élargit une description sans y penser.
  */
 const NEGATIVE_CASES = [
+  ["envoyer un message dans un salon privé", "nodefony-notification"],
   ["afficher qui est en ligne dans le salon", "nodefony-add-realtime-channel"],
   [
     "envoyer des mesures de capteurs en binaire",

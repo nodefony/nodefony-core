@@ -57,22 +57,29 @@ const sh = (cmd, args, opts = {}) =>
  * - le core n'a même pas de `dist/index.js` : il émet `dist/node/` et
  *   `dist/client/`. Il était donc absent du constat de bout en bout.
  *
- * D'où un parcours des dossiers réellement emportés par le tarball, plutôt
- * qu'un fichier témoin.
+ * D'où un parcours de ce que le tarball EMPORTE, lu dans le champ `files` de
+ * chaque `package.json` — jamais une liste écrite ici. La liste en dur
+ * (`dist`, `templates`, `bin`) a reproduit le défaut qu'elle corrigeait : les
+ * `skills/` et `docs/` publiés n'y étaient pas, et un skill corrigé faisait
+ * jouer l'ancien à l'agent du banc. Une entrée à motif (`migrations/*\/*.sql`)
+ * est suivie par son préfixe fixe ; une négation (`!…`) est ignorée — suivre un
+ * fichier de trop coûte un pack, en oublier un coûte un verdict faux.
  *
  * @param {string} repo - racine du dépôt Nodefony.
  * @returns {number} le mtime le plus récent, en millisecondes (0 si rien).
  */
 export function newestPublishedMtime(repo) {
-  const PUBLISHED = ["dist", "templates", "bin"];
   const newestUnder = (dir) => {
     if (!existsSync(dir)) return 0;
+    if (!lstatSync(dir).isDirectory()) return lstatSync(dir).mtimeMs;
     let newest = 0;
     for (const e of readdirSync(dir, {
       withFileTypes: true,
       recursive: true,
     })) {
       if (!e.isFile()) continue;
+      const parent = e.parentPath ?? e.path;
+      if (parent.split(path.sep).includes("node_modules")) continue;
       newest = Math.max(
         newest,
         lstatSync(path.join(e.parentPath ?? e.path, e.name)).mtimeMs,
@@ -90,8 +97,19 @@ export function newestPublishedMtime(repo) {
   ];
   let newest = 0;
   for (const r of roots) {
-    for (const sub of PUBLISHED) {
-      newest = Math.max(newest, newestUnder(path.join(r, sub)));
+    const manifest = path.join(r, "package.json");
+    if (!existsSync(manifest)) continue;
+    // npm emporte toujours le manifeste lui-même.
+    newest = Math.max(newest, lstatSync(manifest).mtimeMs);
+    const files = JSON.parse(readFileSync(manifest, "utf8")).files;
+    // Sans `files`, npm emporte tout le paquet (hors node_modules) : le dossier
+    // entier compte, ce qui sur-estime sans jamais rater.
+    const entries = Array.isArray(files) ? files : ["."];
+    for (const entry of entries) {
+      if (typeof entry !== "string" || entry.startsWith("!")) continue;
+      const fixed = entry.split("*")[0].replace(/\/$/u, "");
+      const target = path.join(r, ...fixed.split("/").filter(Boolean));
+      newest = Math.max(newest, newestUnder(target));
     }
   }
   return newest;

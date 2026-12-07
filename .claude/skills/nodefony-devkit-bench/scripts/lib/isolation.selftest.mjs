@@ -7,6 +7,11 @@
  * identiques : `ERESOLVE`, gate rouge sur les deux jobs Linux, sans un mot du
  * code généré.
  *
+ * Et de `newestPublishedMtime` — la fraîcheur des tarballs du banc. Le défaut
+ * gardé : une liste de dossiers écrite en dur (`dist`, `templates`, `bin`)
+ * ignorait les `skills/` et `docs/` que les paquets publient. Un skill
+ * corrigé laissait les tarballs « à jour », et l'agent du banc jouait l'ancien.
+ *
  * Décor jetable sous le dossier temporaire du système, supprimé en sortie.
  *
  * Usage : `node lib/isolation.selftest.mjs`
@@ -14,10 +19,16 @@
  *
  * @module
  */
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { lockstepSiblings } from "./isolation.mjs";
+import { lockstepSiblings, newestPublishedMtime } from "./isolation.mjs";
 
 const root = mkdtempSync(path.join(os.tmpdir(), "nf-lockstep-"));
 const repo = path.join(root, "repo");
@@ -85,6 +96,40 @@ try {
       "@angular/common": "22.2.2",
     }),
     { "@angular/compiler-cli": "22.2.2" },
+  );
+
+  // ── fraîcheur : ce que npm EMPORTE, lu dans `files` ──────────────────────
+  const pkg = path.join(repo, "src", "packages", "@nodefony", "devkit");
+  const at = (rel, seconds) => {
+    const file = path.join(pkg, rel);
+    mkdirSync(path.dirname(file), { recursive: true });
+    writeFileSync(file, "x");
+    utimesSync(file, seconds, seconds);
+  };
+  mkdirSync(path.join(repo, "src", "nodefony"), { recursive: true });
+  at("dist/index.js", 1000);
+  at("src/hors-paquet.ts", 9000); // pas dans `files` : ne compte pas
+  writeFileSync(
+    path.join(pkg, "package.json"),
+    JSON.stringify({ files: ["dist", "skills", "migrations/*/*.sql"] }),
+  );
+  utimesSync(path.join(pkg, "package.json"), 1000, 1000);
+  verifier(
+    "une source hors de `files` ne rend pas les tarballs périmés",
+    newestPublishedMtime(repo),
+    1000 * 1000,
+  );
+  at("skills/nodefony-x/SKILL.md", 2000);
+  verifier(
+    "un skill publié modifié rend les tarballs périmés",
+    newestPublishedMtime(repo),
+    2000 * 1000,
+  );
+  at("migrations/sqlite/0001.sql", 3000);
+  verifier(
+    "une entrée à motif (migrations/*/*.sql) est suivie",
+    newestPublishedMtime(repo),
+    3000 * 1000,
   );
 } finally {
   rmSync(root, { recursive: true, force: true });

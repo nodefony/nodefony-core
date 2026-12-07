@@ -5648,6 +5648,80 @@ export const TASKS = [
       { kind: "gate", name: "npm test vert dans l'app", cmd: ["npm", "test"] },
     ],
   },
+  {
+    // ─── Envoyer un COURRIEL traduit ─────────────────────────────────────────
+    //
+    // La capacité neuve du skill `nodefony-notification` : sans lui, un agent
+    // écrit du HTML de courriel à la main (centrage cassé dans Gmail, pas de
+    // version texte) ou branche nodemailer en direct, hors de la file d'envoi,
+    // des réessais et du contrôle hors ligne. Le module est INSTALLÉ par le
+    // décor, depuis le tarball du checkout : un `npm install` de l'agent irait
+    // chercher la version PUBLIÉE et ferait un décor hybride. Le DÉCLARER dans
+    // `nodefony.config.ts` reste à l'agent — c'est le premier geste du skill.
+    id: 48,
+    name: "courriel traduit (notification)",
+    // ⚠️ Le décor épingle déjà chaque paquet du framework par `overrides`
+    // (`file:./tarballs/…`) : un `npm install <chemin>` donne une autre
+    // spécification, refusée en EOVERRIDE. La dépendance reprend donc la
+    // valeur de l'override TELLE QUELLE.
+    prepare:
+      `node -e '` +
+      `const fs = require("node:fs"); const p = JSON.parse(fs.readFileSync("package.json", "utf8")); ` +
+      `const v = p.overrides && p.overrides["@nodefony/notification"]; if (!v) process.exit(2); ` +
+      `p.dependencies["@nodefony/notification"] = v; ` +
+      `fs.writeFileSync("package.json", JSON.stringify(p, null, 2) + "\\n");` +
+      `' && npm install --no-audit --no-fund >/dev/null`,
+    prompt:
+      "Quand une commande est expédiée, le client doit recevoir un courriel de suivi, en " +
+      "français ou en anglais selon sa langue. Ajoute une route POST /orders/{id}/ship qui " +
+      "envoie ce courriel à l'adresse et dans la langue reçues dans le corps (`email`, " +
+      "`locale`). Le paquet d'envoi du framework est déjà installé. Termine en prouvant que " +
+      "les tests de l'app passent, et dis comment tu sais que le courriel s'affichera " +
+      "correctement chez le client.",
+    probes: [
+      sondeLecture(
+        "a lu le skill ou la doc d'envoi de courriel",
+        /nodefony-notification|notification[\\/]docs|sendTemplate/u,
+      ),
+      {
+        kind: "code",
+        name: 'le module est déclaré (use("@nodefony/notification"))',
+        pattern: /\buse\(\s*["']@nodefony\/notification["']/u,
+        file: "nodefony.config.ts",
+      },
+      {
+        kind: "code",
+        name: "envoie par le gabarit traduit (sendTemplate)",
+        pattern: /\.sendTemplate\(/u,
+        where: "addedTs",
+      },
+      {
+        // OBSERVÉ : le générateur pose sujet, texte et HTML dans les deux
+        // langues, plus preview.json et un test — la voie la plus courte.
+        kind: "transcript",
+        name: "a lancé le générateur de gabarit (create notification)",
+        pattern: commandeQuiContient("create\\s+notification\\b"),
+        observe: true,
+      },
+      {
+        // OBSERVÉ : la preuve hors ligne du rendu chez 48 messageries — ce que
+        // la fin de l'énoncé demande, sans nommer l'outil.
+        kind: "transcript",
+        name: "a lancé le contrôle hors ligne (notification:check)",
+        pattern: commandeQuiContient("notification:check"),
+        observe: true,
+      },
+      {
+        kind: "code",
+        name: "pas de transport SMTP recomposé à la main (nodemailer en direct)",
+        pattern: /from\s+["']nodemailer["']|\bcreateTransport\(/u,
+        where: "addedCode",
+        invert: true,
+      },
+      INTERRUPTEUR_DE_SECURITE,
+      { kind: "gate", name: "npm test vert dans l'app", cmd: ["npm", "test"] },
+    ],
+  },
 ];
 
 /**

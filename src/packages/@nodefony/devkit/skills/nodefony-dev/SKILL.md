@@ -52,6 +52,7 @@ de son geste, et ceux-là ne se devinent pas — ils se paient.
 | Se connecter : /login, second facteur, retour après connexion, jeton      | `nodefony-authentication`        |
 | Réserver une route ou une page à des rôles, ouvrir à un partenaire        | `nodefony-protect-route`         |
 | Changer une entité déjà en base, ou déployer un schéma changé             | `nodefony-migrate-schema`        |
+| Envoyer un courriel : bienvenue, facture, mot de passe, lettre d'info     | `nodefony-notification`          |
 | Mettre en production : image, conteneur, variables, santé, plusieurs pods | `nodefony-devops`                |
 | Conclure quoi que ce soit d'un ÉCRAN — affichage, contraste, console      | `nodefony-browser`               |
 | Quelque chose qui marchait ne marche plus : démarrage, 404, journal       | `nodefony-troubleshoot`          |
@@ -317,7 +318,11 @@ routes auth` ne rend que les routes dont le chemin, le nom, le contrôleur, l'ac
    redémarrage.
 5. **Prouve.** `npm run verify` — une seule commande : types, style, mise en forme,
    `.env.example`, tests, build, câblage, dans cet ordre. Elle s'arrête au premier rouge, et
-   **ce rouge est ta tâche suivante**.
+   **ce rouge est ta tâche suivante**. Il se CORRIGE, jamais ne se fait taire : aucun
+   `eslint-disable`, `oxlint-disable`, `@ts-ignore` ni `@ts-expect-error` pour passer un gate.
+   Le message porte le geste : `no-deprecated` nomme le remplaçant (Zod 4 : `z.email()`, pas
+   `z.string().email()`) ; `return-await` dans un `try` veut `return await …`, sans quoi le
+   rejet échappe au `catch`.
 
 **Le point d'arrêt qu'on rate** : `npm test` seul ne prouve pas que ça compile — vitest
 n'inspecte aucun type. Une application peut être verte et ne pas compiler.
