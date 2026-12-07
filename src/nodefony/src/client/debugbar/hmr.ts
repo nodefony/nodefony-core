@@ -24,6 +24,29 @@ export interface HmrEvent {
   path?: string;
 }
 
+const HMR_KINDS: ReadonlySet<string> = new Set<HmrKind>([
+  "connected",
+  "update",
+  "full-reload",
+  "error",
+  "prune",
+]);
+
+/** Le `detail` relayé par le pont a-t-il la forme d'un {@link HmrEvent} ? */
+function isHmrEvent(value: unknown): value is HmrEvent {
+  if (typeof value !== "object" || value === null || !("kind" in value)) {
+    return false;
+  }
+  if (typeof value.kind !== "string" || !HMR_KINDS.has(value.kind)) {
+    return false;
+  }
+  return (
+    !("path" in value) ||
+    value.path === undefined ||
+    typeof value.path === "string"
+  );
+}
+
 /** Nom de l'événement DOM émis par le pont HMR côté page. */
 export const HMR_EVENT = PLATFORM_EVENTS.hmr;
 
@@ -37,8 +60,9 @@ export const HMR_EVENT = PLATFORM_EVENTS.hmr;
 export function observeViteHmr(onEvent: (e: HmrEvent) => void): () => void {
   if (typeof window === "undefined") return () => {};
   const handler = (ev: Event): void => {
-    const detail = (ev as CustomEvent).detail as HmrEvent | undefined;
-    if (detail && typeof detail.kind === "string") onEvent(detail);
+    // Le pont est un script de la page : sa forme se CONSTATE, elle ne se suppose pas.
+    const detail: unknown = "detail" in ev ? ev.detail : undefined;
+    if (isHmrEvent(detail)) onEvent(detail);
   };
   window.addEventListener(HMR_EVENT, handler);
   return () => window.removeEventListener(HMR_EVENT, handler);

@@ -748,11 +748,26 @@ export const STYLES =
 .bar.top { top: 0; }
 .bar::before {
   content:""; position:absolute; left:0; right:0; height:2px;
-  background: linear-gradient(90deg, var(--blue), var(--blue2), var(--orange));
-  background-size: 200% 100%; animation: flow 4s linear infinite; opacity:.9;
+  background: linear-gradient(90deg, var(--blue), var(--blue2), var(--orange)); opacity:.9;
 }
-.bar.bottom::before { top:0; } .bar.top::before { bottom:0; }
-@keyframes flow { to { background-position: 200% 0; } }
+` +
+  // Le filet est IMMOBILE au repos : une animation infinie de
+  // `background-position` faisait repeindre la page 60 fois par seconde,
+  // sans rien à montrer (#1108). Il ne balaie que pendant une activité
+  // (`markActivity`), et seulement par `transform` et `opacity`, que le
+  // compositeur anime sans repeindre. Le balayage reste dans la barre :
+  // `scaleX` ne déborde pas, une translation aurait débordé de l'écran.
+  `
+.bar.flowing::after {
+  content:""; position:absolute; left:0; right:0; height:2px; pointer-events:none;
+  background: linear-gradient(90deg, transparent, rgba(255,255,255,.85) 75%, transparent);
+  transform-origin: left center; transform: scaleX(0);
+  animation: nf-sweep 1.2s ease-out infinite;
+}
+.bar.bottom::before, .bar.bottom::after { top:0; }
+.bar.top::before, .bar.top::after { bottom:0; }
+@keyframes nf-sweep { from { transform: scaleX(0); opacity:1; } to { transform: scaleX(1); opacity:0; } }
+@media (prefers-reduced-motion: reduce) { .bar.flowing::after { animation: none; display: none; } }
 
 ` +
   // Strip responsive : police (et tout le contenu en em) scale avec la largeur
@@ -769,8 +784,12 @@ export const STYLES =
 .brand .name, .minbar .mname { background: linear-gradient(90deg,#5fa04e,#3aa0ff); -webkit-background-clip:text;
   background-clip:text; -webkit-text-fill-color:transparent; }
 
-.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); flex: none; color: var(--muted); }
-.dot.connected { background: var(--ok); color: var(--ok); animation: pulse 2s infinite; }
+.dot { position: relative; width: 8px; height: 8px; border-radius: 50%; background: var(--muted); flex: none; color: var(--muted); }
+.dot.connected { background: var(--ok); color: var(--ok); }
+.dot.connected::after, .rt.live .rt-dot::after { content:""; position:absolute; inset:0; border-radius:50%;
+  background: currentColor; pointer-events:none; animation: nf-ring 2s ease-out infinite; }
+@keyframes nf-ring { 0% { transform: scale(1); opacity:.6; } 70%, 100% { transform: scale(2.4); opacity:0; } }
+@media (prefers-reduced-motion: reduce) { .dot.connected::after { animation: none; display: none; } }
 .dot.connecting, .dot.reconnecting { background: var(--warn); color: var(--warn); }
 .dot.error { background: var(--crit); color: var(--crit); }
 ` +
@@ -778,7 +797,6 @@ export const STYLES =
   // avec le panneau) reste neutre. Le rouge est réservé à l'erreur.
   `
 .dot.disconnected { background: var(--muted); color: var(--muted); }
-@keyframes pulse { 0%{box-shadow:0 0 0 0 currentColor} 70%{box-shadow:0 0 0 5px transparent} 100%{box-shadow:0 0 0 0 transparent} }
 
 .metric { display: flex; align-items: center; gap: 6px; white-space: nowrap; flex:none; }
 .metric .k { color: var(--muted); text-transform: uppercase; font-size: .76em; letter-spacing:.5px; }
@@ -1200,7 +1218,7 @@ export const STYLES =
 .rt .rt-state { color:var(--muted); font-weight:500; }
 .rt .rt-state::before { content:"·"; margin-right:6px; color:#4a5160; }
 .strip button.rt.live { border-color:rgba(54,179,126,.55); background:rgba(54,179,126,.1); }
-.rt.live .rt-dot { background:var(--ok); animation: rtpulse 2s ease-out infinite; }
+.rt.live .rt-dot { position:relative; background:var(--ok); color:var(--ok); }
 .rt.live .rt-state { color:var(--ok); }
 .strip button.rt.wait { border-color:rgba(255,171,0,.5); }
 .rt.wait .rt-dot { background:var(--warn); }
@@ -1209,10 +1227,9 @@ export const STYLES =
 .strip button.rt.refused { border-color:rgba(255,86,48,.55); background:rgba(255,86,48,.08); }
 .rt.refused .rt-dot { background:var(--crit); }
 .rt.refused .rt-state { color:var(--crit); }
-@keyframes rtpulse { 0% { box-shadow:0 0 0 0 rgba(54,179,126,.6); } 70% { box-shadow:0 0 0 6px rgba(54,179,126,0); } 100% { box-shadow:0 0 0 0 rgba(54,179,126,0); } }
 .strip button.brand { display:flex; align-items:center; gap:8px; font-weight:800; letter-spacing:.2px; border-radius:7px; padding:4px 8px; margin:-4px -8px; }
 .strip button.brand:hover { background:rgba(58,160,255,.12); }
-@media (prefers-reduced-motion: reduce) { .toggle .chev { transition: none; } .rt.live .rt-dot { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .toggle .chev { transition: none; } .rt.live .rt-dot::after { animation: none; display: none; } }
 ` +
   // Écran étroit : les libellés se replient, l'icône et le nom accessible restent.
   `
@@ -1227,7 +1244,7 @@ export const STYLES =
 .minbar:hover { border-color:var(--blue2); box-shadow:0 4px 26px rgba(58,160,255,.4); }
 .minbar.bottom { bottom:14px; } .minbar.top { top:14px; }
 .minbar.dock-left { left:14px; } .minbar.dock-right { right:14px; }
-.minbar .dot.connected { animation:none; }
+.minbar .dot.connected::after { animation:none; display:none; }
 .minbar .mlogo { color:var(--orange); } .minbar .mrate { font-weight:800; }
 .minbar .mbadge { font:600 11.5px/1 var(--ui); color:#c4c9d1; }
 .minbar .mbadge.dev { color:#7fd3ac; } .minbar .mbadge.prod { color:#ff8f75; }
@@ -1480,6 +1497,12 @@ export class DebugBar {
   private hmrLast = "—";
   private readonly hmrSeries: number[] = [];
   private flashTimer: ReturnType<typeof setTimeout> | null = null;
+  /**
+   * Une activité est arrivée pendant le balayage en cours du filet : le tour
+   * suivant est reconduit. Sinon la classe `flowing` tombe à la fin du tour,
+   * et plus rien n'anime — aucun minuteur, la fin d'un tour en tient lieu.
+   */
+  private flowAgain = false;
   private readonly disposers: Array<() => void> = [];
   private readonly el = Object.create(null) as Partial<Record<string, Element>>;
   // Network — modèle + corrélation profiler serveur.
@@ -2184,6 +2207,16 @@ export class DebugBar {
     document.body.appendChild(host);
     this.host = host;
     this.bar = bar;
+    const onSweep = (e: AnimationEvent): void => {
+      // Les animations de la barre remontent jusqu'ici (point du direct…).
+      if (e.target !== bar || e.animationName !== "nf-sweep") return;
+      if (this.flowAgain) this.flowAgain = false;
+      else bar.classList.remove("flowing");
+    };
+    bar.addEventListener("animationiteration", onSweep);
+    this.disposers.push(() =>
+      bar.removeEventListener("animationiteration", onSweep),
+    );
     this.el.minbar = minbar;
     // Publie la hauteur occupée (dock bas) en var CSS `:root` → l'app hôte
     // (Studio) réserve un padding-bottom et n'est jamais masquée. Le
@@ -3171,7 +3204,19 @@ export class DebugBar {
     this.scheduleRender();
   }
 
+  /**
+   * Signale une activité (requête, mise à jour HMR) : le filet balaie tant
+   * qu'il en arrive, puis s'immobilise à la fin du tour en cours.
+   */
+  private markActivity(): void {
+    const bar = this.bar;
+    if (bar === null) return;
+    if (bar.classList.contains("flowing")) this.flowAgain = true;
+    else bar.classList.add("flowing");
+  }
+
   private flashHmr(): void {
+    this.markActivity();
     const node = this.el.hmrBig;
     if (!node) return;
     node.setAttribute("class", "hmr-big hmr-flash");
@@ -3247,6 +3292,7 @@ export class DebugBar {
 
   private onNetEntry(e: NetEntry): void {
     this.net.ingest(e);
+    this.markActivity();
     this.flowChanged = true;
     const sel = this.selected;
     if (
