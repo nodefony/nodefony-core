@@ -162,6 +162,7 @@ class FakeHls {
     FRAG_LOADED: "hlsFragLoaded",
     FRAG_BUFFERED: "hlsFragBuffered",
     AUDIO_TRACKS_UPDATED: "hlsAudioTracksUpdated",
+    AUDIO_TRACK_SWITCHING: "hlsAudioTrackSwitching",
     AUDIO_TRACK_SWITCHED: "hlsAudioTrackSwitched",
   };
   static ErrorTypes = {
@@ -813,6 +814,16 @@ describe("player — pistes son et qualités", () => {
     // Pistes relues (nouveau chargement) : le choix reste s'il existe encore.
     h.emit(FakeHls.Events.AUDIO_TRACKS_UPDATED, TRACKS);
     expect(r.player.state.audioTrack).toBe("1");
+  });
+
+  it("la piste choisie au départ est connue sans changement de piste", async () => {
+    const r = await rig();
+    const h = lastHls();
+    // Ordre de hls.js : les pistes, puis le choix (SWITCHED peut ne pas venir).
+    h.emit(FakeHls.Events.AUDIO_TRACKS_UPDATED, TRACKS);
+    expect(r.player.state.audioTrack).toBeNull();
+    h.emit(FakeHls.Events.AUDIO_TRACK_SWITCHING, { id: 0 });
+    expect(r.player.state.audioTrack).toBe("0");
   });
 
   it("changer de langue relance le moteur sur cette langue, à la position", async () => {

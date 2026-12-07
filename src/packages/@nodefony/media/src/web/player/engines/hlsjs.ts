@@ -238,6 +238,12 @@ export function createHlsEngine(
         }));
         host.tracks(tracks, null);
       });
+      // La piste de départ est choisie APRÈS cet événement, annoncée par
+      // AUDIO_TRACK_SWITCHING ; SWITCHED ne vient qu'une fois le tampon basculé,
+      // et pas toujours au départ (vu au banc de l'élément, sous charge).
+      p.on(Events.AUDIO_TRACK_SWITCHING, (_e, data) => {
+        host.tracks(tracks, String(data.id));
+      });
       p.on(Events.AUDIO_TRACK_SWITCHED, (_e, data) => {
         host.tracks(tracks, String(data.id));
       });
