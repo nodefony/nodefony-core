@@ -708,6 +708,19 @@ Chaque étape est livrable seule et vérifiable :
    `decode` codée, comme l'ancien lecteur qui ne les lisait pas non plus —
    l'étape 1 les rendra lisibles.
 
+   _`boxPlayer.svelte` basculé le 2026-12-07_ (non encore éprouvé sur la
+   TV, le Mac et l'iPhone) : plus aucun code de lecture — ni hls.js, ni
+   détection du HLS natif, ni minuteurs de garde. Le Web Component, sans
+   `controls` (une surface : gestes, attente et erreur restent ceux de
+   l'écran), lit avec `retries: 0` : il rattrape sur place, veille, et rend
+   chaque panne **codée** ; l'écran garde sa politique de fournisseur —
+   rouvrir la chaîne par le flux SSE (5 essais, sans fin en kiosque),
+   quitter le chemin des langues (TS → fMP4), changer de qualité. Le
+   changement de langue relance le moteur seul, sans rouvrir la chaîne. Ce
+   que la bascule a demandé à la lib, sans fournisseur : `suspend()` (pause
+   longue), `state.bitrate`, les attributs `X-…` des pistes (`X-DEGRADED`),
+   l'élément sans commandes réduit à une surface, `load()` corrigé.
+
 5. **L'assistant serveur** (d), écrit ici dans la lib, avec les leviers du
    démarrage rapide (premier segment court, segment suivant préparé) ; il
    part dans le core avec la lib.
