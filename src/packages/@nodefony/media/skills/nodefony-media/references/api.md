@@ -357,14 +357,17 @@ octets, l'index des images clés et un éventuel ré-encodage viennent de l'appl
 `IKeyframe` (`{ ms, offset }`, croissants, positions alignées sur les paquets) ; `packet` `188`
 (TS) ou `192` (M2TS).
 
-| Méthode                             | À savoir                                                                                                                                                                                                                                     |
-| ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `respond(id, file, query?, range?)` | → `Promise<IHlsReply>` = `{ status, headers, body }` (`body` : `Uint8Array` ou chaîne). `file` : `index.m3u8`, ou `{n}.ts` (1 à 6 chiffres). `query` (`HlsQuery`) : `paff`, `entry` (`"1"`), `at` (ms dans le segment) ; le reste est ignoré |
-| `handle(request)`                   | → `Promise<Response \| null>` aux normes Fetch : répond si le chemin finit par `/{id}/index.m3u8` ou `/{id}/{n}.ts` (`id` décodé), sinon `null`                                                                                              |
-| `forget(id?)`                       | oublie un identifiant et sa variante (enregistrement effacé ou modifié), ou tout                                                                                                                                                             |
+| Méthode                             | À savoir                                                                                                                                                                                                                                                                           |
+| ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `respond(id, file, query?, range?)` | → `Promise<IHlsReply>` = `{ status, headers, body }` (`body` : `Uint8Array` ou chaîne). `file` : `index.m3u8`, ou `{n}.ts` (1 à 6 chiffres). `query` (`HlsQuery`) : `paff`, `v` (`o`/`r`, posé par le manifeste), `entry` (`"1"`), `at` (ms dans le segment) ; le reste est ignoré |
+| `handle(request)`                   | → `Promise<Response \| null>` aux normes Fetch : répond si le chemin finit par `/{id}/index.m3u8` ou `/{id}/{n}.ts` (`id` décodé), sinon `null`                                                                                                                                    |
+| `forget(id?)`                       | oublie un identifiant et sa variante (enregistrement effacé ou modifié), ou tout                                                                                                                                                                                                   |
 
 - **Le manifeste** recopie `?paff=` sur l'adresse de chaque segment (le HLS natif n'ajoute rien à
-  ses requêtes). Chaque segment part PAT/PMT devant ; un segment demandé avec `entry=1` est
+  ses requêtes), et y nomme la source choisie : `v=o` (la copie) ou `v=r` (la variante). Un
+  segment suit ce nom, pas l'état du moment : une variante devenue prête en cours de lecture ne
+  change pas la source d'une lecture commencée, et le cache du navigateur ne confond pas les
+  segments des deux (même numéro, autre découpage). `v=r` sans variante → 404. Chaque segment part PAT/PMT devant ; un segment demandé avec `entry=1` est
   réparé à l'image clé lisible juste avant `at`.
 - **La variante** : source PAFF (`fieldCoded === true`), capacité `none` ou absente, et
   `reencode` fourni → la variante si elle est prête, sinon la copie. `native`, `merged`,

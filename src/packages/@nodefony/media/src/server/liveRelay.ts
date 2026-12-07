@@ -253,9 +253,21 @@ const MERGED_KEPT = 8;
 interface IFields {
   /** Des images en trames séparées. */
   readonly coded: boolean;
-  /** fMP4 PAFF : la piste à réassembler pour `merged` ; sinon `null`. */
+  /**
+   * fMP4 entrelacé : la piste à réassembler pour `merged`, gardée même si le
+   * segment jugé n'avait que des images entières (un flux adaptatif passe
+   * d'un codage à l'autre) ; sinon `null`.
+   */
   readonly track: IPaffTrack | null;
 }
+
+/**
+ * Un « pas de trames séparées » est rejugé sur un segment plus récent
+ * (un plan fixe peut être codé en images entières dans un flux PAFF), au
+ * plus `FIELDS_REJUDGED` fois, toutes les `FIELDS_REJUDGE_MS`.
+ */
+const FIELDS_REJUDGED = 3;
+const FIELDS_REJUDGE_MS = 4000;
 
 const sleep = (ms: number): Promise<void> =>
   new Promise((resolve) => setTimeout(resolve, ms));
@@ -272,7 +284,10 @@ export function createHlsLiveRelay(
    * La vidéo d'une source est-elle en trames séparées ? Su une fois. `track` :
    * la piste fMP4 à réassembler, pour `merged`.
    */
-  const fields = new WeakMap<ILiveSource, Promise<IFields | null>>();
+  const fields = new WeakMap<
+    ILiveSource,
+    { verdict: Promise<IFields | null>; until: number; negatives: number }
+  >();
   /** Les derniers segments réassemblés d'une source, par nom (plusieurs spectateurs). */
   const mergedOf = new WeakMap<ILiveSource, Map<string, Uint8Array>>();
 
@@ -328,10 +343,14 @@ export function createHlsLiveRelay(
     }
   };
 
-  /** Trames séparées ? Lu sur le premier segment vidéo, une fois par source. */
+  /**
+   * Trames séparées ? Lu sur le premier segment vidéo listé : un « oui » tient
+   * pour la source, un « non » est rejugé (cf `FIELDS_REJUDGED`).
+   */
   const fieldsOf = (source: ILiveSource): Promise<IFields | null> => {
     const known = fields.get(source);
-    if (known !== undefined) return known;
+    if (known !== undefined && Date.now() < known.until) return known.verdict;
+    const negatives = known?.negatives ?? 0;
     const verdict = (async (): Promise<IFields | null> => {
       const entry = await readText(source, source.playlist);
       const video =
@@ -355,12 +374,24 @@ export function createHlsLiveRelay(
       if (init === null) return null;
       const track = readPaffTrack(init);
       const coded = track !== null && mergePaffSegment(track, bytes) !== null;
-      return { coded, track: coded ? track : null };
+      return { coded, track };
     })();
-    fields.set(source, verdict);
-    // Pas su (rien d'écrit encore) : la demande suivante relira.
+    const entry = {
+      verdict,
+      until: Number.POSITIVE_INFINITY,
+      negatives,
+    };
+    fields.set(source, entry);
     verdict.then(
-      (v) => (v === null ? fields.delete(source) : undefined),
+      (v) => {
+        // Pas su (rien d'écrit encore) : la demande suivante relira.
+        if (v === null) fields.delete(source);
+        else if (!v.coded && negatives + 1 < FIELDS_REJUDGED) {
+          entry.negatives = negatives + 1;
+          entry.until = Date.now() + FIELDS_REJUDGE_MS;
+        }
+        return undefined;
+      },
       () => fields.delete(source),
     );
     return verdict;
@@ -378,9 +409,9 @@ export function createHlsLiveRelay(
       mergedOf.set(source, (kept = new Map<string, Uint8Array>()));
     const known = kept.get(name);
     if (known !== undefined) return known;
-    const out = mergePaffSegment(track, bytes);
-    // Rien à réassembler (son, segment d'initialisation) : tel quel.
-    if (out === null) return bytes;
+    // Rien à réassembler (son, initialisation, images entières) : tel quel —
+    // gardé aussi, pour ne pas le réanalyser à la demande suivante.
+    const out = mergePaffSegment(track, bytes) ?? bytes;
     kept.set(name, out);
     for (const old of kept.keys()) {
       if (kept.size <= MERGED_KEPT) break;

@@ -4,7 +4,7 @@
  * contrat (`paff`, `entry`, `at`), premier segment court, segment suivant lu
  * d'avance, variante ré-encodée d'une source PAFF, aux normes Fetch.
  */
-import { describe, expect, expectTypeOf, it } from "vitest";
+import { describe, expect, expectTypeOf, it, vi } from "vitest";
 import { hasFieldPictures } from "../src/format/h264";
 import { planSegments } from "../src/format/hls";
 import { readFileSync } from "node:fs";
@@ -211,7 +211,7 @@ describe("media/server — VOD tirée d'un fichier TS", () => {
 describe("media/server — l'assistant HLS", () => {
   const OPTIONS = { segmentMs: 3000, firstSegmentMs: 1000 };
 
-  it("manifeste VOD : segments, capacité PAFF recopiée sur chaque segment", async () => {
+  it("manifeste VOD : segments, capacité PAFF et source (`v=`) recopiées sur chaque segment", async () => {
     const assistant = createHlsAssistant({
       open: () => Promise.resolve(source()),
       ...OPTIONS,
@@ -219,15 +219,15 @@ describe("media/server — l'assistant HLS", () => {
     const plain = await assistant.respond("7", "index.m3u8");
     expect(plain.status).toBe(200);
     expect(plain.headers["content-type"]).toBe("application/vnd.apple.mpegurl");
-    expect(text(plain.body)).toContain("#EXTINF:1.000,\n0.ts\n");
+    expect(text(plain.body)).toContain("#EXTINF:1.000,\n0.ts?v=o\n");
     expect(text(plain.body)).toContain("#EXT-X-ENDLIST");
     const declared = await assistant.respond("7", "index.m3u8", {
       paff: "native",
     });
-    expect(text(declared.body)).toContain("0.ts?paff=native\n");
+    expect(text(declared.body)).toContain("0.ts?paff=native&v=o\n");
     // Une capacité inconnue est ignorée.
     const odd = await assistant.respond("7", "index.m3u8", { paff: "x" });
-    expect(text(odd.body)).toContain("0.ts\n");
+    expect(text(odd.body)).toContain("0.ts?v=o\n");
   });
 
   it("segment : PAT/PMT en tête, gardé en cache ; arrivée (`entry`) jamais gardée", async () => {
@@ -375,6 +375,49 @@ describe("media/server — l'assistant HLS", () => {
           (await assistant.respond("7", "index.m3u8", { paff: "none" })).body,
         ),
       ).toBe(2);
+    });
+
+    it("la source nommée tient pour les segments : variante prête en cours de lecture, segments de la copie inchangés ; variante disparue → 404", async () => {
+      let ready = false;
+      const assistant = createHlsAssistant({
+        open: () => Promise.resolve(source(true)),
+        reencode: () => Promise.resolve(ready ? reencoded() : null),
+        ...OPTIONS,
+      });
+      const before = text(
+        (await assistant.respond("7", "index.m3u8", { paff: "none" })).body,
+      );
+      expect(before).toContain("0.ts?paff=none&v=o");
+      const copy = await assistant.respond("7", "3.ts", {
+        paff: "none",
+        v: "o",
+      });
+      await flush();
+      ready = true;
+      const after = text(
+        (await assistant.respond("7", "index.m3u8", { paff: "none" })).body,
+      );
+      expect(after).toContain("0.ts?paff=none&v=r");
+      // Lecture commencée sur la copie : son segment 3 reste celui de la copie
+      // (la variante n'a que 2 segments).
+      const still = await assistant.respond("7", "3.ts", {
+        paff: "none",
+        v: "o",
+      });
+      expect(still.status).toBe(200);
+      expect(still.body).toEqual(copy.body);
+      expect(
+        (await assistant.respond("7", "3.ts", { paff: "none", v: "r" })).status,
+      ).toBe(404);
+      // Variante nommée mais absente (autre assistant, pas prête) : rien à sa place.
+      const fresh = createHlsAssistant({
+        open: () => Promise.resolve(source(true)),
+        reencode: () => Promise.resolve(null),
+        ...OPTIONS,
+      });
+      expect(
+        (await fresh.respond("7", "0.ts", { paff: "none", v: "r" })).status,
+      ).toBe(404);
     });
 
     it("source sans trames séparées : jamais de ré-encodage", async () => {
@@ -741,13 +784,17 @@ describe("media/server — relais du direct en fMP4 (trames réelles)", () => {
     ]);
     segs.forEach((b, i) => files.set(`seg_0000${i}.m4s`, b));
     let reads = 0;
-    const src: ILiveSource & { reads: () => number } = {
+    const src: ILiveSource & {
+      reads: () => number;
+      swap: (name: string, bytes: Uint8Array) => void;
+    } = {
       playlist: "live.m3u8",
       read: (name) => {
         reads++;
         return Promise.resolve(files.get(name) ?? null);
       },
       reads: () => reads,
+      swap: (name, bytes) => void files.set(name, bytes),
     };
     return src;
   };
@@ -790,6 +837,40 @@ describe("media/server — relais du direct en fMP4 (trames réelles)", () => {
 
     const n = await relay.respond("7", "seg_00001.m4s", { paff: "native" });
     expect(n.body).toEqual(field1);
+  });
+
+  it("flux adaptatif : 1er segment en images entières → les suivants en trames séparées sont quand même réassemblés ; le « non » est rejugé", async () => {
+    // Le segment en images entières, vu avec l'init du flux PAFF : rien à fusionner.
+    expect(liveFieldCoded(frameSeg, fieldInit)).not.toBe(true);
+    const copy = live(fieldInit, [frameSeg, field1]);
+    let asked = 0;
+    const relay = createHlsLiveRelay({
+      open: () => Promise.resolve(copy),
+      reencode: () => {
+        asked++;
+        return Promise.resolve(live(frameInit, [frameSeg, frameSeg]));
+      },
+      ...FAST,
+    });
+    // Jugé sur le 1er segment : pas de trames séparées, la copie.
+    await relay.respond("7", "index.m3u8", { paff: "none" });
+    expect(asked).toBe(0);
+    // La piste est gardée : le segment suivant, en trames séparées, est réassemblé.
+    const m = await relay.respond("7", "seg_00001.m4s", { paff: "merged" });
+    expect(m.body).not.toEqual(field1);
+    // Images entières : servies telles quelles.
+    const f = await relay.respond("7", "seg_00000.m4s", { paff: "merged" });
+    expect(f.body).toEqual(frameSeg);
+    // Plus tard, le premier segment listé est en trames séparées : rejugé.
+    const now = Date.now();
+    const clock = vi.spyOn(Date, "now").mockReturnValue(now + 5000);
+    try {
+      copy.swap("seg_00000.m4s", field0);
+      await relay.respond("7", "index.m3u8", { paff: "none" });
+      expect(asked).toBe(1);
+    } finally {
+      clock.mockRestore();
+    }
   });
 
   it("fMP4 progressif : `merged` comme `none` reçoivent la copie intacte, aucune variante demandée", async () => {

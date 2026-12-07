@@ -126,26 +126,38 @@ export function createHlsAssistant(
   ): Promise<ITsVod | null> =>
     source === null ? null : openTsVod(source, options);
 
-  /** La relecture à servir pour cette capacité : la copie, ou la variante ré-encodée. */
+  /**
+   * La relecture à servir : la copie (`o`) ou la variante ré-encodée (`r`).
+   * Le manifeste la choisit par la capacité ; ses segments la nomment (`v=`),
+   * et elle tient pour eux : une variante prête en cours de lecture ne change
+   * pas la source d'une lecture commencée, et le cache du navigateur ne
+   * confond jamais les segments des deux (même numéro, autre découpage).
+   */
   const playback = async (
     id: string,
     paff: PaffCapability | null,
-  ): Promise<IOpened | null> => {
+    named: string | undefined,
+  ): Promise<{ p: IOpened; v: "o" | "r" } | null> => {
     const original = remember(id, async () =>
       openSource(await options.open(id)),
     );
     const vod = await original.vod;
     if (vod === null) return null;
-    if (
-      vod.fieldCoded !== true ||
-      readsFields(paff) ||
-      options.reencode === undefined
-    )
-      return original;
+    const wanted =
+      named === "o" || named === "r"
+        ? named
+        : vod.fieldCoded !== true ||
+            readsFields(paff) ||
+            options.reencode === undefined
+          ? "o"
+          : "r";
+    if (wanted === "o") return { p: original, v: "o" };
     const variant = remember(`${id}#reencoded`, async () =>
       openSource((await options.reencode?.(id, vod)) ?? null),
     );
-    return (await variant.vod) === null ? original : variant;
+    if ((await variant.vod) !== null) return { p: variant, v: "r" };
+    // Segment nommé d'une variante disparue : rien à servir à sa place.
+    return named === "r" ? null : { p: original, v: "o" };
   };
 
   const take = (
@@ -181,11 +193,18 @@ export function createHlsAssistant(
     if (file !== "index.m3u8" && n === null)
       return json(404, "fichier inconnu");
     try {
-      const p = await playback(id, paff);
+      // Un manifeste choisit ; un segment suit le choix nommé dans son URL.
+      const chosen = await playback(
+        id,
+        paff,
+        n === null ? undefined : query["v"],
+      );
+      const p = chosen?.p ?? null;
       const vod = p === null ? null : await p.vod;
-      if (p === null || vod === null) return json(404, "source inconnue");
+      if (chosen === null || p === null || vod === null)
+        return json(404, "source inconnue");
       if (n === null) {
-        const suffix = paff === null ? "" : `?paff=${paff}`;
+        const suffix = `?${paff === null ? "" : `paff=${paff}&`}v=${chosen.v}`;
         return {
           status: 200,
           // La variante peut changer (ré-encodage prêt) : revalider.

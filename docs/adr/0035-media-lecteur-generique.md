@@ -54,6 +54,20 @@ Corrigé dans l'application : la forme lue à l'entrée, apprise par flux
 chaque SPS par le découpeur (`h264_metadata`, recopie) — redimensionner en
 points carrés coûtait +31 % de calcul, mesuré. Idem pour les enregistrements
 SD préparés.
+**Revue indépendante** (2026-12-07, un autre modèle, lecture seule, sur
+les 16 commits du jour) : sept défauts importants, vérifiés puis corrigés —
+dans la lib, les segments de l'assistant nomment leur source (`v=o`/`v=r` :
+le cache du navigateur ne mêle plus copie et variante, une variante prête
+en cours de lecture ne change pas la source d'une lecture commencée), et le
+relais garde la piste PAFF d'un fMP4 entrelacé même si le premier segment
+jugé n'a que des images entières (un « non » rejugé 3 fois, toutes les 4 s) ;
+dans l'application, la préparation n'abandonne plus de ffmpeg en échec, n'en
+lance qu'une à la fois, garde 2 Gio libres sur la carte SD, et le PAFF du
+direct n'est plus relu à chaque liste. Budget `media/server` : 9,66 Ko
+(≤ 11). **Restent non mesurés** : le zap pendant une préparation (jusqu'à
+2 s avant la pause), l'effet de la préparation sur le kiosque, la console
+son et la température du Pi, `keep-frame` sur la TV, le nombre de plages
+par segment demandées par la pile d'Apple.
 **Étape 5, première livraison** (2026-12-07) : l'assistant serveur
 `media/server`, VOD tirée d'un fichier TS ; les enregistrements passent par
 lui. **Le relais du direct, livraison 1** (2026-12-07) : `createHlsLiveRelay`,
