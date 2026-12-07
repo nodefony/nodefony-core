@@ -207,7 +207,7 @@ export function ticketBranches(n, branches) {
  * paraissaient « non poussés » — et `git push` aurait recréé la branche
  * supprimée (revue #796, R2). Un commit fait APRÈS la fusion reste compté.
  *
- * @param {{ current: string, target: string, unpushed: number }} facts -
+ * @param {{ current: string, target: string, unpushed: number }} facts
  *   `unpushed` = commits de HEAD absents d'origin et des têtes fusionnées
  * @returns {string | null} le motif de refus, ou `null`
  */

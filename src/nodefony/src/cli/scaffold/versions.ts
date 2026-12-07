@@ -75,7 +75,7 @@ export const SCAFFOLD_VERSIONS: Record<string, string> = {
   "@node-rs/argon2": "^2.2.2",
   "@types/node": "^26.6.11",
   "@typescript/native-preview": "^7.0.0-dev.20260707.2",
-  oxlint: "^1.96.0",
+  oxlint: "^1.97.0",
   // Les règles TYPÉES d'oxlint (`typeAware` du gabarit `.oxlintrc.json`) :
   // sans ce paquet, `npm run lint` sort en erreur « Failed to find tsgolint ».
   "oxlint-tsgolint": "^7.0.2009",
@@ -117,13 +117,13 @@ export const SCAFFOLD_VERSIONS: Record<string, string> = {
   katex: "^0.19.1",
   vue: "^3.5.47",
   "@vitejs/plugin-vue": "^6.1.1",
-  svelte: "^5.60.0",
+  svelte: "^5.60.2",
   "@sveltejs/vite-plugin-svelte": "^7.3.3",
   // Contrôle de l'INTÉRIEUR des composants, enchaîné par le script `typecheck`
   // (`FRONTEND_PARAMS.componentTypecheck`) : `tsgo` ne lit ni un `.vue` ni un
   // `.svelte`. Tous deux chargent le paquet `typescript`, que l'application
   // déclare déjà — pairs `typescript >=5` et `^5 || ^6`.
-  "vue-tsc": "^3.3.14",
+  "vue-tsc": "^3.4.1",
   "svelte-check": "^4.7.9",
   // Prettier 3 ne lit un `.svelte` qu'avec ce greffon, DÉCLARÉ dans la config
   // (`plugins`) : sans lui, `format:check` passait sans regarder les composants.

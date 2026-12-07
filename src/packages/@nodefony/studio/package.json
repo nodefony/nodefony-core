@@ -47,12 +47,12 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@mantine/core": "9.8.3",
-    "@mantine/dates": "9.8.3",
-    "@mantine/form": "9.8.3",
-    "@mantine/hooks": "9.8.3",
-    "@mantine/modals": "9.8.3",
-    "@mantine/notifications": "9.8.3",
+    "@mantine/core": "9.9.0",
+    "@mantine/dates": "9.9.0",
+    "@mantine/form": "9.9.0",
+    "@mantine/hooks": "9.9.0",
+    "@mantine/modals": "9.9.0",
+    "@mantine/notifications": "9.9.0",
     "@nodefony/framework": "^10.0.3",
     "@nodefony/frontend": "^10.0.3",
     "@nodefony/http": "^10.0.3",

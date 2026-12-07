@@ -49,7 +49,7 @@ export const MCP_SERVEUR_DEFAUT = "nodefony";
  * @typedef {object} Geste
  * @property {number} seq - rang d'apparition dans le journal (0-based).
  * @property {string|null} t - horodatage ISO, `null` si l'agent n'en pose pas.
- * @property {"appel"|"retour"|"parole"|"user"} nature
+ * @property {"appel"|"retour"|"parole"|"user"} nature - sorte de geste : appel d'outil, son retour, parole de l'agent ou message de l'humain.
  * @property {string|null} id - identifiant d'appel, pour apparier appel↔retour.
  * @property {string|null} outil - nom de l'outil appelé.
  * @property {string} arg - l'argument saillant (la commande, le chemin, le motif).
@@ -65,24 +65,24 @@ export const MCP_SERVEUR_DEFAUT = "nodefony";
  * Une ligne de journal appariée : le geste et ce qu'il a rendu.
  *
  * @typedef {object} Pas
- * @property {number} seq
- * @property {string|null} t
- * @property {string|null} outil
- * @property {string} arg
- * @property {string} sortie
+ * @property {number} seq - rang de l'appel dans le journal (0-based).
+ * @property {string|null} t - horodatage ISO de l'appel, `null` si l'agent n'en pose pas.
+ * @property {string|null} outil - nom de l'outil appelé.
+ * @property {string} arg - l'argument saillant de l'appel.
+ * @property {string} sortie - ce que l'outil a rendu.
  * @property {number|null} exit - code de retour, quand le harness le publie ou
  *   que la sortie le porte en clair.
- * @property {boolean|null} ok
+ * @property {boolean|null} ok - succès déclaré par le harness, `null` si muet.
  */
 
 /** Le relevé d'effort d'un run. Un champ `null` = l'agent ne l'émet pas. */
 /**
  * @typedef {object} Releve
- * @property {string} dialecte
- * @property {number|null} tours
- * @property {number|null} dureeMs
- * @property {number|null} coutUsd
- * @property {number} mcpCalls
+ * @property {string} dialecte - nom du dialecte reconnu (l'agent qui a écrit le journal).
+ * @property {number|null} tours - nombre de tours de l'agent.
+ * @property {number|null} dureeMs - durée du run, en millisecondes.
+ * @property {number|null} coutUsd - coût déclaré du run, en dollars.
+ * @property {number} mcpCalls - appels aux outils du serveur MCP observé.
  * @property {number|null} attentes - relevés de sortie sans geste (Codex
  *   interactif) ; `null` pour qui n'en émet pas.
  * @property {boolean} vu - au moins une observation ; sinon le relevé ne vaut rien.
@@ -313,14 +313,14 @@ export function sortieCodex(sortie) {
  * événements normalisés d'une ligne.
  *
  * @typedef {object} Dialecte
- * @property {string} nom
+ * @property {string} nom - identifiant du dialecte, repris dans le relevé.
  * @property {string} cli - comment on le lance, pour situer le lecteur.
  * @property {"complete"|"partielle"|"non observée"} timeline - ce qu'on sait
  *   reconstituer de son déroulé. Une valeur autre que `complete` est une
  *   LIMITE CONNUE, pas un défaut à masquer.
- * @property {(o: Record<string, any>) => boolean} reconnait
- * @property {(o: Record<string, any>, acc: Releve, opts: {mcp: string}) => void} releve
- * @property {(o: Record<string, any>, seq: number) => Geste[]} gestes
+ * @property {(o: Record<string, any>) => boolean} reconnait - vote : cette ligne est-elle de ce dialecte ?
+ * @property {(o: Record<string, any>, acc: Releve, opts: {mcp: string}) => void} releve - ajoute la ligne à l'effort accumulé.
+ * @property {(o: Record<string, any>, seq: number) => Geste[]} gestes - événements normalisés de la ligne.
  */
 
 /** @type {Dialecte[]} */

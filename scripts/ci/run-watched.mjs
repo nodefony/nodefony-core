@@ -225,7 +225,7 @@ async function report(reason, rootPid, readTable) {
  * Lance la commande, relaie sa sortie, rend son code de sortie.
  *
  * @param {string[]} command - la commande et ses arguments.
- * @param {{idleSeconds:number, pollMs?:number, readTable?:() => Promise<{rows?:object[], error?:string}>}} options -
+ * @param {{idleSeconds:number, pollMs?:number, readTable?:() => Promise<{rows?:object[], error?:string}>}} options
  *   silence au-delà duquel on inventorie ; cadence de la sonde et lecture de la
  *   table, injectables pour éprouver la course sans dépendre du système.
  * @returns {Promise<number>} le code de sortie de la commande.

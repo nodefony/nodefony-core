@@ -128,10 +128,10 @@ export class TemplateHelper {
   private readonly indexCache = new Map<string, string | null>();
 
   /**
-   * @param supervisor superviseur Vite (dev) — `null` en prod (Vite ne tourne pas).
-   * @param mode bascule dev (URLs vers le dev server) / prod (manifest).
-   * @param entries entrées résolues — requises en prod pour `outDir`/`publicPath`.
-   * @param assetBaseUrl base CDN normalisée (sans slash final) préfixant les URLs
+   * @param supervisor - superviseur Vite (dev) — `null` en prod (Vite ne tourne pas).
+   * @param mode - bascule dev (URLs vers le dev server) / prod (manifest).
+   * @param entries - entrées résolues — requises en prod pour `outDir`/`publicPath`.
+   * @param assetBaseUrl - base CDN normalisée (sans slash final) préfixant les URLs
    *   prod émises ; `""` = origine Nodefony (chemins relatifs).
    */
   constructor(
@@ -176,8 +176,8 @@ export class TemplateHelper {
    * En développement, toutes les URLs vers Vite sont relatives à la page
    * (`/_vite/<famille>/…`) : Nodefony les relaie, la page n'a qu'une origine.
    *
-   * @param entryName nom logique de l'entrée (matche `entryName` dans IResolvedFrontendEntry)
-   * @param nonce nonce CSP de la requête (`Context.cspNonce`) — posé sur les `<script>`
+   * @param entryName - nom logique de l'entrée (matche `entryName` dans IResolvedFrontendEntry)
+   * @param nonce - nonce CSP de la requête (`Context.cspNonce`) — posé sur les `<script>`
    *   pour satisfaire `script-src 'nonce-…'` (preamble inline dev + entrée prod).
    *   Les balises sont précédées de `<meta property="csp-nonce">` (ADR-0024 §C2) : le client de
    *   Vite y lit le nonce des `<style>` du rechargement à chaud, `readCspNonce`
@@ -198,7 +198,7 @@ export class TemplateHelper {
    * et injecte les tags Nodefony — au marqueur `<!--nodefony:frontend-->` sinon
    * avant `</head>`. Pas d'`index.html` → coquille minimale générée.
    *
-   * @param entryName nom logique de l'entrée
+   * @param entryName - nom logique de l'entrée
    */
   renderDocument(entryName: string, nonce?: string): string {
     const tags = this.renderTags(entryName, nonce);

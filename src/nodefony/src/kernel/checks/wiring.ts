@@ -166,7 +166,8 @@ const ORM_CLASS_DEFINITION_RE = /\bclass\s+(?:DrizzleOrm|MongooseOrm)\b/u;
  * BASE qui refuse — un 500, là où l'application devait rendre un 422 nommant le
  * champ. La clé primaire est écartée : elle est presque toujours engendrée.
  *
-, et un motif qui l'ignore tronque la chaîne AVANT lui — la colonne ressort
+ * Les suffixes se lisent en `[\w$]`, pas en `\w` : un `.$defaultFn()` commence
+ * par un `$`, et un motif qui l'ignore tronque la chaîne AVANT lui — la colonne ressort
  * alors « exigée » bien qu'elle porte un défaut. Mesuré sur le `createdAt` du
  * gabarit, qui aurait été accusé à tort le jour où son contrat le rend facultatif.
  *

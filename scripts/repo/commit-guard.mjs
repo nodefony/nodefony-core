@@ -72,7 +72,7 @@ export const isParkingSubject = (subject) => SKIP_ALLOWED.test(subject);
 /**
  * Le verdict de la garde — PUR.
  *
- * @param {{ branch: string, message: string, allowLongBranch: boolean, mergeOfPublished?: boolean }} input -
+ * @param {{ branch: string, message: string, allowLongBranch: boolean, mergeOfPublished?: boolean }} input
  *   `branch` vide = tête détachée ; `mergeOfPublished` = fusion en cours dont
  *   TOUTES les têtes sont déjà contenues dans `origin/main` ou `origin/<branch>`
  *   (constaté par {@link mergeHeadsArePublished})

@@ -24,7 +24,7 @@
  *   node suivre-run.mjs --session <dossier>  # une session INTERACTIVE (Codex)
  *   node suivre-run.mjs --tout             # sans filtre (déluge : tout outil, tout tour)
  *
-^ * `--session` suit un agent qu'un HUMAIN pilote dans `<dossier>`, hors du banc :
+ * `--session` suit un agent qu'un HUMAIN pilote dans `<dossier>`, hors du banc :
  * son journal est reconnu par le répertoire de travail qu'il déclare, et l'on
  * attend qu'il apparaisse — le suivi se lance avant l'agent.
  */

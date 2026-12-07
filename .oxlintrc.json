@@ -9,7 +9,10 @@
     // Les écrans (console d'administration, bancs front) : règles des hooks,
     // clés de liste, et accessibilité vérifiée À L'ÉCRITURE plutôt qu'à l'audit.
     "react",
-    "jsx-a11y"
+    "jsx-a11y",
+    // TSDoc : la forme `@param nom - rôle` (CLAUDE.md, § Documentation) vérifiée
+    // à l’écriture, plus les blocs mal ouverts et les lignes sans astérisque.
+    "jsdoc"
   ],
   // Règles TYPÉES (paquet `oxlint-tsgolint`) : elles lisent les types du
   // compilateur, là où les autres ne voient que la syntaxe. Et une directive
@@ -49,6 +52,13 @@
     ".claude/skills/nodefony-rfc/references/**"
   ],
   "rules": {
+    // Le dialecte est TSDoc (@remarks, @typeParam, @defaultValue…) augmenté de
+    // balises du dépôt (@usage, @option, @output…) : la liste JSDoc ne les
+    // connaît pas, et la recopier ici en ferait une seconde source.
+    "jsdoc/check-tag-names": "off",
+    "jsdoc/require-hyphen-before-param-description": "error",
+    "jsdoc/no-bad-blocks": "error",
+    "jsdoc/require-asterisk-prefix": "error",
     "no-unused-vars": [
       "error",
       {

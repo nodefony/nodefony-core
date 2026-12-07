@@ -93,7 +93,7 @@ export function syncBranchName(maintenance) {
  * la reprendre ferait partir la nouvelle fusion d'un `dev` d'un autre jour, on
  * la RECRÉE depuis `origin/dev`, sans rien perdre puisque `dev` contient tout.
  *
- * @param {{ current: boolean, exists: boolean, inTarget: boolean }} facts -
+ * @param {{ current: boolean, exists: boolean, inTarget: boolean }} facts
  *   est-on déjà dessus ? existe-t-elle en local ? est-elle ancêtre de `origin/dev` ?
  * @returns {"stay" | "resume" | "recreate" | "create"}
  */
@@ -151,7 +151,7 @@ export function localCleanupPlan({
  * Les références à fusionner, dans l'ordre — PURE : les ancêtres sont constatés.
  *
  * @param {string} maintenance - `release/x.y.x`
- * @param {{ mainInTarget: boolean, maintenanceInTarget: boolean }} facts -
+ * @param {{ mainInTarget: boolean, maintenanceInTarget: boolean }} facts
  *   `origin/main` et `origin/<maintenance>` déjà ancêtres de `origin/dev` ?
  * @returns {string[]} vide = rien à rapatrier
  */
@@ -216,7 +216,7 @@ const UNFINISHED = new Set([
  * attendent en file (vécu à la 10.0.2, #858). Un agent ne peut pas annuler un
  * run : la seule parade est de ne pas pousser tant que la publication tourne.
  *
- * @param {Array<{ databaseId: number, status: string, headBranch: string, url?: string }> | null} runs -
+ * @param {Array<{ databaseId: number, status: string, headBranch: string, url?: string }> | null} runs
  *   les derniers runs de `release.yml`, ou `null` si GitHub n'a pas répondu
  * @returns {string | null} le motif du refus, ou `null` si rien ne tourne
  */

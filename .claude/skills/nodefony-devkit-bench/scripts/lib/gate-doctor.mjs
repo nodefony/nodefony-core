@@ -85,7 +85,7 @@ export function tousLesConstats(noeud, section = "racine", profondeur = 0) {
 /**
  * Le VERDICT, rendu sans toucher au monde.
  *
- * @param {{status: number|null, stdout: string, stderr: string}} execution -
+ * @param {{status: number|null, stdout: string, stderr: string}} execution
  *   ce que le vérificateur a rendu.
  * @returns {{code: 0|1|2, cause: string, details: string[]}} le code de sortie,
  *   la ligne à écrire (au contrat `CAUSE=` dès que ce n'est pas un succès), et

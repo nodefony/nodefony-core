@@ -2318,8 +2318,8 @@ export class RealtimeHub {
    * Idempotent par couple `(matcher, authenticator)` — appel multiple = même
    * effet (push si pas déjà présent). Cold-path (boot via P6/userland).
    *
-   * @param matcher        sélecteur (pattern URL + vhost optionnel)
-   * @param authenticator  stratégie d'auth réseau (handshake → IRealtimeToken)
+   * @param matcher - sélecteur (pattern URL + vhost optionnel)
+   * @param authenticator - stratégie d'auth réseau (handshake → IRealtimeToken)
    */
   useAuthenticator(
     matcher: IRealtimeAuthenticatorMatcher,
@@ -2509,8 +2509,8 @@ export class RealtimeHub {
   /**
    * Émet un avertissement de plateforme, **une seule fois par motif**.
    *
-   * @param key      - motif (clé de déduplication), pas le texte.
-   * @param message  - ce que lira l'exploitant.
+   * @param key - motif (clé de déduplication), pas le texte.
+   * @param message - ce que lira l'exploitant.
    * @param severity - niveau de journal.
    */
   #notifyOnce(
@@ -3004,7 +3004,7 @@ export class RealtimeHub {
    * appel et une comparaison de champ.
    *
    * @param frame - frame JSON-RPC entrante (brute) à autoriser.
-   * @param peer  - peer émetteur (clé du mapping `peer → token`).
+   * @param peer - peer émetteur (clé du mapping `peer → token`).
    * @returns `true` si la frame peut être dispatchée, `false` si refusée.
    */
   runAuthorizer(frame: unknown, peer: JsonRpcPeer): boolean {

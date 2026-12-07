@@ -413,7 +413,7 @@ export function parseStorage(raw) {
  * constatée par l'appelant) : relatif au dossier courant, il semait un
  * `tmp/browser/` dans chaque sous-dossier d'où l'on lançait la sonde.
  *
- * @param {{inContainer: boolean, base?: string, out?: string, root?: string | null}} stage -
+ * @param {{inContainer: boolean, base?: string, out?: string, root?: string | null}} stage
  *   le constat, et les valeurs explicites qui l'emportent toujours.
  * @returns {{ base: string, out: string }} origine à joindre, dossier de sortie.
  */

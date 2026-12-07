@@ -67,6 +67,8 @@ export class GrpcGuardedController extends GrpcController {
    * Flux serveur SOURD : `count` messages espacés de `interval_ms`, sans
    * jamais lire son signal — seul l'arrêt du flux par la fiche d'appel
    * (révocation : 16) l'interrompt.
+   *
+   * @yields un message numéroté, avec le relevé du contexte.
    */
   async *follow(
     request: FollowRequest,
@@ -77,7 +79,11 @@ export class GrpcGuardedController extends GrpcController {
     }
   }
 
-  /** Flux bidirectionnel : un écho par message reçu, avec le même relevé. */
+  /**
+   * Flux bidirectionnel : un écho par message reçu, avec le même relevé.
+   *
+   * @yields l'écho de chaque message reçu.
+   */
   async *relay(
     requests: AsyncIterable<RelayRequest>,
   ): AsyncIterable<MessageInitShape<typeof RelayResponseSchema>> {

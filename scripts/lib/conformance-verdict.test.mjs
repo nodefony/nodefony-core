@@ -104,7 +104,10 @@ describe("parseKnownFailing — un connu porte son motif", () => {
   });
 });
 
-/** @param {string} id @param {"passed"|"failed"|"skipped"} status */
+/**
+ * @param {string} id - identifiant du cas, repris comme nom
+ * @param {"passed"|"failed"|"skipped"} status - verdict du cas
+ */
 const result = (id, status) => ({ id, name: id, status, detail: "" });
 
 describe("judge — trois façons d'échouer", () => {

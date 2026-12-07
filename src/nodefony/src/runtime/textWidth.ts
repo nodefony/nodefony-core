@@ -150,7 +150,7 @@ export interface ITextUnit {
  * sans rien allouer d'autre que les unités rendues.
  *
  * @param text - le texte, couleurs comprises.
- * @returns les unités, dans l'ordre.
+ * @yields les unités, dans l'ordre.
  */
 export function* textUnits(text: string): Generator<ITextUnit> {
   let i = 0;

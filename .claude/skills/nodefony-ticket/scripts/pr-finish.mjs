@@ -70,7 +70,7 @@ const REPO = "nodefony/nodefony-core";
 /**
  * La voie de fusion — PURE : elle reçoit ce qui a été constaté.
  *
- * @param {{ allowAutoMerge: boolean, requiredChecks: number | null }} facts -
+ * @param {{ allowAutoMerge: boolean, requiredChecks: number | null }} facts
  *   `requiredChecks` = nombre de checks exigés par la protection de la base,
  *   `null` si la base n'est pas protégée
  * @returns {{ mode: "auto" | "watch", reason: string }}
@@ -158,7 +158,7 @@ const TICKET_LINE = /^(?:Closes|Refs) #\d+$/mu;
  * corps CITAIT la convention (revue #796, N4). Aucune ligne retenue ne porte de
  * marqueur : recopié, il couperait la CI de la branche longue.
  *
- * @param {{ title: string, number: number, body: string, commits: Array<string | { message: string, published: boolean }> }} pr -
+ * @param {{ title: string, number: number, body: string, commits: Array<string | { message: string, published: boolean }> }} pr
  *   `commits` = messages des commits de la branche, dans l'ordre, avec leur
  *   verdict de périmètre (`release-core.mjs#perimetrePublie`) quand il est connu
  * @returns {{ subject: string, body: string }}
@@ -262,7 +262,7 @@ const CLOSING_FOOTER = /^(?:Closes|Fixes|Resolves) #\d+$/u;
 /**
  * Ce qui interdit de clore la PR — PUR.
  *
- * @param {{ headMessage: string, mergeStateStatus: string, carried?: string[] }} pr -
+ * @param {{ headMessage: string, mergeStateStatus: string, carried?: string[] }} pr
  *   `carried` = branches `release/*` que la PR embarque ({@link carriedReleases})
  * @returns {string[]} les motifs ; vide = rien n'interdit
  */
@@ -344,7 +344,7 @@ export function finishNotices({ mergeStateStatus, base }) {
  * remplacée chez GitHub. Ne lire que la première laissait `--auto` fusionner
  * tout de suite sous un ruleset (revue #796, B3).
  *
- * @param {{ protection: number | null, rules: Array<{ type?: string, parameters?: { required_status_checks?: unknown[] } }> }} facts -
+ * @param {{ protection: number | null, rules: Array<{ type?: string, parameters?: { required_status_checks?: unknown[] } }> }} facts
  *   `protection` = checks exigés par la protection classique, `null` si absente
  * @returns {number | null} `null` = ni protection ni règle de checks
  */
