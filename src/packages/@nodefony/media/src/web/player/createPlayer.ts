@@ -2,14 +2,15 @@
  * `createPlayer` — le moteur de lecture (ADR `0035-media-lecteur-generique.md`, D0, D1,
  * D4) : il porte toute l'intelligence de lecture, sans framework.
  *
- * - **Choix du moteur** : le HLS natif sur Safari et l'iPhone, hls.js partout
- *   ailleurs (chargé à la demande), le natif en dernier recours.
+ * - **Choix du moteur**, par la capacité (D1) : hls.js (chargé à la demande)
+ *   dès que MSE ou MMS est là (`Hls.isSupported()`), le HLS natif de
+ *   l'élément seulement sans eux ; jamais d'après le nom du navigateur.
  * - **Capacité PAFF** déclarée au serveur sur l'URL du manifeste (`paff=`,
  *   contrat § d), mesurée par `probePaff`, jamais déduite du navigateur.
  * - **Déplacements** : sur une source à segment réparé (`entry`), un lecteur
  *   neuf qui part de l'instant visé ; ailleurs, `currentTime`.
- * - **Pistes son** : changées en relançant le moteur sur la langue voulue,
- *   jamais à chaud (son « robot » constaté dans Chrome, D9 de l'ADR média).
+ * - **Pistes son** : changées à chaud dans le moteur en cours (D5) ; la
+ *   langue retenue vaut aussi pour les relances suivantes.
  * - **Reprises bornées** : `retries` relances (5 par défaut, `Infinity` pour
  *   un kiosque sans personne devant), attente de 1 s × n plafonnée à 30 s,
  *   puis une erreur codée. Un `decode` avant toute image de la source n'a
@@ -63,7 +64,10 @@ export interface IPlayerOptions {
   readonly source: IPlayerSource;
   /** Capacité PAFF déclarée au serveur ; absente : le serveur choisit seul. */
   readonly paff?: PaffCapability;
-  /** Forcer un moteur ; `auto` par défaut. */
+  /**
+   * Forcer un moteur ; `auto` par défaut : hls.js si MSE ou MMS est là, le
+   * HLS natif sinon. `native` pour une source que seul le natif sait lire.
+   */
   readonly engine?: "auto" | PlayerEngineKind;
   /** Langue son préférée (`fr`, `qaa`…), prise dès le départ. */
   readonly audioLang?: string;
@@ -108,7 +112,7 @@ export interface IPlayer {
    * relancée sans `reload()` est rattrapée par le chien de garde.
    */
   suspend(): void;
-  /** Choisir une piste son, par `id` ou par langue : relance le moteur. */
+  /** Choisir une piste son, par `id` ou par langue : bascule à chaud, sans relance. */
   setAudioTrack(idOrLang: string): void;
   /** Relancer, compteur de relances à zéro (« Réessayer »). */
   reload(): void;
@@ -154,17 +158,6 @@ const SYSTEM_CLOCK: IPlayerClock = {
     return () => clearTimeout(handle);
   },
 };
-
-/** Safari (macOS, iPhone, iPad) : le HLS natif, qui lit le TS sans aide. */
-function appleNative(video: HTMLVideoElement): boolean {
-  return (
-    video.canPlayType("application/vnd.apple.mpegurl") !== "" &&
-    typeof navigator !== "undefined" &&
-    // Node a un `navigator`, sans `vendor`.
-    typeof navigator.vendor === "string" &&
-    navigator.vendor.includes("Apple")
-  );
-}
 
 /** Images décodées depuis le dernier chargement ; `null` si le navigateur ne le dit pas. */
 function decodedFrames(video: HTMLVideoElement): number | null {
@@ -498,8 +491,7 @@ export function createPlayer(
 
   const choose = async (): Promise<IStreamEngine | null> => {
     const forced = options.engine ?? "auto";
-    if (forced === "native" || (forced === "auto" && appleNative(video)))
-      return createNativeEngine(video, host);
+    if (forced === "native") return createNativeEngine(video, host);
     const HlsCtor = await (options.loadHls ?? loadHls)();
     if (destroyed) return null;
     if (HlsCtor.isSupported())
@@ -589,14 +581,12 @@ export function createPlayer(
       const track =
         tracks.find((t) => t.id === idOrLang) ??
         tracks.find((t) => t.lang === idOrLang);
-      if (
-        track === undefined ||
-        track.id === selected ||
-        engine?.kind !== "hlsjs"
-      )
+      if (track === undefined || track.id === selected || engine === null)
         return;
+      // Retenue pour les relances (reprise, déplacement réparé), qui
+      // repartent d'un moteur neuf sur cette langue.
       audioLang = track.lang;
-      restart(source.live ? -1 : video.currentTime);
+      engine.selectAudio(track.id);
     },
     reload() {
       restart(source.live ? -1 : (seekTarget ?? video.currentTime));

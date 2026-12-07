@@ -102,7 +102,33 @@ globalThis.bench = {
   stop() {
     this.player?.destroy(); this.player = null;
     this.video?.remove(); this.video = null;
+    this.audio?.ctx.close(); this.audio = null;
     return true;
+  },
+  // Le son réellement rendu : la vidéo passe par Web Audio, un analyseur relève
+  // la fréquence dominante (les pistes de la fixture sont deux sinus purs).
+  audio: null,
+  listen() {
+    const ctx = new AudioContext();
+    const analyser = ctx.createAnalyser();
+    analyser.fftSize = 8192;
+    analyser.smoothingTimeConstant = 0;
+    const silent = ctx.createGain();
+    silent.gain.value = 0;
+    ctx.createMediaElementSource(this.video).connect(analyser);
+    analyser.connect(silent).connect(ctx.destination);
+    this.video.muted = false;
+    this.audio = { ctx, analyser };
+    return ctx.resume().then(() => true);
+  },
+  pitch() {
+    if (this.audio === null) return null;
+    const { ctx, analyser } = this.audio;
+    const db = new Float32Array(analyser.frequencyBinCount);
+    analyser.getFloatFrequencyData(db);
+    let peak = 0;
+    for (let i = 1; i < db.length; i++) if (db[i] > db[peak]) peak = i;
+    return db[peak] < -80 ? null : Math.round((peak * ctx.sampleRate) / analyser.fftSize);
   },
   snap() {
     const p = this.player, v = this.video, s = p.state;
@@ -427,7 +453,7 @@ describe.skipIf(!runnable)(
     );
 
     it(
-      "pistes son : fr par défaut, passage en en par relance, position gardée, ≤ 3 s",
+      "pistes son : fr par défaut, bascule à chaud en en — le son change, l'image continue, aucun rechargement",
       { timeout: 25_000 },
       async () => {
         await start({
@@ -443,26 +469,47 @@ describe.skipIf(!runnable)(
         expect(s.audioTracks.find((t) => t.id === s.audioTrack)?.lang).toBe(
           "fr",
         );
-        await sleep(1500);
+        expect(await page<boolean>("bench.listen()")).toBe(true);
+        /** Attend la fréquence dominante voulue (± 20 Hz) ; rend le délai, en ms. */
+        const hear = async (hz: number, timeoutMs: number): Promise<number> => {
+          const t0 = Date.now();
+          let last: number | null = null;
+          while (Date.now() - t0 < timeoutMs) {
+            last = await page<number | null>("bench.pitch()");
+            if (last !== null && Math.abs(last - hz) <= 20)
+              return Date.now() - t0;
+            await sleep(50);
+          }
+          throw new Error(
+            `${hz} Hz jamais entendu en ${timeoutMs} ms (dernier relevé : ${last} Hz)`,
+          );
+        };
+        await hear(440, 5000);
+        await sleep(1000);
         const before = await snap();
         await call(`setAudioTrack("en")`);
+        const heardMs = await hear(880, 5000);
         const after = await until(
-          "piste en et nouvelle image",
+          "piste en annoncée",
           (x) =>
-            x.events.filter((e) => e.type === "firstframe").length >= 2 &&
             x.audioTracks.find((t) => t.id === x.audioTrack)?.lang === "en",
           5000,
         );
-        const switchMs = lastFirstFrame(after);
+        // À chaud : aucun nouveau chargement, l'image n'est pas repartie de zéro.
         expect(
-          after.audioTracks.find((t) => t.id === after.audioTrack)?.lang,
-        ).toBe("en");
-        expect(Math.abs(after.videoTime - before.videoTime)).toBeLessThan(
-          SEGMENT_S + 1,
-        );
+          after.events.filter((e) => e.type === "firstframe"),
+        ).toHaveLength(1);
+        expect(after.frames).toBeGreaterThan(before.frames);
+        expect(after.videoTime).toBeGreaterThan(before.videoTime);
+        expect(after.attempt).toBe(0);
         expect(await advancing()).toBe(true);
-        expect(switchMs).toBeLessThanOrEqual(3000);
-        measure(`piste son fr → en : ${switchMs} ms jusqu'à l'image`);
+        const stalls = after.events.filter(
+          (e) => e.type === "waiting" && e.at > before.now,
+        ).length;
+        expect(heardMs).toBeLessThanOrEqual(3000);
+        measure(
+          `piste son fr → en à chaud : 880 Hz entendu en ${heardMs} ms, image continue (${after.frames - before.frames} images, ${stalls} attente(s))`,
+        );
       },
     );
 

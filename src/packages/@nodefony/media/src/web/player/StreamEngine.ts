@@ -19,7 +19,7 @@ export interface IEngineLoad {
   readonly startAt: number;
   /** Demander au serveur le segment d'arrivée réparé (`entryUrl`). */
   readonly entry: boolean;
-  /** Langue son préférée, prise dès le départ (pas de bascule à chaud, D9 de l'ADR média). */
+  /** Langue son préférée, prise dès le départ ; ensuite, `selectAudio` la change à chaud. */
   readonly audioLang: string | null;
   /** Différé du direct en secondes (0 : aucun) ; cf `IPlayerOptions.timeshift`. */
   readonly timeshift: number;
@@ -52,6 +52,12 @@ export interface IStreamEngine {
    * effet si le moteur ne sait pas (HLS natif).
    */
   suspend(): void;
+  /**
+   * Bascule à chaud sur la piste son `id` (ADR `0035-media-lecteur-generique.md`, D5) :
+   * l'image continue, le son se coupe le temps de la nouvelle piste. Sans effet
+   * si le moteur n'expose pas de pistes (HLS natif) ou n'a rien en cours.
+   */
+  selectAudio(id: string): void;
   /** Début du premier segment après `t` : où reprendre après une arrivée refusée. */
   nextSegment(t: number): number | null;
   destroy(): void;

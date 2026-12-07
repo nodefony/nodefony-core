@@ -1,7 +1,7 @@
 ---
 name: nodefony-media
 metadata:
-  version: 0.5.0
+  version: 0.6.0
 description: >
   Fait entendre, mesurer et mixer le son d'une application Nodefony dans le navigateur, lit et
   sert sa vidéo sans qu'un lecteur la refuse : lecteur HLS `<nodefony-player>` (relances, langue,
@@ -156,8 +156,9 @@ Et pour lire et servir — `nodefony/media/web/player`, `…/player/element` (na
 - **`<nodefony-player>` ne lance rien sans l'attribut `autoplay`** (`createPlayer`, lui, part par
   défaut) — et avec `autoplay`, un refus du navigateur est avalé : quand le son compte, appeler
   `play()` soi-même (§ 6 « Lire »).
-- **Changer de langue relance le moteur** (`setAudioTrack`) : tampon vidé, pas de fondu ; hls.js
-  seulement — le HLS natif garde la piste par défaut du manifeste.
+- **Changer de langue bascule à chaud** (`setAudioTrack`) : l'image continue, le son se coupe
+  ~0,4 s (hls.js vide son tampon son : pas de fondu) ; hls.js seulement — le HLS natif garde la
+  piste par défaut du manifeste.
 
 ## 4. Le geste — tout commence là
 
@@ -334,7 +335,7 @@ el?.addEventListener("error", (e) => showError(e.detail.reason)); // définitive
   la suite continue de se charger pendant la pause ; mémoire = débit × durée (HD ≈ 1 Mo/s) ;
   hls.js seulement. Pause longue : `suspend()` (la dernière image reste, plus rien ne se charge),
   puis `reload()` à la reprise.
-- **Langue** : `audio-lang` dès le départ ; `setAudioTrack(id | langue)` relance le moteur.
+- **Langue** : `audio-lang` dès le départ ; `setAudioTrack(id | langue)` bascule à chaud.
   Chrome n'a pas `video.audioTracks` : lire `state.audioTracks`.
 - **Désentrelacer** : `el.canvasRenderer = (video, canvas) => deinterlace(video, canvas, …)` ; le
   canvas prend le format d'affichage (`videoWidth / videoHeight`, pixels non carrés compris),
@@ -356,7 +357,8 @@ du framework. Les deux pages installées :
 node node_modules/@nodefony/devkit/skills/nodefony-dev/scripts/docs.mjs renderMediaStream
 ```
 
-Le lecteur natif d'Apple lit le HLS sans aide ; ailleurs c'est hls.js sur **MSE**, qui refuse en
+Le lecteur prend hls.js sur **MSE** dès que le navigateur l'a (Safari compris), le HLS natif
+seulement sans lui (iPhone ancien) ; le natif d'Apple lit le TS sans aide, hls.js refuse en
 bloc ce qu'un décodeur signale. **Sonde la source AVANT d'écrire la commande** (`probe.mjs`, § 7) :
 chaque ligne ci-dessous se détecte en une commande, et coûte une demi-journée sinon.
 

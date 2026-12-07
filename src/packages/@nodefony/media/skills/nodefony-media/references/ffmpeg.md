@@ -65,7 +65,7 @@ Puis un manifeste principal écrit par l'application, un `EXT-X-MEDIA:TYPE=AUDIO
 à vérifier par `scripts/hls-check.mjs`.
 
 > hls.js bascule une piste son à chaud, mais vide son tampon : pas de fondu. `createPlayer`
-> relance le moteur sur la langue voulue. Lire toutes les langues à la fois (un lecteur par
+> bascule à chaud (l'image continue). Lire toutes les langues à la fois (un lecteur par
 > rendu) permet un fondu sans relance : caler les lecteurs sur un temps ABSOLU — `currentTime` +
 > `initPTS / timescale` (événement hls.js `INIT_PTS_FOUND`) —, corriger la dérive par `driftStep`
 > sans toucher au lecteur écouté, et mesurer l'écart par `crossLag` sur un fond sonore commun aux

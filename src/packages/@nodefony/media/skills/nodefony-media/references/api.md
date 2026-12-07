@@ -141,8 +141,9 @@ appariement des trames PAFF, `ueBits`) servent aux tests de la lib et ne sont pa
 | `IStreamEngine`, `IEngineLoad`, `IEngineHost`, `createHlsEngine`, `createNativeEngine`, `loadHls`, `HlsClass`, `HlsSettings`                               | les moteurs (hls.js, HLS natif) : écrire un autre moteur, ou tester |
 
 `createPlayer(video, options)` → `IPlayer`. Le moteur est choisi aussitôt, de façon asynchrone :
-le HLS natif si l'élément le lit ET que le navigateur est celui d'Apple, sinon hls.js (chargé à
-la demande) s'il trouve MSE, sinon le natif ; rien → erreur `unsupported`.
+par la capacité, jamais par le nom du navigateur : hls.js (chargé à la demande) si
+`Hls.isSupported()` (MSE, ou MMS sur l'iPhone récent), sinon le HLS natif si l'élément le lit ;
+rien → erreur `unsupported`. `engine: "native"` impose le natif sans charger hls.js.
 
 | Option (`IPlayerOptions`) | Sens                                                                                                                                                     | Défaut                               |
 | ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------ |
@@ -168,18 +169,18 @@ la demande) s'il trouve MSE, sinon le natif ; rien → erreur `unsupported`.
 
 `IPlayer` :
 
-| Membre                    | À savoir                                                                                                               |
-| ------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| `video`, `state`          | la `<video>` ; un instantané de l'état, recalculé à chaque lecture                                                     |
-| `play()`, `pause()`       | `play()` rend la promesse de la `<video>` : son rejet (`NotAllowedError`) est à toi                                    |
-| `seek(t)`                 | en secondes ; source `entry` sous hls.js : un lecteur neuf à l'instant visé ; sinon `currentTime`                      |
-| `seekToLive()`            | revenir au bord du direct (HLS natif : 3 s en deçà)                                                                    |
-| `suspend()`               | pause longue du direct : plus rien ne se charge, la dernière image reste ; `reload()` reprend. Sans effet en HLS natif |
-| `setAudioTrack(idOrLang)` | par `id` ou par langue : relance le moteur sur cette langue ; hls.js seulement                                         |
-| `reload()`                | relancer, erreur et compteur effacés (« Réessayer »)                                                                   |
-| `subscribe(listener)`     | appelé tout de suite avec l'état courant, puis à chaque changement ; rend de quoi se désabonner                        |
-| `on(type, listener)`      | `error`, `retry`, `firstframe` ; rend de quoi se désabonner                                                            |
-| `destroy()`               | arrête tout, branchements `attach` compris                                                                             |
+| Membre                    | À savoir                                                                                                                   |
+| ------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `video`, `state`          | la `<video>` ; un instantané de l'état, recalculé à chaque lecture                                                         |
+| `play()`, `pause()`       | `play()` rend la promesse de la `<video>` : son rejet (`NotAllowedError`) est à toi                                        |
+| `seek(t)`                 | en secondes ; source `entry` sous hls.js : un lecteur neuf à l'instant visé ; sinon `currentTime`                          |
+| `seekToLive()`            | revenir au bord du direct (HLS natif : 3 s en deçà)                                                                        |
+| `suspend()`               | pause longue du direct : plus rien ne se charge, la dernière image reste ; `reload()` reprend. Sans effet en HLS natif     |
+| `setAudioTrack(idOrLang)` | par `id` ou par langue : bascule à chaud (image continue, son coupé ~0,4 s) ; retenue pour les relances ; hls.js seulement |
+| `reload()`                | relancer, erreur et compteur effacés (« Réessayer »)                                                                       |
+| `subscribe(listener)`     | appelé tout de suite avec l'état courant, puis à chaque changement ; rend de quoi se désabonner                            |
+| `on(type, listener)`      | `error`, `retry`, `firstframe` ; rend de quoi se désabonner                                                                |
+| `destroy()`               | arrête tout, branchements `attach` compris                                                                                 |
 
 `IPlayerState` :
 

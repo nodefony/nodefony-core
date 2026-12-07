@@ -42,6 +42,9 @@ enregistrements ; restent l'iPhone (non essayé) et les enregistrements PAFF
 **Étape 5, première livraison** (2026-12-07) : l'assistant serveur
 `media/server`, VOD tirée d'un fichier TS ; les enregistrements passent par
 lui. Le direct suivra.
+**Deux fondements corrigés** (2026-12-07) : le choix du moteur se fait par la
+capacité (MSE d'abord), plus par le nom du navigateur (D1) ; la langue change
+à chaud, sans relance (D5).
 Chaque décision porte l'une de ces mentions :
 
 - **[décidé]** : validé par l'auteur, ou tranché par la veille et la mesure, le
@@ -62,7 +65,7 @@ dans le framework de l'application (Svelte) :
 | Moteur                                                  | hls.js, ou HLS natif d'Apple                                                                                      | hls.js, ou HLS natif d'Apple                                                |
 | Vidéo codée en trames séparées (PAFF)                   | **oui** : variante ré-encodée par le Pi pour Chrome (`wireFlavour`), copie réassemblée (`mergePaffSegment`) sinon | **non** : jamais lue                                                        |
 | Désentrelacement WebGL (`deinterlace`)                  | oui, ordre des trames réglable et mémorisé, repli si le GPU échoue                                                | oui, ordre `tff` fixe ; coupé en kiosque                                    |
-| Pistes son et langues                                   | oui, mémorisées ; relance du lecteur pour changer de piste (bascule à chaud non fiable, D9 de l'ADR média)        | non                                                                         |
+| Pistes son et langues                                   | oui, mémorisées ; relance du lecteur pour changer de piste (cause invoquée réfutée depuis, D5)                    | non                                                                         |
 | Console son (`PlayerAudio`, `createPlayerAudio`)        | oui                                                                                                               | non                                                                         |
 | Se déplacer                                             | retour au direct (`liveSyncPosition`)                                                                             | oui : segment d'arrivée réparé par le serveur (`entry=1&at=`), lecteur neuf |
 | Reprises                                                | réessais bornés, `recoverMediaError`, bascule de qualité après deux erreurs de décodage, minuteur de calage       | relances bornées (4), puis segment suivant                                  |
@@ -194,8 +197,7 @@ vient après. Ce qu'il doit savoir lire, et bien :
   codée en trames séparées (PAFF), images clés suivies de MMCO qui gênent les
   déplacements ;
 - **plusieurs langues** : pistes son et audiodescription, choix mémorisé,
-  changement de piste fiable (relance plutôt que bascule à chaud, D9 de l'ADR
-  média) ;
+  changement de piste à chaud, sans toucher à l'image (D5) ;
 - **la reprise sur coupure** : réseau, décodeur, flux qui se fige — bornée,
   avec des codes d'erreur, et sans action de l'utilisateur quand c'est
   possible ;
@@ -203,8 +205,8 @@ vient après. Ce qu'il doit savoir lire, et bien :
   un zap et après un déplacement.
 
 **Pourquoi** : c'est ce qui manque aux lecteurs généralistes et ce que le
-terrain a appris à la dure (le PAFF, les MMCO de l'encodeur de l'opérateur, les pistes
-qui ne basculent pas à chaud). Une belle interface sur une lecture fragile ne
+terrain a appris à la dure (le PAFF, les MMCO de l'encodeur de l'opérateur, un son
+dégradé dans la source qu'on a d'abord mis sur le compte du lecteur, D5). Une belle interface sur une lecture fragile ne
 vaut rien ; une lecture solide se pare d'une interface en quelques jours.
 
 **Conséquences sur le rangement** : chaque capacité de streaming a son critère
@@ -237,8 +239,29 @@ l'ADR média).
 **La lecture du flux passe par une interface à nous, `IStreamEngine`** (charger,
 pistes, niveaux, latence, erreurs codées), avec deux adaptateurs livrés :
 
-- **`hlsjs`** — hls.js 1.7.x, le socle, pour tout navigateur à MSE ;
-- **`native`** — le HLS natif de Safari et de l'iPhone.
+- **`hlsjs`** — hls.js 1.7.x, le socle, pour tout navigateur à MSE (ou à
+  Managed Media Source, l'iPhone récent) ;
+- **`native`** — le HLS natif de l'élément, quand MSE manque.
+
+**Le moteur se choisit par la capacité** [décidé le 2026-12-07] : hls.js dès
+que `Hls.isSupported()` (MSE ou MMS présent), le HLS natif seulement sans lui,
+`engine: "hlsjs" | "native"` pour l'imposer. Le premier lecteur prenait le
+natif quand l'élément lisait le HLS **et** que `navigator.vendor` disait
+« Apple » : un nom, pas une capacité. Pourquoi c'était faux :
+
+- `canPlayType` ne suffit pas à le remplacer : Chrome gagne un HLS natif au fil
+  des versions, et ce natif ne déclare pas de capacité PAFF, ne prend ni
+  `entry` ni `at`, et la console son refuse ce transport (`native-hls`) ;
+- sur MSE, le lecteur a tout ce qu'il sait faire : pistes son, segment
+  d'arrivée réparé, capacité PAFF mesurée par `probePaff` (a), son par Web
+  Audio ; sur le natif, rien de cela.
+
+**Conséquences** : Safari sur Mac passe à hls.js (il a MSE) : il gagne la
+console son et les pistes. Le PAFF y suit la règle commune (a) : la capacité
+mesurée par `probePaff`, sinon la variante du serveur. La copie lue par le
+natif reste ouverte à une application qui impose `engine: "native"`. L'iPhone
+récent passe par MMS, l'ancien garde le natif : **[à mesurer]** aux essais
+iPhone.
 
 Restent possibles, sans changer l'API : **Shaka** (DASH, hors ligne) et un
 moteur **« décodage logiciel »** pour le PAFF (f).
@@ -352,6 +375,33 @@ lieu de 28 s. Rien ne court en pause, lecture refusée
 Erreurs codées par `PlayerError.reason` (`unsupported`, `network`, `decode`,
 `no-picture`, `stalled`) — `reason` et non `code`, comme `MediaRouteError` :
 le socle Nodefony déclare déjà `Error.code`.
+
+### D5 — Pistes son : la langue change à chaud [décidé le 2026-12-07, corrige D9 de l'ADR média]
+
+`setAudioTrack(idOrLang)` bascule la piste dans le moteur en cours
+(`hls.audioTrack` dans hls.js), sans relance. L'image continue. Le son se
+coupe brièvement, parce que hls.js vide son tampon son avant de charger la
+nouvelle piste : il n'y a pas de fondu. Au banc Chrome, la nouvelle langue
+s'entend 365 à 367 ms après l'appel (analyseur Web Audio sur les deux sinus
+de la fixture, fenêtre de 170 ms comprise), sans aucune attente de l'image ni
+nouvelle première image. La relance d'avant rendait une image en 39 à 45 ms,
+mais en local, et au prix d'un rechargement complet. La langue retenue sert aussi aux
+relances suivantes (reprise sur erreur, déplacement réparé), par
+`audioPreference`.
+
+**Pourquoi la relance était là, et pourquoi elle part** : le 2026-11-24, une
+« voix robot » est entendue après une bascule dans Chrome. La relance du
+lecteur à chaque changement de langue est adoptée pour l'éviter, et D9 de
+l'ADR média la consigne. Le 2026-11-25, l'écoute d'un décodage ffmpeg fait
+hors du navigateur tranche : le défaut est **dans la source**, des pistes
+secondaires en HE-AAC v2 à 48 kb/s. Le son de Chrome y est identique à celui
+d'ffmpeg (corrélation 1,000), **bascule comprise**. La relance ne protégeait
+donc de rien, et elle coûtait à chaque changement de langue un écran noir, un
+manifeste relu et une première image à attendre.
+
+**Le moteur natif** n'expose toujours pas de pistes (`AudioTrackList`,
+absente de Chrome sans drapeau, n'y est pas branchée) : `setAudioTrack` y
+reste sans effet.
 
 ## Questions instruites (a à f)
 
@@ -642,17 +692,17 @@ Chaque étape est livrable seule et vérifiable :
    passages, **sur la machine de développement et en local** — rien ne dit le
    temps sur le Pi :
 
-   | Capacité                                     | Critère                      | Mesuré                 |
-   | -------------------------------------------- | ---------------------------- | ---------------------- |
-   | Première image, VOD                          | ≤ 3 s                        | 410–568 ms             |
-   | Première image, direct (fenêtre glissante)   | ≤ 3 s                        | 26–29 ms               |
-   | Changement de piste son (relance)            | ≤ 3 s, position gardée       | 39–45 ms               |
-   | Déplacements dans la VOD réparée             | 5/5 à ±0,5 s, `at` demandé   | 5/5, 21–42 ms          |
-   | Reprise après coupure (503 pendant 4 s)      | ≤ 6 s après la coupure       | 1,07–2,08 s            |
-   | Flux figé sans erreur (segments muets)       | `stalled` ≤ seuil + 1,5 s    | seuil + 4 à 11 ms      |
-   | `probePaff`, témoin en images entières       | `native`                     | `native`               |
-   | `probePaff`, extrait réel en trames séparées | `none`                       | `none`                 |
-   | Lecture du PAFF par hls.js                   | erreur codée en moins de 8 s | `decode` en 331–411 ms |
+   | Capacité                                     | Critère                        | Mesuré                 |
+   | -------------------------------------------- | ------------------------------ | ---------------------- |
+   | Première image, VOD                          | ≤ 3 s                          | 410–568 ms             |
+   | Première image, direct (fenêtre glissante)   | ≤ 3 s                          | 26–29 ms               |
+   | Changement de piste son (à chaud, D5)        | entendue ≤ 3 s, sans recharger | 365–367 ms, 0 attente  |
+   | Déplacements dans la VOD réparée             | 5/5 à ±0,5 s, `at` demandé     | 5/5, 21–42 ms          |
+   | Reprise après coupure (503 pendant 4 s)      | ≤ 6 s après la coupure         | 1,07–2,08 s            |
+   | Flux figé sans erreur (segments muets)       | `stalled` ≤ seuil + 1,5 s      | seuil + 4 à 11 ms      |
+   | `probePaff`, témoin en images entières       | `native`                       | `native`               |
+   | `probePaff`, extrait réel en trames séparées | `none`                         | `none`                 |
+   | Lecture du PAFF par hls.js                   | erreur codée en moins de 8 s   | `decode` en 331–411 ms |
 
    La mesure de la première image par le moteur est contrôlée contre une
    mesure de la page seule (`requestVideoFrameCallback`) : écart ≤ 11 ms.
@@ -728,7 +778,7 @@ Chaque étape est livrable seule et vérifiable :
    chaque panne **codée** ; l'écran garde sa politique de fournisseur —
    rouvrir la chaîne par le flux SSE (5 essais, sans fin en kiosque),
    quitter le chemin des langues (TS → fMP4), changer de qualité. Le
-   changement de langue relance le moteur seul, sans rouvrir la chaîne. Ce
+   changement de langue bascule à chaud (D5), sans rouvrir la chaîne. Ce
    que la bascule a demandé à la lib, sans fournisseur : `suspend()` (pause
    longue), `state.bitrate`, les attributs `X-…` des pistes (`X-DEGRADED`),
    l'élément sans commandes réduit à une surface, `load()` corrigé.

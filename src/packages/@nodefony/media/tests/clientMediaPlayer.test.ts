@@ -178,6 +178,11 @@ class FakeHls {
   recovered = 0;
   liveSyncPosition: number | null = null;
   latency = 0;
+  /** Les pistes demandées par `hls.audioTrack = n`, dans l'ordre. */
+  readonly audioTrackSets: number[] = [];
+  set audioTrack(id: number) {
+    this.audioTrackSets.push(id);
+  }
   constructor(readonly config: Record<string, unknown>) {
     FakeHls.instances.push(this);
   }
@@ -307,15 +312,35 @@ describe("player — contrat d'URL avec le serveur", () => {
 // ── Choix du moteur ──
 
 describe("player — choix du moteur", () => {
-  it("Safari : le HLS natif, manifeste avec la capacité PAFF", async () => {
+  it('`engine: "native"` : le HLS natif, manifeste avec la capacité PAFF, hls.js jamais chargé', async () => {
+    let loaded = 0;
+    const r = await rig(
+      {
+        paff: "native",
+        engine: "native",
+        loadHls: () => {
+          loaded++;
+          return Promise.resolve(FakeHls as unknown as HlsClass);
+        },
+      },
+      (v) => {
+        v.nativeType = "maybe";
+      },
+    );
+    expect(r.player.state.engine).toBe("native");
+    expect(r.video.src).toBe("/hls/master.m3u8?paff=native");
+    expect(loaded).toBe(0);
+    expect(r.video.plays).toBe(1);
+  });
+
+  it("MSE et HLS natif à la fois (Safari, Chrome récent) : hls.js, quel que soit le navigateur", async () => {
     vi.stubGlobal("navigator", { vendor: "Apple Computer, Inc." });
     const r = await rig({ paff: "native" }, (v) => {
       v.nativeType = "maybe";
     });
-    expect(r.player.state.engine).toBe("native");
-    expect(r.video.src).toBe("/hls/master.m3u8?paff=native");
-    expect(FakeHls.instances).toEqual([]);
-    expect(r.video.plays).toBe(1);
+    expect(r.player.state.engine).toBe("hlsjs");
+    expect(lastHls().url).toBe("/hls/master.m3u8?paff=native");
+    expect(r.video.src).toBe("");
   });
 
   it("ailleurs : hls.js, langue préférée dès le départ, lecture lancée", async () => {
@@ -351,7 +376,7 @@ describe("player — choix du moteur", () => {
     expect(r.events.map((e) => e.type)).toEqual(["error"]);
   });
 
-  it("sans MSE mais avec un HLS natif (navigateur non Apple) : le natif", async () => {
+  it("sans MSE mais avec un HLS natif (iPhone ancien, tout autre navigateur) : le natif", async () => {
     FakeHls.supported = false;
     const r = await rig({}, (v) => {
       v.nativeType = "maybe";
@@ -1056,22 +1081,39 @@ describe("player — pistes son et qualités", () => {
     expect(r.player.state.audioTrack).toBe("0");
   });
 
-  it("changer de langue relance le moteur sur cette langue, à la position", async () => {
+  it("changer de langue bascule à chaud : même moteur, aucune relance", async () => {
     const r = await rig();
     const h = lastHls();
     h.emit(FakeHls.Events.AUDIO_TRACKS_UPDATED, TRACKS);
     h.emit(FakeHls.Events.AUDIO_TRACK_SWITCHED, { id: 0 });
     r.video.currentTime = 33;
+    const loads = r.video.loads;
     r.player.setAudioTrack("qaa");
+    expect(h.audioTrackSets).toEqual([1]);
+    expect(h.destroyed).toBe(false);
+    expect(FakeHls.instances).toHaveLength(1);
+    expect(r.video.loads).toBe(loads);
+    expect(r.video.currentTime).toBe(33);
+    // hls.js annonce la bascule : l'état suit.
+    h.emit(FakeHls.Events.AUDIO_TRACK_SWITCHING, { id: 1 });
+    expect(r.player.state.audioTrack).toBe("1");
+    // Même piste, ou piste inconnue : rien.
+    r.player.setAudioTrack("1");
+    r.player.setAudioTrack("de");
+    expect(h.audioTrackSets).toEqual([1]);
+  });
+
+  it("la langue choisie à chaud vaut pour la relance suivante", async () => {
+    const r = await rig();
+    const h = lastHls();
+    h.emit(FakeHls.Events.AUDIO_TRACKS_UPDATED, TRACKS);
+    h.emit(FakeHls.Events.AUDIO_TRACK_SWITCHED, { id: 0 });
+    r.player.setAudioTrack("qaa");
+    r.player.reload();
     expect(h.destroyed).toBe(true);
     expect(lastHls().config).toMatchObject({
-      startPosition: 33,
       audioPreference: { lang: "qaa" },
     });
-    // Même piste, ou piste inconnue : rien.
-    r.player.setAudioTrack("0");
-    r.player.setAudioTrack("de");
-    expect(FakeHls.instances).toHaveLength(2);
   });
 });
 

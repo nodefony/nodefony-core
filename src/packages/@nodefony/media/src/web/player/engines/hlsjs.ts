@@ -370,6 +370,11 @@ export function createHlsEngine(
     liveEdge: () => hls?.liveSyncPosition ?? null,
     bitrate: () => (bps > 0 ? bps : null),
     suspend: () => hls?.stopLoad(),
+    // hls.js vide son tampon son puis charge la piste : aucun fondu. Une piste
+    // inconnue (index hors liste) est ignorée par hls.js lui-même.
+    selectAudio(id) {
+      if (hls !== null) hls.audioTrack = Number(id);
+    },
     latency: () => (hls === null ? null : hls.latency),
     nextSegment(t) {
       for (const s of segments) if (s.start > t + 0.5) return s.start;

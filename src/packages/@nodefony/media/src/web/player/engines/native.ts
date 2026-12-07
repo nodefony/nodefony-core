@@ -76,6 +76,8 @@ export function createNativeEngine(
     bitrate: () => null,
     // Le lecteur d'Apple ne se laisse pas arrêter sans vider la vidéo.
     suspend: () => undefined,
+    // Aucune piste exposée (`host.tracks([])`) : rien à basculer.
+    selectAudio: () => undefined,
     nextSegment: () => null,
     destroy() {
       unload();
