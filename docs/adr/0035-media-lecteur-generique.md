@@ -937,9 +937,11 @@ Chaque étape est livrable seule et vérifiable :
    (`SIGSTOP`) pendant un direct ré-encodé. L'assistant la sert par son
    crochet `reencode` ; la liste des enregistrements dit « préparation X % ».
    Éprouvé sur le Mac (encodeur `videotoolbox`) : extrait PAFF réel → 1024×576
-   progressif, décodé sans erreur, accepté par `openTsVod`. **Reste** : la
-   durée de préparation sur le Pi, et la lecture dans Chrome, le kiosque et
-   l'iPhone.
+   progressif, décodé sans erreur, accepté par `openTsVod`. **Mesuré sur le
+   Pi le 2026-12-07** : l'enregistrement PAFF 1080i de 5,5 min (210 Mo)
+   préparé en 318 s, **1,04 fois le temps réel** (aucun direct en même
+   temps) ; 97 Mo ; servi par l'assistant en 1024×576 progressif, décodé
+   sans erreur. **Reste** : la lecture dans Chrome, le kiosque et l'iPhone.
 
 2. **Le moteur** (D0, D1, D4) : `createPlayer`, `IStreamEngine` (`hlsjs`,
    `native`), capacité PAFF, état, événements, codes d'erreur, chien de garde ;
