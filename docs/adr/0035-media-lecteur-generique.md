@@ -941,7 +941,12 @@ Chaque étape est livrable seule et vérifiable :
    Pi le 2026-12-07** : l'enregistrement PAFF 1080i de 5,5 min (210 Mo)
    préparé en 318 s, **1,04 fois le temps réel** (aucun direct en même
    temps) ; 97 Mo ; servi par l'assistant en 1024×576 progressif, décodé
-   sans erreur. **Reste** : la lecture dans Chrome, le kiosque et l'iPhone.
+   sans erreur. **Défaut trouvé le même soir** : le second enregistrement
+   (13 min) a échoué — mis en pause 2 min 20 pendant un direct ré-encodé, la
+   lecture HTTP en attente a été coupée par la box (`terminated`) à la
+   reprise. Corrigé : un flux coupé est relu à l'octet atteint (`Range`),
+   ffmpeg n'y voit rien ; une préparation en échec est retentée trois fois.
+   **Reste** : la lecture dans Chrome, le kiosque et l'iPhone.
 
 2. **Le moteur** (D0, D1, D4) : `createPlayer`, `IStreamEngine` (`hlsjs`,
    `native`), capacité PAFF, état, événements, codes d'erreur, chien de garde ;
