@@ -128,41 +128,41 @@ messages rangés ne relit que les canaux inscrits.
 - **Le journal ne porte que des codes** : identifiant du message, code `nodemailer`, code SMTP —
   jamais une adresse, un corps ni la réponse du serveur.
 
-En développement, Mailpit (`docker compose --profile mail up -d mailpit`) reçoit tout :
-`NF_NOTIFICATION_MAIL_URL=smtp://127.0.0.1:1025`, boîte sur `http://localhost:8025`.
-`docker compose --profile mail up -d` démarre aussi SpamAssassin : chaque message reçu a son
-score anti-spam (onglet « Spam », API `/api/v1/message/<id>/sa-check`), avec les règles qu'il
-déclenche. Mailpit marche sans lui ; seul le score manque. Il n'applique que ses règles
-locales (structure MIME, HTML, contraste, mots du sujet) : la réputation de l'IP et des
-adresses se juge au serveur du destinataire, et ses contrôles réseau dépassaient le délai de
-Mailpit.
+En développement, Mailpit reçoit tout, et le montre comme une messagerie :
+
+```bash
+docker run -d --name mailpit -p 127.0.0.1:1025:1025 -p 127.0.0.1:8025:8025 axllent/mailpit
+```
+
+`NF_NOTIFICATION_MAIL_URL=smtp://127.0.0.1:1025`, boîte sur `http://localhost:8025`. Relié à un
+SpamAssassin (`spamd`), Mailpit donne à chaque message reçu son score anti-spam (onglet
+« Spam », API `/api/v1/message/<id>/sa-check`), avec les règles qu'il déclenche. Mailpit
+marche sans lui ; seul le score manque. Il n'applique que ses règles locales (structure MIME,
+HTML, contraste, mots du sujet) : la réputation de l'IP et des adresses se juge au serveur du
+destinataire.
 
 ### Essayer avec un vrai compte SMTP
 
-Mailpit accepte tout : seul un vrai fournisseur dit si le message est **accepté**. Le dépôt du
-framework a un banc pour ça, **local seulement** : il saute sans ses deux variables, que
-l'intégration continue n'a jamais, et aucune attente de décor ne le réclame (le compte est
-personnel). Elles se posent dans le `.env` du poste, jamais commité :
+Mailpit accepte tout : seul un vrai fournisseur dit si le message est **accepté**. Poser son
+compte dans le `.env` du poste, jamais commité :
 
 ```sh
-# Free : port 465 chiffré d'emblée (587 + STARTTLS sinon). Dans l'identifiant
+# Port 465 chiffré d'emblée (587 + STARTTLS sinon). Dans l'identifiant
 # ET le mot de passe, @ : / % s'écrivent %40 %3A %2F %25.
-NF_NOTIFICATION_REAL_SMTP_URL='smtps://login%40free.fr:mot-de-passe@smtp.free.fr:465'
-NF_NOTIFICATION_REAL_TO='destinataire@exemple.fr'
+NF_NOTIFICATION_MAIL_URL='smtps://login%40example.org:mot-de-passe@smtp.example.org:465'
+NF_NOTIFICATION_MAIL_FROM='Mon application <login@example.org>'
 ```
 
-Le compte posé dans `.env` ne suffit pas : sans `NF_RUN_REAL_SMTP=1` sur la ligne de commande, le
-banc saute — un `npm test` n'écrit jamais dans une vraie boîte aux lettres.
+Puis envoyer UN essai, à une adresse qu'on lit soi-même :
 
 ```bash
-cd src/packages/@nodefony/notification && NF_RUN_REAL_SMTP=1 npx vitest run tests/realSmtp.test.ts
+npx nodefony notification:send --to moi@example.org --template welcome
 ```
 
-Le banc compose deux gabarits — `welcome` de l'application, et `showcase`, la page d'accueil en
-lettre publicitaire, sans liens ni images (`tests/fixtures/notifications/`) — et les remet par
-le canal courriel, l'expéditeur étant le compte de l'URL : un fournisseur grand public refuse tout autre
-expéditeur. Vert = le serveur a répondu `250`. Pour comparer le rendu, envoyer le même gabarit à
-Mailpit et ouvrir les deux.
+Sortie `0` = le serveur a répondu `250`. Un fournisseur grand public refuse tout autre
+expéditeur que le compte de l'URL. Pour comparer le rendu, envoyer le même gabarit à Mailpit et
+ouvrir les deux. Un test automatique n'envoie jamais vers une vraie boîte : il passe par Mailpit
+ou `MemoryChannel`.
 
 ### Signer en DKIM
 
@@ -1137,7 +1137,7 @@ verdict qu'on lui dicte — de quoi éprouver réessais et échecs sans réseau.
 | `NOTIFICATION_CHANNEL_TAKEN`                   | deux canaux sous le même nom                                                                                                                                                      |
 | `NOTIFICATION_INVALID_CHANNEL`                 | nom de canal hors de 1 à 32 caractères parmi lettres, chiffres, « . _ : - »                                                                                                       |
 | `NOTIFICATION_INVALID_DELAY`                   | `delayMs` négatif ou non fini                                                                                                                                                     |
-| `NOTIFICATION_INVALID_TIMEOUT`                 | `timeoutMs` de `sendAndWait` qui n’est pas un entier fini, > 0 et < 2^31 — refusé avant tout dépôt                                                                                |
+| `NOTIFICATION_INVALID_TIMEOUT`                 | `timeoutMs` de `sendAndWait` qui n’est pas un nombre fini, > 0 et < 2^31 — refusé avant tout dépôt                                                                                |
 | `NOTIFICATION_TRANSACTION_WITHOUT_COMMIT_HOOK` | transaction sans `afterCommit`                                                                                                                                                    |
 | `NOTIFICATION_NOT_STARTED`                     | envoi avant le démarrage du Kernel, ou après l'arrêt                                                                                                                              |
 | `NOTIFICATION_STORE_UNAVAILABLE`               | rangement nommé introuvable, en production                                                                                                                                        |

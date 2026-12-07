@@ -26,10 +26,10 @@ export interface IComposeOptions {
   readonly locale?:
     string | readonly (string | null | undefined)[] | null | undefined;
   /**
-   * Valeurs offertes au gabarit (`<%= name %>`). Trois noms sont réservés et
-   * refusés ici : `locale` (la langue retenue), `link` (construit un lien
-   * absolu sur `notification.publicUrl`) et `body` (le contenu, dans le
-   * gabarit de mise en page). Pour un `sendTemplate` promotionnel, le module y
+   * Valeurs offertes au gabarit (`<%= name %>`). Sept noms sont réservés et
+   * refusés ici : `locale` (la langue retenue), `dir` (`ltr` ou `rtl`), `link`
+   * (construit un lien absolu sur `notification.publicUrl`), et ceux que lit la
+   * mise en page — `subject`, `body`, `css`, `width`. Pour un `sendTemplate` promotionnel, le module y
    * ajoute `unsubscribeUrl` (lien de désinscription à afficher), qu'on ne pose
    * donc pas soi-même.
    */
