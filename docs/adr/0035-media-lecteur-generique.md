@@ -33,6 +33,9 @@ Plan), PAFF compris sur un extrait réel. Le test WebCodecs (e) **échoue** :
 le décodeur de secours (f) devient la seule voie de décodage du PAFF côté
 client. La lecture du PAFF dans Chrome passe, d'ici là, par la variante du
 serveur (étapes 1 et 5).
+**Étape 3 faite** (2026-12-07) : `<nodefony-player>` (`web/player/element/`)
+est lu par une page HTML sans framework et une page React 19 sans adaptateur ;
+clavier, télécommande et axe-core vérifiés au banc Chrome (8 cas).
 Chaque décision porte l'une de ces mentions :
 
 - **[décidé]** : validé par l'auteur, ou tranché par la veille et la mesure, le
@@ -276,6 +279,26 @@ maintenance de sécurité, Video.js v10 trop jeune (« API changes are still
 possible »). **À réévaluer mi-2027** : Video.js v10 comme interface au-dessus
 de notre moteur, si le branchement d'un moteur personnalisé y est documenté.
 
+**Fait le 2026-12-07** (`web/player/element/`, `custom-elements.json` à
+côté). Écarts assumés au contrat :
+
+- **pistes son** : pas d'`audioTracks` natif (`AudioTrackList` n'existe pas
+  dans Chrome sans drapeau) ; `state.audioTracks` et `setAudioTrack(idOrLang)`
+  à la place. Pas de `textTracks` : aucun sous-titre au périmètre ;
+- **`error`** : `CustomEvent<PlayerError>`, sans bulle comme celui d'une
+  `<video>`, `detail.reason` pour code stable ; l'`error` brut de la `<video>`
+  n'est pas relayé (le moteur le relance ou le code) ;
+- **commandes** : une barre de secours dans le Shadow DOM, montrée par
+  l'attribut `controls`, habillée par `part`, **remplacée** dès que
+  l'application pose les siennes dans le slot `controls` ;
+- **télécommande** (flèches, OK, Retour) : OK lit ou met en pause, gauche et
+  droite ±10 s en VOD, bas descend dans les commandes où gauche et droite
+  circulent, haut remonte ; Retour sort du plein écran, sinon reste à
+  l'application. Le volume n'est pas sur les flèches (il est au téléviseur) :
+  `+` et `-` au clavier. Logique pure dans `keys.ts`, testée sous Node ;
+- **image dans l'image** : `requestPictureInPicture()` exposé, sans bouton
+  dans la barre de secours.
+
 **Option écartée — un composant par framework** : N lecteurs à maintenir, et
 chaque nouveau framework en ajoute un. La divergence actuelle, entre deux
 lecteurs dans le même framework, montre ce que cela donnerait.
@@ -377,7 +400,8 @@ Les cinq entrées existantes : 6 / 22 / 8 / 7 / 1 Ko gzip (D13 de l'ADR média).
 `web/video`, mesurés par la même commande (`esbuild --bundle --minify`,
 gzip -9), découpés en tranches à la manière de Video.js v10. À réviser sur
 mesure, comme D13, une fois le moteur écrit. **Mesuré le 2026-12-07 : moteur
-4,2 Ko** gzip (9,4 Ko minifié), hls.js exclu.
+4,2 Ko** gzip (9,4 Ko minifié), hls.js exclu ; **Web Component 4,4 Ko** de
+plus (moteur et élément : 8,8 Ko gzip).
 
 ### c — La frontière lib / application [à trancher pendant le développement]
 
@@ -633,6 +657,36 @@ Chaque étape est livrable seule et vérifiable :
    écran, télécommande. _Fini quand_ : une page HTML sans framework et une page
    React 19 l'emploient sans adaptateur ; navigation au clavier et accessibilité
    vérifiées dans le banc.
+
+   _Fait le 2026-12-07_. Banc `clientMediaPlayerElementChrome.test.ts`
+   (Chrome sans écran, médias ffmpeg, décor commun `playerBench.ts`), 8 cas,
+   tous verts :
+
+   | Cas                                      | Résultat                                                                                                                                   |
+   | ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+   | Page HTML sans framework, en balisage    | première image 406–548 ms ; événements média relayés ; `firstframe`, `statechange` sortent du Shadow DOM                                   |
+   | Balise au choix, posée avant déclaration | mise à niveau ; `defineNodefonyPlayer` idempotent                                                                                          |
+   | Page React 19.3.1, `createElement`       | `options` posé en propriété, jamais en attribut ; `onfirstframe`, `onstatechange` reçus ; démontage : moteur détruit, plus aucun événement |
+   | Télécommande et clavier                  | OK, Espace, ±10 s, parcours des commandes en boucle, muet, langue suivante (lecture reprise en 158–169 ms), plein écran et Retour          |
+   | Direct                                   | « Direct », pas de barre de position, gauche et droite laissées à l'application                                                            |
+   | Commandes de l'application (slot)        | barre de secours non rendue ; bas conduit le focus aux commandes de l'application                                                          |
+   | axe-core, en lecture                     | 0 violation (Shadow DOM compris)                                                                                                           |
+   | Erreur définitive                        | `error` sans bulle, `reason: "network"`, message en `role=alert`, « Réessayer » ; 0 violation                                              |
+
+   La première image de la page React (28–38 ms) bénéficie du cache HTTP du
+   cas précédent : elle ne mesure que l'élément.
+
+   Le banc a trouvé deux défauts, corrigés : la piste son de départ restait
+   inconnue (hls.js la choisit après `AUDIO_TRACKS_UPDATED` et ne l'annonce
+   que par `AUDIO_TRACK_SWITCHING`, le moteur écoutait `SWITCHED`) ; le nom
+   accessible du bouton de langue ne contenait pas son texte visible
+   (WCAG 2.5.3).
+
+   _Reste_ : l'entrée `#media/web/player/element` dans `package.json` et la
+   livraison de `custom-elements.json` dans le paquet, avec l'étape 4 ; le
+   plein écran de l'iPhone (`webkitEnterFullscreen`, sans canvas ni
+   commandes) est écrit mais pas mesuré sur l'appareil.
+
 4. **Bascule de l'application** : `RecordingPlayer.svelte` puis
    `boxPlayer.svelte` deviennent des écrans au-dessus du Web Component ; ce
    qui est propre au fournisseur reste autour (c). _Fini quand_ : les deux

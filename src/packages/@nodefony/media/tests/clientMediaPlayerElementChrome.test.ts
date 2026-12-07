@@ -1,0 +1,558 @@
+/**
+ * `<nodefony-player>` au banc Chrome (ADR `0035-media-lecteur-generique.md`, étape 3) :
+ * « Fini quand une page HTML sans framework et une page React 19 l'utilisent
+ * sans adaptateur ; navigation clavier et accessibilité vérifiées au banc
+ * (axe-core). »
+ *
+ * Même décor que le banc du moteur (`playerBench.ts`) : médias ffmpeg, serveur
+ * local, Chrome sans écran. La page reçoit un seul script : l'élément, React 19
+ * et react-dom, empaquetés depuis un module virtuel (pas de JSX, donc pas de
+ * `@types/react` à ajouter), puis axe-core tel qu'il est publié.
+ *
+ * Le clavier passe par des `KeyboardEvent` émis sur l'élément qui a le focus :
+ * c'est ce que reçoit le code de l'élément. L'activation d'un bouton par OK
+ * reste celle du navigateur, et n'est pas rejouée ici.
+ */
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import type { RolldownPlugin } from "rolldown";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import {
+  CHROME_REQUIRED_ENV,
+  findChrome,
+  launchChrome,
+  type IHeadlessChrome,
+} from "./headlessChrome";
+import {
+  bundleIife,
+  generate,
+  hasFfmpeg,
+  openBenchPage,
+  serve,
+  type IBench,
+} from "./playerBench";
+
+const ELEMENT_ENTRY = fileURLToPath(
+  new URL("../src/web/player/element/index.ts", import.meta.url),
+);
+const AXE = fileURLToPath(
+  new URL("../../../node_modules/axe-core/axe.min.js", import.meta.url),
+);
+
+/**
+ * Le module de la page : l'élément et React 19. Il est « posé » dans le dossier
+ * des tests pour que `react` se résolve depuis `node_modules`, sans exister sur
+ * le disque.
+ */
+const PAGE_MODULE = join(import.meta.dirname, "__element_page__.js");
+const PAGE_SOURCE = `
+export { defineNodefonyPlayer } from ${JSON.stringify(ELEMENT_ENTRY)};
+import { createElement } from "react";
+import { createRoot } from "react-dom/client";
+import { flushSync } from "react-dom";
+export { version as reactVersion } from "react";
+/** Rend <nodefony-player {...props}> par React, tel qu'une application l'écrit. */
+export function mountReact(container, props) {
+  const root = createRoot(container);
+  flushSync(() => root.render(createElement("nodefony-player", props)));
+  return root;
+}
+`;
+const virtualPage: RolldownPlugin = {
+  name: "element-page",
+  resolveId: (id) => (id === PAGE_MODULE ? PAGE_MODULE : null),
+  load: (id) => (id === PAGE_MODULE ? PAGE_SOURCE : null),
+};
+
+/** Les outils de la page : trouver le focus, presser une touche, attendre un événement. */
+const HARNESS = `
+window.eb = {
+  /** L'élément qui a le focus, à travers les Shadow DOM. */
+  active() {
+    let a = document.activeElement;
+    while (a && a.shadowRoot && a.shadowRoot.activeElement) a = a.shadowRoot.activeElement;
+    return a;
+  },
+  /** « screen » (l'élément), le part d'une commande, ou la balise. */
+  focus(el) {
+    const a = eb.active();
+    if (a === el) return "screen";
+    return a ? (a.getAttribute("part") || a.tagName.toLowerCase()) : "none";
+  },
+  /** Presse une touche là où est le focus ; vrai si l'élément l'a prise. */
+  press(key) {
+    const target = eb.active() || document.body;
+    const e = new KeyboardEvent("keydown", { key, bubbles: true, composed: true, cancelable: true });
+    return !target.dispatchEvent(e);
+  },
+  /** Attend un événement sur \`target\` (ou la condition \`ok\`), en ms. */
+  wait(target, type, timeoutMs, ok) {
+    return new Promise((resolve, reject) => {
+      const t0 = performance.now();
+      const timer = setTimeout(() => reject(new Error(type + " : rien en " + timeoutMs + " ms")), timeoutMs);
+      const on = (e) => {
+        if (ok && !ok(e)) return;
+        clearTimeout(timer);
+        target.removeEventListener(type, on);
+        resolve(performance.now() - t0);
+      };
+      target.addEventListener(type, on);
+    });
+  },
+  /** Attend que \`ok()\` soit vrai. */
+  async until(ok, timeoutMs, what) {
+    const end = performance.now() + timeoutMs;
+    while (!ok()) {
+      if (performance.now() > end) throw new Error(what + " : pas atteint en " + timeoutMs + " ms");
+      await new Promise((r) => setTimeout(r, 50));
+    }
+  },
+  /** Audit axe-core de \`el\` (Shadow DOM compris) : les violations, en clair. */
+  async axe(el) {
+    const r = await axe.run(el, { resultTypes: ["violations"] });
+    return r.violations.map((v) => v.id + " — " + v.help + " : " + v.nodes.map((n) => JSON.stringify(n.target)).join(", "));
+  },
+};
+`;
+
+const lookup = findChrome();
+const runnable = lookup.path !== null && hasFfmpeg();
+const why = lookup.path === null ? lookup.reason : "ffmpeg introuvable";
+
+if (!runnable && !lookup.required)
+  console.warn(
+    `\n⚠  <nodefony-player> au banc Chrome : tests SAUTÉS, l'élément n'est PAS vérifié — ${why}.\n`,
+  );
+
+if (!runnable && lookup.required)
+  describe("<nodefony-player> au banc Chrome", () => {
+    it(`Chrome et ffmpeg sont exigés (${CHROME_REQUIRED_ENV}=1)`, () => {
+      expect.fail(why);
+    });
+  });
+
+describe.skipIf(!runnable)(
+  runnable
+    ? "<nodefony-player> au banc Chrome (Chrome sans écran, hls.js réel)"
+    : `<nodefony-player> au banc Chrome — SAUTÉ : ${why}`,
+  () => {
+    let chrome: IHeadlessChrome | null = null;
+    let bench: IBench | null = null;
+    let workdir = "";
+    const measures: string[] = [];
+    const measure = (line: string) => measures.push(line);
+
+    const page = <T>(expression: string, timeoutMs?: number): Promise<T> => {
+      if (chrome === null) throw new Error("Chrome n'est pas lancé");
+      return chrome.evaluate<T>(expression, timeoutMs);
+    };
+    /** Exécute un corps de fonction asynchrone dans la page (`el` : l'élément `#p`). */
+    const run = <T>(body: string, timeoutMs = 20_000): Promise<T> =>
+      page<T>(
+        `(async () => { const el = document.getElementById("p"); ${body} })()`,
+        timeoutMs,
+      );
+    const url = (path: string): string => `${bench?.origin ?? ""}${path}`;
+    const VOD = (): string => url("/vod/master.m3u8");
+
+    beforeAll(async () => {
+      workdir = mkdtempSync(join(tmpdir(), "nodefony-element-"));
+      generate(workdir, null);
+      bench = await serve(workdir);
+      const code = await bundleIife(PAGE_MODULE, "ElementBench", {
+        plugins: [virtualPage],
+        define: { "process.env.NODE_ENV": '"production"' },
+      });
+      chrome = await launchChrome(lookup.path ?? "", [
+        "--autoplay-policy=no-user-gesture-required",
+      ]);
+      await openBenchPage(chrome, bench.origin);
+      await page(code);
+      await page(readFileSync(AXE, "utf8"));
+      await page(HARNESS);
+      await page(`ElementBench.defineNodefonyPlayer(); true`);
+    }, 90_000);
+
+    beforeEach(async () => {
+      if (chrome !== null) await page(`document.body.replaceChildren(); true`);
+    });
+
+    afterAll(async () => {
+      await chrome?.close();
+      await bench?.close();
+      if (workdir !== "") rmSync(workdir, { recursive: true, force: true });
+      if (measures.length > 0)
+        console.log(
+          `\n<nodefony-player> au banc Chrome — mesures :\n  ${measures.join("\n  ")}\n`,
+        );
+    });
+
+    it("page HTML sans framework : déclarée en balisage, l'élément lit, relaie les événements et tient le contrat HTMLVideoElement", async () => {
+      const r = await run<{
+        firstMs: number;
+        bubbled: number;
+        states: number;
+        media: string[];
+        paused: boolean;
+        t: number;
+        duration: number;
+        width: number;
+        phase: string;
+        controlsShown: boolean;
+        time: string;
+        seekShown: boolean;
+        liveShown: boolean;
+        role: string | null;
+        tabIndex: number;
+        label: string | null;
+      }>(`
+        const got = { bubbled: 0, states: 0, media: new Set() };
+        document.addEventListener("firstframe", () => got.bubbled++);
+        document.addEventListener("statechange", () => got.states++);
+        document.body.innerHTML = '<nodefony-player id="p" src=${JSON.stringify(VOD())} controls muted autoplay></nodefony-player>';
+        const p = document.getElementById("p");
+        for (const t of ["loadedmetadata", "playing", "timeupdate", "durationchange"])
+          p.addEventListener(t, () => got.media.add(t));
+        const firstMs = await eb.wait(p, "firstframe", 8000);
+        await eb.until(() => p.currentTime > 0.5, 8000, "la lecture avance");
+        const sr = p.shadowRoot;
+        return {
+          firstMs, bubbled: got.bubbled, states: got.states, media: [...got.media].sort(),
+          paused: p.paused, t: p.currentTime, duration: p.duration, width: p.videoWidth,
+          phase: p.state.phase,
+          controlsShown: !sr.querySelector('[part=controls]').hidden,
+          time: sr.querySelector('[part=time]').textContent,
+          seekShown: !sr.querySelector('[part=seek]').hidden,
+          liveShown: !sr.querySelector('[part=live]').hidden,
+          role: p.getAttribute("role"), tabIndex: p.tabIndex, label: p.getAttribute("aria-label"),
+        };
+      `);
+      measure(`page HTML : première image ${r.firstMs.toFixed(0)} ms`);
+      // Les événements du lecteur traversent la frontière du Shadow DOM.
+      expect(r.bubbled).toBe(1);
+      expect(r.states).toBeGreaterThan(0);
+      // Les événements média, relayés sur l'élément.
+      expect(r.media).toEqual([
+        "durationchange",
+        "loadedmetadata",
+        "playing",
+        "timeupdate",
+      ]);
+      expect(r.paused).toBe(false);
+      expect(r.t).toBeGreaterThan(0.5);
+      expect(r.duration).toBeGreaterThan(20);
+      expect(r.width).toBeGreaterThan(0);
+      expect(r.phase).toBe("playing");
+      expect(r.controlsShown).toBe(true);
+      expect(r.time).toMatch(/^\d+:\d\d \/ \d+:\d\d$/);
+      expect(r.seekShown).toBe(true);
+      expect(r.liveShown).toBe(false);
+      expect(r.role).toBe("region");
+      expect(r.tabIndex).toBe(0);
+      expect(r.label).toBe("Lecteur vidéo");
+    });
+
+    it("balise au choix, posée avant la déclaration : l'élément se met à niveau ; la déclaration est idempotente", async () => {
+      const r = await run<{
+        before: boolean;
+        after: boolean;
+        same: boolean;
+        first: boolean;
+      }>(`
+        document.body.innerHTML = '<late-player id="p" src=${JSON.stringify(VOD())} muted autoplay></late-player>';
+        const p = document.getElementById("p");
+        const before = "player" in p;
+        const A = ElementBench.defineNodefonyPlayer("late-player");
+        const B = ElementBench.defineNodefonyPlayer("late-player");
+        await eb.wait(p, "firstframe", 8000);
+        return { before, after: p instanceof A, same: A === B, first: p.state.firstFrameMs !== null };
+      `);
+      expect(r).toEqual({
+        before: false,
+        after: true,
+        same: true,
+        first: true,
+      });
+    });
+
+    it("page React 19 sans adaptateur : propriétés riches posées, événements reçus par onxxx, démontage propre", async () => {
+      const r = await run<{
+        react: string;
+        firstMs: number;
+        states: number;
+        retries: number | undefined;
+        optionsAttr: string | null;
+        controlsAttr: boolean;
+        muted: boolean;
+        playing: boolean;
+        afterUnmount: {
+          connected: boolean;
+          player: boolean;
+          statesAfter: number;
+        };
+      }>(`
+        const box = document.createElement("div");
+        document.body.append(box);
+        const got = { first: 0, states: 0 };
+        const t0 = performance.now();
+        let firstMs = -1;
+        const root = ElementBench.mountReact(box, {
+          id: "p",
+          src: ${JSON.stringify(VOD())},
+          controls: true,
+          muted: true,
+          autoplay: true,
+          options: { retries: 0 },
+          onfirstframe: () => { got.first++; firstMs = performance.now() - t0; },
+          onstatechange: () => { got.states++; },
+        });
+        const p = box.querySelector("nodefony-player");
+        await eb.until(() => got.first > 0, 8000, "première image par React");
+        const seen = { retries: p.options.retries, optionsAttr: p.getAttribute("options"),
+          controlsAttr: p.hasAttribute("controls"), muted: p.muted, playing: !p.paused };
+        root.unmount();
+        const statesAtUnmount = got.states;
+        await new Promise((r) => setTimeout(r, 1500));
+        return {
+          react: ElementBench.reactVersion, firstMs, states: got.states, ...seen,
+          afterUnmount: { connected: p.isConnected, player: p.player !== null, statesAfter: got.states - statesAtUnmount },
+        };
+      `);
+      measure(
+        `page React ${r.react} : première image ${r.firstMs.toFixed(0)} ms`,
+      );
+      expect(r.react).toMatch(/^19\./);
+      expect(r.states).toBeGreaterThan(0);
+      // Donnée riche : propriété, jamais attribut.
+      expect(r.retries).toBe(0);
+      expect(r.optionsAttr).toBeNull();
+      // Scalaire : propriété reflétée en attribut.
+      expect(r.controlsAttr).toBe(true);
+      expect(r.muted).toBe(true);
+      expect(r.playing).toBe(true);
+      // Démonté : le moteur est détruit, plus aucun événement.
+      expect(r.afterUnmount).toEqual({
+        connected: false,
+        player: false,
+        statesAfter: 0,
+      });
+    });
+
+    it("télécommande et clavier : OK, ±10 s, descente dans les commandes, parcours, muet, langue, plein écran", async () => {
+      const r = await run<{
+        screen: string;
+        pausedByOk: boolean;
+        resumedBySpace: boolean;
+        forward: number;
+        back: number;
+        path: string[];
+        mute: boolean[];
+        lang: [string, string];
+        audioMs: number;
+        fullscreen: [boolean, boolean];
+        escapeOutside: boolean;
+        unknown: boolean;
+      }>(`
+        document.body.innerHTML = '<nodefony-player id="p" src=${JSON.stringify(VOD())} controls muted autoplay></nodefony-player>';
+        const p = document.getElementById("p");
+        await eb.wait(p, "firstframe", 8000);
+        await eb.until(() => p.state.audioTracks.length === 2, 4000, "deux pistes son");
+        p.focus();
+        const screen = eb.focus(p);
+        // OK met en pause, Espace relance.
+        eb.press("Enter");
+        const pausedByOk = p.paused;
+        eb.press(" ");
+        await eb.until(() => !p.paused, 3000, "relance par Espace");
+        const resumedBySpace = !p.paused;
+        // ±10 s.
+        const t0 = p.currentTime;
+        eb.press("ArrowRight");
+        await eb.wait(p, "seeked", 5000);
+        const forward = p.currentTime - t0;
+        const t1 = p.currentTime;
+        eb.press("ArrowLeft");
+        await eb.wait(p, "seeked", 5000);
+        const back = p.currentTime - t1;
+        // Bas descend dans les commandes, gauche et droite y circulent, haut remonte.
+        const path = [];
+        for (const key of ["ArrowDown", "ArrowRight", "ArrowRight", "ArrowRight", "ArrowRight", "ArrowLeft", "ArrowUp"]) {
+          eb.press(key);
+          path.push(eb.focus(p));
+        }
+        // Muet.
+        const mute = [p.muted];
+        eb.press("m"); mute.push(p.muted);
+        eb.press("m"); mute.push(p.muted);
+        // Langue suivante.
+        const langOf = () => p.state.audioTracks.find((t) => t.id === p.state.audioTrack)?.lang ?? "";
+        const before = langOf();
+        const a0 = performance.now();
+        eb.press("a");
+        await eb.until(() => langOf() !== before && !p.paused && p.state.phase === "playing", 5000, "langue suivante");
+        const audioMs = performance.now() - a0;
+        const lang = [before, langOf()];
+        // Plein écran, puis Retour.
+        eb.press("f");
+        await eb.until(() => document.fullscreenElement === p, 3000, "plein écran");
+        const inFs = document.fullscreenElement === p;
+        p.focus();
+        eb.press("Escape");
+        await eb.until(() => document.fullscreenElement === null, 3000, "sortie du plein écran");
+        const fullscreen = [inFs, document.fullscreenElement === p];
+        // Hors plein écran, Retour est laissé à l'application ; une touche inconnue aussi.
+        const escapeOutside = eb.press("Escape");
+        const unknown = eb.press("x");
+        return { screen, pausedByOk, resumedBySpace, forward, back, path, mute, lang, audioMs, fullscreen, escapeOutside, unknown };
+      `);
+      measure(
+        `touche « a » → langue suivante, lecture reprise : ${r.audioMs.toFixed(0)} ms`,
+      );
+      expect(r.screen).toBe("screen");
+      expect(r.pausedByOk).toBe(true);
+      expect(r.resumedBySpace).toBe(true);
+      expect(r.forward).toBeGreaterThan(8.5);
+      expect(r.forward).toBeLessThan(11.5);
+      expect(r.back).toBeLessThan(-8.5);
+      expect(r.back).toBeGreaterThan(-11.5);
+      // « live » est caché en VOD : le parcours le saute, et boucle.
+      expect(r.path).toEqual([
+        "play",
+        "mute",
+        "audio",
+        "fullscreen",
+        "play",
+        "fullscreen",
+        "screen",
+      ]);
+      expect(r.mute).toEqual([true, false, true]);
+      expect(r.lang).toEqual(["fr", "en"]);
+      expect(r.fullscreen).toEqual([true, false]);
+      expect(r.escapeOutside).toBe(false);
+      expect(r.unknown).toBe(false);
+    });
+
+    it("direct : « Direct » affiché, pas de barre de position, gauche et droite laissées à l'application", async () => {
+      const r = await run<{
+        time: string;
+        seekShown: boolean;
+        liveShown: boolean;
+        arrows: boolean[];
+        liveLabel: string | null;
+      }>(`
+        document.body.innerHTML = '<nodefony-player id="p" src=${JSON.stringify(url("/live/master.m3u8"))} live controls muted autoplay></nodefony-player>';
+        const p = document.getElementById("p");
+        await eb.wait(p, "firstframe", 8000);
+        p.focus();
+        const sr = p.shadowRoot;
+        return {
+          time: sr.querySelector('[part=time]').textContent,
+          seekShown: !sr.querySelector('[part=seek]').hidden,
+          liveShown: !sr.querySelector('[part=live]').hidden,
+          liveLabel: sr.querySelector('[part=live]').getAttribute("aria-label"),
+          arrows: [eb.press("ArrowLeft"), eb.press("ArrowRight")],
+        };
+      `);
+      expect(r).toEqual({
+        time: "Direct",
+        seekShown: false,
+        liveShown: true,
+        liveLabel: "Revenir au direct",
+        arrows: [false, false],
+      });
+    });
+
+    it("commandes de l'application dans le slot : la barre de secours disparaît, bas y conduit le focus", async () => {
+      const r = await run<{
+        assigned: number;
+        fallbackRendered: boolean;
+        focus: string;
+        taken: boolean;
+      }>(`
+        document.body.innerHTML = '<nodefony-player id="p" src=${JSON.stringify(VOD())} muted><div slot="controls"><button id="mine">À moi</button></div></nodefony-player>';
+        const p = document.getElementById("p");
+        await eb.wait(p, "loadedmetadata", 8000);
+        const sr = p.shadowRoot;
+        p.focus();
+        const taken = eb.press("ArrowDown");
+        return {
+          assigned: sr.querySelector("slot").assignedElements().length,
+          fallbackRendered: sr.querySelector("[part=controls]").getClientRects().length > 0,
+          focus: document.activeElement.id,
+          taken,
+        };
+      `);
+      expect(r).toEqual({
+        assigned: 1,
+        fallbackRendered: false,
+        focus: "mine",
+        taken: true,
+      });
+    });
+
+    it("axe-core : aucune violation, en lecture avec commandes", async () => {
+      const violations = await run<string[]>(`
+        document.body.innerHTML = '<main><h1>Banc</h1><nodefony-player id="p" src=${JSON.stringify(VOD())} controls muted autoplay></nodefony-player></main>';
+        const p = document.getElementById("p");
+        await eb.wait(p, "firstframe", 8000);
+        await eb.until(() => !p.shadowRoot.querySelector("[part=audio]").hidden, 4000, "bouton de langue");
+        return eb.axe(p);
+      `);
+      expect(violations).toEqual([]);
+    });
+
+    it("erreur définitive : `error` sans bulle, code stable, message annoncé (role=alert), « Réessayer » ; axe-core sans violation", async () => {
+      const r = await run<{
+        reason: string;
+        bubbled: number;
+        messageShown: boolean;
+        message: string;
+        role: string | null;
+        spinnerShown: boolean;
+        retry: string;
+        relabelled: string;
+        violations: string[];
+      }>(`
+        document.body.innerHTML = "<main><h1>Banc</h1></main>";
+        let bubbled = 0;
+        document.addEventListener("error", () => bubbled++);
+        const p = document.createElement("nodefony-player");
+        p.id = "p";
+        p.options = { retries: 0 };
+        p.controls = true;
+        p.src = ${JSON.stringify(url("/absent/master.m3u8"))};
+        let reason = "";
+        p.addEventListener("error", (e) => { reason = e.detail.reason; });
+        document.querySelector("main").append(p);
+        await eb.until(() => reason !== "", 10000, "erreur définitive");
+        const sr = p.shadowRoot;
+        const msg = sr.querySelector("[part=message]");
+        const out = {
+          reason, bubbled,
+          messageShown: !msg.hidden,
+          message: msg.querySelector("p").textContent,
+          role: msg.getAttribute("role"),
+          spinnerShown: !sr.querySelector("[part=spinner]").hidden,
+          retry: sr.querySelector("[part=retry]").textContent,
+          violations: await eb.axe(p),
+        };
+        p.labels = { retry: "Retry" };
+        out.relabelled = sr.querySelector("[part=retry]").textContent;
+        return out;
+      `);
+      expect(r).toEqual({
+        reason: "network",
+        bubbled: 0,
+        messageShown: true,
+        message: "Le flux est injoignable.",
+        role: "alert",
+        spinnerShown: false,
+        retry: "Réessayer",
+        relabelled: "Retry",
+        violations: [],
+      });
+    });
+  },
+);

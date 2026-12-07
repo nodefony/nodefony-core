@@ -25,8 +25,8 @@ const COMPILE = { timeout: 60_000 };
  *     directive `/// <reference lib="dom" />` rechargerait le DOM en silence ;
  *  3. chaque partie n'importe que ce que son entrée a le droit de tirer ;
  *  4. les `.d.ts` ÉMIS se compilent chez un consommateur sans DOM ni Node ;
- *  5. les entrées navigateur (`web`, `web/video`, `web/player`) se CHARGENT
- *     sans DOM : elles n'y touchent qu'à l'appel ;
+ *  5. les entrées navigateur (`web`, `web/video`, `web/player`,
+ *     `web/player/element`) se CHARGENT sans DOM : elles n'y touchent qu'à l'appel ;
  *  6. toute la lib compile sous les options du paquet de destination, plus
  *     strictes que celles d'une application.
  */
@@ -174,6 +174,8 @@ const ZONES: {
    * relatifs une fois la lib dans le paquet `nodefony`.
    */
   packages?: Readonly<Record<string, string>>;
+  /** Sous-dossiers de `inside` interdits quand même (une entrée qui en tire une autre, plus lourde). */
+  outside?: readonly string[];
 }[] = [
   {
     name: "media (modèle)",
@@ -195,9 +197,20 @@ const ZONES: {
     // Le moteur de lecture : ni la console son ni le désentrelaceur (budget,
     // ADR lecteur-generique) ; hls.js par son seul adaptateur, à la demande.
     name: "media/web/player",
-    files: () => filesOf(path.join("web", "player")),
+    files: () =>
+      filesOf(path.join("web", "player")).filter(
+        (f) => !show(f).startsWith("web/player/element/"),
+      ),
     inside: ["web/player"],
+    // Le moteur ne tire jamais le Web Component (8 Ko de plus).
+    outside: ["web/player/element"],
     packages: { "hls.js": "web/player/engines/hlsjs.ts" },
+  },
+  {
+    // Le Web Component : le moteur, rien d'autre.
+    name: "media/web/player/element",
+    files: () => filesOf(path.join("web", "player", "element")),
+    inside: ["web/player"],
   },
   {
     name: "media/web",
@@ -232,7 +245,10 @@ function trespasses(
         continue;
       }
       const target = show(path.resolve(path.dirname(file), spec));
-      if (!zone.inside.some((dir) => target.startsWith(`${dir}/`)))
+      if (
+        !zone.inside.some((dir) => target.startsWith(`${dir}/`)) ||
+        zone.outside?.some((dir) => target.startsWith(`${dir}/`)) === true
+      )
         out.push(`${show(file)} → ${spec}`);
     }
   }
@@ -313,6 +329,16 @@ describe(
 );
 
 describe("lib média — chaque entrée ne tire que son poids", COMPILE, () => {
+  it("le contrôle mord : le moteur qui tire le Web Component est vu", () => {
+    const zone = ZONES.find((z) => z.name === "media/web/player");
+    if (zone === undefined) throw new Error("zone media/web/player absente");
+    const probe = path.join(MEDIA, "web", "player", "__probe__.ts");
+    const virtual = new Map([[probe, 'export * from "./element/index";\n']]);
+    expect(trespasses(zone, virtual)).toEqual([
+      "web/player/__probe__.ts → ./element/index",
+    ]);
+  });
+
   for (const zone of ZONES) {
     it(`${zone.name} n'importe que ${zone.inside.join(", ")}${
       zone.packages
@@ -439,9 +465,11 @@ describe(
       const web = await import("../src/web/index");
       const video = await import("../src/web/video/index");
       const player = await import("../src/web/player/index");
+      const element = await import("../src/web/player/element/index");
       expect(typeof web.createAudioEngine).toBe("function");
       expect(typeof video.deinterlace).toBe("function");
       expect(typeof player.createPlayer).toBe("function");
+      expect(typeof element.defineNodefonyPlayer).toBe("function");
       // Le chargement n'a rien posé non plus sur l'hôte.
       expect(HOST.filter((name) => name in globalThis)).toEqual([]);
     });
@@ -552,7 +580,7 @@ describe(
  * Garde 7 — `stripInternal`. Le paquet publie ses `.d.ts` sans ce qui porte
  * `@internal` (exports qui ne servent qu'aux tests). Si une signature PUBLIQUE
  * cite un type interne, le `.d.ts` publié référence un nom qui n'y est plus :
- * rien ne casse ici, tout casse chez l'utilisateur. On émet donc les six
+ * rien ne casse ici, tout casse chez l'utilisateur. On émet donc les sept
  * entrées comme le paquet (DOM chargé : `web/` en a besoin) et on recompile
  * ce qui est émis.
  */
@@ -562,6 +590,7 @@ const ENTRY_FILES = [
   "web/index.ts",
   "web/video/index.ts",
   "web/player/index.ts",
+  "web/player/element/index.ts",
   "web/testing/index.ts",
 ].map((f) => path.join(MEDIA, f));
 
