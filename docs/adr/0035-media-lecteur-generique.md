@@ -403,7 +403,12 @@ Les cinq entrées existantes : 6 / 22 / 8 / 7 / 1 Ko gzip (D13 de l'ADR média).
 - **hls.js est hors budget**, chargé à la demande (import dynamique, seulement
   si le navigateur ne lit pas le HLS nativement) : 189,5 Ko gzip mesuré pour la
   1.7.4 complète. Sa variante `light` retire l'audio alterné et les
-  sous-titres : inutilisable pour le multi-langues.
+  sous-titres : inutilisable pour le multi-langues. _Décidé par l'auteur le
+  2026-12-07_ : le paquet le déclare en `peerDependencies` **optionnelle**
+  (`peerDependenciesMeta`, `"hls.js": "^1.7.4"`) — qui lit du HLS
+  l'installe, une application audio seule ne paie rien (même logique que
+  les entrées séparées) ; écartés : `dependencies` (installé chez tous),
+  rien (panne au premier chargement, sans signal).
 - Le module WebAssembly, s'il existe (f), est hors budget et jamais chargé sans
   flux PAFF à décoder.
 
@@ -765,6 +770,16 @@ contain`), la `<video>` visible sur les côtés : il prend désormais le
    _Décidé par l'auteur le 2026-12-07_ : aux normes Fetch, sans framework ;
    la VOD d'abord ; le ré-encodage est un crochet de l'application (la lib ne
    lance aucun processus).
+
+   _Décidé par l'auteur le 2026-12-07_ — **où vit le code serveur** : la
+   logique reste dans la lib (`nodefony/media/server`, sans framework), et le
+   core ajoutera plus tard une fine façade Nodefony (service ou contrôleur
+   prêt à l'emploi qui appelle `respond()`). Pourquoi : le contrat
+   lecteur ↔ serveur (`paff`, `entry`, `at`) reste en UN endroit, versionné
+   et testé avec le lecteur ; le code sert aussi hors Nodefony (autre
+   serveur, service worker) ; le développeur Nodefony trouve quand même son
+   outil côté serveur. Écarté : tout mettre côté serveur du core (contrat
+   coupé en deux, dépendance au framework).
 
    _VOD faite le 2026-12-07_ — entrée `media/server` (`server/`, zone
    `server` + `format` du contrôle isomorphe) :

@@ -287,9 +287,10 @@ hls.js ailleurs), relance, surveille l'image, change de langue, tient le différ
 télécommande, et rend chaque panne **codée**.
 
 **hls.js n'est pas embarqué** : le moteur l'importe à la demande (`import("hls.js")`, version
-**complète** 1.7.x — la variante `light` ignore les langues). Vérifie qu'il est dans les
-dépendances de l'application : sans lui, un empaqueteur refuse l'import au build, et sinon la
-lecture hors Safari tombe en `network` (détail `engine-load`) dès le premier chargement.
+**complète** 1.7.x — la variante `light` ignore les langues). Le paquet le déclare en dépendance
+_peer_ **optionnelle** : l'application qui lit du HLS l'installe elle-même (`hls.js@^1.7.4`).
+Sans lui, un empaqueteur refuse l'import au build ; sinon la lecture hors Safari tombe en
+`network` (détail `engine-load`) dès le premier chargement.
 `options.loadHls` charge une autre version ou un autre découpage.
 
 ```ts
