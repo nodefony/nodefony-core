@@ -75,7 +75,12 @@ const dossierKeycloak = () => scaffoldWithContribution().dest;
 const lire = (dest: string, ...rel: string[]) =>
   readFileSync(path.join(dest, ...rel), "utf8");
 
-describe("contribution Keycloak de @nodefony/security", () => {
+// Chaque cas REND une application entière sur disque (`runScaffold`) : environ
+// 1,4 s sous Windows, davantage avec --demo — le délai de 5 s d’un test
+// unitaire y tombait (job windows-latest). Même règle que `create.test.ts`.
+const slow = { timeout: 30_000 };
+
+describe("contribution Keycloak de @nodefony/security", slow, () => {
   it("pose le realm et TOUS les thèmes, en vrais fichiers, à l'endroit que le compose monte", () => {
     const { dest, written, kept } = scaffoldWithContribution();
     assert.include(written, APP_KEYCLOAK_REALM_FILE);
