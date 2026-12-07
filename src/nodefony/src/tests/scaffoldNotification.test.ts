@@ -129,6 +129,10 @@ describe("moteur — create notification (in-project)", () => {
     );
     expect(test).toContain("unsubscribeUrl");
     expect(r.notes?.join("\n")).toContain('purpose: "promotional"');
+    // L'essai par la CLI, sans --data : la commande lit preview.json.
+    expect(r.notes?.join("\n")).toContain(
+      "notification:send --to <adresse> --template monthly --locale en",
+    );
   });
 
   it("sans --kind, un nom qui EST une famille la désigne", () => {

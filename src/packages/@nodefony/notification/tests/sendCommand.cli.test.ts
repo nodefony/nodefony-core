@@ -123,6 +123,42 @@ describe.skipIf(!ACTIVE || SMTP === undefined || API === undefined)(
       });
     }, 120_000);
 
+    it("gabarit sans --data : il part avec son preview.json, et la commande le dit", async () => {
+      const r = await cli(
+        [
+          "notification:send",
+          "--to",
+          "ada@example.org",
+          "--template",
+          "welcome",
+          "--locale",
+          "fr",
+        ],
+        decor("preview.db", SMTP ?? ""),
+      );
+      const out = plain(r.stdout);
+      expect(r.code, `${out}\n${plain(r.stderr)}`).toBe(0);
+      expect(out).toContain(
+        path.join("nodefony", "notifications", "welcome", "preview.json"),
+      );
+      const id = /✓ message remis — ([0-9a-f-]{36})/.exec(out)?.[1];
+      const search = await fetch(
+        `${API ?? ""}/api/v1/search?query=${encodeURIComponent(`message-id:${id ?? ""}`)}`,
+      );
+      const body = (await search.json()) as {
+        messages: { ID: string; Subject: string }[];
+      };
+      // `{ "name": "Ada" }` de preview.json, rendu par fr.subject.eta.
+      expect(body.messages.map((m) => m.Subject)).toEqual([
+        "Bienvenue sur Nodefony, Ada",
+      ]);
+      await fetch(`${API ?? ""}/api/v1/messages`, {
+        method: "DELETE",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ IDs: body.messages.map((m) => m.ID) }),
+      });
+    }, 120_000);
+
     it("fournisseur injoignable : jamais « remis » — code EX_TEMPFAIL, le geste pour voir la cause", async () => {
       const r = await cli(
         [

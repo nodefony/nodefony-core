@@ -464,6 +464,25 @@ des modules ; chacun s'ouvre sur sa page d'aperçu :
 - **Contrôle hors ligne** : un bandeau en tête de page donne les défauts du courriel affiché — le
   même contrôle que la commande ci-dessous.
 
+### Envoyer un essai depuis la ligne de commande
+
+`notification:send` envoie un courriel et dit s'il est parti — pour vérifier un fournisseur ou
+recevoir un gabarit dans une vraie boîte (Mailpit en développement) :
+
+```bash
+npx nodefony notification:send --to ada@example.org --template welcome --locale fr
+npx nodefony notification:send --to ada@example.org --template welcome --data '{"name":"Ada"}'
+npx nodefony notification:send --to ada@example.org --subject "Essai" --text "Le fournisseur répond."
+```
+
+- **Sans `--data`**, le gabarit part avec son `preview.json` : le courriel que l'aperçu
+  montre. La commande affiche le fichier lu, pour qu'un envoi aux valeurs d'exemple ne passe pas
+  pour un vrai.
+- **Le canal courriel doit exister** : `NF_NOTIFICATION_MAIL_URL` posée, sinon la commande le dit.
+- **Code de sortie** : `0` remis, `1` échec ou refus, `75` encore en route mais rangé en base
+  (une instance le remettra : ne pas le renvoyer).
+- Dans le terminal de développement : `/nodefony notification:send …`.
+
 ### Contrôler un courriel hors ligne
 
 Savoir si un courriel s'affichera chez Gmail, Outlook ou Orange ne demande ni Docker ni envoi :
@@ -1118,9 +1137,12 @@ verdict qu'on lui dicte — de quoi éprouver réessais et échecs sans réseau.
 | `NOTIFICATION_CHANNEL_TAKEN`                   | deux canaux sous le même nom                                                                                                                                                      |
 | `NOTIFICATION_INVALID_CHANNEL`                 | nom de canal hors de 1 à 32 caractères parmi lettres, chiffres, « . _ : - »                                                                                                       |
 | `NOTIFICATION_INVALID_DELAY`                   | `delayMs` négatif ou non fini                                                                                                                                                     |
+| `NOTIFICATION_INVALID_TIMEOUT`                 | `timeoutMs` de `sendAndWait` qui n’est pas un entier fini, > 0 et < 2^31 — refusé avant tout dépôt                                                                                |
 | `NOTIFICATION_TRANSACTION_WITHOUT_COMMIT_HOOK` | transaction sans `afterCommit`                                                                                                                                                    |
 | `NOTIFICATION_NOT_STARTED`                     | envoi avant le démarrage du Kernel, ou après l'arrêt                                                                                                                              |
 | `NOTIFICATION_STORE_UNAVAILABLE`               | rangement nommé introuvable, en production                                                                                                                                        |
+| `NOTIFICATION_UNKNOWN_STORE`                   | `store` autre que `auto`, `memory`, `drizzle` ou `mongoose`                                                                                                                       |
+| `NOTIFICATION_MAIL_URL`                        | `notification.mail.url` illisible (ni `smtp://` ni `smtps://`) — le message ne recopie jamais l’URL, qui porte le mot de passe                                                    |
 | `NOTIFICATION_MAIL_INVALID`                    | courriel malformé (champ nommé) — rien n'est déposé                                                                                                                               |
 | `NOTIFICATION_MAIL_HEADER_INJECTION`           | fin de ligne dans un en-tête — rien n'est déposé                                                                                                                                  |
 | `NOTIFICATION_ATTACHMENT_TOO_MANY`             | plus de pièces que `mail.attachments.maxCount`                                                                                                                                    |

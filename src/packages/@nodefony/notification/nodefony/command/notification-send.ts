@@ -60,7 +60,11 @@ export type SendRequest =
       readonly template: string;
       readonly to: string;
       readonly locale: string | undefined;
-      readonly data: Readonly<Record<string, unknown>>;
+      /**
+       * Données passées au gabarit ; `null` = pas de `--data` : celles de
+       * son `preview.json`, les valeurs d'exemple que l'aperçu montre.
+       */
+      readonly data: Readonly<Record<string, unknown>> | null;
       readonly timeoutMs: number;
     };
 
@@ -70,6 +74,9 @@ export type SendRequest =
  * Un message s'écrit de deux façons, exclusives : sujet et texte (ou HTML) à
  * la main, ou un gabarit (`--template`, `--locale`, `--data`) qui fournit les
  * trois. Mélanger les deux est refusé plutôt que d'en ignorer une moitié.
+ * Sans `--data`, le gabarit part avec les données de son `preview.json` :
+ * c'est le courriel que l'aperçu montre, et le recopier à la main en JSON sur
+ * la ligne de commande n'apprenait rien.
  *
  * @param opts - options de la ligne de commande.
  * @returns la demande, ou le refus à afficher, qui nomme l'option fautive.
@@ -110,7 +117,7 @@ export function readSendRequest(
           "--template fournit le sujet, le texte et le HTML : retire --subject, --text et --html",
       };
     }
-    let data: Readonly<Record<string, unknown>> = {};
+    let data: Readonly<Record<string, unknown>> | null = null;
     if (opts.data !== undefined) {
       let parsed: unknown;
       try {
@@ -293,7 +300,8 @@ class NotificationSend extends Command {
         ...options,
         examples: [
           'nodefony notification:send --to ada@example.org --subject "Essai" --text "Le fournisseur répond."',
-          'nodefony notification:send --to ada@example.org --template welcome --locale fr --data \'{"name":"Ada"}\'',
+          "nodefony notification:send --to ada@example.org --template welcome --locale fr",
+          'nodefony notification:send --to ada@example.org --template welcome --data \'{"name":"Ada"}\'',
         ],
       },
     );
@@ -304,7 +312,10 @@ class NotificationSend extends Command {
     this.addOption("--html <html>", "corps en HTML");
     this.addOption("--template <name>", "gabarit (welcome, security:…)");
     this.addOption("--locale <tag>", "langue du gabarit (fr, en-GB…)");
-    this.addOption("--data <json>", "données du gabarit, objet JSON");
+    this.addOption(
+      "--data <json>",
+      "données du gabarit, objet JSON (défaut : son preview.json)",
+    );
     this.addOption(
       "--timeout <seconds>",
       `attente maximale de l'issue (défaut ${DEFAULT_TIMEOUT_S})`,
@@ -346,12 +357,7 @@ class NotificationSend extends Command {
           : mailFromTemplate(
               request.to,
               request.template,
-              await service.compose(request.template, {
-                ...(request.locale === undefined
-                  ? {}
-                  : { locale: request.locale }),
-                data: request.data,
-              }),
+              await this.#composeTemplate(service, request),
             );
       result = await service.sendAndWait(MAIL, message, {
         timeoutMs: request.timeoutMs,
@@ -377,6 +383,43 @@ class NotificationSend extends Command {
     );
     if (exitCode !== 0) process.exitCode = exitCode;
     return this;
+  }
+
+  /**
+   * Compose le gabarit de la demande : avec `--data` si elle en porte, sinon
+   * par l'aperçu, qui lit `preview.json` et compose par le même chemin que
+   * `compose`. La source des données est dite, pour qu'un courriel parti avec
+   * des valeurs d'exemple ne passe pas pour un vrai.
+   *
+   * @throws NotificationError gabarit introuvable, `preview.json` invalide, ou
+   *   erreur de rendu (variable absente des données d'exemple).
+   */
+  async #composeTemplate(
+    service: NotificationService,
+    request: Extract<SendRequest, { kind: "template" }>,
+  ): Promise<IComposedMessage> {
+    if (request.data !== null) {
+      return service.compose(request.template, {
+        ...(request.locale === undefined ? {} : { locale: request.locale }),
+        data: request.data,
+      });
+    }
+    const preview = await service.previewTemplate(
+      request.template,
+      request.locale,
+    );
+    if (preview.error !== null) throw preview.error;
+    if (preview.message === null) {
+      throw new NotificationError(
+        `le gabarit « ${request.template} » ne se compose pas avec ses données d'exemple`,
+        "NOTIFICATION_TEMPLATE_INVALID",
+        { template: request.template },
+      );
+    }
+    process.stdout.write(
+      `${DIM}données : ${preview.dataFile ?? "aucune (pas de preview.json)"} — ${preview.locale}${RESET}\n`,
+    );
+    return preview.message;
   }
 }
 
