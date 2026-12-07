@@ -336,7 +336,12 @@ tout moteur, une `MediaError` qui dure 2 s déclenche une relance `decode`.
 
 Réaction : un lecteur neuf, à la position (VOD) ou au bord (direct) ;
 5 relances, attente de 1 s × n plafonnée à 30 s, puis l'erreur définitive.
-Un kiosque passe `retries: Infinity`. Rien ne court en pause, lecture refusée
+Un kiosque passe `retries: Infinity`. **Exception** (2026-12-07) : un
+`decode` avant toute image de la source n'a droit qu'à **une** relance, au
+segment suivant (ce qui couvre encore le segment d'arrivée refusé) ; un flux
+que le navigateur ne décode pas ne guérit pas au cinquième essai. Mesuré sur
+les enregistrements PAFF n° 4 et 6 dans Chrome : erreur codée en 4,5–5 s au
+lieu de 28 s. Rien ne court en pause, lecture refusée
 (pas de geste) ou onglet caché (Chrome y suspend le décodage de l'image).
 Erreurs codées par `PlayerError.reason` (`unsupported`, `network`, `decode`,
 `no-picture`, `stalled`) — `reason` et non `code`, comme `MediaRouteError` :
@@ -687,11 +692,22 @@ Chaque étape est livrable seule et vérifiable :
    plein écran de l'iPhone (`webkitEnterFullscreen`, sans canvas ni
    commandes) est écrit mais pas mesuré sur l'appareil.
 
-4. **Bascule de l'application** : `RecordingPlayer.svelte` puis
+4. **Bascule de l'application** [en cours] : `RecordingPlayer.svelte` puis
    `boxPlayer.svelte` deviennent des écrans au-dessus du Web Component ; ce
    qui est propre au fournisseur reste autour (c). _Fini quand_ : les deux
    anciens lecteurs n'ont plus de code de lecture, et la TV, le Mac et l'iPhone
    lisent le direct et les enregistrements, PAFF compris.
+
+   _`RecordingPlayer.svelte` fait le 2026-12-07_ : 291 → 87 lignes, un écran
+   au-dessus de `<nodefony-player entry>` (sauts de 30 s et Fermer autour,
+   désentrelaceur par `canvasRenderer`, coupé en kiosque). Entrées
+   `#media/web/player` et `#media/web/player/element` dans `package.json` ;
+   balise déclarée pour svelte-check (`frontend/src/nodefonyPlayer.d.ts`).
+   Sondé sur les vrais enregistrements servis par le Pi : n° 5 lu (première
+   image 0,8–1,2 s, saut réparé 0,7–0,9 s) ; n° 4 et 6 (PAFF) en erreur
+   `decode` codée, comme l'ancien lecteur qui ne les lisait pas non plus —
+   l'étape 1 les rendra lisibles.
+
 5. **L'assistant serveur** (d), écrit ici dans la lib, avec les leviers du
    démarrage rapide (premier segment court, segment suivant préparé) ; il
    part dans le core avec la lib.
