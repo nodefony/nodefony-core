@@ -207,6 +207,12 @@ const ZONES: {
     packages: { "hls.js": "web/player/engines/hlsjs.ts" },
   },
   {
+    // L'assistant serveur du lecteur : les formats, rien du navigateur.
+    name: "media/server",
+    files: () => filesOf("server"),
+    inside: ["server", "format"],
+  },
+  {
     // Le Web Component : le moteur, rien d'autre.
     name: "media/web/player/element",
     files: () => filesOf(path.join("web", "player", "element")),
@@ -461,12 +467,14 @@ describe(
       expect(HOST.filter((name) => name in globalThis)).toEqual([]);
     });
 
-    it("`media/web`, `media/web/video` et `media/web/player` se chargent, et exportent", async () => {
+    it("`media/web`, `media/web/video`, `media/web/player` et `media/server` se chargent, et exportent", async () => {
       const web = await import("../src/web/index");
       const video = await import("../src/web/video/index");
       const player = await import("../src/web/player/index");
       const element = await import("../src/web/player/element/index");
+      const server = await import("../src/server/index");
       expect(typeof web.createAudioEngine).toBe("function");
+      expect(typeof server.createHlsAssistant).toBe("function");
       expect(typeof video.deinterlace).toBe("function");
       expect(typeof player.createPlayer).toBe("function");
       expect(typeof element.defineNodefonyPlayer).toBe("function");
@@ -580,7 +588,7 @@ describe(
  * Garde 7 — `stripInternal`. Le paquet publie ses `.d.ts` sans ce qui porte
  * `@internal` (exports qui ne servent qu'aux tests). Si une signature PUBLIQUE
  * cite un type interne, le `.d.ts` publié référence un nom qui n'y est plus :
- * rien ne casse ici, tout casse chez l'utilisateur. On émet donc les sept
+ * rien ne casse ici, tout casse chez l'utilisateur. On émet donc les huit
  * entrées comme le paquet (DOM chargé : `web/` en a besoin) et on recompile
  * ce qui est émis.
  */
@@ -592,6 +600,7 @@ const ENTRY_FILES = [
   "web/player/index.ts",
   "web/player/element/index.ts",
   "web/testing/index.ts",
+  "server/index.ts",
 ].map((f) => path.join(MEDIA, f));
 
 const PUBLISHED: ts.CompilerOptions = {

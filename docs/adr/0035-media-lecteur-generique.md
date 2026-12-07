@@ -36,6 +36,12 @@ serveur (étapes 1 et 5).
 **Étape 3 faite** (2026-12-07) : `<nodefony-player>` (`web/player/element/`)
 est lu par une page HTML sans framework et une page React 19 sans adaptateur ;
 clavier, télécommande et axe-core vérifiés au banc Chrome (8 cas).
+**Étape 4 faite** (2026-12-07) sur la TV et le Mac, direct et
+enregistrements ; restent l'iPhone (non essayé) et les enregistrements PAFF
+(étape 1).
+**Étape 5, première livraison** (2026-12-07) : l'assistant serveur
+`media/server`, VOD tirée d'un fichier TS ; les enregistrements passent par
+lui. Le direct suivra.
 Chaque décision porte l'une de ces mentions :
 
 - **[décidé]** : validé par l'auteur, ou tranché par la veille et la mesure, le
@@ -556,6 +562,7 @@ Le streaming d'abord (D0). Classement de la veille, retenu.
 | ----------------------------------- | ----------------------------------------------------------------------------------- | ------------------------ |
 | `nodefony/media/web/player`         | le moteur : `createPlayer`, `IStreamEngine`, adaptateurs `hlsjs` et `native`, types | ≤ 10 Ko                  |
 | `nodefony/media/web/player/element` | `defineNodefonyPlayer(tag = "nodefony-player")` : le Web Component                  | ≤ 8 Ko en plus du moteur |
+| `nodefony/media/server`             | `createHlsAssistant`, `openTsVod` : l'assistant serveur (d), sans framework         | serveur : 5,8 Ko mesuré  |
 
 - **Le nom suit l'API** : `createPlayer` s'importe de `…/player`, l'élément
   `<nodefony-player>` de `…/player/element`. Un nom comme `…/stream` aurait
@@ -744,7 +751,34 @@ contain`), la `<video>` visible sur les côtés : il prend désormais le
 
 5. **L'assistant serveur** (d), écrit ici dans la lib, avec les leviers du
    démarrage rapide (premier segment court, segment suivant préparé) ; il
-   part dans le core avec la lib.
+   part dans le core avec la lib. [VOD faite ; direct à faire]
+
+   _Décidé par l'auteur le 2026-12-07_ : aux normes Fetch, sans framework ;
+   la VOD d'abord ; le ré-encodage est un crochet de l'application (la lib ne
+   lance aucun processus).
+
+   _VOD faite le 2026-12-07_ — entrée `media/server` (`server/`, zone
+   `server` + `format` du contrôle isomorphe) :
+   - `openTsVod(source)` : une source = des octets lus par plages
+     (`IByteSource`, fournie par l'application), les images clés, la taille
+     des paquets (188 TS, 192 M2TS) ; PAT/PMT, PID vidéo, PAFF détecté sur
+     le début du flux (`hasFieldPictures`, nouveau dans `format/h264`) ;
+   - `createHlsAssistant({ open, reencode?, keep, prefetch, segmentMs,
+firstSegmentMs })` : `respond(id, file, query)` rend une réponse simple
+     (statut, en-têtes, corps), `handle(request)` une `Response` Fetch ;
+     contrat du lecteur (`paff` recopié sur chaque segment, `entry`/`at`
+     réparés) ; variante ré-encodée servie à `none` (ou rien déclaré) si
+     l'application la fournit, sinon la copie ;
+   - démarrage rapide : premier segment de 2 s (`planSegments`, paramètre
+     `first`), segment suivant lu d'avance pendant que le courant part ;
+   - la capacité PAFF est recopiée dans `server` (le budget interdit d'y
+     tirer `web/player`) ; un test de types garde les deux identiques ;
+   - un contrôleur Nodefony n'a pas de `Request` Fetch : il appelle
+     `respond` avec ses `@Param`/`@Query`, et rend `new Response(…)`.
+
+   Reste : le direct (relais d'une source HLS, arrivées réparées, variante
+   PAFF), et le crochet `reencode` branché sur la préparation de l'étape 1.
+
 6. **Prototype du décodeur de secours** (f), seulement si le test WebCodecs
    échoue, et borné par ses seuils. _Condition remplie le 2026-12-07_ :
    WebCodecs échoue sur le PAFF (e).

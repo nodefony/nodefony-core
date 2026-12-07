@@ -33,16 +33,20 @@ export interface ISegment {
  * @param idx - les images clés, temps et positions croissants
  * @param size - taille du fichier, en octets
  * @param target - durée visée d'un segment, en ms
+ * @param first - durée visée du PREMIER segment (démarrage rapide : moins
+ *   d'octets avant la première image) ; `target` par défaut
  */
 export function planSegments(
   idx: readonly IKeyframe[],
   size: number,
   target: number,
+  first = target,
 ): ISegment[] {
   const points = [{ ms: 0, offset: 0 }];
   for (const e of idx) {
     const prev = points.at(-1);
-    if (prev !== undefined && e.ms - prev.ms >= target && e.offset < size)
+    const want = points.length === 1 ? first : target;
+    if (prev !== undefined && e.ms - prev.ms >= want && e.offset < size)
       points.push(e);
   }
   const last = idx.at(-1);
