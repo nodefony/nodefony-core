@@ -570,6 +570,101 @@ moteur ne connaît aucun schéma d'adresses. La source le demande par
 `entry: true` ; c'est la forme que sert déjà le contrôleur des
 enregistrements.
 
+#### Le direct : relais d'une source HLS, de la diffusion TV à la régie [proposé le 2026-12-07 ; à trancher]
+
+L'assistant sert la VOD ; il doit aussi servir **le direct**. Deux sortes de
+sources l'alimentent, et il doit les tenir toutes les deux :
+
+- **une diffusion TV reçue** d'un opérateur : vidéo entrelacée, parfois en
+  trames séparées (PAFF), images clés suivies de MMCO, pistes son
+  secondaires à bas débit. Le serveur la **rattrape** (variante PAFF,
+  arrivée réparée) ;
+- **le direct d'une régie** : un signal de contribution dont on écrit le
+  cahier des charges. Bien encodé, il ne demande **aucun** rattrapage : le
+  serveur le copie.
+
+**La chaîne complète** — la lib ne reçoit rien elle-même (elle ne lance aucun
+processus) :
+
+```
+source ──(contribution)──▶ réception + mise en HLS ──▶ relais (lib) ──▶ lecteur
+          SRT, RTMP, WHIP,    APPLICATION : un encodeur    media/server     <nodefony-player>
+          réception TV        qui écrit liste et segments
+```
+
+L'application reçoit et découpe : ouverture d'une diffusion, écoute SRT…
+La lib relaie : elle suit la liste qui glisse, sert le manifeste principal
+(vidéo et langues), attend le nombre de segments voulu avant de répondre
+(démarrage rapide, D0) et tient le contrat du lecteur (`paff=`, `entry=`).
+
+**Règle : un rattrapage ne coûte rien quand la source n'en a pas besoin.**
+Il se **détecte** sur le flux, il ne se suppose jamais : le PAFF par
+`hasFieldPictures`, l'arrivée à réparer quand le segment ne commence pas par
+une image clé utilisable. Un flux de régie conforme traverse le relais sans
+être lu au-delà de ses en-têtes.
+
+**Transport de la régie vers le serveur** [état de l'art, non mesuré ici] :
+
+| Protocole                        | Quand                                | Remarque                                                                |
+| -------------------------------- | ------------------------------------ | ----------------------------------------------------------------------- |
+| **SRT**                          | par défaut                           | ouvert, chiffré, retransmission des paquets perdus ; tient sur Internet |
+| RTMP                             | encodeur qui ne sait rien d'autre    | H.264 et AAC, une seule piste son en pratique                           |
+| WHIP (WebRTC)                    | moins d'une seconde jusqu'au serveur | rejoint la couche conférence de l'ADR média                             |
+| SDI ou HDMI, carte d'acquisition | régie dans le même bâtiment          | aucun réseau                                                            |
+
+**Cahier des charges de l'encodeur de la régie** — ce que la diffusion TV a
+appris à la dure, réglé à la source :
+
+- vidéo **progressive** : ni entrelacement, ni trames séparées — pas de
+  ré-encodage, pas de désentrelaceur ;
+- H.264 High, **GOP fermé, une image clé toutes les 2 s**, calée sur la durée
+  des segments : chaque segment commence par une image clé, rien à réparer ;
+- son **AAC-LC 48 kHz, 128 kb/s ou plus par langue** ; jamais de HE-AAC v2 à
+  bas débit (le son « robot » de D5) ;
+- **une piste son par langue**, avec son code ISO 639 ; l'audiodescription
+  marquée comme telle ;
+- niveau sonore **EBU R128** (−23 LUFS), vérifiable par les outils de la lib.
+
+Plusieurs qualités (ABR) se paient : la régie les envoie, ou un serveur les
+ré-encode. Le relais sert ce qu'on lui donne.
+
+**Le retard se choisit par l'usage** :
+
+| Technique            | Retard   | Prix                                                                         |
+| -------------------- | -------- | ---------------------------------------------------------------------------- |
+| HLS, segments de 2 s | 6 à 10 s | ce que la lib fait                                                           |
+| LL-HLS               | 2 à 3 s  | le serveur produit des _parts_ (« plus tard » aux priorités) ; hls.js le lit |
+| WebRTC               | < 1 s    | l'interaction (invités, duplex), pas la diffusion à beaucoup de spectateurs  |
+
+**À trancher**, avec la recommandation :
+
+1. **La source du relais** : un **dossier HLS** (liste et segments) écrit par
+   un encodeur, derrière une interface de source comme `IByteSource` pour la
+   VOD ; une URL HLS distante plus tard, sans changer l'API. _Recommandé_ :
+   c'est le cas de la diffusion reçue comme de la régie, et le plus simple à
+   éprouver.
+2. **La variante PAFF du direct** : la négociation `paff=`, comme en VOD,
+   remplace le mécanisme propre à l'écran du direct (signal de l'ouverture,
+   retenue dans le navigateur, variante rouverte). _Recommandé_ : un seul
+   contrat ; le branchement de l'application vient dans la livraison 2.
+3. **Deux livraisons** : (1) la lib, au banc — un direct synthétique à
+   fenêtre glissante, une source « régie » conforme (progressive, GOP fermé,
+   deux langues) qui doit traverser sans rattrapage, une source TV
+   entrelacée qui doit être rattrapée ; (2) le branchement de l'application,
+   zap mesuré avant et après sur le banc du cas défavorable.
+   _Recommandé_ : le chemin du direct est le plus sensible, il change de
+   main seulement une fois la lib prouvée.
+
+**Hors de la lib** : la réception (SRT, RTMP, WHIP, ouverture d'une
+diffusion), la mise en HLS, le ré-encodage et l'ABR — l'application ou un
+serveur dédié. **Plus tard** : LL-HLS, la source distante.
+
+_Fini quand_ (livraison 1) : au banc, la source conforme est servie à
+l'identique (octets des segments inchangés), la source entrelacée PAFF reçoit
+sa variante selon `paff=`, la première réponse part dès le nombre de segments
+demandé, et le lecteur de la lib lit les trois en direct dans Chrome, temps
+jusqu'à la première image chiffré.
+
 ### e — WebCodecs [mesuré le 2026-12-07 : échoue sur le PAFF]
 
 Faire maintenant le test de vingt lignes : `VideoDecoder` en
@@ -892,8 +987,10 @@ firstSegmentMs })` : `respond(id, file, query)` rend une réponse simple
    - un contrôleur Nodefony n'a pas de `Request` Fetch : il appelle
      `respond` avec ses `@Param`/`@Query`, et rend `new Response(…)`.
 
-   Reste : le direct (relais d'une source HLS, arrivées réparées, variante
-   PAFF), et le crochet `reencode` branché sur la préparation de l'étape 1.
+   Reste : le direct — relais d'une source HLS, de la diffusion TV à la
+   régie, arrivées réparées, variante PAFF (§ d, « Le direct », proposé, à
+   trancher) —, et le crochet `reencode` branché sur la préparation de
+   l'étape 1.
 
 6. **Prototype du décodeur de secours** (f), seulement si le test WebCodecs
    échoue, et borné par ses seuils. _Condition remplie le 2026-12-07_ :
