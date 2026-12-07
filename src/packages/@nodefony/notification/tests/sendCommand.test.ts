@@ -206,6 +206,15 @@ describe("notification:send — lecture des options", () => {
     });
   });
 
+  it("gabarit sans --data → data null : la commande prendra son preview.json", () => {
+    const r = readSendRequest({ to: "ada@example.org", template: "welcome" });
+    expect(r).toMatchObject({
+      kind: "template",
+      locale: undefined,
+      data: null,
+    });
+  });
+
   it("gabarit + langue + données → une demande de composition", () => {
     expect(
       readSendRequest({

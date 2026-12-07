@@ -6242,6 +6242,9 @@ function runNotificationScaffold(
     notes: [
       `envoi    await this.notifications.sendTemplate("mail", "${ref}", { to }, { locale, data${purpose} })`,
       `aperçu   /nodefony/notification/preview/${ref}?locale=${locales[0] ?? "en"} (en développement)`,
+      // Sans `--data`, la commande prend `preview.json` : l'essai part tel que
+      // l'aperçu le montre, sans recopier les données en JSON.
+      `essai    npx nodefony notification:send --to <adresse> --template ${ref} --locale ${locales[0] ?? "en"} (exige NF_NOTIFICATION_MAIL_URL)`,
       `données  ${path.join(destRel, "preview.json")} — les valeurs que le gabarit lit, à remplacer par les vôtres`,
       promotional
         ? "nature   publicité : un clic désinscrit (lien `unsubscribeUrl` fourni au gabarit) — exige `unsubscribe.secret` et une base"

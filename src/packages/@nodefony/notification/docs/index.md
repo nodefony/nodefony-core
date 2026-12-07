@@ -464,6 +464,25 @@ des modules ; chacun s'ouvre sur sa page d'aperçu :
 - **Contrôle hors ligne** : un bandeau en tête de page donne les défauts du courriel affiché — le
   même contrôle que la commande ci-dessous.
 
+### Envoyer un essai depuis la ligne de commande
+
+`notification:send` envoie un courriel et dit s'il est parti — pour vérifier un fournisseur ou
+recevoir un gabarit dans une vraie boîte (Mailpit en développement) :
+
+```bash
+npx nodefony notification:send --to ada@example.org --template welcome --locale fr
+npx nodefony notification:send --to ada@example.org --template welcome --data '{"name":"Ada"}'
+npx nodefony notification:send --to ada@example.org --subject "Essai" --text "Le fournisseur répond."
+```
+
+- **Sans `--data`**, le gabarit part avec son `preview.json` : le courriel que l'aperçu
+  montre. La commande affiche le fichier lu, pour qu'un envoi aux valeurs d'exemple ne passe pas
+  pour un vrai.
+- **Le canal courriel doit exister** : `NF_NOTIFICATION_MAIL_URL` posée, sinon la commande le dit.
+- **Code de sortie** : `0` remis, `1` échec ou refus, `75` encore en route mais rangé en base
+  (une instance le remettra : ne pas le renvoyer).
+- Dans le terminal de développement : `/nodefony notification:send …`.
+
 ### Contrôler un courriel hors ligne
 
 Savoir si un courriel s'affichera chez Gmail, Outlook ou Orange ne demande ni Docker ni envoi :
