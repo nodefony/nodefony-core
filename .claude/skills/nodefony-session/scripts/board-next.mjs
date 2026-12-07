@@ -125,7 +125,7 @@ export function newestStableVersion(tags, line) {
  * (l'outillage de pilotage, fusionné dans la maintenance) ne rappelait rien —
  * `dev` restait sans lui, à la mémoire de chacun.
  *
- * @param {Array<{ branch: string, version: string | null, inBranch: boolean, inDev: boolean, aheadOfDev?: number }>} facts.maintenance -
+ * @param {Array<{ branch: string, version: string | null, inBranch: boolean, inDev: boolean, aheadOfDev?: number }>} facts.maintenance
  *   par `release/x.y.x` distante : sa dernière version finale (`null` si aucune),
  *   où son étiquette est contenue, et ses commits absents de `origin/dev`
  * @param {string[]} [facts.unpushedTags] - étiquettes `v*` locales absentes d'origin

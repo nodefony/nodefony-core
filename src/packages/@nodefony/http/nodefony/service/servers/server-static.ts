@@ -217,8 +217,8 @@ class Statics extends Service {
    * préfixe est remplacé. Consommé par `@nodefony/frontend` en prod (assets
    * Vite buildés) — résolu par nom via le Container, sans import croisé.
    *
-   * @param prefix préfixe d'URL public
-   * @param dir dossier absolu à servir
+   * @param prefix - préfixe d'URL public
+   * @param dir - dossier absolu à servir
    */
   addMount(prefix: string, dir: string): void {
     const p = normalizePrefix(prefix);

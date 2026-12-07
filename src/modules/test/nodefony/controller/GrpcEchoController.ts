@@ -150,6 +150,8 @@ export class GrpcEchoController extends GrpcController {
    * entre deux messages : un client qui ne lit plus bloque le générateur.
    * `follow` avec `intervalMs` : un message par intervalle, SOURD à son signal
    * — seule la fiche d'appel l'arrête (arrêt du serveur, ADR-0026 D8).
+   *
+   * @yields un message numéroté portant la charge demandée.
    */
   async *watch(
     request: WatchRequest,

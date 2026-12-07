@@ -37,8 +37,8 @@ const prefixToSegment = (prefix: string): string =>
  * commande `assets:publish`. L'upload (S3/CDN/rsync) reste à l'orchestrateur :
  * Nodefony assemble l'arbre, le déploiement le pousse (cloud-native).
  *
- * @param sources dossiers + préfixes (mounts natifs + bundles frontend)
- * @param outDir racine ABSOLUE de l'arbre de sortie (ex. `<root>/dist-assets`)
+ * @param sources - dossiers + préfixes (mounts natifs + bundles frontend)
+ * @param outDir - racine ABSOLUE de l'arbre de sortie (ex. `<root>/dist-assets`)
  * @returns plan ordonné, 1 entrée par préfixe unique
  */
 export function planAssetPublish(

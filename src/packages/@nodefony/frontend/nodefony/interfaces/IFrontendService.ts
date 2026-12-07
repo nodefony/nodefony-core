@@ -47,7 +47,7 @@ export interface IFrontendService {
   stopDev(): Promise<void>;
   /**
    * Build production — `vite.build()` par entry (manifest.json par bundle).
-   * @param opts.force rebuild même si le manifest est plus récent que les sources.
+   * @param opts.force - rebuild même si le manifest est plus récent que les sources.
    */
   build(opts?: { force?: boolean }): Promise<IFrontendBuildResult>;
   /**
@@ -57,7 +57,7 @@ export interface IFrontendService {
    * (`/_vite/<famille>/…`, relayées par Nodefony) : elles suivent d'elles-mêmes
    * l'hôte par lequel le client est arrivé.
    *
-   * @param nonce nonce CSP de la requête (`Context.cspNonce`).
+   * @param nonce - nonce CSP de la requête (`Context.cspNonce`).
    */
   renderTags(entryName: string, nonce?: string): string;
   /**

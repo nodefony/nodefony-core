@@ -746,12 +746,12 @@ const EN_TETE_CORPS = /^- (\w+)(?:\(([^)]*)\))?(!)?:[ \t]+(.+)$/;
  * changement-là (c'est ainsi que `pr-finish` l'écrit) ; en colonne 0, le
  * commit lui-même. Un `!` est une rupture même sans section (`chore!`).
  *
- * @param {Array<{sha?: string, message: string, fichiers?: string[]}>|string[]} commits — messages
+ * @param {Array<{sha?: string, message: string, fichiers?: string[]}>|string[]} commits - messages
  *        complets (sujet + corps), avec leur empreinte quand elle est connue,
  *        et les chemins touchés (relatifs à la racine du dépôt).
  *        La forme « tableau de chaînes » reste acceptée : elle produit des
  *        entrées sans référence, ce que le script signale.
- * @param {{publie?: (chemin: string) => boolean}} [options] — le prédicat de
+ * @param {{publie?: (chemin: string) => boolean}} [options] - le prédicat de
  *        `perimetrePublie` ; absent, seul le type filtre.
  * @returns {{ruptures: Array<{portee: string, texte: string, sha: string}>, groupes: Map<string, Array<{portee: string, texte: string, sha: string}>>, horsConvention: number, ecartes: number, squashNonTries: string[]}}
  *   `squashNonTries` = empreintes des squash au corps par défaut de GitHub
@@ -1687,10 +1687,10 @@ export function estJalonDeCorrectif(titre) {
  *
  * @param {object} etat
  * @param {string | null} etat.branche - la branche d'où l'on publie (`null` : HEAD détaché)
- * @param {Array<{ nom: string, fusionnee: boolean, nonPublies: number }>} etat.maintenance -
+ * @param {Array<{ nom: string, fusionnee: boolean, nonPublies: number }>} etat.maintenance
  *   par `origin/release/*` : contenue dans HEAD ?, et nombre de commits PUBLIABLES absents de `main`
  * @param {string | null} [etat.version] - la version à publier (absente : motif 3 non jugé)
- * @param {Array<{ titre: string, ouverts: number }> | null | (() => Array<{ titre: string, ouverts: number }> | null)} [etat.lots] -
+ * @param {Array<{ titre: string, ouverts: number }> | null | (() => Array<{ titre: string, ouverts: number }> | null)} [etat.lots]
  *   jalons OUVERTS et leurs tickets ouverts (`null` : non lus). Une FONCTION n'est
  *   appelée que si le motif 3 est jugé : lire les jalons coûte un appel à GitHub,
  *   et sur une tête détachée (le tag, dans le job de publication, sans jeton) ou

@@ -828,11 +828,11 @@ class Command extends Service {
    * Méthode pour exécuter une commande avec des arguments spécifiques.
    *
    * @public
-   * @param {string} cmd - Commande à exécuter.
-   * @param {any[]} [args=[]] - Arguments de la commande.
-   * @returns {Cmd} Instance de la classe Commander.
+   * @param cmd - Commande à exécuter.
+   * @param args - Arguments de la commande, aucun par défaut.
+   * @returns Instance de la classe Commander.
    */
-  runCommand(cmd: string, args: any[] = []): Cmd {
+  runCommand(cmd: string, args: readonly string[] = []): Cmd {
     this.clearCommand();
     if (cmd) {
       process.argv.push(cmd);

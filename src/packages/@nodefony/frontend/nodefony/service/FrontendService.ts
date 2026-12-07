@@ -714,7 +714,7 @@ class FrontendService extends Service implements IFrontendService {
    * appelé par `setupProd()`, et laisser la variable retournée marquerait un
    * process de développement comme production pour le reste de sa vie.
    *
-   * @param opts.force ignore le cache de fraîcheur (rebuild systématique).
+   * @param opts.force - ignore le cache de fraîcheur (rebuild systématique).
    */
   async build(opts?: {
     force?: boolean | undefined;
@@ -818,7 +818,7 @@ class FrontendService extends Service implements IFrontendService {
    * Document HTML complet pour une entrée — lit l'`index.html` du module
    * (le dev y met meta/polices/scripts externes) + injecte les tags Nodefony.
    * Le controller renvoie : `this.render(svc.renderDocument("x", this.context.cspNonce))`.
-   * @param nonce nonce CSP de la requête (`Context.cspNonce`) — propagé aux `<script>`.
+   * @param nonce - nonce CSP de la requête (`Context.cspNonce`) — propagé aux `<script>`.
    */
   renderDocument(entryName: string, nonce?: string): string {
     if (this.prodHelper) {

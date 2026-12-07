@@ -898,7 +898,7 @@ export function summarizeNotes(notes) {
  * import : un test le lit sans chaîne de build, et Node l'importe nativement
  * (le selftest le compare à une conversion fraîche, garde de dérive).
  *
- * @param {{ specs: unknown[], notes: unknown[], from?: string }} conversion -
+ * @param {{ specs: unknown[], notes: unknown[], from?: string }} conversion
  *   `from` : le dossier de DDL d'origine, cité dans l'en-tête (`ddl`, `ddl-v2`).
  * @returns {string} le source du module.
  */

@@ -448,8 +448,8 @@ const PROMPT_END = "\n\nTermine en prouvant que l'application démarre.";
  * @typedef {object} ICanonTable
  * @property {string} model - nom du modèle dans la source (après renommage).
  * @property {string} table - nom SQL de la table.
- * @property {Array<{prop: string, column: string, logical: string|null, nullable: boolean, unique: boolean, isId: boolean, note?: string}>} columns
- * @property {Array<{columns: string[], unique: boolean}>} indexes
+ * @property {Array<{prop: string, column: string, logical: string|null, nullable: boolean, unique: boolean, isId: boolean, note?: string}>} columns - colonnes, dans l'ordre de la source.
+ * @property {Array<{columns: string[], unique: boolean}>} indexes - index déclarés, uniques ou non.
  */
 
 /** Types Prisma → type logique Nodefony (`null` = la grammaire ne l'exprime pas). */
