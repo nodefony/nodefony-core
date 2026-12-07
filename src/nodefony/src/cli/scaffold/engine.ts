@@ -403,6 +403,15 @@ interface IFrontendClientPort {
    * choix que personne n'a rejoué.
    */
   marker: string;
+  /**
+   * Greffon Vite qui COMPILE ce moteur — ce que l'application emploie vraiment.
+   *
+   * Le marqueur seul ne départage pas : un `react` installé pour éprouver un
+   * Web Component dans une application Svelte faisait prendre celle-ci pour une
+   * application React (#1129). Le paquet d'un moteur peut servir un banc ; son
+   * greffon ne sert qu'à construire son front. Présent dans `devDeps` (test).
+   */
+  compiler: string;
 }
 
 /**
@@ -503,6 +512,7 @@ export const FRONTEND_PARAMS: Record<
       subpath: "nodefony/react",
       doc: "react-hooks.md",
       marker: "react",
+      compiler: "@vitejs/plugin-react",
     },
     pageFile: "frontend/src/App.tsx",
     badge: {
@@ -527,6 +537,7 @@ export const FRONTEND_PARAMS: Record<
       subpath: "nodefony/vue",
       doc: "vue-composables.md",
       marker: "vue",
+      compiler: "@vitejs/plugin-vue",
     },
     pageFile: "frontend/src/App.vue",
     badge: {
@@ -562,6 +573,7 @@ export const FRONTEND_PARAMS: Record<
       subpath: "nodefony/angular",
       doc: "angular-services.md",
       marker: "@angular/core",
+      compiler: "@analogjs/vite-plugin-angular",
     },
     pageFile: "frontend/src/app/app.component.ts",
     badge: {
@@ -592,6 +604,7 @@ export const FRONTEND_PARAMS: Record<
       subpath: "nodefony/svelte",
       doc: "svelte-reactivite.md",
       marker: "svelte",
+      compiler: "@sveltejs/vite-plugin-svelte",
     },
     pageFile: "frontend/src/App.svelte",
     badge: {
@@ -3435,36 +3448,86 @@ export function wireGrantableScope(
   return null;
 }
 
+/** Un moteur front proposé par `--frontend`. */
+export type TFrontendEngine = Exclude<TFrontendChoice, "none">;
+
+/** Le moteur front d'une application, et ce qui a permis de le constater. */
+export interface IFrontendEngineDetection {
+  /**
+   * Le moteur dont la porte nomme la liaison, ou `null` : aucun moteur, ou
+   * plusieurs sans preuve qui départage ({@link unresolved}).
+   */
+  readonly engine: TFrontendEngine | null;
+  /** Les moteurs dont le paquet figure dans les dépendances. */
+  readonly candidates: readonly TFrontendEngine[];
+  /**
+   * Plusieurs moteurs possibles, et ni leur greffon Vite ni la porte existante
+   * ne disent lequel l'application construit : aucune liaison n'est nommée
+   * plutôt qu'une liaison devinée.
+   */
+  readonly unresolved: boolean;
+}
+
+/** Le bloc framework d'une porte `AGENTS.md`, ou `null` sans ses marqueurs. */
+function frameworkBlockOf(agents: string): string | null {
+  const start = agents.indexOf(NODEFONY_BLOCK_START);
+  const end = agents.indexOf(NODEFONY_BLOCK_END);
+  return start === -1 || end < start ? null : agents.slice(start, end);
+}
+
 /**
- * Noms des paquets que l'APPLICATION déclare (`dependencies` + `devDependencies`).
+ * Le moteur front d'une application, CONSTATÉ — jamais un choix que personne
+ * n'a redonné : la régénération d'`AGENTS.md` ne rejoue aucune question.
  *
- * Source unique des deux scaffolds qui doivent savoir si une brique du framework
- * est installée : `create module` (refus AVANT écriture quand elle manque) et
- * `create front` (qui pose la peer sur un module local quand l'app, elle, l'a).
+ * Trois preuves, de la plus forte à la plus faible :
+ * 1. le seul moteur dont le paquet ({@link IFrontendClientPort.marker}) est
+ *    présent ;
+ * 2. parmi plusieurs, le seul dont le greffon Vite
+ *    ({@link IFrontendClientPort.compiler}) l'est aussi — un paquet peut servir
+ *    un banc, un greffon ne sert qu'à construire ;
+ * 3. sinon, le moteur dont la porte existante nomme déjà la liaison : c'est
+ *    l'état écrit à la naissance de l'application, ou par `create front`.
  *
- * @param projectRoot - racine de l'application (porte `nodefony.config.ts`).
- * @returns l'ensemble des noms déclarés — jamais les versions, seule la présence
- *   est une information ici.
+ * Sans aucune, rien n'est deviné. Prendre le premier dans un ordre fixe
+ * (React avant Svelte) réécrivait la porte d'une application Svelte vers
+ * `nodefony/react` pour un `react` installé en banc d'essai (#1129).
+ *
+ * @param deps - paquets que l'application atteint (prod ET dev confondues :
+ *   un moteur front est une devDependency, compilé au build).
+ * @param agents - contenu actuel d'`AGENTS.md`, ou `null`.
+ * @returns le moteur, les moteurs en concurrence, et si rien ne départageait.
  */
-/**
- * Le moteur front d'une application, CONSTATÉ dans ses dépendances.
- *
- * La régénération d'`AGENTS.md` (`create module`) ne rejoue aucune question :
- * elle décrit l'état RÉEL du projet. Le moteur s'y lit donc au paquet qui le
- * signe ({@link IFrontendClientPort.marker}), jamais à une réponse que personne
- * n'a redonnée — une capacité se constate.
- *
- * @param deps - noms des dépendances de l'app (prod ET dev confondues).
- * @returns le moteur, ou `null` si aucun n'est installé.
- */
-function detectFrontendEngine(
-  deps: Set<string>,
-): Exclude<TFrontendChoice, "none"> | null {
-  for (const [engine, params] of Object.entries(FRONTEND_PARAMS)) {
-    if (deps.has(params.client.marker))
-      return engine as Exclude<TFrontendChoice, "none">;
+export function detectFrontendEngine(
+  deps: ReadonlySet<string>,
+  agents: string | null = null,
+): IFrontendEngineDetection {
+  const candidates: TFrontendEngine[] = [];
+  for (const engine of FRONTEND_CHOICES) {
+    if (engine !== "none" && deps.has(FRONTEND_PARAMS[engine].client.marker)) {
+      candidates.push(engine);
+    }
   }
-  return null;
+  if (candidates.length <= 1) {
+    return { engine: candidates[0] ?? null, candidates, unresolved: false };
+  }
+  const compiled = candidates.filter((engine) =>
+    deps.has(FRONTEND_PARAMS[engine].client.compiler),
+  );
+  if (compiled.length === 1) {
+    return { engine: compiled[0] ?? null, candidates, unresolved: false };
+  }
+  const pool = compiled.length > 1 ? compiled : candidates;
+  const block = agents === null ? null : frameworkBlockOf(agents);
+  const named =
+    block === null
+      ? []
+      : pool.filter((engine) =>
+          block.includes(`\`${FRONTEND_PARAMS[engine].client.subpath}\``),
+        );
+  if (named.length === 1) {
+    return { engine: named[0] ?? null, candidates, unresolved: false };
+  }
+  return { engine: null, candidates, unresolved: true };
 }
 
 /**
@@ -3588,10 +3651,10 @@ function refreshProjectAgents(
   nodefonyVersion: string,
   written: string[],
   writer: ScaffoldWriter,
-): void {
+): IFrontendEngineDetection | null {
   // La garde vit ICI, pas chez les appelants : chacun l'aurait recopiée, et
   // `create front` l'avait oubliée.
-  if (isPackagesRepository(projectRoot, writer)) return;
+  if (isPackagesRepository(projectRoot, writer)) return null;
   const appName =
     readRootManifest(projectRoot, writer).name ?? path.basename(projectRoot);
   const appDeps = readAppDependencyNames(projectRoot, writer);
@@ -3599,7 +3662,11 @@ function refreshProjectAgents(
   // (`front !== null`), jamais la seule présence de `@nodefony/frontend` : le
   // preset `complete` en dépend pour Studio sans avoir d'interface à lui, et
   // `doctor` déclarait alors périmé l'`AGENTS.md` de toute application neuve.
-  const clientEngine = detectFrontendEngine(appDeps);
+  const agentsPath = path.join(projectRoot, "AGENTS.md");
+  const detection = detectFrontendEngine(
+    appDeps,
+    writer.exists(agentsPath) ? writer.read(agentsPath) : null,
+  );
   renderProjectAgents(
     eta,
     packageRoot,
@@ -3612,8 +3679,9 @@ function refreshProjectAgents(
       hasMigrations: appDeps.has("@nodefony/drizzle"),
       hasRealtime: appDeps.has("@nodefony/realtime"),
       hasStudio: appDeps.has("@nodefony/studio"),
-      front: clientEngine !== null,
-      clientEngine,
+      // Un front sans liaison nommée (moteurs en concurrence) reste un front.
+      front: detection.candidates.length > 0,
+      clientEngine: detection.engine,
       hasMigrateRecipe: writer.exists(
         path.join(projectRoot, "deploy", "migrate-job.yaml"),
       ),
@@ -3635,6 +3703,7 @@ function refreshProjectAgents(
     written,
     writer,
   );
+  return detection;
 }
 
 /** Ce que la régénération du bloc framework d'`AGENTS.md` a fait (ou ferait). */
@@ -3648,6 +3717,11 @@ export interface IAgentsGuideRefresh {
   status: "unchanged" | "updated" | "absent" | "skipped";
   /** Le fichier visé, relatif à la racine. */
   file: string;
+  /**
+   * Les moteurs front en concurrence quand rien ne dit lequel l'application
+   * construit — la porte n'en nomme alors aucun. Absent sinon.
+   */
+  unresolvedFrontend?: readonly string[];
 }
 
 /**
@@ -3857,7 +3931,7 @@ export function refreshAgentsGuide(
     return { status: "absent", file };
   }
   const before = writer.read(agentsPath);
-  refreshProjectAgents(
+  const detection = refreshProjectAgents(
     new Eta(ETA_OPTIONS),
     findPackageRoot(),
     projectRoot,
@@ -3865,11 +3939,15 @@ export function refreshAgentsGuide(
     [],
     writer,
   );
+  const unresolved =
+    detection?.unresolved === true
+      ? { unresolvedFrontend: detection.candidates }
+      : {};
   if (writer.read(agentsPath) === before) {
-    return { status: "unchanged", file };
+    return { status: "unchanged", file, ...unresolved };
   }
   if (!dryRun) writer.commit();
-  return { status: "updated", file };
+  return { status: "updated", file, ...unresolved };
 }
 
 /** Ce qui décide du rendu d'un module — ce que les gabarits `module/` lisent. */
@@ -4455,7 +4533,11 @@ function runModuleScaffold(
     // du code navigateur. Son guide doit alors nommer la liaison que l'app
     // utilise, pas celle d'un moteur qu'elle n'a pas installé.
     appClient: (() => {
-      const engine = detectFrontendEngine(appDeps);
+      const agents = path.join(projectRoot, "AGENTS.md");
+      const { engine } = detectFrontendEngine(
+        appDeps,
+        writer.exists(agents) ? writer.read(agents) : null,
+      );
       return engine === null ? null : FRONTEND_PARAMS[engine].client;
     })(),
     // Décidé par le layout du dépôt, pas par une option — c'est une propriété

@@ -52,6 +52,7 @@ export interface IFreshnessFinding {
     | "frontend-stale"
     | "frontend-missing"
     | "agents-guide-stale"
+    | "agents-guide-frontend-unresolved"
     | "skill-pointers-stale"
     | "agent-token-stale";
   /** Phrase actionnable : le constat, et le geste qui le répare. */
@@ -509,7 +510,23 @@ export function checkAgentsGuide(
 ): IFreshnessFinding[] {
   const findings: IFreshnessFinding[] = [];
   try {
-    if (refreshAgentsGuide(projectRoot, version, true).status === "updated") {
+    const guide = refreshAgentsGuide(projectRoot, version, true);
+    if (guide.unresolvedFrontend !== undefined) {
+      // La cause, pas son symptôme : « bloc périmé » envoyait relancer
+      // `upgrade`, qui ne peut pas trancher non plus (#1129).
+      findings.push({
+        kind: "agents-guide-frontend-unresolved",
+        message:
+          `plusieurs moteurs front installés (${guide.unresolvedFrontend.join(", ")}) ` +
+          "et rien ne dit lequel l'application construit : ni un seul greffon " +
+          "Vite, ni la liaison que nomme `AGENTS.md`. La porte ne nomme donc " +
+          "aucune liaison cliente, et un agent ne trouve pas la sienne. → " +
+          "installer le greffon Vite du moteur construit (`@vitejs/plugin-react`, " +
+          "`@sveltejs/vite-plugin-svelte`…) ou retirer le paquet de l'autre, " +
+          "puis `nodefony upgrade`",
+        file: "AGENTS.md",
+      });
+    } else if (guide.status === "updated") {
       findings.push({
         kind: "agents-guide-stale",
         // Le bloc se juge sur son RENDU, qui dépend de la version ET de

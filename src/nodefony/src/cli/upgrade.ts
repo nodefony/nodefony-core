@@ -414,6 +414,12 @@ export function renderUpgrade(report: IUpgradeReport): string {
   lines.push(
     `  ${report.agents.file.padEnd(16)} ${agentsLabel[report.agents.status]}`,
   );
+  if (report.agents.unresolvedFrontend !== undefined) {
+    // Rien n'est deviné : la porte se tait sur la liaison, et l'écran dit pourquoi.
+    lines.push(
+      `  ${"".padEnd(16)} aucune liaison front nommée : ${report.agents.unresolvedFrontend.join(", ")} installés, sans greffon Vite qui départage (voir nodefony doctor)`,
+    );
+  }
   const envLabel: Record<IEnvExampleSync["status"], string> = {
     synced: "à jour",
     wrote: "régénéré",
