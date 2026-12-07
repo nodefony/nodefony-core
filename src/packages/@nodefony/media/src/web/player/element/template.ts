@@ -46,8 +46,10 @@ export const STYLE = `:host{display:block;position:relative;background:#000;colo
 :host([hidden]),[hidden]{display:none!important}
 :host(:focus-visible){outline:3px solid #6cf;outline-offset:2px}
 :host([data-idle]){cursor:none}
-[part=screen],video,canvas{position:absolute;inset:0;width:100%;height:100%}
-video,canvas{object-fit:contain}
+[part=screen],video{position:absolute;inset:0;width:100%;height:100%}
+[part=screen]{container-type:size}
+video{object-fit:contain}
+canvas{position:absolute;inset:0;margin:auto;width:100%;height:100%;width:min(100%,100cqh*var(--nodefony-player-aspect,var(--np-ar,1.7778)));height:min(100%,100cqw/var(--nodefony-player-aspect,var(--np-ar,1.7778)))}
 [part=spinner]{position:absolute;inset:0;display:grid;place-items:center;pointer-events:none}
 [part=spinner]::after{content:"";width:3em;height:3em;border:.3em solid #fff4;border-top-color:#fff;border-radius:50%;animation:spin 1s linear infinite}
 @keyframes spin{to{transform:rotate(1turn)}}

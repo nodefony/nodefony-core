@@ -723,6 +723,17 @@ Chaque étape est livrable seule et vérifiable :
    _Validés par l'auteur le 2026-12-07_ : la relance unique d'un `decode`
    avant toute image (D4) et `retries: 0` avec la politique de relance tenue
    par l'écran du direct.
+   _Premier essai réel (2026-12-07), corrigé_ :
+   - canvas du désentrelaceur montré en 4:3 (taille codée, `object-fit:
+     contain`), la `<video>` visible sur les côtés : il prend désormais le
+     format d'affichage (`videoWidth / videoHeight`), surchargeable par
+     `--nodefony-player-aspect` pour un navigateur qui ignore les pixels non
+     carrés ;
+   - direct en pause : hls.js recalait au direct, même en pause, passé
+     `liveMaxLatencyDuration` (voulu par hls.js, issue #5678) ; la limite est
+     levée pendant la pause et rendue à la reprise. Pas de `stopLoad()` dès
+     la pause : le Pi garde la chaîne tant que les manifestes sont relus ;
+   - TV : bouton « Liste » dans la barre du direct, comme Retour.
 
 5. **L'assistant serveur** (d), écrit ici dans la lib, avec les leviers du
    démarrage rapide (premier segment court, segment suivant préparé) ; il

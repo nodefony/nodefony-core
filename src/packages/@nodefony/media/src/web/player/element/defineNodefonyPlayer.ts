@@ -323,6 +323,17 @@ export function defineNodefonyPlayer(
       };
       p.video.addEventListener("click", tap);
       p.canvas.addEventListener("click", tap);
+      // Le canvas a la taille de l'image CODÉE (1440 × 1080, 720 × 576 : pixels
+      // non carrés) ; il s'affiche au format de la vidéo, que le navigateur
+      // annonce en `videoWidth × videoHeight` — sinon `contain` le montrait en
+      // 4:3, la <video> visible de part et d'autre.
+      const aspect = (): void => {
+        const { videoWidth: w, videoHeight: h } = p.video;
+        if (w > 0 && h > 0)
+          p.canvas.style.setProperty("--np-ar", String(w / h));
+      };
+      p.video.addEventListener("loadedmetadata", aspect);
+      p.video.addEventListener("resize", aspect);
       p.slot.addEventListener("slotchange", () => this.#syncFocus());
       p.mute.addEventListener("click", () => this.#act("mute"));
       p.fullscreen.addEventListener("click", () => this.#act("fullscreen"));

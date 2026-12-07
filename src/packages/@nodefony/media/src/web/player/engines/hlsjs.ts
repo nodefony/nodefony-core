@@ -168,6 +168,7 @@ export function createHlsEngine(
 ): IStreamEngine {
   let hls: Hls | null = null;
   let onMediaError: (() => void) | null = null;
+  let onPauseChange: (() => void) | null = null;
   let segments: readonly ISegmentMark[] = [];
   let tracks: readonly IPlayerAudioTrack[] = [];
   /** Débit mesuré (moyenne glissante, 1/5 par segment) ; 0 : rien reçu. */
@@ -182,6 +183,11 @@ export function createHlsEngine(
   const unload = (): void => {
     if (onMediaError !== null) video.removeEventListener("error", onMediaError);
     onMediaError = null;
+    if (onPauseChange !== null) {
+      video.removeEventListener("pause", onPauseChange);
+      video.removeEventListener("play", onPauseChange);
+    }
+    onPauseChange = null;
     hls?.destroy();
     hls = null;
   };
@@ -228,6 +234,22 @@ export function createHlsEngine(
       };
       onMediaError = mediaError;
       video.addEventListener("error", mediaError);
+      // Direct en pause : hls.js recale au direct, même en pause, dès que le
+      // retard dépasse `liveMaxLatencyDuration` (`synchronizeToLiveEdge`) — la
+      // dernière image changeait sous les yeux. Pendant la pause, pas de
+      // limite ; à la reprise, celle de la configuration revient (et le recalage
+      // avec elle, si la pause a été trop longue).
+      const latencyLimit = p.config.liveMaxLatencyDuration;
+      const pauseChange = (): void => {
+        if (video.paused)
+          p.config.liveMaxLatencyDuration = Number.POSITIVE_INFINITY;
+        else if (latencyLimit === undefined)
+          delete p.config.liveMaxLatencyDuration;
+        else p.config.liveMaxLatencyDuration = latencyLimit;
+      };
+      onPauseChange = pauseChange;
+      video.addEventListener("pause", pauseChange);
+      video.addEventListener("play", pauseChange);
       p.on(Events.MANIFEST_PARSED, (_e, data) => {
         host.levels(
           data.levels.map((l) => ({ height: l.height, bitrate: l.bitrate })),

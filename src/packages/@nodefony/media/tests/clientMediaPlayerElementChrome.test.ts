@@ -277,6 +277,47 @@ describe.skipIf(!runnable)(
       });
     });
 
+    it("canvas à la taille codée (pixels non carrés) : affiché au format de la vidéo, centré, sans laisser voir la <video>", async () => {
+      const r = await run<{
+        host: [number, number];
+        box: [number, number, number, number];
+        pixels: [number, number];
+        forced: [number, number];
+      }>(`
+        document.body.innerHTML = '<nodefony-player id="p" src=${JSON.stringify(VOD())} muted autoplay style="width:400px;aspect-ratio:4/3"></nodefony-player>';
+        const p = document.getElementById("p");
+        // Comme le désentrelaceur : le canvas aux dimensions CODÉES, ici 4:3
+        // pour une vidéo 16:9 (640 × 360).
+        p.canvasRenderer = (video, canvas) => {
+          canvas.width = 480;
+          canvas.height = 360;
+          return { stop() {} };
+        };
+        await eb.wait(p, "firstframe", 8000);
+        const c = p.canvas.getBoundingClientRect();
+        const h = p.getBoundingClientRect();
+        // L'application peut imposer le format (navigateur qui ignore les pixels non carrés).
+        p.style.setProperty("--nodefony-player-aspect", "1.3333");
+        const f = p.canvas.getBoundingClientRect();
+        return {
+          host: [h.width, h.height],
+          box: [c.width, c.height, c.left - h.left, c.top - h.top],
+          pixels: [p.canvas.width, p.canvas.height],
+          forced: [f.width, f.height],
+        };
+      `);
+      expect(r.pixels).toEqual([480, 360]);
+      expect(r.host).toEqual([400, 300]);
+      // 400 × 225 (16:9), centré verticalement dans 400 × 300.
+      const [w, h, left, top] = r.box;
+      expect(w).toBeCloseTo(400, 0);
+      expect(h).toBeCloseTo(225, 0);
+      expect(left).toBeCloseTo(0, 0);
+      expect(top).toBeCloseTo(37.5, 0);
+      expect(r.forced[0]).toBeCloseTo(400, 0);
+      expect(r.forced[1]).toBeCloseTo(300, 0);
+    });
+
     it("page React 19 sans adaptateur : propriétés riches posées, événements reçus par onxxx, démontage propre", async () => {
       const r = await run<{
         react: string;

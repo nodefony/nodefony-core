@@ -901,6 +901,34 @@ describe("player — pistes son et qualités", () => {
     expect(FakeHls.instances).toHaveLength(1);
   });
 
+  it("direct en pause : hls.js ne recale pas au direct ; la limite revient à la reprise", async () => {
+    const r = await rig({
+      source: { url: "/hls/live.m3u8", live: true },
+      hlsConfig: { liveMaxLatencyDuration: 30, liveSyncDuration: 6 },
+    });
+    const h = lastHls();
+    expect(h.config["liveMaxLatencyDuration"]).toBe(30);
+    await r.player.play();
+    r.player.pause();
+    expect(h.config["liveMaxLatencyDuration"]).toBe(Number.POSITIVE_INFINITY);
+    await r.player.play();
+    expect(h.config["liveMaxLatencyDuration"]).toBe(30);
+  });
+
+  it("direct en pause, limite en nombre de segments : levée en pause, rendue au compte à la reprise", async () => {
+    const r = await rig({
+      source: { url: "/hls/live.m3u8", live: true },
+      hlsConfig: { liveSyncDurationCount: 3, liveMaxLatencyDurationCount: 6 },
+    });
+    const h = lastHls();
+    await r.player.play();
+    r.player.pause();
+    expect(h.config["liveMaxLatencyDuration"]).toBe(Number.POSITIVE_INFINITY);
+    await r.player.play();
+    expect("liveMaxLatencyDuration" in h.config).toBe(false);
+    expect(h.config["liveMaxLatencyDurationCount"]).toBe(6);
+  });
+
   it("la piste choisie au départ est connue sans changement de piste", async () => {
     const r = await rig();
     const h = lastHls();

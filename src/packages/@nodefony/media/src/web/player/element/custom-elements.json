@@ -211,6 +211,13 @@
               "description": "Remplace la barre de commandes de secours par celle de l'application."
             }
           ],
+          "cssProperties": [
+            {
+              "name": "--nodefony-player-aspect",
+              "syntax": "<number>",
+              "description": "Format d'affichage du canvas (largeur / hauteur). Par défaut videoWidth / videoHeight ; à forcer (1.7778) quand le navigateur ignore les pixels non carrés."
+            }
+          ],
           "cssParts": [
             {
               "name": "screen",
