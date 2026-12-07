@@ -889,6 +889,10 @@ readState?(args: readonly string[], ctx: IReadStateContext): Promise<ICommandRes
   main — gate `src/nodefony/src/tests/promptRefusal.test.ts`.
 - **La complétion s'affiche en bande** (§11), pas par une bibliothèque d'invite
   qui prendrait l'entrée et la sortie standard.
+- **Une commande du CLI se trouve par son seul nom** : `/cre` propose `/nodefony create`, et
+  la choisir écrit la ligne ENTIÈRE — l'aiguillage reste au préfixe, `/create` tapé seul n'est
+  pas une commande. Une règle pour le filtre de la bande ET pour Entrée
+  (`src/nodefony/src/service/dev/devMenuBand.ts#prolongs`).
 - **Une question prend la place de la ligne d'édition de son onglet** (lot 2b-2) — celle d'une
   commande en sous-processus comme `confirm`. La commande n'a pas de terminal : sa porte `ask()`
   envoie la question par un canal IPC propre au lancement (4ᵉ descripteur, `NF_DEV_PROMPT` = pid du superviseur, comparé au parent,

@@ -268,6 +268,27 @@ describe("PromptMenuBand — la bande ouverte", () => {
     );
   });
 
+  it("`/bui` propose `/nodefony build` sans taper `/nodefony` ; Entrée écrit la ligne ENTIÈRE", () => {
+    expect(choices(menu(), "/bui")).to.deep.equal(["/nodefony build"]);
+    expect(choices(menu(), "/BUI")).to.deep.equal(["/nodefony build"]);
+    // Verbe et commandes côte à côte, chacun sous sa ligne d’invite.
+    const d = choices(menu(), "/d");
+    expect(d).to.include("/debug");
+    expect(d).to.include("/nodefony doctor");
+    expect(d).to.include("/nodefony demo:ping");
+    // Une commande que l’invite refuse ne revient pas par la forme courte.
+    expect(choices(menu(), "/deve")).to.deep.equal([]);
+    const enter = opened("/bui");
+    expect(enter.band.handle(key("enter"))).to.equal(true);
+    expect(enter.state.draft).to.equal("/nodefony build");
+    expect(enter.hooks.submit).toHaveBeenCalledTimes(1);
+    // `inspect` par son seul nom ouvre aussi SON menu.
+    const insp = opened("/insp");
+    insp.band.handle(key("enter"));
+    expect(insp.state.draft).to.equal("/nodefony inspect ");
+    expect(insp.hooks.submit).not.toHaveBeenCalled();
+  });
+
   it("Entrée sur `inspect` ouvre SON menu, sans rien envoyer", () => {
     const { band, hooks, state } = opened("/nodefony insp");
     band.handle(key("enter"));

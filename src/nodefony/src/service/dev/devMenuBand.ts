@@ -2,8 +2,9 @@
  * La bande `/nodefony` de l'invite (#538, D9, D10) : dès qu'une saisie
  * commence par `/`, une bande modale propose ce qu'on peut taper — les verbes
  * de l'invite, puis les commandes du CLI rangées comme dans `nodefony menu` —
- * se filtre à la frappe : ne restent que les entrées dont la ligne commence
- * par ce qui est tapé.
+ * se filtre à la frappe : ne restent que les entrées dont la ligne prolonge
+ * ce qui est tapé — une commande du CLI se trouve aussi par son seul nom
+ * (`/cre` → `/nodefony create`).
  *
  * Elle ne recopie aucune liste : le menu vient de `cli/startMenu.ts`
  * (`buildStartMenu`, `buildInspectMenu`), les commandes du
@@ -60,6 +61,8 @@ export interface IPromptMenu {
 const VERBS_GROUP = "Invite";
 /** La ligne d'invite d'une commande du CLI. */
 const CLI_HEAD = `${PROMPT_COMMAND_PREFIX}${CLI_PROMPT_COMMAND.id}`;
+/** Le début de la ligne d'invite de toute commande du CLI (`/nodefony `). */
+const CLI_COMMAND_HEAD = `${CLI_HEAD} `;
 /** La ligne d'invite du sous-menu d'`inspect`. */
 const INSPECT_HEAD = `${CLI_HEAD} inspect`;
 /**
@@ -170,8 +173,11 @@ export interface IPromptMenuView {
 
 /**
  * Les entrées que la bande montre pour la saisie `draft` : celles dont la
- * ligne d'invite COMMENCE par ce qui est tapé, comme la complétion d'un
- * shell — `/dd` ne montre rien, `/nodefony bu` montre `build`. `/x` puise
+ * ligne d'invite PROLONGE ce qui est tapé ({@link prolongs}), comme la
+ * complétion d'un shell — `/dd` ne montre rien, `/nodefony bu` montre
+ * `build`, et `/cre` propose `/nodefony create` sans qu'on tape `/nodefony`.
+ * Choisir l'entrée écrit sa ligne ENTIÈRE : l'aiguillage reste au préfixe
+ * (ADR-0013), `/create` tapé seul n'est pas une commande. `/x` puise
  * dans tout le menu, `/nodefony x` dans les seules commandes du CLI,
  * `/nodefony inspect x` dans les sujets d'`inspect`. Une rubrique suit ses
  * entrées : vide, elle disparaît avec elles.
@@ -201,7 +207,7 @@ export function promptMenuView(
       group = item;
       continue;
     }
-    if (!item.value.toLowerCase().startsWith(typed)) continue;
+    if (!prolongs(item.value.toLowerCase(), typed)) continue;
     if (group !== null) {
       items.push(group);
       group = null;
@@ -278,6 +284,30 @@ function isPast(level: IMenuLevel): boolean {
   return space > 0 && level.known.has(term.slice(0, space));
 }
 
+/**
+ * La ligne d'invite `value` prolonge-t-elle la saisie `typed` ? Littéralement
+ * (`/res` → `/restart`), ou par la forme COURTE d'une commande du CLI : son
+ * nom derrière le seul `/` (`/cre` → `/nodefony create`). Seule règle du
+ * filtre de la bande ET d'Entrée : une entrée montrée est une entrée
+ * qu'Entrée peut lancer.
+ *
+ * @param value - la ligne d'invite d'une entrée.
+ * @param typed - la saisie, `/` compris.
+ * @returns `true` si l'entrée prolonge la saisie.
+ */
+function prolongs(value: string, typed: string): boolean {
+  if (value.startsWith(typed)) return true;
+  return (
+    typed.length > PROMPT_COMMAND_PREFIX.length &&
+    typed.startsWith(PROMPT_COMMAND_PREFIX) &&
+    value.startsWith(CLI_COMMAND_HEAD) &&
+    value.startsWith(
+      typed.slice(PROMPT_COMMAND_PREFIX.length),
+      CLI_COMMAND_HEAD.length,
+    )
+  );
+}
+
 /** `line` commence par le mot `head` (suivi de rien ou d'un blanc). */
 function isWordPrefix(line: string, head: string): boolean {
   return (
@@ -301,7 +331,8 @@ export interface IPromptMenuHooks {
 /**
  * La bande ouverte : un MENU, pas la complétion. ↑↓, la molette ou un clic
  * choisissent ; Entrée lance l'entrée choisie seulement si on l'a choisie,
- * ou si elle est la seule à prolonger la saisie (`/cl` → `/clear`) — sinon
+ * ou si elle est la seule à prolonger la saisie (`/cl` → `/clear`,
+ * `/bui` → `/nodefony build`) — sinon
  * la saisie part telle quelle, jamais remplacée par une entrée qu'on n'a pas
  * désignée. Tab n'est pas à elle : il complète le mot tapé, comme un shell —
  * et quand il n'a plus rien à compléter, il PARCOURT cette liste
@@ -349,7 +380,7 @@ export class PromptMenuBand implements IDevBand {
       const choices = this.#view.choices;
       const at = choices.findIndex((c) => c.value === kept);
       const exact = choices.findIndex((c) => c.value === typed);
-      const prefixed = choices.findIndex((c) => c.value.startsWith(typed));
+      const prefixed = choices.findIndex((c) => prolongs(c.value, typed));
       this.#selected =
         at !== -1 ? at : exact !== -1 ? exact : Math.max(0, prefixed);
     }
@@ -363,10 +394,9 @@ export class PromptMenuBand implements IDevBand {
   #enterTakes(selected: MenuChoice): boolean {
     if (this.#designated) return true;
     const typed = (this.#draft ?? "").trim();
-    if (!selected.value.startsWith(typed)) return false;
+    if (!prolongs(selected.value, typed)) return false;
     let prolong = 0;
-    for (const c of this.#view.choices)
-      if (c.value.startsWith(typed)) prolong++;
+    for (const c of this.#view.choices) if (prolongs(c.value, typed)) prolong++;
     return prolong === 1;
   }
 
