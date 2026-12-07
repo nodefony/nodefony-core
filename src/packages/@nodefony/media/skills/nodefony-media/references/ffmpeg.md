@@ -179,7 +179,52 @@ ffmpeg -f lavfi -i sine=frequency=1000:duration=5 -af volume=8 -ar 48000 -c:a pc
 
 ## 7. Le relais du direct, côté serveur
 
-La lib ne relaie aucun direct : ce processus est celui de l'application. Ce qu'il doit tenir :
+La lib sert le direct (`createHlsLiveRelay`, `api.md`) ; l'encodeur qui l'écrit est le processus
+de l'application.
+
+### Recevoir le direct d'une régie
+
+Le réglage de l'encodeur de la régie, à demander : vidéo **progressive**, H.264 High, **GOP
+fermé d'une image clé toutes les 2 s** (`-g 50 -keyint_min 50 -sc_threshold 0 -flags +cgop` à
+25 i/s), son **AAC-LC 48 kHz, 128 kb/s ou plus par langue**, chaque langue avec son code ISO 639,
+niveau EBU R128. Ainsi réglé, le serveur **copie** : pas de ré-encodage, et le relais sert les
+segments octet pour octet.
+
+**SRT** (par défaut : chiffré, retransmet ce qui se perd) — le serveur écoute, la régie appelle :
+
+```
+ffmpeg -i "srt://0.0.0.0:9000?mode=listener&latency=200000&passphrase=…" \
+  -map 0:v -map 0:a -c copy \
+  -f hls -hls_time 2 -hls_list_size 6 \
+  -hls_flags delete_segments+temp_file+independent_segments \
+  -hls_segment_filename "%v_%05d.ts" \
+  -var_stream_map "v:0,agroup:aud,name:video a:0,agroup:aud,language:fr,name:fr,default:yes a:1,agroup:aud,language:en,name:en" \
+  -master_pl_name master.m3u8 "%v.m3u8"
+```
+
+**Non essayée ici** : le ffmpeg de la machine du banc n'a pas `libsrt` (`ffmpeg -protocols`
+doit lister `srt`). `latency` se donne en **microsecondes** (200 ms ici).
+
+**RTMP** (un encodeur qui ne sait rien d'autre ; une seule langue en pratique) — **essayé le
+2026-12-07** : un émetteur réglé comme ci-dessus, reçu en 5 segments de 2 s, sans PAFF, arrivée
+servie intacte par le relais :
+
+```
+ffmpeg -listen 1 -i rtmp://0.0.0.0:1935/live/regie -c copy \
+  -f hls -hls_time 2 -hls_list_size 6 \
+  -hls_flags delete_segments+temp_file+independent_segments \
+  -hls_segment_filename "seg_%05d.ts" live.m3u8
+```
+
+- **L'émetteur coupe, le récepteur s'arrête** (`Input/output error`, normal) et écrit
+  `#EXT-X-ENDLIST` : l'application relance l'écoute, et appelle `forget(id)` du relais — le
+  nouvel encodeur renumérote depuis 0.
+- `temp_file` : un segment n'apparaît qu'une fois écrit en entier. Sans lui, le relais peut
+  servir un segment à moitié écrit.
+- `-c copy` exige le réglage de la régie : un GOP plus long que `hls_time` donne des segments
+  plus longs, un GOP ouvert des arrivées à réparer (le relais le fait, à ses frais).
+
+### Ce que le processus doit tenir
 
 | Piège                                                                             | Geste                                                                                                                                                                                                             |
 | --------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

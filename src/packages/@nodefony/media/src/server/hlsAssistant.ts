@@ -19,23 +19,18 @@
  * l'application.
  */
 import { vodPlaylist } from "../format/hls";
+import {
+  PLAYLIST,
+  decoded,
+  isCapability,
+  json,
+  queryOf,
+  readsFields,
+  toResponse,
+} from "./reply";
+import type { HlsQuery, IHlsReply, PaffCapability } from "./reply";
 import { openTsVod, readTsVodSegment, tsVodSegment } from "./tsVod";
 import type { ITsVod, ITsVodOptions, ITsVodSource } from "./tsVod";
-
-/**
- * Ce que le navigateur sait décoder des trames séparées (contrat du lecteur ;
- * le même type que `PaffCapability` de `media/web/player`, vérifié par un test).
- */
-export type PaffCapability = "native" | "merged" | "software" | "none";
-
-const CAPABILITIES: ReadonlySet<string> = new Set<PaffCapability>([
-  "native",
-  "merged",
-  "software",
-  "none",
-]);
-const isCapability = (v: string | undefined): v is PaffCapability =>
-  v !== undefined && CAPABILITIES.has(v);
 
 export interface IHlsAssistantOptions extends ITsVodOptions {
   /**
@@ -54,16 +49,6 @@ export interface IHlsAssistantOptions extends ITsVodOptions {
   readonly prefetch?: boolean;
 }
 
-/** Une réponse, sans framework : statut, en-têtes, corps. */
-export interface IHlsReply {
-  readonly status: number;
-  readonly headers: Readonly<Record<string, string>>;
-  readonly body: Uint8Array<ArrayBuffer> | string;
-}
-
-/** La requête : `paff`, `entry`, `at` (les autres paramètres sont ignorés). */
-export type HlsQuery = Readonly<Record<string, string | undefined>>;
-
 export interface IHlsAssistant {
   /**
    * Répond à `{id}/{file}` : `index.m3u8` ou `{n}.ts`.
@@ -80,19 +65,8 @@ export interface IHlsAssistant {
   forget(id?: string): void;
 }
 
-const PLAYLIST = "application/vnd.apple.mpegurl";
 const SEGMENT = /^(\d{1,6})\.ts$/;
 const TAIL = /\/([^/]+)\/(index\.m3u8|\d{1,6}\.ts)$/;
-
-const json = (status: number, error: string): IHlsReply => ({
-  status,
-  headers: { "content-type": "application/json; charset=utf-8" },
-  body: JSON.stringify({ error }),
-});
-
-/** Le lecteur peut-il lire la copie d'une source PAFF ? */
-const readsFields = (paff: PaffCapability | null): boolean =>
-  paff === "native" || paff === "merged" || paff === "software";
 
 interface IOpened {
   vod: Promise<ITsVod | null>;
@@ -243,22 +217,9 @@ export function createHlsAssistant(
       const url = new URL(request.url);
       const tail = TAIL.exec(url.pathname);
       if (tail === null) return null;
-      const query: Record<string, string> = {};
-      for (const [k, v] of url.searchParams) query[k] = v;
-      let id: string;
-      try {
-        id = decodeURIComponent(tail[1]);
-      } catch {
-        return new Response(JSON.stringify({ error: "adresse invalide" }), {
-          status: 400,
-          headers: { "content-type": "application/json; charset=utf-8" },
-        });
-      }
-      const reply = await respond(id, tail[2], query);
-      return new Response(reply.body, {
-        status: reply.status,
-        headers: reply.headers,
-      });
+      const id = decoded(tail[1]);
+      if (id === null) return toResponse(json(400, "adresse invalide"));
+      return toResponse(await respond(id, tail[2], queryOf(url)));
     },
     forget(id) {
       if (id === undefined) opened.clear();

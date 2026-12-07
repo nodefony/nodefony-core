@@ -412,7 +412,16 @@ function liveWindow(name: string, elapsedMs: number): string {
   return `${lines.join("\n")}\n`;
 }
 
-export async function serve(dir: string): Promise<IBench> {
+/**
+ * Le serveur du banc.
+ *
+ * @param fetch - une route de plus, aux normes Fetch (le relais du direct) :
+ *   essayée d'abord ; `null` laisse la main aux routes du banc
+ */
+export async function serve(
+  dir: string,
+  fetch?: (request: Request) => Promise<Response | null>,
+): Promise<IBench> {
   let liveStart = performance.now();
   const hanging = new Set<ServerResponse>();
   const bench: IBench = {
@@ -441,6 +450,23 @@ export async function serve(dir: string): Promise<IBench> {
         return;
       }
       res.writeHead(503).end();
+      return;
+    }
+    if (fetch !== undefined && url.pathname.startsWith("/relay/")) {
+      const relay = async (): Promise<void> => {
+        const reply = await fetch(
+          new Request(`http://bench${url.pathname}${url.search}`),
+        );
+        if (reply === null) {
+          res.writeHead(404).end();
+          return;
+        }
+        const headers: Record<string, string> = {};
+        reply.headers.forEach((v, k) => (headers[k] = v));
+        res.writeHead(reply.status, headers);
+        res.end(Buffer.from(await reply.arrayBuffer()));
+      };
+      relay().catch(() => res.writeHead(500).end());
       return;
     }
     if (url.pathname === "/bench.html") {

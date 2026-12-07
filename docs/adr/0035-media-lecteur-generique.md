@@ -41,7 +41,9 @@ enregistrements ; restent l'iPhone (non essayé) et les enregistrements PAFF
 (étape 1).
 **Étape 5, première livraison** (2026-12-07) : l'assistant serveur
 `media/server`, VOD tirée d'un fichier TS ; les enregistrements passent par
-lui. Le direct suivra.
+lui. **Le relais du direct, livraison 1** (2026-12-07) : `createHlsLiveRelay`,
+éprouvé au banc avec de vrais encodeurs ; l'application le branchera
+(livraison 2).
 **Dernière image gardée** (2026-12-07, D6) : `keep-frame`, plus d'écran
 noir au zap, à la reprise ni au déplacement.
 **Deux fondements corrigés** (2026-12-07) : le choix du moteur se fait par la
@@ -570,7 +572,7 @@ moteur ne connaît aucun schéma d'adresses. La source le demande par
 `entry: true` ; c'est la forme que sert déjà le contrôleur des
 enregistrements.
 
-#### Le direct : relais d'une source HLS, de la diffusion TV à la régie [proposé le 2026-12-07 ; à trancher]
+#### Le direct : relais d'une source HLS, de la diffusion TV à la régie [décidé le 2026-12-07]
 
 L'assistant sert la VOD ; il doit aussi servir **le direct**. Deux sortes de
 sources l'alimentent, et il doit les tenir toutes les deux :
@@ -636,7 +638,7 @@ ré-encode. Le relais sert ce qu'on lui donne.
 | LL-HLS               | 2 à 3 s  | le serveur produit des _parts_ (« plus tard » aux priorités) ; hls.js le lit |
 | WebRTC               | < 1 s    | l'interaction (invités, duplex), pas la diffusion à beaucoup de spectateurs  |
 
-**À trancher**, avec la recommandation :
+_Décidé par l'auteur le 2026-12-07_, les trois recommandations retenues :
 
 1. **La source du relais** : un **dossier HLS** (liste et segments) écrit par
    un encodeur, derrière une interface de source comme `IByteSource` pour la
@@ -664,6 +666,40 @@ l'identique (octets des segments inchangés), la source entrelacée PAFF reçoit
 sa variante selon `paff=`, la première réponse part dès le nombre de segments
 demandé, et le lecteur de la lib lit les trois en direct dans Chrome, temps
 jusqu'à la première image chiffré.
+
+_Livraison 1 faite le 2026-12-07_ — `createHlsLiveRelay({ open, reencode?,
+readySegments, readyMs, pollMs })` (`server/liveRelay.ts`) ; `ILiveSource` =
+le nom du manifeste d'entrée et `read(nom)`, fournis par l'application :
+
+- listes relayées avec chaque URI réduite à son nom (le relais ne sert
+  jamais rien hors du dossier : noms sans chemin, types connus), capacité
+  `paff=` recopiée ; listes en `no-cache`, segments en `no-store` (un
+  encodeur relancé renumérote) ;
+- première réponse quand la vidéo a `readySegments` segments (2) et chaque
+  langue un ; 504 au bout de `readyMs` ;
+- PAFF lu UNE fois, sur le premier segment TS ; `reencode` demandé une fois
+  par direct, redemandé tant qu'il rend `null` ;
+- arrivée (`entry=1`) : intacte si le segment commence par une IDR que
+  `planEntry` accepte sans retouche ; sinon réparée à l'image clé que le flux
+  signale (`random_access_indicator`, à défaut une IDR) par `prepareEntry` /
+  `entrySegment`, sur une copie — la source n'est jamais réécrite.
+
+Banc (`clientMediaServerLiveChrome.test.ts`, ffmpeg en temps réel, hls.js
+réel ; mesures du 2026-12-07, Chrome de bureau) :
+
+| Source                                                                | Mesure                                                                                                      |
+| --------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| régie conforme (progressive, GOP fermé 2 s, deux langues AAC-LC 128k) | segment servi octet pour octet, arrivée comprise ; première réponse 3,3–3,5 s après le départ de l'encodeur |
+| la même, lue à travers le relais                                      | première image 313–365 ms, 49 images en 2 s, langues `fr`, `en`                                             |
+| TV synthétique (entrelacée, GOP ouvert, une liste)                    | première image 40–42 ms, 49–50 images en 2 s                                                                |
+| extrait PAFF 1080i réel copié en direct, `paff=none`                  | variante ré-encodée servie, première image 35 ms, 49 images en 2 s                                          |
+
+Les premières images se mesurent une fois le direct prêt (la première
+réponse a déjà attendu ses segments). **Limite** : ffmpeg coupe ses segments
+sur les images clés, donc la TV synthétique arrive déjà propre ; la
+réparation d'une arrivée de diffusion (segment qui commence par une image P)
+est prouvée par les tests unitaires, pas au banc. Le zap réel se mesure à la
+livraison 2, sur le banc du cas défavorable.
 
 ### e — WebCodecs [mesuré le 2026-12-07 : échoue sur le PAFF]
 
@@ -753,7 +789,7 @@ Le streaming d'abord (D0). Classement de la veille, retenu.
 | ----------------------------------- | ----------------------------------------------------------------------------------- | ------------------------ |
 | `nodefony/media/web/player`         | le moteur : `createPlayer`, `IStreamEngine`, adaptateurs `hlsjs` et `native`, types | ≤ 10 Ko                  |
 | `nodefony/media/web/player/element` | `defineNodefonyPlayer(tag = "nodefony-player")` : le Web Component                  | ≤ 8 Ko en plus du moteur |
-| `nodefony/media/server`             | `createHlsAssistant`, `openTsVod` : l'assistant serveur (d), sans framework         | ≤ 7 Ko (5,8 Ko mesuré)   |
+| `nodefony/media/server`             | `createHlsAssistant`, `openTsVod`, `createHlsLiveRelay` : l'assistant serveur (d)   | ≤ 9 Ko (7,0 Ko mesuré)   |
 
 - **Le nom suit l'API** : `createPlayer` s'importe de `…/player`, l'élément
   `<nodefony-player>` de `…/player/element`. Un nom comme `…/stream` aurait
@@ -987,10 +1023,14 @@ firstSegmentMs })` : `respond(id, file, query)` rend une réponse simple
    - un contrôleur Nodefony n'a pas de `Request` Fetch : il appelle
      `respond` avec ses `@Param`/`@Query`, et rend `new Response(…)`.
 
-   Reste : le direct — relais d'une source HLS, de la diffusion TV à la
-   régie, arrivées réparées, variante PAFF (§ d, « Le direct », proposé, à
-   trancher) —, et le crochet `reencode` branché sur la préparation de
-   l'étape 1.
+   _Direct, livraison 1 faite le 2026-12-07_ : `createHlsLiveRelay` (§ d,
+   « Le direct »), éprouvé au banc. Budget porté à 9 Ko (_décidé par
+   l'auteur le 2026-12-07_) : le relais coûte 1,4 Ko, et un serveur qui
+   n'importe que `createHlsAssistant` ne le paie pas (exports ESM élagués).
+
+   Reste : la livraison 2 — l'application sert son direct par le relais,
+   zap mesuré avant et après sur le banc du cas défavorable —, et le
+   crochet `reencode` branché sur la préparation de l'étape 1.
 
 6. **Prototype du décodeur de secours** (f), seulement si le test WebCodecs
    échoue, et borné par ses seuils. _Condition remplie le 2026-12-07_ :

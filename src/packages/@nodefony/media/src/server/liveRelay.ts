@@ -1,0 +1,398 @@
+/**
+ * Le relais du direct (ADR `0035-media-lecteur-generique.md`, § d, « Le direct ») : il
+ * sert à `<nodefony-player>` (et à tout lecteur HLS) le direct qu'un
+ * encodeur écrit — la diffusion TV reçue comme le signal d'une régie.
+ *
+ * - **La source** : liste et segments écrits par un encodeur, lus par
+ *   l'application ({@link ILiveSource}). La lib ne reçoit rien et ne lance
+ *   aucun processus : la réception (SRT, RTMP, diffusion) et la mise en HLS
+ *   sont celles de l'application.
+ * - **Le démarrage rapide** (D0) : la première réponse attend que la vidéo
+ *   ait `readySegments` segments, et chaque langue un.
+ * - **La variante PAFF** : détectée sur le premier segment TS ; un navigateur
+ *   qui ne décode pas les trames séparées (`none`, ou rien déclaré) reçoit la
+ *   variante de l'application (`reencode`), si elle en fournit une.
+ * - **L'arrivée** (`entry=1`) : un segment qui commence par une image IDR est
+ *   servi intact ; sinon, il est réparé à partir de l'image clé que le flux
+ *   signale (`random_access_indicator`).
+ *
+ * **Un rattrapage ne coûte rien quand la source n'en a pas besoin** : un flux
+ * conforme (progressif, GOP fermé, une IDR en tête de chaque segment) est
+ * servi octet pour octet.
+ */
+import { hasFieldPictures, planEntry, splitNals } from "../format/h264";
+import { countSegments } from "../format/hls";
+import {
+  TS_PACKET,
+  elementaryStream,
+  entrySegment,
+  pidOf,
+  prepareEntry,
+  psiOf,
+  videoPidOf,
+} from "../format/mpegts";
+import {
+  PLAYLIST,
+  decoded,
+  isCapability,
+  json,
+  queryOf,
+  readsFields,
+  toResponse,
+} from "./reply";
+import type { HlsQuery, IHlsReply, PaffCapability } from "./reply";
+
+/** Le direct qu'un encodeur écrit : un manifeste d'entrée, des fichiers par leur nom. */
+export interface ILiveSource {
+  /**
+   * Le nom du manifeste d'entrée : principal (variantes et langues) ou de
+   * médias (une seule liste).
+   */
+  readonly playlist: string;
+  /**
+   * Un fichier de l'encodeur par son nom (`a0.m3u8`, `seg_00012.ts`…), sans
+   * dossier ; `null` : pas (ou plus) là.
+   */
+  read(name: string): Promise<Uint8Array | null>;
+}
+
+export interface IHlsLiveRelayOptions {
+  /**
+   * La source d'un direct ; `null` : inconnu (404). Gardée jusqu'à
+   * {@link IHlsLiveRelay.forget} — à appeler quand l'encodeur repart de zéro.
+   */
+  open(id: string): Promise<ILiveSource | null>;
+  /**
+   * La variante sans trames séparées d'un direct PAFF, fournie par
+   * l'application ; `null` : pas (encore) prête — la copie est servie.
+   */
+  reencode?(id: string, original: ILiveSource): Promise<ILiveSource | null>;
+  /** Segments vidéo exigés avant la première réponse ; 2 par défaut (hls.js démarre sur 1). */
+  readonly readySegments?: number;
+  /** Attente au plus du premier manifeste, en ms ; 20 000 par défaut, puis 504. */
+  readonly readyMs?: number;
+  /** Intervalle de relecture pendant l'attente, en ms ; 250 par défaut. */
+  readonly pollMs?: number;
+}
+
+export interface IHlsLiveRelay {
+  /**
+   * Répond à `{id}/{file}` : `index.m3u8` (le manifeste d'entrée), une autre
+   * liste, ou un segment, par son nom.
+   *
+   * @param query - les paramètres de la requête (`paff`, `entry`)
+   */
+  respond(id: string, file: string, query?: HlsQuery): Promise<IHlsReply>;
+  /**
+   * Aux normes Fetch : répond si l'URL finit par `{id}/{fichier}`, sinon
+   * `null` (la requête n'est pas pour le relais).
+   */
+  handle(request: Request): Promise<Response | null>;
+  /** Oublie un direct (encodeur relancé, arrêté), ou tous. */
+  forget(id?: string): void;
+}
+
+/** Le nom sous lequel le lecteur demande le manifeste d'entrée. */
+export const LIVE_ENTRY = "index.m3u8";
+/** Un nom de fichier, sans dossier ni chemin relatif. */
+const NAME = /^[\w-][\w.-]{0,127}$/;
+const TAIL = /\/([^/]+)\/([^/]+)$/;
+const TYPES: Readonly<Record<string, string>> = {
+  m3u8: PLAYLIST,
+  ts: "video/mp2t",
+  m4s: "video/iso.segment",
+  mp4: "video/mp4",
+  aac: "audio/aac",
+  vtt: "text/vtt",
+};
+const extension = (name: string): string =>
+  name.slice(name.lastIndexOf(".") + 1).toLowerCase();
+
+/** Le nom de fichier d'une URI de liste : sans dossier, requête ni fragment. */
+const basename = (uri: string): string =>
+  (uri.split(/[?#]/)[0] ?? "").split("/").at(-1) ?? "";
+
+/**
+ * Une liste de l'encodeur, prête à relayer : chaque URI (segments, listes,
+ * `URI="…"` des attributs) réduite à son nom, suivie de `suffix` — la
+ * capacité PAFF recopiée, comme en VOD.
+ */
+export function relayPlaylist(text: string, suffix: string): string {
+  return text
+    .split("\n")
+    .map((line) => {
+      const l = line.trim();
+      if (l === "") return line;
+      if (!l.startsWith("#")) return `${basename(l)}${suffix}`;
+      return line.replace(
+        /URI="([^"]*)"/g,
+        (_m, uri: string) => `URI="${basename(uri)}${suffix}"`,
+      );
+    })
+    .join("\n");
+}
+
+/** Ce qu'une liste d'entrée annonce : la liste vidéo et celles des langues. */
+function entryLists(
+  name: string,
+  text: string,
+): { video: string | null; audio: string[] } {
+  if (!text.includes("#EXT-X-STREAM-INF")) return { video: name, audio: [] };
+  const lines = text.split("\n").map((l) => l.trim());
+  const at = lines.findIndex((l) => l.startsWith("#EXT-X-STREAM-INF"));
+  const video = lines.slice(at + 1).find((l) => l !== "" && !l.startsWith("#"));
+  const audio = [
+    ...text.matchAll(/^#EXT-X-MEDIA:(?=[^\n]*TYPE=AUDIO)[^\n]*URI="([^"]+)"/gm),
+  ].map((m) => basename(m[1]));
+  return { video: video === undefined ? null : basename(video), audio };
+}
+
+/** Le premier segment d'une liste de médias. */
+const firstSegment = (text: string): string | null => {
+  const line = text
+    .split("\n")
+    .map((l) => l.trim())
+    .find((l) => l !== "" && !l.startsWith("#"));
+  return line === undefined ? null : basename(line);
+};
+
+const asText = (bytes: Uint8Array): string => new TextDecoder().decode(bytes);
+
+/** Paquets entiers, dans un tampon à soi (réécrit en place ensuite). */
+const packets = (bytes: Uint8Array): Uint8Array<ArrayBuffer> =>
+  new Uint8Array(bytes.subarray(0, bytes.length - (bytes.length % TS_PACKET)));
+
+/** Le segment TS code-t-il des images en trames séparées ? `null` : pas su. */
+export function liveFieldCoded(bytes: Uint8Array): boolean | null {
+  const ts = packets(bytes);
+  const psi = psiOf(ts);
+  const pid = psi === null ? null : videoPidOf(psi);
+  return pid === null
+    ? null
+    : hasFieldPictures(elementaryStream(ts, pid, ts.length));
+}
+
+/**
+ * Le segment d'ARRIVÉE d'un direct (`entry=1`) : intact s'il commence par
+ * une image IDR que rien ne gêne ; sinon, la vidéo commence à l'image clé
+ * lisible que le flux signale ({@link prepareEntry}, {@link entrySegment}).
+ * Sans image clé repérable, intact.
+ */
+export function liveEntrySegment(bytes: Uint8Array): Uint8Array<ArrayBuffer> {
+  const ts = packets(bytes);
+  const psi = psiOf(ts);
+  const pid = psi === null ? null : videoPidOf(psi);
+  if (pid === null) return ts;
+  /** Débuts d'images (PES vidéo), et ceux que le flux signale comme points d'accès. */
+  const starts: number[] = [];
+  const signalled: number[] = [];
+  for (let i = 0; i + TS_PACKET <= ts.length; i += TS_PACKET) {
+    if (ts[i] !== 0x47 || pidOf(ts, i) !== pid) continue;
+    if (((ts[i + 1] ?? 0) & 0x40) === 0) continue;
+    starts.push(i);
+    const afc = ((ts[i + 3] ?? 0) >> 4) & 3;
+    if (
+      (afc & 2) !== 0 &&
+      (ts[i + 4] ?? 0) > 0 &&
+      ((ts[i + 5] ?? 0) & 0x40) !== 0
+    )
+      signalled.push(i);
+  }
+  const nalsAt = (k: number) =>
+    splitNals(elementaryStream(ts.subarray(k), pid, ts.length));
+  const idrAt = (k: number): boolean =>
+    nalsAt(k).find((n) => n.type === 1 || n.type === 5)?.type === 5;
+  const first = starts.at(0);
+  if (first === undefined) return ts;
+  if (idrAt(first)) {
+    const plan = planEntry(nalsAt(first));
+    if (plan.verdict !== false && plan.patches.length === 0) return ts;
+  }
+  const keys = signalled.length > 0 ? signalled : starts.filter(idrAt);
+  if (keys.length === 0) return ts;
+  const k = prepareEntry(ts, pid, keys);
+  if (k !== null) entrySegment(ts, pid, k);
+  return ts;
+}
+
+const sleep = (ms: number): Promise<void> =>
+  new Promise((resolve) => setTimeout(resolve, ms));
+
+export function createHlsLiveRelay(
+  options: IHlsLiveRelayOptions,
+): IHlsLiveRelay {
+  const readySegments = Math.max(1, options.readySegments ?? 2);
+  const readyMs = options.readyMs ?? 20_000;
+  const pollMs = Math.max(10, options.pollMs ?? 250);
+  /** Par clé : `id`, ou `id` + `#reencoded`. */
+  const opened = new Map<string, Promise<ILiveSource | null>>();
+  /** La vidéo d'une source est-elle en trames séparées ? Su une fois. */
+  const fields = new WeakMap<ILiveSource, Promise<boolean | null>>();
+
+  const remember = (
+    key: string,
+    load: () => Promise<ILiveSource | null>,
+  ): Promise<ILiveSource | null> => {
+    const known = opened.get(key);
+    if (known !== undefined) return known;
+    const source = load();
+    opened.set(key, source);
+    // Un échec ou une absence ne sont pas gardés : la demande suivante réessaie.
+    const drop = (): void => {
+      if (opened.get(key) === source) opened.delete(key);
+    };
+    source.then((s) => (s === null ? drop() : undefined), drop);
+    return source;
+  };
+
+  const readText = async (
+    source: ILiveSource,
+    name: string,
+  ): Promise<string | null> => {
+    const bytes = await source.read(name);
+    return bytes === null ? null : asText(bytes);
+  };
+
+  /** Le direct a-t-il assez de segments pour une première réponse ? */
+  const isReady = async (source: ILiveSource): Promise<boolean> => {
+    const entry = await readText(source, source.playlist);
+    if (entry === null) return false;
+    const { video, audio } = entryLists(source.playlist, entry);
+    if (video === null) return false;
+    const lists = [video, ...audio];
+    const texts = await Promise.all(
+      lists.map((name) =>
+        name === source.playlist
+          ? Promise.resolve(entry)
+          : readText(source, name),
+      ),
+    );
+    return texts.every(
+      (t, i) => t !== null && countSegments(t) >= (i === 0 ? readySegments : 1),
+    );
+  };
+
+  const ready = async (source: ILiveSource): Promise<boolean> => {
+    const end = Date.now() + readyMs;
+    for (;;) {
+      if (await isReady(source)) return true;
+      if (Date.now() >= end) return false;
+      await sleep(pollMs);
+    }
+  };
+
+  /** Trames séparées ? Lu sur le premier segment vidéo, une fois par source. */
+  const fieldCoded = (source: ILiveSource): Promise<boolean | null> => {
+    const known = fields.get(source);
+    if (known !== undefined) return known;
+    const verdict = (async () => {
+      const entry = await readText(source, source.playlist);
+      const video =
+        entry === null ? null : entryLists(source.playlist, entry).video;
+      const list =
+        video === null
+          ? null
+          : video === source.playlist
+            ? entry
+            : await readText(source, video);
+      const first = list === null ? null : firstSegment(list);
+      if (first === null || extension(first) !== "ts") return null;
+      const bytes = await source.read(first);
+      return bytes === null ? null : liveFieldCoded(bytes);
+    })();
+    fields.set(source, verdict);
+    // Pas su (rien d'écrit encore) : la demande suivante relira.
+    verdict.then(
+      (v) => (v === null ? fields.delete(source) : undefined),
+      () => fields.delete(source),
+    );
+    return verdict;
+  };
+
+  /** La source à servir pour cette capacité : la copie, ou la variante. */
+  const pick = async (
+    id: string,
+    original: ILiveSource,
+    paff: PaffCapability | null,
+  ): Promise<ILiveSource> => {
+    if (options.reencode === undefined || readsFields(paff)) return original;
+    if ((await fieldCoded(original)) !== true) return original;
+    const variant = await remember(
+      `${id}#reencoded`,
+      async () => (await options.reencode?.(id, original)) ?? null,
+    );
+    return variant ?? original;
+  };
+
+  const respond = async (
+    id: string,
+    file: string,
+    query: HlsQuery = {},
+  ): Promise<IHlsReply> => {
+    if (!NAME.test(file) || !(extension(file) in TYPES))
+      return json(404, "fichier inconnu");
+    const declared = query["paff"];
+    const paff = isCapability(declared) ? declared : null;
+    try {
+      const original = await remember(id, () => options.open(id));
+      if (original === null) return json(404, "direct inconnu");
+      const entry = file === LIVE_ENTRY || file === original.playlist;
+      // La première réponse attend les segments : la PAFF se lit sur le premier.
+      if (entry && !(await ready(original)))
+        return json(504, "direct pas prêt");
+      const source = await pick(id, original, paff);
+      if (entry && source !== original && !(await ready(source)))
+        return json(504, "variante pas prête");
+      const name = entry ? source.playlist : file;
+      const bytes = await source.read(name);
+      if (bytes === null) return json(404, "fichier absent");
+      const ext = extension(name);
+      if (ext === "m3u8")
+        return {
+          status: 200,
+          // Le direct change à chaque segment.
+          headers: { "content-type": PLAYLIST, "cache-control": "no-cache" },
+          body: relayPlaylist(
+            asText(bytes),
+            paff === null ? "" : `?paff=${paff}`,
+          ),
+        };
+      return {
+        status: 200,
+        headers: {
+          "content-type": TYPES[ext] ?? "application/octet-stream",
+          // Un encodeur relancé renumérote depuis 0 : jamais gardé.
+          "cache-control": "no-store",
+        },
+        body:
+          ext === "ts" && query["entry"] === "1"
+            ? liveEntrySegment(bytes)
+            : new Uint8Array(bytes),
+      };
+    } catch (error) {
+      return json(
+        502,
+        error instanceof Error ? error.message : "source illisible",
+      );
+    }
+  };
+
+  return {
+    respond,
+    async handle(request) {
+      const url = new URL(request.url);
+      const tail = TAIL.exec(url.pathname);
+      if (tail === null || !NAME.test(tail[2])) return null;
+      const id = decoded(tail[1]);
+      if (id === null) return toResponse(json(400, "adresse invalide"));
+      return toResponse(await respond(id, tail[2], queryOf(url)));
+    },
+    forget(id) {
+      if (id === undefined) opened.clear();
+      else {
+        opened.delete(id);
+        opened.delete(`${id}#reencoded`);
+      }
+    },
+  };
+}

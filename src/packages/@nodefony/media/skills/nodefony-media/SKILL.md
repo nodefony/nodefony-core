@@ -1,11 +1,12 @@
 ---
 name: nodefony-media
 metadata:
-  version: 0.7.0
+  version: 0.8.0
 description: >
   Fait entendre, mesurer et mixer le son d'une application Nodefony dans le navigateur, lit et
   sert sa vidéo sans qu'un lecteur la refuse : lecteur HLS `<nodefony-player>` (relances, langue,
-  différé du direct, télécommande), assistant serveur qui sert un enregistrement TS, vumètre et
+  différé du direct, télécommande), assistant serveur qui sert un enregistrement TS et relaie le
+  direct d'un encodeur ou d'une régie, vumètre et
   normalisation, écoute de contrôle, console (solo, mix-minus, ducking), sortie en flux,
   enregistrement, par `nodefony/media`, `…/web`, `…/web/player`, `…/server` plutôt qu'hls.js ou
   un AudioContext à la main ; HLS, MPEG-TS, PAFF, désentrelacement GPU : `…/format`,
@@ -63,7 +64,7 @@ description: >
 | ----------------------------------- | ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
 | `nodefony/media`                    | **isomorphe** — Node ET navigateur, 0 DOM  | types, unités, loi des faders, politique par `kind`, LUFS, pistes et langues, rendus HLS, programmes                                     |
 | `nodefony/media/format`             | **isomorphe** — des octets, 0 DOM, 0 Node  | manifestes HLS, paquets MPEG-TS et segment d'entrée, en-têtes H.264, détection et réassemblage PAFF                                      |
-| `nodefony/media/server`             | **isomorphe** — ECMAScript + Fetch, 0 Node | `createHlsAssistant`, `openTsVod` : une VOD HLS tirée d'un TS et de ses images clés, au contrat du lecteur                               |
+| `nodefony/media/server`             | **isomorphe** — ECMAScript + Fetch, 0 Node | `createHlsAssistant`, `openTsVod` : une VOD HLS tirée d'un TS ; `createHlsLiveRelay` : le direct d'un encodeur, au contrat du lecteur    |
 | `nodefony/media/web`                | **navigateur seul** (Web Audio)            | session, moteur, graphe, console, points de mesure, son du lecteur, vumètres, `MediaService`                                             |
 | `nodefony/media/web/video`          | **navigateur seul** (WebGL)                | désentrelacement `bwdif` sur le GPU                                                                                                      |
 | `nodefony/media/web/player`         | **navigateur seul** (MSE ou HLS natif)     | `createPlayer` : lecture HLS (hls.js chargé à la demande, ou natif), relances, chien de garde, pistes, différé, chronologie, `probePaff` |
@@ -139,6 +140,7 @@ Et pour lire et servir — `nodefony/media/web/player`, `…/player/element` (na
 | pas d'écran noir au zap (dernière image gardée)             | attribut `keep-frame` ; sans élément : `player.on("emptying", …)` puis copier l'image                         |
 | dire au serveur si ce navigateur décode le PAFF             | `await probePaff({ init, segment, mime })` → attribut `paff`                                                  |
 | servir un enregistrement TS en HLS, réparé pour Chrome      | `createHlsAssistant({ open, reencode? })` → `respond(id, fichier, query)` ou `handle(request)`                |
+| relayer le direct qu'un encodeur écrit (régie, diffusion)   | `createHlsLiveRelay({ open, reencode? })` → `respond(id, fichier, query)` ou `handle(request)`                |
 
 - **Ne crée jamais ton propre `AudioContext`.** Un élément n'a qu'UNE
   `MediaElementAudioSourceNode` dans toute sa vie : un second contexte le rend muet pour le
@@ -441,17 +443,49 @@ Côté page : `<nodefony-player src="…/hls/42/index.m3u8" entry controls>`.
   ~7,7 Mo par heure). En production (format `json`), l'alléger par
   `log.requestLogger.sampleRate` ou `log.requestLogger.nominal` dans la configuration du kernel.
 
-### Servir un direct : l'application
+### Servir un direct : le relais
 
-La lib ne relaie aucun direct : ouvrir la source, découper (ffmpeg, `references/ffmpeg.md`),
-compter les spectateurs, libérer la source — c'est l'application. Les pièges du relais (quota de
-flux, spectateur qui attend, segments réutilisés) : `references/video.md` « Le direct » et
-`references/ffmpeg.md` § 7. Le HLS natif charge lui-même ses segments : les paramètres posés sur
-le manifeste (`paff=`…) n'atteignent pas les segments — le serveur les recopie dans les adresses
-de segments qu'il écrit.
+Un encodeur (ffmpeg, la régie, la diffusion reçue) écrit un direct HLS dans un dossier ;
+`createHlsLiveRelay` le sert au contrat du lecteur. Il réduit les URI des listes à leur nom et y
+recopie `paff=`. Il attend `readySegments` segments avant de donner le premier manifeste. Il
+sert la variante d'une source PAFF à `none`, et répare le segment d'arrivée (`entry=1`)
+seulement s'il ne commence pas par une IDR. **Un flux conforme passe octet pour octet** : rien
+n'est lu au-delà des en-têtes.
 
-**Par la lib (`nodefony/media/format`)** — le serveur lit les octets, la lib les juge et les
-répare, sans décoder une image :
+```ts
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+import { createHlsLiveRelay } from "nodefony/media/server";
+import type { ILiveSource } from "nodefony/media/server";
+
+// Le dossier où l'encodeur écrit : le nom du manifeste d'entrée, et ses fichiers par leur nom.
+const folder = (dir: string, playlist: string): ILiveSource => ({
+  playlist,
+  read: (name) => readFile(join(dir, name)).catch(() => null), // absent : null
+});
+
+readonly #live = createHlsLiveRelay({
+  open: async (id) => {
+    const dir = await this.encoders.start(id); // son processus à elle : `references/ffmpeg.md` § 7
+    return dir === null ? null : folder(dir, "master.m3u8");
+  },
+});
+// Encodeur relancé ou arrêté (il renumérote depuis 0) : `this.#live.forget(id)`.
+```
+
+Le contrôleur est celui de l'assistant (ci-dessus) : il passe `@Param("id")`, `@Param("file")`
+et `@Query("paff")`, `@Query("entry")` à `respond`. Côté page :
+`<nodefony-player src="…/live/7/index.m3u8" live entry>`.
+
+Restent à l'application : recevoir le signal (SRT, RTMP, diffusion), le mettre en HLS, compter
+les spectateurs, arrêter l'encodeur. Le réglage d'une régie et ses commandes :
+`references/ffmpeg.md` § 7. Les pièges (quota de flux, spectateur qui attend, segments
+réutilisés) : `references/video.md` « Le direct ». Le HLS natif charge lui-même ses segments, si
+bien que les paramètres du manifeste (`paff=`…) ne les atteignent pas. Le relais les recopie
+donc dans chaque adresse qu'il écrit.
+
+**À la main (`nodefony/media/format`)** : quand le serveur ne passe pas par le relais ni par
+l'assistant, la lib juge et répare les octets sans décoder une image :
 
 ```ts
 import {
@@ -610,8 +644,9 @@ référence dit ce qui y est **vérifié** (texte fourni, commande rejouée) et 
 - **Ouvrir un fichier, indexer ses images clés** : à l'application. L'assistant
   (`nodefony/media/server`) sert une VOD tirée d'un TS à partir des octets et de l'index qu'elle
   lui donne (§ 6).
-- **Le direct** : relayer une source, découper, compter les spectateurs — à l'application
-  (§ 6 « Servir un direct »).
+- **Le direct** : recevoir le signal (SRT, RTMP, WHIP, diffusion), le mettre en HLS, compter
+  les spectateurs : à l'application. La lib relaie ce que l'encodeur écrit
+  (`createHlsLiveRelay`, § 6 « Servir un direct »). LL-HLS et une source distante : pas encore.
 - **H.265, AV1, MPEG-2 vidéo, les groupes de tranches (FMO)** : `format/` ne lit que du H.264 de
   diffusion ordinaire.
 

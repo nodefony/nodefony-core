@@ -7,9 +7,16 @@
 import { describe, expect, expectTypeOf, it } from "vitest";
 import { hasFieldPictures } from "../src/format/h264";
 import { planSegments } from "../src/format/hls";
-import { createHlsAssistant, openTsVod } from "../src/server";
+import {
+  createHlsAssistant,
+  createHlsLiveRelay,
+  liveEntrySegment,
+  openTsVod,
+  relayPlaylist,
+} from "../src/server";
 import type {
   IByteSource,
+  ILiveSource,
   ITsVodSource,
   PaffCapability as ServerPaff,
 } from "../src/server";
@@ -17,10 +24,14 @@ import type { PaffCapability as PlayerPaff } from "../src/web/player";
 import {
   HIGH,
   SLICE_I,
+  SLICE_P,
   annexB,
+  concat,
+  pesHeader,
   ppsNal,
   sliceNal,
   spsNal,
+  tsPacket,
 } from "./fixtures/bitstream";
 import type { ISpsSpec } from "./fixtures/bitstream";
 
@@ -408,5 +419,294 @@ describe("media/server — l'assistant HLS", () => {
       new Request("http://pi.local/api/hls/%E0/index.m3u8"),
     );
     expect(bad?.status).toBe(400);
+  });
+});
+
+// ── Le direct (ADR lecteur, § d, « Le direct ») ──
+
+describe("media/server — relais du direct", () => {
+  /** Un dossier d'encodeur en mémoire : on y écrit pendant que le relais lit. */
+  const folder = (playlist = "master.m3u8") => {
+    const files = new Map<string, Uint8Array>();
+    const reads: string[] = [];
+    const src: ILiveSource & {
+      files: Map<string, Uint8Array>;
+      reads: string[];
+      write(name: string, body: string | Uint8Array): void;
+    } = {
+      playlist,
+      files,
+      reads,
+      read(name) {
+        reads.push(name);
+        return Promise.resolve(files.get(name) ?? null);
+      },
+      write(name, body) {
+        files.set(
+          name,
+          typeof body === "string" ? new TextEncoder().encode(body) : body,
+        );
+      },
+    };
+    return src;
+  };
+  const MASTER = [
+    "#EXTM3U",
+    '#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="aud",NAME="fr",LANGUAGE="fr",DEFAULT=YES,URI="a0.m3u8"',
+    '#EXT-X-STREAM-INF:BANDWIDTH=4000000,AUDIO="aud"',
+    "v.m3u8",
+    "",
+  ].join("\n");
+  const media = (prefix: string, n: number) =>
+    [
+      "#EXTM3U",
+      "#EXT-X-TARGETDURATION:2",
+      "#EXT-X-MEDIA-SEQUENCE:0",
+      ...Array.from({ length: n }, (_, i) => [
+        "#EXTINF:2.0,",
+        `${prefix}${i}.ts`,
+      ]).flat(),
+      "",
+    ].join("\n");
+  /** Un direct prêt : manifeste principal, vidéo à `n` segments, une langue. */
+  const running = (segment: Uint8Array, n = 2) => {
+    const f = folder();
+    f.write("master.m3u8", MASTER);
+    f.write("v.m3u8", media("v", n));
+    f.write("a0.m3u8", media("a", 1));
+    for (let i = 0; i < n; i++) f.write(`v${i}.ts`, segment);
+    f.write("a0.ts", new Uint8Array(TS));
+    return f;
+  };
+  const FAST = { pollMs: 10, readyMs: 400 };
+
+  /** Un segment conforme (régie) : PAT, PMT, une IDR en tête. */
+  const conform = () => tsFile(12, false);
+  /** Un segment de diffusion : une image P en tête, l'image clé signalée ensuite. */
+  const broadcast = () => {
+    const sps = { profile: HIGH, frameMbsOnly: true };
+    const p = tsPacket(VIDEO_PID, [
+      ...pesHeader(0xe0),
+      ...annexB([sliceNal(sps, {}, { type: SLICE_P, frameNum: 3 })]),
+    ]);
+    const key = tsPacket(
+      VIDEO_PID,
+      [
+        ...pesHeader(0xe0),
+        ...annexB([
+          spsNal(sps),
+          ppsNal(),
+          sliceNal(sps, {}, { type: SLICE_I, frameNum: 4 }),
+        ]),
+      ],
+      { adaptation: [0x40] }, // random_access_indicator
+    );
+    return concat([PAT, PMT, p, key]);
+  };
+  const pidAt = (b: Uint8Array, n: number) =>
+    (((b[n * TS + 1] ?? 0) & 0x1f) << 8) | (b[n * TS + 2] ?? 0);
+
+  it("relayPlaylist : chaque URI réduite à son nom, capacité recopiée — segments, listes, URI= des attributs", () => {
+    const out = relayPlaylist(
+      [
+        "#EXTM3U",
+        '#EXT-X-MAP:URI="sub/init.mp4?x=1"',
+        '#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="a",NAME="en",URI="/live/7/a1.m3u8"',
+        "#EXTINF:2.0,",
+        "seg_00012.ts?v=abc",
+        "",
+      ].join("\n"),
+      "?paff=none",
+    );
+    expect(out).toBe(
+      [
+        "#EXTM3U",
+        '#EXT-X-MAP:URI="init.mp4?paff=none"',
+        '#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="a",NAME="en",URI="a1.m3u8?paff=none"',
+        "#EXTINF:2.0,",
+        "seg_00012.ts?paff=none",
+        "",
+      ].join("\n"),
+    );
+  });
+
+  it("démarrage : la première réponse attend `readySegments` segments vidéo et un par langue", async () => {
+    const f = folder();
+    f.write("master.m3u8", MASTER);
+    f.write("v.m3u8", media("v", 1));
+    f.write("a0.m3u8", media("a", 0));
+    const relay = createHlsLiveRelay({
+      open: () => Promise.resolve(f),
+      readySegments: 2,
+      ...FAST,
+    });
+    let answered = false;
+    const reply = relay.respond("7", "index.m3u8", { paff: "software" });
+    void reply.then(() => (answered = true));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(answered).toBe(false);
+    f.write("v.m3u8", media("v", 2));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(answered).toBe(false); // la langue n'a encore rien
+    f.write("a0.m3u8", media("a", 1));
+    const r = await reply;
+    expect(r.status).toBe(200);
+    expect(r.headers["content-type"]).toBe("application/vnd.apple.mpegurl");
+    expect(r.headers["cache-control"]).toBe("no-cache");
+    expect(text(r.body)).toContain('URI="a0.m3u8?paff=software"');
+    expect(text(r.body)).toContain("v.m3u8?paff=software");
+    // Les listes suivantes répondent sans attendre.
+    const v = await relay.respond("7", "v.m3u8", { paff: "software" });
+    expect(text(v.body)).toContain("v1.ts?paff=software");
+  });
+
+  it("jamais prêt : 504 au bout de `readyMs`", async () => {
+    const f = folder();
+    f.write("master.m3u8", MASTER);
+    const relay = createHlsLiveRelay({
+      open: () => Promise.resolve(f),
+      pollMs: 10,
+      readyMs: 60,
+    });
+    expect((await relay.respond("7", "index.m3u8")).status).toBe(504);
+  });
+
+  it("une seule liste (pas de manifeste principal) : prête à `readySegments` segments", async () => {
+    const f = folder("live.m3u8");
+    f.write("live.m3u8", media("v", 1));
+    const relay = createHlsLiveRelay({
+      open: () => Promise.resolve(f),
+      readySegments: 1,
+      ...FAST,
+    });
+    const r = await relay.respond("7", "index.m3u8");
+    expect(r.status).toBe(200);
+    expect(text(r.body)).toContain("v0.ts");
+  });
+
+  it("flux conforme (IDR en tête) : servi octet pour octet, arrivée (`entry=1`) comprise, jamais gardé", async () => {
+    const seg = conform();
+    const relay = createHlsLiveRelay({
+      open: () => Promise.resolve(running(seg)),
+      ...FAST,
+    });
+    for (const query of [{}, { entry: "1" }]) {
+      const r = await relay.respond("7", "v1.ts", query);
+      expect(r.status).toBe(200);
+      expect(r.headers["content-type"]).toBe("video/mp2t");
+      expect(r.headers["cache-control"]).toBe("no-store");
+      expect(r.body).toEqual(seg);
+    }
+  });
+
+  it("arrivée sur un segment de diffusion (image P en tête) : la vidéo commence à l'image clé signalée ; sans `entry`, intact", async () => {
+    const seg = broadcast();
+    expect(pidAt(liveEntrySegment(seg), 2)).toBe(0x1fff);
+    expect(pidAt(liveEntrySegment(seg), 3)).toBe(VIDEO_PID);
+    const relay = createHlsLiveRelay({
+      open: () => Promise.resolve(running(seg)),
+      ...FAST,
+    });
+    const repaired = await relay.respond("7", "v0.ts", { entry: "1" });
+    expect(pidAt(repaired.body as Uint8Array, 2)).toBe(0x1fff);
+    const plain = await relay.respond("7", "v0.ts");
+    expect(plain.body).toEqual(seg);
+    // La source n'est jamais réécrite en place.
+    expect(pidAt(seg, 2)).toBe(VIDEO_PID);
+  });
+
+  describe("variante PAFF", () => {
+    const variant = () => {
+      const f = running(conform());
+      f.write("v.m3u8", media("r", 2));
+      return f;
+    };
+
+    it("direct PAFF : `none` ou rien déclaré → la variante ; une capacité qui lit les trames → la copie ; demandée une fois", async () => {
+      const asked: string[] = [];
+      const relay = createHlsLiveRelay({
+        open: () => Promise.resolve(running(tsFile(12, true))),
+        reencode: (id) => {
+          asked.push(id);
+          return Promise.resolve(variant());
+        },
+        ...FAST,
+      });
+      const list = async (paff?: string) =>
+        text(
+          (
+            await relay.respond(
+              "7",
+              "v.m3u8",
+              paff === undefined ? {} : { paff },
+            )
+          ).body,
+        );
+      expect(await list("none")).toContain("r0.ts?paff=none");
+      expect(await list()).toContain("r0.ts");
+      for (const paff of ["native", "merged", "software"])
+        expect(await list(paff)).toContain(`v0.ts?paff=${paff}`);
+      expect(asked).toEqual(["7"]);
+    });
+
+    it("variante pas prête (`null`) → la copie, redemandée la fois suivante ; direct sans trames séparées → jamais demandée", async () => {
+      let calls = 0;
+      const relay = createHlsLiveRelay({
+        open: (id) => Promise.resolve(running(tsFile(12, id === "paff"))),
+        reencode: () => {
+          calls++;
+          return Promise.resolve(calls === 1 ? null : variant());
+        },
+        ...FAST,
+      });
+      const v = async (id: string) =>
+        text((await relay.respond(id, "v.m3u8", { paff: "none" })).body);
+      expect(await v("paff")).toContain("v0.ts");
+      expect(await v("paff")).toContain("r0.ts");
+      expect(calls).toBe(2);
+      expect(await v("progressive")).toContain("v0.ts");
+      expect(calls).toBe(2);
+    });
+  });
+
+  it("refusés : nom avec chemin ou type inconnu ; direct inconnu (non gardé) ; fichier absent ; source illisible : 502", async () => {
+    let opens = 0;
+    const relay = createHlsLiveRelay({
+      open: (id) => {
+        opens++;
+        if (id === "panne") return Promise.reject(new Error("disque"));
+        return Promise.resolve(id === "7" ? running(conform()) : null);
+      },
+      ...FAST,
+    });
+    for (const file of ["../secret.ts", ".hidden.ts", "a/b.ts", "x.exe"])
+      expect((await relay.respond("7", file)).status).toBe(404);
+    expect((await relay.respond("9", "index.m3u8")).status).toBe(404);
+    expect((await relay.respond("9", "index.m3u8")).status).toBe(404);
+    expect(opens).toBe(2);
+    expect((await relay.respond("7", "v99.ts")).status).toBe(404);
+    expect((await relay.respond("panne", "v0.ts")).status).toBe(502);
+  });
+
+  it("aux normes Fetch ; `forget` rouvre la source (encodeur relancé)", async () => {
+    let opens = 0;
+    const relay = createHlsLiveRelay({
+      open: () => {
+        opens++;
+        return Promise.resolve(running(conform()));
+      },
+      ...FAST,
+    });
+    const r = await relay.handle(
+      new Request("http://pi.local/api/live/7/index.m3u8?paff=native"),
+    );
+    expect(r?.status).toBe(200);
+    expect(await r?.text()).toContain("v.m3u8?paff=native");
+    expect(await relay.handle(new Request("http://pi.local/"))).toBeNull();
+    await relay.respond("7", "v0.ts");
+    expect(opens).toBe(1);
+    relay.forget("7");
+    await relay.respond("7", "v0.ts");
+    expect(opens).toBe(2);
   });
 });

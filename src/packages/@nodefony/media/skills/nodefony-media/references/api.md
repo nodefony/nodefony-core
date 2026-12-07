@@ -338,6 +338,8 @@ octets, l'index des images clés et un éventuel ré-encodage viennent de l'appl
 | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------- |
 | `createHlsAssistant`, `IHlsAssistant`, `IHlsAssistantOptions`, `IHlsReply`, `HlsQuery`, `PaffCapability`                                                                  | servir manifeste et segments au contrat du lecteur |
 | `openTsVod`, `readTsVodSegment`, `tsVodSegment`, `ITsVod`, `ITsVodSource`, `ITsVodOptions`, `IByteSource`, `DEFAULT_SEGMENT_MS` (6000), `DEFAULT_FIRST_SEGMENT_MS` (2000) | la VOD seule, sans l'assistant                     |
+| `createHlsLiveRelay`, `IHlsLiveRelay`, `IHlsLiveRelayOptions`, `ILiveSource`, `LIVE_ENTRY` (`"index.m3u8"`)                                                               | relayer le direct qu'un encodeur écrit             |
+| `relayPlaylist`, `liveFieldCoded`, `liveEntrySegment`                                                                                                                     | les mêmes gestes, sans le relais                   |
 
 `createHlsAssistant(options)` → `IHlsAssistant` :
 
@@ -376,6 +378,46 @@ octets, l'index des images clés et un éventuel ré-encodage viennent de l'appl
 | fichier, source ou segment inconnu                                  | `404`, JSON `{ error }`                                                                            |
 | source illisible (`open` qui lève, ni PAT ni PMT, lecture en échec) | `502`, JSON `{ error }`                                                                            |
 | `handle` : identifiant mal encodé (`%` mal formé)                   | `400`, JSON `{ error }`                                                                            |
+
+### Le relais du direct — `createHlsLiveRelay(options)` → `IHlsLiveRelay`
+
+`ILiveSource` = `{ playlist, read(name) }` : `playlist` est le nom du manifeste d'entrée
+(principal, ou une seule liste de médias) ; `read(name)` → `Promise<Uint8Array | null>`, un
+fichier de l'encodeur par son nom, sans dossier (`null` : pas, ou plus, là).
+
+| Option (`IHlsLiveRelayOptions`) | Sens                                                                                                                                  | Défaut  |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- | ------- |
+| `open(id)`                      | `Promise<ILiveSource \| null>` ; `null` : inconnu (404). Gardée jusqu'à `forget(id)` ; un échec ou un `null` n'est pas retenu         | —       |
+| `reencode?(id, original)`       | la variante sans trames séparées d'un direct PAFF (`Promise<ILiveSource \| null>`) ; `null` : pas (encore) prête, la copie est servie | —       |
+| `readySegments`                 | segments vidéo exigés avant le premier manifeste (chaque langue : 1)                                                                  | `2`     |
+| `readyMs`                       | attente au plus du premier manifeste, puis `504`                                                                                      | `20000` |
+| `pollMs`                        | relecture des listes pendant l'attente                                                                                                | `250`   |
+
+| Méthode                     | À savoir                                                                                                                                                                                                             |
+| --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `respond(id, file, query?)` | `file` : `index.m3u8` (le manifeste d'entrée, quel que soit son nom), une autre liste ou un segment, par son nom (`[\w-][\w.-]*`, types `m3u8`, `ts`, `m4s`, `mp4`, `aac`, `vtt`). `query` : `paff`, `entry` (`"1"`) |
+| `handle(request)`           | → `Promise<Response \| null>` : répond si le chemin finit par `/{id}/{fichier}` (nom valide), sinon `null`                                                                                                           |
+| `forget(id?)`               | oublie un direct et sa variante (encodeur relancé : il renumérote depuis 0), ou tous                                                                                                                                 |
+
+- **Les listes** : chaque URI (segments, listes, `URI="…"`) est réduite à son nom, suivie de
+  `?paff=` si le lecteur l'a déclaré. Le relais ne sert rien hors du dossier.
+- **Le premier manifeste** attend que la vidéo ait `readySegments` segments et chaque langue
+  un ; les listes et segments suivants répondent sans attendre.
+- **La variante** : PAFF lu une fois, sur le premier segment TS (`liveFieldCoded`) ; capacité
+  `none` ou absente et `reencode` fourni → la variante, demandée une fois (redemandée tant
+  qu'elle rend `null`).
+- **L'arrivée** (`entry=1`, segment TS) : intacte si elle commence par une IDR sans retouche à
+  faire ; sinon réparée, sur une copie, à l'image clé que le flux signale
+  (`random_access_indicator`, à défaut une IDR). Pas d'`at` : un direct entre au début du
+  segment.
+
+| Réponse                               | Statut, en-têtes                                                  |
+| ------------------------------------- | ----------------------------------------------------------------- |
+| liste                                 | `200`, `application/vnd.apple.mpegurl`, `cache-control: no-cache` |
+| segment                               | `200`, son type (`video/mp2t`, `video/iso.segment`…), `no-store`  |
+| direct pas prêt au bout de `readyMs`  | `504`, JSON `{ error }`                                           |
+| nom refusé, direct ou fichier inconnu | `404`, JSON `{ error }`                                           |
+| `open` ou `read` qui lève             | `502`, JSON `{ error }`                                           |
 
 `openTsVod(source, options?)` → `Promise<ITsVod>` = `{ source, segments, psi, videoPid,
 fieldCoded }` : lit le début du fichier (PAT/PMT, PID vidéo, PAFF par `hasFieldPictures` —
