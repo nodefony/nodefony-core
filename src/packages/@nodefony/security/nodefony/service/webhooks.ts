@@ -5,6 +5,7 @@ import {
   AUTO_STORE,
   EMPTY_INFRA,
   resolveAutoStore,
+  resolveExplicitStore,
   storeConnectivity,
   durableStoreRemedy,
   deriveStoreBackend,
@@ -266,7 +267,7 @@ class WebhookService extends Service {
     // `auto` (défaut) = suivre l'infra database déclarée, borné aux backends
     // enregistrés ; repli memory ANNONCÉ. Valeur explicite respectée.
     let driver = config.webhooks.store;
-    let reason = `store explicitement configuré ("${driver}")`;
+    let reason: string;
     if (driver === AUTO_STORE) {
       const auto = resolveAutoStore(
         "durable",
@@ -278,6 +279,12 @@ class WebhookService extends Service {
       driver = auto.store;
       reason = auto.reason;
       this.log(`webhooks.store "auto" → "${driver}" (${auto.reason})`, "INFO");
+    } else {
+      ({ store: driver, reason } = resolveExplicitStore(
+        driver,
+        listWebhookStores(),
+        storeConnectivity(this.kernel),
+      ));
     }
     const factory = getWebhookStoreFactory(driver);
     if (!factory) {

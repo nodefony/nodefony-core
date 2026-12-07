@@ -7,6 +7,7 @@ import {
   AUTO_STORE,
   EMPTY_INFRA,
   resolveAutoStore,
+  resolveExplicitStore,
   storeConnectivity,
   durableStoreRemedy,
   readStoreLocation,
@@ -260,7 +261,7 @@ class Framework extends Module<IFrameworkConfig> {
   override async onKernelBoot(): Promise<this> {
     const configured = (this.options as IFrameworkConfig).idempotency.store;
     let name = configured;
-    let reason = `store explicitement configuré ("${configured}")`;
+    let reason: string;
     if (name === AUTO_STORE) {
       // `auto` (défaut) = suivre l'infra déclarée (cache redis > database),
       // borné aux backends UTILISABLES (memory builtin @services + distribués) —
@@ -277,6 +278,12 @@ class Framework extends Module<IFrameworkConfig> {
       name = auto.store;
       reason = auto.reason;
       this.log(`idempotency.store "auto" → "${name}" (${auto.reason})`, "INFO");
+    } else {
+      ({ store: name, reason } = resolveExplicitStore(
+        name,
+        listIdempotencyBackends(),
+        storeConnectivity(this.kernel),
+      ));
     }
     if (name === "memory") {
       // Prod-guard : dédup PER-POD uniquement — en multi-pod, un rejeu routé

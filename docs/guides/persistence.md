@@ -202,6 +202,12 @@ Nodefony échoue **bruyamment** sur la dégradation, et **doucement** sur la dis
   **en production, le boot avorte** (`sessions-service.ts#SessionsService.initializeStorage`) : une persistance silencieusement
   absente casse le pare-feu en cascade, alors qu'un pod qui refuse de démarrer se voit tout de
   suite ; **en développement, la dégradation est ANNONCÉE** (un avertissement nomme le repli) ;
+- une **commande console** qui ne touche à aucune donnée (`nodefony inspect`, `doctor`, `build`)
+  et qui trouve un `store` explicite à connexion (`drizzle`, `mongoose`, `redis`) → le rangement
+  n'est **pas ouvert** : la brique passe en `memory` le temps de la commande, et la résolution
+  enregistrée en dit la cause (`nodefony inspect stores`). Une commande qui lit ou écrit des
+  données le déclare (`CONSOLE_DATA_RUN_PROFILE`) et garde l'échec franc
+  (`infra.ts#resolveExplicitStore`) ;
 - une **brique durable** résolue en `memory` **en production** → avertissement nommant l'impact
   (jetons, passkeys, audit, webhooks et idempotence perdus au redémarrage, rien de partagé entre
   pods).

@@ -762,6 +762,7 @@ export type { IConfigFieldMeta } from "./config/configMeta";
 export {
   resolveInfra,
   resolveAutoStore,
+  resolveExplicitStore,
   durableStoreRemedy,
   deriveStoreBackend,
   readStoreLocation,

@@ -76,7 +76,7 @@ Joindre un utilisateur — envoi direct par canal ou notification routée, rang�
 
 ## Behaviors
 
-- Cycle : `onBoot` → `#open()` résout le store (`resolveAutoStore("durable", …)`, `registerStoreResolution`) puis `Notifier.start(outbox|null)` ; `onReady` → `recover()` (1ᵉʳ balayage + périodique) SEULEMENT si `runProfile.servers` ou `runIsLongLived` — une commande ponctuelle ne reprend pas les baux abandonnés (elle les rendrait à l'arrêt) ; `onTerminate` → `stop()`. `enabled:false` → aucun écouteur.
+- Cycle : `onBoot` → `#open()` résout le store (`resolveAutoStore("durable", …)` pour `auto`, `resolveExplicitStore` sinon — un store à connexion n'est pas ouvert dans un run sans `externalServices` ; `registerStoreResolution`) puis `Notifier.start(outbox|null)` ; `onReady` → `recover()` (1ᵉʳ balayage + périodique) SEULEMENT si `runProfile.servers` ou `runIsLongLived` — une commande ponctuelle ne reprend pas les baux abandonnés (elle les rendrait à l'arrêt) ; `onTerminate` → `stop()`. `enabled:false` → aucun écouteur.
 - Store : prod + store nommé introuvable → throw `NOTIFICATION_STORE_UNAVAILABLE` ; ailleurs CRITIC + repli mémoire. `memory` en prod → WARNING `durableStoreRemedy`.
 - Dépôt mémoire : `queue.enqueue(msg, channel, {messageId, delayMs})`, dans `afterCommit` si transaction.
 - Dépôt durable : `outbox.insert({… queue:"notification", formatVersion:1, body:{channel,message}, claimedBy: instanceId, leaseUntil: now+leaseMs}, tx)` puis, après commit, `queue.restore([record])`. Ce que `restore` refuse (file pleine) → `releaseOne` + WARNING, repris au balayage.

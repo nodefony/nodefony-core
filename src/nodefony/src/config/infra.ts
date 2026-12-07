@@ -344,6 +344,58 @@ const CONNECTED_STORES: ReadonlySet<string> = new Set([
 ]);
 
 /**
+ * Résout un store EXPLICITEMENT configuré (tout sauf `"auto"`) pour ce run : le
+ * backend choisi, sauf s'il ouvre une connexion dans un run qui n'en ouvre
+ * aucune — alors `memory`, avec la raison.
+ *
+ * Même doctrine que {@link resolveAutoStore}, étendue au choix explicite : un
+ * run sans `externalServices` (`nodefony inspect`, `doctor`, `build`…) ne lit
+ * ni n'écrit aucune donnée, et la fabrique d'un store connecté y lèverait
+ * « ORM NON CONNECTÉ ». En production, l'erreur arrêtait le démarrage de toute
+ * commande console dès que l'application avait choisi un rangement durable.
+ * `memory` n'y trompe personne : la résolution enregistrée le dit, et le run ne
+ * touche pas aux données. Une commande qui DÉCLARE `externalServices` garde
+ * l'échec franc d'un store injoignable — ce n'est pas un repli, c'est une panne.
+ * Le travail de schéma (`schema-work`) ouvre l'ORM : le store configuré s'y
+ * construit comme ailleurs. Un store qu'aucun module n'a ENREGISTRÉ n'est pas
+ * détourné non plus : c'est une faute de configuration, que la brique signale
+ * dans tous les runs — `build` et `doctor` compris.
+ *
+ * @param configured - valeur configurée de la brique (`drizzle`, `redis`…).
+ * @param available - backends enregistrés pour la brique (le même registre que
+ *   pour {@link resolveAutoStore}).
+ * @param connectivity - verdict du run, `storeConnectivity(kernel)` chez
+ *   l'appelant (un booléen reste accepté).
+ * @returns le backend à ouvrir et la raison à enregistrer.
+ */
+export function resolveExplicitStore(
+  configured: string,
+  available: readonly string[],
+  connectivity: boolean | IStoreConnectivity,
+): IAutoStoreResolution {
+  const verdict = asStoreConnectivity(connectivity);
+  if (
+    !verdict.allowed &&
+    verdict.cause === "no-external-services" &&
+    CONNECTED_STORES.has(configured) &&
+    available.includes(configured)
+  ) {
+    return {
+      store: "memory",
+      reason:
+        `store "${configured}" configuré, non ouvert : ce run n'a pas déclaré ` +
+        `\`externalServices\` et ne touche à aucune donnée — "memory" le temps ` +
+        `de la commande (une commande qui lit ou écrit des données le déclare ` +
+        `via CONSOLE_DATA_RUN_PROFILE)`,
+    };
+  }
+  return {
+    store: configured,
+    reason: `store explicitement configuré ("${configured}")`,
+  };
+}
+
+/**
  * Résout la sentinelle `"auto"` d'une brique en nom de backend, borné aux
  * backends RÉELLEMENT enregistrés (`available` = `listXStores()` du registre —
  * reflète l'auto-register des adapters chargés). Couverture partielle d'une infra
@@ -368,8 +420,8 @@ const CONNECTED_STORES: ReadonlySet<string> = new Set([
  *   le service de session : aucun appelant ne demande un autre repli).
  * @param connectivity - verdict du run, `storeConnectivity(kernel)` chez
  *   l'appelant (un booléen reste accepté). Refusé, il écarte tout backend
- *   connecté du choix `auto` — un store explicitement configuré, lui, ne passe
- *   pas par ici et échoue franchement, comme il doit.
+ *   connecté du choix `auto` — un store explicitement configuré passe, lui, par
+ *   {@link resolveExplicitStore}, qui applique la même règle.
  */
 export function resolveAutoStore(
   kind: StoreKind,

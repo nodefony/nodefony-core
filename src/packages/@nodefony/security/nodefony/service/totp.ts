@@ -5,6 +5,7 @@ import {
   AUTO_STORE,
   EMPTY_INFRA,
   resolveAutoStore,
+  resolveExplicitStore,
   storeConnectivity,
   durableStoreRemedy,
   deriveStoreBackend,
@@ -160,19 +161,25 @@ class TotpService extends Service {
       });
       return existing;
     }
-    let driver = config.totp.store;
-    let reason = `store explicitement configuré ("${driver}")`;
-    if (driver === AUTO_STORE) {
-      const auto = resolveAutoStore(
-        "durable",
-        this.kernel?.infra ?? EMPTY_INFRA,
-        listTotpStores(),
-        "memory",
-        storeConnectivity(this.kernel),
-      );
-      driver = auto.store;
-      reason = auto.reason;
-      this.log(`totp.store "auto" → "${driver}" (${auto.reason})`, "INFO");
+    const configured = config.totp.store;
+    const resolution =
+      configured === AUTO_STORE
+        ? resolveAutoStore(
+            "durable",
+            this.kernel?.infra ?? EMPTY_INFRA,
+            listTotpStores(),
+            "memory",
+            storeConnectivity(this.kernel),
+          )
+        : resolveExplicitStore(
+            configured,
+            listTotpStores(),
+            storeConnectivity(this.kernel),
+          );
+    const driver = resolution.store;
+    const reason = resolution.reason;
+    if (configured === AUTO_STORE) {
+      this.log(`totp.store "auto" → "${driver}" (${reason})`, "INFO");
     }
     const factory = getTotpStoreFactory(driver);
     if (!factory) {

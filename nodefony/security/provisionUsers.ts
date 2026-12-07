@@ -1,6 +1,7 @@
 import {
   Module,
   resolveAutoStore,
+  resolveExplicitStore,
   storeConnectivity,
   durableStoreRemedy,
 } from "nodefony";
@@ -108,8 +109,18 @@ export async function provisionUsers(module: Module): Promise<void> {
   // annuaire memory silencieux perdrait les inscriptions). Valeur explicite gagne.
   const configured = env.NF_USER_STORE;
   let store: string = configured;
-  let reason = `NF_USER_STORE="${configured}" (explicite).`;
-  if (store === "auto") {
+  let reason: string;
+  if (store !== "auto") {
+    // Même règle que les briques du framework : un run sans `externalServices`
+    // n'ouvre pas un dépôt connecté, même choisi explicitement.
+    const explicit = resolveExplicitStore(
+      configured,
+      listUserStores(),
+      storeConnectivity(module.kernel),
+    );
+    store = explicit.store;
+    reason = `NF_USER_STORE="${configured}" — ${explicit.reason}.`;
+  } else {
     const resolution = resolveAutoStore(
       "durable",
       module.kernel?.infra ?? { database: null, cache: null, logs: null },

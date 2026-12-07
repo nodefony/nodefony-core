@@ -6,6 +6,7 @@ import {
   AUTO_STORE,
   EMPTY_INFRA,
   resolveAutoStore,
+  resolveExplicitStore,
   storeConnectivity,
   durableStoreRemedy,
   readStoreLocation,
@@ -104,7 +105,7 @@ class AuditService extends Service implements IAuditSink {
     // `auto` (défaut) = suivre l'infra database déclarée, borné aux backends
     // enregistrés ; repli memory ANNONCÉ. Valeur explicite respectée.
     let storeName = config.audit.store;
-    let reason = `store explicitement configuré ("${storeName}")`;
+    let reason: string;
     if (storeName === AUTO_STORE) {
       const auto = resolveAutoStore(
         "durable",
@@ -116,6 +117,12 @@ class AuditService extends Service implements IAuditSink {
       storeName = auto.store;
       reason = auto.reason;
       this.log(`audit.store "auto" → "${storeName}" (${auto.reason})`, "INFO");
+    } else {
+      ({ store: storeName, reason } = resolveExplicitStore(
+        storeName,
+        listAuditStores(),
+        storeConnectivity(this.kernel),
+      ));
     }
     const factory = getAuditStoreFactory(storeName);
     if (!factory) {
