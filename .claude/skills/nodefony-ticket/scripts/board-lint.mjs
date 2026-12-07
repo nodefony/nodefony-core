@@ -95,10 +95,21 @@ function ligneDependance(body) {
 export function parseBefore(body) {
   const ligne = ligneDependance(body);
   if (!ligne) return [];
-  const apres = ligne.match(/\bavant\b(.*)$/i);
-  if (!apres) return [];
+  // Le mot « avant » ne compte que HORS des parenthèses, qui expliquent une
+  // dépendance (« #1125 (premier étage avant Mailpit), #86 ») : masquées à
+  // longueur égale pour TROUVER le mot, les numéros se lisent ensuite sur la
+  // ligne d'origine — « AVANT la publication (#175 beta) » garde son #175.
+  let masque = ligne;
+  for (let avant = ""; avant !== masque;) {
+    avant = masque;
+    masque = masque.replace(/\([^()]*\)/g, (m) => " ".repeat(m.length));
+  }
+  const position = masque.search(/\bavant\b/i);
+  if (position < 0) return [];
   return [
-    ...new Set([...apres[1].matchAll(/#(\d+)/g)].map((m) => Number(m[1]))),
+    ...new Set(
+      [...ligne.slice(position).matchAll(/#(\d+)/g)].map((m) => Number(m[1])),
+    ),
   ];
 }
 
