@@ -266,7 +266,14 @@ export async function launchChrome(
       async evaluate<T>(expression: string, timeoutMs = DEFAULT_TIMEOUT_MS) {
         const reply = await send(
           "Runtime.evaluate",
-          { expression, awaitPromise: true, returnByValue: true },
+          // `userGesture` : chaque évaluation compte comme un geste de la
+          // personne — le plein écran et la lecture sonore l'exigent.
+          {
+            expression,
+            awaitPromise: true,
+            returnByValue: true,
+            userGesture: true,
+          },
           sessionId,
           timeoutMs,
         );
