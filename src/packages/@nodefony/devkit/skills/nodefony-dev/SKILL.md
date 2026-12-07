@@ -318,7 +318,11 @@ routes auth` ne rend que les routes dont le chemin, le nom, le contrôleur, l'ac
    redémarrage.
 5. **Prouve.** `npm run verify` — une seule commande : types, style, mise en forme,
    `.env.example`, tests, build, câblage, dans cet ordre. Elle s'arrête au premier rouge, et
-   **ce rouge est ta tâche suivante**.
+   **ce rouge est ta tâche suivante**. Il se CORRIGE, jamais ne se fait taire : aucun
+   `eslint-disable`, `oxlint-disable`, `@ts-ignore` ni `@ts-expect-error` pour passer un gate.
+   Le message porte le geste : `no-deprecated` nomme le remplaçant (Zod 4 : `z.email()`, pas
+   `z.string().email()`) ; `return-await` dans un `try` veut `return await …`, sans quoi le
+   rejet échappe au `catch`.
 
 **Le point d'arrêt qu'on rate** : `npm test` seul ne prouve pas que ça compile — vitest
 n'inspecte aucun type. Une application peut être verte et ne pas compiler.
