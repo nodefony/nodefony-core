@@ -748,9 +748,26 @@ query, range)`, `handle` lit l'en-tête ; `206`, `416`, `Accept-Ranges` ;
 - un segment est lu en mémoire (1 à 2,5 Mo en HD) au lieu d'être servi en
   flux depuis le disque ;
 - budget : 9,5 Ko mesuré, sous les 11 Ko.
-  Référence du zap, relevée sur le Pi le 2026-12-07 à chaud (journal, lignes
-  `zap`) : chaîne préparée 3,5 s (Pi 0,1 s, lecteur 3,4 s) ; non préparée
-  10,7 à 15,4 s (Pi 6,9 à 12,3 s, lecteur 2,0 à 4,5 s).
+
+**Mesuré après déploiement** (2026-12-07, journal du Pi, Safari et Chrome
+sur un Mac, la TV éteinte) :
+
+| Zap                                   | Pi        | Lecteur   | Total     |
+| ------------------------------------- | --------- | --------- | --------- |
+| chaîne ordinaire, SD (×3)             | 4,6–5,0 s | 0,3–0,4 s | 4,9–5,3 s |
+| chaîne PAFF, variante ré-encodée (×3) | 7,2–7,6 s | 0,2–1,6 s | 7,4–9,1 s |
+
+La part du Pi ne se dégrade pas (référence : 6,9 à 12,3 s) ; l'écart ne
+s'attribue PAS au relais, qui ne sert qu'après elle : la référence tournait
+avec le Chromium de la TV, qui charge le Pi. La part du lecteur, mesurée sur
+un Mac, ne se compare pas à celle de la TV. Plages vérifiées sur le Pi : 206
+et `content-range`, 416 hors du corps. **Constat** : une chaîne PAFF déjà
+connue du Pi part d'emblée en variante ré-encodée, Safari compris
+(`wireFlavour`) ; la copie réassemblée ne sert qu'à la première ouverture
+d'une chaîne PAFF jamais vue.
+Référence du zap, relevée sur le Pi le 2026-12-07 à chaud (journal, lignes
+`zap`) : chaîne préparée 3,5 s (Pi 0,1 s, lecteur 3,4 s) ; non préparée
+10,7 à 15,4 s (Pi 6,9 à 12,3 s, lecteur 2,0 à 4,5 s).
 
 ### e — WebCodecs [mesuré le 2026-12-07 : échoue sur le PAFF]
 
@@ -1083,8 +1100,10 @@ firstSegmentMs })` : `respond(id, file, query)` rend une réponse simple
    branchement minimal, faite le 2026-12-07_ : les segments du direct de
    l'application passent par le relais ; plages d'octets dans la lib.
 
-   Reste : le zap mesuré après déploiement, sur le Pi à chaud ; le
-   branchement complet si une mesure le justifie — l'application sert son direct par le relais,
+   Zap mesuré après déploiement le 2026-12-07 : pas de dégradation.
+
+   Reste : le zap sur la TV ; le branchement complet si une mesure le
+   justifie — l'application sert son direct par le relais,
    zap mesuré avant et après sur le banc du cas défavorable —, et le
    crochet `reencode` branché sur la préparation de l'étape 1.
 
