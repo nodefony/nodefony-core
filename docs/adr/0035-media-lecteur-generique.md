@@ -37,8 +37,16 @@ serveur (étapes 1 et 5).
 est lu par une page HTML sans framework et une page React 19 sans adaptateur ;
 clavier, télécommande et axe-core vérifiés au banc Chrome (8 cas).
 **Étape 4 faite** (2026-12-07) sur la TV et le Mac, direct et
-enregistrements ; restent l'iPhone (non essayé) et les enregistrements PAFF
-(étape 1).
+enregistrements ; restent les enregistrements PAFF (étape 1).
+**Essais iPhone** (2026-12-07, iOS 27.2.1, Safari) : direct lu (chaîne
+ordinaire et PAFF, en variante désentrelacée par le Pi), son rapide, plein
+écran, reprise après pause : bons. L'enregistrement PAFF 1080i **est décodé
+mais scintille** : le décodeur de l'iPhone affiche les deux demi-images sans
+les fusionner (le défaut que l'application contourne en direct par la SD
+désentrelacée) ; pas de variante pour les enregistrements tant que l'étape 1
+n'est pas faite. Un zap entre deux chaînes désentrelacées a été refusé
+(« une seule à la fois ») : non reproduit avec un seul spectateur, cause à
+établir.
 **Étape 5, première livraison** (2026-12-07) : l'assistant serveur
 `media/server`, VOD tirée d'un fichier TS ; les enregistrements passent par
 lui. **Le relais du direct, livraison 1** (2026-12-07) : `createHlsLiveRelay`,
