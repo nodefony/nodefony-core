@@ -403,9 +403,11 @@ fichier de l'encodeur par son nom, sans dossier (`null` : pas, ou plus, là).
   `?paff=` si le lecteur l'a déclaré. Le relais ne sert rien hors du dossier.
 - **Le premier manifeste** attend que la vidéo ait `readySegments` segments et chaque langue
   un ; les listes et segments suivants répondent sans attendre.
-- **La variante** : PAFF lu une fois, sur le premier segment TS (`liveFieldCoded`) ; capacité
-  `none` ou absente et `reencode` fourni → la variante, demandée une fois (redemandée tant
-  qu'elle rend `null`).
+- **La variante** : PAFF lu une fois, sur le premier segment vidéo — TS, ou fMP4 avec l'`init`
+  de son `#EXT-X-MAP` (`liveFieldCoded(segment, init?)`) ; capacité `none` ou absente et
+  `reencode` fourni → la variante, demandée une fois (redemandée tant qu'elle rend `null`).
+- **`merged`** (fMP4 PAFF) : la copie servie réassemblée (`mergePaffSegment`), les 8 derniers
+  segments gardés par direct ; le son et l'`init.mp4` passent tels quels.
 - **L'arrivée** (`entry=1`, segment TS) : intacte si elle commence par une IDR sans retouche à
   faire ; sinon réparée, sur une copie, à l'image clé que le flux signale
   (`random_access_indicator`, à défaut une IDR). Pas d'`at` : un direct entre au début du

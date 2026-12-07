@@ -9,9 +9,11 @@
  *   sont celles de l'application.
  * - **Le démarrage rapide** (D0) : la première réponse attend que la vidéo
  *   ait `readySegments` segments, et chaque langue un.
- * - **La variante PAFF** : détectée sur le premier segment TS ; un navigateur
- *   qui ne décode pas les trames séparées (`none`, ou rien déclaré) reçoit la
- *   variante de l'application (`reencode`), si elle en fournit une.
+ * - **La variante PAFF** : détectée sur le premier segment, TS ou fMP4 ; un
+ *   navigateur qui ne décode pas les trames séparées (`none`, ou rien
+ *   déclaré) reçoit la variante de l'application (`reencode`), si elle en
+ *   fournit une ; `merged` reçoit la copie fMP4 réassemblée
+ *   ({@link mergePaffSegment}).
  * - **L'arrivée** (`entry=1`) : un segment qui commence par une image IDR est
  *   servi intact ; sinon, il est réparé à partir de l'image clé que le flux
  *   signale (`random_access_indicator`).
@@ -22,6 +24,8 @@
  */
 import { hasFieldPictures, planEntry, splitNals } from "../format/h264";
 import { countSegments } from "../format/hls";
+import { mergePaffSegment, readPaffTrack } from "../format/paff";
+import type { IPaffTrack } from "../format/paff";
 import {
   TS_PACKET,
   elementaryStream,
@@ -162,8 +166,28 @@ const asText = (bytes: Uint8Array): string => new TextDecoder().decode(bytes);
 const packets = (bytes: Uint8Array): Uint8Array<ArrayBuffer> =>
   new Uint8Array(bytes.subarray(0, bytes.length - (bytes.length % TS_PACKET)));
 
-/** Le segment TS code-t-il des images en trames séparées ? `null` : pas su. */
-export function liveFieldCoded(bytes: Uint8Array): boolean | null {
+/** Le segment d'initialisation d'une liste de médias fMP4 (`#EXT-X-MAP`). */
+const mapOf = (text: string): string | null => {
+  const uri = /^#EXT-X-MAP:[^\n]*URI="([^"]+)"/m.exec(text)?.[1];
+  return uri === undefined ? null : basename(uri);
+};
+
+/**
+ * Le segment code-t-il des images en trames séparées ? `null` : pas su.
+ *
+ * @param bytes - un segment TS, ou un segment fMP4 (`.m4s`)
+ * @param init - pour un segment fMP4 : son segment d'initialisation ; il
+ *   est PAFF si sa piste vidéo est entrelacée et que le segment a des trames
+ *   à réassembler ({@link mergePaffSegment})
+ */
+export function liveFieldCoded(
+  bytes: Uint8Array,
+  init?: Uint8Array,
+): boolean | null {
+  if (init !== undefined) {
+    const track = readPaffTrack(init);
+    return track !== null && mergePaffSegment(track, bytes) !== null;
+  }
   const ts = packets(bytes);
   const psi = psiOf(ts);
   const pid = psi === null ? null : videoPidOf(psi);
@@ -215,6 +239,16 @@ export function liveEntrySegment(bytes: Uint8Array): Uint8Array<ArrayBuffer> {
   return ts;
 }
 
+/** Segments réassemblés gardés par direct (le relais en sert ~1 toutes les 2 s). */
+const MERGED_KEPT = 8;
+
+interface IFields {
+  /** Des images en trames séparées. */
+  readonly coded: boolean;
+  /** fMP4 PAFF : la piste à réassembler pour `merged` ; sinon `null`. */
+  readonly track: IPaffTrack | null;
+}
+
 const sleep = (ms: number): Promise<void> =>
   new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -226,8 +260,13 @@ export function createHlsLiveRelay(
   const pollMs = Math.max(10, options.pollMs ?? 250);
   /** Par clé : `id`, ou `id` + `#reencoded`. */
   const opened = new Map<string, Promise<ILiveSource | null>>();
-  /** La vidéo d'une source est-elle en trames séparées ? Su une fois. */
-  const fields = new WeakMap<ILiveSource, Promise<boolean | null>>();
+  /**
+   * La vidéo d'une source est-elle en trames séparées ? Su une fois. `track` :
+   * la piste fMP4 à réassembler, pour `merged`.
+   */
+  const fields = new WeakMap<ILiveSource, Promise<IFields | null>>();
+  /** Les derniers segments réassemblés d'une source, par nom (plusieurs spectateurs). */
+  const mergedOf = new WeakMap<ILiveSource, Map<string, Uint8Array>>();
 
   const remember = (
     key: string,
@@ -282,10 +321,10 @@ export function createHlsLiveRelay(
   };
 
   /** Trames séparées ? Lu sur le premier segment vidéo, une fois par source. */
-  const fieldCoded = (source: ILiveSource): Promise<boolean | null> => {
+  const fieldsOf = (source: ILiveSource): Promise<IFields | null> => {
     const known = fields.get(source);
     if (known !== undefined) return known;
-    const verdict = (async () => {
+    const verdict = (async (): Promise<IFields | null> => {
       const entry = await readText(source, source.playlist);
       const video =
         entry === null ? null : entryLists(source.playlist, entry).video;
@@ -296,9 +335,19 @@ export function createHlsLiveRelay(
             ? entry
             : await readText(source, video);
       const first = list === null ? null : firstSegment(list);
-      if (first === null || extension(first) !== "ts") return null;
+      if (list === null || first === null) return null;
       const bytes = await source.read(first);
-      return bytes === null ? null : liveFieldCoded(bytes);
+      if (bytes === null) return null;
+      if (extension(first) === "ts") {
+        const coded = liveFieldCoded(bytes);
+        return coded === null ? null : { coded, track: null };
+      }
+      const map = mapOf(list);
+      const init = map === null ? null : await source.read(map);
+      if (init === null) return null;
+      const track = readPaffTrack(init);
+      const coded = track !== null && mergePaffSegment(track, bytes) !== null;
+      return { coded, track: coded ? track : null };
     })();
     fields.set(source, verdict);
     // Pas su (rien d'écrit encore) : la demande suivante relira.
@@ -309,6 +358,29 @@ export function createHlsLiveRelay(
     return verdict;
   };
 
+  /** Un segment fMP4 de la copie, réassemblé ; gardé parmi les derniers. */
+  const merged = (
+    source: ILiveSource,
+    track: IPaffTrack,
+    name: string,
+    bytes: Uint8Array,
+  ): Uint8Array => {
+    let kept = mergedOf.get(source);
+    if (kept === undefined)
+      mergedOf.set(source, (kept = new Map<string, Uint8Array>()));
+    const known = kept.get(name);
+    if (known !== undefined) return known;
+    const out = mergePaffSegment(track, bytes);
+    // Rien à réassembler (son, segment d'initialisation) : tel quel.
+    if (out === null) return bytes;
+    kept.set(name, out);
+    for (const old of kept.keys()) {
+      if (kept.size <= MERGED_KEPT) break;
+      kept.delete(old);
+    }
+    return out;
+  };
+
   /** La source à servir pour cette capacité : la copie, ou la variante. */
   const pick = async (
     id: string,
@@ -316,7 +388,7 @@ export function createHlsLiveRelay(
     paff: PaffCapability | null,
   ): Promise<ILiveSource> => {
     if (options.reencode === undefined || readsFields(paff)) return original;
-    if ((await fieldCoded(original)) !== true) return original;
+    if ((await fieldsOf(original))?.coded !== true) return original;
     const variant = await remember(
       `${id}#reencoded`,
       async () => (await options.reencode?.(id, original)) ?? null,
@@ -347,6 +419,12 @@ export function createHlsLiveRelay(
       const bytes = await source.read(name);
       if (bytes === null) return json(404, "fichier absent");
       const ext = extension(name);
+      const track =
+        paff === "merged" &&
+        source === original &&
+        (ext === "m4s" || ext === "mp4")
+          ? ((await fieldsOf(original))?.track ?? null)
+          : null;
       if (ext === "m3u8")
         return {
           status: 200,
@@ -367,7 +445,9 @@ export function createHlsLiveRelay(
         body:
           ext === "ts" && query["entry"] === "1"
             ? liveEntrySegment(bytes)
-            : new Uint8Array(bytes),
+            : new Uint8Array(
+                track === null ? bytes : merged(source, track, name, bytes),
+              ),
       };
     } catch (error) {
       return json(

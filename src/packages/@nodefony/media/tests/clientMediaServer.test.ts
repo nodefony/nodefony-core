@@ -7,10 +7,12 @@
 import { describe, expect, expectTypeOf, it } from "vitest";
 import { hasFieldPictures } from "../src/format/h264";
 import { planSegments } from "../src/format/hls";
+import { readFileSync } from "node:fs";
 import {
   createHlsAssistant,
   createHlsLiveRelay,
   liveEntrySegment,
+  liveFieldCoded,
   openTsVod,
   relayPlaylist,
 } from "../src/server";
@@ -708,5 +710,103 @@ describe("media/server — relais du direct", () => {
     relay.forget("7");
     await relay.respond("7", "v0.ts");
     expect(opens).toBe(2);
+  });
+});
+
+describe("media/server — relais du direct en fMP4 (trames réelles)", () => {
+  const fixture = (name: string): Uint8Array =>
+    new Uint8Array(
+      readFileSync(new URL(`./fixtures/paff/${name}`, import.meta.url)),
+    );
+  const fieldInit = fixture("field-pictures-init.mp4");
+  const field0 = fixture("field-pictures-seg0.m4s");
+  const field1 = fixture("field-pictures-seg1.m4s");
+  const frameInit = fixture("frame-pictures-init.mp4");
+  const frameSeg = fixture("frame-pictures-seg.m4s");
+  const LIST = [
+    "#EXTM3U",
+    "#EXT-X-TARGETDURATION:2",
+    '#EXT-X-MAP:URI="init.mp4"',
+    "#EXTINF:2.0,",
+    "seg_00000.m4s",
+    "#EXTINF:2.0,",
+    "seg_00001.m4s",
+    "",
+  ].join("\n");
+  /** Un direct fMP4 en une seule liste, `live.m3u8`. */
+  const live = (init: Uint8Array, segs: readonly Uint8Array[]) => {
+    const files = new Map<string, Uint8Array>([
+      ["live.m3u8", new TextEncoder().encode(LIST)],
+      ["init.mp4", init],
+    ]);
+    segs.forEach((b, i) => files.set(`seg_0000${i}.m4s`, b));
+    let reads = 0;
+    const src: ILiveSource & { reads: () => number } = {
+      playlist: "live.m3u8",
+      read: (name) => {
+        reads++;
+        return Promise.resolve(files.get(name) ?? null);
+      },
+      reads: () => reads,
+    };
+    return src;
+  };
+  const FAST = { pollMs: 10, readyMs: 400 };
+
+  it("liveFieldCoded : un segment fMP4 se juge avec son init — trames séparées oui, images entières non", () => {
+    expect(liveFieldCoded(field0, fieldInit)).toBe(true);
+    expect(liveFieldCoded(frameSeg, frameInit)).toBe(false);
+  });
+
+  it("PAFF en fMP4 : `none` → la variante ; `merged` → la copie réassemblée, gardée ; `native` → la copie telle quelle", async () => {
+    const copy = live(fieldInit, [field0, field1]);
+    const relay = createHlsLiveRelay({
+      open: () => Promise.resolve(copy),
+      reencode: () => {
+        const v = live(frameInit, [frameSeg, frameSeg]);
+        return Promise.resolve({ ...v, playlist: "live.m3u8" });
+      },
+      ...FAST,
+    });
+    const none = await relay.respond("7", "index.m3u8", { paff: "none" });
+    expect(text(none.body)).toContain("seg_00000.m4s?paff=none");
+    const viaVariant = await relay.respond("7", "seg_00000.m4s", {
+      paff: "none",
+    });
+    expect(viaVariant.body).toEqual(frameSeg);
+
+    const m = await relay.respond("7", "seg_00001.m4s", { paff: "merged" });
+    expect(m.headers["content-type"]).toBe("video/iso.segment");
+    expect(m.body).not.toEqual(field1);
+    expect((m.body as Uint8Array).length).toBeGreaterThan(0);
+    const before = copy.reads();
+    const again = await relay.respond("7", "seg_00001.m4s", { paff: "merged" });
+    expect(again.body).toEqual(m.body);
+    // Gardé : relu sur la source, pas réassemblé une seconde fois.
+    expect(copy.reads()).toBe(before + 1);
+    // Le segment d'initialisation n'a rien à réassembler : tel quel.
+    const init = await relay.respond("7", "init.mp4", { paff: "merged" });
+    expect(init.body).toEqual(fieldInit);
+
+    const n = await relay.respond("7", "seg_00001.m4s", { paff: "native" });
+    expect(n.body).toEqual(field1);
+  });
+
+  it("fMP4 progressif : `merged` comme `none` reçoivent la copie intacte, aucune variante demandée", async () => {
+    let asked = 0;
+    const relay = createHlsLiveRelay({
+      open: () => Promise.resolve(live(frameInit, [frameSeg, frameSeg])),
+      reencode: () => {
+        asked++;
+        return Promise.resolve(null);
+      },
+      ...FAST,
+    });
+    for (const paff of ["merged", "none"]) {
+      await relay.respond("7", "index.m3u8", { paff });
+      const r = await relay.respond("7", "seg_00000.m4s", { paff });
+      expect(r.body).toEqual(frameSeg);
+    }
+    expect(asked).toBe(0);
   });
 });

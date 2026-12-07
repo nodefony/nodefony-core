@@ -448,7 +448,7 @@ Côté page : `<nodefony-player src="…/hls/42/index.m3u8" entry controls>`.
 Un encodeur (ffmpeg, la régie, la diffusion reçue) écrit un direct HLS dans un dossier ;
 `createHlsLiveRelay` le sert au contrat du lecteur. Il réduit les URI des listes à leur nom et y
 recopie `paff=`. Il attend `readySegments` segments avant de donner le premier manifeste. Il
-sert la variante d'une source PAFF à `none`, et répare le segment d'arrivée (`entry=1`)
+sert la variante d'une source PAFF (TS ou fMP4) à `none` et la copie fMP4 réassemblée à `merged`, et répare le segment d'arrivée (`entry=1`)
 seulement s'il ne commence pas par une IDR. **Un flux conforme passe octet pour octet** : rien
 n'est lu au-delà des en-têtes.
 

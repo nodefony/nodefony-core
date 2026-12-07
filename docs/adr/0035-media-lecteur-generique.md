@@ -701,6 +701,34 @@ réparation d'une arrivée de diffusion (segment qui commence par une image P)
 est prouvée par les tests unitaires, pas au banc. Le zap réel se mesure à la
 livraison 2, sur le banc du cas défavorable.
 
+**Livraison 2, d'abord la lib (2a)** — _décidé par l'auteur le 2026-12-07_ :
+le direct simple de l'application est en **fMP4** (`init.mp4`, `.m4s`), et le
+serveur y **réassemble** les trames PAFF de la copie (`mergePaffSegment`) ; le
+relais de la livraison 1 ne lisait le PAFF que dans le TS. Brancher l'app
+sans cela aurait perdu la détection et le réassemblage. Fait le 2026-12-07 :
+
+- **détection en fMP4** : l'`init.mp4` annoncé par la liste (`#EXT-X-MAP`)
+  et le premier segment ; PAFF si la piste est entrelacée
+  (`readPaffTrack`) ET que le segment a des trames à réassembler — le test
+  que l'application faisait déjà ;
+- **`paff=merged`** : la copie fMP4 servie réassemblée ; les 8 derniers
+  segments réassemblés sont gardés par direct (plusieurs spectateurs) ; le
+  son et l'`init.mp4` passent tels quels. Les autres capacités ne changent
+  pas ;
+- prouvé sur les octets réels des fixtures `paff/` (trames séparées,
+  images entières) ; pas au banc Chrome, qui refuse le PAFF réassemblé
+  comme l'autre (a) ;
+- budget de `media/server` porté à **11 Ko** (_décidé par l'auteur_) : 9,2
+  Ko mesuré, `format/paff` compris ; du code serveur, qui ne pèse sur aucun
+  navigateur.
+
+**Puis l'application (2b)** : son contrôleur délègue les fichiers du direct
+au relais et garde ce qui est à elle (ouverture racontée, spectateurs,
+préchauffage) ; la page déclare `paff=` et perd son mécanisme propre.
+Référence du zap, relevée sur le Pi le 2026-12-07 à chaud (journal, lignes
+`zap`) : chaîne préparée 3,5 s (Pi 0,1 s, lecteur 3,4 s) ; non préparée
+10,7 à 15,4 s (Pi 6,9 à 12,3 s, lecteur 2,0 à 4,5 s).
+
 ### e — WebCodecs [mesuré le 2026-12-07 : échoue sur le PAFF]
 
 Faire maintenant le test de vingt lignes : `VideoDecoder` en
@@ -789,7 +817,7 @@ Le streaming d'abord (D0). Classement de la veille, retenu.
 | ----------------------------------- | ----------------------------------------------------------------------------------- | ------------------------ |
 | `nodefony/media/web/player`         | le moteur : `createPlayer`, `IStreamEngine`, adaptateurs `hlsjs` et `native`, types | ≤ 10 Ko                  |
 | `nodefony/media/web/player/element` | `defineNodefonyPlayer(tag = "nodefony-player")` : le Web Component                  | ≤ 8 Ko en plus du moteur |
-| `nodefony/media/server`             | `createHlsAssistant`, `openTsVod`, `createHlsLiveRelay` : l'assistant serveur (d)   | ≤ 9 Ko (7,0 Ko mesuré)   |
+| `nodefony/media/server`             | `createHlsAssistant`, `openTsVod`, `createHlsLiveRelay` : l'assistant serveur (d)   | ≤ 11 Ko (9,2 Ko mesuré)  |
 
 - **Le nom suit l'API** : `createPlayer` s'importe de `…/player`, l'élément
   `<nodefony-player>` de `…/player/element`. Un nom comme `…/stream` aurait
@@ -1027,8 +1055,10 @@ firstSegmentMs })` : `respond(id, file, query)` rend une réponse simple
    « Le direct »), éprouvé au banc. Budget porté à 9 Ko (_décidé par
    l'auteur le 2026-12-07_) : le relais coûte 1,4 Ko, et un serveur qui
    n'importe que `createHlsAssistant` ne le paie pas (exports ESM élagués).
+   _Livraison 2a faite le 2026-12-07_ : le relais lit le PAFF en fMP4 et sert
+   la copie réassemblée à `merged` ; budget porté à 11 Ko.
 
-   Reste : la livraison 2 — l'application sert son direct par le relais,
+   Reste : la livraison 2b — l'application sert son direct par le relais,
    zap mesuré avant et après sur le banc du cas défavorable —, et le
    crochet `reencode` branché sur la préparation de l'étape 1.
 
