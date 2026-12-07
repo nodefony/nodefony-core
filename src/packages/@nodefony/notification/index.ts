@@ -9,6 +9,7 @@ import {
 } from "./nodefony/config/defineModuleConfig";
 import NotificationService from "./nodefony/service/NotificationService";
 import NotificationSend from "./nodefony/command/notification-send";
+import NotificationCheck from "./nodefony/command/notification-check";
 import { mountUnsubscribeRoute } from "./nodefony/controller/UnsubscribeController";
 import { mountPreviewRoutes } from "./nodefony/controller/PreviewController";
 import type { INotificationService } from "./nodefony/interfaces/INotificationService";
@@ -46,6 +47,7 @@ class NotificationModule extends Module {
   constructor(kernel: Kernel) {
     super("notification", kernel, import.meta.url, config);
     this.addCommand(NotificationSend);
+    this.addCommand(NotificationCheck);
   }
 
   /**
@@ -135,4 +137,20 @@ export {
   LAYOUT_PALETTE,
   LAYOUT_STYLESHEET,
 } from "./nodefony/src/templates/defaultLayout";
+export {
+  checkEmail,
+  EMAIL_DEGRADATIONS,
+  EMAIL_MESSAGE_LIMIT_BYTES,
+  EMAIL_STYLE_LIMIT_BYTES,
+} from "./nodefony/src/templates/checkEmail";
+export type {
+  EmailCheckCode,
+  IEmailCheckOptions,
+  IEmailCheckVerdict,
+  IEmailClientSupport,
+} from "./nodefony/src/templates/checkEmail";
+export type {
+  ITemplateCheck,
+  ITemplateCheckFilter,
+} from "./nodefony/src/templates/checkTemplates";
 export type * from "./nodefony/interfaces";

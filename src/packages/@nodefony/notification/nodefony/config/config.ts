@@ -242,10 +242,32 @@ const unsubscribeSchema = z.strictObject({
     ),
 });
 
+/**
+ * Contrôle hors ligne des courriels (`checkEmail`, `notification:check`,
+ * bandeau de l'aperçu) : ce que l'application accepte de voir ignoré par
+ * certaines messageries, en plus de ce que déclare la mise en page du module.
+ */
+const checkSchema = z.strictObject({
+  /**
+   * Nom de la fonction, tel que le verdict le donne (`feature` : titre
+   * caniemail comme `":hover"`, ou nom d'une propriété inconnue des données)
+   * → pourquoi l'ignorer ne casse rien. S'ajoute à `EMAIL_DEGRADATIONS`.
+   */
+  degradations: z
+    .record(z.string().min(1), z.string().min(1))
+    .default({})
+    .describe(
+      "Dégradations acceptées par le contrôle hors ligne des courriels : nom de la fonction → pourquoi l'ignorer ne casse rien",
+    ),
+});
+
 export const notificationConfigSchema = z
   .strictObject({
     /** Le canal courriel — inscrit seulement si `mail.url` est posé. */
     mail: mailSchema.default(() => mailSchema.parse({})),
+
+    /** Contrôle hors ligne des courriels. */
+    check: checkSchema.default(() => checkSchema.parse({})),
 
     /** Désinscription en un clic des messages promotionnels. */
     unsubscribe: unsubscribeSchema.default(() => unsubscribeSchema.parse({})),

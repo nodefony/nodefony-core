@@ -4,20 +4,23 @@ import { fileURLToPath } from "node:url";
 import { beforeAll, describe, expect, it } from "vitest";
 import { LAYOUT_STYLESHEET } from "../nodefony/src/templates/defaultLayout";
 import { TemplateComposer } from "../nodefony/src/templates/TemplateComposer";
+import {
+  checkEmail,
+  EMAIL_STYLE_LIMIT_BYTES,
+} from "../nodefony/src/templates/checkEmail";
+import type { IComposedMessage } from "../nodefony/interfaces/IComposedMessage";
 import { INVOICE_BRAND_CID, INVOICE_LOGO_CID } from "./fixtures/invoice";
 import { FIXTURE_NOTIFICATIONS } from "./fixtures/showcase";
-import {
-  cssFeatures,
-  cssOfHtml,
-  DEGRADES_GRACEFULLY,
-  ignoredBy,
-  readSupport,
-  styleBlocks,
-} from "./helpers/emailSupport";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const DOC = readFileSync(path.join(here, "..", "docs", "index.md"), "utf8");
-const support = readSupport();
+
+/** Le contenu des blocs `<style>` d'un courriel rendu. */
+function styleBlocks(html: string): string {
+  return [...html.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/g)]
+    .map((m) => m[1] ?? "")
+    .join("\n");
+}
 
 /** Les règles d'un bloc CSS plat : sélecteur → déclarations. */
 function rules(block: string): Map<string, Map<string, string>> {
@@ -56,6 +59,7 @@ const CLASSES = [
 ].sort();
 
 let catalog = "";
+let composed: IComposedMessage = {};
 
 beforeAll(async () => {
   const composer = new TemplateComposer({
@@ -65,7 +69,7 @@ beforeAll(async () => {
     appDir: FIXTURE_NOTIFICATIONS,
     moduleDir: () => null,
   });
-  const { html } = await composer.compose("catalog", {
+  composed = await composer.compose("catalog", {
     locale: "fr",
     data: {
       name: "Ada Lovelace",
@@ -73,7 +77,7 @@ beforeAll(async () => {
       logoCid: INVOICE_LOGO_CID,
     },
   });
-  catalog = html ?? "";
+  catalog = composed.html ?? "";
 });
 
 describe("composants de courriel nf-* — feuille du layout", () => {
@@ -108,16 +112,10 @@ describe("composants de courriel nf-* — feuille du layout", () => {
     }
   });
 
-  it("aucune propriété ignorée par une messagerie sans dégradation déclarée (extrait caniemail figé)", () => {
-    const used = cssFeatures(LAYOUT_STYLESHEET, support);
-    expect([...used].filter((slug) => slug.startsWith("inconnue:"))).toEqual(
-      [],
-    );
-    const undeclared = [...used]
-      .filter((slug) => ignoredBy(slug, support).length > 0)
-      .map((slug) => support.features[slug]?.title ?? slug)
-      .filter((title) => !Object.hasOwn(DEGRADES_GRACEFULLY, title));
-    expect(undeclared).toEqual([]);
+  it("passe le contrôle hors ligne : aucune propriété ignorée sans dégradation déclarée, aucune inconnue", () => {
+    expect(
+      checkEmail({ html: `<style>${LAYOUT_STYLESHEET}</style>`, text: "x" }),
+    ).toEqual([]);
   });
 
   it("chaque classe est documentée dans la doc du module", () => {
@@ -134,30 +132,18 @@ describe("composants de courriel nf-* — le courriel rendu (gabarit catalog)", 
     ).toEqual([]);
   });
 
-  it("aucune propriété ignorée sans dégradation déclarée, styles recopiés en ligne compris", () => {
-    const used = cssFeatures(cssOfHtml(catalog), support);
-    expect([...used].filter((slug) => slug.startsWith("inconnue:"))).toEqual(
-      [],
-    );
-    const undeclared = [...used]
-      .filter((slug) => ignoredBy(slug, support).length > 0)
-      .map((slug) => support.features[slug]?.title ?? slug)
-      .filter((title) => !Object.hasOwn(DEGRADES_GRACEFULLY, title));
-    expect(undeclared).toEqual([]);
+  it("passe le contrôle hors ligne — styles recopiés en ligne, <style> < 16 Ko, !important précédé d'une espace, aucune marge sur une table centrée", () => {
+    expect(checkEmail(composed)).toEqual([]);
   });
 
-  it("garde un <style> sous 16 Ko — Gmail ordinateur jette un <style> plus gros", () => {
+  it("garde le thème sombre dans <style>, et la feuille entière sous 16 Ko avant l'inlining", () => {
     const style = styleBlocks(catalog);
     expect(style).toContain("prefers-color-scheme: dark");
-    expect(Buffer.byteLength(style)).toBeLessThan(16 * 1024);
-    // Borne haute : la feuille entière, avant que l'inlining n'en retire rien.
-    expect(Buffer.byteLength(LAYOUT_STYLESHEET)).toBeLessThan(16 * 1024);
-  });
-
-  it("précède toujours !important d'une espace — Orange supprime une déclaration au !important collé", () => {
-    const style = styleBlocks(catalog);
     expect(style).toMatch(/ !important/);
-    expect(style).not.toMatch(/[^\s]!important/);
+    // Borne haute : la feuille entière, avant que l'inlining n'en retire rien.
+    expect(Buffer.byteLength(LAYOUT_STYLESHEET)).toBeLessThan(
+      EMAIL_STYLE_LIMIT_BYTES,
+    );
   });
 
   it("centre par l'attribut align et aligne les montants à droite par align, lus partout", () => {
@@ -180,15 +166,7 @@ describe("composants de courriel nf-* — le courriel rendu (gabarit catalog)", 
     expect(centredByMargin).toEqual([]);
   });
 
-  it("ne pose aucune marge latérale sur une table centrée par align — elle annulerait le centrage", () => {
-    const centred = [
-      ...catalog.matchAll(/<table\b[^>]*\salign="center"[^>]*>/g),
-    ].map((m) => m[0]);
-    expect(centred.length).toBeGreaterThan(0);
-    expect(
-      centred.filter((tag) =>
-        /style="[^"]*\bmargin(?:-left|-right)?\s*:/.test(tag),
-      ),
-    ).toEqual([]);
+  it("centre des tables par align — le contrôle de leur marge porte sur un cas réel", () => {
+    expect(catalog).toMatch(/<table\b[^>]*\salign="center"/);
   });
 });

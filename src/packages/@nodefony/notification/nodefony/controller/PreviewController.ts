@@ -85,6 +85,11 @@ class PreviewController extends Controller {
         preview,
         theme: readPreviewTheme(this.query.theme),
         appName,
+        // Le même contrôle que `notification:check`, sur le courriel montré.
+        verdicts:
+          preview.message === null
+            ? null
+            : service.checkMessage(preview.message),
       });
       status = preview.error === null ? 200 : 422;
     } catch (error) {

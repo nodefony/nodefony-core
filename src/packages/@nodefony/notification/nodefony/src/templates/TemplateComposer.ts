@@ -8,7 +8,7 @@ import type {
 } from "../../interfaces/IComposedMessage";
 import { NotificationError } from "../errors/NotificationError";
 import { DEFAULT_HTML_LAYOUT } from "./defaultLayout";
-import { inlineStyles } from "./inlineStyles";
+import { inlineStyles, stripCssComments } from "./inlineStyles";
 
 /** Les parties d'un gabarit, une par fichier `<langue>.<partie>.eta`. */
 const PARTS = ["subject", "text", "html"] as const;
@@ -537,7 +537,10 @@ export class TemplateComposer {
       for (const [locale, parts] of found) files.set(locale, parts);
     }
     const locales = new Map<string, LocaleParts>();
-    const css = stylesheet === null ? "" : readFile(stylesheet, "utf8");
+    const css =
+      stylesheet === null
+        ? ""
+        : readFile(stylesheet, "utf8").then(stripCssComments);
     await Promise.all(
       [...files].map(async ([locale, parts]) => {
         if (parts.has("html") && !parts.has("text")) {
@@ -613,7 +616,8 @@ export class TemplateComposer {
       this.#readLayout("_layout.text.eta", "<%~ body %>"),
       this.#readLayout("_layout.css", ""),
     ]);
-    this.#layoutCss = css;
+    // Lue une fois par chargement (gardée en production), jamais par message.
+    this.#layoutCss = stripCssComments(css);
     this.#html.loadTemplate(LAYOUT_NAME, this.#html.compile(html));
     this.#plain.loadTemplate(LAYOUT_NAME, this.#plain.compile(text));
   }

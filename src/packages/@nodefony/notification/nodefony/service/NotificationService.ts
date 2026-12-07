@@ -54,6 +54,16 @@ import {
   type ITemplateSummary,
 } from "../src/templates/TemplateComposer";
 import {
+  EMAIL_DEGRADATIONS,
+  checkEmail,
+  type IEmailCheckVerdict,
+} from "../src/templates/checkEmail";
+import {
+  checkTemplates,
+  type ITemplateCheck,
+  type ITemplateCheckFilter,
+} from "../src/templates/checkTemplates";
+import {
   DEFAULT_UNSUBSCRIBE_TOPIC,
   UnsubscribeLinks,
   assertTopic,
@@ -133,6 +143,7 @@ class NotificationService extends Service implements INotificationService {
   /** {@inheritDoc INotificationService.unsubscribes} */
   readonly unsubscribes: INotificationUnsubscribes;
   #composer: TemplateComposer | null = null;
+  #degradations: Readonly<Record<string, string>> | null = null;
   /** Lecteurs de pièces jointes, par nom — créé à la première inscription. */
   #sources: Map<string, IAttachmentSource> | null = null;
 
@@ -470,6 +481,39 @@ class NotificationService extends Service implements INotificationService {
   ): Promise<ITemplatePreview> {
     this.#composer ??= this.#createComposer();
     return this.#composer.preview(template, locale);
+  }
+
+  /**
+   * Contrôle un courriel composé hors ligne (`checkEmail`), avec les
+   * dégradations du module ET celles de l'application (`check.degradations`).
+   *
+   * @param message - sujet, texte, HTML.
+   * @returns les défauts ; vide = rien à redire.
+   */
+  checkMessage(message: IComposedMessage): IEmailCheckVerdict[] {
+    // Outil de développement : la table fusionnée n'existe qu'au premier appel.
+    this.#degradations ??= {
+      ...EMAIL_DEGRADATIONS,
+      ...this.cfg.check.degradations,
+    };
+    return checkEmail(message, { degradations: this.#degradations });
+  }
+
+  /**
+   * Contrôle les gabarits de courriel hors ligne, chacun dans chacune de ses
+   * langues, rendus avec leurs données d'exemple (`preview.json`) — ce que
+   * fait `nodefony notification:check`.
+   *
+   * @param filter - un gabarit (`nom`, `module:nom`), une langue ; absent = tous.
+   * @returns un résultat par gabarit et par langue.
+   */
+  checkTemplates(filter: ITemplateCheckFilter = {}): Promise<ITemplateCheck[]> {
+    this.#composer ??= this.#createComposer();
+    return checkTemplates(
+      this.#composer,
+      (message) => this.checkMessage(message),
+      filter,
+    );
   }
 
   /** {@inheritDoc INotificationService.status} */

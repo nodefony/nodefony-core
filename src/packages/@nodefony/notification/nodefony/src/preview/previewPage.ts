@@ -1,5 +1,6 @@
 import type { NotificationError } from "../errors/NotificationError";
 import { escapeHtml } from "../html/escapeHtml";
+import type { IEmailCheckVerdict } from "../templates/checkEmail";
 import type {
   ITemplatePreview,
   ITemplateSummary,
@@ -78,6 +79,12 @@ iframe{display:block;width:100%;height:80vh;border:1px solid color-mix(in srgb,C
 pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
 .error{padding:1rem 1.25rem;border-left:4px solid #c62828;background:color-mix(in srgb,#c62828 8%,transparent)}
 .error h2{color:inherit}
+.check{padding:.75rem 1.25rem;border-left:4px solid}
+.check.ok{border-color:#2e7d32;background:color-mix(in srgb,#2e7d32 8%,transparent)}
+.check.ko{border-color:#b26a00;background:color-mix(in srgb,#b26a00 10%,transparent)}
+.check h2{color:inherit}
+.check p{margin:0}
+.check ul{gap:.5rem;margin-bottom:.5rem}
 ul{margin:0;padding:0;list-style:none;display:grid;gap:.75rem}
 li{display:flex;flex-wrap:wrap;gap:.25rem .75rem;align-items:baseline}
 code{font:13px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}`;
@@ -163,6 +170,37 @@ export interface IPreviewPageView {
   readonly preview: ITemplatePreview;
   readonly theme: PreviewTheme;
   readonly appName: string;
+  /** Défauts du courriel rendu (`checkEmail`) ; `null` si rien n'a été rendu. */
+  readonly verdicts: readonly IEmailCheckVerdict[] | null;
+}
+
+/**
+ * Bandeau du contrôle hors ligne : rien à redire, ou chaque défaut avec son
+ * code, sa conséquence et le passage fautif. Couleurs du système, comme le
+ * reste de la page : lisible en clair comme en sombre.
+ */
+function checkBlock(verdicts: readonly IEmailCheckVerdict[]): string {
+  if (verdicts.length === 0) {
+    return (
+      `<section class="check ok" role="status"><h2>Contrôle hors ligne</h2>` +
+      `<p>Rien à redire : 48 messageries, couleurs, tailles, images, liens.</p></section>`
+    );
+  }
+  const items = verdicts
+    .map(
+      (verdict) =>
+        `<li><code>${escapeHtml(verdict.code)}</code> <span>${escapeHtml(verdict.message)}</span>` +
+        (verdict.excerpt === ""
+          ? ""
+          : ` <code class="muted">${escapeHtml(verdict.excerpt)}</code>`) +
+        `</li>`,
+    )
+    .join("");
+  return (
+    `<section class="check ko" role="status"><h2>Contrôle hors ligne — ${verdicts.length} défaut(s)</h2>` +
+    `<ul>${items}</ul>` +
+    `<p class="muted">Une fonction ignorée sans conséquence se déclare dans <code>notification.check.degradations</code>. Même contrôle : <code>nodefony notification:check</code>.</p></section>`
+  );
 }
 
 function controls(preview: ITemplatePreview, theme: PreviewTheme): string {
@@ -208,6 +246,7 @@ export function renderPreviewPage(view: IPreviewPageView): string {
   } else {
     const { subject, text, html } = preview.message;
     content =
+      (view.verdicts === null ? "" : checkBlock(view.verdicts)) +
       `<section><h2>Sujet</h2><p class="subject">${subject === undefined ? `<span class="muted">aucun sujet</span>` : escapeHtml(subject)}</p></section>` +
       `<div class="panes"><section><h2>HTML</h2>` +
       (html === undefined

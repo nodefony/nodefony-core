@@ -108,6 +108,38 @@ export function escapeAttributeBrackets(html: string): string {
 }
 
 /**
+ * Retire les commentaires d'une feuille. Le moteur d'inlining les laisse dans
+ * le `<style>` gardé (thème sombre, écran étroit) : ils partiraient chez le
+ * destinataire, alourdiraient le message, et GMX, WEB.DE et Orange les lisent
+ * mal (caniemail « CSS comments »). Une chaîne entre guillemets est recopiée
+ * telle quelle : `content: "/*"` n'ouvre pas de commentaire.
+ *
+ * @param css - feuille telle qu'écrite par l'application
+ * @returns la feuille sans commentaires
+ */
+export function stripCssComments(css: string): string {
+  if (!css.includes("/*")) return css;
+  let out = "";
+  let from = 0;
+  let index = 0;
+  while (index < css.length) {
+    const char = css.charAt(index);
+    if (char === '"' || char === "'") {
+      const close = css.indexOf(char, index + 1);
+      index = close < 0 ? css.length : close + 1;
+    } else if (char === "/" && css.charAt(index + 1) === "*") {
+      const close = css.indexOf("*/", index + 2);
+      out += css.slice(from, index);
+      index = close < 0 ? css.length : close + 2;
+      from = index;
+    } else {
+      index++;
+    }
+  }
+  return out + css.slice(from);
+}
+
+/**
  * Recopie les règles des `<style>` d'un courriel dans l'attribut `style` des
  * éléments qu'elles visent : le gabarit s'écrit avec des classes et une vraie
  * feuille, le courriel part avec des styles en ligne, seuls lus par Gmail et

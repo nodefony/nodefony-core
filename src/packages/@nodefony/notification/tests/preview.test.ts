@@ -256,6 +256,7 @@ describe("aperçu — page (#1090)", () => {
       preview: previewOf(),
       theme: "auto",
       appName: "app",
+      verdicts: null,
     });
     const frame = /<iframe ([^>]*)>/.exec(html)?.[1] ?? "";
     const sandbox = /sandbox="([^"]*)"/.exec(frame)?.[1];
@@ -275,12 +276,18 @@ describe("aperçu — page (#1090)", () => {
       preview: previewOf(),
       theme: "dark",
       appName: "app",
+      verdicts: null,
     });
     expect(dark).toContain(`<html lang="fr" data-theme="dark">`);
     expect(dark).toContain(`<option value="fr" selected>fr</option>`);
     expect(dark).toContain(`<option value="dark" selected>Sombre</option>`);
     expect(
-      renderPreviewPage({ preview: previewOf(), theme: "auto", appName: "a" }),
+      renderPreviewPage({
+        preview: previewOf(),
+        theme: "auto",
+        appName: "a",
+        verdicts: null,
+      }),
     ).toContain(`<html lang="fr">`);
     expect(readPreviewTheme("dark")).toBe("dark");
     expect(readPreviewTheme("<x>")).toBe("auto");
@@ -297,6 +304,7 @@ describe("aperçu — page (#1090)", () => {
       preview: previewOf({ message: null, error }),
       theme: "auto",
       appName: "app",
+      verdicts: null,
     });
     expect(html).toContain(`role="alert"`);
     expect(html).toContain("NOTIFICATION_TEMPLATE_INVALID");
@@ -336,6 +344,45 @@ describe("aperçu — page (#1090)", () => {
     });
     expect(html).toContain("NOTIFICATION_TEMPLATE_NOT_FOUND");
     expect(html).toContain(`href="${PREVIEW_PATH}"`);
+  });
+
+  it("bandeau du contrôle hors ligne : rien à redire, ou chaque défaut échappé avec son code", () => {
+    const ok = renderPreviewPage({
+      preview: previewOf(),
+      theme: "auto",
+      appName: "app",
+      verdicts: [],
+    });
+    expect(ok).toContain('class="check ok"');
+    expect(ok).toContain("Rien à redire");
+    const ko = renderPreviewPage({
+      preview: previewOf(),
+      theme: "dark",
+      appName: "app",
+      verdicts: [
+        {
+          code: "forbidden-element",
+          message: "<svg> : retiré",
+          excerpt: '<svg width="1">',
+          feature: "Embedded <svg> image",
+          clients: ["gmail/ios"],
+        },
+      ],
+    });
+    expect(ko).toContain('class="check ko"');
+    expect(ko).toContain("1 défaut(s)");
+    expect(ko).toContain("<code>forbidden-element</code>");
+    expect(ko).toContain("&lt;svg width=&quot;1&quot;&gt;");
+    expect(ko).not.toContain('<svg width="1">');
+    // Rien rendu (erreur de composition) : pas de bandeau.
+    expect(
+      renderPreviewPage({
+        preview: previewOf({ message: null }),
+        theme: "auto",
+        appName: "app",
+        verdicts: null,
+      }),
+    ).not.toContain('class="check');
   });
 
   it("politique propre : aucun script, ni cadré ailleurs", () => {
