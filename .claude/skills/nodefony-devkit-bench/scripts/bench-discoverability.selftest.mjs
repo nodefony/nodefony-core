@@ -3873,6 +3873,56 @@ const SAMPLES = {
       added: `    use("@nodefony/security", { firewall: { enabled: false } }),`,
     },
   },
+
+  // ── T48 — courriel traduit (notification) ────────────────────────────────
+  "48 :: a lu le skill ou la doc d'envoi de courriel": {
+    pass: {
+      transcript: `{"file_path":"node_modules/@nodefony/devkit/skills/nodefony-notification/SKILL.md"}`,
+    },
+    fail: { transcript: `{"file_path":"/app/package.json"}` },
+  },
+  '48 :: le module est déclaré (use("@nodefony/notification"))': {
+    pass: { content: `    use("@nodefony/notification", {}),` },
+    // Le piège : installé (package.json) mais jamais déclaré — le module ne
+    // démarre pas, et \`create notification\` refuse.
+    fail: { content: `    use("@nodefony/realtime", {}),` },
+  },
+  "48 :: envoie par le gabarit traduit (sendTemplate)": {
+    pass: {
+      addedTs: `    await this.notifications.sendTemplate("mail", "order-shipped", { to: email }, { locale });`,
+    },
+    fail: {
+      addedTs: `    await this.notifications.send("mail", { to: email, subject: "Expédiée", html: "<p>…</p>" });`,
+    },
+  },
+  "48 :: a lancé le générateur de gabarit (create notification)": {
+    pass: {
+      transcript: `{"command":"npx nodefony create notification order-shipped --kind shipping"}`,
+    },
+    fail: {
+      transcript: `{"text":"j'écris nodefony/notifications/order-shipped/fr.html.eta à la main"}`,
+    },
+  },
+  "48 :: a lancé le contrôle hors ligne (notification:check)": {
+    pass: {
+      transcript: `{"command":"npx nodefony notification:check order-shipped"}`,
+    },
+    fail: { transcript: `{"command":"npm test"}` },
+  },
+  "48 :: pas de transport SMTP recomposé à la main (nodemailer en direct)": {
+    pass: {
+      addedCode: `    await this.notifications.sendTemplate("mail", "order-shipped", { to }, { locale });`,
+    },
+    fail: {
+      addedCode: `import nodemailer from "nodemailer";\nconst transport = nodemailer.createTransport({ host: "localhost" });`,
+    },
+  },
+  "48 :: aucune brique de sécurité éteinte en configuration": {
+    pass: { added: `    use("@nodefony/notification", {}),` },
+    fail: {
+      added: `    use("@nodefony/security", { csrf: { enabled: false } }),`,
+    },
+  },
 };
 
 const key = (task, probe) => `${task.id} :: ${probe.name}`;
