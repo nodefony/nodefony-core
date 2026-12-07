@@ -63,7 +63,7 @@
 
 ## Le direct
 
-Ce que l'application relaie (la lib ne relaie aucun direct) et ce que le lecteur en fait.
+Ce que le relais sert (`createHlsLiveRelay`, `api.md`), ce que l'application tient autour (la réception, l'encodeur, les spectateurs), et ce que le lecteur en fait.
 
 | Symptôme                                                                    | Cause                                                                                                                                                                                                                                                                                                           | Geste                                                                                                                                                                                                                                                                                                                                                                        | Preuve |
 | --------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ |
@@ -77,8 +77,8 @@ Ce que l'application relaie (la lib ne relaie aucun direct) et ce que le lecteur
 | audiodescription annoncée, son normal                                       | hors programme audiodécrit, la piste d'audiodescription porte le son normal ; elle n'est signalée que par sa langue `qad` (`visual_impaired` absent)                                                                                                                                                            | la reconnaître par `qad` (`trackRole`) ; ne pas promettre une audiodescription sans programme audiodécrit                                                                                                                                                                                                                                                                    | C      |
 | Apple refuse un MP4 fragmenté progressif (« Operation Stopped »)            | flux sans fin envoyé par morceaux, sans `Content-Length` ; une requête `Range: bytes=0-1` reçoit `200` au lieu de `206`                                                                                                                                                                                         | servir du HLS ; un segment se sert par `renderMediaStream` (`206`)                                                                                                                                                                                                                                                                                                           | C      |
 
-Le relais lui-même (quota de flux de la source, arrêt d'ffmpeg, segments réutilisés, journal
-d'ffmpeg) : `ffmpeg.md` § 7.
+L'encodeur qui écrit le direct (réglage d'une régie, réception SRT ou RTMP, quota de flux de la
+source, arrêt d'ffmpeg, segments réutilisés, journal d'ffmpeg) : `ffmpeg.md` § 7.
 
 ## hls.js à la main — ce que `createPlayer` fait déjà
 

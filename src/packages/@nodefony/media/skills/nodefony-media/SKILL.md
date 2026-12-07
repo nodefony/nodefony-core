@@ -45,18 +45,18 @@ description: >
 
 **Ordre de lecture selon la tâche** — ne lis que ta ligne :
 
-| Tâche                                              | Lire, dans l'ordre                                                                     |
-| -------------------------------------------------- | -------------------------------------------------------------------------------------- |
-| un lecteur vidéo HLS dans une page                 | § 6 « Lire », § 5, puis [`references/api.md`](references/api.md) « Lecteur vidéo »     |
-| le son d'un lecteur (vidéo ou radio) : vumètre     | § 4, § 5, puis `references/api.md` « Lecteur »                                         |
-| désentrelacer une vidéo dans le navigateur         | § 6 « Au client », puis `references/api.md` « `nodefony/media/web/video` »             |
-| une console, une écoute de contrôle, un mix-minus  | § 3, § 4, puis `references/api.md` « Console » — et § 7 avant de dire « fait »         |
-| relire un enregistrement TS (serveur et lecteur)   | § 6 « Servir un enregistrement », puis `references/api.md` « `nodefony/media/server` » |
-| servir un direct en HLS                            | § 6 et § 7 d'abord (sonder la SOURCE), puis `references/video.md` et `ffmpeg.md`       |
-| écrire un manifeste, réparer un segment d'entrée   | § 6 « Par la lib », puis `references/api.md` « `nodefony/media/format` »               |
-| « pas de son », « image figée », « son en retard » | § 5 (navigateur) ou § 6 (flux) ; puis le script du § 7 qui constate                    |
-| « direct en pause qui saute », « zap lent »        | § 6 « Lire », puis `references/video.md` « Le direct »                                 |
-| un chiffre de performance à annoncer               | [`references/mesures.md`](references/mesures.md) avant de mesurer quoi que ce soit     |
+| Tâche                                              | Lire, dans l'ordre                                                                            |
+| -------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| un lecteur vidéo HLS dans une page                 | § 6 « Lire », § 5, puis [`references/api.md`](references/api.md) « Lecteur vidéo »            |
+| le son d'un lecteur (vidéo ou radio) : vumètre     | § 4, § 5, puis `references/api.md` « Lecteur »                                                |
+| désentrelacer une vidéo dans le navigateur         | § 6 « Au client », puis `references/api.md` « `nodefony/media/web/video` »                    |
+| une console, une écoute de contrôle, un mix-minus  | § 3, § 4, puis `references/api.md` « Console » — et § 7 avant de dire « fait »                |
+| relire un enregistrement TS (serveur et lecteur)   | § 6 « Servir un enregistrement », puis `references/api.md` « `nodefony/media/server` »        |
+| servir un direct en HLS (régie, diffusion)         | § 6 « Servir un direct » (`createHlsLiveRelay`), § 7 (sonder la SOURCE), puis `ffmpeg.md` § 7 |
+| écrire un manifeste, réparer un segment d'entrée   | § 6 « Par la lib », puis `references/api.md` « `nodefony/media/format` »                      |
+| « pas de son », « image figée », « son en retard » | § 5 (navigateur) ou § 6 (flux) ; puis le script du § 7 qui constate                           |
+| « direct en pause qui saute », « zap lent »        | § 6 « Lire », puis `references/video.md` « Le direct »                                        |
+| un chiffre de performance à annoncer               | [`references/mesures.md`](references/mesures.md) avant de mesurer quoi que ce soit            |
 
 ## 2. Huit entrées, deux natures
 
