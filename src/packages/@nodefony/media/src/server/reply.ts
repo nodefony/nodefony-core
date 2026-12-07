@@ -60,3 +60,56 @@ export function decoded(part: string): string | null {
     return null;
   }
 }
+
+/**
+ * La plage d'un en-tête `Range` (RFC 9110 §14.1.2), une seule, bornée à
+ * `length` ; `"unsatisfiable"` : hors du corps (416) ; `null` : en-tête à
+ * ignorer (autre unité, plusieurs plages, syntaxe invalide) — réponse
+ * entière, comme le permet §14.2.
+ */
+export function byteRange(
+  header: string,
+  length: number,
+): { start: number; end: number } | "unsatisfiable" | null {
+  const m = /^bytes=(\d*)-(\d*)$/.exec(header.trim());
+  if (m === null) return null;
+  const [, from = "", to = ""] = m;
+  if (from === "" && to === "") return null;
+  if (from === "") {
+    const n = Number(to);
+    if (n === 0 || length === 0) return "unsatisfiable";
+    return { start: Math.max(0, length - n), end: length - 1 };
+  }
+  const start = Number(from);
+  const end = to === "" ? Infinity : Number(to);
+  if (end < start) return null;
+  if (start >= length) return "unsatisfiable";
+  return { start, end: Math.min(end, length - 1) };
+}
+
+/**
+ * Une réponse d'octets, à la plage demandée : `206` et `Content-Range`, `416`
+ * hors du corps ; toute réponse d'octets annonce `Accept-Ranges`. La pile
+ * média d'Apple demande ses segments par plages.
+ */
+export function ranged(reply: IHlsReply, range?: string): IHlsReply {
+  if (reply.status !== 200 || typeof reply.body === "string") return reply;
+  const length = reply.body.length;
+  const headers = { ...reply.headers, "accept-ranges": "bytes" };
+  const r = range === undefined ? null : byteRange(range, length);
+  if (r === null) return { ...reply, headers };
+  if (r === "unsatisfiable")
+    return {
+      status: 416,
+      headers: { "content-range": `bytes */${length}` },
+      body: "",
+    };
+  return {
+    status: 206,
+    headers: {
+      ...headers,
+      "content-range": `bytes ${r.start}-${r.end}/${length}`,
+    },
+    body: reply.body.subarray(r.start, r.end + 1),
+  };
+}

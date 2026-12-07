@@ -406,8 +406,8 @@ readonly #hls = createHlsAssistant({
   },
 });
 
-hls(id: string, file: string, query: HlsQuery): Promise<IHlsReply> {
-  return this.#hls.respond(id, file, query); // file : `index.m3u8` ou `{n}.ts`
+hls(id: string, file: string, query: HlsQuery, range?: string): Promise<IHlsReply> {
+  return this.#hls.respond(id, file, query, range); // file : `index.m3u8` ou `{n}.ts`
 }
 async remove(id: string): Promise<void> {
   /* … effacer l'enregistrement … */
@@ -426,8 +426,9 @@ async hls(
   @Query("paff") paff?: string,
   @Query("entry") entry?: string,
   @Query("at") at?: string,
+  @Headers("range") range?: string, // Safari et l'iPhone lisent les segments par plages
 ) {
-  const r = await this.recordings.hls(id, file, { paff, entry, at });
+  const r = await this.recordings.hls(id, file, { paff, entry, at }, range);
   return new Response(r.body, { status: r.status, headers: r.headers });
 }
 ```

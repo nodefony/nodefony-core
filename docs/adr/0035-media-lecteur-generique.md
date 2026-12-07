@@ -722,12 +722,35 @@ sans cela aurait perdu la détection et le réassemblage. Fait le 2026-12-07 :
   Ko mesuré, `format/paff` compris ; du code serveur, qui ne pèse sur aucun
   navigateur.
 
-**Puis l'application (2b)** : son contrôleur délègue les fichiers du direct
-au relais et garde ce qui est à elle (ouverture racontée, spectateurs,
-préchauffage) ; la page déclare `paff=` et perd son mécanisme propre.
-Référence du zap, relevée sur le Pi le 2026-12-07 à chaud (journal, lignes
-`zap`) : chaîne préparée 3,5 s (Pi 0,1 s, lecteur 3,4 s) ; non préparée
-10,7 à 15,4 s (Pi 6,9 à 12,3 s, lecteur 2,0 à 4,5 s).
+**Puis l'application (2b)** — _décidé par l'auteur le 2026-12-07 : le
+branchement minimal_. En lisant le chemin du direct, il est apparu que
+l'application garde de toute façon son manifeste principal (composé par
+elle : libellés des langues, audiodescription, `X-DEGRADED`), son ouverture
+racontée, ses spectateurs, son préchauffage, sa mémoire des flux PAFF et sa
+session de ré-encodage (une seule sur le Pi) ; et que le relais n'accélère
+pas le zap, dominé par le Pi. Le branchement complet (variante choisie par
+`paff=`, la page sans son mécanisme propre) attendra une raison mesurée ;
+il demande d'abord une source pour `probePaff`.
+
+Fait le 2026-12-07 :
+
+- **le service sert l'`init.mp4` et les segments par le relais** : noms
+  contrôlés, `no-store`, copie fMP4 réassemblée (`paff: "merged"` posé par
+  le serveur, la règle d'avant) ; le réassemblage sur disque de
+  l'application est retiré, sa détection PAFF passe par `liveFieldCoded` ;
+  le relais oublie une session à chaque relance de ffmpeg et à son arrêt ;
+- **les plages d'octets** (`Range`, RFC 9110 §14) : `renderMediaStream`
+  répondait en 206 à la pile média d'Apple, le relais ne le faisait pas.
+  La lib les honore désormais — relais ET assistant VOD : `respond(id, file,
+query, range)`, `handle` lit l'en-tête ; `206`, `416`, `Accept-Ranges` ;
+  plusieurs plages, autre unité : réponse entière (§14.2). `parseByteRange`
+  du framework n'est pas public : signalé ;
+- un segment est lu en mémoire (1 à 2,5 Mo en HD) au lieu d'être servi en
+  flux depuis le disque ;
+- budget : 9,5 Ko mesuré, sous les 11 Ko.
+  Référence du zap, relevée sur le Pi le 2026-12-07 à chaud (journal, lignes
+  `zap`) : chaîne préparée 3,5 s (Pi 0,1 s, lecteur 3,4 s) ; non préparée
+  10,7 à 15,4 s (Pi 6,9 à 12,3 s, lecteur 2,0 à 4,5 s).
 
 ### e — WebCodecs [mesuré le 2026-12-07 : échoue sur le PAFF]
 
@@ -817,7 +840,7 @@ Le streaming d'abord (D0). Classement de la veille, retenu.
 | ----------------------------------- | ----------------------------------------------------------------------------------- | ------------------------ |
 | `nodefony/media/web/player`         | le moteur : `createPlayer`, `IStreamEngine`, adaptateurs `hlsjs` et `native`, types | ≤ 10 Ko                  |
 | `nodefony/media/web/player/element` | `defineNodefonyPlayer(tag = "nodefony-player")` : le Web Component                  | ≤ 8 Ko en plus du moteur |
-| `nodefony/media/server`             | `createHlsAssistant`, `openTsVod`, `createHlsLiveRelay` : l'assistant serveur (d)   | ≤ 11 Ko (9,2 Ko mesuré)  |
+| `nodefony/media/server`             | `createHlsAssistant`, `openTsVod`, `createHlsLiveRelay` : l'assistant serveur (d)   | ≤ 11 Ko (9,5 Ko mesuré)  |
 
 - **Le nom suit l'API** : `createPlayer` s'importe de `…/player`, l'élément
   `<nodefony-player>` de `…/player/element`. Un nom comme `…/stream` aurait
@@ -1056,9 +1079,12 @@ firstSegmentMs })` : `respond(id, file, query)` rend une réponse simple
    l'auteur le 2026-12-07_) : le relais coûte 1,4 Ko, et un serveur qui
    n'importe que `createHlsAssistant` ne le paie pas (exports ESM élagués).
    _Livraison 2a faite le 2026-12-07_ : le relais lit le PAFF en fMP4 et sert
-   la copie réassemblée à `merged` ; budget porté à 11 Ko.
+   la copie réassemblée à `merged` ; budget porté à 11 Ko. _Livraison 2b,
+   branchement minimal, faite le 2026-12-07_ : les segments du direct de
+   l'application passent par le relais ; plages d'octets dans la lib.
 
-   Reste : la livraison 2b — l'application sert son direct par le relais,
+   Reste : le zap mesuré après déploiement, sur le Pi à chaud ; le
+   branchement complet si une mesure le justifie — l'application sert son direct par le relais,
    zap mesuré avant et après sur le banc du cas défavorable —, et le
    crochet `reencode` branché sur la préparation de l'étape 1.
 

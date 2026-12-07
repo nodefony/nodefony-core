@@ -357,11 +357,11 @@ octets, l'index des images clés et un éventuel ré-encodage viennent de l'appl
 `IKeyframe` (`{ ms, offset }`, croissants, positions alignées sur les paquets) ; `packet` `188`
 (TS) ou `192` (M2TS).
 
-| Méthode                     | À savoir                                                                                                                                                                                                                                     |
-| --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `respond(id, file, query?)` | → `Promise<IHlsReply>` = `{ status, headers, body }` (`body` : `Uint8Array` ou chaîne). `file` : `index.m3u8`, ou `{n}.ts` (1 à 6 chiffres). `query` (`HlsQuery`) : `paff`, `entry` (`"1"`), `at` (ms dans le segment) ; le reste est ignoré |
-| `handle(request)`           | → `Promise<Response \| null>` aux normes Fetch : répond si le chemin finit par `/{id}/index.m3u8` ou `/{id}/{n}.ts` (`id` décodé), sinon `null`                                                                                              |
-| `forget(id?)`               | oublie un identifiant et sa variante (enregistrement effacé ou modifié), ou tout                                                                                                                                                             |
+| Méthode                             | À savoir                                                                                                                                                                                                                                     |
+| ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `respond(id, file, query?, range?)` | → `Promise<IHlsReply>` = `{ status, headers, body }` (`body` : `Uint8Array` ou chaîne). `file` : `index.m3u8`, ou `{n}.ts` (1 à 6 chiffres). `query` (`HlsQuery`) : `paff`, `entry` (`"1"`), `at` (ms dans le segment) ; le reste est ignoré |
+| `handle(request)`                   | → `Promise<Response \| null>` aux normes Fetch : répond si le chemin finit par `/{id}/index.m3u8` ou `/{id}/{n}.ts` (`id` décodé), sinon `null`                                                                                              |
+| `forget(id?)`                       | oublie un identifiant et sa variante (enregistrement effacé ou modifié), ou tout                                                                                                                                                             |
 
 - **Le manifeste** recopie `?paff=` sur l'adresse de chaque segment (le HLS natif n'ajoute rien à
   ses requêtes). Chaque segment part PAT/PMT devant ; un segment demandé avec `entry=1` est
@@ -393,11 +393,11 @@ fichier de l'encodeur par son nom, sans dossier (`null` : pas, ou plus, là).
 | `readyMs`                       | attente au plus du premier manifeste, puis `504`                                                                                      | `20000` |
 | `pollMs`                        | relecture des listes pendant l'attente                                                                                                | `250`   |
 
-| Méthode                     | À savoir                                                                                                                                                                                                             |
-| --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `respond(id, file, query?)` | `file` : `index.m3u8` (le manifeste d'entrée, quel que soit son nom), une autre liste ou un segment, par son nom (`[\w-][\w.-]*`, types `m3u8`, `ts`, `m4s`, `mp4`, `aac`, `vtt`). `query` : `paff`, `entry` (`"1"`) |
-| `handle(request)`           | → `Promise<Response \| null>` : répond si le chemin finit par `/{id}/{fichier}` (nom valide), sinon `null`                                                                                                           |
-| `forget(id?)`               | oublie un direct et sa variante (encodeur relancé : il renumérote depuis 0), ou tous                                                                                                                                 |
+| Méthode                             | À savoir                                                                                                                                                                                                             |
+| ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `respond(id, file, query?, range?)` | `file` : `index.m3u8` (le manifeste d'entrée, quel que soit son nom), une autre liste ou un segment, par son nom (`[\w-][\w.-]*`, types `m3u8`, `ts`, `m4s`, `mp4`, `aac`, `vtt`). `query` : `paff`, `entry` (`"1"`) |
+| `handle(request)`                   | → `Promise<Response \| null>` : répond si le chemin finit par `/{id}/{fichier}` (nom valide), sinon `null`                                                                                                           |
+| `forget(id?)`                       | oublie un direct et sa variante (encodeur relancé : il renumérote depuis 0), ou tous                                                                                                                                 |
 
 - **Les listes** : chaque URI (segments, listes, `URI="…"`) est réduite à son nom, suivie de
   `?paff=` si le lecteur l'a déclaré. Le relais ne sert rien hors du dossier.
@@ -420,6 +420,15 @@ fichier de l'encodeur par son nom, sans dossier (`null` : pas, ou plus, là).
 | direct pas prêt au bout de `readyMs`  | `504`, JSON `{ error }`                                           |
 | nom refusé, direct ou fichier inconnu | `404`, JSON `{ error }`                                           |
 | `open` ou `read` qui lève             | `502`, JSON `{ error }`                                           |
+
+### Plages — `Range` (assistant et relais)
+
+La pile média d'Apple (Safari, iPhone) demande ses segments par plages (`Range: bytes=0-1`
+d'abord). `respond(…, range)` et `handle(request)` les honorent : toute réponse d'octets annonce
+`accept-ranges: bytes` ; une plage → `206` et `content-range` ; hors du corps → `416`
+(`content-range: bytes */taille`) ; plusieurs plages, autre unité ou syntaxe invalide → la
+réponse entière (RFC 9110 §14.2). Une liste n'est jamais découpée. Un contrôleur Nodefony passe
+`@Headers("range")` à `respond`.
 
 `openTsVod(source, options?)` → `Promise<ITsVod>` = `{ source, segments, psi, videoPid,
 fieldCoded }` : lit le début du fichier (PAT/PMT, PID vidéo, PAFF par `hasFieldPictures` —

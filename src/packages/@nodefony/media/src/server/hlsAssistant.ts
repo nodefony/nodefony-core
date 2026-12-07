@@ -25,6 +25,7 @@ import {
   isCapability,
   json,
   queryOf,
+  ranged,
   readsFields,
   toResponse,
 } from "./reply";
@@ -54,8 +55,15 @@ export interface IHlsAssistant {
    * Répond à `{id}/{file}` : `index.m3u8` ou `{n}.ts`.
    *
    * @param query - les paramètres de la requête (`paff`, `entry`, `at`)
+   * @param range - l'en-tête `Range` de la requête : un segment part en `206`
+   *   ou `416` (la pile média d'Apple lit par plages)
    */
-  respond(id: string, file: string, query?: HlsQuery): Promise<IHlsReply>;
+  respond(
+    id: string,
+    file: string,
+    query?: HlsQuery,
+    range?: string,
+  ): Promise<IHlsReply>;
   /**
    * Aux normes Fetch : répond si l'URL finit par `{id}/index.m3u8` ou
    * `{id}/{n}.ts`, sinon `null` (la requête n'est pas pour l'assistant).
@@ -162,10 +170,10 @@ export function createHlsAssistant(
     p.ahead.set(n, bytes);
   };
 
-  const respond = async (
+  const answer = async (
     id: string,
     file: string,
-    query: HlsQuery = {},
+    query: HlsQuery,
   ): Promise<IHlsReply> => {
     const declared = query["paff"];
     const paff = isCapability(declared) ? declared : null;
@@ -211,6 +219,13 @@ export function createHlsAssistant(
     }
   };
 
+  const respond = async (
+    id: string,
+    file: string,
+    query: HlsQuery = {},
+    range?: string,
+  ): Promise<IHlsReply> => ranged(await answer(id, file, query), range);
+
   return {
     respond,
     async handle(request) {
@@ -219,7 +234,14 @@ export function createHlsAssistant(
       if (tail === null) return null;
       const id = decoded(tail[1]);
       if (id === null) return toResponse(json(400, "adresse invalide"));
-      return toResponse(await respond(id, tail[2], queryOf(url)));
+      return toResponse(
+        await respond(
+          id,
+          tail[2],
+          queryOf(url),
+          request.headers.get("range") ?? undefined,
+        ),
+      );
     },
     forget(id) {
       if (id === undefined) opened.clear();

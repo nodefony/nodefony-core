@@ -41,6 +41,7 @@ import {
   isCapability,
   json,
   queryOf,
+  ranged,
   readsFields,
   toResponse,
 } from "./reply";
@@ -85,8 +86,15 @@ export interface IHlsLiveRelay {
    * liste, ou un segment, par son nom.
    *
    * @param query - les paramètres de la requête (`paff`, `entry`)
+   * @param range - l'en-tête `Range` de la requête : un segment part en `206`
+   *   ou `416` (la pile média d'Apple lit par plages)
    */
-  respond(id: string, file: string, query?: HlsQuery): Promise<IHlsReply>;
+  respond(
+    id: string,
+    file: string,
+    query?: HlsQuery,
+    range?: string,
+  ): Promise<IHlsReply>;
   /**
    * Aux normes Fetch : répond si l'URL finit par `{id}/{fichier}`, sinon
    * `null` (la requête n'est pas pour le relais).
@@ -396,10 +404,10 @@ export function createHlsLiveRelay(
     return variant ?? original;
   };
 
-  const respond = async (
+  const answer = async (
     id: string,
     file: string,
-    query: HlsQuery = {},
+    query: HlsQuery,
   ): Promise<IHlsReply> => {
     if (!NAME.test(file) || !(extension(file) in TYPES))
       return json(404, "fichier inconnu");
@@ -457,6 +465,13 @@ export function createHlsLiveRelay(
     }
   };
 
+  const respond = async (
+    id: string,
+    file: string,
+    query: HlsQuery = {},
+    range?: string,
+  ): Promise<IHlsReply> => ranged(await answer(id, file, query), range);
+
   return {
     respond,
     async handle(request) {
@@ -465,7 +480,14 @@ export function createHlsLiveRelay(
       if (tail === null || !NAME.test(tail[2])) return null;
       const id = decoded(tail[1]);
       if (id === null) return toResponse(json(400, "adresse invalide"));
-      return toResponse(await respond(id, tail[2], queryOf(url)));
+      return toResponse(
+        await respond(
+          id,
+          tail[2],
+          queryOf(url),
+          request.headers.get("range") ?? undefined,
+        ),
+      );
     },
     forget(id) {
       if (id === undefined) opened.clear();

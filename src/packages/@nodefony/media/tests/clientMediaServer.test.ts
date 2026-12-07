@@ -810,3 +810,78 @@ describe("media/server — relais du direct en fMP4 (trames réelles)", () => {
     expect(asked).toBe(0);
   });
 });
+
+describe("media/server — plages d'octets (`Range`, la pile média d'Apple)", () => {
+  const seg = tsFile(12, false);
+  const relay = () => {
+    const files = new Map<string, Uint8Array>([
+      ["live.m3u8", new TextEncoder().encode("#EXTM3U\n#EXTINF:2.0,\nv0.ts\n")],
+      ["v0.ts", seg],
+    ]);
+    return createHlsLiveRelay({
+      open: () =>
+        Promise.resolve({
+          playlist: "live.m3u8",
+          read: (name: string) => Promise.resolve(files.get(name) ?? null),
+        }),
+      readySegments: 1,
+      pollMs: 10,
+      readyMs: 200,
+    });
+  };
+
+  it("relais : sans `Range`, 200 et `Accept-Ranges` ; `bytes=0-1`, 206 et 2 octets ; suffixe ; ouverte", async () => {
+    const r = relay();
+    const whole = await r.respond("7", "v0.ts");
+    expect(whole.status).toBe(200);
+    expect(whole.headers["accept-ranges"]).toBe("bytes");
+    const two = await r.respond("7", "v0.ts", {}, "bytes=0-1");
+    expect(two.status).toBe(206);
+    expect(two.headers["content-range"]).toBe(`bytes 0-1/${seg.length}`);
+    expect(two.headers["content-type"]).toBe("video/mp2t");
+    expect(two.body).toEqual(seg.subarray(0, 2));
+    const tail = await r.respond("7", "v0.ts", {}, "bytes=-188");
+    expect(tail.headers["content-range"]).toBe(
+      `bytes ${seg.length - 188}-${seg.length - 1}/${seg.length}`,
+    );
+    const open = await r.respond("7", "v0.ts", {}, "bytes=188-");
+    expect((open.body as Uint8Array).length).toBe(seg.length - 188);
+    const past = await r.respond("7", "v0.ts", {}, "bytes=0-999999999");
+    expect(past.headers["content-range"]).toBe(
+      `bytes 0-${seg.length - 1}/${seg.length}`,
+    );
+  });
+
+  it("relais : hors du corps → 416 ; plusieurs plages, autre unité, syntaxe invalide → 200 entier ; une liste n'est jamais découpée", async () => {
+    const r = relay();
+    const out = await r.respond("7", "v0.ts", {}, `bytes=${seg.length}-`);
+    expect(out.status).toBe(416);
+    expect(out.headers["content-range"]).toBe(`bytes */${seg.length}`);
+    for (const h of ["bytes=0-1,4-5", "items=0-1", "bytes=5-2", "n'importe"]) {
+      const x = await r.respond("7", "v0.ts", {}, h);
+      expect(x.status).toBe(200);
+      expect(x.body).toEqual(seg);
+    }
+    const list = await r.respond("7", "index.m3u8", {}, "bytes=0-1");
+    expect(list.status).toBe(200);
+    expect(text(list.body)).toContain("v0.ts");
+  });
+
+  it("aux normes Fetch : l'en-tête `Range` de la requête est honoré (relais et assistant VOD)", async () => {
+    const live = await relay().handle(
+      new Request("http://pi.local/live/7/v0.ts", {
+        headers: { range: "bytes=0-187" },
+      }),
+    );
+    expect(live?.status).toBe(206);
+    expect((await live?.arrayBuffer())?.byteLength).toBe(188);
+    const vod = createHlsAssistant({ open: () => Promise.resolve(source()) });
+    const r = await vod.handle(
+      new Request("http://pi.local/api/hls/7/0.ts", {
+        headers: { range: "bytes=0-1" },
+      }),
+    );
+    expect(r?.status).toBe(206);
+    expect(r?.headers.get("content-range")).toMatch(/^bytes 0-1\/\d+$/);
+  });
+});
