@@ -725,7 +725,7 @@ Chaque étape est livrable seule et vérifiable :
    par l'écran du direct.
    _Premier essai réel (2026-12-07), corrigé_ :
    - canvas du désentrelaceur montré en 4:3 (taille codée, `object-fit:
-     contain`), la `<video>` visible sur les côtés : il prend désormais le
+contain`), la `<video>` visible sur les côtés : il prend désormais le
      format d'affichage (`videoWidth / videoHeight`), surchargeable par
      `--nodefony-player-aspect` pour un navigateur qui ignore les pixels non
      carrés ;
@@ -733,6 +733,13 @@ Chaque étape est livrable seule et vérifiable :
      `liveMaxLatencyDuration` (voulu par hls.js, issue #5678) ; la limite est
      levée pendant la pause et rendue à la reprise. Pas de `stopLoad()` dès
      la pause : le Pi garde la chaîne tant que les manifestes sont relus ;
+   - différé du direct (option `timeshift`, en secondes ; 60 dans l'écran du
+     direct, la minute de libération de la chaîne) : pendant la pause, hls.js
+     continue de charger la suite dans le navigateur (tampon et plafond
+     d'octets élargis au débit mesuré), la reprise repart où l'image s'était
+     arrêtée ; retour au direct sur demande, ou passé le différé. Rien de
+     plus au Pi. Banc Chrome, pause de 10 s pour une limite de 6 s : +13,2 s
+     à la reprise sans différé, +3,0 s avec (les 3 s jouées) ;
    - TV : bouton « Liste » dans la barre du direct, comme Retour.
 
 5. **L'assistant serveur** (d), écrit ici dans la lib, avec les leviers du

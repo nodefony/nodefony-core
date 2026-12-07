@@ -160,6 +160,84 @@ function skipEntryGap(video: HTMLVideoElement): void {
   }
 }
 
+/** Débit supposé tant qu'aucun segment n'est mesuré : 16 Mb/s, une HD généreuse. */
+const FALLBACK_BYTES_PER_S = 2_000_000;
+
+/**
+ * Le direct en pause, et le différé.
+ *
+ * hls.js recale au direct, MÊME en pause, dès que le retard dépasse
+ * `liveMaxLatencyDuration` (`synchronizeToLiveEdge`, voulu : issue hls.js
+ * #5678) — l'image figée changeait sous les yeux. Pendant la pause, la limite
+ * est levée.
+ *
+ * Sans différé (`seconds` = 0), elle revient à la reprise : passé la limite,
+ * hls.js repart au direct. Avec un différé, hls.js continue pendant la pause
+ * de charger la suite, gardée en mémoire jusqu'à `seconds` (tampon élargi,
+ * plafond d'octets estimé au débit mesuré) ; la reprise repart là où la
+ * pause avait arrêté l'image, et la limite ne revient qu'une fois le retard
+ * redescendu sous elle (retour au direct demandé) ou passé le différé (ce
+ * qui est derrière n'est plus au serveur : hls.js recale).
+ *
+ * @returns de quoi retirer les écouteurs posés sur la vidéo
+ */
+function timeshift(
+  hls: Hls,
+  video: HTMLVideoElement,
+  seconds: number,
+  measured: { bps: () => number; target: () => number },
+): () => void {
+  const c = hls.config;
+  const base = {
+    latency: c.liveMaxLatencyDuration,
+    length: c.maxBufferLength,
+    maxLength: c.maxMaxBufferLength,
+    size: c.maxBufferSize,
+  };
+  /** Le retard toléré hors différé, en secondes. */
+  const limit = (): number =>
+    base.latency ?? c.liveMaxLatencyDurationCount * measured.target();
+  let lifted = false;
+  const lift = (on: boolean): void => {
+    if (on === lifted) return;
+    lifted = on;
+    if (on) {
+      c.liveMaxLatencyDuration = Number.POSITIVE_INFINITY;
+      if (seconds <= 0) return;
+      const ahead = seconds + base.length;
+      const rate =
+        measured.bps() > 0 ? measured.bps() / 8 : FALLBACK_BYTES_PER_S;
+      c.maxBufferLength = Math.max(base.length, ahead);
+      c.maxMaxBufferLength = Math.max(base.maxLength, ahead);
+      c.maxBufferSize = Math.max(base.size, Math.ceil(rate * ahead * 1.25));
+      return;
+    }
+    if (base.latency === undefined) delete c.liveMaxLatencyDuration;
+    else c.liveMaxLatencyDuration = base.latency;
+    c.maxBufferLength = base.length;
+    c.maxMaxBufferLength = base.maxLength;
+    c.maxBufferSize = base.size;
+  };
+  const onPause = (): void => lift(true);
+  const onPlay = (): void => {
+    if (seconds <= 0) lift(false);
+  };
+  /** En différé : la limite revient au direct, ou passé le différé. */
+  const onTime = (): void => {
+    if (!lifted || video.paused || seconds <= 0) return;
+    const late = hls.latency;
+    if (late <= limit() || late > seconds + limit()) lift(false);
+  };
+  video.addEventListener("pause", onPause);
+  video.addEventListener("play", onPlay);
+  video.addEventListener("timeupdate", onTime);
+  return () => {
+    video.removeEventListener("pause", onPause);
+    video.removeEventListener("play", onPlay);
+    video.removeEventListener("timeupdate", onTime);
+  };
+}
+
 export function createHlsEngine(
   video: HTMLVideoElement,
   host: IEngineHost,
@@ -168,11 +246,14 @@ export function createHlsEngine(
 ): IStreamEngine {
   let hls: Hls | null = null;
   let onMediaError: (() => void) | null = null;
-  let onPauseChange: (() => void) | null = null;
+  /** Retire les écouteurs du différé posés sur la `<video>`. */
+  let detachTimeshift: (() => void) | null = null;
   let segments: readonly ISegmentMark[] = [];
   let tracks: readonly IPlayerAudioTrack[] = [];
   /** Débit mesuré (moyenne glissante, 1/5 par segment) ; 0 : rien reçu. */
   let bps = 0;
+  /** Durée cible des segments du direct (`#EXT-X-TARGETDURATION`). */
+  let targetDuration = 1;
   const { Events, ErrorTypes } = HlsCtor;
 
   const segmentAt = (t: number): ISegmentMark | null => {
@@ -183,11 +264,8 @@ export function createHlsEngine(
   const unload = (): void => {
     if (onMediaError !== null) video.removeEventListener("error", onMediaError);
     onMediaError = null;
-    if (onPauseChange !== null) {
-      video.removeEventListener("pause", onPauseChange);
-      video.removeEventListener("play", onPauseChange);
-    }
-    onPauseChange = null;
+    detachTimeshift?.();
+    detachTimeshift = null;
     hls?.destroy();
     hls = null;
   };
@@ -234,28 +312,17 @@ export function createHlsEngine(
       };
       onMediaError = mediaError;
       video.addEventListener("error", mediaError);
-      // Direct en pause : hls.js recale au direct, même en pause, dès que le
-      // retard dépasse `liveMaxLatencyDuration` (`synchronizeToLiveEdge`) — la
-      // dernière image changeait sous les yeux. Pendant la pause, pas de
-      // limite ; à la reprise, celle de la configuration revient (et le recalage
-      // avec elle, si la pause a été trop longue).
-      const latencyLimit = p.config.liveMaxLatencyDuration;
-      const pauseChange = (): void => {
-        if (video.paused)
-          p.config.liveMaxLatencyDuration = Number.POSITIVE_INFINITY;
-        else if (latencyLimit === undefined)
-          delete p.config.liveMaxLatencyDuration;
-        else p.config.liveMaxLatencyDuration = latencyLimit;
-      };
-      onPauseChange = pauseChange;
-      video.addEventListener("pause", pauseChange);
-      video.addEventListener("play", pauseChange);
+      detachTimeshift = timeshift(p, video, request.timeshift, {
+        bps: () => bps,
+        target: () => targetDuration,
+      });
       p.on(Events.MANIFEST_PARSED, (_e, data) => {
         host.levels(
           data.levels.map((l) => ({ height: l.height, bitrate: l.bitrate })),
         );
       });
       p.on(Events.LEVEL_LOADED, (_e, data) => {
+        targetDuration = data.details.targetduration;
         segments = data.details.fragments.flatMap((f) =>
           typeof f.sn === "number" ? [{ sn: f.sn, start: f.start }] : [],
         );

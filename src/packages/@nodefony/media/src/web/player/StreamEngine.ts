@@ -20,6 +20,8 @@ export interface IEngineLoad {
   readonly entry: boolean;
   /** Langue son préférée, prise dès le départ (pas de bascule à chaud, D9 de l'ADR média). */
   readonly audioLang: string | null;
+  /** Différé du direct en secondes (0 : aucun) ; cf `IPlayerOptions.timeshift`. */
+  readonly timeshift: number;
 }
 
 /** Ce que le moteur rapporte au lecteur. */

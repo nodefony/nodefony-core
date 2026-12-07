@@ -929,6 +929,70 @@ describe("player — pistes son et qualités", () => {
     expect(h.config["liveMaxLatencyDurationCount"]).toBe(6);
   });
 
+  describe("différé du direct (`timeshift`)", () => {
+    const LIVE = { url: "/hls/live.m3u8", live: true };
+    const CONFIG = {
+      liveSyncDurationCount: 3,
+      liveMaxLatencyDurationCount: 6,
+      maxBufferLength: 12,
+      maxMaxBufferLength: 600,
+      maxBufferSize: 60_000_000,
+    };
+    const live = async (timeshift: number) => {
+      const r = await rig({ source: LIVE, hlsConfig: CONFIG, timeshift });
+      const h = lastHls();
+      h.emit(FakeHls.Events.LEVEL_LOADED, {
+        details: { targetduration: 1, fragments: [] },
+      });
+      await r.player.play();
+      return { r, h };
+    };
+
+    it("pause : la limite est levée, la suite se charge jusqu'au différé ; reprise sur place", async () => {
+      const { r, h } = await live(60);
+      r.player.pause();
+      expect(h.config["liveMaxLatencyDuration"]).toBe(Number.POSITIVE_INFINITY);
+      expect(h.config["maxBufferLength"]).toBe(72);
+      // Aucun débit mesuré : 2 Mo/s × 72 s × 1,25.
+      expect(h.config["maxBufferSize"]).toBe(180_000_000);
+      h.latency = 40;
+      await r.player.play();
+      r.video.fire("timeupdate");
+      // En différé, à 40 s du direct : rien n'est rendu.
+      expect(h.config["liveMaxLatencyDuration"]).toBe(Number.POSITIVE_INFINITY);
+      expect(h.config["maxBufferLength"]).toBe(72);
+    });
+
+    it("retour au direct demandé : limite et tampons rendus", async () => {
+      const { r, h } = await live(60);
+      r.player.pause();
+      h.latency = 40;
+      await r.player.play();
+      h.latency = 3;
+      r.video.fire("timeupdate");
+      expect("liveMaxLatencyDuration" in h.config).toBe(false);
+      expect(h.config["maxBufferLength"]).toBe(12);
+      expect(h.config["maxBufferSize"]).toBe(60_000_000);
+    });
+
+    it("pause plus longue que le différé : limite rendue, hls.js recale au direct", async () => {
+      const { r, h } = await live(60);
+      r.player.pause();
+      h.latency = 90;
+      await r.player.play();
+      r.video.fire("timeupdate");
+      expect("liveMaxLatencyDuration" in h.config).toBe(false);
+    });
+
+    it("VOD : pas de différé, même demandé", async () => {
+      const r = await rig({ hlsConfig: CONFIG, timeshift: 60 });
+      const h = lastHls();
+      await r.player.play();
+      r.player.pause();
+      expect(h.config["maxBufferLength"]).toBe(12);
+    });
+  });
+
   it("la piste choisie au départ est connue sans changement de piste", async () => {
     const r = await rig();
     const h = lastHls();
@@ -1038,7 +1102,13 @@ describe("player — adaptateur natif", () => {
     const v = new FakeVideo();
     const { h, faults, tracks } = host();
     const e = createNativeEngine(asVideo(v), h);
-    e.load({ url: "/vod.m3u8", startAt: 90, entry: false, audioLang: null });
+    e.load({
+      url: "/vod.m3u8",
+      startAt: 90,
+      entry: false,
+      audioLang: null,
+      timeshift: 0,
+    });
     expect(v.src).toBe("/vod.m3u8");
     expect(tracks).toEqual([[]]);
     v.fire("loadedmetadata");
@@ -1069,13 +1139,25 @@ describe("player — adaptateur natif", () => {
     const v = new FakeVideo();
     const { h, faults } = host();
     const e = createNativeEngine(asVideo(v), h);
-    e.load({ url: "/vod.m3u8", startAt: 30, entry: false, audioLang: null });
+    e.load({
+      url: "/vod.m3u8",
+      startAt: 30,
+      entry: false,
+      audioLang: null,
+      timeshift: 0,
+    });
     e.unload();
     expect(v.src).toBe("");
     v.fire("loadedmetadata");
     expect(v.currentTime).toBe(0);
     v.fire("error");
-    e.load({ url: "/vod.m3u8", startAt: -1, entry: false, audioLang: null });
+    e.load({
+      url: "/vod.m3u8",
+      startAt: -1,
+      entry: false,
+      audioLang: null,
+      timeshift: 0,
+    });
     e.destroy();
     v.fire("error");
     expect(faults).toEqual([]);

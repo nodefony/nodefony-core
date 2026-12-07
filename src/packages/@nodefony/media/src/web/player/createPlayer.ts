@@ -67,6 +67,14 @@ export interface IPlayerOptions {
   readonly audioLang?: string;
   /** Lancer la lecture dès le chargement ; `true` par défaut. */
   readonly autoplay?: boolean;
+  /**
+   * Différé du direct, en secondes ; 0 par défaut. Pendant une pause, le
+   * moteur continue de charger la suite jusqu'à cette durée, et la reprise
+   * repart où l'image s'était arrêtée ; au-delà, retour au direct. Mémoire :
+   * le débit × la durée (HD : ~1 Mo/s). Moteur hls.js seulement — le HLS
+   * natif (Safari) garde sa propre politique.
+   */
+  readonly timeshift?: number;
   /** Relances avant l'erreur définitive ; 5 par défaut, `Infinity` pour un kiosque. */
   readonly retries?: number;
   /** Délai de la première image, en ms ; 10 000 par défaut. */
@@ -299,6 +307,7 @@ export function createPlayer(
       startAt: at,
       entry: source.entry === true && engine.kind === "hlsjs",
       audioLang,
+      timeshift: source.live ? Math.max(0, options.timeshift ?? 0) : 0,
     });
     const token = loadToken;
     if (typeof video.requestVideoFrameCallback === "function")

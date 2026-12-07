@@ -384,6 +384,49 @@ describe.skipIf(!runnable)(
     );
 
     it(
+      "direct en pause 10 s (limite de retard 6 s) : sans différé, la reprise saute au direct ; avec, elle repart où l'image s'était arrêtée",
+      { timeout: 60_000 },
+      async () => {
+        // Limite de retard : 3 segments de 2 s ; tampon court hors différé.
+        const hlsConfig = {
+          liveSyncDurationCount: 2,
+          liveMaxLatencyDurationCount: 3,
+          maxBufferLength: 4,
+        };
+        /** Le saut de position entre la pause et 3 s après la reprise. */
+        const pauseResume = async (timeshift: number): Promise<number> => {
+          bench?.restartLive();
+          await start({
+            source: { url: url("/live/master.m3u8"), live: true },
+            hlsConfig,
+            timeshift,
+          });
+          await until("première image", (x) => x.firstFrameMs !== null, 5000);
+          expect(await advancing()).toBe(true);
+          await call("pause()");
+          const paused = (await snap()).videoTime;
+          await sleep(10_000);
+          // L'image est restée là où la pause l'a arrêtée.
+          expect((await snap()).videoTime).toBeCloseTo(paused, 1);
+          await call("play()");
+          await sleep(3000);
+          const after = await snap();
+          expect(after.error).toBeNull();
+          return after.videoTime - paused;
+        };
+        const jumped = await pauseResume(0);
+        expect(jumped).toBeGreaterThan(8);
+        const shifted = await pauseResume(30);
+        expect(shifted).toBeGreaterThan(1.5);
+        expect(shifted).toBeLessThan(4.5);
+        expect(await advancing()).toBe(true);
+        measure(
+          `direct en pause 10 s — reprise : +${jumped.toFixed(1)} s sans différé, +${shifted.toFixed(1)} s avec (3 s joués)`,
+        );
+      },
+    );
+
+    it(
       "pistes son : fr par défaut, passage en en par relance, position gardée, ≤ 3 s",
       { timeout: 25_000 },
       async () => {
