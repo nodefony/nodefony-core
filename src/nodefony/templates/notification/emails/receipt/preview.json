@@ -1,0 +1,17 @@
+{
+  "appName": "Acme",
+  "name": "Ada",
+  "number": "2026-1042",
+  "issuedAt": "2026-12-07",
+  "currency": "EUR",
+  "vatRate": 20,
+  "lines": [
+    { "label": "Acme Pro", "quantity": 1, "unitAmount": 4900 },
+    { "label": "Acme Cloud 100 GB", "quantity": 3, "unitAmount": 300 }
+  ],
+  "attachment": { "filename": "invoice-2026-1042.pdf", "size": 188416 },
+  "seller": {
+    "name": "Acme SAS",
+    "legal": ["Acme SAS · RCS Lyon 123 456 789", "VAT FR12 123456789"]
+  }
+}

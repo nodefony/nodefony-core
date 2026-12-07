@@ -208,12 +208,15 @@ import {
   getScaffoldSpec,
   CONTROLLER_KIND_CHOICES,
   FRONTEND_CHOICES,
+  NOTIFICATION_KIND_CHOICES,
+  NOTIFICATION_PROMOTIONAL_KINDS,
   type IScaffoldTypeSpec,
   type TCommandPhaseChoice,
   type TControllerKindChoice,
   type TDatabaseChoice,
   type TFrontendChoice,
   type TModuleControllerChoice,
+  type TNotificationKindChoice,
   type TPresetChoice,
   type IScaffoldCaps,
   type IScaffoldQuestion,
@@ -1835,10 +1838,6 @@ function projectOrm(dir: string): TEntityOrm | null {
 }
 
 /**
- * Paquets que déclare le `package.json` d'un projet, tous blocs confondus —
- * vide si le manifeste est absent ou illisible.
- */
-/**
  * Paquets que déclare le `package.json` d'un dossier, lu par la transaction du
  * scaffold — vide si le manifeste est absent.
  *
@@ -2527,6 +2526,9 @@ function dispatchScaffold(
   }
   if (request.type === "command") {
     return runCommandScaffold(request, answers, packageRoot, writer);
+  }
+  if (request.type === "notification") {
+    return runNotificationScaffold(request, answers, packageRoot, writer);
   }
   const dest = path.resolve(request.dir);
   if (existsSync(dest) && readdirSync(dest).length > 0 && !request.force) {
@@ -6088,6 +6090,162 @@ function runCommandScaffold(
       answers.readState === true
         ? `servie EN DIRECT dans l'invite de \`nodefony development\` (readState, lecture seule)`
         : `lecture seule ? --read-state la sert en direct dans l'invite de \`nodefony development\``,
+    ],
+  };
+}
+
+/** Le paquet sans lequel un gabarit de courriel n'est lu par personne. */
+export const NOTIFICATION_PACKAGE = "@nodefony/notification";
+
+/**
+ * Dossier d'une famille de courriel dans le paquet `nodefony` — la SOURCE que
+ * le dépôt compose et contrôle (`@nodefony/notification`,
+ * `tests/scaffoldEmails.test.ts`), et que le générateur copie telle quelle.
+ *
+ * @param packageRoot - racine du paquet `nodefony`.
+ * @param kind - la famille.
+ * @returns le chemin natif du dossier.
+ */
+export function notificationKindDir(
+  packageRoot: string,
+  kind: TNotificationKindChoice,
+): string {
+  return path.join(packageRoot, "templates", "notification", "emails", kind);
+}
+
+/**
+ * Les langues d'une famille, lues sur ses fichiers de sujet
+ * (`<langue>.subject.eta`) — jamais une liste écrite à côté, qui divergerait
+ * au premier gabarit traduit de plus.
+ *
+ * @param files - noms des fichiers du dossier de la famille.
+ * @returns les langues, triées.
+ */
+export function notificationLocales(files: readonly string[]): string[] {
+  const locales: string[] = [];
+  for (const file of files) {
+    const suffix = ".subject.eta";
+    if (file.endsWith(suffix)) locales.push(file.slice(0, -suffix.length));
+  }
+  return locales.sort();
+}
+
+/**
+ * Scaffold IN-PROJECT d'un gabarit de courriel : copie la famille choisie dans
+ * `<cible>/nodefony/notifications/<nom>/` (sujet, texte et HTML par langue,
+ * données d'aperçu `preview.json`) et rend son test, qui compose chaque langue
+ * et la passe au contrôle hors ligne des messageries.
+ *
+ * Les fichiers d'une famille sont COPIÉS, jamais rendus : ce sont déjà des
+ * gabarits Eta, que le moteur du générateur interpréterait — et refuserait
+ * ensuite pour leurs balises restantes. Copiés tels quels, ils sont aussi
+ * exactement ceux que le dépôt compose et contrôle.
+ *
+ * @throws hors projet, cible inconnue, `@nodefony/notification` absent de
+ *   l'application, ou gabarit déjà présent sans `--force`.
+ */
+function runNotificationScaffold(
+  request: IScaffoldRequest,
+  answers: TScaffoldAnswers,
+  packageRoot: string,
+  writer: ScaffoldWriter,
+): IScaffoldResult {
+  const projectRoot = findProjectRoot(request.dir, (file) =>
+    writer.exists(file),
+  );
+  if (!projectRoot) {
+    throw new Error(
+      "aucun projet Nodefony ici (nodefony.config.ts introuvable en remontant) — " +
+        "lance la commande depuis une app (créée par `nodefony create app`)",
+    );
+  }
+  const moduleName = String(answers.module ?? "");
+  const target = resolveScaffoldTarget(projectRoot, moduleName, writer);
+  // Même règle que les autres briques : la dépendance se juge dans
+  // l'APPLICATION, qui l'installe et charge le module — un module local la
+  // déclare au mieux en pair. Sans elle, le gabarit ne serait lu par rien et
+  // son test n'importerait pas.
+  if (!readAppDependencyNames(projectRoot, writer).has(NOTIFICATION_PACKAGE)) {
+    throw new Error(
+      `${NOTIFICATION_PACKAGE} absent de l'application — installe-le ` +
+        `(npm install ${NOTIFICATION_PACKAGE}), puis déclare-le dans les ` +
+        `modules de nodefony.config.ts : use("${NOTIFICATION_PACKAGE}", { … })`,
+    );
+  }
+  const name = String(answers.name).trim();
+  if (name === "") {
+    throw new Error(
+      "nom du gabarit requis — ex : nodefony create notification welcome",
+    );
+  }
+  // La famille est un `choice` de la spec : `resolveAnswers` a déjà refusé une
+  // valeur hors liste. Sans `--kind`, un nom qui EST une famille la désigne :
+  // `create notification receipt` poserait sinon un courriel de bienvenue
+  // (le défaut) sous le nom d'un reçu.
+  const kind =
+    (request.answers.kind === undefined
+      ? NOTIFICATION_KIND_CHOICES.find((choice) => choice === name)
+      : undefined) ??
+    NOTIFICATION_KIND_CHOICES.find((choice) => choice === answers.kind) ??
+    NOTIFICATION_KIND_CHOICES[0];
+  const destRel = path.join("nodefony", "notifications", name);
+  const destDir = path.join(target.dir, destRel);
+  if (writer.exists(destDir) && !request.force) {
+    throw new ScaffoldConflictError(
+      `le gabarit « ${name} » existe déjà (${destDir}) — choisis un autre nom, ou --force pour l'écraser`,
+      name,
+    );
+  }
+  const sourceDir = notificationKindDir(packageRoot, kind);
+  const files = readdirSync(sourceDir).sort();
+  const written: string[] = [];
+  for (const file of files) {
+    const rel = path.join(destRel, file);
+    writer.write(
+      path.join(target.dir, rel),
+      readFileSync(path.join(sourceDir, file), "utf8"),
+    );
+    written.push(rel);
+  }
+  // Un gabarit de module se nomme `module:nom` : c'est sous ce nom que
+  // l'envoi, l'aperçu et le contrôle le désignent.
+  const ref =
+    target.kind === "module"
+      ? `${declaredModuleName(target, writer)}:${name}`
+      : name;
+  const pascal = toPascalCase(name);
+  const locales = notificationLocales(files);
+  const promotional = NOTIFICATION_PROMOTIONAL_KINDS.has(kind);
+  const eta = new Eta(ETA_OPTIONS);
+  renderTemplateFile(
+    eta,
+    path.join(
+      packageRoot,
+      "templates",
+      "notification",
+      "tests",
+      "__PASCAL__Notification.test.ts.tpl",
+    ),
+    target.dir,
+    path.join("tests", `${pascal}Notification.test.ts`),
+    { name, ref, kind, locales, promotional },
+    written,
+    writer,
+  );
+  const purpose = promotional
+    ? `, purpose: "promotional", topic: "${name}"`
+    : "";
+  return {
+    dest: target.dir,
+    files: written.sort(),
+    linked: [],
+    notes: [
+      `envoi    await this.notifications.sendTemplate("mail", "${ref}", { to }, { locale, data${purpose} })`,
+      `aperçu   /nodefony/notification/preview/${ref}?locale=${locales[0] ?? "en"} (en développement)`,
+      `données  ${path.join(destRel, "preview.json")} — les valeurs que le gabarit lit, à remplacer par les vôtres`,
+      promotional
+        ? "nature   publicité : un clic désinscrit (lien `unsubscribeUrl` fourni au gabarit) — exige `unsubscribe.secret` et une base"
+        : "nature   service : part toujours, aucune désinscription",
     ],
   };
 }

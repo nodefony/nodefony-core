@@ -1253,6 +1253,125 @@ const ENTITY_SPEC: IScaffoldTypeSpec = {
   ],
 };
 
+/**
+ * Familles de courriel que `create notification` sait poser — une par usage
+ * qu'une application rencontre, chacune avec son gabarit complet, traduit et
+ * éprouvé (`templates/notification/emails/<famille>/`).
+ *
+ * Catalogue établi sur les gabarits libres de Postmark et sur les familles que
+ * citent les fournisseurs d'envoi, plus les besoins propres au framework
+ * (rapport technique, supervision).
+ */
+export const NOTIFICATION_KIND_CHOICES = [
+  "welcome",
+  "verify-email",
+  "reset-password",
+  "login-code",
+  "security-alert",
+  "invitation",
+  "activity",
+  "receipt",
+  "payment-failed",
+  "shipping",
+  "report",
+  "newsletter",
+] as const;
+export type TNotificationKindChoice =
+  (typeof NOTIFICATION_KIND_CHOICES)[number];
+
+/**
+ * Familles PUBLICITAIRES : leur envoi déclare `purpose: "promotional"`, et le
+ * module y pose alors la désinscription en un clic (ADR-0031 N7). Toutes les
+ * autres sont des messages de service, qui partent toujours.
+ */
+export const NOTIFICATION_PROMOTIONAL_KINDS: ReadonlySet<TNotificationKindChoice> =
+  new Set<TNotificationKindChoice>(["newsletter"]);
+
+const NOTIFICATION_SPEC: IScaffoldTypeSpec = {
+  type: "notification",
+  description:
+    "Gabarit de courriel traduit (sujet, texte, HTML en français et en anglais) dans le projet courant (app racine ou module), ses données d'aperçu et son test",
+  questions: [
+    {
+      // Sous-ensemble STRICT des noms qu'accepte le composeur de
+      // `@nodefony/notification` (`[A-Za-z0-9][A-Za-z0-9_-]*`) : un nom posé ici
+      // est toujours un nom qu'il sait charger. Le kebab-case est aussi la
+      // forme d'un segment d'URL d'aperçu (`/nodefony/notification/preview/<nom>`).
+      key: "name",
+      label: "Nom du gabarit (ex : welcome, order-shipped)",
+      type: "string",
+      default: "",
+      pattern: "^[a-z][a-z0-9-]*$",
+      patternHint:
+        "kebab-case, commence par une lettre (ex : welcome, order-shipped)",
+    },
+    {
+      key: "kind",
+      label: "Famille de courriel (le contenu de départ et ses composants)",
+      type: "choice",
+      choices: choicesOf(NOTIFICATION_KIND_CHOICES, {
+        welcome: {
+          label: "Bienvenue",
+          hint: "premiers pas après l'inscription — service",
+        },
+        "verify-email": {
+          label: "Confirmer l'adresse",
+          hint: "lien à durée de validité — service",
+        },
+        "reset-password": {
+          label: "Mot de passe oublié",
+          hint: "lien de réinitialisation et avertissement — service",
+        },
+        "login-code": {
+          label: "Code à usage unique",
+          hint: "code et lien magique de connexion — service",
+        },
+        "security-alert": {
+          label: "Alerte de sécurité",
+          hint: "nouvelle connexion, changement sensible — service",
+        },
+        invitation: {
+          label: "Invitation",
+          hint: "rejoindre un espace de travail — service",
+        },
+        activity: {
+          label: "Activité",
+          hint: "commentaire, mention, demande d'approbation — service",
+        },
+        receipt: {
+          label: "Reçu, facture",
+          hint: "montants, TVA, pièce jointe — service",
+        },
+        "payment-failed": {
+          label: "Paiement refusé",
+          hint: "prélèvement échoué, relance — service",
+        },
+        shipping: {
+          label: "Expédition",
+          hint: "suivi et étapes de livraison — service",
+        },
+        report: {
+          label: "Rapport technique",
+          hint: "chiffres clés, barres, tableau, plage — service",
+        },
+        newsletter: {
+          label: "Lettre d'information",
+          hint: "nouveautés, colonnes, désinscription — publicité",
+        },
+      }),
+      default: "welcome",
+    },
+    {
+      key: "module",
+      label: "Cible (vide = app racine, sinon nom d'un module du projet)",
+      type: "string",
+      default: "",
+      pattern: "^$|^[@A-Za-z][@A-Za-z0-9/_-]*$",
+      patternHint: "nom d'un module du projet (dossier modules/<nom>) ou vide",
+    },
+  ],
+};
+
 // `Partial` : le type demandé vient de la ligne de commande ou de Studio.
 const SPECS: Partial<Record<string, IScaffoldTypeSpec>> = {
   app: APP_SPEC,
@@ -1262,6 +1381,7 @@ const SPECS: Partial<Record<string, IScaffoldTypeSpec>> = {
   front: FRONT_SPEC,
   entity: ENTITY_SPEC,
   command: COMMAND_SPEC,
+  notification: NOTIFICATION_SPEC,
 };
 
 /**

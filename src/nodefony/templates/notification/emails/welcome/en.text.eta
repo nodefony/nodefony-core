@@ -1,0 +1,14 @@
+<% layout("@layout") -%>
+Hello <%= name %>,
+
+Your <%= appName %> account is ready. Open it here:
+<%= link("/") %>
+
+Three first steps:
+1. Complete your profile.
+2. Invite your team.
+3. Start your first project.
+
+Any question? Just reply to this message.
+
+If you did not create this account, ignore this message: nothing will happen without you.

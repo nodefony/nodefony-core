@@ -1,0 +1,28 @@
+<% layout("@layout") %>
+<% /* L'heure est rendue dans le fuseau du DESTINATAIRE (timeZone), jamais dans celui du serveur : « 21 h 14 » ne veut rien dire sans lui. */ %>
+<% const when = new Intl.DateTimeFormat(locale, { dateStyle: "long", timeStyle: "short", timeZone }).format(new Date(occurredAt)) %>
+<% const place = `${city}, ${new Intl.DisplayNames([locale], { type: "region" }).of(country)}` %>
+<% const title = { "new-login": "Nouvelle connexion à votre compte", "password-changed": "Mot de passe modifié", "email-changed": "Adresse modifiée" }[event] ?? "Alerte de sécurité" %>
+<% const what = { "new-login": "Votre compte vient d'être ouvert depuis un appareil inconnu.", "password-changed": "Le mot de passe de votre compte vient d'être modifié.", "email-changed": "L'adresse de votre compte vient d'être modifiée." }[event] ?? "Une opération sensible vient d'avoir lieu sur votre compte." %>
+<table role="presentation" class="nf-block" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td class="nf-brand"><%= appName %> <span class="nf-chip">Sécurité</span></td></tr></table>
+
+<table role="presentation" class="nf-block" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td class="nf-hero" align="center">
+<h1><%= title %></h1>
+<p>Bonjour <%= name %>. <%= what %></p>
+</td></tr></table>
+
+<p class="nf-kicker">Détail</p>
+<table role="presentation" class="nf-facts" width="100%" cellpadding="0" cellspacing="0" border="0">
+<tr><td class="nf-fact-key" width="150">Appareil</td><td class="nf-fact-value"><%= browser %> sur <%= os %></td></tr>
+<tr><td class="nf-fact-key" width="150">Lieu approximatif</td><td class="nf-fact-value"><%= place %></td></tr>
+<tr><td class="nf-fact-key" width="150">Adresse IP</td><td class="nf-fact-value"><%= ip %></td></tr>
+<tr><td class="nf-fact-key" width="150">Date</td><td class="nf-fact-value"><%= when %></td></tr>
+</table>
+
+<table role="presentation" class="nf-block" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td class="nf-alert nf-alert-success"><b>C'était vous ?</b> Il n'y a rien à faire.</td></tr></table>
+<table role="presentation" class="nf-block" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td class="nf-alert nf-alert-danger"><b>Ce n'était pas vous ?</b> Sécurisez votre compte maintenant : changez votre mot de passe et fermez les sessions inconnues.</td></tr></table>
+<table role="presentation" class="nf-block" align="center" cellpadding="0" cellspacing="0" border="0"><tr><td class="nf-button-cell"><a class="nf-button" href="<%= link("/account/security") %>">Sécuriser mon compte</a></td></tr></table>
+
+<table role="presentation" class="nf-block" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td class="nf-legal">
+<p>Message de sécurité envoyé à chaque opération sensible sur votre compte : il ne peut pas être désactivé. Le lieu est déduit de l'adresse IP et reste approximatif.</p>
+</td></tr></table>

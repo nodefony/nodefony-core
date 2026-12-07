@@ -1,0 +1,27 @@
+<% layout("@layout") %>
+<table role="presentation" class="nf-block" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td class="nf-brand"><%= appName %> <span class="nf-chip">Bienvenue</span></td></tr></table>
+
+<table role="presentation" class="nf-block" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td class="nf-hero" align="center">
+<h1>Bonjour <%= name %>, votre compte est prêt</h1>
+<p>Bienvenue sur <%= appName %>. Tout est en place pour commencer.</p>
+<table role="presentation" align="center" cellpadding="0" cellspacing="0" border="0"><tr><td class="nf-button-cell"><a class="nf-button" href="<%= link("/") %>">Ouvrir mon compte</a></td></tr></table>
+</td></tr></table>
+
+<p class="nf-kicker">Trois premiers pas</p>
+<table role="presentation" class="nf-steps" width="100%" cellpadding="0" cellspacing="0" border="0">
+<tr><td width="34" valign="top"><span class="nf-step-mark">1</span></td><td><b>Complétez votre profil</b> <span class="nf-muted">— votre nom et votre photo</span></td></tr>
+<tr><td width="34" valign="top"><span class="nf-step-mark">2</span></td><td><b>Invitez votre équipe</b> <span class="nf-muted">— à plusieurs, c'est mieux</span></td></tr>
+<tr><td width="34" valign="top"><span class="nf-step-mark">3</span></td><td><b>Lancez votre premier projet</b> <span class="nf-muted">— en quelques minutes</span></td></tr>
+</table>
+
+<table role="presentation" class="nf-block" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>
+<td class="nf-column" width="50%"><p><b>Une question ?</b></p><p class="nf-muted">Répondez simplement à ce message : une personne vous lira.</p></td>
+<td class="nf-column" width="50%"><p><b>Sur tous vos appareils</b></p><p class="nf-muted">Votre compte vous suit, au bureau comme en déplacement.</p></td>
+</tr></table>
+
+<p class="nf-muted">Le bouton ne fonctionne pas ? Copiez cette adresse :</p>
+<p class="nf-url"><%= link("/") %></p>
+
+<table role="presentation" class="nf-block" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td class="nf-legal">
+<p>Vous recevez ce courriel parce qu'un compte <%= appName %> vient d'être créé avec cette adresse. Si ce n'est pas vous, ignorez-le : rien ne sera fait sans vous.</p>
+</td></tr></table>

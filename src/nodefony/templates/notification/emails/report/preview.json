@@ -1,0 +1,43 @@
+{
+  "appName": "Acme",
+  "service": "api.acme.example",
+  "period": { "from": "2026-11-30", "to": "2026-12-06" },
+  "metrics": [
+    {
+      "key": "requests",
+      "value": 1240000,
+      "previous": 1180000,
+      "higherIsBetter": true
+    },
+    { "key": "p99", "value": 48, "previous": 39, "higherIsBetter": false },
+    {
+      "key": "errors",
+      "value": 0.12,
+      "previous": 0.17,
+      "higherIsBetter": false
+    }
+  ],
+  "daily": [
+    { "day": "2026-11-30", "value": 151000 },
+    { "day": "2026-12-01", "value": 168000 },
+    { "day": "2026-12-02", "value": 271000 },
+    { "day": "2026-12-03", "value": 224000 },
+    { "day": "2026-12-04", "value": 198000 },
+    { "day": "2026-12-05", "value": 143000 },
+    { "day": "2026-12-06", "value": 85000 }
+  ],
+  "routes": [
+    { "route": "GET /api/orders", "count": 412000, "p99": 31 },
+    { "route": "POST /api/orders", "count": 96000, "p99": 64 },
+    { "route": "GET /api/catalog", "count": 388000, "p99": 22 }
+  ],
+  "gauge": {
+    "key": "cpu",
+    "value": 82,
+    "min": 0,
+    "low": 20,
+    "high": 70,
+    "max": 100
+  },
+  "attachment": { "filename": "report-2026-w49.pdf", "size": 188416 }
+}

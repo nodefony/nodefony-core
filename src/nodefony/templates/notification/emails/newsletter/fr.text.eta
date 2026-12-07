@@ -1,0 +1,24 @@
+<% layout("@layout") -%>
+<% /* Lettre PUBLICITAIRE : envoyée avec purpose "promotional", le module fournit unsubscribeUrl et pose les en-têtes List-Unsubscribe. Le lien doit AUSSI être lisible dans le corps (exigence de Google). */ -%>
+<% const c = content.fr -%>
+Bonjour <%= name %>,
+
+<%= c.title %>
+
+<%= c.intro %>
+
+<% for (const article of c.articles) { -%>
+* <%= article.title %>
+  <%= article.summary %>
+  <%= link(article.path) %>
+
+<% } -%>
+<%= c.videoTitle %> :
+<%= link(video.path) %>
+
+À bientôt,
+L'équipe <%= appName %>
+
+---
+Vous recevez cette lettre parce que vous y êtes abonné. Ne plus la recevoir :
+<%= unsubscribeUrl %>

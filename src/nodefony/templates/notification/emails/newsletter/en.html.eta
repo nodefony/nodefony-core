@@ -1,0 +1,31 @@
+<% layout("@layout") %>
+<% /* PROMOTIONAL letter: sent with purpose "promotional", the module provides unsubscribeUrl and sets the List-Unsubscribe headers. The link must ALSO be readable in the body (Google requirement). Images: hosted under the application's public/, PNG or JPEG, never data: nor SVG. */ %>
+<% const c = content.en %>
+<% const duration = `${new Intl.NumberFormat(locale, { style: "unit", unit: "minute" }).format(Math.floor(video.seconds / 60))} ${new Intl.NumberFormat(locale, { style: "unit", unit: "second" }).format(video.seconds % 60)}` %>
+<table role="presentation" class="nf-block" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td class="nf-brand"><%= appName %> <span class="nf-chip"><%= new Intl.DateTimeFormat(locale, { month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(`${edition}-01`)) %> letter</span></td></tr></table>
+
+<table role="presentation" class="nf-block" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td class="nf-hero" align="center">
+<h1><%= c.title %></h1>
+<p>Hello <%= name %>. <%= c.intro %></p>
+</td></tr></table>
+
+<table role="presentation" class="nf-block" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td align="center"><img class="nf-image" src="<%= link(hero.image) %>" alt="<%= c.heroAlt %>" width="<%= hero.width %>" height="<%= hero.height %>" style="width: <%= hero.width %>px; height: <%= hero.height %>px;"></td></tr></table>
+
+<table role="presentation" class="nf-block" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>
+<% for (const article of c.articles) { %><td class="nf-column" width="<%= Math.floor(100 / c.articles.length) %>%" valign="top"><p><b><%= article.title %></b></p><p class="nf-muted"><%= article.summary %></p><p><a href="<%= link(article.path) %>">Read more</a></p></td>
+<% } %></tr></table>
+
+<p class="nf-kicker"><%= c.videoTitle %></p>
+<% /* A video is a THUMBNAIL linked to its playback page: <video> is removed by Gmail, Outlook and Yahoo. */ %>
+<table role="presentation" class="nf-block" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td class="nf-video" align="center">
+<a href="<%= link(video.path) %>"><img src="<%= link(video.thumbnail) %>" alt="Watch: <%= c.videoTitle %> (<%= duration %>)" width="<%= video.width %>" height="<%= video.height %>" style="width: <%= video.width %>px; height: <%= video.height %>px;"></a>
+<p><a href="<%= link(video.path) %>">▶ Watch — <%= duration %></a></p>
+</td></tr></table>
+
+<table role="presentation" class="nf-gallery" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>
+<% gallery.forEach((photo, index) => { %><td width="<%= Math.floor(100 / gallery.length) %>%"><img class="nf-image" src="<%= link(photo.image) %>" alt="<%= c.galleryAlts[index] %>" width="<%= photo.width %>" height="<%= photo.height %>" style="width: <%= photo.width %>px; height: <%= photo.height %>px;"></td>
+<% }) %></tr></table>
+
+<table role="presentation" class="nf-block" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td class="nf-legal">
+<p>You receive this letter because you subscribed to it. <a href="<%= unsubscribeUrl %>">Stop receiving this letter</a></p>
+</td></tr></table>

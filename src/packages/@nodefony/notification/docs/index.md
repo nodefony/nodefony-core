@@ -332,6 +332,51 @@ await this.notifications.sendTemplate(
 `compose(gabarit, { locale, data })` rend seulement `{ subject, text, html }`, pour un canal qui
 les assemble autrement.
 
+### Partir d'un gabarit généré
+
+Le générateur pose un courriel complet, déjà traduit et déjà contrôlé :
+
+```bash
+npx nodefony create notification order-shipped --kind shipping --dry-run   # ce qui serait écrit
+npx nodefony create notification order-shipped --kind shipping
+npx nodefony create notification monthly --kind report --module ops         # dans un module
+```
+
+Il écrit `nodefony/notifications/<nom>/` (sujet, texte et HTML en `fr` et en `en`, plus
+`preview.json`) et `tests/<Nom>Notification.test.ts`, qui compose chaque langue avec ces données
+et la passe au [contrôle hors ligne](#contrôler-un-courriel-hors-ligne). L'application doit
+déclarer `@nodefony/notification` : sans lui, la commande refuse et nomme l'installation. Sans
+`--kind`, un nom qui est une famille la désigne (`create notification receipt`) ; sinon c'est
+`welcome`.
+
+| Famille (`--kind`) | Pour                                                 | Composants                                   | Nature    |
+| ------------------ | ---------------------------------------------------- | -------------------------------------------- | --------- |
+| `welcome`          | accueillir après l'inscription                       | hero, étapes, colonnes, bouton               | service   |
+| `verify-email`     | confirmer une adresse                                | bouton, lien en clair, durée de validité     | service   |
+| `reset-password`   | réinitialiser un mot de passe (variante sans compte) | bouton, lien en clair, alerte                | service   |
+| `login-code`       | se connecter par code ou lien magique                | code à usage unique, lien en clair           | service   |
+| `security-alert`   | signaler une connexion ou un changement              | alerte, faits, bouton                        | service   |
+| `invitation`       | inviter dans un espace                               | avatar, citation, bouton                     | service   |
+| `activity`         | commentaire, mention, approbation                    | avatar, citation, bouton                     | service   |
+| `receipt`          | facture ou reçu                                      | montants, fichier joint, pastilles, mentions | service   |
+| `payment-failed`   | prélèvement échoué                                   | alerte, faits, bouton                        | service   |
+| `shipping`         | suivi de livraison                                   | étapes, faits                                | service   |
+| `report`           | rapport chiffré périodique                           | chiffres clés, barres, tableau, plage        | service   |
+| `newsletter`       | lettre d'information                                 | image, vidéo, colonnes, galerie              | publicité |
+
+- **Les fichiers sont copiés, pas rendus** : ce sont les gabarits exacts que le dépôt du framework
+  compose et contrôle dans chaque langue.
+- **`preview.json` est commun aux langues** : des données neutres (montants en centimes, dates
+  ISO, codes), que le gabarit met en forme par `Intl` selon `locale`. Le texte qui change d'une
+  langue à l'autre vit dans le gabarit, ou dans les données sous une clé par langue
+  (`content.fr`, `content.en` de `newsletter`).
+- **Une date sans heure** s'affiche en `timeZone: "UTC"`, sinon elle recule d'un jour à l'ouest
+  de Greenwich ; une heure s'affiche dans le fuseau du destinataire (`timeZone` des données).
+- **`newsletter` est publicitaire** : elle s'envoie avec `purpose: "promotional"` et un `topic`, et
+  porte `unsubscribeUrl` dans le texte et le HTML — voir [Service ou
+  publicité](#service-ou-publicité--désinscrire-en-un-clic). Ses images sont à poser dans
+  `public/` de l'application.
+
 ### Où vivent les gabarits
 
 Dans le module qui envoie — l'application est un module :

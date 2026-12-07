@@ -1,0 +1,18 @@
+<% layout("@layout") %>
+<% const url = link("/verify-email?token=" + encodeURIComponent(token)) %>
+<% const delay = new Intl.NumberFormat(locale, { style: "unit", unit: "hour", unitDisplay: "long" }).format(expiresInHours) %>
+<table role="presentation" class="nf-block" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td class="nf-brand"><%= appName %> <span class="nf-chip">Address</span></td></tr></table>
+
+<table role="presentation" class="nf-block" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td class="nf-hero" align="center">
+<h1>Confirm your email address</h1>
+<p>Hello <%= name %>, one last step to activate your <%= appName %> account.</p>
+<table role="presentation" align="center" cellpadding="0" cellspacing="0" border="0"><tr><td class="nf-button-cell"><a class="nf-button" href="<%= url %>">Confirm my address</a></td></tr></table>
+<p class="nf-muted">This link expires in <%= delay %> and works only once.</p>
+</td></tr></table>
+
+<p class="nf-muted">The button does not work? Copy this address:</p>
+<p class="nf-url"><%= url %></p>
+
+<table role="presentation" class="nf-block" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td class="nf-legal">
+<p>You receive this email because this address was given when signing up to <%= appName %>. If it was not you, ignore it: it will not be confirmed.</p>
+</td></tr></table>

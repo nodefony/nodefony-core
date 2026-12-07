@@ -1,0 +1,22 @@
+<% layout("@layout") -%>
+<% /* accountExists false: the request targets an address without an account. The message still goes out — without it, the "forgot password" page would tell whoever probes it which addresses have an account. */ -%>
+<% if (accountExists) { -%>
+<% const delay = new Intl.NumberFormat(locale, { style: "unit", unit: "minute", unitDisplay: "long" }).format(expiresInMinutes) -%>
+Hello <%= name %>,
+
+A password reset was requested for your <%= appName %> account. Choose a new one here:
+<%= link("/reset-password?token=" + encodeURIComponent(token)) %>
+
+This link expires in <%= delay %> and works only once.
+
+Not you? Ignore this message: your current password stays valid.
+<% } else { -%>
+Hello,
+
+A password reset was requested on <%= appName %> for this address, but no account is linked to it.
+
+You may have used another address. To create an account:
+<%= link("/") %>
+
+Not you? Ignore this message: nothing was done.
+<% } -%>

@@ -1,0 +1,21 @@
+<% layout("@layout") %>
+<% /* Le code n'est PAS dans le sujet : l'aperçu d'une notification de téléphone verrouillé le montrerait à qui le regarde. */ %>
+<% const url = link("/login/verify?token=" + encodeURIComponent(token)) %>
+<% const delay = new Intl.NumberFormat(locale, { style: "unit", unit: "minute", unitDisplay: "long" }).format(expiresInMinutes) %>
+<table role="presentation" class="nf-block" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td class="nf-brand"><%= appName %> <span class="nf-chip">Connexion</span></td></tr></table>
+
+<table role="presentation" class="nf-block" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td class="nf-hero" align="center">
+<h1>Votre code de connexion</h1>
+<p>Saisissez ce code dans la fenêtre de connexion de <%= appName %>.</p>
+<table role="presentation" class="nf-block" align="center" cellpadding="0" cellspacing="0" border="0"><tr><td class="nf-otp" align="center"><%= code.replace(/^(\d{3})(\d{3})$/u, "$1 $2") %></td></tr></table>
+<p class="nf-muted">Le code expire dans <%= delay %> et ne sert qu'une fois.</p>
+</td></tr></table>
+
+<p>Ou connectez-vous directement, sans recopier le code :</p>
+<table role="presentation" class="nf-block" align="center" cellpadding="0" cellspacing="0" border="0"><tr><td class="nf-button-cell"><a class="nf-button" href="<%= url %>">Me connecter</a></td></tr></table>
+<p class="nf-muted">Le bouton ne fonctionne pas ? Copiez cette adresse :</p>
+<p class="nf-url"><%= url %></p>
+
+<table role="presentation" class="nf-block" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td class="nf-legal">
+<p>Ne communiquez ce code à personne : nous ne vous le demanderons jamais. Si vous n'avez pas demandé à vous connecter, ignorez ce message.</p>
+</td></tr></table>

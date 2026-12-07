@@ -1,0 +1,27 @@
+<% layout("@layout") %>
+<table role="presentation" class="nf-block" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td class="nf-brand"><%= appName %> <span class="nf-chip">Welcome</span></td></tr></table>
+
+<table role="presentation" class="nf-block" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td class="nf-hero" align="center">
+<h1>Hello <%= name %>, your account is ready</h1>
+<p>Welcome to <%= appName %>. Everything is set for you to begin.</p>
+<table role="presentation" align="center" cellpadding="0" cellspacing="0" border="0"><tr><td class="nf-button-cell"><a class="nf-button" href="<%= link("/") %>">Open my account</a></td></tr></table>
+</td></tr></table>
+
+<p class="nf-kicker">Three first steps</p>
+<table role="presentation" class="nf-steps" width="100%" cellpadding="0" cellspacing="0" border="0">
+<tr><td width="34" valign="top"><span class="nf-step-mark">1</span></td><td><b>Complete your profile</b> <span class="nf-muted">— your name and picture</span></td></tr>
+<tr><td width="34" valign="top"><span class="nf-step-mark">2</span></td><td><b>Invite your team</b> <span class="nf-muted">— better together</span></td></tr>
+<tr><td width="34" valign="top"><span class="nf-step-mark">3</span></td><td><b>Start your first project</b> <span class="nf-muted">— in a few minutes</span></td></tr>
+</table>
+
+<table role="presentation" class="nf-block" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>
+<td class="nf-column" width="50%"><p><b>Any question?</b></p><p class="nf-muted">Just reply to this message: a person will read it.</p></td>
+<td class="nf-column" width="50%"><p><b>On all your devices</b></p><p class="nf-muted">Your account follows you, at the office and on the go.</p></td>
+</tr></table>
+
+<p class="nf-muted">The button does not work? Copy this address:</p>
+<p class="nf-url"><%= link("/") %></p>
+
+<table role="presentation" class="nf-block" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td class="nf-legal">
+<p>You receive this email because a <%= appName %> account was just created with this address. If it was not you, ignore it: nothing will happen without you.</p>
+</td></tr></table>

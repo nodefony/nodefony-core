@@ -1,0 +1,6 @@
+{
+  "appName": "Acme",
+  "name": "Ada",
+  "token": "jeton-de-demonstration",
+  "expiresInHours": 24
+}

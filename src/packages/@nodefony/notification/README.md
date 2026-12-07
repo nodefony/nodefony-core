@@ -139,6 +139,13 @@ nodefony create front dashboard --module notification       # page Vite (React/V
 
 Les deux commandes câblent elles-mêmes l'`index.ts` du module.
 
+Un courriel prêt à envoyer, traduit en `fr` et `en`, avec son test — douze familles
+(`welcome`, `receipt`, `shipping`, `newsletter`…), liste dans `--help` :
+
+```bash
+nodefony create notification order-shipped --kind shipping
+```
+
 ## Structure
 
 ```

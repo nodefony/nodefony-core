@@ -1,0 +1,1 @@
+<%= appName %> — <%= content.en.title %>

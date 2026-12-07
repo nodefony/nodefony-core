@@ -1,0 +1,12 @@
+<% layout("@layout") -%>
+<% const verb = { comment: "a commenté", mention: "vous a mentionné dans", approval: "demande votre approbation sur" }[action] ?? "a agi sur" -%>
+Bonjour <%= name %>,
+
+<%= actorName %> <%= verb %> « <%= target %> » :
+
+« <%= excerpt %> »
+
+<%= action === "approval" ? "Approuver ou refuser" : "Répondre" %> :
+<%= link(path) %>
+
+Vous recevez ce courriel parce que vous suivez « <%= target %> ». Réglez vos notifications dans votre compte <%= appName %>.

@@ -1,0 +1,38 @@
+<% layout("@layout") %>
+<% /* Amounts in CENTS (integers): a float does not represent 0.10 exactly. The locale formats, never the data. */ %>
+<% const money = (cents) => new Intl.NumberFormat(locale, { style: "currency", currency }).format(cents / 100) %>
+<% const subtotal = lines.reduce((sum, line) => sum + line.quantity * line.unitAmount, 0) %>
+<% const vat = Math.round((subtotal * vatRate) / 100) %>
+<% const date = new Intl.DateTimeFormat(locale, { dateStyle: "long", timeZone: "UTC" }).format(new Date(issuedAt)) %>
+<% const size = new Intl.NumberFormat(locale, { style: "unit", unit: "kilobyte", maximumFractionDigits: 0 }).format(attachment.size / 1024) %>
+<table role="presentation" class="nf-block" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td class="nf-brand"><%= appName %> <span class="nf-chip">Invoice</span></td></tr></table>
+
+<table role="presentation" class="nf-block" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td class="nf-hero" align="center">
+<h1>Your invoice is available</h1>
+<p>Invoice no. <%= number %> · <%= date %></p>
+<p>Hello <%= name %>, thank you for your trust. The PDF is attached to this email.</p>
+<table role="presentation" align="center" cellpadding="0" cellspacing="0" border="0"><tr><td class="nf-button-cell"><a class="nf-button" href="<%= link("/account/invoices") %>">See my invoices</a></td></tr></table>
+</td></tr></table>
+
+<p class="nf-kicker">Details</p>
+<table role="presentation" class="nf-block" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td class="nf-panel">
+<table role="presentation" class="nf-amounts" width="100%" cellpadding="0" cellspacing="0" border="0">
+<tr><td class="nf-th">Item</td><td class="nf-th nf-num" align="right">Amount excl. VAT</td></tr>
+<% for (const line of lines) { %><tr><td class="nf-td"><b><%= line.label %></b><br><span class="nf-muted"><%= line.quantity %> × <%= money(line.unitAmount) %></span></td><td class="nf-td nf-num" align="right"><%= money(line.quantity * line.unitAmount) %></td></tr>
+<% } %><tr><td class="nf-subtotal">Subtotal excl. VAT</td><td class="nf-subtotal nf-num" align="right"><%= money(subtotal) %></td></tr>
+<tr><td class="nf-subtotal">VAT <%= vatRate %>%</td><td class="nf-subtotal nf-num" align="right"><%= money(vat) %></td></tr>
+<tr><td class="nf-total">Total incl. VAT</td><td class="nf-total nf-num" align="right"><%= money(subtotal + vat) %></td></tr>
+</table>
+</td></tr></table>
+
+<p class="nf-kicker">Attachment</p>
+<table role="presentation" class="nf-block" cellpadding="0" cellspacing="0" border="0"><tr>
+<td width="64"><span class="nf-file-type">PDF</span></td>
+<td><p><b><%= attachment.filename %></b></p><p class="nf-muted">PDF invoice · <%= size %> · keep it for your accounting.</p></td>
+</tr></table>
+
+<p><span class="nf-chip">Seller: <%= seller.name %></span> <span class="nf-chip">Customer: <%= name %></span></p>
+<table role="presentation" class="nf-block" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td class="nf-legal">
+<% for (const line of seller.legal) { %><p><%= line %></p>
+<% } %><p>You receive this email because you have a <%= seller.name %> customer account. A question? Just reply to this message.</p>
+</td></tr></table>

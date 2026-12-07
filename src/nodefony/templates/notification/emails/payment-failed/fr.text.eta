@@ -1,0 +1,15 @@
+<% layout("@layout") -%>
+<% const money = (cents) => new Intl.NumberFormat(locale, { style: "currency", currency }).format(cents / 100) -%>
+<% const day = (iso) => new Intl.DateTimeFormat(locale, { dateStyle: "long", timeZone: "UTC" }).format(new Date(iso)) -%>
+<% const why = { "insufficient-funds": "provision insuffisante", "expired-card": "carte expirée", "declined": "refusé par la banque" }[reason] ?? "refusé" -%>
+Bonjour <%= name %>,
+
+Le prélèvement de <%= money(amount) %> du <%= day(attemptedAt) %> a échoué (<%= why %>).
+
+Moyen de paiement : <%= card.brand %> se terminant par <%= card.last4 %>
+Prochaine tentative : <%= day(retryAt) %>
+
+Pour éviter l'interruption de votre service, mettez à jour votre moyen de paiement :
+<%= link("/account/billing") %>
+
+Le paiement est déjà réglé ? Ignorez ce message.

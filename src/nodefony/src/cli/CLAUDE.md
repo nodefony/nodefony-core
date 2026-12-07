@@ -870,6 +870,24 @@ l'ACTION (`HelloCommand`), pas le module — un module peut avoir N commandes.
 > de ligne. Contrôlé par un test de FORME (`/^ \*.*\S \*( |$)/m`), que les
 > assertions de contenu ne voient pas.
 
+`nodefony create notification <nom> [--kind <famille>] [--module <nom>]` —
+scaffold **IN-PROJECT** d'un gabarit de courriel (`engine.ts#runNotificationScaffold`).
+Copie `templates/notification/emails/<famille>/` (12 familles,
+`spec.ts#NOTIFICATION_KIND_CHOICES` ; publicitaires : `NOTIFICATION_PROMOTIONAL_KINDS`)
+dans `nodefony/notifications/<nom>/`, puis rend `tests/<Pascal>Notification.test.ts`.
+
+- **COPIE BRUTE, jamais `renderLayer`** : les fichiers sont des gabarits Eta que le
+  moteur interpréterait (puis refuserait pour leurs `<%` restants). Ce sont donc les
+  fichiers EXACTS que `@nodefony/notification/tests/scaffoldEmails.test.ts` compose et
+  passe à `checkEmail` — une famille neuve s'ajoute à la spec ET en dossier, ce banc
+  refuse l'un sans l'autre.
+- Refus sans `@nodefony/notification` dans `readAppDependencyNames` (constante
+  `NOTIFICATION_PACKAGE`, comptée comme déclarée par la garde anti-dépendance fantôme).
+- Sans `--kind`, un nom qui EST une famille la désigne (`request.answers.kind`, pas la
+  réponse résolue, qui porte le défaut). Référence `module:nom` dans les notes et le TSDoc
+  du test ; le test lui-même lit son dossier voisin par le nom seul.
+- `preview.json` commun aux langues : données NEUTRES, mise en forme `Intl` dans le gabarit.
+
 `nodefony create entity <Nom> [champs…] [--id <uuid7|uuid4|serial>] [--soft-delete]
 [--no-timestamps] [--no-controller] [--no-service] [--no-tests] [--route </api/x>]
 [--module <nom>] [--connector <nom>] [--domain <nom>] [--dialect <sqlite|postgres|mysql>]

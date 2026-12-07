@@ -1,0 +1,1 @@
+<%= actorName %> <%= { comment: "commented on", mention: "mentioned you in", approval: "asks for your approval on" }[action] ?? "acted on" %> "<%= target %>"

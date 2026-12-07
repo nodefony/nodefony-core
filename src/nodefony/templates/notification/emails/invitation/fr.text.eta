@@ -1,0 +1,15 @@
+<% layout("@layout") -%>
+<% const delay = new Intl.NumberFormat(locale, { style: "unit", unit: "day", unitDisplay: "long" }).format(expiresInDays) -%>
+Bonjour,
+
+<%= inviterName %> vous invite à rejoindre l'espace « <%= workspace %> » sur <%= appName %>.
+<% if (message) { -%>
+
+Son message :
+« <%= message %> »
+<% } -%>
+
+Accepter l'invitation :
+<%= link("/invitations/accept?token=" + encodeURIComponent(token)) %>
+
+L'invitation expire dans <%= delay %>. Si vous ne connaissez pas <%= inviterName %>, ignorez ce message : rien ne sera fait sans vous.
