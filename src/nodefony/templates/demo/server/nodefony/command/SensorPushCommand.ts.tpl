@@ -222,6 +222,8 @@ class SensorPushCommand extends Command {
  * Les messages du flux : une mesure par tour de cadence, datée par la
  * machine. La température vient du simulateur de la Sonde (`sensor/plant.ts`) :
  * la même pompe, par un autre chemin.
+ *
+ * @yields une mesure de la machine par tour de cadence, jusqu'à `count`
  */
 async function* readings(
   machine: string,
