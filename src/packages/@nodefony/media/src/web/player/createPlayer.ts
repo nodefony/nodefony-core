@@ -12,7 +12,10 @@
  *   jamais à chaud (son « robot » constaté dans Chrome, D9 de l'ADR média).
  * - **Reprises bornées** : `retries` relances (5 par défaut, `Infinity` pour
  *   un kiosque sans personne devant), attente de 1 s × n plafonnée à 30 s,
- *   puis une erreur codée.
+ *   puis une erreur codée. Un `decode` avant toute image de la source n'a
+ *   droit qu'à une relance (le segment suivant) : un flux que le navigateur
+ *   ne sait pas décoder (PAFF dans Chrome) ne se décode pas mieux au
+ *   cinquième essai — mesuré : 28 s d'attente pour rien sur un enregistrement.
  * - **Chien de garde** (D4) : aucune image en `firstFrameMs` (10 s), ou la
  *   lecture demandée qui n'avance plus pendant `stallMs` (15 s) — ni le temps
  *   ni les images —, ou le temps qui avance sans image (flux muet) : relance.
@@ -103,6 +106,8 @@ export interface IPlayer {
 }
 
 const RETRIES = 5;
+/** Relances d'un `decode` avant toute image de la source : le segment suivant, une fois. */
+const BLIND_DECODE_RETRIES = 1;
 const FIRST_FRAME_MS = 10_000;
 const STALL_MS = 15_000;
 const MAX_RETRY_DELAY_MS = 30_000;
@@ -192,6 +197,8 @@ export function createPlayer(
   let selected: string | null = null;
   let levels: readonly IPlayerLevel[] = [];
   let attempt = 0;
+  /** Une image a été décodée sur cette source, à un chargement ou un autre. */
+  let everDecoded = false;
   let firstFrameMsSeen: number | null = null;
   let error: PlayerError | null = null;
 
@@ -255,6 +262,7 @@ export function createPlayer(
   const markFirstFrame = (token: number): void => {
     if (token !== loadToken || firstFrame || destroyed) return;
     firstFrame = true;
+    everDecoded = true;
     firstFrameMsSeen = Math.round(clock.now() - loadAt);
     attempt = 0;
     emit("firstframe", { ms: firstFrameMsSeen });
@@ -303,7 +311,11 @@ export function createPlayer(
 
   const fault = (cause: PlayerError): void => {
     if (destroyed || error !== null || cancelRetry !== null) return;
-    if (cause.reason === "unsupported" || attempt >= retries) {
+    const allowed =
+      cause.reason === "decode" && !everDecoded
+        ? Math.min(retries, BLIND_DECODE_RETRIES)
+        : retries;
+    if (cause.reason === "unsupported" || attempt >= allowed) {
       error = cause;
       engine?.unload();
       emit("error", cause);

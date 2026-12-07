@@ -529,6 +529,37 @@ describe("player — erreurs de hls.js", () => {
     expect(h.destroyed).toBe(true);
   });
 
+  it("décodage avant toute image : une seule relance, puis l'erreur (un flux indécodable ne guérit pas)", async () => {
+    const r = await rig();
+    /** Une erreur de décodage qui résiste à la reprise sur place. */
+    const decodeFails = () => {
+      const h = lastHls();
+      h.fatal(FakeHls.ErrorTypes.MEDIA_ERROR);
+      h.fatal(FakeHls.ErrorTypes.MEDIA_ERROR, "bufferAppendError");
+    };
+    decodeFails();
+    expect(r.player.state.phase).toBe("retrying");
+    r.clock.advance(1000);
+    decodeFails();
+    expect(r.player.state.phase).toBe("error");
+    expect(r.player.state.error?.reason).toBe("decode");
+    expect(r.events.map((e) => e.type)).toEqual(["retry", "error"]);
+  });
+
+  it("décodage après une image : les relances ordinaires (5)", async () => {
+    const r = await rig();
+    firstImage(r);
+    for (let n = 1; n <= 5; n++) {
+      const h = lastHls();
+      h.fatal(FakeHls.ErrorTypes.MEDIA_ERROR);
+      h.fatal(FakeHls.ErrorTypes.MEDIA_ERROR, "bufferAppendError");
+      expect(r.player.state.phase).toBe("retrying");
+      r.clock.advance(1000 * n);
+    }
+    expect(r.events.filter((e) => e.type === "retry")).toHaveLength(5);
+    expect(r.player.state.error).toBeNull();
+  });
+
   it("réseau : relance `network` ; en direct, reprise au bord", async () => {
     const r = await rig({ source: { url: "/live.m3u8", live: true } });
     r.video.currentTime = 100;

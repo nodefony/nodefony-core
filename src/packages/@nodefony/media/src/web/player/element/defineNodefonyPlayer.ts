@@ -312,6 +312,9 @@ export function defineNodefonyPlayer(
             this.#render();
         });
       p.play.addEventListener("click", () => this.#act("toggle"));
+      // Un clic sur l'image lit ou met en pause (pas sur le message d'erreur).
+      p.video.addEventListener("click", () => this.#act("toggle"));
+      p.canvas.addEventListener("click", () => this.#act("toggle"));
       p.mute.addEventListener("click", () => this.#act("mute"));
       p.fullscreen.addEventListener("click", () => this.#act("fullscreen"));
       p.audio.addEventListener("click", () => this.#act("next-audio"));
