@@ -74,8 +74,7 @@ const itemPatch = itemBody.partial();
  * curl -k -X PATCH -H "content-type: application/json" \
  *   -d '{"name":"renommé"}' https://127.0.0.1:5152<%= it.route %>/{id}
  * ```
-<% } %>
- */
+<% } %> */
 @controller("<%= it.route %>")
 <% if (it.roleGuard) { %>// Habilitation exigée pour TOUT ce controller.
 //
