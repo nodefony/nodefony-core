@@ -567,7 +567,7 @@ Le streaming d'abord (D0). Classement de la veille, retenu.
 | ----------------------------------- | ----------------------------------------------------------------------------------- | ------------------------ |
 | `nodefony/media/web/player`         | le moteur : `createPlayer`, `IStreamEngine`, adaptateurs `hlsjs` et `native`, types | ≤ 10 Ko                  |
 | `nodefony/media/web/player/element` | `defineNodefonyPlayer(tag = "nodefony-player")` : le Web Component                  | ≤ 8 Ko en plus du moteur |
-| `nodefony/media/server`             | `createHlsAssistant`, `openTsVod` : l'assistant serveur (d), sans framework         | serveur : 5,8 Ko mesuré  |
+| `nodefony/media/server`             | `createHlsAssistant`, `openTsVod` : l'assistant serveur (d), sans framework         | ≤ 7 Ko (5,8 Ko mesuré)   |
 
 - **Le nom suit l'API** : `createPlayer` s'importe de `…/player`, l'élément
   `<nodefony-player>` de `…/player/element`. Un nom comme `…/stream` aurait
