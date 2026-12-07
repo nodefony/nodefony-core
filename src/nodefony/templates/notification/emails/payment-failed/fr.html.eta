@@ -1,0 +1,21 @@
+<% layout("@layout") %>
+<% const money = (cents) => new Intl.NumberFormat(locale, { style: "currency", currency }).format(cents / 100) %>
+<% const day = (iso) => new Intl.DateTimeFormat(locale, { dateStyle: "long", timeZone: "UTC" }).format(new Date(iso)) %>
+<% const why = { "insufficient-funds": "provision insuffisante", "expired-card": "carte expirée", "declined": "refusé par la banque" }[reason] ?? "refusé" %>
+<table role="presentation" class="nf-block" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td class="nf-brand"><%= appName %> <span class="nf-chip">Paiement</span></td></tr></table>
+
+<h1>Votre paiement a échoué</h1>
+<table role="presentation" class="nf-block" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td class="nf-alert nf-alert-warning"><b>Action requise</b> — le prélèvement de <%= money(amount) %> du <%= day(attemptedAt) %> n'a pas abouti : <%= why %>.</td></tr></table>
+
+<table role="presentation" class="nf-facts" width="100%" cellpadding="0" cellspacing="0" border="0">
+<tr><td class="nf-fact-key" width="170">Montant</td><td class="nf-fact-value"><%= money(amount) %></td></tr>
+<tr><td class="nf-fact-key" width="170">Moyen de paiement</td><td class="nf-fact-value"><%= card.brand %> se terminant par <%= card.last4 %></td></tr>
+<tr><td class="nf-fact-key" width="170">Prochaine tentative</td><td class="nf-fact-value"><%= day(retryAt) %></td></tr>
+</table>
+
+<p>Pour éviter l'interruption de votre service, mettez à jour votre moyen de paiement avant la prochaine tentative.</p>
+<table role="presentation" class="nf-block" align="center" cellpadding="0" cellspacing="0" border="0"><tr><td class="nf-button-cell"><a class="nf-button" href="<%= link("/account/billing") %>">Mettre à jour mon paiement</a></td></tr></table>
+
+<table role="presentation" class="nf-block" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td class="nf-legal">
+<p>Le paiement est déjà réglé ? Ignorez ce message. Une question ? Répondez simplement à ce courriel.</p>
+</td></tr></table>

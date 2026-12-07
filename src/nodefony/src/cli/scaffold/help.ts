@@ -28,7 +28,14 @@ import type { IUsageEntry, IUsagePage, IUsageSection } from "../usageReport";
 
 /** Les types que `nodefony create` sait engendrer. */
 export type TScaffoldType =
-  "app" | "module" | "controller" | "service" | "front" | "entity" | "command";
+  | "app"
+  | "module"
+  | "controller"
+  | "service"
+  | "front"
+  | "entity"
+  | "command"
+  | "notification";
 
 /**
  * Ce qu'un type de scaffold est, et ce qu'il laisse sur le disque.
@@ -327,6 +334,38 @@ const TYPE_DOC: Record<TScaffoldType, ITypeDoc> = {
       {
         term: "nodefony create command purge --phase onRegister --service",
         text: "une commande jouée plus tôt, servie par un service dédié",
+      },
+    ],
+  },
+  notification: {
+    tagline:
+      "engendre un gabarit de courriel traduit, prêt à envoyer, dans " +
+      "l'application ou un module",
+    synopsis: ["nodefony create notification <nom> [options]"],
+    writes: [
+      "le sujet, la version texte et la version HTML du courriel, en français " +
+        "et en anglais, composés avec les composants `nf-*` de la mise en page.",
+      "ses données d'aperçu (`preview.json`), que la page d'aperçu de " +
+        "développement lui passe, et le test qui compose chaque langue puis " +
+        "la passe au contrôle hors ligne des messageries.",
+      "la famille choisit le contenu de départ ; la lettre d'information est " +
+        "de la publicité, envoyée avec sa désinscription en un clic.",
+    ],
+    before:
+      "À lancer DANS une application qui déclare `@nodefony/notification`. " +
+      'Le nom est celui que l\'envoi donne : `sendTemplate("mail", "<nom>", …)`.',
+    examples: [
+      {
+        term: "nodefony create notification welcome",
+        text: "le courriel de bienvenue, en français et en anglais",
+      },
+      {
+        term: "nodefony create notification order-shipped --kind shipping",
+        text: "le suivi d'une expédition, étapes comprises",
+      },
+      {
+        term: "nodefony create notification monthly --kind report --module ops",
+        text: "un rapport technique dans le module `ops`",
       },
     ],
   },

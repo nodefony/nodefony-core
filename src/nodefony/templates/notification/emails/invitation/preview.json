@@ -1,0 +1,8 @@
+{
+  "appName": "Acme",
+  "inviterName": "Grace Hopper",
+  "workspace": "Atelier",
+  "message": "Rejoins-nous, on prépare la version 2 !",
+  "token": "jeton-de-demonstration",
+  "expiresInDays": 7
+}

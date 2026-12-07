@@ -1,0 +1,21 @@
+<% layout("@layout") %>
+<% /* The code is NOT in the subject: the preview of a locked phone's notification would show it to whoever looks. */ %>
+<% const url = link("/login/verify?token=" + encodeURIComponent(token)) %>
+<% const delay = new Intl.NumberFormat(locale, { style: "unit", unit: "minute", unitDisplay: "long" }).format(expiresInMinutes) %>
+<table role="presentation" class="nf-block" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td class="nf-brand"><%= appName %> <span class="nf-chip">Sign in</span></td></tr></table>
+
+<table role="presentation" class="nf-block" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td class="nf-hero" align="center">
+<h1>Your sign-in code</h1>
+<p>Enter this code in the <%= appName %> sign-in window.</p>
+<table role="presentation" class="nf-block" align="center" cellpadding="0" cellspacing="0" border="0"><tr><td class="nf-otp" align="center"><%= code.replace(/^(\d{3})(\d{3})$/u, "$1 $2") %></td></tr></table>
+<p class="nf-muted">The code expires in <%= delay %> and works only once.</p>
+</td></tr></table>
+
+<p>Or sign in directly, without typing the code:</p>
+<table role="presentation" class="nf-block" align="center" cellpadding="0" cellspacing="0" border="0"><tr><td class="nf-button-cell"><a class="nf-button" href="<%= url %>">Sign me in</a></td></tr></table>
+<p class="nf-muted">The button does not work? Copy this address:</p>
+<p class="nf-url"><%= url %></p>
+
+<table role="presentation" class="nf-block" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td class="nf-legal">
+<p>Never share this code: we will never ask you for it. If you did not ask to sign in, ignore this message.</p>
+</td></tr></table>

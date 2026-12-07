@@ -1,0 +1,15 @@
+<% layout("@layout") -%>
+<% const delay = new Intl.NumberFormat(locale, { style: "unit", unit: "day", unitDisplay: "long" }).format(expiresInDays) -%>
+Hello,
+
+<%= inviterName %> invited you to join the "<%= workspace %>" workspace on <%= appName %>.
+<% if (message) { -%>
+
+Their message:
+"<%= message %>"
+<% } -%>
+
+Accept the invitation:
+<%= link("/invitations/accept?token=" + encodeURIComponent(token)) %>
+
+The invitation expires in <%= delay %>. If you do not know <%= inviterName %>, ignore this message: nothing will happen without you.

@@ -1,0 +1,12 @@
+{
+  "appName": "Acme",
+  "name": "Ada",
+  "event": "new-login",
+  "browser": "Firefox",
+  "os": "macOS",
+  "city": "Lyon",
+  "country": "FR",
+  "ip": "203.0.113.42",
+  "occurredAt": "2026-12-07T20:14:00Z",
+  "timeZone": "Europe/Paris"
+}

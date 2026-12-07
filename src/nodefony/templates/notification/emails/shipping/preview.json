@@ -1,0 +1,14 @@
+{
+  "appName": "Acme",
+  "name": "Ada",
+  "orderNumber": "A-10423",
+  "carrier": "Colissimo",
+  "trackingNumber": "6A12345678901",
+  "expectedAt": "2026-12-09",
+  "steps": [
+    { "status": "ordered", "at": "2026-12-05" },
+    { "status": "shipped", "at": "2026-12-06" },
+    { "status": "in-transit", "at": "2026-12-07" },
+    { "status": "delivered", "at": null }
+  ]
+}

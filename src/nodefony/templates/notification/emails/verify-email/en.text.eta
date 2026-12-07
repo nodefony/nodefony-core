@@ -1,0 +1,11 @@
+<% layout("@layout") -%>
+<% const url = link("/verify-email?token=" + encodeURIComponent(token)) -%>
+<% const delay = new Intl.NumberFormat(locale, { style: "unit", unit: "hour", unitDisplay: "long" }).format(expiresInHours) -%>
+Hello <%= name %>,
+
+Confirm your address to activate your <%= appName %> account:
+<%= url %>
+
+This link expires in <%= delay %> and works only once.
+
+If you did not ask for this account, ignore this message: the address will not be confirmed.

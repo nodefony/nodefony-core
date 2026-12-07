@@ -1,0 +1,17 @@
+<% layout("@layout") -%>
+<% /* Une date sans heure s'affiche en UTC : rendue dans le fuseau du serveur, « 9 décembre » deviendrait le 8 à l'ouest de Greenwich. */ -%>
+<% const day = (iso) => new Intl.DateTimeFormat(locale, { dateStyle: "long", timeZone: "UTC" }).format(new Date(iso)) -%>
+<% const labels = { ordered: "Commande reçue", shipped: "Expédiée", "in-transit": "En transit", delivered: "Livrée" } -%>
+Bonjour <%= name %>,
+
+Votre commande <%= orderNumber %> est en route. Livraison prévue le <%= day(expectedAt) %>.
+
+<% for (const step of steps) { -%>
+[<%= step.at ? "x" : " " %>] <%= labels[step.status] ?? step.status %><%= step.at ? ` — ${day(step.at)}` : "" %>
+<% } -%>
+
+Transporteur : <%= carrier %>
+Numéro de suivi : <%= trackingNumber %>
+
+Suivre ma commande :
+<%= link(`/orders/${encodeURIComponent(orderNumber)}`) %>

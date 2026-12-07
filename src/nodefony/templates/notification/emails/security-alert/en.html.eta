@@ -1,0 +1,28 @@
+<% layout("@layout") %>
+<% /* The time is rendered in the RECIPIENT's time zone (timeZone), never the server's: "9:14 PM" means nothing without it. */ %>
+<% const when = new Intl.DateTimeFormat(locale, { dateStyle: "long", timeStyle: "short", timeZone }).format(new Date(occurredAt)) %>
+<% const place = `${city}, ${new Intl.DisplayNames([locale], { type: "region" }).of(country)}` %>
+<% const title = { "new-login": "New sign-in to your account", "password-changed": "Password changed", "email-changed": "Email address changed" }[event] ?? "Security alert" %>
+<% const what = { "new-login": "Your account was just opened from an unknown device.", "password-changed": "Your account password was just changed.", "email-changed": "Your account email address was just changed." }[event] ?? "A sensitive operation just happened on your account." %>
+<table role="presentation" class="nf-block" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td class="nf-brand"><%= appName %> <span class="nf-chip">Security</span></td></tr></table>
+
+<table role="presentation" class="nf-block" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td class="nf-hero" align="center">
+<h1><%= title %></h1>
+<p>Hello <%= name %>. <%= what %></p>
+</td></tr></table>
+
+<p class="nf-kicker">Details</p>
+<table role="presentation" class="nf-facts" width="100%" cellpadding="0" cellspacing="0" border="0">
+<tr><td class="nf-fact-key" width="150">Device</td><td class="nf-fact-value"><%= browser %> on <%= os %></td></tr>
+<tr><td class="nf-fact-key" width="150">Approximate location</td><td class="nf-fact-value"><%= place %></td></tr>
+<tr><td class="nf-fact-key" width="150">IP address</td><td class="nf-fact-value"><%= ip %></td></tr>
+<tr><td class="nf-fact-key" width="150">Date</td><td class="nf-fact-value"><%= when %></td></tr>
+</table>
+
+<table role="presentation" class="nf-block" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td class="nf-alert nf-alert-success"><b>Was it you?</b> There is nothing to do.</td></tr></table>
+<table role="presentation" class="nf-block" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td class="nf-alert nf-alert-danger"><b>Not you?</b> Secure your account now: change your password and close unknown sessions.</td></tr></table>
+<table role="presentation" class="nf-block" align="center" cellpadding="0" cellspacing="0" border="0"><tr><td class="nf-button-cell"><a class="nf-button" href="<%= link("/account/security") %>">Secure my account</a></td></tr></table>
+
+<table role="presentation" class="nf-block" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td class="nf-legal">
+<p>Security message sent on every sensitive operation on your account: it cannot be turned off. The location is derived from the IP address and stays approximate.</p>
+</td></tr></table>

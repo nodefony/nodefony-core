@@ -1,0 +1,15 @@
+<% layout("@layout") -%>
+<% const money = (cents) => new Intl.NumberFormat(locale, { style: "currency", currency }).format(cents / 100) -%>
+<% const day = (iso) => new Intl.DateTimeFormat(locale, { dateStyle: "long", timeZone: "UTC" }).format(new Date(iso)) -%>
+<% const why = { "insufficient-funds": "insufficient funds", "expired-card": "expired card", "declined": "declined by the bank" }[reason] ?? "declined" -%>
+Hello <%= name %>,
+
+The <%= money(amount) %> payment of <%= day(attemptedAt) %> failed (<%= why %>).
+
+Payment method: <%= card.brand %> ending in <%= card.last4 %>
+Next attempt: <%= day(retryAt) %>
+
+To avoid any interruption of your service, update your payment method:
+<%= link("/account/billing") %>
+
+Already paid? Ignore this message.

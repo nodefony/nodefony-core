@@ -1,0 +1,27 @@
+<% layout("@layout") -%>
+<% const range = new Intl.DateTimeFormat(locale, { dateStyle: "long", timeZone: "UTC" }).formatRange(new Date(period.from), new Date(period.to)) -%>
+<% const compact = new Intl.NumberFormat(locale, { notation: "compact", maximumFractionDigits: 2 }) -%>
+<% const formats = { requests: (v) => compact.format(v), p99: (v) => new Intl.NumberFormat(locale, { style: "unit", unit: "millisecond" }).format(v), errors: (v) => new Intl.NumberFormat(locale, { style: "percent", maximumFractionDigits: 2 }).format(v / 100), cpu: (v) => new Intl.NumberFormat(locale, { style: "percent" }).format(v / 100) } -%>
+<% const labels = { requests: "Requêtes", p99: "Latence p99", errors: "Taux d'erreur", cpu: "Charge CPU" } -%>
+<% const signed = (key, v) => (v > 0 ? "+ " : v < 0 ? "− " : "") + formats[key](Math.abs(v)) -%>
+Rapport <%= service %> du <%= range %>.
+
+<% for (const m of metrics) { -%>
+<% const delta = m.value - m.previous -%>
+- <%= labels[m.key] ?? m.key %> : <%= formats[m.key](m.value) %> (<%= signed(m.key, delta) %>, <%= delta === 0 ? "stable" : delta > 0 ? "en hausse" : "en baisse" %>)
+<% } -%>
+
+Requêtes par jour :
+<% for (const d of daily) { -%>
+- <%= new Intl.DateTimeFormat(locale, { weekday: "short", day: "numeric", timeZone: "UTC" }).format(new Date(d.day)) %> : <%= compact.format(d.value) %>
+<% } -%>
+
+Routes :
+<% for (const r of routes) { -%>
+- <%= r.route %> : <%= compact.format(r.count) %> requêtes, p99 <%= formats.p99(r.p99) %>
+<% } -%>
+
+<%= labels[gauge.key] ?? gauge.key %> : <%= formats[gauge.key](gauge.value) %> (plage normale de <%= formats[gauge.key](gauge.low) %> à <%= formats[gauge.key](gauge.high) %>) — <%= gauge.value > gauge.high ? "au-dessus" : gauge.value < gauge.low ? "en dessous" : "dans la plage" %>
+
+Rapport complet joint : <%= attachment.filename %>
+Tableau de bord : <%= link("/dashboard") %>

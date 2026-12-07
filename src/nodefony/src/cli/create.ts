@@ -85,6 +85,7 @@ export const CREATE_TYPES = [
   "front",
   "entity",
   "command",
+  "notification",
 ] as const;
 export type TCreateType = (typeof CREATE_TYPES)[number];
 
@@ -1587,12 +1588,6 @@ function runGitInit(
   );
 }
 
-/**
- * Commande `nodefony create` — orchestre l'adaptateur : parse argv, complète en
- * interactif si TTY, délègue au moteur, rend le récap.
- *
- * @returns exit code sémantique (`OK`, `USAGE`, `CANTCREAT`, `SOFTWARE`)
- */
 /** Nom d'exemple par type : la casse qu'attend chaque générateur. */
 const EXAMPLE_NAMES: Readonly<Record<TCreateType, string>> = {
   app: "mon-app",
@@ -1602,6 +1597,7 @@ const EXAMPLE_NAMES: Readonly<Record<TCreateType, string>> = {
   service: "Mailer",
   command: "import",
   front: "admin",
+  notification: "order-shipped",
 };
 
 /**
@@ -1789,6 +1785,12 @@ export function nameFromDirectory(
   };
 }
 
+/**
+ * Commande `nodefony create` — orchestre l'adaptateur : parse argv, complète en
+ * interactif si TTY, délègue au moteur, rend le récap.
+ *
+ * @returns exit code sémantique (`OK`, `USAGE`, `CANTCREAT`, `SOFTWARE`)
+ */
 export async function runCreateCommand(argv: string[]): Promise<number> {
   let parsed = parseCreateArgv(argv);
   // 🔴 Choisie au MENU, la commande n'a reçu AUCUN argument : personne n'a pu
@@ -2164,9 +2166,10 @@ export async function runCreateCommand(argv: string[]): Promise<number> {
       migrationLine +
         `✔ ${type} « ${String(answers.name)} » généré dans ${relDest}/\n\n` +
         result.files.map((f) => `  ${f}`).join("\n") +
-        // Une commande CLI n'expose aucune URL : annoncer « Endpoints » pour
-        // elle serait un contresens (l'utilisateur chercherait une route).
-        `\n\n${type === "command" ? "Câblage" : "Endpoints"} :\n` +
+        // Une commande CLI ou un gabarit de courriel n'exposent aucune URL :
+        // annoncer « Endpoints » pour eux serait un contresens (l'utilisateur
+        // chercherait une route).
+        `\n\n${type === "command" ? "Câblage" : type === "notification" ? "Utilisation" : "Endpoints"} :\n` +
         (result.notes ?? [])
           .filter((n) => !silenced.includes(n))
           .map((n) => `  ${n}`)

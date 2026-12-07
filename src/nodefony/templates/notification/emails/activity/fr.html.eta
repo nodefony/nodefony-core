@@ -1,0 +1,18 @@
+<% layout("@layout") %>
+<% const verb = { comment: "a commenté", mention: "vous a mentionné dans", approval: "demande votre approbation sur" }[action] ?? "a agi sur" %>
+<% const initials = actorName.split(/\s+/u).map((part) => part.charAt(0)).join("").slice(0, 2).toUpperCase() %>
+<table role="presentation" class="nf-block" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td class="nf-brand"><%= appName %> <span class="nf-chip">Activité</span></td></tr></table>
+
+<h1><%= actorName %> <%= verb %> « <%= target %> »</h1>
+
+<table role="presentation" class="nf-block" cellpadding="0" cellspacing="0" border="0"><tr>
+<td valign="top" width="52"><span class="nf-avatar"><%= initials %></span></td>
+<td valign="top"><p><b><%= actorName %></b> <span class="nf-muted">— <%= target %></span></p>
+<table role="presentation" class="nf-block" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td class="nf-quote"><%= excerpt %></td></tr></table></td>
+</tr></table>
+
+<table role="presentation" class="nf-block" align="center" cellpadding="0" cellspacing="0" border="0"><tr><td class="nf-button-cell"><a class="nf-button" href="<%= link(path) %>"><%= action === "approval" ? "Approuver ou refuser" : "Répondre" %></a></td></tr></table>
+
+<table role="presentation" class="nf-block" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td class="nf-legal">
+<p>Vous recevez ce courriel parce que vous suivez « <%= target %> ». <a href="<%= link("/account/notifications") %>">Régler mes notifications</a></p>
+</td></tr></table>

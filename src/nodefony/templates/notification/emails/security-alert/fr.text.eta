@@ -1,0 +1,18 @@
+<% layout("@layout") -%>
+<% /* L'heure est rendue dans le fuseau du DESTINATAIRE (timeZone), jamais dans celui du serveur : « 21 h 14 » ne veut rien dire sans lui. */ -%>
+<% const when = new Intl.DateTimeFormat(locale, { dateStyle: "long", timeStyle: "short", timeZone }).format(new Date(occurredAt)) -%>
+<% const place = `${city}, ${new Intl.DisplayNames([locale], { type: "region" }).of(country)}` -%>
+<% const what = { "new-login": "Votre compte vient d'être ouvert depuis un appareil inconnu.", "password-changed": "Le mot de passe de votre compte vient d'être modifié.", "email-changed": "L'adresse de votre compte vient d'être modifiée." }[event] ?? "Une opération sensible vient d'avoir lieu sur votre compte." -%>
+Bonjour <%= name %>,
+
+<%= what %>
+
+Appareil : <%= browser %> sur <%= os %>
+Lieu approximatif : <%= place %>
+Adresse IP : <%= ip %>
+Date : <%= when %>
+
+C'était vous ? Il n'y a rien à faire.
+
+Ce n'était pas vous ? Sécurisez votre compte maintenant : changez votre mot de passe et fermez les sessions inconnues.
+<%= link("/account/security") %>

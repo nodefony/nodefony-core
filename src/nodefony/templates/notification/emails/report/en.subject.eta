@@ -1,0 +1,1 @@
+<%= service %> report — week of <%= new Intl.DateTimeFormat(locale, { day: "numeric", month: "long", timeZone: "UTC" }).format(new Date(period.from)) %>

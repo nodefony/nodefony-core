@@ -1,0 +1,27 @@
+<% layout("@layout") %>
+<% /* A date without time is shown in UTC: rendered in the server's time zone, "December 9" would become the 8th west of Greenwich. */ %>
+<% const day = (iso) => new Intl.DateTimeFormat(locale, { dateStyle: "long", timeZone: "UTC" }).format(new Date(iso)) %>
+<% const labels = { ordered: "Order received", shipped: "Shipped", "in-transit": "In transit", delivered: "Delivered" } %>
+<% const url = link(`/orders/${encodeURIComponent(orderNumber)}`) %>
+<table role="presentation" class="nf-block" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td class="nf-brand"><%= appName %> <span class="nf-chip">Delivery</span></td></tr></table>
+
+<table role="presentation" class="nf-block" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td class="nf-hero" align="center">
+<h1>Your order is on its way</h1>
+<p>Hello <%= name %>, order <%= orderNumber %> arrives soon. Expected delivery: <b><%= day(expectedAt) %></b>.</p>
+<table role="presentation" align="center" cellpadding="0" cellspacing="0" border="0"><tr><td class="nf-button-cell"><a class="nf-button" href="<%= url %>">Track my order</a></td></tr></table>
+</td></tr></table>
+
+<p class="nf-kicker">Progress</p>
+<% /* A reached step is told by a word (its date), not only by the color of its mark. */ %>
+<table role="presentation" class="nf-steps" width="100%" cellpadding="0" cellspacing="0" border="0">
+<% steps.forEach((step, index) => { %><tr><td width="34" valign="top"><span class="nf-step-mark<%= step.at ? " nf-step-done" : "" %>"><%= index + 1 %></span></td><td><b><%= labels[step.status] ?? step.status %></b> <span class="nf-muted">— <%= step.at ? day(step.at) : "upcoming" %></span></td></tr>
+<% }) %></table>
+
+<table role="presentation" class="nf-facts" width="100%" cellpadding="0" cellspacing="0" border="0">
+<tr><td class="nf-fact-key" width="150">Carrier</td><td class="nf-fact-value"><%= carrier %></td></tr>
+<tr><td class="nf-fact-key" width="150">Tracking number</td><td class="nf-fact-value"><%= trackingNumber %></td></tr>
+</table>
+
+<table role="presentation" class="nf-block" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td class="nf-legal">
+<p>Away at delivery time? The carrier leaves a notice. A question? Just reply to this message.</p>
+</td></tr></table>

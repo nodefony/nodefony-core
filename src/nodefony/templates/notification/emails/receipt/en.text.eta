@@ -1,0 +1,23 @@
+<% layout("@layout") -%>
+<% /* Amounts in CENTS (integers): a float does not represent 0.10 exactly. The locale formats, never the data. */ -%>
+<% const money = (cents) => new Intl.NumberFormat(locale, { style: "currency", currency }).format(cents / 100) -%>
+<% const subtotal = lines.reduce((sum, line) => sum + line.quantity * line.unitAmount, 0) -%>
+<% const vat = Math.round((subtotal * vatRate) / 100) -%>
+<% const date = new Intl.DateTimeFormat(locale, { dateStyle: "long", timeZone: "UTC" }).format(new Date(issuedAt)) -%>
+Hello <%= name %>,
+
+Your invoice no. <%= number %> of <%= date %> is available: the PDF is attached to this email.
+
+<% for (const line of lines) { -%>
+- <%= line.label %> — <%= line.quantity %> × <%= money(line.unitAmount) %>: <%= money(line.quantity * line.unitAmount) %>
+<% } -%>
+
+Subtotal excl. VAT: <%= money(subtotal) %>
+VAT <%= vatRate %>%: <%= money(vat) %>
+Total incl. VAT: <%= money(subtotal + vat) %>
+
+Attachment: <%= attachment.filename %>
+Your invoices: <%= link("/account/invoices") %>
+
+Thank you for your trust,
+<%= seller.name %>

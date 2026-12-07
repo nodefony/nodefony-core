@@ -1,0 +1,24 @@
+<% layout("@layout") -%>
+<% /* PROMOTIONAL letter: sent with purpose "promotional", the module provides unsubscribeUrl and sets the List-Unsubscribe headers. The link must ALSO be readable in the body (Google requirement). */ -%>
+<% const c = content.en -%>
+Hello <%= name %>,
+
+<%= c.title %>
+
+<%= c.intro %>
+
+<% for (const article of c.articles) { -%>
+* <%= article.title %>
+  <%= article.summary %>
+  <%= link(article.path) %>
+
+<% } -%>
+<%= c.videoTitle %>:
+<%= link(video.path) %>
+
+See you soon,
+The <%= appName %> team
+
+---
+You receive this letter because you subscribed to it. Stop receiving it:
+<%= unsubscribeUrl %>

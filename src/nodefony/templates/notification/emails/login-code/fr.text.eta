@@ -1,0 +1,13 @@
+<% layout("@layout") -%>
+<% /* Le code n'est PAS dans le sujet : l'aperçu d'une notification de téléphone verrouillé le montrerait à qui le regarde. */ -%>
+<% const delay = new Intl.NumberFormat(locale, { style: "unit", unit: "minute", unitDisplay: "long" }).format(expiresInMinutes) -%>
+Votre code de connexion à <%= appName %> :
+
+    <%= code.replace(/^(\d{3})(\d{3})$/u, "$1 $2") %>
+
+Ou connectez-vous directement par ce lien :
+<%= link("/login/verify?token=" + encodeURIComponent(token)) %>
+
+Le code et le lien expirent dans <%= delay %> et ne servent qu'une fois.
+
+Ne communiquez ce code à personne : nous ne vous le demanderons jamais. Si vous n'avez pas demandé à vous connecter, ignorez ce message.

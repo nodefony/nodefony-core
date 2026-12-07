@@ -1,0 +1,9 @@
+{
+  "appName": "Acme",
+  "name": "Ada",
+  "action": "comment",
+  "actorName": "Grace Hopper",
+  "target": "Spécification v2",
+  "excerpt": "Peut-on regrouper les deux étapes de validation ?",
+  "path": "/documents/42#comment-7"
+}

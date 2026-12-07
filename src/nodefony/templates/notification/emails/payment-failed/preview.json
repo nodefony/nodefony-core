@@ -1,0 +1,10 @@
+{
+  "appName": "Acme",
+  "name": "Ada",
+  "amount": 5880,
+  "currency": "EUR",
+  "reason": "insufficient-funds",
+  "card": { "brand": "Visa", "last4": "4242" },
+  "attemptedAt": "2026-12-05",
+  "retryAt": "2026-12-10"
+}

@@ -1,0 +1,22 @@
+<% layout("@layout") -%>
+<% /* accountExists faux : la demande vise une adresse sans compte. Le message part quand même — sans lui, la page « mot de passe oublié » dirait à qui la teste quelles adresses ont un compte. */ -%>
+<% if (accountExists) { -%>
+<% const delay = new Intl.NumberFormat(locale, { style: "unit", unit: "minute", unitDisplay: "long" }).format(expiresInMinutes) -%>
+Bonjour <%= name %>,
+
+Une réinitialisation du mot de passe de votre compte <%= appName %> a été demandée. Choisissez-en un nouveau ici :
+<%= link("/reset-password?token=" + encodeURIComponent(token)) %>
+
+Ce lien expire dans <%= delay %> et ne sert qu'une fois.
+
+Ce n'était pas vous ? Ignorez ce message : votre mot de passe actuel reste valable.
+<% } else { -%>
+Bonjour,
+
+Une réinitialisation de mot de passe a été demandée sur <%= appName %> pour cette adresse, mais aucun compte ne lui est associé.
+
+Vous avez peut-être utilisé une autre adresse. Pour créer un compte :
+<%= link("/") %>
+
+Ce n'était pas vous ? Ignorez ce message : rien n'a été fait.
+<% } -%>

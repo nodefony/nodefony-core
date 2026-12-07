@@ -1,0 +1,30 @@
+<% layout("@layout") %>
+<% /* accountExists faux : la demande vise une adresse sans compte. Le message part quand même — sans lui, la page « mot de passe oublié » dirait à qui la teste quelles adresses ont un compte. */ %>
+<table role="presentation" class="nf-block" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td class="nf-brand"><%= appName %> <span class="nf-chip">Mot de passe</span></td></tr></table>
+<% if (accountExists) { %>
+<% const url = link("/reset-password?token=" + encodeURIComponent(token)) %>
+<% const delay = new Intl.NumberFormat(locale, { style: "unit", unit: "minute", unitDisplay: "long" }).format(expiresInMinutes) %>
+<table role="presentation" class="nf-block" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td class="nf-hero" align="center">
+<h1>Choisissez un nouveau mot de passe</h1>
+<p>Bonjour <%= name %>, une réinitialisation du mot de passe de votre compte <%= appName %> a été demandée.</p>
+<table role="presentation" align="center" cellpadding="0" cellspacing="0" border="0"><tr><td class="nf-button-cell"><a class="nf-button" href="<%= url %>">Choisir un mot de passe</a></td></tr></table>
+<p class="nf-muted">Ce lien expire dans <%= delay %> et ne sert qu'une fois.</p>
+</td></tr></table>
+
+<table role="presentation" class="nf-block" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td class="nf-alert nf-alert-warning"><b>Ce n'était pas vous ?</b> Ignorez ce message : votre mot de passe actuel reste valable, et personne ne peut s'en servir sans ce lien.</td></tr></table>
+
+<p class="nf-muted">Le bouton ne fonctionne pas ? Copiez cette adresse :</p>
+<p class="nf-url"><%= url %></p>
+<% } else { %>
+<table role="presentation" class="nf-block" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td class="nf-hero" align="center">
+<h1>Aucun compte à cette adresse</h1>
+<p>Une réinitialisation de mot de passe a été demandée sur <%= appName %> pour cette adresse, mais aucun compte ne lui est associé.</p>
+<table role="presentation" align="center" cellpadding="0" cellspacing="0" border="0"><tr><td class="nf-button-cell"><a class="nf-button" href="<%= link("/") %>">Créer un compte</a></td></tr></table>
+</td></tr></table>
+
+<table role="presentation" class="nf-block" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td class="nf-alert"><b>Une autre adresse ?</b> Vous avez peut-être ouvert votre compte avec une autre adresse : refaites la demande avec celle-ci.</td></tr></table>
+<% } %>
+
+<table role="presentation" class="nf-block" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td class="nf-legal">
+<p>Message de sécurité envoyé à chaque demande de réinitialisation : il ne peut pas être désactivé.</p>
+</td></tr></table>

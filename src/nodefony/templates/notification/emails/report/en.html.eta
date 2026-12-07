@@ -1,0 +1,55 @@
+<% layout("@layout") %>
+<% const range = new Intl.DateTimeFormat(locale, { dateStyle: "long", timeZone: "UTC" }).formatRange(new Date(period.from), new Date(period.to)) %>
+<% const compact = new Intl.NumberFormat(locale, { notation: "compact", maximumFractionDigits: 2 }) %>
+<% const formats = { requests: (v) => compact.format(v), p99: (v) => new Intl.NumberFormat(locale, { style: "unit", unit: "millisecond" }).format(v), errors: (v) => new Intl.NumberFormat(locale, { style: "percent", maximumFractionDigits: 2 }).format(v / 100), cpu: (v) => new Intl.NumberFormat(locale, { style: "percent" }).format(v / 100) } %>
+<% const labels = { requests: "Requests", p99: "p99 latency", errors: "Error rate", cpu: "CPU load" } %>
+<% const signed = (key, v) => (v > 0 ? "+ " : v < 0 ? "− " : "") + formats[key](Math.abs(v)) %>
+<% /* A change is "bad" according to the measure's direction: more requests is good, more latency is not. The verdict is also written in words — never by color alone. */ %>
+<% const worse = metrics.filter((m) => (m.higherIsBetter ? m.value < m.previous : m.value > m.previous)) %>
+<% const peak = Math.max(...daily.map((d) => d.value)) %>
+<% const span = gauge.max - gauge.min %>
+<% const zone = gauge.value < gauge.low ? 0 : gauge.value > gauge.high ? 2 : 1 %>
+<% const size = new Intl.NumberFormat(locale, { style: "unit", unit: "kilobyte", maximumFractionDigits: 0 }).format(attachment.size / 1024) %>
+<table role="presentation" class="nf-block" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td class="nf-brand"><%= appName %> <span class="nf-chip">Report</span></td></tr></table>
+
+<h1><%= service %> report</h1>
+<p class="nf-muted"><%= range %></p>
+
+<table role="presentation" class="nf-block" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>
+<% for (const m of metrics) { %><% const delta = m.value - m.previous %><% const better = m.higherIsBetter ? delta > 0 : delta < 0 %><td class="nf-metric" width="<%= Math.floor(100 / metrics.length) %>%"><p class="nf-metric-label"><%= labels[m.key] ?? m.key %></p><p class="nf-metric-value"><%= formats[m.key](m.value) %></p><p class="nf-muted <%= delta === 0 ? "" : better ? "nf-positive" : "nf-negative" %>"><%= delta === 0 ? "stable" : `${signed(m.key, delta)}: ${delta > 0 ? "up" : "down"}` %></p></td>
+<% } %></tr></table>
+
+<% if (worse.length > 0) { %>
+<table role="presentation" class="nf-block" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td class="nf-alert nf-alert-warning"><b>To watch</b> — <%= worse.map((m) => `${labels[m.key] ?? m.key} ${signed(m.key, m.value - m.previous)}`).join(", ") %> compared to the previous week.</td></tr></table>
+<% } else { %>
+<table role="presentation" class="nf-block" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td class="nf-alert nf-alert-success"><b>All good</b> — no measure got worse compared to the previous week.</td></tr></table>
+<% } %>
+
+<p class="nf-kicker">Requests per day</p>
+<% /* The width of the inner table IS the value; it is also written in clear, on the right. */ %>
+<table role="presentation" class="nf-bars" width="100%" cellpadding="0" cellspacing="0" border="0">
+<% for (const d of daily) { %><tr><td width="64" class="nf-muted"><%= new Intl.DateTimeFormat(locale, { weekday: "short", day: "numeric", timeZone: "UTC" }).format(new Date(d.day)) %></td><td><table role="presentation" width="<%= Math.max(1, Math.round((d.value / peak) * 100)) %>%" cellpadding="0" cellspacing="0" border="0"><tr><td class="nf-bar">&nbsp;</td></tr></table></td><td class="nf-num" width="70" align="right"><%= compact.format(d.value) %></td></tr>
+<% } %></table>
+
+<p class="nf-kicker">Routes</p>
+<table role="presentation" class="nf-table" width="100%" cellpadding="0" cellspacing="0" border="0">
+<tr><td class="nf-th">Route</td><td class="nf-th nf-num" align="right">Requests</td><td class="nf-th nf-num" align="right">p99</td></tr>
+<% routes.forEach((r, index) => { %><% const soft = index % 2 === 1 ? " nf-soft" : "" %><tr><td class="nf-td<%= soft %>"><%= r.route %></td><td class="nf-td nf-num<%= soft %>" align="right"><%= compact.format(r.count) %></td><td class="nf-td nf-num<%= soft %>" align="right"><%= formats.p99(r.p99) %></td></tr>
+<% }) %></table>
+
+<p class="nf-kicker"><%= labels[gauge.key] ?? gauge.key %></p>
+<p><%= formats[gauge.key](gauge.value) %> (normal range <%= formats[gauge.key](gauge.low) %> to <%= formats[gauge.key](gauge.high) %>) — <b class="<%= zone === 1 ? "nf-positive" : "nf-negative" %>"><%= zone === 2 ? "above" : zone === 0 ? "below" : "within range" %></b></p>
+<table role="presentation" class="nf-range" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>
+<td class="nf-range-segment<%= zone === 0 ? " nf-range-out" : "" %>" width="<%= Math.round(((gauge.low - gauge.min) / span) * 100) %>%">&nbsp;</td><td class="nf-range-segment<%= zone === 1 ? " nf-range-in" : "" %>" width="<%= Math.round(((gauge.high - gauge.low) / span) * 100) %>%">&nbsp;</td><td class="nf-range-segment<%= zone === 2 ? " nf-range-out" : "" %>" width="<%= Math.round(((gauge.max - gauge.high) / span) * 100) %>%">&nbsp;</td>
+</tr></table>
+
+<p class="nf-kicker">Full report</p>
+<table role="presentation" class="nf-block" cellpadding="0" cellspacing="0" border="0"><tr>
+<td width="64"><span class="nf-file-type">PDF</span></td>
+<td><p><b><%= attachment.filename %></b></p><p class="nf-muted">Attached to this email · <%= size %></p></td>
+</tr></table>
+<table role="presentation" class="nf-block" align="center" cellpadding="0" cellspacing="0" border="0"><tr><td class="nf-button-cell"><a class="nf-button" href="<%= link("/dashboard") %>">Open the dashboard</a></td></tr></table>
+
+<table role="presentation" class="nf-block" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td class="nf-legal">
+<p>Technical report sent every week to the people in charge of <%= service %>.</p>
+</td></tr></table>

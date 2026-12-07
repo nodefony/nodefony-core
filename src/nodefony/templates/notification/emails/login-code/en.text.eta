@@ -1,0 +1,13 @@
+<% layout("@layout") -%>
+<% /* The code is NOT in the subject: the preview of a locked phone's notification would show it to whoever looks. */ -%>
+<% const delay = new Intl.NumberFormat(locale, { style: "unit", unit: "minute", unitDisplay: "long" }).format(expiresInMinutes) -%>
+Your <%= appName %> sign-in code:
+
+    <%= code.replace(/^(\d{3})(\d{3})$/u, "$1 $2") %>
+
+Or sign in directly with this link:
+<%= link("/login/verify?token=" + encodeURIComponent(token)) %>
+
+The code and the link expire in <%= delay %> and work only once.
+
+Never share this code: we will never ask you for it. If you did not ask to sign in, ignore this message.

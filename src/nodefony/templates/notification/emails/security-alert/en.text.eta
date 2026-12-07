@@ -1,0 +1,18 @@
+<% layout("@layout") -%>
+<% /* The time is rendered in the RECIPIENT's time zone (timeZone), never the server's: "9:14 PM" means nothing without it. */ -%>
+<% const when = new Intl.DateTimeFormat(locale, { dateStyle: "long", timeStyle: "short", timeZone }).format(new Date(occurredAt)) -%>
+<% const place = `${city}, ${new Intl.DisplayNames([locale], { type: "region" }).of(country)}` -%>
+<% const what = { "new-login": "Your account was just opened from an unknown device.", "password-changed": "Your account password was just changed.", "email-changed": "Your account email address was just changed." }[event] ?? "A sensitive operation just happened on your account." -%>
+Hello <%= name %>,
+
+<%= what %>
+
+Device: <%= browser %> on <%= os %>
+Approximate location: <%= place %>
+IP address: <%= ip %>
+Date: <%= when %>
+
+Was it you? There is nothing to do.
+
+Not you? Secure your account now: change your password and close unknown sessions.
+<%= link("/account/security") %>

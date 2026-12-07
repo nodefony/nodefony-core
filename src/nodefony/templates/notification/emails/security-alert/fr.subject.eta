@@ -1,0 +1,1 @@
+<%= { "new-login": "Nouvelle connexion", "password-changed": "Mot de passe modifié", "email-changed": "Adresse modifiée" }[event] ?? "Alerte de sécurité" %> à votre compte <%= appName %>

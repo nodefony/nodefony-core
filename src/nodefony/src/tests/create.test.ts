@@ -12473,6 +12473,7 @@ describe("nodefony create — scaffold 3 fronts (spec + moteur + CLI)", () => {
           "front",
           "entity",
           "command",
+          "notification",
         ],
       );
       // Ce que l'agent doit pouvoir apprendre sans lire une ligne de source.
@@ -12908,8 +12909,12 @@ describe("nodefony create — scaffold 3 fronts (spec + moteur + CLI)", () => {
 
   describe("dépendances des GABARITS (anti-dépendance fantôme)", () => {
     it("aucun gabarit n'importe un paquet qu'aucun manifeste généré ne déclare", async () => {
-      const { DEMO_FRONT_DEV_DEPS, DEMO_SERVER_DEV_DEPS, FRONTEND_PARAMS } =
-        await import("../cli/scaffold/engine");
+      const {
+        DEMO_FRONT_DEV_DEPS,
+        DEMO_SERVER_DEV_DEPS,
+        FRONTEND_PARAMS,
+        NOTIFICATION_PACKAGE,
+      } = await import("../cli/scaffold/engine");
       const templates = path.join(findPackageRoot(), "templates");
 
       // Ce qu'un projet généré DÉCLARE, tous gabarits et toutes saveurs
@@ -12941,6 +12946,10 @@ describe("nodefony create — scaffold 3 fronts (spec + moteur + CLI)", () => {
       for (const name of DEMO_FRONT_DEV_DEPS) declared.add(name);
       // … et son runtime gRPC (la carte gRPC).
       for (const name of DEMO_SERVER_DEV_DEPS) declared.add(name);
+      // Le paquet que `create notification` EXIGE de l'application : il
+      // refuse de générer sans lui, le test rendu l'importe donc toujours
+      // chez qui le déclare.
+      declared.add(NOTIFICATION_PACKAGE);
 
       // Ancré en début de ligne, comme la règle `undeclared-import` de
       // `nodefony doctor` : un gabarit MONTRE des imports dans son TSDoc (le

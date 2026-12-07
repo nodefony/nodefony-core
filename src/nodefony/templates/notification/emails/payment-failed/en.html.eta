@@ -1,0 +1,21 @@
+<% layout("@layout") %>
+<% const money = (cents) => new Intl.NumberFormat(locale, { style: "currency", currency }).format(cents / 100) %>
+<% const day = (iso) => new Intl.DateTimeFormat(locale, { dateStyle: "long", timeZone: "UTC" }).format(new Date(iso)) %>
+<% const why = { "insufficient-funds": "insufficient funds", "expired-card": "expired card", "declined": "declined by the bank" }[reason] ?? "declined" %>
+<table role="presentation" class="nf-block" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td class="nf-brand"><%= appName %> <span class="nf-chip">Payment</span></td></tr></table>
+
+<h1>Your payment failed</h1>
+<table role="presentation" class="nf-block" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td class="nf-alert nf-alert-warning"><b>Action required</b> — the <%= money(amount) %> payment of <%= day(attemptedAt) %> did not go through: <%= why %>.</td></tr></table>
+
+<table role="presentation" class="nf-facts" width="100%" cellpadding="0" cellspacing="0" border="0">
+<tr><td class="nf-fact-key" width="170">Amount</td><td class="nf-fact-value"><%= money(amount) %></td></tr>
+<tr><td class="nf-fact-key" width="170">Payment method</td><td class="nf-fact-value"><%= card.brand %> ending in <%= card.last4 %></td></tr>
+<tr><td class="nf-fact-key" width="170">Next attempt</td><td class="nf-fact-value"><%= day(retryAt) %></td></tr>
+</table>
+
+<p>To avoid any interruption of your service, update your payment method before the next attempt.</p>
+<table role="presentation" class="nf-block" align="center" cellpadding="0" cellspacing="0" border="0"><tr><td class="nf-button-cell"><a class="nf-button" href="<%= link("/account/billing") %>">Update my payment</a></td></tr></table>
+
+<table role="presentation" class="nf-block" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td class="nf-legal">
+<p>Already paid? Ignore this message. A question? Just reply to this email.</p>
+</td></tr></table>

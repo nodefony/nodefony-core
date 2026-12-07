@@ -1,0 +1,23 @@
+<% layout("@layout") -%>
+<% /* Montants en CENTIMES (entiers) : un flottant ne représente pas 0,10 exactement. La langue met en forme, jamais les données. */ -%>
+<% const money = (cents) => new Intl.NumberFormat(locale, { style: "currency", currency }).format(cents / 100) -%>
+<% const subtotal = lines.reduce((sum, line) => sum + line.quantity * line.unitAmount, 0) -%>
+<% const vat = Math.round((subtotal * vatRate) / 100) -%>
+<% const date = new Intl.DateTimeFormat(locale, { dateStyle: "long", timeZone: "UTC" }).format(new Date(issuedAt)) -%>
+Bonjour <%= name %>,
+
+Votre facture n°<%= number %> du <%= date %> est disponible : le PDF est joint à ce courriel.
+
+<% for (const line of lines) { -%>
+- <%= line.label %> — <%= line.quantity %> × <%= money(line.unitAmount) %> : <%= money(line.quantity * line.unitAmount) %>
+<% } -%>
+
+Sous-total HT : <%= money(subtotal) %>
+TVA <%= vatRate %> % : <%= money(vat) %>
+Total TTC : <%= money(subtotal + vat) %>
+
+Pièce jointe : <%= attachment.filename %>
+Vos factures : <%= link("/account/invoices") %>
+
+Merci de votre confiance,
+<%= seller.name %>

@@ -1230,6 +1230,15 @@ export { getScaffoldSpec } from "./cli/scaffold/spec";
 // `@nodefony/frontend` la cite au démarrage quand aucune interface n'est posée.
 // Recopiée, elle survivrait à l'ajout d'un moteur sans le dire.
 export { FRONTEND_CHOICES } from "./cli/scaffold/spec";
+// Les familles de `create notification`, et celles qui sont de la publicité :
+// `@nodefony/notification` compose et contrôle chaque gabarit que le générateur
+// pose, et sa liste est CELLE-CI — une famille ajoutée sans gabarit, ou un
+// dossier sans famille, se voit à son banc au lieu de partir sur npm.
+export {
+  NOTIFICATION_KIND_CHOICES,
+  NOTIFICATION_PROMOTIONAL_KINDS,
+} from "./cli/scaffold/spec";
+export type { TNotificationKindChoice } from "./cli/scaffold/spec";
 // La grammaire des champs d'une entité — le SEUL analyseur. Studio compose des
 // champs dans une interface et confronte sa sérialisation à celui-ci.
 export {

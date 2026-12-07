@@ -1,0 +1,62 @@
+{
+  "appName": "Acme",
+  "name": "Ada",
+  "edition": "2026-12",
+  "unsubscribeUrl": "https://app.example.org/notification/unsubscribe/jeton-de-demonstration",
+  "hero": {
+    "image": "/newsletter/2026-12/hero.png",
+    "width": 536,
+    "height": 268
+  },
+  "video": {
+    "path": "/videos/release-2",
+    "thumbnail": "/newsletter/2026-12/video.png",
+    "width": 536,
+    "height": 302,
+    "seconds": 134
+  },
+  "gallery": [
+    { "image": "/newsletter/2026-12/photo-1.png", "width": 260, "height": 173 },
+    { "image": "/newsletter/2026-12/photo-2.png", "width": 260, "height": 173 }
+  ],
+  "content": {
+    "fr": {
+      "title": "Les nouveautés de décembre",
+      "intro": "Une version 2 plus rapide, un nouvel espace d'équipe et nos rencontres de fin d'année.",
+      "heroAlt": "Le nouvel espace d'équipe, sur ordinateur et sur téléphone",
+      "articles": [
+        {
+          "title": "La version 2 est là",
+          "summary": "Pages deux fois plus rapides et mode hors ligne.",
+          "path": "/blog/version-2"
+        },
+        {
+          "title": "Un espace pour toute l'équipe",
+          "summary": "Partagez vos projets et suivez qui fait quoi.",
+          "path": "/blog/espace-equipe"
+        }
+      ],
+      "videoTitle": "La version 2 en vidéo",
+      "galleryAlts": ["Notre rencontre de Lyon", "Notre rencontre de Lille"]
+    },
+    "en": {
+      "title": "What's new in December",
+      "intro": "A faster version 2, a new team space and our end-of-year meetups.",
+      "heroAlt": "The new team space, on desktop and on mobile",
+      "articles": [
+        {
+          "title": "Version 2 is here",
+          "summary": "Pages twice as fast, and an offline mode.",
+          "path": "/blog/version-2"
+        },
+        {
+          "title": "A space for the whole team",
+          "summary": "Share your projects and follow who does what.",
+          "path": "/blog/team-space"
+        }
+      ],
+      "videoTitle": "Version 2 on video",
+      "galleryAlts": ["Our Lyon meetup", "Our Lille meetup"]
+    }
+  }
+}

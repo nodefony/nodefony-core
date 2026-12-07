@@ -1,0 +1,30 @@
+<% layout("@layout") %>
+<% /* accountExists false: the request targets an address without an account. The message still goes out — without it, the "forgot password" page would tell whoever probes it which addresses have an account. */ %>
+<table role="presentation" class="nf-block" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td class="nf-brand"><%= appName %> <span class="nf-chip">Password</span></td></tr></table>
+<% if (accountExists) { %>
+<% const url = link("/reset-password?token=" + encodeURIComponent(token)) %>
+<% const delay = new Intl.NumberFormat(locale, { style: "unit", unit: "minute", unitDisplay: "long" }).format(expiresInMinutes) %>
+<table role="presentation" class="nf-block" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td class="nf-hero" align="center">
+<h1>Choose a new password</h1>
+<p>Hello <%= name %>, a password reset was requested for your <%= appName %> account.</p>
+<table role="presentation" align="center" cellpadding="0" cellspacing="0" border="0"><tr><td class="nf-button-cell"><a class="nf-button" href="<%= url %>">Choose a password</a></td></tr></table>
+<p class="nf-muted">This link expires in <%= delay %> and works only once.</p>
+</td></tr></table>
+
+<table role="presentation" class="nf-block" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td class="nf-alert nf-alert-warning"><b>Not you?</b> Ignore this message: your current password stays valid, and nobody can use this link but you.</td></tr></table>
+
+<p class="nf-muted">The button does not work? Copy this address:</p>
+<p class="nf-url"><%= url %></p>
+<% } else { %>
+<table role="presentation" class="nf-block" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td class="nf-hero" align="center">
+<h1>No account at this address</h1>
+<p>A password reset was requested on <%= appName %> for this address, but no account is linked to it.</p>
+<table role="presentation" align="center" cellpadding="0" cellspacing="0" border="0"><tr><td class="nf-button-cell"><a class="nf-button" href="<%= link("/") %>">Create an account</a></td></tr></table>
+</td></tr></table>
+
+<table role="presentation" class="nf-block" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td class="nf-alert"><b>Another address?</b> You may have opened your account with another address: request again with that one.</td></tr></table>
+<% } %>
+
+<table role="presentation" class="nf-block" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td class="nf-legal">
+<p>Security message sent on every reset request: it cannot be turned off.</p>
+</td></tr></table>

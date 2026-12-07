@@ -1,0 +1,28 @@
+<% layout("@layout") %>
+<% const url = link("/invitations/accept?token=" + encodeURIComponent(token)) %>
+<% const delay = new Intl.NumberFormat(locale, { style: "unit", unit: "day", unitDisplay: "long" }).format(expiresInDays) %>
+<% /* Initiales de l'avatar : une image de profil serait une ressource distante de plus, bloquée par défaut par la plupart des messageries. */ %>
+<% const initials = inviterName.split(/\s+/u).map((part) => part.charAt(0)).join("").slice(0, 2).toUpperCase() %>
+<table role="presentation" class="nf-block" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td class="nf-brand"><%= appName %> <span class="nf-chip">Invitation</span></td></tr></table>
+
+<table role="presentation" class="nf-block" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td class="nf-hero" align="center">
+<h1>Rejoignez <%= workspace %></h1>
+<p><%= inviterName %> vous invite à travailler avec son équipe sur <%= appName %>.</p>
+<table role="presentation" align="center" cellpadding="0" cellspacing="0" border="0"><tr><td class="nf-button-cell"><a class="nf-button" href="<%= url %>">Accepter l'invitation</a></td></tr></table>
+<p class="nf-muted">L'invitation expire dans <%= delay %>.</p>
+</td></tr></table>
+<% if (message) { %>
+
+<table role="presentation" class="nf-block" cellpadding="0" cellspacing="0" border="0"><tr>
+<td valign="top" width="52"><span class="nf-avatar"><%= initials %></span></td>
+<td valign="top"><p><b><%= inviterName %></b> <span class="nf-muted">a écrit</span></p>
+<table role="presentation" class="nf-block" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td class="nf-quote"><%= message %></td></tr></table></td>
+</tr></table>
+<% } %>
+
+<p class="nf-muted">Le bouton ne fonctionne pas ? Copiez cette adresse :</p>
+<p class="nf-url"><%= url %></p>
+
+<table role="presentation" class="nf-block" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td class="nf-legal">
+<p>Vous recevez ce courriel parce que <%= inviterName %> a saisi votre adresse sur <%= appName %>. Si vous ne le connaissez pas, ignorez-le : rien ne sera fait sans vous.</p>
+</td></tr></table>
