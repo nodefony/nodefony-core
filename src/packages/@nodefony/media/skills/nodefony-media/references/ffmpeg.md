@@ -101,6 +101,24 @@ Le premier écrit sur sa sortie standard, le second lit son entrée : en Node, b
 constater sur un segment (`probe.mjs` : `idr` ≥ 1, `iNonIdr` 0), un encodeur matériel n'honore pas
 toujours ces options.
 
+### Préparer d'avance la version d'un enregistrement
+
+Quand la machine ne ré-encode pas en temps réel, la version lisible se prépare après
+l'enregistrement, et l'assistant la sert par `reencode`. L'index des images clés que demande
+`ITsVodSource` se fait sans relire le fichier : un second ffmpeg écrit UN fichier et une liste à
+plages, dont chaque entrée commence par une image clé.
+
+```
+ffmpeg -i enregistrement.ts -map 0:v:0 -vf … -c:v h264_v4l2m2m -g 25 -keyint_min 25 \
+  -map 0:a? -c:a copy -f mpegts pipe:1 \
+| ffmpeg -f mpegts -i pipe:0 -map 0 -c copy -bsf:v dump_extra=freq=keyframe \
+  -f hls -hls_time 1 -hls_playlist_type vod -hls_flags single_file sortie/index.m3u8
+```
+
+Chaque `#EXT-X-BYTERANGE:longueur@position` donne une image clé : `position` dans
+`sortie/index.ts`, l'instant étant la somme des `#EXTINF` précédents. Deux processus, parce
+qu'un encodeur matériel livre SPS/PPS à part (§ 3).
+
 ## 4. Désentrelacer (si l'on ré-encode)
 
 | Filtre  | Quand                                                                                                                                                                                   |

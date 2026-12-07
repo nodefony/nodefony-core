@@ -919,6 +919,28 @@ Chaque étape est livrable seule et vérifiable :
    réassemblée ne suffit pas (a). _Fini quand_ : un enregistrement PAFF 1080i se lit
    et se déplace dans Chrome et dans le kiosque. Côté serveur, elle survit à
    l'étape 4 : le moteur demandera cette variante par sa capacité PAFF.
+
+   _Décidé par l'auteur le 2026-12-07_, après les essais iPhone (l'iPhone
+   décode le PAFF mais le fait scintiller) : **lisible une fois prête** (pas
+   pendant : un fichier qui grandit demanderait un second chemin, celui du
+   direct) ; **servie à tous les navigateurs** — la règle de la lib quand la
+   page ne déclare rien, Safari sur Mac compris ; **préparée d'office**,
+   effacée avec l'enregistrement.
+
+   _Écrit le 2026-12-07_ (`nodefony/service/pvrPrepare.ts`) : la box
+   verse l'enregistrement dans DEUX ffmpeg (le montage du direct ré-encodé,
+   imposé par l'encodeur matériel) — les réglages mesurés du direct
+   (`field=top` puis 1024×576 pour la HD, `yadif` pour la SD, hauteur lue par
+   `ffprobe`), son recopié, `nice 19` ; le second écrit UN `.ts` et une liste
+   HLS à plages (`single_file`) dont chaque entrée part d'une image clé :
+   l'index que demande l'assistant, sans relire le fichier. En pause
+   (`SIGSTOP`) pendant un direct ré-encodé. L'assistant la sert par son
+   crochet `reencode` ; la liste des enregistrements dit « préparation X % ».
+   Éprouvé sur le Mac (encodeur `videotoolbox`) : extrait PAFF réel → 1024×576
+   progressif, décodé sans erreur, accepté par `openTsVod`. **Reste** : la
+   durée de préparation sur le Pi, et la lecture dans Chrome, le kiosque et
+   l'iPhone.
+
 2. **Le moteur** (D0, D1, D4) : `createPlayer`, `IStreamEngine` (`hlsjs`,
    `native`), capacité PAFF, état, événements, codes d'erreur, chien de garde ;
    tests Node et banc Chrome ; test WebCodecs (e). _Fini quand_ : il lit une
