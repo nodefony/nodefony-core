@@ -131,9 +131,12 @@ export interface IScaffoldQuestion {
    * embarquant le contexte.
    *
    * Sans cela, `ref:` et `--connector` restent du texte libre : une faute de
-   * frappe passe le scaffold et ne se voit qu'au démarrage suivant.
+   * frappe passe le scaffold et ne se voit qu'au démarrage suivant. Idem pour
+   * la cible (`targets`) : en texte libre, `app` paraissait la réponse évidente
+   * et se faisait refuser APRÈS tout le dialogue, la liste des cibles connue
+   * mais réservée au message d'erreur.
    */
-  optionsFrom?: "connectors" | "entities";
+  optionsFrom?: "connectors" | "entities" | "targets";
   /**
    * La réponse se COMPOSE en plusieurs questions au lieu de s'écrire d'un bloc.
    *
@@ -646,6 +649,7 @@ const CONTROLLER_SPEC: IScaffoldTypeSpec = {
     },
     {
       key: "module",
+      optionsFrom: "targets",
       label: "Cible (vide = app racine, sinon nom d'un module du projet)",
       type: "string",
       default: "",
@@ -752,6 +756,7 @@ const SERVICE_SPEC: IScaffoldTypeSpec = {
     },
     {
       key: "module",
+      optionsFrom: "targets",
       label: "Cible (vide = app racine, sinon nom d'un module du projet)",
       type: "string",
       default: "",
@@ -809,6 +814,7 @@ const FRONT_SPEC: IScaffoldTypeSpec = {
     },
     {
       key: "module",
+      optionsFrom: "targets",
       label: "Cible (vide = app racine, sinon nom d'un module du projet)",
       type: "string",
       default: "",
@@ -998,6 +1004,7 @@ const COMMAND_SPEC: IScaffoldTypeSpec = {
     },
     {
       key: "module",
+      optionsFrom: "targets",
       label: "Cible (vide = app racine, sinon nom d'un module du projet)",
       type: "string",
       default: "",
@@ -1152,6 +1159,7 @@ const ENTITY_SPEC: IScaffoldTypeSpec = {
     },
     {
       key: "module",
+      optionsFrom: "targets",
       label: "Module cible",
       type: "string",
       default: "",
@@ -1363,6 +1371,7 @@ const NOTIFICATION_SPEC: IScaffoldTypeSpec = {
     },
     {
       key: "module",
+      optionsFrom: "targets",
       label: "Cible (vide = app racine, sinon nom d'un module du projet)",
       type: "string",
       default: "",

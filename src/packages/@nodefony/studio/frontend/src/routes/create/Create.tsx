@@ -529,7 +529,6 @@ export function Create() {
                       spec={typeSpec}
                       answers={answers}
                       errors={errors}
-                      targets={spec.targets}
                       caps={caps}
                       onChange={changeAnswer}
                       entity={

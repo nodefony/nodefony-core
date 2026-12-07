@@ -31,7 +31,6 @@ import {
   validateAnswer,
   type IScaffoldCaps,
   type IScaffoldQuestion,
-  type IScaffoldTarget,
   type IScaffoldTypeSpec,
   type TAnswers,
   fieldNamesOf,
@@ -39,49 +38,24 @@ import {
 import { EntityFieldsEditor } from "./EntityFieldsEditor";
 import { EntityIndexesEditor } from "./EntityIndexesEditor";
 
-/** Options du sélecteur de cible : `""` = l'app racine, sinon le NOM du paquet du module. */
-function targetOptions(
-  targets: IScaffoldTarget[],
-): { value: string; label: string }[] {
-  return targets.map((t) =>
-    t.kind === "app"
-      ? { value: "", label: `${t.name} — application racine` }
-      : { value: t.name, label: `${t.name} — module` },
-  );
-}
-
 interface QuestionFieldProps {
   question: IScaffoldQuestion;
   value: string | boolean | string[] | undefined;
   error: string | null;
-  targets: IScaffoldTarget[];
   onChange: (key: string, value: string | boolean | string[]) => void;
 }
 
-/** Un contrôle, choisi par le TYPE de la question (+ le cas particulier de la cible). */
+/**
+ * Un contrôle, choisi par le TYPE de la question. La cible (`module`) arrive
+ * en `choice` : le serveur l'hydrate des cibles réelles (`hydrateQuestion`,
+ * source `targets`), la même règle que le terminal.
+ */
 function QuestionField({
   question,
   value,
   error,
-  targets,
   onChange,
 }: QuestionFieldProps) {
-  // La cible n'est JAMAIS du texte libre : une faute de frappe donnerait un refus du
-  // moteur (« module inconnu ») là où la liste des modules du projet est connue.
-  if (question.key === "module") {
-    return (
-      <Select
-        label={question.label}
-        description="Où le code est écrit."
-        data={targetOptions(targets)}
-        value={typeof value === "string" ? value : ""}
-        onChange={(v) => onChange(question.key, v ?? "")}
-        allowDeselect={false}
-        error={error}
-      />
-    );
-  }
-
   if (question.type === "boolean") {
     const box = (
       <Checkbox
@@ -203,7 +177,6 @@ export interface CreateFormProps {
   spec: IScaffoldTypeSpec;
   answers: TAnswers;
   errors: Record<string, string>;
-  targets: IScaffoldTarget[];
   /** Capacités CONSTATÉES par le serveur — décident des questions `askIf`. */
   caps: IScaffoldCaps;
   onChange: (key: string, value: string | boolean | string[]) => void;
@@ -219,7 +192,6 @@ export function CreateForm({
   spec,
   answers,
   errors,
-  targets,
   caps,
   onChange,
   entity,
@@ -274,7 +246,6 @@ export function CreateForm({
         question={q}
         value={answers[q.key]}
         error={errors[q.key] ?? validateAnswerLive(q, answers[q.key])}
-        targets={targets}
         onChange={onChange}
       />
     );
