@@ -369,6 +369,23 @@ pour l'environnement **visé**, avec les valeurs présentes **ici** : on ne simu
 déploiement, on demande ce qui manquera là-bas. Le rapport l'annonce en tête, et sort en erreur
 si une variable requise à destination n'a aucune valeur.
 
+Avec `--live`, `doctor` démarre aussi l'application VISÉE (sans ouvrir de port) et dit où
+ses briques durables — comptes, jetons, passkeys, audit, webhooks, notifications — rangeront
+leurs données ([`stores.ts`](../src/kernel/checks/stores.ts)). Il rejoue pour cela la décision
+du serveur ([`resolveAutoStore`](../src/config/infra.ts)), avec l'infra de l'environnement
+visé :
+
+| Ce que ferait le serveur là-bas                                       | Ce que dit `doctor --live --env production`                    |
+| --------------------------------------------------------------------- | -------------------------------------------------------------- |
+| une brique durable en `memory` (écrite, ou faute de moteur durable)   | **manquement** — sortie non nulle, la brique et le geste       |
+| une base SQLite **en mémoire** (`NF_DATABASE_URL=sqlite::memory:`)    | **manquement**                                                 |
+| le SQLite local **par défaut** — rien n'est déclaré                   | **constat** — valable pour un exemplaire sur volume persistant |
+| une base déclarée, SQLite fichier compris (`sqlite:///var/data/a.db`) | rien                                                           |
+
+Le démarrage, lui, ne refuse rien de tout cela : un banc éphémère ou une instance unique sur
+volume persistant sont des usages légitimes. Le refus appartient au contrôle qu'on lance avant
+de déployer.
+
 `doctor` signale aussi un `.env` **suivi par git** — l'historique garde les secrets même après
 suppression. Sans dépôt git, il ne conclut pas : il énonce le contrôle comme
 non fait.

@@ -33,6 +33,7 @@ import {
   type IProvidedService,
 } from "./gating";
 import type { IModuleGated } from "../moduleGating";
+import { checkTargetStores, type IStoresCheckInput } from "./stores";
 
 /**
  * Les familles que seul un boot peut renseigner.
@@ -47,6 +48,7 @@ export const LIVE_FAMILIES = [
   "oauth",
   "delivered",
   "gating",
+  "stores",
 ] as const;
 
 /** Une famille que seul un boot peut renseigner. */
@@ -62,7 +64,11 @@ export interface ILiveFinding {
     | "delivered-copy-outdated"
     | "delivered-copy-missing"
     | "delivered-contribution-failed"
-    | "service-lost";
+    | "service-lost"
+    /** Une brique durable rangée en mémoire dans l'environnement visé. */
+    | "store-volatile"
+    /** Une brique sur le SQLite local PAR DÉFAUT — un constat, pas un manquement. */
+    | "store-local-default";
   /**
    * La phrase du PRODUCTEUR, telle qu'il l'a écrite.
    *
@@ -639,13 +645,17 @@ export async function collectLiveReport(
   caller: IAdminCaller,
   target: ITargetContext | null = null,
 ): Promise<ILiveResult> {
-  const [migrations, firewall, oauth, delivered, gating] = await Promise.all([
-    checkMigrations(broker, caller),
-    checkFirewall(broker, caller),
-    checkOAuth(broker, caller),
-    checkDelivered(broker, caller),
-    checkTargetEnv(broker, caller, target),
-  ]);
+  // Les deux boots cibles (services, stores) partent ENSEMBLE : chacun coûte
+  // un démarrage, les enchaîner doublerait l'attente pour rien.
+  const [migrations, firewall, oauth, delivered, gating, stores] =
+    await Promise.all([
+      checkMigrations(broker, caller),
+      checkFirewall(broker, caller),
+      checkOAuth(broker, caller),
+      checkDelivered(broker, caller),
+      checkTargetEnv(broker, caller, target),
+      checkStores(target),
+    ]);
   return {
     findings: [
       ...migrations.findings,
@@ -653,6 +663,7 @@ export async function collectLiveReport(
       ...oauth.findings,
       ...delivered.findings,
       ...gating.findings,
+      ...stores.findings,
     ],
     ...(gating.gated.length > 0 ? { gatedModules: gating.gated } : {}),
     execution: {
@@ -661,7 +672,49 @@ export async function collectLiveReport(
       oauth: oauth.execution,
       delivered: delivered.execution,
       gating: gating.execution,
+      stores: stores.execution,
     },
+  };
+}
+
+/**
+ * Où l'environnement visé rangera ses données durables.
+ *
+ * La règle vit dans `stores.ts` (rejeu de la décision du serveur) ; ici, on
+ * traduit ses constats dans la forme de l'étage 2 — le geste en `action`,
+ * pour qu'il se copie.
+ */
+async function checkStores(target: ITargetContext | null): Promise<{
+  findings: ILiveFinding[];
+  execution: IExecution;
+}> {
+  const result = await checkTargetStores({
+    targetEnv: target?.targetEnv ?? null,
+    readStores:
+      target?.readStores ??
+      (() =>
+        Promise.resolve({
+          ok: false,
+          reason:
+            "aucune lecture des stores de l'environnement visé n'a été fournie",
+          short: "non lisible",
+        })),
+    // Sans lecture fournie, AUCUNE infra n'est supposée : une infra vide
+    // ferait conclure « rien de déclaré » sur une application qui déclare tout.
+    readInfra:
+      target?.readInfra ??
+      (() => {
+        throw new Error("aucune lecture de l'infra visée n'a été fournie");
+      }),
+  });
+  return {
+    findings: result.findings.map((f) => ({
+      kind: f.kind,
+      message: f.message,
+      action: f.action,
+      source: "kernel/stores",
+    })),
+    execution: result.execution,
   };
 }
 
@@ -677,6 +730,10 @@ export interface ITargetContext {
   manifest: unknown;
   config: IGatingInput["config"];
   readTarget: IGatingInput["readTarget"];
+  /** Les stores de l'environnement visé (`readTargetStores`) — absent : non contrôlé. */
+  readStores?: IStoresCheckInput["readStores"];
+  /** L'infra de l'environnement visé (`resolveInfra` sur l'environnement du boot cible). */
+  readInfra?: IStoresCheckInput["readInfra"];
 }
 
 /**

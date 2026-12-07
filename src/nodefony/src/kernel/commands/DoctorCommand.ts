@@ -9,7 +9,9 @@ import {
   runDoctorCommand,
 } from "../checks/runDoctor";
 import { collectLiveReport, liveNotRun } from "../checks/live";
-import { readTargetProvision } from "../checks/gating";
+import { readTargetProvision, targetEnvironment } from "../checks/gating";
+import { readTargetStores } from "../checks/stores";
+import { resolveInfra } from "../../config/infra";
 import type { GateConfig } from "../moduleGating";
 import type Kernel from "../Kernel";
 import type { IAdminBrokerLike } from "../inspect/adminSubjects";
@@ -191,6 +193,14 @@ class Check extends Command {
       // leur réponse selon les rôles, et un appelant anonyme obtiendrait une
       // vue amputée. Qui lance cette commande possède déjà le processus.
       const kernel = this.kernel as Kernel | null;
+      const bootInput = {
+        execPath: process.execPath,
+        // Le binaire qui tourne, pas un chemin reconstruit : c'est le seul
+        // qui soit sûrement celui que l'utilisateur vient de lancer.
+        binPath: process.argv[1] ?? "",
+        cwd: kernel?.path ?? start,
+        env: process.env,
+      };
       return await collectLiveReport(broker, localOperatorCaller(), {
         targetEnv,
         manifest: kernel?.options.modules,
@@ -199,14 +209,12 @@ class Check extends Command {
         // poser `NODE_ENV=production` dans celui-ci ferait basculer tout le
         // diagnostic — catalogue, fraîcheur, jusqu'à la lecture des sources.
         // Vécu, et le rapport était faux sans le dire.
-        readTarget: readTargetProvision({
-          execPath: process.execPath,
-          // Le binaire qui tourne, pas un chemin reconstruit : c'est le seul
-          // qui soit sûrement celui que l'utilisateur vient de lancer.
-          binPath: process.argv[1] ?? "",
-          cwd: kernel?.path ?? start,
-          env: process.env,
-        }),
+        readTarget: readTargetProvision(bootInput),
+        readStores: readTargetStores(bootInput),
+        // L'infra que le boot cible lira : MÊME fonction, MÊME environnement
+        // que celui qu'il reçoit (`targetEnvironment`) — jamais une lecture
+        // de ce processus-ci, qui n'est pas l'environnement visé.
+        readInfra: (env) => resolveInfra(targetEnvironment(process.env, env)),
       });
     } catch (e) {
       return liveNotRun(

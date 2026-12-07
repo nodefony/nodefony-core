@@ -728,6 +728,7 @@ describe("À FAIRE ENSUITE — un geste long garde ce qu'il répare", () => {
           oauth: { ran: true },
           delivered: { ran: true },
           gating: { ran: true },
+          stores: { ran: true },
         },
       },
     });
