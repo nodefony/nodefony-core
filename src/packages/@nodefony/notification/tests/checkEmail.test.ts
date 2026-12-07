@@ -268,6 +268,65 @@ describe("checkEmail — fonctions ignorées et dégradations", () => {
   });
 });
 
+describe("checkEmail — coût linéaire sur un HTML qu'il ne maîtrise pas", () => {
+  // Chaque entrée répète un DÉBUT sans sa FIN : une expression à terminateur
+  // obligatoire y reparcourt la fin du texte depuis chaque position (35 s
+  // mesurées pour un <style> de 200 Ko sans accolade fermante). Linéaire, la
+  // même entrée se lit en quelques millisecondes : la borne de 2 s laisse un
+  // facteur mille, ce n'est pas un banc de performance.
+  const N = 40_000;
+  const cases: Record<string, string> = {
+    "<style> sans accolade fermante": `<style>.a{${"x:".repeat(N)}</style>`,
+    "<style> fait d'espaces": `<style>${" ".repeat(N * 5)}</style>`,
+    "@import sans point-virgule": `<style>${"@import".repeat(N)}</style>`,
+    "@font-face sans accolade": `<style>${"@font-face".repeat(N)}</style>`,
+    "@media sans accolade": `<style>${"@media".repeat(N)}</style>`,
+    "!important dans une feuille": `<style>${"!important".repeat(N)}</style>`,
+    "url( sans parenthèse fermante": `<p style="background:${"url(".repeat(N)}">x</p>`,
+    "chiffres sans unité": `<p style="width: ${"1".repeat(N * 5)}">x</p>`,
+    "balise jamais fermée": "<a ".repeat(N),
+    "attributs à guillemet ouvert": '<a b="'.repeat(N),
+    "commentaires jamais fermés": "<!--".repeat(N),
+    "<style> jamais fermé": "<style>".repeat(N),
+    "<title> jamais fermé": "<title>".repeat(N),
+    "table centrée à marge": "<td align=center style=margin:".repeat(N),
+  };
+  for (const [label, html] of Object.entries(cases)) {
+    it(label, () => {
+      const started = performance.now();
+      checkEmail({ subject: "s", text: "t", html });
+      expect(performance.now() - started).toBeLessThan(2000);
+    });
+  }
+
+  it("une entité hors de l'Unicode ne fait pas lever le contrôle", () => {
+    const message = email("x");
+    expect(() =>
+      checkEmail({
+        ...message,
+        html: message.html.replace("Bienvenue</title>", "&#99999999;</title>"),
+      }),
+    ).not.toThrow();
+  });
+});
+
+describe("checkEmail — lecture du HTML", () => {
+  it("un commentaire jamais fermé court jusqu'à la fin : rien n'y est relevé", () => {
+    expect(
+      codes(checkEmail(email('x<!-- <svg></svg><img src="a.png">'))),
+    ).toEqual([]);
+  });
+
+  it("le contenu d'un <style> est une feuille, pas du balisage — même avec un « < » dedans", () => {
+    const verdicts = checkEmail(
+      email("x", '<style>.a::after{content:"<svg>"}</style>'),
+      { degradations: {} },
+    );
+    expect(codes(verdicts)).not.toContain("forbidden-element");
+    expect(verdicts.map((v) => v.feature)).toContain("<style> element");
+  });
+});
+
 describe("stripCssComments — une feuille d'application part sans commentaires", () => {
   it("retire les commentaires, garde les chaînes qui en ont l'air", () => {
     expect(

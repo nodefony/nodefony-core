@@ -1,5 +1,6 @@
 import type { IComposedMessage } from "../../interfaces/IComposedMessage";
 import { EMAIL_CLIENT_SUPPORT } from "./emailClientSupport";
+import { stripCssComments } from "./inlineStyles";
 
 /**
  * Ce que chaque messagerie ignore, réduit à ce que {@link checkEmail} consulte
@@ -324,6 +325,61 @@ function clip(text: string): string {
     : `${flat.slice(0, EXCERPT_LENGTH - 1)}…`;
 }
 
+/*
+ * LINÉARITÉ — le contrôle lit un HTML qu'il ne maîtrise pas (`checkEmail` est
+ * public) : aucune expression ne suit une classe sans borne d'un terminateur
+ * OBLIGATOIRE (`[^{}]*\{`, `[^>]*>`, `[\s\S]*?-->`). Sans terminateur, chaque
+ * position de départ reparcourt la fin du texte : coût quadratique, la boucle
+ * d'événements bloquée des minutes sur un `<style>` sans accolade fermante.
+ * On cherche le DÉBUT par une expression sans terminateur, la fin par
+ * `indexOf` — et un début sans fin après lui arrête la recherche : aucun début
+ * plus loin n'en aurait. Banc : `checkEmail.test.ts` « coût linéaire ».
+ */
+
+/**
+ * Retire chaque passage qui va d'un début (`start`, expression GLOBALE) au
+ * premier `end` qui le suit, `end` compris.
+ */
+function removeThrough(text: string, start: RegExp, end: string): string {
+  let out = "";
+  let from = 0;
+  start.lastIndex = 0;
+  for (let match = start.exec(text); match !== null; match = start.exec(text)) {
+    const stop = text.indexOf(end, start.lastIndex);
+    if (stop === -1) break;
+    out += text.slice(from, match.index);
+    from = stop + end.length;
+    start.lastIndex = from;
+  }
+  return out + text.slice(from);
+}
+
+/**
+ * Le passage qui suit le premier `open` (expression GLOBALE, jusqu'à son `>`)
+ * et précède le `close` suivant (expression GLOBALE) ; `null` sans l'un d'eux.
+ */
+function elementBody(
+  text: string,
+  open: RegExp,
+  close: RegExp,
+  from: number,
+): {
+  readonly start: number;
+  readonly head: number;
+  readonly end: number;
+  readonly after: number;
+} | null {
+  open.lastIndex = from;
+  const match = open.exec(text);
+  if (match === null) return null;
+  const head = text.indexOf(">", open.lastIndex);
+  if (head === -1) return null;
+  close.lastIndex = head + 1;
+  const end = close.exec(text);
+  if (end === null) return null;
+  return { start: match.index, head, end: end.index, after: close.lastIndex };
+}
+
 /** Entités nommées qu'un sérialiseur HTML écrit dans un attribut ou un titre. */
 const NAMED_ENTITIES: Readonly<Record<string, string>> = {
   quot: '"',
@@ -339,8 +395,15 @@ function decodeEntities(text: string): string {
   return text.replace(
     /&(?:#(\d+)|#x([0-9a-f]+)|(quot|apos|amp|lt|gt|nbsp));/gi,
     (whole, dec?: string, hex?: string, name?: string) => {
-      if (dec !== undefined) return String.fromCodePoint(Number(dec));
-      if (hex !== undefined) return String.fromCodePoint(parseInt(hex, 16));
+      const code =
+        dec !== undefined
+          ? Number(dec)
+          : hex !== undefined
+            ? parseInt(hex, 16)
+            : null;
+      // Hors de l'Unicode, `fromCodePoint` lève : l'entité reste écrite.
+      if (code !== null)
+        return code <= 0x10ffff ? String.fromCodePoint(code) : whole;
       return NAMED_ENTITIES[name?.toLowerCase() ?? ""] ?? whole;
     },
   );
@@ -455,15 +518,16 @@ function scanValue(
     );
   }
   // Sans les adresses ni les couleurs hexadécimales (`#1e2` n'est pas une unité).
-  const plain = value
-    .replace(/url\([^)]*\)/gi, "")
-    .replace(/#[0-9a-f]{3,8}\b/gi, "");
+  const plain = removeThrough(value, /url\(/gi, ")").replace(
+    /#[0-9a-f]{3,8}\b/gi,
+    "",
+  );
   for (const [, name = ""] of plain.matchAll(/([a-z-]+)\(/gi)) {
     const slug = CSS_FUNCTIONS[name.toLowerCase()];
     if (slug !== undefined) scan.use(slug, excerpt);
   }
   for (const [, unit = ""] of plain.matchAll(
-    /(?:^|[^\w.-])(?:\d+\.?\d*|\.\d+)([a-z]+|%)/gi,
+    /(?:^|[^\w.-])(?:\d+(?:\.\d*)?|\.\d+)([a-z]+|%)/gi,
   )) {
     const lower = unit.toLowerCase();
     if (lower === "%") scan.use("css-unit-percent", excerpt);
@@ -483,7 +547,7 @@ function scanValue(
 
 /** Retire les blocs d'une règle `@nom` (accolades imbriquées comprises). */
 function withoutAtBlocks(css: string, name: string): string {
-  const pattern = new RegExp(`@${name}\\b[^{]*\\{`, "gi");
+  const pattern = new RegExp(`@${name}\\b`, "gi");
   let out = "";
   let from = 0;
   for (
@@ -491,9 +555,11 @@ function withoutAtBlocks(css: string, name: string): string {
     match !== null;
     match = pattern.exec(css)
   ) {
+    const brace = css.indexOf("{", pattern.lastIndex);
+    if (brace === -1) break;
     out += css.slice(from, match.index);
     let depth = 1;
-    let index = match.index + match[0].length;
+    let index = brace + 1;
     while (index < css.length && depth > 0) {
       const char = css.charAt(index);
       if (char === "{") depth++;
@@ -506,10 +572,58 @@ function withoutAtBlocks(css: string, name: string): string {
   return out + css.slice(from);
 }
 
+/**
+ * Les règles `sélecteur { déclarations }` d'une feuille sans préludes `@`, en
+ * UN parcours : un bloc sans accolade fermante n'est pas une règle, et ce qui
+ * précède une seconde `{` ouverte n'est pas son sélecteur.
+ */
+function rulesOf(css: string): [string, string][] {
+  const rules: [string, string][] = [];
+  let selectorStart = 0;
+  let open = -1;
+  for (let index = 0; index < css.length; index++) {
+    const char = css.charCodeAt(index);
+    if (char === 123 /* { */) {
+      if (open !== -1) selectorStart = open + 1;
+      open = index;
+    } else if (char === 125 /* } */) {
+      if (open !== -1) {
+        rules.push([
+          css.slice(selectorStart, open),
+          css.slice(open + 1, index),
+        ]);
+      }
+      open = -1;
+      selectorStart = index + 1;
+    }
+  }
+  return rules;
+}
+
+/**
+ * Le HTML sans ses commentaires. Un commentaire jamais fermé court jusqu'à la
+ * fin du document, comme le lit un navigateur (WHATWG HTML).
+ */
+function withoutHtmlComments(html: string): string {
+  let out = "";
+  let from = 0;
+  for (
+    let at = html.indexOf("<!--");
+    at !== -1;
+    at = html.indexOf("<!--", from)
+  ) {
+    out += html.slice(from, at);
+    const end = html.indexOf("-->", at + 4);
+    if (end === -1) return out;
+    from = end + 3;
+  }
+  return out + html.slice(from);
+}
+
 /** Relève une feuille (`<style>`) : règles `@`, sélecteurs, déclarations. */
 function scanStylesheet(raw: string, scan: Scan): void {
-  if (/\/\*[\s\S]*?\*\//.test(raw)) scan.use("css-comments", "/* … */");
-  let css = raw.replace(/\/\*[\s\S]*?\*\//g, "");
+  let css = stripCssComments(raw);
+  if (css.length !== raw.length) scan.use("css-comments", "/* … */");
   for (const [whole, name = "", prelude = ""] of css.matchAll(
     /@([a-z-]+)([^{;]*)/gi,
   )) {
@@ -523,12 +637,10 @@ function scanStylesheet(raw: string, scan: Scan): void {
   }
   // Ce que déclarent @font-face et @keyframes ne s'applique à aucun élément.
   css = withoutAtBlocks(withoutAtBlocks(css, "font-face"), "keyframes");
-  css = css.replace(/@import[^;]*;/gi, "");
+  css = removeThrough(css, /@import/gi, ";");
   // Préludes des règles `@` : il reste les règles et leurs déclarations.
-  css = css.replace(/@[a-z-]+[^{]*\{/gi, "");
-  for (const [, selector = "", body = ""] of css.matchAll(
-    /([^{}]*)\{([^{}]*)\}/g,
-  )) {
+  css = removeThrough(css, /@[a-z-]+/gi, "{");
+  for (const [selector, body] of rulesOf(css)) {
     for (const [pseudo, colons = "", name = ""] of selector.matchAll(
       /(::?)([a-z-]+)/gi,
     )) {
@@ -756,6 +868,12 @@ export function checkEmail(
   );
 }
 
+const TAG_OPEN = /<([a-zA-Z][a-zA-Z0-9-]*)/g;
+const STYLE_OPEN = /<style\b/gi;
+const STYLE_CLOSE = /<\/style\s*>/gi;
+const TITLE_OPEN = /<title\b/gi;
+const TITLE_CLOSE = /<\/title\s*>/gi;
+
 /** Relève le HTML : balises, feuilles, tailles, titre. */
 function scanHtml(html: string, subject: string | undefined, scan: Scan): void {
   if (/<!doctype\s+html\s*>/i.test(html))
@@ -763,20 +881,36 @@ function scanHtml(html: string, subject: string | undefined, scan: Scan): void {
   if (html.includes("<!--")) scan.use("html-comments", "<!-- … -->");
   // Le contenu des commentaires (conditionnels d'Outlook compris) ne s'affiche
   // que dans le client qu'il vise : il n'est pas relevé, comme chez Mailpit.
-  const visible = html.replace(/<!--[\s\S]*?-->/g, "");
+  const visible = withoutHtmlComments(html);
+  // Le contenu des `<style>` part à la feuille ; la balise reste au balisage.
   const styles: string[] = [];
-  for (const [, body = ""] of visible.matchAll(
-    /<style\b[^>]*>([\s\S]*?)<\/style>/gi,
-  )) {
-    styles.push(body);
+  let markup = "";
+  let from = 0;
+  for (
+    let block = elementBody(visible, STYLE_OPEN, STYLE_CLOSE, 0);
+    block !== null;
+    block = elementBody(visible, STYLE_OPEN, STYLE_CLOSE, from)
+  ) {
+    styles.push(visible.slice(block.head + 1, block.end));
+    markup += `${visible.slice(from, block.head + 1)}</style>`;
+    from = block.after;
   }
-  const markup = visible.replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, (tag) =>
-    tag.replace(/>[\s\S]*<\//, "></"),
-  );
-  for (const [tag, name = "", rest = ""] of markup.matchAll(
-    /<([a-zA-Z][a-zA-Z0-9-]*)\b([^>]*)>/g,
-  )) {
-    scanTag(name.toLowerCase(), tag, attributesOf(rest), scan);
+  markup += visible.slice(from);
+  TAG_OPEN.lastIndex = 0;
+  for (
+    let match = TAG_OPEN.exec(markup);
+    match !== null;
+    match = TAG_OPEN.exec(markup)
+  ) {
+    const close = markup.indexOf(">", TAG_OPEN.lastIndex);
+    if (close === -1) break;
+    scanTag(
+      (match[1] ?? "").toLowerCase(),
+      markup.slice(match.index, close + 1),
+      attributesOf(markup.slice(TAG_OPEN.lastIndex, close)),
+      scan,
+    );
+    TAG_OPEN.lastIndex = close + 1;
   }
   for (const block of styles) scanStylesheet(block, scan);
   const styleBytes = styles.reduce(
@@ -798,7 +932,9 @@ function scanHtml(html: string, subject: string | undefined, scan: Scan): void {
       "<html>",
     );
   }
-  const title = /<title\b[^>]*>([\s\S]*?)<\/title>/i.exec(visible)?.[1];
+  const block = elementBody(visible, TITLE_OPEN, TITLE_CLOSE, 0);
+  const title =
+    block === null ? undefined : visible.slice(block.head + 1, block.end);
   if (title !== undefined && subject !== undefined) {
     const shown = decodeEntities(title).replace(/\s+/g, " ").trim();
     if (shown !== subject.replace(/\s+/g, " ").trim()) {
