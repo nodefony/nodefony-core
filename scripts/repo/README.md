@@ -52,7 +52,7 @@ Verrou « un run long occupe l'arbre » — tenu, libéré, orphelin, et la CLI 
 Rend le module de la DÉMO de l'application de développement (#747), puis le bâtit et le vérifie au typecheck.
 
 - **Usage** : `node scripts/repo/render-demo.mjs`
-- **Appelé par** : `npm run build` · `npm run build:force`
+- **Appelé par** : `npm run build` · `npm run build:force` · `.githooks/pre-push`
 
 ## [`safe-commit.sh`](safe-commit.sh)
 
