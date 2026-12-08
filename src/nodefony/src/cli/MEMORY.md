@@ -28,6 +28,7 @@
 - Si `commander: false` → `this.commander = null` (ne jamais appeler setCommandVersion ensuite)
 - `initCommander()` ajoute `-i/--interactive`, `-d/--debug`, `-v/--version` automatiquement
 - `autostart` / `asciify` / `signals` / `autoLogger` / `promiseRejection` : désactiver dans les tests
+- Filet `promiseRejection` (`Cli.listenRejection`) : rejet non géré → 1 ligne WARNING (`thrownMessage`, pile en `debug` seulement), jamais `console.trace`. Registre `#rejections` = `Map` FIFO bornée à `MAX_TRACKED_REJECTIONS` (100), éviction O(1) par l’ordre d’insertion ; garde le TEXTE, jamais la raison brute. `Cli.unhandledRejections` = même `Map`, `@deprecated` (retrait v11, cible = plus de registre du tout).
 
 **Signaux idempotents (`handleSignals`)** : `signalHandler` arme `shuttingDown` au 1ᵉʳ signal (drain gracieux → `terminate()`) ; un 2ᵉ signal (Ctrl+C insistant, ou SIGTERM du DevSupervisor qui suit le SIGINT du terminal) → `process.exit(128 + SIGNUM[signal])` FORCÉ (SIGINT=2/SIGTERM=15/SIGHUP=1/SIGQUIT=3). Avant : handler non idempotent → 2ᵉ signal relançait un `terminate()` complet (double `onTerminate`, double SHUTDOWN serveurs). Pattern graceful standard : 1ᵉʳ draine, 2ᵉ tue.
 
