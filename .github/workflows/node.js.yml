@@ -1074,11 +1074,14 @@ jobs:
       # Même règle pour `grpcurl` (#695, critère 53) : installé sur les seules
       # lignes Linux (étape « Installer grpcurl »), énoncé absent ailleurs.
       # Et pour `ffmpeg` (#1146) : lecteur HLS réel du banc `renderBytes`,
-      # installé sur Linux (étape « Installer ffmpeg »), énoncé absent ailleurs.
+      # installé sur UNE seule ligne — Linux, Node 26, développement (#1165) —
+      # énoncé absent sur toutes les autres. L'interopérabilité HLS ne dépend ni
+      # de la version de Node ni du mode, et chaque installation expose le job
+      # au miroir apt du runner.
       NF_KEYCLOAK_ISSUER: ${{ matrix.os == 'ubuntu-latest' && 'https://localhost:8444/realms/nodefony' || '' }}
       NF_KEYCLOAK_CLIENT_ID: ${{ matrix.os == 'ubuntu-latest' && 'nodefony-dev' || '' }}
       NF_KEYCLOAK_CLIENT_SECRET: ${{ matrix.os == 'ubuntu-latest' && 'nodefony-dev-keycloak-secret' || '' }}
-      NF_GATES_ALLOW: ${{ matrix.os != 'ubuntu-latest' && 'NF_KEYCLOAK_ISSUER,grpcurl,ffmpeg' || '' }}
+      NF_GATES_ALLOW: ${{ matrix.os != 'ubuntu-latest' && 'NF_KEYCLOAK_ISSUER,grpcurl,ffmpeg' || ((matrix.node-version != '26.x' || matrix.mode != 'development') && 'ffmpeg' || '') }}
 
     steps:
       - name: Checkout
@@ -1263,13 +1266,38 @@ jobs:
       # (`http/…/renderBytes.test.ts`, #1146) : ffmpeg lit une playlist
       # `EXT-X-BYTERANGE` servie depuis la mémoire. Paquet de la distribution,
       # installé seulement s'il manque à l'image du runner.
+      # ffmpeg (#1165) : une seule ligne, et le moins possible de miroir apt.
+      # Les paquets se gardent en cache, clé sur l'IMAGE du runner (ses
+      # bibliothèques changent avec elle). Cache absent : apt les TÉLÉCHARGE
+      # dans ce dossier sans les installer ; présent ou non, l'installation est
+      # le même `dpkg -i`, donc le chemin du cache est éprouvé à chaque run.
+      # Le miroir a déjà mangé un job entier (1 103 s, annulé) : l'étape est
+      # bornée, un miroir lent la fait échouer en la NOMMANT.
+      - name: Cache des paquets ffmpeg
+        if: runner.os == 'Linux' && matrix.node-version == '26.x' && matrix.mode == 'development'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ffmpeg-debs
+          key: ffmpeg-debs-${{ runner.os }}-${{ runner.arch }}-${{ env.ImageOS }}-${{ env.ImageVersion }}
+
       - name: Installer ffmpeg
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && matrix.node-version == '26.x' && matrix.mode == 'development'
+        timeout-minutes: 5
         shell: bash
         run: |
+          DEBS="$HOME/.cache/ffmpeg-debs"
           if ! command -v ffmpeg >/dev/null; then
-            sudo apt-get update -q
-            sudo apt-get install -y -q --no-install-recommends ffmpeg
+            if ! compgen -G "$DEBS/*.deb" >/dev/null; then
+              APT=(-o Acquire::Retries=3 -o Acquire::http::Timeout=30)
+              mkdir -p "$DEBS/partial"
+              sudo apt-get update -q "${APT[@]}"
+              sudo apt-get install -y -q --no-install-recommends --download-only \
+                "${APT[@]}" -o Dir::Cache::archives="$DEBS" ffmpeg
+              # Ce que le cache emporte : les .deb seuls, lisibles par le runner.
+              sudo rm -rf "$DEBS/partial" "$DEBS/lock"
+              sudo chown -R "$(id -u):$(id -g)" "$DEBS"
+            fi
+            sudo dpkg -i "$DEBS"/*.deb > /dev/null
           fi
           ffmpeg -version | head -1
 
