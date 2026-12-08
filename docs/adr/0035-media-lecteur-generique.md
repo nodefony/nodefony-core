@@ -867,7 +867,7 @@ existant — doit franchir ces seuils pour continuer :
 | hls.js accepte-t-il un TS sans vidéo (`fLoader`) ?  | son continu en direct, 10 min sans erreur |
 | Synchronisation image / son                         | écart ≤ 40 ms, stable                     |
 
-**Prototype mesuré le 2026-12-07** (hors dépôt : ffmpeg 7.1, décodeur
+**Prototype mesuré le 2026-12-07** (ffmpeg 7.1, décodeur
 `h264` et son analyseur seuls, `--disable-everything --disable-asm`, LGPL ;
 Emscripten 7.0.3, `-O3 -msimd128 -flto`, mono-fil ; une enveloppe C qui
 décode un flux Annex B et rend une empreinte MD5 de chaque image) sur un
@@ -884,8 +884,7 @@ Repère : le ffmpeg natif, avec son assembleur, décode le même extrait à
 117 i/s sur un cœur. La marge de vitesse est mince : le rendu (envoi des
 plans YUV à WebGL) et le son ne sont pas comptés.
 
-**Intégration dans Chrome mesurée le 2026-12-08** (hors dépôt, à côté du
-prototype : page, Worker, banc). Chrome 158 sans écran, même portable,
+**Intégration dans Chrome mesurée le 2026-12-08** (page, Worker, banc). Chrome 158 sans écran, même portable,
 hls.js 1.7.4 **non modifié** ; le direct est servi par le banc en fenêtre
 glissante (6 segments de 2 s) calée sur l'horloge. Le montage :
 
@@ -949,6 +948,11 @@ la boucle de l'extrait laissait 0,3 s de silence absent à chaque couture
 chargé à part, LGPL, en Worker) **reste une décision de l'auteur** : le gain
 est le PAFF en pleine qualité sur Chrome de bureau sans ré-encodage du Pi ;
 le coût, ce qui suit.
+
+Le prototype et ses deux bancs sont rangés **dans l'application**, comme la
+tranche `strip` : `app/frontend/wasm/wasmH264/` (recette `build.sh`, qui
+redonne le binaire mesuré à l'octet près ; mode d'emploi des bancs dans son
+`README.md`). Pas dans la lib : il ne sert que ce projet privé.
 
 Coûts à ne pas sous-estimer : LGPL (module chargé à part, sources fournies),
 brevets H.264, en-têtes COOP/COEP si multi-fil, perte du plein écran et de
@@ -1269,8 +1273,8 @@ firstSegmentMs })` : `respond(id, file, query)` rend une réponse simple
 
 6. **Prototype du décodeur de secours** (f), seulement si le test WebCodecs
    échoue, et borné par ses seuils. _Condition remplie le 2026-12-07_ :
-   WebCodecs échoue sur le PAFF (e). **Fait** (2026-12-07 et 08, hors
-   dépôt) : les cinq seuils franchis (f). Le module lui-même attend la
+   WebCodecs échoue sur le PAFF (e). **Fait** (2026-12-07 et 08) : les cinq
+   seuils franchis (f). Le module lui-même attend la
    décision de l'auteur.
 
 ## Conséquences
