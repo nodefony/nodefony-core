@@ -20,7 +20,7 @@ import WebSocket from "ws";
 import {
   THRESHOLDS,
   retention,
-  serverHeap,
+  serverMemory,
   setSyslogRing,
 } from "../helpers/retention.js";
 import { asError } from "../helpers/wsText";
@@ -153,7 +153,7 @@ describe("LOAD — WS messages (axis 2: throughput + broadcast)", function () {
       const assertRetention = await retention(
         "sustained — 10 sockets echoing frames",
         {
-          probe: serverHeap,
+          probe: serverMemory,
           act: async () => {
             await round();
           },

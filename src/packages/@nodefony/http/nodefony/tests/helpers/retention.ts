@@ -7,7 +7,11 @@
  */
 import { expect } from "vitest";
 import https from "node:https";
-import { measureRetention, type IRetentionPlan } from "./heapSlope.js";
+import {
+  measureRetention,
+  type IMemorySample,
+  type IRetentionPlan,
+} from "./heapSlope.js";
 import { asError } from "./wsText";
 
 const PROBE = { hostname: "localhost", port: 5152, rejectUnauthorized: false };
@@ -30,12 +34,28 @@ function probeJson(path: string): Promise<Record<string, unknown>> {
   });
 }
 
-async function probeMemory(field: "heapUsed" | "external"): Promise<number> {
-  const value = (await probeJson("/nodefony/test/memory"))[field];
+function numberField(r: Record<string, unknown>, field: string): number {
+  const value = r[field];
   if (typeof value !== "number") {
     throw new Error(`/nodefony/test/memory : champ ${field} absent`);
   }
   return value;
+}
+
+async function probeMemory(field: "heapUsed" | "external"): Promise<number> {
+  return numberField(await probeJson("/nodefony/test/memory"), field);
+}
+
+/**
+ * Tas ET mémoire externe du serveur de banc, lus dans la MÊME réponse (un seul
+ * GC forcé, un seul instant) — la sonde des boucles de rétention.
+ */
+export async function serverMemory(): Promise<IMemorySample> {
+  const r = await probeJson("/nodefony/test/memory");
+  return {
+    heap: numberField(r, "heapUsed"),
+    external: numberField(r, "external"),
+  };
 }
 
 /** Tas du serveur de banc, relevé APRÈS un GC forcé (`/nodefony/test/memory`). */
@@ -130,9 +150,9 @@ export const THRESHOLDS = {
   /**
    * GET servis par `renderBytes` (#1146), en alternance 200 / 206 / 416 —
    * (0,05 Ko, serveur neuf) ; le seuil commun s'y applique. Vu ROUGE sur une
-   * fuite témoin de 2 Kio par requête (2,01 puis 2,12 Ko). ⚠️ La pente lit le
-   * TAS : un `Uint8Array` retenu vit en mémoire externe et y échappe — un
-   * témoin du même poids en octets bruts n'a rendu que 0,16 Ko.
+   * fuite témoin de 2 Kio par requête (2,01 puis 2,12 Ko). Le même poids en
+   * octets bruts (`Uint8Array`) ne monte le tas que de 0,15 Ko : c'est la pente
+   * EXTERNE ({@link EXTERNAL_THRESHOLDS}) qui le voit, à 2,00 Ko.
    */
   byteRange: 1024,
   // Bancs de charge (`npm run test:load`, 10 passages sur serveur neuf), par
@@ -211,7 +231,39 @@ export const THRESHOLDS = {
   wsIdleAfterFrame: 16 * 1024,
 } as const;
 
+/**
+ * Octets de mémoire EXTERNE retenus par unité au-delà desquels une boucle est
+ * déclarée fuyante — la seconde pente de {@link retention}, relevée dans la
+ * même réponse que le tas.
+ *
+ * Pourquoi une seconde pente : le contenu d'un `ArrayBuffer` (`Uint8Array`,
+ * `Buffer`) vit HORS du tas V8. Une fuite témoin de 2 Kio d'octets bruts par
+ * requête (`renderBytes`, #1146) ne montait le tas que de 0,15 Ko — sous le
+ * seuil, gate vert ; la pente externe la chiffre à 2,00 Ko.
+ *
+ * 10 passages de `npm run test:load`, chacun sur un serveur NEUF : 0,00 Ko sur
+ * presque tous les scénarios, maximum 0,43 Ko (handshakes WS refusés : un
+ * palier de 64 Ko d'une réserve de tampons, qui redescend). Le seuil commun de
+ * 1 Ko est celui du tas : ×2,3 sur le pire bruit, la MOITIÉ de la fuite témoin.
+ */
+export const EXTERNAL_THRESHOLDS = {
+  common: 1024,
+  /**
+   * POST de plus de 256 Kio vers une route inconnue : les corps encore en vol
+   * pendant la fermeture attardée font varier la mémoire externe de plusieurs
+   * Mo d'un relevé à l'autre, sans tendance — pente de −4,50 à 19,18 Ko sur 16
+   * passages. Une fuite de ce scénario retiendrait un corps ENTIER (≥ 256 Kio
+   * par connexion) : le seuil en vaut la moitié, comme le seuil commun vaut la
+   * moitié de sa fuite témoin — ×6,7 le bruit maximal observé.
+   */
+  unroutedLargeBody: 128 * 1024,
+} as const;
+
 const ko = (octets: number): string => `${(octets / 1024).toFixed(2)} Ko`;
+const marginOf = (seuil: number, slope: number): string =>
+  slope <= 0 ? "∞" : `×${(seuil / slope).toFixed(1)}`;
+const mo = (points: number[]): string =>
+  points.map((p) => (p / 1048576).toFixed(2)).join(" ");
 
 /**
  * Mesure ce qu'une boucle retient par unité, PUBLIE la mesure, et rend
@@ -223,6 +275,10 @@ const ko = (octets: number): string => `${(octets / 1024).toFixed(2)} Ko`;
  * jusqu'à 35 Ko par requête, et un conteneur volontairement cassé qui gardait
  * 1 043 scopes est resté vert.
  *
+ * DEUX pentes sur les mêmes relevés : le tas (`seuil`) et la mémoire externe
+ * (`externalSeuil`) — un octet retenu dans un `Uint8Array` n'existe que pour la
+ * seconde.
+ *
  * Une pente au-dessus du seuil est CONFIRMÉE par une seconde fenêtre avant de
  * conclure : une fuite retient à chaque itération, donc elle se retrouve ; un
  * à-coup du serveur de développement (profileur, HMR) ne tombe qu'une fois. Le
@@ -230,31 +286,46 @@ const ko = (octets: number): string => `${(octets / 1024).toFixed(2)} Ko`;
  *
  * @param quoi - libellé de la boucle, repris dans la ligne publiée
  * @param plan - sonde, action, échauffement, paliers et unité
- * @param seuil - octets retenus par unité, pris dans {@link THRESHOLDS}
+ * @param seuil - octets de tas retenus par unité, pris dans {@link THRESHOLDS}
+ * @param externalSeuil - octets de mémoire externe retenus par unité, pris dans
+ *   {@link EXTERNAL_THRESHOLDS}
  * @returns l'assertion, à appeler après les comptes exacts
  */
 export async function retention(
   quoi: string,
   plan: IRetentionPlan,
   seuil: number,
+  externalSeuil: number = EXTERNAL_THRESHOLDS.common,
 ): Promise<() => void> {
   const first = await measureRetention(plan);
-  const confirm =
-    first.slope < seuil ? null : await measureRetention({ ...plan, warmup: 0 });
+  const suspect = first.slope >= seuil || first.externalSlope >= externalSeuil;
+  const confirm = suspect
+    ? await measureRetention({ ...plan, warmup: 0 })
+    : null;
   const verdict = confirm ?? first;
-  const marge =
-    verdict.slope <= 0 ? "∞" : `×${(seuil / verdict.slope).toFixed(1)}`;
   console.log(
     `[retention] ${quoi} : ${ko(first.slope)} / unité` +
       (confirm ? ` → confirmation ${ko(confirm.slope)}` : "") +
-      ` · seuil ${ko(seuil)} · marge ${marge}`,
+      ` · seuil ${ko(seuil)} · marge ${marginOf(seuil, verdict.slope)}`,
+  );
+  console.log(
+    `[external] ${quoi} : ${ko(first.externalSlope)} / unité` +
+      (confirm ? ` → confirmation ${ko(confirm.externalSlope)}` : "") +
+      ` · seuil ${ko(externalSeuil)} · marge ${marginOf(externalSeuil, verdict.externalSlope)}`,
   );
   return () => {
     expect(
       verdict.slope,
       `${quoi} : ${ko(verdict.slope)} retenus par unité, confirmé sur une ` +
         `seconde fenêtre (première : ${ko(first.slope)}). Tas relevé (Mo) : ` +
-        verdict.points.map((p) => (p / 1048576).toFixed(2)).join(" "),
+        mo(verdict.points),
     ).to.be.below(seuil);
+    expect(
+      verdict.externalSlope,
+      `${quoi} : ${ko(verdict.externalSlope)} de mémoire EXTERNE (tampons, ` +
+        `\`Uint8Array\`) retenus par unité, confirmé sur une seconde fenêtre ` +
+        `(première : ${ko(first.externalSlope)}). Externe relevée (Mo) : ` +
+        mo(verdict.externalPoints),
+    ).to.be.below(externalSeuil);
   };
 }

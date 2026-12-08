@@ -14,7 +14,7 @@ import https from "node:https";
 import {
   THRESHOLDS,
   retention,
-  serverHeap,
+  serverMemory,
   setSyslogRing,
 } from "../helpers/retention.js";
 import { asError } from "../helpers/wsText";
@@ -155,7 +155,7 @@ describe("STREAM LOAD — streamFile / download / media (charge)", function () {
       const assertRetention = await retention(
         "streams servis (streamFile + download)",
         {
-          probe: serverHeap,
+          probe: serverMemory,
           act: async (i) => {
             await flood(paths[i % paths.length]!, 50);
           },
