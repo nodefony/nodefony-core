@@ -2435,7 +2435,8 @@
       "output": "",
       "calledBy": [
         "npm run build",
-        "npm run build:force"
+        "npm run build:force",
+        ".githooks/pre-push"
       ],
       "testedBy": []
     },
