@@ -78,6 +78,10 @@ noir au zap, à la reprise ni au déplacement.
 **Deux fondements corrigés** (2026-12-07) : le choix du moteur se fait par la
 capacité (MSE d'abord), plus par le nom du navigateur (D1) ; la langue change
 à chaud, sans relance (D5).
+**Décodeur de secours, prototype** (2026-12-07 et 08, f) : les cinq seuils
+franchis — décodage identique au natif, 2,3× le temps réel, 374 Ko gzip, son
+seul par hls.js 10 min sans erreur, écart image / son de −6 à +14 ms ;
+l'écriture du module reste à décider.
 Chaque décision porte l'une de ces mentions :
 
 - **[décidé]** : validé par l'auteur, ou tranché par la veille et la mesure, le
@@ -835,7 +839,7 @@ décodeur de secours) est ouverte, bornée par ses seuils. Veille : le ticket
 Chromium à ouvrir (§ a) ; crbug 424836493 et w3c/webcodecs #650 ne visent
 pas ce cas.
 
-### f — WebAssembly : seulement un décodeur vidéo de secours [décidé ; prototype : 3 seuils sur 5 franchis]
+### f — WebAssembly : seulement un décodeur vidéo de secours [décidé ; prototype : les 5 seuils franchis, suite à trancher]
 
 **Uniquement** comme décodeur vidéo de secours pour les flux que le navigateur
 refuse (le PAFF dans Chrome), **sur poste de bureau**, en **module optionnel
@@ -878,9 +882,73 @@ extrait réel 1080i PAFF de 10,7 s (High, 1920×1080, 267 images), dans Node
 
 Repère : le ffmpeg natif, avec son assembleur, décode le même extrait à
 117 i/s sur un cœur. La marge de vitesse est mince : le rendu (envoi des
-plans YUV à WebGL) et le son ne sont pas comptés. **Restent** les deux
-seuils d'intégration, dans Chrome : hls.js sur un TS sans vidéo (son continu
-10 min) et l'écart image / son (≤ 40 ms).
+plans YUV à WebGL) et le son ne sont pas comptés.
+
+**Intégration dans Chrome mesurée le 2026-12-08** (hors dépôt, à côté du
+prototype : page, Worker, banc). Chrome 158 sans écran, même portable,
+hls.js 1.7.4 **non modifié** ; le direct est servi par le banc en fenêtre
+glissante (6 segments de 2 s) calée sur l'horloge. Le montage :
+
+- un `fLoader` (chargeur de fragments de hls.js) coupe chaque segment TS :
+  les PES vidéo partent au Worker, et hls.js reçoit un **TS son seul** —
+  paquets vidéo retirés, PMT réécrite sans la piste vidéo, CRC recalculé
+  (1,9 ms par segment, fil principal). hls.js n'ouvre alors qu'un
+  `SourceBuffer` audio ;
+- le Worker décode (même décodeur, sortie des plans YUV et du PTS de chaque
+  image) ; au plus **12 images décodées d'avance** (0,48 s, 36 Mo en 1080),
+  les tampons revenant au Worker une fois affichés ;
+- la page dessine en WebGL (Y, U, V en trois textures, 0,43 ms par image)
+  l'image dont l'intervalle contient `video.currentTime` : l'horloge est
+  celle du son, temps du média = (PTS − `initPTS`) / `timescale`, donnés
+  par l'événement `INIT_PTS_FOUND` de hls.js.
+
+| Seuil                                     | Mesuré                                                                                                                                                                                                                                             |         |
+| ----------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- |
+| son continu en direct, 10 min sans erreur | extrait réel 1080i PAFF bouclé sur 11 min : **0 erreur hls.js, 0 arrêt**, une attente (le démarrage) ; latence au direct stable (8-9 s pour 9), tampon son 7-8 s ; horloge du son à 12 ms de l'horloge système en 10 min                           | franchi |
+| écart image / son ≤ 40 ms, stable         | source synthétique 1080i (éclair blanc + bip de 40 ms aux mêmes PTS, toutes les 2,04 s), 10 min : **285 paires, médiane +3,5 ms, plage −6,3 à +14,4 ms**, la même sur chaque cinquième de l'essai (témoin : Chrome décodant lui-même, −33 à −7 ms) | franchi |
+
+Écart de bout en bout : instant où le bip sort du graphe audio
+(`AudioWorklet` derrière `createMediaElementSource`, ramené à l'horloge de
+la page par `getOutputTimestamp`) contre instant d'affichage de l'éclair
+(rappel `requestAnimationFrame` + une trame). Sans la trame d'affichage, la
+plage serait −23 à −2 ms : le seuil tient dans les deux lectures. La période
+de 2,04 s n'est pas un multiple de la trame de 60 Hz (à 2 s, l'éclair
+retombait toujours à la même phase et l'écart paraissait faussement figé à
+±1 ms). Sur le PAFF même, l'écart n'est pas mesurable (pas d'éclair dans un
+extrait réel) ; ses images sortent aux PTS du ffmpeg natif (267/267
+identiques), le reste de la chaîne est le même.
+
+Sur les 10 min du PAFF : 14 221 images décodées à **58-59 i/s dans le
+Worker** (plans recopiés compris, soit 2,3× le temps réel), 0 famine sur
+9 min, puis **un accroc** vers 585 s : la file d'images tombe à 2, le
+décodeur a ralenti environ 6 s (une autre charge sur la machine,
+probablement ; non prouvé) — 8 images jetées, environ 1 s de gel cumulé.
+Avec 0,48 s d'avance et 2,3× de marge, le décodeur a peu de réserve.
+
+Ce que le module devra reprendre du prototype :
+
+- **ranger les images par PTS** : à une rupture (couture, discontinuité,
+  zap) le décodeur rend l'ordre des POC, pas celui des PTS (110 images
+  reclassées en 10 min sur la couture de la boucle) ;
+- **jeter une image trop vieille** (au-delà de deux trames) plutôt que la
+  montrer : après un saut de l'horloge, le décodeur rattrape ;
+- l'avance bornée et les tampons rendus (mémoire stable : 45 Mo de tas JS
+  sur 10 min) ; poids inchangé : 374 Ko gzip, colle JS 4,5 Ko.
+
+Non mesuré : un vrai périphérique de sortie (Chrome sans écran a une sortie
+son factice, `outputLatency` à 0 — un casque Bluetooth ajoute 100 à 200 ms
+que Chrome dit compenser dans `currentTime`, à vérifier sur le Mac avec
+écran) ; le plein écran et l'image dans l'image (perdus, coût connu) ;
+Firefox et Safari (hors périmètre : le module ne sert qu'à Chrome de bureau).
+Deux défauts du banc lui-même, trouvés et corrigés en route : `ffmpeg -re`
+ne tient pas exactement le temps réel (la latence au direct fondait), et
+la boucle de l'extrait laissait 0,3 s de silence absent à chaque couture
+(son ré-encodé, vidéo PAFF intacte, empreintes vérifiées).
+
+**Les cinq seuils sont franchis.** Écrire le module (optionnel, hors budget,
+chargé à part, LGPL, en Worker) **reste une décision de l'auteur** : le gain
+est le PAFF en pleine qualité sur Chrome de bureau sans ré-encodage du Pi ;
+le coût, ce qui suit.
 
 Coûts à ne pas sous-estimer : LGPL (module chargé à part, sources fournies),
 brevets H.264, en-têtes COOP/COEP si multi-fil, perte du plein écran et de
@@ -1201,7 +1269,9 @@ firstSegmentMs })` : `respond(id, file, query)` rend une réponse simple
 
 6. **Prototype du décodeur de secours** (f), seulement si le test WebCodecs
    échoue, et borné par ses seuils. _Condition remplie le 2026-12-07_ :
-   WebCodecs échoue sur le PAFF (e).
+   WebCodecs échoue sur le PAFF (e). **Fait** (2026-12-07 et 08, hors
+   dépôt) : les cinq seuils franchis (f). Le module lui-même attend la
+   décision de l'auteur.
 
 ## Conséquences
 
