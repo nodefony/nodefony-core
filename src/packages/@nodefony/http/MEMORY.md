@@ -625,7 +625,7 @@ Extension de l'`AuditErrorEntry` :
 5. pare-feu `handleSecurity` (401 + `WWW-Authenticate` / 403) → `resolver.authorizeAction()` (gardes → 403)
 6. `admission.accept()` → **101** (`wss.handleUpgrade`) ; `null` = client parti → `releaseOrphanWsScope`
 7. `trackPong(ws)` → `context.acceptConnection(ws)` → `connect()` (écouteurs close/error/message, `AsyncResource.bind`) → `handle()` = `Controller.execute(null)` (verdict repris)
-8. `ws "message"` → `handleMessage` → `Controller.execute(message)` (gardes rejugées par message)
+8. `ws "message"` → `handleMessage` → `Controller.execute(message)` (gardes rejugées par message). **`handleMessage` ne rejette JAMAIS** : `ws` n'attend pas sa promesse. Erreur de routage/`onMessage` → 1011 + ERROR ; erreur de l'ACTION → ERROR (route, ID ; pile en `debug` seulement), socket OUVERTE — `reportMessageError`, via le noyau si le contexte est déjà `clean()`. Un rejet relancé ici finit dans `Cli.unhandledRejections` (jamais vidée) : ~1,7 Ko retenus par message en erreur. Action synchrone : aucun `await` (`isPromise` avant). Gate : scénario « WS messages whose action fails ».
 
 `WebsocketResponse.setHeader` APRÈS acceptation : sans effet, SAUF sous une invocation du pont (`RequestContext.renderSink`) où `Retry-After` seul va au puits de l'invocation (servi en `error.data.retryAfter` par realtime) — jamais à la connexion, jamais un autre en-tête. Banc `unit/wsBridgeStatus.test.ts`, bout en bout `websockets/ws-bridge-rendered-action.test.ts`.
 
