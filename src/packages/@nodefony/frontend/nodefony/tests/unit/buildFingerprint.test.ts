@@ -106,6 +106,31 @@ describe("empreinte des versions d'un build front (#872)", () => {
     expect(verdict.reason).toBe("@vitejs/plugin-react passé de 5.0.0 à 5.1.0");
   });
 
+  it("🔴 basculer un réglage du build (precompress) rend l'entrée périmée (#895)", async () => {
+    await builtEntry();
+    await writeBuildFingerprint(
+      outDir,
+      await collectBuildFingerprint(root, { precompress: "true" }),
+    );
+    expect(
+      (await judgeBuildFreshness(root, outDir, { precompress: "true" })).fresh,
+    ).toBe(true);
+    const verdict = await judgeBuildFreshness(root, outDir, {
+      precompress: "false",
+    });
+    expect(verdict.fresh).toBe(false);
+    expect(verdict.reason).toBe("option:precompress passé de true à false");
+  });
+
+  it("un build antérieur au réglage est reconstruit une fois, et le dit", async () => {
+    await builtEntry();
+    const verdict = await judgeBuildFreshness(root, outDir, {
+      precompress: "true",
+    });
+    expect(verdict.fresh).toBe(false);
+    expect(verdict.reason).toBe("option:precompress ajouté (true)");
+  });
+
   it("un bundle construit avant l'empreinte est reconstruit une fois", async () => {
     await builtEntry();
     fs.rmSync(path.join(outDir, ".vite", BUILD_FINGERPRINT_FILE));
