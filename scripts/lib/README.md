@@ -104,6 +104,21 @@ La fin d'une sortie, en DISANT ce qui manque.
 - **Usage** : `import { tailOf } from "../lib/tail-of.mjs"`
 - **Appelé par** : `scaffold/check-scaffold-boot.mjs` · `scaffold/check-scaffold-frontends.mjs`
 
+## [`test-secrets.test.ts`](test-secrets.test.ts)
+
+`test:all` pose les clés de l'application quand le poste ne les fournit pas (#1148) — sans jamais remplacer celles du `.env`. /
+
+- **Lancé par** : `npm run test:tooling`
+- **Utilise** : `lib/test-secrets.ts`
+
+## [`test-secrets.ts`](test-secrets.ts)
+
+Les clés symétriques de l'application, posées pour UN run de `test:all` quand le poste ne les fournit pas (#1148).
+
+- **Usage** : `import { provideApplicationSecrets } from "../lib/test-secrets.ts"`
+- **Appelé par** : `test/test-all.ts`
+- **Testé par** : `lib/test-secrets.test.ts`
+
 ## [`turbo-replay.mjs`](turbo-replay.mjs)
 
 Ce que turbo a REJOUÉ du cache au lieu de l'exécuter — seule implémentation.

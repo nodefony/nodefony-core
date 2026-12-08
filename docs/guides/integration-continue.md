@@ -317,6 +317,16 @@ Les variables d'infra ne se retiennent pas : elles sont **dérivées du compose*
 par `scripts/test/vitest/gates.ts`, et le rapporteur les affiche en fin de suite quand elles
 manquent. La commande qu'il imprime est copiable telle quelle.
 
+Les **clés de l'application** (`NF_TOTP_KEY`, `NF_WEBHOOK_KEY`, `NF_CSRF_SECRET`)
+ne se retiennent pas non plus. Un clone frais ou un worktree n'a pas de `.env` :
+le serveur de banc et chaque commande lancée par un test tireraient alors chacun
+leur propre clé éphémère, et un second facteur scellé par l'un ne s'ouvrirait pas
+chez l'autre. `test:all` tire donc les clés absentes pour la durée du run, avec
+la définition qu'emploient `nodefony security:secrets`, `create app` et la forge
+(`generateApplicationSecrets`). Il n'écrit rien sur le disque et ne remplace
+jamais une clé du `.env`. Le bilan nomme les clés tirées ; pour les garder, lancer
+`npx nodefony security:secrets --write`.
+
 ```bash
 # Tout, avec le rapport de ce qui n'a PAS été testé
 npm run test:all

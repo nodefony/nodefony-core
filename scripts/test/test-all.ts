@@ -86,6 +86,7 @@ import {
 } from "./vitest/gates";
 import { REPO_ROOT as ROOT } from "../lib/repo-root.mjs";
 import { replayedTasks } from "../lib/turbo-replay.mjs";
+import { provideApplicationSecrets } from "../lib/test-secrets.ts";
 import {
   purgeTestSessions,
   redisDatabase,
@@ -458,6 +459,7 @@ function report(
   infra: InfraState[],
   phases: PhaseResult[],
   options: Options,
+  drawnSecrets: readonly string[],
 ): void {
   if (options.json) {
     console.log(
@@ -468,6 +470,7 @@ function report(
             exercised: i.ready,
             reason: i.reason ?? null,
           })),
+          drawnSecrets,
           phases: phases.map((p) => ({
             name: p.name,
             ok: p.ok,
@@ -504,6 +507,18 @@ function report(
     for (const [key, value] of Object.entries(state.used ?? {})) {
       console.log(`      ${C.dim(`${key} = ${redactValue(key, value)}`)}`);
     }
+  }
+  // Les clés TIRÉES pour ce run se disent : le serveur et les commandes ont
+  // tourné sur des clés que le poste ne connaît pas, et qui disparaissent avec
+  // le run. Rien à dire quand le `.env` les fournit — le cas normal.
+  if (drawnSecrets.length > 0) {
+    console.log(`\n${C.bold("Clés de l'application")}`);
+    console.log(
+      `  ${C.yellow("○")} ${drawnSecrets.join(", ")} ${C.dim("— absentes du .env : tirées pour ce run, jamais écrites")}`,
+    );
+    console.log(
+      `  ${C.dim("→ pour les garder : npx nodefony security:secrets --write")}`,
+    );
   }
 
   console.log(`\n${C.bold("Phases")}`);
@@ -649,12 +664,16 @@ async function main(): Promise<void> {
     else
       console.log(`  ${C.yellow("○")} ${state.gate.label} — ${state.reason}`);
   }
+  // Avant toute phase qui démarre l'application : le serveur de banc et les
+  // commandes lancées par les tests héritent de `process.env`, et doivent
+  // partager les MÊMES clés (#1148). Celles du `.env` gagnent toujours.
+  const drawnSecrets = provideApplicationSecrets(process.env, ROOT);
 
   if (options.infraOnly) {
     // Ce qu'on n'a pas lancé se dit aussi : une batterie « complète » qui tait ses
     // absences est exactement le genre de demi-vérité que ce script combat.
     phases.push(...notRequested(options));
-    report(infra, phases, options);
+    report(infra, phases, options, drawnSecrets);
     process.exit(infra.every((i) => i.ready) ? 0 : 1);
   }
 
@@ -993,7 +1012,7 @@ async function main(): Promise<void> {
   }
 
   await purgeRedisSessions(infra, "après");
-  report(infra, phases, options);
+  report(infra, phases, options, drawnSecrets);
 
   const failed = phases.some((p) => !p.ok && !p.skipped);
   process.exit(failed ? 1 : 0);

@@ -141,6 +141,7 @@ import { envFileOrder } from "../../runtime/loadEnv";
 import { LOGIN_PAGE_PATH, LOGIN_PAGE_SKINS } from "../../runtime/authRoutes";
 import { testDatabaseName, testDatabaseUrl } from "../../runtime/e2eDatabase";
 import { isPlainObject } from "../../runtime/isPlainObject";
+import { generateApplicationSecrets } from "../../runtime/secretCipher";
 import {
   resolveModuleLayout,
   selectModuleDir,
@@ -2682,12 +2683,8 @@ function dispatchScaffold(
     // Secrets PAR-PROJET, générés À LA CRÉATION (jamais au build : un build
     // doit rester pur/reproductible — en CI/prod les secrets viennent du
     // secret-manager). Consommés par `complete/env.tpl` (`.env`, gitignoré) →
-    // zéro warning « clé ÉPHÉMÈRE » au premier boot. 32 octets = AES-256-GCM.
-    secrets: {
-      NF_TOTP_KEY: randomBytes(32).toString("base64"),
-      NF_WEBHOOK_KEY: randomBytes(32).toString("base64"),
-      NF_CSRF_SECRET: randomBytes(32).toString("base64"),
-    },
+    // zéro warning « clé ÉPHÉMÈRE » au premier boot. Format défini au cœur.
+    secrets: generateApplicationSecrets(),
     // Secret de scellement du backplane temps réel (≥ 32 caractères), écrit
     // PRÊT mais en commentaire dans `.env` : il ne sert qu'avec le pilote
     // `redis` (plusieurs exemplaires), inutile au poste mono-process.
