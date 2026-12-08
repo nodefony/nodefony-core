@@ -10,9 +10,10 @@ import {
 import { drainTo } from "../helpers/scopeDrain.js";
 import { type IRetentionPlan } from "../helpers/heapSlope.js";
 import {
+  EXTERNAL_THRESHOLDS,
   THRESHOLDS,
   retention,
-  serverHeap,
+  serverMemory,
   setSyslogRing,
 } from "../helpers/retention.js";
 
@@ -795,7 +796,7 @@ const plan = (
   batches = 6,
   warmup = batch,
 ): IRetentionPlan => ({
-  probe: serverHeap,
+  probe: serverMemory,
   act: async (i) => {
     await ACTIONS[key](i);
   },
@@ -856,10 +857,11 @@ describe("Memory leaks — HTTP (requires server)", function () {
     quoi: string,
     p: IRetentionPlan,
     seuil: number,
+    externalSeuil?: number,
   ): Promise<void> => {
     await get("/nodefony/test/als-test/contexts/mark");
     const scopesBefore = await liveScopes();
-    const assertRetention = await retention(quoi, p, seuil);
+    const assertRetention = await retention(quoi, p, seuil, externalSeuil);
     await scopesDrained(quoi, scopesBefore);
     await contextsReleased(quoi);
     assertRetention();
@@ -1067,6 +1069,7 @@ describe("Memory leaks — HTTP (requires server)", function () {
       "POST over 256 KiB to an unknown route",
       plan("unroutedPostClose", 100),
       THRESHOLDS.upload,
+      EXTERNAL_THRESHOLDS.unroutedLargeBody,
     );
   });
 

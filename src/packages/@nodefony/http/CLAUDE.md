@@ -212,9 +212,10 @@ Cartographie **par sujet** (pour trouver où poser un test, ou où un comporteme
 | Débit / quotas | `unit/{rateLimit,rateLimitAdminApi,Backpressure}.test.ts` · `http/resilience.test.ts` |
 | Charge & mémoire | `http/memory.test.ts` (le gate ¹) · `load/{session,stream,ws-connections,ws-messages,ws-latency}-load.test.ts` |
 
-> ¹ `memory.test.ts` — mesure les octets RETENUS par itération (pente sur paliers, GC forcé), les
-> scopes restés ouverts et les contextes jamais réclamés ; seuils dans la table `THRESHOLDS` de
-> `tests/helpers/retention.ts`, seule source, partagée avec les bancs `tests/load/*`. Protocole et lecture d'un rouge → skill `nodefony-check-memory-health`.
+> ¹ `memory.test.ts` — mesure les octets RETENUS par itération, sur le tas ET en mémoire externe
+> (`Uint8Array`, `Buffer` — deux pentes sur les mêmes paliers, GC forcé), les
+> scopes restés ouverts et les contextes jamais réclamés ; seuils dans les tables `THRESHOLDS` et
+> `EXTERNAL_THRESHOLDS` de `tests/helpers/retention.ts`, seule source, partagée avec les bancs `tests/load/*`. Protocole et lecture d'un rouge → skill `nodefony-check-memory-health`.
 
 ### Suites séparées — charge vs non-régression
 

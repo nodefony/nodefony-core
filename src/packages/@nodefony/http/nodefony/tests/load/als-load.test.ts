@@ -14,7 +14,7 @@ import { drainTo } from "../helpers/scopeDrain.js";
 import {
   THRESHOLDS,
   retention,
-  serverHeap,
+  serverMemory,
   setSyslogRing,
 } from "../helpers/retention.js";
 import { asError } from "../helpers/wsText";
@@ -116,7 +116,7 @@ describe("LOAD — ALS WebSocket lifecycle", function () {
     const assertRetention = await retention(
       "BUG-001 — WS connections × 10 messages",
       {
-        probe: serverHeap,
+        probe: serverMemory,
         act: () => wsExchange("/nodefony/test/als-test/ws", batch),
         warmup: 100,
         batch: 30,
@@ -132,7 +132,7 @@ describe("LOAD — ALS WebSocket lifecycle", function () {
     const assertRetention = await retention(
       "lifecycle — WS connections open/msg/close",
       {
-        probe: serverHeap,
+        probe: serverMemory,
         act: () => wsExchange("/nodefony/test/als-test/ws/after", ["x"]),
         warmup: 100,
         batch: 40,
