@@ -13,6 +13,15 @@ class HtmlController extends Controller {
     super("HtmlController", context);
   }
 
+  /** Racine du module qui porte ce contrôleur — toujours posée une fois la route servie. */
+  #modulePath(): string {
+    const path = this.module?.path;
+    if (path === undefined || path === "") {
+      throw new Error("HtmlController : module sans chemin");
+    }
+    return path;
+  }
+
   @route("index-html", { path: "" })
   index() {
     this.setContextHtml();
@@ -47,24 +56,20 @@ class HtmlController extends Controller {
 
   @route("index-file-stream", { path: "/stream" })
   stream1() {
-    const file = resolve(this.module?.path as string, "tsconfig.json");
+    const file = resolve(this.#modulePath(), "tsconfig.json");
     return this.streamFile(file, { "content-type": "application/json" });
   }
 
   @route("index-file-donwload", { path: "/download" })
   stream2() {
-    const file = resolve(this.module?.path as string, "tsconfig.json");
+    const file = resolve(this.#modulePath(), "tsconfig.json");
     return this.renderFileDownload(file);
   }
 
   @route("index-file-media", { path: "/media" })
   stream3() {
     // Fichiers à la racine de `public/` (auto-montés sous `/test/`).
-    const file = resolve(
-      this.module?.path as string,
-      "public",
-      "oceans-clip.webm",
-    );
+    const file = resolve(this.#modulePath(), "public", "oceans-clip.webm");
     return this.renderMediaStream(file);
   }
 
@@ -79,7 +84,7 @@ class HtmlController extends Controller {
   @route("index-file-media-missing", { path: "/media-missing" })
   stream4() {
     return this.renderMediaStream(
-      resolve(this.module?.path as string, "public", "aucun-media-ici.webm"),
+      resolve(this.#modulePath(), "public", "aucun-media-ici.webm"),
     );
   }
 
