@@ -131,7 +131,7 @@ function controllers(
       // TS2545 impose `any[]` au constructeur d'un mixin, et le relais à
       // `super` en hérite : rien à typer plus finement ici.
       constructor(...args: any[]) {
-        // oxlint-disable-next-line typescript/no-unsafe-argument
+        // oxlint-disable-next-line typescript/no-unsafe-argument -- mixin : TS2545 impose `any[]` au constructeur, relayé tel quel au parent
         super(...args);
         // Tagué au nom du module (`hookKernel`) : l'enregistrement des
         // controllers suit la criticité de son module, et un échec nomme

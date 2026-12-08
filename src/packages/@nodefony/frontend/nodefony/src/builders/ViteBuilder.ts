@@ -50,7 +50,7 @@ export class ViteBuilder implements IFrontBuilder {
     const plugins = await loadVitePlugins(composed.plugins);
     for (const preset of composed.undescribed) {
       // Preset qui ne décrit pas ses plugins : seule voie encore possible.
-      // oxlint-disable-next-line typescript/no-deprecated
+      // oxlint-disable-next-line typescript/no-deprecated -- preset qui ne décrit pas ses plugins : seule voie encore possible
       plugins.push(...(await preset.buildPlugins()));
     }
 

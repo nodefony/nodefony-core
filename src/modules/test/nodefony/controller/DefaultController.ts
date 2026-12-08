@@ -234,7 +234,7 @@ class DefaultController extends Controller {
     // `[object Object]` comme depuis toujours — la réponse ne doit pas bouger.
     // Getter typé `Record` : `undefined` hors requête HTTP.
     const query = this.query as Record<string, unknown> | undefined;
-    // oxlint-disable-next-line typescript/no-base-to-string
+    // oxlint-disable-next-line typescript/no-base-to-string -- sonde : un objet `qs` doit rester `[object Object]`, la réponse ne bouge pas
     const val = String(query?.["x-val"] ?? "none");
     (this.context as HttpContext).response.setHeader("x-echoed", val);
     return this.renderJson({ echoed: val });

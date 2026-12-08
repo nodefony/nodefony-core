@@ -176,7 +176,7 @@ export class DrizzleTransaction implements ITransaction {
   /** Expose le handle Drizzle lié à la connexion encadrée par la transaction. */
   // Trappe typée par l'appelant, par construction (contrat `ITransaction`) :
   // retirer `C` casserait `getNative<…>()` chez chaque consommateur.
-  // oxlint-disable-next-line typescript/no-unnecessary-type-parameters
+  // oxlint-disable-next-line typescript/no-unnecessary-type-parameters -- trappe typée par l'appelant : retirer le paramètre de type casserait l'API publique
   getNative<C = unknown>(): C {
     return this.#db as C;
   }

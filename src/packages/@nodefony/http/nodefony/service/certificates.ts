@@ -748,7 +748,7 @@ class Certificate extends Service {
     if (requested === "mkcert" || requested === "auto") {
       // Config lue sur disque : `undefined` doit rester « mkcert autorisé » —
       // la comparaison stricte à `false` est voulue.
-      // oxlint-disable-next-line typescript/no-unnecessary-boolean-literal-compare
+      // oxlint-disable-next-line typescript/no-unnecessary-boolean-literal-compare -- config lue sur disque : `undefined` doit rester « mkcert autorisé »
       if (this.isDev() && this.certOptions.dev.useMkcert !== false) {
         const caRoot = await this.detectMkcert();
         if (caRoot) {

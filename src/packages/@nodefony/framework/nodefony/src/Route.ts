@@ -528,7 +528,7 @@ class Route implements IRoute {
               // Sentinelle de contrôle, interceptée par le `catch` ci-dessous :
               // une `Error` capturerait une pile à chaque candidate écartée, sur
               // le chemin chaud du routage.
-              // oxlint-disable-next-line typescript/only-throw-error
+              // oxlint-disable-next-line typescript/only-throw-error -- sentinelle de contrôle du routage : une `Error` capturerait une pile par candidate
               throw {
                 BreakException: `Requirement Routing config Exception variable : ${k} must be RegExp or string : ${typeOf(req)}`,
               };
@@ -537,7 +537,7 @@ class Route implements IRoute {
           result = compiled.test(param ?? "");
           if (!result) {
             // Même sentinelle que ci-dessus (cf. le `catch`).
-            // oxlint-disable-next-line typescript/only-throw-error
+            // oxlint-disable-next-line typescript/only-throw-error -- sentinelle de contrôle du routage : une `Error` capturerait une pile par candidate
             throw {
               BreakException: `Requirement Exception variable : ${k} ==> ${param} doesn't match with ${typeof req === "string" ? req : String(compiled)}`,
             };

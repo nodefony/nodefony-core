@@ -344,9 +344,9 @@ class SessionsService extends Service {
       // le type peut mentir — gardes d'exécution conservées.
       const gcIntervalS = this.options.gcIntervalS as number | undefined;
       this.gcScheduler = new GcScheduler({
-        // oxlint-disable-next-line typescript/no-unnecessary-type-conversion
+        // oxlint-disable-next-line typescript/no-unnecessary-type-conversion -- config éditable à chaud : le type peut mentir
         intervalS: Number(gcIntervalS ?? 600),
-        // oxlint-disable-next-line typescript/no-unnecessary-boolean-literal-compare
+        // oxlint-disable-next-line typescript/no-unnecessary-boolean-literal-compare -- config éditable à chaud : `undefined` doit rester « jitter actif »
         jitter: this.options.gcJitter !== false,
         run: () => this.runGc(),
         onError: (e) => this.log(e, "WARNING", "SESSION-GC"),

@@ -52,7 +52,7 @@ export const ANONYMOUS_REALTIME_TOKEN: IRealtimeToken = Object.freeze({
   // Implémente la signature générique du contrat public `IRealtimeToken`.
   // Un anonyme ne porte aucun attribut. Lire un objet vide renverrait aussi
   // ce qu'il hérite de `Object.prototype` (`constructor`, `toString`…).
-  // oxlint-disable-next-line typescript/no-unnecessary-type-parameters
+  // oxlint-disable-next-line typescript/no-unnecessary-type-parameters -- accesseur typé par l'appelant : retirer `T` casserait l'API publique
   getAttribute<T = unknown>(_key: string): T | undefined {
     return undefined;
   },

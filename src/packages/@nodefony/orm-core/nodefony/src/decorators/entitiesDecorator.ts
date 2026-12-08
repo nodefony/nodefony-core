@@ -4,7 +4,7 @@ import { entityRegistry } from "../EntityRegistry";
 
 // Idiome TS des mixins de constructeur — `any[]` requis : un `unknown[]` casse
 // l'`extends constructor`. Même contrainte que le mixin `@controllers` du framework.
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- idiome des mixins : un `unknown[]` casse l'`extends constructor`
 type Constructor<T = object> = new (...args: any[]) => T;
 
 /** Connecteur retenu quand ni l'entité ni le décorateur n'en nomment un. */
@@ -59,11 +59,11 @@ export function entities(
   const definitions = Array.isArray(list) ? list : [list];
   return function <T extends Constructor<Module>>(constructor: T): T {
     class NewConstructorEntities extends constructor {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- mixin : TS2545 impose `any[]` au constructeur
       constructor(...args: any[]) {
         // Un mixin exige un constructeur `...args: any[]` (TS2545) : l'étaler
         // au parent est la seule issue, et ce parent est la classe décorée.
-        // oxlint-disable-next-line typescript/no-unsafe-argument
+        // oxlint-disable-next-line typescript/no-unsafe-argument -- mixin : `any[]` relayé tel quel à la classe décorée
         super(...args);
         this.kernel?.once("onRegister", () => {
           this.initDecoratorEntities();

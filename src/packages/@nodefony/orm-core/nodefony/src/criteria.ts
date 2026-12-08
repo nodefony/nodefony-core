@@ -214,7 +214,7 @@ function escapeRegExpChar(c: string): string {
  */
 // `T` ne sert qu'à vérifier `fields` contre l'entité (`searchCriteria<Row>(q,
 // ["userId"])`) : sans lui, un champ mal orthographié compilerait.
-// oxlint-disable-next-line typescript/no-unnecessary-type-parameters
+// oxlint-disable-next-line typescript/no-unnecessary-type-parameters -- `T` vérifie `fields` contre l'entité : sans lui, une faute de frappe compilerait
 export function searchCriteria<T>(
   q: string | undefined,
   fields: ReadonlyArray<keyof T & string>,

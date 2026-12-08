@@ -116,7 +116,7 @@ export class MongooseTransaction implements ITransaction {
   /** Expose la `ClientSession` native (trappe bas niveau). */
   // Trappe typée par l'appelant, par construction (contrat `ITransaction`) :
   // retirer `C` casserait `getNative<…>()` chez chaque consommateur.
-  // oxlint-disable-next-line typescript/no-unnecessary-type-parameters
+  // oxlint-disable-next-line typescript/no-unnecessary-type-parameters -- trappe typée par l'appelant : retirer le paramètre de type casserait l'API publique
   getNative<C = unknown>(): C {
     // Conversion ASSUMÉE (#575) — trappe typée par l'appelant (cf ci-dessus).
     return this.#session as C;

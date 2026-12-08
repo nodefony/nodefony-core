@@ -676,7 +676,7 @@ class Controller extends Service implements IController {
   ): MaybePromise<Http2Response | HttpResponse> {
     // Garde conservée : hors requête le contexte est absent ; élargir le cast
     // changerait le type de RETOUR publié (compat).
-    // oxlint-disable-next-line typescript/no-unnecessary-condition
+    // oxlint-disable-next-line typescript/no-unnecessary-condition -- hors requête le contexte est absent ; élargir le cast changerait le type publié
     const sent = (this.context as HttpContext)?.render(
       data,
       encoding,
@@ -721,7 +721,7 @@ class Controller extends Service implements IController {
     }
     // Garde conservée : hors requête le contexte est absent ; élargir le cast
     // changerait le type de RETOUR publié (compat).
-    // oxlint-disable-next-line typescript/no-unnecessary-condition
+    // oxlint-disable-next-line typescript/no-unnecessary-condition -- hors requête le contexte est absent ; élargir le cast changerait le type publié
     return (<HttpContext | WebsocketContext>this.context)?.send(
       data as Buffer | string | null,
       encoding,

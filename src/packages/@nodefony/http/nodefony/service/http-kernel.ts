@@ -672,7 +672,7 @@ class HttpKernel extends Service implements IHttpKernelInterface {
       intervalS: cfg.gcIntervalS,
       // Config lue sur disque et éditable à chaud : `undefined` doit rester
       // « jitter actif » — la comparaison stricte à `false` est voulue.
-      // oxlint-disable-next-line typescript/no-unnecessary-boolean-literal-compare
+      // oxlint-disable-next-line typescript/no-unnecessary-boolean-literal-compare -- config éditable à chaud : `undefined` doit rester « jitter actif »
       jitter: cfg.gcJitter !== false,
       run: () => this.rateLimiter?.gc() ?? 0,
       onError: (e) => this.log(e, "WARNING", "RATELIMIT-GC"),
@@ -1845,7 +1845,7 @@ class HttpKernel extends Service implements IHttpKernelInterface {
             openRequestTrace(created, "http"),
             // Receveur passé juste après (`thisArg` de `runStores`) : un
             // `.bind(this)` allouerait une fonction par requête.
-            // oxlint-disable-next-line typescript/unbound-method
+            // oxlint-disable-next-line typescript/unbound-method -- receveur passé en `thisArg` : un `.bind` allouerait par requête
             this.dispatchHttpContext,
             this,
             created,
@@ -2558,7 +2558,7 @@ class HttpKernel extends Service implements IHttpKernelInterface {
         ? runTraced(
             openRequestTrace(context, "websocket"),
             // `run` lit `this.als` : son receveur est passé juste après.
-            // oxlint-disable-next-line typescript/unbound-method
+            // oxlint-disable-next-line typescript/unbound-method -- receveur `RequestContext` passé juste après
             RequestContext.run<Promise<unknown>>,
             RequestContext,
             store,
@@ -2641,7 +2641,7 @@ class HttpKernel extends Service implements IHttpKernelInterface {
       // Rejet tel quel (une `Error` en pratique : levée par le constructeur du
       // contexte) — l'envelopper changerait le code et le message vus par
       // `onError`.
-      // oxlint-disable-next-line typescript/only-throw-error
+      // oxlint-disable-next-line typescript/only-throw-error -- rejet relancé tel quel : l'envelopper changerait ce que voit `onError`
       throw error;
     }
     if (!context) {

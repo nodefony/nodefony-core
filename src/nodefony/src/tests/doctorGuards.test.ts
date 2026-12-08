@@ -8,10 +8,15 @@
  */
 import { describe, it, beforeEach, afterEach } from "vitest";
 import { assert } from "vitest";
-import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { checkGuards, VERIFY_STEPS } from "../kernel/checks/guards";
+import {
+  parseSilencingDirective,
+  SILENCING_DIRECTIVE_PATTERN,
+} from "../kernel/checks/directives";
+import { sourceComments, withoutComments } from "../kernel/checks/sourceText";
 import { editDistance, likelyTypo } from "../kernel/checks/runDoctor";
 
 let racine = "";
@@ -323,5 +328,188 @@ describe("checkGuards — une garde ABSENTE n'est pas une garde armée", () => {
     for (const etape of VERIFY_STEPS) {
       assert.include(r.findings[0]?.message ?? "", etape);
     }
+  });
+});
+
+/**
+ * 🔴 Une garde armée dans la configuration peut être décrochée LIGNE PAR LIGNE
+ * (#1149) : `// eslint-disable-next-line …` au-dessus d'une vraie erreur, et le
+ * lint passe. Ni le linter ni le compilateur ne jugent ces directives.
+ */
+describe("checkGuards — un contrôle mis en sourdine dans le code", () => {
+  /** Pose un fichier sous la racine, dossiers compris. */
+  const source = (rel: string, contenu: string): void => {
+    const full = path.join(racine, ...rel.split("/"));
+    mkdirSync(path.dirname(full), { recursive: true });
+    writeFileSync(full, contenu, "utf8");
+  };
+  const sourdines = () =>
+    controler().findings.filter((f) => f.kind === "check-silenced");
+
+  const DEPRECIE =
+    'import { z } from "zod";\n' +
+    "export const schema = z.object({\n" +
+    "  // eslint-disable-next-line typescript/no-deprecated\n" +
+    "  email: z.string().email(),\n" +
+    "});\n";
+
+  it("🔴 une directive SANS raison est un manquement : fichier, ligne, règle tue, geste", () => {
+    source("nodefony/controller/UserController.ts", DEPRECIE);
+    const [f, ...reste] = sourdines();
+    assert.lengthOf(reste, 0);
+    assert.equal(f?.file, "nodefony/controller/UserController.ts:3");
+    assert.include(f?.message ?? "", "typescript/no-deprecated");
+    assert.include(f?.message ?? "", "sans dire pourquoi");
+    // `no-deprecated` : le message du linter porte le remplaçant.
+    assert.include(f?.message ?? "", "REMPLAÇANT");
+    assert.include(f?.message ?? "", "-- raison");
+  });
+
+  it("⭐ la même directive AVEC sa raison est une exception énoncée : listée, jamais refusée", () => {
+    source(
+      "nodefony/controller/UserController.ts",
+      DEPRECIE.replace(
+        "no-deprecated\n",
+        "no-deprecated -- le schéma du client tiers l'exige encore\n",
+      ),
+    );
+    const r = controler();
+    assert.lengthOf(sourdines(), 0);
+    assert.lengthOf(r.silencedNotices ?? [], 1);
+    assert.include(
+      r.silencedNotices?.[0]?.message ?? "",
+      "le schéma du client tiers",
+    );
+    assert.equal(
+      r.silencedNotices?.[0]?.file,
+      "nodefony/controller/UserController.ts:3",
+    );
+  });
+
+  it("🔴 `@ts-ignore` dans un contrôleur est refusé ; dans un test, rien", () => {
+    source(
+      "nodefony/controller/A.ts",
+      "// @ts-ignore\nexport const x: number = 'a';\n",
+    );
+    source("nodefony/controller/A.test.ts", "// @ts-ignore\nconst y = 1;\n");
+    source("nodefony/tests/b.ts", "// @ts-ignore\nconst z = 1;\n");
+    const [f, ...reste] = sourdines();
+    assert.lengthOf(reste, 0);
+    assert.equal(f?.file, "nodefony/controller/A.ts:1");
+    assert.include(f?.message ?? "", "vérificateur de types");
+    assert.include(f?.message ?? "", "@ts-expect-error -- raison");
+  });
+
+  it("le code d'un MODULE et du front est lu ; un module nommé `test` n'est pas un décor", () => {
+    source("modules/test/nodefony/service/S.ts", "/* oxlint-disable */\n");
+    source("frontend/src/App.tsx", "// oxlint-disable-next-line no-console\n");
+    const fichiers = sourdines()
+      .map((f) => f.file)
+      .sort();
+    assert.deepEqual(fichiers, [
+      "frontend/src/App.tsx:1",
+      "modules/test/nodefony/service/S.ts:1",
+    ]);
+    assert.include(
+      sourdines().find((f) => f.file.startsWith("modules"))?.message ?? "",
+      "TOUTES les règles",
+    );
+  });
+
+  it("une configuration, un script, et le code que le linter IGNORE restent libres", () => {
+    poser(".oxlintrc.json", { ...LINTER_SAIN, ignorePatterns: ["**/*_pb.ts"] });
+    source("nodefony/config/security.ts", "// @ts-ignore\n");
+    source("frontend/vite.config.ts", "// eslint-disable-next-line\n");
+    source("nodefony/scripts/seed.ts", "// @ts-ignore\n");
+    source("nodefony/proto/api_pb.ts", "/* eslint-disable */\n");
+    assert.lengthOf(sourdines(), 0);
+  });
+
+  it("🔴 une directive CITÉE (chaîne, milieu de phrase) ne fait rien taire", () => {
+    source(
+      "nodefony/controller/Doc.ts",
+      'export const aide = "// eslint-disable-next-line no-console";\n' +
+        "// On n'écrit jamais @ts-ignore : on corrige.\n" +
+        "/** Ce contrôleur n'emploie aucun eslint-disable. */\n",
+    );
+    assert.lengthOf(sourdines(), 0);
+  });
+});
+
+describe("parseSilencingDirective — une seule définition des directives", () => {
+  it("lit les règles et la raison d'une directive du linter", () => {
+    assert.deepEqual(
+      parseSilencingDirective(" eslint-disable-next-line a/b, c -- parce que"),
+      {
+        tool: "linter",
+        directive: "eslint-disable-next-line",
+        rules: ["a/b", "c"],
+        reason: "parce que",
+      },
+    );
+    assert.deepEqual(parseSilencingDirective(" oxlint-disable")?.rules, []);
+    assert.isNull(parseSilencingDirective(" eslint-disable-line x")?.reason);
+  });
+
+  it("la description d'une directive TypeScript est le texte qui la suit", () => {
+    assert.equal(
+      parseSilencingDirective(" @ts-expect-error: le type amont ment")?.reason,
+      "le type amont ment",
+    );
+    assert.isNull(parseSilencingDirective(" @ts-nocheck")?.reason);
+  });
+
+  it("seul le DÉBUT du commentaire compte, et `eslint-enable` ne tait rien", () => {
+    for (const corps of [
+      " voir eslint-disable plus bas",
+      " eslint-enable no-console",
+      " eslint-disabled",
+      " @ts-ignored",
+    ]) {
+      assert.isNull(parseSilencingDirective(corps), corps);
+    }
+    // L'astérisque d'une ligne de bloc n'est pas du texte.
+    assert.equal(
+      parseSilencingDirective("*\n * @ts-ignore")?.directive,
+      "@ts-ignore",
+    );
+  });
+
+  it("le motif du banc reconnaît chaque directive que le contrôle juge", () => {
+    for (const directive of [
+      "eslint-disable",
+      "eslint-disable-line",
+      "eslint-disable-next-line",
+      "oxlint-disable",
+      "oxlint-disable-line",
+      "oxlint-disable-next-line",
+      "@ts-ignore",
+      "@ts-nocheck",
+      "@ts-expect-error",
+    ]) {
+      assert.isNotNull(parseSilencingDirective(directive), directive);
+      assert.match(directive, SILENCING_DIRECTIVE_PATTERN, directive);
+    }
+  });
+});
+
+describe("sourceComments — l'envers de withoutComments", () => {
+  it("rend chaque commentaire avec sa ligne ; une chaîne et une URL n'en ouvrent pas", () => {
+    const texte =
+      'const u = "https://x.test"; // alpha\n' +
+      "const s = '// pas un commentaire';\n" +
+      "/* beta\n   lignes */\n" +
+      "// gamma\n";
+    assert.deepEqual(sourceComments(texte), [
+      { body: " alpha", line: 1 },
+      { body: " beta\n   lignes ", line: 3 },
+      { body: " gamma", line: 5 },
+    ]);
+    // La même passe : le code rendu ne contient plus aucun des trois.
+    const code = withoutComments(texte);
+    for (const mot of ["alpha", "beta", "gamma"]) {
+      assert.notInclude(code, ` ${mot}`);
+    }
+    assert.include(code, "https://x.test");
   });
 });
