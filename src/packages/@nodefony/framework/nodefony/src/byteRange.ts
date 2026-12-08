@@ -60,10 +60,13 @@ export function parseByteRange(
   range: string,
   length: number,
 ): ByteRangeOutcome {
-  const unit = /^\s*bytes\s*=\s*(.+)$/i.exec(range);
-  if (!unit) return null;
-  const [, rawSpec = ""] = unit;
-  const spec = rawSpec.trim();
+  // Découpe au premier `=` puis `trim`, sans expression : `/^\s*bytes\s*=\s*(.+)$/i`
+  // revenait en arrière en temps quadratique sur une chaîne hostile (ReDoS,
+  // CodeQL) — et cette fonction est publique, elle reçoit n'importe quelle chaîne.
+  const equals = range.indexOf("=");
+  if (equals === -1) return null;
+  if (range.slice(0, equals).trim().toLowerCase() !== "bytes") return null;
+  const spec = range.slice(equals + 1).trim();
   if (spec.includes(",")) return null;
   const parts = /^(\d*)-(\d*)$/.exec(spec);
   if (!parts) return null;
