@@ -1,6 +1,7 @@
 import { defineConfig, configDefaults } from "vitest/config";
 import { fileURLToPath } from "node:url";
 import {
+  FFMPEG_EXPECTATION,
   gateReporter,
   KEYCLOAK_GATE,
   type GateExpectations,
@@ -86,6 +87,9 @@ function modeExpectations(): GateExpectation[] {
     // Keycloak RÉEL : le décor (variables) ET la preuve qu'il a servi — une
     // variable posée vers un realm muet laisserait le banc se sauter en vert.
     { gate: KEYCLOAK_GATE, proof: KEYCLOAK_PROOFS },
+    // Un VRAI lecteur HLS (ffmpeg) sur des plages servies depuis la mémoire :
+    // capacité de la machine, constatée par le banc — son absence s'énonce.
+    FFMPEG_EXPECTATION,
   ];
 }
 

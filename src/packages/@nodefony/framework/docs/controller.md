@@ -8,10 +8,10 @@ audience: [developer]
 tags: [controller, resolver, action, contexte, websocket, als, reponse, erreurs]
 version: "doc"
 status: stable
-updated: 2026-07-19
+updated: 2026-12-08
 source: "src/packages/@nodefony/framework/docs/controller.md"
 coverageModule: framework
-coverageFiles: Controller.ts,Resolver.ts
+coverageFiles: Controller.ts,Resolver.ts,byteRange.ts
 ---
 
 # Controller — le code de ta route
@@ -519,6 +519,7 @@ Quand tu veux piloter l'envoi plutôt que retourner une valeur :
 | `render(data, encoding?, status?, headers?)` | Envoyer un corps quelconque via le contexte              | `Controller.ts#Controller.render`         |
 | `renderView(path, params, status?)`          | Rendre un template **Eta** (avec les helpers frontend)   | `Controller.ts#Controller.renderView`     |
 | `renderResponse(data, encoding?, …)`         | Poser statut + en-têtes, puis envoyer                    | `Controller.ts#Controller.renderResponse` |
+| `renderBytes(body, headers?)`                | Des octets en mémoire, servis par plages (200/206/416)   | `Controller.ts#Controller.renderBytes`    |
 | `redirect(url, status?, headers?)`           | Rediriger                                                | `Controller.ts#Controller.redirect`       |
 | `forward("module:controller:action")`        | Déléguer à une autre action **sans** aller-retour réseau | `Controller.ts#Controller.forward`        |
 | `setContextJson()` / `setContextHtml()`      | Choisir le type de contenu avant d'envoyer               | `Controller.ts#Controller.setContextHtml` |
@@ -536,9 +537,10 @@ Quand tu veux piloter l'envoi plutôt que retourner une valeur :
 > (`Response.redirect()`, `Response.ts#HttpResponse.redirect`). Un 301 par défaut piégeait : les navigateurs le mettent
 > en cache de façon quasi irréversible.
 
-## 📁 Servir un fichier — téléchargement et flux média
+## 📁 Servir un fichier ou des octets — téléchargement, flux média, plages
 
-Deux besoins distincts, deux helpers.
+Trois besoins distincts, trois helpers : un fichier à télécharger, un fichier à lire en continu
+(vidéo, audio), et des octets **déjà en mémoire** qu'un lecteur demande par morceaux.
 
 ### Téléchargement — `renderFileDownload()`
 
@@ -570,8 +572,92 @@ Une condition `If-Range` fausse sert le fichier entier — plutôt qu'une plage 
 changé, que le client recollerait à l'ancienne. Seuls un `ETag` FORTEMENT égal, ou une date égale
 à un `Last-Modified` vieux d'au moins une seconde, autorisent la reprise.
 
-La logique est isolée dans une fonction pure exportée, `parseByteRange()` (`Controller.ts#parseByteRange`) —
-donc testable sans serveur.
+Cette table est une seule règle, écrite une seule fois : `selectByteRange()`
+(`byteRange.ts#selectByteRange`) décide « 200, 206 ou 416 » — GET seul, puis `If-Range`, puis la
+syntaxe confiée à `parseByteRange()` (`byteRange.ts#parseByteRange`). `renderMediaStream()` et
+`renderBytes()` (ci-dessous) l'appellent toutes deux ; un test de parité rejoue chaque ligne de la
+table sur un fichier et sur les mêmes octets en mémoire, et exige la même réponse.
+
+### Des octets en mémoire — `renderBytes()`
+
+Un contenu qui n'existe pas sur disque se sert par plages lui aussi : un segment vidéo réassemblé
+par un relais **HLS** (le streaming d'Apple : une vidéo découpée en segments de quelques secondes,
+listés par une playlist `.m3u8`), un fichier produit à la volée, une entrée de cache. La pile média
+d'Apple (Safari, iPhone) demande ces segments par `Range` et exige un **206** exact : sans lui, la
+lecture échoue. `renderBytes(body, headers?)` (`Controller.ts#Controller.renderBytes`) applique la
+table ci-dessus à un `Uint8Array` :
+
+```typescript
+import { Controller, controller, route } from "@nodefony/framework";
+import { HttpError } from "@nodefony/http";
+import type { ContextType } from "@nodefony/http";
+
+@controller("/live")
+class LiveController extends Controller {
+  constructor(context: ContextType) {
+    super("live", context);
+  }
+
+  /** Un segment HLS réassemblé en mémoire par le relais. */
+  @route("live-segment", { path: "/{name}.ts" })
+  segment(name: string) {
+    const bytes = segments.get(name); // Map<string, Uint8Array> tenue par ton service
+    if (!bytes) throw new HttpError("Segment inconnu", 404, this.context);
+    return this.renderBytes(bytes, {
+      "Content-Type": "video/mp2t",
+      ETag: `"${name}"`, // un segment ne change plus : son nom suffit comme étiquette
+    });
+  }
+}
+```
+
+```bash
+curl -si -H 'Range: bytes=0-99' https://localhost:5152/live/seg-42.ts
+# HTTP/1.1 206 Partial Content
+# Content-Type: video/mp2t
+# Content-Range: bytes 0-99/188000
+# Content-Length: 100
+# Accept-Ranges: bytes
+```
+
+Ce qui change par rapport à un fichier :
+
+| Sujet                    | Fichier (`renderMediaStream`)                       | Octets en mémoire (`renderBytes`)                                                         |
+| ------------------------ | --------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| `ETag`, `Last-Modified`  | **calculés** depuis la taille et la date du fichier | **fournis** par l'action dans `headers` — rien n'est calculé, le corps n'est jamais haché |
+| `If-Range` par étiquette | reprise si l'`ETag` est fortement égale             | idem, avec l'`ETag` fournie ; **sans `ETag`, jamais de reprise** → 200 entier             |
+| `If-Range` par date      | reprise si la date est un validateur fort           | **jamais** : une date fournie ne prouve pas que le contenu n'a pas changé dans la seconde |
+| `Cache-Control`          | `private, no-cache` par défaut (`fileServing`)      | **aucun** par défaut : à toi de le poser (un segment HLS est immuable, une playlist non)  |
+| `Content-Type`           | le type MIME du fichier                             | celui passé dans `headers`, sinon `application/octet-stream`                              |
+| Corps envoyé             | lu par un flux, borné à la taille relevée           | le `Uint8Array` lui-même ; une tranche part en **vue** (`subarray`), **aucune copie**     |
+| 304, 412                 | rend `null`, le fichier n'est pas ouvert            | rend `null`                                                                               |
+
+`Content-Length`, `Content-Range` et `Accept-Ranges` sont toujours posés par la méthode : une valeur
+passée dans `headers` sous ces noms est remplacée. Sur une WebSocket, `renderBytes()` lève une
+`HttpError` 500 — une trame n'a ni statut ni plage.
+
+> [!TIP]
+> **Pourquoi l'étiquette est à toi.** Hacher le corps à chaque réponse coûterait un calcul par
+> requête pour un validateur que l'application connaît déjà (un nom de segment, un numéro de
+> version, un hachage calculé une fois à l'assemblage). Sans `ETag`, tout reste correct : la plage
+> demandée est servie, seule la **reprise conditionnelle** (`If-Range`) retombe sur le corps entier,
+> comme l'exige RFC 9110 §13.1.5.
+
+**Hors d'un contrôleur** (un relais écrit au-dessus du transport), l'analyseur de `Range` est
+publié seul :
+
+```typescript
+import { parseByteRange } from "@nodefony/framework";
+
+parseByteRange("bytes=0-99", 1000); // { start: 0, end: 99 }
+parseByteRange("bytes=-100", 1000); // { start: 900, end: 999 } — les 100 derniers
+parseByteRange("bytes=5000-", 1000); // "unsatisfiable" → répondre 416
+parseByteRange("bytes=0-1,5-9", 1000); // null — à ignorer → 200 entier
+```
+
+Il ne juge que la syntaxe et les bornes. La méthode (`Range` n'a de sens que sur un GET) et
+`If-Range` restent à la charge de l'appelant ; dans un contrôleur, `renderBytes()` les traite pour
+toi.
 
 ### Ce que `streamFile()` garantit
 
@@ -772,7 +858,7 @@ Un contrôleur est sur le **hot path** : ce qu'il alloue est multiplié par le n
 code du framework applique — et attend de toi — les règles suivantes :
 
 - **Zéro recopie au constructeur** : l'état per-requête vit en champs privés `null` par défaut, et
-  les accesseurs dérivent du contexte (`Controller.ts#parseByteRange`). Quatre allocations par requête ont
+  les accesseurs dérivent du contexte (`Controller.ts#Controller.query`). Quatre allocations par requête ont
   disparu de cette façon.
 - **Zéro écouteur résiduel** : plus aucun `once("onRequestEnd")` n'est posé pour ré-échantillonner
   l'état. Le seul écouteur restant est celui du flux de fichiers, explicitement retiré
@@ -790,9 +876,9 @@ code du framework applique — et attend de toi — les règles suivantes :
 | Domaine                           | Norme                            | Comment le code s'y conforme                                                          |
 | --------------------------------- | -------------------------------- | ------------------------------------------------------------------------------------- |
 | Statuts sans corps (204/205/304)  | RFC 9110 §15.3.5/§15.3.6/§15.4.5 | `isContentlessStatus` (`Response.ts#isContentlessStatus`) — aucun corps ne part       |
-| Requêtes par plage                | RFC 9110 §14.1.2, §14.2          | `parseByteRange()` (`Controller.ts#parseByteRange`)                                   |
-| Plage insatisfiable → 416         | RFC 9110 §15.5.17                | `renderResponse()` avec 416 (`Controller.ts#Controller.renderResponse`)               |
-| `Range` hors GET, sous `If-Range` | RFC 9110 §14.2, §13.1.5          | `renderMediaStream()` (`Controller.ts#Controller.renderMediaStream`)                  |
+| Requêtes par plage                | RFC 9110 §14.1.2, §14.2          | `parseByteRange()` (`byteRange.ts#parseByteRange`)                                    |
+| Plage insatisfiable → 416         | RFC 9110 §14.4, §15.5.17         | `Content-Range: bytes */<len>` (`byteRange.ts#contentRange`)                          |
+| `Range` hors GET, sous `If-Range` | RFC 9110 §14.2, §13.1.5          | `selectByteRange()` (`byteRange.ts#selectByteRange`), fichier ET mémoire              |
 | Validateurs d'un fichier          | RFC 9110 §8.8.2, §8.8.3          | `fileValidators()` (`conditionalRequest.ts#fileValidators`)                           |
 | Ordre des préconditions → 304/412 | RFC 9110 §13.1, §13.2.2          | `evaluatePreconditions()` (`conditionalRequest.ts#evaluatePreconditions`)             |
 | Cache d'un fichier protégé        | RFC 9111 §4.2.2, §5.2.2          | `Cache-Control: private, no-cache` par défaut (`Controller.ts#Controller.streamFile`) |
@@ -837,14 +923,18 @@ Trois familles couvrent la brique — les **chiffres exacts vivent dans la carte
 
 - **unitaires** — `Controller.test.ts` : chaque helper isolé (`setContext`, `renderJson`, `render`,
   `renderResponse`, `renderView`, `setRoute`/`getSession`, getter `session`, `redirect`, messages
-  flash, `forward`, `getFile`/`getFileAsync`, `renderFileDownload`, `renderMediaStream`) ;
+  flash, `forward`, `getFile`/`getFileAsync`, `renderFileDownload`, `renderMediaStream`,
+  `renderBytes`), plus une table de **parité** qui exige la même réponse d'un fichier et des mêmes
+  octets en mémoire pour chaque cas de plage ; `selectByteRange.test.ts` et `parseByteRange.test.ts` :
+  la règle de plage, sans serveur ;
   `controller-als.test.ts` : le repli sur l'ALS quand le contexte n'est pas porté par l'instance ;
   `Resolver.test.ts` : le hook `initialize()`, la traduction des retours (HTTP **et** WS), les
   statuts sans corps, la résolution `module:controller:action`.
 - **intégration** (serveur réel) — `auto-json.test.ts` (conformité du retour automatique : statut,
   type de média sans `charset`, longueur en octets), `errors.test.ts` (forme du corps d'erreur),
   `body-content-types.test.ts` (corps parsé selon le type de contenu), `fileStream.test.ts` (flux et
-  plages, dont 416 et le repli sur 200).
+  plages, dont 416 et le repli sur 200 ; octets en mémoire en HTTP/1.1 et HTTP/2, vérifiés octet par
+  octet).
 - **sondes de cycle de vie** — `lifecycle-init-crash.test.ts` : un `initialize()` qui lève donne un
   500 cohérent et laisse le serveur sain.
 

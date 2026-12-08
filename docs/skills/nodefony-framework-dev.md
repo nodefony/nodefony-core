@@ -5,7 +5,7 @@ lang: fr
 audience: [developer]
 topic: skills
 status: stable
-updated: 2026-12-07
+updated: 2026-12-08
 generated: .claude/skills/nodefony-skill/scripts/skills-doc.mjs
 source: ".claude/skills/nodefony-framework-dev/SKILL.md"
 ---
@@ -71,7 +71,7 @@ Détail déporté hors du corps — chargé seulement quand la tâche l'exige (d
 | `references/conventions.md` | Conventions de structure — modules, types, configuration | 215 |
 | `references/core.md` | Core (nodefony) — référence complète (recettes + API + internals + gotchas) | 761 |
 | `references/decoupe-fichier.md` | Découper un gros fichier en modules — le protocole | 198 |
-| `references/framework.md` | @nodefony/framework (Router/Controller/admin) — référence complète (recettes + API + internals + gotchas) | 617 |
+| `references/framework.md` | @nodefony/framework (Router/Controller/admin) — référence complète (recettes + API + internals + gotchas) | 618 |
 | `references/gotchas.md` | Gotchas & diagnostic — règles durables (vérité courante) | 95 |
 | `references/grpc.md` | gRPC — servir et faire évoluer un service déclaré par un module | 95 |
 | `references/http.md` | @nodefony/http (pipeline/serveurs/WS/TLS) — référence complète (recettes + API + internals + gotchas) | 618 |

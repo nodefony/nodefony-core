@@ -439,3 +439,166 @@ describe("HTTP STREAM — requêtes conditionnelles (RFC 9110 §13)", () => {
     expect(h.etag).to.equal(first.etag);
   });
 });
+
+// #1146 — octets EN MÉMOIRE servis par plages (`renderBytes`) : le cas d'un
+// relais HLS qui réassemble ses segments sans les écrire sur disque. La pile
+// média d'Apple exige des réponses 206 exactes. Prouvé sur la vraie réponse,
+// en HTTP/1.1 comme en HTTP/2 : statut, en-têtes, et les octets reçus un à un.
+describe("Octets en mémoire — renderBytes (RFC 9110 §14)", () => {
+  const PATH = "/nodefony/test/bytes";
+  const LEN = 1000;
+  const ETAG = '"memory-segment-v1"';
+
+  interface IReply {
+    status: number;
+    headers: Record<string, string | string[] | number | undefined>;
+    body: Buffer;
+  }
+
+  /** Les octets attendus de `start` à `end` inclus : l'octet i vaut i mod 256. */
+  function slice(start: number, end: number): Buffer {
+    return Buffer.from(
+      Uint8Array.from({ length: end - start + 1 }, (_, i) => (start + i) % 256),
+    );
+  }
+
+  function overHttp1(
+    method: string,
+    headers: Record<string, string>,
+  ): Promise<IReply> {
+    return new Promise((resolve, reject) => {
+      const req = https.request(
+        {
+          hostname: "localhost",
+          port: 5152,
+          path: PATH,
+          method,
+          headers,
+          rejectUnauthorized: false,
+          agent: false,
+        },
+        (res) => {
+          const chunks: Buffer[] = [];
+          res.on("data", (c: Buffer) => chunks.push(c));
+          res.on("end", () =>
+            resolve({
+              status: res.statusCode ?? 0,
+              headers: res.headers,
+              body: Buffer.concat(chunks),
+            }),
+          );
+        },
+      );
+      req.on("error", reject);
+      req.end();
+    });
+  }
+
+  function overHttp2(
+    method: string,
+    headers: Record<string, string>,
+  ): Promise<IReply> {
+    return new Promise((resolve, reject) => {
+      const session = http2.connect("https://localhost:5152", {
+        rejectUnauthorized: false,
+      });
+      session.on("error", reject);
+      const req = session.request({
+        ":method": method,
+        ":path": PATH,
+        ...headers,
+      });
+      let head: http2.IncomingHttpHeaders & http2.IncomingHttpStatusHeader = {};
+      const chunks: Buffer[] = [];
+      req.on("response", (h) => (head = h));
+      req.on("data", (c: Buffer) => chunks.push(c));
+      req.on("end", () => {
+        session.close();
+        resolve({
+          status: Number(head[":status"]),
+          headers: head,
+          body: Buffer.concat(chunks),
+        });
+      });
+      req.on("error", reject);
+      req.end();
+    });
+  }
+
+  for (const [transport, ask] of [
+    ["HTTP/1.1", overHttp1],
+    ["HTTP/2", overHttp2],
+  ] as const) {
+    it(`${transport} : sans Range → 200, le corps entier, \`Accept-Ranges: bytes\``, async () => {
+      const got = await ask("GET", {});
+      expect(got.status).to.equal(200);
+      expect(got.headers["accept-ranges"]).to.equal("bytes");
+      expect(got.headers["content-length"]).to.equal(String(LEN));
+      expect(got.headers["content-type"]).to.equal("video/mp2t");
+      expect(got.headers.etag).to.equal(ETAG);
+      expect(got.body.equals(slice(0, LEN - 1))).to.equal(true);
+    });
+
+    it(`${transport} : bytes=0-99 → 206, \`Content-Range\` exact, les 100 premiers octets`, async () => {
+      const got = await ask("GET", { range: "bytes=0-99" });
+      expect(got.status).to.equal(206);
+      expect(got.headers["content-range"]).to.equal(`bytes 0-99/${LEN}`);
+      expect(got.headers["content-length"]).to.equal("100");
+      expect(got.headers["content-type"]).to.equal("video/mp2t");
+      expect(got.body.equals(slice(0, 99))).to.equal(true);
+    });
+
+    it(`${transport} : bytes=500-599 → 206, la tranche du MILIEU, octet par octet`, async () => {
+      const got = await ask("GET", { range: "bytes=500-599" });
+      expect(got.status).to.equal(206);
+      expect(got.headers["content-range"]).to.equal(`bytes 500-599/${LEN}`);
+      expect(got.body.equals(slice(500, 599))).to.equal(true);
+    });
+
+    it(`${transport} : suffixe bytes=-10 → 206, les 10 derniers octets`, async () => {
+      const got = await ask("GET", { range: "bytes=-10" });
+      expect(got.status).to.equal(206);
+      expect(got.headers["content-range"]).to.equal(
+        `bytes ${LEN - 10}-${LEN - 1}/${LEN}`,
+      );
+      expect(got.body.equals(slice(LEN - 10, LEN - 1))).to.equal(true);
+    });
+
+    it(`${transport} : hors du corps → 416, \`Content-Range: bytes */${LEN}\`, en texte`, async () => {
+      const got = await ask("GET", { range: `bytes=${LEN}-` });
+      expect(got.status).to.equal(416);
+      expect(got.headers["content-range"]).to.equal(`bytes */${LEN}`);
+      expect(String(got.headers["content-type"])).to.match(/^text\/plain/);
+    });
+
+    it(`${transport} : HEAD avec Range → 200, la longueur du GET complet, aucun corps`, async () => {
+      const got = await ask("HEAD", { range: "bytes=0-99" });
+      expect(got.status).to.equal(200);
+      expect(got.headers["content-length"]).to.equal(String(LEN));
+      expect(got.headers["content-range"]).to.equal(undefined);
+      expect(got.body.length).to.equal(0);
+    });
+
+    it(`${transport} : If-Range égale → 206 ; différente → 200, le corps entier`, async () => {
+      const resumed = await ask("GET", {
+        range: "bytes=0-99",
+        "if-range": ETAG,
+      });
+      expect(resumed.status).to.equal(206);
+      expect(resumed.body.equals(slice(0, 99))).to.equal(true);
+      const changed = await ask("GET", {
+        range: "bytes=0-99",
+        "if-range": '"une-autre-version"',
+      });
+      expect(changed.status).to.equal(200);
+      expect(changed.body.equals(slice(0, LEN - 1))).to.equal(true);
+    });
+
+    it(`${transport} : If-None-Match égale → 304 sans corps, l'ETag portée`, async () => {
+      const got = await ask("GET", { "if-none-match": ETAG });
+      expect(got.status).to.equal(304);
+      expect(got.body.length).to.equal(0);
+      expect(got.headers.etag).to.equal(ETAG);
+    });
+  }
+});

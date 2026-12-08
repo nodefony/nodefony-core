@@ -68,9 +68,9 @@ import type { IFileServingConfig } from "../config/config";
 import {
   evaluatePreconditions,
   fileValidators,
-  ifRangeHolds,
   parseHttpDate,
 } from "./conditionalRequest";
+import { contentRange, selectByteRange } from "./byteRange";
 import type {
   IConditionalHeaders,
   IValidators,
@@ -135,45 +135,6 @@ function cspRequiresNonce(
   csp: string | number | string[] | undefined,
 ): boolean {
   return typeof csp === "string" && csp.includes("'nonce-");
-}
-
-/**
- * Parse un header `Range` mono-plage en octets (RFC 9110 §14.1.2).
- *
- * @param range - valeur brute du header `Range` (ex. `bytes=0-499`, `bytes=-500`).
- * @param length - taille de la représentation sélectionnée (octets).
- * @returns bornes `{ start, end }` clampées à la représentation,
- *   `"unsatisfiable"` si la plage est valide mais hors représentation (→ 416,
- *   RFC 9110 §15.5.17), ou `null` si le header doit être ignoré — unité ≠
- *   `bytes`, multi-range non supporté ou syntaxe invalide (RFC 9110 §14.2 :
- *   un serveur PEUT ignorer un Range ; on répond alors 200 complet, jamais 500).
- */
-export function parseByteRange(
-  range: string,
-  length: number,
-): { start: number; end: number } | "unsatisfiable" | null {
-  const unit = /^\s*bytes\s*=\s*(.+)$/i.exec(range);
-  if (!unit) return null;
-  const [, rawSpec = ""] = unit;
-  const spec = rawSpec.trim();
-  if (spec.includes(",")) return null;
-  const parts = /^(\d*)-(\d*)$/.exec(spec);
-  if (!parts) return null;
-  // Groupes `(\d*)` : toujours présents, vides au pire.
-  const [, first = "", last = ""] = parts;
-  if (first === "" && last === "") return null;
-  if (first === "") {
-    // Suffixe `bytes=-N` : les N derniers octets (§14.1.2 suffix-range).
-    const suffix = parseInt(last, 10);
-    if (suffix === 0 || length === 0) return "unsatisfiable";
-    return { start: Math.max(0, length - suffix), end: length - 1 };
-  }
-  const start = parseInt(first, 10);
-  if (last !== "" && start > parseInt(last, 10)) return null;
-  if (start >= length) return "unsatisfiable";
-  const end =
-    last === "" ? length - 1 : Math.min(parseInt(last, 10), length - 1);
-  return { start, end };
 }
 
 /**
@@ -247,8 +208,8 @@ function headerIn(
   return undefined;
 }
 
-/** Résultat des préconditions d'un fichier servi. */
-interface IFileCondition {
+/** Résultat des préconditions d'une représentation servie (fichier ou octets en mémoire). */
+interface IRepresentationCondition {
   /** En-têtes de la réponse : ceux de l'action, plus validateurs et `Cache-Control` s'ils manquent. */
   readonly head: OutgoingHttpHeaders;
   /** Validateurs retenus — ceux de l'action s'il en a fixé, sinon ceux du fichier. */
@@ -1182,7 +1143,7 @@ class Controller extends Service implements IController {
     ) {
       return this.#sendFile(fileDetails, headers, options);
     }
-    const condition = this.#fileCondition(fileDetails, headers, true);
+    const condition = this.#representationCondition(headers, true, fileDetails);
     if (condition.outcome !== 200) {
       return this.#answerPrecondition(condition);
     }
@@ -1190,21 +1151,24 @@ class Controller extends Service implements IController {
   }
 
   /**
-   * Validateurs d'un fichier servi, et verdict des préconditions de la
-   * requête (RFC 9110 §13.2.2). Hors HTTP, rien n'est évalué : l'envoi
+   * Validateurs d'une représentation servie, et verdict des préconditions de
+   * la requête (RFC 9110 §13.2.2). Hors HTTP, rien n'est évalué : l'envoi
    * refusera de lui-même.
    *
-   * @param file - fichier servi
-   * @param headers - en-têtes fixés par l'action
+   * @param headers - en-têtes fixés par l'action ; une `ETag` ou une
+   *   `Last-Modified` posée là sert AUSSI à comparer
    * @param enabled - `false` (option `validators`) : ni validateur, ni
    *   évaluation, ni `Cache-Control` par défaut — les en-têtes de l'action
    *   seuls
+   * @param file - fichier servi, dont dérivent `ETag` et `Last-Modified` ;
+   *   `null` pour des octets en mémoire : seuls comptent les validateurs de
+   *   l'action, rien n'est calculé et aucun `Cache-Control` n'est posé d'office
    */
-  #fileCondition(
-    file: FileClass,
+  #representationCondition(
     headers: OutgoingHttpHeaders | undefined,
     enabled: boolean,
-  ): IFileCondition {
+    file: FileClass | null,
+  ): IRepresentationCondition {
     const context = this.context;
     if (!(context instanceof HttpContext)) {
       return {
@@ -1223,7 +1187,8 @@ class Controller extends Service implements IController {
         request,
       };
     }
-    const computed = fileValidators(file.stats, Date.now());
+    const computed =
+      file === null ? NO_VALIDATORS : fileValidators(file.stats, Date.now());
     const response = context.response;
     const given = (name: string): OutgoingHttpHeaders[string] =>
       headerIn(headers, name) ?? response.getHeader(name);
@@ -1234,7 +1199,7 @@ class Controller extends Service implements IController {
     if (lastModified === undefined && computed.lastModified !== null) {
       head["Last-Modified"] = new Date(computed.lastModified).toUTCString();
     }
-    const cacheControl = fileServing.cacheControl;
+    const cacheControl = file === null ? null : fileServing.cacheControl;
     if (cacheControl !== null && given("cache-control") === undefined) {
       head["Cache-Control"] = cacheControl;
     }
@@ -1266,7 +1231,9 @@ class Controller extends Service implements IController {
    * ouvrir le fichier. Le 304 porte les en-têtes qu'aurait portés le 200 :
    * validateurs, `Cache-Control`, `Expires`, `Vary` (RFC 9110 §15.4.5).
    */
-  async #answerPrecondition(condition: IFileCondition): Promise<null> {
+  async #answerPrecondition(
+    condition: IRepresentationCondition,
+  ): Promise<null> {
     if (condition.outcome === 304) {
       const kept: OutgoingHttpHeaders = {};
       for (const key of Object.keys(condition.head)) {
@@ -1295,14 +1262,9 @@ class Controller extends Service implements IController {
     // Le contexte est lu UNE fois, ici, dans la bulle de la requête : la fin
     // du flux peut tomber hors d'elle (un client qui raccroche émet `close`
     // depuis le contexte de la SOCKET), et c'est ce contexte-là qu'elle termine.
-    const context = this.context;
-    if (!(context instanceof HttpContext)) {
-      throw new HttpError(
-        "Flux : un fichier en flux exige une requête HTTP",
-        500,
-        context,
-      );
-    }
+    const context = this.#requireHttpContext(
+      "Flux : un fichier en flux exige une requête HTTP",
+    );
     const response = context.response;
     response.removeHeader("content-type");
     let head = headers;
@@ -1341,82 +1303,175 @@ class Controller extends Service implements IController {
     options: ReadStreamOptions | undefined = {},
   ) {
     const File = await this.getFileAsync(file);
-    const condition = this.#fileCondition(
-      File,
+    const condition = this.#representationCondition(
       headers,
       options.validators ?? fileServing.validators,
+      File,
     );
     if (condition.outcome !== 200) {
       return this.#answerPrecondition(condition);
     }
     this.response?.setEncoding("binary");
-    // Le `?.` doit porter jusqu'au BOUT : `const { range } = X?.headers`
-    // déstructure `undefined` dès que `X` l'est — donc lève exactement le
-    // TypeError que l'optional chaining prétendait éviter.
-    // RFC 9110 §14.2 : GET est la SEULE méthode où `Range` a un sens — un
-    // HEAD qui en porte un rend les en-têtes du GET complet, jamais un 206.
-    // §13.1.5 : une condition `If-Range` fausse (le fichier a changé depuis
-    // la plage qu'on reprend) fait IGNORER `Range` — la représentation part
-    // entière, un client ne recolle jamais deux versions.
-    const ifRange = condition.request["if-range"];
-    const range =
-      this.method === "GET" &&
-      (ifRange === undefined || ifRangeHolds(ifRange, condition.validators))
-        ? condition.request.range
-        : undefined;
     const length = File.stats.size;
-    let head: OutgoingHttpHeaders;
-    let value: ReadStreamOptions;
-    const contextResponse = this.response as HttpResponse | Http2Response;
-    // RFC 9110 §14 — un Range client ne crashe JAMAIS le serveur : plage hors
-    // représentation → 416 + `Content-Range: bytes */<len>` (§15.5.17) ; syntaxe
-    // invalide / unité inconnue / multi-range → header ignoré, 200 complet (§14.2).
-    const parsed = range ? parseByteRange(range, length) : null;
-    if (parsed === "unsatisfiable") {
-      // Un 4xx dit pourquoi (RFC 9110 §15.5) : une ligne de texte, pas le
-      // type du média — le corps n'est pas la représentation demandée.
-      return this.renderResponse(
-        `Range Not Satisfiable (representation length ${length})`,
-        "utf8",
-        416,
-        {
-          "Content-Type": "text/plain; charset=utf-8",
-          "Content-Range": `bytes */${length}`,
-          "Accept-Ranges": "bytes",
-        },
+    // RFC 9110 §14 — la MÊME décision que `renderBytes` : GET seul, `If-Range`,
+    // puis la syntaxe. Un Range client ne crashe jamais le serveur.
+    const range = selectByteRange(
+      this.method ?? "",
+      condition.request,
+      condition.validators,
+      length,
+    );
+    if (range === "unsatisfiable") {
+      return this.#answerUnsatisfiable(
+        this.#requireHttpContext(
+          "Flux : un fichier en flux exige une requête HTTP",
+        ),
+        length,
       );
     }
-    if (parsed) {
-      const { start, end } = parsed;
-      const chunksize = end - start + 1;
-      value = {
-        ...options,
-        start,
-        end,
-      };
-      head = {
-        "Content-Range": `bytes ${start}-${end}/${length}`,
-        "Accept-Ranges": "bytes",
-        "Content-Length": chunksize.toString(),
-        "Content-Type": File.mimeType || "application/octet-stream",
-        ...condition.head,
-      };
-      contextResponse.removeHeader("content-type");
+    const contextResponse = this.response as HttpResponse | Http2Response;
+    contextResponse.removeHeader("content-type");
+    if (range !== null) {
       this.response?.setStatusCode(206);
-    } else {
-      value = {
-        ...options,
-      };
-      head = {
+      return this.#sendFile(
+        File,
+        {
+          "Content-Range": contentRange(range, length),
+          "Accept-Ranges": "bytes",
+          "Content-Length": (range.end - range.start + 1).toString(),
+          "Content-Type": File.mimeType || "application/octet-stream",
+          ...condition.head,
+        },
+        { ...options, start: range.start, end: range.end },
+      );
+    }
+    return this.#sendFile(
+      File,
+      {
         "Content-Type": File.mimeType || "application/octet-stream",
         "Content-Length": length.toString(),
         "Content-Disposition": contentDisposition("inline", File.name),
         "Accept-Ranges": "bytes",
         ...condition.head,
-      };
-      contextResponse.removeHeader("content-type");
+      },
+      { ...options },
+    );
+  }
+
+  /**
+   * Sert des octets EN MÉMOIRE en honorant `Range` (RFC 9110 §14) : 200 avec
+   * le corps entier, 206 avec la tranche demandée, 416 si elle tombe hors du
+   * corps. C'est la règle de {@link Controller.renderMediaStream}, appliquée à
+   * un contenu qui n'existe pas sur disque : segment vidéo réassemblé (HLS,
+   * DASH), fichier produit à la volée, cache.
+   *
+   * Requêtes conditionnelles (RFC 9110 §13) : les validateurs sont ceux que
+   * l'action FOURNIT dans `headers` (`ETag`, `Last-Modified`) — rien n'est
+   * calculé, le corps n'est jamais haché. Avec une `ETag` forte,
+   * `If-None-Match` rend 304, `If-Match` 412, et `If-Range` reprend une
+   * plage. Sans `ETag`, un `If-Range` reçu fait partir le corps entier
+   * (§13.1.5) : une date seule ne prouve pas que le contenu n'a pas changé
+   * dans la même seconde (§8.8.2.2).
+   *
+   * La tranche part en vue (`subarray`) : aucun octet n'est copié.
+   *
+   * @example
+   * ```ts
+   * @route("hls-segment", { path: "/live/{name}.ts" })
+   * segment(name: string) {
+   *   const bytes = this.segments.get(name); // Uint8Array réassemblé
+   *   if (!bytes) throw new HttpError("Segment inconnu", 404, this.context);
+   *   return this.renderBytes(bytes, {
+   *     "Content-Type": "video/mp2t",
+   *     ETag: `"${name}"`,
+   *   });
+   * }
+   * ```
+   *
+   * @param body - la représentation complète
+   * @param headers - en-têtes de la réponse ; `Content-Type` absent →
+   *   `application/octet-stream`. `Content-Length`, `Content-Range` et
+   *   `Accept-Ranges` sont posés par la méthode et l'emportent.
+   * @returns la réponse, ou sa promesse ; `null` quand une précondition a
+   *   répondu (304, 412)
+   * @throws HttpError 500 hors HTTP (WebSocket)
+   */
+  renderBytes(
+    body: Uint8Array,
+    headers: OutgoingHttpHeaders = {},
+  ): MaybePromise<HttpResponse | Http2Response | null> {
+    const context = this.#requireHttpContext(
+      "Octets : une réponse par plages exige une requête HTTP",
+    );
+    const condition = this.#representationCondition(headers, true, null);
+    if (condition.outcome !== 200) {
+      return this.#answerPrecondition(condition);
     }
-    return this.#sendFile(File, head, value);
+    const length = body.byteLength;
+    const range = selectByteRange(
+      this.method ?? "",
+      condition.request,
+      condition.validators,
+      length,
+    );
+    if (range === "unsatisfiable") {
+      return this.#answerUnsatisfiable(context, length);
+    }
+    // `condition.head` est un objet NEUF (en-têtes de l'action recopiés) : le
+    // compléter ne touche pas à celui de l'appelant. Les clés posées ici
+    // viennent APRÈS les siennes, donc l'emportent au `setHeaders`.
+    const head = condition.head;
+    if (headerIn(head, "content-type") === undefined) {
+      head["Content-Type"] = "application/octet-stream";
+    }
+    head["Accept-Ranges"] = "bytes";
+    if (range === null) {
+      head["Content-Length"] = length;
+      context.response.setHeaders(head);
+      return context.send(body);
+    }
+    head["Content-Range"] = contentRange(range, length);
+    head["Content-Length"] = range.end - range.start + 1;
+    context.response.setHeaders(head);
+    context.response.setStatusCode(206);
+    return context.send(body.subarray(range.start, range.end + 1));
+  }
+
+  /**
+   * Refuse une plage hors représentation : 416, un `Content-Range` qui donne
+   * la taille, et une ligne de texte (RFC 9110 §15.5.17) — le corps n'est pas
+   * la représentation demandée, il n'en porte donc pas le type.
+   */
+  #answerUnsatisfiable(
+    context: HttpContext,
+    length: number,
+  ): MaybePromise<HttpResponse | Http2Response> {
+    const response = context.response;
+    response.setHeaders({
+      "Content-Type": "text/plain; charset=utf-8",
+      "Content-Range": contentRange(null, length),
+      "Accept-Ranges": "bytes",
+    });
+    response.setStatusCode(416);
+    return context.send(
+      `Range Not Satisfiable (representation length ${length})`,
+      "utf8",
+    );
+  }
+
+  /**
+   * Le contexte HTTP de la requête — une réponse par octets n'a pas de sens
+   * sur une WebSocket.
+   *
+   * @param message - ce que dit l'erreur, hors HTTP
+   * @throws HttpError 500 hors HTTP
+   */
+  #requireHttpContext(message: string): HttpContext {
+    const context = this.context;
+    if (!(context instanceof HttpContext)) {
+      throw new HttpError(message, 500, context);
+    }
+    return context;
   }
 }
 

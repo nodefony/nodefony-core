@@ -1,6 +1,6 @@
 /// <reference types="node" />
 import { expect } from "vitest";
-import { parseByteRange } from "../../src/Controller";
+import { parseByteRange } from "../../src/byteRange";
 
 // R1 (vague 5) — parsing du header `Range` mono-plage (RFC 9110 §14.1.2).
 // Contrat : { start, end } clampés | "unsatisfiable" (→ 416 §15.5.17) |
