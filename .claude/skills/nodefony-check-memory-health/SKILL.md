@@ -40,6 +40,7 @@ pipeline de requête, du conteneur d'injection ou du syslog.
 | Famille       | Ligne publiée | Ce qu'elle voit                                                                  |
 | ------------- | ------------- | -------------------------------------------------------------------------------- |
 | **Rétention** | `[retention]` | octets de tas retenus PAR itération — pente, pas écart (§4)                      |
+| **Externe**   | `[external]`  | octets HORS tas retenus par itération (`Uint8Array`, `Buffer`) — même relevé     |
 | **Scopes**    | `[scopes]`    | scopes `request` jamais refermés — compte EXACT du registre du conteneur         |
 | **Contextes** | `[contexts]`  | contextes HTTP jamais réclamés par le GC — compte EXACT (`FinalizationRegistry`) |
 
@@ -70,6 +71,10 @@ En CI, le même fichier tourne dans `npm run test:load` (workflow `memory.yml`, 
 
 Chaque précaution ci-dessous corrige un faux verdict déjà publié.
 
+- **Deux pentes sur le même relevé : le tas ET la mémoire externe.** Le contenu d'un `ArrayBuffer`
+  vit hors du tas V8 : 2 Kio de `Uint8Array` retenus par requête ne montaient le tas que de
+  0,15 Ko (vert), la pente externe les chiffre à 2,00 Ko. Seuils externes : `EXTERNAL_THRESHOLDS`,
+  même fichier que `THRESHOLDS`.
 - **Une pente (Theil–Sen sur 7 paliers), jamais un écart avant/après.** Un écart est la différence
   de deux mesures bruitées : un à-coup du serveur de développement (profileur, HMR) de 2,5 Mo se lit
   comme 2,5 Ko « retenus par requête ». La médiane des pentes ignore un point aberrant.
@@ -93,7 +98,7 @@ Chaque précaution ci-dessous corrige un faux verdict déjà publié.
    **client extérieur** : onglet Studio ouvert, client MCP de la session qui se reconnecte après un
    redémarrage. `lsof -nP -iTCP:5152 -sTCP:ESTABLISHED` les nomme ; les fermer, relancer. Un client
    n'existe pas en CI : un rouge de compte en CI est un défaut.
-3. **`[retention]` rouge confirmé** → c'est un **blocker**. Ne pas commiter. Chercher dans le diff :
+3. **`[retention]` ou `[external]` rouge confirmé** → c'est un **blocker**. Ne pas commiter. Chercher dans le diff :
    - écouteur attaché sans `removeListener` (`once` ne détache pas son jumeau `finish`/`close`) ;
    - structure allouée par requête et gardée par un objet à longue vie (cache, registre, tableau
      module-level) ;
@@ -125,5 +130,5 @@ Chaque précaution ci-dessous corrige un faux verdict déjà publié.
 ## 7. Rapport au user (3 lignes)
 
 ```
-Mémoire : 9/9 verts · rétention max 0,xx Ko/itér. (GET) · 0 scope, 0 contexte résiduel
+Mémoire : 9/9 verts · rétention max 0,xx Ko/itér. (GET) · externe max 0,xx Ko · 0 scope, 0 contexte résiduel
 ```

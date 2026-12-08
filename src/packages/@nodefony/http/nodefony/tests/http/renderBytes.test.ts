@@ -205,16 +205,32 @@ describe("renderBytes — plages tirées au sort contre le serveur réel", () =>
     }
   });
 
-  it("HTTP/2 : 300 plages CONCURRENTES sur une seule session (graine 6146)", async () => {
+  it("HTTP/2 : 300 plages sur une seule session, 50 flux en vol (graine 6146)", async () => {
+    // 50 en vol, pas 300 d'un coup : la limite annoncée par le serveur est de
+    // 100 flux (`http2.maxConcurrentStreams`), et un client qui la tient
+    // PLEINE se fait refuser des flux par Node lui-même, en
+    // `ENHANCE_YOUR_CALM`, sans un mot au journal. nghttp2 rend la place au
+    // client dès `END_STREAM`, mais `Http2Session::CanAddStream`
+    // (`src/node_http2.cc`) compte les flux que le JS n'a pas encore
+    // détruits. Vécu sur le runner Windows, en production. Ce banc éprouve
+    // les PLAGES sous concurrence, pas cette arête de Node.
     const next = seeded(6146);
     const session = http2.connect("https://localhost:5152", {
       rejectUnauthorized: false,
     });
     try {
       const draws = Array.from({ length: 300 }, () => drawRange(next, LEN));
-      const replies = await Promise.all(
-        draws.map(({ header }) => overHttp2(session, BASE, { range: header })),
-      );
+      const replies: Awaited<ReturnType<typeof overHttp2>>[] = [];
+      let cursor = 0;
+      const worker = async (): Promise<void> => {
+        while (cursor < draws.length) {
+          const i = cursor++;
+          const draw = draws[i];
+          if (draw === undefined) throw new Error(`tirage #${i} absent`);
+          replies[i] = await overHttp2(session, BASE, { range: draw.header });
+        }
+      };
+      await Promise.all(Array.from({ length: 50 }, worker));
       replies.forEach((got, i) => {
         const draw = draws[i];
         if (draw === undefined) throw new Error(`tirage #${i} absent`);

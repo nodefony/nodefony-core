@@ -3672,8 +3672,8 @@
       ],
       "description": "Gate mémoire de Nodefony : lance le banc de @nodefony/http (requêtes GET, crashs, uploads, connexions WebSocket) qui mesure les octets RETENUS par itération, les scopes restés ouverts et les contextes jamais réclamés — et surtout dit QUOI FAIRE quand il rougit (blocker, ne pas commiter, distinguer une fuite d'un client extérieur ou d'un décor faux, où chercher). Porte le décor exigé et les pièges de mesure. À charger AVANT de lancer la commande, pas après un résultat rouge. Symptôme runtime plus large → nodefony-debug ; fuite lente sur la durée → nodefony-load-test. Déclencheurs : \"vérifier la mémoire\", \"memory leak\", \"test mémoire\", \"heap delta\", \"fuite mémoire\", \"gate mémoire\", \"j'ai touché au pipeline\", \"j'ai modifié le Kernel ou le Container\", \"je vais commiter une modif http/framework\", \"le seuil mémoire a sauté\", \"heap qui monte\", \"octets retenus par requête\".",
       "cost": {
-        "bodyLines": 114,
-        "approxTokens": 2055
+        "bodyLines": 119,
+        "approxTokens": 2175
       },
       "requires": [],
       "resources": {
@@ -3747,7 +3747,7 @@
           {
             "key": "corps < 500 lignes",
             "ok": true,
-            "detail": "114",
+            "detail": "119",
             "advisory": true
           }
         ]

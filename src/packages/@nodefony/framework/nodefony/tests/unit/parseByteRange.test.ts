@@ -90,5 +90,31 @@ describe("parseByteRange — RFC 9110 §14", () => {
     it("spec vide (bytes=-)", () => {
       expect(parseByteRange("bytes=-", LEN)).to.equal(null);
     });
+
+    it("un « bytes= » suivi de 100 000 espaces, d'un « x » et d'un saut de ligne : rendu en temps LINÉAIRE (ReDoS, CodeQL)", () => {
+      // `parseByteRange` est publique : elle reçoit n'importe quelle chaîne, pas
+      // seulement un en-tête que Node a validé. L'ancienne expression
+      // `/^\s*bytes\s*=\s*(.+)$/i` y revenait en arrière en temps QUADRATIQUE :
+      // `\s*` et `.+` se disputent les espaces, et le saut de ligne qui suit
+      // « x » fait échouer `$` à chaque partage — ce cas ne finissait pas dans
+      // le délai du test.
+      const hostile = `bytes=${" ".repeat(100_000)}x\ny`;
+      expect(parseByteRange(hostile, LEN)).to.equal(null);
+      expect(
+        parseByteRange(
+          `${" ".repeat(100_000)}bytes${" ".repeat(100_000)}`,
+          LEN,
+        ),
+      ).to.equal(null);
+    });
+
+    it("espaces autour de l'unité et du signe égal : toujours tolérés", () => {
+      expect(parseByteRange("\t bytes \t= \t0-9 \t", LEN)).toStrictEqual({
+        start: 0,
+        end: 9,
+      });
+      expect(parseByteRange("bytes=", LEN)).to.equal(null);
+      expect(parseByteRange("xbytes=0-9", LEN)).to.equal(null);
+    });
   });
 });
