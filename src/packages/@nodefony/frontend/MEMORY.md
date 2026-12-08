@@ -60,6 +60,7 @@ Purpose: builder Vite multi-framework. Successeur webpackService legacy.
   defaultRoot: "./frontend",
   startupTimeoutMs: 30_000,
   pipeViteLogs: true,
+  precompress: true,        // build prod : .br/.gz (plugin nodefony:assets, build.rolldownOptions.plugins)
   viteEnv: {},              // VITE_* exposé browser via import.meta.env
   resilience: {             // toutes optionnelles, defaults supervisor
     autoRestart: true,
@@ -98,6 +99,8 @@ Purpose: builder Vite multi-framework. Successeur webpackService legacy.
 - `nodefony frontend:status [-j]` — état supervisor + entries (consommé par Studio)
 
 ## Gotchas
+
+- **Plugin `nodefony:assets` (`src/builders/assetsPlugin.ts`) dans `build.rolldownOptions.plugins`, JAMAIS dans `plugins`** : `ViteBuilder.test.ts` exige que `plugins` du build = ceux du `.mjs` de dev (presets, source unique). Prod seulement. `generateBundle` `order:"post"` : liste `immutable` (drapeau rolldown ≥ 1.4, jamais deviné au nom) → `IMMUTABLE_ASSETS_FILE` (cœur, lu par server-static) ; `precompress` → `.br` q11 + `.gz` 9 pour js/css/html/svg/json/wasm/txt/xml ≥ 1 Kio, gardée si ≤ 90 %. Changer `precompress` ne rend pas un build « périmé » (empreinte = versions) → `--force`.
 
 - TemplateHelper.stripRoot strip "./frontend/" du entryFile pour URL Vite (`src/main.tsx`).
 - `module.path` (Module class) requis pour résoudre les chemins absolus du consumer.

@@ -532,6 +532,16 @@ consulté qu'**après** un échec de routage — une requête qui matche une rou
 Il se désactive par `statics.enabled: false` (cas cloud-native : nginx ou un CDN sert les fichiers) sans
 pour autant supprimer les montages programmatiques.
 
+Il ne compresse rien pendant la requête : il **sert une variante déjà compressée** quand elle existe.
+Un fichier `app.js` accompagné de `app.js.br` ou `app.js.gz` part compressé selon l'`Accept-Encoding`
+du client (RFC 9110 §12.5.3), avec `Content-Encoding` et `Vary: Accept-Encoding` ; sans variante
+acceptée, le fichier brut part. Les fichiers dont le nom porte une empreinte du contenu — listés par le
+build du front dans `.vite/nodefony-immutable.json` — reçoivent
+`Cache-Control: public, max-age=31536000, immutable` (RFC 8246) ; les autres gardent le cache par
+défaut. Le dossier est relevé une fois, au montage (`staticAssetIndex.ts#createStaticDirectoryHandler`) :
+la requête ne paie qu'une recherche en mémoire, et un fichier posé après le démarrage part brut jusqu'au
+redémarrage suivant.
+
 ## ⚙️ Configuration — deux niveaux, jamais mélangés
 
 C'est la distinction la plus utile de cette page, et celle qu'on rate le plus souvent.

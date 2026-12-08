@@ -8,6 +8,7 @@ export type {
   IFrontBuilder,
   IFrontendModuleDeclaration,
   IResolvedFrontendEntry,
+  IViteBuildOptions,
 } from "./IFrontBuilder";
 export type {
   IViteSupervisor,

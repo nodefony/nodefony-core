@@ -133,6 +133,7 @@ export type {
   IFrontBuilder,
   IFrontendModuleDeclaration,
   IResolvedFrontendEntry,
+  IViteBuildOptions,
 } from "./nodefony/interfaces/IFrontBuilder";
 export type {
   IViteSupervisor,

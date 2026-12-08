@@ -183,6 +183,7 @@ const config = {
     devPort: 5173, // port Vite interne (incrémenté si occupé)
     autoStartInDevelopment: true, // démarre Vite en env=development
     pipeViteLogs: true, // logs Vite dans syslog Nodefony
+    precompress: true, // build : variantes .br/.gz servies selon Accept-Encoding
 
     // Variables d'env passées à Vite (les VITE_* sont exposées au browser)
     viteEnv: {

@@ -2,11 +2,13 @@ import path from "node:path";
 import { buildReportDevtools } from "nodefony";
 import type {
   IFrontBuilder,
+  IViteBuildOptions,
   IResolvedFrontendEntry,
 } from "../../interfaces/IFrontBuilder";
 import type { IFrontPreset } from "../../interfaces/IFrontPreset";
 import { builtinPresets } from "../presets";
 import { composePresets, loadVitePlugins } from "../presets/compose";
+import { nodefonyAssetsPlugin } from "./assetsPlugin";
 
 /**
  * Construit la config Vite finale à partir des entrées résolues et des presets.
@@ -37,6 +39,7 @@ export class ViteBuilder implements IFrontBuilder {
     entries: ReadonlyArray<IResolvedFrontendEntry>,
     mode: "development" | "production",
     assetBaseUrl: string = "",
+    options: IViteBuildOptions = {},
   ): Promise<Record<string, unknown>> {
     const [first] = entries;
     if (first === undefined) {
@@ -96,7 +99,22 @@ export class ViteBuilder implements IFrontBuilder {
         // `rolldownOptions` : le nom de Vite 8 (`rollupOptions` n'en est plus
         // qu'un alias). Le rapport de build n'est écrit que par `vite.build` —
         // le serveur de développement l'ignore (cf buildReportDevtools).
-        rolldownOptions: { input, devtools: buildReportDevtools() },
+        // Le plugin d'empreintes et de variantes vit ICI, hors de `plugins` :
+        // c'est une étape de SORTIE du build, et `plugins` doit rester
+        // identique à celui que le serveur de développement écrit (presets).
+        rolldownOptions: {
+          input,
+          devtools: buildReportDevtools(),
+          ...(mode === "production"
+            ? {
+                plugins: [
+                  nodefonyAssetsPlugin({
+                    precompress: options.precompress ?? true,
+                  }),
+                ],
+              }
+            : {}),
+        },
         emptyOutDir: true,
       },
       server: {

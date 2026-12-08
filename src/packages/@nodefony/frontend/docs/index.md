@@ -370,11 +370,21 @@ JSON Schema pour l'écran de configuration de Studio.
 
 ### Le build de production
 
-| Option          | Type     | Défaut            | Effet                                                                      |
-| --------------- | -------- | ----------------- | -------------------------------------------------------------------------- |
-| `defaultRoot`   | `string` | `"./frontend"`    | Racine front d'un module (contient `index.html`), si l'entrée ne dit rien. |
-| `defaultOutDir` | `string` | `"./public/dist"` | Dossier de sortie du build, si l'entrée ne dit rien.                       |
-| `assetBaseUrl`  | `string` | `""`              | Base CDN des assets en production. Vide = servis depuis ton origine.       |
+| Option          | Type      | Défaut            | Effet                                                                      |
+| --------------- | --------- | ----------------- | -------------------------------------------------------------------------- |
+| `defaultRoot`   | `string`  | `"./frontend"`    | Racine front d'un module (contient `index.html`), si l'entrée ne dit rien. |
+| `defaultOutDir` | `string`  | `"./public/dist"` | Dossier de sortie du build, si l'entrée ne dit rien.                       |
+| `assetBaseUrl`  | `string`  | `""`              | Base CDN des assets en production. Vide = servis depuis ton origine.       |
+| `precompress`   | `boolean` | `true`            | Écrire `<fichier>.br` et `<fichier>.gz` à côté des fichiers compressibles. |
+
+Le build écrit aussi, à côté du manifeste, la liste des fichiers dont le nom porte une empreinte du
+contenu (`.vite/nodefony-immutable.json`). La liste vient du bundler lui-même (drapeau `immutable`
+de rolldown), jamais d'une supposition sur le nom ou le dossier `assets/`. Le serveur statique de
+`@nodefony/http` la lit au montage de l'`outDir` : ces fichiers partent avec
+`Cache-Control: public, max-age=31536000, immutable`, les autres gardent le cache par défaut. Les
+variantes `.br`/`.gz` sont servies selon l'`Accept-Encoding` du navigateur ; rien n'est compressé
+pendant la requête. La compression coûte au build : mesuré, environ 0,6 s pour une interface de
+300 Kio, 5,5 s pour les 8 Mio du Studio. `precompress: false` quand un proxy ou un CDN compresse déjà.
 
 ### La résilience du superviseur
 
