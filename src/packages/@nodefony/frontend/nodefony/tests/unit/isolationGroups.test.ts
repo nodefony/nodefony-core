@@ -17,7 +17,9 @@ describe("isolationGroups — isolationGroup()", () => {
     // bloc script sous un identifiant qui FINIT par `.ts`, et le filtre de
     // `@vitejs/plugin-react` y injecte `$RefreshSig$()`. Un `exclude` passé à ce
     // plugin n'y change rien (mesuré jusqu'à `[/./]`) : seule l'isolation
-    // arrête l'injection. Ramener vue3 dans `default` recasse la vitrine.
+    // arrête l'injection. Ramener vue3 dans `default` recasse la vitrine d'une
+    // application dont le vite fige encore rolldown 1.3 (le défaut ne se
+    // manifeste plus à partir de rolldown 1.4 — sentinelle d'intégration).
     expect(isolationGroup("vue3")).to.equal("vue");
     expect(isolationGroup("vue3")).to.not.equal(isolationGroup("angular"));
   });

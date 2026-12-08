@@ -31,8 +31,14 @@
  *
  * ⚠️ Aucun filtre du greffon React n'y peut rien (`exclude: [/./]` compris) :
  * l'option est globale, et couper `refresh` casserait le HMR de React. Seule
- * l'isolation en process distinct l'arrête. À lever quand l'amont corrige :
- * la sentinelle `tests/integration/vueRefreshSentinel.test.ts` rougit ce jour-là.
+ * l'isolation en process distinct l'arrête.
+ *
+ * Depuis rolldown 1.4 (vite 8.4.2), oxc n'applique plus ce rafraîchissement
+ * hors JSX : le défaut ne se manifeste plus (sentinelle
+ * `tests/integration/vueRefreshSentinel.test.ts`). L'isolation reste pourtant
+ * le défaut : c'est le vite de l'APPLICATION qui tourne, et une application
+ * générée avant cette montée fige rolldown 1.3, où la page Vue mourrait dans
+ * l'instance partagée. La lever exige de constater la version installée.
  *
  * Svelte, lui, cohabite sans dommage : son bloc script n'est pas servi sous
  * un identifiant qui finit par `.ts`. Gardé par la sentinelle

@@ -80,7 +80,7 @@ export const SCAFFOLD_VERSIONS: Record<string, string> = {
   // sans ce paquet, `npm run lint` sort en erreur « Failed to find tsgolint ».
   "oxlint-tsgolint": "^7.0.2009",
   prettier: "^3.10.2",
-  rolldown: "^1.3.4",
+  rolldown: "^1.4.0",
   typescript: "^6.0.3",
   vitest: "^5.1.2",
   // Mesure de couverture. DÉCLARÉE, et non installée à la demande par un script
@@ -101,7 +101,7 @@ export const SCAFFOLD_VERSIONS: Record<string, string> = {
   "@connectrpc/connect-node": "2.3.0",
   "@bufbuild/protobuf": "2.17.0",
   // ── Frontend (consommées par FRONTEND_PARAMS) ──
-  vite: "^8.4.1",
+  vite: "^8.4.2",
   react: "^19.3.1",
   "react-dom": "^19.3.1",
   "@vitejs/plugin-react": "^6.3.1",

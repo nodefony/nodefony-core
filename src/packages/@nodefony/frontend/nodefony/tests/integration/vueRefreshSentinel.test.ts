@@ -4,15 +4,20 @@
  *
  * `@vitejs/plugin-react` pose `oxc.jsx.refresh: true` en GLOBAL ; plugin-vue
  * le recopie dans `transformWithOxc` (`transformMain`) sans la garde que le
- * compilateur de Vite applique, et injecte `$RefreshSig$()` dans le composant —
- * page Vue morte (`ReferenceError`) quand React partage l'instance.
- * Amont : https://github.com/vitejs/vite-plugin-vue/issues/798, correctif
- * proposé par https://github.com/vitejs/vite-plugin-vue/pull/814.
+ * compilateur de Vite applique. Jusqu'à rolldown 1.3, oxc injectait alors
+ * `$RefreshSig$()` dans le composant — page Vue morte (`ReferenceError`) quand
+ * React partage l'instance. Amont : https://github.com/vitejs/vite-plugin-vue/issues/798,
+ * corrigé par https://github.com/vitejs/vite-plugin-vue/pull/814 (fusionné
+ * après plugin-vue 6.1.1).
  *
- * Ce test est VERT TANT QUE LE DÉFAUT EXISTE. Le jour où il rougit, plugin-vue
- * est corrigé : retirer le cas `vue3` d'`isolationGroup` (un process Vite de
- * moins), éprouver le HMR de Vue ET de React dans l'instance partagée, puis
- * supprimer cette sentinelle.
+ * Avec rolldown 1.4 (vite 8.4.2), oxc n'applique plus le rafraîchissement hors
+ * JSX : le composant Vue n'en reçoit plus, alors que React le garde dans un
+ * `.tsx`. Ce test garde ce FAIT sur les versions du dépôt.
+ *
+ * L'isolation reste néanmoins en place : une application générée avant cette
+ * montée épingle `vite ^8.4.1`, qui fige `rolldown ~1.3.4` — le défaut y est
+ * encore présent, et partager l'instance y tuerait sa page Vue. La lever exige
+ * de CONSTATER la version installée chez l'application (ticket dédié).
  */
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -51,16 +56,16 @@ async function servedComponent(withReact: boolean): Promise<string> {
   }
 }
 
-describe("SENTINELLE plugin-vue #798 — Vue doit rester isolé de React", () => {
+describe("SENTINELLE plugin-vue #798 — Vue partagé avec React ne reçoit plus le rafraîchissement React", () => {
   it("témoin : Vue seul n'injecte rien", async () => {
     expect(await servedComponent(false)).not.toMatch(INJECTED);
   });
 
-  it("Vue + React : `$RefreshSig$` toujours injecté — s'il ne l'est plus, lever l'isolation de Vue", async () => {
+  it("Vue + React : `$RefreshSig$` n'est plus injecté dans le composant Vue (rolldown ≥ 1.4)", async () => {
     const code = await servedComponent(true);
     expect(
       code,
-      "plugin-vue semble CORRIGÉ (#798) : retirer le cas `vue3` de isolationGroup, éprouver le HMR, supprimer cette sentinelle",
-    ).toMatch(INJECTED);
+      "le rafraîchissement React est de nouveau injecté dans un composant Vue : rolldown ou plugin-vue a régressé — l'isolation de Vue (`isolationGroup`) redevient indispensable",
+    ).not.toMatch(INJECTED);
   });
 });
