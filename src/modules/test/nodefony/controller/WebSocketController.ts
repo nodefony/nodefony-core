@@ -61,6 +61,28 @@ class WebsocketController extends Controller {
     }
   }
 
+  /**
+   * Action WS qui ÉCHOUE sur commande (#1153) : `sync` lève, `async` rejette,
+   * `ping` répond `pong`. Décor du gate mémoire : l'erreur d'une action ne
+   * ferme pas la socket, et ne doit rien retenir côté serveur.
+   *
+   * @param message - la trame reçue, `null` au handshake.
+   * @returns l'accueil au handshake, `pong` sur `ping`.
+   */
+  @route("route-websocket-action-error", {
+    path: "/action-error",
+    requirements: { methods: ["WEBSOCKET"] },
+  })
+  actionError(message: string | Buffer | null) {
+    if (!message) return this.renderJson({ handshake: true });
+    const text = message.toString();
+    if (text === "ping") return this.render("pong");
+    if (text === "async") {
+      return Promise.reject(new Error("action WS rompue (async)"));
+    }
+    throw new Error("action WS rompue (sync)");
+  }
+
   @route("route-websocket-echo-proto", {
     path: "/echo/proto",
     requirements: { methods: ["WEBSOCKET"], protocol: "echo-protocol" },

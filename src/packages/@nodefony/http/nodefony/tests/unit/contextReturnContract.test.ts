@@ -8,10 +8,10 @@
  *   jamais sinon ;
  * - `HttpContext.handle` : rend ce que rend l'action, sans l'envelopper dans
  *   une promesse ; 404 levé en synchrone ;
- * - `WebsocketContext` : une action qui lève en SYNCHRONE garde les deux
- *   chemins d'erreur d'avant — au handshake, la socket est fermée avec son
- *   code (RFC 6455) ; sur un message, l'erreur est rendue à l'appelant sans
- *   passer par le `catch` qui fermerait en 1011.
+ * - `WebsocketContext` : une action qui lève en SYNCHRONE — au handshake, la
+ *   socket est fermée avec son code (RFC 6455) et l'erreur rejetée ; sur un
+ *   message, l'erreur est journalisée par le contexte, jamais rendue (`ws`
+ *   n'attend pas la promesse) ni fermée en 1011 (#1153, `wsMessageError.test.ts`).
  *
  * Montage minimal : `Object.create(X.prototype)` + doublures.
  */
@@ -264,15 +264,18 @@ describe("WebsocketContext — une action qui lève en SYNCHRONE", () => {
     expect(context.close).toHaveBeenCalledWith(403, error.message);
   });
 
-  it("message : l'erreur est RENDUE (promesse rompue), jamais fermée en 1011", async () => {
+  it("message : l'erreur est JOURNALISÉE, jamais rendue ni fermée en 1011", async () => {
     const error = new Error("action");
-    const context = makeWs(error);
-    const out = context.handleMessage("coucou", false);
-    let caught: unknown;
-    await out.catch((e: unknown) => {
-      caught = e;
-    });
-    expect(caught).to.equal(error);
+    const log = vi.fn();
+    const context = makeWs(error, { log, syslog: {} });
+    await expect(context.handleMessage("coucou", false)).resolves.toBe(
+      undefined,
+    );
+    expect(log).toHaveBeenCalledWith(
+      expect.stringContaining("action"),
+      "ERROR",
+      expect.any(String),
+    );
     expect(context.reject).not.toHaveBeenCalled();
   });
 });

@@ -572,6 +572,24 @@ const ACTIONS = {
   // gRPC (#695) : l'adaptateur Connect reçoit la requête brute du pipeline.
   grpcUnary: () => h2cGrpcUnary(),
   connectUnary: () => h2SharedPost(GRPC_SAY, '{"sentence":"x"}'),
+  // Dix messages dont l'action échoue (cinq levées, cinq rejets), puis un
+  // `ping` : le `pong` prouve que la socket est restée ouverte et que les dix
+  // erreurs ont été traitées avant lui (#1153).
+  wsActionError: () =>
+    new Promise<void>((resolve, reject) => {
+      const ws = new WebSocket(`${WSS}/nodefony/test/ws/action-error`, wsOpts);
+      ws.once("open", () => {
+        for (let i = 0; i < 5; i++) ws.send("sync");
+        for (let i = 0; i < 5; i++) ws.send("async");
+        ws.send("ping");
+      });
+      ws.on("message", (raw: Buffer) => {
+        // `render("pong")` part sérialisé en JSON : `"pong"`.
+        if (raw.toString() === JSON.stringify("pong")) ws.close();
+      });
+      ws.once("close", () => resolve());
+      ws.once("error", reject);
+    }),
   // Le service `request` d'une connexion, résolu au handshake puis à un message.
   wsRequestService: () =>
     new Promise<void>((resolve, reject) => {
@@ -687,6 +705,7 @@ const WARMUP = {
   upload: 200,
   wsOpenClose: 400,
   wsEcho: 400,
+  wsActionError: 300,
   requestService: 450,
   wsRequestService: 400,
   wsJsonRpc: 400,
@@ -1120,6 +1139,14 @@ describe("Memory leaks — WebSocket (requires server)", function () {
       "WS echo round-trips open/send/close",
       plan("wsEcho", 50),
       THRESHOLDS.wsEcho,
+    );
+  });
+
+  it("WS messages whose action fails — retain nothing, socket stays open", async () => {
+    await wsLoop(
+      "WS messages whose action fails",
+      plan("wsActionError", 50),
+      THRESHOLDS.wsActionError,
     );
   });
 

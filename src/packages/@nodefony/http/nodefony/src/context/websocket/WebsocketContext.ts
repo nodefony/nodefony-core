@@ -6,8 +6,10 @@ import { ServerType, SchemeType } from "../../../service/http-kernel.js";
 import { Severity, Msgid, Message, nodefonyError, Scope } from "nodefony";
 import type { IFrameCodec } from "nodefony";
 import {
+  Nodefony,
   RequestContext,
   frameRequestId,
+  isPromise,
   IDENTITY_DEAD_CLOSE_CODE,
   NOT_FOUND_CLOSE_CODE,
   ORIGIN_REFUSED_CLOSE_CODE,
@@ -38,6 +40,7 @@ import {
   type IFrameRateWindow,
 } from "./wsFrameRate.js";
 import { closeRequestTrace } from "../requestTrace.js";
+import { thrownMessage } from "../../errors/thrownMessage.js";
 import {
   resolveForwarded,
   hasForwardingHeaders,
@@ -64,9 +67,10 @@ import { parseWebsocketUrl } from "./websocketUrl";
  *
  * `callController` rend une valeur ou une promesse, et peut lever de façon
  * synchrone (#505). Démarré dans l'exécuteur d'une promesse, l'appel transforme
- * une exception synchrone en REJET : les deux sites WS la traitent comme avant
- * — le handshake par son `catch` de fermeture RFC 6455, le message en la
- * rendant à l'appelant sans passer par le `catch` 1011.
+ * une exception synchrone en REJET, que le handshake traite par son `catch` de
+ * fermeture RFC 6455. Le message n'en a pas besoin : {@link
+ * WebsocketContext.handleMessage} rattrape les deux formes dans son propre
+ * `try`, sans cette promesse de plus par trame.
  *
  * @param resolver - le résolveur de la connexion.
  * @param data - les arguments de l'action (message reçu).
@@ -431,13 +435,11 @@ class WebsocketContext extends Context implements IWebsocketContextInterface {
     try {
       await this.fireAsync("onConnect", this, connection);
       this.requestEnded = true;
-      // ⚠️ `handleMessage` est async et peut rejeter (erreur de routage relancée
-      // après le close 1011, ou erreur du contrôleur) : `ws` n'attend pas la
-      // promesse → rejet non géré. Le capter imposerait un `.catch` (une promesse
-      // de plus) PAR MESSAGE sur le chemin chaud : laissé en l'état, signalé.
+      // `ws` n'attend pas la promesse rendue : `handleMessage` ne rejette
+      // donc JAMAIS — elle traite ses erreurs elle-même (#1153).
       connection.on(
         "message",
-        // oxlint-disable-next-line typescript/no-misused-promises -- DÉFAUT CONNU : rejet non géré possible ; le capter coûterait une promesse par message
+        // oxlint-disable-next-line typescript/no-misused-promises -- `handleMessage` ne rejette jamais : ses erreurs sont traitées et journalisées
         AsyncResource.bind(this.handleMessage.bind(this)),
       );
     } finally {
@@ -732,7 +734,10 @@ class WebsocketContext extends Context implements IWebsocketContextInterface {
     return false;
   }
 
-  async handleMessage(data: Buffer | string, isBinary: boolean) {
+  async handleMessage(
+    data: Buffer | string,
+    isBinary: boolean,
+  ): Promise<unknown> {
     // Borne de débit entrante, AVANT tout décodage (`toString`, journal,
     // routage, codec) : une trame écartée ne coûte qu'un compte.
     const bound = readFrameRateBound(this.server);
@@ -744,6 +749,7 @@ class WebsocketContext extends Context implements IWebsocketContextInterface {
     // rendu SORTANT (`setBody` → `send()`). L'y ranger la retenait jusqu'à la
     // trame suivante — indéfiniment sur une connexion qui se tait, avec le
     // tampon de lecture dont elle est une vue (64 Ko mesurés par connexion).
+    let resolver: IRouteResolver | null;
     try {
       if (!this.resolver) {
         this.resolver = this.router?.resolve(this) ?? null;
@@ -751,33 +757,77 @@ class WebsocketContext extends Context implements IWebsocketContextInterface {
         this.resolver.match(this.resolver.route as IResolvedRoute, this);
       }
       await this.fireAsync("onMessage", message, this, "RECEIVE");
-      if (this.resolver?.resolve) {
-        this.setMetaData({
-          nodefony: {
-            websocket: {
-              state: this.webSocketState,
-              protocol: this.acceptedProtocol,
-            },
-          },
-        });
-        // Promesse rendue SANS `await` (voulu) : une erreur du contrôleur ne
-        // passe pas par le `catch` ci-dessous, qui fermerait la socket en 1011
-        // — seul un échec de routage/de `onMessage` la ferme. `callAsPromise`
-        // garde cette règle quand l'action lève de façon SYNCHRONE : l'exception
-        // devient un rejet rendu, jamais attrapé ici.
-        // oxlint-disable-next-line typescript/return-await -- promesse rendue sans `await` : une erreur du contrôleur ne ferme pas la socket
-        return callAsPromise(this.resolver, [message]);
-      } else if (!this.rejected) {
-        this.reject(NOT_FOUND_CLOSE_CODE, "Not Found");
-        this.rejected = true;
+      resolver = this.resolver;
+      if (!resolver?.resolve) {
+        if (!this.rejected) {
+          this.reject(NOT_FOUND_CLOSE_CODE, "Not Found");
+          this.rejected = true;
+        }
+        return undefined;
       }
-      return undefined;
+      this.setMetaData({
+        nodefony: {
+          websocket: {
+            state: this.webSocketState,
+            protocol: this.acceptedProtocol,
+          },
+        },
+      });
     } catch (e) {
       // 1011 "Internal Error" = code RFC 6455 §7.4.1 dédié (serveur, condition
       // inattendue) — préféré à un code privé 4xxx pour un échec interne.
       this.reject(1011, "Internal Error");
-      throw e;
+      this.reportMessageError(e, "ROUTING");
+      return undefined;
     }
+    // Erreur de l'ACTION : journalisée, la socket reste OUVERTE (voulu) — un
+    // message refusé n'est pas une connexion perdue. Un seul `try` attrape la
+    // levée synchrone ET le rejet ; `await` seulement sur une promesse, pour
+    // qu'une action synchrone ne paie aucune microtâche.
+    try {
+      const result = resolver.callController([message]);
+      return isPromise(result) ? await result : result;
+    } catch (e) {
+      this.reportMessageError(e, "ACTION");
+      return undefined;
+    }
+  }
+
+  /**
+   * Journalise l'erreur d'un message reçu — routage, `onMessage` ou action —
+   * avec la route et le `requestId` (#1153).
+   *
+   * C'est le seul traitement de cette erreur : l'écouteur `message` de `ws`
+   * n'attend pas {@link handleMessage}, une erreur relancée y deviendrait un
+   * rejet non géré. Le contexte peut être déjà nettoyé quand une action
+   * asynchrone échoue après le départ du client : son journal est alors
+   * détaché, et la ligne passe par celui du noyau plutôt que de se perdre.
+   * Chemin d'erreur seulement : rien n'est alloué sur une trame qui réussit ;
+   * la pile n'est journalisée qu'en `debug`.
+   *
+   * @param error - la valeur levée, de type quelconque.
+   * @param stage - ce qui a échoué : le routage (socket fermée en 1011) ou l'action.
+   */
+  private reportMessageError(
+    error: unknown,
+    stage: "ROUTING" | "ACTION",
+  ): void {
+    const writer = this.syslog ? this : Nodefony.getKernel();
+    if (!writer) return;
+    // La pile en `debug` seulement, comme le HTTP (`HttpKernel.onError`) : la
+    // formater coûte, et un client peut faire échouer l'action en rafale. Lue
+    // sur le noyau : celui du contexte est détaché après `clean()`.
+    const detail =
+      Nodefony.getKernel()?.debug === true &&
+      error instanceof Error &&
+      error.stack
+        ? error.stack
+        : thrownMessage(error);
+    writer.log(
+      `${logColor.cyan("URL")} : ${this.url}  ${logColor.cyan("FROM")} : ${this.remoteAddress} ${logColor.cyan("ID")} : ${this.requestId} ${logColor.cyan("ROUTE")} : ${this.resolver?.route?.name ?? "—"} ${logColor.cyan("error")} : ${detail}`,
+      "ERROR",
+      `${this.serverType} ${logColor.red(`MESSAGE ${stage} ERROR`)}`,
+    );
   }
 
   onClose(code: number, reason: Buffer) {

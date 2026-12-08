@@ -120,6 +120,13 @@ export const THRESHOLDS = {
    * proche du seuil : ×1,97)
    */
   wsJsonRpc: 1024,
+  /**
+   * connexion WS dont 10 messages font échouer l'action, puis un `ping` (#1153).
+   * L'ancien rejet non géré retenait chaque promesse rompue dans le filet du CLI :
+   * 16,15 puis 17,09 Ko par connexion. Corrigé : -0,01 et 0,14 Ko (2 passages,
+   * serveur neuf) — le seuil commun s'y applique.
+   */
+  wsActionError: 1024,
   // Bancs de charge (`npm run test:load`, 10 passages sur serveur neuf), par
   // unité indiquée — maximum observé entre parenthèses.
   /** par connexion WS portant 10 messages (`als-load`) — (0,46 Ko) */
