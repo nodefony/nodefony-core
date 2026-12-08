@@ -10,12 +10,100 @@
  * (root d0 → @r1 → root d1 → … → @nodefony), fallback final vers le backend.
  */
 
+import { IMMUTABLE_CACHE_CONTROL } from "nodefony";
+
 /** Un dossier statique servi sous un préfixe d'URL (mount préfixé). */
 export interface ProxyStaticMount {
   /** Préfixe d'URL (ex. `/_assets/studio/`). */
   prefix: string;
   /** Dossier absolu servi. */
   dir: string;
+  /**
+   * Fichiers du montage dont le nom porte l'empreinte de leur contenu,
+   * relatifs à `dir`, en `/` — la liste que le build écrit
+   * (`.vite/nodefony-immutable.json`, constante `IMMUTABLE_ASSETS_FILE`).
+   * Absent ou vide : aucun fichier du montage n'est mis en cache pour un an.
+   */
+  immutable?: readonly string[];
+}
+
+/** Cache d'un fichier de montage NON empreint : il peut changer au déploiement. */
+const MOUNT_CACHE_CONTROL = "public, max-age=3600";
+
+/** Variable nginx qui porte le `Cache-Control` d'un fichier de montage. */
+const NGINX_MOUNT_CACHE_VAR = "$nf_static_cache_control";
+
+/**
+ * Caractères admis dans un chemin écrit dans la `map` nginx. Un nom hors de
+ * cette liste (espace, guillemet, `$`, `;`, accolade) n'y entre pas : il
+ * pourrait clore la chaîne et injecter une directive. Le fichier reste servi,
+ * avec le cache court — l'erreur sûre.
+ */
+const NGINX_SAFE_PATH = /^[A-Za-z0-9._~@+/-]+$/;
+
+/**
+ * Les URL des fichiers empreints d'un montage, prêtes pour la `map` nginx.
+ *
+ * @param m - montage.
+ * @returns les URL retenues (préfixe + fichier), vide si aucune.
+ */
+function immutableUrls(m: ProxyStaticMount): string[] {
+  const prefix = ensureTrailingSlash(m.prefix);
+  if (!m.immutable || m.immutable.length === 0) return [];
+  if (!NGINX_SAFE_PATH.test(prefix)) return [];
+  const urls: string[] = [];
+  for (const file of m.immutable) {
+    if (!NGINX_SAFE_PATH.test(file) || file.startsWith("/")) continue;
+    if (
+      file.split("/").some((seg) => seg === "" || seg === "." || seg === "..")
+    )
+      continue;
+    urls.push(prefix + file);
+  }
+  return urls;
+}
+
+/** Plus petite puissance de deux supérieure ou égale à `n`. */
+function nextPowerOfTwo(n: number): number {
+  let p = 1;
+  while (p < n) p *= 2;
+  return p;
+}
+
+/**
+ * La `map` qui donne son `Cache-Control` à chaque fichier de montage : celui
+ * du serveur Nodefony pour un fichier empreint, une heure pour le reste.
+ *
+ * L'empreinte se LIT dans la liste du build, elle ne se devine pas au nom du
+ * dossier : deviner `assets/` figeait pour un an un `public/assets/logo.png`
+ * de module, que le déploiement suivant ne pouvait plus remplacer.
+ *
+ * @param intro - modèle d'introspection.
+ * @returns les lignes du bloc `http`, vide quand aucun montage n'a de liste.
+ */
+function nginxMountCacheMap(intro: ProxyIntrospection): string[] {
+  const urls = intro.mounts.flatMap(immutableUrls);
+  if (urls.length === 0) return [];
+  let longest = 0;
+  for (const url of urls) if (url.length > longest) longest = url.length;
+  return [
+    "",
+    // Fichiers dont le nom porte l'empreinte du contenu, d'après la liste
+    // écrite par le build : une version différente a une URL différente, il
+    // n'y a jamais rien à revalider (`immutable`, RFC 8246). Le reste des
+    // montages garde une heure. La table se dimensionne sur la liste : au
+    // défaut (seau de 64 octets), nginx refuse de démarrer sur un chemin long,
+    // et une table trop petite le fait avertir à chaque démarrage. Un seau
+    // tient quatre clés, la table huit cases par clé — mesuré sur nginx 1.30
+    // avec des noms à empreinte aléatoire (seau 128 : avertit dès 1 000 URL ;
+    // seau 256 et table 8 par clé : muet jusqu'à 3 000).
+    `  map_hash_bucket_size ${Math.max(256, nextPowerOfTwo(4 * (longest + 16)))};`,
+    `  map_hash_max_size ${Math.max(4096, nextPowerOfTwo(urls.length * 8))};`,
+    `  map $uri ${NGINX_MOUNT_CACHE_VAR} {`,
+    `    default "${MOUNT_CACHE_CONTROL}";`,
+    ...urls.map((url) => `    "${url}" "${IMMUTABLE_CACHE_CONTROL}";`),
+    "  }",
+  ];
 }
 
 /**
@@ -303,6 +391,7 @@ export function generateNginxConfig(intro: ProxyIntrospection): string {
     "  gzip_proxied any;",
     "  gzip_types text/plain text/css text/xml application/javascript " +
       "application/json application/xml image/svg+xml application/manifest+json;",
+    ...nginxMountCacheMap(intro),
     "",
     "  # Upgrade WebSocket — HTTP et WS co-habitent sur le même port Nodefony.",
     "  map $http_upgrade $connection_upgrade { default upgrade; '' close; }",
@@ -434,30 +523,30 @@ function nginxServerBlock(
   for (const m of intro.mounts) {
     const prefix = ensureTrailingSlash(m.prefix);
     const dir = ensureTrailingSlash(m.dir);
-    // Le sous-dossier que le bundler EMPREINTE (`assets/`, défaut de Vite) se
-    // met en cache pour un an : son nom contient déjà l'empreinte du contenu,
-    // donc une version différente porte une URL différente — il n'y a rien à
-    // revalider, jamais. `immutable` dit au navigateur de ne même pas demander
-    // (RFC 8246), ce qu'un simple `expires` n'obtient pas : sans lui, un
-    // rechargement de page renvoie une conditionnelle par fichier.
-    //
-    // Une location au préfixe PLUS LONG l'emporte chez nginx : elle passe donc
-    // devant celle du montage, sans la remplacer. Absente du disque, elle ne
-    // matche rien — le cas d'un bundler qui n'empreinte pas est inoffensif.
+    if (immutableUrls(m).length > 0) {
+      // Montage bâti par le bundler : chaque fichier reçoit son cache de la
+      // `map` (un an et `immutable` s'il est empreint, une heure sinon), et
+      // la variante `.gz` écrite au build part telle quelle (`gzip_static`),
+      // sans recompresser à chaque requête. Les `.br` restent inutilisés :
+      // les servir demande le module `ngx_brotli`, absent de nginx officiel.
+      lines.push(
+        "",
+        `    location ${prefix} {`,
+        `      alias ${dir};`,
+        "      access_log off;",
+        "      gzip_static on;",
+        `      add_header Cache-Control ${NGINX_MOUNT_CACHE_VAR};`,
+        "    }",
+      );
+      continue;
+    }
     lines.push(
-      "",
-      `    location ${prefix}assets/ {`,
-      `      alias ${dir}assets/;`,
-      "      access_log off;",
-      "      expires 1y;",
-      '      add_header Cache-Control "public, immutable";',
-      "    }",
       "",
       `    location ${prefix} {`,
       `      alias ${dir};`,
       "      access_log off;",
-      // Le reste du montage (le `public/` d'un module) n'est PAS empreint :
-      // un cache long y servirait une version périmée après un déploiement.
+      // Sans liste d'empreintes, RIEN n'est réputé empreint : un cache long
+      // servirait une version périmée après un déploiement.
       "      expires 1h;",
       "    }",
     );

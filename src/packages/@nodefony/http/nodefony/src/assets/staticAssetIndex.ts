@@ -169,8 +169,15 @@ export class StaticAssetIndex {
   }
 }
 
-/** Lit la liste d'empreintes d'un dossier ; absente → ensemble vide. */
-async function readImmutableList(
+/**
+ * Lit la liste des fichiers empreints qu'un build a laissée dans un dossier
+ * (`IMMUTABLE_ASSETS_FILE`) ; absente, illisible ou d'une autre forme → vide.
+ *
+ * @param dir - dossier servi (sortie du build).
+ * @param warn - reçoit le motif quand une liste présente est écartée.
+ * @returns les chemins relatifs à `dir`, en `/`.
+ */
+export async function readImmutableList(
   dir: string,
   warn?: (message: string) => void,
 ): Promise<Set<string>> {

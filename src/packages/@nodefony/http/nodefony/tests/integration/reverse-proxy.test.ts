@@ -26,16 +26,20 @@
 import { expect } from "vitest";
 import fs from "node:fs";
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import http from "node:http";
 import https from "node:https";
 import os from "node:os";
 import path from "node:path";
 import tls from "node:tls";
 import { fileURLToPath } from "node:url";
+import zlib from "node:zlib";
 import WebSocket from "ws";
+import { IMMUTABLE_CACHE_CONTROL } from "nodefony";
 import {
   defaultIntrospection,
   generateHaproxyConfig,
+  generateNginxConfig,
   type ProxyIntrospection,
 } from "../../src/proxy/generateProxyConfig";
 import { asError } from "../helpers/wsText";
@@ -533,5 +537,158 @@ describe.skipIf(!HAS_DECOR)(
         ).to.equal(0);
       }
     }, 60_000);
+  },
+);
+
+describe.skipIf(!HAS_DECOR)(
+  "Integration — nginx RÉEL sur la configuration GÉNÉRÉE (statiques empreints, #895)",
+  () => {
+    const IMAGE = "nginx:1.30-alpine";
+    const BUNDLE = "assets/main-B1c2D3e4.js";
+    const SOURCE = "export const nodefony = 1;\n".repeat(200);
+    const GZ_MARK = "// variante précompressée\n";
+    let dir = "";
+    let id = "";
+    let base = "";
+
+    beforeAll(async () => {
+      dir = fs.mkdtempSync(path.join(os.tmpdir(), "nf-nginx-gen-"));
+      const site = path.join(dir, "site");
+      fs.mkdirSync(path.join(site, "assets"), { recursive: true });
+      fs.writeFileSync(path.join(site, BUNDLE), SOURCE);
+      // La variante porte une marque que le fichier brut n'a pas : la lire au
+      // bout prouve que nginx a servi la variante du BUILD, et non une
+      // compression à la volée du brut (`gzip on` la ferait aussi).
+      fs.writeFileSync(
+        path.join(site, `${BUNDLE}.gz`),
+        zlib.gzipSync(`${SOURCE}${GZ_MARK}`),
+      );
+      fs.writeFileSync(path.join(site, "logo.txt"), "logo\n");
+      // Trois mille URL absentes du disque, nommées comme un vrai build — une
+      // empreinte ALÉATOIRE par fichier. Des noms en série se hachent trop
+      // bien et laissaient passer une table que nginx refusait sur un vrai
+      // build.
+      const filler = Array.from(
+        { length: 3000 },
+        (_, i) =>
+          `assets/Component${i}-${createHash("sha256").update(String(i)).digest("base64url").slice(0, 8)}.js`,
+      );
+      const cfg = generateNginxConfig({
+        ...defaultIntrospection,
+        backendHost: "127.0.0.1",
+        listen: 8080,
+        mounts: [
+          {
+            prefix: "/_assets/app/",
+            dir: "/srv/site",
+            immutable: [BUNDLE, ...filler],
+          },
+        ],
+      });
+      fs.writeFileSync(path.join(dir, "nginx.conf"), cfg);
+      const run = spawnSync(
+        "docker",
+        [
+          "run",
+          "-d",
+          "--rm",
+          "-p",
+          "127.0.0.1::8080",
+          "-v",
+          `${path.join(dir, "nginx.conf")}:/etc/nginx/nginx.conf:ro`,
+          "-v",
+          `${site}:/srv/site:ro`,
+          IMAGE,
+        ],
+        { encoding: "utf8" },
+      );
+      expect(run.status, `docker run : ${run.stderr}`).to.equal(0);
+      id = run.stdout.trim();
+      const port = spawnSync("docker", ["port", id, "8080/tcp"], {
+        encoding: "utf8",
+      })
+        .stdout.trim()
+        .split(":")
+        .pop();
+      base = `http://127.0.0.1:${port}`;
+      const deadline = Date.now() + 15_000;
+      while (Date.now() < deadline) {
+        if ((await fetchRaw("/_assets/app/logo.txt", {})).status === 200)
+          return;
+        await new Promise((r) => setTimeout(r, 250));
+      }
+    }, 30_000);
+
+    afterAll(() => {
+      if (id) spawnSync("docker", ["rm", "-f", id], { stdio: "ignore" });
+      if (dir) fs.rmSync(dir, { recursive: true, force: true });
+    });
+
+    /** GET brut (sans décompression) ; statut 0 si la connexion échoue. */
+    function fetchRaw(
+      pathname: string,
+      headers: Record<string, string>,
+    ): Promise<{
+      status: number;
+      headers: http.IncomingHttpHeaders;
+      body: Buffer;
+    }> {
+      return new Promise((resolve) => {
+        const req = http.get(new URL(pathname, base), { headers }, (res) => {
+          const chunks: Buffer[] = [];
+          res.on("data", (c: Buffer) => chunks.push(c));
+          res.on("end", () =>
+            resolve({
+              status: res.statusCode ?? 0,
+              headers: res.headers,
+              body: Buffer.concat(chunks),
+            }),
+          );
+        });
+        req.on("error", () =>
+          resolve({ status: 0, headers: {}, body: Buffer.alloc(0) }),
+        );
+        req.setTimeout(5_000, () => req.destroy());
+      });
+    }
+
+    it("nginx accepte la configuration générée sans avertir, map de trois mille URL comprise", () => {
+      const check = spawnSync("docker", ["exec", id, "nginx", "-t"], {
+        encoding: "utf8",
+      });
+      expect(check.status, check.stderr).to.equal(0);
+      // Une table de hachage sous-dimensionnée passe le contrôle, mais nginx
+      // avertit à CHAQUE démarrage — un bruit que l'exploitant apprend à
+      // ignorer, puis ignore le jour où l'avertissement compte.
+      expect(check.stderr).to.not.match(/could not build/);
+    });
+
+    it("🔴 un fichier LISTÉ part figé un an, et sa variante .gz du build telle quelle", async () => {
+      const res = await fetchRaw(`/_assets/app/${BUNDLE}`, {
+        "accept-encoding": "gzip",
+      });
+      expect(res.status).to.equal(200);
+      // Un SEUL Cache-Control, le même que celui du serveur Nodefony.
+      expect(res.headers["cache-control"]).to.equal(IMMUTABLE_CACHE_CONTROL);
+      expect(res.headers["content-encoding"]).to.equal("gzip");
+      expect(String(res.headers.vary)).to.match(/accept-encoding/i);
+      expect(zlib.gunzipSync(res.body).toString("utf8")).to.equal(
+        `${SOURCE}${GZ_MARK}`,
+      );
+    });
+
+    it("sans Accept-Encoding, le même fichier part brut, toujours figé", async () => {
+      const res = await fetchRaw(`/_assets/app/${BUNDLE}`, {});
+      expect(res.status).to.equal(200);
+      expect(res.headers["content-encoding"]).to.equal(undefined);
+      expect(res.headers["cache-control"]).to.equal(IMMUTABLE_CACHE_CONTROL);
+      expect(res.body.toString("utf8")).to.equal(SOURCE);
+    });
+
+    it("🔴 un fichier NON listé du même montage garde une heure", async () => {
+      const res = await fetchRaw("/_assets/app/logo.txt", {});
+      expect(res.status).to.equal(200);
+      expect(res.headers["cache-control"]).to.equal("public, max-age=3600");
+    });
   },
 );

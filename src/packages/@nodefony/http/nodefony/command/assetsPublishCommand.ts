@@ -3,8 +3,11 @@ import { existsSync } from "node:fs";
 import { join, resolve, isAbsolute } from "node:path";
 import { OptionsCommandInterface, CliKernel, Command } from "nodefony";
 import {
+  collectAssetSources,
   planAssetPublish,
   type AssetSource,
+  type IFrontendEntriesProvider,
+  type IStaticMountsProvider,
 } from "../src/assets/collectAssets";
 
 const options: OptionsCommandInterface = {
@@ -14,14 +17,6 @@ const options: OptionsCommandInterface = {
   // proxy:generate). `lifetime: oneshot` → pas de serveurs.
   kernelEvent: "onReady",
 };
-
-interface StaticServiceShape {
-  mounts?: { prefix: string; dir: string }[];
-  mountModulePublics?: () => void;
-}
-interface FrontendServiceShape {
-  listEntries?: () => ReadonlyArray<{ publicPath: string; outDir: string }>;
-}
 
 /** Compte récursivement les fichiers d'un dossier (borné par le FS). */
 async function countFiles(dir: string): Promise<number> {
@@ -148,20 +143,10 @@ class AssetsPublish extends Command {
   /** Sources = mounts natifs (`server-static`) + bundles `@nodefony/frontend`. */
   private collectSources(): AssetSource[] {
     const modules = this.kernel?.getModules() ?? {};
-    const sources: AssetSource[] = [];
-
-    const staticSvc = modules["http"]?.get<StaticServiceShape>("server-static");
-    // Garantit les mounts natifs `/<module>/` (ordre listeners indifférent).
-    staticSvc?.mountModulePublics?.();
-    for (const m of staticSvc?.mounts ?? [])
-      sources.push({ prefix: m.prefix, dir: m.dir });
-
-    const frontendSvc =
-      modules["frontend"]?.get<FrontendServiceShape>("frontend");
-    for (const e of frontendSvc?.listEntries?.() ?? [])
-      sources.push({ prefix: e.publicPath, dir: e.outDir });
-
-    return sources;
+    return collectAssetSources(
+      modules["http"]?.get<IStaticMountsProvider>("server-static"),
+      modules["frontend"]?.get<IFrontendEntriesProvider>("frontend"),
+    );
   }
 }
 

@@ -168,9 +168,10 @@ rouge chez tout installeur). Ne pas le réintroduire.
 `nodefony proxy:generate <nginx|haproxy> [-o file] [-b host] [-l port] [--reencrypt]`
 (`command/proxyGenerateCommand.ts` + générateurs PURS `src/proxy/generateProxyConfig.ts`) : DÉRIVE la
 conf reverse-proxy de l'introspection (domaines=`trustedHosts` sans IP, ports `servers.{http,https}`,
-statiques = `server-static.servers` racines + `.mounts` préfixés, trustProxy). **nginx** résout le
+statiques = `server-static.servers` racines + `collectAssetSources` (montages ET bundles front déclarés — MÊME liste qu'`assets:publish`), trustProxy). **nginx** résout le
 **trou statiques multi-modules** : N `public/` servis à `/` → **chaîne `try_files`** via locations
 nommées (`root d0`→`@r1`→…→`@nodefony`), fallback backend ; mounts préfixés → `location { alias }`.
+Cache d'un montage : liste `IMMUTABLE_ASSETS_FILE` lue dans le dossier BÂTI (`readImmutableList`, valable aussi sous `--assets-root`) → `map $uri $nf_static_cache_control` (bloc `http`, `IMMUTABLE_CACHE_CONTROL` pour un listé, `public, max-age=3600` sinon) + `gzip_static on` ; montage sans liste → `expires 1h`, RIEN de figé (jamais deviné au dossier `assets/`). Nom hors `NGINX_SAFE_PATH` → écarté (anti-injection). Table : seau ≥ 256, 4 clés/seau, 8 cases/clé (sinon nginx avertit à chaque démarrage, mesuré). `.br` non servis (`ngx_brotli` absent de nginx officiel). Banc RÉEL : `reverse-proxy.test.ts` « nginx RÉEL sur la configuration GÉNÉRÉE » (`vitest.proxy.config.ts`).
 **haproxy** = proxy + Forwarded RFC 7239 (ne sert pas de fichiers) ; `--reencrypt` = backend HTTPS
 `verify required`+`verifyhost`+`sni`. Edge écrase XFF (`$remote_addr`). Tests : `generateProxyConfig.test.ts` (12).
 ⚠️ `proxy:generate` boote à `kernelEvent: onReady` (mounts natifs posés à onReady) + appelle `staticSvc.mountModulePublics()` (idempotent, anti-race ordre listeners) ; kernel console = modules PROD (pas `policy:"dev"` → pas de `/test/` en prod = correct).
@@ -224,7 +225,7 @@ Chaque dossier servi (`addMount` ET racines `addDirectory`) passe par `createSta
 
 ## Commande `assets:publish` (CDN-ready tree, provider-agnostic)
 
-`nodefony assets:publish [-o dir] [--clean] [--json]` (`command/assetsPublishCommand.ts`, planner PUR `src/assets/collectAssets.ts`, `kernelEvent:onReady`). Assemble TOUS les assets servables dans UN arbre `dist-assets/` miroir des préfixes + `manifest.json`. Sources = `server-static.mounts` (publics natifs, après `mountModulePublics()`) + `frontend.listEntries()` (`publicPath`→`outDir` buildé). `planAssetPublish(sources,outDir)` : dédup par préfixe (dernier gagne), `/x/y/`→`outDir/x/y`, `/`→outDir. **Nodefony ASSEMBLE, l'orchestrateur PUBLIE** (`aws s3 sync`/rsync/CI) — 0 dep cloud. Combine avec `frontend.assetBaseUrl` (URLs émises → CDN). Kernel console = modules PROD (dev-only absents = correct). Tests : `collectAssets.test.ts` (4). Validé : studio `/_assets/studio/` 127 fichiers + manifest.
+`nodefony assets:publish [-o dir] [--clean] [--json]` (`command/assetsPublishCommand.ts`, planner PUR `src/assets/collectAssets.ts`, `kernelEvent:onReady`). Assemble TOUS les assets servables dans UN arbre `dist-assets/` miroir des préfixes + `manifest.json`. Sources = `collectAssetSources` (seule collecte, partagée avec proxy:generate) : `server-static.mounts` (publics natifs, après `mountModulePublics()`) + `frontend.listEntries()` (`publicPath`→`outDir` buildé), dédup par préfixe. `planAssetPublish(sources,outDir)` : dédup par préfixe (dernier gagne), `/x/y/`→`outDir/x/y`, `/`→outDir. **Nodefony ASSEMBLE, l'orchestrateur PUBLIE** (`aws s3 sync`/rsync/CI) — 0 dep cloud. Combine avec `frontend.assetBaseUrl` (URLs émises → CDN). Kernel console = modules PROD (dev-only absents = correct). Tests : `collectAssets.test.ts` (4). Validé : studio `/_assets/studio/` 127 fichiers + manifest.
 
 ## Servers
 
