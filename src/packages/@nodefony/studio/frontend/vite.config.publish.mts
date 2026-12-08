@@ -12,6 +12,7 @@
  */
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
+import { nodefonyAssetsPlugin } from "@nodefony/frontend";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -26,5 +27,13 @@ export default defineConfig({
     outDir: resolve(here, "../dist/frontend"),
     emptyOutDir: true,
     sourcemap: false,
+    // Liste des fichiers empreints (`.vite/nodefony-immutable.json`) : le
+    // service statique les sert figés pour un an, sans revalidation. Côté
+    // bundler (`rolldownOptions`), car le drapeau `immutable` qui la fonde
+    // n'est porté que par la sortie finale. Variantes .br/.gz COUPÉES : elles
+    // ajouteraient ~4,4 Mo incompressibles au paquet npm — décision à part.
+    rolldownOptions: {
+      plugins: [nodefonyAssetsPlugin({ precompress: false })],
+    },
   },
 });

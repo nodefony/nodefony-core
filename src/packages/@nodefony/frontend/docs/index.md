@@ -385,6 +385,24 @@ de rolldown), jamais d'une supposition sur le nom ou le dossier `assets/`. Le se
 variantes `.br`/`.gz` sont servies selon l'`Accept-Encoding` du navigateur ; rien n'est compressé
 pendant la requête. La compression coûte au build : mesuré, environ 0,6 s pour une interface de
 300 Kio, 5,5 s pour les 8 Mio du Studio. `precompress: false` quand un proxy ou un CDN compresse déjà.
+Basculer `precompress` reconstruit l'interface au build suivant, sans `--force` : le réglage entre
+dans l'empreinte du build, comme les versions. `nodefony proxy:generate nginx` lit la même liste et
+donne aux fichiers d'un bundle le même cache que le serveur.
+
+Une interface PRÉ-BÂTIE, livrée dans un paquet npm et bâtie par sa propre config Vite, obtient la
+même liste en appelant le greffon exporté, côté bundler :
+
+```ts
+import { nodefonyAssetsPlugin } from "@nodefony/frontend";
+
+export default defineConfig({
+  build: {
+    rolldownOptions: {
+      plugins: [nodefonyAssetsPlugin({ precompress: false })],
+    },
+  },
+});
+```
 
 ### La résilience du superviseur
 

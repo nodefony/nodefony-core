@@ -72,7 +72,7 @@ Règles associées :
 - **Ordre de chargement** : en mode vite, `@nodefony/studio` doit être chargé **APRÈS** `@nodefony/frontend` (le service doit exister au `onKernelBoot`). En static, aucun prérequis.
 - Pas de proxy d'API en `vite` : la page est rendue par `StudioController` (`renderDocument`), ses `fetch("/nodefony/<module>/api/...")` partent sur sa propre origine ; Vite ne reçoit que ce que le relais `/_vite/<famille>/` lui transmet.
 - `publicMount: false` (config) : `public/dist` est l'outDir du flux Vite — jamais auto-monté sous `/studio/`.
-- Le build UI publish = `frontend/vite.config.publish.mts` (app-mode, `base: "/_assets/studio/"` = le publicPath monté — les deux DOIVENT rester alignés).
+- Le build UI publish = `frontend/vite.config.publish.mts` (app-mode, `base: "/_assets/studio/"` = le publicPath monté — les deux DOIVENT rester alignés). Il porte `nodefonyAssetsPlugin({ precompress: false })` (`@nodefony/frontend`) dans `build.rolldownOptions.plugins` : `dist/frontend/.vite/nodefony-immutable.json` → fichiers à empreinte servis figés un an par `server-static` ; variantes `.br`/`.gz` coupées (≈ 4,4 Mo incompressibles au paquet). Preuve en production réelle : `CliIntegration.test.ts` « interface pré-bâtie du Studio part figée ».
 - Multi-bundle OK : Studio coexiste avec `@nodefony/test-frontend-react` (bug multi-bundle résolu, cf mémoire `project_frontend_multibundle_bug`).
 
 ## Routes (StudioController) — partition du namespace `/nodefony`
