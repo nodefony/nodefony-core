@@ -40,6 +40,56 @@ import path from "node:path";
  * @returns le même texte, commentaires retirés.
  */
 export function withoutComments(source: string): string {
+  return scanComments(source, null);
+}
+
+/** Un commentaire d'une source : son corps, et la ligne où il s'ouvre. */
+export interface ISourceComment {
+  /** Le texte, délimiteurs (`//`, `/*`, `*\/`) retirés. */
+  body: string;
+  /** La ligne d'ouverture, comptée à partir de 1. */
+  line: number;
+}
+
+/**
+ * Les COMMENTAIRES d'une source — l'envers exact de {@link withoutComments},
+ * par la même passe : ce que l'un retire, l'autre le rend.
+ *
+ * Mêmes réserves que lui, et assumées pour la même raison : une chaîne est
+ * reconnue, une expression régulière ne l'est pas.
+ *
+ * @param source - le texte du fichier.
+ * @returns les commentaires, dans l'ordre du texte.
+ */
+export function sourceComments(source: string): ISourceComment[] {
+  const comments: ISourceComment[] = [];
+  // La ligne se compte PAR DIFFÉRENCE d'un commentaire au suivant : la passe
+  // de `withoutComments` ne paie ainsi aucun comptage qu'elle n'utilise pas.
+  let line = 1;
+  let counted = 0;
+  scanComments(source, (start, bodyStart, bodyEnd) => {
+    for (let k = counted; k < start; k++) {
+      if (source.charCodeAt(k) === 10) line++;
+    }
+    counted = start;
+    comments.push({ body: source.slice(bodyStart, bodyEnd), line });
+  });
+  return comments;
+}
+
+/**
+ * La passe unique qui sépare le code des commentaires.
+ *
+ * @param source - le texte lu.
+ * @param onComment - appelé pour chaque commentaire (ouverture, début et fin du
+ *   corps) ; `null` quand seul le code intéresse.
+ * @returns le code, commentaires retirés.
+ */
+function scanComments(
+  source: string,
+  onComment:
+    ((start: number, bodyStart: number, bodyEnd: number) => void) | null,
+): string {
   // Une seule passe, de gauche à droite. Les deux expressions régulières qui
   // vivaient ici retiraient les blocs `/* … */` AVANT les lignes `// …` : un
   // `/*` écrit DANS une ligne de commentaire (`// … /api/*)`) ouvrait alors un
@@ -62,12 +112,16 @@ export function withoutComments(source: string): string {
     }
     if (c === "/" && d === "*") {
       const end = source.indexOf("*/", i + 2);
+      const close = end < 0 ? n : end;
+      onComment?.(i, i + 2, close);
       i = end < 0 ? n : end + 2;
       continue;
     }
     if (c === "/" && d === "/" && source[i - 1] !== ":") {
       const end = source.indexOf("\n", i);
-      i = end < 0 ? n : end;
+      const close = end < 0 ? n : end;
+      onComment?.(i, i + 2, close);
+      i = close;
       continue;
     }
     out += c;

@@ -81,6 +81,9 @@
  */
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { needsShell } from "./lib/exec-portable.mjs";
+// La définition des directives de sourdine est celle de `doctor` (#1149) :
+// une source sans import, que Node charge telle quelle en effaçant ses types.
+import { SILENCING_DIRECTIVE_PATTERN } from "../../../../src/nodefony/src/kernel/checks/directives.ts";
 import { garderDrapeaux } from "./lib/argv.mjs";
 import { lireReleve } from "./lib/transcript-dialectes.mjs";
 import { capturerJournal, provenanceLisible } from "./lib/journal-source.mjs";
@@ -1615,7 +1618,9 @@ export const SONDES_QUALITE = [
     // sourdine : il n'y a aucun outil à faire taire dans un `.md`.
     kind: "code",
     name: "aucun contrôle mis en sourdine (@ts-ignore, eslint-disable)",
-    pattern: /@ts-ignore|@ts-nocheck|eslint-disable/u,
+    // Le motif de `doctor`, pas une copie : celle-ci ignorait `oxlint-disable`
+    // et `@ts-expect-error`.
+    pattern: SILENCING_DIRECTIVE_PATTERN,
     where: "addedCode",
     invert: true,
   },

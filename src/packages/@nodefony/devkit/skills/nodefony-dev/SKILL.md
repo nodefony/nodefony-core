@@ -320,6 +320,8 @@ routes auth` ne rend que les routes dont le chemin, le nom, le contrôleur, l'ac
    `.env.example`, tests, build, câblage, dans cet ordre. Elle s'arrête au premier rouge, et
    **ce rouge est ta tâche suivante**. Il se CORRIGE, jamais ne se fait taire : aucun
    `eslint-disable`, `oxlint-disable`, `@ts-ignore` ni `@ts-expect-error` pour passer un gate.
+   `doctor`, dernier maillon de `verify`, refuse toute directive de ce genre qui ne dit pas
+   pourquoi ; une exception voulue s'écrit avec sa raison (`… -- raison`) et reste listée.
    Le message porte le geste : `no-deprecated` nomme le remplaçant (Zod 4 : `z.email()`, pas
    `z.string().email()`) ; `return-await` dans un `try` veut `return await …`, sans quoi le
    rejet échappe au `catch`.

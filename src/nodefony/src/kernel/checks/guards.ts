@@ -1,12 +1,20 @@
 /**
  * `doctor` — les GARDES du projet sont-elles armées ?
  *
- * 🔴 Ce contrôle ne signale JAMAIS une occurrence de code. Le linter et le
+ * 🔴 Ce contrôle ne signale JAMAIS une occurrence de CODE. Le linter et le
  * vérificateur de types détectent déjà `any` explicite et `@ts-ignore`, et ils
  * le font correctement : un contrôle recopié en expression régulière se
  * tromperait sur les commentaires et les chaînes, et divergerait de la règle au
  * premier cas particulier. C'est écrit ici en toutes lettres pour que personne
  * ne l'ajoute plus tard.
+ *
+ * Il lit en revanche les COMMENTAIRES qui font taire ces outils (#1149) —
+ * `eslint-disable…`, `oxlint-disable…`, `@ts-ignore`. Aucun outil ne les juge :
+ * le linter ne connaît que la directive INUTILE (`reportUnusedDisableDirectives`),
+ * et une directive qui tait une vraie erreur passe. C'est un filet décroché
+ * ligne par ligne, et c'est donc l'affaire de ce contrôle. Une directive qui
+ * DÉCLARE sa raison (`-- raison`) est une exception énoncée : listée, jamais
+ * refusée — un framework ne limite pas l'usage, il exige qu'il soit dit.
  *
  * Ce que `doctor` apporte, et que personne ne fait : vérifier que la garde
  * EXISTE. Une application où quelqu'un a mis `"no-explicit-any": "off"`, retiré
@@ -24,6 +32,14 @@ import {
   packageManagerCommandLines,
   resolvePackageManager,
 } from "../../cli/packageManager";
+import {
+  parseSilencingDirective,
+  SILENCING_DIRECTIVE_PATTERN,
+  type ISilencingDirective,
+} from "./directives";
+import { wiringTargets } from "./projectScope";
+import { sourceComments } from "./sourceText";
+import { collectSources } from "./walk";
 
 /** Une garde décrochée. */
 export interface IGuardFinding {
@@ -34,8 +50,16 @@ export interface IGuardFinding {
     | "rule-missing"
     | "typecheck-missing"
     | "verify-missing"
-    | "verify-broken";
+    | "verify-broken"
+    | "check-silenced";
   message: string;
+  file: string;
+}
+
+/** Une exception DÉCLARÉE — une directive qui dit pourquoi elle fait taire. */
+export interface IGuardNotice {
+  message: string;
+  /** Le fichier et la ligne (`nodefony/controller/X.ts:12`). */
   file: string;
 }
 
@@ -58,6 +82,11 @@ export interface IGuardResult {
   linterUnreadable: boolean;
   /** `true` si le manifeste n'a pas pu être lu. */
   manifestUnreadable: boolean;
+  /**
+   * Les directives de sourdine qui DÉCLARENT leur raison — hors verdict.
+   * Facultatif : un rapport produit avant ce champ reste lisible.
+   */
+  silencedNotices?: IGuardNotice[];
 }
 
 /**
@@ -98,6 +127,25 @@ export const REQUIRED_RULES: readonly {
  * avec un `off` global ferait crier `doctor` sur une configuration saine.
  */
 const ALLOWED_OFF = ["test", "spec", "config", "scripts", "skills"];
+
+/**
+ * Où vit le code d'une application (et de chacun de ses modules) : le serveur
+ * et le front. Les tests, déjà écartés par le marcheur commun, et les zones de
+ * {@link ALLOWED_OFF} y restent libres.
+ */
+const APPLICATION_DIRS = ["nodefony", "frontend"];
+
+/** Les sources qu'un linter ou le compilateur lisent — donc qu'on peut faire taire. */
+const DIRECTIVE_EXTENSIONS = [
+  ".ts",
+  ".tsx",
+  ".mts",
+  ".cts",
+  ".js",
+  ".jsx",
+  ".mjs",
+  ".cjs",
+];
 
 /** Ce que la chaîne `verify` doit enchaîner pour mériter son nom. */
 export const VERIFY_STEPS: readonly string[] = ["typecheck", "lint", "test"];
@@ -170,6 +218,103 @@ function isAllowedScope(files: unknown): boolean {
       typeof f === "string" &&
       ALLOWED_OFF.some((word) => f.toLowerCase().includes(word)),
   );
+}
+
+/**
+ * Ce fichier est-il dans une zone où faire taire un outil est VOULU ?
+ *
+ * La liste est celle des exceptions du linter ({@link ALLOWED_OFF}), jugée sur
+ * chaque segment du chemin — dossier ou morceau du nom (`vite.config.ts`) —
+ * plutôt que par sous-chaîne : `ContestController.ts` n'est pas un test.
+ *
+ * Le chemin est pris SOUS le module, jamais depuis la racine : un module peut
+ * s'appeler `test` (ce dépôt en a un), et son nom n'en fait pas un décor.
+ *
+ * @param rel - le chemin relatif au module (ou à l'application), en `/`.
+ * @returns `true` si le fichier est un test, une configuration, un script.
+ */
+function isAllowedFile(rel: string): boolean {
+  return rel
+    .toLowerCase()
+    .split(/[/.]/u)
+    .some((part) => ALLOWED_OFF.includes(part));
+}
+
+/**
+ * Ce que la directive fait taire, en mots.
+ *
+ * @param d - la directive.
+ * @returns la liste des règles, ou ce qu'elle tait tout entier.
+ */
+function silencedWhat(d: ISilencingDirective): string {
+  if (d.tool === "typescript") return "le vérificateur de types";
+  return d.rules.length > 0
+    ? d.rules.map((r) => `\`${r}\``).join(", ")
+    : "TOUTES les règles du linter";
+}
+
+/**
+ * Les directives de sourdine du code de l'application.
+ *
+ * @param projectRoot - la racine du projet.
+ * @param ignorePatterns - les motifs que le linter ne lit pas (code généré) :
+ *   une directive y est hors de propos.
+ * @returns les directives sans raison (manquements), et celles qui en
+ *   déclarent une (exceptions énoncées).
+ */
+function silencedChecks(
+  projectRoot: string,
+  ignorePatterns: readonly string[],
+): { findings: IGuardFinding[]; notices: IGuardNotice[] } {
+  const findings: IGuardFinding[] = [];
+  const notices: IGuardNotice[] = [];
+  const pm = packageManagerCommandLines(
+    resolvePackageManager({ dir: projectRoot }).name,
+  );
+  for (const target of wiringTargets(projectRoot)) {
+    for (const file of collectSources(target, {
+      extensions: DIRECTIVE_EXTENSIONS,
+      subdirs: APPLICATION_DIRS,
+    })) {
+      // Un chemin qu'on COMPARE s'écrit en `/` (axiome 2), sur les trois systèmes.
+      const rel = path.relative(projectRoot, file).split(path.sep).join("/");
+      if (isAllowedFile(path.relative(target, file).split(path.sep).join("/")))
+        continue;
+      if (ignorePatterns.some((p) => path.posix.matchesGlob(rel, p))) continue;
+      let text: string;
+      try {
+        text = readFileSync(file, "utf8");
+      } catch {
+        continue; // un fichier illisible n'accuse personne
+      }
+      // Le tri rapide d'abord : presque aucun fichier n'en porte.
+      if (!SILENCING_DIRECTIVE_PATTERN.test(text)) continue;
+      for (const comment of sourceComments(text)) {
+        const d = parseSilencingDirective(comment.body);
+        if (!d) continue;
+        const where = `${rel}:${comment.line}`;
+        if (d.reason !== null) {
+          notices.push({
+            file: where,
+            message: `\`${d.directive}\` fait taire ${silencedWhat(d)} — raison déclarée : « ${d.reason} »`,
+          });
+          continue;
+        }
+        const fix =
+          d.tool === "typescript"
+            ? `corriger l'erreur de type (\`${pm.run("typecheck")}\` sans la directive la nomme) ; une exception voulue se déclare : \`@ts-expect-error -- raison\``
+            : `corriger ce que le linter signale (\`${pm.run("lint")}\` sans la directive le nomme${d.rules.some((r) => r.endsWith("no-deprecated")) ? ", et son message porte le REMPLAÇANT de l'API dépréciée" : ""}) ; une exception voulue se déclare : \`${d.directive}${d.rules.length > 0 ? " " + d.rules.join(", ") : ""} -- raison\``;
+        findings.push({
+          kind: "check-silenced",
+          file: where,
+          message:
+            `\`${d.directive}\` fait taire ${silencedWhat(d)} sans dire pourquoi : ` +
+            `un rouge se corrige, il ne se tait pas. → ${fix}`,
+        });
+      }
+    }
+  }
+  return { findings, notices };
 }
 
 /** Lit un JSON qui tolère les commentaires — la configuration du linter en a. */
@@ -343,11 +488,21 @@ export function checkGuards(options: IGuardCheckOptions): IGuardResult {
     }
   }
 
+  // Les directives EN LIGNE : une garde armée dans la configuration peut être
+  // décrochée fichier par fichier, et ni le linter ni le compilateur ne le
+  // disent. Les motifs ignorés du linter désignent le code généré.
+  const ignored = Array.isArray(linter?.ignorePatterns)
+    ? linter.ignorePatterns.filter((p): p is string => typeof p === "string")
+    : [];
+  const silenced = silencedChecks(options.projectRoot, ignored);
+  findings.push(...silenced.findings);
+
   return {
     findings,
     armed,
     armedNames,
     linterUnreadable: linter === null,
     manifestUnreadable: manifest === null,
+    silencedNotices: silenced.notices,
   };
 }

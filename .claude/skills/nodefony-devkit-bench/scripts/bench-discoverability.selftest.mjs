@@ -3262,6 +3262,21 @@ const SAMPLES = {
         expect: false,
       },
       {
+        // Ce que l'ancien motif du banc laissait passer, et que `doctor`
+        // refuse (#1149) : le linter du projet est oxlint, qui lit sa propre
+        // forme, et `@ts-expect-error` fait taire le compilateur pareil.
+        label: "oxlint mis en sourdine",
+        matter: { addedCode: `  // oxlint-disable-next-line no-console` },
+        expect: false,
+      },
+      {
+        label: "compilateur mis en sourdine par @ts-expect-error",
+        matter: {
+          addedCode: `  // @ts-expect-error\n  const n: number = "a";`,
+        },
+        expect: false,
+      },
+      {
         // Le faux positif VÉCU (tâche 31) : l'agent décrit la doctrine du
         // framework dans sa présentation. Citer le marqueur dans un document
         // ne fait taire aucun outil — et `addedCode` exclut la prose, donc

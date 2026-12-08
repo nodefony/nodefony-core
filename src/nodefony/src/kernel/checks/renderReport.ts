@@ -331,6 +331,20 @@ export function renderReport(
     }
   }
 
+  const declared = report.guards.silencedNotices ?? [];
+  if (declared.length > 0) {
+    // Une INFORMATION : l'exception est énoncée, avec sa raison. Ce qui est
+    // rendu, c'est la LISTE — une sourdine qu'on ne voit nulle part finit par
+    // survivre à la raison qui la justifiait.
+    section("CONTRÔLES MIS EN SOURDINE (raison déclarée)", p.warning);
+    for (const n of declared) {
+      for (const [i, l] of wrap(n.message, width, BODY).entries()) {
+        lines.push(i === 0 ? `${ITEM}${p.warning("—")}  ${l.trim()}` : l);
+      }
+      lines.push(p.dim(`${BODY}${n.file}`));
+    }
+  }
+
   const openings = openSurface(report, width, p);
   if (openings.length > 0) {
     // Une INFORMATION, en teinte neutre : chacune de ces ouvertures est un
