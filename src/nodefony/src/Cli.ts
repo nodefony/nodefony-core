@@ -30,7 +30,7 @@ import {
   DEFAULT_ENGINE_ENVIRONMENT,
   defaultEngineEnvironment,
 } from "./runtime/engineEnvironment";
-import { extend } from "./Tools";
+import { extend, thrownMessage } from "./Tools";
 import Container from "./Container";
 import FileClass from "./FileClass";
 import Event from "./Event";
@@ -101,6 +101,13 @@ const defaultTableCli = {
 // }
 
 export type PackageManagerName = "npm" | "yarn" | "pnpm" | "bun";
+
+/**
+ * Nombre de rejets de promesse non gérés que {@link Cli.unhandledRejections}
+ * garde au plus (#1155) — le plus ancien sort au-delà. De quoi lire les
+ * derniers sans que l'oubli d'un `catch` fasse grossir le process sans fin.
+ */
+export const MAX_TRACKED_REJECTIONS = 100;
 
 const defaultOptions = {
   processName,
@@ -220,7 +227,25 @@ class Cli extends Service {
   protected commands: Record<string, Command> = {};
   public pid: number | null = null;
   public interactive: boolean = false;
-  public unhandledRejections: Map<Promise<unknown>, string> = new Map();
+  /**
+   * Registre des rejets non gérés — MÊME `Map` que {@link unhandledRejections},
+   * nommée en privé pour que le framework ne lise pas son propre champ déprécié.
+   */
+  readonly #rejections = new Map<Promise<unknown>, string>();
+  /**
+   * Les derniers rejets de promesse non gérés, et leur message — au plus
+   * {@link MAX_TRACKED_REJECTIONS}, le plus ancien sort au-delà (#1155).
+   *
+   * Sans borne, chaque rejet jamais rattrapé y restait pour toujours : une
+   * application qui oublie un `catch` sur un chemin appelé à chaque requête
+   * faisait grossir le serveur sans limite.
+   *
+   * @deprecated Rien ne la lit, ni le framework ni sa documentation, et
+   *   `rejectionHandled` reçoit déjà la promesse : elle sera retirée à la
+   *   version 11. Les rejets non gérés se lisent au journal (`WARNING`,
+   *   `unhandledRejection`).
+   */
+  public unhandledRejections: Map<Promise<unknown>, string> = this.#rejections;
   public response: Record<string, any> = {};
   public timers: Record<string, string> = {};
   public version: string = "";
@@ -563,22 +588,43 @@ class Cli extends Service {
   }
 
   listenRejection() {
+    // Rattrapé après coup : rien de grave, le rejet est enfin traité.
     const onHandled = (promise: Promise<unknown>) => {
-      this.log("PROMISE REJECTION EVENT ", "CRITIC", "rejectionHandled");
-      this.unhandledRejections.delete(promise);
+      this.#rejections.delete(promise);
+      this.log(
+        "rejet de promesse rattrapé après coup",
+        "WARNING",
+        "rejectionHandled",
+      );
     };
     process.on("rejectionHandled", onHandled);
     this.trackProcessListener(() =>
       process.removeListener("rejectionHandled", onHandled),
     );
-    const onUnhandled = (reason: string, promise: Promise<unknown>) => {
+    // Chemin d'erreur seulement. Le message passe par `thrownMessage` : un
+    // `toString` qui lève ferait lever CE gestionnaire, donc le process. La
+    // pile en `debug` seulement — la formater coûte, et un défaut de
+    // l'application peut rejeter à chaque requête.
+    const onUnhandled = (reason: unknown, promise: Promise<unknown>) => {
+      const message = thrownMessage(reason);
+      const detail =
+        this.debug && reason instanceof Error && reason.stack
+          ? reason.stack
+          : message;
       this.log(
-        `WARNING  !!! PROMISE CHAIN BREAKING : ${reason}`,
+        `WARNING  !!! PROMISE CHAIN BREAKING : ${detail}`,
         "WARNING",
         "unhandledRejection",
       );
-      console.trace(promise);
-      this.unhandledRejections.set(promise, reason);
+      // `Map` gardée pour le contrat public du champ (cf son @deprecated) :
+      // l'ordre d'insertion fait du premier élément le plus ancien, sorti en
+      // O(1). Le texte, jamais la raison brute.
+      const tracked = this.#rejections;
+      tracked.set(promise, message);
+      if (tracked.size > MAX_TRACKED_REJECTIONS) {
+        const oldest = tracked.keys().next();
+        if (!oldest.done) tracked.delete(oldest.value);
+      }
     };
     process.on("unhandledRejection", onUnhandled);
     this.trackProcessListener(() =>

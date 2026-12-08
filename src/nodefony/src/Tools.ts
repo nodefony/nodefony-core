@@ -403,6 +403,35 @@ const isLoopbackHostname = (hostname: string): boolean => {
 
 // ─── Exports ──────────────────────────────────────────────────────────────────
 
+/**
+ * Message lisible d'une valeur LEVÉE (`catch`, rejet) dont on ignore le type.
+ *
+ * Même rendu que `String(value)` pour une `Error` (son `message`) et pour les
+ * primitives ; un objet quelconque rend son étiquette (`[object Object]`) sans
+ * appeler un `toString` arbitraire ni sérialiser son contenu — ce texte peut
+ * finir dans une réponse ou un journal, il ne doit rien divulguer, et un
+ * `toString` qui lève ne doit pas faire lever le code qui rapporte l'erreur.
+ *
+ * @param value - la valeur levée.
+ * @returns un texte court, jamais vide pour une valeur définie.
+ */
+const thrownMessage = (value: unknown): string => {
+  if (value instanceof Error) return value.message;
+  switch (typeof value) {
+    case "string":
+      return value;
+    case "number":
+    case "boolean":
+    case "bigint":
+    case "symbol":
+    case "undefined":
+      return String(value);
+    case "object":
+    case "function":
+      return value === null ? "null" : Object.prototype.toString.call(value);
+  }
+};
+
 export {
   extend,
   isEmptyObject,
@@ -421,5 +450,6 @@ export {
   stripTrailingSlashes,
   escapeRegExp,
   isLoopbackHostname,
+  thrownMessage,
 };
 export type { MaybePromise };

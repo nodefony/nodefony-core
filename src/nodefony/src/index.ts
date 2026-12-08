@@ -709,6 +709,7 @@ export {
   stripTrailingSlashes,
   escapeRegExp,
   isLoopbackHostname,
+  thrownMessage,
 } from "./Tools";
 export type { MaybePromise } from "./Tools";
 
