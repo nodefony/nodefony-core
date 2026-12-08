@@ -67,9 +67,11 @@ npx turbo run build || {
 # La DÉMO (`src/demo/`, gitignoré) n'est rendue que par `npm run build`, jamais
 # par turbo — or `nodefony.config.ts` la déclare. Sur un clone neuf, le dossier
 # manquait et la garde `.env.example` plus bas refusait le push en parlant d'un
-# module illisible (#1168). Rendue à CHAQUE push, pas seulement si absente : un
-# rendu ancien ferait vérifier `.env.example` contre un gabarit périmé.
-node scripts/repo/render-demo.mjs || {
+# module illisible (#1168). Rendue SEULEMENT si absente : le script vide
+# `src/demo/` avant de la rendre, ce qui relance le serveur de développement
+# en cours — à chaque push, c'était le prix. Un rendu ancien reste possible
+# (gabarit modifié sans `npm run build`) ; la CI, elle, rend toujours à neuf.
+[ -d src/demo ] || node scripts/repo/render-demo.mjs || {
   echo "" >&2
   echo "❌ pre-push REFUSÉ : le rendu de la démo a échoué (erreur ci-dessus)." >&2
   echo "   Pourquoi : la démo vient du gabarit src/nodefony/templates/demo/ ; le script la rend," >&2
