@@ -629,8 +629,13 @@ export {
   encryptSecret,
   decryptSecret,
   generateEphemeralKey,
+  generateApplicationSecrets,
+  APPLICATION_SECRET_KEYS,
 } from "./runtime/secretCipher";
-export type { IKeyDerivation } from "./runtime/secretCipher";
+export type {
+  IKeyDerivation,
+  ApplicationSecretKey,
+} from "./runtime/secretCipher";
 export {
   DEFAULT_LOCALE,
   canonicalLocale,

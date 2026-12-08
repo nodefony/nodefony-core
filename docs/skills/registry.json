@@ -2,7 +2,7 @@
   "schema": "nodefony.skills-registry/1",
   "standard": "agent-skills",
   "generatedBy": ".claude/skills/nodefony-skill/scripts/skills-doc.mjs",
-  "generatedAt": "2026-12-07",
+  "generatedAt": "2026-12-08",
   "count": 45,
   "repoScripts": [
     {
@@ -240,6 +240,36 @@
         "scripts/scaffold/check-scaffold-frontends.mjs"
       ],
       "testedBy": []
+    },
+    {
+      "path": "scripts/lib/test-secrets.test.ts",
+      "test": true,
+      "purpose": "`test:all` pose les clés de l'application quand le poste ne les fournit pas (#1148) — sans jamais remplacer celles du `.env`. /",
+      "usage": [],
+      "options": [],
+      "env": [],
+      "output": "",
+      "calledBy": [
+        "npm run test:tooling"
+      ],
+      "testedBy": []
+    },
+    {
+      "path": "scripts/lib/test-secrets.ts",
+      "test": false,
+      "purpose": "Les clés symétriques de l'application, posées pour UN run de `test:all` quand le poste ne les fournit pas (#1148).",
+      "usage": [
+        "import { provideApplicationSecrets } from \"../lib/test-secrets.ts\""
+      ],
+      "options": [],
+      "env": [],
+      "output": "",
+      "calledBy": [
+        "scripts/test/test-all.ts"
+      ],
+      "testedBy": [
+        "scripts/lib/test-secrets.test.ts"
+      ]
     },
     {
       "path": "scripts/lib/turbo-replay.mjs",

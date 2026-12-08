@@ -1,4 +1,3 @@
-import { randomBytes } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { appendFileSync } from "node:fs";
 import { readIfPresentSync } from "../src/token/secretFile.js";
@@ -12,6 +11,8 @@ import {
   manifestFileWith,
   diskManifestReader,
   ENV_FILE,
+  APPLICATION_SECRET_KEYS,
+  generateApplicationSecrets,
 } from "nodefony";
 
 const options: OptionsCommandInterface = {
@@ -27,8 +28,8 @@ const DIM = "\x1b[2m";
 const BOLD = "\x1b[1m";
 const RESET = "\x1b[0m";
 
-/** Les 3 clés générées (nom d'env var → rôle affiché). */
-const KEYS = ["NF_TOTP_KEY", "NF_WEBHOOK_KEY", "NF_CSRF_SECRET"] as const;
+/** Les 3 clés symétriques de l'application — la liste du cœur, jamais une copie. */
+const KEYS = APPLICATION_SECRET_KEYS;
 
 /**
  * Ce que chaque secret PROTÈGE, et ce qui casse sans lui.
@@ -159,10 +160,8 @@ class SecuritySecrets extends Command {
       process.stdout.write((await generateKeySet()) + "\n");
       return this;
     }
-    // 32 octets = exigence AES-256-GCM (HKDF côté cipher) ; base64 = sûr en .env.
-    const gen = (): string => randomBytes(32).toString("base64");
-    const secrets: Record<string, string> = {};
-    for (const k of KEYS) secrets[k] = gen();
+    // Le format (32 octets en base64) est défini au cœur, une seule fois.
+    const secrets: Record<string, string> = { ...generateApplicationSecrets() };
 
     if (opts.json) {
       secrets["NF_JWT_KEYSET"] = await generateKeySet();

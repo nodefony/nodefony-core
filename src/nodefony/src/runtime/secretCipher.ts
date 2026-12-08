@@ -73,6 +73,46 @@ export function generateEphemeralKey(): Buffer {
   return randomBytes(KEY_BYTES);
 }
 
+/**
+ * Les clés symétriques d'une application : la valeur va dans `.env` sur le
+ * poste, dans le gestionnaire de secrets en production. Toutes ont le même
+ * format, tiré par {@link generateApplicationSecrets}.
+ *
+ * La clé de SIGNATURE des jetons (`NF_JWT_KEYSET`) n'en est pas : c'est une
+ * paire Ed25519 en JSON, et en développement elle vit dans `var/keys/`.
+ */
+export const APPLICATION_SECRET_KEYS = [
+  "NF_TOTP_KEY",
+  "NF_WEBHOOK_KEY",
+  "NF_CSRF_SECRET",
+] as const;
+
+/** Nom d'une clé de {@link APPLICATION_SECRET_KEYS}. */
+export type ApplicationSecretKey = (typeof APPLICATION_SECRET_KEYS)[number];
+
+/**
+ * Tire une valeur neuve pour chaque clé de {@link APPLICATION_SECRET_KEYS} :
+ * 32 octets aléatoires en base64, le matériel qu'attend {@link deriveKey}, et
+ * un texte qui se pose tel quel dans un `.env`.
+ *
+ * C'est la SEULE définition du format : `nodefony security:secrets`, le `.env`
+ * d'une application neuve (`create app`), la forge et `npm run test:all`
+ * l'appellent tous, directement ou par la commande.
+ *
+ * @returns une valeur par clé, jamais deux fois la même.
+ */
+export function generateApplicationSecrets(): Record<
+  ApplicationSecretKey,
+  string
+> {
+  const draw = (): string => randomBytes(KEY_BYTES).toString("base64");
+  return {
+    NF_TOTP_KEY: draw(),
+    NF_WEBHOOK_KEY: draw(),
+    NF_CSRF_SECRET: draw(),
+  };
+}
+
 /** Chiffre un secret en clair → blob opaque versionné (IV aléatoire à chaque appel). */
 export function encryptSecret(plain: Buffer, key: Buffer): string {
   const iv = randomBytes(IV_BYTES);

@@ -5,6 +5,8 @@ import {
   encryptSecret,
   decryptSecret,
   generateEphemeralKey,
+  generateApplicationSecrets,
+  APPLICATION_SECRET_KEYS,
 } from "../runtime/secretCipher";
 
 /**
@@ -92,5 +94,21 @@ describe("secretCipher — séparation de domaine (HKDF info)", () => {
     const a = generateEphemeralKey();
     assert.equal(a.length, 32);
     assert.notDeepEqual(a, generateEphemeralKey());
+  });
+
+  it("generateApplicationSecrets → une valeur par clé, 32 octets en base64, toutes distinctes (#1148)", () => {
+    const s = generateApplicationSecrets();
+    assert.deepEqual(Object.keys(s), [...APPLICATION_SECRET_KEYS]);
+    for (const k of APPLICATION_SECRET_KEYS) {
+      // base64 STRICT : le texte se pose tel quel dans un `.env`.
+      assert.match(s[k], /^[A-Za-z0-9+/]{43}=$/);
+      assert.equal(Buffer.from(s[k], "base64").length, 32);
+      // Le matériel attendu par deriveKey : il en sort une clé utilisable.
+      assert.equal(deriveKey(s[k], totpDomain).length, 32);
+    }
+    assert.equal(
+      new Set(Object.values(s)).size,
+      APPLICATION_SECRET_KEYS.length,
+    );
   });
 });
