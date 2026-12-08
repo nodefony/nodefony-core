@@ -1,7 +1,13 @@
 import { expect } from "vitest";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
-import { mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
+import {
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { Readable } from "node:stream";
 import { Container, Event } from "nodefony";
@@ -1103,4 +1109,251 @@ describe("Framework.onKernelRegister — la config `fileServing` atteint le Cont
     // Le délai couvre l'import À FROID du barrel du framework, pas une mesure
     // du produit : 5 058 ms sur l'exécuteur macOS de la CI, au-delà du défaut.
   }, 30_000);
+});
+
+// ─── octets en mémoire (renderBytes) ────────────────────────────────────────
+// #1146 — un corps déjà en mémoire (segment HLS réassemblé, contenu produit à
+// la volée) honore `Range` comme un fichier : 200, 206 ou 416.
+
+/** Pose la méthode et des en-têtes de requête sur le contexte du harnais. */
+function asRequest(
+  ctx: unknown,
+  method: string,
+  headers: Record<string, string>,
+): void {
+  const target = ctx as {
+    method: string;
+    request: { headers: Record<string, string> };
+  };
+  target.method = method;
+  Object.assign(target.request.headers, headers);
+}
+
+/** Les en-têtes du dernier `setHeaders` du harnais. */
+function lastHeaders(calls: { headers: unknown[] }): Record<string, unknown> {
+  return (calls.headers.at(-1) ?? {}) as Record<string, unknown>;
+}
+
+describe("Controller — renderBytes (octets en mémoire, RFC 9110 §14)", () => {
+  const BODY = Uint8Array.from({ length: 1000 }, (_, i) => i % 256);
+
+  it("sans Range : 200, corps entier — le MÊME objet, aucune copie — et plages annoncées", async () => {
+    const { c, calls } = makeHttpController();
+    await c.renderBytes(BODY);
+    expect(calls.status).not.toContain(206);
+    expect(calls.send.at(-1)).toBe(BODY);
+    const head = lastHeaders(calls);
+    expect(head["Accept-Ranges"]).toBe("bytes");
+    expect(head["Content-Length"]).toBe(1000);
+    expect(head["Content-Type"]).toBe("application/octet-stream");
+    expect(head["Cache-Control"]).toBeUndefined();
+    expect(head.ETag).toBeUndefined();
+  });
+
+  it("Range bytes=10-109 : 206, une VUE sur le corps (même mémoire), Content-Range exact", async () => {
+    const { c, calls } = makeHttpController({ range: "bytes=10-109" });
+    await c.renderBytes(BODY, { "Content-Type": "video/mp2t" });
+    expect(calls.status).toContain(206);
+    const sent = calls.send.at(-1) as Uint8Array;
+    expect(sent.buffer).toBe(BODY.buffer);
+    expect(sent.byteOffset).toBe(10);
+    expect(sent.byteLength).toBe(100);
+    const head = lastHeaders(calls);
+    expect(head["Content-Range"]).toBe("bytes 10-109/1000");
+    expect(head["Content-Length"]).toBe(100);
+    expect(head["Content-Type"]).toBe("video/mp2t");
+  });
+
+  it("Range hors du corps : 416, `Content-Range: bytes */<len>`, une ligne de texte", async () => {
+    const { c, calls } = makeHttpController({ range: "bytes=1000-" });
+    await c.renderBytes(BODY, { "Content-Type": "video/mp2t" });
+    expect(calls.status).toContain(416);
+    const head = lastHeaders(calls);
+    expect(head["Content-Range"]).toBe("bytes */1000");
+    expect(head["Content-Type"]).toBe("text/plain; charset=utf-8");
+    expect(String(calls.send.at(-1))).toMatch(/Range Not Satisfiable/);
+  });
+
+  it("corps VIDE : toute plage est hors représentation → 416 `bytes */0`", async () => {
+    const { c, calls } = makeHttpController({ range: "bytes=0-" });
+    await c.renderBytes(new Uint8Array(0));
+    expect(calls.status).toContain(416);
+    expect(lastHeaders(calls)["Content-Range"]).toBe("bytes */0");
+  });
+
+  it("Content-Length et Content-Range de l'action ne l'emportent jamais : la méthode pose les siens", async () => {
+    const { c, calls } = makeHttpController({ range: "bytes=0-9" });
+    await c.renderBytes(BODY, {
+      "content-length": "1000",
+      "content-range": "bytes 0-999/1000",
+    });
+    const head = lastHeaders(calls);
+    const keys = Object.keys(head);
+    // L'ordre des clés est celui du `setHeaders` : la dernière écrite gagne.
+    expect(keys.indexOf("Content-Length")).toBeGreaterThan(
+      keys.indexOf("content-length"),
+    );
+    expect(keys.indexOf("Content-Range")).toBeGreaterThan(
+      keys.indexOf("content-range"),
+    );
+    expect(head["Content-Length"]).toBe(10);
+  });
+
+  it("If-None-Match égale à l'ETag fournie : 304, `null`, l'ETag portée", async () => {
+    const { c, ctx, calls } = makeHttpController();
+    asRequest(ctx, "GET", { "if-none-match": '"seg-7"' });
+    const result = await c.renderBytes(BODY, { ETag: '"seg-7"' });
+    expect(result).toBeNull();
+    expect(calls.status).toContain(304);
+    expect(lastHeaders(calls).ETag).toBe('"seg-7"');
+    expect(calls.send).not.toContain(BODY);
+  });
+
+  it("If-Match qui ne correspond pas : 412, `null`", async () => {
+    const { c, ctx, calls } = makeHttpController();
+    asRequest(ctx, "PUT", { "if-match": '"autre"' });
+    expect(await c.renderBytes(BODY, { ETag: '"seg-7"' })).toBeNull();
+    expect(calls.status).toContain(412);
+  });
+
+  it("If-Range égale à l'ETag fournie → 206 ; sans ETag fournie → 200 entier (rien n'est haché)", async () => {
+    const own = makeHttpController({ range: "bytes=0-99" });
+    asRequest(own.ctx, "GET", { "if-range": '"seg-7"' });
+    await own.c.renderBytes(BODY, { ETag: '"seg-7"' });
+    expect(own.calls.status).toContain(206);
+    const none = makeHttpController({ range: "bytes=0-99" });
+    asRequest(none.ctx, "GET", { "if-range": '"seg-7"' });
+    await none.c.renderBytes(BODY);
+    expect(none.calls.status).not.toContain(206);
+    expect(none.calls.send.at(-1)).toBe(BODY);
+  });
+
+  it("If-Range par date : une Last-Modified fournie n'est jamais un validateur fort → 200 entier", async () => {
+    const date = "Thu, 01 Jan 2026 00:00:00 GMT";
+    const { c, ctx, calls } = makeHttpController({ range: "bytes=0-99" });
+    asRequest(ctx, "GET", { "if-range": date });
+    await c.renderBytes(BODY, { "Last-Modified": date });
+    expect(calls.status).not.toContain(206);
+    expect(calls.send.at(-1)).toBe(BODY);
+  });
+
+  it("hors HTTP (WebSocket) : HttpError 500, de façon synchrone", () => {
+    const { c } = makeController();
+    expect(() => c.renderBytes(BODY)).toThrow(/exige une requête HTTP/);
+  });
+});
+
+// La règle « 200, 206 ou 416 » n'a qu'UNE implémentation (`byteRange.ts`) :
+// un fichier et les mêmes octets en mémoire, sous la même ETag, reçoivent la
+// même réponse pour chaque requête. Une seconde version de la règle, dans
+// l'une ou l'autre méthode, diverge sur une ligne de cette table.
+describe("Controller — renderBytes et renderMediaStream suivent la MÊME règle de plage", () => {
+  const SIZE = statSync(HERE).size;
+  const BYTES = new Uint8Array(readFileSync(HERE));
+
+  interface IVerdict {
+    status: number;
+    contentRange: unknown;
+    delivered: number | null;
+  }
+
+  async function etagOfFile(): Promise<string> {
+    const { c, opened } = makeHttpController();
+    await c.renderMediaStream(HERE);
+    return String(opened[0]?.options?.headers?.ETag);
+  }
+
+  async function viaFile(
+    method: string,
+    headers: Record<string, string>,
+  ): Promise<IVerdict> {
+    const { c, ctx, calls, opened } = makeHttpController();
+    asRequest(ctx, method, headers);
+    await c.renderMediaStream(HERE);
+    const stream = opened[0];
+    if (stream) {
+      return {
+        status: stream.options?.status ?? 0,
+        contentRange: stream.options?.headers?.["Content-Range"],
+        delivered: stream.bytes,
+      };
+    }
+    return {
+      status: Number(calls.status.at(-1)),
+      contentRange: lastHeaders(calls)["Content-Range"],
+      delivered: null,
+    };
+  }
+
+  async function viaBytes(
+    method: string,
+    headers: Record<string, string>,
+    etag: string,
+  ): Promise<IVerdict> {
+    const { c, ctx, calls } = makeHttpController();
+    asRequest(ctx, method, headers);
+    await c.renderBytes(BYTES, { ETag: etag });
+    const status = Number(calls.status.at(-1) ?? 200);
+    const sent = calls.send.at(-1);
+    return {
+      status,
+      contentRange: lastHeaders(calls)["Content-Range"],
+      delivered: status === 416 ? null : (sent as Uint8Array).byteLength,
+    };
+  }
+
+  const CASES: ReadonlyArray<
+    readonly [string, string, (etag: string) => Record<string, string>, number]
+  > = [
+    ["sans Range", "GET", () => ({}), 200],
+    ["bytes=0-99", "GET", () => ({ range: "bytes=0-99" }), 206],
+    ["suffixe bytes=-100", "GET", () => ({ range: "bytes=-100" }), 206],
+    ["ouverte bytes=100-", "GET", () => ({ range: "bytes=100-" }), 206],
+    [
+      "fin au-delà : ramenée",
+      "GET",
+      () => ({ range: "bytes=0-99999999" }),
+      206,
+    ],
+    ["début hors corps", "GET", () => ({ range: `bytes=${SIZE}-` }), 416],
+    ["suffixe nul bytes=-0", "GET", () => ({ range: "bytes=-0" }), 416],
+    ["multi-plage ignorée", "GET", () => ({ range: "bytes=0-1,5-9" }), 200],
+    [
+      "syntaxe invalide ignorée",
+      "GET",
+      () => ({ range: "bytes=abc-def" }),
+      200,
+    ],
+    ["unité inconnue ignorée", "GET", () => ({ range: "items=0-9" }), 200],
+    ["ignore Range", "HEAD", () => ({ range: "bytes=0-99" }), 200],
+    [
+      "If-Range égale",
+      "GET",
+      (etag) => ({ range: "bytes=0-99", "if-range": etag }),
+      206,
+    ],
+    [
+      "If-Range différente",
+      "GET",
+      () => ({ range: "bytes=0-99", "if-range": '"autre"' }),
+      200,
+    ],
+    [
+      "If-Range faible",
+      "GET",
+      (etag) => ({ range: "bytes=0-99", "if-range": `W/${etag}` }),
+      200,
+    ],
+  ];
+
+  for (const [label, method, headersFor, expected] of CASES) {
+    it(`${method} ${label} → ${expected}, identique pour les deux`, async () => {
+      const etag = await etagOfFile();
+      const headers = headersFor(etag);
+      const file = await viaFile(method, headers);
+      const bytes = await viaBytes(method, headers, etag);
+      expect(file.status).toBe(expected);
+      expect(bytes).toStrictEqual(file);
+    });
+  }
 });

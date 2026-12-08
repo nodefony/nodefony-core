@@ -127,6 +127,42 @@ function postUnrouted(size: number): Promise<void> {
   });
 }
 
+/**
+ * Octets en mémoire servis par plages (`renderBytes`, #1146) : tour à tour la
+ * représentation entière (200), une tranche (206) et un refus (416). Le statut
+ * est VÉRIFIÉ — une boucle qui ne recevrait que des 404 mesurerait le routeur.
+ */
+const BYTE_RANGES = [undefined, "bytes=100-199", "bytes=-10", "bytes=5000-"];
+const BYTE_STATUSES = [200, 206, 206, 416];
+function byteRange(i: number): Promise<void> {
+  const k = i % BYTE_RANGES.length;
+  const range = BYTE_RANGES[k];
+  return new Promise((resolve, reject) => {
+    const req = https.request(
+      {
+        ...BASE,
+        path: "/nodefony/test/bytes",
+        method: "GET",
+        headers: range === undefined ? {} : { range },
+      },
+      (res) => {
+        res.resume();
+        res.on("end", () =>
+          res.statusCode === BYTE_STATUSES[k]
+            ? resolve()
+            : reject(
+                new Error(
+                  `renderBytes : ${res.statusCode} pour ${range ?? "sans Range"}`,
+                ),
+              ),
+        );
+      },
+    );
+    req.on("error", reject);
+    req.end();
+  });
+}
+
 /** Un upload multipart minimal (1 petit fichier) — pour le test de fuite. */
 function uploadSmall(): Promise<void> {
   const boundary = "----nfMemBoundary";
@@ -543,6 +579,7 @@ const ACTIONS = {
   crashNative: () => get("/nodefony/test/crash/native"),
   mixed: (i: number) => get(MIXED_ROUTES[i % MIXED_ROUTES.length]!),
   upload: () => uploadSmall(),
+  byteRange: (i: number) => byteRange(i),
   wsOpenClose: () => openCloseWs(`${WSS}/nodefony/test/ws`),
   wsEcho: () =>
     new Promise<void>((resolve, reject) => {
@@ -703,6 +740,7 @@ const WARMUP = {
   crashNative: 200,
   mixed: 450,
   upload: 200,
+  byteRange: 450,
   wsOpenClose: 400,
   wsEcho: 400,
   wsActionError: 300,
@@ -860,6 +898,16 @@ describe("Memory leaks — HTTP (requires server)", function () {
       "mixed requests (index + context + session)",
       plan("mixed", 150),
       THRESHOLDS.mixed,
+    );
+  });
+
+  it("byte ranges from memory (200 / 206 / 416) — retains nothing per request", async () => {
+    // `renderBytes` (#1146) : une tranche est une VUE du corps (`subarray`),
+    // jamais une copie — rien ne doit survivre à la réponse.
+    await httpLoop(
+      "byte ranges from memory",
+      plan("byteRange", 250),
+      THRESHOLDS.byteRange,
     );
   });
 

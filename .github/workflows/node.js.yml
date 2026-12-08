@@ -1073,10 +1073,12 @@ jobs:
       # Ailleurs, l'absence est ÉNONCÉE (`NF_GATES_ALLOW`), jamais oubliée.
       # Même règle pour `grpcurl` (#695, critère 53) : installé sur les seules
       # lignes Linux (étape « Installer grpcurl »), énoncé absent ailleurs.
+      # Et pour `ffmpeg` (#1146) : lecteur HLS réel du banc `renderBytes`,
+      # installé sur Linux (étape « Installer ffmpeg »), énoncé absent ailleurs.
       NF_KEYCLOAK_ISSUER: ${{ matrix.os == 'ubuntu-latest' && 'https://localhost:8444/realms/nodefony' || '' }}
       NF_KEYCLOAK_CLIENT_ID: ${{ matrix.os == 'ubuntu-latest' && 'nodefony-dev' || '' }}
       NF_KEYCLOAK_CLIENT_SECRET: ${{ matrix.os == 'ubuntu-latest' && 'nodefony-dev-keycloak-secret' || '' }}
-      NF_GATES_ALLOW: ${{ matrix.os != 'ubuntu-latest' && 'NF_KEYCLOAK_ISSUER,grpcurl' || '' }}
+      NF_GATES_ALLOW: ${{ matrix.os != 'ubuntu-latest' && 'NF_KEYCLOAK_ISSUER,grpcurl,ffmpeg' || '' }}
 
     steps:
       - name: Checkout
@@ -1256,6 +1258,20 @@ jobs:
           echo "$SHA256  $RUNNER_TEMP/$ARCHIVE" | sha256sum -c -
           tar -xzf "$RUNNER_TEMP/$ARCHIVE" -C /usr/local/bin grpcurl
           grpcurl -version
+
+      # Lecteur HLS RÉEL pour le banc des octets servis par plages
+      # (`http/…/renderBytes.test.ts`, #1146) : ffmpeg lit une playlist
+      # `EXT-X-BYTERANGE` servie depuis la mémoire. Paquet de la distribution,
+      # installé seulement s'il manque à l'image du runner.
+      - name: Installer ffmpeg
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          if ! command -v ffmpeg >/dev/null; then
+            sudo apt-get update -q
+            sudo apt-get install -y -q --no-install-recommends ffmpeg
+          fi
+          ffmpeg -version | head -1
 
       - name: Run integration tests
         run: node scripts/ci/run-watched.mjs npm run test:integration

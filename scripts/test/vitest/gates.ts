@@ -746,6 +746,24 @@ export const GRPCURL_EXPECTATION: GateExpectation = {
   proof: "grpcurl",
 };
 
+/**
+ * Lecture HLS par un VRAI lecteur — `ffmpeg` lit une playlist
+ * `EXT-X-BYTERANGE` servie depuis la mémoire par `renderBytes` (#1146), saute
+ * au milieu, et décode les mêmes images que la lecture du fichier local.
+ *
+ * Une CAPACITÉ de la machine : le banc
+ * (`http/nodefony/tests/http/renderBytes.test.ts`) constate `ffmpeg -version`
+ * et saute sans lui. La CI l'installe dans le job d'intégration Linux
+ * (`.github/workflows/node.js.yml`, étape « Installer ffmpeg ») ; sur macOS et
+ * Windows, son absence s'énonce par `NF_GATES_ALLOW=ffmpeg`. En local :
+ * `brew install ffmpeg`, `apt install ffmpeg`, `winget install ffmpeg`.
+ */
+export const FFMPEG_EXPECTATION: GateExpectation = {
+  label: "Lecture HLS par plages — ffmpeg réel",
+  capability: "ffmpeg",
+  proof: "lecture HLS par ffmpeg",
+};
+
 /** Famille d'un décor, pour le ranger dans l'onglet Décors de la console. */
 export type TestbedFamily =
   "database" | "cache" | "observability" | "identity" | "network" | "messaging";

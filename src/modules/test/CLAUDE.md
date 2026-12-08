@@ -398,6 +398,22 @@ node src/modules/test/conformance/http2.mjs --target tls http2/6.1   # une porte
 | `/upload`   | GET     | Form HTML upload                                            |
 | `/upload`   | POST    | Upload fichier (multipart — `@fastify/busboy`)              |
 
+### ByteRangeController (`/nodefony/test/bytes`) — octets en mémoire par plages
+
+Sert `Controller.renderBytes` (#1146). **Sans session**, à dessein : le gate mémoire mesure la
+réponse par plages, pas une session ouverte par requête.
+
+| Route                | Méthode | Description                                                                                  |
+| -------------------- | ------- | -------------------------------------------------------------------------------------------- |
+| _(racine)_           | GET     | 1 000 octets (`i mod 256`), `video/mp2t`, ETag `"memory-segment-v1"` — 200 / 206 / 416 / 304 |
+| `/large`             | GET     | 16 Mio (`i mod 251`), alloués au premier appel — clients qui raccrochent                     |
+| `/hls/stream.m3u8`   | GET     | playlist `EXT-X-BYTERANGE` (fixture ffmpeg `nodefony/fixtures/hls/`)                         |
+| `/hls/stream.mpegts` | GET     | le segment unique, depuis la mémoire ; chaque `Range` reçue est relevée                      |
+| `/hls/ranges`        | GET     | plages relevées depuis la dernière lecture, puis vidées (bornées à 256)                      |
+
+Bancs : `http/tests/http/{fileStream,renderBytes,memory}.test.ts`. La fixture vit HORS de
+`public/` : seul `renderBytes` la sert, jamais le serveur statique.
+
 ### Fichiers statiques — préfixe natif `/test/`
 
 Le `public/` du module est **auto-monté sous `/test/`** par `server-static`

@@ -194,7 +194,7 @@ Ce relevé donne le premier site de lecture, pour y aller directement.
 | `NF_ADMIN_PASSWORD` | `src/packages/@nodefony/http/nodefony/tests/websockets/presence-e2e.test.ts:49` |
 | `NF_ALLOW_LONG_BRANCH_COMMIT` | `scripts/repo/commit-guard.mjs:175` |
 | `NF_BENCH_AUDIT_NOMINAL` | `src/packages/@nodefony/http/nodefony/service/http-kernel.ts:977` |
-| `NF_BENCH_ROUTE` | `src/modules/test/index.ts:123` |
+| `NF_BENCH_ROUTE` | `src/modules/test/index.ts:124` |
 | `NF_BIND_ALL` | `scripts/test/test-all.ts:872` |
 | `NF_BOOT_TIMEOUT_MS` | `src/nodefony/src/kernel/Kernel.ts:3100` |
 | `NF_BOOT_WARN_MS` | `src/nodefony/src/kernel/Kernel.ts:3112` |
@@ -247,8 +247,8 @@ Ce relevé donne le premier site de lecture, pour y aller directement.
 | `NF_DOCKERHUB_TOKEN` | `scripts/release/hub-description.mjs:277` |
 | `NF_DOCKERHUB_USER` | `scripts/release/hub-description.mjs:276` |
 | `NF_ENV` | `src/nodefony/src/bin/nodefony.ts:104` |
-| `NF_GATES_ALLOW` | `scripts/test/vitest/gates.ts:1036` |
-| `NF_GATES_EXPECT` | `scripts/test/vitest/gates.ts:1055` |
+| `NF_GATES_ALLOW` | `scripts/test/vitest/gates.ts:1054` |
+| `NF_GATES_EXPECT` | `scripts/test/vitest/gates.ts:1073` |
 | `NF_HUB_API` | `scripts/release/hub-description.mjs:60` |
 | `NF_HUB_DEPOT` | `scripts/release/hub-description.mjs:66` |
 | `NF_HUB_ROOT` | `scripts/release/hub-description.mjs:56` |

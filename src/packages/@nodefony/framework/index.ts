@@ -136,6 +136,10 @@ export type { IHttpMethodDecorator } from "./nodefony/decorators/routerDecorator
 // publiée seule pour être rejouée hors du Resolver (actions temps réel).
 export { validateRouteInput } from "./nodefony/src/routeSchema";
 export { contentDisposition } from "./nodefony/src/Controller";
+// Plages d'octets (RFC 9110 §14) : l'analyseur de `Range` que suivent
+// `renderMediaStream` et `renderBytes`, pour qui répond hors d'un contrôleur.
+export { parseByteRange } from "./nodefony/src/byteRange";
+export type { IByteRange, ByteRangeOutcome } from "./nodefony/src/byteRange";
 // Critère UNIQUE du « développement » : un module qui monte un outil réservé
 // au développement (aperçu, sonde) suit le même verdict que le framework.
 export { isDevelopment } from "./nodefony/src/singletonGuard";

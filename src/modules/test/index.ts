@@ -18,6 +18,7 @@ import OpenapiController from "./nodefony/controller/OpenapiController";
 import RestController from "./nodefony/controller/RestController";
 import GraphqlController from "./nodefony/controller/GraphqlController";
 import HtmlController from "./nodefony/controller/HtmlController";
+import ByteRangeController from "./nodefony/controller/ByteRangeController";
 import RouterController from "./nodefony/controller/RouteController";
 import WebsocketController from "./nodefony/controller/WebSocketController";
 import WsEarlyFrameController from "./nodefony/controller/WsEarlyFrameController";
@@ -143,6 +144,8 @@ function overlayProbe(context: unknown): void {
 @controllers([
   DefaultController,
   HtmlController,
+  // #1146 — octets en mémoire servis par plages (renderBytes), sans session
+  ByteRangeController,
   GraphqlController,
   RestController,
   OpenapiController,

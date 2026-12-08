@@ -127,6 +127,14 @@ export const THRESHOLDS = {
    * serveur neuf) — le seuil commun s'y applique.
    */
   wsActionError: 1024,
+  /**
+   * GET servis par `renderBytes` (#1146), en alternance 200 / 206 / 416 —
+   * (0,05 Ko, serveur neuf) ; le seuil commun s'y applique. Vu ROUGE sur une
+   * fuite témoin de 2 Kio par requête (2,01 puis 2,12 Ko). ⚠️ La pente lit le
+   * TAS : un `Uint8Array` retenu vit en mémoire externe et y échappe — un
+   * témoin du même poids en octets bruts n'a rendu que 0,16 Ko.
+   */
+  byteRange: 1024,
   // Bancs de charge (`npm run test:load`, 10 passages sur serveur neuf), par
   // unité indiquée — maximum observé entre parenthèses.
   /** par connexion WS portant 10 messages (`als-load`) — (0,46 Ko) */
