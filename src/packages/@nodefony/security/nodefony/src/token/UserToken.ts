@@ -69,7 +69,7 @@ export class UserToken implements IToken {
 
   // Accesseur typé par l'appelant, par construction : retirer `T` casserait
   // `getAttribute<…>()` chez chaque consommateur (rupture d'API publique).
-  // oxlint-disable-next-line typescript/no-unnecessary-type-parameters
+  // oxlint-disable-next-line typescript/no-unnecessary-type-parameters -- accesseur typé par l'appelant : retirer `T` casserait l'API publique
   getAttribute<T = unknown>(key: string): T | undefined {
     return this.#attributes?.get(key) as T | undefined;
   }

@@ -127,7 +127,7 @@ export abstract class OrmMigrateCommand extends Command {
   protected get tty(): boolean {
     // `@types/node` déclare `isTTY: boolean`, mais Node le laisse `undefined`
     // hors terminal : la comparaison stricte est le seul garde de ce mensonge.
-    // oxlint-disable-next-line typescript/no-unnecessary-boolean-literal-compare
+    // oxlint-disable-next-line typescript/no-unnecessary-boolean-literal-compare -- `isTTY` vaut `undefined` hors terminal malgré son type `boolean`
     return resolveColorEnabled(process.stdout.isTTY === true);
   }
 

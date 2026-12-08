@@ -694,7 +694,7 @@ installSyslogUplink({ syslog, publisher: socket })`;
         const expected: { absent?: { value: string } } = {};
         // Faute VOULUE : la vitrine montre une TypeError remontée au journal ;
         // un `?.` la ferait disparaître.
-        // oxlint-disable-next-line typescript/no-non-null-assertion
+        // oxlint-disable-next-line typescript/no-non-null-assertion -- faute VOULUE de la vitrine : un `?.` ferait disparaître la TypeError montrée
         this.said.set(expected.absent!.value);
       } catch (e) {
         this.journal.log(

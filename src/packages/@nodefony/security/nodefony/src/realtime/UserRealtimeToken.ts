@@ -199,7 +199,7 @@ export class UserRealtimeToken implements IRealtimeToken {
 
   // Accesseur typé par l'appelant, par construction : retirer `T` casserait
   // `getAttribute<…>()` chez chaque consommateur (rupture d'API publique).
-  // oxlint-disable-next-line typescript/no-unnecessary-type-parameters
+  // oxlint-disable-next-line typescript/no-unnecessary-type-parameters -- accesseur typé par l'appelant : retirer `T` casserait l'API publique
   getAttribute<T = unknown>(key: string): T | undefined {
     // Seam neutre (`IRealtimeToken`) : expose l'`IUser` réel sous la clé `"user"`
     // — lu par le pont api.request (J8) qui le pose dans l'ALS pour `@CurrentUser`

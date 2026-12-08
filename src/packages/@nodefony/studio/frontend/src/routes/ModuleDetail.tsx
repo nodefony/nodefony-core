@@ -504,7 +504,7 @@ export const ModuleDetail = observer(() => {
   const hasApi = symbols.length > 0;
   // `coverage` vient du réseau : le `=== true` refuse un `"true"` ou un `1`
   // qu'un serveur mal aligné renverrait, là où le type promet un booléen.
-  // oxlint-disable-next-line typescript/no-unnecessary-boolean-literal-compare
+  // oxlint-disable-next-line typescript/no-unnecessary-boolean-literal-compare -- valeur venue du réseau : `=== true` refuse `"true"` ou `1`
   const hasCoverage = coverage.available === true;
   const hasTests = tests.files.length > 0;
   const hasDeps = data.dependencies.length > 0;

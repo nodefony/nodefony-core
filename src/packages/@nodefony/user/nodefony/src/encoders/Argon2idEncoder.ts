@@ -15,7 +15,7 @@ type Argon2Binding = typeof import("@node-rs/argon2");
  */
 // Le littéral est le seul chemin vers ce membre (cf ci-dessus) : la règle ne
 // peut pas savoir que 2 EST `Algorithm.Argon2id`, le test le prouve à sa place.
-// oxlint-disable-next-line typescript/no-unsafe-enum-assignment
+// oxlint-disable-next-line typescript/no-unsafe-enum-assignment -- `const enum` illisible sous `isolatedModules` ; le test exige un hash `$argon2id$`
 const ARGON2ID = 2 as import("@node-rs/argon2").Algorithm;
 let argon2: Argon2Binding | null = null;
 const loadArgon2 = async (): Promise<Argon2Binding> =>

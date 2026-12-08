@@ -67,7 +67,7 @@ export interface IOrm {
    */
   // Trappe typée par l'appelant, par construction (cf ci-dessus) : retirer `C`
   // casserait `getNativeConnection<DrizzleDb>()` — rupture d'API publique.
-  // oxlint-disable-next-line typescript/no-unnecessary-type-parameters
+  // oxlint-disable-next-line typescript/no-unnecessary-type-parameters -- trappe typée par l'appelant : retirer le paramètre de type casserait l'API publique
   getNativeConnection<C = unknown>(): C;
 
   /**

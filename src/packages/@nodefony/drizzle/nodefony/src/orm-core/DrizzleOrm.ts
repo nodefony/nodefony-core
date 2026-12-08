@@ -1968,7 +1968,7 @@ export class DrizzleOrm extends Orm {
 
   // Trappe typée par l'appelant, par construction (contrat `IOrm`) : retirer
   // `C` casserait `getNativeConnection<DrizzleDb>()` — rupture d'API publique.
-  // oxlint-disable-next-line typescript/no-unnecessary-type-parameters
+  // oxlint-disable-next-line typescript/no-unnecessary-type-parameters -- trappe typée par l'appelant : retirer le paramètre de type casserait l'API publique
   getNativeConnection<C = unknown>(): C {
     if (!this.#db) {
       throw new Error(`DrizzleOrm "${this.name}": not connected.`);

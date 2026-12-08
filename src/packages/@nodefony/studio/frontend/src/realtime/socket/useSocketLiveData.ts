@@ -177,7 +177,7 @@ function backplaneNode(bp: IRealtimeHealth["backplane"] | null): LiveNodeData {
 const CLIENT_TRANSPORT =
   // La garde `typeof` n'est pas redondante : le type DOM déclare `window`
   // toujours présent, mais ce module s'évalue aussi hors navigateur (tests).
-  // oxlint-disable-next-line typescript/prefer-optional-chain
+  // oxlint-disable-next-line typescript/prefer-optional-chain -- module évalué aussi hors navigateur (tests), malgré le type DOM
   typeof window !== "undefined" && window.location.protocol === "https:"
     ? "WSS"
     : "WS";

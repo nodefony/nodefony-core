@@ -437,7 +437,7 @@ class WebsocketContext extends Context implements IWebsocketContextInterface {
       // de plus) PAR MESSAGE sur le chemin chaud : laissé en l'état, signalé.
       connection.on(
         "message",
-        // oxlint-disable-next-line typescript/no-misused-promises
+        // oxlint-disable-next-line typescript/no-misused-promises -- DÉFAUT CONNU : rejet non géré possible ; le capter coûterait une promesse par message
         AsyncResource.bind(this.handleMessage.bind(this)),
       );
     } finally {
@@ -765,7 +765,7 @@ class WebsocketContext extends Context implements IWebsocketContextInterface {
         // — seul un échec de routage/de `onMessage` la ferme. `callAsPromise`
         // garde cette règle quand l'action lève de façon SYNCHRONE : l'exception
         // devient un rejet rendu, jamais attrapé ici.
-        // oxlint-disable-next-line typescript/return-await
+        // oxlint-disable-next-line typescript/return-await -- promesse rendue sans `await` : une erreur du contrôleur ne ferme pas la socket
         return callAsPromise(this.resolver, [message]);
       } else if (!this.rejected) {
         this.reject(NOT_FOUND_CLOSE_CODE, "Not Found");

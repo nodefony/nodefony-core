@@ -534,7 +534,7 @@ export async function buildMigrator(
     // `IDrizzleConfig` vient d'appelants qui transtypent `module.config` :
     // une config construite à la main (tests, module factice) peut omettre la
     // clé, et son absence doit valoir `true` comme le défaut Zod.
-    // oxlint-disable-next-line typescript/no-unnecessary-boolean-literal-compare
+    // oxlint-disable-next-line typescript/no-unnecessary-boolean-literal-compare -- config construite à la main : la clé absente doit valoir `true` comme le défaut Zod
     framework: config.frameworkEntities !== false,
     connector: resolution.connector,
   });

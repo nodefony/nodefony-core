@@ -386,7 +386,7 @@ function settlePending<T>(
         call.detach();
         // Erreur de l'application : traduite comme une route HTTP la lirait
         // (ADR-0026 D7) ; toute autre valeur passe, l'adaptateur en fait 13.
-        // oxlint-disable-next-line typescript/prefer-promise-reject-errors
+        // oxlint-disable-next-line typescript/prefer-promise-reject-errors -- erreur de l'application traduite comme une route HTTP (ADR-0026 D7)
         reject(translateError(error, ctx));
       },
     );

@@ -39,7 +39,7 @@ export interface IRealtimeToken {
   // Contrat PUBLIC, jumeau de `IToken.getAttribute` (@nodefony/security) : les
   // appelants écrivent `getAttribute<string>("jti")`. Retirer `T` casserait leur
   // compilation — c'est une rupture d'API, réservée à une majeure.
-  // oxlint-disable-next-line typescript/no-unnecessary-type-parameters
+  // oxlint-disable-next-line typescript/no-unnecessary-type-parameters -- accesseur typé par l'appelant : retirer `T` casserait l'API publique
   getAttribute<T = unknown>(key: string): T | undefined;
 
   /**

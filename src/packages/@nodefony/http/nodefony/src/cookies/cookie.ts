@@ -191,7 +191,7 @@ class Cookie implements ICookieInterface {
     // `String()` rend cette conversion visible sans changer ce qui est décodé.
     if (value) {
       // Conversion voulue, identique à celle que `decodeURIComponent` ferait.
-      // oxlint-disable-next-line typescript/no-base-to-string
+      // oxlint-disable-next-line typescript/no-base-to-string -- conversion identique à celle de `decodeURIComponent`
       value = decode(String(value));
     }
     if (this.signed) {
@@ -242,7 +242,7 @@ class Cookie implements ICookieInterface {
       return "Lax";
     }
     // `String()` voulu : une config héritée peut encore passer un booléen.
-    // oxlint-disable-next-line typescript/no-unnecessary-type-conversion
+    // oxlint-disable-next-line typescript/no-unnecessary-type-conversion -- une config héritée peut encore passer un booléen
     switch (String(val).toLowerCase()) {
       case "strict":
         return "Strict";

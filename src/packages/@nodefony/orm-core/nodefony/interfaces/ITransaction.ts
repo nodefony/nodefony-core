@@ -55,6 +55,6 @@ export interface ITransaction {
    */
   // Trappe typée par l'appelant, par construction : retirer `C` casserait
   // `getNative<Transaction>()` chez chaque consommateur (rupture d'API publique).
-  // oxlint-disable-next-line typescript/no-unnecessary-type-parameters
+  // oxlint-disable-next-line typescript/no-unnecessary-type-parameters -- trappe typée par l'appelant : retirer le paramètre de type casserait l'API publique
   getNative<C = unknown>(): C;
 }

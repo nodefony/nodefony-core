@@ -688,7 +688,7 @@ export class MongooseOrm extends Orm {
 
   // Trappe typée par l'appelant, par construction (contrat `IOrm`) : retirer
   // `C` casserait `getNativeConnection<…>()` — rupture d'API publique.
-  // oxlint-disable-next-line typescript/no-unnecessary-type-parameters
+  // oxlint-disable-next-line typescript/no-unnecessary-type-parameters -- trappe typée par l'appelant : retirer le paramètre de type casserait l'API publique
   getNativeConnection<C = unknown>(): C {
     if (!this.#connection) {
       throw new Error(`MongooseOrm "${this.name}": not connected.`);

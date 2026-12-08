@@ -382,7 +382,7 @@ export abstract class Orm extends Service implements IOrm {
 
   /** Expose la connexion native du driver (trappe SQL/commandes brutes). */
   // Signature de `IOrm.getNativeConnection` : `C` est le contrat, pas un oubli.
-  // oxlint-disable-next-line typescript/no-unnecessary-type-parameters
+  // oxlint-disable-next-line typescript/no-unnecessary-type-parameters -- trappe typée par l'appelant : retirer le paramètre de type casserait l'API publique
   abstract getNativeConnection<C = unknown>(): C;
 
   /**
