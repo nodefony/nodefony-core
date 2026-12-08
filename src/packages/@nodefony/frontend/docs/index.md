@@ -589,7 +589,10 @@ compris ceux des autres bundles — il échoue alors sur des fichiers hors de so
 déclenche une boucle de rechargement. Vue, lui, sert le script d'un composant sous un identifiant
 qui finit par `.ts` (`Comp.vue?vue&type=script&lang.ts`) : le greffon React y injecte son
 `$RefreshSig$()`, que rien ne définit hors d'une page React, et le composant ne se monte plus. Des
-extensions différentes n'y changent rien, et l'option `exclude` du greffon React non plus.
+extensions différentes n'y changent rien, et l'option `exclude` du greffon React non plus. Avec
+rolldown 1.4 (vite 8.4.2), le défaut ne se manifeste plus. Vue reste pourtant isolé, parce que
+c'est le vite de l'application qui tourne : une application qui fige encore rolldown 1.3 perdrait
+sa page Vue dans l'instance partagée.
 
 D'où le regroupement par **famille** (`isolationGroup()`, `isolationGroups.ts#isolationGroup`) : `angular` et
 `vue` ont chacune la leur, tout le reste partage `default`. Chaque famille obtient un **bloc de ports disjoint**

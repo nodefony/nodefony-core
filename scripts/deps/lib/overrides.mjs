@@ -29,6 +29,8 @@ export const ACCEPTED_OVERRIDE_BREACHES = {
     "sécurité — écarte la version d'esbuild signalée par Dependabot",
   "@angular/build>vite":
     "une seule copie de vite ET de rolldown — sans lui, le vite 8.3 d'Angular garde rolldown 1.2 à côté du nôtre ; éprouvé (#999) : 230 morceaux bâtis valides, fronts Angular servis et construits",
+  "@angular/build>rolldown":
+    "même motif que vite : @angular/build 22.3 fige rolldown 1.3.1, et sans lui une seconde copie tournerait à côté de la 1.4 de vite 8.4.2 ; éprouvé (#1070) : `nodefony frontend:build --force` construit les huit fronts dont Angular, front Angular servi en développement, intégration du front verte",
 };
 
 /**
