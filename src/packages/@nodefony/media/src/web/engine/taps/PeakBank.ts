@@ -67,10 +67,12 @@ export async function createPeakBank(
     const node = new AudioWorkletNode(ctx, LEVELS_PROCESSOR, {
       numberOfInputs: BANK_INPUTS,
       numberOfOutputs: 0,
-      // Deux canaux « discrete » : un mono arrive à gauche, comme dans le
-      // répartiteur des analyseurs ; rien n'est remixé.
+      // « max » : chaque entrée garde le nombre de canaux de sa source — un
+      // mono n'en a qu'un, lu à gauche (le processeur ne lit que les deux
+      // premiers) ; « discrete » : rien n'est remixé. ADR
+      // console-performance-pi D4 : un mono ne fait plus lire 128 zéros.
       channelCount: 2,
-      channelCountMode: "explicit",
+      channelCountMode: "max",
       channelInterpretation: "discrete",
       processorOptions,
     });

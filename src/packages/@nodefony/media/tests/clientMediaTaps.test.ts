@@ -1067,7 +1067,7 @@ describe("PeakBank — les vumètres d'une console sur un processeur", () => {
       numberOfInputs: 32,
       numberOfOutputs: 0,
       channelCount: 2,
-      channelCountMode: "explicit",
+      channelCountMode: "max", // ADR console-performance-pi D4 : un mono ne lit plus 128 zéros
       channelInterpretation: "discrete",
       processorOptions: { every: 3 },
     });
