@@ -3,24 +3,25 @@ name: nodefony-notification
 metadata:
   version: 1.0.0
 description: >
-  Envoie un courriel depuis une application Nodefony par le module `@nodefony/notification` :
-  gabarit généré par `nodefony create notification` (déjà traduit et contrôlé), envoi en une ligne
-  par `sendTemplate`, et la preuve avant de dire « envoyé » — contrôle hors ligne
-  `notification:check`, aperçu, Mailpit, puis un vrai fournisseur. Porte plus de cent pièges
-  vécus sur Gmail, Apple Mail, Outlook et de vrais serveurs SMTP (centrage, images intégrées,
-  version texte, DKIM, DNS, désinscription, codes d'erreur), les normes qui font foi et ce que
-  chaque messagerie lit du HTML. À charger AVANT d'écrire un gabarit de courriel ou un appel
-  d'envoi. Déclencheurs : "envoyer un courriel", "envoyer un e-mail", "mail de bienvenue",
-  "facture par mail", "newsletter", "gabarit de mail", "mon mail arrive en spam", "le mail
-  s'affiche mal dans Gmail", "configurer SMTP", "Mailpit", "DKIM", "DMARC", "lien de
-  désinscription", "sendTemplate".
+  Envoie un message depuis une application Nodefony par `@nodefony/notification` : courriel
+  (gabarit généré par `nodefony create notification`, traduit et contrôlé, envoyé en une ligne
+  par `sendTemplate`), notification dans l'application ouverte (`inApp`, par le temps réel) et
+  alerte vers une messagerie d'équipe (`chat`, webhook Slack, Mattermost, Teams, Discord). Porte
+  la preuve avant de dire « envoyé » — `notification:check`, aperçu, Mailpit, vrai fournisseur —
+  et plus de cent pièges vécus (Gmail, Apple Mail, Outlook, SMTP réel, DKIM, DNS,
+  désinscription, présence, adresse de webhook secrète, codes d'erreur). À charger AVANT d'écrire
+  un gabarit ou un appel d'envoi. Déclencheurs : "envoyer un courriel", "envoyer un e-mail",
+  "mail de bienvenue", "newsletter", "mon mail arrive en spam", "le mail s'affiche mal dans
+  Gmail", "configurer SMTP", "Mailpit", "DKIM", "lien de désinscription", "notification dans
+  l'application", "cloche de notifications", "alerter le canal Slack", "webhook Teams",
+  "sendTemplate".
 ---
 
-# notification — un courriel qui arrive, et qui s'affiche
+# notification — un message qui arrive, et qui s'affiche
 
 > 🧭 **Tu es arrivé ici directement ? Charge aussi `nodefony-dev`** — il porte la conduite
 > commune (par où commencer, comment prouver que c'est fait). Cette page-ci ne couvre QUE l'envoi
-> d'un message.
+> d'un message : courriel (§2.1 à §2.8), dans l'application et vers une messagerie d'équipe (§2.9).
 >
 > La documentation complète du module est INSTALLÉE avec lui, et `rg` ne descend pas dans
 > `node_modules`. Une commande la lit, avec la ligne exacte :
@@ -37,7 +38,9 @@ description: >
 | Besoin                                                                  | Skill                           |
 | ----------------------------------------------------------------------- | ------------------------------- |
 | Envoyer un courriel, écrire son gabarit, le prouver, le signer          | **celui-ci**                    |
-| Une notification DANS l'application (cloche, toast, poussée temps réel) | `nodefony-add-realtime-channel` |
+| Notifier un compte DANS l'application ouverte (cloche, toast) — `inApp` | **celui-ci** (§2.9)             |
+| Alerter une messagerie d'équipe (Slack, Mattermost, Teams) — `chat`     | **celui-ci** (§2.9)             |
+| Un canal temps réel PROPRE à l'application (salon, flux, présence)      | `nodefony-add-realtime-channel` |
 | Appeler l'envoi depuis un service métier (injection, durée de vie)      | `nodefony-add-service`          |
 | Réserver la route qui déclenche l'envoi                                 | `nodefony-protect-route`        |
 | Voir et mesurer l'aperçu à l'écran (thème sombre, contraste)            | `nodefony-browser`              |
@@ -84,6 +87,7 @@ en production :
 | `NF_NOTIFICATION_STORE`                                         | rangement des messages : `auto`, `memory`, `drizzle`, `mongoose`    |
 | `NF_NOTIFICATION_UNSUBSCRIBE_SECRET`                            | clé de désinscription, 32 caractères au moins                       |
 | `NF_NOTIFICATION_MAIL_DKIM_DOMAIN`, `_SELECTOR`, `_PRIVATE_KEY` | signature DKIM par l'application                                    |
+| `NF_NOTIFICATION_CHAT_URL`                                      | webhook entrant du canal `chat` ; SECRET (l'adresse porte le jeton) |
 
 Dans l'URL SMTP, `@ : / %` d'un identifiant ou d'un mot de passe s'écrivent `%40 %3A %2F %25`.
 
@@ -157,6 +161,7 @@ croissant) ; un refus définitif (5xx) ne se réessaie pas. L'issue se lit au jo
   total, 20 pièces.
 - **Dans une transaction** — `{ transaction: tx }` : le message ne part qu'après la validation,
   et rien ne part si elle est annulée.
+- **Dans l'application, vers une messagerie d'équipe** : §2.9.
 - **Un autre canal** (SMS, poussée) : il se déclare au registre `INotificationChannelRegistry` et
   s'inscrit par `registerChannel` avant `onReady` — documentation du module, « Écrire un canal ».
 
@@ -222,6 +227,44 @@ une panne (`pieges.md`, « La route rend 500 en e2e »).
 - Les variables dans l'environnement du processus : aucun `.env` n'est lu en production.
 - L'aperçu n'existe pas en production (404) : c'est voulu.
 - SPF, DKIM et DMARC publiés pour le domaine de `from`, et lus `pass` dans un original reçu.
+
+### 2.9 Dans l'application (`inApp`), vers une messagerie d'équipe (`chat`)
+
+`inApp` diffuse sur le canal personnel `user:<id>` de `@nodefony/realtime` : chaque onglet
+ouvert de ce compte la reçoit. Sans le module temps réel installé ET déclaré, le dépôt refuse
+(`NOTIFICATION_CHANNEL_UNAVAILABLE`).
+
+```ts
+await this.notifications.send("inApp", {
+  to: this.user.id, // id STABLE du compte, jamais le login
+  title: "Nouveau message",
+  body: "Bob vous a écrit",
+  data: { conversation: "c42" }, // objet JSON simple, 16 Kio au plus
+});
+```
+
+Livré veut dire DIFFUSÉ, pas lu : hors ligne, le verdict reste `sent` et personne ne voit rien.
+Le choix se fait donc sur la présence, dans le code de l'application, avant `notify` :
+`online ? { inApp: … } : { mail: … }`. Côté navigateur, la charge est `IInAppNotification`
+(`nodefony/client`), reconnue par `kind === IN_APP_NOTIFICATION_KIND` — le canal personnel
+est partagé avec les messages propres de l'application ; dédupliquer par `messageId`.
+
+`chat` poste du JSON vers un webhook entrant, TOUJOURS par `fetchPublic` de
+`@nodefony/security` (installé, sinon le canal n'est pas inscrit) :
+
+```ts
+await this.notifications.send("chat", {
+  text: "Sonde 12 : seuil dépassé (92 °C)",
+});
+await this.notifications.send("chat", { body: { content: "…" } }); // Discord : corps tel quel
+```
+
+L'adresse vient de `NF_NOTIFICATION_CHAT_URL` (`chat: { url: env.NF_NOTIFICATION_CHAT_URL }`
+dans `use()`), ou du message (`url`) — mais celle-ci est rangée en base avec lui, et elle porte
+le jeton : préférer la configuration. Adresse interne refusée (`failed`) ; une messagerie
+auto-hébergée se déclare par `chat.allowPrivate: true`, pour l'adresse de configuration seule.
+Verdicts : 2xx `sent` ; 408, 429, 5xx, délai, réseau, panne DNS `retry` ; 3xx et autre 4xx
+`failed`.
 
 ## 3. Pièges — l'index
 
@@ -386,6 +429,28 @@ Chaque piège a été rencontré en vrai. Le détail — symptôme, cause, geste
 - Une adresse refusée par le serveur se réessaie cinq fois
 - Envoyer trop tôt, ou dans une transaction
 
+**Dans l'application (`inApp`)**
+
+- `NOTIFICATION_CHANNEL_UNAVAILABLE` au premier envoi
+- `sent`, mais rien ne s'affiche
+- Le destinataire ne reçoit rien, l'autre compte non plus
+- Le client reçoit des charges qu'il ne sait pas lire
+- La même notification s'affiche deux fois
+- `NOTIFICATION_INVALID_DATA` sur `data`
+- Envoyé depuis une commande ou un autre pod : personne ne reçoit
+- Un message promotionnel refusé
+
+**Messagerie d'équipe (`chat`)**
+
+- `NOTIFICATION_UNKNOWN_CHANNEL` sur `chat`
+- `NOTIFICATION_INVALID_MESSAGE` sans adresse
+- L'adresse du webhook dans un ticket, un journal, une capture
+- La messagerie auto-hébergée est refusée (`failed`)
+- Discord ou Teams répond 400
+- `failed` sur un 3xx
+- 429 réessayé trop tôt
+- Une panne DNS de nuit
+
 **Codes d'erreur — que faire**
 
 ## 4. Références et outils
@@ -393,7 +458,7 @@ Chaque piège a été rencontré en vrai. Le détail — symptôme, cause, geste
 | Fichier                                                    | Ce qu'il porte                                                                                      |
 | ---------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
 | [`references/pieges.md`](references/pieges.md)             | les pièges indexés ci-dessus, et la table « Codes d'erreur — que faire » des codes `NOTIFICATION_*` |
-| [`references/normes.md`](references/normes.md)             | les phrases normatives (RFC 5322, 5321, 2045-2047, 6376, 8058, 9989…) et la règle qui les applique  |
+| [`references/normes.md`](references/normes.md)             | les phrases normatives (RFC 5322, 5321, 2045-2047, 6376, 8058, 9989, 8259…) et la règle appliquée   |
 | [`references/rendu.md`](references/rendu.md)               | ce que chaque messagerie lit du HTML et du CSS (grille caniemail), les patrons empruntés            |
 | [`scripts/caniemail-grid.mjs`](scripts/caniemail-grid.mjs) | régénère la grille de `rendu.md` depuis les données publiques de caniemail.com                      |
 
@@ -408,5 +473,9 @@ node node_modules/@nodefony/devkit/skills/nodefony-notification/scripts/caniemai
 - Son test et `notification:check` sont verts.
 - Le message a été reçu dans Mailpit, et son `html-check` ne relève aucune propriété ignorée qui
   ne soit déclarée (`check.degradations`, avec sa raison).
+- `inApp` : reçu par un VRAI onglet connecté sous ce compte (et pas par un autre) ; le choix
+  `inApp`/`mail` repose sur la présence, dans le code de l'application.
+- `chat` : le message est arrivé dans le canal de la messagerie ; l'adresse n'apparaît dans
+  aucun fichier commité, journal ni ticket.
 - La réponse à l'utilisateur dit ce qui n'a PAS été prouvé — un envoi réel non fait, une
   messagerie non vue.

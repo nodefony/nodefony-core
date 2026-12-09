@@ -315,6 +315,8 @@ export {
 // Présence d'un canal (ADR-0025) : la règle pure applied/gap/stale que la vue cliente
 // partage avec la vue distante d'un pod, et la forme de la trame `realtime:presence`.
 export { classifyNumberedChange } from "../realtime/numberedChange";
+export { IN_APP_NOTIFICATION_KIND } from "../realtime/inAppNotification";
+export type { IInAppNotification } from "../realtime/inAppNotification";
 export { REALTIME_PRESENCE_METHOD } from "../realtime/RealtimeEventMap";
 export {
   EMPTY_PRESENCE,

@@ -191,6 +191,56 @@ const mailSchema = z.strictObject({
 });
 
 /**
+ * Le canal messagerie d'équipe (`chat`, ADR-0031 N9) : un `POST` JSON vers un
+ * webhook entrant, toujours sous la garde des adresses internes (N6). Inscrit
+ * dès que `@nodefony/security` est installé ; `url` n'est que l'adresse par
+ * défaut, un message peut porter la sienne.
+ */
+const chatSchema = z.strictObject({
+  /**
+   * Webhook entrant par défaut (`https://hooks.example.org/…`). Porte un jeton
+   * (dans le chemin ou la requête) : jamais journalisée, jamais rangée en base.
+   */
+  url: z
+    .url({ protocol: /^https?$/ })
+    .refine(
+      (value) => {
+        const url = new URL(value);
+        return url.username === "" && url.password === "";
+      },
+      { message: "sans identifiants" },
+    )
+    .nullable()
+    .default(null)
+    .describe(
+      "Webhook entrant par défaut de la messagerie d'équipe (https://…) ; absent = chaque message donne le sien",
+    )
+    .meta({ env: "NF_NOTIFICATION_CHAT_URL", secret: true }),
+
+  /** Délai TOTAL d'un essai : un destinataire qui goutte un octet ne retient pas la file. */
+  timeoutMs: z
+    .number()
+    .int()
+    .min(100)
+    .max(120_000)
+    .default(10_000)
+    .describe("Délai total d'un envoi vers la messagerie d'équipe (ms)"),
+
+  /**
+   * L'adresse `url` CI-DESSUS peut viser un réseau privé, et s'écrire en
+   * `http:` — une messagerie auto-hébergée (Mattermost, Rocket.Chat). Elle est
+   * écrite par l'exploitant ; l'adresse portée par un MESSAGE, elle, reste
+   * jugée publique (S-notif-19). Annoncé par un WARNING au démarrage.
+   */
+  allowPrivate: z
+    .boolean()
+    .default(false)
+    .describe(
+      "Autorise notification.chat.url à viser un réseau privé, en http: comme en https: (messagerie auto-hébergée) ; jamais l'adresse d'un message",
+    ),
+});
+
+/**
  * Désinscription en un clic des messages PROMOTIONNELS (RFC 8058, #989). Sans
  * `secret`, ou sans `publicUrl` en https, un envoi promotionnel est refusé en
  * nommant la cause — le démarrage ne l'est jamais, et un message
@@ -265,6 +315,9 @@ export const notificationConfigSchema = z
   .strictObject({
     /** Le canal courriel — inscrit seulement si `mail.url` est posé. */
     mail: mailSchema.default(() => mailSchema.parse({})),
+
+    /** Le canal messagerie d'équipe — adresse par défaut et délai. */
+    chat: chatSchema.default(() => chatSchema.parse({})),
 
     /** Contrôle hors ligne des courriels. */
     check: checkSchema.default(() => checkSchema.parse({})),

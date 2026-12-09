@@ -42,6 +42,11 @@ import {
   type MailChannel,
 } from "../src/channels/MailChannel";
 import {
+  InAppChannel,
+  type IRealtimePublisher,
+} from "../src/channels/InAppChannel";
+import { ChatChannel, isSecurityInstalled } from "../src/channels/ChatChannel";
+import {
   DISK_ATTACHMENT_SOURCE,
   DiskAttachmentSource,
 } from "../src/attachments/DiskAttachmentSource";
@@ -113,6 +118,16 @@ export function readWaitTimeout(timeoutMs: number | undefined): number {
 }
 
 /** Minuteur réel, sans retenir l'arrêt du processus. */
+/** Dit si un service a la forme d'un publieur temps réel (`RealtimeService.publish`). */
+function isRealtimePublisher(value: unknown): value is IRealtimePublisher {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "publish" in value &&
+    typeof value.publish === "function"
+  );
+}
+
 function schedule(fn: () => void, ms: number): () => void {
   const timer = setTimeout(fn, ms);
   timer.unref();
@@ -199,6 +214,10 @@ class NotificationService extends Service implements INotificationService {
     if (merged.enabled) this.#openDiskSource();
     this.#mail = merged.enabled ? this.#openMail() : null;
     if (merged.enabled) {
+      this.#openInApp();
+      this.#openChat();
+    }
+    if (merged.enabled) {
       this.kernel?.once("onBoot", () => this.#open());
       this.kernel?.once("onReady", () => {
         // Reprendre les messages ABANDONNÉS (baux expirés) est l'affaire d'un
@@ -236,6 +255,59 @@ class NotificationService extends Service implements INotificationService {
     );
     if (mail !== null) this.#notifier.registerChannel(mail);
     return mail;
+  }
+
+  /**
+   * Inscrit le canal « dans l'application ». Toujours : le service temps réel
+   * est cherché au premier envoi (un module chargé après celui-ci compte), et
+   * son absence refuse le message au dépôt en la nommant.
+   */
+  #openInApp(): void {
+    this.#notifier.registerChannel(
+      new InAppChannel({
+        publisher: () => {
+          const service: unknown = this.get("realtimeService");
+          return isRealtimePublisher(service) ? service : null;
+        },
+        log: (message, severity) => this.log(message, severity),
+      }),
+    );
+  }
+
+  /**
+   * Inscrit le canal messagerie d'équipe si `@nodefony/security` est installé :
+   * sa garde des adresses internes est la seule voie de sortie (ADR-0031 N6),
+   * jamais recopiée. Une adresse de configuration douteuse est DITE au
+   * démarrage, jamais refusée : le reste du module sert.
+   */
+  #openChat(): void {
+    if (!isSecurityInstalled()) {
+      this.log(
+        "canal « chat » non inscrit : @nodefony/security n'est pas installé (garde des adresses internes)",
+        "INFO",
+      );
+      return;
+    }
+    const chat = this.cfg.chat;
+    if (chat.allowPrivate) {
+      this.log(
+        "notification.chat.allowPrivate : l'adresse de configuration peut viser un réseau privé (celle d'un message, jamais)",
+        "WARNING",
+      );
+    } else if (chat.url !== null && new URL(chat.url).protocol === "http:") {
+      this.log(
+        "notification.chat.url en http: sera refusée à chaque envoi — https:, ou allowPrivate pour une messagerie auto-hébergée",
+        "WARNING",
+      );
+    }
+    this.#notifier.registerChannel(
+      new ChatChannel({
+        url: chat.url,
+        timeoutMs: chat.timeoutMs,
+        allowPrivate: chat.allowPrivate,
+        log: (message, severity) => this.log(message, severity),
+      }),
+    );
   }
 
   /**

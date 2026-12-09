@@ -9,7 +9,8 @@ Sommaire : Rendu du HTML · Images intégrées · Version texte · Encodage ·
 Pièces jointes · Aperçu de développement · Écrire un gabarit · Preuve ·
 Contrôler hors ligne · Signature DKIM · Publier la clé dans le DNS · Lire le
 verdict reçu · Publicité désinscriptible · Typer un canal · Vérifier une
-configuration en ligne de commande · Envoi réel · Codes d'erreur.
+configuration en ligne de commande · Envoi réel · Dans l'application (`inApp`) ·
+Messagerie d'équipe (`chat`) · Codes d'erreur.
 
 ## Rendu du HTML selon la messagerie
 
@@ -1049,11 +1050,132 @@ element`), pas le nom de la propriété. Seule une propriété inconnue des
   validée, le message part après.
 - `NOTIFICATION_INVALID_DELAY` : `delayMs` ≥ 0 et fini.
 
+## Dans l'application (`inApp`)
+
+### `NOTIFICATION_CHANNEL_UNAVAILABLE` au premier envoi
+
+- **Cause** : aucun service temps réel — `@nodefony/realtime` n'est pas installé, ou pas
+  déclaré par `use()`. Le canal existe toujours ; c'est le dépôt qui refuse, en le nommant,
+  et rien n'est rangé.
+- **Geste** : `npm install @nodefony/realtime` puis `use("@nodefony/realtime", {})`. Le
+  service est cherché au premier envoi : l'ordre des `use()` n'importe pas.
+
+### `sent`, mais rien ne s'affiche
+
+- **Cause** : livré veut dire DIFFUSÉ, pas lu. Sans onglet ouvert sur ce compte, la
+  diffusion part dans le vide, et le verdict reste `sent` — le canal ne connaît pas la
+  présence.
+- **Geste** : choisir le canal sur la présence, dans le code de l'application, avant
+  `notify` : `inApp` si en ligne, `mail` sinon. Ce qui doit survivre à l'absence ne part
+  jamais par `inApp` seul.
+
+### Le destinataire ne reçoit rien, l'autre compte non plus
+
+- **Cause** : `to` porte le login ou l'adresse au lieu de l'`id` STABLE du compte — le
+  canal personnel est `user:<id>`, celui que le pare-feu attribue à la connexion.
+- **Geste** : `to: this.user.id` (ou l'`id` de l'entité), jamais `identifier`.
+
+### Le client reçoit des charges qu'il ne sait pas lire
+
+- **Cause** : le canal personnel est PARTAGÉ avec les messages propres de l'application.
+- **Geste** : déclarer ``[channel: `user:${string}`]: IInAppNotification | MesMessages``
+  dans le contrat et trier par `payload.kind === IN_APP_NOTIFICATION_KIND`
+  (`nodefony/client`).
+
+### La même notification s'affiche deux fois
+
+- **Cause** : la file réessaie une panne passagère ; une diffusion déjà partie peut
+  repartir.
+- **Geste** : dédupliquer côté client par `messageId`, qui ne change pas d'un essai à
+  l'autre.
+
+### `NOTIFICATION_INVALID_DATA` sur `data`
+
+- **Cause** : `data` doit être un objet JSON SIMPLE, fidèle une fois relu de la base :
+  `Date`, octets, `NaN`, `bigint`, instance de classe, profondeur > 32 ou plus de 16 Kio
+  sérialisés sont refusés. L'erreur nomme le champ, jamais la valeur.
+- **Geste** : convertir à l'appel (`date.toISOString()`, un identifiant plutôt que l'objet
+  entier) ; le client relit ce qu'il lui faut.
+
+### Envoyé depuis une commande ou un autre pod : personne ne reçoit
+
+- **Cause** : une commande ponctuelle (`notification:send`) tourne dans un processus où
+  aucun navigateur n'est connecté ; à plusieurs pods, la diffusion ne traverse que si un
+  bus est branché.
+- **Geste** : brancher le bus du temps réel (Redis) dès qu'il y a plus d'un processus ;
+  `inApp` depuis une commande n'a de sens qu'avec lui.
+
+### Un message promotionnel refusé
+
+- `NOTIFICATION_PROMOTIONAL_UNSUPPORTED` : `inApp` est un canal de SERVICE. La publicité
+  passe par `mail`, qui porte la désinscription.
+
+## Messagerie d'équipe (`chat`)
+
+### `NOTIFICATION_UNKNOWN_CHANNEL` sur `chat`
+
+- **Cause** : `@nodefony/security` n'est pas installé — sa garde des adresses internes
+  est la seule voie de sortie, le canal n'est donc pas inscrit. Le démarrage le dit en
+  INFO : « canal « chat » non inscrit ».
+- **Geste** : `npm install @nodefony/security` (déclarer le module n'est pas exigé).
+
+### `NOTIFICATION_INVALID_MESSAGE` sans adresse
+
+- **Cause** : ni `url` dans le message, ni `notification.chat.url` en configuration ;
+  l'erreur nomme `notification.chat.url`.
+- **Geste** : `NF_NOTIFICATION_CHAT_URL` dans l'environnement, et
+  `chat: { url: env.NF_NOTIFICATION_CHAT_URL }` dans `use()`.
+
+### L'adresse du webhook dans un ticket, un journal, une capture
+
+- **Cause** : l'adresse PORTE le jeton (dans le chemin, ou en `?key=…&token=…` chez
+  Google Chat) — qui la lit peut poster dans le canal.
+- **Geste** : la tenir pour un mot de passe. Le module ne la journalise jamais, ni dans
+  une erreur ; une adresse passée dans le MESSAGE est en revanche rangée en base avec lui
+  — la préférer en configuration.
+
+### La messagerie auto-hébergée est refusée (`failed`)
+
+- **Cause** : son adresse vise un réseau privé, ou `http:` ; la garde la refuse, c'est ce
+  qui empêche une adresse fournie par un utilisateur de viser `169.254.169.254`.
+- **Geste** : la déclarer en configuration avec `allowPrivate: true` — elle seule en
+  bénéficie (WARNING au démarrage), jamais l'adresse d'un message. Une `chat.url` en
+  `http:` sans `allowPrivate` est annoncée en WARNING et refusée à chaque envoi.
+
+### Discord ou Teams répond 400
+
+- **Cause** : `{ text }` est la forme de Slack, Mattermost, Rocket.Chat et Google Chat.
+  Discord attend `content` ; un flux Teams (Workflows) attend sa carte.
+- **Geste** : `send("chat", { body: { content: "…" } })` — `body` part TEL QUEL, sans
+  `text`. 400 est définitif (`failed`) : corriger le corps, pas réessayer.
+
+### `failed` sur un 3xx
+
+- **Cause** : aucune redirection n'est suivie (elle pourrait mener vers une adresse
+  interne) ; un webhook qui redirige a été déplacé ou révoqué.
+- **Geste** : régénérer le webhook dans la messagerie et poser la nouvelle adresse.
+
+### 429 réessayé trop tôt
+
+- **Cause** : le `Retry-After` n'est pas lu ; la file suit son délai croissant
+  (5 essais).
+- **Geste** : ne pas déverser une rafale d'alertes dans un webhook ; regrouper côté
+  application.
+
+### Une panne DNS de nuit
+
+- `retry`, pas `failed` : un hôte qui ne se résout pas est réessayé, une adresse interne
+  ne l'est jamais. Le journal donne la raison (`unresolvable`, `timeout`, `network`) et
+  le statut HTTP, jamais l'adresse ni le corps.
+
 ## Codes d'erreur — que faire
 
 | Code                                              | Que faire                                                                                                                                                                    |
 | ------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `NOTIFICATION_UNKNOWN_CHANNEL`                    | poser `NF_NOTIFICATION_MAIL_URL` ; un canal maison s'inscrit avant `onReady`                                                                                                 |
+| `NOTIFICATION_UNKNOWN_CHANNEL`                    | `mail` : poser `NF_NOTIFICATION_MAIL_URL` ; `chat` : installer `@nodefony/security` ; un canal maison s'inscrit avant `onReady`                                              |
+| `NOTIFICATION_CHANNEL_UNAVAILABLE`                | `inApp` : installer et déclarer `@nodefony/realtime`                                                                                                                         |
+| `NOTIFICATION_INVALID_MESSAGE`                    | message `inApp` ou `chat` : corriger le champ nommé (`context.field`) ; `chat` sans adresse → `NF_NOTIFICATION_CHAT_URL`                                                     |
+| `NOTIFICATION_INVALID_DATA`                       | `data` / `body` : objet JSON simple (ni `Date`, ni octets, ni classe), sous la taille nommée                                                                                 |
 | `NOTIFICATION_MAIL_INVALID`                       | corriger le champ nommé (`context.field`)                                                                                                                                    |
 | `NOTIFICATION_MAIL_HEADER_INJECTION`              | retirer la fin de ligne du sujet, de l'adresse ou du nom de pièce                                                                                                            |
 | `NOTIFICATION_TEMPLATE_NOT_FOUND`                 | nom, module ou langue (`--locale`)                                                                                                                                           |

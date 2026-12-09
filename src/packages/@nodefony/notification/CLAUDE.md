@@ -27,6 +27,9 @@ notification/
 │   ├── src/channels/MemoryChannel.ts         ← faux canal public (tests d'app)
 │   ├── src/channels/MailChannel.ts           ← canal courriel SMTP (nodemailer chargé au 1ᵉʳ envoi)
 │   ├── src/channels/mailAttachments.ts       ← pièces jointes : contrôle, forme rangée, résolution
+│   ├── src/channels/InAppChannel.ts          ← canal `inApp` : canal personnel `user:<id>` du temps réel
+│   ├── src/channels/ChatChannel.ts           ← canal `chat` : webhook entrant, sous `fetchPublic` (security)
+│   ├── src/channels/jsonData.ts              ← donnée libre : objet JSON fidèle et borné
 │   ├── src/attachments/DiskAttachmentSource.ts ← lecteur `disk` (racine déclarée)
 │   └── src/errors/NotificationError.ts       ← erreurs typées
 ├── tests/                                      ← vitest
@@ -52,6 +55,7 @@ notification/
 - **Désinscriptions = le registre du CŒUR** (`IUnsubscribeStore`, même nom de rangement que
   la boîte d'envoi) : sans lui, AUCUN message promotionnel ne part (ADR-0031 N8) — jamais
   un repli en mémoire, un refus effacé au redémarrage réécrirait à qui l'a refusé.
+- **Aucune dépendance au temps réel ni à security à l’import** : `inApp` lit le service `realtimeService` par sa FORME ; `chat` charge `@nodefony/security` (peer OPTIONNELLE) au premier envoi. Une adresse de webhook ne sort JAMAIS de `fetchPublic` (ADR-0031 N6) — ni recopie de la garde, ni `fetch` direct.
 - **TypeScript strict** — zéro `any`, zéro `@ts-ignore`, ESM seul, imports Node
   préfixés `node:`, interfaces préfixées `I`.
 

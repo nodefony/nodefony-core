@@ -477,6 +477,8 @@ export {
   isOwnUserChannel,
 } from "./realtime/userChannel";
 export type { UserChannelPayload } from "./realtime/userChannel";
+export { IN_APP_NOTIFICATION_KIND } from "./realtime/inAppNotification";
+export type { IInAppNotification } from "./realtime/inAppNotification";
 
 // ─── Errors ───────────────────────────────────────────────────────────────────
 export { default as nodefonyError, registerErrorAdapter } from "./Error";

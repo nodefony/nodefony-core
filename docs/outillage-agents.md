@@ -234,7 +234,7 @@ serait sans effet à la régénération suivante.
     "desc": "Exploite CETTE application Nodefony en conteneur : image, compose, frontal (nginx, HAProxy, h2c, Ingress), secrets, variables, Kubernetes, Podman, nombre de pods.",
     "meta": "🟢 conforme v1.2.0 · 📎 8 réf" },
   { "icon": "🔧", "title": "notification", "href": "skills/nodefony-notification.md",
-    "desc": "Envoie un courriel depuis une application Nodefony par le module `@nodefony/notification` : gabarit généré par `nodefony create notification` (déjà traduit et contrôlé), envoi en une ligne par `sendTemplate`, et la preuve avant de dire « envoyé » — contrôle hors ligne `notification:check`,…",
+    "desc": "Envoie un message depuis une application Nodefony par `@nodefony/notification` : courriel (gabarit généré par `nodefony create notification`, traduit et contrôlé, envoyé en une ligne par `sendTemplate`), notification dans l'application ouverte (`inApp`, par le temps réel) et alerte vers une…",
     "meta": "🟢 conforme v1.0.0 · ⚙️ 1 script · 📎 3 réf" },
   { "icon": "🔧", "title": "protect-route", "href": "skills/nodefony-protect-route.md",
     "desc": "Réserve une route ou une page d'une application Nodefony aux personnes habilitées, par les briques du framework plutôt que par un contrôle écrit dans l'action. Porte les deux étages (zone du pare-feu et garde par route), la hiérarchie de rôles, le renvoi de l'anonyme vers la page de connexion,…",
