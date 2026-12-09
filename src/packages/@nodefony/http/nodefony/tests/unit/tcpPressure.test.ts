@@ -115,17 +115,23 @@ describe("pression sur les ports — relevé constaté", () => {
 
   // Une image `node:*-slim` n'a ni `ss` ni `netstat` : la capacité ne s'exige
   // pas, c'est la cohérence entre le verdict et la ligne rendue qui se prouve.
-  it("sur cette machine, la ligne rendue suit le verdict de capacité", () => {
-    const verdict = measureTcpPressure(5152);
-    const line = describeTcpPressure(verdict, 5152);
-    if (verdict.supported) {
-      expect(line).to.match(
-        /^\[ports\] TIME_WAIT \d+ \(dont \d+ sur 5152\), établies \d+ — .+ \((ss -tan|netstat -an -p tcp)/,
-      );
-    } else {
-      expect(line).to.match(/^\[ports\] non mesurable — /);
-    }
-  });
+  // Le relevé lance de VRAIES commandes, chacune plafonnée à 5 s : sous Windows
+  // `netstat` puis `netsh` — le délai de 5 s de vitest tombait (forge Windows).
+  it(
+    "sur cette machine, la ligne rendue suit le verdict de capacité",
+    { timeout: 30_000 },
+    () => {
+      const verdict = measureTcpPressure(5152);
+      const line = describeTcpPressure(verdict, 5152);
+      if (verdict.supported) {
+        expect(line).to.match(
+          /^\[ports\] TIME_WAIT \d+ \(dont \d+ sur 5152\), établies \d+ — .+ \((ss -tan|netstat -an -p tcp)/,
+        );
+      } else {
+        expect(line).to.match(/^\[ports\] non mesurable — /);
+      }
+    },
+  );
 });
 
 /** Un relevé Windows fabriqué : la plage par défaut, `timeWait` connexions. */
