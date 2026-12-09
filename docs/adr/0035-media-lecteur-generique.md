@@ -1005,6 +1005,23 @@ langue à part, il n'y a plus de TS à couper.
   l'image dont l'intervalle contient `video.currentTime`, plus vieille que
   80 ms : jetée ; avance du décodeur bornée à 12 images.
 
+**Premier essai réel (2026-12-10)**, deux défauts trouvés et corrigés :
+
+- **machine saturée → écran noir** : chaque image arrivait en retard et était
+  jetée ; rien ne s'affichait et le chien de garde relançait (3 ouvertures,
+  première image à 17,6 s). Désormais, la plus récente est montrée même en
+  retard, et au-delà de 1,5 s de retard le décodeur repart du segment de
+  l'horloge (jamais du milieu d'un segment : pas d'image clé). Au banc, 16 fils
+  saturant la machine : l'image avance au ralenti, aucune relance, et l'essai
+  réel conclut « lent » (0,69×) ;
+- **langue comparée sur deux lettres** : `qad` (audiodescription) désignait
+  `qaa` (version originale). La variante doit être la piste que hls.js choisit
+  par égalité exacte (`audioPreference`) : sinon deux pistes son se chargent.
+  Comparaison entière, aux équivalences ISO 639-2 ↔ BCP 47 près (`Intl.Locale`).
+
+Sur le vrai direct 1080i PAFF, en lecture continue : première image 0,6 s,
+2,5 × le temps réel, 1 image en retard sur 2 239 en 90 s.
+
 **Le testeur** (jamais le nom du navigateur) : d'abord ce qu'il faut
 (WebAssembly avec SIMD, Worker, WebGL dont le rendu n'est pas logiciel),
 puis l'essai réel sur le flux. Les 50 premières images sont écartées (V8
