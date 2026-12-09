@@ -19,9 +19,9 @@ import {
 } from "../index";
 import {
   ChatChannel,
-  isSecurityInstalled,
   type IChatChannelOptions,
 } from "../nodefony/src/channels/ChatChannel";
+import { isSecurityInstalled } from "../nodefony/src/channels/outboundSecurity";
 
 interface IHit {
   readonly method: string;

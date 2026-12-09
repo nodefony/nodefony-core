@@ -1,11 +1,35 @@
 /**
- * Câblage des canaux `inApp` et `chat` par le service (#991) : ce que
+ * Câblage des canaux `inApp`, `chat` (#991) et `webPush` (#990) par le service : ce que
  * `NotificationService` inscrit, où il trouve le temps réel, et ce qu'il dit
  * d'une configuration douteuse — sans jamais refuser de démarrer.
  */
+import { randomBytes, createECDH } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Container, userChannel, type Module } from "nodefony";
-import { NotificationService, type IRealtimePublisher } from "../index";
+import {
+  NotificationService,
+  type IRealtimePublisher,
+  type IWebPushExpiry,
+} from "../index";
+
+/**
+ * `fetchPublic` de security, remplaçable par un test : le canal `webPush` le
+ * charge par `import()`, que seul le mock de module atteint. Défaut : le vrai.
+ */
+const outbound = vi.hoisted(() => {
+  const state: { status: number | null } = { status: null };
+  return state;
+});
+vi.mock("@nodefony/security", async (importOriginal) => {
+  const real = await importOriginal<typeof import("@nodefony/security")>();
+  return {
+    ...real,
+    fetchPublic: (...args: Parameters<typeof real.fetchPublic>) =>
+      outbound.status === null
+        ? real.fetchPublic(...args)
+        : Promise.resolve({ status: outbound.status }),
+  };
+});
 
 /** Service monté sur un faux kernel ; `options` = config de l'application. */
 function service(options: Record<string, unknown> = {}) {
@@ -43,6 +67,7 @@ function service(options: Record<string, unknown> = {}) {
 
 afterEach(() => {
   vi.restoreAllMocks();
+  outbound.status = null;
 });
 
 describe("NotificationService — canaux inApp et chat", () => {
@@ -116,5 +141,139 @@ describe("NotificationService — canaux inApp et chat", () => {
     expect(() =>
       service({ chat: { url: "https://u:p@hooks.example.org/x" } }),
     ).toThrow();
+  });
+});
+
+/** Un abonnement de navigateur bien formé. */
+function subscription() {
+  const receiver = createECDH("prime256v1");
+  receiver.generateKeys();
+  return {
+    endpoint: "https://push.example.net/push/abc",
+    keys: {
+      p256dh: receiver.getPublicKey().toString("base64url"),
+      auth: randomBytes(16).toString("base64url"),
+    },
+  };
+}
+
+const VAPID = randomBytes(32).toString("base64url");
+
+describe("NotificationService — canal webPush", () => {
+  it("sans clé : non inscrit, clé publique null, silence", () => {
+    const { svc, logs } = service();
+    expect(svc.status().channels).not.toContain("webPush");
+    expect(svc.webPushPublicKey).toBeNull();
+    expect(logs.some(([, line]) => line.includes("webPush"))).toBe(false);
+  });
+
+  it("clé posée : inscrit, clé publique déduite (65 octets) à donner au navigateur", () => {
+    const { svc } = service({
+      webPush: { privateKey: VAPID, subject: "mailto:ops@example.org" },
+    });
+    expect(svc.status().channels).toContain("webPush");
+    expect(Buffer.from(svc.webPushPublicKey ?? "", "base64url").length).toBe(
+      65,
+    );
+  });
+
+  it("clé hors de la courbe : ERROR nommée, canal non inscrit, le démarrage continue — la clé n'est jamais citée", () => {
+    const zero = "A".repeat(43);
+    const { svc, logs } = service({ webPush: { privateKey: zero } });
+    expect(svc.status().channels).not.toContain("webPush");
+    expect(
+      logs.some(
+        ([severity, line]) =>
+          severity === "ERROR" &&
+          line.includes("notification.webPush.privateKey"),
+      ),
+    ).toBe(true);
+    expect(logs.map(([, line]) => line).join("\n")).not.toContain(zero);
+  });
+
+  it("clé mal encodée : refusée par la configuration", () => {
+    expect(() => service({ webPush: { privateKey: "pas-une-cle" } })).toThrow();
+  });
+
+  it("contact : sans subject ni publicUrl https → WARNING ; publicUrl https en tient lieu", () => {
+    const warned = (logs: [string, string][]) =>
+      logs.some(
+        ([severity, line]) =>
+          severity === "WARNING" && line.includes("sans contact"),
+      );
+    expect(warned(service({ webPush: { privateKey: VAPID } }).logs)).toBe(true);
+    expect(
+      warned(
+        service({
+          webPush: { privateKey: VAPID },
+          publicUrl: "https://app.example.org",
+        }).logs,
+      ),
+    ).toBe(false);
+  });
+
+  it("404 du service de poussée : chaque écouteur reçoit l'abonnement ; une erreur n'arrête pas les autres", async () => {
+    const { svc, logs } = service({
+      webPush: { privateKey: VAPID, subject: "mailto:ops@example.org" },
+    });
+    outbound.status = 404;
+    const seen: IWebPushExpiry[] = [];
+    svc.onWebPushExpired(() => {
+      throw new Error("base indisponible");
+    });
+    const off = svc.onWebPushExpired((expiry) => void seen.push(expiry));
+    const sub = subscription();
+    const { messageId, outcome } = await svc.sendAndWait("webPush", {
+      subscription: sub,
+      body: "b",
+    });
+    expect(outcome).toBe("failed");
+    expect(seen).toEqual([{ endpoint: sub.endpoint, messageId, status: 404 }]);
+    expect(
+      logs.some(
+        ([severity, line]) =>
+          severity === "ERROR" && line.includes("base indisponible"),
+      ),
+    ).toBe(true);
+    // Retiré : n'est plus appelé.
+    off();
+    await svc.sendAndWait("webPush", { subscription: sub, body: "b" });
+    expect(seen).toHaveLength(1);
+  });
+
+  it("201 : sent, aucun écouteur appelé ; sans écouteur, un 410 se DIT en WARNING", async () => {
+    const { svc, logs } = service({
+      webPush: { privateKey: VAPID, subject: "mailto:ops@example.org" },
+    });
+    outbound.status = 201;
+    const sub = subscription();
+    expect(
+      (await svc.sendAndWait("webPush", { subscription: sub, body: "b" }))
+        .outcome,
+    ).toBe("sent");
+    outbound.status = 410;
+    await svc.sendAndWait("webPush", { subscription: sub, body: "b" });
+    expect(
+      logs.some(
+        ([severity, line]) =>
+          severity === "WARNING" &&
+          line.includes("aucun écouteur onWebPushExpired"),
+      ),
+    ).toBe(true);
+  });
+
+  it("typage : webPush n'accepte que son message", () => {
+    const call = (s: NotificationService) => {
+      void s.send("webPush", { subscription: subscription(), body: "b" });
+      // @ts-expect-error — un message d'équipe n'est pas une notification poussée
+      void s.send("webPush", { text: "t" });
+      void s.send("webPush", {
+        subscription: subscription(),
+        body: "b",
+        // @ts-expect-error — urgence hors de la norme
+        urgency: "urgent",
+      });
+    };
+    expect(call).toBeTypeOf("function");
   });
 });

@@ -112,6 +112,11 @@ export {
   CHAT_CHANNEL,
   CHAT_BODY_MAX_BYTES,
 } from "./nodefony/src/channels/ChatChannel";
+export {
+  WEB_PUSH_CHANNEL,
+  WEB_PUSH_DEFAULT_TTL,
+} from "./nodefony/src/channels/WebPushChannel";
+export { WEB_PUSH_MAX_PLAINTEXT_BYTES } from "./nodefony/src/channels/webPushCrypto";
 export type {
   AttachmentSourceLookup,
   IAttachmentLimits,

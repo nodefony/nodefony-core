@@ -45,7 +45,11 @@ import {
   InAppChannel,
   type IRealtimePublisher,
 } from "../src/channels/InAppChannel";
-import { ChatChannel, isSecurityInstalled } from "../src/channels/ChatChannel";
+import { ChatChannel } from "../src/channels/ChatChannel";
+import { isSecurityInstalled } from "../src/channels/outboundSecurity";
+import { WebPushChannel } from "../src/channels/WebPushChannel";
+import { readVapidKey, VapidAuthorizer } from "../src/channels/webPushCrypto";
+import type { IWebPushExpiry } from "../interfaces/IWebPushMessage";
 import {
   DISK_ATTACHMENT_SOURCE,
   DiskAttachmentSource,
@@ -162,6 +166,12 @@ class NotificationService extends Service implements INotificationService {
   #degradations: Readonly<Record<string, string>> | null = null;
   /** Lecteurs de pièces jointes, par nom — créé à la première inscription. */
   #sources: Map<string, IAttachmentSource> | null = null;
+  /** Clé publique VAPID — `null` tant que le canal `webPush` n'est pas inscrit. */
+  #webPushPublicKey: string | null = null;
+  /** Écouteurs des abonnements expirés — créé au premier. */
+  #expiredListeners: Set<
+    (expiry: IWebPushExpiry) => void | Promise<void>
+  > | null = null;
 
   constructor(module: Module) {
     // La config que le module a VALIDÉE à `onKernelRegister`, relue par le même
@@ -216,6 +226,7 @@ class NotificationService extends Service implements INotificationService {
     if (merged.enabled) {
       this.#openInApp();
       this.#openChat();
+      this.#openWebPush();
     }
     if (merged.enabled) {
       this.kernel?.once("onBoot", () => this.#open());
@@ -587,6 +598,94 @@ class NotificationService extends Service implements INotificationService {
       (message) => this.checkMessage(message),
       filter,
     );
+  }
+
+  /**
+   * Inscrit le canal notification poussée si la clé VAPID est posée et que
+   * `@nodefony/security` est installé : l'adresse d'un abonnement vient du
+   * navigateur, elle ne sort que par sa garde (ADR-0031 N6). Une clé illisible
+   * est DITE au démarrage, jamais refusée : le reste du module sert.
+   */
+  #openWebPush(): void {
+    const config = this.cfg.webPush;
+    if (config.privateKey === null) return;
+    if (!isSecurityInstalled()) {
+      this.log(
+        "canal « webPush » non inscrit : @nodefony/security n'est pas installé (garde des adresses internes)",
+        "INFO",
+      );
+      return;
+    }
+    const key = readVapidKey(config.privateKey);
+    if (key === null) {
+      this.log(
+        "canal « webPush » non inscrit : notification.webPush.privateKey n'est pas une clé P-256 valide",
+        "ERROR",
+      );
+      return;
+    }
+    const publicUrl = this.cfg.publicUrl;
+    const subject =
+      config.subject ??
+      (publicUrl?.startsWith("https:") === true ? publicUrl : null);
+    if (subject === null) {
+      this.log(
+        "canal « webPush » sans contact (sub, RFC 8292 §2.1) : un service de poussée peut refuser le jeton — notification.webPush.subject",
+        "WARNING",
+      );
+    }
+    this.#webPushPublicKey = key.publicKey;
+    this.#notifier.registerChannel(
+      new WebPushChannel({
+        vapid: new VapidAuthorizer(key, subject, Date.now),
+        timeoutMs: config.timeoutMs,
+        onExpired: (expiry) => this.#webPushExpired(expiry),
+        log: (message, severity) => this.log(message, severity),
+      }),
+    );
+  }
+
+  /** {@inheritDoc INotificationService.webPushPublicKey} */
+  get webPushPublicKey(): string | null {
+    return this.#webPushPublicKey;
+  }
+
+  /** {@inheritDoc INotificationService.onWebPushExpired} */
+  onWebPushExpired(
+    listener: (expiry: IWebPushExpiry) => void | Promise<void>,
+  ): () => void {
+    this.#expiredListeners ??= new Set();
+    this.#expiredListeners.add(listener);
+    return () => {
+      this.#expiredListeners?.delete(listener);
+      if (this.#expiredListeners?.size === 0) this.#expiredListeners = null;
+    };
+  }
+
+  /** Remet un abonnement expiré à chaque écouteur ; une erreur n'en arrête aucun. */
+  #webPushExpired(expiry: IWebPushExpiry): void {
+    const listeners = this.#expiredListeners;
+    if (listeners === null) {
+      this.log(
+        `notification poussée ${expiry.messageId} : abonnement expiré, aucun écouteur onWebPushExpired pour le retirer`,
+        "WARNING",
+      );
+      return;
+    }
+    const fail = (error: unknown): void => {
+      this.log(
+        `onWebPushExpired (${expiry.messageId}) : ${error instanceof Error ? error.message : String(error)}`,
+        "ERROR",
+      );
+    };
+    for (const listener of listeners) {
+      try {
+        const settled = listener(expiry);
+        if (settled instanceof Promise) settled.catch(fail);
+      } catch (error) {
+        fail(error);
+      }
+    }
   }
 
   /** {@inheritDoc INotificationService.status} */

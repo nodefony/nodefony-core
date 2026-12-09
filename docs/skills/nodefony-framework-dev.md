@@ -5,7 +5,7 @@ lang: fr
 audience: [developer]
 topic: skills
 status: stable
-updated: 2026-12-08
+updated: 2026-12-09
 generated: .claude/skills/nodefony-skill/scripts/skills-doc.mjs
 source: ".claude/skills/nodefony-framework-dev/SKILL.md"
 ---
@@ -32,7 +32,7 @@ source: ".claude/skills/nodefony-framework-dev/SKILL.md"
 | Coût d'activation | ~10 295 tokens (le corps est chargé à l'invocation) |
 | Description | 995 / 1024 caractères |
 | Déclencheurs | 19 |
-| Ressources `references/` | 13 page(s), 107 fichiers au total |
+| Ressources `references/` | 13 page(s), 111 fichiers au total |
 | Scripts | 0 |
 | Conformité | ✅ conforme au standard |
 
@@ -82,7 +82,7 @@ Détail déporté hors du corps — chargé seulement quand la tâche l'exige (d
 | `references/security.md` | Référence SÉCURITÉ (coder AVEC la sécurité) — intemporel | 69 |
 | `references/typage-strict.md` | Durcir le typage par cliquet — options du compilateur et codemods | 68 |
 
-_(+ 94 fichiers dans des sous-dossiers : specs et normes bundlées hors ligne.)_
+_(+ 98 fichiers dans des sous-dossiers : specs et normes bundlées hors ligne.)_
 
 ## Conformité au standard Agent Skills
 

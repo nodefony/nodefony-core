@@ -241,6 +241,62 @@ const chatSchema = z.strictObject({
 });
 
 /**
+ * Le canal notification poussée (`webPush`, RFC 8030 / 8291 / 8292, ADR-0031
+ * N9) : chiffrée pour le navigateur, signée par la clé VAPID de l'application.
+ * Inscrit dès que `privateKey` est posée et que `@nodefony/security` est
+ * installé — l'adresse d'un abonnement vient du navigateur, elle ne sort que
+ * par la garde des adresses internes (N6).
+ */
+const webPushSchema = z.strictObject({
+  /**
+   * Clé privée VAPID (RFC 8292) : le scalaire P-256 de 32 octets en base64url,
+   * forme que produisent les outils Web Push courants. La clé PUBLIQUE s'en
+   * déduit ; le navigateur la reçoit à l'abonnement (`applicationServerKey`).
+   * La changer invalide tous les abonnements existants.
+   */
+  privateKey: z
+    .string()
+    .regex(/^[A-Za-z0-9_-]{43}$/, {
+      message: "32 octets en base64url (43 caractères, sans =)",
+    })
+    .nullable()
+    .default(null)
+    .describe(
+      "Clé privée VAPID des notifications poussées : 32 octets P-256 en base64url ; absente = canal webPush non inscrit",
+    )
+    .meta({ env: "NF_NOTIFICATION_WEB_PUSH_PRIVATE_KEY", secret: true }),
+
+  /**
+   * Contact de l'application pour les services de poussée (`sub` du jeton,
+   * RFC 8292 §2.1) : `mailto:` ou `https:`. Absent : `publicUrl` si elle
+   * est en https — certains services refusent un jeton sans contact.
+   */
+  subject: z
+    .string()
+    .refine(
+      (value) =>
+        URL.canParse(value) &&
+        (value.startsWith("mailto:") || value.startsWith("https:")),
+      { message: "une adresse mailto: ou https:" },
+    )
+    .nullable()
+    .default(null)
+    .describe(
+      "Contact de l'application pour les services de poussée (mailto: ou https:) ; absent = publicUrl si https",
+    )
+    .meta({ env: "NF_NOTIFICATION_WEB_PUSH_SUBJECT" }),
+
+  /** Délai TOTAL d'un essai vers le service de poussée. */
+  timeoutMs: z
+    .number()
+    .int()
+    .min(100)
+    .max(120_000)
+    .default(10_000)
+    .describe("Délai total d'un envoi vers le service de poussée (ms)"),
+});
+
+/**
  * Désinscription en un clic des messages PROMOTIONNELS (RFC 8058, #989). Sans
  * `secret`, ou sans `publicUrl` en https, un envoi promotionnel est refusé en
  * nommant la cause — le démarrage ne l'est jamais, et un message
@@ -318,6 +374,9 @@ export const notificationConfigSchema = z
 
     /** Le canal messagerie d'équipe — adresse par défaut et délai. */
     chat: chatSchema.default(() => chatSchema.parse({})),
+
+    /** Le canal notification poussée — clé VAPID, contact et délai. */
+    webPush: webPushSchema.default(() => webPushSchema.parse({})),
 
     /** Contrôle hors ligne des courriels. */
     check: checkSchema.default(() => checkSchema.parse({})),

@@ -29,6 +29,9 @@ notification/
 │   ├── src/channels/mailAttachments.ts       ← pièces jointes : contrôle, forme rangée, résolution
 │   ├── src/channels/InAppChannel.ts          ← canal `inApp` : canal personnel `user:<id>` du temps réel
 │   ├── src/channels/ChatChannel.ts           ← canal `chat` : webhook entrant, sous `fetchPublic` (security)
+│   ├── src/channels/WebPushChannel.ts        ← canal `webPush` : RFC 8030, sous `fetchPublic` (security)
+│   ├── src/channels/webPushCrypto.ts         ← PUR : aes128gcm (RFC 8291) + jeton VAPID (RFC 8292), node:crypto seul
+│   ├── src/channels/outboundSecurity.ts      ← garde sortante PARTAGÉE (chat, webPush) : chargement + forme de security
 │   ├── src/channels/jsonData.ts              ← donnée libre : objet JSON fidèle et borné
 │   ├── src/attachments/DiskAttachmentSource.ts ← lecteur `disk` (racine déclarée)
 │   └── src/errors/NotificationError.ts       ← erreurs typées
@@ -55,7 +58,8 @@ notification/
 - **Désinscriptions = le registre du CŒUR** (`IUnsubscribeStore`, même nom de rangement que
   la boîte d'envoi) : sans lui, AUCUN message promotionnel ne part (ADR-0031 N8) — jamais
   un repli en mémoire, un refus effacé au redémarrage réécrirait à qui l'a refusé.
-- **Aucune dépendance au temps réel ni à security à l’import** : `inApp` lit le service `realtimeService` par sa FORME ; `chat` charge `@nodefony/security` (peer OPTIONNELLE) au premier envoi. Une adresse de webhook ne sort JAMAIS de `fetchPublic` (ADR-0031 N6) — ni recopie de la garde, ni `fetch` direct.
+- **Aucune dépendance au temps réel ni à security à l’import** : `inApp` lit le service `realtimeService` par sa FORME ; `chat` et `webPush` chargent `@nodefony/security` (peer OPTIONNELLE) au premier envoi, par `outboundSecurity.ts` (seule copie du chargement). Une adresse de webhook ou d'abonnement ne sort JAMAIS de `fetchPublic` (ADR-0031 N6) — ni recopie de la garde, ni `fetch` direct.
+- **Web Push sans dépendance** : chiffrement et VAPID sur `node:crypto` (`webPushCrypto.ts`), prouvés par le vecteur de la RFC 8291 — jamais la bibliothèque `web-push`.
 - **TypeScript strict** — zéro `any`, zéro `@ts-ignore`, ESM seul, imports Node
   préfixés `node:`, interfaces préfixées `I`.
 
