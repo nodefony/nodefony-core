@@ -613,10 +613,10 @@ Ce que ça change pour toi :
 ### Familles d'isolation — pourquoi Angular a son Vite
 
 React, Svelte, vanilla et, selon ce qui est installé, Vue cohabitent dans une seule instance.
-Angular a la sienne pour une question de **coût** : son compilateur rend une instance prête en
-environ 2,6 s au lieu de 0,5 à 0,7 s, et le superviseur relance les Vite à chaque modification du
-serveur. Partagée, l'instance ferait attendre ce délai à toutes les autres pages ; isolée, elle
-démarre en parallèle.
+Angular a la sienne pour une question de **coût** : son compilateur rendait une instance prête en
+environ 2,6 s au lieu de 0,5 à 0,7 s. Partagée, l'instance ferait attendre ce délai à toutes les
+autres pages ; isolée, elle démarre en parallèle. Ce délai ne se paie qu'au démarrage à froid :
+l'hôte Vite survit aux redémarrages du serveur et ne se relance que si son empreinte change.
 
 Vue partage l'instance **quand le vite installé le permet**. Le script d'un composant est servi sous
 un identifiant qui finit par `.ts` (`Comp.vue?vue&type=script&lang.ts`), et jusqu'à rolldown 1.3
