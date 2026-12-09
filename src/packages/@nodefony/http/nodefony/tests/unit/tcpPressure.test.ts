@@ -3,8 +3,11 @@ import { expect } from "vitest";
 import {
   countTcpStates,
   describeTcpPressure,
+  ephemeralHeadroom,
   measureTcpPressure,
   parseEphemeralRange,
+  waitForPortHeadroom,
+  type ITcpPressureVerdict,
 } from "../helpers/tcpPressure.js";
 
 // Sorties RÉELLES des trois systèmes, tronquées : la grammaire est injectée,
@@ -122,5 +125,86 @@ describe("pression sur les ports — relevé constaté", () => {
     } else {
       expect(line).to.match(/^\[ports\] non mesurable — /);
     }
+  });
+});
+
+/** Un relevé Windows fabriqué : la plage par défaut, `timeWait` connexions. */
+const windowsVerdict = (timeWait: number): ITcpPressureVerdict => ({
+  supported: true,
+  data: {
+    states: { timeWait, timeWaitOnPort: 0, established: 0 },
+    range: { first: 49152, count: 16384 },
+    source: "netstat -an -p tcp, netsh dynamicport",
+  },
+});
+
+/** Mesures rejouées dans l'ordre, horloge qui avance de chaque attente. */
+function replay(timeWaits: readonly number[]) {
+  let clock = 0;
+  let calls = 0;
+  const waits: number[] = [];
+  return {
+    waits,
+    calls: () => calls,
+    deps: {
+      measure: () =>
+        windowsVerdict(timeWaits[Math.min(calls++, timeWaits.length - 1)] ?? 0),
+      now: () => clock,
+      delay: (ms: number) => {
+        waits.push(ms);
+        clock += ms;
+        return Promise.resolve();
+      },
+    },
+  };
+}
+
+describe("pression sur les ports — attendre des ports libres (#1167)", () => {
+  it("ports libres = plage moins TIME_WAIT ; sans plage lue, aucune estimation", () => {
+    expect(ephemeralHeadroom(windowsVerdict(11516))).to.equal(4868);
+    expect(
+      ephemeralHeadroom({
+        supported: true,
+        data: { ...windowsVerdict(10).data, range: null },
+      }),
+    ).to.equal(null);
+  });
+
+  it("assez de ports : rend le relevé sans attendre", async () => {
+    const r = replay([1000]);
+    const line = await waitForPortHeadroom(5152, 4000, 150_000, r.deps);
+    expect(r.waits).to.deep.equal([]);
+    expect(line).to.match(/^\[ports\] TIME_WAIT 1000 /);
+  });
+
+  it("la plage du job Windows (70 % prise) : attend que des ports soient RENDUS", async () => {
+    const r = replay([13500, 12800, 12000]);
+    const line = await waitForPortHeadroom(5152, 4000, 150_000, r.deps);
+    expect(r.calls()).to.equal(3);
+    expect(line).to.match(
+      /TIME_WAIT 12000 .* — 4 s d'attente pour 4000 ports libres$/,
+    );
+  });
+
+  it("jamais rendus : échoue à l'échéance, relevé dans le message", async () => {
+    const r = replay([15000]);
+    await expect(
+      waitForPortHeadroom(5152, 4000, 10_000, r.deps),
+    ).rejects.toThrow(
+      /^ports éphémères saturés : 1384 libres, 4000 exigés, après 10 s — \[ports\] TIME_WAIT 15000 /,
+    );
+  });
+
+  it("non mesurable : n'attend pas, et le dit", async () => {
+    const r = replay([]);
+    const line = await waitForPortHeadroom(5152, 4000, 150_000, {
+      ...r.deps,
+      measure: () => ({
+        supported: false,
+        data: { states: null, range: null, source: "aucun outil n'a répondu" },
+      }),
+    });
+    expect(r.waits).to.deep.equal([]);
+    expect(line).to.equal("[ports] non mesurable — aucun outil n'a répondu");
   });
 });

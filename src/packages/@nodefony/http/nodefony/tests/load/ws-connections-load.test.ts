@@ -155,12 +155,6 @@ function closeAll(sockets: WebSocket[]): Promise<void> {
 }
 
 describe("LOAD — WS connections (axis 1: count)", function () {
-  // L'état des ports à l'entrée du fichier, après les suites qui l'ont
-  // précédé dans le même job (#1167) — le point de comparaison d'un échec.
-  beforeAll(() => {
-    console.log(describeTcpPressure(measureTcpPressure(PORT), PORT));
-  });
-
   // Reap any socket a failing test left open, so it can't poison the next
   // test's scope baseline (a thrown Promise.all leaves its peers dangling).
   afterEach(async () => {

@@ -202,3 +202,79 @@ export function describeTcpPressure(
     `établies ${states.established} — ${span} (${source})`
   );
 }
+
+/**
+ * Ports éphémères encore libres : la plage moins les connexions en
+ * `TIME_WAIT`. Sur la boucle locale, chacune immobilise un port de la plage,
+ * côté client ou dans le tuple côté serveur.
+ *
+ * @param verdict - le relevé de {@link measureTcpPressure}.
+ * @returns le nombre de ports libres, ou `null` si la table ou la plage n'a
+ *   pas pu être lue — jamais une estimation.
+ */
+export function ephemeralHeadroom(verdict: ITcpPressureVerdict): number | null {
+  const { states, range } = verdict.data;
+  if (!verdict.supported || states === null || range === null) return null;
+  return range.count - states.timeWait;
+}
+
+/** Ce que {@link waitForPortHeadroom} consulte, injectable pour l'éprouver. */
+export interface IHeadroomDeps {
+  readonly measure?: (port: number) => ITcpPressureVerdict;
+  readonly now?: () => number;
+  readonly delay?: (ms: number) => Promise<void>;
+}
+
+/**
+ * Attend que la machine ait `needed` ports éphémères libres avant un banc qui
+ * ouvre des connexions en rafale (#1167).
+ *
+ * Sous Windows, la plage compte 16 384 ports et une connexion fermée garde le
+ * sien 120 s en `TIME_WAIT` : après `memory.test.ts`, qui ouvre une connexion
+ * neuve par itération, 70 % de la plage était prise (mesuré sur la forge), et
+ * un `connect` tombait en `EADDRINUSE`. On attend le FAIT — des ports rendus —,
+ * jamais un délai fixe, et l'attente est bornée : passé `timeoutMs`, la
+ * saturation est une erreur qui porte son relevé. Sans outil de mesure, rien
+ * n'est attendu, et la ligne rendue le dit.
+ *
+ * @param port - le port du serveur visé, isolé dans le relevé.
+ * @param needed - les ports libres exigés.
+ * @param timeoutMs - l'attente maximale ; 150 s couvre un `TIME_WAIT` de 120 s.
+ * @param deps - mesure, horloge et attente, injectables.
+ * @returns la ligne du dernier relevé, préfixée de l'attente s'il y en a eu une.
+ * @throws Error si les ports ne se libèrent pas à temps.
+ */
+export async function waitForPortHeadroom(
+  port: number,
+  needed: number,
+  timeoutMs = 150_000,
+  deps: IHeadroomDeps = {},
+): Promise<string> {
+  const measure = deps.measure ?? measureTcpPressure;
+  const now = deps.now ?? ((): number => Date.now());
+  const delay =
+    deps.delay ??
+    ((ms: number): Promise<void> =>
+      new Promise((resolve) => {
+        setTimeout(resolve, ms);
+      }));
+  const start = now();
+  for (;;) {
+    const verdict = measure(port);
+    const line = describeTcpPressure(verdict, port);
+    const free = ephemeralHeadroom(verdict);
+    const waited = now() - start;
+    if (free === null || free >= needed) {
+      return waited > 0
+        ? `${line} — ${Math.round(waited / 1000)} s d'attente pour ${needed} ports libres`
+        : line;
+    }
+    if (waited >= timeoutMs) {
+      throw new Error(
+        `ports éphémères saturés : ${free} libres, ${needed} exigés, après ` +
+          `${Math.round(waited / 1000)} s — ${line}`,
+      );
+    }
+    await delay(2_000);
+  }
+}

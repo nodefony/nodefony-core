@@ -9,19 +9,23 @@ import { tmpGuard } from "../../../../scripts/test/vitest/tmp-guard.ts";
 const r = (p: string) => fileURLToPath(new URL(p, import.meta.url));
 
 /**
- * Suite LOURDE @nodefony/http (ex-`.mocharc.load.json`) — charge + heap + leak + scopes DI.
- *
- * Contenu : `tests/load/**
  * Décors que cette passe exige — lus aussi par l'onglet Décors de la console
  * (`scripts/test/lib/testbed.ts`), pour dire quelle suite chaque décor débloque.
  */
 export const expectations: GateExpectations = [];
 
-/**` (RPS, débit WS, connexions WS) + `tests/http/memory.test.ts`
+/**
+ * Suite LOURDE @nodefony/http (ex-`.mocharc.load.json`) — charge + heap + leak + scopes DI.
+ *
+ * Contenu : `tests/load/**` (RPS, débit WS, connexions WS) + `tests/http/memory.test.ts`
  * (le GATE mémoire : 1000 GET, 100 crashs, 100 WS, uploads — seuils heap = BLOCKERS).
  * Prérequis : serveur dev UP. À lancer AVANT tout commit touchant Kernel / pipeline /
  * cycle de vie / mémoire (cf CLAUDE.md « RÈGLE ABSOLUE PERF & MÉMOIRE »), pas à chaque
  * non-régression.
+ *
+ * Chaque fichier attend d'abord des ports éphémères libres
+ * (`portHeadroom.setup.ts`, #1167) : sous Windows, les connexions du fichier
+ * précédent en gardent la plupart 120 s en `TIME_WAIT`.
  *
  * Séquentiel STRICT (`fileParallelism:false`, un fichier à la fois) : OBLIGATOIRE ici — les deltas
  * de heap serveur et les comptes de scopes ALS seraient corrompus par des requêtes
@@ -57,7 +61,10 @@ export default defineConfig({
       "nodefony/tests/load/**/*.test.ts",
       "nodefony/tests/http/memory.test.ts",
     ],
-    setupFiles: [r("./nodefony/tests/vitest.setup.ts")],
+    setupFiles: [
+      r("./nodefony/tests/vitest.setup.ts"),
+      r("./nodefony/tests/load/portHeadroom.setup.ts"),
+    ],
     // Sonde le mode du serveur (route publique /livez) → NF_TEST_ENV, lu
     // par describe.skipIf(IS_PROD_TARGET) pour skipper les tests dev-only en prod.
     // + garde des fichiers reçus en upload : une suite qui poste sans purger fait
