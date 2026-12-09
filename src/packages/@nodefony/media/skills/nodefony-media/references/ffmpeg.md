@@ -75,12 +75,16 @@ Puis un manifeste principal écrit par l'application, un `EXT-X-MEDIA:TYPE=AUDIO
 
 > **Les numéros de segment divergent d'un rendu à l'autre.** La vidéo copiée se coupe sur ses
 > images clés (constaté : 0,88 à 1,52 s pour `-hls_time 1`), le son toutes les ~1 s. Au même
-> instant, `#EXT-X-MEDIA-SEQUENCE` diffère d'un à deux numéros entre la vidéo et chaque langue,
-> et l'écart change d'une langue à l'autre. Sans `#EXT-X-PROGRAM-DATE-TIME`, hls.js aligne une
-> piste son sur la vidéo par ce numéro : la première position demandée est fausse d'autant, puis
-> corrigée sur les horodatages du segment reçu. **C**. Le repère standard est
-> `EXT-X-PROGRAM-DATE-TIME` (RFC 8216 § 4.3.2.6) : avec plusieurs sorties `-f hls`, chacune le
-> date à son propre démarrage, et l'écart entre elles est à mesurer avant de s'y fier.
+> instant, `#EXT-X-MEDIA-SEQUENCE` diffère d'un à deux numéros entre la vidéo et chaque langue.
+> Sans `#EXT-X-PROGRAM-DATE-TIME`, hls.js 1.7.4 aligne une piste son sur la vidéo par ce numéro,
+> et refait ce calage à chaque relecture de la liste tant qu'aucun segment son n'a été lu.
+> Le décalage s'additionne alors (constaté : +168 s par relecture, son jamais revenu). **C**
+> Le geste : `-hls_flags …+program_date_time` sur **chaque** sortie (RFC 8216 § 4.3.2.6).
+> hls.js cale alors les langues sur l'heure, sans cumul. Le direct mesuré sur la même chaîne
+> n'a plus eu de son qui ne revient pas. **C**
+> Les dates ne sont pas parfaites : chaque sortie prend la sienne à son démarrage. Mesuré : 9 ms
+> d'écart entre image et son sur une source de test, mais 0,57 à 0,67 s, constant, sur une
+> source RTSP de diffusion. hls.js le corrige au premier segment son lu.
 
 ## 3. Ré-encoder avec un encodeur matériel : DEUX processus
 
