@@ -100,6 +100,7 @@ ici un appel `ApiClient`/un hook/un canal consommé → vérifier/MAJ la section
 | Patterns d'écran (data-driven, live ref-compté, détail/drill) — framework-agnostique                                                    | `references/patterns.md`                        |
 | Ergonomie / temps réel calme / perf CSS / a11y / sécu front                                                                             | `references/front-quality.md`                   |
 | Prouver une modif front **sans navigateur** (transform Vite, purge du prébundle, rechargement)                                          | `references/build-hmr.md` §8                    |
+| **Mesurer le démarrage d'un hôte Vite** par famille (prêt, mémoire, 1ʳᵉ transformation) avant de fusionner ou d'isoler une famille      | `scripts/vite-host-startup.mjs` (`--runs 5`)    |
 | **Voir et MESURER l'écran** — navigateur en conteneur (console, a11y, contrastes calculés)                                              | skill **`nodefony-browser`**                    |
 | Gotchas front (HMR, prébundle `.vite`, isomorphisme, socket)                                                                            | section _Gotchas_ dans chaque fichier ci-dessus |
 | **Best practices bundlées OFFLINE** (ergonomie, a11y, perf)                                                                             | `references/specs/` (voir liste ci-dessous)     |

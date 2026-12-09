@@ -102,7 +102,7 @@ elle traverse le pare-feu, connaît la session, reçoit son nonce CSP. Le module
 
 **Un seul Vite pour N modules.** Trois modules à interface ne lancent pas trois serveurs Vite : leurs
 entrées sont agrégées dans une seule instance multi-entrées. La seule exception est documentée et
-justifiée — Angular a son propre Vite, pour que son compilateur ne ralentisse pas les autres, et Vue
+justifiée — Angular a son propre Vite, pour que son compilateur (2,5 s au démarrage) ne retarde pas les autres, et Vue
 le sien quand le vite installé injecterait le rafraîchissement React dans ses composants
 (`isolationGroup()`, `isolationGroups.ts#isolationGroup`).
 
@@ -170,7 +170,7 @@ Le tableau pour situer en cinq secondes ; les fiches en dessous pour savoir quoi
     "desc": "Cinq recettes prêtes — React, Vue, Angular, Svelte, vanilla : quel greffon Vite charger, quelles dépendances pré-empaqueter, quelles extensions reconnaître. Les greffons sont chargés paresseusement : tu ne paies pas React si tu fais du Vue.",
     "meta": "tu choisis ton framework UI, ou tu en ajoutes un" },
   { "icon": "🧱", "title": "Familles d'isolation", "href": "#familles-disolation--pourquoi-angular-a-son-vite",
-    "desc": "React, Svelte et vanilla partagent une instance Vite. Angular et Vue ont chacun la leur, sur leur propre bloc de ports : le greffon Angular transforme tout fichier .ts du serveur, et celui de React mord sur le script d'un composant Vue.",
+    "desc": "React, Svelte, vanilla et — quand le vite installé le permet — Vue partagent une instance Vite. Angular a la sienne, sur son propre bloc de ports : son compilateur met 2,5 s à rendre l'instance prête, qu'il ferait attendre aux autres pages.",
     "meta": "tu mélanges Angular avec autre chose" },
   { "icon": "🖼️", "title": "Rendu des balises", "href": "#rendu--des-balises-ou-un-document-complet",
     "desc": "Deux portes d'entrée pour la même source : renderTags (tu écris ta page, on injecte les balises) et renderDocument (tu écris ton index.html, on l'injecte dedans). Plus les helpers de vue disponibles dans tes templates Eta.",
@@ -613,10 +613,23 @@ Ce que ça change pour toi :
 ### Familles d'isolation — pourquoi Angular a son Vite
 
 React, Svelte, vanilla et, selon ce qui est installé, Vue cohabitent dans une seule instance.
-Angular a la sienne pour une question de **coût** : son compilateur rendait une instance prête en
-environ 2,6 s au lieu de 0,5 à 0,7 s. Partagée, l'instance ferait attendre ce délai à toutes les
-autres pages ; isolée, elle démarre en parallèle. Ce délai ne se paie qu'au démarrage à froid :
-l'hôte Vite survit aux redémarrages du serveur et ne se relance que si son empreinte change.
+Angular a la sienne pour une question de **coût**, mesuré (analogjs 3.0.1, Vite 8.4.2, Angular 22.3,
+médiane de 5 démarrages d'un hôte neuf) :
+
+| Hôte                | Prêt  | Mémoire à l'état prêt |
+| ------------------- | ----- | --------------------- |
+| `default` seule     | 1,0 s | 141 Mo                |
+| `angular` seule     | 2,5 s | 369 Mo                |
+| les deux fusionnées | 3,1 s | 388 Mo                |
+
+Le temps part dans le compilateur Angular, qui bâtit son programme TypeScript au démarrage — pas
+dans un réglage du framework : couper le typage des templates ne change pas ce délai (il coûte
+~170 ms à la première transformation de la page Angular). Fusionnée, l'instance ferait attendre
+ces 2 s de plus à Studio et à React à chaque démarrage à froid de l'hôte, à chaque changement de
+son empreinte (montée d'analogjs comprise) et à chaque relance que Vite se fait à lui-même quand
+la configuration de la famille change — une entrée ajoutée ou retirée. Isolée, elle démarre en
+parallèle, pour le prix d'un second process (~120 Mo). L'hôte Vite survit, lui, aux redémarrages
+du serveur : rien de tout cela ne se paie quand seul le code serveur change.
 
 Vue partage l'instance **quand le vite installé le permet**. Le script d'un composant est servi sous
 un identifiant qui finit par `.ts` (`Comp.vue?vue&type=script&lang.ts`), et jusqu'à rolldown 1.3
