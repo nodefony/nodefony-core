@@ -372,8 +372,23 @@ export function createHlsEngine(
     suspend: () => hls?.stopLoad(),
     // hls.js vide son tampon son puis charge la piste : aucun fondu. Une piste
     // inconnue (index hors liste) est ignorée par hls.js lui-même.
+    //
+    // En direct, la liste gardée d'une piste déjà écoutée est OUBLIÉE avant
+    // d'y revenir : hls.js 1.7.4 y recale la liste neuve, que la fenêtre du
+    // direct ne recouvre plus — le son est cherché des dizaines de secondes
+    // trop loin, l'image attend (constaté au banc : jamais revenu en 5 s ;
+    // ADR lecteur, D5). Sans elle, la piste est recalée sur celle qui joue,
+    // comme à la première écoute.
     selectAudio(id) {
-      if (hls !== null) hls.audioTrack = Number(id);
+      if (hls === null) return;
+      const all = hls.audioTracks;
+      const track = all.at(Number(id));
+      if (track?.details?.live === true) {
+        delete track.details;
+        // Le contrôleur du son garde sa propre copie : il la refait de la liste des pistes.
+        hls.trigger(Events.AUDIO_TRACKS_UPDATED, { audioTracks: all });
+      }
+      hls.audioTrack = Number(id);
     },
     latency: () => (hls === null ? null : hls.latency),
     nextSegment(t) {

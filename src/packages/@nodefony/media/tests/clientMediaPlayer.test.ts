@@ -183,6 +183,19 @@ class FakeHls {
   set audioTrack(id: number) {
     this.audioTrackSets.push(id);
   }
+  /** Les pistes son, avec la liste gardée de chacune (`details`). */
+  audioTracks: {
+    name: string;
+    lang?: string;
+    attrs: Record<string, string>;
+    details?: { live: boolean };
+  }[] = [];
+  /** Évènements émis par le moteur lui-même (`hls.trigger`). */
+  readonly triggered: string[] = [];
+  trigger(event: string, data: unknown): void {
+    this.triggered.push(event);
+    this.emit(event, data);
+  }
   constructor(readonly config: Record<string, unknown>) {
     FakeHls.instances.push(this);
   }
@@ -1103,6 +1116,34 @@ describe("player — pistes son et qualités", () => {
     r.player.setAudioTrack("1");
     r.player.setAudioTrack("de");
     expect(h.audioTrackSets).toEqual([1]);
+  });
+
+  it("direct : revenir sur une langue déjà écoutée oublie sa liste gardée et réannonce les pistes (hls.js 1.7.4, D5)", async () => {
+    const r = await rig({ source: { url: "/live.m3u8", live: true } });
+    const h = lastHls();
+    h.emit(FakeHls.Events.AUDIO_TRACKS_UPDATED, TRACKS);
+    h.emit(FakeHls.Events.AUDIO_TRACK_SWITCHED, { id: 0 });
+    // fr déjà écoutée (liste de direct gardée), VO jamais écoutée.
+    const [fr, vo] = TRACKS.audioTracks;
+    h.audioTracks = [{ ...fr, details: { live: true } }, { ...vo }];
+    r.player.setAudioTrack("qaa");
+    expect(h.triggered).toEqual([]);
+    h.emit(FakeHls.Events.AUDIO_TRACK_SWITCHING, { id: 1 });
+    r.player.setAudioTrack("fr");
+    expect(h.audioTracks[0]?.details).toBeUndefined();
+    expect(h.triggered).toEqual([FakeHls.Events.AUDIO_TRACKS_UPDATED]);
+    expect(h.audioTrackSets).toEqual([1, 0]);
+    // La piste jouée reste connue pendant la réannonce.
+    expect(r.player.state.audioTrack).toBe("1");
+    // VOD : une liste complète se garde, rien n'est réannoncé.
+    h.audioTracks = [
+      { ...fr, details: { live: false } },
+      { ...vo, details: { live: false } },
+    ];
+    h.emit(FakeHls.Events.AUDIO_TRACK_SWITCHING, { id: 0 });
+    r.player.setAudioTrack("qaa");
+    expect(h.audioTracks[1]?.details).toEqual({ live: false });
+    expect(h.triggered).toHaveLength(1);
   });
 
   it("la langue choisie à chaud vaut pour la relance suivante", async () => {

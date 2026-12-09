@@ -450,6 +450,26 @@ manifeste relu et une première image à attendre.
 absente de Chrome sans drapeau, n'y est pas branchée) : `setAudioTrack` y
 reste sans effet.
 
+**Revenir en direct sur une langue déjà écoutée [constaté et corrigé le
+2026-12-09]**. Sur la TV, la séquence a2 → a3 → a0 → a1 → a2 a figé l'image
+plus d'une minute, jusqu'à ce que le chien de garde rouvre la chaîne. Le
+défaut est dans hls.js 1.7.4. Quand on revient sur une piste son, il garde
+la liste de cette piste lue lors de la dernière écoute, qui ne recouvre plus
+la fenêtre du direct. Son contrôleur du son la recale alors **deux fois** sur
+la nouvelle liste (journal : `diff: 7.98` puis `diff: 8`). Il cherche le son
+une fenêtre trop loin, puis deux au rechargement suivant, et l'image attend.
+La première écoute d'une piste n'a pas ce défaut.
+**Correction dans le moteur** : avant de revenir sur une piste son en
+direct, le moteur efface la liste gardée de cette piste. Il réannonce aussi
+la liste des pistes (`AUDIO_TRACKS_UPDATED`), parce que le contrôleur du son
+en garde une copie à lui et ne la refait qu'à cette annonce. La piste est
+alors recalée comme lors d'une première écoute. Tout passe par l'API
+publique de hls.js. **Au banc Chrome**, sur le direct glissant : avant la
+correction, le son revenu ne s'entendait jamais en 5 s. Après, il revient en
+359 à 363 ms, sans aucune attente de l'image, cinq fois sur cinq. Le défaut
+est à signaler à hls.js. Le contournement saute quand une version de hls.js
+le corrige : l'essai du banc le dira.
+
 ### D6 — La dernière image reste à l'écran quand la vidéo se vide [décidé le 2026-12-07]
 
 **Le constat, au banc Chrome** (capture de l'écran, luminance de la boîte de

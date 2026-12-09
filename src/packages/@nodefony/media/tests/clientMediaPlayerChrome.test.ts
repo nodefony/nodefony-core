@@ -305,6 +305,19 @@ describe.skipIf(!runnable)(
       return b.frames - a.frames >= n && b.videoTime > a.videoTime;
     };
     const measure = (line: string) => measures.push(line);
+    /** Attend la fréquence dominante voulue (± 20 Hz, après `bench.listen()`) ; rend le délai, en ms. */
+    const hear = async (hz: number, timeoutMs: number): Promise<number> => {
+      const t0 = Date.now();
+      let last: number | null = null;
+      while (Date.now() - t0 < timeoutMs) {
+        last = await page<number | null>("bench.pitch()");
+        if (last !== null && Math.abs(last - hz) <= 20) return Date.now() - t0;
+        await sleep(50);
+      }
+      throw new Error(
+        `${hz} Hz jamais entendu en ${timeoutMs} ms (dernier relevé : ${last} Hz)`,
+      );
+    };
     /** Le temps jusqu'à l'image du dernier chargement, mesuré par le moteur (ms). */
     const lastFirstFrame = (x: ISnap): number =>
       x.events.findLast((e) => e.type === "firstframe")?.ms ?? Number.NaN;
@@ -470,20 +483,6 @@ describe.skipIf(!runnable)(
           "fr",
         );
         expect(await page<boolean>("bench.listen()")).toBe(true);
-        /** Attend la fréquence dominante voulue (± 20 Hz) ; rend le délai, en ms. */
-        const hear = async (hz: number, timeoutMs: number): Promise<number> => {
-          const t0 = Date.now();
-          let last: number | null = null;
-          while (Date.now() - t0 < timeoutMs) {
-            last = await page<number | null>("bench.pitch()");
-            if (last !== null && Math.abs(last - hz) <= 20)
-              return Date.now() - t0;
-            await sleep(50);
-          }
-          throw new Error(
-            `${hz} Hz jamais entendu en ${timeoutMs} ms (dernier relevé : ${last} Hz)`,
-          );
-        };
         await hear(440, 5000);
         await sleep(1000);
         const before = await snap();
@@ -509,6 +508,45 @@ describe.skipIf(!runnable)(
         expect(heardMs).toBeLessThanOrEqual(3000);
         measure(
           `piste son fr → en à chaud : 880 Hz entendu en ${heardMs} ms, image continue (${after.frames - before.frames} images, ${stalls} attente(s))`,
+        );
+      },
+    );
+
+    it(
+      "direct : retour à chaud sur une langue déjà écoutée, sortie de la fenêtre — le son revient, l'image ne s'arrête pas",
+      { timeout: 40_000 },
+      async () => {
+        bench?.restartLive();
+        await start({
+          source: { url: url("/live/master.m3u8"), live: true },
+          audioLang: "fr",
+        });
+        await until(
+          "pistes et première image",
+          (x) => x.firstFrameMs !== null && x.audioTrack !== null,
+          5000,
+        );
+        expect(await page<boolean>("bench.listen()")).toBe(true);
+        await hear(440, 5000);
+        await call(`setAudioTrack("en")`);
+        await hear(880, 5000);
+        // La liste `fr` que hls.js a gardée ne recouvre plus la fenêtre du direct.
+        await sleep((LIVE_WINDOW + 1) * SEGMENT_S * 1000);
+        const before = await snap();
+        await call(`setAudioTrack("fr")`);
+        const heardMs = await hear(440, 5000);
+        expect(await advancing()).toBe(true);
+        const after = await snap();
+        expect(
+          after.events.filter((e) => e.type === "firstframe"),
+        ).toHaveLength(1);
+        expect(after.attempt).toBe(0);
+        expect(heardMs).toBeLessThanOrEqual(3000);
+        const stalls = after.events.filter(
+          (e) => e.type === "waiting" && e.at > before.now,
+        ).length;
+        measure(
+          `direct, retour sur fr après ${(LIVE_WINDOW + 1) * SEGMENT_S} s en en : 440 Hz entendu en ${heardMs} ms, ${stalls} attente(s)`,
         );
       },
     );
