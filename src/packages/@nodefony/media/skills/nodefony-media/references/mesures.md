@@ -19,6 +19,12 @@
 5. **Sur la cible, avec écran.** Chrome sans écran décode en logiciel, dessine sur le processeur,
    a parfois une horloge audio figée et une sortie muette : ses chiffres ne disent rien de la
    cible.
+6. **Le banc lui-même ment, et en silence.**
+   - `awk` sous une locale française lit `0,5` et coupe `0.5` : le lancer en `LC_ALL=C`.
+   - `ffmpeg -re` ne cadence pas exactement le temps réel : la cadence de la source se mesure,
+     elle ne se suppose pas.
+   - Un portable qui chauffe bride son processeur en cours de mesure : relever l'état thermique
+     (`pmset -g therm` sur macOS) avant et après chaque fenêtre.
 
 ## Ce qui a été mesuré
 
@@ -80,6 +86,16 @@ Biais connus :
   attente par `waiting`/`playing` — jamais en sondant l'état toutes les 100 ms depuis le banc, qui
   arrondit tout au pas de sonde.
 - **Une lecture figée se compte depuis le dernier `waiting`**, pas depuis le début du chargement.
+- **Le comportement du moteur se prouve sur les médias synthétiques du banc**, pas sur un vrai
+  flux de diffusion. Sur une HD de diffusion, Chrome sans écran enchaîne les
+  `PIPELINE_ERROR_DECODE`, même sans rien toucher, et ce bruit couvre l'effet mesuré. Le vrai
+  flux se juge sur la cible. **C**
+- **Le journal de hls.js dans une page pilotée** : `debug: true` écrit dans `console`. Remplacer
+  `console.log` (et `warn`, `info`) par un collecteur **avant** de créer le lecteur, puis relire
+  le collecteur. Sans écran, la console de la page n'arrive pas au banc. **C**
+- **Un journal d'accès échantillonné ne prouve pas une absence** : qu'une requête n'y figure pas
+  ne dit pas qu'elle n'a pas eu lieu. Pour savoir ce que le lecteur a demandé, c'est le
+  serveur du banc ou le moteur qu'il faut relever.
 - **Le temps d'un zap** : `state.timeline` du lecteur (manifeste, premier segment, remis au
   décodeur, première image) ET le temps d'ouverture du serveur, côte à côte — l'un sans l'autre
   désigne le mauvais coupable (`video.md` « Le direct »).

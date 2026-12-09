@@ -102,6 +102,16 @@ lecteur hls.js, chacune de ces lignes a coûté une panne sans message :
 - **Piste de départ** : annoncée par `AUDIO_TRACK_SWITCHING` ; `AUDIO_TRACK_SWITCHED` ne vient
   pas toujours au départ, et `hls.audioTrack` vaut parfois `-1` à `AUDIO_TRACKS_UPDATED` sous
   charge. Chrome n'a pas `video.audioTracks` : tenir la liste soi-même. **C**
+- **Revenir en direct sur une piste son déjà écoutée** (hls.js 1.7.4) : hls.js garde la liste de
+  la dernière écoute. La fenêtre du direct ne la recouvre plus, et le contrôleur du son recale
+  **deux fois** la liste neuve dessus (journal : `Aligning playlists based on SN` deux fois de
+  suite). Le son est alors cherché une fenêtre trop loin, et l'image attend jusqu'au chien de
+  garde (constaté : plus d'une minute sur une TV). La première écoute d'une piste n'a pas ce
+  défaut. Parade, par l'API publique : avant `hls.audioTrack = i`, si
+  `hls.audioTracks[i].details?.live`, faire `delete hls.audioTracks[i].details`, puis
+  `hls.trigger(Events.AUDIO_TRACKS_UPDATED, { audioTracks: hls.audioTracks })`, sans quoi le
+  contrôleur du son garde sa propre copie. **C** (banc Chrome : jamais revenu en 5 s avant,
+  ~0,36 s après.)
 - **Segment d'arrivée réparé** : ne réécrire que les fragments de type `main` — les pistes son
   séparées ont leur propre suite de numéros. Reconnaître l'arrivée au numéro (`sn`), jamais à
   l'adresse. **C**
@@ -146,7 +156,10 @@ livre, chrominance traitée par une variante courte : son rendu dans un navigate
 à juger à l'écran.
 
 Sur un GPU faible ou non mesuré, ne pas l'activer par défaut : mesurer d'abord (`status().cpuMs`,
-`status().rate`).
+`status().rate`). Un processeur peu occupé ne dit rien du GPU. Mesuré sur un VideoCore IV
+(Raspberry Pi 3), SD entrelacée, canvas en plein écran : ~1 ms de processeur par trame, mais
+~4 images/s affichées et ~85 % en retard. Ce GPU ne suit pas, il faut désentrelacer au serveur.
+**C**
 
 ## HLS de VOD tiré d'un index
 

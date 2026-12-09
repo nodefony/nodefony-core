@@ -73,6 +73,15 @@ Puis un manifeste principal écrit par l'application, un `EXT-X-MEDIA:TYPE=AUDIO
 >
 > En TS, `-c:a copy` garde le HE-AAC de la source (lisible par hls.js, § 1).
 
+> **Les numéros de segment divergent d'un rendu à l'autre.** La vidéo copiée se coupe sur ses
+> images clés (constaté : 0,88 à 1,52 s pour `-hls_time 1`), le son toutes les ~1 s. Au même
+> instant, `#EXT-X-MEDIA-SEQUENCE` diffère d'un à deux numéros entre la vidéo et chaque langue,
+> et l'écart change d'une langue à l'autre. Sans `#EXT-X-PROGRAM-DATE-TIME`, hls.js aligne une
+> piste son sur la vidéo par ce numéro : la première position demandée est fausse d'autant, puis
+> corrigée sur les horodatages du segment reçu. **C**. Le repère standard est
+> `EXT-X-PROGRAM-DATE-TIME` (RFC 8216 § 4.3.2.6) : avec plusieurs sorties `-f hls`, chacune le
+> date à son propre démarrage, et l'écart entre elles est à mesurer avant de s'y fier.
+
 ## 3. Ré-encoder avec un encodeur matériel : DEUX processus
 
 Certains encodeurs matériels livrent SPS/PPS **à part, après coup** : le muxeur HLS ne les reçoit

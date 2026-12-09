@@ -161,7 +161,9 @@ Et pour lire et servir — `nodefony/media/web/player`, `…/player/element` (na
   `play()` soi-même (§ 6 « Lire »).
 - **Changer de langue bascule à chaud** (`setAudioTrack`) : l'image continue, le son se coupe
   ~0,4 s (hls.js vide son tampon son : pas de fondu) ; hls.js seulement — le HLS natif garde la
-  piste par défaut du manifeste.
+  piste par défaut du manifeste. Revenir **en direct** sur une langue déjà écoutée figeait l'image
+  (défaut de hls.js 1.7.4) : le moteur le contourne ; à la main, voir `references/video.md`
+  « hls.js à la main ».
 
 ## 4. Le geste — tout commence là
 
