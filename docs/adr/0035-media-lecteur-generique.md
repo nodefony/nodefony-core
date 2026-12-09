@@ -467,7 +467,7 @@ alors recalée comme lors d'une première écoute. Tout passe par l'API
 publique de hls.js. **Au banc Chrome**, sur le direct glissant : avant la
 correction, le son revenu ne s'entendait jamais en 5 s. Après, il revient en
 359 à 363 ms, sans aucune attente de l'image, cinq fois sur cinq. Le défaut
-est à signaler à hls.js. Le contournement saute quand une version de hls.js
+est signalé à hls.js le 2026-12-09 (video-dev/hls.js#8236). Le contournement saute quand une version de hls.js
 le corrige : l'essai du banc le dira.
 
 ### D6 — La dernière image reste à l'écran quand la vidéo se vide [décidé le 2026-12-07]

@@ -102,7 +102,7 @@ lecteur hls.js, chacune de ces lignes a coûté une panne sans message :
 - **Piste de départ** : annoncée par `AUDIO_TRACK_SWITCHING` ; `AUDIO_TRACK_SWITCHED` ne vient
   pas toujours au départ, et `hls.audioTrack` vaut parfois `-1` à `AUDIO_TRACKS_UPDATED` sous
   charge. Chrome n'a pas `video.audioTracks` : tenir la liste soi-même. **C**
-- **Revenir en direct sur une piste son déjà écoutée** (hls.js 1.7.4) : hls.js garde la liste de
+- **Revenir en direct sur une piste son déjà écoutée** (hls.js 1.7.4, video-dev/hls.js#8236) : hls.js garde la liste de
   la dernière écoute. La fenêtre du direct ne la recouvre plus, et le contrôleur du son recale
   **deux fois** la liste neuve dessus (journal : `Aligning playlists based on SN` deux fois de
   suite). Le son est alors cherché une fenêtre trop loin, et l'image attend jusqu'au chien de
