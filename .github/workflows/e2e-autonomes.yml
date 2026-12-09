@@ -79,6 +79,12 @@ on:
       - ".claude/skills/nodefony-load-test/scripts/**"
       - ".github/workflows/e2e-autonomes.yml"
   workflow_dispatch:
+  # La matrice macOS complète tourne ici une fois par nuit, plutôt qu'à chaque
+  # fusion dans dev : GitHub manque de machines macOS, et chaque job abandonné
+  # sans avoir tourné envoyait un courriel d'échec (#1204). Heures décalées
+  # d'un workflow à l'autre, pour ne pas se disputer les mêmes machines.
+  schedule:
+    - cron: "17 5 * * *"
 
 # 🔴 Un push n'en annule JAMAIS un autre : chaque push garde son verdict. La CI est
 # gratuite (dépôt public) ; un run annulé, lui, s'affiche comme des jobs arrêtés net
@@ -117,10 +123,10 @@ jobs:
       # des deux autres — c'est la moitié de l'intérêt d'une matrice.
       fail-fast: false
       matrix:
-        # macOS sur une PR : seuls test-unit et test-integration (#1048) — la
-        # matrice complète tourne au push (dev, release/**). Garde :
-        # scripts/ci/macos-on-pr.test.mjs.
-        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-latest","windows-latest"]' || '["ubuntu-latest","macos-latest","windows-latest"]') }}
+        # macOS : la nuit, au lancement manuel, sur release/** et sur le commit
+        # d'estampille poussé sur dev — jamais sur une fusion ordinaire dans dev
+        # ni sur une PR (#1048, #1204). Garde : scripts/ci/macos-on-pr.test.mjs.
+        os: ${{ fromJSON((github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/heads/release/') || startsWith(github.event.head_commit.message, 'chore(release):')) && '["ubuntu-latest","macos-latest","windows-latest"]' || '["ubuntu-latest","windows-latest"]') }}
     timeout-minutes: 25
 
     steps:
