@@ -1,0 +1,126 @@
+/// <reference types="node" />
+import { expect } from "vitest";
+import {
+  countTcpStates,
+  describeTcpPressure,
+  measureTcpPressure,
+  parseEphemeralRange,
+} from "../helpers/tcpPressure.js";
+
+// Sorties RÉELLES des trois systèmes, tronquées : la grammaire est injectée,
+// le relevé s'éprouve sans machine Windows (#1167).
+const WINDOWS_NETSTAT = [
+  "",
+  "Active Connections",
+  "",
+  "  Proto  Local Address          Foreign Address        State",
+  "  TCP    0.0.0.0:5152           0.0.0.0:0              LISTENING",
+  "  TCP    127.0.0.1:5152         127.0.0.1:50001        TIME_WAIT",
+  "  TCP    127.0.0.1:5152         127.0.0.1:50002        TIME_WAIT",
+  "  TCP    127.0.0.1:50003        127.0.0.1:5151         TIME_WAIT",
+  "  TCP    127.0.0.1:51520        127.0.0.1:443          TIME_WAIT",
+  "  TCP    127.0.0.1:5152         127.0.0.1:50004        ESTABLISHED",
+].join("\r\n");
+
+const MACOS_NETSTAT = [
+  "Active Internet connections (including servers)",
+  "Proto Recv-Q Send-Q  Local Address          Foreign Address        (state)",
+  "tcp4       0      0  127.0.0.1.5152         127.0.0.1.50001        TIME_WAIT",
+  "tcp4       0      0  127.0.0.1.50002        127.0.0.1.5152         ESTABLISHED",
+  "tcp4       0      0  127.0.0.1.5152         *.*                    LISTEN",
+].join("\n");
+
+const LINUX_SS = [
+  "State      Recv-Q Send-Q Local Address:Port  Peer Address:Port Process",
+  "LISTEN     0      511        127.0.0.1:5152       0.0.0.0:*",
+  "TIME-WAIT  0      0          127.0.0.1:41000    127.0.0.1:5152",
+  "TIME-WAIT  0      0          127.0.0.1:41001    127.0.0.1:5152",
+  "ESTAB      0      0          127.0.0.1:41002    127.0.0.1:5152",
+].join("\n");
+
+const WINDOWS_NETSH = [
+  "",
+  "Protocol tcp Dynamic Port Range",
+  "---------------------------------",
+  "Start Port      : 49152",
+  "Number of Ports : 16384",
+  "",
+].join("\r\n");
+
+describe("pression sur les ports — tables TCP des trois systèmes (#1167)", () => {
+  it("Windows : TIME_WAIT comptés, le port isolé sans confondre 51520 avec 5152", () => {
+    expect(countTcpStates(WINDOWS_NETSTAT, 5152)).to.deep.equal({
+      timeWait: 4,
+      timeWaitOnPort: 2,
+      established: 1,
+    });
+  });
+
+  it("macOS : le port suit un point, LISTEN n'est pas une connexion établie", () => {
+    expect(countTcpStates(MACOS_NETSTAT, 5152)).to.deep.equal({
+      timeWait: 1,
+      timeWaitOnPort: 1,
+      established: 1,
+    });
+  });
+
+  it("Linux (ss) : TIME-WAIT et ESTAB, à trait d'union et abrégé", () => {
+    expect(countTcpStates(LINUX_SS, 5152)).to.deep.equal({
+      timeWait: 2,
+      timeWaitOnPort: 2,
+      established: 1,
+    });
+  });
+});
+
+describe("pression sur les ports — plage éphémère des trois systèmes", () => {
+  it("Windows (netsh) : premier port et nombre", () => {
+    expect(parseEphemeralRange(WINDOWS_NETSH)).to.deep.equal({
+      first: 49152,
+      count: 16384,
+    });
+  });
+
+  it("Linux (/proc) et macOS (sysctl) : deux bornes, inclusives", () => {
+    expect(parseEphemeralRange("32768\t60999\n")).to.deep.equal({
+      first: 32768,
+      count: 28232,
+    });
+    expect(parseEphemeralRange("49152 65535")).to.deep.equal({
+      first: 49152,
+      count: 16384,
+    });
+  });
+
+  it("grammaire inconnue ou bornes inversées : null, jamais une plage inventée", () => {
+    expect(parseEphemeralRange("Le système ne trouve pas")).to.equal(null);
+    expect(parseEphemeralRange("60000 1000")).to.equal(null);
+  });
+});
+
+describe("pression sur les ports — relevé constaté", () => {
+  it("sans outil qui réponde, le relevé le DIT au lieu de rendre zéro", () => {
+    const line = describeTcpPressure(
+      {
+        supported: false,
+        data: { states: null, range: null, source: "aucun outil n'a répondu" },
+      },
+      5152,
+    );
+    expect(line).to.equal("[ports] non mesurable — aucun outil n'a répondu");
+  });
+
+  // Une image `node:*-slim` n'a ni `ss` ni `netstat` : la capacité ne s'exige
+  // pas, c'est la cohérence entre le verdict et la ligne rendue qui se prouve.
+  it("sur cette machine, la ligne rendue suit le verdict de capacité", () => {
+    const verdict = measureTcpPressure(5152);
+    const line = describeTcpPressure(verdict, 5152);
+    if (verdict.supported) {
+      expect(line).to.match(
+        /^\[ports\] TIME_WAIT \d+ \(dont \d+ sur 5152\), établies \d+ — .+ \((ss -tan|netstat -an -p tcp)/,
+      );
+    } else {
+      expect(line).to.match(/^\[ports\] non mesurable — /);
+    }
+  });
+});
