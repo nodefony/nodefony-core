@@ -38,7 +38,7 @@ export const SCAFFOLD_VERSIONS: Record<string, string> = {
   // absence et l'application meurt au premier accès.
   "better-sqlite3": "13.2.0",
   pg: "8.23.1",
-  mysql2: "3.26.1",
+  mysql2: "3.26.4",
   // Pilote MongoDB, en dépendance de DÉVELOPPEMENT d'une application MongoDB :
   // seul le décor e2e l'importe, pour vider sa base avant la suite — Mongoose
   // n'a pas de `orm:reset`. Même version que celle de `@nodefony/mongoose`,
@@ -97,8 +97,8 @@ export const SCAFFOLD_VERSIONS: Record<string, string> = {
   // laisserait npm installer une paire qui ne se parle plus. Le générateur
   // `buf` n'y figure pas : le code est généré dans le dépôt, jamais chez
   // l'utilisateur.
-  "@connectrpc/connect": "2.3.0",
-  "@connectrpc/connect-node": "2.3.0",
+  "@connectrpc/connect": "2.3.2",
+  "@connectrpc/connect-node": "2.3.2",
   "@bufbuild/protobuf": "2.17.0",
   // ── Frontend (consommées par FRONTEND_PARAMS) ──
   vite: "^8.4.2",

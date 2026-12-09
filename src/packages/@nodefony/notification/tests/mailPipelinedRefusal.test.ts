@@ -68,44 +68,37 @@ afterAll(async () => {
 });
 
 /**
- * SENTINELLE d'un défaut AMONT. nodemailer 10.6.4 (#1937) rend le refus d'une
- * enveloppe pipelinée au lieu de `ECONNECTION` — mais seulement par l'API
- * `SMTPConnection`. Par `createTransport().sendMail()`, `SMTPTransport.send`
- * écoute `smtp.once("error", finish)`, et `SMTPConnection._onError` émet
- * `error` (ECONNECTION) AVANT de rappeler l'envoi avec le refus : le premier
- * gagne. Le message est donc classé `retry` et repart vers un destinataire que
- * le serveur a refusé. Signalé en amont :
- * https://github.com/nodemailer/nodemailer/issues/1942 (le pool n'est pas
- * touché). `it.fails` : le jour où l'amont corrige, ce test ROUGIT
- * — retirer alors `.fails`, la garde devient la nôtre.
+ * Un serveur qui refuse l'enveloppe pipelinée puis coupe la connexion rend un
+ * échec DÉFINITIF : le refus (550) est remonté, jamais un `ECONNECTION` qui
+ * ferait classer le message `retry` et repartir vers un destinataire refusé.
+ * Jusqu'à nodemailer 10.6.4, `createTransport().sendMail()` laissait gagner
+ * l'`error` de connexion (https://github.com/nodemailer/nodemailer/issues/1942,
+ * corrigé en 10.6.5) — ce test garde le comportement contre une régression amont.
  */
-describe("Refus SMTP sur une connexion pipelinée (défaut amont nodemailer 10.6.4)", () => {
-  it.fails(
-    "550 au RCPT puis fermeture : échec DÉFINITIF, jamais un réessai pris pour une panne réseau",
-    async () => {
-      const logs: string[] = [];
-      const mail = new MailChannel({
-        from: "App <noreply@example.org>",
-        unsubscribeMailto: null,
-        transport: nodemailerTransport(
-          readMailConnection(`smtp://127.0.0.1:${smtp.port}`).href,
-        ),
-        log: (line) => logs.push(line),
-      });
-      try {
-        const outcome = await mail.deliver(
-          {
-            to: "inconnu@example.org",
-            subject: "Bienvenue",
-            text: "Votre compte est ouvert.",
-          },
-          { messageId: "pipe-1", attempt: 0, lastAttempt: false },
-        );
-        expect(outcome, logs.join("\n")).toBe("failed");
-        expect(logs.join("\n")).toMatch(/550/);
-      } finally {
-        await mail.close();
-      }
-    },
-  );
+describe("Refus SMTP sur une connexion pipelinée", () => {
+  it("550 au RCPT puis fermeture : échec DÉFINITIF, jamais un réessai pris pour une panne réseau", async () => {
+    const logs: string[] = [];
+    const mail = new MailChannel({
+      from: "App <noreply@example.org>",
+      unsubscribeMailto: null,
+      transport: nodemailerTransport(
+        readMailConnection(`smtp://127.0.0.1:${smtp.port}`).href,
+      ),
+      log: (line) => logs.push(line),
+    });
+    try {
+      const outcome = await mail.deliver(
+        {
+          to: "inconnu@example.org",
+          subject: "Bienvenue",
+          text: "Votre compte est ouvert.",
+        },
+        { messageId: "pipe-1", attempt: 0, lastAttempt: false },
+      );
+      expect(outcome, logs.join("\n")).toBe("failed");
+      expect(logs.join("\n")).toMatch(/550/);
+    } finally {
+      await mail.close();
+    }
+  });
 });
