@@ -394,6 +394,10 @@ const ACCEPTED_OVERLAPS = new Map([
     "fuite mémoire|nodefony-check-memory-health",
     "le gate mémoire porte le diagnostic",
   ],
+  [
+    "push|nodefony-notification",
+    "« push » seul désigne d'abord la notification poussée (Web Push, application fermée) ; la diffusion vers une page ouverte garde ses propres portes (canal, salon, temps réel)",
+  ],
   ["memory leak|nodefony-check-memory-health", "idem — gate mémoire"],
   [
     "phase 12|nodefony-session",

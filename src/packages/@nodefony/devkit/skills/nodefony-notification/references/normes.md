@@ -1,8 +1,8 @@
-# Normes du courriel — ce qu'elles imposent, ce que Nodefony en fait
+# Normes des messages sortants — ce qu'elles imposent, ce que Nodefony en fait
 
 Chaque piège de `pieges.md` renvoie ici : la phrase de la norme, recopiée telle quelle, puis la règle que `@nodefony/notification` en applique — ou ce que l'application doit faire elle-même. Les ancres `fichier.ts#Symbole` sont relatives au paquet `@nodefony/notification` (cœur : `nodefony`). « Délégué à `nodemailer` » : le module ne l'écrit pas, il règle le transport pour que ce soit tenu.
 
-Sommaire : [Format](#format) · [Transport](#transport) · [MIME](#mime) · [Images](#images) · [Pièces jointes](#pièces-jointes) · [Sujet accentué](#sujet-accentué) · [Langue](#langue) · [HTML](#html) · [Thème sombre](#thème-sombre) · [Authentification](#authentification) · [Clé DKIM](#clé-dkim) · [Désinscription](#désinscription) · [Joker DNS](#joker-dns) · [Webhook entrant](#webhook-entrant) · [Ce que le module ne vérifie pas](#ce-que-le-module-ne-vérifie-pas)
+Sommaire : [Format](#format) · [Transport](#transport) · [MIME](#mime) · [Images](#images) · [Pièces jointes](#pièces-jointes) · [Sujet accentué](#sujet-accentué) · [Langue](#langue) · [HTML](#html) · [Thème sombre](#thème-sombre) · [Authentification](#authentification) · [Clé DKIM](#clé-dkim) · [Désinscription](#désinscription) · [Joker DNS](#joker-dns) · [Webhook entrant](#webhook-entrant) · [Notification poussée](#notification-poussée) · [Ce que le module ne vérifie pas](#ce-que-le-module-ne-vérifie-pas)
 
 ---
 
@@ -368,6 +368,49 @@ Ce que Nodefony en fait :
 
 ---
 
+## Notification poussée
+
+Canal `webPush` : un `POST` chiffré vers l'adresse que le navigateur a rendue à l'abonnement.
+
+**RFC 8030 (Web Push)** — <https://www.rfc-editor.org/rfc/rfc8030#section-5>
+
+> §5 : "A 201 (Created) response indicates that the push message was accepted. A URI for the push message resource that was created in response to the request MUST be returned in the Location header field. This does not indicate that the message was delivered to the user agent."
+
+> §5.2 : "An application server MUST include the TTL (Time-To-Live) header field in its request for push message delivery."
+
+> §5.4 : "For use with this protocol, the Topic header field MUST be restricted to no more than 32 characters from the URL and a filename-safe Base 64 alphabet [RFC4648]."
+
+> §7.3 : "A push service MUST return a 404 (Not Found) status code if an application server attempts to send a push message to an expired push message subscription."
+
+**RFC 8291 (chiffrement)** — <https://www.rfc-editor.org/rfc/rfc8291#section-4>
+
+> §4 : "An application server MUST encrypt a push message with a single record."
+
+> §4 : "A push service is not required to support more than 4096 octets of payload body (see Section 7.2 of [RFC8030]). Absent header (86 octets), padding (minimum 1 octet), and expansion for AEAD_AES_128_GCM (16 octets), this equates to, at most, 3993 octets of plaintext."
+
+**RFC 8292 (VAPID)** — <https://www.rfc-editor.org/rfc/rfc8292#section-2>
+
+> §2 : "An "exp" claim MUST NOT be more than 24 hours from the time of the request."
+
+> §2.1 : "If the application server wishes to provide contact details, it MAY include a "sub" (Subject) claim in the JWT. The "sub" claim SHOULD include a contact URI for the application server as either a "mailto:" (email) [RFC6068] or an "https:" [RFC2818] URI."
+
+> §4.2 : "A push service MUST reject a message sent to a restricted push message subscription if that message includes no "vapid" authentication or invalid "vapid" authentication. A 401 (Unauthorized) status code might be used if the authentication is absent; a 403 (Forbidden) status code might be used if authentication is invalid."
+
+Ce que Nodefony en fait :
+
+- **201 = accepté, jamais « affiché »** : tout 2xx vaut `sent` ; l'affichage se prouve dans le navigateur. `nodefony/src/channels/WebPushChannel.ts#WebPushChannel`.
+- **`TTL` toujours posé** : celui du message, sinon un jour ; borné à 2³¹−1 au dépôt. `nodefony/src/channels/WebPushChannel.ts#WEB_PUSH_DEFAULT_TTL`, `nodefony/src/channels/WebPushChannel.ts#checkWebPushMessage`.
+- **`Topic` et `Urgency` contrôlés AU DÉPÔT** (32 caractères base64url ; `very-low`, `low`, `normal`, `high`) : le 400 du service n'arrive jamais. `nodefony/src/channels/WebPushChannel.ts#checkWebPushMessage`.
+- **404 → `failed` et abonnement signalé dès le premier ; 410, hors norme, se CONFIRME** : `retry` au premier, signalé au second consécutif ou au dernier essai. `nodefony/src/channels/WebPushChannel.ts#WebPushChannel`.
+- **Un seul enregistrement de 4 096 octets, 3 993 de clair au plus**, refusé au dépôt au-delà (`NOTIFICATION_INVALID_DATA`) ; paire ECDH et sel neufs à chaque message. `nodefony/src/channels/webPushCrypto.ts#encryptWebPushPayload`, `nodefony/src/channels/webPushCrypto.ts#WEB_PUSH_MAX_PLAINTEXT_BYTES`.
+- **Jeton ES256, `exp` à 12 h**, refait une heure avant, un par origine de service (`aud`) ; `sub` = `webPush.subject`, sinon `publicUrl` en https, sinon absent avec un WARNING. `nodefony/src/channels/webPushCrypto.ts#VapidAuthorizer`, `nodefony/config/config.ts#webPushSchema`.
+- **401 et 403 → `failed`, sans réessai** : la clé ne correspond plus à celle de l'abonnement.
+- **Toute sortie passe par `fetchPublic`**, aucune redirection suivie, réponse bornée à 1 Kio — ADR-0031 N6.
+
+À la charge de l'application : garder la clé VAPID (la changer désabonne tout le monde), ranger et retirer les abonnements, obtenir la permission sur un geste de l'utilisateur.
+
+---
+
 ## Ce que le module ne vérifie pas
 
 Règles normatives d'un émetteur que le module ne contrôle pas lui-même — à la charge de l'application, ou à vérifier sur le message reçu :
@@ -377,3 +420,4 @@ Règles normatives d'un émetteur que le module ne contrôle pas lui-même — �
 3. **RFC 2392 `cid:`** : un `cid:` cité dans le HTML sans pièce déclarée ne produit ni erreur ni avertissement ; seules les citations MULTIPLES d'un `cid` déclaré sont signalées (`nodefony/src/channels/mailAttachments.ts#findRepeatedInlineReferences` ne compte que les `cid` déclarés).
 4. **Lignes ≤ 78, CRLF, mot MIME, `filename*`, base64** : non codés par le module, délégués à `nodemailer`. Seule la ligne ≤ 78 / CRLF d'un message de gabarit est prouvée (`tests/templateLayout.test.ts`, `tests/showcaseTemplate.test.ts`) ; un `html` passé à la main n'est pas relu.
 5. **RFC 8058 §3.1 « le POST ne porte ni cookie ni autorisation »** : c'est l'obligation du CLIENT qui poste ; le contrôleur ne rejette pas un POST qui en porte (la route est exemptée de CSRF, le jeton autorise).
+6. **Web Push : l'affichage et l'en-tête `Location`** : le module ne lit que le statut (réponse bornée à 1 Kio) ; ni le reçu de remise (RFC 8030 §5.1), ni l'affichage par le navigateur ne sont observés.

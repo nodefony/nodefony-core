@@ -1185,6 +1185,37 @@ element`), pas le nom de la propriété. Seule une propriété inconnue des
 - **Geste** : envoyer un identifiant dans `data`, que le service worker résout en ouvrant la
   page — jamais l'objet entier.
 
+### `NOTIFICATION_INVALID_MESSAGE` sur `subscription`
+
+- **Cause** : l'application n'a rangé que `endpoint`, ou a réencodé les clés. Le canal exige
+  `PushSubscription.toJSON()` entier : `endpoint` en `https:` sans identifiants (≤ 4 096
+  caractères), `keys.p256dh` (65 octets, base64url) et `keys.auth` (16 octets, base64url).
+  `context.field` nomme le champ ; la valeur n'est jamais citée (l'adresse est un jeton d'envoi).
+- **Geste** : ranger l'objet tel que le navigateur le rend, avec `endpoint` en clé unique.
+
+### L'abonnement échoue : « Registration failed - permission denied »
+
+- **Symptôme** : `pushManager.subscribe` rejette, alors que `Notification.permission` vaut
+  `granted`.
+- **Cause** : Chrome refuse l'abonnement push en navigation privée et dans un profil éphémère —
+  celui d'un navigateur piloté par défaut — permission accordée ou non.
+- **Geste** : essayer dans un profil ordinaire ; un navigateur piloté s'ouvre sur un profil SUR
+  DISQUE (la sonde de `nodefony-browser`, famille `notifications`, le fait). Dans l'application :
+  attraper le rejet et le dire à l'utilisateur, ne jamais le laisser muet.
+
+### Canal « webPush » sans contact, au démarrage
+
+- **Symptôme** : WARNING « canal « webPush » sans contact (sub, RFC 8292 §2.1) ».
+- **Cause** : ni `webPush.subject`, ni `publicUrl` en https (en développement,
+  `http://localhost`). Le canal est inscrit, mais un service de poussée peut refuser un jeton
+  sans contact.
+- **Geste** : poser `NF_NOTIFICATION_WEB_PUSH_SUBJECT=mailto:…`, et le câbler dans `use()`.
+
+### Un message promotionnel refusé sur `webPush`
+
+- `NOTIFICATION_PROMOTIONAL_UNSUPPORTED` : `webPush` est un canal de SERVICE, comme `inApp`.
+  La publicité passe par `mail`, qui porte la désinscription.
+
 ### Plus rien n'arrive après un changement de clé (403)
 
 - **Cause** : chaque abonnement est LIÉ à la clé publique VAPID d'alors ; le service de
@@ -1217,7 +1248,9 @@ element`), pas le nom de la propriété. Seule une propriété inconnue des
   Concentration / Ne pas déranger est actif. Le service de poussée a accepté (201), le
   navigateur a déchiffré, `showNotification` a réussi — l'affichage seul est refusé, sans erreur.
 - **Geste** : autoriser le navigateur dans les réglages du système, couper la concentration,
-  renvoyer. Pour départager : le service worker peut `postMessage` à la page ce qu'il reçoit.
+  renvoyer. Pour départager : `registration.getNotifications()` liste ce que le navigateur tient
+  pour affiché, et le service worker peut `postMessage` à la page ce qu'il reçoit. Un `sent` (201)
+  dit seulement que le service de poussée a ACCEPTÉ.
 
 ### Un `410` dans le journal, et l'abonnement n'est pas signalé
 
@@ -1230,28 +1263,28 @@ element`), pas le nom de la propriété. Seule une propriété inconnue des
 
 ## Codes d'erreur — que faire
 
-| Code                                              | Que faire                                                                                                                                                                    |
-| ------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `NOTIFICATION_UNKNOWN_CHANNEL`                    | `mail` : poser `NF_NOTIFICATION_MAIL_URL` ; `chat` : installer `@nodefony/security` ; `webPush` : poser la clé VAPID ; un canal maison s'inscrit avant `onReady`             |
-| `NOTIFICATION_CHANNEL_UNAVAILABLE`                | `inApp` : installer et déclarer `@nodefony/realtime`                                                                                                                         |
-| `NOTIFICATION_INVALID_MESSAGE`                    | message `inApp` ou `chat` : corriger le champ nommé (`context.field`) ; `chat` sans adresse → `NF_NOTIFICATION_CHAT_URL`                                                     |
-| `NOTIFICATION_INVALID_DATA`                       | `data` / `body` : objet JSON simple (ni `Date`, ni octets, ni classe), sous la taille nommée                                                                                 |
-| `NOTIFICATION_MAIL_INVALID`                       | corriger le champ nommé (`context.field`)                                                                                                                                    |
-| `NOTIFICATION_MAIL_HEADER_INJECTION`              | retirer la fin de ligne du sujet, de l'adresse ou du nom de pièce                                                                                                            |
-| `NOTIFICATION_TEMPLATE_NOT_FOUND`                 | nom, module ou langue (`--locale`)                                                                                                                                           |
-| `NOTIFICATION_TEMPLATE_INVALID`                   | ouvrir l'aperçu ; clé de `data` réservée ; sujet sur une ligne                                                                                                               |
-| `NOTIFICATION_PUBLIC_URL_MISSING`                 | `NF_NOTIFICATION_PUBLIC_URL`, CI comprise                                                                                                                                    |
-| `NOTIFICATION_LINK_INVALID`                       | `link("/chemin")` ; un site tiers en `href` littéral                                                                                                                         |
-| `NOTIFICATION_INLINER_UNAVAILABLE`                | le moteur de styles en ligne ne charge pas : lire le journal, signaler la plateforme                                                                                         |
-| `NOTIFICATION_ATTACHMENT_*`                       | voir « Une pièce jointe refusée au dépôt »                                                                                                                                   |
-| `NOTIFICATION_INVALID_PURPOSE` / `_INVALID_TOPIC` | `transactional` ou `promotional` ; sujet de 1 à 64 caractères `[A-Za-z0-9._:-]`                                                                                              |
-| `NOTIFICATION_PROMOTIONAL_RECIPIENT`              | un seul destinataire, ni `cc` ni `bcc`                                                                                                                                       |
-| `NOTIFICATION_PROMOTIONAL_UNSUPPORTED`            | le canal ne fournit pas `recipientOf` et `prepare` : il ne porte pas de publicité                                                                                            |
-| `NOTIFICATION_UNSUBSCRIBE_UNAVAILABLE`            | clé ≥ 32 caractères, `publicUrl` HTTPS, une base                                                                                                                             |
-| `NOTIFICATION_RECIPIENT_UNSUBSCRIBED`             | normal : ne pas réessayer                                                                                                                                                    |
-| `NOTIFICATION_INVALID_CHANNEL` / `_CHANNEL_TAKEN` | nom `[A-Za-z0-9._:-]{1,32}`, un canal par nom                                                                                                                                |
-| `NOTIFICATION_INVALID_DELAY` / `_INVALID_TIMEOUT` | nombres finis, bornés (voir plus haut)                                                                                                                                       |
-| `NOTIFICATION_NOT_STARTED`                        | envoyer après le démarrage du Kernel                                                                                                                                         |
-| `NOTIFICATION_TRANSACTION_WITHOUT_COMMIT_HOOK`    | transaction qui expose `afterCommit`                                                                                                                                         |
-| `NOTIFICATION_STORE_UNAVAILABLE`                  | production seulement : le `store` nommé ne s'ouvre pas, ou n'existe pas (le message dit alors « inconnu » et liste les rangements) ; `auto`, `memory`, `drizzle`, `mongoose` |
-| `NOTIFICATION_ATTACHMENT_SOURCE_TAKEN`            | deux lecteurs de pièces sous le même nom : nommer le sien autrement                                                                                                          |
+| Code                                              | Que faire                                                                                                                                                                                          |
+| ------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `NOTIFICATION_UNKNOWN_CHANNEL`                    | `mail` : poser `NF_NOTIFICATION_MAIL_URL` ; `chat` : installer `@nodefony/security` ; `webPush` : poser la clé VAPID ET installer `@nodefony/security` ; un canal maison s'inscrit avant `onReady` |
+| `NOTIFICATION_CHANNEL_UNAVAILABLE`                | `inApp` : installer et déclarer `@nodefony/realtime`                                                                                                                                               |
+| `NOTIFICATION_INVALID_MESSAGE`                    | message `inApp`, `chat` ou `webPush` : corriger le champ nommé (`context.field`) ; `chat` sans adresse → `NF_NOTIFICATION_CHAT_URL` ; `webPush` → `subscription.toJSON()` entier                   |
+| `NOTIFICATION_INVALID_DATA`                       | `data` / `body` : objet JSON simple (ni `Date`, ni octets, ni classe), sous la taille nommée                                                                                                       |
+| `NOTIFICATION_MAIL_INVALID`                       | corriger le champ nommé (`context.field`)                                                                                                                                                          |
+| `NOTIFICATION_MAIL_HEADER_INJECTION`              | retirer la fin de ligne du sujet, de l'adresse ou du nom de pièce                                                                                                                                  |
+| `NOTIFICATION_TEMPLATE_NOT_FOUND`                 | nom, module ou langue (`--locale`)                                                                                                                                                                 |
+| `NOTIFICATION_TEMPLATE_INVALID`                   | ouvrir l'aperçu ; clé de `data` réservée ; sujet sur une ligne                                                                                                                                     |
+| `NOTIFICATION_PUBLIC_URL_MISSING`                 | `NF_NOTIFICATION_PUBLIC_URL`, CI comprise                                                                                                                                                          |
+| `NOTIFICATION_LINK_INVALID`                       | `link("/chemin")` ; un site tiers en `href` littéral                                                                                                                                               |
+| `NOTIFICATION_INLINER_UNAVAILABLE`                | le moteur de styles en ligne ne charge pas : lire le journal, signaler la plateforme                                                                                                               |
+| `NOTIFICATION_ATTACHMENT_*`                       | voir « Une pièce jointe refusée au dépôt »                                                                                                                                                         |
+| `NOTIFICATION_INVALID_PURPOSE` / `_INVALID_TOPIC` | `transactional` ou `promotional` ; sujet de 1 à 64 caractères `[A-Za-z0-9._:-]`                                                                                                                    |
+| `NOTIFICATION_PROMOTIONAL_RECIPIENT`              | un seul destinataire, ni `cc` ni `bcc`                                                                                                                                                             |
+| `NOTIFICATION_PROMOTIONAL_UNSUPPORTED`            | le canal ne fournit pas `recipientOf` et `prepare` : il ne porte pas de publicité                                                                                                                  |
+| `NOTIFICATION_UNSUBSCRIBE_UNAVAILABLE`            | clé ≥ 32 caractères, `publicUrl` HTTPS, une base                                                                                                                                                   |
+| `NOTIFICATION_RECIPIENT_UNSUBSCRIBED`             | normal : ne pas réessayer                                                                                                                                                                          |
+| `NOTIFICATION_INVALID_CHANNEL` / `_CHANNEL_TAKEN` | nom `[A-Za-z0-9._:-]{1,32}`, un canal par nom                                                                                                                                                      |
+| `NOTIFICATION_INVALID_DELAY` / `_INVALID_TIMEOUT` | nombres finis, bornés (voir plus haut)                                                                                                                                                             |
+| `NOTIFICATION_NOT_STARTED`                        | envoyer après le démarrage du Kernel                                                                                                                                                               |
+| `NOTIFICATION_TRANSACTION_WITHOUT_COMMIT_HOOK`    | transaction qui expose `afterCommit`                                                                                                                                                               |
+| `NOTIFICATION_STORE_UNAVAILABLE`                  | production seulement : le `store` nommé ne s'ouvre pas, ou n'existe pas (le message dit alors « inconnu » et liste les rangements) ; `auto`, `memory`, `drizzle`, `mongoose`                       |
+| `NOTIFICATION_ATTACHMENT_SOURCE_TAKEN`            | deux lecteurs de pièces sous le même nom : nommer le sien autrement                                                                                                                                |
