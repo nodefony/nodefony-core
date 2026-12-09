@@ -19,7 +19,7 @@
  * exactement ce que ce gate existe pour empêcher. Toucher l'une = toucher l'autre.
  */
 import { readFileSync } from "node:fs";
-import { slugifyHeading } from "../lib/slug-heading.mjs";
+import { headingText, slugifyHeading } from "../lib/slug-heading.mjs";
 
 /**
  * Convention GitHub : accents CONSERVÉS, ponctuation/symboles/emoji retirés.
@@ -62,7 +62,7 @@ for (const file of files) {
     }
     if (inFence) continue;
     const heading = /^(#{2,6})\s+(.+?)\s*$/.exec(line);
-    if (heading) slugs.add(slugify(heading[2]));
+    if (heading) slugs.add(slugify(headingText(heading[2])));
   }
 
   // Liens intra-page. On ignore les ancres d'un AUTRE fichier (`page.md#slug`).
