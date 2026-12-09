@@ -25,8 +25,13 @@ import {
   setSyslogRing,
 } from "../helpers/retention.js";
 import { asError } from "../helpers/wsText";
+import {
+  describeTcpPressure,
+  measureTcpPressure,
+} from "../helpers/tcpPressure.js";
 
-const WSS = "wss://localhost:5152";
+const PORT = 5152;
+const WSS = `wss://localhost:${PORT}`;
 const ECHO = `${WSS}/nodefony/test/ws/echo`;
 const wsOpts = { rejectUnauthorized: false };
 
@@ -91,6 +96,23 @@ function openHandshaked(): Promise<WebSocket> {
   });
 }
 
+/**
+ * L'échec d'une flotte, augmenté du relevé des ports (#1167) : un `connect`
+ * refusé en `EADDRINUSE` sous Windows peut être l'épuisement des ports
+ * éphémères — le relevé dit si c'en est un, au moment même de l'échec.
+ */
+function fleetError(e: unknown): Error {
+  const err = asError(e);
+  const causes =
+    err instanceof AggregateError
+      ? err.errors.map((x: unknown) => asError(x).message)
+      : [err.message];
+  return new Error(
+    `${causes.join(" · ")} — ${describeTcpPressure(measureTcpPressure(PORT), PORT)}`,
+    { cause: err },
+  );
+}
+
 // Open `n` sockets in bounded batches — a single Promise.all of hundreds of
 // concurrent loopback TLS connects throws AggregateError (dual-stack
 // internalConnectMultiple). Batching is the realistic client behaviour anyway.
@@ -100,7 +122,9 @@ async function openFleet(n: number, batch = 50): Promise<WebSocket[]> {
     const size = Math.min(batch, n - out.length);
     const opened = await Promise.all(
       Array.from({ length: size }, () => openHandshaked()),
-    );
+    ).catch((e: unknown) => {
+      throw fleetError(e);
+    });
     out.push(...opened);
     await wait(15);
   }
