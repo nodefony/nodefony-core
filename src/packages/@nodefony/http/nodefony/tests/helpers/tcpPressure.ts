@@ -259,13 +259,16 @@ export async function waitForPortHeadroom(
         setTimeout(resolve, ms);
       }));
   const start = now();
+  // L'attente se dit quand il y en a EU une : le temps de la mesure seule
+  // (`netstat` met une seconde sous Windows) n'en est pas une.
+  let delayed = false;
   for (;;) {
     const verdict = measure(port);
     const line = describeTcpPressure(verdict, port);
     const free = ephemeralHeadroom(verdict);
     const waited = now() - start;
     if (free === null || free >= needed) {
-      return waited > 0
+      return delayed
         ? `${line} — ${Math.round(waited / 1000)} s d'attente pour ${needed} ports libres`
         : line;
     }
@@ -276,5 +279,6 @@ export async function waitForPortHeadroom(
       );
     }
     await delay(2_000);
+    delayed = true;
   }
 }

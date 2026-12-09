@@ -177,6 +177,19 @@ describe("pression sur les ports — attendre des ports libres (#1167)", () => {
     expect(line).to.match(/^\[ports\] TIME_WAIT 1000 /);
   });
 
+  it("une mesure lente n'est pas une attente : aucune attente annoncée (vu sur la forge Windows)", async () => {
+    let clock = 0;
+    const line = await waitForPortHeadroom(5152, 4000, 150_000, {
+      measure: () => {
+        clock += 1_500; // `netstat` sous Windows : une seconde et demie
+        return windowsVerdict(30);
+      },
+      now: () => clock,
+      delay: () => Promise.reject(new Error("aucune attente n'était due")),
+    });
+    expect(line).to.not.match(/attente/);
+  });
+
   it("la plage du job Windows (70 % prise) : attend que des ports soient RENDUS", async () => {
     const r = replay([13500, 12800, 12000]);
     const line = await waitForPortHeadroom(5152, 4000, 150_000, r.deps);
