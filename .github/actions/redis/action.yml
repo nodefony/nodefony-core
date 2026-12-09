@@ -33,6 +33,9 @@ runs:
         NF_REDIS_PORT: ${{ inputs.port }}
         NF_REDIS_NAME: ${{ inputs.name }}
       run: |
+        # Image tirée par le réessai d'une coupure réseau : `docker run` tire
+        # sans réessai (#1178, gate `scripts/ci/retry-pull.test.mjs`).
+        node scripts/ci/retry-pull.mjs docker pull redis:7-alpine
         docker run -d --name "$NF_REDIS_NAME" -p "$NF_REDIS_PORT":6379 redis:7-alpine \
           redis-server --requirepass "$NF_REDIS_PASSWORD"
 

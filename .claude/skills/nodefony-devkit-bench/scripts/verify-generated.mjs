@@ -62,7 +62,7 @@ import { needsShell } from "./lib/exec-portable.mjs";
 import { extraitEchec, lignesLisibles } from "./lib/extrait-echec.mjs";
 import { MOT_DE_PASSE_POSE, TEMOIN, TEMOIN_ADMIN } from "./lib/identites.mjs";
 import { PORTES } from "./lib/redteam-portes-mcp.mjs";
-import { pullWithRetry } from "./lib/pull-retry.mjs";
+import { pullWithRetry } from "../../../../scripts/ci/retry-pull.mjs";
 import { createRequire } from "node:module";
 
 /**
@@ -778,7 +778,7 @@ function bilanDe(out) {
 
 /**
  * Télécharge l'image d'un service compose, en réessayant une panne réseau
- * passagère (`lib/pull-retry.mjs`) ; toute autre faute échoue tout de suite,
+ * passagère (`scripts/ci/retry-pull.mjs`, règle partagée avec la CI) ; toute autre faute échoue tout de suite,
  * par `run`, qui journalise et nomme la commande.
  */
 function pullImage(compose, service, env) {

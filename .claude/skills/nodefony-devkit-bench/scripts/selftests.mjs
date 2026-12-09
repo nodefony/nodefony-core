@@ -87,7 +87,6 @@ const LOT_ATTENDU = new Set([
   "lib/env-decor.selftest.mjs",
   "lib/extrait-echec.selftest.mjs",
   "lib/exec-portable.selftest.mjs",
-  "lib/pull-retry.selftest.mjs",
   "lib/gate-csp-nonce.selftest.mjs",
   "lib/gate-csrf-partenaire.selftest.mjs",
   "lib/gate-doctor.selftest.mjs",

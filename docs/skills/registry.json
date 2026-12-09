@@ -2,7 +2,7 @@
   "schema": "nodefony.skills-registry/1",
   "standard": "agent-skills",
   "generatedBy": ".claude/skills/nodefony-skill/scripts/skills-doc.mjs",
-  "generatedAt": "2026-12-08",
+  "generatedAt": "2026-12-09",
   "count": 45,
   "repoScripts": [
     {
@@ -2690,6 +2690,40 @@
         "node.js.yml",
         "rerun-unacquired.yml",
         "npm run test:tooling"
+      ],
+      "testedBy": []
+    },
+    {
+      "path": "scripts/ci/retry-pull.mjs",
+      "test": false,
+      "purpose": "Télécharger une image Docker en survivant à une panne RÉSEAU passagère — et à elle seule.",
+      "usage": [
+        "node scripts/ci/retry-pull.mjs [--] docker compose -f docker/docker-compose.yml --profile keycloak pull keycloak"
+      ],
+      "options": [],
+      "env": [],
+      "output": "",
+      "calledBy": [
+        "node.js.yml",
+        "orm.yml",
+        ".claude/skills/nodefony-devkit-bench/scripts/verify-generated.mjs"
+      ],
+      "testedBy": [
+        "scripts/ci/retry-pull.test.mjs"
+      ]
+    },
+    {
+      "path": "scripts/ci/retry-pull.test.mjs",
+      "test": true,
+      "purpose": "Gate — un téléchargement d'image coupé par le RÉSEAU se réessaie, et lui seul (#1178).",
+      "usage": [],
+      "options": [],
+      "env": [],
+      "output": "",
+      "calledBy": [
+        "node.js.yml",
+        "npm run test:tooling",
+        "rerun-unacquired.yml"
       ],
       "testedBy": []
     },

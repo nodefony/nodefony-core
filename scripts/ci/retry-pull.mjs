@@ -1,11 +1,14 @@
+#!/usr/bin/env node
 /**
  * Télécharger une image Docker en survivant à une panne RÉSEAU passagère — et
  * à elle seule.
  *
  * Pourquoi ce fichier existe. Un téléchargement coupé en route
- * (`short read: … unexpected EOF`, vécu sur quay.io pendant le banc du code
- * généré) faisait échouer un test de connexion Keycloak qui n'avait rien
- * cassé, puis le job qui constate les trois moteurs : deux rouges pour rien.
+ * (`short read: … unexpected EOF`, vécu sur quay.io) faisait échouer un banc
+ * qui n'avait rien cassé : le test de connexion Keycloak du banc du code
+ * généré, puis l'étape « Démarrer Keycloak » des tests d'intégration. Une
+ * seule règle pour les deux : le banc l'importe, les workflows lancent la CLI
+ * avant chaque `docker compose … up` (gate : `retry-pull.test.mjs`).
  *
  * Pourquoi réessayer SEULEMENT sur un motif réseau. Une image introuvable, un
  * nom ou une étiquette faux sont des fautes du décor : les réessayer
@@ -13,7 +16,13 @@
  * par « passer » sur une faute intermittente du registre masquerait une
  * vraie panne. La liste est donc FERMÉE, et une sortie inconnue échoue tout
  * de suite.
+ *
+ * Usage : node scripts/ci/retry-pull.mjs [--] <commande…>
+ *
+ * @usage node scripts/ci/retry-pull.mjs [--] docker compose -f docker/docker-compose.yml --profile keycloak pull keycloak
  */
+import { spawnSync } from "node:child_process";
+import { pathToFileURL } from "node:url";
 
 /** Ce qu'écrivent Docker et son registre quand le RÉSEAU lâche, pas le décor. */
 const TRANSIENT_PULL_FAILURES = [
@@ -83,4 +92,39 @@ export function pullWithRetry(pull, options = {}) {
     result = pull();
   }
   return { ...result, attempts: attempt };
+}
+
+/**
+ * Un essai de la commande : sortie capturée pour la juger, puis rejouée telle
+ * quelle pour le journal de l'étape.
+ *
+ * @param {string[]} command - exécutable puis arguments, sans shell.
+ * @returns {{ status: number | null, output: string }}
+ */
+export function runOnce(command) {
+  const res = spawnSync(command[0], command.slice(1), {
+    encoding: "utf8",
+    timeout: 600_000,
+  });
+  const stdout = res.stdout ?? "";
+  // Un exécutable introuvable ne passe que par `error` : le nommer.
+  const stderr = `${res.stderr ?? ""}${res.error ? `${res.error.message}\n` : ""}`;
+  process.stdout.write(stdout);
+  process.stderr.write(stderr);
+  return { status: res.status, output: `${stdout}${stderr}` };
+}
+
+if (
+  process.argv[1] &&
+  import.meta.url === pathToFileURL(process.argv[1]).href
+) {
+  // Le `--` est FACULTATIF : PowerShell peut l'avaler avant l'exécutable.
+  const argv = process.argv.slice(2);
+  const command = argv[0] === "--" ? argv.slice(1) : argv;
+  if (command.length === 0) {
+    process.stderr.write("usage : retry-pull.mjs [--] <commande…>\n");
+    process.exit(64);
+  }
+  const { status } = pullWithRetry(() => runOnce(command));
+  process.exit(status ?? 1);
 }

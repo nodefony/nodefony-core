@@ -39,6 +39,9 @@ runs:
         NF_MONGO_PORT: ${{ inputs.port }}
         NF_MONGO_NAME: ${{ inputs.name }}
       run: |
+        # Image tirée par le réessai d'une coupure réseau : `docker run` tire
+        # sans réessai (#1178, gate `scripts/ci/retry-pull.test.mjs`).
+        node scripts/ci/retry-pull.mjs docker pull "$NF_MONGO_IMAGE"
         docker run -d --name "$NF_MONGO_NAME" -p "$NF_MONGO_PORT":27017 \
           "$NF_MONGO_IMAGE" --replSet "$NF_MONGO_REPLSET" --bind_ip_all
 
