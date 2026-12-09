@@ -940,5 +940,94 @@
       "src/packages/@nodefony/http/nodefony/tests/http/byteStream.test.ts",
       "src/packages/@nodefony/http/nodefony/tests/http/streamLifecycle.test.ts"
     ]
+  },
+  "notification-chat": {
+    "unit": ["src/packages/@nodefony/notification/tests/chatChannel.test.ts"]
+  },
+  "notification-custom-channel": {
+    "unit": [
+      "src/packages/@nodefony/notification/tests/notifier.test.ts",
+      "src/packages/@nodefony/notification/tests/channelsWiring.test.ts"
+    ]
+  },
+  "notification-delivery": {
+    "unit": [
+      "src/packages/@nodefony/notification/tests/notifier.test.ts",
+      "src/packages/@nodefony/notification/tests/notification.test.ts"
+    ],
+    "contract": ["src/nodefony/src/tests/deliveryOutbox.test.ts"]
+  },
+  "notification-dkim": {
+    "unit": ["src/packages/@nodefony/notification/tests/mailChannel.test.ts"],
+    "attack": [
+      "src/packages/@nodefony/notification/tests/mailChannel.attack.test.ts"
+    ]
+  },
+  "notification-email-components": {
+    "unit": [
+      "src/packages/@nodefony/notification/tests/emailComponents.test.ts",
+      "src/packages/@nodefony/notification/tests/showcaseTemplate.test.ts",
+      "src/packages/@nodefony/notification/tests/templateLayout.test.ts"
+    ]
+  },
+  "notification-errors": {
+    "unit": [
+      "src/packages/@nodefony/notification/tests/notifier.test.ts",
+      "src/packages/@nodefony/notification/tests/notification.test.ts",
+      "src/packages/@nodefony/notification/tests/mailChannel.test.ts",
+      "src/packages/@nodefony/notification/tests/templateComposer.test.ts",
+      "src/packages/@nodefony/notification/tests/unsubscribe.test.ts"
+    ]
+  },
+  "notification-in-app": {
+    "unit": [
+      "src/packages/@nodefony/notification/tests/inAppChannel.test.ts",
+      "src/packages/@nodefony/notification/tests/channelsWiring.test.ts"
+    ]
+  },
+  "notification-mail": {
+    "unit": [
+      "src/packages/@nodefony/notification/tests/mailChannel.test.ts",
+      "src/packages/@nodefony/notification/tests/mailPipelinedRefusal.test.ts",
+      "src/packages/@nodefony/notification/tests/mailAttachments.test.ts"
+    ],
+    "attack": [
+      "src/packages/@nodefony/notification/tests/mailChannel.attack.test.ts"
+    ],
+    "integration": [
+      "src/packages/@nodefony/notification/tests/mailpit.test.ts",
+      "src/packages/@nodefony/notification/tests/realSmtp.test.ts"
+    ]
+  },
+  "notification-templates": {
+    "unit": [
+      "src/packages/@nodefony/notification/tests/templateComposer.test.ts",
+      "src/packages/@nodefony/notification/tests/sendTemplate.test.ts",
+      "src/packages/@nodefony/notification/tests/templateLayout.test.ts",
+      "src/packages/@nodefony/notification/tests/inlineStyles.test.ts",
+      "src/packages/@nodefony/notification/tests/checkEmail.test.ts",
+      "src/packages/@nodefony/notification/tests/checkCommand.test.ts",
+      "src/packages/@nodefony/notification/tests/preview.test.ts",
+      "src/packages/@nodefony/notification/tests/sendCommand.test.ts",
+      "src/packages/@nodefony/notification/tests/scaffoldEmails.test.ts",
+      "src/packages/@nodefony/notification/tests/showcaseTemplate.test.ts",
+      "src/packages/@nodefony/notification/tests/invoice.test.ts"
+    ],
+    "integration": [
+      "src/packages/@nodefony/notification/tests/checkCommand.cli.test.ts",
+      "src/packages/@nodefony/notification/tests/sendCommand.cli.test.ts"
+    ]
+  },
+  "notification-unsubscribe": {
+    "unit": ["src/packages/@nodefony/notification/tests/unsubscribe.test.ts"],
+    "attack": [
+      "src/packages/@nodefony/notification/tests/mailChannel.attack.test.ts"
+    ]
+  },
+  "notification-web-push": {
+    "unit": [
+      "src/packages/@nodefony/notification/tests/webPushChannel.test.ts",
+      "src/packages/@nodefony/notification/tests/channelsWiring.test.ts"
+    ]
   }
 }
