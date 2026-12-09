@@ -369,11 +369,16 @@ async function portFreeWithin(
 // perte du canal ne lui parvienne : aucun orphelin, port rendu — ce qui reste
 // prouvé —, mais aucun arrêt propre. Vu rouge sur la forge Windows.
 describe("serveur de dev à la mort du superviseur (#908) — linux · macOS · Windows", () => {
+  // Le troisième champ : le parent est-il le VRAI superviseur, qui demande
+  // `livez` au serveur dès qu'il le voit écouter ? On le tue alors APRÈS cette
+  // requête, jamais avant (#1164) : une connexion restée ouverte, ses octets
+  // jamais lus, retenait le serveur après son arrêt — rouge intermittent sur
+  // macOS, selon que le SIGKILL partait avant ou après la sonde.
   const plumbings = [
-    ["sortie héritée (rendu plain, vrai superviseur)", BENCH],
-    ["sortie en tubes (rendu terminal)", PIPE_PARENT],
+    ["sortie héritée (rendu plain, vrai superviseur)", BENCH, true],
+    ["sortie en tubes (rendu terminal)", PIPE_PARENT, false],
   ] as const;
-  for (const [label, script] of plumbings) {
+  for (const [label, script, probedByParent] of plumbings) {
     it(`superviseur tué net, ${label} : le serveur s'arrête de lui-même et rend son port`, async () => {
       const bench = await launch(300, false, "ok", {
         script,
@@ -381,6 +386,7 @@ describe("serveur de dev à la mort du superviseur (#908) — linux · macOS · 
       });
       const server = await bench.waitFor((e) => e.type === "server");
       const serverPid = server.pid as number;
+      if (probedByParent) await bench.waitFor((e) => e.type === "request");
       expect(isPidAlive(serverPid)).to.equal(true);
       expect(await portFree(bench.port), "port jamais occupé").to.equal(false);
       bench.supervisor.kill("SIGKILL");

@@ -70,6 +70,19 @@ if (process.env.NF_DEV_CHILD === "1") {
     const { terminateOnSupervisorLoss } =
       await import("../../../service/dev/devChannel.ts");
     const server = createServer();
+    // Le superviseur sonde ce port, puis y demande `livez` en HTTP (#1164) :
+    // une requête que ce faux serveur ne lit jamais. Le test attend qu'elle
+    // soit arrivée (`request`) pour tuer le superviseur à coup sûr APRÈS elle
+    // — la course qui rougissait par intermittence sur la forge macOS.
+    // `readable` observe sans consommer : les octets restent en attente.
+    const sockets = new Set();
+    server.on("connection", (socket) => {
+      sockets.add(socket);
+      socket.once("close", () => sockets.delete(socket));
+      socket.once("readable", () => {
+        if (socket.readableLength > 0) report({ type: "request" });
+      });
+    });
     await new Promise((resolve) =>
       server.listen(config.ports[0], "127.0.0.1", resolve),
     );
@@ -83,9 +96,18 @@ if (process.env.NF_DEV_CHILD === "1") {
         trace("terminate");
         for (let i = 0; i < 32; i++) process.stdout.write(`arrêt ${i}\n`);
         await new Promise((resolve) => process.stdout.write("fin\n", resolve));
-        trace("écrit");
+        trace(
+          `écrit — connexions ${sockets.size}, ressources ${process.getActiveResourcesInfo().join(",")}`,
+        );
         await new Promise((resolve) => setImmediate(resolve));
-        await new Promise((resolve) => server.close(resolve));
+        // `close()` attend la fin de chaque connexion, et une connexion dont
+        // les octets restent non lus n'émet jamais `end` : le faux serveur
+        // restait vivant (#1164). Le vrai les détruit au bout de son délai de
+        // grâce (`serverShutdown.ts#createDrainTerminator`) ; ce banc n'en a
+        // pas, il les détruit aussitôt.
+        const closed = new Promise((resolve) => server.close(resolve));
+        for (const socket of sockets) socket.destroy();
+        await closed;
         trace("fermé");
         writeFileSync(config.lossWitness, String(code));
         process.exit(code);
