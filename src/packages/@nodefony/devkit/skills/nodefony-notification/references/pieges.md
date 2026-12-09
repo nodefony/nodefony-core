@@ -1210,6 +1210,15 @@ element`), pas le nom de la propriété. Seule une propriété inconnue des
   que les hôtes des services connus (`fcm.googleapis.com`, `*.push.services.mozilla.com`,
   `*.push.apple.com`, `*.notify.windows.com`) avant de le ranger.
 
+### `sent`, le service worker reçoit, et rien ne s'affiche
+
+- **Cause** : le SYSTÈME bloque les notifications du navigateur (macOS : Réglages Système →
+  Notifications → le navigateur ; Windows : Paramètres → Système → Notifications), ou un mode
+  Concentration / Ne pas déranger est actif. Le service de poussée a accepté (201), le
+  navigateur a déchiffré, `showNotification` a réussi — l'affichage seul est refusé, sans erreur.
+- **Geste** : autoriser le navigateur dans les réglages du système, couper la concentration,
+  renvoyer. Pour départager : le service worker peut `postMessage` à la page ce qu'il reçoit.
+
 ### Un `410` dans le journal, et l'abonnement n'est pas signalé
 
 - **Cause** : voulu. FCM rend parfois `410` sur un abonnement NEUF, puis `201` (constaté sur
