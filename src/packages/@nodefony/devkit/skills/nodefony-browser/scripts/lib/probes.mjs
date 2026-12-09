@@ -584,16 +584,27 @@ export function parseWaitMs(raw) {
 }
 
 /**
+ * Verdicts qui sont des DONNÉES, pas des jugements : « aucune notification »
+ * peut être le bon résultat. Ils n'entrent pas dans l'agrégat — sinon activer
+ * la famille seule rendrait toujours « ALERTE ». Liste FERMÉE : un verdict
+ * inconnu reste un doute, donc une alerte.
+ */
+export const DATA_VERDICTS = new Set(["LEVÉES", "AUCUNE"]);
+
+/**
  * Agrège les verdicts des familles mesurées en un verdict de page.
  *
  * « OK » seulement si TOUT est OK : un verdict global qui moyenne cache
  * précisément l'alerte qu'on cherchait.
  *
  * @param {string[]} verdicts - les verdicts des familles actives.
- * @returns {"OK"|"ALERTE"} l'état le plus défavorable rencontré.
+ * @returns {"OK"|"ALERTE"|null} l'état le plus défavorable rencontré ; `null`
+ *   quand aucune famille ne juge (seulement des données) — pas de verdict.
  */
 export function verdictGlobal(verdicts) {
-  return verdicts.every((v) => v === "OK") ? "OK" : "ALERTE";
+  const judged = verdicts.filter((v) => !DATA_VERDICTS.has(v));
+  if (judged.length === 0) return null;
+  return judged.every((v) => v === "OK") ? "OK" : "ALERTE";
 }
 
 /**
