@@ -2,7 +2,7 @@
 
 Chaque piège de `pieges.md` renvoie ici : la phrase de la norme, recopiée telle quelle, puis la règle que `@nodefony/notification` en applique — ou ce que l'application doit faire elle-même. Les ancres `fichier.ts#Symbole` sont relatives au paquet `@nodefony/notification` (cœur : `nodefony`). « Délégué à `nodemailer` » : le module ne l'écrit pas, il règle le transport pour que ce soit tenu.
 
-Sommaire : [Format](#format) · [Transport](#transport) · [MIME](#mime) · [Images](#images) · [Pièces jointes](#pièces-jointes) · [Sujet accentué](#sujet-accentué) · [Langue](#langue) · [HTML](#html) · [Thème sombre](#thème-sombre) · [Authentification](#authentification) · [Clé DKIM](#clé-dkim) · [Désinscription](#désinscription) · [Joker DNS](#joker-dns) · [Ce que le module ne vérifie pas](#ce-que-le-module-ne-vérifie-pas)
+Sommaire : [Format](#format) · [Transport](#transport) · [MIME](#mime) · [Images](#images) · [Pièces jointes](#pièces-jointes) · [Sujet accentué](#sujet-accentué) · [Langue](#langue) · [HTML](#html) · [Thème sombre](#thème-sombre) · [Authentification](#authentification) · [Clé DKIM](#clé-dkim) · [Désinscription](#désinscription) · [Joker DNS](#joker-dns) · [Webhook entrant](#webhook-entrant) · [Ce que le module ne vérifie pas](#ce-que-le-module-ne-vérifie-pas)
 
 ---
 
@@ -336,6 +336,35 @@ Ce que la règle donne en pratique :
 - **Un nom qui a son propre enregistrement l'emporte sur le joker** : le TXT `<sélecteur>._domainkey` publié masque `*.<domaine>` ; tant qu'il n'existe pas (ou que la zone n'est pas activée), la requête reçoit la réponse du joker — souvent un `CNAME` ou un `A`, jamais le TXT attendu.
 - **Un enregistrement vide en dessous compte aussi** : un nom intermédiaire qui existe (même sans données) interdit la synthèse pour tout ce qui est plus bas.
 - **Diagnostic** : une réponse `CNAME` à la place du TXT dit que la zone servie n'a pas changé (version non activée, nom mal saisi, domaine ajouté deux fois par la console).
+
+---
+
+## Webhook entrant
+
+Canal `chat` : un `POST` JSON vers l'adresse qu'une messagerie d'équipe délivre. Aucune norme ne fixe le CORPS — chaque messagerie a le sien (Slack, Mattermost, Rocket.Chat et Google Chat lisent `{ "text": … }`, Discord `content`, un flux Teams sa carte) : le module envoie `body` tel quel, sinon `{ text }`.
+
+**RFC 8259 (JSON)** — <https://www.rfc-editor.org/rfc/rfc8259#section-8.1>
+
+> §8.1 : "JSON text exchanged between systems that are not part of a closed ecosystem MUST be encoded using UTF-8 [RFC3629]."
+
+> §11 : "Note: No "charset" parameter is defined for this registration. Adding one really has no effect on compliant recipients."
+
+**RFC 9110 (HTTP)** — <https://www.rfc-editor.org/rfc/rfc9110#section-15.4>
+
+> §15.4 : "The 3xx (Redirection) class of status code indicates that further action needs to be taken by the user agent in order to fulfill the request."
+
+**RFC 6585** — <https://www.rfc-editor.org/rfc/rfc6585#section-4>
+
+> §4 (429) : "The response representations SHOULD include details explaining the condition, and MAY include a Retry-After header indicating how long to wait before making a new request."
+
+Ce que Nodefony en fait :
+
+- **UTF-8** : `JSON.stringify` puis `content-type: application/json; charset=utf-8` — le paramètre est sans effet pour un récepteur conforme, et certaines messageries le demandent dans leur documentation. `nodefony/src/channels/ChatChannel.ts#ChatChannel`.
+- **Aucune redirection suivie** (`maxRedirects: 0`) : la « suite » d'une redirection pourrait viser une adresse interne ; un 3xx est un échec définitif.
+- **429 et 5xx réessayés, sans lire `Retry-After`** (un MAY) : la file applique son délai croissant.
+- **Toute sortie passe par `fetchPublic`** (`@nodefony/security`) : IP vérifiée PUIS épinglée, réseau privé refusé sauf `allowPrivate` sur l'adresse de configuration, délai total, réponse bornée à 1 Kio — ADR-0031 N6, scénario S-notif-19.
+
+À la charge de l'application : le corps attendu par SA messagerie, et le secret de l'adresse.
 
 ---
 

@@ -14459,34 +14459,37 @@
     },
     {
       "name": "nodefony-notification",
-      "summary": "Envoie un courriel depuis une application Nodefony par le module `@nodefony/notification` : gabarit généré par `nodefony create notification` (déjà traduit et contrôlé), envoi en une ligne par `sendTemplate`, et la preuve avant de dire « envoyé » — contrôle hors ligne `notification:check`, aperçu, Mailpit, puis un vrai fournisseur.",
+      "summary": "Envoie un message depuis une application Nodefony par `@nodefony/notification` : courriel (gabarit généré par `nodefony create notification`, traduit et contrôlé, envoyé en une ligne par `sendTemplate`), notification dans l'application ouverte (`inApp`, par le temps réel) et alerte vers une messagerie d'équipe (`chat`, webhook Slack, Mattermost, Teams, Discord).",
       "family": "Autres",
       "version": "1.0.0",
       "keywords": [
         "@nodefony/notification",
         "sendTemplate",
+        "inApp",
+        "chat",
         "notification:check"
       ],
       "triggers": [
         "envoyer un courriel",
         "envoyer un e-mail",
         "mail de bienvenue",
-        "facture par mail",
         "newsletter",
-        "gabarit de mail",
         "mon mail arrive en spam",
         "le mail s'affiche mal dans Gmail",
         "configurer SMTP",
         "Mailpit",
         "DKIM",
-        "DMARC",
         "lien de désinscription",
+        "notification dans l'application",
+        "cloche de notifications",
+        "alerter le canal Slack",
+        "webhook Teams",
         "sendTemplate"
       ],
-      "description": "Envoie un courriel depuis une application Nodefony par le module `@nodefony/notification` : gabarit généré par `nodefony create notification` (déjà traduit et contrôlé), envoi en une ligne par `sendTemplate`, et la preuve avant de dire « envoyé » — contrôle hors ligne `notification:check`, aperçu, Mailpit, puis un vrai fournisseur. Porte plus de cent pièges vécus sur Gmail, Apple Mail, Outlook et de vrais serveurs SMTP (centrage, images intégrées, version texte, DKIM, DNS, désinscription, codes d'erreur), les normes qui font foi et ce que chaque messagerie lit du HTML. À charger AVANT d'écrire un gabarit de courriel ou un appel d'envoi. Déclencheurs : \"envoyer un courriel\", \"envoyer un e-mail\", \"mail de bienvenue\", \"facture par mail\", \"newsletter\", \"gabarit de mail\", \"mon mail arrive en spam\", \"le mail s'affiche mal dans Gmail\", \"configurer SMTP\", \"Mailpit\", \"DKIM\", \"DMARC\", \"lien de désinscription\", \"sendTemplate\".",
+      "description": "Envoie un message depuis une application Nodefony par `@nodefony/notification` : courriel (gabarit généré par `nodefony create notification`, traduit et contrôlé, envoyé en une ligne par `sendTemplate`), notification dans l'application ouverte (`inApp`, par le temps réel) et alerte vers une messagerie d'équipe (`chat`, webhook Slack, Mattermost, Teams, Discord). Porte la preuve avant de dire « envoyé » — `notification:check`, aperçu, Mailpit, vrai fournisseur — et plus de cent pièges vécus (Gmail, Apple Mail, Outlook, SMTP réel, DKIM, DNS, désinscription, présence, adresse de webhook secrète, codes d'erreur). À charger AVANT d'écrire un gabarit ou un appel d'envoi. Déclencheurs : \"envoyer un courriel\", \"envoyer un e-mail\", \"mail de bienvenue\", \"newsletter\", \"mon mail arrive en spam\", \"le mail s'affiche mal dans Gmail\", \"configurer SMTP\", \"Mailpit\", \"DKIM\", \"lien de désinscription\", \"notification dans l'application\", \"cloche de notifications\", \"alerter le canal Slack\", \"webhook Teams\", \"sendTemplate\".",
       "cost": {
-        "bodyLines": 396,
-        "approxTokens": 5027
+        "bodyLines": 464,
+        "approxTokens": 5892
       },
       "requires": [],
       "resources": {
@@ -14536,7 +14539,7 @@
           {
             "key": "description de 1 à 1024 caractères",
             "ok": true,
-            "detail": "929",
+            "detail": "1015",
             "advisory": false
           },
           {
@@ -14578,7 +14581,7 @@
           {
             "key": "corps < 500 lignes",
             "ok": true,
-            "detail": "396",
+            "detail": "464",
             "advisory": true
           }
         ]
