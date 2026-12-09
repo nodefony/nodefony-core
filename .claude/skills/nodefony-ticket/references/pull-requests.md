@@ -21,14 +21,14 @@ couvre ce qui suit l'ouverture.
 `gh pr create` laisse vide la colonne de droite. Une PR à moitié remplie ne se trie pas sur le
 tableau, ne dit pas quelle version elle prépare, et ne mène pas à son ticket.
 
-| Champ           | Valeur                                  | D'où elle vient                                                  |
-| --------------- | --------------------------------------- | ---------------------------------------------------------------- |
-| **Assignees**   | l'auteur (`@me`)                        | toujours                                                         |
-| **Milestone**   | le jalon du ticket                      | le ticket ; plusieurs tickets de jalons différents = à trancher  |
-| **Labels**      | les labels du ticket (le lot, `10.0.1`) | le ticket                                                        |
-| **Projects**    | le tableau de bord des tickets          | le même que `ticket-open.mjs`                                    |
-| **Development** | le ticket                               | mot-clé vers `dev` ; À LA MAIN vers `release/*` — voir §2        |
-| **Reviewers**   | aucun                                   | projet solo : GitHub refuse qu'un auteur se relise ; la CI relit |
+| Champ           | Valeur                                  | D'où elle vient                                                   |
+| --------------- | --------------------------------------- | ----------------------------------------------------------------- |
+| **Assignees**   | l'auteur (`@me`)                        | toujours                                                          |
+| **Milestone**   | le jalon du ticket                      | le ticket ; plusieurs tickets de jalons différents = à trancher   |
+| **Labels**      | les labels du ticket (le lot, `10.0.1`) | le ticket                                                         |
+| **Projects**    | **aucun** — la PR n'a pas de carte      | elle se lit sur la carte de son ticket (« Linked pull requests ») |
+| **Development** | le ticket                               | mot-clé vers `dev` ; À LA MAIN vers `release/*` — voir §2         |
+| **Reviewers**   | aucun                                   | projet solo : GitHub refuse qu'un auteur se relise ; la CI relit  |
 
 Le ticket se trouve au corps (`Refs #N`, `Closes #N`) ou en tête du nom de branche
 (`fix/797-…`). Un seul geste remplit tout ce qui peut l'être, et dit le reste :
@@ -38,8 +38,13 @@ node .claude/skills/nodefony-ticket/scripts/pr-complete.mjs 799 --dry-run   # le
 node .claude/skills/nodefony-ticket/scripts/pr-complete.mjs 799             # l'applique
 ```
 
-Une PR ajoutée au tableau n'en trouble pas les automates : l'empreinte et `ticket:lint` ne
-retiennent que les items qui sont des tickets (`content.number`).
+🔴 **Le tableau ne porte que les TICKETS — jamais une PR.** Une PR au tableau y devient une
+seconde carte que personne n'entretient : ni l'empreinte ni `ticket:lint` ne lisent son statut.
+Vécu : #1181 restait « Todo » à côté de son ticket #1176 « In Progress », et 114 cartes de PR
+noyaient le tableau. La PR se lit sur la carte de son ticket, par le champ « Linked pull requests »
+de la vue (à cocher dans les champs de la vue : l'API ne pilote pas les vues). `pr-complete` RETIRE
+une PR trouvée au tableau ; `ticket:lint` la signale (`PR-AU-TABLEAU`), comme une PR ouverte vers
+`dev` qui ne cite aucun ticket (`PR-SANS-TICKET`) — un correctif à chaud prend un ticket de trace.
 
 ## 2. « Development » — par mot-clé vers `dev`, à la main ailleurs, jamais par l'API
 

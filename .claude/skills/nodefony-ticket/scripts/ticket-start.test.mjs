@@ -17,6 +17,7 @@ import {
   openingCommitMessage,
   prBody,
   ticketBranches,
+  isFinishedBranch,
 } from "./ticket-start.mjs";
 
 const REMOTE = ["dev", "main", "release/10.0.x"];
@@ -198,5 +199,20 @@ describe("leaveBlocker — on ne quitte pas des commits non poussés (#796, revu
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe("isFinishedBranch — une branche fusionnée n'est jamais reprise (#1183)", () => {
+  it("PR fusionnée, aucune ouverte : la branche est finie", () => {
+    expect(isFinishedBranch([{ state: "MERGED" }])).toBe(true);
+  });
+  it("une PR ouverte dessus : la branche vit encore", () => {
+    expect(isFinishedBranch([{ state: "MERGED" }, { state: "OPEN" }])).toBe(
+      false,
+    );
+  });
+  it("sans PR, ou PR fermée sans fusion : la branche se reprend", () => {
+    expect(isFinishedBranch([])).toBe(false);
+    expect(isFinishedBranch([{ state: "CLOSED" }])).toBe(false);
   });
 });
