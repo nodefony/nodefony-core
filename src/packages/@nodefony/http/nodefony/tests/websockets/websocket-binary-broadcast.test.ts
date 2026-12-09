@@ -302,6 +302,25 @@ describe("WEBSOCKETS BROADCAST", function () {
     await Promise.all([wsClose(wsA), wsClose(wsB)]);
   });
 
+  // #1199 — la diffusion d'une route n'atteint pas les sockets d'une AUTRE
+  // route du même serveur (vécu : une frame `bc-2-…` tombée dans la socket
+  // JSON-RPC d'un autre banc). Témoin sans délai : la diffusion part avant
+  // l'écho de B, sur la même boucle ; si elle avait atteint B, ce serait SA
+  // première frame.
+  it("broadcast d'une route n'atteint pas les clients d'une autre route", async () => {
+    const wsA = openWs(BC_URL);
+    const wsB = openWs(`${WSS}/nodefony/test/ws/echo`);
+    await Promise.all([wsHandshake(wsA), wsHandshake(wsB)]);
+    const payload = "bc-route-" + Date.now();
+    const firstOfA = wsNextText(wsA);
+    const firstOfB = wsNextText(wsB);
+    wsA.send(payload);
+    expect(await firstOfA).to.equal(payload);
+    wsB.send(JSON.stringify({ temoin: payload }));
+    expect(JSON.parse(await firstOfB)).to.deep.equal({ temoin: payload });
+    await Promise.all([wsClose(wsA), wsClose(wsB)]);
+  });
+
   it("Disconnected client does not receive broadcast", async () => {
     const wsA = openWs(BC_URL);
     const wsB = openWs(BC_URL);

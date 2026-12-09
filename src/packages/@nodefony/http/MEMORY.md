@@ -116,7 +116,7 @@ La reconnaissance « table absente » couvre les trois dialectes (aucun code d'e
 | `isWebsocketContext` | `src/context/websocket/isWebsocketContext.ts` | Garde `ContextType → WebsocketContext` par `type === "websocket"`, jamais `instanceof` (deux copies installées). Un faux contexte de test déclare `type`. |
 | `protocolNameOf` / `alpnProtocolOf` | `src/context/transport.ts` | Règles UNIQUES du vocabulaire du transport. `type` (`http`|`websocket`, OTel `network.protocol.name`) ← identité du serveur ; `alpnProtocol` (`http/1.1`|`h2`|`h2c`, IANA ALPN) CONSTATÉ sur la requête (`httpVersionMajor`, puis `Http2Session.alpnProtocol`), jamais déduit du serveur. Unions OUVERTES. |
 | `HttpResponse` | `src/context/http/Response.ts` | Réserve d'en-têtes (liste plate, noms en minuscules) remise en UN `writeHead(statut, liste)` — cf « Réserve d'en-têtes ». `writeHead()` : sanitize statusMessage ASCII + `x-request-id`/`traceparent`. `setBody()`, `setLength()`, `redirect()`. |
-| `WebsocketResponse` | `src/context/websocket/Response.ts` | `connection` assigné dans constructeur. API: `send()`, `broadcast()` (wss.clients forEach), `close(code, msg)` |
+| `WebsocketResponse` | `src/context/websocket/Response.ts` | `connection` assigné dans constructeur. API: `send()`, `broadcast()` (sockets de la même route : `context.broadcastGroup.peers`), `close(code, msg)` |
 | `HttpError` | `src/errors/httpError.ts` | Extends `nodefonyError`. Props: `controller`, `action`, `jsonResponse` — extraits de `context.resolver`, typé `IRouteResolver` (contrat de http, évite l'import circulaire avec `@nodefony/framework`) |
 
 ## Certificates TLS — service + CLI
@@ -295,7 +295,7 @@ Chaque dossier servi (`addMount` ET racines `addDirectory`) passe par `createSta
   - **Single host** : **`SO_REUSEPORT`** (Node 23.1+, repo Node 26) → passer `listen({ port, host, reusePort: true })` → N process Node sur le MÊME port, kernel OS répartit. Remplace PM2-cluster. Feature cible Phase 16 : `nodefony <env> --workers N` (fork Kernel + reusePort). Alt : `node:cluster`.
   - **Test local** : N instances/N ports + round-robin client (zéro code).
 - **Viable** car HTTP full stateless JWT ([[project_security_stateless_http_decision]]) → pas de session RAM à partager, pas de sticky.
-- ⚠️ **Cross-process** : `broadcast()` (`wss.clients.forEach`) et le pub/sub realtime ne touchent que les clients du MÊME worker → fan-out cross-process = **Redis pub/sub (Phase 13** [[project_phase13_realtime_redis_client]]). Idem stats Studio (per-instance). Détails : [[project_multiprocess_scaling]].
+- ⚠️ **Cross-process** : `broadcast()` (groupe de la route) et le pub/sub realtime ne touchent que les clients du MÊME worker → fan-out cross-process = **Redis pub/sub (Phase 13** [[project_phase13_realtime_redis_client]]). Idem stats Studio (per-instance). Détails : [[project_multiprocess_scaling]].
 - Mesure stress : Node mono-thread sature ~1 cœur ≈ 400 req/s sur loopback, dégradation gracieuse (1600 conns concurrentes, 0,04 % err, 0 crash).
 
 ## Request Tracing — requestId
@@ -713,7 +713,7 @@ sans session démarrée. `acceptParser` sans en-tête → singleton `ACCEPT_ANY`
 
 **Binary WS** : `context?.send(buf, "binary")` server-side ; `ws.send(Buffer)` client-side. Envois séquentiels : utiliser `wsCollectBinary(ws, n)` côté test (collect all then assert) — pattern `await` frame par frame timeout.
 
-**Broadcast** : `context.broadcast(str)` → `wss.clients.forEach(send)` — inclut l'émetteur.
+**Broadcast** : `context.broadcast(str)` → sockets de la MÊME route, émetteur compris. `BroadcastGroup` (`wsBroadcastGroups.ts`) : 1 `Set` par route ouverte et par serveur (`WeakMap<WebSocketServer, Map<clé, groupe>>`), clé = nom de route sinon chemin. Inscription dans `connect()` APRÈS l'écouteur `close` ; retrait dans `onClose` (groupe vidé → sorti de la table). Le contexte garde la référence (`broadcastGroup`) : diffusion = parcours `for…of`, 0 recherche (A/B : `for…of` < `forEach` < `wss.clients.forEach`). Jamais `wss.clients` : il mêle toutes les routes du port.
 
 **url.parse interdit** : remplacé par `new URL(str, "http://localhost")` — `url.parse()` deprecated Node.js v22+.
 

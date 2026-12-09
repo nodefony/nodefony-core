@@ -14,11 +14,13 @@ import {
   NOT_FOUND_CLOSE_CODE,
   ORIGIN_REFUSED_CLOSE_CODE,
 } from "nodefony";
-import Ws from "ws";
+import Ws, { WebSocketServer } from "ws";
 import type { IncomingMessage } from "node:http";
 import WebsocketResponse from "./Response.js";
 import type { IUpgradeAdmission } from "../../servers/upgradeDispatch.js";
 import { toWsCloseReason } from "./wsCloseReason.js";
+import { broadcastKeyOf, joinBroadcastGroup } from "./wsBroadcastGroups.js";
+import type { BroadcastGroup } from "./wsBroadcastGroups.js";
 import { URL } from "node:url";
 import { HTTPMethod } from "../Context.js";
 import type { IResolvedRoute } from "../../../interfaces/IRouting";
@@ -211,6 +213,11 @@ class WebsocketContext extends Context implements IWebsocketContextInterface {
   // While false, an error aborts the request before any listener can release
   // the DI scope, so HttpKernel must clean up explicitly.
   teardownWired: boolean = false;
+  /**
+   * Le groupe de diffusion de la connexion — sa route —, posé à l'ouverture et
+   * rendu `null` à la fermeture : `broadcast()` n'atteint que ce groupe (#1199).
+   */
+  broadcastGroup: BroadcastGroup | null = null;
   connection: Ws | null = null;
   /**
    * Fenêtre de la borne de débit entrante — `null` tant que la borne est
@@ -426,6 +433,15 @@ class WebsocketContext extends Context implements IWebsocketContextInterface {
     );
     // Teardown is now wired: onClose → fire("onFinish") → leaveScope + clean.
     this.teardownWired = true;
+    // Inscrite APRÈS l'écouteur `close` : toute socket inscrite a de quoi se
+    // désinscrire, sans écouteur de plus.
+    if (this.server instanceof WebSocketServer) {
+      this.broadcastGroup = joinBroadcastGroup(
+        this.server,
+        broadcastKeyOf(this.resolver?.route, this.request.url),
+        this.connection,
+      );
+    }
     // `ws` lit le flux dès l'acceptation : une trame que le client envoie
     // aussitôt l'ouverture serait émise PENDANT les écouteurs `onConnect`, avant
     // l'écouteur `message` posé ci-dessous — perdue sans un mot (#1041). En
@@ -831,6 +847,10 @@ class WebsocketContext extends Context implements IWebsocketContextInterface {
   }
 
   onClose(code: number, reason: Buffer) {
+    if (this.broadcastGroup !== null && this.connection !== null) {
+      this.broadcastGroup.leave(this.connection);
+      this.broadcastGroup = null;
+    }
     const description = reason.toString();
     this.log(
       `${logColor.cyan("URL")} : ${this.url}  ${logColor.cyan("FROM")} : ${this.remoteAddress} ${logColor.cyan("ORIGIN")} : ${this.originUrl?.host} ${logColor.cyan("ID")} : ${this.requestId} ${logColor.cyan("Description")} : ${description}`,

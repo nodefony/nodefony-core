@@ -163,12 +163,27 @@ class WebsocketResponse {
     });
   }
 
+  /**
+   * Diffuse un message à toutes les sockets ouvertes sur la MÊME route que
+   * celle-ci, émetteur compris.
+   *
+   * Pas aux clients des autres routes du serveur : un serveur WebSocket sert
+   * toutes les routes d'un port, et diffuser à tous laissait un client écrire
+   * dans les sockets JSON-RPC du temps réel ou de la console (#1199). Une
+   * diffusion entre routes, entre salons ou entre processus passe par les
+   * canaux du temps réel (`@nodefony/realtime`). Un client lent est sauté ou
+   * fermé selon la contre-pression configurée.
+   *
+   * @param data - le message ; à défaut, le corps rendu de la réponse
+   * @param type - `"binary"` pour envoyer un `Buffer` tel quel en trame binaire
+   */
   broadcast(data?: Buffer | string | null, type?: BufferEncoding): void {
     const payload = data ?? this.body;
     if (!payload) return;
 
     const wss = this.context.server as WebSocketServer | null;
-    if (!wss) return;
+    const group = this.context.broadcastGroup;
+    if (!wss || group === null) return;
 
     // R4 — parité avec send() : en binaire le Buffer part TEL QUEL (un
     // `.toString()` forcé corromprait les octets non-UTF-8 et changerait
@@ -189,22 +204,22 @@ class WebsocketResponse {
         this.log(error, "ERROR");
       }
     };
-    wss.clients.forEach((client) => {
+    for (const client of group.peers) {
       if (client.readyState !== Ws.OPEN) {
-        return;
+        continue;
       }
       // Backpressure SORTANTE (G1) : un client lent ne doit pas plomber la
       // diffusion ni gonfler la RAM serveur → on le saute (drop) / ferme (close).
       const decision = decideSend(client, max, policy, closeAfterDrops);
       if (decision !== "send") {
         this.logFirstDrop(client, decision, max);
-        return;
+        continue;
       }
       // Callback OBLIGATOIRE : sans lui, une erreur d'écriture async (client
       // parti mi-broadcast) est émise en event "error" du socket au lieu
       // d'être absorbée ici.
       client.send(sendData, onWriteError);
-    });
+    }
   }
 
   /**

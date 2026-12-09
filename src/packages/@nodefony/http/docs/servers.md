@@ -1062,6 +1062,11 @@ l'orchestrateur ; sur une seule machine, `nodefony cluster -w N` fork des worker
 conséquence : `broadcast()` ne touche que les clients du **même** worker — un fan-out inter-processus
 demande le backplane realtime.
 
+**Portée de `broadcast()`.** Une diffusion n'atteint que les sockets ouvertes sur la **même route**
+que l'émetteur, émetteur compris (`wsBroadcastGroups.ts#BroadcastGroup`) — jamais les clients des
+autres routes, que le même serveur WebSocket sert sur le même port. Diffuser entre routes ou entre
+salons d'une même route est le travail des canaux du temps réel (`@nodefony/realtime`).
+
 ## 📜 Normes appliquées
 
 | Domaine                               | Norme              | Ancrage                                                                                         |
