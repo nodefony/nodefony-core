@@ -80,8 +80,12 @@ Puis un manifeste principal écrit par l'application, un `EXT-X-MEDIA:TYPE=AUDIO
 > et refait ce calage à chaque relecture de la liste tant qu'aucun segment son n'a été lu.
 > Le décalage s'additionne alors (constaté : +168 s par relecture, son jamais revenu). **C**
 > Le geste : `-hls_flags …+program_date_time` sur **chaque** sortie (RFC 8216 § 4.3.2.6).
-> hls.js cale alors les langues sur l'heure, sans cumul. Le direct mesuré sur la même chaîne
-> n'a plus eu de son qui ne revient pas. **C**
+> hls.js cale alors les langues sur l'heure. Le calage est refait à l'identique : sur la même
+> chaîne, les recalages répétés restent à un écart nul au lieu de s'additionner. **C** Que le
+> son revienne alors, cela se vérifie sur la cible : Chrome sans écran, qui échoue à décoder
+> cette HD, n'a jamais rendu les horodatages vidéo que le son attend (`WAITING_INIT_PTS`).
+> Second chemin vers le cumul : pendant cette attente, hls.js recale la piste par numéro à
+> chaque tour (`loadFragment`). **C**
 > Les dates ne sont pas parfaites : chaque sortie prend la sienne à son démarrage. Mesuré : 9 ms
 > d'écart entre image et son sur une source de test, mais 0,57 à 0,67 s, constant, sur une
 > source RTSP de diffusion. hls.js le corrige au premier segment son lu.
