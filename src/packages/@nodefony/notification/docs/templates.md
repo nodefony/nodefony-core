@@ -7,6 +7,7 @@ topic: notification-templates
 section: "Messages sortants"
 audience: [developer]
 tags: [notification, mail, templates, eta, i18n, preview, caniemail]
+order: 20
 version: "doc"
 status: draft
 updated: 2026-12-09

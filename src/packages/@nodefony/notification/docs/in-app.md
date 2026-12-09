@@ -7,6 +7,7 @@ topic: notification-in-app
 section: "Messages sortants"
 audience: [developer]
 tags: [notification, inapp, realtime, presence]
+order: 60
 version: "doc"
 status: draft
 updated: 2026-12-09

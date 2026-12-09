@@ -7,6 +7,7 @@ topic: notification-chat
 section: "Messages sortants"
 audience: [developer]
 tags: [notification, chat, webhook, slack, teams, ssrf]
+order: 80
 version: "doc"
 status: draft
 updated: 2026-12-09

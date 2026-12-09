@@ -7,6 +7,7 @@ topic: notification-email-components
 section: "Messages sortants"
 audience: [developer]
 tags: [notification, mail, html, css, components, dark-mode]
+order: 30
 version: "doc"
 status: draft
 updated: 2026-12-09

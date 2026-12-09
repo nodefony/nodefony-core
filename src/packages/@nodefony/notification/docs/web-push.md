@@ -7,6 +7,7 @@ topic: notification-web-push
 section: "Messages sortants"
 audience: [developer]
 tags: [notification, webpush, vapid, service-worker, rfc8030, rfc8291, rfc8292]
+order: 70
 version: "doc"
 status: draft
 updated: 2026-12-09

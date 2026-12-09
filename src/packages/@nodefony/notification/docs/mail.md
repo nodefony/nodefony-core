@@ -7,6 +7,7 @@ topic: notification-mail
 section: "Messages sortants"
 audience: [developer]
 tags: [notification, mail, smtp, mailpit, attachments]
+order: 10
 version: "doc"
 status: draft
 updated: 2026-12-09

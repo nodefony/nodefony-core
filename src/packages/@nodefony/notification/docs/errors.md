@@ -7,6 +7,7 @@ topic: notification-errors
 section: "Messages sortants"
 audience: [developer]
 tags: [notification, errors, codes]
+order: 110
 version: "doc"
 status: draft
 updated: 2026-12-09

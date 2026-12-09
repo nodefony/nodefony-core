@@ -7,6 +7,7 @@ topic: notification-delivery
 section: "Messages sortants"
 audience: [developer]
 tags: [notification, outbox, retry, lease, transaction, at-least-once]
+order: 90
 version: "doc"
 status: draft
 updated: 2026-12-09

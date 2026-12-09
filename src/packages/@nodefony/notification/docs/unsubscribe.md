@@ -7,6 +7,7 @@ topic: notification-unsubscribe
 section: "Messages sortants"
 audience: [developer]
 tags: [notification, mail, unsubscribe, rfc8058, list-unsubscribe, consent]
+order: 50
 version: "doc"
 status: draft
 updated: 2026-12-09

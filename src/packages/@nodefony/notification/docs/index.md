@@ -143,47 +143,69 @@ Un canal que le module ne livre pas (SMS) : [Écrire un canal](custom-channel.md
 
 ### [`mail`](mail.md) — le courriel par SMTP
 
-Envoyer un courriel, l'essayer dans Mailpit puis chez un vrai fournisseur, joindre des pièces. À lire pour le premier envoi ; commence par son « Démarrage rapide ».
+Un courriel part par SMTP sans que l'application recode la file ni les réessais. La page montre
+Mailpit en développement, l'essai chez un vrai fournisseur (`notification:send`), et les pièces
+jointes par clé qui ne gonflent pas la mémoire. À lire en premier ; entrée : son « Démarrage rapide ».
 
 ### [`templates`](templates.md) — gabarits traduits, aperçu, contrôle hors ligne
 
-Écrire un courriel par langue, le voir, le contrôler contre 48 messageries, l'envoyer en une ligne. À lire pour tout courriel qui n'est pas une ligne de texte ; commence par son « Démarrage rapide ».
+Un courriel lisible partout s'écrit une fois par langue, en Eta, et se VOIT avant de partir :
+aperçu dans le navigateur, contrôle hors ligne contre 48 messageries (`notification:check`), envoi
+en une ligne par `sendTemplate`. À lire dès que le message dépasse une ligne de texte.
 
 ### [`email-components`](email-components.md) — la feuille de composants `nf-*`
 
-Bouton, montants, alerte, étapes, colonnes qui tiennent dans Gmail et Outlook. À lire pour la mise en page d'un gabarit ; commence par son « Démarrage rapide ».
+Bouton, montants, alerte, étapes, colonnes : des classes `nf-*` qui tiennent dans Gmail, Outlook
+et Orange, en clair comme en sombre. La page donne l'extrait HTML de chaque famille et ce que
+chaque messagerie en fait. À lire en mettant un gabarit à ses couleurs.
 
 ### [`dkim`](dkim.md) — signer en DKIM
 
-Faire signer l'application quand le relais ne couvre pas les en-têtes de désinscription. À lire pour avant une lettre d'information ; commence par son « Démarrage rapide ».
+Gmail n'affiche son bouton « Se désabonner » que si la signature couvre les en-têtes de
+désinscription — ce que beaucoup de relais ne font pas. La page dit quand l'application doit signer
+elle-même, comment publier la clé et le vérifier. À lire avant la première lettre d'information.
 
 ### [`unsubscribe`](unsubscribe.md) — service ou publicité, désinscription en un clic
 
-Envoyer de la publicité dans les règles de Gmail, Yahoo et RFC 8058. À lire pour toute lettre d'information ; commence par son « Démarrage rapide ».
+Un message de service part toujours ; un message publicitaire exige la désinscription en un clic
+(RFC 8058) et n'est jamais envoyé à qui l'a refusée. La page pose la clé, l'adresse publique et
+le registre des refus. À lire avant toute lettre d'information.
 
 ### [`in-app`](in-app.md) — dans l'application ouverte
 
-Afficher une notification dans tous les onglets connectés d'un compte. À lire pour une cloche, un toast ; commence par son « Démarrage rapide ».
+Une cloche ou un toast dans tous les onglets ouverts du destinataire, sur tous les serveurs, par
+le canal personnel du temps réel. La page montre l'envoi, le code du navigateur et comment choisir
+entre `inApp` et `mail` selon la présence. À lire pour prévenir un utilisateur connecté.
 
 ### [`web-push`](web-push.md) — notification du navigateur, application fermée
 
-Web Push et VAPID, sans fournisseur payant. À lire pour joindre un utilisateur absent ; commence par son « Démarrage rapide ».
+Joindre un utilisateur dont l'application est FERMÉE, par la norme ouverte Web Push, sans
+fournisseur payant. La page couvre la clé VAPID, l'abonnement du navigateur, le service worker,
+et pourquoi `sent` ne prouve pas l'affichage. À lire pour un rappel, une alerte, une livraison.
 
 ### [`chat`](chat.md) — messagerie d'équipe
 
-Alerter un salon Slack, Mattermost, Teams ou Discord. À lire pour l'astreinte, la supervision ; commence par son « Démarrage rapide ».
+Une alerte dans un salon Slack, Mattermost, Teams ou Discord, par son webhook entrant, sans
+qu'une adresse interne ni le jeton du webhook puisse fuir. La page donne la forme attendue par
+chaque messagerie. À lire pour l'astreinte ou la supervision.
 
 ### [`delivery`](delivery.md) — garanties de livraison
 
-File, rangement en base, reprise, plusieurs instances, transaction. À lire pour avant la production ; commence par son « Démarrage rapide ».
+Ce que le module promet entre `send()` et la remise : rangement en base AVANT l'envoi, reprise
+après un redémarrage, plusieurs instances sous bail, envoi lié à une transaction — et ce qu'il ne
+promet pas (au moins une fois). À lire avant la production.
 
 ### [`custom-channel`](custom-channel.md) — écrire un canal
 
-Brancher un fournisseur SMS ou une poussée mobile native. À lire pour un canal que le module ne livre pas ; commence par son « Démarrage rapide ».
+Un fournisseur SMS ou une poussée mobile native se branche comme un canal : il ne remet qu'un
+message, le module garde la file, les réessais et le rangement. La page montre le registre typé et
+le canal complet. À lire quand le canal voulu n'est pas livré.
 
 ### [`errors`](errors.md) — codes d'erreur
 
-La cause de chaque `NOTIFICATION_*`. À lire pour un refus à comprendre ; commence par son « Démarrage rapide ».
+Chaque refus porte un code `NOTIFICATION_*` stable : la page dit sa cause, et sépare le refus au
+dépôt (corriger l'appel) du verdict de remise (le module réessaie seul). À lire devant un refus
+à comprendre.
 
 ## ⚙️ Configuration
 

@@ -7,6 +7,7 @@ topic: notification-custom-channel
 section: "Messages sortants"
 audience: [developer]
 tags: [notification, channel, sms, registry, extension]
+order: 100
 version: "doc"
 status: draft
 updated: 2026-12-09

@@ -7,6 +7,7 @@ topic: notification-dkim
 section: "Messages sortants"
 audience: [developer]
 tags: [notification, mail, dkim, dmarc, dns]
+order: 40
 version: "doc"
 status: draft
 updated: 2026-12-09
