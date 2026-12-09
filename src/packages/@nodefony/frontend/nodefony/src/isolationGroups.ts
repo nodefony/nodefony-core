@@ -35,10 +35,11 @@
  *
  * Depuis rolldown 1.4 (vite 8.4.2), oxc n'applique plus ce rafraîchissement
  * hors JSX : le défaut ne se manifeste plus (sentinelle
- * `tests/integration/vueRefreshSentinel.test.ts`). L'isolation reste pourtant
- * le défaut : c'est le vite de l'APPLICATION qui tourne, et une application
- * générée avant cette montée fige rolldown 1.3, où la page Vue mourrait dans
- * l'instance partagée. La lever exige de constater la version installée.
+ * `tests/integration/vueRefreshSentinel.test.ts`). Mais c'est le vite de
+ * l'APPLICATION qui tourne, et une application générée avant cette montée fige
+ * rolldown 1.3, où la page Vue mourrait dans l'instance partagée. Le partage
+ * se CONSTATE donc sur ce qui est installé (`vueSharing.ts#detectVueSharing`)
+ * et arrive ici en verdict : sans verdict, Vue reste isolé.
  *
  * Svelte, lui, cohabite sans dommage : son bloc script n'est pas servi sous
  * un identifiant qui finit par `.ts`. Gardé par la sentinelle
@@ -47,15 +48,16 @@
  *
  * @param type - type de preset déclaré par le module (`react19`, `vue3`,
  *   `angular`, `vanilla`, …).
+ * @param vueShared - verdict constaté : Vue peut partager l'instance de React.
  * @returns la clé de famille d'isolation (`"default"` pour tout ce qui peut
  *   partager une instance, une clé dédiée pour ce qui doit être isolé).
  */
-export function isolationGroup(type: string): string {
+export function isolationGroup(type: string, vueShared = false): string {
   switch (type) {
     case "angular":
       return "angular";
     case "vue3":
-      return "vue";
+      return vueShared ? PRIMARY_FAMILY : "vue";
     default:
       // react19, vanilla, svelte5 → instance partagée.
       return "default";

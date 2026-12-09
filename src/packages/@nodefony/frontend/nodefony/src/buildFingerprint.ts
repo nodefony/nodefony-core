@@ -2,6 +2,7 @@ import fs from "node:fs/promises";
 import type { Dirent } from "node:fs";
 import path from "node:path";
 import { GENERATED_VITE_CONFIG_FILE, isPlainObject } from "nodefony";
+import { installedVersion } from "./installedPackage";
 
 /**
  * Nom du fichier d'empreinte, posé à côté du manifeste Vite (`<outDir>/.vite/`).
@@ -83,7 +84,7 @@ export async function collectBuildFingerprint(
   }
   const sorted = [...names].sort();
   const versions = await Promise.all(
-    sorted.map((name) => resolveInstalledVersion(root, name)),
+    sorted.map((name) => installedVersion(name, root)),
   );
   const fingerprint: Record<string, string> = {};
   for (let i = 0; i < sorted.length; i++) {
@@ -282,27 +283,6 @@ async function findNearestManifest(
   for (let current = path.resolve(dir); ;) {
     const manifest = await readJsonObject(path.join(current, "package.json"));
     if (manifest !== null) return manifest;
-    const parent = path.dirname(current);
-    if (parent === current) return null;
-    current = parent;
-  }
-}
-
-/**
- * Version du paquet `name` tel que Node le résoudrait depuis `dir` : premier
- * `node_modules/<name>/package.json` trouvé en remontant.
- */
-async function resolveInstalledVersion(
-  dir: string,
-  name: string,
-): Promise<string | null> {
-  for (let current = path.resolve(dir); ;) {
-    const manifest = await readJsonObject(
-      path.join(current, "node_modules", ...name.split("/"), "package.json"),
-    );
-    if (manifest !== null) {
-      return typeof manifest.version === "string" ? manifest.version : null;
-    }
     const parent = path.dirname(current);
     if (parent === current) return null;
     current = parent;

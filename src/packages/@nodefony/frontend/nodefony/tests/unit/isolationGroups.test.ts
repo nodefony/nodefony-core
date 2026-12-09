@@ -11,7 +11,14 @@ describe("isolationGroups — isolationGroup()", () => {
     expect(isolationGroup("angular")).to.equal("angular");
   });
 
-  it("isole vue dans sa propre famille", () => {
+  it("vue rejoint default quand son partage est CONSTATÉ possible", () => {
+    // Verdict de `vueSharing.ts#detectVueSharing` (rolldown ≥ 1.4 installé
+    // chez l'application) : React et Vue partagent alors une instance.
+    expect(isolationGroup("vue3", true)).to.equal(PRIMARY_FAMILY);
+    expect(isolationGroup("angular", true)).to.equal("angular");
+  });
+
+  it("isole vue dans sa propre famille sans verdict de partage", () => {
     // Constaté à l'écran, pas déduit : partagée avec React, la vitrine Vue ne se
     // montait pas du tout — le compilateur de composants monofichiers sert son
     // bloc script sous un identifiant qui FINIT par `.ts`, et le filtre de

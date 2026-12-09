@@ -20,9 +20,9 @@ import ViteProcessSupervisor from "../../service/ViteProcessSupervisor";
 import {
   heldViteFingerprint,
   heldViteVersions,
-  installedVersion,
   packageNameOf,
 } from "../../service/viteFingerprint";
+import { installedVersion } from "../../src/installedPackage";
 import {
   VITE_HOST_MODULE,
   type ViteSupervisorOptions,

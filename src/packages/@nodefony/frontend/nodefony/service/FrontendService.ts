@@ -22,7 +22,12 @@ import type {
 import ViteBuilder from "../src/builders/ViteBuilder";
 import ViteProcessSupervisor from "./ViteProcessSupervisor";
 import HeldViteSupervisor from "./HeldViteSupervisor";
-import { viteServiceKey, type ViteSupervisorOptions } from "./viteFamily";
+import {
+  VITE_HOST_MODULE,
+  viteServiceKey,
+  type ViteSupervisorOptions,
+} from "./viteFamily";
+import { detectVueSharing } from "../src/vueSharing";
 import TemplateHelper from "../src/template/TemplateHelper";
 import {
   FrontendNoEntriesError,
@@ -378,7 +383,7 @@ class FrontendService extends Service implements IFrontendService {
     const nodeEnv = this.kernel?.environment;
     const extraEnv = this.cfg.viteEnv;
 
-    const groups = this.groupEntriesByFamily();
+    const groups = this.groupEntriesByFamily(await this.#vueShared());
     // Plan de ports : un bloc disjoint par famille (`default` reste sur 5173).
     const portPlan = familyPortPlan(
       this.cfg.devPort,
@@ -464,12 +469,31 @@ class FrontendService extends Service implements IFrontendService {
     this.fire("frontend:ready", this.status());
   }
 
-  /** Regroupe les entries par famille d'isolation + remplit l'index inverse. */
-  private groupEntriesByFamily(): Map<string, IResolvedFrontendEntry[]> {
+  /**
+   * Constate si Vue peut partager l'instance Vite de React, et le dit —
+   * seulement quand une entrée Vue est déclarée : sans elle, rien à lire.
+   *
+   * @returns le verdict (`false` = Vue garde son process).
+   */
+  async #vueShared(): Promise<boolean> {
+    if (!this.entries.some((entry) => entry.type === "vue3")) return false;
+    const verdict = await detectVueSharing(path.dirname(VITE_HOST_MODULE));
+    this.log(verdict.reason, verdict.shared ? "DEBUG" : "INFO");
+    return verdict.shared;
+  }
+
+  /**
+   * Regroupe les entries par famille d'isolation + remplit l'index inverse.
+   *
+   * @param vueShared - verdict constaté du partage de Vue.
+   */
+  private groupEntriesByFamily(
+    vueShared: boolean,
+  ): Map<string, IResolvedFrontendEntry[]> {
     const groups = new Map<string, IResolvedFrontendEntry[]>();
     this.entryFamily.clear();
     for (const entry of this.entries) {
-      const family = isolationGroup(entry.type);
+      const family = isolationGroup(entry.type, vueShared);
       this.entryFamily.set(entry.entryName, family);
       const arr = groups.get(family);
       if (arr) arr.push(entry);
