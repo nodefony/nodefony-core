@@ -184,6 +184,23 @@ export function openingCommitMessage(title, n) {
 }
 
 /**
+ * Dit si une branche a fini sa vie : sa PR est fusionnée, et aucune autre n'est
+ * ouverte dessus. La reprendre ferait partir le travail suivant sous le nom, le
+ * type et l'historique d'un autre — vécu (#1183) : `ticket-start 1176` a repris
+ * `docs/1176-…`, branche fusionnée d'une PR de documentation, pour une mesure de
+ * performance.
+ *
+ * @param {{ state: string }[]} prs - les PR de la branche, tous états
+ * @returns {boolean}
+ */
+export function isFinishedBranch(prs) {
+  return (
+    prs.some((p) => p.state === "MERGED") &&
+    !prs.some((p) => p.state === "OPEN")
+  );
+}
+
+/**
  * Les branches existantes d'un ticket (`<type>/<N>-…`), locales ou distantes, sans doublon.
  *
  * @param {number} n - numéro du ticket
@@ -319,7 +336,31 @@ function main() {
   const defaultBranch = JSON.parse(
     sh("gh", ["repo", "view", REPO, "--json", "defaultBranchRef"]),
   ).defaultBranchRef.name;
-  const existing = ticketBranches(n, [...local, ...remote]);
+  const finished = [];
+  const existing = ticketBranches(n, [...local, ...remote]).filter((b) => {
+    const prs = JSON.parse(
+      sh("gh", [
+        "pr",
+        "list",
+        "--repo",
+        REPO,
+        "--head",
+        b,
+        "--state",
+        "all",
+        "--json",
+        "state",
+      ]),
+    );
+    if (!isFinishedBranch(prs)) return true;
+    finished.push(b);
+    return false;
+  });
+  if (finished.length > 0) {
+    console.log(
+      `  branche(s) déjà fusionnée(s), non reprise(s) : ${finished.join(", ")}`,
+    );
+  }
   if (existing.length > 1) {
     fail(
       `#${n} a déjà plusieurs branches (${existing.join(", ")}) — en garder une à la main`,

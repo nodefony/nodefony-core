@@ -33,6 +33,7 @@
  * @option --milestone   ne contrôle que ce jalon (ex. 10.0.0)
  */
 import { execFileSync } from "node:child_process";
+import { referencedIssues } from "./pr-complete.mjs";
 import {
   checkSeverity,
   parseCvss,
@@ -232,6 +233,8 @@ export function lintBoard({
   vitrine = [],
   alertes = [],
   publies = [],
+  prCards = [],
+  openPrs = [],
   now = new Date(),
 }) {
   const findings = [];
@@ -352,6 +355,35 @@ export function lintBoard({
   // Vécu : #152 y a survécu onze jours à sa propre correction — poussée le jour
   // même, deux heures après son ouverture — sur le dépôt le plus visible de
   // l'organisation. Rien ne le regardait : ni jalon, ni ordre, ni empreinte.
+  // P — le tableau ne porte que des TICKETS (#1183). Une PR y entrait comme une
+  // seconde carte que rien n'entretient — ni l'empreinte ni ce contrôle ne
+  // lisent son statut — : #1181 restait « Todo » à côté de son ticket #1176
+  // « In Progress », et le tableau se contredisait. La PR se lit sur la carte
+  // de son ticket (« Linked pull requests »).
+  for (const n of prCards) {
+    add(
+      "erreur",
+      "PR-AU-TABLEAU",
+      n,
+      "PR avec sa PROPRE carte au tableau — personne n'en tient le statut, elle contredit celle de son ticket",
+      `node .claude/skills/nodefony-ticket/scripts/pr-complete.mjs ${n} — la retire, et la PR reste visible sur la carte de son ticket`,
+    );
+  }
+  // P bis — une PR vers la branche de travail qui ne cite AUCUN ticket est un
+  // travail que le tableau ne voit pas. Vécu : #1180 (un test instable corrigé
+  // à chaud) et #1177, invisibles. Un correctif fait à chaud prend un ticket de
+  // TRACE (SKILL.md §6) ; seul un automate le rappelle au bon moment.
+  for (const pr of openPrs) {
+    if (pr.bot || pr.issues.length > 0) continue;
+    add(
+      "erreur",
+      "PR-SANS-TICKET",
+      pr.number,
+      `PR ouverte « ${pr.title} » sans ticket (ni \`Closes #N\`/\`Refs #N\` au corps, ni numéro en tête de branche) — invisible au tableau`,
+      `ouvrir son ticket (de trace pour un correctif à chaud) : npm run ticket:open -- … ; puis \`Closes #N\` au corps de la PR #${pr.number}`,
+    );
+  }
+
   for (const t of vitrine) {
     add(
       "avertissement",
@@ -887,7 +919,7 @@ query($endCursor:String){
         totalCount
         pageInfo{ hasNextPage endCursor }
         nodes{
-          content{ ... on Issue { number title state milestone{title dueOn} parent{number} issueType{name} } }
+          content{ __typename ... on Issue { number title state milestone{title dueOn} parent{number} issueType{name} } ... on PullRequest { number } }
           fieldValues(first:20){ nodes{
             ... on ProjectV2ItemFieldNumberValue{ number field{... on ProjectV2FieldCommon{name}} }
             ... on ProjectV2ItemFieldSingleSelectValue{ name field{... on ProjectV2FieldCommon{name}} }
@@ -917,35 +949,67 @@ function readItems() {
       `lecture TRONQUÉE : ${nodes.length} items reçus pour ${attendu} annoncés — ` +
         "ne pas décider sur cet inventaire",
     );
-  return (
-    nodes
-      // Fermés compris : `lintBoard` les écarte lui-même après le contrôle
-      // `FERME-PAS-DONE`, qui ne voit qu'eux.
-      .filter((node) => node.content?.number)
-      .map((node) => {
-        const f = Object.fromEntries(
-          node.fieldValues.nodes
-            .filter((v) => v.field?.name)
-            .map((v) => [v.field.name, v.number ?? v.name ?? v.date]),
-        );
-        return {
-          n: node.content.number,
-          title: node.content.title,
-          state: node.content.state,
-          milestone: node.content.milestone?.title ?? null,
-          echeance: node.content.milestone?.dueOn ?? null,
-          parent: node.content.parent?.number ?? null,
-          type: node.content.issueType?.name ?? null,
-          ordre: typeof f.Ordre === "number" ? f.Ordre : undefined,
-          jours: typeof f.Jours === "number" ? f.Jours : undefined,
-          prio: f["Priorité"] ?? null,
-          gravite: f["Gravité"] ?? null,
-          status: f.Status ?? null,
-          debut: f["Début"] ?? null,
-          cible: f.Cible ?? null,
-        };
-      })
-  );
+  // Les cartes de PR à part : le tableau ne doit pas en porter (`PR-AU-TABLEAU`).
+  const prCards = nodes
+    .filter((node) => node.content?.__typename === "PullRequest")
+    .map((node) => node.content.number);
+  const items = nodes
+    // Fermés compris : `lintBoard` les écarte lui-même après le contrôle
+    // `FERME-PAS-DONE`, qui ne voit qu'eux.
+    .filter((node) => node.content?.__typename === "Issue")
+    .map((node) => {
+      const f = Object.fromEntries(
+        node.fieldValues.nodes
+          .filter((v) => v.field?.name)
+          .map((v) => [v.field.name, v.number ?? v.name ?? v.date]),
+      );
+      return {
+        n: node.content.number,
+        title: node.content.title,
+        state: node.content.state,
+        milestone: node.content.milestone?.title ?? null,
+        echeance: node.content.milestone?.dueOn ?? null,
+        parent: node.content.parent?.number ?? null,
+        type: node.content.issueType?.name ?? null,
+        ordre: typeof f.Ordre === "number" ? f.Ordre : undefined,
+        jours: typeof f.Jours === "number" ? f.Jours : undefined,
+        prio: f["Priorité"] ?? null,
+        gravite: f["Gravité"] ?? null,
+        status: f.Status ?? null,
+        debut: f["Début"] ?? null,
+        cible: f.Cible ?? null,
+      };
+    });
+  return { items, prCards };
+}
+
+/**
+ * Les PR OUVERTES vers la branche de travail, avec les tickets qu'elles
+ * traitent — lus par la MÊME règle que `pr-complete` (`referencedIssues`).
+ *
+ * @returns {{ number: number, title: string, issues: number[], bot: boolean }[]}
+ */
+function readOpenPrs() {
+  const brut = sh("gh", [
+    "pr",
+    "list",
+    "--state",
+    "open",
+    "--base",
+    "dev",
+    "--limit",
+    "200",
+    "--json",
+    "number,title,headRefName,body,author",
+  ]);
+  return JSON.parse(brut).map((pr) => ({
+    number: pr.number,
+    title: pr.title,
+    issues: referencedIssues(pr),
+    bot:
+      pr.author?.is_bot === true ||
+      /\[bot\]$|^app\//u.test(pr.author?.login ?? ""),
+  }));
 }
 
 /**
@@ -1195,7 +1259,9 @@ if (estAppelDirect) {
   const msIdx = args.indexOf("--milestone");
   const filtre = msIdx >= 0 ? args[msIdx + 1] : null;
 
-  let items = readItems();
+  const board = readItems();
+  const { prCards } = board;
+  let { items } = board;
   // Une issue-INSTRUMENT n'est pas un ticket : elle ne porte aucun travail, ne
   // promet aucune date et n'entre dans aucun reste-à-faire — c'est une SURFACE
   // d'affichage, régénérée par un script. Lui réclamer un jalon ou un rang
@@ -1220,6 +1286,8 @@ if (estAppelDirect) {
     vitrine: readVitrine(),
     alertes: readAlertes(),
     publies: readPublishedBetas(),
+    prCards,
+    openPrs: readOpenPrs(),
   });
 
   const incidents = findings.some((f) => f.severity === "erreur")

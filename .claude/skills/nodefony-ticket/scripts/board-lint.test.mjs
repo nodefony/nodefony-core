@@ -1209,3 +1209,41 @@ describe("gravité d'un défaut — classe IEEE 1044 en colonne, CVSS 3.1 calcul
     expect(sous.map((f) => f.n)).toEqual([70, 72]);
   });
 });
+
+describe("PR-AU-TABLEAU / PR-SANS-TICKET — le tableau ne porte que des tickets (#1183)", () => {
+  const base = { items: [sain(1)], issues: [issueSaine(1)], now: MAINTENANT };
+
+  it("une carte de PR au tableau est une erreur : elle contredisait celle de son ticket", () => {
+    const vu = lintBoard({ ...base, prCards: [1181] }).filter(
+      (f) => f.code === "PR-AU-TABLEAU",
+    );
+    expect(vu).toHaveLength(1);
+    expect(vu[0].n).toBe(1181);
+    expect(vu[0].severity).toBe("erreur");
+    expect(vu[0].unlock).toContain("pr-complete.mjs 1181");
+  });
+
+  it("une PR ouverte sans ticket est une erreur, nommée", () => {
+    const vu = lintBoard({
+      ...base,
+      openPrs: [
+        { number: 1180, title: "test(core): x", issues: [], bot: false },
+      ],
+    }).filter((f) => f.code === "PR-SANS-TICKET");
+    expect(vu).toHaveLength(1);
+    expect(vu[0].n).toBe(1180);
+    expect(vu[0].message).toContain("test(core): x");
+  });
+
+  it("une PR qui cite son ticket, ou ouverte par un robot, ne dit rien", () => {
+    const findings = lintBoard({
+      ...base,
+      openPrs: [
+        { number: 1181, title: "perf(x): y", issues: [1176], bot: false },
+        { number: 1190, title: "chore(deps): z", issues: [], bot: true },
+      ],
+    });
+    expect(codes(findings)).not.toContain("PR-SANS-TICKET");
+    expect(codes(findings)).not.toContain("PR-AU-TABLEAU");
+  });
+});

@@ -38,14 +38,22 @@ describe("pr-complete — remplir la colonne de droite d'une pull request", () =
     );
   });
 
-  it("une PR nue reçoit responsable, jalon, lot et tableau tirés de son ticket", () => {
+  it("une PR nue reçoit responsable, jalon et lot tirés de son ticket — jamais le tableau", () => {
     const plan = planPrCompletion({ ...CTX, pr: BARE, issues: [ISSUE] });
     expect(kinds(plan)).toEqual([
       "assignee:@me",
       "milestone:10.0.x",
       "label:10.0.1",
-      "project:Nodefony",
     ]);
+  });
+
+  it("une PR déjà au tableau en sort : sa carte doublait celle de son ticket (#1183)", () => {
+    const plan = planPrCompletion({
+      ...CTX,
+      pr: { ...BARE, projectItems: [{ title: "Nodefony" }] },
+      issues: [ISSUE],
+    });
+    expect(kinds(plan)).toContain("unproject:Nodefony");
   });
 
   it("vers une branche de release, le lien « Development » est DIT impossible, jamais tenté", () => {
@@ -94,7 +102,6 @@ describe("pr-complete — remplir la colonne de droite d'une pull request", () =
         assignees: [{ login: "x" }],
         labels: [{ name: "10.0.1" }],
         milestone: { title: "10.0.x" },
-        projectItems: [{ title: "Nodefony" }],
         closingIssuesReferences: [{ number: 797 }],
       },
       issues: [ISSUE],

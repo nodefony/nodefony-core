@@ -124,8 +124,12 @@ export function planPrCompletion({ pr, issues, defaultBranch, projectTitle }) {
     if (!present.has(name)) actions.push({ kind: "label", value: name });
   }
 
+  // Le tableau ne porte que les TICKETS (#1183) : la PR se lit sur la carte de
+  // son ticket (« Linked pull requests »). Une carte de PR n'y est entretenue
+  // par personne — ni l'empreinte ni `ticket:lint` ne lisent son statut —, et
+  // restait « Todo » à côté de son ticket « In Progress ». Elle en sort.
   const onBoard = (pr.projectItems ?? []).some((p) => p.title === projectTitle);
-  if (!onBoard) actions.push({ kind: "project", value: projectTitle });
+  if (onBoard) actions.push({ kind: "unproject", value: projectTitle });
 
   const linked = new Set(
     (pr.closingIssuesReferences ?? []).map((i) => i.number),
@@ -260,14 +264,14 @@ if (process.argv[1]?.endsWith("pr-complete.mjs")) {
         "--add-label",
         action.value,
       ]);
-    } else if (action.kind === "project") {
+    } else if (action.kind === "unproject") {
       sh("gh", [
         "pr",
         "edit",
         number,
         "--repo",
         repo,
-        "--add-project",
+        "--remove-project",
         action.value,
       ]);
     } else if (action.kind === "closes") {
