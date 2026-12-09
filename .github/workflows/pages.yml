@@ -149,7 +149,7 @@ jobs:
       # un prérequis écrit ici manquerait au flux de `main`, figé à la dernière
       # release, quand il rend `/next/` avec l'outillage de `dev`.
       - name: Préparer le rendu (dépendances)
-        run: npm ci --ignore-scripts
+        run: node scripts/ci/retry-pull.mjs npm ci --ignore-scripts
 
       # Le lecteur mermaid du moteur jette en silence une flèche qu'il ne
       # reconnaît pas : le schéma se rend quand même, amputé. Ses formes de
@@ -183,7 +183,7 @@ jobs:
         if: env.ON_MAIN == 'true'
         working-directory: next-src
         run: |
-          npm ci --ignore-scripts
+          node scripts/ci/retry-pull.mjs npm ci --ignore-scripts
           node scripts/site/build-site.mjs --out "$GITHUB_WORKSPACE/dist-next" --channel next
 
       # Chaque release a archivé son site (`release.yml`, job `annonce`) :

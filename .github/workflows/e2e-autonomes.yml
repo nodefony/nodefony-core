@@ -135,7 +135,7 @@ jobs:
 
       - name: Install dependencies
         shell: bash
-        run: npm ci --no-audit --no-fund
+        run: node scripts/ci/retry-pull.mjs npm ci --no-audit --no-fund
 
       # Seul prérequis de ces bancs : ils importent les paquets construits.
       - name: Build workspaces

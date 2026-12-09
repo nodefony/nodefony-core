@@ -1,6 +1,6 @@
 /**
- * Gate — un téléchargement d'image coupé par le RÉSEAU se réessaie, et lui
- * seul (#1178).
+ * Gate — un téléchargement (image Docker, `npm ci`) coupé par le RÉSEAU se
+ * réessaie, et lui seul (#1178).
  *
  * Deux choses à tenir : la DÉCISION (relancer une panne réseau, jamais une
  * faute du décor — nom ou étiquette faux) et la COUVERTURE (tout
@@ -25,6 +25,17 @@ const WRONG_TAG = {
     "Error response from daemon: manifest for quay.io/keycloak/keycloak:99.0 not found: manifest unknown",
 };
 const SUCCESS = { status: 0, output: "keycloak Pulled" };
+/** Le vécu exact, run 48402069996 (Windows, `npm ci`, en-têtes de Node 26). */
+const NPM_HEADERS_CUT = [
+  "npm error path D:\\a\\nodefony-core\\nodefony-core\\node_modules\\better-sqlite3",
+  "npm error command C:\\Windows\\system32\\cmd.exe /d /s /c node-gyp rebuild",
+  "npm error gyp http 200 https://nodejs.org/download/release/v26.15.0/node-v26.15.0-headers.tar.gz",
+  "npm error gyp WARN install got an error, rolling back install",
+  "npm error gyp ERR! configure error ",
+  "npm error gyp ERR! stack TypeError: terminated",
+].join("\n");
+const NPM_NOT_FOUND =
+  "npm error code E404\nnpm error 404 Not Found - GET https://registry.npmjs.org/@nodefony%2fintrouvable - Not found";
 
 /** Rejoue une suite d'essais ; rend le verdict, le nombre d'appels, les pauses. */
 function scenario(tries) {
@@ -52,6 +63,29 @@ describe("réessai d'un téléchargement — la décision", () => {
 
   it("ne prend PAS une étiquette inexistante pour une panne réseau", () => {
     expect(isTransientPullFailure(WRONG_TAG.output)).toBe(false);
+  });
+
+  it("reconnaît la coupure npm vécue (node-gyp, en-têtes de Node) comme réseau", () => {
+    expect(isTransientPullFailure(NPM_HEADERS_CUT)).toBe(true);
+    expect(
+      isTransientPullFailure(
+        "npm error code ECONNRESET\nnpm error network aborted",
+      ),
+    ).toBe(true);
+  });
+
+  it("ne réessaie PAS un paquet introuvable, un verrou désaccordé ni une compilation cassée", () => {
+    expect(isTransientPullFailure(NPM_NOT_FOUND)).toBe(false);
+    expect(
+      isTransientPullFailure(
+        "npm error code EUSAGE\nnpm error `npm ci` can only install packages when your package.json and package-lock.json are in sync.",
+      ),
+    ).toBe(false);
+    expect(
+      isTransientPullFailure(
+        "npm error gyp ERR! build error\nnpm error gyp ERR! stack Error: `C:\\Program Files\\MSBuild.exe` failed with exit code: 1",
+      ),
+    ).toBe(false);
   });
 
   it("une coupure puis un succès : deux essais, 10 s de pause, succès rendu", () => {
@@ -135,6 +169,26 @@ describe("réessai d'un téléchargement — la couverture de la CI", () => {
         return retry === -1 || retry > r.run.search(IMPLICIT_PULL);
       })
       .map((r) => r.where);
+    expect(naked).toEqual([]);
+  });
+
+  /** Une ligne de commande qui lance `npm ci` elle-même, sans réessai. */
+  const NAKED_NPM_CI = /^\s*npm[ \t]+ci\b/u;
+  const installing = runs.flatMap((r) =>
+    r.run
+      .split("\n")
+      .filter((line) => /\bnpm[ \t]+ci\b/u.test(line))
+      .map((line) => ({ where: r.where, line })),
+  );
+
+  it("des étapes installent bien par npm ci (sinon le gate est vert pour rien)", () => {
+    expect(installing.length).toBeGreaterThan(0);
+  });
+
+  it("tout npm ci d'un workflow passe par retry-pull.mjs", () => {
+    const naked = installing
+      .filter(({ line }) => NAKED_NPM_CI.test(line) || !line.includes(RETRY))
+      .map(({ where, line }) => `${where} : ${line.trim()}`);
     expect(naked).toEqual([]);
   });
 });

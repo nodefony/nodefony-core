@@ -2696,16 +2696,24 @@
     {
       "path": "scripts/ci/retry-pull.mjs",
       "test": false,
-      "purpose": "Télécharger une image Docker en survivant à une panne RÉSEAU passagère — et à elle seule.",
+      "purpose": "Télécharger — une image Docker, les dépendances d'un `npm ci` — en survivant à une panne RÉSEAU passagère, et à elle seule.",
       "usage": [
-        "node scripts/ci/retry-pull.mjs [--] docker compose -f docker/docker-compose.yml --profile keycloak pull keycloak"
+        "node scripts/ci/retry-pull.mjs [--] docker compose -f docker/docker-compose.yml --profile keycloak pull keycloak",
+        "node scripts/ci/retry-pull.mjs npm ci --no-audit --no-fund"
       ],
       "options": [],
       "env": [],
       "output": "",
       "calledBy": [
+        "e2e-autonomes.yml",
+        "memory.yml",
         "node.js.yml",
         "orm.yml",
+        "pages.yml",
+        "release-smoke.yml",
+        "release.yml",
+        "scaffold.yml",
+        "soak.yml",
         ".claude/skills/nodefony-devkit-bench/scripts/verify-generated.mjs"
       ],
       "testedBy": [
@@ -2715,7 +2723,7 @@
     {
       "path": "scripts/ci/retry-pull.test.mjs",
       "test": true,
-      "purpose": "Gate — un téléchargement d'image coupé par le RÉSEAU se réessaie, et lui seul (#1178).",
+      "purpose": "Gate — un téléchargement (image Docker, `npm ci`) coupé par le RÉSEAU se réessaie, et lui seul (#1178).",
       "usage": [],
       "options": [],
       "env": [],

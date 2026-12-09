@@ -108,7 +108,7 @@ jobs:
           node-version: "26.x"
           cache: npm
 
-      - run: npm ci --no-audit --no-fund
+      - run: node scripts/ci/retry-pull.mjs npm ci --no-audit --no-fund
 
       # Prérequis EXPLICITE : le pack empaquette depuis `dist/`. Sans build, on
       # éprouverait un artefact périmé et l'on rendrait un vert sans valeur —
@@ -171,7 +171,7 @@ jobs:
           node-version: "26.x"
           cache: npm
 
-      - run: npm ci --no-audit --no-fund
+      - run: node scripts/ci/retry-pull.mjs npm ci --no-audit --no-fund
 
       # Le serveur courant importe le `dist` du cœur.
       - name: Build des workspaces
@@ -287,7 +287,7 @@ jobs:
           echo "canal=$CANAL" >> "$GITHUB_OUTPUT"
           echo "::notice::version $VERSION${CANAL:+ — canal npm « $CANAL »}"
 
-      - run: npm ci --no-audit --no-fund
+      - run: node scripts/ci/retry-pull.mjs npm ci --no-audit --no-fund
       - run: npm run build
       - run: npm run generate-symbols
 
@@ -473,7 +473,7 @@ jobs:
       - name: Générer l'application vitrine
         run: |
           set -euo pipefail
-          npm ci --no-audit --no-fund
+          node scripts/ci/retry-pull.mjs npm ci --no-audit --no-fund
           npm run build
           mkdir -p /tmp/vitrine && cd /tmp/vitrine
           # L'installation N'EST PLUS sautée, et ce n'est pas du confort : sans
@@ -654,7 +654,7 @@ jobs:
           VERSION: ${{ github.ref_name }}
         run: |
           set -euo pipefail
-          npm ci --no-audit --no-fund
+          node scripts/ci/retry-pull.mjs npm ci --no-audit --no-fund
           npm run build
           mkdir -p /tmp/image && cd /tmp/image
           # Installation NON sautée : c'est elle qui permet le build, donc la
@@ -812,7 +812,7 @@ jobs:
         run: |
           set -euo pipefail
           V="${VERSION#v}"
-          npm ci --ignore-scripts
+          node scripts/ci/retry-pull.mjs npm ci --ignore-scripts
           # Paquets publiés et graphe symbolique : bâtis par `build-site.mjs`.
           # 🔴 L'ARCHIVE PORTE L'ACCUEIL BASCULÉ, pas celui du tag. Le tag est
           # posé AVANT la publication : son README annonce encore la version

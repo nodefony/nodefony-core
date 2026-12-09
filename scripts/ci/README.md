@@ -83,15 +83,16 @@ Gate — relance des jobs macOS jamais attribués (#1050).
 
 ## [`retry-pull.mjs`](retry-pull.mjs)
 
-Télécharger une image Docker en survivant à une panne RÉSEAU passagère — et à elle seule.
+Télécharger — une image Docker, les dépendances d'un `npm ci` — en survivant à une panne RÉSEAU passagère, et à elle seule.
 
 - **Usage** : `node scripts/ci/retry-pull.mjs [--] docker compose -f docker/docker-compose.yml --profile keycloak pull keycloak`
-- **Appelé par** : `node.js.yml` · `orm.yml` · `.claude/skills/nodefony-devkit-bench/scripts/verify-generated.mjs`
+- **Usage** : `node scripts/ci/retry-pull.mjs npm ci --no-audit --no-fund`
+- **Appelé par** : `e2e-autonomes.yml` · `memory.yml` · `node.js.yml` · `orm.yml` · `pages.yml` · `release-smoke.yml` · `release.yml` · `scaffold.yml` · `soak.yml` · `.claude/skills/nodefony-devkit-bench/scripts/verify-generated.mjs`
 - **Testé par** : `ci/retry-pull.test.mjs`
 
 ## [`retry-pull.test.mjs`](retry-pull.test.mjs)
 
-Gate — un téléchargement d'image coupé par le RÉSEAU se réessaie, et lui seul (#1178).
+Gate — un téléchargement (image Docker, `npm ci`) coupé par le RÉSEAU se réessaie, et lui seul (#1178).
 
 - **Lancé par** : `node.js.yml` · `npm run test:tooling` · `rerun-unacquired.yml`
 - **Utilise** : `ci/retry-pull.mjs`
