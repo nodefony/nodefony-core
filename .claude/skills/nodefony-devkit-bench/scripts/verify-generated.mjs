@@ -62,6 +62,7 @@ import { needsShell } from "./lib/exec-portable.mjs";
 import { extraitEchec, lignesLisibles } from "./lib/extrait-echec.mjs";
 import { MOT_DE_PASSE_POSE, TEMOIN, TEMOIN_ADMIN } from "./lib/identites.mjs";
 import { PORTES } from "./lib/redteam-portes-mcp.mjs";
+import { pullWithRetry } from "./lib/pull-retry.mjs";
 import { createRequire } from "node:module";
 
 /**
@@ -773,6 +774,30 @@ function bilanDe(out) {
         /^(added|removed|changed|up to date)\b.*packages?/u.test(l),
     )
     .slice(0, 6);
+}
+
+/**
+ * Télécharge l'image d'un service compose, en réessayant une panne réseau
+ * passagère (`lib/pull-retry.mjs`) ; toute autre faute échoue tout de suite,
+ * par `run`, qui journalise et nomme la commande.
+ */
+function pullImage(compose, service, env) {
+  const args = [...compose, "pull", service];
+  const { status } = pullWithRetry(() => {
+    const res = spawnSync("docker", args, {
+      cwd: APP,
+      encoding: "utf8",
+      timeout: 600_000,
+      env: envDecor(PORTS, env),
+    });
+    return {
+      status: res.status,
+      output: `${res.stdout ?? ""}${res.stderr ?? ""}`,
+    };
+  });
+  // Échec définitif : un dernier essai par `run`, pour le journal et le
+  // message nommé que porte toute autre commande du banc.
+  if (status !== 0) run("docker", args, APP, env);
 }
 
 function run(cmd, args, cwd = APP, env = {}, expected = 0) {
@@ -2715,6 +2740,10 @@ containersOnly(
     }
 
     run("docker", [...compose, "down", "-v"], APP, kcEnv);
+    // L'image se télécharge AVANT `up`, avec réessai sur panne réseau
+    // seulement : une coupure en route (vécu : quay.io, `unexpected EOF`)
+    // rougissait ce test sans aucun défaut du code généré.
+    pullImage(compose, "keycloak", kcEnv);
     try {
       run("docker", [...compose, "up", "-d", "--wait", "keycloak"], APP, kcEnv);
       try {
