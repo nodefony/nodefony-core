@@ -852,6 +852,7 @@ jobs:
         if: runner.os == 'Linux'
         shell: bash
         run: |
+          node scripts/ci/retry-pull.mjs docker compose -f docker/docker-compose.yml --profile mail pull mailpit
           docker compose -f docker/docker-compose.yml --profile mail up -d mailpit
           # Un FAIT, pas une durée : l'API répond.
           for i in $(seq 1 30); do
@@ -1226,7 +1227,12 @@ jobs:
       - name: Démarrer Keycloak (realm importé)
         if: matrix.os == 'ubuntu-latest'
         shell: bash
-        run: KEYCLOAK_UID="$(id -u)" docker compose -f docker/docker-compose.yml --profile keycloak up -d --wait keycloak
+        # Images tirées AVANT `up`, par le réessai d'une coupure réseau : `up`
+        # tire sans réessai, et une coupure de quay.io rendait un rouge pour
+        # rien (#1178, gate `scripts/ci/retry-pull.test.mjs`).
+        run: |
+          node scripts/ci/retry-pull.mjs docker compose -f docker/docker-compose.yml --profile keycloak pull keycloak
+          KEYCLOAK_UID="$(id -u)" docker compose -f docker/docker-compose.yml --profile keycloak up -d --wait keycloak
 
       - name: Start Nodefony server (detached, fail-fast)
         uses: ./.github/actions/nodefony-server
@@ -1557,6 +1563,7 @@ jobs:
         run: |
           bash docker/certs/build-haproxy-pem.sh
           echo "127.0.0.1 nodefony.com" | sudo tee -a /etc/hosts
+          node scripts/ci/retry-pull.mjs docker compose -f docker/docker-compose.yml --profile proxy pull nginx haproxy
           docker compose -f docker/docker-compose.yml --profile proxy up -d nginx haproxy
           # LES DEUX relais, pas le premier : n'attendre que nginx laissait les
           # tests partir sur un haproxy mort, et l'échec tombait en
@@ -1593,6 +1600,7 @@ jobs:
           # (`node`, uid 1000) n'y écrit pas (EACCES sur /output). Docker
           # Desktop masque l'écart d'uid : vert sur un poste macOS, rouge ici.
           mkdir -p tmp/browser && chmod 0777 tmp/browser
+          node scripts/ci/retry-pull.mjs docker compose -f docker/docker-compose.yml --profile browser pull browser
           docker compose -f docker/docker-compose.yml --profile browser up -d browser
           for i in $(seq 1 30); do
             if docker ps --filter name=nodefony-browser --filter status=running --format "{{.Names}}" | grep -qx nodefony-browser; then

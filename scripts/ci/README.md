@@ -81,6 +81,21 @@ Gate — relance des jobs macOS jamais attribués (#1050).
 - **Lancé par** : `node.js.yml` · `rerun-unacquired.yml` · `npm run test:tooling`
 - **Utilise** : `ci/rerun-unacquired.mjs`
 
+## [`retry-pull.mjs`](retry-pull.mjs)
+
+Télécharger une image Docker en survivant à une panne RÉSEAU passagère — et à elle seule.
+
+- **Usage** : `node scripts/ci/retry-pull.mjs [--] docker compose -f docker/docker-compose.yml --profile keycloak pull keycloak`
+- **Appelé par** : `node.js.yml` · `orm.yml` · `.claude/skills/nodefony-devkit-bench/scripts/verify-generated.mjs`
+- **Testé par** : `ci/retry-pull.test.mjs`
+
+## [`retry-pull.test.mjs`](retry-pull.test.mjs)
+
+Gate — un téléchargement d'image coupé par le RÉSEAU se réessaie, et lui seul (#1178).
+
+- **Lancé par** : `node.js.yml` · `npm run test:tooling` · `rerun-unacquired.yml`
+- **Utilise** : `ci/retry-pull.mjs`
+
 ## [`run-watched.mjs`](run-watched.mjs)
 
 Lance une commande de la forge et REND LA MAIN quand elle se termine — même si un descendant détaché garde sa sortie ouverte — en nommant ce descendant.
