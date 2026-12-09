@@ -6,6 +6,7 @@ import {
   controller,
   UseSession,
   Csp,
+  Query,
 } from "@nodefony/framework";
 import { Context, HttpContext, HttpError } from "@nodefony/http";
 import {
@@ -63,6 +64,14 @@ const abortState = {
    * le serveur de perdre des abandons qu'il n'avait jamais reçus.
    */
   inflightCount: 0,
+  /**
+   * Identifiants des requêtes DANS l'action : un banc qui mesure une durée
+   * attend que SA requête y soit avant d'armer son délai. Le délai court alors
+   * dans l'intervalle que le serveur mesure — un ordre constaté, pas deviné
+   * entre deux horloges (vécu : 115 ms profilées pour 150 ms côté client, le
+   * serveur chargé ayant vu la requête en retard).
+   */
+  inflightIds: new Set<string>(),
 };
 
 // P2.5 — request-timeout → AbortSignal observation state. Records that the
@@ -437,8 +446,10 @@ class DefaultController extends Controller {
   // Waits up to 2s; resolves early if context.signal aborts (client disconnect).
   @route("abort-wait", { path: "/abort/wait" })
   async abortWait() {
-    const signal = this.#requireContext().signal;
+    const context = this.#requireContext();
+    const signal = context.signal;
     abortState.inflightCount++;
+    abortState.inflightIds.add(context.requestId);
     try {
       await new Promise<void>((resolve, reject) => {
         const timer = setTimeout(() => {
@@ -463,15 +474,19 @@ class DefaultController extends Controller {
     } catch {
       // Aborted — client already gone, but action returns so server stays clean.
       abortState.inflightCount--;
+      abortState.inflightIds.delete(context.requestId);
       return this.renderJson({ aborted: true });
     }
     abortState.inflightCount--;
+    abortState.inflightIds.delete(context.requestId);
     return this.renderJson({ aborted: false });
   }
 
   @route("abort-state", { path: "/abort/state" })
-  abortStateRoute() {
+  abortStateRoute(@Query("id") id?: string) {
     return this.renderJson({
+      // `?id=X` : la requête X est-elle dans l'action en ce moment ?
+      inflight: id === undefined ? null : abortState.inflightIds.has(id),
       abortedCount: abortState.abortedCount,
       completedCount: abortState.completedCount,
       lastAbortReason: abortState.lastAbortReason,

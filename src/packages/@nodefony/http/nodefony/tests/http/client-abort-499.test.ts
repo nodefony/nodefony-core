@@ -33,6 +33,13 @@ function getJson(path: string): Promise<{ status: number }> {
   });
 }
 
+/** Réponse de `/abort/state?id=X` : la requête X est-elle dans l'action ? */
+const isInflight = (body: unknown): boolean =>
+  typeof body === "object" &&
+  body !== null &&
+  "inflight" in body &&
+  body.inflight === true;
+
 /** GET HTTP/1.1, corps JSON décodé — la voie du témoin des scopes. */
 function getBody(path: string): Promise<unknown> {
   return new Promise((resolve, reject) => {
@@ -368,6 +375,7 @@ describe.skipIf(IS_PROD_TARGET)(
     // appel coupé à 3 s. La durée court jusqu'à la collecte.
     it("la durée profilée d'une requête abandonnée court jusqu'au départ du client", async () => {
       const id = `nf646-wait-${randomUUID()}`;
+      let seenInAction = false;
       await new Promise<void>((resolve) => {
         const req = https.request(
           {
@@ -380,17 +388,28 @@ describe.skipIf(IS_PROD_TARGET)(
         );
         req.on("error", () => resolve());
         req.on("close", () => resolve());
-        // Le délai court depuis la session TLS ÉTABLIE, pas depuis `end()` :
-        // armé avant la poignée de main, il la comptait — le serveur, qui ne
-        // voit la requête qu'après, mesurait 150 ms moins le handshake (vécu
-        // en CI macOS : 124,9 ms). Socket réutilisée par l'agent : déjà prête.
-        const arm = () => setTimeout(() => req.destroy(), 150);
-        req.on("socket", (socket) => {
-          if (socket.connecting) socket.once("secureConnect", arm);
-          else arm();
-        });
         req.end();
+        // Le délai ne s'arme qu'une fois la requête CONSTATÉE dans l'action :
+        // le serveur l'a vue avant, il verra le départ après, donc sa durée
+        // contient les 150 ms. Armé sur la session TLS établie, il supposait
+        // que le serveur lisait la requête aussitôt — chargé, il la voyait en
+        // retard (vécu en CI macOS : 124,9 puis 115,3 ms).
+        void (async () => {
+          for (let i = 0; i < 400; i++) {
+            const state = await getBody(`/nodefony/test/abort/state?id=${id}`);
+            if (isInflight(state)) {
+              seenInAction = true;
+              break;
+            }
+            await new Promise((r) => setTimeout(r, 5));
+          }
+          setTimeout(() => req.destroy(), 150);
+        })();
       });
+      expect(
+        seenInAction,
+        "requête constatée dans l'action avant de partir",
+      ).to.equal(true);
       const profil = await profilDe(id, await loginAsAdmin());
       expect(profil.status).to.equal(499);
       expect(
