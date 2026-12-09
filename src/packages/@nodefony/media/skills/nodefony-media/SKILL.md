@@ -56,6 +56,7 @@ description: >
 | écrire un manifeste, réparer un segment d'entrée   | § 6 « Par la lib », puis `references/api.md` « `nodefony/media/format` »                      |
 | « pas de son », « image figée », « son en retard » | § 5 (navigateur) ou § 6 (flux) ; puis le script du § 7 qui constate                           |
 | « direct en pause qui saute », « zap lent »        | § 6 « Lire », puis `references/video.md` « Le direct »                                        |
+| un guide, un menu par-dessus le lecteur (TV, PC)   | § 6 « Par-dessus le lecteur »                                                                 |
 | un chiffre de performance à annoncer               | [`references/mesures.md`](references/mesures.md) avant de mesurer quoi que ce soit            |
 
 ## 2. Huit entrées, deux natures
@@ -355,6 +356,47 @@ el?.addEventListener("error", (e) => showError(e.detail.reason)); // définitive
   décodeur, première image, en ms) et le temps d'ouverture côté serveur ([`references/video.md`](references/video.md) « Le direct »).
 - **Borne dédiée** (télévision, kiosque) sans personne pour un geste : le navigateur se lance avec
   `--autoplay-policy=no-user-gesture-required` — un réglage de déploiement, pas de la lib.
+
+### Par-dessus le lecteur : guide, menus — télécommande, pointeur, plein écran
+
+Ce que la page pose AU-DESSUS de `<nodefony-player>` est à l'application ; ces pièges ne lèvent
+aucune erreur, ils se voient (constatés sur une borne TV pilotée à la télécommande et au pavé
+tactile, et dans un navigateur d'ordinateur).
+
+- **Plein écran = un seul élément affiché.** Le navigateur ne montre plus que l'élément passé à
+  `requestFullscreen()` : un guide posé à côté du lecteur disparaît. Le rendre DANS ce cadre
+  (un emplacement prévu par le composant du lecteur), et le fermer sur `fullscreenchange` :
+  Échap fait sortir du plein écran, le navigateur l'impose.
+- **Le repère du `position: fixed` n'est pas toujours l'écran.** `container-type`, `transform`,
+  `filter` — et une animation de `transform` en `animation-fill-mode: both` ou `forwards`, même
+  finie — font d'un ancêtre le repère : la couche se cale sur lui et son `overflow: hidden` la
+  coupe. Couper l'animation tant que la couche est ouverte, ou garder le cadre à la taille de
+  l'écran.
+- **Les raccourcis du lecteur jouent sous la couche.** Un lecteur écoute `keydown` sur `window`
+  (↑ ↓ changent de flux) : la couche écoute en CAPTURE et `stopImmediatePropagation()` ce
+  qu'elle traite. Télécommande : une pile d'intercepteurs, le dernier ouvert passe d'abord.
+- **Une fenêtre à la fois.** Menus, réglages du son et guide qui s'empilent se recouvrent : en
+  ouvrir une ferme l'autre, et toutes se ferment au chargement et en panne. La couche ouverte, le
+  chargement et le bandeau du lecteur se masquent (ils transparaissent sinon).
+- **Le survol déplace le focus sur un VRAI mouvement seulement.** Quand la liste défile sous un
+  pointeur immobile, Chrome renvoie un mouvement aux mêmes coordonnées : l'ignorer, comme tout
+  survol dans les 400 ms qui suivent une touche. Une ligne qui se déplie au survol pousse les
+  autres sous le pointeur, qui en déplie une autre : en cascade.
+- **Deux doigts : additionner les crans.** L'inertie du pavé envoie des dizaines de `wheel` :
+  un pas par 50 à 60 px de `deltaY` cumulé ; un geste horizontal compté une fois par 600 ms.
+  Un geste reste un raccourci : chaque action a sa cible visible (◀ ▶ ▲ ▼ ✕), sinon le pointeur
+  est coincé.
+- **Le pointeur caché à l'inactivité l'est aussi dans la couche** (`cursor: none` du cadre,
+  hérité) : `cursor: auto` à la racine de la couche.
+- **Le focus de la borne** : `:focus`, pas `:focus-visible` — après un clic du pavé,
+  `:focus-visible` est faux et la télécommande perd sa marque.
+- **Tailles lues à 4-5 m** (référence tvOS, écran de 1080 lignes) : texte 29 px, légendes 23 px
+  au moins, titres 38 px. Une unité `min(100vh / 1080, 100vw / 1920)` tient un écran plus haut
+  que 16:9 ; sur un ordinateur (60 cm), 70 % de ces tailles. Les règles globales de l'app (hauteur
+  mini d'un bouton pour le doigt, cadre de bouton) s'appliquent AUSSI dans la couche : des
+  pastilles rondes deviennent des ovales — les remettre à zéro à sa racine.
+- **Appareil faible** (carte ARM) : pas de `backdrop-filter` sur la vidéo ; une page opaque, le
+  son continue.
 
 ### Ce que les lecteurs refusent
 
