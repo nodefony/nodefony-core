@@ -362,9 +362,14 @@ une application générée (un seul moteur de front ; Studio y est servi pré-b�
   plugin-vue (#814) n'entre pas dans la règle tant qu'aucune version publiée ne le porte. La
   sentinelle `tests/integration/vueRefreshSentinel.test.ts` garde le fait qui fonde le seuil.
 - **Angular isolé pour le COÛT**, plus pour des erreurs : dans `default`, HMR à chaud partout (Studio
-  compris), mais l'instance était prête en ~2,6 s au lieu de 0,5-0,7 s (analogjs 2.9.6, vite 8.3.6).
-  Coût payé au démarrage À FROID seulement : l'hôte survit aux redémarrages du serveur (ADR-0030),
-  relancé sur changement d'empreinte — motif à remesurer (#1176). Son plugin reste scopé par `tsconfig.app.json` (absolu,
+  compris), mais seul son hôte est prêt en 2,5 s contre 1,0 s pour `default`, et fusionné `default`
+  passerait à 3,1 s (analogjs 3.0.1, vite 8.4.2, Angular 22.3). Le temps est le programme TypeScript
+  du compilateur Angular — le typage des templates n'y change rien. Payé au démarrage à froid, à
+  chaque changement d'empreinte ET à chaque relance interne de Vite (entrée ajoutée/retirée) ;
+  jamais quand seul le serveur redémarre (ADR-0030). Remesurer après une montée d'analogjs/Angular :
+  `node .claude/skills/nodefony-frontend-dev/scripts/vite-host-startup.mjs --runs 5` (process neuf
+  par démarrage, service hôte BÂTI, configs du générateur sous `tmp/bench/`, `cacheDir` propre —
+  ne touche pas le `nodefony development` en cours). Son plugin reste scopé par `tsconfig.app.json` (absolu,
   `ViteConfigGenerator.ts#ViteConfigGenerator.toMjs`).
 - Fusionner une famille = essai jetable PUIS HMR éprouvé sur une vraie modification de chaque front
   (sonde `watch.mjs` : trame `update` / `js-update`, jamais `full-reload`) — un montage de page

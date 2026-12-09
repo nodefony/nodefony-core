@@ -28,17 +28,21 @@ source: ".claude/skills/nodefony-frontend-dev/SKILL.md"
 | --- | --- |
 | Version | `1.3.2` |
 | Famille | Développer le framework |
-| Corps | 116 lignes |
-| Coût d'activation | ~3 434 tokens (le corps est chargé à l'invocation) |
+| Corps | 117 lignes |
+| Coût d'activation | ~3 481 tokens (le corps est chargé à l'invocation) |
 | Description | 990 / 1024 caractères |
 | Déclencheurs | 21 |
 | Ressources `references/` | 6 page(s), 17 fichiers au total |
-| Scripts | 0 |
+| Scripts | 1 |
 | Conformité | ✅ conforme au standard |
 
 ## Ce qu'il fait
 
 Kit de dev FRONT de Nodefony — full-stack côté client : isomorphisme (`nodefony` partagé front/back), socket client (`NodefonySocket`, hooks React), builder Vite + HMR (`@nodefony/frontend`, React/Vue/Angular), data-plane BFF (`ApiClient`/`useResource`), connexion sans interface (`NodefonyLogin`), RBAC isomorphe, ergonomie/a11y/perf (bundlés offline), et vérification d'une modif front — sans navigateur (transform Vite en `curl`, purge du prébundle) ou à l'écran → `nodefony-browser`. Studio → `nodefony-studio-dev` ; scaffold front → `nodefony-create-frontend-module` ; back → `nodefony-framework-dev`.
+
+## Prérequis
+
+Ce que le décor doit fournir pour que ses scripts disent quelque chose : **serveur UP**.
 
 ## Skills voisins
 
@@ -67,7 +71,7 @@ Détail déporté hors du corps — chargé seulement quand la tâche l'exige (d
 
 | Fichier | Ce qu'il couvre | Lignes |
 | --- | --- | --: |
-| `references/build-hmr.md` | Référence — Builder & HMR Vite (@nodefony/frontend) | 752 |
+| `references/build-hmr.md` | Référence — Builder & HMR Vite (@nodefony/frontend) | 757 |
 | `references/data-bff.md` | Consommer le data-plane BFF (front Nodefony) | 245 |
 | `references/front-quality.md` | Qualité front (Nodefony) — temps réel calme · perf CSS · a11y · sécu | 154 |
 | `references/isomorphic.md` | Cœur isomorphe nodefony côté navigateur | 271 |
@@ -75,6 +79,30 @@ Détail déporté hors du corps — chargé seulement quand la tâche l'exige (d
 | `references/realtime-client.md` | NodefonySocket & hooks React (nodefony/client, nodefony/react) | 703 |
 
 _(+ 11 fichiers dans des sous-dossiers : specs et normes bundlées hors ligne.)_
+
+## Scripts embarqués
+
+Rôle, invocation, options et variables d'environnement — **extraits du source** de chaque
+script, donc toujours à jour après régénération.
+
+| Script | Rôle | Options | Variables d'environnement |
+| --- | --- | --- | --- |
+| `scripts/vite-host-startup.mjs` | Mesure le démarrage d'un hôte Vite de développement, famille par famille : temps jusqu'à « prêt », mémoire, puis première transformation de chaque entrée — le coût qu'une famille ferait payer aux autres si elle partageait leur instance (#1176). | `--child` `--cl` `--runs` `--states` `--variants` | — |
+
+**Invocation telle que documentée dans chaque script :**
+
+```bash
+node .claude/skills/nodefony-frontend-dev/scripts/vite-host-startup.mjs --runs 5
+```
+
+### Détail des scripts auto-documentés
+
+#### `scripts/vite-host-startup.mjs`
+
+
+```bash
+node .claude/skills/nodefony-frontend-dev/scripts/vite-host-startup.mjs --runs 5
+```
 
 ## Conformité au standard Agent Skills
 
@@ -95,7 +123,7 @@ _(+ 11 fichiers dans des sous-dossiers : specs et normes bundlées hors ligne.)_
 | aucun renvoi vers un skill inexistant | projet | ✅ |  | Nodefony : un renvoi vers un skill fusionné/retiré envoie dans le vide |
 | aucun renvoi vers une ressource inexistante | projet | ✅ |  | Nodefony : un renvoi `references/x.md` vers un fichier absent envoie l'agent dans le vide |
 | aucun numéro de ticket dans la prose | projet | ✅ |  | Nodefony : un numéro d'issue est un pointeur MORT dans un skill — la règle s'y écrit intemporelle (anti-journal) |
-| corps < 500 lignes | recommandé | ✅ | 116 | best-practices : corps court (index) + détail en `references/` (divulgation progressive) |
+| corps < 500 lignes | recommandé | ✅ | 117 | best-practices : corps court (index) + détail en `references/` (divulgation progressive) |
 
 _Le validateur officiel `skills-ref validate` couvre les règles normatives ; ce gate y ajoute les contrôles projet et un rappel des recommandations._
 

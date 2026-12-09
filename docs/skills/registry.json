@@ -6672,10 +6672,12 @@
       ],
       "description": "Kit de dev FRONT de Nodefony — full-stack côté client : isomorphisme (`nodefony` partagé front/back), socket client (`NodefonySocket`, hooks React), builder Vite + HMR (`@nodefony/frontend`, React/Vue/Angular), data-plane BFF (`ApiClient`/`useResource`), connexion sans interface (`NodefonyLogin`), RBAC isomorphe, ergonomie/a11y/perf (bundlés offline), et vérification d'une modif front — sans navigateur (transform Vite en `curl`, purge du prébundle) ou à l'écran → `nodefony-browser`. Studio → `nodefony-studio-dev` ; scaffold front → `nodefony-create-frontend-module` ; back → `nodefony-framework-dev`. Déclencheurs : \"dev front nodefony\", \"page de connexion\", \"formulaire de login\", \"isomorphisme\", \"socket client\", \"NodefonySocket\", \"useNodefony\", \"hooks realtime\", \"HMR\", \"Vite nodefony\", \"ApiClient\", \"useResource\", \"data plane front\", \"BFF\", \"RBAC front\", \"accessibilité front\", \"perf front\", \"vérifie le front\", \"ma modif front passe ?\", \"transform Vite\", \"prébundle Vite périmé\".",
       "cost": {
-        "bodyLines": 116,
-        "approxTokens": 3434
+        "bodyLines": 117,
+        "approxTokens": 3481
       },
-      "requires": [],
+      "requires": [
+        "serveur UP"
+      ],
       "resources": {
         "references": [
           "build-hmr.md",
@@ -6686,7 +6688,40 @@
           "realtime-client.md"
         ],
         "referenceFilesTotal": 17,
-        "scripts": []
+        "scripts": [
+          {
+            "path": "scripts/vite-host-startup.mjs",
+            "purpose": "Mesure le démarrage d'un hôte Vite de développement, famille par famille : temps jusqu'à « prêt », mémoire, puis première transformation de chaque entrée — le coût qu'une famille ferait payer aux autres si elle partageait leur instance (#1176).",
+            "usage": [
+              "node .claude/skills/nodefony-frontend-dev/scripts/vite-host-startup.mjs --runs 5"
+            ],
+            "options": [
+              {
+                "flag": "--child",
+                "help": ""
+              },
+              {
+                "flag": "--cl",
+                "help": ""
+              },
+              {
+                "flag": "--runs",
+                "help": ""
+              },
+              {
+                "flag": "--states",
+                "help": ""
+              },
+              {
+                "flag": "--variants",
+                "help": ""
+              }
+            ],
+            "env": [],
+            "output": "",
+            "selfDocumented": true
+          }
+        ]
       },
       "related": [
         "nodefony-browser",
@@ -6756,7 +6791,7 @@
           {
             "key": "corps < 500 lignes",
             "ok": true,
-            "detail": "116",
+            "detail": "117",
             "advisory": true
           }
         ]

@@ -12,13 +12,18 @@
  * (stores MobX de Studio) — erreurs + boucle de rechargement. Ce n'est plus le
  * cas (analogjs 2.9.6, Vite 8.3.6 : dans l'instance partagée, HMR à chaud sur
  * React, Svelte, Angular, une page ET un store de Studio, sans erreur ni
- * boucle). Il reste isolé pour le COÛT : son compilateur rendait l'instance
- * prête en ~2,6 s au lieu de 0,5-0,7 s (mesure de ces versions), qu'une
- * instance partagée ferait attendre à Studio et React. Ce coût ne se paie qu'au
- * démarrage À FROID d'un hôte : sous le superviseur, l'hôte Vite survit aux
- * redémarrages du serveur et ne se relance que si son empreinte change
- * (ADR-0030, `viteFingerprint.ts#heldViteFingerprint`). Le motif est donc à
- * remesurer sur les versions actuelles (#1176). Isolé, il démarre en parallèle.
+ * boucle). Il reste isolé pour le COÛT, mesuré (#1176 ; analogjs 3.0.1,
+ * Vite 8.4.2, Angular 22.3, médiane de 5 démarrages) : seul, son hôte est prêt
+ * en 2,5 s, contre 1,0 s pour `default` ; fusionné, `default` passerait à
+ * 3,1 s. Le temps part dans le compilateur Angular, qui bâtit son programme
+ * TypeScript (TypeScript seul : 1,65 s de CPU), pas dans notre réglage —
+ * couper le typage des templates ne change pas ce délai. Fusionné, Studio et
+ * React le paieraient à chaque démarrage À FROID de l'hôte, à chaque
+ * changement d'empreinte (ADR-0030, `viteFingerprint.ts#heldViteFingerprint`,
+ * montée d'analogjs comprise), et à chaque relance que Vite se fait à lui-même
+ * quand le `.mjs` de la famille change (une entrée ajoutée ou retirée).
+ * Isolé, il démarre en parallèle ; le prix est un second process, ~120 Mo à
+ * l'état prêt.
  *
  * Vue : `@vitejs/plugin-react` pose une option oxc GLOBALE
  * (`oxc.jsx.refresh: true`) que le compilateur de Vite neutralise lui-même sur
