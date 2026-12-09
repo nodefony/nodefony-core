@@ -969,8 +969,13 @@ export function defineNodefonyPlayer(
       this.removeAttribute("data-idle");
       if (this.#idleTimer !== null) clearTimeout(this.#idleTimer);
       this.#idleTimer = setTimeout(() => {
-        const inside = this.shadowRoot?.activeElement ?? null;
-        if (!this.#parts.video.paused && inside === null)
+        // Le focus sur une commande (la nôtre, ou celle de l'application
+        // dans le slot) : la barre reste, sinon le focus serait invisible.
+        const focused = document.activeElement;
+        const inside =
+          (this.shadowRoot?.activeElement ?? null) !== null ||
+          (focused !== this && this.contains(focused));
+        if (!this.#parts.video.paused && !inside)
           this.setAttribute("data-idle", "");
       }, IDLE_MS);
     }

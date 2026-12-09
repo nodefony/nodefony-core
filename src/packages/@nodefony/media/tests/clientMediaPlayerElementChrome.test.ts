@@ -676,12 +676,14 @@ describe.skipIf(!runnable)(
       });
     });
 
-    it("commandes de l'application dans le slot : la barre de secours disparaît, bas y conduit le focus", async () => {
+    it("commandes de l'application dans le slot : la barre de secours disparaît, bas y conduit le focus ; la lecture ne les efface pas tant qu'elles ont le focus", async () => {
       const r = await run<{
         assigned: number;
         fallbackRendered: boolean;
         focus: string;
         taken: boolean;
+        idleWithFocus: boolean;
+        idleOnScreen: boolean;
       }>(`
         document.body.innerHTML = '<nodefony-player id="p" src=${JSON.stringify(VOD())} muted><div slot="controls"><button id="mine">À moi</button></div></nodefony-player>';
         const p = document.getElementById("p");
@@ -689,11 +691,24 @@ describe.skipIf(!runnable)(
         const sr = p.shadowRoot;
         p.focus();
         const taken = eb.press("ArrowDown");
+        const focus = document.activeElement.id;
+        // Lecture, focus sur la commande de l'application : la barre reste
+        // (à la télécommande, un focus effacé serait invisible).
+        await p.play();
+        document.getElementById("mine").focus();
+        await new Promise((ok) => setTimeout(ok, 3400));
+        const idleWithFocus = p.hasAttribute("data-idle");
+        // Focus rendu à l'écran : elle s'efface, comme toujours.
+        p.focus();
+        await new Promise((ok) => setTimeout(ok, 3400));
+        const idleOnScreen = p.hasAttribute("data-idle");
         return {
           assigned: sr.querySelector("slot").assignedElements().length,
           fallbackRendered: sr.querySelector("[part=controls]").getClientRects().length > 0,
-          focus: document.activeElement.id,
+          focus,
           taken,
+          idleWithFocus,
+          idleOnScreen,
         };
       `);
       expect(r).toEqual({
@@ -701,8 +716,10 @@ describe.skipIf(!runnable)(
         fallbackRendered: false,
         focus: "mine",
         taken: true,
+        idleWithFocus: false,
+        idleOnScreen: true,
       });
-    });
+    }, 20_000);
 
     it("sans commandes : une surface, comme une <video> sans controls — ni focus, ni clavier, ni clic ; `load()` ne crée qu'un lecteur", async () => {
       const r = await run<{
