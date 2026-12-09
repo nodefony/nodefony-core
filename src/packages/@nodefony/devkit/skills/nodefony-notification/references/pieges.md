@@ -1210,13 +1210,14 @@ element`), pas le nom de la propriété. Seule une propriété inconnue des
   que les hôtes des services connus (`fcm.googleapis.com`, `*.push.services.mozilla.com`,
   `*.push.apple.com`, `*.notify.windows.com`) avant de le ranger.
 
-### FCM rend parfois `410` sur un abonnement neuf
+### Un `410` dans le journal, et l'abonnement n'est pas signalé
 
-- Constaté sur Chrome : `410` au premier envoi, puis `201` aux suivants, même abonnement.
-  Le canal suit l'usage des services (`410` = expiré, `onWebPushExpired`) : une application
-  qui supprime l'abonnement sur le champ perd alors un abonnement vivant, et le navigateur
-  le renverra à la prochaine visite (`pushManager.getSubscription()` le rend toujours).
-  **Geste** : au besoin, ne supprimer qu'après deux expirations consécutives du même abonnement.
+- **Cause** : voulu. FCM rend parfois `410` sur un abonnement NEUF, puis `201` (constaté sur
+  Chrome). Le canal répond `retry` au premier `410` (INFO « réessai pour confirmer ») et ne
+  signale l'expiration (`onWebPushExpired`) qu'au second `410` CONSÉCUTIF du même message ;
+  404 (RFC 8030 §7.3) est signalé dès le premier.
+- **Geste** : rien. Un abonnement réellement mort est signalé au réessai suivant (5 s). Ne pas
+  ajouter de second compteur côté application : il retarderait d'autant le retrait.
 
 ## Codes d'erreur — que faire
 

@@ -493,23 +493,72 @@ describe("webPush — remise", () => {
     });
   });
 
-  it.each([404, 410])(
-    "%i → failed, abonnement signalé expiré à l'application",
-    async (status) => {
-      const { subscription } = browser();
-      const { ch, expired } = channel(() => status);
-      expect(await ch.deliver({ subscription, body: "b" }, delivery())).toBe(
-        "failed",
-      );
-      expect(expired).toEqual([
-        {
-          endpoint: subscription.endpoint,
-          messageId: delivery().messageId,
-          status,
-        },
-      ]);
-    },
-  );
+  it("404 → failed, abonnement signalé expiré dès le premier (RFC 8030 §7.3)", async () => {
+    const { subscription } = browser();
+    const { ch, expired } = channel(() => 404);
+    expect(await ch.deliver({ subscription, body: "b" }, delivery())).toBe(
+      "failed",
+    );
+    expect(expired).toEqual([
+      {
+        endpoint: subscription.endpoint,
+        messageId: delivery().messageId,
+        status: 404,
+      },
+    ]);
+  });
+
+  it("un premier 410 → retry, rien de signalé ; le second consécutif → failed + signalé", async () => {
+    const { subscription } = browser();
+    const { ch, expired, logs } = channel(() => 410);
+    const message = { subscription, body: "b" };
+    expect(await ch.deliver(message, delivery(0))).toBe("retry");
+    expect(expired).toEqual([]);
+    expect(
+      logs.some(([, line]) => line.includes("réessai pour confirmer")),
+    ).toBe(true);
+    expect(await ch.deliver(message, delivery(1))).toBe("failed");
+    expect(expired).toEqual([
+      {
+        endpoint: subscription.endpoint,
+        messageId: delivery().messageId,
+        status: 410,
+      },
+    ]);
+  });
+
+  it("410 puis 201 : l'abonnement vivait, rien de signalé (constaté chez FCM)", async () => {
+    const { subscription } = browser();
+    const replies = [410, 201];
+    const { ch, expired } = channel(() => replies.shift() ?? 500);
+    const message = { subscription, body: "b" };
+    expect(await ch.deliver(message, delivery(0))).toBe("retry");
+    expect(await ch.deliver(message, delivery(1))).toBe("sent");
+    expect(expired).toEqual([]);
+  });
+
+  it("410, 503, 410 : la suite est rompue, le dernier 410 redemande confirmation", async () => {
+    const { subscription } = browser();
+    const replies = [410, 503, 410];
+    const { ch, expired } = channel(() => replies.shift() ?? 500);
+    const message = { subscription, body: "b" };
+    expect(await ch.deliver(message, delivery(0))).toBe("retry");
+    expect(await ch.deliver(message, delivery(1))).toBe("retry");
+    expect(await ch.deliver(message, delivery(2))).toBe("retry");
+    expect(expired).toEqual([]);
+  });
+
+  it("410 au dernier essai permis : plus de confirmation possible, signalé", async () => {
+    const { subscription } = browser();
+    const { ch, expired } = channel(() => 410);
+    expect(
+      await ch.deliver(
+        { subscription, body: "b" },
+        { ...delivery(0), lastAttempt: true },
+      ),
+    ).toBe("failed");
+    expect(expired.map((e) => e.status)).toEqual([410]);
+  });
 
   it.each([
     [429, "retry"],

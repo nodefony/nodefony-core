@@ -67,7 +67,7 @@ Détail déporté hors du corps — chargé seulement quand la tâche l'exige (d
 | Fichier | Ce qu'il couvre | Lignes |
 | --- | --- | --: |
 | `references/normes.md` | Normes du courriel — ce qu'elles imposent, ce que Nodefony en fait | 380 |
-| `references/pieges.md` | Pièges du courriel parfait — HTML, images intégrées, pièces jointes | 1248 |
+| `references/pieges.md` | Pièges du courriel parfait — HTML, images intégrées, pièces jointes | 1249 |
 | `references/rendu.md` | Rendu selon la messagerie — ce que chaque client lit vraiment | 184 |
 
 

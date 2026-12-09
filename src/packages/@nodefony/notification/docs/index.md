@@ -1115,6 +1115,15 @@ Un navigateur se désabonne, vide ses données, change de clé : le service de p
 alors 404 (RFC 8030 §7.3) ou 410. Le verdict est `failed`, et le module le SIGNALE pour que
 l'application retire l'abonnement :
 
+- **404** : signalé dès la première réponse — la norme dit « expiré ».
+- **410** : hors norme, et un service peut en rendre sur un abonnement neuf (constaté chez
+  FCM : `410`, puis `201` au message suivant). Un premier `410` vaut donc `retry` ; le message
+  repasse par la file (5 s plus tard au premier réessai) et seul un **second `410` consécutif**
+  le signale. Une autre réponse entre les deux rompt la suite. Sans réessai possible (dernier
+  essai, `maxRetries: 0`), un seul `410` est signalé. La mémoire de ce premier `410` est celle
+  du processus : si le réessai passe par une autre instance, ou après un redémarrage, il faut
+  un `410` de plus — jamais un de moins.
+
 ```ts
 // À l'activation de votre module, dans CHAQUE instance (le signal part du processus qui a tenté la remise)
 notifications.onWebPushExpired(async ({ endpoint }) => {
@@ -1126,7 +1135,7 @@ Sans écouteur, un WARNING le dit à chaque abonnement expiré. Une erreur d'un 
 journalisée, sans arrêter les autres.
 
 **Verdicts** : 2xx → `sent` (201 = accepté par le service de poussée, pas encore affiché) ; 404,
-410 → `failed` + signal ; 408, 429, 5xx, délai dépassé, réseau, panne DNS → `retry` ; adresse
+second 410 consécutif → `failed` + signal ; premier 410 → `retry` ; 408, 429, 5xx, délai dépassé, réseau, panne DNS → `retry` ; adresse
 interne, 3xx, autre 4xx (413 : trop gros) → `failed`.
 
 **L'adresse d'un abonnement vient du navigateur** : elle ne sort que par `fetchPublic` de

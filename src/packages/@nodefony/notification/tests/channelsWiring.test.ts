@@ -241,7 +241,7 @@ describe("NotificationService — canal webPush", () => {
     expect(seen).toHaveLength(1);
   });
 
-  it("201 : sent, aucun écouteur appelé ; sans écouteur, un 410 se DIT en WARNING", async () => {
+  it("201 : sent, aucun écouteur appelé ; sans écouteur, un abonnement expiré se DIT en WARNING", async () => {
     const { svc, logs } = service({
       webPush: { privateKey: VAPID, subject: "mailto:ops@example.org" },
     });
@@ -251,7 +251,7 @@ describe("NotificationService — canal webPush", () => {
       (await svc.sendAndWait("webPush", { subscription: sub, body: "b" }))
         .outcome,
     ).toBe("sent");
-    outbound.status = 410;
+    outbound.status = 404;
     await svc.sendAndWait("webPush", { subscription: sub, body: "b" });
     expect(
       logs.some(

@@ -58,6 +58,13 @@ const RESPONSE_MAX_BYTES = 1024;
  */
 const MAX_ENDPOINT_LENGTH = 4096;
 
+/**
+ * Borne des messages en attente de confirmation d'un `410`. Au-delà, la table
+ * se vide : on perd des confirmations — un réessai de plus, jamais un
+ * abonnement retiré à tort.
+ */
+const MAX_PENDING_GONE = 4096;
+
 /** Longueur d'un identifiant de message (UUID), pour borner la charge AU DÉPÔT. */
 const MESSAGE_ID_PLACEHOLDER = "00000000-0000-0000-0000-000000000000";
 
@@ -219,6 +226,13 @@ export class WebPushChannel implements INotificationChannel<IWebPushMessage> {
   readonly name = WEB_PUSH_CHANNEL;
   readonly #options: IWebPushChannelOptions;
   #security: Promise<IOutboundSecurity> | null = null;
+  /**
+   * Messages dont le DERNIER essai a pris `410` : un seul `410` ne retire pas
+   * l'abonnement (FCM en rend sur un abonnement neuf, puis `201`), il faut le
+   * second, consécutif. Alloué au premier `410`, l'entrée part à l'essai
+   * suivant quel qu'il soit.
+   */
+  #gone: Set<string> | null = null;
 
   constructor(options: IWebPushChannelOptions) {
     this.#options = options;
@@ -287,6 +301,8 @@ export class WebPushChannel implements INotificationChannel<IWebPushMessage> {
     };
     if (message.urgency !== undefined) headers.urgency = message.urgency;
     if (message.topic !== undefined) headers.topic = message.topic;
+    // Retirée AVANT l'envoi : toute autre issue rompt la suite de 410.
+    const goneBefore = this.#gone?.delete(delivery.messageId) === true;
     let status: number;
     try {
       ({ status } = await security.fetchPublic(keys.endpoint, {
@@ -308,12 +324,24 @@ export class WebPushChannel implements INotificationChannel<IWebPushMessage> {
       );
       return outcome;
     }
-    if (status === 404 || status === 410) {
-      // 404 : abonnement expiré (RFC 8030 §7.3, MUST) ; 410 : abonnement
-      // révoqué, l'usage des services (FCM, autopush, Apple) hors norme.
-      // Réessayer n'y changera rien : l'application le retire.
+    if (status === 410 && !goneBefore && !delivery.lastAttempt) {
+      // 410 : usage des services (FCM, autopush, Apple), hors norme — et FCM en
+      // rend sur un abonnement neuf. Un seul ne suffit pas : le réessai
+      // confirme, ou dément.
+      if (this.#gone === null) this.#gone = new Set();
+      else if (this.#gone.size >= MAX_PENDING_GONE) this.#gone.clear();
+      this.#gone.add(delivery.messageId);
       log(
-        `notification poussée ${delivery.messageId} : abonnement expiré (HTTP ${status}) → failed`,
+        `notification poussée ${delivery.messageId} essai ${delivery.attempt + 1} : HTTP 410, réessai pour confirmer l'expiration → retry`,
+        "INFO",
+      );
+      return "retry";
+    }
+    if (status === 404 || status === 410) {
+      // 404 : abonnement expiré (RFC 8030 §7.3, MUST) — dès le premier.
+      // 410 : le second consécutif, ou le dernier essai permis.
+      log(
+        `notification poussée ${delivery.messageId} : abonnement expiré (HTTP ${status}${status === 410 ? (goneBefore ? ", deux fois de suite" : ", dernier essai") : ""}) → failed`,
         "INFO",
       );
       this.#options.onExpired({
