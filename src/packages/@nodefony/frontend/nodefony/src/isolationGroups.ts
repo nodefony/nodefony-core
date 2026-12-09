@@ -12,10 +12,13 @@
  * (stores MobX de Studio) — erreurs + boucle de rechargement. Ce n'est plus le
  * cas (analogjs 2.9.6, Vite 8.3.6 : dans l'instance partagée, HMR à chaud sur
  * React, Svelte, Angular, une page ET un store de Studio, sans erreur ni
- * boucle). Il reste isolé pour le COÛT : son compilateur rend l'instance prête
- * en ~2,6 s au lieu de 0,5-0,7 s, et le superviseur relance les Vite à chaque
- * modification du backend — Studio et React attendraient ~2 s de plus à chaque
- * fois, pour un process et ~100 Mo économisés. Isolé, il démarre en parallèle.
+ * boucle). Il reste isolé pour le COÛT : son compilateur rendait l'instance
+ * prête en ~2,6 s au lieu de 0,5-0,7 s (mesure de ces versions), qu'une
+ * instance partagée ferait attendre à Studio et React. Ce coût ne se paie qu'au
+ * démarrage À FROID d'un hôte : sous le superviseur, l'hôte Vite survit aux
+ * redémarrages du serveur et ne se relance que si son empreinte change
+ * (ADR-0030, `viteFingerprint.ts#heldViteFingerprint`). Le motif est donc à
+ * remesurer sur les versions actuelles (#1176). Isolé, il démarre en parallèle.
  *
  * Vue : `@vitejs/plugin-react` pose une option oxc GLOBALE
  * (`oxc.jsx.refresh: true`) que le compilateur de Vite neutralise lui-même sur
