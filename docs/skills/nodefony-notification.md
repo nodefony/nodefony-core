@@ -12,13 +12,13 @@ source: "src/packages/@nodefony/devkit/skills/nodefony-notification/SKILL.md"
 
 # `nodefony-notification`
 
-> Envoie un message depuis une application Nodefony par `@nodefony/notification` : courriel (gabarit généré, traduit, contrôlé, envoyé par `sendTemplate`), notification dans l'application ouverte (`inApp`), alerte vers une messagerie d'équipe (`chat` : Slack, Mattermost, Teams, Discord) et notification du navigateur application fermée (`webPush`, VAPID).
+> Envoie un message depuis une application Nodefony par `@nodefony/notification` : courriel (gabarit généré, traduit, contrôlé), notification dans l'application ouverte (`inApp`), alerte vers une messagerie d'équipe (`chat` : Slack, Mattermost, Teams, Discord) et notification du navigateur application fermée (`webPush`, VAPID, service worker).
 
 📍 [Documentation](../index.md) › [Outillage agents](../outillage-agents.md) › **nodefony-notification**
 
 > [!TIP]
 > 🟢 **Conforme** au standard [Agent Skills](https://agentskills.io/specification.md) — _Anthropic (standard ouvert)_.
-> ℹ️ **6/6** contrôles normatifs (MUST) · 🛡️ **3/3** projet · 💡 **1/1** recommandé (SHOULD) · 🏷️ `v1.1.0`.
+> ℹ️ **6/6** contrôles normatifs (MUST) · 🛡️ **3/3** projet · 💡 **0/1** recommandé (SHOULD) · 🏷️ `v1.2.0`.
 
 > [!NOTE]
 > Fiche **générée** par `.claude/skills/nodefony-skill/scripts/skills-doc.mjs` à partir du `SKILL.md`. Ne pas l'éditer :
@@ -26,19 +26,19 @@ source: "src/packages/@nodefony/devkit/skills/nodefony-notification/SKILL.md"
 
 | | |
 | --- | --- |
-| Version | `1.1.0` |
+| Version | `1.2.0` |
 | Famille | Autres |
-| Corps | 499 lignes |
-| Coût d'activation | ~6 329 tokens (le corps est chargé à l'invocation) |
+| Corps | 526 lignes |
+| Coût d'activation | ~6 862 tokens (le corps est chargé à l'invocation) |
 | Description | 1016 / 1024 caractères |
-| Déclencheurs | 16 |
+| Déclencheurs | 18 |
 | Ressources `references/` | 3 page(s) |
 | Scripts | 1 |
 | Conformité | ✅ conforme au standard |
 
 ## Ce qu'il fait
 
-Envoie un message depuis une application Nodefony par `@nodefony/notification` : courriel (gabarit généré, traduit, contrôlé, envoyé par `sendTemplate`), notification dans l'application ouverte (`inApp`), alerte vers une messagerie d'équipe (`chat` : Slack, Mattermost, Teams, Discord) et notification du navigateur application fermée (`webPush`, VAPID). Porte la preuve avant de dire « envoyé » — `notification:check`, aperçu, Mailpit, vrai fournisseur — et plus de cent pièges vécus (Gmail, Apple Mail, Outlook, SMTP réel, DKIM, DNS, désinscription, présence, adresse secrète, codes d'erreur). À charger AVANT d'écrire un gabarit ou un appel d'envoi.
+Envoie un message depuis une application Nodefony par `@nodefony/notification` : courriel (gabarit généré, traduit, contrôlé), notification dans l'application ouverte (`inApp`), alerte vers une messagerie d'équipe (`chat` : Slack, Mattermost, Teams, Discord) et notification du navigateur application fermée (`webPush`, VAPID, service worker). Porte la preuve avant de dire « envoyé » ou « affiché » — `notification:check`, aperçu, Mailpit, vrai fournisseur — et plus de cent pièges vécus (Gmail, Outlook, SMTP réel, DKIM, DNS, désinscription, présence, abonnement expiré). À charger AVANT d'écrire un gabarit ou un appel d'envoi.
 
 ## Skills voisins
 
@@ -50,7 +50,7 @@ Ce skill en nomme d'autres — pour déléguer, ou pour dire ce qu'il ne fait pa
 
 Formulations qui doivent conduire à l'**invoquer** (et non à lire ses fichiers) :
 
-`envoyer un courriel` · `mail de bienvenue` · `newsletter` · `mon mail arrive en spam` · `le mail s'affiche mal dans Gmail` · `configurer SMTP` · `Mailpit` · `DKIM` · `lien de désinscription` · `notification dans l'application` · `cloche de notifications` · `alerter le canal Slack` · `webhook Teams` · `sendTemplate` · `notification du navigateur` · `clé VAPID`
+`envoyer un courriel` · `mail de bienvenue` · `newsletter` · `mon mail arrive en spam` · `le mail s'affiche mal dans Gmail` · `configurer SMTP` · `Mailpit` · `DKIM` · `lien de désinscription` · `cloche de notifications` · `alerter le canal Slack` · `webhook Teams` · `sendTemplate` · `notification push` · `Web Push` · `service worker` · `la notification ne s'affiche pas` · `clé VAPID`
 
 ## Ce que contient le corps
 
@@ -66,8 +66,8 @@ Détail déporté hors du corps — chargé seulement quand la tâche l'exige (d
 
 | Fichier | Ce qu'il couvre | Lignes |
 | --- | --- | --: |
-| `references/normes.md` | Normes du courriel — ce qu'elles imposent, ce que Nodefony en fait | 380 |
-| `references/pieges.md` | Pièges du courriel parfait — HTML, images intégrées, pièces jointes | 1258 |
+| `references/normes.md` | Normes des messages sortants — ce qu'elles imposent, ce que Nodefony en fait | 424 |
+| `references/pieges.md` | Pièges du courriel parfait — HTML, images intégrées, pièces jointes | 1291 |
 | `references/rendu.md` | Rendu selon la messagerie — ce que chaque client lit vraiment | 184 |
 
 
@@ -99,7 +99,7 @@ script, donc toujours à jour après régénération.
 | aucun renvoi vers un skill inexistant | projet | ✅ |  | Nodefony : un renvoi vers un skill fusionné/retiré envoie dans le vide |
 | aucun renvoi vers une ressource inexistante | projet | ✅ |  | Nodefony : un renvoi `references/x.md` vers un fichier absent envoie l'agent dans le vide |
 | aucun numéro de ticket dans la prose | projet | ✅ |  | Nodefony : un numéro d'issue est un pointeur MORT dans un skill — la règle s'y écrit intemporelle (anti-journal) |
-| corps < 500 lignes | recommandé | ✅ | 499 | best-practices : corps court (index) + détail en `references/` (divulgation progressive) |
+| corps < 500 lignes | recommandé | ❌ | 526 | best-practices : corps court (index) + détail en `references/` (divulgation progressive) |
 
 _Le validateur officiel `skills-ref validate` couvre les règles normatives ; ce gate y ajoute les contrôles projet et un rappel des recommandations._
 

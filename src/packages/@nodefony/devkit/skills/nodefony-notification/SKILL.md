@@ -1,27 +1,27 @@
 ---
 name: nodefony-notification
 metadata:
-  version: 1.1.0
+  version: 1.2.0
 description: >
   Envoie un message depuis une application Nodefony par `@nodefony/notification` : courriel
-  (gabarit généré, traduit, contrôlé, envoyé par `sendTemplate`),
-  notification dans l'application ouverte (`inApp`), alerte vers une messagerie d'équipe
-  (`chat` : Slack, Mattermost, Teams, Discord) et notification du navigateur application
-  fermée (`webPush`, VAPID). Porte la preuve avant de dire « envoyé » — `notification:check`,
-  aperçu, Mailpit, vrai fournisseur — et plus de cent pièges vécus (Gmail, Apple Mail, Outlook,
-  SMTP réel, DKIM, DNS, désinscription, présence, adresse secrète, codes d'erreur). À charger
-  AVANT d'écrire un gabarit ou un appel d'envoi. Déclencheurs : "envoyer un courriel", "mail de
-  bienvenue", "newsletter", "mon mail arrive en spam", "le mail s'affiche mal dans Gmail",
-  "configurer SMTP", "Mailpit", "DKIM", "lien de désinscription", "notification dans
-  l'application", "cloche de notifications", "alerter le canal Slack", "webhook Teams",
-  "sendTemplate", "notification du navigateur", "clé VAPID".
+  (gabarit généré, traduit, contrôlé), notification dans l'application ouverte (`inApp`), alerte
+  vers une messagerie d'équipe (`chat` : Slack, Mattermost, Teams, Discord) et notification du
+  navigateur application fermée (`webPush`, VAPID, service worker). Porte la preuve avant de dire
+  « envoyé » ou « affiché » — `notification:check`, aperçu, Mailpit, vrai fournisseur — et plus
+  de cent pièges vécus (Gmail, Outlook, SMTP réel, DKIM, DNS, désinscription, présence, abonnement
+  expiré). À charger AVANT d'écrire un gabarit ou un appel d'envoi. Déclencheurs : "envoyer un
+  courriel", "mail de bienvenue", "newsletter", "mon mail arrive en spam", "le mail s'affiche mal
+  dans Gmail", "configurer SMTP", "Mailpit", "DKIM", "lien de désinscription", "cloche de
+  notifications", "alerter le canal Slack", "webhook Teams", "sendTemplate", "notification push",
+  "Web Push", "service worker", "la notification ne s'affiche pas", "clé VAPID".
 ---
 
 # notification — un message qui arrive, et qui s'affiche
 
 > 🧭 **Tu es arrivé ici directement ? Charge aussi `nodefony-dev`** — il porte la conduite
 > commune (par où commencer, comment prouver que c'est fait). Cette page-ci ne couvre QUE l'envoi
-> d'un message : courriel (§2.1 à §2.8), dans l'application et vers une messagerie d'équipe (§2.9).
+> d'un message : courriel (§2.1 à §2.8), dans l'application et vers une messagerie d'équipe (§2.9),
+> notification du navigateur application fermée (§2.10).
 >
 > La documentation complète du module est INSTALLÉE avec lui, et `rg` ne descend pas dans
 > `node_modules`. Une commande la lit, avec la ligne exacte :
@@ -165,7 +165,8 @@ croissant) ; un refus définitif (5xx) ne se réessaie pas. L'issue se lit au jo
 - **Dans une transaction** — `{ transaction: tx }` : le message ne part qu'après la validation,
   et rien ne part si elle est annulée.
 - **Dans l'application, vers une messagerie d'équipe** : §2.9.
-- **Un autre canal** (SMS, poussée) : il se déclare au registre `INotificationChannelRegistry` et
+- **Notification du navigateur, application fermée** : §2.10.
+- **Un autre canal** (SMS, poussée mobile native) : il se déclare au registre `INotificationChannelRegistry` et
   s'inscrit par `registerChannel` avant `onReady` — documentation du module, « Écrire un canal ».
 
 ### 2.6 Publicité — désinscription en un clic
@@ -278,9 +279,14 @@ Une clé VAPID, générée UNE fois et rangée en secret (`NF_NOTIFICATION_WEB_P
 node --input-type=module -e 'import { generateKeyPairSync } from "node:crypto"; console.log(generateKeyPairSync("ec", { namedCurve: "P-256" }).privateKey.export({ format: "jwk" }).d)'
 ```
 
-Abonnement : `pushManager.subscribe({ userVisibleOnly: true, applicationServerKey:
-webPushPublicKey })`, `subscription.toJSON()` RANGÉ avec le compte ; le service worker affiche la
-charge d'`inApp` (`IInAppNotification`, `tag: messageId`) — doc du module § `webPush`.
+Abonnement, dans la page : la clé PUBLIQUE se lit sur le service
+(`this.notifications.webPushPublicKey`, base64url, `null` sans canal) et une route de l'application
+la rend à la page. Puis, dans le gestionnaire d'un CLIC (jamais au chargement), en HTTPS ou sur
+`localhost`, hors navigation privée : `pushManager.subscribe({ userVisibleOnly: true,
+applicationServerKey: webPushPublicKey })` — la clé passe telle quelle — et
+`subscription.toJSON()` ENTIER (`endpoint` + `keys`) est RANGÉ avec le compte, par une route réservée
+à un utilisateur connecté. Le service worker affiche la charge d'`inApp` (`IInAppNotification`,
+`tag: messageId` : un réessai ne s'affiche pas deux fois) — doc du module § `webPush`.
 
 ```ts
 await this.notifications.send("webPush", {
@@ -292,8 +298,16 @@ await this.notifications.send("webPush", {
 notifications.onWebPushExpired(({ endpoint }) => subs.delete(endpoint));
 ```
 
-2xx `sent` (accepté, pas affiché) ; 408, 429, 5xx, réseau `retry` ; autre `failed`. Charge ≤ 3 993
-octets ; `topic` et `urgency` voyagent en clair.
+2xx `sent` (201 = ACCEPTÉ par le service de poussée, pas affiché) ; 404 `failed` + `onWebPushExpired`
+dès le premier ; 410 `retry` au premier, `failed` + signal au second CONSÉCUTIF (ou au dernier
+essai) ; 408, 429, 5xx, délai, réseau, panne DNS `retry` ; adresse interne, 3xx, 401/403, autre 4xx
+`failed`. Charge ≤ 3 993 octets (refus au dépôt) ; `topic` (32 car. base64url) et `urgency` voyagent
+en clair ; `ttl` en secondes, défaut un jour. Message de service seulement : `purpose:
+"promotional"` est refusé. Sans `webPush.subject`, le contact est `publicUrl` si elle est en https —
+sinon WARNING au démarrage, et un service peut refuser le jeton.
+
+Prouver l'AFFICHAGE, pas le 201 : `registration.getNotifications()` dans le service worker (la sonde
+de `nodefony-browser`, famille `notifications`, le relève), ou l'œil de l'utilisateur.
 
 ## 3. Pièges — l'index
 
@@ -482,20 +496,28 @@ Chaque piège a été rencontré en vrai. Le détail — symptôme, cause, geste
 
 **Notification poussée (`webPush`)**
 
-- `NOTIFICATION_UNKNOWN_CHANNEL` · charge trop grosse · un abonnement vers le réseau interne
+- `NOTIFICATION_UNKNOWN_CHANNEL` sur `webPush`
+- `NOTIFICATION_INVALID_DATA` : charge trop grosse
+- `NOTIFICATION_INVALID_MESSAGE` sur `subscription`
+- L'abonnement échoue : « Registration failed - permission denied »
+- Canal « webPush » sans contact, au démarrage
 - Plus rien n'arrive après un changement de clé (403)
 - Les abonnements morts s'accumulent
+- Un abonnement vers le réseau interne
+- `sent`, le service worker reçoit, et rien ne s'affiche
+- Un `410` dans le journal, et l'abonnement n'est pas signalé
+- Un message promotionnel refusé sur `webPush`
 
 **Codes d'erreur — que faire**
 
 ## 4. Références et outils
 
-| Fichier                                                    | Ce qu'il porte                                                                                      |
-| ---------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
-| [`references/pieges.md`](references/pieges.md)             | les pièges indexés ci-dessus, et la table « Codes d'erreur — que faire » des codes `NOTIFICATION_*` |
-| [`references/normes.md`](references/normes.md)             | les phrases normatives (RFC 5322, 5321, 2045-2047, 6376, 8058, 9989, 8259…) et la règle appliquée   |
-| [`references/rendu.md`](references/rendu.md)               | ce que chaque messagerie lit du HTML et du CSS (grille caniemail), les patrons empruntés            |
-| [`scripts/caniemail-grid.mjs`](scripts/caniemail-grid.mjs) | régénère la grille de `rendu.md` depuis les données publiques de caniemail.com                      |
+| Fichier                                                    | Ce qu'il porte                                                                                                             |
+| ---------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| [`references/pieges.md`](references/pieges.md)             | les pièges indexés ci-dessus, et la table « Codes d'erreur — que faire » des codes `NOTIFICATION_*`                        |
+| [`references/normes.md`](references/normes.md)             | les phrases normatives (RFC 5322, 5321, 2045-2047, 6376, 8058, 9989, 8259, Web Push 8030/8291/8292…) et la règle appliquée |
+| [`references/rendu.md`](references/rendu.md)               | ce que chaque messagerie lit du HTML et du CSS (grille caniemail), les patrons empruntés                                   |
+| [`scripts/caniemail-grid.mjs`](scripts/caniemail-grid.mjs) | régénère la grille de `rendu.md` depuis les données publiques de caniemail.com                                             |
 
 ```bash
 node node_modules/@nodefony/devkit/skills/nodefony-notification/scripts/caniemail-grid.mjs
@@ -512,5 +534,9 @@ node node_modules/@nodefony/devkit/skills/nodefony-notification/scripts/caniemai
   `inApp`/`mail` repose sur la présence, dans le code de l'application.
 - `chat` : le message est arrivé dans le canal de la messagerie ; l'adresse n'apparaît dans
   aucun fichier commité, journal ni ticket.
+- `webPush` : la clé VAPID est un secret d'environnement, jamais commitée ; un abonnement pris dans
+  un VRAI navigateur (profil ordinaire, pas la navigation privée) a reçu le message, et l'affichage
+  est PROUVÉ (`getNotifications()` ou l'œil) — un `sent` seul ne le prouve pas ; un écouteur
+  `onWebPushExpired` retire l'abonnement dans chaque instance.
 - La réponse à l'utilisateur dit ce qui n'a PAS été prouvé — un envoi réel non fait, une
   messagerie non vue.
