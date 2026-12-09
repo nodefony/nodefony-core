@@ -349,15 +349,18 @@ du premier**. Fix : URL en **`/@fs/<chemin absolu>`** (`TemplateHelper.ts#Templa
 listant chaque `root` (`ViteConfigGenerator.ts#ViteConfigGenerator.toMjs`).
 
 **Familles d'isolation** (`src/isolationGroups.ts#isolationGroup`, qui porte le détail mesuré) :
-React/vanilla/Svelte → **`default`** (une instance) ; **Vue → `vue`** et **Angular → `angular`**
-(un process Vite chacun) — trois instances dans ce dépôt, UNE dans une application générée (un seul
-moteur de front ; Studio y est servi pré-bâti).
+React/vanilla/Svelte → **`default`** (une instance) ; **Angular → `angular`** (son process) ;
+**Vue → `default` ou `vue` selon le rolldown INSTALLÉ** — deux instances dans ce dépôt, UNE dans
+une application générée (un seul moteur de front ; Studio y est servi pré-bâti).
 
-- **Vue isolé = défaut AMONT de `@vitejs/plugin-vue`** (vitejs/vite-plugin-vue#798, correctif
-  proposé #814) : il recopie l'option GLOBALE `oxc.jsx.refresh` posée par plugin-react dans son
-  `transformWithOxc`, sans la garde de Vite → `$RefreshSig$()` injecté, vitrine Vue morte. Aucun
-  filtre du greffon React n'y peut rien ; couper `refresh` casse le HMR React. La sentinelle
-  `tests/integration/vueRefreshSentinel.test.ts` ROUGIT le jour où l'amont corrige → lever.
+- **Vue = verdict CONSTATÉ** (`vueSharing.ts#detectVueSharing`) : vite résolu depuis le module
+  hôte, puis rolldown résolu depuis CE vite (un exemplaire niché sous vite gagne sur celui de la
+  racine). rolldown ≥ `VUE_SHARING_MIN_ROLLDOWN` (1.4.0) → `default` ; en deçà ou illisible → `vue`,
+  motif en INFO au démarrage. Cause : `@vitejs/plugin-vue` recopie l'option GLOBALE
+  `oxc.jsx.refresh` de plugin-react dans son `transformWithOxc` (vitejs/vite-plugin-vue#798) ;
+  jusqu'à rolldown 1.3, oxc y injecte `$RefreshSig$()` → vitrine Vue morte. Le correctif amont de
+  plugin-vue (#814) n'entre pas dans la règle tant qu'aucune version publiée ne le porte. La
+  sentinelle `tests/integration/vueRefreshSentinel.test.ts` garde le fait qui fonde le seuil.
 - **Angular isolé pour le COÛT**, plus pour des erreurs : dans `default`, HMR à chaud partout (Studio
   compris), mais l'instance est prête en ~2,6 s au lieu de 0,5-0,7 s, à CHAQUE redémarrage backend
   (le superviseur relance les Vite). Son plugin reste scopé par `tsconfig.app.json` (absolu,
@@ -366,7 +369,7 @@ moteur de front ; Studio y est servi pré-bâti).
   (sonde `watch.mjs` : trame `update` / `js-update`, jamais `full-reload`) — un montage de page
   ne prouve rien sur le HMR.
 
-`startDev` regroupe par famille (`groupEntriesByFamily:388`), alloue un **bloc de ports disjoint** par
+`startDev` regroupe par famille (`FrontendService.ts#FrontendService.groupEntriesByFamily`), alloue un **bloc de ports disjoint** par
 famille via `familyPortPlan(devPort, families, portRetryAttempts)` (`isolationGroups.ts#familyPortPlan` ; bloc =
 `portRetryAttempts + 1` ports → le port-retry d'une instance n'empiète jamais sur une autre famille).
 La famille **`default` (PRIMARY_FAMILY)** garde `devPort` (5173) ; les autres prennent les blocs
@@ -444,8 +447,8 @@ WebAuthn exigent une page HTTPS dès qu'on quitte `localhost`.
 
 Le remède (#526 puis #528) :
 
-1. **Chemin réservé par famille** — `devBasePath(famille)` = `/_vite/<famille>/` (`default`, `vue`,
-   `angular` : une instance Vite chacune, sur son port). Émis comme `base` par le générateur, porté par
+1. **Chemin réservé par famille** — `devBasePath(famille)` = `/_vite/<famille>/` (`default`,
+   `angular`, et `vue` sous un rolldown 1.3 : une instance Vite chacune, sur son port). Émis comme `base` par le générateur, porté par
    `status().base`. Vite fabrique ALORS toutes ses URLs sous ce préfixe — y compris celles des assets,
    relatives au document (`import logo from "./logo.png"` → `/_vite/default/src/logo.png`).
 2. **Balises RELATIVES** — `TemplateHelper` émet `/_vite/<famille>/@vite/client`, sans origine. Le
@@ -690,7 +693,7 @@ transpilé** (`import … from "react"`, `_jsx(…)` en React 19) — pas de JSX
 | `http=200` mais du HTML (`<title>`)     | URL de la page servie, pas `/@fs/<abs>`                                 |
 | `http=200` mais la modif n'apparaît pas | prébundle périmé → §8.2                                                 |
 
-> On passe par Nodefony (5152) et le préfixe de la famille (`default`, `vue`, `angular`) : c'est le
+> On passe par Nodefony (5152) et le préfixe de la famille (`default`, `angular`, `vue`) : c'est le
 > chemin réel du navigateur, proxy compris. Vite lui-même écoute en HTTP sur la boucle locale (5173
 > par défaut, port réel : `nodefony frontend:status -j`).
 

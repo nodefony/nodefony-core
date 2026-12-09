@@ -102,7 +102,8 @@ elle traverse le pare-feu, connaît la session, reçoit son nonce CSP. Le module
 
 **Un seul Vite pour N modules.** Trois modules à interface ne lancent pas trois serveurs Vite : leurs
 entrées sont agrégées dans une seule instance multi-entrées. La seule exception est documentée et
-justifiée — Angular et Vue sont isolés, parce qu'un greffon voisin transformerait leurs `.ts`
+justifiée — Angular a son propre Vite, pour que son compilateur ne ralentisse pas les autres, et Vue
+le sien quand le vite installé injecterait le rafraîchissement React dans ses composants
 (`isolationGroup()`, `isolationGroups.ts#isolationGroup`).
 
 **Le module ne dépend ni de `@nodefony/http` ni de `@nodefony/framework`.** Tout ce dont il a besoin
@@ -611,19 +612,30 @@ Ce que ça change pour toi :
 
 ### Familles d'isolation — pourquoi Angular a son Vite
 
-React, Svelte et vanilla cohabitent dans une seule instance. Deux frameworks ne le peuvent pas, pour
-deux raisons différentes. Angular transforme **tout** fichier `.ts` du serveur de développement, y
-compris ceux des autres bundles — il échoue alors sur des fichiers hors de son `tsconfig`, ce qui
-déclenche une boucle de rechargement. Vue, lui, sert le script d'un composant sous un identifiant
-qui finit par `.ts` (`Comp.vue?vue&type=script&lang.ts`) : le greffon React y injecte son
-`$RefreshSig$()`, que rien ne définit hors d'une page React, et le composant ne se monte plus. Des
-extensions différentes n'y changent rien, et l'option `exclude` du greffon React non plus. Avec
-rolldown 1.4 (vite 8.4.2), le défaut ne se manifeste plus. Vue reste pourtant isolé, parce que
-c'est le vite de l'application qui tourne : une application qui fige encore rolldown 1.3 perdrait
-sa page Vue dans l'instance partagée.
+React, Svelte, vanilla et, selon ce qui est installé, Vue cohabitent dans une seule instance.
+Angular a la sienne pour une question de **coût** : son compilateur rend une instance prête en
+environ 2,6 s au lieu de 0,5 à 0,7 s, et le superviseur relance les Vite à chaque modification du
+serveur. Partagée, l'instance ferait attendre ce délai à toutes les autres pages ; isolée, elle
+démarre en parallèle.
 
-D'où le regroupement par **famille** (`isolationGroup()`, `isolationGroups.ts#isolationGroup`) : `angular` et
-`vue` ont chacune la leur, tout le reste partage `default`. Chaque famille obtient un **bloc de ports disjoint**
+Vue partage l'instance **quand le vite installé le permet**. Le script d'un composant est servi sous
+un identifiant qui finit par `.ts` (`Comp.vue?vue&type=script&lang.ts`), et jusqu'à rolldown 1.3
+le greffon React y faisait injecter son `$RefreshSig$()`, que rien ne définit hors d'une page
+React : le composant ne se montait plus. Ni des extensions différentes ni l'option `exclude` du
+greffon React n'y changent rien. Depuis rolldown 1.4 (vite 8.4.2), le défaut ne se manifeste plus.
+Comme c'est le vite de **l'application** qui tourne, la décision se lit sur ce qu'elle a installé
+(`detectVueSharing()`, `vueSharing.ts#detectVueSharing`) : le vite que charge l'hôte, puis le
+rolldown que **ce** vite résout. À partir de 1.4, Vue rejoint `default` ; en deçà, il garde son
+Vite, et le démarrage dit pourquoi :
+
+```text
+Vue garde son propre process Vite : rolldown 1.3.4 (vite 8.4.1) injecte le rafraîchissement React
+dans ses composants — corrigé à partir de rolldown 1.4.0, que porte vite 8.4.2 : monter vite le
+rend partageable
+```
+
+D'où le regroupement par **famille** (`isolationGroup()`, `isolationGroups.ts#isolationGroup`) : `angular` a
+la sienne, `vue` aussi sous un rolldown 1.3, tout le reste partage `default`. Chaque famille obtient un **bloc de ports disjoint**
 (`familyPortPlan()`, `isolationGroups.ts#familyPortPlan`) de taille `portRetryAttempts + 1` : ainsi, une instance
 qui glisse de port sur conflit ne peut jamais empiéter sur le bloc d'une autre. La famille principale
 garde le port habituel (`PRIMARY_FAMILY`, `isolationGroups.ts#PRIMARY_FAMILY`).

@@ -14,10 +14,11 @@
  * JSX : le composant Vue n'en reçoit plus, alors que React le garde dans un
  * `.tsx`. Ce test garde ce FAIT sur les versions du dépôt.
  *
- * L'isolation reste néanmoins en place : une application générée avant cette
- * montée épingle `vite ^8.4.1`, qui fige `rolldown ~1.3.4` — le défaut y est
- * encore présent, et partager l'instance y tuerait sa page Vue. La lever exige
- * de CONSTATER la version installée chez l'application (ticket dédié).
+ * C'est ce fait qui fonde le seuil `vueSharing.ts#VUE_SHARING_MIN_ROLLDOWN` :
+ * Vue ne partage l'instance que si le rolldown installé chez l'application
+ * l'atteint. Une application générée avant cette montée épingle `vite ^8.4.1`,
+ * qui fige `rolldown ~1.3.4` — le défaut y est encore présent, Vue y reste
+ * isolé. Ce test rougit-il un jour : relever le seuil, pas l'enlever.
  */
 import path from "node:path";
 import { fileURLToPath } from "node:url";

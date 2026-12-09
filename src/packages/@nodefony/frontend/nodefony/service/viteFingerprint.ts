@@ -1,8 +1,8 @@
 import { hash } from "node:crypto";
-import { readFile } from "node:fs/promises";
 import path from "node:path";
 import type { IHeldServiceDeclaration } from "nodefony";
 import type { IResolvedFrontendEntry } from "../interfaces/IFrontBuilder";
+import { installedVersion } from "../src/installedPackage";
 import { composePresets } from "../src/presets/compose";
 import { getBuiltinPreset } from "../src/presets";
 import { VITE_HOST_MODULE, type ViteFamily } from "./viteFamily";
@@ -19,43 +19,6 @@ export function packageNameOf(specifier: string): string {
   return specifier.startsWith("@")
     ? parts.slice(0, 2).join("/")
     : (parts[0] ?? specifier);
-}
-
-/**
- * La version INSTALLÉE d'un paquet, telle que Node la résoudrait depuis
- * `fromDir` : premier `node_modules/<nom>/package.json` en remontant. Lecture
- * du fichier plutôt que résolution : un paquet dont les `exports` ne publient
- * pas `package.json` y échapperait.
- *
- * @param name - le nom du paquet.
- * @param fromDir - le dossier d'où l'import part.
- * @returns la version, ou `null` si le paquet est introuvable.
- */
-export async function installedVersion(
-  name: string,
-  fromDir: string,
-): Promise<string | null> {
-  let dir = path.resolve(fromDir);
-  for (;;) {
-    const file = path.join(dir, "node_modules", name, "package.json");
-    const text = await readFile(file, "utf8").catch(() => null);
-    if (text !== null) {
-      try {
-        const parsed: unknown = JSON.parse(text);
-        return typeof parsed === "object" &&
-          parsed !== null &&
-          "version" in parsed &&
-          typeof parsed.version === "string"
-          ? parsed.version
-          : null;
-      } catch {
-        return null;
-      }
-    }
-    const parent = path.dirname(dir);
-    if (parent === dir) return null;
-    dir = parent;
-  }
 }
 
 /**
