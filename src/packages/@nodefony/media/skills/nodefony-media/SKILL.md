@@ -681,7 +681,12 @@ référence dit ce qui y est **vérifié** (texte fourni, commande rejouée) et 
 
 - **Le décodage vidéo** : le lecteur (`nodefony/media/web/player`, `<nodefony-player>`) pilote
   hls.js ou le HLS natif ; le décodeur reste celui du navigateur. Pas de DASH, de DRM, ni de
-  décodeur de secours.
+  décodeur de secours. Une application qui en branche un (WebAssembly, pour une vidéo que le
+  navigateur refuse) garde le lecteur pour le SON et l'horloge, et passe par trois portes :
+  `hlsConfig.pLoader` (manifeste réécrit en son seul : la variante pointe sur une piste son),
+  `hlsAttach` (l'origine des temps, `INIT_PTS_FOUND` : temps du média = (PTS − `initPTS`) /
+  `timescale`), `frames` (ses images, pour le chien de garde) ; l'image se dessine par
+  `canvasRenderer` de l'élément, calée sur `video.currentTime` ([`references/api.md`](references/api.md)).
 - **Démultiplexer, décoder, encoder** : `nodefony/media/format` lit des en-têtes et réécrit des
   octets en place ; il ne sort ni image ni échantillon audio. Remuxer et ré-encoder restent
   l'affaire de ffmpeg (`references/ffmpeg.md`), lancé par l'application — l'assistant serveur

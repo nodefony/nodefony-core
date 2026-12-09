@@ -27,7 +27,7 @@
  */
 import { manifestUrl } from "./contract";
 import { createHlsEngine, loadHls } from "./engines/hlsjs";
-import type { HlsClass, HlsSettings } from "./engines/hlsjs";
+import type { HlsAttach, HlsClass, HlsSettings } from "./engines/hlsjs";
 import { createNativeEngine } from "./engines/native";
 import type { IEngineHost, IStreamEngine } from "./StreamEngine";
 import type {
@@ -92,6 +92,15 @@ export interface IPlayerOptions {
   readonly loadHls?: () => Promise<HlsClass>;
   /** Réglages hls.js de l'application (latence du direct, tampons, politiques de chargement). */
   readonly hlsConfig?: HlsSettings;
+  /**
+   * Images montrées par l'application quand l'image ne vient pas de la
+   * `<video>` (décodeur logiciel : la `<video>` ne reçoit que le son). Ce
+   * compteur, qui ne fait que croître, remplace celui de la vidéo pour la
+   * première image et pour le chien de garde (D4) ; `null` : inconnu.
+   */
+  readonly frames?: () => number | null;
+  /** Branchement sur chaque instance hls.js (moteur hls.js seulement), débranché à sa destruction. */
+  readonly hlsAttach?: HlsAttach;
   /** Branchements sur la `<video>`, arrêtés par `destroy`. */
   readonly attach?: readonly PlayerAttach[];
   /** @internal */
@@ -306,10 +315,19 @@ export function createPlayer(
     notify();
   };
   /** Une image décodée depuis le chargement ? La retient ; rend `firstFrame`. */
+  /** Le compteur d'images : celui de l'application (`frames`), sinon celui de la `<video>`. */
+  const shownFrames = (): number | null =>
+    options.frames === undefined ? decodedFrames(video) : options.frames();
+  /** Le compteur au chargement : celui de l'application ne repart pas de zéro. */
+  let framesAtLoad = 0;
   const checkFirstFrame = (): boolean => {
     if (firstFrame) return true;
-    const frames = decodedFrames(video);
-    if (frames !== null && frames > 0 && video.readyState >= HAVE_CURRENT_DATA)
+    const frames = shownFrames();
+    if (
+      frames !== null &&
+      frames > framesAtLoad &&
+      video.readyState >= HAVE_CURRENT_DATA
+    )
       markFirstFrame(loadToken);
     return firstFrame;
   };
@@ -318,6 +336,7 @@ export function createPlayer(
     if (engine === null || destroyed) return;
     loadToken++;
     firstFrame = false;
+    framesAtLoad = options.frames?.() ?? 0;
     frameBudget = firstFrameMs;
     loadAt = lastTick = clock.now();
     timeline = EMPTY_TIMELINE;
@@ -334,7 +353,10 @@ export function createPlayer(
       timeshift: source.live ? Math.max(0, options.timeshift ?? 0) : 0,
     });
     const token = loadToken;
-    if (typeof video.requestVideoFrameCallback === "function")
+    if (
+      options.frames === undefined &&
+      typeof video.requestVideoFrameCallback === "function"
+    )
       video.requestVideoFrameCallback(() => markFirstFrame(token));
     if (wantPlay) video.play().catch(() => undefined);
     notify();
@@ -398,7 +420,7 @@ export function createPlayer(
       return;
     }
     const playing = !video.paused && !video.ended;
-    const frames = decodedFrames(video);
+    const frames = shownFrames();
     if (!firstFrame) {
       if (checkFirstFrame() || !playing || hidden()) return;
       frameBudget -= dt;
@@ -448,7 +470,7 @@ export function createPlayer(
       case "playing":
         stopWaiting();
         if (
-          decodedFrames(video) === null &&
+          shownFrames() === null &&
           typeof video.requestVideoFrameCallback !== "function"
         )
           markFirstFrame(loadToken);
@@ -510,7 +532,13 @@ export function createPlayer(
     const HlsCtor = await (options.loadHls ?? loadHls)();
     if (destroyed) return null;
     if (HlsCtor.isSupported())
-      return createHlsEngine(video, host, HlsCtor, options.hlsConfig);
+      return createHlsEngine(
+        video,
+        host,
+        HlsCtor,
+        options.hlsConfig,
+        options.hlsAttach,
+      );
     if (
       forced === "auto" &&
       video.canPlayType("application/vnd.apple.mpegurl") !== ""

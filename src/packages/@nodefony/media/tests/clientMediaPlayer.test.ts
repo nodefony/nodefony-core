@@ -377,6 +377,27 @@ describe("player — choix du moteur", () => {
     expect(r.video.plays).toBe(1);
   });
 
+  it("`hlsAttach` : branché sur chaque instance hls.js, débranché à sa destruction", async () => {
+    const seen: unknown[] = [];
+    let detached = 0;
+    const r = await rig({
+      hlsAttach: (hls) => {
+        seen.push(hls);
+        return () => {
+          detached++;
+        };
+      },
+    });
+    expect(seen).toEqual([lastHls()]);
+    r.player.reload();
+    await Promise.resolve();
+    expect(seen).toHaveLength(2);
+    expect(seen[1]).toBe(lastHls());
+    expect(detached).toBe(1);
+    r.player.destroy();
+    expect(detached).toBe(2);
+  });
+
   it("`autoplay: false` ne lance pas la lecture", async () => {
     const r = await rig({ autoplay: false });
     expect(r.video.plays).toBe(0);
@@ -488,6 +509,33 @@ describe("player — première image et chien de garde", () => {
     expect(r.player.state.currentTime).toBe(42);
     r.clock.advance(1000);
     expect(lastHls().config["startPosition"]).toBe(42);
+  });
+
+  it("`frames` : l'image vient d'ailleurs — son compteur fait la première image et nourrit le chien de garde", async () => {
+    let shown = 7; // le compteur de l'application ne repart pas de zéro
+    const r = await rig({ frames: () => shown });
+    await r.player.play();
+    r.video.readyState = 2;
+    r.video.frames = 0; // la <video> ne reçoit que le son
+    r.clock.advance(1000);
+    expect(r.events.map((e) => e.type)).toEqual([]);
+    shown++;
+    r.clock.advance(1000);
+    expect(r.events.map((e) => e.type)).toEqual(["firstframe"]);
+    for (let s = 1; s <= 30; s++) {
+      r.video.currentTime = s;
+      shown += 25;
+      r.clock.advance(1000);
+    }
+    expect(r.events.map((e) => e.type)).toEqual(["firstframe"]);
+    for (let s = 31; s <= 47; s++) {
+      r.video.currentTime = s;
+      r.clock.advance(1000);
+    }
+    expect(r.events.at(-1)).toMatchObject({
+      type: "retry",
+      event: { cause: { reason: "no-picture", detail: "blind" } },
+    });
   });
 
   it("le temps avance sans image 15 s (flux muet) : `no-picture`", async () => {

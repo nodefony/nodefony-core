@@ -41,6 +41,15 @@ export type HlsClass = typeof Hls;
 /** Les réglages hls.js qu'une application peut passer (`hlsConfig`). */
 export type HlsSettings = Partial<HlsConfig>;
 
+/**
+ * Un branchement sur chaque instance hls.js que le moteur crée (une par
+ * chargement) : écouter ses événements — l'origine des temps
+ * (`INIT_PTS_FOUND`) pour caler une image décodée ailleurs sur l'horloge du
+ * son, par exemple. Rend de quoi se débrancher ; appelé à la destruction de
+ * l'instance. Ne pas piloter hls.js par là : le moteur en reste maître.
+ */
+export type HlsAttach = (hls: Hls) => (() => void) | void;
+
 /** Charge hls.js (version complète : la « light » ignore les pistes son alternatives). */
 export async function loadHls(): Promise<HlsClass> {
   return (await import("hls.js")).default;
@@ -243,8 +252,11 @@ export function createHlsEngine(
   host: IEngineHost,
   HlsCtor: HlsClass,
   config: HlsSettings = {},
+  attachHls?: HlsAttach,
 ): IStreamEngine {
   let hls: Hls | null = null;
+  /** Débranche l'application de l'instance courante (`hlsAttach`). */
+  let detachHls: (() => void) | null = null;
   let onMediaError: (() => void) | null = null;
   /** Retire les écouteurs du différé posés sur la `<video>`. */
   let detachTimeshift: (() => void) | null = null;
@@ -266,6 +278,8 @@ export function createHlsEngine(
     onMediaError = null;
     detachTimeshift?.();
     detachTimeshift = null;
+    detachHls?.();
+    detachHls = null;
     hls?.destroy();
     hls = null;
   };
@@ -287,6 +301,7 @@ export function createHlsEngine(
       if (request.entry) own.fLoader = entryLoader(HlsCtor, plan);
       const p = new HlsCtor({ ...config, ...own });
       hls = p;
+      detachHls = attachHls?.(p) ?? null;
       let recovered = false;
       /** Erreur de décodage : une reprise sur place, puis le lecteur décide. */
       const decodeFailed = (detail: string): void => {
