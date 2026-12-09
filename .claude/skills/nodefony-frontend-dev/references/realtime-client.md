@@ -64,7 +64,7 @@ constructor(opts?: NodefonySocketOptions, transportFactory?: RealtimeTransportFa
 ```ts
 interface NodefonySocketOptions {
   url?: string; // défaut : wss?://<host>/nodefony/api/realtime (resolveUrl, :249)
-  token?: string | null; // ajouté en ?token=… à l'URL (NodefonySocket.openSocket)
+  token?: string | null; // en-tête Authorization: Bearer, JAMAIS dans l'URL ; hors navigateur seulement (refusé en navigateur : cookie) ; relu à chaque tentative
   headers?: Record<string, string>; // en-têtes de la poignée de main — NODE seulement (voir ci-dessous)
   autoReconnect?: boolean; // défaut true
   reconnectDelay?: number; // backoff initial ms — défaut 1000

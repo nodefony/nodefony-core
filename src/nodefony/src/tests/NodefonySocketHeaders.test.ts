@@ -164,11 +164,130 @@ describe("NodefonySocket — en-têtes de la poignée de main", () => {
     const socket = new NodefonySocket({
       url: "http://127.0.0.1:1/realtime",
       token: "t",
-      connectTimeout: 200,
       banner: false,
     });
     await expect(socket.connect()).rejects.toThrow(/cookie de session/u);
     expect(socket.state).toBe("error");
+  });
+
+  /** Une fabrique qui retient les en-têtes reçus et n'ouvre rien. */
+  function recordingFactory(
+    seen: (Readonly<Record<string, string>> | undefined)[],
+  ) {
+    return (
+      _url: string,
+      _protocols?: readonly string[],
+      headers?: Readonly<Record<string, string>>,
+    ): never => {
+      seen.push(headers);
+      throw new Error("transport non ouvert");
+    };
+  }
+
+  it("🔴 le jeton REMPLACE un `Authorization` de `headers`, quelle que soit sa casse", () => {
+    const seen: (Readonly<Record<string, string>> | undefined)[] = [];
+    const socket = new NodefonySocket(
+      {
+        url: "wss://127.0.0.1:1/realtime",
+        token: "t",
+        headers: { Authorization: "Basic abc", cookie: "x=1" },
+        banner: false,
+      },
+      recordingFactory(seen),
+    );
+    void socket.connect().catch(() => undefined);
+    expect(seen).toEqual([{ cookie: "x=1", authorization: "Bearer t" }]);
+  });
+
+  it("🔴 le jeton est relu à CHAQUE tentative : la reconnexion présente le jeton du moment", async () => {
+    const { url, upgrades } = await refusingServer();
+    const options: {
+      url: string;
+      token: string;
+      probe: false;
+      reconnectDelay: number;
+      banner: false;
+    } = {
+      url,
+      token: "jeton-1",
+      probe: false,
+      reconnectDelay: 100,
+      banner: false,
+    };
+    const socket = new NodefonySocket(options);
+    try {
+      await expect(socket.connect()).rejects.toThrow(/avant ouverture/u);
+      // L'application renouvelle son jeton entre deux tentatives.
+      options.token = "jeton-2";
+      // undici peut doubler la poignée de main d'UNE tentative : on attend le
+      // jeton de la SECONDE tentative, puis l'ordre de ce qui est arrivé.
+      const seen = () => upgrades.map((h) => h.authorization);
+      await vi.waitFor(() => expect(seen()).toContain("Bearer jeton-2"), {
+        timeout: 5000,
+      });
+      expect(seen()[0]).toBe("Bearer jeton-1");
+      expect(seen().indexOf("Bearer jeton-2")).toBeGreaterThan(
+        seen().lastIndexOf("Bearer jeton-1"),
+      );
+    } finally {
+      socket.disconnect();
+    }
+  });
+
+  it("🔴 une sonde fournie reçoit le jeton ET les en-têtes de la tentative sondée", async () => {
+    const { url } = await refusingServer();
+    const probed: unknown[][] = [];
+    const socket = new NodefonySocket({
+      url,
+      token: "t",
+      headers: { cookie: "x=1" },
+      autoReconnect: false,
+      banner: false,
+      probe: (...args) => {
+        probed.push(args);
+        return Promise.resolve(401);
+      },
+    });
+    await expect(socket.connect()).rejects.toThrow(/avant ouverture/u);
+    await vi.waitFor(() => expect(socket.state).toBe("error"));
+    expect(probed).toEqual([
+      [
+        url.replace(/^http:/u, "http:"),
+        "t",
+        { cookie: "x=1", authorization: "Bearer t" },
+      ],
+    ]);
+  });
+
+  it("🔴 un jeton qui ne tient pas dans un en-tête est refusé SANS être cité", async () => {
+    const socket = new NodefonySocket(
+      {
+        url: "wss://127.0.0.1:1/realtime",
+        token: "SECRET\nx",
+        banner: false,
+      },
+      recordingFactory([]),
+    );
+    const failure = await socket.connect().then(
+      () => null,
+      (e: unknown) => e,
+    );
+    expect(String(failure)).toMatch(/jeton temps réel illisible/u);
+    expect(String(failure)).not.toContain("SECRET");
+    expect(socket.state).toBe("error");
+  });
+
+  it("🔴 `shared()` : une identité par adresse — un AUTRE jeton lève, le même ou aucun rend la socket", () => {
+    const url = "wss://127.0.0.1:1/realtime";
+    const a = NodefonySocket.shared({ url, token: "A", banner: false });
+    expect(NodefonySocket.shared({ url, token: "A" })).toBe(a);
+    expect(NodefonySocket.shared({ url })).toBe(a);
+    expect(() => NodefonySocket.shared({ url, token: "B" })).toThrow(
+      /autre identité/u,
+    );
+    expect(() =>
+      NodefonySocket.shared({ url, headers: { cookie: "autre=1" } }),
+    ).toThrow(/autre identité/u);
   });
 });
 
@@ -195,11 +314,12 @@ describe("NodefonySocket — hors navigateur, sous React Native (#1195)", () => 
     get href(): string {
       return this.raw;
     }
+    // Les deux regex de React Native, recopiées : `http(s)` seulement, premier `@`.
     get username(): string {
-      return "";
+      return /^https?:\/\/([^:@]+)(?::[^@]*)?@/u.exec(this.raw)?.[1] ?? "";
     }
     get password(): string {
-      return "";
+      return /https?:\/\/.*:(.*)@/u.exec(this.raw)?.[1] ?? "";
     }
     toString(): string {
       return this.raw;
@@ -241,11 +361,63 @@ describe("NodefonySocket — hors navigateur, sous React Native (#1195)", () => 
     socket.disconnect();
   });
 
-  it("🔴 sans page, une adresse RELATIVE est refusée en demandant une adresse absolue", () => {
+  it("🔴 sans page, une adresse RELATIVE : `shared()` ne plante pas (rendu serveur), l'ouverture est refusée en demandant une adresse absolue", async () => {
     vi.stubGlobal("window", {});
-    expect(() =>
-      NodefonySocket.shared({ url: "/realtime", banner: false }),
-    ).toThrow(/adresse absolue/u);
+    const socket = NodefonySocket.shared({ url: "/realtime", banner: false });
+    await expect(socket.connect()).rejects.toThrow(/adresse absolue/u);
+    expect(socket.state).toBe("error");
+  });
+
+  /** Ouvre une socket sous le `URL` de React Native, et rend l'adresse reçue par le transport — ou l'erreur. */
+  async function openUnderReactNativeUrl(url: string): Promise<string | Error> {
+    vi.stubGlobal("window", {});
+    vi.stubGlobal("navigator", { product: "ReactNative" });
+    const { created } = reactNativeWebSocket();
+    const NativeUrl = globalThis.URL;
+    vi.stubGlobal("URL", ReactNativeUrl);
+    const socket = new NodefonySocket({
+      url,
+      banner: false,
+      autoReconnect: false,
+      probe: false,
+    });
+    let opening: Promise<Error | null>;
+    try {
+      // L'adresse se résout DANS l'appel, sous le `URL` réduit.
+      opening = socket.connect().then(
+        () => null,
+        (e: unknown) => (e instanceof Error ? e : new Error(String(e))),
+      );
+    } finally {
+      vi.stubGlobal("URL", NativeUrl);
+    }
+    socket.disconnect();
+    // Transport créé : l'adresse est rendue (le faux `WebSocket` n'ouvre jamais,
+    // `connect()` resterait pendante). Sinon le refus, déjà rendu dans l'appel.
+    const reached = created[0]?.url;
+    if (reached !== undefined) return reached;
+    return (await opening) ?? new Error("aucune ouverture");
+  }
+
+  it("🔴 `URL` de React Native : un `@` dans la requête ou le chemin n'est PAS un identifiant", async () => {
+    expect(
+      await openUnderReactNativeUrl(
+        "https://api.example.test/realtime?email=a@b.fr",
+      ),
+    ).toBe("wss://api.example.test/realtime?email=a@b.fr");
+    expect(
+      await openUnderReactNativeUrl("https://api.example.test/rooms/@moi"),
+    ).toBe("wss://api.example.test/rooms/@moi");
+  });
+
+  it("🔴 `URL` de React Native : des identifiants sur `wss:` sont refusés, un schéma en majuscules est lu", async () => {
+    const refused = await openUnderReactNativeUrl(
+      "wss://u:p@api.example.test/realtime",
+    );
+    expect(String(refused)).toMatch(/identifiants refusés/u);
+    expect(
+      await openUnderReactNativeUrl("HTTPS://api.example.test/realtime"),
+    ).toBe("wss://api.example.test/realtime");
   });
 
   it("🔴 le jeton part en TROISIÈME argument, sous-protocoles intacts, adresse sans jeton — `URL` réduit compris", () => {

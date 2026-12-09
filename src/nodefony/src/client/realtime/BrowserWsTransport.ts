@@ -37,9 +37,15 @@ function isReactNative(): boolean {
  * l'identité que React Native déclare ({@link isReactNative}). Le type DOM ne
  * connaît aucune des deux : la construction passe par `Reflect.construct`, et
  * `instanceof` rend son type au résultat. Un navigateur lit l'objet comme un
- * sous-protocole invalide et lève : son refus se CONSTATE à la construction.
+ * sous-protocole invalide et lève (`SyntaxError`) : son refus se CONSTATE à la
+ * construction.
  *
- * @throws TypeError — ce `WebSocket` n'accepte pas d'en-têtes (navigateur)
+ * Limite : un décor qui pose `navigator.product = "ReactNative"` en gardant le
+ * `WebSocket` d'undici (des tests sous Node) part SANS ses en-têtes — undici
+ * ignore le troisième argument. Un tel décor injecte sa fabrique de transport.
+ *
+ * @throws TypeError — ce `WebSocket` n'accepte pas d'en-têtes (navigateur), ou
+ *   un en-tête est refusé par le transport — sans citer sa valeur
  */
 function withHeaders(
   url: string,
@@ -59,9 +65,22 @@ function withHeaders(
           { protocols: protocols === undefined ? [] : [...protocols], headers },
         ]);
   } catch (cause) {
+    // Le navigateur refuse l'objet en sous-protocole : `SyntaxError` (DOMException
+    // du même nom). Tout autre refus vient d'un en-tête invalide — sa cause cite
+    // la valeur (un cookie, un jeton) : elle n'est pas transmise.
+    if (
+      cause instanceof SyntaxError ||
+      (cause instanceof Error && cause.name === "SyntaxError")
+    ) {
+      throw new TypeError(
+        "[nodefony] en-têtes de poignée de main refusés par ce WebSocket : un navigateur authentifie la socket par son cookie de session — `token` et `headers` ne servent que hors navigateur (Node, React Native)",
+        { cause },
+      );
+    }
+    // oxlint-disable-next-line eslint/preserve-caught-error -- la cause d'origine cite la valeur de l'en-tête (cookie, jeton) : la chaîner la ferait fuiter dans tout journal ; seul son type est transmis.
     throw new TypeError(
-      "[nodefony] en-têtes de poignée de main refusés par ce WebSocket : un navigateur authentifie la socket par son cookie de session — `token` et `headers` ne servent que hors navigateur (Node, React Native)",
-      { cause },
+      "[nodefony] en-tête de poignée de main refusé par le transport (nom ou valeur invalide) — valeur non citée",
+      { cause: new Error(cause instanceof Error ? cause.name : typeof cause) },
     );
   }
   if (!(ws instanceof WebSocket))
