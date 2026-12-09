@@ -859,7 +859,7 @@ décodeur de secours) est ouverte, bornée par ses seuils. Veille : le ticket
 Chromium à ouvrir (§ a) ; crbug 424836493 et w3c/webcodecs #650 ne visent
 pas ce cas.
 
-### f — WebAssembly : seulement un décodeur vidéo de secours [décidé ; prototype : les 5 seuils franchis, suite à trancher]
+### f — WebAssembly : seulement un décodeur vidéo de secours [décidé ; module écrit le 2026-12-09 : mono-fil, poste de bureau seul]
 
 **Uniquement** comme décodeur vidéo de secours pour les flux que le navigateur
 refuse (le PAFF dans Chrome), **sur poste de bureau**, en **module optionnel
@@ -977,6 +977,60 @@ redonne le binaire mesuré à l'octet près ; mode d'emploi des bancs dans son
 Coûts à ne pas sous-estimer : LGPL (module chargé à part, sources fournies),
 brevets H.264, en-têtes COOP/COEP si multi-fil, perte du plein écran et de
 l'image dans l'image natifs (la `<video>` ne montre plus l'image).
+
+**Le module, écrit le 2026-12-09** (application : `frontend/src/wasmVideo.ts`,
+son Worker, `tsVideo.ts`). Décidé par l'auteur : **mono-fil**. Les fils
+exigent une page isolée (COOP/COEP), donc HTTPS et l'accord de chaque
+ressource d'une autre origine : non servis. Le montage diffère du prototype
+sur un point : le serveur sert déjà la vidéo seule (`tsv.m3u8`) et chaque
+langue à part, il n'y a plus de TS à couper.
+
+- **hls.js ne lit que le son** : un `pLoader` réécrit le manifeste principal,
+  la variante pointe sur la piste son préférée (ou celle par défaut). Mesuré
+  sur un direct simulé : hls.js la lit comme « son dans la variante », UN
+  seul téléchargement, et le changement de langue reste à chaud, dans les
+  deux sens, sans nouvel `INIT_PTS_FOUND` (l'origine des temps ne bouge pas) ;
+- **la vidéo est suivie par le module** : liste relue toutes les demi-durées
+  cibles, chaque segment lu une fois, ses PES extraits (`videoPes`) et gardés
+  jusqu'à 90 segments (le différé d'une minute tient : la pause continue de
+  charger). Le premier segment se choisit par la **date**
+  (`EXT-X-PROGRAM-DATE-TIME`), pas par le numéro : la vidéo copiée se coupe
+  sur ses images clés et les numéros divergent de ceux du son ;
+- **deux portes dans la lib**, génériques : `hlsAttach` (chaque instance
+  hls.js, pour `INIT_PTS_FOUND`) et `frames` (le compteur des images
+  montrées, qui nourrit la première image et le chien de garde D4) ;
+- **le rendu** : YUV → RVB en WebGL sur un canvas hors du document (BT.709
+  au-delà de 720 lignes, BT.601 sinon), puis le rendu `bwdif` de la lib
+  (`createRenderer`), deux trames par image, dans le canvas de l'élément ;
+  l'image dont l'intervalle contient `video.currentTime`, plus vieille que
+  80 ms : jetée ; avance du décodeur bornée à 12 images.
+
+**Le testeur** (jamais le nom du navigateur) : d'abord ce qu'il faut
+(WebAssembly avec SIMD, Worker, WebGL dont le rendu n'est pas logiciel),
+puis l'essai réel sur le flux. Les 50 premières images sont écartées (V8
+exécute d'abord le module par son compilateur de base, puis par
+l'optimisé : mesurer tout de suite, c'est mesurer le plus lent), puis
+mesure sur 100 images : décodage ≥ 1,5 × le temps réel, images en retard ≤
+10 % une fois l'horloge rattrapée, paquets refusés ≤ 5 %. Un verdict
+négatif est retenu par le navigateur (trop lent : un jour, la machine était
+peut-être occupée ; cassé : un mois) et l'application repasse à la variante
+ré-encodée. L'application seule décide où l'essayer : poste de bureau
+(pointeur précis), moteur hls.js, **jamais la TV** (le GPU de la carte n'y
+désentrelace que ~4 images/s en plein écran).
+
+| Mesure (Chrome sans écran, i9 2018, direct simulé de l'extrait 1080i PAFF bouclé) | Résultat                                                                 |
+| --------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| première image                                                                    | 0,95 à 1,7 s                                                             |
+| vitesse, préchauffage écarté                                                      | 1,9 à 2,0 × le temps réel                                                |
+| images en retard                                                                  | 0 entre les coutures de la boucle (le son du banc y a un trou de 1,24 s) |
+| changement de langue, pause de 15 s puis reprise                                  | à chaud ; la reprise repart au même point, image comprise                |
+| même essai, machine saturée (une autre suite de tests en parallèle)               | 15 images/s : verdict « lent », ce que l'essai doit attraper             |
+
+Limites connues : une image progressive passe aussi par `bwdif` (sur une
+zone immobile il retisse la pleine résolution, une zone qui bouge perd un
+peu de définition verticale) ; plein écran et image dans l'image natifs
+perdus (la `<video>` ne montre plus l'image). Reste à mesurer : un vrai
+direct servi par le relais, sur un poste avec écran.
 
 La tranche de console en WebAssembly (`frontend/src/wasmStrip/`) reste ce
 qu'elle est : une preuve de concept de traitement audio, sortie de la lib le
