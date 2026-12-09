@@ -329,7 +329,7 @@ Pourquoi :
 
 Mesure de la scène TV (2026-12-05, `npm run bench:pi -- --scene tv`) [mesuré] :
 
-- Conditions : première chaîne box, et le cas le plus lourd. Le dialogue, le
+- Conditions : première chaîne de la liste, et le cas le plus lourd. Le dialogue, le
   mode nuit, la coupure des graves, la normalisation et +3 dB sont tous actifs,
   enregistrés d'avance dans le stockage du lecteur. Panneau son fermé, comme
   sur le kiosque.

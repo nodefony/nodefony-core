@@ -5,8 +5,8 @@ import {
 } from "../src/web/console/presets";
 import { MediaRouteError } from "../src/web/engine/AudioEngine";
 import { silentStereo } from "../src/web/engine/taps/LevelTap";
-import { createPlayerAudio } from "../src/web/player/PlayerAudio";
-import type { IPlayerAudio } from "../src/web/player/PlayerAudio";
+import { createPlayerAudio } from "../src/web/console/PlayerAudio";
+import type { IPlayerAudio } from "../src/web/console/PlayerAudio";
 import {
   asAudioContext,
   asElement,

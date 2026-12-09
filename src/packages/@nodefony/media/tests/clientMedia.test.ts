@@ -85,7 +85,7 @@ import {
   MediaService,
   composeMedia,
 } from "../src/web/nodefony/MediaService";
-import { createPlayerAudio } from "../src/web/player/PlayerAudio";
+import { createPlayerAudio } from "../src/web/console/PlayerAudio";
 import {
   concat,
   maxStep,

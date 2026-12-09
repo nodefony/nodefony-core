@@ -1,0 +1,173 @@
+/**
+ * `media/web/player` — les types du moteur de lecture (ADR
+ * `0035-media-lecteur-generique.md`, D0, D1, D4). Aucune dépendance : ni hls.js, ni la
+ * console son, ni le désentrelaceur.
+ */
+
+/**
+ * Ce que ce navigateur fait d'une vidéo codée en trames séparées (PAFF),
+ * mesuré par un essai réel (`probePaff`), jamais déduit de son nom (ADR, a) :
+ * `native` la décode telle quelle, `merged` une fois les trames réassemblées,
+ * `software` par un décodeur de secours, `none` pas du tout (le serveur
+ * ré-encode).
+ */
+export type PaffCapability = "native" | "merged" | "software" | "none";
+
+/** Le moteur de lecture du flux (`IStreamEngine`) : hls.js ou le HLS natif d'Apple. */
+export type PlayerEngineKind = "hlsjs" | "native";
+
+/** Ce que l'application donne à lire : la lib ne connaît aucun fournisseur (ADR, c). */
+export interface IPlayerSource {
+  /** URL du manifeste HLS. */
+  readonly url: string;
+  /** Direct (`true`) ou VOD. */
+  readonly live: boolean;
+  /**
+   * Le serveur répare le segment d'arrivée (`entry=1&at=<ms>`, ADR § d) : VOD
+   * tirée d'un flux diffusé, dont les images clés sont suivies de MMCO. Un
+   * déplacement repart alors d'un lecteur neuf, tampon vide.
+   */
+  readonly entry?: boolean;
+}
+
+/**
+ * Où en est la lecture. `waiting` n'apparaît qu'après 300 ms d'attente (un
+ * indicateur qui clignote à chaque `waiting` bref gêne plus qu'il n'aide) ;
+ * `retrying` : une relance est programmée.
+ */
+export type PlayerPhase =
+  "loading" | "playing" | "waiting" | "paused" | "ended" | "retrying" | "error";
+
+/** Une piste son proposée par le flux. */
+export interface IPlayerAudioTrack {
+  readonly id: string;
+  /** Code de langue du manifeste (`fr`, `qaa`, `qad`…), `""` s'il n'en donne pas. */
+  readonly lang: string;
+  readonly label: string;
+  /**
+   * Attributs client (`X-…`) du rendu `EXT-X-MEDIA`, tels que le serveur les
+   * écrit (ex. `X-DEGRADED: "YES"`) ; absent s'il n'y en a pas.
+   */
+  readonly attributes?: Readonly<Record<string, string>>;
+}
+
+/** Une qualité proposée par le manifeste. */
+export interface IPlayerLevel {
+  readonly height: number;
+  readonly bitrate: number;
+}
+
+/** L'état observable du lecteur (`subscribe`). */
+export interface IPlayerState {
+  readonly phase: PlayerPhase;
+  /** `null` tant que le moteur n'est pas choisi. */
+  readonly engine: PlayerEngineKind | null;
+  readonly live: boolean;
+  /** Position affichable : pendant un déplacement, l'instant visé. */
+  readonly currentTime: number;
+  readonly duration: number;
+  readonly paused: boolean;
+  readonly audioTracks: readonly IPlayerAudioTrack[];
+  readonly audioTrack: string | null;
+  readonly levels: readonly IPlayerLevel[];
+  /** Retard sur le bord du direct, en secondes ; `null` hors direct. */
+  readonly latency: number | null;
+  /**
+   * Débit mesuré du flux vidéo, en bits par seconde de média (moyenne
+   * glissante des segments reçus) ; `null` avant le premier ou en HLS natif.
+   */
+  readonly bitrate: number | null;
+  /** Relances depuis la dernière image : remis à zéro à chaque première image. */
+  readonly attempt: number;
+  /** Temps jusqu'à la première image du dernier chargement, en ms. */
+  readonly firstFrameMs: number | null;
+  /** La chronologie du dernier chargement (zap, relance, déplacement). */
+  readonly timeline: IPlayerTimeline;
+  readonly error: PlayerError | null;
+}
+
+/**
+ * Étape d'un chargement, rapportée par le moteur : `manifest` (la liste de
+ * la variante, avec ses segments), `segment` (premier segment vidéo reçu),
+ * `buffered` (premier segment remis au décodeur).
+ */
+export type PlayerStage = "manifest" | "segment" | "buffered";
+
+/**
+ * Où passe le temps d'un chargement, jusqu'à la première image : chaque
+ * étape en ms depuis l'appel au moteur ; `null` tant qu'elle n'est pas
+ * passée, ou quand le moteur ne la voit pas (le HLS natif ne dit rien de ses
+ * segments). De quoi mesurer un zap au lieu de le deviner.
+ */
+export interface IPlayerTimeline {
+  readonly manifestMs: number | null;
+  readonly segmentMs: number | null;
+  readonly bufferedMs: number | null;
+  readonly firstFrameMs: number | null;
+}
+
+/**
+ * Codes d'erreur du lecteur — seuls les codes font partie du contrat (D11 de
+ * l'ADR média) :
+ *
+ * - `unsupported` : ni MSE ni HLS natif ; jamais relancé ;
+ * - `network` : manifeste ou segments injoignables, après les réessais du moteur ;
+ * - `decode` : le décodeur refuse le flux, après une reprise sur place ;
+ * - `no-picture` : aucune image dans le délai, ou le temps avance sans image
+ *   (flux muet : le PAFF dans Chrome, hls.js #7706) ;
+ * - `stalled` : la lecture est demandée et rien n'avance plus.
+ */
+export type PlayerErrorCode =
+  "unsupported" | "network" | "decode" | "no-picture" | "stalled";
+
+/** Une erreur du lecteur : `reason` est stable (comme `MediaRouteError.reason`), le message ne l'est pas. */
+export class PlayerError extends Error {
+  readonly reason: PlayerErrorCode;
+  /** Le détail du moteur (`details` de hls.js, `MediaError.code`…), pour le diagnostic. */
+  readonly detail: string;
+  constructor(
+    code: PlayerErrorCode,
+    message: string,
+    detail = "",
+    options?: ErrorOptions,
+  ) {
+    super(message, options);
+    this.name = "PlayerError";
+    this.reason = code;
+    this.detail = detail;
+  }
+}
+
+/** Les événements du lecteur (`on`). */
+/** Pourquoi la vidéo va être vidée (`emptying`). */
+export type PlayerEmptyingReason =
+  /** Un nouveau chargement : relance demandée, déplacement réparé, `reload()`. */
+  | "load"
+  /** Une reprise sur erreur est programmée. */
+  | "retry"
+  /** Erreur définitive. */
+  | "error"
+  /** `destroy()` : la source change ou part. */
+  | "destroy";
+
+export interface IPlayerEvents {
+  /** Erreur définitive : plus de relance. */
+  readonly error: PlayerError;
+  /** Une relance est programmée. */
+  readonly retry: {
+    readonly attempt: number;
+    readonly delayMs: number;
+    readonly cause: PlayerError;
+  };
+  /**
+   * La vidéo, qui montre une image, va être vidée (ADR `0035-media-lecteur-generique.md`,
+   * D6) : émis AVANT, de façon synchrone — l'image se lit encore
+   * (`drawImage`). Ce qui la garde à l'écran le fait ici.
+   */
+  readonly emptying: { readonly reason: PlayerEmptyingReason };
+  /** Première image d'un chargement (démarrage, relance, déplacement), et sa chronologie. */
+  readonly firstframe: {
+    readonly ms: number;
+    readonly timeline: IPlayerTimeline;
+  };
+}

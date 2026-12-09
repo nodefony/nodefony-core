@@ -464,8 +464,13 @@ mesurés).
   `programs` / `listenTo`, `mixMinusFor`. Aucun bus visible (sous-ticket 10).
 - **Mode contrôle** (`Monitor`), **`ProgramSelector`** avec fondu croisé
   (sous-ticket 8) [conçu].
-  - Le terrain sur le choix d'une piste : la bascule à chaud dans hls.js n'est
-    pas fiable ; changer de langue relance le lecteur sur la bonne piste.
+  - Le terrain sur le choix d'une piste : **la bascule à chaud dans hls.js est
+    fiable** ; le lecteur la fait (D5 de l'ADR `0035-media-lecteur-generique.md`).
+    _Corrigé le 2026-12-07_ : cette ligne disait le contraire, sur la foi
+    d'une « voix robot » entendue après une bascule. Le défaut était dans la
+    source (HE-AAC v2 à 48 kb/s) : à l'écoute, Chrome décode comme ffmpeg
+    (corrélation 1,000), bascule comprise. La relance qu'elle justifiait
+    coûtait une image noire et un rechargement à chaque changement de langue.
 - **Spatialisation HRTF** [conçu], réservée à `voice` par la politique
   (sous-ticket 7). **Bloquée par le sous-ticket 0** : l'annulation d'écho du
   son rendu par Web Audio n'est **pas vérifiée**.

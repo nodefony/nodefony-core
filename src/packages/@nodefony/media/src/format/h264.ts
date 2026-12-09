@@ -685,3 +685,38 @@ function readPpsId(nal: Uint8Array): number {
   r.ue();
   return r.ue();
 }
+
+/**
+ * Le flux code-t-il des images en trames séparées (PAFF) ? Lu sur un extrait
+ * du flux élémentaire (annexe B) : le SPS (`frame_mbs_only_flag`), puis
+ * `field_pic_flag` des en-têtes de tranche (§7.3.3) — Chrome refuse ces
+ * images, un serveur choisit alors une autre variante (ADR lecteur, § a).
+ *
+ * @returns `true` dès une tranche de trame ; `false` si le SPS les interdit
+ *   ou qu'aucune des tranches lues n'en est une ; `null` sans SPS ni tranche
+ *   lisible
+ */
+export function hasFieldPictures(stream: Uint8Array): boolean | null {
+  let sps: ISps | null = null;
+  let slices = 0;
+  for (const nal of splitNals(stream)) {
+    try {
+      if (nal.type === 7) {
+        sps = readSps(nal.data);
+        if (sps.frameMbsOnly) return false;
+      } else if ((nal.type === 1 || nal.type === 5) && sps !== null) {
+        const r = new NalBitReader(nal.data, 1, nal.data.length);
+        r.ue(); // first_mb_in_slice
+        r.ue(); // slice_type
+        r.ue(); // pic_parameter_set_id
+        if (sps.separateColourPlane) r.bits(2);
+        r.bits(sps.frameNumBits);
+        if (r.bit() === 1) return true;
+        slices++;
+      }
+    } catch {
+      // NAL tronqué en fin d'extrait.
+    }
+  }
+  return sps === null || slices === 0 ? null : false;
+}

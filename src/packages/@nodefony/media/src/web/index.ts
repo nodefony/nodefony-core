@@ -30,7 +30,7 @@ export * from "./console/SoloLogic";
 export * from "./console/Console";
 export * from "./ui/LedMeter";
 export * from "./ui/LevelFeed";
-export * from "./player/PlayerAudio";
+export * from "./console/PlayerAudio";
 export * from "./ui/MeterPainter";
 export * from "./ui/MeterFeed";
 export * from "./nodefony/MediaService";

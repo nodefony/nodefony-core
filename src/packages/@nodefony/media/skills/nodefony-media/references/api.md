@@ -1,4 +1,4 @@
-# API — `nodefony/media`, `nodefony/media/format`, `nodefony/media/web`, `nodefony/media/web/video`
+# API — `nodefony/media`, `…/format`, `…/web`, `…/web/video`, `…/web/player`, `…/server`
 
 > Référence chargée à la demande depuis le `SKILL.md`. Les signatures sont relevées sur le source
 > de la lib : en cas de doute, lire le `.d.ts` du paquet installé (`node_modules/nodefony/`)
@@ -36,6 +36,13 @@ Signatures qui se devinent mal :
   `alternate`. La table des langues est **française** : `fra` est `main`, `qaa` `original`, `qad`
   `description`, toute autre langue `alternate`, et les libellés par défaut sont en français.
 - `canonicalLang("fr" | "fre" | "fr-FR")` → `"fra"` : comparer deux langues passe toujours par lui.
+- Une audiodescription se reconnaît à sa langue `qad` : la source ne pose pas toujours
+  `visual_impaired`, et hors programme audiodécrit la piste porte le son normal (constaté).
+- `crossLag(a, b, maxLag)` → `{ lag, rho }` (décalage en échantillons qui fait coïncider `b` avec
+  `a`, et sa corrélation normalisée) ; `driftStep(drift)` → `{ seek, rate }` (un saut au-delà de
+  0,25 s, sinon une vitesse à ±2 %). Pour caler plusieurs lecteurs, une langue chacun : la dérive
+  vient de l'horloge du flux, la preuve du son (`crossLag` sur un fond commun) ; on ne corrige
+  jamais le lecteur écouté (`ffmpeg.md` § 2).
 - `parseAudioRenditions(manifeste, adresseAbsolue)` → `{ name, lang, url, isDefault, autoselect }[]` ;
   un rendu sans `URI` (mêlé à la vidéo) est écarté. Fonction pure : aucun réseau.
 - `meterFraction(db, plancher = METER_FLOOR_DBFS, sommet = 0)` → 0…1 ; `formatDb(-Infinity)` →
@@ -55,15 +62,16 @@ n'est décodé. ⚠ = **réécrit son tampon en place**.
 | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
 | `hls`    | `planSegments`, `vodPlaylist`, `entryKeys`, `masterPlaylist`, `countSegments`, `nextSequence`, `DESCRIBES_VIDEO`, `IKeyframe`, `ISegment`, `IAudioRenditionSpec`, `IVariantSpec`                                                      | ÉCRIRE des manifestes (RFC 8216) et choisir où entrer ; la LECTURE des rendus est dans `nodefony/media`    |
 | `mpegts` | `psiOf`, `videoPidOf`, `pidOf`, `mapElementaryStream`, `elementaryStream`, `stripM2ts`, `prepareEntry` ⚠, `entrySegment` ⚠, `alignAdts` ⚠, `nullPacket` ⚠, `TS_PACKET` (188), `M2TS_PACKET` (192), `NULL_PID`, `IElementaryStreamMap` | MPEG-TS au niveau des paquets (ISO/IEC 13818-1) : tables, flux élémentaire, segment d'entrée               |
-| `h264`   | `splitNals`, `readSps`, `readPps`, `readSliceMarking`, `isCleanEntry`, `planEntry`, `patchedBytes`, `NalBitReader`, `INal`, `ISps`, `IPps`, `ISliceMarking`, `IMmco`, `IEntryPlan`, `IBitPatch`                                       | lire des en-têtes H.264 (ISO/IEC 14496-10) ; juger et réparer un point d'entrée                            |
+| `h264`   | `splitNals`, `readSps`, `readPps`, `readSliceMarking`, `isCleanEntry`, `planEntry`, `patchedBytes`, `hasFieldPictures`, `NalBitReader`, `INal`, `ISps`, `IPps`, `ISliceMarking`, `IMmco`, `IEntryPlan`, `IBitPatch`                   | lire des en-têtes H.264 (ISO/IEC 14496-10) ; juger et réparer un point d'entrée                            |
 | `paff`   | `readPaffTrack`, `mergePaffSegment`, `paffMerge`, `IPaffTrack`                                                                                                                                                                        | fondre les deux trames d'une image PAFF en UN échantillon fMP4 (ISO/IEC 14496-12), en réécrivant le `trun` |
 
 Signatures qui se devinent mal :
 
 - `IKeyframe` = `{ ms, offset }` : temps depuis le début de l'enregistrement, position en octets.
   L'index se donne **trié**, et c'est l'appelant qui le construit.
-- `planSegments(index, size, targetMs)` → `ISegment[]` = `{ start, end, ms }` (octets du fichier,
-  `end` exclu). Le premier segment commence à l'octet 0, les autres sur une image clé.
+- `planSegments(index, size, targetMs, firstMs = targetMs)` → `ISegment[]` = `{ start, end, ms }`
+  (octets du fichier, `end` exclu). Le premier segment commence à l'octet 0, les autres sur une
+  image clé ; `firstMs` le raccourcit (démarrage rapide : moins d'octets avant la première image).
 - `vodPlaylist(segments, uri)` : `uri(n)` rend l'adresse du segment `n`. Version 3, `EXT-X-ENDLIST`.
 - `masterPlaylist(rendus, variantes, version = 3)` : les valeurs ne sont **pas échappées** — ni
   guillemet ni fin de ligne dans un `name` ou une `uri`. Le rendu `isDefault` sort toujours
@@ -84,10 +92,16 @@ Signatures qui se devinent mal :
   octet d'échappement. Pour une ENTRÉE seulement, jamais en lecture continue.
 - `readSps`, `readPps`, `readSliceMarking` **lèvent `RangeError`** sur un NAL tronqué ou une
   syntaxe hors périmètre (FMO) ; `readSliceMarking` rend `null` tant que le SPS ou le PPS manque.
+- `hasFieldPictures(flux)` (flux élémentaire H.264, `elementaryStream`) → `true` si une tranche
+  porte `field_pic_flag = 1` sous un SPS à `frame_mbs_only_flag = 0` (PAFF ; ce SPS seul admet
+  aussi le MBAFF, en images entières) ; `false` si le SPS n'admet que des images entières, ou si
+  aucune tranche n'est une trame ; `null` si l'extrait ne permet pas de juger (pas de SPS, aucune
+  tranche).
 - `readPaffTrack(init)` → `IPaffTrack`, ou `null` si rien n'est à fondre (pas de H.264, flux
   progressif). `mergePaffSegment(piste, segment)` → une **copie** réécrite, ou `null` : servir
   alors le segment tel quel. N'accepte que la forme du muxeur HLS/fMP4 de ffmpeg (un `moof` + son
-  `mdat`, un `trun` vidéo). `paffMerge(init, segment)` fait les deux d'un coup.
+  `mdat`, un `trun` vidéo). `paffMerge(init, segment)` fait les deux d'un coup. **Pour WebKit en
+  MSE seulement** : Chrome refuse le PAFF fusionné comme le PAFF séparé (`video.md`).
 
 ## `nodefony/media/web/video` — le désentrelacement (WebGL)
 
@@ -114,6 +128,325 @@ Signatures qui se devinent mal :
 
 Les fonctions marquées `@internal` dans les sources (décisions de cadence du désentrelaceur,
 appariement des trames PAFF, `ueBits`) servent aux tests de la lib et ne sont pas publiées.
+
+## Lecteur vidéo — `nodefony/media/web/player` (navigateur)
+
+| Exports                                                                                                                                                    | Sert à                                                              |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| `createPlayer`, `IPlayer`, `IPlayerOptions`, `PlayerAttach`                                                                                                | lire un HLS dans une `<video>` à soi                                |
+| `IPlayerSource`, `IPlayerState`, `PlayerPhase`, `IPlayerTimeline`, `PlayerStage`, `IPlayerAudioTrack`, `IPlayerLevel`, `PlayerEngineKind`, `IPlayerEvents` | l'état et les événements                                            |
+| `PlayerError`, `PlayerErrorCode`                                                                                                                           | l'erreur codée                                                      |
+| `probePaff`, `IPaffSample`, `PaffCapability`                                                                                                               | essayer le décodage PAFF de ce navigateur                           |
+| `manifestUrl`, `entryUrl`, `withQuery`                                                                                                                     | le contrat d'URL avec le serveur                                    |
+| `IStreamEngine`, `IEngineLoad`, `IEngineHost`, `createHlsEngine`, `createNativeEngine`, `loadHls`, `HlsClass`, `HlsSettings`                               | les moteurs (hls.js, HLS natif) : écrire un autre moteur, ou tester |
+
+`createPlayer(video, options)` → `IPlayer`. Le moteur est choisi aussitôt, de façon asynchrone :
+par la capacité, jamais par le nom du navigateur : hls.js (chargé à la demande) si
+`Hls.isSupported()` (MSE, ou MMS sur l'iPhone récent), sinon le HLS natif si l'élément le lit ;
+rien → erreur `unsupported`. `engine: "native"` impose le natif sans charger hls.js.
+
+| Option (`IPlayerOptions`) | Sens                                                                                                                                                                                          | Défaut                               |
+| ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------ |
+| `source`                  | `{ url, live, entry? }` — obligatoire. `entry` : le serveur répare le segment d'arrivée ; un déplacement repart d'un lecteur neuf (hls.js)                                                    | —                                    |
+| `paff`                    | capacité PAFF déclarée au serveur (`paff=` sur l'URL du manifeste)                                                                                                                            | absente : le serveur choisit         |
+| `engine`                  | `"auto"` · `"hlsjs"` · `"native"`                                                                                                                                                             | `"auto"`                             |
+| `audioLang`               | langue son prise dès le départ (`fr`, `qaa`…)                                                                                                                                                 | celle du manifeste                   |
+| `autoplay`                | lancer au chargement — un refus du navigateur est avalé (vidéo en pause, aucune erreur)                                                                                                       | `true`                               |
+| `timeshift`               | différé du direct, en secondes : pendant la pause, la suite se charge, la reprise repart où l'image s'est arrêtée ; hls.js seulement                                                          | `0`                                  |
+| `retries`                 | relances avant l'erreur définitive ; `Infinity` pour une borne sans personne                                                                                                                  | `5`                                  |
+| `firstFrameMs`            | délai de la première image                                                                                                                                                                    | `10000`                              |
+| `stallMs`                 | lecture demandée qui n'avance plus (ni temps ni image), ou temps qui avance sans image                                                                                                        | `15000`                              |
+| `loadHls`                 | charger hls.js autrement                                                                                                                                                                      | `import("hls.js")`, version complète |
+| `hlsConfig`               | réglages hls.js (`Partial<HlsConfig>`) : latence du direct, tampons, politiques de chargement                                                                                                 | `{}`                                 |
+| `hlsAttach`               | `(hls) => (() => void) \| void`, appelé sur CHAQUE instance hls.js créée (une par chargement) : écouter ses événements (`INIT_PTS_FOUND`…) ; sa fin, à la destruction                         | —                                    |
+| `frames`                  | `() => number \| null` : images montrées par l'application quand l'image ne vient pas de la `<video>` (décodeur logiciel) ; remplace son compteur pour la première image et le chien de garde | compteur de la `<video>`             |
+| `attach`                  | `PlayerAttach[]` = `(video, engine) => { stop() } \| null`, appelés quand le moteur est choisi — AVANT que la source soit posée —, arrêtés par `destroy`                                      | —                                    |
+
+- **Relances** : attente de 1 s × n, plafonnée à 30 s ; compteur remis à zéro à chaque première
+  image. Un `decode` avant toute image de la source n'a droit qu'à UNE relance. `unsupported`
+  n'est jamais relancé. Un direct reprend au bord ; une VOD à sa position, ou au segment suivant
+  après un `decode` sur une source `entry`.
+- **Chien de garde** (une fois par seconde) : il ne compte ni la pause, ni l'onglet caché. Une
+  `<video>` en erreur depuis 2 s devient un `decode`.
+
+`IPlayer` :
+
+| Membre                    | À savoir                                                                                                                   |
+| ------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `video`, `state`          | la `<video>` ; un instantané de l'état, recalculé à chaque lecture                                                         |
+| `play()`, `pause()`       | `play()` rend la promesse de la `<video>` : son rejet (`NotAllowedError`) est à toi                                        |
+| `seek(t)`                 | en secondes ; source `entry` sous hls.js : un lecteur neuf à l'instant visé ; sinon `currentTime`                          |
+| `seekToLive()`            | revenir au bord du direct (HLS natif : 3 s en deçà)                                                                        |
+| `suspend()`               | pause longue du direct : plus rien ne se charge, la dernière image reste ; `reload()` reprend. Sans effet en HLS natif     |
+| `setAudioTrack(idOrLang)` | par `id` ou par langue : bascule à chaud (image continue, son coupé ~0,4 s) ; retenue pour les relances ; hls.js seulement |
+| `reload()`                | relancer, erreur et compteur effacés (« Réessayer »)                                                                       |
+| `subscribe(listener)`     | appelé tout de suite avec l'état courant, puis à chaque changement ; rend de quoi se désabonner                            |
+| `on(type, listener)`      | `error`, `retry`, `emptying`, `firstframe` ; rend de quoi se désabonner                                                    |
+| `destroy()`               | arrête tout, branchements `attach` compris                                                                                 |
+
+`IPlayerState` :
+
+| Champ                              | Sens                                                                                                                                                                                                                                              |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `phase`                            | `loading` · `playing` · `waiting` (seulement après 300 ms d'attente) · `paused` · `ended` · `retrying` · `error`                                                                                                                                  |
+| `engine`                           | `"hlsjs"` · `"native"`, `null` tant qu'il n'est pas choisi                                                                                                                                                                                        |
+| `live`, `paused`, `duration`       | `duration` vaut `0` tant qu'elle n'est pas connue                                                                                                                                                                                                 |
+| `currentTime`                      | pendant un déplacement, l'instant visé                                                                                                                                                                                                            |
+| `audioTracks`, `audioTrack`        | `{ id, lang, label, attributes? }[]` (`attributes` : les attributs `X-…` du rendu `EXT-X-MEDIA`) ; l'`id` choisi. Vide en HLS natif                                                                                                               |
+| `levels`                           | `{ height, bitrate }[]` du manifeste                                                                                                                                                                                                              |
+| `latency`                          | retard sur le bord du direct, en secondes ; `null` hors direct                                                                                                                                                                                    |
+| `bitrate`                          | débit vidéo mesuré, en bits par seconde de média ; `null` avant le premier segment et en HLS natif                                                                                                                                                |
+| `attempt`, `firstFrameMs`, `error` | relances depuis la dernière image ; ms jusqu'à la première image du dernier chargement ; l'erreur définitive ou `null`                                                                                                                            |
+| `timeline`                         | `{ manifestMs, segmentMs, bufferedMs, firstFrameMs }`, en ms depuis l'appel au moteur, pour le dernier chargement ; `null` tant que l'étape n'est pas passée. Le HLS natif ne rapporte que `manifestMs` (liste lue) et `bufferedMs` (image prête) |
+
+Événements (`on`) : `error` (`PlayerError`, définitive), `retry` (`{ attempt, delayMs, cause }`),
+`emptying` (`{ reason: "load" | "retry" | "error" | "destroy" }` : la vidéo, qui montre une image,
+va être vidée — émis AVANT, de façon synchrone, l'image se lit encore par `drawImage` ; jamais sur
+une vidéo vide, ni pour un changement de langue), `firstframe` (`{ ms, timeline }`, à chaque
+chargement : démarrage, relance, déplacement réparé).
+
+| `PlayerError.reason` | Quand                                                                                         |
+| -------------------- | --------------------------------------------------------------------------------------------- |
+| `unsupported`        | ni MSE ni HLS natif ; jamais relancé                                                          |
+| `network`            | manifeste ou segments injoignables après les réessais du moteur ; hls.js qui ne se charge pas |
+| `decode`             | le décodeur refuse le flux, après une reprise sur place                                       |
+| `no-picture`         | aucune image en `firstFrameMs`, ou le temps avance sans image (le PAFF dans Chrome)           |
+| `stalled`            | la lecture est demandée et rien n'avance plus pendant `stallMs`                               |
+
+`PlayerError.detail` porte le détail du moteur pour le diagnostic (`details` de hls.js,
+`media:<code>` suivi du code `PIPELINE_ERROR_…` de Chrome, `first-frame`, `stall`, `blind`) ; le
+message est en français et ne fait pas contrat. C'est `.reason`, pas `.code`.
+
+`probePaff(sample, timeoutMs = 4000)` → `Promise<PaffCapability>` (`native` · `merged` · `software`
+· `none`). `sample` = `{ init, segment, mime }` : les URL d'un segment d'initialisation et d'un
+segment fMP4 **réellement** PAFF, servis par l'application (aucun encodeur libre n'en produit :
+un extrait de la source), et leur type MSE codec compris (`video/mp4; codecs="avc1.640028"`).
+L'essai pousse la séquence dans MSE d'une `<video>` hors du document : une image décodée →
+`native` ; une erreur, un type refusé ou rien dans le délai → `none`. Retenu par séquence et par
+page. `merged` et `software` ne sortent jamais de l'essai : l'application les déclare elle-même.
+
+Le contrat d'URL — deux paramètres, rien d'autre :
+
+| Paramètre         | Posé sur                                          | Par             | Sens                                                                                       |
+| ----------------- | ------------------------------------------------- | --------------- | ------------------------------------------------------------------------------------------ |
+| `paff=<capacité>` | l'URL du manifeste (`manifestUrl(url, paff?)`)    | hls.js et natif | le serveur sert la copie, la copie réassemblée ou le ré-encodage ; absent, il choisit seul |
+| `entry=1&at=<ms>` | le segment d'arrivée visé (`entryUrl(url, atMs)`) | hls.js seul     | réparer à partir de l'image clé juste avant `at`, compté depuis le début du segment        |
+| `entry=1`         | toute autre arrivée (`entryUrl(url, null)`)       | hls.js seul     | réparer à partir de la première image clé                                                  |
+
+## L'élément — `nodefony/media/web/player/element` (navigateur)
+
+`defineNodefonyPlayer(tag = "nodefony-player")` → `CustomElementConstructor` : déclare l'élément
+et rend sa classe. Idempotent (un second appel rend la classe déjà déclarée sous ce nom) ; rien
+n'est déclaré à l'import. Autres exports : `NODEFONY_PLAYER_TAG`, `NODEFONY_PLAYER_ATTRIBUTES`,
+`NODEFONY_PLAYER_EVENTS`, `NODEFONY_PLAYER_MEDIA_EVENTS`, `NODEFONY_PLAYER_PARTS`,
+`NODEFONY_PLAYER_LABELS`, `INodefonyPlayerElement`, `INodefonyPlayerEventMap`,
+`INodefonyPlayerOptions`, `INodefonyPlayerLabels`, `NodefonyCanvasRenderer`, `playerKeyAction`,
+`PlayerKeyAction`, `PlayerKeyZone`, `IPlayerKeyContext`, `clock`.
+
+| Attribut     | Propriété   | Sens                                                                                  |
+| ------------ | ----------- | ------------------------------------------------------------------------------------- |
+| `src`        | `src`       | URL du manifeste ; vide : aucun lecteur                                               |
+| `live`       | `live`      | un direct                                                                             |
+| `entry`      | `entry`     | VOD au segment d'arrivée réparé par le serveur (hls.js)                               |
+| `paff`       | `paff`      | `native` · `merged` · `software` · `none` ; `""` ou toute autre valeur : non déclarée |
+| `audio-lang` | `audioLang` | langue son de départ                                                                  |
+| `autoplay`   | `autoplay`  | **absent : rien ne se lance** ; présent : lancé, un refus avalé                       |
+| `muted`      | —           | posé sur la `<video>` ; la propriété `muted` est celle de la `<video>`, non reflétée  |
+| `controls`   | `controls`  | la barre de commandes de secours                                                      |
+| `keep-frame` | `keepFrame` | la dernière image reste quand la vidéo se vide (zap, reprise, déplacement réparé)     |
+
+Tout attribut changé — sauf `muted`, `controls` et `keep-frame` — reconstruit le lecteur au microtâche suivant ;
+la propriété `options` aussi. `load()` reconstruit tout de suite et annule la reconstruction
+programmée : après `src = …`, `load()` puis `play()` trouve le lecteur.
+
+- **Contrat `HTMLVideoElement`** : `currentTime` (écrit : `seek`), `duration`, `paused`, `ended`,
+  `muted`, `volume` (borné à 0…1), `playbackRate`, `readyState`, `buffered`, `seekable`,
+  `videoWidth`, `videoHeight`, `error` (la `MediaError` de la `<video>`), `play()`, `pause()`,
+  `load()`, `canPlayType()`, `requestPictureInPicture()`.
+- **Le lecteur** : `video`, `canvas`, `player` (`IPlayer | null`), `state` (`IPlayerState |
+null`), `options` (`INodefonyPlayerOptions` = `IPlayerOptions` sans `source`, `paff`,
+  `autoplay`, `audioLang`), `labels` (`Partial<INodefonyPlayerLabels>`, complété par les libellés
+  français par défaut), `canvasRenderer` (`(video, canvas) => { stop() } | null` : le canvas est
+  montré s'il rend une poignée), `setAudioTrack(idOrLang)`, `seekToLive()`, `suspend()`,
+  `reload()`, `toggleFullscreen()` (l'élément entier ; iPhone : la `<video>` seule).
+- **Événements** : ceux de la `<video>` (`NODEFONY_PLAYER_MEDIA_EVENTS` : `play`, `pause`,
+  `playing`, `waiting`, `timeupdate`, `volumechange`, `ended`…) relayés tels quels, SANS bulle ;
+  `statechange` (`CustomEvent<IPlayerState>`), `retry`, `firstframe` en `bubbles` + `composed` ;
+  `error` (`CustomEvent<PlayerError>`, l'erreur définitive du lecteur) SANS bulle, comme celle
+  d'une `<video>` — l'`error` de la `<video>` n'est pas relayé : lire `el.error`.
+- **`keep-frame`** (ADR lecteur, D6) : à `emptying`, l'image affichée est copiée dans
+  `part="still"` à la taille où elle s'affiche (boîte × `devicePixelRatio`) — ou tenue par le
+  canvas du désentrelaceur, sans copie — jusqu'à la première image suivante ; l'hôte porte
+  `data-frame-kept` pendant ce temps (pour un voile translucide, par ex.). Noir en erreur
+  définitive, au départ de l'élément, ou `keep-frame` retiré. Sans lui : noir, comme une
+  `<video>`, canvas du désentrelaceur compris. Mesuré au banc Chrome : changement de source
+  ≈ 2 ms dans la page, copie comprise.
+- **Habillage** : `::part(screen | video | canvas | still | spinner | message | retry | controls | play |
+seek | time | live | mute | audio | fullscreen)` ; `--nodefony-player-aspect` force le format
+  du canvas — un NOMBRE (`1.7778`), pas `16/9` ; l'hôte est en `aspect-ratio: 16/9` par défaut ;
+  `data-idle` posé après 3 s sans geste pendant la lecture (commandes effacées). Feuille adoptée,
+  aucun `style` dans le gabarit : une CSP stricte ne la refuse pas. Pictogrammes en SVG, sans
+  police (un système sans émojis, comme le Chromium d'un Raspberry Pi, les montre) : `play`,
+  `mute` et `fullscreen` portent leurs deux icônes et `data-on` quand l'état est actif (en
+  lecture, muet, en plein écran). Un navigateur qui ignore les pixels non carrés (Chromium du
+  Pi) : `--nodefony-player-aspect: 1.7778` et `::part(video) { object-fit: fill }`.
+- **Slot `controls`** : tes commandes y remplacent la barre de secours. Leur nom accessible
+  contient le texte visible (WCAG 2.5.3 ; axe `label-content-name-mismatch`).
+- **Sans `controls` ni slot rempli, l'élément est une surface** : ni `tabindex`, ni touches, ni
+  clic. Avec : `tabindex="0"` (sauf s'il vient de l'application), `role="region"`, `aria-label`
+  (`labels.player`), `aria-keyshortcuts` ; un clic sur l'image lit ou met en pause — un panneau
+  posé dessus arrête la propagation de ses clics.
+
+Touches (`playerKeyAction(key, context)`, pure ; ignorées avec Ctrl, Méta ou Alt) :
+
+| Où                         | Touches                                                                                                                                                                                                                            |
+| -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| partout                    | `MediaPlayPause`, `MediaPlay`, `MediaPause`/`MediaStop` ; `m` muet ; `f` plein écran ; `a` langue suivante ; `+`/`-` volume ; Échap, `GoBack`, `BrowserBack` : quitter le plein écran (hors plein écran, laissées à l'application) |
+| l'écran (focus sur l'hôte) | Entrée, Espace, `k` : lire ou mettre en pause ; ← `j` / → `l` : −10 s / +10 s (VOD seulement) ; ↓ : vers les commandes                                                                                                             |
+| un bouton                  | ← / → : commande précédente ou suivante ; ↑ : vers l'écran ; Entrée, Espace : le clic du bouton                                                                                                                                    |
+| la barre de position       | ← / → restent au curseur ; ↑ : vers l'écran                                                                                                                                                                                        |
+
+Typage : la balise est déclarée dans `HTMLElementTagNameMap` (`querySelector("nodefony-player")`
+rend un `INodefonyPlayerElement`). `INodefonyPlayerEventMap` étend
+`Omit<HTMLMediaElementEventMap, "error">` : l'`error` y est un `CustomEvent<PlayerError>`. Pour
+un gabarit Svelte, l'application déclare la balise elle-même :
+
+```ts
+import type { HTMLAttributes } from "svelte/elements";
+import type {
+  INodefonyPlayerElement,
+  INodefonyPlayerEventMap,
+} from "nodefony/media/web/player/element";
+
+declare module "svelte/elements" {
+  interface SvelteHTMLElements {
+    "nodefony-player": Omit<
+      HTMLAttributes<INodefonyPlayerElement>,
+      "onerror"
+    > & {
+      src?: string;
+      live?: boolean;
+      entry?: boolean;
+      controls?: boolean;
+      onerror?: (e: INodefonyPlayerEventMap["error"]) => void;
+      onstatechange?: (e: INodefonyPlayerEventMap["statechange"]) => void;
+    };
+  }
+}
+```
+
+## L'assistant serveur — `nodefony/media/server` (isomorphe)
+
+ECMAScript et Fetch seuls : aucun module Node, aucun fichier ouvert, aucun processus lancé. Les
+octets, l'index des images clés et un éventuel ré-encodage viennent de l'application.
+
+| Exports                                                                                                                                                                   | Sert à                                             |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------- |
+| `createHlsAssistant`, `IHlsAssistant`, `IHlsAssistantOptions`, `IHlsReply`, `HlsQuery`, `PaffCapability`                                                                  | servir manifeste et segments au contrat du lecteur |
+| `openTsVod`, `readTsVodSegment`, `tsVodSegment`, `ITsVod`, `ITsVodSource`, `ITsVodOptions`, `IByteSource`, `DEFAULT_SEGMENT_MS` (6000), `DEFAULT_FIRST_SEGMENT_MS` (2000) | la VOD seule, sans l'assistant                     |
+| `createHlsLiveRelay`, `IHlsLiveRelay`, `IHlsLiveRelayOptions`, `ILiveSource`, `LIVE_ENTRY` (`"index.m3u8"`)                                                               | relayer le direct qu'un encodeur écrit             |
+| `relayPlaylist`, `liveFieldCoded`, `liveEntrySegment`                                                                                                                     | les mêmes gestes, sans le relais                   |
+
+`createHlsAssistant(options)` → `IHlsAssistant` :
+
+| Option (`IHlsAssistantOptions`) | Sens                                                                                                                                                                           | Défaut |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------ |
+| `open(id)`                      | `Promise<ITsVodSource \| null>` ; `null` : inconnu (404). Appelée une fois par identifiant tant qu'il reste parmi les `keep` derniers ; un échec ou un `null` n'est pas retenu | —      |
+| `reencode?(id, original)`       | la variante sans trames séparées d'une source PAFF (`Promise<ITsVodSource \| null>`) ; `null` : pas (encore) prête, la copie est servie                                        | —      |
+| `keep`                          | relectures gardées ouvertes ; au-delà, la plus ancienne est oubliée                                                                                                            | `4`    |
+| `prefetch`                      | lire d'avance le segment suivant pendant que le courant part                                                                                                                   | `true` |
+| `segmentMs`                     | durée visée d'un segment, en ms                                                                                                                                                | `6000` |
+| `firstSegmentMs`                | durée visée du PREMIER segment (borné à `segmentMs`)                                                                                                                           | `2000` |
+
+`ITsVodSource` = `{ bytes, keyframes, packet }` : `bytes` est un `IByteSource` (`size`, et
+`read(from, to)` → `Promise<Uint8Array>`, les octets `[from, to)` ENTIERS) ; `keyframes` les
+`IKeyframe` (`{ ms, offset }`, croissants, positions alignées sur les paquets) ; `packet` `188`
+(TS) ou `192` (M2TS).
+
+| Méthode                             | À savoir                                                                                                                                                                                                                                                                           |
+| ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `respond(id, file, query?, range?)` | → `Promise<IHlsReply>` = `{ status, headers, body }` (`body` : `Uint8Array` ou chaîne). `file` : `index.m3u8`, ou `{n}.ts` (1 à 6 chiffres). `query` (`HlsQuery`) : `paff`, `v` (`o`/`r`, posé par le manifeste), `entry` (`"1"`), `at` (ms dans le segment) ; le reste est ignoré |
+| `handle(request)`                   | → `Promise<Response \| null>` aux normes Fetch : répond si le chemin finit par `/{id}/index.m3u8` ou `/{id}/{n}.ts` (`id` décodé), sinon `null`                                                                                                                                    |
+| `forget(id?)`                       | oublie un identifiant et sa variante (enregistrement effacé ou modifié), ou tout                                                                                                                                                                                                   |
+
+- **Le manifeste** recopie `?paff=` sur l'adresse de chaque segment (le HLS natif n'ajoute rien à
+  ses requêtes), et y nomme la source choisie : `v=o` (la copie) ou `v=r` (la variante). Un
+  segment suit ce nom, pas l'état du moment : une variante devenue prête en cours de lecture ne
+  change pas la source d'une lecture commencée, et le cache du navigateur ne confond pas les
+  segments des deux (même numéro, autre découpage). `v=r` sans variante → 404. Le dernier
+  segment servi est gardé : une pile qui le demande par plages ne le fait pas relire sur la source. Chaque segment part PAT/PMT devant ; un segment demandé avec `entry=1` est
+  réparé à l'image clé lisible juste avant `at`.
+- **La variante** : source PAFF (`fieldCoded === true`), capacité `none` ou absente, et
+  `reencode` fourni → la variante si elle est prête, sinon la copie. `native`, `merged`,
+  `software` → la copie.
+
+| Réponse                                                             | Statut, en-têtes                                                                                   |
+| ------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| manifeste                                                           | `200`, `application/vnd.apple.mpegurl`, `cache-control: no-cache` (la variante peut devenir prête) |
+| segment                                                             | `200`, `video/mp2t`, `cache-control: private, max-age=3600`                                        |
+| segment d'arrivée (`entry=1`)                                       | `200`, `video/mp2t`, `cache-control: no-store` (il dépend de `at`)                                 |
+| fichier, source ou segment inconnu                                  | `404`, JSON `{ error }`                                                                            |
+| source illisible (`open` qui lève, ni PAT ni PMT, lecture en échec) | `502`, JSON `{ error }`                                                                            |
+| `handle` : identifiant mal encodé (`%` mal formé)                   | `400`, JSON `{ error }`                                                                            |
+
+### Le relais du direct — `createHlsLiveRelay(options)` → `IHlsLiveRelay`
+
+`ILiveSource` = `{ playlist, read(name) }` : `playlist` est le nom du manifeste d'entrée
+(principal, ou une seule liste de médias) ; `read(name)` → `Promise<Uint8Array | null>`, un
+fichier de l'encodeur par son nom, sans dossier (`null` : pas, ou plus, là).
+
+| Option (`IHlsLiveRelayOptions`) | Sens                                                                                                                                  | Défaut  |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- | ------- |
+| `open(id)`                      | `Promise<ILiveSource \| null>` ; `null` : inconnu (404). Gardée jusqu'à `forget(id)` ; un échec ou un `null` n'est pas retenu         | —       |
+| `reencode?(id, original)`       | la variante sans trames séparées d'un direct PAFF (`Promise<ILiveSource \| null>`) ; `null` : pas (encore) prête, la copie est servie | —       |
+| `readySegments`                 | segments vidéo exigés avant le premier manifeste (chaque langue : 1)                                                                  | `2`     |
+| `readyMs`                       | attente au plus du premier manifeste, puis `504`                                                                                      | `20000` |
+| `pollMs`                        | relecture des listes pendant l'attente                                                                                                | `250`   |
+| `keep`                          | sources gardées (directs et variantes) ; au-delà, la moins demandée est oubliée                                                       | `32`    |
+
+| Méthode                             | À savoir                                                                                                                                                                                                             |
+| ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `respond(id, file, query?, range?)` | `file` : `index.m3u8` (le manifeste d'entrée, quel que soit son nom), une autre liste ou un segment, par son nom (`[\w-][\w.-]*`, types `m3u8`, `ts`, `m4s`, `mp4`, `aac`, `vtt`). `query` : `paff`, `entry` (`"1"`) |
+| `handle(request)`                   | → `Promise<Response \| null>` : répond si le chemin finit par `/{id}/{fichier}` (nom valide), sinon `null`                                                                                                           |
+| `forget(id?)`                       | oublie un direct et sa variante (encodeur relancé : il renumérote depuis 0), ou tous                                                                                                                                 |
+
+- **Les listes** : chaque URI (segments, listes, `URI="…"`) est réduite à son nom, suivie de
+  `?paff=` si le lecteur l'a déclaré. Le relais ne sert rien hors du dossier ; une clé (`#EXT-X-KEY`, URL absolue, `skd://`, `data:`) reste intacte.
+- **Le premier manifeste** attend que la vidéo ait `readySegments` segments et chaque langue
+  un ; les listes et segments suivants répondent sans attendre.
+- **La variante** : PAFF lu une fois, sur le premier segment vidéo — TS, ou fMP4 avec l'`init`
+  de son `#EXT-X-MAP` (`liveFieldCoded(segment, init?)`) ; capacité `none` ou absente et
+  `reencode` fourni → la variante, demandée une fois (redemandée tant qu'elle rend `null`).
+- **`merged`** (fMP4 PAFF) : la copie servie réassemblée (`mergePaffSegment`), les 8 derniers
+  segments gardés par direct ; le son et l'`init.mp4` passent tels quels.
+- **L'arrivée** (`entry=1`, segment TS) : intacte si elle commence par une IDR sans retouche à
+  faire ; sinon réparée, sur une copie, à l'image clé que le flux signale
+  (`random_access_indicator`, à défaut une IDR). Pas d'`at` : un direct entre au début du
+  segment.
+
+| Réponse                               | Statut, en-têtes                                                  |
+| ------------------------------------- | ----------------------------------------------------------------- |
+| liste                                 | `200`, `application/vnd.apple.mpegurl`, `cache-control: no-cache` |
+| segment                               | `200`, son type (`video/mp2t`, `video/iso.segment`…), `no-store`  |
+| direct pas prêt au bout de `readyMs`  | `504`, JSON `{ error }`                                           |
+| nom refusé, direct ou fichier inconnu | `404`, JSON `{ error }`                                           |
+| `open` ou `read` qui lève             | `502`, JSON `{ error }`                                           |
+
+### Plages — `Range` (assistant et relais)
+
+La pile média d'Apple (Safari, iPhone) demande ses segments par plages (`Range: bytes=0-1`
+d'abord). `respond(…, range)` et `handle(request)` les honorent : toute réponse d'octets annonce
+`accept-ranges: bytes` ; une plage → `206` et `content-range` ; hors du corps → `416`
+(`content-range: bytes */taille`) ; plusieurs plages, autre unité ou syntaxe invalide → la
+réponse entière (RFC 9110 §14.2). Une liste n'est jamais découpée. Un contrôleur Nodefony passe
+`@Headers("range")` à `respond`.
+
+`openTsVod(source, options?)` → `Promise<ITsVod>` = `{ source, segments, psi, videoPid,
+fieldCoded }` : lit le début du fichier (PAT/PMT, PID vidéo, PAFF par `hasFieldPictures` —
+`fieldCoded` `null` : pas su) et découpe ; lève si ni PAT ni PMT. `readTsVodSegment(vod, n)` →
+les octets du segment en paquets de 188 (M2TS converti), sans PAT/PMT ; `tsVodSegment(vod, n, raw,
+entry)` ⚠ réécrit `raw` et rend PAT/PMT + paquets, entrée réparée si `entry` (ms) n'est pas
+`null`. Les deux lèvent `RangeError` pour un segment inconnu.
 
 ## `nodefony/media/testing` — signaux de référence (isomorphe)
 
@@ -160,7 +493,10 @@ Un fondu sans clic se prouve par `maxStep` du rendu : pas plus grand que la pent
   `{ track }`, `{ node }`, **toujours avec `kind`** (et `label`, `layout` facultatifs — `layout:
 "mono"` somme vraiment en mono un micro que le navigateur ouvre en stéréo).
 - `connect(from, to, { gainDb?, fixed? })` rend une `IConnection` (`gain(db)` en rampe) ; il est
-  idempotent. Une source `broadcast` n'a que des câbles directs : `gainDb` y est refusé.
+  idempotent. Une source `broadcast` n'a que des câbles directs : `gainDb` y est refusé, et son
+  câble se branche et se débranche d'un coup (pas de rampe : prévoir le fondu en aval).
+- Passer en mono par `channelCount = 1` bascule d'un coup (un clic) : la tranche le fait par une
+  rampe sur les côtés (`mono(on)`, `½(G + D)` sur les deux canaux).
 - `IBus` : `fader(db)`, `mute(on)`, `faderDb`, `muted`, `input`, `output`, `postFader`.
 
 ### Lecteur
@@ -219,6 +555,15 @@ Une tranche (`IConsoleChannel`) : `gain(db)`, `lowCut(on)`, `mono(on)`, `eq(patc
 `meterOut`. Sur une source `broadcast` (`locked`), seuls `fader`, `mute`, `solo`, `send` et `assign`
 passent ; le reste lève `MediaPolicyError`.
 
+- `eq` : grave en plateau (repère `EQ_LOW_HZ`, 80 Hz), médium en cloche (100 Hz à 8 kHz), aigu en
+  plateau (repère `EQ_HIGH_HZ`, 12 kHz), ±15 dB. Pour Web Audio, la fréquence d'un plateau est le
+  MILIEU de sa pente : posé à 80 Hz, il n'y fait que +7,5 dB sur +15. Les filtres sont donc posés
+  à `EQ_LOW_SHELF_HZ` (121 Hz) et `EQ_HIGH_SHELF_HZ` (8,9 kHz) — à faire de même dans un
+  égaliseur à toi.
+- `pan` est un `StereoPannerNode` : sur une source stéréo, le côté visé MONTE (jusqu'à +6 dB ;
+  +5,5 dB à `0.7`).
+- Aucun limiteur sur le chemin : un fader haut et le réglage `dialogue` peuvent écrêter.
+
 `duck({ by, depthDb, attackMs?, releaseMs?, holdMs?, curve? })` est une **promesse** (elle attend
 le worklet de détection) ; les contrôles sont faits avant, et lèvent tout de suite :
 `MediaPolicyError` hors `music`, `MediaGraphError` `unknown` (voix inconnue) ou `unsupported`
@@ -235,25 +580,28 @@ Un point de mesure est une dérivation : `remove()` le retire sans changer un é
 | -------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
 | `createLevelTap(ctx, from, fftSize?, buffer?)`           | crête et RMS par canal (`AnalyserNode`) : `read(out)`, `readPeak(out)` ; fenêtre de 2048 par défaut   |
 | `await createPeakBank(ctx, every?)`                      | toutes les crêtes en UN `AudioWorkletNode` : `attach(node)` → `readPeak(out)` ; **lève** sans worklet |
-| `createSpectrumTap(ctx, from, { resolution, fftSize })`  | spectre par bandes : `layout`, `read(out)`                                                            |
+| `createSpectrumTap(ctx, from, { resolution, fftSize })`  | spectre par bandes, sur la somme mono (une opposition de phase s'y annule) : `layout`, `read(out)`    |
 | `await createLoudnessTap(ctx, from)`                     | LUFS momentané, court terme, intégré : `reading`, `onReading`, `reset()` ; **lève** sans worklet      |
 | `await createVoiceActivityTap(ctx, from, options?)`      | parole présente ou non : `speaking`, `onChange(speaking, at)` ; **lève** sans worklet                 |
 | `createRecorderTap(ctx, from, { mimeType?, channels? })` | `start(timesliceMs?)`, `await stop()` → `Blob` ; `recordingType()` → `{ mimeType, ext }` ou `null`    |
 
 Les worklets se chargent une fois par contexte (`loadLoudnessWorklet`, `loadVoiceActivityWorklet`),
 depuis une adresse `blob:` : ils exigent un contexte sécurisé (HTTPS ou `localhost`) et une CSP qui
-laisse passer ce module. `createRecorderTap` exige un `AudioContext` temps réel.
+laisse passer ce module. `createRecorderTap` exige un `AudioContext` temps réel, PAS un contexte
+sécurisé : ne cache pas l'enregistrement derrière `canChooseOutput()`. `recordingType()` essaie,
+dans l'ordre, Opus en MP4 (`audio/mp4;codecs=opus`, `.m4a` — WebKit d'iOS relit en saccades le
+WebM de `MediaRecorder`, pas ce MP4), MP4 au codec du navigateur, puis Opus en WebM.
 
 ### Périphériques
 
-| Fonction                                                | À savoir                                                                                               |
-| ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| `canChooseOutput()`, `canChooseSpeakers(ctx)`           | la page peut-elle choisir une sortie (`setSinkId`, contexte sécurisé) ?                                |
-| `await listAudioDevices("audioinput" \| "audiooutput")` | `{ devices: { id, label }[], hidden, defaultLabel }` ; libellés génériques sans permission             |
-| `await revealDevices()`                                 | **ouvre le micro un instant** pour que le navigateur montre ses appareils ; `false` si refusé          |
-| `inputConstraints(deviceId, channels?)`                 | contraintes d'une entrée de console : appareil exact, aucun traitement du navigateur, mono par défaut  |
-| `await setSpeakersDevice(ctx, deviceId)`                | envoie la sortie du contexte vers un appareil ; `false` si le navigateur ne sait pas                   |
-| `await createDeviceOutput(ctx, id, deviceId)`           | une sortie jouée sur un appareil (`input`, `stream`, `setDevice`, `dispose`) ; `DEFAULT_DEVICE` = `""` |
+| Fonction                                                | À savoir                                                                                                                                                                                                                                                                            |
+| ------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `canChooseOutput()`, `canChooseSpeakers(ctx)`           | la page peut-elle choisir une sortie (`setSinkId`, contexte sécurisé) ?                                                                                                                                                                                                             |
+| `await listAudioDevices("audioinput" \| "audiooutput")` | `{ devices: { id, label }[], hidden, defaultLabel }` ; sans permission micro, Chrome cache les APPAREILS eux-mêmes, pas que leurs noms (`hidden: true`) ; ses pseudo-appareils (`""`, `"default"`, `"communications"`) sont retirés ; un nom tu devient « Entrée n » / « Sortie n » |
+| `await revealDevices()`                                 | **ouvre le micro un instant** pour que le navigateur montre ses appareils ; `false` si refusé — un casque Bluetooth bascule en mode appel dès que le micro s'ouvre                                                                                                                  |
+| `inputConstraints(deviceId, channels?)`                 | contraintes d'une entrée de console : appareil exact, aucun traitement du navigateur, mono par défaut                                                                                                                                                                               |
+| `await setSpeakersDevice(ctx, deviceId)`                | envoie la sortie du contexte vers un appareil ; `false` si le navigateur ne sait pas                                                                                                                                                                                                |
+| `await createDeviceOutput(ctx, id, deviceId)`           | une sortie jouée sur un appareil (`input`, `stream`, `setDevice`, `dispose`) ; `DEFAULT_DEVICE` = `""`                                                                                                                                                                              |
 
 ### Vumètres
 
