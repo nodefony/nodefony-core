@@ -158,14 +158,18 @@ macOS). Un banc RÉSERVE d'abord (`/lock`, réessai sur 409 jusqu'à libération
 être celle qui abonne. Un seul abonné à la fois est voulu : « une requête commencée avant
 l'abonnement n'émet rien » n'a de sens qu'ainsi.
 
-| Route             | Méthode | Description                                                         |
-| ----------------- | ------- | ------------------------------------------------------------------- |
-| `/lock?owner=X`   | GET     | réserve la sonde (réentrant) ; tenue par un autre → 409 `{ owner }` |
-| `/arm?owner=X`    | GET     | s'abonne (idempotent) et vide l'état — détenteur seul, 409 sinon    |
-| `/disarm?owner=X` | GET     | se désabonne et vide l'état, GARDE le verrou — détenteur seul       |
-| `/unlock?owner=X` | GET     | se désabonne, vide l'état et rend le verrou — détenteur seul        |
-| `/events`         | GET     | événements vus, par `requestId` (sans réarmer)                      |
-| `/ok`             | GET     | route servie sans erreur — gabarit et module connus                 |
+| Route                   | Méthode | Description                                                                                                                         |
+| ----------------------- | ------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `/lock?owner=X`         | GET     | réserve la sonde (réentrant) ; tenue par un autre → 409 `{ owner }`                                                                 |
+| `/arm?owner=X&prefix=P` | GET     | s'abonne (idempotent) et vide l'état — détenteur seul, 409 sinon ; n'enregistre QUE les `requestId` préfixés `P` (requis, 400 sans) |
+| `/disarm?owner=X`       | GET     | se désabonne et vide l'état, GARDE le verrou — détenteur seul                                                                       |
+| `/unlock?owner=X`       | GET     | se désabonne, vide l'état et rend le verrou — détenteur seul                                                                        |
+| `/events`               | GET     | événements vus, par `requestId` (sans réarmer)                                                                                      |
+| `/ok`                   | GET     | route servie sans erreur — gabarit et module connus                                                                                 |
+
+**Le préfixe est le cloisonnement** : la sonde garde 128 requêtes ; sans lui, le trafic des suites
+parallèles (plus de 1 000 requêtes/s) évinçait celles du banc avant leur lecture. Il survit à
+`/disarm` (sinon « désabonné, plus rien n'est publié » passerait à tort) et tombe à `/unlock`.
 
 Bancs : `http/tests/integration/request-trace-channel.test.ts`,
 `framework/tests/integration/grpc-observability.test.ts`.

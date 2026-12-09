@@ -59,6 +59,12 @@ const get = (
 
 /** Nom de ce banc auprès de la sonde, qu'il partage avec ceux d'autres paquets. */
 const OWNER = "http.request-trace-channel";
+/**
+ * Préfixe des identifiants de ce banc : la sonde n'enregistre qu'eux, le
+ * trafic des suites parallèles ne les évince plus (#1187).
+ */
+const ID_PREFIX = "http-rtc-";
+const traceId = (): string => `${ID_PREFIX}${randomUUID()}`;
 
 /**
  * Réserve la sonde : un autre banc la tient peut-être (suites de paquets
@@ -104,8 +110,11 @@ describe("Canal diagnostics_channel nodefony.http.request (#663, requires server
 
   beforeAll(async () => {
     await lockProbe();
-    armId = randomUUID();
-    const res = await get(`${PROBE}/arm?owner=${OWNER}`, armId);
+    armId = traceId();
+    const res = await get(
+      `${PROBE}/arm?owner=${OWNER}&prefix=${ID_PREFIX}`,
+      armId,
+    );
     expect(res.status).to.equal(200);
   });
 
@@ -116,12 +125,12 @@ describe("Canal diagnostics_channel nodefony.http.request (#663, requires server
   it("une requête commencée AVANT l'abonnement n'émet rien, pas même sa fin", async () => {
     // La requête `/arm` s'est abonnée en cours de route : sa fin a lieu après
     // l'abonnement, mais son début avant — aucune fin orpheline.
-    await get(`${PROBE}/ok`, randomUUID());
+    await get(`${PROBE}/ok`, traceId());
     expect((await readEvents())[armId]).to.equal(undefined);
   });
 
   it("HTTP servi : start → end → asyncStart → asyncEnd, un seul objet, résultat rempli à la fin", async () => {
-    const id = randomUUID();
+    const id = traceId();
     const res = await get(`${PROBE}/ok`, id);
     expect(res.status).to.equal(200);
     const events = await waitForEnd(id);
@@ -151,9 +160,24 @@ describe("Canal diagnostics_channel nodefony.http.request (#663, requires server
     expect(end.error).to.equal(null);
   });
 
+  it("trafic étranger au-delà des 128 places : la requête du banc reste lisible (#1187)", async () => {
+    // Les suites d'autres paquets tapent le même serveur en parallèle (plus de
+    // 1 000 requêtes/s sur la forge). Sans le filtre par préfixe, ces 200
+    // requêtes SANS le préfixe du banc évinçaient la sienne de la sonde.
+    const id = traceId();
+    await get(`${PROBE}/ok`, id);
+    expect(names(await waitForEnd(id))).to.include("asyncEnd");
+    for (let batch = 0; batch < 4; batch++) {
+      await Promise.all(
+        Array.from({ length: 50 }, () => get(`${PROBE}/ok`, randomUUID())),
+      );
+    }
+    expect(names((await readEvents())[id] ?? [])).to.include("asyncEnd");
+  });
+
   it("la route racine publie le gabarit `/`, jamais une chaîne vide", async () => {
     // Le routeur range la racine en `""` : un `http.route` vide serait faux.
-    const id = randomUUID();
+    const id = traceId();
     const res = await get("/", id);
     expect(res.status).to.equal(200);
     const end = last(await waitForEnd(id));
@@ -162,7 +186,7 @@ describe("Canal diagnostics_channel nodefony.http.request (#663, requires server
   });
 
   it("HTTP en erreur : `error` publié avant asyncStart, statut 500", async () => {
-    const id = randomUUID();
+    const id = traceId();
     const res = await get("/nodefony/test/crash/sync", id);
     expect(res.status).to.equal(500);
     const events = await waitForEnd(id);
@@ -179,7 +203,7 @@ describe("Canal diagnostics_channel nodefony.http.request (#663, requires server
   });
 
   it("handshake WebSocket accepté : fin publiée à l'acceptation, statut 101", async () => {
-    const id = randomUUID();
+    const id = traceId();
     const outcome = await handshake(WS_ROUTE, {
       headers: { "X-Request-Id": id },
     });
@@ -200,7 +224,7 @@ describe("Canal diagnostics_channel nodefony.http.request (#663, requires server
   });
 
   it("handshake WebSocket refusé : `error` puis fin, avec le statut du refus", async () => {
-    const id = randomUUID();
+    const id = traceId();
     const refused = await expectHandshakeRefused(WS_ROUTE, {
       origin: "https://evil.example.com",
       headers: { "X-Request-Id": id },
@@ -223,7 +247,7 @@ describe("Canal diagnostics_channel nodefony.http.request (#663, requires server
     // `disarm` vide l'état et se désabonne ; la lecture ne réarme pas : si le
     // désabonnement ne mordait pas, l'abonné enregistrerait encore.
     await get(`${PROBE}/disarm?owner=${OWNER}`);
-    const id = randomUUID();
+    const id = traceId();
     await get(`${PROBE}/ok`, id);
     await new Promise((r) => setTimeout(r, 100));
     expect((await readEvents())[id]).to.equal(undefined);

@@ -140,7 +140,7 @@ async function traced(
   call: (headers: Record<string, string>) => Promise<unknown>,
   extra: Record<string, string> = {},
 ): Promise<ISeen> {
-  const id = randomUUID();
+  const id = `${ID_PREFIX}${randomUUID()}`;
   await call({ "x-request-id": id, ...extra }).catch(() => undefined);
   return traceOf(id);
 }
@@ -152,6 +152,11 @@ function httpStatus(c: ICase, connectStatus: number): number {
 
 /** Nom de ce banc auprès de la sonde, qu'il partage avec ceux d'autres paquets. */
 const OWNER = "framework.grpc-observability";
+/**
+ * Préfixe des identifiants de ce banc : la sonde n'enregistre qu'eux, le
+ * trafic des suites parallèles ne les évince plus (#1187).
+ */
+const ID_PREFIX = "fw-obs-";
 
 beforeAll(async () => {
   // La sonde est exclusive : un autre banc la tient peut-être (suites de
@@ -167,7 +172,7 @@ beforeAll(async () => {
     }
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
-  const r = await fetch(`${PROBE}/arm?owner=${OWNER}`);
+  const r = await fetch(`${PROBE}/arm?owner=${OWNER}&prefix=${ID_PREFIX}`);
   expect(r.status).to.equal(200);
 });
 
@@ -283,7 +288,7 @@ describe("gRPC — ligne d'accès et traçage d'un appel (critères 36 à 40, AD
   }
 
   it("hors RPC : `rpc` vaut null sur une route HTTP", async () => {
-    const id = randomUUID();
+    const id = `${ID_PREFIX}${randomUUID()}`;
     await fetch(`${PROBE}/ok`, { headers: { "x-request-id": id } });
     const seen = await traceOf(id);
     expect(seen.rpc).to.equal(null);
