@@ -459,7 +459,13 @@ ws@8 n'a **aucun keep-alive natif**. Helper `service/servers/wsHeartbeat.ts` :
   0 alloc sous le seuil. `maxBackpressure` déf 4 MiB (`0`=off), `backpressurePolicy` `drop`(déf)|`close`
   (1013). `drop` = saute la frame (socket reste OPEN). WARNING 1×/conn au 1er drop.
 - Options ws@8 toutes câblées : `perMessageDeflate`(false, anti zip-bomb), `skipUTF8Validation`(false),
-  `autoPong`(true), `maxPayload`(1 MiB durci vs 100 MiB). `server`+`clientTracking` **forcés** (broadcast/heartbeat en dépendent).
+  `autoPong`(true), `maxPendingAutoPongs`(60), `maxFragments`(16 384), `maxBufferedChunks`(262 144),
+  `maxPayload`(1 MiB durci vs 100 MiB). `server`+`clientTracking` **forcés** (broadcast/heartbeat en dépendent).
+- 🔴 **Une option neuve de `ws` est souvent une parade anti-DoS** (8.21 : `maxFragments`/`maxBufferedChunks` ;
+  8.23 : `maxPendingAutoPongs`). Le gate `unit/wsOptionsAlignment.test.ts` instancie le serveur `ws` et exige
+  que CHAQUE option réglable soit déclarée dans `websocketSchema` avec le défaut de `ws` ; un écart voulu se
+  nomme dans sa table `HARDENED`. Il tombe à la montée de `ws` qui ajoute une option : la déclarer, ne pas
+  l'acquitter. `closeTimeout` est lu par Nodefony ET par `ws` (même sens).
 
 ### ALS / `RequestContext`
 
