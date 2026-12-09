@@ -303,7 +303,13 @@ describe("L3 — un PID rendu au système n'est plus jamais visé (audit I2)", (
     const { pid } = await host.start();
     host.kill();
     expect(host.status().state).toBe("stopped");
+    // Le FAIT : le teneur a constaté la sortie — `#onExit` republie
+    // l'instantané, sans PID. Le témoin extérieur se tait sous Windows : seul,
+    // il y laissait l'assertion courir contre la mort de l'arbre (vu rouge sur
+    // la forge, run 48288359663).
+    await until(() => host.status().pid === null);
     await until(() => pidGone(pid as number));
+    // Absence de relance : le recul est borné à 20 ms, 100 ms le couvrent.
     await sleep(100);
     expect(
       states()
