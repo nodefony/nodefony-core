@@ -71,6 +71,9 @@ regexes = [
   # « the sample nonce ». Les tests du proxy inverse rejouent la poignée de main
   # de la norme — ce n'est pas une clé, c'est un nonce public d'exemple.
   '''^dGhlIHNhbXBsZSBub25jZQ==$''',
+  # RFC 8291 annexe A (Web Push) : secret d'authentification d'EXEMPLE de la
+  # norme — le banc retrouve le corps chiffré qu'elle publie, octet pour octet.
+  '''^BTBZMqHH6r4Tts7J_aSIgg$''',
   # Mots de passe des DÉCORS jetables (banc devkit, banc multipod) : ils
   # désignent des conteneurs liés à 127.0.0.1, détruits à la fin du run.
   '''^(TemoinPassw0rd42x|TemoinMfaPassw0rd42x|SondePassw0rd42x|AncienPassw0rd42x)$''',
