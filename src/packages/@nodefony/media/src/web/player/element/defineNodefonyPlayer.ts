@@ -766,15 +766,17 @@ export function defineNodefonyPlayer(
       // Lecture.
       const playing = !video.paused;
       p.play.setAttribute("aria-label", playing ? l.pause : l.play);
-      setGlyph(p.play, playing ? "❚❚" : "▶");
+      p.play.toggleAttribute("data-on", playing);
       // Son.
       p.mute.setAttribute("aria-label", video.muted ? l.unmute : l.mute);
-      setGlyph(p.mute, video.muted ? "🔇" : "🔊");
+      p.mute.toggleAttribute("data-on", video.muted);
       // Plein écran.
+      const full = document.fullscreenElement === this;
       p.fullscreen.setAttribute(
         "aria-label",
-        document.fullscreenElement === this ? l.exitFullscreen : l.fullscreen,
+        full ? l.exitFullscreen : l.fullscreen,
       );
+      p.fullscreen.toggleAttribute("data-on", full);
       if (state === null) {
         p.spinner.hidden = p.message.hidden = true;
         return;
@@ -976,10 +978,4 @@ export function defineNodefonyPlayer(
 
   customElements.define(tag, NodefonyPlayerElement);
   return NodefonyPlayerElement;
-}
-
-/** Le pictogramme d'un bouton, dans son `<span aria-hidden>`. */
-function setGlyph(button: HTMLButtonElement, glyph: string): void {
-  const span = button.firstElementChild;
-  if (span !== null) span.textContent = glyph;
 }

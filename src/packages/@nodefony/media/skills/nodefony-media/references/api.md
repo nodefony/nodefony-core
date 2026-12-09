@@ -283,7 +283,11 @@ null`), `options` (`INodefonyPlayerOptions` = `IPlayerOptions` sans `source`, `p
 seek | time | live | mute | audio | fullscreen)` ; `--nodefony-player-aspect` force le format
   du canvas — un NOMBRE (`1.7778`), pas `16/9` ; l'hôte est en `aspect-ratio: 16/9` par défaut ;
   `data-idle` posé après 3 s sans geste pendant la lecture (commandes effacées). Feuille adoptée,
-  aucun `style` dans le gabarit : une CSP stricte ne la refuse pas.
+  aucun `style` dans le gabarit : une CSP stricte ne la refuse pas. Pictogrammes en SVG, sans
+  police (un système sans émojis, comme le Chromium d'un Raspberry Pi, les montre) : `play`,
+  `mute` et `fullscreen` portent leurs deux icônes et `data-on` quand l'état est actif (en
+  lecture, muet, en plein écran). Un navigateur qui ignore les pixels non carrés (Chromium du
+  Pi) : `--nodefony-player-aspect: 1.7778` et `::part(video) { object-fit: fill }`.
 - **Slot `controls`** : tes commandes y remplacent la barre de secours. Leur nom accessible
   contient le texte visible (WCAG 2.5.3 ; axe `label-content-name-mismatch`).
 - **Sans `controls` ni slot rempli, l'élément est une surface** : ni `tabindex`, ni touches, ni
