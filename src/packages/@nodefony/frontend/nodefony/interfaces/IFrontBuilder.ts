@@ -48,6 +48,12 @@ export interface IResolvedFrontendEntry {
  * Builder responsable de construire la config Vite finale à partir
  * des déclarations modules + des presets.
  */
+/** Réglages du build de production passés à {@link IFrontBuilder.buildViteConfig}. */
+export interface IViteBuildOptions {
+  /** Écrire les variantes `.br`/`.gz` (config `precompress`). Défaut : `true`. */
+  precompress?: boolean;
+}
+
 export interface IFrontBuilder {
   /** Liste tous les presets enregistrés. */
   listPresets(): ReadonlyArray<IFrontPreset>;
@@ -62,5 +68,7 @@ export interface IFrontBuilder {
   buildViteConfig(
     entries: ReadonlyArray<IResolvedFrontendEntry>,
     mode: "development" | "production",
+    assetBaseUrl?: string,
+    options?: IViteBuildOptions,
   ): Promise<Record<string, unknown>>;
 }

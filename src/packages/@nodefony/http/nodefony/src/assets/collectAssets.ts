@@ -55,3 +55,46 @@ export function planAssetPublish(
   }
   return plan;
 }
+
+/** Ce que la collecte lit du service `server-static`. */
+export interface IStaticMountsProvider {
+  mounts?: ReadonlyArray<AssetSource>;
+  /** Pose les montages `/<module>/` — idempotent. */
+  mountModulePublics?: () => void;
+}
+
+/** Ce que la collecte lit du service `frontend` (`@nodefony/frontend`). */
+export interface IFrontendEntriesProvider {
+  listEntries?: () => ReadonlyArray<{ publicPath: string; outDir: string }>;
+}
+
+/**
+ * Rassemble les dossiers statiques que l'application sert sous un préfixe :
+ * montages natifs (`public/` des modules) PUIS bundles `@nodefony/frontend`,
+ * dédupliqués par préfixe (le dernier gagne, comme `addMount`).
+ *
+ * Seule liste des sources : `assets:publish` la copie, `proxy:generate` en
+ * écrit les `location`. Deux collectes divergeaient — le proxy ignorait les
+ * bundles, qu'il renvoyait au serveur faute de les connaître.
+ *
+ * Les bundles se lisent dans la DÉCLARATION des entrées, pas dans les
+ * montages : une commande console s'arrête avant le démarrage des serveurs,
+ * moment où le service front les monte.
+ *
+ * @param staticSvc - service `server-static`, s'il est enregistré.
+ * @param frontendSvc - service `frontend`, si le module est chargé.
+ * @returns une source par préfixe, dans l'ordre de première apparition.
+ */
+export function collectAssetSources(
+  staticSvc: IStaticMountsProvider | null | undefined,
+  frontendSvc: IFrontendEntriesProvider | null | undefined,
+): AssetSource[] {
+  staticSvc?.mountModulePublics?.();
+  const byPrefix = new Map<string, string>();
+  for (const m of staticSvc?.mounts ?? []) byPrefix.set(m.prefix, m.dir);
+  for (const e of frontendSvc?.listEntries?.() ?? [])
+    byPrefix.set(e.publicPath, e.outDir);
+  const sources: AssetSource[] = [];
+  for (const [prefix, dir] of byPrefix) sources.push({ prefix, dir });
+  return sources;
+}

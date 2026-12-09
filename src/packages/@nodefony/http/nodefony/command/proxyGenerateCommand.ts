@@ -6,8 +6,14 @@ import {
   generateHaproxyConfig,
   defaultIntrospection,
   type ProxyIntrospection,
+  type ProxyStaticMount,
 } from "../src/proxy/generateProxyConfig";
-import { planAssetPublish } from "../src/assets/collectAssets";
+import {
+  collectAssetSources,
+  planAssetPublish,
+  type IFrontendEntriesProvider,
+} from "../src/assets/collectAssets";
+import { readImmutableList } from "../src/assets/staticAssetIndex";
 import {
   asServersConfig,
   configuredServerPort,
@@ -108,7 +114,7 @@ class ProxyGenerate extends Command {
         "--tls-cert/--tls-key ne valent que pour nginx : haproxy exige un PEM combiné (cf docker/certs/build-haproxy-pem.sh).",
       );
     }
-    const intro = this.buildIntrospection(opts);
+    const intro = await this.buildIntrospection(opts);
     const conf =
       target === "nginx"
         ? generateNginxConfig(intro)
@@ -130,7 +136,7 @@ class ProxyGenerate extends Command {
   }
 
   /** Construit le modèle d'introspection depuis le kernel + le service statique. */
-  private buildIntrospection(opts: {
+  private async buildIntrospection(opts: {
     backend?: string;
     listen?: string;
     reencrypt?: boolean;
@@ -138,7 +144,7 @@ class ProxyGenerate extends Command {
     tlsCert?: string;
     tlsKey?: string;
     tlsListen?: string;
-  }): ProxyIntrospection {
+  }): Promise<ProxyIntrospection> {
     const module = this.kernel?.getModules()["http"];
     // Deux réglages du SERVEUR que le proxy doit refléter, sans quoi il impose
     // les siens en silence : la taille de corps acceptée (nginx coupe à 1 Mo par
@@ -163,17 +169,24 @@ class ProxyGenerate extends Command {
         | undefined
     )?.servers;
     const staticSvc = module?.get<StaticServiceShape>("server-static");
-    // Garantit la carte des montages natifs `/<module>/` indépendamment de
-    // l'ordre des listeners `onReady` (le `generate()` de cette commande peut
-    // fire AVANT le listener de montage du service). Idempotent (addMount
-    // remplace par préfixe) → pas de double-montage côté runtime.
-    staticSvc?.mountModulePublics?.();
 
     let staticRoots = staticSvc?.servers ? Object.keys(staticSvc.servers) : [];
-    let mounts = (staticSvc?.mounts ?? []).map((m) => ({
-      prefix: m.prefix,
-      dir: m.dir,
-    }));
+    // Les sources sont celles qu'`assets:publish` copie (montages natifs ET
+    // bundles front, `collectAssetSources`). La liste des fichiers empreints
+    // se lit là où le build l'a écrite — le
+    // dossier BÂTI, y compris quand `--assets-root` sert une copie : ses
+    // chemins sont relatifs, ils valent pour l'une comme pour l'autre.
+    const frontendModule = this.kernel?.getModules()["frontend"];
+    let mounts: ProxyStaticMount[] = await Promise.all(
+      collectAssetSources(
+        staticSvc,
+        frontendModule?.get<IFrontendEntriesProvider>("frontend"),
+      ).map(async (m) => ({
+        prefix: m.prefix,
+        dir: m.dir,
+        immutable: [...(await readImmutableList(m.dir))],
+      })),
+    );
 
     // `--assets-root` : les statiques ne sont plus lus là où ils ont été BÂTIS,
     // mais dans l'arbre unique qu'`assets:publish` assemble — celui qu'on copie
@@ -188,9 +201,13 @@ class ProxyGenerate extends Command {
       const root = isAbsolute(opts.assetsRoot)
         ? opts.assetsRoot
         : resolve(process.cwd(), opts.assetsRoot);
+      const immutableByPrefix = new Map(
+        mounts.map((m) => [m.prefix, m.immutable]),
+      );
       mounts = planAssetPublish(mounts, root).map((p) => ({
         prefix: p.prefix,
         dir: p.target,
+        immutable: immutableByPrefix.get(p.prefix) ?? [],
       }));
       // Un SEUL root : l'arbre publié reçoit aussi le `public/` de l'app (que
       // `assets:publish` ne collecte pas — il ne prend que les préfixés), ce qui

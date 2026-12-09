@@ -1,7 +1,10 @@
 /// <reference types="node" />
 import { expect } from "vitest";
 import { join } from "node:path";
-import { planAssetPublish } from "../../src/assets/collectAssets.js";
+import {
+  collectAssetSources,
+  planAssetPublish,
+} from "../../src/assets/collectAssets.js";
 
 /**
  * `target` est un chemin de SYSTÈME DE FICHIERS : il n'alimente que `fs.mkdir`/`fs.cp`
@@ -61,5 +64,50 @@ describe("planAssetPublish", () => {
       "/out",
     );
     expect(plan.map((p) => p.prefix)).to.deep.equal(["/a/", "/b/"]);
+  });
+});
+
+describe("collectAssetSources — la seule liste, lue par assets:publish ET proxy:generate", () => {
+  it("🔴 les bundles front entrent dans la liste, même avant tout montage (commande console, #895)", () => {
+    const sources = collectAssetSources(
+      { mounts: [{ prefix: "/test/", dir: "/m/test/public" }] },
+      {
+        listEntries: () => [
+          { publicPath: "/_assets/app/", outDir: "/m/app/public/dist" },
+        ],
+      },
+    );
+    expect(sources).to.deep.equal([
+      { prefix: "/test/", dir: "/m/test/public" },
+      { prefix: "/_assets/app/", dir: "/m/app/public/dist" },
+    ]);
+  });
+
+  it("pose d'abord les montages des modules, puis les lit", () => {
+    const mounts: { prefix: string; dir: string }[] = [];
+    const sources = collectAssetSources(
+      {
+        mounts,
+        mountModulePublics: () => {
+          mounts.push({ prefix: "/demo/", dir: "/m/demo/public" });
+        },
+      },
+      null,
+    );
+    expect(sources).to.deep.equal([
+      { prefix: "/demo/", dir: "/m/demo/public" },
+    ]);
+  });
+
+  it("un préfixe déjà monté par le service front n'apparaît qu'une fois — l'entrée déclarée gagne", () => {
+    const sources = collectAssetSources(
+      { mounts: [{ prefix: "/_assets/app/", dir: "/ancien" }] },
+      { listEntries: () => [{ publicPath: "/_assets/app/", outDir: "/neuf" }] },
+    );
+    expect(sources).to.deep.equal([{ prefix: "/_assets/app/", dir: "/neuf" }]);
+  });
+
+  it("sans service statique ni front : liste vide, aucune erreur", () => {
+    expect(collectAssetSources(undefined, undefined)).to.deep.equal([]);
   });
 });

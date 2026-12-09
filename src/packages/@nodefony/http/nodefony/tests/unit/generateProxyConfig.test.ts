@@ -1,5 +1,6 @@
 /// <reference types="node" />
 import { expect } from "vitest";
+import { IMMUTABLE_CACHE_CONTROL } from "nodefony";
 import {
   generateNginxConfig,
   generateHaproxyConfig,
@@ -32,18 +33,103 @@ describe("generateProxyConfig — nginx", () => {
     expect(http).to.include("mime.types");
   });
 
-  it("les assets EMPREINTS sont immuables, le reste du montage non", () => {
+  it("🔴 sans liste d'empreintes, RIEN n'est figé — le dossier `assets/` ne se devine plus (#895)", () => {
     const c = generateNginxConfig(
       intro({ mounts: [{ prefix: "/_assets/app/", dir: "/srv/assets/app" }] }),
     );
-    // Le sous-dossier empreint par le bundler : rien à revalider, jamais.
-    expect(c).to.include("location /_assets/app/assets/ {");
-    expect(c).to.include('add_header Cache-Control "public, immutable"');
-    // Et le montage lui-même reste court : le `public/` d'un module n'est PAS
-    // empreint, un cache long y servirait une version périmée après déploiement.
+    // Deviner `assets/` figeait pour un an un `public/assets/logo.png` de
+    // module, que le déploiement suivant ne pouvait plus remplacer.
+    expect(c).to.not.include("location /_assets/app/assets/");
+    expect(c).to.not.include("immutable");
+    expect(c).to.not.include("map $uri");
     const montage = c.slice(c.indexOf("location /_assets/app/ {"));
     expect(montage.slice(0, 200)).to.include("expires 1h;");
-    expect(montage.slice(0, 200)).to.not.include("immutable");
+  });
+
+  it("🔴 les fichiers LISTÉS par le build sont figés un an, le reste du montage une heure (#895)", () => {
+    const c = generateNginxConfig(
+      intro({
+        mounts: [
+          {
+            prefix: "/_assets/app",
+            dir: "/srv/assets/app",
+            immutable: ["assets/main-B1c2D3e4.js", "assets/main-Zz9.css"],
+          },
+        ],
+      }),
+    );
+    expect(c).to.include("map $uri $nf_static_cache_control {");
+    expect(c).to.include(`default "public, max-age=3600";`);
+    // Le MÊME Cache-Control que le serveur Nodefony, une seule source.
+    expect(c).to.include(
+      `"/_assets/app/assets/main-B1c2D3e4.js" "${IMMUTABLE_CACHE_CONTROL}";`,
+    );
+    expect(c).to.include(
+      `"/_assets/app/assets/main-Zz9.css" "${IMMUTABLE_CACHE_CONTROL}";`,
+    );
+    const montage = c.slice(c.indexOf("location /_assets/app/ {"));
+    const bloc = montage.slice(0, montage.indexOf("}") + 1);
+    expect(bloc).to.include("gzip_static on;");
+    expect(bloc).to.include(
+      "add_header Cache-Control $nf_static_cache_control;",
+    );
+    // Pas d'`expires` à côté : il poserait un second Cache-Control contradictoire.
+    expect(bloc).to.not.include("expires");
+    // La map vit dans le bloc `http`, avant tout `server`.
+    expect(c.indexOf("map $uri")).to.be.lessThan(c.indexOf("server {"));
+  });
+
+  it("🔴 un nom de fichier qui pourrait injecter une directive n'entre pas dans la map", () => {
+    const c = generateNginxConfig(
+      intro({
+        mounts: [
+          {
+            prefix: "/_assets/app/",
+            dir: "/srv/assets/app",
+            immutable: [
+              "assets/ok-1.js",
+              'assets/x";return 302 http://evil;#.js',
+              "assets/a b.js",
+              "assets/$host.js",
+              "../etc/passwd",
+              "/abs.js",
+              "assets//double.js",
+            ],
+          },
+        ],
+      }),
+    );
+    expect(c).to.include(`"/_assets/app/assets/ok-1.js"`);
+    expect(c).to.not.include("evil");
+    expect(c).to.not.include("a b.js");
+    expect(c).to.not.include("$host.js");
+    expect(c).to.not.include("passwd");
+    expect(c).to.not.include("abs.js");
+    expect(c).to.not.include("double.js");
+  });
+
+  it("un préfixe hors du jeu sûr n'écrit aucune map, et le montage garde une heure", () => {
+    const c = generateNginxConfig(
+      intro({
+        mounts: [
+          { prefix: "/a b/", dir: "/srv/x", immutable: ["assets/ok-1.js"] },
+        ],
+      }),
+    );
+    expect(c).to.not.include("map $uri");
+    expect(c).to.include("expires 1h;");
+  });
+
+  it("le seau de hachage suit la plus longue URL — sinon nginx refuse de démarrer", () => {
+    const long = `assets/${"x".repeat(80)}-Abc123.js`;
+    const c = generateNginxConfig(
+      intro({
+        mounts: [{ prefix: "/_assets/app/", dir: "/srv/a", immutable: [long] }],
+      }),
+    );
+    // 110 octets → quatre clés par seau : 4 × (110 + 16) = 504 → 512.
+    expect(c).to.include("map_hash_bucket_size 512;");
+    expect(c).to.include("map_hash_max_size 4096;");
   });
 
   it("compression des réponses TEXTUELLES seulement", () => {

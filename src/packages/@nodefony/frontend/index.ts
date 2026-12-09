@@ -102,6 +102,14 @@ export type {
 
 // Builders / Supervisors / Presets — exposés pour extension par d'autres modules.
 export { default as ViteBuilder } from "./nodefony/src/builders/ViteBuilder";
+// Greffon de build : liste des fichiers empreints (cache figé au service) et
+// variantes .br/.gz. Exporté pour l'interface PRÉ-BÂTIE d'un module
+// distribué, bâtie par sa propre config Vite et non par ce service.
+export { nodefonyAssetsPlugin } from "./nodefony/src/builders/assetsPlugin";
+export type {
+  INodefonyAssetsPlugin,
+  INodefonyAssetsPluginOptions,
+} from "./nodefony/src/builders/assetsPlugin";
 export { default as ViteProcessSupervisor } from "./nodefony/service/ViteProcessSupervisor";
 export { default as ViteConfigGenerator } from "./nodefony/service/ViteConfigGenerator";
 export { default as TemplateHelper } from "./nodefony/src/template/TemplateHelper";
@@ -133,6 +141,7 @@ export type {
   IFrontBuilder,
   IFrontendModuleDeclaration,
   IResolvedFrontendEntry,
+  IViteBuildOptions,
 } from "./nodefony/interfaces/IFrontBuilder";
 export type {
   IViteSupervisor,

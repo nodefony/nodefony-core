@@ -769,6 +769,7 @@ class FrontendService extends Service implements IFrontendService {
           [entry],
           "production",
           this.assetBase,
+          { precompress: this.cfg.precompress },
         );
         await vite.build(cfg);
         result.built.push(entry.entryName);
@@ -811,7 +812,11 @@ class FrontendService extends Service implements IFrontendService {
   private isBuildFresh(
     entry: IResolvedFrontendEntry,
   ): Promise<IBuildFreshness> {
-    return judgeBuildFreshness(entry.root, entry.outDir);
+    // Un réglage qui change la sortie entre dans l'empreinte : le basculer
+    // reconstruit, sans `--force`.
+    return judgeBuildFreshness(entry.root, entry.outDir, {
+      precompress: String(this.cfg.precompress),
+    });
   }
 
   /**

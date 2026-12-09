@@ -8,6 +8,7 @@ import type { IResolvedFrontendEntry } from "../../interfaces/IFrontBuilder.js";
 import { Container } from "nodefony";
 import FrontendService from "../../service/FrontendService.js";
 import { BUILD_FINGERPRINT_FILE } from "../../src/buildFingerprint.js";
+import { IMMUTABLE_ASSETS_FILE } from "nodefony";
 
 /**
  * P14.5 — build production + `renderProdTags`.
@@ -86,6 +87,37 @@ describe("@nodefony/frontend — prod build + renderProdTags (P14.5)", () => {
     const chunk = Object.values(manifest).find((c) => c.isEntry);
     expect(chunk, "chunk d'entrée présent").to.exist;
     expect(chunk!.file).to.match(/\.js$/);
+  });
+
+  it("🔴 le build réel liste les fichiers à empreinte, d'après le drapeau du bundler (#895)", async () => {
+    const vite = (await import("vite")) as {
+      build: (c: Record<string, unknown>) => Promise<unknown>;
+    };
+    await vite.build(
+      await new ViteBuilder().buildViteConfig([makeEntry()], "production"),
+    );
+    const manifest = JSON.parse(
+      fs.readFileSync(path.join(OUT_DIR, ".vite", "manifest.json"), "utf8"),
+    ) as Record<string, { file: string; isEntry?: boolean }>;
+    const entryFile = Object.values(manifest).find((c) => c.isEntry)!.file;
+
+    const listPath = path.join(OUT_DIR, ...IMMUTABLE_ASSETS_FILE.split("/"));
+    expect(fs.existsSync(listPath), "liste des empreintes écrite").to.equal(
+      true,
+    );
+    const list = JSON.parse(fs.readFileSync(listPath, "utf8")) as {
+      version: number;
+      files: string[];
+    };
+    expect(list.version).to.equal(1);
+    expect(list.files, "le chunk d'entrée porte une empreinte").to.include(
+      entryFile,
+    );
+    for (const f of list.files) {
+      expect(f, "jamais de fichier sans empreinte dans la liste").not.to.match(
+        /^(index\.html|\.vite\/)/,
+      );
+    }
   });
 
   it("vite build écrit le rapport de build de rolldown, relatif au cwd (agents, budgets)", () => {

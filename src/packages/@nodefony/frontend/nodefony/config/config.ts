@@ -189,6 +189,17 @@ export const frontendConfigSchema = z
           "lui-même (variables `VITE_` publiques) — rien à voir avec le `.env` de " +
           "l'application.",
       ),
+    precompress: z
+      .boolean()
+      .default(true)
+      .describe(
+        "Build de production : écrit `<fichier>.br` et `<fichier>.gz` à côté des " +
+          "fichiers compressibles (JS, CSS, HTML, SVG, JSON, WASM ; 1 Kio au moins, " +
+          "variante gardée si elle pèse au plus 90 % du fichier). Le serveur " +
+          "statique les sert selon l'`Accept-Encoding` du client ; rien n'est " +
+          "compressé à la volée. Défaut : true. `false` quand un proxy ou un CDN " +
+          "compresse déjà.",
+      ),
     resilience: resilienceSchema.default(() => resilienceSchema.parse({})),
   })
   .describe(

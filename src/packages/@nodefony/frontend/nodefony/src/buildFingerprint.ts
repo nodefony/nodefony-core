@@ -25,6 +25,9 @@ const ALWAYS_FINGERPRINTED: readonly string[] = [
   "vite",
 ];
 
+/** Préfixe des réglages dans l'empreinte — jamais celui d'un nom de paquet npm. */
+export const BUILD_SETTING_PREFIX = "option:";
+
 /** Changements nommés un par un dans le motif avant d'être comptés. */
 const NAMED_CHANGES = 3;
 
@@ -57,11 +60,17 @@ export interface IBuildFreshness {
  * On lit des versions et jamais des dates : la date d'un fichier installé par
  * npm ne dit pas quand il a été installé.
  *
+ * Les RÉGLAGES qui changent la sortie du build (`precompress`) y entrent aussi,
+ * sous une clé `option:<nom>` qu'aucun nom de paquet ne peut prendre : changer
+ * un réglage reconstruit, comme monter une version.
+ *
  * @param root - racine front de l'entrée (`IResolvedFrontendEntry.root`).
+ * @param settings - réglages du build qui changent sa sortie, déjà en texte.
  * @returns l'empreinte, clés triées.
  */
 export async function collectBuildFingerprint(
   root: string,
+  settings: Readonly<Record<string, string>> = {},
 ): Promise<BuildFingerprint> {
   const names = new Set<string>(ALWAYS_FINGERPRINTED);
   const manifest = await findNearestManifest(root);
@@ -83,6 +92,11 @@ export async function collectBuildFingerprint(
     if (version !== null && version !== undefined && name !== undefined) {
       fingerprint[name] = version;
     }
+  }
+  for (const key of Object.keys(settings).sort()) {
+    const value = settings[key];
+    if (value !== undefined)
+      fingerprint[`${BUILD_SETTING_PREFIX}${key}`] = value;
   }
   return fingerprint;
 }
@@ -181,13 +195,15 @@ export function describeFingerprintChange(
  *
  * @param root - racine front de l'entrée.
  * @param outDir - dossier de sortie de l'entrée.
+ * @param settings - réglages du build qui changent sa sortie (cf {@link collectBuildFingerprint}).
  * @returns le verdict, son motif et l'empreinte actuelle.
  */
 export async function judgeBuildFreshness(
   root: string,
   outDir: string,
+  settings: Readonly<Record<string, string>> = {},
 ): Promise<IBuildFreshness> {
-  const fingerprint = await collectBuildFingerprint(root);
+  const fingerprint = await collectBuildFingerprint(root, settings);
   let manifestMtime: number;
   try {
     manifestMtime = (await fs.stat(path.join(outDir, ".vite", "manifest.json")))

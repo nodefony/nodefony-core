@@ -23,6 +23,7 @@ import {
   //Inject,
 } from "nodefony";
 import { requestAuthority } from "../../src/context/transport";
+import { createStaticDirectoryHandler } from "../../src/assets/staticAssetIndex";
 
 type serveStaticType = serveStatic.RequestHandler<http.ServerResponse>;
 
@@ -60,7 +61,13 @@ export function serveStaticDefaults(
 }
 
 /** Un dossier monté sous un préfixe public (`/_assets/x/` → dir). */
-type StaticMount = { prefix: string; server: serveStaticType; dir: string };
+type StaticMount = {
+  prefix: string;
+  server: serveStaticType;
+  dir: string;
+  /** Résolue quand les variantes et empreintes du dossier sont relevées. */
+  ready: Promise<void>;
+};
 
 /**
  * Config par module du montage statique natif (`module.options.publicMount`).
@@ -83,6 +90,8 @@ interface IStaticRootConfig {
 class Statics extends Service {
   module: Module;
   servers: ServersStatic;
+  /** Relevés en cours des racines de `servers` (cf {@link whenIndexed}). */
+  readonly #serversReady: Promise<void>[] = [];
   /** Montages préfixés (prod frontend). Lazy : `[]` rempli à `addMount`. */
   mounts: StaticMount[] = [];
   /**
@@ -222,11 +231,12 @@ class Statics extends Service {
    */
   addMount(prefix: string, dir: string): void {
     const p = normalizePrefix(prefix);
-    const server = serveStatic(
+    const { handle, ready } = createStaticDirectoryHandler(
       dir,
       extend({}, this.defaultOptions) as serveStatic.ServeStaticOptions,
+      (message) => this.log(message, "WARNING"),
     );
-    const entry: StaticMount = { prefix: p, server, dir };
+    const entry: StaticMount = { prefix: p, server: handle, dir, ready };
     const i = this.mounts.findIndex((m) => m.prefix === p);
     if (i >= 0) this.mounts[i] = entry;
     else this.mounts.push(entry);
@@ -250,9 +260,26 @@ class Statics extends Service {
     /* if (typeof opt.maxAge === "string") {
       //opt.maxAge = parseInt(eval(opt.maxAge), 10);
     }*/
-    const server = serveStatic(Path, opt);
-    this.servers[Path] = server;
-    return server;
+    const { handle, ready } = createStaticDirectoryHandler(
+      Path,
+      opt,
+      (message) => this.log(message, "WARNING"),
+    );
+    this.servers[Path] = handle;
+    this.#serversReady.push(ready);
+    return handle;
+  }
+
+  /**
+   * Résolue quand chaque dossier servi a relevé ses variantes précompressées
+   * et ses fichiers à empreinte. Le service n'attend pas ce relevé : avant
+   * lui, un fichier part brut, avec le cache par défaut.
+   */
+  async whenIndexed(): Promise<void> {
+    await Promise.all([
+      ...this.#serversReady,
+      ...this.mounts.map((m) => m.ready),
+    ]);
   }
 
   getStatic(

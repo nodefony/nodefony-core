@@ -1505,6 +1505,88 @@ describe.skipIf(!RUN_BOOT || !fs.existsSync(DIST))(
       }
     }, 210000);
 
+    // ─── L'interface pré-bâtie part figée par la production RÉELLE (#895) ──
+    //
+    // Les bancs du service statique tournent sur un dossier jetable. Celui-ci
+    // démarre la vraie production : le Studio y est servi par `PrebuiltUi`
+    // depuis son build de PUBLICATION (`dist/frontend`), celui que reçoit un
+    // utilisateur npm — c'est la seule preuve que ce build porte la liste des
+    // empreintes ET que le montage de production la lit.
+    it("production : l'interface pré-bâtie du Studio part figée un an, sa page non (#895)", async () => {
+      const port = 5365;
+      const portHttps = 5366;
+      const uiDir = path.join(
+        REPO_ROOT,
+        "src",
+        "packages",
+        "@nodefony",
+        "studio",
+        "dist",
+        "frontend",
+      );
+      const list: unknown = JSON.parse(
+        fs.readFileSync(
+          path.join(uiDir, ".vite", "nodefony-immutable.json"),
+          "utf8",
+        ),
+      );
+      const first: unknown =
+        typeof list === "object" &&
+        list !== null &&
+        "files" in list &&
+        Array.isArray(list.files)
+          ? list.files[0]
+          : undefined;
+      assert.ok(
+        typeof first === "string",
+        "le build de publication du Studio doit lister ses fichiers empreints",
+      );
+      const asset = first;
+      const get = (
+        url: string,
+      ): Promise<{ status: number; headers: http.IncomingHttpHeaders }> =>
+        new Promise((resolve, reject) => {
+          http
+            .get(url, (res) => {
+              res.resume();
+              res.on("end", () =>
+                resolve({ status: res.statusCode ?? 0, headers: res.headers }),
+              );
+            })
+            .on("error", reject);
+        });
+      const r = await runCli(
+        ["production", "--detach", "--wait", "150"],
+        170000,
+        { NF_PORT: String(port), NF_PORT_HTTPS: String(portHttps) },
+      );
+      try {
+        assert.strictEqual(
+          r.code,
+          0,
+          `production doit démarrer\n${r.stdout}\n${r.stderr}`,
+        );
+        const base = `http://127.0.0.1:${port}/_assets/studio/`;
+        const fingerprinted = await get(`${base}${asset}`);
+        assert.strictEqual(fingerprinted.status, 200, asset);
+        assert.strictEqual(
+          fingerprinted.headers["cache-control"],
+          "public, max-age=31536000, immutable",
+        );
+        // Témoin : la page d'entrée n'a pas d'empreinte — figée, elle
+        // servirait l'ancienne interface après chaque montée de version.
+        const page = await get(`${base}index.html`);
+        assert.strictEqual(page.status, 200);
+        assert.ok(
+          !String(page.headers["cache-control"]).includes("immutable"),
+          `index.html ne doit pas être figé : ${page.headers["cache-control"]}`,
+        );
+      } finally {
+        const stop = await runCli(["stop"], CLI_TIMEOUT_MS);
+        assert.strictEqual(stop.code, 0, `stop doit nettoyer\n${stop.stderr}`);
+      }
+    }, 210000);
+
     // ─── Le port a glissé : l'application le DIT, personne n'a à le deviner ─────
     //
     // Cinq minutes perdues sur une session réelle, une inspection de base de
@@ -1634,6 +1716,17 @@ ${r.stderr}`,
       assert.ok(
         r.stdout.includes("upstream nodefony"),
         `la conf nginx doit être générée sur stdout\n${r.stdout.slice(-1500)}`,
+      );
+      // Les bundles front entrent dans la conf, avec la liste de leurs
+      // fichiers empreints (#895) — la commande s'arrête avant le démarrage
+      // des serveurs, elle les lit donc dans la DÉCLARATION des entrées.
+      assert.ok(
+        r.stdout.includes("location /_assets/studio/ {"),
+        `le bundle du Studio doit être servi par le proxy\n${r.stdout.slice(0, 1500)}`,
+      );
+      assert.ok(
+        r.stdout.includes("map $uri $nf_static_cache_control {"),
+        `la map des fichiers empreints doit être écrite\n${r.stdout.slice(0, 1500)}`,
       );
       assert.ok(
         !SERVER_NET_RE.test(r.stdout + r.stderr),

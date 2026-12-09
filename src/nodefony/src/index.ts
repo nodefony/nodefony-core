@@ -664,6 +664,11 @@ export {
 } from "./runtime/sessionAuthentication";
 export type { ISessionAuthentication } from "./runtime/sessionAuthentication";
 export {
+  IMMUTABLE_ASSETS_FILE,
+  IMMUTABLE_CACHE_CONTROL,
+} from "./runtime/staticAssets";
+export type { IImmutableAssetsList } from "./runtime/staticAssets";
+export {
   loadEnv,
   findLegacyEnvFiles,
   legacyEnvMessage,
