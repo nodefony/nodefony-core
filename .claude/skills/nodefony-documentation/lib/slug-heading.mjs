@@ -25,3 +25,17 @@ export const slugifyHeading = (text) =>
     .replace(/[︀-️]/g, "")
     .replace(/[^\p{L}\p{N}\p{M}\s-]/gu, "")
     .replace(/\s/g, "-");
+
+/**
+ * Texte RENDU d'un titre écrit en markdown : un lien `[x](y)` s'affiche `x`.
+ *
+ * Le site et le portail slugifient le texte AFFICHÉ ; un contrôle qui slugifie
+ * la source brute d'une carte de hub (`### [\`mail\`](mail.md) — …`) obtient une
+ * autre ancre, et déclare morts des renvois qui marchent. Même règle côté Studio :
+ * `extractHeadings()` de `DocToc.tsx`.
+ *
+ * @param {string} markdown - le titre, sans ses `#`.
+ * @returns {string} le texte tel qu'il s'affiche.
+ */
+export const headingText = (markdown) =>
+  markdown.replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1");

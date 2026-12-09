@@ -79,7 +79,13 @@ export function extractHeadings(
     const [, hashes = "", title = ""] = m;
     const level = hashes.length;
     if (level < min || level > max) continue;
-    const text = title.replace(/[*_`]/g, "").trim();
+    // Le texte du titre RENDU : un lien `[x](y)` (carte de hub) s'affiche `x`, et
+    // c'est de ce texte que `MarkdownDoc` tire l'`id` — sinon l'entrée affiche du
+    // markdown brut et vise une ancre qui n'existe pas.
+    const text = title
+      .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+      .replace(/[*_`]/g, "")
+      .trim();
     if (text) out.push({ level, text, id: slugifyHeading(text) });
   }
   return out;
@@ -216,7 +222,7 @@ export function DocToc({
             <Text
               size="xs"
               lineClamp={2}
-              c={active ? undefined : "dimmed"}
+              {...(active ? {} : { c: "dimmed" as const })}
               fw={active ? 600 : 400}
             >
               {h.text}

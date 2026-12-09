@@ -44,8 +44,9 @@ await this.notifications.sendTemplate(
 Le layout fournit des composants prêts à poser — barre de marque, bandeau, bouton, tableau de
 montants, liste clé-valeur, chiffre clé, barres, plage de référence, code à usage unique, alertes,
 étapes, vidéo, galerie… — par des classes `nf-*`, chacune avec sa version sombre et éprouvée
-contre les données de caniemail.com. Catalogue, extraits HTML, normes tenues et emplacement des
-gabarits : [`docs/index.md`](docs/index.md).
+contre les données de caniemail.com. Catalogue et extraits HTML :
+[`docs/email-components.md`](docs/email-components.md) ; écrire, voir et contrôler un gabarit :
+[`docs/templates.md`](docs/templates.md).
 
 En développement, `/nodefony/notification/preview` montre chaque gabarit tel qu'il partira —
 sujet, HTML en thème clair ou sombre, version texte, dans chaque langue — avec les données
@@ -106,7 +107,8 @@ Un canal (`INotificationChannel`) remet UN message et rend un verdict ; la file,
 réessais, l'identifiant stable, le rangement en base et la reprise sont au module. Avec une
 base, le message est rangé AVANT l'envoi et repris après un redémarrage ; dans une
 transaction (`{ transaction: tx }`), il ne part qu'après validation. Pour les tests,
-`MemoryChannel` garde chaque remise. Détail : [`docs/index.md`](./docs/index.md).
+`MemoryChannel` garde chaque remise. Détail : [`docs/delivery.md`](./docs/delivery.md) et
+[`docs/custom-channel.md`](./docs/custom-channel.md).
 
 ## Configuration
 

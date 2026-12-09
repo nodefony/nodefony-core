@@ -13,7 +13,11 @@ import { INVOICE_BRAND_CID, INVOICE_LOGO_CID } from "./fixtures/invoice";
 import { FIXTURE_NOTIFICATIONS } from "./fixtures/showcase";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const DOC = readFileSync(path.join(here, "..", "docs", "index.md"), "utf8");
+// Le catalogue des classes vit dans la page des composants, pas dans le hub.
+const DOC = readFileSync(
+  path.join(here, "..", "docs", "email-components.md"),
+  "utf8",
+);
 
 /** Le contenu des blocs `<style>` d'un courriel rendu. */
 function styleBlocks(html: string): string {
