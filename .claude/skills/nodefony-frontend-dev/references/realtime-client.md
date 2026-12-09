@@ -63,9 +63,9 @@ constructor(opts?: NodefonySocketOptions, transportFactory?: RealtimeTransportFa
 
 ```ts
 interface NodefonySocketOptions {
-  url?: string; // défaut : wss?://<host>/nodefony/api/realtime (resolveUrl, :249)
+  url?: string; // AUCUN défaut (requireUrl lève) ; relative = résolue sur la page ; hors navigateur : ABSOLUE, sinon refus nommé à l'ouverture
   token?: string | null; // en-tête Authorization: Bearer, JAMAIS dans l'URL ; hors navigateur seulement (refusé en navigateur : cookie) ; relu à chaque tentative
-  headers?: Record<string, string>; // en-têtes de la poignée de main — NODE seulement (voir ci-dessous)
+  headers?: Record<string, string>; // en-têtes de la poignée de main — HORS NAVIGATEUR seulement (voir ci-dessous)
   autoReconnect?: boolean; // défaut true
   reconnectDelay?: number; // backoff initial ms — défaut 1000
   reconnectDelayMax?: number; // backoff max ms — défaut 30000
@@ -73,14 +73,22 @@ interface NodefonySocketOptions {
 }
 ```
 
-**Une socket de session hors navigateur — `headers`.** Dans une page, le navigateur joint lui-même
-le cookie et l'`Origin` du site à la poignée de main : rien à écrire. Sous Node (test de bout en
-bout, outil en ligne de commande, agent), personne ne le fait — la socket porte ses en-têtes :
-`new NodefonySocket({ url, headers: { cookie, origin } })`, ou `{ authorization: "Bearer …" }`
-pour un jeton hors de l'adresse. Le `WebSocket` de Node (undici) accepte cette extension
-documentée ; celui d'un navigateur la refuse — l'ouverture échoue alors en `error`, avec un
-message qui le dit, jamais en partant sans. La sonde d'échec par défaut envoie les mêmes en-têtes.
-Sans effet avec une fabrique de transport : c'est elle qui ouvre (`BrowserWsTransport.ts#withHeaders`).
+**Une socket hors navigateur — `token` et `headers`.** Dans une page, le navigateur joint lui-même
+le cookie et l'`Origin` du site à la poignée de main : rien à écrire, et `token`/`headers` y sont
+REFUSÉS (l'ouverture échoue en `error` en le disant — c'est le cookie qui authentifie). Sous Node
+(test de bout en bout, CLI, agent) ou React Native, la socket porte ses en-têtes :
+`new NodefonySocket({ url, token })` pour un jeton (`Authorization: Bearer`, jamais dans
+l'adresse — aucun authentificateur du serveur ne lit `?token=`), `headers: { cookie, origin }` pour
+une session. `token` remplace un `Authorization` de `headers` quelle que soit sa casse, et se relit
+à chaque tentative. Deux formes de construction, choisies par `navigator.product` :
+undici `new WebSocket(url, { protocols, headers })`, React Native `new WebSocket(url, protocols,
+{ headers })` — chacune IGNORE l'autre sans lever (`BrowserWsTransport.ts#withHeaders`). La sonde
+d'échec présente les MÊMES jeton et en-têtes ; une sonde fournie les reçoit en arguments 2 et 3.
+Une fabrique de transport injectée reçoit les en-têtes en 3ᵉ argument (`RealtimeTransportFactory`) :
+qui l'ignore part sans authentification. `shared()` porte UNE identité par adresse — un autre
+`token`/`headers` lève ; sans page, une adresse relative y reste une clé (rendu serveur), le refus
+vient à l'ouverture. Jeton renouvelé (`token: () => Promise<string>`, reprise sur `4006`) :
+réservé par l'ADR-0021, ticket #714 — ne pas l'improviser.
 
 Cycle de connexion (l'**app** en est maîtresse — connecter une fois au shell) :
 
