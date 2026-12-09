@@ -135,11 +135,12 @@ WebSocket **permanent** `WS /nodefony/studio/api/realtime` (`StudioRealtimeContr
 
 ## Points ouverts
 
-- **Types** : le paquet est **publiable** (`private: false`, `files: [dist, public, docs]`) mais
-  n'expose **pas** de `types` — **INTENTIONNEL** : pas de `tsconfig.declarations.json`, donc aucun
-  `.d.ts` généré. Studio est une **application** admin embarquée, jamais consommée comme lib typée ;
-  son `exports` est import-only (+ `./package.json`). Ne pas « réparer » ce trou en ajoutant des
-  déclarations : il n'y a pas de surface d'API à publier.
+- **Paquet publié** : `files: [dist, docs]` — jamais `public/`, qui ne porte que `public/dist`, la
+  sortie du build de DÉVELOPPEMENT (12,6 Mo, inutile dans une app installée : l'UI livrée est
+  `dist/frontend`). Types générés (`tsconfig.declarations.json` → `dist/types`), pointés par `types`
+  et `exports["."].types` comme pour tout paquet du dépôt. Pas de variantes `.br`/`.gz` dans le
+  paquet (décision #895) : +4,4 Mo payés à chaque installation pour un écran chargé une fois par
+  version ; la compression revient au proxy ou au build de l'application.
 - Stubs restants — inventaire exact dans `frontend/src/routes/stubs.tsx` : gouvernance IA
   (AgentGuard, Approvals, AiAudit, AiCosts, Insights) + Services, Npm, Settings.
 - **Aperçus IA — Atelier** (`frontend/src/routes/ai/`) : Agents, Connaissances, Fournisseurs LLM,
