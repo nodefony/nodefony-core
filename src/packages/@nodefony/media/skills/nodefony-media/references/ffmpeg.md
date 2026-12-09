@@ -85,7 +85,7 @@ processus que s'il le faut. Un flux TS, lui, porte les paramètres : le relire p
 qui découpe.
 
 ```
-ffmpeg -nostdin -i "rtsp://source/flux" -map 0:v:0 -vf yadif=mode=0:parity=auto:deint=0,format=yuv420p -fps_mode passthrough -c:v h264_v4l2m2m -b:v 2500k -g 25 -keyint_min 25 -map 0:a:0 -c:a copy -f mpegts pipe:1
+ffmpeg -nostdin -i "rtsp://source/flux" -map 0:v:0 -vf bwdif=mode=0:parity=auto:deint=0,format=yuv420p -fps_mode passthrough -c:v h264_v4l2m2m -b:v 2500k -g 25 -keyint_min 25 -map 0:a:0 -c:a copy -f mpegts pipe:1
 ```
 
 ```
@@ -121,11 +121,11 @@ qu'un encodeur matériel livre SPS/PPS à part (§ 3).
 
 ## 4. Désentrelacer (si l'on ré-encode)
 
-| Filtre  | Quand                                                                                                                                                                                   |
-| ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `bwdif` | le meilleur rapport qualité/coût ; `mode=send_field` double la cadence (50 images/s)                                                                                                    |
-| `yadif` | plus léger ; `mode=0` garde la cadence (25 images/s)                                                                                                                                    |
-| aucun   | vidéo copiée : désentrelacer **au client** (GPU, voir `video.md`), le serveur n'y touche pas — sauf un flux **PAFF**, que Chrome ne décode pas : ré-encoder et désentrelacer au serveur |
+| Filtre  | Quand                                                                                                                                                                                                           |
+| ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `bwdif` | le meilleur rapport qualité/coût ; `mode=0` garde la cadence (25 images/s), `mode=send_field` la double (50) ; sur ARM64, ffmpeg l'a en NEON : **deux fois moins cher que yadif** (mesuré, Cortex-A53, 720×576) |
+| `yadif` | sans NEON sur ARM64 : plus lent que bwdif là ; ailleurs, comparable                                                                                                                                             |
+| aucun   | vidéo copiée : désentrelacer **au client** (GPU, voir `video.md`), le serveur n'y touche pas — sauf un flux **PAFF**, que Chrome ne décode pas : ré-encoder et désentrelacer au serveur                         |
 
 `deint` (yadif, bwdif) choisit les images traitées : `deint=0` (`all`, le défaut) les traite
 **toutes**, `deint=1` (`interlaced`) seulement celles que le flux marque entrelacées. Garder `0`
