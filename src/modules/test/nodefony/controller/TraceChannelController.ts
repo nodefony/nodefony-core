@@ -39,11 +39,21 @@ const firstMessage = new Map<string, IRequestTrace>();
  */
 let owner: string | null = null;
 let armed = false;
+/**
+ * Préfixe des identifiants que le banc détenteur observe (#1187) : seules ses
+ * requêtes entrent dans les {@link KEPT_REQUESTS} places. Sans ce filtre, le
+ * trafic des suites jouées en parallèle — plus de 1 000 requêtes par seconde
+ * sur la forge — évinçait une requête du banc avant qu'il ne la lise.
+ */
+let prefix: string | null = null;
 
 /** Nom de banc lisible et borné : il revient dans le refus. */
 const OWNER_PATTERN = /^[\w:.-]{1,64}$/u;
+/** Préfixe d'identifiant : sous-ensemble de `requestId.ts#SAFE_REQUEST_ID`, court. */
+const PREFIX_PATTERN = /^[A-Za-z0-9._-]{1,32}$/u;
 
 const record = (event: TraceEventName, message: IRequestTrace): void => {
+  if (prefix === null || !message.requestId.startsWith(prefix)) return;
   let events = seen.get(message.requestId);
   if (events === undefined) {
     if (seen.size >= KEPT_REQUESTS) {
@@ -124,20 +134,31 @@ class TraceChannelController extends Controller {
 
   /**
    * S'abonne (idempotent) et vide ce qui a été vu — réservé au détenteur du
-   * verrou (409 sinon, avec le détenteur).
+   * verrou (409 sinon, avec le détenteur). `prefix` est OBLIGATOIRE : seules
+   * les requêtes dont l'identifiant le porte sont enregistrées (400 sans lui).
    */
   @Get("/arm")
-  arm(@Query("owner") requested?: string) {
+  arm(
+    @Query("owner") requested?: string,
+    @Query("prefix") requestedPrefix?: string,
+  ) {
     if (owner === null || owner !== requested) {
       return this.renderJson({ armed: false, owner }, 409);
     }
+    if (
+      requestedPrefix === undefined ||
+      !PREFIX_PATTERN.test(requestedPrefix)
+    ) {
+      return this.renderJson({ error: "prefix requis" }, 400);
+    }
+    prefix = requestedPrefix;
     if (!armed) {
       channel.subscribe(subscribers);
       armed = true;
     }
     seen.clear();
     firstMessage.clear();
-    return this.renderJson({ armed, owner });
+    return this.renderJson({ armed, owner, prefix });
   }
 
   /**
@@ -161,6 +182,9 @@ class TraceChannelController extends Controller {
       return this.renderJson({ armed, owner }, 409);
     }
     this.#unsubscribe();
+    // Le préfixe survit à `/disarm` : effacé là, il ferait passer « désabonné,
+    // plus rien n'est publié » même si le désabonnement ne mordait pas.
+    prefix = null;
     owner = null;
     return this.renderJson({ armed, owner });
   }
