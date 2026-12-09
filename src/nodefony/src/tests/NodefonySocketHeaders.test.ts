@@ -1,6 +1,14 @@
 import { createServer, type IncomingHttpHeaders, type Server } from "node:http";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { NodefonySocket } from "../client/realtime/NodefonySocket";
+import { CBOR_FRAME_CODEC } from "../realtime/codec/frameCodec";
+
+afterEach(() => {
+  // `shared()` garde ses sockets dans un registre global : un cas n'hérite pas du précédent.
+  const g = globalThis as { __nfRealtime__?: Map<string, NodefonySocket> };
+  for (const client of g.__nfRealtime__?.values() ?? []) client.disconnect();
+  delete g.__nfRealtime__;
+});
 
 /**
  * `NodefonySocketOptions.headers` : sous Node, la poignée de main porte les
@@ -92,7 +100,183 @@ describe("NodefonySocket — en-têtes de la poignée de main", () => {
       autoReconnect: true,
       banner: false,
     });
-    await expect(socket.connect()).rejects.toThrow(/ne sert que sous Node/u);
+    await expect(socket.connect()).rejects.toThrow(/hors navigateur/u);
     expect(socket.state).toBe("error");
+  });
+
+  it("🔴 #1196 — le jeton part en `Authorization` avec la poignée de main ET la sonde, jamais dans l'adresse", async () => {
+    const upgradeUrls: string[] = [];
+    const { url, upgrades, probes } = await refusingServer();
+    server?.on("upgrade", (req) => upgradeUrls.push(req.url ?? ""));
+    const socket = new NodefonySocket({
+      url,
+      token: "jeton-de-test",
+      autoReconnect: false,
+      banner: false,
+    });
+    await expect(socket.connect()).rejects.toThrow(/avant ouverture/u);
+    await vi.waitFor(() => expect(socket.state).toBe("error"));
+    expect(upgrades.length).toBeGreaterThan(0);
+    expect(new Set(upgrades.map((h) => h.authorization))).toEqual(
+      new Set(["Bearer jeton-de-test"]),
+    );
+    expect(probes.map((h) => h.authorization)).toEqual([
+      "Bearer jeton-de-test",
+    ]);
+    expect(new Set(upgradeUrls)).toEqual(new Set(["/realtime"]));
+  });
+
+  it("🔴 #1196 — la fabrique de transport reçoit le jeton en en-tête, et une adresse sans jeton", () => {
+    const calls: {
+      url: string;
+      headers: Readonly<Record<string, string>> | undefined;
+    }[] = [];
+    const socket = new NodefonySocket(
+      {
+        url: "wss://127.0.0.1:1/realtime",
+        token: "t",
+        headers: { cookie: "x=1" },
+        autoReconnect: false,
+        banner: false,
+      },
+      (u, _protocols, headers) => {
+        calls.push({ url: u, headers });
+        throw new Error("transport non ouvert");
+      },
+    );
+    void socket.connect().catch(() => undefined);
+    expect(calls).toEqual([
+      {
+        url: "wss://127.0.0.1:1/realtime",
+        headers: { cookie: "x=1", authorization: "Bearer t" },
+      },
+    ]);
+  });
+
+  it("🔴 #1196 — dans un navigateur, `token` est refusé en le disant : c'est le cookie qui authentifie", async () => {
+    class BrowserLikeWebSocket {
+      constructor(_url: string, protocols?: unknown) {
+        if (typeof protocols === "object" && !Array.isArray(protocols))
+          throw new SyntaxError("invalid subprotocol");
+      }
+    }
+    vi.stubGlobal("WebSocket", BrowserLikeWebSocket);
+    const socket = new NodefonySocket({
+      url: "http://127.0.0.1:1/realtime",
+      token: "t",
+      connectTimeout: 200,
+      banner: false,
+    });
+    await expect(socket.connect()).rejects.toThrow(/cookie de session/u);
+    expect(socket.state).toBe("error");
+  });
+});
+
+/**
+ * React Native (#1195) : un `window` global SANS `location`, un `URL` réduit, et
+ * un `WebSocket` qui prend ses en-têtes en TROISIÈME argument — un objet en
+ * second y est lu comme « aucun sous-protocole », sans lever. Les décors
+ * reprennent les sources de React Native (`Libraries/WebSocket/WebSocket.js`,
+ * `Libraries/Blob/URL.js`, `Libraries/Core/setUpNavigator.js`).
+ */
+describe("NodefonySocket — hors navigateur, sous React Native (#1195)", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  /** Le `URL` de React Native : `protocol` sans setter, aucune levée sur une adresse relative. */
+  class ReactNativeUrl {
+    constructor(private readonly raw: string) {}
+    get protocol(): string {
+      return (
+        /^([a-zA-Z][a-zA-Z\d+\-.]*):/u.exec(this.raw)?.[1]?.concat(":") ?? ""
+      );
+    }
+    get href(): string {
+      return this.raw;
+    }
+    get username(): string {
+      return "";
+    }
+    get password(): string {
+      return "";
+    }
+    toString(): string {
+      return this.raw;
+    }
+  }
+
+  /** Le `WebSocket` de React Native : il retient ce qu'il reçoit. */
+  function reactNativeWebSocket(): {
+    created: { url: string; protocols: unknown; options: unknown }[];
+  } {
+    const created: { url: string; protocols: unknown; options: unknown }[] = [];
+    class ReactNativeWebSocket {
+      binaryType = "blob";
+      readyState = 0;
+      constructor(url: string, protocols?: unknown, options?: unknown) {
+        created.push({ url, protocols, options });
+      }
+      addEventListener(): void {}
+      close(): void {}
+    }
+    vi.stubGlobal("WebSocket", ReactNativeWebSocket);
+    return { created };
+  }
+
+  it("🔴 un `window` sans `location` : la socket se construit et s'ouvre sur une adresse absolue", () => {
+    vi.stubGlobal("window", {});
+    vi.stubGlobal("navigator", { product: "ReactNative" });
+    const { created } = reactNativeWebSocket();
+    const socket = NodefonySocket.shared({
+      url: "https://127.0.0.1:5152/realtime",
+      banner: false,
+      autoReconnect: false,
+      probe: false,
+    });
+    void socket.connect().catch(() => undefined);
+    expect(created.map((c) => c.url)).toEqual([
+      "wss://127.0.0.1:5152/realtime",
+    ]);
+    socket.disconnect();
+  });
+
+  it("🔴 sans page, une adresse RELATIVE est refusée en demandant une adresse absolue", () => {
+    vi.stubGlobal("window", {});
+    expect(() =>
+      NodefonySocket.shared({ url: "/realtime", banner: false }),
+    ).toThrow(/adresse absolue/u);
+  });
+
+  it("🔴 le jeton part en TROISIÈME argument, sous-protocoles intacts, adresse sans jeton — `URL` réduit compris", () => {
+    vi.stubGlobal("window", {});
+    vi.stubGlobal("navigator", { product: "ReactNative" });
+    const { created } = reactNativeWebSocket();
+    const NativeUrl = globalThis.URL;
+    vi.stubGlobal("URL", ReactNativeUrl);
+    let socket: NodefonySocket | null = null;
+    try {
+      socket = new NodefonySocket({
+        url: "https://api.example.test/realtime",
+        token: "t",
+        codec: CBOR_FRAME_CODEC,
+        banner: false,
+        autoReconnect: false,
+        probe: false,
+      });
+      void socket.connect().catch(() => undefined);
+    } finally {
+      vi.stubGlobal("URL", NativeUrl);
+    }
+    expect(created).toHaveLength(1);
+    expect(created[0]?.url).toBe("wss://api.example.test/realtime");
+    expect(created[0]?.protocols).toEqual([
+      CBOR_FRAME_CODEC.protocol,
+      "nodefony.jsonrpc.v1",
+    ]);
+    expect(created[0]?.options).toEqual({
+      headers: { authorization: "Bearer t" },
+    });
+    socket?.disconnect();
   });
 });

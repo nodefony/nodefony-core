@@ -88,8 +88,14 @@ export interface IRealtimeTransport {
  * par ordre de préférence ; absente quand le client n'en offre aucun. Un transport
  * qui ne négocie rien peut l'ignorer : le codec retenu se lit dans `realtime:welcome`,
  * jamais dans l'écho du handshake (ADR-0022 §2).
+ *
+ * `headers` porte les en-têtes de la poignée de main — `NodefonySocketOptions.headers`,
+ * plus le jeton en `Authorization: Bearer` quand l'option `token` est posée. L'adresse
+ * ne contient JAMAIS le jeton : un transport qui ignore `headers` part sans
+ * authentification, et le serveur le refuse.
  */
 export type RealtimeTransportFactory = (
   url: string,
   protocols?: readonly string[],
+  headers?: Readonly<Record<string, string>>,
 ) => IRealtimeTransport;
