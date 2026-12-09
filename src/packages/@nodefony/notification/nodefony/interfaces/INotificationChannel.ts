@@ -1,5 +1,7 @@
 import type { DeliveryOutcome, DeliverySettlement } from "nodefony";
 import type { IMailMessage } from "./IMailMessage";
+import type { IInAppMessage } from "./IInAppMessage";
+import type { IChatMessage } from "./IChatMessage";
 
 /**
  * Ce qu'un canal reçoit avec le message, à chaque essai : de quoi dédoublonner
@@ -113,9 +115,12 @@ export interface INotificationChannel<TMessage, TStored = TMessage> {
  * ```
  */
 // L'interface EST le point d'extension (declaration merging) : un module qui
-// apporte un canal y ajoute son entrée. `mail` est livré par ce module.
+// apporte un canal y ajoute son entrée. `mail`, `inApp` et `chat` sont livrés
+// par ce module.
 export interface INotificationChannelRegistry {
   mail: IMailMessage;
+  inApp: IInAppMessage;
+  chat: IChatMessage;
 }
 
 /** Nom d'un canal déclaré au registre. */

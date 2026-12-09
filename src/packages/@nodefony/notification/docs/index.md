@@ -13,7 +13,10 @@ status: draft
 
 Cette page est **surfacée dans Studio** (onglet Docs du module). Les décisions qu'elle applique
 vivent dans l'[ADR-0031](../../../../../docs/adr/0031-messages-sortants.md) (N2 à N4, N7 et N8 pour la
-désinscription, N13 pour les pièces jointes).
+désinscription, N9 pour les canaux livrés, N13 pour les pièces jointes).
+
+Canaux livrés : `mail` (SMTP), `inApp` (dans l'application ouverte, par le temps réel) et `chat`
+(webhook entrant d'une messagerie d'équipe).
 
 ## Ce que fait le module
 
@@ -903,6 +906,112 @@ Une donnée de santé (résultat médical) relève des catégories particulière
 l'usage est d'envoyer un lien vers un espace authentifié plutôt que les valeurs. Un résultat
 technique (analyse d'eau, mesure d'un capteur) peut porter les siennes.
 
+## Dans l'application (`inApp`)
+
+Une notification affichée dans l'application OUVERTE du destinataire : chaque onglet connecté
+de ce compte la reçoit tout de suite, sur tous les serveurs dès qu'un bus est branché. Le canal
+publie sur le canal personnel `user:<id>` du temps réel (`@nodefony/realtime`) ; le module n'en
+dépend pas pour autant : il cherche le service temps réel au premier envoi, et son absence
+refuse le message au dépôt, en la nommant (`NOTIFICATION_CHANNEL_UNAVAILABLE`).
+
+```ts
+await this.notifications.send("inApp", {
+  to: user.id, // id STABLE du compte, jamais le login
+  title: "Nouveau message",
+  body: "Bob vous a écrit",
+  data: { conversation: "c42" }, // objet JSON simple, 16 Kio au plus
+});
+```
+
+Côté navigateur, la charge reçue est `IInAppNotification` (`nodefony/client`), reconnue par son
+`kind` : le canal personnel est partagé avec les messages propres de l'application.
+
+```ts
+import {
+  IN_APP_NOTIFICATION_KIND,
+  NodefonySocket,
+  type IInAppNotification,
+  type IRealtimeContract,
+} from "nodefony/client";
+
+interface IAppContract extends IRealtimeContract {
+  serverToClient: {
+    [channel: `user:${string}`]: IInAppNotification;
+  };
+}
+
+const socket = NodefonySocket.fromContract<IAppContract>({ url: "/realtime" });
+socket.onUser((payload) => {
+  if (payload.kind === IN_APP_NOTIFICATION_KIND) {
+    console.log(payload.title, payload.body); // messageId : ignorer un doublon
+  }
+});
+```
+
+**Livré veut dire diffusé, pas lu.** Un destinataire sans onglet ouvert ne reçoit rien, et le
+verdict reste `sent` : c'est une diffusion, pas une boîte aux lettres. Le choix du canal se fait
+donc sur la PRÉSENCE (ADR-0025), dans le code de l'application — le module, lui, ne connaît pas le
+temps réel :
+
+```ts
+// Votre règle de présence : membres d'un canal à présence déclarée (ADR-0025,
+// `getRealtimeHub().presence("room:42")`), dernière activité connue…
+const online = isOnline(member.id);
+await this.notifications.notify(
+  online
+    ? { inApp: { to: member.id, body: "Nouveau message de Bob" } }
+    : { mail: { to: member.email, subject: "Nouveau message", text: "…" } },
+);
+```
+
+Un message de service seulement : un message promotionnel y est refusé
+(`NOTIFICATION_PROMOTIONAL_UNSUPPORTED`). Une commande ponctuelle (`notification:send`) sans bus
+publie dans un processus où personne n'écoute.
+
+## Messagerie d'équipe (`chat`)
+
+Un `POST` JSON vers le webhook entrant d'une messagerie d'équipe — le canal d'astreinte qui
+reçoit l'alerte d'une sonde. Il passe TOUJOURS par `fetchPublic` de `@nodefony/security` : l'IP
+est vérifiée puis épinglée, aucune redirection n'est suivie, le délai est total. Le canal n'est
+inscrit que si `@nodefony/security` est installé (sinon une ligne INFO le dit).
+
+```ts
+await this.notifications.send("chat", {
+  text: "Sonde 12 : seuil dépassé (92 °C)",
+});
+```
+
+| Messagerie                                  | Message                                             |
+| ------------------------------------------- | --------------------------------------------------- |
+| Slack, Mattermost, Rocket.Chat, Google Chat | `{ text }` suffit                                   |
+| Discord                                     | `{ body: { content: "…" } }`, envoyé tel quel       |
+| Teams (Workflows), blocs Slack              | `{ body: { … } }` : la carte attendue, telle quelle |
+
+L'adresse est celle du message (`url`) ou, à défaut, `notification.chat.url`. **Elle contient un
+jeton** (dans le chemin, ou dans la requête chez Google Chat) : elle n'entre dans aucun journal ni
+dans aucune erreur. L'adresse de configuration n'est jamais rangée en base ; celle d'un message
+l'est, avec lui — la préférer en configuration.
+
+Verdicts : réponse 2xx → `sent` ; 408, 429, 5xx, délai dépassé, réseau, hôte sans adresse DNS →
+`retry` (une panne DNS de nuit ne perd pas l'alerte) ; adresse interne, 3xx, autre 4xx → `failed`.
+Le `Retry-After` d'un 429 n'est pas lu : la file suit son propre délai croissant.
+
+**Une adresse interne est refusée** (`169.254.169.254`, réseau privé, boucle locale) — c'est ce
+qui protège l'application quand l'adresse vient d'un utilisateur (S-notif-19). Une messagerie
+AUTO-HÉBERGÉE sur le réseau privé se déclare dans la configuration, par l'exploitant :
+
+```ts
+use("@nodefony/notification", {
+  chat: {
+    url: env.NF_NOTIFICATION_CHAT_URL, // http://mattermost.lan/hooks/…
+    allowPrivate: true, // vaut pour CETTE adresse seule, jamais pour celle d'un message
+  },
+}),
+```
+
+`allowPrivate` est annoncé par un WARNING au démarrage ; une adresse `http:` sans lui aussi, et
+chaque envoi vers elle est refusé.
+
 ## Service ou publicité : désinscrire en un clic
 
 Un « mot de passe oublié » et une lettre d'information ne suivent pas les mêmes règles. Le premier
@@ -1050,6 +1159,11 @@ use("@nodefony/notification", {
     path: "/notification/unsubscribe", // route du clic, sous publicUrl
     mailto: null, // adresse mailto: proposée en second, ou null
   },
+  chat: {
+    url: env.NF_NOTIFICATION_CHAT_URL, // webhook entrant par défaut, secret ; absent = chaque message donne le sien
+    timeoutMs: 10_000, // délai TOTAL d'un envoi (100 à 120 000)
+    allowPrivate: false, // url ci-dessus vers un réseau privé, http: compris
+  },
   mail: {
     dkim: {
       domain: "example.org", // d= de la signature (NF_NOTIFICATION_MAIL_DKIM_DOMAIN)
@@ -1174,3 +1288,6 @@ verdict qu'on lui dicte — de quoi éprouver réessais et échecs sans réseau.
 | `NOTIFICATION_PROMOTIONAL_UNSUPPORTED`         | canal qui ne sait pas désigner son destinataire (`recipientOf` absent)                                                                                                            |
 | `NOTIFICATION_UNSUBSCRIBE_UNAVAILABLE`         | publicité impossible : clé, `publicUrl` HTTPS ou base absente — la cause est nommée                                                                                               |
 | `NOTIFICATION_RECIPIENT_UNSUBSCRIBED`          | destinataire qui a refusé ce sujet — rien n'est déposé                                                                                                                            |
+| `NOTIFICATION_CHANNEL_UNAVAILABLE`             | `inApp` sans service temps réel (`@nodefony/realtime` absent) — rien n'est déposé                                                                                                 |
+| `NOTIFICATION_INVALID_MESSAGE`                 | message `inApp` ou `chat` malformé (canal et champ nommés, jamais l'adresse) — rien n'est déposé                                                                                  |
+| `NOTIFICATION_INVALID_DATA`                    | `data` (`inApp`) ou `body` (`chat`) qui n'est pas un objet JSON simple, ou trop gros sérialisé                                                                                    |

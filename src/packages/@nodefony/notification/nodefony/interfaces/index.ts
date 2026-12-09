@@ -17,6 +17,8 @@ export type {
   IStoredMailAttachment,
   IStoredMailMessage,
 } from "./IMailMessage";
+export type { IInAppMessage } from "./IInAppMessage";
+export type { IChatMessage } from "./IChatMessage";
 export type {
   AttachmentSourceName,
   IAttachmentReadOptions,

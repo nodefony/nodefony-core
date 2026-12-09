@@ -103,6 +103,15 @@ export { MemoryChannel } from "./nodefony/src/channels/MemoryChannel";
 export type { IMemoryDelivery } from "./nodefony/src/channels/MemoryChannel";
 export { MailChannel, MAIL_CHANNEL } from "./nodefony/src/channels/MailChannel";
 export type { IMailChannelOptions } from "./nodefony/src/channels/MailChannel";
+export {
+  IN_APP_CHANNEL,
+  IN_APP_DATA_MAX_BYTES,
+} from "./nodefony/src/channels/InAppChannel";
+export type { IRealtimePublisher } from "./nodefony/src/channels/InAppChannel";
+export {
+  CHAT_CHANNEL,
+  CHAT_BODY_MAX_BYTES,
+} from "./nodefony/src/channels/ChatChannel";
 export type {
   AttachmentSourceLookup,
   IAttachmentLimits,

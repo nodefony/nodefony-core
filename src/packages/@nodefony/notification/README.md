@@ -84,6 +84,24 @@ await this.notifications.sendTemplate(
 );
 ```
 
+Trois canaux sont livrés : `mail` (SMTP), `inApp` et `chat`.
+
+```ts
+// Dans l'application ouverte du destinataire (canal personnel user:<id> du temps réel).
+// Diffusé, pas lu : choisir ce canal quand le destinataire est en ligne.
+await notifications.send("inApp", {
+  to: user.id,
+  title: "Nouveau message",
+  body: "Bob vous a écrit",
+});
+
+// Vers le webhook entrant d'une messagerie d'équipe, sous la garde des adresses internes.
+await notifications.send("chat", { text: "Sonde 12 : seuil dépassé (92 °C)" });
+```
+
+`inApp` exige `@nodefony/realtime` (refus nommé au dépôt sans lui) ; `chat` n'est inscrit
+qu'avec `@nodefony/security`, dont `fetchPublic` porte chaque envoi.
+
 Un canal (`INotificationChannel`) remet UN message et rend un verdict ; la file, les
 réessais, l'identifiant stable, le rangement en base et la reprise sont au module. Avec une
 base, le message est rangé AVANT l'envoi et repris après un redémarrage ; dans une
@@ -109,6 +127,10 @@ transaction (`{ transaction: tx }`), il ne part qu'après validation. Pour les t
 - `unsubscribe` — `secret` (env `NF_NOTIFICATION_UNSUBSCRIBE_SECRET`, 32 caractères au
   moins, secret), `path` (`/notification/unsubscribe`), `mailto` (facultatif) : liens et
   route de désinscription des messages promotionnels.
+- `chat` — `url` (env `NF_NOTIFICATION_CHAT_URL`, secrète : webhook entrant par défaut),
+  `timeoutMs` (10 000, délai total d'un envoi), `allowPrivate` (`false` ; `true` permet à CETTE
+  adresse de viser un réseau privé, `http:` compris — messagerie auto-hébergée, annoncé en
+  WARNING ; jamais l'adresse d'un message).
 - `mail.attachments` — `maxInlineBytes` (256 Kio d’octets en ligne par courriel),
   `maxTotalBytes` (13 Mio, références comprises), `maxCount` (20), `root` (racine du lecteur
   `disk`, relative au dossier de l’application ; absente, le lecteur n’est pas inscrit).

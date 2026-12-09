@@ -272,6 +272,22 @@ boot).
   framework ne porte aucun nom de logiciel tiers.
 - Motifs : un mainteneur seul ne peut suivre les API propriétaires qui changent sans préavis
   (S-notif-26) ; Symfony en livre une cinquantaine pour le seul SMS.
+- **Message dans l'application (#991)** : canal `inApp` (nom de Novu), publié sur le canal
+  personnel `user:<id>` (ADR-0022 §6). La charge est un type du CŒUR, isomorphe
+  (`src/nodefony/src/realtime/inAppNotification.ts#IInAppNotification`, discriminant
+  `nodefony.notification`) : le canal personnel est partagé avec l'application, qui l'ajoute à
+  l'union de sa clé `user:${string}`. Le module ne dépend pas du temps réel : il lit le service
+  `realtimeService` par sa forme. Livré veut dire DIFFUSÉ, jamais lu ; le choix du canal sur la
+  présence (S-notif-4) revient au CODE de l'application, qui compose l'objet routé — aucun crochet
+  de présence dans le module.
+- **Messagerie d'équipe (#991)** : canal `chat` (nom de Symfony Notifier et de Novu), `POST` JSON
+  par `fetchPublic` chargé au premier envoi (`@nodefony/security`, dépendance pair optionnelle).
+  Corps `{ text }` (Slack, Mattermost, Rocket.Chat, Google Chat) ou `body` tel quel (Discord,
+  Teams). Une adresse interne est définitive (`failed`), une panne DNS passagère (`retry`) : la
+  garde distingue `forbidden` de `unresolvable`. L'adresse porte un jeton : jamais journalisée.
+  Une messagerie auto-hébergée sur le réseau privé se déclare par l'adresse de CONFIGURATION
+  (`chat.allowPrivate`, écrite par l'exploitant) ; l'adresse d'un message reste jugée publique
+  (S-notif-19).
 
 ### N10. Un premier paquet fournisseur SMS, écrit par le dépôt — fournisseur à choisir
 

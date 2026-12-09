@@ -30,12 +30,20 @@
   "peerDependencies": {
     "@nodefony/framework": "^10.0.3",
     "@nodefony/http": "^10.0.3",
+    "@nodefony/security": "^10.0.3",
     "nodefony": "^10.0.3",
     "zod": "^4.6.7"
+  },
+  "peerDependenciesMeta": {
+    "@nodefony/security": {
+      "optional": true
+    }
   },
   "devDependencies": {
     "@nodefony/framework": "^10.0.3",
     "@nodefony/http": "^10.0.3",
+    "@nodefony/realtime": "^10.0.3",
+    "@nodefony/security": "^10.0.3",
     "nodefony": "^10.0.3"
   },
   "dependencies": {
