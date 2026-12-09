@@ -1,4 +1,5 @@
 import type { INotificationUnsubscribes } from "./INotificationUnsubscribes";
+import type { IWebPushExpiry } from "./IWebPushMessage";
 import type {
   IComposedMessage,
   IComposeOptions,
@@ -177,6 +178,26 @@ export interface INotificationService {
    * destinataire refuse un sujet.
    */
   readonly unsubscribes: INotificationUnsubscribes;
+
+  /**
+   * Clé publique VAPID de l'application (base64url), à passer au navigateur
+   * qui s'abonne : `pushManager.subscribe({ userVisibleOnly: true,
+   * applicationServerKey })`. `null` tant que le canal `webPush` n'est pas
+   * inscrit (clé absente ou illisible, `@nodefony/security` absent).
+   */
+  readonly webPushPublicKey: string | null;
+
+  /**
+   * Écoute les abonnements Web Push que leur service de poussée déclare
+   * expirés (404, 410) : l'application les retire de ses abonnements. Appelé
+   * dans le processus qui a tenté la remise — chaque instance s'y inscrit au
+   * démarrage. Une erreur de l'écouteur est journalisée, jamais propagée.
+   *
+   * @returns de quoi retirer l'écouteur.
+   */
+  onWebPushExpired(
+    listener: (expiry: IWebPushExpiry) => void | Promise<void>,
+  ): () => void;
 
   /** Instantané : mode (base ou mémoire), canaux, compteurs. */
   status(): {

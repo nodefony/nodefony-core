@@ -18,7 +18,14 @@
  * `@env` NF_BROWSER_REDUCED_MOTION préférence de mouvement émulée (reduce, no-preference) — `reduce` mesure une page à fondus au repos
  * `@env` NF_BROWSER_STORAGE entrées de stockage local posées AVANT chargement (`clé=valeur`, séparées par des virgules)
  */
-import { existsSync, mkdirSync, rmSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+} from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { importDependency } from "./dependencies.mjs";
 import {
@@ -227,10 +234,19 @@ if (storageRejected.length > 0) {
  * @param options.permissions - permissions accordées d'avance à toutes les
  *   origines (`notifications`…) : une page qui les DEMANDE les reçoit sans
  *   boîte de dialogue — un navigateur piloté n'en montre aucune.
+ * @param options.persistent - un PROFIL sur disque (jetable, supprimé à la
+ *   fermeture) au lieu d'un contexte éphémère : Chrome refuse l'abonnement Web
+ *   Push en navigation privée (« Registration failed - permission denied »),
+ *   même permission accordée. Constaté, pas supposé.
  * @returns `{ browser, ctx, page, reuse }` — `reuse` dit si un état
  *   d'authentification a été repris, ce qui décide s'il faut se connecter.
+ *   `browser.close()` ferme tout, profil persistant compris.
  */
-export async function open({ anonymous = false, permissions = [] } = {}) {
+export async function open({
+  anonymous = false,
+  permissions = [],
+  persistent = false,
+} = {}) {
   // On CONSTATE quel navigateur répond, au lieu de supposer lequel est là.
   //
   // `channel` demande un navigateur COMPLET plutôt que le
@@ -240,35 +256,6 @@ export async function open({ anonymous = false, permissions = [] } = {}) {
   //
   // L'ordre essaie d'abord celui que le pilote installe, puis ceux DÉJÀ posés
   // sur la machine : la plupart des postes n'ont alors rien à télécharger.
-  let browser = null;
-  const failures = [];
-  for (const channel of BROWSERS) {
-    try {
-      // `--no-sandbox` est un drapeau de Chromium : Firefox et WebKit n'en
-      // ont pas l'usage, et le pilote ne leur passe aucun canal.
-      const { engine, channel: variant } = browserEngine(channel);
-      browser = await launchers[engine].launch(
-        engine === "chromium"
-          ? { channel: variant, args: ["--no-sandbox"] }
-          : {},
-      );
-      browserUsed = channel;
-      break;
-    } catch (e) {
-      failures.push(`  ${channel} — ${String(e).split("\n")[0].slice(0, 120)}`);
-    }
-  }
-  if (!browser) {
-    console.error(
-      `Aucun navigateur utilisable parmi : ${BROWSERS.join(", ")}.\n\n` +
-        `${failures.join("\n")}\n\n` +
-        "Installer celui du pilote (une fois par machine, partagé par tous tes projets) :\n\n" +
-        "  npx playwright install chromium\n\n" +
-        "Ou viser un navigateur déjà présent : NF_BROWSER_ENGINE=chrome (ou msedge).\n" +
-        "Autre moteur : NF_BROWSER_ENGINE=firefox (ou webkit), après npx playwright install firefox.",
-    );
-    process.exit(69); // EX_UNAVAILABLE
-  }
   const options = {
     ignoreHTTPSErrors: true, // certificat de développement auto-signé
     viewport: { width: VIEWPORT.width, height: VIEWPORT.height },
@@ -287,11 +274,71 @@ export async function open({ anonymous = false, permissions = [] } = {}) {
     ...(REDUCED_MOTION ? { reducedMotion: REDUCED_MOTION } : {}),
     ...(permissions.length > 0 ? { permissions } : {}),
   };
+  let browser = null;
+  let persistentCtx = null;
+  const failures = [];
+  for (const channel of BROWSERS) {
+    try {
+      // `--no-sandbox` est un drapeau de Chromium : Firefox et WebKit n'en
+      // ont pas l'usage, et le pilote ne leur passe aucun canal.
+      const { engine, channel: variant } = browserEngine(channel);
+      const launchOptions =
+        engine === "chromium"
+          ? { channel: variant, args: ["--no-sandbox"] }
+          : {};
+      if (persistent) {
+        const profile = mkdtempSync(
+          path.join(os.tmpdir(), "nf-browser-profile-"),
+        );
+        try {
+          persistentCtx = await launchers[engine].launchPersistentContext(
+            profile,
+            { ...launchOptions, ...options },
+          );
+        } catch (e) {
+          rmSync(profile, { recursive: true, force: true });
+          throw e;
+        }
+        // Un contexte persistant n'a pas de navigateur à part : la fermeture
+        // emporte le profil, que personne ne relira.
+        browser = {
+          close: async () => {
+            await persistentCtx.close();
+            rmSync(profile, { recursive: true, force: true });
+          },
+        };
+      } else {
+        browser = await launchers[engine].launch(launchOptions);
+      }
+      browserUsed = channel;
+      break;
+    } catch (e) {
+      failures.push(`  ${channel} — ${String(e).split("\n")[0].slice(0, 120)}`);
+    }
+  }
+  if (!browser) {
+    console.error(
+      `Aucun navigateur utilisable parmi : ${BROWSERS.join(", ")}.\n\n` +
+        `${failures.join("\n")}\n\n` +
+        "Installer celui du pilote (une fois par machine, partagé par tous tes projets) :\n\n" +
+        "  npx playwright install chromium\n\n" +
+        "Ou viser un navigateur déjà présent : NF_BROWSER_ENGINE=chrome (ou msedge).\n" +
+        "Autre moteur : NF_BROWSER_ENGINE=firefox (ou webkit), après npx playwright install firefox.",
+    );
+    process.exit(69); // EX_UNAVAILABLE
+  }
   let reuse = !anonymous && Boolean(USER) && existsSync(STATE);
-  let ctx = null;
+  let ctx = persistentCtx;
   if (reuse) {
     try {
-      ctx = await browser.newContext({ ...options, storageState: STATE });
+      if (persistentCtx === null) {
+        ctx = await browser.newContext({ ...options, storageState: STATE });
+      } else {
+        // Un profil persistant ne prend pas d'état en option : on lui rend
+        // les cookies de la session sauvegardée.
+        const state = JSON.parse(readFileSync(STATE, "utf8"));
+        await persistentCtx.addCookies(state.cookies ?? []);
+      }
     } catch (e) {
       // Un fichier d'état corrompu (tronqué, schéma inattendu) ne doit jamais
       // valoir un crash : on le dit, on le jette, et on rejoue le parcours de
@@ -313,9 +360,13 @@ export async function open({ anonymous = false, permissions = [] } = {}) {
       console.error(
         `Session reprise ${why} — l'état est jeté et le parcours de connexion est rejoué.`,
       );
-      await ctx.close();
+      if (persistentCtx === null) {
+        await ctx.close();
+        ctx = null;
+      } else {
+        await persistentCtx.clearCookies();
+      }
       rmSync(STATE, { force: true });
-      ctx = null;
       reuse = false;
     }
   }

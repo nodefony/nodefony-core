@@ -3,7 +3,7 @@
 > Chargé à la demande par `SKILL.md`. **Cheatsheet normatif** : pour chaque norme que le cœur Nodefony
 > implémente — le n°, les **sections exactes** utilisées, la **règle concrète** appliquée, et l'**ancrage
 > code**. But : coder/auditer la conformité **sans réseau** et **sans re-fetch** (une RFC est IMMUABLE →
-> 0 dérive). **Full-text des RFC IETF = bundlé OFFLINE** dans `ietf/rfcNNNN.txt` (51 fichiers, ~4,2 Mo) —
+> 0 dérive). **Full-text des RFC IETF = bundlé OFFLINE** dans `ietf/rfcNNNN.txt` (55 fichiers, ~4,4 Mo) —
 > 🔴 **corpus UNIQUE du dépôt** : aucun autre skill n'héberge de full-text RFC (`nodefony-rfc` en avait
 > gardé deux copies byte-identiques, que rien ne resynchronisait) —
 > `grep`/`awk` la section exacte **sans réseau**. Normes **non-RFC** (W3C WebAuthn/Trace Context, WHATWG
@@ -13,7 +13,8 @@
 
 ## 0. Fichiers PRÉSENTS offline (~5,6 Mo — `grep`/`awk` sans réseau)
 
-- **`ietf/rfc<N>.txt`** — 51 RFC full-text : 1918 2778 2779 3856 3863 4226 4479 4648 5262 5263 5280 5424 5737 5789 5842 6121 6238 6265 6455 6585 6665 6749 6750 6797 6890 7009 7118 7239 7301 7519 7617 7636 7638 7692 8259 8414 8707 8725 9106 9110 9111 9112 9113 9207 9449 9457 9525 9651 9700 9728 9931.
+- **`ietf/rfc<N>.txt`** — 55 RFC full-text : 1918 2778 2779 3856 3863 4226 4479 4648 5262 5263 5280 5424 5737 5789 5842 6121 6238 6265 6455 6585 6665 6749 6750 6797 6890 7009 7118 7239 7301 7519 7617 7636 7638 7692 8030 8188 8259 8291 8292 8414 8707 8725 9106 9110 9111 9112 9113 9207 9449 9457 9525 9651 9700 9728 9931.
+  - **Web Push** (ADR-0031 N9, #990) : 8030 (envoi : `TTL` obligatoire, 201 accepté, 404 abonnement expiré §7.3, ≤ 4 096 o acceptés §7.2), 8188 (`aes128gcm`), 8291 (chiffrement, vecteur annexe A — son `Content-Length: 145` du §5 est faux, le corps fait 144 o), 8292 (VAPID ES256, `aud` = origine, `exp` ≤ 24 h, clés de signature et d'échange DISTINCTES §3.2) — code : `notification/…/channels/webPushCrypto.ts`.
   - **Présence** (ADR-0025, #760) : 2778 2779 4479 (modèle), 3863 5262 (PIDF complet / partiel), 3856 5263 6665 (notification SIP), 6121 (XMPP) — règles tirées : § 23.
   - 🔴 **Obsolètes RETIRÉES du corpus** (le dépôt cite la REMPLAÇANTE, jamais l'ancienne) : 2818 → **9110 §4.2.2** · 6125 → **9525** · 7230 → **9110/9112** · 7235 → **9110 §11** · 7807 → **9457** · 8941 → **9651**. RFC **9931** (2026) met à jour 9112 : sécurité des transitions de protocole optimistes (`Upgrade`, donc WebSocket et proxy inverse).
   - **Fraîcheur** : `npm run refs:check` (volet `nodefony-rfc/scripts/check-rfc-status.mjs`) — obsolescence et mises à jour d'après l'éditeur des RFC, révision courante d'un brouillon d'après le datatracker (0 à jour · 3 dépassé · 78 réseau).

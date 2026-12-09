@@ -15,8 +15,9 @@ Cette page est **surfacée dans Studio** (onglet Docs du module). Les décisions
 vivent dans l'[ADR-0031](../../../../../docs/adr/0031-messages-sortants.md) (N2 à N4, N7 et N8 pour la
 désinscription, N9 pour les canaux livrés, N13 pour les pièces jointes).
 
-Canaux livrés : `mail` (SMTP), `inApp` (dans l'application ouverte, par le temps réel) et `chat`
-(webhook entrant d'une messagerie d'équipe).
+Canaux livrés : `mail` (SMTP), `inApp` (dans l'application ouverte, par le temps réel), `chat`
+(webhook entrant d'une messagerie d'équipe) et `webPush` (notification du navigateur, application
+fermée).
 
 ## Ce que fait le module
 
@@ -1012,6 +1013,136 @@ use("@nodefony/notification", {
 `allowPrivate` est annoncé par un WARNING au démarrage ; une adresse `http:` sans lui aussi, et
 chaque envoi vers elle est refusé.
 
+## Notification poussée (`webPush`)
+
+Une notification affichée par le navigateur du destinataire même quand l'application est
+FERMÉE — sur un téléphone où elle est installée, « votre commande est expédiée ». Web Push est
+une norme ouverte, sans fournisseur payant : le message part chiffré vers le service de poussée
+du navigateur (Google pour Chrome, Mozilla pour Firefox, Apple pour Safari), qui le relaie.
+
+| Norme    | Ce que le module en applique                                                           |
+| -------- | -------------------------------------------------------------------------------------- |
+| RFC 8030 | `POST` à l'adresse de l'abonnement, `TTL` toujours posé, `Urgency`, `Topic`, verdicts  |
+| RFC 8291 | chiffrement `aes128gcm` en un enregistrement, paire ECDH et sel neufs à chaque message |
+| RFC 8292 | jeton VAPID ES256 : `aud` = origine du service, `exp` 12 h, `sub` = contact            |
+
+Tout passe par `node:crypto` : aucune dépendance. Le chiffrement coûte ~240 µs par message ; le
+jeton VAPID est signé une fois par service de poussée, puis réutilisé onze heures.
+
+### 1. Une clé VAPID pour l'application
+
+Une paire P-256 identifie l'application auprès des services de poussée. On génère la clé privée
+UNE fois, on la range comme un secret :
+
+```bash
+node --input-type=module -e 'import { generateKeyPairSync } from "node:crypto"; console.log(generateKeyPairSync("ec", { namedCurve: "P-256" }).privateKey.export({ format: "jwk" }).d)'
+```
+
+```ts
+use("@nodefony/notification", {
+  publicUrl: "https://app.example.org",
+  webPush: {
+    privateKey: env.NF_NOTIFICATION_WEB_PUSH_PRIVATE_KEY, // 43 caractères base64url, SECRET
+    subject: "mailto:ops@example.org", // contact (NF_NOTIFICATION_WEB_PUSH_SUBJECT) ; défaut : publicUrl en https
+  },
+}),
+```
+
+**Changer de clé invalide tous les abonnements** : chaque navigateur s'est abonné avec la clé
+publique d'alors. Le canal n'est inscrit qu'avec une clé ET `@nodefony/security` installé ;
+une clé hors de la courbe est dite au démarrage (ERROR), le démarrage continue sans le canal.
+
+### 2. Le navigateur s'abonne
+
+La clé PUBLIQUE se lit sur le service, `this.notifications.webPushPublicKey` (`null` sans
+canal) : l'application la passe à sa page. Le navigateur s'abonne, et l'application range ce
+qu'il rend, avec le compte de l'utilisateur :
+
+```ts
+// Dans la page (navigateur), après un geste de l'utilisateur :
+const registration = await navigator.serviceWorker.register("/sw.js");
+const subscription = await registration.pushManager.subscribe({
+  userVisibleOnly: true,
+  applicationServerKey: webPushPublicKey, // base64url, accepté tel quel
+});
+await fetch("/api/push/subscriptions", {
+  method: "POST",
+  headers: { "content-type": "application/json" },
+  body: JSON.stringify(subscription.toJSON()), // { endpoint, keys: { p256dh, auth } }
+});
+```
+
+Le service worker affiche ce qui arrive. La charge est la MÊME que celle du canal `inApp`
+(`IInAppNotification` : `kind`, `messageId`, `title`, `body`, `data`) — un seul rendu pour
+les deux canaux :
+
+```js
+// sw.js
+self.addEventListener("push", (event) => {
+  const notice = event.data.json();
+  event.waitUntil(
+    self.registration.showNotification(notice.title ?? "", {
+      body: notice.body,
+      data: notice.data,
+      tag: notice.messageId, // un réessai ne s'affiche pas deux fois
+    }),
+  );
+});
+```
+
+### 3. Envoyer
+
+```ts
+await this.notifications.send("webPush", {
+  subscription: row.subscription, // ce que le navigateur a rendu à l'abonnement
+  title: "Commande expédiée",
+  body: "Votre colis part aujourd'hui",
+  data: { url: "/commandes/42" },
+  ttl: 86_400, // garde par le service si le navigateur est hors ligne (s) ; défaut un jour
+  urgency: "normal", // very-low · low · normal · high (high réveille un téléphone en veille)
+  topic: "commande-42", // remplace un message en attente du même sujet
+});
+```
+
+La charge chiffrée tient en **3 993 octets** (RFC 8291 §4, `WEB_PUSH_MAX_PLAINTEXT_BYTES`) :
+au-delà, le message est refusé au dépôt (`NOTIFICATION_INVALID_DATA`). Le `topic` (32
+caractères base64url) et l'urgence voyagent EN CLAIR : rien de confidentiel. Message de service
+seulement : un message promotionnel est refusé (`NOTIFICATION_PROMOTIONAL_UNSUPPORTED`).
+
+### 4. Retirer un abonnement expiré
+
+Un navigateur se désabonne, vide ses données, change de clé : le service de poussée répond
+alors 404 (RFC 8030 §7.3) ou 410. Le verdict est `failed`, et le module le SIGNALE pour que
+l'application retire l'abonnement :
+
+- **404** : signalé dès la première réponse — la norme dit « expiré ».
+- **410** : hors norme, et un service peut en rendre sur un abonnement neuf (constaté chez
+  FCM : `410`, puis `201` au message suivant). Un premier `410` vaut donc `retry` ; le message
+  repasse par la file (5 s plus tard au premier réessai) et seul un **second `410` consécutif**
+  le signale. Une autre réponse entre les deux rompt la suite. Sans réessai possible (dernier
+  essai, `maxRetries: 0`), un seul `410` est signalé. La mémoire de ce premier `410` est celle
+  du processus : si le réessai passe par une autre instance, ou après un redémarrage, il faut
+  un `410` de plus — jamais un de moins.
+
+```ts
+// À l'activation de votre module, dans CHAQUE instance (le signal part du processus qui a tenté la remise)
+notifications.onWebPushExpired(async ({ endpoint }) => {
+  await subscriptions.deleteMany({ endpoint });
+});
+```
+
+Sans écouteur, un WARNING le dit à chaque abonnement expiré. Une erreur d'un écouteur est
+journalisée, sans arrêter les autres.
+
+**Verdicts** : 2xx → `sent` (201 = accepté par le service de poussée, pas encore affiché) ; 404,
+second 410 consécutif → `failed` + signal ; premier 410 → `retry` ; 408, 429, 5xx, délai dépassé, réseau, panne DNS → `retry` ; adresse
+interne, 3xx, autre 4xx (413 : trop gros) → `failed`.
+
+**L'adresse d'un abonnement vient du navigateur** : elle ne sort que par `fetchPublic` de
+`@nodefony/security` (IP vérifiée puis épinglée, aucune redirection) — un abonnement forgé vers
+`169.254.169.254` ou le réseau privé est refusé avant toute connexion. Elle n'entre dans aucun
+journal ; elle est rangée en base avec le message, avec le secret `auth` du navigateur.
+
 ## Service ou publicité : désinscrire en un clic
 
 Un « mot de passe oublié » et une lettre d'information ne suivent pas les mêmes règles. Le premier
@@ -1163,6 +1294,11 @@ use("@nodefony/notification", {
     url: env.NF_NOTIFICATION_CHAT_URL, // webhook entrant par défaut, secret ; absent = chaque message donne le sien
     timeoutMs: 10_000, // délai TOTAL d'un envoi (100 à 120 000)
     allowPrivate: false, // url ci-dessus vers un réseau privé, http: compris
+  },
+  webPush: {
+    privateKey: env.NF_NOTIFICATION_WEB_PUSH_PRIVATE_KEY, // clé VAPID, secret ; absente = canal non inscrit
+    subject: null, // mailto: ou https: ; absent = publicUrl si https (NF_NOTIFICATION_WEB_PUSH_SUBJECT)
+    timeoutMs: 10_000, // délai TOTAL d'un envoi (100 à 120 000)
   },
   mail: {
     dkim: {

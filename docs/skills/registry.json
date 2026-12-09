@@ -6540,7 +6540,7 @@
           "security.md",
           "typage-strict.md"
         ],
-        "referenceFilesTotal": 107,
+        "referenceFilesTotal": 111,
         "scripts": []
       },
       "related": [
@@ -14459,19 +14459,19 @@
     },
     {
       "name": "nodefony-notification",
-      "summary": "Envoie un message depuis une application Nodefony par `@nodefony/notification` : courriel (gabarit généré par `nodefony create notification`, traduit et contrôlé, envoyé en une ligne par `sendTemplate`), notification dans l'application ouverte (`inApp`, par le temps réel) et alerte vers une messagerie d'équipe (`chat`, webhook Slack, Mattermost, Teams, Discord).",
+      "summary": "Envoie un message depuis une application Nodefony par `@nodefony/notification` : courriel (gabarit généré, traduit, contrôlé, envoyé par `sendTemplate`), notification dans l'application ouverte (`inApp`), alerte vers une messagerie d'équipe (`chat` : Slack, Mattermost, Teams, Discord) et notification du navigateur application fermée (`webPush`, VAPID).",
       "family": "Autres",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "keywords": [
         "@nodefony/notification",
         "sendTemplate",
         "inApp",
         "chat",
+        "webPush",
         "notification:check"
       ],
       "triggers": [
         "envoyer un courriel",
-        "envoyer un e-mail",
         "mail de bienvenue",
         "newsletter",
         "mon mail arrive en spam",
@@ -14484,12 +14484,14 @@
         "cloche de notifications",
         "alerter le canal Slack",
         "webhook Teams",
-        "sendTemplate"
+        "sendTemplate",
+        "notification du navigateur",
+        "clé VAPID"
       ],
-      "description": "Envoie un message depuis une application Nodefony par `@nodefony/notification` : courriel (gabarit généré par `nodefony create notification`, traduit et contrôlé, envoyé en une ligne par `sendTemplate`), notification dans l'application ouverte (`inApp`, par le temps réel) et alerte vers une messagerie d'équipe (`chat`, webhook Slack, Mattermost, Teams, Discord). Porte la preuve avant de dire « envoyé » — `notification:check`, aperçu, Mailpit, vrai fournisseur — et plus de cent pièges vécus (Gmail, Apple Mail, Outlook, SMTP réel, DKIM, DNS, désinscription, présence, adresse de webhook secrète, codes d'erreur). À charger AVANT d'écrire un gabarit ou un appel d'envoi. Déclencheurs : \"envoyer un courriel\", \"envoyer un e-mail\", \"mail de bienvenue\", \"newsletter\", \"mon mail arrive en spam\", \"le mail s'affiche mal dans Gmail\", \"configurer SMTP\", \"Mailpit\", \"DKIM\", \"lien de désinscription\", \"notification dans l'application\", \"cloche de notifications\", \"alerter le canal Slack\", \"webhook Teams\", \"sendTemplate\".",
+      "description": "Envoie un message depuis une application Nodefony par `@nodefony/notification` : courriel (gabarit généré, traduit, contrôlé, envoyé par `sendTemplate`), notification dans l'application ouverte (`inApp`), alerte vers une messagerie d'équipe (`chat` : Slack, Mattermost, Teams, Discord) et notification du navigateur application fermée (`webPush`, VAPID). Porte la preuve avant de dire « envoyé » — `notification:check`, aperçu, Mailpit, vrai fournisseur — et plus de cent pièges vécus (Gmail, Apple Mail, Outlook, SMTP réel, DKIM, DNS, désinscription, présence, adresse secrète, codes d'erreur). À charger AVANT d'écrire un gabarit ou un appel d'envoi. Déclencheurs : \"envoyer un courriel\", \"mail de bienvenue\", \"newsletter\", \"mon mail arrive en spam\", \"le mail s'affiche mal dans Gmail\", \"configurer SMTP\", \"Mailpit\", \"DKIM\", \"lien de désinscription\", \"notification dans l'application\", \"cloche de notifications\", \"alerter le canal Slack\", \"webhook Teams\", \"sendTemplate\", \"notification du navigateur\", \"clé VAPID\".",
       "cost": {
-        "bodyLines": 464,
-        "approxTokens": 5892
+        "bodyLines": 499,
+        "approxTokens": 6329
       },
       "requires": [],
       "resources": {
@@ -14539,7 +14541,7 @@
           {
             "key": "description de 1 à 1024 caractères",
             "ok": true,
-            "detail": "1015",
+            "detail": "1016",
             "advisory": false
           },
           {
@@ -14581,7 +14583,7 @@
           {
             "key": "corps < 500 lignes",
             "ok": true,
-            "detail": "464",
+            "detail": "499",
             "advisory": true
           }
         ]

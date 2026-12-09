@@ -170,6 +170,9 @@ const ANONYMOUS = signsInMidway(ACTIONS);
 const { browser, ctx, page, reuse } = await open({
   anonymous: ANONYMOUS,
   permissions: active.has("notifications") ? ["notifications"] : [],
+  // Un profil sur disque : Chrome refuse l'abonnement Web Push en navigation
+  // privée, et une notification poussée n'arriverait jamais.
+  persistent: active.has("notifications"),
 });
 
 // ── Collecteurs — posés AVANT toute navigation ──────────────────────────────
@@ -895,19 +898,50 @@ if (active.has("reseau")) {
 
 // ── Famille notifications — ce que la page a levé ──────────────────────────
 if (active.has("notifications")) {
-  const raised = await page.evaluate(() => ({
-    permission:
-      typeof Notification === "function" ? Notification.permission : "absente",
-    list: window.__nfNotifications ?? [],
-  }));
+  const raised = await page.evaluate(async () => {
+    // Celles d'un SERVICE WORKER (`showNotification`, la voie du Web Push)
+    // ne passent pas par `new Notification()` : on les lit sur chaque
+    // enregistrement, avec l'ORIGINE de l'abonnement push — jamais ses clés.
+    const worker = [];
+    const subscriptions = [];
+    const registrations =
+      (await navigator.serviceWorker?.getRegistrations?.()) ?? [];
+    for (const registration of registrations) {
+      for (const shown of await registration.getNotifications()) {
+        if (worker.length < 20)
+          worker.push({
+            title: shown.title.slice(0, 140),
+            body: shown.body.slice(0, 140),
+            tag: shown.tag || null,
+          });
+      }
+      const subscription = await registration.pushManager
+        ?.getSubscription()
+        .catch(() => null);
+      if (subscription)
+        subscriptions.push(new URL(subscription.endpoint).origin);
+    }
+    return {
+      permission:
+        typeof Notification === "function"
+          ? Notification.permission
+          : "absente",
+      list: window.__nfNotifications ?? [],
+      worker,
+      subscriptions,
+    };
+  });
+  const count = raised.list.length + raised.worker.length;
   measured.notifications = {
     // Une DONNÉE, pas un jugement : aucune notification peut être le bon
     // résultat (la personne était là).
-    verdict: raised.list.length > 0 ? "LEVÉES" : "AUCUNE",
+    verdict: count > 0 ? "LEVÉES" : "AUCUNE",
     permission: raised.permission,
     away: AWAY,
-    count: raised.list.length,
+    count,
     list: raised.list.slice(0, 3),
+    serviceWorker: raised.worker.slice(0, 3),
+    pushSubscriptions: raised.subscriptions,
   };
 }
 
@@ -1107,6 +1141,7 @@ if (active.has("responsive")) {
 const verdicts = [...active]
   .map((f) => measured[f]?.verdict)
   .filter((v) => typeof v === "string");
+const pageVerdict = verdictGlobal(verdicts);
 console.log(
   JSON.stringify(
     {
@@ -1128,7 +1163,7 @@ console.log(
       // Le verdict agrège les FAMILLES active — les erreurs de console et les
       // violations CSP restent des données : un parcours de connexion produit
       // des 401 légitimes, et trancher ici les ferait passer pour des pannes.
-      ...(verdicts.length > 0 ? { verdict: verdictGlobal(verdicts) } : {}),
+      ...(pageVerdict === null ? {} : { verdict: pageVerdict }),
     },
     null,
     2,

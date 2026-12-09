@@ -10,7 +10,7 @@ Pièces jointes · Aperçu de développement · Écrire un gabarit · Preuve ·
 Contrôler hors ligne · Signature DKIM · Publier la clé dans le DNS · Lire le
 verdict reçu · Publicité désinscriptible · Typer un canal · Vérifier une
 configuration en ligne de commande · Envoi réel · Dans l'application (`inApp`) ·
-Messagerie d'équipe (`chat`) · Codes d'erreur.
+Messagerie d'équipe (`chat`) · Notification poussée (`webPush`) · Codes d'erreur.
 
 ## Rendu du HTML selon la messagerie
 
@@ -1168,11 +1168,71 @@ element`), pas le nom de la propriété. Seule une propriété inconnue des
   ne l'est jamais. Le journal donne la raison (`unresolvable`, `timeout`, `network`) et
   le statut HTTP, jamais l'adresse ni le corps.
 
+## Notification poussée (`webPush`)
+
+### `NOTIFICATION_UNKNOWN_CHANNEL` sur `webPush`
+
+- **Cause** : pas de `webPush.privateKey` (silence), `@nodefony/security` absent (INFO
+  « canal « webPush » non inscrit »), ou clé hors de la courbe P-256 (ERROR nommant
+  `notification.webPush.privateKey`). Une clé mal encodée, elle, arrête le démarrage.
+- **Geste** : générer la clé par la commande du §2.10 (43 caractères base64url), installer
+  `@nodefony/security`. `webPushPublicKey` vaut `null` tant que le canal manque.
+
+### `NOTIFICATION_INVALID_DATA` : charge trop grosse
+
+- **Cause** : un service de poussée n'est tenu d'accepter que 4 096 octets ; il reste 3 993
+  octets de clair (RFC 8291 §4) pour `title`, `body`, `data` et l'enveloppe JSON.
+- **Geste** : envoyer un identifiant dans `data`, que le service worker résout en ouvrant la
+  page — jamais l'objet entier.
+
+### Plus rien n'arrive après un changement de clé (403)
+
+- **Cause** : chaque abonnement est LIÉ à la clé publique VAPID d'alors ; le service de
+  poussée refuse un jeton signé par une autre clé (RFC 8292 §4.2, 401/403) — `failed`.
+- **Geste** : ne pas changer la clé ; si elle a fui, la changer ET faire réabonner les
+  navigateurs (la page rappelle `pushManager.subscribe` avec la nouvelle clé).
+
+### Les abonnements morts s'accumulent
+
+- **Cause** : aucun écouteur `onWebPushExpired` — le 404/410 est `failed`, et un WARNING
+  « aucun écouteur onWebPushExpired » le dit à chaque fois.
+- **Geste** : s'y inscrire à l'activation du module, dans CHAQUE instance : le signal part du
+  processus qui a tenté la remise.
+
+### Un abonnement vers le réseau interne
+
+- `failed`, « adresse interne refusée », avant toute connexion : l'adresse vient du
+  navigateur, donc d'un utilisateur — elle ne sort que par `fetchPublic`. Le journal ne cite
+  jamais l'adresse ni les clés de l'abonnement.
+- La garde arrête le réseau INTERNE, pas un hôte public quelconque : un abonnement forgé fait
+  poster le serveur (≤ 4 Ko chiffrés, adresse ≤ 4 096 caractères) vers l'hôte de son choix.
+  **Geste** : n'accepter un abonnement que d'un utilisateur connecté, et, au besoin, n'admettre
+  que les hôtes des services connus (`fcm.googleapis.com`, `*.push.services.mozilla.com`,
+  `*.push.apple.com`, `*.notify.windows.com`) avant de le ranger.
+
+### `sent`, le service worker reçoit, et rien ne s'affiche
+
+- **Cause** : le SYSTÈME bloque les notifications du navigateur (macOS : Réglages Système →
+  Notifications → le navigateur ; Windows : Paramètres → Système → Notifications), ou un mode
+  Concentration / Ne pas déranger est actif. Le service de poussée a accepté (201), le
+  navigateur a déchiffré, `showNotification` a réussi — l'affichage seul est refusé, sans erreur.
+- **Geste** : autoriser le navigateur dans les réglages du système, couper la concentration,
+  renvoyer. Pour départager : le service worker peut `postMessage` à la page ce qu'il reçoit.
+
+### Un `410` dans le journal, et l'abonnement n'est pas signalé
+
+- **Cause** : voulu. FCM rend parfois `410` sur un abonnement NEUF, puis `201` (constaté sur
+  Chrome). Le canal répond `retry` au premier `410` (INFO « réessai pour confirmer ») et ne
+  signale l'expiration (`onWebPushExpired`) qu'au second `410` CONSÉCUTIF du même message ;
+  404 (RFC 8030 §7.3) est signalé dès le premier.
+- **Geste** : rien. Un abonnement réellement mort est signalé au réessai suivant (5 s). Ne pas
+  ajouter de second compteur côté application : il retarderait d'autant le retrait.
+
 ## Codes d'erreur — que faire
 
 | Code                                              | Que faire                                                                                                                                                                    |
 | ------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `NOTIFICATION_UNKNOWN_CHANNEL`                    | `mail` : poser `NF_NOTIFICATION_MAIL_URL` ; `chat` : installer `@nodefony/security` ; un canal maison s'inscrit avant `onReady`                                              |
+| `NOTIFICATION_UNKNOWN_CHANNEL`                    | `mail` : poser `NF_NOTIFICATION_MAIL_URL` ; `chat` : installer `@nodefony/security` ; `webPush` : poser la clé VAPID ; un canal maison s'inscrit avant `onReady`             |
 | `NOTIFICATION_CHANNEL_UNAVAILABLE`                | `inApp` : installer et déclarer `@nodefony/realtime`                                                                                                                         |
 | `NOTIFICATION_INVALID_MESSAGE`                    | message `inApp` ou `chat` : corriger le champ nommé (`context.field`) ; `chat` sans adresse → `NF_NOTIFICATION_CHAT_URL`                                                     |
 | `NOTIFICATION_INVALID_DATA`                       | `data` / `body` : objet JSON simple (ni `Date`, ni octets, ni classe), sous la taille nommée                                                                                 |

@@ -190,6 +190,18 @@ boîte de dialogue) et relève chaque `new Notification(titre, options)` — tit
 puis la crée pour de vrai. `LEVÉES` / `AUCUNE` est une **donnée** : aucune notification peut être
 le bon résultat, si la personne était là.
 
+Celles d'un **service worker** — la voie du Web Push, `registration.showNotification()` — ne passent
+pas par `new Notification()` : la famille les lit sur chaque enregistrement (`serviceWorker`), et
+rend l'**origine** de chaque abonnement push (`pushSubscriptions`, jamais ses clés). Elle ouvre pour
+cela un **profil sur disque**, jetable : Chrome refuse l'abonnement push en navigation privée
+(« Registration failed - permission denied »), permission accordée ou non. La notification n'arrive
+que si quelqu'un l'envoie pendant que la sonde attend — un `attendre:<texte>` que la page affiche à
+la réception.
+
+**Quand elle se trompe** : un service de poussée (FCM) peut rendre `410` sur un abonnement NEUF, puis
+`201` au message suivant — constaté sur Chrome. Un échec isolé de l'émetteur ne prouve pas que la page
+n'aurait rien reçu ; rejouer avant de conclure.
+
 Une page qui ne notifie qu'en l'**absence** de la personne (onglet caché, autre application au
 premier plan) se mesure avec `NF_BROWSER_AWAY=1` : la fenêtre pilotée, elle, est toujours au
 premier plan. Le message déclencheur part d'un AUTRE client pendant que la sonde attend

@@ -20,6 +20,12 @@ export type {
 export type { IInAppMessage } from "./IInAppMessage";
 export type { IChatMessage } from "./IChatMessage";
 export type {
+  IWebPushExpiry,
+  IWebPushMessage,
+  IWebPushSubscription,
+  WebPushUrgency,
+} from "./IWebPushMessage";
+export type {
   AttachmentSourceName,
   IAttachmentReadOptions,
   IAttachmentSource,

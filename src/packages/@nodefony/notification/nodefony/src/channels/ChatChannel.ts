@@ -7,6 +7,13 @@ import type { IChatMessage } from "../../interfaces/IChatMessage";
 import type { NotifierLogSeverity } from "../Notifier";
 import { NotificationError } from "../errors/NotificationError";
 import { assertJsonObject } from "./jsonData";
+import {
+  loadSecurity,
+  outboundFailure,
+  outboundFailureOutcome,
+  SECURITY_PACKAGE,
+  type IOutboundSecurity,
+} from "./outboundSecurity";
 
 /** Nom du canal « messagerie d'équipe ». */
 export const CHAT_CHANNEL = "chat";
@@ -17,49 +24,8 @@ export const CHAT_BODY_MAX_BYTES = 64 * 1024;
 /** Octets de réponse lus au plus : seul le statut compte, le corps n'est jamais journalisé. */
 const RESPONSE_MAX_BYTES = 1024;
 
-/** Paquet qui porte la garde contre les adresses internes (ADR-0031 N6). */
-const SECURITY_PACKAGE = "@nodefony/security";
-
-/** Raison d'un échec AVANT toute réponse HTTP, telle que la garde la nomme. */
-type ChatFailure =
-  | "forbidden"
-  | "unresolvable"
-  | "timeout"
-  | "network"
-  | "too-many-redirects"
-  | "error";
-
-/**
- * Ce que le canal emploie de `@nodefony/security`, décrit par sa FORME : le
- * module chargé y est affecté, si bien que la compilation refuse une signature
- * qui dériverait — sans qu'aucun type de security n'entre dans ceux de ce paquet.
- */
-export interface IChatSecurity {
-  fetchPublic(
-    url: string,
-    options: {
-      method: string;
-      headers: Record<string, string>;
-      body: string;
-      maxBytes: number;
-      timeoutMs: number;
-      maxRedirects: number;
-      allowPrivate: boolean;
-      allowHttp: boolean;
-    },
-  ): Promise<{ readonly status: number }>;
-  classifyDelivery(result: {
-    ok: boolean;
-    status: number | null;
-    error: string | null;
-  }): "success" | "retry" | "fail";
-  readonly SsrfError: abstract new (
-    ...args: never[]
-  ) => Error & { readonly reason: "forbidden" | "unresolvable" };
-  readonly FetchPublicError: abstract new (...args: never[]) => Error & {
-    readonly reason: "timeout" | "too-many-redirects" | "network";
-  };
-}
+/** Ce que le canal emploie de `@nodefony/security` (forme partagée). */
+export type IChatSecurity = IOutboundSecurity;
 
 /** Réglages d'un {@link ChatChannel}. */
 export interface IChatChannelOptions {
@@ -107,16 +73,6 @@ function checkUrl(value: string, field: string, allowHttp: boolean): void {
   if (url.username !== "" || url.password !== "") {
     throw invalid(field, "ne doit pas porter d'identifiants");
   }
-}
-
-/**
- * Charge la garde du paquet security. Spécificateur LITTÉRAL, exprès : le
- * module importé est alors typé, et son affectation à {@link IChatSecurity}
- * vérifiée à la compilation — une variable rendrait `any` et ne vérifierait rien.
- */
-async function loadSecurity(): Promise<IChatSecurity> {
-  const security: IChatSecurity = await import("@nodefony/security");
-  return security;
 }
 
 /**
@@ -222,20 +178,8 @@ export class ChatChannel implements INotificationChannel<IChatMessage> {
         allowHttp: target.trusted,
       }));
     } catch (error) {
-      // Jamais `error.message` : la garde y recopie l'adresse entière.
-      const failure: ChatFailure =
-        error instanceof security.SsrfError ||
-        error instanceof security.FetchPublicError
-          ? error.reason
-          : "error";
-      // Une panne DNS de nuit ne doit pas tuer l'alerte d'astreinte
-      // (S-notif-2) : seule une cible INTERDITE est définitive.
-      const outcome: DeliveryOutcome =
-        failure === "forbidden" ||
-        failure === "too-many-redirects" ||
-        failure === "error"
-          ? "failed"
-          : "retry";
+      const failure = outboundFailure(security, error);
+      const outcome: DeliveryOutcome = outboundFailureOutcome(failure);
       log(
         `message d'équipe ${delivery.messageId} essai ${delivery.attempt + 1} : ${failure === "forbidden" ? "adresse interne refusée" : failure} → ${outcome}`,
         outcome === "retry" && !delivery.lastAttempt ? "WARNING" : "ERROR",
@@ -253,24 +197,5 @@ export class ChatChannel implements INotificationChannel<IChatMessage> {
       );
     }
     return outcome;
-  }
-}
-
-/**
- * Dit si `@nodefony/security` est installé, sans le charger : le canal `chat`
- * n'est inscrit qu'avec lui. Le chargement réel attend le premier envoi, qui
- * rend `failed` en le nommant s'il échoue malgré tout.
- *
- * @param resolve - résolution d'un spécificateur (défaut : `import.meta.resolve`).
- */
-export function isSecurityInstalled(
-  resolve: (specifier: string) => string = (specifier) =>
-    import.meta.resolve(specifier),
-): boolean {
-  try {
-    resolve(SECURITY_PACKAGE);
-    return true;
-  } catch {
-    return false;
   }
 }

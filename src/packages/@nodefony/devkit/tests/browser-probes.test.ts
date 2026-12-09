@@ -231,6 +231,16 @@ describe("verdictGlobal — l'agrégat n'efface jamais une alerte", () => {
   it("un verdict non-OK inconnu bascule aussi — le doute n'est pas un OK", () => {
     expect(verdictGlobal(["OK", "REFUSÉ"])).toBe("ALERTE");
   });
+
+  it("une DONNÉE (notifications levées ou non) ne juge pas la page", () => {
+    expect(verdictGlobal(["OK", "LEVÉES"])).toBe("OK");
+    expect(verdictGlobal(["AUCUNE", "ALERTE"])).toBe("ALERTE");
+  });
+
+  it("seulement des données : aucun verdict de page", () => {
+    expect(verdictGlobal(["LEVÉES"])).toBeNull();
+    expect(verdictGlobal([])).toBeNull();
+  });
 });
 
 describe("median — la statistique d'un RTT", () => {

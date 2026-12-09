@@ -80,7 +80,10 @@ Le champ « A fait changer » garde la trace des cas qui ont coûté : il ne se 
   expédiée » alors qu'elle est fermée (Web Push, RFC 8030 / 8291 / 8292).
 - **Tient si** : l'abonnement du navigateur se stocke côté application ; la brique chiffre et
   envoie sans fournisseur propriétaire.
-- **A fait changer** : —
+- **A fait changer** : la garde sortante de `chat` est devenue commune aux canaux qui joignent
+  une adresse fournie par un tiers (`outboundSecurity.ts`) ; l'adresse d'abonnement se borne
+  (elle vient du navigateur) ; la sonde `notifications` de `nodefony-browser` lit les service
+  workers, sur un profil persistant — Chrome refuse l'abonnement en navigation privée.
 
 ## Charge
 

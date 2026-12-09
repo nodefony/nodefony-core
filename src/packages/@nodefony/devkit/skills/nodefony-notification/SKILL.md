@@ -1,20 +1,20 @@
 ---
 name: nodefony-notification
 metadata:
-  version: 1.0.0
+  version: 1.1.0
 description: >
   Envoie un message depuis une application Nodefony par `@nodefony/notification` : courriel
-  (gabarit généré par `nodefony create notification`, traduit et contrôlé, envoyé en une ligne
-  par `sendTemplate`), notification dans l'application ouverte (`inApp`, par le temps réel) et
-  alerte vers une messagerie d'équipe (`chat`, webhook Slack, Mattermost, Teams, Discord). Porte
-  la preuve avant de dire « envoyé » — `notification:check`, aperçu, Mailpit, vrai fournisseur —
-  et plus de cent pièges vécus (Gmail, Apple Mail, Outlook, SMTP réel, DKIM, DNS,
-  désinscription, présence, adresse de webhook secrète, codes d'erreur). À charger AVANT d'écrire
-  un gabarit ou un appel d'envoi. Déclencheurs : "envoyer un courriel", "envoyer un e-mail",
-  "mail de bienvenue", "newsletter", "mon mail arrive en spam", "le mail s'affiche mal dans
-  Gmail", "configurer SMTP", "Mailpit", "DKIM", "lien de désinscription", "notification dans
+  (gabarit généré, traduit, contrôlé, envoyé par `sendTemplate`),
+  notification dans l'application ouverte (`inApp`), alerte vers une messagerie d'équipe
+  (`chat` : Slack, Mattermost, Teams, Discord) et notification du navigateur application
+  fermée (`webPush`, VAPID). Porte la preuve avant de dire « envoyé » — `notification:check`,
+  aperçu, Mailpit, vrai fournisseur — et plus de cent pièges vécus (Gmail, Apple Mail, Outlook,
+  SMTP réel, DKIM, DNS, désinscription, présence, adresse secrète, codes d'erreur). À charger
+  AVANT d'écrire un gabarit ou un appel d'envoi. Déclencheurs : "envoyer un courriel", "mail de
+  bienvenue", "newsletter", "mon mail arrive en spam", "le mail s'affiche mal dans Gmail",
+  "configurer SMTP", "Mailpit", "DKIM", "lien de désinscription", "notification dans
   l'application", "cloche de notifications", "alerter le canal Slack", "webhook Teams",
-  "sendTemplate".
+  "sendTemplate", "notification du navigateur", "clé VAPID".
 ---
 
 # notification — un message qui arrive, et qui s'affiche
@@ -40,6 +40,7 @@ description: >
 | Envoyer un courriel, écrire son gabarit, le prouver, le signer          | **celui-ci**                    |
 | Notifier un compte DANS l'application ouverte (cloche, toast) — `inApp` | **celui-ci** (§2.9)             |
 | Alerter une messagerie d'équipe (Slack, Mattermost, Teams) — `chat`     | **celui-ci** (§2.9)             |
+| Notifier le navigateur, application fermée — `webPush`                  | **celui-ci** (§2.10)            |
 | Un canal temps réel PROPRE à l'application (salon, flux, présence)      | `nodefony-add-realtime-channel` |
 | Appeler l'envoi depuis un service métier (injection, durée de vie)      | `nodefony-add-service`          |
 | Réserver la route qui déclenche l'envoi                                 | `nodefony-protect-route`        |
@@ -88,6 +89,8 @@ en production :
 | `NF_NOTIFICATION_UNSUBSCRIBE_SECRET`                            | clé de désinscription, 32 caractères au moins                       |
 | `NF_NOTIFICATION_MAIL_DKIM_DOMAIN`, `_SELECTOR`, `_PRIVATE_KEY` | signature DKIM par l'application                                    |
 | `NF_NOTIFICATION_CHAT_URL`                                      | webhook entrant du canal `chat` ; SECRET (l'adresse porte le jeton) |
+| `NF_NOTIFICATION_WEB_PUSH_PRIVATE_KEY`                          | clé VAPID du canal `webPush` (43 car. base64url) ; SECRET           |
+| `NF_NOTIFICATION_WEB_PUSH_SUBJECT`                              | contact `mailto:`/`https:` des services de poussée                  |
 
 Dans l'URL SMTP, `@ : / %` d'un identifiant ou d'un mot de passe s'écrivent `%40 %3A %2F %25`.
 
@@ -265,6 +268,32 @@ le jeton : préférer la configuration. Adresse interne refusée (`failed`) ; un
 auto-hébergée se déclare par `chat.allowPrivate: true`, pour l'adresse de configuration seule.
 Verdicts : 2xx `sent` ; 408, 429, 5xx, délai, réseau, panne DNS `retry` ; 3xx et autre 4xx
 `failed`.
+
+### 2.10 Notification du navigateur, application fermée (`webPush`)
+
+Une clé VAPID, générée UNE fois et rangée en secret (`NF_NOTIFICATION_WEB_PUSH_PRIVATE_KEY`,
+`webPush: { privateKey, subject }` dans `use()`) — la changer invalide TOUS les abonnements :
+
+```bash
+node --input-type=module -e 'import { generateKeyPairSync } from "node:crypto"; console.log(generateKeyPairSync("ec", { namedCurve: "P-256" }).privateKey.export({ format: "jwk" }).d)'
+```
+
+Abonnement : `pushManager.subscribe({ userVisibleOnly: true, applicationServerKey:
+webPushPublicKey })`, `subscription.toJSON()` RANGÉ avec le compte ; le service worker affiche la
+charge d'`inApp` (`IInAppNotification`, `tag: messageId`) — doc du module § `webPush`.
+
+```ts
+await this.notifications.send("webPush", {
+  subscription,
+  title: "Expédiée",
+  body: "…",
+});
+// À l'activation du module, dans CHAQUE instance (404/410 du service de poussée) :
+notifications.onWebPushExpired(({ endpoint }) => subs.delete(endpoint));
+```
+
+2xx `sent` (accepté, pas affiché) ; 408, 429, 5xx, réseau `retry` ; autre `failed`. Charge ≤ 3 993
+octets ; `topic` et `urgency` voyagent en clair.
 
 ## 3. Pièges — l'index
 
@@ -450,6 +479,12 @@ Chaque piège a été rencontré en vrai. Le détail — symptôme, cause, geste
 - `failed` sur un 3xx
 - 429 réessayé trop tôt
 - Une panne DNS de nuit
+
+**Notification poussée (`webPush`)**
+
+- `NOTIFICATION_UNKNOWN_CHANNEL` · charge trop grosse · un abonnement vers le réseau interne
+- Plus rien n'arrive après un changement de clé (403)
+- Les abonnements morts s'accumulent
 
 **Codes d'erreur — que faire**
 
