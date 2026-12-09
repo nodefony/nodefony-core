@@ -130,7 +130,7 @@ jobs:
           cache: npm
 
       - name: Install dependencies
-        run: npm ci --no-audit --no-fund
+        run: node scripts/ci/retry-pull.mjs npm ci --no-audit --no-fund
 
       # Le scénario `pm` installe l'application AVEC le gestionnaire éprouvé,
       # sur l'hôte : il doit y être. yarn 1 est déjà sur l'exécuteur. Les

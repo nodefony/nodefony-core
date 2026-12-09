@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
- * Télécharger une image Docker en survivant à une panne RÉSEAU passagère — et
- * à elle seule.
+ * Télécharger — une image Docker, les dépendances d'un `npm ci` — en survivant
+ * à une panne RÉSEAU passagère, et à elle seule.
  *
  * Pourquoi ce fichier existe. Un téléchargement coupé en route
  * (`short read: … unexpected EOF`, vécu sur quay.io) faisait échouer un banc
@@ -9,6 +9,13 @@
  * généré, puis l'étape « Démarrer Keycloak » des tests d'intégration. Une
  * seule règle pour les deux : le banc l'importe, les workflows lancent la CLI
  * avant chaque `docker compose … up` (gate : `retry-pull.test.mjs`).
+ *
+ * Même rouge pour rien côté npm : sous Windows, `better-sqlite3` se recompile
+ * pendant `npm ci`, et `node-gyp` y télécharge les en-têtes de Node — une
+ * coupure (`TypeError: terminated`, run 48402069996) faisait échouer
+ * l'installation, puis bloquait la relance automatique des jobs macOS jamais
+ * attribués (`rerun-unacquired.mjs` refuse de relancer à côté d'un vrai
+ * rouge). Tout `npm ci` des workflows passe donc par ici (même gate).
  *
  * Pourquoi réessayer SEULEMENT sur un motif réseau. Une image introuvable, un
  * nom ou une étiquette faux sont des fautes du décor : les réessayer
@@ -20,11 +27,16 @@
  * Usage : node scripts/ci/retry-pull.mjs [--] <commande…>
  *
  * @usage node scripts/ci/retry-pull.mjs [--] docker compose -f docker/docker-compose.yml --profile keycloak pull keycloak
+ * @usage node scripts/ci/retry-pull.mjs npm ci --no-audit --no-fund
  */
 import { spawnSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
 
-/** Ce qu'écrivent Docker et son registre quand le RÉSEAU lâche, pas le décor. */
+/**
+ * Ce qu'écrivent Docker, npm et leurs registres quand le RÉSEAU lâche, pas le
+ * décor. Un paquet introuvable (`E404`), un verrou désaccordé (`EUSAGE`), une
+ * compilation en échec, eux, ne figurent pas ici : ils échouent du premier coup.
+ */
 const TRANSIENT_PULL_FAILURES = [
   /unexpected EOF/iu,
   /short read/iu,
@@ -35,6 +47,11 @@ const TRANSIENT_PULL_FAILURES = [
   /request canceled/iu,
   /\b50[234]\b.{0,40}(Bad Gateway|Service Unavailable|Gateway Time-?out)/iu,
   /toomanyrequests/iu,
+  // npm et node-gyp (undici) : connexion coupée, délai, résolution passagère.
+  /TypeError: terminated/u,
+  /\b(?:ECONNRESET|ETIMEDOUT|EAI_AGAIN)\b/u,
+  /socket hang up/iu,
+  /npm (?:error|ERR!) network/u,
 ];
 
 /**
@@ -102,9 +119,15 @@ export function pullWithRetry(pull, options = {}) {
  * @returns {{ status: number | null, output: string }}
  */
 export function runOnce(command) {
-  const res = spawnSync(command[0], command.slice(1), {
+  // `shell` : `npm` est un `.cmd` sous Windows, que `spawnSync` seul ne lance
+  // pas (même choix que `run-watched.mjs`). Les arguments viennent des
+  // workflows, jamais d'une entrée extérieure. Délai : un `npm ci` à froid sous
+  // Windows dépasse dix minutes ; le plafond du job reste le vrai garde-fou.
+  const res = spawnSync(command.join(" "), {
     encoding: "utf8",
-    timeout: 600_000,
+    shell: true,
+    timeout: 1_800_000,
+    maxBuffer: 64 * 1024 * 1024,
   });
   const stdout = res.stdout ?? "";
   // Un exécutable introuvable ne passe que par `error` : le nommer.

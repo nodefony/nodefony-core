@@ -284,7 +284,7 @@ jobs:
         uses: ./.github/actions/redis
 
       - name: Install dependencies
-        run: npm ci --no-audit --no-fund
+        run: node scripts/ci/retry-pull.mjs npm ci --no-audit --no-fund
 
       - name: Build workspaces
         run: npm run build
@@ -483,7 +483,7 @@ jobs:
         uses: ./.github/actions/redis
 
       - name: Install dependencies
-        run: npm ci --no-audit --no-fund
+        run: node scripts/ci/retry-pull.mjs npm ci --no-audit --no-fund
 
       - name: Build workspaces
         run: npm run build
@@ -594,7 +594,7 @@ jobs:
           done
 
       - name: Install dependencies
-        run: npm ci --no-audit --no-fund
+        run: node scripts/ci/retry-pull.mjs npm ci --no-audit --no-fund
 
       - name: Build workspaces
         run: npm run build
@@ -697,7 +697,7 @@ jobs:
           name: nf-outage-mongo
 
       - name: Install dependencies
-        run: npm ci --no-audit --no-fund
+        run: node scripts/ci/retry-pull.mjs npm ci --no-audit --no-fund
 
       - name: Build workspaces
         run: npm run build

@@ -184,7 +184,7 @@ jobs:
           npm config get registry
 
       - name: Install dependencies
-        run: npm ci --no-audit --no-fund
+        run: node scripts/ci/retry-pull.mjs npm ci --no-audit --no-fund
 
       - name: Build workspaces (turbo)
         run: node scripts/ci/run-watched.mjs npm run build
@@ -819,7 +819,7 @@ jobs:
           key: mongodb-binaries-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('src/packages/@nodefony/mongoose/package.json') }}
 
       - name: Install dependencies
-        run: npm ci --no-audit --no-fund
+        run: node scripts/ci/retry-pull.mjs npm ci --no-audit --no-fund
 
       # Cache absent : télécharger ICI, sous son nom et avec son délai. Pas
       # pendant `npm ci` (désactivé en tête du workflow), ni pendant les tests, où
@@ -940,7 +940,7 @@ jobs:
           cache: "npm"
 
       - name: Install dependencies
-        run: npm ci --no-audit --no-fund
+        run: node scripts/ci/retry-pull.mjs npm ci --no-audit --no-fund
 
       - name: Build workspaces
         run: node scripts/ci/run-watched.mjs npm run build
@@ -1101,7 +1101,7 @@ jobs:
           cache: "npm"
 
       - name: Install dependencies
-        run: npm ci --no-audit --no-fund
+        run: node scripts/ci/retry-pull.mjs npm ci --no-audit --no-fund
 
       - name: Build workspaces
         run: node scripts/ci/run-watched.mjs npm run build
@@ -1522,7 +1522,7 @@ jobs:
         uses: ./.github/actions/mongo
 
       - name: Install dependencies
-        run: npm ci --no-audit --no-fund
+        run: node scripts/ci/retry-pull.mjs npm ci --no-audit --no-fund
 
       - name: Build workspaces
         run: node scripts/ci/run-watched.mjs npm run build

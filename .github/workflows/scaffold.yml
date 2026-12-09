@@ -166,7 +166,7 @@ jobs:
           node -e "console.log('tmpdir', require('node:os').tmpdir())"
 
       - name: Install dependencies
-        run: npm ci --no-audit --no-fund
+        run: node scripts/ci/retry-pull.mjs npm ci --no-audit --no-fund
 
       # Prérequis EXPLICITE du banc, et le plus coûteux à rater : les tarballs
       # sont fabriqués depuis `dist/`. Sans build, le banc éprouverait un
@@ -448,7 +448,7 @@ jobs:
           cache: "npm"
 
       - name: Install dependencies
-        run: npm ci --no-audit --no-fund
+        run: node scripts/ci/retry-pull.mjs npm ci --no-audit --no-fund
 
       - name: Build workspaces (turbo)
         run: npm run build
@@ -649,7 +649,7 @@ jobs:
           cache: "npm"
 
       - name: Install dependencies
-        run: npm ci --no-audit --no-fund
+        run: node scripts/ci/retry-pull.mjs npm ci --no-audit --no-fund
 
       - name: Build workspaces (turbo)
         run: npm run build
@@ -742,7 +742,7 @@ jobs:
           version: "12"
 
       - name: Install dependencies
-        run: npm ci --no-audit --no-fund
+        run: node scripts/ci/retry-pull.mjs npm ci --no-audit --no-fund
 
       - name: Build workspaces (turbo)
         run: node scripts/ci/run-watched.mjs npm run build
