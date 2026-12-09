@@ -139,8 +139,8 @@ export const SCAFFOLD_VERSIONS: Record<string, string> = {
   "@angular/core": "~22.3.2",
   "@angular/common": "~22.3.2",
   "@angular/platform-browser": "~22.3.2",
-  "@analogjs/vite-plugin-angular": "^3.0.1",
-  "@angular/build": "~22.3.0",
+  "@analogjs/vite-plugin-angular": "^3.1.0",
+  "@angular/build": "~22.3.1",
   "@angular/compiler-cli": "~22.3.2",
 };
 

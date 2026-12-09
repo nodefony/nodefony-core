@@ -631,7 +631,9 @@ const websocketSchema = z
       .positive()
       .default(5000)
       .describe(
-        "Timeout (ms) de fermeture propre avant destruction de la socket.",
+        "Timeout (ms) de fermeture propre avant destruction de la socket. Lu par Nodefony " +
+          "(arrêt) ET transmis à `ws` (attente de la poignée de fermeture) : même sens. " +
+          "Défaut 5 s, plus court que les 30 s de `ws`.",
       ),
     maxPayload: z
       .number()
@@ -739,6 +741,27 @@ const websocketSchema = z
           "jusqu'à l'épuisement du process. Un pair sain n'a jamais plus de quelques pongs en " +
           "vol. 0 = sans borne (vulnérable). Défaut 60, celui de `ws`.",
       ),
+    maxFragments: z
+      .number()
+      .int()
+      .nonnegative()
+      .default(16 * 1024)
+      .describe(
+        "Nombre maximal de fragments d'un même message (ws@8.21+). Borne la mémoire face à " +
+          "un pair qui découpe un message en une multitude de fragments minuscules : chacun " +
+          "coûte une entrée en mémoire, que `maxPayload` ne compte pas. Un navigateur ne " +
+          "fragmente presque jamais. 0 = sans borne (vulnérable). Défaut 16 384, celui de `ws`.",
+      ),
+    maxBufferedChunks: z
+      .number()
+      .int()
+      .nonnegative()
+      .default(256 * 1024)
+      .describe(
+        "Nombre maximal de morceaux reçus du réseau en attente d'analyse (ws@8.21+). Borne la " +
+          "mémoire face à un pair qui envoie une rafale de tout petits paquets TCP. " +
+          "0 = sans borne (vulnérable). Défaut 262 144, celui de `ws`.",
+      ),
     allowSynchronousEvents: z
       .boolean()
       .default(true)
@@ -815,7 +838,8 @@ const websocketSchema = z
       "donc NON exposé : `server`/`host`/`port`/`noServer` (forcé à `noServer` : l'upgrade du serveur " +
       "HTTP passe d'abord par le proxy inverse, puis par `ws`), " +
       "`clientTracking` (forcé true — requis par broadcast() + heartbeat), `backlog` (celui du " +
-      "serveur HTTP). `keepalive*`/`closeTimeout` sont des knobs Nodefony, pas des options `ws`.",
+      "serveur HTTP). `keepalive*` sont des knobs Nodefony, pas des options `ws` ; " +
+      "`closeTimeout` est lu par les deux, dans le même sens.",
   );
 
 // ───────────────────────── statics (loose → serve-static) ───────────────────

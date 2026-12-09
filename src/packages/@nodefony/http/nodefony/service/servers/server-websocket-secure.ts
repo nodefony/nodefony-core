@@ -81,8 +81,9 @@ class WebsocketSecure extends Service {
         }
         // Options `ws` issues de la config (perMessageDeflate, skipUTF8Validation,
         // autoPong, allowSynchronousEvents, maxPayload…) transmises telles quelles ;
-        // `ws` ignore les knobs Nodefony (keepalive*/closeTimeout, qui ne sont PAS des
-        // options `ws`). On force ce que Nodefony gère : `noServer` (cf plus bas) +
+        // `ws` ignore les knobs Nodefony (keepalive*, qui ne sont PAS des options
+        // `ws`) ; `closeTimeout` est lu par les deux, dans le même sens.
+        // On force ce que Nodefony gère : `noServer` (cf plus bas) +
         // `clientTracking` (requis par broadcast() et le heartbeat).
         // RFC 6455 §7.4.1 : `maxPayload` → close 1009 « Message Too Big ».
         // `noServer` : l'upgrade passe d'abord par le proxy inverse, puis ici
