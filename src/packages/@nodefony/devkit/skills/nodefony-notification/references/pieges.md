@@ -1261,30 +1261,94 @@ element`), pas le nom de la propriété. Seule une propriété inconnue des
 - **Geste** : rien. Un abonnement réellement mort est signalé au réessai suivant (5 s). Ne pas
   ajouter de second compteur côté application : il retarderait d'autant le retrait.
 
+## SMS et poussée mobile (`sms`, `mobilePush`)
+
+### `NOTIFICATION_UNKNOWN_CHANNEL` sur `sms` ou `mobilePush`
+
+- **Cause** : le module DÉCLARE le type des deux canaux, pas leur canal : aucun fournisseur n'est
+  inscrit.
+- **Geste** : installer le paquet du fournisseur, ou inscrire le sien —
+  `registerChannel(new SmsChannel(fournisseur))` à `onKernelBoot` du module qui l'apporte.
+
+### `NOTIFICATION_INVALID_MESSAGE` sur `to`
+
+- **Cause** : numéro national (`0612…`), espaces, tirets, chiffres non latins (pleine chasse,
+  arabes-indiens), fin de ligne. Le canal n'accepte que l'E.164 : `+`, indicatif du pays (jamais
+  `0`), 15 chiffres au plus.
+- **Geste** : normaliser à la SAISIE (formulaire, profil), pas à l'envoi — un numéro rangé en E.164
+  part tel quel chez tous les fournisseurs.
+
+### `NOTIFICATION_SMS_RECIPIENT_REFUSED`
+
+- **Cause** : le fournisseur déclare `fixedRecipient` (il n'écrit qu'à la ligne de son titulaire,
+  comme l'envoi gratuit de certains opérateurs) et le message vise un autre numéro. Refus AU DÉPÔT,
+  rien n'est rangé ; le contexte nomme le fournisseur, jamais le numéro.
+- **Geste** : c'est une alerte d'exploitant, pas un envoi à des clients : prendre un fournisseur
+  qui choisit son destinataire.
+
+### TS2717 en déclarant `sms` au registre
+
+- **Cause** : l'application (ou un ancien exemple) augmente `INotificationChannelRegistry` avec
+  `sms` ou `mobilePush`, que le module déclare déjà.
+- **Geste** : retirer la déclaration ; `ISmsMessage` et `IMobilePushMessage` sont les types. Un
+  canal que le module ne connaît pas prend un nom libre.
+
+### `failed` au premier 503 de l'opérateur
+
+- **Cause** : le fournisseur LÈVE une exception sur une erreur HTTP ; la file compte une exception
+  comme un échec définitif.
+- **Geste** : rendre `"retry"` sur 429, 5xx, délai et coupure réseau ; `"failed"` sur un refus
+  définitif ; ne lever que sur un défaut de programmation.
+
+### Deux SMS facturés pour un message
+
+- **Cause** : réponse perdue après l'envoi, la file réessaie, l'opérateur envoie une seconde fois.
+- **Geste** : transmettre `delivery.messageId` (le même à chaque essai) en clé d'idempotence de
+  l'opérateur ; côté APNs, en `apns-collapse-id` (64 octets au plus). Ne jamais ajouter de réessai
+  DANS le fournisseur : il doublerait ceux de la file.
+
+### `NOTIFICATION_INVALID_DATA` sur un `data` pourtant petit
+
+- **Cause** : la borne de 4 096 octets UTF-8 porte sur `title` + `body` + `data` sérialisé
+  ENSEMBLE (plafond d'APNs et de FCM) ; les textes ont pris la place. Un « é » pèse deux octets,
+  un émoji quatre.
+- **Geste** : raccourcir les textes, ou ne passer qu'un identifiant dans `data`, que l'application
+  résout en s'ouvrant.
+
+### Un `maxTextLength` plus grand ne relève pas la borne
+
+- **Symptôme** : un fournisseur déclare `maxTextLength: 5000`, un texte de 2 000 caractères est
+  refusé.
+- **Cause** : la borne du module (1 600 unités UTF-16, une dizaine de segments) est un plafond ; le
+  fournisseur ne peut que la RÉDUIRE.
+- **Geste** : un texte plus long n'est pas un SMS — courriel ou `inApp`.
+
 ## Codes d'erreur — que faire
 
-| Code                                              | Que faire                                                                                                                                                                                          |
-| ------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `NOTIFICATION_UNKNOWN_CHANNEL`                    | `mail` : poser `NF_NOTIFICATION_MAIL_URL` ; `chat` : installer `@nodefony/security` ; `webPush` : poser la clé VAPID ET installer `@nodefony/security` ; un canal maison s'inscrit avant `onReady` |
-| `NOTIFICATION_CHANNEL_UNAVAILABLE`                | `inApp` : installer et déclarer `@nodefony/realtime`                                                                                                                                               |
-| `NOTIFICATION_INVALID_MESSAGE`                    | message `inApp`, `chat` ou `webPush` : corriger le champ nommé (`context.field`) ; `chat` sans adresse → `NF_NOTIFICATION_CHAT_URL` ; `webPush` → `subscription.toJSON()` entier                   |
-| `NOTIFICATION_INVALID_DATA`                       | `data` / `body` : objet JSON simple (ni `Date`, ni octets, ni classe), sous la taille nommée                                                                                                       |
-| `NOTIFICATION_MAIL_INVALID`                       | corriger le champ nommé (`context.field`)                                                                                                                                                          |
-| `NOTIFICATION_MAIL_HEADER_INJECTION`              | retirer la fin de ligne du sujet, de l'adresse ou du nom de pièce                                                                                                                                  |
-| `NOTIFICATION_TEMPLATE_NOT_FOUND`                 | nom, module ou langue (`--locale`)                                                                                                                                                                 |
-| `NOTIFICATION_TEMPLATE_INVALID`                   | ouvrir l'aperçu ; clé de `data` réservée ; sujet sur une ligne                                                                                                                                     |
-| `NOTIFICATION_PUBLIC_URL_MISSING`                 | `NF_NOTIFICATION_PUBLIC_URL`, CI comprise                                                                                                                                                          |
-| `NOTIFICATION_LINK_INVALID`                       | `link("/chemin")` ; un site tiers en `href` littéral                                                                                                                                               |
-| `NOTIFICATION_INLINER_UNAVAILABLE`                | le moteur de styles en ligne ne charge pas : lire le journal, signaler la plateforme                                                                                                               |
-| `NOTIFICATION_ATTACHMENT_*`                       | voir « Une pièce jointe refusée au dépôt »                                                                                                                                                         |
-| `NOTIFICATION_INVALID_PURPOSE` / `_INVALID_TOPIC` | `transactional` ou `promotional` ; sujet de 1 à 64 caractères `[A-Za-z0-9._:-]`                                                                                                                    |
-| `NOTIFICATION_PROMOTIONAL_RECIPIENT`              | un seul destinataire, ni `cc` ni `bcc`                                                                                                                                                             |
-| `NOTIFICATION_PROMOTIONAL_UNSUPPORTED`            | le canal ne fournit pas `recipientOf` et `prepare` : il ne porte pas de publicité                                                                                                                  |
-| `NOTIFICATION_UNSUBSCRIBE_UNAVAILABLE`            | clé ≥ 32 caractères, `publicUrl` HTTPS, une base                                                                                                                                                   |
-| `NOTIFICATION_RECIPIENT_UNSUBSCRIBED`             | normal : ne pas réessayer                                                                                                                                                                          |
-| `NOTIFICATION_INVALID_CHANNEL` / `_CHANNEL_TAKEN` | nom `[A-Za-z0-9._:-]{1,32}`, un canal par nom                                                                                                                                                      |
-| `NOTIFICATION_INVALID_DELAY` / `_INVALID_TIMEOUT` | nombres finis, bornés (voir plus haut)                                                                                                                                                             |
-| `NOTIFICATION_NOT_STARTED`                        | envoyer après le démarrage du Kernel                                                                                                                                                               |
-| `NOTIFICATION_TRANSACTION_WITHOUT_COMMIT_HOOK`    | transaction qui expose `afterCommit`                                                                                                                                                               |
-| `NOTIFICATION_STORE_UNAVAILABLE`                  | production seulement : le `store` nommé ne s'ouvre pas, ou n'existe pas (le message dit alors « inconnu » et liste les rangements) ; `auto`, `memory`, `drizzle`, `mongoose`                       |
-| `NOTIFICATION_ATTACHMENT_SOURCE_TAKEN`            | deux lecteurs de pièces sous le même nom : nommer le sien autrement                                                                                                                                |
+| Code                                              | Que faire                                                                                                                                                                                                                                                                                |
+| ------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `NOTIFICATION_UNKNOWN_CHANNEL`                    | `mail` : poser `NF_NOTIFICATION_MAIL_URL` ; `chat` : installer `@nodefony/security` ; `webPush` : poser la clé VAPID ET installer `@nodefony/security` ; `sms`/`mobilePush` : inscrire un fournisseur (`registerChannel(new SmsChannel(f))`) ; un canal maison s'inscrit avant `onReady` |
+| `NOTIFICATION_CHANNEL_UNAVAILABLE`                | `inApp` : installer et déclarer `@nodefony/realtime`                                                                                                                                                                                                                                     |
+| `NOTIFICATION_INVALID_MESSAGE`                    | message `inApp`, `chat` ou `webPush` : corriger le champ nommé (`context.field`) ; `chat` sans adresse → `NF_NOTIFICATION_CHAT_URL` ; `webPush` → `subscription.toJSON()` entier ; `sms` → `to` en E.164 ; `mobilePush` → textes ≤ 4 096 octets                                          |
+| `NOTIFICATION_INVALID_DATA`                       | `data` / `body` : objet JSON simple (ni `Date`, ni octets, ni classe), sous la taille nommée                                                                                                                                                                                             |
+| `NOTIFICATION_SMS_RECIPIENT_REFUSED`              | le fournisseur n'écrit qu'à son titulaire (`fixedRecipient`) : en prendre un qui choisit son destinataire                                                                                                                                                                                |
+| `NOTIFICATION_INVALID_PROVIDER`                   | déclaration du fournisseur fautive (`context.field`) : `name` vide, `fixedRecipient` hors E.164, `maxTextLength` non entier ≥ 1                                                                                                                                                          |
+| `NOTIFICATION_MAIL_INVALID`                       | corriger le champ nommé (`context.field`)                                                                                                                                                                                                                                                |
+| `NOTIFICATION_MAIL_HEADER_INJECTION`              | retirer la fin de ligne du sujet, de l'adresse ou du nom de pièce                                                                                                                                                                                                                        |
+| `NOTIFICATION_TEMPLATE_NOT_FOUND`                 | nom, module ou langue (`--locale`)                                                                                                                                                                                                                                                       |
+| `NOTIFICATION_TEMPLATE_INVALID`                   | ouvrir l'aperçu ; clé de `data` réservée ; sujet sur une ligne                                                                                                                                                                                                                           |
+| `NOTIFICATION_PUBLIC_URL_MISSING`                 | `NF_NOTIFICATION_PUBLIC_URL`, CI comprise                                                                                                                                                                                                                                                |
+| `NOTIFICATION_LINK_INVALID`                       | `link("/chemin")` ; un site tiers en `href` littéral                                                                                                                                                                                                                                     |
+| `NOTIFICATION_INLINER_UNAVAILABLE`                | le moteur de styles en ligne ne charge pas : lire le journal, signaler la plateforme                                                                                                                                                                                                     |
+| `NOTIFICATION_ATTACHMENT_*`                       | voir « Une pièce jointe refusée au dépôt »                                                                                                                                                                                                                                               |
+| `NOTIFICATION_INVALID_PURPOSE` / `_INVALID_TOPIC` | `transactional` ou `promotional` ; sujet de 1 à 64 caractères `[A-Za-z0-9._:-]`                                                                                                                                                                                                          |
+| `NOTIFICATION_PROMOTIONAL_RECIPIENT`              | un seul destinataire, ni `cc` ni `bcc`                                                                                                                                                                                                                                                   |
+| `NOTIFICATION_PROMOTIONAL_UNSUPPORTED`            | le canal ne fournit pas `recipientOf` et `prepare` : il ne porte pas de publicité                                                                                                                                                                                                        |
+| `NOTIFICATION_UNSUBSCRIBE_UNAVAILABLE`            | clé ≥ 32 caractères, `publicUrl` HTTPS, une base                                                                                                                                                                                                                                         |
+| `NOTIFICATION_RECIPIENT_UNSUBSCRIBED`             | normal : ne pas réessayer                                                                                                                                                                                                                                                                |
+| `NOTIFICATION_INVALID_CHANNEL` / `_CHANNEL_TAKEN` | nom `[A-Za-z0-9._:-]{1,32}`, un canal par nom                                                                                                                                                                                                                                            |
+| `NOTIFICATION_INVALID_DELAY` / `_INVALID_TIMEOUT` | nombres finis, bornés (voir plus haut)                                                                                                                                                                                                                                                   |
+| `NOTIFICATION_NOT_STARTED`                        | envoyer après le démarrage du Kernel                                                                                                                                                                                                                                                     |
+| `NOTIFICATION_TRANSACTION_WITHOUT_COMMIT_HOOK`    | transaction qui expose `afterCommit`                                                                                                                                                                                                                                                     |
+| `NOTIFICATION_STORE_UNAVAILABLE`                  | production seulement : le `store` nommé ne s'ouvre pas, ou n'existe pas (le message dit alors « inconnu » et liste les rangements) ; `auto`, `memory`, `drizzle`, `mongoose`                                                                                                             |
+| `NOTIFICATION_ATTACHMENT_SOURCE_TAKEN`            | deux lecteurs de pièces sous le même nom : nommer le sien autrement                                                                                                                                                                                                                      |

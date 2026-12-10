@@ -188,8 +188,8 @@ source: "docs/skills/index.md"
     "desc": "Conduit une tâche de développement de bout en bout dans une application Nodefony — comprendre le code en place, choisir la bonne façade, générer plutôt qu'écrire à la main, retrouver la référence installée qu'une recherche ordinaire ne voit pas, puis prouver que c'est fait — et se charge AVANT…",
     "meta": "🟢 conforme v1.4.0 · ⚙️ 1 script · 📎 2 réf" },
   { "icon": "🔧", "title": "notification", "href": "nodefony-notification.md",
-    "desc": "Envoie un message depuis une application Nodefony par `@nodefony/notification` : courriel (gabarit généré, traduit, contrôlé), notification dans l'application ouverte (`inApp`), alerte vers une messagerie d'équipe (`chat` : Slack, Mattermost, Teams, Discord) et notification du navigateur…",
-    "meta": "🟢 conforme v1.2.1 · ⚙️ 1 script · 📎 3 réf" },
+    "desc": "Envoie un message depuis une application Nodefony par `@nodefony/notification` : courriel (gabarit généré, traduit, contrôlé), notification dans l'application (`inApp`), messagerie d'équipe (`chat` : Slack, Teams, Discord), notification du navigateur (`webPush`, VAPID), SMS et poussée vers une…",
+    "meta": "🟢 conforme v1.3.0 · ⚙️ 1 script · 📎 3 réf" },
   { "icon": "🔧", "title": "protect-route", "href": "nodefony-protect-route.md",
     "desc": "Réserve une route ou une page d'une application Nodefony aux personnes habilitées, par les briques du framework plutôt que par un contrôle écrit dans l'action. Porte les deux étages (zone du pare-feu et garde par route), la hiérarchie de rôles, le renvoi de l'anonyme vers la page de connexion,…",
     "meta": "🟢 conforme" },
@@ -243,7 +243,7 @@ source: "docs/skills/index.md"
 | [`nodefony-add-service`](nodefony-add-service.md) | — | 120 | 0 | 0 | ✅ |
 | [`nodefony-authentication`](nodefony-authentication.md) | 1.0.0 | 220 | 0 | 0 | ✅ |
 | [`nodefony-dev`](nodefony-dev.md) | 1.4.0 | 495 | 2 | 1 | ✅ |
-| [`nodefony-notification`](nodefony-notification.md) | 1.2.1 | 530 | 3 | 1 | ✅ |
+| [`nodefony-notification`](nodefony-notification.md) | 1.3.0 | 423 | 3 | 1 | ✅ |
 | [`nodefony-protect-route`](nodefony-protect-route.md) | — | 357 | 0 | 0 | ✅ |
 | [`nodefony-troubleshoot`](nodefony-troubleshoot.md) | 1.1.0 | 208 | 0 | 1 | ✅ |
 | [`nodefony-upgrade`](nodefony-upgrade.md) | 1.4.0 | 136 | 0 | 0 | ✅ |

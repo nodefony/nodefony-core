@@ -1,19 +1,19 @@
 ---
 name: nodefony-notification
 metadata:
-  version: 1.2.1
+  version: 1.3.0
 description: >
   Envoie un message depuis une application Nodefony par `@nodefony/notification` : courriel
-  (gabarit généré, traduit, contrôlé), notification dans l'application ouverte (`inApp`), alerte
-  vers une messagerie d'équipe (`chat` : Slack, Mattermost, Teams, Discord) et notification du
-  navigateur application fermée (`webPush`, VAPID, service worker). Porte la preuve avant de dire
-  « envoyé » ou « affiché » — `notification:check`, aperçu, Mailpit, vrai fournisseur — et plus
-  de cent pièges vécus (Gmail, Outlook, SMTP réel, DKIM, DNS, désinscription, présence, abonnement
-  expiré). À charger AVANT d'écrire un gabarit ou un appel d'envoi. Déclencheurs : "envoyer un
-  courriel", "mail de bienvenue", "newsletter", "mon mail arrive en spam", "le mail s'affiche mal
-  dans Gmail", "configurer SMTP", "Mailpit", "DKIM", "lien de désinscription", "cloche de
-  notifications", "alerter le canal Slack", "webhook Teams", "sendTemplate", "notification push",
-  "Web Push", "service worker", "la notification ne s'affiche pas", "clé VAPID".
+  (gabarit généré, traduit, contrôlé), notification dans l'application (`inApp`), messagerie
+  d'équipe (`chat` : Slack, Teams, Discord), notification du navigateur (`webPush`, VAPID), SMS
+  et poussée vers une application mobile (`sms`, `mobilePush` : brancher un fournisseur). Porte
+  la preuve avant de dire « envoyé » — `notification:check`, aperçu, Mailpit, vrai fournisseur —
+  et plus de cent pièges vécus (Gmail, Outlook, SMTP, DKIM, DNS, désinscription, abonnement
+  expiré, numéro E.164). À charger AVANT d'écrire un gabarit, un appel d'envoi ou un fournisseur.
+  Déclencheurs : "envoyer un courriel", "mail de bienvenue", "newsletter", "mon mail arrive en
+  spam", "le mail s'affiche mal dans Gmail", "configurer SMTP", "Mailpit", "DKIM", "lien de
+  désinscription", "cloche de notifications", "alerter le canal Slack", "notification push",
+  "service worker", "clé VAPID", "envoyer un SMS", "fournisseur SMS", "notifier le téléphone".
 ---
 
 # notification — un message qui arrive, et qui s'affiche
@@ -21,7 +21,7 @@ description: >
 > 🧭 **Tu es arrivé ici directement ? Charge aussi `nodefony-dev`** — il porte la conduite
 > commune (par où commencer, comment prouver que c'est fait). Cette page-ci ne couvre QUE l'envoi
 > d'un message : courriel (§2.1 à §2.8), dans l'application et vers une messagerie d'équipe (§2.9),
-> notification du navigateur application fermée (§2.10).
+> notification du navigateur application fermée (§2.10), SMS et poussée mobile (§2.11).
 >
 > La documentation complète du module est INSTALLÉE avec lui, et `rg` ne descend pas dans
 > `node_modules`. Une commande la lit, avec la ligne exacte :
@@ -41,6 +41,7 @@ description: >
 | Notifier un compte DANS l'application ouverte (cloche, toast) — `inApp` | **celui-ci** (§2.9)             |
 | Alerter une messagerie d'équipe (Slack, Mattermost, Teams) — `chat`     | **celui-ci** (§2.9)             |
 | Notifier le navigateur, application fermée — `webPush`                  | **celui-ci** (§2.10)            |
+| SMS, poussée vers une application mobile — `sms`, `mobilePush`          | **celui-ci** (§2.11)            |
 | Un canal temps réel PROPRE à l'application (salon, flux, présence)      | `nodefony-add-realtime-channel` |
 | Appeler l'envoi depuis un service métier (injection, durée de vie)      | `nodefony-add-service`          |
 | Réserver la route qui déclenche l'envoi                                 | `nodefony-protect-route`        |
@@ -166,10 +167,7 @@ croissant) ; un refus définitif (5xx) ne se réessaie pas. L'issue se lit au jo
   et rien ne part si elle est annulée.
 - **Dans l'application, vers une messagerie d'équipe** : §2.9.
 - **Notification du navigateur, application fermée** : §2.10.
-- **SMS, poussée vers une application mobile** : le module DÉCLARE les canaux `sms` et `mobilePush`
-  (ne pas les redéclarer au registre : TS2717) ; un fournisseur s'inscrit par
-  `registerChannel(new SmsChannel(fournisseur))` avant `onReady`, et `MemorySmsProvider` le remplace
-  dans un test — documentation du module, « SMS et poussée mobile ».
+- **SMS, poussée vers une application mobile** : §2.11.
 - **Un canal que le module ne connaît pas** : il se déclare au registre `INotificationChannelRegistry`
   et s'inscrit par `registerChannel` avant `onReady` — documentation du module, « Écrire un canal ».
 
@@ -313,215 +311,107 @@ sinon WARNING au démarrage, et un service peut refuser le jeton.
 Prouver l'AFFICHAGE, pas le 201 : `registration.getNotifications()` dans le service worker (la sonde
 de `nodefony-browser`, famille `notifications`, le relève), ou l'œil de l'utilisateur.
 
+### 2.11 SMS et poussée vers une application mobile (`sms`, `mobilePush`)
+
+Le module DÉCLARE les deux canaux et porte leurs gardes ; il ne livre AUCUN fournisseur : l'API
+d'un opérateur SMS, d'APNs ou de FCM vit dans un paquet à part (ADR-0031 N9). Sans fournisseur
+inscrit, l'envoi rend `NOTIFICATION_UNKNOWN_CHANNEL`. Ne jamais redéclarer `sms` ni `mobilePush`
+au registre (TS2717) : `ISmsMessage` et `IMobilePushMessage` sont les types.
+
+```ts
+// Le paquet du fournisseur : un nom, un appel, un verdict.
+class OperatorSms implements ISmsProvider {
+  readonly name = "operator";
+  async deliver(
+    message: ISmsMessage,
+    delivery: IChannelDelivery,
+  ): Promise<DeliveryOutcome> {
+    // POST à l'opérateur, delivery.messageId en clé d'idempotence (le même à chaque essai)
+    return "sent"; // 429 ou 5xx → "retry" ; autre refus → "failed"
+  }
+}
+// Son module l'inscrit à onKernelBoot — AVANT onReady, où la file reprend les messages rangés :
+this.kernel?.container
+  ?.get<INotificationService>("notification")
+  ?.registerChannel(new SmsChannel(new OperatorSms()));
+
+// L'application, partout :
+await this.notifications.send("sms", {
+  to: "+33612345678",
+  text: "Code : 482913",
+});
+await this.notifications.send("mobilePush", { token, title, body, data, ttl });
+```
+
+Gardes, au dépôt ET avant chaque remise : `to` en E.164 (`+33…` — ni `0612…`, ni espace) ;
+`text` non vide, 1 600 unités UTF-16 au plus (un émoji en vaut deux), ou le `maxTextLength` du
+fournisseur, qui RÉDUIT la borne sans jamais la relever. `mobilePush` : jeton ASCII visible,
+`ttl` de 0 à 2 419 200 s, et `title` + `body` + `data` sérialisé ≤ 4 096 octets UTF-8 ENSEMBLE —
+le plafond d'APNs comme de FCM. Un fournisseur qui n'écrit qu'à son titulaire le déclare
+(`fixedRecipient`) : tout autre numéro est refusé (`NOTIFICATION_SMS_RECIPIENT_REFUSED`, numéro
+jamais cité). Pas de publicité : aucune désinscription SMS. Le fournisseur ne réessaie JAMAIS
+lui-même, et une exception vaut `failed` : un incident passager se rend `"retry"`.
+
+Tests de l'application : `new SmsChannel(new MemorySmsProvider())` (et `MemoryMobilePushProvider`)
+— le VRAI canal, donc les vraies gardes ; `deliveries` rend chaque remise. Doc du module :
+« SMS et poussée mobile ».
+
 ## 3. Pièges — l'index
 
 Chaque piège a été rencontré en vrai. Le détail — symptôme, cause, geste — est dans
 [`references/pieges.md`](references/pieges.md), sous le même titre ; les normes citées sont dans
 [`references/normes.md`](references/normes.md).
 
-**Rendu du HTML selon la messagerie**
+**Rendu du HTML selon la messagerie** — Une image centrée par `margin: 0 auto` tombe à gauche dans Gmail · Corriger un rendu en RETIRANT un élément est une régression · Le « 100 % supporté » n'existe pas · Outlook Windows ignore `max-width`, et lit mal `<style>` · Le thème sombre est un bonus, jamais une exigence · Une marge latérale annule le centrage d'une table `align="center"` · Une image en `display: block` ne se centre plus par `align` · Un défaut de mise en page ne se voit qu'à l'écran
 
-- Une image centrée par `margin: 0 auto` tombe à gauche dans Gmail
-- Corriger un rendu en RETIRANT un élément est une régression
-- Le « 100 % supporté » n'existe pas
-- Outlook Windows ignore `max-width`, et lit mal `<style>`
-- Le thème sombre est un bonus, jamais une exigence
-- Une marge latérale annule le centrage d'une table `align="center"`
-- Une image en `display: block` ne se centre plus par `align`
-- Un défaut de mise en page ne se voit qu'à l'écran
+**Images intégrées (`cid:`)** — Une même image citée deux fois s'affiche en GRAND dans Apple Mail · Une image distante n'est pas une image intégrée · Les images hébergées par l'application ne s'affichent pas · Une image citée deux fois : le journal le dit
 
-**Images intégrées (`cid:`)**
+**Version texte** — Un HTML sans version texte se classe plus facilement en spam · Les lignes du texte se collent · Eta n'a pas la syntaxe de commentaire `<%#` d'EJS · Une apostrophe dans un commentaire `<% %>` fait refuser le gabarit
 
-- Une même image citée deux fois s'affiche en GRAND dans Apple Mail
-- Une image distante n'est pas une image intégrée
-- Les images hébergées par l'application ne s'affichent pas
-- Une image citée deux fois : le journal le dit
+**Encodage** — L'espace insécable sort en `&nbsp;` dans le HTML
 
-**Version texte**
+**Pièces jointes** — Les bornes du module, à connaître avant d'envoyer · Un gros fichier se lit par un lecteur, jamais en octets dans la file · Le HTML coupé par Gmail · Une pièce jointe refusée au dépôt : lire le code · Une pièce `disk` introuvable : échec définitif ou réessai ?
 
-- Un HTML sans version texte se classe plus facilement en spam
-- Les lignes du texte se collent
-- Eta n'a pas la syntaxe de commentaire `<%#` d'EJS
-- Une apostrophe dans un commentaire `<% %>` fait refuser le gabarit
+**Voir un gabarit avant de l'envoyer (aperçu de développement)** — Une variable absente ne se voit qu'à l'envoi · L'aperçu répond 404 · L'aperçu renvoie vers l'écran de connexion · `link()` est refusé dans l'aperçu aussi · Le thème sombre mesuré au navigateur piloté reste clair
 
-**Encodage**
+**Écrire un gabarit — données et mise en forme** — Partir d'un gabarit généré plutôt que d'une page blanche · Une date s'affiche la veille · Un total faux d'un centime · `preview.json` est commun à toutes les langues · Un verdict dit par la couleur seule · Une donnée nommée `link` ou `width` fait refuser le gabarit · `link()` refuse une adresse vers un site tiers · Un sujet bâti sur une saisie est refusé au dépôt · Le gabarit « conforme » ressemble à un courriel des années 90 · Un jeton d'exemple fait rougir le contrôle de secrets
 
-- L'espace insécable sort en `&nbsp;` dans le HTML
+**Preuve — avant de dire « envoyé »** — Un test Mailpit sauté compte comme VERT · Un test qui compare la sortie à elle-même ne prouve rien · Une preuve périmée « confirme » une correction · Le −1 de SpamAssassin dans Mailpit vient du décor · Mailpit dans Chrome n'est pas Gmail, ni Apple Mail · Le contrôle hors ligne et Mailpit jugent sur le même périmètre · SpamAssassin liste des règles à 0 point · `/sa-check` répond « File not found » ou « i/o timeout » · Mailpit est vide, alors que l'envoi a réussi · La route rend 500 en e2e, alors qu'elle envoie en développement
 
-**Pièces jointes**
+**Contrôler hors ligne (`notification:check`)** — Vert sur le poste, rouge en CI sur `NOTIFICATION_PUBLIC_URL_MISSING` · « ne se rend pas » sur un gabarit qui part très bien · `--locale xx` met tous les gabarits en échec · Un gabarit sans `<langue>.subject.eta` passe le contrôle · Déclarer une dégradation sous le mauvais nom ne l'excuse pas · Une couleur `rgb()` fait retirer toute la feuille · Contrôler le message COMPOSÉ, jamais la source du gabarit · Les codes de sortie, pour une CI
 
-- Les bornes du module, à connaître avant d'envoyer
-- Un gros fichier se lit par un lecteur, jamais en octets dans la file
-- Le HTML coupé par Gmail
-- Une pièce jointe refusée au dépôt : lire le code
-- Une pièce `disk` introuvable : échec définitif ou réessai ?
+**Signature DKIM par l'application** — Le relais signe `List-Unsubscribe`, mais pas `List-Unsubscribe-Post` · Une clé illisible part NON signée, sans erreur
 
-**Voir un gabarit avant de l'envoyer (aperçu de développement)**
+**Publier la clé publique dans le DNS** — Ne pas envoyer avant que la clé réponde · Le nom saisi en entier est doublé par la console · « Réglage non-valide » sur une valeur de 410 caractères · Le `%` en fin de clé copiée depuis le terminal · La réponse est un `CNAME` vers une page de parking · « La version de zone est activée », mais rien ne change · Le poste voit encore l'ancienne réponse
 
-- Une variable absente ne se voit qu'à l'envoi
-- L'aperçu répond 404
-- L'aperçu renvoie vers l'écran de connexion
-- `link()` est refusé dans l'aperçu aussi
-- Le thème sombre mesuré au navigateur piloté reste clair
+**Lire le verdict dans l'original reçu** — Deux signatures, deux verdicts · DMARC passe, mais pas grâce à votre signature · Toutes les messageries n'écrivent pas de verdict DKIM · Le lien lu dans la source est coupé (`=3D`, `=` en fin de ligne)
 
-**Écrire un gabarit — données et mise en forme**
+**Publicité désinscriptible** — Un envoi promotionnel refusé alors que « tout est configuré » · Le lien du corps et celui de l'en-tête diffèrent · Une désinscription au simple affichage · Le bouton « Se désabonner » n'apparaît pas partout · `List-Unsubscribe` arrive plié sur deux lignes · Un lien de désinscription vers `localhost` · Écrire sa propre route de désinscription · Un message différé n'est pas revérifié · Votre table d'inscriptions confond `Ada@x.fr` et `ada@x.fr` · Changer la clé de désinscription · Une publicité à plusieurs destinataires est refusée · `NOTIFICATION_RECIPIENT_UNSUBSCRIBED` n'est pas une panne · Un nouveau consentement ne lève pas le refus global · Un envoi promotionnel refusé pour sa forme · La base ne répond pas : la publicité est refusée, le service part · Le clic de désinscription répond 404, 400 ou 503 · Configuration de désinscription refusée au démarrage
 
-- Partir d'un gabarit généré plutôt que d'une page blanche
-- Une date s'affiche la veille
-- Un total faux d'un centime
-- `preview.json` est commun à toutes les langues
-- Un verdict dit par la couleur seule
-- Une donnée nommée `link` ou `width` fait refuser le gabarit
-- `link()` refuse une adresse vers un site tiers
-- Un sujet bâti sur une saisie est refusé au dépôt
-- Le gabarit « conforme » ressemble à un courriel des années 90
-- Un jeton d'exemple fait rougir le contrôle de secrets
+**Typer un canal de l'application** — `NotificationService` « n'existe plus » après avoir déclaré un canal (TS2305) · `registerChannel` refuse un canal pourtant conforme · Un nom de canal refusé à `registerChannel`
 
-**Preuve — avant de dire « envoyé »**
+**Vérifier une configuration en ligne de commande** — `notification:send` sort en 75 « pas encore remis » · Le message rangé ne part jamais après le 75 · `no such table: delivery_outbox` (code 70) · Un `&&` après la commande · Attendre l'issue depuis un test d'application · `--template` sans `--data` : l'essai part avec les valeurs d'exemple · `notification:send` refuse une combinaison d'options (code 1) · `sendAndWait` refusé avant tout dépôt
 
-- Un test Mailpit sauté compte comme VERT
-- Un test qui compare la sortie à elle-même ne prouve rien
-- Une preuve périmée « confirme » une correction
-- Le −1 de SpamAssassin dans Mailpit vient du décor
-- Mailpit dans Chrome n'est pas Gmail, ni Apple Mail
-- Le contrôle hors ligne et Mailpit jugent sur le même périmètre
-- SpamAssassin liste des règles à 0 point
-- `/sa-check` répond « File not found » ou « i/o timeout »
-- Mailpit est vide, alors que l'envoi a réussi
-- La route rend 500 en e2e, alors qu'elle envoie en développement
+**Envoi réel** — Un fournisseur SMTP impose son expéditeur · Un banc qui écrit dans une vraie boîte à chaque `npm test` · Rien ne part à l'extérieur sans accord · `NOTIFICATION_UNKNOWN_CHANNEL` au premier envoi · Refus « from manquant » · Un mot de passe SMTP avec `@`, `:`, `/` ou `%` · Un relais qui n'offre pas STARTTLS fait échouer l'envoi · Une option ajoutée à l'URL SMTP « ne fait rien » · Un courriel envoyé à soi-même « n'arrive pas » · Un identifiant rendu ne prouve pas la remise · Un rangement nommé qui ne s'ouvre pas · Une adresse refusée par le serveur se réessaie cinq fois · Envoyer trop tôt, ou dans une transaction
 
-**Contrôler hors ligne (`notification:check`)**
+**Dans l'application (`inApp`)** — `NOTIFICATION_CHANNEL_UNAVAILABLE` au premier envoi · `sent`, mais rien ne s'affiche · Le destinataire ne reçoit rien, l'autre compte non plus · Le client reçoit des charges qu'il ne sait pas lire · La même notification s'affiche deux fois · `NOTIFICATION_INVALID_DATA` sur `data` · Envoyé depuis une commande ou un autre pod : personne ne reçoit · Un message promotionnel refusé
 
-- Vert sur le poste, rouge en CI sur `NOTIFICATION_PUBLIC_URL_MISSING`
-- « ne se rend pas » sur un gabarit qui part très bien
-- `--locale xx` met tous les gabarits en échec
-- Un gabarit sans `<langue>.subject.eta` passe le contrôle
-- Déclarer une dégradation sous le mauvais nom ne l'excuse pas
-- Une couleur `rgb()` fait retirer toute la feuille
-- Contrôler le message COMPOSÉ, jamais la source du gabarit
-- Les codes de sortie, pour une CI
+**Messagerie d'équipe (`chat`)** — `NOTIFICATION_UNKNOWN_CHANNEL` sur `chat` · `NOTIFICATION_INVALID_MESSAGE` sans adresse · L'adresse du webhook dans un ticket, un journal, une capture · La messagerie auto-hébergée est refusée (`failed`) · Discord ou Teams répond 400 · `failed` sur un 3xx · 429 réessayé trop tôt · Une panne DNS de nuit
 
-**Signature DKIM par l'application**
+**Notification poussée (`webPush`)** — `NOTIFICATION_UNKNOWN_CHANNEL` sur `webPush` · `NOTIFICATION_INVALID_DATA` : charge trop grosse · `NOTIFICATION_INVALID_MESSAGE` sur `subscription` · L'abonnement échoue : « Registration failed - permission denied » · Canal « webPush » sans contact, au démarrage · Plus rien n'arrive après un changement de clé (403) · Les abonnements morts s'accumulent · Un abonnement vers le réseau interne · `sent`, le service worker reçoit, et rien ne s'affiche · Un `410` dans le journal, et l'abonnement n'est pas signalé · Un message promotionnel refusé sur `webPush`
 
-- Le relais signe `List-Unsubscribe`, mais pas `List-Unsubscribe-Post`
-- Une clé illisible part NON signée, sans erreur
-
-**Publier la clé publique dans le DNS**
-
-- Ne pas envoyer avant que la clé réponde
-- Le nom saisi en entier est doublé par la console
-- « Réglage non-valide » sur une valeur de 410 caractères
-- Le `%` en fin de clé copiée depuis le terminal
-- La réponse est un `CNAME` vers une page de parking
-- « La version de zone est activée », mais rien ne change
-- Le poste voit encore l'ancienne réponse
-
-**Lire le verdict dans l'original reçu**
-
-- Deux signatures, deux verdicts
-- DMARC passe, mais pas grâce à votre signature
-- Toutes les messageries n'écrivent pas de verdict DKIM
-- Le lien lu dans la source est coupé (`=3D`, `=` en fin de ligne)
-
-**Publicité désinscriptible**
-
-- Un envoi promotionnel refusé alors que « tout est configuré »
-- Le lien du corps et celui de l'en-tête diffèrent
-- Une désinscription au simple affichage
-- Le bouton « Se désabonner » n'apparaît pas partout
-- `List-Unsubscribe` arrive plié sur deux lignes
-- Un lien de désinscription vers `localhost`
-- Écrire sa propre route de désinscription
-- Un message différé n'est pas revérifié
-- Votre table d'inscriptions confond `Ada@x.fr` et `ada@x.fr`
-- Changer la clé de désinscription
-- Une publicité à plusieurs destinataires est refusée
-- `NOTIFICATION_RECIPIENT_UNSUBSCRIBED` n'est pas une panne
-- Un nouveau consentement ne lève pas le refus global
-- Un envoi promotionnel refusé pour sa forme
-- La base ne répond pas : la publicité est refusée, le service part
-- Le clic de désinscription répond 404, 400 ou 503
-- Configuration de désinscription refusée au démarrage
-
-**Typer un canal de l'application**
-
-- `NotificationService` « n'existe plus » après avoir déclaré un canal (TS2305)
-- `registerChannel` refuse un canal pourtant conforme
-- Un nom de canal refusé à `registerChannel`
-
-**Vérifier une configuration en ligne de commande**
-
-- `notification:send` sort en 75 « pas encore remis »
-- Le message rangé ne part jamais après le 75
-- `no such table: delivery_outbox` (code 70)
-- Un `&&` après la commande
-- Attendre l'issue depuis un test d'application
-- `--template` sans `--data` : l'essai part avec les valeurs d'exemple
-- `notification:send` refuse une combinaison d'options (code 1)
-- `sendAndWait` refusé avant tout dépôt
-
-**Envoi réel**
-
-- Un fournisseur SMTP impose son expéditeur
-- Un banc qui écrit dans une vraie boîte à chaque `npm test`
-- Rien ne part à l'extérieur sans accord
-- `NOTIFICATION_UNKNOWN_CHANNEL` au premier envoi
-- Refus « from manquant »
-- Un mot de passe SMTP avec `@`, `:`, `/` ou `%`
-- Un relais qui n'offre pas STARTTLS fait échouer l'envoi
-- Une option ajoutée à l'URL SMTP « ne fait rien »
-- Un courriel envoyé à soi-même « n'arrive pas »
-- Un identifiant rendu ne prouve pas la remise
-- Un rangement nommé qui ne s'ouvre pas
-- Une adresse refusée par le serveur se réessaie cinq fois
-- Envoyer trop tôt, ou dans une transaction
-
-**Dans l'application (`inApp`)**
-
-- `NOTIFICATION_CHANNEL_UNAVAILABLE` au premier envoi
-- `sent`, mais rien ne s'affiche
-- Le destinataire ne reçoit rien, l'autre compte non plus
-- Le client reçoit des charges qu'il ne sait pas lire
-- La même notification s'affiche deux fois
-- `NOTIFICATION_INVALID_DATA` sur `data`
-- Envoyé depuis une commande ou un autre pod : personne ne reçoit
-- Un message promotionnel refusé
-
-**Messagerie d'équipe (`chat`)**
-
-- `NOTIFICATION_UNKNOWN_CHANNEL` sur `chat`
-- `NOTIFICATION_INVALID_MESSAGE` sans adresse
-- L'adresse du webhook dans un ticket, un journal, une capture
-- La messagerie auto-hébergée est refusée (`failed`)
-- Discord ou Teams répond 400
-- `failed` sur un 3xx
-- 429 réessayé trop tôt
-- Une panne DNS de nuit
-
-**Notification poussée (`webPush`)**
-
-- `NOTIFICATION_UNKNOWN_CHANNEL` sur `webPush`
-- `NOTIFICATION_INVALID_DATA` : charge trop grosse
-- `NOTIFICATION_INVALID_MESSAGE` sur `subscription`
-- L'abonnement échoue : « Registration failed - permission denied »
-- Canal « webPush » sans contact, au démarrage
-- Plus rien n'arrive après un changement de clé (403)
-- Les abonnements morts s'accumulent
-- Un abonnement vers le réseau interne
-- `sent`, le service worker reçoit, et rien ne s'affiche
-- Un `410` dans le journal, et l'abonnement n'est pas signalé
-- Un message promotionnel refusé sur `webPush`
+**SMS et poussée mobile (`sms`, `mobilePush`)** — `NOTIFICATION_UNKNOWN_CHANNEL` sur `sms` ou `mobilePush` · `NOTIFICATION_INVALID_MESSAGE` sur `to` · `NOTIFICATION_SMS_RECIPIENT_REFUSED` · TS2717 en déclarant `sms` au registre · `failed` au premier 503 de l'opérateur · Deux SMS facturés pour un message · `NOTIFICATION_INVALID_DATA` sur un `data` pourtant petit · Un `maxTextLength` plus grand ne relève pas la borne
 
 **Codes d'erreur — que faire**
 
 ## 4. Références et outils
 
-| Fichier                                                    | Ce qu'il porte                                                                                                             |
-| ---------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| [`references/pieges.md`](references/pieges.md)             | les pièges indexés ci-dessus, et la table « Codes d'erreur — que faire » des codes `NOTIFICATION_*`                        |
-| [`references/normes.md`](references/normes.md)             | les phrases normatives (RFC 5322, 5321, 2045-2047, 6376, 8058, 9989, 8259, Web Push 8030/8291/8292…) et la règle appliquée |
-| [`references/rendu.md`](references/rendu.md)               | ce que chaque messagerie lit du HTML et du CSS (grille caniemail), les patrons empruntés                                   |
-| [`scripts/caniemail-grid.mjs`](scripts/caniemail-grid.mjs) | régénère la grille de `rendu.md` depuis les données publiques de caniemail.com                                             |
+| Fichier                                                    | Ce qu'il porte                                                                                                                               |
+| ---------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| [`references/pieges.md`](references/pieges.md)             | les pièges indexés ci-dessus, et la table « Codes d'erreur — que faire » des codes `NOTIFICATION_*`                                          |
+| [`references/normes.md`](references/normes.md)             | les phrases normatives (RFC 5322, 5321, 2045-2047, 6376, 8058, 9989, 8259, Web Push 8030/8291/8292, E.164, APNs, FCM…) et la règle appliquée |
+| [`references/rendu.md`](references/rendu.md)               | ce que chaque messagerie lit du HTML et du CSS (grille caniemail), les patrons empruntés                                                     |
+| [`scripts/caniemail-grid.mjs`](scripts/caniemail-grid.mjs) | régénère la grille de `rendu.md` depuis les données publiques de caniemail.com                                                               |
 
 ```bash
 node node_modules/@nodefony/devkit/skills/nodefony-notification/scripts/caniemail-grid.mjs
@@ -542,5 +432,8 @@ node node_modules/@nodefony/devkit/skills/nodefony-notification/scripts/caniemai
   un VRAI navigateur (profil ordinaire, pas la navigation privée) a reçu le message, et l'affichage
   est PROUVÉ (`getNotifications()` ou l'œil) — un `sent` seul ne le prouve pas ; un écouteur
   `onWebPushExpired` retire l'abonnement dans chaque instance.
+- `sms` / `mobilePush` : le test de l'application passe par le VRAI canal autour d'un faux
+  fournisseur ; un envoi réel n'a lieu qu'avec l'accord de l'utilisateur, et la réception est vue
+  sur l'appareil — un `sent` dit que l'opérateur a ACCEPTÉ, pas que le téléphone l'a reçu.
 - La réponse à l'utilisateur dit ce qui n'a PAS été prouvé — un envoi réel non fait, une
   messagerie non vue.
