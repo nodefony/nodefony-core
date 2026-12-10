@@ -42,11 +42,11 @@ opérateur SMS qui écrit à n'importe quel numéro — même contrat, autre paq
 2. Poser les trois variables (dans `.env` sur le poste, dans le gestionnaire
    de secrets en production) :
 
-   | Variable                   | Contenu                             |
-   | -------------------------- | ----------------------------------- |
-   | `NF_SMS_FREE_MOBILE_USER`  | identifiant de l'abonné             |
-   | `NF_SMS_FREE_MOBILE_KEY`   | clé du service — un secret          |
-   | `NF_SMS_FREE_MOBILE_OWNER` | la ligne, en E.164 (`+33612345678`) |
+   | Variable                   | Contenu                                   |
+   | -------------------------- | ----------------------------------------- |
+   | `NF_SMS_FREE_MOBILE_USER`  | identifiant de l'abonné                   |
+   | `NF_SMS_FREE_MOBILE_KEY`   | clé du service — un secret                |
+   | `NF_SMS_FREE_MOBILE_OWNER` | la ligne : `0612345678` ou `+33612345678` |
 
 3. Déclarer le module dans `nodefony.config.ts`, avec `@nodefony/notification` (l'ordre est
    libre : les services de tous les modules naissent avant le premier `onKernelBoot`) :
@@ -58,7 +58,8 @@ opérateur SMS qui écrit à n'importe quel numéro — même contrat, autre paq
 
 Sans aucune des trois variables, le module reste **inerte** et le dit une fois
 au démarrage. Un jeu **incomplet** (deux sur trois), ou une ligne qui n'est pas
-en E.164, **interrompt le démarrage** en nommant la variable fautive : une
+un mobile français (`06`/`07` + 8 chiffres, écrit à la française ou en `+33`),
+**interrompt le démarrage** en nommant la variable fautive : une
 configuration écrite qu'on ne peut pas honorer ne se répare pas en continuant.
 
 ## Ce que deviennent les réponses de Free

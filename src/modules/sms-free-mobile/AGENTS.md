@@ -21,8 +21,8 @@ d'exploitation). Module LOCAL de l'application, `private`, jamais publié
   verdict), `classifyFreeMobileStatus` (statut → `sent`/`retry`/`failed`),
   `createFreeMobileSmsChannel` (enveloppe dans `SmsChannel`).
 - `nodefony/config/config.ts` — schéma Zod FEUILLE (zod seul), source unique des défauts ;
-  `defineModuleConfig.ts` ajoute les règles croisées (trio complet ou vide, E.164 par
-  `isE164` du module notification).
+  `defineModuleConfig.ts` ajoute les règles croisées (trio complet ou vide, ligne
+  ramenée à `+33[67]` + 8 chiffres par `nodefony/src/freeMobileLine.ts`, `0612345678` accepté).
 
 ## Config
 
@@ -31,11 +31,11 @@ d'exploitation). Module LOCAL de l'application, `private`, jamais publié
 | `enabled`   | —                          | `true`                                  |
 | `user`      | `NF_SMS_FREE_MOBILE_USER`  | absent                                  |
 | `key`       | `NF_SMS_FREE_MOBILE_KEY`   | absent (secret)                         |
-| `owner`     | `NF_SMS_FREE_MOBILE_OWNER` | absent (E.164)                          |
+| `owner`     | `NF_SMS_FREE_MOBILE_OWNER` | absent (`06…` ou `+336…`)               |
 | `endpoint`  | —                          | `https://smsapi.free-mobile.fr/sendmsg` |
 | `timeoutMs` | —                          | `10000`                                 |
 
-Trio absent → inerte (INFO). Trio incomplet ou ligne hors E.164 →
+Trio absent → inerte (INFO). Trio incomplet ou ligne qui n'est pas un mobile français →
 `BootConfigurationError`, démarrage interrompu (78).
 
 ## Décisions figées
