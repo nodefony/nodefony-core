@@ -10,6 +10,5 @@ export default defineNodefonyRolldownConfig({
     "zod",
     "jose",
     "@simplewebauthn/server",
-    "tslib",
   ],
 });

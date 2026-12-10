@@ -53,9 +53,6 @@
 <% if (it.needsRealtime) { %>    "@nodefony/realtime": "<%= it.peerRange %>",
 <% } %><% if (it.front) { %>    "@nodefony/frontend": "<%= it.peerRange %>",
 <% } %>    "@nodefony/http": "<%= it.peerRange %>"
-  },
-  "dependencies": {
-    "tslib": "<%= it.pkg["tslib"] %>"
   }
 <% } else { %><% if (it.repo) { %>  "devDependencies": {
     "nodefony": "*",

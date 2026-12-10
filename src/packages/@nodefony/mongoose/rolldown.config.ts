@@ -12,6 +12,5 @@ export default defineNodefonyRolldownConfig({
     "mongodb",
     "mongoose",
     "zod",
-    "tslib",
   ],
 });

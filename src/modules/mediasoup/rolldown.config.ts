@@ -10,6 +10,5 @@ export default defineNodefonyRolldownConfig({
     "@nodefony/orm-core",
     "@nodefony/drizzle",
     "drizzle-orm",
-    "tslib",
   ],
 });
