@@ -14,7 +14,7 @@ description: >
   est-il fini", "je ne trouve rien sur ce sujet", "ce n'est pas documenté", "je touche au
   frontend", "mon composant charge des données", "mon écran n'affiche rien".
 metadata:
-  version: 1.3.0
+  version: 1.4.0
 ---
 
 # nodefony-dev — développer dans cette application sans rien inventer
@@ -450,6 +450,20 @@ Ne concerne qu'une application qui a un frontend. Sauf mention, **vaut pour les 
 Rien ne bouge sans cause (fixe l'écran 30 secondes), seuls `transform` et `opacity` s'animent,
 et le minimum d'accessibilité se vérifie à l'œil. Les règles complètes, à relire AVANT d'écrire un
 widget vivant → [`references/ecran-vivant.md`](references/ecran-vivant.md).
+
+### Un Worker — calcul lourd, WebAssembly
+
+- **Crée-le en MODULE, sous cette forme exacte** :
+  `new Worker(new URL("./calcul.worker.ts", import.meta.url), { type: "module" })`. Vite ne
+  repère et ne construit le Worker que si le `new URL(…, import.meta.url)` est écrit DANS le
+  `new Worker(…)` ; une URL calculée ailleurs part telle quelle, non construite.
+- **Le framework construit les Workers en module ES** (`worker.format: "es"` dans la config Vite
+  qu'il génère) : un `await` de premier niveau — charger un `.wasm` au démarrage du Worker — et
+  un `import()` dynamique y sont permis. N'emballe pas le démarrage dans une fonction `async`
+  pour contourner un refus qui n'existe plus.
+- Un Worker **classique** (sans `type: "module"`) casse dès qu'il importe quoi que ce soit :
+  donne-lui `{ type: "module" }`. Ne touche pas au fichier `vite.config.generated.mjs` : il est
+  réécrit à chaque démarrage.
 
 ### Le piège qui fait croire à un bug de code
 
