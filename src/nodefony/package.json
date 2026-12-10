@@ -143,7 +143,6 @@
     "cli-table3": "0.6.5",
     "commander": "15.1.0",
     "eta": "4.6.1",
-    "figlet": "1.13.0",
     "mime-types": "3.0.2",
     "reflect-metadata": "0.2.2",
     "semver": "7.8.6",

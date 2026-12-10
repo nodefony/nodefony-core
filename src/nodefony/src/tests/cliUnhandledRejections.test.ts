@@ -38,7 +38,6 @@ function armed(): { cli: Cli; onUnhandled: OnUnhandled; onHandled: OnHandled } {
   const beforeHandled = new Set(process.listeners("rejectionHandled"));
   const instance = new Cli("rejections", {
     autostart: false,
-    asciify: false,
     signals: false,
     autoLogger: false,
     promiseRejection: true,

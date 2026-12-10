@@ -882,34 +882,28 @@ class Command extends Service {
     return Arg;
   }
   /**
-   * Méthode pour afficher une bannière liée à la commande.
+   * Affiche le nom de la commande en tête de sa sortie, en texte coloré.
    *
    * @public
-   * @returns {Promise<string | Error>} Promise résolue avec la bannière générée
-   *   — ou avec l'erreur du rendu, RENDUE et non levée (une bannière ne doit pas
-   *   faire échouer la commande).
+   * @returns Le nom affiché — ou l'erreur de l'affichage, RENDUE et non levée
+   *   (une bannière ne doit pas faire échouer la commande). En mode JSON, rien
+   *   n'est écrit : le nom est seulement rendu.
    */
   async showBanner(): Promise<string | Error> {
-    return (
-      this.cli
-        .asciify(`      ${this.name}`)
-        .then((data: string) => {
-          if (this.json) {
-            return data;
-          }
-          if (this.cli.options.clear) {
-            this.cli.clear();
-          }
-          const color = this.cli.clc.blueBright.bold;
-          console.log(color(data));
-          this.cli.blankLine();
-          return data;
-        })
-        // Le contrat rend une `Error` : un rejet d'une autre nature y est ramené.
-        .catch((e: unknown) =>
-          e instanceof Error ? e : new Error(String(e), { cause: e }),
-        )
-    );
+    const data = this.name;
+    if (this.json) {
+      return data;
+    }
+    try {
+      if (this.cli.options.clear) {
+        this.cli.clear();
+      }
+      console.log(this.cli.clc.blueBright.bold(data));
+      this.cli.blankLine();
+      return data;
+    } catch (e) {
+      return e instanceof Error ? e : new Error(String(e), { cause: e });
+    }
   }
   /**
    * Méthode pour gérer la journalisation de la commande.

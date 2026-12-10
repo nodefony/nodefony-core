@@ -12,7 +12,7 @@ import {
 // ─── Helper ───────────────────────────────────────────────────────────────────
 
 function makeCli(): Cli {
-  return new Cli("NODE", { clear: false, asciify: false, autostart: false });
+  return new Cli("NODE", { clear: false, autostart: false });
 }
 
 async function makeStartedCli(): Promise<Cli> {

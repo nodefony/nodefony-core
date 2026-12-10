@@ -12,7 +12,7 @@ import Cli from "../../Cli";
 const TMP = path.resolve(process.cwd(), "tmp");
 
 function makeCli(): Cli {
-  return new Cli("NODE", { clear: false, asciify: false, autostart: false });
+  return new Cli("NODE", { clear: false, autostart: false });
 }
 
 async function makeBuilder(): Promise<Builder> {

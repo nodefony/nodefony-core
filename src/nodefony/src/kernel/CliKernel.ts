@@ -92,7 +92,9 @@ type ModuleWithDefault<T> = {
 
 const cliOptions: CliDefaultOptions = {
   autoLogger: false,
-  asciify: false,
+  // `start()` est surchargé : les phases sont celles du Kernel qu’il bâtit. Le
+  // `onStart` que le constructeur de `Cli` émettrait ne servirait personne.
+  autostart: false,
   version,
   warning: true,
   pid: true,

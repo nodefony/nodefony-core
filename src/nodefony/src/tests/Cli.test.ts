@@ -12,7 +12,6 @@ function makeCli(
 ): Cli {
   const cli = new Cli(name, {
     autostart: false,
-    asciify: false,
     signals: false,
     autoLogger: false,
     promiseRejection: false,
@@ -222,7 +221,6 @@ describe("Cli — construction", () => {
   it("commander: false → cli.commander === null", () => {
     const cli = new Cli("no-cmd", {
       autostart: false,
-      asciify: false,
       signals: false,
       autoLogger: false,
       promiseRejection: false,
@@ -249,6 +247,36 @@ describe("Cli — construction", () => {
   });
 });
 
+// ─── 1 bis. Démarrage automatique et bannière, sans art ASCII ────────────────
+
+describe("Cli — démarrage automatique et bannière de commande", () => {
+  it("autostart : un listener posé APRÈS new Cli() reçoit onStart, et start() résout", async () => {
+    const cli = makeCli("auto", { autostart: true });
+    let fired = 0;
+    cli.on("onStart", () => {
+      fired += 1;
+    });
+    assert.strictEqual(await cli.start(), cli);
+    assert.isAtLeast(fired, 1, "onStart a atteint le listener posé après coup");
+  });
+
+  it("Command.showBanner() écrit le nom de la commande en texte, sur une ligne", async () => {
+    const cli = makeCli("banner-cmd");
+    const cmd = cli.addCommand(EchoCommand) as EchoCommand;
+    const spy = vi.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      assert.strictEqual(await cmd.showBanner(), "echo");
+      const printed = spy.mock.calls.map((call) => String(call[0]));
+      assert.ok(
+        printed.some((line) => line.includes("echo") && !line.includes("\n")),
+        `nom attendu sur une seule ligne, reçu : ${JSON.stringify(printed)}`,
+      );
+    } finally {
+      spy.mockRestore();
+    }
+  });
+});
+
 // ─── 2. Commander — options & version ────────────────────────────────────────
 
 describe("Cli — commander options & version", () => {
@@ -263,7 +291,6 @@ describe("Cli — commander options & version", () => {
   it("setCommandVersion sans commander → throw", () => {
     const cli = new Cli("no-cmd2", {
       autostart: false,
-      asciify: false,
       signals: false,
       autoLogger: false,
       promiseRejection: false,
@@ -301,7 +328,6 @@ describe("Cli — commander options & version", () => {
   it("commander: false → setCommandOption throw", () => {
     const cli = new Cli("no-cmd3", {
       autostart: false,
-      asciify: false,
       signals: false,
       autoLogger: false,
       promiseRejection: false,
@@ -475,7 +501,6 @@ describe("Cli — parse / parseAsync", () => {
   it("parse sans commander → throw 'Commander not found'", () => {
     const cli = new Cli("no-parse", {
       autostart: false,
-      asciify: false,
       signals: false,
       autoLogger: false,
       promiseRejection: false,
@@ -488,7 +513,6 @@ describe("Cli — parse / parseAsync", () => {
   it("parseAsync sans commander → throw 'Commander not found'", async () => {
     const cli = new Cli("no-parse-async", {
       autostart: false,
-      asciify: false,
       signals: false,
       autoLogger: false,
       promiseRejection: false,
@@ -1061,7 +1085,6 @@ describe("Cli — listeners sur process", () => {
         (_, i) =>
           new Cli(`leak-${i}`, {
             autostart: false,
-            asciify: false,
             clear: false,
             autoLogger: false,
             version: "1.0.0",

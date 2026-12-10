@@ -402,7 +402,7 @@ export class SupervisorLink {
    * La bannière de développement (logo, version, environnement, Node, mode),
    * rendue pour la largeur ACTUELLE du terminal — le `BootReporter` la repose
    * en haut de l'écran, et la redessine quand la fenêtre change de taille.
-   * Rendue par `renderBrand` (précalculée, sans figlet) ; couleurs gatées
+   * Rendue par `renderBrand` (précalculée) ; couleurs gatées
    * comme les journaux (logColor).
    *
    * @returns la bannière, retours chariot compris.
@@ -483,7 +483,7 @@ export class SupervisorLink {
         this.devHeaderDeferred = true;
       } else {
         // Sans page propre (débogage, hors terminal) : bannière AVANT tout
-        // log de boot, ordre stable. Précalculée : plus de figlet au démarrage.
+        // log de boot, ordre stable. Précalculée : rien à rendre au démarrage.
         this.printDevHeader();
       }
     }

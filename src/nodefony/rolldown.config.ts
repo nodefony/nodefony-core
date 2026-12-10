@@ -26,7 +26,6 @@ const __dirname = fileURLToPath(new URL(".", import.meta.url));
 const external: string[] = [
   "nodefony",
   "rolldown",
-  "figlet",
   "cli-table3",
   "commander",
   "@inquirer/prompts",

@@ -41,24 +41,11 @@ import Kernel from "./kernel/Kernel";
 import { portableSpawn } from "./cli/execPortable";
 import { onTerminalResize } from "./runtime/isTerminal";
 
-type FigletModule = (typeof import("figlet"))["default"];
-let figletModule: FigletModule | null = null;
-
-/**
- * Charge `figlet` à la demande (import dynamique, idempotent) — la bannière ASCII est
- * cosmétique : les commandes qui ne l'affichent pas ne paient pas son chargement au boot.
- */
-const loadFiglet = async (): Promise<FigletModule> => {
-  figletModule ??= (await import("figlet")).default;
-  return figletModule;
-};
-
 interface CliDefaultOptions extends DefaultOptionsService {
   /** Gestionnaire de paquets des commandes d'installation. */
   packageManager?: PackageManagerName;
   processName?: string;
   autostart?: boolean;
-  asciify?: boolean;
   clear?: boolean;
   color?: ColorFn;
   prompt?: string;
@@ -70,7 +57,6 @@ interface CliDefaultOptions extends DefaultOptionsService {
   warning?: boolean;
   pid?: boolean;
   promiseRejection?: boolean;
-  font?: string;
   environment?: EnvironmentType;
 }
 
@@ -112,7 +98,6 @@ export const MAX_TRACKED_REJECTIONS = 100;
 const defaultOptions = {
   processName,
   autostart: true,
-  asciify: true,
   clear: true,
   color: blue,
   prompt: "default", // "default" || "rxjs"
@@ -232,6 +217,11 @@ class Cli extends Service {
    * nommée en privé pour que le framework ne lise pas son propre champ déprécié.
    */
   readonly #rejections = new Map<Promise<unknown>, string>();
+  /**
+   * Le démarrage lancé par le constructeur quand `autostart` est posé — `null`
+   * sinon. `start()` l'attend : `onStart` ne part qu'une fois.
+   */
+  readonly #autostarted: Promise<void> | null = null;
   /**
    * Les derniers rejets de promesse non gérés, et leur message — au plus
    * {@link MAX_TRACKED_REJECTIONS}, le plus ancien sort au-delà (#1155).
@@ -355,26 +345,20 @@ class Cli extends Service {
     if (this.options.promiseRejection) {
       this.listenRejection();
     }
-    // Affichage ASCII (asciify)
-    if (name && this.options.asciify) {
-      this.showAsciify(name)
-        .then(async () => {
-          if (this.options.autostart) {
-            await this.fireAsync("onStart", this);
-          }
-        })
-        .catch((e: unknown) => this.log(e, "ERROR"));
-    } else if (this.options.autostart) {
-      try {
-        const func = async function (this: Cli) {
-          await this.fireAsync("onStart", this);
-        };
-        // Le `try` ne voit pas le rejet d'une fonction ASYNCHRONE : il passait en
-        // « unhandled rejection ». Journalisé comme l'erreur synchrone.
-        func.call(this).catch((e: unknown) => this.log(e, "ERROR"));
-      } catch (e) {
-        this.log(e, "ERROR");
-      }
+    if (this.options.autostart) {
+      // Différé d'une microtâche : un listener posé juste après `new Cli()`
+      // reçoit `onStart`, et une sous-classe a fini son constructeur. Le rejet
+      // est journalisé ici, sinon il passait en « unhandled rejection ». La
+      // promesse est gardée pour que `start()` attende CE démarrage au lieu
+      // d'en relancer un second.
+      this.#autostarted = Promise.resolve()
+        .then(() => this.fireAsync("onStart", this))
+        .then(
+          () => undefined,
+          (e: unknown) => {
+            this.log(e, "ERROR");
+          },
+        );
     }
   }
 
@@ -498,19 +482,9 @@ class Cli extends Service {
     // ils s'exécutent après que l'exécuteur a rendu la main.
     return new Promise((resolve, reject) => {
       const run = async (): Promise<void> => {
-        if (this.options.autostart) {
-          if (this.options.asciify) {
-            this.once("onStart", () => resolve(this));
-            return;
-          }
-          await this.fireAsync("onStart", this);
+        if (this.#autostarted !== null) {
+          await this.#autostarted;
           resolve(this);
-          return;
-        }
-        if (this.options.asciify) {
-          this.once("onAsciify", () => {
-            this.fireAsync("onStart", this).then(() => resolve(this), reject);
-          });
           return;
         }
         await this.fireAsync("onStart", this);
@@ -548,28 +522,6 @@ class Cli extends Service {
     throw new Error(
       `Not valid version : ${String(version)} check  http://semver.org `,
     );
-  }
-
-  async showAsciify(name: string | null = null): Promise<this> {
-    if (!name) {
-      name = this.name;
-    }
-    return this.asciify(`      ${name}`, {
-      font: this.options.font || "Standard",
-    })
-      .then((data: string) => {
-        this.fire("onAsciify", data);
-        if (this.options.clear) {
-          this.clear();
-        }
-        const color = this.options.color ?? blue;
-        console.log(color(data));
-        return this;
-      })
-      .catch((err: unknown) => {
-        this.log(err, "ERROR");
-        throw err;
-      });
   }
 
   showBanner() {
@@ -697,50 +649,6 @@ class Cli extends Service {
     if (this.options.resize) {
       this.resize();
     }
-  }
-
-  async getFonts(): Promise<void> {
-    const figlet = await loadFiglet();
-    // `fonts` rend AUSSI une promesse, rejetée sur l'erreur que le callback
-    // ignore : sans `.catch`, un dossier de polices illisible devenait une
-    // « unhandled rejection ».
-    figlet
-      .fonts((_err, fonts) => {
-        fonts?.forEach((ele) => {
-          this.log(ele);
-        });
-      })
-      .catch((e: unknown) => this.log(e, "ERROR"));
-  }
-
-  async asciify(
-    txt: string,
-    options?: object,
-    callback?: (error: Error, data: string) => void,
-  ): Promise<string> {
-    const figlet = await loadFiglet();
-    return new Promise((resolve, reject) => {
-      // Le callback reçoit déjà l'erreur (figlet ne rejette alors que si le
-      // callback lui-même lève) : le `.catch` ne sert qu'à ce dernier cas.
-      figlet(
-        txt,
-        extend(
-          {
-            font: "Standard",
-          },
-          options,
-        ) as import("figlet").FigletOptions,
-        (error, data) => {
-          if (callback && typeof callback === "function") {
-            return callback(error as Error, data ?? "");
-          }
-          if (error) {
-            return reject(error);
-          }
-          return resolve(data ?? "");
-        },
-      ).catch(reject);
-    });
   }
 
   public parse(argv?: string[], options?: ParseOptions): CommanderCommand {
