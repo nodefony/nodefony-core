@@ -41,6 +41,7 @@ import {
   hrtfElevation,
   isPlaneSpeaker,
   layoutChannels,
+  matrixSettings,
   nextPosition,
   normalizeAzimuth,
   resolveLayout,
@@ -48,6 +49,8 @@ import {
   vbapPanner,
 } from "../../model/spatial";
 import type {
+  Diffusion,
+  IMatrixOptions,
   ISourcePosition,
   ISpeaker,
   ListeningMode,
@@ -500,19 +503,8 @@ function glide(
   };
 }
 
-/** Ce que devient une tranche stéréo sur un ampli multicanal (D14). */
-export type Diffusion = "front" | "matrix" | "all";
-
-export interface IMatrixOptions {
-  /** Niveau de l'ambiance dans chaque surround, en dB, −60 … 0. Défaut : −6 dB. */
-  levelDb?: number;
-  /** Retard vers les latéraux, en ms, 0 … 100. Défaut : 12 ms. */
-  sideDelayMs?: number;
-  /** Retard vers les arrières, en ms, 0 … 100. Défaut : 18 ms. */
-  backDelayMs?: number;
-  /** Coupure du passe-bas de l'ambiance, en Hz, 20 … Nyquist. Défaut : 7 kHz. */
-  lowpassHz?: number;
-}
+/** Les types de la diffusion vivent dans le modèle (la console les nomme sans tirer le rendu). */
+export type { Diffusion, IMatrixOptions } from "../../model/spatial";
 
 export interface IDiffusion {
   readonly kind: SourceKind;
@@ -547,15 +539,9 @@ export function createDiffusion(
 ): IDiffusion {
   if (diffusion !== "front") assertAllowed(kind, "upmix");
   assertChannels({ mode: "speakers", layout }, ctx.destination.maxChannelCount);
-  const levelDb = option(options.levelDb, -6, -60, 0, "levelDb");
-  const sideDelayMs = option(options.sideDelayMs, 12, 0, 100, "sideDelayMs");
-  const backDelayMs = option(options.backDelayMs, 18, 0, 100, "backDelayMs");
-  const lowpassHz = option(
-    options.lowpassHz,
-    7_000,
-    20,
-    ctx.sampleRate / 2,
-    "lowpassHz",
+  const { levelDb, sideDelayMs, backDelayMs, lowpassHz } = matrixSettings(
+    options,
+    ctx.sampleRate,
   );
   const speakers = resolveLayout(layout).filter(isPlaneSpeaker);
   const count = layoutChannels(layout);

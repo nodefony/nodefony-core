@@ -35,8 +35,8 @@ export interface IKWeighting {
 
 export interface ILoudnessMeter {
   /**
-   * Avale `frames` échantillons de chaque canal (tous de poids 1 : gauche,
-   * droite). `channels` vide = silence.
+   * Avale `frames` échantillons de chaque canal, chacun à son poids (1 par
+   * défaut : gauche, droite). `channels` vide = silence.
    */
   process(channels: ArrayLike<ArrayLike<number>>, frames: number): void;
   /** Blocs de 100 ms terminés depuis la remise à zéro (un relevé par bloc). */
@@ -51,7 +51,15 @@ export interface ILoudnessMeter {
 
 export interface ILoudnessKernel {
   kWeighting(sampleRate: number): IKWeighting;
-  createMeter(sampleRate: number, channelCount: number): ILoudnessMeter;
+  /**
+   * @param weights - poids de chaque canal (ITU-R BS.1770-4 : 1,41 pour un
+   *   surround, 0 pour le LFE) ; absent, tous à 1.
+   */
+  createMeter(
+    sampleRate: number,
+    channelCount: number,
+    weights?: ArrayLike<number>,
+  ): ILoudnessMeter;
 }
 
 export function loudnessKernel(): ILoudnessKernel {
@@ -105,8 +113,18 @@ export function loudnessKernel(): ILoudnessKernel {
   const lufs = (meanSquare: number) =>
     meanSquare > 0 ? OFFSET + 10 * Math.log10(meanSquare) : -Infinity;
 
-  const createMeter = (sampleRate: number, channelCount: number) => {
+  const createMeter = (
+    sampleRate: number,
+    channelCount: number,
+    weights?: ArrayLike<number>,
+  ) => {
     const { shelf, highpass } = kWeighting(sampleRate);
+    // Les poids résolus une fois, un par canal : un tableau trop court
+    // laisse les canaux suivants à 1, un trop long est coupé.
+    const weight = new Float64Array(channelCount).fill(1);
+    if (weights !== undefined)
+      for (let c = 0; c < channelCount && c < weights.length; c++)
+        weight[c] = weights[c] ?? 1;
     const stepFrames = Math.round(sampleRate * STEP_S);
     // État des deux étages (forme directe II transposée), 4 valeurs par canal.
     const z = new Float64Array(channelCount * 4);
@@ -207,7 +225,8 @@ export function loudnessKernel(): ILoudnessKernel {
             z[o + 1] = s2 > -1e-30 && s2 < 1e-30 ? 0 : s2;
             z[o + 2] = s3 > -1e-30 && s3 < 1e-30 ? 0 : s3;
             z[o + 3] = s4 > -1e-30 && s4 < 1e-30 ? 0 : s4;
-            sum += acc;
+            // Poids 1 : `acc × 1` est exact, la stéréo ne change pas d'un bit.
+            sum += acc * (weight[c] ?? 1);
           }
           filled += run;
           at += run;

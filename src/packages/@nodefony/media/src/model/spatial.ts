@@ -534,3 +534,212 @@ export function layoutPreset(
     return at(Math.atan2(x, distance) / RAD, Math.hypot(x, distance));
   });
 }
+
+/** Ce que devient une tranche stéréo sur des enceintes (D14) : rendu par `createDiffusion`. */
+export type Diffusion = "front" | "matrix" | "all";
+
+/** Réglages de la diffusion `matrix` (bornés, sinon refus `option`). */
+export interface IMatrixOptions {
+  /** Niveau de l'ambiance dans chaque surround, en dB, −60 … 0. Défaut : −6 dB. */
+  levelDb?: number;
+  /** Retard vers les latéraux, en ms, 0 … 100. Défaut : 12 ms. */
+  sideDelayMs?: number;
+  /** Retard vers les arrières, en ms, 0 … 100. Défaut : 18 ms. */
+  backDelayMs?: number;
+  /** Coupure du passe-bas de l'ambiance, en Hz, 20 … Nyquist. Défaut : 7 kHz. */
+  lowpassHz?: number;
+}
+
+/** Ce que la console dit d'une tranche au placement, pour choisir son étage. */
+export interface IPlacementSpec {
+  /** Canaux de la source : 1 (déclarée mono) ou 2. */
+  readonly channels: 1 | 2;
+  /** Sa place (`null` : jamais placée). */
+  readonly position: ISourcePosition | null;
+  /** Sa diffusion (`null` : aucune ; prime sur la place). */
+  readonly diffusion: Diffusion | null;
+  readonly matrix?: IMatrixOptions | undefined;
+}
+
+/**
+ * Le nom de l'étage de placement d'une tranche ; deux noms égaux : même
+ * étage, il suffit de le déplacer. `""` : aucun nœud ; `pan` : la place en
+ * balance ; `route` : une stéréo menée à la paire stéréo du mode ; `hrtf`,
+ * `place` : la place rendue (casque, enceintes) ; une diffusion suivie de
+ * ses réglages en JSON.
+ */
+export type StageShape =
+  "" | "pan" | "route" | "hrtf" | "place" | `${Diffusion}${string}`;
+
+/** Les réglages de `matrix`, résolus (défauts posés) et vérifiés. */
+export interface IMatrixSettings {
+  readonly levelDb: number;
+  readonly sideDelayMs: number;
+  readonly backDelayMs: number;
+  readonly lowpassHz: number;
+}
+
+/**
+ * Résout et vérifie les réglages d'une diffusion `matrix` : défauts −6 dB,
+ * 12 ms, 18 ms, 7 kHz ; bornes −60 … 0 dB, 0 … 100 ms, 20 Hz … Nyquist
+ * (`sampleRate / 2`). Hors bornes ou non fini : {@link SpatialError}
+ * `option`. Pure : la console vérifie à la demande, quel que soit le mode
+ * en service, et le rendu reprend les mêmes valeurs.
+ */
+export function matrixSettings(
+  options: IMatrixOptions,
+  sampleRate: number,
+): IMatrixSettings {
+  const read = (
+    value: number | undefined,
+    fallback: number,
+    min: number,
+    max: number,
+    name: string,
+  ): number => {
+    if (value === undefined) return fallback;
+    if (!Number.isFinite(value) || value < min || value > max)
+      throw new SpatialError(
+        "option",
+        `${name} hors de [${min}, ${max}] : ${value}`,
+      );
+    return value;
+  };
+  return {
+    levelDb: read(options.levelDb, -6, -60, 0, "levelDb"),
+    sideDelayMs: read(options.sideDelayMs, 12, 0, 100, "sideDelayMs"),
+    backDelayMs: read(options.backDelayMs, 18, 0, 100, "backDelayMs"),
+    lowpassHz: read(options.lowpassHz, 7_000, 20, sampleRate / 2, "lowpassHz"),
+  };
+}
+
+/**
+ * La disposition porte-t-elle la diffusion d'une stéréo (une paire avant,
+ * {@link frontPair}) ? Une disposition sans paire avant (une enceinte seule,
+ * un trio 0°, ±120°) ne la porte pas.
+ */
+export function carriesDiffusion(
+  layout: SpeakerLayoutName | readonly ISpeaker[],
+): boolean {
+  try {
+    frontPair(layout);
+    return true;
+  } catch (e) {
+    if (e instanceof SpatialError && e.fault === "front") return false;
+    throw e;
+  }
+}
+
+/** Écart angulaire, en degrés, 0 … 180. */
+const gap = (a: number, b: number): number => Math.abs(normalizeAzimuth(a - b));
+
+/**
+ * Les deux canaux où va une STÉRÉO qui n'est pas placée (solo, tranche non
+ * placée, programme protégé) : gauche puis droite. La paire avant
+ * ({@link frontPair}) si la disposition en a une ; sinon, les enceintes de
+ * placement les plus proches de −30° et de +30° (à égalité, la première
+ * déclarée) — elles peuvent être la même. Les tables 5.1 et 7.1 donnent
+ * `[0, 1]`.
+ */
+export function stereoPair(
+  layout: SpeakerLayoutName | readonly ISpeaker[],
+): readonly [number, number] {
+  try {
+    const [left, right] = frontPair(layout);
+    return [left.channel, right.channel];
+  } catch (e) {
+    if (!(e instanceof SpatialError) || e.fault !== "front") throw e;
+  }
+  const plane = resolveLayout(layout).filter(isPlaneSpeaker);
+  const nearest = (target: number): number => {
+    let best = 0;
+    let least = Infinity;
+    for (const s of plane) {
+      const g = gap(s.azimuth, target);
+      if (g < least) {
+        least = g;
+        best = s.channel;
+      }
+    }
+    return best;
+  };
+  return [nearest(-30), nearest(30)];
+}
+
+/**
+ * Le repli (« downmix ») d'une disposition vers la stéréo, pour un
+ * enregistrement ou une sortie en flux : `out[c]` est le coefficient du canal
+ * `c` dans la gauche, `out[N + c]` dans la droite (N = {@link layoutChannels}).
+ * La console n'en a plus besoin (son rendu stéréo est parallèle, D14) ; la
+ * fonction reste, pure et générique, pour qui replie un multicanal hors du
+ * navigateur : le serveur, les exports de l'enregistrement de scène
+ * (nodefony-core#1229).
+ *
+ * Règle, déduite des azimuts. Sur la table 5.1, elle redonne EXACTEMENT
+ * l'ITU-R BS.775-3, tableau 2 (repli 3/2 → 2/0), que reprend la
+ * spécification Web Audio (mixage « speakers », 5.1 → stéréo). BS.775 ne
+ * définit pas le 7.1 (3/4) : la table 7.1 suit la même règle, étendue :
+ *  - la paire stéréo ({@link stereoPair}) : 1 sur son côté
+ *    (L' = L + …, R' = R + …) ;
+ *  - une enceinte dans l'axe (0°, 180°), ou la paire réduite à une seule
+ *    enceinte : √½ (0,7071, −3 dB) dans les deux (L' = L + 0,7071·C…) ;
+ *  - toute autre enceinte, latérale, arrière ou haute : √½ dans SON côté
+ *    (L' = … + 0,7071·Ls + 0,7071·Lb) — BS.775 ne définit pas le 3/4 ; la
+ *    règle du surround y est étendue à chaque enceinte de son côté ;
+ *  - le LFE : omis, comme dans le tableau de BS.775 et dans Web Audio ; de
+ *    même les canaux qu'aucune enceinte ne déclare.
+ *
+ * AUCUNE normalisation : la paire avant passe à 1, si bien qu'une stéréo non
+ * placée sort du repli bit pour bit, et au même niveau qu'en mode stéréo.
+ * Le prix, accepté par BS.775 et par Web Audio : une scène pleine peut
+ * dépasser 0 dBFS une fois repliée (au pire, la somme des coefficients d'un
+ * côté) ; le niveau d'enregistrement reste au fader de la sortie.
+ */
+export function downmixMatrix(
+  layout: SpeakerLayoutName | readonly ISpeaker[],
+): Float64Array {
+  const n = layoutChannels(layout);
+  const out = new Float64Array(2 * n);
+  const [left, right] = stereoPair(layout);
+  for (const s of resolveLayout(layout)) {
+    const c = s.channel;
+    if (s.lfe) continue;
+    if (left !== right && c === left) out[c] = 1;
+    else if (left !== right && c === right) out[n + c] = 1;
+    else {
+      const az = normalizeAzimuth(s.azimuth);
+      const side = c === left || az === 0 || az === 180 ? 0 : Math.sign(az);
+      if (side <= 0) out[c] = Math.SQRT1_2;
+      if (side >= 0) out[n + c] = Math.SQRT1_2;
+    }
+  }
+  return out;
+}
+
+/** Poids d'un canal surround dans l'intensité perçue : +1,5 dB (ITU-R BS.1770-4). */
+export const SURROUND_WEIGHT = 1.41;
+
+/**
+ * Les poids de l'intensité perçue (LUFS) de chaque canal d'une disposition,
+ * ITU-R BS.1770-4, annexe 1, tableau 3 (pondération selon la position) :
+ * 1,41 pour une enceinte à moins de 30° d'élévation et entre 60° et 120°
+ * d'azimut (de part ou d'autre) ; 1,0 ailleurs — avant, centre, arrières
+ * au-delà de 120°, hauteur ; 0 pour le LFE (exclu de la mesure) et pour un
+ * canal qu'aucune enceinte ne déclare. 5.1 : `1, 1, 1, 0, 1.41, 1.41` (le
+ * tableau 2 de la norme) ; 7.1 : latéraux à ±90° pesés 1,41, arrières à
+ * ±135° pesés 1,0.
+ */
+export function loudnessWeights(
+  layout: SpeakerLayoutName | readonly ISpeaker[],
+): Float64Array {
+  const out = new Float64Array(layoutChannels(layout));
+  for (const s of resolveLayout(layout)) {
+    if (s.lfe) continue;
+    const az = Math.abs(normalizeAzimuth(s.azimuth));
+    out[s.channel] =
+      Math.abs(s.elevation ?? 0) < HEIGHT_ELEVATION && az >= 60 && az <= 120
+        ? SURROUND_WEIGHT
+        : 1;
+  }
+  return out;
+}

@@ -11,3 +11,4 @@
  */
 export * from "../../model/spatial";
 export * from "./Spatializer";
+export * from "./ConsolePlacement";

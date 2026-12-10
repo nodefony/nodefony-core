@@ -94,12 +94,21 @@ import type {
   IMixMinusSpec,
   SourceKind,
 } from "../../model/types";
+import type {
+  Diffusion,
+  IMatrixOptions,
+  IPlacementSpec,
+  ISourcePosition,
+  ListeningMode,
+  StageShape,
+} from "../../model/spatial";
 import { RAMP_TAU_S, clampDb, dbToGain } from "../../model/units";
 import { MediaGraphError } from "../engine/AudioGraph";
 import type {
   IAudioGraph,
   IBus,
   IConnection,
+  IInlet,
   IOutlet,
   ISource,
   SourceSpec,
@@ -166,6 +175,10 @@ export interface IChannelState {
   assigned: string[];
   /** Ducking en service (`null` : aucun). */
   ducking: IDuckingSpec | null;
+  /** Place de la tranche (`null` : jamais placée ; D14). */
+  position: ISourcePosition | null;
+  /** Diffusion d'une stéréo `music` sur les enceintes (`null` : aucune). */
+  diffusion: Diffusion | null;
 }
 
 export interface IConsoleChannel {
@@ -194,6 +207,11 @@ export interface IConsoleChannel {
    * (absents : inchangés). Permis à tout `kind`.
    */
   send(auxId: string, patch: Partial<ISendState>): void;
+  /**
+   * Balance, −1 … +1. Sur une tranche placée (D14, 3b) : `place({ azimuth:
+   * asin(value) })`, sur l'arc avant, dans tous les modes — l'arrière ne se
+   * restaure pas ainsi, mais par `state.position`.
+   */
   pan(value: number): void;
   mute(on: boolean): void;
   /** Écoute (PFL ou AFL, selon le mode) : envoie la tranche sur le bus de solo. Ne touche pas au mix. */
@@ -212,6 +230,28 @@ export interface IConsoleChannel {
    *   qui n'est pas `voice`, profondeur non positive, liste vide)
    */
   duck(spec: IDuckingSpec | null): Promise<void>;
+  /**
+   * Place la tranche (champs absents : inchangés ; D14). Rendue selon le mode
+   * d'écoute : balance `sin(azimut)` et distance en stéréo, HRTF au casque
+   * pour une voix (balance pour une musique), VBAP sur les enceintes. Le
+   * DERNIER étage de la tranche, après le mute, dans tous les modes : PFL,
+   * AFL, envois et mix-minus ne le voient pas (la tranche y est au centre).
+   * La balance de la tranche n'y sert pas : la première place part de son
+   * azimut (`asin`) et la remet au centre. La place survit au changement de
+   * mode. Annule une diffusion.
+   *
+   * @throws MediaGraphError `unsupported` : console sans `spatial`
+   * @throws MediaPolicyError (`placement`) sur un `broadcast`
+   */
+  place(patch: Partial<ISourcePosition>): void;
+  /**
+   * Diffuse une stéréo `music` sur les enceintes (`front`, `matrix`, `all` ;
+   * `null` : retour à la place). Sans effet audible en stéréo et au casque.
+   *
+   * @throws MediaGraphError `unsupported` : console sans `spatial`, source mono
+   * @throws MediaPolicyError (`upmix`) sur une `voice` ou un `broadcast`
+   */
+  diffuse(diffusion: Diffusion | null, options?: IMatrixOptions): void;
 }
 
 /** Options d'une sortie en flux. */
@@ -295,8 +335,65 @@ export interface IConsole {
   ): IMixMinus;
   /** Retire une sortie (ou un mix-minus) ; son flux se tait. */
   removeOutput(id: string): void;
+  /** Le mode d'écoute en service (`stereo` au départ). */
+  readonly listening: ListeningMode;
+  /**
+   * Change le mode d'écoute (D14) : creux du master et du bus de solo
+   * (≈ 0,1 s, D5), étages de placement refaits, master et sous-groupes aux
+   * canaux du mode ; chaque tranche garde sa place. Les sorties en flux et
+   * l'écoute d'un sous-groupe passent par le repli stéréo (ITU-R BS.775) ;
+   * le solo sort sur la paire stéréo de la disposition. Tout est vérifié
+   * AVANT de rien toucher.
+   *
+   * @throws SpatialError `channels` si la sortie n'a pas les canaux du mode
+   *   (aucun repli silencieux), ou un autre code si la disposition est fausse
+   * @throws MediaGraphError `unsupported` : console sans `spatial`, mode autre que `stereo`
+   */
+  listen(mode: ListeningMode): void;
   /** Retire tout ce que la console a posé dans le graphe. */
   dispose(): void;
+}
+
+/** Un étage de nœuds du placement (fabriqué par le kit `spatial`). */
+export interface IConsoleStage {
+  readonly input: AudioNode;
+  readonly output: AudioNode;
+  disconnect(): void;
+}
+
+/**
+ * Le placement que la console reçoit (`consolePlacement` de
+ * `media/web/spatial`) : elle orchestre, il fabrique. Injecté pour qu'une
+ * console qui ne place rien n'en paie pas le poids.
+ */
+export interface ISpatialKit {
+  /** Canaux du mode, disposition vérifiée (lève `SpatialError`). */
+  channels(mode: ListeningMode, maxChannelCount: number): number;
+  /** La balance d'un azimut. */
+  pan(azimuth: number): number;
+  /** Le gain d'une distance en mode stéréo (1 à la distance de référence). */
+  gain(distance: number): number;
+  /** La position suivante, bornée (`null` : depuis devant). */
+  next(
+    position: ISourcePosition | null,
+    patch: Partial<ISourcePosition>,
+  ): ISourcePosition;
+  /** Le nom de l'étage qu'il faut (`""` : aucun nœud). */
+  shape(
+    kind: SourceKind,
+    mode: ListeningMode,
+    spec: IPlacementSpec,
+  ): StageShape;
+  stage(
+    ctx: BaseAudioContext,
+    kind: SourceKind,
+    mode: ListeningMode,
+    spec: IPlacementSpec,
+  ): (IConsoleStage & { place(position: ISourcePosition): void }) | null;
+  /** Une stéréo vers la paire stéréo du mode (`null` : inutile). */
+  route(ctx: BaseAudioContext, mode: ListeningMode): IConsoleStage | null;
+  /** Vérifie les réglages d'une diffusion (lève `SpatialError` `option`). */
+  check(matrix: IMatrixOptions | undefined, sampleRate: number): void;
 }
 
 /** Options de {@link createConsole}. */
@@ -307,7 +404,23 @@ export interface IConsoleOptions {
    * changer de fabrique en route (une banque WebAssembly prête plus tard).
    */
   strips?: StripFactory;
+  /**
+   * Le placement (`consolePlacement` de `media/web/spatial`). Absent : la
+   * console reste stéréo, `place`, `diffuse` et `listen` autre que `stereo`
+   * lèvent `MediaGraphError` `unsupported`.
+   */
+  spatial?: ISpatialKit;
 }
+
+/**
+ * Fond du creux d'un changement de mode, en s : huit constantes de temps de
+ * D5 (τ = 10 ms), ≈ −70 dB. La remontée prend ≈ 50 ms de plus.
+ */
+export const LISTEN_DIP_S = 8 * RAMP_TAU_S;
+
+/** Un contexte qui sait faire un flux (temps réel) : celui du graphe. */
+const streams = (ctx: BaseAudioContext): ctx is AudioContext =>
+  "createMediaStreamDestination" in ctx;
 
 export function createConsole(
   graph: IAudioGraph,
@@ -315,12 +428,53 @@ export function createConsole(
 ): IConsole {
   const ctx = graph.context;
   const makeStrip = options.strips ?? createChannelStrip;
+  const kit = options.spatial ?? null;
+  let listening: ListeningMode = { mode: "stereo" };
+  /** Un changement de mode de plus : les minuteurs d'un mode dépassé ne font rien. */
+  let modeGeneration = 0;
+  /** Canaux du master et des sous-groupes. */
+  let busChannels = 2;
+  /** La destination telle qu'avant le premier mode d'enceintes. */
+  let destination: {
+    count: number;
+    interpretation: ChannelInterpretation;
+  } | null = null;
+  /** Par tranche : préparer l'étage d'un mode (lève sans rien toucher), et le retirer. */
+  const placers = new Map<
+    string,
+    { plan(mode: ListeningMode, force: boolean): () => void; drop(): void }
+  >();
+  /**
+   * Le rendu stéréo parallèle (D14, choix 6) : le mix tel qu'il sonnerait en
+   * mode stéréo, par les jumeaux stéréo des bus (`IBus.twin`). Ouvert hors
+   * du mode stéréo, tant qu'une sortie en flux d'un bus de mix ou l'écoute
+   * AFL d'un sous-groupe le demande.
+   */
+  let twinsOn = false;
+  /** Une fermeture du rendu parallèle de plus : celle d'avant ne ferme rien. */
+  let twinGeneration = 0;
+  /** Par tranche : son entrée dans le rendu stéréo parallèle. */
+  const twinners = new Map<
+    string,
+    { open(): void; close(): void; assign(busId: string, on: boolean): void }
+  >();
+  /** Le point AFL que le bus de solo écoute, par sous-groupe ou auxiliaire en solo. */
+  const aflOuts = new Map<string, IOutlet>();
+  let serial = 0;
+  const unplaced = (): MediaGraphError =>
+    new MediaGraphError(
+      "unsupported",
+      "placement : console créée sans `spatial` (media/web/spatial)",
+    );
   /** Les tranches posées, pour leur rendre ce qu'elles occupent au retrait. */
   const strips = new Map<string, IChannelStrip>();
   const master = graph.createBus(MASTER_BUS, "Master");
   const soloBus = graph.createBus(SOLO_BUS, "Solo");
   // Câble à gain (pas `fixed`) : c'est lui que le solo mène à zéro, en fondu.
   graph.connect(master, graph.speakers);
+  /** Ce que la régie écoute du bus de solo : lui, ou son routage vers la paire stéréo. */
+  let soloOut: IOutlet = soloBus;
+  let soloStage: IConsoleStage | null = null;
   const groups = new Map<string, IBus>();
   const auxes = new Map<string, IBus>();
   const channels = new Map<string, IConsoleChannel>();
@@ -338,9 +492,8 @@ export function createConsole(
   /** Les sorties en flux, et ce qu'il faut défaire pour les retirer. */
   const outputs = new Map<
     string,
-    { output: IStreamOutput; close: () => void }
+    { output: IStreamOutput; close: () => void; retarget?: () => void }
   >();
-  /** Les mix-minus et les tranches qui y entrent. */
   /**
    * Une détection de parole qui commande : ses voix, et combien de tranches
    * elle baisse. Clé : les voix triées et l'enveloppe.
@@ -373,6 +526,36 @@ export function createConsole(
   /** Après le fondu, en temps réel ; hors ligne, le nœud reste, à zéro. */
   const afterFade = (act: () => void): void => {
     if (realtime) setTimeout(act, FADE_MS);
+  };
+  /** Les rendez-vous qui attendent la reprise d'un contexte suspendu. */
+  const sleepers = new Set<() => void>();
+  const wake = (): void => {
+    ctx.removeEventListener("statechange", wake);
+    const due = [...sleepers];
+    sleepers.clear();
+    for (const f of due) f();
+  };
+  /**
+   * Un rendez-vous sur l'horloge AUDIO, pour le mode `gen` : le minuteur du
+   * mur se réarme tant que le rendu n'y est pas (rendu en retard sur le
+   * mur) ; un contexte suspendu (avant le premier geste) n'a plus d'horloge,
+   * le rendez-vous attend sa reprise (`statechange`), sans minuteur. Un mode
+   * plus récent, `dispose()` ou un contexte fermé l'annulent.
+   */
+  const atAudio = (gen: number, due: number, act: () => void): void => {
+    const check = (): void => {
+      if (gen !== modeGeneration || ctx.state === "closed") return;
+      if (ctx.state === "suspended") {
+        if (sleepers.size === 0) ctx.addEventListener("statechange", wake);
+        sleepers.add(check);
+        return;
+      }
+      const left = due - ctx.currentTime;
+      // Plancher : une horloge qui avance par blocs ne fait pas tourner le mur.
+      if (left > 0.001) setTimeout(check, Math.max(left * 1000, 10));
+      else act();
+    };
+    check();
   };
   /** Débranche `from` de `to`, s'ils l'étaient encore. */
   const unplug = (from: AudioNode, to: AudioNode): void => {
@@ -527,10 +710,8 @@ export function createConsole(
     const label = opts.label ?? id;
     const count = channelCount(opts.layout ?? "mono");
     const bus = graph.createBus(id, label);
-    const node =
-      typeof AudioContext !== "undefined" && ctx instanceof AudioContext
-        ? ctx.createMediaStreamDestination()
-        : null;
+    // Seul un contexte qui sait faire un flux en fait un (comme le graphe).
+    const node = streams(ctx) ? ctx.createMediaStreamDestination() : null;
     if (node !== null) {
       node.channelCount = count;
       node.channelCountMode = "explicit";
@@ -580,9 +761,9 @@ export function createConsole(
     monitor = next;
     if (next === "solo") {
       graph.disconnect(master, graph.speakers);
-      graph.connect(soloBus, graph.speakers);
+      graph.connect(soloOut, graph.speakers);
     } else {
-      graph.disconnect(soloBus, graph.speakers);
+      graph.disconnect(soloOut, graph.speakers);
       graph.connect(master, graph.speakers);
     }
   };
@@ -591,6 +772,152 @@ export function createConsole(
     id: `${bus.id}:afl`,
     output: bus.postFader,
   });
+  /**
+   * L'écoute AFL d'un bus : celle de son jumeau stéréo quand le rendu
+   * parallèle est ouvert (un sous-groupe y est stéréo, le bus de solo aussi).
+   */
+  const aflOf = (bus: IBus): IOutlet => {
+    const twin = twinsOn && groups.has(bus.id) ? bus.twin : null;
+    return twin === null
+      ? afl(bus)
+      : { id: `${twin.id}:afl`, output: twin.postFader };
+  };
+  /** La sortie d'un étage branché sur `from`, sous un nom neuf ; sans étage, `bare`. */
+  const staged = (
+    name: string,
+    from: AudioNode,
+    stage: IConsoleStage | null,
+    bare: IOutlet,
+  ): IOutlet => {
+    if (stage === null) return bare;
+    from.connect(stage.input);
+    return { id: `${name}${++serial}`, output: stage.output };
+  };
+  /** Fondu croisé de `was` à `now`, vers chaque cible (D5). */
+  const swap = (was: IOutlet, now: IOutlet, targets: IInlet[]): void => {
+    for (const to of targets) {
+      graph.disconnect(was, to);
+      graph.connect(now, to);
+    }
+  };
+  /** Défait un étage et ses câbles. */
+  const unstage = (
+    outlet: IOutlet,
+    from: AudioNode,
+    stage: IConsoleStage | null,
+  ): void => {
+    if (stage === null) return;
+    graph.isolate(outlet.id);
+    unplug(from, stage.input);
+    stage.disconnect();
+  };
+  /** Défait un étage remplacé, après son fondu (hors ligne, il reste, à zéro). */
+  const retire = (
+    outlet: IOutlet,
+    from: AudioNode,
+    stage: IConsoleStage | null,
+  ): void => {
+    afterFade(() => unstage(outlet, from, stage));
+  };
+  /** Master et sous-groupes aux canaux `n`. */
+  const setBusChannels = (n: number): void => {
+    master.setChannels(n);
+    for (const g of groups.values()) g.setChannels(n);
+    busChannels = n;
+  };
+  /**
+   * La destination au mode : les canaux de la disposition (« discrete »
+   * au-delà de deux), ou ce qu'elle était avant le premier mode d'enceintes.
+   */
+  const setDestination = (mode: ListeningMode, n: number): void => {
+    const d = ctx.destination;
+    destination ??= {
+      count: d.channelCount,
+      interpretation: d.channelInterpretation,
+    };
+    const speakers = mode.mode === "speakers";
+    const count = speakers ? n : destination.count;
+    // Celle d'un `OfflineAudioContext` est fixée à sa construction (et lève).
+    if (d.channelCount !== count)
+      try {
+        d.channelCount = count;
+      } catch {
+        // Hors ligne : la destination garde ses canaux ; « discrete » suffit.
+      }
+    d.channelInterpretation =
+      speakers && n > 2 ? "discrete" : destination.interpretation;
+  };
+  /** Les écoutes AFL de sous-groupes vers le point du moment (bus ou jumeau). */
+  const reAfl = (): void => {
+    for (const [gid, was] of aflOuts) {
+      const bus = groups.get(gid);
+      if (bus === undefined) continue;
+      const now = aflOf(bus);
+      swap(was, now, [soloBus]);
+      aflOuts.set(gid, now);
+    }
+  };
+  /**
+   * Ouvre le rendu stéréo parallèle. À cet instant il porte exactement ce que
+   * portent les bus : les sorties y passent d'un câble à l'autre, sans
+   * discontinuité.
+   */
+  const openTwins = (): void => {
+    if (twinsOn) return;
+    twinsOn = true;
+    const top = master.openTwin();
+    for (const g of groups.values()) g.openTwin().output.connect(top.input);
+    for (const t of twinners.values()) t.open();
+    for (const o of outputs.values()) o.retarget?.();
+    reAfl();
+  };
+  /** Le ferme : les sorties reprennent les bus (qui portent alors le même son). */
+  const closeTwins = (): void => {
+    if (!twinsOn) return;
+    twinsOn = false;
+    // Une fermeture plus récente (rouvert puis refermé entre-temps) attend
+    // son propre fondu : celle-ci ne ferme rien.
+    const closing = ++twinGeneration;
+    for (const o of outputs.values()) o.retarget?.();
+    reAfl();
+    const done = (): void => {
+      if (twinsOn || closing !== twinGeneration) return;
+      // Les câbles AFL qui partaient des jumeaux (déjà fondus à zéro).
+      for (const g of groups.values())
+        if (g.twin !== null) graph.isolate(`${g.twin.id}:afl`);
+      for (const t of twinners.values()) t.close();
+      master.closeTwin();
+      for (const g of groups.values()) g.closeTwin();
+    };
+    // Toujours après le fondu : une écoute AFL (même celle qu'on vient de
+    // lever) quitte le jumeau en fondu, il reste le temps qu'elle finisse.
+    afterFade(done);
+  };
+  /** Le rendu parallèle est-il demandé dans ce mode ? (Sans tableau : chemin des gestes.) */
+  const twinsWanted = (mode: ListeningMode): boolean => {
+    if (kit === null || mode.mode === "stereo") return false;
+    for (const o of outputs.values()) if (o.retarget !== undefined) return true;
+    for (const g of soloedGroups) if (groups.has(g)) return true;
+    return false;
+  };
+  /** Ouvre ou ferme le rendu parallèle selon la demande (en mode stéréo, le minuteur de `listen` le ferme). */
+  const syncTwins = (): void => {
+    if (twinsWanted(listening)) openTwins();
+    else if (listening.mode !== "stereo") closeTwins();
+  };
+  /** Une copie gelée du mode : l'appelant peut changer la sienne. */
+  const frozen = (mode: ListeningMode): ListeningMode =>
+    mode.mode !== "speakers"
+      ? Object.freeze({ mode: mode.mode })
+      : Object.freeze({
+          mode: mode.mode,
+          layout:
+            typeof mode.layout === "string"
+              ? mode.layout
+              : Object.freeze(
+                  mode.layout.map((sp) => Object.freeze({ ...sp })),
+                ),
+        });
 
   const desk: IConsole = {
     graph,
@@ -639,10 +966,15 @@ export function createConsole(
         );
       if (on) {
         soloedGroups.add(id);
-        graph.connect(afl(bus), soloBus);
+        syncTwins();
+        const o = aflOuts.get(id) ?? aflOf(bus);
+        aflOuts.set(id, o);
+        graph.connect(o, soloBus);
       } else {
         soloedGroups.delete(id);
-        graph.disconnect(afl(bus), soloBus);
+        graph.disconnect(aflOuts.get(id) ?? afl(bus), soloBus);
+        aflOuts.delete(id);
+        syncTwins();
       }
       applyMonitor();
     },
@@ -667,7 +999,15 @@ export function createConsole(
        */
       const level = strip === null ? ctx.createGain() : null;
       const gate = level === null ? null : ctx.createGain();
-      if (level !== null && gate !== null) level.connect(gate);
+      if (level !== null && gate !== null) {
+        // Stéréo à la sortie, comme toute tranche : un programme mono y est
+        // copié G = D (l'identité devant un bus stéréo, qui le faisait déjà),
+        // et un bus à N canaux « discrete » ne le met pas à gauche seule.
+        gate.channelCount = 2;
+        gate.channelCountMode = "explicit";
+        gate.channelInterpretation = "speakers";
+        level.connect(gate);
+      }
       /**
        * Ce qui part vers les bus : la sortie de la tranche, ou le niveau du
        * programme. Sans `kind` pour ce dernier : ses câbles vers les bus
@@ -718,12 +1058,206 @@ export function createConsole(
         faderDb: 0,
         assigned: [],
         ducking: null,
+        position: null,
+        diffusion: null,
       };
       /** La tranche, ou l'erreur de politique qui dit pourquoi il n'y en a pas. */
       const need = (treatment: Treatment): IChannelStrip => {
         if (strip === null || !allows(kind, treatment))
           throw new MediaPolicyError(kind, treatment);
         return strip;
+      };
+      /** Ce qui part vers les bus : `out`, ou l'étage de placement qui le suit. */
+      let route: IOutlet = out;
+      let stage: ReturnType<ISpatialKit["stage"]> = null;
+      let stageShape: StageShape = "";
+      /** Ce que la tranche dit au kit : UN objet, tenu à jour (chemin chaud). */
+      const placing: {
+        channels: 1 | 2;
+        position: ISourcePosition | null;
+        diffusion: Diffusion | null;
+        matrix: IMatrixOptions | undefined;
+      } = {
+        channels: source.layout.input === "mono" ? 1 : 2,
+        position: null,
+        diffusion: null,
+        matrix: undefined,
+      };
+      /** Le rendu stéréo de sa place (balance, gain de distance) : calculé une fois par geste. */
+      const feedTo = { pan: 0, gain: 1 };
+      /**
+       * Prépare l'étage du mode — c'est ici qu'un refus lève, avant tout
+       * changement — et rend de quoi le poser. Même étage : la tranche y
+       * glisse ; autre étage : fondu croisé entre l'ancien chemin et le
+       * nouveau, par les câbles du graphe (D5).
+       */
+      const plan = (mode: ListeningMode, force: boolean): (() => void) => {
+        if (kit === null) return () => undefined;
+        const next = kit.shape(kind, mode, placing);
+        if (next === stageShape && (!force || next === ""))
+          return () => {
+            if (placing.position !== null) stage?.place(placing.position);
+          };
+        const built = next === "" ? null : kit.stage(ctx, kind, mode, placing);
+        return () => {
+          const was = route;
+          retire(was, out.output, stage);
+          stage = built;
+          stageShape = next;
+          route = staged(`${id}:place`, out.output, built, out);
+          swap(was, route, state.assigned.map(busOf));
+        };
+      };
+      /**
+       * Change la place ou la diffusion. Même étage (le cas d'un glissé de
+       * souris) : il y glisse, rien n'est construit ni alloué hors la
+       * position. Autre étage : construit d'abord — un refus (une sortie
+       * devenue trop étroite, `channels`) remet tout comme avant.
+       */
+      const change = (
+        position: ISourcePosition | null,
+        diffusion: Diffusion | null,
+        settings: IMatrixOptions | undefined,
+      ): void => {
+        if (kit === null) return;
+        const p0 = placing.position;
+        const d0 = placing.diffusion;
+        const m0 = placing.matrix;
+        placing.position = position;
+        placing.diffusion = diffusion;
+        placing.matrix = settings;
+        try {
+          if (kit.shape(kind, listening, placing) !== stageShape)
+            plan(listening, false)();
+          else if (position !== null) stage?.place(position);
+        } catch (e) {
+          placing.position = p0;
+          placing.diffusion = d0;
+          placing.matrix = m0;
+          throw e;
+        }
+        state.position = position;
+        state.diffusion = diffusion;
+        if (position !== null) {
+          // Placée : la balance de la tranche reste au centre (D14, 3b) ;
+          // celle qu'elle avait avant sa première place y est devenue l'azimut.
+          if (p0 === null && strip !== null && strip.panValue !== 0)
+            strip.pan(0);
+          state.pan = kit.pan(position.azimuth);
+          feedTo.gain = kit.gain(position.distance);
+        } else feedTo.gain = 1;
+        feedTo.pan = position === null ? 0 : state.pan;
+        // Placée ou rendue à aucune place : le mode stéréo change d'étage
+        // (fondu croisé) ; le jumeau fait de même, à l'échantillon près.
+        if ((p0 === null) !== (position === null)) twinner.reborn();
+        else refeed();
+      };
+      /** Place la tranche ; la première fois, depuis l'azimut de sa balance. */
+      const placeAt = (patch: Partial<ISourcePosition>): void => {
+        if (kit === null) throw unplaced();
+        need("placement");
+        const from =
+          state.position ??
+          kit.next(null, {
+            azimuth: (Math.asin(state.pan) * 180) / Math.PI,
+          });
+        change(kit.next(from, patch), null, undefined);
+      };
+      placers.set(id, {
+        plan,
+        drop: () => unstage(route, out.output, stage),
+      });
+      /**
+       * L'entrée de la tranche dans le rendu stéréo parallèle : sa sortie
+       * (une tranche placée y est au centre), la balance et la distance de sa
+       * place, vers les jumeaux des bus où elle est assignée. Ses diffusions
+       * n'y sont pas : une musique y entre telle quelle. `at` : les valeurs
+       * programmées (une valeur inchangée n'est pas reprogrammée).
+       */
+      interface ITwinFeed {
+        pan: StereoPannerNode | null;
+        gain: GainNode;
+        cables: Map<string, GainNode>;
+        at: { pan: number; gain: number };
+      }
+      let feed: ITwinFeed | null = null;
+      const cable = (busId: string, glide: boolean): void => {
+        const twin = busOf(busId).twin;
+        if (feed === null || twin === null || feed.cables.has(busId)) return;
+        const c = ctx.createGain();
+        c.gain.value = glide ? 0 : 1;
+        feed.gain.connect(c);
+        c.connect(twin.input);
+        if (glide) rampTo(ctx, c.gain, 1);
+        feed.cables.set(busId, c);
+      };
+      /** Pose l'entrée à sa place ; `glide` : ses câbles montent en fondu. */
+      const born = (glide: boolean): void => {
+        const gain = ctx.createGain();
+        gain.gain.value = feedTo.gain;
+        // Un programme protégé n'est jamais placé : aucune balance.
+        const pan = locked ? null : ctx.createStereoPanner();
+        if (pan !== null) {
+          pan.pan.value = feedTo.pan;
+          out.output.connect(pan);
+          pan.connect(gain);
+        } else out.output.connect(gain);
+        feed = { pan, gain, cables: new Map(), at: { ...feedTo } };
+        for (const b of state.assigned) cable(b, glide);
+      };
+      const unfeed = (f: ITwinFeed): void => {
+        unplug(out.output, f.pan ?? f.gain);
+        f.pan?.disconnect();
+        f.gain.disconnect();
+        for (const c of f.cables.values()) c.disconnect();
+      };
+      /** Les entrées remplacées, en fondu (hors ligne, elles restent, à zéro). */
+      const fading = new Set<ITwinFeed>();
+      const twinner = {
+        open(): void {
+          if (feed === null) born(false);
+        },
+        close(): void {
+          for (const f of fading) unfeed(f);
+          fading.clear();
+          if (feed === null) return;
+          unfeed(feed);
+          feed = null;
+        },
+        /** Une entrée neuve à la place, en fondu croisé avec l'ancienne (ce que fait l'étage du mode stéréo). */
+        reborn(): void {
+          if (feed === null) return;
+          const old = feed;
+          for (const c of old.cables.values()) rampTo(ctx, c.gain, 0);
+          fading.add(old);
+          afterFade(() => {
+            if (fading.delete(old)) unfeed(old);
+          });
+          born(true);
+        },
+        assign(busId: string, on: boolean): void {
+          if (feed === null) return;
+          if (on) {
+            cable(busId, true);
+            return;
+          }
+          const c = feed.cables.get(busId);
+          if (c === undefined) return;
+          feed.cables.delete(busId);
+          rampTo(ctx, c.gain, 0);
+          afterFade(() => c.disconnect());
+        },
+      };
+      twinners.set(id, twinner);
+      if (twinsOn) twinner.open();
+      /** Le rendu stéréo parallèle suit la place et le mode. */
+      const refeed = (): void => {
+        if (feed === null) return;
+        const at = feed.at;
+        if (feed.pan !== null && at.pan !== feedTo.pan)
+          rampTo(ctx, feed.pan.pan, (at.pan = feedTo.pan));
+        if (at.gain !== feedTo.gain)
+          rampTo(ctx, feed.gain.gain, (at.gain = feedTo.gain));
       };
       /** Le niveau d'un programme protégé : son fader puis son mute, en rampe. */
       const applyLevel = () => {
@@ -820,6 +1354,16 @@ export function createConsole(
         },
         pan(value) {
           const s = need("pan");
+          // Placée : sa balance EST sa place (D14, 3b) — l'azimut `asin`, sur
+          // l'arc avant, dans tous les modes ; la balance de la tranche, au
+          // centre, n'y est pour rien.
+          if (state.position !== null) {
+            const v = Number.isNaN(value)
+              ? 0
+              : Math.min(1, Math.max(-1, value));
+            placeAt({ azimuth: (Math.asin(v) * 180) / Math.PI });
+            return;
+          }
           s.pan(value);
           state.pan = s.panValue;
         },
@@ -849,10 +1393,11 @@ export function createConsole(
         },
         assign(busId, on) {
           const bus = busOf(busId);
-          if (on) graph.connect(out, bus);
-          else graph.disconnect(out, bus);
+          if (on) graph.connect(route, bus);
+          else graph.disconnect(route, bus);
           state.assigned = state.assigned.filter((b) => b !== busId);
           if (on) state.assigned.push(busId);
+          twinner.assign(busId, on);
           refreshMinus();
         },
         duck(ducking) {
@@ -923,8 +1468,26 @@ export function createConsole(
           };
           return apply();
         },
+        place(patch) {
+          placeAt(patch);
+        },
+        diffuse(diffusion, opts) {
+          if (kit === null) throw unplaced();
+          need("upmix");
+          if (diffusion !== null && source.layout.input === "mono")
+            throw new MediaGraphError(
+              "unsupported",
+              "une source mono ne se diffuse pas",
+            );
+          // Vérifiée maintenant, quel que soit le mode : jamais au changement de mode.
+          kit.check(opts, ctx.sampleRate);
+          change(state.position, diffusion, opts);
+        },
       };
       channels.set(id, channel);
+      // Un mode d'enceintes en service : la tranche y entre avec son étage
+      // (routage vers la paire stéréo, s'il en faut un).
+      plan(listening, false)();
       if (duckGain !== null)
         ducks.set(id, {
           gain: duckGain,
@@ -942,6 +1505,10 @@ export function createConsole(
       if (channel === undefined) return;
       channels.delete(id);
       forget.delete(id);
+      placers.get(id)?.drop();
+      placers.delete(id);
+      twinners.get(id)?.close();
+      twinners.delete(id);
       graph.isolate(`${id}:tranche`);
       graph.isolate(`${id}:pfl`);
       graph.isolate(`${id}:afl`);
@@ -971,8 +1538,11 @@ export function createConsole(
 
     addGroup(id, label) {
       const bus = graph.createBus(id, label);
+      if (busChannels !== 2) bus.setChannels(busChannels);
       groups.set(id, bus);
       graph.connect(bus, master, { fixed: true });
+      const top = master.twin;
+      if (twinsOn && top !== null) bus.openTwin().output.connect(top.input);
       return bus;
     },
 
@@ -986,8 +1556,25 @@ export function createConsole(
       if (source === undefined)
         throw new MediaGraphError("unknown", `bus « ${feed} » inconnu`);
       const output = openOutput(id, opts);
-      // Câble fixe : la sortie EST le bus copié, bit pour bit.
+      // Câble fixe : la sortie EST le bus copié, bit pour bit. Hors du mode
+      // stéréo, un master ou un sous-groupe y passe par son jumeau stéréo :
+      // le mix tel qu'il sonnerait en mode stéréo (D14, choix 6).
       graph.connect(source, output.bus, { fixed: true });
+      let from: IOutlet = source;
+      const entry = outputs.get(id);
+      if (entry !== undefined && (source === master || groups.has(feed))) {
+        entry.retarget = (): void => {
+          const to: IOutlet = (twinsOn ? source.twin : null) ?? source;
+          if (to.id === from.id) return;
+          // Deux câbles directs, dans le même bloc : aucun fondu, et rien à
+          // fondre — les deux portent le même son à cet instant.
+          graph.connect(to, output.bus, { fixed: true });
+          graph.disconnect(from, output.bus);
+          from = to;
+        };
+        syncTwins();
+        entry.retarget();
+      }
       return output;
     },
 
@@ -1022,6 +1609,7 @@ export function createConsole(
       minus.delete(id);
       outputs.delete(id);
       entry.close();
+      syncTwins();
     },
 
     get auxes() {
@@ -1037,25 +1625,99 @@ export function createConsole(
     removeAux(id) {
       if (!auxes.has(id)) return;
       if (soloedGroups.delete(id)) applyMonitor();
+      aflOuts.delete(id);
       graph.isolate(`${id}:afl`);
       graph.removeBus(id);
       auxes.delete(id);
       for (const drop of forget.values()) drop(id);
     },
 
+    get listening() {
+      return listening;
+    },
+
+    listen(mode) {
+      if (kit === null) {
+        if (mode.mode === "stereo") return;
+        throw unplaced();
+      }
+      // Tout se vérifie et se prépare d'abord : un refus ne change rien.
+      const n = kit.channels(mode, ctx.destination.maxChannelCount);
+      if (JSON.stringify(mode) === JSON.stringify(listening)) return;
+      const commits = [...placers.values()].map((p) => p.plan(mode, true));
+      const pair = kit.route(ctx, mode);
+      // Le rendu stéréo parallèle s'ouvre AVANT tout changement (creux,
+      // balances, étages) : il porte alors ce que portent les bus.
+      if (twinsWanted(mode)) openTwins();
+      // Une copie gelée : changer l'objet passé ne change pas le mode en service.
+      const now = frozen(mode);
+      listening = now;
+      const gen = ++modeGeneration;
+      const start = ctx.currentTime;
+      // Le creux : le master et le bus de solo descendent, et remontent
+      // dans LISTEN_DIP_S, programmés dans le moteur.
+      master.dip(LISTEN_DIP_S);
+      soloBus.dip(LISTEN_DIP_S);
+      // Plus de canaux : tout de suite — ce qui sonne garde les siens.
+      if (n > busChannels) setBusChannels(n);
+      for (const commit of commits) commit();
+      // Le solo vers la paire stéréo de la disposition, en fondu croisé.
+      if (pair !== null || soloStage !== null) {
+        const was = soloOut;
+        retire(was, soloBus.output, soloStage);
+        soloStage = pair;
+        soloOut = staged(`${SOLO_BUS}:paire`, soloBus.output, pair, soloBus);
+        if (monitor === "solo") swap(was, soloOut, [graph.speakers]);
+      }
+      // Au fond du creux : la destination prend ses canaux (à la montée
+      // comme à la descente : jamais sous le son), les sorties en flux
+      // changent de repli, le master rend ses canaux en trop, devenus
+      // muets. Un mode plus récent annule ce rendez-vous. Hors ligne, aucun
+      // minuteur : tout se fait tout de suite, sauf la réduction — un
+      // nœud qui perd des canaux pendant le rendu les couperait net.
+      const settle = (): void => {
+        setDestination(now, n);
+        if (realtime && n < busChannels) setBusChannels(n);
+      };
+      if (realtime) atAudio(gen, start + LISTEN_DIP_S, settle);
+      else settle();
+      // Retour au mode stéréo : les sorties reprennent les bus une fois le
+      // creux remonté et les balances posées (20 τ : l'écart est sous le
+      // bit de poids faible) — bus et jumeaux portent alors le même son.
+      // Un minuteur en retard n'y change rien ; hors ligne, aucun minuteur :
+      // le rendu parallèle reste.
+      if (realtime && mode.mode === "stereo" && twinsOn)
+        atAudio(gen, start + LISTEN_DIP_S + 20 * RAMP_TAU_S, closeTwins);
+    },
+
     dispose() {
+      // Les rendez-vous d'un changement de mode en cours n'ont plus d'objet.
+      modeGeneration++;
+      if (sleepers.size > 0) {
+        sleepers.clear();
+        ctx.removeEventListener("statechange", wake);
+      }
       // Retirer pendant le parcours d'une `Map` est défini : l'itérateur suit.
       for (const id of outputs.keys()) desk.removeOutput(id);
       for (const id of channels.keys()) desk.removeChannel(id);
       for (const id of auxes.keys()) desk.removeAux(id);
+      for (const o of aflOuts.values()) graph.isolate(o.id);
       for (const id of groups.keys()) {
         graph.isolate(`${id}:afl`);
         graph.removeBus(id);
       }
       groups.clear();
       soloedGroups.clear();
+      // Les jumeaux partent avec leurs bus, les entrées avec les tranches.
+      aflOuts.clear();
+      unstage(soloOut, soloBus.output, soloStage);
       graph.removeBus(SOLO_BUS);
       graph.removeBus(MASTER_BUS);
+      // La destination rendue telle qu'avant le premier mode d'enceintes.
+      if (destination !== null) {
+        setDestination({ mode: "stereo" }, 2);
+        destination = null;
+      }
     },
   };
   return desk;

@@ -25,6 +25,12 @@ interface IWorkletProcessor {
   readonly port: MessagePort;
 }
 
+/** Ce que le nœud passe au processeur (`processorOptions`). */
+export interface ILoudnessProcessorOptions {
+  /** Poids de chaque canal (BS.1770-4) ; absent : deux canaux de poids 1. */
+  weights?: Float64Array;
+}
+
 /** Ce que le processeur lit de l'`AudioWorkletGlobalScope` (Web Audio API §1.32.2). */
 export interface IWorkletScope {
   readonly sampleRate: number;
@@ -40,9 +46,21 @@ export function loudnessWorkletMain(
   class LoudnessProcessor extends scope.AudioWorkletProcessor {
     meter: ILoudnessMeter;
     sent: number;
-    constructor() {
+    constructor(options?: { processorOptions?: unknown }) {
       super();
-      this.meter = kernel.createMeter(scope.sampleRate, 2);
+      const o = options?.processorOptions;
+      const weights =
+        typeof o === "object" &&
+        o !== null &&
+        "weights" in o &&
+        o.weights instanceof Float64Array
+          ? o.weights
+          : undefined;
+      this.meter = kernel.createMeter(
+        scope.sampleRate,
+        weights?.length ?? 2,
+        weights,
+      );
       this.sent = 0;
       // `onmessage` démarre le port de lui-même ; `addEventListener` exigerait `start()`.
       // oxlint-disable-next-line unicorn/prefer-add-event-listener

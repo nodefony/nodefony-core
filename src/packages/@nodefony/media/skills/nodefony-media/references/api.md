@@ -131,14 +131,16 @@ appariement des trames PAFF, `ueBits`) servent aux tests de la lib et ne sont pa
 
 ## `nodefony/media/web/spatial` — la spatialisation (Web Audio ; géométrie pure)
 
-| Exports                                                                                                                                                                                                                         | Sert à                                                                   |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
-| `createSpatializer`, `ISpatializer`, `ISpatializerOptions`, `SPATIAL_GLIDE_S`, `SPATIAL_SPEED_DEG_S`                                                                                                                            | placer UNE source dans un mode d'écoute, et la déplacer (`place`)        |
-| `createDiffusion`, `IDiffusion`, `Diffusion`, `IMatrixOptions`                                                                                                                                                                  | diffuser une tranche stéréo sur des enceintes : `front`, `matrix`, `all` |
-| `ListeningMode`, `ISourcePosition`, `ISpeaker`, `SpeakerLayoutName`, `SPEAKER_LAYOUTS`, `FRONT`                                                                                                                                 | le vocabulaire : mode déclaré, position, disposition                     |
-| `vbapPanner`, `vbapGains`, `activePair`, `frontPair`, `stereoPan`, `distanceGain`, `hrtfElevation`, `toCartesian`, `layoutPreset`, `LayoutPreset`, `ILayoutPresetOptions`                                                       | la géométrie, pure (serveur compris)                                     |
-| `resolveLayout`, `layoutChannels`, `modeChannels`, `assertChannels`, `SpatialError`, `SpatialFault`                                                                                                                             | vérifier une disposition ou une sortie, refus codés (D11)                |
-| `normalizeAzimuth`, `fromItuAzimuth`, `toItuAzimuth`, `nextPosition`, `isPlaneSpeaker`, `HEIGHT_ELEVATION`, `MAX_CHANNELS`, `REFERENCE_DISTANCE_M`, `HRTF_MIN_ELEVATION`, `DEFAULT_STEREO_WIDTH`, `FRONT_SECTOR`, `SIDE_SECTOR` | conventions et bornes                                                    |
+| Exports                                                                                                                                                                                                                         | Sert à                                                                         |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| `createSpatializer`, `ISpatializer`, `ISpatializerOptions`, `SPATIAL_GLIDE_S`, `SPATIAL_SPEED_DEG_S`                                                                                                                            | placer UNE source dans un mode d'écoute, et la déplacer (`place`)              |
+| `createDiffusion`, `IDiffusion`, `Diffusion`, `IMatrixOptions`                                                                                                                                                                  | diffuser une tranche stéréo sur des enceintes : `front`, `matrix`, `all`       |
+| `ListeningMode`, `ISourcePosition`, `ISpeaker`, `SpeakerLayoutName`, `SPEAKER_LAYOUTS`, `FRONT`                                                                                                                                 | le vocabulaire : mode déclaré, position, disposition                           |
+| `vbapPanner`, `vbapGains`, `activePair`, `frontPair`, `stereoPan`, `distanceGain`, `hrtfElevation`, `toCartesian`, `layoutPreset`, `LayoutPreset`, `ILayoutPresetOptions`                                                       | la géométrie, pure (serveur compris)                                           |
+| `resolveLayout`, `layoutChannels`, `modeChannels`, `assertChannels`, `SpatialError`, `SpatialFault`                                                                                                                             | vérifier une disposition ou une sortie, refus codés (D11)                      |
+| `stereoPair`, `downmixMatrix`, `loudnessWeights`, `SURROUND_WEIGHT`, `matrixSettings`, `carriesDiffusion`                                                                                                                       | paire stéréo, repli ITU-R BS.775, poids BS.1770-4 : purs (serveur compris)     |
+| `consolePlacement`, `createStereoRoute`, `meterChannels`, `IChannelMeters`, `IAudioStage`, `IPlacementStage`, `IPlacementSpec`, `StageShape`                                                                                    | le placement de la console (injecté), routage d'une stéréo, vumètres par canal |
+| `normalizeAzimuth`, `fromItuAzimuth`, `toItuAzimuth`, `nextPosition`, `isPlaneSpeaker`, `HEIGHT_ELEVATION`, `MAX_CHANNELS`, `REFERENCE_DISTANCE_M`, `HRTF_MIN_ELEVATION`, `DEFAULT_STEREO_WIDTH`, `FRONT_SECTOR`, `SIDE_SECTOR` | conventions et bornes                                                          |
 
 - Le mode est **déclaré**, jamais deviné : `{ mode: "stereo" }`, `{ mode: "hrtf" }` (casque),
   `{ mode: "speakers", layout: "5.1" | "7.1" | ISpeaker[] }`. Azimut en degrés, 0 devant,
@@ -154,6 +156,24 @@ appariement des trames PAFF, `ueBits`) servent aux tests de la lib et ne sont pa
   à `music` seule.
 - Refus `SpatialError.fault` : `empty`, `channel`, `duplicate`, `azimuth`, `coincident`,
   `channels` (sortie trop étroite pour la disposition), `front`, `option`.
+- Fonctions pures, déduites de la disposition (1 à 32 canaux) :
+  - `stereoPair(layout)` → `[gauche, droite]` : la paire avant (`frontPair`), sinon les enceintes
+    de placement les plus proches de −30° et +30° (à égalité, la première déclarée) ; 5.1 et 7.1 :
+    `[0, 1]` ;
+  - `downmixMatrix(layout)` → `Float64Array(2·N)` (gauche puis droite) : la paire à 1, l'axe (0°,
+    180°) à √½ des deux côtés, toute autre enceinte à √½ de son côté, LFE omis ; sur 5.1,
+    exactement ITU-R BS.775-3 tableau 2 (BS.775 ne définit pas le 7.1 : la règle du surround y
+    est étendue) ; **aucune normalisation** (une scène pleine peut dépasser
+    0 dBFS une fois repliée) ; une fonction pure, que la console n'emploie pas (ses sorties prennent
+    le rendu stéréo parallèle) ;
+  - `loudnessWeights(layout)` → poids BS.1770-4 (tableau 3) : 1,41 entre 60° et 120° d'azimut sous
+    30° d'élévation, 1 ailleurs, 0 au LFE. À passer à `createLoudnessTap(ctx, from, weights)` ;
+  - `matrixSettings(matrix, sampleRate)` → réglages de `matrix` résolus (défauts −6 dB, 12 ms,
+    18 ms, 7 kHz) ; hors bornes : `SpatialError` `option` ;
+  - `carriesDiffusion(layout)` → la disposition a-t-elle une paire avant (`frontPair`) ?
+- **Console** : `createConsole(graph, { spatial: consolePlacement })` (cf `media/web`, Console).
+  `meterChannels(bank, ctx, master.output, mode)` pose un vumètre par canal du mode
+  (`readPeaks(out)`, `count`, `remove()`) ; le LFE reste vide ; à reposer après `listen()`.
 
 ## Lecteur vidéo — `nodefony/media/web/player` (navigateur)
 
@@ -501,6 +521,7 @@ Un fondu sans clic se prouve par `maxStep` du rendu : pas plus grand que la pent
 | `createAudioEngine(bus, options?)`         | `IAudioEngine`  | `session`, `attach(element, { kind, transport }, into)`, `refusal(element, { kind, transport })`, `detach()`, `release()`, `close()`, `attached`, `graph` (`null` avant `unlock()`), `speakers`, `attachSource(id, spec)`, `detachSource(id)`, `createBus(id, label?)`, `connect(from, to, options?)`, `disconnect(from, to)` |
 | `createAudioGraph(ctx, options?)`          | `IAudioGraph`   | `attachSource`, `detachSource`, `createBus`, `removeBus`, `connect`, `disconnect`, `connected`, `isolate(id)`, `dump()` ; refuse doublon, inconnu, cycle (`MediaGraphError.fault`)                                                                                                                                            |
 | `rampTo(ctx, param, target, tau?, delay?)` | —               | **le seul** moyen de changer un gain : jamais `.value =` ; `tau` vaut `RAMP_TAU_S` (10 ms) par défaut                                                                                                                                                                                                                         |
+| `rampAt(param, target, at, tau?)`          | —               | `rampTo` à un instant `at` déjà lu (temps du contexte) : plusieurs paramètres menés ensemble lisent l'horloge une fois                                                                                                                                                                                                        |
 
 - `bus` (`IMediaBus`) est ce qui publie les événements : un `Service` Nodefony, ou tout objet à
   `fire` / `on` / `off`. `composeMedia` le fournit ; ne construis session et moteur à la main que
@@ -523,7 +544,11 @@ Un fondu sans clic se prouve par `maxStep` du rendu : pas plus grand que la pent
   câble se branche et se débranche d'un coup (pas de rampe : prévoir le fondu en aval).
 - Passer en mono par `channelCount = 1` bascule d'un coup (un clic) : la tranche le fait par une
   rampe sur les côtés (`mono(on)`, `½(G + D)` sur les deux canaux).
-- `IBus` : `fader(db)`, `mute(on)`, `faderDb`, `muted`, `input`, `output`, `postFader`.
+- `IBus` : `fader(db)`, `mute(on)`, `faderDb`, `muted`, `input`, `output`, `postFader`,
+  `channels`, `setChannels(n)` (au-delà de 2 : « discrete », sans mixage implicite), `dip(holdS)`
+  (creux de niveau programmé : vers zéro, retour après `holdS`), `twin` / `openTwin()` /
+  `closeTwin()` (`IBusTwin` : une seconde somme stéréo qui suit le fader et le mute du bus, mais
+  ni ses creux ni ses canaux ; `postFader` comme le bus).
 
 ### Lecteur
 
@@ -560,8 +585,8 @@ n'a qu'un nœud : changer de langue y relance le lecteur, le sélecteur ne s'y a
 
 ### Console
 
-`createConsole(graph, { strips? })` → `IConsole` — `graph` est `engine.graph`, non nul après
-`unlock()` :
+`createConsole(graph, { strips?, spatial? })` → `IConsole` — `graph` est `engine.graph`, non nul
+après `unlock()` :
 
 - tranches : `addChannel(id, spec)` (une `SourceSpec`, envoyée au master), `removeChannel(id)`,
   `channel(id)` (ou `null`), `channels` ;
@@ -573,13 +598,35 @@ n'a qu'un nœud : changer de langue y relance le lecteur, le sélecteur ne s'y a
   sous-groupe ou un auxiliaire — **mono par défaut**), `createMixMinus(id, { from, exclude },
 options?)` (rend aussi `members` et `exclude(ids)`), `removeOutput(id)`, `outputs` ;
   `IStreamOutput.stream` est un `MediaStream`, ou `null` hors temps réel ;
-- `dispose()` retire tout ce que la console a posé.
-
-Une tranche (`IConsoleChannel`) : `gain(db)`, `lowCut(on)`, `mono(on)`, `eq(patch)`,
-`send(auxId, { db?, pre?, muted? })`, `pan(-1…+1)`, `mute(on)`, `solo(on)`, `fader(db)`,
-`assign(busId, on)`, `duck(spec | null)`, `allows(traitement)`, `state`, `locked`, `meterIn`,
-`meterOut`. Sur une source `broadcast` (`locked`), seuls `fader`, `mute`, `solo`, `send` et `assign`
-passent ; le reste lève `MediaPolicyError`.
+- placement (D14), seulement avec `spatial: consolePlacement` (de `media/web/spatial`) ; sans lui,
+  la console est la console stéréo, et `place`, `diffuse`, `listen` autre que `stereo` lèvent
+  `MediaGraphError` `unsupported` :
+  - `listen(mode)` (`ListeningMode`), `listening` (une copie gelée) : creux du master et du bus de
+    solo (`LISTEN_DIP_S`, 80 ms = 8 τ, −69,5 dB au fond, puis la remontée), étages refaits, master et sous-groupes aux N
+    canaux du mode (`IBus.channels`), destination changée au fond du creux ; places gardées ; une
+    diffusion que la disposition ne porte pas (sans paire avant) retombe sur la place.
+    Vérifié AVANT tout changement : `SpatialError` `channels` si `destination.maxChannelCount` ne
+    suffit pas (aucun repli silencieux), ou le code d'une disposition fausse ;
+  - aux, bus de solo, sorties en flux et mix-minus restent stéréo ; le solo et une tranche non
+    placée sortent sur `stereoPair` de la disposition ; mix-minus et sorties d'auxiliaire sont
+    pris avant la place : ils ne dépendent pas du mode ;
+  - les rendez-vous du creux (destination, canaux rendus, retour des sorties au bus) sont pris
+    sur l'horloge AUDIO : un minuteur arrivé trop tôt se réarme (10 ms au moins) ; un contexte
+    suspendu les fait attendre sa reprise (`statechange`), sans minuteur ; un mode plus récent,
+    `dispose()` ou un contexte fermé les annulent, minuteurs compris ;
+  - **enregistrement et sorties en flux** (du master ou d'un sous-groupe) : le mix TEL QU'IL
+    SONNERAIT EN MODE STÉRÉO, quel que soit le mode — le rendu stéréo parallèle (chaque tranche
+    par sa balance du mode stéréo, diffusions ignorées, jusqu'aux jumeaux des bus). Il n'existe
+    que hors du mode stéréo et tant qu'une telle sortie (ou l'écoute AFL d'un sous-groupe, qui
+    le prend aussi) est ouverte ; il ne subit pas le creux du changement de mode ; en stéréo,
+    les sorties prennent les bus, sans un nœud de plus ;
+  - hors ligne (`OfflineAudioContext`), aucun minuteur : un mode qui demande moins de canaux laisse
+    les canaux en trop au master, muets ;
+- `dispose()` retire tout ce que la console a posé, et rend à la destination ses canaux. (`IConsoleChannel`) : `gain(db)`, `lowCut(on)`, `mono(on)`, `eq(patch)`,
+  `send(auxId, { db?, pre?, muted? })`, `pan(-1…+1)`, `mute(on)`, `solo(on)`, `fader(db)`,
+  `assign(busId, on)`, `duck(spec | null)`, `place(patch)`, `diffuse(diffusion | null, matrix?)`,
+  `allows(traitement)`, `state` (dont `position`, `diffusion`), `locked`, `meterIn`, `meterOut`. Sur une source `broadcast` (`locked`), seuls `fader`, `mute`, `solo`, `send` et `assign`
+  passent ; le reste lève `MediaPolicyError`.
 
 - `eq` : grave en plateau (repère `EQ_LOW_HZ`, 80 Hz), médium en cloche (100 Hz à 8 kHz), aigu en
   plateau (repère `EQ_HIGH_HZ`, 12 kHz), ±15 dB. Pour Web Audio, la fréquence d'un plateau est le
@@ -589,6 +636,21 @@ passent ; le reste lève `MediaPolicyError`.
 - `pan` est un `StereoPannerNode` : sur une source stéréo, le côté visé MONTE (jusqu'à +6 dB ;
   +5,5 dB à `0.7`).
 - Aucun limiteur sur le chemin : un fader haut et le réglage `dialogue` peuvent écrêter.
+- `place({ azimuth?, elevation?, distance? })` : le DERNIER étage, après le mute, dans TOUS les
+  modes (D14, « 3b ») — PFL, AFL de tranche, envois et mix-minus ne le voient pas : une tranche
+  placée y est au centre, en stéréo aussi. En `stereo` (et pour une `music` au casque) : un étage
+  `sin(azimut)` plus la distance en gain, qui sonne comme `pan(sin(azimut))` (à l'arrondi près) ;
+  la balance de la tranche n'y est pour rien (centrée une fois, à la première place, si elle
+  était tournée ; cette première place part de l'azimut `asin(pan)`) ; voix au casque : HRTF ; enceintes : VBAP (une source déclarée `mono` est un
+  point, une stéréo deux canaux à ±30°). Refusé à `broadcast` (`MediaPolicyError`, `placement`).
+- `diffuse("front" | "matrix" | "all" | null, matrix?)` : une stéréo `music` sur les enceintes
+  (`upmix`, refusé à `voice` et `broadcast` ; `unsupported` sur une source mono) ; `null` revient
+  à la place. Les réglages de `matrix` sont vérifiés à l'appel, quel que soit le mode
+  (`SpatialError` `option`).
+- `pan(v)` sur une tranche placée ≡ `place({ azimuth: asin(v) })` (arc avant), dans tous les
+  modes ; `state.pan` y vaut `sin(azimut)`, l'arrière replié. L'arrière ne se restaure donc pas
+  par `pan(state.pan)` : par `place(state.position)`. Une tranche non placée : sa balance, comme
+  avant.
 
 `duck({ by, depthDb, attackMs?, releaseMs?, holdMs?, curve? })` est une **promesse** (elle attend
 le worklet de détection) ; les contrôles sont faits avant, et lèvent tout de suite :
@@ -602,14 +664,14 @@ Tranche seule : `createChannelStrip(ctx, kind, options?)` ; logique de solo : `s
 
 Un point de mesure est une dérivation : `remove()` le retire sans changer un échantillon.
 
-| Fabrique                                                 | Mesure                                                                                                |
-| -------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
-| `createLevelTap(ctx, from, fftSize?, buffer?)`           | crête et RMS par canal (`AnalyserNode`) : `read(out)`, `readPeak(out)` ; fenêtre de 2048 par défaut   |
-| `await createPeakBank(ctx, every?)`                      | toutes les crêtes en UN `AudioWorkletNode` : `attach(node)` → `readPeak(out)` ; **lève** sans worklet |
-| `createSpectrumTap(ctx, from, { resolution, fftSize })`  | spectre par bandes, sur la somme mono (une opposition de phase s'y annule) : `layout`, `read(out)`    |
-| `await createLoudnessTap(ctx, from)`                     | LUFS momentané, court terme, intégré : `reading`, `onReading`, `reset()` ; **lève** sans worklet      |
-| `await createVoiceActivityTap(ctx, from, options?)`      | parole présente ou non : `speaking`, `onChange(speaking, at)` ; **lève** sans worklet                 |
-| `createRecorderTap(ctx, from, { mimeType?, channels? })` | `start(timesliceMs?)`, `await stop()` → `Blob` ; `recordingType()` → `{ mimeType, ext }` ou `null`    |
+| Fabrique                                                 | Mesure                                                                                                                                                                              |
+| -------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `createLevelTap(ctx, from, fftSize?, buffer?)`           | crête et RMS par canal (`AnalyserNode`) : `read(out)`, `readPeak(out)` ; fenêtre de 2048 par défaut                                                                                 |
+| `await createPeakBank(ctx, every?)`                      | toutes les crêtes en UN `AudioWorkletNode` : `attach(node)` → `readPeak(out)` ; **lève** sans worklet                                                                               |
+| `createSpectrumTap(ctx, from, { resolution, fftSize })`  | spectre par bandes, sur la somme mono (une opposition de phase s'y annule) : `layout`, `read(out)`                                                                                  |
+| `await createLoudnessTap(ctx, from, weights?)`           | LUFS momentané, court terme, intégré : `reading`, `onReading`, `reset()` ; **lève** sans worklet ; `weights` : un poids par canal (`loudnessWeights`), sinon deux canaux de poids 1 |
+| `await createVoiceActivityTap(ctx, from, options?)`      | parole présente ou non : `speaking`, `onChange(speaking, at)` ; **lève** sans worklet                                                                                               |
+| `createRecorderTap(ctx, from, { mimeType?, channels? })` | `start(timesliceMs?)`, `await stop()` → `Blob` ; `recordingType()` → `{ mimeType, ext }` ou `null`                                                                                  |
 
 Les worklets se chargent une fois par contexte (`loadLoudnessWorklet`, `loadVoiceActivityWorklet`),
 depuis une adresse `blob:` : ils exigent un contexte sécurisé (HTTPS ou `localhost`) et une CSP qui
