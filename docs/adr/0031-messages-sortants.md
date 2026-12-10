@@ -303,9 +303,22 @@ boot).
 
 ### N10. Un premier paquet fournisseur SMS, écrit par le dépôt — fournisseur à choisir
 
-**Décision (validée par l'auteur le 2026-11-29) :** le dépôt écrit lui-même un premier paquet
-fournisseur SMS, hors du framework ; il rend le SMS utilisable et sert de modèle à qui écrira le
-sien. **Le fournisseur n'est pas choisi** : il le sera dans le ticket de ce paquet, pas avant.
+**Décision (validée par l'auteur le 2026-11-29) :** le dépôt écrit lui-même un premier
+fournisseur SMS, hors du framework ; il sert de modèle à qui écrira le sien.
+
+**Fournisseur choisi (#993) : l'API « Notifications par SMS » de Free Mobile**, qui n'écrit qu'à
+la ligne de son abonné. Il ne rend donc PAS le SMS utilisable vers les utilisateurs d'une
+application : c'est un canal d'alerte vers l'exploitant, et le modèle complet d'un fournisseur.
+Un fournisseur capable d'écrire à n'importe quel numéro reste à choisir.
+
+**Livré comme MODULE LOCAL de l'application de développement**, `src/modules/sms-free-mobile`
+(paquet `sms-free-mobile`, `private`, sans scope) — **jamais un paquet publié, jamais sous le scope
+`@nodefony`**, réservé au framework : un fournisseur à destinataire fixe n'a rien à offrir à tous,
+et le publier sous ce scope en aurait fait un module officiel, contre N9. C'est aussi la forme que
+prend le fournisseur d'un utilisateur : un module de son application. Garanties prouvées par son
+banc : clé dans le corps d'un `POST`, jamais dans l'URL ; aucune redirection suivie ; trio de
+variables `NF_SMS_FREE_MOBILE_*` complet ou absent, sinon le démarrage s'arrête ; statut → verdict
+(402 et 5xx réessayés).
 
 ### N11. Gabarits, langue, journal et tests — tranchés sur l'existant
 

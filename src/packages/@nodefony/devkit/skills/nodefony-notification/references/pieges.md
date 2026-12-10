@@ -1323,6 +1323,17 @@ element`), pas le nom de la propriété. Seule une propriété inconnue des
   fournisseur ne peut que la RÉDUIRE.
 - **Geste** : un texte plus long n'est pas un SMS — courriel ou `inApp`.
 
+### La clé de l'opérateur dans les journaux d'un proxy
+
+- **Cause** : le fournisseur passe identifiant et clé en paramètres d'URL (`?user=…&pass=…`),
+  la forme que montrent beaucoup d'API SMS ; une adresse est journalisée par tout proxy, pare-feu
+  sortant ou outil de trace sur le chemin. Une redirection suivie renvoie la même requête, clé
+  comprise, vers un autre hôte.
+- **Geste** : la clé dans le CORPS d'un `POST` (ou un en-tête `Authorization`) quand l'API
+  l'accepte ; `redirect: "manual"` et un 3xx rendu `"failed"` ; le journal du fournisseur ne porte
+  ni la clé, ni l'adresse, ni le corps — seulement le statut et le code d'erreur réseau. Exemple
+  éprouvé : `src/modules/sms-free-mobile` du dépôt du framework.
+
 ## Codes d'erreur — que faire
 
 | Code                                              | Que faire                                                                                                                                                                                                                                                                                |

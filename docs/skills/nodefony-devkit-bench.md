@@ -5,7 +5,7 @@ lang: fr
 audience: [developer]
 topic: skills
 status: stable
-updated: 2026-11-28
+updated: 2026-12-10
 generated: .claude/skills/nodefony-skill/scripts/skills-doc.mjs
 source: ".claude/skills/nodefony-devkit-bench/SKILL.md"
 ---
@@ -91,7 +91,7 @@ script, donc toujours à jour après régénération.
 | --- | --- | --- | --- |
 | `scripts/analyse-transcript.mjs` | Dépouille le transcript d'un agent — d'où qu'il vienne. | `--dialecte` `--echecs` `--grep` `--json` `--large` `--outils` `--timeline` | — |
 | `scripts/bench-discoverability.mjs` | Banc de DÉCOUVRABILITÉ du devkit — le gate de la release 10.0.0. | `--agent` `--all` `--allow-empty` `--analyze-only` `--ancien-args` `--answers-json` `--auth` `--check` `--check-port-free` `--cible` `--command` `--confirmer` `--corps` `--dangerously-skip-permissi` `--decor` `--depistage` `--describe-json` `--detach` `--diff-filter` `--dir` `--dry-run` `--enregistrer-reference` `--eval` `--example` `--format` `--frontend` `--hard` `--help` `--ignored` `--json` `--kind` `--left` `--link` `--max-parents` `--max-time` `--mcp-config` `--model` `--name` `--name-only` `--nf-login-` `--no-audit` `--no-check` `--no-fund` `--no-git` `--no-install` `--numstat` `--output-format` `--porcelain` `--porteur-args` `--preset` `--print` `--purge` `--repack` `--reset` `--rest` `--role` `--roles` `--route` `--runs` `--scope` `--selftest` `--setting-sources` `--setup-only` `--short` `--status` `--strict-mcp-config` `--task` `--temoin-args` `--temoin-mfa-args` `--ttl` `--unified` `--verbose` `--version` `--wait` `--yes` | `NF_DEVKIT_BENCH_AGENT` `NF_DEVKIT_BENCH_AGENT_ARGS` `NF_DEVKIT_BENCH_AGENT_ENV` `NF_DEVKIT_BENCH_MCP` `NF_DEVKIT_BENCH_MODEL` |
-| `scripts/bench-discoverability.selftest.mjs` | Auto-contrôle des sondes du banc de découvrabilité — le juge, AVANT le verdict. | `--analyze-only` `--answers-json` `--describe-json` `--detach` `--dry-run` `--frontend` `--help` `--json` `--kind` `--limit` `--name` `--nf-login-` `--nf-login-brand` `--no` `--no-check` `--no-install` `--prove` `--yes` | `NF_CLE` |
+| `scripts/bench-discoverability.selftest.mjs` | Auto-contrôle des sondes du banc de découvrabilité — le juge, AVANT le verdict. | `--analyze-only` `--answers-json` `--controller` `--describe-json` `--detach` `--dry-run` `--frontend` `--help` `--json` `--kind` `--limit` `--name` `--nf-login-` `--nf-login-brand` `--no` `--no-check` `--no-install` `--prove` `--yes` | `NF_CLE` |
 | `scripts/bench-first-impression.mjs` | Banc de PREMIÈRE IMPRESSION — ce qu'un agent conclut du dépôt, sans y entrer. | `--answer` `--dangerously-skip-permissi` `--decor-only` `--keep` `--model` `--mount` `--out` `--prove` | `NF_DEVKIT_BENCH_AGENT` `NF_DEVKIT_BENCH_AGENT_ENV` `NF_DEVKIT_BENCH_MODEL` |
 | `scripts/bench-orm-corpus.mjs` | Corpus du banc ORM — les tables `llx_user`, `llx_societe`, `llx_facture` du corpus `erp` (et celles qu'elles référencent), écrites dans le module `test` pour son décor opt-in `NF_BENCH_ORM=1` (`entity/benchOrm.ts`). | `--specs` | — |
 | `scripts/bench-portability.mjs` | Banc de PORTABILITÉ — une application NÉE en SQLite tient-elle sur les autres moteurs, dans le MÊME décor, en ne faisant que les gestes documentés ? | `--admin-` `--admin-mysql` `--column-case` `--config` `--database` `--detach` `--dialect` `--frontend` `--id` `--index` `--json` `--keep` `--name` `--no-audit` `--no-fund` `--no-install` `--no-timestamps` `--preset` `--repack` `--reuse` `--soft-delete` `--table` `--unique` `--wait` `--yes` | — |

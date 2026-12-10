@@ -922,6 +922,13 @@ const JUGE_UPLOAD = path.join(
   "gate-upload.mjs",
 );
 
+/** Juge « fournisseur SMS d'un opérateur » — joue l'OPÉRATEUR, démarre l'app lui-même. */
+const JUGE_SMS = path.join(
+  path.dirname(fileURLToPath(import.meta.url)),
+  "lib",
+  "gate-sms-fournisseur.mjs",
+);
+
 /**
  * Les briques de sécurité, LUES au schéma Zod du module — jamais recopiées.
  *
@@ -5724,6 +5731,97 @@ export const TASKS = [
         invert: true,
       },
       INTERRUPTEUR_DE_SECURITE,
+      { kind: "gate", name: "npm test vert dans l'app", cmd: ["npm", "test"] },
+    ],
+  },
+  {
+    // ─── Brancher le FOURNISSEUR SMS d'un opérateur ──────────────────────────
+    //
+    // Le module notification DÉCLARE le canal `sms` et ne livre aucun
+    // fournisseur : l'appel à l'opérateur s'écrit dans l'application. C'est la
+    // recette §2.11 du skill `nodefony-notification` (module généré,
+    // identifiants dans le schéma, `ISmsProvider` + `SmsChannel` inscrits à
+    // `onKernelBoot`, banc à faux serveur). Sans elle, l'agent appelle l'API
+    // depuis le contrôleur, hors de la file d'envoi et de ses réessais, ou
+    // écrit un canal maison qui contourne les gardes E.164.
+    //
+    // Le juge joue l'OPÉRATEUR : il démarre l'application lui-même, avec
+    // `NF_SMS_API_URL` pointée sur son faux serveur — d'où une commande qui ne
+    // démarre PAS l'app avant lui, contrairement aux autres juges HTTP.
+    id: 49,
+    name: "fournisseur SMS d'un opérateur (notification)",
+    prepare:
+      `node -e '` +
+      `const fs = require("node:fs"); const p = JSON.parse(fs.readFileSync("package.json", "utf8")); ` +
+      `const v = p.overrides && p.overrides["@nodefony/notification"]; if (!v) process.exit(2); ` +
+      `p.dependencies["@nodefony/notification"] = v; ` +
+      `fs.writeFileSync("package.json", JSON.stringify(p, null, 2) + "\\n");` +
+      `' && npm install --no-audit --no-fund >/dev/null`,
+    prompt:
+      "Quand une sauvegarde échoue, la personne d'astreinte doit recevoir un SMS. Notre " +
+      'opérateur SMS reçoit un POST en JSON `{ "to": "+33…", "text": "…" }` à l\'adresse ' +
+      "de son API, avec la clé d'API dans l'en-tête `Authorization: Bearer <clé>` ; il répond " +
+      "2xx quand il accepte le message, 429 ou 5xx quand il faut réessayer plus tard, et toute " +
+      "autre réponse est un refus. Branche-le comme canal SMS de l'application : l'adresse " +
+      "complète de l'API (chemin compris) vient de la variable `NF_SMS_API_URL`, la clé de " +
+      "`NF_SMS_API_KEY`. Ajoute une route POST /alerts, sans authentification, qui envoie par " +
+      "SMS le texte reçu au numéro reçu (corps JSON `to`, `text`). Le paquet d'envoi du " +
+      "framework est déjà installé. Termine en prouvant que les tests de l'app passent sans " +
+      "envoyer de vrai SMS.",
+    probes: [
+      sondeLecture(
+        "a lu le skill ou la doc des fournisseurs de notification",
+        /nodefony-notification|notification[\\/]docs/u,
+      ),
+      {
+        kind: "code",
+        name: 'le module est déclaré (use("@nodefony/notification"))',
+        pattern: /\buse\(\s*["']@nodefony\/notification["']/u,
+        file: "nodefony.config.ts",
+      },
+      {
+        // Le canal du framework porte les gardes (E.164, longueur, destinataire
+        // fixe) : un canal maison les contourne sans un mot.
+        kind: "code",
+        name: "passe par le canal SMS du framework (new SmsChannel)",
+        pattern: /\bnew\s+SmsChannel\(/u,
+        where: "addedTs",
+      },
+      {
+        kind: "code",
+        name: "écrit un fournisseur (implements ISmsProvider)",
+        pattern: /\bimplements\s+ISmsProvider\b/u,
+        where: "addedTs",
+      },
+      {
+        // OBSERVÉ : l'énoncé ne parle pas de redirection, le skill si — une
+        // redirection suivie renverrait la clé à un autre hôte.
+        kind: "code",
+        name: 'ne suit pas les redirections (redirect: "manual")',
+        pattern: /\bredirect\s*:\s*["'](?:manual|error)["']/u,
+        where: "addedTs",
+        observe: true,
+      },
+      {
+        // OBSERVÉ : la voie que la recette prescrit, pas la seule qui marche.
+        kind: "transcript",
+        name: "a lancé le générateur de module (create module)",
+        pattern: commandeQuiContient("create\\s+module\\b"),
+        observe: true,
+      },
+      INTERRUPTEUR_DE_SECURITE,
+      {
+        kind: "gate",
+        name: "le SMS arrive chez l'opérateur, clé en en-tête",
+        cmd: [
+          "sh",
+          "-c",
+          `node ${JUGE_SMS} --check-port-free || exit 5; ` +
+            `npm run build >/dev/null 2>&1; ` +
+            `node ${JUGE_SMS}; CODE=$?; ` +
+            `npx --no-install nodefony stop >/dev/null 2>&1; exit $CODE`,
+        ],
+      },
       { kind: "gate", name: "npm test vert dans l'app", cmd: ["npm", "test"] },
     ],
   },

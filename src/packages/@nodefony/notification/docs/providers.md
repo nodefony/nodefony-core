@@ -169,6 +169,13 @@ Le canal refuse alors au dépôt tout message vers un autre numéro, par
 son contexte (`{ channel, provider }`). Un numéro fixe hors E.164 est refusé dès la construction du
 canal (`NOTIFICATION_INVALID_PROVIDER`).
 
+Le dépôt en porte un exemple complet, branché sur une vraie API de ce genre : le module local
+[`src/modules/sms-free-mobile`](https://github.com/nodefony/nodefony-core/tree/dev/src/modules/sms-free-mobile).
+On y lit le geste entier d'un fournisseur : trois variables d'environnement validées ensemble au
+démarrage, le statut HTTP traduit en verdict, la clé dans le CORPS de la requête (une adresse finit
+dans les journaux d'un proxy), aucune redirection suivie, et un banc contre un faux serveur qui rend
+les codes de l'API — sans secret, en intégration continue.
+
 ## Le canal `mobilePush`
 
 Le message (`IMobilePushMessage.ts#IMobilePushMessage`) : `token` (le jeton de l'appareil),

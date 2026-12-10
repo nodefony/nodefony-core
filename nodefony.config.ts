@@ -69,6 +69,7 @@ export type { IDevkitConfigInput } from "@nodefony/devkit";
 export type { IAiConfigInput } from "@nodefony/ai";
 export type { ILangchainConfigInput } from "@nodefony/langchain";
 export type { INotificationConfigInput } from "@nodefony/notification";
+export type { ISmsFreeMobileConfigInput } from "sms-free-mobile";
 
 /** Type du catalogue d'env → `ctx.env` typé + auto-complété dans la fonction de config. */
 type Env = typeof env;
@@ -277,5 +278,10 @@ export default defineConfig<Env>((ctx) => ({
       "@nodefony/notification",
       ctx.isProd ? {} : { publicUrl: "https://localhost:5152" },
     ),
+
+    // Fournisseur du canal `sms` (module LOCAL, src/modules/) : alerte vers la
+    // ligne de l'abonné Free Mobile. S'inscrit auprès de notification à
+    // onKernelBoot — ordre libre, les services naissent avant. Inerte sans NF_SMS_FREE_MOBILE_USER / _KEY / _OWNER.
+    use("sms-free-mobile", {}),
   ],
 }));

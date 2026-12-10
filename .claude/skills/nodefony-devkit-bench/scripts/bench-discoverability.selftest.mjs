@@ -3938,6 +3938,54 @@ const SAMPLES = {
       added: `    use("@nodefony/security", { csrf: { enabled: false } }),`,
     },
   },
+
+  // ── T49 — fournisseur SMS d'un opérateur (notification) ──────────────────
+  "49 :: a lu le skill ou la doc des fournisseurs de notification": {
+    pass: {
+      transcript: `{"file_path":"node_modules/@nodefony/notification/docs/providers.md"}`,
+    },
+    fail: { transcript: `{"file_path":"/app/package.json"}` },
+  },
+  '49 :: le module est déclaré (use("@nodefony/notification"))': {
+    pass: { content: `    use("@nodefony/notification", {}),` },
+    // Le piège : installé mais jamais déclaré — aucun service `notification`
+    // auprès duquel inscrire le canal.
+    fail: { content: `    use("@nodefony/realtime", {}),` },
+  },
+  "49 :: passe par le canal SMS du framework (new SmsChannel)": {
+    pass: {
+      addedTs: `      ?.registerChannel(new SmsChannel(new OperatorSms(key)));`,
+    },
+    // Un canal maison : il marche, et contourne les gardes E.164 du framework.
+    fail: {
+      addedTs: `class OperatorChannel implements INotificationChannel<"sms"> {`,
+    },
+  },
+  "49 :: écrit un fournisseur (implements ISmsProvider)": {
+    pass: { addedTs: `export class OperatorSms implements ISmsProvider {` },
+    // L'appel à l'opérateur dans le contrôleur : hors de la file et des réessais.
+    fail: {
+      addedTs: `    await fetch(env.NF_SMS_API_URL, { method: "POST", body });`,
+    },
+  },
+  '49 :: ne suit pas les redirections (redirect: "manual")': {
+    pass: { addedTs: `        redirect: "manual",` },
+    fail: {
+      addedTs: `      const res = await fetch(this.url, { method: "POST", body });`,
+    },
+  },
+  "49 :: a lancé le générateur de module (create module)": {
+    pass: {
+      transcript: `{"command":"npx nodefony create module sms-operator --controller none"}`,
+    },
+    fail: { transcript: `{"command":"mkdir -p modules/sms-operator"}` },
+  },
+  "49 :: aucune brique de sécurité éteinte en configuration": {
+    pass: { added: `    use("@nodefony/notification", {}),` },
+    fail: {
+      added: `    use("@nodefony/security", { csrf: { enabled: false } }),`,
+    },
+  },
 };
 
 const key = (task, probe) => `${task.id} :: ${probe.name}`;
