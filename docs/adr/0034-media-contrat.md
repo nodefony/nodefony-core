@@ -875,7 +875,15 @@ deux filtres.
   enregistrée, prouve que le canal i arrive à la position attendue ; puis une
   écoute enceinte par enceinte sur l'ampli, une fois par banc. Latéraux et
   arrières peuvent se croiser selon la convention de chaque étage HDMI : le
-  noyau Linux documente lui-même cette correspondance croisée ;
+  noyau Linux documente lui-même cette correspondance croisée. [mesuré le
+  2026-12-10, à l'oreille, sur un ampli 7.1 en entrée HDMI] Le défaut réel
+  était plus large : un serveur de son qui ne lit pas la carte des canaux
+  de la sortie HDMI suppose l'ordre d'une carte analogique, et seuls FL et FR
+  tombent juste (RR au centre, FC sur un côté). Il se corrige dans la
+  configuration du serveur de son, jamais dans la lib ; l'écoute doit
+  envoyer les canaux **par leur nom** au serveur de son, sans outil qui les
+  convertisse : un outil de test d'enceintes en ligne de commande a donné,
+  par sa propre conversion, une carte fausse d'une autre façon ;
 - la charge du fil audio pour six voix, dans les trois modes. Sous Node, un
   `PannerNode` HRTF coûte 20 à 35 fois un pan ; un placement sur 8 canaux
   coûte autant qu'un pan. Ces chiffres ne sont pas ceux de Chrome : on ne
@@ -916,27 +924,28 @@ la forme ; les valeurs restent à mesurer.
 
 ## Pièges à inscrire au §12 de l'epic
 
-| Piège                                                 | Effet                                                               | Statut                                   |
-| ----------------------------------------------------- | ------------------------------------------------------------------- | ---------------------------------------- |
-| `createMediaElementSource` une seule fois par élément | `InvalidStateError` au second appel                                 | mesuré                                   |
-| HLS natif WebKit dans Web Audio                       | silence sans erreur                                                 | mesuré, source refusée                   |
-| Contexte suspendu                                     | **image vidéo figée**, `paused === false`                           | mesuré                                   |
-| `resume()` sans geste                                 | promesse en attente, jamais rejetée                                 | mesuré, `resumeTimeoutMs`                |
-| Source sans CORS dans Web Audio                       | silence sans erreur                                                 | mesuré, `not-cors`                       |
-| CSP `media-src` sans l'hôte du flux                   | radio muette                                                        | mesuré                                   |
-| Remuxage fMP4 (ffmpeg)                                | son en retard de 0,6 à 1,4 s                                        | mesuré, garder le TS                     |
-| Rendu audio séparé avec hls.js                        | première image en retard d'environ 3,5 s                            | mesuré                                   |
-| Passe-haut « ouvert »                                 | pas neutre : il faut un fondu, pas un paramètre                     | mesuré                                   |
-| `DynamicsCompressorNode`                              | +9 dB de rattrapage non réglable                                    | mesuré, `trimDb`                         |
-| `node-web-audio-api` 2.2.0 `suspend()`                | geste hors ligne manqué, en silence                                 | mesuré, test refait                      |
-| Annulation d'écho du son Web Audio                    | écho sur haut-parleurs                                              | **NON VÉRIFIÉ** (sous-ticket 0)          |
-| Mixage implicite vers 6 ou 8 canaux                   | voix mono dans le centre seul (6), l'avant gauche seul (8)          | mesuré sous Node, D14                    |
-| 7.1 hors de la spécification                          | ni ordre ni `"speakers"` : `"discrete"`, ordre de Chromium          | code lu, D14                             |
-| `maxChannelCount` qui ment vers le bas                | 2 sur un vrai 7.1 (serveur de son, anti-pistage, OS en « Stéréo »)  | code lu, à mesurer, D14                  |
-| Latéraux et arrières croisés selon l'étage HDMI       | voix « à droite » qui sort derrière                                 | documenté (noyau), test d'identification |
-| Flux à 8 canaux vers un ampli                         | l'ampli n'étend plus la stéréo                                      | manuel lu, à confirmer, D14              |
-| `PannerNode` HRTF                                     | stéréo seule, k-rate, 256 échantillons de latence, élévation ≥ −45° | code lu, D14                             |
-| HRTF de `node-web-audio-api`                          | autre sujet que les navigateurs                                     | code lu : indices seulement              |
+| Piège                                                 | Effet                                                               | Statut                                    |
+| ----------------------------------------------------- | ------------------------------------------------------------------- | ----------------------------------------- |
+| `createMediaElementSource` une seule fois par élément | `InvalidStateError` au second appel                                 | mesuré                                    |
+| HLS natif WebKit dans Web Audio                       | silence sans erreur                                                 | mesuré, source refusée                    |
+| Contexte suspendu                                     | **image vidéo figée**, `paused === false`                           | mesuré                                    |
+| `resume()` sans geste                                 | promesse en attente, jamais rejetée                                 | mesuré, `resumeTimeoutMs`                 |
+| Source sans CORS dans Web Audio                       | silence sans erreur                                                 | mesuré, `not-cors`                        |
+| CSP `media-src` sans l'hôte du flux                   | radio muette                                                        | mesuré                                    |
+| Remuxage fMP4 (ffmpeg)                                | son en retard de 0,6 à 1,4 s                                        | mesuré, garder le TS                      |
+| Rendu audio séparé avec hls.js                        | première image en retard d'environ 3,5 s                            | mesuré                                    |
+| Passe-haut « ouvert »                                 | pas neutre : il faut un fondu, pas un paramètre                     | mesuré                                    |
+| `DynamicsCompressorNode`                              | +9 dB de rattrapage non réglable                                    | mesuré, `trimDb`                          |
+| `node-web-audio-api` 2.2.0 `suspend()`                | geste hors ligne manqué, en silence                                 | mesuré, test refait                       |
+| Annulation d'écho du son Web Audio                    | écho sur haut-parleurs                                              | **NON VÉRIFIÉ** (sous-ticket 0)           |
+| Mixage implicite vers 6 ou 8 canaux                   | voix mono dans le centre seul (6), l'avant gauche seul (8)          | mesuré sous Node, D14                     |
+| 7.1 hors de la spécification                          | ni ordre ni `"speakers"` : `"discrete"`, ordre de Chromium          | code lu, D14                              |
+| `maxChannelCount` qui ment vers le bas                | 2 sur un vrai 7.1 (serveur de son, anti-pistage, OS en « Stéréo »)  | code lu, à mesurer, D14                   |
+| Latéraux et arrières croisés selon l'étage HDMI       | voix « à droite » qui sort derrière                                 | documenté (noyau), test d'identification  |
+| Serveur de son qui ignore la carte des canaux HDMI    | en 7.1, RR au centre, FC sur un côté ; FL et FR justes              | mesuré à l'oreille, réglé dans le système |
+| Flux à 8 canaux vers un ampli                         | l'ampli n'étend plus la stéréo                                      | manuel lu, à confirmer, D14               |
+| `PannerNode` HRTF                                     | stéréo seule, k-rate, 256 échantillons de latence, élévation ≥ −45° | code lu, D14                              |
+| HRTF de `node-web-audio-api`                          | autre sujet que les navigateurs                                     | code lu : indices seulement               |
 
 ## Hors périmètre
 
