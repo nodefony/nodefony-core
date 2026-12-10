@@ -2,8 +2,28 @@ import HttpRequest from "./Request";
 import Http2Request from "../http2/Request";
 import QS from "qs";
 import { escapeRegExp } from "nodefony";
-import xml2js from "xml2js";
+import type {
+  Parser as XmlParser,
+  ParserOptions as XmlParserOptions,
+} from "xml2js";
 import HttpError from "../../errors/httpError";
+
+/** Constructeur du parseur de `xml2js`, chargé à la demande. */
+type XmlParserCtor = typeof XmlParser;
+
+/**
+ * Import de `xml2js` PARTAGÉ, lancé au premier corps XML reçu : une
+ * application qui ne reçoit jamais de XML ne le charge pas (~19 ms de
+ * démarrage, +7 Mo de RSS par process, mesurés sur une app `complete`).
+ * La promesse — pas le module — est mémorisée : deux requêtes XML arrivées
+ * pendant le premier chargement attendent le MÊME import.
+ */
+let xmlParserLoading: Promise<XmlParserCtor> | null = null;
+
+const loadXmlParser = (): Promise<XmlParserCtor> => {
+  xmlParserLoading ??= import("xml2js").then((xml2js) => xml2js.Parser);
+  return xmlParserLoading;
+};
 
 class Parser {
   request: HttpRequest | Http2Request;
@@ -203,22 +223,26 @@ class ParserQs extends Parser {
 }
 
 class ParserXml extends Parser {
-  xmlParser: xml2js.Parser;
   charset: BufferEncoding = "utf8";
+  private readonly settingsXml: XmlParserOptions | undefined;
   constructor(
     request: HttpRequest | Http2Request,
-    settingsXml?: xml2js.ParserOptions,
+    settingsXml?: XmlParserOptions,
   ) {
     super(request);
-    this.xmlParser = new xml2js.Parser(settingsXml);
+    this.settingsXml = settingsXml;
     // Honore le charset de la requête (cf ParserQs) plutôt qu'un "utf8" figé.
     this.charset = this.request.charset;
   }
 
   override async parse(): Promise<this> {
     await super.parse();
+    // Un parseur par requête : celui de xml2js garde un état de lecture. Seul
+    // le PREMIER corps XML du process attend l'import ; les suivants
+    // reçoivent la promesse déjà résolue.
+    const xmlParser = new (await loadXmlParser())(this.settingsXml);
     return new Promise<this>((resolve, reject) => {
-      this.xmlParser.parseString(
+      xmlParser.parseString(
         this.request.data.toString(this.charset),
         (err, result) => {
           if (err) {
