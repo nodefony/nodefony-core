@@ -60,7 +60,7 @@ n'est décodé. ⚠ = **réécrit son tampon en place**.
 
 | Module   | Exports                                                                                                                                                                                                                               | Sert à                                                                                                     |
 | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| `hls`    | `planSegments`, `vodPlaylist`, `entryKeys`, `masterPlaylist`, `countSegments`, `nextSequence`, `datedSpan`, `DESCRIBES_VIDEO`, `IKeyframe`, `ISegment`, `IAudioRenditionSpec`, `IVariantSpec`                                         | ÉCRIRE des manifestes (RFC 8216) et choisir où entrer ; la LECTURE des rendus est dans `nodefony/media`    |
+| `hls`    | `planSegments`, `vodPlaylist`, `entryKeys`, `masterPlaylist`, `countSegments`, `nextSequence`, `DESCRIBES_VIDEO`, `IKeyframe`, `ISegment`, `IAudioRenditionSpec`, `IVariantSpec`                                                      | ÉCRIRE des manifestes (RFC 8216) et choisir où entrer ; la LECTURE des rendus est dans `nodefony/media`    |
 | `mpegts` | `psiOf`, `videoPidOf`, `pidOf`, `mapElementaryStream`, `elementaryStream`, `stripM2ts`, `prepareEntry` ⚠, `entrySegment` ⚠, `alignAdts` ⚠, `nullPacket` ⚠, `TS_PACKET` (188), `M2TS_PACKET` (192), `NULL_PID`, `IElementaryStreamMap` | MPEG-TS au niveau des paquets (ISO/IEC 13818-1) : tables, flux élémentaire, segment d'entrée               |
 | `h264`   | `splitNals`, `readSps`, `readPps`, `readSliceMarking`, `isCleanEntry`, `planEntry`, `patchedBytes`, `hasFieldPictures`, `NalBitReader`, `INal`, `ISps`, `IPps`, `ISliceMarking`, `IMmco`, `IEntryPlan`, `IBitPatch`                   | lire des en-têtes H.264 (ISO/IEC 14496-10) ; juger et réparer un point d'entrée                            |
 | `paff`   | `readPaffTrack`, `mergePaffSegment`, `paffMerge`, `IPaffTrack`                                                                                                                                                                        | fondre les deux trames d'une image PAFF en UN échantillon fMP4 (ISO/IEC 14496-12), en réécrivant le `trun` |
@@ -78,10 +78,6 @@ Signatures qui se devinent mal :
   `AUTOSELECT=YES` (RFC 8216 §4.3.4.1). `extra` recopie tels quels des attributs `X-…`.
 - `nextSequence(manifeste)` → le numéro du prochain segment, ou `null` si le manifeste n'en liste
   aucun (sans `EXT-X-MEDIA-SEQUENCE`, la numérotation part de 0).
-- `datedSpan(manifeste)` → `{ start, end }` en ms depuis l'époque : début du premier segment et
-  fin du dernier, par `EXT-X-PROGRAM-DATE-TIME`, prolongée par les durées. `null` si le premier
-  segment n'est pas daté. Sert à savoir si deux rendus d'un direct (vidéo, son) se recouvrent :
-  hls.js ne charge un segment son que s'il commence avant la fin du segment vidéo chargé.
 - `entryKeys(index, segment, atMs)` → positions **dans le fichier** des images clés du segment, de
   la meilleure à la pire ; `atMs` se compte depuis le début du segment. `prepareEntry` attend des
   rangs **dans le tampon** : retrancher `segment.start`.
