@@ -257,7 +257,17 @@ describe("Cli — démarrage automatique et bannière de commande", () => {
       fired += 1;
     });
     assert.strictEqual(await cli.start(), cli);
-    assert.isAtLeast(fired, 1, "onStart a atteint le listener posé après coup");
+    assert.strictEqual(fired, 1, "onStart atteint le listener, UNE fois");
+  });
+
+  it("sans autostart : start() émet onStart UNE fois", async () => {
+    const cli = makeCli("manual");
+    let fired = 0;
+    cli.on("onStart", () => {
+      fired += 1;
+    });
+    await cli.start();
+    assert.strictEqual(fired, 1);
   });
 
   it("Command.showBanner() écrit le nom de la commande en texte, sur une ligne", async () => {

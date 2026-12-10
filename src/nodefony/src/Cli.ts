@@ -322,14 +322,6 @@ class Cli extends Service {
       this.initSyslog();
     }
     this.initUi();
-    // Optimisation : Utilisation de fireAsync pour les opérations asynchrones
-    this.prependOnceListener("onStart", async () => {
-      try {
-        await this.fireAsync("onStart", this);
-      } catch (e) {
-        this.log(e, "ERROR");
-      }
-    });
     this.initCommander();
     // Gestion des avertissements
     if (this.options.warning) {
