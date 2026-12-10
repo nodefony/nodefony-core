@@ -195,34 +195,6 @@ export const countSegments = (playlist: string): number =>
   playlist.match(/^#EXTINF:/gm)?.length ?? 0;
 
 /**
- * Étendue datée d'un manifeste de médias : début du premier segment et fin du
- * dernier, en ms depuis l'époque, par `EXT-X-PROGRAM-DATE-TIME` (prolongée
- * d'un segment à l'autre par leurs durées, RFC 8216 §4.3.2.6). Elle dit si
- * deux rendus d'un direct se recouvrent (la vidéo et son son).
- *
- * @returns `null` si le premier segment n'est pas daté, ou s'il n'y en a aucun
- */
-export function datedSpan(
-  playlist: string,
-): { start: number; end: number } | null {
-  let at: number | null = null;
-  let start: number | null = null;
-  for (const line of playlist.split(/\r?\n/)) {
-    if (line.startsWith("#EXT-X-PROGRAM-DATE-TIME:")) {
-      const t = Date.parse(line.slice(25).trim());
-      at = Number.isNaN(t) ? null : t;
-    } else if (line.startsWith("#EXTINF:")) {
-      if (at === null) return null;
-      start ??= at;
-      at += Number.parseFloat(line.slice(8)) * 1000;
-    }
-  }
-  return start === null || at === null || !Number.isFinite(at)
-    ? null
-    : { start, end: at };
-}
-
-/**
  * Numéro qui suit le dernier segment d'un manifeste de direct — pour qu'une
  * relance de l'encodeur continue la numérotation : le numéro d'un segment ne
  * doit ni décroître ni resservir (RFC 8216 §6.2.2). Sans
