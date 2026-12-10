@@ -25,7 +25,7 @@ const COMPILE = { timeout: 60_000 };
  *     directive `/// <reference lib="dom" />` rechargerait le DOM en silence ;
  *  3. chaque partie n'importe que ce que son entrée a le droit de tirer ;
  *  4. les `.d.ts` ÉMIS se compilent chez un consommateur sans DOM ni Node ;
- *  5. les entrées navigateur (`web`, `web/video`, `web/player`,
+ *  5. les entrées navigateur (`web`, `web/video`, `web/spatial`, `web/player`,
  *     `web/player/element`) se CHARGENT sans DOM : elles n'y touchent qu'à l'appel ;
  *  6. toute la lib compile sous les options du paquet de destination, plus
  *     strictes que celles d'une application.
@@ -192,6 +192,13 @@ const ZONES: {
     inside: ["web/video", "model"],
   },
   {
+    // La spatialisation : la géométrie du modèle et son rendu, rien de la
+    // console (une console qui ne place rien n'en paie pas le poids).
+    name: "media/web/spatial",
+    files: () => filesOf(path.join("web", "spatial")),
+    inside: ["web/spatial", "model"],
+  },
+  {
     name: "media/testing",
     files: () => filesOf(path.join("web", "testing")),
     inside: ["web/testing", "model"],
@@ -227,6 +234,7 @@ const ZONES: {
       filesOf("web").filter(
         (f) =>
           !show(f).startsWith("web/video/") &&
+          !show(f).startsWith("web/spatial/") &&
           !show(f).startsWith("web/testing/") &&
           !show(f).startsWith("web/player/"),
       ),
@@ -470,15 +478,19 @@ describe(
       expect(HOST.filter((name) => name in globalThis)).toEqual([]);
     });
 
-    it("`media/web`, `media/web/video`, `media/web/player` et `media/server` se chargent, et exportent", async () => {
+    it("`media/web`, `media/web/video`, `media/web/spatial`, `media/web/player` et `media/server` se chargent, et exportent", async () => {
       const web = await import("../src/web/index");
       const video = await import("../src/web/video/index");
+      const spatial = await import("../src/web/spatial/index");
       const player = await import("../src/web/player/index");
       const element = await import("../src/web/player/element/index");
       const server = await import("../src/server/index");
       expect(typeof web.createAudioEngine).toBe("function");
       expect(typeof server.createHlsAssistant).toBe("function");
       expect(typeof video.deinterlace).toBe("function");
+      expect(typeof spatial.createSpatializer).toBe("function");
+      // La géométrie sert aussi sans DOM : un serveur vérifie une scène.
+      expect(spatial.vbapGains(90, "7.1")[7]).toBeCloseTo(1, 12);
       expect(typeof player.createPlayer).toBe("function");
       expect(typeof element.defineNodefonyPlayer).toBe("function");
       // Le chargement n'a rien posé non plus sur l'hôte.
@@ -586,7 +598,7 @@ describe(
  * Garde 7 — `stripInternal`. Le paquet publie ses `.d.ts` sans ce qui porte
  * `@internal` (exports qui ne servent qu'aux tests). Si une signature PUBLIQUE
  * cite un type interne, le `.d.ts` publié référence un nom qui n'y est plus :
- * rien ne casse ici, tout casse chez l'utilisateur. On émet donc les huit
+ * rien ne casse ici, tout casse chez l'utilisateur. On émet donc les neuf
  * entrées comme le paquet (DOM chargé : `web/` en a besoin) et on recompile
  * ce qui est émis.
  */
@@ -595,6 +607,7 @@ const ENTRY_FILES = [
   "format/index.ts",
   "web/index.ts",
   "web/video/index.ts",
+  "web/spatial/index.ts",
   "web/player/index.ts",
   "web/player/element/index.ts",
   "web/testing/index.ts",

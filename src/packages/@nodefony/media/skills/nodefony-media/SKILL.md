@@ -61,7 +61,7 @@ description: >
 | un guide, un menu par-dessus le lecteur (TV, PC)   | § 6 « Par-dessus le lecteur »                                                                 |
 | un chiffre de performance à annoncer               | [`references/mesures.md`](references/mesures.md) avant de mesurer quoi que ce soit            |
 
-## 2. Huit entrées, deux natures
+## 2. Neuf entrées, deux natures
 
 | Entrée                              | Nature                                     | Contient                                                                                                                                 |
 | ----------------------------------- | ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
@@ -70,6 +70,7 @@ description: >
 | `nodefony/media/server`             | **isomorphe** — ECMAScript + Fetch, 0 Node | `createHlsAssistant`, `openTsVod` : une VOD HLS tirée d'un TS ; `createHlsLiveRelay` : le direct d'un encodeur, au contrat du lecteur    |
 | `nodefony/media/web`                | **navigateur seul** (Web Audio)            | session, moteur, graphe, console, points de mesure, son du lecteur, vumètres, `MediaService`                                             |
 | `nodefony/media/web/video`          | **navigateur seul** (WebGL)                | désentrelacement `bwdif` sur le GPU                                                                                                      |
+| `nodefony/media/web/spatial`        | **navigateur** (Web Audio), géométrie pure | placer une source au casque (HRTF), en stéréo ou sur 5.1/7.1 (VBAP) ; diffuser une stéréo sur un ampli multicanal ; refus codés          |
 | `nodefony/media/web/player`         | **navigateur seul** (MSE ou HLS natif)     | `createPlayer` : lecture HLS (hls.js chargé à la demande, ou natif), relances, chien de garde, pistes, différé, chronologie, `probePaff` |
 | `nodefony/media/web/player/element` | **navigateur seul** (Custom Elements)      | `defineNodefonyPlayer()` : `<nodefony-player>`, au contrat `HTMLVideoElement`, clavier et télécommande                                   |
 | `nodefony/media/testing`            | **isomorphe** — pour les tests             | signaux de référence déterministes (sinus, bruit) et mesures de saut, pour tester TA chaîne de son                                       |
@@ -77,7 +78,9 @@ description: >
 Le serveur importe `nodefony/media` pour **parler le même vocabulaire** que le navigateur (pistes,
 niveaux à l'échelle de l'élément `level` de GStreamer), `nodefony/media/format` pour écrire ses
 manifestes et préparer ses segments, `nodefony/media/server` pour servir un enregistrement au
-lecteur. Il n'importe jamais `media/web`, `media/web/video` ni `media/web/player`.
+lecteur. Il n'importe jamais `media/web`, `media/web/video` ni `media/web/player` ;
+`media/web/spatial` se charge sans DOM, pour vérifier une scène (dispositions, positions) avec les
+mêmes codes que le navigateur.
 `nodefony/media/server` n'ouvre aucun fichier et ne lance aucun processus : les octets et un
 éventuel ré-encodage viennent de l'application.
 
@@ -702,8 +705,10 @@ référence dit ce qui y est **vérifié** (texte fourni, commande rejouée) et 
 - **H.265, AV1, MPEG-2 vidéo, les groupes de tranches (FMO)** : `format/` ne lit que du H.264 de
   diffusion ordinaire.
 
-- **La spatialisation HRTF** et **une façade de conférence** : pas livrées. Ne cherche ni
-  `createConference` ni mode `"hrtf"` — placer une voix se fait par la balance (`pan`) de sa tranche.
+- **Une façade de conférence** : pas livrée. Ne cherche pas `createConference`.
+- **La spatialisation dans la console** : le moteur est livré (`nodefony/media/web/spatial`,
+  `references/api.md`), pas encore son branchement (`strip.place`, bus à N canaux) ni la fenêtre
+  de placement. Une tranche se place en branchant `createSpatializer` à la main.
 - **La téléphonie** (DTMF, SIP) : l'affaire d'un autocommutateur et d'un pont WebRTC, pas d'un
   onglet.
 - **La sélection des orateurs** d'une conférence : côté serveur (SFU, extension RTP

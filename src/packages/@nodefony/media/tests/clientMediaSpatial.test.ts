@@ -46,12 +46,12 @@ import type { SourceKind } from "../src/model/types";
 import {
   createDiffusion,
   createSpatializer,
-} from "../src/web/engine/Spatializer";
+} from "../src/web/spatial/Spatializer";
 import type {
   Diffusion,
   IMatrixOptions,
   ISpatializerOptions,
-} from "../src/web/engine/Spatializer";
+} from "../src/web/spatial/Spatializer";
 import {
   maxDifference,
   noise,
@@ -930,6 +930,7 @@ function seeded(seed: number): () => number {
 describe("spatialisation — limites du modèle", () => {
   it("balayage à graine fixe : 500 dispositions tirées, 200 azimuts chacune — puissance 1, gains finis et ≥ 0, deux au plus, LFE et hautes à 0", () => {
     const rand = seeded(1098);
+    const failures: string[] = [];
     for (let draw = 0; draw < 500; draw++) {
       const n = 1 + Math.floor(rand() * 12);
       const azimuths = new Set<number>();
@@ -951,20 +952,22 @@ describe("spatialisation — limites du modèle", () => {
       const pan = vbapPanner(layout);
       const out = new Float64Array(n + 2);
       for (let k = 0; k < 200; k++) {
-        pan(rand() * 720 - 360, out);
+        const az = rand() * 720 - 360;
+        pan(az, out);
         let power = 0;
         let live = 0;
+        let valid = out[n] === 0 && out[n + 1] === 0;
         for (const g of out) {
-          expect(Number.isFinite(g) && g >= 0).toBe(true);
+          valid &&= Number.isFinite(g) && g >= 0;
           power += g * g;
           if (g > 1e-12) live++;
         }
-        expect(Math.abs(power - 1)).toBeLessThan(1e-9);
-        expect(live).toBeLessThanOrEqual(2);
-        expect(out[n]).toBe(0);
-        expect(out[n + 1]).toBe(0);
+        // Un seul `expect` par échec (1,4 million sinon : la suite dépasse son délai).
+        if (!valid || Math.abs(power - 1) >= 1e-9 || live > 2)
+          failures.push(`tirage ${draw}, ${az}° : ${[...out].join(", ")}`);
       }
     }
+    expect(failures).toEqual([]);
   });
 
   it("balayage continu : 0,01° plus loin, aucun gain ne saute (7.1, 5.1, paire, enceinte seule)", () => {
@@ -980,12 +983,14 @@ describe("spatialisation — limites du modèle", () => {
       const pan = vbapPanner(layout);
       const a = new Float64Array(8);
       const b = new Float64Array(8);
+      let worst = 0;
       for (let az = -180; az < 180; az += 0.01) {
         pan(az, a);
         pan(az + 0.01, b);
         for (let c = 0; c < 8; c++)
-          expect(Math.abs((a[c] ?? 0) - (b[c] ?? 0))).toBeLessThan(1e-3);
+          worst = Math.max(worst, Math.abs((a[c] ?? 0) - (b[c] ?? 0)));
       }
+      expect(worst).toBeLessThan(1e-3);
     }
   });
 
@@ -1154,10 +1159,10 @@ describe("spatialisation — limites du rendu", () => {
       for (let i = 0; i < count; i++) s.place({ azimuth: (i * 13) % 360 });
       return performance.now() - t0;
     };
-    time(500);
-    const first = time(2000);
-    for (let i = 0; i < 5; i++) time(2000);
-    expect(time(2000)).toBeLessThan(first * 3);
+    time(200);
+    const first = time(500);
+    for (let i = 0; i < 4; i++) time(500);
+    expect(time(500)).toBeLessThan(first * 3);
   });
 
   it("un pas de 2° ne reprogramme que les gains qui bougent", () => {

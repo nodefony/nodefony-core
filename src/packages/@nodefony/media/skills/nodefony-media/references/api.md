@@ -129,6 +129,32 @@ Signatures qui se devinent mal :
 Les fonctions marquées `@internal` dans les sources (décisions de cadence du désentrelaceur,
 appariement des trames PAFF, `ueBits`) servent aux tests de la lib et ne sont pas publiées.
 
+## `nodefony/media/web/spatial` — la spatialisation (Web Audio ; géométrie pure)
+
+| Exports                                                                                                                                                                                                                         | Sert à                                                                   |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| `createSpatializer`, `ISpatializer`, `ISpatializerOptions`, `SPATIAL_GLIDE_S`, `SPATIAL_SPEED_DEG_S`                                                                                                                            | placer UNE source dans un mode d'écoute, et la déplacer (`place`)        |
+| `createDiffusion`, `IDiffusion`, `Diffusion`, `IMatrixOptions`                                                                                                                                                                  | diffuser une tranche stéréo sur des enceintes : `front`, `matrix`, `all` |
+| `ListeningMode`, `ISourcePosition`, `ISpeaker`, `SpeakerLayoutName`, `SPEAKER_LAYOUTS`, `FRONT`                                                                                                                                 | le vocabulaire : mode déclaré, position, disposition                     |
+| `vbapPanner`, `vbapGains`, `activePair`, `frontPair`, `stereoPan`, `distanceGain`, `hrtfElevation`, `toCartesian`, `layoutPreset`, `LayoutPreset`, `ILayoutPresetOptions`                                                       | la géométrie, pure (serveur compris)                                     |
+| `resolveLayout`, `layoutChannels`, `modeChannels`, `assertChannels`, `SpatialError`, `SpatialFault`                                                                                                                             | vérifier une disposition ou une sortie, refus codés (D11)                |
+| `normalizeAzimuth`, `fromItuAzimuth`, `toItuAzimuth`, `nextPosition`, `isPlaneSpeaker`, `HEIGHT_ELEVATION`, `MAX_CHANNELS`, `REFERENCE_DISTANCE_M`, `HRTF_MIN_ELEVATION`, `DEFAULT_STEREO_WIDTH`, `FRONT_SECTOR`, `SIDE_SECTOR` | conventions et bornes                                                    |
+
+- Le mode est **déclaré**, jamais deviné : `{ mode: "stereo" }`, `{ mode: "hrtf" }` (casque),
+  `{ mode: "speakers", layout: "5.1" | "7.1" | ISpeaker[] }`. Azimut en degrés, 0 devant,
+  **positif à droite** (l'ITU compte à gauche : `fromItuAzimuth`).
+- `createSpatializer(ctx, kind, mode, { channels?, position?, width? })` : `input` (où brancher la
+  source), `output` (2 canaux, ou ceux de la disposition), `place(patch)` (la source y glisse, sans
+  saut), `disconnect()` (le câble amont et le fondu avant retrait restent à l'appelant).
+- En mode enceintes, brancher `output` sur une destination réglée **`channelCount` = canaux de la
+  disposition, `channelInterpretation = "discrete"`** : au-delà du 5.1, la spécification ne définit
+  aucun mixage, et l'ordre est celui de Chromium (7.1 : L R C LFE BL BR SL SR).
+- Politique : `voice` partout ; `music` placée sur enceintes, en balance au casque (jamais
+  spatialisée) ; `broadcast` jamais. `createDiffusion` : `front` permis à tous, `matrix` et `all`
+  à `music` seule.
+- Refus `SpatialError.fault` : `empty`, `channel`, `duplicate`, `azimuth`, `coincident`,
+  `channels` (sortie trop étroite pour la disposition), `front`, `option`.
+
 ## Lecteur vidéo — `nodefony/media/web/player` (navigateur)
 
 | Exports                                                                                                                                                    | Sert à                                                              |

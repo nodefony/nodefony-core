@@ -165,7 +165,7 @@ baisser ni couper une radio, ce que l'utilisateur a refusé. Le contrat devient 
   en couche 1. Seule la console insère **un** nœud de niveau, qui porte son
   fader et son mute.
 
-**Deux traitements à venir, `placement` et `upmix`** [conçu, D14] :
+**Deux traitements, `placement` et `upmix`** [livrés le 2026-12-10, D14] :
 `placement` place une tranche sur N enceintes par des gains seuls ; il est
 permis à `voice` et à `music`. `upmix` diffuse une tranche stéréo sur les
 enceintes ; il est permis à `music` seule. `spatial` (HRTF) reste réservé à
@@ -477,7 +477,7 @@ mesurés).
     source (HE-AAC v2 à 48 kb/s) : à l'écoute, Chrome décode comme ffmpeg
     (corrélation 1,000), bascule comprise. La relance qu'elle justifiait
     coûtait une image noire et un rechargement à chaque changement de langue.
-- **Spatialisation** [conçu] : voir **D14** (casque et enceintes 5.1/7.1,
+- **Spatialisation** [moteur livré le 2026-12-10] : voir **D14** (casque et enceintes 5.1/7.1,
   position d'une tranche, politique, fenêtre de placement, critères). Elle
   **ne dépend pas du sous-ticket 0** : elle se construit et se prouve sans
   conférence. Seul le mode par défaut en dépend : tant que l'annulation
@@ -574,12 +574,13 @@ implémentée en Rust, exposée par napi).
 
 **Budgets en vigueur (révision du 2026-12-06)** — gzip, socle client externe :
 
-| Sous-chemin                | Budget    | Mesuré le 2026-12-06 (esbuild minifié, gzip −9)   | Budget précédent    |
-| -------------------------- | --------- | ------------------------------------------------- | ------------------- |
-| `nodefony/media`           | **6 Ko**  | 5,6 Ko                                            | 4 Ko (2026-12-04)   |
-| `nodefony/media/web`       | **22 Ko** | 20,9 Ko                                           | 18 Ko (2026-12-04)  |
-| `nodefony/media/format`    | **8 Ko**  | 7,0 Ko (6,8 Ko une fois le lecteur de SPS unifié) | — (entrée nouvelle) |
-| `nodefony/media/web/video` | **7 Ko**  | 6,4 Ko                                            | — (entrée nouvelle) |
+| Sous-chemin                  | Budget    | Mesuré le 2026-12-06 (esbuild minifié, gzip −9)   | Budget précédent    |
+| ---------------------------- | --------- | ------------------------------------------------- | ------------------- |
+| `nodefony/media`             | **6 Ko**  | 5,6 Ko                                            | 4 Ko (2026-12-04)   |
+| `nodefony/media/web`         | **22 Ko** | 20,9 Ko                                           | 18 Ko (2026-12-04)  |
+| `nodefony/media/format`      | **8 Ko**  | 7,0 Ko (6,8 Ko une fois le lecteur de SPS unifié) | — (entrée nouvelle) |
+| `nodefony/media/web/video`   | **7 Ko**  | 6,4 Ko                                            | — (entrée nouvelle) |
+| `nodefony/media/web/spatial` | **5 Ko**  | 4,3 Ko (rolldown, 2026-12-10)                     | — (entrée nouvelle) |
 
 **Décision (2026-12-06) : les budgets passent à 6 et 22 Ko, et les deux
 entrées nouvelles reçoivent 8 et 7 Ko.** La croissance depuis le 2026-12-04
@@ -587,7 +588,10 @@ vient de fonctions VOULUES — la console complète, les worklets des vumètres 
 et non d'un gonflement accidentel. Un budget est une alarme contre une dérive
 future : il garde donc une petite marge au-dessus de la mesure, sans plus.
 `format` et `web/video` sont des entrées séparées pour qu'un lecteur audio ne
-paie ni les formats ni le désentrelaceur.
+paie ni les formats ni le désentrelaceur. **Décision (2026-12-10)** :
+`web/spatial` aussi, à 5 Ko — mis dans `media` et `media/web`, la
+spatialisation les portait à 7,1 et 22,9 Ko, au-delà de leurs budgets, et une
+console qui ne place rien l'aurait payée.
 
 **Historique — décisions du 2026-12-04, remplacées par la révision ci-dessus :**
 
@@ -609,7 +613,16 @@ appareils — puis les vumètres par un processeur du fil audio (`PeakBank`,
 +1 Ko, qui retire 74 analyseurs du graphe et 57 % du script de la page sur le
 Pi). 18 Ko laisse la même marge qu'avant (≈ 8 %) au-dessus des 16,6 Ko mesurés.
 
-### D14 — Spatialisation et sortie multicanale [conçu, décidé le 2026-12-10]
+### D14 — Spatialisation et sortie multicanale [décidé le 2026-12-10 ; moteur livré]
+
+**Livré le 2026-12-10**, entrée `nodefony/media/web/spatial` (D13) : la
+géométrie (`model/spatial.ts`, pure), les trois rendus, le glissement, la
+diffusion d'une stéréo, les refus codés ; 59 tests en rendu réel sous Node,
+deux relectures. **À venir** : le branchement dans la console
+(`strip.place`, bus à N canaux, mode d'écoute global, fondu au changement de
+mode), la fenêtre de placement (peintre dans `web/ui/`, pas du clavier dans
+`model/`), le signal d'identification des canaux, le banc dans de vrais
+navigateurs (glissement, `maxChannelCount`).
 
 Instruit par la veille `veille-spatialisation-2026-12-10.md` (à côté de cet
 ADR). Ticket : #1098. **Décidé par l'auteur le 2026-12-10** : la
@@ -1046,7 +1059,8 @@ Ces sujets sont écartés par décision, pas par oubli :
 - **#1098** (spatialisation) : son périmètre s'élargit au mode enceintes
   5.1/7.1, au placement de la musique et à la fenêtre de placement (D14). Il ne
   dépend plus du sous-ticket 0, et deux nouveaux traitements, `placement` et
-  `upmix`, entrent dans `Treatment`.
+  `upmix`, entrent dans `Treatment`. Le moteur est livré (entrée
+  `nodefony/media/web/spatial`) ; restent la console, la fenêtre et le banc.
 - **#460** (boîtier) : il importe `nodefony/media` pour son `hello`, ses
   niveaux (`ILevel`, même échelle que GStreamer `level`) et ses pistes
   (`ITrackDescriptor` avec `lang` et `role`).
