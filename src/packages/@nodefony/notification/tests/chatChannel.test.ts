@@ -64,6 +64,16 @@ beforeAll(async () => {
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 });
 
+/**
+ * Le canal charge `@nodefony/security` à son premier envoi. Chargé à froid DANS
+ * un test, sous la charge de la suite entière, ce chargement mange les 5 s du
+ * test (vécu : délai dépassé dès qu’un fichier de test s’ajoute). Il se paie
+ * ici, une fois, hors du chronomètre des cas.
+ */
+beforeAll(async () => {
+  await import("@nodefony/security");
+}, 60_000);
+
 afterAll(async () => {
   server.closeAllConnections();
   await new Promise<void>((resolve) => server.close(() => resolve()));

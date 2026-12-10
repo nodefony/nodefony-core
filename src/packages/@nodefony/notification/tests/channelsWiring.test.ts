@@ -4,7 +4,7 @@
  * d'une configuration douteuse — sans jamais refuser de démarrer.
  */
 import { randomBytes, createECDH } from "node:crypto";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { Container, userChannel, type Module } from "nodefony";
 import {
   NotificationService,
@@ -30,6 +30,16 @@ vi.mock("@nodefony/security", async (importOriginal) => {
         : Promise.resolve({ status: outbound.status }),
   };
 });
+
+/**
+ * Le canal charge `@nodefony/security` à son premier envoi. Chargé à froid DANS
+ * un test, sous la charge de la suite entière, ce chargement mange les 5 s du
+ * test (vécu : délai dépassé dès qu’un fichier de test s’ajoute). Il se paie
+ * ici, une fois, hors du chronomètre des cas.
+ */
+beforeAll(async () => {
+  await import("@nodefony/security");
+}, 60_000);
 
 /** Service monté sur un faux kernel ; `options` = config de l'application. */
 function service(options: Record<string, unknown> = {}) {
