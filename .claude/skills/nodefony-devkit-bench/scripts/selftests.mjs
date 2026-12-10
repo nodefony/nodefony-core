@@ -114,6 +114,7 @@ const LOT_ATTENDU = new Set([
   "lib/gate-secret-retire.selftest.mjs",
   "lib/gate-secure-route.selftest.mjs",
   "lib/gate-session-csrf.selftest.mjs",
+  "lib/gate-sms-fournisseur.selftest.mjs",
   "lib/gate-step-up.selftest.mjs",
   "lib/gate-tache-zero.selftest.mjs",
   "lib/gate-upload.selftest.mjs",

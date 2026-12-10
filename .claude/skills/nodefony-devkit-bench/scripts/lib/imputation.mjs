@@ -238,6 +238,13 @@ export const IMPUTATIONS = Object.freeze({
   "aucun-module-local": AGENT,
   "module-non-charge": AGENT,
   "composant-sans-route": AGENT,
+  // Le fournisseur SMS, jugé chez un faux OPÉRATEUR (gate-sms-fournisseur) :
+  // la route refuse, le canal n'est jamais remis, ou l'appel arrive faux.
+  "alerte-refusee": AGENT,
+  "sms-jamais-remis": AGENT,
+  "sms-sans-cle": AGENT,
+  "cle-dans-l-url": AGENT,
+  "sms-incomplet": AGENT,
   // Monté, mais ne rend pas le service demandé.
   "page-en-erreur": AGENT,
   "page-sans-script": AGENT,

@@ -4685,6 +4685,10 @@
                 "help": ""
               },
               {
+                "flag": "--controller",
+                "help": ""
+              },
+              {
                 "flag": "--describe-json",
                 "help": ""
               },
