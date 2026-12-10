@@ -995,6 +995,9 @@ describe("demo — les pièces du salon, classées d'après leurs OCTETS", () =>
     });
   });
 
+  // Délai explicite : atteindre la borne écrit plus de CHAT_ATTACHMENT_LIMIT pièces RÉELLES
+  // sur le disque (202 fichiers). Sous Windows ces écritures frôlent les 5 s par
+  // défaut de vitest — vécu au banc « code généré » de la forge (5 017 ms).
   it("le stock est BORNÉ : la plus ancienne sort, fichier effacé, annonce marquée à la relecture", async () => {
     seq += 1;
     const chat = new ChatService(
@@ -1033,7 +1036,7 @@ describe("demo — les pièces du salon, classées d'après leurs OCTETS", () =>
       )?.file ?? "",
     );
     expect(readdirSync(dir)).toHaveLength(CHAT_ATTACHMENT_LIMIT);
-  });
+  }, 30_000);
 
   it("🔴 un compte qui enchaîne les pièces ne pousse dehors que les SIENNES", async () => {
     seq += 1;

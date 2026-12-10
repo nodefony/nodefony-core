@@ -1,4 +1,4 @@
-import { createClient } from "redis";
+import { createClient } from "@redis/client";
 import { SessionsService } from "@nodefony/http";
 import RedisSessionStorage from "../../src/SessionStorage";
 import { redisTestUrl } from "../helpers/redisTestUrl";

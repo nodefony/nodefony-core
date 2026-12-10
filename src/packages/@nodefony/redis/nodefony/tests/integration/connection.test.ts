@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { Container } from "nodefony";
-import { createClient } from "redis";
+import { createClient } from "@redis/client";
 import RedisService from "../../service/redis";
 import { defineRedisConfig } from "../../config/defineModuleConfig";
 import type { Module } from "nodefony";

@@ -285,7 +285,7 @@ describe.skipIf(!NF_REDIS_TEST_URL)(
   () => {
     // Import dynamique : `redis` n'est chargé que si le test tourne.
     it("put/find/markUsed/revoke/deny/subject contre un vrai Redis", async () => {
-      const { createClient } = await import("redis");
+      const { createClient } = await import("@redis/client");
       // Non-null : le `describe.skipIf(!NF_REDIS_TEST_URL)` garantit l'URL ici.
       const client = createClient({ url: NF_REDIS_TEST_URL! });
       await client.connect();

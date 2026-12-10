@@ -67,11 +67,11 @@
     "@nodefony/security": "^10.0.3",
     "@nodefony/user": "^10.0.3",
     "@types/better-sqlite3": "9.6.0",
-    "@types/node": "26.6.11",
+    "@types/node": "26.6.12",
     "@types/pg": "8.23.1",
     "better-sqlite3": "13.2.0",
     "drizzle-kit": "0.31.11",
-    "mysql2": "3.26.4",
+    "mysql2": "3.26.6",
     "nodefony": "^10.0.3",
     "pg": "8.23.1"
   },
@@ -82,7 +82,7 @@
     "@nodefony/security": "^10.0.3",
     "@nodefony/user": "^10.0.3",
     "better-sqlite3": "^13.0.0",
-    "mysql2": "^3.26.1",
+    "mysql2": "^3.26.6",
     "nodefony": "^10.0.3",
     "pg": "^8.23.0"
   },

@@ -11,7 +11,7 @@
 
 ## Rôle du module
 
-Fournisseur d'**accès Redis générique** (lib `redis` v6). Gère N connexions nommées à partir
+Fournisseur d'**accès Redis générique** (lib `@redis/client` v6, le client seul de node-redis). Gère N connexions nommées à partir
 d'une config validée par Zod, expose le **client brut** par connexion. N'impose aucun usage
 (cache / sessions / queue / pub/sub / verrous…). C'est une brique d'infra **consommée** par
 d'autres couches — il ne contient aucune logique métier.
@@ -21,7 +21,7 @@ d'autres couches — il ne contient aucune logique métier.
 <!-- prettier-ignore -->
 | Sujet | Décision |
 | --- | --- |
-| **Lib** | `redis` v6 (node-redis). `createClient({ socket, username, password, database, name, maintNotifications })`. `reconnectStrategy` dans `socket`. |
+| **Lib** | `@redis/client` v6 (le client seul de node-redis, SANS les modules Redis Stack du méta-paquet `redis`). Aucun ré-export de la lib : le module fournit des connexions, pas la bibliothèque. `createClient({ socket, username, password, database, name, maintNotifications })`. `reconnectStrategy` dans `socket`. |
 | **RESP3 (v6)** | RESP3 = protocole par défaut v6 (assumé : set/get/pub/sub inchangés côté API). `maintNotifications: "disabled"` forcé (Redis OSS, pas Enterprise → déterministe). Fallback si souci pub/sub : `RESP: 2`. |
 | **Fermeture (v6)** | `client.close()` (graceful, drain) — `quit()`/`QUIT` dépréciés. `destroy()` = forcé (non utilisé). |
 | **Config** | Source de vérité = `nodefony/config/config.ts` (Zod). Builder `defineRedisConfig` valide + applique l'env + gèle. Style realtime. |

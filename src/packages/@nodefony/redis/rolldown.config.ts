@@ -6,8 +6,7 @@ export default defineNodefonyRolldownConfig({
     "nodefony",
     "@nodefony/http",
     "@nodefony/security",
-    "redis",
+    "@redis/client",
     "zod",
-    "tslib",
   ],
 });

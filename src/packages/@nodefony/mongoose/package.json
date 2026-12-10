@@ -62,7 +62,7 @@
     "@nodefony/orm-core": "^10.0.3",
     "@nodefony/security": "^10.0.3",
     "@nodefony/user": "^10.0.3",
-    "@types/node": "26.6.11",
+    "@types/node": "26.6.12",
     "mongodb-memory-server": "12.0.0",
     "nodefony": "^10.0.3",
     "vitest": "5.1.2"

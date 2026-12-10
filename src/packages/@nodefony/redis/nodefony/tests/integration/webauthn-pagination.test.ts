@@ -1,4 +1,4 @@
-import { createClient } from "redis";
+import { createClient } from "@redis/client";
 import { RedisWebAuthnCredentialStore } from "../../src/RedisWebAuthnCredentialStore";
 import type { RedisClientLike } from "../../src/RedisWebAuthnCredentialStore";
 import { runWebAuthnPaginationContract } from "../../../../security/tests/support/webauthnPaginationContract";

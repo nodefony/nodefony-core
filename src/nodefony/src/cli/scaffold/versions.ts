@@ -37,7 +37,7 @@ export const SCAFFOLD_VERSIONS: Record<string, string> = {
   // absence et l'application meurt au premier accès.
   "better-sqlite3": "13.2.0",
   pg: "8.23.1",
-  mysql2: "3.26.4",
+  mysql2: "3.26.6",
   // Pilote MongoDB, en dépendance de DÉVELOPPEMENT d'une application MongoDB :
   // seul le décor e2e l'importe, pour vider sa base avant la suite — Mongoose
   // n'a pas de `orm:reset`. Même version que celle de `@nodefony/mongoose`,
@@ -72,7 +72,7 @@ export const SCAFFOLD_VERSIONS: Record<string, string> = {
   // développement et MEURT en production — `Cannot find package
   // '@node-rs/argon2'`, échec critique du boot, sur le chemin par défaut.
   "@node-rs/argon2": "^2.2.2",
-  "@types/node": "^26.6.11",
+  "@types/node": "^26.6.12",
   "@typescript/native-preview": "^7.0.0-dev.20260707.2",
   oxlint: "^1.97.0",
   // Les règles TYPÉES d'oxlint (`typeAware` du gabarit `.oxlintrc.json`) :
@@ -135,12 +135,12 @@ export const SCAFFOLD_VERSIONS: Record<string, string> = {
   // Un caret laisserait une application générée tirer la mineure suivante
   // avant qu'analogjs l'ait suivie. Monter les deux ENSEMBLE, et prouver par
   // `frontend-families.test.ts` sur le serveur de développement.
-  "@angular/core": "~22.3.2",
-  "@angular/common": "~22.3.2",
-  "@angular/platform-browser": "~22.3.2",
+  "@angular/core": "~22.3.3",
+  "@angular/common": "~22.3.3",
+  "@angular/platform-browser": "~22.3.3",
   "@analogjs/vite-plugin-angular": "^3.1.0",
   "@angular/build": "~22.3.1",
-  "@angular/compiler-cli": "~22.3.2",
+  "@angular/compiler-cli": "~22.3.3",
 };
 
 /**

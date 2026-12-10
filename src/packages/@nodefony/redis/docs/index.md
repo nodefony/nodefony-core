@@ -224,8 +224,11 @@ injoignable au démarrage n'empêche pas l'application de monter.
 ## 🧰 Surface publique
 
 `RedisService` (le fournisseur de connexions), les trois stores — `RedisSessionStorage`,
-`RedisTokenStore`, `RedisWebAuthnCredentialStore` —, le builder `defineRedisConfig` avec son schéma,
-et un ré-export de la bibliothèque `redis` elle-même pour qui a besoin de ses types.
+`RedisTokenStore`, `RedisWebAuthnCredentialStore` —, le builder `defineRedisConfig` et son schéma.
+La bibliothèque elle-même n'est pas ré-exportée : ses types s'importent de `@redis/client`, que le
+module installe. Les modules Redis Stack (JSON, recherche, séries temporelles, filtres de Bloom) ne
+sont pas installés ; une application qui s'en sert ajoute `redis` à ses dépendances et crée son
+propre client.
 
 Charger le module suffit : `registerRedisFrameworkStores()` (`registerStores.ts#registerRedisFrameworkStores`) inscrit les
 fabriques `redis` dans les registres de `@nodefony/security`, et le store de session s'auto-déclare

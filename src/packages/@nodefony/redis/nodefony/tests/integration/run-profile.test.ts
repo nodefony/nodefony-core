@@ -4,7 +4,7 @@ import {
   CONSOLE_RUN_PROFILE,
   CONSOLE_DATA_RUN_PROFILE,
 } from "nodefony";
-import { createClient } from "redis";
+import { createClient } from "@redis/client";
 import RedisService from "../../service/redis";
 import { defineRedisConfig } from "../../config/defineModuleConfig";
 import type { Module } from "nodefony";
