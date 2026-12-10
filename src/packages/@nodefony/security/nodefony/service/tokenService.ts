@@ -429,6 +429,11 @@ class TokenService extends Service {
    * @throws InsecureTransportError (403) — credential reçu en clair en production.
    * @throws ThrottledError (429) — backoff actif.
    * @throws AuthenticationError (401, message uniforme) — credential invalide.
+   * @deprecated L'échange « mot de passe du propriétaire » est interdit par la
+   * RFC 9700 §2.4 ; retrait en 11.0 (#1197). Une machine s'authentifie par une
+   * clé d'API ou un jeton
+   * signé hors bande ; l'humain d'une application mobile, par un fournisseur
+   * d'identité en PKCE (zone `external-jwt`).
    */
   async issueForCredentials(
     identifier: unknown,

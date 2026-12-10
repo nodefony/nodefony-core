@@ -27,6 +27,29 @@ export interface ITokenIssuer {
 // Montage one-shot par process (même sémantique que `mountSessionAuthRoutes`).
 let mounted = false;
 
+/**
+ * Date de dépréciation de l'échange identifiant/mot de passe, au format de
+ * l'en-tête `Deprecation` (RFC 9745 §2.1 : `@` suivi de secondes Unix) :
+ * le 10 décembre 2026 à 0 h UTC, jour de la décision (#1197).
+ */
+export const PASSWORD_GRANT_DEPRECATION = "@1796860800";
+
+/** Où le client lit la dépréciation et ses remplaçants (RFC 9745 §3, relation `deprecation`). */
+const PASSWORD_GRANT_DEPRECATION_LINK =
+  '<https://github.com/nodefony/nodefony-core/blob/main/src/packages/@nodefony/security/docs/tokens.md>; rel="deprecation"; type="text/html"';
+
+/** L'avertissement du journal : il nomme les remplaçants, pas seulement la faute. */
+export const PASSWORD_GRANT_WARNING =
+  "POST /nodefony/security/api/token : l'échange identifiant/mot de passe est " +
+  "déprécié (RFC 9700 §2.4 l'interdit) et sera retiré en 11.0. Pour une machine : " +
+  "une clé d'API, ou un jeton signé hors bande (security:mcp:token) ; pour l'humain " +
+  "d'une application mobile : un fournisseur d'identité en PKCE (Keycloak, zone " +
+  "external-jwt). Voir node_modules/@nodefony/security/docs/tokens.md.";
+
+// Un avertissement par process : la route peut servir des milliers de fois,
+// le journal n'a besoin de le dire qu'une.
+let passwordGrantWarned = false;
+
 /** Normalise le paramètre `scope` (string OAuth « a b c » ou tableau) → string[]. */
 function parseScope(scope: unknown): string[] | undefined {
   if (typeof scope === "string" && scope.trim().length > 0) {
@@ -43,6 +66,7 @@ function parseScope(scope: unknown): string[] | undefined {
  * service `tokenService` (`@nodefony/security`) :
  *
  *  - `POST /nodefony/security/api/token`         — body `{username, password, scope?}`
+ *    (**déprécié**, RFC 9700 §2.4 — cf {@link TokenAuthController.token})
  *    → `{access_token, refresh_token, token_type, expires_in, scope}` (RFC 6749 §5.1)
  *  - `POST /nodefony/security/api/token/refresh` — body `{refresh_token}` → rotation
  *
@@ -64,8 +88,25 @@ class TokenAuthController extends SecurityApiController {
     super("TokenAuthController", context);
   }
 
-  /** Émission : credential présenté → couple access/refresh. */
+  /**
+   * Émission : identifiant et mot de passe présentés → couple access/refresh.
+   *
+   * Chaque réponse porte `Deprecation` et `Link: …; rel="deprecation"`
+   * (RFC 9745) ; la première émission réussie du process journalise un
+   * avertissement qui nomme les remplaçants.
+   *
+   * @deprecated L'échange « mot de passe du propriétaire » (RFC 6749 §4.3) est
+   * interdit par la RFC 9700 §2.4 ; retrait en 11.0 (#1197). Une machine
+   * s'authentifie par une clé d'API (`security/docs/api-keys.md`) ou un jeton
+   * signé hors bande (`security/docs/obtenir-un-jeton.md`) ; l'humain d'une
+   * application mobile, par un fournisseur d'identité en PKCE dont les jetons
+   * entrent par une zone `external-jwt` (`security/docs/external-jwt.md`).
+   * La rotation (`/token/refresh`) n'est pas concernée.
+   */
   async token() {
+    const response = this.response;
+    response?.setHeader("deprecation", PASSWORD_GRANT_DEPRECATION);
+    response?.setHeader("link", PASSWORD_GRANT_DEPRECATION_LINK);
     const svc = this.#issuer();
     if (!svc || !svc.isEnabled()) {
       return this.renderJson({ error: "Token issuance unavailable" }, 503);
@@ -89,6 +130,10 @@ class TokenAuthController extends SecurityApiController {
         body.resource,
         this.context,
       );
+      if (!passwordGrantWarned) {
+        passwordGrantWarned = true;
+        this.log(PASSWORD_GRANT_WARNING, "WARNING");
+      }
       return await this.renderJson(tokens);
     } catch (e) {
       return this.#renderAuthError(e);

@@ -487,10 +487,12 @@ describe("TokenService — émission audit", () => {
   it("login.failure (grant password) sur identité inconnue + identifiants vides", async () => {
     const { svc, audit } = setupToken();
     await assert.rejects(
+      // oxlint-disable-next-line typescript/no-deprecated -- l'échange par mot de passe reste servi toute la série 10 (retrait 11.0, #1197)
       () => svc.issueForCredentials("ghost", "x"),
       AuthenticationError,
     );
     await assert.rejects(
+      // oxlint-disable-next-line typescript/no-deprecated -- l'échange par mot de passe reste servi toute la série 10 (retrait 11.0, #1197)
       () => svc.issueForCredentials("", ""),
       AuthenticationError,
     );

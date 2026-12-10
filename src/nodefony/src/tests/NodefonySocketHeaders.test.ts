@@ -39,6 +39,10 @@ describe("NodefonySocket — en-têtes de la poignée de main", () => {
       res.writeHead(401).end();
     });
     s.on("upgrade", (req, socket) => {
+      // La socket d'un `upgrade` n'a AUCUN écouteur `error` (Node retire le
+      // sien au passage) : quand le client coupe en RST (macOS, Windows), le
+      // `ECONNRESET` qui en sort devient une exception non rattrapée.
+      socket.on("error", () => {});
       upgrades.push(req.headers);
       socket.end("HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\n\r\n");
     });
