@@ -93,16 +93,21 @@ Onze fichiers de workflow (la publication, `release.yml`, a sa page :
 réserver l'infra à `main`, c'est découvrir la casse après le merge. Les autres
 (publication, site) partent d'un événement qui leur est propre.
 
-**macOS ne joue pas tout sur une pull request.** GitHub manque de machines macOS
+**macOS tourne la nuit, pas à chaque fusion.** GitHub manque de machines macOS
 arm64 : un job macOS peut attendre plus d'une heure puis être abandonné sans avoir
-tourné, et ce job annulé fait échouer `ci-ok`, le seul check exigé pour fusionner
-— la PR reste bloquée sans faute du code. Sur une PR, macOS ne joue donc que les
-**tests unitaires** et les **tests d'intégration** ; la matrice macOS complète tourne
-au **push** sur `dev` et `release/**` et en lancement manuel, donc avant toute
-publication. La règle s'écrit par une même expression dans chaque matrice, gardée
-par `scripts/ci/macos-on-pr.test.mjs`.
+tourné. Le run est alors marqué en échec — un courriel d'échec part — avant d'être
+relancé, et sur une PR ce job annulé fait échouer `ci-ok`, le seul check exigé pour
+fusionner. La matrice macOS complète tourne donc **une fois par nuit** sur `dev`
+(passe planifiée, heures décalées d'un workflow à l'autre), en **lancement manuel**,
+sur une poussée **`release/**`** et sur le **commit d'estampille**
+(`chore(release): <version>`) poussé sur `dev` — toute publication garde sa passe
+macOS, et la garde de publication la juge sur ce commit-là. Une fusion ordinaire
+dans `dev` ne lance aucun job macOS ; une PR n'en lance que deux, les **tests
+unitaires** et les **tests d'intégration**, pour voir tôt un défaut propre à macOS.
+La règle s'écrit par deux expressions recopiées dans chaque matrice, gardées — et
+évaluées sur chaque événement — par `scripts/ci/macos-on-pr.test.mjs`.
 
-**Un job jamais attribué est relancé, pas compté vert.** Au push, l'abandon faute
+**Un job jamais attribué est relancé, pas compté vert.** L'abandon faute
 de machine frappe encore (annotation « The job was not acquired by Runner »).
 `rerun-unacquired.yml` relance alors le run, deux fois au plus, mais seulement si
 TOUS ses jobs en échec sont des jobs jamais attribués ou les agrégateurs qui en
@@ -114,9 +119,9 @@ vise macOS soit surveillé.
 <!-- prettier-ignore -->
 | Workflow | Job | Ce qu'il prouve | Décor |
 | --- | --- | --- | --- |
-| `node.js.yml` | Statique + gates du dépôt | types, lint, audit des dépendances, conformité des skills — **3 systèmes × 2 versions de Node** (macOS au push seulement) | — |
+| `node.js.yml` | Statique + gates du dépôt | types, lint, audit des dépendances, conformité des skills — **3 systèmes × 2 versions de Node** (macOS la nuit et à la publication) | — |
 | `node.js.yml` | Tests unit | suites unitaires, **3 systèmes × 2 versions de Node** | — |
-| `node.js.yml` | Filet CLI | le binaire `nodefony` démarre vraiment (`NF_RUN_CLI_BOOT`) — 3 systèmes, macOS au push seulement | — |
+| `node.js.yml` | Filet CLI | le binaire `nodefony` démarre vraiment (`NF_RUN_CLI_BOOT`) — 3 systèmes, macOS la nuit et à la publication | — |
 | `node.js.yml` | Tests intégration | pipeline HTTP/WS sur serveur réel, dont le câblage du 429 (backoff NIST) | serveur **dev ET production** |
 | `node.js.yml` | Décor | l'application démarrée sur **PostgreSQL, MariaDB, MongoDB** (en parallèle) : `/readyz` à 200, chaque entité a son connecteur ouvert, la pastille « défaut » suit les briques durables, aucun `default` Drizzle sur MongoDB | la base du décor, serveur dev |
 | `orm.yml` | Stores | drizzle sur **sqlite + PostgreSQL + MySQL**, redis, mongoose, orm-core, gate du juge de schéma | PostgreSQL, MariaDB, Redis, MongoDB |
@@ -125,7 +130,7 @@ vise macOS soit surveillé.
 | `orm.yml` | Coupures réelles de base | le produit survit à une base qui tombe en cours de route | PostgreSQL, MySQL, MongoDB, `NF_RUN_DB_OUTAGE` |
 | `memory.yml` | Charge, fuites et scopes | heap, fuites HTTP/WS, scopes d'injection sous charge, sessions, flux | serveur `--expose-gc` |
 | `e2e-autonomes.yml` | Cluster · configuration · arrêt gracieux | fan-out entre process, sonde de pod, point de santé, surcharge par l'environnement | aucun (les scripts se montent) |
-| `scaffold.yml` | Code généré | ce que `create` PRODUIT compile, se lint, se bâtit, se teste, répond en HTTP et démarre en production — **3 systèmes** (macOS au push seulement), décor isolé (tarballs, hors dépôt) ; puis le même banc sur les **autres moteurs** (une application par moteur, ubuntu) — MongoDB compris, où les étapes propres aux entités SQL sont annoncées sautées ; enfin la **bascule** : UNE application née en SQLite passe à PostgreSQL, MySQL, MariaDB et revient, puis migre deux champs ajoutés sur chacun | PostgreSQL, MySQL, MongoDB en jeu de réplicas (job `dialectes`) ; PostgreSQL, MySQL 8.4, MariaDB 11.4 (job `portabilite`) |
+| `scaffold.yml` | Code généré | ce que `create` PRODUIT compile, se lint, se bâtit, se teste, répond en HTTP et démarre en production — **3 systèmes** (macOS la nuit et à la publication), décor isolé (tarballs, hors dépôt) ; puis le même banc sur les **autres moteurs** (une application par moteur, ubuntu) — MongoDB compris, où les étapes propres aux entités SQL sont annoncées sautées ; enfin la **bascule** : UNE application née en SQLite passe à PostgreSQL, MySQL, MariaDB et revient, puis migre deux champs ajoutés sur chacun | PostgreSQL, MySQL, MongoDB en jeu de réplicas (job `dialectes`) ; PostgreSQL, MySQL 8.4, MariaDB 11.4 (job `portabilite`) |
 | `codeql.yml` | Analyze | analyse statique de sécurité | — |
 | `soak.yml` | Charge continue et RSS | la mémoire RÉSIDENTE sous trente minutes de charge — ce que le gate mémoire, qui mesure le tas sur mille requêtes, ne voit pas ; publie le coût par million de requêtes servies, pas encore un gate (aucun seuil étalonné par plateforme) — hebdomadaire + manuel | serveur `--expose-gc` + `wrk`, ubuntu |
 | `secrets.yml` | Aucun secret dans l'arbre | `gitleaks` sur l'arbre ET l'historique — le scanner se prouve d'abord sur un témoin planté | — |

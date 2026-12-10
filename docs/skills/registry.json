@@ -2614,7 +2614,7 @@
     {
       "path": "scripts/ci/macos-on-pr.test.mjs",
       "test": true,
-      "purpose": "Gate — sur une PR, macOS ne joue que les tests unitaires et d'intégration (#1048).",
+      "purpose": "Gate — où macOS tourne dans la CI (#1048, #1204).",
       "usage": [],
       "options": [],
       "env": [],

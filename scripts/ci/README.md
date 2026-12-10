@@ -52,7 +52,7 @@ Gate — l'analyse de code rougit tant qu'une alerte reste ouverte.
 
 ## [`macos-on-pr.test.mjs`](macos-on-pr.test.mjs)
 
-Gate — sur une PR, macOS ne joue que les tests unitaires et d'intégration (#1048).
+Gate — où macOS tourne dans la CI (#1048, #1204).
 
 - **Lancé par** : `e2e-autonomes.yml` · `memory.yml` · `node.js.yml` · `scaffold.yml` · `npm run test:tooling` · `rerun-unacquired.yml`
 

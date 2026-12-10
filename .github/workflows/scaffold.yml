@@ -73,6 +73,12 @@ on:
     branches: ["main", "dev", "release/**"]
     paths-ignore: *prose
   workflow_dispatch:
+  # La matrice macOS complète tourne ici une fois par nuit, plutôt qu'à chaque
+  # fusion dans dev : GitHub manque de machines macOS, et chaque job abandonné
+  # sans avoir tourné envoyait un courriel d'échec (#1204). Heures décalées
+  # d'un workflow à l'autre, pour ne pas se disputer les mêmes machines.
+  schedule:
+    - cron: "17 4 * * *"
 
 # Pas de filtre par chemin plus fin, et c'est délibéré. La tentation est de ne
 # lancer ce banc que sur `src/nodefony/templates/**` — mais ce que le scaffold
@@ -127,10 +133,10 @@ jobs:
         # la CI générée pour l'application de l'utilisateur (`ci.yml.tpl`) :
         # on éprouve la version la plus ancienne qu'on prétend servir, sur les
         # trois systèmes.
-        # macOS sur une PR : seuls test-unit et test-integration (#1048) — la
-        # matrice complète tourne au push (dev, release/**). Garde :
-        # scripts/ci/macos-on-pr.test.mjs.
-        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-latest","windows-latest"]' || '["ubuntu-latest","macos-latest","windows-latest"]') }}
+        # macOS : la nuit, au lancement manuel, sur release/** et sur le commit
+        # d'estampille poussé sur dev — jamais sur une fusion ordinaire dans dev
+        # ni sur une PR (#1048, #1204). Garde : scripts/ci/macos-on-pr.test.mjs.
+        os: ${{ fromJSON((github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/heads/release/') || startsWith(github.event.head_commit.message, 'chore(release):')) && '["ubuntu-latest","macos-latest","windows-latest"]' || '["ubuntu-latest","windows-latest"]') }}
         node-version: ["24.x"]
         include:
           # Une seule variante HAUTE, et sur le système le moins cher. La

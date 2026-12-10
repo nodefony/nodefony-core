@@ -11,6 +11,12 @@ on:
   pull_request:
     branches: ["main", "dev", "release/**"]
   workflow_dispatch:
+  # La matrice macOS complète tourne ici une fois par nuit, plutôt qu'à chaque
+  # fusion dans dev : GitHub manque de machines macOS, et chaque job abandonné
+  # sans avoir tourné envoyait un courriel d'échec (#1204). Heures décalées
+  # d'un workflow à l'autre, pour ne pas se disputer les mêmes machines.
+  schedule:
+    - cron: "17 2 * * *"
 
 # Annule les runs précédents sur la même branche / PR si un nouveau push arrive.
 #
@@ -159,10 +165,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # macOS sur une PR : seuls test-unit et test-integration (#1048) — la
-        # matrice complète tourne au push (dev, release/**). Garde :
-        # scripts/ci/macos-on-pr.test.mjs.
-        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-latest","windows-latest"]' || '["ubuntu-latest","macos-latest","windows-latest"]') }}
+        # macOS : la nuit, au lancement manuel, sur release/** et sur le commit
+        # d'estampille poussé sur dev — jamais sur une fusion ordinaire dans dev
+        # ni sur une PR (#1048, #1204). Garde : scripts/ci/macos-on-pr.test.mjs.
+        os: ${{ fromJSON((github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/heads/release/') || startsWith(github.event.head_commit.message, 'chore(release):')) && '["ubuntu-latest","macos-latest","windows-latest"]' || '["ubuntu-latest","windows-latest"]') }}
         node-version: ["24.x", "26.x"]
     timeout-minutes: 15
 
@@ -788,7 +794,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        # macOS gardé sur une PR pour voir tôt un défaut propre à macOS (#1048),
+        # retiré d'une fusion ordinaire dans dev (#1204). Garde :
+        # scripts/ci/macos-on-pr.test.mjs.
+        os: ${{ fromJSON((github.event_name == 'pull_request' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/heads/release/') || startsWith(github.event.head_commit.message, 'chore(release):')) && '["ubuntu-latest","macos-latest","windows-latest"]' || '["ubuntu-latest","windows-latest"]') }}
         node-version: ["24.x", "26.x"]
     # macOS prend d'habitude 4 à 13,5 min ; un runner lent a franchi 15 min sur
     # une suite VERTE (annulation, donc rouge sans faute). La passe SANS cache du
@@ -922,10 +931,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # macOS sur une PR : seuls test-unit et test-integration (#1048) — la
-        # matrice complète tourne au push (dev, release/**). Garde :
-        # scripts/ci/macos-on-pr.test.mjs.
-        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-latest","windows-latest"]' || '["ubuntu-latest","macos-latest","windows-latest"]') }}
+        # macOS : la nuit, au lancement manuel, sur release/** et sur le commit
+        # d'estampille poussé sur dev — jamais sur une fusion ordinaire dans dev
+        # ni sur une PR (#1048, #1204). Garde : scripts/ci/macos-on-pr.test.mjs.
+        os: ${{ fromJSON((github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/heads/release/') || startsWith(github.event.head_commit.message, 'chore(release):')) && '["ubuntu-latest","macos-latest","windows-latest"]' || '["ubuntu-latest","windows-latest"]') }}
         node-version: ["26.x"]
     timeout-minutes: 20
 
@@ -1020,28 +1029,18 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        # macOS gardé sur une PR pour voir tôt un défaut propre à macOS (#1048),
+        # retiré d'une fusion ordinaire dans dev (#1204). Garde :
+        # scripts/ci/macos-on-pr.test.mjs.
+        os: ${{ fromJSON((github.event_name == 'pull_request' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/heads/release/') || startsWith(github.event.head_commit.message, 'chore(release):')) && '["ubuntu-latest","macos-latest","windows-latest"]' || '["ubuntu-latest","windows-latest"]') }}
+        node-version: ["26.x"]
+        mode: [development, production]
+        # Node 24 (le plancher) sur Linux seul, en développement : combinaison
+        # AJOUTÉE à la matrice, mêmes noms de jobs qu'avant.
         include:
           - os: ubuntu-latest
             node-version: "24.x"
             mode: development
-          - os: ubuntu-latest
-            node-version: "26.x"
-            mode: development
-          - os: ubuntu-latest
-            node-version: "26.x"
-            mode: production
-          - os: macos-latest
-            node-version: "26.x"
-            mode: development
-          - os: macos-latest
-            node-version: "26.x"
-            mode: production
-          - os: windows-latest
-            node-version: "26.x"
-            mode: development
-          - os: windows-latest
-            node-version: "26.x"
-            mode: production
     timeout-minutes: 20
     env:
       # Dérogation au gating `policy: "dev"` — SANS EFFET hors production, donc posée
