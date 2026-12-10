@@ -17,6 +17,7 @@ import { describe, expect, it, vi } from "vitest";
 import { MediaPolicyError, allows } from "../src/model/policy";
 import {
   FRONT,
+  HEIGHT_ELEVATION,
   SPEAKER_LAYOUTS,
   SpatialError,
   activePair,
@@ -911,4 +912,290 @@ describe("spatialisation — diffusion d'une stéréo sur 7.1", () => {
     expect(rmsOf(out[2] ?? L, 0)).toBe(0);
     expect(rmsOf(out[3] ?? L, 0)).toBe(0);
   });
+});
+
+// ── Les limites ──
+
+/** Générateur pseudo-aléatoire à graine fixe (mulberry32) : un échec se rejoue. */
+function seeded(seed: number): () => number {
+  let s = seed >>> 0;
+  return () => {
+    s = (s + 0x6d2b79f5) >>> 0;
+    let x = Math.imul(s ^ (s >>> 15), 1 | s);
+    x = (x + Math.imul(x ^ (x >>> 7), 61 | x)) ^ x;
+    return ((x ^ (x >>> 14)) >>> 0) / 4_294_967_296;
+  };
+}
+
+describe("spatialisation — limites du modèle", () => {
+  it("balayage à graine fixe : 500 dispositions tirées, 200 azimuts chacune — puissance 1, gains finis et ≥ 0, deux au plus, LFE et hautes à 0", () => {
+    const rand = seeded(1098);
+    for (let draw = 0; draw < 500; draw++) {
+      const n = 1 + Math.floor(rand() * 12);
+      const azimuths = new Set<number>();
+      // Des enceintes parfois presque confondues (à 0,001°).
+      while (azimuths.size < n)
+        azimuths.add(
+          rand() < 0.1 && azimuths.size > 0
+            ? normalizeAzimuth([...azimuths][0]! + 0.001)
+            : normalizeAzimuth(Math.round(rand() * 3600) / 10),
+        );
+      const layout: ISpeaker[] = [...azimuths].map((azimuth, channel) => ({
+        channel,
+        azimuth,
+      }));
+      layout.push(
+        { channel: n, azimuth: 0, lfe: true },
+        { channel: n + 1, azimuth: 45, elevation: 45 },
+      );
+      const pan = vbapPanner(layout);
+      const out = new Float64Array(n + 2);
+      for (let k = 0; k < 200; k++) {
+        pan(rand() * 720 - 360, out);
+        let power = 0;
+        let live = 0;
+        for (const g of out) {
+          expect(Number.isFinite(g) && g >= 0).toBe(true);
+          power += g * g;
+          if (g > 1e-12) live++;
+        }
+        expect(Math.abs(power - 1)).toBeLessThan(1e-9);
+        expect(live).toBeLessThanOrEqual(2);
+        expect(out[n]).toBe(0);
+        expect(out[n + 1]).toBe(0);
+      }
+    }
+  });
+
+  it("balayage continu : 0,01° plus loin, aucun gain ne saute (7.1, 5.1, paire, enceinte seule)", () => {
+    for (const layout of [
+      "7.1",
+      "5.1",
+      [
+        { channel: 0, azimuth: -30 },
+        { channel: 1, azimuth: 30 },
+      ],
+      [{ channel: 0, azimuth: 77 }],
+    ] as const) {
+      const pan = vbapPanner(layout);
+      const a = new Float64Array(8);
+      const b = new Float64Array(8);
+      for (let az = -180; az < 180; az += 0.01) {
+        pan(az, a);
+        pan(az + 0.01, b);
+        for (let c = 0; c < 8; c++)
+          expect(Math.abs((a[c] ?? 0) - (b[c] ?? 0))).toBeLessThan(1e-3);
+      }
+    }
+  });
+
+  it("azimuts extrêmes : 1e9°, −0, 540°, −540° ramenés juste ; position bornée aux deux bouts", () => {
+    expect(normalizeAzimuth(-0)).toBe(0);
+    expect(normalizeAzimuth(540)).toBe(180);
+    expect(normalizeAzimuth(-540)).toBe(180);
+    expect(Math.abs(normalizeAzimuth(1e9))).toBeLessThanOrEqual(180);
+    const far = nextPosition(FRONT, {
+      distance: Number.MAX_VALUE,
+      elevation: 1e6,
+    });
+    expect(far.distance).toBe(Number.MAX_VALUE);
+    expect(far.elevation).toBe(90);
+    expect(distanceGain(far.distance)).toBeGreaterThanOrEqual(0);
+    expect(nextPosition(FRONT, { distance: -5 }).distance).toBe(0);
+    expect(distanceGain(0)).toBe(1);
+  });
+
+  it(`hauteur : en deçà de ${HEIGHT_ELEVATION}°, l'enceinte compte dans le cercle (surrounds à +10°) ; au-delà, elle est muette`, () => {
+    const raised: ISpeaker[] = SPEAKER_LAYOUTS["5.1"].map((s) =>
+      s.channel >= 4 ? { ...s, elevation: 10 } : s,
+    );
+    expect([...vbapGains(110, raised)]).toEqual([...vbapGains(110, "5.1")]);
+    const tall: ISpeaker[] = [
+      ...SPEAKER_LAYOUTS["5.1"].slice(0, 4),
+      { channel: 4, azimuth: -110, elevation: HEIGHT_ELEVATION },
+      { channel: 5, azimuth: 110, elevation: -HEIGHT_ELEVATION },
+    ];
+    expect(vbapGains(110, tall)[5]).toBe(0);
+  });
+
+  it("disposition de 32 enceintes : chacune seule sur son azimut ; le canal 31 est le dernier permis", () => {
+    const ring32: ISpeaker[] = Array.from({ length: 32 }, (_, channel) => ({
+      channel,
+      azimuth: normalizeAzimuth(channel * 11.25),
+    }));
+    expect(layoutChannels(ring32)).toBe(32);
+    const pan = vbapPanner(ring32);
+    for (const s of ring32) {
+      const g = pan(s.azimuth);
+      expect(g[s.channel]).toBeCloseTo(1, 12);
+    }
+  });
+});
+
+describe("spatialisation — limites du rendu", () => {
+  const amplitude = 10 ** (-20 / 20);
+  /** Puissance constante (±0,1 dB, fenêtres de 20 ms) et D5 sur tout le rendu. */
+  const steady = (out: Float32Array[], sr = SR, level = amplitude): void => {
+    const win = Math.round(sr * 0.02);
+    for (
+      let from = Math.round(sr * 0.1);
+      from + win <= (out[0]?.length ?? 0);
+      from += win
+    ) {
+      let power = 0;
+      for (const ch of out) power += rmsOf(ch, from, from + win) ** 2;
+      expect(Math.abs(10 * Math.log10(power / (level ** 2 / 2)))).toBeLessThan(
+        0.1,
+      );
+    }
+    const sineAt = level * ((2 * Math.PI * 440) / sr) ** 2;
+    for (const ch of out)
+      expect(curve(ch, Math.round(sr * 0.1)) / sineAt).toBeLessThanOrEqual(
+        1.44,
+      );
+  };
+
+  it("sortie mono : la stéréo et le casque se construisent (repli du moteur) ; les enceintes sont refusées", () => {
+    const mono = offline(0.1, 1);
+    expect(() =>
+      createSpatializer(mono, "voice", { mode: "stereo" }),
+    ).not.toThrow();
+    expect(() =>
+      createSpatializer(mono, "voice", { mode: "hrtf" }),
+    ).not.toThrow();
+    expect(faultOf(() => createSpatializer(mono, "voice", FIVE_ONE))).toBe(
+      "channels",
+    );
+  });
+
+  it("largeur 0° : les deux canaux sur la même enceinte, sommés ; 180° : l'un à −90°, l'autre à +90°", async () => {
+    const L = noise(0.2, 0.3, SR, 3);
+    const R = noise(0.2, 0.3, SR, 5);
+    const render = async (width: number, azimuth: number) => {
+      const ctx = offline(0.3);
+      const s = createSpatializer(ctx, "music", SEVEN_ONE, {
+        channels: 2,
+        width,
+        position: { azimuth },
+      });
+      player(ctx, L, R).connect(s.input);
+      s.output.connect(ctx.destination);
+      return renderChannels(ctx);
+    };
+    const narrow = await render(0, 30);
+    const sum = L.map((x, i) => x + (R[i] ?? 0));
+    expect(maxDifference(narrow[1] ?? L, sum)).toBeLessThan(1e-6);
+    for (const c of [0, 2, 3, 4, 5, 6, 7])
+      expect(rmsOf(narrow[c] ?? L, 0)).toBe(0);
+    const wide = await render(180, 0);
+    expect(maxDifference(wide[6] ?? L, L)).toBeLessThan(1e-6);
+    expect(maxDifference(wide[7] ?? L, R)).toBeLessThan(1e-6);
+    for (const c of [0, 1, 2, 3, 4, 5]) expect(rmsOf(wide[c] ?? L, 0)).toBe(0);
+  });
+
+  it("distance seule, 1 m → 100 m → 1 m en 20 ms : aucun saut (D5), niveau d'arrivée juste", async () => {
+    const out = await renderScene((at) => {
+      const ctx = offline(0.8);
+      const s = createSpatializer(ctx, "voice", SEVEN_ONE, {
+        position: { azimuth: 30 },
+      });
+      player(ctx, sine(440, -20, 0.8, SR)).connect(s.input);
+      s.output.connect(ctx.destination);
+      at(0.2, () => s.place({ distance: 100 }));
+      at(0.22, () => s.place({ distance: 1 }));
+      at(0.4, () => s.place({ distance: 10 }));
+      return ctx;
+    });
+    for (const ch of out)
+      expect(
+        curve(ch, SETTLED) / sineCurve(amplitude, 440),
+      ).toBeLessThanOrEqual(1.44);
+    const end = rmsOf(out[1] ?? new Float32Array(1), Math.round(SR * 0.6));
+    expect(db(end / (amplitude / Math.SQRT2))).toBeCloseTo(-20, 1);
+  });
+
+  it("casque, élévation ±90° : rendu fini, au zénith les deux oreilles à 3 dB près ; −90° est borné à −45°", async () => {
+    for (const elevation of [90, -90]) {
+      const out = await placed(
+        "voice",
+        { mode: "hrtf" },
+        { azimuth: 0, elevation },
+        {},
+        0.5,
+      );
+      for (const ch of out) expect(ch.every(Number.isFinite)).toBe(true);
+      const [l = 0, r = 0] = levels(out);
+      expect(l).toBeGreaterThan(0.01);
+      expect(Math.abs(db(r / l))).toBeLessThanOrEqual(3);
+    }
+  });
+
+  it("rafale : 1 000 positions dans un même bloc, la dernière l'emporte, sans saut ; le coût ne grandit pas", async () => {
+    const out = await renderScene((at) => {
+      const ctx = offline(0.8);
+      const s = createSpatializer(ctx, "voice", SEVEN_ONE);
+      player(ctx, sine(440, -20, 0.8, SR)).connect(s.input);
+      s.output.connect(ctx.destination);
+      at(0.2, () => {
+        for (let i = 0; i < 1000; i++) s.place({ azimuth: (i * 37) % 360 });
+        s.place({ azimuth: 90 });
+      });
+      return ctx;
+    });
+    steady(out);
+    const end = out.map((c) => rmsOf(c, Math.round(SR * 0.6)));
+    for (const c of [0, 1, 2, 3, 4, 5, 6]) expect(end[c]).toBe(0);
+    // Le coût : les événements ne s'accumulent pas (contexte arrêté,
+    // `currentTime` figé : chaque position remplace la précédente).
+    const ctx = offline(0.1);
+    const s = createSpatializer(ctx, "music", SEVEN_ONE, { channels: 2 });
+    const time = (count: number): number => {
+      const t0 = performance.now();
+      for (let i = 0; i < count; i++) s.place({ azimuth: (i * 13) % 360 });
+      return performance.now() - t0;
+    };
+    time(500);
+    const first = time(2000);
+    for (let i = 0; i < 5; i++) time(2000);
+    expect(time(2000)).toBeLessThan(first * 3);
+  });
+
+  it("un pas de 2° ne reprogramme que les gains qui bougent", () => {
+    const ctx = offline(0.1);
+    const s = createSpatializer(ctx, "voice", SEVEN_ONE, {
+      position: { azimuth: 40 },
+    });
+    const proto = Object.getPrototypeOf(ctx.createGain().gain) as {
+      setValueCurveAtTime: (...a: unknown[]) => unknown;
+    };
+    const spy = vi.spyOn(proto, "setValueCurveAtTime");
+    try {
+      s.place({ azimuth: 42 });
+      // Entre R (30°) et SR (90°) : deux gains bougent, cinq restent à 0.
+      expect(spy).toHaveBeenCalledTimes(2);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  for (const sr of [44_100, 96_000])
+    it(`à ${sr / 1000} kHz : demi-tour et glissé tiennent la puissance et D5`, async () => {
+      const out = await renderScene((at) => {
+        const ctx = new OfflineAudioContext(8, Math.round(sr * 1.2), sr);
+        ctx.destination.channelInterpretation = "discrete";
+        const s = createSpatializer(ctx, "voice", SEVEN_ONE);
+        const buffer = ctx.createBuffer(1, Math.round(sr * 1.2), sr);
+        buffer.getChannelData(0).set(sine(440, -20, 1.2, sr));
+        const src = ctx.createBufferSource();
+        src.buffer = buffer;
+        src.start(0);
+        src.connect(s.input);
+        s.output.connect(ctx.destination);
+        at(0.2, () => s.place({ azimuth: 180 }));
+        for (let i = 1; i <= 60; i++)
+          at(0.5 + i * 0.01, () => s.place({ azimuth: 180 - 3 * i }));
+        return ctx;
+      });
+      steady(out, sr);
+    });
 });

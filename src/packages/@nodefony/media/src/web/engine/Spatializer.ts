@@ -161,6 +161,8 @@ function monoGain(ctx: BaseAudioContext): GainNode {
 interface IRenderer {
   readonly output: AudioNode;
   readonly channels: number;
+  /** Le rendu tient-il compte de l'élévation ? Sinon, elle n'allonge pas le glissement. */
+  readonly elevation: boolean;
   readonly params: readonly AudioParam[];
   write(az: number, el: number, d: number, out: Float32Array, i: number): void;
 }
@@ -179,6 +181,7 @@ function stereoRenderer(
   return {
     output: panner,
     channels: 2,
+    elevation: false,
     params: [panner.pan, level.gain],
     write(az, _el, d, out, i) {
       out[i] = stereoPan(az);
@@ -213,6 +216,7 @@ function hrtfRenderer(
   return {
     output,
     channels: 2,
+    elevation: true,
     params,
     write(az, el, d, out, i) {
       // Sous la distance de référence, le gain reste 1 : la source est posée
@@ -260,6 +264,7 @@ function speakersRenderer(
   return {
     output: merger,
     channels: count,
+    elevation: false,
     params,
     write(az, _el, d, out, i) {
       const g = distanceGain(d);
@@ -292,7 +297,8 @@ function along(buf: Float32Array, base: number, n: number, u: number): number {
  * balance au casque (on ne spatialise pas une musique) et exige `pan`.
  * Un `broadcast` est refusé partout. La sortie doit porter le mode
  * (`destination.maxChannelCount`) : sinon {@link SpatialError} `channels`,
- * sans repli silencieux.
+ * sans repli silencieux. La stéréo et le casque passent partout, une sortie
+ * mono comprise.
  */
 export function createSpatializer(
   ctx: BaseAudioContext,
@@ -309,7 +315,11 @@ export function createSpatializer(
     kind,
     render === "speakers" ? "placement" : render === "hrtf" ? "spatial" : "pan",
   );
-  assertChannels(mode, ctx.destination.maxChannelCount);
+  // Seule une disposition d'enceintes exige ses canaux : la stéréo et le
+  // casque se replient en mono sur une sortie qui n'en a qu'un (le moteur
+  // mélange, comme pour toute source stéréo).
+  if (mode.mode === "speakers")
+    assertChannels(mode, ctx.destination.maxChannelCount);
 
   const input = passage(ctx, sourceChannels);
   const nodes: AudioNode[] = [input];
@@ -356,6 +366,8 @@ export function createSpatializer(
  *    l'instant, puis une rampe linéaire par point — même tracé, et jamais deux
  *    courbes qui se chevauchent (mesuré sous Node : le chevauchement claque,
  *    dérivée seconde × 70).
+ * Un paramètre au repos qui le reste (gain d'une enceinte loin de la source)
+ * n'est pas reprogrammé.
  * Un glissement qui n'a pas encore commencé (deux positions au même
  * `currentTime` : contexte suspendu, ou deux gestes dans un même bloc) est
  * retiré tel quel, et le nouveau part de sa valeur de départ.
@@ -373,6 +385,8 @@ function glide(
   const count = params.length;
   const hold =
     count > 0 && typeof params[0]?.cancelAndHoldAtTime === "function";
+  /** 1 : le paramètre est au repos (sa dernière courbe était constante). */
+  const still = new Uint8Array(count).fill(1);
   let current = new Float32Array(count * MAX_POINTS);
   let spare = new Float32Array(count * MAX_POINTS);
   let position = start;
@@ -417,7 +431,7 @@ function glide(
       const dAz = normalizeAzimuth(target.azimuth - az0);
       const dEl = target.elevation - el0;
       const dD = target.distance - d0;
-      const turn = Math.abs(dAz) + Math.abs(dEl);
+      const turn = Math.abs(dAz) + (r.elevation ? Math.abs(dEl) : 0);
       const duration = Math.max(SPATIAL_GLIDE_S, turn / SPATIAL_SPEED_DEG_S);
       const n = Math.min(
         MAX_POINTS,
@@ -442,6 +456,16 @@ function glide(
         const param = params.at(k);
         if (param === undefined) continue;
         const base = k * MAX_POINTS;
+        // Un paramètre au repos qui le reste n'est pas reprogrammé : sur un
+        // pas de 2° en 7.1, 10 gains sur 14 restent à 0 (relu par Fable).
+        const v = next[base] ?? 0;
+        let constant = true;
+        for (let i = 1; i < n && constant; i++) constant = next[base + i] === v;
+        if (constant && (u >= 1 || still[k] === 1)) {
+          still[k] = 1;
+          continue;
+        }
+        still[k] = constant ? 1 : 0;
         if (pending) param.cancelScheduledValues(now);
         if (hold) {
           if (!pending) param.cancelAndHoldAtTime(now);

@@ -678,7 +678,9 @@ interface ISpeaker {
     d'`ISpeaker` couvre toute autre disposition sans nouveau mode.
 
   - **Accepté seulement si `destination.maxChannelCount` couvre la
-    disposition**, sinon refus codé (D11). Aucun repli silencieux : le repli
+    disposition**, sinon refus codé (D11). Ce refus ne vise que les
+    enceintes : la stéréo et le casque se construisent sur une sortie mono, où
+    le moteur les mélange. Aucun repli silencieux : le repli
     est une décision de l'application.
   - **Délais, niveaux et graves : rien côté lib.** La calibration de l'ampli
     règle la distance et le niveau de chaque enceinte, et renvoie les graves
@@ -687,8 +689,10 @@ interface ISpeaker {
     seconde correction.
   - **LFE : toujours nul.** Il est restitué à +10 dB (BS.775) et l'ampli y
     envoie déjà les graves ; y écrire les doublerait.
-  - **Placement à deux dimensions.** Une enceinte en hauteur (élévation ≠ 0)
-    garde son canal mais ne reçoit rien : la compter dans le cercle placerait
+  - **Placement à deux dimensions.** Une enceinte HAUTE (|élévation| ≥ 30°,
+    où commence la couche haute de l'ITU-R BS.2051) garde son canal mais ne
+    reçoit rien ; en deçà, elle compte dans le cercle (des surrounds posés à
+    +10° sont la pose courante, relu par Fable) : la compter dans le cercle placerait
     une source au plafond (relu par Fable : une 5.1 avec deux enceintes hautes
     à ±30° perdait L entre −30° et 0°, une 2.0.2 n'avait plus de solution).
   - **Disposition refusée avec un code** (D11) : canal hors de 0 … 31 ou en
@@ -733,7 +737,8 @@ layoutPreset("line" | "arc" | "circle", count, options); // model/, pur
   par point, un point toutes les 5 ms **et** tous les 3° (entre deux points le
   moteur suit une droite, et une droite entre deux gains VBAP perd de la
   puissance : points à 9°, −0,12 dB mesuré). Le glissement dure 50 ms, plus
-  pour un grand déplacement : vitesse bornée à 1 800°/s (0° → 180° en 50 ms
+  pour un grand déplacement : vitesse bornée à 1 800°/s (l'élévation ne
+  compte que là où elle est rendue, au casque) (0° → 180° en 50 ms
   dépassait D5, × 1,64 ; relu par Fable). Une position reçue en plein
   glissement repart de la valeur que le moteur rend à cet instant. [mesuré le
   2026-12-10, sous Node] Des rampes indépendantes par gain faisaient un fondu
@@ -755,8 +760,14 @@ layoutPreset("line" | "arc" | "circle", count, options); // model/, pur
 - **Chemin chaud** : la disposition est préparée une fois (tableaux typés :
   canaux, azimuts, vecteurs, arcs) ; chaque position écrit dans deux tampons
   réservés à la création et alternés. Rien n'est alloué ni trié à chaque
-  mouvement. Mesuré sous Node, une tranche stéréo sur 7.1 (14 gains) :
-  62 µs par `place()`, contre 0,8 ms à la première écriture.
+  mouvement. Un paramètre au repos qui le reste n'est pas reprogrammé : sur
+  un pas de 2° en 7.1, deux gains sur sept. Mesuré sous Node (relu par
+  Fable), une tranche stéréo sur 7.1 (14 gains) : 49 µs par `place()` avec
+  `cancelAndHoldAtTime`, 327 µs par rampes, contre 0,8 ms à la première
+  écriture ; le calcul en pèse 5 µs, le reste est le coût des appels au
+  moteur. **WASM n'y gagnerait rien** : il passerait par les mêmes appels.
+  Il servira quand la lib traitera elle-même des échantillons
+  (`AudioWorklet` : extraction centre/ambiance, HRTF chargé).
 - **Débrancher** : `disconnect()` retire les nœuds du placement ; le câble
   amont et le fondu avant retrait (D5) restent à la console.
 - **Une tranche stéréo placée** garde ses deux canaux, posés à

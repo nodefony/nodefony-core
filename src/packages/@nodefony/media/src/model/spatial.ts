@@ -20,9 +20,10 @@ export interface ISpeaker {
   readonly azimuth: number;
   /**
    * Degrés ; défaut 0 (à hauteur d'oreille). Le placement est à DEUX
-   * dimensions : une enceinte en hauteur (élévation ≠ 0) garde son canal mais
-   * ne reçoit rien — la traiter comme une enceinte à hauteur d'oreille
-   * placerait la source au plafond.
+   * dimensions : une enceinte HAUTE (|élévation| ≥ {@link HEIGHT_ELEVATION})
+   * garde son canal mais ne reçoit rien — la traiter comme une enceinte à
+   * hauteur d'oreille placerait la source au plafond. En deçà, elle compte
+   * dans le cercle (des surrounds posés à +10° sont la pose courante).
    */
   readonly elevation?: number;
   /** Canal des graves (LFE) : exclu du placement, toujours nul. */
@@ -134,9 +135,15 @@ export class SpatialError extends Error {
 /** Plus de canaux qu'une destination Web Audio n'en porte (spécification : 32). */
 export const MAX_CHANNELS = 32;
 
-/** Une enceinte de PLACEMENT : ni LFE, ni en hauteur. */
+/**
+ * À partir de cette élévation (en valeur absolue), une enceinte est HAUTE :
+ * la couche haute de l'ITU-R BS.2051 commence à 30°.
+ */
+export const HEIGHT_ELEVATION = 30;
+
+/** Une enceinte de PLACEMENT : ni LFE, ni haute. */
 export const isPlaneSpeaker = (s: ISpeaker): boolean =>
-  !s.lfe && (s.elevation ?? 0) === 0;
+  !s.lfe && !(Math.abs(s.elevation ?? 0) >= HEIGHT_ELEVATION);
 
 /**
  * Les enceintes d'une disposition, vérifiées : canaux entiers dans 0 … 31 et
