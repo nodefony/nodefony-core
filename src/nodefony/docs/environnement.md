@@ -417,6 +417,18 @@ par son chemin, sans passer par `env.ts` : `NF__<MODULE>__<CHEMIN…>`. Une list
 valeurs séparées par des virgules. Un segment mal orthographié est signalé au démarrage avec la
 clé la plus proche — le « vouliez-vous dire » de git.
 
+Le segment `<MODULE>` est le nom du module **sans sa portée, en majuscules, tirets et points
+écrits `_`** ([`envOverride.ts#envModuleSegment`](../src/config/envOverride.ts)) : un nom de variable
+ne porte ni `-` ni `.`. `@nodefony/http` se vise par `NF__HTTP__…`, un module local
+`sms-free-mobile` par `NF__SMS_FREE_MOBILE__ENDPOINT`. Deux cas ne se règlent PAS ainsi, et le
+démarrage le dit au lieu de deviner :
+
+- **deux modules au même segment** (`foo-bar` et `foo_bar`, `@a/http` et `@b/http`) — la
+  variable est ignorée en nommant les deux ; régler celui voulu par sa configuration ;
+- **un nom à `--` ou qui finit par `-`** — son segment se confond avec le séparateur `__`
+  ([`envOverride.ts#isAddressableModuleSegment`](../src/config/envOverride.ts)) : aucune variable
+  ne l'atteint, et il n'est jamais proposé en suggestion.
+
 Réserve ce mécanisme à ce qu'il fait bien : régler une brique en exploitation sans toucher au
 code. Ce que l'application possède en propre se déclare dans `env.ts`.
 

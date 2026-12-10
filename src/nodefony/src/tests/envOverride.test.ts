@@ -4,6 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import {
+  envModuleSegment,
+  isAddressableModuleSegment,
   coerceEnvValue,
   parseNfEnvOverrides,
   applyResolvedPath,
@@ -375,7 +377,14 @@ describe("envOverride — intégration Kernel (NF__* au boot)", () => {
     kernel: Kernel,
     modules: Record<string, unknown>,
     over: Record<string, string>,
-  ): void => {
+  ): string[] => {
+    const warnings: string[] = [];
+    (kernel as unknown as { log(msg: unknown, sev?: string): void }).log = (
+      msg,
+      sev,
+    ) => {
+      if (sev === "WARNING") warnings.push(String(msg));
+    };
     (kernel as unknown as { modules: Record<string, unknown> }).modules =
       modules;
     const saved: Record<string, string | undefined> = {};
@@ -391,6 +400,7 @@ describe("envOverride — intégration Kernel (NF__* au boot)", () => {
         else process.env[k] = saved[k];
       }
     }
+    return warnings;
   };
 
   it("résout le module (basename) + le chemin (casse) et surcharge mod.options", () => {
@@ -443,6 +453,114 @@ describe("envOverride — intégration Kernel (NF__* au boot)", () => {
       { NF__HTTP__TRUSTPROXY: "10.0.0.0/8" },
     );
     assert.deepStrictEqual(mod.options, { trustProxy: "10.0.0.0/8" });
+  });
+
+  it("🔴 un module au nom à TIRETS s'atteint par des `_` (sms-free-mobile → NF__SMS_FREE_MOBILE__…)", () => {
+    // Un nom de variable d'environnement ne porte ni `-` ni `.` (POSIX) : sans
+    // la règle, ce module n'était atteignable par AUCUNE variable, et le refus
+    // proposait « sms-free-mobile », un nom impossible à écrire.
+    const mod = fakeModule("sms-free-mobile", {
+      endpoint: "https://exemple.invalid/sendmsg",
+    });
+    const scoped = fakeModule("@acme/my.module", { retries: 1 });
+    applyEnv(
+      makeKernel(),
+      { "sms-free-mobile": mod, "@acme/my.module": scoped },
+      {
+        NF__SMS_FREE_MOBILE__ENDPOINT: "http://127.0.0.1:9/sendmsg",
+        NF__MY_MODULE__RETRIES: "3",
+      },
+    );
+    assert.deepStrictEqual(mod.options, {
+      endpoint: "http://127.0.0.1:9/sendmsg",
+    });
+    assert.deepStrictEqual(scoped.options, { retries: 3 });
+  });
+
+  it("le segment d'un module : sans portée, minuscules, `-` et `.` écrits `_`", () => {
+    assert.strictEqual(envModuleSegment("@nodefony/security"), "security");
+    assert.strictEqual(envModuleSegment("sms-free-mobile"), "sms_free_mobile");
+    assert.strictEqual(envModuleSegment("@Acme/My.Module"), "my_module");
+    assert.strictEqual(envModuleSegment("module2-v3"), "module2_v3");
+  });
+
+  it.each([
+    ["sms_free_mobile", true],
+    ["http", true],
+    ["a__b", false], // `a--b`, `a-.b`, `a_-b` : le séparateur du chemin
+    ["foo_", false], // `foo-` : `NF__FOO___X` se lit module `foo`, chemin `_x`
+    ["", false],
+  ])("segment %o atteignable par une variable : %s", (seg, ok) => {
+    assert.strictEqual(isAddressableModuleSegment(seg), ok);
+  });
+
+  it("🔴 DEUX modules au même segment (`foo-bar` et `foo_bar`) : ambiguïté NOMMÉE, aucun des deux réglé", () => {
+    const dash = fakeModule("foo-bar", { retries: 1 });
+    const under = fakeModule("foo_bar", { retries: 1 });
+    const warnings = applyEnv(
+      makeKernel(),
+      { "foo-bar": dash, foo_bar: under },
+      { NF__FOO_BAR__RETRIES: "7" },
+    );
+    assert.deepStrictEqual(dash.options, { retries: 1 });
+    assert.deepStrictEqual(under.options, { retries: 1 });
+    assert.strictEqual(warnings.length, 1);
+    assert.match(warnings[0] ?? "", /2 modules \(foo-bar, foo_bar\)/u);
+  });
+
+  it("deux portées, même nom (`@a/http` et `@b/http`) : ambiguïté, pas le premier venu", () => {
+    const a = fakeModule("@a/http", { port: 1 });
+    const b = fakeModule("@b/http", { port: 1 });
+    const warnings = applyEnv(
+      makeKernel(),
+      { "@a/http": a, "@b/http": b },
+      { NF__HTTP__PORT: "9" },
+    );
+    assert.deepStrictEqual([a.options, b.options], [{ port: 1 }, { port: 1 }]);
+    assert.match(warnings[0] ?? "", /@a\/http, @b\/http/u);
+  });
+
+  it("un module au nom en `--` reste inatteignable : la variable ne règle RIEN d'autre", () => {
+    const odd = fakeModule("a--b", { x: 1 });
+    const a = fakeModule("a", { b: { x: 1 } });
+    // `NF__A__B__X` vise le module `a`, chemin `b.x` — jamais `a--b`.
+    applyEnv(makeKernel(), { "a--b": odd, a }, { NF__A__B__X: "5" });
+    assert.deepStrictEqual(odd.options, { x: 1 });
+    assert.deepStrictEqual(a.options, { b: { x: 5 } });
+  });
+
+  it("module introuvable : la suggestion est un nom qu'on PEUT écrire", () => {
+    const warnings = applyEnv(
+      makeKernel(),
+      {
+        "sms-free-mobile": fakeModule("sms-free-mobile", { endpoint: "e" }),
+        "sms--free": fakeModule("sms--free", { endpoint: "e" }),
+      },
+      { NF__SMSFREEMOBILE__ENDPOINT: "x", NF__SMS_FREE__ENDPOINT: "y" },
+    );
+    assert.ok(
+      warnings.some(
+        (w) =>
+          w.includes("« sms_free_mobile »") && w.includes("NF__SMSFREEMOBILE"),
+      ),
+      warnings.join("\n"),
+    );
+    // `sms--free` (segment `sms__free`) n'est JAMAIS proposé : la variable
+    // qu'il ferait écrire viserait le module `sms`.
+    assert.ok(
+      !warnings.some((w) => w.includes("sms__free")),
+      warnings.join("\n"),
+    );
+  });
+
+  it("le nom SANS tiret garde sa forme : `sms_free_mobile` s'atteint aussi", () => {
+    const mod = fakeModule("sms_free_mobile", { endpoint: "e" });
+    applyEnv(
+      makeKernel(),
+      { sms_free_mobile: mod },
+      { NF__SMS_FREE_MOBILE__ENDPOINT: "http://127.0.0.1:9/x" },
+    );
+    assert.deepStrictEqual(mod.options, { endpoint: "http://127.0.0.1:9/x" });
   });
 
   it("module/chemin inconnu = no-op (pas de crash, pas de clé fantôme)", () => {

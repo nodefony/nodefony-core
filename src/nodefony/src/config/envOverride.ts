@@ -81,6 +81,40 @@ export function coerceEnvValue(raw: string): unknown {
 }
 
 /**
+ * Segment qu'une variable `NF__<MODULE>__…` emploie pour désigner un module —
+ * son nom sans portée, en minuscules, tirets et points écrits `_`.
+ *
+ * Un nom de variable d'environnement ne porte que lettres, chiffres et `_`
+ * (POSIX) : sans cette règle, un module nommé `sms-free-mobile` n'était
+ * atteignable par AUCUNE variable, et le refus proposait un nom impossible à
+ * écrire. La règle est UNIQUE : la résolution et la suggestion l'appellent.
+ *
+ * @param moduleName - nom du module (`@nodefony/security`, `sms-free-mobile`).
+ * @returns le segment (`security`, `sms_free_mobile`).
+ */
+export function envModuleSegment(moduleName: string): string {
+  const slash = moduleName.lastIndexOf("/");
+  const base = slash >= 0 ? moduleName.slice(slash + 1) : moduleName;
+  return base.toLowerCase().replace(/[-.]/gu, "_");
+}
+
+/**
+ * Une variable `NF__<MODULE>__…` peut-elle désigner ce segment ?
+ *
+ * Non quand il porte `__` (un nom à `--`, `-.`, `_-`…) ou finit par `_` (un
+ * nom qui finit par `-`) : la lecture de la variable y voit le séparateur du
+ * chemin, et coupe le nom du module. Un tel module se règle par sa config ou
+ * par un raccourci déclaré dans son schéma — jamais proposé en suggestion,
+ * qui ferait écrire une variable qui vise autre chose.
+ *
+ * @param segment - segment rendu par {@link envModuleSegment}.
+ * @returns `true` si une variable peut l'atteindre.
+ */
+export function isAddressableModuleSegment(segment: string): boolean {
+  return segment !== "" && !segment.includes("__") && !segment.endsWith("_");
+}
+
+/**
  * Scanne `env` et extrait tous les overrides `NF__<MODULE>__<CHEMIN…>`.
  *
  * Ignore les clés sans au moins un module + un champ (`NF__X` seul), et les
