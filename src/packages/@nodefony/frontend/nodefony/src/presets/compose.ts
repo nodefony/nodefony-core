@@ -25,6 +25,20 @@ export function toPortablePath(p: string): string {
 }
 
 /**
+ * Format de sortie des Workers construits par Vite (`worker.format`) — source
+ * UNIQUE du build (`ViteBuilder`) et du fichier du serveur de développement
+ * (`ViteConfigGenerator`).
+ *
+ * `"es"` et non le défaut de Vite (`"iife"`) : un Worker module
+ * (`new Worker(new URL(…), { type: "module" })`) qui fait un `await` de premier
+ * niveau — charger un module WebAssembly — ne se construit pas en `iife`, et
+ * `iife` refuse aussi tout `import()` dynamique dans un Worker. Les navigateurs
+ * visés chargent tous un Worker module ; un Worker classique sans import reste
+ * un script valide une fois empaqueté (#1201).
+ */
+export const VITE_WORKER_FORMAT = "es";
+
+/**
  * Ce que les presets d'un lot d'entrées apportent à une configuration Vite,
  * en données. Source UNIQUE du build en processus (`ViteBuilder`) et du
  * fichier du serveur de développement (`ViteConfigGenerator`).

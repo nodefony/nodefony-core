@@ -11,6 +11,7 @@ import { getBuiltinPreset } from "../src/presets";
 import {
   composePresets,
   toPortablePath as toGeneratedPath,
+  VITE_WORKER_FORMAT,
 } from "../src/presets/compose";
 
 /**
@@ -314,6 +315,9 @@ ${baseLine}${dedupeLine}  root: ${JSON.stringify(root)},
     include: [
 ${optimizeLines}
     ],
+  },
+  worker: {
+    format: ${JSON.stringify(VITE_WORKER_FORMAT)},
   },
   build: {
     outDir: ${JSON.stringify(outDir)},

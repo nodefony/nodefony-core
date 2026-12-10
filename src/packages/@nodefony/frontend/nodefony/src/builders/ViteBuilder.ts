@@ -7,7 +7,11 @@ import type {
 } from "../../interfaces/IFrontBuilder";
 import type { IFrontPreset } from "../../interfaces/IFrontPreset";
 import { builtinPresets } from "../presets";
-import { composePresets, loadVitePlugins } from "../presets/compose";
+import {
+  composePresets,
+  loadVitePlugins,
+  VITE_WORKER_FORMAT,
+} from "../presets/compose";
 import { nodefonyAssetsPlugin } from "./assetsPlugin";
 
 /**
@@ -93,6 +97,8 @@ export class ViteBuilder implements IFrontBuilder {
       plugins,
       ...(dedupe.length ? { resolve: { dedupe } } : {}),
       optimizeDeps: { include: [...composed.optimizeDepsInclude] },
+      // Même format que le fichier du serveur de développement (#1201).
+      worker: { format: VITE_WORKER_FORMAT },
       build: {
         outDir,
         manifest: true,

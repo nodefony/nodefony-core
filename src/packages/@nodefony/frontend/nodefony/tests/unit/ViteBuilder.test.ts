@@ -191,6 +191,9 @@ describe("ViteBuilder ⇄ ViteConfigGenerator — une seule source pour les plug
       built.optimizeDeps,
     );
     expect(Reflect.get(Object(dev), "resolve")).to.deep.equal(built.resolve);
+    // #1201 — même format de Worker des deux côtés, et c’est le module ES.
+    expect(Reflect.get(Object(dev), "worker")).to.deep.equal(built.worker);
+    expect(built.worker).to.deep.equal({ format: "es" });
   });
 
   // Le correctif porté par #131 : le build de production recevait le plugin
