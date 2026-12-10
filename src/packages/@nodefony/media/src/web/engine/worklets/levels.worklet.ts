@@ -81,17 +81,39 @@ export function levelsWorkletMain(scope: ILevelsScope, name: string): void {
         // Entrée libre : aucun canal, rien à lire (coût nul).
         if (channels.length === 0) continue;
         for (let c = 0; c < 2; c++) {
-          // Entrées « discrete » à deux canaux : un mono arrive à gauche, la
-          // droite à zéro — comme le répartiteur des analyseurs.
+          // Entrées en mode « max » : un mono n'arrive qu'à gauche (la droite
+          // reste à zéro, comme dans le répartiteur des analyseurs) et ne coûte
+          // plus la lecture de 128 zéros.
           if (c >= channels.length) continue;
           const data = channels[c] ?? NONE;
-          let m = peaks[2 * s + c] ?? 0;
-          for (let i = 0; i < data.length; i++) {
-            const x = data[i] ?? 0;
-            const a = x < 0 ? -x : x;
-            if (a > m) m = a;
+          // Quatre accumulateurs (ADR console-performance-pi D4) : quatre
+          // chaînes indépendantes au lieu d'une. `Math.abs` est compilé sans
+          // branchement, là où `x < 0 ? -x : x` dépend du signe du signal.
+          // `a > m` (et non `Math.max`) : un `NaN` est ignoré, comme avant.
+          let m0 = peaks[2 * s + c] ?? 0;
+          let m1 = 0;
+          let m2 = 0;
+          let m3 = 0;
+          const n = data.length;
+          const n4 = n - (n % 4);
+          let i = 0;
+          for (; i < n4; i += 4) {
+            const a0 = Math.abs(data[i] ?? 0);
+            const a1 = Math.abs(data[i + 1] ?? 0);
+            const a2 = Math.abs(data[i + 2] ?? 0);
+            const a3 = Math.abs(data[i + 3] ?? 0);
+            if (a0 > m0) m0 = a0;
+            if (a1 > m1) m1 = a1;
+            if (a2 > m2) m2 = a2;
+            if (a3 > m3) m3 = a3;
           }
-          peaks[2 * s + c] = m;
+          for (; i < n; i++) {
+            const a = Math.abs(data[i] ?? 0);
+            if (a > m0) m0 = a;
+          }
+          if (m1 > m0) m0 = m1;
+          if (m3 > m2) m2 = m3;
+          peaks[2 * s + c] = m2 > m0 ? m2 : m0;
         }
       }
       this.count++;

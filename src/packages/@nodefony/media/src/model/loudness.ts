@@ -192,7 +192,7 @@ export function loudnessKernel(): ILoudnessKernel {
             let acc = 0;
             for (let i = at; i < at + run; i++) {
               const v = x[i] ?? 0;
-              const a = v < 0 ? -v : v;
+              const a = Math.abs(v); // sans branchement (−19 % mesuré)
               if (a > peak) peak = a;
               const y = shelf.b0 * v + s1;
               s1 = shelf.b1 * v - shelf.a1 * y + s2;

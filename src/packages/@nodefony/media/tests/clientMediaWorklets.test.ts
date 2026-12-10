@@ -195,6 +195,28 @@ describe("processeur de crêtes (levels.worklet)", () => {
     ]);
   });
 
+  it("quatre accumulateurs : la crête trouvée quelle que soit sa place (modulo 4, reste d'un bloc impair) ; un NaN ignoré", () => {
+    for (const [len, at] of [
+      [128, 0],
+      [128, 1],
+      [128, 2],
+      [128, 127],
+      [131, 129],
+      [131, 130],
+      [3, 2],
+    ] as const) {
+      const { scope, processor } = boot({ processorOptions: { every: 1 } });
+      const block = new Float32Array(len).fill(0.1);
+      block[at] = -0.75;
+      block[0] = at === 0 ? -0.75 : Number.NaN;
+      processor.process([[block]], []);
+      expect(Array.from(scope.port.posted[0] as Float32Array)).toEqual([
+        Math.fround(0.75),
+        0,
+      ]);
+    }
+  });
+
   it("silence : un dernier envoi à zéro, puis plus rien tant qu'il dure ; le son revenu, les envois reprennent", () => {
     const { scope, processor } = boot({ processorOptions: { every: 1 } });
     const loud = silence().fill(0.5);

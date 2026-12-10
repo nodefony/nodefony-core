@@ -71,7 +71,7 @@ Faits clés **[V]** :
 | Point d'extension transmux   | Aucun public [V, code]      | `registerTransmuxer(mime, plugin, priority)` [V] | —           | Composable            | Total     |
 | Déjà en production chez nous | Oui (1.7.4) [V]             | Non                                              | Non         | Non                   | —         |
 
-**Recommandation [A]** : **hls.js reste le socle**, derrière une interface `IStreamEngine` à nous (charger, pistes, niveaux, latence, erreurs codées). Raisons : nos flux sont du HLS-TS en direct, son cœur de métier ; le terrain est déjà payé dans `boxPlayer.svelte` ; licence Apache-2.0 ; activité maximale. L'interface permet d'ajouter plus tard Shaka (DASH, hors ligne), le HLS natif Safari, **et un moteur « décodage logiciel » pour le PAFF** (section 4). Écrire notre propre moteur HLS : écarté.
+**Recommandation [A]** : **hls.js reste le socle**, derrière une interface `IStreamEngine` à nous (charger, pistes, niveaux, latence, erreurs codées). Raisons : nos flux sont du HLS-TS en direct, son cœur de métier ; le terrain est déjà payé dans le lecteur du direct de l'application ; licence Apache-2.0 ; activité maximale. L'interface permet d'ajouter plus tard Shaka (DASH, hors ligne), le HLS natif Safari, **et un moteur « décodage logiciel » pour le PAFF** (section 4). Écrire notre propre moteur HLS : écarté.
 
 ### Ce qu'on peut réutiliser
 
@@ -350,4 +350,4 @@ Priorités = **[A]**. Le streaming d'abord.
 - issues.chromium.org n'a pas pu être interrogé directement : « aucun ticket PAFF » vaut pour la recherche web et les trackers GitHub.
 - Non vérifiés : WebCodecs avec PAFF ; Firefox et PAFF ; bénéfice de la fusion sur Safari hors de vos essais ; profils pris en charge par Broadway et tinyh264 ; variante libav.js sur mesure ; TS sans vidéo dans hls.js ; Svelte 5 sur Custom Elements Everywhere ; branchement d'un moteur dans Video.js v10.
 - Aucune performance publiée pour un décodeur H.264 entrelacé en WASM, sur PC comme sur Pi : toutes les estimations de 4.3 sont des extrapolations.
-- Fichiers locaux lus (lecture seule) : `app/frontend/src/boxPlayer.svelte`, `app/frontend/src/RecordingPlayer.svelte`, `app/frontend/src/boxWire.ts`, `format/paff.ts`, `web/video/deinterlace.ts`, `adr/0034-media-contrat.md` (D9, D13), `adr/0036-media-console-performance-pi.md` (M8), titres de `adr/0035-media-lecteur-generique.md`, `app/node_modules/hls.js/dist/`.
+- Fichiers locaux lus (lecture seule) : le lecteur du direct de l'application, `app/frontend/src/RecordingPlayer.svelte`, son module de choix des variantes, `format/paff.ts`, `web/video/deinterlace.ts`, `adr/0034-media-contrat.md` (D9, D13), `adr/0036-media-console-performance-pi.md` (M8), titres de `adr/0035-media-lecteur-generique.md`, `app/node_modules/hls.js/dist/`.

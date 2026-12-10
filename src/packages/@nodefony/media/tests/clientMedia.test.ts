@@ -538,17 +538,17 @@ describe("pistes — sélecteur de programme", () => {
   });
 
   it("rend le `Program` de l'epic : des `TrackDescriptor` de kind music", () => {
-    const program = toProgram("ch1", "ch1", tracks.slice(0, 2));
+    const program = toProgram("ch2", "Chaîne 2", tracks.slice(0, 2));
     expect(program).toEqual({
-      id: "ch1",
-      label: "ch1",
+      id: "ch2",
+      label: "Chaîne 2",
       tracks: [
         {
           id: "0",
           kind: "music",
           layout: "stereo",
           label: "Français",
-          programId: "ch1",
+          programId: "ch2",
           lang: "fra",
           role: "main",
         },
@@ -557,7 +557,7 @@ describe("pistes — sélecteur de programme", () => {
           kind: "music",
           layout: "stereo",
           label: "Version originale",
-          programId: "ch1",
+          programId: "ch2",
           lang: "qaa",
           role: "original",
         },
@@ -993,15 +993,15 @@ describe("socle nodefony/client — le média est un service du kernel client", 
       { id: "0", lang: "fra", label: "" },
       { id: "1", lang: "qad", label: "" },
     ];
-    media.announceTrack("ch1", tracks, "1");
-    media.announceTrack("ch1", tracks, "inconnue");
+    media.announceTrack("ch2", tracks, "1");
+    media.announceTrack("ch2", tracks, "inconnue");
     expect(seen).toEqual([
       {
         id: "1",
         kind: "music",
         layout: "stereo",
         label: "Audiodescription",
-        programId: "ch1",
+        programId: "ch2",
         lang: "qad",
         role: "description",
       },
@@ -1391,7 +1391,7 @@ describe("programmes — regrouper les pistes d'une source (nodefony-core#1099)"
     const [source] = fromHls;
     if (source === undefined) throw new Error("aucune source");
     expect(findProgram(source, "ch1/fre")?.tracks[0]?.id).toBe("a1");
-    expect(findProgram(source, "ch1/fr-FR")?.tracks[0]?.id).toBe("a1");
+    expect(findProgram(source, "ch2/fr-FR")?.tracks[0]?.id).toBe("a1");
   });
 });
 

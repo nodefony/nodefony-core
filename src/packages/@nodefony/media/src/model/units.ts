@@ -54,7 +54,7 @@ export function measureInto(
   const n = samples.length;
   for (let i = 0; i < n; i++) {
     const s = samples[i] ?? 0;
-    const a = s < 0 ? -s : s;
+    const a = Math.abs(s); // sans branchement sur le signe
     if (a > peak) peak = a;
     sum += s * s;
   }

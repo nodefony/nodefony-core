@@ -39,6 +39,7 @@ import {
 } from "../src/format/mpegts";
 import {
   countSegments,
+  datedSpan,
   entryKeys,
   masterPlaylist,
   nextSequence,
@@ -1627,6 +1628,45 @@ describe("HLS — manifestes bizarres", () => {
     ].join("\n");
     expect(countSegments(playlist)).toBe(1);
     expect(nextSequence(playlist)).toBe(1);
+  });
+
+  it("étendue datée : du premier segment à la fin du dernier, la date prolongée par les durées", () => {
+    const t0 = Date.parse("2026-12-10T00:00:00.000Z");
+    const playlist = [
+      "#EXTM3U",
+      "#EXT-X-TARGETDURATION:2",
+      "#EXT-X-PROGRAM-DATE-TIME:2026-12-10T00:00:00.000+0000",
+      "#EXTINF:1.200000,",
+      "v_00001.ts",
+      "#EXTINF:0.800000,",
+      "v_00002.ts",
+      "#EXT-X-DISCONTINUITY",
+      "#EXT-X-PROGRAM-DATE-TIME:2026-12-10T00:00:05.000+0000",
+      "#EXTINF:1.000000,",
+      "v_00003.ts",
+    ].join("\r\n");
+    expect(datedSpan(playlist)).toEqual({ start: t0, end: t0 + 6000 });
+  });
+
+  it("étendue datée : premier segment sans date, aucun segment, durée illisible → null", () => {
+    expect(
+      datedSpan(
+        "#EXTM3U\n#EXTINF:1,\na.ts\n#EXT-X-PROGRAM-DATE-TIME:2026-12-10T00:00:00Z\n#EXTINF:1,\nb.ts",
+      ),
+    ).toBeNull();
+    expect(
+      datedSpan("#EXTM3U\n#EXT-X-PROGRAM-DATE-TIME:2026-12-10T00:00:00Z\n"),
+    ).toBeNull();
+    expect(
+      datedSpan(
+        "#EXTM3U\n#EXT-X-PROGRAM-DATE-TIME:pas une date\n#EXTINF:1,\na.ts",
+      ),
+    ).toBeNull();
+    expect(
+      datedSpan(
+        "#EXTM3U\n#EXT-X-PROGRAM-DATE-TIME:2026-12-10T00:00:00Z\n#EXTINF:abc,\na.ts",
+      ),
+    ).toBeNull();
   });
 
   it("numéro du prochain segment : numéro de séquence malformé → compté de 0 ; aucun segment → null", () => {

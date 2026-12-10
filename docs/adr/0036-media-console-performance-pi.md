@@ -232,7 +232,7 @@ pour décider.
   **Une fenêtre avec des défauts majeurs est invalide.**
 - Ne pas comparer de valeurs à moins de 4 points d'écart sur une seule passe.
 
-### D4 — Processeur de crêtes réglé « S1 » [mesuré, à implémenter]
+### D4 — Processeur de crêtes réglé « S1 » [mesuré ; écrit le 2026-12-10, temps réel du Pi à remesurer]
 
 Dans `levels.worklet.ts` et `PeakBank.ts` :
 
@@ -243,6 +243,19 @@ Dans `levels.worklet.ts` et `PeakBank.ts` :
 
 Gain : ≈ 3 points, constant sur 3 passes (−3, −3, −7). Il est petit, mais ne
 coûte rien.
+
+Écrit le 2026-12-10, avec deux écarts :
+
+- les `?? 0` restent : la lib compile sous `noUncheckedIndexedAccess`, et leur
+  coût est mesuré neutre (MIGRATION § 0) ;
+- `Math.abs(x)` remplace `x < 0 ? -x : x`. V8 le compile sans branchement,
+  alors que le ternaire dépend du signe du signal, imprévisible. On garde
+  `a > m` et non `Math.max` : un `NaN` reste ignoré.
+
+Hors ligne (Node, x64, 27 entrées) : 20,9 → 5,8 µs par bloc en mono, 24,4 →
+13,2 en stéréo, maxima identiques. **Le temps réel du Pi reste à remesurer**
+(`bench:pi --isolate --meters`, D3). M3 a montré que l'arithmétique des crêtes
+y pèse peu : on attend les ≈ 3 points de S1, pas le gain hors ligne.
 
 ### D5 — LED : un canvas 2D par vumètre, sprites et dessin incrémental [conçu]
 
