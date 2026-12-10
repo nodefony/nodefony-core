@@ -69,7 +69,9 @@ export function listPrograms(
   }
   const sources: IProgramSource[] = [];
   for (const [id, list] of bySource) {
-    const sorted = list.toSorted(
+    // ES2022 (lib du paquet) : `toSorted` (ES2023) n'existe pas ; trié sur une copie.
+    // oxlint-disable-next-line unicorn/no-array-sort
+    const sorted = [...list].sort(
       (a, b) =>
         ROLE_RANK[roleOf(a)] - ROLE_RANK[roleOf(b)] ||
         a.label.localeCompare(b.label, "fr") ||
@@ -87,7 +89,9 @@ export function listPrograms(
     });
     sources.push({ id, programs });
   }
-  return sources.toSorted((a, b) => a.id.localeCompare(b.id));
+  // ES2022 (lib du paquet) : pas de `toSorted` ; tableau propre à cette fonction, trié en place.
+  // oxlint-disable-next-line unicorn/no-array-sort
+  return sources.sort((a, b) => a.id.localeCompare(b.id));
 }
 
 /**
