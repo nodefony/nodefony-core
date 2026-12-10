@@ -165,6 +165,12 @@ baisser ni couper une radio, ce que l'utilisateur a refusé. Le contrat devient 
   en couche 1. Seule la console insère **un** nœud de niveau, qui porte son
   fader et son mute.
 
+**Deux traitements à venir, `placement` et `upmix`** [conçu, D14] :
+`placement` place une tranche sur N enceintes par des gains seuls ; il est
+permis à `voice` et à `music`. `upmix` diffuse une tranche stéréo sur les
+enceintes ; il est permis à `music` seule. `spatial` (HRTF) reste réservé à
+`voice`.
+
 **La TV est une source `music`, pas `broadcast`.** C'est le **spectateur** qui
 règle son écoute (dialogue, nuit, mono), pas une régie qui doit transmettre le
 programme intact. `broadcast` est réservé à ce qui doit traverser sans
@@ -471,19 +477,12 @@ mesurés).
     source (HE-AAC v2 à 48 kb/s) : à l'écoute, Chrome décode comme ffmpeg
     (corrélation 1,000), bascule comprise. La relance qu'elle justifiait
     coûtait une image noire et un rechargement à chaque changement de langue.
-- **Spatialisation HRTF** [conçu], réservée à `voice` par la politique
-  (sous-ticket 7). **Ne dépend pas du sous-ticket 0** : elle se construit et
-  se prouve sans conférence. Seul le mode par défaut en dépend : tant que
-  l'annulation d'écho du son rendu par Web Audio n'est **pas vérifiée**
-  (sous-ticket 0, conférence WebRTC), le défaut reste `"stereo"`.
-  _Corrigé le 2026-12-10_ : cette ligne disait « bloquée ».
-  - **Mode déclaré, jamais deviné** (D4) : `"hrtf"` au casque,
-    `"stereo"` (`StereoPannerNode`) sur haut-parleurs. Défaut : `"stereo"`.
-    C'est le seul mode sans risque connu pour l'écho, et le HRTF n'est
-    fidèle qu'au casque.
-  - Le rendu HRTF dépend du navigateur : la spécification ne normalise pas
-    le jeu de fonctions de transfert. La lib promet une **direction**, pas
-    une précision de localisation.
+- **Spatialisation** [conçu] : voir **D14** (casque et enceintes 5.1/7.1,
+  position d'une tranche, politique, fenêtre de placement, critères). Elle
+  **ne dépend pas du sous-ticket 0** : elle se construit et se prouve sans
+  conférence. Seul le mode par défaut en dépend : tant que l'annulation
+  d'écho du son rendu par Web Audio n'est **pas vérifiée**, le défaut reste
+  `"stereo"`. _Corrigé le 2026-12-10_ : cette ligne disait « bloquée ».
   - La spatialisation est **locale** : elle s'applique à l'écoute de chacun.
     Une sortie en flux (D6) ne porte jamais un placement HRTF : renvoyé
     dans WebRTC, il serait replié en mono.
@@ -608,6 +607,272 @@ appareils — puis les vumètres par un processeur du fil audio (`PeakBank`,
 +1 Ko, qui retire 74 analyseurs du graphe et 57 % du script de la page sur le
 Pi). 18 Ko laisse la même marge qu'avant (≈ 8 %) au-dessus des 16,6 Ko mesurés.
 
+### D14 — Spatialisation et sortie multicanale [conçu, décidé le 2026-12-10]
+
+Instruit par la veille `veille-spatialisation-2026-12-10.md` (à côté de cet
+ADR). Ticket : #1098. **Décidé par l'auteur le 2026-12-10** : la
+spatialisation est la partie la plus importante de la lib ; le **casque** et
+les **amplis multicanaux** (5.1, 7.1, reliés en HDMI) sont deux modes de
+premier rang ; elle se construit et se prouve sans conférence ni WebRTC.
+
+**Le constat qui fixe l'architecture.** Aucun nœud natif ne sait faire les deux
+modes :
+
+- `PannerNode` (HRTF comme `equalpower`) sort **toujours en stéréo** (spécification
+  § 1.27) : il ne peut pas alimenter un ampli 7.1 ;
+- la spécification ne définit l'ordre des canaux et les mixages `"speakers"`
+  que jusqu'au **5.1** (§ 4.1 à 4.5) ; à 8 canaux, `"speakers"` retombe sur
+  `"discrete"`. Mesuré sous Node : une voix mono branchée sur une destination
+  à 6 canaux sort **dans le centre seul**, sur 8 canaux **dans l'avant gauche
+  seul**.
+
+La lib écrit donc chaque canal elle-même. **Aucune tranche n'atteint une
+destination multicanale par mixage implicite** : elle sort par un étage qui
+produit exactement N canaux nommés (`ChannelMergerNode`, destination en
+`"discrete"`).
+
+#### Le mode d'écoute : déclaré, global, jamais deviné (D4)
+
+```ts
+type ListeningMode =
+  | { mode: "stereo" } // défaut, comportement actuel
+  | { mode: "hrtf" } // casque
+  | { mode: "speakers"; layout: "5.1" | "7.1" | readonly ISpeaker[] };
+
+interface ISpeaker {
+  channel: number; // index dans la destination
+  azimuth: number; // degrés, 0 devant, positif à DROITE
+  elevation?: number; // défaut 0
+  lfe?: boolean; // exclu du placement
+}
+```
+
+- **`"stereo"`** : pan gauche/droite (`StereoPannerNode`), deux canaux. Reste
+  le défaut tant que l'écho du son Web Audio n'est pas mesuré (sous-ticket 0) :
+  c'est le seul mode sans risque connu en conférence.
+- **`"hrtf"`** : un `PannerNode` en `panningModel: "HRTF"` par source
+  spatialisée. Les trois moteurs (Chromium, Firefox, WebKit) embarquent la même
+  base IRCAM Listen composite, non individualisée : la lib promet une
+  **direction**, pas une précision. Élévation bornée à −45°..+90° (limite de la
+  base) ; paramètres k-rate ; 256 échantillons de latence dans Chromium.
+  **Aucune dépendance** : Omnitone (ambisonie → binaural) ne coûte pas moins que
+  six `PannerNode` pour six sources, et Resonance Audio est archivé. Des HRTF
+  chargées (SADIE II, Apache 2.0) restent possibles plus tard derrière la même
+  interface.
+- **`"speakers"`** : **VBAP à deux dimensions** (Pulkki 1997) : la source est
+  répartie entre les deux enceintes qui encadrent son azimut, gains à
+  puissance constante (somme des carrés = 1), sur une disposition déclarée.
+  Ce ne sont que des gains : le coût est celui d'un pan.
+  - Tables de la lib, dans l'**ordre de Chromium** (code lu :
+    `media/base/channel_layout.h`), angles ITU-R :
+
+    | Disposition | 0    | 1    | 2   | 3   | 4     | 5     | 6    | 7    |
+    | ----------- | ---- | ---- | --- | --- | ----- | ----- | ---- | ---- |
+    | `"5.1"`     | −30° | +30° | 0°  | LFE | −110° | +110° | —    | —    |
+    | `"7.1"`     | −30° | +30° | 0°  | LFE | −135° | +135° | −90° | +90° |
+
+    5.1 : ITU-R BS.775-4 (surrounds de 100° à 120°). 7.1 : ITU-R BS.2051-3,
+    système I (latéraux 85° à 110°, arrières 120° à 150°). Une liste
+    d'`ISpeaker` couvre toute autre disposition sans nouveau mode.
+
+  - **Accepté seulement si `destination.maxChannelCount` couvre la
+    disposition**, sinon refus codé (D11). Aucun repli silencieux : le repli
+    est une décision de l'application.
+  - **Délais, niveaux et graves : rien côté lib.** La calibration de l'ampli
+    règle la distance et le niveau de chaque enceinte, et renvoie les graves
+    des petites enceintes vers le caisson. La lib suppose un cercle
+    d'enceintes équidistantes et de même niveau ; elle ajouterait sinon une
+    seconde correction.
+  - **LFE : toujours nul.** Il est restitué à +10 dB (BS.775) et l'ampli y
+    envoie déjà les graves ; y écrire les doublerait.
+  - **Hauteur ignorée** sans enceintes hautes.
+
+Changer de mode change le nombre de canaux de la destination : la bascule passe
+par un fondu (D5). Le navigateur peut rouvrir le flux de sortie à ce moment
+**[NV, à mesurer]**.
+
+#### La position appartient à la tranche, et survit au changement de mode
+
+```ts
+interface ISourcePosition {
+  azimuth: number; // degrés, −180..+180, 0 devant, positif à droite
+  elevation: number; // degrés, −90..+90
+  distance: number; // mètres
+}
+strip.place(position); // traitement "placement" ou "spatial" selon le mode
+layoutPreset("line" | "arc" | "circle", count, options); // model/, pur
+```
+
+- **Une seule convention**, dans un seul fichier de `model/` : l'ITU compte
+  l'azimut positif vers la **gauche**, l'interface et la lib vers la droite.
+  Repère Web Audio : `x = d·sin(az)·cos(él)`, `y = d·sin(él)`,
+  `z = −d·cos(az)·cos(él)`.
+- **Replis définis**, donc testables :
+  - en `"stereo"`, la position devient un pan (`sin(azimut)`), l'arrière
+    se replie sur l'avant ;
+  - en `"hrtf"`, elle est utilisée entière, élévation bornée à −45° ;
+  - en `"speakers"`, l'élévation est ignorée, la distance n'est qu'un gain,
+    et elle ne descend pas sous le cercle des enceintes : on ne rapproche pas
+    une source en deçà.
+- **Tout mouvement est une rampe** (D5), critère de dérivée seconde compris.
+  En HRTF les paramètres sont k-rate : la rampe se fait par blocs de 128
+  échantillons, et le critère le vérifie.
+- **Une tranche stéréo placée** garde ses deux canaux, posés à
+  `azimut ± largeur/2` (largeur réglable ; 60° par défaut, l'ouverture de la
+  paire avant).
+
+#### La politique par `kind` (complète D3)
+
+| Traitement                                                     | `voice`  | `music`    | `broadcast` |
+| -------------------------------------------------------------- | -------- | ---------- | ----------- |
+| `pan` (deux enceintes)                                         | permis   | permis     | interdit    |
+| **`placement`** (N enceintes, gains seuls)                     | permis   | **permis** | interdit    |
+| **`upmix`** (diffusion d'une tranche stéréo : `all`, `matrix`) | interdit | permis     | interdit    |
+| `spatial` (HRTF, loi de distance, réverbération de scène)      | permis   | interdit   | interdit    |
+
+- **`placement` n'est pas de la spatialisation.** VBAP est la loi du pan
+  étendue à N enceintes : des gains, sans filtre ni retard. Posée sur une
+  enceinte, la piste en sort identique à l'entrée. `policy.ts` le disait déjà
+  du pan (« Ce n'est PAS la spatialisation »). Le HRTF, lui, **transforme** le
+  signal (filtrage par la tête, retard entre les oreilles) : D3 continue de
+  l'interdire à la musique.
+- Un `broadcast` en mode `"speakers"` sort sur l'avant gauche/droit, bit pour
+  bit, comme aujourd'hui en stéréo.
+- Une `music` en mode `"hrtf"` reste en pan : au casque, la musique n'est pas
+  spatialisée.
+
+#### La musique sur un ampli 7.1
+
+**Le fait qui décide** (manuel d'un ampli AV 7.1 lu, même logique chez un
+second constructeur) : l'ampli choisit son traitement d'après le **format du
+flux**, pas d'après son contenu. En PCM multicanal, « Straight » rend les
+canaux tels quels. Le décodeur de surround n'a plus de stéréo à étendre, et
+« 7ch Stereo » replie d'abord tout en deux canaux, ce qui détruirait une scène
+de voix. **Une page qui sort 8 canaux prend à l'ampli la décision d'étendre la
+stéréo** [V manuel, à confirmer au banc]. Une tranche stéréo `music` a donc un
+**mode de diffusion** :
+
+1. **`front`, défaut** : la stéréo intacte, bit pour bit, sur l'avant
+   gauche/droit ; les autres canaux sont nuls.
+2. **`matrix`, l'option « étendue »** :
+   - l'avant reste intact ;
+   - les latéraux et les arrières reçoivent `L − R`, retardé de 10 à 20 ms
+     (un retard distinct par paire), filtré passe-bas et atténué ;
+   - ni centre dérivé, ni LFE.
+
+   Un signal mono (L = R) ne va **jamais** à l'arrière : la voix chantée et
+   la basse restent devant. C'est une matrice passive générique, pas la copie
+   d'un décodeur de marque.
+
+3. **`all`** : la copie sur toutes les enceintes. Disponible et nommée pour ce
+   qu'elle est, une ambiance : l'image s'effondre vers l'enceinte la plus
+   proche.
+4. **Un multipiste** (un backing track en pistes séparées) : chaque piste est
+   **placée**. La scène par défaut est **frontale** (disposition `arc`) :
+   l'auditeur est un musicien face au groupe, pas au milieu.
+5. **Hors première version** : l'extension fréquentielle (extraction du
+   centre et de l'ambiance, Avendano et Jot 2004), qui coûte 21 à 43 ms de
+   latence en `AudioWorklet`, et la réverbération vers les surrounds, qui est
+   un effet créatif et pas une diffusion.
+
+Une page de **musique seule**, sans voix placées, peut préférer ouvrir deux
+canaux et laisser l'ampli étendre la stéréo. C'est le choix de
+l'**application**, pas de la lib. Elle peut aussi piloter l'ampli par son
+serveur (programme `straight`, Enhancer coupé) : hors lib.
+
+#### La fenêtre de placement (console, couche 2)
+
+- **Sur la tranche** : quand la tranche est spatialisée (`voice`) ou placée
+  (`music` en mode `"speakers"`), le bouton pan devient un **bouton rond qui
+  montre la position en miniature**. Un clic ouvre la fenêtre.
+- **La fenêtre** : une **tête vue de dessus** (crâne, nez vers l'avant, deux
+  oreilles), dessinée en schéma neutre. Un **palet** se fait glisser autour
+  d'elle : l'angle donne l'azimut, l'éloignement la distance. Un **curseur à
+  part** règle la hauteur, comme le panner surround des stations
+  audionumériques.
+- **Le fond dépend du mode** :
+  - en `"hrtf"`, la tête et tout le cercle ; hauteur de −45° à +90° ;
+  - en `"speakers"`, **les enceintes de la disposition déclarée**, dessinées
+    à leur angle ; la paire active est mise en évidence (VBAP rendu
+    visible) ; le curseur de hauteur est grisé, sans perdre sa valeur pour le
+    casque ;
+  - en `"stereo"`, l'arc avant seulement.
+- **Les autres tranches** apparaissent en points pâles. Un clic sur l'un d'eux
+  passe à cette tranche sans fermer la fenêtre.
+- **Les dispositions prédéfinies** (ligne, arc, cercle) rangent d'un clic
+  toutes les tranches placées.
+- **Les champs numériques** (azimut, distance, hauteur) donnent la reprise
+  exacte. Un double-clic ramène la source devant.
+- **Au clavier**, sur la TV à la télécommande : le palet est exposé comme deux
+  curseurs ARIA (`role="slider"`), plus un troisième pour la hauteur.
+  - flèches gauche/droite : azimut ±5° (±1° avec Maj) ;
+  - flèches haut/bas : distance ;
+  - Page précédente/suivante : hauteur ;
+  - Origine : devant.
+
+  `aria-valuetext` dit la position en clair (« 30° à droite, 1,5 m »).
+
+- **Le partage entre la lib et l'application**, comme pour les vumètres (un
+  peintre dans la lib, le composant dans l'application) :
+  - **la lib** : la géométrie (conversions, dispositions, paire active,
+    pas du clavier) dans `model/`, fonctions pures testées sans son ; le
+    dessin, peintre sans framework, dans `web/ui/` ;
+  - **l'application** : la fenêtre (dialogue, composant de sa console).
+
+#### Ce que la lib ne fait pas
+
+- Elle ne détecte ni le casque, ni l'ampli, ni la disposition des enceintes
+  (D4).
+- Elle ne règle ni le système (profil de sortie, disposition des haut-parleurs
+  de l'OS), ni l'ampli.
+- Elle ne suit pas la tête : aucune API web standard n'expose l'orientation d'un
+  casque. L'auditeur se tourne par `AudioListener`.
+- Les sorties en flux (D6, `MediaStreamAudioDestinationNode`) restent
+  stéréo : la sortie multicanale est la **destination du contexte**. Une sortie
+  en flux ne porte jamais un placement HRTF (D9).
+
+#### Critères de test
+
+**Sous Node** (`OfflineAudioContext` à 8 canaux : fonctionne en
+`node-web-audio-api` 2.2.0, mesuré) :
+
+| Cas                        | Critère                                                                                                                    |
+| -------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `music` en `front`         | canaux 0 et 1 identiques à l'entrée (écart 0), canaux 2 à 7 nuls                                                           |
+| placement sur une enceinte | pour chaque enceinte, une source à son azimut : ce canal porte l'énergie, les autres sous −60 dB                           |
+| placement entre deux       | exactement 2 canaux non nuls ; somme des carrés des gains = 1 à ±0,1 dB                                                    |
+| tour complet en rampe      | puissance totale constante à ±0,1 dB ; critère D5 tenu                                                                     |
+| ordre des canaux (7.1)     | +90° → canal 7 ; +135° → 5 ; −90° → 6 ; −135° → 4 ; 0° → 2                                                                 |
+| LFE                        | canal 3 strictement nul dans tous les placements                                                                           |
+| aucun mixage implicite     | une voix mono placée à +30° ne met rien dans le canal 0                                                                    |
+| `matrix`                   | avant bit pour bit ; entrée mono → surrounds sous −80 dB ; retard = consigne à ±1 échantillon ; niveau à ±0,5 dB           |
+| HRTF, indices seulement    | à +90° droite − gauche ≥ 3 dB, symétrique à −90° (±1,5 dB) ; à 0° écart ≤ 1,5 dB ; signe du retard entre les oreilles ; D5 |
+| repli `"stereo"`           | pan = sin(azimut) à ±0,01                                                                                                  |
+| politique                  | `spatial` sur une `music`, `placement` ou `upmix` sur un `broadcast` : `MediaPolicyError`                                  |
+| dispositions               | `layoutPreset("circle", 6)` → 6 azimuts à 60° d'écart ; fonctions pures                                                    |
+
+Le HRTF de `node-web-audio-api` vient d'un autre sujet (IRC_1003) que celui des
+navigateurs : les tests jugent des **indices** (écart de niveau et de temps
+entre les oreilles), jamais des échantillons, et jamais Node contre Chrome.
+
+**Au banc** :
+
+- `maxChannelCount` relevé à l'ouverture et après chaque changement de sortie ;
+- **identification des canaux** : une sortie virtuelle à 8 canaux,
+  enregistrée, prouve que le canal i arrive à la position attendue ; puis une
+  écoute enceinte par enceinte sur l'ampli, une fois par banc. Latéraux et
+  arrières peuvent se croiser selon la convention de chaque étage HDMI : le
+  noyau Linux documente lui-même cette correspondance croisée ;
+- la charge du fil audio pour six voix, dans les trois modes. Sous Node, un
+  `PannerNode` HRTF coûte 20 à 35 fois un pan ; un placement sur 8 canaux
+  coûte autant qu'un pan. Ces chiffres ne sont pas ceux de Chrome : on ne
+  décide rien sur eux.
+
+**Les cas d'essai de l'application** : une **table ronde** de cinq ou six
+lectures LibriVox (domaine public, lecteurs différents) lues ensemble, et un
+**backing track de blues** sur un ampli 7.1. Aucun seuil de la lib ne se règle
+sur le matériel d'essai.
+
 ## Capture minimale de la voix (exigée par #624 pour la transcription, Epic #621) [conçu, non instruit ici]
 
 l'application d'origine n'a pas de micro en production. Cette section fixe l'emplacement et
@@ -638,20 +903,27 @@ la forme ; les valeurs restent à mesurer.
 
 ## Pièges à inscrire au §12 de l'epic
 
-| Piège                                                 | Effet                                           | Statut                          |
-| ----------------------------------------------------- | ----------------------------------------------- | ------------------------------- |
-| `createMediaElementSource` une seule fois par élément | `InvalidStateError` au second appel             | mesuré                          |
-| HLS natif WebKit dans Web Audio                       | silence sans erreur                             | mesuré, source refusée          |
-| Contexte suspendu                                     | **image vidéo figée**, `paused === false`       | mesuré                          |
-| `resume()` sans geste                                 | promesse en attente, jamais rejetée             | mesuré, `resumeTimeoutMs`       |
-| Source sans CORS dans Web Audio                       | silence sans erreur                             | mesuré, `not-cors`              |
-| CSP `media-src` sans l'hôte du flux                   | radio muette                                    | mesuré                          |
-| Remuxage fMP4 (ffmpeg)                                | son en retard de 0,6 à 1,4 s                    | mesuré, garder le TS            |
-| Rendu audio séparé avec hls.js                        | première image en retard d'environ 3,5 s        | mesuré                          |
-| Passe-haut « ouvert »                                 | pas neutre : il faut un fondu, pas un paramètre | mesuré                          |
-| `DynamicsCompressorNode`                              | +9 dB de rattrapage non réglable                | mesuré, `trimDb`                |
-| `node-web-audio-api` 2.2.0 `suspend()`                | geste hors ligne manqué, en silence             | mesuré, test refait             |
-| Annulation d'écho du son Web Audio                    | écho sur haut-parleurs                          | **NON VÉRIFIÉ** (sous-ticket 0) |
+| Piège                                                 | Effet                                                               | Statut                                   |
+| ----------------------------------------------------- | ------------------------------------------------------------------- | ---------------------------------------- |
+| `createMediaElementSource` une seule fois par élément | `InvalidStateError` au second appel                                 | mesuré                                   |
+| HLS natif WebKit dans Web Audio                       | silence sans erreur                                                 | mesuré, source refusée                   |
+| Contexte suspendu                                     | **image vidéo figée**, `paused === false`                           | mesuré                                   |
+| `resume()` sans geste                                 | promesse en attente, jamais rejetée                                 | mesuré, `resumeTimeoutMs`                |
+| Source sans CORS dans Web Audio                       | silence sans erreur                                                 | mesuré, `not-cors`                       |
+| CSP `media-src` sans l'hôte du flux                   | radio muette                                                        | mesuré                                   |
+| Remuxage fMP4 (ffmpeg)                                | son en retard de 0,6 à 1,4 s                                        | mesuré, garder le TS                     |
+| Rendu audio séparé avec hls.js                        | première image en retard d'environ 3,5 s                            | mesuré                                   |
+| Passe-haut « ouvert »                                 | pas neutre : il faut un fondu, pas un paramètre                     | mesuré                                   |
+| `DynamicsCompressorNode`                              | +9 dB de rattrapage non réglable                                    | mesuré, `trimDb`                         |
+| `node-web-audio-api` 2.2.0 `suspend()`                | geste hors ligne manqué, en silence                                 | mesuré, test refait                      |
+| Annulation d'écho du son Web Audio                    | écho sur haut-parleurs                                              | **NON VÉRIFIÉ** (sous-ticket 0)          |
+| Mixage implicite vers 6 ou 8 canaux                   | voix mono dans le centre seul (6), l'avant gauche seul (8)          | mesuré sous Node, D14                    |
+| 7.1 hors de la spécification                          | ni ordre ni `"speakers"` : `"discrete"`, ordre de Chromium          | code lu, D14                             |
+| `maxChannelCount` qui ment vers le bas                | 2 sur un vrai 7.1 (serveur de son, anti-pistage, OS en « Stéréo »)  | code lu, à mesurer, D14                  |
+| Latéraux et arrières croisés selon l'étage HDMI       | voix « à droite » qui sort derrière                                 | documenté (noyau), test d'identification |
+| Flux à 8 canaux vers un ampli                         | l'ampli n'étend plus la stéréo                                      | manuel lu, à confirmer, D14              |
+| `PannerNode` HRTF                                     | stéréo seule, k-rate, 256 échantillons de latence, élévation ≥ −45° | code lu, D14                             |
+| HRTF de `node-web-audio-api`                          | autre sujet que les navigateurs                                     | code lu : indices seulement              |
 
 ## Hors périmètre
 
@@ -671,7 +943,13 @@ Ces sujets sont écartés par décision, pas par oubli :
 - **Le code de `nodefony-client`.** La lib a été réécrite sur son concept
   (console, bus, pistes), sans reprendre une ligne de code.
 - **La détection automatique casque / haut-parleurs** : aucune API
-  standard ne la permet (D4).
+  standard ne la permet (D4). Pas plus que celle de l'ampli ou de la
+  disposition des enceintes (D14).
+- **Le suivi de tête et les HRTF individualisées** : aucune API web standard
+  pour l'orientation d'un casque ; des HRTF chargées restent une évolution
+  possible derrière l'interface de D14.
+- **Le pilotage de l'ampli** (programme sonore, Enhancer) : il relève de
+  l'application, par son serveur (D14).
 - **L'égaliseur paramétrique par tranche et l'automation** : en
   conférence, personne ne les règle. Les préréglages d'écoute (D8)
   couvrent le besoin du lecteur.
@@ -690,6 +968,10 @@ Ces sujets sont écartés par décision, pas par oubli :
   et haut-parleurs. Le Pi n'a pas de micro ; le banc #631 doit le prévoir.
   Tant qu'il n'est pas fait, le mode de spatialisation par défaut reste
   `"stereo"` (D9).
+- **#1098** (spatialisation) : son périmètre s'élargit au mode enceintes
+  5.1/7.1, au placement de la musique et à la fenêtre de placement (D14). Il ne
+  dépend plus du sous-ticket 0, et deux nouveaux traitements, `placement` et
+  `upmix`, entrent dans `Treatment`.
 - **#460** (boîtier) : il importe `nodefony/media` pour son `hello`, ses
   niveaux (`ILevel`, même échelle que GStreamer `level`) et ses pistes
   (`ITrackDescriptor` avec `lang` et `role`).
@@ -703,6 +985,11 @@ Ces sujets sont écartés par décision, pas par oubli :
 - W3C Web Audio API 1.0 : §1.1 (états), §4.2 (mélange des canaux),
   `createMediaElementSource`.
 - ITU-R BS.1770-4, EBU R128, EBU Tech 3341. Délibération CSA 2011-29.
+- ITU-R BS.775-4 (5.1), ITU-R BS.2051-3 (dispositions d'enceintes). V. Pulkki,
+  « Virtual Sound Source Positioning Using Vector Base Amplitude Panning »,
+  JAES 45(6), 1997. C. Avendano et J.-M. Jot, « A Frequency-Domain Approach to
+  Multichannel Upmix », JAES 52(7/8), 2004. Veille du 2026-12-10 :
+  `veille-spatialisation-2026-12-10.md`.
 - EN 300 468 §6.4.11 (`supplementary_audio_descriptor`). RFC 8216 (HLS).
   RFC 6716 (Opus).
 - `node-web-audio-api` (IRCAM-ISMM) ; GStreamer `level`.
