@@ -14093,7 +14093,7 @@
       "name": "nodefony-dev",
       "summary": "Conduit une tâche de développement de bout en bout dans une application Nodefony — comprendre le code en place, choisir la bonne façade, générer plutôt qu'écrire à la main, retrouver la référence installée qu'une recherche ordinaire ne voit pas, puis prouver que c'est fait — et se charge AVANT la première modification, quelle que soit la tâche.",
       "family": "Autres",
-      "version": "1.4.0",
+      "version": "1.4.1",
       "keywords": [],
       "triggers": [
         "je veux ajouter une fonctionnalité",

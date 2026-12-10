@@ -14,7 +14,7 @@ description: >
   est-il fini", "je ne trouve rien sur ce sujet", "ce n'est pas documenté", "je touche au
   frontend", "mon composant charge des données", "mon écran n'affiche rien".
 metadata:
-  version: 1.4.0
+  version: 1.4.1
 ---
 
 # nodefony-dev — développer dans cette application sans rien inventer
@@ -52,7 +52,7 @@ de son geste, et ceux-là ne se devinent pas — ils se paient.
 | Se connecter : /login, second facteur, retour après connexion, jeton      | `nodefony-authentication`        |
 | Réserver une route ou une page à des rôles, ouvrir à un partenaire        | `nodefony-protect-route`         |
 | Changer une entité déjà en base, ou déployer un schéma changé             | `nodefony-migrate-schema`        |
-| Envoyer un courriel : bienvenue, facture, mot de passe, lettre d'info     | `nodefony-notification`          |
+| Joindre quelqu'un : courriel, SMS, push, Slack, alerte d'astreinte        | `nodefony-notification`          |
 | Mettre en production : image, conteneur, variables, santé, plusieurs pods | `nodefony-devops`                |
 | Conclure quoi que ce soit d'un ÉCRAN — affichage, contraste, console      | `nodefony-browser`               |
 | Quelque chose qui marchait ne marche plus : démarrage, 404, journal       | `nodefony-troubleshoot`          |

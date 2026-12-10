@@ -18,7 +18,7 @@ source: "src/packages/@nodefony/devkit/skills/nodefony-dev/SKILL.md"
 
 > [!TIP]
 > 🟢 **Conforme** au standard [Agent Skills](https://agentskills.io/specification.md) — _Anthropic (standard ouvert)_.
-> ℹ️ **6/6** contrôles normatifs (MUST) · 🛡️ **3/3** projet · 💡 **1/1** recommandé (SHOULD) · 🏷️ `v1.4.0`.
+> ℹ️ **6/6** contrôles normatifs (MUST) · 🛡️ **3/3** projet · 💡 **1/1** recommandé (SHOULD) · 🏷️ `v1.4.1`.
 
 > [!NOTE]
 > Fiche **générée** par `.claude/skills/nodefony-skill/scripts/skills-doc.mjs` à partir du `SKILL.md`. Ne pas l'éditer :
@@ -26,7 +26,7 @@ source: "src/packages/@nodefony/devkit/skills/nodefony-dev/SKILL.md"
 
 | | |
 | --- | --- |
-| Version | `1.4.0` |
+| Version | `1.4.1` |
 | Famille | Autres |
 | Corps | 495 lignes |
 | Coût d'activation | ~8 691 tokens (le corps est chargé à l'invocation) |
