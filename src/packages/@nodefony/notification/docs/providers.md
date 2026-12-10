@@ -206,6 +206,21 @@ n'accepterait est refusé au dépôt, au lieu d'échouer à chaque envoi. L'enve
 Le fournisseur traduit le reste dans le format de son service (charge APNs, message FCM HTTP v1),
 et son authentification (jeton JWT d'APNs, OAuth 2.0 de FCM) reste dans son paquet.
 
+### Essayer le fournisseur en ligne de commande
+
+`notification:send` envoie aussi un SMS, par le même canal qu'un envoi du code — mêmes gardes,
+même file, même issue attendue :
+
+```bash
+npx nodefony notification:send --channel sms --to +33612345678 --text "Sauvegarde échouée"
+npx nodefony notification:send --channel sms --to +33612345678 --template backup-failed
+```
+
+Un SMS n'a ni sujet ni HTML : `--subject` et `--html` sont refusés, et un gabarit n'en donne que
+sa partie texte (`<langue>.text.eta`, exigée). Sans fournisseur inscrit, la commande sort en 1 en
+disant le geste qui l'inscrit ; un numéro qu'un fournisseur à destinataire fixe refuse sort en 1
+par `NOTIFICATION_SMS_RECIPIENT_REFUSED`, rien n'est envoyé.
+
 ## Tester une application qui envoie des SMS
 
 ```ts

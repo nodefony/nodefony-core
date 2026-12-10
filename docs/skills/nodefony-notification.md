@@ -18,7 +18,7 @@ source: "src/packages/@nodefony/devkit/skills/nodefony-notification/SKILL.md"
 
 > [!TIP]
 > 🟢 **Conforme** au standard [Agent Skills](https://agentskills.io/specification.md) — _Anthropic (standard ouvert)_.
-> ℹ️ **6/6** contrôles normatifs (MUST) · 🛡️ **3/3** projet · 💡 **1/1** recommandé (SHOULD) · 🏷️ `v1.4.0`.
+> ℹ️ **6/6** contrôles normatifs (MUST) · 🛡️ **3/3** projet · 💡 **1/1** recommandé (SHOULD) · 🏷️ `v1.4.1`.
 
 > [!NOTE]
 > Fiche **générée** par `.claude/skills/nodefony-skill/scripts/skills-doc.mjs` à partir du `SKILL.md`. Ne pas l'éditer :
@@ -26,7 +26,7 @@ source: "src/packages/@nodefony/devkit/skills/nodefony-notification/SKILL.md"
 
 | | |
 | --- | --- |
-| Version | `1.4.0` |
+| Version | `1.4.1` |
 | Famille | Autres |
 | Corps | 486 lignes |
 | Coût d'activation | ~8 444 tokens (le corps est chargé à l'invocation) |
@@ -67,7 +67,7 @@ Détail déporté hors du corps — chargé seulement quand la tâche l'exige (d
 | Fichier | Ce qu'il couvre | Lignes |
 | --- | --- | --: |
 | `references/normes.md` | Normes des messages sortants — ce qu'elles imposent, ce que Nodefony en fait | 873 |
-| `references/pieges.md` | Pièges du courriel parfait — HTML, images intégrées, pièces jointes | 1366 |
+| `references/pieges.md` | Pièges du courriel parfait — HTML, images intégrées, pièces jointes | 1368 |
 | `references/rendu.md` | Rendu selon la messagerie — ce que chaque client lit vraiment | 184 |
 
 

@@ -1,7 +1,7 @@
 ---
 name: nodefony-notification
 metadata:
-  version: 1.4.0
+  version: 1.4.1
 description: >
   Envoie un message depuis une application Nodefony par `@nodefony/notification` : courriel
   (gabarit généré, traduit, contrôlé), notification dans l'application (`inApp`), messagerie

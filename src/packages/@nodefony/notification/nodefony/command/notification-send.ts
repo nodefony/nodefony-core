@@ -6,7 +6,11 @@ import {
 } from "nodefony";
 import type { IComposedMessage } from "../interfaces/IComposedMessage";
 import type { IMailMessage } from "../interfaces/IMailMessage";
-import type { WaitOutcome } from "../interfaces/INotificationChannel";
+import type {
+  IWaitedMessage,
+  WaitOutcome,
+} from "../interfaces/INotificationChannel";
+import type { ISmsMessage } from "../interfaces/ISmsMessage";
 import { NotificationError } from "../src/errors/NotificationError";
 import type NotificationService from "../service/NotificationService";
 
@@ -28,8 +32,14 @@ const DIM = "\x1b[2m";
 const BOLD = "\x1b[1m";
 const RESET = "\x1b[0m";
 
-/** Seul canal dont la commande sait composer le message. */
+/** Canal courriel — le défaut de la commande. */
 const MAIL = "mail";
+
+/** Canal SMS — remis par le fournisseur qu'un module de l'application inscrit. */
+const SMS = "sms";
+
+/** Canaux dont la commande sait écrire le message. */
+export type SendChannel = typeof MAIL | typeof SMS;
 
 /** Attente par défaut, en secondes. */
 const DEFAULT_TIMEOUT_S = 30;
@@ -56,7 +66,15 @@ export type SendRequest =
       readonly timeoutMs: number;
     }
   | {
+      readonly kind: "sms";
+      readonly to: string;
+      readonly message: ISmsMessage;
+      readonly timeoutMs: number;
+    }
+  | {
       readonly kind: "template";
+      /** Canal du message composé : le courriel prend tout, le SMS le texte. */
+      readonly channel: SendChannel;
       readonly template: string;
       readonly to: string;
       readonly locale: string | undefined;
@@ -71,9 +89,10 @@ export type SendRequest =
 /**
  * Lit les options de `notification:send` — PUR, sans service ni terminal.
  *
- * Un message s'écrit de deux façons, exclusives : sujet et texte (ou HTML) à
- * la main, ou un gabarit (`--template`, `--locale`, `--data`) qui fournit les
- * trois. Mélanger les deux est refusé plutôt que d'en ignorer une moitié.
+ * Un message s'écrit de deux façons, exclusives : à la main (sujet et texte ou
+ * HTML pour un courriel, texte seul pour un SMS), ou un gabarit (`--template`,
+ * `--locale`, `--data`) qui fournit les parties — un SMS n'en prend que le
+ * texte. Mélanger les deux est refusé plutôt que d'en ignorer une moitié.
  * Sans `--data`, le gabarit part avec les données de son `preview.json` :
  * c'est le courriel que l'aperçu montre, et le recopier à la main en JSON sur
  * la ligne de commande n'apprenait rien.
@@ -85,17 +104,23 @@ export function readSendRequest(
   opts: ISendCommandOptions,
 ): SendRequest | { readonly kind: "error"; readonly reason: string } {
   const channel = opts.channel ?? MAIL;
-  if (channel !== MAIL) {
+  if (channel !== MAIL && channel !== SMS) {
     return {
       kind: "error",
       reason:
-        `canal « ${channel} » : la commande ne compose que des courriels (--channel ${MAIL}). ` +
-        "Un autre canal s'emploie depuis le code (notifications.send).",
+        `canal « ${channel} » : la commande envoie un courriel (--channel ${MAIL}) ou un SMS ` +
+        `(--channel ${SMS}). Un autre canal s'emploie depuis le code (notifications.send).`,
     };
   }
   const to = opts.to?.trim() ?? "";
   if (to === "") {
-    return { kind: "error", reason: "destinataire manquant : --to <adresse>" };
+    return {
+      kind: "error",
+      reason:
+        channel === SMS
+          ? "destinataire manquant : --to <numéro E.164, +33612345678>"
+          : "destinataire manquant : --to <adresse>",
+    };
   }
   const timeout = Number(opts.timeout ?? DEFAULT_TIMEOUT_S);
   if (!Number.isFinite(timeout) || timeout <= 0) {
@@ -114,7 +139,9 @@ export function readSendRequest(
       return {
         kind: "error",
         reason:
-          "--template fournit le sujet, le texte et le HTML : retire --subject, --text et --html",
+          channel === SMS
+            ? "--template fournit le texte du SMS : retire --subject, --text et --html"
+            : "--template fournit le sujet, le texte et le HTML : retire --subject, --text et --html",
       };
     }
     let data: Readonly<Record<string, unknown>> | null = null;
@@ -139,6 +166,7 @@ export function readSendRequest(
     }
     return {
       kind: "template",
+      channel,
       template: opts.template,
       to,
       locale: opts.locale,
@@ -151,6 +179,22 @@ export function readSendRequest(
       kind: "error",
       reason: "--locale et --data ne servent qu'avec --template",
     };
+  }
+  if (channel === SMS) {
+    if (opts.subject !== undefined || opts.html !== undefined) {
+      return {
+        kind: "error",
+        reason:
+          "un SMS n'a ni sujet ni HTML : retire --subject et --html (--text seul)",
+      };
+    }
+    if (opts.text === undefined) {
+      return {
+        kind: "error",
+        reason: "texte manquant : --text <texte> (ou --template <nom>)",
+      };
+    }
+    return { kind: "sms", to, message: { to, text: opts.text }, timeoutMs };
   }
   if (opts.subject === undefined) {
     return {
@@ -205,6 +249,47 @@ export function mailFromTemplate(
     ...(composed.text === undefined ? {} : { text: composed.text }),
     ...(composed.html === undefined ? {} : { html: composed.html }),
   };
+}
+
+/**
+ * Le SMS qu'un gabarit composé donne pour un destinataire — PUR : sa partie
+ * texte, seule ; sujet et HTML n'ont pas de sens sur un téléphone.
+ *
+ * @param to - numéro du destinataire.
+ * @param template - nom du gabarit, pour nommer un refus.
+ * @param composed - parties rendues par `compose`.
+ * @returns le message du canal SMS.
+ * @throws NotificationError `NOTIFICATION_TEMPLATE_INVALID` si le gabarit n'a
+ *   pas de texte : un SMS en exige un.
+ */
+export function smsFromTemplate(
+  to: string,
+  template: string,
+  composed: IComposedMessage,
+): ISmsMessage {
+  if (composed.text === undefined) {
+    throw new NotificationError(
+      `le gabarit « ${template} » n'a pas de texte (<langue>.text.eta) — un SMS en exige un`,
+      "NOTIFICATION_TEMPLATE_INVALID",
+      { template },
+    );
+  }
+  return { to, text: composed.text };
+}
+
+/**
+ * Pourquoi un canal manque, et le geste qui l'inscrit — PUR.
+ *
+ * @param channel - canal demandé et absent du service.
+ * @returns la ligne d'erreur à afficher.
+ */
+export function describeMissingChannel(channel: SendChannel): string {
+  return channel === SMS
+    ? "canal SMS non inscrit — aucun fournisseur au démarrage : un module de l'application " +
+        "l'inscrit à onKernelBoot (registerChannel(new SmsChannel(fournisseur))), voir la " +
+        "page « Fournisseurs » du module notification"
+    : "canal courriel non configuré — pose NF_NOTIFICATION_MAIL_URL (smtp:// ou smtps://) " +
+        "et NF_NOTIFICATION_MAIL_FROM";
 }
 
 /**
@@ -281,8 +366,8 @@ export function describeOutcome(
 }
 
 /**
- * `nodefony notification:send` — envoie un courriel depuis la ligne de
- * commande : vérifier qu'un fournisseur est bien configuré, ou envoyer un
+ * `nodefony notification:send` — envoie un courriel ou un SMS depuis la ligne
+ * de commande : vérifier qu'un fournisseur est bien configuré, ou envoyer un
  * message ponctuel, sans écrire de code.
  *
  * Le message passe par l'envoi direct du module (`sendAndWait`) : même file,
@@ -294,7 +379,7 @@ class NotificationSend extends Command {
   constructor(cli: CliKernel) {
     super(
       "notification:send",
-      "envoie un courriel et dit s'il est parti",
+      "envoie un courriel ou un SMS et dit s'il est parti",
       cli,
       {
         ...options,
@@ -302,11 +387,18 @@ class NotificationSend extends Command {
           'nodefony notification:send --to ada@example.org --subject "Essai" --text "Le fournisseur répond."',
           "nodefony notification:send --to ada@example.org --template welcome --locale fr",
           'nodefony notification:send --to ada@example.org --template welcome --data \'{"name":"Ada"}\'',
+          'nodefony notification:send --channel sms --to +33612345678 --text "Sauvegarde échouée"',
         ],
       },
     );
-    this.addOption("-c, --channel <name>", `canal (défaut ${MAIL})`, [MAIL]);
-    this.addOption("-t, --to <address>", "destinataire");
+    this.addOption("-c, --channel <name>", `canal (défaut ${MAIL})`, [
+      MAIL,
+      SMS,
+    ]);
+    this.addOption(
+      "-t, --to <address>",
+      "destinataire (adresse ; numéro E.164 pour un SMS)",
+    );
     this.addOption("-s, --subject <text>", "sujet");
     this.addOption("--text <text>", "corps en texte");
     this.addOption("--html <html>", "corps en HTML");
@@ -339,29 +431,21 @@ class NotificationSend extends Command {
       process.exitCode = 1;
       return this;
     }
+    const channel: SendChannel =
+      request.kind === "message"
+        ? MAIL
+        : request.kind === "sms"
+          ? SMS
+          : request.channel;
     const status = service.status();
-    if (!status.channels.includes(MAIL)) {
-      this.log(
-        "canal courriel non configuré — pose NF_NOTIFICATION_MAIL_URL (smtp:// ou smtps://) " +
-          "et NF_NOTIFICATION_MAIL_FROM",
-        "ERROR",
-      );
+    if (!status.channels.includes(channel)) {
+      this.log(describeMissingChannel(channel), "ERROR");
       process.exitCode = 1;
       return this;
     }
-    let result;
+    let result: IWaitedMessage;
     try {
-      const message: IMailMessage =
-        request.kind === "message"
-          ? request.message
-          : mailFromTemplate(
-              request.to,
-              request.template,
-              await this.#composeTemplate(service, request),
-            );
-      result = await service.sendAndWait(MAIL, message, {
-        timeoutMs: request.timeoutMs,
-      });
+      result = await this.#deliver(service, request);
     } catch (e) {
       // Un refus du module (adresse, gabarit, fournisseur) est une DÉCISION,
       // pas une panne : le message et son code, jamais une pile d'appels.
@@ -379,10 +463,44 @@ class NotificationSend extends Command {
       request.timeoutMs,
     );
     process.stdout.write(
-      `\n${line}\n  ${DIM}${MAIL} → ${request.to}${RESET}\n`,
+      `\n${line}\n  ${DIM}${channel} → ${request.to}${RESET}\n`,
     );
     if (exitCode !== 0) process.exitCode = exitCode;
     return this;
+  }
+
+  /**
+   * Dépose le message de la demande sur son canal et attend son issue — la
+   * même file, les mêmes gardes et les mêmes réessais qu'un envoi du code.
+   *
+   * @throws NotificationError refus du module (destinataire, gabarit, garde du
+   *   fournisseur).
+   */
+  async #deliver(
+    service: NotificationService,
+    request: SendRequest,
+  ): Promise<IWaitedMessage> {
+    const wait = { timeoutMs: request.timeoutMs };
+    switch (request.kind) {
+      case "message":
+        return service.sendAndWait(MAIL, request.message, wait);
+      case "sms":
+        return service.sendAndWait(SMS, request.message, wait);
+      case "template": {
+        const composed = await this.#composeTemplate(service, request);
+        return request.channel === SMS
+          ? service.sendAndWait(
+              SMS,
+              smsFromTemplate(request.to, request.template, composed),
+              wait,
+            )
+          : service.sendAndWait(
+              MAIL,
+              mailFromTemplate(request.to, request.template, composed),
+              wait,
+            );
+      }
+    }
   }
 
   /**
