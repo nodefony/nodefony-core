@@ -12,7 +12,7 @@ tags: [client, media, video, hls, paff, web-component, isomorphisme, release-10]
 # ADR-00XX — `nodefony/media/web/player` : un lecteur de streaming générique
 
 > **Le lecteur est développé dans l'application d'origine**, la plateforme multimédia, à
-> côté du code qu'il remplace (`app/frontend/src/boxPlayer.svelte`,
+> côté du code qu'il remplace (le lecteur du direct de l'application et
 > `RecordingPlayer.svelte`) ; suivi : epic **l'application d'origine #1**. Le jour de la
 > migration de la lib (epic **#459** du core), le code part avec elle dans
 > `nodefony/media/web/player`, et cet ADR dans `docs/adr/` du core sous le
@@ -97,7 +97,7 @@ Chaque décision porte l'une de ces mentions :
 L'application d'origine a **deux lecteurs vidéo**, écrits l'un après l'autre,
 dans le framework de l'application (Svelte) :
 
-| Capacité                                                | `boxPlayer.svelte` (direct, 1669 lignes)                                                                      | `RecordingPlayer.svelte` (enregistrements, 291 lignes)                      |
+| Capacité                                                | lecteur du direct (1669 lignes)                                                                                   | `RecordingPlayer.svelte` (enregistrements, 291 lignes)                      |
 | ------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
 | Moteur                                                  | hls.js, ou HLS natif d'Apple                                                                                      | hls.js, ou HLS natif d'Apple                                                |
 | Vidéo codée en trames séparées (PAFF)                   | **oui** : variante ré-encodée par le Pi pour Chrome (`wireFlavour`), copie réassemblée (`mergePaffSegment`) sinon | **non** : jamais lue                                                        |
@@ -314,7 +314,7 @@ Restent possibles, sans changer l'API : **Shaka** (DASH, hors ligne) et un
 moteur **« décodage logiciel »** pour le PAFF (f).
 
 **Pourquoi hls.js** : nos flux sont du HLS-TS en direct, son cœur de métier ;
-le terrain est déjà payé dans `boxPlayer.svelte` ; Apache-2.0 ; activité
+le terrain est déjà payé dans le lecteur du direct de l'application ; Apache-2.0 ; activité
 maximale. **Pourquoi une interface** : hls.js n'offre aucun point d'extension
 public pour le transmux (`BUFFER_APPENDING` n'est pas un crochet d'édition) ;
 l'interface est ce qui nous laisse changer de moteur, ou en ajouter, sans
@@ -1250,7 +1250,7 @@ Chaque étape est livrable seule et vérifiable :
    commandes) est écrit mais pas mesuré sur l'appareil.
 
 4. **Bascule de l'application** [en cours] : `RecordingPlayer.svelte` puis
-   `boxPlayer.svelte` deviennent des écrans au-dessus du Web Component ; ce
+   le lecteur du direct deviennent des écrans au-dessus du Web Component ; ce
    qui est propre au fournisseur reste autour (c). _Fini quand_ : les deux
    anciens lecteurs n'ont plus de code de lecture, et la TV, le Mac et l'iPhone
    lisent le direct et les enregistrements, PAFF compris.
@@ -1265,7 +1265,7 @@ Chaque étape est livrable seule et vérifiable :
    `decode` codée, comme l'ancien lecteur qui ne les lisait pas non plus —
    l'étape 1 les rendra lisibles.
 
-   _`boxPlayer.svelte` basculé le 2026-12-07_ (déployé sur le Pi le même
+   _Le lecteur du direct basculé le 2026-12-07_ (déployé sur le Pi le même
    jour ; essai sur la TV, le Mac et l'iPhone en attente) : plus aucun code de lecture — ni hls.js, ni
    détection du HLS natif, ni minuteurs de garde. Le Web Component, sans
    `controls` (une surface : gestes, attente et erreur restent ceux de
