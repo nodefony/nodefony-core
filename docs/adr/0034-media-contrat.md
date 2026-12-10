@@ -714,9 +714,15 @@ layoutPreset("line" | "arc" | "circle", count, options); // model/, pur
   - en `"speakers"`, l'élévation est ignorée, la distance n'est qu'un gain,
     et elle ne descend pas sous le cercle des enceintes : on ne rapproche pas
     une source en deçà.
-- **Tout mouvement est une rampe** (D5), critère de dérivée seconde compris.
-  En HRTF les paramètres sont k-rate : la rampe se fait par blocs de 128
-  échantillons, et le critère le vérifie.
+- **Tout mouvement est un glissement** (D5) : la source va de sa place à la
+  nouvelle par le plus court chemin, en 50 ms. Chaque paramètre suit la
+  géométrie point par point (`setValueCurveAtTime`, un point toutes les 5 ms).
+  Une position reçue en plein glissement repart de la valeur que le moteur
+  rend à cet instant. [mesuré le 2026-12-10, sous Node] Des rampes
+  indépendantes par gain faisaient un fondu enchaîné entre deux paires
+  d'enceintes, pas un mouvement : 0,4 dB d'écart de puissance sur un pas de
+  15°. Repartir de la géométrie au lieu de la valeur rendue faisait un petit
+  saut à chaque position d'un glissé de souris (dérivée seconde × 1,56).
 - **Une tranche stéréo placée** garde ses deux canaux, posés à
   `azimut ± largeur/2` (largeur réglable ; 60° par défaut, l'ouverture de la
   paire avant).
@@ -836,24 +842,31 @@ serveur (programme `straight`, Enhancer coupé) : hors lib.
 **Sous Node** (`OfflineAudioContext` à 8 canaux : fonctionne en
 `node-web-audio-api` 2.2.0, mesuré) :
 
-| Cas                        | Critère                                                                                                                    |
-| -------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| `music` en `front`         | canaux 0 et 1 identiques à l'entrée (écart 0), canaux 2 à 7 nuls                                                           |
-| placement sur une enceinte | pour chaque enceinte, une source à son azimut : ce canal porte l'énergie, les autres sous −60 dB                           |
-| placement entre deux       | exactement 2 canaux non nuls ; somme des carrés des gains = 1 à ±0,1 dB                                                    |
-| tour complet en rampe      | puissance totale constante à ±0,1 dB ; critère D5 tenu                                                                     |
-| ordre des canaux (7.1)     | +90° → canal 7 ; +135° → 5 ; −90° → 6 ; −135° → 4 ; 0° → 2                                                                 |
-| LFE                        | canal 3 strictement nul dans tous les placements                                                                           |
-| aucun mixage implicite     | une voix mono placée à +30° ne met rien dans le canal 0                                                                    |
-| `matrix`                   | avant bit pour bit ; entrée mono → surrounds sous −80 dB ; retard = consigne à ±1 échantillon ; niveau à ±0,5 dB           |
-| HRTF, indices seulement    | à +90° droite − gauche ≥ 3 dB, symétrique à −90° (±1,5 dB) ; à 0° écart ≤ 1,5 dB ; signe du retard entre les oreilles ; D5 |
-| repli `"stereo"`           | pan = sin(azimut) à ±0,01                                                                                                  |
-| politique                  | `spatial` sur une `music`, `placement` ou `upmix` sur un `broadcast` : `MediaPolicyError`                                  |
-| dispositions               | `layoutPreset("circle", 6)` → 6 azimuts à 60° d'écart ; fonctions pures                                                    |
+| Cas                        | Critère                                                                                                                                   |
+| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `music` en `front`         | canaux 0 et 1 identiques à l'entrée (écart 0), canaux 2 à 7 nuls                                                                          |
+| placement sur une enceinte | pour chaque enceinte, une source à son azimut : ce canal porte l'énergie, les autres sous −60 dB                                          |
+| placement entre deux       | exactement 2 canaux non nuls ; somme des carrés des gains = 1 à ±0,1 dB                                                                   |
+| tour complet en rampe      | puissance totale constante à ±0,1 dB ; critère D5 tenu                                                                                    |
+| ordre des canaux (7.1)     | +90° → canal 7 ; +135° → 5 ; −90° → 6 ; −135° → 4 ; 0° → 2                                                                                |
+| LFE                        | canal 3 strictement nul dans tous les placements                                                                                          |
+| aucun mixage implicite     | une voix mono placée à +30° ne met rien dans le canal 0                                                                                   |
+| `matrix`                   | avant bit pour bit ; entrée mono → surrounds sous −80 dB ; retard = consigne à ±1 échantillon ; niveau à ±0,5 dB                          |
+| HRTF, indices seulement    | à +90° droite − gauche ≥ 3 dB, symétrique à −90° (±1,5 dB) ; à 0° écart ≤ 2 dB (sujet de Node asymétrique : 1,6 dB mesuré en bruit blanc) |
+| glissé de souris (7.1)     | une position toutes les 10 ms : puissance constante à ±0,1 dB, D5 tenu, arrivée exacte                                                    |
+| repli `"stereo"`           | pan = sin(azimut) à ±0,01                                                                                                                 |
+| politique                  | `spatial` sur une `music`, `placement` ou `upmix` sur un `broadcast` : `MediaPolicyError`                                                 |
+| dispositions               | `layoutPreset("circle", 6)` → 6 azimuts à 60° d'écart ; fonctions pures                                                                   |
 
 Le HRTF de `node-web-audio-api` vient d'un autre sujet (IRC_1003) que celui des
 navigateurs : les tests jugent des **indices** (écart de niveau et de temps
 entre les oreilles), jamais des échantillons, et jamais Node contre Chrome.
+**D5 au casque ne se prouve pas sous Node** : son `PannerNode` HRTF change de
+filtre de tête d'un bloc à l'autre, sans fondu (mesuré : un nœud nu déplacé
+donne une dérivée seconde × 10,5 à × 11,4, contre × 1,0 immobile). Sous
+Node, le test vérifie que le glissement de la lib fait au moins trois fois
+mieux que le nœud nu ; D5 au casque se mesure au banc Chrome, qui fond entre
+deux filtres.
 
 **Au banc** :
 
