@@ -574,13 +574,14 @@ implémentée en Rust, exposée par napi).
 
 **Budgets en vigueur (révision du 2026-12-06)** — gzip, socle client externe :
 
-| Sous-chemin                  | Budget    | Mesuré le 2026-12-06 (esbuild minifié, gzip −9)   | Budget précédent                       |
-| ---------------------------- | --------- | ------------------------------------------------- | -------------------------------------- |
-| `nodefony/media`             | **6 Ko**  | 5,6 Ko                                            | 4 Ko (2026-12-04)                      |
-| `nodefony/media/web`         | **25 Ko** | 22,0 Ko (rolldown, 2026-12-10, console branchée)  | 22 Ko (2026-12-06)                     |
-| `nodefony/media/format`      | **8 Ko**  | 7,0 Ko (6,8 Ko une fois le lecteur de SPS unifié) | — (entrée nouvelle)                    |
-| `nodefony/media/web/video`   | **7 Ko**  | 6,4 Ko                                            | — (entrée nouvelle)                    |
-| `nodefony/media/web/spatial` | **6 Ko**  | 5,6 Ko (rolldown, 2026-12-10, console branchée)   | 5 Ko (4,3 Ko mesurés avant la console) |
+| Sous-chemin                     | Budget                                         | Mesuré le 2026-12-06 (esbuild minifié, gzip −9)   | Budget précédent                       |
+| ------------------------------- | ---------------------------------------------- | ------------------------------------------------- | -------------------------------------- |
+| `nodefony/media`                | **6 Ko**                                       | 5,6 Ko                                            | 4 Ko (2026-12-04)                      |
+| `nodefony/media/web`            | **25 Ko**                                      | 22,0 Ko (rolldown, 2026-12-10, console branchée)  | 22 Ko (2026-12-06)                     |
+| `nodefony/media/format`         | **8 Ko**                                       | 7,0 Ko (6,8 Ko une fois le lecteur de SPS unifié) | — (entrée nouvelle)                    |
+| `nodefony/media/web/video`      | **7 Ko**                                       | 6,4 Ko                                            | — (entrée nouvelle)                    |
+| `nodefony/media/web/spatial`    | **6 Ko**                                       | 5,6 Ko (rolldown, 2026-12-10, console branchée)   | 5 Ko (4,3 Ko mesurés avant la console) |
+| `nodefony/media/web/spatial/ui` | **9,5 Ko** (8 Ko validé, relevé le 2026-12-10) | 9,3 Ko après la relecture (rolldown, 2026-12-10)  | — (entrée nouvelle)                    |
 
 **Décision (2026-12-06) : les budgets passent à 6 et 22 Ko, et les deux
 entrées nouvelles reçoivent 8 et 7 Ko.** La croissance depuis le 2026-12-04
@@ -598,6 +599,14 @@ poids ; `media/web` à 25 Ko — il mesure 21,97 Ko une fois la console
 branchée (mode d'écoute, bus à N canaux, poids du LUFS), et la marge de 3 Ko
 reste une alarme. La fenêtre de placement n'y entre pas : elle vit hors de
 `web`, pour qu'une console qui ne place rien ne la paie pas.
+**Décision (2026-12-10, choix validé par l'auteur)** : la fenêtre de
+placement est une entrée à elle, `nodefony/media/web/spatial/ui` (dossier
+`web/spatial/ui/`), qui n'importe que `model/` : ni `media/web` ni
+`media/web/spatial` n'en paient rien. Budget **validé par l'auteur le
+2026-12-10** : 8 Ko pour 7,5 Ko mesurés alors (contrôleur, peintre,
+géométrie pure qu'ils lisent). Après la relecture de la fenêtre (survol,
+curseurs à leur axe, pointeurs imprécis, noms bornés au canvas), **9,3 Ko :
+le budget est dépassé et n'est pas relevé** — à trancher par l'auteur.
 
 **Historique — décisions du 2026-12-04, remplacées par la révision ci-dessus :**
 
@@ -626,10 +635,12 @@ géométrie (`model/spatial.ts`, pure), les trois rendus, le glissement, la
 diffusion d'une stéréo, les refus codés ; 59 tests en rendu réel sous Node,
 deux relectures. **Livré le 2026-12-10, branchement dans la console** (§
 « Branchement dans la console » ci-dessous ; 61 tests ; 69 sabotages, tous
-détectés). **À venir** : la
-fenêtre de placement (peintre dans `web/ui/`, pas du clavier dans `model/`),
-le signal d'identification des canaux, le banc dans de vrais navigateurs
-(glissement, `maxChannelCount`, changement de mode en temps réel).
+détectés). **Livré le 2026-12-10, la fenêtre de placement** (§ « La fenêtre
+de placement » ci-dessous ; entrée `nodefony/media/web/spatial/ui`, D13 ;
+92 tests sous Node après la relecture ; sabotages en copie hors dépôt). **À venir** : le signal d'identification des
+canaux, le banc dans de vrais navigateurs (glissement, `maxChannelCount`,
+changement de mode en temps réel, la fenêtre sous un vrai pointeur et un
+lecteur d'écran).
 
 Instruit par la veille `veille-spatialisation-2026-12-10.md` (à côté de cet
 ADR). Ticket : #1098. **Décidé par l'auteur le 2026-12-10** : la
@@ -1030,13 +1041,24 @@ serveur (programme `straight`, Enhancer coupé) : hors lib.
 - **Les dispositions prédéfinies** (ligne, arc, cercle) rangent d'un clic
   toutes les tranches placées.
 - **Les champs numériques** (azimut, distance, hauteur) donnent la reprise
-  exacte. Un double-clic ramène la source devant.
-- **Au clavier**, sur la TV à la télécommande : le palet est exposé comme deux
-  curseurs ARIA (`role="slider"`), plus un troisième pour la hauteur.
-  - flèches gauche/droite : azimut ±5° (±1° avec Maj) ;
-  - flèches haut/bas : distance ;
-  - Page précédente/suivante : hauteur ;
-  - Origine : devant.
+  exacte. Des boutons visibles « Devant » et « Annuler » (`front()`,
+  `undo()`) ; le double-clic n'en est qu'un raccourci.
+- **Tout se fait au pointeur seul** : le geste PRINCIPAL est le glisser —
+  souris, trackpad (celui de la TV compris, qui arrive comme une souris),
+  doigt, stylet. Le clavier est un complément.
+- **Au clavier**, sur la TV à la télécommande : le palet est exposé comme
+  curseur ARIA (`role="slider"`), plus un curseur par réglage fourni par
+  l'application (direction, distance, hauteur).
+  - sur le **palet**, la table de D14 : flèches gauche/droite azimut ±5°
+    (±1° avec Maj), flèches haut/bas distance, Page précédente/suivante
+    hauteur, Origine devant ;
+  - sur **chacun des curseurs**, les touches règlent CE curseur, selon le
+    motif slider de l'ARIA APG : ←/↓ moins, →/↑ plus, Page grand pas (45°,
+    0,5 m, 15°), Origine/Fin les bornes annoncées ; sur le cercle de la
+    direction (casque, enceintes), qui n'a pas de bornes, Origine ramène
+    devant (0°) et Fin derrière (180°) ;
+  - la table du palet est remplaçable (télécommande) ; celle des curseurs
+    est fixe (c'est celle qu'annoncent les lecteurs d'écran).
 
   `aria-valuetext` dit la position en clair (« 30° à droite, 1,5 m »).
 
@@ -1044,8 +1066,109 @@ serveur (programme `straight`, Enhancer coupé) : hors lib.
   peintre dans la lib, le composant dans l'application) :
   - **la lib** : la géométrie (conversions, dispositions, paire active,
     pas du clavier) dans `model/`, fonctions pures testées sans son ; le
-    dessin, peintre sans framework, dans `web/ui/` ;
+    dessin et les gestes, sans framework, dans `web/spatial/ui/` ;
   - **l'application** : la fenêtre (dialogue, composant de sa console).
+
+**Livré le 2026-12-10** — entrée `nodefony/media/web/spatial/ui`. Quatre
+choix **validés par l'auteur** le même jour :
+
+1. **Une entrée à elle**, `web/spatial/ui/`, avec son budget (D13) ; elle
+   n'importe que `model/` (gardé : `clientMediaIsomorphic`, zone
+   `media/web/spatial/ui`, témoin compris).
+2. **La lib fournit le dessin ET les gestes**, sans framework :
+   `createPlacementPainter` (canvas 2D) et `createPlacementController`, qui
+   s'attache à des éléments fournis par l'application (le canvas, jusqu'à
+   trois curseurs ARIA). Glisser le palet (Pointer Events, pointeur capturé,
+   tactile compris), double-clic → devant, clic sur un point pâle → l'autre
+   tranche, clavier, `role="slider"`, `aria-valuenow/min/max`,
+   `aria-valuetext` en clair, focus visible. Le contrôleur **émet des
+   intentions** (`onPlace(id, demande)`, `onSelect(id)`) et n'appelle jamais
+   la console ; `dispose()` retire tous ses écouteurs. L'application fournit
+   la fenêtre (dialogue) et les champs numériques.
+3. **Clavier réglable** : par défaut la table ci-dessus ; l'application
+   fournit la sienne (une télécommande : ↑/↓ autre tranche, OK devant). La
+   table touche → intention et les pas sont purs, dans `model/placement.ts`.
+4. **Dessin léger, règles des vumètres** : décor peint hors écran une fois
+   par changement de taille, de mode, de disposition ou de thème ; vignettes
+   des palets une fois par changement de tranches ; une image = des copies,
+   un arc, quelques cercles, ni texte ni objet créé ; aucune boucle, un
+   `requestAnimationFrame` au plus par changement ; `devicePixelRatio`
+   (borné à 2, `maxPixelRatio`) ; thème et libellés injectables (français
+   par défaut). Sur
+   enceintes, **la distance ne se règle pas au glisser** : le palet tourne
+   juste à l'extérieur du cercle des enceintes, la distance passe par un
+   champ.
+
+Décisions de mise en œuvre (non tranchées par la maquette) :
+
+- en `"stereo"`, la hauteur est grisée comme sur enceintes (la balance ne
+  la rend pas), et le glisser ne règle que l'azimut, replié sur l'arc avant
+  à la même balance (un point à 135° donne 45°) ;
+- le double-clic et Origine ne ramènent devant que l'**azimut** : la
+  distance et la hauteur (peut-être grisée, donc invisible) restent ;
+- un pas du clavier tombe sur la grille du pas (23° → 25°) et va toujours
+  dans le sens demandé (une distance de 5 m saisie au champ, hors des
+  bornes du geste, revient à 2,5 m par « plus près » et ne bouge pas par
+  « plus loin ») ; une touche sans effet (borne, hauteur grisée, bout de la
+  liste) n'est pas retenue : elle reste à l'application ;
+- les attributs ARIA suivent chaque touche et la FIN d'un glisser, pas
+  chaque mouvement (aucune chaîne créée par mouvement) ; la demande passée à
+  `onPlace` pendant un glisser est le même objet, réutilisé ;
+- la place d'avant le geste (rond pointillé) reste après le geste, pour
+  `undo()` ; elle s'efface au changement de tranche ; un simple clic n'en
+  pose pas (elle naît au premier mouvement du glisser).
+
+**Relecture (2026-12-10), corrections et compléments** — décisions de mise
+en œuvre validées par l'auteur le même jour :
+
+- **le glisser** : un pointeur à la fois (un second doigt ne vole pas le
+  geste) ; le palet ne part qu'au-delà de 4 px (un clic ne le déplace pas) ;
+  « tape puis glisse » au trackpad marche comme l'appui maintenu ; le
+  décalage d'appui est gardé (le palet ne saute pas sous le pointeur) ; le
+  rectangle du canvas est relu au défilement de la page ; `buttons = 0`,
+  `pointercancel` et `lostpointercapture` terminent le geste ;
+- **le survol** (souris, trackpad, stylet ; jamais au doigt) : un halo léger
+  sur le palet visé, curseur `grab` sur la tranche choisie, `grabbing` en
+  glissant, `pointer` sur un point pâle ; il ne déplace aucune source et ne
+  redessine que si la cible change. Option `hoverFocus` (désactivée par
+  défaut) : le survol porte la tranche et le focus rouge, comme le pavé de
+  la TV ;
+- **le double-clic** ne compte que sur le palet choisi (deux appuis dans le
+  vide ne ramènent rien devant) ;
+- **pointeurs imprécis** (télécommande gyroscopique, présentée comme souris
+  et clavier : glisser = OK maintenu en bougeant la main, avec un léger
+  tremblement) : `grabRadius` élargit la prise autour de chaque palet (px
+  CSS ; jamais moins que la portée ordinaire ; seul le plus proche est pris,
+  la tranche choisie ne l'emporte que sur son propre disque) ; `snapDegrees`
+  aimante l'azimut du GLISSER sur ses multiples (la distance n'est pas
+  aimantée, le clavier garde ses pas). Négatifs ou non finis : refus
+  `SpatialError` `option` (D11), comme un pas du clavier nul, négatif ou non
+  fini ;
+- **le clavier** : une touche avec Ctrl, Alt ou Cmd reste à la page ; en
+  stéréo, une source placée derrière (par le casque) est repliée sur l'arc
+  avant avant le pas, et l'ARIA la dit repliée ;
+- **le focus visible** suit `:focus-visible` (Tab : rouge ; clic : non),
+  avec un repli « pas d'appui en cours » là où le sélecteur manque ;
+- **l'ARIA** : sans tranche choisie, les curseurs sont vidés et
+  `aria-disabled` ; les bornes de distance sont celles de la géométrie ;
+  sans curseur de hauteur, au casque, la hauteur est dite dans le texte de
+  la direction. Annoncer le changement de tranche revient à l'application ;
+- **le dessin** : le nom d'une tranche ne sort jamais du canvas (de côté ;
+  dans l'axe ou s'il ne tient pas, au-dessus devant, au-dessous derrière) ;
+  copié au pixel d'écran ; un nom trop long est tronqué par « … ». Les
+  enceintes hautes (|élévation| ≥ 30°) sont en pointillé comme le LFE : le
+  placement ne les sert pas. Sur enceintes, toute distance de 1 m au bout
+  du geste a son rayon (plus de distances confondues au même rayon) ;
+- **le coût** : même taille et même densité, `resize()` ne repeint rien ;
+  les vignettes ne se refont que si un nom, une couleur ou une initiale
+  change — une PLACE se passe par `setPosition`, jamais par `setSources` ;
+  changer de mode ne refait que le décor ; le calque allumé n'est
+  dimensionné que sur enceintes. `resize()` est à rappeler au changement de
+  `devicePixelRatio` (zoom, autre écran).
+
+[NV] sous un vrai pointeur (souris, doigt, stylet), un vrai lecteur d'écran
+et à la télécommande : les tests tournent sous Node, sur un contexte 2D et
+des éléments factices.
 
 #### Ce que la lib ne fait pas
 

@@ -25,8 +25,9 @@ const COMPILE = { timeout: 60_000 };
  *     directive `/// <reference lib="dom" />` rechargerait le DOM en silence ;
  *  3. chaque partie n'importe que ce que son entrée a le droit de tirer ;
  *  4. les `.d.ts` ÉMIS se compilent chez un consommateur sans DOM ni Node ;
- *  5. les entrées navigateur (`web`, `web/video`, `web/spatial`, `web/player`,
- *     `web/player/element`) se CHARGENT sans DOM : elles n'y touchent qu'à l'appel ;
+ *  5. les entrées navigateur (`web`, `web/video`, `web/spatial`,
+ *     `web/spatial/ui`, `web/player`, `web/player/element`) se CHARGENT sans
+ *     DOM : elles n'y touchent qu'à l'appel ;
  *  6. toute la lib compile sous les options du paquet de destination, plus
  *     strictes que celles d'une application.
  */
@@ -195,8 +196,22 @@ const ZONES: {
     // La spatialisation : la géométrie du modèle et son rendu, rien de la
     // console (une console qui ne place rien n'en paie pas le poids).
     name: "media/web/spatial",
-    files: () => filesOf(path.join("web", "spatial")),
+    files: () =>
+      filesOf(path.join("web", "spatial")).filter(
+        (f) => !show(f).startsWith("web/spatial/ui/"),
+      ),
     inside: ["web/spatial", "model"],
+    // La fenêtre de placement est une entrée à part : le rendu ne la tire pas.
+    outside: ["web/spatial/ui"],
+  },
+  {
+    // La fenêtre de placement : la géométrie pure du modèle, et rien d'autre
+    // — ni le rendu (`web/spatial`), ni la console, ni les vumètres de
+    // `web/ui`. Elle émet des intentions ; l'application les passe à la
+    // console.
+    name: "media/web/spatial/ui",
+    files: () => filesOf(path.join("web", "spatial", "ui")),
+    inside: ["web/spatial/ui", "model"],
   },
   {
     name: "media/testing",
@@ -417,6 +432,34 @@ describe("lib média — chaque entrée ne tire que son poids", COMPILE, () => {
         new Map([[shader, 'import "../engine/AudioEngine";\n']]),
       ),
     ).toEqual(["web/video/__probe__.ts → ../engine/AudioEngine"]);
+    // La fenêtre de placement ne tire ni le rendu ni les vumètres ; le rendu
+    // ne tire pas la fenêtre.
+    const spatial = ZONES.find((z) => z.name === "media/web/spatial");
+    const ui = ZONES.find((z) => z.name === "media/web/spatial/ui");
+    if (!spatial || !ui) throw new Error("zones spatiales introuvables");
+    const panel = path.join(MEDIA, "web", "spatial", "ui", "__probe__.ts");
+    expect(
+      trespasses(
+        { ...ui, files: () => [] },
+        new Map([
+          [
+            panel,
+            'import "../Spatializer";\nimport "../../ui/MeterPainter";\n' +
+              'import "../../../model/spatial";\n',
+          ],
+        ]),
+      ),
+    ).toEqual([
+      "web/spatial/ui/__probe__.ts → ../Spatializer",
+      "web/spatial/ui/__probe__.ts → ../../ui/MeterPainter",
+    ]);
+    const render = path.join(MEDIA, "web", "spatial", "__probe__.ts");
+    expect(
+      trespasses(
+        { ...spatial, files: () => [] },
+        new Map([[render, 'export * from "./ui/index";\n']]),
+      ),
+    ).toEqual(["web/spatial/__probe__.ts → ./ui/index"]);
   });
 });
 
@@ -478,10 +521,11 @@ describe(
       expect(HOST.filter((name) => name in globalThis)).toEqual([]);
     });
 
-    it("`media/web`, `media/web/video`, `media/web/spatial`, `media/web/player` et `media/server` se chargent, et exportent", async () => {
+    it("`media/web`, `media/web/video`, `media/web/spatial`, `media/web/spatial/ui`, `media/web/player` et `media/server` se chargent, et exportent", async () => {
       const web = await import("../src/web/index");
       const video = await import("../src/web/video/index");
       const spatial = await import("../src/web/spatial/index");
+      const ui = await import("../src/web/spatial/ui/index");
       const player = await import("../src/web/player/index");
       const element = await import("../src/web/player/element/index");
       const server = await import("../src/server/index");
@@ -491,6 +535,14 @@ describe(
       expect(typeof spatial.createSpatializer).toBe("function");
       // La géométrie sert aussi sans DOM : un serveur vérifie une scène.
       expect(spatial.vbapGains(90, "7.1")[7]).toBeCloseTo(1, 12);
+      expect(typeof ui.createPlacementController).toBe("function");
+      // La géométrie de la fenêtre aussi : un texte de position sans DOM.
+      expect(
+        ui.placementText(
+          { azimuth: 30, elevation: 0, distance: 1.5 },
+          ui.PLACEMENT_LABELS_FR,
+        ),
+      ).toBe("30° à droite, 1,5 m");
       expect(typeof player.createPlayer).toBe("function");
       expect(typeof element.defineNodefonyPlayer).toBe("function");
       // Le chargement n'a rien posé non plus sur l'hôte.
@@ -598,7 +650,7 @@ describe(
  * Garde 7 — `stripInternal`. Le paquet publie ses `.d.ts` sans ce qui porte
  * `@internal` (exports qui ne servent qu'aux tests). Si une signature PUBLIQUE
  * cite un type interne, le `.d.ts` publié référence un nom qui n'y est plus :
- * rien ne casse ici, tout casse chez l'utilisateur. On émet donc les neuf
+ * rien ne casse ici, tout casse chez l'utilisateur. On émet donc les dix
  * entrées comme le paquet (DOM chargé : `web/` en a besoin) et on recompile
  * ce qui est émis.
  */
@@ -608,6 +660,7 @@ const ENTRY_FILES = [
   "web/index.ts",
   "web/video/index.ts",
   "web/spatial/index.ts",
+  "web/spatial/ui/index.ts",
   "web/player/index.ts",
   "web/player/element/index.ts",
   "web/testing/index.ts",

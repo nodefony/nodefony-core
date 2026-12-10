@@ -1,14 +1,14 @@
 ---
 name: nodefony-media
 metadata:
-  version: 0.8.0
+  version: 0.9.0
 description: >
   Fait entendre, mesurer et mixer le son d'une application Nodefony dans le navigateur, lit et
   sert sa vidéo sans qu'un lecteur la refuse : lecteur HLS `<nodefony-player>` (relances, langue,
   différé du direct, télécommande), assistant serveur qui sert un enregistrement TS et relaie le
   direct d'un encodeur ou d'une régie, vumètre et
   normalisation, écoute de contrôle, console (solo, mix-minus, ducking), sortie en flux,
-  enregistrement, par `nodefony/media`, `…/web`, `…/web/player`, `…/server` plutôt qu'hls.js ou
+  enregistrement, spatialisation (casque HRTF, 5.1/7.1, placer une tranche, fenêtre de placement), par `nodefony/media`, `…/web`, `…/web/player`, `…/server` plutôt qu'hls.js ou
   un AudioContext à la main ; HLS, MPEG-TS, PAFF, désentrelacement GPU : `…/format`,
   `…/web/video`. Dit ce qui rate sans un message (geste, autoplay, CORS, CSP, HE-AAC, PAFF, sans
   IDR) et le prouve par quatre scripts (ffmpeg, RFC 8216). À charger AVANT de brancher un son, un
@@ -17,7 +17,8 @@ description: >
   "normaliser le volume", "LUFS", "langue audio", "audiodescription", "console de mixage",
   "mix-minus", "ducking", "enregistrer le son", "lecteur vidéo", "nodefony-player", "servir du
   HLS", "relire un enregistrement", "la vidéo ne se lit pas", "image figée", "direct en pause",
-  "zap lent", "PAFF", "image qui se dédouble", "hls.js", "ffmpeg", "AudioContext".
+  "zap lent", "PAFF", "image qui se dédouble", "hls.js", "ffmpeg", "AudioContext",
+  "son 3D", "spatialisation", "HRTF", "5.1", "7.1", "placer une source", "enceintes".
 ---
 
 # nodefony-media — le son du navigateur par la lib, la vidéo sans refus
@@ -61,7 +62,7 @@ description: >
 | un guide, un menu par-dessus le lecteur (TV, PC)   | § 6 « Par-dessus le lecteur »                                                                 |
 | un chiffre de performance à annoncer               | [`references/mesures.md`](references/mesures.md) avant de mesurer quoi que ce soit            |
 
-## 2. Neuf entrées, deux natures
+## 2. Dix entrées, deux natures
 
 | Entrée                              | Nature                                     | Contient                                                                                                                                 |
 | ----------------------------------- | ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
@@ -71,6 +72,7 @@ description: >
 | `nodefony/media/web`                | **navigateur seul** (Web Audio)            | session, moteur, graphe, console, points de mesure, son du lecteur, vumètres, `MediaService`                                             |
 | `nodefony/media/web/video`          | **navigateur seul** (WebGL)                | désentrelacement `bwdif` sur le GPU                                                                                                      |
 | `nodefony/media/web/spatial`        | **navigateur** (Web Audio), géométrie pure | placer une source au casque (HRTF), en stéréo ou sur 5.1/7.1 (VBAP) ; diffuser une stéréo sur un ampli multicanal ; refus codés          |
+| `nodefony/media/web/spatial/ui`     | **navigateur** (canvas 2D), géométrie pure | la fenêtre de placement : peintre (tête, enceintes, palets) et gestes (glisser, double-clic, clavier réglable, ARIA), sans framework     |
 | `nodefony/media/web/player`         | **navigateur seul** (MSE ou HLS natif)     | `createPlayer` : lecture HLS (hls.js chargé à la demande, ou natif), relances, chien de garde, pistes, différé, chronologie, `probePaff` |
 | `nodefony/media/web/player/element` | **navigateur seul** (Custom Elements)      | `defineNodefonyPlayer()` : `<nodefony-player>`, au contrat `HTMLVideoElement`, clavier et télécommande                                   |
 | `nodefony/media/testing`            | **isomorphe** — pour les tests             | signaux de référence déterministes (sinus, bruit) et mesures de saut, pour tester TA chaîne de son                                       |
@@ -119,6 +121,10 @@ Chaque export, avec sa signature : [`references/api.md`](references/api.md).
 | savoir si quelqu'un parle                                               | `await createVoiceActivityTap(ctx, from)` → `speaking`, `onChange`                         |
 | enregistrer un mix                                                      | `createRecorderTap(ctx, from)` → `start()`, `await stop()` ; `recordingType()` : le format |
 | un routage à toi                                                        | `createAudioEngine(bus)` → `attachSource`, `createBus`, `connect`                          |
+| une console spatialisée (casque, 5.1, 7.1)                              | `createConsole(graph, { spatial: consolePlacement })` → `listen("hrtf" \| "speakers" …)`   |
+| placer une tranche autour de l'auditeur                                 | `console.channel(id).place({ azimuth, distance?, elevation? })`                            |
+| la fenêtre où l'on glisse les sources                                   | `createPlacementController({ canvas, … }, { mode, sources, onPlace })` (`…/spatial/ui`)    |
+| une stéréo sur toutes les enceintes                                     | `console.channel(id).diffuse("front" \| "matrix" \| "all")` — tranche `music` stéréo       |
 
 Et pour l'image et les flux — `nodefony/media/format` (serveur ou navigateur) et
 `nodefony/media/web/video` (navigateur) :
@@ -283,6 +289,30 @@ jamais un état réactif mis à jour à chaque image. Profils, à passer à
   (~450 changements par seconde mesurés), LUFS (~23 par seconde). Texte rafraîchi au plus
   4 fois par seconde, dans des boîtes de taille fixe ; couleurs du thème lues une fois
   (`readTheme`), pas à chaque image ; le bloc des vumètres en `isolation: isolate`.
+- **Spatialisation** (`references/api.md`, `…/web/spatial` et `…/web/spatial/ui`) :
+  - **5.1 ou 7.1 sans la sortie qui va avec** : `listen("speakers")` lève `SpatialError`
+    `channels` si `destination.maxChannelCount` ne suffit pas — jamais un repli silencieux. Lire
+    `maxChannelCount` d'abord : il vaut ce que le système déclare pour la sortie (un ampli en HDMI
+    compris).
+  - **Au-delà du 5.1, le navigateur ne sait pas mélanger** : les bus multicanaux sont en
+    `channelInterpretation = "discrete"`. Ne pas brancher un nœud à soi entre deux sans le
+    régler pareil.
+  - **L'enregistrement et les flux restent stéréo**, et ce n'est pas un repli : ils prennent le
+    jumeau stéréo du bus (`twin`), le mix tel qu'il sonnerait en mode stéréo. Les places 3D ne
+    sont pas dans le fichier : l'enregistrement de scène n'est pas livré.
+  - **Une tranche placée n'écoute plus sa balance** : `pan(v)` y devient
+    `place({ azimuth: asin(v) })`, l'arrière replié sur l'avant. Restaurer une place par
+    `place(state.position)`, jamais par `pan(state.pan)`.
+  - **Sans `spatial: consolePlacement`**, la console reste stéréo : `place`, `diffuse` et
+    `listen` autre que `"stereo"` lèvent `MediaGraphError` `unsupported`. C'est voulu (le poids
+    du placement n'est chargé que si on l'injecte).
+  - **La fenêtre de placement ne touche pas au son** : elle rend un `patch` à `onPlace`, et c'est
+    l'application qui appelle `place`. Une place passe par `setPosition`, jamais par
+    `setSources` (qui refait les vignettes). Au changement de densité d'écran, rappeler
+    `resize()`.
+  - **Le pointeur d'abord** : glisser à la souris, au trackpad, au doigt ; le double-clic et le
+    clavier sont des raccourcis. Poser des boutons visibles pour `front()` et `undo()`. Pointeur
+    imprécis (télécommande gyroscopique) : `grabRadius` et `snapDegrees`.
 - **Démontage** : `disconnect()` d'un câble absent lève `InvalidAccessError` et interrompt la
   suite du démontage. Retirer par les méthodes de la lib (`removeChannel`, `remove()`,
   `dispose()`), idempotentes ; ne pas débrancher ses nœuds à la main.
@@ -706,9 +736,11 @@ référence dit ce qui y est **vérifié** (texte fourni, commande rejouée) et 
   diffusion ordinaire.
 
 - **Une façade de conférence** : pas livrée. Ne cherche pas `createConference`.
-- **La spatialisation dans la console** : le moteur est livré (`nodefony/media/web/spatial`,
-  `references/api.md`), pas encore son branchement (`strip.place`, bus à N canaux) ni la fenêtre
-  de placement. Une tranche se place en branchant `createSpatializer` à la main.
+- **La spatialisation dans la console** : livrée — le moteur et le placement des tranches
+  (`nodefony/media/web/spatial`, `createConsole(graph, { spatial: consolePlacement })`), la
+  fenêtre de placement (`nodefony/media/web/spatial/ui` : peintre et gestes ; le dialogue et les
+  champs numériques restent à l'application). Pas encore : le signal d'identification des
+  canaux, l'enregistrement de scène.
 - **La téléphonie** (DTMF, SIP) : l'affaire d'un autocommutateur et d'un pont WebRTC, pas d'un
   onglet.
 - **La sélection des orateurs** d'une conférence : côté serveur (SFU, extension RTP

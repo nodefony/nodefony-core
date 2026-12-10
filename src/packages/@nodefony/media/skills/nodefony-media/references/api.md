@@ -1,4 +1,4 @@
-# API — `nodefony/media`, `…/format`, `…/web`, `…/web/video`, `…/web/player`, `…/server`
+# API — `nodefony/media`, `…/format`, `…/web`, `…/web/video`, `…/web/spatial`, `…/web/spatial/ui`, `…/web/player`, `…/server`
 
 > Référence chargée à la demande depuis le `SKILL.md`. Les signatures sont relevées sur le source
 > de la lib : en cas de doute, lire le `.d.ts` du paquet installé (`node_modules/nodefony/`)
@@ -174,6 +174,90 @@ appariement des trames PAFF, `ueBits`) servent aux tests de la lib et ne sont pa
 - **Console** : `createConsole(graph, { spatial: consolePlacement })` (cf `media/web`, Console).
   `meterChannels(bank, ctx, master.output, mode)` pose un vumètre par canal du mode
   (`readPeaks(out)`, `count`, `remove()`) ; le LFE reste vide ; à reposer après `listen()`.
+
+## `nodefony/media/web/spatial/ui` — la fenêtre de placement (canvas 2D ; géométrie pure)
+
+La lib fournit le **dessin** et les **gestes**, sans framework ; l'application fournit la fenêtre
+(dialogue), le canvas, les curseurs et les champs numériques, et relie les intentions à sa console.
+
+```ts
+const ui = createPlacementController(
+  { canvas, distance: distanceSlider, elevation: elevationSlider }, // azimut : le canvas
+  {
+    mode: { mode: "speakers", layout: "7.1" },
+    sources: strips.map((s) => ({
+      id: s.id,
+      name: s.name,
+      color: s.color,
+      position: s.position,
+    })),
+    selected: "guitare",
+    onPlace: (id, patch) => mixer.channel(id)?.place(patch), // l'application relie
+    onSelect: (id) => ui?.select(id), // ou change de tranche chez elle, puis select()
+    // grabRadius: 40, snapDegrees: 5, // pointeur imprécis (télécommande gyroscopique)
+  },
+);
+new ResizeObserver(() => ui?.resize()).observe(canvas); // et au changement de devicePixelRatio
+frontButton.onclick = () => ui?.front(); // boutons visibles : le double-clic n'est qu'un raccourci
+undoButton.onclick = () => ui?.undo();
+// une place qui change ailleurs : ui?.setPosition(id, position) — jamais setSources
+// fermeture : ui?.dispose()
+```
+
+| Exports                                                                                                                       | Sert à                                                                                          |
+| ----------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| `createPlacementController(elements, options)` → `IPlacementController \| null`                                               | attacher la fenêtre : gestes, clavier, ARIA ; `null` sans contexte 2D                           |
+| `setMode`, `setSources(sources, selected)`, `setPosition(id, pos)`, `select(id)`, `resize()`, `setTheme`                      | tenir la fenêtre à jour (un refus de la console : reposer la vraie place par `setPosition`)     |
+| `front()`, `undo()`, `canUndo`, `selected`, `painter`, `dispose()`                                                            | devant ; annuler le geste (rond pointillé) ; retirer tous les écouteurs                         |
+| `createPlacementPainter(canvas, { theme?, labels?, geometry?, maxPixelRatio? })` → `IPlacementPainter \| null`                | le peintre seul : `resize()`, `setMode`, `setSources`, `setTheme`, `paint(frame)`, `ring`       |
+| `PLACEMENT_THEME`, `readPlacementTheme(el)`, `IPlacementTheme`                                                                | thème (`--media-place-active`, `--media-place-focus`, `--media-text`, police de l'élément)      |
+| `placementGeometry`, `pointOf`, `radiusOf`, `azimuthAt`, `distanceAt`, `nearestPoint`, `foldFront`                            | conversions écran ↔ azimut et distance, proximité d'un palet, repli stéréo (purs)               |
+| `IPlacementPoint`, `IPlacementPatch`, `IPlacementLimits`, `placementLimits`                                                   | un point (réutilisé), une demande partielle, les bornes de distance                             |
+| `sliderKeyAction`, `stepSlider`, `PlacementAxis`, `PlacementSliderAction`                                                     | les curseurs ARIA, chacun à son axe (motif slider de l'APG) (purs)                              |
+| `placementGrip`, `snapAzimuth`, `DEFAULT_PLACEMENT_GRIP`, `IPlacementGrip`                                                    | pointeurs imprécis : prise élargie, aimant d'azimut (purs, vérifiés)                            |
+| `prepareSpeakerRing`, `ringPair`                                                                                              | la paire active (celle d'`activePair`), sans allocation                                         |
+| `DEFAULT_PLACEMENT_KEYMAP`, `placementKeyAction`, `stepPlacement`, `neighbourId`, `DEFAULT_PLACEMENT_STEPS`, `placementSteps` | clavier du palet : table touche → intention (remplaçable), pas vérifiés, tranche voisine (purs) |
+| `PLACEMENT_LABELS_FR`, `placementText`, `azimuthText`, `distanceText`, `elevationText`, `speakerName`                         | textes en clair (« 30° à droite, 1,5 m »), libellés remplaçables                                |
+| `arrangePlacement(preset, positions, options?)`                                                                               | « Ligne », « Arc », « Cercle » : les places de `layoutPreset`, hauteurs gardées                 |
+
+- **Intentions, jamais la console** : `onPlace(id, patch)` reçoit une demande partielle, comme
+  `channel.place` ; pendant un glisser, c'est **le même objet**, réutilisé (le copier pour le
+  garder). Le contrôleur montre tout de suite la place demandée.
+- **Selon le mode** : casque (`hrtf`), tout le cercle, l'éloignement donne la distance, hauteur
+  −45° … +90° ; enceintes, celles de la disposition, la paire active en blanc, LFE en pointillé,
+  le palet **tourne** juste à l'extérieur du cercle (la distance passe par un champ), hauteur
+  grisée et gardée ; stéréo, l'arc avant (un point derrière se replie à la même balance),
+  hauteur grisée. Une `music` au casque reste en balance : l'application lui passe
+  `{ mode: "stereo" }`.
+- **Le pointeur d'abord** : glisser le palet (souris, trackpad — « tape puis glisse » compris —,
+  doigt, stylet) ; il ne part qu'au-delà de 4 px (un clic ne le bouge pas), sans sauter sous le
+  pointeur ; un pointeur à la fois. Survol (jamais au doigt) : halo sur le palet visé, curseur
+  `grab` / `grabbing` / `pointer` (point pâle), une image seulement si la cible change ; il ne
+  déplace rien. `hoverFocus: true` : le survol porte la tranche et le focus rouge (pavé de
+  télécommande). Double-clic sur le palet choisi = `front()`.
+- **Pointeurs imprécis** : `grabRadius` (px CSS) élargit la prise — seul le plus proche est pris ;
+  `snapDegrees` aimante l'azimut du glisser (pas la distance, pas le clavier). Négatif ou non
+  fini, comme un pas nul : `SpatialError` `option` à la création.
+- **Clavier du palet** (le canvas, D14) : ←/→ azimut ±5° (Maj ±1°), ↑/↓ distance ±0,1 m, Page
+  préc./suiv. hauteur ±5°, Origine devant. Une table d'application la remplace entière
+  (`{ ArrowUp: "previous", ArrowDown: "next", Enter: "front", … }`). **Sur chaque curseur
+  fourni** (`azimuth`, `distance`, `elevation`), les touches règlent CE curseur (APG) : ←/↓
+  moins, →/↑ plus, Page grand pas (45°, 0,5 m, 15° : `largeAzimuth`…), Origine/Fin les bornes (direction sur un cercle : Origine devant, Fin derrière).
+  Une touche sans effet, ou avec Ctrl/Alt/Cmd, n'est pas retenue. En stéréo, une source
+  derrière est repliée sur l'avant avant le pas.
+- **ARIA** : `role="slider"`, `tabindex="0"`, `aria-label` (s'il manque), `aria-valuemin/max/now`,
+  `aria-valuetext` en clair (sur enceintes, avec la paire : « …, entre avant droit et latéral
+  droit »), hauteur `aria-disabled` hors du casque ; sans tranche choisie, curseurs vidés et
+  `aria-disabled` ; bornes de distance de `geometry` ; sans curseur de hauteur, au casque, la
+  hauteur dans le texte. Mis à jour à chaque touche, à `setPosition` et à la FIN d'un glisser.
+  Focus visible (`:focus-visible`) : le palet passe en rouge plein, bord blanc. Annoncer le
+  changement de tranche revient à l'application.
+- **Coût** : décor et vignettes peints hors écran par changement (même taille et densité :
+  rien ; vignettes refaites seulement si un nom, une couleur ou une initiale change ; un mode :
+  le décor seul) ; une image sans texte ni objet créé ; noms jamais hors du canvas, tronqués
+  par « … », copiés au pixel ; densité bornée à `maxPixelRatio` (2) ; un `requestAnimationFrame` au plus par changement (injectable : `requestFrame`,
+  `cancelFrame`). Le canvas reçoit `touch-action: none`.
+- **Refus** : une disposition invalide lève `SpatialError` (D11) dans `setMode`, et rien ne change.
 
 ## Lecteur vidéo — `nodefony/media/web/player` (navigateur)
 
