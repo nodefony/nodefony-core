@@ -42,7 +42,7 @@
     "@nodefony/frontend": "*",
     "@nodefony/http": "*",
     "@nodefony/orm-core": "*",
-    "@types/node": "26.6.11",
+    "@types/node": "26.6.12",
     "@vitejs/plugin-vue": "^6.1.1",
     "@vitest/coverage-v8": "5.1.2",
     "nodefony": "*",
