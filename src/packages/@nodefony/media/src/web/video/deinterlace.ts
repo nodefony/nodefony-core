@@ -1441,9 +1441,21 @@ export function deinterlace(
     checks = 0;
     if (!document.hidden) start();
   };
+  /**
+   * Nouvelle source sur la même vidéo (un zap) : la taille annoncée ne suffit
+   * pas à la reconnaître. Chrome annonce 1920 × 1080 pour une HD carrée comme
+   * pour une HD anamorphique (1440 × 1080, pixels 4:3) ; sans nouvelle mesure,
+   * le canvas restait à 1920 et `texelFetch`, hors des 1440 texels livrés,
+   * lisait du noir — une bande noire à droite (constaté, Chrome sur Mac).
+   */
+  const onEmptied = () => {
+    sourceWidth = 0;
+    sourceHeight = 0;
+  };
   canvas.addEventListener("webglcontextlost", onLost);
   canvas.addEventListener("webglcontextrestored", onRestored);
   document.addEventListener("visibilitychange", onVisibility);
+  video.addEventListener("emptied", onEmptied);
   if (!document.hidden) start();
 
   return {
@@ -1453,6 +1465,7 @@ export function deinterlace(
       canvas.removeEventListener("webglcontextlost", onLost);
       canvas.removeEventListener("webglcontextrestored", onRestored);
       document.removeEventListener("visibilitychange", onVisibility);
+      video.removeEventListener("emptied", onEmptied);
       renderer?.dispose();
       renderer = null;
     },
