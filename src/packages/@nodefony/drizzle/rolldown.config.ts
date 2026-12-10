@@ -14,6 +14,5 @@ export default defineNodefonyRolldownConfig({
     "pg",
     "mysql2",
     "zod",
-    "tslib",
   ],
 });

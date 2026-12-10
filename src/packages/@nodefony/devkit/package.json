@@ -43,8 +43,7 @@
     "nodefony": "^10.0.3"
   },
   "dependencies": {
-    "axe-core": "4.14.1",
-    "tslib": "2.9.1"
+    "axe-core": "4.14.1"
   },
   "peerDependenciesMeta": {
     "playwright": {

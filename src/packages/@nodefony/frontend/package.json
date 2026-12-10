@@ -56,9 +56,6 @@
     "node": "^24.16.0 || >=26.0.0"
   },
   "license": "Apache-2.0",
-  "dependencies": {
-    "tslib": "2.9.1"
-  },
   "files": [
     "dist",
     "docs"

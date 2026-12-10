@@ -9,6 +9,5 @@ export default defineNodefonyRolldownConfig({
     "@nodefony/frontend",
     "@nodefony/realtime",
     "zod",
-    "tslib",
   ],
 });

@@ -80,7 +80,6 @@
     "react-markdown": "^10.1.0",
     "react-router": "8.5.4",
     "remark-gfm": "^4.0.1",
-    "tslib": "2.9.1",
     "vite": "8.4.2",
     "vitest": "5.1.2"
   },

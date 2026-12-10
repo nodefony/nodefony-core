@@ -14,6 +14,5 @@ export default defineNodefonyRolldownConfig({
     "@analogjs/vite-plugin-angular",
     "@sveltejs/vite-plugin-svelte",
     "@angular",
-    "tslib",
   ],
 });
