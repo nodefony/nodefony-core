@@ -3,8 +3,8 @@
  * Moteur + session, sources typées, bus et connexions (sous-ticket 4), la
  * console (tranches, sous-groupes, master, solo), trois points de mesure, la
  * façade du lecteur TV, sorties en flux et mix-minus (#1095), détection de
- * parole, ducking et enregistrement (#1097). Ni spatialisation, ni conférence
- * (sous-tickets suivants).
+ * parole, ducking et enregistrement (#1097), programmes et mode contrôle
+ * (#1099). Ni spatialisation (#1098), ni conférence (#1100).
  */
 export * from "./engine/Ramp";
 export * from "./engine/worklets/loadWorklet";
