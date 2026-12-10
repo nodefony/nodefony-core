@@ -11,6 +11,5 @@ export default defineNodefonyRolldownConfig({
     "@nodefony/http",
     "zod",
     "reflect-metadata",
-    "tslib",
   ],
 });

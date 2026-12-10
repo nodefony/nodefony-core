@@ -7,6 +7,5 @@ export default defineNodefonyRolldownConfig({
     "@nodefony/http",
     "@nodefony/framework",
     "@nodefony/frontend",
-    "tslib",
   ],
 });

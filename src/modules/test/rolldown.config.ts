@@ -13,7 +13,6 @@ export default defineNodefonyRolldownConfig({
     "@nodefony/framework",
     "@nodefony/realtime",
     "@nodefony/user",
-    "tslib",
     "zod",
     // gRPC (#695, ADR-0026 D12) — importés au démarrage par les contrôleurs
     // gRPC, jamais embarqués. Le préfixe couvre `@bufbuild/protobuf/wkt` et

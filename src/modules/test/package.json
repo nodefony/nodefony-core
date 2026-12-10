@@ -59,8 +59,5 @@
   },
   "license": "",
   "readmeFilename": "README.md",
-  "contributors": [],
-  "dependencies": {
-    "tslib": "2.9.1"
-  }
+  "contributors": []
 }

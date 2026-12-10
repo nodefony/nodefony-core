@@ -14,7 +14,6 @@ export default defineNodefonyRolldownConfig({
     "ws",
     "mime-types",
     "xml2js",
-    "tslib",
     "zod",
     // Pairs FACULTATIFS de gRPC (ADR-0026 D12) : jamais recopiés dans `dist`.
     "@bufbuild/protobuf",
