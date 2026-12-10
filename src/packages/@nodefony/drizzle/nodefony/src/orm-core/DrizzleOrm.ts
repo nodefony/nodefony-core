@@ -14,22 +14,9 @@ import {
   type SQL,
   type Table,
 } from "drizzle-orm";
-import {
-  getTableConfig,
-  SQLiteSyncDialect,
-  SQLiteTable,
-  type SQLiteColumn,
-} from "drizzle-orm/sqlite-core";
-import {
-  getTableConfig as getPgTableConfig,
-  PgDialect,
-  PgTable,
-} from "drizzle-orm/pg-core";
-import {
-  getTableConfig as getMysqlTableConfig,
-  MySqlDialect,
-  MySqlTable,
-} from "drizzle-orm/mysql-core";
+import type { SQLiteColumn, SQLiteTable } from "drizzle-orm/sqlite-core";
+import type { PgTable } from "drizzle-orm/pg-core";
+import type { MySqlTable } from "drizzle-orm/mysql-core";
 // `import type` UNIQUEMENT (effacé à la compilation) → @types/pg et les types
 // embarqués de mysql2 servent au typage, les drivers runtime sont des
 // `optionalDependencies` chargées en LAZY (`await import`) dans `#connectPostgres`
@@ -80,6 +67,7 @@ import {
 } from "./DrizzleRepository";
 import { describeTargetSafely } from "../safeTarget";
 import { DrizzleTransaction } from "./DrizzleTransaction";
+import { dialectCore } from "./dialectCore";
 import { dialectTableOf } from "./entityTable";
 import { planTableCreation, explainOmittedForeignKeys } from "./ddlPlan";
 import type { IResolvedForeignKey } from "./ddlPlan";
@@ -320,10 +308,12 @@ function resolveForeignKeys(
 function renderCheck(check: DDLCheck, dialect: SqlDialect): string | null {
   const query =
     dialect === "postgres"
-      ? new PgDialect().sqlToQuery(check.value)
+      ? new (dialectCore("postgres").PgDialect)().sqlToQuery(check.value)
       : dialect === "mysql"
-        ? new MySqlDialect().sqlToQuery(check.value)
-        : new SQLiteSyncDialect().sqlToQuery(check.value);
+        ? new (dialectCore("mysql").MySqlDialect)().sqlToQuery(check.value)
+        : new (dialectCore("sqlite").SQLiteSyncDialect)().sqlToQuery(
+            check.value,
+          );
   return query.params.length === 0 ? query.sql : null;
 }
 
@@ -778,7 +768,8 @@ export class DrizzleOrm extends Orm {
 
   /** Dérive le `CREATE TABLE` SQLite depuis la table Drizzle (dev/test). */
   #createTableSQL(table: SQLiteTable, skip?: ReadonlySet<string>): string {
-    const { name, columns, checks, foreignKeys } = getTableConfig(table);
+    const { name, columns, checks, foreignKeys } =
+      dialectCore("sqlite").getTableConfig(table);
     return this.#buildCreateTable(
       name,
       columns,
@@ -787,7 +778,8 @@ export class DrizzleOrm extends Orm {
       "sqlite",
       resolveForeignKeys(
         foreignKeys,
-        (target) => getTableConfig(target as SQLiteTable).name,
+        (target) =>
+          dialectCore("sqlite").getTableConfig(target as SQLiteTable).name,
         skip,
       ),
     );
@@ -795,13 +787,14 @@ export class DrizzleOrm extends Orm {
 
   /** Dérive les `CREATE INDEX` SQLite depuis la table Drizzle (dev/test). */
   #createIndexesSQL(table: SQLiteTable): string[] {
-    const { name, indexes } = getTableConfig(table);
+    const { name, indexes } = dialectCore("sqlite").getTableConfig(table);
     return this.#buildCreateIndexes(name, indexes as unknown as DDLIndex[]);
   }
 
   /** Dérive le `CREATE TABLE` Postgres depuis la table Drizzle (dev/test). */
   #createTablePgSQL(table: PgTable, skip?: ReadonlySet<string>): string {
-    const { name, columns, checks, foreignKeys } = getPgTableConfig(table);
+    const { name, columns, checks, foreignKeys } =
+      dialectCore("postgres").getTableConfig(table);
     return this.#buildCreateTable(
       name,
       columns,
@@ -810,7 +803,8 @@ export class DrizzleOrm extends Orm {
       "postgres",
       resolveForeignKeys(
         foreignKeys,
-        (target) => getPgTableConfig(target as PgTable).name,
+        (target) =>
+          dialectCore("postgres").getTableConfig(target as PgTable).name,
         skip,
       ),
     );
@@ -818,13 +812,14 @@ export class DrizzleOrm extends Orm {
 
   /** Dérive les `CREATE INDEX` Postgres depuis la table Drizzle (dev/test). */
   #createIndexesPgSQL(table: PgTable): string[] {
-    const { name, indexes } = getPgTableConfig(table);
+    const { name, indexes } = dialectCore("postgres").getTableConfig(table);
     return this.#buildCreateIndexes(name, indexes as unknown as DDLIndex[]);
   }
 
   /** Dérive le `CREATE TABLE` MySQL depuis la table Drizzle (dev/test). */
   #createTableMysqlSQL(table: MySqlTable, skip?: ReadonlySet<string>): string {
-    const { name, columns, checks, foreignKeys } = getMysqlTableConfig(table);
+    const { name, columns, checks, foreignKeys } =
+      dialectCore("mysql").getTableConfig(table);
     return this.#buildCreateTable(
       name,
       columns,
@@ -833,7 +828,8 @@ export class DrizzleOrm extends Orm {
       "mysql",
       resolveForeignKeys(
         foreignKeys,
-        (target) => getMysqlTableConfig(target as MySqlTable).name,
+        (target) =>
+          dialectCore("mysql").getTableConfig(target as MySqlTable).name,
         skip,
       ),
     );
@@ -847,7 +843,7 @@ export class DrizzleOrm extends Orm {
    * le DDL de développement doit rester silencieux).
    */
   #createIndexesMysqlSQL(table: MySqlTable): string[] {
-    const { name, indexes } = getMysqlTableConfig(table);
+    const { name, indexes } = dialectCore("mysql").getTableConfig(table);
     return this.#buildCreateIndexes(
       name,
       indexes as unknown as DDLIndex[],
@@ -1113,18 +1109,22 @@ export class DrizzleOrm extends Orm {
     // pour TOUTES les entités (même sans DDL dérivé), la création suit l'ordre
     // des dépendances — qu'on ne connaît qu'après les avoir toutes lues.
     const plan = this.#planCreation(entities, (entity) => {
-      const config = getTableConfig(this.#dialectTable(entity, "sqlite"));
+      const config = dialectCore("sqlite").getTableConfig(
+        this.#dialectTable(entity, "sqlite"),
+      );
       return {
         name: config.name,
         references: config.foreignKeys.map(
-          (fk) => getTableConfig(fk.reference().foreignTable).name,
+          (fk) =>
+            dialectCore("sqlite").getTableConfig(fk.reference().foreignTable)
+              .name,
         ),
       };
     });
     await this.#createAll(
       plan.ordered.map((entity) => {
         const table = this.#dialectTable(entity, "sqlite");
-        const name = getTableConfig(table).name;
+        const name = dialectCore("sqlite").getTableConfig(table).name;
         return {
           name,
           run: () =>
@@ -1299,7 +1299,7 @@ export class DrizzleOrm extends Orm {
       switch (this.#dialect) {
         case "sqlite": {
           const t = table as SQLiteTable;
-          if (empechees.has(getTableConfig(t).name)) {
+          if (empechees.has(dialectCore("sqlite").getTableConfig(t).name)) {
             continue;
           }
           for (const statement of this.#createIndexesSQL(t)) {
@@ -1309,7 +1309,7 @@ export class DrizzleOrm extends Orm {
         }
         case "postgres": {
           const t = table as PgTable;
-          if (empechees.has(getPgTableConfig(t).name)) {
+          if (empechees.has(dialectCore("postgres").getTableConfig(t).name)) {
             continue;
           }
           for (const statement of this.#createIndexesPgSQL(t)) {
@@ -1319,7 +1319,7 @@ export class DrizzleOrm extends Orm {
         }
         case "mysql": {
           const t = table as MySqlTable;
-          if (empechees.has(getMysqlTableConfig(t).name)) {
+          if (empechees.has(dialectCore("mysql").getTableConfig(t).name)) {
             continue;
           }
           for (const statement of this.#createIndexesMysqlSQL(t)) {
@@ -1534,18 +1534,22 @@ export class DrizzleOrm extends Orm {
       return;
     }
     const plan = this.#planCreation(entities, (entity) => {
-      const config = getPgTableConfig(this.#dialectTable(entity, "postgres"));
+      const config = dialectCore("postgres").getTableConfig(
+        this.#dialectTable(entity, "postgres"),
+      );
       return {
         name: config.name,
         references: config.foreignKeys.map(
-          (fk) => getPgTableConfig(fk.reference().foreignTable).name,
+          (fk) =>
+            dialectCore("postgres").getTableConfig(fk.reference().foreignTable)
+              .name,
         ),
       };
     });
     await this.#createAll(
       plan.ordered.map((entity) => {
         const table = this.#dialectTable(entity, "postgres");
-        const name = getPgTableConfig(table).name;
+        const name = dialectCore("postgres").getTableConfig(table).name;
         return {
           name,
           run: () =>
@@ -1811,18 +1815,22 @@ export class DrizzleOrm extends Orm {
       return;
     }
     const plan = this.#planCreation(entities, (entity) => {
-      const config = getMysqlTableConfig(this.#dialectTable(entity, "mysql"));
+      const config = dialectCore("mysql").getTableConfig(
+        this.#dialectTable(entity, "mysql"),
+      );
       return {
         name: config.name,
         references: config.foreignKeys.map(
-          (fk) => getMysqlTableConfig(fk.reference().foreignTable).name,
+          (fk) =>
+            dialectCore("mysql").getTableConfig(fk.reference().foreignTable)
+              .name,
         ),
       };
     });
     await this.#createAll(
       plan.ordered.map((entity) => {
         const table = this.#dialectTable(entity, "mysql");
-        const name = getMysqlTableConfig(table).name;
+        const name = dialectCore("mysql").getTableConfig(table).name;
         return {
           name,
           run: () =>
@@ -2171,10 +2179,10 @@ export class DrizzleOrm extends Orm {
     }
     const config: { columns: DDLColumn[]; foreignKeys: IForeignKeyShape[] } =
       this.#dialect === "postgres"
-        ? getPgTableConfig(table as PgTable)
+        ? dialectCore("postgres").getTableConfig(table as PgTable)
         : this.#dialect === "mysql"
-          ? getMysqlTableConfig(table as MySqlTable)
-          : getTableConfig(table as SQLiteTable);
+          ? dialectCore("mysql").getTableConfig(table as MySqlTable)
+          : dialectCore("sqlite").getTableConfig(table as SQLiteTable);
     let references: Map<string, IColumnReference> | null = null;
     for (const fk of config.foreignKeys) {
       const { columns, foreignColumns, foreignTable } = fk.reference();
@@ -2269,10 +2277,10 @@ export class DrizzleOrm extends Orm {
       }
       const name =
         this.#dialect === "postgres"
-          ? getPgTableConfig(table as PgTable).name
+          ? dialectCore("postgres").getTableConfig(table as PgTable).name
           : this.#dialect === "mysql"
-            ? getMysqlTableConfig(table as MySqlTable).name
-            : getTableConfig(table as SQLiteTable).name;
+            ? dialectCore("mysql").getTableConfig(table as MySqlTable).name
+            : dialectCore("sqlite").getTableConfig(table as SQLiteTable).name;
       out.push({
         entity: entity.name,
         table: name,

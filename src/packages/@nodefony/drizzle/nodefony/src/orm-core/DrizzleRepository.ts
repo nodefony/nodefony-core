@@ -10,7 +10,6 @@ import {
   gt,
   gte,
   inArray,
-  is,
   isNotNull,
   isNull,
   lt,
@@ -22,14 +21,8 @@ import {
 } from "drizzle-orm";
 import type { Column, SQL, SQLWrapper } from "drizzle-orm";
 import type { BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
-import { getTableConfig } from "drizzle-orm/sqlite-core";
 import type { SQLiteColumn, SQLiteTable } from "drizzle-orm/sqlite-core";
-import {
-  PgSelectBase,
-  getTableConfig as getPgTableConfig,
-} from "drizzle-orm/pg-core";
 import type { PgTable } from "drizzle-orm/pg-core";
-import { getTableConfig as getMysqlTableConfig } from "drizzle-orm/mysql-core";
 import type { MySqlTable } from "drizzle-orm/mysql-core";
 import { RequestContext, redactSecrets } from "nodefony";
 import {
@@ -41,6 +34,7 @@ import {
 } from "@nodefony/orm-core";
 import type { SqlDialect } from "../../interfaces/IDrizzleConfig";
 import { likeCond } from "../likeSql";
+import { dialectCore, isDialectTable, isPgSelect } from "./dialectCore";
 import { isStalePlanError } from "./stalePlan";
 import { decimalDelta, decimalShapeOf } from "../../entity/colKit.shared";
 import type { IDecimalShape } from "../../entity/colKit.shared";
@@ -377,21 +371,22 @@ export class DrizzleRepository<T = unknown> implements IRepository<T> {
     ).filter((col) => col.primary);
     if (cols.length === 0) {
       try {
-        cols =
-          this.#dialect === "postgres"
+        cols = isDialectTable(this.#table, "postgres")
+          ? [
+              ...(dialectCore("postgres").getTableConfig(this.#table)
+                .primaryKeys[0]?.columns ?? []),
+            ]
+          : isDialectTable(this.#table, "mysql")
             ? [
-                ...(getPgTableConfig(this.#table as PgTable).primaryKeys[0]
-                  ?.columns ?? []),
+                ...(dialectCore("mysql").getTableConfig(this.#table)
+                  .primaryKeys[0]?.columns ?? []),
               ]
-            : this.#dialect === "mysql"
+            : isDialectTable(this.#table, "sqlite")
               ? [
-                  ...(getMysqlTableConfig(this.#table as MySqlTable)
+                  ...(dialectCore("sqlite").getTableConfig(this.#table)
                     .primaryKeys[0]?.columns ?? []),
                 ]
-              : [
-                  ...(getTableConfig(this.#table as SQLiteTable).primaryKeys[0]
-                    ?.columns ?? []),
-                ];
+              : [];
       } catch {
         cols = [];
       }
@@ -906,7 +901,7 @@ export class DrizzleRepository<T = unknown> implements IRepository<T> {
     // Vue élargie à `object` : le type SQLite et le type PG ne se croisent pas.
     const name = `nf_ps_${++preparedNameSeq}`;
     const builder: object = query;
-    const prepared: IPreparedSelect = is(builder, PgSelectBase)
+    const prepared: IPreparedSelect = isPgSelect(builder)
       ? builder.prepare(name)
       : query.prepare();
     return { prepared, sqlSafe };

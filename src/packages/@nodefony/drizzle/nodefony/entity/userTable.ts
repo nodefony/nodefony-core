@@ -1,16 +1,9 @@
 import { randomUUID } from "node:crypto";
-import { is } from "drizzle-orm";
-import { getTableConfig, SQLiteTable } from "drizzle-orm/sqlite-core";
+import type { SQLiteTable } from "drizzle-orm/sqlite-core";
 import type { AnySQLiteColumn } from "drizzle-orm/sqlite-core";
-import {
-  getTableConfig as getPgTableConfig,
-  PgTable,
-} from "drizzle-orm/pg-core";
+import type { PgTable } from "drizzle-orm/pg-core";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
-import {
-  getTableConfig as getMysqlTableConfig,
-  MySqlTable,
-} from "drizzle-orm/mysql-core";
+import type { MySqlTable } from "drizzle-orm/mysql-core";
 import type { AnyMySqlColumn } from "drizzle-orm/mysql-core";
 import { entityRegistry } from "@nodefony/orm-core";
 import type { IEntity } from "@nodefony/orm-core";
@@ -20,6 +13,7 @@ import type { SqlDialect } from "../interfaces/IDrizzleConfig";
 import { defineTable } from "./colKit";
 import type { ColumnSpec, IPortableTableBase, ITableSpec } from "./colKit";
 import { isPortableSchema } from "./colKit.shared";
+import { dialectCore, isDialectTable } from "../src/orm-core/dialectCore";
 
 /** Genres du colKit qu'emploie le contrat utilisateur. */
 type UserColumnKind = "text" | "json" | "int" | "bool" | "datetime";
@@ -361,12 +355,12 @@ export function userTableColumns(
     ? table.table(dialect)
     : table;
   const columns =
-    dialect === "postgres" && is(resolved, PgTable)
-      ? getPgTableConfig(resolved).columns
-      : dialect === "mysql" && is(resolved, MySqlTable)
-        ? getMysqlTableConfig(resolved).columns
-        : dialect === "sqlite" && is(resolved, SQLiteTable)
-          ? getTableConfig(resolved).columns
+    dialect === "postgres" && isDialectTable(resolved, "postgres")
+      ? dialectCore("postgres").getTableConfig(resolved).columns
+      : dialect === "mysql" && isDialectTable(resolved, "mysql")
+        ? dialectCore("mysql").getTableConfig(resolved).columns
+        : dialect === "sqlite" && isDialectTable(resolved, "sqlite")
+          ? dialectCore("sqlite").getTableConfig(resolved).columns
           : null;
   if (columns === null) {
     throw new TypeError(
