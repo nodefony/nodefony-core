@@ -20,7 +20,7 @@ et modèle à copier pour écrire son propre fournisseur.
    NF_SMS_FREE_MOBILE_OWNER=+33612345678
    ```
 
-3. Le module est déclaré après `@nodefony/notification` dans `nodefony.config.ts` :
+3. Le module est déclaré dans `nodefony.config.ts`, avec `@nodefony/notification` (ordre libre) :
 
    ```ts
    use("sms-free-mobile", {}),

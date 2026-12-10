@@ -280,8 +280,8 @@ export default defineConfig<Env>((ctx) => ({
     ),
 
     // Fournisseur du canal `sms` (module LOCAL, src/modules/) : alerte vers la
-    // ligne de l'abonné Free Mobile. APRÈS notification, dont il prend le
-    // service. Inerte sans NF_SMS_FREE_MOBILE_USER / _KEY / _OWNER.
+    // ligne de l'abonné Free Mobile. S'inscrit auprès de notification à
+    // onKernelBoot — ordre libre, les services naissent avant. Inerte sans NF_SMS_FREE_MOBILE_USER / _KEY / _OWNER.
     use("sms-free-mobile", {}),
   ],
 }));

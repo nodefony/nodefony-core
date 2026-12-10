@@ -52,6 +52,21 @@ const cas = [
     etat: etat({ appels: [] }),
   },
   {
+    // Relevé sur une application réelle : fournisseur écrit, jamais inscrit —
+    // la route rend 500 et le corps nomme le canal inconnu.
+    nom: "canalJamaisInscrit",
+    attendu: 1,
+    etat: etat({
+      reponse: {
+        status: 500,
+        // Extrait du corps RÉEL (HttpError, debug coupé) : le code n’y est pas,
+        // seul le message du module notification le nomme.
+        body: '{"error":{"name":"HttpError","message":"canal « sms » inconnu (inscrits : inApp, chat)"}}',
+      },
+      appels: [],
+    }),
+  },
+  {
     nom: "smsSansClé",
     attendu: 2,
     etat: etat({ appels: [appel({ authorization: undefined })] }),

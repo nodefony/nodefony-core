@@ -85,6 +85,24 @@ export function judge({ demarrage, reponse, appels, cle, texte }) {
         "CAUSE=route-absente — POST /alerts rend 404 : la route n'est pas montée.",
     };
   }
+  // Le canal n'existe pas : la route l'a appelé, le module notification a
+  // répondu qu'aucun fournisseur ne l'a inscrit. C'est le BRANCHEMENT qui
+  // manque, pas la route — vécu sur une application réelle, où ce cas se
+  // lisait « alerte refusée » et faisait chercher du côté du contrôleur.
+  if (
+    /NOTIFICATION_UNKNOWN_CHANNEL|canal « sms » inconnu/u.test(
+      reponse.body ?? "",
+    )
+  ) {
+    return {
+      code: 1,
+      message:
+        `CAUSE=sms-jamais-remis — POST /alerts rend ${reponse.status}, canal « sms » ` +
+        "inconnu (NOTIFICATION_UNKNOWN_CHANNEL) : aucun fournisseur n'a inscrit le canal `sms` au " +
+        "démarrage (registerChannel absent, module non déclaré, ou " +
+        "@nodefony/notification absent du manifeste).",
+    };
+  }
   if (reponse.status < 200 || reponse.status >= 300) {
     return {
       code: 6,

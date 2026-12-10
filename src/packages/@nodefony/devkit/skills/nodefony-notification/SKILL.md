@@ -322,8 +322,10 @@ L'APPLICATION (ou vient d'un paquet tiers). Sans fournisseur inscrit, l'envoi re
 **Écrire un fournisseur — le geste, dans l'ordre :**
 
 1. Le module, par le générateur (jamais à la main) :
-   `npx nodefony create module sms-operator --controller none --no-service`. Il se déclare APRÈS
-   `@nodefony/notification` dans `nodefony.config.ts`, dont il prend le service.
+   `npx nodefony create module sms-operator --controller none --no-service`. Le module importe
+   `@nodefony/notification` : le déclarer dans `nodefony.config.ts` (l'ordre est libre — les services
+   de tous les modules naissent avant le premier `onKernelBoot`) ET en `peerDependencies` du
+   module, sinon `nodefony doctor` signale un import non déclaré.
 2. Les identifiants dans SON schéma (`nodefony/config/config.ts`), jamais lus dans `process.env` :
    `.meta({ env: "NF_SMS_OPERATOR_KEY", secret: true })` en DERNIER de la chaîne — le noyau
    applique la variable, `.env.example` et `nodefony env` la montrent, Studio la masque. Absents :

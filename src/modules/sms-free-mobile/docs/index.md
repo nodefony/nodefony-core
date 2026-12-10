@@ -48,7 +48,8 @@ opérateur SMS qui écrit à n'importe quel numéro — même contrat, autre paq
    | `NF_SMS_FREE_MOBILE_KEY`   | clé du service — un secret          |
    | `NF_SMS_FREE_MOBILE_OWNER` | la ligne, en E.164 (`+33612345678`) |
 
-3. Déclarer le module APRÈS `@nodefony/notification` dans `nodefony.config.ts` :
+3. Déclarer le module dans `nodefony.config.ts`, avec `@nodefony/notification` (l'ordre est
+   libre : les services de tous les modules naissent avant le premier `onKernelBoot`) :
 
    ```ts
    use("@nodefony/notification", {}),
@@ -100,9 +101,9 @@ Source unique des clés et des défauts : `nodefony/config/config.ts`.
   bon côté de l'erreur.
 - **402 en rafale** : Free limite le débit. Une boucle d'alertes s'étale donc
   dans le temps au lieu d'échouer — regrouper les alertes reste le bon geste.
-- **Module déclaré avant `@nodefony/notification`** : le service n'existe pas
-  encore à l'inscription ; le module l'annonce par un avertissement et le
-  canal `sms` reste absent.
+- **`@nodefony/notification` absent du manifeste** : aucun service auquel
+  s'inscrire ; le module l'annonce par un avertissement et le canal `sms` reste
+  absent (`NOTIFICATION_UNKNOWN_CHANNEL` à l'envoi).
 
 ## Écrire son propre fournisseur
 
