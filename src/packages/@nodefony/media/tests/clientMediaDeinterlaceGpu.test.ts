@@ -781,6 +781,67 @@ async function pageStall(job: IStallJob): Promise<IStallResult> {
   return { failures, status, played: time };
 }
 
+/**
+ * Un zap sur la même vidéo : la taille ANNONCÉE ne change pas (Chrome annonce
+ * 1920 × 1080 pour une HD carrée comme pour une HD anamorphique 1440 × 1080),
+ * l'image LIVRÉE, si. La « vidéo » annonce 32 × 16 ; l'image passe de 32 à
+ * 24 texels de large au zap, signalé comme par le navigateur (`emptied`).
+ *
+ * @returns la largeur du canvas avant le zap, puis après
+ */
+async function pageZapSize(ticks: number): Promise<number[]> {
+  const lib = (globalThis as unknown as { NodefonyDeinterlace: TLib })
+    .NodefonyDeinterlace;
+  const source = document.createElement("canvas");
+  const paint = (w: number) => {
+    source.width = w;
+    source.height = 16;
+    const ctx = source.getContext("2d");
+    if (ctx === null) throw new Error("pas de contexte 2D");
+    ctx.fillStyle = "rgb(128, 128, 128)";
+    ctx.fillRect(0, 0, w, 16);
+  };
+  paint(32);
+  let time = 0;
+  Object.defineProperties(source, {
+    videoWidth: { value: 32 },
+    videoHeight: { value: 16 },
+    readyState: { value: 4 },
+    paused: { value: false },
+    playbackRate: { value: 1 },
+    currentTime: {
+      get: () => {
+        time += 0.04;
+        return time;
+      },
+    },
+    cancelVideoFrameCallback: { value: () => undefined },
+  });
+  const target = document.createElement("canvas");
+  const handle = lib.deinterlace(
+    source as unknown as HTMLVideoElement,
+    target,
+    { adaptive: false },
+  );
+  if (handle === null) throw new Error("pas de WebGL");
+  const wait = async () => {
+    for (let i = 0; i < ticks; i++)
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+  };
+  await wait();
+  const widths = [target.width];
+  paint(24);
+  source.dispatchEvent(new Event("emptied"));
+  await wait();
+  widths.push(target.width);
+  handle.stop();
+  target
+    .getContext("webgl2")
+    ?.getExtension("WEBGL_lose_context")
+    ?.loseContext();
+  return widths;
+}
+
 interface IPipelineJob {
   width: number;
   height: number;
@@ -1419,6 +1480,10 @@ describe.skipIf(lookup.path === null)(
     // Les trois vidéos figées tournent ENSEMBLE dans la page (`concurrent`) : chacune
     // attend 30 rafraîchissements d'écran, et n'a rien à disputer aux autres.
     describe("échecs", () => {
+      it("zap vers une HD anamorphique (même taille annoncée, image livrée plus étroite) : le canvas suit l'image — pas de bande noire à droite", async () => {
+        expect(await inPage(pageZapSize, 12)).toEqual([32, 24]);
+      });
+
       it("un canvas sans contexte WebGL : `deinterlace` rend null ; `webgl1` force WebGL 1", async () => {
         const r = await inPage(pageContext, undefined);
         expect(r).toEqual({
