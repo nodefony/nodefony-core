@@ -35,7 +35,10 @@ import { formatDuration } from "./report";
 import { isSkippedDir, isTestFile } from "./walk";
 import { withoutComments } from "./sourceText";
 import { version as frameworkVersion } from "../../../package.json";
-import { refreshAgentsGuide } from "../../cli/scaffold/engine";
+import {
+  agentsGuideChanges,
+  refreshAgentsGuide,
+} from "../../cli/scaffold/engine";
 import { syncSkillPointers } from "../../cli/aiSync";
 import { agentsPresents } from "../../cli/agentTargets";
 import { agentTokenStates, guessOrigin } from "../../cli/aiMcp";
@@ -532,11 +535,12 @@ export function checkAgentsGuide(
         // Le bloc se juge sur son RENDU, qui dépend de la version ET de
         // l'inventaire du projet : nommer la seule version envoyait chercher
         // une montée de version qui n'avait pas eu lieu (#652).
+        // Ce qui a changé, NOMMÉ (#1200) : citer les quatre causes possibles
+        // laissait lire le code installé pour trouver la bonne.
         message:
           "le bloc framework d'`AGENTS.md` ne correspond plus à cette " +
-          `application : la version de Nodefony installée (${version}) ou ` +
-          "ses modules, dépendances et moteur front ont changé depuis qu'il " +
-          "a été écrit, et un agent y lit une porte périmée. → `nodefony upgrade`",
+          `application (${agentsGuideChanges(guide, version).join(" ; ")}) : ` +
+          "un agent y lit une porte périmée. → `nodefony upgrade`",
         file: "AGENTS.md",
       });
     }

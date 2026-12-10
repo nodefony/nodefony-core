@@ -11,7 +11,7 @@ description: >
   version", "upgrade nodefony", "npm update nodefony", "une nouvelle version est sortie", "mes paquets
   nodefony sont en retard", "après la mise à jour plus rien ne compile", "AGENTS.md est périmé".
 metadata:
-  version: 1.3.3
+  version: 1.4.0
 ---
 
 # nodefony-upgrade — les paquets, puis l'application, puis la preuve
@@ -79,6 +79,12 @@ copies livrées restées intactes et, sous npm, ajoute au bloc `allowScripts` du
 entrées que le gabarit déclare et qui manquent — une entrée présente garde sa valeur. Ce qu'elle ne tranche pas est listé sous « À trancher à la main » :
 une copie que l'application a retouchée, un `SKILL.md` écrit à la main, un skill que plus aucun
 paquet ne livre. **Lis cette liste** : chaque ligne est une décision qui t'appartient.
+
+**Avant de laisser réécrire le bloc, lis l'écart.** Sous la ligne `AGENTS.md`, `--dry-run`
+(comme `nodefony doctor`) nomme ce qui a changé, avant → après : `moteur front : svelte → react`,
+`modules : + shop`, `briques : − @nodefony/security` — ou « même inventaire » quand seul le
+texte livré par la version installée a changé. Un moteur front qui bascule sans que tu l'aies
+changé est un défaut de détection : n'accepte pas la réécriture, signale-le.
 
 **Lire les ruptures annoncées.** Le changelog est livré dans le paquet `nodefony` :
 `node_modules/nodefony/CHANGELOG.md`, celui de la version INSTALLÉE — lu après la montée, il

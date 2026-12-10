@@ -3501,6 +3501,107 @@ function frameworkBlockOf(agents: string): string | null {
 }
 
 /**
+ * Les moteurs front dont un bloc framework nomme la liaison cliente
+ * (`` `nodefony/<moteur>` ``) — la seule trace écrite du moteur choisi.
+ *
+ * @param block - bloc framework d'`AGENTS.md` (cf {@link frameworkBlockOf}).
+ * @param pool - moteurs à chercher.
+ * @returns ceux que le bloc nomme, dans l'ordre de `pool`.
+ */
+function enginesNamedIn(
+  block: string,
+  pool: readonly TFrontendEngine[],
+): TFrontendEngine[] {
+  return pool.filter((engine) =>
+    block.includes(`\`${FRONTEND_PARAMS[engine].client.subpath}\``),
+  );
+}
+
+/** Ce qu'un bloc framework d'`AGENTS.md` dit de l'application, relu dans son texte. */
+interface IAgentsBlockFacts {
+  /** Moteur front dont le bloc nomme la liaison, ou `null`. */
+  readonly engine: TFrontendEngine | null;
+  /** Modules de l'application que le bloc liste. */
+  readonly modules: ReadonlySet<string>;
+  /** Paquets `@nodefony/*` dont le bloc pointe la documentation : les briques installées. */
+  readonly docs: ReadonlySet<string>;
+}
+
+/** Ligne de module du gabarit : `- \`modules/blog/\` — \`blog\``. */
+const AGENTS_MODULE_LINE = /^- `[^`]+\/` — `([^`]+)`/gmu;
+/** Pointeur de documentation d'une brique : `node_modules/@nodefony/<paquet>/docs/`. */
+const AGENTS_DOCS_POINTER = /node_modules\/(@nodefony\/[a-z0-9-]+)\/docs\//gu;
+
+/**
+ * Relit dans le TEXTE d'un bloc ce qui le fait varier d'une application à
+ * l'autre : moteur front, modules, briques. Le même extracteur lit l'ancien
+ * bloc et le nouveau — on compare ce que chacun affirme, jamais un texte à des
+ * entrées de rendu.
+ */
+function agentsBlockFacts(block: string): IAgentsBlockFacts {
+  const engines = enginesNamedIn(
+    block,
+    FRONTEND_CHOICES.filter((c): c is TFrontendEngine => c !== "none"),
+  );
+  return {
+    engine: engines.length === 1 ? (engines[0] ?? null) : null,
+    modules: new Set(
+      Array.from(block.matchAll(AGENTS_MODULE_LINE), (m) => m[1] ?? ""),
+    ),
+    docs: new Set(
+      Array.from(block.matchAll(AGENTS_DOCS_POINTER), (m) => m[1] ?? ""),
+    ),
+  };
+}
+
+/** `+ a, − b` : ce qu'une liste gagne et perd. */
+function setDelta(
+  before: ReadonlySet<string>,
+  after: ReadonlySet<string>,
+): string | null {
+  const parts = [
+    ...[...after].filter((x) => !before.has(x)).map((x) => `+ ${x}`),
+    ...[...before].filter((x) => !after.has(x)).map((x) => `− ${x}`),
+  ];
+  return parts.length === 0 ? null : parts.join(", ");
+}
+
+/**
+ * Nomme ce qui distingue deux versions de l'`AGENTS.md` d'une application,
+ * avant → après : moteur front, modules, briques. Vide quand l'inventaire est
+ * le même — c'est alors le texte rendu par le framework qui a changé.
+ *
+ * @param before - `AGENTS.md` tel qu'il est sur le disque.
+ * @param after - `AGENTS.md` tel que la version installée le rend.
+ * @returns un élément par différence, lisible tel quel (« moteur front : svelte → react »).
+ */
+export function describeAgentsGuideChanges(
+  before: string,
+  after: string,
+): string[] {
+  const oldBlock = frameworkBlockOf(before);
+  const newBlock = frameworkBlockOf(after);
+  if (oldBlock === null || newBlock === null) {
+    return [
+      "bloc framework absent ou sans ses marqueurs : il sera posé en entier",
+    ];
+  }
+  const a = agentsBlockFacts(oldBlock);
+  const b = agentsBlockFacts(newBlock);
+  const changes: string[] = [];
+  if (a.engine !== b.engine) {
+    changes.push(
+      `moteur front : ${a.engine ?? "aucun"} → ${b.engine ?? "aucun"}`,
+    );
+  }
+  const modules = setDelta(a.modules, b.modules);
+  if (modules !== null) changes.push(`modules : ${modules}`);
+  const docs = setDelta(a.docs, b.docs);
+  if (docs !== null) changes.push(`briques : ${docs}`);
+  return changes;
+}
+
+/**
  * Le moteur front d'une application, CONSTATÉ — jamais un choix que personne
  * n'a redonné : la régénération d'`AGENTS.md` ne rejoue aucune question.
  *
@@ -3543,12 +3644,7 @@ export function detectFrontendEngine(
   }
   const pool = compiled.length > 1 ? compiled : candidates;
   const block = agents === null ? null : frameworkBlockOf(agents);
-  const named =
-    block === null
-      ? []
-      : pool.filter((engine) =>
-          block.includes(`\`${FRONTEND_PARAMS[engine].client.subpath}\``),
-        );
+  const named = block === null ? [] : enginesNamedIn(block, pool);
   if (named.length === 1) {
     return { engine: named[0] ?? null, candidates, unresolved: false };
   }
@@ -3747,6 +3843,12 @@ export interface IAgentsGuideRefresh {
    * construit — la porte n'en nomme alors aucun. Absent sinon.
    */
   unresolvedFrontend?: readonly string[];
+  /**
+   * Quand le bloc est (ou serait) réécrit : ce qui a changé, avant → après
+   * ({@link describeAgentsGuideChanges}). Vide = même inventaire, c'est le
+   * texte du framework qui a changé.
+   */
+  changes?: readonly string[];
 }
 
 /**
@@ -3923,6 +4025,26 @@ export function publishableGitUrl(url: string): string {
 }
 
 /**
+ * Ce qui rend le bloc périmé, en phrases : l'écart d'inventaire relevé, ou,
+ * quand l'inventaire n'a pas bougé, le texte que rend la version installée.
+ * Source unique de `nodefony doctor` et de `nodefony upgrade`.
+ *
+ * @param guide - le résultat de {@link refreshAgentsGuide}.
+ * @param version - version de `nodefony` qui rend le bloc.
+ * @returns au moins un élément.
+ */
+export function agentsGuideChanges(
+  guide: IAgentsGuideRefresh,
+  version: string,
+): readonly string[] {
+  return guide.changes !== undefined && guide.changes.length > 0
+    ? guide.changes
+    : [
+        `même inventaire : c'est le texte que rend Nodefony ${version} qui a changé`,
+      ];
+}
+
+/**
  * Régénère le bloc framework de l'`AGENTS.md` d'une application, tel que la
  * version INSTALLÉE de `nodefony` le rend — et lui seul : le texte de
  * l'utilisateur hors des marqueurs ne bouge pas.
@@ -3968,11 +4090,13 @@ export function refreshAgentsGuide(
     detection?.unresolved === true
       ? { unresolvedFrontend: detection.candidates }
       : {};
-  if (writer.read(agentsPath) === before) {
+  const after = writer.read(agentsPath);
+  if (after === before) {
     return { status: "unchanged", file, ...unresolved };
   }
+  const changes = describeAgentsGuideChanges(before, after);
   if (!dryRun) writer.commit();
-  return { status: "updated", file, ...unresolved };
+  return { status: "updated", file, changes, ...unresolved };
 }
 
 /** Ce qui décide du rendu d'un module — ce que les gabarits `module/` lisent. */
