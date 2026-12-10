@@ -78,6 +78,10 @@ regexes = [
   # désignent des conteneurs liés à 127.0.0.1, détruits à la fin du run.
   '''^(TemoinPassw0rd42x|TemoinMfaPassw0rd42x|SondePassw0rd42x|AncienPassw0rd42x)$''',
   '''^bench-secret-0123456789abcdefghij$''',
+  # Clé de l'opérateur SMS FACTICE du module local `sms-free-mobile` : ses tests
+  # l'envoient à un faux serveur sur 127.0.0.1 et vérifient qu'elle ne fuit ni
+  # dans l'URL ni dans le journal. La vraie clé ne vit que dans le `.env` du poste.
+  '''^cle-secrete-de-banc-0123456789$''',
   # ⚠️ ANCRÉS. Sans `^…$`, « app-dev » ignorerait tout secret qui CONTIENT cette
   # sous-chaîne — un mot de passe de décor ne doit acquitter que lui-même.
   '''^(app-dev|nodefony-dev|banc-verite-admin|changeme)$''',
