@@ -25,7 +25,7 @@ tags:
   ]
 version: "doc"
 status: stable
-updated: 2026-10-05
+updated: 2026-12-10
 source: "src/packages/@nodefony/security/docs/tokens.md"
 ---
 
@@ -39,11 +39,19 @@ source: "src/packages/@nodefony/security/docs/tokens.md"
 
 📍 [Documentation](../../../../../docs/index.md) › [Sécurité](index.md) › **Jetons**
 
+> [!IMPORTANT]
+> **Pour obtenir un jeton, commencer ailleurs que par le mot de passe.** Un script ou un service :
+> une [clé d'API](api-keys.md). Un agent ou un outil : un [jeton signé hors bande](obtenir-un-jeton.md).
+> L'humain d'une application mobile : un [fournisseur d'identité en PKCE](external-jwt.md).
+> L'échange identifiant/mot de passe décrit plus bas (`POST /nodefony/security/api/token`) est
+> **déprécié** — interdit par la RFC 9700 §2.4, retiré en 11.0 ; sa rotation, ses clés et sa
+> révocation restent valables.
+
 ## 🧠 Le modèle mental — émission, rotation, révocation
 
 ```mermaid
 flowchart TD
-  CLI["POST /nodefony/security/api/token<br/>{username, password, scope?}"] --> VER["users.authenticate<br/>(+ throttle NIST)"]
+  CLI["POST /nodefony/security/api/token (déprécié)<br/>{username, password, scope?}"] --> VER["users.authenticate<br/>(+ throttle NIST)"]
   VER --> ISS["issueTokens"]
   ISS --> AT["access token<br/>JWT EdDSA, typ at+jwt, 15 min"]
   ISS --> RT["refresh token<br/>secret opaque nfr_…, stocké HACHÉ"]
@@ -133,12 +141,31 @@ seulement ses signatures vérifiables. Omettre `grant_types_supported` annoncera
 
 ## 🚀 Démarrage rapide
 
+### D'abord : qui demande le jeton ?
+
+L'échange « identifiant + mot de passe contre un jeton » est **interdit** par les règles de
+sécurité d'OAuth (RFC 9700 §2.4) : il habitue l'utilisateur à taper son mot de passe ailleurs
+que chez le serveur de connexion. Choisir la voie selon celui qui demande :
+
+| Qui demande le jeton                    | La voie                                                                                                                                                            |
+| --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Un script, une CI, un service           | une **clé d'API** ([api-keys.md](api-keys.md))                                                                                                                     |
+| Un agent, un outil, pour une porte MCP  | un **jeton signé hors bande**, sans mot de passe ([obtenir-un-jeton.md](obtenir-un-jeton.md))                                                                      |
+| L'humain d'une application mobile / SPA | un **fournisseur d'identité** (Keycloak) en PKCE ; ses jetons entrent par une zone `external-jwt` ([external-jwt.md](external-jwt.md), [keycloak.md](keycloak.md)) |
+
+> [!WARNING]
+> **`POST /nodefony/security/api/token` est DÉPRÉCIÉE** (`TokenAuthController.ts#TokenAuthController.token`)
+> et sera retirée en 11.0. Elle marche à l'identique d'ici là, mais chaque réponse porte l'en-tête
+> `Deprecation` (RFC 9745) et la première émission du process écrit un avertissement au journal.
+> La rotation `/token/refresh` n'est pas concernée. La suite de cette section la décrit pour les
+> applications qui l'emploient déjà.
+
 ### Les endpoints d'émission sont FOURNIS
 
 Dans une app `nodefony create app`, dès que le module security est chargé avec `jwt.enabled` (défaut),
 le framework monte deux routes (`mountTokenAuthRoutes()`, `TokenAuthController.ts#mountTokenAuthRoutes`) :
 
-- `POST /nodefony/security/api/token` — body `{username, password, scope?}` → couple access/refresh ;
+- `POST /nodefony/security/api/token` — body `{username, password, scope?}` → couple access/refresh (**déprécié**, cf ci-dessus) ;
 - `POST /nodefony/security/api/token/refresh` — body `{refresh_token}` → rotation.
 
 > [!IMPORTANT]

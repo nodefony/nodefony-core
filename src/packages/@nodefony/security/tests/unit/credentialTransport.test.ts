@@ -390,6 +390,7 @@ describe("TokenService — émission par mot de passe", () => {
     };
     await assert.rejects(
       () =>
+        // oxlint-disable-next-line typescript/no-deprecated -- l'échange par mot de passe reste servi toute la série 10 (retrait 11.0, #1197)
         svc.issueForCredentials("alice", "pw", undefined, undefined, context),
       InsecureTransportError,
     );
@@ -401,6 +402,7 @@ describe("TokenService — émission par mot de passe", () => {
 
   it("requête en https → jetons émis", async () => {
     const { svc } = tokenSetup();
+    // oxlint-disable-next-line typescript/no-deprecated -- l'échange par mot de passe reste servi toute la série 10 (retrait 11.0, #1197)
     const tokens = await svc.issueForCredentials(
       "alice",
       "pw",
@@ -413,6 +415,7 @@ describe("TokenService — émission par mot de passe", () => {
 
   it("sans requête (CLI, appel programmatique) → aucun transport à juger", async () => {
     const { svc } = tokenSetup();
+    // oxlint-disable-next-line typescript/no-deprecated -- l'échange par mot de passe reste servi toute la série 10 (retrait 11.0, #1197)
     const tokens = await svc.issueForCredentials("alice", "pw");
     assert.ok(tokens.access_token);
   });

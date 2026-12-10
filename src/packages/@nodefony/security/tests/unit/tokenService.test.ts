@@ -131,13 +131,16 @@ describe("TokenService — émission", () => {
   });
 
   it("issueForCredentials : password grant (bon credential émet, mauvais → 401)", async () => {
+    // oxlint-disable-next-line typescript/no-deprecated -- l'échange par mot de passe reste servi toute la série 10 (retrait 11.0, #1197)
     const ok = await svc.issueForCredentials("alice", "pw");
     assert.ok(ok.access_token && ok.refresh_token);
     await assert.rejects(
+      // oxlint-disable-next-line typescript/no-deprecated -- l'échange par mot de passe reste servi toute la série 10 (retrait 11.0, #1197)
       () => svc.issueForCredentials("alice", "wrong"),
       AuthenticationError,
     );
     await assert.rejects(
+      // oxlint-disable-next-line typescript/no-deprecated -- l'échange par mot de passe reste servi toute la série 10 (retrait 11.0, #1197)
       () => svc.issueForCredentials("", ""),
       AuthenticationError,
     );

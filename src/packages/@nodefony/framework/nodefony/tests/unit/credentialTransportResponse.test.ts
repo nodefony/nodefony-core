@@ -109,6 +109,7 @@ describe("Routes de connexion — secret reçu en clair", () => {
     const ctrl = new TokenAuthController(context);
     const seen = captureRender(ctrl, { username: "alice", password: "pw" });
     await RequestContext.run({ requestId: "a4-token", context }, () =>
+      // oxlint-disable-next-line typescript/no-deprecated -- l'échange par mot de passe reste servi toute la série 10 (retrait 11.0, #1197)
       ctrl.token(),
     );
     const out = seen[0];
