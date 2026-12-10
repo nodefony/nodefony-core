@@ -44,6 +44,7 @@ import {
   type IAppContributionReport,
 } from "./contributions";
 import {
+  agentsGuideChanges,
   refreshAgentsGuide,
   type IAgentsGuideRefresh,
 } from "./scaffold/engine";
@@ -414,6 +415,13 @@ export function renderUpgrade(report: IUpgradeReport): string {
   lines.push(
     `  ${report.agents.file.padEnd(16)} ${agentsLabel[report.agents.status]}`,
   );
+  // L'écart AVANT de réécrire : sans lui, `--dry-run` annonçait un bloc à
+  // réécrire sans dire en quoi, et l'on acceptait une liaison front fausse (#1200).
+  if (report.agents.status === "updated") {
+    for (const change of agentsGuideChanges(report.agents, report.version)) {
+      lines.push(`    ~ ${change}`);
+    }
+  }
   if (report.agents.unresolvedFrontend !== undefined) {
     // Rien n'est deviné : la porte se tait sur la liaison, et l'écran dit pourquoi.
     lines.push(
