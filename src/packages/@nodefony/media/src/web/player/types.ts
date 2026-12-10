@@ -25,7 +25,10 @@ export interface IPlayerSource {
   /**
    * Le serveur répare le segment d'arrivée (`entry=1&at=<ms>`, ADR § d) : VOD
    * tirée d'un flux diffusé, dont les images clés sont suivies de MMCO. Un
-   * déplacement repart alors d'un lecteur neuf, tampon vide.
+   * déplacement repart alors d'un lecteur neuf, tampon vide. En direct, le
+   * premier segment vidéo seulement (`liveEntrySegment`) : une diffusion en
+   * GOP ouvert commence par une image I non IDR, que le décodeur matériel du
+   * Mac refuse (`PIPELINE_ERROR_DECODE`).
    */
   readonly entry?: boolean;
 }
