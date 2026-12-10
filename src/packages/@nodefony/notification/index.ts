@@ -133,7 +133,7 @@ export {
   MobilePushChannel,
   MemoryMobilePushProvider,
   MOBILE_PUSH_CHANNEL,
-  MOBILE_PUSH_DATA_MAX_BYTES,
+  MOBILE_PUSH_PAYLOAD_MAX_BYTES,
   checkMobilePushMessage,
 } from "./nodefony/src/channels/MobilePushChannel";
 export type {

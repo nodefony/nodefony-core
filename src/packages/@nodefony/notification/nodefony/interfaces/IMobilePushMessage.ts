@@ -29,12 +29,13 @@ export interface IMobilePushMessage {
   readonly token: string;
   /** Titre affiché, facultatif. */
   readonly title?: string;
-  /** Texte affiché, non vide. */
-  readonly body: string;
   /**
-   * Données passées à l'application, objet JSON fidèle de
-   * {@link MOBILE_PUSH_DATA_MAX_BYTES} octets au plus une fois sérialisé.
+   * Texte affiché, non vide. `title`, `body` et `data` sérialisé pèsent
+   * ENSEMBLE {@link MOBILE_PUSH_PAYLOAD_MAX_BYTES} octets UTF-8 au plus — la
+   * charge qu'APNs comme FCM acceptent.
    */
+  readonly body: string;
+  /** Données passées à l'application, objet JSON fidèle (sans `Date`, octets, classe). */
   readonly data?: Readonly<Record<string, unknown>>;
   /**
    * Durée pendant laquelle le service de poussée garde la notification pour un

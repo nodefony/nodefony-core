@@ -89,7 +89,7 @@ Les refus naissent au plus près de leur règle : un courriel malformé dans `Ma
 | `NOTIFICATION_RECIPIENT_UNSUBSCRIBED`          | destinataire qui a refusé ce sujet — rien n'est déposé                                                                                                                            |
 | `NOTIFICATION_CHANNEL_UNAVAILABLE`             | `inApp` sans service temps réel (`@nodefony/realtime` absent) — rien n'est déposé                                                                                                 |
 | `NOTIFICATION_INVALID_MESSAGE`                 | message `inApp`, `chat`, `sms` ou `mobilePush` malformé (canal et champ nommés, jamais l'adresse ni le numéro) — rien n'est déposé                                                |
-| `NOTIFICATION_INVALID_DATA`                    | `data` (`inApp`, `mobilePush`) ou `body` (`chat`) qui n'est pas un objet JSON simple, ou trop gros sérialisé                                                                      |
+| `NOTIFICATION_INVALID_DATA`                    | `data` (`inApp`, `mobilePush`) ou `body` (`chat`) qui n'est pas un objet JSON simple, ou trop gros sérialisé (`mobilePush` : 4 096 octets avec `title` et `body`)                 |
 | `NOTIFICATION_SMS_RECIPIENT_REFUSED`           | SMS vers un autre numéro que celui d'un fournisseur à destinataire fixe — le numéro n'est pas cité, rien n'est déposé                                                             |
 | `NOTIFICATION_INVALID_PROVIDER`                | fournisseur SMS ou de poussée mobile mal déclaré (`name` vide, `fixedRecipient` hors E.164, `maxTextLength` non entier ≥ 1) — levé par le constructeur du canal                   |
 

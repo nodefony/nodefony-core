@@ -136,7 +136,12 @@ export class SmsChannel implements INotificationChannel<ISmsMessage> {
     }
     this.#provider = provider;
     this.#fixedRecipient = fixed ?? null;
-    this.#maxTextLength = max ?? SMS_TEXT_MAX_LENGTH;
+    // Le fournisseur RÉDUIT la borne, il ne la relève jamais : 1 600 est le
+    // plafond du module (une dizaine de segments), pour tous les fournisseurs.
+    this.#maxTextLength = Math.min(
+      max ?? SMS_TEXT_MAX_LENGTH,
+      SMS_TEXT_MAX_LENGTH,
+    );
     this.#log = options.log ?? null;
   }
 

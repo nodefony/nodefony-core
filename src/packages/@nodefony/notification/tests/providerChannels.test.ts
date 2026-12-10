@@ -16,7 +16,7 @@ import {
   checkSmsMessage,
   MemoryMobilePushProvider,
   MemorySmsProvider,
-  MOBILE_PUSH_DATA_MAX_BYTES,
+  MOBILE_PUSH_PAYLOAD_MAX_BYTES,
   MobilePushChannel,
   NotificationError,
   Notifier,
@@ -390,7 +390,7 @@ describe("Poussée mobile — contrat et faux fournisseur", () => {
       refusal({
         token: TOKEN,
         body: "x",
-        data: { s: "a".repeat(MOBILE_PUSH_DATA_MAX_BYTES) },
+        data: { s: "a".repeat(MOBILE_PUSH_PAYLOAD_MAX_BYTES) },
       }),
     ).toEqual(["NOTIFICATION_INVALID_DATA", "data"]);
     expect(refusal({ token: TOKEN, body: "x", data: { n: 1 } })).toBeNull();
@@ -404,6 +404,192 @@ describe("Poussée mobile — contrat et faux fournisseur", () => {
     );
     expect(outcome).toBe("failed");
     expect(push.deliveries).toEqual([]);
+  });
+});
+
+describe("SMS — bornes : la valeur limite passe, la suivante est refusée", () => {
+  const verdict = (message: unknown, max?: number): unknown => {
+    try {
+      checkSmsMessage(message, max);
+      return "ok";
+    } catch (error) {
+      return error instanceof NotificationError
+        ? [error.code, error.context?.["field"]]
+        : error;
+    }
+  };
+  const TO = ["NOTIFICATION_INVALID_MESSAGE", "to"];
+  const TEXT = ["NOTIFICATION_INVALID_MESSAGE", "text"];
+
+  it.each<[unknown, string]>([
+    ["+1", "un seul chiffre"],
+    ["+33612345678\n", "fin de ligne après le numéro"],
+    [" +33612345678", "blanc devant"],
+    ["+٣٣612345678", "chiffres arabes-indiens"],
+    ["+３３612345678", "chiffres pleine chasse"],
+    [33612345678, "nombre, pas texte"],
+    [null, "absent"],
+  ])("🔴 numéro refusé : %j (%s)", (to) => {
+    expect(verdict({ to, text: "x" })).toEqual(TO);
+  });
+
+  it("message qui n'est pas un objet : refusé, champ nommé", () => {
+    expect(verdict(null)).toEqual(["NOTIFICATION_INVALID_MESSAGE", "message"]);
+    expect(verdict("+33612345678")).toEqual([
+      "NOTIFICATION_INVALID_MESSAGE",
+      "message",
+    ]);
+    expect(verdict([])).toEqual(TO);
+  });
+
+  it("🔴 texte compté en unités UTF-16 : 800 émojis (1 600 unités) passent, un caractère de plus est refusé", () => {
+    const full = "😀".repeat(SMS_TEXT_MAX_LENGTH / 2);
+    expect(verdict({ to: OWNER, text: full })).toBe("ok");
+    expect(verdict({ to: OWNER, text: `${full}a` })).toEqual(TEXT);
+    expect(verdict({ to: OWNER, text: 42 })).toEqual(TEXT);
+  });
+
+  it("🔴 la borne d'un fournisseur RÉDUIT celle du module, ne la relève jamais", () => {
+    const one = new SmsChannel(new MemorySmsProvider({ maxTextLength: 1 }));
+    expect(() => one.validate({ to: OWNER, text: "a" })).not.toThrow();
+    expect(() => one.validate({ to: OWNER, text: "ab" })).toThrow(
+      expect.objectContaining({ code: "NOTIFICATION_INVALID_MESSAGE" }),
+    );
+    const generous = new SmsChannel(
+      new MemorySmsProvider({ maxTextLength: 5000 }),
+    );
+    expect(() =>
+      generous.validate({ to: OWNER, text: "a".repeat(SMS_TEXT_MAX_LENGTH) }),
+    ).not.toThrow();
+    expect(() =>
+      generous.validate({
+        to: OWNER,
+        text: "a".repeat(SMS_TEXT_MAX_LENGTH + 1),
+      }),
+    ).toThrow(
+      expect.objectContaining({ code: "NOTIFICATION_INVALID_MESSAGE" }),
+    );
+  });
+
+  it.each([[-1], [1.5], [Number.NaN], [Number.POSITIVE_INFINITY]])(
+    "longueur de fournisseur %s : refusée à la construction",
+    (maxTextLength) => {
+      expect(
+        () => new SmsChannel(new MemorySmsProvider({ maxTextLength })),
+      ).toThrow(
+        expect.objectContaining({
+          code: "NOTIFICATION_INVALID_PROVIDER",
+          context: {
+            channel: "sms",
+            provider: "memory",
+            field: "maxTextLength",
+          },
+        }),
+      );
+    },
+  );
+
+  it("un fournisseur sans nom est refusé à la construction des deux canaux", () => {
+    const nameless = {
+      name: "",
+      deliver: () => Promise.resolve("sent" as const),
+    };
+    expect(() => new SmsChannel(nameless)).toThrow(
+      expect.objectContaining({ code: "NOTIFICATION_INVALID_PROVIDER" }),
+    );
+    expect(() => new MobilePushChannel(nameless)).toThrow(
+      expect.objectContaining({ code: "NOTIFICATION_INVALID_PROVIDER" }),
+    );
+  });
+});
+
+describe("Poussée mobile — bornes : la charge ENTIÈRE tient en 4 096 octets", () => {
+  const TOKEN = "f3a9c1d2e4b5a6978877665544332211:APA91b-xyz_0123";
+  const verdict = (message: unknown): unknown => {
+    try {
+      checkMobilePushMessage(message);
+      return "ok";
+    } catch (error) {
+      return error instanceof NotificationError
+        ? [error.code, error.context?.["field"]]
+        : error;
+    }
+  };
+  const MAX = MOBILE_PUSH_PAYLOAD_MAX_BYTES;
+
+  it("jeton de 4 096 caractères : accepté (4 097 : refusé, plus haut)", () => {
+    expect(verdict({ token: "t".repeat(4096), body: "x" })).toBe("ok");
+  });
+
+  it("🔴 texte compté en OCTETS UTF-8 : 2 048 « é » passent, un octet de plus est refusé", () => {
+    const full = "é".repeat(MAX / 2);
+    expect(verdict({ token: TOKEN, body: full })).toBe("ok");
+    expect(verdict({ token: TOKEN, body: `${full}x` })).toEqual([
+      "NOTIFICATION_INVALID_MESSAGE",
+      "body",
+    ]);
+    expect(verdict({ token: TOKEN, body: "😀".repeat(MAX / 4) })).toBe("ok");
+  });
+
+  it("🔴 titre et texte partagent la même charge", () => {
+    const title = "t".repeat(4000);
+    expect(verdict({ token: TOKEN, title, body: "b".repeat(96) })).toBe("ok");
+    expect(verdict({ token: TOKEN, title, body: "b".repeat(97) })).toEqual([
+      "NOTIFICATION_INVALID_MESSAGE",
+      "title",
+    ]);
+  });
+
+  it("🔴 data se borne à ce que les textes laissent", () => {
+    // `{"s":"…"}` = n + 8 octets ; avec body "x" : 1 + n + 8 ≤ 4 096.
+    const data = (n: number) => ({ s: "a".repeat(n) });
+    expect(verdict({ token: TOKEN, body: "x", data: data(MAX - 9) })).toBe(
+      "ok",
+    );
+    expect(verdict({ token: TOKEN, body: "x", data: data(MAX - 8) })).toEqual([
+      "NOTIFICATION_INVALID_DATA",
+      "data",
+    ]);
+    // Textes au plafond : même `{}` (2 octets) ne tient plus.
+    expect(verdict({ token: TOKEN, body: "b".repeat(MAX - 2), data: {} })).toBe(
+      "ok",
+    );
+    expect(
+      verdict({ token: TOKEN, body: "b".repeat(MAX - 1), data: {} }),
+    ).toEqual(["NOTIFICATION_INVALID_DATA", "data"]);
+  });
+
+  it("data qui n'est pas un objet : refusée", () => {
+    for (const data of [null, [], "texte", 3]) {
+      expect(verdict({ token: TOKEN, body: "x", data })).toEqual([
+        "NOTIFICATION_INVALID_DATA",
+        "data",
+      ]);
+    }
+  });
+
+  it("🔴 ttl : 0 et 2 419 200 passent ; hors bornes, non entier ou non nombre, refusé", () => {
+    expect(verdict({ token: TOKEN, body: "x", ttl: 0 })).toBe("ok");
+    expect(verdict({ token: TOKEN, body: "x", ttl: 2_419_200 })).toBe("ok");
+    for (const ttl of [
+      Number.NaN,
+      Number.POSITIVE_INFINITY,
+      "60",
+      2 ** 53,
+      null,
+    ]) {
+      expect(verdict({ token: TOKEN, body: "x", ttl })).toEqual([
+        "NOTIFICATION_INVALID_MESSAGE",
+        "ttl",
+      ]);
+    }
+  });
+
+  it("message qui n'est pas un objet : refusé, champ nommé", () => {
+    expect(verdict(undefined)).toEqual([
+      "NOTIFICATION_INVALID_MESSAGE",
+      "message",
+    ]);
   });
 });
 

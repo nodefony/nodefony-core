@@ -55,8 +55,9 @@ export interface ISmsProvider {
   readonly fixedRecipient?: string;
   /**
    * Longueur maximale d'un texte que ce fournisseur accepte (unités UTF-16,
-   * entier ≥ 1) ; le canal refuse au dépôt un texte plus long. Absente :
-   * {@link SMS_TEXT_MAX_LENGTH}.
+   * entier ≥ 1) ; le canal refuse au dépôt un texte plus long. Elle ne fait que
+   * RÉDUIRE la borne du module ({@link SMS_TEXT_MAX_LENGTH}), jamais la relever ;
+   * absente, c'est elle qui s'applique.
    */
   readonly maxTextLength?: number;
   /**

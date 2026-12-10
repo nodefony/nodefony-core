@@ -52,7 +52,7 @@ Le fournisseur, dans le paquet de qui le publie — ici un opérateur fictif qui
 HTTP :
 
 ```ts
-import type { DeliveryOutcome } from "nodefony";
+import { Module, type DeliveryOutcome } from "nodefony";
 import {
   SmsChannel,
   type IChannelDelivery,
@@ -87,14 +87,20 @@ class OperatorSms implements ISmsProvider {
   }
 }
 
-// Au démarrage du module qui apporte le fournisseur, AVANT `onReady`.
-export function addOperatorSms(
-  notifications: INotificationService,
-  apiKey: string,
-): void {
-  notifications.registerChannel(new SmsChannel(new OperatorSms(apiKey)));
+// Le module du paquet inscrit le canal à `onKernelBoot` : AVANT `onReady`,
+// où la file reprend les messages rangés en base.
+export class OperatorSmsModule extends Module<{ apiKey: string }> {
+  override async onKernelBoot(): Promise<this> {
+    this.kernel?.container
+      ?.get<INotificationService>("notification")
+      ?.registerChannel(new SmsChannel(new OperatorSms(this.config.apiKey)));
+    return this;
+  }
 }
 ```
+
+La clé de l'opérateur arrive par la configuration du module (`use()`), lue dans `env.ts` : elle
+ne s'écrit jamais dans le code.
 
 Puis, partout dans l'application :
 
@@ -136,7 +142,8 @@ Le canal refuse **au dépôt**, avant tout rangement (`SmsChannel.ts#checkSmsMes
 | message promotionnel (aucune désinscription SMS)   | `NOTIFICATION_PROMOTIONAL_UNSUPPORTED` |
 
 La borne du texte est `SmsChannel.ts#SMS_TEXT_MAX_LENGTH` (1 600 unités UTF-16, une dizaine de
-segments), ou `maxTextLength` si le fournisseur en déclare une plus courte. Le découpage en
+segments), ou `maxTextLength` si le fournisseur en déclare une plus courte — une borne plus longue ne
+relève pas celle du module. Le texte se compte en unités UTF-16 : un émoji en vaut deux. Le découpage en
 segments reste l'affaire du fournisseur.
 
 Les mêmes gardes rejouent **avant chaque remise** : une ligne relue en base peut venir d'une autre
@@ -177,10 +184,16 @@ await this.notifications.send("mobilePush", {
 });
 ```
 
-Gardes (`MobilePushChannel.ts#checkMobilePushMessage`) : jeton en ASCII visible sans blanc,
-`body` non vide, textes de 4 096 caractères au plus, `ttl` entier de 0 à 2 419 200 secondes,
-`data` objet JSON fidèle de `MobilePushChannel.ts#MOBILE_PUSH_DATA_MAX_BYTES` octets au plus
-(`NOTIFICATION_INVALID_DATA` sinon). La notification du NAVIGATEUR a sa norme et son canal :
+Gardes (`MobilePushChannel.ts#checkMobilePushMessage`) : jeton en ASCII visible sans blanc
+(4 096 caractères au plus), `body` non vide, `ttl` entier de 0 à 2 419 200 secondes (28 jours, le
+plafond de FCM), `data` objet JSON fidèle (`NOTIFICATION_INVALID_DATA` sinon).
+
+APNs comme FCM refusent une notification de plus de 4 Kio. Le canal applique cette borne à la
+charge ENTIÈRE : `title`, `body` et `data` sérialisé pèsent ensemble
+`MobilePushChannel.ts#MOBILE_PUSH_PAYLOAD_MAX_BYTES` octets UTF-8 au plus (un « é » en pèse deux).
+Les textes en prennent leur part, `data` se borne au reste : un message qu'aucun service
+n'accepterait est refusé au dépôt, au lieu d'échouer à chaque envoi. L'enveloppe propre au service
+(clés `aps`, `notification`) reste à la charge du fournisseur. La notification du NAVIGATEUR a sa norme et son canal :
 [Notification poussée](web-push.md).
 
 Le fournisseur traduit le reste dans le format de son service (charge APNs, message FCM HTTP v1),
@@ -222,8 +235,10 @@ s'enrichit que par des membres FACULTATIFS (S-notif-15). Ce qu'un fournisseur do
 
 - **`NOTIFICATION_UNKNOWN_CHANNEL` sur `sms`** — aucun fournisseur inscrit : le module déclare le type, pas le canal → inscrire `new SmsChannel(fournisseur)` au démarrage
 - **`NOTIFICATION_INVALID_MESSAGE` sur `to`** — numéro national (`0612…`) ou avec espaces → le passer en E.164 (`+33612…`) avant l'envoi
+- **`failed` au premier 503 de l'opérateur** — le fournisseur lève une exception, que la file compte comme un échec définitif → rendre `"retry"` sur un incident passager
 - **deux SMS facturés pour un message** — réessai sans clé d'idempotence → transmettre `delivery.messageId` à l'opérateur
-- **messages rangés jamais repris après un redémarrage** — canal inscrit après `onReady` → l'inscrire au démarrage du module qui l'apporte
+- **messages rangés jamais repris après un redémarrage** — canal inscrit après `onReady` → l'inscrire à `onKernelBoot` du module qui l'apporte
+- **`NOTIFICATION_INVALID_DATA` sur un `data` pourtant petit** — le titre et le texte ont déjà pris la charge → raccourcir les textes, ou ne passer qu'un identifiant dans `data`
 - **TS2717 sur `sms` dans un `declare module`** — l'application redéclare `sms` au registre, que le module déclare déjà → retirer la déclaration : `ISmsMessage` est le type
 
 ## 🧪 Tests

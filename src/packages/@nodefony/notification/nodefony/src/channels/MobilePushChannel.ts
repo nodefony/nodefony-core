@@ -16,13 +16,16 @@ import { assertJsonObject } from "./jsonData";
 export const MOBILE_PUSH_CHANNEL = "mobilePush";
 
 /**
- * Taille maximale de `data` sérialisé (octets UTF-8) : la charge entière d'une
- * notification APNs comme FCM tient en 4 Kio.
+ * Taille maximale de la charge d'un message (octets UTF-8) : `title`, `body` et
+ * `data` sérialisé ENSEMBLE. APNs comme FCM refusent une notification de plus
+ * de 4 Kio : au-delà, aucun service ne l'accepterait — le canal la refuse au
+ * dépôt plutôt que de la voir échouer à chaque envoi. L'enveloppe propre au
+ * service (clés `aps`, `notification`…) reste à la charge du fournisseur.
  */
-export const MOBILE_PUSH_DATA_MAX_BYTES = 4096;
+export const MOBILE_PUSH_PAYLOAD_MAX_BYTES = 4096;
 
-/** Longueur maximale du jeton, du titre et du texte (unités UTF-16). */
-const FIELD_MAX_LENGTH = 4096;
+/** Longueur maximale du jeton d'appareil (caractères ASCII). */
+const TOKEN_MAX_LENGTH = 4096;
 
 /** Durée de garde maximale (secondes) : 28 jours, le plafond de FCM. */
 const TTL_MAX = 2_419_200;
@@ -60,34 +63,32 @@ export function checkMobilePushMessage(
   const token = "token" in message ? message.token : undefined;
   if (
     typeof token !== "string" ||
-    token.length > FIELD_MAX_LENGTH ||
+    token.length > TOKEN_MAX_LENGTH ||
     !TOKEN.test(token)
   ) {
     throw invalid(
       "token",
-      `doit être le jeton de l'appareil (ASCII visible, sans blanc, ${FIELD_MAX_LENGTH} caractères au plus)`,
+      `doit être le jeton de l'appareil (ASCII visible, sans blanc, ${TOKEN_MAX_LENGTH} caractères au plus)`,
     );
   }
   const body = "body" in message ? message.body : undefined;
-  if (
-    typeof body !== "string" ||
-    body.length === 0 ||
-    body.length > FIELD_MAX_LENGTH
-  ) {
-    throw invalid(
-      "body",
-      `doit être un texte non vide de ${FIELD_MAX_LENGTH} caractères au plus`,
-    );
+  if (typeof body !== "string" || body.length === 0) {
+    throw invalid("body", "doit être un texte non vide");
   }
   const title = "title" in message ? message.title : undefined;
-  if (
-    title !== undefined &&
-    (typeof title !== "string" || title.length > FIELD_MAX_LENGTH)
-  ) {
-    throw invalid(
-      "title",
-      `doit être un texte de ${FIELD_MAX_LENGTH} caractères au plus`,
-    );
+  if (title !== undefined && typeof title !== "string") {
+    throw invalid("title", "doit être un texte");
+  }
+  // Une seule borne, celle des services : la charge ENTIÈRE. Les textes en
+  // consomment une part, `data` (sérialisé une fois) se borne au reste.
+  const textBytes =
+    Buffer.byteLength(body, "utf8") +
+    (title === undefined ? 0 : Buffer.byteLength(title, "utf8"));
+  if (textBytes > MOBILE_PUSH_PAYLOAD_MAX_BYTES) {
+    const limit = `au plus ${MOBILE_PUSH_PAYLOAD_MAX_BYTES} pour toute la charge`;
+    throw title === undefined
+      ? invalid("body", `pèse ${textBytes} octets, ${limit}`)
+      : invalid("title", `et « body » pèsent ${textBytes} octets, ${limit}`);
   }
   const ttl = "ttl" in message ? message.ttl : undefined;
   if (
@@ -103,7 +104,7 @@ export function checkMobilePushMessage(
     assertJsonObject(
       message.data,
       "data",
-      MOBILE_PUSH_DATA_MAX_BYTES,
+      MOBILE_PUSH_PAYLOAD_MAX_BYTES - textBytes,
       MOBILE_PUSH_CHANNEL,
     );
   }
