@@ -15,7 +15,7 @@ import { z } from "zod";
  *
  * Le schéma reste PUR et FEUILLE (zod seul) : `configSchema.ts` le lit sans
  * démarrer l'application. Les règles qui croisent plusieurs champs (les trois
- * identifiants ensemble, ou aucun) et le format E.164 de la ligne sont
+ * identifiants ensemble, ou aucun) et la ligne, ramenée à `+33…`, sont
  * appliqués par le builder, `defineSmsFreeMobileConfig`.
  *
  * `strictObject` : une clé inconnue est REFUSÉE au démarrage, jamais retirée
@@ -46,13 +46,13 @@ export const smsFreeMobileConfigSchema = z.strictObject({
     .describe("Clé d'identification au service « Notifications par SMS »")
     .meta({ env: "NF_SMS_FREE_MOBILE_KEY", secret: true }),
 
-  /** La ligne de l'abonné, en E.164 : le SEUL destinataire possible. */
+  /** La ligne de l'abonné (`06…` ou `+336…`) : le SEUL destinataire possible. */
   owner: z
     .string()
     .min(1)
     .optional()
     .describe(
-      "Numéro de la ligne de l'abonné, en E.164 (+33…) : tout autre destinataire est refusé",
+      "Numéro de la ligne de l'abonné, 0612345678 ou +33612345678 : tout autre destinataire est refusé",
     )
     .meta({ env: "NF_SMS_FREE_MOBILE_OWNER" }),
 
