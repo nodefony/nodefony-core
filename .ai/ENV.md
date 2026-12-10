@@ -14,8 +14,8 @@
 | --- | ---: |
 | Infrastructure | 14 |
 | Interrupteur de coût | 9 |
-| Décor de banc | 45 |
-| Runtime produit | 98 |
+| Décor de banc | 46 |
+| Runtime produit | 101 |
 
 ## Décor de banc
 
@@ -93,6 +93,12 @@ rien : elle change ce qui est EXÉCUTÉ.
 | `NF_BROWSER_TEST_SOCKET` | Point d'entrée du socket temps réel éprouvé depuis la page. | chemin absolu — défaut `/nodefony/studio/api/realtime` | Le banc ouvre le socket de la console d'administration. |
 | `NF_BROWSER_TEST_USER` | Identifiant du compte qui doit être ACCEPTÉ. | chaîne — défaut `admin` | Le banc s'authentifie en administrateur. |
 | `NF_BROWSER_TEST_USER_REFUSE` | Identifiant du compte dont l'accès à la page protégée doit être REFUSÉ. | chaîne — défaut `user` | Le banc éprouve le refus avec un compte sans privilège. |
+
+### banc SMS sur compte réel
+
+| Variable | Rôle | Valeurs | Absente ⇒ |
+| --- | --- | --- | --- |
+| `NF_RUN_REAL_SMS` | Interrupteur du banc manuel `src/modules/sms-free-mobile/tests/realSms.test.ts` : sans lui, les identifiants Free Mobile posés dans `.env` ne déclenchent aucun envoi. | `1` sur la ligne de commande — lu dans l'environnement du processus SEULEMENT, jamais dans `.env` | Le banc saute (skip, donc vert) : `npm test` ne fait jamais sonner le téléphone de l'abonné. La non-régression passe par le faux serveur Free du même module. |
 
 ### bancs du module test
 
@@ -179,7 +185,7 @@ déclarée n'a pas été exercée.
 | `NF_RUN_PERF` | micro-bancs de performance (seuils non déterministes) |
 | `NF_RUN_WS_RUPTURE` | sondes de rupture WebSocket (épuisent les ports) |
 
-## Runtime produit (98)
+## Runtime produit (101)
 
 Lues par le produit : leur vérité est le TSDoc de leur site de lecture, et
 c'est là qu'elle doit rester — la recopier ici en ferait une seconde vérité.
@@ -278,6 +284,9 @@ Ce relevé donne le premier site de lecture, pour y aller directement.
 | `NF_RELEASE_REPO` | `scripts/release/pack-all.mjs:104` |
 | `NF_RUN_ATTEMPT` | `scripts/ci/rerun-unacquired.mjs:184` |
 | `NF_RUN_ID` | `scripts/ci/rerun-unacquired.mjs:183` |
+| `NF_SMS_FREE_MOBILE_KEY` | `src/modules/sms-free-mobile/tests/realSms.test.ts:52` |
+| `NF_SMS_FREE_MOBILE_OWNER` | `src/modules/sms-free-mobile/tests/realSms.test.ts:61` |
+| `NF_SMS_FREE_MOBILE_USER` | `src/modules/sms-free-mobile/tests/realSms.test.ts:48` |
 | `NF_START` | `src/nodefony/src/kernel/Kernel.ts:598` |
 | `NF_TEST_ENV` | `src/packages/@nodefony/devkit/tests/integration/mcp-http.test.ts:67` |
 | `NF_TLS_CA_FILE` | `src/packages/@nodefony/http/nodefony/tests/unit/httpRegisterTrust.test.ts:62` |

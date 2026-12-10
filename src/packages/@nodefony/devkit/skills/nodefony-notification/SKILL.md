@@ -1,7 +1,7 @@
 ---
 name: nodefony-notification
 metadata:
-  version: 1.3.0
+  version: 1.4.0
 description: >
   Envoie un message depuis une application Nodefony par `@nodefony/notification` : courriel
   (gabarit généré, traduit, contrôlé), notification dans l'application (`inApp`), messagerie
@@ -313,27 +313,67 @@ de `nodefony-browser`, famille `notifications`, le relève), ou l'œil de l'util
 
 ### 2.11 SMS et poussée vers une application mobile (`sms`, `mobilePush`)
 
-Le module DÉCLARE les deux canaux et porte leurs gardes ; il ne livre AUCUN fournisseur : l'API
-d'un opérateur SMS, d'APNs ou de FCM vit dans un paquet à part (ADR-0031 N9). Sans fournisseur
-inscrit, l'envoi rend `NOTIFICATION_UNKNOWN_CHANNEL`. Ne jamais redéclarer `sms` ni `mobilePush`
-au registre (TS2717) : `ISmsMessage` et `IMobilePushMessage` sont les types.
+Le module DÉCLARE les deux canaux et porte leurs gardes ; il ne livre AUCUN fournisseur
+(ADR-0031 N9) : l'appel à l'API d'un opérateur SMS, d'APNs ou de FCM s'écrit dans un MODULE DE
+L'APPLICATION (ou vient d'un paquet tiers). Sans fournisseur inscrit, l'envoi rend
+`NOTIFICATION_UNKNOWN_CHANNEL`. Ne jamais redéclarer `sms` ni `mobilePush` au registre
+(TS2717) : `ISmsMessage` et `IMobilePushMessage` sont les types.
+
+**Écrire un fournisseur — le geste, dans l'ordre :**
+
+1. Le module, par le générateur (jamais à la main) :
+   `npx nodefony create module sms-operator --controller none --no-service`. Il se déclare APRÈS
+   `@nodefony/notification` dans `nodefony.config.ts`, dont il prend le service.
+2. Les identifiants dans SON schéma (`nodefony/config/config.ts`), jamais lus dans `process.env` :
+   `.meta({ env: "NF_SMS_OPERATOR_KEY", secret: true })` en DERNIER de la chaîne — le noyau
+   applique la variable, `.env.example` et `nodefony env` la montrent, Studio la masque. Absents :
+   le module reste inerte et le dit ; à moitié posés : `BootConfigurationError` qui les nomme.
+3. Le fournisseur et son inscription à `onKernelBoot` — AVANT `onReady`, où la file reprend les
+   messages rangés en base :
 
 ```ts
-// Le paquet du fournisseur : un nom, un appel, un verdict.
 class OperatorSms implements ISmsProvider {
   readonly name = "operator";
+  constructor(private readonly key: string) {}
   async deliver(
     message: ISmsMessage,
     delivery: IChannelDelivery,
   ): Promise<DeliveryOutcome> {
-    // POST à l'opérateur, delivery.messageId en clé d'idempotence (le même à chaque essai)
-    return "sent"; // 429 ou 5xx → "retry" ; autre refus → "failed"
+    let status: number;
+    try {
+      const res = await fetch("https://sms.example.org/v1/messages", {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${this.key}`, // la clé : en-tête ou corps, JAMAIS l'URL
+          "content-type": "application/json",
+          "idempotency-key": delivery.messageId, // le même à chaque essai
+        },
+        body: JSON.stringify({ to: message.to, text: message.text }),
+        redirect: "manual", // une redirection renverrait la clé ailleurs
+        signal: AbortSignal.timeout(10_000),
+      });
+      status = res.status;
+      await res.body?.cancel();
+    } catch {
+      return "retry"; // réseau coupé, délai dépassé : passager
+    }
+    if (status >= 200 && status < 300) return "sent";
+    return status === 429 || status >= 500 ? "retry" : "failed"; // 3xx, 4xx : définitif
   }
 }
-// Son module l'inscrit à onKernelBoot — AVANT onReady, où la file reprend les messages rangés :
-this.kernel?.container
-  ?.get<INotificationService>("notification")
-  ?.registerChannel(new SmsChannel(new OperatorSms()));
+
+// index.ts du module : ajouter le hook à la classe GÉNÉRÉE, et la typer `Module<…>` —
+// sinon `this.config` vaut `Record<string, unknown>` et `this.config.key` ne compile pas.
+class SmsOperatorModule extends Module<ISmsOperatorConfig> {
+  override async onKernelBoot(): Promise<this> {
+    const { key } = this.config;
+    if (key === undefined) return this; // aucune clé posée : inerte
+    this.kernel?.container
+      ?.get<INotificationService>("notification")
+      ?.registerChannel(new SmsChannel(new OperatorSms(key)));
+    return this;
+  }
+}
 
 // L'application, partout :
 await this.notifications.send("sms", {
@@ -343,18 +383,29 @@ await this.notifications.send("sms", {
 await this.notifications.send("mobilePush", { token, title, body, data, ttl });
 ```
 
-Gardes, au dépôt ET avant chaque remise : `to` en E.164 (`+33…` — ni `0612…`, ni espace) ;
-`text` non vide, 1 600 unités UTF-16 au plus (un émoji en vaut deux), ou le `maxTextLength` du
-fournisseur, qui RÉDUIT la borne sans jamais la relever. `mobilePush` : jeton ASCII visible,
-`ttl` de 0 à 2 419 200 s, et `title` + `body` + `data` sérialisé ≤ 4 096 octets UTF-8 ENSEMBLE —
-le plafond d'APNs comme de FCM. Un fournisseur qui n'écrit qu'à son titulaire le déclare
-(`fixedRecipient`) : tout autre numéro est refusé (`NOTIFICATION_SMS_RECIPIENT_REFUSED`, numéro
-jamais cité). Pas de publicité : aucune désinscription SMS. Le fournisseur ne réessaie JAMAIS
-lui-même, et une exception vaut `failed` : un incident passager se rend `"retry"`.
+4. Le banc, sans secret ni réseau sortant : un faux serveur `node:http` sur le port 0 rend chaque
+   code de l'API ; on vérifie ce qui PART (méthode, adresse SANS la clé, corps), le verdict, et
+   que le journal ne contient jamais la clé. L'envoi réel vit dans un test à part, derrière un
+   interrupteur lu dans l'environnement du processus seulement (`NF_RUN_REAL_SMS=1`) — sinon
+   chaque `npm test` fait sonner un téléphone.
 
-Tests de l'application : `new SmsChannel(new MemorySmsProvider())` (et `MemoryMobilePushProvider`)
-— le VRAI canal, donc les vraies gardes ; `deliveries` rend chaque remise. Doc du module :
-« SMS et poussée mobile ».
+Exemple complet de ces quatre étapes, branché sur une vraie API (Free Mobile, qui n'écrit qu'à
+son abonné) : `src/modules/sms-free-mobile` du dépôt du framework —
+<https://github.com/nodefony/nodefony-core/tree/dev/src/modules/sms-free-mobile>.
+
+**Gardes du canal**, au dépôt ET avant chaque remise : `to` en E.164 (`+33…` — ni `0612…`, ni
+espace) ; `text` non vide, 1 600 unités UTF-16 au plus (un émoji en vaut deux), ou le
+`maxTextLength` du fournisseur, qui RÉDUIT la borne sans jamais la relever. `mobilePush` : jeton
+ASCII visible, `ttl` de 0 à 2 419 200 s, et `title` + `body` + `data` sérialisé ≤ 4 096 octets
+UTF-8 ENSEMBLE — le plafond d'APNs comme de FCM. Un fournisseur qui n'écrit qu'à son titulaire le
+déclare (`readonly fixedRecipient = "+33…"`) : tout autre numéro est refusé
+(`NOTIFICATION_SMS_RECIPIENT_REFUSED`, numéro jamais cité). Pas de publicité : aucune
+désinscription SMS. Le fournisseur ne réessaie JAMAIS lui-même, et une exception vaut `failed` :
+un incident passager se rend `"retry"`.
+
+Tests de l'application qui ENVOIE : `new SmsChannel(new MemorySmsProvider())` (et
+`MemoryMobilePushProvider`) — le VRAI canal, donc les vraies gardes ; `deliveries` rend chaque
+remise. Doc du module : « SMS et poussée mobile ».
 
 ## 3. Pièges — l'index
 
@@ -400,7 +451,7 @@ Chaque piège a été rencontré en vrai. Le détail — symptôme, cause, geste
 
 **Notification poussée (`webPush`)** — `NOTIFICATION_UNKNOWN_CHANNEL` sur `webPush` · `NOTIFICATION_INVALID_DATA` : charge trop grosse · `NOTIFICATION_INVALID_MESSAGE` sur `subscription` · L'abonnement échoue : « Registration failed - permission denied » · Canal « webPush » sans contact, au démarrage · Plus rien n'arrive après un changement de clé (403) · Les abonnements morts s'accumulent · Un abonnement vers le réseau interne · `sent`, le service worker reçoit, et rien ne s'affiche · Un `410` dans le journal, et l'abonnement n'est pas signalé · Un message promotionnel refusé sur `webPush`
 
-**SMS et poussée mobile (`sms`, `mobilePush`)** — `NOTIFICATION_UNKNOWN_CHANNEL` sur `sms` ou `mobilePush` · `NOTIFICATION_INVALID_MESSAGE` sur `to` · `NOTIFICATION_SMS_RECIPIENT_REFUSED` · TS2717 en déclarant `sms` au registre · `failed` au premier 503 de l'opérateur · Deux SMS facturés pour un message · `NOTIFICATION_INVALID_DATA` sur un `data` pourtant petit · Un `maxTextLength` plus grand ne relève pas la borne
+**SMS et poussée mobile (`sms`, `mobilePush`)** — `NOTIFICATION_UNKNOWN_CHANNEL` sur `sms` ou `mobilePush` · `NOTIFICATION_INVALID_MESSAGE` sur `to` · `NOTIFICATION_SMS_RECIPIENT_REFUSED` · TS2717 en déclarant `sms` au registre · `failed` au premier 503 de l'opérateur · Deux SMS facturés pour un message · `NOTIFICATION_INVALID_DATA` sur un `data` pourtant petit · Un `maxTextLength` plus grand ne relève pas la borne · La clé de l'opérateur dans les journaux d'un proxy
 
 **Codes d'erreur — que faire**
 

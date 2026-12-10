@@ -333,6 +333,14 @@ export const BENCH_DECOR: Record<string, IEnvDeclaration> = {
       "Le banc saute (skip, donc vert), même si `NF_NOTIFICATION_REAL_SMTP_URL` et `NF_RUN_REAL_SMTP` sont posées.",
     group: "banc courriel sur compte réel",
   },
+  NF_RUN_REAL_SMS: {
+    what: "Interrupteur du banc manuel `src/modules/sms-free-mobile/tests/realSms.test.ts` : sans lui, les identifiants Free Mobile posés dans `.env` ne déclenchent aucun envoi.",
+    values:
+      "`1` sur la ligne de commande — lu dans l'environnement du processus SEULEMENT, jamais dans `.env`",
+    absent:
+      "Le banc saute (skip, donc vert) : `npm test` ne fait jamais sonner le téléphone de l'abonné. La non-régression passe par le faux serveur Free du même module.",
+    group: "banc SMS sur compte réel",
+  },
   NF_WS_RUPTURE_STEP: {
     what: "Pas d'augmentation des connexions entre deux paliers de la sonde de rupture.",
     values: "entier — défaut 1000",

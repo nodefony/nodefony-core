@@ -1331,6 +1331,7 @@
       "calledBy": [
         "src/modules/langchain/vitest.config.ts",
         "src/modules/mediasoup/vitest.config.ts",
+        "src/modules/sms-free-mobile/vitest.config.ts",
         "src/modules/test/vitest.config.ts",
         "src/nodefony/vitest.config.ts",
         "src/packages/@nodefony/ai/vitest.config.ts",
@@ -1379,6 +1380,7 @@
       "calledBy": [
         "src/modules/langchain/vitest.config.ts",
         "src/modules/mediasoup/vitest.config.ts",
+        "src/modules/sms-free-mobile/vitest.config.ts",
         "src/modules/test/vitest.config.ts",
         "src/nodefony/vitest.config.ts",
         "src/packages/@nodefony/ai/vitest.config.ts",
@@ -14469,7 +14471,7 @@
       "name": "nodefony-notification",
       "summary": "Envoie un message depuis une application Nodefony par `@nodefony/notification` : courriel (gabarit généré, traduit, contrôlé), notification dans l'application (`inApp`), messagerie d'équipe (`chat` : Slack, Teams, Discord), notification du navigateur (`webPush`, VAPID), SMS et poussée vers une application mobile (`sms`, `mobilePush` : brancher un fournisseur).",
       "family": "Autres",
-      "version": "1.3.0",
+      "version": "1.4.0",
       "keywords": [
         "@nodefony/notification",
         "inApp",
@@ -14500,8 +14502,8 @@
       ],
       "description": "Envoie un message depuis une application Nodefony par `@nodefony/notification` : courriel (gabarit généré, traduit, contrôlé), notification dans l'application (`inApp`), messagerie d'équipe (`chat` : Slack, Teams, Discord), notification du navigateur (`webPush`, VAPID), SMS et poussée vers une application mobile (`sms`, `mobilePush` : brancher un fournisseur). Porte la preuve avant de dire « envoyé » — `notification:check`, aperçu, Mailpit, vrai fournisseur — et plus de cent pièges vécus (Gmail, Outlook, SMTP, DKIM, DNS, désinscription, abonnement expiré, numéro E.164). À charger AVANT d'écrire un gabarit, un appel d'envoi ou un fournisseur. Déclencheurs : \"envoyer un courriel\", \"mail de bienvenue\", \"newsletter\", \"mon mail arrive en spam\", \"le mail s'affiche mal dans Gmail\", \"configurer SMTP\", \"Mailpit\", \"DKIM\", \"lien de désinscription\", \"cloche de notifications\", \"alerter le canal Slack\", \"notification push\", \"service worker\", \"clé VAPID\", \"envoyer un SMS\", \"fournisseur SMS\", \"notifier le téléphone\".",
       "cost": {
-        "bodyLines": 423,
-        "approxTokens": 7667
+        "bodyLines": 474,
+        "approxTokens": 8325
       },
       "requires": [],
       "resources": {
@@ -14593,7 +14595,7 @@
           {
             "key": "corps < 500 lignes",
             "ok": true,
-            "detail": "423",
+            "detail": "474",
             "advisory": true
           }
         ]
