@@ -472,8 +472,11 @@ mesurés).
     (corrélation 1,000), bascule comprise. La relance qu'elle justifiait
     coûtait une image noire et un rechargement à chaque changement de langue.
 - **Spatialisation HRTF** [conçu], réservée à `voice` par la politique
-  (sous-ticket 7). **Bloquée par le sous-ticket 0** : l'annulation d'écho du
-  son rendu par Web Audio n'est **pas vérifiée**.
+  (sous-ticket 7). **Ne dépend pas du sous-ticket 0** : elle se construit et
+  se prouve sans conférence. Seul le mode par défaut en dépend : tant que
+  l'annulation d'écho du son rendu par Web Audio n'est **pas vérifiée**
+  (sous-ticket 0, conférence WebRTC), le défaut reste `"stereo"`.
+  _Corrigé le 2026-12-10_ : cette ligne disait « bloquée ».
   - **Mode déclaré, jamais deviné** (D4) : `"hrtf"` au casque,
     `"stereo"` (`StereoPannerNode`) sur haut-parleurs. Défaut : `"stereo"`.
     C'est le seul mode sans risque connu pour l'écho, et le HRTF n'est
