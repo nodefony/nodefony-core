@@ -5,7 +5,7 @@ lang: fr
 audience: [developer]
 topic: skills
 status: stable
-updated: 2026-12-09
+updated: 2026-12-10
 generated: .claude/skills/nodefony-skill/scripts/skills-doc.mjs
 source: ".claude/skills/nodefony-ticket/SKILL.md"
 ---
@@ -84,7 +84,7 @@ Détail déporté hors du corps — chargé seulement quand la tâche l'exige (d
 | `references/formulaires-github.md` | Les formulaires GitHub — le protocole rendu une seconde fois | 25 |
 | `references/github-issues.md` | Issues GitHub — sous-tickets, jalons, projets | 80 |
 | `references/gravite.md` | La gravité d'un défaut — une norme, jamais une impression | 107 |
-| `references/lexique.md` | Lexique des tickets — source unique | 145 |
+| `references/lexique.md` | Lexique des tickets — source unique | 146 |
 | `references/pull-requests.md` | Pull requests — la remplir, la relier, la fusionner | 188 |
 | `references/tableau-de-bord.md` | Le tableau de bord — labels, champs, ordre, et quand prendre un ticket | 294 |
 
