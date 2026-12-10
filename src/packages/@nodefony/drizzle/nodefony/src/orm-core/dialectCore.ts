@@ -32,6 +32,21 @@ const TABLE_KINDS = {
   mysql: "MySqlTable",
 } as const satisfies Record<SqlDialect, string>;
 
+/**
+ * Genres que le module reconnaît SANS la classe, au-delà de la table : chacun
+ * est CONSTATÉ au chargement du dialecte (export → `entityKind` attendu). Un
+ * genre renommé par une version de drizzle-orm arrête ainsi le chargement en le
+ * nommant, au lieu de rendre `isPgSelect` faux en silence.
+ */
+const PG_SELECT_KIND = "PgSelect";
+const OTHER_KINDS: Readonly<
+  Record<SqlDialect, Readonly<Record<string, string>>>
+> = {
+  sqlite: {},
+  postgres: { PgSelectBase: PG_SELECT_KIND },
+  mysql: {},
+};
+
 let requireModule: NodeJS.Require | null = null;
 let sqliteCore: typeof SqliteCore | null = null;
 let pgCore: typeof PgCore | null = null;
@@ -99,31 +114,60 @@ export function dialectCore(
 function loadCore<K extends SqlDialect>(dialect: K): IDialectCores[K] {
   const specifier = SPECIFIERS[dialect];
   let loaded: unknown;
-  // Typé comme toujours présent, absent en réalité sous CommonJS.
-  if (typeof import.meta.resolve === "function") {
-    requireModule ??= createRequire(import.meta.url);
-    // `import.meta.resolve` rend une URL ; `require` prend un CHEMIN natif
-    // (sous Windows, `D:\…` lu comme une URL désignerait le protocole `d:`).
-    loaded = requireModule(fileURLToPath(import.meta.resolve(specifier)));
-  } else if (typeof require === "function") {
-    // oxlint-disable-next-line typescript/no-require-imports -- relecture CommonJS de drizzle-kit : `import.meta` y est vide, le `require` du fichier est la seule résolution qui reste
-    loaded = require(specifier);
-  } else {
-    throw new Error(
-      `[@nodefony/drizzle] cannot load "${specifier}": neither import.meta.resolve nor require is available.`,
-    );
+  try {
+    loaded = requireCore(specifier);
+  } catch (error) {
+    // `require` d'un module ESM dont un `import()` est ENCORE en vol (pilote ou
+    // entité importés en parallèle) : Node refuse, avec une erreur qui ne dit
+    // ni qui demande ni quoi faire.
+    if (
+      typeof error === "object" &&
+      error !== null &&
+      Reflect.get(error, "code") === "ERR_REQUIRE_ESM_RACE_CONDITION"
+    ) {
+      throw new Error(
+        `[@nodefony/drizzle] « ${specifier} » est encore en cours d'import quand une table du dialecte ${dialect} est demandée (\`defineTable(…).table("${dialect}")\` ou connexion). Attendre la fin de cet \`import()\` avant — un import statique, ou un \`await import("${specifier}")\` placé AVANT le code qui bâtit les tables.`,
+        { cause: error },
+      );
+    }
+    throw error;
   }
   if (!isDialectCoreModule(loaded, dialect)) {
     throw new Error(
-      `[@nodefony/drizzle] "${SPECIFIERS[dialect]}" did not load as the ${dialect} dialect module.`,
+      `[@nodefony/drizzle] « ${specifier} » n'a pas rendu le module du dialecte ${dialect} : la version de drizzle-orm installée n'est pas celle que ce module connaît.`,
     );
   }
   return loaded;
 }
 
 /**
+ * Charge un spécificateur de façon synchrone, par la voie du monde courant.
+ *
+ * @param specifier - sous-chemin de drizzle-orm.
+ * @returns l'espace de noms chargé, non vérifié.
+ * @throws Quand aucune voie de chargement synchrone n'existe.
+ */
+function requireCore(specifier: string): unknown {
+  // Typé comme toujours présent, absent en réalité sous CommonJS.
+  if (typeof import.meta.resolve === "function") {
+    requireModule ??= createRequire(import.meta.url);
+    // `import.meta.resolve` rend une URL ; `require` prend un CHEMIN natif
+    // (sous Windows, `D:\…` lu comme une URL désignerait le protocole `d:`).
+    return requireModule(fileURLToPath(import.meta.resolve(specifier)));
+  }
+  if (typeof require === "function") {
+    // oxlint-disable-next-line typescript/no-require-imports -- relecture CommonJS de drizzle-kit : `import.meta` y est vide, le `require` du fichier est la seule résolution qui reste
+    return require(specifier);
+  }
+  throw new Error(
+    `[@nodefony/drizzle] impossible de charger « ${specifier} » : ni \`import.meta.resolve\` ni \`require\` dans ce contexte.`,
+  );
+}
+
+/**
  * Constate qu'un module chargé est celui d'un dialecte : sa classe de table
- * porte le bon `entityKind`, et il exporte `getTableConfig`.
+ * porte le bon `entityKind`, chaque genre de `OTHER_KINDS` aussi, et il exporte
+ * `getTableConfig`.
  *
  * @param value - module chargé.
  * @param dialect - dialecte attendu.
@@ -137,12 +181,30 @@ function isDialectCoreModule<K extends SqlDialect>(
     return false;
   }
   const kind = TABLE_KINDS[dialect];
-  const tableClass: unknown = Reflect.get(value, kind);
-  return (
-    typeof tableClass === "function" &&
-    Reflect.get(tableClass, entityKind) === kind &&
-    typeof Reflect.get(value, "getTableConfig") === "function"
-  );
+  if (
+    exportedKind(value, kind) !== kind ||
+    typeof Reflect.get(value, "getTableConfig") !== "function"
+  ) {
+    return false;
+  }
+  for (const [name, expected] of Object.entries(OTHER_KINDS[dialect])) {
+    if (exportedKind(value, name) !== expected) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * Lit l'`entityKind` d'une classe exportée par un module.
+ *
+ * @param module - espace de noms du module.
+ * @param name - nom de l'export.
+ * @returns le genre, ou `undefined` si l'export n'est pas une classe.
+ */
+function exportedKind(module: object, name: string): unknown {
+  const cls: unknown = Reflect.get(module, name);
+  return typeof cls === "function" ? Reflect.get(cls, entityKind) : undefined;
 }
 
 /**
@@ -182,7 +244,7 @@ export function isEntityOfKind(value: unknown, kind: string): boolean {
 export function isPgSelect(
   value: unknown,
 ): value is InstanceType<typeof PgSelectBase> {
-  return isEntityOfKind(value, "PgSelect");
+  return isEntityOfKind(value, PG_SELECT_KIND);
 }
 
 /**
