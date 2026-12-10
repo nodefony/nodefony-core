@@ -25,7 +25,9 @@ description: >
 > 🧭 **Arrivé ici directement ? Charge aussi `nodefony-dev`** (la conduite commune). Pour VOIR et
 > mesurer l'écran qui joue, `nodefony-browser`.
 
-> **Maintenance** : vérité courante, jamais un journal. Éditer en place ; historique = `git log`.
+> **Maintenance** : vérité courante, jamais un journal. Éditer en place ; historique = `git log`
+> (celui de la lib ET de cette page remonte avant leur arrivée dans le paquet : importé, jamais
+> recopié — `git log --follow` sur un fichier, `git blame` pour une ligne).
 > Les signatures de cette page sont relevées sur le source de la lib : en cas d'écart, les types
 > installés (`node_modules/nodefony/`, fichiers `.d.ts`) gagnent et cette page se corrige.
 
