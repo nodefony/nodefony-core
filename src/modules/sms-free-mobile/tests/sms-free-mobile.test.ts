@@ -401,14 +401,33 @@ describe("sms-free-mobile — configuration", () => {
     expect(message).not.toContain(KEY);
   });
 
-  it.each(["0612345678", "+33 6 12 34 56 78", "+0612345678"])(
-    "refuse une ligne hors E.164 : %s",
-    (owner) => {
-      expect(() =>
-        defineSmsFreeMobileConfig({ user: USER, key: KEY, owner }),
-      ).toThrow(/E\.164/u);
-    },
-  );
+  // Free Mobile n'a que des lignes françaises : l'écriture nationale est
+  // donc sans ambiguïté, et c'est celle qu'on recopie de son forfait.
+  it.each([
+    ["0612345678", "+33612345678"],
+    ["07 12 34 56 78", "+33712345678"],
+    ["06.12.34.56.78", "+33612345678"],
+    ["+33 6 12 34 56 78", "+33612345678"],
+    ["0033612345678", "+33612345678"],
+    ["+33612345678", "+33612345678"],
+  ])("ramène la ligne %s à %s", (owner, expected) => {
+    expect(
+      defineSmsFreeMobileConfig({ user: USER, key: KEY, owner }).owner,
+    ).toBe(expected);
+  });
+
+  it.each([
+    "+3361234567", // un chiffre perdu — vécu à la saisie
+    "06123456789", // un chiffre de trop
+    "+0612345678",
+    "0112345678", // une ligne fixe : Free Mobile n'en remet pas
+    "+447700900123", // E.164 valide, mais pas une ligne Free Mobile
+    "06 12 34 56 7a",
+  ])("refuse %s en nommant la variable et les formes attendues", (owner) => {
+    expect(() =>
+      defineSmsFreeMobileConfig({ user: USER, key: KEY, owner }),
+    ).toThrow(/NF_SMS_FREE_MOBILE_OWNER.*0612345678 ou \+33612345678/u);
+  });
 
   it("refuse une adresse d'API qui n'est pas HTTP(S)", () => {
     expect(() =>
