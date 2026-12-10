@@ -16,9 +16,11 @@ import type { IMailMessage } from "../nodefony/interfaces/IMailMessage";
 import type { INotificationChannel } from "../nodefony/interfaces/INotificationChannel";
 import {
   EXIT_PENDING,
+  describeMissingChannel,
   describeOutcome,
   mailFromTemplate,
   readSendRequest,
+  smsFromTemplate,
 } from "../nodefony/command/notification-send";
 
 const MAIL: IMailMessage = {
@@ -226,6 +228,7 @@ describe("notification:send — lecture des options", () => {
       }),
     ).toEqual({
       kind: "template",
+      channel: "mail",
       template: "welcome",
       to: "ada@example.org",
       locale: "fr",
@@ -236,7 +239,21 @@ describe("notification:send — lecture des options", () => {
 
   it.each([
     [{ subject: "x", text: "y" }, "--to"],
-    [{ to: "a@b.c", channel: "sms", subject: "x", text: "y" }, "« sms »"],
+    [{ to: "a@b.c", channel: "push", text: "y" }, "« push »"],
+    [{ channel: "sms", text: "y" }, "E.164"],
+    [
+      { to: "+33612345678", channel: "sms", subject: "x", text: "y" },
+      "ni sujet ni HTML",
+    ],
+    [
+      { to: "+33612345678", channel: "sms", html: "<p>y</p>", text: "y" },
+      "ni sujet ni HTML",
+    ],
+    [{ to: "+33612345678", channel: "sms" }, "texte manquant"],
+    [
+      { to: "+33612345678", channel: "sms", template: "w", text: "y" },
+      "texte du SMS",
+    ],
     [{ to: "a@b.c", text: "y" }, "--subject"],
     [{ to: "a@b.c", subject: "x" }, "--text"],
     [{ to: "a@b.c", template: "w", subject: "x" }, "retire --subject"],
@@ -249,6 +266,53 @@ describe("notification:send — lecture des options", () => {
     const r = readSendRequest(opts);
     expect(r.kind).toBe("error");
     expect(r.kind === "error" ? r.reason : "").toContain(named);
+  });
+
+  it("--channel sms + texte → un SMS, sans sujet ni HTML", () => {
+    expect(
+      readSendRequest({
+        channel: "sms",
+        to: " +33612345678 ",
+        text: "Sauvegarde échouée",
+      }),
+    ).toEqual({
+      kind: "sms",
+      to: "+33612345678",
+      message: { to: "+33612345678", text: "Sauvegarde échouée" },
+      timeoutMs: 30_000,
+    });
+  });
+
+  it("--channel sms + gabarit → une composition pour le canal SMS", () => {
+    expect(
+      readSendRequest({
+        channel: "sms",
+        to: "+33612345678",
+        template: "alert",
+      }),
+    ).toMatchObject({ kind: "template", channel: "sms", data: null });
+  });
+
+  it("un gabarit sans texte est refusé pour un SMS ; sinon le texte seul part", () => {
+    expect(() =>
+      smsFromTemplate("+33612345678", "w", { subject: "S", html: "<p>t</p>" }),
+    ).toThrow(
+      expect.objectContaining({ code: "NOTIFICATION_TEMPLATE_INVALID" }),
+    );
+    expect(
+      smsFromTemplate("+33612345678", "w", {
+        subject: "S",
+        text: "t",
+        html: "<p>t</p>",
+      }),
+    ).toEqual({ to: "+33612345678", text: "t" });
+  });
+
+  it("un canal absent nomme le geste qui l'inscrit", () => {
+    expect(describeMissingChannel("sms")).toContain("registerChannel");
+    expect(describeMissingChannel("mail")).toContain(
+      "NF_NOTIFICATION_MAIL_URL",
+    );
   });
 
   it("un gabarit sans sujet est refusé nommément", () => {
