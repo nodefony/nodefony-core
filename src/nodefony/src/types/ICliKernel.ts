@@ -17,7 +17,6 @@ export interface ICliKernel {
   showBanner(): void;
   blankLine(): void;
   clear(): void;
-  showAsciify(name: string | null): Promise<unknown>;
   parseCommandAsync(argv?: string[]): Promise<CommanderCommand>;
   runCommandAsync(cmd: string, args?: string[]): Promise<CommanderCommand>;
   setPackageManager(manager?: string): unknown;

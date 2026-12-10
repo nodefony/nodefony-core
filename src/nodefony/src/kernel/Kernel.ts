@@ -1091,7 +1091,6 @@ class Kernel extends Service implements IKernel {
       //parse command
       // if (this.cli && !this.command) {
       //   this.cli.clear();
-      //   await this.cli.showAsciify(this.projectName);
       //   this.cli.showBanner();
       //   await this.cli.parseCommandAsync().catch((e) => {
       //     this.log(e, "ERROR");
@@ -1169,7 +1168,7 @@ class Kernel extends Service implements IKernel {
     }
     this.preRegistered = true;
     if (this.cli) {
-      // showAsciify + showBanner sont désormais émis en TÊTE de `start()`.
+      // showBanner est désormais émis en TÊTE de `start()`.
       // On garde ici seulement la résolution debug/env/processTitle qui
       // dépend de l'instance CLI rattachée au kernel.
       this.debug = Boolean(this.cli.commander?.opts().debug) || false;

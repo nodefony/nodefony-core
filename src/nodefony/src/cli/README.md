@@ -37,7 +37,6 @@ import Command from "./command/Command";
 const cli = new Cli("my-tool", {
   version: "1.0.0",
   autostart: false,
-  asciify: false,
   signals: false,
 });
 cli.commander?.exitOverride(); // évite process.exit si commande inconnue
@@ -151,7 +150,6 @@ new Cli(name: string, container: Container | null, event: Event | false, options
 | ------------------ | ----------------- | --------- | -------------------------------------------------------------------------------------------------------- |
 | `version`          | `string`          | `"1.0.0"` | Version affichée par `-v`                                                                                |
 | `autostart`        | `boolean`         | `true`    | Lance `onStart` automatiquement                                                                          |
-| `asciify`          | `boolean`         | `true`    | Affiche le nom en ASCII art                                                                              |
 | `clear`            | `boolean`         | `true`    | Efface le terminal au démarrage                                                                          |
 | `signals`          | `boolean`         | `true`    | Gère SIGINT/SIGTERM/etc.                                                                                 |
 | `autoLogger`       | `boolean`         | `true`    | Initialise le syslog                                                                                     |
@@ -223,7 +221,7 @@ new Command(name: string, description: string, cli: Cli | CliKernel, options?: O
 
 | Option        | Type                           | Défaut         | Description                                                             |
 | ------------- | ------------------------------ | -------------- | ----------------------------------------------------------------------- |
-| `showBanner`  | `boolean`                      | `true`         | Affiche ASCII art au démarrage                                          |
+| `showBanner`  | `boolean`                      | `true`         | Affiche le nom de la commande                                           |
 | `kernelEvent` | `KernelEventKey`               | `"onRegister"` | Événement kernel déclencheur                                            |
 | `lifetime`    | `"oneshot"` \| `"longrunning"` | `"oneshot"`    | `longrunning` = daemon console : le Kernel parke au lieu de finir       |
 | `runProfile`  | `IRunProfile`                  | —              | Profil d'exécution déclaré (serveurs, boot silencieux…)                 |

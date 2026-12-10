@@ -122,7 +122,6 @@ describe("Command.setEvents — l'action câblée porte le marquage", () => {
     const { default: Cli } = await import("../Cli");
     const cli = new Cli("NODE", {
       clear: false,
-      asciify: false,
       autostart: false,
     });
     await cli.start();

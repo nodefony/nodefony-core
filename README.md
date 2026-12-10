@@ -263,12 +263,16 @@ Les mêmes sous-chemins servent le reste : `nodefony/react` pour les hooks, `nod
 évaluer une autorisation dans l'interface **avec la règle exacte du serveur** — un bouton caché parce
 que le rôle manque est caché par la même logique que celle qui refusera l'appel.
 
-> **Pourquoi TypeScript, et pas un portage vers un langage plus rapide ?** Parce que l'isomorphisme
-> se paierait exactement là. Réécrire le cœur ailleurs ferait gagner des microsecondes et perdre la
-> seule chose qu'un framework fullstack peut vraiment offrir : un contrat unique, vérifié par le
-> compilateur, du contrôleur jusqu'au composant. Ce qui coûte cher dans une application temps réel,
-> ce n'est pas le langage — c'est la frontière entre deux mondes qui doivent se redire la même chose
-> et finissent par diverger. Nodefony supprime la frontière plutôt que d'optimiser le passage.
+> **Pourquoi TypeScript, et pas un portage vers Rust ou un autre langage plus rapide ?** Parce que
+> l'isomorphisme se paierait exactement là. Réécrire le cœur ailleurs ferait gagner des
+> microsecondes et perdre la seule chose qu'un framework fullstack peut vraiment offrir : un contrat
+> unique, vérifié par le compilateur, du contrôleur jusqu'au composant. Ce qui coûte cher dans une
+> application temps réel, ce n'est pas le langage — c'est la frontière entre deux mondes qui doivent
+> se redire la même chose et finissent par diverger. Nodefony supprime la frontière plutôt que
+> d'optimiser le passage. **Rust est déjà utilisé là où il rapporte** : le build passe par rolldown,
+> écrit en Rust, et le hachage des mots de passe par `@node-rs/bcrypt`, un module natif Rust. Le
+> jour où un chemin chaud le demande, il rejoint ces briques en module natif (napi-rs), sans que
+> le framework ni les applications changent.
 
 ## Le temps réel, de bout en bout
 

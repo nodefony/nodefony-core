@@ -27,7 +27,7 @@ src/nodefony/src/command/
 - `addCommand(Ctor)` — instancie + register dans commander
 - `parseCommand(argv)` / `parseCommandAsync(argv)` — délègue à commander
 - `setCommandVersion()` — `-v/--version` auto (NE PAS appeler 2× → throws)
-- `setProcessTitle()`, `showBanner()`, `blankLine()`, `clear()`, `showAsciify()` — UI helpers
+- `setProcessTitle()`, `showBanner()`, `blankLine()`, `clear()` — UI helpers
 - `terminate(code, quiet?)` — exit propre avec event `onTerminate`
 - `niceBytes(n)` (static) — `1024` → `"1.0 KB"`, `10240` → `"10 KB"`
 
@@ -103,7 +103,7 @@ commande de module peut être SERVEUR (`servers: true` + `kernelEvent: "onPostRe
 
 ```typescript
 interface OptionsCommandInterface {
-  showBanner?: boolean; // affiche le banner ASCII
+  showBanner?: boolean; // affiche le nom de la commande en tête de sortie
   kernelEvent?: KernelEventKey; // phase d'exécution + POINT D'ARRÊT du boot
   // défaut "onRegister"
   // valeurs: onPreStart | onStart | onPreRegister | onRegister |
