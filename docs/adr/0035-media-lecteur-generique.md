@@ -747,6 +747,15 @@ le nom du manifeste d'entrée et `read(nom)`, fournis par l'application :
   signale (`random_access_indicator`, à défaut une IDR) par `prepareEntry` /
   `entrySegment`, sur une copie — la source n'est jamais réécrite.
 
+L'arrivée sert aussi le **premier segment d'un direct diffusé** : une
+diffusion en GOP ouvert commence par une image I non IDR, que le décodeur
+matériel de Chrome sur Mac refuse (`PIPELINE_ERROR_DECODE` sur une image B
+qui la suit), là où un décodeur logiciel masque l'erreur. Mesuré le
+2026-12-10 sur un vrai direct HD diffusé, 16 ouvertures à froid, hls.js réel :
+sans `entry`, 7 en erreur de décodage sur 8 ; avec `entry`
+(`<nodefony-player live entry>`), 8 images sur 8, première image 3,4–4,7 s
+après la demande.
+
 Banc (`clientMediaServerLiveChrome.test.ts`, ffmpeg en temps réel, hls.js
 réel ; mesures du 2026-12-07, Chrome de bureau) :
 
