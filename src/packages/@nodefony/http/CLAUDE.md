@@ -159,7 +159,7 @@ Chaque contexte (HTTP + WS) reçoit un `requestId` UUID v4 à la construction (`
 | Serveurs | `node:http`, `node:http2`, `ws` uniquement — jamais Bun.serve |
 | Protocol WS | Exact string match — array `['a','b']` → header `"a, b"` → ne match pas `"a"` → 1002 |
 | Binary frames | `context.send(buf, "binary")` côté serveur, `ws.send(Buffer)` côté client |
-| Broadcast | `Response.broadcast()` → `wss.clients.forEach(send)` — inclut l'émetteur |
+| Broadcast | `Response.broadcast()` → les sockets de la MÊME route (`wsBroadcastGroups.ts#BroadcastGroup`), émetteur compris — jamais `wss.clients` : un serveur sert toutes les routes d'un port, diffuser à tous écrivait dans les sockets JSON-RPC des autres routes (#1199) |
 | statusMessage | Sanitiser avec `replace(/[^\x20-\x7E]/g, "")` juste avant `ServerResponse.writeHead()` — Node.js set le natif AVANT validation → ERR_INVALID_CHAR en cascade sinon |
 | url.parse | Interdit — utiliser `new URL(str, "http://localhost")` partout |
 
