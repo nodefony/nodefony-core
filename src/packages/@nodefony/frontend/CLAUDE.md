@@ -109,6 +109,7 @@ Kernel onTerminate
 | L'hôte | Module FEUILLE : `node:*`, `nodefony/held` (le protocole seul, ~1 ms ; `nodefony` entier ~330 ms) et `vite`. Aucun import relatif (lancé en source `.ts` sous les tests). `nodefony/held` est déclaré `external` dans `rolldown.config.ts` — sinon le protocole serait recopié dans le `dist`. |
 | Config Vite | Fichier `.mjs` GÉNÉRÉ au boot dans `${root}/vite.config.generated.mjs` |
 | Plugins | Décrits en DONNÉES par chaque preset (`IFrontPreset.vitePlugins` → `IVitePluginSpec` : paquet, export, options JSON). `composePresets` (`compose.ts#composePresets`) est la source UNIQUE : le build les charge (`loadVitePlugins`), le générateur les écrit dans le `.mjs`. Plugins, `optimizeDeps` et `resolve.dedupe` ne se décident QUE dans le preset — un test importe le `.mjs` généré et compare ses plugins à ceux du build. |
+| Workers | `worker.format: "es"` — UNE constante (`compose.ts#VITE_WORKER_FORMAT`) lue par le build ET le `.mjs` généré ; le défaut `iife` de Vite refuse l'`await` de premier niveau et l'`import()` dans un Worker (#1201). |
 | Logs | `customLogger` de l'hôte → tubes (jamais l'IPC) → syslog. Niveau porté par la ligne (`parseViteHostLine`, seule lecture de `formatViteHostLog`) ; une ligne sans marque prend le niveau de son flux. |
 | Cleanup | `HostHolder.stop` : `stop` par le canal, arbre tué au-delà de 3 s (`signalProcessGroup`), mort attendue (`waitAllDead`). Teneur mort → l'hôte perd son canal et sort : aucun orphelin. |
 | Multi-bundles | **Une seule instance Vite multi-entry** (rolldown-style `input` map) |

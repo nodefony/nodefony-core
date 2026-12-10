@@ -390,6 +390,14 @@ Basculer `precompress` reconstruit l'interface au build suivant, sans `--force` 
 dans l'empreinte du build, comme les versions. `nodefony proxy:generate nginx` lit la même liste et
 donne aux fichiers d'un bundle le même cache que le serveur.
 
+Les **Workers** se construisent en module ES (`worker.format: "es"`, posé par le framework au
+build comme au développement) : un Worker créé par
+`new Worker(new URL("./x.worker.ts", import.meta.url), { type: "module" })` peut faire un `await`
+de premier niveau — charger un module WebAssembly, par exemple — et importer dynamiquement. Le
+défaut de Vite (`iife`) refuse les deux et fait échouer `frontend:build`. Un Worker classique
+(sans `type: "module"`) reste valide tant qu'il n'importe rien ; dès qu'il importe, lui donner
+`{ type: "module" }`.
+
 Une interface PRÉ-BÂTIE, livrée dans un paquet npm et bâtie par sa propre config Vite, obtient la
 même liste en appelant le greffon exporté, côté bundler :
 
