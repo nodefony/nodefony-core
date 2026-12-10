@@ -1,6 +1,7 @@
 /// <reference types="node" />
 import { expect } from "vitest";
 import { EventEmitter } from "node:events";
+import { createRequire } from "node:module";
 import {
   Parser,
   ParserJson,
@@ -382,6 +383,28 @@ describe("ParserXml — corps application/xml", () => {
     (req as unknown as { charset: string }).charset = "latin1";
     const p = new ParserXml(req);
     expect(p.charset).to.equal("latin1");
+  });
+
+  it("deux corps XML simultanés partagent le chargement de xml2js, chacun son arbre", async () => {
+    const a = makeReq();
+    const b = makeReq();
+    // Le parseur écoute le flux dès sa construction : il précède le corps.
+    const pa = new ParserXml(a.req);
+    const pb = new ParserXml(b.req);
+    a.stream.emit("data", Buffer.from("<a><v>1</v></a>"));
+    b.stream.emit("data", Buffer.from("<b><v>2</v></b>"));
+    await Promise.all([pa.parse(), pb.parse()]);
+    expect(a.req.body).to.deep.equal({ a: { v: ["1"] } });
+    expect(b.req.body).to.deep.equal({ b: { v: ["2"] } });
+  });
+
+  it("un corps XML reçu charge xml2js (le chargement paresseux a bien lieu)", async () => {
+    const { req, stream } = makeReq();
+    const p = new ParserXml(req);
+    stream.emit("data", Buffer.from("<root/>"));
+    await p.parse();
+    const require = createRequire(import.meta.url);
+    expect(require.resolve("xml2js") in require.cache).to.equal(true);
   });
 });
 
