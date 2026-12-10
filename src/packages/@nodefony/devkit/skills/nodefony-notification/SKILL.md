@@ -332,6 +332,16 @@ L'APPLICATION (ou vient d'un paquet tiers). Sans fournisseur inscrit, l'envoi re
    messages rangés en base :
 
 ```ts
+// Le type du verdict vient du CŒUR, les canaux et leurs contrats du module notification.
+import { Module, type DeliveryOutcome } from "nodefony";
+import {
+  SmsChannel,
+  type IChannelDelivery,
+  type INotificationService,
+  type ISmsMessage,
+  type ISmsProvider,
+} from "@nodefony/notification";
+
 class OperatorSms implements ISmsProvider {
   readonly name = "operator";
   constructor(private readonly key: string) {}

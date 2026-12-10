@@ -243,7 +243,7 @@ source: "docs/skills/index.md"
 | [`nodefony-add-service`](nodefony-add-service.md) | — | 120 | 0 | 0 | ✅ |
 | [`nodefony-authentication`](nodefony-authentication.md) | 1.0.0 | 220 | 0 | 0 | ✅ |
 | [`nodefony-dev`](nodefony-dev.md) | 1.4.0 | 495 | 2 | 1 | ✅ |
-| [`nodefony-notification`](nodefony-notification.md) | 1.4.0 | 474 | 3 | 1 | ✅ |
+| [`nodefony-notification`](nodefony-notification.md) | 1.4.0 | 484 | 3 | 1 | ✅ |
 | [`nodefony-protect-route`](nodefony-protect-route.md) | — | 357 | 0 | 0 | ✅ |
 | [`nodefony-troubleshoot`](nodefony-troubleshoot.md) | 1.1.0 | 208 | 0 | 1 | ✅ |
 | [`nodefony-upgrade`](nodefony-upgrade.md) | 1.4.0 | 136 | 0 | 0 | ✅ |
