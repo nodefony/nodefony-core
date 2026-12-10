@@ -53,6 +53,8 @@ import { defaultAppConfig } from "../config/defaults";
 import { setRunServesTraffic } from "../config/defineEnv";
 import { applyEnvShortcuts, envShortcutsBehind } from "../config/envShortcuts";
 import {
+  envModuleSegment,
+  isAddressableModuleSegment,
   parseNfEnvOverrides,
   applyResolvedPath,
   readResolvedPath,
@@ -1955,7 +1957,19 @@ class Kernel extends Service implements IKernel {
     }
     const overrides = parseNfEnvOverrides(process.env);
     for (const ov of overrides) {
-      const mod = this.findModuleBySegment(ov.moduleSeg);
+      const matches = this.findModulesBySegment(ov.moduleSeg);
+      if (matches.length > 1) {
+        // Deux modules s'écrivent pareil (`foo-bar` et `foo_bar`, `@a/http` et
+        // `@b/http`) : poser la valeur sur le premier venu, c'est deviner — et
+        // l'ordre de chargement déciderait en silence quel module est réglé.
+        this.log(
+          `Override env ignoré : ${ov.envKey} désigne ${matches.length} modules ` +
+            `(${matches.map((m) => m.name).join(", ")}) — régler celui voulu par sa config`,
+          "WARNING",
+        );
+        continue;
+      }
+      const mod = matches[0];
       if (!mod) {
         const suggestion = closestMatch(ov.moduleSeg, this.moduleSegments());
         this.log(
@@ -2092,32 +2106,33 @@ class Kernel extends Service implements IKernel {
 
   /**
    * Résout un segment de nom de module (minuscule, issu d'un `NF__<MODULE>__…`)
-   * vers son instance : compare au **basename** du nom de module (après le `/`),
-   * insensible à la casse (`security` → `@nodefony/security`).
+   * vers son instance, par {@link envModuleSegment} (`security` →
+   * `@nodefony/security`, `sms_free_mobile` → `sms-free-mobile`).
    *
    * @param seg - segment module normalisé (minuscule).
-   * @returns le module correspondant, ou `undefined`.
+   * @returns les modules correspondants — plus d'un est une ambiguïté.
    */
-  private findModuleBySegment(seg: string): Module | undefined {
+  private findModulesBySegment(seg: string): Module[] {
+    const out: Module[] = [];
     for (const name in this.modules) {
-      const slash = name.lastIndexOf("/");
-      const base = slash >= 0 ? name.slice(slash + 1) : name;
-      if (base.toLowerCase() === seg) return this.modules[name];
+      const mod = this.modules[name];
+      if (mod !== undefined && envModuleSegment(name) === seg) out.push(mod);
     }
-    return undefined;
+    return out;
   }
 
   /**
-   * Basenames de tous les modules chargés (segment ciblable par `NF__<MODULE>__…`).
-   * Sert au « did you mean » quand le segment module d'un override ne résout pas.
+   * Segments de tous les modules chargés, tels qu'un `NF__<MODULE>__…` les
+   * écrit. Sert au « vouliez-vous dire » quand le segment d'un override ne
+   * résout pas — un nom qu'on peut réellement poser.
    *
-   * @returns la liste des basenames (ex. `security`, `http`).
+   * @returns la liste des segments (ex. `security`, `sms_free_mobile`).
    */
   private moduleSegments(): string[] {
     const out: string[] = [];
     for (const name in this.modules) {
-      const slash = name.lastIndexOf("/");
-      out.push(slash >= 0 ? name.slice(slash + 1) : name);
+      const seg = envModuleSegment(name);
+      if (isAddressableModuleSegment(seg)) out.push(seg);
     }
     return out;
   }
