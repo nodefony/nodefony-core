@@ -110,6 +110,11 @@ transaction (`{ transaction: tx }`), il ne part qu'après validation. Pour les t
 `MemoryChannel` garde chaque remise. Détail : [`docs/delivery.md`](./docs/delivery.md) et
 [`docs/custom-channel.md`](./docs/custom-channel.md).
 
+SMS et poussée vers une application mobile : le module déclare les canaux `sms` et
+`mobilePush`, un fournisseur (paquet à part) n'écrit que l'appel à son opérateur et s'inscrit par
+`registerChannel(new SmsChannel(fournisseur))` ; `MemorySmsProvider` le remplace dans un test.
+Détail : [`docs/providers.md`](./docs/providers.md).
+
 ## Configuration
 
 - `enabled` (`boolean`, défaut `true`) — interrupteur du module.

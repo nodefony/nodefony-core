@@ -288,6 +288,18 @@ boot).
   Une messagerie auto-hébergée sur le réseau privé se déclare par l'adresse de CONFIGURATION
   (`chat.allowPrivate`, écrite par l'exploitant) ; l'adresse d'un message reste jugée publique
   (S-notif-19).
+- **SMS et poussée mobile (#992)** : le module DÉCLARE les canaux `sms` (`to` E.164, `text`) et
+  `mobilePush` (`token`, `body`, `title`, `data`, `ttl`) au registre — le type du message est
+  commun à tous les fournisseurs, si bien qu'une application change de fournisseur sans changer
+  son code. Un fournisseur implémente `ISmsProvider` / `IMobilePushProvider` (`name` +
+  `deliver(message, delivery)` → verdict) et s'inscrit ENVELOPPÉ dans le canal du module
+  (`new SmsChannel(fournisseur)`) : les gardes (E.164, longueur, jeton, données bornées) jouent au
+  dépôt et à la remise pour tous. Un fournisseur qui n'écrit qu'à la ligne de son titulaire le
+  déclare (`fixedRecipient`) : tout autre numéro est refusé au dépôt
+  (`NOTIFICATION_SMS_RECIPIENT_REFUSED`, numéro jamais cité). Les faux fournisseurs en mémoire
+  (`MemorySmsProvider`, `MemoryMobilePushProvider`) passent par le vrai canal. Le contrat ne
+  grandit que par membres facultatifs (S-notif-15). Aucun SMS promotionnel : pas de désinscription
+  SMS (mot-clé STOP) dans le module, le canal n'a pas de `recipientOf`.
 
 ### N10. Un premier paquet fournisseur SMS, écrit par le dépôt — fournisseur à choisir
 

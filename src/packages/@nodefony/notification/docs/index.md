@@ -9,7 +9,7 @@ audience: [developer]
 tags: [module, notification, outbox, mail, inapp, webpush, chat]
 version: "doc"
 status: draft
-updated: 2026-12-09
+updated: 2026-12-10
 source: "src/packages/@nodefony/notification/docs/index.md"
 ---
 
@@ -110,7 +110,7 @@ export class DemoController extends Controller {
 }
 ```
 
-Un canal que le module ne livre pas (SMS) : [Écrire un canal](custom-channel.md).
+SMS et poussée mobile : le module déclare le canal, un fournisseur le remet — [SMS et poussée mobile](providers.md). Un canal qu'il ne connaît pas : [Écrire un canal](custom-channel.md).
 
 ## 🧭 Par où commencer
 
@@ -138,7 +138,8 @@ Un canal que le module ne livre pas (SMS) : [Écrire un canal](custom-channel.md
 | [`web-push`](web-push.md)                 | Web Push et VAPID, sans fournisseur payant                                                         | joindre un utilisateur absent                  |
 | [`chat`](chat.md)                         | alerter un salon Slack, Mattermost, Teams ou Discord                                               | l'astreinte, la supervision                    |
 | [`delivery`](delivery.md)                 | file, rangement en base, reprise, plusieurs instances, transaction                                 | avant la production                            |
-| [`custom-channel`](custom-channel.md)     | brancher un fournisseur SMS ou une poussée mobile native                                           | un canal que le module ne livre pas            |
+| [`providers`](providers.md)               | brancher un fournisseur SMS ou de poussée mobile ; le tester sans réseau                           | un SMS, une notification d'application mobile  |
+| [`custom-channel`](custom-channel.md)     | écrire un canal entièrement neuf (messagerie instantanée…)                                         | un canal que le module ne connaît pas          |
 | [`errors`](errors.md)                     | la cause de chaque `NOTIFICATION_*`                                                                | un refus à comprendre                          |
 
 ### [`mail`](mail.md) — le courriel par SMTP
@@ -195,11 +196,18 @@ Ce que le module promet entre `send()` et la remise : rangement en base AVANT l'
 après un redémarrage, plusieurs instances sous bail, envoi lié à une transaction — et ce qu'il ne
 promet pas (au moins une fois). À lire avant la production.
 
+### [`providers`](providers.md) — SMS et poussée mobile
+
+Le SMS et la poussée vers une application mobile n'ont pas de norme ouverte : le module livre le
+canal et ses gardes (numéro E.164, destinataire fixe, jeton, données bornées), un fournisseur
+n'écrit que l'appel à son opérateur. La page montre un fournisseur complet et le faux fournisseur
+qui sert aux tests. À lire avant d'envoyer un SMS.
+
 ### [`custom-channel`](custom-channel.md) — écrire un canal
 
-Un fournisseur SMS ou une poussée mobile native se branche comme un canal : il ne remet qu'un
+Un canal que le module ne connaît pas (messagerie instantanée, réseau interne) : il ne remet qu'un
 message, le module garde la file, les réessais et le rangement. La page montre le registre typé et
-le canal complet. À lire quand le canal voulu n'est pas livré.
+le canal complet. À lire quand ni les canaux livrés ni un fournisseur ne suffisent.
 
 ### [`errors`](errors.md) — codes d'erreur
 

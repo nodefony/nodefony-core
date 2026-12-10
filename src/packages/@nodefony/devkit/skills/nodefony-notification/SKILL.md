@@ -1,7 +1,7 @@
 ---
 name: nodefony-notification
 metadata:
-  version: 1.2.0
+  version: 1.2.1
 description: >
   Envoie un message depuis une application Nodefony par `@nodefony/notification` : courriel
   (gabarit généré, traduit, contrôlé), notification dans l'application ouverte (`inApp`), alerte
@@ -166,8 +166,12 @@ croissant) ; un refus définitif (5xx) ne se réessaie pas. L'issue se lit au jo
   et rien ne part si elle est annulée.
 - **Dans l'application, vers une messagerie d'équipe** : §2.9.
 - **Notification du navigateur, application fermée** : §2.10.
-- **Un autre canal** (SMS, poussée mobile native) : il se déclare au registre `INotificationChannelRegistry` et
-  s'inscrit par `registerChannel` avant `onReady` — documentation du module, « Écrire un canal ».
+- **SMS, poussée vers une application mobile** : le module DÉCLARE les canaux `sms` et `mobilePush`
+  (ne pas les redéclarer au registre : TS2717) ; un fournisseur s'inscrit par
+  `registerChannel(new SmsChannel(fournisseur))` avant `onReady`, et `MemorySmsProvider` le remplace
+  dans un test — documentation du module, « SMS et poussée mobile ».
+- **Un canal que le module ne connaît pas** : il se déclare au registre `INotificationChannelRegistry`
+  et s'inscrit par `registerChannel` avant `onReady` — documentation du module, « Écrire un canal ».
 
 ### 2.6 Publicité — désinscription en un clic
 
