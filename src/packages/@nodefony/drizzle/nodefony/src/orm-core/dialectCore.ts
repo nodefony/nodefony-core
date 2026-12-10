@@ -83,17 +83,36 @@ export function dialectCore(
 /**
  * Charge un module ESM de façon synchrone, dans le cache de `import`.
  *
+ * Deux mondes, un seul fichier :
+ * - **ESM** (l'application) : `require` d'un chemin résolu par
+ *   `import.meta.resolve`, donc la copie ESM du paquet, dans le cache de
+ *   `import` ;
+ * - **CommonJS** : `drizzle-kit` relit les fichiers d'entité par son propre
+ *   esbuild, qui les transpile en CommonJS et VIDE `import.meta`. Le `require`
+ *   du fichier y existe : il résout depuis le même endroit qu'un `import` et
+ *   rend la copie CommonJS — celle que les entités relues reçoivent aussi.
+ *
  * @param dialect - dialecte dont charger le module.
  * @returns l'espace de noms du module.
  * @throws Quand le module chargé n'est pas celui du dialecte.
  */
 function loadCore<K extends SqlDialect>(dialect: K): IDialectCores[K] {
-  requireModule ??= createRequire(import.meta.url);
-  // `import.meta.resolve` rend une URL ; `require` prend un CHEMIN natif
-  // (sous Windows, `D:\…` lu comme une URL désignerait le protocole `d:`).
-  const loaded: unknown = requireModule(
-    fileURLToPath(import.meta.resolve(SPECIFIERS[dialect])),
-  );
+  const specifier = SPECIFIERS[dialect];
+  let loaded: unknown;
+  // Typé comme toujours présent, absent en réalité sous CommonJS.
+  if (typeof import.meta.resolve === "function") {
+    requireModule ??= createRequire(import.meta.url);
+    // `import.meta.resolve` rend une URL ; `require` prend un CHEMIN natif
+    // (sous Windows, `D:\…` lu comme une URL désignerait le protocole `d:`).
+    loaded = requireModule(fileURLToPath(import.meta.resolve(specifier)));
+  } else if (typeof require === "function") {
+    // oxlint-disable-next-line typescript/no-require-imports -- relecture CommonJS de drizzle-kit : `import.meta` y est vide, le `require` du fichier est la seule résolution qui reste
+    loaded = require(specifier);
+  } else {
+    throw new Error(
+      `[@nodefony/drizzle] cannot load "${specifier}": neither import.meta.resolve nor require is available.`,
+    );
+  }
   if (!isDialectCoreModule(loaded, dialect)) {
     throw new Error(
       `[@nodefony/drizzle] "${SPECIFIERS[dialect]}" did not load as the ${dialect} dialect module.`,
