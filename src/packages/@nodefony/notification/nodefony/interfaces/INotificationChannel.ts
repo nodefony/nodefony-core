@@ -3,6 +3,8 @@ import type { IMailMessage } from "./IMailMessage";
 import type { IInAppMessage } from "./IInAppMessage";
 import type { IChatMessage } from "./IChatMessage";
 import type { IWebPushMessage } from "./IWebPushMessage";
+import type { ISmsMessage } from "./ISmsMessage";
+import type { IMobilePushMessage } from "./IMobilePushMessage";
 
 /**
  * Ce qu'un canal reçoit avec le message, à chaque essai : de quoi dédoublonner
@@ -117,12 +119,15 @@ export interface INotificationChannel<TMessage, TStored = TMessage> {
  */
 // L'interface EST le point d'extension (declaration merging) : un module qui
 // apporte un canal y ajoute son entrée. `mail`, `inApp`, `chat` et `webPush`
-// sont livrés par ce module.
+// sont livrés par ce module ; `sms` et `mobilePush` sont DÉCLARÉS par lui (le
+// type du message est commun), leur fournisseur vit dans un autre paquet.
 export interface INotificationChannelRegistry {
   mail: IMailMessage;
   inApp: IInAppMessage;
   chat: IChatMessage;
   webPush: IWebPushMessage;
+  sms: ISmsMessage;
+  mobilePush: IMobilePushMessage;
 }
 
 /** Nom d'un canal déclaré au registre. */

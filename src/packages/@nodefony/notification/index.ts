@@ -117,6 +117,29 @@ export {
   WEB_PUSH_DEFAULT_TTL,
 } from "./nodefony/src/channels/WebPushChannel";
 export { WEB_PUSH_MAX_PLAINTEXT_BYTES } from "./nodefony/src/channels/webPushCrypto";
+export {
+  SmsChannel,
+  MemorySmsProvider,
+  SMS_CHANNEL,
+  SMS_TEXT_MAX_LENGTH,
+  checkSmsMessage,
+  isE164,
+} from "./nodefony/src/channels/SmsChannel";
+export type {
+  ISmsChannelOptions,
+  IMemorySmsProviderOptions,
+} from "./nodefony/src/channels/SmsChannel";
+export {
+  MobilePushChannel,
+  MemoryMobilePushProvider,
+  MOBILE_PUSH_CHANNEL,
+  MOBILE_PUSH_PAYLOAD_MAX_BYTES,
+  checkMobilePushMessage,
+} from "./nodefony/src/channels/MobilePushChannel";
+export type {
+  IMobilePushChannelOptions,
+  IMemoryMobilePushProviderOptions,
+} from "./nodefony/src/channels/MobilePushChannel";
 export type {
   AttachmentSourceLookup,
   IAttachmentLimits,

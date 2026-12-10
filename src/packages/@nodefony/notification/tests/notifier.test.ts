@@ -25,13 +25,6 @@ import {
   type INotifierOptions,
 } from "../index";
 
-declare module "../nodefony/interfaces/INotificationChannel" {
-  // `mail` est déclaré par le module lui-même (IMailMessage).
-  interface INotificationChannelRegistry {
-    sms: { to: string; text: string };
-  }
-}
-
 interface ITimer {
   fn: () => void;
   at: number;

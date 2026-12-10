@@ -1,25 +1,28 @@
 ---
-title: "Écrire un canal — un fournisseur SMS, par exemple"
+title: "Écrire un canal — une messagerie instantanée, par exemple"
 navTitle: Écrire un canal
 lang: fr
 module: "@nodefony/notification"
 topic: notification-custom-channel
 section: "Messages sortants"
 audience: [developer]
-tags: [notification, channel, sms, registry, extension]
+tags: [notification, channel, registry, extension]
 order: 100
 version: "doc"
 status: draft
-updated: 2026-12-09
+updated: 2026-12-10
 source: "src/packages/@nodefony/notification/docs/custom-channel.md"
 ---
 
-# Écrire un canal — un fournisseur SMS, par exemple
+# Écrire un canal — une messagerie instantanée, par exemple
 
-> Apporter son propre canal — un fournisseur SMS, une poussée mobile native — sans recoder ni la
-> file, ni les réessais, ni le rangement.
+> Apporter un canal que le module ne connaît pas — une messagerie instantanée, un réseau interne —
+> sans recoder ni la file, ni les réessais, ni le rangement.
 
 📍 [Documentation](../../../../../docs/index.md) › [Notification](index.md) › **Écrire un canal**
+
+**Un SMS ou une poussée mobile ?** Ces canaux sont déjà déclarés par le module : on n'écrit que le
+**fournisseur**, et le canal livré apporte en plus ses gardes — [SMS et poussée mobile](providers.md).
 
 ## 📖 Lexique
 
@@ -39,7 +42,7 @@ Un canal implémente `INotificationChannel.ts#INotificationChannel` ; il s'inscr
 ## 🚀 Démarrage rapide
 
 Un canal apporté par l'application s'ajoute au registre, qui associe le NOM du canal au type de
-son message — `send("sms", …)` refuse alors à la compilation ce qui n'est pas un SMS :
+son message — `send("im", …)` refuse alors à la compilation ce qui n'est pas un message instantané :
 
 ```ts
 import type {
@@ -47,27 +50,27 @@ import type {
   INotificationService,
 } from "@nodefony/notification";
 
-interface ISms {
+interface IInstantMessage {
   to: string;
   text: string;
 }
 
 declare module "@nodefony/notification" {
   interface INotificationChannelRegistry {
-    sms: ISms;
+    im: IInstantMessage;
   }
 }
 
 // Le canal complet (fournisseur, identifiant du message) : section suivante.
-class SmsChannel implements INotificationChannel<ISms> {
-  readonly name = "sms"; // le nom, en type littéral, relie le canal au registre
+class InstantMessageChannel implements INotificationChannel<IInstantMessage> {
+  readonly name = "im"; // le nom, en type littéral, relie le canal au registre
   async deliver(): Promise<"sent"> {
     return "sent";
   }
 }
 
-export function addSms(notifications: INotificationService): void {
-  notifications.registerChannel(new SmsChannel());
+export function addInstantMessages(notifications: INotificationService): void {
+  notifications.registerChannel(new InstantMessageChannel());
 }
 ```
 
@@ -86,9 +89,9 @@ import type {
   IChannelDelivery,
 } from "@nodefony/notification";
 
-class SmsChannel implements INotificationChannel<ISms> {
-  readonly name = "sms";
-  async deliver(message: ISms, delivery: IChannelDelivery) {
+class InstantMessageChannel implements INotificationChannel<IInstantMessage> {
+  readonly name = "im";
+  async deliver(message: IInstantMessage, delivery: IChannelDelivery) {
     // delivery.messageId : à transmettre au fournisseur qui sait dédupliquer.
     const status = await provider.send(message, {
       idempotencyKey: delivery.messageId,
@@ -115,7 +118,7 @@ second paramètre de type le dit : `INotificationChannel<IMessage, IStoredMessag
 - **TS2305 : `NotificationService` « n'existe plus »** — le fichier du `declare module` n'a ni `import` ni `export` → y ajouter un `import type` : la déclaration complète le paquet au lieu de le remplacer
 - **des messages rangés jamais repris après un redémarrage** — canal inscrit après `onReady` → l'inscrire au démarrage du module qui l'apporte
 - **un `Uint8Array` devient `{"0":37,…}` au réessai** — pas de `prepare` : la forme rangée passe par JSON → encoder les octets dans `prepare`
-- **un fournisseur facture deux SMS identiques** — réessai sans clé d'idempotence → transmettre `delivery.messageId` au fournisseur
+- **le destinataire reçoit deux messages identiques** — réessai sans clé d'idempotence → transmettre `delivery.messageId` au fournisseur
 
 ## 🧪 Tests
 
@@ -128,4 +131,4 @@ Dans `src/packages/@nodefony/notification/tests/` :
 ## 🔗 Pour aller plus loin
 
 - ⬆️ **Retour au hub** : [Notification — vue d'ensemble](index.md) · [Toute la documentation](../../../../../docs/index.md)
-- 🧭 **Pages sœurs** : [Garanties de livraison](delivery.md) · [Erreurs](errors.md)
+- 🧭 **Pages sœurs** : [SMS et poussée mobile](providers.md) · [Garanties de livraison](delivery.md) · [Erreurs](errors.md)

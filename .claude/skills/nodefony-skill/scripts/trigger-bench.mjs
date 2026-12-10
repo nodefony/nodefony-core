@@ -270,6 +270,8 @@ const CASES = [
   ["mon mail arrive en spam", "nodefony-notification"],
   ["le mail s'affiche mal dans Gmail", "nodefony-notification"],
   ["configurer SMTP et Mailpit", "nodefony-notification"],
+  ["envoyer un SMS de confirmation", "nodefony-notification"],
+  ["brancher un fournisseur SMS", "nodefony-notification"],
   ["expose un service gRPC", "nodefony-add-grpc-service"],
   [
     "un client Go doit appeler l'application avec un contrat protobuf",

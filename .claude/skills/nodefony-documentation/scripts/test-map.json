@@ -944,6 +944,11 @@
   "notification-chat": {
     "unit": ["src/packages/@nodefony/notification/tests/chatChannel.test.ts"]
   },
+  "notification-providers": {
+    "unit": [
+      "src/packages/@nodefony/notification/tests/providerChannels.test.ts"
+    ]
+  },
   "notification-custom-channel": {
     "unit": [
       "src/packages/@nodefony/notification/tests/notifier.test.ts",

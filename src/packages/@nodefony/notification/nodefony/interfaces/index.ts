@@ -19,6 +19,11 @@ export type {
 } from "./IMailMessage";
 export type { IInAppMessage } from "./IInAppMessage";
 export type { IChatMessage } from "./IChatMessage";
+export type { ISmsMessage, ISmsProvider } from "./ISmsMessage";
+export type {
+  IMobilePushMessage,
+  IMobilePushProvider,
+} from "./IMobilePushMessage";
 export type {
   IWebPushExpiry,
   IWebPushMessage,
