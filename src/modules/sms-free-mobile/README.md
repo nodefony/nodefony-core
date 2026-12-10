@@ -36,7 +36,7 @@ et modèle à copier pour écrire son propre fournisseur.
    ```
 
 Sans variables, le module reste inerte. Deux variables sur trois, ou une ligne qui
-n'est pas en E.164, et le démarrage s'arrête en nommant ce qui manque.
+n'est pas un mobile français (`0612345678` ou `+33612345678`, espaces tolérés), et le démarrage s'arrête en nommant ce qui manque.
 
 ## Limites
 
@@ -69,7 +69,7 @@ src/modules/sms-free-mobile/
 ├── index.ts                              ← le Module : valide la config, inscrit le canal
 ├── nodefony/
 │   ├── config/config.ts                  ← schéma Zod = source unique des défauts
-│   ├── config/defineModuleConfig.ts      ← validation (trio complet, E.164), gel
+│   ├── config/defineModuleConfig.ts      ← validation (trio complet, ligne), gel
 │   └── src/FreeMobileSmsProvider.ts      ← fournisseur : un POST, un verdict
 ├── docs/index.md                         ← documentation, surfacée dans Studio
 └── tests/

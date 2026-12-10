@@ -34,7 +34,8 @@ class SmsFreeMobileModule extends Module<ISmsFreeMobileConfig> {
 
   /**
    * Valide la config au boot : un jeu d'identifiants incomplet ou une ligne
-   * hors E.164 interrompt le démarrage, en nommant la variable.
+   * qui n'est pas un mobile français interrompt le démarrage, en nommant la
+   * variable ; `0612345678` est ramené à `+33612345678`.
    */
   override async onKernelRegister(): Promise<this> {
     this.options = defineSmsFreeMobileConfig(this.options);
