@@ -1,7 +1,7 @@
 import { describe, it, expect, afterEach } from "vitest";
 import { fork, type ChildProcess } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { createClient, type RedisClientType } from "redis";
+import { createClient, type RedisClientType } from "@redis/client";
 import {
   REDIS_GATE,
   gateValue,

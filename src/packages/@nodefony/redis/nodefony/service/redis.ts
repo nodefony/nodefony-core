@@ -9,7 +9,7 @@ import {
   type Message,
   type Pci,
 } from "nodefony";
-import type { RedisClientType } from "redis";
+import type { RedisClientType } from "@redis/client";
 import Connection from "../src/Connection";
 import { buildClientOptions } from "../src/buildClientOptions";
 import { resolveKeyPrefix } from "../src/keyNamespace";

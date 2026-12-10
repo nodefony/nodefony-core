@@ -45,7 +45,7 @@ describe.skipIf(!URL)(
     };
 
     beforeAll(async () => {
-      const { createClient } = await import("redis");
+      const { createClient } = await import("@redis/client");
       client = createClient({ url: URL! });
       await client.connect();
       await client.flushDb();

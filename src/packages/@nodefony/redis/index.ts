@@ -17,7 +17,6 @@
  * README.md (usage humain), docs/ (doc vulgarisée surfacée dans Studio).
  */
 import { Kernel, Module, services } from "nodefony";
-import * as redis from "redis";
 import RedisService from "./nodefony/service/redis";
 import defaultConfig from "./nodefony/config/config";
 import {
@@ -88,7 +87,7 @@ class Redis extends Module<IRedisConfig> {
 }
 
 export default Redis;
-export { RedisService, redis };
+export { RedisService };
 // Stockage de session Redis (consommé par @nodefony/http via le registre IoC).
 // L'export charge le fichier → son `registerStorage("redis", …)` s'exécute.
 export { default as RedisSessionStorage } from "./nodefony/src/SessionStorage";

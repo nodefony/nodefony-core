@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { createClient } from "redis";
+import { createClient } from "@redis/client";
 import type { SessionsService } from "@nodefony/http";
 import RedisSessionStorage from "../../src/SessionStorage";
 import { RedisTokenStore } from "../../src/RedisTokenStore";
