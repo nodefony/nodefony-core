@@ -19,10 +19,10 @@
     "vite"
   ],
   "dependencies": {
-    "@angular/common": "~22.3.2",
-    "@angular/compiler": "~22.3.2",
-    "@angular/core": "~22.3.2",
-    "@angular/platform-browser": "~22.3.2",
+    "@angular/common": "~22.3.3",
+    "@angular/compiler": "~22.3.3",
+    "@angular/core": "~22.3.3",
+    "@angular/platform-browser": "~22.3.3",
     "rxjs": "^7.8.2",
     "tslib": "^2.9.1"
   },
@@ -35,11 +35,11 @@
   },
   "devDependencies": {
     "@analogjs/vite-plugin-angular": "3.1.0",
-    "@angular/compiler-cli": "22.3.2",
+    "@angular/compiler-cli": "22.3.3",
     "@nodefony/framework": "*",
     "@nodefony/frontend": "*",
     "@nodefony/http": "*",
-    "@types/node": "26.6.11",
+    "@types/node": "26.6.12",
     "nodefony": "*"
   },
   "license": "Apache-2.0"

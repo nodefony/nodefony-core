@@ -14475,7 +14475,7 @@
       "name": "nodefony-notification",
       "summary": "Envoie un message depuis une application Nodefony par `@nodefony/notification` : courriel (gabarit généré, traduit, contrôlé), notification dans l'application (`inApp`), messagerie d'équipe (`chat` : Slack, Teams, Discord), notification du navigateur (`webPush`, VAPID), SMS et poussée vers une application mobile (`sms`, `mobilePush` : brancher un fournisseur).",
       "family": "Autres",
-      "version": "1.4.0",
+      "version": "1.4.1",
       "keywords": [
         "@nodefony/notification",
         "inApp",

@@ -919,7 +919,9 @@ element`), pas le nom de la propriété. Seule une propriété inconnue des
 - Soit `--subject` + `--text`, soit `--template` (+ `--locale`, `--data`) —
   jamais les deux. `--locale` et `--data` n'existent qu'avec `--template` ;
   `--data` est un objet JSON ; `--timeout` un nombre de secondes > 0 ;
-  `--channel` vaut `mail`. Le refus nomme l'option, rien n'est envoyé.
+  `--channel` vaut `mail` (défaut) ou `sms`. Un SMS prend `--text` seul ou
+  `--template` (sa partie texte) : `--subject` et `--html` sont refusés. Le
+  refus nomme l'option, rien n'est envoyé.
 
 ### `sendAndWait` refusé avant tout dépôt
 
