@@ -37,7 +37,17 @@
  *  - `role="slider"`, `aria-valuenow/min/max`, `aria-valuetext` en clair,
  *    hauteur `aria-disabled` hors du casque (valeur gardée), tout
  *    `aria-disabled` sans tranche choisie ;
- *  - focus visible (`:focus-visible`) : le palet passe en rouge plein.
+ *  - focus visible (`:focus-visible`) : le palet passe en rouge plein ;
+ *    `showFocus(true)` le force quand la navigation de l'application porte
+ *    le focus ailleurs (jamais par défaut : un clic ne le montre pas) ;
+ *  - `step(axe, signe, taille)` : un pas demandé par l'application (une
+ *    table de touches à elle), comme une touche ; `setActive(id, oui)` : la
+ *    source « parle » (deux anneaux), à chaque CHANGEMENT d'activité.
+ *
+ * Un GESTE, pour `undo()` et le rond pointillé : un glisser entier ; ou une
+ * suite de touches ou de pas (palet, curseurs, `step`) sur la même
+ * tranche, chacune moins de `stepPauseMs` après la précédente ; `front()`
+ * (ou le double-clic) à lui seul.
  *
  * Coût : aucune boucle permanente ; un `requestAnimationFrame` au plus par
  * changement, les changements d'une même image fusionnés. Un mouvement du
@@ -51,6 +61,7 @@ import {
   PLACEMENT_MAX_ELEVATION,
   PLACEMENT_MIN_ELEVATION,
   azimuthAt,
+  crowdText,
   distanceAt,
   distanceText,
   elevationActive,
@@ -70,6 +81,7 @@ import {
   stepPlacement,
   stepSlider,
 } from "../../../model/placement";
+import { SpatialError, normalizeAzimuth } from "../../../model/spatial";
 import type {
   IPlacementGeometryOptions,
   IPlacementGrip,
@@ -81,7 +93,6 @@ import type {
   PlacementAxis,
   PlacementBackdrop,
 } from "../../../model/placement";
-import { normalizeAzimuth } from "../../../model/spatial";
 import type {
   ISourcePosition,
   ISpeaker,
@@ -145,6 +156,14 @@ export interface IPlacementControllerOptions {
    * ses pas. Négatif ou non fini : `SpatialError` `option`.
    */
   readonly snapDegrees?: number | undefined;
+  /**
+   * Pause (ms) qui clôt un geste fait de pas (défaut 1500) : un pas plus
+   * tardif, ou sur une autre tranche, en ouvre un nouveau (sa place d'avant
+   * devient le rond pointillé). Négative ou non finie : `SpatialError` `option`.
+   */
+  readonly stepPauseMs?: number | undefined;
+  /** Pavés des enceintes : leur code (défaut) ou leur nom (`speakerMarks`). */
+  readonly speakerLabels?: "code" | "name" | undefined;
   /** Défaut : `requestAnimationFrame` et `cancelAnimationFrame` de la page. */
   readonly requestFrame?: ((draw: () => void) => number) | undefined;
   readonly cancelFrame?: ((id: number) => void) | undefined;
@@ -170,6 +189,23 @@ export interface IPlacementController {
   undo(): boolean;
   /** Tourne la tranche droit devant (`onPlace`, azimut seul) ; `false` si elle y est déjà ou s'il n'y en a pas. */
   front(): boolean;
+  /**
+   * Un pas de la tranche choisie sur `axis`, vers `sign`, comme une touche
+   * (pas du clavier ; `"fine"` : le pas fin d'azimut ; `"large"` : le grand
+   * pas) : `onPlace`, rond pointillé au premier pas d'un geste, annulable par
+   * `undo()`. `false` : rien ne change (borne, hauteur grisée, aucune tranche).
+   */
+  step(axis: PlacementAxis, sign: 1 | -1, size?: "fine" | "large"): boolean;
+  /**
+   * La source `id` est active (elle parle) : deux anneaux à sa couleur. À
+   * appeler à chaque CHANGEMENT (une image, rien d'autre de repeint).
+   */
+  setActive(id: string, active: boolean): void;
+  /**
+   * Montre le palet choisi en focus (rouge plein) même sans `:focus-visible`
+   * — la navigation de l'application l'a sur lui. Défaut : `false`.
+   */
+  showFocus(on: boolean): void;
   readonly canUndo: boolean;
   readonly selected: string;
   readonly painter: IPlacementPainter;
@@ -206,6 +242,9 @@ export function createPlacementController(
   if (options.snapDegrees !== undefined)
     gripIn.snapDegrees = options.snapDegrees;
   const grip = placementGrip(gripIn);
+  const pause = options.stepPauseMs ?? 1500;
+  if (!(pause >= 0) || !Number.isFinite(pause))
+    throw new SpatialError("option", `stepPauseMs invalide : ${pause}`);
   const limits = placementLimits(options.geometry);
   const { canvas } = elements;
   const painter = createPlacementPainter(canvas, {
@@ -213,6 +252,7 @@ export function createPlacementController(
     labels: options.labels,
     geometry: options.geometry,
     maxPixelRatio: options.maxPixelRatio,
+    speakerLabels: options.speakerLabels,
   });
   if (painter === null) return null;
   const labels = options.labels ?? PLACEMENT_LABELS_FR;
@@ -227,15 +267,29 @@ export function createPlacementController(
 
   // ── L'état : une tranche par case, en tableaux typés ──
   let ids: string[] = [];
+  /** Les noms des tranches, pour les dire (palets confondus). */
+  let titles: string[] = [];
+  /** Combien d'autres partagent la place de la choisie, au dernier ARIA. */
+  let told = 0;
   let elevation = new Float64Array(0);
   let px = new Float64Array(0);
   let py = new Float64Array(0);
   let frame: IPlacementFrame = makeFrame(0);
   let selectedId = "";
   let backdrop: PlacementBackdrop = options.mode.mode;
+  const nameOf = (mode: ListeningMode) =>
+    mode.mode === "speakers" && typeof mode.layout === "string"
+      ? mode.layout
+      : "";
+  let layoutName = nameOf(options.mode);
   let ghostElevation = 0;
   let focused = false;
   let keyboardFocus = false;
+  let forcedFocus = false;
+  // Le dernier pas (instant, tranche) : un geste fait de pas.
+  let stepAt = -Infinity;
+  let stepOf = -1;
+  const speaking = new Set<string>();
   let pointerActive = false;
   let pending = false;
   let frameId = 0;
@@ -264,6 +318,7 @@ export function createPlacementController(
     return {
       azimuth: new Float64Array(capacity),
       distance: new Float64Array(capacity),
+      active: new Uint8Array(capacity),
       count: 0,
       selected: -1,
       focused: false,
@@ -278,6 +333,7 @@ export function createPlacementController(
     pending = false;
     if (disposed) return;
     frame.focused =
+      forcedFocus ||
       (focused && keyboardFocus) ||
       (hoverFocus && hovered >= 0 && hovered === frame.selected);
     frame.hovered = hovered;
@@ -331,6 +387,21 @@ export function createPlacementController(
     options.onPlace(ids[i] ?? "", patch);
   };
 
+  /**
+   * Un pas (clavier, curseur, `step`) : il continue le geste s'il suit le
+   * précédent, sur la même tranche, de moins de `stepPauseMs` ; sinon il en
+   * ouvre un (la place d'avant devient le rond pointillé).
+   */
+  const stepBy = (i: number, patch: IPlacementPatch) => {
+    const now = performance.now();
+    if (now - stepAt > pause || stepOf !== i) frame.ghost = false;
+    stepAt = now;
+    stepOf = i;
+    keepGhost(i);
+    emit(i, patch);
+    syncAria();
+  };
+
   // ── ARIA ──
   const set = (el: HTMLElement, name: string, value: string) => {
     if (el.getAttribute(name) !== value) el.setAttribute(name, value);
@@ -361,10 +432,15 @@ export function createPlacementController(
       { azimuth: az, elevation: pos.elevation, distance: pos.distance },
       labels,
       pair,
+      layoutName,
     );
     // Sans curseur de hauteur, la direction la dit (au casque, où elle compte).
     if (!withElevation && elevationActive(backdrop))
       text = `${text}, ${elevationText(pos.elevation, labels)}`;
+    // Palets confondus : qui d'autre est là (un seul nom est peint).
+    told = painter.crowd(frame, i);
+    const crowd = crowdText(titles[i] ?? "", told, labels);
+    if (crowd !== "") text = `${crowd}, ${text}`;
     set(azEl, "aria-disabled", "false");
     set(azEl, "aria-valuemin", stereo ? "-90" : "-180");
     set(azEl, "aria-valuemax", stereo ? "90" : "180");
@@ -517,6 +593,7 @@ export function createPlacementController(
     if (!moved) {
       moved = true;
       frame.ghost = false;
+      stepAt = -Infinity;
       keepGhost(i);
     }
     emit(i, patch);
@@ -580,6 +657,7 @@ export function createPlacementController(
     const i = selectedIndex();
     if (i < 0 || (frame.azimuth[i] ?? 0) === 0) return false;
     frame.ghost = false;
+    stepAt = -Infinity;
     keepGhost(i);
     turnPatch.azimuth = 0;
     emit(i, turnPatch);
@@ -608,9 +686,7 @@ export function createPlacementController(
     );
     if (patch === null) return;
     e.preventDefault();
-    keepGhost(i);
-    emit(i, patch);
-    syncAria();
+    stepBy(i, patch);
   };
 
   /** Le palet (le canvas) : la table de D14, ou celle de l'application. */
@@ -635,9 +711,7 @@ export function createPlacementController(
     schedule();
     if (patch === null) return;
     e.preventDefault();
-    keepGhost(i);
-    emit(i, patch);
-    syncAria();
+    stepBy(i, patch);
   };
 
   /** Le focus vient-il du clavier ? `:focus-visible` ; à défaut, pas d'un appui. */
@@ -720,6 +794,7 @@ export function createPlacementController(
   const setMode = (mode: ListeningMode) => {
     painter.setMode(mode); // vérifie la disposition d'abord (SpatialError)
     backdrop = mode.mode;
+    layoutName = nameOf(mode);
     syncAria();
     schedule();
   };
@@ -740,9 +815,13 @@ export function createPlacementController(
       py = new Float64Array(n);
     }
     ids = [];
+    titles = [];
     for (let i = 0; i < n; i++) {
       const s = sources.at(i);
       if (s === undefined) continue;
+      titles.push(s.name);
+      if (frame.active !== undefined)
+        frame.active[ids.length] = speaking.has(s.id) ? 1 : 0;
       ids.push(s.id);
       frame.azimuth[i] = normalizeAzimuth(s.position.azimuth);
       frame.distance[i] = s.position.distance;
@@ -781,10 +860,54 @@ export function createPlacementController(
       const i = indexOf(id);
       if (i < 0) return;
       applyLocal(i, position);
-      if (i === frame.selected) syncAria();
+      // Une autre tranche rejoint (ou quitte) la place de la choisie : à redire.
+      if (
+        i === frame.selected ||
+        (frame.selected >= 0 && painter.crowd(frame, frame.selected) !== told)
+      )
+        syncAria();
       schedule();
     },
     front,
+    step(axis, sign, size) {
+      const i = frame.selected;
+      if (i < 0) return false;
+      const patch = stepSlider(
+        axis,
+        size === "large"
+          ? sign > 0
+            ? "increaseLarge"
+            : "decreaseLarge"
+          : size === "fine"
+            ? sign > 0
+              ? "increaseFine"
+              : "decreaseFine"
+            : sign > 0
+              ? "increase"
+              : "decrease",
+        positionOf(i),
+        backdrop,
+        steps,
+        limits,
+      );
+      if (patch === null) return false;
+      stepBy(i, patch);
+      return true;
+    },
+    setActive(id, active) {
+      if (speaking.has(id) === active) return;
+      if (active) speaking.add(id);
+      else speaking.delete(id);
+      const i = indexOf(id);
+      if (i < 0 || frame.active === undefined) return;
+      frame.active[i] = active ? 1 : 0;
+      schedule();
+    },
+    showFocus(on) {
+      if (forcedFocus === on) return;
+      forcedFocus = on;
+      schedule();
+    },
     resize() {
       rectStale = true;
       const ok = painter.resize();

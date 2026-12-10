@@ -1,7 +1,7 @@
 ---
 name: nodefony-media
 metadata:
-  version: 0.9.0
+  version: 0.10.0
 description: >
   Fait entendre, mesurer et mixer le son d'une application Nodefony dans le navigateur, lit et
   sert sa vidéo sans qu'un lecteur la refuse : lecteur HLS `<nodefony-player>` (relances, langue,
@@ -313,6 +313,16 @@ jamais un état réactif mis à jour à chaque image. Profils, à passer à
   - **Le pointeur d'abord** : glisser à la souris, au trackpad, au doigt ; le double-clic et le
     clavier sont des raccourcis. Poser des boutons visibles pour `front()` et `undo()`. Pointeur
     imprécis (télécommande gyroscopique) : `grabRadius` et `snapDegrees`.
+  - **Des touches à l'application** (télécommande prise par sa navigation) : `ui.step(axe,
+signe)`, jamais `stepPlacement` puis `place` à la main — sans quoi ni rond pointillé ni
+    `undo()`. Un geste de pas se clôt après `stepPauseMs` (1500 ms) sans pas.
+  - **Son focus à elle** : la navigation de l'application porte le focus sur le palet →
+    `ui.showFocus(true)` ; compter sur `canvas.focus()` ne montre rien sans `:focus-visible`.
+  - **« Parle »** : `ui.setActive(id, on)` dans le `onChange` du témoin de parole, au
+    changement ; jamais une boucle par image, jamais un détecteur de plus pour la fenêtre.
+  - **Palets confondus** : un nom par groupe (« Basse +10 »), chaque palet à sa place. N'écarter
+    ni ne réécrire les noms soi-même : qui est là se lit dans `aria-valuetext` ou
+    `ui.painter.crowd(frame, i)`.
 - **Démontage** : `disconnect()` d'un câble absent lève `InvalidAccessError` et interrompt la
   suite du démontage. Retirer par les méthodes de la lib (`removeChannel`, `remove()`,
   `dispose()`), idempotentes ; ne pas débrancher ses nœuds à la main.

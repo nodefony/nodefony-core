@@ -574,14 +574,14 @@ implémentée en Rust, exposée par napi).
 
 **Budgets en vigueur (révision du 2026-12-06)** — gzip, socle client externe :
 
-| Sous-chemin                     | Budget                                         | Mesuré le 2026-12-06 (esbuild minifié, gzip −9)   | Budget précédent                       |
-| ------------------------------- | ---------------------------------------------- | ------------------------------------------------- | -------------------------------------- |
-| `nodefony/media`                | **6 Ko**                                       | 5,6 Ko                                            | 4 Ko (2026-12-04)                      |
-| `nodefony/media/web`            | **25 Ko**                                      | 22,0 Ko (rolldown, 2026-12-10, console branchée)  | 22 Ko (2026-12-06)                     |
-| `nodefony/media/format`         | **8 Ko**                                       | 7,0 Ko (6,8 Ko une fois le lecteur de SPS unifié) | — (entrée nouvelle)                    |
-| `nodefony/media/web/video`      | **7 Ko**                                       | 6,4 Ko                                            | — (entrée nouvelle)                    |
-| `nodefony/media/web/spatial`    | **6 Ko**                                       | 5,6 Ko (rolldown, 2026-12-10, console branchée)   | 5 Ko (4,3 Ko mesurés avant la console) |
-| `nodefony/media/web/spatial/ui` | **9,5 Ko** (8 Ko validé, relevé le 2026-12-10) | 9,3 Ko après la relecture (rolldown, 2026-12-10)  | — (entrée nouvelle)                    |
+| Sous-chemin                     | Budget                                                    | Mesuré le 2026-12-06 (esbuild minifié, gzip −9)                    | Budget précédent                       |
+| ------------------------------- | --------------------------------------------------------- | ------------------------------------------------------------------ | -------------------------------------- |
+| `nodefony/media`                | **6 Ko**                                                  | 5,6 Ko                                                             | 4 Ko (2026-12-04)                      |
+| `nodefony/media/web`            | **25 Ko**                                                 | 22,0 Ko (rolldown, 2026-12-10, console branchée)                   | 22 Ko (2026-12-06)                     |
+| `nodefony/media/format`         | **8 Ko**                                                  | 7,0 Ko (6,8 Ko une fois le lecteur de SPS unifié)                  | — (entrée nouvelle)                    |
+| `nodefony/media/web/video`      | **7 Ko**                                                  | 6,4 Ko                                                             | — (entrée nouvelle)                    |
+| `nodefony/media/web/spatial`    | **6 Ko**                                                  | 5,6 Ko (rolldown, 2026-12-10, console branchée)                    | 5 Ko (4,3 Ko mesurés avant la console) |
+| `nodefony/media/web/spatial/ui` | **11,5 Ko** (8 Ko validé, relevé deux fois le 2026-12-10) | 10,98 Ko après les retouches (rolldown, 2026-12-10) ; 9,3 Ko avant | — (entrée nouvelle)                    |
 
 **Décision (2026-12-06) : les budgets passent à 6 et 22 Ko, et les deux
 entrées nouvelles reçoivent 8 et 7 Ko.** La croissance depuis le 2026-12-04
@@ -606,7 +606,16 @@ placement est une entrée à elle, `nodefony/media/web/spatial/ui` (dossier
 2026-12-10** : 8 Ko pour 7,5 Ko mesurés alors (contrôleur, peintre,
 géométrie pure qu'ils lisent). Après la relecture de la fenêtre (survol,
 curseurs à leur axe, pointeurs imprécis, noms bornés au canvas), **9,3 Ko :
-le budget est dépassé et n'est pas relevé** — à trancher par l'auteur.
+budget relevé à 9,5 Ko par l'auteur**.
+Après les cinq retouches de D14 (un nom par groupe de palets, noms des
+enceintes, source qui parle, pas de l'application, focus montré), **10,98
+Ko : budget relevé à 11,5 Ko par l'auteur le 2026-12-10** (des fonctions
+voulues, payées seulement à l'ouverture de la fenêtre ; une image reste
+plus rapide qu'avant, 0,017 à 0,027 ms).
+Ce qui pèse (gzip, mesuré en retirant chaque part) : les groupes 0,74 Ko
+(dont l'écart des voisins 0,18 et la phrase ARIA 0,19), le pas, la source
+qui parle et le focus du contrôleur 0,14, les noms d'enceintes et les
+anneaux le reste ; 9,28 Ko avant les retouches.
 
 **Historique — décisions du 2026-12-04, remplacées par la révision ci-dessus :**
 
@@ -1166,9 +1175,59 @@ en œuvre validées par l'auteur le même jour :
   dimensionné que sur enceintes. `resize()` est à rappeler au changement de
   `devicePixelRatio` (zoom, autre écran).
 
+**Retouches (2026-12-10), validées par l'auteur** — à l'usage de la fenêtre
+dans une application (écran lu de loin, téléphone, ordinateur) :
+
+- **un nom par groupe de palets** : un palet à moins d'un diamètre du
+  premier palet d'un groupe (une scène multipiste non placée : onze au même
+  endroit) en est (`groupPoints`, pur) ; un groupe tient dans un palet,
+  jamais une chaîne qui s'étire (« au même endroit » reste vrai). Chaque palet reste peint à sa
+  place (la vérité), la choisie dessus ; le groupe n'a qu'un nom — celui
+  de la tranche choisie si elle en est, sinon du premier — suivi de « +N »,
+  à la place d'un nom seul, jamais coupé ; `aria-valuetext` le dit (« Basse
+  et 10 autres au même endroit »). Deux noms de groupes voisins qui se
+  touchent : le second se pose une ligne au-delà, vers l'extérieur (une
+  ligne et demie au plus, dans le canvas, jamais à travers la tête), sinon
+  ils se chevauchent plutôt que de mentir sur la place. Recalcul seulement
+  quand une place, la choisie, la taille ou le mode change ; tableaux
+  typés, « +N » préparés dans l'atlas : aucun texte ni objet par image.
+  **Remplace** un premier essai qui écartait chaque nom vers la place
+  libre la plus proche : sur une scène en arc devant, des noms finissaient
+  derrière la tête (une place fausse), pour deux à trois fois le coût
+  d'une image ;
+- **noms des enceintes** : option `speakerLabels: "name"` (défaut
+  `"code"`) ; les noms viennent de la table des libellés (`speakerMarks`,
+  `\n` = à la ligne), jamais du code : aucune langue supposée. Une clé
+  `disposition/code` (`"5.1/SL"`) prime pour une disposition nommée — la
+  table française dit « Surround » en 5.1 (comme un ampli) et « Latéral »
+  en 7.1, sur les pavés comme dans `aria-valuetext` ;
+- **une source qui parle** : `setActive(id, oui)`, deux anneaux fixes à sa
+  couleur sous les palets, une image ; ni décor ni vignettes repeints ;
+  appelé au CHANGEMENT d'activité (témoin de parole), jamais par image. Un
+  halo animé aurait demandé une boucle d'images tant qu'on parle : écarté ;
+- **un pas demandé par l'application** (sa table de touches) :
+  `step(axe, signe, taille?)`, le même calcul qu'une touche (`stepSlider`),
+  par `onPlace`, avec le rond pointillé et `undo()`. **Un geste**, pour le
+  rond pointillé : un glisser entier ; `front()` à lui seul ; une suite de
+  touches ou de pas sur la même tranche, chacun moins de `stepPauseMs`
+  (1500 ms) après le précédent — une pause plus longue, une autre tranche
+  ou un glisser en ouvrent un autre. Négatif ou non fini : `SpatialError`
+  `option` ;
+- **le focus montré par l'application** : `showFocus(oui)` dessine le focus
+  rouge du palet choisi sans `:focus-visible` (la navigation de
+  l'application l'a sur lui) ; faux par défaut, si bien qu'au pointeur le
+  rouge ne vient toujours pas.
+
+Coût mesuré (Chrome sans écran, Mac, onze palets, 7.1, textes × 1,2,
+confondus ou en arc, une tranche déplacée à chaque image ou aucune) : une
+image 0,017 à 0,027 ms, groupes compris (0,026 à 0,030 ms avant les
+retouches, même banc ; 0,056 à 0,071 ms avec le premier essai) ;
+`setActive` et `showFocus` coûtent une image. Poids : voir D13.
+
 [NV] sous un vrai pointeur (souris, doigt, stylet), un vrai lecteur d'écran
 et à la télécommande : les tests tournent sous Node, sur un contexte 2D et
-des éléments factices.
+des éléments factices. [NV] le coût sur une petite machine : mesuré sur Mac
+seulement.
 
 #### Ce que la lib ne fait pas
 

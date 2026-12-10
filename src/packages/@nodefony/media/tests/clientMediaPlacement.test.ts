@@ -23,10 +23,12 @@ import {
   arrangePlacement,
   azimuthAt,
   azimuthText,
+  crowdText,
   distanceAt,
   distanceText,
   elevationText,
   foldFront,
+  groupPoints,
   nearestPoint,
   neighbourId,
   placementGeometry,
@@ -194,6 +196,46 @@ describe("placement — proximité d'un palet", () => {
   it("le palet choisi l'emporte s'il est lui-même à portée", () => {
     expect(nearestPoint(125, 100, xs, ys, 3, 30, 0)).toBe(0);
     expect(nearestPoint(125, 100, xs, ys, 3, 20, 0)).toBe(1);
+  });
+});
+
+describe("placement — groupes de palets", () => {
+  it("à moins d'un diamètre du premier palet d'un groupe : dans ce groupe, nommé par son premier indice ; jamais une chaîne", () => {
+    const group = new Int32Array(5);
+    // 1 sur 0 (15 px < 20) ; 2 touche 1 mais pas 0 : un autre groupe ;
+    // 3 seul ; 4 sur 0.
+    const xs = Float64Array.from([0, 15, 30, 100, 0]);
+    const ys = Float64Array.from([0, 0, 0, 0, 0]);
+    expect(groupPoints(xs, ys, 5, 20, group)).toBe(3);
+    expect([...group]).toEqual([0, 0, 2, 3, 0]);
+    // Une rangée serrée (10 px) : des paires, pas un seul groupe.
+    const row = Float64Array.from([0, 10, 20, 30, 40]);
+    expect(groupPoints(row, ys, 5, 20, group)).toBe(3);
+    expect([...group]).toEqual([0, 0, 2, 2, 4]);
+    // À exactement un diamètre : ils se touchent sans se chevaucher.
+    expect(groupPoints(Float64Array.from([0, 20]), ys, 2, 20, group)).toBe(2);
+    // `count` borne la recherche ; onze confondus : un seul groupe.
+    expect(groupPoints(xs, ys, 1, 20, group)).toBe(1);
+    const same = new Float64Array(11);
+    const eleven = new Int32Array(11);
+    expect(groupPoints(same, same, 11, 20, eleven)).toBe(1);
+    expect(eleven.every((r) => r === 0)).toBe(true);
+  });
+
+  it("le dire : « Basse et 10 autres au même endroit »", () => {
+    const L = PLACEMENT_LABELS_FR;
+    expect(crowdText("Basse", 10, L)).toBe(
+      "Basse et 10 autres au même endroit",
+    );
+    expect(crowdText("Basse", 1, L)).toBe("Basse et une autre au même endroit");
+    expect(crowdText("Basse", 0, L)).toBe("");
+    const en: IPlacementLabels = {
+      ...L,
+      crowd: "{name} and {n} others here",
+      crowdOne: undefined,
+    };
+    expect(crowdText("Bass", 1, en)).toBe("Bass and 1 others here");
+    expect(crowdText("Bass", 3, { ...L, crowd: undefined })).toBe("");
   });
 });
 
@@ -786,7 +828,8 @@ describe("PlacementPainter — décor une fois, images sans texte", () => {
     if (!back || !lit || !atlas) throw new Error("trois calques attendus");
     const litCanvas = offscreen[1];
     if (litCanvas === undefined) throw new Error("calque allumé absent");
-    return { painter, main, canvas, back, lit, atlas, litCanvas };
+    const atlasCanvas = offscreen[2];
+    return { painter, main, canvas, back, lit, atlas, litCanvas, atlasCanvas };
   }
 
   it("la première image peint le décor et les vignettes ; les suivantes ne font que copier", () => {
@@ -801,14 +844,17 @@ describe("PlacementPainter — décor une fois, images sans texte", () => {
       "2 m",
       "DEVANT",
     ]);
-    // Trois vignettes : initiale + nom normal + nom gras.
+    // Trois vignettes : initiale + nom normal + nom gras ; « +1 », « +2 »
+    // (les autres d'un groupe) préparés avec elles.
     expect(atlas.of("fillText").map((a) => a[0])).toEqual([
       "H",
       "Hugo",
       "Hugo",
+      "+1",
       "Z",
       "Zola",
       "Zola",
+      "+2",
       "S",
       "Sand",
       "Sand",
@@ -974,9 +1020,9 @@ describe("PlacementPainter — décor une fois, images sans texte", () => {
     const frame = frameOf([0], [1], 0);
     painter.paint(frame);
     const n = () => [back.count("fillText"), atlas.count("fillText")];
-    expect(n()).toEqual([3, 9]);
+    expect(n()).toEqual([3, 11]);
     painter.paint(frame);
-    expect(n()).toEqual([3, 9]);
+    expect(n()).toEqual([3, 11]);
     // Mêmes noms et couleurs, objets neufs : rien (une place passe par l'image).
     painter.setSources([
       sprite("Hugo", "#6cc4ff"),
@@ -984,35 +1030,35 @@ describe("PlacementPainter — décor une fois, images sans texte", () => {
       sprite("Sand", "#6cc4ff"),
     ]);
     painter.paint(frame);
-    expect(n()).toEqual([3, 9]);
+    expect(n()).toEqual([3, 11]);
     painter.setSources([sprite("Verne", "#6fbf73")]);
     painter.paint(frame);
-    expect(n()).toEqual([3, 12]);
+    expect(n()).toEqual([3, 14]);
     painter.setSources([sprite("Verne", "#ff0000")]);
     painter.paint(frame);
-    expect(n()).toEqual([3, 15]);
+    expect(n()).toEqual([3, 17]);
     painter.setTheme({ ...PLACEMENT_THEME, active: "#ff0" });
     painter.paint(frame);
-    expect(n()).toEqual([6, 18]);
+    expect(n()).toEqual([6, 20]);
     // Le mode : le décor seul, les vignettes n'en dépendent pas.
     painter.setMode(STEREO);
     painter.paint(frame);
-    expect(n()).toEqual([9, 18]);
+    expect(n()).toEqual([9, 20]);
     painter.setMode(STEREO);
     painter.paint(frame);
-    expect(n()).toEqual([9, 18]);
+    expect(n()).toEqual([9, 20]);
     // Même taille, même densité : rien.
     expect(painter.resize()).toBe(true);
     painter.paint(frame);
-    expect(n()).toEqual([9, 18]);
+    expect(n()).toEqual([9, 20]);
     canvas.rect.width = 300;
     painter.resize();
     painter.paint(frame);
-    expect(n()).toEqual([12, 21]);
+    expect(n()).toEqual([12, 23]);
     vi.stubGlobal("devicePixelRatio", 1);
     painter.resize();
     painter.paint(frame);
-    expect(n()).toEqual([15, 24]);
+    expect(n()).toEqual([15, 26]);
     expect(canvas.width).toBe(300);
   });
 
@@ -1110,6 +1156,469 @@ describe("PlacementPainter — décor une fois, images sans texte", () => {
           expect(shown.some((n) => n.endsWith("…"))).toBe(true);
           expect(shown).not.toContain(names[2]);
         }
+  });
+
+  /** Les noms copiés de l'atlas (x, y, largeur, hauteur, px CSS) dans l'ordre de l'image. */
+  const nameRects = (t: ReturnType<typeof setup>) =>
+    t.main.calls
+      .filter(
+        (c) =>
+          c.op === "drawImage" &&
+          c.args[0] === t.atlasCanvas &&
+          Number(c.args[1]) > 0,
+      )
+      .map((c) => ({
+        x: Number(c.args[5]),
+        y: Number(c.args[6]),
+        w: Number(c.args[7]),
+        h: Number(c.args[8]),
+      }));
+  /** Deux rectangles se recouvrent-ils (au-delà du pixel d'écran) ? */
+  const overlap = (
+    a: { x: number; y: number; w: number; h: number },
+    b: { x: number; y: number; w: number; h: number },
+  ) =>
+    a.x < b.x + b.w - 1 &&
+    b.x < a.x + a.w - 1 &&
+    a.y < b.y + b.h - 1 &&
+    b.y < a.y + a.h - 1;
+
+  /** Largeur d'un texte au corps de la police posée (≈ 0,6 em par signe, gras). */
+  const realistic = (cx: FakeContext) => {
+    cx.measureText = (text: string) => {
+      const px = Number(/(\d+(?:\.\d+)?)px/.exec(cx.font)?.[1] ?? 10);
+      return { width: text.length * px * 0.6 };
+    };
+  };
+  /** Les pavés d'enceinte du décor (gauche, haut, droite, bas), lus sur leurs `arcTo`. */
+  const speakerRects = (back: FakeContext) => {
+    const arcs = back.of("arcTo");
+    const out: { x: number; y: number; w: number; h: number }[] = [];
+    for (let k = 0; k + 3 < arcs.length; k += 4) {
+      const first = arcs[k] ?? [];
+      const third = arcs[k + 2] ?? [];
+      const x = Number(third[0]);
+      const y = Number(first[1]);
+      out.push({ x, y, w: Number(first[0]) - x, h: Number(first[3]) - y });
+    }
+    return out;
+  };
+
+  // Le Blues multipiste : onze pistes, toutes au même endroit tant qu'on ne les place pas.
+  const BLUES = [
+    "Grosse caisse",
+    "Caisse claire",
+    "Tom",
+    "Overheads",
+    "Basse",
+    "Guitare acoustique",
+    "Dobro",
+    "Guitare électrique",
+    "Violon",
+    "Piano",
+    "Voix",
+  ];
+  /**
+   * Les noms copiés de l'atlas, lus : le texte peint dans la source copiée
+   * (`+N` compris), gras ou non, et la place à l'écran (px CSS, ×2).
+   */
+  const labelsOf = (t: ReturnType<typeof setup>) => {
+    // L'atlas en service : depuis son dernier effacement.
+    const from = t.atlas.calls.findLastIndex((c) => c.op === "clearRect");
+    const texts = t.atlas.calls
+      .slice(from)
+      .filter((c) => c.op === "fillText")
+      .map((c) => c.args);
+    return t.main.calls
+      .filter(
+        (c) =>
+          c.op === "drawImage" &&
+          c.args[0] === t.atlasCanvas &&
+          Number(c.args[1]) > 0,
+      )
+      .map((c) => {
+        const sx = Number(c.args[1]) / 2;
+        const sy = Number(c.args[2]) / 2;
+        const w = Number(c.args[7]);
+        const h = Number(c.args[8]);
+        const hit = texts.find(
+          (a) =>
+            Number(a[1]) > sx &&
+            Number(a[1]) < sx + w &&
+            Number(a[2]) > sy &&
+            Number(a[2]) < sy + h,
+        );
+        const first = hit?.[0];
+        const text = typeof first === "string" ? first : "";
+        // Le gras : la colonne la plus à droite des deux du même nom.
+        const xs = texts
+          .filter((a) => a[0] === text && Number(a[2]) === Number(hit?.[2]))
+          .map((a) => Number(a[1]));
+        return {
+          text,
+          bold: xs.length === 2 && Number(hit?.[1]) === Math.max(...xs),
+          alpha: c.alpha,
+          x: Number(c.args[5]),
+          y: Number(c.args[6]),
+          w,
+          h,
+        };
+      });
+  };
+  /** Les palets copiés (colonne 0 de l'atlas) : leur centre, px CSS. */
+  const pucksOf = (t: ReturnType<typeof setup>) =>
+    t.main.calls
+      .filter(
+        (c) =>
+          c.op === "drawImage" &&
+          c.args[0] === t.atlasCanvas &&
+          Number(c.args[1]) === 0,
+      )
+      .map((c) => ({
+        x: Number(c.args[5]) + Number(c.args[7]) / 2,
+        y: Number(c.args[6]) + Number(c.args[8]) / 2,
+        alpha: c.alpha,
+        /** La rangée de l'atlas : la tranche. */
+        row: Number(c.args[2]),
+      }));
+
+  it("groupe : un seul nom pour des palets confondus — la choisie si elle en est, sinon le premier — suivi de « +N » ; chaque palet à sa place, la choisie dessus", () => {
+    const t = setup(SEVEN, {}, BLUES);
+    const same = BLUES.map(() => 0);
+    const one = BLUES.map(() => 1);
+    t.painter.paint(frameOf(same, one, -1));
+    let shown = labelsOf(t);
+    expect(shown.map((l) => [l.text, l.bold])).toEqual([
+      ["Grosse caisse", false],
+      ["+10", false],
+    ]);
+    // « +N » collé au nom, même rangée d'écran.
+    const [name, plus] = shown;
+    expect(plus?.x).toBe((name?.x ?? 0) + (name?.w ?? 0));
+    expect(plus?.y).toBe(name?.y);
+    // Onze palets copiés, tous au même point.
+    const pucks = pucksOf(t);
+    expect(pucks).toHaveLength(11);
+    expect(new Set(pucks.map((p) => `${p.x},${p.y}`)).size).toBe(1);
+    // Le palet du nom (le premier) dessus : copié en dernier.
+    expect(pucks.at(-1)?.row).toBe(0);
+    // La Basse choisie : son nom, en gras, et le palet choisi en dernier, plein.
+    t.main.calls.length = 0;
+    t.painter.paint(frameOf(same, one, 4));
+    shown = labelsOf(t);
+    expect(shown.map((l) => [l.text, l.bold, l.alpha])).toEqual([
+      ["Basse", true, 1],
+      ["+10", false, 1],
+    ]);
+    expect(pucksOf(t).at(-1)?.alpha).toBe(1);
+    expect(pucksOf(t).at(0)?.alpha).toBe(0.5);
+    // Deux groupes : la Basse avec deux autres, et huit ailleurs.
+    const azs: number[] = BLUES.map((_, k) =>
+      k === 4 || k === 9 || k === 10 ? -40 : 50,
+    );
+    t.main.calls.length = 0;
+    t.painter.paint(frameOf(azs, one, 9));
+    shown = labelsOf(t);
+    expect(shown.map((l) => l.text)).toEqual([
+      "Grosse caisse",
+      "+7",
+      "Piano",
+      "+2",
+    ]);
+    expect(t.painter.crowd(frameOf(azs, one, 9), 9)).toBe(2);
+    expect(t.painter.crowd(frameOf(azs, one, 9), 0)).toBe(7);
+    // Une source qui quitte le groupe : recalculé (rien d'ancien ne reste).
+    azs[10] = 150;
+    t.main.calls.length = 0;
+    t.painter.paint(frameOf(azs, one, 9));
+    expect(labelsOf(t).map((l) => l.text)).toEqual([
+      "Grosse caisse",
+      "+7",
+      "Voix",
+      "Piano",
+      "+1",
+    ]);
+  });
+
+  it("groupe : jamais coupé, et devant la tête son nom reste devant — confondus et en arc, modes × échelles × formats", () => {
+    let checked = 0;
+    const bad: string[] = [];
+    for (const mode of [HRTF, SEVEN, STEREO])
+      for (const textScale of [1, 1.2])
+        for (const [w, h] of [
+          [400, 400],
+          [320, 480],
+          [600, 340],
+        ] as const) {
+          const t = setup(mode, { geometry: { textScale } }, BLUES, w, h);
+          const geo = placementGeometry(w, h, mode.mode, { textScale });
+          for (const az of [-150, -90, -60, -30, 0, 20, 60, 90, 180])
+            for (const spread of [0, 2, 7, 12])
+              for (const sel of [-1, 0, 4]) {
+                t.main.calls.length = 0;
+                // En arc autour de `az` (le rangement « Arc » de la console).
+                const azs = BLUES.map((_, k) => az + (k - 5) * spread);
+                const ds = BLUES.map(() => 1.2);
+                t.painter.paint(frameOf(azs, ds, sel));
+                const where = `${mode.mode} ×${textScale} ${w}×${h} ${az}° ±${spread} sel ${sel}`;
+                const front = azs.every((a) => Math.abs(a) <= 60);
+                for (const l of labelsOf(t)) {
+                  if (
+                    l.x < -0.01 ||
+                    l.y < -0.01 ||
+                    l.x + l.w > w + 0.01 ||
+                    l.y + l.h > h + 0.01
+                  )
+                    bad.push(`${where} : ${l.text} coupé`);
+                  if (front && l.y + l.h / 2 >= geo.cy)
+                    bad.push(`${where} : ${l.text} derrière la tête`);
+                }
+                checked++;
+              }
+        }
+    expect(bad).toEqual([]);
+    expect(checked).toBe(3 * 2 * 3 * 9 * 4 * 3);
+  });
+
+  it("groupes voisins : le second nom s'écarte d'une ligne vers l'extérieur (au-dessus devant, au-dessous derrière), sinon ils se chevauchent", () => {
+    const geo = placementGeometry(400, 400, "hrtf");
+    const line = geo.font * 1.6;
+    /** Deux palets de part et d'autre de `az`, à `d` m, juste plus loin qu'un diamètre. */
+    const pairAt = (az: number, d: number, selected = -1) => {
+      let half = 0;
+      for (
+        let a = pointOf(geo, az, d, { x: 0, y: 0 }),
+          b = pointOf(geo, az, d, { x: 0, y: 0 });
+        Math.hypot(a.x - b.x, a.y - b.y) <= 2.1 * geo.puck;
+        half += 0.25
+      ) {
+        a = pointOf(geo, az - half, d, { x: 0, y: 0 });
+        b = pointOf(geo, az + half, d, { x: 0, y: 0 });
+      }
+      return frameOf([az - half, az + half], [d, d], selected);
+    };
+    // Dans l'axe : deux groupes, deux noms à la même hauteur avant l'écart.
+    for (const [az, out] of [
+      [0, -1],
+      [180, 1],
+    ] as const) {
+      const t = setup(HRTF, {}, ["Basse", "Piano"]);
+      t.painter.paint(pairAt(az, 1.6));
+      const [a, b] = labelsOf(t);
+      // Une ligne de texte (1,6 corps), au pixel d'écran près.
+      expect(((b?.y ?? 0) - (a?.y ?? 0)) * out).toBeCloseTo(line, 0);
+      expect(t.painter.crowd(pairAt(az, 1.6), 0)).toBe(0);
+    }
+    // La choisie ne bouge pas : c'est l'autre qui s'écarte.
+    const t = setup(HRTF, {}, ["Basse", "Piano"]);
+    t.painter.paint(pairAt(0, 1.6, 1));
+    const shown = labelsOf(t);
+    expect(shown.map((l) => l.text)).toEqual(["Basse", "Piano"]);
+    expect((shown[1]?.y ?? 0) - (shown[0]?.y ?? 0)).toBeCloseTo(line, 0);
+    // Pas de ligne libre au bord du canvas : le nom reste (chevauchement).
+    for (let d = 1.6; d < 4; d += 0.05) {
+      t.main.calls.length = 0;
+      t.painter.paint(pairAt(0, d));
+      const [a, b] = labelsOf(t);
+      if ((a?.y ?? 0) - line >= 0) continue;
+      expect(b?.y).toBe(a?.y);
+      return;
+    }
+    throw new Error("aucun nom contre le bord");
+  });
+
+  it("groupes : aucun objet créé par image ; recalculés quand une place, la taille ou le mode change", () => {
+    const t = setup(HRTF, {}, ["Basse", "Guitare", "Piano"]);
+    const frame = frameOf([0, 0, 0], [1, 1, 1], 1);
+    t.painter.paint(frame);
+    const atlasCalls = t.atlas.calls.length;
+    t.main.calls.length = 0;
+    t.painter.paint(frame);
+    const first = t.main.calls.map((c) => c.op);
+    t.main.calls.length = 0;
+    frame.azimuth[2] = 1;
+    t.painter.paint(frame);
+    expect(t.main.calls.map((c) => c.op)).toEqual(first);
+    expect(t.atlas.calls.length).toBe(atlasCalls);
+    for (const op of ["fillText", "strokeText", "measureText"])
+      expect(t.main.count(op)).toBe(0);
+    // Derrière : en stéréo, replié devant, sur les deux autres.
+    frame.azimuth[2] = 180;
+    t.main.calls.length = 0;
+    t.painter.paint(frame);
+    expect(labelsOf(t).map((l) => l.text)).toEqual(["Piano", "Guitare", "+1"]);
+    t.painter.setMode(STEREO);
+    t.main.calls.length = 0;
+    t.painter.paint(frame);
+    expect(labelsOf(t).map((l) => l.text)).toEqual(["Guitare", "+2"]);
+    // Plus grand : palets et noms où les mettrait un peintre neuf.
+    t.canvas.rect.width = 600;
+    t.canvas.rect.height = 600;
+    t.painter.resize();
+    t.main.calls.length = 0;
+    t.painter.paint(frame);
+    const fresh = setup(STEREO, {}, ["Basse", "Guitare", "Piano"], 600, 600);
+    fresh.painter.paint(frame);
+    expect(labelsOf(t)).toEqual(labelsOf(fresh));
+    expect(pucksOf(t)).toEqual(pucksOf(fresh));
+  });
+
+  it('noms des enceintes (`speakerLabels: "name"`) : la table des libellés — « Surround » en 5.1, « Latéral » en 7.1 —, pavés entiers, distincts, dans le canvas', () => {
+    for (const layout of ["5.1", "7.1"] as const)
+      for (const textScale of [1, 1.2])
+        for (const [w, h] of [
+          [400, 400],
+          [320, 480],
+          [600, 340],
+          [900, 900],
+        ] as const) {
+          const offscreen = fakePage();
+          const main = fakeContext();
+          const painter = createPlacementPainter(
+            asCanvas(fakeCanvas(main, w, h)),
+            { speakerLabels: "name", geometry: { textScale } },
+          );
+          if (painter === null) throw new Error("peintre absent");
+          const back = offscreen[0]?.context;
+          if (back === undefined || back === null)
+            throw new Error("décor absent");
+          realistic(back);
+          painter.setMode({ mode: "speakers", layout });
+          painter.setSources([sprite("Hugo", "#6cc4ff")]);
+          painter.resize();
+          painter.paint(frameOf([30], [1], 0));
+          const texts = back.of("fillText").map((a) => String(a[0]));
+          expect(texts).toEqual(
+            expect.arrayContaining([
+              "Avant",
+              "gauche",
+              "droit",
+              "Centre",
+              "Caisson",
+            ]),
+          );
+          expect(texts).toContain(layout === "5.1" ? "Surround" : "Latéral");
+          expect(texts).not.toContain(
+            layout === "5.1" ? "Latéral" : "Surround",
+          );
+          for (const code of ["L", "SR", "LFE"])
+            expect(texts).not.toContain(code);
+          const rects = speakerRects(back);
+          expect(rects.length).toBe(layout === "5.1" ? 6 : 8);
+          for (let i = 0; i < rects.length; i++) {
+            const a = rects[i] ?? { x: 0, y: 0, w: 0, h: 0 };
+            expect(a.x).toBeGreaterThanOrEqual(0);
+            expect(a.y).toBeGreaterThanOrEqual(0);
+            expect(a.x + a.w).toBeLessThanOrEqual(w);
+            expect(a.y + a.h).toBeLessThanOrEqual(h);
+            for (let j = i + 1; j < rects.length; j++)
+              expect(
+                overlap(a, rects[j] ?? { x: 0, y: 0, w: 0, h: 0 }),
+                `${layout} ×${textScale} ${w}×${h} : pavés ${i} et ${j}`,
+              ).toBe(false);
+          }
+        }
+    // Un nom long d'application : le pavé reste entier dans le canvas.
+    const offscreen = fakePage();
+    const long = createPlacementPainter(
+      asCanvas(fakeCanvas(fakeContext(), 300, 300)),
+      {
+        speakerLabels: "name",
+        labels: {
+          ...PLACEMENT_LABELS_FR,
+          speakerMarks: {
+            SL: "Enceinte d'effets latérale gauche",
+            SR: "Enceinte d'effets latérale droite",
+          },
+        },
+      },
+    );
+    const longBack = offscreen[0]?.context;
+    if (long === null || longBack === undefined || longBack === null)
+      throw new Error("peintre absent");
+    realistic(longBack);
+    long.setMode(SEVEN);
+    long.setSources([sprite("Hugo", "#6cc4ff")]);
+    long.resize();
+    long.paint(frameOf([30], [1], 0));
+    for (const r of speakerRects(longBack)) {
+      expect(r.x).toBeGreaterThanOrEqual(0);
+      expect(r.x + r.w).toBeLessThanOrEqual(300);
+    }
+    // Par défaut : les codes, comme avant.
+    const t = setup(SEVEN);
+    t.painter.paint(frameOf([30], [1], 0));
+    expect(t.back.of("fillText").map((a) => String(a[0]))).toEqual(
+      expect.arrayContaining(["L", "R", "C", "LFE", "SL", "SR", "BL", "BR"]),
+    );
+  });
+
+  it("noms des enceintes : une table d'application (une autre langue), une liste d'enceintes sans nom de disposition", () => {
+    const labels: IPlacementLabels = {
+      ...PLACEMENT_LABELS_FR,
+      speakerMarks: {
+        L: "Front\nleft",
+        "5.1/SL": "Surround\nleft",
+        SL: "Side\nleft",
+      },
+    };
+    const run = (layout: "5.1" | "7.1" | readonly ISpeaker[]) => {
+      const t = setup(
+        { mode: "speakers", layout },
+        { labels, speakerLabels: "name" },
+      );
+      t.painter.paint(frameOf([30], [1], 0));
+      return t.back.of("fillText").map((a) => String(a[0]));
+    };
+    expect(run("5.1")).toEqual(
+      expect.arrayContaining(["Front", "left", "Surround", "R"]),
+    );
+    expect(run("7.1")).toEqual(expect.arrayContaining(["Side", "BL"]));
+    // Une liste : pas de clé `disposition/code`, la clé du code seule.
+    expect(run(SPEAKER_LAYOUTS["5.1"])).toEqual(
+      expect.arrayContaining(["Side"]),
+    );
+  });
+
+  it("source qui parle (`active`) : deux anneaux à sa couleur sous les palets ; sans `active`, rien", () => {
+    const t = setup(HRTF, {}, ["Hugo", "Zola", "Sand"]);
+    t.painter.setSources([
+      sprite("Hugo", "#6cc4ff"),
+      sprite("Zola", "#d9a441"),
+      sprite("Sand", "#9b7fd4"),
+    ]);
+    const frame = frameOf([-15, 40, -60], [1.5, 1, 2], 0);
+    t.main.calls.length = 0;
+    t.painter.paint(frame);
+    const quiet = t.main.calls.length;
+    t.main.calls.length = 0;
+    frame.active = new Uint8Array([0, 1, 0]);
+    t.painter.paint(frame);
+    const rings = t.main.calls.filter(
+      (c) => c.op === "stroke" && c.strokeStyle === "#d9a441",
+    );
+    expect(rings.map((c) => c.alpha)).toEqual([0.95, 0.45]);
+    const g = placementGeometry(400, 400, "hrtf");
+    const p = pointOf(g, 40, 1, { x: 0, y: 0 });
+    const radii = t.main
+      .of("arc")
+      .filter((a) => Math.abs(Number(a[0]) - p.x) < 1e-9)
+      .map((a) => Number(a[2]));
+    expect(radii).toEqual(
+      expect.arrayContaining([g.puck + g.font * 0.95, g.puck + g.font * 1.45]),
+    );
+    // Coût : deux cercles de plus (chemin, arc, trait), ni texte ni repeint.
+    expect(t.main.calls.length - quiet).toBe(6);
+    for (const op of ["fillText", "measureText"])
+      expect(t.main.count(op)).toBe(0);
+    // Les anneaux passent sous les palets : avant la première copie de vignette.
+    const firstRing = t.main.calls.findIndex(
+      (c) => c.strokeStyle === "#d9a441",
+    );
+    const firstPuck = t.main.calls.findIndex(
+      (c) => c.op === "drawImage" && c.args[0] === t.atlasCanvas,
+    );
+    expect(firstRing).toBeLessThan(firstPuck);
   });
 
   it("stéréo : une place derrière se montre repliée sur l'avant", () => {
@@ -1245,7 +1754,7 @@ describe("PlacementController — gestes, clavier, ARIA", () => {
     withSliders = true,
     withAzimuth = false,
   ) {
-    fakePage();
+    const offscreen = fakePage();
     const main = fakeContext();
     const canvas = fakeCanvas(main, 400, 400);
     const azimuthEl = fakeElement("azimuth");
@@ -1361,6 +1870,7 @@ describe("PlacementController — gestes, clavier, ARIA", () => {
       pointer,
       key,
       geo,
+      offscreen,
       get requested() {
         return requested;
       },
@@ -2145,6 +2655,203 @@ describe("PlacementController — gestes, clavier, ARIA", () => {
     expect(canvas.attrs.get("role")).toBe("application");
     expect(distance.attrs.get("role")).toBe("spinbutton");
     expect(distance.attrs.has("aria-label")).toBe(false);
+  });
+
+  it("`step` : un pas de l'application, rond pointillé au premier pas, `undo` au départ du geste", () => {
+    let now = 10_000;
+    const clock = vi.spyOn(performance, "now").mockImplementation(() => now);
+    try {
+      const t = setup(HRTF);
+      const ghosts = () =>
+        t.main.calls.filter((c) => c.op === "stroke" && c.dash.length > 0)
+          .length;
+      expect(t.controller.canUndo).toBe(false);
+      expect(t.controller.step("azimuth", 1)).toBe(true);
+      expect(t.controller.canUndo).toBe(true);
+      t.main.calls.length = 0;
+      t.flush();
+      expect(ghosts()).toBe(1);
+      now += 400;
+      t.controller.step("azimuth", 1);
+      now += 400;
+      t.controller.step("distance", -1, "large");
+      now += 400;
+      t.controller.step("azimuth", -1, "fine");
+      now += 400;
+      t.controller.step("elevation", 1);
+      expect(t.placed).toEqual([
+        ["hugo", { azimuth: -10 }],
+        ["hugo", { azimuth: -5 }],
+        ["hugo", { distance: 1 }],
+        ["hugo", { azimuth: -6 }],
+        ["hugo", { elevation: 15 }],
+      ]);
+      // ARIA suit chaque pas.
+      expect(t.canvas.attrs.get("aria-valuenow")).toBe("-6");
+      // Un seul geste : annuler revient au départ.
+      expect(t.controller.undo()).toBe(true);
+      expect(t.placed.at(-1)).toEqual([
+        "hugo",
+        { azimuth: -15, distance: 1.5, elevation: 10 },
+      ]);
+      expect(t.controller.canUndo).toBe(false);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it("`step` : une pause plus longue que `stepPauseMs`, une autre tranche, un glisser ouvrent un nouveau geste", () => {
+    let now = 10_000;
+    const clock = vi.spyOn(performance, "now").mockImplementation(() => now);
+    try {
+      const t = setup(HRTF, { stepPauseMs: 1000 });
+      t.controller.step("azimuth", 1); // −15 → −10
+      now += 999;
+      t.controller.step("azimuth", 1); // −5, même geste
+      now += 1001;
+      t.controller.step("azimuth", 1); // 0, nouveau geste (place d'avant : −5)
+      t.controller.undo();
+      expect(t.placed.at(-1)).toEqual([
+        "hugo",
+        { azimuth: -5, distance: 1.5, elevation: 10 },
+      ]);
+      // Le clavier suit la même règle.
+      now += 10;
+      t.key(t.canvas, "ArrowRight"); // 0
+      now += 5_000;
+      t.key(t.canvas, "ArrowRight"); // 5, nouveau geste
+      t.controller.undo();
+      expect(t.placed.at(-1)?.[1].azimuth).toBe(0);
+      // Une autre tranche, puis la première de nouveau, sans pause : nouveau geste.
+      now += 10;
+      t.controller.step("azimuth", 1); // hugo 0 → 5
+      t.controller.select("zola");
+      t.controller.step("azimuth", 1); // zola −60 → −55
+      t.controller.select("hugo");
+      now += 10;
+      t.controller.step("azimuth", 1); // hugo 5 → 10
+      t.controller.undo();
+      expect(t.placed.at(-1)).toEqual([
+        "hugo",
+        { azimuth: 5, distance: 1.5, elevation: 10 },
+      ]);
+      // Un glisser entre deux pas : le pas suivant ouvre un geste.
+      t.pointer("pointerdown", t.client(5, 1.5));
+      t.pointer("pointermove", t.client(30, 1.5), { dt: 5 });
+      t.pointer("pointerup", t.client(30, 1.5), { dt: 5 });
+      const dragged = t.placed.at(-1)?.[1].azimuth ?? 0;
+      now += 10;
+      t.controller.step("azimuth", 1);
+      t.controller.undo();
+      expect(t.placed.at(-1)?.[1].azimuth).toBe(dragged);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it("`step` : rien sans tranche ni au-delà d'une borne ; hauteur grisée sur enceintes ; `stepPauseMs` invalide refusé", () => {
+    const t = setup(SEVEN);
+    expect(t.controller.step("elevation", 1)).toBe(false);
+    t.controller.setPosition("hugo", at(-15, 2.5));
+    expect(t.controller.step("distance", 1)).toBe(false);
+    expect(t.controller.step("distance", -1)).toBe(true);
+    t.controller.select("inconnue");
+    expect(t.controller.step("azimuth", 1)).toBe(false);
+    for (const bad of [-1, Number.NaN, Number.POSITIVE_INFINITY])
+      expect(() => setup(HRTF, { stepPauseMs: bad })).toThrow(
+        expect.objectContaining({ name: "SpatialError", fault: "option" }),
+      );
+  });
+
+  it("`setActive` : la source parle — une image par changement, ni décor ni vignettes repeints, gardée par `setSources`", () => {
+    const t = setup(HRTF);
+    const before = t.requested;
+    const offscreenCalls = () =>
+      t.offscreen.reduce((n, c) => n + (c.context?.calls.length ?? 0), 0);
+    const kept = offscreenCalls();
+    const rings = (color: string) =>
+      t.main.calls.filter((c) => c.op === "stroke" && c.strokeStyle === color)
+        .length;
+    t.controller.setActive("zola", true);
+    expect(t.requested - before).toBe(1);
+    // Rien ne change : aucune image.
+    t.controller.setActive("zola", true);
+    expect(t.requested - before).toBe(1);
+    t.main.calls.length = 0;
+    t.flush();
+    expect(rings("#d9a441")).toBe(2);
+    expect(offscreenCalls()).toBe(kept);
+    // Une tranche inconnue : retenue, sans image.
+    t.controller.setActive("absente", true);
+    expect(t.requested - before).toBe(1);
+    // Nouvel ordre des tranches : l'activité suit l'identifiant.
+    t.controller.setSources([...SOURCES].reverse(), "hugo");
+    t.main.calls.length = 0;
+    t.flush();
+    expect(rings("#d9a441")).toBe(2);
+    expect(rings("#6cc4ff")).toBe(0);
+    t.controller.setActive("zola", false);
+    t.main.calls.length = 0;
+    t.flush();
+    expect(rings("#d9a441")).toBe(0);
+  });
+
+  it("`showFocus` : le palet choisi en focus sans `:focus-visible` ; jamais par défaut (un clic ne le montre pas)", () => {
+    const t = setup(HRTF);
+    const focusFills = () =>
+      t.main.calls.filter(
+        (c) => c.op === "fill" && c.fillStyle === PLACEMENT_THEME.focus,
+      ).length;
+    t.canvas.focusVisible = false;
+    t.pointer("pointerdown", t.client(-15, 1.5));
+    t.pointer("pointerup", t.client(-15, 1.5), { dt: 5 });
+    t.main.calls.length = 0;
+    t.flush();
+    expect(focusFills()).toBe(0);
+    const before = t.requested;
+    t.controller.showFocus(true);
+    t.controller.showFocus(true);
+    expect(t.requested - before).toBe(1);
+    t.main.calls.length = 0;
+    t.flush();
+    expect(focusFills()).toBe(1);
+    // Le focus du canvas perdu : toujours montré, c'est l'application qui le dit.
+    t.canvas.dispatch("blur", {});
+    t.main.calls.length = 0;
+    t.flush();
+    expect(focusFills()).toBe(1);
+    t.controller.showFocus(false);
+    t.main.calls.length = 0;
+    t.flush();
+    expect(focusFills()).toBe(0);
+  });
+
+  it("ARIA : palets confondus, « Hugo et 2 autres au même endroit » ; un seul nom peint", () => {
+    const t = setup();
+    for (const id of ["zola", "sand"])
+      t.controller.setPosition(id, at(-15, 1.5));
+    expect(t.canvas.attrs.get("aria-valuetext")).toBe(
+      "Hugo et 2 autres au même endroit, 15° à gauche, 1,5 m",
+    );
+    t.controller.setPosition("sand", at(90, 1));
+    expect(t.canvas.attrs.get("aria-valuetext")).toBe(
+      "Hugo et une autre au même endroit, 15° à gauche, 1,5 m",
+    );
+    t.controller.setPosition("zola", at(-60, 1.5));
+    expect(t.canvas.attrs.get("aria-valuetext")).toBe("15° à gauche, 1,5 m");
+  });
+
+  it("ARIA sur une disposition nommée : ses noms (« surround » en 5.1, « latéral » en 7.1)", () => {
+    const t = setup({ mode: "speakers", layout: "5.1" });
+    t.controller.setPosition("hugo", at(100, 1.5));
+    expect(t.canvas.attrs.get("aria-valuetext")).toBe(
+      "100° à droite, 1,5 m, entre avant droit et surround droit",
+    );
+    t.controller.setMode(SEVEN);
+    t.controller.setPosition("hugo", at(60, 1.5));
+    expect(t.canvas.attrs.get("aria-valuetext")).toBe(
+      "60° à droite, 1,5 m, entre avant droit et latéral droit",
+    );
   });
 
   it("sans contexte 2D : `null`", () => {

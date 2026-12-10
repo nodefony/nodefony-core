@@ -277,6 +277,39 @@ export function nearestPoint(
   return best;
 }
 
+/**
+ * Les GROUPES de palets : un point à moins de `gap` px (le diamètre d'un
+ * palet : ils se chevauchent) du PREMIER point d'un groupe d'avant lui
+ * entre dans ce groupe — un groupe tient donc dans un palet autour de son
+ * premier, jamais une chaîne qui s'étire (une rangée serrée fait des
+ * paires, pas un seul groupe). `group[i]` reçoit le premier indice de son
+ * groupe ; renvoie le nombre de groupes. Aucune allocation : les tableaux
+ * de l'appelant (≥ `count`).
+ */
+export function groupPoints(
+  xs: Float64Array,
+  ys: Float64Array,
+  count: number,
+  gap: number,
+  group: Int32Array,
+): number {
+  let groups = 0;
+  for (let i = 0; i < count; i++) {
+    group[i] = i;
+    for (let r = 0; r < i; r++)
+      if (
+        group[r] === r &&
+        Math.hypot((xs[i] ?? 0) - (xs[r] ?? 0), (ys[i] ?? 0) - (ys[r] ?? 0)) <
+          gap
+      ) {
+        group[i] = r;
+        break;
+      }
+    if (group[i] === i) groups++;
+  }
+  return groups;
+}
+
 // ───────────────────────── Paire active, sans allocation ─────────────────────────
 
 /**
@@ -781,8 +814,24 @@ export interface IPlacementLabels {
   readonly azimuthName: string;
   readonly distanceName: string;
   readonly elevationName: string;
-  /** Noms des enceintes, par code (`label` de la disposition) ; à défaut, le code. */
+  /**
+   * Noms des enceintes dans une phrase (`aria-valuetext`), par code (`label`
+   * de la disposition) ; une clé `disposition/code` (`"5.1/SL"`) prime pour
+   * une disposition nommée. À défaut, le code.
+   */
   readonly speakers: Readonly<Partial<Record<string, string>>>;
+  /**
+   * Noms PEINTS sur les pavés (option `speakerLabels: "name"` du peintre),
+   * mêmes clés que `speakers` ; `\n` passe à la ligne. À défaut, le code.
+   */
+  readonly speakerMarks?: Readonly<Partial<Record<string, string>>> | undefined;
+  /**
+   * Plusieurs tranches au même endroit (palets confondus) : « {name} et
+   * {n} autres au même endroit » ; `crowdOne` pour une seule autre. À
+   * défaut, rien n'est dit.
+   */
+  readonly crowd?: string | undefined;
+  readonly crowdOne?: string | undefined;
 }
 
 export const PLACEMENT_LABELS_FR: IPlacementLabels = Object.freeze({
@@ -801,6 +850,8 @@ export const PLACEMENT_LABELS_FR: IPlacementLabels = Object.freeze({
   azimuthName: "Direction",
   distanceName: "Distance",
   elevationName: "Hauteur",
+  crowd: "{name} et {n} autres au même endroit",
+  crowdOne: "{name} et une autre au même endroit",
   speakers: Object.freeze({
     L: "avant gauche",
     R: "avant droit",
@@ -808,8 +859,30 @@ export const PLACEMENT_LABELS_FR: IPlacementLabels = Object.freeze({
     LFE: "caisson de graves",
     SL: "latéral gauche",
     SR: "latéral droit",
+    "5.1/SL": "surround gauche",
+    "5.1/SR": "surround droit",
     BL: "arrière gauche",
     BR: "arrière droit",
+    TFL: "hauteur avant gauche",
+    TFR: "hauteur avant droit",
+    TBL: "hauteur arrière gauche",
+    TBR: "hauteur arrière droit",
+  }),
+  speakerMarks: Object.freeze({
+    L: "Avant\ngauche",
+    R: "Avant\ndroit",
+    C: "Centre",
+    LFE: "Caisson",
+    SL: "Latéral\ngauche",
+    SR: "Latéral\ndroit",
+    "5.1/SL": "Surround\ngauche",
+    "5.1/SR": "Surround\ndroit",
+    BL: "Arrière\ngauche",
+    BR: "Arrière\ndroit",
+    TFL: "Hauteur\navant gauche",
+    TFR: "Hauteur\navant droit",
+    TBL: "Hauteur\narrière gauche",
+    TBR: "Hauteur\narrière droit",
   }),
 });
 
@@ -844,31 +917,66 @@ export function elevationText(
   return `${Math.abs(e)}° ${e > 0 ? labels.above : labels.below}`;
 }
 
-/** Nom d'une enceinte : la table des libellés, sinon son code, sinon son canal. */
-export function speakerName(
+const speakerIn = (
+  table: Readonly<Partial<Record<string, string>>> | undefined,
+  speaker: ISpeaker,
+  layout: string,
+): string => {
+  const code = speaker.label ?? String(speaker.channel);
+  return table?.[`${layout}/${code}`] ?? table?.[code] ?? code;
+};
+
+/**
+ * Nom d'une enceinte dans une phrase : la table des libellés (la clé
+ * `disposition/code` d'abord, pour une disposition nommée), sinon son code,
+ * sinon son canal.
+ */
+export const speakerName = (
   speaker: ISpeaker,
   labels: IPlacementLabels,
-): string {
-  const code = speaker.label ?? String(speaker.channel);
-  return labels.speakers[code] ?? code;
-}
+  layout = "",
+): string => speakerIn(labels.speakers, speaker, layout);
+
+/** Nom peint sur le pavé d'une enceinte (`speakerMarks`, mêmes règles) ; `\n` : à la ligne. */
+export const speakerMark = (
+  speaker: ISpeaker,
+  labels: IPlacementLabels,
+  layout = "",
+): string => speakerIn(labels.speakerMarks, speaker, layout);
 
 /**
  * La position en clair, pour `aria-valuetext` : « 30° à droite, 1,5 m » ;
  * avec la paire qui la porte sur enceintes : « …, entre avant droit et
- * latéral droit » (une enceinte seule : son nom).
+ * latéral droit » (une enceinte seule : son nom ; `layout` : le nom de la
+ * disposition, pour ses clés `disposition/code`).
  */
 export function placementText(
   position: ISourcePosition,
   labels: IPlacementLabels,
   pair?: readonly [ISpeaker, ISpeaker],
+  layout = "",
 ): string {
   const where = `${azimuthText(position.azimuth, labels)}, ${distanceText(position.distance, labels)}`;
   if (pair === undefined) return where;
   const [a, b] = pair;
-  if (a === b || a.channel === b.channel)
-    return `${where}, ${speakerName(a, labels)}`;
-  return `${where}, ${labels.between} ${speakerName(a, labels)} ${labels.and} ${speakerName(b, labels)}`;
+  const name = (s: ISpeaker) => speakerName(s, labels, layout);
+  if (a === b || a.channel === b.channel) return `${where}, ${name(a)}`;
+  return `${where}, ${labels.between} ${name(a)} ${labels.and} ${name(b)}`;
+}
+
+/**
+ * « Basse et 10 autres au même endroit » : `others` tranches partagent la
+ * place de `name` (voir {@link groupPoints}). Aucune autre, ou pas de
+ * phrase dans les libellés : "".
+ */
+export function crowdText(
+  name: string,
+  others: number,
+  labels: IPlacementLabels,
+): string {
+  const t = others === 1 ? (labels.crowdOne ?? labels.crowd) : labels.crowd;
+  if (others < 1 || t === undefined) return "";
+  return t.replace("{name}", name).replace("{n}", String(others));
 }
 
 // ───────────────────────── Rangements ─────────────────────────
