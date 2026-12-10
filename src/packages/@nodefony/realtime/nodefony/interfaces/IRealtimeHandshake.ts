@@ -18,7 +18,7 @@ export interface IRealtimeHandshake {
   /** Cookies parsés depuis `Cookie:` (vide si en-tête absent ou mal formé). */
   readonly cookies: ReadonlyMap<string, string>;
 
-  /** URL de l'upgrade (pathname + query string), ex. `/realtime?token=...`. */
+  /** URL de l'upgrade (pathname + query string), ex. `/realtime?room=42`. Le jeton n'y est jamais : il voyage en `Authorization`. */
   readonly url: string;
 
   /** IP du client (déjà extraite — derrière proxy : voir `trust proxy`). */

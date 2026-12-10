@@ -6,15 +6,46 @@ import type {
 import { TransportState } from "../../realtime/IRealtimeTransport";
 
 /**
+ * Le moteur est-il React Native ? Il le DÉCLARE lui-même : `navigator.product`
+ * vaut `"ReactNative"` (`Libraries/Core/setUpNavigator.js`). Ce n'est pas une
+ * déduction d'une plateforme : c'est la seule façon de choisir la forme des
+ * en-têtes, que l'exécution ne trahit pas — le `WebSocket` de React Native lit
+ * un objet en second argument comme « aucun sous-protocole », sans lever, et
+ * jette alors les en-têtes en silence.
+ */
+function isReactNative(): boolean {
+  // Lu comme `unknown` : le type DOM promet un `navigator` que certains moteurs
+  // n'ont pas — par `globalThis`, son absence rend `undefined`, sans `ReferenceError`.
+  const nav: unknown = Reflect.get(globalThis, "navigator");
+  return (
+    typeof nav === "object" &&
+    nav !== null &&
+    Reflect.get(nav, "product") === "ReactNative"
+  );
+}
+
+/**
  * Un `WebSocket` dont la poignée de main porte des en-têtes. Le standard ne
- * prend que des sous-protocoles en second argument ; le `WebSocket` de Node
- * (undici) accepte aussi un objet `{ protocols, headers }` — extension
- * documentée, absente des navigateurs. Le type DOM l'ignore : la construction
- * passe par `Reflect.construct`, `instanceof` rend son type au résultat. Un
- * navigateur lit l'objet comme un sous-protocole invalide et lève : la
- * capacité se CONSTATE à la construction, elle ne se devine pas.
+ * prend que des sous-protocoles en second argument ; deux moteurs en acceptent
+ * davantage, chacun à sa façon :
  *
- * @throws TypeError — ce `WebSocket` n'accepte pas d'en-têtes
+ * - Node (undici) : un objet `{ protocols, headers }` en SECOND argument ;
+ * - React Native : `headers` dans un objet en TROISIÈME argument, les
+ *   sous-protocoles restant en second (`Libraries/WebSocket/WebSocket.js`).
+ *
+ * Chacun ignore la forme de l'autre sans lever : la forme se choisit donc sur
+ * l'identité que React Native déclare ({@link isReactNative}). Le type DOM ne
+ * connaît aucune des deux : la construction passe par `Reflect.construct`, et
+ * `instanceof` rend son type au résultat. Un navigateur lit l'objet comme un
+ * sous-protocole invalide et lève (`SyntaxError`) : son refus se CONSTATE à la
+ * construction.
+ *
+ * Limite : un décor qui pose `navigator.product = "ReactNative"` en gardant le
+ * `WebSocket` d'undici (des tests sous Node) part SANS ses en-têtes — undici
+ * ignore le troisième argument. Un tel décor injecte sa fabrique de transport.
+ *
+ * @throws TypeError — ce `WebSocket` n'accepte pas d'en-têtes (navigateur), ou
+ *   un en-tête est refusé par le transport — sans citer sa valeur
  */
 function withHeaders(
   url: string,
@@ -23,14 +54,33 @@ function withHeaders(
 ): WebSocket {
   let ws: unknown;
   try {
-    ws = Reflect.construct(WebSocket, [
-      url,
-      { protocols: protocols === undefined ? [] : [...protocols], headers },
-    ]);
+    ws = isReactNative()
+      ? Reflect.construct(WebSocket, [
+          url,
+          protocols === undefined ? null : [...protocols],
+          { headers },
+        ])
+      : Reflect.construct(WebSocket, [
+          url,
+          { protocols: protocols === undefined ? [] : [...protocols], headers },
+        ]);
   } catch (cause) {
+    // Le navigateur refuse l'objet en sous-protocole : `SyntaxError` (DOMException
+    // du même nom). Tout autre refus vient d'un en-tête invalide — sa cause cite
+    // la valeur (un cookie, un jeton) : elle n'est pas transmise.
+    if (
+      cause instanceof SyntaxError ||
+      (cause instanceof Error && cause.name === "SyntaxError")
+    ) {
+      throw new TypeError(
+        "[nodefony] en-têtes de poignée de main refusés par ce WebSocket : un navigateur authentifie la socket par son cookie de session — `token` et `headers` ne servent que hors navigateur (Node, React Native)",
+        { cause },
+      );
+    }
+    // oxlint-disable-next-line eslint/preserve-caught-error -- la cause d'origine cite la valeur de l'en-tête (cookie, jeton) : la chaîner la ferait fuiter dans tout journal ; seul son type est transmis.
     throw new TypeError(
-      "[nodefony] en-têtes de poignée de main refusés par ce WebSocket : un navigateur joint lui-même ses cookies, `headers` ne sert que sous Node",
-      { cause },
+      "[nodefony] en-tête de poignée de main refusé par le transport (nom ou valeur invalide) — valeur non citée",
+      { cause: new Error(cause instanceof Error ? cause.name : typeof cause) },
     );
   }
   if (!(ws instanceof WebSocket))
@@ -44,8 +94,9 @@ function withHeaders(
  * relaie les events. L'orchestration (reconnect, backoff, heartbeat, state machine)
  * vit AU-DESSUS dans `NodefonySocket` — qui crée un transport NEUF à chaque tentative.
  *
- * L'URL reçue est déjà normalisée (ws/wss, token) par l'appelant ; l'offre de
- * sous-protocoles aussi (cf `RealtimeTransportFactory`).
+ * L'URL reçue est déjà normalisée (ws/wss) par l'appelant, et ne porte jamais
+ * le jeton — il voyage dans `headers` ; l'offre de sous-protocoles aussi (cf
+ * `RealtimeTransportFactory`).
  */
 export class BrowserWsTransport implements IRealtimeTransport {
   private ws: WebSocket | null = null;
@@ -58,8 +109,8 @@ export class BrowserWsTransport implements IRealtimeTransport {
    * @param url - adresse `ws:`/`wss:` déjà normalisée.
    * @param protocols - sous-protocoles offerts (RFC 6455 §1.9), par préférence ;
    *   absent = aucun en-tête `Sec-WebSocket-Protocol`, le handshake d'avant #618.
-   * @param headers - en-têtes de la poignée de main, sous Node seulement
-   *   (`NodefonySocketOptions.headers`)
+   * @param headers - en-têtes de la poignée de main, hors navigateur seulement
+   *   (`NodefonySocketOptions.headers`, jeton compris)
    */
   constructor(
     private readonly url: string,

@@ -174,18 +174,43 @@ export type RealtimeState =
   "disconnected" | "connecting" | "connected" | "reconnecting" | "error";
 
 export interface NodefonySocketOptions {
+  /**
+   * Adresse du serveur temps réel. Relative (`/realtime`) dans une page,
+   * résolue sur l'adresse de la page ; ABSOLUE hors navigateur (Node,
+   * React Native) — sans page, une adresse relative est refusée en le disant.
+   */
   url?: string | undefined;
+  /**
+   * Jeton porteur (JWT, clé d'API) présenté à la poignée de main en
+   * `Authorization: Bearer …` — **hors navigateur seulement** (Node, React
+   * Native), jamais dans l'adresse (RFC 6750 §5.3, RFC 9700 §4.3.2). Dans un
+   * navigateur, dont le `WebSocket` ne pose aucun en-tête, c'est le cookie de
+   * session qui authentifie : une socket qui reçoit `token` y échoue à
+   * l'ouverture, en le disant. La sonde d'échec par défaut présente le même
+   * jeton ; une sonde fournie le reçoit en second argument. L'emporte sur un
+   * `Authorization` posé dans {@link headers}, quelle que soit sa casse. Relu à
+   * chaque tentative d'ouverture : un fournisseur de jeton renouvelé
+   * (`token: () => Promise<string>`) est réservé par l'ADR-0021.
+   *
+   * @example
+   * ```ts
+   * const socket = new NodefonySocket({
+   *   url: "wss://api.example.com/realtime",
+   *   token: accessToken,
+   * });
+   * ```
+   */
   token?: string | null | undefined;
   /**
-   * En-têtes joints à la poignée de main — **sous Node seulement**. Un
-   * navigateur joint lui-même les cookies et l'`Origin` du site, et son
-   * `WebSocket` n'accepte aucun en-tête : une socket qui en reçoit y échoue à
-   * l'ouverture, en le disant, plutôt que de partir sans. Sous Node (Node 22+,
-   * `WebSocket` d'undici), c'est ce qui porte une session :
-   * `{ cookie: "nodefony-session=…" }`, ou un jeton sans le mettre dans
-   * l'adresse : `{ authorization: "Bearer …" }`. La sonde d'échec par défaut
-   * envoie les mêmes en-têtes. Sans effet avec une fabrique de transport
-   * passée au constructeur : c'est alors elle qui ouvre.
+   * En-têtes joints à la poignée de main — **hors navigateur seulement** (Node,
+   * React Native). Un navigateur joint lui-même les cookies et l'`Origin` du
+   * site, et son `WebSocket` n'accepte aucun en-tête : une socket qui en reçoit
+   * y échoue à l'ouverture, en le disant, plutôt que de partir sans. Sous Node
+   * (Node 22+, `WebSocket` d'undici), c'est ce qui porte une session :
+   * `{ cookie: "nodefony-session=…" }` ; un jeton passe par {@link token}. La
+   * sonde d'échec par défaut envoie les mêmes en-têtes. Une fabrique de
+   * transport passée au constructeur les reçoit en troisième argument : c'est
+   * alors elle qui ouvre.
    *
    * @example
    * ```ts
@@ -305,6 +330,8 @@ const BACKPRESSURE_CLOSE_AFTER_DEFAULT = 1000;
 export type RealtimeProbe = (
   url: string,
   token: string | null,
+  /** En-têtes de la tentative sondée — `headers` et jeton, comme la poignée de main. */
+  headers?: Readonly<Record<string, string>>,
 ) => Promise<number | null>;
 
 /**
@@ -509,22 +536,76 @@ function reconnectDelay(attempt: number, base: number, max: number): number {
   return Math.max(RECONNECT_DELAY_FLOOR, Math.round(jittered));
 }
 
+/** Schéma en tête d'adresse (RFC 3986 §3.1) : ce qui distingue une adresse absolue. */
+const URL_SCHEME = /^[a-z][a-z\d+.-]*:/iu;
+
+/** Identifiants dans l'autorité (RFC 3986 §3.2.1) : un `@` avant la fin de l'hôte. */
+const URL_CREDENTIALS = /^[a-z][a-z\d+.-]*:\/\/[^/?#]*@/iu;
+
+/**
+ * Jeton recevable dans un en-tête (RFC 6750 §2.1, `b64token` élargi aux
+ * caractères visibles) : un saut de ligne ou une espace ferait lever le
+ * transport en citant la valeur — le jeton finirait dans un journal.
+ */
+const TOKEN_CHARS = /^[\x21-\x7e]+$/u;
+
+/**
+ * Adresse du document qui héberge le client — la page, ou le script d'un worker
+ * — ou `null` sans document. Se lit sur `location` et non sur `window` : React
+ * Native définit un `window` global SANS `location` (#1195) — la présence de
+ * `window` ne dit pas qu'il y a une adresse pour résoudre une adresse relative.
+ *
+ * @returns l'adresse du document, ou `null` (Node, React Native, Deno sans `--location`)
+ */
+function pageUrl(): string | null {
+  try {
+    if (typeof location === "undefined") return null;
+    const href: unknown = location.href;
+    return typeof href === "string" ? href : null;
+  } catch {
+    // Deno sans `--location` : lire `location` lève, même sous `typeof`.
+    return null;
+  }
+}
+
+/**
+ * Remplace le schéma d'une adresse en la reconstruisant, jamais par
+ * l'affectation `u.protocol = …` : le `URL` de React Native n'a pas de setter
+ * `protocol`, et l'affectation y lève.
+ *
+ * @param u - adresse lue
+ * @param scheme - schéma voulu, deux-points compris (`wss:`)
+ * @returns une adresse neuve, au schéma remplacé
+ */
+function withScheme(u: URL, scheme: string): URL {
+  return new URL(scheme + u.href.slice(u.protocol.length));
+}
+
 /**
  * Adresse WebSocket d'une URL donnée par l'application — la règle du
  * constructeur WHATWG `new WebSocket()` (`http:` → `ws:`, `https:` → `wss:`,
- * tout autre schéma refusé), plus un refus que le navigateur ne fait pas : des
- * identifiants dans l'adresse. Ils finiraient dans les journaux, l'historique et
- * les en-têtes ; le jeton passe par l'option `token`.
+ * tout autre schéma refusé), plus deux refus que le navigateur ne fait pas : des
+ * identifiants dans l'adresse (ils finiraient dans les journaux, l'historique et
+ * les en-têtes ; le jeton passe par l'option `token`), et une adresse relative
+ * sans page pour la résoudre — deviner un hôte enverrait la socket ailleurs.
  *
- * @param url - adresse absolue ou relative.
- * @param base - base de résolution d'une adresse relative.
+ * @param url - adresse absolue, ou relative à la page.
+ * @param base - adresse de la page ; `null` hors d'une page.
  * @returns l'URL `ws:`/`wss:` résolue.
- * @throws Error si l'adresse est illisible, d'un autre schéma, ou porte des identifiants.
+ * @throws Error si l'adresse est relative sans page, illisible, d'un autre
+ *   schéma, ou porte des identifiants.
  */
-function toSocketUrl(url: string, base: string): URL {
+function toSocketUrl(url: string, base: string | null): URL {
+  // Avant `new URL()` : celui de React Native ne lève pas sur une adresse
+  // relative, il la garde telle quelle — l'erreur viendrait d'ailleurs, et fausse.
+  if (base === null && !URL_SCHEME.test(url)) {
+    throw new Error(
+      `[nodefony] adresse temps réel relative sans page pour la résoudre : ${JSON.stringify(url)} — hors navigateur (Node, React Native), passer une adresse absolue (wss://hôte/chemin)`,
+    );
+  }
   let u: URL;
   try {
-    u = new URL(url, base);
+    u = base === null ? new URL(url) : new URL(url, base);
   } catch {
     // Une URL que `new URL()` refuse est une faute de frappe, pas un cas à
     // rattraper : la rendre telle quelle laisserait le transport échouer plus
@@ -533,44 +614,100 @@ function toSocketUrl(url: string, base: string): URL {
       `[nodefony] adresse du serveur temps réel illisible : ${JSON.stringify(url)}`,
     );
   }
-  if (u.protocol === "http:") u.protocol = "ws:";
-  else if (u.protocol === "https:") u.protocol = "wss:";
-  if (u.protocol !== "ws:" && u.protocol !== "wss:") {
-    throw new Error(
-      `[nodefony] schéma refusé pour le temps réel : ${u.protocol} (ws:, wss:, http: ou https: attendus)`,
-    );
-  }
-  if (u.username || u.password) {
+  // Lu sur l'adresse, pas sur `username`/`password` : ceux du `URL` de React
+  // Native ne connaissent que `http(s)` et s'arrêtent au premier `@`, fût-il
+  // dans la requête.
+  if (URL_CREDENTIALS.test(u.href)) {
     throw new Error(
       "[nodefony] identifiants refusés dans l'adresse temps réel : passer le jeton par l'option `token`",
     );
   }
-  return u;
+  // En minuscules : le `URL` WHATWG les y met, celui de React Native non.
+  const scheme = u.protocol.toLowerCase();
+  if (scheme === "http:") return withScheme(u, "ws:");
+  if (scheme === "https:") return withScheme(u, "wss:");
+  if (scheme === "ws:" || scheme === "wss:") {
+    return scheme === u.protocol ? u : withScheme(u, scheme);
+  }
+  throw new Error(
+    `[nodefony] schéma refusé pour le temps réel : ${u.protocol} (ws:, wss:, http: ou https: attendus)`,
+  );
 }
 
 /**
- * Adresse HTTP de la sonde : la même que la socket, en `http:`/`https:`, sans
- * le jeton dans la requête — il voyage en en-tête (RFC 6750 §2.1).
+ * Adresse HTTP de la sonde : la même que la socket, en `http:`/`https:`. Le
+ * jeton n'y est pas plus que dans celle de la socket : il voyage en en-tête
+ * (RFC 6750 §2.1).
  *
  * @param url - adresse `ws:`/`wss:` de la tentative
  * @returns l'adresse à sonder
  */
 function toProbeUrl(url: URL): string {
-  const u = new URL(url);
-  u.protocol = u.protocol === "wss:" ? "https:" : "http:";
-  u.searchParams.delete("token");
-  return u.toString();
+  return withScheme(url, url.protocol === "wss:" ? "https:" : "http:").href;
+}
+
+/**
+ * En-têtes de la poignée de main : ceux de l'application, plus le jeton en
+ * `Authorization: Bearer` (RFC 6750 §2.1) — jamais dans l'adresse, où il
+ * finirait dans les journaux des proxys (RFC 6750 §5.3, RFC 9700 §4.3.2), et
+ * qu'aucun authentificateur du serveur ne lit (#1196). Le jeton l'emporte sur
+ * un `Authorization` posé dans `headers`, quelle que soit sa casse : deux clés
+ * partiraient jointes (`Basic …, Bearer …`), et le serveur refuserait. Calculés
+ * à CHAQUE tentative — un jeton renouvelé sert à la reconnexion — et présentés
+ * à l'identique par la socket et par la sonde.
+ *
+ * @param token - jeton résolu de l'option `token`
+ * @param headers - option `headers`
+ * @returns les en-têtes, ou `undefined` s'il n'y en a aucun ; sans jeton,
+ *   `headers` lui-même (aucune copie)
+ * @throws TypeError si le jeton porte un caractère interdit dans un en-tête —
+ *   sans le citer
+ */
+function handshakeHeaders(
+  token: string | null | undefined,
+  headers: Readonly<Record<string, string>> | undefined,
+): Readonly<Record<string, string>> | undefined {
+  if (!token) return headers;
+  if (!TOKEN_CHARS.test(token)) {
+    throw new TypeError(
+      "[nodefony] jeton temps réel illisible pour un en-tête `Authorization` (espace, saut de ligne ou caractère non ASCII — RFC 6750 §2.1)",
+    );
+  }
+  const out: Record<string, string> = {};
+  if (headers !== undefined) {
+    for (const [name, value] of Object.entries(headers)) {
+      if (name.toLowerCase() !== "authorization") out[name] = value;
+    }
+  }
+  out.authorization = `Bearer ${token}`;
+  return out;
+}
+
+/**
+ * Deux jeux d'en-têtes sont-ils les mêmes, nom pour nom ? Une socket partagée
+ * porte UNE identité : la redemander sous une autre doit se voir.
+ */
+function sameHeaders(
+  a: Readonly<Record<string, string>> | undefined,
+  b: Readonly<Record<string, string>> | undefined,
+): boolean {
+  if (a === b) return true;
+  if (a === undefined || b === undefined) return false;
+  const keys = Object.keys(a);
+  if (keys.length !== Object.keys(b).length) return false;
+  for (const k of keys) if (a[k] !== b[k]) return false;
+  return true;
 }
 
 /**
  * Sonde par défaut : `fetch` sur l'adresse, cookies inclus (la session BFF),
- * jeton en `Authorization`, sans suivre une redirection (une porte d'entrée
- * `302` n'est pas un verdict). Rend le statut, ou `null` sans réponse.
+ * mêmes en-têtes que la poignée de main (jeton compris), sans suivre une
+ * redirection (une porte d'entrée `302` n'est pas un verdict). Rend le statut,
+ * ou `null` sans réponse.
  */
 async function fetchProbe(
   url: string,
-  token: string | null,
-  headers?: Readonly<Record<string, string>>,
+  headers: Readonly<Record<string, string>> | undefined,
 ): Promise<number | null> {
   if (typeof fetch !== "function") return null;
   const controller = new AbortController();
@@ -582,14 +719,7 @@ async function fetchProbe(
       cache: "no-store",
       redirect: "manual",
       signal: controller.signal,
-      ...(token || headers
-        ? {
-            headers: {
-              ...headers,
-              ...(token ? { authorization: `Bearer ${token}` } : {}),
-            },
-          }
-        : {}),
+      ...(headers === undefined ? {} : { headers }),
     });
     return res.status;
   } catch {
@@ -936,6 +1066,11 @@ export class NodefonySocket<
   // lue que dans l'état « connecting » avec un transport, où elle est en vol.
   private _opening: Promise<void> | null = null;
   private readonly transportFactory: RealtimeTransportFactory;
+  // Jeton et en-têtes de la DERNIÈRE tentative d'ouverture : la sonde présente
+  // exactement ce que la poignée de main a présenté. Privés au sens JavaScript :
+  // ni `console.log(socket)` ni `JSON.stringify` ne les montrent.
+  #attemptToken: string | null = null;
+  #attemptHeaders: Readonly<Record<string, string>> | undefined = undefined;
   private _state: RealtimeState = "disconnected";
   // Moteur protocole JSON-RPC 2.0 ISOMORPHE — le MÊME que la connexion serveur
   // compose (cf RealtimeController). Le client DÉLÈGUE tout le plan de contrôle
@@ -1072,8 +1207,8 @@ export class NodefonySocket<
   ) {
     this.transportFactory =
       transportFactory ??
-      ((url: string, protocols?: readonly string[]) =>
-        new BrowserWsTransport(url, protocols, opts.headers));
+      ((url, protocols, headers) =>
+        new BrowserWsTransport(url, protocols, headers));
     // Une fois par socket, jamais par trame : qui est le texte, qui est offert.
     this.codecs = frameCodecSet(opts.codec);
     this.peer.codec = this.codecs.text;
@@ -1101,6 +1236,13 @@ export class NodefonySocket<
     if (!client) {
       client = new NodefonySocket({ ...opts, url: key });
       map.set(key, client);
+    } else if (NodefonySocket.otherIdentity(opts, client.opts)) {
+      // Une socket partagée porte UNE identité par adresse : rendre celle d'un
+      // autre compte, en silence, ferait parler un utilisateur sous le nom d'un
+      // autre (process Node qui sert plusieurs comptes).
+      throw new TypeError(
+        `[nodefony] ${key} : socket partagée déjà ouverte sous une autre identité (\`token\` ou \`headers\` différents) — une identité par adresse ; pour plusieurs comptes, \`new NodefonySocket()\` par compte`,
+      );
     } else if (
       opts.codec !== undefined &&
       opts.codec !== client.opts.codec &&
@@ -1202,13 +1344,34 @@ export class NodefonySocket<
     );
   }
 
+  /**
+   * La demande vise-t-elle une AUTRE identité que la socket partagée existante ?
+   * Un jeton différent, ou des en-têtes différents. Une demande SANS jeton ni
+   * en-têtes (la barre de debug, un observateur) rejoint la socket telle quelle.
+   */
+  private static otherIdentity(
+    asked: NodefonySocketOptions,
+    held: NodefonySocketOptions,
+  ): boolean {
+    if (typeof asked.token === "string" && asked.token !== held.token)
+      return true;
+    return (
+      asked.headers !== undefined && !sameHeaders(asked.headers, held.headers)
+    );
+  }
+
   /** Résout une URL (relative ou absolue) en chaîne absolue stable = clé du singleton. */
   private static resolveUrl(url?: string): string {
     if (!url) throw NodefonySocket.missingUrl();
-    if (typeof window === "undefined") return url;
     // Normaliser http(s)→ws(s) : une URL RELATIVE résout vers le scheme de la
     // page (https) → sinon la clé `https://…` ≠ `wss://…` → 2 instances/2 sockets.
-    return toSocketUrl(url, window.location.href).toString();
+    const page = pageUrl();
+    // Sans page, une adresse relative reste la clé telle quelle : un rendu
+    // serveur (`<NodefonyProvider url="/realtime">` sous Node) construit la
+    // socket sans l'ouvrir, et ne doit pas planter. Le refus nommé vient à
+    // l'ouverture (`openSocket`), là où l'adresse sert vraiment.
+    if (page === null && !URL_SCHEME.test(url)) return url;
+    return toSocketUrl(url, page).toString();
   }
 
   get state(): RealtimeState {
@@ -2818,17 +2981,21 @@ export class NodefonySocket<
       let transport: IRealtimeTransport;
       let socketUrl: URL | null = null;
       try {
-        const url = toSocketUrl(
-          this.requireUrl(),
-          typeof window !== "undefined"
-            ? window.location.href
-            : "http://localhost",
-        );
+        const url = toSocketUrl(this.requireUrl(), pageUrl());
         socketUrl = url;
-        if (this.opts.token) url.searchParams.set("token", this.opts.token);
+        // Le jeton, relu à chaque tentative, dans les en-têtes — jamais dans
+        // l'adresse (#1196).
+        const token = this.opts.token ?? null;
+        const headers = handshakeHeaders(token, this.opts.headers);
+        this.#attemptToken = token;
+        this.#attemptHeaders = headers;
         // Transport NEUF à chaque tentative (le précédent est clos). Le transport
         // ne sait QUE ouvrir/envoyer/fermer ; l'orchestration reste ici.
-        transport = this.transportFactory(url.toString(), this.codecs.offer);
+        transport = this.transportFactory(
+          url.toString(),
+          this.codecs.offer,
+          headers,
+        );
         this.transport = transport;
         this._dropBalance = 0;
       } catch (e) {
@@ -3001,14 +3168,15 @@ export class NodefonySocket<
     reason: string,
   ): Promise<void> {
     const probe = this.opts.probe;
-    const token = this.opts.token ?? null;
+    const headers = this.#attemptHeaders;
     let status: number | null;
     try {
-      // La sonde par défaut présente les MÊMES en-têtes que la poignée de main :
-      // sans eux, une session portée par cookie (Node) passerait pour un refus.
+      // La sonde présente les MÊMES jeton et en-têtes que la poignée de main
+      // sondée : sans eux, une session portée par cookie (Node) passerait pour
+      // un refus.
       status = probe
-        ? await probe(toProbeUrl(url), token)
-        : await fetchProbe(toProbeUrl(url), token, this.opts.headers);
+        ? await probe(toProbeUrl(url), this.#attemptToken, headers)
+        : await fetchProbe(toProbeUrl(url), headers);
     } catch {
       status = null;
     }
