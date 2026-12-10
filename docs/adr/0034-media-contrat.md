@@ -533,7 +533,9 @@ Trois classes d'erreur, chacune avec un code stable :
 
 - `MediaRouteError.reason` (`RefusalCode`) ;
 - `MediaGraphError.fault` (`duplicate`, `unknown`, `cycle`, `unsupported`) ;
-- `MediaPolicyError.kind` et `MediaPolicyError.treatment`.
+- `MediaPolicyError.kind` et `MediaPolicyError.treatment` ;
+- `SpatialError.fault` (`empty`, `channel`, `duplicate`, `azimuth`,
+  `coincident`, `channels`, `front`, `option` ; D14).
 
 Seuls les codes font partie du contrat ; les messages (aujourd'hui en
 français) n'en font pas partie. Une application traduit à partir du code.
@@ -685,7 +687,19 @@ interface ISpeaker {
     seconde correction.
   - **LFE : toujours nul.** Il est restitué à +10 dB (BS.775) et l'ampli y
     envoie déjà les graves ; y écrire les doublerait.
-  - **Hauteur ignorée** sans enceintes hautes.
+  - **Placement à deux dimensions.** Une enceinte en hauteur (élévation ≠ 0)
+    garde son canal mais ne reçoit rien : la compter dans le cercle placerait
+    une source au plafond (relu par Fable : une 5.1 avec deux enceintes hautes
+    à ±30° perdait L entre −30° et 0°, une 2.0.2 n'avait plus de solution).
+  - **Disposition refusée avec un code** (D11) : canal hors de 0 … 31 ou en
+    double, azimut non fini, aucune enceinte de placement, deux enceintes de
+    placement au même azimut (`coincident` : plus de solution VBAP).
+  - **Un arc de 180° ou plus** (une paire seule, une paire avant sans
+    surround) n'a pas de solution VBAP : la source passe d'un bord à l'autre à
+    puissance constante (`cos`, `sin` de la fraction parcourue), continu et
+    symétrique, les deux bords à −3 dB au milieu du trou. Aller à l'enceinte
+    la plus proche faisait basculer la source d'un bord à l'autre au milieu du
+    trou (relu par Fable, dérivée seconde × 2,21).
 
 Changer de mode change le nombre de canaux de la destination : la bascule passe
 par un fondu (D5). Le navigateur peut rouvrir le flux de sortie à ce moment
@@ -709,20 +723,42 @@ layoutPreset("line" | "arc" | "circle", count, options); // model/, pur
   `z = −d·cos(az)·cos(él)`.
 - **Replis définis**, donc testables :
   - en `"stereo"`, la position devient un pan (`sin(azimut)`), l'arrière
-    se replie sur l'avant ;
+    se replie sur l'avant ; la distance y est un gain, comme sur enceintes ;
   - en `"hrtf"`, elle est utilisée entière, élévation bornée à −45° ;
   - en `"speakers"`, l'élévation est ignorée, la distance n'est qu'un gain,
     et elle ne descend pas sous le cercle des enceintes : on ne rapproche pas
     une source en deçà.
 - **Tout mouvement est un glissement** (D5) : la source va de sa place à la
-  nouvelle par le plus court chemin, en 50 ms. Chaque paramètre suit la
-  géométrie point par point (`setValueCurveAtTime`, un point toutes les 5 ms).
-  Une position reçue en plein glissement repart de la valeur que le moteur
-  rend à cet instant. [mesuré le 2026-12-10, sous Node] Des rampes
-  indépendantes par gain faisaient un fondu enchaîné entre deux paires
-  d'enceintes, pas un mouvement : 0,4 dB d'écart de puissance sur un pas de
-  15°. Repartir de la géométrie au lieu de la valeur rendue faisait un petit
-  saut à chaque position d'un glissé de souris (dérivée seconde × 1,56).
+  nouvelle par le plus court chemin. Chaque paramètre suit la géométrie point
+  par point, un point toutes les 5 ms **et** tous les 3° (entre deux points le
+  moteur suit une droite, et une droite entre deux gains VBAP perd de la
+  puissance : points à 9°, −0,12 dB mesuré). Le glissement dure 50 ms, plus
+  pour un grand déplacement : vitesse bornée à 1 800°/s (0° → 180° en 50 ms
+  dépassait D5, × 1,64 ; relu par Fable). Une position reçue en plein
+  glissement repart de la valeur que le moteur rend à cet instant. [mesuré le
+  2026-12-10, sous Node] Des rampes indépendantes par gain faisaient un fondu
+  enchaîné entre deux paires d'enceintes, pas un mouvement : 0,4 dB d'écart
+  de puissance sur un pas de 15°. Repartir de la géométrie au lieu de la
+  valeur rendue faisait un petit saut à chaque position d'un glissé de souris
+  (dérivée seconde × 1,56).
+- **Programmation du glissement.** Avec `cancelAndHoldAtTime` (Chromium,
+  WebKit) : une courbe par paramètre (`setValueCurveAtTime`), un appel. Sans
+  lui (Gecko) : `cancelScheduledValues`, la valeur rendue posée à l'instant,
+  puis une rampe linéaire par point — même tracé. Jamais deux courbes qui se
+  chevauchent : sous Node, `cancelScheduledValues` ne retire pas une courbe
+  commencée, et le chevauchement claquait (relu par Fable, dérivée seconde
+  × 70,8). Deux positions au même `currentTime` (contexte suspendu, deux
+  gestes dans un bloc) : le glissement qui n'a pas commencé est retiré, le
+  nouveau part de sa valeur de départ. **[NV dans les navigateurs]** : une
+  courbe posée au même instant qu'un `cancelAndHoldAtTime` est à passer au
+  banc Chrome et Safari.
+- **Chemin chaud** : la disposition est préparée une fois (tableaux typés :
+  canaux, azimuts, vecteurs, arcs) ; chaque position écrit dans deux tampons
+  réservés à la création et alternés. Rien n'est alloué ni trié à chaque
+  mouvement. Mesuré sous Node, une tranche stéréo sur 7.1 (14 gains) :
+  62 µs par `place()`, contre 0,8 ms à la première écriture.
+- **Débrancher** : `disconnect()` retire les nœuds du placement ; le câble
+  amont et le fondu avant retrait (D5) restent à la console.
 - **Une tranche stéréo placée** garde ses deux canaux, posés à
   `azimut ± largeur/2` (largeur réglable ; 60° par défaut, l'ouverture de la
   paire avant).
@@ -773,6 +809,12 @@ stéréo** [V manuel, à confirmer au banc]. Une tranche stéréo `music` a donc
 3. **`all`** : la copie sur toutes les enceintes. Disponible et nommée pour ce
    qu'elle est, une ambiance : l'image s'effondre vers l'enceinte la plus
    proche.
+
+   Une enceinte dans l'axe (0°, 180° : un centre arrière de 6.1) n'est ni à
+   gauche ni à droite : `all` et `matrix` n'y mettent rien (en `matrix`, `+S`
+   et `−S` s'y annuleraient). Réglages bornés, sinon refus `option` : niveau
+   −60 … 0 dB, retards 0 … 100 ms, coupure 20 Hz … Nyquist.
+
 4. **Un multipiste** (un backing track en pistes séparées) : chaque piste est
    **placée**. La scène par défaut est **frontale** (disposition `arc`) :
    l'auditeur est un musicien face au groupe, pas au milieu.

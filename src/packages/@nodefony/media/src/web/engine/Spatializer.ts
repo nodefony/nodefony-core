@@ -31,17 +31,21 @@ import { assertAllowed } from "../../model/policy";
 import {
   DEFAULT_STEREO_WIDTH,
   FRONT,
+  FRONT_SECTOR,
   REFERENCE_DISTANCE_M,
+  SIDE_SECTOR,
   SpatialError,
+  assertChannels,
   distanceGain,
+  frontPair,
   hrtfElevation,
+  isPlaneSpeaker,
   layoutChannels,
   nextPosition,
   normalizeAzimuth,
   resolveLayout,
   stereoPan,
-  toCartesian,
-  vbapGains,
+  vbapPanner,
 } from "../../model/spatial";
 import type {
   ISourcePosition,
@@ -57,7 +61,7 @@ export interface ISpatializerOptions {
   channels?: 1 | 2;
   /** Position de départ (champs absents : devant, à la distance de référence). */
   position?: Partial<ISourcePosition>;
-  /** Largeur d'une source stéréo, en degrés. Défaut : 60°. */
+  /** Largeur d'une source stéréo, en degrés, 0 … 180. Défaut : 60°. */
   width?: number;
 }
 
@@ -70,51 +74,61 @@ export interface ISpatializer {
   readonly output: AudioNode;
   /** Nombre de canaux de {@link ISpatializer.output}. */
   readonly channels: number;
+  /** La place DEMANDÉE (celle où la source arrive au bout du glissement). */
   readonly position: ISourcePosition;
-  /** Déplace la source (champs absents : inchangés), en rampe. */
+  /** Déplace la source (champs absents : inchangés) : elle y glisse (D5). */
   place(patch: Partial<ISourcePosition>): void;
-  /** Débranche tous les nœuds. */
+  /**
+   * Débranche les nœuds du placement. Le câble amont (`source → input`) et le
+   * fondu avant retrait (D5) restent à l'appelant : la console les tient.
+   */
   disconnect(): void;
 }
 
-/** Durée d'un déplacement, en s : la source glisse de sa place à la nouvelle. */
+/** Durée MINIMALE d'un déplacement, en s : la source glisse de sa place à la nouvelle. */
 export const SPATIAL_GLIDE_S = 0.05;
-/** Points de la courbe d'un glissement : un toutes les 5 ms. */
-const GLIDE_POINTS = 11;
-
-/** Un paramètre, et sa valeur pour une position. */
-interface ITarget {
-  readonly param: AudioParam;
-  readonly of: (p: ISourcePosition) => number;
-}
-
 /**
- * La valeur d'une courbe à la fraction `u` de sa durée, comme le moteur la
- * rend (`setValueCurveAtTime`, spécification § 1.6.3 : interpolation linéaire
- * entre points voisins).
+ * Vitesse angulaire maximale d'un glissement, en degrés par seconde : un
+ * grand déplacement dure plus que {@link SPATIAL_GLIDE_S}, sinon la source
+ * traverse plusieurs enceintes en quelques points et D5 casse (mesuré : 0° →
+ * 180° en 50 ms, dérivée seconde × 1,64).
  */
-function alongCurve(curve: Float32Array, u: number): number {
-  const last = curve.length - 1;
-  const k = Math.min(last, Math.max(0, u * last));
-  const i = Math.min(last - 1, Math.floor(k));
-  const a = curve[i] ?? 0;
-  const b = curve[i + 1] ?? a;
-  return a + (b - a) * (k - i);
-}
-
-/** La position à la fraction `u` du plus court chemin de `a` à `b`. */
-function between(
-  a: ISourcePosition,
-  b: ISourcePosition,
-  u: number,
-): ISourcePosition {
-  return {
-    azimuth: normalizeAzimuth(
-      a.azimuth + normalizeAzimuth(b.azimuth - a.azimuth) * u,
+export const SPATIAL_SPEED_DEG_S = 1800;
+/** Un point de courbe toutes les 5 ms au moins… */
+const GLIDE_STEP_S = 0.005;
+/**
+ * … et tous les 3° au moins : entre deux points le moteur suit une droite,
+ * et une droite entre deux gains VBAP perd de la puissance (mesuré : points à
+ * 9°, −0,12 dB au départ d'un demi-tour).
+ */
+const GLIDE_STEP_DEG = 3;
+/** Le plus long glissement : 360° d'azimut et d'élévation cumulés. */
+const MAX_TURN_DEG = 360;
+const MAX_POINTS =
+  Math.max(
+    Math.round(
+      Math.max(SPATIAL_GLIDE_S, MAX_TURN_DEG / SPATIAL_SPEED_DEG_S) /
+        GLIDE_STEP_S,
     ),
-    elevation: a.elevation + (b.elevation - a.elevation) * u,
-    distance: a.distance + (b.distance - a.distance) * u,
-  };
+    Math.ceil(MAX_TURN_DEG / GLIDE_STEP_DEG),
+  ) + 1;
+const RAD = Math.PI / 180;
+
+/** Un réglage numérique : absent → défaut ; non fini ou hors bornes → refus codé. */
+function option(
+  value: number | undefined,
+  fallback: number,
+  min: number,
+  max: number,
+  name: string,
+): number {
+  if (value === undefined) return fallback;
+  if (!Number.isFinite(value) || value < min || value > max)
+    throw new SpatialError(
+      "option",
+      `${name} hors de [${min}, ${max}] : ${value}`,
+    );
+  return value;
 }
 
 /** Un nœud de passage, aux canaux fixés : rien ne s'y mélange en silence. */
@@ -130,6 +144,144 @@ function passage(
   return g;
 }
 
+/** Un gain à une entrée mono, pour un canal séparé. */
+function monoGain(ctx: BaseAudioContext): GainNode {
+  const g = ctx.createGain();
+  g.channelCount = 1;
+  g.channelCountMode = "explicit";
+  return g;
+}
+
+/**
+ * Ce qu'un rendu donne au glissement : ses paramètres, et l'écriture de leur
+ * valeur pour une place. Tampon à plat, un paramètre par tranche de
+ * {@link MAX_POINTS} : `out[k · MAX_POINTS + i]` est la valeur du paramètre
+ * `k` au point `i` — la courbe d'un paramètre est une vue contiguë, sans copie.
+ */
+interface IRenderer {
+  readonly output: AudioNode;
+  readonly channels: number;
+  readonly params: readonly AudioParam[];
+  write(az: number, el: number, d: number, out: Float32Array, i: number): void;
+}
+
+/** Repli stéréo : niveau de distance, puis balance `sin(azimut)`. */
+function stereoRenderer(
+  ctx: BaseAudioContext,
+  input: AudioNode,
+  nodes: AudioNode[],
+  sourceChannels: number,
+): IRenderer {
+  const level = passage(ctx, sourceChannels);
+  const panner = ctx.createStereoPanner();
+  input.connect(level).connect(panner);
+  nodes.push(level, panner);
+  return {
+    output: panner,
+    channels: 2,
+    params: [panner.pan, level.gain],
+    write(az, _el, d, out, i) {
+      out[i] = stereoPan(az);
+      out[MAX_POINTS + i] = distanceGain(d);
+    },
+  };
+}
+
+/** Casque : un `PannerNode` HRTF par canal source, sommés sur deux canaux. */
+function hrtfRenderer(
+  ctx: BaseAudioContext,
+  split: AudioNode,
+  nodes: AudioNode[],
+  offsets: Float64Array,
+): IRenderer {
+  const output = passage(ctx, 2);
+  nodes.push(output);
+  const params: AudioParam[] = [];
+  for (let c = 0; c < offsets.length; c++) {
+    const p = ctx.createPanner();
+    p.panningModel = "HRTF";
+    p.distanceModel = "inverse";
+    p.refDistance = REFERENCE_DISTANCE_M;
+    p.rolloffFactor = 1;
+    p.maxDistance = 10_000;
+    p.channelCount = 1;
+    p.channelCountMode = "explicit";
+    split.connect(p, c).connect(output);
+    nodes.push(p);
+    params.push(p.positionX, p.positionY, p.positionZ);
+  }
+  return {
+    output,
+    channels: 2,
+    params,
+    write(az, el, d, out, i) {
+      // Sous la distance de référence, le gain reste 1 : la source est posée
+      // AU MOINS à cette distance, pour que sa direction reste définie.
+      const r = Math.max(d, REFERENCE_DISTANCE_M);
+      const e = hrtfElevation(el) * RAD;
+      const flat = r * Math.cos(e);
+      const up = r * Math.sin(e);
+      for (let c = 0; c < offsets.length; c++) {
+        const a = (az + (offsets[c] ?? 0)) * RAD;
+        const base = 3 * c * MAX_POINTS + i;
+        // Repère Web Audio : droite +x, haut +y, devant −z.
+        out[base] = flat * Math.sin(a);
+        out[base + MAX_POINTS] = up;
+        out[base + 2 * MAX_POINTS] = -flat * Math.cos(a);
+      }
+    },
+  };
+}
+
+/** Enceintes : VBAP, un gain par enceinte de placement et par canal source. */
+function speakersRenderer(
+  ctx: BaseAudioContext,
+  split: AudioNode,
+  nodes: AudioNode[],
+  offsets: Float64Array,
+  layout: SpeakerLayoutName | readonly ISpeaker[],
+): IRenderer {
+  const speakers = resolveLayout(layout).filter(isPlaneSpeaker);
+  const count = layoutChannels(layout);
+  const merger = ctx.createChannelMerger(count);
+  nodes.push(merger);
+  const pan = vbapPanner(layout);
+  const gains = new Float64Array(count);
+  const channelOf = Int32Array.from(speakers, (s) => s.channel);
+  const params: AudioParam[] = [];
+  for (let c = 0; c < offsets.length; c++)
+    for (const speaker of speakers) {
+      const node = monoGain(ctx);
+      split.connect(node, c).connect(merger, 0, speaker.channel);
+      nodes.push(node);
+      params.push(node.gain);
+    }
+  const n = channelOf.length;
+  return {
+    output: merger,
+    channels: count,
+    params,
+    write(az, _el, d, out, i) {
+      const g = distanceGain(d);
+      for (let c = 0; c < offsets.length; c++) {
+        pan(az + (offsets[c] ?? 0), gains);
+        for (let k = 0; k < n; k++)
+          out[(c * n + k) * MAX_POINTS + i] =
+            (gains[channelOf[k] ?? 0] ?? 0) * g;
+      }
+    },
+  };
+}
+
+/** La valeur d'une courbe de `n` points à la fraction `u`, comme le moteur la rend (linéaire entre points). */
+function along(buf: Float32Array, base: number, n: number, u: number): number {
+  const k = Math.min(n - 1, Math.max(0, u * (n - 1)));
+  const i = Math.min(n - 2, Math.floor(k));
+  const a = buf[base + i] ?? 0;
+  const b = buf[base + i + 1] ?? a;
+  return a + (b - a) * (k - i);
+}
+
 /**
  * Construit le placement d'UNE source dans le contexte reçu. Le mode est fixé
  * à la création : changer de mode, c'est reconstruire et fondre (la console
@@ -138,7 +290,9 @@ function passage(
  * Politique (D3, D14) : `"stereo"` exige `pan` ; `"speakers"` exige
  * `placement` ; `"hrtf"` exige `spatial` — sauf pour une `music`, qui reste en
  * balance au casque (on ne spatialise pas une musique) et exige `pan`.
- * Un `broadcast` est refusé partout.
+ * Un `broadcast` est refusé partout. La sortie doit porter le mode
+ * (`destination.maxChannelCount`) : sinon {@link SpatialError} `channels`,
+ * sans repli silencieux.
  */
 export function createSpatializer(
   ctx: BaseAudioContext,
@@ -147,8 +301,7 @@ export function createSpatializer(
   options: ISpatializerOptions = {},
 ): ISpatializer {
   const sourceChannels = options.channels ?? 1;
-  const width = options.width ?? DEFAULT_STEREO_WIDTH;
-  let position = nextPosition(FRONT, options.position ?? {});
+  const width = option(options.width, DEFAULT_STEREO_WIDTH, 0, 180, "width");
   /** Une musique au casque se replie en balance stéréo. */
   const render =
     mode.mode === "hrtf" && kind !== "voice" ? "stereo" : mode.mode;
@@ -156,172 +309,184 @@ export function createSpatializer(
     kind,
     render === "speakers" ? "placement" : render === "hrtf" ? "spatial" : "pan",
   );
+  assertChannels(mode, ctx.destination.maxChannelCount);
 
   const input = passage(ctx, sourceChannels);
-  /** Les azimuts des canaux de la source : un seul, ou deux écartés de `width`. */
-  const azimuths = (p: ISourcePosition): number[] =>
-    sourceChannels === 1
-      ? [p.azimuth]
-      : [
-          normalizeAzimuth(p.azimuth - width / 2),
-          normalizeAzimuth(p.azimuth + width / 2),
-        ];
   const nodes: AudioNode[] = [input];
-
-  if (render === "stereo") {
-    const level = passage(ctx, sourceChannels);
-    const panner = ctx.createStereoPanner();
-    input.connect(level).connect(panner);
-    nodes.push(level, panner);
-    return handle(panner, 2, [
-      { param: panner.pan, of: (p) => stereoPan(p.azimuth) },
-      { param: level.gain, of: (p) => distanceGain(p.distance) },
-    ]);
+  /** L'écart de chaque canal source à l'azimut : 0, ou ∓ largeur/2. */
+  const offsets =
+    sourceChannels === 1
+      ? Float64Array.of(0)
+      : Float64Array.of(-width / 2, width / 2);
+  let renderer: IRenderer;
+  if (render === "stereo")
+    renderer = stereoRenderer(ctx, input, nodes, sourceChannels);
+  else {
+    const split = ctx.createChannelSplitter(sourceChannels);
+    input.connect(split);
+    nodes.push(split);
+    renderer =
+      mode.mode === "speakers"
+        ? speakersRenderer(ctx, split, nodes, offsets, mode.layout)
+        : hrtfRenderer(ctx, split, nodes, offsets);
   }
+  const start = nextPosition(FRONT, options.position ?? {});
+  return glide(ctx, kind, mode, input, nodes, renderer, start);
+}
 
-  // Les canaux de la source, un par un (une voix : le seul).
-  const split = ctx.createChannelSplitter(sourceChannels);
-  input.connect(split);
-  nodes.push(split);
+/**
+ * Pose les paramètres à la position de départ (à la création, rien ne joue
+ * encore : la valeur exacte, sans rampe), puis rend la poignée.
+ *
+ * Un déplacement fait GLISSER la source le long du plus court chemin : chaque
+ * paramètre suit la géométrie point par point (toutes les 5 ms et tous les 3°), si
+ * bien qu'en mode enceintes la puissance reste constante pendant tout le
+ * trajet. Des rampes indépendantes par gain feraient un fondu enchaîné entre
+ * deux paires, pas un mouvement (mesuré : 0,4 dB d'écart de puissance sur un
+ * pas de 15°). Une position reçue en plein glissement repart de la valeur que
+ * le moteur REND à cet instant (mesuré, sinon : dérivée seconde × 1,56 sur un
+ * glissé de souris).
+ *
+ * Chemin chaud (chaque `pointermove`) : deux tampons réservés à la création,
+ * alternés (l'un tient le glissement en cours, l'autre reçoit le suivant) ;
+ * tout est calculé AVANT de toucher un paramètre. Programmation :
+ *  - `cancelAndHoldAtTime` présent (Chromium, WebKit) : la courbe entière en
+ *    un appel par paramètre (`setValueCurveAtTime`, qui copie la vue) ;
+ *  - absent (Gecko) : `cancelScheduledValues`, la valeur rendue posée à
+ *    l'instant, puis une rampe linéaire par point — même tracé, et jamais deux
+ *    courbes qui se chevauchent (mesuré sous Node : le chevauchement claque,
+ *    dérivée seconde × 70).
+ * Un glissement qui n'a pas encore commencé (deux positions au même
+ * `currentTime` : contexte suspendu, ou deux gestes dans un même bloc) est
+ * retiré tel quel, et le nouveau part de sa valeur de départ.
+ */
+function glide(
+  ctx: BaseAudioContext,
+  kind: SourceKind,
+  mode: ListeningMode,
+  input: AudioNode,
+  nodes: readonly AudioNode[],
+  r: IRenderer,
+  start: ISourcePosition,
+): ISpatializer {
+  const { params } = r;
+  const count = params.length;
+  const hold =
+    count > 0 && typeof params[0]?.cancelAndHoldAtTime === "function";
+  let current = new Float32Array(count * MAX_POINTS);
+  let spare = new Float32Array(count * MAX_POINTS);
+  let position = start;
+  r.write(start.azimuth, start.elevation, start.distance, current, 0);
+  for (let k = 0; k < count; k++) {
+    // `at` : `undefined` possible sous toutes les options du compilateur.
+    const param = params.at(k);
+    if (param !== undefined) param.value = current[k * MAX_POINTS] ?? 0;
+  }
+  // Le glissement en cours : d'où il part, quand, combien de temps, en combien de points.
+  let fromAz = start.azimuth;
+  let fromEl = start.elevation;
+  let fromD = start.distance;
+  let begin = Number.NEGATIVE_INFINITY;
+  let span = 0;
+  let points = 1;
 
-  if (render === "hrtf") {
-    const output = passage(ctx, 2);
-    nodes.push(output);
-    const targets: ITarget[] = [];
-    for (let c = 0; c < sourceChannels; c++) {
-      const p = ctx.createPanner();
-      p.panningModel = "HRTF";
-      p.distanceModel = "inverse";
-      p.refDistance = REFERENCE_DISTANCE_M;
-      p.rolloffFactor = 1;
-      p.maxDistance = 10_000;
-      p.channelCount = 1;
-      p.channelCountMode = "explicit";
-      split.connect(p, c).connect(output);
-      nodes.push(p);
-      // Sous la distance de référence, le gain reste 1 : on pose la source AU
-      // MOINS à cette distance, pour que sa direction reste définie.
-      const at = (q: ISourcePosition) =>
-        toCartesian({
-          azimuth: azimuths(q)[c] ?? q.azimuth,
-          elevation: hrtfElevation(q.elevation),
-          distance: Math.max(q.distance, REFERENCE_DISTANCE_M),
-        });
-      targets.push(
-        { param: p.positionX, of: (q) => at(q).x },
-        { param: p.positionY, of: (q) => at(q).y },
-        { param: p.positionZ, of: (q) => at(q).z },
+  return {
+    kind,
+    mode,
+    input,
+    output: r.output,
+    channels: r.channels,
+    get position() {
+      return position;
+    },
+    place(patch) {
+      const now = ctx.currentTime;
+      const u = span > 0 ? Math.min(1, Math.max(0, (now - begin) / span)) : 1;
+      // D'où l'on part : la place de l'instant, en plein glissement ou arrivée.
+      const az0 =
+        u >= 1
+          ? position.azimuth
+          : fromAz + normalizeAzimuth(position.azimuth - fromAz) * u;
+      const el0 =
+        u >= 1
+          ? position.elevation
+          : fromEl + (position.elevation - fromEl) * u;
+      const d0 =
+        u >= 1 ? position.distance : fromD + (position.distance - fromD) * u;
+      const target = nextPosition(position, patch);
+      const dAz = normalizeAzimuth(target.azimuth - az0);
+      const dEl = target.elevation - el0;
+      const dD = target.distance - d0;
+      const turn = Math.abs(dAz) + Math.abs(dEl);
+      const duration = Math.max(SPATIAL_GLIDE_S, turn / SPATIAL_SPEED_DEG_S);
+      const n = Math.min(
+        MAX_POINTS,
+        Math.max(
+          Math.round(duration / GLIDE_STEP_S),
+          Math.ceil(turn / GLIDE_STEP_DEG),
+        ) + 1,
       );
-    }
-    return handle(output, 2, targets);
-  }
-
-  // "speakers" : VBAP, un gain par enceinte et par canal source.
-  if (mode.mode !== "speakers") throw new Error("mode inattendu");
-  const layout = mode.layout;
-  const speakers = resolveLayout(layout).filter((s) => !s.lfe);
-  const count = layoutChannels(layout);
-  const merger = ctx.createChannelMerger(count);
-  nodes.push(merger);
-  const targets: ITarget[] = [];
-  for (let c = 0; c < sourceChannels; c++)
-    for (const speaker of speakers) {
-      const node = ctx.createGain();
-      node.channelCount = 1;
-      node.channelCountMode = "explicit";
-      split.connect(node, c).connect(merger, 0, speaker.channel);
-      nodes.push(node);
-      targets.push({
-        param: node.gain,
-        of: (q) =>
-          (vbapGains(azimuths(q)[c] ?? q.azimuth, layout)[speaker.channel] ??
-            0) * distanceGain(q.distance),
-      });
-    }
-  return handle(merger, count, targets);
-
-  /**
-   * Pose les paramètres à la position de départ (à la création, rien ne joue
-   * encore : la valeur exacte, sans rampe), puis rend la poignée. Un
-   * déplacement fait GLISSER la source le long du plus court chemin, en
-   * {@link SPATIAL_GLIDE_S} : chaque paramètre suit la géométrie point par
-   * point (`setValueCurveAtTime`), si bien qu'en mode enceintes la puissance
-   * reste constante pendant tout le trajet. Des rampes indépendantes par gain
-   * feraient un fondu enchaîné entre deux paires, pas un mouvement (mesuré :
-   * 0,4 dB d'écart de puissance sur un pas de 15°).
-   */
-  function handle(
-    output: AudioNode,
-    channels: number,
-    params: readonly ITarget[],
-  ): ISpatializer {
-    for (const { param, of } of params) param.value = of(position);
-    let glide: {
-      from: ISourcePosition;
-      start: number;
-      curves: Float32Array[];
-    } | null = null;
-    /** La fraction du glissement en cours parcourue à l'instant `now`, 0 … 1. */
-    const progress = (now: number): number =>
-      glide === null
-        ? 1
-        : Math.min(1, Math.max(0, (now - glide.start) / SPATIAL_GLIDE_S));
-    return {
-      kind,
-      mode,
-      input,
-      output,
-      channels,
-      get position() {
-        return position;
-      },
-      place(patch) {
-        const now = ctx.currentTime;
-        const u = progress(now);
-        const previous = glide;
-        // D'où l'on part : la place de l'instant, en plein glissement ou arrivée.
-        const from =
-          previous === null || u >= 1
-            ? position
-            : between(previous.from, position, u);
-        position = nextPosition(position, patch);
-        const path = Array.from({ length: GLIDE_POINTS }, (_, i) =>
-          between(from, position, i / (GLIDE_POINTS - 1)),
-        );
-        const curves = params.map(({ param, of }, k) => {
-          const curve = Float32Array.from(path, of);
-          // Le premier point est la valeur que le moteur REND à cet instant :
-          // entre deux points, il suit une droite, pas la géométrie. Partir de
-          // la géométrie ferait un petit saut à chaque position reçue
-          // (mesuré : dérivée seconde × 1,56 sur un glissé de souris).
-          const held = previous?.curves[k];
-          if (held !== undefined && u < 1) curve[0] = alongCurve(held, u);
-          if (typeof param.cancelAndHoldAtTime === "function")
-            param.cancelAndHoldAtTime(now);
-          else param.cancelScheduledValues(now);
-          param.setValueCurveAtTime(curve, now, SPATIAL_GLIDE_S);
-          return curve;
-        });
-        glide = { from, start: now, curves };
-      },
-      disconnect() {
-        for (const n of nodes) n.disconnect();
-      },
-    };
-  }
+      const next = spare;
+      for (let i = 0; i < n; i++) {
+        const v = i / (n - 1);
+        r.write(az0 + dAz * v, el0 + dEl * v, d0 + dD * v, next, i);
+      }
+      // Le premier point est la valeur que le moteur REND à cet instant :
+      // entre deux points, il suit une droite, pas la géométrie.
+      if (u < 1)
+        for (let k = 0; k < count; k++)
+          next[k * MAX_POINTS] = along(current, k * MAX_POINTS, points, u);
+      // Tout est calculé : on programme.
+      const pending = now <= begin;
+      for (let k = 0; k < count; k++) {
+        const param = params.at(k);
+        if (param === undefined) continue;
+        const base = k * MAX_POINTS;
+        if (pending) param.cancelScheduledValues(now);
+        if (hold) {
+          if (!pending) param.cancelAndHoldAtTime(now);
+          param.setValueCurveAtTime(
+            next.subarray(base, base + n),
+            now,
+            duration,
+          );
+        } else {
+          if (!pending) param.cancelScheduledValues(now);
+          param.setValueAtTime(next[base] ?? 0, now);
+          for (let i = 1; i < n; i++)
+            param.linearRampToValueAtTime(
+              next[base + i] ?? 0,
+              now + (duration * i) / (n - 1),
+            );
+        }
+      }
+      spare = current;
+      current = next;
+      fromAz = az0;
+      fromEl = el0;
+      fromD = d0;
+      position = target;
+      begin = now;
+      span = duration;
+      points = n;
+    },
+    disconnect() {
+      for (const node of nodes) node.disconnect();
+    },
+  };
 }
 
 /** Ce que devient une tranche stéréo sur un ampli multicanal (D14). */
 export type Diffusion = "front" | "matrix" | "all";
 
 export interface IMatrixOptions {
-  /** Niveau de l'ambiance dans chaque surround, en dB. Défaut : −6 dB. */
+  /** Niveau de l'ambiance dans chaque surround, en dB, −60 … 0. Défaut : −6 dB. */
   levelDb?: number;
-  /** Retard vers les latéraux, en ms. Défaut : 12 ms. */
+  /** Retard vers les latéraux, en ms, 0 … 100. Défaut : 12 ms. */
   sideDelayMs?: number;
-  /** Retard vers les arrières, en ms. Défaut : 18 ms. */
+  /** Retard vers les arrières, en ms, 0 … 100. Défaut : 18 ms. */
   backDelayMs?: number;
-  /** Coupure du passe-bas de l'ambiance, en Hz. Défaut : 7 kHz. */
+  /** Coupure du passe-bas de l'ambiance, en Hz, 20 … Nyquist. Défaut : 7 kHz. */
   lowpassHz?: number;
 }
 
@@ -336,40 +501,6 @@ export interface IDiffusion {
   disconnect(): void;
 }
 
-/** Au-delà de cet angle (en valeur absolue), une enceinte est un surround. */
-const FRONT_SECTOR = 60;
-/** Au-delà de cet angle, un surround est un ARRIÈRE (en deçà, un latéral). */
-const SIDE_SECTOR = 112.5;
-
-/**
- * La paire avant d'une disposition : à gauche, l'enceinte de ]−90°, 0[ la
- * plus proche de −30° ; à droite, celle de ]0, 90°] la plus proche de +30°.
- */
-export function frontPair(
-  layout: SpeakerLayoutName | readonly ISpeaker[],
-): readonly [ISpeaker, ISpeaker] {
-  const speakers = resolveLayout(layout).filter((s) => !s.lfe);
-  const nearest = (side: -1 | 1): ISpeaker | undefined => {
-    const candidates = speakers.filter((s) => {
-      const az = normalizeAzimuth(s.azimuth) * side;
-      return az > 0 && az <= 90;
-    });
-    // ES2022 (lib du paquet) : `toSorted` (ES2023) n'existe pas ; tableau propre
-    // à cette fonction, trié en place.
-    // oxlint-disable-next-line unicorn/no-array-sort
-    return candidates.sort(
-      (a, b) =>
-        Math.abs(normalizeAzimuth(a.azimuth) - 30 * side) -
-        Math.abs(normalizeAzimuth(b.azimuth) - 30 * side),
-    )[0];
-  };
-  const left = nearest(-1);
-  const right = nearest(1);
-  if (left === undefined || right === undefined)
-    throw new SpatialError("empty", "pas de paire avant dans la disposition");
-  return [left, right];
-}
-
 /**
  * La diffusion d'une tranche STÉRÉO sur une disposition d'enceintes.
  *  - `front` : la stéréo, bit pour bit, sur la paire avant ; le reste nul.
@@ -379,7 +510,9 @@ export function frontPair(
  *    droite inversée. Un signal mono (L = R) n'y met RIEN : la voix chantée et
  *    la basse restent devant. Ni centre dérivé, ni LFE.
  *  - `all` (`upmix`) : L sur chaque enceinte de gauche, R sur chaque enceinte
- *    de droite, à puissance constante par côté ; rien au centre ni au LFE.
+ *    de droite, à puissance constante par côté.
+ * Les enceintes dans l'axe (0°, 180°) ne sont ni à gauche ni à droite : rien
+ * n'y va, hors de la paire avant. Les enceintes en hauteur non plus.
  */
 export function createDiffusion(
   ctx: BaseAudioContext,
@@ -389,7 +522,18 @@ export function createDiffusion(
   options: IMatrixOptions = {},
 ): IDiffusion {
   if (diffusion !== "front") assertAllowed(kind, "upmix");
-  const speakers = resolveLayout(layout).filter((s) => !s.lfe);
+  assertChannels({ mode: "speakers", layout }, ctx.destination.maxChannelCount);
+  const levelDb = option(options.levelDb, -6, -60, 0, "levelDb");
+  const sideDelayMs = option(options.sideDelayMs, 12, 0, 100, "sideDelayMs");
+  const backDelayMs = option(options.backDelayMs, 18, 0, 100, "backDelayMs");
+  const lowpassHz = option(
+    options.lowpassHz,
+    7_000,
+    20,
+    ctx.sampleRate / 2,
+    "lowpassHz",
+  );
+  const speakers = resolveLayout(layout).filter(isPlaneSpeaker);
   const count = layoutChannels(layout);
   const [left, right] = frontPair(layout);
   const input = passage(ctx, 2);
@@ -397,20 +541,22 @@ export function createDiffusion(
   const merger = ctx.createChannelMerger(count);
   const nodes: AudioNode[] = [input, split, merger];
   input.connect(split);
+  /** −1 à gauche, +1 à droite, 0 dans l'axe. */
+  const side = (s: ISpeaker): number => {
+    const az = normalizeAzimuth(s.azimuth);
+    return az === 0 || az === 180 ? 0 : Math.sign(az);
+  };
 
   if (diffusion === "all") {
-    for (const [side, channel] of [
+    for (const [wanted, channel] of [
       [-1, 0],
       [1, 1],
     ] as const) {
-      const targets = speakers.filter(
-        (s) => Math.sign(normalizeAzimuth(s.azimuth)) === side,
-      );
+      const targets = speakers.filter((s) => side(s) === wanted);
+      const gain = 1 / Math.sqrt(targets.length);
       for (const s of targets) {
-        const g = ctx.createGain();
-        g.channelCount = 1;
-        g.channelCountMode = "explicit";
-        g.gain.value = 1 / Math.sqrt(targets.length);
+        const g = monoGain(ctx);
+        g.gain.value = gain;
         split.connect(g, channel).connect(merger, 0, s.channel);
         nodes.push(g);
       }
@@ -430,9 +576,9 @@ export function createDiffusion(
     split.connect(minus, 1).connect(diff);
     const lowpass = ctx.createBiquadFilter();
     lowpass.type = "lowpass";
-    lowpass.frequency.value = options.lowpassHz ?? 7_000;
+    lowpass.frequency.value = lowpassHz;
     const level = passage(ctx, 1);
-    level.gain.value = dbToGain(options.levelDb ?? -6);
+    level.gain.value = dbToGain(levelDb);
     diff.connect(lowpass).connect(level);
     nodes.push(diff, plus, minus, lowpass, level);
     const delays = new Map<number, DelayNode>();
@@ -447,15 +593,11 @@ export function createDiffusion(
       return d;
     };
     for (const s of speakers) {
-      const az = normalizeAzimuth(s.azimuth);
-      if (Math.abs(az) <= FRONT_SECTOR) continue;
-      const delay = delayOf(
-        Math.abs(az) <= SIDE_SECTOR
-          ? (options.sideDelayMs ?? 12)
-          : (options.backDelayMs ?? 18),
-      );
+      const az = Math.abs(normalizeAzimuth(s.azimuth));
+      if (az <= FRONT_SECTOR || side(s) === 0) continue;
+      const delay = delayOf(az <= SIDE_SECTOR ? sideDelayMs : backDelayMs);
       const polarity = passage(ctx, 1);
-      polarity.gain.value = az < 0 ? 1 : -1;
+      polarity.gain.value = side(s) < 0 ? 1 : -1;
       delay.connect(polarity).connect(merger, 0, s.channel);
       nodes.push(polarity);
     }

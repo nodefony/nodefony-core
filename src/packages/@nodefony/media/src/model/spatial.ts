@@ -18,7 +18,12 @@ export interface ISpeaker {
   readonly channel: number;
   /** Degrés, 0 devant, positif à droite. Ignoré pour le LFE. */
   readonly azimuth: number;
-  /** Degrés ; défaut 0 (à hauteur d'oreille). */
+  /**
+   * Degrés ; défaut 0 (à hauteur d'oreille). Le placement est à DEUX
+   * dimensions : une enceinte en hauteur (élévation ≠ 0) garde son canal mais
+   * ne reçoit rien — la traiter comme une enceinte à hauteur d'oreille
+   * placerait la source au plafond.
+   */
   readonly elevation?: number;
   /** Canal des graves (LFE) : exclu du placement, toujours nul. */
   readonly lfe?: boolean;
@@ -95,9 +100,26 @@ export const SPEAKER_LAYOUTS: Readonly<
   ]),
 });
 
-/** Pourquoi une disposition est refusée. */
+/**
+ * Pourquoi une disposition, une sortie ou une option est refusée :
+ *  - `empty` : aucune enceinte de placement (à hauteur d'oreille, hors LFE) ;
+ *  - `channel` : canal non entier, négatif, ou au-delà de 31 ;
+ *  - `duplicate` : deux enceintes sur un même canal ;
+ *  - `azimuth` : azimut non fini ;
+ *  - `coincident` : deux enceintes de placement au même azimut ;
+ *  - `channels` : la sortie a moins de canaux que le mode n'en demande ;
+ *  - `front` : pas de paire avant (diffusion d'une stéréo) ;
+ *  - `option` : réglage non fini ou hors de ses bornes.
+ */
 export type SpatialFault =
-  "empty" | "channel" | "duplicate" | "azimuth" | "channels";
+  | "empty"
+  | "channel"
+  | "duplicate"
+  | "azimuth"
+  | "coincident"
+  | "channels"
+  | "front"
+  | "option";
 
 /** Une disposition ou une sortie inutilisable. Code stable : {@link SpatialError.fault} (D11). */
 export class SpatialError extends Error {
@@ -109,9 +131,17 @@ export class SpatialError extends Error {
   }
 }
 
+/** Plus de canaux qu'une destination Web Audio n'en porte (spécification : 32). */
+export const MAX_CHANNELS = 32;
+
+/** Une enceinte de PLACEMENT : ni LFE, ni en hauteur. */
+export const isPlaneSpeaker = (s: ISpeaker): boolean =>
+  !s.lfe && (s.elevation ?? 0) === 0;
+
 /**
- * Les enceintes d'une disposition, vérifiées : au moins une enceinte de
- * placement, canaux entiers ≥ 0 et uniques, azimuts finis.
+ * Les enceintes d'une disposition, vérifiées : canaux entiers dans 0 … 31 et
+ * uniques, azimuts finis, au moins une enceinte de placement, deux enceintes
+ * de placement jamais au même azimut (le VBAP n'aurait plus de solution).
  */
 export function resolveLayout(
   layout: SpeakerLayoutName | readonly ISpeaker[],
@@ -119,16 +149,26 @@ export function resolveLayout(
   const speakers =
     typeof layout === "string" ? SPEAKER_LAYOUTS[layout] : layout;
   const seen = new Set<number>();
+  const azimuths = new Set<number>();
   for (const s of speakers) {
-    if (!Number.isInteger(s.channel) || s.channel < 0)
+    if (
+      !Number.isInteger(s.channel) ||
+      s.channel < 0 ||
+      s.channel >= MAX_CHANNELS
+    )
       throw new SpatialError("channel", `canal invalide : ${s.channel}`);
     if (seen.has(s.channel))
       throw new SpatialError("duplicate", `canal en double : ${s.channel}`);
     seen.add(s.channel);
     if (!s.lfe && !Number.isFinite(s.azimuth))
       throw new SpatialError("azimuth", `azimut invalide, canal ${s.channel}`);
+    if (!isPlaneSpeaker(s)) continue;
+    const az = normalizeAzimuth(s.azimuth);
+    if (azimuths.has(az))
+      throw new SpatialError("coincident", `deux enceintes à ${az}°`);
+    azimuths.add(az);
   }
-  if (!speakers.some((s) => !s.lfe))
+  if (azimuths.size === 0)
     throw new SpatialError("empty", "aucune enceinte de placement");
   return speakers;
 }
@@ -254,10 +294,10 @@ export function hrtfElevation(elevation: number): number {
   return bounded(elevation, HRTF_MIN_ELEVATION, 90, 0);
 }
 
-/** Les enceintes de placement (sans LFE), triées par azimut croissant. */
+/** Les enceintes de placement (ni LFE, ni en hauteur), triées par azimut croissant. */
 function ring(speakers: readonly ISpeaker[]): ISpeaker[] {
   const placed = speakers
-    .filter((s) => !s.lfe)
+    .filter(isPlaneSpeaker)
     .map((s) => Object.assign({}, s, { azimuth: normalizeAzimuth(s.azimuth) }));
   // ES2022 (lib du paquet) : `toSorted` (ES2023) n'existe pas ; tableau propre
   // à cette fonction, trié en place.
@@ -270,69 +310,175 @@ const clockwise = (from: number, to: number): number =>
   (((to - from) % 360) + 360) % 360;
 
 /**
+ * La disposition préparée pour le placement : les enceintes de placement
+ * triées par azimut, en tableaux typés — canal, azimut, vecteur unitaire,
+ * ouverture de l'arc qui part de chacune vers la droite. Construite une fois ;
+ * rien n'y est alloué ensuite.
+ */
+interface IRing {
+  readonly size: number;
+  readonly channel: Int32Array;
+  readonly azimuth: Float64Array;
+  readonly x: Float64Array;
+  readonly y: Float64Array;
+  /** Ouverture de l'arc i → i + 1, en degrés (360 pour une enceinte seule). */
+  readonly span: Float64Array;
+}
+
+function prepareRing(speakers: readonly ISpeaker[]): IRing {
+  const sorted = ring(speakers);
+  const size = sorted.length;
+  const r = {
+    size,
+    channel: new Int32Array(size),
+    azimuth: new Float64Array(size),
+    x: new Float64Array(size),
+    y: new Float64Array(size),
+    span: new Float64Array(size),
+  };
+  for (let i = 0; i < size; i++) {
+    const az = sorted[i]?.azimuth ?? 0;
+    r.channel[i] = sorted[i]?.channel ?? 0;
+    r.azimuth[i] = az;
+    // Vecteurs (sin, cos) : x à droite, y devant — même repère que l'azimut.
+    r.x[i] = Math.sin(az * RAD);
+    r.y[i] = Math.cos(az * RAD);
+  }
+  for (let i = 0; i < size; i++)
+    r.span[i] =
+      size === 1
+        ? 360
+        : clockwise(r.azimuth[i] ?? 0, r.azimuth[(i + 1) % size] ?? 0);
+  return r;
+}
+
+/** L'index de l'enceinte qui ouvre l'arc contenant `az` (déjà normalisé). */
+function arcIndex(r: IRing, az: number): number {
+  for (let i = 0; i < r.size; i++)
+    if (clockwise(r.azimuth[i] ?? 0, az) <= (r.span[i] ?? 0)) return i;
+  return 0;
+}
+
+/**
  * La paire d'enceintes qui encadre un azimut (VBAP à deux dimensions) : celle
- * dont l'arc, parcouru vers la droite, contient l'azimut. Un arc de 180° ou
- * plus (une seule enceinte, ou un trou derrière une paire avant) ne se
- * résout pas : la source va à l'enceinte la plus proche, `[a, a]`.
+ * dont l'arc, parcouru vers la droite, contient l'azimut. Une enceinte seule
+ * donne `[a, a]`.
  */
 export function activePair(
   azimuth: number,
   layout: SpeakerLayoutName | readonly ISpeaker[],
 ): readonly [ISpeaker, ISpeaker] {
-  const speakers = ring(resolveLayout(layout));
-  const az = normalizeAzimuth(azimuth);
-  const first = speakers.at(0);
-  if (first === undefined) throw new SpatialError("empty", "aucune enceinte");
-  if (speakers.length === 1) return [first, first];
-  for (let i = 0; i < speakers.length; i++) {
-    const a = speakers[i] ?? first;
-    const b = speakers[(i + 1) % speakers.length] ?? first;
-    const arc = clockwise(a.azimuth, b.azimuth);
-    if (clockwise(a.azimuth, az) <= arc) {
-      if (arc < 180) return [a, b];
-      // Le trou : l'enceinte la plus proche de son bord.
-      return clockwise(a.azimuth, az) <= arc / 2 ? [a, a] : [b, b];
-    }
-  }
-  return [first, first];
+  const sorted = ring(resolveLayout(layout));
+  const i = arcIndex(prepareRing(sorted), normalizeAzimuth(azimuth));
+  // `at` : `undefined` possible sous toutes les options du compilateur.
+  const a = sorted.at(i);
+  const b = sorted.at((i + 1) % sorted.length);
+  if (a === undefined || b === undefined)
+    throw new SpatialError("empty", "aucune enceinte de placement");
+  return [a, b];
 }
 
 /**
- * Les gains VBAP d'une source (Pulkki 1997), indexés par CANAL : deux
- * enceintes non nulles au plus, somme des carrés = 1 (puissance constante).
- * Sur une enceinte, elle seule. Le LFE est toujours à 0.
+ * Le panoramique VBAP d'une disposition (Pulkki 1997), préparé une fois : la
+ * fonction rendue écrit les gains d'un azimut, indexés par CANAL, dans `out`
+ * (un tableau neuf s'il manque) — deux enceintes non nulles au plus, somme
+ * des carrés = 1 (puissance constante), LFE et enceintes en hauteur à 0.
+ * Faite pour le chemin chaud (chaque mouvement de chaque source) : ni
+ * vérification, ni tri, ni allocation quand `out` est fourni.
  *
  * En deux dimensions : `p = g₁·l₁ + g₂·l₂`, où `l` sont les vecteurs unitaires
  * des deux enceintes et `p` celui de la source ; on résout ce système 2 × 2,
  * puis on normalise.
+ *
+ * Un arc de 180° ou plus (une paire seule, ou une paire avant ±30° sans
+ * surround) n'a pas de solution VBAP : la source passe d'un bord à l'autre à
+ * puissance constante (`cos`, `sin` de la fraction parcourue). Continu et
+ * symétrique : au milieu du trou, les deux bords à −3 dB.
  */
+export function vbapPanner(
+  layout: SpeakerLayoutName | readonly ISpeaker[],
+): (azimuth: number, out?: Float64Array) => Float64Array {
+  const r = prepareRing(resolveLayout(layout));
+  const channels = layoutChannels(layout);
+  return (azimuth, out = new Float64Array(channels)) => {
+    out.fill(0);
+    const az = normalizeAzimuth(azimuth);
+    const i = arcIndex(r, az);
+    const j = (i + 1) % r.size;
+    const ca = r.channel[i] ?? 0;
+    const cb = r.channel[j] ?? 0;
+    if (i === j) {
+      out[ca] = 1;
+      return out;
+    }
+    const span = r.span[i] ?? 0;
+    if (span >= 180) {
+      const f = (clockwise(r.azimuth[i] ?? 0, az) / span) * (Math.PI / 2);
+      out[ca] = Math.cos(f);
+      out[cb] = Math.sin(f);
+      return out;
+    }
+    const px = Math.sin(az * RAD);
+    const py = Math.cos(az * RAD);
+    const ax = r.x[i] ?? 0;
+    const ay = r.y[i] ?? 0;
+    const bx = r.x[j] ?? 0;
+    const by = r.y[j] ?? 0;
+    // Arc < 180° entre deux azimuts distincts : le déterminant n'est pas nul.
+    const det = ax * by - bx * ay;
+    // Les erreurs d'arrondi au bord d'un arc donnent −1e-17 : c'est zéro.
+    const g1 = Math.max(0, (px * by - bx * py) / det);
+    const g2 = Math.max(0, (ax * py - px * ay) / det);
+    const norm = Math.hypot(g1, g2);
+    out[ca] = g1 / norm;
+    out[cb] = g2 / norm;
+    return out;
+  };
+}
+
+/** Les gains VBAP d'un azimut : {@link vbapPanner}, pour un appel isolé. */
 export function vbapGains(
   azimuth: number,
   layout: SpeakerLayoutName | readonly ISpeaker[],
 ): Float64Array {
-  const gains = new Float64Array(layoutChannels(layout));
-  const [a, b] = activePair(azimuth, layout);
-  if (a.channel === b.channel) {
-    gains[a.channel] = 1;
-    return gains;
-  }
-  const p = normalizeAzimuth(azimuth) * RAD;
-  const a1 = a.azimuth * RAD;
-  const a2 = b.azimuth * RAD;
-  // Vecteurs (sin, cos) : x à droite, y devant — même repère que l'azimut.
-  const [px, py] = [Math.sin(p), Math.cos(p)];
-  const [ax, ay] = [Math.sin(a1), Math.cos(a1)];
-  const [bx, by] = [Math.sin(a2), Math.cos(a2)];
-  const det = ax * by - bx * ay;
-  let g1 = (px * by - bx * py) / det;
-  let g2 = (ax * py - px * ay) / det;
-  // Les erreurs d'arrondi au bord d'un arc donnent −1e-17 : c'est zéro.
-  g1 = Math.max(0, g1);
-  g2 = Math.max(0, g2);
-  const norm = Math.hypot(g1, g2);
-  gains[a.channel] = g1 / norm;
-  gains[b.channel] = g2 / norm;
-  return gains;
+  return vbapPanner(layout)(azimuth);
+}
+
+/**
+ * Secteurs de la diffusion d'une stéréo (D14) : au-delà de ±60°, une enceinte
+ * est un surround ; au-delà de ±112,5°, un ARRIÈRE (en deçà, un latéral).
+ */
+export const FRONT_SECTOR = 60;
+export const SIDE_SECTOR = 112.5;
+
+/**
+ * La paire avant d'une disposition : à gauche, l'enceinte de placement de
+ * ]−90°, 0[ la plus proche de −30° ; à droite, celle de ]0, 90°] la plus
+ * proche de +30°. Sans elle, {@link SpatialError} `front`.
+ */
+export function frontPair(
+  layout: SpeakerLayoutName | readonly ISpeaker[],
+): readonly [ISpeaker, ISpeaker] {
+  const speakers = resolveLayout(layout).filter(isPlaneSpeaker);
+  const nearest = (side: -1 | 1): ISpeaker | undefined => {
+    const candidates = speakers.filter((s) => {
+      const az = normalizeAzimuth(s.azimuth) * side;
+      return az > 0 && az <= 90;
+    });
+    // ES2022 (lib du paquet) : `toSorted` (ES2023) n'existe pas ; tableau propre
+    // à cette fonction, trié en place.
+    // oxlint-disable-next-line unicorn/no-array-sort
+    return candidates.sort(
+      (a, b) =>
+        Math.abs(normalizeAzimuth(a.azimuth) - 30 * side) -
+        Math.abs(normalizeAzimuth(b.azimuth) - 30 * side),
+    )[0];
+  };
+  const left = nearest(-1);
+  const right = nearest(1);
+  if (left === undefined || right === undefined)
+    throw new SpatialError("front", "pas de paire avant dans la disposition");
+  return [left, right];
 }
 
 /** Les dispositions prédéfinies de la fenêtre de placement. */

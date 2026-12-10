@@ -23,6 +23,7 @@ import {
   assertChannels,
   distanceGain,
   fromItuAzimuth,
+  frontPair,
   hrtfElevation,
   layoutChannels,
   layoutPreset,
@@ -33,6 +34,7 @@ import {
   stereoPan,
   toCartesian,
   vbapGains,
+  vbapPanner,
 } from "../src/model/spatial";
 import type {
   ISourcePosition,
@@ -43,7 +45,6 @@ import type { SourceKind } from "../src/model/types";
 import {
   createDiffusion,
   createSpatializer,
-  frontPair,
 } from "../src/web/engine/Spatializer";
 import type {
   Diffusion,
@@ -88,6 +89,36 @@ function curve(a: Float32Array, from: number, to = a.length): number {
 /** Dérivée seconde maximale d'un sinus de crête `amplitude` à `hz`. */
 const sineCurve = (amplitude: number, hz: number): number =>
   amplitude * ((2 * Math.PI * hz) / SR) ** 2;
+
+/** Le code d'une `SpatialError` levée par `fn` ; `undefined` si rien n'est levé. */
+function faultOf(fn: () => unknown): string | undefined {
+  try {
+    fn();
+    return undefined;
+  } catch (e) {
+    return e instanceof SpatialError ? e.fault : `autre : ${String(e)}`;
+  }
+}
+
+/**
+ * Retire `cancelAndHoldAtTime` des `AudioParam` le temps de `fn` : le moteur
+ * se comporte comme Gecko, qui ne l'a pas.
+ */
+async function withoutHold<T>(fn: () => Promise<T>): Promise<T> {
+  const probe = new OfflineAudioContext(1, 128, SR).createGain().gain;
+  const proto: object = Object.getPrototypeOf(probe) as object;
+  const saved = Object.getOwnPropertyDescriptor(proto, "cancelAndHoldAtTime");
+  Object.defineProperty(proto, "cancelAndHoldAtTime", {
+    value: undefined,
+    configurable: true,
+  });
+  try {
+    return await fn();
+  } finally {
+    if (saved !== undefined)
+      Object.defineProperty(proto, "cancelAndHoldAtTime", saved);
+  }
+}
 
 // ── Outils de rendu ──
 
@@ -191,11 +222,7 @@ describe("spatialisation — modèle (pur)", () => {
     expect(modeChannels(SEVEN_ONE)).toBe(8);
     expect(() => assertChannels(SEVEN_ONE, 8)).not.toThrow();
     expect(() => assertChannels(SEVEN_ONE, 2)).toThrow(SpatialError);
-    try {
-      assertChannels(FIVE_ONE, 2);
-    } catch (e) {
-      expect(e instanceof SpatialError && e.fault).toBe("channels");
-    }
+    expect(faultOf(() => assertChannels(FIVE_ONE, 2))).toBe("channels");
   });
 
   it("VBAP : une source sur chaque enceinte ne met que ce canal, à 1", () => {
@@ -240,13 +267,34 @@ describe("spatialisation — modèle (pur)", () => {
     expect(g[5]).toBeCloseTo(Math.SQRT1_2, 12);
   });
 
-  it("un trou de 180° ou plus (paire seule) : l'enceinte la plus proche", () => {
+  it("un trou de 180° ou plus : d'un bord à l'autre à puissance constante, continu et symétrique", () => {
     const pair: ISpeaker[] = [
       { channel: 0, azimuth: -30 },
       { channel: 1, azimuth: 30 },
     ];
-    expect([...vbapGains(170, pair)]).toEqual([0, 1]);
-    expect([...vbapGains(-100, pair)]).toEqual([1, 0]);
+    // Au milieu du trou (180°), les deux bords à −3 dB ; à ses bords, l'enceinte seule.
+    expect(vbapGains(180, pair)[0]).toBeCloseTo(Math.SQRT1_2, 12);
+    expect(vbapGains(180, pair)[1]).toBeCloseTo(Math.SQRT1_2, 12);
+    expect(vbapGains(30, pair)[1]).toBeCloseTo(1, 12);
+    for (const layout of [
+      pair,
+      [
+        { channel: 0, azimuth: -90 },
+        { channel: 1, azimuth: 90 },
+      ],
+    ]) {
+      const pan = vbapPanner(layout);
+      let previous = pan(-180);
+      for (let az = -179.9; az <= 180; az += 0.1) {
+        const g = pan(az);
+        expect((g[0] ?? 0) ** 2 + (g[1] ?? 0) ** 2).toBeCloseTo(1, 12);
+        // Continu : aucun saut d'un dixième de degré à l'autre.
+        expect(Math.abs((g[0] ?? 0) - (previous[0] ?? 0))).toBeLessThan(0.01);
+        // Symétrique : la gauche de −az est la droite de +az.
+        expect(pan(-az)[0]).toBeCloseTo(g[1] ?? 0, 9);
+        previous = g;
+      }
+    }
   });
 
   it("repli stéréo : sin(azimut), l'arrière replié sur l'avant", () => {
@@ -300,9 +348,68 @@ describe("spatialisation — modèle (pur)", () => {
     expect(layoutPreset("arc", 0)).toEqual([]);
   });
 
-  it("paire avant : L et R en 5.1 comme en 7.1", () => {
+  it("paire avant : L et R en 5.1 comme en 7.1 ; sans paire avant, code `front`", () => {
     expect(frontPair("7.1").map((s) => s.channel)).toEqual([0, 1]);
     expect(frontPair("5.1").map((s) => s.channel)).toEqual([0, 1]);
+    expect(
+      faultOf(() =>
+        frontPair([
+          { channel: 0, azimuth: -110 },
+          { channel: 1, azimuth: 110 },
+        ]),
+      ),
+    ).toBe("front");
+  });
+
+  it("disposition refusée : canal au-delà de 31, deux enceintes au même azimut", () => {
+    expect(faultOf(() => resolveLayout([{ channel: 32, azimuth: 0 }]))).toBe(
+      "channel",
+    );
+    expect(
+      faultOf(() =>
+        resolveLayout([
+          { channel: 0, azimuth: 30 },
+          { channel: 1, azimuth: 30 },
+        ]),
+      ),
+    ).toBe("coincident");
+    // −180 et 180 sont le même azimut.
+    expect(
+      faultOf(() =>
+        resolveLayout([
+          { channel: 0, azimuth: -180 },
+          { channel: 1, azimuth: 180 },
+        ]),
+      ),
+    ).toBe("coincident");
+  });
+
+  it("enceintes en hauteur : gardées sur leur canal, jamais alimentées ; le plan est juste", () => {
+    const tall: ISpeaker[] = [
+      ...SPEAKER_LAYOUTS["5.1"],
+      { channel: 6, azimuth: -30, elevation: 45, label: "TL" },
+      { channel: 7, azimuth: 30, elevation: 45, label: "TR" },
+    ];
+    expect(layoutChannels(tall)).toBe(8);
+    for (let az = -180; az < 180; az += 5) {
+      const g = vbapGains(az, tall);
+      expect(g[6]).toBe(0);
+      expect(g[7]).toBe(0);
+      expect(g.reduce((n, x) => n + x * x, 0)).toBeCloseTo(1, 12);
+      expect([...g].every(Number.isFinite)).toBe(true);
+      // Même plan que le 5.1 seul.
+      const flat = vbapGains(az, "5.1");
+      for (let c = 0; c < 6; c++) expect(g[c]).toBeCloseTo(flat[c] ?? 0, 12);
+    }
+  });
+
+  it("VBAP préparé : écrit dans le tableau fourni, sans en créer ; même résultat que vbapGains", () => {
+    const pan = vbapPanner("7.1");
+    const out = new Float64Array(8);
+    for (let az = -180; az < 180; az += 7) {
+      expect(pan(az, out)).toBe(out);
+      expect([...out]).toEqual([...vbapGains(az, "7.1")]);
+    }
   });
 });
 
@@ -369,6 +476,45 @@ describe("spatialisation — rendu réel, enceintes 7.1 (VBAP)", () => {
       });
       expect(out[3]).toBe(0);
     }
+  });
+
+  it("5.1 : une voix sur chaque enceinte sort sur son canal seul ; LFE nul", async () => {
+    for (const s of SPEAKER_LAYOUTS["5.1"].filter((x) => !x.lfe)) {
+      const out = levels(
+        await placed("voice", FIVE_ONE, { azimuth: s.azimuth }),
+      );
+      const own = out[s.channel] ?? 0;
+      expect(own).toBeGreaterThan(0.1);
+      out.forEach((rms, c) => {
+        if (c !== s.channel) expect(db(rms / own)).toBeLessThan(-60);
+      });
+    }
+  });
+
+  it("refus codés à la création : sortie trop étroite (`channels`), réglage hors bornes (`option`)", () => {
+    const stereoOut = offline(0.1, 2);
+    expect(
+      faultOf(() => createSpatializer(stereoOut, "voice", SEVEN_ONE)),
+    ).toBe("channels");
+    expect(
+      faultOf(() => createDiffusion(stereoOut, "music", "7.1", "front")),
+    ).toBe("channels");
+    const ctx = offline(0.1);
+    expect(
+      faultOf(() =>
+        createSpatializer(ctx, "voice", SEVEN_ONE, { channels: 2, width: NaN }),
+      ),
+    ).toBe("option");
+    expect(
+      faultOf(() =>
+        createDiffusion(ctx, "music", "7.1", "matrix", { sideDelayMs: 200 }),
+      ),
+    ).toBe("option");
+    expect(
+      faultOf(() =>
+        createDiffusion(ctx, "music", "7.1", "matrix", { levelDb: NaN }),
+      ),
+    ).toBe("option");
   });
 
   it("entre deux enceintes (+60°) : R et SR à −3 dB, puissance conservée à ±0,1 dB", async () => {
@@ -459,6 +605,64 @@ describe("spatialisation — rendu réel, enceintes 7.1 (VBAP)", () => {
   });
 });
 
+describe("spatialisation — grands déplacements", () => {
+  const amplitude = 10 ** (-20 / 20);
+  /** Rend une voix qui saute de `from` à `to` à t = 0,2 s (deux fois si `twice`, au même instant). */
+  const jump = async (
+    from: number,
+    to: number,
+    twice?: number,
+  ): Promise<Float32Array[]> =>
+    renderScene((at) => {
+      const ctx = offline(0.8);
+      const s = createSpatializer(ctx, "voice", SEVEN_ONE, {
+        position: { azimuth: from },
+      });
+      player(ctx, sine(440, -20, 0.8, SR)).connect(s.input);
+      s.output.connect(ctx.destination);
+      at(0.2, () => {
+        s.place({ azimuth: to });
+        if (twice !== undefined) s.place({ azimuth: twice });
+      });
+      return ctx;
+    });
+  const steady = (out: Float32Array[]): void => {
+    const win = Math.round(SR * 0.02);
+    for (let from = SETTLED; from + win <= (out[0]?.length ?? 0); from += win) {
+      let power = 0;
+      for (const ch of out) power += rmsOf(ch, from, from + win) ** 2;
+      expect(
+        Math.abs(10 * Math.log10(power / (amplitude ** 2 / 2))),
+      ).toBeLessThan(0.1);
+    }
+    for (const ch of out)
+      expect(
+        curve(ch, SETTLED) / sineCurve(amplitude, 440),
+      ).toBeLessThanOrEqual(1.44);
+  };
+
+  it("demi-tour d'un coup (0° → 180°) : le glissement s'allonge, puissance constante et D5 tenus", async () => {
+    const out = await jump(0, 180);
+    steady(out);
+    // Arrivée entre BR et BL, à −3 dB chacun.
+    const end = out.map((c) => rmsOf(c, Math.round(SR * 0.6)));
+    expect(db((end[4] ?? 0) / (end[5] ?? 1))).toBeCloseTo(0, 2);
+  });
+
+  it("deux positions au même instant : la seconde l'emporte, sans saut", async () => {
+    const out = await jump(0, 90, -90);
+    steady(out);
+    const end = out.map((c) => rmsOf(c, Math.round(SR * 0.6)));
+    expect(db((end[6] ?? 0) / (amplitude / Math.SQRT2))).toBeCloseTo(0, 1);
+    for (const c of [0, 1, 2, 3, 4, 5, 7]) expect(end[c]).toBe(0);
+  });
+
+  it("sans cancelAndHoldAtTime (Gecko) : mêmes garanties", async () => {
+    steady(await withoutHold(() => jump(0, 180)));
+    steady(await withoutHold(() => jump(0, 90, -90)));
+  });
+});
+
 describe("spatialisation — un glissé de souris (positions plus rapides que le glissement)", () => {
   /** Une position toutes les 10 ms, de −90° à +90° : chaque courbe est coupée par la suivante. */
   const drag = async (mode: ListeningMode): Promise<Float32Array[]> => {
@@ -477,28 +681,32 @@ describe("spatialisation — un glissé de souris (positions plus rapides que le
   };
   const amplitude = 10 ** (-20 / 20);
 
-  it("enceintes : puissance constante à ±0,1 dB tout le long, aucun saut (D5), arrivée à +90°", async () => {
-    const out = await drag(SEVEN_ONE);
-    const win = Math.round(SR * 0.02);
-    for (let from = SETTLED; from + win <= out[0]!.length; from += win) {
-      let power = 0;
-      for (const ch of out) power += rmsOf(ch, from, from + win) ** 2;
-      expect(
-        Math.abs(10 * Math.log10(power / (amplitude ** 2 / 2))),
-      ).toBeLessThan(0.1);
-    }
-    for (const ch of out)
-      expect(
-        curve(ch, SETTLED) / sineCurve(amplitude, 440),
-      ).toBeLessThanOrEqual(1.44);
-    // Arrivée : tout dans SR (+90°), à la puissance de la source. La dernière
-    // position tombe au bloc de 128 qui suit 1,1 s (1,1013 s) : son
-    // glissement finit à 1,1513 s.
-    const end = out.map((c) => rmsOf(c, Math.round(SR * 1.16)));
-    const source = rmsOf(sine(440, -20, 1.2, SR), Math.round(SR * 1.16));
-    expect(Math.abs(db((end[7] ?? 0) / source))).toBeLessThan(0.01);
-    for (const c of [0, 1, 2, 3, 4, 5, 6]) expect(end[c]).toBe(0);
-  });
+  for (const [label, run] of [
+    ["avec cancelAndHoldAtTime", (fn: () => Promise<Float32Array[]>) => fn()],
+    ["sans cancelAndHoldAtTime (Gecko)", withoutHold],
+  ] as const)
+    it(`enceintes, ${label} : puissance constante à ±0,1 dB tout le long, aucun saut (D5), arrivée à +90°`, async () => {
+      const out = await run(() => drag(SEVEN_ONE));
+      const win = Math.round(SR * 0.02);
+      for (let from = SETTLED; from + win <= out[0]!.length; from += win) {
+        let power = 0;
+        for (const ch of out) power += rmsOf(ch, from, from + win) ** 2;
+        expect(
+          Math.abs(10 * Math.log10(power / (amplitude ** 2 / 2))),
+        ).toBeLessThan(0.1);
+      }
+      for (const ch of out)
+        expect(
+          curve(ch, SETTLED) / sineCurve(amplitude, 440),
+        ).toBeLessThanOrEqual(1.44);
+      // Arrivée : tout dans SR (+90°), à la puissance de la source. La dernière
+      // position tombe au bloc de 128 qui suit 1,1 s (1,1013 s) : son
+      // glissement finit à 1,1513 s.
+      const end = out.map((c) => rmsOf(c, Math.round(SR * 1.16)));
+      const source = rmsOf(sine(440, -20, 1.2, SR), Math.round(SR * 1.16));
+      expect(Math.abs(db((end[7] ?? 0) / source))).toBeLessThan(0.01);
+      for (const c of [0, 1, 2, 3, 4, 5, 6]) expect(end[c]).toBe(0);
+    });
 
   /*
    * Au casque, le critère D5 ne se prouve PAS sous Node : le `PannerNode`
@@ -578,15 +786,17 @@ describe("spatialisation — rendu réel, stéréo et casque", () => {
     expect(Math.abs(await ears(0))).toBeLessThanOrEqual(2);
   });
 
-  it("HRTF : une musique au casque n'est pas spatialisée — même rendu qu'en stéréo", async () => {
+  it("HRTF : une musique au casque n'est pas spatialisée — même rendu qu'en stéréo, sur les deux canaux", async () => {
     const hrtf = await placed("music", { mode: "hrtf" }, { azimuth: 30 });
     const stereo = await placed("music", { mode: "stereo" }, { azimuth: 30 });
-    expect(
-      maxDifference(
-        hrtf[0] ?? new Float32Array(),
-        stereo[0] ?? new Float32Array(),
-      ),
-    ).toBe(0);
+    for (const c of [0, 1])
+      expect(
+        maxDifference(
+          hrtf[c] ?? new Float32Array(),
+          stereo[c] ?? new Float32Array(1),
+        ),
+      ).toBe(0);
+    expect(rmsOf(hrtf[1] ?? new Float32Array(1), SETTLED)).toBeGreaterThan(0.1);
   });
 });
 
@@ -639,13 +849,38 @@ describe("spatialisation — diffusion d'une stéréo sur 7.1", () => {
       );
     expect(shifted(out[6] ?? left, side)).toBeLessThan(1e-6);
     expect(shifted(out[4] ?? left, back)).toBeLessThan(1e-6);
-    // À droite, la même ambiance, en opposition de phase.
-    const sr = out[7] ?? left;
-    const sl = out[6] ?? left;
-    let worst = 0;
-    for (let i = SETTLED; i < sr.length; i++)
-      worst = Math.max(worst, Math.abs((sr[i] ?? 0) + (sl[i] ?? 0)));
-    expect(worst).toBeLessThan(1e-6);
+    // À droite, la même ambiance, en opposition de phase ; les arrières aussi.
+    const opposite = (a: Float32Array, b: Float32Array): number => {
+      let worst = 0;
+      for (let i = SETTLED; i < a.length; i++)
+        worst = Math.max(worst, Math.abs((a[i] ?? 0) + (b[i] ?? 0)));
+      return worst;
+    };
+    expect(opposite(out[7] ?? left, out[6] ?? left)).toBeLessThan(1e-6);
+    expect(opposite(out[5] ?? left, out[4] ?? left)).toBeLessThan(1e-6);
+    // Polarité ABSOLUE : à gauche, l'ambiance L − R est en phase avec L.
+    // Sans retard, corrélation de SL et BL avec l'entrée gauche : positive.
+    const correlation = (a: Float32Array): number => {
+      let s = 0;
+      for (let i = SETTLED; i < a.length; i++)
+        s += (a[i] ?? 0) * (left[i] ?? 0);
+      return s;
+    };
+    expect(correlation(at0[6] ?? left)).toBeGreaterThan(0);
+    expect(correlation(at0[4] ?? left)).toBeGreaterThan(0);
+    expect(correlation(at0[7] ?? left)).toBeLessThan(0);
+    expect(correlation(at0[5] ?? left)).toBeLessThan(0);
+  });
+
+  it("matrix : l'ambiance est filtrée — à 15 kHz, au moins 10 dB sous son niveau à 200 Hz", async () => {
+    const surround = async (hz: number): Promise<number> => {
+      const left = sine(hz, -12, 0.3, SR);
+      const out = await diffused("matrix", left, new Float32Array(left.length));
+      return rmsOf(out[6] ?? left, SETTLED) / rmsOf(left, SETTLED);
+    };
+    expect(db(await surround(15_000)) - db(await surround(200))).toBeLessThan(
+      -10,
+    );
   });
 
   it("matrix : niveau de l'ambiance = consigne à ±0,5 dB (sous la coupure)", async () => {
