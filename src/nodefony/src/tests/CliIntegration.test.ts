@@ -256,14 +256,17 @@ let bootSkipAnnounced = false;
  *
  * @param ports - ports que le boot ouvrira
  * @param announce - reçoit la note de chaque saut
+ * @param probe - dit si un port est tenu ; la vraie sonde réseau par défaut,
+ *   une sonde injectée pour éprouver la garde sans dépendre de l'OS
  * @returns le crochet `beforeEach`
  */
 function skipIfPortsBusy(
   ports: readonly number[],
   announce: (note: string) => void,
+  probe: (port: number) => Promise<boolean> = isPortOpen,
 ): (ctx: { skip(note?: string): void }) => Promise<void> {
   return async (ctx) => {
-    const open = await Promise.all(ports.map((port) => isPortOpen(port)));
+    const open = await Promise.all(ports.map((port) => probe(port)));
     const busy = ports.filter((_, i) => open[i]);
     if (busy.length === 0) return;
     const note = `port ${busy.join(", ")} déjà occupé — boot réel NON exercé`;
@@ -294,28 +297,54 @@ async function listenEphemeral(): Promise<{
 
 // La garde ne demande ni dist ni boot : elle se prouve à CHAQUE passe, dans
 // les deux sens — un port tenu fait sauter, le même port libéré laisse partir.
+//
+// Le sens « libéré » ne s'éprouve PAS sur un vrai port : un port éphémère rendu
+// à l'OS peut être repris aussitôt par un autre fichier de la suite (workers en
+// parallèle) ou choisi comme port SOURCE d'une connexion sortante — la sonde le
+// voit alors ouvert, et le test rougit sans que la garde soit en faute (vu en
+// CI, ubuntu Node 24). Ce sens passe donc par une sonde injectée ; seul le sens
+// « tenu », qu'on contrôle de bout en bout, garde la vraie sonde réseau.
 describe("CLI integration — garde des ports du boot réel (#387)", () => {
-  it("saute dès qu'UN des ports est tenu, le nomme, puis laisse partir une fois libéré", async () => {
-    const free = await listenEphemeral();
-    await new Promise<void>((resolve) => free.server.close(() => resolve()));
+  it("saute sur un port réellement tenu et le nomme (vraie sonde réseau)", async () => {
     const held = await listenEphemeral();
     const notes: string[] = [];
     const announced: string[] = [];
     const ctx = { skip: (note?: string) => void notes.push(note ?? "") };
-    const guard = skipIfPortsBusy([free.port, held.port], (note) =>
-      announced.push(note),
-    );
+    const guard = skipIfPortsBusy([held.port], (note) => announced.push(note));
     const expected = `port ${held.port} déjà occupé — boot réel NON exercé`;
     try {
       await guard(ctx);
-      assert.deepStrictEqual(notes, [expected]);
-      assert.deepStrictEqual(announced, [expected]);
     } finally {
       await new Promise<void>((resolve) => held.server.close(() => resolve()));
     }
+    assert.deepStrictEqual(notes, [expected]);
+    assert.deepStrictEqual(announced, [expected]);
+  });
+
+  it("saute dès qu'UN des ports est tenu, ne nomme que lui, puis laisse partir une fois libéré", async () => {
+    const held = new Set<number>([5152]);
+    const probe = (port: number): Promise<boolean> =>
+      Promise.resolve(held.has(port));
+    const notes: string[] = [];
+    const announced: string[] = [];
+    const ctx = { skip: (note?: string) => void notes.push(note ?? "") };
+    const guard = skipIfPortsBusy(
+      [5151, 5152],
+      (note) => announced.push(note),
+      probe,
+    );
+    const expected = "port 5152 déjà occupé — boot réel NON exercé";
+
+    await guard(ctx);
+    assert.deepStrictEqual(notes, [expected]);
+    assert.deepStrictEqual(announced, [expected]);
+
+    held.clear();
     notes.length = 0;
+    announced.length = 0;
     await guard(ctx);
     assert.deepStrictEqual(notes, []);
+    assert.deepStrictEqual(announced, []);
   });
 });
 
