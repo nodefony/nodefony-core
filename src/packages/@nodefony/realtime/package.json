@@ -59,6 +59,7 @@
     "@nodefony/http": "^10.0.3",
     "@nodefony/orm-core": "^10.0.3",
     "@nodefony/security": "^10.0.3",
+    "@redis/client": "6.4.0",
     "@types/node": "26.6.11",
     "@vitest/coverage-v8": "5.1.2",
     "nodefony": "^10.0.3",

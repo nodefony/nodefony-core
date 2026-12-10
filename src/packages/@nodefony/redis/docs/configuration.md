@@ -494,7 +494,7 @@ conflit avec ceux de l'URL. Trois conséquences à connaître :
 | `NF_REDIS_PASSWORD` | conservé **seulement** si l'URL ne porte pas de mot de passe |
 | `reconnectStrategy` | conservé dans tous les cas — c'est la seule option de socket transmise avec l'URL |
 
-Les trois dernières lignes viennent de la bibliothèque `redis` elle-même : à la construction du
+Les trois dernières lignes viennent de la bibliothèque `@redis/client` elle-même : à la construction du
 client, les valeurs extraites de l'URL sont recopiées **par-dessus** les options fournies. Une URL
 n'est donc pas un raccourci pour « hôte et port », c'est une **source qui prend la main**.
 
@@ -674,7 +674,7 @@ use("@nodefony/redis", { enabled: false });
 
 ### `cluster-sentinel` — ce qui n'est pas couvert
 
-Le module construit ses clients avec la fabrique **client simple** de la bibliothèque `redis` —
+Le module construit ses clients avec la fabrique **client simple** de la bibliothèque `@redis/client` —
 `buildClientOptions()` (`buildClientOptions.ts#buildClientOptions`) produit des options de client, pas de grappe. Ni
 Redis Cluster (répartition par partitions, redirections `MOVED`/`ASK`), ni Sentinel (élection du
 maître) ne sont exprimables dans le schéma.

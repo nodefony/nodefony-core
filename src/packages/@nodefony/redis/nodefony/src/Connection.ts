@@ -9,7 +9,7 @@ import {
   createClient,
   type RedisClientType,
   type RedisClientOptions,
-} from "redis";
+} from "@redis/client";
 import type RedisService from "../service/redis";
 
 /**

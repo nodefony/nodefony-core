@@ -7,7 +7,7 @@
 <!-- nf-en:end -->
 
 Accès **Redis générique** pour Nodefony. Gère N connexions Redis nommées (lib
-[`redis`](https://github.com/redis/node-redis) v6) à partir d'une configuration validée par
+[`@redis/client`](https://github.com/redis/node-redis) v6, le client seul de node-redis) à partir d'une configuration validée par
 Zod, et expose le **client Redis brut** par connexion. Le module n'impose aucun usage : cache,
 sessions, files d'attente, compteurs, verrous, pub/sub — c'est vous qui décidez.
 

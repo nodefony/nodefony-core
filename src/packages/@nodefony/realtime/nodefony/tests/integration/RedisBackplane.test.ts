@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach, afterAll } from "vitest";
-import { createClient, type RedisClientType } from "redis";
+import { createClient, type RedisClientType } from "@redis/client";
 import { CBOR_FRAME_CODEC } from "nodefony/cbor";
 import {
   RedisBackplane,

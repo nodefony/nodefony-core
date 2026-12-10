@@ -1,4 +1,4 @@
-import { createClient } from "redis";
+import { createClient } from "@redis/client";
 import { RedisTokenStore } from "../../src/RedisTokenStore";
 import type { RedisClientLike } from "../../src/RedisTokenStore";
 import { runTokenPaginationContract } from "../../../../security/tests/support/tokenPaginationContract";

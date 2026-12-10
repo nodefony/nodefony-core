@@ -17,7 +17,7 @@
  *
  * Démarré via `fork(path, [], { execArgv: ['--import', 'tsx'] })`.
  */
-import { createClient, type RedisClientType } from "redis";
+import { createClient, type RedisClientType } from "@redis/client";
 import { isRealtimePayload, realtimePayloadError } from "nodefony";
 import { getRealtimeHub } from "../../src/server/RealtimeHub.js";
 import {

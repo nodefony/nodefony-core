@@ -54,14 +54,14 @@ export function sessionPatterns(namespace = "*") {
  *
  * @param {string} url - URL de la base.
  * @param {string} root - racine du dépôt.
- * @returns {Promise<import("redis").RedisClientType>} le client connecté ; à fermer par `close()`.
+ * @returns {Promise<import("@redis/client").RedisClientType>} le client connecté ; à fermer par `close()`.
  */
 export async function connectRedis(url, root) {
   const require = createRequire(
     join(root, "src", "packages", "@nodefony", "redis", "package.json"),
   );
   const { createClient } = await import(
-    pathToFileURL(require.resolve("redis")).href
+    pathToFileURL(require.resolve("@redis/client")).href
   );
   const client = createClient({ url });
   await client.connect();

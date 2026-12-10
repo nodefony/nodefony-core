@@ -42,7 +42,7 @@ coverageModule: redis
 
 Le module se lit de haut en bas comme une canalisation. En haut, une **classe de module** qui valide
 la configuration au démarrage. Au milieu, un **service** qui tient la carte des connexions ouvertes.
-En bas, des **enveloppes de connexion** qui possèdent chacune un client de la bibliothèque `redis`.
+En bas, des **enveloppes de connexion** qui possèdent chacune un client de la bibliothèque `@redis/client`.
 
 Le point important de ce schéma : **les stores ne sont pas dans la canalisation**, ils sont branchés
 dessus. Aucun d'eux n'ouvre de socket ; tous demandent au service la connexion `main` au moment où
@@ -55,7 +55,7 @@ flowchart TD
   CMAIN["Connection main<br/>commandes clé-valeur"]
   CPUB["Connection publish"]
   CSUB["Connection subscribe"]
-  LIB["clients lib redis v6"]
+  LIB["clients @redis/client v6"]
 
   MOD -->|"@services"| SVC
   SVC --> CMAIN
@@ -91,8 +91,8 @@ survivre à sa fermeture.
 | HASH                  | Structure Redis « un objet à champs ». Permet d'écrire un champ sans réécrire l'objet ni toucher son TTL.                                      |
 | SET (structure)       | Ensemble non ordonné de membres. Sert ici d'**index secondaire** (les jetons d'un porteur, les passkeys d'un utilisateur).                     |
 | Index orphelin        | Un membre d'index qui pointe vers un enregistrement déjà expiré. Nettoyé **paresseusement**, à la lecture.                                     |
-| Offline queue         | File d'attente interne du client `redis` : pendant une reconnexion, les commandes y patientent au lieu d'échouer tout de suite.                |
-| RESP3                 | Version 3 du protocole Redis, activée par défaut en `redis` v6. Les commandes utilisées ici sont identiques à RESP2.                           |
+| Offline queue         | File d'attente interne du client `@redis/client` : pendant une reconnexion, les commandes y patientent au lieu d'échouer tout de suite.        |
+| RESP3                 | Version 3 du protocole Redis, activée par défaut en `@redis/client` v6. Les commandes utilisées ici sont identiques à RESP2.                   |
 | Pub/sub               | Publication/abonnement : un message atteint tous les abonnés du canal, sans jamais être stocké ni rejoué.                                      |
 | Backplane             | « Fond de panier » : le transport qui relie les process entre eux pour que le temps réel dépasse un seul pod.                                  |
 | Anti-echo             | Filtre qui écarte les messages qu'un pod a lui-même publiés — Redis les lui renvoie, il ne doit pas les traiter deux fois.                     |
@@ -238,12 +238,12 @@ reposé à chaque écriture — et repositionné sans réécrire la valeur quand
 
 ### Les quatre couches
 
-| Couche    | Fichier                              | Responsabilité                                                                  |
-| --------- | ------------------------------------ | ------------------------------------------------------------------------------- |
-| Module    | `index.ts`                           | Valider la config au démarrage, la geler, enregistrer les fabriques de stores.  |
-| Service   | `nodefony/service/redis.ts`          | Tenir la carte des connexions, les ouvrir, les prêter, les fermer.              |
-| Connexion | `nodefony/src/Connection.ts`         | Posséder un client `redis`, écouter ses événements, nettoyer ses écouteurs.     |
-| Options   | `nodefony/src/buildClientOptions.ts` | Traduire la config déclarative en options `createClient` (dont la reconnexion). |
+| Couche    | Fichier                              | Responsabilité                                                                      |
+| --------- | ------------------------------------ | ----------------------------------------------------------------------------------- |
+| Module    | `index.ts`                           | Valider la config au démarrage, la geler, enregistrer les fabriques de stores.      |
+| Service   | `nodefony/service/redis.ts`          | Tenir la carte des connexions, les ouvrir, les prêter, les fermer.                  |
+| Connexion | `nodefony/src/Connection.ts`         | Posséder un client `@redis/client`, écouter ses événements, nettoyer ses écouteurs. |
+| Options   | `nodefony/src/buildClientOptions.ts` | Traduire la config déclarative en options `createClient` (dont la reconnexion).     |
 
 Le service porte sa carte en **allocation paresseuse** : `#connections` vaut `null` tant qu'aucune
 connexion n'est ouverte (`redis.ts#RedisService.module`), et redevient `null` à la fermeture. Une application qui
@@ -478,7 +478,7 @@ d'échouer proprement.
 service. La perte est donc visible dans le journal (`ERROR` sur l'erreur, `INFO` sur la fin,
 `WARNING` à chaque tentative) et observable par tout code qui écoute le service.
 
-Pendant ce temps, le client `redis` accumule les commandes dans sa file d'attente hors ligne. Les
+Pendant ce temps, le client `@redis/client` accumule les commandes dans sa file d'attente hors ligne. Les
 `await` des stores **patientent** au lieu d'échouer immédiatement. Si la reconnexion réussit, elles
 partent ; si la stratégie abandonne, elles sont rejetées.
 
