@@ -390,7 +390,9 @@ export function createConsole(
       holdMs: spec.holdMs ?? 400,
     };
     const signature = JSON.stringify(envelope);
-    const by = [...new Set(spec.by)].toSorted();
+    // ES2022 (lib du paquet) : `toSorted` (ES2023) n'existe pas ; trié sur une copie.
+    // oxlint-disable-next-line unicorn/no-array-sort
+    const by = [...new Set(spec.by)].sort();
     const key = by.join(",");
     const known = duckers.get(key);
     if (known !== undefined) {

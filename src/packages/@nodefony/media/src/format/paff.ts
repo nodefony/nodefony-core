@@ -236,7 +236,9 @@ export function isFieldPair(
 }
 
 const median = (values: readonly number[]): number =>
-  values.toSorted((x, y) => x - y)[values.length >> 1] ?? 0;
+  // ES2022 (lib du paquet) : `toSorted` (ES2023) n'existe pas ; trié sur une copie.
+  // oxlint-disable-next-line unicorn/no-array-sort
+  [...values].sort((x, y) => x - y)[values.length >> 1] ?? 0;
 
 /**
  * Instants d'affichage, recalés sur le compteur d'ordre des images.

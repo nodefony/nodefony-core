@@ -257,6 +257,14 @@ Hors ligne (Node, x64, 27 entrées) : 20,9 → 5,8 µs par bloc en mono, 24,4 �
 (`bench:pi --isolate --meters`, D3). M3 a montré que l'arithmétique des crêtes
 y pèse peu : on attend les ≈ 3 points de S1, pas le gain hors ligne.
 
+**Temps réel du Pi, 2026-12-10** (`bench:pi --isolate --meters`, 20 min
+après un déploiement, fenêtres sans défaut majeur, une passe) : le vrai
+processeur rend 0,892 (demande 110 %), la variante S1 du banc 0,897
+(109 %). Ils sont à égalité : l'écart de ≈ 3 points mesuré avant D4 a disparu.
+Le processeur seul coûte ≈ 4 points (processeur vide : 0,909, 106 %). Une
+seule passe, sous le seuil de 4 points de D3 : c'est un constat, pas une
+décision. La scène complète reste à 0,80 (demande 119 %), comme avant.
+
 ### D5 — LED : un canvas 2D par vumètre, sprites et dessin incrémental [conçu]
 
 - Ne repeindre que les segments qui changent.

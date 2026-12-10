@@ -46,12 +46,15 @@ const show = (file: string): string =>
 /** Les sources isomorphes : `index.ts` de la lib, `model/`, `format/` et `web/testing/` (signaux purs, entrée `media/testing`). */
 const sources = [path.join(MEDIA, "index.ts"), ...ISOMORPHIC.flatMap(filesOf)];
 
-/** ECMAScript seul : aucune bibliothèque d'hôte, aucun `@types`. */
+/**
+ * ECMAScript seul : aucune bibliothèque d'hôte, aucun `@types` — et ES2022,
+ * la cible du code partagé du paquet (`toSorted` soldés le 2026-12-10).
+ */
 const OPTIONS: ts.CompilerOptions = {
-  target: ts.ScriptTarget.ES2024,
+  target: ts.ScriptTarget.ES2022,
   module: ts.ModuleKind.ESNext,
   moduleResolution: ts.ModuleResolutionKind.Bundler,
-  lib: ["lib.es2024.d.ts"],
+  lib: ["lib.es2022.d.ts"],
   types: [],
   strict: true,
   noEmit: true,
@@ -523,17 +526,12 @@ const PACKAGE_OPTIONS: ts.CompilerOptions = {
 };
 
 /**
- * La DETTE connue : trois fichiers, pour leur seul `toSorted` (ES2023), à
- * réécrire le jour de la migration — décision prise. Tout le reste compile
- * sous ces options. La liste ne peut que RACCOURCIR : un fichier corrigé doit
- * en sortir, un fichier neuf ne peut pas y entrer. Vide, elle fait de ce cas
- * la garde du jour J.
+ * La DETTE connue — soldée le 2026-12-10 (les trois `toSorted`, ES2023,
+ * réécrits en `[...x].sort()`). Vide : toute la lib compile sous les options
+ * du paquet, et ce cas est la garde du jour J — un fichier qui y échoue fait
+ * échouer le test. La liste ne peut plus que rester vide.
  */
-const PACKAGE_DEBT = [
-  "format/paff.ts", // `toSorted` seulement
-  "model/programs.ts", // `toSorted` seulement
-  "web/console/Console.ts", // `toSorted` seulement
-];
+const PACKAGE_DEBT: readonly string[] = [];
 
 /** Les fichiers de la lib en erreur sous les options du paquet, triés. */
 function packageFailures(
@@ -605,7 +603,7 @@ const ENTRY_FILES = [
 
 const PUBLISHED: ts.CompilerOptions = {
   ...OPTIONS,
-  lib: ["lib.es2024.d.ts", "lib.dom.d.ts", "lib.dom.iterable.d.ts"],
+  lib: ["lib.es2022.d.ts", "lib.dom.d.ts", "lib.dom.iterable.d.ts"],
   noEmit: false,
   declaration: true,
   emitDeclarationOnly: true,
