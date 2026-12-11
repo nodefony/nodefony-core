@@ -1684,6 +1684,35 @@ Ce que la règle ne change pas : le contrat (`IDemuxer`, `IMuxer`, fautes,
 notes), les critères de fin des tickets, et la source de console, qui
 n'existe dans aucune bibliothèque.
 
+**Vérifié le 2026-12-11 : aucune des deux, pour aucun format** [mesuré,
+décidé par l'auteur]. Poids minifié puis gzip (`esbuild --bundle --minify`,
+`gzip -9`), seules les classes nécessaires importées :
+
+| Bibliothèque      | Licence      | Usage mesuré                   | Poids | Budget de l'entrée |
+| ----------------- | ------------ | ------------------------------ | ----- | ------------------ |
+| Mediabunny 1.66.7 | MPL-2.0      | écriture MP4 (paquets encodés) | 35 Ko | 9 Ko               |
+| Mediabunny 1.66.7 | MPL-2.0      | lecture MP4                    | 45 Ko | 9 Ko               |
+| Mediabunny 1.66.7 | MPL-2.0      | lecture Matroska               | 43 Ko | 8 Ko               |
+| Mediabunny 1.66.7 | MPL-2.0      | lecture MP3                    | 25 Ko | 6 Ko               |
+| Mediabunny 1.66.7 | MPL-2.0      | lecture WAV                    | 25 Ko | 4 Ko               |
+| Mediabunny 1.66.7 | MPL-2.0      | lecture Ogg                    | 24 Ko | 5 Ko               |
+| mp4box.js 2.6.0   | BSD-3-Clause | `createFile`                   | 46 Ko | 9 Ko               |
+
+- **4 à 6 fois chaque budget**, et pas par accident : Mediabunny embarque
+  environ 24 Ko de socle (entrée, file, conversions) même pour un seul
+  format ; la lib écrit son socle une fois, dans `nodefony/media/format`, et
+  chaque famille n'ajoute que sa partie.
+- **Ce qui manque est ce qui fait la scène** : Mediabunny écrit FLAC
+  (`dfLa`), PCM (`ipcm`), le MP4 fragmenté et `udta`, mais ni piste de
+  métadonnées horodatées (`mett`) ni boîte `chnl` [code lu]. Les placements
+  devraient alors passer par une piste de sous-titres détournée, qu'un lecteur
+  ordinaire proposerait dans son menu et afficherait en JSON à l'écran ; une
+  piste `mett` est ignorée [NV, à vérifier par lecteur], et de vrais
+  sous-titres restent possibles sur leur propre piste.
+- **Conséquence** : la lib écrit ses lecteurs et écrivains. La règle reste en
+  vigueur pour une bibliothèque nouvelle ; Mediabunny et mp4box.js ne sont
+  plus à revérifier ticket par ticket.
+
 #### Le conteneur de l'enregistrement de scène
 
 | Choix | Conteneur                                                          | Verdict                             |
@@ -1796,8 +1825,18 @@ et décodage, par navigateur) ; boîte de configuration de `mett` ; forme de la
 description Vorbis pour WebCodecs ; AVC en Annex B sans description dans
 chaque navigateur ; chaîne `hvc1` ; ordres AAC et AC-3 en sortie de décodeur ;
 masque 5.1 attendu par les lecteurs ; `decodeAudioData` sur un RF64 ;
-licences et poids de Mediabunny et mp4box.js ; rééchantillonnage de la
-source de console.
+rééchantillonnage de la source de console.
+
+**#1227 découpé, dans cet ordre [décidé par l'auteur le 2026-12-11]** — la
+vidéo reste dans le contrat dès le départ, seul l'ordre de livraison change :
+
+| Étape | Contenu                                                                      | Jours |
+| ----- | ---------------------------------------------------------------------------- | ----- |
+| 0     | FLAC dans WebCodecs, encodage et décodage, Chrome et Safari : FLAC ou `ipcm` | 0,1   |
+| 1     | socle commun (`IByteSource`, `FormatError`, notes, banc) et lecture MP4      | 2     |
+| 2     | écriture fMP4 audio : FLAC ou `ipcm`, `chnl`, piste `mett` des placements    | 1,5   |
+| 3     | source de console `nodefony/media/web/container`                             | 2     |
+| 4     | vidéo : lecture et écriture                                                  | 1,5   |
 
 ## Capture minimale de la voix (exigée par #624 pour la transcription, Epic #621) [conçu, non instruit ici]
 
