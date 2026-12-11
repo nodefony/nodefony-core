@@ -209,7 +209,7 @@ Fix : `CliKernel` classe la commande demandée (helper `getRequestedCommandName`
 
 **Help global enrichi** : `nodefony`, `nodefony --help`, `nodefony -h` listent désormais **AUSSI les commandes de module** (`network`, `frontend:build`, `test:batch`…), plus seulement les built-ins. Helpers `isGlobalHelpRequested()` (nu OU que des options dont `-h`/`--help` ; exclut `--version` et `nodefony <cmd> --help`) + `dispatchGlobalHelp()` : même mécanique de timing que `dispatchModuleCommand` — boot CONSOLE jusqu'à `onPreRegister` (modules instanciés → leurs commandes posées dans commander), `showHelp(false)` puis `terminate(0)`. Boot KO (hors d'une app) → fallback help built-in seul. `--version` reste résolu par commander **sans** booter les modules.
 
-> Limite restante (dette `project_cli_module_command_dispatch`) : une commande de module ne peut pas être de type SERVER (son `onKernelStart` ne fire pas — `onStart` déjà passé). Le câblage propre (parse pur + registry + `type`/`kernelEvent` déclaratifs) reste la cible.
+> Une commande de module PEUT être serveur, par son profil DÉCLARÉ (`runProfile: { servers: true, … }` + `kernelEvent: "onPostReady"`), appliqué par `CliKernel.resolveCommand`. Ce qu'elle ne peut pas faire, c'est poser un profil DYNAMIQUE dans `onKernelStart` : ce crochet ne part pas pour elle (`onStart` est déjà passé quand elle est résolue). Et parce qu'elle n'est résolue qu'APRÈS le chargement des modules, une commande de module qui sert du trafic se déclare dans le `nodefony.commands` du `package.json` de son module (ADR-0032) — sinon son run est allégé et le démarrage la refuse.
 
 ## Pollution singleton
 

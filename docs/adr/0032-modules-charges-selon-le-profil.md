@@ -40,11 +40,17 @@ Faits du terrain :
   `src/nodefony/src/kernel/Kernel.ts#Kernel.loadApp` ; les commandes de lancement le déclarent
   (`servesTraffic: true` dans `ProdCommand`, `ClusterCommand`, `DevCommand`).
 - Une commande de module n'est connue qu'**après** le chargement des modules (dispatch différé,
-  `src/nodefony/src/kernel/CliKernel.ts`) : un worker défini par l'application en est une.
+  `src/nodefony/src/kernel/CliKernel.ts#CliKernel.dispatchModuleCommand`) : un worker défini
+  par l'application en est une. Seul son **nom** se lit avant, sur la ligne de commande.
+- Une commande de module **peut** servir du trafic : son profil déclaré est appliqué à sa
+  résolution (`src/nodefony/src/command/Command.ts#OptionsCommandInterface.runProfile`,
+  `src/nodefony/src/kernel/CliKernel.ts#CliKernel.resolveCommand`). Aucune du dépôt ne le fait,
+  mais la capacité est publique.
 - Un module ESM importé n'est jamais déchargé : le seul levier est de **ne pas l'importer**. Une
   déclaration lue sur la classe du module arrive donc trop tard — l'import est déjà payé.
-- Le `package.json` d'un module porte déjà un champ `nodefony`, lu sans importer son code
-  (`src/nodefony/src/cli/packageManifest.ts#declaredPackageEntry`, `configSchema`).
+- Le `package.json` de chaque module du manifeste est **déjà lu** à chaque démarrage, avant le
+  premier import, pour contrôler l'ordre des fournisseurs de magasins
+  (`src/nodefony/src/kernel/storeManifest.ts#readStoreManifest`, champ `nodefony`).
 
 ## Normes et antériorités
 
@@ -74,69 +80,97 @@ Le `package.json` se lit sans importer le module ; une déclaration posée sur l
 après l'import qu'elle doit éviter. Le nom reprend celui que la commande déclare déjà
 (`servesTraffic`) : il n'y a pas de quatrième axe.
 
-### D2. Le fait « ce run sert du trafic » est celui qui existe
+### D2. Le run allégé est celui d'une commande de module non déclarée
 
-La règle lit `runWillServeTraffic(profile, command)`, déjà calculé avant le chargement des
-modules. Aucun nouveau champ sur la commande ni sur le profil.
+Avant le chargement, le noyau ne connaît du run qu'une chose sûre : le **nom** de la commande
+demandée, lu sur la ligne de commande. Le profil d'une commande de module, lui, n'est lu qu'après
+le chargement — et il peut dire « serveur ». La règle s'appuie donc sur le nom, jamais sur le
+profil :
 
-C'est le **seul** fait du run qui soit sûr à ce moment-là. Une commande de module — un worker en
-est une — n'est connue qu'après le chargement des modules ; avant, le noyau ne voit que le profil
-par défaut (`src/nodefony/src/kernel/runProfile.ts#CONSOLE_RUN_PROFILE`) ou celui d'une commande
-intégrée. `servesTraffic` y échappe parce que seules les commandes intégrées servent du trafic :
-une commande de module ne peut pas être serveur, donc « pas de trafic » est juste pour elle.
+| La commande demandée…                                                   | Modules chargés                         |
+| ----------------------------------------------------------------------- | --------------------------------------- |
+| intégrée (`production`, `development`, `cluster`, `inspect`, `build`…)  | **tous** — comportement actuel          |
+| aucune (`nodefony`, `nodefony --help`)                                  | **tous** — l'aide liste tout            |
+| de module, déclarée dans le `nodefony.commands` d'un module (D4)        | **tous**                                |
+| de module, non déclarée — un worker, `orm:migrate`, `security:user:add` | tous **sauf** les `servesTraffic: true` |
 
-| Question posée au run                              | Sûre avant le chargement ? | Usage ici                                                     |
-| -------------------------------------------------- | -------------------------- | ------------------------------------------------------------- |
-| `runWillServeTraffic` (`servers`, `servesTraffic`) | oui                        | **retenue**                                                   |
-| `runNeedsExternalServices` (`externalServices`)    | non                        | écartée pour l'instant — voir « Alternatives écartées »       |
-| `runIsLongLived` (`lifetime`)                      | non                        | écartée : aucun module ne sert seulement aux démons           |
-| `interactive`                                      | oui                        | écartée : le terminal interactif ne dépend d'aucun module     |
-| `runWorksOnSchema` (`schemaWork`)                  | oui                        | écartée : les commandes `orm:*` ont justement besoin de l'ORM |
+Les commandes intégrées chargent tout parce qu'elles lancent les serveurs, ou parce qu'elles
+lisent l'application entière (`inspect`, `doctor --live`). Les alléger sort du sujet : le gain
+visé est celui d'un process qui dure, et ce process est une commande de module.
+
+**Une garde ferme le cas qui reste.** Si la commande résolue dans un run allégé se révèle servir
+du trafic (`src/nodefony/src/kernel/runProfile.ts#runWillServeTraffic`, lu après sa
+résolution), le démarrage est refusé (`BootConfigurationError`, code 78). Le message nomme la
+commande, les modules écartés et la ligne à ajouter dans le `package.json` de son module. Une
+commande introuvable dans un run allégé nomme de même les modules écartés : elle vient peut-être
+de l'un d'eux, qui a oublié de la déclarer.
+
+Les autres questions que `src/nodefony/src/kernel/runProfile.ts` sait poser ont été pesées :
+
+| Question posée au run                              | Sûre avant le chargement ?      | Usage ici                                                     |
+| -------------------------------------------------- | ------------------------------- | ------------------------------------------------------------- |
+| `runWillServeTraffic` (`servers`, `servesTraffic`) | non pour une commande de module | garde **après** la résolution                                 |
+| `runNeedsExternalServices` (`externalServices`)    | non                             | écartée pour l'instant — voir « Alternatives écartées »       |
+| `runIsLongLived` (`lifetime`)                      | non                             | écartée : aucun module ne sert seulement aux démons           |
+| `interactive`                                      | oui                             | écartée : le terminal interactif ne dépend d'aucun module     |
+| `runWorksOnSchema` (`schemaWork`)                  | oui                             | écartée : les commandes `orm:*` ont justement besoin de l'ORM |
 
 ### D3. La règle : rien de déclaré, chargé partout
 
-| Le module…                    | Le run sert du trafic | Le run ne sert pas de trafic                                                            |
-| ----------------------------- | --------------------- | --------------------------------------------------------------------------------------- |
-| ne déclare rien               | chargé                | **chargé** — comportement actuel, aucune rupture                                        |
-| déclare `servesTraffic: true` | chargé                | **écarté**, sauf s'il porte la commande demandée (D4) ou si l'aide globale est demandée |
+| Le module…                    | Run d'une commande intégrée ou déclarée | Run d'une commande de module non déclarée |
+| ----------------------------- | --------------------------------------- | ----------------------------------------- |
+| ne déclare rien               | chargé                                  | **chargé** — comportement actuel          |
+| déclare `servesTraffic: true` | chargé                                  | **écarté**                                |
 
 Un module tiers ou un module de l'application qui ne déclare rien garde le comportement d'avant.
-L'application n'écrit rien : le gain vient des modules du framework qui se déclarent.
+L'application n'écrit rien : le gain vient des modules du framework qui se déclarent. La politique
+du manifeste ne s'y oppose pas : `policy: "mandatory"` dit qu'un échec de **chargement** est fatal,
+pas qu'un module doit être chargé dans tous les runs.
 
-### D4. Un module qui sert le trafic déclare aussi ses commandes
+### D4. Une commande dont le run charge tout se déclare
 
-`@nodefony/frontend` porte `frontend:build`, `@nodefony/http` porte `network` ou
-`assets:publish` : écarter le module hors trafic ferait disparaître sa commande. Le module liste
-donc ses commandes dans le même champ :
+`@nodefony/frontend` porte `frontend:build`, `@nodefony/http` porte `http:network` ou
+`assets:publish` : écarter le module ferait disparaître sa commande. Le module liste donc, dans le
+même champ, les commandes dont le run charge **tous** les modules :
 
 ```json
 {
   "nodefony": {
     "servesTraffic": true,
-    "commands": ["frontend:build", "frontend:dev"]
+    "commands": ["frontend:build", "frontend:dev", "frontend:status"]
   }
 }
 ```
 
-Le nom de la commande demandée se lit sur la ligne de commande avant le chargement ; le module qui
-la déclare est chargé. `nodefony`, `nodefony --help` chargent tout, pour tout lister. La liste du
-`package.json` double les `addCommand` du module : un test compare, pour chaque paquet du dépôt,
-les commandes déclarées et les commandes enregistrées.
+Deux cas, une seule liste :
 
-### D5. La règle vit dans `gateModuleManifest`, et nulle part ailleurs
+- un module `servesTraffic` liste **toutes** ses commandes, alias compris ;
+- n'importe quel module liste celles de ses commandes qui servent du trafic — la garde de D2 le
+  rappelle à qui l'oublie.
 
-Elle s'ajoute à `src/nodefony/src/kernel/moduleGating.ts#gateModuleManifest`, qui reçoit le fait
-du run et les déclarations lues. Le démarrage et `nodefony doctor` la rejouent à l'identique ; un
-module écarté figure au bilan avec sa raison (« ne sert que le trafic — run sans serveur »),
-comme un module `policy: "dev"` aujourd'hui.
+La liste double les `addCommand` du module : un test compare, pour chaque paquet du dépôt, les
+commandes déclarées et celles que ses sources enregistrent.
+
+### D5. La règle vit dans `moduleGating.ts`, sur la lecture qui existe déjà
+
+La règle est une fonction pure de `src/nodefony/src/kernel/moduleGating.ts`, appliquée après
+`gateModuleManifest`, qui ne change pas : `policy` et `when` restent ce qu'ils sont, et
+`nodefony doctor --env production`, qui prédit un serveur, n'a rien à apprendre. Les déclarations
+viennent du `package.json` que le démarrage lit DÉJÀ pour l'ordre des magasins
+(`src/nodefony/src/kernel/storeManifest.ts#readStoreManifest`) : une seule lecture par module,
+et un run de serveur ne lit rien de plus qu'aujourd'hui.
+
+Un module écarté figure au bilan de démarrage avec sa raison, comme un module `policy: "dev"`.
 
 ### D6. Un module écarté est une absence constatée, pas une panne
 
-Les services d'un module écarté ne sont pas posés. Un accès à l'un d'eux lève une erreur qui
-**nomme** le module écarté et le profil du run, jamais un « service introuvable » nu. Un module
-utile des deux côtés ne se déclare pas : `@nodefony/realtime` (le bus sert un worker qui publie,
-ses serveurs WebSocket non) et `@nodefony/security` (chiffrement des secrets hors requête)
-restent chargés et chargent leur part serveur à la demande, au montage des serveurs.
+Les services d'un module écarté ne sont pas posés. Le noyau répond à la question
+« ce module a-t-il été écarté ? » (`kernel.isModuleGated(nom)`) pour le code qui en dépend et doit
+alors se taire — le recenseur d'une page front, appelé au démarrage de l'application, n'a rien à
+enregistrer dans un worker, et ne doit pas l'écrire en `ERROR`.
+
+Un module utile des deux côtés ne se déclare pas : `@nodefony/realtime` (le bus sert un worker
+qui publie) et `@nodefony/security` (chiffrement des secrets hors requête) restent chargés.
 
 ### D7. La liste des modules déclarés sort de la mesure
 
@@ -157,8 +191,12 @@ quand même. Le gain se lit donc au banc, paquet par paquet, jamais à la seule 
   coûterait des lignes à tout le monde.
 - **Une déclaration sur la classe du module** (`static servesTraffic`) : lue après l'import, donc
   après la dépense qu'elle doit éviter (D1).
-- **Écarter seulement les runs `longrunning`** : une commande de module — un worker en est une —
-  n'est connue qu'après le chargement ; sa durée de vie ne peut pas décider de ce qui se charge.
+- **Écarter seulement les runs `longrunning`**, ou décider sur `runWillServeTraffic` : le profil
+  d'une commande de module — un worker en est une — n'est lu qu'après le chargement ; ni sa durée
+  de vie ni son trafic ne peuvent décider de ce qui se charge (D2).
+- **Charger en deux temps** (les modules sans déclaration, puis les autres si la commande résolue
+  les demande) : il n'y aurait rien à déclarer, mais l'ordre du manifeste — qui est l'ordre des
+  crochets de démarrage — changerait selon la commande lancée.
 - **Charger tous les modules mais différer leurs services** (fournisseurs différés de Laravel) :
   l'import ESM du module est déjà payé, c'est lui qui pèse.
 - **Écarter aussi selon `externalServices`** — l'ORM, le cache, le courtier pour un run qui ne se
@@ -172,10 +210,12 @@ quand même. Le gain se lit donc au banc, paquet par paquet, jamais à la seule 
 
 ## Conséquences
 
-- **#1012** implémente D1 à D7 : la règle dans `gateModuleManifest`, la lecture du champ
-  `nodefony`, la déclaration des modules retenus, le test des commandes déclarées, la mesure Linux
-  avant/après dans le commit.
-- `nodefony doctor` gagne la question « que chargera un worker ? » sans code à lui.
+- **#1012** implémente D1 à D7 : la règle dans `moduleGating.ts`, la lecture du champ
+  `nodefony`, la garde de D2, `kernel.isModuleGated`, la déclaration des modules retenus, le test
+  des commandes déclarées, la mesure Linux avant/après dans le commit.
+- Une application générée avant ce changement garde son recenseur de page front tel quel : dans un
+  worker, il écrit une ligne `ERROR` (« service not registered ») au lieu de se taire. Le journal
+  des modifications donne la ligne à ajouter.
 - Un module tiers qui veut le même gain ajoute deux clés à son `package.json` ; la documentation
   de création de module le dit.
 
