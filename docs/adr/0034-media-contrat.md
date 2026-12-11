@@ -2174,6 +2174,16 @@ son fermé).
 n'ôte pas l'image de l'antenne ; « le son suit l'image » sera une
 option, jamais le défaut.
 
+**Mêmes boutons aux mêmes places** [exigé par l'auteur le 2026-12-11 :
+« […] »]. Toutes les tranches, son, image ou les deux,
+gardent la même colonne de commandes, aux mêmes hauteurs ; rien ne
+s'insère dans la tranche. L'image d'une source vit AU-DESSUS, sur un
+« pont d'écrans » aligné sur les tranches (comme le pont de vumètres
+d'une console) : vignette, type image, PRÊT / ANTENNE ; l'écran du master
+image y siège au-dessus de lui. Une source sans son garde sa tranche
+entière, commandes hachurées (le dessin existant d'une commande que la
+politique interdit), type son « sans son ».
+
 **Le master image** : à côté du master son ; une image à la fois, passée
 par COUPE, FONDU (durée réglable) ou NOIR ; son fader fond au noir, son
 vumètre montre la luminance. Mélangeur en WebGL, comme le désentrelaceur.
