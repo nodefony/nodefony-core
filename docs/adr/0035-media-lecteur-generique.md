@@ -600,6 +600,15 @@ coupure par `setTextTrack` ; Safari à l'essai réel.
 - **[NV] restants** : Safari (montre-t-il `tx3g` lui-même ? doublon) ;
   `TEXT_AHEAD_S` = 30 s non mesuré sur un long fichier.
 
+**Constaté par l'auteur le 2026-12-11** (page d'essai, Chrome, Mac) : les
+phrases s'affichent **très bas**, et pas toujours au même endroit selon le
+fichier. Cause probable [NV] : aucun réglage de place n'est appliqué (ni la
+région `tkhd`/`tbox` du `tx3g`, ni les réglages WebVTT d'un `sttg`), le
+navigateur place donc chaque `VTTCue` par défaut (WebVTT §7, ligne `auto`).
+**À reprendre en temps voulu** (décidé par l'auteur) : une place commune
+(`line`, `position`, `size` du `VTTCue`, WebVTT §6.3) et un style lisible
+(`::cue`), mesurés sur les trois fichiers d'essai et sur la TV.
+
 ## Questions instruites (a à f)
 
 Chacune porte son statut : certaines sont tranchées par la mesure, d'autres
