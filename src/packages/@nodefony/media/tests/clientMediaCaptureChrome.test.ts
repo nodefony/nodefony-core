@@ -22,6 +22,14 @@
  *   `<video>` d'une autre origine sans CORS, un canvas qui en a dessiné une
  *   image) refusée par `CaptureError` `origin`.
  *
+ * - l'affichage qui change : la `<video>` basculée 6 fois entre
+ *   `display:none` et visible pendant la prise — aucun trou de plus de deux
+ *   images, et chaque image dure 40 ms ± 1 ms dès le départ
+ *   (source à 25 i/s : l'écart vient des instants de média, non de la
+ *   cadence de l'affichage) ;
+ * - la piste texte qui avance avec les autres : relu par VLC 3.0 s'il est
+ *   installé, aucune ligne « buffer deadlock » (sinon : sauté, en le disant).
+ *
  * Sans Chrome ou sans ffmpeg : sauté, en le disant.
  */
 import { spawnSync } from "node:child_process";
@@ -189,6 +197,10 @@ const gaps = (f: readonly number[], b: readonly number[]): number[] =>
       ? [Math.round((near - t) * 1000)]
       : [];
   });
+
+/** VLC (macOS), pour relire une prise comme l'auteur l'a vue se figer. */
+const VLC = "/Applications/VLC.app/Contents/MacOS/VLC";
+const hasVlc = existsSync(VLC);
 
 const lookup = findChrome();
 const runnable = lookup.path !== null && hasFfmpeg();
@@ -613,6 +625,93 @@ describe.skipIf(!runnable)(
       expect(band[0]?.[1] ?? 255).toBeLessThan(20);
       expect(middle[0]?.[1] ?? 0).toBeGreaterThan(40);
     }, 90_000);
+
+    it("l'affichage qui change (6 bascules `display:none` ↔ visible de la `<video>`) : aucun trou de plus de 2 images ; chaque image 40 ms ± 1 ms", async () => {
+      const r = await run<{
+        result: { seconds: number; frames: number; droppedFrames: number };
+        b64: string;
+      }>(`
+        ${PRELUDE}
+        await playing(v, "/flash.mp4");
+        const sink = Capture.memorySink();
+        const capture = Capture.createMp4Capture({ sink, audio: { node: fader, context: ctx }, video: v });
+        await capture.start();
+        for (let i = 0; i < 6; i++) {
+          await sleep(350);
+          v.style.display = "none";
+          await sleep(350);
+          v.style.display = "";
+        }
+        await sleep(300);
+        const result = await capture.stop();
+        v.pause();
+        return { result, b64: await base64(sink.blob()) };
+      `);
+      const file = keep("display.mp4", r.b64);
+      const video = ffprobeStreams(file).find((s) => s.codec_type === "video");
+      const frames = ffprobePackets(file).filter(
+        (p) => p.stream === video?.index,
+      );
+      // La première (prise au départ, hors affichage) et la dernière (qui
+      // tient jusqu'à l'arrêt) : hors compte.
+      const ms = frames.slice(1, -1).map((p) => p.duration / 90);
+      const off = ms.filter((d) => Math.abs(d - 40) > 1);
+      measures.push(
+        `bascules d'affichage : ${r.result.frames} images (${r.result.droppedFrames} sautées) en ${r.result.seconds.toFixed(2)} s ; durées ${Math.min(...ms).toFixed(2)} à ${Math.max(...ms).toFixed(2)} ms ; hors 40 ± 1 ms : ${off.map((d) => d.toFixed(1)).join(", ") || "aucune"}`,
+      );
+      expect(Math.max(...ms)).toBeLessThanOrEqual(80);
+      expect(off).toEqual([]);
+      expect(r.result.frames).toBeGreaterThan(100);
+    }, 60_000);
+
+    it.skipIf(!hasVlc)(
+      hasVlc
+        ? "relu par VLC 3.0 : la piste texte avance avec les autres, aucune ligne « buffer deadlock »"
+        : "relu par VLC — SAUTÉ : VLC introuvable",
+      async () => {
+        const r = await run<{ b64: string }>(`
+          ${PRELUDE}
+          await playing(v, "/flash.mp4");
+          const sink = Capture.memorySink();
+          const capture = Capture.createMp4Capture({ sink, audio: { node: fader, context: ctx }, video: v, text: { language: "fra" } });
+          await capture.start();
+          await sleep(500);
+          capture.addCue("Une phrase longue, seule");
+          await sleep(6000);
+          capture.addCue("Deux");
+          await sleep(500);
+          await capture.stop();
+          v.pause();
+          return { b64: await base64(sink.blob()) };
+        `);
+        const file = keep("vlc.mp4", r.b64);
+        const vlc = spawnSync(
+          VLC,
+          [
+            "-I",
+            "dummy",
+            "--vout=dummy",
+            "--aout=dummy",
+            "--run-time=12",
+            "--play-and-exit",
+            "-vv",
+            file,
+          ],
+          { encoding: "utf8", timeout: 30_000, maxBuffer: 64 * 1024 * 1024 },
+        );
+        const log = `${vlc.stdout}${vlc.stderr}`;
+        const deadlocks = log
+          .split("\n")
+          .filter((l) => l.includes("buffer deadlock"));
+        measures.push(
+          `VLC : ${log.split("\n").length} lignes, « buffer deadlock » : ${deadlocks.length}`,
+        );
+        expect(vlc.error).toBeUndefined();
+        expect(log).toContain("mp4");
+        expect(deadlocks).toEqual([]);
+      },
+      60_000,
+    );
 
     it("un `OffscreenCanvas` ; une source non « origin-clean » : `CaptureError` `origin`", async () => {
       const r = await run<{

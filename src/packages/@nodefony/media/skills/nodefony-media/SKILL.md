@@ -299,6 +299,8 @@ const stop = media.meters.subscribe((frame, clipping) => {
   connexion tierce (OAuth) perd `window.opener`.
 - **Multipiste** (plusieurs `AudioBufferSourceNode` à jouer ensemble) : tous démarrés au MÊME
   `when` ; une piste plus courte se complète de silence, sinon `loopEnd` coupe sur la plus courte.
+- **Un MP4 fragmenté dont un `traf` texte remonte loin derrière l'image fige VLC 3.0** (« buffer
+  deadlock », mesuré) : `createMp4Capture` écrit les phrases au fil des fragments, `maxS` au plus.
 
 **Dans un composant** (Svelte, Vue, React) : le service vit dans un **module**, pas dans le
 composant — il survit aux changements d'écran. Le composant appelle `unlock()` dans son gestionnaire

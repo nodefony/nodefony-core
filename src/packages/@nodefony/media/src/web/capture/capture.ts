@@ -8,11 +8,11 @@
  * UNE horloge, celle du contexte audio :
  * - le son est pris par un `AudioWorklet` qui date chaque paquet par
  *   `currentFrame` (Web Audio API §1.32.3.1) — exact à la trame ;
- * - une image vue à l'instant `expectedDisplayTime` (WICG video-rvfc §2.2,
- *   horloge de `performance`) est ramenée au temps du contexte entendu à ce
- *   même instant par `getOutputTimestamp()` (Web Audio API §1.2.8 :
- *   `contextTime` est la trame que l'appareil de sortie rend à
- *   `performanceTime`) ;
+ * - une image vue (rappel d'image d'une `<video>`, image d'affichage d'un
+ *   canvas : horloge de `performance`) est ramenée au temps du contexte
+ *   calculé à cet instant par `getOutputTimestamp()` (Web Audio API §1.2.8) ;
+ *   l'écart entre deux images d'une `<video>` est celui de leurs instants de
+ *   média ;
  * - une phrase commence à l'instant entendu quand elle est validée.
  * Ce qui est vu et entendu ensemble est donc écrit ensemble.
  *
@@ -20,20 +20,14 @@
  * précédent ; l'entrelacement des pistes est celui de `Mp4Muxer`.
  */
 import { FormatError } from "../../format/core/error";
-import type {
-  IByteSink,
-  INewTrack,
-  ISample,
-  ITextCue,
-} from "../../format/core/types";
+import type { IByteSink, INewTrack, ISample } from "../../format/core/types";
 import { Mp4Muxer, textSamples } from "../../format/mp4/mux";
 import { loadWorklet } from "../engine/worklets/loadWorklet";
 import { CAPTURE_PROCESSOR, captureWorkletSource } from "./capture.worklet";
 
 /**
  * Les refus d'une prise — seul le code fait partie du contrat (D11) :
- * - `unsupported` : WebCodecs, `AudioWorklet` ou `requestVideoFrameCallback`
- *   (d'une `<video>` donnée) absents, ou aucun codec accepté (ni AAC ni Opus ; aucun H.264) ;
+ * - `unsupported` : WebCodecs ou `AudioWorklet` absents, ou aucun codec accepté (ni AAC ni Opus ; aucun H.264) ;
  * - `video` : la source n'a pas d'image au départ ;
  * - `origin` : la source n'est pas « origin-clean » (une image d'une autre
  *   origine sans CORS) : WebCodecs refuse d'en faire une `VideoFrame`
@@ -64,8 +58,8 @@ export class CaptureError extends Error {
 /**
  * La source d'image : la SORTIE à enregistrer (ADR D16), jamais une source
  * du mélange — webcam, écran, visio entrent par le mélangeur d'images :
- * - une `<video>` (la chaîne, en attendant le mélangeur), lue image par image
- *   (`requestVideoFrameCallback`, WICG video-rvfc) ;
+ * - une `<video>` (la chaîne, en attendant le mélangeur), lue à chaque image
+ *   qu'elle montre (`requestVideoFrameCallback`) ;
  * - un canvas (`HTMLCanvasElement`, `OffscreenCanvas` : le Master image), lu
  *   à chaque image d'affichage (`requestAnimationFrame`).
  * Ce sont des `CanvasImageSource` dont WebCodecs fait une `VideoFrame`
@@ -98,6 +92,8 @@ export interface IMp4CaptureOptions {
     readonly language: string;
     readonly label?: string;
     readonly role?: "subtitle" | "caption";
+    /** Affichés par défaut (`tkhd` `track_enabled`) ; `false` par défaut. */
+    readonly default?: boolean;
   };
   /** Durée visée d'un fragment, en s ; 1 par défaut. */
   readonly chunkSeconds?: number;
@@ -167,6 +163,8 @@ const VIDEO_SCALE = 90_000;
 const TEXT_SCALE = 1000;
 /** Images en attente dans l'encodeur au-delà desquelles une image est sautée. */
 const MAX_QUEUE = 3;
+/** Un saut d'instant de média au-delà duquel l'image repart de l'horloge observée (s). */
+const JUMP_S = 0.1;
 /** L'amorçage d'un encodeur AAC-LC, en trames [mesuré : Chrome 158, macOS ; NV ailleurs]. */
 const AAC_PRIMING = 2112;
 /** Le rôle DASH des sous-titres (DASH-IF IOP Part 9 §5.1.1). */
@@ -240,12 +238,11 @@ const clean = (el: CaptureSource): void => {
 
 /** Un paquet du processeur de prise. */
 const isPacket = (v: unknown): v is { frame: number; data: Float32Array } =>
-  typeof v === "object" &&
-  v !== null &&
-  "frame" in v &&
-  typeof v.frame === "number" &&
+  v instanceof Object &&
   "data" in v &&
-  v.data instanceof Float32Array;
+  v.data instanceof Float32Array &&
+  "frame" in v &&
+  typeof v.frame === "number";
 
 /**
  * Une prise MP4. Rien ne démarre avant `start()` ; le nœud n'est dérivé
@@ -302,8 +299,12 @@ export function createMp4Capture(options: IMp4CaptureOptions): IMp4Capture {
   let raf = 0;
   let size: { width: number; height: number } | null = null;
   let canvas: OffscreenCanvas | null = null;
-  let callback = 0;
   let lastFrameUs = -Infinity;
+  /** L'instant de média de la dernière image d'une `<video>`, et son écart au temps de la prise (s). */
+  let lastMedia = NaN;
+  let offset = NaN;
+  /** Le rappel d'image en attente. */
+  let callback = 0;
   let lastKeyUs = -Infinity;
   let detachedS: number | null = null;
   let held: Omit<ISample, "trackId" | "duration"> | null = null;
@@ -341,6 +342,13 @@ export function createMp4Capture(options: IMp4CaptureOptions): IMp4Capture {
   };
   const now = (): number => graphAt(performance.now()) - origin;
 
+  /** Un message du processeur, ou 1 s (rien si le contexte ne tourne pas). */
+  const settle = (): Promise<void> =>
+    new Promise((resolve) => {
+      ended = resolve;
+      setTimeout(resolve, ctx.state === "running" ? 1000 : 0);
+    });
+
   const fail = (error: Error): void => {
     if (state === "error" || state === "stopped") return;
     failure = error;
@@ -362,6 +370,10 @@ export function createMp4Capture(options: IMp4CaptureOptions): IMp4Capture {
     kind: "audio" | "video" | "text",
     sample: Omit<ISample, "trackId">,
   ): void => {
+    if (kind !== "text")
+      advance(
+        (sample.dts ?? 0) / (kind === "audio" ? audioScale : VIDEO_SCALE),
+      );
     if (ids === null) {
       early.push({ kind, sample });
       openMuxer();
@@ -385,15 +397,14 @@ export function createMp4Capture(options: IMp4CaptureOptions): IMp4Capture {
       options.text === undefined
         ? 0
         : muxer.addTrack({
+            // Sa langue et son nom ; le reste est réécrit après (`default` passe sans effet).
+            ...options.text,
             kind: "text",
             codec: "tx3g",
             timescale: TEXT_SCALE,
-            isDefault: false,
+            // `track_enabled` (ISO/IEC 14496-12 §8.3.2) : affichés par défaut.
+            isDefault: options.text.default ?? false,
             webCodecs: false,
-            language: options.text.language,
-            ...(options.text.label === undefined
-              ? {}
-              : { label: options.text.label }),
             role: { scheme: DASH_ROLE, value: options.text.role ?? "subtitle" },
           });
     ids = { audio, video: vid, text };
@@ -450,7 +461,9 @@ export function createMp4Capture(options: IMp4CaptureOptions): IMp4Capture {
   };
 
   const onPacket = (e: MessageEvent<unknown>): void => {
-    if (e.data === "end") {
+    // `end` : le dernier paquet est rendu ; au départ, le premier paquet dit
+    // que le rendu passe par le fil du worklet (voir `start`).
+    if (e.data === "end" || state === "starting") {
       ended();
       return;
     }
@@ -523,93 +536,117 @@ export function createMp4Capture(options: IMp4CaptureOptions): IMp4Capture {
     frames++;
   };
 
-  /** Une image de la `<video>`, à la taille de départ (mise au cadre sinon). */
-  const grab = (el: CaptureSource, timestamp: number): VideoFrame | null => {
-    if (size === null) return null;
+  /**
+   * Une image de la source, au temps de la prise `seconds` (s), à la taille de
+   * départ (mise au cadre sinon). Une `<video>` donne l'image à sa position
+   * de lecture, avec son instant de média en `timestamp` (WebCodecs §9.4.2,
+   * « Initialize Frame From Other Frame ») : une image déjà prise n'est pas
+   * reprise, et l'écart entre deux images est celui de leurs instants de
+   * média — 40 ms à 25 i/s, et non la cadence de l'affichage (33/50 ms à
+   * 60 Hz). L'ancrage reste l'horloge du contexte : `offset` (temps de la
+   * prise − temps de média) suit l'instant observé par petites touches
+   * (1/32 de l'écart par image : moins d'1 ms par image pour une gigue de
+   * 17 ms), et repart de lui sur un saut de plus de `JUMP_S` (changement de
+   * chaîne, rattrapage du direct, recherche, reprise après pause).
+   */
+  const encodeFrame = (
+    el: CaptureSource,
+    seconds: number,
+    shown?: number,
+  ): void => {
+    if (videoEncoder === null || state === "error" || size === null) return;
     let frame: VideoFrame;
     try {
-      frame = new VideoFrame(el, { timestamp });
+      frame = new VideoFrame(el, isVideo(el) ? {} : { timestamp: 0 });
     } catch {
       // Pas d'image (élément vidé pendant un changement de chaîne ; canvas
       // devenu non « origin-clean » : la dernière image tient).
-      return null;
-    }
-    const { width, height } = size;
-    if (frame.displayWidth === width && frame.displayHeight === height)
-      return frame;
-    // Une autre taille : l'`avcC` de la piste est écrit une fois, en tête —
-    // l'image est mise au cadre de départ, proportions gardées, bandes noires.
-    canvas ??= new OffscreenCanvas(width, height);
-    const g = canvas.getContext("2d");
-    if (g === null) {
-      frame.close();
-      return null;
-    }
-    const scale = Math.min(
-      width / frame.displayWidth,
-      height / frame.displayHeight,
-    );
-    const w = frame.displayWidth * scale;
-    const h = frame.displayHeight * scale;
-    g.fillStyle = "#000";
-    g.fillRect(0, 0, width, height);
-    g.drawImage(frame, (width - w) / 2, (height - h) / 2, w, h);
-    frame.close();
-    return new VideoFrame(canvas, { timestamp });
-  };
-
-  const encodeFrame = (el: CaptureSource, seconds: number): void => {
-    if (videoEncoder === null || state === "error") return;
-    const us = Math.round(seconds * 1e6);
-    if (us <= lastFrameUs || seconds < 0) return;
-    if (videoEncoder.encodeQueueSize > MAX_QUEUE) {
-      dropped++;
       return;
     }
-    const frame = grab(el, us);
-    if (frame === null) return;
-    lastFrameUs = us;
-    // Une image clé chaque seconde, et après un trou d'une seconde.
-    const keyFrame = us - lastKeyUs >= 1e6;
-    if (keyFrame) lastKeyUs = us;
-    videoEncoder.encode(frame, { keyFrame });
+    let at = seconds;
+    if (isVideo(el)) {
+      const media = frame.timestamp / 1e6;
+      if (media === lastMedia) {
+        frame.close();
+        return;
+      }
+      lastMedia = media;
+      // L'écart observé : l'instant `seconds` est celui de l'image `shown`
+      // (le rappel d'image dit laquelle ; un rappel en retard trouve déjà la
+      // suivante), sinon de l'image prise.
+      const seen = seconds - (shown ?? media);
+      const gap = seen - offset;
+      offset = Math.abs(gap) < JUMP_S ? offset + gap / 32 : seen;
+      at = media + offset;
+    }
+    const timestamp = Math.round(at * 1e6);
+    // Déjà prise, ou avant la précédente.
+    if (timestamp <= lastFrameUs || at < 0) {
+      frame.close();
+      return;
+    }
+    // L'encodeur qui démarre (aucune sortie encore) n'en saute aucune.
+    if (videoEncoder.encodeQueueSize > MAX_QUEUE && videoTrack !== null) {
+      dropped++;
+      frame.close();
+      return;
+    }
+    lastFrameUs = timestamp;
+    const { width, height } = size;
+    let image: CanvasImageSource = frame;
+    if (frame.displayWidth !== width || frame.displayHeight !== height) {
+      // Une autre taille : l'`avcC` de la piste est écrit une fois, en tête —
+      // l'image est mise au cadre de départ, proportions gardées, bandes noires.
+      canvas ??= new OffscreenCanvas(width, height);
+      const g = canvas.getContext("2d");
+      if (g !== null) {
+        const scale = Math.min(
+          width / frame.displayWidth,
+          height / frame.displayHeight,
+        );
+        const w = frame.displayWidth * scale;
+        const h = frame.displayHeight * scale;
+        g.fillStyle = "#000";
+        g.fillRect(0, 0, width, height);
+        g.drawImage(frame, (width - w) / 2, (height - h) / 2, w, h);
+        image = canvas;
+      }
+    }
+    const out = new VideoFrame(image, { timestamp });
     frame.close();
+    // Une image clé chaque seconde, et après un trou d'une seconde.
+    const keyFrame = timestamp - lastKeyUs >= 1e6;
+    if (keyFrame) lastKeyUs = timestamp;
+    videoEncoder.encode(out, { keyFrame });
+    out.close();
   };
 
   /**
-   * Une image : d'une `<video>`, datée de son affichage prévu
-   * (`expectedDisplayTime`, WICG video-rvfc §2.2) ; d'un canvas, une par
-   * image d'affichage, datée du début de celle-ci (`requestAnimationFrame`).
+   * Une `<video>` est prise à chaque image qu'elle montre
+   * (`requestVideoFrameCallback`, WICG video-rvfc §2.2 : `expectedDisplayTime`,
+   * et `mediaTime`, l'image annoncée) ; un canvas, à chaque image d'affichage
+   * (`requestAnimationFrame`), daté du début de celle-ci.
    */
-  const onFrame = (time: number, meta?: VideoFrameCallbackMetadata): void => {
-    const el = video;
-    if (el === null) return;
+  const ask = (el: CaptureSource): void => {
     if (isVideo(el)) callback = el.requestVideoFrameCallback(onFrame);
     else raf = requestAnimationFrame(onFrame);
-    encodeFrame(el, graphAt(meta?.expectedDisplayTime ?? time) - origin);
   };
-  /** Un rappel par image ; réarmé quand l'élément recharge (changement de chaîne). */
-  const arm = (): void => {
+  const onFrame = (at: number, meta?: VideoFrameCallbackMetadata): void => {
     const el = video;
-    if (el === null || !isVideo(el)) return;
-    el.cancelVideoFrameCallback(callback);
-    callback = el.requestVideoFrameCallback(onFrame);
+    if (el === null) return;
+    ask(el);
+    encodeFrame(
+      el,
+      graphAt(meta?.expectedDisplayTime ?? at) - origin,
+      meta?.mediaTime,
+    );
   };
   const watch = (el: CaptureSource | null): void => {
-    if (video !== null && isVideo(video)) {
+    if (video !== null && isVideo(video))
       video.cancelVideoFrameCallback(callback);
-      video.removeEventListener("loadeddata", arm);
-      video.removeEventListener("playing", arm);
-    } else if (video !== null) cancelAnimationFrame(raf);
+    cancelAnimationFrame(raf);
     video = el;
-    if (el === null) return;
-    if (!isVideo(el)) {
-      raf = requestAnimationFrame(onFrame);
-      return;
-    }
-    el.addEventListener("loadeddata", arm);
-    el.addEventListener("playing", arm);
-    arm();
+    if (el !== null) ask(el);
   };
 
   const teardown = (): void => {
@@ -629,24 +666,42 @@ export function createMp4Capture(options: IMp4CaptureOptions): IMp4Capture {
   };
 
   // ── Phrases ──
-  /** La phrase en cours s'arrête à `at` (s), 4 s au plus après son début. */
+  /**
+   * Écrit la piste texte de là où elle en est jusqu'à `at` (s) : `text`, ou
+   * le vide (un `tx3g` de longueur 0, 3GPP TS 26.245 §5.17).
+   */
+  const writeText = (at: number, text = ""): void => {
+    const end = Math.round(at * TEXT_SCALE);
+    if (end <= last.text) return;
+    if (text !== "") cues++;
+    for (const { trackId: _, ...sample } of textSamples(
+      0,
+      [{ start: last.text, end, text }],
+      last.text,
+    ))
+      put("text", sample);
+    last.text = end;
+  };
+  /** La phrase en cours s'arrête à `at` (s), `maxS` au plus après son début. */
   const closeCue = (at: number): void => {
     if (cue === null) return;
-    const end = Math.min(at, cue.start + cue.maxS);
-    const c: ITextCue = {
-      start: Math.round(cue.start * TEXT_SCALE),
-      end: Math.round(end * TEXT_SCALE),
-      text: cue.text,
-    };
+    const { start, maxS, text } = cue;
     cue = null;
-    if (c.end <= c.start || c.start < last.text) return;
-    const from = last.text;
-    last.text = c.end;
-    cues++;
-    for (const s of textSamples(0, [c], from)) {
-      const { trackId: _, ...sample } = s;
-      put("text", sample);
-    }
+    writeText(Math.min(at, start + maxS), text);
+  };
+  /**
+   * La piste texte avance AVEC les autres, à chaque échantillon d'image ou de
+   * son (à `at`, en s) : la phrase qui a fait son temps (`maxS`) est close
+   * sans attendre la suivante, et sans phrase le vide est écrit, par pas
+   * d'1 s au moins. Une phrase n'est donc jamais écrite plus de `maxS` après
+   * son début : un fragment dont le `traf` texte remonterait loin derrière
+   * l'image fige VLC 3.0 (« buffer deadlock prevented », mesuré).
+   */
+  const advance = (at: number): void => {
+    if (options.text === undefined) return;
+    if (cue !== null && at >= cue.start + cue.maxS) closeCue(at);
+    if (cue === null && at * TEXT_SCALE - last.text >= TEXT_SCALE)
+      writeText(at);
   };
 
   const capture: IMp4Capture = {
@@ -666,14 +721,11 @@ export function createMp4Capture(options: IMp4CaptureOptions): IMp4Capture {
     async start() {
       if (state !== "idle") throw new CaptureError("state");
       const el = options.video;
+      // `AudioData` et `VideoFrame` vont avec leur encodeur (W3C WebCodecs).
       if (
         typeof AudioEncoder === "undefined" ||
-        typeof AudioData === "undefined" ||
         typeof AudioWorkletNode === "undefined" ||
-        (el !== undefined &&
-          (typeof VideoEncoder === "undefined" ||
-            typeof VideoFrame === "undefined" ||
-            (isVideo(el) && !("requestVideoFrameCallback" in el))))
+        (el !== undefined && typeof VideoEncoder === "undefined")
       )
         throw new CaptureError("unsupported");
       const first = el === undefined ? null : sizeOf(el);
@@ -736,15 +788,27 @@ export function createMp4Capture(options: IMp4CaptureOptions): IMp4Capture {
           channelInterpretation: "speakers",
           processorOptions: { channels, frames: 2048 },
         });
-        origin = graphAt(performance.now());
-        originFrame = Math.round(origin * ctx.sampleRate);
+        const running = settle();
         node.port.addEventListener("message", onPacket);
         node.port.start();
         options.audio.node.connect(node);
+        // L'origine après le premier paquet du processeur : le premier module
+        // de worklet d'un contexte fait passer le rendu sur le fil du worklet
+        // ~30 ms après `addModule`, et l'horloge du graphe y recule de 35 à
+        // 65 ms sur `performance` (Chrome 158, macOS, mesuré ; pendant ~20 à
+        // 45 ms, `getOutputTimestamp` rend `performanceTime` 0). Prises
+        // avant, l'origine et l'ancrage des premières images étaient de
+        // l'autre côté du saut : images de 41 à 43 ms pendant ~1,5 s.
+        await running;
+        check();
+        origin = graphAt(performance.now());
+        originFrame = Math.round(origin * ctx.sampleRate);
         setState("recording");
         if (el !== undefined) {
           // La première image tout de suite : l'en-tête n'attend pas la suivante.
+          // Prise hors de tout affichage, elle n'ancre pas les suivantes.
           encodeFrame(el, 0);
+          offset = NaN;
           watch(el);
         }
       } catch (e) {
@@ -764,8 +828,11 @@ export function createMp4Capture(options: IMp4CaptureOptions): IMp4Capture {
       // `textSamples` refuse ce qu'un `tx3g` ne porte pas (`limit`, 2 048 octets).
       textSamples(0, [{ start: 0, end: 1, text }]);
       closeCue(at);
-      if (text !== "")
-        cue = { start: Math.max(0, at), text, maxS: cueOptions.maxS ?? 4 };
+      if (text !== "") {
+        // Le vide jusqu'au début de la phrase part tout de suite.
+        writeText(at);
+        cue = { start: at, text, maxS: cueOptions.maxS ?? 4 };
+      }
     },
 
     setVideo(el) {
@@ -777,7 +844,8 @@ export function createMp4Capture(options: IMp4CaptureOptions): IMp4Capture {
     },
 
     async stop() {
-      if (state === "error") throw failure ?? new CaptureError("state");
+      // `failure` est posé exactement quand l'état est `error`.
+      check();
       if (state !== "recording") throw new CaptureError("state");
       setState("stopping");
       const end = now();
@@ -785,10 +853,7 @@ export function createMp4Capture(options: IMp4CaptureOptions): IMp4Capture {
       stopFrame = originFrame + Math.round(end * ctx.sampleRate);
       watch(null);
       // Le processeur rend le paquet entamé, puis se tait.
-      const done = new Promise<void>((resolve) => {
-        ended = resolve;
-        setTimeout(resolve, ctx.state === "running" ? 1000 : 0);
-      });
+      const done = settle();
       // oxlint-disable-next-line unicorn/require-post-message-target-origin -- un `MessagePort` n'a pas d'origine cible
       node?.port.postMessage("end");
       await done;

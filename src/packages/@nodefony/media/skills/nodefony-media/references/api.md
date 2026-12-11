@@ -316,7 +316,7 @@ const capture = createMp4Capture({
   sink: await fileSystemSink(handle), // ou memorySink() → .blob()
   audio: { node: out.bus.output, context: ctx },
   video, // facultatif : <video>, <canvas> ou OffscreenCanvas (la sortie, jamais une source du mélange)
-  text: { language: "fra", label: "Français" }, // facultatif : une piste tx3g
+  text: { language: "fra", label: "Français" }, // facultatif : une piste tx3g (+ role?, default?)
 });
 await capture.start();
 capture.addCue("Bonjour"); // commence maintenant, dure jusqu'à la suivante, 4 s au plus
@@ -352,7 +352,7 @@ const { seconds, bytes, audioCodec, frames } = await capture.stop();
 - **Image** : H.264 High, Main puis Baseline (niveau 4.0 jusqu'à 1920 × 1088, 5.1 au-delà),
   format `avc` (registre AVC §5.2 : l'`avcC` en `description`), `latencyMode: "realtime"`, image
   clé chaque seconde (`keyFrame`, WebCodecs §7.13) ; plus de 3 images en attente dans l'encodeur :
-  l'image est sautée (`droppedFrames`). Taille et cadence de la source au départ ; une image
+  l'image est sautée (`droppedFrames`) — sauf tant qu'il n'a rien rendu (il démarre). Taille et cadence de la source au départ ; une image
   d'une autre taille ensuite (changement de chaîne) est **mise au cadre de départ** par un
   `OffscreenCanvas`, proportions gardées, bandes noires : l'`avcC` est écrit une fois dans le
   `moov`, une autre taille exigerait une autre description dans la même piste.
@@ -364,15 +364,30 @@ const { seconds, bytes, audioCodec, frames } = await capture.stop();
   (`fromTrack`), où sa synchro se règle une fois. Une source non « origin-clean » (image d'une autre origine sans CORS) : `CaptureError`
   `origin` à `start()` (la prise ne part pas) et à `setVideo` (la prise continue) — WebCodecs
   §9.4.2 lève `SecurityError` ; un canvas qui le devient en cours de prise : l'image d'avant tient.
+- **L'écart entre deux images d'une `<video>` est celui de leurs instants de média** (`new
+VideoFrame(video)` sans `timestamp` : l'image à la position de lecture, WebCodecs §9.4.2) — 40 ms
+  à 25 i/s, non la cadence de l'affichage ; une image déjà prise n'est pas reprise. L'ancrage reste
+  l'horloge du contexte : l'écart (temps de la prise − instant de média) suit l'instant observé
+  par 1/32 par image, et repart de lui sur un saut de plus de 0,1 s (chaîne, rattrapage du direct,
+  recherche, pause). `start()` prend l'origine au premier paquet du processeur : le premier
+  worklet d'un contexte fait passer le rendu sur son fil, et l'horloge du graphe y recule de 35 à
+  65 ms (Chrome, mesuré) — prise avant, l'origine faussait les premières images.
 - **Ni trou ni recul** : chaque image tient jusqu'à la suivante (durée de l'échantillon) ; un
   élément vidé (`emptied`, chaîne qui change) ne donne rien, l'image d'avant tient ; le rappel
-  est réarmé à `loadeddata` et `playing`. `setVideo(null)` : la dernière image tient jusqu'à cet
+  d'image tient à travers `load()` (mesuré au banc). `setVideo(null)` : la dernière image tient jusqu'à cet
   instant s'il n'en vient plus, le son continue ; `setVideo(src)` reprend. Une prise partie sans
   image n'en prend pas en route (`state`) : le `moov` est déjà écrit.
 - **Phrases** : `addCue(texte)` clôt la précédente (à cet instant, `maxS` = 4 s au plus après son
   début) et ouvre la nouvelle ; `""` clôt sans rouvrir ; `at` (s depuis le départ) date
   autrement. Datée avant la précédente : `state` ; plus de 2 048 octets : `FormatError` `limit`.
-  `textSamples` comble les trous ; rôle DASH `subtitle` (ou `caption`), `hdlr` `sbtl`.
+  `textSamples` comble les trous ; rôle DASH `subtitle` (ou `caption`), `hdlr` `sbtl`. La piste
+  texte avance AVEC les autres, à chaque échantillon d'image ou de son : la phrase qui a fait ses
+  `maxS` est close sans attendre la suivante, le vide est écrit par pas d'1 s — une phrase n'est
+  jamais écrite plus de `maxS` après son début. Un `traf` texte loin derrière l'image fige le
+  demux MP4 fragmenté de VLC 3.0.24 (« buffer deadlock prevented », mesuré).
+  `text.default: true` : la piste est marquée active (`tkhd` `track_enabled`, ISO/IEC 14496-12
+  §8.3.2) — le lecteur l'affiche sans qu'on la choisisse ; `false` par défaut (`track_in_movie`
+  seul).
 - **Cibles** : `fileSystemSink` n'écrit rien sur le disque avant `close()` (WHATWG File System
   §2.5.1 : « No changes are written to the actual file on disk until the stream has been
   closed ») — une page fermée en pleine prise ne laisse rien. `memorySink` garde tout en

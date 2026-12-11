@@ -173,18 +173,31 @@ class FakeVideoFrame {
   readonly displayHeight: number;
   readonly source: unknown;
   closed = false;
-  constructor(source: IFakeVideo | IFakeCanvas, init: { timestamp: number }) {
+  constructor(
+    source: IFakeVideo | IFakeCanvas | FakeVideoFrame,
+    init?: { timestamp: number },
+  ) {
     if ("empty" in source && source.empty)
       throw new DOMException("vide", "InvalidStateError");
     // W3C WebCodecs §9.4.2 : une image non « origin-clean » est refusée.
     if ("tainted" in source && source.tainted === true)
       throw new DOMException("autre origine", "SecurityError");
     this.source = source;
-    this.timestamp = init.timestamp;
-    this.displayWidth =
-      "videoWidth" in source ? source.videoWidth : source.width;
-    this.displayHeight =
-      "videoHeight" in source ? source.videoHeight : source.height;
+    // Sans `timestamp` : celui de l'image d'origine (§9.4.2, « Initialize
+    // Frame From Other Frame ») — pour une `<video>`, son instant de média.
+    this.timestamp =
+      init?.timestamp ??
+      ("mediaTime" in source
+        ? Math.round(source.mediaTime * 1e6)
+        : "timestamp" in source
+          ? source.timestamp
+          : 0);
+    [this.displayWidth, this.displayHeight] =
+      "videoWidth" in source
+        ? [source.videoWidth, source.videoHeight]
+        : "displayWidth" in source
+          ? [source.displayWidth, source.displayHeight]
+          : [source.width, source.height];
   }
   close(): void {
     this.closed = true;
@@ -200,10 +213,13 @@ class FakeVideoEncoder {
       supported: accepts.video && config.codec.startsWith("avc1.64"),
     });
   }
+  /** Les sorties retenues : un encodeur qui démarre (`encodeQueueSize` monte). */
+  static hold = false;
   state = "unconfigured";
   encodeQueueSize = 0;
   config: { codec: string; width: number; height: number } | null = null;
   readonly frames: { frame: FakeVideoFrame; keyFrame: boolean }[] = [];
+  readonly held: (() => void)[] = [];
   readonly output: (c: IChunkLike, m?: unknown) => void;
   constructor(init: { output: (c: IChunkLike, m?: unknown) => void }) {
     this.output = init.output;
@@ -215,24 +231,35 @@ class FakeVideoEncoder {
   }
   encode(frame: FakeVideoFrame, options: { keyFrame: boolean }): void {
     this.frames.push({ frame, keyFrame: options.keyFrame });
-    this.output(
-      chunk(
-        frame.timestamp,
-        null,
-        options.keyFrame ? "key" : "delta",
-        new Uint8Array([0, 0, 0, 1, options.keyFrame ? 0x65 : 0x41]),
-      ),
-      this.frames.length === 1
-        ? {
-            decoderConfig: {
-              codec: this.config?.codec ?? "",
-              codedWidth: this.config?.width,
-              codedHeight: this.config?.height,
-              description: AVCC,
-            },
-          }
-        : undefined,
-    );
+    const first = this.frames.length === 1;
+    const out = (): void =>
+      this.output(
+        chunk(
+          frame.timestamp,
+          null,
+          options.keyFrame ? "key" : "delta",
+          new Uint8Array([0, 0, 0, 1, options.keyFrame ? 0x65 : 0x41]),
+        ),
+        first
+          ? {
+              decoderConfig: {
+                codec: this.config?.codec ?? "",
+                codedWidth: this.config?.width,
+                codedHeight: this.config?.height,
+                description: AVCC,
+              },
+            }
+          : undefined,
+      );
+    if (FakeVideoEncoder.hold) {
+      this.held.push(out);
+      this.encodeQueueSize = this.held.length;
+    } else out();
+  }
+  /** L'encodeur rend ce qu'il retenait. */
+  release(): void {
+    for (const out of this.held.splice(0)) out();
+    this.encodeQueueSize = 0;
   }
   flush(): Promise<void> {
     return Promise.resolve();
@@ -260,6 +287,8 @@ interface IFakePort {
 
 class FakeWorkletNode {
   static readonly instances: FakeWorkletNode[] = [];
+  /** Le processeur se tait au départ (aucun premier paquet). */
+  static quiet = false;
   readonly name: string;
   readonly options: unknown;
   readonly port: IFakePort;
@@ -277,7 +306,13 @@ class FakeWorkletNode {
       removeEventListener: () => {
         port.listener = null;
       },
-      start: () => undefined,
+      // Le premier paquet, avant l'origine : le rendu tourne.
+      start: () => {
+        queueMicrotask(() => {
+          if (!FakeWorkletNode.quiet)
+            port.deliver({ frame: 0, data: new Float32Array(4096) });
+        });
+      },
       close: () => {
         port.closed = true;
       },
@@ -347,41 +382,60 @@ interface IFakeVideo {
   videoHeight: number;
   readyState: number;
   empty: boolean;
+  /** L'instant de média (s) de l'image à la position de lecture. */
+  mediaTime: number;
   callbacks: Map<
     number,
-    (now: number, meta: { expectedDisplayTime: number }) => void
+    (
+      now: number,
+      meta: { expectedDisplayTime: number; mediaTime: number },
+    ) => void
   >;
-  listeners: Map<string, () => void>;
   requestVideoFrameCallback(
-    cb: (now: number, meta: { expectedDisplayTime: number }) => void,
+    cb: (
+      now: number,
+      meta: { expectedDisplayTime: number; mediaTime: number },
+    ) => void,
   ): number;
   cancelVideoFrameCallback(id: number): void;
-  addEventListener(type: string, l: () => void): void;
-  removeEventListener(type: string): void;
-  /** Une image affichée à `at` (ms de `performance`). */
-  show(at: number): void;
+  /**
+   * Une image montrée à `at` (ms de `performance`) : la position de lecture
+   * passe à `media` (40 ms plus loin par défaut) ; le rappel d'image, puis
+   * l'image d'affichage.
+   */
+  show(at: number, media?: number): void;
 }
-let nextCallback = 1;
+
+/** Les rappels d'image d'affichage en attente (`requestAnimationFrame`). */
+const painters = new Map<number, (t: number) => void>();
+let nextPainter = 1;
+/** Une image d'affichage à `at` (ms) : chaque rappel en attente, une fois. */
+const paint = (at: number): void => {
+  const pending = [...painters.values()];
+  painters.clear();
+  for (const cb of pending) cb(at);
+};
 const fakeVideo = (width = 640, height = 360): IFakeVideo => {
   const v: IFakeVideo = {
     videoWidth: width,
     videoHeight: height,
     readyState: 4,
     empty: false,
+    mediaTime: 0,
     callbacks: new Map(),
-    listeners: new Map(),
     requestVideoFrameCallback: (cb) => {
-      const id = nextCallback++;
+      const id = nextPainter++;
       v.callbacks.set(id, cb);
       return id;
     },
     cancelVideoFrameCallback: (id) => void v.callbacks.delete(id),
-    addEventListener: (type, l) => void v.listeners.set(type, l),
-    removeEventListener: (type) => void v.listeners.delete(type),
-    show: (at) => {
+    show: (at, media) => {
+      v.mediaTime = media ?? v.mediaTime + 0.04;
       const pending = [...v.callbacks.values()];
       v.callbacks.clear();
-      for (const cb of pending) cb(at, { expectedDisplayTime: at });
+      for (const cb of pending)
+        cb(at, { expectedDisplayTime: at, mediaTime: v.mediaTime });
+      paint(at);
     },
   };
   return v;
@@ -482,6 +536,7 @@ beforeEach(() => {
   breaks.audio = false;
   draws.length = 0;
   FakeWorkletNode.instances.length = 0;
+  FakeWorkletNode.quiet = false;
   FakeAudioEncoder.instances.length = 0;
   FakeVideoEncoder.instances.length = 0;
   vi.spyOn(performance, "now").mockImplementation(() => clock.now);
@@ -491,8 +546,14 @@ beforeEach(() => {
   vi.stubGlobal("VideoFrame", FakeVideoFrame);
   vi.stubGlobal("AudioWorkletNode", FakeWorkletNode);
   vi.stubGlobal("OffscreenCanvas", FakeOffscreenCanvas);
-  vi.stubGlobal("requestAnimationFrame", () => 1);
-  vi.stubGlobal("cancelAnimationFrame", () => undefined);
+  painters.clear();
+  FakeVideoEncoder.hold = false;
+  vi.stubGlobal("requestAnimationFrame", (cb: (t: number) => void) => {
+    const id = nextPainter++;
+    painters.set(id, cb);
+    return id;
+  });
+  vi.stubGlobal("cancelAnimationFrame", (id: number) => painters.delete(id));
 });
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -504,6 +565,23 @@ const ORIGIN_S = 10 + 0.005 + 0.015;
 const ORIGIN_FRAME = Math.round(ORIGIN_S * RATE);
 
 describe("prise MP4 — une horloge, celle du contexte", () => {
+  it("l'origine est prise au premier paquet du processeur (le rendu est alors passé sur le fil du worklet, l'horloge du graphe a fait son saut), pas avant", async () => {
+    FakeWorkletNode.quiet = true;
+    const r = rig();
+    const capture = createMp4Capture(r.options);
+    const started = capture.start();
+    await vi.waitFor(() => expect(FakeWorkletNode.instances).toHaveLength(1));
+    // Le rendu change de fil : 0,5 s passe avant le premier paquet.
+    advance(0.5);
+    expect(capture.state).toBe("starting");
+    node().port.deliver(packet(0));
+    await started;
+    expect(capture.state).toBe("recording");
+    expect(capture.seconds).toBe(0);
+    advance(0.1);
+    expect(capture.seconds).toBeCloseTo(0.1, 9);
+  });
+
   it("le son : daté par la trame du processeur, ce qui précède le départ retiré ; AAC avec son amorçage dit par `elst`", async () => {
     const r = rig();
     const capture = createMp4Capture(r.options);
@@ -543,7 +621,7 @@ describe("prise MP4 — une horloge, celle du contexte", () => {
     expect(auditIso(f.bytes)).toEqual([]);
   });
 
-  it("l'image : `expectedDisplayTime` ramené au contexte, image clé chaque seconde, chaque image tient jusqu'à la suivante, dts jamais en arrière", async () => {
+  it("l'image : lue à chaque image d'affichage, ramenée au contexte ; une image déjà prise n'est pas reprise ; image clé chaque seconde, chaque image tient jusqu'à la suivante, dts jamais en arrière", async () => {
     const video = fakeVideo();
     const r = rig({ video: as<HTMLVideoElement>(video) });
     const capture = createMp4Capture(r.options);
@@ -557,8 +635,8 @@ describe("prise MP4 — une horloge, celle du contexte", () => {
     node().port.deliver(packet(ORIGIN_FRAME));
     // Des images affichées toutes les 40 ms (horloge de `performance`).
     for (let i = 1; i <= 30; i++) video.show(1000 + i * 40);
-    // Une image datée avant la précédente est écartée.
-    video.show(1000 + 30 * 40);
+    // La même image, revue à l'image d'affichage suivante : écartée.
+    video.show(1000 + 30 * 40 + 17, video.mediaTime);
     advance(1.3);
     const result = await capture.stop();
     const frames = FakeVideoEncoder.instances[0]?.frames ?? [];
@@ -588,6 +666,64 @@ describe("prise MP4 — une horloge, celle du contexte", () => {
     expect(auditIso(f.bytes)).toEqual([]);
   });
 
+  it("l'écart entre deux images est celui de leurs instants de média (40 ms), non la cadence de l'affichage (33/50 ms à 60 Hz) ; l'ancrage suit l'horloge observée par petites touches, et repart d'elle sur un saut (changement de chaîne, rattrapage du direct)", async () => {
+    const video = fakeVideo();
+    const r = rig({ video: as<HTMLVideoElement>(video) });
+    const capture = createMp4Capture(r.options);
+    await capture.start();
+    node().port.deliver(packet(ORIGIN_FRAME, 48_000 * 4));
+    // 25 i/s vues à 60 Hz : chaque image observée à l'image d'affichage
+    // (16,67 ms) qui suit son instant, et l'horloge observée prend 1 ms par
+    // seconde d'avance (une dérive de l'élément sur le graphe).
+    const vsync = 1000 / 60;
+    for (let i = 1; i <= 50; i++) {
+      const at = 1000 + Math.ceil((i * 40 * 1.001) / vsync) * vsync;
+      video.show(at, i * 0.04);
+    }
+    // Saut de l'instant de média (rattrapage du direct : +3 s) : l'image
+    // repart de l'horloge observée.
+    video.show(1000 + 51 * 40, 3 + 51 * 0.04);
+    advance(2.1);
+    await capture.stop();
+    const ts = (FakeVideoEncoder.instances[0]?.frames ?? []).map(
+      (f) => f.frame.timestamp,
+    );
+    const steps = ts
+      .slice(2, 51)
+      .map((t, i) => t - (ts[i + 1] ?? 0))
+      .map((d) => Math.round(d / 100) / 10);
+    // 40 ms ± 1 ms (au dixième de ms).
+    expect(Math.min(...steps)).toBeGreaterThanOrEqual(39);
+    expect(Math.max(...steps)).toBeLessThanOrEqual(41);
+    // L'ancrage suit l'horloge observée : celle-ci voit chaque image 0 à
+    // 16,7 ms après son instant (8,3 en moyenne), plus 2 ms de dérive à 2 s ;
+    // la 50e image (2 000 ms de média) en prend l'essentiel.
+    expect((ts[50] ?? 0) / 1000).toBeGreaterThan(2004);
+    expect((ts[50] ?? 0) / 1000).toBeLessThan(2011);
+    // Après le saut : l'instant observé, pas l'instant de média.
+    expect(ts[51]).toBe(2_040_000);
+  });
+
+  it("l'encodeur qui démarre (aucune sortie encore) ne fait sauter aucune image ; ensuite, au-delà de 3 images en attente, l'image est sautée", async () => {
+    FakeVideoEncoder.hold = true;
+    const video = fakeVideo();
+    const r = rig({ video: as<HTMLVideoElement>(video) });
+    const capture = createMp4Capture(r.options);
+    await capture.start();
+    node().port.deliver(packet(ORIGIN_FRAME));
+    for (let i = 1; i <= 8; i++) video.show(1000 + i * 40);
+    const encoder = FakeVideoEncoder.instances[0];
+    expect(encoder?.encodeQueueSize).toBe(9);
+    encoder?.release();
+    for (let i = 9; i <= 14; i++) video.show(1000 + i * 40);
+    FakeVideoEncoder.hold = false;
+    encoder?.release();
+    advance(0.6);
+    const result = await capture.stop();
+    expect(result.droppedFrames).toBe(2);
+    expect(result.frames).toBe(13);
+  });
+
   it("une image d'une autre taille est mise au cadre de départ, proportions gardées ; sans image (élément vidé) rien n'est pris, et la précédente tient", async () => {
     const video = fakeVideo(640, 360);
     const r = rig({ video: as<HTMLVideoElement>(video) });
@@ -597,13 +733,11 @@ describe("prise MP4 — une horloge, celle du contexte", () => {
     video.empty = true;
     video.show(1040);
     expect(FakeVideoEncoder.instances[0]?.frames).toHaveLength(1);
-    // Rechargé à 320 × 240 : réarmé par `loadeddata`.
+    // Rechargé à 320 × 240, une autre chaîne : un autre instant de média.
     video.empty = false;
     video.videoWidth = 320;
     video.videoHeight = 240;
-    video.callbacks.clear();
-    video.listeners.get("loadeddata")?.();
-    video.show(3000);
+    video.show(3000, 5000);
     expect(draws).toEqual([[80, 0, 480, 360]]);
     advance(2.5);
     await capture.stop();
@@ -622,8 +756,8 @@ describe("prise MP4 — une horloge, celle du contexte", () => {
     node().port.deliver(packet(ORIGIN_FRAME, 48_000 * 2));
     advance(0.5);
     capture.setVideo(null);
+    expect(painters.size).toBe(0);
     expect(video.callbacks.size).toBe(0);
-    expect(video.listeners.size).toBe(0);
     advance(1);
     // Revenue : l'image d'avant tient jusqu'à la nouvelle.
     capture.setVideo(as<HTMLVideoElement>(video));
@@ -672,17 +806,13 @@ describe("prise MP4 — une horloge, celle du contexte", () => {
   });
 
   it("un `OffscreenCanvas` : lu comme un `<canvas>`", async () => {
-    const frames: ((t: number) => void)[] = [];
-    vi.stubGlobal("requestAnimationFrame", (cb: (t: number) => void) =>
-      frames.push(cb),
-    );
     const r = rig({
       video: as<OffscreenCanvas>(new FakeOffscreenCanvas(256, 144)),
     });
     const capture = createMp4Capture(r.options);
     await capture.start();
     node().port.deliver(packet(ORIGIN_FRAME));
-    frames.shift()?.(1040);
+    paint(1040);
     advance(0.1);
     const result = await capture.stop();
     expect(FakeVideoEncoder.instances[0]?.config).toMatchObject({
@@ -694,18 +824,14 @@ describe("prise MP4 — une horloge, celle du contexte", () => {
   });
 
   it("un `<canvas>` : une image par image d'affichage, à sa taille", async () => {
-    const frames: ((t: number) => void)[] = [];
-    vi.stubGlobal("requestAnimationFrame", (cb: (t: number) => void) =>
-      frames.push(cb),
-    );
     const r = rig({
       video: as<HTMLCanvasElement>({ width: 320, height: 180 }),
     });
     const capture = createMp4Capture(r.options);
     await capture.start();
     node().port.deliver(packet(ORIGIN_FRAME));
-    frames.shift()?.(1040);
-    frames.shift()?.(1080);
+    paint(1040);
+    paint(1080);
     advance(0.2);
     const result = await capture.stop();
     expect(FakeVideoEncoder.instances[0]?.config).toMatchObject({
@@ -717,6 +843,77 @@ describe("prise MP4 — une horloge, celle du contexte", () => {
 });
 
 describe("prise MP4 — les phrases", () => {
+  it("la piste texte avance avec les autres : aucun `traf` texte dont le `tfdt` est plus de 4 s derrière celui de l'image du même `moof` (VLC 3.0 se fige sinon) ; une phrase close à `maxS` sans attendre la suivante, le vide écrit au fil de la prise", async () => {
+    const video = fakeVideo();
+    const r = rig({
+      video: as<HTMLVideoElement>(video),
+      text: { language: "fra" },
+    });
+    const capture = createMp4Capture(r.options);
+    await capture.start();
+    // 14 s d'image (25 i/s) et de son (paquets de 0,2 s) ; une phrase à 1 s,
+    // une autre à 9 s, rien d'autre.
+    for (let i = 1; i <= 350; i++) {
+      advance(0.04);
+      video.show(clock.now);
+      if (i % 5 === 0)
+        node().port.deliver(packet(ORIGIN_FRAME + (i - 5) * 1920, 9600));
+      if (i === 25) capture.addCue("Une");
+      if (i === 225) capture.addCue("Deux");
+    }
+    await capture.stop();
+    const { bytes, of } = await reread(r.sink);
+    // Chaque `moof` : le `tfdt` de chaque `traf`, par piste (ISO/IEC
+    // 14496-12 §8.8.4 `moof`, §8.8.7 `tfhd`, §8.8.12 `tfdt`).
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    const type = (at: number): string =>
+      String.fromCharCode(...bytes.subarray(at + 4, at + 8));
+    const children = (from: number, to: number): number[] => {
+      const out: number[] = [];
+      for (let at = from; at + 8 <= to; at += view.getUint32(at)) out.push(at);
+      return out;
+    };
+    const moofs: Map<number, number>[] = [];
+    for (const moof of children(0, bytes.length)) {
+      if (type(moof) !== "moof") continue;
+      const tfdt = new Map<number, number>();
+      for (const traf of children(moof + 8, moof + view.getUint32(moof))) {
+        if (type(traf) !== "traf") continue;
+        let id = 0;
+        let base = 0;
+        for (const box of children(traf + 8, traf + view.getUint32(traf))) {
+          if (type(box) === "tfhd") id = view.getUint32(box + 12);
+          if (type(box) === "tfdt")
+            base =
+              view.getUint8(box + 8) === 1
+                ? Number(view.getBigUint64(box + 12))
+                : view.getUint32(box + 12);
+        }
+        tfdt.set(id, base);
+      }
+      moofs.push(tfdt);
+    }
+    // Pistes : 1 son, 2 image (90 kHz), 3 texte (1 kHz).
+    const lags = moofs
+      .filter((m) => m.has(2) && m.has(3))
+      .map((m) => (m.get(2) ?? 0) / 90_000 - (m.get(3) ?? 0) / 1000);
+    expect(moofs.length).toBeGreaterThan(10);
+    expect(lags.length).toBeGreaterThan(5);
+    expect(Math.max(...lags)).toBeLessThanOrEqual(4);
+    // Les phrases : « Une » de 1 à 5 s (close à `maxS`), « Deux » de 9 à 13 s,
+    // le vide entre, sans trou.
+    const text = of("text");
+    for (let i = 1; i < text.length; i++)
+      expect((text[i - 1]?.dts ?? 0) + (text[i - 1]?.duration ?? 0)).toBe(
+        text[i]?.dts,
+      );
+    const said = text.filter((x) => (x.data.length ?? 0) > 2);
+    expect(said.map((x) => [x.dts, x.duration])).toEqual([
+      [1000, 4000],
+      [9000, 4000],
+    ]);
+  });
+
   it('une phrase dure jusqu\'à la suivante, 4 s au plus ; les trous sont comblés ; `""` arrête la phrase en cours', async () => {
     const r = rig({ text: { language: "fra", label: "Français" } });
     const capture = createMp4Capture(r.options);
@@ -755,6 +952,35 @@ describe("prise MP4 — les phrases", () => {
       samples.flatMap((s) => readTextSample(text, s)).map((c) => c.text),
     ).toEqual(["Un", "Deux", "Trois", "Quatre", "Cinq"]);
   });
+
+  it.each([
+    { shown: undefined, flags: 2 },
+    { shown: false, flags: 2 },
+    { shown: true, flags: 3 },
+  ])(
+    "`text.default` $shown : `tkhd` des sous-titres à $flags (`track_enabled` = 1, ISO/IEC 14496-12 §8.3.2)",
+    async ({ shown, flags }) => {
+      const r = rig({
+        text: {
+          language: "fra",
+          ...(shown === undefined ? {} : { default: shown }),
+        },
+      });
+      const capture = createMp4Capture(r.options);
+      await capture.start();
+      node().port.deliver(packet(ORIGIN_FRAME));
+      capture.addCue("Un", { at: 0 });
+      advance(0.1);
+      await capture.stop();
+      const { bytes } = await reread(r.sink);
+      // Les drapeaux (3 octets après la version) de chaque `tkhd` : son, texte.
+      const all: number[] = [];
+      for (let i = 0; i + 8 < bytes.length; i++)
+        if (String.fromCharCode(...bytes.subarray(i, i + 4)) === "tkhd")
+          all.push(((bytes[i + 6] ?? 0) << 8) | (bytes[i + 7] ?? 0));
+      expect(all).toEqual([3, flags]);
+    },
+  );
 
   it("chevauchement impossible : une phrase datée avant la précédente est refusée (`state`) ; trop longue pour un `tx3g` : `FormatError` `limit` ; sans piste texte : `state`", async () => {
     const r = rig({ text: { language: "fra", role: "caption" } });
