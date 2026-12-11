@@ -64,6 +64,14 @@ export interface IWrittenCodec {
   readonly priming?: number;
   /** Audio : pré-roulage, en secondes (groupe d'échantillons `roll`). */
   readonly roll?: number;
+  /** Audio : le champ `samplerate` de l'entrée, quand la spec du codec le fixe (entrée de version 0). */
+  readonly rate?: number;
+  /** Audio : le champ `channelcount`, quand la spec du codec le fixe. */
+  readonly channels?: number;
+  /** Une marque que la spec du codec exige parmi les marques compatibles de `ftyp`. */
+  readonly brand?: string;
+  /** Une liste de montage (`edts`/`elst`) que la spec du codec exige, même sans amorçage. */
+  readonly edit?: boolean;
 }
 
 interface ICodec<State, Config, Track> {
@@ -184,7 +192,7 @@ const LAYOUTS: Readonly<Record<number, readonly number[] | undefined>> = {
 };
 
 /**
- * `chnl` (ISO/IEC 14496-12 §12.2.4, version 0) : l'ordre des canaux que dit
+ * `chnl` (ISO/IEC 14496-12 §12.2.4, version 0 ; syntaxe : boxes.json) : l'ordre des canaux que dit
  * le conteneur. `null` si la boîte décrit des objets, une position sans nom
  * dans le contrat, ou une disposition prédéfinie qui n'est pas celle de la
  * piste.
@@ -193,7 +201,8 @@ export function readChannelLayout(
   v: DataView,
   channels: number,
 ): Speaker[] | null {
-  if ((v.getUint8(4) & 1) === 0) return null;
+  // Version 1 : autre disposition des champs (boxes.json `chnl`), non lue.
+  if (v.getUint8(0) !== 0 || (v.getUint8(4) & 1) === 0) return null;
   const layout = v.getUint8(5);
   const positions =
     layout === 0 ? bytesOf(v, 6, 6 + channels) : LAYOUTS[layout];
@@ -289,9 +298,15 @@ export const AUDIO_CODECS: readonly AudioCodec[] = [
       const record = viewOf(description);
       if (record.byteLength < 42 || record.getUint32(0) !== 0x664c6143)
         return null;
+      // FLAC dans ISO BMFF §3.3.1 : au-delà de 65 535 Hz, `samplerate` porte
+      // la plus grande division régulière qui s'y écrit (48 000 pour 96 et
+      // 192 kHz), sinon 65 535 ; la vraie fréquence est celle de STREAMINFO.
+      let rate = config.sampleRate;
+      while (rate > 65535 && rate % 2 === 0) rate /= 2;
       return {
         type: "fLaC",
         bits: flacStreamInfo(record, 8).bits,
+        rate: Math.min(rate, 65535),
         config: (w) => {
           w.full("dfLa", 0, 0, () => w.bytes(bytesOf(record, 4)));
           layout(w);
@@ -304,6 +319,9 @@ export const AUDIO_CODECS: readonly AudioCodec[] = [
     // (RFC 7845 §5.1), gros-boutistes — l'en-tête qu'attend et que rend
     // WebCodecs. Sans en-tête fourni : celui d'un flux mono ou stéréo. Le
     // pré-saut est l'amorçage ; le pré-roulage vaut 80 ms (RFC 7845 §4.6).
+    // §4.3.1 : `samplerate` = 48 000, `channelcount` = M + N (flux couplés et
+    // flux, RFC 7845 §5.1.1) ; §4.4 : `edts`/`elst` présents ; §4.1 : marque
+    // `iso2` (groupes `roll`).
     entries: ["Opus"],
     read: {
       dOps: (body, s) => {
@@ -326,11 +344,27 @@ export const AUDIO_CODECS: readonly AudioCodec[] = [
     write: ({ codec, description, numberOfChannels, sampleRate }) => {
       if (codec !== "opus") return null;
       const head = description === undefined ? null : viewOf(description);
-      if (head === null ? numberOfChannels > 2 : head.byteLength < 19)
+      const family =
+        head !== null && head.byteLength > 18 ? head.getUint8(18) : 0;
+      // Famille ≠ 0 : table de flux après le champ de famille (RFC 7845 §5.1.1).
+      if (
+        head === null
+          ? numberOfChannels > 2
+          : head.byteLength < (family === 0 ? 19 : 21 + head.getUint8(9))
+      )
         return null;
       return {
         type: "Opus",
         roll: 0.08,
+        rate: 48000,
+        channels:
+          head === null
+            ? numberOfChannels
+            : family === 0
+              ? head.getUint8(9)
+              : head.getUint8(19) + head.getUint8(20),
+        brand: "iso2",
+        edit: true,
         ...(head === null ? {} : { priming: opusHead(head).preSkip }),
         config: (w) =>
           w.box("dOps", () =>
@@ -437,7 +471,10 @@ export const VIDEO_CODECS: readonly VideoCodec[] = [
   {
     // AV1 (AV1 dans ISO BMFF §2). WebCodecs n'exige pas de description : sans
     // elle, l'enregistrement est celui que dit la chaîne de codec (profil,
-    // niveau, étage, profondeur ; 4:2:0 hors profil 1).
+    // niveau, étage, profondeur ; 4:2:0 hors profil 1). §2.1 : marque `av01`
+    // exigée. §2.3.4 : sans OBU d'en-tête de séquence en tête de
+    // `configOBUs`, une boîte `colr` (nclx) est exigée — sans espace de
+    // couleurs dans la piste, elle ne s'écrit pas.
     entries: ["av01"],
     read: {
       av1C: (body, s) => {
@@ -445,21 +482,26 @@ export const VIDEO_CODECS: readonly VideoCodec[] = [
         s.codec = av1Codec(body);
       },
     },
-    write: ({ codec, description }) => {
+    write: ({ codec, description, colorSpace }) => {
       const fields = numbers(codec);
       const profile = fields.at(0);
       const level = fields.at(1);
       const depth = fields.at(2);
       if (!codec.startsWith("av01.")) return null;
+      // `obu_type` (AV1 §5.3.2) du premier OBU de `configOBUs` : 1, en-tête de séquence.
+      const header = (((description?.[4] ?? 0) >> 3) & 15) === 1;
+      if (!header && colorSpace === undefined) return null;
       if (description !== undefined)
         return {
           type: "av01",
+          brand: "av01",
           config: (w) => w.box("av1C", () => w.bytes(description)),
         };
       if (profile === undefined || level === undefined || depth === undefined)
         return null;
       return {
         type: "av01",
+        brand: "av01",
         config: (w) =>
           w.box("av1C", () =>
             w
@@ -478,18 +520,33 @@ export const VIDEO_CODECS: readonly VideoCodec[] = [
   },
   {
     // VP9 et VP8 (VP dans ISO BMFF) : WebCodecs n'a pas de description ;
-    // `vpcC` dit le profil, le niveau et la profondeur de la chaîne de
-    // codec, en 4:2:0, couleurs non précisées.
+    // `vpcC` (version 1) dit ce que dit la chaîne de codec : profil, niveau,
+    // profondeur, puis sous-échantillonnage, couleurs et plage — champs
+    // facultatifs de la chaîne, dont l'absence vaut 1 (4:2:0 colocalisé),
+    // 1, 1, 1 (BT.709) et 0 (« Codecs Parameter String »). Profils 1 et 3 :
+    // 4:2:2 ou 4:4:4, à dire. VP8 : chaîne sans champ, couleurs non
+    // précisées (2).
     entries: ["vp09", "vp08"],
     read: {
       vpcC: (body, s) => {
+        const packed = body.getUint8(6);
         s.codec =
           s.type === "vp08"
             ? "vp8"
             : vp9Codec(
                 body.getUint8(4),
                 body.getUint8(5),
-                body.getUint8(6) >> 4,
+                packed >> 4,
+                // Version 0 (dépréciée) : autre disposition ; seuls les trois premiers champs.
+                body.getUint8(0) === 1
+                  ? [
+                      (packed >> 1) & 7,
+                      body.getUint8(7),
+                      body.getUint8(8),
+                      body.getUint8(9),
+                      packed & 1,
+                    ]
+                  : [],
               );
       },
     },
@@ -497,19 +554,30 @@ export const VIDEO_CODECS: readonly VideoCodec[] = [
       if (s.type === "vp08") s.codec = "vp8";
     },
     write: ({ codec }) => {
-      const [profile = 0, level = 0, depth = 8] = numbers(codec);
-      if (codec !== "vp8" && !/^vp09(\.\d+){3}/.test(codec)) return null;
+      const vp8 = codec === "vp8";
+      const [
+        profile = 0,
+        level = 0,
+        depth = 8,
+        chroma = 1,
+        primaries = vp8 ? 2 : 1,
+        transfer = vp8 ? 2 : 1,
+        matrix = vp8 ? 2 : 1,
+        range = 0,
+      ] = numbers(codec);
+      if (!vp8 && !/^vp09(\.\d+){3}((\.\d+){5})?$/.test(codec)) return null;
+      if (profile % 2 === 1 && chroma < 2) return null;
       return {
-        type: codec === "vp8" ? "vp08" : "vp09",
+        type: vp8 ? "vp08" : "vp09",
         config: (w) =>
           w.full("vpcC", 1, 0, () =>
             w
               .u8(profile)
               .u8(level)
-              .u8((depth << 4) | 2)
-              .u8(2)
-              .u8(2)
-              .u8(2)
+              .u8((depth << 4) | (chroma << 1) | range)
+              .u8(primaries)
+              .u8(transfer)
+              .u8(matrix)
               .u16(0),
           ),
       };

@@ -205,6 +205,10 @@ export interface IWrittenEntry {
   readonly priming: number;
   /** Pré-roulage, en secondes ; 0 = aucun. */
   readonly roll: number;
+  /** Marque que la spec du codec exige dans `ftyp`. */
+  readonly brand: string | null;
+  /** Liste de montage exigée par la spec du codec, même sans amorçage. */
+  readonly edit: boolean;
 }
 
 /**
@@ -229,18 +233,22 @@ export function writeEntry(track: INewTrack): IWrittenEntry | null {
     if (found === null) return null;
     const codec = found;
     // Au-delà de 65 535 Hz le champ 16.16 ne suffit plus : entrée de
-    // version 1 et boîte `srat` (ISO/IEC 14496-12 §12.2.3).
-    version = sampleRate > 65535 ? 1 : 0;
+    // version 1 (`samplerate` = 1 << 16), dans un `stsd` de version 1, et
+    // boîte `srat` (ISO/IEC 14496-12 §12.2.3 ; syntaxe `AudioSampleEntryV1`
+    // de codecs.json, où `SamplingRateBox` vient en tête des boîtes) — sauf
+    // si la spec du codec fixe elle-même le champ (`rate`).
+    const rate = codec.rate ?? sampleRate;
+    version = rate > 65535 ? 1 : 0;
     entry(codec.type, () => {
       w.u16(version)
         .zeros(6)
-        .u16(numberOfChannels)
+        .u16(codec.channels ?? numberOfChannels)
         .u16(codec.bits ?? 16);
       w.u32(0)
-        .u16(version === 1 ? 1 : sampleRate)
+        .u16(version === 1 ? 1 : rate)
         .u16(0);
-      codec.config(w);
       if (version === 1) w.full("srat", 0, 0, () => w.u32(sampleRate));
+      codec.config(w);
     });
   } else {
     const {
@@ -282,5 +290,7 @@ export function writeEntry(track: INewTrack): IWrittenEntry | null {
         ? 0
         : (track.delay?.primingFrames ?? found?.priming ?? 0),
     roll: found?.roll ?? 0,
+    brand: found?.brand ?? null,
+    edit: found?.edit === true,
   };
 }

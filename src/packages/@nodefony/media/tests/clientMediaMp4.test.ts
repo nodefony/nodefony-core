@@ -198,7 +198,9 @@ describe("mp4 — les chaînes de codec de WebCodecs, exactes", () => {
     ["hevc-hvc1.mp4", "hvc1.1.6.L30.90", undefined],
     ["hevc-hev1.mp4", "hev1.1.6.L30.90", undefined],
     ["av1.mp4", "av01.0.00M.08", undefined],
-    ["vp9.mp4", "vp09.00.10.08", undefined],
+    // `vpcC` de ffmpeg : couleurs non précisées (2), qui ne sont pas les
+    // valeurs que vaut l'absence des champs (BT.709) : la forme longue.
+    ["vp9.mp4", "vp09.00.10.08.01.02.02.02.00", undefined],
     ["opus.mp4", undefined, "opus"],
     ["flac.mp4", undefined, "flac"],
     ["pcm-s16.mp4", undefined, "pcm-s16"],
@@ -541,6 +543,29 @@ describe("mp4 — l'ordre des canaux, par une impulsion par canal", () => {
     // Une disposition prédéfinie d'un autre nombre de canaux ne décrit pas la piste.
     const wrong = replaceBox(bytes, path, full("chnl", 0, 0, u8(1, 2)));
     expect(audioOf(await info(wrong)).channelOrder).toBeNull();
+  });
+
+  it("`chnl` de version 1 (autre syntaxe, boxes.json) : pas lu comme la version 0, `null`", async () => {
+    const bytes = mp4Fixture("pcm-s24-51.mp4");
+    const path = "moov/trak/mdia/minf/stbl/stsd/ipcm/chnl";
+    // Mêmes octets qu'une disposition prédéfinie 5.1 de version 0.
+    const v1 = replaceBox(bytes, path, full("chnl", 1, 0, u8(1, 6)));
+    expect(audioOf(await info(v1)).channelOrder).toBeNull();
+  });
+});
+
+describe("mp4 — `dref` : les échantillons dans un autre fichier", () => {
+  it("`url ` sans `same-file-media` (14496-12, boxes.json) : `unsupported`, jamais les octets d'ici", async () => {
+    const bytes = mp4Fixture("pcm-s16.mp4");
+    const url = findBox(bytes, "moov/trak/mdia/minf/dinf/dref/url ");
+    expect((await read(bytes)).samples.length).toBeGreaterThan(0);
+    const external = replaceBox(
+      bytes,
+      "moov/trak/mdia/minf/dinf/dref/url ",
+      full("url ", 0, 0, text("other.mp4"), u8(0)),
+    );
+    expect(url.end - url.start).toBe(12);
+    expect(await faultOf(read(external))).toBe("unsupported");
   });
 });
 
@@ -1144,6 +1169,94 @@ describe("mp4 — fragments écrits à la main", () => {
     await demuxer.open();
     expect(await faultOf(demuxer.samples().next())).toBe("limit");
     expect(source.largest).toBeLessThanOrEqual(2048);
+  });
+
+  it("deux `trun` rangés à rebours dans le `mdat` : l'ordre de décodage reste celui des `trun`", async () => {
+    // 14496-12 : les `trun` d'un `traf` se suivent en ordre de décodage ;
+    // leurs données peuvent être rangées autrement (par niveau temporel).
+    const traf = (offset: number) => [
+      tfhd(0x20000),
+      full("tfdt", 1, 0, u64(0)),
+      full("trun", 0, 1, u32(2, offset + 12)),
+      full("trun", 0, 1, u32(2, offset)),
+    ];
+    const { samples } = await read(file(fragment(traf(after(traf(0))))));
+    expect(samples.map((s) => [s.dts, s.data[0]])).toEqual([
+      [0, 12],
+      [100, 18],
+      [200, 0],
+      [300, 6],
+    ]);
+  });
+
+  describe("échantillons dans le `moov`, puis des fragments sans `tfdt`", () => {
+    const mixed = (): Uint8Array => {
+      const head = concat([FTYP, box("mdat", u8(1, 2, 3, 4))]);
+      const moov2 = movie({
+        stts: [[2, 50]],
+        stsc: [[1, 2, 1]],
+        sizes: { uniform: 2, count: 2 },
+        chunks: [FTYP.length + 8],
+        inMoov: box("mvex", full("trex", 0, 0, u32(1, 1, 100, 6, 0x10000))),
+      });
+      // Premier échantillon du fragment : image clé (drapeaux du premier).
+      const traf = (offset: number) => [
+        tfhd(0x20000),
+        full("trun", 0, 0x1 | 0x4, u32(2, offset, 0x2000000)),
+      ];
+      return concat([head, moov2, fragment(traf(after(traf(0))))]);
+    };
+
+    it("le dts du fragment suit la somme du `stts` (pas 0)", async () => {
+      const { samples } = await read(mixed());
+      expect(samples.map((s) => [s.dts, s.data[0]])).toEqual([
+        [0, 1],
+        [50, 3],
+        [100, 0],
+        [200, 6],
+      ]);
+    });
+
+    it("`seek` au-delà du `moov` : dans les fragments", async () => {
+      const demuxer = new Mp4Demuxer(bytesSource(mixed()));
+      await demuxer.open();
+      expect(await demuxer.seek(100 / 48000)).toBeCloseTo(100 / 48000, 9);
+      const first = await demuxer.samples().next();
+      expect(first.done === true ? null : first.value.dts).toBe(100);
+      // Et en deçà : dans le `moov` (sans `stss`, tout échantillon est clé).
+      expect(await demuxer.seek(60 / 48000)).toBeCloseTo(50 / 48000, 9);
+      await demuxer.close();
+    });
+  });
+
+  it("`sidx` qui renvoie à un autre `sidx` (reference_type 1) : pas pris pour un fragment, le saut reste juste", async () => {
+    const traf = (offset: number) => [
+      tfhd(0x20000),
+      full("tfdt", 1, 0, u64(0)),
+      full("trun", 0, 0x1 | 0x4, u32(4, offset, 0x2000000)),
+    ];
+    const one = fragment(traf(after(traf(0))));
+    const traf2 = (offset: number) => [
+      tfhd(0x20000),
+      full("tfdt", 1, 0, u64(400)),
+      full("trun", 0, 0x1 | 0x4, u32(4, offset, 0x2000000)),
+    ];
+    const two = fragment(traf2(after(traf2(0))));
+    const sidx = full(
+      "sidx",
+      0,
+      0,
+      u32(1, 48000, 0, 0),
+      u16(0, 1),
+      u32(0x80000000 | (one.length + two.length), 800, 0x90000000),
+    );
+    const bytes = file(sidx, one, two);
+    const demuxer = new Mp4Demuxer(bytesSource(bytes));
+    await demuxer.open();
+    expect(await demuxer.seek(500 / 48000)).toBeCloseTo(400 / 48000, 9);
+    const first = await demuxer.samples().next();
+    expect(first.done === true ? null : first.value.dts).toBe(400);
+    await demuxer.close();
   });
 
   it("un `traf` d'une piste inconnue est sauté", async () => {

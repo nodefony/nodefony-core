@@ -317,7 +317,7 @@ describe("mp4 — la table des codecs : hors d'elle, `unsupported` à `addTrack`
         const [track] = source.info.tracks;
         if (track === undefined || track.kind === "metadata")
           throw new Error("piste absente");
-        const bare: INewTrack =
+        let bare: INewTrack =
           track.kind === "audio"
             ? {
                 ...asNew(track),
@@ -333,6 +333,23 @@ describe("mp4 — la table des codecs : hors d'elle, `unsupported` à `addTrack`
                 rotation: track.rotation,
                 interlaced: track.interlaced,
               };
+        // AV1 sans `configOBUs` : `colr` exigé (AV1 dans ISO BMFF §2.3.4),
+        // donc un espace de couleurs ; sans lui, pas écrit.
+        if (bare.kind === "video" && name === "av1.mp4") {
+          expect(await faultOf(() => mux([bare], []))).toBe("unsupported");
+          bare = {
+            ...bare,
+            config: {
+              ...bare.config,
+              colorSpace: {
+                primaries: "bt709",
+                transfer: "bt709",
+                matrix: "bt709",
+                fullRange: false,
+              },
+            },
+          };
+        }
         const { bytes } = await mux([bare], source.samples);
         const out = join(TMP, `bare-${name}`);
         writeFileSync(out, bytes);

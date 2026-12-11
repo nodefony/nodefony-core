@@ -44,7 +44,19 @@ export class Mp4Muxer extends ChunkedMuxer {
 
   protected async header(): Promise<void> {
     const w = new Writer();
-    w.box("ftyp", () => w.text("iso6").u32(0).text("iso6isommp41"));
+    // Marques (brands.json) : `iso6` en tête, `isom` (exigée par FLAC dans
+    // ISO BMFF §3.1), et celles qu'exige la spec d'un codec écrit (`iso2`
+    // pour Opus §4.1, `av01` pour AV1 §2.1). Ce que `iso6` exige des
+    // boîtes est dans le texte ISO [NV].
+    const brands = new Set(["iso6", "isom"]);
+    for (const { brand } of this.#written.values())
+      if (brand !== null) brands.add(brand);
+    w.box("ftyp", () =>
+      w
+        .text("iso6")
+        .u32(0)
+        .text([...brands].join("")),
+    );
     const empty = (type: string, words: number): Writer =>
       w.full(type, 0, 0, () => w.zeros(words * 4));
     w.box("moov", () => {
@@ -111,7 +123,7 @@ export class Mp4Muxer extends ChunkedMuxer {
           );
           // L'amorçage du codec, dit par une liste de montage que les
           // lecteurs appliquent ; la durée du montage reste ouverte.
-          if (priming > 0)
+          if (priming > 0 || written?.edit === true)
             w.box("edts", () =>
               w.full("elst", 0, 0, () =>
                 w.u32(1).u32(0).u32(priming).u32(0x10000),

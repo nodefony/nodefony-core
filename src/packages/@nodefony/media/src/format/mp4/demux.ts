@@ -56,6 +56,7 @@ const CONTAINERS = new Set([
   "edts",
   "mdia",
   "minf",
+  "dinf",
   "stbl",
   "mvex",
   "udta",
@@ -113,6 +114,10 @@ interface IBuild {
   packed: boolean;
   /** Fragments sans `tfdt` : le dts qui suit le dernier échantillon lu. */
   next: number;
+  /** Fin des échantillons du `moov` (somme de `stts`) : le dts du premier fragment sans `tfdt`. */
+  base: number;
+  /** `dref` : chaque entrée est-elle dans ce fichier (drapeau `self-contained`) ? */
+  local: boolean[];
   entry: Entry | null;
 }
 
@@ -127,12 +132,16 @@ interface IRun {
   p: number;
   offset: number;
   dts: number;
+  /** Son `traf` porte un `tfdt` : le dts ne dépend pas des fragments d'avant. */
+  readonly timed: boolean;
 }
 
 /** Un fragment de l'index : son adresse et l'instant de son début, en s. */
 interface IFragment {
   readonly offset: number;
   readonly t: number;
+  /** Parcours complet (`#scan`) : le dts qui suit, par piste, à l'entrée du fragment. */
+  readonly next?: readonly number[];
 }
 
 /** Un échantillon situé, avant lecture de ses octets. */
@@ -236,8 +245,11 @@ class Cursor implements IHead {
         this.#shiftLeft = ctts.v.getUint32(this.#shiftRun++ * 8);
       if (this.#shiftLeft > 0) {
         this.#shiftLeft--;
-        // Signé quelle que soit la version : un décalage négatif écrit en
-        // version 0 se lit ainsi partout (ffmpeg fait de même).
+        // Version 1 : signé (boxes.json `ctts`). Version 0 : non signé selon
+        // la syntaxe — une valeur ≥ 2³¹ y serait un décalage de plus de
+        // 2³¹ ticks (6 h à 90 kHz), qu'aucun échantillon n'a : elle est lue
+        // comme le décalage négatif qu'écrit un multiplexeur qui garde la
+        // version 0. TOLÉRANCE hors norme, voulue (même règle pour `trun`).
         this.cts = ctts.v.getInt32(this.#shiftRun * 8 - 4);
       }
     }
@@ -362,7 +374,7 @@ export class Mp4Demuxer implements IDemuxer {
           ends.set(run.t.id, Math.max(end, ends.get(run.t.id) ?? 0));
           seconds = Math.max(seconds, end / run.t.timescale);
         }
-        for (const t of this.#builds) t.next = 0;
+        for (const t of this.#builds) t.next = t.base;
       }
     }
     this.#info = {
@@ -428,6 +440,8 @@ export class Mp4Demuxer implements IDemuxer {
           trex: [0, 0, 0],
           packed: false,
           next: 0,
+          base: 0,
+          local: [],
           entry: null,
         };
         this.#walk(v, b.body, b.end, base, depth + 1, track);
@@ -499,6 +513,12 @@ export class Mp4Demuxer implements IDemuxer {
         }
         if (t.edit?.plain !== true || t.edit.time !== 0)
           this.#notes.add("edit-list");
+      } else if (b.type === "dref") {
+        // `dref` (ISO/IEC 14496-12, boxes.json) : une entrée sans le drapeau
+        // `same-file-media` (0x000001) met ses échantillons dans un AUTRE
+        // fichier — que la lib ne lit pas.
+        for (const entry of boxes(body, 8, body.byteLength, base + b.body))
+          t.local.push((body.getUint32(entry.body) & 1) === 1);
       } else if (b.type === "stsd") {
         t.stsd = body;
         t.stsdAt = base + b.body;
@@ -549,7 +569,9 @@ export class Mp4Demuxer implements IDemuxer {
   #finish(t: IBuild): void {
     const stsd = t.stsd;
     if (stsd === null || stsd.getUint32(4) === 0) return;
+    let reference = 1;
     for (const b of boxes(stsd, 8, stsd.byteLength, t.stsdAt)) {
+      reference = stsd.getUint16(b.body + 6);
       t.entry = readEntry(
         within(stsd, b.body, b.end),
         b.type,
@@ -561,7 +583,16 @@ export class Mp4Demuxer implements IDemuxer {
       break;
     }
     if (t.entry === null) return;
+    // L'entrée d'échantillon désigne son entrée de `dref` (`data_reference_index`).
+    if (t.local.at(reference - 1) === false) throw fail("unsupported", t.at);
     t.trex = this.#trex.get(t.id) ?? t.trex;
+    // Un fichier qui commence dans le `moov` et continue par fragments : le
+    // premier fragment sans `tfdt` reprend là où finit la table `stts`.
+    const stts = t.stts;
+    if (stts !== null)
+      for (let i = 0; i < stts.n; i++)
+        t.base += stts.v.getUint32(i * 8) * stts.v.getUint32(i * 8 + 4);
+    t.next = t.base;
     // PCM : une « trame » par échantillon ferait des centaines de millions
     // d'échantillons ; ils sont rendus par paquets, comme le fait ffmpeg.
     t.packed =
@@ -659,6 +690,7 @@ export class Mp4Demuxer implements IDemuxer {
         let base = first ? at : end;
         let defaults: readonly [number, number, number] = [0, 0, 0];
         let dts: number | null = null;
+        let timed = false;
         let follow: number | null = null;
         first = false;
         for (const b of boxes(v, traf.body, traf.end, at)) {
@@ -684,9 +716,10 @@ export class Mp4Demuxer implements IDemuxer {
               field(0x10, t.trex[1]),
               field(0x20, t.trex[2]),
             ];
-          } else if (b.type === "tfdt")
+          } else if (b.type === "tfdt") {
             dts = body.getUint8(0) === 1 ? u64(body, 4) : body.getUint32(4);
-          else if (b.type === "trun" && t !== undefined) {
+            timed = true;
+          } else if (b.type === "trun" && t !== undefined) {
             const n = body.getUint32(4);
             let p = 8;
             let offset = follow ?? base;
@@ -716,6 +749,7 @@ export class Mp4Demuxer implements IDemuxer {
               p,
               offset,
               dts: dts ?? t.next,
+              timed,
             };
             runs.push(run);
             // Longueur et durée de la suite : la suivante part de là.
@@ -729,9 +763,29 @@ export class Mp4Demuxer implements IDemuxer {
         }
       }
     });
-    // L'ordre du fichier : les suites triées par adresse (tri stable).
-    // oxlint-disable-next-line unicorn/no-array-sort -- `toSorted` est d'ES2023, la lib d'ES2022 ; le tableau est local
-    return runs.sort((a, b) => a.offset - b.offset);
+    // L'ordre du fichier entre les pistes, celui des `trun` dans chacune : les
+    // `trun` d'une piste sont dans l'ordre de DÉCODAGE, quelle que soit
+    // l'adresse de leurs octets (un fichier peut ranger ses échantillons par
+    // niveau temporel). Fusion des pistes par adresse de leur prochaine suite.
+    const queues: IRun[][] = [];
+    for (const run of runs) {
+      const queue = queues.find((q) => q[0]?.t === run.t);
+      if (queue === undefined) queues.push([run]);
+      else queue.push(run);
+    }
+    const out: IRun[] = [];
+    for (;;) {
+      let next: IRun[] | undefined;
+      for (const q of queues)
+        if (
+          q.length > 0 &&
+          (next === undefined || (q[0]?.offset ?? 0) < (next[0]?.offset ?? 0))
+        )
+          next = q;
+      const run = next?.shift();
+      if (run === undefined) return out;
+      out.push(run);
+    }
   }
 
   /** L'échantillon suivant d'une suite, ou `null` à sa fin. */
@@ -754,6 +808,7 @@ export class Mp4Demuxer implements IDemuxer {
       p += 4;
     } else if (run.first !== null) sample = run.first;
     if ((flags & 0x800) !== 0) {
+      // Signé en version 1 ; en version 0, même tolérance que `ctts`.
       cts = v.getInt32(p);
       p += 4;
     }
@@ -799,6 +854,10 @@ export class Mp4Demuxer implements IDemuxer {
           // Le compte est sur 16 bits, précédé de 16 bits réservés (nuls).
           const table = this.#table(v, p + 12 + wide, 12, at);
           for (let k = 0; k < table.n; k++) {
+            // `reference_type` 1 : la référence est un autre `sidx`, pas un
+            // fragment ; l'index hiérarchique n'est pas suivi (repli : `mfra`).
+            if (table.v.getUint32(k * 12) >= 0x80000000)
+              throw fail("unsupported", at);
             push(offset, time / timescale);
             offset += table.v.getUint32(k * 12) & 0x7fffffff;
             time += table.v.getUint32(k * 12 + 4);
@@ -961,7 +1020,15 @@ export class Mp4Demuxer implements IDemuxer {
     this.#runs = [];
     this.#run = 0;
     this.#position = this.#first;
-    if (this.#cursors.length > 0) {
+    for (const t of this.#builds) t.next = t.base;
+    const progressive = this.#builds.filter((t) => t.count > 0);
+    // Mi-progressif, mi-fragmenté : au-delà des échantillons du `moov`, le
+    // saut se fait dans les fragments, les curseurs épuisés.
+    const beyond =
+      this.#fragmented && reference.base > 0 && target >= reference.base;
+    this.#cursors = progressive.map((t) => new Cursor(t));
+    if (beyond) for (const c of this.#cursors) c.done = true;
+    else if (this.#cursors.length > 0) {
       // Progressif : la dernière image clé ≤ t de la piste de référence, puis
       // dans chaque autre piste le dernier échantillon qui commence ≤ elle.
       const place = (t: IBuild, at: number, keyed: boolean): Cursor => {
@@ -997,7 +1064,17 @@ export class Mp4Demuxer implements IDemuxer {
       const fragment = fragments.at(k);
       if (fragment === undefined) break;
       const at = fragment.offset;
+      fragment.next?.forEach((next, i) => {
+        const t = this.#builds.at(i);
+        if (t !== undefined) t.next = next;
+      });
       const runs = await this.#moof(at, signal);
+      // Sans `tfdt`, le dts d'un fragment est la somme des durées d'avant :
+      // un index de `mfra` ou de `sidx` ne la donne pas, un parcours oui.
+      if (fragment.next === undefined && runs.some((r) => !r.timed)) {
+        await this.#scan(signal);
+        return this.seek(seconds, signal);
+      }
       // La dernière image clé ≤ t de la piste de référence, dans ce fragment :
       // sa suite, ce qu'il y restait à lire, son instant.
       type Place = readonly [run: number, left: number, pts: number] | null;
@@ -1047,16 +1124,17 @@ export class Mp4Demuxer implements IDemuxer {
   async #scan(signal?: AbortSignal): Promise<void> {
     const reference = this.#reference();
     const out: IFragment[] = [];
-    for (const t of this.#builds) t.next = 0;
+    for (const t of this.#builds) t.next = t.base;
     for (let at = this.#first; Number.isFinite(at);) {
       const box = await boxAt(this.#window, at, signal, 0);
       if (box === null) break;
       if (box.type === "moof") {
         if (out.length >= this.#limits.maxEntries) throw fail("limit", at);
+        const next = this.#builds.map((t) => t.next);
         const runs = await this.#moof(at, signal, 0);
         const run = runs.find((r) => r.t === reference) ?? runs.at(0);
         if (run !== undefined)
-          out.push({ offset: at, t: run.dts / run.t.timescale });
+          out.push({ offset: at, t: run.dts / run.t.timescale, next });
       }
       at += box.size === 0 ? Infinity : box.size;
     }

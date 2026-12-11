@@ -42,11 +42,20 @@ export function av1Codec(record: DataView): string {
 }
 
 /** `vp09.PP.LL.DD` (VP9 dans ISO BMFF, « Codecs Parameter String »). */
+/**
+ * VP9 : `vp09.PP.LL.DD`, puis sous-échantillonnage, primaires, transfert,
+ * matrice et plage s'ils diffèrent des valeurs que vaut leur absence (1, 1,
+ * 1, 1, 0 — « Codecs Parameter String » de VP dans ISO BMFF).
+ */
 export const vp9Codec = (
   profile: number,
   level: number,
   depth: number,
-): string => `vp09.${two(profile)}.${two(level)}.${two(depth)}`;
+  more: readonly number[] = [],
+): string =>
+  ["vp09", profile, level, depth, ...(more.join() === "1,1,1,1,0" ? [] : more)]
+    .map((n) => (typeof n === "string" ? n : two(n)))
+    .join(".");
 
 const AAC_RATES = [
   96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025,

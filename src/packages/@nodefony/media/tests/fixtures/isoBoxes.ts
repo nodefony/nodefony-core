@@ -49,7 +49,12 @@ const INSIDE: Readonly<Record<string, number>> = {
   fLaC: 28,
   Opus: 28,
   avc1: 78,
+  avc3: 78,
   hvc1: 78,
+  hev1: 78,
+  av01: 78,
+  vp09: 78,
+  dref: 8,
 };
 
 /**

@@ -1917,10 +1917,27 @@ length)`), réexportée par `nodefony/media/server` avec `fileByteSource` et
   descriptions (`avc1`, `avc3`, `hvc1`, `hev1`, `av01`, `vp09`, `mp4a`,
   `mp3`, `opus`, `flac`) : chaque piste des fixtures se décode par WebCodecs
   dans Chrome 158 (macOS) à partir de ce que rend le lecteur.
-- **[NV] restants** : boîte de configuration de `mett` (`mime_format` seul
-  écrit, sans `txtC`) ; ordres AAC et AC-3 en sortie de décodeur
+- **[NV] restants** : sémantique de `txtC` (la boîte existe : `TextConfigBox`,
+  `FullBox('txtC', 0, 0)`, facultative dans `mett`, `stxt`, `sbtt` —
+  syntaxe MPEG, `14496-12/boxes.json` ; non écrite) ; ordres AAC et AC-3 en sortie de décodeur
   (`channelOrder` rendu `null`) ; AVC en Annex B sans description (refusé à
   l'écriture) ; Safari et l'iPhone.
+- **Revue de conformité** [2026-12-11] : chaque boîte écrite est vérifiée
+  par la syntaxe publiée par MPEG (`tests/fixtures/isoSyntax.ts`,
+  `clientMediaMp4Syntax.test.ts`), les règles des specs de codec une par une
+  avec leur section ; la lecture, par les fichiers de conformité MPEG
+  (`tests/fixtures/mpegConformance.ts`, commit épinglé, md5 ;
+  `clientMediaMp4Conformance.test.ts`, sauté sans eux). Corrigé à
+  l'écriture : `srat` en tête des boîtes d'une `AudioSampleEntryV1` ; FLAC
+  au-delà de 65 535 Hz en entrée de version 0 (FLAC dans ISO BMFF §3.3.1) ;
+  Opus à 48 000 Hz, `channelcount` M + N, `elst` toujours, marque `iso2`
+  (§4.3.1, §4.4, §4.1) ; AV1 : marque `av01`, `colr` exigée sans en-tête de
+  séquence (§2.1, §2.3.4) ; VP9 : `vpcC` porte les champs facultatifs de la
+  chaîne, et la chaîne relue les dit (forme longue) ; plus de `mp41`. À la
+  lecture : `dref` externe refusé (`unsupported`) ; `chnl` de version 1 non
+  lu ; dts des fragments sans `tfdt` à la suite du `moov` ; `trun` en ordre
+  de décodage quel que soit le rangement du `mdat` ; saut dans les fragments
+  d'un fichier mixte ; `sidx` hiérarchique écarté au profit de `mfra`.
 - **Pour un second format** : tout `format/core` se reprend tel quel (contrat,
   `FormatError`, `ByteWindow`, lectures bornées gros- et petit-boutistes,
   varint EBML, chaînes de codec, ordres de canaux, `ChunkedMuxer` — prouvé

@@ -178,6 +178,12 @@ Et pour lire et servir — `nodefony/media/web/player`, `…/player/element` (na
 - **Ne crée jamais ton propre `AudioContext`.** Un élément n'a qu'UNE
   `MediaElementAudioSourceNode` dans toute sa vie : un second contexte le rend muet pour le
   premier. Le contexte de la page est `media.audio.engine.session.context`.
+- **`null` est obligatoire sans kernel** (`composeMedia()` ne compile pas, ADR-0007 D7 : un
+  kernel oublié ferait un second service, donc un second contexte). **`composeMedia(null)` crée
+  un service NEUF à chaque appel** (rien ne le retient) :
+  l'appeler une fois, dans un module partagé (`export const media = composeMedia(null)`), sinon
+  deux `AudioContext`. Et `await media.audio.close()` en quittant : aucun `onTerminate` ne le fait.
+  Avec un kernel, `composeMedia(kernel)` rend toujours le même et le ferme avec le kernel.
 - **`engine.graph` vaut `null` avant le premier `unlock()`** : `createConsole(graph)` se construit
   DANS le geste, après `unlock()`, jamais au chargement du module.
 - **Une sortie en flux est MONO par défaut** (`addOutput`, `createMixMinus`) : demander
