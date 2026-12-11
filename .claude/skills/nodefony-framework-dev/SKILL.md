@@ -230,6 +230,19 @@ Pour un type tordu ou une signature `@types/node` exacte, `curl` la source brute
   store explicite. Une brique NEUVE appelle les deux ; une brique qui n'appelle que le premier
   arrête le démarrage de toute commande console dès qu'une application choisit un rangement
   durable.
+- **🔴 Le run d'une commande de MODULE est ALLÉGÉ** (ADR-0032) : les modules dont le `package.json`
+  déclare `"nodefony": { "servesTraffic": true }` (studio, documentation, frontend, devkit) n'y sont
+  pas importés. Le déclencheur est le NOM demandé (`CliKernel.dispatchModuleCommand` →
+  `kernel.setRequestedModuleCommand`) — le profil d'une commande de module n'est lu qu'APRÈS le
+  chargement. Trois conséquences pour qui code :
+  (1) une commande de module qui sert du trafic ou lit l'application ENTIÈRE (`ai:stdio`) se
+  déclare dans `nodefony.loadAllModulesFor` du `package.json` de son module, sinon `assertLightRunFits`
+  refuse le démarrage (78) ; un module `servesTraffic` y liste TOUTES ses commandes, alias
+  compris (`lightRunDeclarations.test.ts` compare à ses `addCommand`) ;
+  (2) un code qui dépend d'un module `servesTraffic` se tait par `kernel.isModuleGated("@nodefony/x")`
+  au lieu d'écrire une `ERROR` (`lightRunApp.test.ts` exige 0 ERROR dans le worker de l'app du dépôt) ;
+  (3) déclarer un module de PLUS se paie en services perdus par les workers — `http` et
+  `framework` restent chargés (sessions, routeur, gabarits). Doc : `src/nodefony/docs/kernel.md`.
 - **Une commande CLI qui doit LIRE l'état de l'app se déclare `kernelEvent: "onPostReady"`, pas
   `"onReady"`.** Le plan d'administration (`adminBroker`) est peuplé PAR un écouteur de `onReady`
   (`Framework.onKernelReady`), et l'action d'une commande **intégrée** est branchée avant qu'un

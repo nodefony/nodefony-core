@@ -4,7 +4,7 @@ title: Modules chargés selon le profil d'exécution — un module qui ne sert q
 lang: fr
 navTitle: Modules et profil d'exécution
 date: 2026-12-11
-status: proposed
+status: accepted
 deciders: [Christophe CAMENSULI]
 tags: [kernel, module, performance, worker, design]
 ---
@@ -13,9 +13,9 @@ tags: [kernel, module, performance, worker, design]
 
 ## Statut
 
-**Proposé** (`status: proposed`). Il se fige à la fermeture de #1012, qui l'implémente : d'ici là,
-ce que le code découvre l'amende à l'endroit qu'il modifie. Choix de l'auteur (2026-12-11) : c'est
-le **module** qui porte l'information, pas le manifeste de l'application.
+**Accepté** (2026-12-11), à la fermeture de #1012, qui l'implémente. Choix de l'auteur : c'est le
+**module** qui porte l'information, pas le manifeste de l'application. Écart accepté par l'auteur
+au critère de #1012 : un worker garde le CODE de `@nodefony/http` (voir « Conséquences »).
 
 ## Contexte
 
@@ -50,7 +50,7 @@ Faits du terrain :
   déclaration lue sur la classe du module arrive donc trop tard — l'import est déjà payé.
 - Le `package.json` de chaque module du manifeste est **déjà lu** à chaque démarrage, avant le
   premier import, pour contrôler l'ordre des fournisseurs de magasins
-  (`src/nodefony/src/kernel/storeManifest.ts#readStoreManifest`, champ `nodefony`).
+  (`src/nodefony/src/kernel/storeManifest.ts#readModulePackage`, champ `nodefony`).
 
 ## Normes et antériorités
 
@@ -87,12 +87,12 @@ demandée, lu sur la ligne de commande. Le profil d'une commande de module, lui,
 le chargement — et il peut dire « serveur ». La règle s'appuie donc sur le nom, jamais sur le
 profil :
 
-| La commande demandée…                                                   | Modules chargés                         |
-| ----------------------------------------------------------------------- | --------------------------------------- |
-| intégrée (`production`, `development`, `cluster`, `inspect`, `build`…)  | **tous** — comportement actuel          |
-| aucune (`nodefony`, `nodefony --help`)                                  | **tous** — l'aide liste tout            |
-| de module, déclarée dans le `nodefony.commands` d'un module (D4)        | **tous**                                |
-| de module, non déclarée — un worker, `orm:migrate`, `security:user:add` | tous **sauf** les `servesTraffic: true` |
+| La commande demandée…                                                     | Modules chargés                         |
+| ------------------------------------------------------------------------- | --------------------------------------- |
+| intégrée (`production`, `development`, `cluster`, `inspect`, `build`…)    | **tous** — comportement actuel          |
+| aucune (`nodefony`, `nodefony --help`, `nodefony help <cmd>`)             | **tous** — l'aide liste tout            |
+| de module, déclarée dans le `nodefony.loadAllModulesFor` d'un module (D4) | **tous**                                |
+| de module, non déclarée — un worker, `orm:migrate`, `security:user:add`   | tous **sauf** les `servesTraffic: true` |
 
 Les commandes intégrées chargent tout parce qu'elles lancent les serveurs, ou parce qu'elles
 lisent l'application entière (`inspect`, `doctor --live`). Les alléger sort du sujet : le gain
@@ -137,7 +137,7 @@ même champ, les commandes dont le run charge **tous** les modules :
 {
   "nodefony": {
     "servesTraffic": true,
-    "commands": ["frontend:build", "frontend:dev", "frontend:status"]
+    "loadAllModulesFor": ["frontend:build", "frontend:dev", "frontend:status"]
   }
 }
 ```
@@ -157,17 +157,27 @@ La règle est une fonction pure de `src/nodefony/src/kernel/moduleGating.ts`, ap
 `gateModuleManifest`, qui ne change pas : `policy` et `when` restent ce qu'ils sont, et
 `nodefony doctor --env production`, qui prédit un serveur, n'a rien à apprendre. Les déclarations
 viennent du `package.json` que le démarrage lit DÉJÀ pour l'ordre des magasins
-(`src/nodefony/src/kernel/storeManifest.ts#readStoreManifest`) : une seule lecture par module,
+(`src/nodefony/src/kernel/storeManifest.ts#readModulePackage`) : une seule lecture par module,
 et un run de serveur ne lit rien de plus qu'aujourd'hui.
 
 Un module écarté figure au bilan de démarrage avec sa raison, comme un module `policy: "dev"`.
 
+Mise en œuvre : la lecture brute du fichier est partagée
+(`src/nodefony/src/kernel/storeManifest.ts#readModulePackage`), puis deux analyses pures du même
+objet — `parseStoreManifest` pour l'ordre des magasins,
+`src/nodefony/src/kernel/moduleGating.ts#parseRunManifest` pour le run. Le Kernel enchaîne
+`resolveModuleEntries` (`policy`/`when`), `applyLightRun`, puis `assertStoreProvidersFirst`
+sur les seules entrées gardées (`src/nodefony/src/kernel/Kernel.ts#Kernel.loadModulesFromManifest`).
+Rien n'est lu pour un manifeste à moins de deux entrées hors commande de module.
+
 ### D6. Un module écarté est une absence constatée, pas une panne
 
 Les services d'un module écarté ne sont pas posés. Le noyau répond à la question
-« ce module a-t-il été écarté ? » (`kernel.isModuleGated(nom)`) pour le code qui en dépend et doit
-alors se taire — le recenseur d'une page front, appelé au démarrage de l'application, n'a rien à
-enregistrer dans un worker, et ne doit pas l'écrire en `ERROR`.
+« ce module a-t-il été écarté ? » (`src/nodefony/src/kernel/Kernel.ts#Kernel.isModuleGated`, aussi
+sur `IKernel`, que voit `module.kernel`) pour le code qui en dépend et doit alors se taire — le
+recenseur d'une page front, appelé au démarrage de l'application, n'a rien à enregistrer dans un
+worker, et ne doit pas l'écrire en `ERROR`. Le gabarit du recenseur le fait ; un module qui ne sert
+que des pages peut aussi se déclarer lui-même `servesTraffic`.
 
 Un module utile des deux côtés ne se déclare pas : `@nodefony/realtime` (le bus sert un worker
 qui publie) et `@nodefony/security` (chiffrement des secrets hors requête) restent chargés.
@@ -177,8 +187,26 @@ qui publie) et `@nodefony/security` (chiffrement des secrets hors requête) rest
 Les candidats constatés dans un worker (#1012, banc `footprint-bench.mjs`, champ `byPackage`) sont
 `@nodefony/studio`, `@nodefony/documentation`, `@nodefony/frontend`, `@nodefony/framework`,
 `@nodefony/http`. Chacun n'est déclaré qu'après deux preuves : le worker démarre sans lui, et le
-test « démarrage sans serveur, sans la configuration de développement » garde tout service requis
-en production.
+worker de l'application du dépôt, en développement comme en production, garde tout service des
+modules chargés et n'écrit aucune `ERROR` (`src/nodefony/src/tests/lightRunApp.test.ts`).
+
+Retenus :
+
+| Module                                                                     | Déclaration                                                                | Pourquoi                                                                                                                                       |
+| -------------------------------------------------------------------------- | -------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@nodefony/studio`, `@nodefony/documentation`                              | `servesTraffic`                                                            | console et documentation servies : rien qu'un worker lise                                                                                      |
+| `@nodefony/devkit`                                                         | `servesTraffic`                                                            | porte HTTP de la carte de visite ; la commande `card` est intégrée                                                                             |
+| `@nodefony/frontend`                                                       | `servesTraffic`, `loadAllModulesFor` : `frontend:build`, `:dev`, `:status` | constructeur et serveur Vite ; ses commandes chargent tout                                                                                     |
+| `@nodefony/ai`                                                             | `loadAllModulesFor` : `ai:stdio`                                           | utile à un worker (appels de modèle), mais `ai:stdio` sert les outils MCP qui lisent l'application ENTIÈRE (routes, services), comme `inspect` |
+| modules de page de l'application du dépôt (`test-frontend-*`, `mediasoup`) | `servesTraffic`                                                            | pages seules ; l'exemple d'un module tiers qui se déclare                                                                                      |
+
+Écartés de la liste, après essai : `@nodefony/http` et `@nodefony/framework`. Déclarer `http` n'a
+fait perdre aucun service aux modules chargés — mais il ferait perdre aux workers les siens
+(`sessions`, `certificates`), et `framework` porte `router`, `template`, `adminBroker` et
+`idempotencyStore` : des services qu'un worker d'application lit légitimement. Les écarter
+changerait un comportement que des applications publiées ont pu bâtir. Leur code serait d'ailleurs
+importé quand même : `http` par `@nodefony/security` (`firewall.ts`, `webhooks.ts`), `framework` par les
+contrôleurs de l'application (voir ci-dessous).
 
 Écarter un module retire son enregistrement, pas forcément son code : un module chargé qui
 l'importe — l'application qui importe les décorateurs de `@nodefony/framework` — en paie l'import
@@ -212,12 +240,39 @@ quand même. Le gain se lit donc au banc, paquet par paquet, jamais à la seule 
 
 - **#1012** implémente D1 à D7 : la règle dans `moduleGating.ts`, la lecture du champ
   `nodefony`, la garde de D2, `kernel.isModuleGated`, la déclaration des modules retenus, le test
-  des commandes déclarées, la mesure Linux avant/après dans le commit.
+  des commandes déclarées (`src/nodefony/src/tests/lightRunDeclarations.test.ts`), la mesure Linux
+  avant/après dans le commit.
+- `nodefony doctor --env production` n'applique pas le run allégé : il prédit un serveur, qui charge
+  tout.
 - Une application générée avant ce changement garde son recenseur de page front tel quel : dans un
   worker, il écrit une ligne `ERROR` (« service not registered ») au lieu de se taire. Le journal
   des modifications donne la ligne à ajouter.
 - Un module tiers qui veut le même gain ajoute deux clés à son `package.json` ; la documentation
   de création de module le dit.
+
+### Ce que la mesure a donné
+
+Linux, Node 24.21, application `complete`, worker `app:probe` (`CONSOLE_DATA_RUN_PROFILE`), banc
+`footprint-bench.mjs`, 11 runs par série, quatre paires avant/après alternées dans le même
+conteneur, tarballs du code d'avant contre tarballs du code d'après :
+
+| Grandeur        | Développement                                                 | Production     |
+| --------------- | ------------------------------------------------------------- | -------------- |
+| modules chargés | 1 284 → 1 205                                                 | 1 253 → 1 205  |
+| tas après GC    | 46,6 → 44,5 Mo                                                | 45,4 → 44,1 Mo |
+| RSS             | dans le bruit (deux régimes, ~280 et ~291 Mo, des deux côtés) | dans le bruit  |
+| démarrage       | −5 % (2,84 → 2,68 s ; 2,35 → 2,23 s)                          | non tranché    |
+
+`byPackage` : `@nodefony/frontend` (31 modules), `@nodefony/studio` (17), `@nodefony/devkit` (17)
+et `@nodefony/documentation` (14) ne sont plus chargés. Le gain est faible : le coût d'import
+relevé par #1012 (`studio` +21 Mo, `documentation` +14 Mo) mesurait chaque paquet SEUL, avec ses
+dépendances ; dans un worker, ces dépendances sont déjà chargées par les modules gardés.
+
+**Écart accepté au critère « ne charge ni les serveurs HTTP »** : aucun port ne s'ouvre (le
+profil console l'assurait déjà, `src/nodefony/src/kernel/Kernel.ts#Kernel.initServers`), mais le code
+de `@nodefony/http` (95 modules) reste chargé — ses services servent les workers (D7), et
+`@nodefony/security` l'importe de toute façon. Le tenir à la lettre exigerait de séparer de
+`@nodefony/http` ce que `security` y prend ; au gain mesuré, l'auteur a jugé que cela ne paie pas.
 
 ## Références
 

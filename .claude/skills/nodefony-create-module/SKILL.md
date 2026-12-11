@@ -93,7 +93,15 @@ En cas de doute : assumer **package @nodefony/** (le cas le plus fréquent).
 
 ### Q3 — Options à activer (multiSelect)
 
-- `Commands CLI` (ex: `nodefony foo:start`) — ajoute `nodefony/command/` + addCommand
+- `Commands CLI` (ex: `nodefony foo:start`) — ajoute `nodefony/command/` + addCommand. Le run d'une
+  commande de module est ALLÉGÉ (ADR-0032) : les modules `servesTraffic` n'y sont pas chargés. Une
+  commande qui sert du trafic, ou lit toute l'application, se déclare dans le `package.json` :
+  `"nodefony": { "loadAllModulesFor": ["foo:serve"] }` — sinon le démarrage la refuse (78)
+- **Module qui ne sert QUE le trafic** (routes, pages, console, doc servie — pas de service qu'un worker
+  lirait) → `"nodefony": { "servesTraffic": true, "loadAllModulesFor": [<TOUTES ses commandes, alias compris>] }`
+  dans son `package.json`. Un module utile des deux côtés ne se déclare pas. Garde :
+  `src/nodefony/src/tests/lightRunDeclarations.test.ts` (commandes déclarées ↔ `addCommand`) ;
+  doc : `src/nodefony/docs/kernel.md` § « Un module qui ne sert que le trafic »
 - `Controllers HTTP` (ex: `@controller("/foo")`) — ajoute `nodefony/controller/` + `@controllers([...])` + peer `@nodefony/framework` et `@nodefony/http`
 - `Service injectable principal` (recommandé par défaut) — ajoute `nodefony/service/FooService.ts` + `@services([FooService])`
 - `Entities ORM` — ajoute `nodefony/entity/` + peer `@nodefony/drizzle` (défaut SQL) ou `@nodefony/mongoose` (NoSQL) selon config

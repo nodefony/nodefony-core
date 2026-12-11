@@ -388,6 +388,14 @@ démarré.
 - **`@nodefony/frontend` doit être chargé AVANT les modules consommateurs** dans le manifeste `modules`
   de `nodefony.config.ts`. Sinon le service `frontend` n'existe pas dans le Container au `onKernelBoot`
   du consommateur → `registerEntry` impossible (le consommateur log une erreur et skip).
+- **`@nodefony/frontend` se déclare `servesTraffic`** (ADR-0032) : le run d'une commande de module
+  (un worker, `orm:migrate`) ne le charge PAS. Le consommateur se tait alors AVANT de chercher le
+  service — `if (module.kernel?.isModuleGated("@nodefony/frontend")) return;` — sinon chaque worker
+  écrit une `ERROR` « service not registered » qui n'est pas une panne. Le gabarit du recenseur
+  (`templates/shared/front-registrar/…/register__PASCAL__Entry.ts.tpl`) le fait ; un module qui ne
+  sert QUE des pages peut aussi se déclarer `"nodefony": { "servesTraffic": true }` lui-même
+  (`test-frontend-*`, `mediasoup`). Ses commandes `frontend:*` sont déclarées dans
+  `nodefony.loadAllModulesFor` : leur run charge tout.
 - `registerEntry` se fait au **`onKernelBoot`** du consommateur (vérifié : `studio/index.ts#Studio.onKernelBoot`,
   `test-frontend-vue/index.ts#TestFrontendVue.onKernelBoot`).
 - Le superviseur Vite démarre au **`onServersReady`** (pas `onReady`) : Vite ne doit spawner qu'APRÈS

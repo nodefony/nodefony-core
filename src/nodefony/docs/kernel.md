@@ -403,6 +403,14 @@ Deux comportements à connaître :
   ligne de commande (test unitaire, kernel embarqué) reçoit `Error("Kernel not ready")`.
 - **En cluster, le worker se tait.** Une exception d'enregistrement est propagée sur le process
   primaire et **avalée** sur un travailleur (`Module.ts#Module.handleServiceBootError`) — seul le primaire tient le terminal.
+- **Son run est allégé.** Une commande de module (un worker, `orm:migrate`, `billing:report`) ne
+  charge pas les modules qui ne servent que le trafic (section suivante). Si la tienne sert du
+  trafic, ou lit l'application entière comme le fait `inspect`, déclare-la dans le `package.json`
+  de ton module — sinon le démarrage la refuse (code 78), en donnant la ligne à ajouter :
+
+  ```json
+  { "nodefony": { "loadAllModulesFor": ["billing:serve"] } }
+  ```
 
 ### Les controllers du module
 
@@ -428,6 +436,41 @@ chargement et la validation.
 Le niveau du journal dépend de qui parle : une **application** qui vise un module absent obtient un
 `WARNING` (config morte, comptée au verdict de boot) ; un **module** obtient un `INFO`, parce qu'il
 peut légitimement embarquer un réglage pour une cible optionnelle (`Module.ts#Module.readOverrideModuleConfig`).
+
+### Un module qui ne sert que le trafic — `servesTraffic`
+
+Un module qui n'a de sens que si le process sert des requêtes — des routes, des pages, une console
+d'administration, une documentation servie — le déclare dans le champ `nodefony` de son
+`package.json` :
+
+```json
+{
+  "nodefony": {
+    "servesTraffic": true,
+    "loadAllModulesFor": ["reports:build", "reports:serve"]
+  }
+}
+```
+
+Le run d'une **commande de module** — un worker, une migration, `security:user:add` — ne le charge
+alors pas : ni son import, ni ses services, ni ses crochets. Un worker d'une application complète
+n'a que faire de la console d'administration, du constructeur de front ou de la documentation.
+Tout autre run charge tout, exactement comme avant : un serveur, une commande intégrée
+(`production`, `development`, `inspect`, `build`…), l'aide.
+
+| Ce que tu écris                | Pourquoi                                                                                                                                                                                                                                                     |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `"servesTraffic": true`        | ton module ne sert qu'à répondre à des requêtes ; un module qui ne déclare rien est chargé partout — le comportement d'avant, celui de tout module tiers                                                                                                     |
+| `"loadAllModulesFor": [ … ]`   | les commandes dont le run charge **tout**. Un module `servesTraffic` y liste **toutes** les siennes, alias compris, sinon elles disparaîtraient avec lui ; tout module y liste celles qui servent du trafic                                                  |
+| rien, si ton module sert aussi | un module utile des deux côtés ne se déclare pas : `@nodefony/realtime` (un worker publie sur le bus), `@nodefony/security` (chiffrement hors requête), `@nodefony/http` et `@nodefony/framework` (sessions, routeur, gabarits restent posés pour un worker) |
+
+Pourquoi le `package.json` et pas la classe : un module ESM importé n'est jamais déchargé. La
+déclaration doit se lire **avant** l'import qu'elle évite, et le démarrage lit déjà ce fichier pour
+l'ordre des magasins — un run de serveur ne lit rien de plus. La règle : `moduleGating.ts#gateLightRun` ;
+la décision et ses alternatives : [ADR-0032](../../../docs/adr/0032-modules-charges-selon-le-profil.md).
+
+Le code d'un autre module qui dépend du tien doit alors **se taire** dans un worker, pas écrire une
+`ERROR` — `isModuleGated` le lui dit (section « Trouver un module »).
 
 ### Rendre son module optionnel
 
@@ -455,6 +498,24 @@ Le `Kernel` expose beaucoup. Voici ce qu'une application touche réellement.
 `getModule()` est une lecture de table, sans garde : un module gaté par le manifeste rend
 `undefined`, pas une erreur. Le tester est donc à ta charge — c'est aussi le bon moyen de rendre une
 intégration facultative.
+
+Pour savoir **pourquoi** un module manque, `isModuleGated(nom)` (`Kernel.ts#Kernel.isModuleGated`)
+répond `true` quand il a été écarté **à dessein** de ce run — `policy: "dev"` en production,
+`when(config)` faux, ou run allégé d'une commande de module — et `false` s'il est chargé, absent du
+manifeste ou en échec. C'est le geste du code qui dépend d'un module facultatif et doit se taire :
+
+```typescript ignore
+// Dans le onKernelBoot() d'un module qui recense une page front.
+if (this.kernel?.isModuleGated("@nodefony/frontend")) return; // un worker : rien à recenser
+const svc = this.kernel?.container?.get("frontend");
+if (!(svc instanceof FrontendService)) {
+  this.log("@nodefony/frontend service not registered", "ERROR"); // là, c'est une vraie panne
+  return;
+}
+```
+
+Le nom attendu est celui du manifeste (`"@nodefony/frontend"`, ou le chemin `"./modules/x"`).
+Fiable une fois les modules chargés, c'est-à-dire dès `onRegister`.
 
 ### Les chemins de travail
 
@@ -668,26 +729,29 @@ Le cycle écourté d'une commande (phase cible, `park`, arrêt) appartient au r�
 
 ## ⚠️ Pièges (symptôme → cause → correction)
 
-| Symptôme                                                  | Cause (dans le code)                                                                                                       | Correction                                                                                     |
-| --------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| `does not provide an export named 'kernel'`               | L'ancien singleton exporté n'existe plus                                                                                   | `Nodefony.getKernel()` (`Nodefony.ts#Nodefony.getKernel`), avec un `?.`                        |
-| `Cannot read properties of null` sur le kernel            | `getKernel()` rend `null` hors serveur                                                                                     | Tester le retour ; en service, préférer l'injection                                            |
-| Mon hook n'est jamais appelé                              | Propriété fléchée, ou nom approximatif                                                                                     | Méthode de prototype nommée exactement (`Module.ts#Module.setEvents`)                          |
-| Le boot casse **en production seulement**                 | Écouteur de phase posé à la main → non tagué → critique par défaut                                                         | Déclarer un hook de module (`Module.ts#Module.setEvents`)                                      |
-| Journal de boot : échec de `"(anonyme)"`                  | Même cause : aucun propriétaire à nommer (`Kernel.ts#Kernel.isBootErrorFatal`)                                             | Idem — le hook porte l'identité                                                                |
-| `Error("Kernel not ready")` sur `addCommand`              | `kernel.cli` absent — module hors invocation CLI (`Module.ts#Module.install`)                                              | N'appeler `addCommand` que dans un module chargé par le CLI                                    |
-| Ma commande de module n'apparaît pas                      | `addCommand` appelé dans un hook, trop tard                                                                                | La poser dans le **constructeur**, comme les modules du framework                              |
-| `import { inject } from "nodefony"` échoue                | Le décorateur a été renommé `Inject` (ADR-0018)                                                                            | `import { Inject } from "nodefony"`, puis `@Inject("nom")`                                     |
-| `@injectable({ singleton: true })` sans effet             | La clé n'existe pas — elle est acceptée puis **ignorée**                                                                   | `{ scope: "singleton" }` (défaut) ou `{ scope: "transient" }`                                  |
-| `@services()` refuse ma classe : « not assignable »       | Config déclarée en `interface` — pas d'index signature (`kernelDecorator.ts#Constructor`)                                  | Déclarer le type de config avec `type`, pas `interface`                                        |
-| `getModule("x")` rend `undefined`                         | Lecture de table sans garde (`Kernel.ts#Kernel.getModule`)                                                                 | Tester ; un module gaté par le manifeste est légitimement absent                               |
-| Config du module ignorée                                  | Défauts du constructeur écrasés par `use()` puis par l'environnement                                                       | Comportement voulu — lire `this.config`, pas les défauts écrits                                |
-| Override `Module-x` ignoré, `WARNING` au boot             | Le module cible n'est pas au manifeste (`Module.ts#Module.readOverrideModuleConfig`)                                       | Charger le module, ou retirer la clé                                                           |
-| `Cannot read 'environment' of undefined` au démarrage CLI | `environment` non résolu au constructeur (`CliKernel.ts#CliKernel.quietBoot`)                                              | Déplacer le réglage dans `onKernelStart()`                                                     |
-| Un `await` dans un écouteur de `fire()` n'est pas attendu | `fire()` est synchrone par conception (`Kernel.ts#Kernel.fire`)                                                            | `fireAsync()` si le résultat compte                                                            |
-| Boot très bavard en `DEBUG`                               | Une ligne par événement émis (`Kernel.ts#Kernel.debug`)                                                                    | Cibler le debug par module plutôt que `*` — voir [syslog](syslog.md)                           |
-| Fichier de config qui plante à l'import                   | Kernel déréférencé au premier niveau                                                                                       | `defineConfig((ctx) => …)` ou getter paresseux                                                 |
-| ERROR « Le démon … tourne sans connexion »                | Commande `longrunning` sans `runProfile` : ses services ont renoncé à se connecter (`runProfile.ts#undeclaredDaemonError`) | `runProfile: CONSOLE_DATA_RUN_PROFILE` s'il lit, écrit ou publie ; `CONSOLE_RUN_PROFILE` sinon |
+| Symptôme                                                       | Cause (dans le code)                                                                                                       | Correction                                                                                      |
+| -------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| `does not provide an export named 'kernel'`                    | L'ancien singleton exporté n'existe plus                                                                                   | `Nodefony.getKernel()` (`Nodefony.ts#Nodefony.getKernel`), avec un `?.`                         |
+| `Cannot read properties of null` sur le kernel                 | `getKernel()` rend `null` hors serveur                                                                                     | Tester le retour ; en service, préférer l'injection                                             |
+| Mon hook n'est jamais appelé                                   | Propriété fléchée, ou nom approximatif                                                                                     | Méthode de prototype nommée exactement (`Module.ts#Module.setEvents`)                           |
+| Le boot casse **en production seulement**                      | Écouteur de phase posé à la main → non tagué → critique par défaut                                                         | Déclarer un hook de module (`Module.ts#Module.setEvents`)                                       |
+| Journal de boot : échec de `"(anonyme)"`                       | Même cause : aucun propriétaire à nommer (`Kernel.ts#Kernel.isBootErrorFatal`)                                             | Idem — le hook porte l'identité                                                                 |
+| `Error("Kernel not ready")` sur `addCommand`                   | `kernel.cli` absent — module hors invocation CLI (`Module.ts#Module.install`)                                              | N'appeler `addCommand` que dans un module chargé par le CLI                                     |
+| Ma commande de module n'apparaît pas                           | `addCommand` appelé dans un hook, trop tard                                                                                | La poser dans le **constructeur**, comme les modules du framework                               |
+| `import { inject } from "nodefony"` échoue                     | Le décorateur a été renommé `Inject` (ADR-0018)                                                                            | `import { Inject } from "nodefony"`, puis `@Inject("nom")`                                      |
+| `@injectable({ singleton: true })` sans effet                  | La clé n'existe pas — elle est acceptée puis **ignorée**                                                                   | `{ scope: "singleton" }` (défaut) ou `{ scope: "transient" }`                                   |
+| `@services()` refuse ma classe : « not assignable »            | Config déclarée en `interface` — pas d'index signature (`kernelDecorator.ts#Constructor`)                                  | Déclarer le type de config avec `type`, pas `interface`                                         |
+| `getModule("x")` rend `undefined`                              | Lecture de table sans garde (`Kernel.ts#Kernel.getModule`)                                                                 | Tester ; un module gaté par le manifeste est légitimement absent                                |
+| Config du module ignorée                                       | Défauts du constructeur écrasés par `use()` puis par l'environnement                                                       | Comportement voulu — lire `this.config`, pas les défauts écrits                                 |
+| Override `Module-x` ignoré, `WARNING` au boot                  | Le module cible n'est pas au manifeste (`Module.ts#Module.readOverrideModuleConfig`)                                       | Charger le module, ou retirer la clé                                                            |
+| `Cannot read 'environment' of undefined` au démarrage CLI      | `environment` non résolu au constructeur (`CliKernel.ts#CliKernel.quietBoot`)                                              | Déplacer le réglage dans `onKernelStart()`                                                      |
+| Un `await` dans un écouteur de `fire()` n'est pas attendu      | `fire()` est synchrone par conception (`Kernel.ts#Kernel.fire`)                                                            | `fireAsync()` si le résultat compte                                                             |
+| Boot très bavard en `DEBUG`                                    | Une ligne par événement émis (`Kernel.ts#Kernel.debug`)                                                                    | Cibler le debug par module plutôt que `*` — voir [syslog](syslog.md)                            |
+| Fichier de config qui plante à l'import                        | Kernel déréférencé au premier niveau                                                                                       | `defineConfig((ctx) => …)` ou getter paresseux                                                  |
+| ERROR « Le démon … tourne sans connexion »                     | Commande `longrunning` sans `runProfile` : ses services ont renoncé à se connecter (`runProfile.ts#undeclaredDaemonError`) | `runProfile: CONSOLE_DATA_RUN_PROFILE` s'il lit, écrit ou publie ; `CONSOLE_RUN_PROFILE` sinon  |
+| « Démarrage refusé — la commande … sert du trafic » (78)       | Commande de module au profil serveur, run allégé sur son nom (`Kernel.ts#Kernel.assertLightRunFits`)                       | L'ajouter à `"nodefony": { "loadAllModulesFor": [ … ] }` du `package.json` que le message nomme |
+| `command not found` + « run allégé : … n'ont pas été chargés » | La commande vient d'un module `servesTraffic` qui ne la déclare pas (`moduleGating.ts#lightRunNotFoundHint`)               | La déclarer dans son `nodefony.loadAllModulesFor` — ou corriger une faute de frappe             |
+| `ERROR … service not registered` dans un worker                | Le code dépend d'un module écarté par le run allégé (`Kernel.ts#Kernel.isModuleGated`)                                     | `if (kernel.isModuleGated("@nodefony/x")) return;` avant de chercher le service                 |
 
 ## 🧪 Tests & couverture
 
