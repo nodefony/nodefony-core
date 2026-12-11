@@ -15,6 +15,15 @@ import { writeFileSync } from "node:fs";
 
 const out = process.env.NF_FOOTPRINT_OUT;
 const QUIET_S = Number(process.env.NF_FOOTPRINT_QUIET_S ?? 2.5);
+/**
+ * Paquets comptés PAR SOUS-DOSSIER (`NF_FOOTPRINT_SPLIT=drizzle-orm`) : un
+ * paquet qui livre plusieurs variantes sous un même nom (un dialecte par
+ * dossier) se lit alors `paquet/dossier`, les fichiers de sa racine
+ * `paquet/(racine)`. Sans la variable, un paquet = une ligne.
+ */
+const SPLIT = new Set(
+  (process.env.NF_FOOTPRINT_SPLIT ?? "").split(",").filter(Boolean),
+);
 const loaded = new Map();
 let total = 0;
 let builtins = 0;
@@ -25,7 +34,11 @@ function packageOf(url) {
   const nm = url.lastIndexOf("/node_modules/");
   if (nm !== -1) {
     const rest = url.slice(nm + 14).split("/");
-    return rest[0].startsWith("@") ? `${rest[0]}/${rest[1]}` : rest[0];
+    const scoped = rest[0].startsWith("@");
+    const name = scoped ? `${rest[0]}/${rest[1]}` : rest[0];
+    if (!SPLIT.has(name)) return name;
+    const tail = rest.slice(scoped ? 2 : 1);
+    return tail.length > 1 ? `${name}/${tail[0]}` : `${name}/(racine)`;
   }
   const pk = url.match(/\/src\/packages\/(@nodefony\/[^/]+)\//);
   if (pk) return pk[1];
