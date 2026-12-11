@@ -2207,6 +2207,24 @@ méthodes d'envoi du micro et de la caméra acceptent un flux venu
 d'ailleurs. Le pont s'y branche sans toucher à mediasoup ; ce client
 devra d'abord quitter l'ancien `nodefony.medias` pour cette lib.
 
+**Le scénario phare** [fixé par l'auteur le 2026-12-11]. La boussole de
+D15 et D16 : chaque étape en rapproche, une idée qui ne le sert pas
+attend. Sur un ordinateur, dans un navigateur :
+
+1. une chaîne de télévision à l'image, son son coupé dans sa tranche ;
+2. une scène musicale multipiste (la démo « Blues ») au son, mixée à la
+   console ;
+3. la webcam de l'ordinateur, image et voix, dans sa tranche ;
+4. des sous-titres tapés en direct ;
+5. le tout enregistré en UN MP4 (image du master image, son du master,
+   piste texte), relu par `<nodefony-player>` ;
+6. puis diffusé dans une visio : les participants voient le master image
+   et entendent le mix sans eux-mêmes (N-1), et leurs propres tranches
+   entrent dans la console.
+
+Chaque étape se finit en tranche verticale, utilisable de bout en bout,
+avant d'ouvrir la suivante.
+
 **Ordre** : 1. REC MP4 (D15, en cours) ; 2. master image et tranches à
 image (chaîne, webcam, fichier) ; 3. partage d'écran et canvas ; 4. le
 pont de visio, avec #1096 et #1098.
