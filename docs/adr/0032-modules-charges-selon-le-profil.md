@@ -79,6 +79,20 @@ après l'import qu'elle doit éviter. Le nom reprend celui que la commande décl
 La règle lit `runWillServeTraffic(profile, command)`, déjà calculé avant le chargement des
 modules. Aucun nouveau champ sur la commande ni sur le profil.
 
+C'est le **seul** fait du run qui soit sûr à ce moment-là. Une commande de module — un worker en
+est une — n'est connue qu'après le chargement des modules ; avant, le noyau ne voit que le profil
+par défaut (`src/nodefony/src/kernel/runProfile.ts#CONSOLE_RUN_PROFILE`) ou celui d'une commande
+intégrée. `servesTraffic` y échappe parce que seules les commandes intégrées servent du trafic :
+une commande de module ne peut pas être serveur, donc « pas de trafic » est juste pour elle.
+
+| Question posée au run                              | Sûre avant le chargement ? | Usage ici                                                     |
+| -------------------------------------------------- | -------------------------- | ------------------------------------------------------------- |
+| `runWillServeTraffic` (`servers`, `servesTraffic`) | oui                        | **retenue**                                                   |
+| `runNeedsExternalServices` (`externalServices`)    | non                        | écartée pour l'instant — voir « Alternatives écartées »       |
+| `runIsLongLived` (`lifetime`)                      | non                        | écartée : aucun module ne sert seulement aux démons           |
+| `interactive`                                      | oui                        | écartée : le terminal interactif ne dépend d'aucun module     |
+| `runWorksOnSchema` (`schemaWork`)                  | oui                        | écartée : les commandes `orm:*` ont justement besoin de l'ORM |
+
 ### D3. La règle : rien de déclaré, chargé partout
 
 | Le module…                    | Le run sert du trafic | Le run ne sert pas de trafic                                                            |
@@ -147,6 +161,14 @@ quand même. Le gain se lit donc au banc, paquet par paquet, jamais à la seule 
   n'est connue qu'après le chargement ; sa durée de vie ne peut pas décider de ce qui se charge.
 - **Charger tous les modules mais différer leurs services** (fournisseurs différés de Laravel) :
   l'import ESM du module est déjà payé, c'est lui qui pèse.
+- **Écarter aussi selon `externalServices`** — l'ORM, le cache, le courtier pour un run qui ne se
+  connecte à rien (`frontend:build`, `nodefony create`). Le gain serait réel : #1011 a chiffré le
+  poids de l'ORM. Mais avant le chargement, le profil d'une commande de module n'est pas lu, et le
+  défaut dit `externalServices: false` : un worker qui déclare `CONSOLE_DATA_RUN_PROFILE`
+  perdrait son ORM. La question redevient possible le jour où le profil de chaque commande se lit
+  avant le chargement — par exemple dans le champ de D4,
+  `"commands": { "mon:worker": { "externalServices": true } }` —, avec un test qui le compare au
+  profil déclaré dans le code de la commande. À mesurer après #1012, sur son propre ticket.
 
 ## Conséquences
 
