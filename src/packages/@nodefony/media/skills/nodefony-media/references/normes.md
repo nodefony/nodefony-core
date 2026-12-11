@@ -1,9 +1,14 @@
 # Normes — ce qui fait foi pour le son et la vidéo du navigateur
 
-> Une affirmation sur un format se vérifie dans sa norme, pas dans un article. Les RFC utiles sont
-> **hors ligne** dans `references/rfc/` (texte officiel de l'IETF, redistribuable tel quel) ; les
-> normes ISO/IEC ne sont pas libres : seules leurs références sont données. Les specs W3C/WHATWG
-> sont vivantes : lire l'amont.
+> Une affirmation sur un format se vérifie dans sa norme, pas dans un article — et rien ne
+> s'écrit « parce que ffmpeg fait comme ça » : chaque choix cite sa norme et sa section ; ce qui
+> ne s'appuie que sur une norme non lue est marqué « non vérifié ». Les textes **libres** sont
+> **hors ligne** : les RFC dans `references/rfc/` (IETF Trust, BCP 78 : copie intégrale permise),
+> les specs W3C dans `references/w3c/` (W3C Software and Document License : copie permise avec
+> sa notice, gardée dans chaque fichier, non modifié). Les normes ISO/IEC et 3GPP ne sont **pas
+> libres** — même gratuites, elles ne se redistribuent pas, et ce skill est publié : seules leurs
+> références sont ici ; une copie achetée reste hors de tout dépôt. Les specs W3C/WHATWG sont
+> vivantes : la copie est datée, l'amont fait foi.
 >
 > Chaque citation de la RFC 8216 ci-dessous a été relue dans `rfc/rfc8216.txt` (section et texte).
 > Les lignes sur les normes ISO/IEC et les specs W3C sont des **renvois**, non vérifiables hors
@@ -18,6 +23,12 @@
 | `rfc6381.txt`                        | paramètres `codecs` et `profiles` des types MIME          | en vigueur                                                                                   | écrire `CODECS="avc1.640028,mp4a.40.2"` d'une variante HLS ou d'un `isTypeSupported()` |
 | `rfc6464.txt`                        | niveau audio client → mélangeur (extension d'en-tête RTP) | en vigueur                                                                                   | `ssrc-audio-level` : sélection des orateurs côté serveur (SFU)                         |
 | `rfc2326.txt`                        | RTSP 1.0                                                  | **remplacée par RFC 7826 (RTSP 2.0)**                                                        | les sources RTSP réelles parlent encore 1.0                                            |
+| `rfc9639.txt`                        | FLAC (format, en-têtes, ordre des canaux)                 | en vigueur (2024)                                                                            | `STREAMINFO` (la `description` WebCodecs), ordre des canaux §9.1.3, FLAC natif         |
+| `rfc7845.txt`                        | Opus dans Ogg : `OpusHead`, pré-saut, tables de canaux    | en vigueur, **mise à jour par RFC 8486**                                                     | `dOps` d'un MP4 en reprend les champs ; familles de canaux §5.1.1 ; pré-saut §4.2      |
+| `rfc8486.txt`                        | Opus : familles de canaux 2 et 3 (ambisonie)              | en vigueur                                                                                   | ce qu'une famille 2 ou 3 veut dire avant de la refuser                                 |
+| `rfc3533.txt`                        | Ogg (pages, flux logiques)                                | en vigueur (informative)                                                                     | le lecteur Ogg (#1231)                                                                 |
+| `rfc9559.txt`                        | Matroska (EBML, éléments, `Cues`, `BlockGroup`)           | en vigueur (2024)                                                                            | le lecteur et l'écrivain Matroska / WebM (#1230)                                       |
+| `rfc9110.txt`                        | HTTP (sémantique) — requêtes partielles §14               | en vigueur                                                                                   | `Range`, `206`, `Content-Range` : lire un fichier distant par plages                   |
 
 Avant de citer une RFC d'ici, vérifier qu'elle n'a pas été remplacée depuis :
 `https://www.rfc-editor.org/rfc/rfc8216.json` (champs `obsoleted_by`, `updated_by`).
@@ -62,14 +73,38 @@ Avant de citer une RFC d'ici, vérifier qu'elle n'a pas été remplacée depuis 
 Extraire d'autres phrases normatives sans lire tout le texte : chercher `MUST`, `SHOULD`, `REQUIRED`
 dans la section visée.
 
-## Normes ISO/IEC et UIT (références seules)
+## Hors ligne (`references/w3c/`, relevé le 2026-12-11)
+
+| Fichier                                                                  | Spec                                                  | Statut au relevé         | Y aller pour                                                                                      |
+| ------------------------------------------------------------------------ | ----------------------------------------------------- | ------------------------ | ------------------------------------------------------------------------------------------------- |
+| `webvtt1.html`                                                           | WebVTT : le format des sous-titres du web             | Candidate Recommendation | syntaxe d'une phrase (cue), réglages, `VTTCue` ; ce qu'un sous-titre de MP4 devient à l'affichage |
+| `mse-byte-stream-format-isobmff.html`                                    | ce qu'un navigateur exige d'un MP4 fragmenté (MSE)    | Group Note               | segment d'initialisation, segment de média, ce qui fait refuser un fragment                       |
+| `webcodecs-codec-registry.html`                                          | registre des codecs de WebCodecs                      | registre                 | quels codecs, quelle page d'enregistrement                                                        |
+| `webcodecs-{avc,hevc,aac,flac,opus,pcm,av1,vp9}-codec-registration.html` | chaîne de codec et `description` attendues, par codec | Group Note               | la forme exacte de `config.codec` et de `config.description` que rend le lecteur de conteneur     |
+
+Amont : `https://www.w3.org/TR/<nom du fichier sans .html>/`.
+
+## Libres à lire, licence de copie non établie (références seules)
+
+| Spec                                          | Où                                                         | Pour                                                             |
+| --------------------------------------------- | ---------------------------------------------------------- | ---------------------------------------------------------------- |
+| AV1 Codec ISO Media File Format Binding (AOM) | `https://aomediacodec.github.io/av1-isobmff/`              | `av01`, `av1C`                                                   |
+| Opus in ISOBMFF                               | `https://opus-codec.org/docs/opus_in_isobmff.html`         | `Opus`, `dOps`, amorçage par `elst` et `roll`                    |
+| VP Codec ISO Media File Format Binding        | `https://www.webmproject.org/vp9/mp4/`                     | `vp09`, `vpcC`                                                   |
+| FLAC in ISOBMFF (Xiph)                        | `https://github.com/xiph/flac/blob/master/doc/isoflac.txt` | `fLaC`, `dfLa`                                                   |
+| QuickTime File Format (Apple)                 | `developer.apple.com` (QTFF)                               | les boîtes héritées de QuickTime, `.mov`, `lpcm`, `sowt`, `twos` |
+
+## Normes ISO/IEC, 3GPP et UIT (références seules)
 
 | Norme                                    | Objet                                                             | Les points qui comptent ici                                                                                                                                              |
 | ---------------------------------------- | ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | ISO/IEC 13818-1 (MPEG-2 Systems)         | flux de transport (TS) : paquets de 188 octets, PAT/PMT, PES, PCR | paquet nul : PID `0x1FFF` ; `PES_packet_length` ; champ d'adaptation (bourrage)                                                                                          |
 | ISO/IEC 14496-10 / UIT-T H.264           | vidéo AVC                                                         | §7.3 (SPS, PPS, en-tête de tranche) ; IDR (NAL 5) ; `field_pic_flag` (PAFF) ; MMCO (§8.2.5)                                                                              |
-| ISO/IEC 14496-12 (ISOBMFF)               | MP4 et MP4 fragmenté : `moov`, `moof`, `trun`, listes d'édition   | une piste par `trak` ; un échantillon par entrée de `trun`                                                                                                               |
-| ISO/IEC 14496-15                         | H.264 dans MP4 : `avcC`                                           | taille du préfixe de longueur des NAL ; SPS/PPS dans l'init                                                                                                              |
+| ISO/IEC 14496-12:2026 (ISOBMFF), éd. 8   | MP4 et MP4 fragmenté : `moov`, `moof`, `trun`, listes d'édition   | une piste par `trak` ; un échantillon par entrée de `trun` ; `ipcm`/`chnl` (avec ISO/IEC 23003-5), `mett` ; payante (iso.org/standard/85596)                             |
+| ISO/IEC 14496-15:2024, éd. 7             | H.264 et H.265 dans MP4 : `avcC`, `hvcC`                          | taille du préfixe de longueur des NAL ; SPS/PPS dans l'init ; annexe E : chaînes `avc1.…`/`hvc1.…` (RFC 6381) ; 235 p., 227 CHF (iso.org/standard/89118)                 |
+| ISO/IEC 14496-30:2018 (+ Amd 1:2022)     | sous-titres dans MP4 : `wvtt` (WebVTT), TTML                      | payante (iso.org/standard/75394)                                                                                                                                         |
+| ISO/IEC 14496-32                         | logiciel de référence et conformité du format de fichier          | couvre 14496-12, -14, -15, -30 : fichiers de conformité à essayer                                                                                                        |
+| 3GPP TS 26.245                           | 3GPP Timed Text : `tx3g`                                          | sous-titres d'un MP4 lus nativement par Apple et VLC ; gratuite (3gpp.org), non redistribuable                                                                           |
 | ISO/IEC 14496-3                          | audio AAC, en-tête ADTS                                           | HE-AAC (SBR) et HE-AACv2 (PS) : signalisation implicite ou explicite                                                                                                     |
 | ISO 639-2                                | codes de langue à trois lettres                                   | `qaa`–`qtz` réservés à l'usage local (VO, audiodescription par convention de diffuseurs) ; HLS attend, lui, une étiquette RFC 5646 (`fr`) : comparer par `canonicalLang` |
 | UIT-R BS.1770 / EBU R128 / EBU Tech 3341 | intensité sonore (LUFS), crête vraie, vumètre EBU                 | cible de diffusion −23 LUFS ; momentané 400 ms, court terme 3 s, intégré à portes                                                                                        |
