@@ -1,7 +1,7 @@
 ---
 name: nodefony-media
 metadata:
-  version: 0.10.0
+  version: 0.11.0
 description: >
   Fait entendre, mesurer et mixer le son d'une application Nodefony dans le navigateur, lit et
   sert sa vidéo sans qu'un lecteur la refuse : lecteur HLS `<nodefony-player>` (relances, langue,
@@ -10,7 +10,8 @@ description: >
   normalisation, écoute de contrôle, console (solo, mix-minus, ducking), sortie en flux,
   enregistrement, spatialisation (casque HRTF, 5.1/7.1, placer une tranche, fenêtre de placement), par `nodefony/media`, `…/web`, `…/web/player`, `…/server` plutôt qu'hls.js ou
   un AudioContext à la main ; HLS, MPEG-TS, PAFF, désentrelacement GPU : `…/format`,
-  `…/web/video`. Dit ce qui rate sans un message (geste, autoplay, CORS, CSP, HE-AAC, PAFF, sans
+  `…/web/video` ; lire les pistes d'un MP4 et écrire un MP4 fragmenté, sans décoder :
+  `…/format/mp4/demux`, `…/format/mp4/mux`. Dit ce qui rate sans un message (geste, autoplay, CORS, CSP, HE-AAC, PAFF, sans
   IDR) et le prouve par quatre scripts (ffmpeg, RFC 8216). À charger AVANT de brancher un son, un
   lecteur vidéo ou une piste, de servir du HLS ou un enregistrement, de lancer ses scripts.
   Déclencheurs : "pas de son", "son muet", "activer le son", "son en retard", "vumètre",
@@ -18,7 +19,8 @@ description: >
   "mix-minus", "ducking", "enregistrer le son", "lecteur vidéo", "nodefony-player", "servir du
   HLS", "relire un enregistrement", "la vidéo ne se lit pas", "image figée", "direct en pause",
   "zap lent", "PAFF", "image qui se dédouble", "hls.js", "ffmpeg", "AudioContext",
-  "son 3D", "spatialisation", "HRTF", "5.1", "7.1", "placer une source", "enceintes".
+  "son 3D", "spatialisation", "HRTF", "5.1", "7.1", "placer une source", "enceintes", "MP4",
+  "fMP4", "conteneur", "lire les pistes d'un fichier", "écrire un MP4", "codec", "WebCodecs".
 ---
 
 # nodefony-media — le son du navigateur par la lib, la vidéo sans refus
@@ -60,14 +62,18 @@ description: >
 | « pas de son », « image figée », « son en retard » | § 5 (navigateur) ou § 6 (flux) ; puis le script du § 7 qui constate                           |
 | « direct en pause qui saute », « zap lent »        | § 6 « Lire », puis `references/video.md` « Le direct »                                        |
 | un guide, un menu par-dessus le lecteur (TV, PC)   | § 6 « Par-dessus le lecteur »                                                                 |
+| lire les pistes d'un MP4, écrire un MP4 fragmenté  | § 3 « Les conteneurs », § 5 « Conteneurs », puis `references/api.md` « Les conteneurs »       |
 | un chiffre de performance à annoncer               | [`references/mesures.md`](references/mesures.md) avant de mesurer quoi que ce soit            |
 
-## 2. Dix entrées, deux natures
+## 2. Treize entrées, deux natures
 
 | Entrée                              | Nature                                     | Contient                                                                                                                                 |
 | ----------------------------------- | ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
 | `nodefony/media`                    | **isomorphe** — Node ET navigateur, 0 DOM  | types, unités, loi des faders, politique par `kind`, LUFS, pistes et langues, rendus HLS, programmes                                     |
 | `nodefony/media/format`             | **isomorphe** — des octets, 0 DOM, 0 Node  | manifestes HLS, paquets MPEG-TS et segment d'entrée, en-têtes H.264, détection et réassemblage PAFF                                      |
+| `nodefony/media/format/core`        | **isomorphe** — des octets, 0 DOM, 0 Node  | le socle des conteneurs : contrat (`IByteSource`, `IDemuxer`, `IMuxer`, pistes, échantillons), `FormatError`, bornes, chaînes de codec   |
+| `nodefony/media/format/mp4/demux`   | **isomorphe** — des octets, 0 DOM, 0 Node  | `Mp4Demuxer` : les pistes d'un MP4 (progressif ou fragmenté), leurs échantillons compressés et la configuration WebCodecs de chacune     |
+| `nodefony/media/format/mp4/mux`     | **isomorphe** — des octets, 0 DOM, 0 Node  | `Mp4Muxer` : un MP4 fragmenté, audio, vidéo et métadonnées horodatées, tout codec de sa table                                            |
 | `nodefony/media/server`             | **isomorphe** — ECMAScript + Fetch, 0 Node | `createHlsAssistant`, `openTsVod` : une VOD HLS tirée d'un TS ; `createHlsLiveRelay` : le direct d'un encodeur, au contrat du lecteur    |
 | `nodefony/media/web`                | **navigateur seul** (Web Audio)            | session, moteur, graphe, console, points de mesure, son du lecteur, vumètres, `MediaService`                                             |
 | `nodefony/media/web/video`          | **navigateur seul** (WebGL)                | désentrelacement `bwdif` sur le GPU                                                                                                      |
@@ -87,7 +93,7 @@ mêmes codes que le navigateur.
 éventuel ré-encodage viennent de l'application.
 
 Des entrées **séparées** : chacune ne pèse que ce qu'elle contient. Un lecteur audio n'importe
-ni les formats ni le désentrelaceur ; le lecteur vidéo (`web/player`) ne tire ni la console son
+ni les formats ni le désentrelaceur ; qui lit un MP4 ne paie pas son écriture, et inversement ; le lecteur vidéo (`web/player`) ne tire ni la console son
 ni le désentrelaceur — l'application les branche (`attach`, `canvasRenderer`) ; hls.js n'est
 chargé qu'au premier lecteur qui en a besoin. Ne les réexporte pas d'un module commun.
 
@@ -140,6 +146,21 @@ Et pour l'image et les flux — `nodefony/media/format` (serveur ou navigateur) 
 | savoir si un flux est codé en trames séparées (PAFF)          | `hasFieldPictures(fluxÉlémentaire)` → `true` · `false` · `null` (pas su)                        |
 | fMP4 PAFF pour WebKit en MSE (**pas** Chrome, § 6)            | `readPaffTrack(init)` une fois, puis `mergePaffSegment(piste, segment)` à chaque segment        |
 | désentrelacer une `<video>` à l'écran                         | `deinterlace(video, canvas, { onFailure, …options })` → `stop()`, `status()`, `setFieldOrder()` |
+
+Et pour les conteneurs — `nodefony/media/format/core`, `…/mp4/demux`, `…/mp4/mux` (serveur ou
+navigateur). Un **conteneur** range des pistes (MP4, Matroska, WAV…), un **codec** les compresse
+(PCM, Opus, H.264…) ; ces entrées ouvrent et fabriquent des conteneurs, **jamais un codec** :
+décoder revient à WebCodecs (`AudioDecoder`, `VideoDecoder`) ou à ffmpeg.
+
+| Tu veux…                                                       | La façade                                                                                      |
+| -------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| savoir ce que contient un MP4 (pistes, codecs, durée, langues) | `await new Mp4Demuxer(source).open()` → `tracks`, `durationS`, `tags`, `notes`                 |
+| les échantillons d'une piste, à donner à WebCodecs             | `demuxer.samples({ tracks: [id] })` ; `track.config` se passe tel quel à `decoder.configure()` |
+| se placer à un instant                                         | `await demuxer.seek(s)` → l'instant réel de l'image clé ; `samples()` repart de là             |
+| un fichier du serveur comme source ou cible                    | `await fileByteSource(handle)`, `fileByteSink(handle)` (`nodefony/media/server`)               |
+| un tampon en mémoire comme source                              | `bytesSource(uint8array)`                                                                      |
+| écrire un MP4 fragmenté (prise, export, scène)                 | `new Mp4Muxer(sink)` → `addTrack(piste)`, `start()`, `write(échantillon)`…, `finish()`         |
+| changer de codec à l'écriture                                  | changer `config.codec` (et sa `description`) ; rien d'autre                                    |
 
 Et pour lire et servir — `nodefony/media/web/player`, `…/player/element` (navigateur) et
 `nodefony/media/server` (serveur) :
@@ -323,6 +344,22 @@ signe)`, jamais `stepPlacement` puis `place` à la main — sans quoi ni rond po
   - **Palets confondus** : un nom par groupe (« Basse +10 »), chaque palet à sa place. N'écarter
     ni ne réécrire les noms soi-même : qui est là se lit dans `aria-valuetext` ou
     `ui.painter.crowd(frame, i)`.
+- **Conteneurs** (`references/api.md`, « Les conteneurs ») :
+  - **Le PCM ne passe pas par `AudioDecoder`** : dans Chrome 158, décoder du `pcm-s24` puis
+    lire l'`AudioData` (`copyTo`, f32 comme format natif) **bloque le fil principal** de la page
+    (mesuré le 2026-12-11). Le PCM n'a rien à décompresser : convertir ses octets soi-même.
+  - **Chrome lit le FLAC, il ne l'écrit pas** : `AudioEncoder` refuse `flac` (mesuré, 44,1 à
+    96 kHz). Le décodage, lui, est sans perte en 2, 6 et 8 canaux, 16 et 24 bits.
+  - **L'amorçage n'est pas appliqué** : `track.delay.primingFrames` (Opus, AAC) est rendu, à
+    l'appelant de jeter ces trames — sinon le son est décalé et commence par un clic.
+  - **L'ordre des canaux est celui du fichier** (`track.channelOrder`), jamais réordonné : un
+    5.1 FLAC met les surrounds en arrière (`BL BR`), le 5.1 de la lib en latéral (`SL SR`).
+  - **Un échantillon lu est une vue** sur la fenêtre de lecture (256 Kio) : le garder retient la
+    fenêtre entière ; `slice()` ce qui doit durer. À l'écriture, l'inverse : les octets sont lus
+    à la fermeture du fragment, ne pas réutiliser le tampon avant.
+  - **L'extension ne compte pas** : seul le début du fichier décide (`signature` sinon).
+  - **Sans `writeAt`** (cible qui ne revient pas en arrière : flux réseau), la durée totale du
+    fichier fragmenté reste inconnue des lecteurs qui ne lisent que l'en-tête.
 - **Démontage** : `disconnect()` d'un câble absent lève `InvalidAccessError` et interrompt la
   suite du démontage. Retirer par les méthodes de la lib (`removeChannel`, `remove()`,
   `dispose()`), idempotentes ; ne pas débrancher ses nœuds à la main.

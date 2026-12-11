@@ -67,12 +67,25 @@ const OPTIONS: ts.CompilerOptions = {
  * du WinterTC (Ecma TC55), présentes dans Node, les navigateurs, Deno, Bun et
  * les workers. Une par une, avec la forme réellement employée : en ajouter une
  * demande de la justifier ici. `URL` : résoudre l'adresse d'un rendu HLS
- * relative au manifeste (`parseAudioRenditions`).
+ * relative au manifeste (`parseAudioRenditions`). `AbortSignal` : le contrat
+ * des conteneurs (D15) le nomme dans `IByteSource.read`, `IDemuxer.open`,
+ * `samples` et `seek` — seul `aborted` en est lu. `TextDecoder` et
+ * `TextEncoder` : les chaînes UTF-8 des conteneurs (étiquettes, noms de
+ * piste, type MIME d'une piste de métadonnées).
  */
 const COMMON = path.join(MEDIA, "__wintertc__.d.ts");
 const COMMON_SOURCE = `declare class URL {
   constructor(url: string, base?: string | URL);
   readonly href: string;
+}
+declare class AbortSignal {
+  readonly aborted: boolean;
+}
+declare class TextDecoder {
+  decode(input?: Uint8Array | DataView): string;
+}
+declare class TextEncoder {
+  encode(input?: string): Uint8Array;
 }
 `;
 
@@ -186,7 +199,27 @@ const ZONES: {
     files: () => [path.join(MEDIA, "index.ts"), ...filesOf("model")],
     inside: ["model"],
   },
-  { name: "media/format", files: () => filesOf("format"), inside: ["format"] },
+  {
+    // Les formats du chemin HLS. Le MP4 est une entrée à part (D15) : un
+    // relais HLS ne paie pas le lecteur de conteneur.
+    name: "media/format",
+    files: () =>
+      filesOf("format").filter((f) => !show(f).startsWith("format/mp4/")),
+    inside: ["format"],
+    outside: ["format/mp4"],
+  },
+  {
+    // Le socle des conteneurs : rien d'un format, pas même du chemin HLS.
+    name: "media/format/core",
+    files: () => filesOf(path.join("format", "core")),
+    inside: ["format/core"],
+  },
+  {
+    // Une famille de conteneurs : elle-même et le socle, rien d'autre.
+    name: "media/format/mp4",
+    files: () => filesOf(path.join("format", "mp4")),
+    inside: ["format/mp4", "format/core"],
+  },
   {
     name: "media/web/video",
     files: () => filesOf(path.join("web", "video")),

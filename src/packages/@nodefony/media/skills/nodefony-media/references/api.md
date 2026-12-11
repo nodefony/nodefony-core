@@ -1,4 +1,4 @@
-# API — `nodefony/media`, `…/format`, `…/web`, `…/web/video`, `…/web/spatial`, `…/web/spatial/ui`, `…/web/player`, `…/server`
+# API — `nodefony/media`, `…/format`, `…/format/core`, `…/format/mp4/demux`, `…/format/mp4/mux`, `…/web`, `…/web/video`, `…/web/spatial`, `…/web/spatial/ui`, `…/web/player`, `…/server`
 
 > Référence chargée à la demande depuis le `SKILL.md`. Les signatures sont relevées sur le source
 > de la lib : en cas de doute, lire le `.d.ts` du paquet installé (`node_modules/nodefony/`)
@@ -102,6 +102,137 @@ Signatures qui se devinent mal :
   alors le segment tel quel. N'accepte que la forme du muxeur HLS/fMP4 de ffmpeg (un `moof` + son
   `mdat`, un `trun` vidéo). `paffMerge(init, segment)` fait les deux d'un coup. **Pour WebKit en
   MSE seulement** : Chrome refuse le PAFF fusionné comme le PAFF séparé (`video.md`).
+
+## Les conteneurs — `nodefony/media/format/core`, `…/format/mp4/demux`, `…/format/mp4/mux` (isomorphes)
+
+Un **conteneur** range des pistes dans un fichier (MP4, Matroska, WAV, Ogg…) ; un **codec**
+compresse une piste (PCM, FLAC, Opus, AAC, H.264, AV1…). Ces entrées **ouvrent et fabriquent des
+conteneurs, jamais un codec** : elles rendent, pour chaque piste, ses échantillons compressés
+horodatés et la configuration de son décodeur, à la forme de WebCodecs (`AudioDecoderConfig`,
+`VideoDecoderConfig`) ; décoder revient à WebCodecs (navigateur) ou à ffmpeg (serveur). Ni DOM, ni
+module Node, ni `Buffer`. Trois entrées, pour ne payer que ce qu'on emploie : le socle
+(`format/core`, 2,8 Ko), la lecture MP4 (`format/mp4/demux`, 6,8 Ko de plus), l'écriture MP4
+(`format/mp4/mux`, 2,8 Ko de plus).
+
+| Entrée               | Exports                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `…/format/core`      | le contrat : `IByteSource`, `IByteSink`, `IDemuxer`, `IMuxer`, `IMediaInfo`, `ITrack` (`IAudioTrack`, `IVideoTrack`, `IMetadataTrack`), `INewTrack`, `ISample`, `IAudioConfig`, `IVideoConfig`, `IVideoColorSpace`, `Speaker`, `ContainerFormat`, `FormatNote`, `FormatFault`, `IFormatLimits` ; `FormatError`, `DEFAULT_LIMITS`, `bytesSource`, `WINDOW_BYTES` (256 Kio) ; pour écrire un format : `ByteWindow`, `ChunkedMuxer`, `IChunkOptions`, les lectures bornées (`viewOf`, `within`, `bytesOf`, `u64`, `vint`, `fourcc`, `bounded`), les chaînes de codec (`avcCodec`, `hevcCodec`, `av1Codec`, `vp9Codec`, `aacConfig`, `opusHead`, `flacStreamInfo`, `pcmCodec`, `inWebCodecs`, `colorCodes`, `colorSpace`), les ordres de canaux (`flacChannelOrder`, `vorbisChannelOrder`, `isSpeaker`) |
+| `…/format/mp4/demux` | `Mp4Demuxer`, `IMp4DemuxerOptions` — MP4 progressif ET fragmenté, `.mov` compris                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| `…/format/mp4/mux`   | `Mp4Muxer` — MP4 **fragmenté** seulement (le `moov` en tête d'un fichier fini : `ffmpeg -movflags +faststart`, côté serveur)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| `…/server`           | `fileByteSource(handle)`, `fileByteSink(handle)`, `IFileHandle` : un `FileHandle` de `node:fs/promises` en source ou en cible ; réexporte `IByteSource`, `IByteSink`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+
+**Les octets.** `IByteSource` = `{ size, read(offset, length, signal?) }` : `size` vaut `null` pour
+une source sans taille (direct, prise en cours : `seek` lève alors `seek`, et seules les structures
+de tête sont lues) ; `read` rend **au plus** `length` octets, moins = fin de la source, et un
+tableau **neuf** à chaque appel (le lecteur garde des vues dessus). `bytesSource(uint8array)` en
+fait une d'un tampon en mémoire. `IByteSink` = `{ write(chunk), writeAt?(offset, chunk), close() }`
+: sans `writeAt`, la durée totale (`mehd`) n'est pas réécrite à la fin.
+
+```ts
+import { open } from "node:fs/promises";
+import { Mp4Demuxer } from "nodefony/media/format/mp4/demux";
+import { fileByteSource } from "nodefony/media/server";
+
+const handle = await open(path, "r");
+const demuxer = new Mp4Demuxer(await fileByteSource(handle));
+const info = await demuxer.open(); // pistes, durée, étiquettes, notes
+const audio = info.tracks.filter((t) => t.kind === "audio").map((t) => t.id);
+for await (const sample of demuxer.samples({ tracks: audio })) {
+  // sample.data : octets compressés ; sample.dts / pts en ticks de la piste
+}
+await demuxer.close();
+await handle.close(); // le FileHandle reste à l'appelant
+```
+
+`new Mp4Demuxer(source, { limits?, windowBytes? })` :
+
+| Membre                              | À savoir                                                                                                                                                                                                                                                                |
+| ----------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `open(signal?)` → `IMediaInfo`      | `{ format, durationS, tracks, tags, seekable, notes }` ; idempotent. Un `moov` en fin de fichier derrière un `mdat` de plusieurs Gio : 3 lectures, l'`mdat` est sauté par sa taille                                                                                     |
+| `samples({ tracks?, signal? })`     | dans l'ordre du FICHIER, qui est celui de **décodage** (images B : `dts` ≠ `pts`), toutes pistes entrelacées ; `tracks` filtre. `data` est une **vue** sur la fenêtre de lecture (zéro copie) : la garder retient toute sa fenêtre — `slice()` ce qu'on garde longtemps |
+| `seek(seconds, signal?)` → secondes | se place sur la **dernière image clé ≤ t** et rend l'instant réel ; le `samples()` suivant repart de là. Fragmenté : par `mfra`/`sidx` s'il y en a, sinon par parcours des `moof`                                                                                       |
+| `close()`                           | tout appel ensuite lève `state` ; ne ferme pas la source                                                                                                                                                                                                                |
+| `reads`                             | nombre de lectures faites à la source                                                                                                                                                                                                                                   |
+
+Une piste (`ITrack`) : `id`, `timescale` (ticks par seconde), `durationTicks`, `language` (tel que
+le fichier le dit : ISO 639-2 `fra` dans un MP4), `label`, `isDefault`, `webCodecs` (`false` :
+codec hors du registre WebCodecs — AC-3, E-AC-3, MPEG-2, MPEG-4 partie 2, PCM gros-boutiste —
+décrit et lu, à décoder sur le serveur). Audio : `config` (`codec`, `sampleRate`,
+`numberOfChannels`, `description?`), `channelOrder` (`Speaker[]`, l'ordre **du fichier**, jamais
+réordonné ; `null` s'il ne dit rien), `delay` (`primingFrames`, `paddingFrames` : **rendus, jamais
+appliqués**, c'est à l'appelant de jeter l'amorçage d'Opus ou d'AAC). Vidéo : `config` (`codec`,
+`description?`, `codedWidth`, `codedHeight`, `displayAspectWidth?`, `displayAspectHeight?`,
+`colorSpace?`), `rotation` (0, 90, 180, 270, sens horaire), `interlaced`. Métadonnées (`mett`) :
+`mime`.
+
+**Écrire** — `new Mp4Muxer(sink, { chunkSeconds = 1, maxChunkBytes = 16 Mio })` :
+
+```ts
+import { Mp4Muxer } from "nodefony/media/format/mp4/mux";
+
+const muxer = new Mp4Muxer(sink);
+const voice = muxer.addTrack({
+  kind: "audio",
+  timescale: 48000,
+  isDefault: true,
+  webCodecs: true,
+  config: { codec: "pcm-s24", sampleRate: 48000, numberOfChannels: 1 },
+  channelOrder: null,
+  delay: null,
+});
+await muxer.start(); // ftyp + moov
+await muxer.write({
+  trackId: voice,
+  dts: 0,
+  pts: 0,
+  duration: 1024,
+  key: true,
+  data,
+});
+await muxer.finish(); // dernier fragment, mfra, durée (writeAt) ; puis sink.close()
+```
+
+- `addTrack` → l'`id` de la piste ; un codec que l'écrivain ne sait pas porter lève
+  `unsupported` **ici**, jamais un fichier faux. `write` dans l'ordre de décodage par piste (un
+  `dts` qui recule : `order`) ; les pistes s'entrelacent seules. Les octets d'un échantillon sont
+  lus à la **fermeture de son fragment** : ne pas réutiliser son tampon avant.
+- Un fragment dure `chunkSeconds` ; avec de la vidéo, il ne se ferme que sur une image clé de la
+  première piste vidéo (chaque fragment se décode seul) — sauf tampon plein (`maxChunkBytes`).
+  Une coupure ne perd que le fragment en cours. Aucune limite de 4 Gio ; un fragment ≥ 2 Gio :
+  `limit`.
+
+| Codec (`config.codec`)                     | Lu                                    | Écrit                                 | WebCodecs                                          |
+| ------------------------------------------ | ------------------------------------- | ------------------------------------- | -------------------------------------------------- |
+| `pcm-s16`, `pcm-s24`, `pcm-s32`, `pcm-f32` | `ipcm`/`fpcm`, `lpcm`, `sowt`, `twos` | `ipcm`/`fpcm` petit-boutiste + `chnl` | oui (lire le PCM sans `AudioDecoder` : SKILL § 5)  |
+| `flac`                                     | `fLaC`                                | `fLaC` + `chnl`                       | oui                                                |
+| `opus`                                     | `Opus`                                | `Opus`, amorçage par `elst` et `roll` | oui ; `description` (OpusHead) au-delà de 2 canaux |
+| `mp4a.40.*` (AAC), `mp3`                   | `mp4a`                                | `mp4a.40.*` seulement                 | oui                                                |
+| `ac-3`, `ec-3`                             | `ac-3`, `ec-3`                        | non                                   | non : serveur                                      |
+| `avc1.*`, `avc3.*` (H.264)                 | oui                                   | oui (avec `description` : avcC)       | oui                                                |
+| `hvc1.*`, `hev1.*` (H.265)                 | oui                                   | oui                                   | oui (selon la plateforme)                          |
+| `av01.*` (AV1), `vp09.*`, `vp8`            | oui                                   | oui                                   | oui                                                |
+| `mp4v.*` (MPEG-4 partie 2, MPEG-2)         | oui                                   | non                                   | non : serveur                                      |
+
+Chaînes de codec et descriptions vérifiées le 2026-12-11 : chaque piste lue des fixtures se
+décode par WebCodecs dans Chrome 158 (macOS) à partir de ce que rend le lecteur.
+
+**Refus** : `FormatError` (`fault`, `format`, `offset`) — seuls les codes font partie du contrat.
+
+| `fault`       | Quand                                                                                                                          |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `signature`   | ce n'est pas ce format (premiers octets) — l'extension du fichier n'est jamais lue                                             |
+| `truncated`   | la source finit au milieu d'une structure                                                                                      |
+| `corrupt`     | structure incohérente (taille qui déborde, table impossible)                                                                   |
+| `unsupported` | conforme mais non pris en charge : codec à l'écriture, contenu chiffré, source séquentielle sur un fichier qui exige de sauter |
+| `limit`       | une borne de `IFormatLimits` franchie (`moov` > 64 Mio, échantillon > 64 Mio…)                                                 |
+| `seek`        | saut demandé à une source sans taille                                                                                          |
+| `order`       | écriture : `dts` qui recule dans une piste                                                                                     |
+| `state`       | appel hors cycle de vie (lire après `close`, écrire après `finish`)                                                            |
+| `aborted`     | `AbortSignal` déclenché                                                                                                        |
+
+Les anomalies **tolérées** ne lèvent pas : elles s'ajoutent à `info.notes` (`size-unknown`,
+`no-index`, `edit-list`, `duration-estimated`, `tag-skipped`…). Refuser ces fichiers refuserait la
+moitié des fichiers réels.
 
 ## `nodefony/media/web/video` — le désentrelacement (WebGL)
 
@@ -508,12 +639,13 @@ declare module "svelte/elements" {
 ECMAScript et Fetch seuls : aucun module Node, aucun fichier ouvert, aucun processus lancé. Les
 octets, l'index des images clés et un éventuel ré-encodage viennent de l'application.
 
-| Exports                                                                                                                                                                   | Sert à                                             |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------- |
-| `createHlsAssistant`, `IHlsAssistant`, `IHlsAssistantOptions`, `IHlsReply`, `HlsQuery`, `PaffCapability`                                                                  | servir manifeste et segments au contrat du lecteur |
-| `openTsVod`, `readTsVodSegment`, `tsVodSegment`, `ITsVod`, `ITsVodSource`, `ITsVodOptions`, `IByteSource`, `DEFAULT_SEGMENT_MS` (6000), `DEFAULT_FIRST_SEGMENT_MS` (2000) | la VOD seule, sans l'assistant                     |
-| `createHlsLiveRelay`, `IHlsLiveRelay`, `IHlsLiveRelayOptions`, `ILiveSource`, `LIVE_ENTRY` (`"index.m3u8"`)                                                               | relayer le direct qu'un encodeur écrit             |
-| `relayPlaylist`, `liveFieldCoded`, `liveEntrySegment`                                                                                                                     | les mêmes gestes, sans le relais                   |
+| Exports                                                                                                                                                    | Sert à                                                                                 |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| `createHlsAssistant`, `IHlsAssistant`, `IHlsAssistantOptions`, `IHlsReply`, `HlsQuery`, `PaffCapability`                                                   | servir manifeste et segments au contrat du lecteur                                     |
+| `openTsVod`, `readTsVodSegment`, `tsVodSegment`, `ITsVod`, `ITsVodSource`, `ITsVodOptions`, `DEFAULT_SEGMENT_MS` (6000), `DEFAULT_FIRST_SEGMENT_MS` (2000) | la VOD seule, sans l'assistant                                                         |
+| `fileByteSource`, `fileByteSink`, `IFileHandle`, `IByteSource`, `IByteSink`                                                                                | un `FileHandle` de `node:fs/promises` en source ou en cible d'octets (conteneurs, VOD) |
+| `createHlsLiveRelay`, `IHlsLiveRelay`, `IHlsLiveRelayOptions`, `ILiveSource`, `LIVE_ENTRY` (`"index.m3u8"`)                                                | relayer le direct qu'un encodeur écrit                                                 |
+| `relayPlaylist`, `liveFieldCoded`, `liveEntrySegment`                                                                                                      | les mêmes gestes, sans le relais                                                       |
 
 `createHlsAssistant(options)` → `IHlsAssistant` :
 
@@ -526,8 +658,9 @@ octets, l'index des images clés et un éventuel ré-encodage viennent de l'appl
 | `segmentMs`                     | durée visée d'un segment, en ms                                                                                                                                                | `6000` |
 | `firstSegmentMs`                | durée visée du PREMIER segment (borné à `segmentMs`)                                                                                                                           | `2000` |
 
-`ITsVodSource` = `{ bytes, keyframes, packet }` : `bytes` est un `IByteSource` (`size`, et
-`read(from, to)` → `Promise<Uint8Array>`, les octets `[from, to)` ENTIERS) ; `keyframes` les
+`ITsVodSource` = `{ bytes, keyframes, packet }` : `bytes` est l'`IByteSource` commun aux
+conteneurs (`read(offset, length)`, ci-dessus « Les conteneurs »), de taille **connue** (`size`
+nombre : une VOD est un fichier) — `await fileByteSource(handle)` en donne une ; `keyframes` les
 `IKeyframe` (`{ ms, offset }`, croissants, positions alignées sur les paquets) ; `packet` `188`
 (TS) ou `192` (M2TS).
 

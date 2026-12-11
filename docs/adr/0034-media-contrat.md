@@ -1540,7 +1540,7 @@ sont rendus : seul le serveur saura les décoder (`webCodecs: false`).
 #### Lire par blocs
 
 - **Jamais un fichier entier en mémoire.** Un lecteur avance dans une fenêtre
-  (proposée : 64 Kio, à mesurer) et **saute** ce qu'il n'a pas à lire par sa
+  (**256 Kio**, mesuré et tranché le 2026-12-11 : 15 à 30 % plus rapide que 64 Kio) et **saute** ce qu'il n'a pas à lire par sa
   taille déclarée : un `mdat` de 3 Gio devant un `moov` en fin de fichier, le
   `data` d'un WAV devant un `iXML`, `movi` d'un AVI devant son `idx1`.
 - **La mémoire est bornée par `IFormatLimits`**, pas par la taille du fichier.
@@ -1650,19 +1650,21 @@ entrées de famille importent le socle de `nodefony/media/format`, compté
 **externe** dans leur mesure, comme le socle client. Budgets **proposés, à
 mesurer** à la livraison, puis tranchés comme en D13.
 
-| Format                                 | Audio | Vidéo | Métadonnées                                    | Lecture | Écriture          | Entrée                           | Budget proposé | Ticket |
-| -------------------------------------- | ----- | ----- | ---------------------------------------------- | ------- | ----------------- | -------------------------------- | -------------- | ------ |
-| socle commun, H.264, HLS, PAFF         | —     | H.264 | —                                              | oui     | réécriture PAFF   | `nodefony/media/format`          | 8 → 9 Ko       | #1227  |
-| MP4 / ISO BMFF (progressif, fragmenté) | oui   | oui   | `mett`, `urim`, `udta`/`ilst`, `chnl`          | oui     | fragmenté         | `nodefony/media/format/mp4`      | 9 Ko           | #1227  |
-| WAV, RF64, BW64, BWF                   | oui   | —     | `bext`, `iXML`, `axml`/`chna`, `LIST`          | oui     | oui               | `nodefony/media/format/wav`      | 4 Ko           | #1228  |
-| Matroska / WebM                        | oui   | oui   | `Tags`, sous-titres texte                      | oui     | oui, + réparation | `nodefony/media/format/matroska` | 8 Ko           | #1230  |
-| Ogg (Opus, Vorbis, FLAC)               | oui   | —     | commentaires Vorbis                            | oui     | Ogg Opus          | `nodefony/media/format/ogg`      | 5 Ko           | #1231  |
-| FLAC natif, MP3, AAC ADTS              | oui   | —     | ID3v2/v1, APEv2 (sauté), commentaires Vorbis   | oui     | —                 | `nodefony/media/format/audio`    | 6 Ko           | #1232  |
-| MPEG-TS                                | oui   | oui   | descripteurs de PMT (langue, audiodescription) | oui     | —                 | `nodefony/media/format/ts`       | 6 Ko           | #1233  |
-| AVI / OpenDML, MPEG-PS, FLV            | oui   | oui   | `strn`, `onMetaData`                           | oui     | —                 | `nodefony/media/format/legacy`   | 6 Ko           | #1234  |
-| source de console                      | oui   | —     | —                                              | (joue)  | —                 | `nodefony/media/web/container`   | 5 Ko           | #1227  |
-| scène : modèle, validation             | —     | —     | `IScene`                                       | oui     | oui               | `nodefony/media/scene`           | 3 Ko           | #1229  |
-| scène : capture, lecture               | oui   | —     | événements                                     | oui     | oui               | `nodefony/media/web/scene`       | 6 Ko           | #1229  |
+| Format                                 | Audio | Vidéo | Métadonnées                                    | Lecture | Écriture          | Entrée                            | Budget proposé | Ticket |
+| -------------------------------------- | ----- | ----- | ---------------------------------------------- | ------- | ----------------- | --------------------------------- | -------------- | ------ |
+| H.264, HLS, PAFF                       | —     | H.264 | —                                              | oui     | réécriture PAFF   | `nodefony/media/format`           | 8 Ko           | —      |
+| socle commun des conteneurs            | —     | —     | —                                              | —       | —                 | `nodefony/media/format/core`      | 3 Ko           | #1227  |
+| MP4 / ISO BMFF (progressif, fragmenté) | oui   | oui   | `mett`, `udta`/`ilst`, `chnl`                  | oui     | —                 | `nodefony/media/format/mp4/demux` | 9 Ko + socle   | #1227  |
+| MP4 fragmenté                          | oui   | oui   | `mett`, `udta`/`ilst`, `chnl`                  | —       | fragmenté         | `nodefony/media/format/mp4/mux`   | 5 Ko + socle   | #1227  |
+| WAV, RF64, BW64, BWF                   | oui   | —     | `bext`, `iXML`, `axml`/`chna`, `LIST`          | oui     | oui               | `nodefony/media/format/wav`       | 4 Ko           | #1228  |
+| Matroska / WebM                        | oui   | oui   | `Tags`, sous-titres texte                      | oui     | oui, + réparation | `nodefony/media/format/matroska`  | 8 Ko           | #1230  |
+| Ogg (Opus, Vorbis, FLAC)               | oui   | —     | commentaires Vorbis                            | oui     | Ogg Opus          | `nodefony/media/format/ogg`       | 5 Ko           | #1231  |
+| FLAC natif, MP3, AAC ADTS              | oui   | —     | ID3v2/v1, APEv2 (sauté), commentaires Vorbis   | oui     | —                 | `nodefony/media/format/audio`     | 6 Ko           | #1232  |
+| MPEG-TS                                | oui   | oui   | descripteurs de PMT (langue, audiodescription) | oui     | —                 | `nodefony/media/format/ts`        | 6 Ko           | #1233  |
+| AVI / OpenDML, MPEG-PS, FLV            | oui   | oui   | `strn`, `onMetaData`                           | oui     | —                 | `nodefony/media/format/legacy`    | 6 Ko           | #1234  |
+| source de console                      | oui   | —     | —                                              | (joue)  | —                 | `nodefony/media/web/container`    | 5 Ko           | #1227  |
+| scène : modèle, validation             | —     | —     | `IScene`                                       | oui     | oui               | `nodefony/media/scene`            | 3 Ko           | #1229  |
+| scène : capture, lecture               | oui   | —     | événements                                     | oui     | oui               | `nodefony/media/web/scene`        | 6 Ko           | #1229  |
 
 Le modèle `nodefony/media` (5,6 Ko pour 6) n'absorbe pas le format de
 scène : d'où `nodefony/media/scene`.
@@ -1868,6 +1870,71 @@ vidéo reste dans le contrat dès le départ, seul l'ordre de livraison change :
 | 2     | écriture fMP4 audio : FLAC ou `ipcm`, `chnl`, piste `mett` des placements    | 1,5   |
 | 3     | source de console `nodefony/media/web/container`                             | 2     |
 | 4     | vidéo : lecture et écriture                                                  | 1,5   |
+
+#### #1227 : ce qui est livré [mesuré le 2026-12-11]
+
+Étapes 0, 1, 2 et 4 faites ; reste l'étape 3 (source de console).
+
+- **Trois entrées, pas une** [décidé par l'auteur le 2026-12-11] : la lecture
+  et l'écriture séparées, pour qu'un lecteur ne paie pas l'écrivain ; le
+  socle à part, compté une fois. Mesuré (rolldown, minifié, gzip −9) :
+  `format/core` 2,76 Ko (budget 3), `format/mp4/demux` 6,75 Ko de plus que
+  le socle (9), `format/mp4/mux` 2,84 Ko de plus (5). `format` reste à
+  6,97 Ko : le socle n'y est pas réexporté. D'un bloc, l'entrée MP4 pesait
+  10,32 Ko hors socle, au-dessus des 9 Ko proposés.
+- **Une seule `IByteSource`** : celle de l'assistant VOD (`server/tsVod.ts`,
+  `read(from, to)`) est remplacée par celle du socle (`read(offset,
+length)`), réexportée par `nodefony/media/server` avec `fileByteSource` et
+  `fileByteSink` (adaptateurs du `FileHandle` de Node, hors entrée
+  isomorphe).
+- **Preuves** : 233 tests (`clientMediaFormatCore`, `clientMediaMp4`,
+  `clientMediaMp4Mux`, `clientMediaMp4Fuzz`) ; 33 fixtures ffmpeg relues
+  paquet par paquet comme `ffprobe -show_packets -show_data_hash sha256` ;
+  aller-retour lecture → écriture → `ffprobe` identique sur 19 fixtures
+  (PCM 16/24/32f, 96 kHz, 5.1, 7.1, FLAC, Opus 2 et 6 canaux avec amorçage,
+  AAC, AVC, HEVC, AV1, VP9) ; troncatures, 10 000 mutations, source
+  virtuelle de 5 Gio ; chaque `throw` du socle et du MP4 neutralisé un par
+  un fait tomber un test (50 sur 50).
+- **Perf** (Node 26, Mac) : écriture 371 Mio/s (cible nulle), 412 Mio/s
+  (fichier), surcoût du conteneur 0,028 % ; `open` d'un MP4 progressif de
+  2 h (517 501 échantillons, `moov` en fin) en 2 à 3 ms et 3 lectures ;
+  saut + premier échantillon en 0,7 ms (fragmenté, `mfra`) et 15 ms
+  (progressif 2 h). Lecture zéro copie (vues sur la fenêtre) ; l'écriture
+  fait une copie par fragment, voulue : un fragment part entier ou pas du
+  tout.
+- **Écarts au contrat, assumés** : un tampon plein (`maxChunkBytes`,
+  16 Mio) ferme le fragment même hors image clé ; un fragment ≥ 2 Gio est
+  refusé (`limit`) ; `language` est rendu tel que le fichier le dit
+  (ISO 639-2 d'un `mdhd`, comme `trackLabel`), sans conversion en BCP 47 ;
+  `rotation` est comptée dans le sens horaire ; la durée d'un fMP4 sans
+  `mehd` est estimée (`duration-estimated`) ; `paddingFrames` ne se dit pas
+  en fragmenté ; non lus : `sdtp`, `sgpd roll`, `urim` (aucun champ au
+  contrat) ; non écrits : AC-3, E-AC-3, MP3, MPEG-4 partie 2, PCM
+  gros-boutiste (`unsupported` à `addTrack`).
+- **[NV] levés** : un lecteur ordinaire (ffmpeg) joue l'audio et ignore la
+  piste `mett` ; `sbgp`/`sgpd` dans le `traf` acceptés ; FLAC et `ipcm` +
+  `chnl` en 5.1/7.1 relus dans le bon ordre par ffmpeg ; chaînes de codec et
+  descriptions (`avc1`, `avc3`, `hvc1`, `hev1`, `av01`, `vp09`, `mp4a`,
+  `mp3`, `opus`, `flac`) : chaque piste des fixtures se décode par WebCodecs
+  dans Chrome 158 (macOS) à partir de ce que rend le lecteur.
+- **[NV] restants** : boîte de configuration de `mett` (`mime_format` seul
+  écrit, sans `txtC`) ; ordres AAC et AC-3 en sortie de décodeur
+  (`channelOrder` rendu `null`) ; AVC en Annex B sans description (refusé à
+  l'écriture) ; Safari et l'iPhone.
+- **Pour un second format** : tout `format/core` se reprend tel quel (contrat,
+  `FormatError`, `ByteWindow`, lectures bornées gros- et petit-boutistes,
+  varint EBML, chaînes de codec, ordres de canaux, `ChunkedMuxer` — prouvé
+  par un format d'essai de 15 lignes), comme le banc
+  (`tests/fixtures/formatFuzz.ts` : `{ name, open, fixtures }`). Un WAV ou
+  un FLAC natif implémenteront `IMuxer` directement (pas de morceaux
+  multipistes) ; MPEG-TS et PS sans index sauteront par dichotomie, non
+  exacte, à signaler par une note.
+- **Ajouter un codec au MP4** : une entrée dans `AUDIO_CODECS` ou
+  `VIDEO_CODECS` (`format/mp4/codecs.ts` : types d'entrée, `read` de la boîte
+  de configuration, `write` qui rend l'entrée ou `null`), la chaîne WebCodecs
+  dans `format/core/codecs.ts` si elle se déduit de la configuration, une
+  fixture ffmpeg, et son nom dans `ROUND_TRIPS` (`clientMediaMp4Mux.test.ts`).
+  Rien d'autre ne nomme un codec.
 
 ## Capture minimale de la voix (exigée par #624 pour la transcription, Epic #621) [conçu, non instruit ici]
 

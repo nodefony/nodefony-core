@@ -22,18 +22,12 @@ import {
   stripM2ts,
   videoPidOf,
 } from "../format/mpegts";
-
-/** Des octets lus par plages. */
-export interface IByteSource {
-  /** Taille totale, en octets. */
-  readonly size: number;
-  /** Les octets `[from, to)`, entiers. */
-  read(from: number, to: number): Promise<Uint8Array>;
-}
+import type { IByteSource } from "../format/core/types";
 
 /** Ce que l'application donne d'un enregistrement. */
 export interface ITsVodSource {
-  readonly bytes: IByteSource;
+  /** La source d'octets commune aux conteneurs (D15), de taille connue : une VOD est un fichier. */
+  readonly bytes: IByteSource & { readonly size: number };
   /** Les images clés : temps et positions croissants, positions alignées sur les paquets. */
   readonly keyframes: readonly IKeyframe[];
   /** 188 : TS ; 192 : M2TS (4 octets d'horodatage devant chaque paquet). */
@@ -149,7 +143,7 @@ export async function readTsVodSegment(
   const seg = vod.segments.at(n);
   if (seg === undefined || n < 0) throw new RangeError("segment inconnu");
   return asTs(
-    await vod.source.bytes.read(seg.start, seg.end),
+    await vod.source.bytes.read(seg.start, seg.end - seg.start),
     vod.source.packet,
     vod.psi.length,
   );
