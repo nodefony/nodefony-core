@@ -84,6 +84,23 @@ dans la section visée.
 
 Amont : `https://www.w3.org/TR/<nom du fichier sans .html>/`.
 
+## Hors ligne (`references/mpeg/`) : la syntaxe officielle des boîtes MP4
+
+Le groupe MPEG publie lui-même, sous licence libre (Clear BSD), la **syntaxe**
+de chaque boîte, groupe d'échantillons, marque et gestionnaire de ses normes de
+format de fichier (cadre de conformité d'ISO/IEC 14496-32) : copie non modifiée
+dans `references/mpeg/` (voir son `README.md` : édition décrite, commit,
+recherche d'une boîte). C'est la source qui fait foi pour **les champs et leurs
+tailles** d'une boîte de 14496-12 (7ᵉ éd.), -14, -15 (6ᵉ éd.) et -30 ; la
+**sémantique** (ce que veut dire un champ, les « shall ») reste dans le texte
+ISO, non libre — une règle qui ne repose que sur elle est « non vérifiée ».
+
+Le même dépôt (`MPEGGroup/FileFormatConformance`, Git LFS) porte les **fichiers
+de conformité** officiels (ISOBMFF, NALu, 3GP…) : des MP4 à faire lire par
+`Mp4Demuxer`, en plus des fixtures ffmpeg. Le logiciel de référence de 14496-12
+est `MPEGGroup/isobmff` (`libisomediafile`) : une seconde mise en œuvre à
+comparer, licence non déclarée — le lire, ne rien en copier.
+
 ## Libres à lire, licence de copie non établie (références seules)
 
 | Spec                                          | Où                                                         | Pour                                                             |
