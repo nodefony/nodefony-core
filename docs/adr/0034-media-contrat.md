@@ -2151,6 +2151,18 @@ Brancher une nouvelle sorte de source, c'est choisir l'adaptateur : le
 mélangeur et l'enregistreur ne changent pas. La lib ne fait ni la 3D ni
 le tableau blanc : elle PREND leur canvas.
 
+**L'enregistreur ne connaît pas les sources** [corrigé le 2026-12-11,
+après une première version qui lui faisait lire les pistes]. Comme dans
+OBS, GStreamer (`compositor` → encodeur) ou ffmpeg (graphe de filtres →
+encodeur) : sources → mélangeur → master image → enregistreur. Les
+adaptateurs (`fromTrack` compris) vivent dans le mélangeur, et la
+synchronisation d'une piste s'y règle une seule fois ; l'enregistreur
+(D15) ne lit que la sortie — le canvas du master image, et, à l'étape 1,
+une `<video>` en attendant le mélangeur. Les enregistreurs SANS mélangeur
+(`MediaRecorder`, Mediabunny 1.66.7 : `CanvasSource`,
+`MediaStreamVideoTrackSource`, vérifié dans son paquet) acceptent les
+pistes eux-mêmes : la lib n'est pas dans ce cas.
+
 Sources à relire à l'écriture [NV] : W3C WebCodecs (constructeur
 `VideoFrame` depuis une image du DOM, refus d'une image non
 « origin-clean ») ; W3C Media Capture and Streams (`MediaStreamTrack`) ;
