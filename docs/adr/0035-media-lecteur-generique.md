@@ -509,6 +509,57 @@ vidéo (reprise, déplacement réparé, zap), et une application qui utilise
 visible) ; le préchargement de la source suivante (≤ 2 s de gain, seulement
 sur les zaps préparés, coût d'API) — à reconsidérer sur mesures.
 
+### D7 — Un fichier, pas seulement du HLS ; et ses sous-titres [décidé par l'auteur le 2026-12-11 ; à ajuster au développement]
+
+**Le constat** : `<nodefony-player>` ne lit que du HLS (D1), alors qu'un
+enregistrement de la console est un fichier MP4 (D15 de l'ADR média), qui
+porte ses sous-titres.
+
+**Choisir le moteur par le type de la source.** La forme de HTML : un
+attribut `type` qui porte le type MIME, comme `<source type>` (HTML,
+« The source element »). `application/vnd.apple.mpegurl` (RFC 8216 §10) →
+HLS, moteurs de D1 ; `video/mp4` ou `audio/mp4` (RFC 4337) → moteur
+**`file`**. Sans `type` : un chemin en `.m3u8` (RFC 8216 §4) est du HLS,
+tout autre est un fichier. `IPlayerSource.type?` et `PlayerEngineKind`
+gagnent `"file"`.
+
+**Le moteur `file`** : la `<video>` lit le fichier elle-même (`src`,
+déplacements par plages HTTP, RFC 9110 §14). Rien à démultiplexer pour
+l'image et le son. La console son s'y branche en transport `native` (ou
+`cors` hors origine). Limite : Chrome n'a pas d'`AudioTrackList` sans
+drapeau — d'un MP4 à plusieurs pistes son, il ne joue que la première.
+
+**Les sous-titres du fichier** : le navigateur ne les montre pas (Chrome
+ignore `tx3g` ; Safari les montre peut-être lui-même [NV, à mesurer]). Le
+moteur charge À LA DEMANDE (`import()`) `nodefony/media/format/mp4/demux` et
+une source d'octets HTTP à plages (`IByteSource`, requêtes `Range`
+bornées), lit les pistes texte (D15), et pose chaque phrase par l'API
+standard : `video.addTextTrack("subtitles", label, langue)`, puis
+`track.addCue(new VTTCue(début, fin, texte))` (HTML, « Timed text tracks » ;
+W3C WebVTT §9.1, `references/w3c/webvtt1.html`). Les phrases se lisent en
+avançant avec la lecture (30 s d'avance proposées, à mesurer), pas tout le
+fichier à l'ouverture : un fichier fragmenté de 2 h a des milliers de
+fragments. Hors origine : le serveur doit permettre la plage
+(`Access-Control-Allow-Origin`, et `Access-Control-Expose-Headers:
+Content-Range`) [à vérifier au banc]. Safari qui montre déjà la piste : on
+ne la double pas (piste du flux reconnue) [NV].
+
+**Choisir les sous-titres** : comme le son. `state.textTracks` (id,
+langue, libellé, rôle) et `setTextTrack(idOuLangue | null)` (`null` :
+aucun). Et parce que les pistes sont de vraies `TextTrack`,
+**`element.textTracks` marche** : l'écart « Pas de `textTracks` » de D2
+tombe. La même API servira aux sous-titres d'un HLS plus tard (hls.js les
+lit, `EXT-X-MEDIA TYPE=SUBTITLES`).
+
+**Poids** : le moteur `file` reste petit dans `web/player` ; le lecteur MP4 et
+la source HTTP sont dans un morceau chargé seulement si un fichier a des
+sous-titres — une page HLS n'en paie rien. Mesuré avant de valider.
+
+**Preuves prévues** : banc Chrome sans écran (comme le désentrelaceur) : un
+MP4 vidéo + son + `tx3g` écrit par la lib, lu par `<nodefony-player
+src="…mp4">`, phrases présentes à leur temps (`activeCues`), changement et
+coupure par `setTextTrack` ; Safari à l'essai réel.
+
 ## Questions instruites (a à f)
 
 Chacune porte son statut : certaines sont tranchées par la mesure, d'autres

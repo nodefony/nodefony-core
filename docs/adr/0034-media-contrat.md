@@ -1953,6 +1953,87 @@ length)`), réexportée par `nodefony/media/server` avec `fileByteSource` et
   fixture ffmpeg, et son nom dans `ROUND_TRIPS` (`clientMediaMp4Mux.test.ts`).
   Rien d'autre ne nomme un codec.
 
+#### Les sous-titres : une piste texte [décidé par l'auteur le 2026-12-11 ; à ajuster au développement]
+
+**Le besoin** : un enregistrement de la console porte vidéo, son et
+sous-titres dans UN fichier MP4, relu par `<nodefony-player>` (ADR du
+lecteur, D7). **La règle** : chaque point cite sa norme ; ce qui ne repose
+que sur un texte non lu est marqué [NV].
+
+**Quel format écrire : `tx3g`, lire aussi `wvtt`.**
+
+| Format                      | Norme                                                                                                                                                                 | Lisible par                                           | Retenu                     |
+| --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------- | -------------------------- |
+| `tx3g` (3GPP Timed Text)    | 3GPP TS 26.245 V19.0.0 (2025-10), gratuite à lire, non copiable (« No part may be reproduced »)                                                                       | ffmpeg (`mov_text`), QuickTime, Safari, VLC           | **écrit et lu**            |
+| `wvtt` (WebVTT dans un MP4) | ISO/IEC 14496-30 (payante) ; syntaxe de `wvtt`, `vttC`, `vlab` dans `references/mpeg/14496-30/` ; `vttc`, `payl`, `sttg`, `iden`, `vtte`, `vtta` absents du JSON [NV] | GPAC ; **ni ffmpeg ni ffprobe** (`16_vtt.mp4` refusé) | **lu seulement**           |
+| `stpp` (TTML), `stxt`       | 14496-30, 14496-12                                                                                                                                                    | —                                                     | ignorés, comme aujourd'hui |
+
+Écrire `wvtt` ferait un fichier que ffmpeg ne relit pas, sur une structure
+d'échantillon [NV] ; `tx3g` se vérifie de bout en bout (ffprobe, fichiers de
+conformité `09_text`, `22_tx3g`) et sa norme se lit gratuitement.
+
+**Ce que la norme 3GPP fixe, et que l'écrivain suit** (TS 26.245 V19.0.0) :
+
+- gestionnaire `hdlr` = **`text`** (§5.13) — **à confirmer par un essai
+  Apple** : ffmpeg écrit `sbtl` dans TOUS ses modes MP4, 3GP compris (vérifié
+  sur ffmpeg 9.0.1, aucune option ne le change ; seul `-f mov` écrit `text`,
+  avec l'en-tête QuickTime `gmhd`), sans doute pour qu'Apple propose la piste
+  comme sous-titres (`sbtl` du format QuickTime [NV : spec QuickTime d'Apple,
+  gratuite, à lire]). Deux fichiers identiques sauf l'étiquette, ouverts dans
+  QuickTime Player et Safari : si `text` y est proposé en sous-titres, la
+  norme ; sinon `sbtl` par défaut, un réglage pour la norme stricte, et la
+  raison écrite ici. La lecture accepte les deux (`FormatNote` pour `sbtl`) ;
+- en-tête de média **`nmhd`** vide (§5.14) ;
+- `TextSampleEntry('tx3g')` (§5.16) : `displayFlags` 0, justification
+  horizontale centrée (1) et verticale en bas (−1), fond transparent
+  (alpha 0), boîte de texte par défaut = la région, style par défaut
+  (`startChar` = `endChar` = 0, §5.15), et la table des polices **`ftab`
+  obligatoire** (« A font table shall follow ») avec une police,
+  `Sans-Serif` (nom spécial, §5.4) ;
+- échantillon (§5.17) : longueur sur 16 bits puis le texte, **UTF-8** (§5.1),
+  sans zéro final ; **au plus 2 048 octets** (« Authors should limit… ») :
+  au-delà, refus codé `limit` ; aucune boîte de style écrite ;
+  à la lecture, les boîtes de modification (`styl`, `hlit`, `krok`…) sont
+  sautées (« Any unrecognised box… should be skipped ») et un texte UTF-16
+  (marque d'ordre `\uFEFF`) est décodé ;
+- **un moment sans texte = un échantillon de longueur 0** : la syntaxe le
+  permet (§5.17) et les fichiers de conformité MPEG le font ; la norme ne
+  l'impose pas — les échantillons d'une piste se suivant sans trou
+  (14496-12, `stts` et `trun`), l'écrivain comble chaque intervalle ;
+- langue : `mdhd`, ISO 639-2/T (§5.9 ; `und` permis) ;
+- région : `tkhd` `width`/`height` = ceux de la vidéo, `tx` = `ty` = 0,
+  `layer` −1 (devant la vidéo : « More negative layer values are towards the
+  viewer », §5.7).
+
+**Le modèle** (`format/core/types.ts`) : un 4ᵉ genre de piste,
+`ITextTrack` (`kind: "text"`, `codec: "tx3g" | "wvtt"`, `language`,
+`role`), et une phrase horodatée `ITextCue` (`start`, `end` en ticks de la
+piste, `text`, `settings?` : les réglages WebVTT bruts d'un `sttg`, W3C
+WebVTT §4.4, gardés tels quels). La lib DONNE et PREND des phrases :
+`readTextSample(track, sample)` → `ITextCue | null` (`null` : un moment sans
+texte) ; côté écriture, une fonction qui change une liste de phrases en
+échantillons, trous comblés. Phrases qui se chevauchent : refus codé
+`order` (une piste `tx3g` montre un échantillon à la fois).
+
+**Le rôle** (sous-titres ou sous-titres pour sourds) : 14496-12 a la boîte
+`kind` (`udta`, `schemeURI` + `value`, syntaxe dans `references/mpeg/`). Lue
+et rendue brute ; écrite avec le schéma de rôles DASH
+(`urn:mpeg:dash:role:2011`, `subtitle` / `caption`) — **[NV] : valeurs à
+vérifier dans les recommandations DASH-IF (gratuites) avant de coder**,
+sinon le rôle n'est pas écrit.
+
+**Hors périmètre** : styles, couleurs, karaoké, défilement (`styl`, `hlit`,
+`krok`, `dlay`…) à l'écriture ; TTML (`stpp`) ; sous-titres en image ;
+réglages WebVTT appliqués à l'écran (étape suivante du lecteur).
+
+**Preuves prévues** : la syntaxe `tx3g` vérifiée champ par champ contre
+TS 26.245 (§ citée dans chaque test) ; `09_text`, `22_tx3g` lus, phrases et
+temps égaux à `ffmpeg -c:s webvtt` ; `16_vtt` lu ([NV] : seule source) ;
+aller-retour écriture → ffprobe → WebVTT, temps à l'échantillon près (le
+décalage de +80 ms vu avec ffmpeg le 2026-12-11 ne doit pas exister ici) ;
+mutations et troncatures du banc commun ; budgets inchangés (`demux` ≤ 9 Ko,
+`mux` ≤ 5 Ko au-dessus du socle).
+
 ## Capture minimale de la voix (exigée par #624 pour la transcription, Epic #621) [conçu, non instruit ici]
 
 l'application d'origine n'a pas de micro en production. Cette section fixe l'emplacement et
