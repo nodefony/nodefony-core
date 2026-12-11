@@ -1,11 +1,12 @@
 import type BetterSqlite3 from "better-sqlite3";
 import { sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
-import { SQLiteSyncDialect } from "drizzle-orm/sqlite-core";
+import type { SQLiteSyncDialect } from "drizzle-orm/sqlite-core";
 import { pickOrder } from "nodefony";
 import type { IPageQuery } from "nodefony";
 import { escapeLikeTerm } from "@nodefony/orm-core";
 import { likeCond } from "./likeSql";
+import { dialectCore } from "./orm-core/dialectCore";
 import type { SqlDialect } from "../interfaces/IDrizzleConfig";
 import type { DrizzleDb } from "./orm-core/DrizzleRepository";
 import {
@@ -340,8 +341,12 @@ function limitSql(dialect: SqlDialect, limit: number): SQL {
   return dialect === "sqlite" ? sql`CAST(${limit} AS INTEGER)` : sql`${limit}`;
 }
 
-/** Traduit un fragment `sql` en texte + paramètres encodés (dialecte SQLite). */
-const sqliteDialect = new SQLiteSyncDialect();
+/**
+ * Traduit un fragment `sql` en texte + paramètres encodés (dialecte SQLite).
+ * Construit au premier usage : au chargement du fichier, il chargerait
+ * `sqlite-core` dans une application PostgreSQL ou MySQL.
+ */
+let sqliteDialect: SQLiteSyncDialect | null = null;
 
 /**
  * Statements SQLite compilés, par connexion puis par texte SQL. Le texte d'une
@@ -395,6 +400,7 @@ function allSqlite(db: DrizzleDb, query: SQL): Array<Record<string, unknown>> {
   if (client === null) {
     return db.all(query);
   }
+  sqliteDialect ??= new (dialectCore("sqlite").SQLiteSyncDialect)();
   const { sql: text, params } = sqliteDialect.sqlToQuery(query);
   let statements = sqliteStatements.get(client);
   if (statements === undefined) {

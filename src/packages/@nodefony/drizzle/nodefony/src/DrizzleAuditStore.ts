@@ -19,7 +19,6 @@ import {
 } from "./orm-core/DrizzleRepository";
 import type { DrizzleOrm } from "./orm-core/DrizzleOrm";
 import {
-  auditEventTable,
   createAuditEventTable,
   type AuditEventRow,
 } from "../entity/auditEventEntity";
@@ -133,7 +132,7 @@ export class DrizzleAuditStore implements IAuditStore {
     resolveDb: () => DrizzleDb | null,
     now: () => number = Date.now,
     retentionMs: number = DEFAULT_RETENTION_MS,
-    table: DrizzleTable = auditEventTable,
+    table: DrizzleTable = createAuditEventTable("sqlite"),
     location?: string,
   ) {
     this.#resolveDb = resolveDb;

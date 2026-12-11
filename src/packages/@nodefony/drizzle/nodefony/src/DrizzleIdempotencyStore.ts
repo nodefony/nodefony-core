@@ -1,6 +1,6 @@
-import { and, asc, count, eq, gt, is, like, lt, lte } from "drizzle-orm";
+import { and, asc, count, eq, gt, like, lt, lte } from "drizzle-orm";
 import type { SQLiteColumn } from "drizzle-orm/sqlite-core";
-import { MySqlTable } from "drizzle-orm/mysql-core";
+import { isDialectTable } from "./orm-core/dialectCore";
 // `import type` du contrat (CORE) → effacé à la compilation : 0 dépendance
 // runtime vers `@nodefony/framework` (où vivent le data plane admin + `@Idempotent`
 // qui CONSOMMENT ce store). Le contrat vit au CORE exprès pour ça (cf TSDoc du
@@ -24,7 +24,6 @@ import type { DrizzleOrm } from "./orm-core/DrizzleOrm";
 import { reserveIdempotencyKeyMysql } from "./queryKit";
 import {
   createIdempotencyTable,
-  idempotencyKeyTable,
   type IdempotencyKeyRow,
 } from "../entity/idempotencyEntity";
 
@@ -145,7 +144,7 @@ export class DrizzleIdempotencyStore implements IIdempotencyStore {
     now: () => number = Date.now,
     leaseMs: number = DEFAULT_LEASE_MS,
     ttlMs: number = DEFAULT_TTL_MS,
-    table: DrizzleTable = idempotencyKeyTable,
+    table: DrizzleTable = createIdempotencyTable("sqlite"),
     resolveLocation?: () => string | undefined,
     connector?: string,
   ) {
@@ -157,7 +156,7 @@ export class DrizzleIdempotencyStore implements IIdempotencyStore {
       state: tableColumn(table, "state"),
       expiresAt: tableColumn(table, "expiresAt"),
     };
-    this.#mysql = is(table, MySqlTable);
+    this.#mysql = isDialectTable(table, "mysql");
     this.#now = now;
     this.#leaseMs = leaseMs;
     this.#ttlMs = ttlMs;

@@ -1,9 +1,10 @@
 import { Table, getTableName, is } from "drizzle-orm";
-import { MySqlTable } from "drizzle-orm/mysql-core";
-import { PgTable } from "drizzle-orm/pg-core";
-import { SQLiteTable } from "drizzle-orm/sqlite-core";
+import type { MySqlTable } from "drizzle-orm/mysql-core";
+import type { PgTable } from "drizzle-orm/pg-core";
+import type { SQLiteTable } from "drizzle-orm/sqlite-core";
 import { isPortableSchema } from "../../entity/colKit.shared";
 import type { SqlDialect } from "../../interfaces/IDrizzleConfig";
+import { isDialectTable } from "./dialectCore";
 
 /**
  * La table Drizzle qu'un `entity.schema` désigne pour un dialecte — table native
@@ -40,14 +41,7 @@ export function dialectTableOf(
   const table: unknown = isPortableSchema(schema)
     ? schema.table(dialect)
     : schema;
-  switch (dialect) {
-    case "sqlite":
-      return is(table, SQLiteTable) ? table : null;
-    case "postgres":
-      return is(table, PgTable) ? table : null;
-    case "mysql":
-      return is(table, MySqlTable) ? table : null;
-  }
+  return isDialectTable(table, dialect) ? table : null;
 }
 
 /**

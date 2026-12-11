@@ -36,10 +36,8 @@ import { pathToFileURL } from "node:url";
 import { Table, getTableName, is } from "drizzle-orm";
 import { entityRegistry } from "@nodefony/orm-core";
 import { devOnlyModules, isModulePath, listTargets } from "nodefony";
-import { MySqlTable } from "drizzle-orm/mysql-core";
-import { PgTable } from "drizzle-orm/pg-core";
-import { SQLiteTable } from "drizzle-orm/sqlite-core";
 import { isPortableSchema } from "../../entity/colKit.shared";
+import { isDialectTable } from "../orm-core/dialectCore";
 import { schemaTableName } from "../orm-core/entityTable";
 import { FORMAT_MARKER } from "./kit";
 import { APP_SOURCE } from "./paths";
@@ -363,13 +361,15 @@ export async function collectTables(
  * @returns le dialecte, ou `null` si ce n'est aucun des trois.
  */
 export function dialectOf(table: unknown): SqlDialect | null {
-  if (is(table, SQLiteTable)) {
+  // Le genre de la table, jamais sa classe : interroger les trois classes
+  // chargerait les trois dialectes pour en reconnaître un.
+  if (isDialectTable(table, "sqlite")) {
     return "sqlite";
   }
-  if (is(table, PgTable)) {
+  if (isDialectTable(table, "postgres")) {
     return "postgres";
   }
-  if (is(table, MySqlTable)) {
+  if (isDialectTable(table, "mysql")) {
     return "mysql";
   }
   return null;

@@ -73,6 +73,10 @@ export const createTotpSecretTable = TOTP_SECRET_TABLE.table;
 /**
  * Variante SQLite de la table de secrets TOTP (dialecte par défaut) — export
  * conservé pour l'usage direct/banc-test.
+ *
+ * @deprecated Bâtie à l'import du paquet, elle charge le dialecte SQLite même
+ * quand l'application tourne sur PostgreSQL ou MySQL. Utiliser
+ * `createTotpSecretTable("sqlite")` (ou le dialecte voulu). Retrait en 11.0.
  */
 export const totpSecretTable: SQLiteTable = createTotpSecretTable("sqlite");
 

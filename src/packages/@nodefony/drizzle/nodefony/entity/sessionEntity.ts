@@ -48,6 +48,10 @@ export const createSessionTable = SESSION_TABLE.table;
 /**
  * Variante SQLite de la table de session (dialecte par défaut) — export
  * conservé pour l'usage direct/banc-test.
+ *
+ * @deprecated Bâtie à l'import du paquet, elle charge le dialecte SQLite même
+ * quand l'application tourne sur PostgreSQL ou MySQL. Utiliser
+ * `createSessionTable("sqlite")` (ou le dialecte voulu). Retrait en 11.0.
  */
 export const sessionTable: SQLiteTable = createSessionTable("sqlite");
 

@@ -782,6 +782,7 @@ describe("colKit — tables portables", () => {
     });
 
     it("l'export sessionTable EST la variante sqlite de la fabrique", () => {
+      // oxlint-disable-next-line typescript/no-deprecated -- le test garde l'export déprécié identique toute la série 10 (retrait 11.0, #1011)
       assert.equal(sessionTable, createSessionTable("sqlite"));
     });
   });

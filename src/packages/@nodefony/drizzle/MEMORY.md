@@ -369,6 +369,8 @@ introspect` → renomme le tag (l'outil le tire au hasard, `--name` ignoré) →
 
 ## Gotchas
 
+- Dialecte = `dialectCore(d)` (require(esm) paresseux, 1 seul chargé) ; table reconnue par `isDialectTable`/`isPgSelect` (entityKind). JAMAIS d’import de VALEUR de `drizzle-orm/<d>-core` (garde `tests/unit/dialectLoad.test.ts`). Relu en CJS par drizzle-kit → branche `require`.
+
 - **`orm:reset --yes` n'efface PAS ce qui ne se reconstitue pas.** `identityTables.ts` porte la
   liste (`User`, `webauthn_credential`, `totp_secret`) et le SEUIL de chacune : `reseededRows`
   = lignes qu'un semis d'application repose au prochain démarrage (`User: 1`, les autres `0`).
@@ -415,7 +417,7 @@ introspect` → renomme le tag (l'outil le tire au hasard, `--name` ignoré) →
 - Outillage de test = RACINE, pas de devDeps locales (sinon CJS resolve `ERR_PACKAGE_PATH_NOT_EXPORTED` sur les exports import-only d'orm-core). Runner = **vitest** ; mocha a été retiré du dépôt, ne pas réintroduire `.mocharc`.
 - db typé `BetterSQLite3Database<Record<string,never>>` = vue d'exécution CANONIQUE tous dialectes (pas de `db.query`, eager-load manuel) ; tables → builders via `execTable()` uniquement.
 - OFFSET sans LIMIT → routé par `#dialect` : fragment `sql\`-1\``sqlite / rien pg /`MAX_SAFE_INTEGER`mysql. ⚠️ drizzle 0.45 IGNORE silencieusement`limit(-1)` NUMÉRIQUE (émet OFFSET seul).
-- JSON dialecte mysql : `mysqlJsonCompat` (customType colKit) — MariaDB rend une STRING (LONGTEXT), MySQL un objet → parse-si-string. Ne pas revenir au `json()` natif drizzle.
+- JSON dialecte mysql : `jsonCompat` (customType colKit, `colKit.mysql.ts#createJsonCompat`) — MariaDB rend une STRING (LONGTEXT), MySQL un objet → parse-si-string. Ne pas revenir au `json()` natif drizzle.
 - mysql2 = flag `CLIENT_FOUND_ROWS` actif : `affectedRows` d'un UPDATE = lignes MATCHED (parité sqlite/pg) mais rend le verdict ODKU ambigu (cf idempotence).
 - **Table STALE = schéma d'avant un fix de spec, pour toujours** (pas de migrations avant le chantier DDL drizzle-kit) : `CREATE TABLE IF NOT EXISTS` ne modifie jamais une table existante. Vécu : `session.user` en TEXT (d'avant la règle varchar-si-indexé du colKit) — **MariaDB MASQUE** (crée l'index en auto-préfixant `user(768)`, tout vert) là où **MySQL 8.4 RÉVÈLE** (`BLOB/TEXT column used in key specification` à CHAQUE connect). Un e2e mysql rouge au DDL sur base ancienne → comparer `SHOW CREATE TABLE` au spec colKit ; décor docker = DROP la table, elle renaît au schéma courant. C'est la démonstration du POURQUOI du gate MYSQL_COMMUNITY (même dialecte ≠ même serveur).
 - Node 26: better-sqlite3 12.10 OK (prebuild). drizzle-orm 0.45.2. mysql2 3.22.

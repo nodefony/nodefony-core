@@ -97,6 +97,18 @@ Deux usages :
   `PRAGMA foreign_keys=OFF` écrit par drizzle-kit est sans effet dans une transaction, et
   `better-sqlite3` ouvre à 1 — toute recréation d'une table référencée et peuplée échouait. Seul un
   banc sur base PEUPLÉE le voit (`erp-lite-evolution-*`) : une table vide ne déclenche rien.
+- 🔴 **Un dialecte ne s'importe JAMAIS en valeur** (`import { pgTable } from "drizzle-orm/pg-core"`) dans
+  le module : il passe par `orm-core/dialectCore.ts#dialectCore` (chargé au premier usage, un seul par
+  application), et une table se reconnaît par `isDialectTable` / `isPgSelect` (genre `entityKind`),
+  jamais par `is(x, PgTable)` qui exige la classe donc le dialecte. Sous Node 24 les trois dialectes
+  coûtaient ~340 Mo de RSS et 1,7 s à tout process (Node relit le `package.json` de 179 Ko de
+  drizzle-orm à chaque fichier — corrigé en 26.14). Les `import type` restent libres. Garde :
+  `tests/unit/dialectLoad.test.ts` (process neuf ; `pg-core` n'y dépasse pas le plancher que
+  drizzle-orm tire lui-même, `sql/sql.js` → `pg-core/columns/enum.js`).
+- 🔴 **`dialectCore` charge par `require(esm)`, synchrone** : `defineTable().table(d)` est une API
+  publique synchrone. Même instance qu'un `import` (chemin résolu par `import.meta.resolve`, donc la
+  copie ESM). Relu par drizzle-kit (CommonJS, `import.meta` VIDE), il prend le `require` du fichier —
+  sans cette branche, toute génération sur une table portable échoue… en code 0.
 - 🔴 **`drizzle-kit` relit les fichiers d'entité en COMMONJS** (son esbuild, hors de la chaîne ESM
   de l'application) : un `await` de premier niveau y est refusé. `runGenerate` reconnaît cette
   ligne d'esbuild (`topLevelAwaitFailure`, `kit.ts`) et lève `NF_GENERATE_TOP_LEVEL_AWAIT` en
@@ -408,7 +420,7 @@ expiresAt < now` (change toujours `expiresAt` → 1 ⇔ vol ; deux voleurs se s�
 - **Compat MySQL ET MariaDB (les deux prouvés)** : le dialecte `mysql` couvre MySQL Community et
   MariaDB (fork libre — préférence projet pour le dev quotidien) au plus petit dénominateur.
   Divergence encapsulée : MariaDB stocke JSON en alias LONGTEXT → le driver rend une **string** là
-  où MySQL (type binaire) rend un objet → kind `json` mysql = `customType` **`mysqlJsonCompat`**
+  où MySQL (type binaire) rend un objet → kind `json` mysql = `customType` **`jsonCompat`** (`colKit.mysql.ts#createJsonCompat`, fabriqué au premier usage)
   (parse si string, passthrough sinon, `dataType: "json"`). Docker : service `mariadb` (11.4,
   port 3306, quotidien) + service `mysql` (8.4, port 3307, preuve de compat) — les MÊMES e2e
   passent sur les deux (`NF_MYSQL_URL` pointe l'un ou l'autre).
@@ -460,7 +472,7 @@ Tous auto-enregistrés, tous portés sur les **3 dialectes** (cf `*_PORTED` dans
 - Plus session, token, webauthn, webhook.
 
 **Portabilité multi-dialecte** : `connector.dialect` + chargement paresseux de pg/mysql + **colKit**
-(`defineTable`, `mysqlJsonCompat`) + **queryKit** + repository PK-portable (`#pickOne`, chemins mysql sans
+(`defineTable`, `jsonCompat` mysql) + **queryKit** + repository PK-portable (`#pickOne`, chemins mysql sans
 RETURNING) + typage cross-dialecte (`DrizzleTable`/`execTable`) + OFFSET-sans-LIMIT routé. Les
 briques framework sont portées et prouvées sur PostgreSQL et MySQL/MariaDB. Les fichiers de
 migration sont générés, versionnés, publiés et prouvés équivalents au DDL dérivé sur les 3

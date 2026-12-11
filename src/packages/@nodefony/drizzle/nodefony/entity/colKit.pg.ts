@@ -1,25 +1,4 @@
 import { getTableColumns, sql } from "drizzle-orm";
-import {
-  bigint,
-  boolean,
-  char,
-  check,
-  date,
-  doublePrecision,
-  foreignKey,
-  index,
-  integer,
-  jsonb,
-  numeric,
-  pgTable,
-  serial,
-  text,
-  timestamp,
-  uniqueIndex,
-  uuid,
-  varchar,
-  vector,
-} from "drizzle-orm/pg-core";
 import type {
   PgBigInt53BuilderInitial,
   PgBooleanBuilderInitial,
@@ -64,6 +43,14 @@ import {
   refTargetSpec,
 } from "./colKit.spec";
 import type { KeyColumnSpec } from "./colKit.spec";
+import type * as PgCore from "drizzle-orm/pg-core";
+import { dialectCore } from "../src/orm-core/dialectCore";
+
+/**
+ * Module `drizzle-orm/pg-core`, chargé au PREMIER usage : une application sur un
+ * autre dialecte ne le charge jamais (`dialectCore`).
+ */
+const core = (): typeof PgCore => dialectCore("postgres");
 
 /**
  * Fabrique PostgreSQL du colKit — même structure que `colKit.sqlite.ts`.
@@ -91,18 +78,18 @@ function colString<K extends string>(
   k: K,
   length: number,
 ): PgVarcharBuilderInitial<K, AnyEnum, number> {
-  return varchar(k, { length });
+  return core().varchar(k, { length });
 }
 
 function colChar<K extends string>(
   k: K,
   length: number,
 ): PgCharBuilderInitial<K, AnyEnum, number> {
-  return char(k, { length });
+  return core().char(k, { length });
 }
 
 function colText<K extends string>(k: K): PgTextBuilderInitial<K, AnyEnum> {
-  return text(k);
+  return core().text(k);
 }
 
 /**
@@ -114,59 +101,63 @@ function colEnum<K extends string, V extends readonly [string, ...string[]]>(
   k: K,
   c: IEnumColumn<V>,
 ): PgTextBuilderInitial<K, { -readonly [I in keyof V]: V[I] }> {
-  return text(k, { enum: c.values });
+  return core().text(k, { enum: c.values });
 }
 
 function colJson<K extends string>(k: K): PgJsonbBuilderInitial<K> {
-  return jsonb(k);
+  return core().jsonb(k);
 }
 
 function colInt<K extends string>(k: K): PgIntegerBuilderInitial<K> {
-  return integer(k);
+  return core().integer(k);
 }
 
 /** `bigint` en mode `number` : exact sous 2⁵³ (`integer` PG est 32 bits). */
 function colInt64<K extends string>(k: K): PgBigInt53BuilderInitial<K> {
-  return bigint(k, { mode: "number" });
+  return core().bigint(k, { mode: "number" });
 }
 
 function colSerial<K extends string>(k: K): PgSerialBuilderInitial<K> {
-  return serial(k);
+  return core().serial(k);
 }
 
 function colFloat<K extends string>(k: K): PgDoublePrecisionBuilderInitial<K> {
-  return doublePrecision(k);
+  return core().doublePrecision(k);
 }
 
 function colDecimal<K extends string>(
   k: K,
   c: IDecimalColumn,
 ): PgNumericBuilderInitial<K> {
-  return numeric(k, { precision: c.precision, scale: c.scale });
+  return core().numeric(k, { precision: c.precision, scale: c.scale });
 }
 
 function colBool<K extends string>(k: K): PgBooleanBuilderInitial<K> {
-  return boolean(k);
+  return core().boolean(k);
 }
 
 function colDate<K extends string>(k: K): PgDateStringBuilderInitial<K> {
-  return date(k, { mode: "string" });
+  return core().date(k, { mode: "string" });
 }
 
 /** `timestamptz(3)` : un instant, à la milliseconde comme les deux autres moteurs. */
 function colDatetime<K extends string>(k: K): PgTimestampBuilderInitial<K> {
-  return timestamp(k, { withTimezone: true, precision: 3, mode: "date" });
+  return core().timestamp(k, {
+    withTimezone: true,
+    precision: 3,
+    mode: "date",
+  });
 }
 
 function colUuid<K extends string>(k: K): PgUUIDBuilderInitial<K> {
-  return uuid(k);
+  return core().uuid(k);
 }
 
 function colVector<K extends string>(
   k: K,
   dimensions: number,
 ): PgVectorBuilderInitial<K, number> {
-  return vector(k, { dimensions });
+  return core().vector(k, { dimensions });
 }
 
 /** Clé primaire d'une table PostgreSQL, lue par nom. */
@@ -285,12 +276,14 @@ export function buildPgTable(spec: ITableSpec): PgTable {
       boundedUniqueName(spec.name, columnName(k, c)),
     );
   }
-  return pgTable(spec.name, columns, (t) => {
+  return core().pgTable(spec.name, columns, (t) => {
     const extras: PgTableExtraConfigValue[] = [];
     for (const ix of spec.indexes ?? []) {
       const cols = firstAndRest(ix.on.map((name) => indexedColumn(t, name)));
       extras.push(
-        (ix.unique ? uniqueIndex(ix.name) : index(ix.name)).on(...cols),
+        (ix.unique ? core().uniqueIndex(ix.name) : core().index(ix.name)).on(
+          ...cols,
+        ),
       );
     }
     for (const [k, c] of Object.entries(spec.columns)) {
@@ -304,17 +297,19 @@ export function buildPgTable(spec: ITableSpec): PgTable {
               refTargetSpec(c, spec),
             );
       extras.push(
-        foreignKey({
-          name,
-          columns: [indexedColumn(t, k)],
-          foreignColumns: [target],
-        }).onDelete(c.onDelete ?? "no action"),
+        core()
+          .foreignKey({
+            name,
+            columns: [indexedColumn(t, k)],
+            foreignColumns: [target],
+          })
+          .onDelete(c.onDelete ?? "no action"),
       );
     }
     for (const [k, c] of Object.entries(spec.columns)) {
       if (c.kind === "enum") {
         extras.push(
-          check(
+          core().check(
             checkName(spec.name, columnName(k, c), "check"),
             sql.raw(enumPredicate(columnName(k, c), c, '"')),
           ),
@@ -323,7 +318,7 @@ export function buildPgTable(spec: ITableSpec): PgTable {
         // `char(n)` complète par des espaces que `char_length` ignore : une
         // valeur plus courte est refusée au lieu d'être relue rembourrée.
         extras.push(
-          check(
+          core().check(
             checkName(spec.name, columnName(k, c), "len"),
             sql.raw(`char_length("${columnName(k, c)}") = ${c.length}`),
           ),

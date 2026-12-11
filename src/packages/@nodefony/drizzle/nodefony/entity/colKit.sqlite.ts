@@ -6,17 +6,6 @@ import type {
   SQL,
   SQLWrapper,
 } from "drizzle-orm";
-import {
-  check,
-  customType,
-  foreignKey,
-  index,
-  integer,
-  real,
-  sqliteTable,
-  text,
-  uniqueIndex,
-} from "drizzle-orm/sqlite-core";
 import type {
   ConvertCustomConfig,
   SQLiteBooleanBuilderInitial,
@@ -64,6 +53,14 @@ import {
 import type { IDecimalShape } from "./colKit.shared";
 import type { KeyColumnSpec } from "./colKit.spec";
 import type { StringCodecValues } from "./colKit.types";
+import type * as SqliteCore from "drizzle-orm/sqlite-core";
+import { dialectCore } from "../src/orm-core/dialectCore";
+
+/**
+ * Module `drizzle-orm/sqlite-core`, chargé au PREMIER usage : une application sur un
+ * autre dialecte ne le charge jamais (`dialectCore`).
+ */
+const core = (): typeof SqliteCore => dialectCore("sqlite");
 
 /**
  * Fabrique SQLite du colKit.
@@ -104,46 +101,46 @@ function colString<K extends string>(
   k: K,
   length: number,
 ): SQLiteTextBuilderInitial<K, AnyEnum, number> {
-  return text(k, { length });
+  return core().text(k, { length });
 }
 
 function colText<K extends string>(
   k: K,
 ): SQLiteTextBuilderInitial<K, AnyEnum, AnyLength> {
-  return text(k);
+  return core().text(k);
 }
 
 function colEnum<K extends string, V extends readonly [string, ...string[]]>(
   k: K,
   c: IEnumColumn<V>,
 ): SQLiteTextBuilderInitial<K, { -readonly [I in keyof V]: V[I] }, AnyLength> {
-  return text(k, { enum: c.values });
+  return core().text(k, { enum: c.values });
 }
 
 function colJson<K extends string>(k: K): SQLiteTextJsonBuilderInitial<K> {
-  return text(k, { mode: "json" });
+  return core().text(k, { mode: "json" });
 }
 
 function colInteger<K extends string>(k: K): SQLiteIntegerBuilderInitial<K> {
-  return integer(k);
+  return core().integer(k);
 }
 
 function colSerial<K extends string>(
   k: K,
 ): IsPrimaryKey<HasDefault<NotNull<SQLiteIntegerBuilderInitial<K>>>> {
-  return integer(k).primaryKey({ autoIncrement: true });
+  return core().integer(k).primaryKey({ autoIncrement: true });
 }
 
 function colReal<K extends string>(k: K): SQLiteRealBuilderInitial<K> {
-  return real(k);
+  return core().real(k);
 }
 
 function colBool<K extends string>(k: K): SQLiteBooleanBuilderInitial<K> {
-  return integer(k, { mode: "boolean" });
+  return core().integer(k, { mode: "boolean" });
 }
 
 function colDatetime<K extends string>(k: K): SQLiteTimestampBuilderInitial<K> {
-  return integer(k, { mode: "timestamp_ms" });
+  return core().integer(k, { mode: "timestamp_ms" });
 }
 
 /** Colonne TEXT dont chaque écriture passe par un codec canonique. */
@@ -151,7 +148,7 @@ function colCodec<K extends string>(
   k: K,
   encode: (value: string) => string,
 ): SQLiteCustomColumnBuilder<ConvertCustomConfig<K, StringCodecValues>> {
-  return customType<StringCodecValues>({
+  return core().customType<StringCodecValues>({
     dataType() {
       return "text";
     },
@@ -490,12 +487,14 @@ export function buildSqliteTable(spec: ITableSpec): SQLiteTable {
       `${spec.name}.${k}`,
     );
   }
-  return sqliteTable(spec.name, columns, (t) => {
+  return core().sqliteTable(spec.name, columns, (t) => {
     const extras: SQLiteTableExtraConfigValue[] = [];
     for (const ix of spec.indexes ?? []) {
       const cols = firstAndRest(ix.on.map((name) => indexedColumn(t, name)));
       extras.push(
-        (ix.unique ? uniqueIndex(ix.name) : index(ix.name)).on(...cols),
+        (ix.unique ? core().uniqueIndex(ix.name) : core().index(ix.name)).on(
+          ...cols,
+        ),
       );
     }
     for (const [k, c] of Object.entries(spec.columns)) {
@@ -509,17 +508,19 @@ export function buildSqliteTable(spec: ITableSpec): SQLiteTable {
               refTargetSpec(c, spec),
             );
       extras.push(
-        foreignKey({
-          name,
-          columns: [indexedColumn(t, k)],
-          foreignColumns: [target],
-        }).onDelete(c.onDelete ?? "no action"),
+        core()
+          .foreignKey({
+            name,
+            columns: [indexedColumn(t, k)],
+            foreignColumns: [target],
+          })
+          .onDelete(c.onDelete ?? "no action"),
       );
     }
     for (const [k, c] of Object.entries(spec.columns)) {
       if (c.kind === "enum") {
         extras.push(
-          check(
+          core().check(
             checkName(spec.name, columnName(k, c), "check"),
             sql.raw(enumPredicate(columnName(k, c), c, '"')),
           ),
@@ -528,7 +529,7 @@ export function buildSqliteTable(spec: ITableSpec): SQLiteTable {
         // SQLite n'applique pas la longueur déclarée : le CHECK la fait
         // refuser par le SERVEUR, comme PostgreSQL et MySQL d'eux-mêmes.
         extras.push(
-          check(
+          core().check(
             checkName(spec.name, columnName(k, c), "len"),
             sql.raw(
               `length("${columnName(k, c)}") <= ${c.length ?? DEFAULT_STRING_LENGTH}`,
@@ -539,7 +540,7 @@ export function buildSqliteTable(spec: ITableSpec): SQLiteTable {
         // Longueur EXACTE, espaces finaux ignorés — ce que PostgreSQL et MySQL
         // mesurent sur un `char(n)` (qu'ils complètent ou tronquent).
         extras.push(
-          check(
+          core().check(
             checkName(spec.name, columnName(k, c), "len"),
             sql.raw(`length(rtrim("${columnName(k, c)}", ' ')) = ${c.length}`),
           ),

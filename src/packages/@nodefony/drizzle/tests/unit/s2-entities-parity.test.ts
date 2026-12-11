@@ -231,17 +231,23 @@ describe("S2 multi-dialecte — parité des entités (colKit)", () => {
   });
 
   it("mémoïsation : les exports statiques SONT la variante sqlite des factories", () => {
+    // oxlint-disable-next-line typescript/no-deprecated -- le test garde l'export déprécié identique toute la série 10 (retrait 11.0, #1011)
     assert.equal(userTable, createUserTable("sqlite"));
+    // oxlint-disable-next-line typescript/no-deprecated -- le test garde l'export déprécié identique toute la série 10 (retrait 11.0, #1011)
     assert.equal(accessTokenTable, createAccessTokenTable("sqlite"));
+    // oxlint-disable-next-line typescript/no-deprecated -- le test garde l'export déprécié identique toute la série 10 (retrait 11.0, #1011)
     assert.equal(deniedJtiTable, createDeniedJtiTable("sqlite"));
     assert.equal(
+      // oxlint-disable-next-line typescript/no-deprecated -- le test garde l'export déprécié identique toute la série 10 (retrait 11.0, #1011)
       subjectRevocationTable,
       createSubjectRevocationTable("sqlite"),
     );
     assert.equal(
+      // oxlint-disable-next-line typescript/no-deprecated -- le test garde l'export déprécié identique toute la série 10 (retrait 11.0, #1011)
       webAuthnCredentialTable,
       createWebAuthnCredentialTable("sqlite"),
     );
+    // oxlint-disable-next-line typescript/no-deprecated -- le test garde l'export déprécié identique toute la série 10 (retrait 11.0, #1011)
     assert.equal(totpSecretTable, createTotpSecretTable("sqlite"));
     // Une factory rappelée rend LA même instance (registre/DDL/stores alignés).
     assert.equal(createUserTable("postgres"), createUserTable("postgres"));

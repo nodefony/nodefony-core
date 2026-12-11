@@ -170,7 +170,9 @@ describe("S3 multi-dialecte — parité des entités (colKit)", () => {
   });
 
   it("mémoïsation : les exports statiques SONT la variante sqlite des factories", () => {
+    // oxlint-disable-next-line typescript/no-deprecated -- le test garde l'export déprécié identique toute la série 10 (retrait 11.0, #1011)
     assert.equal(auditEventTable, createAuditEventTable("sqlite"));
+    // oxlint-disable-next-line typescript/no-deprecated -- le test garde l'export déprécié identique toute la série 10 (retrait 11.0, #1011)
     assert.equal(webhookEndpointTable, createWebhookEndpointTable("sqlite"));
     // Une factory rappelée rend LA même instance (registre/DDL/stores alignés).
     assert.equal(

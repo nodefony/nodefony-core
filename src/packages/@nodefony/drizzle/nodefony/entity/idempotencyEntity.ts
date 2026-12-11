@@ -86,6 +86,10 @@ export const createIdempotencyTable = IDEMPOTENCY_KEY_TABLE.table;
 /**
  * Variante SQLite mémoïsée (dialecte par défaut) — export statique de compat
  * (bancs, typage du store {@link DrizzleIdempotencyStore}).
+ *
+ * @deprecated Bâtie à l'import du paquet, elle charge le dialecte SQLite même
+ * quand l'application tourne sur PostgreSQL ou MySQL. Utiliser
+ * `createIdempotencyTable("sqlite")` (ou le dialecte voulu). Retrait en 11.0.
  */
 export const idempotencyKeyTable: SQLiteTable =
   createIdempotencyTable("sqlite");
