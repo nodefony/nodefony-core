@@ -2225,6 +2225,13 @@ attend. Sur un ordinateur, dans un navigateur :
 Chaque étape se finit en tranche verticale, utilisable de bout en bout,
 avant d'ouvrir la suivante.
 
+**La maquette** : [`maquettes/regie-image.html`](maquettes/regie-image.html)
+(validée « pour l'instant » par l'auteur le 2026-12-11 ; les détails se
+règlent à l'étape 2, sur la vraie console). Elle montre les tranches à
+image (vignette, PRÊT / ANTENNE, type son et type image), les sources de
+l'onglet Sources (webcam, fichier, partage d'écran, canvas 3D et tableau
+blanc, visio simulée), le Master image et la fenêtre de chaque image.
+
 **Ordre** : 1. REC MP4 (D15, en cours) ; 2. master image et tranches à
 image (chaîne, webcam, fichier) ; 3. partage d'écran et canvas ; 4. le
 pont de visio, avec #1096 et #1098.
