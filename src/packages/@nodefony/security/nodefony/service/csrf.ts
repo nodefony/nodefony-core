@@ -1,16 +1,5 @@
+import { isSafeMethod } from "@nodefony/http";
 import { CsrfError } from "../errors/CsrfError";
-
-/**
- * Méthodes HTTP « sûres » (RFC 9110 §9.2.1) — sans effet de bord par contrat,
- * donc hors du vecteur CSRF. Tout le reste (POST/PUT/PATCH/DELETE…) est traité
- * comme state-changing et passe la défense. Set figé au chargement du module.
- */
-const SAFE_METHODS: ReadonlySet<string> = new Set([
-  "GET",
-  "HEAD",
-  "OPTIONS",
-  "TRACE",
-]);
 
 /** Sous-ensemble de la config `csrf` consommé par la défense (cf defineSecurityConfig). */
 export interface ICsrfOptions {
@@ -61,11 +50,13 @@ export class Csrf {
   readonly #allowedOrigins: ReadonlySet<string>;
 
   /**
-   * `true` si la méthode mute l'état (hors {@link SAFE_METHODS}). Permet à
-   * l'appelant (firewall) de court-circuiter le hot-path GET sans lire d'en-tête.
+   * `true` si la méthode mute l'état — hors méthodes sûres (RFC 9110 §9.2.1,
+   * `isSafeMethod` de `@nodefony/http`, liste unique), comparées sans tenir
+   * compte de la casse. Permet à l'appelant (firewall) de court-circuiter le
+   * hot-path GET sans lire d'en-tête.
    */
   static isStateChanging(method: string | null | undefined): boolean {
-    return !!method && !SAFE_METHODS.has(method.toUpperCase());
+    return !!method && !isSafeMethod(method.toUpperCase());
   }
 
   constructor(options: ICsrfOptions, allowedOrigins: readonly string[] = []) {
@@ -85,7 +76,7 @@ export class Csrf {
   enforce(req: ICsrfRequest): void {
     const method = req.method?.toUpperCase();
     // Hot-path : méthode absente ou sûre → rien à vérifier, zéro alloc.
-    if (!method || SAFE_METHODS.has(method)) return;
+    if (!method || isSafeMethod(method)) return;
 
     const source = req.origin ?? this.#originFromReferer(req.referer);
 

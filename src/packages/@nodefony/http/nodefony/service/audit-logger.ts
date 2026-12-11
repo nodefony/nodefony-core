@@ -12,6 +12,7 @@ import type {
 } from "../interfaces/IContext";
 import type { IRpcOutcome } from "../interfaces/IRpcCall";
 import { rpcOutcomeOf } from "../src/context/rpcOutcome";
+import { isSafeMethod } from "../src/context/http/methods";
 
 // Le contrat ne type `response` et `request` qu'en `object` : deux annotations
 // (vérifiées, pas des assertions) les lisent, tout le reste passe par le contrat, que le compilateur surveille.
@@ -151,6 +152,36 @@ function rpcFailed(context: IHttpContext): boolean {
   return code !== null && code !== 0;
 }
 
+/**
+ * Vrai pour une requête que le journal d'audit garde TOUJOURS, quels que
+ * soient `sampleRate` et `nominal` : une erreur, un appel RPC en échec, un
+ * `status >= 400`, ou une méthode non sûre (RFC 9110 §9.2.1 — `POST`, `PUT`,
+ * `PATCH`, `DELETE`, toute méthode d'extension). L'échantillonnage réduit le
+ * VOLUME des lectures ; une modification n'est pas du volume — c'est l'action
+ * qu'on cherche après coup (qui a supprimé quoi, et quand).
+ *
+ * Un appel RPC fait exception pour la méthode : gRPC transporte TOUT en
+ * `POST`, lecture comme écriture, si bien que la méthode HTTP n'y dit rien de
+ * l'appel — seul son code d'échec le garde. Le bon signal serait le niveau
+ * d'idempotence du contrat (`idempotency_level`), que le contexte ne porte pas.
+ *
+ * Ordre des tests : du moins cher au plus cher, la méthode en dernier.
+ *
+ * @param context - le contexte HTTP en fin de requête.
+ * @param error - l'erreur capturée pour la requête, s'il y en a une.
+ * @returns `true` quand l'entrée ne doit jamais être écartée.
+ */
+function alwaysAudited(
+  context: IHttpContext,
+  error: Error | null | undefined,
+): boolean {
+  if (error ?? context.error) return true;
+  if (rpcFailed(context)) return true;
+  const status = statusOf(context);
+  if (status !== null && status >= 400) return true;
+  return (context.rpc ?? null) === null && !isSafeMethod(context.method);
+}
+
 export interface JsonAuditLoggerOptions {
   /**
    * Whether to include `error.stack` and recursive `error.cause.stack`.
@@ -164,10 +195,11 @@ export interface JsonAuditLoggerOptions {
    */
   maxCauseDepth?: number;
   /**
-   * Sampling rate for nominal (2xx/3xx) audit logs — perf lever on the hot
-   * path (L3). `1` (default) logs every request. `N > 1` logs only 1 in N of
-   * the 2xx/3xx requests, **but always logs `status >= 400` and errored
-   * requests** (you never lose a failure). Counted with a deterministic
+   * Sampling rate for successful READS (safe methods, 2xx/3xx) — perf lever
+   * on the hot path (L3). `1` (default) logs every request. `N > 1` logs only
+   * 1 in N of them, **but always logs `status >= 400`, errored requests and
+   * every unsafe method** (`POST`/`PUT`/`PATCH`/`DELETE`, RFC 9110 §9.2.1) :
+   * you never lose a failure nor a modification. Counted with a deterministic
    * counter — no RNG (consistent with the L2 entropy amortisation).
    *
    * Skipped requests never reach `renderHttp`, so they cost **zero** object
@@ -177,8 +209,9 @@ export interface JsonAuditLoggerOptions {
   sampleRate?: number;
   /**
    * T1 (profil delta vs Express) — audit du chemin NOMINAL (2xx/3xx).
-   * `false` → seules les requêtes en erreur et les `status >= 400` sont
-   * auditées (jamais gâtées — OWASP, faible volume, valeur forensique max).
+   * `false` → seules les requêtes en erreur, les `status >= 400` et les
+   * méthodes non sûres (`POST`/`PUT`/`PATCH`/`DELETE`) sont auditées (jamais
+   * gâtées — OWASP, faible volume, valeur forensique max).
    * Résolu AU BOOT par `HttpKernel.applyRequestLoggerFromConfig` depuis
    * `log.requestLogger.nominal` (`"auto"` défaut = coupé SSI
    * `log.driver === "null"`, où l'entrée d'audit n'atteint AUCUNE destination
@@ -218,10 +251,14 @@ class JsonAuditLogger implements IRequestLogger {
   /**
    * Decide whether the current HTTP request must be logged (audit sampling).
    *
-   * Always `true` when `sampleRate <= 1`, on errors, for `status >= 400` and
-   * for a failed RPC call — whose HTTP status may stay 200 (failures are
-   * never sampled out). Otherwise selects 1 in `sampleRate` of
-   * the 2xx/3xx requests with a deterministic counter.
+   * Always `true` when `sampleRate <= 1` with the nominal audit on. Always
+   * `true`, whatever `sampleRate` and `nominal`, for an error, a failed RPC
+   * call (whose HTTP status may stay 200), a `status >= 400`, and an unsafe
+   * method — `POST`, `PUT`, `PATCH`, `DELETE` (RFC 9110 §9.2.1): a
+   * modification is never sampled out. A successful RPC call stays sampled
+   * whatever its method (gRPC carries every call in `POST`). Otherwise — a
+   * successful read — selects 1 in `sampleRate` with a deterministic counter,
+   * or none when the nominal audit is off.
    *
    * Called by `Context.logRequest()` **before** `renderHttp`, so a sampled-out
    * request allocates nothing and runs no `JSON.stringify`.
@@ -231,22 +268,14 @@ class JsonAuditLogger implements IRequestLogger {
    * @returns `true` to render+log the entry, `false` to skip it
    */
   shouldSample(context: IHttpContext, error?: Error | null): boolean {
-    const ctx = context;
-    // T1 — audit nominal gaté (résolu au boot → 1 test booléen/req) : les
-    // erreurs + status >= 400 passent TOUJOURS, le 2xx/3xx est skippé AVANT
-    // renderHttp (0 objet, 0 toISOString, 0 stringify, 0 Pdu au ring).
-    if (!this.nominalEnabled) {
-      if (error ?? ctx.error) return true;
-      if (rpcFailed(ctx)) return true;
-      const status = statusOf(ctx);
-      return status !== null && status >= 400;
-    }
-    if (this.sampleRate <= 1) return true;
-    if (error ?? ctx.error) return true;
-    if (rpcFailed(ctx)) return true;
-    const status = statusOf(ctx);
-    if (status !== null && status >= 400) return true;
-    // 2xx/3xx nominal path → keep 1 every `sampleRate` (deterministic).
+    // Défaut (tout journaliser) : un seul test, rien d'autre n'est lu.
+    if (this.nominalEnabled && this.sampleRate <= 1) return true;
+    if (alwaysAudited(context, error)) return true;
+    // T1 — audit nominal coupé (résolu au boot) : la lecture réussie est
+    // écartée AVANT renderHttp (0 objet, 0 toISOString, 0 stringify, 0 Pdu
+    // au ring), sans consommer le compteur.
+    if (!this.nominalEnabled) return false;
+    // Lecture réussie → garder 1 sur `sampleRate` (déterministe, sans RNG).
     this.sampleCounter = (this.sampleCounter + 1) % this.sampleRate;
     return this.sampleCounter === 0;
   }
@@ -340,23 +369,28 @@ class JsonAuditLogger implements IRequestLogger {
    * Cause chain is capped at `maxCauseDepth`.
    */
   private serializeError(err: unknown, depth: number): AuditErrorEntry {
-    const e = err as {
-      name?: string;
-      message?: string;
-      code?: number;
-      errorType?: string;
-      stack?: string;
-      cause?: unknown;
-    };
+    // Une valeur levée n'est pas forcément un objet (`throw "x"`) : chaque
+    // champ est lu par une garde `in`, jamais par une conversion de type.
+    if (typeof err !== "object" || err === null) {
+      return { name: "Error", message: String(err) };
+    }
+    const name = "name" in err ? err.name : undefined;
+    const message = "message" in err ? err.message : undefined;
     const entry: AuditErrorEntry = {
-      name: e.name ?? "Error",
-      message: e.message ?? String(err),
+      name: typeof name === "string" ? name : "Error",
+      // Un objet levé sans `message` texte : rien à dire plutôt que la
+      // chaîne `[object Object]`, qui ne renseigne personne.
+      message: typeof message === "string" ? message : "",
     };
-    if (typeof e.code === "number") entry.code = e.code;
-    if (typeof e.errorType === "string") entry.errorType = e.errorType;
-    if (this.includeStack && typeof e.stack === "string") entry.stack = e.stack;
-    if (e.cause && depth + 1 < this.maxCauseDepth) {
-      entry.cause = this.serializeError(e.cause, depth + 1);
+    if ("code" in err && typeof err.code === "number") entry.code = err.code;
+    if ("errorType" in err && typeof err.errorType === "string") {
+      entry.errorType = err.errorType;
+    }
+    if (this.includeStack && "stack" in err && typeof err.stack === "string") {
+      entry.stack = err.stack;
+    }
+    if ("cause" in err && err.cause && depth + 1 < this.maxCauseDepth) {
+      entry.cause = this.serializeError(err.cause, depth + 1);
     }
     return entry;
   }
