@@ -6,6 +6,9 @@
   "main": "./dist/index.js",
   "type": "module",
   "nodefony": {
+    "loadAllModulesFor": [
+      "security:mcp:token"
+    ],
     "consumesStores": true,
     "contribute": "./dist/nodefony/scaffold/contribute.js"
   },

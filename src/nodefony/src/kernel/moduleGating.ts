@@ -223,7 +223,10 @@ export interface IRunManifest {
    * Les commandes du module dont le run charge TOUS les modules — alias
    * compris. Un module `servesTraffic` y liste toutes les siennes, sinon elles
    * disparaîtraient avec lui ; n'importe quel module y liste celles qui servent
-   * du trafic ou qui lisent l'application entière.
+   * du trafic, et celles qui lisent ce que d'AUTRES modules apportent
+   * (statiques, entités, gabarits, configuration d'un autre module) — sans
+   * quoi leur run allégé rendrait, sans rien lever, un résultat amputé des
+   * modules écartés.
    */
   loadAllModulesFor: readonly string[];
 }

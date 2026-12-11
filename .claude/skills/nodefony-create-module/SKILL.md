@@ -95,7 +95,8 @@ En cas de doute : assumer **package @nodefony/** (le cas le plus fréquent).
 
 - `Commands CLI` (ex: `nodefony foo:start`) — ajoute `nodefony/command/` + addCommand. Le run d'une
   commande de module est ALLÉGÉ (ADR-0032) : les modules `servesTraffic` n'y sont pas chargés. Une
-  commande qui sert du trafic, ou lit toute l'application, se déclare dans le `package.json` :
+  commande qui sert du trafic, ou lit ce que d'AUTRES modules apportent (statiques, entités,
+  gabarits, config d'un autre module), se déclare dans le `package.json` :
   `"nodefony": { "loadAllModulesFor": ["foo:serve"] }` — sinon le démarrage la refuse (78)
 - **Module qui ne sert QUE le trafic** (routes, pages, console, doc servie — pas de service qu'un worker
   lirait) → `"nodefony": { "servesTraffic": true, "loadAllModulesFor": [<TOUTES ses commandes, alias compris>] }`

@@ -25,6 +25,10 @@
     "test": "vitest run"
   },
   "nodefony": {
+    "loadAllModulesFor": [
+      "notification:check",
+      "notification:send"
+    ],
     "configSchema": "./dist/nodefony/config/configSchema.js"
   },
   "peerDependencies": {

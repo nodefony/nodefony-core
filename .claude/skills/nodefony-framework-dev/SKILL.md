@@ -235,9 +235,12 @@ Pour un type tordu ou une signature `@types/node` exacte, `curl` la source brute
   pas importés. Le déclencheur est le NOM demandé (`CliKernel.dispatchModuleCommand` →
   `kernel.setRequestedModuleCommand`) — le profil d'une commande de module n'est lu qu'APRÈS le
   chargement. Trois conséquences pour qui code :
-  (1) une commande de module qui sert du trafic ou lit l'application ENTIÈRE (`ai:stdio`) se
+  (1) une commande de module qui sert du trafic, ou qui lit ce que d'AUTRES modules apportent
+  (statiques `proxy:generate`, entités `orm:*`, gabarits `notification:*`, config d'un autre module
+  `security:mcp:token`, outils `ai:stdio`) se
   déclare dans `nodefony.loadAllModulesFor` du `package.json` de son module, sinon `assertLightRunFits`
-  refuse le démarrage (78) ; un module `servesTraffic` y liste TOUTES ses commandes, alias
+  refuse le démarrage (78) pour la première, et la seconde rend EN SILENCE un résultat amputé
+  des modules écartés ; un module `servesTraffic` y liste TOUTES ses commandes, alias
   compris (`lightRunDeclarations.test.ts` compare à ses `addCommand`) ;
   (2) un code qui dépend d'un module `servesTraffic` se tait par `kernel.isModuleGated("@nodefony/x")`
   au lieu d'écrire une `ERROR` (`lightRunApp.test.ts` exige 0 ERROR dans le worker de l'app du dépôt) ;

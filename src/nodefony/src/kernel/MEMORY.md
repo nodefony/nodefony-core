@@ -330,7 +330,9 @@ onPreBoot=32  onBoot=64  onReady=128  onServersReady=256  onPostReady=512  onTer
 ### Run allégé d'une commande de module (ADR-0032)
 
 - Déclaration = `package.json` du module, champ `nodefony` : `servesTraffic: true` (écarté du run
-  allégé) + `loadAllModulesFor: [...]` (commandes dont le run charge TOUT, alias compris). Analyse pure :
+  allégé) + `loadAllModulesFor: [...]` (commandes dont le run charge TOUT, alias compris : toutes celles d'un
+  module `servesTraffic`, celles qui servent du trafic, celles qui lisent ce que d'AUTRES modules
+  apportent — sinon résultat amputé EN SILENCE, ex. `proxy:generate` sans statiques de studio). Analyse pure :
   `moduleGating.ts#parseRunManifest` ; règle pure : `moduleGating.ts#gateLightRun`.
 - Déclencheur = le NOM demandé, seul fait sûr avant l'import : `CliKernel.dispatchModuleCommand`
   → `kernel.setRequestedModuleCommand(nom)` (jamais pour `help`). Intégrée / aide / serveur → rien.
@@ -347,7 +349,8 @@ onPreBoot=32  onBoot=64  onReady=128  onServersReady=256  onPostReady=512  onTer
   module chargé (l'app importe `@nodefony/frontend` pour son recenseur) — le gain se lit au banc.
 - Preuves : `lightRun.test.ts` (pur), `lightRunBoot.test.ts` (binaire, paquets factices),
   `lightRunApp.test.ts` (app du dépôt dev+prod : écartés = déclarés, services gardés, 0 ERROR),
-  `lightRunDeclarations.test.ts` (`loadAllModulesFor` ↔ `addCommand` des sources).
+  `lightRunDeclarations.test.ts` (`loadAllModulesFor` ↔ `addCommand` des sources ; commande qui lit la table des modules au-delà
+  du sien ⇒ déclarée, exceptions nommées avec raison).
 
 ### ⚠️ RÈGLE — un module se résout DEPUIS L'APP, jamais depuis le core
 

@@ -129,9 +129,8 @@ pas qu'un module doit être chargé dans tous les runs.
 
 ### D4. Une commande dont le run charge tout se déclare
 
-`@nodefony/frontend` porte `frontend:build`, `@nodefony/http` porte `http:network` ou
-`assets:publish` : écarter le module ferait disparaître sa commande. Le module liste donc, dans le
-même champ, les commandes dont le run charge **tous** les modules :
+`@nodefony/frontend` porte `frontend:build` : écarter le module ferait disparaître sa commande.
+Le module liste donc, dans le même champ, les commandes dont le run charge **tous** les modules :
 
 ```json
 {
@@ -142,14 +141,27 @@ même champ, les commandes dont le run charge **tous** les modules :
 }
 ```
 
-Deux cas, une seule liste :
+Trois cas, une seule liste :
 
 - un module `servesTraffic` liste **toutes** ses commandes, alias compris ;
 - n'importe quel module liste celles de ses commandes qui servent du trafic — la garde de D2 le
-  rappelle à qui l'oublie.
+  rappelle à qui l'oublie ;
+- n'importe quel module liste celles de ses commandes qui lisent ce que d'**autres** modules
+  apportent : statiques (`proxy:generate`, `assets:publish`), entités (`orm:*`), gabarits
+  (`notification:*`), configuration d'un autre module (`security:mcp:token` lit celle de
+  devkit), outils et routes (`ai:stdio`). Sans déclaration, leur run allégé ne lève rien : il rend
+  un résultat AMPUTÉ des modules écartés — une configuration nginx sans les statiques de la
+  console, un jeton d'audience `localhost`, une migration qui saute les tables d'un module de
+  pages. C'est le pire des échecs, et aucune garde de démarrage ne peut le voir.
 
-La liste double les `addCommand` du module : un test compare, pour chaque paquet du dépôt, les
-commandes déclarées et celles que ses sources enregistrent.
+La liste double les `addCommand` du module : un test
+(`src/nodefony/src/tests/lightRunDeclarations.test.ts`) compare, pour chaque paquet du dépôt,
+les commandes déclarées et celles que ses sources enregistrent, et signale une commande dont le
+source parcourt la table des modules ou en lit la clé d'un AUTRE module sans être déclarée.
+Une commande qui lit d'autres modules par un registre (entités, gabarits) échappe à cette lecture
+du source : celles du framework sont déclarées à la main. Une commande qui parcourt la table À
+DESSEIN et doit rester allégée (la sonde `test:batch --report`) est une exception nommée, avec sa
+raison, dans ce test.
 
 ### D5. La règle vit dans `moduleGating.ts`, sur la lecture qui existe déjà
 
@@ -198,6 +210,10 @@ Retenus :
 | `@nodefony/devkit`                                                         | `servesTraffic`                                                            | porte HTTP de la carte de visite ; la commande `card` est intégrée                                                                             |
 | `@nodefony/frontend`                                                       | `servesTraffic`, `loadAllModulesFor` : `frontend:build`, `:dev`, `:status` | constructeur et serveur Vite ; ses commandes chargent tout                                                                                     |
 | `@nodefony/ai`                                                             | `loadAllModulesFor` : `ai:stdio`                                           | utile à un worker (appels de modèle), mais `ai:stdio` sert les outils MCP qui lisent l'application ENTIÈRE (routes, services), comme `inspect` |
+| `@nodefony/http`                                                           | `loadAllModulesFor` : `proxy:generate`, `assets:publish`                   | rassemblent les statiques de TOUS les modules                                                                                                  |
+| `@nodefony/drizzle`                                                        | `loadAllModulesFor` : les six `orm:*`                                      | entités de tous les modules : une migration ne doit jamais sauter une table                                                                    |
+| `@nodefony/notification`                                                   | `loadAllModulesFor` : `notification:check`, `notification:send`            | gabarits de tous les modules                                                                                                                   |
+| `@nodefony/security`                                                       | `loadAllModulesFor` : `security:mcp:token`                                 | lit l'audience MCP dans la configuration de devkit                                                                                             |
 | modules de page de l'application du dépôt (`test-frontend-*`, `mediasoup`) | `servesTraffic`                                                            | pages seules ; l'exemple d'un module tiers qui se déclare                                                                                      |
 
 Écartés de la liste, après essai : `@nodefony/http` et `@nodefony/framework`. Déclarer `http` n'a
