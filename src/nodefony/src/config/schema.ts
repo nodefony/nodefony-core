@@ -60,6 +60,45 @@ const logSchema = z
         "Format de log des requêtes HTTP. `auto` = pretty en dev / json en prod. " +
           "Défaut : `auto`.",
       ),
+    requestLogger: z
+      .strictObject({
+        includeStack: z
+          .boolean()
+          .nullable()
+          .optional()
+          .describe(
+            "Écrire la pile d'appels des erreurs. `null` = selon l'environnement " +
+              "(jamais en production).",
+          ),
+        maxCauseDepth: z
+          .number()
+          .int()
+          .min(0)
+          .optional()
+          .describe(
+            "Profondeur maximale de la chaîne `Error.cause`. Défaut : 5.",
+          ),
+        sampleRate: z
+          .number()
+          .int()
+          .min(1)
+          .optional()
+          .describe(
+            "N'écrire qu'une lecture réussie sur N. Erreurs, statuts >= 400 et " +
+              "modifications (POST, PUT, PATCH, DELETE) toujours écrits. Défaut : 1.",
+          ),
+        nominal: z
+          .enum(["auto", "always", "never"])
+          .optional()
+          .describe(
+            "Audit des lectures réussies : `auto` = coupé quand `driver` vaut " +
+              "`null`, `always`/`never` = forcé. Défaut : `auto`.",
+          ),
+      })
+      .optional()
+      .describe(
+        "Réglage fin du journal d'audit JSON (format `json`, défaut en production).",
+      ),
     buffered: z
       .union([z.boolean(), z.literal("auto")])
       .optional()

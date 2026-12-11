@@ -69,7 +69,7 @@ import {
   closestMatch,
   resolveFailureHint,
 } from "../config/envOverride";
-import type { ConfigContext } from "../config/types";
+import type { ConfigContext, LogConfig } from "../config/types";
 import type { IInfra, IStoreResolution } from "../config/infra";
 import { KernelNetwork } from "./kernelNetwork";
 import type {
@@ -174,6 +174,10 @@ export interface TypeKernelOptions extends DefaultOptionsService {
      */
     dir?: string;
     debug?: DebugType;
+    /** Format de la ligne de fin de requête HTTP — même type que la config d’app. */
+    requestFormat?: LogConfig["requestFormat"];
+    /** Réglage fin du journal d’audit JSON — même type que la config d’app. */
+    requestLogger?: LogConfig["requestLogger"];
     /** Coalescing des writes stdout par tick : "auto" (hors TTY) | true | false. */
     buffered?: boolean | "auto";
     /** Driver de sink (LB.W) : "stdout" (défaut) | "file" (fd async/worker) | "null" (bench). */

@@ -201,6 +201,43 @@ describe("config — defineConfig (moteur Lot 1)", () => {
         }).resolve(makeCtx()),
       );
     });
+
+    // #1123 — le réglage du journal d'audit, lu par HttpKernel, était
+    // documenté mais absent du type : `defineConfig` le refusait à la
+    // compilation, et le schéma ne le décrivait pas.
+    it("log.requestLogger se déclare et passe la validation", () => {
+      assert.doesNotThrow(() =>
+        defineConfig({
+          log: {
+            requestFormat: "json",
+            requestLogger: {
+              sampleRate: 20,
+              nominal: "auto",
+              includeStack: null,
+              maxCauseDepth: 3,
+            },
+          },
+        }).resolve(makeCtx()),
+      );
+    });
+
+    it("log.requestLogger : un sampleRate < 1 est refusé", () => {
+      const desc = defineConfig({
+        log: { requestLogger: { sampleRate: 0 } },
+      });
+      assert.throws(() => desc.resolve(makeCtx()), /invalide/);
+    });
+
+    it("log.requestLogger : une clé mal orthographiée est refusée, jamais ignorée", () => {
+      const desc = defineConfig({
+        log: {
+          requestLogger: { sampleRatee: 20 } as unknown as {
+            sampleRate: number;
+          },
+        },
+      });
+      assert.throws(() => desc.resolve(makeCtx()), /sampleRatee/);
+    });
   });
 
   describe("défauts framework", () => {

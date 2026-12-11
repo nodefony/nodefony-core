@@ -813,6 +813,7 @@ export type {
   HttpsServerConfig,
   LogConfig,
   LogFileConfig,
+  RequestLoggerConfig,
   LogDestinationConfig,
   LokiDestinationConfig,
   OpenSearchDestinationConfig,

@@ -352,11 +352,26 @@ en silence, elle laisserait l'horloge allumée chez qui croit l'avoir coupée.
 | `json`    | `JsonAuditLogger`      | 1 objet JSON canonique par requête (`audit-logger.ts#JsonAuditLogger`).                                               |
 | `default` | `DefaultRequestLogger` | Format legacy verbeux `URL : … FROM : … ID : <uuid>` (`request-logger.ts#DefaultRequestLogger.renderHttp`).           |
 
-> [!NOTE]
-> Le **réglage fin** du logger JSON (`sampleRate`, `includeStack`, `maxCauseDepth`, `nominal`) n'est pas
-> un champ déclaré du schéma d'app : il se pose **programmatiquement**, en construisant le logger et en
-> l'injectant — `httpKernel.setRequestLogger(new JsonAuditLogger({ sampleRate: 10 }))` (options :
-> `JsonAuditLoggerOptions`, `audit-logger.ts#JsonAuditLoggerOptions`). L'override programmatique gagne toujours sur la config.
+Le **réglage fin** du logger JSON se déclare sous `log.requestLogger` (type `RequestLoggerConfig`,
+`types.ts#RequestLoggerConfig`), lu au démarrage :
+
+```typescript
+log: {
+  requestFormat: "json",
+  requestLogger: { sampleRate: 20 }, // une lecture réussie sur 20
+},
+```
+
+| Clé             | Défaut | Effet                                                                                                  |
+| --------------- | ------ | ------------------------------------------------------------------------------------------------------ |
+| `sampleRate`    | `1`    | N'écrire qu'une lecture réussie sur N. Erreurs, `status >= 400` et modifications toujours écrites.     |
+| `nominal`       | `auto` | Audit des lectures réussies : `auto` = coupé quand `log.driver` vaut `null`, `always`/`never` = forcé. |
+| `includeStack`  | `null` | Pile d'appels des erreurs ; `null` = selon l'environnement, jamais en production.                      |
+| `maxCauseDepth` | `5`    | Profondeur maximale de la chaîne `Error.cause`.                                                        |
+
+Une clé mal orthographiée arrête le démarrage en la nommant. Le logger se pose aussi
+**programmatiquement** — `httpKernel.setRequestLogger(new JsonAuditLogger({ sampleRate: 10 }))` (options :
+`JsonAuditLoggerOptions`, `audit-logger.ts#JsonAuditLoggerOptions`) — et cet override gagne toujours sur la config.
 
 ## 🧰 Les trois formateurs (et le contrat)
 
@@ -506,7 +521,7 @@ instancié **qu'en dev** (fuite d'info + coût en prod).
 | Pas de `traceparent` renvoyé sur un WebSocket       | `ws` n'expose pas l'écriture d'en-tête au handshake                                | Attendu — la trace WS reste propagée en ALS (`http-kernel.ts#HttpKernel.handleWebsocket`)         |
 | Frame WS binaire loggée en `{"0":..,"1":..}`        | Sérialisation naïve d'un Buffer                                                    | Déjà géré : résumé `[binary N B]` (`wsLogContent.ts#formatWsLogContent`)                          |
 | Le format de log ne change pas malgré la config     | Un `setRequestLogger(...)` programmatique gagne sur la config                      | L'override est volontaire (last setter wins) — retirer l'appel, ou le régler                      |
-| Logs d'audit trop volumineux en prod                | `stack` sérialisée, ou 100 % des 2xx audités                                       | `includeStack:false` (défaut prod) + `sampleRate` via `setRequestLogger`                          |
+| Logs d'audit trop volumineux en prod                | `stack` sérialisée, ou 100 % des 2xx audités                                       | `includeStack:false` (défaut prod) + `log.requestLogger.sampleRate`                               |
 | `Authorization`/`Cookie` attendus dans le log JSON  | Redaction : jamais sérialisés                                                      | Par conception — lire les drapeaux `hasAuthorization`/`hasCookie`                                 |
 
 ## 🧪 Tests & couverture

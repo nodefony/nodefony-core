@@ -260,6 +260,43 @@ export interface OpenSearchDestinationConfig extends LogDestinationConfig {
   maxHits?: number;
 }
 
+/**
+ * Réglage fin du journal d'audit JSON (`requestFormat: "json"`, défaut de la
+ * production) — lu au démarrage par `HttpKernel` et passé au `JsonAuditLogger`.
+ *
+ * Quel que soit le réglage, le journal garde TOUJOURS les erreurs, les
+ * `status >= 400` et les modifications (méthodes non sûres, RFC 9110 §9.2.1) :
+ * seules les lectures réussies se réduisent.
+ */
+export interface RequestLoggerConfig {
+  /**
+   * Écrire la pile d'appels des erreurs. `null` ou absent = selon
+   * l'environnement : jamais en production.
+   * @reactivity boot
+   */
+  includeStack?: boolean | null;
+  /**
+   * Profondeur maximale de la chaîne `Error.cause` écrite.
+   * @default 5
+   * @reactivity boot
+   */
+  maxCauseDepth?: number;
+  /**
+   * N'écrire qu'une lecture réussie sur N (compteur déterministe). `1` = tout.
+   * @default 1
+   * @reactivity boot
+   */
+  sampleRate?: number;
+  /**
+   * Audit des lectures réussies : `"auto"` = coupé quand `log.driver` vaut
+   * `"null"` (l'entrée n'atteindrait aucune destination), `"always"` /
+   * `"never"` = forcé.
+   * @default "auto"
+   * @reactivity boot
+   */
+  nominal?: "auto" | "always" | "never";
+}
+
 /** Observabilité — Syslog Nodefony + log backplane. */
 export interface LogConfig {
   /**
@@ -281,6 +318,8 @@ export interface LogConfig {
    * @reactivity hot
    */
   requestFormat?: "auto" | "default" | "pretty" | "json";
+  /** Réglage fin du journal d'audit JSON (échantillonnage, piles, causes). */
+  requestLogger?: RequestLoggerConfig;
   /**
    * Bufférisation de la sortie console (`"auto"` = bufférise hors TTY).
    * @default "auto"

@@ -104,7 +104,7 @@ import type { IRequestLogger } from "../interfaces/IRequestLogger";
 import PrettyRequestLogger from "./pretty-request-logger";
 import JsonAuditLogger from "./audit-logger";
 import { resolveTraceparent } from "./trace";
-import type { DefaultOptionsService } from "nodefony";
+import type { DefaultOptionsService, LogConfig } from "nodefony";
 import type { IHttpConfig } from "../config/config";
 import {
   asServersConfig,
@@ -307,6 +307,20 @@ const WS_DEV_LOOPBACK = new Set<string>([
   "::1",
   "[::1]",
 ]);
+
+/**
+ * Forçage de l'audit nominal pour un banc A/B (`NF_BENCH_AUDIT_NOMINAL`), lu
+ * une fois au démarrage. Une valeur hors `auto`/`always`/`never` est ignorée
+ * — la config reprend la main — au lieu de couper l'audit en silence.
+ *
+ * @returns le mode forcé, ou `undefined` sans forçage valide.
+ */
+function readBenchNominalOverride(): "auto" | "always" | "never" | undefined {
+  const value = process.env.NF_BENCH_AUDIT_NOMINAL;
+  return value === "auto" || value === "always" || value === "never"
+    ? value
+    : undefined;
+}
 
 @injectable()
 class HttpKernel extends Service implements IHttpKernelInterface {
@@ -926,17 +940,13 @@ class HttpKernel extends Service implements IHttpKernelInterface {
    * gagne toujours sur la config (idempotent — last setter wins).
    */
   private applyRequestLoggerFromConfig(): void {
-    const kernelLog = (this.kernel?.options.log ?? {}) as {
-      driver?: string;
-      requestFormat?: "auto" | "default" | "pretty" | "json";
-      requestLogger?: {
-        includeStack?: boolean | null;
-        maxCauseDepth?: number;
-        sampleRate?: number;
-        nominal?: "auto" | "always" | "never";
-      };
-    };
-    let format = kernelLog.requestFormat ?? "auto";
+    // `IKernel.options` est un sac `[clé]: any` : lu en `unknown`, rétréci à
+    // un objet, puis typé par la config du cœur (`LogConfig`) — même patron que
+    // `asServersConfig`. Une clé renommée d'un côté casse la compilation de l'autre.
+    const rawLog: unknown = this.kernel?.options.log;
+    const kernelLog: LogConfig | undefined =
+      rawLog !== null && typeof rawLog === "object" ? rawLog : undefined;
+    let format = kernelLog?.requestFormat ?? "auto";
     // Resolve "auto" lazily at boot — by now kernel.environment is set.
     if (format === "auto") {
       const env = this.kernel?.environment;
@@ -950,7 +960,7 @@ class HttpKernel extends Service implements IHttpKernelInterface {
     if (format === "pretty") {
       this.requestLogger = new PrettyRequestLogger();
     } else if (format === "json") {
-      const advanced = kernelLog.requestLogger ?? {};
+      const advanced = kernelLog?.requestLogger ?? {};
       const opts: {
         includeStack?: boolean;
         maxCauseDepth?: number;
@@ -975,12 +985,11 @@ class HttpKernel extends Service implements IHttpKernelInterface {
       // "always"/"never" = forçage explicite. Erreurs/4xx/5xx : JAMAIS gâtées
       // (côté JsonAuditLogger). Override env NF_BENCH_AUDIT_NOMINAL lu 1× au
       // boot — banc A/B paires alternées sans rebuild, jamais en hot path.
-      const envNominal = process.env.NF_BENCH_AUDIT_NOMINAL as
-        "auto" | "always" | "never" | undefined;
-      const nominalMode = envNominal ?? advanced.nominal ?? "auto";
+      const nominalMode =
+        readBenchNominalOverride() ?? advanced.nominal ?? "auto";
       opts.nominal =
         nominalMode === "always" ||
-        (nominalMode === "auto" && kernelLog.driver !== "null");
+        (nominalMode === "auto" && kernelLog?.driver !== "null");
       this.requestLogger = new JsonAuditLogger(opts);
     }
     // "default" → keep DefaultRequestLogger already set as field default.
