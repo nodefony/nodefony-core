@@ -14,9 +14,20 @@ import { viewOf } from "../core/bytes";
 import { ChunkedMuxer } from "../core/mux";
 import type { IChunkOptions, IMuxSample } from "../core/mux";
 import type { IByteSink, INewTrack } from "../core/types";
-import { writeEntry } from "./entry";
+import { textRegion, writeEntry } from "./entry";
 import type { IWrittenEntry } from "./entry";
 import { Writer } from "./writer";
+
+/** Les réglages de l'écrivain MP4. */
+export interface IMp4MuxerOptions extends IChunkOptions {
+  /**
+   * Gestionnaire (`hdlr`) des pistes de sous-titres : `sbtl` par défaut
+   * (« Subtitle media » de QuickTime ; essai du 2026-12-11 : seul `sbtl` est
+   * proposé en sous-titres par QuickTime Player), `text` pour la norme 3GPP
+   * stricte (TS 26.245 §5.13).
+   */
+  readonly textHandler?: "sbtl" | "text";
+}
 
 /** Ce que l'écrivain tient d'une piste : son entrée d'échantillon, son index. */
 interface IWritten extends IWrittenEntry {
@@ -24,15 +35,19 @@ interface IWritten extends IWrittenEntry {
   readonly index: number[];
 }
 
+export { textSamples } from "./text";
+
 /** L'écrivain MP4 fragmenté. */
 export class Mp4Muxer extends ChunkedMuxer {
   readonly #written = new Map<INewTrack, IWritten>();
   #sequence = 0;
   /** Adresse, dans la cible, de la durée de `mehd`. */
   #durationAt = 0;
+  readonly #textHandler: "sbtl" | "text";
 
-  constructor(sink: IByteSink, options: IChunkOptions = {}) {
+  constructor(sink: IByteSink, options: IMp4MuxerOptions = {}) {
     super(sink, "mp4", options);
+    this.#textHandler = options.textHandler ?? "sbtl";
   }
 
   /** L'entrée d'échantillon dit si la piste s'écrit : un codec hors de la table est refusé ici. */
@@ -76,17 +91,34 @@ export class Mp4Muxer extends ChunkedMuxer {
           .zeros(24)
           .u32(this.tracks.length + 1),
       );
+      // La taille affichée de la première vidéo : la région des sous-titres.
+      const film = this.tracks.find((t) => t.track.kind === "video")?.track;
+      const frame: [number, number] =
+        film?.kind === "video"
+          ? [
+              film.config.displayAspectWidth !== undefined &&
+              film.config.displayAspectHeight !== undefined
+                ? (film.config.codedHeight * film.config.displayAspectWidth) /
+                  film.config.displayAspectHeight
+                : film.config.codedWidth,
+              film.config.codedHeight,
+            ]
+          : [0, 0];
       for (const { id, track } of this.tracks) {
         const video = track.kind === "video" ? track : null;
         const audio = track.kind === "audio" ? track : null;
+        const text = track.kind === "text" ? track : null;
+        const region = textRegion(...frame);
         const width = video?.config.codedWidth ?? 0;
-        const height = video?.config.codedHeight ?? 0;
+        const height = video?.config.codedHeight ?? region.height;
         const shown =
           video?.config.displayAspectWidth !== undefined &&
           video.config.displayAspectHeight !== undefined
             ? (height * video.config.displayAspectWidth) /
               video.config.displayAspectHeight
-            : width;
+            : text === null
+              ? width
+              : region.width;
         // Rotation par quarts de tour, l'image ramenée dans le cadre.
         const turn = (video?.rotation ?? 0) / 90;
         const cos = [1, 0, -1, 0][turn] ?? 1;
@@ -106,7 +138,11 @@ export class Mp4Muxer extends ChunkedMuxer {
             w
               .zeros(8)
               .u32(id)
-              .zeros(20)
+              .zeros(16)
+              // `layer` : −1, devant la vidéo (« More negative layer values
+              // are towards the viewer », TS 26.245 §5.7).
+              .u16(text === null ? 0 : 0xffff)
+              .u16(0)
               .u16(audio === null ? 0 : 0x100)
               .u16(0)
               .u32(cos * 0x10000)
@@ -116,7 +152,15 @@ export class Mp4Muxer extends ChunkedMuxer {
               .u32(cos * 0x10000)
               .u32(0)
               .u32((turn === 1 ? height : turn === 2 ? shown : 0) * 0x10000)
-              .u32((turn === 2 ? height : turn === 3 ? shown : 0) * 0x10000)
+              .u32(
+                (text !== null
+                  ? region.ty
+                  : turn === 2
+                    ? height
+                    : turn === 3
+                      ? shown
+                      : 0) * 0x10000,
+              )
               .u32(0x40000000)
               .u32(shown * 0x10000)
               .u32(height * 0x10000),
@@ -149,7 +193,13 @@ export class Mp4Muxer extends ChunkedMuxer {
               w
                 .u32(0)
                 .text(
-                  video !== null ? "vide" : audio !== null ? "soun" : "meta",
+                  video !== null
+                    ? "vide"
+                    : audio !== null
+                      ? "soun"
+                      : text !== null
+                        ? this.#textHandler
+                        : "meta",
                 )
                 .zeros(12)
                 .text(track.label ?? "")
@@ -165,7 +215,11 @@ export class Mp4Muxer extends ChunkedMuxer {
                 ),
               );
               w.box("stbl", () => {
-                w.bytes(written?.stsd ?? new Uint8Array(0));
+                // La région d'une piste texte n'est connue qu'ici (la vidéo).
+                w.bytes(
+                  (text === null ? written : writeEntry(text, frame))?.stsd ??
+                    new Uint8Array(0),
+                );
                 empty("stts", 1);
                 empty("stsc", 1);
                 empty("stsz", 2);
@@ -173,6 +227,15 @@ export class Mp4Muxer extends ChunkedMuxer {
               });
             });
           });
+          // Le rôle (`KindBox`, 14496-12 : deux chaînes terminées par un zéro).
+          if (text !== null && text.role !== null) {
+            const { scheme, value } = text.role;
+            w.box("udta", () =>
+              w.full("kind", 0, 0, () =>
+                w.text(scheme).u8(0).text(value).u8(0),
+              ),
+            );
+          }
         });
       }
       w.box("mvex", () => {

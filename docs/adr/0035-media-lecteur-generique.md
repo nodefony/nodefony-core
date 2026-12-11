@@ -360,7 +360,8 @@ côté). Écarts assumés au contrat :
 
 - **pistes son** : pas d'`audioTracks` natif (`AudioTrackList` n'existe pas
   dans Chrome sans drapeau) ; `state.audioTracks` et `setAudioTrack(idOrLang)`
-  à la place. Pas de `textTracks` : aucun sous-titre au périmètre ;
+  à la place. `textTracks` : ceux de la `<video>`, où le moteur `file` pose
+  les sous-titres d'un fichier (D7, livré le 2026-12-11) ;
 - **`error`** : `CustomEvent<PlayerError>`, sans bulle comme celui d'une
   `<video>`, `detail.reason` pour code stable ; l'`error` brut de la `<video>`
   n'est pas relayé (le moteur le relance ou le code) ;
@@ -559,6 +560,45 @@ sous-titres — une page HLS n'en paie rien. Mesuré avant de valider.
 MP4 vidéo + son + `tx3g` écrit par la lib, lu par `<nodefony-player
 src="…mp4">`, phrases présentes à leur temps (`activeCues`), changement et
 coupure par `setTextTrack` ; Safari à l'essai réel.
+
+**Livré le 2026-12-11** : `engines/file.ts` (le moteur), `fileText.ts`
+(chargé par `import()` : lecture des phrases, pose des `TextTrack`),
+`httpSource.ts` (la source à plages), `contract.ts` (`isHlsSource`) ;
+`createPlayer` (`textLang`, `texts`, `setTextTrack`, `state.textTracks`,
+`state.textTrack`) ; `<nodefony-player>` (attribut `type`,
+`setTextTrack`, `textTracks`).
+
+- **Mesuré au banc Chrome** (`clientMediaPlayerFileChrome.test.ts`, MP4
+  320×180 de 12 s écrit par `Mp4Muxer`, fragments de 1 s) : une `<video>`
+  nue lit le fichier avec **0** `TextTrack` (Chrome ignore `tx3g`) ; par
+  `<nodefony-player src="/media.mp4" type="video/mp4">`, la piste est connue
+  ~35-65 ms après la pose de l'élément, chaque phrase est dans
+  `activeCues` à son instant (2, 5, 9 s ; aucune à 7 s), le texte rendu par
+  `getCueAsHTML()` est celui du fichier (`&` et `<` compris) ;
+  `setTextTrack("fra")` montre, `setTextTrack(null)` coupe (`disabled`).
+  Lectures de la lib : 23 requêtes `Range`, 145 Ko d'un fichier de 522 Ko
+  (fenêtre de 4 Kio ; 378 Ko avec 16 Kio, 85 Ko avec 1 Kio — même nombre de
+  requêtes).
+- **Hors origine** (mesuré) : avec `Access-Control-Allow-Origin` seul, les
+  sous-titres ne viennent pas (`Content-Range` illisible) ; avec
+  `Access-Control-Expose-Headers: Content-Range`, ils viennent. Aucune
+  pré-vérification `OPTIONS` (une plage `bytes=a-b` simple passe sans).
+- **Poids** (rolldown, gzip −9) : `web/player` 5 670 o (+413 o ; budget
+  10 Ko) ; `…/element` +5 705 o au-dessus du moteur (budget 8 Ko) ; le
+  morceau à la demande `fileText` 12 066 o (dont le lecteur MP4 et son socle
+  10 732 o), hors budget de l'entrée comme hls.js — le test des budgets
+  mesure désormais l'entrée et ses imports STATIQUES, et vérifie que le
+  lecteur MP4 n'y est pas.
+- **Écarts** : le morceau se charge pour TOUT fichier, pas seulement « si un
+  fichier a des sous-titres » — le savoir exige de lire le `moov` ;
+  `texts: false` l'évite. Les réglages WebVTT d'une phrase `wvtt` ne sont
+  pas appliqués (`VTTCue` reçoit le texte seul). Une phrase lue n'est
+  jamais retirée (dédoublonnée seulement) ; une `TextTrack` n'est pas
+  retirable en HTML : à l'arrêt elle est vidée et coupée, puis reprise au
+  chargement suivant de la même `<video>`. Pas de plage (`200`), CORS
+  fermé ou fichier illisible : pas de sous-titres, sans erreur du lecteur.
+- **[NV] restants** : Safari (montre-t-il `tx3g` lui-même ? doublon) ;
+  `TEXT_AHEAD_S` = 30 s non mesuré sur un long fichier.
 
 ## Questions instruites (a à f)
 

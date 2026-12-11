@@ -13,3 +13,4 @@ export * from "./engines/hlsjs";
 export * from "./engines/native";
 export * from "./createPlayer";
 export * from "./probePaff";
+export * from "./engines/file";

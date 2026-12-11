@@ -5,6 +5,7 @@
  */
 import type {
   IPlayerAudioTrack,
+  IPlayerTextTrack,
   IPlayerLevel,
   PlayerEngineKind,
   PlayerError,
@@ -21,6 +22,8 @@ export interface IEngineLoad {
   readonly entry: boolean;
   /** Langue son préférée, prise dès le départ ; ensuite, `selectAudio` la change à chaud. */
   readonly audioLang: string | null;
+  /** Sous-titres à montrer dès qu'ils sont lus (id ou langue) ; `null` : aucun. */
+  readonly text: string | null;
   /** Différé du direct en secondes (0 : aucun) ; cf `IPlayerOptions.timeshift`. */
   readonly timeshift: number;
 }
@@ -28,6 +31,8 @@ export interface IEngineLoad {
 /** Ce que le moteur rapporte au lecteur. */
 export interface IEngineHost {
   tracks(list: readonly IPlayerAudioTrack[], selected: string | null): void;
+  /** Les sous-titres de la source, et ceux qui sont montrés. */
+  texts(list: readonly IPlayerTextTrack[], selected: string | null): void;
   levels(list: readonly IPlayerLevel[]): void;
   /** Un échec que le moteur ne rattrape plus lui-même : le lecteur décide (relance ou abandon). */
   fatal(error: PlayerError): void;
@@ -58,6 +63,11 @@ export interface IStreamEngine {
    * si le moteur n'expose pas de pistes (HLS natif) ou n'a rien en cours.
    */
   selectAudio(id: string): void;
+  /**
+   * Montre les sous-titres `id` (`null` : aucun), à chaud. Sans effet si le
+   * moteur n'en lit pas (HLS : pas encore).
+   */
+  selectText(id: string | null): void;
   /** Début du premier segment après `t` : où reprendre après une arrivée refusée. */
   nextSegment(t: number): number | null;
   destroy(): void;

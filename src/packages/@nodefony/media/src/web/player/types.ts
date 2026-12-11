@@ -13,13 +13,24 @@
  */
 export type PaffCapability = "native" | "merged" | "software" | "none";
 
-/** Le moteur de lecture du flux (`IStreamEngine`) : hls.js ou le HLS natif d'Apple. */
-export type PlayerEngineKind = "hlsjs" | "native";
+/**
+ * Le moteur de lecture (`IStreamEngine`) : hls.js ou le HLS natif d'Apple
+ * pour un manifeste HLS, `file` pour un fichier que la `<video>` lit
+ * elle-même (MP4 ; ADR `0035-media-lecteur-generique.md`, D7).
+ */
+export type PlayerEngineKind = "hlsjs" | "native" | "file";
 
 /** Ce que l'application donne à lire : la lib ne connaît aucun fournisseur (ADR, c). */
 export interface IPlayerSource {
-  /** URL du manifeste HLS. */
+  /** URL du manifeste HLS, ou du fichier. */
   readonly url: string;
+  /**
+   * Type MIME de la source, comme `<source type>` (D7) :
+   * `application/vnd.apple.mpegurl` (RFC 8216 §4) → HLS ; tout autre
+   * (`video/mp4`, `audio/mp4`) → fichier. Absent : un chemin en `.m3u8`
+   * ou `.m3u` (RFC 8216 §4) est du HLS, tout autre un fichier.
+   */
+  readonly type?: string;
   /** Direct (`true`) ou VOD. */
   readonly live: boolean;
   /**
@@ -54,6 +65,19 @@ export interface IPlayerAudioTrack {
   readonly attributes?: Readonly<Record<string, string>>;
 }
 
+/** Une piste de sous-titres proposée par la source (D7). */
+export interface IPlayerTextTrack {
+  readonly id: string;
+  /** Langue telle que la source la dit (`fra` d'un MP4), `""` sinon. */
+  readonly lang: string;
+  readonly label: string;
+  /**
+   * Rôle (boîte `kind` d'un MP4, valeur brute) : `subtitle` ou `caption`
+   * dans le schéma DASH (`urn:mpeg:dash:role:2011`) ; `null` sans rôle.
+   */
+  readonly role: string | null;
+}
+
 /** Une qualité proposée par le manifeste. */
 export interface IPlayerLevel {
   readonly height: number;
@@ -72,6 +96,10 @@ export interface IPlayerState {
   readonly paused: boolean;
   readonly audioTracks: readonly IPlayerAudioTrack[];
   readonly audioTrack: string | null;
+  /** Les sous-titres de la source ; vide tant qu'ils ne sont pas lus. */
+  readonly textTracks: readonly IPlayerTextTrack[];
+  /** Les sous-titres montrés ; `null` : aucun. */
+  readonly textTrack: string | null;
   readonly levels: readonly IPlayerLevel[];
   /** Retard sur le bord du direct, en secondes ; `null` hors direct. */
   readonly latency: number | null;

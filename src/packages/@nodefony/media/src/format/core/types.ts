@@ -135,13 +135,50 @@ export interface IMetadataTrack extends ITrackBase {
   readonly mime: string;
 }
 
-export type ITrack = IAudioTrack | IVideoTrack | IMetadataTrack;
+/**
+ * Le rôle d'une piste, tel que l'écrit la boîte `kind` d'ISO/IEC 14496-12
+ * (`udta`, `schemeURI` + `value`) : rendu BRUT, jamais interprété. Pour des
+ * sous-titres, le schéma de rôles DASH : `urn:mpeg:dash:role:2011`, valeur
+ * `subtitle` ou `caption` (DASH-IF IOP Part 9 V5.0.0, §5.1.1).
+ */
+export interface ITrackRole {
+  readonly scheme: string;
+  readonly value: string;
+}
+
+/**
+ * Une piste de sous-titres (ADR `0034-media-contrat.md`, D15, « Les
+ * sous-titres ») : des phrases horodatées, lues par `readTextSample`,
+ * écrites par `textSamples`. `tx3g` : 3GPP TS 26.245 ; `wvtt` : WebVTT dans
+ * ISO/IEC 14496-30 (lu seulement).
+ */
+export interface ITextTrack extends ITrackBase {
+  readonly kind: "text";
+  readonly codec: "tx3g" | "wvtt";
+  /** La boîte `kind` de la piste ; `null` si elle n'en a pas. */
+  readonly role: ITrackRole | null;
+}
+
+/** Une phrase horodatée d'une piste de sous-titres. */
+export interface ITextCue {
+  /** Début, en ticks de la piste. */
+  readonly start: number;
+  /** Fin (exclue), en ticks de la piste. */
+  readonly end: number;
+  /** Le texte, lignes séparées par `\n` ; brut (balises WebVTT comprises en `wvtt`). */
+  readonly text: string;
+  /** Les réglages WebVTT d'un `sttg` (W3C WebVTT §4.4), tels quels ; absents en `tx3g`. */
+  readonly settings?: string;
+}
+
+export type ITrack = IAudioTrack | IVideoTrack | IMetadataTrack | ITextTrack;
 
 /** Ce que `IMuxer.addTrack` reçoit : une piste sans ce que l'écrivain attribue. */
 export type INewTrack =
   | Omit<IAudioTrack, "id" | "durationTicks">
   | Omit<IVideoTrack, "id" | "durationTicks">
-  | Omit<IMetadataTrack, "id" | "durationTicks">;
+  | Omit<IMetadataTrack, "id" | "durationTicks">
+  | Omit<ITextTrack, "id" | "durationTicks">;
 
 export interface ISample {
   readonly trackId: number;

@@ -496,7 +496,8 @@ describe("format/core — l'ordre des canaux que fixe le codec (D15)", () => {
  */
 class LineMuxer extends ChunkedMuxer {
   protected accept(track: INewTrack): void {
-    if (track.kind === "metadata") throw this.fail("unsupported");
+    if (track.kind === "metadata" || track.kind === "text")
+      throw this.fail("unsupported");
   }
   protected header(): Promise<void> {
     return this.emit(

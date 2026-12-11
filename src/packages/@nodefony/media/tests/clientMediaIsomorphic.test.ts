@@ -71,7 +71,8 @@ const OPTIONS: ts.CompilerOptions = {
  * des conteneurs (D15) le nomme dans `IByteSource.read`, `IDemuxer.open`,
  * `samples` et `seek` — seul `aborted` en est lu. `TextDecoder` et
  * `TextEncoder` : les chaînes UTF-8 des conteneurs (étiquettes, noms de
- * piste, type MIME d'une piste de métadonnées).
+ * piste, type MIME d'une piste de métadonnées) ; `TextDecoder("utf-16be")` :
+ * un sous-titre `tx3g` en UTF-16 (3GPP TS 26.245 §5.1 ; Encoding Standard).
  */
 const COMMON = path.join(MEDIA, "__wintertc__.d.ts");
 const COMMON_SOURCE = `declare class URL {
@@ -82,6 +83,7 @@ declare class AbortSignal {
   readonly aborted: boolean;
 }
 declare class TextDecoder {
+  constructor(label?: string);
   decode(input?: Uint8Array | DataView): string;
 }
 declare class TextEncoder {
@@ -186,11 +188,11 @@ const ZONES: {
   /** Dossiers (relatifs à la lib) où un import relatif peut aboutir. */
   inside: readonly string[];
   /**
-   * Imports admis hors de la zone, et le SEUL fichier qui peut les écrire : le
-   * socle client, par son nom de paquet dans une application, par ses chemins
-   * relatifs une fois la lib dans le paquet `nodefony`.
+   * Imports admis hors de la zone, et les SEULS fichiers qui peuvent les
+   * écrire : le socle client, par son nom de paquet dans une application, par
+   * ses chemins relatifs une fois la lib dans le paquet `nodefony`.
    */
-  packages?: Readonly<Record<string, string>>;
+  packages?: Readonly<Record<string, string | readonly string[]>>;
   /** Sous-dossiers de `inside` interdits quand même (une entrée qui en tire une autre, plus lourde). */
   outside?: readonly string[];
 }[] = [
@@ -253,7 +255,10 @@ const ZONES: {
   },
   {
     // Le moteur de lecture : ni la console son ni le désentrelaceur (budget,
-    // ADR lecteur-generique) ; hls.js par son seul adaptateur, à la demande.
+    // ADR lecteur-generique) ; hls.js par son seul adaptateur, à la demande ;
+    // le lecteur MP4 par le seul module des sous-titres d'un fichier, chargé
+    // à la demande lui aussi (D7 ; `clientMediaBudgets` vérifie qu'il reste
+    // hors de l'entrée), et les types du socle pour lui et sa source HTTP.
     name: "media/web/player",
     files: () =>
       filesOf(path.join("web", "player")).filter(
@@ -262,7 +267,14 @@ const ZONES: {
     inside: ["web/player"],
     // Le moteur ne tire jamais le Web Component (8 Ko de plus).
     outside: ["web/player/element"],
-    packages: { "hls.js": "web/player/engines/hlsjs.ts" },
+    packages: {
+      "hls.js": "web/player/engines/hlsjs.ts",
+      "../../format/mp4/demux": "web/player/fileText.ts",
+      "../../format/core/types": [
+        "web/player/fileText.ts",
+        "web/player/httpSource.ts",
+      ],
+    },
   },
   {
     // L'assistant serveur du lecteur : les formats, rien du navigateur.
@@ -304,7 +316,7 @@ function trespasses(
   const out: string[] = [];
   for (const file of [...zone.files(), ...virtual.keys()]) {
     for (const spec of pulls(file, virtual.get(file))) {
-      if (zone.packages?.[spec] === show(file)) continue;
+      if ([zone.packages?.[spec] ?? []].flat().includes(show(file))) continue;
       if (!spec.startsWith(".")) {
         out.push(`${show(file)} → ${spec}`);
         continue;
@@ -407,7 +419,7 @@ describe("lib média — chaque entrée ne tire que son poids", COMPILE, () => {
   for (const zone of ZONES) {
     it(`${zone.name} n'importe que ${zone.inside.join(", ")}${
       zone.packages
-        ? ` — et ${Object.keys(zone.packages).join(", ")}, chacun par un seul fichier`
+        ? ` — et ${Object.keys(zone.packages).join(", ")}, chacun par ses seuls fichiers désignés`
         : ""
     }`, () => {
       expect(zone.files().length).toBeGreaterThan(0);

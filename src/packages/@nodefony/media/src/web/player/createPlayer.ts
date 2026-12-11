@@ -25,7 +25,9 @@
  * ne sont pas importés ici (budget, garde 3) : l'application les branche par
  * `attach`.
  */
-import { manifestUrl } from "./contract";
+import { isHlsSource, manifestUrl } from "./contract";
+import { createFileEngine } from "./engines/file";
+import type { IFileTextModule } from "./engines/file";
 import { createHlsEngine, loadHls } from "./engines/hlsjs";
 import type { HlsAttach, HlsClass, HlsSettings } from "./engines/hlsjs";
 import { createNativeEngine } from "./engines/native";
@@ -36,6 +38,7 @@ import type {
   IPlayerLevel,
   IPlayerSource,
   IPlayerState,
+  IPlayerTextTrack,
   IPlayerTimeline,
   PaffCapability,
   PlayerEmptyingReason,
@@ -66,12 +69,22 @@ export interface IPlayerOptions {
   /** Capacité PAFF déclarée au serveur ; absente : le serveur choisit seul. */
   readonly paff?: PaffCapability;
   /**
-   * Forcer un moteur ; `auto` par défaut : hls.js si MSE ou MMS est là, le
-   * HLS natif sinon. `native` pour une source que seul le natif sait lire.
+   * Forcer un moteur ; `auto` par défaut : pour un HLS (`isHlsSource`),
+   * hls.js si MSE ou MMS est là, le HLS natif sinon ; pour un fichier,
+   * `file`. `native` pour une source que seul le natif sait lire.
    */
   readonly engine?: "auto" | PlayerEngineKind;
   /** Langue son préférée (`fr`, `qaa`…), prise dès le départ. */
   readonly audioLang?: string;
+  /** Sous-titres montrés d'office (id ou langue, `fra`…) ; aucun par défaut. */
+  readonly textLang?: string;
+  /** Lire les sous-titres d'un fichier (moteur `file`) ; `true` par défaut. */
+  readonly texts?: boolean;
+  /**
+   * Charger autrement le module des sous-titres d'un fichier.
+   * @internal
+   */
+  readonly loadFileTexts?: () => Promise<IFileTextModule>;
   /** Lancer la lecture dès le chargement ; `true` par défaut. */
   readonly autoplay?: boolean;
   /**
@@ -124,6 +137,8 @@ export interface IPlayer {
   suspend(): void;
   /** Choisir une piste son, par `id` ou par langue : bascule à chaud, sans relance. */
   setAudioTrack(idOrLang: string): void;
+  /** Choisir les sous-titres montrés, par `id` ou par langue ; `null` : aucun. */
+  setTextTrack(idOrLang: string | null): void;
   /** Relancer, compteur de relances à zéro (« Réessayer »). */
   reload(): void;
   /** Observe l'état ; appelé tout de suite avec l'état courant. */
@@ -195,6 +210,7 @@ export function createPlayer(
   let destroyed = false;
   let wantPlay = options.autoplay ?? true;
   let audioLang = options.audioLang ?? null;
+  let textLang = options.textLang ?? null;
   const attached: { stop(): void }[] = [];
 
   // Le chargement en cours.
@@ -214,6 +230,8 @@ export function createPlayer(
   // L'état publié.
   let tracks: readonly IPlayerAudioTrack[] = [];
   let selected: string | null = null;
+  let texts: readonly IPlayerTextTrack[] = [];
+  let shownText: string | null = null;
   let levels: readonly IPlayerLevel[] = [];
   let attempt = 0;
   /** Une image a été décodée sur cette source, à un chargement ou un autre. */
@@ -268,6 +286,8 @@ export function createPlayer(
     paused: video.paused,
     audioTracks: tracks,
     audioTrack: selected,
+    textTracks: texts,
+    textTrack: shownText,
     levels,
     latency: source.live ? (engine?.latency() ?? null) : null,
     bitrate: engine?.bitrate() ?? null,
@@ -346,10 +366,14 @@ export function createPlayer(
     stopWaiting();
     emptying("load");
     engine.load({
-      url: manifestUrl(source.url, options.paff),
+      url:
+        engine.kind === "file"
+          ? source.url
+          : manifestUrl(source.url, options.paff),
       startAt: at,
       entry: source.entry === true && engine.kind === "hlsjs",
       audioLang,
+      text: textLang,
       timeshift: source.live ? Math.max(0, options.timeshift ?? 0) : 0,
     });
     const token = loadToken;
@@ -505,6 +529,11 @@ export function createPlayer(
         current ?? (list.some((t) => t.id === selected) ? selected : null);
       notify();
     },
+    texts(list, current) {
+      texts = list;
+      shownText = current;
+      notify();
+    },
     levels(list) {
       levels = list;
       notify();
@@ -529,6 +558,13 @@ export function createPlayer(
   const choose = async (): Promise<IStreamEngine | null> => {
     const forced = options.engine ?? "auto";
     if (forced === "native") return createNativeEngine(video, host);
+    if (forced === "file" || (forced === "auto" && !isHlsSource(source)))
+      return createFileEngine(video, host, {
+        ...(options.texts === undefined ? {} : { texts: options.texts }),
+        ...(options.loadFileTexts === undefined
+          ? {}
+          : { loadTexts: options.loadFileTexts }),
+      });
     const HlsCtor = await (options.loadHls ?? loadHls)();
     if (destroyed) return null;
     if (HlsCtor.isSupported())
@@ -630,6 +666,15 @@ export function createPlayer(
       // repartent d'un moteur neuf sur cette langue.
       audioLang = track.lang;
       engine.selectAudio(track.id);
+    },
+    setTextTrack(idOrLang) {
+      const track =
+        texts.find((t) => t.id === idOrLang) ??
+        texts.find((t) => t.lang === idOrLang);
+      // Retenu pour les relances, comme la langue son ; avant la lecture
+      // des pistes, la demande attend qu'elles arrivent.
+      textLang = track?.id ?? idOrLang;
+      engine?.selectText(textLang);
     },
     reload() {
       restart(source.live ? -1 : (seekTarget ?? video.currentTime));

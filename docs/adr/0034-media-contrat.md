@@ -2037,6 +2037,62 @@ décalage de +80 ms vu avec ffmpeg le 2026-12-11 ne doit pas exister ici) ;
 mutations et troncatures du banc commun ; budgets inchangés (`demux` ≤ 9 Ko,
 `mux` ≤ 5 Ko au-dessus du socle).
 
+#### Les sous-titres : ce qui est livré [mesuré le 2026-12-11]
+
+`format/mp4/text.ts` (lecture et écriture des phrases), `entry.ts` (entrée
+`tx3g`, région), `demux.ts` (piste texte, boîte `kind`), `mux.ts`
+(`textHandler`, `tkhd`, `nmhd`, `udta`/`kind`). Exports :
+`ITextTrack`, `ITextCue`, `ITrackRole` (`format/core`) ; `readTextSample`
+(`…/mp4/demux`) ; `textSamples`, `IMp4MuxerOptions.textHandler`
+(`…/mp4/mux`).
+
+| Point                                                                     | Source                                                                                                     | Preuve (test)                                                                                        |
+| ------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `hdlr` `sbtl` par défaut, `text` en réglage ; lus tous deux et `subt`     | QuickTime File Format, « Subtitle media » (« a media type of 'sbtl' ») ; TS 26.245 §5.13                   | `clientMediaMp4Text` (les deux étiquettes, relues) ; `isoSyntax` (`EXTRA_HANDLERS`)                  |
+| `nmhd`                                                                    | TS 26.245 §5.14                                                                                            | `clientMediaMp4Text`                                                                                 |
+| entrée `tx3g` champ par champ, `ftab` en tête, police par défaut présente | TS 26.245 §5.15, §5.16, §5.4                                                                               | `clientMediaMp4Text` (octets) ; `auditIso` étendu (`tx3gEntry`), qui mord sur deux entrées fautives  |
+| échantillon : longueur 16 bits + UTF-8, ≤ 2048 octets (`limit`)           | TS 26.245 §5.17, §5.1                                                                                      | `clientMediaMp4Text`                                                                                 |
+| lecture : UTF-16 marqué `FE FF`, boîtes de modification sautées           | TS 26.245 §5.1, §5.2, §5.17                                                                                | `clientMediaMp4Text` ; `22_tx3g` (é ï ö Ä)                                                           |
+| trous comblés par des échantillons vides ; chevauchement → `order`        | 14496-12 (`stts`, `trun` sans trou) ; TS 26.245 §5.17                                                      | `clientMediaMp4Text` ; aller-retour ffprobe (dts, durées, tailles égaux)                             |
+| langue ISO 639-2/T dans `mdhd`                                            | TS 26.245 §5.9                                                                                             | `clientMediaMp4Text` ; fixtures `mov_text` (`fra`)                                                   |
+| `tkhd` : calque −1, région en bas                                         | TS 26.245 §5.7 ; QuickTime, « Subtitle track header size and placement »                                   | `clientMediaMp4Text` (calque, matrice, largeur, hauteur)                                             |
+| rôle DASH `subtitle` / `caption` écrit en `udta`/`kind`                   | DASH-IF IOP Part 9 V5.0.0 (2022-01), §5.1.1 « Text tracks » ; boîte `kind` : 14496-12 (`references/mpeg/`) | `clientMediaMp4Text` (octets) ; `16_vtt` (rôle lu brut)                                              |
+| `wvtt` lu : une phrase par `vttc` (`payl`, `sttg`)                        | 14496-30 (`wvtt` dans `references/mpeg/`) ; `vttc`… [NV]                                                   | `16_vtt` : deux phrases, texte et réglages                                                           |
+| fichiers réels                                                            | conformité MPEG `09_text`, `22_tx3g` ; ffmpeg `mov_text` (progressif, fragmenté)                           | phrases égales à `ffmpeg -f webvtt` ; fuzz (mutations, troncatures) sur les deux fixtures `mov_text` |
+
+- **Aller-retour exact** : un MP4 écrit par la lib, relu par
+  `ffmpeg -f webvtt`, rend les phrases au milliseconde près, en `sbtl` comme
+  en `text` — pas de décalage (celui de +80 ms vient du multiplexeur de
+  ffmpeg, vu sur sa fixture fragmentée).
+- **Poids** (rolldown, gzip −9) : `format/core` 2 873 o (inchangé) ;
+  `…/mp4/demux` 10 732 o, soit +7,67 Kio au-dessus du socle (+441 o pour les
+  sous-titres ; budget 9) ; `…/mp4/mux` 6 515 o, +3,56 Kio (+491 o ;
+  budget 5).
+- **[NV] levés** : le type `sbtl` (QuickTime File Format, « Subtitle media »,
+  lu le 2026-12-11) ; les valeurs de rôle (`subtitle` par défaut, `caption`,
+  DASH-IF IOP Part 9 §5.1.1 — le texte les fixe pour l'élément `Role` d'un
+  MPD).
+- **[NV] restants** : les boîtes `vttc`, `payl`, `sttg`, `iden`, `vtte`,
+  `vtta` (14496-30 payante : lues sur `16_vtt` seul) ; le schéma DASH dans
+  la boîte `kind` d'un fichier (14496-12 donne la boîte, pas le
+  vocabulaire) ; Safari et l'iPhone (affichage de `sbtl`, doublon possible
+  avec la piste posée par le lecteur).
+- **Écarts au texte décidé ci-dessus** :
+  - `readTextSample` rend `ITextCue[]` et non `ITextCue | null` : un
+    échantillon `wvtt` peut porter plusieurs `vttc` ; `[]` est le moment
+    sans texte ;
+  - région : non pas « `tkhd` = taille de la vidéo, `tx` = `ty` = 0 », mais
+    la région d'Apple pour `sbtl` sans placement vertical : largeur de la
+    vidéo, 15 % de sa hauteur, translation à 85 % (QuickTime, « Subtitle
+    track header size and placement ») — une région permise par §5.7, et
+    qui ne laisse pas la boîte par défaut (en haut) poser le texte en haut
+    de l'image. Corps du texte : 5 % de la hauteur vidéo (W3C WebVTT §7.4,
+    « 5vh »), 12 au moins (§5.4) ;
+  - ffprobe marque « clé » tout paquet de sous-titres et donne au dernier
+    échantillon vide la durée du film : les comparaisons des fixtures
+    `mov_text` suivent les drapeaux du `trun` et la durée 0 écrite
+    (`clientMediaMp4.test.ts`, exception commentée).
+
 ## Capture minimale de la voix (exigée par #624 pour la transcription, Epic #621) [conçu, non instruit ici]
 
 l'application d'origine n'a pas de micro en production. Cette section fixe l'emplacement et

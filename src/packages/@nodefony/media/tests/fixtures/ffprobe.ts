@@ -83,3 +83,45 @@ export function ffmpegDecodeErrors(file: string): string {
   );
   return `${run.status === 0 ? "" : `code ${run.status} `}${run.stderr}`.trim();
 }
+
+/** Une phrase relue par ffmpeg : début et fin en ms, texte. */
+export interface IProbeCue {
+  readonly start: number;
+  readonly end: number;
+  readonly text: string;
+}
+
+/** `hh:mm:ss.mmm` ou `mm:ss.mmm` → ms. */
+const vttTime = (t: string): number =>
+  t.split(":").reduce((s, part) => s * 60 + Number(part), 0) * 1000;
+
+/**
+ * Les phrases de la première piste de sous-titres d'un fichier, telles que
+ * ffmpeg les convertit en WebVTT (`ffmpeg -map 0:s -f webvtt -`), balises de
+ * style retirées (`<i>`, `<b>` : le style d'un `styl` 3GPP).
+ */
+export function ffmpegCues(file: string): IProbeCue[] {
+  const out = execFileSync(
+    "ffmpeg",
+    ["-v", "error", "-i", file, "-map", "0:s:0", "-f", "webvtt", "-"],
+    { encoding: "utf8" },
+  );
+  return out
+    .split(/\n\n+/u)
+    .map((block) => block.split("\n"))
+    .flatMap((lines) => {
+      const timing = /^(\S+) --> (\S+)/u.exec(lines[0] ?? "");
+      if (timing === null) return [];
+      return [
+        {
+          start: Math.round(vttTime(timing[1])),
+          end: Math.round(vttTime(timing[2])),
+          text: lines
+            .slice(1)
+            .join("\n")
+            .replace(/<\/?[a-z]+>/gu, "")
+            .trim(),
+        },
+      ];
+    });
+}

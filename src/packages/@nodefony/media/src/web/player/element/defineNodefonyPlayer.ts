@@ -12,7 +12,7 @@
  * - **Événements du lecteur en minuscules**, `bubbles` et `composed` :
  *   `statechange`, `retry`, `firstframe`. L'erreur définitive arrive en `error`
  *   (`CustomEvent<PlayerError>`), sans bulle, comme celle d'une `<video>`.
- * - **Scalaires en attributs reflétés** (`src`, `live`, `entry`, `paff`,
+ * - **Scalaires en attributs reflétés** (`src`, `type`, `live`, `entry`, `paff`,
  *   `autoplay`, `muted`, `controls`, `audio-lang`, `keep-frame`), **données riches en
  *   propriétés** (`options`, `labels`, `canvasRenderer`).
  *
@@ -45,6 +45,7 @@ export const NODEFONY_PLAYER_TAG = "nodefony-player";
 /** Les attributs observés : le contrat déclaratif. */
 export const NODEFONY_PLAYER_ATTRIBUTES = [
   "src",
+  "type",
   "live",
   "entry",
   "paff",
@@ -111,6 +112,8 @@ export interface INodefonyPlayerEventMap extends Omit<
 export interface INodefonyPlayerElement extends HTMLElement {
   // ── Attributs reflétés ──
   src: string;
+  /** Type MIME de la source, comme `<source type>` ; vide : déduit du chemin (D7). */
+  type: string;
   live: boolean;
   entry: boolean;
   paff: PaffCapability | "";
@@ -133,6 +136,8 @@ export interface INodefonyPlayerElement extends HTMLElement {
   readonly videoWidth: number;
   readonly videoHeight: number;
   readonly error: MediaError | null;
+  /** Les pistes de texte de la `<video>` : les sous-titres d'un fichier y sont posés (D7). */
+  readonly textTracks: TextTrackList;
   play(): Promise<void>;
   pause(): void;
   load(): void;
@@ -147,6 +152,8 @@ export interface INodefonyPlayerElement extends HTMLElement {
   labels: Partial<INodefonyPlayerLabels>;
   canvasRenderer: NodefonyCanvasRenderer | null;
   setAudioTrack(idOrLang: string): void;
+  /** Sous-titres montrés, par `id` ou par langue ; `null` : aucun. */
+  setTextTrack(idOrLang: string | null): void;
   seekToLive(): void;
   /** En direct, pause longue : cesse de charger, la dernière image reste ; `reload()` reprend. */
   suspend(): void;
@@ -419,6 +426,13 @@ export function defineNodefonyPlayer(
     set src(value: string) {
       this.setAttribute("src", value);
     }
+    get type(): string {
+      return this.getAttribute("type") ?? "";
+    }
+    set type(value: string) {
+      if (value === "") this.removeAttribute("type");
+      else this.setAttribute("type", value);
+    }
     get live(): boolean {
       return this.hasAttribute("live");
     }
@@ -516,6 +530,9 @@ export function defineNodefonyPlayer(
     get videoHeight(): number {
       return this.#parts.video.videoHeight;
     }
+    get textTracks(): TextTrackList {
+      return this.#parts.video.textTracks;
+    }
     get error(): MediaError | null {
       return this.#parts.video.error;
     }
@@ -578,6 +595,9 @@ export function defineNodefonyPlayer(
     setAudioTrack(idOrLang: string): void {
       this.#player?.setAudioTrack(idOrLang);
     }
+    setTextTrack(idOrLang: string | null): void {
+      this.#player?.setTextTrack(idOrLang);
+    }
     suspend(): void {
       this.#player?.suspend();
     }
@@ -627,7 +647,12 @@ export function defineNodefonyPlayer(
       }
       const options: IPlayerOptions = {
         ...this.#options,
-        source: { url: this.src, live: this.live, entry: this.entry },
+        source: {
+          url: this.src,
+          live: this.live,
+          entry: this.entry,
+          ...(this.type === "" ? {} : { type: this.type }),
+        },
         autoplay: this.autoplay,
       };
       const paff = this.paff;

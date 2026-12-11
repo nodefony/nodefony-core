@@ -153,7 +153,20 @@ export const EXTRA: readonly ISpec[] = [
     ["VisualSampleEntry"],
     "QuickTime File Format (Apple) : hors ISO, permis comme « autre boîte »",
   ),
+  // 3GPP Timed Text (TS 26.245 V19.0.0) : champs vérifiés par `tx3gEntry`.
+  extra("tx3g", "SampleEntry", ["stsd"], "3GPP TS 26.245 §5.16"),
+  extra("ftab", "Box", ["tx3g"], "3GPP TS 26.245 §5.16 (FontTableBox)"),
 ];
+
+/**
+ * Gestionnaires hors de `handlers.json` : `text` (3GPP TS 26.245 §5.13 :
+ * « the handler-type […] shall be 'text' »), `sbtl` (QuickTime File Format,
+ * « Subtitle media » : « It has a media type of 'sbtl' »).
+ */
+const EXTRA_HANDLERS: Readonly<Record<string, string>> = {
+  text: "3GPP TS 26.245 §5.13",
+  sbtl: "QuickTime File Format (Apple), « Subtitle media »",
+};
 
 /** Codes du JSON sans syntaxe utilisable (l'entrée est celle de la boîte compressée). */
 export const NO_SYNTAX: Readonly<Record<string, string>> = {
@@ -204,7 +217,10 @@ const BRANDS = new Set(
     ...load("14496-15/brands.json"),
   ].map((b) => b.fourcc),
 );
-const HANDLERS = new Set(load("14496-12/handlers.json").map((h) => h.fourcc));
+const HANDLERS = new Set([
+  ...load("14496-12/handlers.json").map((h) => h.fourcc),
+  ...Object.keys(EXTRA_HANDLERS),
+]);
 
 /** Les spécifications d'un code (plusieurs : une classe par variante). */
 export const specsOf = (fourcc: string): readonly ISpec[] =>
@@ -888,6 +904,10 @@ function sampleEntry(
   for (let p = body; p < body + 6; p++)
     if (v.getUint8(p) !== 0) out.push(`${path} : SampleEntry.reserved non nul`);
   if (v.getUint16(body + 6) === 0) out.push(`${path} : data_reference_index 0`);
+  if (type === "tx3g") {
+    tx3gEntry(v, body + 8, end, path, out);
+    return;
+  }
   const family = lineage(type);
   const stsdVersion = context.vars.get("version") ?? 0;
   const v1 = family.includes("AudioSampleEntry") && stsdVersion === 1;
@@ -934,6 +954,69 @@ function sampleEntry(
     out.push(
       `${path} : srat après ${children[0] ?? ""} (AudioSampleEntryV1 le met en tête)`,
     );
+}
+
+/**
+ * `TextSampleEntry('tx3g')` (3GPP TS 26.245 §5.16, hors des JSON de MPEG),
+ * champ par champ après l'en-tête de `SampleEntry` : `displayFlags` (bits
+ * hors de ceux que nomme §5.16), justifications (0, 1 ou −1), fond, boîte
+ * par défaut (`BoxRecord`, top ≤ bottom et left ≤ right), style par défaut
+ * (`StyleRecord`, §5.15 : startChar = endChar = 0 « in a sample
+ * description »), puis la table des polices (« A font table shall
+ * follow ») : `ftab` en tête des boîtes, ses enregistrements remplissant
+ * exactement sa taille, et la police du style par défaut dedans.
+ */
+function tx3gEntry(
+  v: DataView,
+  at: number,
+  end: number,
+  path: string,
+  out: string[],
+): void {
+  if (end - at < 30) {
+    out.push(`${path} : ${end - at} octets, TextSampleEntry en demande 30`);
+    return;
+  }
+  // scroll In/Out, direction, karaoké continu, vertical, remplir la région.
+  const flags = v.getUint32(at);
+  if ((flags & ~(0x20 | 0x40 | 0x180 | 0x800 | 0x20000 | 0x40000)) !== 0)
+    out.push(`${path} : displayFlags 0x${flags.toString(16)} hors de §5.16`);
+  for (const j of [v.getInt8(at + 4), v.getInt8(at + 5)])
+    if (![0, 1, -1].includes(j))
+      out.push(`${path} : justification ${j} hors de 0, 1, −1`);
+  const [top, left, bottom, right] = [10, 12, 14, 16].map((k) =>
+    v.getInt16(at + k),
+  );
+  if (bottom < top || right < left)
+    out.push(`${path} : default-text-box inversée`);
+  if (v.getUint16(at + 18) !== 0 || v.getUint16(at + 20) !== 0)
+    out.push(`${path} : StyleRecord startChar/endChar non nuls (§5.16)`);
+  const font = v.getUint16(at + 22);
+  const p = at + 30;
+  if (p + 8 > end || fourccAt(v, p + 4) !== "ftab") {
+    out.push(`${path} : pas de ftab après les champs (§5.16)`);
+    return;
+  }
+  const size = v.getUint32(p);
+  const count = v.getUint16(p + 8);
+  const ids: number[] = [];
+  let q = p + 10;
+  for (let k = 0; k < count && q + 3 <= p + size; k++) {
+    ids.push(v.getUint16(q));
+    q += 3 + v.getUint8(q + 2);
+  }
+  if (q !== p + size || ids.length !== count)
+    out.push(`${path}/ftab : ${q - p} octets décrits, ${size} présents`);
+  if (!ids.includes(font))
+    out.push(`${path} : police ${font} du style par défaut absente de ftab`);
+  // Après `ftab`, d'autres boîtes (`disp`, §5.16) : leurs tailles se vérifient.
+  walk(
+    v,
+    p + size,
+    end,
+    { path, parent: "tx3g", parentClasses: ["tx3g"], vars: new Map() },
+    out,
+  );
 }
 
 /**

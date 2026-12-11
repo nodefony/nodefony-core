@@ -111,15 +111,15 @@ conteneurs, jamais un codec** : elles rendent, pour chaque piste, ses échantill
 horodatés et la configuration de son décodeur, à la forme de WebCodecs (`AudioDecoderConfig`,
 `VideoDecoderConfig`) ; décoder revient à WebCodecs (navigateur) ou à ffmpeg (serveur). Ni DOM, ni
 module Node, ni `Buffer`. Trois entrées, pour ne payer que ce qu'on emploie : le socle
-(`format/core`, 2,8 Ko), la lecture MP4 (`format/mp4/demux`, 6,8 Ko de plus), l'écriture MP4
-(`format/mp4/mux`, 2,8 Ko de plus).
+(`format/core`, 2,8 Ko), la lecture MP4 (`format/mp4/demux`, 7,7 Ko de plus), l'écriture MP4
+(`format/mp4/mux`, 3,6 Ko de plus) — gzip −9, mesurés le 2026-12-11, sous-titres compris.
 
-| Entrée               | Exports                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `…/format/core`      | le contrat : `IByteSource`, `IByteSink`, `IDemuxer`, `IMuxer`, `IMediaInfo`, `ITrack` (`IAudioTrack`, `IVideoTrack`, `IMetadataTrack`), `INewTrack`, `ISample`, `IAudioConfig`, `IVideoConfig`, `IVideoColorSpace`, `Speaker`, `ContainerFormat`, `FormatNote`, `FormatFault`, `IFormatLimits` ; `FormatError`, `DEFAULT_LIMITS`, `bytesSource`, `WINDOW_BYTES` (256 Kio) ; pour écrire un format : `ByteWindow`, `ChunkedMuxer`, `IChunkOptions`, les lectures bornées (`viewOf`, `within`, `bytesOf`, `u64`, `vint`, `fourcc`, `bounded`), les chaînes de codec (`avcCodec`, `hevcCodec`, `av1Codec`, `vp9Codec`, `aacConfig`, `opusHead`, `flacStreamInfo`, `pcmCodec`, `inWebCodecs`, `colorCodes`, `colorSpace`), les ordres de canaux (`flacChannelOrder`, `vorbisChannelOrder`, `isSpeaker`) |
-| `…/format/mp4/demux` | `Mp4Demuxer`, `IMp4DemuxerOptions` — MP4 progressif ET fragmenté, `.mov` compris                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| `…/format/mp4/mux`   | `Mp4Muxer` — MP4 **fragmenté** seulement (le `moov` en tête d'un fichier fini : `ffmpeg -movflags +faststart`, côté serveur)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| `…/server`           | `fileByteSource(handle)`, `fileByteSink(handle)`, `IFileHandle` : un `FileHandle` de `node:fs/promises` en source ou en cible ; réexporte `IByteSource`, `IByteSink`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| Entrée               | Exports                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `…/format/core`      | le contrat : `IByteSource`, `IByteSink`, `IDemuxer`, `IMuxer`, `IMediaInfo`, `ITrack` (`IAudioTrack`, `IVideoTrack`, `IMetadataTrack`, `ITextTrack`), `ITrackRole`, `ITextCue`, `INewTrack`, `ISample`, `IAudioConfig`, `IVideoConfig`, `IVideoColorSpace`, `Speaker`, `ContainerFormat`, `FormatNote`, `FormatFault`, `IFormatLimits` ; `FormatError`, `DEFAULT_LIMITS`, `bytesSource`, `WINDOW_BYTES` (256 Kio) ; pour écrire un format : `ByteWindow`, `ChunkedMuxer`, `IChunkOptions`, les lectures bornées (`viewOf`, `within`, `bytesOf`, `u64`, `vint`, `fourcc`, `bounded`), les chaînes de codec (`avcCodec`, `hevcCodec`, `av1Codec`, `vp9Codec`, `aacConfig`, `opusHead`, `flacStreamInfo`, `pcmCodec`, `inWebCodecs`, `colorCodes`, `colorSpace`), les ordres de canaux (`flacChannelOrder`, `vorbisChannelOrder`, `isSpeaker`) |
+| `…/format/mp4/demux` | `Mp4Demuxer`, `IMp4DemuxerOptions` — MP4 progressif ET fragmenté, `.mov` compris ; `readTextSample` (les phrases d'un échantillon de sous-titres)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `…/format/mp4/mux`   | `Mp4Muxer`, `IMp4MuxerOptions`, `textSamples` (des phrases en échantillons) — MP4 **fragmenté** seulement (le `moov` en tête d'un fichier fini : `ffmpeg -movflags +faststart`, côté serveur)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `…/server`           | `fileByteSource(handle)`, `fileByteSink(handle)`, `IFileHandle` : un `FileHandle` de `node:fs/promises` en source ou en cible ; réexporte `IByteSource`, `IByteSink`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 
 **Les octets.** `IByteSource` = `{ size, read(offset, length, signal?) }` : `size` vaut `null` pour
 une source sans taille (direct, prise en cours : `seek` lève alors `seek`, et seules les structures
@@ -159,11 +159,16 @@ le fichier le dit : ISO 639-2 `fra` dans un MP4), `label`, `isDefault`, `webCode
 codec hors du registre WebCodecs — AC-3, E-AC-3, MPEG-2, MPEG-4 partie 2, PCM gros-boutiste —
 décrit et lu, à décoder sur le serveur). Audio : `config` (`codec`, `sampleRate`,
 `numberOfChannels`, `description?`), `channelOrder` (`Speaker[]`, l'ordre **du fichier**, jamais
-réordonné ; `null` s'il ne dit rien), `delay` (`primingFrames`, `paddingFrames` : **rendus, jamais
+réordonné ; `null` s'il ne dit rien, ou s'il le dit par un `chnl` de version 1, non lu), `delay` (`primingFrames`, `paddingFrames` : **rendus, jamais
 appliqués**, c'est à l'appelant de jeter l'amorçage d'Opus ou d'AAC). Vidéo : `config` (`codec`,
 `description?`, `codedWidth`, `codedHeight`, `displayAspectWidth?`, `displayAspectHeight?`,
 `colorSpace?`), `rotation` (0, 90, 180, 270, sens horaire), `interlaced`. Métadonnées (`mett`) :
-`mime`.
+`mime`. Texte (sous-titres, `kind: "text"`) : `codec` (`"tx3g"` · `"wvtt"`), `role` — voir « Les
+sous-titres » plus bas.
+
+**Pistes ignorées** (absentes de `tracks`, sans note) : pistes d'indication (`rtp `, `rrtp`,
+`rtcp`), flux MPEG-4 système (`mp4s`), sous-titres TTML et texte simple (`stpp`, `stxt`),
+métadonnées texte (`metx`).
 
 **Écrire** — `new Mp4Muxer(sink, { chunkSeconds = 1, maxChunkBytes = 16 Mio })` :
 
@@ -208,6 +213,7 @@ await muxer.finish(); // dernier fragment, mfra, durée (writeAt) ; puis sink.cl
 | `opus`                                     | `Opus`                                | `Opus`, amorçage par `elst` et `roll` | oui ; `description` (OpusHead) au-delà de 2 canaux |
 | `mp4a.40.*` (AAC), `mp3`                   | `mp4a`                                | `mp4a.40.*` seulement                 | oui                                                |
 | `ac-3`, `ec-3`                             | `ac-3`, `ec-3`                        | non                                   | non : serveur                                      |
+| `tx3g`, `wvtt` (sous-titres)               | oui                                   | `tx3g` seulement                      | sans objet : `readTextSample`                      |
 | `avc1.*`, `avc3.*` (H.264)                 | oui                                   | oui (avec `description` : avcC)       | oui                                                |
 | `hvc1.*`, `hev1.*` (H.265)                 | oui                                   | oui                                   | oui (selon la plateforme)                          |
 | `av01.*` (AV1), `vp09.*`, `vp8`            | oui                                   | oui                                   | oui                                                |
@@ -218,21 +224,77 @@ décode par WebCodecs dans Chrome 158 (macOS) à partir de ce que rend le lecteu
 
 **Refus** : `FormatError` (`fault`, `format`, `offset`) — seuls les codes font partie du contrat.
 
-| `fault`       | Quand                                                                                                                          |
-| ------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| `signature`   | ce n'est pas ce format (premiers octets) — l'extension du fichier n'est jamais lue                                             |
-| `truncated`   | la source finit au milieu d'une structure                                                                                      |
-| `corrupt`     | structure incohérente (taille qui déborde, table impossible)                                                                   |
-| `unsupported` | conforme mais non pris en charge : codec à l'écriture, contenu chiffré, source séquentielle sur un fichier qui exige de sauter |
-| `limit`       | une borne de `IFormatLimits` franchie (`moov` > 64 Mio, échantillon > 64 Mio…)                                                 |
-| `seek`        | saut demandé à une source sans taille                                                                                          |
-| `order`       | écriture : `dts` qui recule dans une piste                                                                                     |
-| `state`       | appel hors cycle de vie (lire après `close`, écrire après `finish`)                                                            |
-| `aborted`     | `AbortSignal` déclenché                                                                                                        |
+| `fault`       | Quand                                                                                                                                                                                                                                                                                                                                     |
+| ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `signature`   | ce n'est pas ce format (premiers octets) — l'extension du fichier n'est jamais lue                                                                                                                                                                                                                                                        |
+| `truncated`   | la source finit au milieu d'une structure                                                                                                                                                                                                                                                                                                 |
+| `corrupt`     | structure incohérente (taille qui déborde, table impossible)                                                                                                                                                                                                                                                                              |
+| `unsupported` | conforme mais non pris en charge : contenu chiffré, échantillons dans un autre fichier (`dref` sans `same-file-media`), source séquentielle sur un fichier qui exige de sauter ; à l'écriture, un codec hors table, AV1 sans `colr` ni en-tête de séquence, VP9 profil 1 ou 3 sans sous-échantillonnage de chroma, AVC sans `description` |
+| `limit`       | une borne de `IFormatLimits` franchie (`moov` > 64 Mio, échantillon > 64 Mio…) ; une phrase de sous-titre > 2048 octets UTF-8                                                                                                                                                                                                             |
+| `seek`        | saut demandé à une source sans taille                                                                                                                                                                                                                                                                                                     |
+| `order`       | écriture : `dts` qui recule dans une piste ; des phrases qui se chevauchent ou reculent (`textSamples`)                                                                                                                                                                                                                                   |
+| `state`       | appel hors cycle de vie (lire après `close`, écrire après `finish`)                                                                                                                                                                                                                                                                       |
+| `aborted`     | `AbortSignal` déclenché                                                                                                                                                                                                                                                                                                                   |
 
 Les anomalies **tolérées** ne lèvent pas : elles s'ajoutent à `info.notes` (`size-unknown`,
 `no-index`, `edit-list`, `duration-estimated`, `tag-skipped`…). Refuser ces fichiers refuserait la
 moitié des fichiers réels.
+
+### Les sous-titres — une piste texte (ADR `0034-media-contrat.md`, D15)
+
+Une piste `ITextTrack` : `kind: "text"`, `codec` (`"tx3g"` : texte 3GPP, 3GPP TS 26.245 ;
+`"wvtt"` : WebVTT dans un MP4, ISO/IEC 14496-30), `language` (ISO 639-2/T, `fra`, dans `mdhd`),
+`label`, `role` (`{ scheme, value }` lu tel quel dans la boîte `kind`, ou `null`). Une phrase,
+`ITextCue` : `start`, `end` (ticks de la piste), `text`, `settings?` (réglages WebVTT d'une phrase
+`wvtt`, W3C WebVTT §4.4).
+
+```ts
+import { Mp4Demuxer, readTextSample } from "nodefony/media/format/mp4/demux";
+import { Mp4Muxer, textSamples } from "nodefony/media/format/mp4/mux";
+
+// Lire : chaque échantillon d'une piste texte donne ses phrases.
+const texts = info.tracks.filter((t) => t.kind === "text");
+for await (const sample of demuxer.samples({
+  tracks: texts.map((t) => t.id),
+})) {
+  const track = texts.find((t) => t.id === sample.trackId);
+  if (track) for (const cue of readTextSample(track, sample)) show(cue); // ticks de la piste
+}
+
+// Écrire : une piste tx3g, puis les phrases en échantillons (trous comblés).
+const muxer = new Mp4Muxer(sink); // { textHandler: "text" } : la norme 3GPP stricte
+const subs = muxer.addTrack({
+  kind: "text",
+  codec: "tx3g",
+  timescale: 1000,
+  language: "fra",
+  label: "Français",
+  isDefault: false,
+  webCodecs: false,
+  role: { scheme: "urn:mpeg:dash:role:2011", value: "subtitle" }, // ou null
+});
+for (const sample of textSamples(subs, [
+  { start: 1000, end: 3000, text: "Bonjour" },
+]))
+  await muxer.write(sample); // entrelacés par dts avec l'image et le son
+```
+
+- **`readTextSample(track, sample)` → `ITextCue[]`** : un tableau, une phrase `tx3g` ou zéro (un
+  échantillon vide est un moment sans texte) ; une par `vttc` pour `wvtt` (un échantillon peut en
+  porter plusieurs). Texte UTF-8, ou UTF-16 marqué de `FE FF` (TS 26.245 §5.1, §5.2) ; les boîtes
+  de style qui suivent le texte (`styl`, `hlit`, `krok`…) sont sautées (§5.17) ; texte `wvtt`
+  rendu tel quel (balises `<v>`, `<i>` comprises). Longueur qui déborde : `corrupt`.
+- **`textSamples(trackId, cues, from = 0)` → `ISample[]`** : un échantillon par phrase, un
+  échantillon vide (2 octets) pour chaque trou, dans l'ordre. Phrases qui reculent, se
+  chevauchent ou de durée nulle : `order` ; texte > 2048 octets UTF-8 : `limit` (§5.17).
+- **Ce qui est écrit** : `hdlr` `sbtl` par défaut (QuickTime ne propose que lui : essai D15),
+  `text` par `textHandler: "text"` (§5.13) ; lus tous deux, avec `subt`. En-tête `nmhd` (§5.14).
+  Une entrée `tx3g` (§5.16) : fond transparent, texte centré en bas, blanc, police `Sans-Serif`
+  déclarée par `ftab` (§5.4), corps 5 % de la hauteur vidéo (12 au moins) ; aucune boîte de
+  style. Région (`tkhd`) : largeur de la vidéo, 15 % de sa hauteur, posée en bas (« Subtitle
+  track header size and placement », QuickTime File Format), calque −1 (§5.7). `role` non nul :
+  boîte `udta`/`kind`.
+- **Ignorés** : `stpp` (TTML) et `stxt` — hors contrat.
 
 ## `nodefony/media/web/video` — le désentrelacement (WebGL)
 
@@ -430,25 +492,32 @@ undoButton.onclick = () => ui?.undo();
 
 ## Lecteur vidéo — `nodefony/media/web/player` (navigateur)
 
-| Exports                                                                                                                                                    | Sert à                                                              |
-| ---------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
-| `createPlayer`, `IPlayer`, `IPlayerOptions`, `PlayerAttach`                                                                                                | lire un HLS dans une `<video>` à soi                                |
-| `IPlayerSource`, `IPlayerState`, `PlayerPhase`, `IPlayerTimeline`, `PlayerStage`, `IPlayerAudioTrack`, `IPlayerLevel`, `PlayerEngineKind`, `IPlayerEvents` | l'état et les événements                                            |
-| `PlayerError`, `PlayerErrorCode`                                                                                                                           | l'erreur codée                                                      |
-| `probePaff`, `IPaffSample`, `PaffCapability`                                                                                                               | essayer le décodage PAFF de ce navigateur                           |
-| `manifestUrl`, `entryUrl`, `withQuery`                                                                                                                     | le contrat d'URL avec le serveur                                    |
-| `IStreamEngine`, `IEngineLoad`, `IEngineHost`, `createHlsEngine`, `createNativeEngine`, `loadHls`, `HlsClass`, `HlsSettings`                               | les moteurs (hls.js, HLS natif) : écrire un autre moteur, ou tester |
+| Exports                                                                                                                                                                                   | Sert à                                                                       |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| `createPlayer`, `IPlayer`, `IPlayerOptions`, `PlayerAttach`                                                                                                                               | lire un HLS ou un fichier dans une `<video>` à soi                           |
+| `IPlayerSource`, `IPlayerState`, `PlayerPhase`, `IPlayerTimeline`, `PlayerStage`, `IPlayerAudioTrack`, `IPlayerTextTrack`, `IPlayerLevel`, `PlayerEngineKind`, `IPlayerEvents`            | l'état et les événements                                                     |
+| `PlayerError`, `PlayerErrorCode`                                                                                                                                                          | l'erreur codée                                                               |
+| `probePaff`, `IPaffSample`, `PaffCapability`                                                                                                                                              | essayer le décodage PAFF de ce navigateur                                    |
+| `manifestUrl`, `entryUrl`, `withQuery`, `isHlsSource`                                                                                                                                     | le contrat d'URL avec le serveur ; HLS ou fichier                            |
+| `IStreamEngine`, `IEngineLoad`, `IEngineHost`, `createHlsEngine`, `createNativeEngine`, `createFileEngine`, `IFileEngineOptions`, `IFileTextModule`, `loadHls`, `HlsClass`, `HlsSettings` | les moteurs (hls.js, HLS natif, fichier) : écrire un autre moteur, ou tester |
 
-`createPlayer(video, options)` → `IPlayer`. Le moteur est choisi aussitôt, de façon asynchrone :
-par la capacité, jamais par le nom du navigateur : hls.js (chargé à la demande) si
-`Hls.isSupported()` (MSE, ou MMS sur l'iPhone récent), sinon le HLS natif si l'élément le lit ;
-rien → erreur `unsupported`. `engine: "native"` impose le natif sans charger hls.js.
+`createPlayer(video, options)` → `IPlayer`. Le moteur est choisi aussitôt, de façon asynchrone.
+D'abord, HLS ou fichier (`isHlsSource`, ADR lecteur D7) : par `source.type` s'il est donné
+(`application/vnd.apple.mpegurl` ou `audio/mpegurl` : HLS ; tout autre, `video/mp4`… : fichier),
+sinon par le chemin de l'URL (`.m3u8`, `.m3u` : HLS, RFC 8216 §4 ; tout autre : fichier). Un
+fichier prend le moteur `file` : la `<video>` le lit elle-même (`src`), la lib n'en lit que les
+sous-titres. Un HLS : par la capacité, jamais par le nom du navigateur — hls.js (chargé à la
+demande) si `Hls.isSupported()` (MSE, ou MMS sur l'iPhone récent), sinon le HLS natif si
+l'élément le lit ; rien → erreur `unsupported`. `engine: "native"` impose le natif sans charger
+hls.js ; `engine: "file"` impose le moteur fichier.
 
 | Option (`IPlayerOptions`) | Sens                                                                                                                                                                                          | Défaut                               |
 | ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------ |
-| `source`                  | `{ url, live, entry? }` — obligatoire. `entry` : le serveur répare le segment d'arrivée ; un déplacement repart d'un lecteur neuf (hls.js)                                                    | —                                    |
+| `source`                  | `{ url, live, entry?, type? }` — obligatoire. `type` : type MIME, comme `<source type>`. `entry` : le serveur répare le segment d'arrivée ; un déplacement repart d'un lecteur neuf (hls.js)  | —                                    |
 | `paff`                    | capacité PAFF déclarée au serveur (`paff=` sur l'URL du manifeste)                                                                                                                            | absente : le serveur choisit         |
-| `engine`                  | `"auto"` · `"hlsjs"` · `"native"`                                                                                                                                                             | `"auto"`                             |
+| `engine`                  | `"auto"` · `"hlsjs"` · `"native"` · `"file"`                                                                                                                                                  | `"auto"`                             |
+| `textLang`                | sous-titres montrés dès le départ (`id` ou langue, `fra`) ; fichier seulement                                                                                                                 | aucun                                |
+| `texts`                   | lire les sous-titres d'un fichier ; `false` : rien n'est chargé ni lu                                                                                                                         | `true`                               |
 | `audioLang`               | langue son prise dès le départ (`fr`, `qaa`…)                                                                                                                                                 | celle du manifeste                   |
 | `autoplay`                | lancer au chargement — un refus du navigateur est avalé (vidéo en pause, aucune erreur)                                                                                                       | `true`                               |
 | `timeshift`               | différé du direct, en secondes : pendant la pause, la suite se charge, la reprise repart où l'image s'est arrêtée ; hls.js seulement                                                          | `0`                                  |
@@ -478,6 +547,7 @@ rien → erreur `unsupported`. `engine: "native"` impose le natif sans charger h
 | `seekToLive()`            | revenir au bord du direct (HLS natif : 3 s en deçà)                                                                        |
 | `suspend()`               | pause longue du direct : plus rien ne se charge, la dernière image reste ; `reload()` reprend. Sans effet en HLS natif     |
 | `setAudioTrack(idOrLang)` | par `id` ou par langue : bascule à chaud (image continue, son coupé ~0,4 s) ; retenue pour les relances ; hls.js seulement |
+| `setTextTrack(idOrLang)`  | sous-titres montrés, par `id` ou par langue ; `null` : aucun ; retenu pour les relances ; fichier seulement                |
 | `reload()`                | relancer, erreur et compteur effacés (« Réessayer »)                                                                       |
 | `subscribe(listener)`     | appelé tout de suite avec l'état courant, puis à chaque changement ; rend de quoi se désabonner                            |
 | `on(type, listener)`      | `error`, `retry`, `emptying`, `firstframe` ; rend de quoi se désabonner                                                    |
@@ -488,10 +558,11 @@ rien → erreur `unsupported`. `engine: "native"` impose le natif sans charger h
 | Champ                              | Sens                                                                                                                                                                                                                                              |
 | ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `phase`                            | `loading` · `playing` · `waiting` (seulement après 300 ms d'attente) · `paused` · `ended` · `retrying` · `error`                                                                                                                                  |
-| `engine`                           | `"hlsjs"` · `"native"`, `null` tant qu'il n'est pas choisi                                                                                                                                                                                        |
+| `engine`                           | `"hlsjs"` · `"native"` · `"file"`, `null` tant qu'il n'est pas choisi                                                                                                                                                                             |
 | `live`, `paused`, `duration`       | `duration` vaut `0` tant qu'elle n'est pas connue                                                                                                                                                                                                 |
 | `currentTime`                      | pendant un déplacement, l'instant visé                                                                                                                                                                                                            |
 | `audioTracks`, `audioTrack`        | `{ id, lang, label, attributes? }[]` (`attributes` : les attributs `X-…` du rendu `EXT-X-MEDIA`) ; l'`id` choisi. Vide en HLS natif                                                                                                               |
+| `textTracks`, `textTrack`          | `{ id, lang, label, role }[]` (`role` : la valeur de la boîte `kind`, `subtitle`…, ou `null`) ; l'`id` montré ou `null`. Vide hors fichier                                                                                                        |
 | `levels`                           | `{ height, bitrate }[]` du manifeste                                                                                                                                                                                                              |
 | `latency`                          | retard sur le bord du direct, en secondes ; `null` hors direct                                                                                                                                                                                    |
 | `bitrate`                          | débit vidéo mesuré, en bits par seconde de média ; `null` avant le premier segment et en HLS natif                                                                                                                                                |
@@ -515,6 +586,19 @@ chargement : démarrage, relance, déplacement réparé).
 `PlayerError.detail` porte le détail du moteur pour le diagnostic (`details` de hls.js,
 `media:<code>` suivi du code `PIPELINE_ERROR_…` de Chrome, `first-frame`, `stall`, `blind`) ; le
 message est en français et ne fait pas contrat. C'est `.reason`, pas `.code`.
+
+**Les sous-titres d'un fichier** (moteur `file`, ADR lecteur D7). Chrome ne montre pas seul une
+piste `tx3g` d'un MP4 (mesuré au banc : aucune `TextTrack` sur une `<video>` nue). Le moteur charge
+alors **à la demande** (`import()`) un module de 11,8 Ko gzip — le lecteur MP4 de la lib et une
+source HTTP à plages — qu'une page HLS ne charge jamais. Il lit les pistes texte par des requêtes
+`Range` bornées (RFC 9110 §14 ; ouverture de 64 Kio, puis fenêtres de 4 Kio), les phrases
+jusqu'à 30 s devant la position (`TEXT_AHEAD_S`), et repart d'un déplacement. Chaque piste devient
+une `TextTrack` de la `<video>` (`addTextTrack`) : `subtitles`, ou `captions` pour le rôle DASH
+`caption` (W3C, « Sourcing In-band Media Resource Tracks », §2.3) ; chaque phrase un `VTTCue`
+(W3C WebVTT §9.1), le texte `tx3g` échappé (`&`, `<` : §4.2.2). Le serveur doit répondre `206`
+avec `Content-Range` ; hors origine, l'exposer (`Access-Control-Expose-Headers: Content-Range`)
+— sinon pas de sous-titres (`state.textTracks` vide), sans erreur : l'image et le son n'en
+dépendent pas. HLS (`EXT-X-MEDIA TYPE=SUBTITLES`) : pas encore.
 
 `probePaff(sample, timeoutMs = 4000)` → `Promise<PaffCapability>` (`native` · `merged` · `software`
 · `none`). `sample` = `{ init, segment, mime }` : les URL d'un segment d'initialisation et d'un
@@ -544,7 +628,8 @@ n'est déclaré à l'import. Autres exports : `NODEFONY_PLAYER_TAG`, `NODEFONY_P
 
 | Attribut     | Propriété   | Sens                                                                                  |
 | ------------ | ----------- | ------------------------------------------------------------------------------------- |
-| `src`        | `src`       | URL du manifeste ; vide : aucun lecteur                                               |
+| `src`        | `src`       | URL du manifeste ou du fichier ; vide : aucun lecteur                                 |
+| `type`       | `type`      | type MIME de la source (`video/mp4`…) ; absent : déduit du chemin (`isHlsSource`)     |
 | `live`       | `live`      | un direct                                                                             |
 | `entry`      | `entry`     | VOD au segment d'arrivée réparé par le serveur (hls.js)                               |
 | `paff`       | `paff`      | `native` · `merged` · `software` · `none` ; `""` ou toute autre valeur : non déclarée |
@@ -566,7 +651,8 @@ programmée : après `src = …`, `load()` puis `play()` trouve le lecteur.
 null`), `options` (`INodefonyPlayerOptions` = `IPlayerOptions` sans `source`, `paff`,
   `autoplay`, `audioLang`), `labels` (`Partial<INodefonyPlayerLabels>`, complété par les libellés
   français par défaut), `canvasRenderer` (`(video, canvas) => { stop() } | null` : le canvas est
-  montré s'il rend une poignée), `setAudioTrack(idOrLang)`, `seekToLive()`, `suspend()`,
+  montré s'il rend une poignée), `setAudioTrack(idOrLang)`, `setTextTrack(idOrLang | null)`,
+  `textTracks` (ceux de la `<video>` : les sous-titres d'un fichier y sont posés), `seekToLive()`, `suspend()`,
   `reload()`, `toggleFullscreen()` (l'élément entier ; iPhone : la `<video>` seule).
 - **Événements** : ceux de la `<video>` (`NODEFONY_PLAYER_MEDIA_EVENTS` : `play`, `pause`,
   `playing`, `waiting`, `timeupdate`, `volumechange`, `ended`…) relayés tels quels, SANS bulle ;
@@ -633,6 +719,25 @@ declare module "svelte/elements" {
   }
 }
 ```
+
+**Dans chaque front** — la balise est du HTML standard (Custom Elements, HTML « Custom
+elements ») : tout front qui affiche du HTML l'affiche. La lib ne livre **aucun** adaptateur de
+framework, et c'est voulu (ADR du lecteur, D1-D2) : toute l'intelligence est dans le moteur, une
+correction vaut pour tous les fronts.
+
+| Front    | Ce qu'il faut                                                                                                                   |
+| -------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| HTML, JS | `defineNodefonyPlayer()` une fois, puis la balise                                                                               |
+| Svelte 5 | rien de plus ; pour le typage du gabarit, la déclaration ci-dessus (l'application de l'application d'origine s'en sert)                     |
+| React 19 | rien de plus (React 19 gère les éléments personnalisés) ; typage : déclarer la balise dans `JSX.IntrinsicElements`              |
+| Vue 3    | dire au compilateur que la balise vient du navigateur : `compilerOptions.isCustomElement: (tag) => tag.startsWith("nodefony-")` |
+| Angular  | `schemas: [CUSTOM_ELEMENTS_SCHEMA]` sur le composant qui l'emploie                                                              |
+
+Seule l'application Svelte est essayée ; React, Vue et Angular suivent leur documentation, sans
+essai dans ce dépôt. Sans la balise, `createPlayer(video, { source })` pilote une `<video>`
+ordinaire pour des commandes à soi. Un petit adaptateur (hook React, composable Vue, une vingtaine
+de lignes qui relaient `subscribe` dans l'état du framework) ne s'écrit **qu'à la demande d'une
+application** (ADR du lecteur, D3), sur le modèle de `nodefony/react` ou `nodefony/vue`.
 
 ## L'assistant serveur — `nodefony/media/server` (isomorphe)
 

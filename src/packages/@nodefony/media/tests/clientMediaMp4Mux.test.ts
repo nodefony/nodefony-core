@@ -315,7 +315,11 @@ describe("mp4 — la table des codecs : hors d'elle, `unsupported` à `addTrack`
       for (const name of ["opus.mp4", "av1.mp4", "vp9.mp4"]) {
         const source = await read(mp4Fixture(name));
         const [track] = source.info.tracks;
-        if (track === undefined || track.kind === "metadata")
+        if (
+          track === undefined ||
+          track.kind === "metadata" ||
+          track.kind === "text"
+        )
           throw new Error("piste absente");
         let bare: INewTrack =
           track.kind === "audio"
@@ -355,9 +359,10 @@ describe("mp4 — la table des codecs : hors d'elle, `unsupported` à `addTrack`
         writeFileSync(out, bytes);
         expect(ffmpegDecodeErrors(out), name).toBe("");
         const again = (await read(bytes)).info.tracks[0];
-        expect(again?.kind !== "metadata" && again?.config.codec).toBe(
-          track.config.codec,
-        );
+        expect(
+          (again?.kind === "audio" || again?.kind === "video") &&
+            again.config.codec,
+        ).toBe(track.config.codec);
         // Opus : l'amorçage dit par la piste devient le pré-saut de `dOps`.
         if (again?.kind === "audio")
           expect(again.delay?.primingFrames).toBe(312);

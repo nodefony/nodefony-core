@@ -1,0 +1,57 @@
+# Pièges par domaine — spatialisation, conteneurs
+
+> **Maintenance** : vérité courante, jamais un journal — comme le `SKILL.md`, dont cette page
+> porte le détail (§ 5).
+
+- **Spatialisation** (`references/api.md`, `…/web/spatial` et `…/web/spatial/ui`) :
+  - **5.1 ou 7.1 sans la sortie qui va avec** : `listen("speakers")` lève `SpatialError`
+    `channels` si `destination.maxChannelCount` ne suffit pas — jamais un repli silencieux. Lire
+    `maxChannelCount` d'abord : il vaut ce que le système déclare pour la sortie (un ampli en HDMI
+    compris).
+  - **Au-delà du 5.1, le navigateur ne sait pas mélanger** : les bus multicanaux sont en
+    `channelInterpretation = "discrete"`. Ne pas brancher un nœud à soi entre deux sans le
+    régler pareil.
+  - **L'enregistrement et les flux restent stéréo**, et ce n'est pas un repli : ils prennent le
+    jumeau stéréo du bus (`twin`), le mix tel qu'il sonnerait en mode stéréo. Les places 3D ne
+    sont pas dans le fichier : l'enregistrement de scène n'est pas livré.
+  - **Une tranche placée n'écoute plus sa balance** : `pan(v)` y devient
+    `place({ azimuth: asin(v) })`, l'arrière replié sur l'avant. Restaurer une place par
+    `place(state.position)`, jamais par `pan(state.pan)`.
+  - **Sans `spatial: consolePlacement`**, la console reste stéréo : `place`, `diffuse` et
+    `listen` autre que `"stereo"` lèvent `MediaGraphError` `unsupported`. C'est voulu (le poids
+    du placement n'est chargé que si on l'injecte).
+  - **La fenêtre de placement ne touche pas au son** : elle rend un `patch` à `onPlace`, et c'est
+    l'application qui appelle `place`. Une place passe par `setPosition`, jamais par
+    `setSources` (qui refait les vignettes). Au changement de densité d'écran, rappeler
+    `resize()`.
+  - **Le pointeur d'abord** : glisser à la souris, au trackpad, au doigt ; le double-clic et le
+    clavier sont des raccourcis. Poser des boutons visibles pour `front()` et `undo()`. Pointeur
+    imprécis (télécommande gyroscopique) : `grabRadius` et `snapDegrees`.
+  - **Des touches à l'application** (télécommande prise par sa navigation) : `ui.step(axe,
+signe)`, jamais `stepPlacement` puis `place` à la main — sans quoi ni rond pointillé ni
+    `undo()`. Un geste de pas se clôt après `stepPauseMs` (1500 ms) sans pas.
+  - **Son focus à elle** : la navigation de l'application porte le focus sur le palet →
+    `ui.showFocus(true)` ; compter sur `canvas.focus()` ne montre rien sans `:focus-visible`.
+  - **« Parle »** : `ui.setActive(id, on)` dans le `onChange` du témoin de parole, au
+    changement ; jamais une boucle par image, jamais un détecteur de plus pour la fenêtre.
+  - **Palets confondus** : un nom par groupe (« Basse +10 »), chaque palet à sa place. N'écarter
+    ni ne réécrire les noms soi-même : qui est là se lit dans `aria-valuetext` ou
+    `ui.painter.crowd(frame, i)`.
+- **Conteneurs** (`references/api.md`, « Les conteneurs ») :
+  - **Le PCM ne passe pas par `AudioDecoder`** : dans Chrome 158, décoder du `pcm-s24` puis
+    lire l'`AudioData` (`copyTo`, f32 comme format natif) **bloque le fil principal** de la page
+    (mesuré le 2026-12-11). Le PCM n'a rien à décompresser : convertir ses octets soi-même.
+  - **Chrome lit le FLAC, il ne l'écrit pas** : `AudioEncoder` refuse `flac` (mesuré, 44,1 à
+    96 kHz). Le décodage, lui, est sans perte en 2, 6 et 8 canaux, 16 et 24 bits.
+  - **L'amorçage n'est pas appliqué** : `track.delay.primingFrames` (Opus, AAC) est rendu, à
+    l'appelant de jeter ces trames — sinon le son est décalé et commence par un clic.
+  - **L'ordre des canaux est celui du fichier** (`track.channelOrder`), jamais réordonné : un
+    5.1 FLAC met les surrounds en arrière (`BL BR`), le 5.1 de la lib en latéral (`SL SR`).
+  - **Un échantillon lu est une vue** sur la fenêtre de lecture (256 Kio) : le garder retient la
+    fenêtre entière ; `slice()` ce qui doit durer. À l'écriture, l'inverse : les octets sont lus
+    à la fermeture du fragment, ne pas réutiliser le tampon avant.
+  - **L'extension ne compte pas** : seul le début du fichier décide (`signature` sinon).
+  - **Sans `writeAt`** (cible qui ne revient pas en arrière : flux réseau), la durée totale du
+    fichier fragmenté reste inconnue des lecteurs qui ne lisent que l'en-tête.
+  - **Sous-titres en `sbtl` par défaut** : QuickTime ne propose que lui ; `textHandler: "text"`
+    pour la norme 3GPP stricte. Phrases par `textSamples()` : chevauchement → `order`.

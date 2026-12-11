@@ -16,6 +16,8 @@ const TONE = "-f lavfi -i sine=f=440:r=48000:d=1";
 /** Pour le PCM, qui pèse : un dixième de seconde. */
 const SHORT = "-f lavfi -i sine=f=440:r=48000:d=0.1";
 const X264 = "-c:v libx264 -preset veryfast -bf 2 -g 12 -pix_fmt yuv420p";
+/** Les phrases des fixtures de sous-titres : `phrases.vtt`, dans ce dossier (`$DIR`). */
+const PHRASES = "-i $DIR/phrases.vtt";
 /** Une impulsion par canal : le canal `c` claque à la trame `100 × (c + 1)`. */
 const impulses = (channels: number, layout: string): string =>
   `-f lavfi -i aevalsrc=${Array.from(
@@ -58,6 +60,10 @@ export const MP4_FIXTURES: Readonly<Record<string, string | undefined>> = {
   "ac3.mp4": `${TONE} -ac 6 -c:a ac3 -b:a 192k`,
   "eac3.mp4": `${TONE} -ac 6 -c:a eac3 -b:a 192k`,
   "mp3.mp4": `${TONE} -c:a libmp3lame -b:a 48k`,
+  // Sous-titres `mov_text` (tx3g) depuis `phrases.vtt` (à côté) : une
+  // phrase sur deux lignes en UTF-8, deux phrases bout à bout, un trou.
+  "avc-aac-movtext.mp4": `${VIDEO} ${TONE} ${PHRASES} ${X264} -c:a aac -b:a 48k -c:s mov_text -metadata:s:s:0 language=fra`,
+  "movtext-fragmented.mp4": `${VIDEO} ${PHRASES} ${X264} -c:s mov_text -metadata:s:s:0 language=fra -movflags +frag_keyframe+empty_moov+default_base_moof`,
 };
 
 /** Refabrique une fixture par sa commande (déterministe : `-bitexact`, un fil). */
@@ -71,7 +77,7 @@ export function makeMp4Fixture(name: string): void {
       "-loglevel",
       "error",
       "-y",
-      ...args.split(" "),
+      ...args.split(" ").map((arg) => arg.replace("$DIR", MP4_DIR)),
       "-threads",
       "1",
       "-fflags",

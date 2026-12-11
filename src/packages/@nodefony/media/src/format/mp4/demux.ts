@@ -25,6 +25,7 @@ import type {
   IMediaInfo,
   ISample,
   ITrack,
+  ITrackRole,
 } from "../core/types";
 import { boxAt, boxes } from "./boxes";
 import { cString, readEntry } from "./entry";
@@ -92,6 +93,8 @@ interface IBuild {
   duration: number;
   language?: string;
   label?: string;
+  /** La boîte `kind` (14496-12, dans `udta`), brute. */
+  role: ITrackRole | null;
   handler: string;
   stsd: DataView | null;
   stsdAt: number;
@@ -208,8 +211,12 @@ class Cursor implements IHead {
       // Un morceau vide ferait tourner le parcours sur place.
       if (this.#left === 0) throw fail("corrupt", t.at);
       // Une seule description par piste : la première. Une autre changerait
-      // la configuration en cours de route.
-      if (stsc.v.getUint32(this.#chunkRun * 12 + 8) !== 1)
+      // la configuration en cours de route — sauf en texte, où elle ne
+      // change que le style (même type d'entrée, vérifié par `#finish`).
+      if (
+        stsc.v.getUint32(this.#chunkRun * 12 + 8) !== 1 &&
+        t.entry?.kind !== "text"
+      )
         throw fail("unsupported", t.at);
       this.#end = t.wide
         ? bounded("mp4", t.at, () => u64(chunks.v, this.#chunk * 8))
@@ -424,6 +431,7 @@ export class Mp4Demuxer implements IDemuxer {
           timescale: 0,
           duration: 0,
           handler: "",
+          role: null,
           stsd: null,
           stsdAt: 0,
           stts: null,
@@ -499,7 +507,11 @@ export class Mp4Demuxer implements IDemuxer {
         const label = body.getUint32(4) === 0 ? cString(body, 24)[0] : "";
         if (label !== "") t.label ??= label;
       } else if (b.type === "name") t.label = cString(body, 0)[0];
-      else if (b.type === "elst") {
+      else if (b.type === "kind") {
+        // `KindBox` (14496-12, boxes.json) : `schemeURI` puis `value`, deux chaînes.
+        const [scheme, next] = cString(body, 4);
+        t.role = { scheme, value: cString(body, next)[0] };
+      } else if (b.type === "elst") {
         const table = this.#table(body, 4, 12 + wide, at);
         for (let i = 0; i < table.n && t.edit === null; i++) {
           const p = i * (12 + wide);
@@ -570,7 +582,15 @@ export class Mp4Demuxer implements IDemuxer {
     const stsd = t.stsd;
     if (stsd === null || stsd.getUint32(4) === 0) return;
     let reference = 1;
+    let first = "";
     for (const b of boxes(stsd, 8, stsd.byteLength, t.stsdAt)) {
+      if (first !== "") {
+        // Plusieurs descriptions d'une piste texte (`09_text.mp4`) : seul le
+        // style change d'une à l'autre, pas la façon de lire le texte.
+        if (b.type !== first) throw fail("unsupported", t.stsdAt + b.start);
+        continue;
+      }
+      first = b.type;
       reference = stsd.getUint16(b.body + 6);
       t.entry = readEntry(
         within(stsd, b.body, b.end),
@@ -580,7 +600,7 @@ export class Mp4Demuxer implements IDemuxer {
         t.stsdAt + b.body,
         this.#notes,
       );
-      break;
+      if (t.entry?.kind !== "text") break;
     }
     if (t.entry === null) return;
     // L'entrée d'échantillon désigne son entrée de `dref` (`data_reference_index`).
@@ -618,6 +638,14 @@ export class Mp4Demuxer implements IDemuxer {
     };
     if (entry.kind === "metadata")
       return { ...base, kind: "metadata", webCodecs: false, mime: entry.mime };
+    if (entry.kind === "text")
+      return {
+        ...base,
+        kind: "text",
+        webCodecs: false,
+        codec: entry.codec,
+        role: t.role,
+      };
     const webCodecs = inWebCodecs(entry.config.codec);
     if (entry.kind === "video")
       return {
@@ -710,7 +738,8 @@ export class Mp4Demuxer implements IDemuxer {
               base = u64(body, p);
               p += 8;
             } else if ((flags & 0x20000) !== 0) base = at;
-            if (field(2, 1) !== 1) throw fail("unsupported", at);
+            if (field(2, 1) !== 1 && t.entry?.kind !== "text")
+              throw fail("unsupported", at);
             defaults = [
               field(8, t.trex[0]),
               field(0x10, t.trex[1]),
@@ -1149,3 +1178,5 @@ export class Mp4Demuxer implements IDemuxer {
     return Promise.resolve();
   }
 }
+
+export { readTextSample } from "./text";

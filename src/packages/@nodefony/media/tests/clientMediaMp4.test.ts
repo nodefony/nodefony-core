@@ -129,6 +129,19 @@ describe.skipIf(!FFMPEG)(
             expect(mine.duration).toBeLessThan(last.duration);
             theirs[theirs.length - 1] = { ...last, duration: mine.duration };
           }
+          // Sous-titres (`mov_text`) : ffmpeg dit clé tout paquet de
+          // sous-titres, la lib suit `trun` (ffmpeg y écrit ses échantillons
+          // vides « non sync ») ; et le dernier échantillon, de durée nulle
+          // dans `stts`, reçoit chez ffprobe une durée tirée du film. La lib
+          // rend le conteneur.
+          if (track.kind === "text") {
+            theirs.forEach((p, k) => {
+              theirs[k] = { ...p, key: ours[k]?.key ?? p.key };
+            });
+            const tail = theirs.at(-1);
+            if (tail !== undefined && ours.at(-1)?.duration === 0)
+              theirs[theirs.length - 1] = { ...tail, duration: 0 };
+          }
           expect(ours).toEqual(theirs);
         });
         // Ordre de décodage : dans chaque piste le dts ne recule jamais.
@@ -159,6 +172,7 @@ describe.skipIf(!FFMPEG)(
         pcm_s24le: "pcm-s24",
         pcm_f32le: "pcm-f32",
         pcm_s16be: "pcm-s16be",
+        mov_text: "tx3g",
       };
       return Promise.all(
         Object.keys(MP4_FIXTURES).map(async (name) => {
@@ -173,6 +187,11 @@ describe.skipIf(!FFMPEG)(
               `${name} ${String(stream.codec_name)}`,
             ).toBeDefined();
             if (track.kind === "metadata") throw new Error("inattendu");
+            if (track.kind === "text") {
+              expect([family, track.codec]).toEqual(["tx3g", "tx3g"]);
+              expect(track.language).toBe("fra");
+              return;
+            }
             expect(track.config.codec.startsWith(family ?? "?")).toBe(true);
             expect(track.timescale).toBe(
               Number(String(stream.time_base).split("/")[1]),
@@ -227,14 +246,20 @@ describe("mp4 — les chaînes de codec de WebCodecs, exactes", () => {
     ["pcm-twos.mov", "pcm-s16be"],
   ])("%s est décrit (%s), serveur seulement", async (name, codec) => {
     const [track] = (await fixture(name)).tracks;
-    expect(track?.kind !== "metadata" && track?.config.codec).toBe(codec);
+    expect(
+      (track?.kind === "audio" || track?.kind === "video") &&
+        track.config.codec,
+    ).toBe(codec);
     expect(track?.webCodecs).toBe(false);
   });
 
   it("les descriptions sont celles qu'attend WebCodecs : avcC, hvcC, av1C, ASC, OpusHead, fLaC", async () => {
     const head = async (name: string): Promise<string> => {
       const [t] = (await fixture(name)).tracks;
-      const d = t?.kind === "metadata" ? undefined : t?.config.description;
+      const d =
+        t?.kind === "audio" || t?.kind === "video"
+          ? t.config.description
+          : undefined;
       return String.fromCharCode(...(d ?? new Uint8Array(0)).subarray(0, 8));
     };
     expect((await head("opus.mp4")).startsWith("OpusHead")).toBe(true);

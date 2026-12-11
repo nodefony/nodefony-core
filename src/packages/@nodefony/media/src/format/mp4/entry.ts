@@ -36,7 +36,18 @@ export interface IMetadataEntry {
   readonly kind: "metadata";
   readonly mime: string;
 }
-export type Entry = IAudioEntry | IVideoEntry | IMetadataEntry;
+export interface ITextEntry {
+  readonly kind: "text";
+  readonly codec: "tx3g" | "wvtt";
+}
+export type Entry = IAudioEntry | IVideoEntry | IMetadataEntry | ITextEntry;
+
+/**
+ * Les gestionnaires d'une piste de sous-titres : `text` (3GPP TS 26.245
+ * §5.13), `sbtl` (« Subtitle media », QuickTime File Format d'Apple),
+ * `subt` (14496-12, handlers.json « Subtitles »). Lus tous trois, sans note.
+ */
+const TEXT_HANDLERS: ReadonlySet<string> = new Set(["text", "sbtl", "subt"]);
 
 /** Une chaîne terminée par un zéro, en UTF-8 ; rend aussi l'adresse qui suit. */
 export function cString(v: DataView, at: number): [string, number] {
@@ -47,8 +58,9 @@ export function cString(v: DataView, at: number): [string, number] {
 
 /**
  * Lit une entrée d'échantillon. `handler` : le type de `hdlr` (`soun`, `vide`,
- * `meta`) ; toute autre piste rend `null` (texte, repères temporels, indices :
- * hors contrat). Un codec hors de la table est DÉCRIT par son type d'entrée.
+ * `meta`, `text`/`sbtl`/`subt`) ; toute autre piste rend `null` (repères
+ * temporels, indices : hors contrat), comme une piste texte d'une autre
+ * entrée que `tx3g` ou `wvtt` (`stpp`, `stxt`). Un codec hors de la table est DÉCRIT par son type d'entrée.
  * Lève `unsupported` sur un contenu chiffré ; `RangeError` hors de l'entrée
  * (à appeler sous `bounded`).
  *
@@ -65,6 +77,10 @@ export function readEntry(
 ): Entry | null {
   if (type === "enca" || type === "encv")
     throw new FormatError("unsupported", "mp4", base);
+  if (TEXT_HANDLERS.has(handler))
+    return type === "tx3g" || type === "wvtt"
+      ? { kind: "text", codec: type }
+      : null;
   if (handler === "meta") {
     if (type !== "mett") return null;
     const [, next] = cString(v, 8);
@@ -212,11 +228,50 @@ export interface IWrittenEntry {
 }
 
 /**
+ * La région d'une piste de sous-titres, d'après la taille affichée de la
+ * vidéo (`width` × `height`, 0 sans vidéo) :
+ *
+ * - largeur de la vidéo, hauteur 0,15 × la sienne, posée par la matrice à
+ *   0,85 × sa hauteur : la règle d'Apple pour une piste `sbtl` sans
+ *   « Vertical Placement » (QTFF, « Subtitle track header size and
+ *   placement » : place pour deux lignes, en bas de l'image) — et une région
+ *   3GPP ordinaire (TS 26.245 §5.7 : taille dans `tkhd`, position par `tx`,
+ *   `ty` entiers) ;
+ * - taille de police 5 % de la hauteur de la vidéo, la taille par défaut
+ *   d'une phrase WebVTT (W3C WebVTT §7.4 : « 5vh sans-serif »), jamais sous
+ *   12 (la taille que tout terminal sait rendre, TS 26.245 §5.4) ni au-delà
+ *   d'un octet (§5.15).
+ */
+export function textRegion(
+  width: number,
+  height: number,
+): { width: number; height: number; ty: number; font: number } {
+  const tall = Math.round(height * 0.15);
+  return {
+    width: Math.round(width),
+    height: tall,
+    ty: Math.round(height) - tall,
+    font: Math.min(255, Math.max(12, Math.round(height * 0.05))),
+  };
+}
+
+/**
+ * La police de la table `ftab` : un des trois noms que tout terminal
+ * reconnaît (TS 26.245 §5.4, écrit « Sans-Serif » ; §5.16 l'écrit
+ * « Sans-serif »).
+ */
+const TX3G_FONT = "Sans-Serif";
+
+/**
  * Écrit le `stsd` d'une piste : son entrée d'échantillon, et la boîte de
  * configuration que donne la table des codecs. `null` si aucun codec de la
- * table ne sait écrire cette piste.
+ * table ne sait écrire cette piste. `frame` : la taille affichée de la vidéo
+ * du film, pour la région d'une piste de sous-titres.
  */
-export function writeEntry(track: INewTrack): IWrittenEntry | null {
+export function writeEntry(
+  track: INewTrack,
+  frame: readonly [number, number] = [0, 0],
+): IWrittenEntry | null {
   const w = new Writer();
   const entry = (type: string, body: () => void): Writer =>
     w.box(type, () => {
@@ -227,7 +282,25 @@ export function writeEntry(track: INewTrack): IWrittenEntry | null {
   let version = 0;
   if (track.kind === "metadata")
     entry("mett", () => w.u8(0).text(track.mime).u8(0));
-  else if (track.kind === "audio") {
+  else if (track.kind === "text") {
+    // `wvtt` ne s'écrit pas (D15 : ffmpeg ne le relit pas).
+    if (track.codec !== "tx3g") return null;
+    const region = textRegion(...frame);
+    // `TextSampleEntry('tx3g')`, TS 26.245 §5.16.
+    entry("tx3g", () => {
+      // displayFlags 0 : ni défilement ni karaoké. Justification : centrée
+      // (1) à l'horizontale, en bas (−1) à la verticale. Fond transparent
+      // (alpha 0, §5.6). Boîte de texte par défaut = la région (`BoxRecord`
+      // top, left, bottom, right).
+      w.u32(0).u8(1).u8(0xff).u32(0);
+      w.u16(0).u16(0).u16(region.height).u16(region.width);
+      // Style par défaut (`StyleRecord`, §5.15) : startChar = endChar = 0,
+      // police 1, sans style, blanc opaque (W3C WebVTT §7.4 : « rgba(255,255,255,1) »).
+      w.u16(0).u16(0).u16(1).u8(0).u8(region.font).u32(0xffffffff);
+      // « A font table shall follow » (§5.16) : une police, n° 1.
+      w.box("ftab", () => w.u16(1).u16(1).u8(TX3G_FONT.length).text(TX3G_FONT));
+    });
+  } else if (track.kind === "audio") {
     const { sampleRate, numberOfChannels } = track.config;
     for (const c of AUDIO_CODECS) found ??= c.write(track.config, track);
     if (found === null) return null;

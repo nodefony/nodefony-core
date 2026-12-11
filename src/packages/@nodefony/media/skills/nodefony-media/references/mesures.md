@@ -99,3 +99,49 @@ Biais connus :
 - **Le temps d'un zap** : `state.timeline` du lecteur (manifeste, premier segment, remis au
   décodeur, première image) ET le temps d'ouverture du serveur, côte à côte — l'un sans l'autre
   désigne le mauvais coupable (`video.md` « Le direct »).
+
+## Prouver sous Node et au navigateur
+
+Détail du § 7 du `SKILL.md`.
+
+- **Sous Node, rendu réel** : `node-web-audio-api` (devDependency, version exacte) rend le graphe
+  dans un `OfflineAudioContext` — passer la fabrique par `createContext`. Un test de fondu doit
+  **tomber** si l'on remplace la rampe par un saut : mesurer le plus grand écart entre deux
+  échantillons voisins du rendu. Ni `<audio>`/`<video>` (pas de `MediaElementAudioSourceNode`), ni
+  `MediaRecorder` n'existent sous Node. Les pièges de `node-web-audio-api` (2.2.0) :
+  - l'importer par son nom (`from "node-web-audio-api"`) ; ses classes sont typées comme celles
+    du DOM. `AudioWorkletNode` n'est pas global : le poser (`vi.stubGlobal`) pour le code qui
+    l'attend ;
+  - `getChannelData()` rend une vue que le moteur peut libérer ou réécrire : copier par
+    `copyFromChannel()` avant de mesurer ;
+  - `OfflineAudioContext.suspend(t)` est parfois rejeté (enregistrement asynchrone : attendre
+    ~20 ms, réessayer), ou échoue EN SILENCE — le geste programmé n'a pas lieu : refaire la
+    scène (trois fois au plus), ne jamais juger un rendu dont un geste a manqué ;
+  - les messages vers le port d'un worklet arrivent en retard : attendre l'accusé du processeur
+    avant `startRendering()` ou `resume()` ;
+  - un geste posé pile sur une frontière de bloc (128 trames) cache un saut : décaler ; un témoin
+    « aveugle » se fait sur UN son (plusieurs sons s'annulent) ; un test anti-clic d'égaliseur se
+    fait sur une COUPE (le clic y est, pas à la montée) ;
+  - le code d'un processeur de worklet, chargé par `blob:`, échappe à la couverture : appeler le
+    processeur directement avec un `AudioWorkletGlobalScope` factice ;
+  - un rendu lourd dépasse les 5 s par défaut d'un test : délai de 30 s.
+- **Au navigateur**, ce que Node ne prouve pas : élément branché, politique de lecture automatique,
+  `AudioWorklet`, session (`unlock()` avec et sans geste), lecteur vidéo — avec `nodefony-browser`.
+  Les pièges d'un banc :
+  - `element.click()` en JavaScript n'est PAS une activation : `unlock()` reste `suspended`,
+    `play()` avec le son rejette. Un vrai geste : le clic du pilote, ou CDP
+    `Input.dispatchMouseEvent` ; pour le plein écran, CDP `Runtime.evaluate` avec
+    `userGesture: true` ;
+  - ouvrir une vraie page de l'application en `http://127.0.0.1` : `about:blank` n'a pas
+    `VideoDecoder` ; `https://localhost` a échoué là où `127.0.0.1` passe (cause **supposée** :
+    `::1`) ; une page d'erreur (`default-src 'none'`) ou `data:` bloque le média ;
+  - ne pas contourner la CSP (`bypassCSP`) : un refus de production passerait inaperçu ;
+  - un avertissement de console fait échouer le banc ; tester le build SERVI, pas seulement le
+    serveur de développement (un `.wasm` servi en développement peut répondre 404 en production :
+    extensions de la route des statiques) ;
+  - un banc qui empaquette lui-même ses modules définit `process.env.NODE_ENV`, absent du
+    navigateur ;
+  - **sans écran ≠ cible** : Chrome sans écran décode en logiciel, dessine sur le processeur, a
+    parfois une horloge audio figée et une sortie muette ; le vrai Chrome essaie le décodeur
+    matériel puis le logiciel. Un refus de décodage se juge dans le vrai navigateur, par
+    `chrome://media-internals` (ou DevTools, onglet Media), seul juge.

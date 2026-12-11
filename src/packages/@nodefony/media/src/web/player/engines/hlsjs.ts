@@ -406,6 +406,8 @@ export function createHlsEngine(
       hls.audioTrack = Number(id);
     },
     latency: () => (hls === null ? null : hls.latency),
+    // Les sous-titres d'un HLS (`EXT-X-MEDIA TYPE=SUBTITLES`) : pas encore (D7).
+    selectText: () => undefined,
     nextSegment(t) {
       for (const s of segments) if (s.start > t + 0.5) return s.start;
       return null;
