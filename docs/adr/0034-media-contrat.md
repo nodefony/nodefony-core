@@ -2231,6 +2231,11 @@ règlent à l'étape 2, sur la vraie console). Elle montre les tranches à
 image (vignette, PRÊT / ANTENNE, type son et type image), les sources de
 l'onglet Sources (webcam, fichier, partage d'écran, canvas 3D et tableau
 blanc, visio simulée), le Master image et la fenêtre de chaque image.
+**Ce n'est pas une spécification** : ses tranches son sont simplifiées
+(manquent entre autres les envois AUX, PLACE / DIFFUSION, DUCK, N-1,
+l'état protégé complet, les tranches compactes et téléphone). La tranche
+de référence reste `ConsoleStrip.svelte` : l'image lui AJOUTE une
+vignette, PRÊT / ANTENNE et un type image, elle ne lui retire rien.
 
 **Ordre** : 1. REC MP4 (D15, en cours) ; 2. master image et tranches à
 image (chaîne, webcam, fichier) ; 3. partage d'écran et canvas ; 4. le
