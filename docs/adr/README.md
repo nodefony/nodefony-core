@@ -47,3 +47,4 @@ status: stable
 | [0029](0029-travailler-en-demandes-de-fusion.md)              | Travailler en demandes de fusion — branches longues, maintenance et publication               | accepted | 2026-11-21 |
 | [0030](0030-services-portes-par-le-superviseur.md)            | Services portés par le superviseur de développement — un hôte, un plan, des états poussés     | accepted | 2026-11-23 |
 | [0031](0031-messages-sortants.md)                             | Messages sortants — courriel, SMS, poussée et application, par un module complet              | proposed | 2026-11-29 |
+| [0032](0032-modules-charges-selon-le-profil.md)               | Modules chargés selon le profil d'exécution — un module qui ne sert que le trafic se déclare  | proposed | 2026-12-11 |
