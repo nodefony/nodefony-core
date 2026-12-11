@@ -1724,12 +1724,29 @@ décidé par l'auteur]. Poids minifié puis gzip (`esbuild --bundle --minify`,
 
 **B, retenu :**
 
-- **une piste audio par source** : FLAC dans ISO BMFF (`fLaC`/`dfLa`) ;
-  **repli PCM brut** (`ipcm`, ISO/IEC 23003-5, 24 bits) si l'encodeur ou le
-  décodeur FLAC de WebCodecs manque dans un navigateur [NV, à mesurer
-  d'abord]. Le PCM se relit sans décodeur (`pcm-s24`, description omise) ;
-  le serveur peut recompresser en FLAC plus tard sans toucher aux
-  événements ;
+- **une piste audio par source, toujours en PCM brut 24 bits** (`ipcm`,
+  ISO/IEC 23003-5, boîte `chnl`) [décidé par l'auteur le 2026-12-11, sur
+  mesure] : une seule façon d'écrire, dans tous les navigateurs. Le serveur
+  peut recompresser en FLAC plus tard sans toucher aux événements. La lecture
+  de FLAC dans un MP4 (`fLaC`/`dfLa`) reste prise en charge : c'est le format
+  des fichiers des autres.
+
+  **Mesure du 2026-12-11** (Chrome 158, macOS, banc WebCodecs : signal
+  entier connu de 600 trames à 48 kHz, comparé échantillon par
+  échantillon) :
+
+  | Essai                                            | Résultat                                             |
+  | ------------------------------------------------ | ---------------------------------------------------- |
+  | décoder du FLAC, 2, 6 et 8 canaux, 16 et 24 bits | **oui**, 0 écart, ordre des canaux conservé          |
+  | encoder du FLAC, 44,1, 48 et 96 kHz              | **non** : `isConfigSupported` refuse                 |
+  | décoder `pcm-s24` puis `AudioData.copyTo`        | **bloque le fil principal** (f32-planar comme natif) |
+  | décoder `pcm-s16`                                | oui, 0 écart                                         |
+
+  Conséquences : sans encodeur FLAC dans Chrome, le PCM était nécessaire de
+  toute façon ; et le PCM se relit **sans WebCodecs**, par conversion des
+  octets dans la lib (jamais `pcm-s24` par `AudioDecoder`). Safari : à
+  mesurer, sans effet sur ce choix (seulement sur la lecture de FLAC) ;
+
 - **une piste de métadonnées horodatées** (`mett`, `mime_format`
   `application/vnd.nodefony.scene+json`) : l'en-tête de scène (`IScene` sans
   ses événements) au début [emplacement exact : boîte de configuration de
