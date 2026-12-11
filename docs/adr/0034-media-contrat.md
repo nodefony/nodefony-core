@@ -2128,6 +2128,89 @@ réutilisable pour la scène.
 contexte audio. Preuve au banc Chrome : une source à flash et bip
 simultanés, enregistrée, écart mesuré par ffprobe < 1 image (40 ms).
 
+### D16 — L'image dans la console : une source, trois formes [décidé par l'auteur le 2026-12-11 ; conçu]
+
+**Le besoin.** La console mêle déjà des sons ; elle reçoit aussi des
+images : une chaîne, une webcam, un fichier, et demain un partage
+d'écran, une scène 3D WebGL, un tableau blanc, les participants d'une
+visio. Un mélangeur d'images en sort UN programme (le « master image »),
+que l'enregistreur (`nodefony/media/web/capture`, D15) écrit avec le
+master son.
+
+**Le principe : le mélangeur ne connaît qu'« une source qui donne des
+images ».** Le navigateur n'en donne que sous trois formes ; la lib les
+ramène à un seul contrat, `IImageSource`, par trois adaptateurs :
+
+| Forme                                   | Adaptateur   | Sources                                                                               |
+| --------------------------------------- | ------------ | ------------------------------------------------------------------------------------- |
+| `HTMLVideoElement`                      | `fromVideo`  | chaîne, fichier                                                                       |
+| `MediaStreamTrack` vidéo                | `fromTrack`  | webcam (`getUserMedia`), partage d'écran (`getDisplayMedia`), piste reçue d'une visio |
+| `HTMLCanvasElement` / `OffscreenCanvas` | `fromCanvas` | 3D WebGL, tableau blanc, tout ce qu'une page dessine                                  |
+
+Brancher une nouvelle sorte de source, c'est choisir l'adaptateur : le
+mélangeur et l'enregistreur ne changent pas. La lib ne fait ni la 3D ni
+le tableau blanc : elle PREND leur canvas.
+
+Sources à relire à l'écriture [NV] : W3C WebCodecs (constructeur
+`VideoFrame` depuis une image du DOM, refus d'une image non
+« origin-clean ») ; W3C Media Capture and Streams (`MediaStreamTrack`) ;
+W3C Screen Capture (`getDisplayMedia`) ; W3C Media Capture from DOM
+Elements (`captureStream`) ; W3C MediaStreamTrack Insertable Media
+Processing (`MediaStreamTrackProcessor`). La spécification WebCodecs
+elle-même n'est pas dans `skill/references/w3c/` (seuls les registres y
+sont) : à ajouter avant le code.
+
+**Deux types par tranche, sur deux axes.** Le type SON existant
+(`voice`, `music`, `broadcast`) dit ce qu'on a le droit de faire au son
+(D3) ; il ne décrit pas l'image. Une tranche gagne un type IMAGE,
+facultatif : `tv`, `camera`, `screen`, `canvas`, `remote`, `file`, ou
+aucun. Une tranche peut être son seul (une musique), image seule (un
+tableau blanc) ou les deux (une webcam, un participant). Le type image
+choisit les réglages de sa fenêtre (miroir d'une caméra, désentrelacement
+d'une chaîne, écran partagé) et des règles (une source distante arrive
+son fermé).
+
+**L'image et le son d'une tranche sont indépendants** : un fader baissé
+n'ôte pas l'image de l'antenne ; « le son suit l'image » sera une
+option, jamais le défaut.
+
+**Le master image** : à côté du master son ; une image à la fois, passée
+par COUPE, FONDU (durée réglable) ou NOIR ; son fader fond au noir, son
+vumètre montre la luminance. Mélangeur en WebGL, comme le désentrelaceur.
+L'incrustation (une image dans un coin) : une étape à elle, plus tard.
+
+**Une visio : un pont, jamais une dépendance.** La lib ne dépend d'aucun
+client de visio. Un pont, écrit dans l'application de visio, écoute les
+événements de sa salle et appelle la console :
+
+- un participant consommé → `addStrip(id, { track, kind: "voice" })` pour
+  sa piste audio (les sources `track`/`stream` existent déjà,
+  `AudioGraph`) et `fromTrack` pour sa piste vidéo ; participant parti →
+  la tranche est retirée ; pause → la tranche le montre ;
+- l'orateur actif signalé par la salle → information de la tranche (et,
+  plus tard, base d'une régie automatique) ;
+- en sortie : un bus de la console en flux (`addOutput`, `.stream`) et le
+  master image (`captureStream()` de son canvas) remplacent le micro et
+  la caméra que la salle produit.
+
+Le mix envoyé à la salle exclut les participants distants (chacun reçoit
+déjà les autres par le serveur, SFU) : un bus « visio » sans eux, le
+principe du N-1 (D6) appliqué à tous les distants. L'annulation d'écho :
+#1096 (core).
+
+Constaté dans un client mediasoup existant de l'auteur (mediasoup-client
+3.8.1, en JavaScript ; la dernière version publiée est 3.27.0, même
+version majeure — notes de version non relues [NV]) : la salle est un
+`Service` Nodefony client qui émet `consume`, `consumerClosed`,
+`consumerPaused`, `consumerResumed`, `peerClosed`, `activeSpeaker` ; ses
+méthodes d'envoi du micro et de la caméra acceptent un flux venu
+d'ailleurs. Le pont s'y branche sans toucher à mediasoup ; ce client
+devra d'abord quitter l'ancien `nodefony.medias` pour cette lib.
+
+**Ordre** : 1. REC MP4 (D15, en cours) ; 2. master image et tranches à
+image (chaîne, webcam, fichier) ; 3. partage d'écran et canvas ; 4. le
+pont de visio, avec #1096 et #1098.
+
 ## Capture minimale de la voix (exigée par #624 pour la transcription, Epic #621) [conçu, non instruit ici]
 
 l'application d'origine n'a pas de micro en production. Cette section fixe l'emplacement et
