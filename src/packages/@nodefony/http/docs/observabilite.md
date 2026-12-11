@@ -83,7 +83,7 @@ Trois idées portent tout le reste :
 | Access log       | Ligne récapitulative émise **en fin** de requête (méthode, statut, durée, `requestId`).                                              |
 | Audit log        | Access log au format JSON canonique (1 objet/requête), destiné à l'ingestion machine (Loki/ELK/OTel).                                |
 | Redaction        | Ne jamais journaliser un secret : `Authorization`/`Cookie` sont réduits à des **drapeaux de présence**.                              |
-| Sampling         | N'écrire qu'une requête nominale sur N (2xx/3xx), en gardant **toutes** les erreurs — levier perf du hot path.                       |
+| Sampling         | N'écrire qu'une lecture réussie sur N, en gardant **toutes** les erreurs et **toutes** les modifications — levier perf du hot path.  |
 | Phases / timing  | Découpage chronométré du pipeline (`resolve`, `action`…) ; alimente la durée et le waterfall du Suivi de requête.                    |
 
 ## Qu'est-ce que l'observabilité d'une requête ?
@@ -384,8 +384,14 @@ la requête, la même que dans la ligne JSON (`pretty-request-logger.ts#formatDu
 
 - **Redaction par construction** : `Authorization` et `Cookie` ne sont **jamais** sérialisés — seuls des
   drapeaux `hasAuthorization`/`hasCookie` le sont (`audit-logger.ts#AuditLogEntry.hasCookie`).
-- **Sampling déterministe** : `shouldSample()` (`audit-logger.ts#JsonAuditLogger.shouldSample`) garde 1 requête nominale sur N mais
-  **jamais** une erreur ni un `status >= 400` — on ne perd aucun échec ; compteur, pas de RNG.
+- **Sampling déterministe** : `shouldSample()` (`audit-logger.ts#JsonAuditLogger.shouldSample`) garde 1 lecture réussie sur N,
+  par un compteur, sans RNG. Il n'écarte **jamais** une erreur, un `status >= 400`, ni une
+  **modification** — méthode non sûre au sens de la RFC 9110 §9.2.1 : `POST`, `PUT`, `PATCH`,
+  `DELETE`, ou toute méthode d'extension (`methods.ts#isSafeMethod`). L'échantillonnage réduit le volume des
+  lectures ; une écriture n'est pas du volume, c'est l'action qu'on cherche après coup (qui a
+  supprimé quoi, et quand). La même règle vaut quand l'audit nominal est coupé (`nominal`).
+  Un appel RPC fait exception : gRPC transporte tout en `POST`, la méthode n'y dit donc rien ;
+  seul son code d'échec le garde, un appel réussi reste échantillonné.
 - **Durée présente en production** : `durationMs` est la durée de la requête, de son arrivée au
   dernier octet de la réponse, en millisecondes. C'est la même valeur que dans le Studio (voir
   [La durée d'une requête](#la-durée-dune-requête--une-horloge-mesurée-partout)). Le détail par phase
@@ -437,7 +443,7 @@ Les choix visibles dans le code :
   reste `null` côté navigateur/debugbar (`Pdu.ts#guid`) → 0 lecture, 0 allocation.
 - **Sampling avant rendu** — `shouldSample()` saute la requête **avant** `renderHttp` : 0 objet, 0
   `toISOString`, 0 `JSON.stringify`, 0 `Pdu` au ring (`audit-logger.ts#JsonAuditLogger.shouldSample`).
-- **Audit nominal coupable** — l'option `nominal` coupe le log des 2xx/3xx si le sink texte est `null`
+- **Audit nominal coupable** — l'option `nominal` coupe le log des lectures réussies si le sink texte est `null`
   (l'entrée n'atteindrait aucune destination) — ~5,9 % du profil CPU récupérés (`audit-logger.ts#JsonAuditLoggerOptions.sampleRate`).
 - **Durée : deux lectures d'horloge, rien d'autre** — `performance.now()` à l'entrée et au `close`,
   quelques dizaines de nanosecondes chacune, deux nombres sur le contexte, aucune structure allouée

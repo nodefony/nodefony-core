@@ -420,3 +420,106 @@ describe("JsonAuditLogger — audit nominal gate (T1)", () => {
     }
   });
 });
+
+// #1123 — une modification n'est jamais écartée par l'échantillonnage : c'est
+// l'action qu'on cherche après coup (vécu : deux DELETE réussis absents du
+// journal d'une application réelle en `sampleRate: 20`).
+describe("JsonAuditLogger — modifications toujours auditées (#1123)", () => {
+  const compte = (
+    l: JsonAuditLogger,
+    method: string,
+    n: number,
+    status = 200,
+  ): number => {
+    let gardees = 0;
+    for (let i = 0; i < n; i++) {
+      if (l.shouldSample(fakeHttpContext({ method, status }) as never)) {
+        gardees++;
+      }
+    }
+    return gardees;
+  };
+
+  it("sampleRate=20 : un DELETE 200 est gardé 20 fois sur 20, un GET 200 une fois", () => {
+    expect(
+      compte(new JsonAuditLogger({ sampleRate: 20 }), "DELETE", 20),
+    ).to.equal(20);
+    expect(compte(new JsonAuditLogger({ sampleRate: 20 }), "GET", 20)).to.equal(
+      1,
+    );
+  });
+
+  it("sampleRate=20 : toute méthode non sûre est gardée, méthode d'extension comprise", () => {
+    for (const method of [
+      "POST",
+      "PUT",
+      "PATCH",
+      "DELETE",
+      "CONNECT",
+      "MKCOL",
+    ]) {
+      expect(
+        compte(new JsonAuditLogger({ sampleRate: 20 }), method, 20),
+      ).to.equal(20);
+    }
+  });
+
+  it("sampleRate=20 : les méthodes sûres gardent l'échantillonnage (RFC 9110 §9.2.1)", () => {
+    for (const method of ["GET", "HEAD", "OPTIONS", "TRACE"]) {
+      expect(
+        compte(new JsonAuditLogger({ sampleRate: 20 }), method, 20),
+      ).to.equal(1);
+    }
+  });
+
+  it("la casse compte (RFC 9110 §9.1) : `get` n'est pas une lecture, il est gardé", () => {
+    expect(compte(new JsonAuditLogger({ sampleRate: 20 }), "get", 20)).to.equal(
+      20,
+    );
+  });
+
+  it("nominal=false : le DELETE 200 reste, le GET 200 disparaît", () => {
+    expect(
+      compte(new JsonAuditLogger({ nominal: false }), "DELETE", 5),
+    ).to.equal(5);
+    expect(compte(new JsonAuditLogger({ nominal: false }), "GET", 5)).to.equal(
+      0,
+    );
+  });
+
+  it("une modification ne consomme pas le compteur des lectures", () => {
+    const l = new JsonAuditLogger({ sampleRate: 2 });
+    const seq = [
+      l.shouldSample(fakeHttpContext({ method: "GET" }) as never), // compteur 1 → false
+      l.shouldSample(fakeHttpContext({ method: "POST" }) as never), // gardé, compteur inchangé
+      l.shouldSample(fakeHttpContext({ method: "GET" }) as never), // compteur 0 → true
+    ];
+    expect(seq).to.deep.equal([false, true, true]);
+  });
+});
+
+describe("JsonAuditLogger — cause non Error", () => {
+  const causeDe = (cause: unknown): unknown => {
+    const err = new Error("racine", { cause });
+    const l = new JsonAuditLogger({ includeStack: false });
+    const parsed: { error?: { cause?: unknown } } = JSON.parse(
+      l.renderHttp(fakeHttpContext({ status: 500 }) as never, err).text,
+    );
+    return parsed.error?.cause;
+  };
+
+  it("une cause texte devient son message", () => {
+    expect(causeDe("disque plein")).to.deep.equal({
+      name: "Error",
+      message: "disque plein",
+    });
+  });
+
+  it("un objet sans message ne produit pas `[object Object]`", () => {
+    expect(causeDe({ reason: "x", code: 7 })).to.deep.equal({
+      name: "Error",
+      message: "",
+      code: 7,
+    });
+  });
+});

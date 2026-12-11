@@ -329,7 +329,7 @@ de session (TSDoc `CsrfTokenManager`, `csrfToken.ts#CsrfTokenManager`).
 
 | Domaine                        | Norme                             | Ancrage                                              |
 | ------------------------------ | --------------------------------- | ---------------------------------------------------- |
-| Méthodes sûres                 | RFC 9110 §9.2.1                   | `SAFE_METHODS` (`csrf.ts#SAFE_METHODS`)              |
+| Méthodes sûres                 | RFC 9110 §9.2.1                   | `isSafeMethod` (`methods.ts#isSafeMethod`)           |
 | Provenance                     | W3C Fetch Metadata                | `Csrf.enforce()` (`csrf.ts#Csrf.enforce`)            |
 | Valeur `site` inconnue → repli | Fetch Metadata « SHOULD ignore »  | `csrf.ts#Csrf.enforce`                               |
 | Token signé                    | OWASP Signed Double-Submit Cookie | `CsrfTokenManager` (`csrfToken.ts#CsrfTokenManager`) |

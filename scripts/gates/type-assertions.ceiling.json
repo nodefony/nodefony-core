@@ -1,6 +1,6 @@
 {
   "_note": "cliquet — plafonds abaissés par --update, jamais montés (#572)",
-  "total": 1452,
+  "total": 1451,
   "ceilings": {
     "modules/mediasoup": 2,
     "modules/test": 39,
@@ -15,7 +15,7 @@
     "packages/@nodefony/drizzle": 127,
     "packages/@nodefony/framework": 200,
     "packages/@nodefony/frontend": 14,
-    "packages/@nodefony/http": 247,
+    "packages/@nodefony/http": 246,
     "packages/@nodefony/mongoose": 18,
     "packages/@nodefony/orm-core": 9,
     "packages/@nodefony/realtime": 3,

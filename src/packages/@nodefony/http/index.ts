@@ -194,6 +194,9 @@ export { parseRequestTarget } from "./nodefony/src/context/http/urlFastPath";
 // Statuts sans contenu (204, 205, 304) — la liste unique que la réponse et le
 // résolveur du framework partagent.
 export { isContentlessStatus } from "./nodefony/src/context/http/Response";
+// Méthodes sûres (RFC 9110 §9.2.1) — la liste unique que la défense CSRF et
+// le journal d'audit partagent.
+export { isSafeMethod } from "./nodefony/src/context/http/methods";
 export type { ISplitTarget } from "./nodefony/src/context/http/urlFastPath";
 export { httpConfigSchema } from "./nodefony/config/config";
 export type {
