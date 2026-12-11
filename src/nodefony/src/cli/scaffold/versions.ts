@@ -96,8 +96,8 @@ export const SCAFFOLD_VERSIONS: Record<string, string> = {
   // laisserait npm installer une paire qui ne se parle plus. Le générateur
   // `buf` n'y figure pas : le code est généré dans le dépôt, jamais chez
   // l'utilisateur.
-  "@connectrpc/connect": "2.3.2",
-  "@connectrpc/connect-node": "2.3.2",
+  "@connectrpc/connect": "2.4.1",
+  "@connectrpc/connect-node": "2.4.1",
   "@bufbuild/protobuf": "2.17.0",
   // ── Frontend (consommées par FRONTEND_PARAMS) ──
   vite: "^8.4.2",

@@ -72,7 +72,7 @@
   "contributors": [],
   "peerDependencies": {
     "@bufbuild/protobuf": "^2.7.0",
-    "@connectrpc/connect": "^2.3.0",
+    "@connectrpc/connect": "^2.4.1",
     "@nodefony/http": "^10.0.3",
     "nodefony": "^10.0.3",
     "zod": "^4.6.7"
