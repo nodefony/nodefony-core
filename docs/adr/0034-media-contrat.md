@@ -1974,15 +1974,18 @@ conformité `09_text`, `22_tx3g`) et sa norme se lit gratuitement.
 
 **Ce que la norme 3GPP fixe, et que l'écrivain suit** (TS 26.245 V19.0.0) :
 
-- gestionnaire `hdlr` = **`text`** (§5.13) — **à confirmer par un essai
-  Apple** : ffmpeg écrit `sbtl` dans TOUS ses modes MP4, 3GP compris (vérifié
-  sur ffmpeg 9.0.1, aucune option ne le change ; seul `-f mov` écrit `text`,
-  avec l'en-tête QuickTime `gmhd`), sans doute pour qu'Apple propose la piste
-  comme sous-titres (`sbtl` du format QuickTime [NV : spec QuickTime d'Apple,
-  gratuite, à lire]). Deux fichiers identiques sauf l'étiquette, ouverts dans
-  QuickTime Player et Safari : si `text` y est proposé en sous-titres, la
-  norme ; sinon `sbtl` par défaut, un réglage pour la norme stricte, et la
-  raison écrite ici. La lecture accepte les deux (`FormatNote` pour `sbtl`) ;
+- gestionnaire `hdlr` = **`sbtl` par défaut** [décidé par l'auteur le
+  2026-12-11, sur essai] — un écart ASSUMÉ à TS 26.245 §5.13 (`text`). Essai
+  du 2026-12-11 : deux MP4 identiques sauf l'étiquette (`mov_text` de ffmpeg
+  9.0.1, `hdlr` réécrit), ouverts dans QuickTime Player (macOS) : **seul
+  `sbtl` est proposé en sous-titres** ; `text` n'apparaît pas. ffmpeg écrit
+  `sbtl` dans tous ses modes MP4 et 3GP (aucune option ne le change ; seul
+  `-f mov` écrit `text`, avec l'en-tête QuickTime `gmhd`). `sbtl` est le type
+  « sous-titres » du format QuickTime d'Apple [NV : spec QuickTime, gratuite,
+  à lire pour citer la section]. Un réglage d'écriture rend `text` pour qui
+  veut la norme 3GPP stricte (fichiers de conformité MPEG : `text`). La
+  lecture accepte les deux, sans note (deux usages établis) ; Safari et
+  l'iPhone restent à essayer ;
 - en-tête de média **`nmhd`** vide (§5.14) ;
 - `TextSampleEntry('tx3g')` (§5.16) : `displayFlags` 0, justification
   horizontale centrée (1) et verticale en bas (−1), fond transparent
