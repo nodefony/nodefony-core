@@ -1,6 +1,9 @@
 {
   "name": "@nodefony/devkit",
   "version": "10.0.3",
+  "nodefony": {
+    "servesTraffic": true
+  },
   "type": "module",
   "description": "Development tooling for Nodefony apps: project card, development MCP server and agent skills shipped with the package",
   "author": "Christophe CAMENSULI <ccamensuli@gmail.com>",

@@ -1,6 +1,9 @@
 {
   "name": "@nodefony/studio",
   "version": "10.0.3",
+  "nodefony": {
+    "servesTraffic": true
+  },
   "description": "Nodefony web admin console: modules, routes, services, effective configuration, logs and live metrics",
   "author": "Christophe CAMENSULI <ccamensuli@gmail.com>",
   "type": "module",

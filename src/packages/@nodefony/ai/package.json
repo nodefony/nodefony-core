@@ -40,7 +40,10 @@
   ],
   "nodefony": {
     "configSchema": "./dist/nodefony/config/configSchema.js",
-    "stability": "experimental"
+    "stability": "experimental",
+    "loadAllModulesFor": [
+      "ai:stdio"
+    ]
   },
   "peerDependencies": {
     "@nodefony/framework": "^10.0.3",

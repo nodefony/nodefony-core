@@ -1,6 +1,9 @@
 {
   "name": "@nodefony/test-frontend-svelte",
   "version": "10.0.0-poc.1",
+  "nodefony": {
+    "servesTraffic": true
+  },
   "description": "POC consumer module for @nodefony/frontend — Vite/Svelte 5 page validating multi-framework",
   "type": "module",
   "main": "dist/index.js",

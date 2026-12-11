@@ -140,6 +140,14 @@ export interface IKernel extends IService {
   // ─── Diagnostic de boot (BootReport + canal de détails par phase) ────────────
   /** Verdict agrégé du dernier boot (modules, serveurs, santé) — vérité unique. */
   getBootReport(): IBootReport;
+  /**
+   * Ce module a-t-il été écarté à dessein de ce run — `policy`, `when(config)`
+   * ou run allégé d'une commande de module (ADR-0032) ? Pour le code qui dépend
+   * d'un autre module et doit alors se taire plutôt qu'écrire une `ERROR`.
+   *
+   * @param name - le nom d'entrée du manifeste (`"@nodefony/frontend"`).
+   */
+  isModuleGated(name: string): boolean;
   /** AJOUTE une ligne de détail à afficher sous une phase de boot (canal neutre). */
   reportBootLine(phase: string, line: string): void;
   /** REMPLACE les lignes de détail d'une phase (producteur idempotent). */

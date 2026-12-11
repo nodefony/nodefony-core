@@ -1,6 +1,14 @@
 {
   "name": "@nodefony/frontend",
   "version": "10.0.3",
+  "nodefony": {
+    "servesTraffic": true,
+    "loadAllModulesFor": [
+      "frontend:build",
+      "frontend:dev",
+      "frontend:status"
+    ]
+  },
   "description": "Builds and hot-reloads the frontends of each Nodefony module with built-in Vite: React, Vue, Angular and Svelte",
   "author": "Christophe CAMENSULI <ccamensuli@gmail.com>",
   "type": "module",
