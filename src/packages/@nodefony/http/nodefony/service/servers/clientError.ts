@@ -1,6 +1,17 @@
 import { METHODS, STATUS_CODES } from "node:http";
 import type { Duplex } from "node:stream";
 import { isPeerGoneError } from "../../src/context/websocket/Response";
+import type { ICodedError } from "../../src/errors/codedError";
+
+/**
+ * Ce que l'analyseur HTTP de Node pose sur l'erreur d'un client
+ * (`clientError`) : son code, les octets lus et le paquet refusé. Lu à travers
+ * ce type, et non par les champs dépréciés du type global `Error`.
+ */
+interface IClientErrorFields extends ICodedError {
+  bytesParsed?: number | undefined;
+  rawPacket?: unknown;
+}
 
 /**
  * Le statut que Node lui-même aurait répondu (`_http_server.js#socketOnError`),
@@ -54,7 +65,8 @@ function inFlightHeaderSent(socket: Duplex): boolean {
  * @param socket - flux client brut (l'event `clientError` fournit un `Duplex`).
  */
 export function handleClientError(error: Error, socket: Duplex): void {
-  const code: unknown = "code" in error ? error.code : undefined;
+  const fields: IClientErrorFields = error;
+  const code: unknown = fields.code;
   // Socket déjà mort ou réinitialisé par le pair : rien à envoyer.
   if (code === "ECONNRESET" || !socket.writable) {
     return;
@@ -108,9 +120,9 @@ const VERSION_PREFIX = Buffer.from("HTTP/", "latin1");
  * `User-Agent`). Faute de ces deux champs, 431 : le statut de Node.
  */
 function overflowStatusLine(error: Error): string {
-  const raw: unknown = "rawPacket" in error ? error.rawPacket : undefined;
-  const parsed: unknown =
-    "bytesParsed" in error ? error.bytesParsed : undefined;
+  const fields: IClientErrorFields = error;
+  const raw: unknown = fields.rawPacket;
+  const parsed: unknown = fields.bytesParsed;
   if (Buffer.isBuffer(raw) && typeof parsed === "number") {
     const eol = raw.indexOf("\r\n");
     if (eol !== -1 && eol < parsed) {

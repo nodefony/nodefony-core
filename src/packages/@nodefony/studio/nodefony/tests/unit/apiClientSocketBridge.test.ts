@@ -47,7 +47,7 @@ function rpcError(
     data?: unknown;
   };
   Object.defineProperty(e, "name", { value: "RpcError" });
-  e.code = code;
+  Object.assign(e, { code });
   if (data !== undefined) e.data = data;
   return e;
 }

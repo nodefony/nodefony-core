@@ -27,15 +27,6 @@ import {
 let routeMatchLogged: boolean | null = null;
 
 /**
- * Décore une erreur 405 avec l'en-tête `Allow` (RFC 9110 §15.5.6) et le type de
- * rejet. Champs ajoutés dynamiquement sur l'`HttpError` au moment du throw.
- */
-interface MethodNotAllowedError extends Error {
-  allow?: string;
-  type?: string;
-}
-
-/**
  * Méthodes que sert une route — lues sur le `methodsSet` COMPILÉ par
  * `Route.compileRequirements`, jamais recalculées depuis la config brute.
  * Deux lectures de la même règle avaient divergé : la route acceptait HEAD
@@ -503,22 +494,26 @@ class Router extends Service implements IRequestRouter {
           405,
           context,
         );
-        const methodErr = err as HttpError & MethodNotAllowedError;
-        methodErr.allow = allowHeader;
-        methodErr.type = "method";
+        // Champs libres d'un `HttpError` (comme `Route.ts#routeRefusal`) :
+        // l'en-tête `Allow` (RFC 9110 §15.5.6) et la famille du refus.
+        err.allow = allowHeader;
+        err.type = "method";
         context.response?.setHeaders({ Allow: allowHeader });
         throw err;
       }
     }
-    if (resolver.exception) {
-      switch (resolver.exception.code) {
-        case 405:
-          context.response?.setHeaders({
-            Allow: (resolver.exception as MethodNotAllowedError).allow,
-          });
-          break;
+    const exception = resolver.exception;
+    if (exception) {
+      // Un 405 n'arrive ici que comme refus de route (`Route.ts#routeRefusal`),
+      // donc un `HttpError` : la garde type `code` sans passer par le champ
+      // déprécié du type global `Error`.
+      if (exception instanceof HttpError && exception.code === 405) {
+        const allow: unknown = exception.allow;
+        if (typeof allow === "string") {
+          context.response?.setHeaders({ Allow: allow });
+        }
       }
-      throw resolver.exception;
+      throw exception;
     }
     return resolver;
   }

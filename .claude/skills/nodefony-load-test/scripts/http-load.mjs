@@ -56,7 +56,7 @@ function once() {
         );
       },
     );
-    req.on("error", (e) =>
+    req.on("error", (/** @type {NodeJS.ErrnoException} */ e) =>
       resolve({ ms: performance.now() - t0, error: e.code ?? e.message }),
     );
     if (BODY) req.write(BODY);

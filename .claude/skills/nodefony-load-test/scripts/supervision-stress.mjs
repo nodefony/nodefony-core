@@ -156,7 +156,7 @@ function httpOnce(target, lane) {
         });
       },
     );
-    req.on("error", (e) => {
+    req.on("error", (/** @type {NodeJS.ErrnoException} */ e) => {
       lane.err++;
       const key = `${e.code ?? "erreur"} ${path}`;
       failures.set(key, (failures.get(key) ?? 0) + 1);

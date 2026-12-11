@@ -20,6 +20,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { redactSecrets } from "../../runtime/redact";
+import type { INativeErrorFields } from "../../Error";
 import { PASTE_ATTACH_CHARS, type IRecallSource } from "./lineEditor";
 
 /** Entrées retenues au plus. */
@@ -470,8 +471,9 @@ export class PromptHistoryFile {
     try {
       content = await fs.readFile(this.#file, "utf8");
     } catch (error) {
-      const absent =
-        error instanceof Error && "code" in error && error.code === "ENOENT";
+      const failure: INativeErrorFields | null =
+        error instanceof Error ? error : null;
+      const absent = failure?.code === "ENOENT";
       if (!absent) this.#fail(error);
       return;
     }

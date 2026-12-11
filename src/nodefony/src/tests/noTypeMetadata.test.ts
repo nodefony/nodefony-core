@@ -19,6 +19,14 @@ import { assert } from "vitest";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 
+/**
+ * Une erreur qui PEUT porter un `code`, lu à travers ce type et non par le
+ * champ déprécié que le cœur ajoute au type global `Error` (retiré en 11.0.0).
+ */
+interface ICodedError extends Error {
+  code?: unknown;
+}
+
 /** Racine du dépôt — ce fichier vit dans `src/nodefony/src/tests/`. */
 const REPO_ROOT = path.resolve(import.meta.dirname, "../../../..");
 
@@ -43,7 +51,8 @@ function readIfPresent(file: string): string | null {
   try {
     return readFileSync(file, "utf8");
   } catch (e) {
-    if (e instanceof Error && "code" in e && e.code === "ENOENT") return null;
+    const coded: ICodedError | null = e instanceof Error ? e : null;
+    if (coded?.code === "ENOENT") return null;
     throw e;
   }
 }

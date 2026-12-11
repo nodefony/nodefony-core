@@ -3,6 +3,7 @@ import http from "node:http";
 import { Readable } from "node:stream";
 import type HttpContext from "./HttpContext";
 import HttpError from "../../errors/httpError";
+import type { ICodedError } from "../../errors/codedError";
 import { SSE_STALL_TIMEOUT_MS } from "./SseStream";
 import {
   checkStreamTimer,
@@ -359,12 +360,10 @@ class ByteStream {
     // `HttpError`, 504 pour une source muette — et non 499 (« client parti »),
     // que le noyau pose à la fermeture faute d'un statut d'erreur
     // (`HttpKernel.createHttpContext`).
+    const coded: ICodedError = failure;
     context.response.statusCode =
-      "code" in failure &&
-      typeof failure.code === "number" &&
-      failure.code >= 400 &&
-      failure.code <= 599
-        ? failure.code
+      typeof coded.code === "number" && coded.code >= 400 && coded.code <= 599
+        ? coded.code
         : 500;
     const target = lifecycle.target;
     // HTTP/2 : `destroy(err)` émet RST_STREAM(INTERNAL_ERROR) (RFC 9113

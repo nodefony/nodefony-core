@@ -183,6 +183,32 @@ export function toValidationFields(error: Error): IValidationField[] | null {
  * l'erreur elle-même : `toJSON()` sérialise les propriétés propres, donc le client
  * reçoit `error.fields` et sait QUEL champ corriger — pas seulement que « ça a échoué ».
  */
+/**
+ * Ce qu'une erreur de pilote (SQL, Mongo, validation) peut porter, lu sans en
+ * présumer le type. Redéclaré ici — et non lu par une intersection
+ * `Error & { code?: unknown }` — pour ne pas passer par les champs dépréciés du
+ * type global `Error` : une `Error` s'y affecte sans conversion.
+ */
+interface IDriverErrorFields extends Error {
+  code?: unknown;
+  errno?: string | number | undefined;
+  kind?: unknown;
+  value?: unknown;
+}
+
+/**
+ * Le code d'un pilote en texte (`23505`, `ER_DUP_ENTRY`, `11000`), ou `null`
+ * quand il n'en porte pas un lisible. Les tables de codes ne contiennent que du
+ * texte : un objet rendu en `[object Object]` n'y figurait jamais.
+ */
+function driverCode(value: unknown): string | null {
+  return typeof value === "string" ||
+    typeof value === "number" ||
+    typeof value === "bigint"
+    ? String(value)
+    : null;
+}
+
 function toValidationError(
   error: Error,
   fields: IValidationField[],
@@ -198,9 +224,9 @@ function toValidationError(
     VALIDATION_STATUS,
   );
   if (error.stack !== undefined) validation.stack = error.stack;
-  (validation as nodefonyError & { fields: IValidationField[] }).fields =
-    fields;
-  return validation;
+  // Propriété PROPRE (`toJSON()` la sérialise), posée sans passer par le champ
+  // déprécié du type global `Error`.
+  return Object.assign(validation, { fields });
 }
 
 /**
@@ -229,10 +255,10 @@ function isUniqueViolation(error: Error): boolean {
   // borne protège aussi d'un `cause` cyclique, qui bouclerait sur un chemin
   // d'erreur — l'endroit exact où l'on ne veut pas d'une seconde panne.
   for (let depth = 0; depth < 5 && current instanceof Error; depth += 1) {
-    const candidate = current as Error & { code?: unknown; errno?: unknown };
+    const candidate: IDriverErrorFields = current;
+    const code = driverCode(candidate.code);
     if (
-      (candidate.code !== undefined &&
-        UNIQUE_VIOLATION_CODES.has(String(candidate.code))) ||
+      (code !== null && UNIQUE_VIOLATION_CODES.has(code)) ||
       (candidate.errno !== undefined &&
         UNIQUE_VIOLATION_CODES.has(String(candidate.errno)))
     ) {
@@ -311,11 +337,7 @@ const PG_INVALID_INPUT = /^invalid input syntax for type (\w+): "(.*)"$/su;
 export function malformedIdentifierOf(error: unknown): string | null {
   let current: unknown = error;
   for (let depth = 0; depth < 5 && current instanceof Error; depth += 1) {
-    const candidate = current as Error & {
-      code?: unknown;
-      kind?: unknown;
-      value?: unknown;
-    };
+    const candidate: IDriverErrorFields = current;
     // Reconnaissance STRUCTURELLE (`name` + `kind`), pas `instanceof` : même
     // raison que pour zod — l'application embarque sa copie de mongoose.
     if (
@@ -336,7 +358,7 @@ export function malformedIdentifierOf(error: unknown): string | null {
     ) {
       return candidate.value;
     }
-    if (String(candidate.code) === "22P02") {
+    if (driverCode(candidate.code) === "22P02") {
       const match = PG_INVALID_INPUT.exec(candidate.message);
       if (match) {
         const [, type = "", value = null] = match;
@@ -463,17 +485,17 @@ export function schemaMismatchOf(
 ): SchemaMismatchConfidence | null {
   let current: unknown = error;
   for (let depth = 0; depth < 5 && current instanceof Error; depth += 1) {
-    const candidate = current as Error & { code?: unknown; errno?: unknown };
+    const candidate: IDriverErrorFields = current;
+    const code = driverCode(candidate.code);
     if (
-      (candidate.code !== undefined &&
-        SCHEMA_MISMATCH_CODES.has(String(candidate.code))) ||
+      (code !== null && SCHEMA_MISMATCH_CODES.has(code)) ||
       (candidate.errno !== undefined &&
         SCHEMA_MISMATCH_CODES.has(String(candidate.errno)))
     ) {
       return "certain";
     }
     if (
-      String(candidate.code) === "SQLITE_ERROR" &&
+      code === "SQLITE_ERROR" &&
       SQLITE_SCHEMA_PREFIXES.some((p) => candidate.message.startsWith(p))
     ) {
       return "probable";
@@ -646,8 +668,7 @@ class DefaultErrorRenderer implements IErrorRenderer {
       );
       // Porté par le HttpError LUI-MÊME : c'est lui que `renderHttp` sérialise
       // (`toJSON()` des propriétés propres) — l'erreur enveloppée n'est pas parcourue.
-      (httpError as HttpError & { fields: IValidationField[] }).fields = fields;
-      return httpError;
+      return Object.assign(httpError, { fields });
     }
     if (isUniqueViolation(error)) {
       // Message string, JAMAIS l'erreur d'origine : `nodefonyError.parseMessage`

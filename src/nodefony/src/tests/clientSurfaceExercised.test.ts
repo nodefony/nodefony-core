@@ -34,6 +34,14 @@ import { describe, it, expect } from "vitest";
 import { readFileSync, readdirSync, existsSync } from "node:fs";
 import path from "node:path";
 
+/**
+ * Une erreur qui PEUT porter un `code`, lu à travers ce type et non par le
+ * champ déprécié que le cœur ajoute au type global `Error` (retiré en 11.0.0).
+ */
+interface ICodedError extends Error {
+  code?: unknown;
+}
+
 /** Racine du dépôt — ce test lit les sources de TOUS les workspaces. */
 const REPO = path.resolve(import.meta.dirname, "..", "..", "..", "..");
 const BARREL = path.join(REPO, "src", "nodefony", "src", "client", "index.ts");
@@ -135,12 +143,8 @@ describe("surface publiée du barrel `nodefony/client`", () => {
         // Listé puis disparu : ceinture seulement — la sonde de `CliIntegration`
         // n'est plus retirée qu'au teardown global (`reloadProbe.global.ts`).
         // Toute autre erreur reste fatale.
-        if (
-          error instanceof Error &&
-          "code" in error &&
-          error.code === "ENOENT"
-        )
-          continue;
+        const coded: ICodedError | null = error instanceof Error ? error : null;
+        if (coded?.code === "ENOENT") continue;
         throw error;
       }
       for (const hit of meaningful(code).matchAll(probe)) {

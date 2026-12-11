@@ -2,6 +2,14 @@ import assert from "node:assert/strict";
 import { AbstractCrudService, paginate } from "../../index";
 import type { Criteria, IRepository, RepositoryReadOptions } from "../../index";
 
+/**
+ * Une erreur qui PEUT porter un `code`, lu à travers ce type et non par le
+ * champ déprécié que le cœur ajoute au type global `Error` (retiré en 11.0.0).
+ */
+interface ICodedError extends Error {
+  code?: unknown;
+}
+
 interface Row {
   id: number;
   name: string;
@@ -187,7 +195,7 @@ describe("paginate — la RECHERCHE `?q=` est une capacité déclarée", () => {
     ]);
     await assert.rejects(
       () => paginate(repo, { limit: 10, q: "alp" }),
-      (e: Error & { code?: number }) => e.code === 400,
+      (e: ICodedError) => e.code === 400,
     );
     // Et le refus tombe AVANT toute requête : rien n'est demandé au backend.
     assert.equal(calls.find.length, 0);
@@ -265,7 +273,7 @@ describe("paginate — la RECHERCHE `?q=` est une capacité déclarée", () => {
           },
           { searchable: ["name"] },
         ),
-      (e: Error & { code?: number }) => e.code === 400,
+      (e: ICodedError) => e.code === 400,
     );
   });
 });

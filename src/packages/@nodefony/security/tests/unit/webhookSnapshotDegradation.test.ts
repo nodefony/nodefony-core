@@ -22,7 +22,7 @@ import type { IWebhookStore } from "../../nodefony/contracts/IWebhookStore";
 /** Une erreur de pilote, enveloppée comme Drizzle le fait. */
 function driverError(code: string, message: string): Error {
   const inner = new Error(message) as Error & { code: string };
-  inner.code = code;
+  Object.assign(inner, { code });
   const outer = new Error(
     "Failed query: select from webhook_endpoint",
   ) as Error & {

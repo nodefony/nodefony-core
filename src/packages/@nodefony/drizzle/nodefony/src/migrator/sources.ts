@@ -12,6 +12,15 @@ import {
 } from "./types";
 
 /**
+ * Une erreur qui PEUT porter un `code` (système : `ENOENT`), lu à travers ce type et non
+ * par le champ déprécié que le cœur ajoute au type global `Error` (retiré en
+ * 11.0.0). Une `Error` s'y affecte sans conversion.
+ */
+interface ICodedError extends Error {
+  code?: unknown;
+}
+
+/**
  * Version du journal drizzle-kit que cet applicateur sait lire.
  *
  * On adopte le format d'un outil tiers : le lire « au mieux » reviendrait à
@@ -139,7 +148,8 @@ export async function readJournal(
   try {
     raw = await fs.readFile(file, "utf8");
   } catch (e) {
-    if (e instanceof Error && "code" in e && e.code === "ENOENT") {
+    const failure: ICodedError | null = e instanceof Error ? e : null;
+    if (failure?.code === "ENOENT") {
       return null;
     }
     throw e;

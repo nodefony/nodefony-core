@@ -17,6 +17,7 @@ import {
   type KeyObject,
 } from "node:crypto";
 import { asServersConfig } from "../src/servers/kernelServers";
+import type { ICodedError } from "../src/errors/codedError";
 import {
   createSelfSignedCertificate,
   distinguishedNameField,
@@ -144,8 +145,8 @@ export async function trustCaFile(
     content = await fs.readFile(absolute, "utf8");
   } catch (error) {
     // Le code système (ENOENT, EACCES) dit la cause en un mot ; à défaut, le message.
-    const code: unknown =
-      error instanceof Error && "code" in error ? error.code : undefined;
+    const coded: ICodedError | null = error instanceof Error ? error : null;
+    const code: unknown = coded?.code;
     const reason =
       typeof code === "string"
         ? code
@@ -268,7 +269,9 @@ async function isMissing(file: string): Promise<boolean> {
     await fs.stat(file);
     return false;
   } catch (error) {
-    return error instanceof Error && "code" in error && error.code === "ENOENT";
+    if (!(error instanceof Error)) return false;
+    const coded: ICodedError = error;
+    return coded.code === "ENOENT";
   }
 }
 

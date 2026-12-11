@@ -66,6 +66,22 @@ describe("nodefonyError", () => {
       expect(e.operator).to.equal("===");
     });
 
+    it("wrappe une AssertionError d'une AUTRE bibliothèque (chai) → mêmes champs", () => {
+      // `detectType` la reconnaît par `constructor.name`, pas par
+      // `instanceof assert.AssertionError` : les champs doivent suivre.
+      class AssertionError extends Error {}
+      const foreign = Object.assign(new AssertionError("chai"), {
+        actual: 3,
+        expected: 4,
+        operator: "strictEqual",
+      });
+      const e = new nodefonyError(foreign);
+      expect(e.errorType).to.equal("AssertionError");
+      expect(e.actual).to.equal(3);
+      expect(e.expected).to.equal(4);
+      expect(e.operator).to.equal("strictEqual");
+    });
+
     it("static detectType classe correctement", () => {
       expect(nodefonyError.detectType(new TypeError())).to.equal("TypeError");
       expect(nodefonyError.detectType(new Error())).to.equal("Error");

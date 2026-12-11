@@ -27,6 +27,7 @@ import type {
 } from "nodefony";
 import type { IRouteResolver, IRequestRouter } from "../interfaces/IRouting";
 import HttpError from "../src/errors/httpError";
+import type { ICodedError } from "../src/errors/codedError";
 import { isUnsupportedTransferCoding } from "../src/proxy/rules";
 import { hasConflictingAuthority } from "../src/context/transport";
 import {
@@ -1079,8 +1080,8 @@ class HttpKernel extends Service implements IHttpKernelInterface {
       // navigateur cache celui d'un handshake refusé) demande ici POURQUOI —
       // 401/403 = refusé, 426 = admis, aucune réponse = serveur absent. Hors
       // zone, le 426 part tout de suite, sans session : chemin inchangé.
-      const exception = resolver.exception;
-      if (context.secure && "code" in exception && exception.code === 426) {
+      const exception: ICodedError = resolver.exception;
+      if (context.secure && exception.code === 426) {
         context.resolver = resolver;
         return resolver;
       }
@@ -1264,10 +1265,9 @@ class HttpKernel extends Service implements IHttpKernelInterface {
       // Avant l'acceptation : le refus est un STATUT HTTP (RFC 6455 §4.2.2),
       // porteur des en-têtes posés pendant la décision (`WWW-Authenticate`).
       if (context.admission !== null) {
+        const coded: ICodedError = error;
         const status = toHandshakeStatus(
-          "code" in error && typeof error.code === "number"
-            ? error.code
-            : undefined,
+          typeof coded.code === "number" ? coded.code : undefined,
         );
         context.refuseHandshake(status);
         if (this.kernel?.debug) {

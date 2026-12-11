@@ -214,7 +214,10 @@ function empreinteSysteme(pid) {
 mkdirSync(path.dirname(OUT), { recursive: true });
 
 const wrkProbe = spawnSync("wrk", ["--version"], { encoding: "utf8" });
-if (wrkProbe.error?.code === "ENOENT") {
+if (
+  /** @type {NodeJS.ErrnoException | undefined} */ (wrkProbe.error)?.code ===
+  "ENOENT"
+) {
   console.error(
     `❌ \`wrk\` introuvable — ce banc n'a aucun moyen de charger le serveur.\n` +
       `   Sans lui il mesurerait un process au repos et conclurait « pas de fuite ».\n` +

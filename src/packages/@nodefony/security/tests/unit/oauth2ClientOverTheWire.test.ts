@@ -23,6 +23,14 @@ import { createServer, type Server } from "node:http";
 import { AddressInfo } from "node:net";
 import { OAuth2Client } from "../../nodefony/src/oauth/oauth2Client";
 
+/**
+ * Une erreur qui PEUT porter un `code`, lu à travers ce type et non par le
+ * champ déprécié que le cœur ajoute au type global `Error` (retiré en 11.0.0).
+ */
+interface ICodedError extends Error {
+  code?: unknown;
+}
+
 /** Ce que le point de jeton a REÇU — relevé pour être confronté après coup. */
 interface IRecu {
   method: string;
@@ -181,7 +189,7 @@ describe("OAuth2Client — ce qui part vraiment sur le socket", () => {
     await assert.rejects(
       () =>
         client().validateAuthorizationCode({ code: "c", codeVerifier: null }),
-      (e: Error & { code?: string }) => {
+      (e: ICodedError) => {
         assert.equal(e.code, "invalid_grant");
         assert.match(e.message, /code déjà utilisé/u);
         return true;
