@@ -1,6 +1,9 @@
 {
   "name": "@nodefony/mediasoup",
   "version": "10.0.0-poc.1",
+  "nodefony": {
+    "servesTraffic": true
+  },
   "description": "Module applicatif mediasoup — banc test ORM (schémas Drizzle) + build Vue 3 (front non implémenté)",
   "type": "module",
   "main": "dist/index.js",

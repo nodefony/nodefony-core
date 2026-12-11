@@ -202,8 +202,8 @@ Ce relevé donne le premier site de lecture, pour y aller directement.
 | `NF_BENCH_AUDIT_NOMINAL` | `src/packages/@nodefony/http/nodefony/service/http-kernel.ts:977` |
 | `NF_BENCH_ROUTE` | `src/modules/test/index.ts:124` |
 | `NF_BIND_ALL` | `scripts/test/test-all.ts:872` |
-| `NF_BOOT_TIMEOUT_MS` | `src/nodefony/src/kernel/Kernel.ts:3115` |
-| `NF_BOOT_WARN_MS` | `src/nodefony/src/kernel/Kernel.ts:3127` |
+| `NF_BOOT_TIMEOUT_MS` | `src/nodefony/src/kernel/Kernel.ts:3278` |
+| `NF_BOOT_WARN_MS` | `src/nodefony/src/kernel/Kernel.ts:3290` |
 | `NF_BROWSER_ACTION` | `src/packages/@nodefony/devkit/skills/nodefony-browser/scripts/socket.mjs:58` |
 | `NF_BROWSER_ACTION_PARAMS` | `src/packages/@nodefony/devkit/skills/nodefony-browser/scripts/socket.mjs:44` |
 | `NF_BROWSER_ACTIONS` | `src/packages/@nodefony/devkit/skills/nodefony-browser/scripts/inspect.mjs:111` |
@@ -245,7 +245,7 @@ Ce relevé donne le premier site de lecture, pour y aller directement.
 | `NF_BROWSER_WIDTHS` | `src/packages/@nodefony/devkit/skills/nodefony-browser/scripts/inspect.mjs:1094` |
 | `NF_CLUSTER` | `src/nodefony/src/service/cluster/clusterMaster.ts:56` |
 | `NF_CLUSTER_PROBE` | `src/nodefony/src/service/cluster/clusterMaster.ts:66` |
-| `NF_DATABASE_URL` | `src/nodefony/src/tests/CliIntegration.test.ts:2970` |
+| `NF_DATABASE_URL` | `src/nodefony/src/tests/CliIntegration.test.ts:2999` |
 | `NF_DEPS_REGISTRY` | `scripts/deps/check-deps-latest.mjs:86` |
 | `NF_DEPS_ROOT` | `scripts/deps/check-deps-latest.mjs:84` |
 | `NF_DEV_CHILD` | `src/nodefony/src/kernel/supervisorLink.ts:231` |
@@ -262,7 +262,7 @@ Ce relevé donne le premier site de lecture, pour y aller directement.
 | `NF_HUB_SOURCE` | `scripts/release/hub-description.mjs:69` |
 | `NF_INSTANCE_ID` | `src/packages/@nodefony/framework/nodefony/controller/AdminApiController.ts:105` |
 | `NF_JWT_KEYSET` | `src/packages/@nodefony/security/tests/support/keystoreProcess.ts:18` |
-| `NF_KERNEL_TRACE_FILE` | `src/nodefony/src/kernel/Kernel.ts:773` |
+| `NF_KERNEL_TRACE_FILE` | `src/nodefony/src/kernel/Kernel.ts:803` |
 | `NF_MODE_START` | `src/nodefony/src/kernel/commands/ClusterCommand.ts:71` |
 | `NF_MONGODB_DEBUG` | `src/packages/@nodefony/mongoose/tests/unit/config.test.ts:177` |
 | `NF_NO_TTY` | `src/nodefony/src/cli/ask.ts:125` |
@@ -287,7 +287,7 @@ Ce relevé donne le premier site de lecture, pour y aller directement.
 | `NF_SMS_FREE_MOBILE_KEY` | `src/modules/sms-free-mobile/tests/realSms.test.ts:52` |
 | `NF_SMS_FREE_MOBILE_OWNER` | `src/modules/sms-free-mobile/tests/realSms.test.ts:61` |
 | `NF_SMS_FREE_MOBILE_USER` | `src/modules/sms-free-mobile/tests/realSms.test.ts:48` |
-| `NF_START` | `src/nodefony/src/kernel/Kernel.ts:600` |
+| `NF_START` | `src/nodefony/src/kernel/Kernel.ts:615` |
 | `NF_TEST_ENV` | `src/packages/@nodefony/devkit/tests/integration/mcp-http.test.ts:67` |
 | `NF_TLS_CA_FILE` | `src/packages/@nodefony/http/nodefony/tests/unit/httpRegisterTrust.test.ts:62` |
 | `NF_USER_PASSWORD` | `src/packages/@nodefony/http/nodefony/tests/websockets/presence-e2e.test.ts:50` |

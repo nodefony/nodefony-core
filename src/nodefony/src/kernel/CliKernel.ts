@@ -8,6 +8,7 @@ import { toImportSpecifier } from "./resolveModuleEntry";
 import Cli, { CliDefaultOptions, PackageManagerName } from "../Cli";
 import { resolvePackageManager } from "../cli/packageManager";
 import Kernel, { TypeKernelOptions } from "./Kernel";
+import { lightRunNotFoundHint } from "./moduleGating";
 import type { IRunProfile } from "./runProfile";
 import { CONSOLE_RUN_PROFILE } from "./runProfile";
 import Command, { commandUsageHint } from "../command/Command";
@@ -786,6 +787,13 @@ class CliKernel extends Cli {
    * (aucune commande serveur ne fixe `type=SERVER`) → 0 serveur démarré. Commande
    * réellement introuvable (typo) → `terminate(SysExit.USAGE)` (64), jamais de fallback serveur.
    *
+   * **Run allégé (ADR-0032).** Le nom demandé est confié au Kernel AVANT le
+   * démarrage : les modules déclarés `servesTraffic` ne seront pas chargés,
+   * sauf si un module déclare cette commande dans son `nodefony.loadAllModulesFor`.
+   * `help` en est exclu — l'aide d'une commande doit les voir toutes. Juste
+   * après la résolution, {@link Kernel.assertLightRunFits} refuse une commande
+   * qui se révèle servir du trafic dans un run allégé.
+   *
    * @param requested - nom de commande demandé (pour le message d'erreur).
    * @returns le Kernel booté (terminé après exécution de la commande).
    */
@@ -793,6 +801,7 @@ class CliKernel extends Cli {
     const kernel = this.kernel as Kernel;
     // Commande CLI utilitaire → boot silencieux (sortie propre, cf quietBoot).
     this.quietBoot = true;
+    if (requested !== "help") kernel.setRequestedModuleCommand(requested);
     kernel.once("onStart", () => {
       kernel.once("onPreRegister", async () => {
         try {
@@ -814,9 +823,17 @@ class CliKernel extends Cli {
             this.writeUsageHint(e, requested);
           } else {
             this.log(`command not found: ${requested}`, "ERROR");
+            const gated = kernel.getLightRunGated();
+            if (gated !== null) {
+              this.log(lightRunNotFoundHint(requested, gated), "ERROR");
+            }
           }
           await this.kernel?.terminate(SysExit.USAGE);
+          return;
         }
+        // Hors du `try` : un refus de configuration n'est pas une commande
+        // introuvable. Il remonte par `kernel.start()` et sort en EX_CONFIG (78).
+        kernel.assertLightRunFits();
       });
     });
     return kernel.start().catch(async (e: unknown) => {

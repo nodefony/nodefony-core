@@ -32,7 +32,14 @@ import type { PackageManagerName } from "../Cli";
 import Module from "./Module";
 import { BOOT_CONFIG_ERROR_LABEL } from "./bootErrorLabels";
 import { resolveModuleEntry, toImportSpecifier } from "./resolveModuleEntry";
-import { devModulesLoaded, gateModuleManifest } from "./moduleGating";
+import {
+  devModulesLoaded,
+  gateLightRun,
+  gateModuleManifest,
+  lightRunRefusal,
+  parseRunManifest,
+  type IModuleEntry,
+} from "./moduleGating";
 import {
   writeLastBoot,
   type ILastBoot,
@@ -91,9 +98,17 @@ import { BootConfigurationError } from "./BootConfigurationError";
 import { freezeConfigTree, type IModuleConfigEntry } from "./moduleConfig";
 import {
   findStoreOrderFault,
-  readStoreManifest,
+  parseStoreManifest,
+  readModulePackage,
   storeOrderFaultMessage,
 } from "./storeManifest";
+
+/** Une entrée du manifeste et son `package.json`, lu une fois avant l'import. */
+interface IManifestPackage {
+  entry: IModuleEntry;
+  /** Le `package.json` analysé, `null` si introuvable (le chargement le dira). */
+  pkg: unknown;
+}
 import {
   isPackageDuplicated,
   listPackageInstances,
@@ -674,6 +689,21 @@ class Kernel extends Service implements IKernel {
    * comme un module perdu. **Lazy** : `null` si rien n'est gaté (cas nominal).
    */
   private modulesGated: IBootModuleGated[] | null = null;
+
+  /**
+   * La commande de MODULE demandée sur la ligne de commande — posée par
+   * `CliKernel` avant le démarrage, `null` pour un serveur, une commande
+   * intégrée ou l'aide. Non nulle, elle allège le run : les modules déclarés
+   * `servesTraffic` ne sont pas chargés (ADR-0032).
+   */
+  private requestedModuleCommand: string | null = null;
+
+  /**
+   * Les modules écartés par le run allégé — lus par la garde
+   * {@link assertLightRunFits} et par l'indice d'une commande introuvable.
+   * **Lazy** : `null` tant que rien n'est écarté (tout run de serveur).
+   */
+  private lightRunGated: string[] | null = null;
   /**
    * Compteurs WARNING/ERROR du journal de boot, **figés** quand `postReady` passe
    * true (après, le ring syslog mélange boot et runtime). `null` = boot en cours
@@ -1739,10 +1769,20 @@ class Kernel extends Service implements IKernel {
    * importé), puis applique la config colocalisée (`use(name, config)`) de
    * chaque entrée. Branché à `onPreRegister` par {@link loadApp} si un manifeste
    * `config.modules` est présent. Seul orchestrateur du chargement de modules.
+   *
+   * Avant le premier `import()`, le `package.json` de chaque entrée est lu UNE
+   * fois ({@link readManifestPackages}) et sert deux gardes : le run allégé
+   * d'une commande de module ({@link applyLightRun}, ADR-0032) puis l'ordre des
+   * fournisseurs de magasins ({@link assertStoreProvidersFirst}).
    */
   private async loadModulesFromManifest(): Promise<void> {
-    const entries = this.resolveModuleEntries();
-    await this.assertStoreProvidersFirst(entries);
+    let entries = this.resolveModuleEntries();
+    const packages = await this.readManifestPackages(entries);
+    if (packages !== null) {
+      const kept = this.applyLightRun(packages);
+      this.assertStoreProvidersFirst(kept);
+      if (kept !== packages) entries = kept.map((p) => p.entry);
+    }
     for (const entry of entries) {
       try {
         const mod = await this.loadModule(entry.name);
@@ -1777,6 +1817,63 @@ class Kernel extends Service implements IKernel {
   }
 
   /**
+   * Lit le `package.json` de chaque entrée retenue, en parallèle, sans rien
+   * importer — l'objet brut, que deux gardes analysent.
+   *
+   * Rien n'est lu quand aucune garde n'a de question à poser : un manifeste à
+   * moins de deux entrées n'a pas d'ordre à contrôler, et seul le run d'une
+   * commande de module a des modules à écarter. Coût MESURÉ de la lecture :
+   * **1,97 ms** (médiane de 7 passes) pour les 17 modules de ce dépôt, **une
+   * fois au boot** — zéro coût par requête, rien de retenu après le chargement.
+   *
+   * @param entries - entrées résolues, dans l'ordre de chargement.
+   * @returns chaque entrée avec son `package.json` (`null` s'il est introuvable),
+   *   au même rang — ou `null` si aucune garde n'a besoin de lire.
+   */
+  private async readManifestPackages(
+    entries: IModuleEntry[],
+  ): Promise<IManifestPackage[] | null> {
+    if (entries.length < 2 && this.requestedModuleCommand === null) {
+      return null;
+    }
+    return Promise.all(
+      entries.map(async (entry) => ({
+        entry,
+        pkg: await readModulePackage(this.path, entry.name),
+      })),
+    );
+  }
+
+  /**
+   * Applique le run allégé d'une commande de module (ADR-0032) : les modules
+   * déclarés `servesTraffic` ne sont pas chargés, sauf si un module retenu
+   * déclare la commande demandée dans son `nodefony.loadAllModulesFor`. La décision vit
+   * dans `moduleGating.ts#gateLightRun` ; ici, on l'applique et on la consigne
+   * au bilan de démarrage, comme un module `policy: "dev"`.
+   *
+   * @param packages - entrées retenues et leur `package.json`, dans l'ordre.
+   * @returns les entrées à charger — le MÊME tableau si rien n'est écarté.
+   */
+  private applyLightRun(packages: IManifestPackage[]): IManifestPackage[] {
+    this.lightRunGated = null;
+    const command = this.requestedModuleCommand;
+    if (command === null) return packages;
+    const outcome = gateLightRun(
+      packages.map((p) => p.entry),
+      packages.map((p) => parseRunManifest(p.pkg)),
+      command,
+    );
+    if (outcome.gated.length === 0) return packages;
+    this.lightRunGated = [];
+    for (const gated of outcome.gated) {
+      this.recordModuleGated(gated.module, gated.reason);
+      this.lightRunGated.push(gated.module);
+    }
+    const kept = new Set(outcome.entries);
+    return packages.filter((p) => kept.has(p.entry));
+  }
+
+  /**
    * Refuse un manifeste où un fournisseur de magasins **durables** (un ORM) est
    * déclaré APRÈS le module qui les consomme.
    *
@@ -1791,29 +1888,96 @@ class Kernel extends Service implements IKernel {
    * déplacer répare. Continuer ferait perdre la demi-heure qu'on passe à
    * chercher pourquoi une session ne survit pas à un redémarrage.
    *
-   * Coût MESURÉ, et c'est la seule raison de l'accepter : **1,97 ms** (médiane
-   * de 7 passes) pour les 17 modules de ce dépôt, en parallèle, **une fois au
-   * boot** — soit ~0,07 % d'un démarrage. Zéro coût par requête, zéro
-   * allocation retenue : les déclarations sont jetées avec le verdict. Le
-   * manifeste à moins de deux entrées ne lit rien du tout.
+   * Contrôlé APRÈS le run allégé : un module écarté ne fournit ni ne consomme
+   * rien dans ce run.
    *
-   * @param entries - entrées résolues, dans l'ordre de chargement (après gating).
+   * @param packages - entrées qui seront chargées et leur `package.json`, dans
+   *   l'ordre de chargement.
    * @throws {BootConfigurationError} quand l'ordre condamne les magasins durables.
    */
-  private async assertStoreProvidersFirst(
-    entries: readonly { name: string }[],
-  ): Promise<void> {
-    if (entries.length < 2) return;
-    const manifests = await Promise.all(
-      entries.map(async (entry) => ({
-        name: entry.name,
-        manifest: await readStoreManifest(this.path, entry.name),
+  private assertStoreProvidersFirst(
+    packages: readonly IManifestPackage[],
+  ): void {
+    if (packages.length < 2) return;
+    const fault = findStoreOrderFault(
+      packages.map((p) => ({
+        name: p.entry.name,
+        manifest: parseStoreManifest(p.pkg),
       })),
     );
-    const fault = findStoreOrderFault(manifests);
     if (!fault) return;
     throw new BootConfigurationError(
       `Démarrage refusé — manifeste "modules" : ${storeOrderFaultMessage(fault)}`,
+    );
+  }
+
+  /**
+   * Déclare la commande de MODULE demandée sur la ligne de commande, avant le
+   * démarrage : son run sera allégé des modules déclarés `servesTraffic`
+   * (ADR-0032). Appelée par `CliKernel` sur le seul NOM lu dans `argv` — le
+   * profil de la commande n'est connu qu'après le chargement, d'où la garde
+   * {@link assertLightRunFits}.
+   *
+   * @param command - le nom demandé (`app:worker`, `orm:migrate`…).
+   */
+  setRequestedModuleCommand(command: string): void {
+    this.requestedModuleCommand = command;
+  }
+
+  /**
+   * Ce module a-t-il été écarté à dessein de ce run — par sa politique, sa
+   * condition `when(config)` ou le run allégé d'une commande de module ?
+   *
+   * Pour le code qui dépend d'un autre module et doit alors SE TAIRE : le
+   * recenseur d'une page front, appelé au démarrage d'un worker, n'a rien à
+   * enregistrer quand `@nodefony/frontend` n'est pas chargé — ce n'est pas une
+   * panne. Fiable une fois les modules chargés (`onPreRegister` passé) ; avant,
+   * rien n'est encore écarté.
+   *
+   * @param name - le nom d'entrée du manifeste (`"@nodefony/frontend"`).
+   * @returns `true` si le module a été écarté, `false` s'il est chargé, absent
+   *   du manifeste, ou en échec de chargement (`getBootReport().modulesSkipped`).
+   */
+  isModuleGated(name: string): boolean {
+    return this.modulesGated?.some((g) => g.module === name) ?? false;
+  }
+
+  /**
+   * Les modules écartés par le run allégé de la commande demandée, ou `null`
+   * si le run charge tout.
+   *
+   * @returns les noms d'entrée écartés (`servesTraffic`), dans l'ordre.
+   */
+  getLightRunGated(): readonly string[] | null {
+    return this.lightRunGated;
+  }
+
+  /**
+   * Refuse un run allégé dont la commande résolue sert du trafic (ADR-0032, D2).
+   *
+   * Le run a été allégé sur le NOM de la commande, avant le chargement ; son
+   * profil, appliqué à sa résolution, dit qu'elle servira du trafic — sans les
+   * modules écartés. Démarrer livrerait un serveur amputé. Appelée par
+   * `CliKernel` juste après la résolution, avant toute phase que la commande
+   * attend.
+   *
+   * @throws {BootConfigurationError} (code 78) en nommant la commande, les
+   *   modules écartés et le `package.json` qui doit la déclarer.
+   */
+  assertLightRunFits(): void {
+    const gated = this.lightRunGated;
+    const command = this.command;
+    if (gated === null || command === null) return;
+    if (!runWillServeTraffic(this.runProfile, command)) return;
+    let packageJson: string | null = null;
+    for (const mod of Object.values(this.modules)) {
+      if (mod.commands[command.name] === command) {
+        packageJson = path.join(mod.path, "package.json");
+        break;
+      }
+    }
+    throw new BootConfigurationError(
+      lightRunRefusal(command.name, gated, packageJson),
     );
   }
 
@@ -3804,7 +3968,7 @@ class Kernel extends Service implements IKernel {
     }
     const urls = report.serversListening.map((s) => s.url).join(", ");
     const gated = report.modulesGated.length
-      ? `, ${report.modulesGated.length} ignoré(s) (policy/when)`
+      ? `, ${report.modulesGated.length} ignoré(s) (policy/when/servesTraffic)`
       : "";
     const journal =
       report.warnings || report.errors

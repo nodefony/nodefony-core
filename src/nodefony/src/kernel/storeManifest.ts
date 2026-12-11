@@ -237,7 +237,7 @@ export function extractManifestModuleOrder(source: string): string[] {
  * Voie SYNCHRONE, pour `nodefony doctor` : le diagnostic est une lecture pure,
  * il doit répondre sur une application qui ne démarre plus, et il ne peut donc
  * pas s'appuyer sur la résolution de modules. Le boot, lui, prend la voie
- * asynchrone ({@link readStoreManifest}) — seule l'I/O diffère, l'ANALYSE est
+ * asynchrone ({@link readModulePackage}) — seule l'I/O diffère, l'ANALYSE est
  * la même fonction pour les deux.
  *
  * @param projectRoot - racine de l'application.
@@ -268,8 +268,12 @@ export function readInstalledStoreManifest(
 }
 
 /**
- * Localise le `package.json` d'un module résolu DEPUIS l'application, puis rend
- * sa déclaration de magasins.
+ * Localise et lit le `package.json` d'un module résolu DEPUIS l'application,
+ * sans l'importer — l'objet brut, que chaque garde analyse à sa façon.
+ *
+ * Une seule lecture par module et par démarrage : la garde d'ordre des magasins
+ * ({@link parseStoreManifest}) et la règle du run allégé
+ * (`moduleGating.ts#parseRunManifest`) analysent le MÊME objet.
  *
  * `require.resolve("<pkg>/package.json")` ne marche pas : un paquet moderne ne
  * publie pas ce sous-chemin dans ses `exports` (`ERR_PACKAGE_PATH_NOT_EXPORTED`).
@@ -283,12 +287,13 @@ export function readInstalledStoreManifest(
  * @param appRoot - racine de l'application (`kernel.path`).
  * @param moduleName - nom du paquet, ou chemin du module, tel qu'écrit dans le
  *   manifeste.
- * @returns la déclaration, ou `null` si le paquet est introuvable ou muet.
+ * @returns le `package.json` analysé, ou `null` si le paquet est introuvable
+ *   ou illisible — le chargement le dira, avec son propre message.
  */
-export async function readStoreManifest(
+export async function readModulePackage(
   appRoot: string,
   moduleName: string,
-): Promise<IStoreManifest | null> {
+): Promise<unknown> {
   if (isModulePath(moduleName)) {
     try {
       const raw: unknown = JSON.parse(
@@ -297,7 +302,7 @@ export async function readStoreManifest(
           "utf8",
         ),
       );
-      return parseStoreManifest(raw);
+      return raw;
     } catch {
       // Dossier absent ou illisible : le chargement le dira, avec son message.
       return null;
@@ -309,7 +314,7 @@ export async function readStoreManifest(
       moduleName,
     );
   } catch {
-    // Paquet absent : ce n'est pas à cette garde de le dire — le chargement
+    // Paquet absent : ce n'est pas à cette lecture de le dire — le chargement
     // s'en chargera, avec son propre message.
     return null;
   }
@@ -327,7 +332,7 @@ export async function readStoreManifest(
         "name" in raw &&
         raw.name === moduleName
       ) {
-        return parseStoreManifest(raw);
+        return raw;
       }
     } catch {
       // Pas de `package.json` lisible ici : on continue de remonter.

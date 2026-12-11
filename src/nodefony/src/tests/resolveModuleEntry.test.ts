@@ -16,7 +16,7 @@ import {
   resolveModuleEntry,
   toImportSpecifier,
 } from "../kernel/resolveModuleEntry";
-import { readStoreManifest } from "../kernel/storeManifest";
+import { parseStoreManifest, readModulePackage } from "../kernel/storeManifest";
 
 /**
  * SPEC — « c'est l'APP qui décide où sont ses modules ».
@@ -173,13 +173,16 @@ describe("resolveModuleEntry — résolution des modules depuis l'app", () => {
   it("lit la déclaration de magasins d'un module désigné par son chemin", async () => {
     // Le nom du paquet (`@app/demo`) n'est pas l'entrée du manifeste : la
     // remontée par nom ne le trouverait jamais.
-    expect(await readStoreManifest(appRoot, "./local/demo")).to.deep.equal({
+    // Le boot lit le paquet UNE fois (`readModulePackage`), puis l'analyse.
+    const lu = async (nom: string) =>
+      parseStoreManifest(await readModulePackage(appRoot, nom));
+    expect(await lu("./local/demo")).to.deep.equal({
       provides: false,
       storeKind: "durable",
       stores: [],
       consumesStores: true,
     });
-    expect(await readStoreManifest(appRoot, "./local/absent")).to.equal(null);
+    expect(await lu("./local/absent")).to.equal(null);
   });
 });
 

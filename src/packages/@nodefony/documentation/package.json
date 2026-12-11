@@ -2,7 +2,8 @@
   "name": "@nodefony/documentation",
   "version": "10.0.3",
   "nodefony": {
-    "configSchema": "./dist/nodefony/config/configSchema.js"
+    "configSchema": "./dist/nodefony/config/configSchema.js",
+    "servesTraffic": true
   },
   "description": "Documentation data plane for Nodefony: indexes module docs, resolves dynamic variables, serves them read-only to the admin console",
   "contributors": [],

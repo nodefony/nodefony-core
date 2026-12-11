@@ -129,8 +129,9 @@ UNIQUE du nom, du chemin et de la forme ; écrivain Kernel, lecteur `check`) :
 
 - `modulesSkipped` = **échecs fail-soft** (`IBootFailure`, `recordBootFailure`, lazy null) ≠
   `modulesGated` = **volontairement non chargés** (`IBootModuleGated`, gating `policy`/`when` de
-  `resolveModuleEntries`, raison lisible, lazy null, reset à chaque résolution). Vocabulaire :
-  fail-soft = « en échec », gating = « ignoré ».
+  `resolveModuleEntries` + run allégé de `applyLightRun`, raison lisible, lazy null, reset à chaque
+  résolution). Vocabulaire : fail-soft = « en échec », gating = « ignoré ». Lecture par module :
+  `isModuleGated(nom)` (aussi sur `IKernel`).
 - `warnings`/`errors` = journal du boot (comptage ring syslog : WARNING=sev 4, errors=sev 0-3 ;
   0–7). **Figés** dans `bootLogCounts` quand `postReady` passe true (après, le ring
   mélange boot et runtime) ; comptage à la volée avant.
@@ -326,9 +327,34 @@ onPreBoot=32  onBoot=64  onReady=128  onServersReady=256  onPostReady=512  onTer
 - `addKernelService(Ctor, ...args)` → instancie directement sur container kernel (pas sur module).
 - `loadModule(name, build?)` → `import(resolveModuleEntry(this.path, name))` + addModule.
 
+### Run allégé d'une commande de module (ADR-0032)
+
+- Déclaration = `package.json` du module, champ `nodefony` : `servesTraffic: true` (écarté du run
+  allégé) + `loadAllModulesFor: [...]` (commandes dont le run charge TOUT, alias compris : toutes celles d'un
+  module `servesTraffic`, celles qui servent du trafic, celles qui lisent ce que d'AUTRES modules
+  apportent — sinon résultat amputé EN SILENCE, ex. `proxy:generate` sans statiques de studio). Analyse pure :
+  `moduleGating.ts#parseRunManifest` ; règle pure : `moduleGating.ts#gateLightRun`.
+- Déclencheur = le NOM demandé, seul fait sûr avant l'import : `CliKernel.dispatchModuleCommand`
+  → `kernel.setRequestedModuleCommand(nom)` (jamais pour `help`). Intégrée / aide / serveur → rien.
+- `loadModulesFromManifest` : `resolveModuleEntries` (policy/when) → `readManifestPackages`
+  (UNE lecture `readModulePackage` par entrée, parallèle, sautée si < 2 entrées ET pas de commande
+  de module) → `applyLightRun` → `assertStoreProvidersFirst` (sur les entrées gardées) → imports.
+- Garde : après `parseAsync`, `kernel.assertLightRunFits()` — run allégé + commande résolue qui
+  sert du trafic (`runWillServeTraffic`) → `BootConfigurationError` 78, message nommant le
+  `package.json` du module porteur (`mod.commands[nom] === command`). Hors du `try` du dispatch :
+  sinon lu comme « command not found ».
+- Commande introuvable en run allégé → ERROR `lightRunNotFoundHint` (modules écartés) en plus.
+- `doctor --env production` n'applique PAS le run allégé : il prédit un serveur.
+- Gotcha : écarter un module retire son enregistrement, pas son code s'il est importé par un
+  module chargé (l'app importe `@nodefony/frontend` pour son recenseur) — le gain se lit au banc.
+- Preuves : `lightRun.test.ts` (pur), `lightRunBoot.test.ts` (binaire, paquets factices),
+  `lightRunApp.test.ts` (app du dépôt dev+prod : écartés = déclarés, services gardés, 0 ERROR),
+  `lightRunDeclarations.test.ts` (`loadAllModulesFor` ↔ `addCommand` des sources ; commande qui lit la table des modules au-delà
+  du sien ⇒ déclarée, exceptions nommées avec raison).
+
 ### ⚠️ RÈGLE — un module se résout DEPUIS L'APP, jamais depuis le core
 
-`resolveModuleEntry(appRoot, name)` (`kernel/resolveModuleEntry.ts`) : `createRequire(<app>/package.json).resolve(name)` → URL `file://` absolue ; repli sur le **spécificateur nu** si échec (paquet exports `import`-only, absent). Entrée CHEMIN (`isModulePath` : `./` `../` l'un ou l'autre séparateur, ou absolu) → `path.resolve(appRoot, name)` puis `main` du dossier ; `readStoreManifest` lit alors `<chemin>/package.json` (pas de remontée par nom).
+`resolveModuleEntry(appRoot, name)` (`kernel/resolveModuleEntry.ts`) : `createRequire(<app>/package.json).resolve(name)` → URL `file://` absolue ; repli sur le **spécificateur nu** si échec (paquet exports `import`-only, absent). Entrée CHEMIN (`isModulePath` : `./` `../` l'un ou l'autre séparateur, ou absolu) → `path.resolve(appRoot, name)` puis `main` du dossier ; `readModulePackage` lit alors `<chemin>/package.json` (pas de remontée par nom).
 
 **Pourquoi** : un `import(name)` écrit dans le code du core est résolu par Node relativement au paquet `nodefony`. Dès que le core vit hors de l'arbre `node_modules` de l'app (`--link`, monorepo, pnpm, hoisting), un module LOCAL de l'app (workspace `modules/*`) est introuvable (« Cannot find package ») alors qu'il l'est parfaitement depuis l'app. Le repo self-hosted masque le défaut : tout y vit sous le même `node_modules`.
 

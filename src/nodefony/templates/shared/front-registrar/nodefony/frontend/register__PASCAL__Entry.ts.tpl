@@ -24,6 +24,10 @@ import { FrontendService } from "@nodefony/frontend";
  * atteint directement le controller.
  */
 export function register<%= it.pascal %>Entry(module: Module): void {
+  // Run allégé d'une commande de module (un worker, `orm:migrate`…) :
+  // `@nodefony/frontend` ne sert que le trafic, il n'est pas chargé — il n'y a
+  // rien à enregistrer, et ce n'est pas une panne (ADR-0032).
+  if (module.kernel?.isModuleGated("@nodefony/frontend")) return;
   // `instanceof` plutôt qu'une conversion : le conteneur rend `unknown`.
   const svc = module.kernel?.container?.get("frontend");
   if (!(svc instanceof FrontendService)) {

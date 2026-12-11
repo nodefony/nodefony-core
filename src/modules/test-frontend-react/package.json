@@ -1,6 +1,9 @@
 {
   "name": "@nodefony/test-frontend-react",
   "version": "10.0.0-poc.1",
+  "nodefony": {
+    "servesTraffic": true
+  },
   "description": "POC consumer module for @nodefony/frontend — exposes a Vite/React page + bench endpoint",
   "type": "module",
   "main": "dist/index.js",

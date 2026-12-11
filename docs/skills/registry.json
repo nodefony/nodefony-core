@@ -3927,8 +3927,8 @@
       ],
       "description": "Scaffold d'un package @nodefony/* du REPO FRAMEWORK (src/packages/) — package.json, tsconfig, rolldown, structure nodefony/{interfaces,service,command,src,config}/, index.ts (Module + @services + exports), CLAUDE.md, MEMORY.md, README.md, peerDeps, manifeste `modules`. Dans une APPLICATION, le scaffold d'un module est une commande — `nodefony create module <nom>` — et ce skill s'y délègue au lieu de la réimplémenter (une seule source de templates). À charger AVANT d'écrire le moindre fichier d'un module neuf : recomposer le squelette à la main produit un module non conforme (types, exports, config, docs) que rien ne signale. Déclencheurs : \"crée un module\", \"scaffold module\", \"nouveau module nodefony\", \"génère un module\", \"create module\", \"bootstrap module\", \"module @nodefony/...\", \"j'ai besoin d'un nouveau paquet\", \"ajouter un module au framework\", \"structure d'un module neuf\".",
       "cost": {
-        "bodyLines": 297,
-        "approxTokens": 4624
+        "bodyLines": 306,
+        "approxTokens": 4836
       },
       "requires": [],
       "resources": {
@@ -4003,7 +4003,7 @@
           {
             "key": "corps < 500 lignes",
             "ok": true,
-            "detail": "297",
+            "detail": "306",
             "advisory": true
           }
         ]
@@ -6534,8 +6534,8 @@
       ],
       "description": "Kit de dev du CŒUR backend de Nodefony : core (`nodefony`), `@nodefony/http` (pipeline, serveurs, WS, sessions), `@nodefony/framework` (Router, Controller, décorateurs) et les modules (services, stores, ORM). À charger DÈS qu'une tâche va ÉDITER du code backend, avant la première modification : porte les règles absolues (perf-mémoire, TS strict, lazy alloc, cleanup listeners, ALS), les conventions de structure/config, les recettes vérifiées au source, les gotchas et les RFC hors ligne. Déclencheurs : \"modifier du code backend\", \"coder dans le kernel\", \"toucher au cœur ou au pipeline\", \"créer un service injectable/module/controller\", \"commande CLI\", \"entité/repository/adapter ORM\", \"store et pagination\", \"listPage/contrat IPage\", \"endpoint HTTP/WS ou data plane admin\", \"décorateur route\", \"@IsGranted/@Idempotent\", \"realtime/WebSocket\", \"service gRPC\", \"firewall\", \"certificats TLS\", \"structure d'un module\", \"defineConfig\", \"découper un gros fichier\", \"où brancher ce comportement ?\".",
       "cost": {
-        "bodyLines": 425,
-        "approxTokens": 10295
+        "bodyLines": 441,
+        "approxTokens": 10650
       },
       "requires": [],
       "resources": {
@@ -6633,7 +6633,7 @@
           {
             "key": "corps < 500 lignes",
             "ok": true,
-            "detail": "425",
+            "detail": "441",
             "advisory": true
           }
         ]
