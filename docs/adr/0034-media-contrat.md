@@ -2184,10 +2184,36 @@ image y siège au-dessus de lui. Une source sans son garde sa tranche
 entière, commandes hachurées (le dessin existant d'une commande que la
 politique interdit), type son « sans son ».
 
-**Le master image** : à côté du master son ; une image à la fois, passée
-par COUPE, FONDU (durée réglable) ou NOIR ; son fader fond au noir, son
+**Le master image** : à côté du master son ; plein écran d'abord (une image à la fois), passée
+par COUPE, FONDU (durée réglable) ou NOIR ; sa T-bar violette fait la transition manuelle (voir plus bas), son
 vumètre montre la luminance. Mélangeur en WebGL, comme le désentrelaceur.
-L'incrustation (une image dans un coin) : une étape à elle, plus tard.
+Plusieurs images à la fois (incrustation, côte à côte, mosaïque) et
+plusieurs sorties : voir « Plusieurs images » ci-dessous.
+
+**Plusieurs images** [demandé par l'auteur le 2026-12-11]. Deux besoins
+distincts :
+
+- **plusieurs images sur UNE sortie** : des mises en page du master image
+  — plein écran, incrustation (une image dans un coin), côte à côte,
+  mosaïque (la grille d'une visio) ; PRÊT / ANTENNE désignent les cases
+  (choisir la source de chaque case : ensuite) ;
+- **des sorties qui ne montrent pas la même chose** : une MATRICE, sources
+  en lignes, sorties en colonnes. Le master image reste la sortie
+  principale (PRÊT / ANTENNE, coupe, fondu, noir) ; les autres sont des
+  sorties image auxiliaires (visio, second écran), chacune sa source —
+  une image, la mosaïque ou le master image lui-même —, comme les AUX du
+  son. Le MP4 enregistre le master image ; la visio peut recevoir autre
+  chose.
+
+**Un geste d'image ne ressemble pas à un geste de son** [exigé par
+l'auteur]. Gris = son, violet = image. La transition manuelle se fait par
+une T-bar violette (le levier des mélangeurs vidéo), échelle en %, jamais
+par un fader gris gradué en dB ; NOIR reste une touche, à la durée du
+rotatif DURÉE.
+
+**Dans quel ordre** : l'étape 2 livre le master image en plein écran et
+la T-bar ; les mises en page ensuite (la mosaïque avant la visio) ; la
+matrice et les sorties image auxiliaires avec la visio.
 
 **Une visio : un pont, jamais une dépendance.** La lib ne dépend d'aucun
 client de visio. Un pont, écrit dans l'application de visio, écoute les
