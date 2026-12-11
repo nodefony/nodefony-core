@@ -245,8 +245,10 @@ quand même. Le gain se lit donc au banc, paquet par paquet, jamais à la seule 
 - `nodefony doctor --env production` n'applique pas le run allégé : il prédit un serveur, qui charge
   tout.
 - Une application générée avant ce changement garde son recenseur de page front tel quel : dans un
-  worker, il écrit une ligne `ERROR` (« service not registered ») au lieu de se taire. Le journal
-  des modifications donne la ligne à ajouter.
+  worker, il écrit une ligne `ERROR` (« service not registered ») au lieu de se taire. La ligne à
+  ajouter est dans la documentation du noyau (`src/nodefony/docs/kernel.md`, piège « ERROR …
+  service not registered dans un worker ») : le journal des modifications ne reprend que les sujets
+  des commits.
 - Un module tiers qui veut le même gain ajoute deux clés à son `package.json` ; la documentation
   de création de module le dit.
 
