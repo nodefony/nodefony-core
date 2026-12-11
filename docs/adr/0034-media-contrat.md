@@ -2128,6 +2128,61 @@ réutilisable pour la scène.
 contexte audio. Preuve au banc Chrome : une source à flash et bip
 simultanés, enregistrée, écart mesuré par ffprobe < 1 image (40 ms).
 
+#### Enregistrer en MP4 : ce qui est livré [mesuré le 2026-12-11]
+
+Entrée `nodefony/media/web/capture` (`web/capture/` : `capture.ts`,
+`capture.worklet.ts`, `sinks.ts`) ; dans l'application, `ConsoleRecMp4.svelte`
+(bouton « REC MP4 » de la baie des sorties, à côté du REC WebM). API et
+détail : `skill/references/api.md`, « `nodefony/media/web/capture` ».
+
+| Point                                                                         | Source                                                                                                                   | Preuve                                                                                                                                                        |
+| ----------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| son pris par un `AudioWorklet`, daté par `currentFrame`                       | Web Audio API 1.1 §1.32.3.1 [NV : texte non relu, table des matières seule]                                              | `clientMediaCapture` (trames retirées avant le départ et après l'arrêt) ; banc Chrome                                                                         |
+| image datée par la trame calculée : `getOutputTimestamp` + latences           | Web Audio §1.2.8 (`contextTime`, `performanceTime`) ; WICG video-rvfc §2.2                                               | banc Chrome : écart flash ↔ bip −3 à −8 ms (source : 0 ms)                                                                                                    |
+| AAC-LC `mp4a.40.2`, Opus en repli ; amorçage AAC 2 112 trames en `elst`       | registres AAC (§3, §5) et Opus (§3) de WebCodecs ; 2 112 mesuré (Chrome 158, macOS) [NV ailleurs]                        | `clientMediaCapture` (repli, `elst`) ; sonde hors suite : un clic encodé à 500 ms ressort à 544 ms (AAC) et 500 ms (Opus) ; avec l'`elst`, le banc de synchro |
+| H.264 `avc`, image clé chaque seconde, taille de départ, mise au cadre        | registre AVC §5.2 ; WebCodecs §7.13 (`keyFrame`), §9.4.2 (`VideoFrame` d'une `<video>`) ; niveaux [NV : H.264 table A-1] | `clientMediaCapture` ; banc Chrome (640 × 360 gardé, bandes noires mesurées)                                                                                  |
+| ni trou ni recul (changement de chaîne, `setVideo`), image arrêtée au retrait | 14496-12 (`trun` sans trou)                                                                                              | banc Chrome : chaque image finit où commence la suivante ; image jusqu'au retrait, son jusqu'à l'arrêt                                                        |
+| phrases : jusqu'à la suivante, 4 s au plus ; trous comblés ; `sbtl`           | D15 « Les sous-titres »                                                                                                  | `clientMediaCapture` ; banc Chrome (ffmpeg `webvtt`, `Mp4Demuxer`, `<nodefony-player>`)                                                                       |
+| `fileSystemSink` : `createWritable`, `writeAt` = `seek` + `write`             | WHATWG File System §2.3.2, §2.5.1, §2.5.2 ; `showSaveFilePicker` : WICG File System Access §3.4                          | `clientMediaCapture` (faux flux) ; essai à la main sur le Mac                                                                                                 |
+| syntaxe du fichier                                                            | `isoSyntax` (14496-12, TS 26.245)                                                                                        | `auditIso` vide sur le fichier du banc Chrome                                                                                                                 |
+| la sortie seule (D16) : `<video>`, canvas / `OffscreenCanvas`                 | WebCodecs §9.4.2 ; WICG video-rvfc §2.2                                                                                  | `clientMediaCapture` ; banc Chrome : `<canvas>`, `OffscreenCanvas`                                                                                            |
+| source non « origin-clean » : `CaptureError` `origin`                         | WebCodecs §9.4.2 (`SecurityError`)                                                                                       | `clientMediaCapture` ; banc Chrome : `<video>` d'une autre origine sans CORS, canvas qui en a dessiné une image                                               |
+
+- **Poids** (rolldown, gzip −9) : 3,95 Ko au-dessus de `…/format/mp4/mux`
+  (budget 4). Les refus codés n'ont pas de phrase (`capture : state`), comme
+  `FormatError` : ~0,2 Ko gagnés. Lire aussi une piste coûtait 0,13 Ko et
+  passait le budget (4,08 Ko) : retirée, voir le point suivant.
+- **L'enregistreur ne lit que la sortie (D16)** : `CaptureSource` est la
+  `<video>` de l'étape 1 (la chaîne, en attendant le mélangeur) ou le canvas
+  du Master image (`HTMLCanvasElement` | `OffscreenCanvas`). Les pistes
+  (webcam, écran, visio) entrent par le mélangeur d'images, jamais par
+  l'enregistreur : leur synchro se réglera là, une fois. Essayé puis retiré
+  (décision de l'auteur) : une piste lue par une `<video>` interne en
+  `srcObject` ; son écart flash ↔ bip allait de −8 à −59 ms selon la charge,
+  quand la `<video>` donnée directement reste sous 15 ms. Gardés : le refus
+  `origin`, l'`OffscreenCanvas`.
+- **Banc Chrome sans écran** (Chrome 158, macOS) : AAC accepté (le repli Opus
+  n'a pas servi : prouvé sous Node) ; 4,8 s, 25 Ko, 42 kbit/s sur une source
+  noire à flashs (débit indicatif : l'image ne bouge pas) ; aucune image
+  sautée. Le rappel d'image vient aussi d'une `<video>` cachée (`hidden`) :
+  41 rappels en 2 s cachée (démarrage compris), 50 visible [mesuré sans écran ; à essayer sur le Mac].
+- **Écarts au texte décidé** :
+  - l'horloge : non pas l'instant ENTENDU (`getOutputTimestamp` seul), mais la
+    trame CALCULÉE (plus `baseLatency` + `outputLatency`) — l'élément accorde
+    son image à l'entrée du graphe (mesuré : sinon 298 ms d'écart sans écran) ;
+  - `setVideo(source | null)` en plus (changement de chaîne, tranche retirée,
+    autre source) ; un `OffscreenCanvas` accepté ; un refus de plus,
+    `origin` ;
+  - l'amorçage AAC est une constante mesurée, non lue dans le flux.
+- **Dérive constatée, non corrigée** : sans écran, l'image de la `<video>`
+  avance de 1,3 ms par seconde sur le son du graphe (l'élément affiche à
+  l'horloge du système, le graphe tire au rythme de son appareil de sortie
+  factice) ; le fichier la reproduit telle qu'elle est vue et entendue. Sur une
+  longue prise au Mac, à mesurer avant de conclure.
+- **Reste pour `#enregistrements`** : écrire vers le serveur (une
+  `IByteSink` en flux), relire et ranger les prises, importer un `.vtt`, la
+  scène (#1229) sur cette entrée.
+
 ### D16 — L'image dans la console : une source, trois formes [décidé par l'auteur le 2026-12-11 ; conçu]
 
 **Le besoin.** La console mêle déjà des sons ; elle reçoit aussi des

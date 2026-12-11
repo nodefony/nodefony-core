@@ -296,6 +296,91 @@ for (const sample of textSamples(subs, [
   boîte `udta`/`kind`.
 - **Ignorés** : `stpp` (TTML) et `stxt` — hors contrat.
 
+## `nodefony/media/web/capture` — enregistrer en MP4 (WebCodecs)
+
+Navigateur seul (ADR `0034-media-contrat.md`, D15, « Enregistrer en MP4 depuis la console ») : le son
+d'un nœud Web Audio, l'image de la sortie (`<video>` ou canvas du Master image : ADR D16), des
+phrases tapées pendant la prise, encodés par WebCodecs et écrits par `Mp4Muxer` (MP4 fragmenté) dans une `IByteSink`.
+Budget : 4 Ko gzip au-dessus de `…/format/mp4/mux`.
+
+```ts
+import {
+  createMp4Capture,
+  fileSystemSink,
+  memorySink,
+} from "nodefony/media/web/capture";
+
+const out = desk.addOutput("rec-mp4", "master", { layout: "stereo" }); // le mix tel qu'en stéréo
+const handle = await window.showSaveFilePicker({ suggestedName: "prise.mp4" }); // à l'application
+const capture = createMp4Capture({
+  sink: await fileSystemSink(handle), // ou memorySink() → .blob()
+  audio: { node: out.bus.output, context: ctx },
+  video, // facultatif : <video>, <canvas> ou OffscreenCanvas (la sortie, jamais une source du mélange)
+  text: { language: "fra", label: "Français" }, // facultatif : une piste tx3g
+});
+await capture.start();
+capture.addCue("Bonjour"); // commence maintenant, dure jusqu'à la suivante, 4 s au plus
+capture.setVideo(other); // change de source sans trou ; null : l'image s'arrête, le son continue
+const { seconds, bytes, audioCodec, frames } = await capture.stop();
+```
+
+| Export                                                                               | Ce que c'est                                                                                                       |
+| ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------ |
+| `createMp4Capture(options)` → `IMp4Capture`                                          | une prise ; rien ne démarre avant `start()`                                                                        |
+| `IMp4Capture` : `start()`, `addCue(text, { at?, maxS? })`, `setVideo(src)`, `stop()` | `stop()` → `IMp4CaptureResult` (`seconds`, `bytes`, `audioCodec`, `videoCodec`, `frames`, `droppedFrames`, `cues`) |
+| `state`, `seconds`, `bytes`, `audioCodec`, `on("state" \| "error", fn)` → désabonner | `idle` → `starting` → `recording` → `stopping` → `stopped`, ou `error`                                             |
+| `fileSystemSink(handle)` → `Promise<IByteSink>`                                      | un `FileSystemFileHandle` : `createWritable()`, `writeAt` = `seek` + `write` (la durée réécrite à la fin)          |
+| `memorySink({ maxBytes? })` → `IMemorySink` (`size`, `blob(type?)`)                  | la mémoire, bornée (256 Mio par défaut) : au-delà, `FormatError` `limit`                                           |
+| `CaptureError` (`fault` : `CaptureFault`)                                            | `unsupported`, `video`, `origin`, `state`, `encoder`, `empty` — le message n'est pas du contrat                    |
+| `CaptureSource`                                                                      | `HTMLVideoElement` \| `HTMLCanvasElement` \| `OffscreenCanvas`                                                     |
+| `captureWorkletMain`, `captureWorkletSource`, `CAPTURE_PROCESSOR`, `ICaptureScope`   | le processeur de prise du son (texte chargé par `blob:`, comme les vumètres)                                       |
+
+- **Une horloge, celle du contexte audio.** Le son est pris par un `AudioWorklet` (entrée
+  `explicit` à `channels`, aucune sortie) qui date chaque paquet par `currentFrame` (Web Audio
+  §1.32.3.1) : exact à la trame, sur tous les navigateurs — `MediaStreamTrackProcessor` n'est
+  exposé qu'aux workers par sa spec et date sur une autre horloge. Une image affichée à
+  `expectedDisplayTime` (WICG video-rvfc §2.2 ; un canvas : le temps de `requestAnimationFrame`)
+  est datée par la trame que le graphe calcule à cet instant : `getOutputTimestamp()` (Web Audio
+  §1.2.8) plus `baseLatency` + `outputLatency`. Mesuré au banc : une `<video>` dont le son passe
+  par le graphe montre l'image quand ce son ENTRE dans le graphe ; dater par l'instant entendu
+  décalait l'image de `outputLatency` (240 ms dans Chrome sans écran). Une phrase commence à la
+  même horloge. Ce qui précède `start()` ou suit `stop()` est retiré à la trame près.
+- **Son** : AAC-LC `mp4a.40.2` (registre AAC de WebCodecs, format `aac` : l'AudioSpecificConfig
+  en `description`), **Opus** si `AudioEncoder.isConfigSupported` refuse (registre Opus : le
+  `OpusHead`, pré-saut compris). L'amorçage d'un AAC n'est pas dans son flux (registre AAC §5) :
+  2 112 trames, mesurées sur Chrome macOS, dites par la liste de montage (`elst`) [NV ailleurs].
+- **Image** : H.264 High, Main puis Baseline (niveau 4.0 jusqu'à 1920 × 1088, 5.1 au-delà),
+  format `avc` (registre AVC §5.2 : l'`avcC` en `description`), `latencyMode: "realtime"`, image
+  clé chaque seconde (`keyFrame`, WebCodecs §7.13) ; plus de 3 images en attente dans l'encodeur :
+  l'image est sautée (`droppedFrames`). Taille et cadence de la source au départ ; une image
+  d'une autre taille ensuite (changement de chaîne) est **mise au cadre de départ** par un
+  `OffscreenCanvas`, proportions gardées, bandes noires : l'`avcC` est écrit une fois dans le
+  `moov`, une autre taille exigerait une autre description dans la même piste.
+- **L'enregistreur ne lit que la SORTIE** (D16 : sources → mélangeur d'images → Master image →
+  enregistreur) : `CaptureSource` est une `<video>` (la chaîne, en attendant le mélangeur), lue
+  par `requestVideoFrameCallback`, ou un canvas (`HTMLCanvasElement`, `OffscreenCanvas` : le
+  Master image) lu à chaque `requestAnimationFrame`. Une piste (`getUserMedia`,
+  `getDisplayMedia`, visio) n'est pas une source de l'enregistreur : elle entre par le mélangeur
+  (`fromTrack`), où sa synchro se règle une fois. Une source non « origin-clean » (image d'une autre origine sans CORS) : `CaptureError`
+  `origin` à `start()` (la prise ne part pas) et à `setVideo` (la prise continue) — WebCodecs
+  §9.4.2 lève `SecurityError` ; un canvas qui le devient en cours de prise : l'image d'avant tient.
+- **Ni trou ni recul** : chaque image tient jusqu'à la suivante (durée de l'échantillon) ; un
+  élément vidé (`emptied`, chaîne qui change) ne donne rien, l'image d'avant tient ; le rappel
+  est réarmé à `loadeddata` et `playing`. `setVideo(null)` : la dernière image tient jusqu'à cet
+  instant s'il n'en vient plus, le son continue ; `setVideo(src)` reprend. Une prise partie sans
+  image n'en prend pas en route (`state`) : le `moov` est déjà écrit.
+- **Phrases** : `addCue(texte)` clôt la précédente (à cet instant, `maxS` = 4 s au plus après son
+  début) et ouvre la nouvelle ; `""` clôt sans rouvrir ; `at` (s depuis le départ) date
+  autrement. Datée avant la précédente : `state` ; plus de 2 048 octets : `FormatError` `limit`.
+  `textSamples` comble les trous ; rôle DASH `subtitle` (ou `caption`), `hdlr` `sbtl`.
+- **Cibles** : `fileSystemSink` n'écrit rien sur le disque avant `close()` (WHATWG File System
+  §2.5.1 : « No changes are written to the actual file on disk until the stream has been
+  closed ») — une page fermée en pleine prise ne laisse rien. `memorySink` garde tout en
+  mémoire jusqu'au téléchargement. `showSaveFilePicker` (WICG File System Access §3.4, Chrome et
+  Edge) reste à l'application, appelé dans le geste.
+- **Échec en cours de prise** (encodeur, cible pleine) : état `error`, événement `error`, la
+  cible est fermée (les fragments déjà écrits se relisent), `stop()` rejette avec l'erreur.
+
 ## `nodefony/media/web/video` — le désentrelacement (WebGL)
 
 | Exports                                                                                                                                                                        | Sert à                                                                   |

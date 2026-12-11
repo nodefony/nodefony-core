@@ -283,6 +283,18 @@ const ZONES: {
     inside: ["server", "format"],
   },
   {
+    // L'enregistreur MP4 (D15) : l'écrivain MP4 et son socle, rien de la
+    // console ni du lecteur ; du moteur, le seul chargeur de processeurs
+    // (un cache par contexte, partagé avec les vumètres).
+    name: "media/web/capture",
+    files: () => filesOf(path.join("web", "capture")),
+    // (Qu'il ne tire pas le lecteur MP4 se mesure : `clientMediaBudgets`.)
+    inside: ["web/capture", "format/mp4", "format/core"],
+    packages: {
+      "../engine/worklets/loadWorklet": "web/capture/capture.ts",
+    },
+  },
+  {
     // Le Web Component : le moteur, rien d'autre.
     name: "media/web/player/element",
     files: () => filesOf(path.join("web", "player", "element")),
@@ -296,7 +308,8 @@ const ZONES: {
           !show(f).startsWith("web/video/") &&
           !show(f).startsWith("web/spatial/") &&
           !show(f).startsWith("web/testing/") &&
-          !show(f).startsWith("web/player/"),
+          !show(f).startsWith("web/player/") &&
+          !show(f).startsWith("web/capture/"),
       ),
     // Le code publié ne tire pas les aides de test (`web/testing`).
     inside: ["web/console", "web/engine", "web/nodefony", "web/ui", "model"],
@@ -566,7 +579,7 @@ describe(
       expect(HOST.filter((name) => name in globalThis)).toEqual([]);
     });
 
-    it("`media/web`, `media/web/video`, `media/web/spatial`, `media/web/spatial/ui`, `media/web/player` et `media/server` se chargent, et exportent", async () => {
+    it("`media/web`, `media/web/video`, `media/web/spatial`, `media/web/spatial/ui`, `media/web/player`, `media/web/capture` et `media/server` se chargent, et exportent", async () => {
       const web = await import("../src/web/index");
       const video = await import("../src/web/video/index");
       const spatial = await import("../src/web/spatial/index");
@@ -574,7 +587,11 @@ describe(
       const player = await import("../src/web/player/index");
       const element = await import("../src/web/player/element/index");
       const server = await import("../src/server/index");
+      const capture = await import("../src/web/capture/index");
       expect(typeof web.createAudioEngine).toBe("function");
+      expect(typeof capture.createMp4Capture).toBe("function");
+      // La mémoire en cible sert sans DOM.
+      expect(capture.memorySink().size).toBe(0);
       expect(typeof server.createHlsAssistant).toBe("function");
       expect(typeof video.deinterlace).toBe("function");
       expect(typeof spatial.createSpatializer).toBe("function");
@@ -708,6 +725,7 @@ const ENTRY_FILES = [
   "web/spatial/ui/index.ts",
   "web/player/index.ts",
   "web/player/element/index.ts",
+  "web/capture/index.ts",
   "web/testing/index.ts",
   "server/index.ts",
 ].map((f) => path.join(MEDIA, f));

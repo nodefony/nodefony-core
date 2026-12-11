@@ -1,0 +1,717 @@
+/**
+ * `media/web/capture` au banc Chrome (ADR `0034-media-contrat.md`, D15,
+ * « Enregistrer en MP4 depuis la console ») : de vrais encodeurs WebCodecs,
+ * un vrai `AudioWorklet`, une vraie `<video>`.
+ *
+ * Ce qui se prouve ici :
+ * - la SYNCHRONISATION : une source à flash blanc et bip SIMULTANÉS chaque
+ *   seconde, jouée par une `<video>` dont le son passe par un graphe Web
+ *   Audio, enregistrée ~5 s ; dans le fichier, l'écart entre chaque flash
+ *   (luminance des images, ffmpeg `signalstats`) et son bip (énergie du son
+ *   par tranches d'1 ms, ffmpeg `astats`) reste sous une image (40 ms) ;
+ * - le fichier : pistes H.264, AAC (ou Opus en repli) et `mov_text` en
+ *   `sbtl`, durée, phrases relues égales, syntaxe ISO (`auditIso`), relu par
+ *   `Mp4Demuxer` et par `<nodefony-player>` (piste texte présente) ;
+ * - le changement de chaîne pendant la prise (élément vidé puis rechargé à
+ *   une autre taille ; puis `setVideo(null)` / `setVideo(v)`), puis la
+ *   tranche retirée (`setVideo(null)`) : la piste vidéo n'a ni trou ni dts
+ *   qui recule, garde la taille de départ (image mise au cadre), s'arrête à
+ *   l'instant du retrait, et le son continue ;
+ * - les autres sources (ADR D16 : l'enregistreur lit la sortie) : un
+ *   `<canvas>`, un `OffscreenCanvas` ; une source non « origin-clean » (une
+ *   `<video>` d'une autre origine sans CORS, un canvas qui en a dessiné une
+ *   image) refusée par `CaptureError` `origin`.
+ *
+ * Sans Chrome ou sans ffmpeg : sauté, en le disant.
+ */
+import { spawnSync } from "node:child_process";
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join, normalize } from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { bytesSource } from "../src/format/core/index";
+import type { ITextTrack } from "../src/format/core/index";
+import { Mp4Demuxer, readTextSample } from "../src/format/mp4/demux";
+import { ffmpegCues, ffprobePackets, ffprobeStreams } from "./fixtures/ffprobe";
+import { drain } from "./fixtures/formatFuzz";
+import { auditIso } from "./fixtures/isoSyntax";
+import {
+  CHROME_REQUIRED_ENV,
+  findChrome,
+  launchChrome,
+  type IHeadlessChrome,
+} from "./headlessChrome";
+import { bundleIife, ffmpeg, hasFfmpeg, openBenchPage } from "./playerBench";
+
+const CAPTURE_ENTRY = fileURLToPath(
+  new URL("../src/web/capture/index.ts", import.meta.url),
+);
+const ELEMENT_ENTRY = fileURLToPath(
+  new URL("../src/web/player/element/index.ts", import.meta.url),
+);
+
+/** Une image à 25 images/s : l'écart permis entre un flash et son bip. */
+const FRAME_MS = 40;
+
+/**
+ * Un serveur de fichiers à plages (RFC 9110 §14) : les sources du banc, et
+ * les prises que la page y dépose (`PUT`) pour que `<nodefony-player>` les
+ * relise.
+ */
+async function benchServer(dir: string): Promise<{
+  origin: string;
+  close(): Promise<void>;
+}> {
+  const server: Server = createServer((req, res) => {
+    const path = new URL(req.url ?? "/", "http://banc").pathname;
+    res.setHeader("cache-control", "no-store");
+    if (path === "/bench.html") {
+      res.setHeader("content-type", "text/html; charset=utf-8");
+      res.end("<!doctype html><title>banc prise</title><body></body>");
+      return;
+    }
+    const file = normalize(join(dir, path));
+    if (!file.startsWith(dir) || !existsSync(file)) {
+      res.writeHead(404).end();
+      return;
+    }
+    const bytes = readFileSync(file);
+    res.setHeader("content-type", "video/mp4");
+    res.setHeader("accept-ranges", "bytes");
+    const m = /^bytes=(\d+)-(\d*)$/u.exec(req.headers.range ?? "");
+    if (m === null) {
+      res.end(bytes);
+      return;
+    }
+    const from = Number(m[1]);
+    const to = Math.min(
+      m[2] === "" ? bytes.length - 1 : Number(m[2]),
+      bytes.length - 1,
+    );
+    res.writeHead(206, {
+      "content-range": `bytes ${from}-${to}/${bytes.length}`,
+      "content-length": String(to - from + 1),
+    });
+    res.end(bytes.subarray(from, to + 1));
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address() as AddressInfo;
+  return {
+    origin: `http://127.0.0.1:${port}`,
+    close: () =>
+      new Promise<void>((resolve) => {
+        server.closeAllConnections();
+        server.close(() => resolve());
+      }),
+  };
+}
+
+/** Les lignes `pts_time` + valeur d'un filtre `metadata=print` / `ametadata=print`. */
+function printed(args: readonly string[], key: string): [number, number][] {
+  const run = spawnSync("ffmpeg", ["-v", "error", ...args, "-f", "null", "-"], {
+    encoding: "utf8",
+    maxBuffer: 64 * 1024 * 1024,
+  });
+  const out: [number, number][] = [];
+  let t = NaN;
+  for (const line of `${run.stdout}${run.stderr}`.split("\n")) {
+    const time = /pts_time:(-?[\d.]+)/u.exec(line);
+    if (time !== null) t = Number(time[1]);
+    const value = new RegExp(
+      `${key.replace(/\./gu, "\\.")}=(-?[\\d.]+|-inf)`,
+      "u",
+    ).exec(line);
+    if (value !== null)
+      out.push([t, value[1] === "-inf" ? -200 : Number(value[1])]);
+  }
+  return out;
+}
+
+/** Les débuts de flash : instant (s, horodatage du fichier) de chaque image claire après une sombre. */
+function flashes(file: string): number[] {
+  const frames = printed(
+    [
+      "-copyts",
+      "-i",
+      file,
+      "-map",
+      "0:v:0",
+      "-vf",
+      "signalstats,metadata=print:key=lavfi.signalstats.YAVG:file=-",
+    ],
+    "lavfi.signalstats.YAVG",
+  );
+  return frames
+    .filter(([, y], i) => y > 128 && (frames[i - 1]?.[1] ?? 0) <= 128)
+    .map(([t]) => t);
+}
+
+/** Les débuts de bip : instant (s) de chaque tranche d'1 ms forte après 100 ms de silence. */
+function beeps(file: string): number[] {
+  const blocks = printed(
+    [
+      "-copyts",
+      "-i",
+      file,
+      "-map",
+      "0:a:0",
+      "-af",
+      "aresample=48000,asetnsamples=n=48:p=0,astats=metadata=1:reset=1,ametadata=print:key=lavfi.astats.Overall.RMS_level:file=-",
+    ],
+    "lavfi.astats.Overall.RMS_level",
+  );
+  const out: number[] = [];
+  let quiet = 0;
+  for (const [t, db] of blocks) {
+    if (db > -30 && quiet >= 100) out.push(t);
+    quiet = db > -30 ? 0 : quiet + 1;
+  }
+  return out;
+}
+
+/** Chaque flash apparié au bip le plus proche : écarts en ms (bip − flash). */
+const gaps = (f: readonly number[], b: readonly number[]): number[] =>
+  f.flatMap((t) => {
+    const near = b.reduce(
+      (best, x) => (Math.abs(x - t) < Math.abs(best - t) ? x : best),
+      Infinity,
+    );
+    return Number.isFinite(near) && Math.abs(near - t) < 0.5
+      ? [Math.round((near - t) * 1000)]
+      : [];
+  });
+
+const lookup = findChrome();
+const runnable = lookup.path !== null && hasFfmpeg();
+const why = lookup.path === null ? lookup.reason : "ffmpeg introuvable";
+
+if (!runnable && !lookup.required)
+  console.warn(
+    `\n⚠  prise MP4 au banc Chrome : tests SAUTÉS, rien n'est vérifié — ${why}.\n`,
+  );
+
+if (!runnable && lookup.required)
+  describe("prise MP4 au banc Chrome", () => {
+    it(`Chrome et ffmpeg sont exigés (${CHROME_REQUIRED_ENV}=1)`, () => {
+      expect.fail(why);
+    });
+  });
+
+describe.skipIf(!runnable)(
+  runnable
+    ? "prise MP4 au banc Chrome (WebCodecs, AudioWorklet, <video>)"
+    : `prise MP4 au banc Chrome — SAUTÉ : ${why}`,
+  () => {
+    let chrome: IHeadlessChrome | null = null;
+    let home: { origin: string; close(): Promise<void> } | null = null;
+    let dir = "";
+    const measures: string[] = [];
+
+    const page = <T>(expression: string, timeoutMs?: number): Promise<T> => {
+      if (chrome === null) throw new Error("Chrome n'est pas lancé");
+      return chrome.evaluate<T>(expression, timeoutMs);
+    };
+    const run = <T>(body: string, timeoutMs = 40_000): Promise<T> =>
+      page<T>(`(async () => { ${body} })()`, timeoutMs);
+    /**
+     * Le décor d'une prise dans la page : attendre, lire une `<video>` par un
+     * graphe Web Audio, rendre les octets d'un `Blob` en base64.
+     */
+    const PRELUDE = `
+      const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      const until = async (ok, ms, what) => {
+        const end = performance.now() + ms;
+        while (!ok()) {
+          if (performance.now() > end) throw new Error(what + " : pas atteint en " + ms + " ms");
+          await sleep(20);
+        }
+      };
+      const base64 = async (blob) => {
+        const bytes = new Uint8Array(await blob.arrayBuffer());
+        let s = "";
+        for (let i = 0; i < bytes.length; i += 0x8000)
+          s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+        return btoa(s);
+      };
+      const playing = async (v, src) => {
+        v.src = src;
+        await v.play();
+        await until(() => v.readyState >= 2 && v.currentTime > 0.2, 8000, "lecture de " + src);
+      };
+      const ctx = window.benchCtx ??= new AudioContext({ sampleRate: 48000 });
+      await ctx.resume();
+      const v = document.createElement("video");
+      v.playsInline = true;
+      document.body.append(v);
+      const fader = ctx.createGain();
+      ctx.createMediaElementSource(v).connect(fader);
+      fader.connect(ctx.destination);`;
+
+    /** Écrit dans le dossier du banc la prise rendue en base64 ; rend son chemin. */
+    const keep = (name: string, b64: string): string => {
+      const file = join(dir, name);
+      writeFileSync(file, Buffer.from(b64, "base64"));
+      return file;
+    };
+
+    beforeAll(async () => {
+      dir = mkdtempSync(join(tmpdir(), "nodefony-capture-"));
+      // La source de la synchronisation : 7 s à 25 images/s, noir ; chaque
+      // seconde une image blanche (40 ms) ET un bip de 1 kHz de 40 ms qui
+      // commencent ensemble.
+      ffmpeg(
+        [
+          "-f",
+          "lavfi",
+          "-i",
+          "color=c=black:s=640x360:r=25:d=8",
+          "-f",
+          "lavfi",
+          "-i",
+          // Évalué à chaque échantillon (`aevalsrc`) : un `enable` de filtre ne
+          // l'est qu'à chaque trame de 1 024, et décalerait le bip.
+          "aevalsrc='if(lt(mod(t\\,1)\\,0.04)\\,0.5*sin(2*PI*1000*t)\\,0)':s=48000:d=8",
+          "-vf",
+          "drawbox=c=white:t=fill:enable='lt(mod(t\\,1)\\,0.04)'",
+          "-c:v",
+          "libx264",
+          "-preset",
+          "ultrafast",
+          "-pix_fmt",
+          "yuv420p",
+          "-g",
+          "25",
+          "-c:a",
+          "aac",
+          "-b:a",
+          "128k",
+          "-movflags",
+          "+faststart",
+          "flash.mp4",
+        ],
+        dir,
+      );
+      // L'autre « chaîne » : une autre taille (4:3), une mire grise, un son continu.
+      ffmpeg(
+        [
+          "-f",
+          "lavfi",
+          "-i",
+          "testsrc2=size=320x240:rate=25:duration=10",
+          "-f",
+          "lavfi",
+          "-i",
+          "sine=f=440:sample_rate=48000:duration=10",
+          "-c:v",
+          "libx264",
+          "-preset",
+          "ultrafast",
+          "-pix_fmt",
+          "yuv420p",
+          "-c:a",
+          "aac",
+          "-movflags",
+          "+faststart",
+          "other.mp4",
+        ],
+        dir,
+      );
+      // Ce que la source elle-même donne : l'écart de référence.
+      const source = gaps(
+        flashes(join(dir, "flash.mp4")),
+        beeps(join(dir, "flash.mp4")),
+      );
+      measures.push(`source : écarts flash → bip ${source.join(", ")} ms`);
+      home = await benchServer(dir);
+      chrome = await launchChrome(lookup.path ?? "", [
+        "--autoplay-policy=no-user-gesture-required",
+      ]);
+      await openBenchPage(chrome, home.origin);
+      await page(await bundleIife(CAPTURE_ENTRY, "Capture"));
+      await page(await bundleIife(ELEMENT_ENTRY, "Player"));
+      await page(`Player.defineNodefonyPlayer(); true`);
+    }, 120_000);
+
+    afterAll(async () => {
+      await chrome?.close();
+      await home?.close();
+      if (dir !== "") rmSync(dir, { recursive: true, force: true });
+      if (measures.length > 0)
+        console.log(
+          `\nprise MP4 au banc Chrome — mesures :\n  ${measures.join("\n  ")}\n`,
+        );
+    });
+
+    it("flash et bip simultanés : écart < 1 image dans le fichier ; pistes, durée, phrases, syntaxe, relu par Mp4Demuxer et `<nodefony-player>`", async () => {
+      const r = await run<{
+        result: {
+          seconds: number;
+          bytes: number;
+          audioCodec: string;
+          videoCodec: string | null;
+          frames: number;
+          droppedFrames: number;
+          cues: number;
+        };
+        states: string[];
+        b64: string;
+      }>(`
+        ${PRELUDE}
+        await playing(v, "/flash.mp4");
+        const sink = Capture.memorySink();
+        const capture = Capture.createMp4Capture({
+          sink,
+          audio: { node: fader, context: ctx },
+          video: v,
+          text: { language: "fra", label: "Français" },
+        });
+        const states = [];
+        capture.on("state", (s) => states.push(s));
+        await capture.start();
+        await sleep(1200);
+        capture.addCue("Première phrase");
+        await sleep(1500);
+        capture.addCue("Deux & deux\\né ï ö Ä €");
+        await sleep(2300);
+        const result = await capture.stop();
+        v.pause();
+        return { result, states, b64: await base64(sink.blob()) };
+      `);
+      const file = keep("capture.mp4", r.b64);
+      const bytes = new Uint8Array(readFileSync(file));
+      const { result } = r;
+      measures.push(
+        `prise : ${result.seconds.toFixed(2)} s, ${result.bytes} octets (${((result.bytes * 8) / result.seconds / 1000).toFixed(0)} kbit/s), son ${result.audioCodec}, image ${result.videoCodec}, ${result.frames} images (${result.droppedFrames} sautées), ${result.cues} phrases`,
+      );
+      expect(r.states).toEqual([
+        "starting",
+        "recording",
+        "stopping",
+        "stopped",
+      ]);
+      expect(result.bytes).toBe(bytes.length);
+      expect(["mp4a.40.2", "opus"]).toContain(result.audioCodec);
+      expect(result.seconds).toBeGreaterThan(4.5);
+      expect(result.seconds).toBeLessThan(6.5);
+      expect(result.cues).toBe(2);
+
+      // Les pistes, vues par ffprobe.
+      const streams = ffprobeStreams(file).map((s) => ({
+        type: s.codec_type,
+        codec: s.codec_name,
+        tag: s.codec_tag_string,
+        width: s.width,
+      }));
+      expect(streams).toEqual([
+        {
+          type: "audio",
+          codec: result.audioCodec === "opus" ? "opus" : "aac",
+          tag: result.audioCodec === "opus" ? "Opus" : "mp4a",
+          width: undefined,
+        },
+        { type: "video", codec: "h264", tag: "avc1", width: 640 },
+        // La région des sous-titres : la largeur de la vidéo (D15).
+        { type: "subtitle", codec: "mov_text", tag: "tx3g", width: 640 },
+      ]);
+      expect(readFileSync(file).includes(Buffer.from("sbtl"))).toBe(true);
+      expect(auditIso(bytes)).toEqual([]);
+
+      // La synchronisation.
+      const f = flashes(file);
+      const b = beeps(file);
+      const g = gaps(f, b);
+      measures.push(
+        `flashes ${f.map((t) => t.toFixed(3)).join(" ")} ; bips ${b.map((t) => t.toFixed(3)).join(" ")} ; écarts bip − flash ${g.join(", ")} ms`,
+      );
+      expect(f.length).toBeGreaterThanOrEqual(4);
+      expect(g.length).toBe(f.length);
+      for (const x of g) expect(Math.abs(x)).toBeLessThan(FRAME_MS);
+
+      // Les phrases, relues par ffmpeg puis par la lib.
+      const cues = ffmpegCues(file);
+      measures.push(
+        `phrases (ffmpeg) : ${cues.map((c) => `${c.start}–${c.end} ms « ${c.text} »`).join(" ; ")}`,
+      );
+      expect(cues.map((c) => c.text)).toEqual([
+        "Première phrase",
+        "Deux & deux\né ï ö Ä €",
+      ]);
+      expect((cues[0]?.end ?? 0) - (cues[0]?.start ?? 0)).toBeGreaterThan(1300);
+      expect(cues[0]?.end).toBe(cues[1]?.start);
+      // La seconde : 4 s au plus, coupée par l'arrêt.
+      expect((cues[1]?.end ?? 0) - (cues[1]?.start ?? 0)).toBeLessThanOrEqual(
+        4000,
+      );
+      const { info, samples } = await drain(new Mp4Demuxer(bytesSource(bytes)));
+      expect(info.tracks.map((t) => t.kind)).toEqual([
+        "audio",
+        "video",
+        "text",
+      ]);
+      const text = info.tracks.find((t): t is ITextTrack => t.kind === "text");
+      if (text === undefined) throw new Error("pas de piste texte");
+      expect(text.language).toBe("fra");
+      expect(text.role).toEqual({
+        scheme: "urn:mpeg:dash:role:2011",
+        value: "subtitle",
+      });
+      const read = samples
+        .filter((s) => s.trackId === text.id)
+        .flatMap((s) => readTextSample(text, s))
+        .map((c) => c.text);
+      expect(read).toEqual(["Première phrase", "Deux & deux\né ï ö Ä €"]);
+      // Chaque piste avance : dts jamais en arrière.
+      for (const t of info.tracks) {
+        const dts = samples
+          .filter((s) => s.trackId === t.id)
+          .map((s) => s.dts ?? 0);
+        expect(dts).toEqual(dts.toSorted((x, y) => x - y));
+      }
+
+      // Relu par `<nodefony-player>` : la piste texte est là.
+      const played = await run<{
+        engine: string;
+        tracks: unknown;
+        width: number;
+        duration: number;
+        cue: string[];
+      }>(`
+        ${PRELUDE.split("const ctx")[0]}
+        document.body.innerHTML = '<nodefony-player id="p" src="/capture.mp4" type="video/mp4" muted></nodefony-player>';
+        const el = document.getElementById("p");
+        await until(() => (el.state?.textTracks.length ?? 0) > 0 && el.readyState >= 1, 8000, "piste texte");
+        el.setTextTrack(el.state.textTracks[0].id);
+        el.currentTime = 2;
+        await until(() => el.readyState >= 2 && !el.seeking && el.textTracks[0].activeCues?.length > 0, 8000, "phrase à 2 s");
+        return {
+          engine: el.state.engine,
+          tracks: el.state.textTracks,
+          width: el.videoWidth,
+          duration: el.duration,
+          cue: [...el.textTracks[0].activeCues].map((c) => c.text),
+        };
+      `);
+      measures.push(
+        `<nodefony-player> : moteur ${played.engine}, ${played.width} px, ${played.duration.toFixed(2)} s, phrase à 2 s « ${played.cue.join(" / ")} »`,
+      );
+      expect(played.engine).toBe("file");
+      expect(played.tracks).toEqual([
+        { id: "3", lang: "fra", label: "Français", role: "subtitle" },
+      ]);
+      expect(played.width).toBe(640);
+      expect(played.cue).toEqual(["Première phrase"]);
+    }, 90_000);
+
+    it("changement de chaîne (élément rechargé à une autre taille, puis `setVideo`) et tranche retirée : ni trou ni recul, taille de départ, image mise au cadre ; le son continue", async () => {
+      const r = await run<{
+        result: { seconds: number; frames: number; droppedFrames: number };
+        removedAt: number;
+        otherAt: number;
+        b64: string;
+      }>(`
+        ${PRELUDE}
+        await playing(v, "/flash.mp4");
+        const sink = Capture.memorySink();
+        const capture = Capture.createMp4Capture({ sink, audio: { node: fader, context: ctx }, video: v });
+        await capture.start();
+        await sleep(1000);
+        // 1. Changement dans le même élément, sans rien dire à la prise.
+        v.removeAttribute("src");
+        v.load();
+        await sleep(700);
+        await playing(v, "/other.mp4");
+        // L'autre chaîne joue : son instant dans la prise (sous charge, il varie).
+        const otherAt = capture.seconds;
+        await sleep(1000);
+        // 2. Changement par la console : la tranche part, puis revient.
+        capture.setVideo(null);
+        v.removeAttribute("src");
+        v.load();
+        await sleep(700);
+        await playing(v, "/flash.mp4");
+        capture.setVideo(v);
+        await sleep(1000);
+        // 3. La tranche est retirée : l'image s'arrête, le son continue.
+        const removedAt = capture.seconds;
+        capture.setVideo(null);
+        await sleep(1200);
+        const result = await capture.stop();
+        v.pause();
+        return { result, removedAt, otherAt, b64: await base64(sink.blob()) };
+      `);
+      const file = keep("zap.mp4", r.b64);
+      const streams = ffprobeStreams(file);
+      const video = streams.find((s) => s.codec_type === "video");
+      const audio = streams.find((s) => s.codec_type === "audio");
+      expect(video?.width).toBe(640);
+      expect(video?.height).toBe(360);
+      const packets = ffprobePackets(file);
+      const of = (index: unknown) => packets.filter((p) => p.stream === index);
+      const frames = of(video?.index);
+      // Sans trou ni recul : chaque image finit où commence la suivante.
+      for (let i = 1; i < frames.length; i++) {
+        const prev = frames[i - 1];
+        const cur = frames[i];
+        if (prev === undefined || cur === undefined) continue;
+        expect(cur.dts ?? 0).toBeGreaterThan(prev.dts ?? 0);
+        expect((prev.dts ?? 0) + prev.duration).toBe(cur.dts);
+      }
+      const longest = Math.max(...frames.map((p) => p.duration)) / 90_000;
+      const end = frames.at(-1);
+      const videoEnd = ((end?.dts ?? 0) + (end?.duration ?? 0)) / 90_000;
+      const sounds = of(audio?.index);
+      const last = sounds.at(-1);
+      const rate = Number(audio?.sample_rate ?? 48_000);
+      const audioEnd = ((last?.dts ?? 0) + (last?.duration ?? 0)) / rate;
+      measures.push(
+        `changement de chaîne : ${frames.length} images, la plus longue ${longest.toFixed(2)} s ; image jusqu'à ${videoEnd.toFixed(2)} s (retrait à ${r.removedAt.toFixed(2)} s), son jusqu'à ${audioEnd.toFixed(2)} s, prise ${r.result.seconds.toFixed(2)} s`,
+      );
+      // L'image tient jusqu'au retrait, le son jusqu'à l'arrêt.
+      expect(Math.abs(videoEnd - r.removedAt)).toBeLessThan(0.1);
+      expect(audioEnd).toBeGreaterThan(r.result.seconds - 0.1);
+      expect(audioEnd - videoEnd).toBeGreaterThan(1);
+      // L'autre chaîne (320 × 240) mise au cadre de 640 × 360 : bandes noires à gauche.
+      const at = (r.otherAt + 0.5).toFixed(2);
+      const band = printed(
+        [
+          "-ss",
+          at,
+          "-i",
+          file,
+          "-frames:v",
+          "1",
+          "-vf",
+          "crop=60:360:0:0,signalstats,metadata=print:key=lavfi.signalstats.YAVG:file=-",
+        ],
+        "lavfi.signalstats.YAVG",
+      );
+      const middle = printed(
+        [
+          "-ss",
+          at,
+          "-i",
+          file,
+          "-frames:v",
+          "1",
+          "-vf",
+          "crop=200:200:220:80,signalstats,metadata=print:key=lavfi.signalstats.YAVG:file=-",
+        ],
+        "lavfi.signalstats.YAVG",
+      );
+      measures.push(
+        `mise au cadre à ${at} s : bande ${band[0]?.[1]}, centre ${middle[0]?.[1]} (luminance moyenne)`,
+      );
+      expect(band[0]?.[1] ?? 255).toBeLessThan(20);
+      expect(middle[0]?.[1] ?? 0).toBeGreaterThan(40);
+    }, 90_000);
+
+    it("un `OffscreenCanvas` ; une source non « origin-clean » : `CaptureError` `origin`", async () => {
+      const r = await run<{
+        offscreen: { frames: number; b64: string };
+        refusals: string[];
+        after: number;
+      }>(`
+        ${PRELUDE}
+        const canvas = document.createElement("canvas");
+        canvas.width = 320;
+        canvas.height = 180;
+        const g = canvas.getContext("2d");
+        const off = new OffscreenCanvas(256, 144);
+        const og = off.getContext("2d");
+        let n = 0;
+        const paint = () => {
+          const c = n++ % 2 ? "#fff" : "#000";
+          g.fillStyle = c; g.fillRect(0, 0, 320, 180);
+          og.fillStyle = c; og.fillRect(0, 0, 256, 144);
+          if (n < 100000) requestAnimationFrame(paint);
+        };
+        paint();
+        const take = async (video) => {
+          const sink = Capture.memorySink();
+          const capture = Capture.createMp4Capture({ sink, audio: { node: fader, context: ctx }, video });
+          await capture.start();
+          await sleep(1500);
+          const result = await capture.stop();
+          return { frames: result.frames, b64: await base64(sink.blob()) };
+        };
+        const offscreen = await take(off);
+        // Une autre origine, sans CORS : la même source, par l'autre nom de l'hôte.
+        const foreign = document.createElement("video");
+        foreign.muted = true;
+        foreign.src = location.origin.replace("127.0.0.1", "localhost") + "/flash.mp4";
+        await foreign.play();
+        await until(() => foreign.readyState >= 2, 8000, "vidéo d'une autre origine");
+        const dirty = document.createElement("canvas");
+        dirty.width = 64;
+        dirty.height = 36;
+        dirty.getContext("2d").drawImage(foreign, 0, 0, 64, 36);
+        const refusals = [];
+        for (const video of [foreign, dirty]) {
+          const capture = Capture.createMp4Capture({ sink: Capture.memorySink(), audio: { node: fader, context: ctx }, video });
+          await capture.start().then(() => refusals.push("acceptée"), (e) => refusals.push(e.name + " " + e.fault + " " + capture.state));
+        }
+        // En cours de prise : refusée, la prise continue.
+        const capture = Capture.createMp4Capture({ sink: Capture.memorySink(), audio: { node: fader, context: ctx }, video: canvas });
+        await capture.start();
+        try { capture.setVideo(dirty); refusals.push("acceptée"); } catch (e) { refusals.push(e.name + " " + e.fault + " " + capture.state); }
+        await sleep(300);
+        const after = (await capture.stop()).frames;
+        foreign.pause();
+        n = 100000;
+        return { offscreen, refusals, after };
+      `);
+      const size = (name: string, b64: string) => {
+        const s = ffprobeStreams(keep(name, b64)).find(
+          (x) => x.codec_type === "video",
+        );
+        return [s?.width, s?.height];
+      };
+      measures.push(
+        `OffscreenCanvas : ${r.offscreen.frames} images ; refus : ${r.refusals.join(" ; ")}`,
+      );
+      expect(size("offscreen.mp4", r.offscreen.b64)).toEqual([256, 144]);
+      expect(r.offscreen.frames).toBeGreaterThan(20);
+      expect(r.refusals).toEqual([
+        "CaptureError origin idle",
+        "CaptureError origin idle",
+        "CaptureError origin recording",
+      ]);
+      expect(r.after).toBeGreaterThan(5);
+    }, 60_000);
+
+    it("un `<canvas>` comme source : une piste vidéo à sa taille", async () => {
+      const r = await run<{ frames: number; b64: string }>(`
+        ${PRELUDE}
+        const canvas = document.createElement("canvas");
+        canvas.width = 320;
+        canvas.height = 180;
+        document.body.append(canvas);
+        const g = canvas.getContext("2d");
+        let n = 0;
+        const paint = () => { g.fillStyle = n++ % 2 ? "#fff" : "#000"; g.fillRect(0, 0, 320, 180); if (n < 1000) requestAnimationFrame(paint); };
+        paint();
+        const sink = Capture.memorySink();
+        const capture = Capture.createMp4Capture({ sink, audio: { node: fader, context: ctx }, video: canvas });
+        await capture.start();
+        await sleep(1500);
+        const result = await capture.stop();
+        n = 1000;
+        return { frames: result.frames, b64: await base64(sink.blob()) };
+      `);
+      const file = keep("canvas.mp4", r.b64);
+      const video = ffprobeStreams(file).find((s) => s.codec_type === "video");
+      measures.push(`canvas : ${r.frames} images en 1,5 s`);
+      expect(video?.width).toBe(320);
+      expect(r.frames).toBeGreaterThan(20);
+    }, 60_000);
+  },
+);
