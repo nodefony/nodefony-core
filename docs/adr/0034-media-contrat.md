@@ -2093,6 +2093,41 @@ mutations et troncatures du banc commun ; budgets inchangés (`demux` ≤ 9 Ko,
     `mov_text` suivent les drapeaux du `trun` et la durée 0 écrite
     (`clientMediaMp4.test.ts`, exception commentée).
 
+#### Enregistrer en MP4 depuis la console : `nodefony/media/web/capture` [décidé par l'auteur le 2026-12-11]
+
+**Le besoin** : un bouton « REC MP4 » de la console qui écrit, dans UN
+fichier relu par `<nodefony-player>` (ADR du lecteur, D7), l'image d'une
+`<video>` (une chaîne), le son du master après fader et des sous-titres
+tapés pendant la prise. Mac d'abord ; jamais réglé sur le Pi.
+
+**Les quatre choix** (recommandés, validés le 2026-12-11) :
+
+1. **Son en AAC** (`mp4a.40.2`), **Opus** si `AudioEncoder.isConfigSupported`
+   refuse : un fichier à RELIRE dans `<video>`, QuickTime, Safari, l'iPhone
+   exige un son compressé ; le PCM 24 bits reste celui de la scène (#1229).
+2. **Fichier sur le disque du poste** : `showSaveFilePicker` → un
+   `FileSystemWritableFileStream` en `IByteSink` (avec `writeAt` : `seek`
+   puis `write`, durée réécrite à la fin) ; sans cette API (Firefox, Safari),
+   repli en mémoire puis téléchargement, borné. Vers le serveur : étape
+   suivante (`#enregistrements`).
+3. **Sous-titres tapés pendant la prise** : une phrase validée commence à cet
+   instant et dure jusqu'à la suivante, 4 s au plus ; `textSamples` comble
+   les trous. Import d'un `.vtt` : plus tard.
+4. **Une entrée de la lib, `nodefony/media/web/capture`** (navigateur seul,
+   WebCodecs), base `nodefony/media/format/mp4/mux` : seule une page qui
+   enregistre la paie ; l'enregistreur de scène (#1229) la reprendra.
+   L'application ne fait que l'interface.
+
+**Écarté** : `MediaRecorder` en `video/mp4` (Chrome sait l'écrire) — pas de
+piste de sous-titres, une structure choisie par le navigateur, rien de
+réutilisable pour la scène.
+
+**Le risque principal : la synchronisation.** Image (`requestVideoFrameCallback`
+→ `VideoFrame` → `VideoEncoder` H.264, image clé chaque seconde) et son (bus
+→ `AudioData` → `AudioEncoder`) horodatés sur UNE horloge, celle du
+contexte audio. Preuve au banc Chrome : une source à flash et bip
+simultanés, enregistrée, écart mesuré par ffprobe < 1 image (40 ms).
+
 ## Capture minimale de la voix (exigée par #624 pour la transcription, Epic #621) [conçu, non instruit ici]
 
 l'application d'origine n'a pas de micro en production. Cette section fixe l'emplacement et
