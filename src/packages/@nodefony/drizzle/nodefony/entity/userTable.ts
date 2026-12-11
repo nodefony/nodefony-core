@@ -267,6 +267,10 @@ export const portableUserTable: IPortableUserTable = {
  *
  * Son type n'est PAS réécrit en `SQLiteTable` : l'annoter ainsi effaçait la
  * clé primaire que la factory vient d'exposer, et c'était la moitié du défaut.
+ *
+ * @deprecated Bâtie à l'import du paquet, elle charge le dialecte SQLite même
+ * quand l'application tourne sur PostgreSQL ou MySQL. Utiliser
+ * `createUserTable("sqlite")` (ou le dialecte voulu). Retrait en 11.0.
  */
 export const userTable = createUserTable("sqlite");
 

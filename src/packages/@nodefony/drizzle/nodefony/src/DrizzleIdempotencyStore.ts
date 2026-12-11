@@ -24,7 +24,6 @@ import type { DrizzleOrm } from "./orm-core/DrizzleOrm";
 import { reserveIdempotencyKeyMysql } from "./queryKit";
 import {
   createIdempotencyTable,
-  idempotencyKeyTable,
   type IdempotencyKeyRow,
 } from "../entity/idempotencyEntity";
 
@@ -145,7 +144,7 @@ export class DrizzleIdempotencyStore implements IIdempotencyStore {
     now: () => number = Date.now,
     leaseMs: number = DEFAULT_LEASE_MS,
     ttlMs: number = DEFAULT_TTL_MS,
-    table: DrizzleTable = idempotencyKeyTable,
+    table: DrizzleTable = createIdempotencyTable("sqlite"),
     resolveLocation?: () => string | undefined,
     connector?: string,
   ) {

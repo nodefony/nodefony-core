@@ -162,6 +162,7 @@ export type {
 // "drizzle"`, zéro câblage app.
 export { default as SessionStorage } from "./nodefony/src/SessionStorage";
 export {
+  // oxlint-disable-next-line typescript/no-deprecated -- export public servi toute la série 10, retrait 11.0 (#1011)
   sessionTable,
   createSessionTable,
   createSessionEntity,
@@ -329,6 +330,7 @@ export type {
 // ─── Adapter User Drizzle (contrat @nodefony/user — ORM SQL par défaut, P5.9) ─
 // Entité (table) dans entity/, couche d'accès (repository) dans src/.
 export {
+  // oxlint-disable-next-line typescript/no-deprecated -- export public servi toute la série 10, retrait 11.0 (#1011)
   userTable,
   createUserTable,
   createUserEntity,
@@ -347,8 +349,11 @@ export { DrizzleUserRepository } from "./nodefony/src/DrizzleUserRepository";
 // module — sélectionnable via `tokenStore.store: "drizzle"`, zéro câblage app.
 // Exports conservés pour usage direct/banc-test (les guards laissent la main à l'app).
 export {
+  // oxlint-disable-next-line typescript/no-deprecated -- export public servi toute la série 10, retrait 11.0 (#1011)
   accessTokenTable,
+  // oxlint-disable-next-line typescript/no-deprecated -- export public servi toute la série 10, retrait 11.0 (#1011)
   deniedJtiTable,
+  // oxlint-disable-next-line typescript/no-deprecated -- export public servi toute la série 10, retrait 11.0 (#1011)
   subjectRevocationTable,
   createAccessTokenTable,
   createDeniedJtiTable,
@@ -367,6 +372,7 @@ export { DrizzleTokenStore } from "./nodefony/src/DrizzleTokenStore";
 // AUTO-REGISTER (onKernelRegister) : sélectionnable via `audit.store: "drizzle"`.
 // Append-only + pagination curseur exacte (ts, id), query builder dialect-agnostique.
 export {
+  // oxlint-disable-next-line typescript/no-deprecated -- export public servi toute la série 10, retrait 11.0 (#1011)
   auditEventTable,
   createAuditEventTable,
   createAuditEntities,
@@ -379,6 +385,7 @@ export { DrizzleAuditStore } from "./nodefony/src/DrizzleAuditStore";
 // ─── Store de credentials WebAuthn Drizzle (IWebAuthnCredentialStore, J9) ─────
 // AUTO-REGISTER (onKernelRegister) : sélectionnable via `passkeys.store: "drizzle"`.
 export {
+  // oxlint-disable-next-line typescript/no-deprecated -- export public servi toute la série 10, retrait 11.0 (#1011)
   webAuthnCredentialTable,
   createWebAuthnCredentialTable,
   createWebAuthnCredentialEntity,
@@ -391,6 +398,7 @@ export { DrizzleWebAuthnCredentialStore } from "./nodefony/src/DrizzleWebAuthnCr
 // ─── Store de secrets TOTP Drizzle (ITotpSecretStore, 2FA persistant) ─────────
 // AUTO-REGISTER (onKernelRegister) : sélectionnable via `totp.store: "drizzle"`.
 export {
+  // oxlint-disable-next-line typescript/no-deprecated -- export public servi toute la série 10, retrait 11.0 (#1011)
   totpSecretTable,
   createTotpSecretTable,
   createTotpSecretEntity,
@@ -405,6 +413,7 @@ export { DrizzleTotpSecretStore } from "./nodefony/src/DrizzleTotpSecretStore";
 // — porté sqlite ET postgres (Slice 0). Réservation atomique = INSERT … ON CONFLICT
 // DO UPDATE … WHERE expiré (le `SET NX PX` SQL). GC applicatif (pas de TTL natif).
 export {
+  // oxlint-disable-next-line typescript/no-deprecated -- export public servi toute la série 10, retrait 11.0 (#1011)
   idempotencyKeyTable,
   createIdempotencyTable,
   createIdempotencyEntities,
@@ -419,6 +428,7 @@ export type { SqlDialect } from "./nodefony/config/config";
 // AUTO-REGISTER (onKernelRegister) : sélectionnable via `NF_WEBHOOK_STORE=drizzle`.
 // Registre DURABLE des endpoints (survit au redémarrage, ≠ MemoryWebhookStore).
 export {
+  // oxlint-disable-next-line typescript/no-deprecated -- export public servi toute la série 10, retrait 11.0 (#1011)
   webhookEndpointTable,
   createWebhookEndpointTable,
   createWebhookEndpointEntity,
