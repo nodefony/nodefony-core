@@ -8,28 +8,136 @@ import { STATUS_CODES } from "node:http";
 import { inspect } from "node:util";
 import clc from "./colors";
 
+// Champs ajoutés par Nodefony au type global `Error` de TOUTE application qui
+// l'installe. Ils sont DÉPRÉCIÉS et seront retirés en 11.0.0 : ils font compiler
+// `err.code` sur n'importe quelle erreur, sans rien vérifier. Le lint
+// (`typescript/no-deprecated`) refuse toute lecture qui passe encore par eux ;
+// lire ces champs à travers un type qui les déclare (`NodeJS.ErrnoException`,
+// `assert.AssertionError`, une classe qui étend `nodefonyError`, une interface
+// qui étend `Error` et redéclare le champ). Une garde `"code" in err` ne suffit
+// PAS tant que ce bloc existe : la lecture se résout encore sur le champ
+// déprécié. Le message de dépréciation est le même partout : il nomme
+// le geste, que l'éditeur affiche au survol.
 declare global {
   interface Error {
-    // errno is number in ErrnoException — keep compatible
+    /**
+     * @deprecated Ajouté par Nodefony à toute `Error`, retiré en 11.0.0 : lire `errno` sur une
+     * `NodeJS.ErrnoException`, ou déclarer le champ sur une classe qui étend `nodefonyError`.
+     */
     errno?: string | number | undefined;
+    /**
+     * @deprecated Ajouté par Nodefony à toute `Error`, retiré en 11.0.0 : le lire à travers une
+     * interface qui étend `Error` et le redéclare (`bytesParsed?: unknown`), ou le déclarer sur une
+     * classe qui étend `nodefonyError`.
+     */
     bytesParsed?: number | undefined;
-    // any : forme libre selon la source de l'erreur (ORM, natif)
+    /**
+     * @deprecated Ajouté par Nodefony à toute `Error`, retiré en 11.0.0 : le lire à travers une
+     * interface qui étend `Error` et le redéclare (`errors?: unknown`), ou le déclarer sur une
+     * classe qui étend `nodefonyError`.
+     */
     errors?: any;
+    /**
+     * @deprecated Ajouté par Nodefony à toute `Error`, retiré en 11.0.0 : lire la cause
+     * standard `err.cause`, ou déclarer le champ sur une classe qui étend `nodefonyError`.
+     */
     parent?: Error;
+    /**
+     * @deprecated Ajouté par Nodefony à toute `Error`, retiré en 11.0.0 : lire `actual` sur
+     * une `assert.AssertionError` (`err instanceof AssertionError`).
+     */
     actual?: any;
+    /**
+     * @deprecated Ajouté par Nodefony à toute `Error`, retiré en 11.0.0 : lire `expected` sur
+     * une `assert.AssertionError` (`err instanceof AssertionError`).
+     */
     expected?: any;
+    /**
+     * @deprecated Ajouté par Nodefony à toute `Error`, retiré en 11.0.0 : lire `operator` sur
+     * une `assert.AssertionError` (`err instanceof AssertionError`).
+     */
     operator?: any;
+    /**
+     * @deprecated Ajouté par Nodefony à toute `Error`, retiré en 11.0.0 : lire `syscall` sur
+     * une `NodeJS.ErrnoException`, ou déclarer le champ sur une classe qui étend `nodefonyError`.
+     */
     syscall?: any;
+    /**
+     * @deprecated Ajouté par Nodefony à toute `Error`, retiré en 11.0.0 : le lire à travers une
+     * interface qui étend `Error` et le redéclare (`address?: unknown`), ou le déclarer sur une
+     * classe qui étend `nodefonyError`.
+     */
     address?: any;
+    /**
+     * @deprecated Ajouté par Nodefony à toute `Error`, retiré en 11.0.0 : le lire à travers une
+     * interface qui étend `Error` et le redéclare (`port?: unknown`), ou le déclarer sur une
+     * classe qui étend `nodefonyError`.
+     */
     port?: any;
+    /**
+     * @deprecated Ajouté par Nodefony à toute `Error`, retiré en 11.0.0 : le lire à travers une
+     * interface qui étend `Error` et le redéclare (`rawPacket?: unknown`), ou le déclarer sur une
+     * classe qui étend `nodefonyError`.
+     */
     rawPacket?: any;
+    /**
+     * @deprecated Ajouté par Nodefony à toute `Error`, retiré en 11.0.0 : le lire à travers une
+     * interface qui étend `Error` et le redéclare (`fields?: unknown`), ou le déclarer sur une
+     * classe qui étend `nodefonyError`.
+     */
     fields?: any;
+    /**
+     * @deprecated Ajouté par Nodefony à toute `Error`, retiré en 11.0.0 : lire `code` sur une
+     * `NodeJS.ErrnoException`, ou à travers une interface qui étend `Error` et le redéclare
+     * (`code?: unknown`), ou le déclarer sur une classe qui étend `nodefonyError`.
+     */
     code?: any;
+    /**
+     * @deprecated Ajouté par Nodefony à toute `Error`, retiré en 11.0.0 : le lire à travers une
+     * interface qui étend `Error` et le redéclare (`index?: unknown`), ou le déclarer sur une
+     * classe qui étend `nodefonyError`.
+     */
     index?: any;
+    /**
+     * @deprecated Ajouté par Nodefony à toute `Error`, retiré en 11.0.0 : le lire à travers une
+     * interface qui étend `Error` et le redéclare (`value?: unknown`), ou le déclarer sur une
+     * classe qui étend `nodefonyError`.
+     */
     value?: any;
+    /**
+     * @deprecated Ajouté par Nodefony à toute `Error`, retiré en 11.0.0 : le lire à travers une
+     * interface qui étend `Error` et le redéclare (`table?: unknown`), ou le déclarer sur une
+     * classe qui étend `nodefonyError`.
+     */
     table?: any;
+    /**
+     * @deprecated Ajouté par Nodefony à toute `Error`, retiré en 11.0.0 : le lire à travers une
+     * interface qui étend `Error` et le redéclare (`constraint?: unknown`), ou le déclarer sur une
+     * classe qui étend `nodefonyError`.
+     */
     constraint?: any;
   }
+}
+
+/**
+ * Ce qu'une erreur NATIVE peut porter selon sa source : appel système
+ * (`errno`, `code`, `syscall`), réseau (`address`, `port`), analyseur HTTP
+ * (`bytesParsed`, `rawPacket`), assertion (`actual`, `expected`, `operator`).
+ * Tous optionnels : une `Error` s'y affecte sans
+ * conversion, et chaque lecture rend un type qui dit que le champ peut manquer.
+ * Redéclarés ici pour ne plus passer par les champs dépréciés du type global.
+ */
+export interface INativeErrorFields extends Error {
+  errno?: string | number | undefined;
+  code?: unknown;
+  syscall?: unknown;
+  address?: unknown;
+  port?: unknown;
+  bytesParsed?: number | undefined;
+  rawPacket?: unknown;
+  actual?: unknown;
+  expected?: unknown;
+  operator?: unknown;
 }
 
 type JsonDescriptor = {
@@ -168,6 +276,28 @@ class nodefonyError extends Error {
   public override code: number | null;
   public error?: Error;
   public errorType: string;
+  // Champs copiés de l'erreur source par `getType` selon sa famille, et rendus
+  // par `toString`. Déclarés sur la classe — et non hérités du type global
+  // `Error`, déprécié — pour rester lisibles sans garde sur un `nodefonyError`.
+  // `override` tant que le type global les porte : à retirer avec lui (11.0.0).
+  /** Numéro d'erreur système (`SystemError`). */
+  public override errno?: string | number | undefined;
+  /** Appel système en échec (`SystemError`). */
+  public override syscall?: unknown;
+  /** Adresse réseau en cause (`SystemError`). */
+  public override address?: unknown;
+  /** Port réseau en cause (`SystemError`). */
+  public override port?: unknown;
+  /** Valeur obtenue (`AssertionError`). */
+  public override actual?: unknown;
+  /** Valeur attendue (`AssertionError`). */
+  public override expected?: unknown;
+  /** Opérateur de comparaison (`AssertionError`). */
+  public override operator?: unknown;
+  /** Octets lus avant l'échec de l'analyseur HTTP (`ClientError`). */
+  public override bytesParsed?: number | undefined;
+  /** Paquet brut refusé par l'analyseur HTTP (`ClientError`). */
+  public override rawPacket?: unknown;
   /** Adapter d'erreur tiers résolu (erreur ORM…) quand `errorType === "OrmError"`. */
   #errorAdapter: IErrorAdapter | null = null;
   //public actual : string
@@ -238,10 +368,11 @@ class nodefonyError extends Error {
     if (error instanceof assert.AssertionError) return "AssertionError";
     if (findErrorAdapter(error) !== null) return "OrmError";
     if (error instanceof Error) {
-      if (error.errno) {
+      const native: INativeErrorFields = error;
+      if (native.errno) {
         return "SystemError";
       }
-      if (error.bytesParsed) {
+      if (native.bytesParsed) {
         return "ClientError";
       }
       try {
@@ -264,6 +395,7 @@ class nodefonyError extends Error {
    */
   getType(error: Error): string {
     const errorType = nodefonyError.detectType(error);
+    const native: INativeErrorFields = error;
     if (errorType) {
       switch (errorType) {
         case "TypeError":
@@ -271,20 +403,23 @@ class nodefonyError extends Error {
         case "SyntaxError":
           return errorType;
         case "AssertionError":
-          this.actual = error.actual as unknown;
-          this.expected = error.expected as unknown;
-          this.operator = error.operator as unknown;
+          // Celle de `node:assert`, mais aussi toute classe NOMMÉE ainsi
+          // (`detectType` lit `constructor.name`) : celle de chai, par
+          // exemple. Les trois champs se lisent donc sans `instanceof`.
+          this.actual = native.actual;
+          this.expected = native.expected;
+          this.operator = native.operator;
           return errorType;
         case "SystemError":
-          this.errno = error.errno;
-          this.syscall = error.syscall as unknown;
-          this.address = error.address as unknown;
-          this.port = error.port as unknown;
+          this.errno = native.errno;
+          this.syscall = native.syscall;
+          this.address = native.address;
+          this.port = native.port;
           if (error.stack !== undefined) this.stack = error.stack;
           return errorType;
         case "ClientError":
-          this.bytesParsed = error.bytesParsed;
-          this.rawPacket = error.rawPacket as unknown;
+          this.bytesParsed = native.bytesParsed;
+          this.rawPacket = native.rawPacket;
           return errorType;
         case "OrmError":
           // Mémorise l'adapter résolu (sur l'erreur native originale) pour que
@@ -334,9 +469,9 @@ class nodefonyError extends Error {
       ${clc.blue("Type :")} ${this.errorType}
       ${clc.red("Message :")} ${this.message}
       ${clc.red("Ernno :")} ${this.errno}
-      ${clc.blue("Syscall :")} ${this.syscall}
-      ${clc.blue("Address :")} ${this.address}
-      ${clc.blue("Port :")} ${this.port}`;
+      ${clc.blue("Syscall :")} ${String(this.syscall)}
+      ${clc.blue("Address :")} ${String(this.address)}
+      ${clc.blue("Port :")} ${String(this.port)}`;
         break;
       case "AssertionError":
         if (Nodefony.getKernel()?.environment === "production") {
@@ -348,9 +483,9 @@ class nodefonyError extends Error {
       ${clc.blue("Type :")} ${this.errorType}
       ${clc.red("Code :")} ${this.code}
       ${clc.red("Message :")} ${this.message}
-      ${clc.white("Actual :")} ${this.actual}
-      ${clc.white("Expected :")} ${this.expected}
-      ${clc.white("Operator :")} ${this.operator}`;
+      ${clc.white("Actual :")} ${String(this.actual)}
+      ${clc.white("Expected :")} ${String(this.expected)}
+      ${clc.white("Operator :")} ${String(this.operator)}`;
         break;
       case "ClientError":
         if (Nodefony.getKernel()?.environment === "production") {
@@ -363,7 +498,7 @@ class nodefonyError extends Error {
       ${clc.red("Code :")} ${this.code}
       ${clc.red("Message :")} ${this.message}
       ${clc.white("BytesParsed :")} ${this.bytesParsed}
-      ${clc.white("RawPacket :")} ${this.rawPacket}`;
+      ${clc.white("RawPacket :")} ${String(this.rawPacket)}`;
         break;
       case "OrmError":
         return this.#errorAdapter?.errorToString(this) ?? this.message;
@@ -411,7 +546,7 @@ class nodefonyError extends Error {
     // quel le code de la source, qui peut être une chaîne (`"ENOENT"`).
     switch (typeOf(message)) {
       case "Error": {
-        const err = message as Error;
+        const err: INativeErrorFields = message as Error;
         this.message = err.message;
         if (err.code) {
           this.code = err.code as number;

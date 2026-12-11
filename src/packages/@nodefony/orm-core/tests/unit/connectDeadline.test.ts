@@ -22,6 +22,14 @@ import {
   withConnectDeadline,
 } from "../../nodefony/src/connectDeadline";
 
+/**
+ * Une erreur qui PEUT porter un `code`, lu à travers ce type et non par le
+ * champ déprécié que le cœur ajoute au type global `Error` (retiré en 11.0.0).
+ */
+interface ICodedError extends Error {
+  code?: unknown;
+}
+
 describe("withConnectDeadline — le blocage devient une erreur qui se lit", () => {
   it("🔴 une attente SANS FIN est rejetée, et le message dit qui on attendait", async () => {
     // La promesse ne se résout jamais : c'est exactement le serveur qui accepte
@@ -59,7 +67,7 @@ describe("withConnectDeadline — le blocage devient une erreur qui se lit", () 
         "la réponse de postgres",
         1_000,
       ),
-      (e: Error & { code?: string }) => {
+      (e: ICodedError) => {
         assert.equal(e.code, "28P01");
         assert.match(e.message, /password authentication failed/u);
         return true;

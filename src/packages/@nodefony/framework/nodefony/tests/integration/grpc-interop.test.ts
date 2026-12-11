@@ -35,6 +35,14 @@ import { file_connectrpc_conformance_v1_service } from "../../../../../../module
 import { file_nodefony_test_v1_echo } from "../../../../../../modules/test/nodefony/gen/nodefony/test/v1/echo_pb.js";
 import { IS_PROD_TARGET } from "../../../../http/nodefony/tests/helpers/targetEnv";
 
+/**
+ * Une erreur qui PEUT porter un `code`, lu à travers ce type et non par le
+ * champ déprécié que le cœur ajoute au type global `Error` (retiré en 11.0.0).
+ */
+interface ICodedError extends Error {
+  code?: unknown;
+}
+
 const REPO_ROOT = fileURLToPath(
   new URL("../../../../../../../", import.meta.url),
 );
@@ -151,8 +159,15 @@ interface IReply {
   readonly trailers: grpc.Metadata;
 }
 
+/** Le statut d'une erreur gRPC, lu par `StatusObject` (`ServiceError` = `StatusObject & Error`). */
+function grpcStatusCode(status: grpc.StatusObject): number {
+  return status.code;
+}
+
 function isServiceError(e: unknown): e is grpc.ServiceError {
-  return e instanceof Error && "code" in e && typeof e.code === "number";
+  if (!(e instanceof Error)) return false;
+  const coded: ICodedError = e;
+  return typeof coded.code === "number";
 }
 
 /**
@@ -191,7 +206,7 @@ function unary(
 }
 
 /** Le statut d'un appel qui doit échouer. */
-async function statusOf(p: Promise<unknown>): Promise<grpc.ServiceError> {
+async function statusOf(p: Promise<unknown>): Promise<grpc.StatusObject> {
   try {
     await p;
   } catch (e) {
@@ -439,7 +454,7 @@ describe("gRPC — interopérabilité avec @grpc/grpc-js (critère 53)", () => {
           );
           call.on("data", () => undefined);
           call.on("error", (e: unknown) =>
-            resolve(isServiceError(e) ? e.code : -1),
+            resolve(isServiceError(e) ? grpcStatusCode(e) : -1),
           );
           // Comme `grpcurl list` : une requête émise, le flux laissé ouvert.
           call.write(Buffer.from([0x3a, 0x00]));

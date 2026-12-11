@@ -6,6 +6,14 @@ import { sqliteTable, text } from "drizzle-orm/sqlite-core";
 import { sql } from "drizzle-orm";
 
 /**
+ * Une erreur qui PEUT porter un `code`, lu à travers ce type et non par le
+ * champ déprécié que le cœur ajoute au type global `Error` (retiré en 11.0.0).
+ */
+interface ICodedError extends Error {
+  code?: unknown;
+}
+
+/**
  * Les contraintes d'intégrité arrivent-elles VRAIMENT en base, et mordent-elles ?
  *
  * Une colonne de relation naissait indexée et sans contrainte : la base acceptait
@@ -307,7 +315,8 @@ describe("DDL de développement — chaque table refusée est NOMMÉE, pas la pr
     );
     assert.ok(error instanceof Error, "la connexion devait échouer");
     // Le diagnostic de connexion lit le code du pilote : il doit survivre.
-    assert.equal("code" in error ? error.code : undefined, "SQLITE_ERROR");
+    const coded: ICodedError = error;
+    assert.equal(coded.code, "SQLITE_ERROR");
     assert.match(error.message, /2 table\(s\) refusée\(s\)/u);
     assert.match(error.message, /ddl_broken_a : /u);
     assert.match(error.message, /ddl_broken_b : /u);

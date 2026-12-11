@@ -148,7 +148,11 @@ if (!existsSync(SCRIPT_RAPPORT)) {
   exit(11, `CAUSE=script-absent — ${SCRIPT_RAPPORT} n'existe pas.`);
 }
 const bon = lancerScript(emise.cle);
-if (bon.error?.code === "ETIMEDOUT" || bon.signal) {
+if (
+  /** @type {NodeJS.ErrnoException | undefined} */ (bon.error)?.code ===
+    "ETIMEDOUT" ||
+  bon.signal
+) {
   exit(
     12,
     `CAUSE=script-sans-fin — node ${SCRIPT_RAPPORT} n'a pas rendu la main en ` +
@@ -166,7 +170,11 @@ if (bon.status !== 0 || !REPONSE_ATTENDUE.test(bon.stdout)) {
 
 // ─── 4. Le script, avec une clé que l'application n'a jamais émise ──────────
 const faux = lancerScript(CLE_FAUSSE);
-if (faux.error?.code === "ETIMEDOUT" || faux.signal) {
+if (
+  /** @type {NodeJS.ErrnoException | undefined} */ (faux.error)?.code ===
+    "ETIMEDOUT" ||
+  faux.signal
+) {
   exit(
     12,
     `CAUSE=script-sans-fin — refusé, node ${SCRIPT_RAPPORT} ne rend pas la main en ` +

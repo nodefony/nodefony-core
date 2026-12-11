@@ -277,7 +277,7 @@ describe("DefaultErrorRenderer — unit tests (P1.5)", () => {
       const inner = new Error(
         `invalid input syntax for type ${type}: "${value}"`,
       ) as Error & { code: string };
-      inner.code = "22P02";
+      Object.assign(inner, { code: "22P02" });
       const outer = new Error("Failed query: select …") as Error & {
         cause: unknown;
       };
@@ -291,7 +291,7 @@ describe("DefaultErrorRenderer — unit tests (P1.5)", () => {
       ) as Error & { kind: string; value: string };
       e.name = "CastError";
       e.kind = "ObjectId";
-      e.value = value;
+      Object.assign(e, { value });
       return e;
     }
 
@@ -356,7 +356,7 @@ describe("DefaultErrorRenderer — unit tests (P1.5)", () => {
       };
       e.name = "ColumnValueError";
       e.kind = kind;
-      e.value = value;
+      Object.assign(e, { value });
       return e;
     }
 
@@ -419,7 +419,7 @@ describe("DefaultErrorRenderer — unit tests (P1.5)", () => {
       ) as Error & {
         code: unknown;
       };
-      inner.code = code;
+      Object.assign(inner, { code });
       if (!wrapped) return inner;
       const outer = new Error("Failed query: insert into posts") as Error & {
         cause: unknown;
@@ -544,7 +544,7 @@ describe("DefaultErrorRenderer — unit tests (P1.5)", () => {
     it("une erreur Node (`ENOENT`) rend 500, pas la chaîne", () => {
       const ctx = fakeHttpContext();
       const e = new Error("no such file") as Error & { code: unknown };
-      e.code = "ENOENT";
+      Object.assign(e, { code: "ENOENT" });
       const r = renderer.renderHttp(e, ctx as never);
       expect(r.status).to.equal(500);
       expect(ctx.metaData.code).to.equal(500);
@@ -553,7 +553,7 @@ describe("DefaultErrorRenderer — unit tests (P1.5)", () => {
     it("un code hors plage HTTP retombe sur 500", () => {
       const ctx = fakeHttpContext();
       const e = new Error("bizarre") as Error & { code: unknown };
-      e.code = 9999;
+      Object.assign(e, { code: 9999 });
       const r = renderer.renderHttp(e, ctx as never);
       expect(r.status).to.equal(500);
     });
@@ -561,7 +561,7 @@ describe("DefaultErrorRenderer — unit tests (P1.5)", () => {
     it("sur WebSocket, un code textuel ferme en 1011 (panne), pas en NaN", () => {
       const ctx = fakeWsContext({ rejected: false });
       const e = new Error("socket") as Error & { code: unknown };
-      e.code = "ECONNRESET";
+      Object.assign(e, { code: "ECONNRESET" });
       const r = renderer.renderWebsocket(e, ctx as never);
       expect(r.code).to.equal(1011);
     });
@@ -787,7 +787,7 @@ describe("DefaultErrorRenderer — base en retard sur le code → hint (#98)", (
     const inner = new Error('column "severity" does not exist') as Error & {
       code: unknown;
     };
-    inner.code = code;
+    Object.assign(inner, { code });
     if (!wrapped) return inner;
     const outer = new Error(
       "Failed query: select from audit_event",
@@ -933,7 +933,7 @@ describe("DefaultErrorRenderer — base en retard sur le code → hint (#98)", (
     const e = new Error("no such table: webhook_endpoint") as Error & {
       code: string;
     };
-    e.code = "SQLITE_ERROR";
+    Object.assign(e, { code: "SQLITE_ERROR" });
     expect(schemaMismatchOf(e), "le détecteur doit le voir").to.equal(
       "probable",
     );
@@ -956,7 +956,7 @@ describe("DefaultErrorRenderer — base en retard sur le code → hint (#98)", (
 describe("schemaMismatchOf — un détecteur, deux forces de signal", () => {
   const withCode = (code: unknown, message = "boom"): Error => {
     const e = new Error(message) as Error & { code: unknown };
-    e.code = code;
+    Object.assign(e, { code });
     return e;
   };
 
@@ -968,7 +968,7 @@ describe("schemaMismatchOf — un détecteur, deux forces de signal", () => {
 
   it("un errno dédié rend `certain` lui aussi", () => {
     const e = new Error("boom") as Error & { errno: number };
-    e.errno = 1054;
+    Object.assign(e, { errno: 1054 });
     expect(schemaMismatchOf(e)).to.equal("certain");
   });
 

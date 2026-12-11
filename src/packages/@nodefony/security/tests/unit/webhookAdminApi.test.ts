@@ -47,7 +47,7 @@ function ssrfThrow(): never {
   const e = new Error("URL sortante interdite (SSRF)") as Error & {
     code: number;
   };
-  e.code = 422;
+  Object.assign(e, { code: 422 });
   throw e;
 }
 

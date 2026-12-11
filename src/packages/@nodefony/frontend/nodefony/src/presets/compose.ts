@@ -10,6 +10,15 @@ import {
 } from "../errors/FrontendError";
 
 /**
+ * Une erreur qui PEUT porter un `code` (résolution de module : `ERR_MODULE_NOT_FOUND`), lu à travers ce type et non
+ * par le champ déprécié que le cœur ajoute au type global `Error` (retiré en
+ * 11.0.0). Une `Error` s'y affecte sans conversion.
+ */
+interface ICodedError extends Error {
+  code?: unknown;
+}
+
+/**
  * Normalise un chemin en séparateurs `/`.
  *
  * Pour tout chemin qui VOYAGE — écrit dans le fichier `.mjs` généré, porté par
@@ -110,11 +119,8 @@ async function importPluginModule(specifier: string): Promise<unknown> {
     const mod: unknown = await import(specifier);
     return mod;
   } catch (error) {
-    if (
-      !(error instanceof Error) ||
-      !("code" in error) ||
-      error.code !== "ERR_MODULE_NOT_FOUND"
-    ) {
+    const failure: ICodedError | null = error instanceof Error ? error : null;
+    if (failure?.code !== "ERR_MODULE_NOT_FOUND") {
       throw error;
     }
     const [{ createRequire }, { pathToFileURL }, path] = await Promise.all([

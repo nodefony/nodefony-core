@@ -48,6 +48,7 @@ import cluster from "node:cluster";
 import type { AddressInfo } from "node:net";
 import { isPortListening, resolvePortPolicy } from "nodefony";
 import type { PortPolicy } from "nodefony";
+import type { ICodedError } from "../errors/codedError";
 
 // La politique vit dans le CŒUR : `nodefony doctor` doit trancher « ce port
 // tenu fera-t-il échouer le démarrage ? » par la MÊME règle que le serveur.
@@ -254,18 +255,15 @@ export async function detectPortConflict(
  * le code d'erreur seul ferait chercher au mauvais endroit : ici `listen` aurait
  * RÉUSSI, et c'est la liaison d'une AUTRE adresse qui capte le trafic.
  */
-function portConflictError(
-  port: number,
-  host: string,
-): Error & { code: string } {
-  const error = new Error(
+function portConflictError(port: number, host: string): ICodedError {
+  const error: ICodedError = new Error(
     `Port ${port} déjà servi par un autre processus sur ${host} — le noyau ` +
       `l'aurait pourtant accordé (deux adresses distinctes coexistent sur le ` +
       `même port), et cette application aurait écouté sans rien recevoir. ` +
       `Libérer le port (nodefony status · nodefony stop), en figer un autre ` +
       `(servers.http.port / servers.https.port), ou autoriser le repli ` +
       `(servers.portPolicy = "auto", défaut en développement).`,
-  ) as Error & { code: string };
+  );
   error.code = "EADDRINUSE";
   return error;
 }
@@ -373,7 +371,7 @@ export async function bindWithFallback(
       sharedListener || plan.desired === 0 || candidate !== plan.desired
         ? null
         : await detectPortConflict(candidate, host, probe);
-    const failure: (Error & { code?: string }) | null = conflict
+    const failure: ICodedError | null = conflict
       ? portConflictError(candidate, conflict)
       : await listenOnce(candidate);
 
@@ -385,7 +383,7 @@ export async function bindWithFallback(
     }
     // Un code qui ne dit pas « ce port-ci est pris » n'est pas rattrapable ; le
     // conflit sondé, lui, l'est par construction.
-    // `Error.code` est augmenté en `any` par le cœur : rétréci ici.
+    // `code` d'une erreur quelconque : rétréci ici.
     const code: unknown = failure.code;
     const errCode = typeof code === "string" ? code : undefined;
     if (!conflict && !isPortUnavailable(errCode, candidate)) throw failure;

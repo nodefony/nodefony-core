@@ -15,6 +15,7 @@ import { portableSpawn } from "./execPortable";
 import { printUsage, printUsageError, type IUsagePage } from "./usageReport";
 import { stripGlobalCliFlags } from "./globalFlags";
 import { parsePackageManifest } from "./scaffold/packageManifest";
+import type { INativeErrorFields } from "../Error";
 
 /**
  * Les trois façons de regarder un écran, et ce que chacune exige.
@@ -383,8 +384,9 @@ export function installIntoCache(
       { flag: "wx" },
     );
   } catch (error) {
-    if (!(error instanceof Error && "code" in error && error.code === "EEXIST"))
-      throw error;
+    const failure: INativeErrorFields | null =
+      error instanceof Error ? error : null;
+    if (failure?.code !== "EEXIST") throw error;
   }
   writeFileSync(
     path.join(cache, BROWSER_DEPS_LOADER),

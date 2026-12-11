@@ -10,6 +10,15 @@ import { NotificationError } from "../errors/NotificationError";
 import { DEFAULT_HTML_LAYOUT } from "./defaultLayout";
 import { inlineStyles, stripCssComments } from "./inlineStyles";
 
+/**
+ * Une erreur qui PEUT porter un `code` (système : `ENOENT`, `ENOTDIR`), lu à travers ce type et non
+ * par le champ déprécié que le cœur ajoute au type global `Error` (retiré en
+ * 11.0.0). Une `Error` s'y affecte sans conversion.
+ */
+interface ICodedError extends Error {
+  code?: unknown;
+}
+
 /** Les parties d'un gabarit, une par fichier `<langue>.<partie>.eta`. */
 const PARTS = ["subject", "text", "html"] as const;
 type Part = (typeof PARTS)[number];
@@ -175,11 +184,9 @@ function templateError(
 }
 
 function isMissing(error: unknown): boolean {
-  return (
-    error instanceof Error &&
-    "code" in error &&
-    (error.code === "ENOENT" || error.code === "ENOTDIR")
-  );
+  if (!(error instanceof Error)) return false;
+  const failure: ICodedError = error;
+  return failure.code === "ENOENT" || failure.code === "ENOTDIR";
 }
 
 /**

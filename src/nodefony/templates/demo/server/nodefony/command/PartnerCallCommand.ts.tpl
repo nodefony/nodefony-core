@@ -105,13 +105,22 @@ function whoamiUrl(resource: string, base: string | undefined): URL {
   return new URL(`${root}/whoami`);
 }
 
+/**
+ * Une erreur qui PEUT porter un `code` système, lu à travers ce type et non par
+ * le champ déprécié que le cœur ajoute au type global `Error` (retiré en 11.0.0).
+ */
+interface ICodedError extends Error {
+  code?: unknown;
+}
+
 /** Le premier code d'erreur système (`ECONNREFUSED`, certificat…) d'une chaîne de causes. */
 function systemCode(error: unknown): string | null {
   const known =
     /\b(ECONNREFUSED|ENOTFOUND|ETIMEDOUT|SELF_SIGNED_CERT_IN_CHAIN|DEPTH_ZERO_SELF_SIGNED_CERT|UNABLE_TO_VERIFY_LEAF_SIGNATURE|UNABLE_TO_GET_ISSUER_CERT_LOCALLY|ERR_TLS_CERT_ALTNAME_INVALID)\b/u;
   let current: unknown = error;
   for (let depth = 0; current instanceof Error && depth < 5; depth++) {
-    const code: unknown = "code" in current ? current.code : undefined;
+    const coded: ICodedError = current;
+    const code: unknown = coded.code;
     if (typeof code === "string" && known.test(code)) return code;
     // La découverte de l'émetteur range le code DANS son message.
     const inMessage = known.exec(current.message);

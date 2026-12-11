@@ -14,6 +14,14 @@ import { writeCustomMigration } from "../../nodefony/src/migrator/appSchema";
 import { MigrationVerdictError } from "../../nodefony/src/migrator/types";
 
 /**
+ * Une erreur qui PEUT porter un `code`, lu à travers ce type et non par le
+ * champ déprécié que le cœur ajoute au type global `Error` (retiré en 11.0.0).
+ */
+interface ICodedError extends Error {
+  code?: unknown;
+}
+
+/**
  * **Un journal ou un instantané ABÎMÉ se refuse en se nommant — il n'est
  * jamais pris pour un fichier absent (#572).**
  *
@@ -126,7 +134,11 @@ describe("writeCustomMigration — jamais de journal réécrit par-dessus", () =
     await fs.mkdir(journalFile(), { recursive: true });
     await assert.rejects(
       () => writeCustomMigration({ outDir, dialect: "sqlite", name: "essai" }),
-      (e: unknown) => e instanceof Error && "code" in e && e.code === "EISDIR",
+      (e: unknown) => {
+        if (!(e instanceof Error)) return false;
+        const coded: ICodedError = e;
+        return coded.code === "EISDIR";
+      },
     );
     // Refusé AVANT toute écriture : pris pour absent, le journal laissait
     // écrire la migration, et seule l'écriture du journal échouait ensuite.

@@ -105,7 +105,11 @@ export async function ensurePinnedBinary({
   try {
     cached = readFileSync(archivePath);
   } catch (e) {
-    if (!(e instanceof Error && "code" in e && e.code === "ENOENT")) throw e;
+    const code =
+      e instanceof Error
+        ? /** @type {NodeJS.ErrnoException} */ (e).code
+        : undefined;
+    if (code !== "ENOENT") throw e;
   }
   if (cached !== null) {
     try {
@@ -150,7 +154,7 @@ export async function ensurePinnedBinary({
 export function probeExecutable(binPath, args) {
   const run = spawnSync(binPath, args, { encoding: "utf8", timeout: 10_000 });
   if (run.error !== undefined) {
-    const code = "code" in run.error ? run.error.code : undefined;
+    const code = /** @type {NodeJS.ErrnoException} */ (run.error).code;
     return {
       supported: false,
       reason: typeof code === "string" ? code : run.error.message,

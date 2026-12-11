@@ -28,6 +28,14 @@ import {
 import { checkAttachments } from "../nodefony/src/channels/mailAttachments";
 import { isInsideRoot } from "../nodefony/src/attachments/DiskAttachmentSource";
 
+/**
+ * Une erreur qui PEUT porter un `code`, lu à travers ce type et non par le
+ * champ déprécié que le cœur ajoute au type global `Error` (retiré en 11.0.0).
+ */
+interface ICodedError extends Error {
+  code?: unknown;
+}
+
 const LIMITS: IAttachmentLimits = {
   maxInlineBytes: 256 * 1024,
   maxTotalBytes: 13 * 1024 * 1024,
@@ -92,9 +100,9 @@ function codeOf(fn: () => void): string | null {
     fn();
     return null;
   } catch (error) {
-    return error instanceof Error && "code" in error
-      ? String(error.code)
-      : "sans code";
+    if (!(error instanceof Error) || !("code" in error)) return "sans code";
+    const coded: ICodedError = error;
+    return String(coded.code);
   }
 }
 

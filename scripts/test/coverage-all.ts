@@ -82,6 +82,15 @@ const { TEST_ALL_GATES } = await import("./vitest/gates.ts");
 // — en importer une fonction relançait l'infra, le build et la batterie entière.
 import { containerHealthy } from "./lib/docker.ts";
 
+/**
+ * Une erreur qui PEUT porter un `code` (`ENOENT`), lu à travers ce type et non
+ * par le champ déprécié que le cœur ajoute au type global `Error` (retiré en
+ * 11.0.0).
+ */
+interface ICodedError extends Error {
+  code?: unknown;
+}
+
 const posees: Record<string, string> = {};
 const absents: string[] = [];
 for (const gate of TEST_ALL_GATES as readonly (Gate & { label: string })[]) {
@@ -353,8 +362,8 @@ if (PUBLIER !== undefined) {
   try {
     source = readFileSync(cible, "utf8");
   } catch (error) {
-    if (!(error instanceof Error && "code" in error && error.code === "ENOENT"))
-      throw error;
+    const failure: ICodedError | null = error instanceof Error ? error : null;
+    if (failure?.code !== "ENOENT") throw error;
     console.error(
       `--publish : ${path.relative(ROOT, cible)} n'existe pas — une couverture se publie DANS une campagne.`,
     );

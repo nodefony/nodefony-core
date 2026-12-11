@@ -11,6 +11,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import net from "node:net";
+import type { INativeErrorFields } from "../../Error";
 import path from "node:path";
 
 /**
@@ -1463,7 +1464,9 @@ function responds(probe: (pid: number) => void, pid: number): boolean {
     probe(pid);
     return true;
   } catch (error) {
-    return error instanceof Error && "code" in error && error.code === "EPERM";
+    if (!(error instanceof Error)) return false;
+    const failure: INativeErrorFields = error;
+    return failure.code === "EPERM";
   }
 }
 
