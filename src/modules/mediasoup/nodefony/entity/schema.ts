@@ -18,7 +18,7 @@ import { randomUUID } from "node:crypto";
 import { integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
 import { entityRegistry } from "@nodefony/orm-core";
 import type { IEntityDefinition } from "@nodefony/orm-core";
-import { userTable } from "@nodefony/drizzle";
+import { createUserTable } from "@nodefony/drizzle";
 
 /** Module propriétaire — regroupe les entités dans l'ERD Studio. */
 const MODULE = "mediasoup";
@@ -197,7 +197,7 @@ export const MEDIASOUP_CONNECTOR = "mediasoup";
  */
 export const mediasoupEntities: IEntityDefinition[] = [
   // User réutilise la table du contrat @nodefony/user (même schéma que le défaut).
-  { module: MODULE, name: "User", schema: userTable },
+  { module: MODULE, name: "User", schema: createUserTable("sqlite") },
   { module: MODULE, name: "Room", schema: roomTable },
   {
     module: MODULE,

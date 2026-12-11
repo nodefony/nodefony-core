@@ -2,7 +2,7 @@
   "schema": "nodefony.skills-registry/1",
   "standard": "agent-skills",
   "generatedBy": ".claude/skills/nodefony-skill/scripts/skills-doc.mjs",
-  "generatedAt": "2026-12-10",
+  "generatedAt": "2026-12-11",
   "count": 45,
   "repoScripts": [
     {
@@ -8199,6 +8199,10 @@
               },
               {
                 "name": "NF_FOOTPRINT_QUIET_S",
+                "help": ""
+              },
+              {
+                "name": "NF_FOOTPRINT_SPLIT",
                 "help": ""
               }
             ],

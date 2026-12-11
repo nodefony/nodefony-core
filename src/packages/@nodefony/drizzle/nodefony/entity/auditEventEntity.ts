@@ -70,6 +70,10 @@ export const createAuditEventTable = AUDIT_EVENT_TABLE.table;
 /**
  * Variante SQLite de la table (dialecte par défaut) — export conservé pour
  * l'usage direct/banc-test.
+ *
+ * @deprecated Bâtie à l'import du paquet, elle charge le dialecte SQLite même
+ * quand l'application tourne sur PostgreSQL ou MySQL. Utiliser
+ * `createAuditEventTable("sqlite")` (ou le dialecte voulu). Retrait en 11.0.
  */
 export const auditEventTable: SQLiteTable = createAuditEventTable("sqlite");
 

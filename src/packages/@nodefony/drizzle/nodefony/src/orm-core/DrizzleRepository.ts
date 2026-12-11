@@ -10,7 +10,6 @@ import {
   gt,
   gte,
   inArray,
-  is,
   isNotNull,
   isNull,
   lt,
@@ -22,14 +21,8 @@ import {
 } from "drizzle-orm";
 import type { Column, SQL, SQLWrapper } from "drizzle-orm";
 import type { BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
-import { getTableConfig } from "drizzle-orm/sqlite-core";
 import type { SQLiteColumn, SQLiteTable } from "drizzle-orm/sqlite-core";
-import {
-  PgSelectBase,
-  getTableConfig as getPgTableConfig,
-} from "drizzle-orm/pg-core";
 import type { PgTable } from "drizzle-orm/pg-core";
-import { getTableConfig as getMysqlTableConfig } from "drizzle-orm/mysql-core";
 import type { MySqlTable } from "drizzle-orm/mysql-core";
 import { RequestContext, redactSecrets } from "nodefony";
 import {
@@ -41,6 +34,7 @@ import {
 } from "@nodefony/orm-core";
 import type { SqlDialect } from "../../interfaces/IDrizzleConfig";
 import { likeCond } from "../likeSql";
+import { dialectCore, isDialectTable, isPgSelect } from "./dialectCore";
 import { isStalePlanError } from "./stalePlan";
 import { decimalDelta, decimalShapeOf } from "../../entity/colKit.shared";
 import type { IDecimalShape } from "../../entity/colKit.shared";
@@ -89,6 +83,26 @@ type TableColumns = Partial<Record<string, DrizzleColumn>>;
  */
 export function execTable(table: DrizzleTable): SQLiteTable {
   return table as SQLiteTable;
+}
+
+/**
+ * Combine une liste NON vide de clauses : la clause seule telle quelle, sinon
+ * jointes par `op` (`and` ou `or`).
+ *
+ * `and`/`or` ne rendent `undefined` que privés de toute clause : `first`
+ * l’exclut, le repli n’est donc jamais pris — il dispense d’une conversion.
+ *
+ * @param op - `and` ou `or` de Drizzle.
+ * @param first - première clause.
+ * @param rest - clauses suivantes.
+ * @returns la clause combinée.
+ */
+function combine(
+  op: typeof and | typeof or,
+  first: SQL,
+  rest: readonly SQL[],
+): SQL {
+  return rest.length === 0 ? first : (op(first, ...rest) ?? first);
 }
 
 /**
@@ -377,21 +391,22 @@ export class DrizzleRepository<T = unknown> implements IRepository<T> {
     ).filter((col) => col.primary);
     if (cols.length === 0) {
       try {
-        cols =
-          this.#dialect === "postgres"
+        cols = isDialectTable(this.#table, "postgres")
+          ? [
+              ...(dialectCore("postgres").getTableConfig(this.#table)
+                .primaryKeys[0]?.columns ?? []),
+            ]
+          : isDialectTable(this.#table, "mysql")
             ? [
-                ...(getPgTableConfig(this.#table as PgTable).primaryKeys[0]
-                  ?.columns ?? []),
+                ...(dialectCore("mysql").getTableConfig(this.#table)
+                  .primaryKeys[0]?.columns ?? []),
               ]
-            : this.#dialect === "mysql"
+            : isDialectTable(this.#table, "sqlite")
               ? [
-                  ...(getMysqlTableConfig(this.#table as MySqlTable)
+                  ...(dialectCore("sqlite").getTableConfig(this.#table)
                     .primaryKeys[0]?.columns ?? []),
                 ]
-              : [
-                  ...(getTableConfig(this.#table as SQLiteTable).primaryKeys[0]
-                    ?.columns ?? []),
-                ];
+              : [];
       } catch {
         cols = [];
       }
@@ -676,13 +691,21 @@ export class DrizzleRepository<T = unknown> implements IRepository<T> {
           conds.push(sql`1 = 0`);
           continue;
         }
-        const branches = value.map((branch) =>
-          this.#where(branch as Criteria<T>),
-        );
-        if (branches.some((branch) => branch === undefined)) continue;
-        const [first, ...rest] = branches as SQL[];
-        if (first !== undefined) {
-          conds.push(rest.length === 0 ? first : (or(first, ...rest) as SQL));
+        // Une branche vide (`undefined`) rend la disjonction VRAIE : on cesse
+        // de traduire les suivantes, rien n'est posé.
+        const branches: SQL[] = [];
+        let alwaysTrue = false;
+        for (const branch of value) {
+          const clause = this.#where(branch as Criteria<T>);
+          if (clause === undefined) {
+            alwaysTrue = true;
+            break;
+          }
+          branches.push(clause);
+        }
+        const [first, ...rest] = branches;
+        if (!alwaysTrue && first !== undefined) {
+          conds.push(combine(or, first, rest));
         }
         continue;
       }
@@ -873,9 +896,7 @@ export class DrizzleRepository<T = unknown> implements IRepository<T> {
         i++;
       }
       if (conds.length > 0) {
-        query = query.where(
-          conds.length === 1 ? conds[0] : (and(...conds) as SQL),
-        );
+        query = query.where(conds.length === 1 ? conds[0] : and(...conds));
       }
     }
     if (options?.order?.length) {
@@ -906,7 +927,7 @@ export class DrizzleRepository<T = unknown> implements IRepository<T> {
     // Vue élargie à `object` : le type SQLite et le type PG ne se croisent pas.
     const name = `nf_ps_${++preparedNameSeq}`;
     const builder: object = query;
-    const prepared: IPreparedSelect = is(builder, PgSelectBase)
+    const prepared: IPreparedSelect = isPgSelect(builder)
       ? builder.prepare(name)
       : query.prepare();
     return { prepared, sqlSafe };
@@ -1260,7 +1281,7 @@ export class DrizzleRepository<T = unknown> implements IRepository<T> {
         this.#db
           .select()
           .from(execTable(this.#table))
-          .where(conds.length === 1 ? conds[0] : (and(...conds) as SQL))
+          .where(conds.length === 1 ? conds[0] : and(...conds))
           .limit(1),
       );
       return rows[0] as T;
@@ -1390,11 +1411,13 @@ export class DrizzleRepository<T = unknown> implements IRepository<T> {
 
   /** WHERE d'égalité sur la PK (valeurs plates lues par nom de colonne). */
   #pkWhere(pk: DrizzleColumn[], values: Record<string, unknown>): SQL {
-    const conds = pk.map((col) => eq(col, values[col.name]));
-    const [first, ...rest] = conds;
-    return first !== undefined && rest.length === 0
-      ? first
-      : (and(...conds) as SQL);
+    const [first, ...rest] = pk.map((col) => eq(col, values[col.name]));
+    if (first === undefined) {
+      throw new Error(
+        `DrizzleRepository(${getTableName(this.#table)}): no primary key to target.`,
+      );
+    }
+    return combine(and, first, rest);
   }
 
   /** SELECT d'UNE ligne par valeurs de PK (relecture post-mutation mysql). */
@@ -1448,9 +1471,9 @@ export class DrizzleRepository<T = unknown> implements IRepository<T> {
       this.#db
         .update(execTable(this.#table))
         .set(set)
-        .where(
-          where ? (and(pkCond, where) as SQL) : pkCond,
-        ) as unknown as ProfiledQuery<readonly unknown[]>,
+        .where(where ? and(pkCond, where) : pkCond) as unknown as ProfiledQuery<
+        readonly unknown[]
+      >,
     );
     if (this.#affected(result) === 0) {
       return null; // course perdue : la cible ne matchait plus le critère.
@@ -1474,9 +1497,9 @@ export class DrizzleRepository<T = unknown> implements IRepository<T> {
     const result = await this.#prof(
       this.#db
         .delete(execTable(this.#table))
-        .where(
-          where ? (and(pkCond, where) as SQL) : pkCond,
-        ) as unknown as ProfiledQuery<readonly unknown[]>,
+        .where(where ? and(pkCond, where) : pkCond) as unknown as ProfiledQuery<
+        readonly unknown[]
+      >,
     );
     return this.#affected(result) > 0 ? (target as T) : null;
   }

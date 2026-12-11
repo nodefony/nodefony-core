@@ -25,7 +25,6 @@ import type { RowOf } from "../../nodefony/entity/colKit";
 import {
   createUserTable,
   portableUserTable,
-  userTable,
 } from "../../nodefony/entity/userTable";
 
 // Une entité PORTABLE qui vise l'utilisateur — ce que le générateur écrit.
@@ -54,7 +53,9 @@ describe("table User — référençable par une entité voisine", () => {
     const messages = sqliteTable("messages_probe", {
       id: text("id").primaryKey(),
       author: text("author")
-        .references(() => userTable.id, { onDelete: "restrict" })
+        .references(() => createUserTable("sqlite").id, {
+          onDelete: "restrict",
+        })
         .notNull(),
     });
     expect(Object.keys(getTableColumns(messages))).toContain("author");

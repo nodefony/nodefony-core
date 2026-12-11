@@ -112,9 +112,23 @@ export const createSubjectRevocationTable = SUBJECT_REVOCATION_TABLE.table;
 /**
  * Variantes SQLite des trois tables (dialecte par défaut) — exports conservés
  * pour l'usage direct/banc-test.
+ *
+ * @deprecated Bâtie à l'import du paquet, elle charge le dialecte SQLite même
+ * quand l'application tourne sur PostgreSQL ou MySQL. Utiliser
+ * `createAccessTokenTable("sqlite")` (ou le dialecte voulu). Retrait en 11.0.
  */
 export const accessTokenTable: SQLiteTable = createAccessTokenTable("sqlite");
+/**
+ * @deprecated Bâtie à l'import du paquet, elle charge le dialecte SQLite même
+ * quand l'application tourne sur PostgreSQL ou MySQL. Utiliser
+ * `createDeniedJtiTable("sqlite")` (ou le dialecte voulu). Retrait en 11.0.
+ */
 export const deniedJtiTable: SQLiteTable = createDeniedJtiTable("sqlite");
+/**
+ * @deprecated Bâtie à l'import du paquet, elle charge le dialecte SQLite même
+ * quand l'application tourne sur PostgreSQL ou MySQL. Utiliser
+ * `createSubjectRevocationTable("sqlite")` (ou le dialecte voulu). Retrait en 11.0.
+ */
 export const subjectRevocationTable: SQLiteTable =
   createSubjectRevocationTable("sqlite");
 

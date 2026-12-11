@@ -1,23 +1,5 @@
 import { getTableColumns, sql } from "drizzle-orm";
 import type { HasDefault, IsAutoincrement } from "drizzle-orm";
-import {
-  bigint,
-  boolean,
-  char,
-  check,
-  customType,
-  date,
-  datetime,
-  decimal,
-  double,
-  foreignKey,
-  index,
-  int,
-  mysqlTable,
-  text,
-  uniqueIndex,
-  varchar,
-} from "drizzle-orm/mysql-core";
 import type {
   ConvertCustomConfig,
   MySqlBigInt53BuilderInitial,
@@ -64,6 +46,14 @@ import {
 } from "./colKit.spec";
 import type { KeyColumnSpec } from "./colKit.spec";
 import type { JsonCompatValues, StringCodecValues } from "./colKit.types";
+import type * as MySqlCore from "drizzle-orm/mysql-core";
+import { dialectCore } from "../src/orm-core/dialectCore";
+
+/**
+ * Module `drizzle-orm/mysql-core`, chargé au PREMIER usage : une application sur un
+ * autre dialecte ne le charge jamais (`dialectCore`).
+ */
+const core = (): typeof MySqlCore => dialectCore("mysql");
 
 /**
  * Fabrique MySQL / MariaDB du colKit — même structure que `colKit.sqlite.ts`.
@@ -111,88 +101,95 @@ const UUID_LENGTH = 36;
  * JSON tolérant au serveur : MySQL possède un type JSON binaire que `mysql2`
  * désérialise, MariaDB le range en alias LONGTEXT et le pilote rend une CHAÎNE.
  * Le `json()` natif de Drizzle ne parse pas à la lecture → on parse si chaîne.
+ * Fabriquée au premier usage : la poser au chargement du fichier chargerait
+ * `mysql-core` dans toute application, quelle que soit sa base.
  */
-const jsonCompat = customType<JsonCompatValues>({
-  dataType() {
-    return "json";
-  },
-  toDriver(value: unknown): unknown {
-    return JSON.stringify(value);
-  },
-  fromDriver(value: unknown): unknown {
-    return typeof value === "string" ? JSON.parse(value) : value;
-  },
-});
+function createJsonCompat() {
+  return core().customType<JsonCompatValues>({
+    dataType() {
+      return "json";
+    },
+    toDriver(value: unknown): unknown {
+      return JSON.stringify(value);
+    },
+    fromDriver(value: unknown): unknown {
+      return typeof value === "string" ? JSON.parse(value) : value;
+    },
+  });
+}
+
+let jsonCompat: ReturnType<typeof createJsonCompat> | null = null;
 
 function colString<K extends string>(
   k: K,
   length: number,
 ): MySqlVarCharBuilderInitial<K, AnyEnum, number> {
-  return varchar(k, { length });
+  return core().varchar(k, { length });
 }
 
 function colChar<K extends string>(
   k: K,
   length: number,
 ): MySqlCharBuilderInitial<K, AnyEnum, number> {
-  return char(k, { length });
+  return core().char(k, { length });
 }
 
 function colText<K extends string>(k: K): MySqlTextBuilderInitial<K, AnyEnum> {
-  return text(k);
+  return core().text(k);
 }
 
 function colEnum<K extends string, V extends readonly [string, ...string[]]>(
   k: K,
   c: IEnumColumn<V>,
 ): MySqlVarCharBuilderInitial<K, { -readonly [I in keyof V]: V[I] }, number> {
-  return varchar(k, { length: ENUM_LENGTH, enum: c.values });
+  return core().varchar(k, { length: ENUM_LENGTH, enum: c.values });
 }
 
 function colJson<K extends string>(
   k: K,
 ): MySqlCustomColumnBuilder<ConvertCustomConfig<K, JsonCompatValues>> {
+  jsonCompat ??= createJsonCompat();
   return jsonCompat(k, undefined);
 }
 
 function colInt<K extends string>(k: K): MySqlIntBuilderInitial<K> {
-  return int(k);
+  return core().int(k);
 }
 
 /** `bigint` en mode `number` : exact sous 2⁵³ (`int` MySQL est 32 bits). */
 function colInt64<K extends string>(k: K): MySqlBigInt53BuilderInitial<K> {
-  return bigint(k, { mode: "number" });
+  return core().bigint(k, { mode: "number" });
 }
 
 /** `int` auto-incrémenté — PAS le `serial` de Drizzle, qui vaut `bigint unsigned`. */
 function colSerial<K extends string>(
   k: K,
 ): IsAutoincrement<HasDefault<MySqlIntBuilderInitial<K>>> {
-  return int(k).autoincrement();
+  return core().int(k).autoincrement();
 }
 
 function colFloat<K extends string>(k: K): MySqlDoubleBuilderInitial<K> {
-  return double(k);
+  return core().double(k);
 }
 
 function colDecimal<K extends string>(
   k: K,
   c: IDecimalColumn,
 ): MySqlDecimalBuilderInitial<K> {
-  return decimal(k, { precision: c.precision, scale: c.scale });
+  return core().decimal(k, { precision: c.precision, scale: c.scale });
 }
 
 function colBool<K extends string>(k: K): MySqlBooleanBuilderInitial<K> {
-  return boolean(k);
+  return core().boolean(k);
 }
 
 function colDate<K extends string>(k: K): MySqlDateStringBuilderInitial<K> {
-  return date(k, { mode: "string" });
+  return core().date(k, { mode: "string" });
 }
 
 /** `datetime(3)` ; la connexion est ouverte en `timezone: "Z"` (`DrizzleOrm`). */
 function colDatetime<K extends string>(k: K): MySqlDateTimeBuilderInitial<K> {
-  return datetime(k, { mode: "date", fsp: 3 });
+  return core().datetime(k, { mode: "date", fsp: 3 });
 }
 
 /** UUID en `varchar(36)`, écrit sous la forme canonique que PostgreSQL rend. */
@@ -200,7 +197,7 @@ function colUuid<K extends string>(
   k: K,
   label: string,
 ): MySqlCustomColumnBuilder<ConvertCustomConfig<K, StringCodecValues>> {
-  return customType<StringCodecValues>({
+  return core().customType<StringCodecValues>({
     dataType() {
       return `varchar(${UUID_LENGTH})`;
     },
@@ -340,12 +337,14 @@ export function buildMySqlTable(spec: ITableSpec): MySqlTable {
       boundedUniqueName(spec.name, columnName(k, c)),
     );
   }
-  return mysqlTable(spec.name, columns, (t) => {
+  return core().mysqlTable(spec.name, columns, (t) => {
     const extras: MySqlTableExtraConfigValue[] = [];
     for (const ix of spec.indexes ?? []) {
       const cols = firstAndRest(ix.on.map((name) => indexedColumn(t, name)));
       extras.push(
-        (ix.unique ? uniqueIndex(ix.name) : index(ix.name)).on(...cols),
+        (ix.unique ? core().uniqueIndex(ix.name) : core().index(ix.name)).on(
+          ...cols,
+        ),
       );
     }
     for (const [k, c] of Object.entries(spec.columns)) {
@@ -359,17 +358,19 @@ export function buildMySqlTable(spec: ITableSpec): MySqlTable {
               refTargetSpec(c, spec),
             );
       extras.push(
-        foreignKey({
-          name,
-          columns: [indexedColumn(t, k)],
-          foreignColumns: [target],
-        }).onDelete(c.onDelete ?? "no action"),
+        core()
+          .foreignKey({
+            name,
+            columns: [indexedColumn(t, k)],
+            foreignColumns: [target],
+          })
+          .onDelete(c.onDelete ?? "no action"),
       );
     }
     for (const [k, c] of Object.entries(spec.columns)) {
       if (c.kind === "enum") {
         extras.push(
-          check(
+          core().check(
             checkName(spec.name, columnName(k, c), "check"),
             sql.raw(enumPredicate(columnName(k, c), c, "`")),
           ),
@@ -378,7 +379,7 @@ export function buildMySqlTable(spec: ITableSpec): MySqlTable {
         // `char_length` (caractères), pas `length` (octets) ; MySQL retire les
         // espaces finaux d'un CHAR, comme PostgreSQL les ignore.
         extras.push(
-          check(
+          core().check(
             checkName(spec.name, columnName(k, c), "len"),
             sql.raw(`char_length(\`${columnName(k, c)}\`) = ${c.length}`),
           ),
