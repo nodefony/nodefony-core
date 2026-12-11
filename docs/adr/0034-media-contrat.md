@@ -1745,7 +1745,17 @@ décidé par l'auteur]. Poids minifié puis gzip (`esbuild --bundle --minify`,
   Conséquences : sans encodeur FLAC dans Chrome, le PCM était nécessaire de
   toute façon ; et le PCM se relit **sans WebCodecs**, par conversion des
   octets dans la lib (jamais `pcm-s24` par `AudioDecoder`). Safari : à
-  mesurer, sans effet sur ce choix (seulement sur la lecture de FLAC) ;
+  mesurer, sans effet sur ce choix (seulement sur la lecture de FLAC).
+
+  **Opus en option, prêt par configuration** [demandé par l'auteur le
+  2026-12-11] : le PCM pèse environ 0,5 Go par heure et par voix mono ; pour
+  un long enregistrement sur téléphone, Opus prend environ dix fois moins
+  de place, avec perte. Passer de l'un à l'autre doit rester **une option
+  de la capture de scène** (`codec: "pcm-s24" | "opus"`, PCM par défaut,
+  #1229), sans toucher à `format/` : l'écrivain fMP4 ne connaît aucun codec
+  préféré, la piste se décrit par son `IAudioConfig`, et l'écriture Opus
+  (`Opus`/`dOps`, pré-roulage par `elst` et `roll`) est livrée et prouvée
+  par aller-retour avec #1227 ;
 
 - **une piste de métadonnées horodatées** (`mett`, `mime_format`
   `application/vnd.nodefony.scene+json`) : l'en-tête de scène (`IScene` sans
