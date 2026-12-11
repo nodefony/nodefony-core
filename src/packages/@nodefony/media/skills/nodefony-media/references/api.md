@@ -324,16 +324,16 @@ capture.setVideo(other); // change de source sans trou ; null : l'image s'arrêt
 const { seconds, bytes, audioCodec, frames } = await capture.stop();
 ```
 
-| Export                                                                               | Ce que c'est                                                                                                       |
-| ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------ |
-| `createMp4Capture(options)` → `IMp4Capture`                                          | une prise ; rien ne démarre avant `start()`                                                                        |
-| `IMp4Capture` : `start()`, `addCue(text, { at?, maxS? })`, `setVideo(src)`, `stop()` | `stop()` → `IMp4CaptureResult` (`seconds`, `bytes`, `audioCodec`, `videoCodec`, `frames`, `droppedFrames`, `cues`) |
-| `state`, `seconds`, `bytes`, `audioCodec`, `on("state" \| "error", fn)` → désabonner | `idle` → `starting` → `recording` → `stopping` → `stopped`, ou `error`                                             |
-| `fileSystemSink(handle)` → `Promise<IByteSink>`                                      | un `FileSystemFileHandle` : `createWritable()`, `writeAt` = `seek` + `write` (la durée réécrite à la fin)          |
-| `memorySink({ maxBytes? })` → `IMemorySink` (`size`, `blob(type?)`)                  | la mémoire, bornée (256 Mio par défaut) : au-delà, `FormatError` `limit`                                           |
-| `CaptureError` (`fault` : `CaptureFault`)                                            | `unsupported`, `video`, `origin`, `state`, `encoder`, `empty` — le message n'est pas du contrat                    |
-| `CaptureSource`                                                                      | `HTMLVideoElement` \| `HTMLCanvasElement` \| `OffscreenCanvas`                                                     |
-| `captureWorkletMain`, `captureWorkletSource`, `CAPTURE_PROCESSOR`, `ICaptureScope`   | le processeur de prise du son (texte chargé par `blob:`, comme les vumètres)                                       |
+| Export                                                                                            | Ce que c'est                                                                                                                   |
+| ------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `createMp4Capture(options)` → `IMp4Capture`                                                       | une prise ; rien ne démarre avant `start()`                                                                                    |
+| `IMp4Capture` : `start()`, `addCue(text, { at?, maxS? })`, `setVideo(src)`, `stop()`              | `stop()` → `IMp4CaptureResult` (`seconds`, `bytes`, `audioCodec`, `videoCodec`, `frames`, `droppedFrames`, `restarts`, `cues`) |
+| `state`, `seconds`, `bytes`, `audioCodec`, `on("state" \| "error" \| "restart", fn)` → désabonner | `idle` → `starting` → `recording` → `stopping` → `stopped`, ou `error`                                                         |
+| `fileSystemSink(handle)` → `Promise<IByteSink>`                                                   | un `FileSystemFileHandle` : `createWritable()`, `writeAt` = `seek` + `write` (la durée réécrite à la fin)                      |
+| `memorySink({ maxBytes? })` → `IMemorySink` (`size`, `blob(type?)`)                               | la mémoire, bornée (256 Mio par défaut) : au-delà, `FormatError` `limit`                                                       |
+| `CaptureError` (`fault` : `CaptureFault`)                                                         | `unsupported`, `video`, `origin`, `state`, `encoder`, `empty` — le message n'est pas du contrat                                |
+| `CaptureSource`                                                                                   | `HTMLVideoElement` \| `HTMLCanvasElement` \| `OffscreenCanvas`                                                                 |
+| `captureWorkletMain`, `captureWorkletSource`, `CAPTURE_PROCESSOR`, `ICaptureScope`                | le processeur de prise du son (texte chargé par `blob:`, comme les vumètres)                                                   |
 
 - **Une horloge, celle du contexte audio.** Le son est pris par un `AudioWorklet` (entrée
   `explicit` à `channels`, aucune sortie) qui date chaque paquet par `currentFrame` (Web Audio
@@ -352,7 +352,12 @@ const { seconds, bytes, audioCodec, frames } = await capture.stop();
 - **Image** : H.264 High, Main puis Baseline (niveau 4.0 jusqu'à 1920 × 1088, 5.1 au-delà),
   format `avc` (registre AVC §5.2 : l'`avcC` en `description`), `latencyMode: "realtime"`, image
   clé chaque seconde (`keyFrame`, WebCodecs §7.13) ; plus de 3 images en attente dans l'encodeur :
-  l'image est sautée (`droppedFrames`) — sauf tant qu'il n'a rien rendu (il démarre). Taille et cadence de la source au départ ; une image
+  l'image est sautée (`droppedFrames`) — sauf tant qu'il n'a rien rendu (il démarre). **Garde-fou** :
+  rien rendu depuis 10 s, file pleine, ou une erreur — l'encodeur est relancé (fermé, recréé à la
+  même configuration, image clé ; une fois par 10 s au plus ; `restarts`, évènement `restart`) ; une
+  erreur moins de 10 s après la relance, ou une autre description que l'`avcC` écrit en tête :
+  `CaptureError` `encoder`. Un encodeur lent qui rend encore n'est jamais relancé. Mesuré au Mac :
+  des silences de l'encodeur matériel de 0,8 à 29 s rattrapés seuls, un autre jamais. Taille et cadence de la source au départ ; une image
   d'une autre taille ensuite (changement de chaîne) est **mise au cadre de départ** par un
   `OffscreenCanvas`, proportions gardées, bandes noires : l'`avcC` est écrit une fois dans le
   `moov`, une autre taille exigerait une autre description dans la même piste.
@@ -388,6 +393,9 @@ VideoFrame(video)` sans `timestamp` : l'image à la position de lecture, WebCode
   `text.default: true` : la piste est marquée active (`tkhd` `track_enabled`, ISO/IEC 14496-12
   §8.3.2) — le lecteur l'affiche sans qu'on la choisisse ; `false` par défaut (`track_in_movie`
   seul).
+- **L'onglet reste au premier plan** (mesuré par l'auteur au Mac, `chrome://media-internals`) :
+  en arrière-plan, Chrome désélectionne la piste vidéo du `<video>` (`video_track_selected`
+  « unset ») et n'en décode plus l'image — la prise garde le son et tient la dernière image.
 - **Cibles** : `fileSystemSink` n'écrit rien sur le disque avant `close()` (WHATWG File System
   §2.5.1 : « No changes are written to the actual file on disk until the stream has been
   closed ») — une page fermée en pleine prise ne laisse rien. `memorySink` garde tout en

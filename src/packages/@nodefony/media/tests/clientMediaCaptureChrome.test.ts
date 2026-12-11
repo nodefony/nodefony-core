@@ -27,6 +27,9 @@
  *   images, et chaque image dure 40 ms ± 1 ms dès le départ
  *   (source à 25 i/s : l'écart vient des instants de média, non de la
  *   cadence de l'affichage) ;
+ * - l'encodeur vidéo rendu muet (file pleine, plus aucune sortie) : relancé
+ *   après 10 s par un vrai encodeur neuf — même `avcC`, image clé, piste
+ *   sans trou, décodée sans erreur par ffmpeg ;
  * - la piste texte qui avance avec les autres : relu par VLC 3.0 s'il est
  *   installé, aucune ligne « buffer deadlock » (sinon : sauté, en le disant).
  *
@@ -663,6 +666,93 @@ describe.skipIf(!runnable)(
       expect(off).toEqual([]);
       expect(r.result.frames).toBeGreaterThan(100);
     }, 60_000);
+
+    it("l'encodeur vidéo rendu muet (file pleine, plus aucune sortie) : relancé après 10 s, un VRAI encodeur neuf ; même `avcC`, image clé, la piste continue sans trou et se décode sans erreur", async () => {
+      const r = await run<{
+        result: { restarts: number; frames: number; droppedFrames: number };
+        events: number[];
+        b64: string;
+      }>(
+        `
+        ${PRELUDE}
+        await playing(v, "/flash.mp4");
+        v.loop = true;
+        // Le premier encodeur devient muet : il avale les images, sa file reste pleine.
+        const Real = window.RealVideoEncoder ??= VideoEncoder;
+        let mute = false, made = 0;
+        window.VideoEncoder = class extends Real {
+          #first = made++ === 0;
+          encode(f, o) { if (!(mute && this.#first)) super.encode(f, o); }
+          get encodeQueueSize() { return mute && this.#first ? 99 : super.encodeQueueSize; }
+        };
+        try {
+          const sink = Capture.memorySink();
+          const capture = Capture.createMp4Capture({ sink, audio: { node: fader, context: ctx }, video: v });
+          const events = [];
+          capture.on("restart", (n) => events.push(n));
+          await capture.start();
+          await sleep(1500);
+          mute = true;
+          await sleep(11500);
+          await sleep(2000);
+          const result = await capture.stop();
+          v.pause();
+          return { result, events, b64: await base64(sink.blob()) };
+        } finally {
+          window.VideoEncoder = Real;
+        }
+      `,
+        60_000,
+      );
+      const file = keep("restart.mp4", r.b64);
+      const video = ffprobeStreams(file).find((s) => s.codec_type === "video");
+      const frames = ffprobePackets(file).filter(
+        (p) => p.stream === video?.index,
+      );
+      const hole = frames.reduce(
+        (m, p, i) => (p.duration > (frames[m]?.duration ?? 0) ? i : m),
+        0,
+      );
+      const after = frames[hole + 1];
+      const decode = spawnSync(
+        "ffmpeg",
+        // `passthrough` : la sortie `null` garde les instants du fichier ;
+        // `enc_time_base demux` : à leur échelle (1/90 000). Sans lui, ffmpeg
+        // les arrondit à 1/`r_frame_rate` (299/12 ici, estimé d'après l'image
+        // tenue 10 s) : deux images à 39,8 ms tombent sur le même pas de
+        // 40,1 ms (« dts 305 >= 305 », 1 passage sur 6 — mesuré : le fichier
+        // n'a aucune durée nulle).
+        [
+          "-v",
+          "error",
+          "-i",
+          file,
+          "-fps_mode",
+          "passthrough",
+          "-enc_time_base:v",
+          "demux",
+          "-f",
+          "null",
+          "-",
+        ],
+        { encoding: "utf8" },
+      );
+      measures.push(
+        `encodeur muet : ${r.result.restarts} relance(s), évènements ${r.events.join(", ")} ; image tenue ${((frames[hole]?.duration ?? 0) / 90_000).toFixed(2)} s, puis ${frames.length - hole - 1} images (la première ${after?.key ? "clé" : "NON clé"}) ; ${r.result.droppedFrames} sautées ; décodage : ${decode.stderr.trim() === "" ? "aucune erreur" : decode.stderr.trim().split("\n").length + " lignes d'erreur"}`,
+      );
+      expect(r.result.restarts).toBe(1);
+      expect(r.events).toEqual([1]);
+      expect(after?.key).toBe(true);
+      expect(frames.length - hole - 1).toBeGreaterThan(25);
+      // Chaque image a une durée : aucun échantillon au même instant qu'un autre.
+      expect(frames.filter((p) => p.duration <= 0)).toEqual([]);
+      for (let i = 1; i < frames.length; i++)
+        expect(frames[i]?.dts).toBe(
+          (frames[i - 1]?.dts ?? 0) + (frames[i - 1]?.duration ?? 0),
+        );
+      expect(decode.status).toBe(0);
+      expect(decode.stderr.trim()).toBe("");
+    }, 90_000);
 
     it.skipIf(!hasVlc)(
       hasVlc

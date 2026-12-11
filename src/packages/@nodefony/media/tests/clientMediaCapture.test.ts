@@ -215,15 +215,28 @@ class FakeVideoEncoder {
   }
   /** Les sorties retenues : un encodeur qui démarre (`encodeQueueSize` monte). */
   static hold = false;
+  /** La description que rendront les encodeurs créés ensuite. */
+  static description = AVCC;
   state = "unconfigured";
   encodeQueueSize = 0;
   config: { codec: string; width: number; height: number } | null = null;
   readonly frames: { frame: FakeVideoFrame; keyFrame: boolean }[] = [];
   readonly held: (() => void)[] = [];
   readonly output: (c: IChunkLike, m?: unknown) => void;
-  constructor(init: { output: (c: IChunkLike, m?: unknown) => void }) {
+  readonly error: (e: DOMException) => void;
+  readonly description = FakeVideoEncoder.description;
+  constructor(init: {
+    output: (c: IChunkLike, m?: unknown) => void;
+    error: (e: DOMException) => void;
+  }) {
     this.output = init.output;
+    this.error = init.error;
     FakeVideoEncoder.instances.push(this);
+  }
+  /** L'encodeur échoue : fermé, puis son rappel d'erreur (WebCodecs). */
+  fail(): void {
+    this.state = "closed";
+    this.error(new DOMException("panne", "EncodingError"));
   }
   configure(config: { codec: string; width: number; height: number }): void {
     this.config = config;
@@ -246,7 +259,7 @@ class FakeVideoEncoder {
                 codec: this.config?.codec ?? "",
                 codedWidth: this.config?.width,
                 codedHeight: this.config?.height,
-                description: AVCC,
+                description: this.description,
               },
             }
           : undefined,
@@ -548,6 +561,7 @@ beforeEach(() => {
   vi.stubGlobal("OffscreenCanvas", FakeOffscreenCanvas);
   painters.clear();
   FakeVideoEncoder.hold = false;
+  FakeVideoEncoder.description = AVCC;
   vi.stubGlobal("requestAnimationFrame", (cb: (t: number) => void) => {
     const id = nextPainter++;
     painters.set(id, cb);
@@ -722,6 +736,98 @@ describe("prise MP4 — une horloge, celle du contexte", () => {
     const result = await capture.stop();
     expect(result.droppedFrames).toBe(2);
     expect(result.frames).toBe(13);
+  });
+
+  describe("l'encodeur vidéo bloqué (garde-fou)", () => {
+    /** Une prise qui tourne, l'encodeur ayant rendu sa première seconde. */
+    const running = async () => {
+      const video = fakeVideo();
+      const r = rig({ video: as<HTMLVideoElement>(video) });
+      const capture = createMp4Capture(r.options);
+      const restarts: number[] = [];
+      capture.on("restart", (n) => restarts.push(n));
+      await capture.start();
+      node().port.deliver(packet(ORIGIN_FRAME));
+      /** `n` images à 25 i/s, le temps passant. */
+      const play = (n: number, each?: (i: number) => void): void => {
+        for (let i = 0; i < n; i++) {
+          advance(0.04);
+          video.show(clock.now);
+          each?.(i);
+        }
+      };
+      play(25);
+      return { r, capture, restarts, play };
+    };
+    const encoder = (i: number): FakeVideoEncoder => {
+      const e = FakeVideoEncoder.instances[i];
+      if (e === undefined) throw new Error(`pas d'encodeur ${i}`);
+      return e;
+    };
+
+    it("lent mais vivant (une sortie toutes les 0,8 s, file pleine) : jamais relancé ; muet 10 s, file pleine : relancé — fermé, recréé à la même configuration, repart sur une image clé, la description écrite reste celle de départ ; une relance au plus par 10 s", async () => {
+      const { r, capture, restarts, play } = await running();
+      FakeVideoEncoder.hold = true;
+      play(500, (i) => {
+        if (i % 20 === 19) encoder(0).release();
+      });
+      expect(FakeVideoEncoder.instances).toHaveLength(1);
+      expect(restarts).toEqual([]);
+      // Muet : 25 s sans rien rendre, l'encodeur neuf aussi.
+      encoder(0).release();
+      play(625);
+      expect(restarts).toEqual([1, 2]);
+      expect(FakeVideoEncoder.instances).toHaveLength(3);
+      expect(encoder(0).state).toBe("closed");
+      expect(encoder(1).state).toBe("closed");
+      expect(encoder(2).config).toEqual(encoder(0).config);
+      // Il rend de nouveau : sa première image est une image clé.
+      FakeVideoEncoder.hold = false;
+      encoder(2).release();
+      play(25);
+      expect(encoder(2).frames[0]?.keyFrame).toBe(true);
+      advance(0.1);
+      const result = await capture.stop();
+      expect(result.restarts).toBe(2);
+      const f = await reread(r.sink);
+      const video = f.info.tracks.find((t) => t.kind === "video");
+      expect(video?.kind === "video" ? video.config.description : null).toEqual(
+        AVCC,
+      );
+      // L'image tenue a duré jusqu'à la suivante : aucun trou dans la piste,
+      // et chaque image a une durée (aucune au même instant qu'une autre).
+      const v = f.of("video");
+      expect(v.filter((x) => (x.duration ?? 0) <= 0)).toEqual([]);
+      for (let i = 1; i < v.length; i++)
+        expect(v[i]?.dts).toBe(
+          (v[i - 1]?.dts ?? 0) + (v[i - 1]?.duration ?? 0),
+        );
+    });
+
+    it("relancé, l'encodeur rend une autre description : la prise s'arrête (`encoder`) plutôt que d'écrire des images que la piste ne décrit pas", async () => {
+      const { capture, play } = await running();
+      FakeVideoEncoder.hold = true;
+      FakeVideoEncoder.description = new Uint8Array([1, 0x42, 0, 0x1e]);
+      encoder(0).release();
+      play(260);
+      expect(FakeVideoEncoder.instances).toHaveLength(2);
+      FakeVideoEncoder.hold = false;
+      encoder(1).release();
+      expect(capture.state).toBe("error");
+      await expect(capture.stop()).rejects.toMatchObject({ fault: "encoder" });
+    });
+
+    it("une erreur de l'encodeur : relancé, la prise continue ; une nouvelle erreur moins de 10 s après la relance : la prise s'arrête (`encoder`)", async () => {
+      const { capture, restarts, play } = await running();
+      encoder(0).fail();
+      expect(restarts).toEqual([1]);
+      expect(capture.state).toBe("recording");
+      play(25);
+      expect(encoder(1).frames[0]?.keyFrame).toBe(true);
+      encoder(1).fail();
+      expect(capture.state).toBe("error");
+      await expect(capture.stop()).rejects.toMatchObject({ fault: "encoder" });
+    });
   });
 
   it("une image d'une autre taille est mise au cadre de départ, proportions gardées ; sans image (élément vidé) rien n'est pris, et la précédente tient", async () => {

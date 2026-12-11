@@ -113,6 +113,8 @@ export interface IMp4CaptureResult {
   /** Images écrites, et images que l'encodeur, trop chargé, n'a pas reçues. */
   readonly frames: number;
   readonly droppedFrames: number;
+  /** Relances de l'encodeur vidéo bloqué ou en erreur. */
+  readonly restarts: number;
   /** Phrases écrites. */
   readonly cues: number;
 }
@@ -145,7 +147,11 @@ export interface IMp4Capture {
   setVideo(video: CaptureSource | null): void;
   /** Arrête, termine le fichier et ferme la cible. */
   stop(): Promise<IMp4CaptureResult>;
-  /** `state` : chaque changement d'état ; `error` : l'échec qui arrête la prise. Rend de quoi se désabonner. */
+  /**
+   * `state` : chaque changement d'état ; `error` : l'échec qui arrête la
+   * prise ; `restart` : chaque relance de l'encodeur vidéo (leur nombre).
+   * Rend de quoi se désabonner.
+   */
   on<K extends keyof ICaptureEvents>(
     type: K,
     listener: (value: ICaptureEvents[K]) => void,
@@ -156,6 +162,7 @@ export interface IMp4Capture {
 export interface ICaptureEvents {
   readonly state: CaptureState;
   readonly error: Error;
+  readonly restart: number;
 }
 
 /** Horodatages des images et des phrases : ticks par seconde. */
@@ -163,6 +170,17 @@ const VIDEO_SCALE = 90_000;
 const TEXT_SCALE = 1000;
 /** Images en attente dans l'encodeur au-delà desquelles une image est sautée. */
 const MAX_QUEUE = 3;
+/**
+ * L'encodeur vidéo qui n'a RIEN rendu depuis `STALL_MS` alors que sa file
+ * déborde est relancé, une fois par `STALL_MS` au plus ; un encodeur lent,
+ * qui rend encore, ne l'est jamais. De l'intérieur, un encodeur mort et un
+ * encodeur affamé se ressemblent (aucune sortie). Mesuré sur des prises au
+ * Mac (fil principal libre, rappels d'image à l'heure) : des silences
+ * rattrapés seuls de 0,8, 7 et 29 s ; un autre jamais rattrapé en 24 s. Une
+ * relance coûte peu (l'image tient, une image clé) mais n'aide pas un
+ * encodeur affamé : d'où un seuil long, et borné.
+ */
+const STALL_MS = 10_000;
 /** Un saut d'instant de média au-delà duquel l'image repart de l'horloge observée (s). */
 const JUMP_S = 0.1;
 /** L'amorçage d'un encodeur AAC-LC, en trames [mesuré : Chrome 158, macOS ; NV ailleurs]. */
@@ -253,7 +271,7 @@ export function createMp4Capture(options: IMp4CaptureOptions): IMp4Capture {
   const channels = options.audio.channels ?? 2;
   const listeners: {
     [K in keyof ICaptureEvents]: Set<(value: ICaptureEvents[K]) => void>;
-  } = { state: new Set(), error: new Set() };
+  } = { state: new Set(), error: new Set(), restart: new Set() };
   let state: CaptureState = "idle";
   let failure: Error | null = null;
   let bytes = 0;
@@ -306,6 +324,13 @@ export function createMp4Capture(options: IMp4CaptureOptions): IMp4Capture {
   /** Le rappel d'image en attente. */
   let callback = 0;
   let lastKeyUs = -Infinity;
+  /** L'encodeur vidéo : sa configuration, sa dernière sortie et sa dernière relance (ms), ses relances. */
+  let videoConfig: VideoEncoderConfig | null = null;
+  /** La description écrite en tête (`avcC`), en texte pour la comparer. */
+  let avcc = "";
+  let outputMs = 0;
+  let restartMs = -Infinity;
+  let restarts = 0;
   let detachedS: number | null = null;
   let held: Omit<ISample, "trackId" | "duration"> | null = null;
   let frames = 0;
@@ -498,8 +523,21 @@ export function createMp4Capture(options: IMp4CaptureOptions): IMp4Capture {
     meta?: EncodedVideoChunkMetadata,
   ): void => {
     const config = meta?.decoderConfig;
+    outputMs = performance.now();
+    // Un encodeur relancé doit rendre la description écrite en tête (`avcC`,
+    // une fois dans le `moov`) : sinon, la prise s'arrête plutôt que
+    // d'écrire des images que la piste ne décrit pas.
+    if (
+      videoTrack !== null &&
+      config !== undefined &&
+      String(bytesOf(config.description)) !== avcc
+    ) {
+      fail(new CaptureError("encoder"));
+      return;
+    }
     if (videoTrack === null && config !== undefined) {
       const description = bytesOf(config.description);
+      avcc = String(description);
       videoCodec = config.codec;
       videoTrack = {
         kind: "video",
@@ -585,10 +623,12 @@ export function createMp4Capture(options: IMp4CaptureOptions): IMp4Capture {
       frame.close();
       return;
     }
-    // L'encodeur qui démarre (aucune sortie encore) n'en saute aucune.
+    // L'encodeur qui démarre (aucune sortie encore) n'en saute aucune ;
+    // bloqué (rien rendu depuis `STALL_MS`), il est relancé.
     if (videoEncoder.encodeQueueSize > MAX_QUEUE && videoTrack !== null) {
       dropped++;
       frame.close();
+      if (performance.now() - outputMs > STALL_MS) restart();
       return;
     }
     lastFrameUs = timestamp;
@@ -647,6 +687,38 @@ export function createMp4Capture(options: IMp4CaptureOptions): IMp4Capture {
     cancelAnimationFrame(raf);
     video = el;
     if (el !== null) ask(el);
+  };
+
+  /** Un encodeur vidéo neuf, à la configuration de départ. */
+  const openVideo = (config: VideoEncoderConfig): void => {
+    videoEncoder = new VideoEncoder({
+      output: onVideoChunk,
+      error: onVideoError,
+    });
+    videoEncoder.configure(config);
+  };
+  /**
+   * Relance l'encodeur vidéo : l'ancien est fermé (ses images en attente
+   * sont comptées sautées), le neuf repart sur une image clé ; l'image tenue
+   * dure jusqu'à la suivante, sans trou dans la piste.
+   */
+  const restart = (): void => {
+    if (videoEncoder === null || videoConfig === null) return;
+    dropped += videoEncoder.encodeQueueSize;
+    if (videoEncoder.state !== "closed") videoEncoder.close();
+    restartMs = outputMs = performance.now();
+    lastKeyUs = -Infinity;
+    openVideo(videoConfig);
+    restarts++;
+    for (const l of listeners.restart) l(restarts);
+  };
+  /**
+   * Une erreur de l'encodeur vidéo : relancé ; une nouvelle erreur moins de
+   * `STALL_MS` après cette relance arrête la prise (`encoder`).
+   */
+  const onVideoError = (e: DOMException): void => {
+    if (performance.now() - restartMs > STALL_MS) restart();
+    else fail(new CaptureError("encoder", { cause: e }));
   };
 
   const teardown = (): void => {
@@ -745,7 +817,6 @@ export function createMp4Capture(options: IMp4CaptureOptions): IMp4Capture {
           })),
         );
         if (audio === null) throw new CaptureError("unsupported");
-        let videoConfig: VideoEncoderConfig | null = null;
         if (first !== null) {
           // Dimensions paires : le 4:2:0 n'en code pas d'autres.
           const width = first.width & ~1;
@@ -773,13 +844,7 @@ export function createMp4Capture(options: IMp4CaptureOptions): IMp4Capture {
         });
         audioEncoder.configure(audio);
         audioCodec = audio.codec;
-        if (videoConfig !== null) {
-          videoEncoder = new VideoEncoder({
-            output: onVideoChunk,
-            error: onError,
-          });
-          videoEncoder.configure(videoConfig);
-        }
+        if (videoConfig !== null) openVideo(videoConfig);
         node = new AudioWorkletNode(ctx, CAPTURE_PROCESSOR, {
           numberOfInputs: 1,
           numberOfOutputs: 0,
@@ -889,6 +954,7 @@ export function createMp4Capture(options: IMp4CaptureOptions): IMp4Capture {
         videoCodec,
         frames,
         droppedFrames: dropped,
+        restarts,
         cues,
       };
     },
