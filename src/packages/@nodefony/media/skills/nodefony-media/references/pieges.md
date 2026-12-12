@@ -84,3 +84,9 @@ signe)`, jamais `stepPlacement` puis `place` à la main — sans quoi ni rond po
     `performance.now()`). Une prise qui datait l'image par lui l'écartait : la prise n'avait que
     sa première image, tenue. La date est refusée à plus d'1 s de l'instant du rappel
     (`shownAt`, mesuré le 2026-12-12 ; une `<video>` de canvas, elle, est juste).
+  - **Safari 27.2, son d'une `<video>` MSE dans Web Audio** : `createMediaElementSource` y rend
+    un SILENCE ABSOLU (−180 dB, mesuré le 2026-12-12 sur une page nue : hls.js, `MediaSource`) —
+    et l'élément continue de jouer vers les haut-parleurs : on l'entend, la console ne le reçoit
+    pas, une prise est muette. Un MP4 ordinaire (même origine) passe (−23 à −29 dB). Connu :
+    WebKit bugs 266922, 256445, 180696 (non corrigé à cette version). `numberOfOutputs: 0` d'un
+    worklet n'y est pour rien (vérifié : traité).
