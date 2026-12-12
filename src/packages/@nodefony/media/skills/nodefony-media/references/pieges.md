@@ -73,3 +73,14 @@ signe)`, jamais `stepPlacement` puis `place` à la main — sans quoi ni rond po
     fichier fragmenté reste inconnue des lecteurs qui ne lisent que l'en-tête.
   - **Sous-titres en `sbtl` par défaut** : QuickTime ne propose que lui ; `textHandler: "text"`
     pour la norme 3GPP stricte. Phrases par `textSamples()` : chevauchement → `order`.
+  - **Safari 27.2, `AudioEncoder` AAC** : sa `description` est le descripteur ES ENTIER
+    (ISO/IEC 14496-1, étiquette 0x03), pas l'AudioSpecificConfig que demande le registre AAC de
+    WebCodecs. Écrite telle quelle, le fichier se lit « 22 050 Hz, 0 canal » et ffmpeg refuse le
+    son. L'écrivain MP4 la réduit à son `DecoderSpecificInfo` (`audioSpecificConfig`, mesuré le
+    2026-12-12).
+- **Capture** (`references/api.md`, « REC MP4 ») :
+  - **Safari 27.2, `expectedDisplayTime`** d'une `<video>` MSE : sur une AUTRE horloge, en retard
+    de 110 375 089 ms sur l'instant du rappel (WICG video-rvfc §2.2 le veut sur celle de
+    `performance.now()`). Une prise qui datait l'image par lui l'écartait : la prise n'avait que
+    sa première image, tenue. La date est refusée à plus d'1 s de l'instant du rappel
+    (`shownAt`, mesuré le 2026-12-12 ; une `<video>` de canvas, elle, est juste).

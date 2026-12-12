@@ -94,6 +94,28 @@ export type AudioCodec = ICodec<IAudioState, IAudioConfig, IAudioWrite>;
 export type VideoCodec = ICodec<IVideoState, IVideoConfig, null>;
 
 /** `esds` (ISO/IEC 14496-1 §7.2.6) : le type d'objet et la configuration du décodeur. */
+/**
+ * L'AudioSpecificConfig (ISO/IEC 14496-3) d'une description AAC de
+ * WebCodecs. Le registre AAC de WebCodecs (W3C) en fait la description ;
+ * Safari 27.2 donne à la place le descripteur ES ENTIER (ISO/IEC 14496-1,
+ * `ES_DescrTag` 0x03 : `03 80 80 80 22 … 05 80 80 80 02 11 90 …`, mesuré le
+ * 2026-12-12) — écrit tel quel dans `esds`, un lecteur y lisait un type
+ * d'objet 0 : « 22 050 Hz, 0 canal », son illisible. Une AudioSpecificConfig
+ * ne commence jamais par 0x03 (type d'objet 0, « nul ») : on y prend alors
+ * le `DecoderSpecificInfo` (0x05). `undefined` : rien de lisible.
+ */
+export function audioSpecificConfig(d: Uint8Array): Uint8Array | undefined {
+  if (d[0] !== 0x03) return d;
+  // `readEsds` lit le corps d'une boîte `esds` : version et drapeaux d'abord.
+  const body = new Uint8Array(4 + d.length);
+  body.set(d, 4);
+  try {
+    return readEsds(new DataView(body.buffer)).dsi;
+  } catch {
+    return undefined;
+  }
+}
+
 function readEsds(v: DataView): { oti: number; dsi?: Uint8Array } {
   let p = 4;
   const head = (): [number, number] => {
@@ -403,12 +425,17 @@ export const AUDIO_CODECS: readonly AudioCodec[] = [
         }
       },
     },
-    write: ({ codec, description }) =>
-      !codec.startsWith("mp4a.40.") ||
-      description === undefined ||
-      description.length > 100
+    write: ({ codec, description }) => {
+      const asc =
+        description === undefined
+          ? undefined
+          : audioSpecificConfig(description);
+      return !codec.startsWith("mp4a.40.") ||
+        asc === undefined ||
+        asc.length > 100
         ? null
-        : { type: "mp4a", config: (w) => writeEsds(w, 0x40, description) },
+        : { type: "mp4a", config: (w) => writeEsds(w, 0x40, asc) };
+    },
   },
   {
     // AC-3 et E-AC-3 (ETSI TS 102 366, annexe F) : `fscod`, puis `acmod` et

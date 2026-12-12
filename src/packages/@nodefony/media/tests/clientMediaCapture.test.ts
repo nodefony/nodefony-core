@@ -421,6 +421,8 @@ interface IFakeVideo {
    * l'image d'affichage.
    */
   show(at: number, media?: number): void;
+  /** Décalage de `expectedDisplayTime` sur l'instant du rappel, en ms (0 : la norme). */
+  skew: number;
 }
 
 /** Les rappels d'image d'affichage en attente (`requestAnimationFrame`). */
@@ -439,6 +441,7 @@ const fakeVideo = (width = 640, height = 360): IFakeVideo => {
     readyState: 4,
     empty: false,
     mediaTime: 0,
+    skew: 0,
     callbacks: new Map(),
     requestVideoFrameCallback: (cb) => {
       const id = nextPainter++;
@@ -451,7 +454,7 @@ const fakeVideo = (width = 640, height = 360): IFakeVideo => {
       const pending = [...v.callbacks.values()];
       v.callbacks.clear();
       for (const cb of pending)
-        cb(at, { expectedDisplayTime: at, mediaTime: v.mediaTime });
+        cb(at, { expectedDisplayTime: at + v.skew, mediaTime: v.mediaTime });
       paint(at);
     },
   };
@@ -637,6 +640,24 @@ describe("prise MP4 — une horloge, celle du contexte", () => {
     expect(audio?.delay?.primingFrames).toBe(2112);
     expect(f.of("audio").map((s) => s.dts)).toEqual([0, 1048, 3096]);
     expect(auditIso(f.bytes)).toEqual([]);
+  });
+
+  it("Safari 27.2 : un `expectedDisplayTime` sur une autre horloge (110 375 089 ms de retard, mesuré) — l'image est datée par l'instant du rappel, aucune n'est écartée", async () => {
+    const video = fakeVideo();
+    video.skew = -110_375_089;
+    const r = rig({ video: as<HTMLVideoElement>(video) });
+    const capture = createMp4Capture(r.options);
+    await capture.start();
+    node().port.deliver(packet(ORIGIN_FRAME));
+    for (let i = 1; i <= 30; i++) video.show(1000 + i * 40);
+    advance(1.3);
+    const result = await capture.stop();
+    const frames = FakeVideoEncoder.instances[0]?.frames ?? [];
+    expect(frames.map((f) => f.frame.timestamp).slice(0, 3)).toEqual([
+      0, 40_000, 80_000,
+    ]);
+    expect(result.frames).toBe(31);
+    expect(result.repeatedFrames).toBe(0);
   });
 
   it("l'image : lue à chaque image d'affichage, ramenée au contexte ; une image déjà prise n'est pas reprise ; image clé chaque seconde, chaque image tient jusqu'à la suivante, dts jamais en arrière", async () => {

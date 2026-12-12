@@ -220,6 +220,8 @@ const JUMP_S = 0.1;
  * graphique), un Worker en retard ne doit pas les accumuler.
  */
 const IN_FLIGHT = 3;
+/** Écart au-delà duquel une date d'image n'est pas sur l'horloge de la page (`shownAt`). */
+const SANE_CLOCK_MS = 1000;
 /** Le Worker qui ne s'est pas dit prêt dans ce délai (ms) : la prise reprend sur place. */
 const WORKER_READY_MS = 5000;
 
@@ -707,6 +709,23 @@ export function createMp4Capture(options: IMp4CaptureOptions): IMp4Capture {
   };
 
   /**
+   * L'instant d'affichage d'une image, sur l'horloge de la page : son
+   * `expectedDisplayTime` (WICG video-rvfc §2.2, un `DOMHighResTimeStamp`
+   * comme l'instant du rappel `at`), sinon `at`. Une date à plus de
+   * {@link SANE_CLOCK_MS} de `at` n'est pas de cette horloge : Safari 27.2,
+   * sur une `<video>` MSE, donne un `expectedDisplayTime` en retard de
+   * 110 375 089 ms (stable à 15 ms près ; `at` y est `performance.now()` à
+   * 0,0 ms près, et une `<video>` de canvas y a un écart normal, −3 à −13 ms
+   * — mesuré le 2026-12-12) : l'image datée de « −30 h » était écartée, la
+   * prise n'avait QUE la première image, tenue.
+   */
+  const shownAt = (at: number, meta?: VideoFrameCallbackMetadata): number => {
+    const expected = meta?.expectedDisplayTime;
+    return expected !== undefined && Math.abs(expected - at) < SANE_CLOCK_MS
+      ? expected
+      : at;
+  };
+  /**
    * Une `<video>` est prise à chaque image qu'elle montre
    * (`requestVideoFrameCallback`, WICG video-rvfc §2.2 : `expectedDisplayTime`,
    * et `mediaTime`, l'image annoncée) ; un canvas, à chaque image d'affichage
@@ -720,11 +739,7 @@ export function createMp4Capture(options: IMp4CaptureOptions): IMp4Capture {
     const el = video;
     if (el === null) return;
     ask(el);
-    encodeFrame(
-      el,
-      graphAt(meta?.expectedDisplayTime ?? at) - origin,
-      meta?.mediaTime,
-    );
+    encodeFrame(el, graphAt(shownAt(at, meta)) - origin, meta?.mediaTime);
   };
   /**
    * Le flux décodé d'une `<video>` : chaque image lue est datée à sa lecture

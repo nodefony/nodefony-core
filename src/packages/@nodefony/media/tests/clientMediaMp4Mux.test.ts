@@ -271,6 +271,29 @@ describe("mp4 — la table des codecs : hors d'elle, `unsupported` à `addTrack`
     }
   });
 
+  it("AAC : une description qui est le descripteur ES ENTIER (Safari 27.2) est réduite à son AudioSpecificConfig — relue 48 kHz, 2 canaux, comme celle de Chrome", async () => {
+    const asc = Uint8Array.of(0x11, 0x90);
+    // Relevée dans une prise Safari du 12/12 (ES_Descriptor, tailles sur 4 octets).
+    const safari = Uint8Array.from([
+      0x03, 0x80, 0x80, 0x80, 0x22, 0x00, 0x00, 0x00, 0x04, 0x80, 0x80, 0x80,
+      0x14, 0x40, 0x14, 0x00, 0x18, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+      0x00, 0x00, 0x05, 0x80, 0x80, 0x80, 0x02, 0x11, 0x90, 0x06, 0x80, 0x80,
+      0x80, 0x01, 0x02,
+    ]);
+    for (const description of [asc, safari]) {
+      const { bytes } = await mux([audio("mp4a.40.2", { description })], []);
+      const [track] = (await read(bytes)).info.tracks;
+      if (track?.kind !== "audio") throw new Error("piste son absente");
+      const d = track.config.description;
+      expect([
+        track.config.codec,
+        track.config.sampleRate,
+        track.config.numberOfChannels,
+        d instanceof Uint8Array ? [...d] : null,
+      ]).toEqual(["mp4a.40.2", 48000, 2, [0x11, 0x90]]);
+    }
+  });
+
   it("une piste à qui il manque ce que sa boîte exige : jamais un fichier faux", async () => {
     // AAC, FLAC sans description ; description FLAC qui n'en est pas une.
     expect(await faultOf(add(audio("mp4a.40.2")))).toBe("unsupported");
