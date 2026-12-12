@@ -23,6 +23,7 @@
 import { expect } from "vitest";
 import net from "node:net";
 import http2 from "node:http2";
+import { IS_PROD_TARGET } from "../helpers/targetEnv";
 
 const PORT = 5151;
 const UNREAD = "/nodefony/test/decorators/body-stream-unread";
@@ -322,47 +323,51 @@ describe("#1270 — option de route `maxBodySize` (HTTP/1.1)", () => {
 // Témoin, pas correctif : `node:http2` ferme LUI-MÊME le flux (`RST_STREAM`
 // `NO_ERROR`) dès la réponse finie, client encore émetteur — constaté sur
 // Node 26. Ce banc dit le jour où ce ne serait plus vrai.
-describe("#1270 — corps en flux non lu par l'action (h2c)", () => {
-  it("le client émet encore : réponse reçue, puis flux fermé (par node:http2)", async () => {
-    const session = http2.connect("http://localhost:5153");
-    session.on("error", () => {});
-    const chunk = Buffer.alloc(16 * 1024, 7);
-    let pump: NodeJS.Timeout | null = null;
-    try {
-      const stream = session.request({
-        ":method": "POST",
-        ":path": UNREAD,
-        "content-type": "application/octet-stream",
-      });
-      stream.on("error", () => {});
-      const closed = new Promise<void>((resolve) =>
-        stream.once("close", () => resolve()),
-      );
-      const status = await new Promise<number>((resolve, reject) => {
-        stream.once("response", (headers) =>
-          resolve(Number(headers[":status"])),
+// h2c n'est servi qu'en développement : absent d'une cible de production.
+describe.skipIf(IS_PROD_TARGET)(
+  "#1270 — corps en flux non lu par l'action (h2c)",
+  () => {
+    it("le client émet encore : réponse reçue, puis flux fermé (par node:http2)", async () => {
+      const session = http2.connect("http://localhost:5153");
+      session.on("error", () => {});
+      const chunk = Buffer.alloc(16 * 1024, 7);
+      let pump: NodeJS.Timeout | null = null;
+      try {
+        const stream = session.request({
+          ":method": "POST",
+          ":path": UNREAD,
+          "content-type": "application/octet-stream",
+        });
+        stream.on("error", () => {});
+        const closed = new Promise<void>((resolve) =>
+          stream.once("close", () => resolve()),
         );
-        stream.once("error", reject);
-        stream.write(chunk);
-        pump = setInterval(() => {
-          if (!stream.destroyed && !stream.closed) stream.write(chunk);
-        }, 20);
-      });
-      expect(status).to.equal(200);
-      stream.resume();
-      const outcome = await Promise.race([
-        closed.then(() => "fermé"),
-        new Promise<string>((resolve) =>
-          setTimeout(() => resolve("ouvert"), CLOSE_WITHIN_MS),
-        ),
-      ]);
-      expect(
-        outcome,
-        "le serveur doit fermer le flux d'un corps que l'action n'a pas lu",
-      ).to.equal("fermé");
-    } finally {
-      if (pump !== null) clearInterval(pump);
-      session.destroy();
-    }
-  });
-});
+        const status = await new Promise<number>((resolve, reject) => {
+          stream.once("response", (headers) =>
+            resolve(Number(headers[":status"])),
+          );
+          stream.once("error", reject);
+          stream.write(chunk);
+          pump = setInterval(() => {
+            if (!stream.destroyed && !stream.closed) stream.write(chunk);
+          }, 20);
+        });
+        expect(status).to.equal(200);
+        stream.resume();
+        const outcome = await Promise.race([
+          closed.then(() => "fermé"),
+          new Promise<string>((resolve) =>
+            setTimeout(() => resolve("ouvert"), CLOSE_WITHIN_MS),
+          ),
+        ]);
+        expect(
+          outcome,
+          "le serveur doit fermer le flux d'un corps que l'action n'a pas lu",
+        ).to.equal("fermé");
+      } finally {
+        if (pump !== null) clearInterval(pump);
+        session.destroy();
+      }
+    });
+  },
+);
