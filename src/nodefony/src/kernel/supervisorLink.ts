@@ -50,6 +50,7 @@ import {
   LIVE_RESULT_TOO_LARGE,
   listenToSupervisor,
   hasSupervisorChannel,
+  isAnnouncedStopSignal,
   MAX_LIVE_RESULT_BYTES,
   sendRpcToSupervisor,
   sendToSupervisor,
@@ -146,6 +147,11 @@ async function serveLiveCommand(
     });
   }
   return result;
+}
+
+/** Ce qui émet le signal d'arrêt capté — la CLI du noyau (`Cli.handleSignals`). */
+export interface ISignalSource {
+  once(eventName: "onSignal", listener: (signal: unknown) => void): unknown;
 }
 
 /**
@@ -303,6 +309,26 @@ export class SupervisorLink {
       unlisten();
       peer.dispose("server stopping");
     };
+  }
+
+  /**
+   * Annonce au superviseur le PREMIER signal d'arrêt capté par la CLI
+   * (`"onSignal"`, `Cli.handleSignals`). Le serveur s'arrête ensuite
+   * proprement, en `0` : sans l'annonce, le superviseur prendrait un
+   * `SIGTERM` venu d'un autre process pour une sortie ordinaire (#1273).
+   * Hors superviseur, rien n'est attaché.
+   *
+   * @param source - l'émetteur de `"onSignal"` ; la CLI du noyau.
+   * @returns `true` si l'écouteur est posé.
+   */
+  announceStopSignal(source: ISignalSource | null): boolean {
+    if (!this.supervised || source === null) return false;
+    source.once("onSignal", (signal: unknown) => {
+      if (isAnnouncedStopSignal(signal)) {
+        this.send({ channel: DEV_CHANNEL, type: "signal", signal });
+      }
+    });
+    return true;
   }
 
   /**

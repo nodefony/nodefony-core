@@ -53,6 +53,8 @@ interface IServerExit {
   afterMs?: number;
   /** Le signal par lequel le faux serveur se tue lui-même. */
   signal?: NodeJS.Signals;
+  /** Le signal que le faux serveur CAPTE et annonce, avant de sortir en 0. */
+  caught?: NodeJS.Signals;
 }
 
 interface IBench {
@@ -306,5 +308,22 @@ describe.skipIf(process.platform === "win32")(
         expect(bench.launches()).to.equal(1);
       }, 40_000);
     }
+  },
+);
+
+// #1273 — le serveur CAPTE le signal, l'annonce sur le canal et sort en 0 :
+// le superviseur doit nommer le signal, pas « code 0 ». Même réserve Windows
+// qu'au-dessus : `process.kill` y termine le process sans le laisser capter.
+describe.skipIf(process.platform === "win32")(
+  "superviseur réel — serveur arrêté proprement sur un signal capté et annoncé",
+  () => {
+    it("SIGTERM capté : le signal est nommé, en jaune, sans relance", async () => {
+      const bench = await launch([{ caught: "SIGTERM" }]);
+      expect(await bench.verdicts(1)).to.deep.equal([
+        "yellow: serveur arrêté par un SIGTERM venu d'un autre process — " +
+          "sauvegarde un fichier ou /restart pour le relancer, Ctrl+C pour quitter",
+      ]);
+      expect(bench.launches()).to.equal(1);
+    }, 40_000);
   },
 );

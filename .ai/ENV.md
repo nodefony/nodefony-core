@@ -199,11 +199,11 @@ Ce relevé donne le premier site de lecture, pour y aller directement.
 | `NF_ACCUEIL_ROOT` | `scripts/release/accueil-gate.mjs:100` |
 | `NF_ADMIN_PASSWORD` | `src/packages/@nodefony/http/nodefony/tests/websockets/presence-e2e.test.ts:49` |
 | `NF_ALLOW_LONG_BRANCH_COMMIT` | `scripts/repo/commit-guard.mjs:175` |
-| `NF_BENCH_AUDIT_NOMINAL` | `src/packages/@nodefony/http/nodefony/service/http-kernel.ts:319` |
+| `NF_BENCH_AUDIT_NOMINAL` | `src/packages/@nodefony/http/nodefony/service/http-kernel.ts:320` |
 | `NF_BENCH_ROUTE` | `src/modules/test/index.ts:124` |
 | `NF_BIND_ALL` | `scripts/test/test-all.ts:872` |
-| `NF_BOOT_TIMEOUT_MS` | `src/nodefony/src/kernel/Kernel.ts:3282` |
-| `NF_BOOT_WARN_MS` | `src/nodefony/src/kernel/Kernel.ts:3294` |
+| `NF_BOOT_TIMEOUT_MS` | `src/nodefony/src/kernel/Kernel.ts:3285` |
+| `NF_BOOT_WARN_MS` | `src/nodefony/src/kernel/Kernel.ts:3297` |
 | `NF_BROWSER_ACTION` | `src/packages/@nodefony/devkit/skills/nodefony-browser/scripts/socket.mjs:58` |
 | `NF_BROWSER_ACTION_PARAMS` | `src/packages/@nodefony/devkit/skills/nodefony-browser/scripts/socket.mjs:44` |
 | `NF_BROWSER_ACTIONS` | `src/packages/@nodefony/devkit/skills/nodefony-browser/scripts/inspect.mjs:111` |
@@ -248,7 +248,7 @@ Ce relevé donne le premier site de lecture, pour y aller directement.
 | `NF_DATABASE_URL` | `src/nodefony/src/tests/CliIntegration.test.ts:2999` |
 | `NF_DEPS_REGISTRY` | `scripts/deps/check-deps-latest.mjs:86` |
 | `NF_DEPS_ROOT` | `scripts/deps/check-deps-latest.mjs:84` |
-| `NF_DEV_CHILD` | `src/nodefony/src/kernel/supervisorLink.ts:231` |
+| `NF_DEV_CHILD` | `src/nodefony/src/kernel/supervisorLink.ts:237` |
 | `NF_DEV_PORTS` | `src/nodefony/src/tests/devProcess.test.ts:384` |
 | `NF_DOCKERHUB_TOKEN` | `scripts/release/hub-description.mjs:277` |
 | `NF_DOCKERHUB_USER` | `scripts/release/hub-description.mjs:276` |
@@ -270,7 +270,7 @@ Ce relevé donne le premier site de lecture, pour y aller directement.
 | `NF_NODE_DIST_URL` | `src/nodefony/src/kernel/checks/nodeSecurity.ts:132` |
 | `NF_ORM_FLOW` | `src/packages/@nodefony/orm-core/nodefony/src/ormWiring.ts:102` |
 | `NF_ORM_HEARTBEAT_MS` | `src/packages/@nodefony/orm-core/nodefony/src/Orm.ts:23` |
-| `NF_PERF_PROBE` | `src/packages/@nodefony/http/nodefony/service/http-kernel.ts:200` |
+| `NF_PERF_PROBE` | `src/packages/@nodefony/http/nodefony/service/http-kernel.ts:201` |
 | `NF_POD_NAME` | `src/packages/@nodefony/realtime/nodefony/src/backplane/originId.ts:25` |
 | `NF_PORT` | `src/nodefony/src/tests/devProcess.test.ts:448` |
 | `NF_PORT_HTTPS` | `src/nodefony/src/tests/devProcess.test.ts:449` |
@@ -281,7 +281,7 @@ Ce relevé donne le premier site de lecture, pour y aller directement.
 | `NF_REDIS_HOST` | `src/packages/@nodefony/realtime/nodefony/tests/helpers/redisDecor.ts:8` |
 | `NF_REDIS_PASSWORD` | `src/packages/@nodefony/realtime/nodefony/tests/helpers/redisDecor.ts:7` |
 | `NF_REDIS_PORT` | `src/nodefony/src/tests/envShortcuts.test.ts:251` |
-| `NF_RELEASE_REPO` | `scripts/release/pack-all.mjs:104` |
+| `NF_RELEASE_REPO` | `scripts/release/pack-all.mjs:105` |
 | `NF_RUN_ATTEMPT` | `scripts/ci/rerun-unacquired.mjs:184` |
 | `NF_RUN_ID` | `scripts/ci/rerun-unacquired.mjs:183` |
 | `NF_SMS_FREE_MOBILE_KEY` | `src/modules/sms-free-mobile/tests/realSms.test.ts:52` |

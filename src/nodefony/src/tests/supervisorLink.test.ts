@@ -472,6 +472,60 @@ describe("SupervisorLink — supervisé : la couture unique", () => {
     deliver(resize);
     assert.strictEqual(received.length, 1, "plus rien ne passe");
   });
+
+  // #1273 — le serveur sort en 0 après un signal capté : il l'annonce d'abord.
+  it("announceStopSignal : le PREMIER signal d'arrêt capté part, conforme au garde ; le suivant non", () => {
+    const { endpoint, sent } = mkEndpoint(true);
+    const link = mkLink({ supervised: true, endpoint });
+    const cli = new EventEmitter();
+    assert.strictEqual(link.announceStopSignal(cli), true);
+    cli.emit("onSignal", "SIGTERM");
+    cli.emit("onSignal", "SIGINT");
+    assert.deepStrictEqual(sent, [
+      { channel: DEV_CHANNEL, type: "signal", signal: "SIGTERM" },
+    ]);
+    assert.ok(isDevChannelMessage(sent[0]), "conforme au garde du canal");
+    assert.strictEqual(cli.listenerCount("onSignal"), 0, "écouteur retiré");
+  });
+
+  it("announceStopSignal : un signal hors liste ne part pas", () => {
+    const { endpoint, sent } = mkEndpoint(true);
+    const link = mkLink({ supervised: true, endpoint });
+    const cli = new EventEmitter();
+    link.announceStopSignal(cli);
+    cli.emit("onSignal", "SIGUSR2");
+    assert.deepStrictEqual(sent, []);
+  });
+
+  it("le garde du canal refuse un signal inconnu ou absent", () => {
+    for (const signal of ["SIGUSR2", 15, undefined]) {
+      assert.strictEqual(
+        isDevChannelMessage({ channel: DEV_CHANNEL, type: "signal", signal }),
+        false,
+        String(signal),
+      );
+    }
+  });
+});
+
+describe("SupervisorLink — announceStopSignal hors superviseur", () => {
+  it("rien n'est attaché, rien ne part", () => {
+    const { endpoint, sent } = mkEndpoint(true);
+    const link = mkLink({ supervised: false, endpoint });
+    const cli = new EventEmitter();
+    assert.strictEqual(link.announceStopSignal(cli), false);
+    assert.strictEqual(cli.listenerCount("onSignal"), 0);
+    cli.emit("onSignal", "SIGTERM");
+    assert.deepStrictEqual(sent, []);
+  });
+
+  it("sans CLI : rien n'est attaché", () => {
+    const link = mkLink({
+      supervised: true,
+      endpoint: mkEndpoint(true).endpoint,
+    });
+    assert.strictEqual(link.announceStopSignal(null), false);
+  });
 });
 
 /** Le `kind` d'une publication realtime, tel que le cluster l'écrit — hors canal nf-dev. */
@@ -810,5 +864,20 @@ describe("serveur de dev — perte du superviseur (#908)", () => {
     await assert.rejects(boot.startBoot(), sentinel);
     assert.strictEqual(watch.mock.calls.length, 1);
     assert.strictEqual(watch.mock.calls[0]?.[0], k);
+  });
+
+  // #1273 — l'annonce du signal capté se branche sur la CLI du noyau.
+  it("le noyau branche l'annonce du signal d'arrêt sur SA CLI, au début du démarrage", async () => {
+    const k = mkKernel();
+    const sentinel = new Error("arrêt du démarrage après le branchement");
+    const announce = vi
+      .spyOn(k.supervisorLink, "announceStopSignal")
+      .mockImplementation(() => {
+        throw sentinel;
+      });
+    const boot = k as unknown as { startBoot: () => Promise<unknown> };
+    await assert.rejects(boot.startBoot(), sentinel);
+    assert.strictEqual(announce.mock.calls.length, 1);
+    assert.strictEqual(announce.mock.calls[0]?.[0], k.cli);
   });
 });

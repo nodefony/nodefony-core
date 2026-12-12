@@ -169,6 +169,81 @@ describe("crashVerdict — signal externe : SIGTERM ou SIGKILL, en jaune, aucune
   ]);
 });
 
+// #1273 — le serveur a CAPTÉ le signal (annoncé sur le canal) et il est sorti
+// proprement : `signal` vaut null, le code est celui de son arrêt.
+const announcedStop = (signal: NodeJS.Signals): ICrashVerdict => ({
+  message:
+    `serveur arrêté par un ${signal} venu d'un autre process — ` +
+    "sauvegarde un fichier ou /restart pour le relancer, Ctrl+C pour quitter",
+  color: "yellow",
+  retry: false,
+});
+
+describe("crashVerdict — signal annoncé par le serveur : nommé, en jaune, aucune reprise", () => {
+  const cases: readonly (readonly [
+    string,
+    number | null,
+    NodeJS.Signals | null,
+    number,
+    NodeJS.Signals,
+    ICrashVerdict,
+  ])[] = [
+    [
+      "SIGTERM capté, sortie en 0",
+      0,
+      null,
+      60_000,
+      "SIGTERM",
+      announcedStop("SIGTERM"),
+    ],
+    [
+      "SIGHUP capté, sortie en 0",
+      0,
+      null,
+      60_000,
+      "SIGHUP",
+      announcedStop("SIGHUP"),
+    ],
+    [
+      "arrêt raté après le signal (code 1) : la cause reste le signal",
+      1,
+      null,
+      10,
+      "SIGTERM",
+      announcedStop("SIGTERM"),
+    ],
+    [
+      "code d'un boot raté : la cause reste le signal",
+      SysExit.CONFIG,
+      null,
+      10,
+      "SIGINT",
+      announcedStop("SIGINT"),
+    ],
+    [
+      "mort d'un signal APRÈS l'annonce (SIGKILL d'insistance) : le signal de mort prime",
+      null,
+      "SIGKILL",
+      10,
+      "SIGTERM",
+      externalSignal("SIGKILL"),
+    ],
+  ];
+  for (const [title, code, signal, uptimeMs, announced, expected] of cases) {
+    it(title, () => {
+      expect(crashVerdict(code, signal, uptimeMs, 0, announced)).to.deep.equal(
+        expected,
+      );
+    });
+  }
+
+  it("sans annonce, une sortie en 0 reste « serveur arrêté (code 0) »", () => {
+    expect(crashVerdict(0, null, 60_000, 0, null)).to.deep.equal(
+      stopped(0, "yellow"),
+    );
+  });
+});
+
 describe("crashVerdict — serveur arrêté sans code d'erreur : en jaune, aucune reprise", () => {
   check([
     ["code 0 : sortie propre", 0, null, 10, 0, stopped(0, "yellow")],

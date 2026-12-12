@@ -300,6 +300,8 @@ export class DevSupervisor {
   #dyingChild: ChildProcess | null = null;
   #childSpawnedAt = 0;
   #spawnRetries = 0;
+  /** Signal d'arrêt annoncé par le serveur COURANT, `null` tant qu'aucun. */
+  #announcedSignal: NodeJS.Signals | null = null;
   #watcher: ISourceWatcher | null = null;
   /** Anti-rebond, puis build → remplacement du serveur, un cycle à la fois. */
   readonly #cycle: RestartCycle;
@@ -579,6 +581,7 @@ export class DevSupervisor {
   /** (Re)lance le serveur enfant — même commande + flag enfant, en leader de groupe. */
   #spawnChild(reload = false): void {
     this.#childSpawnedAt = Date.now();
+    this.#announcedSignal = null;
     const terminal = this.#terminal;
     terminal?.setPhase("booting");
     // Le state file du run PRÉCÉDENT ne doit jamais signer la readiness du run
@@ -649,6 +652,9 @@ export class DevSupervisor {
         retainHeldOwners: (owners) => void this.#held?.retainOwners(owners),
         reply: (ack) => sendToServer(child, ack),
         receiveRpc: (frame) => peer.receive(frame),
+        receiveSignal: (signal) => {
+          this.#announcedSignal = signal;
+        },
         terminal,
       }),
     );
@@ -757,6 +763,7 @@ export class DevSupervisor {
       signal,
       Date.now() - this.#childSpawnedAt,
       this.#spawnRetries,
+      this.#announcedSignal,
     );
     if (!verdict.retry) {
       this.#log(verdict.message, verdict.color);
