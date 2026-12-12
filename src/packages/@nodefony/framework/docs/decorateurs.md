@@ -455,16 +455,23 @@ second argument, ne compile pas (`routerDecorators.ts#IHttpMethodDecorator`). L'
 (`routerDecorators.ts#assertRouteSchemaDeclaration`, appelé par `Router.setController`). Même refus pour
 une partie inconnue (`bodies`) et pour une valeur qui n'est pas un Standard Schema.
 
-**Un gros corps en flux : `bodyStream: true`.** Il remplace `@Body({ stream: true })` : `input.body`
-est alors le flux brut, jamais lu en mémoire. `bodyStream` et `schema.body` s'excluent — un flux non
-lu ne se valide pas —, et `bodyStream` **exige** un schéma : sans `input`, le flux ne serait livré à
-personne. La compilation refuse les deux fautes, le démarrage aussi ; une action sans schéma demande
-son flux par `@Body({ stream: true })`.
+**Un gros corps en flux : `bodyStream: true`.** C'est la forme à schéma de `@Body({ stream: true })`
+— un seul mécanisme, deux écritures selon que l'action reçoit `input` ou des décorateurs de
+paramètre : `input.body` est alors le flux, jamais lu en mémoire. `bodyStream` et `schema.body`
+s'excluent — un flux non lu ne se valide pas —, et `bodyStream` **exige** un schéma : sans `input`,
+le flux ne serait livré à personne. La compilation refuse les deux fautes, le démarrage aussi ; une
+action sans schéma demande son flux par `@Body({ stream: true })`. Dans les deux écritures,
+`maxBodySize` borne le flux (413 avant l'action ou pendant le flux) — voir
+[upload](../../http/docs/upload.md#gros-upload-sans-pic-mémoire--body-stream-true-).
 
 ```typescript
 const uploadQuery = z.object({ name: z.string() });
 
-@Post("/upload", { schema: { query: uploadQuery }, bodyStream: true })
+@Post("/upload", {
+  schema: { query: uploadQuery },
+  bodyStream: true,
+  maxBodySize: 2 * 1024 ** 3, // 2 Gio
+})
 async upload(input: RouteInput<{ query: typeof uploadQuery }, true>) {
   await pipeline(input.body, createWriteStream(`/data/${input.query.name}`));
 }

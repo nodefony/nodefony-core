@@ -2213,6 +2213,12 @@ class HttpKernel extends Service implements IHttpKernelInterface {
     }
     const resolved = resolver?.resolve === true;
     const skipBody = !resolved || resolver.route?.bodyStream === true;
+    // Corps en flux : la borne que la route DÉCLARE (`maxBodySize`) — 413 avant
+    // l'action sur une longueur annoncée trop grande, comme un corps lu (#1270).
+    if (resolved && skipBody) {
+      const refused = httpContext.request.limitStreamedBody();
+      if (refused !== null) return Promise.reject(refused);
+    }
     httpContext.phaseStart("parse");
     // HTTP/2 : réception bornée par `requestTimeout` (#765) — `node:http2` ne
     // la borne pas. Seule une réception EN COURS est suivie (une case
