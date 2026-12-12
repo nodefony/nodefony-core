@@ -1,4 +1,4 @@
-import { InvalidOrderOption } from "./errors";
+import { InvalidOrderOption, InvalidSelectOption } from "./errors";
 
 /**
  * Décrit la FORME d'une valeur reçue, sans jamais en révéler le contenu.
@@ -70,5 +70,51 @@ export function assertOrderOption(order: unknown, entity: string): void {
         `pair #${i} direction = ${got} (expected exactly "ASC" or "DESC")`,
       );
     }
+  }
+}
+
+/**
+ * Vérifie que l'option de lecture `select` (projection) respecte le contrat
+ * portable, ou lève {@link InvalidSelectOption}.
+ *
+ * Source UNIQUE partagée par les adapters, appelée en amont de la requête. Les
+ * NOMS de champ ne sont pas vérifiés ici : chaque adapter les résout contre son
+ * schéma et lève `UnknownCriteriaField`, comme pour un critère ou un tri.
+ * Sortie immédiate quand `select` est absent : aucun coût sur la lecture
+ * ordinaire.
+ *
+ * @param select - valeur de `options.select` telle que reçue.
+ * @param relations - valeur de `options.relations` : une projection ne s'y combine pas.
+ * @param entity - nom logique de l'entité ciblée (diagnostic).
+ * @throws InvalidSelectOption si `select` est présent et vide, mal formé, ou combiné à des relations.
+ */
+export function assertSelectOption(
+  select: unknown,
+  relations: unknown,
+  entity: string,
+): void {
+  if (select === undefined) {
+    return;
+  }
+  if (!Array.isArray(select)) {
+    throw new InvalidSelectOption(entity, describeShape(select));
+  }
+  if (select.length === 0) {
+    throw new InvalidSelectOption(entity, "an empty array");
+  }
+  for (let i = 0; i < select.length; i++) {
+    const field: unknown = select[i];
+    if (typeof field !== "string" || field.length === 0) {
+      throw new InvalidSelectOption(
+        entity,
+        `field #${i} = ${typeof field === "string" ? "an empty string" : describeShape(field)}`,
+      );
+    }
+  }
+  if (Array.isArray(relations) && relations.length > 0) {
+    throw new InvalidSelectOption(
+      entity,
+      `a projection combined with relations`,
+    );
   }
 }

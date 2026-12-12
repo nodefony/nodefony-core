@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
-import { assertOrderOption } from "../../nodefony/src/readOptions";
-import { InvalidOrderOption } from "../../nodefony/src/errors";
+import {
+  assertOrderOption,
+  assertSelectOption,
+} from "../../nodefony/src/readOptions";
+import {
+  InvalidOrderOption,
+  InvalidSelectOption,
+} from "../../nodefony/src/errors";
 
 /**
  * Ce que cette suite protège : une option de tri mal formée doit LEVER, jamais
@@ -109,6 +115,47 @@ describe("assertOrderOption — le tri mal formé est refusé, jamais ignoré", 
       () => assertOrderOption(secret, "User"),
       (err: unknown) =>
         err instanceof InvalidOrderOption && !err.message.includes("s3cr3t"),
+    );
+  });
+});
+
+describe("assertSelectOption — la projection mal formée est refusée, jamais ignorée", () => {
+  const refuses = (select: unknown, relations?: unknown): string => {
+    try {
+      assertSelectOption(select, relations, "user");
+    } catch (error) {
+      assert.ok(error instanceof InvalidSelectOption);
+      assert.equal(error.entity, "user");
+      return error.received;
+    }
+    assert.fail("projection acceptée à tort");
+  };
+
+  it("accepte l'absence de projection, et une liste de champs", () => {
+    assertSelectOption(undefined, undefined, "user");
+    assertSelectOption(["id"], undefined, "user");
+    assertSelectOption(["id", "email"], [], "user");
+  });
+
+  it("refuse une liste vide — elle lirait toutes les colonnes", () => {
+    assert.equal(refuses([]), "an empty array");
+  });
+
+  it("refuse une forme qui n'est pas une liste", () => {
+    assert.equal(refuses("id"), "a string");
+    assert.equal(refuses({ id: 1 }), "an object");
+    assert.equal(refuses(null), "null");
+  });
+
+  it("refuse un nom de champ vide ou qui n'est pas une chaîne", () => {
+    assert.equal(refuses(["id", ""]), "field #1 = an empty string");
+    assert.equal(refuses([42]), "field #0 = a number");
+  });
+
+  it("refuse une projection combinée à des relations", () => {
+    assert.equal(
+      refuses(["id"], ["posts"]),
+      "a projection combined with relations",
     );
   });
 });

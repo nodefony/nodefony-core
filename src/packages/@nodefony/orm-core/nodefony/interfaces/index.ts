@@ -14,6 +14,7 @@ export type {
   UpdateData,
   UpdateOperators,
   RepositoryReadOptions,
+  RepositorySelectOptions,
 } from "./IRepository";
 export type { ITransaction } from "./ITransaction";
 export type { IPage, IPageQuery, PageQuery } from "./IPage";

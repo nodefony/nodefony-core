@@ -27,6 +27,7 @@ import type { MySqlTable } from "drizzle-orm/mysql-core";
 import { RequestContext, redactSecrets } from "nodefony";
 import {
   assertOrderOption,
+  assertSelectOption,
   isFieldOperators,
   isUpdateOperators,
   queryFlowMonitor,
@@ -50,8 +51,17 @@ import type {
   IRepository,
   ITransaction,
   RepositoryReadOptions,
+  RepositorySelectOptions,
   UpdateData,
 } from "@nodefony/orm-core";
+
+/**
+ * Options de lecture telles que l'adapter les reçoit : la lecture entière, ou la
+ * projection du contrat ({@link RepositorySelectOptions}).
+ */
+type ReadOptions = RepositoryReadOptions & {
+  readonly select?: readonly string[] | undefined;
+};
 
 /**
  * Handle Drizzle (instance racine ou transaction) — schéma résolu côté adapter.
@@ -755,7 +765,7 @@ export class DrizzleRepository<T = unknown> implements IRepository<T> {
    */
   #selectShape(
     criteria?: Criteria<T>,
-    options?: RepositoryReadOptions,
+    options?: ReadOptions,
   ): { key: string; params: Record<string, unknown>; hasIn: boolean } | null {
     let key = "";
     let hasIn = false;
@@ -817,6 +827,14 @@ export class DrizzleRepository<T = unknown> implements IRepository<T> {
         key += `${field}\x03${dir}\x00`;
       }
     }
+    // La projection décide des colonnes du texte SQL : elle appartient à la
+    // forme, sinon deux lectures du même critère partageraient une requête.
+    if (options?.select !== undefined) {
+      key += "\x05";
+      for (const field of options.select) {
+        key += `${field}\x00`;
+      }
+    }
     if (options?.limit !== undefined) {
       key += "L";
       params["lim"] = options.limit;
@@ -826,6 +844,27 @@ export class DrizzleRepository<T = unknown> implements IRepository<T> {
       params["off"] = options.offset;
     }
     return { key, params, hasIn };
+  }
+
+  /**
+   * Début du `SELECT` : toutes les colonnes, ou celles de la projection.
+   * Chemin préparé et chemin direct passent tous deux par ici — une projection
+   * honorée par l'un et pas par l'autre ne se verrait qu'en transaction.
+   *
+   * @throws UnknownCriteriaField si un champ projeté est inconnu de la table.
+   */
+  #selectFrom(select: readonly string[] | undefined) {
+    if (select === undefined) {
+      return this.#db.select().from(execTable(this.#table)).$dynamic();
+    }
+    const columns: Record<string, SQLiteColumn> = {};
+    for (const field of select) {
+      // `#requireCol` nomme le champ inconnu comme un critère ou un tri le
+      // ferait ; `tableColumn` rend la colonne sous le type que `select` exige.
+      this.#requireCol(field);
+      columns[field] = tableColumn(this.#table, field);
+    }
+    return this.#db.select(columns).from(execTable(this.#table)).$dynamic();
   }
 
   /**
@@ -841,9 +880,9 @@ export class DrizzleRepository<T = unknown> implements IRepository<T> {
    */
   #buildPreparedSelect(
     criteria?: Criteria<T>,
-    options?: RepositoryReadOptions,
+    options?: ReadOptions,
   ): IPreparedSelectEntry {
-    let query = this.#db.select().from(execTable(this.#table)).$dynamic();
+    let query = this.#selectFrom(options?.select);
     if (criteria) {
       const conds: SQL[] = [];
       let i = 0;
@@ -942,7 +981,7 @@ export class DrizzleRepository<T = unknown> implements IRepository<T> {
    */
   #preparedSelect(
     criteria?: Criteria<T>,
-    options?: RepositoryReadOptions,
+    options?: ReadOptions,
   ): {
     key: string;
     entry: IPreparedSelectEntry;
@@ -986,9 +1025,14 @@ export class DrizzleRepository<T = unknown> implements IRepository<T> {
    */
   async #runSelect(
     criteria?: Criteria<T>,
-    options?: RepositoryReadOptions,
+    options?: ReadOptions,
   ): Promise<Record<string, unknown>[]> {
     assertOrderOption(options?.order, getTableName(this.#table));
+    assertSelectOption(
+      options?.select,
+      options?.relations,
+      getTableName(this.#table),
+    );
     const memo = this.#preparedSelect(criteria, options);
     if (memo !== null) {
       // Le plan périmé n'existe qu'en PostgreSQL, seul moteur qui NOMME ses
@@ -1012,7 +1056,7 @@ export class DrizzleRepository<T = unknown> implements IRepository<T> {
         return this.#profPrepared(fresh, memo.params);
       }
     }
-    let query = this.#db.select().from(execTable(this.#table)).$dynamic();
+    let query = this.#selectFrom(options?.select);
     const where = this.#where(criteria);
     if (where) {
       query = query.where(where);
@@ -1114,10 +1158,12 @@ export class DrizzleRepository<T = unknown> implements IRepository<T> {
     }
   }
 
-  async find(
-    criteria?: Criteria<T>,
-    options?: RepositoryReadOptions,
-  ): Promise<T[]> {
+  find<K extends keyof T & string>(
+    criteria: Criteria<T> | undefined,
+    options: RepositorySelectOptions<K>,
+  ): Promise<Pick<T, K>[]>;
+  find(criteria?: Criteria<T>, options?: RepositoryReadOptions): Promise<T[]>;
+  async find(criteria?: Criteria<T>, options?: ReadOptions): Promise<T[]> {
     const rows = await this.#runSelect(criteria, options);
     if (options?.relations?.length) {
       await this.#populate(rows, options.relations);

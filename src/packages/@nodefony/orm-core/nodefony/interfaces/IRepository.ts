@@ -66,6 +66,31 @@ export interface FieldOperators<V> {
 }
 
 /**
+ * Options de lecture avec PROJECTION : seuls les champs nommés sont lus et
+ * rendus (`SELECT a, b` SQL / `projection` Mongo).
+ *
+ * À prendre quand une ligne porte une colonne lourde qu'on ne veut pas lire —
+ * un corps, une pièce jointe : la base ne la transporte plus, et ne la trie
+ * plus (MySQL refuse un `ORDER BY` dont les lignes dépassent son tampon de
+ * tri). Un type à part plutôt qu'un champ de {@link RepositoryReadOptions} :
+ * une couche qui relaie ces options (service CRUD, plan de données) ne peut
+ * pas, par mégarde, rendre des entités tronquées typées comme entières.
+ *
+ * @typeParam K - champs lus ; le résultat est typé `Pick<T, K>`.
+ */
+export interface RepositorySelectOptions<
+  K extends string,
+> extends RepositoryReadOptions {
+  /**
+   * Champs à lire, et eux seuls (au moins un). Un champ inconnu lève
+   * `UnknownCriteriaField`, comme dans un critère ou un tri ; combiné à
+   * `relations`, refusé (`InvalidSelectOption`) — le chargement d'une relation
+   * lit des clés que la projection aurait retirées.
+   */
+  readonly select: readonly K[];
+}
+
+/**
  * Opérateurs d'**écriture** applicables à un champ dans le `update` d'un
  * {@link IRepository.upsert} — par opposition aux {@link FieldOperators}, qui
  * filtrent en lecture.
@@ -204,6 +229,21 @@ export interface RepositoryReadOptions {
  * @typeParam T - type de l'entité gérée par le repository.
  */
 export interface IRepository<T = unknown> {
+  /**
+   * Retourne les entités correspondant au critère, réduites aux champs de
+   * `options.select` (projection).
+   *
+   * @param criteria - filtre optionnel (partiellement typé).
+   * @param options - projection, plus pagination et tri portables.
+   * @returns les lignes trouvées, chacune avec les seuls champs demandés.
+   * @throws UnknownCriteriaField si un champ du critère, du tri ou de la projection est inconnu.
+   * @throws InvalidSelectOption si `options.select` est vide, mal formé ou combiné à `relations`.
+   */
+  find<K extends keyof T & string>(
+    criteria: Criteria<T> | undefined,
+    options: RepositorySelectOptions<K>,
+  ): Promise<Pick<T, K>[]>;
+
   /**
    * Retourne toutes les entités correspondant au critère (toutes si omis).
    *
