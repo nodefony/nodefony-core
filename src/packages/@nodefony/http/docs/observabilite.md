@@ -54,11 +54,12 @@ flowchart LR
 
 Une fois la bulle posée, l'identifiant sert partout :
 
-````mermaid
+```mermaid
 flowchart LR
   ALS["Bulle ALS"] --> LOGS["Chaque Pdu<br/>tagué requestId"]
   ALS --> CTRL["Controller, services<br/>lisent requestId"]
-  LOGS --> SYS["Syslog (cœur)<br/>ring + drivers"]```
+  LOGS --> SYS["Syslog (cœur)<br/>ring + drivers"]
+```
 
 L'entrée de requête produit aussi la réponse et la ligne de bilan :
 
@@ -67,7 +68,7 @@ flowchart LR
   ENTRY["Entrée requête"] --> RESP["Réponse HTTP<br/>echo X-Request-Id<br/>+ traceparent"]
   ENTRY --> LINE["1 ligne de bilan<br/>IRequestLogger"]
   LINE --> SYS["Syslog (cœur)<br/>ring + drivers"]
-````
+```
 
 Trois idées portent tout le reste :
 
