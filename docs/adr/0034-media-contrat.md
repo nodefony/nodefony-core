@@ -823,6 +823,20 @@ layoutPreset("line" | "arc" | "circle", count, options); // model/, pur
   précédente) : 5 à 10 en 3 s en `playback`, 0 en `interactive` — commun à
   tout chemin qui écrit pendant le rendu. Coût d'une `place()` inchangé
   (Chrome, casque stéréo : 33 à 38 µs, contre 40 à 42).
+  **Signalé à Chromium le 2026-12-12** : commentaire, avec une page de
+  démonstration autonome (sans la lib), sur le ticket ouvert
+  [crbug.com/581931898](https://crbug.com/581931898) (« Fix AudioParam
+  SetValueCurve same-timestamp ordering and CancelAndHoldAtTime truncation »,
+  assigné), dont le point 2 décrit notre exception (`CancelAndHoldAtTime()`
+  ne regarde que `events_[i - 1]`). Le nôtre y ajoute un chemin à appels
+  dans l'ordre, en temps réel, et la courbe figée puis le saut du rendu, que
+  ce ticket ne couvre pas. Reproduit hors de la lib à chaque passage
+  (Chrome 158, `PannerNode` HRTF, `playback`, appels au milieu d'une rafale
+  du fil audio) : 137 à 152 exceptions sur ~700 appels ; rendu figé 47 ms
+  puis chute d'un échantillon dans 35 essais sur 100. **Le contournement
+  (glissements bout à bout) reste, même corrigé** : il ne coupe jamais une
+  courbe et coûte moins. À relire quand le ticket sera clos : la version de
+  Chrome qui corrige, et si le rendu figé est couvert.
 - **Chemin chaud** : la disposition est préparée une fois (tableaux typés :
   canaux, azimuts, vecteurs, arcs) ; chaque position écrit dans un tampon
   réservé à la création. Rien n'est alloué ni trié à chaque
