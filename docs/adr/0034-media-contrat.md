@@ -1338,6 +1338,40 @@ lectures LibriVox (domaine public, lecteurs différents) lues ensemble, et un
 **backing track de blues** sur un ampli 7.1. Aucun seuil de la lib ne se règle
 sur le matériel d'essai.
 
+#### La console refaite : les choix de forme [décidé par l'auteur le 2026-12-10]
+
+Tranchés sur une maquette (perdue avec un dossier temporaire ; la console
+livrée en tient lieu, `ConsoleStrip.svelte` et la fenêtre de placement de
+`web/spatial/ui` en sont la référence). Recommandés un par un, validés :
+
+1. **Une seule page** : la console refaite ; les démonstrations sont des
+   scènes de sa barre Scène (synthé, table ronde, blues stéréo, blues
+   multipiste).
+2. **Ordinateur** : panneau à onglets à droite (Aide · Sources · Sorties ·
+   Trajet) ; écran étroit : dessous.
+3. **Fenêtre de placement** : points pâles = les autres tranches ; rond en
+   pointillé = la place d'avant le geste.
+4. **Distance** : sur enceintes, en champ seul (palet hors du cercle) ; au
+   casque, aussi à la souris.
+5. **TV** : ↑↓ = autre tranche, OK = devant (dans « Placer ») ; pas de mode
+   casque sur la TV.
+6. **TV, console** : OK ouvre un menu de tranche (Placer · Muet · Solo),
+   jamais un muet direct.
+7. **Diffusion** : « Avant · Étendue · Partout » (`front` / `matrix` /
+   `all` en petit sur ordinateur).
+8. **Test des enceintes** : tour de la pièce, une enceinte à la fois, on
+   attend la réponse ; « entendue ailleurs » → le test continue, le bilan le
+   redit et l'explique (l'ordre des canaux relève du système).
+9. **REC du master en 7.1** : le mix « comme en mode stéréo » par le jumeau
+   stéréo des bus (remplace le repli ITU d'abord retenu).
+10. **Voix de la table ronde** nommées par l'auteur lu.
+11. **Langue** : TV en français ; ordinateur en codes, le français au survol ;
+    en 5.1, « Surround gauche / droit » comme sur un ampli.
+
+La TV ne montre pas : trim, égaliseur, envois, N-1, PFL/AFL, micro, disque,
+REC, distance et hauteur, réglage fin de la matrice. Tout le reste de la
+console est conservé sur ordinateur, libellés compris.
+
 ### D15 — Les conteneurs : démultiplexer, multiplexer, jamais décoder [décidé le 2026-12-10]
 
 **Décidé par l'auteur le 2026-12-10**, à la suite de D14 : l'enregistrement de
@@ -2484,7 +2518,10 @@ avant d'ouvrir la suivante.
 
 **La maquette** : [`maquettes/regie-image.html`](maquettes/regie-image.html)
 (validée « pour l'instant » par l'auteur le 2026-12-11 ; les détails se
-règlent à l'étape 2, sur la vraie console). Elle montre les tranches à
+règlent à l'étape 2, sur la vraie console). **L'emplacement des images ne
+plaît pas à l'auteur** (2026-12-12) : à reprendre à l'étape 2, avant
+d'écrire ; ce qui en est retenu pour le fichier source (#1227, étape 3) :
+la carte « Fichier vidéo » de l'onglet Sources, « Choisir un fichier… ». Elle montre les tranches à
 image (vignette, PRÊT / ANTENNE, type son et type image), les sources de
 l'onglet Sources (webcam, fichier, partage d'écran, canvas 3D et tableau
 blanc, visio simulée), le Master image et la fenêtre de chaque image.
