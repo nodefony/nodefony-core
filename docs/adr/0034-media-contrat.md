@@ -2502,12 +2502,14 @@ réels ; d'où la méthode ci-dessus, rangée dans `skill/references/mesures.md`
 **Restent ouverts** : (1) côté serveur, le direct qui cale (« aucun segment
 depuis 12 s, relance ») n'est pas rattrapé par la tranche de la console :
 image et son restent muets jusqu'au débranchement (vu deux fois le 12/12, à
-45 et 95 s) ; (3) le direct HD qui démarre en erreur de décodage, une
-fois sur quatre au banc (`PIPELINE_ERROR_DECODE`, « Failed to send video packet
-for decoding », image NON clé à 0,16 s) : hls.js se répare seul, recommence,
-échoue encore — la découpe du direct côté serveur est à relire (premier
-segment qui ne commence pas par une image IDR ?) [NV] ; la console, elle, ne
-tombe plus sur ces réparations (« tv » existe déjà : corrigé le même soir) ;
+45 et 95 s) ; (3) ~~le direct HD qui démarre en erreur de décodage~~ — RÉSOLU le même
+soir : 1 démarrage à froid sur 3 au banc (`PIPELINE_ERROR_DECODE`, image I
+non IDR en tête : GOP ouvert) ; la tranche de la console lisait par un
+hls.js nu, sans le segment d'arrivée réparé (`entry`) qui avait réglé la
+même panne sur la page TV le 10/12. Elle passe désormais par le lecteur de
+la lib (`createPlayer`, `entry`, relances) : 10 démarrages à froid sur 10,
+image en 5 s. Leçon : un deuxième lecteur écrit à la main refait les pannes
+déjà corrigées dans le premier ;
 (2) la page qui consomme au repos (Chrome 44 à 49 %, système
 de fenêtres +15 points, console ouverte, son éteint) : à mesurer.
 
