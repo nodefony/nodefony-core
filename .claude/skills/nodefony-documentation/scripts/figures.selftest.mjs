@@ -50,9 +50,9 @@ cas(
 
 console.log("━━ les organigrammes");
 cas(
-  "un flux vertical de 5 rangs est signalé",
+  "un flux vertical de 5 rangs est REFUSÉ",
   compte(fence("flowchart TB\n  A --> B\n  B --> C\n  C --> D\n  D --> E")),
-  [0, 1],
+  [1, 0],
 );
 cas(
   "le même flux horizontal ne l'est pas",

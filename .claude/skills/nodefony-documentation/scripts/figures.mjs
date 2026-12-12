@@ -65,8 +65,10 @@ export function defautsDesFigures(src) {
           -1,
           ...[...placerEnCouches(modele).values()].map((v) => v.rang),
         ) + 1;
+      // Une ERREUR : le corpus a été repris en entier (#558), la dette ne
+      // revient pas.
       if (rangs > MAX_RANGS_VERTICAUX)
-        avertissements.push(
+        erreurs.push(
           `figure ${n} : schéma vertical de ${rangs} rangs — la console le réduit à 60 % de la hauteur d'écran et son texte devient illisible. Passer en \`flowchart LR\`, ou le découper`,
         );
     }
