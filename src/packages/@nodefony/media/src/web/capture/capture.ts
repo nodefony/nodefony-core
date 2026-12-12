@@ -295,6 +295,24 @@ const sizeOf = (
 };
 
 /**
+ * L'init d'une image tirée de la source. Une `<video>` : sa taille AFFICHÉE
+ * est donnée (`videoWidth` × `videoHeight`, HTML §4.8.11, rapport d'aspect
+ * des points compris ; W3C WebCodecs §9.4.2 la laisse fixer) — Safari 27.2
+ * rend une image d'une `<video>` anamorphosée SANS ce rapport (1440 × 1080
+ * affichée 1440, l'élément disant 1920, mesuré le 2026-12-13) : le Worker y
+ * voyait une autre taille, redessinait CHAQUE image (55 ms dans Safari, plus
+ * que les 40 ms d'une image : 17 à 20 images/s) et l'écrasait entre deux
+ * bandes noires. Sans image encore (0 × 0) : rien d'imposé. Un canvas n'a pas
+ * d'instant de média : 0, la date vient de l'horloge du contexte.
+ */
+const frameInit = (el: CaptureSource): VideoFrameInit => {
+  if (!isVideo(el)) return { timestamp: 0 };
+  return el.videoWidth > 0 && el.videoHeight > 0
+    ? { displayWidth: el.videoWidth, displayHeight: el.videoHeight }
+    : {};
+};
+
+/**
  * Refuse, codé, une source dont WebCodecs ne fera jamais d'image : non
  * « origin-clean » (`SecurityError`, W3C WebCodecs §9.4.2). Une `<video>`
  * sans image encore (`InvalidStateError`) passe : son image viendra.
@@ -661,7 +679,7 @@ export function createMp4Capture(options: IMp4CaptureOptions): IMp4Capture {
     if (given !== undefined) frame = given;
     else
       try {
-        frame = new VideoFrame(el, isVideo(el) ? {} : { timestamp: 0 });
+        frame = new VideoFrame(el, frameInit(el));
       } catch {
         // Pas d'image (élément vidé pendant un changement de chaîne ; canvas
         // devenu non « origin-clean » : la dernière image tient).

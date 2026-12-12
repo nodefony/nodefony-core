@@ -2581,9 +2581,22 @@ Piège de banc rencontré : la démo synthé couvrait la TV dans le master
 clic les rallume. Mesurer la TV seule : scène « Vide ».
 
 Ce que ça ne fait pas : suivre une vitesse ≠ 1 ; le HLS natif sans hls.js
-(iPhone sans MSE : aucun octet à relire) ; les images de Safari (17 à 130
-sautées par prise de 25 s dans ces essais, la page à 22-24 images/s) : un
-chantier à part.
+(iPhone sans MSE : aucun octet à relire).
+
+**Les 20 images/s de Safari : l'image sans son rapport d'aspect** [trouvé et
+réglé le 2026-12-13]. Découpée par étape (banc `consoleTakeSafari.mjs`) :
+la page montrait 115 à 121 images par 5 s, n'en envoyait que 85 au Worker,
+accusées en 150 ms (médiane ; 3 ms dans Chrome) — avec 3 images en route au
+plus, 3 / 0,15 s = 20 images/s. Une sonde nue (`--frame-probe`, une image
+de la TV pas à pas dans un Worker) : la `VideoFrame` d'une `<video>`
+anamorphosée sort affichée 1440 × 1080 (l'élément : 1920), le Worker de la
+prise y voyait une autre taille et la redessinait dans un `OffscreenCanvas`
+(55 ms l'image), ÉCRASÉE au cadre (bandes noires : `crop=1080:1080:180:0`
+dans les prises Safari). Remède : l'image tirée de la `<video>` reçoit la
+taille affichée de l'élément (`displayWidth`, W3C WebCodecs §9.4.2), que
+Safari respecte. Prise Safari de 30 s après : 25 images/s au Worker, accusé
+en 2 ms, 0 sautée, 736 images (24,5/s) dans le fichier, image pleine, le
+son de la TV à −31 dB.
 
 ### D16 — L'image dans la console : une source, trois formes [décidé par l'auteur le 2026-12-11 ; conçu]
 

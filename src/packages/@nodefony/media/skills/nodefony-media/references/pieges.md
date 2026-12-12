@@ -96,3 +96,13 @@ signe)`, jamais `stepPlacement` puis `place` à la main — sans quoi ni rond po
     −180 dB en pause ; prise Safari TV seule −30 à −36 dB, −91 dB en pause. Le choisir par
     réglage de l'application (WebKit), pas par défaut partout : dans Chrome, l'horloge d'une
     `<video>` MSE muette fait des marches d'une image (40 ms) que le pont doit rattraper.
+  - **Safari 27.2, `new VideoFrame(video)` d'une source anamorphosée** (HD 1440 × 1080, points
+    4:3) : l'image sort affichée 1440 × 1080, SANS le rapport d'aspect, quand l'élément dit
+    `videoWidth` 1920 (mesuré le 2026-12-13). Tout code qui compare la taille affichée de l'image à
+    celle de l'élément croit à un changement de taille. La prise redessinait ainsi CHAQUE image
+    dans un `OffscreenCanvas` (55 ms l'image dans Safari, plus que les 40 ms d'une image : 17 à
+    20 images/s, 17 à 205 sautées par prise) et l'écrasait entre deux bandes noires
+    (`cropdetect` : `crop=1080:1080:180:0`). Remède : donner la taille affichée de l'élément,
+    `new VideoFrame(video, { displayWidth: video.videoWidth, displayHeight: video.videoHeight })`
+    (W3C WebCodecs §9.4.2 le permet ; Safari la respecte, points inchangés) — après : 25
+    images/s au Worker, accusé en 2 ms, 0 sautée, image pleine.

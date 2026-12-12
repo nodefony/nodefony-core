@@ -210,7 +210,9 @@ juge ou de la machine : dans cet ordre, avant de soupçonner le code.
    trames AAC et lisse tout : il a montré −23 dB constants sur une prise où la source était
    couverte). L'application témoin a ses deux bancs : Chrome (CDP, `--sync`, `--no-rec`,
    `--step`) et Safari (WebDriver, `safaridriver` : `--empty`, `--rec`, `--pause-test`,
-   `--level`, `--analyze <prise>`).
+   `--level`, `--analyze <prise>`, `--frame-probe` : une image de la `<video>` pas à pas dans un
+   Worker nu — tailles codée et affichée, transfert, emballage, dessin dans un canvas, encodage ;
+   c'est elle qui a montré les 55 ms de redessin de Safari).
 
 **Onglet caché : qui donne encore des images** (mesuré le 2026-12-12, Mac Intel ; onglet qui
 joue du son par un `AudioContext`, autre onglet devant 20 s ; banc manuel ou piloté, par

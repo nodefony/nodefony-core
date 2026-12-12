@@ -175,11 +175,17 @@ class FakeVideoFrame {
   readonly timestamp: number;
   readonly displayWidth: number;
   readonly displayHeight: number;
+  /** Les points de l'image (WebCodecs §9.4.5) : ceux de la source, sans le rapport d'aspect. */
+  readonly visibleRect: { readonly width: number; readonly height: number };
   readonly source: unknown;
   closed = false;
   constructor(
     source: IFakeVideo | IFakeCanvas | FakeVideoFrame,
-    init?: { timestamp: number },
+    init?: {
+      timestamp?: number;
+      displayWidth?: number;
+      displayHeight?: number;
+    },
   ) {
     if ("empty" in source && source.empty)
       throw new DOMException("vide", "InvalidStateError");
@@ -196,12 +202,29 @@ class FakeVideoFrame {
         : "timestamp" in source
           ? source.timestamp
           : 0);
-    [this.displayWidth, this.displayHeight] =
-      "videoWidth" in source
-        ? [source.videoWidth, source.videoHeight]
-        : "displayWidth" in source
-          ? [source.displayWidth, source.displayHeight]
-          : [source.width, source.height];
+    // Une `<video>` anamorphosée : ses points (`codedWidth`) ≠ sa largeur
+    // affichée (`videoWidth`). Safari 27.2 rend une image SANS le rapport
+    // d'aspect (`aspectLost`, mesuré) ; la taille donnée par l'appelant prime
+    // (§9.4.2, « Initialize Visible Rect and Display Size »).
+    let own: [number, number];
+    let rect: { readonly width: number; readonly height: number };
+    if ("videoWidth" in source) {
+      const coded = source.codedWidth ?? source.videoWidth;
+      own = [
+        source.aspectLost === true ? coded : source.videoWidth,
+        source.videoHeight,
+      ];
+      rect = { width: coded, height: source.videoHeight };
+    } else if ("displayWidth" in source) {
+      own = [source.displayWidth, source.displayHeight];
+      rect = source.visibleRect;
+    } else {
+      own = [source.width, source.height];
+      rect = { width: source.width, height: source.height };
+    }
+    this.displayWidth = init?.displayWidth ?? own[0];
+    this.displayHeight = init?.displayHeight ?? own[1];
+    this.visibleRect = rect;
   }
   close(): void {
     this.closed = true;
@@ -423,6 +446,10 @@ interface IFakeVideo {
   show(at: number, media?: number): void;
   /** Décalage de `expectedDisplayTime` sur l'instant du rappel, en ms (0 : la norme). */
   skew: number;
+  /** Largeur en points, si elle diffère de l'affichée (source anamorphosée). */
+  codedWidth?: number;
+  /** Les images tirées de l'élément perdent le rapport d'aspect (Safari 27.2). */
+  aspectLost?: boolean;
 }
 
 /** Les rappels d'image d'affichage en attente (`requestAnimationFrame`). */
@@ -658,6 +685,36 @@ describe("prise MP4 — une horloge, celle du contexte", () => {
     ]);
     expect(result.frames).toBe(31);
     expect(result.repeatedFrames).toBe(0);
+  });
+
+  it("Safari 27.2 : une `<video>` anamorphosée (1440 × 1080 affichée 1920 × 1080) donne des images SANS le rapport d'aspect (affichées 1440, mesuré) — l'image prend la taille affichée de l'élément : aucun redessin (55 ms l'image dans Safari), aucune image écrasée entre deux bandes noires", async () => {
+    const video = fakeVideo(1920, 1080);
+    video.codedWidth = 1440;
+    video.aspectLost = true;
+    const r = rig({ video: as<HTMLVideoElement>(video) });
+    const capture = createMp4Capture(r.options);
+    await capture.start();
+    expect(FakeVideoEncoder.instances[0]?.config).toMatchObject({
+      width: 1440,
+      height: 1080,
+      displayWidth: 1920,
+      displayHeight: 1080,
+    });
+    node().port.deliver(packet(ORIGIN_FRAME));
+    for (let i = 1; i <= 30; i++) video.show(1000 + i * 40);
+    advance(1.3);
+    const result = await capture.stop();
+    expect(draws).toEqual([]);
+    const frames = FakeVideoEncoder.instances[0]?.frames ?? [];
+    expect(frames.length).toBe(31);
+    expect(
+      frames.every(
+        (f) =>
+          f.frame.source instanceof FakeVideoFrame &&
+          f.frame.source.displayWidth === 1920,
+      ),
+    ).toBe(true);
+    expect(result.frames).toBe(31);
   });
 
   it("l'image : lue à chaque image d'affichage, ramenée au contexte ; une image déjà prise n'est pas reprise ; image clé chaque seconde, chaque image tient jusqu'à la suivante, dts jamais en arrière", async () => {
