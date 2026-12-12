@@ -2789,6 +2789,50 @@ taille), pas sur ces estimations.
 - **Tamponner sur la carte SD du serveur** : l'usure ; la file d'attente ne
   garde que quelques segments.
 
+#### L'enregistrement qui fait foi : côté serveur [décidé par l'auteur le 2026-12-12]
+
+**La décision.** L'enregistrement de **référence** — celui qui fait foi
+(preuve, archive, obligation) — se fait **côté serveur**. La prise
+navigateur (`web/capture`) reste : copie de qualité, et seule voie pour ce
+que seul le navigateur voit ; elle n'est jamais la seule trace d'un
+enregistrement qui doit tenir. Ticket du core : nodefony/nodefony-core#1276.
+
+**Pourquoi [mesuré le 2026-12-12].** Une prise navigateur dépend de ce que
+le poste et le navigateur veulent bien donner :
+
+- **onglet caché** : Chrome 158 et Firefox 157 cessent de décoder la
+  `<video>` source (`requestVideoFrameCallback` 25 → 0 et 23 → 0,3 i/s) ;
+  Safari 27.2 continue. L'image de la prise fige ; Chrome a un contournement
+  (`captureStream` + `MediaStreamTrackProcessor`), Firefox aucun
+  (nodefony/nodefony-core#1274) ;
+- **poste chargé** : l'encodeur vidéo du poste ne suit plus — essais réels :
+  70, 46 et 53 images sautées sur des prises d'1 min 27 à 2 min 06, poste
+  chargé par d'autres travaux ; au banc, poste libre, aucune ;
+- **fin de la page** : onglet fermé, veille, plantage du navigateur.
+
+Aucun de ces trois points ne se corrige dans la lib : ce sont des choix du
+navigateur et des limites du poste. La pratique du domaine va dans le même
+sens [NV, de mémoire, non relu ce jour] : les visioconférences enregistrent
+côté serveur (Jitsi : Jibri ; LiveKit : Egress), la diffusion enregistre le
+signal de sortie sur des machines dédiées.
+
+**La forme** [conçue ; à instruire dans #1276] :
+
+1. Le navigateur envoie le **son du master** au serveur au fil de l'eau
+   (Opus sur WebRTC, par mediasoup).
+2. Le serveur prend l'**image à sa source** quand il l'a déjà (une source
+   TV qu'il reçoit et ré-encode lui-même, une caméra réseau), sinon il reçoit
+   le flux du navigateur (webcam, partage d'écran) par le même SFU.
+3. Il écrit avec le **même découpage** (`format`, isomorphe) : segments fMP4
+   - index HLS `EVENT`, relus par le même lecteur — couche « qui encode »
+     = serveur (point 9 ci-dessous), le reste inchangé.
+4. **Accord son / image** : le master a été calculé contre une image
+   affichée avec retard dans la page ; le navigateur joint la correspondance
+   entre l'horloge de son graphe et l'instant de média de la source (la prise
+   navigateur la calcule déjà pour dater ses images) ; visée : une image.
+5. Les deux enregistrements coexistent ; la liste des prises dit laquelle
+   fait foi.
+
 #### Ici, puis dans le core
 
 - **Ici, avant la migration** : le découpage (`format`), le contrat
