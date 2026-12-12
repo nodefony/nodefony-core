@@ -3,6 +3,7 @@ import {
   paginate,
   UnknownCriteriaField,
   InvalidOrderOption,
+  InvalidSelectOption,
   LIKE_ESCAPE_CHAR,
   escapeLikeTerm,
 } from "@nodefony/orm-core";
@@ -402,6 +403,53 @@ export function runRepositoryContract(
     assert.deepEqual(
       tail.map((r) => r.score),
       [30, 40],
+    );
+  });
+
+  it("find : projection `select` — les SEULS champs demandés, triés et bornés, sans empoisonner la forme entière", async () => {
+    await seed();
+    const criteria = { age: { $gte: 25 } };
+    const order: [string, "ASC" | "DESC"][] = [["score", "DESC"]];
+    const named = await repo.find(criteria, {
+      select: ["id", "name"],
+      order,
+      limit: 2,
+    });
+    assert.deepEqual(
+      named.map((r) => Object.keys(r).sort()),
+      [
+        ["id", "name"],
+        ["id", "name"],
+      ],
+      "aucun champ de plus que la projection",
+    );
+    assert.deepEqual(
+      named.map((r) => r.name),
+      ["dan", "chloé 👩‍💻"],
+    );
+    // Même critère, même tri, AUTRE projection : une forme de requête mémoïsée
+    // sans ses colonnes rendrait ici les champs de la précédente.
+    const scores = await repo.find(criteria, {
+      select: ["score"],
+      order,
+      limit: 2,
+    });
+    assert.deepEqual(scores, [{ score: 40 }, { score: 30 }]);
+    const whole = await repo.find(criteria, { order, limit: 2 });
+    assert.equal(whole[0]?.note, null, "la lecture entière rend toujours tout");
+    assert.equal(whole[1]?.note, "n3");
+    assert.deepEqual(
+      await repo.find({ name: "alice" }, { select: ["tags"] }),
+      [{ tags: ["a", "b"] }],
+      "une colonne json projetée garde son décodage",
+    );
+    await assert.rejects(
+      repo.find(undefined, { select: ["nope" as "name"] }),
+      UnknownCriteriaField,
+    );
+    await assert.rejects(
+      repo.find(undefined, { select: [] }),
+      InvalidSelectOption,
     );
   });
 

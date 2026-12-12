@@ -21,6 +21,7 @@ export type {
   UpdateData,
   UpdateOperators,
   RepositoryReadOptions,
+  RepositorySelectOptions,
   ITransaction,
   IPage,
   IPageQuery,
@@ -51,12 +52,16 @@ export type { UpdateOperatorKey } from "./nodefony/src/criteria";
 export {
   UnknownCriteriaField,
   InvalidOrderOption,
+  InvalidSelectOption,
   ReferencedEntityError,
   SavepointNotSupportedError,
 } from "./nodefony/src/errors";
 
 // ─── Options de lecture — garde portable partagée par tous les adapters ───────
-export { assertOrderOption } from "./nodefony/src/readOptions";
+export {
+  assertOrderOption,
+  assertSelectOption,
+} from "./nodefony/src/readOptions";
 
 // ─── Rappels « après validation » — règle unique, appelée par chaque adapter ─
 export { runAfterCommit } from "./nodefony/src/afterCommit";

@@ -85,6 +85,38 @@ export class InvalidOrderOption extends Error {
 }
 
 /**
+ * Levée quand l'option de lecture `select` (projection) est vide, mal formée,
+ * ou combinée à `relations`.
+ *
+ * Même règle que {@link InvalidOrderOption} : jamais un repli silencieux. Une
+ * projection vide lirait toutes les colonnes, celle qu'on voulait précisément
+ * éviter comprise ; une projection combinée à un chargement de relation
+ * retirerait les clés dont la relation a besoin, et rendrait des relations
+ * vides sans un mot.
+ */
+export class InvalidSelectOption extends Error {
+  /** Nom logique de l'entité ciblée. */
+  readonly entity: string;
+  /** Ce qui ne va pas, décrit par sa FORME (jamais une valeur applicative). */
+  readonly received: string;
+
+  /**
+   * @param entity - entité ciblée (nom logique).
+   * @param received - description de la faute (ex. `an empty array`).
+   */
+  constructor(entity: string, received: string) {
+    super(
+      `Invalid "select" option on entity "${entity}": expected a non-empty ` +
+        `array of field names, without "relations", received ${received}. ` +
+        `Example: { select: ["id", "email"] }.`,
+    );
+    this.name = "InvalidSelectOption";
+    this.entity = entity;
+    this.received = received;
+  }
+}
+
+/**
  * Levée quand une suppression viserait une entité encore RÉFÉRENCÉE par une
  * relation obligatoire d'une autre entité.
  *

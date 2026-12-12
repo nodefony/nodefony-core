@@ -8,6 +8,7 @@ import { RequestContext, isPlainObject, redactSecrets } from "nodefony";
 import { writeCount } from "../writeCount";
 import {
   assertOrderOption,
+  assertSelectOption,
   isFieldOperators,
   isUpdateOperators,
   likePatternToRegExp,
@@ -22,7 +23,16 @@ import type {
   IRepository,
   ITransaction,
   RepositoryReadOptions,
+  RepositorySelectOptions,
 } from "@nodefony/orm-core";
+
+/**
+ * Options de lecture telles que l'adapter les reçoit : la lecture entière, ou la
+ * projection du contrat ({@link RepositorySelectOptions}).
+ */
+type ReadOptions = RepositoryReadOptions & {
+  readonly select?: readonly string[] | undefined;
+};
 
 /** Modèle Mongoose à document libre (boundary — typé finement côté repo). */
 type LooseModel = Model<Record<string, unknown>>;
@@ -322,17 +332,53 @@ export class MongooseRepository<T = unknown> implements IRepository<T> {
 
   /** Sérialise un document en objet plat (virtuels inclus → `id`, populates). */
   #plain(doc: { toObject: (o: { virtuals: boolean }) => unknown }): T {
-    // Conversion ASSUMÉE (#575) — frontière du contrat `IRepository<T>` : `T` est
-    // déclaré par l'appelant, et l'hydratation mongoose caste chaque champ selon
-    // le schéma — c'est lui, pas une garde recopiée ici, qui fait foi.
-    return doc.toObject({ virtuals: true }) as T;
+    return this.#asEntity(doc.toObject({ virtuals: true }));
   }
 
-  async find(
-    criteria?: Criteria<T>,
-    options?: RepositoryReadOptions,
-  ): Promise<T[]> {
+  /**
+   * Sérialise un document lu sous projection : les SEULS champs demandés, sous
+   * leur nom du contrat. Mongo rend `_id` sans qu'on le demande, et le virtuel
+   * `id` s'y ajoute : les recopier ferait rendre plus que la projection, et
+   * autre chose que les moteurs SQL.
+   */
+  #projected(
+    doc: { toObject: (o: { virtuals: boolean }) => unknown },
+    select: readonly string[],
+  ): T {
+    const full = doc.toObject({ virtuals: true });
+    const out: Record<string, unknown> = {};
+    if (isPlainObject(full)) {
+      for (const field of select) {
+        if (Object.hasOwn(full, field)) out[field] = full[field];
+      }
+    }
+    return this.#asEntity(out);
+  }
+
+  /**
+   * Frontière du contrat `IRepository<T>` : un objet lu de la base devient `T`.
+   * Conversion ASSUMÉE (#575), en UN seul point — `T` est déclaré par
+   * l'appelant, et l'hydratation mongoose caste chaque champ selon le schéma :
+   * c'est lui, pas une garde recopiée ici, qui fait foi. Sous projection, la
+   * surcharge de `find` retype le résultat en `Pick<T, K>`.
+   */
+  #asEntity(value: unknown): T {
+    return value as T;
+  }
+
+  find<K extends keyof T & string>(
+    criteria: Criteria<T> | undefined,
+    options: RepositorySelectOptions<K>,
+  ): Promise<Pick<T, K>[]>;
+  find(criteria?: Criteria<T>, options?: RepositoryReadOptions): Promise<T[]>;
+  async find(criteria?: Criteria<T>, options?: ReadOptions): Promise<T[]> {
     assertOrderOption(options?.order, this.#model.modelName);
+    assertSelectOption(
+      options?.select,
+      options?.relations,
+      this.#model.modelName,
+    );
+    const select = options?.select;
     const filter = this.#filter(criteria);
     return this.#prof(
       () => this.#descr("find", filter),
@@ -359,6 +405,13 @@ export class MongooseRepository<T = unknown> implements IRepository<T> {
               ]),
             ),
           );
+        }
+        if (select !== undefined) {
+          const projection: Record<string, 1> = {};
+          for (const field of select) projection[this.#resolveField(field)] = 1;
+          query = query.select(projection);
+          const docs = await query.exec();
+          return docs.map((doc) => this.#projected(doc, select));
         }
         const docs = await query.exec();
         return docs.map((doc) => this.#plain(doc));

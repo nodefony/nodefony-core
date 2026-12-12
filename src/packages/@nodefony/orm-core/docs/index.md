@@ -202,6 +202,16 @@ vérifié en casse exacte, parce qu'un `"desc"` minuscule aurait trié à l'**en
 entrée utilisateur (casse, `champ:sens`) appartient à la frontière qui la reçoit — `parsePageQuery`
 le fait —, jamais au repository.
 
+Quand une ligne porte une colonne lourde — un corps de message, une pièce jointe —, la **projection**
+évite de la lire : `find(criteria, { select: ["id", "email"] })` (`IRepository.ts#RepositorySelectOptions`)
+ne lit et ne rend que ces champs, et le résultat est typé `Pick<T, "id" | "email">`. La base ne
+transporte plus la colonne, et ne la trie plus : MySQL refuse un `ORDER BY` dont une ligne dépasse son
+tampon de tri. Un champ projeté inconnu lève `UnknownCriteriaField`, comme dans un critère ; une
+projection vide, mal formée ou combinée à `relations` lève `InvalidSelectOption`
+(`readOptions.ts#assertSelectOption`). C'est un type à part, jamais un champ des options ordinaires :
+une couche qui relaie ces options ne peut pas rendre, par mégarde, des entités tronquées typées comme
+entières.
+
 **4. Le contrat va plus loin que le CRUD scolaire.** `IRepository` (`IRepository.ts#IRepository`) porte
 quinze verbes, pas cinq : les opérations **atomiques** (`upsert`, `increment`, `updateOne`,
 `findOneAndDelete`) sont dans le contrat parce qu'un `SELECT` suivi d'un `UPDATE` est une **course**,
