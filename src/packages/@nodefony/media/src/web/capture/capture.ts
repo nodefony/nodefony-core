@@ -127,12 +127,23 @@ export interface IMp4CaptureResult {
   readonly droppedFrames: number;
   /** Relances de l'encodeur vidéo bloqué ou en erreur. */
   readonly restarts: number;
+  /** Images RÉPÉTÉES faute d'image de la source (voir `repeatedFrames` de la prise). */
+  readonly repeatedFrames: number;
   /** Phrases écrites. */
   readonly cues: number;
 }
 
 export interface IMp4Capture {
   readonly state: CaptureState;
+  /**
+   * Images répétées depuis le départ : la source branchée ne donne plus
+   * d'image (fenêtre cachée ou recouverte, flux qui cale, lecture en pause),
+   * la dernière est reprise toutes les {@link HOLD_S} s, au rythme du son —
+   * la piste vidéo ne s'interrompt jamais, la prise reste lisible partout
+   * (un lecteur MSE ne joue un passage que si chaque piste y a des données).
+   * Il croît : l'image est figée.
+   */
+  readonly repeatedFrames: number;
   /** Secondes écoulées depuis `start()` (horloge du contexte). */
   readonly seconds: number;
   /** Octets écrits jusqu'ici dans la cible. */
@@ -193,6 +204,12 @@ const MAX_QUEUE = 3;
  * encodeur affamé : d'où un seuil long, et borné.
  */
 const STALL_MS = 10_000;
+/**
+ * Sans image de la source depuis `HOLD_S` (s), la dernière est répétée, au
+ * rythme des paquets du son : le fil du worklet n'est pas bridé dans une
+ * fenêtre cachée, contrairement aux rappels d'image et aux minuteurs.
+ */
+export const HOLD_S = 0.5;
 /** Un saut d'instant de média au-delà duquel l'image repart de l'horloge observée (s). */
 const JUMP_S = 0.1;
 /** L'amorçage d'un encodeur AAC-LC, en trames [mesuré : Chrome 158, macOS ; NV ailleurs]. */
@@ -364,6 +381,9 @@ export function createMp4Capture(options: IMp4CaptureOptions): IMp4Capture {
   let held: Omit<ISample, "trackId" | "duration"> | null = null;
   let frames = 0;
   let dropped = 0;
+  /** La dernière image donnée à l'encodeur (une copie, `clone` : sans recopie des pixels), et ses répétitions. */
+  let lastImage: VideoFrame | null = null;
+  let repeated = 0;
   // Phrases.
   let cue: { start: number; text: string; maxS: number } | null = null;
   let cues = 0;
@@ -544,6 +564,9 @@ export function createMp4Capture(options: IMp4CaptureOptions): IMp4Capture {
     });
     audioEncoder.encode(audio);
     audio.close();
+    // Le paquet n'est qu'un battement (non bridé, fenêtre cachée comprise) :
+    // l'heure de la répétition est celle de la prise, maintenant.
+    if (state === "recording") hold(now());
   };
 
   // ── Image ──
@@ -683,11 +706,35 @@ export function createMp4Capture(options: IMp4CaptureOptions): IMp4Capture {
     }
     const out = new VideoFrame(image, { timestamp });
     frame.close();
-    // Une image clé chaque seconde, et après un trou d'une seconde.
+    lastImage?.close();
+    lastImage = out.clone();
+    send(out, timestamp);
+  };
+
+  /** À l'encodeur : une image clé chaque seconde, et après un trou d'une seconde. */
+  const send = (out: VideoFrame, timestamp: number): void => {
     const keyFrame = timestamp - lastKeyUs >= 1e6;
     if (keyFrame) lastKeyUs = timestamp;
-    videoEncoder.encode(out, { keyFrame });
+    videoEncoder?.encode(out, { keyFrame });
     out.close();
+  };
+
+  /**
+   * La source branchée se tait depuis {@link HOLD_S} (`seconds` : le temps
+   * de la prise, maintenant) : sa dernière image est reprise. Encodeur saturé : rien
+   * (la relance a sa propre règle).
+   */
+  const hold = (seconds: number): void => {
+    if (video === null || lastImage === null || videoEncoder === null) return;
+    const timestamp = Math.round(seconds * 1e6);
+    if (
+      timestamp - lastFrameUs < HOLD_S * 1e6 ||
+      videoEncoder.encodeQueueSize > MAX_QUEUE
+    )
+      return;
+    lastFrameUs = timestamp;
+    repeated++;
+    send(new VideoFrame(lastImage, { timestamp }), timestamp);
   };
 
   /**
@@ -764,6 +811,8 @@ export function createMp4Capture(options: IMp4CaptureOptions): IMp4Capture {
     }
     for (const encoder of [audioEncoder, videoEncoder])
       if (encoder !== null && encoder.state !== "closed") encoder.close();
+    lastImage?.close();
+    lastImage = null;
   };
 
   // ── Phrases ──
@@ -814,6 +863,9 @@ export function createMp4Capture(options: IMp4CaptureOptions): IMp4Capture {
     },
     get bytes() {
       return bytes;
+    },
+    get repeatedFrames() {
+      return repeated;
     },
     get audioCodec() {
       return audioCodec;
@@ -984,6 +1036,7 @@ export function createMp4Capture(options: IMp4CaptureOptions): IMp4Capture {
         frames,
         droppedFrames: dropped,
         restarts,
+        repeatedFrames: repeated,
         cues,
       };
     },

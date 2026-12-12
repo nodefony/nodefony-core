@@ -174,6 +174,14 @@ juge ou de la machine : dans cet ordre, avant de soupçonner le code.
    repli sur `FFmpegVideoDecoder` pour un H.264 720 × 576 anamorphosé) ; `video_track_selected`
    « unset » = onglet passé en arrière-plan, l'image n'est plus décodée.
 
+7. **Une prise en segments qui se relit mal** (blocage, retour au début) : relire le manifeste
+   (`EXTINF` arrondis ≤ `EXT-X-TARGETDURATION` ?), puis compter les images PAR segment
+   (`ffprobe -show_entries packet=stream_index,pts_time,duration_time` sur `init.mp4` + le
+   segment) : un segment sans image = la source s'est tue (voir `pieges.md`, « piste
+   muette ») ; une image de plusieurs dizaines de secondes = la même chose, vue de
+   l'écrivain. Le banc « source qui CALE » (`clientMediaCaptureChrome.test.ts`) rejoue ce
+   cas — pause de la `<video>` 4 s, relecture par hls.js jusqu'au bout — en 20 s.
+
 **Les juges qui mentent :**
 
 - **ffmpeg, sortie `null`** : sans `-fps_mode passthrough -enc_time_base:v demux`, il range les

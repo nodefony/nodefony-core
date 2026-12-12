@@ -2875,6 +2875,18 @@ taille), pas sur ces estimations.
   `chunkSeconds` sans échantillon vidéo, morceaux et segments avancent sur
   les autres pistes (le son), ouverts sans point d'accès jusqu'au retour de
   l'image — test : 15 s de vidéo muette, segments continus et bornés.
+  Deuxième essai réel (2026-12-12, deux fenêtres) : la source a donné
+  quelques images éparses, chacune tenue jusqu'à la suivante (une de
+  72,6 s) ; les segments mesurés sur `dts + durée` annonçaient 12 à 18 s
+  pour 1 s de son (RFC 8216 §4.3.3.1 violé), et des segments sans image
+  figeaient la lecture (MSE ne joue un passage que si chaque piste y a des
+  données), hls.js revenant au début. Corrigé à deux niveaux : la prise ne
+  laisse plus la vidéo se taire (`HOLD_S` = 0,5 s : dernière image répétée
+  au battement du son, `repeatedFrames`, « image figée » dans la console) ;
+  le socle mesure les segments sur l'AVANCÉE (plus récent instant reçu),
+  contigus, et coupe un morceau sans image clé à `segmentSeconds` +
+  `SEGMENT_SLACK`. Banc Chrome « source qui CALE » : pause de 4 s, relue
+  par hls.js jusqu'au bout, aucune image de plus de 0,6 s.
 
 ## Capture minimale de la voix (exigée par #624 pour la transcription, Epic #621) [conçu, non instruit ici]
 

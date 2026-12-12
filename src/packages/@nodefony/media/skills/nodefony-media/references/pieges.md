@@ -51,6 +51,18 @@ signe)`, jamais `stepPlacement` puis `place` à la main — sans quoi ni rond po
     fenêtre entière ; `slice()` ce qui doit durer. À l'écriture, l'inverse : les octets sont lus
     à la fermeture du fragment, ne pas réutiliser le tampon avant.
   - **L'extension ne compte pas** : seul le début du fichier décide (`signature` sinon).
+  - **Une piste muette bloque toute la lecture MSE** : un lecteur de navigateur ne joue un
+    passage que si CHAQUE piste y a des données ; un trou d'image fige l'image ET le son, et
+    hls.js revient au début. Une prise ne laisse donc jamais la vidéo se taire :
+    `createMp4Capture` répète la dernière image toutes les `HOLD_S` (0,5 s) au battement du
+    son, et le compte (`repeatedFrames`, qui croît = image figée : à montrer). Causes
+    vues : fenêtre cachée ou recouverte (Chrome bride les rappels d'image et les minuteurs,
+    pas le worklet audio), flux qui cale, lecture en pause.
+  - **Les bornes d'un segment se mesurent sur l'avancée** (le plus récent instant reçu, toutes
+    pistes), jamais sur `dts + durée` : une image tenue longtemps arrive avec une durée
+    démesurée (vu : 72 s) et ferait annoncer 12-18 s pour 1 s de son (RFC 8216 §4.3.3.1
+    violé). `ChunkedMuxer` coupe aussi un morceau sans image clé à `segmentSeconds` +
+    `SEGMENT_SLACK`.
   - **Sans `writeAt`** (cible qui ne revient pas en arrière : flux réseau), la durée totale du
     fichier fragmenté reste inconnue des lecteurs qui ne lisent que l'en-tête.
   - **Sous-titres en `sbtl` par défaut** : QuickTime ne propose que lui ; `textHandler: "text"`

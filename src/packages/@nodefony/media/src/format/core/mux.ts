@@ -21,7 +21,11 @@
  * morceau qui le ferait dépasser ; ce que la fin écrit va dans le dernier. Un
  * format y renonce à ce qui exige un retour en arrière ou un index global
  * (`segmented`). Les bornes se suivent au fil de `write` (aucune allocation
- * par échantillon), sur la piste pilote quand elle parle.
+ * par échantillon) sur l'AVANCÉE de la prise — le plus récent instant reçu,
+ * toutes pistes : un morceau va de la coupure précédente à la sienne, les
+ * segments se suivent sans trou ni chevauchement, et ni une image arrivée
+ * en retard, ni une durée annoncée démesurée (une image tenue 70 s) ne les
+ * faussent.
  *
  * La vidéo qui se TAIT (onglet caché, encodeur figé, machine saturée) ne
  * fige rien : au-delà de {@link PILOT_SILENCE} fois `chunkSeconds` sans un
@@ -48,6 +52,14 @@ export interface IChunkOptions {
   /** En segments (cible `ISegmentSink`) : durée visée d'un segment, en s ; 6 par défaut. */
   readonly segmentSeconds?: number;
 }
+
+/**
+ * En segments, un morceau sans image clé est coupé à `segmentSeconds` + ce
+ * reste (s) : la durée ARRONDIE d'un segment ne doit pas dépasser la cible
+ * (RFC 8216 §4.3.3.1), elle peut donc aller jusqu'à la cible + 0,5 s ; une
+ * image clé en retard (image tenue, `HOLD_S`) coupe d'abord, à l'heure.
+ */
+export const SEGMENT_SLACK = 0.45;
 
 /** Silence de la vidéo, en `chunkSeconds`, au-delà duquel les autres pistes mènent. */
 export const PILOT_SILENCE = 2;
@@ -88,19 +100,22 @@ export abstract class ChunkedMuxer implements IMuxer {
   // ── En segments ──
   readonly #target: ISegmentSink | null;
   readonly #segmentSeconds: number;
-  /** La piste pilote (son id), son échelle ; la vidéo (son id, `-1` sans vidéo). */
+  /** La piste pilote (son id) ; la vidéo (son id, `-1` sans vidéo). */
   #pilot = 0;
-  #scale = 1;
   #video = -1;
   /** Le dernier échantillon de la vidéo, en s (son silence se mesure là). */
   #videoAt = 0;
-  /** Le morceau en attente, sur la piste pilote : premier dts, point d'accès, fin (ticks). */
-  #chunkStart = -1;
-  #chunkKey = false;
-  #chunkEnd = 0;
-  /** Le morceau en attente, toutes pistes : début et fin, en s. */
-  #anyStart = -1;
-  #anyEnd = 0;
+  /** Le morceau en attente : son premier échantillon pilote est-il un point d'accès (`null` : aucun) ? */
+  #chunkKey: boolean | null = null;
+  /**
+   * L'avancée de la prise (plus récent instant reçu) ; le début du morceau
+   * en attente ; la fin annoncée la plus loin, toutes pistes et sur la
+   * pilote (s).
+   */
+  #frontier = 0;
+  #from = -1;
+  #reach = 0;
+  #pilotReach = -1;
   /** Le segment en cours : ses morceaux écrits, leur taille, ses bornes en s. */
   #parts: Uint8Array[] = [];
   #partBytes = 0;
@@ -201,10 +216,7 @@ export abstract class ChunkedMuxer implements IMuxer {
     // La piste pilote : la première vidéo, sinon la première piste.
     const pilot =
       this.tracks.find((t) => t.track.kind === "video") ?? this.tracks.at(0);
-    if (pilot !== undefined) {
-      this.#pilot = pilot.id;
-      this.#scale = pilot.track.timescale;
-    }
+    if (pilot !== undefined) this.#pilot = pilot.id;
     this.#video = this.tracks.find((t) => t.track.kind === "video")?.id ?? -1;
     this.#state = "started";
     await this.header();
@@ -235,52 +247,62 @@ export abstract class ChunkedMuxer implements IMuxer {
     const seconds = dts / scale;
     const video = this.#video;
     if (t.id === video) this.#videoAt = seconds;
-    // Coupé sur une image clé de la vidéo — sauf sans vidéo, ou vidéo muette.
+    // Coupé sur une image clé de la vidéo — sauf sans vidéo, vidéo muette,
+    // ou, en segments, un morceau qui atteint la durée d'un segment (une
+    // image clé en retard ne le fait jamais déborder).
+    const since = seconds - this.#since;
     const due =
-      seconds - this.#since >= this.#seconds &&
-      (video < 0 ||
-        (t.id === video && sample.key) ||
-        seconds - this.#videoAt > PILOT_SILENCE * this.#seconds);
+      (since >= this.#seconds &&
+        (video < 0 ||
+          (t.id === video && sample.key) ||
+          seconds - this.#videoAt > PILOT_SILENCE * this.#seconds)) ||
+      (this.segmented && since >= this.#segmentSeconds + SEGMENT_SLACK);
     if (
       this.#pending.length > 0 &&
       (due || this.#held + sample.data.length > this.#bytes)
     )
-      await this.flush();
+      // Sur une image clé à l'heure, la coupure est l'image même (segments
+      // ouverts exactement sur leur point d'accès) ; sinon, l'avancée.
+      await this.#cut(
+        t.id === video && sample.key && seconds >= this.#segmentEnd
+          ? seconds
+          : Math.max(this.#frontier, seconds),
+      );
     if (this.#pending.length === 0) this.#since = seconds;
     this.#last.set(t.id, dts);
     t.end = dts + sample.duration;
     this.#pending.push({ ...sample, dts });
     this.#held += sample.data.length;
-    // Les bornes du morceau, pilote et toutes pistes : O(1), sans allocation.
-    if (t.id === this.#pilot) {
-      if (this.#chunkStart < 0) {
-        this.#chunkStart = dts;
-        this.#chunkKey = sample.key;
-      }
-      this.#chunkEnd = t.end;
-    }
-    if (this.#anyStart < 0) this.#anyStart = seconds;
+    // Les bornes du morceau : O(1), sans allocation.
+    if (t.id === this.#pilot && this.#chunkKey === null)
+      this.#chunkKey = sample.key;
+    if (this.#from < 0) this.#from = seconds;
+    if (seconds > this.#frontier) this.#frontier = seconds;
     const end = t.end / scale;
-    if (end > this.#anyEnd) this.#anyEnd = end;
+    if (end > this.#reach) this.#reach = end;
+    if (t.id === this.#pilot && end > this.#pilotReach) this.#pilotReach = end;
   }
 
+  /**
+   * Ferme le morceau en attente ; à la fin, il va jusqu'à la fin annoncée de
+   * la pilote (des autres pistes sans elle), un morceau au plus au-delà de
+   * l'avancée.
+   */
   async flush(): Promise<void> {
+    const reach = this.#pilotReach >= 0 ? this.#pilotReach : this.#reach;
+    await this.#cut(
+      Math.max(this.#frontier, Math.min(reach, this.#frontier + this.#seconds)),
+    );
+  }
+
+  /** Ferme le morceau en attente, qui finit à `end` (s, temps de la prise). */
+  async #cut(end: number): Promise<void> {
     if (this.#state !== "started") throw this.fail("state");
     if (this.#pending.length === 0) return;
     const samples = this.#pending;
     this.#pending = [];
     this.#held = 0;
     if (this.#target !== null) {
-      // Mesuré sur la pilote si elle est dans le morceau ; sinon, ou si
-      // elle s'y est tue (les autres pistes la dépassent de plus d'un
-      // morceau), sur toutes les pistes.
-      const piloted = this.#chunkStart >= 0;
-      const start = piloted ? this.#chunkStart / this.#scale : this.#anyStart;
-      const pilotEnd = this.#chunkEnd / this.#scale;
-      const end =
-        piloted && this.#anyEnd - pilotEnd <= this.#seconds
-          ? pilotEnd
-          : this.#anyEnd;
       // Ce morceau ferait dépasser le segment : le segment se ferme avant.
       if (
         this.#segmentStart >= 0 &&
@@ -288,14 +310,15 @@ export abstract class ChunkedMuxer implements IMuxer {
       )
         await this.#closeSegment();
       if (this.#segmentStart < 0) {
-        this.#segmentStart = start;
-        this.#segmentKey = piloted && this.#chunkKey;
+        this.#segmentStart = Math.max(this.#segmentEnd, this.#from);
+        this.#segmentKey = this.#chunkKey === true;
       }
       if (end > this.#segmentEnd) this.#segmentEnd = end;
-      this.#chunkStart = -1;
-      this.#anyStart = -1;
-      this.#anyEnd = 0;
     }
+    this.#chunkKey = null;
+    this.#from = -1;
+    this.#reach = 0;
+    this.#pilotReach = -1;
     await this.chunk(samples);
   }
 

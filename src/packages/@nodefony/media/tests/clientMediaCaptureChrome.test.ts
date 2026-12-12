@@ -816,6 +816,112 @@ describe.skipIf(!runnable)(
       60_000,
     );
 
+    it("la source qui CALE pendant une prise en segments (le cas réel du 12/12 : image tue ≈ 90 s) : l'image est tenue, chaque segment en a, ils s'enchaînent ; relue par `<nodefony-player>` (hls.js) du début à la fin, sans blocage ni retour au départ", async () => {
+      const r = await run<{
+        segments: {
+          kind: string;
+          sequence: number;
+          startS: number;
+          durationS: number;
+          b64: string;
+        }[];
+        result: { seconds: number; repeatedFrames: number; frames: number };
+      }>(`
+        ${PRELUDE}
+        await playing(v, "/other.mp4");
+        const segments = [];
+        const sink = {
+          segment: async (s) => { segments.push({ ...s, b64: await base64(new Blob([s.bytes])) }); },
+          close: async () => undefined,
+        };
+        const capture = Capture.createMp4Capture({ sink, segmentSeconds: 1, audio: { node: fader, context: ctx }, video: v });
+        await capture.start();
+        await sleep(2000);
+        // La source cale : plus aucune image (le son du graphe continue).
+        v.pause();
+        await sleep(4000);
+        await v.play();
+        await sleep(2000);
+        const result = await capture.stop();
+        v.pause();
+        return { segments: segments.map(({ bytes, ...rest }) => rest), result };
+      `);
+      const [init, ...media] = r.segments;
+      expect(init?.kind).toBe("init");
+      // L'image tenue : répétée pendant les 4 s de silence.
+      expect(r.result.repeatedFrames).toBeGreaterThanOrEqual(6);
+      // Les segments s'enchaînent, chacun à sa durée cible arrondie (RFC 8216 §4.3.3.1).
+      // Le premier part du premier échantillon reçu (quelques ms) ; les suivants, du précédent.
+      let at = media[0]?.startS ?? 0;
+      expect(at).toBeLessThan(0.05);
+      for (const m of media) {
+        expect(m.startS).toBeCloseTo(at, 6);
+        expect(Math.round(m.durationS)).toBeLessThanOrEqual(1);
+        at = m.startS + m.durationS;
+      }
+      const all = r.segments.map((x) => Buffer.from(x.b64, "base64"));
+      writeFileSync(join(dir, "stall-init.mp4"), all[0] ?? Buffer.alloc(0));
+      media.forEach((m, i) =>
+        writeFileSync(
+          join(dir, `stall-${m.sequence}.m4s`),
+          all[i + 1] ?? Buffer.alloc(0),
+        ),
+      );
+      const joined = join(dir, "stall.mp4");
+      writeFileSync(joined, Buffer.concat(all));
+      // Chaque segment a des images, et aucune ne tient plus de 0,6 s.
+      const back = await drain(
+        new Mp4Demuxer(bytesSource(new Uint8Array(readFileSync(joined)))),
+      );
+      const vt = back.info.tracks.find((t) => t.kind === "video");
+      const frames = back.samples.filter((x) => x.trackId === vt?.id);
+      const longest =
+        Math.max(...frames.map((x) => x.duration)) / (vt?.timescale ?? 1);
+      expect(longest).toBeLessThanOrEqual(0.6);
+      writeFileSync(
+        join(dir, "stall.m3u8"),
+        eventPlaylist(
+          "stall-init.mp4",
+          media.map((m) => ({
+            uri: `stall-${m.sequence}.m4s`,
+            durationS: m.durationS,
+          })),
+          { targetS: 1, ended: true },
+        ),
+      );
+      // Relue d'un bout à l'autre, à vitesse double : jamais de recul.
+      const played = await run<{
+        times: number[];
+        error: string | null;
+        duration: number;
+      }>(`
+        ${PRELUDE.split("const ctx")[0]}
+        document.body.innerHTML = '<nodefony-player id="s" src="/stall.m3u8" muted></nodefony-player>';
+        const el = document.getElementById("s");
+        await until(() => el.readyState >= 2 || el.state?.error != null, 10000, "première image");
+        el.playbackRate = 2;
+        await el.play().catch(() => undefined);
+        const times = [];
+        const end = performance.now() + 12000;
+        while (performance.now() < end && !el.ended && el.state?.error == null) {
+          times.push(el.currentTime);
+          await sleep(100);
+        }
+        times.push(el.currentTime);
+        return { times, error: el.state?.error == null ? null : el.state.error.code, duration: el.duration };
+      `);
+      const reached = played.times.at(-1) ?? 0;
+      const backs = played.times.filter(
+        (t, i) => i > 0 && t < (played.times[i - 1] ?? 0) - 0.05,
+      );
+      measures.push(
+        `source qui cale : ${r.result.frames} images dont ${r.result.repeatedFrames} répétées ; ${media.length} segments ; image la plus longue ${longest.toFixed(2)} s ; relue jusqu'à ${reached.toFixed(2)} / ${played.duration.toFixed(2)} s, ${backs.length} recul(s), erreur ${played.error ?? "aucune"}`,
+      );
+      expect(played.error).toBeNull();
+      expect(backs).toEqual([]);
+      expect(reached).toBeGreaterThan(played.duration - 0.5);
+    }, 90_000);
+
     it("un `OffscreenCanvas` ; une source non « origin-clean » : `CaptureError` `origin`", async () => {
       const r = await run<{
         offscreen: { frames: number; b64: string };

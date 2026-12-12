@@ -168,6 +168,10 @@ const AVCC = new Uint8Array([
 ]);
 
 class FakeVideoFrame {
+  /** Une copie qui partage l'image (WebCodecs §9.4.5 `clone`). */
+  clone(): FakeVideoFrame {
+    return new FakeVideoFrame(this, { timestamp: this.timestamp });
+  }
   readonly timestamp: number;
   readonly displayWidth: number;
   readonly displayHeight: number;
@@ -852,6 +856,38 @@ describe("prise MP4 — une horloge, celle du contexte", () => {
       [0, 180_000],
       [180_000, 45_000],
     ]);
+  });
+
+  it("la source branchée se TAIT (fenêtre cachée, flux qui cale) : sa dernière image est répétée toutes les 0,5 s au battement du son — la piste vidéo ne s'interrompt jamais ; l'image revenue, elle repart", async () => {
+    const video = fakeVideo();
+    const r = rig({ video: as<HTMLVideoElement>(video) });
+    const capture = createMp4Capture(r.options);
+    await capture.start();
+    // Des images 0,4 s, puis plus rien pendant 3 s ; le son, lui, bat.
+    for (let i = 1; i <= 10; i++) video.show(1000 + i * 40);
+    let frame = ORIGIN_FRAME;
+    for (let i = 0; i < 34; i++) {
+      advance(0.1);
+      node().port.deliver(packet(frame, 4800));
+      frame += 4800;
+    }
+    expect(capture.repeatedFrames).toBeGreaterThanOrEqual(5);
+    // L'image revient.
+    const back = clock.now;
+    for (let i = 1; i <= 5; i++) video.show(back + i * 40, 10 + i * 0.04);
+    advance(0.3);
+    const result = await capture.stop();
+    expect(result.repeatedFrames).toBe(capture.repeatedFrames);
+    const f = await reread(r.sink);
+    const s = f.of("video");
+    // Aucun trou, et aucune image tenue plus de 0,5 s (+ un battement).
+    for (let i = 1; i < s.length; i++)
+      expect((s[i - 1]?.dts ?? 0) + (s[i - 1]?.duration ?? 0)).toBe(s[i]?.dts);
+    expect(Math.max(...s.map((x) => x.duration)) / 90_000).toBeLessThanOrEqual(
+      0.6,
+    );
+    // Les répétitions sont des images de la piste comme les autres, et la source revenue est reprise.
+    expect(result.frames).toBe(11 + result.repeatedFrames + 5);
   });
 
   it("`setVideo(null)` : la dernière image tient jusqu'au retrait, le son continue ; `setVideo(v)` reprend sans trou", async () => {

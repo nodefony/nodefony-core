@@ -356,16 +356,16 @@ capture.setVideo(other); // change de source sans trou ; null : l'image s'arrêt
 const { seconds, bytes, audioCodec, frames } = await capture.stop();
 ```
 
-| Export                                                                                            | Ce que c'est                                                                                                                   |
-| ------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| `createMp4Capture(options)` → `IMp4Capture`                                                       | une prise ; rien ne démarre avant `start()`                                                                                    |
-| `IMp4Capture` : `start()`, `addCue(text, { at?, maxS? })`, `setVideo(src)`, `stop()`              | `stop()` → `IMp4CaptureResult` (`seconds`, `bytes`, `audioCodec`, `videoCodec`, `frames`, `droppedFrames`, `restarts`, `cues`) |
-| `state`, `seconds`, `bytes`, `audioCodec`, `on("state" \| "error" \| "restart", fn)` → désabonner | `idle` → `starting` → `recording` → `stopping` → `stopped`, ou `error`                                                         |
-| `fileSystemSink(handle)` → `Promise<IByteSink>`                                                   | un `FileSystemFileHandle` : `createWritable()`, `writeAt` = `seek` + `write` (la durée réécrite à la fin)                      |
-| `memorySink({ maxBytes? })` → `IMemorySink` (`size`, `blob(type?)`)                               | la mémoire, bornée (256 Mio par défaut) : au-delà, `FormatError` `limit`                                                       |
-| `CaptureError` (`fault` : `CaptureFault`)                                                         | `unsupported`, `video`, `origin`, `state`, `encoder`, `empty` — le message n'est pas du contrat                                |
-| `CaptureSource`                                                                                   | `HTMLVideoElement` \| `HTMLCanvasElement` \| `OffscreenCanvas`                                                                 |
-| `captureWorkletMain`, `captureWorkletSource`, `CAPTURE_PROCESSOR`, `ICaptureScope`                | le processeur de prise du son (texte chargé par `blob:`, comme les vumètres)                                                   |
+| Export                                                                                            | Ce que c'est                                                                                                                                                                                      |
+| ------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `createMp4Capture(options)` → `IMp4Capture`                                                       | une prise ; rien ne démarre avant `start()`                                                                                                                                                       |
+| `IMp4Capture` : `start()`, `addCue(text, { at?, maxS? })`, `setVideo(src)`, `stop()`              | `stop()` → `IMp4CaptureResult` (`seconds`, `bytes`, `audioCodec`, `videoCodec`, `frames`, `droppedFrames`, `restarts`, `repeatedFrames`, `cues`) ; `repeatedFrames` se lit aussi pendant la prise |
+| `state`, `seconds`, `bytes`, `audioCodec`, `on("state" \| "error" \| "restart", fn)` → désabonner | `idle` → `starting` → `recording` → `stopping` → `stopped`, ou `error`                                                                                                                            |
+| `fileSystemSink(handle)` → `Promise<IByteSink>`                                                   | un `FileSystemFileHandle` : `createWritable()`, `writeAt` = `seek` + `write` (la durée réécrite à la fin)                                                                                         |
+| `memorySink({ maxBytes? })` → `IMemorySink` (`size`, `blob(type?)`)                               | la mémoire, bornée (256 Mio par défaut) : au-delà, `FormatError` `limit`                                                                                                                          |
+| `CaptureError` (`fault` : `CaptureFault`)                                                         | `unsupported`, `video`, `origin`, `state`, `encoder`, `empty` — le message n'est pas du contrat                                                                                                   |
+| `CaptureSource`                                                                                   | `HTMLVideoElement` \| `HTMLCanvasElement` \| `OffscreenCanvas`                                                                                                                                    |
+| `captureWorkletMain`, `captureWorkletSource`, `CAPTURE_PROCESSOR`, `ICaptureScope`                | le processeur de prise du son (texte chargé par `blob:`, comme les vumètres)                                                                                                                      |
 
 - **Une horloge, celle du contexte audio.** Le son est pris par un `AudioWorklet` (entrée
   `explicit` à `channels`, aucune sortie) qui date chaque paquet par `currentFrame` (Web Audio
@@ -389,7 +389,9 @@ const { seconds, bytes, audioCodec, frames } = await capture.stop();
   même configuration, image clé ; une fois par 10 s au plus ; `restarts`, évènement `restart`) ; une
   erreur moins de 10 s après la relance, ou une autre description que l'`avcC` écrit en tête :
   `CaptureError` `encoder`. Un encodeur lent qui rend encore n'est jamais relancé. Mesuré au Mac :
-  des silences de l'encodeur matériel de 0,8 à 29 s rattrapés seuls, un autre jamais. Taille et cadence de la source au départ ; une image
+  des silences de l'encodeur matériel de 0,8 à 29 s rattrapés seuls, un autre jamais. **Source
+  muette** (aucune image depuis `HOLD_S`, 0,5 s) : la dernière est répétée au battement du son
+  (`repeatedFrames`) — la piste vidéo ne s'interrompt jamais. Taille et cadence de la source au départ ; une image
   d'une autre taille ensuite (changement de chaîne) est **mise au cadre de départ** par un
   `OffscreenCanvas`, proportions gardées, bandes noires : l'`avcC` est écrit une fois dans le
   `moov`, une autre taille exigerait une autre description dans la même piste.
