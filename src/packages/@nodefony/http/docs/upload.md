@@ -319,7 +319,16 @@ async avatar(@UploadedFile() file: IUploadedFile | undefined) {
 - **Validée à la déclaration** (`framework/nodefony/decorators/routerDecorators.ts#checkedUpload`) :
   entiers ≥ 1, empreinte connue, aucune clé inconnue — une faute de frappe (`maxFilesize`) laisserait
   sinon la route sur la borne de l'application. `uploadDir` et `encoding` restent ceux de la
-  configuration. Exclue avec `bodyStream: true`, dont le corps n'est jamais lu par le pipeline.
+  configuration. Exclue avec `bodyStream: true`, dont le corps n'est jamais lu par le pipeline — un
+  flux se borne par l'option `maxBodySize` (§ « Gros upload sans pic mémoire »).
+
+### Par route — l'option `maxBodySize`
+
+Pour un corps **lu par le pipeline** (JSON, urlencoded, XML, brut), l'option de route `maxBodySize`
+remplace celle de la configuration, dans les deux sens : `@Post("/import", { maxBodySize: 50 *
+1024 ** 2 })` relève le plafond d'une seule route d'import sans relâcher les autres. Entier ≥ 0,
+`0` = illimitée, validé à la déclaration (`framework/nodefony/decorators/routerDecorators.ts#checkedMaxBodySize`).
+Pour un corps **en flux**, c'est la seule borne qui s'applique (§ « Gros upload sans pic mémoire »).
 
 ### Fichiers multipart — `upload.*`
 
@@ -386,14 +395,36 @@ par la RAM, `@Body({ stream: true })` court-circuite le parse et injecte l'`Inco
 `Readable`). Le pipeline sait le sauter en amont via `routeExpectsBodyStream()`
 (`routerDecorators.ts#routeExpectsBodyStream`), mémoïsé sur la route.
 
+Une route **à schéma** écrit la même chose `bodyStream: true` et lit le flux dans `input.body`
+([décorateurs](../../framework/docs/decorateurs.md)) : un seul mécanisme, deux écritures.
+
 ```ts
 // fragment — le contrôleur pipe le flux lui-même (0 parse, 0 pic RAM)
-@Post("/backup")
+@Post("/backup", { maxBodySize: 10 * 1024 ** 3 }) // 10 Gio au plus
 async backup(@Body({ stream: true }) body: NodeJS.ReadableStream) {
   await pipeline(body, createWriteStream("/var/app/backup.tar")); // node:stream/promises
   return this.renderJson({ ok: true });
 }
 ```
+
+**La borne d'un flux se déclare sur la route** : `maxBodySize` de la configuration (1 MiB) ne s'y
+applique pas — une route d'envoi volumineux n'hérite pas du plafond des corps lus. Avec l'option de
+route `maxBodySize` (`framework/nodefony/src/Route.ts#RouteOptions.maxBodySize`) :
+
+- `Content-Length` au-delà de la borne → **413 avant l'action**, sans lire un octet
+  (`context/http/Request.ts#HttpRequest.limitStreamedBody`) ;
+- aucune longueur annoncée (`chunked`, HTTP/2) → le flux remis à l'action est enveloppé et **coupé
+  en 413 pendant le flux** dès qu'il dépasse (`context/http/bodyLimit.ts#BodyLimitStream`) : la
+  lecture de l'action rejette, le pipeline rend l'erreur ;
+- route sans l'option : aucune borne, aucune enveloppe — le flux brut, comme avant.
+
+**Corps que l'action ne lit pas, ou abandonne en route.** Elle peut répondre sans le lire (refus
+métier, doublon déjà reçu) : le pipeline règle alors le corps resté sur le fil comme celui d'un
+refus (RFC 9112 §9.6, `context/http/Response.ts#HttpResponse.settleUnreadStreamBody`) — en HTTP/1.1,
+un corps annoncé d'au plus 256 Kio est vidé et la connexion réutilisée ; au-delà, ou de longueur
+inconnue, la réponse part avec `connection: close` et le serveur ferme sans lire le reste. En
+HTTP/2, `node:http2` ferme lui-même le flux (`RST_STREAM NO_ERROR`) dès la réponse finie. Aucun code
+à écrire dans l'action : ni drainage à la main, ni 411 à exiger.
 
 ## 🔐 Sécurité
 
@@ -437,14 +468,16 @@ pipeline : `npm run test:memory` (skill `nodefony-check-memory-health`).
 
 ## 📜 Normes appliquées
 
-| Domaine                            | Norme                            | Ancrage                                                                              |
-| ---------------------------------- | -------------------------------- | ------------------------------------------------------------------------------------ |
-| Formulaire avec fichiers           | RFC 7578 (`multipart/form-data`) | `parseMultipart()` via busboy (`context/http/Request.ts#HttpRequest.parseMultipart`) |
-| Corps trop gros → 413              | RFC 9110 §15.5.14                | `enforceBodyLimit()` (`context/http/Request.ts#HttpRequest.enforceBodyLimit`)        |
-| 413 en streaming (chunked/menteur) | RFC 9110 §15.5.14                | `Parser.write()` (`context/http/parser.ts#Parser.write`)                             |
-| Bornes multipart → 413             | RFC 9110 §15.5.14                | `stream.on("limit")` (`context/http/Request.ts#HttpRequest.enforceBodyLimit`)        |
-| Défense path traversal (nom temp)  | OWASP — File Upload              | `randomUUID()` (`context/http/Request.ts#HttpRequest.streamMultipart`)               |
-| Charset du corps honoré            | RFC 9110 (Content-Type)          | `getCharset()` (`context/http/Request.ts#HttpRequest.getCharset`)                    |
+| Domaine                            | Norme                            | Ancrage                                                                                     |
+| ---------------------------------- | -------------------------------- | ------------------------------------------------------------------------------------------- |
+| Formulaire avec fichiers           | RFC 7578 (`multipart/form-data`) | `parseMultipart()` via busboy (`context/http/Request.ts#HttpRequest.parseMultipart`)        |
+| Corps trop gros → 413              | RFC 9110 §15.5.14                | `enforceBodyLimit()` (`context/http/Request.ts#HttpRequest.enforceBodyLimit`)               |
+| 413 en streaming (chunked/menteur) | RFC 9110 §15.5.14                | `Parser.write()` (`context/http/parser.ts#Parser.write`)                                    |
+| 413 d'un corps en flux (route)     | RFC 9110 §15.5.14                | `BodyLimitStream` (`context/http/bodyLimit.ts#BodyLimitStream`)                             |
+| Corps non lu : fermer, pas lire    | RFC 9112 §9.6                    | `settleUnreadStreamBody()` (`context/http/Response.ts#HttpResponse.settleUnreadStreamBody`) |
+| Bornes multipart → 413             | RFC 9110 §15.5.14                | `stream.on("limit")` (`context/http/Request.ts#HttpRequest.enforceBodyLimit`)               |
+| Défense path traversal (nom temp)  | OWASP — File Upload              | `randomUUID()` (`context/http/Request.ts#HttpRequest.streamMultipart`)                      |
+| Charset du corps honoré            | RFC 9110 (Content-Type)          | `getCharset()` (`context/http/Request.ts#HttpRequest.getCharset`)                           |
 
 ## ⚠️ Pièges
 
@@ -475,6 +508,8 @@ dans le Markdown).
 | Intégration — content-types | `http/body-content-types.test.ts` — JSON, urlencoded, `@Body("champ")`, XML → `body`                                                                                                                          |
 | Intégration — bornes        | `http/body-limit.test.ts` — sous la limite `200`, `Content-Length` > 1 MiB → `413`, chunked > 1 MiB refusé                                                                                                    |
 | Intégration — flux brut     | `integration/bodyStream.test.ts` — `@Body({ stream })` bout-en-bout (TLS + clair), non-régression `@Body()`                                                                                                   |
+| Intégration — flux borné    | `integration/bodyStreamBounds.test.ts` — `maxBodySize` de route (413 avant l'action, 413 en cours de flux, corps lu), corps non lu (HTTP/1.1, h2c)                                                            |
+| Unitaire — enveloppe        | `unit/bodyLimit.test.ts` — `BodyLimitStream` : borne, détachement, source intacte tant que l'action ne lit pas                                                                                                |
 
 Ce qui **manque** aujourd'hui : pas de banc de **charge** dédié à l'upload (le streaming multipart n'est
 exercé que fonctionnellement), pas de test **d'attaque** (`*.attack.test.ts`) sur le path traversal de

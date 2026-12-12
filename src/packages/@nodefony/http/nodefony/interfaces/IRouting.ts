@@ -40,6 +40,15 @@ export interface IResolvedRoute {
    * la configuration.
    */
   readonly upload?: IRouteUploadOptions | null | undefined;
+  /**
+   * Taille maximale du corps propre à la route (option `maxBodySize`, octets ;
+   * 0 = illimitée). Corps lu par le pipeline : remplace `maxBodySize` de la
+   * configuration. Corps laissé en FLUX (`bodyStream`) : seule borne qui s'y
+   * applique — 413 avant l'action sur un `Content-Length` trop grand, coupure
+   * en cours de flux sans longueur annoncée. `null` ou absent = la
+   * configuration pour un corps lu, aucune borne pour un flux.
+   */
+  readonly maxBodySize?: number | null | undefined;
 }
 
 /**

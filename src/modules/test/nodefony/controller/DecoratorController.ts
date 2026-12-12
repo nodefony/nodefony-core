@@ -124,6 +124,39 @@ class DecoratorController extends Controller {
     return this.renderJson({ isReadable, bytes, parsedKeys });
   }
 
+  // #1270 — corps en flux que l'action REFUSE sans le lire : elle répond tout de
+  // suite. Le sort du corps resté sur le fil (vidé, ou connexion fermée) est
+  // celui du pipeline, pas de l'action.
+  @Post("/body-stream-unread")
+  postBodyStreamUnread(
+    @Body({ stream: true }) _body?: NodeJS.ReadableStream | null,
+  ) {
+    return this.renderJson({ read: false });
+  }
+
+  // #1270 — corps en flux borné par la route : 413 avant l'action sur une
+  // longueur annoncée trop grande, coupure en cours de flux sinon.
+  @Post("/body-stream-bounded", { maxBodySize: 1024 })
+  async postBodyStreamBounded(
+    @Body({ stream: true }) body?: NodeJS.ReadableStream | null,
+  ) {
+    let bytes = 0;
+    if (body != null) {
+      for await (const chunk of body) {
+        bytes +=
+          typeof chunk === "string" ? Buffer.byteLength(chunk) : chunk.length;
+      }
+    }
+    return this.renderJson({ bytes });
+  }
+
+  // #1270 — corps LU par le pipeline : la borne de la route remplace celle de
+  // la configuration (1 Mio par défaut).
+  @Post("/body-bounded", { maxBodySize: 16 })
+  postBodyBounded(@Body() body?: unknown) {
+    return this.renderJson({ body });
+  }
+
   @Post("/mix/{id}")
   mix(
     @Param("id") id: string,

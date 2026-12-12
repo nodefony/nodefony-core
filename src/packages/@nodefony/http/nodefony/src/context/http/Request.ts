@@ -52,6 +52,8 @@ interface IHttpBodyLimits {
 }
 import Session from "../../session/session";
 import HttpError from "../../errors/httpError";
+import { BodyLimitStream } from "./bodyLimit";
+import type { Readable } from "node:stream";
 import {
   resolveForwarded,
   hasForwardingHeaders,
@@ -300,6 +302,8 @@ class HttpRequest {
   // le pré-check Content-Length (enforceBodyLimit) et le compteur streaming
   // (Parser.write).
   maxBodySize: number = 0;
+  /** Enveloppe bornée du corps en flux — posée seulement par {@link limitStreamedBody}. */
+  #streamedBody: BodyLimitStream | null = null;
   data: Buffer = Buffer.alloc(0);
   // F-C : parse d'`Accept` À LA DEMANDE — le chemin JSON nominal ne lit
   // jamais ces valeurs, le parse (regex par media-range) ne se paie qu'au
@@ -508,7 +512,8 @@ class HttpRequest {
    * Lit le plafond du corps et les limites d'envoi tels que les voit CETTE
    * requête : la configuration http, surchargée par le calque que la requête a
    * pu poser avant la lecture du corps (`overlayConfig`, #494), puis par les
-   * bornes que la route déclare pour elle-même (option de route `upload`). La
+   * bornes que la route déclare pour elle-même (options de route `upload` et
+   * `maxBodySize`). La
    * route est déjà résolue à ce moment : une route sans bornes propres
    * n'alloue rien. Hors pipeline (aucun scope ouvert), la configuration du
    * module telle quelle.
@@ -520,9 +525,42 @@ class HttpRequest {
         : (this.context.httpKernel?.module.options as
             IHttpBodyLimits | undefined);
     const base = options?.upload ?? {};
-    const route = this.context.resolver?.route?.upload;
-    this.uploadOption = route ? { ...base, ...route } : base;
-    this.maxBodySize = options?.maxBodySize ?? 0;
+    const route = this.context.resolver?.route;
+    const upload = route?.upload;
+    this.uploadOption = upload ? { ...base, ...upload } : base;
+    this.maxBodySize = route?.maxBodySize ?? options?.maxBodySize ?? 0;
+  }
+
+  /**
+   * Borne un corps laissé en FLUX à l'action (`bodyStream`) par la taille que
+   * la ROUTE déclare (`maxBodySize`) — la configuration ne s'y applique pas :
+   * une route d'envoi volumineux n'a pas à hériter du plafond des corps lus.
+   * Longueur annoncée au-delà de la borne → 413 rendu AVANT l'action ; longueur
+   * inconnue → le flux de l'action est enveloppé ({@link BodyLimitStream}) et
+   * coupé en 413 au dépassement. Route sans borne : une lecture de propriété.
+   *
+   * @returns l'erreur 413 à rendre sans exécuter l'action, sinon `null`.
+   */
+  limitStreamedBody(): HttpError | null {
+    const max = this.context.resolver?.route?.maxBodySize ?? 0;
+    if (max <= 0 || !hasRequestBody(this.method)) return null;
+    this.maxBodySize = max;
+    const refused = this.declaredBodyTooLarge();
+    if (refused !== null) return refused;
+    if (this.headers["content-length"] === undefined) {
+      this.#streamedBody = new BodyLimitStream(this.request, max, this.context);
+    }
+    return null;
+  }
+
+  /**
+   * Le corps tel que l'action le lit quand la route le laisse en flux : le flux
+   * brut de la requête, ou son enveloppe bornée ({@link limitStreamedBody}).
+   *
+   * @returns un flux lisible, jamais lu par le pipeline.
+   */
+  streamedBody(): Readable {
+    return this.#streamedBody ?? this.request;
   }
 
   /**
@@ -535,23 +573,35 @@ class HttpRequest {
    * @throws {HttpError} 413 si `Content-Length` dépasse `maxBodySize`.
    */
   private enforceBodyLimit(): void {
+    const refused = this.declaredBodyTooLarge();
+    if (refused !== null) throw refused;
+  }
+
+  /**
+   * La règle de {@link enforceBodyLimit}, sans lever : partagée avec le corps
+   * en flux ({@link limitStreamedBody}), qui rend son refus au pipeline.
+   *
+   * @returns l'erreur 413 si `Content-Length` dépasse `maxBodySize`, sinon `null`.
+   */
+  private declaredBodyTooLarge(): HttpError | null {
     const max = this.maxBodySize;
     if (max <= 0) {
-      return;
+      return null;
     }
     // Tableau toléré à l'exécution (en-tête dupliqué) malgré le type de Node.
     const cl: string | string[] | undefined = this.headers["content-length"];
     if (cl === undefined) {
-      return;
+      return null;
     }
     const declared = parseInt(typeof cl === "string" ? cl : cl[0], 10);
     if (Number.isFinite(declared) && declared > max) {
-      throw new HttpError(
+      return new HttpError(
         `Request body too large: ${declared} bytes > maxBodySize ${max}`,
         413,
         this.context,
       );
     }
+    return null;
   }
 
   // Pipeline d'entrée du corps de requête. Async PUR (plus de

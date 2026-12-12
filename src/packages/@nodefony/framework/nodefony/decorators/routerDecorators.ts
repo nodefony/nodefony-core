@@ -477,6 +477,33 @@ function checkedUpload(
   return Object.freeze(checked);
 }
 
+/**
+ * Valide l'option de route `maxBodySize` À LA DÉCLARATION : un entier sûr
+ * ≥ 0 (0 = illimitée). Une valeur flottante ou négative laisserait la route
+ * sur une borne que personne n'a écrite.
+ *
+ * @param value - l'option telle que déclarée (absente = la configuration pour
+ *   un corps lu, aucune borne pour un corps en flux).
+ * @param className - classe du contrôleur, nommée dans l'erreur.
+ * @param method - action, nommée dans l'erreur.
+ * @returns la valeur validée, ou `undefined` si l'option est absente.
+ * @throws BootConfigurationError qui nomme l'action et la borne.
+ */
+function checkedMaxBodySize(
+  value: number | undefined,
+  className: string,
+  method: string,
+): number | undefined {
+  if (value === undefined) return undefined;
+  if (!Number.isSafeInteger(value) || value < 0) {
+    throw new BootConfigurationError(
+      `${className}.${method} : « maxBodySize » entier ≥ 0 attendu, en ` +
+        `octets — 0 = illimitée (reçu ${String(value)}).`,
+    );
+  }
+  return value;
+}
+
 /** L'implémentation de {@link route}, sans les surcharges de typage. */
 function defineRoute(
   name: string,
@@ -568,6 +595,11 @@ function defineRoute(
       upload: checkedUpload(
         options.upload,
         options.bodyStream === true,
+        className,
+        propertyKey,
+      ),
+      maxBodySize: checkedMaxBodySize(
+        options.maxBodySize,
         className,
         propertyKey,
       ),
@@ -1602,6 +1634,12 @@ export interface IParamArgContext {
          * n'a pas consommé/parsé ce flux). `undefined` pour les contextes WS.
          */
         request?: Readable | undefined;
+        /**
+         * Le corps tel que l'action le lit quand la route le laisse en flux :
+         * `request`, ou son enveloppe bornée par `maxBodySize` (#1270).
+         * Absent pour les contextes WS.
+         */
+        streamedBody?: (() => Readable) | undefined;
       }
     | null
     | undefined;
@@ -1669,6 +1707,20 @@ function readField(value: unknown, key: string): unknown {
 const EMPTY_PART: Readonly<Record<string, never>> = Object.freeze({});
 
 /**
+ * Le corps en flux remis à l'action — une seule lecture pour les deux voies
+ * (`bodyStream` à schéma, `@Body({ stream: true })`) : l'enveloppe bornée par
+ * `maxBodySize` quand le pipeline en a posé une, sinon le flux brut.
+ *
+ * @param request - la requête du contexte.
+ * @returns le flux, ou `undefined` hors requête HTTP.
+ */
+function streamedBodyOf(
+  request: IParamArgContext["request"],
+): Readable | undefined {
+  return request?.streamedBody?.() ?? request?.request;
+}
+
+/**
  * L'entrée BRUTE d'une action à schéma, lue aux MÊMES sources que les
  * décorateurs de paramètre ({@link readQuery}, {@link readBody}) : pont
  * WebSocket compris. Seule allocation de la voie à schéma : cet objet, propre
@@ -1692,7 +1744,7 @@ export function readRouteInput(
   return {
     params: paramsMap,
     query: readQueryOf(queryOverride, request) ?? EMPTY_PART,
-    body: bodyStream ? request?.request : readInvocationBody(request),
+    body: bodyStream ? streamedBodyOf(request) : readInvocationBody(request),
     headers: request?.headers ?? EMPTY_PART,
   };
 }
@@ -1717,7 +1769,7 @@ function resolveParamArg(meta: ParamMeta, ctx: IParamArgContext): unknown {
       // Le pipeline a sauté le parse pour cette route ; le controller pipe le
       // flux lui-même (gros upload sans pic mémoire).
       if (meta.stream) {
-        return ctx.request?.request;
+        return streamedBodyOf(ctx.request);
       }
       const body = readBody(ctx);
       return meta.key !== undefined ? readField(body, meta.key) : body;

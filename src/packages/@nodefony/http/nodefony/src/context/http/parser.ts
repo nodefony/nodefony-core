@@ -7,6 +7,7 @@ import type {
   ParserOptions as XmlParserOptions,
 } from "xml2js";
 import HttpError from "../../errors/httpError";
+import { bodyTooLarge } from "./bodyLimit";
 
 /** Constructeur du parseur de `xml2js`, chargé à la demande. */
 type XmlParserCtor = typeof XmlParser;
@@ -60,13 +61,7 @@ class Parser {
     const max = this.request.maxBodySize;
     this.received += buffer.length;
     if (max > 0 && this.received > max) {
-      this.fail(
-        new HttpError(
-          `Request body exceeds maxBodySize (${max} bytes)`,
-          413,
-          this.request.context,
-        ),
-      );
+      this.fail(bodyTooLarge(max, this.request.context));
       return buffer;
     }
     this.chunks.push(buffer);

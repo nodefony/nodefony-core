@@ -238,6 +238,15 @@ export interface RouteOptions {
    * garde la valeur de la configuration. Exclu avec `bodyStream: true`.
    */
   upload?: IRouteUploadOptions;
+  /**
+   * Taille maximale du corps de CETTE route, en octets (entier ≥ 0, 0 =
+   * illimitée). Corps lu par le pipeline : remplace `maxBodySize` de la
+   * configuration http. Corps laissé en flux (`bodyStream: true` ou
+   * `@Body({ stream: true })`) : seule borne qui s'y applique — 413 avant
+   * l'action quand `Content-Length` la dépasse, coupure en 413 pendant le flux
+   * quand aucune longueur n'est annoncée.
+   */
+  maxBodySize?: number;
 }
 
 export interface RouteRequirements {
@@ -360,6 +369,8 @@ class Route implements IRoute {
   responseTimeout: number | null = null;
   /** Bornes d'envoi propres à la route. Cf {@link RouteOptions.upload}. */
   upload: IRouteUploadOptions | null = null;
+  /** Taille maximale du corps. Cf {@link RouteOptions.maxBodySize}. */
+  maxBodySize: number | null = null;
   /**
    * P2.9 — Cache mémoïsé : l'action attend-elle le **flux brut** du body
    * (`@Body({ stream:true })`) ? `undefined` = pas encore calculé (résolu au 1er
@@ -406,6 +417,7 @@ class Route implements IRoute {
       this.fallback = obj.fallback ?? false;
       this.responseTimeout = obj.responseTimeout ?? null;
       this.upload = obj.upload ?? null;
+      this.maxBodySize = obj.maxBodySize ?? null;
       this.compile();
     }
     this.generateId();
@@ -765,6 +777,7 @@ class Route implements IRoute {
       fallback: this.fallback,
       responseTimeout: this.responseTimeout,
       upload: this.upload,
+      maxBodySize: this.maxBodySize,
     };
   }
   setDefaults(arg?: Record<string, unknown>) {

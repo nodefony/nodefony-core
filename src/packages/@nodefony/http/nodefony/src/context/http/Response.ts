@@ -1009,6 +1009,7 @@ class HttpResponse {
         this.#apply(headers);
       }
       this.putCorrelationHeaders();
+      this.settleUnreadStreamBody();
       this.setLength();
       this.ensureContentTypeHeader();
       this.applyHeaderPolicy(this.contentTypeForPolicy());
@@ -1212,6 +1213,24 @@ class HttpResponse {
       chunk,
       encoding || this.encoding,
     );
+  }
+
+  /**
+   * Corps lu en flux par l'action (`bodyStream`) et pas entièrement reçu au
+   * moment de répondre — jamais lu, ou abandonné en route : même sort qu'un
+   * corps refusé ({@link closeUnfinishedRequest}). Sans elle, Node vide ce
+   * corps sans borne une fois la réponse écrite et garde la connexion — un
+   * client peut pousser des gigaoctets qu'on lit pour rien (Go borne à 256 Kio
+   * puis ferme ; #1270).
+   *
+   * Une action qui lit ENCORE en répondant (flux bidirectionnel) n'en perd
+   * rien : seul `connection: close` part, la connexion n'est pas réutilisée.
+   * Hors route `bodyStream`, le corps est déjà reçu quand l'action répond : une
+   * lecture de propriété.
+   */
+  protected settleUnreadStreamBody(): void {
+    if (this.context.resolver?.route?.bodyStream !== true) return;
+    this.closeUnfinishedRequest();
   }
 
   /**
