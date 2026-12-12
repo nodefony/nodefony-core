@@ -103,6 +103,18 @@ export interface IHeadlessChrome {
    * une `<video>` vidée ne se relit pas, elle s'affiche (ou non).
    */
   screenshot: () => Promise<string>;
+  /**
+   * Une commande DevTools brute : `page` l'adresse à la page (sa session),
+   * sinon au navigateur (`Browser.*`, `Target.*`). Pour ce qu'`evaluate` ne
+   * fait pas : cacher la page, réduire la fenêtre…
+   */
+  cdp: (
+    method: string,
+    params?: Record<string, unknown>,
+    target?: "page" | "browser",
+  ) => Promise<Record<string, unknown>>;
+  /** L'identifiant de cible de la page (`Target.*`, `Browser.getWindowForTarget`). */
+  readonly targetId: string;
   /** Ferme Chrome (le tue s'il ne répond pas) et efface son profil. Ne lève jamais. */
   close: () => Promise<void>;
 }
@@ -269,6 +281,9 @@ export async function launchChrome(
     await send("Runtime.enable", {}, sessionId);
     return {
       product: String(version.product),
+      targetId: String(created.targetId),
+      cdp: (method, params = {}, target = "page") =>
+        send(method, params, target === "page" ? sessionId : undefined),
       async evaluate<T>(expression: string, timeoutMs = DEFAULT_TIMEOUT_MS) {
         const reply = await send(
           "Runtime.evaluate",

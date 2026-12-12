@@ -105,6 +105,24 @@ export interface IMp4CaptureOptions {
    * absent de son fil) : la prise reprend sur place, sans le dire.
    */
   readonly worker?: boolean;
+  /**
+   * Comment une `<video>` donne ses images :
+   * - `"display"` : chaque image AFFICHÉE (`requestVideoFrameCallback`) —
+   *   chaque image de la source, une fois, à son instant ; mais elle
+   *   s'arrête page cachée (autre onglet, fenêtre réduite ou entièrement
+   *   recouverte ; Chrome : 0 i/s) — l'image se fige ;
+   * - `"stream"` : le flux décodé (`captureStream()`, W3C Media Capture from
+   *   DOM Elements §2 ; lu par `MediaStreamTrackProcessor`, W3C
+   *   mediacapture-transform §3), qui CONTINUE page cachée — mais Chrome
+   *   l'échantillonne à son propre rythme, pas à celui des images : selon la
+   *   phase, une image sur trois doublée et la suivante sautée (mesuré : 57
+   *   et 56 sur 150, une prise sur trois du banc) ;
+   * - `"auto"` (défaut là où la page a les deux : Chrome) : l'affichage tant
+   *   que la page est visible, le flux tant qu'elle est cachée
+   *   (`visibilitychange`) — l'image exacte, et jamais figée.
+   * Ailleurs, et pour un canvas (lu à chaque image d'affichage) : `"display"`.
+   */
+  readonly videoFrames?: "auto" | "stream" | "display";
 }
 
 export interface IMp4CaptureResult {
@@ -143,6 +161,12 @@ export interface IMp4Capture {
   readonly repeatedFrames: number;
   /** Où la prise s'encode, une fois partie (`null` avant) : dans le Worker, ou sur place. */
   readonly encoding: "worker" | "page" | null;
+  /**
+   * D'où viennent EN CE MOMENT les images de la `<video>` suivie : son flux
+   * décodé, ou chaque image affichée (voir `videoFrames` : en `"auto"`, il
+   * change avec la visibilité de la page) ; `null` sans `<video>`.
+   */
+  readonly videoFrames: "stream" | "display" | null;
   /** Secondes écoulées depuis `start()` (horloge du contexte). */
   readonly seconds: number;
   /** Octets écrits jusqu'ici dans la cible. */
@@ -222,6 +246,32 @@ const supported = async <T>(
     }
   }
   return null;
+};
+
+/** `HTMLMediaElement.captureStream()` (W3C Media Capture from DOM Elements §2) : absent de `lib.dom`. */
+interface IStreamElement {
+  captureStream(): MediaStream;
+}
+const streamable = (
+  el: HTMLVideoElement,
+): el is HTMLVideoElement & IStreamElement =>
+  "captureStream" in el && typeof el.captureStream === "function";
+
+/**
+ * `MediaStreamTrackProcessor` (W3C mediacapture-transform §3) : une piste en
+ * flux de `VideoFrame`. La norme le réserve aux Workers ; Chrome l'expose
+ * aussi à la page — c'est là qu'il sert ici, à côté de la `<video>`.
+ */
+interface ITrackProcessor {
+  new (init: { track: MediaStreamTrack }): {
+    readonly readable: ReadableStream<VideoFrame>;
+  };
+}
+const isProcessor = (v: unknown): v is ITrackProcessor =>
+  typeof v === "function";
+const trackProcessor = (): ITrackProcessor | null => {
+  const ctor: unknown = Reflect.get(globalThis, "MediaStreamTrackProcessor");
+  return isProcessor(ctor) ? ctor : null;
 };
 
 /** Une `<video>` (et non un canvas) : elle seule a des images datées. */
@@ -484,6 +534,15 @@ export function createMp4Capture(options: IMp4CaptureOptions): IMp4Capture {
   let offset = NaN;
   /** Le rappel d'image en attente. */
   let callback = 0;
+  /** Le flux décodé suivi (`videoFrames: "stream"`), et la génération de sa lecture. */
+  let stream: MediaStream | null = null;
+  let reader: ReadableStreamDefaultReader<VideoFrame> | null = null;
+  let reading = 0;
+  let frameSource: "stream" | "display" | null = null;
+  const framesMode = options.videoFrames ?? "auto";
+  const processor = framesMode === "display" ? null : trackProcessor();
+  /** La bascule affichage ↔ flux de `"auto"`, sur `visibilitychange`. */
+  let onVisibility: (() => void) | null = null;
   // Phrases : de quoi refuser ici une phrase datée avant la précédente.
   let cueStart: number | null = null;
   let textFloor = 0;
@@ -607,19 +666,26 @@ export function createMp4Capture(options: IMp4CaptureOptions): IMp4Capture {
     el: CaptureSource,
     seconds: number,
     shown?: number,
+    given?: VideoFrame,
+    givenMedia?: number,
   ): void => {
-    if (engine === null || !hasVideo || state === "error") return;
-    let frame: VideoFrame;
-    try {
-      frame = new VideoFrame(el, isVideo(el) ? {} : { timestamp: 0 });
-    } catch {
-      // Pas d'image (élément vidé pendant un changement de chaîne ; canvas
-      // devenu non « origin-clean » : la dernière image tient).
+    if (engine === null || !hasVideo || state === "error") {
+      given?.close();
       return;
     }
+    let frame: VideoFrame;
+    if (given !== undefined) frame = given;
+    else
+      try {
+        frame = new VideoFrame(el, isVideo(el) ? {} : { timestamp: 0 });
+      } catch {
+        // Pas d'image (élément vidé pendant un changement de chaîne ; canvas
+        // devenu non « origin-clean » : la dernière image tient).
+        return;
+      }
     let at = seconds;
     if (isVideo(el)) {
-      const media = frame.timestamp / 1e6;
+      const media = givenMedia ?? frame.timestamp / 1e6;
       if (media === lastMedia) {
         frame.close();
         return;
@@ -660,12 +726,137 @@ export function createMp4Capture(options: IMp4CaptureOptions): IMp4Capture {
       meta?.mediaTime,
     );
   };
+  /**
+   * Le flux décodé d'une `<video>` : chaque image lue est datée à sa lecture
+   * (`now()`), son `timestamp` tenant lieu d'instant de média — une horloge
+   * régulière (40,0 ms d'écart à 25 i/s, mesuré), que `encodeFrame` ancre
+   * comme celle de l'élément, par petites touches. Une nouvelle source
+   * (changement de chaîne) ajoute une piste au flux (Media Capture from DOM
+   * Elements §2 : `addtrack`) : sa lecture remplace la précédente, la
+   * dernière image tenant entre les deux. Le son du flux n'est pas pris : il
+   * entre déjà par le graphe.
+   *
+   * Deux corrections, mesurées dans Chrome :
+   * - le flux redonne la MÊME image tant que la `<video>` n'avance plus
+   *   (pause, direct qui cale : 25 i/s d'une image figée) — n'est prise
+   *   qu'une image dont l'élément a avancé (`currentTime`), sinon la prise
+   *   la tient et la COMPTE (`repeatedFrames` : le voyant « image figée ») ;
+   * - le `timestamp` est l'instant de CAPTURE (pas de 38,2 à 41,9 ms pour
+   *   40) : il est ramené sur la grille de la cadence (`regular`), estimée
+   *   par petites touches, une image manquée comptant pour deux pas.
+   */
+  const follow = (
+    el: HTMLVideoElement & IStreamElement,
+    make: ITrackProcessor,
+  ): void => {
+    const captured = el.captureStream();
+    stream = captured;
+    let seen = NaN;
+    let lastTs = NaN;
+    let grid = NaN;
+    let period = NaN;
+    const regular = (ts: number): number => {
+      const step = ts - lastTs;
+      if (!(step > 0)) {
+        // Le premier, ou un instant qui ne progresse pas : la grille repart de lui.
+        if (Number.isNaN(lastTs) || step < 0) grid = ts;
+        lastTs = ts;
+        return grid;
+      }
+      lastTs = ts;
+      if (!(period > 0)) period = step;
+      const k = Math.max(1, Math.round(step / period));
+      if (k === 1 && Math.abs(step - period) < period / 4)
+        period += (step - period) / 16;
+      const predicted = grid + k * period;
+      const error = ts - predicted;
+      grid = Math.abs(error) < period / 2 ? predicted + error / 32 : ts;
+      return grid;
+    };
+    const read = (track: MediaStreamTrack): void => {
+      const generation = ++reading;
+      lastTs = NaN;
+      period = NaN;
+      void reader?.cancel().catch(() => undefined);
+      const r = new make({ track }).readable.getReader();
+      reader = r;
+      const pump = async (): Promise<void> => {
+        for (;;) {
+          const { value, done } = await r.read();
+          if (done) return;
+          if (generation !== reading) {
+            value.close();
+            return;
+          }
+          const t = el.currentTime;
+          if (t === seen) {
+            value.close();
+            continue;
+          }
+          seen = t;
+          encodeFrame(
+            el,
+            now(),
+            undefined,
+            value,
+            regular(value.timestamp / 1e6),
+          );
+        }
+      };
+      pump().catch(() => undefined);
+    };
+    captured.addEventListener("addtrack", (e: MediaStreamTrackEvent) => {
+      if (stream !== captured) return;
+      if (e.track.kind === "video") read(e.track);
+      else e.track.stop();
+    });
+    for (const t of captured.getAudioTracks()) t.stop();
+    const first = captured.getVideoTracks().at(0);
+    if (first !== undefined) read(first);
+  };
+  const unfollow = (): void => {
+    reading++;
+    void reader?.cancel().catch(() => undefined);
+    reader = null;
+    for (const t of stream?.getTracks() ?? []) t.stop();
+    stream = null;
+  };
   const watch = (el: CaptureSource | null): void => {
     if (video !== null && isVideo(video))
       video.cancelVideoFrameCallback(callback);
     cancelAnimationFrame(raf);
+    unfollow();
+    if (onVisibility !== null)
+      document.removeEventListener("visibilitychange", onVisibility);
+    onVisibility = null;
     video = el;
-    if (el !== null) ask(el);
+    frameSource = null;
+    if (el === null) return;
+    if (isVideo(el) && processor !== null && streamable(el)) {
+      if (framesMode === "stream") {
+        frameSource = "stream";
+        follow(el, processor);
+        return;
+      }
+      const pick = (): void => {
+        if (video !== el) return;
+        el.cancelVideoFrameCallback(callback);
+        unfollow();
+        if (document.visibilityState === "hidden") {
+          frameSource = "stream";
+          follow(el, processor);
+        } else {
+          frameSource = "display";
+          ask(el);
+        }
+      };
+      onVisibility = pick;
+      document.addEventListener("visibilitychange", pick);
+      pick();
+    } else {
+      frameSource = isVideo(el) ? "display" : null;
+      ask(el);
+    }
   };
 
   const capture: IMp4Capture = {
@@ -683,6 +874,9 @@ export function createMp4Capture(options: IMp4CaptureOptions): IMp4Capture {
     },
     get encoding() {
       return engine === null ? null : engine.inWorker ? "worker" : "page";
+    },
+    get videoFrames() {
+      return frameSource;
     },
     get audioCodec() {
       return audioCodec;

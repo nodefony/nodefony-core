@@ -396,6 +396,20 @@ const { seconds, bytes, audioCodec, frames } = await capture.stop();
   d'une autre taille ensuite (changement de chaîne) est **mise au cadre de départ** par un
   `OffscreenCanvas`, proportions gardées, bandes noires : l'`avcC` est écrit une fois dans le
   `moov`, une autre taille exigerait une autre description dans la même piste.
+- **D'où viennent les images d'une `<video>`** (`videoFrames`) : `"display"` — chaque image
+  affichée (`requestVideoFrameCallback`) : chaque image de la source une fois, à son instant,
+  mais elle s'arrête page cachée (autre onglet, fenêtre réduite ou entièrement recouverte) :
+  l'image se fige ; `"stream"` — le flux décodé (`captureStream()` + `MediaStreamTrackProcessor`),
+  qui continue page cachée, mais que Chrome échantillonne à son propre rythme : selon la phase,
+  une image sur trois doublée et la suivante sautée (57 et 56 sur 150, une prise sur trois du banc
+  « QUALITÉ ») ; **`"auto"`, le défaut** là où la page a les deux (Chrome) : l'affichage tant que
+  la page est visible, le flux tant qu'elle est cachée (`visibilitychange`). Mesuré (banc « PAGE
+  cachée », Chrome 158, 12/12) : 126 images posées sur 126 attendues pendant les passages
+  cachés, 11 par l'affichage seul. Le flux redonnant la même image tant que la `<video>`
+  n'avance plus, seule une image dont `currentTime` a changé est prise (une source qui cale
+  reste comptée dans `repeatedFrames`) ; ses instants de capture (38,2 à 41,9 ms pour 40) sont
+  ramenés sur la grille de la cadence. `capture.videoFrames` dit laquelle sert en ce moment.
+  Safari et Firefox : `"display"` seul (l'image cachée de Firefox : nodefony-core#1274).
 - **Réglages de l'encodeur vidéo** : `videoBitrate` (défaut : points CODÉS × 3 bit/s) et
   `videoEncoder` (`latencyMode`, `bitrateMode`, `hardwareAcceleration`, passés tels quels à
   WebCodecs). **Une source anamorphosée se code à sa taille** (SD 720×576 affichée 1024×576 :

@@ -439,7 +439,9 @@ describe.skipIf(!runnable)(
     afterAll(async () => {
       await chrome?.close();
       await home?.close();
-      if (dir !== "") rmSync(dir, { recursive: true, force: true });
+      // `KEEP_BENCH=1` : les prises restent, pour les relire à la main.
+      if (dir !== "" && process.env.KEEP_BENCH !== "1")
+        rmSync(dir, { recursive: true, force: true });
       if (measures.length > 0)
         console.log(
           `\nprise MP4 au banc Chrome — mesures :\n  ${measures.join("\n  ")}\n`,
@@ -760,6 +762,141 @@ describe.skipIf(!runnable)(
       expect(off.length).toBeLessThanOrEqual(Math.floor(ms.length / 10));
       expect(r.result.frames).toBeGreaterThan(90);
     }, 60_000);
+
+    it('la PAGE cachée (un autre onglet au premier plan, puis la fenêtre réduite) : l\'image continue, la prise passant de l\'affichage au flux décodé (`videoFrames: "auto"`) — la lecture à l\'affichage seule (`"display"`) se fige, mesurée à côté', async () => {
+      const take = async (mode: "auto" | "display") => {
+        if (chrome === null) throw new Error("Chrome n'est pas lancé");
+        const pending = run<{
+          result: { seconds: number; frames: number; repeatedFrames: number };
+          sources: string[];
+          hidden: [number, number][];
+          b64: string;
+        }>(
+          `
+          ${PRELUDE}
+          await playing(v, "/flash.mp4");
+          v.loop = true;
+          const sink = Capture.memorySink();
+          const capture = Capture.createMp4Capture({ sink, audio: { node: fader, context: ctx }, video: v, videoFrames: "${mode}" });
+          await capture.start();
+          // Les passages cachés, au temps de la prise.
+          const hidden = [];
+          const sources = [];
+          const seen = () => {
+            if (document.visibilityState === "hidden") {
+              // La prise a déjà basculé : son écouteur passe avant celui-ci.
+              hidden.push([capture.seconds, NaN]);
+              sources.push(capture.videoFrames);
+            }
+            else if (hidden.length > 0) hidden[hidden.length - 1][1] = capture.seconds;
+          };
+          document.addEventListener("visibilitychange", seen);
+          window.benchReady = true;
+          await until(() => window.benchDone === true, 30000, "fin des passages cachés");
+          await sleep(500);
+          document.removeEventListener("visibilitychange", seen);
+          sources.push(capture.videoFrames);
+          const result = await capture.stop();
+          v.pause();
+          window.benchReady = window.benchDone = false;
+          return { result, sources, hidden, b64: await base64(sink.blob()) };
+        `,
+          60_000,
+        );
+        const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+        for (
+          let i = 0;
+          !(await page<boolean>("window.benchReady === true"));
+          i++
+        ) {
+          if (i > 100) throw new Error("la prise ne part pas");
+          await wait(50);
+        }
+        await wait(1000);
+        // A : un autre onglet au premier plan.
+        const other = await chrome.cdp(
+          "Target.createTarget",
+          { url: "about:blank" },
+          "browser",
+        );
+        await chrome.cdp(
+          "Target.activateTarget",
+          { targetId: other.targetId },
+          "browser",
+        );
+        await wait(2500);
+        await chrome.cdp(
+          "Target.closeTarget",
+          { targetId: other.targetId },
+          "browser",
+        );
+        await chrome.cdp(
+          "Target.activateTarget",
+          { targetId: chrome.targetId },
+          "browser",
+        );
+        await wait(1000);
+        // B : la fenêtre réduite.
+        const win = await chrome.cdp(
+          "Browser.getWindowForTarget",
+          { targetId: chrome.targetId },
+          "browser",
+        );
+        await chrome.cdp(
+          "Browser.setWindowBounds",
+          { windowId: win.windowId, bounds: { windowState: "minimized" } },
+          "browser",
+        );
+        await wait(2500);
+        await chrome.cdp(
+          "Browser.setWindowBounds",
+          { windowId: win.windowId, bounds: { windowState: "normal" } },
+          "browser",
+        );
+        await wait(1000);
+        await page("window.benchDone = true");
+        const r = await pending;
+        const file = keep(`hidden-${mode}.mp4`, r.b64);
+        const video = ffprobeStreams(file).find(
+          (x) => x.codec_type === "video",
+        );
+        let at = 0;
+        const starts = ffprobePackets(file)
+          .filter((x) => x.stream === video?.index)
+          .map((x) => {
+            const start = at;
+            at += x.duration / 90_000;
+            return start;
+          });
+        // Les images posées dans les passages cachés, contre celles attendues (25 i/s).
+        const spans = r.hidden.filter(([a, b]) => b > a + 1);
+        const expected = spans.reduce((n, [a, b]) => n + (b - a) * 25, 0);
+        const got = starts.filter((t) =>
+          spans.some(([a, b]) => t >= a && t < b),
+        ).length;
+        measures.push(
+          `page cachée, lecture « ${mode} » (${r.sources.join(" → ")}) : ${spans.length} passages cachés (${spans.map(([a, b]) => `${a.toFixed(1)}→${b.toFixed(1)} s`).join(", ")}) ; ${got} images posées sur ${Math.round(expected)} attendues ; ${r.result.frames} images, ${r.result.repeatedFrames} répétées ; décodage : ${ffmpegDecodeErrors(file).length === 0 ? "aucune erreur" : "ERREURS"}`,
+        );
+        return { r, spans, expected, got, file };
+      };
+      const stream = await take("auto");
+      const shown = await take("display");
+      // Le banc cache vraiment la page (les deux façons), sans quoi il ne prouve rien.
+      expect(stream.spans.length).toBe(2);
+      // Le flux pendant chaque passage caché, l'affichage de nouveau ensuite.
+      expect(stream.r.sources).toEqual(["stream", "stream", "display"]);
+      // Le flux décodé continue page cachée : 127 images posées sur 126 seul
+      // (12/12), 51 sur 127 dans la suite complète — une page cachée reçoit
+      // moins de processeur quand la machine est chargée. L'image figée n'en
+      // pose qu'une par répétition (2 par s, 8 % au plus) : le seuil sépare les
+      // deux sans dépendre de la charge.
+      expect(stream.got).toBeGreaterThanOrEqual(
+        Math.max(stream.expected * 0.25, 2 * shown.got),
+      );
+      expect(ffmpegDecodeErrors(stream.file)).toBe("");
+      // La lecture à l'affichage : mesurée, le défaut que le flux corrige.
+      expect(shown.r.sources).toEqual(["display", "display", "display"]);
+    }, 120_000);
 
     it("l'encodeur vidéo rendu muet (file pleine, plus aucune sortie) : relancé après 10 s, un VRAI encodeur neuf ; même `avcC`, image clé, la piste continue sans trou et se décode sans erreur", async () => {
       const r = await run<{
