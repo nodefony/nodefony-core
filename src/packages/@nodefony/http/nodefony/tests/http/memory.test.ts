@@ -16,6 +16,7 @@ import {
   serverMemory,
   setSyslogRing,
 } from "../helpers/retention.js";
+import { waitForPortHeadroom } from "../helpers/tcpPressure.js";
 
 const BASE = { hostname: "localhost", port: 5152, rejectUnauthorized: false };
 const WSS = "wss://localhost:5152";
@@ -839,6 +840,36 @@ afterAll(async () => {
   const removed = await purgeUploadResidue(snapshot);
   expect(removed, "le serveur a laissé des temporaires d'upload").to.equal(0);
 });
+
+/**
+ * Ports éphémères exigés avant un lot de scénarios, et taille du lot (#1266).
+ *
+ * Sous Windows, chaque connexion fermée garde son port local 120 s en
+ * `TIME_WAIT`, sur une plage de 16 384 : ce fichier, qui ouvre des centaines de
+ * connexions neuves par scénario, épuisait la plage À L'INTÉRIEUR de lui-même
+ * — le dernier scénario tombait en `connect EADDRINUSE`, et la garde par
+ * fichier (`portHeadroom.setup.ts`) ne voit que son début. Le plus gros
+ * scénario en ouvre 1 750 (250 × 7 paliers) : 2 000 par scénario, mesurés une
+ * fois pour `PORT_BATCH` scénarios — la mesure coûte une seconde de `netstat`
+ * sous Windows, et un port rendu entre deux mesures ne fait qu'ajouter de la
+ * marge.
+ */
+const PORT_BATCH = 3;
+const PORTS_NEEDED = PORT_BATCH * 2_000;
+let scenariosSinceMeasure = PORT_BATCH;
+
+// Attendre le FAIT (des ports rendus), jamais un délai fixe — avant le
+// scénario, donc hors de la fenêtre mesurée.
+beforeEach(async () => {
+  if (scenariosSinceMeasure < PORT_BATCH) {
+    scenariosSinceMeasure++;
+    return;
+  }
+  scenariosSinceMeasure = 1;
+  // Relevé imprimé à chaque mesure : le journal de la CI prouve que la garde a
+  // tourné, et dit la marge restante.
+  console.log(await waitForPortHeadroom(5152, PORTS_NEEDED));
+}, 160_000);
 
 describe("Memory leaks — HTTP (requires server)", function () {
   beforeAll(async () => {
