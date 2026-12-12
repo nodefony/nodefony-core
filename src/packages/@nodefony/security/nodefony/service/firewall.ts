@@ -220,7 +220,7 @@ class Firewall extends Service implements IFirewall {
   #roleHierarchy: RoleHierarchyWalker | null = null;
   // Défense CSRF par défaut — null tant que la config CSRF est désactivée.
   #csrf: Csrf | null = null;
-  // Synchronizer token CSRF (`@CsrfProtect`, défense en profondeur opt-in) — null
+  // Synchronizer token CSRF (`@CsrfProtect`, posé sur toute écriture) — null
   // si CSRF désactivé. Construit avec le secret config ou un secret éphémère (dev).
   #csrfTokens: CsrfTokenManager | null = null;
   // Politique CORS — null tant que la config CORS est désactivée.
@@ -1178,7 +1178,7 @@ class Firewall extends Service implements IFirewall {
    *    victime une session sur le compte de l'attaquant (login CSRF, CWE-352). Un
    *    appel de serveur à serveur (canal arrière OIDC) ne porte ni `Sec-Fetch-Site`
    *    ni `Origin` : il passe toujours.
-   *  - **Étape 2 (opt-in)** : sur une mutation `@CsrfProtect`, exige EN PLUS le
+   *  - **Étape 2 (route décorée)** : sur une mutation `@CsrfProtect`, exige EN PLUS le
    *    synchronizer token (en-tête `x-csrf-token` ≡ cookie + HMAC valide).
    *
    * @throws CsrfError (403) — provenance tierce, ou synchronizer token absent/invalide.

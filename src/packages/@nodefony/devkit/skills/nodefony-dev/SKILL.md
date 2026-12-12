@@ -403,6 +403,10 @@ ont leur skill, qui part du symptôme : **`nodefony-troubleshoot`**.
   (le pipeline écrit statut et en-têtes à SON tour), donc le client reçoit **200 avec un corps
   partiel** et croit tenir le fichier complet. Mesuré au banc, pas supposé. Le type MIME se déduit
   de l'extension (`.m3u8` et `.m4s` d'un flux HLS compris) : ne le passe pas à la main.
+- **Un flux RELAYÉ** (une autre API, un processus) : `this.renderStream(source, { headers })` —
+  la source est détruite au départ du client, une erreur avant le premier octet rend la page
+  d'erreur (500, ou le code d'une `HttpError`) — ou la `Response` d'un `fetch()` renvoyée telle
+  quelle (`@nodefony/framework/docs/controller.md`). Jamais une `Response` recomposée à la main.
 - **Un flux à haute fréquence noie le journal** (HLS : un manifeste et un segment par seconde et
   par spectateur). Retire SES chemins du journal, dans la config de l'application :
   `log: { requestLogger: { exclude: ["/hls"] } }` — `/hls` couvre `/hls/…`, jamais `/hlsx`,

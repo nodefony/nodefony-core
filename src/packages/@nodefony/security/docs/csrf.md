@@ -20,7 +20,7 @@ tags:
   ]
 version: "doc"
 status: stable
-updated: 2026-07-19
+updated: 2026-12-12
 source: "src/packages/@nodefony/security/docs/csrf.md"
 ---
 
@@ -28,8 +28,9 @@ source: "src/packages/@nodefony/security/docs/csrf.md"
 
 > Le CSRF fait exécuter au navigateur d'une victime **déjà authentifiée** une mutation qu'elle n'a
 > pas voulue (son cookie de session part automatiquement). Nodefony défend en **deux couches** : une
-> défense **globale** par _Fetch Metadata_ (le navigateur tamponne lui-même la provenance), et une
-> défense **en profondeur opt-in** par _synchronizer token_ signé (`@CsrfProtect`, double-submit).
+> défense **globale** par _Fetch Metadata_ (le navigateur tamponne lui-même la provenance), et un
+> _synchronizer token_ signé (`@CsrfProtect`, double-submit) **exigé sur toute action qui écrit** —
+> `create entity` le pose sur chaque écriture.
 > Ancré sur `src/packages/@nodefony/security/nodefony/service/csrf.ts` et `src/csrfToken.ts`.
 
 📍 [Documentation](../../../../../docs/index.md) › [Sécurité](index.md) › **CSRF**
@@ -114,18 +115,25 @@ contrôleur** : l'attaque meurt sans avoir touché ton code.
   attaquant ne coûte ni lecture de session ni authentification).
 - **Logique pure** : la classe `Csrf` est synchrone, sans I/O ni allocation sur le hot-path —
   testable sans serveur, instanciée une fois au boot (`csrf.ts#Csrf`).
-- La couche 2 (`@CsrfProtect`) est la ceinture-et-bretelles des mutations à haute valeur ; la
-  couche 3 côté cookies (attribut `SameSite`) reste portée par les émetteurs de cookies.
+- **La provenance n'est pas une preuve d'intention** : la couche 1 distingue les SITES, pas les
+  intentions, et un programme qui n'envoie aucun en-tête de navigateur la traverse. D'où la règle :
+  **toute action qui écrit porte `@CsrfProtect`** (couche 2) — les deux couches se cumulent, l'une ne
+  remplace jamais l'autre. La couche 3 côté cookies (attribut `SameSite`) reste portée par les
+  émetteurs de cookies.
 
 ## 🚀 Démarrage rapide
 
 ### Dans une app `nodefony create app`, la couche 1 est DÉJÀ active
 
 Rien à écrire ni à configurer : toute mutation dont la provenance est un site tiers reçoit **403**,
-sur toutes tes routes. Les clients non-navigateurs (curl, CI) passent — ils n'embarquent pas les
-cookies d'une victime, ils sont hors vecteur (`csrf.ts#Csrf.enforce`).
+sur toutes tes routes. Un client qui n'est pas un navigateur (curl, CI) la traverse : sans en-tête
+de provenance, elle n'a rien à juger (`csrf.ts#Csrf.enforce`). C'est pourquoi elle ne suffit pas
+seule sur une écriture.
 
-### Opt-in couche 2 : `@CsrfProtect` sur une mutation à haute valeur
+### Couche 2 : `@CsrfProtect` sur chaque action qui écrit
+
+`npx nodefony create entity` la pose déjà sur POST, PUT, PATCH et DELETE ; une lecture n'en porte pas.
+Sur un controller écrit à la main :
 
 Les décorateurs `CsrfProtect`/`CsrfExempt` sont exportés par `@nodefony/framework` (`framework/index.ts`) :
 
@@ -224,22 +232,25 @@ curl -si -b /tmp/jar -H "x-csrf-token: $TOKEN" \
 
 ## ⚙️ Choisir sa défense — trois situations
 
-### Situation 1 — l'app web classique : la couche 1 suffit (défaut)
+### Situation 1 — ce que la couche 1 seule tranche (route sans `@CsrfProtect`)
 
-Ton SPA + BFF session sert des utilisateurs connectés ; tu ne veux **aucune friction**. Rien à
-configurer : le navigateur tamponne la provenance, le serveur tranche.
+Une lecture, ou une écriture qu'on aurait oublié de décorer : seule la provenance juge. Elle arrête
+le site tiers — pas un programme.
 
-| Le client envoie…                                        | Couche 1 (provenance)        | Résultat |
-| -------------------------------------------------------- | ---------------------------- | :------: |
-| SPA same-origin, cookie de session                       | `same-origin` → passe        | **200**  |
-| `evil.site` (form auto-soumis, cookie embarqué de force) | `cross-site`                 | **403**  |
-| curl / script CI (aucun en-tête navigateur)              | non-navigateur, hors vecteur | **200**  |
+| Le client envoie…                                        | Couche 1 (provenance) | Résultat |
+| -------------------------------------------------------- | --------------------- | :------: |
+| SPA same-origin, cookie de session                       | `same-origin` → passe | **200**  |
+| `evil.site` (form auto-soumis, cookie embarqué de force) | `cross-site`          | **403**  |
+| curl / script CI (aucun en-tête navigateur)              | rien à juger → passe  | **200**  |
 
-### Situation 2 — mutation à haute valeur : ajouter `@CsrfProtect`
+La dernière ligne est la raison de la règle. Mesuré au banc : un agent avait conclu « le pare-feu
+vérifie déjà `Sec-Fetch-Site` », n'avait posé aucun jeton, et un `POST` sans jeton rendait `201`.
 
-Changement d'email/mot de passe, virement : tu veux que la mutation tienne **même si** un signal de
-provenance manque (proxy qui strippe, navigateur ancien, valeur `Sec-Fetch-Site` future). Le token
-prouve l'**intention** en plus de la provenance :
+### Situation 2 — toute action qui écrit : `@CsrfProtect` (la règle)
+
+Le jeton prouve l'**intention** en plus de la provenance, et la mutation tient **même si** un signal
+de provenance manque (proxy qui retire les en-têtes, navigateur ancien, valeur `Sec-Fetch-Site`
+future) :
 
 | Le client envoie…                              | Couche 1 | Couche 2 (token)      | Résultat |
 | ---------------------------------------------- | -------- | --------------------- | :------: |

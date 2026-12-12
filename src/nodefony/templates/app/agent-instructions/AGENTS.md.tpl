@@ -44,8 +44,9 @@
 > **Tu SERS un fichier ?** Trois façades, jamais `createReadStream` à la main :
 > `this.renderMediaStream(f)` pour un média qu'on parcourt (`Range` → 206),
 > `this.streamFile(f)` pour le fichier entier, `this.renderFileDownload(f)` pour
-> forcer le téléchargement. Le faire soi-même rend une réponse que le client ne
-> peut pas lire — le détail, plus bas, est MESURÉ.
+> forcer le téléchargement. Un flux RELAYÉ : `this.renderStream(source, { headers })`,
+> ou la `Response` d'un `fetch()` renvoyée telle quelle. Le faire soi-même rend
+> une réponse que le client ne peut pas lire — mesuré : skill `nodefony-dev`.
 
 ## Générateurs — appelle-les, ne recompose jamais leur sortie de mémoire
 
@@ -70,6 +71,9 @@ que tu as raté une commande de la table ci-dessus :
 | `nodefony/command/`              | `npx nodefony create command <action> [--module <m>]`                    |
 | `modules/<nom>/` (module entier) | `npx nodefony create module <nom>`                                       |
 
+Elle vise la CRÉATION d'un fichier : une action ajoutée à un controller existant
+s'écrit à la main.
+
 Le code écrit à la main compile souvent — c'est tout le piège. Il diverge du
 gabarit courant, et cette divergence ne se voit qu'à la première montée de
 version. `npx nodefony create --help` liste les générateurs de CETTE version : la
@@ -88,11 +92,8 @@ Un champ est NON NUL par défaut ; le `?` l'autorise (le `!` est REFUSÉ, jamais
 ignoré), `:index` pose l'index, `:unique` l'unicité, `=<valeur>` fixe
 la valeur par défaut, `enum(a,b)` borne les valeurs admises, et
 `ref:<Entité>` crée la colonne de jointure **avec** son index. Les types portent
-leur taille (`string(120)`, `char(2)`, `decimal(10,2)`). Un index de TABLE couvre
-plusieurs colonnes et se répète : `--index "siteId,createdAt"`, `--unique "a,b"`.
-Un `enum` rend la MÊME colonne sur les trois moteurs (pas de type SQL nommé, qui
-exigerait une migration) : c'est le type TypeScript et le schéma Zod qui la
-bornent — donc sur TOUS les transports, REST comme socket.
+leur taille (`string(120)`, `char(2)`, `decimal(10,2)`). Le reste de la
+grammaire : skill `nodefony-add-crud`.
 
 Table DÉJÀ en base : `--table`, `--column-case snake`, `--id-name` font suivre le
 SQL seul, le TypeScript garde `id` — skill `nodefony-add-crud`.

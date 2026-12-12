@@ -615,7 +615,7 @@ const SECURITY_SCOPES_METADATA = "nodefony:security:scopes";
 // Directives CSP additionnelles par action (@Csp). Posées sur le ctor (classe) ou
 // le prototype keyé par nom (méthode), comme les clauses @IsGranted.
 const CSP_DIRECTIVES_METADATA = "nodefony:csp:directives";
-// CSRF par action : @CsrfProtect (opt-in synchronizer token) / @CsrfExempt (opt-out
+// CSRF par action : @CsrfProtect (synchronizer token, sur toute écriture) / @CsrfExempt (opt-out
 // de la défense CSRF en gardant l'auth). Marqueurs booléens classe + méthode.
 const CSRF_PROTECT_METADATA = "nodefony:csrf:protect";
 const CSRF_EXEMPT_METADATA = "nodefony:csrf:exempt";
@@ -1415,10 +1415,12 @@ function booleanMarkerDecorator(markerKey: string) {
 }
 
 /**
- * `@CsrfProtect()` — opt-IN à la défense CSRF **synchronizer token** (double-submit
- * signé HMAC) EN PLUS de la défense globale Fetch Metadata/Origin (étape 1, toujours
- * active). Pour les mutations à haute valeur (changement de mot de passe, virement) :
- * une requête sûre vers la route SÈME le cookie lisible `csrf-token` ; la mutation
+ * `@CsrfProtect()` — exige le **synchronizer token** CSRF (double-submit signé HMAC)
+ * EN PLUS de la défense globale Fetch Metadata/Origin (étape 1, toujours active).
+ * À poser sur TOUTE action qui écrit : la provenance distingue les sites, pas les
+ * intentions — un programme sans en-tête de navigateur traverse l'étape 1
+ * (`create entity` le pose sur chaque écriture ; une lecture n'en porte pas).
+ * Une requête sûre vers la route SÈME le cookie lisible `csrf-token` ; la mutation
  * DOIT rejouer ce token dans l'en-tête `x-csrf-token` (sinon 403). Classe = toutes
  * les actions. N'écrit qu'un marqueur (0 import `@nodefony/security`, 0 cycle).
  */
