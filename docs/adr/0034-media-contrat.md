@@ -2208,8 +2208,9 @@ détail : `skill/references/api.md`, « `nodefony/media/web/capture` ».
 - **Essayé, sans effet sur le Mac, retiré** : un filet qui reprenait l'image
   à l'image d'affichage quand le rappel d'image se taisait ; au Mac, 21,4 i/s
   et des trous de 80 ms à 1,9 s par grappes aux changements d'onglet et à la
-  frappe — des images non prises quand le fil principal est occupé, cause à
-  instruire.
+  frappe. Cause établie ensuite (bloc suivant) : ni la page ni le fil
+  principal, mais la file de l'encodeur pleine — machine chargée, ou encodeur
+  affamé.
 - **Départ, corrigé** : le premier module de worklet d'un contexte fait
   passer le rendu sur le fil du worklet ~30 ms après `addModule` ; l'horloge
   du graphe y recule de 35 à 65 ms sur `performance`, et pendant ~20 à 45 ms
@@ -2279,6 +2280,38 @@ détail : `skill/references/api.md`, « `nodefony/media/web/capture` ».
 - **Reste pour `#enregistrements`** : écrire vers le serveur (une
   `IByteSink` en flux), relire et ranger les prises, importer un `.vtt`, la
   scène (#1229) sur cette entrée.
+
+#### Enregistrer en MP4 : la mise au point sur la machine réelle [mesuré du 2026-12-11 au 2026-12-12]
+
+Prises de l'auteur au Mac (Intel i9-8950HK, Chrome 158), relues par ffprobe ;
+la méthode, les scripts et les juges qui mentent sont dans
+`skill/references/mesures.md`, « Juger une prise faite sur la machine
+réelle ». Ce qui a été cru, puis réfuté — à ne pas rechercher une seconde
+fois :
+
+| Hypothèse                                                   | Verdict       | La mesure                                                                                                                             |
+| ----------------------------------------------------------- | ------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| la `<video>` cachée (`display:none`) ne donne plus d'image  | réfutée       | 20-30 s cachée : 25,0 i/s parfaits ; seules les BASCULES perdaient des images, et le filet qui les visait n'a rien changé             |
+| le fil principal, occupé, saute des images                  | réfutée       | 2 218 rappels d'image en 90 s, 33 manqués, 1,5 s bloquée au total, pendant une prise qui en perdait 1 032                             |
+| deux horloges d'image qui divergent (direct HLS)            | réfutée       | `mediaTime` = `VideoFrame.timestamp` à 0,000 s près, 496 images                                                                       |
+| un défaut du fichier (« dts 314 >= 314 »)                   | réfutée       | aucun paquet de durée nulle ni en recul ; le juge ffmpeg arrondissait au pas estimé du flux                                           |
+| un défaut de structure (`mfro` absent, ComplianceWarden)    | réfutée       | même erreur sur un fichier de ffmpeg ; défaut de l'outil, signalé (gpac/ComplianceWarden#114)                                         |
+| la file de l'encodeur pleine, machine chargée               | **établie**   | charge 98 : 7,5 i/s, 597 sautées en 35 s ; conteneurs de développement arrêtés : 24,87 i/s, 7 sautées                                 |
+| l'encodeur matériel affamé pendant la rotation 3D au casque | **à mesurer** | machine calme, fil principal libre : plus aucune image de 45 à 74 s, puis reprise seule ; cause supposée : le rendu HRTF en mouvement |
+
+**Ce qui reste à mesurer** : la part du rendu HRTF (D14) quand une source
+bouge. Protocole : mode casque, console qui joue, 15 s source immobile, 30 s
+de rotation continue, 15 s fenêtre de placement fermée ; relevé fil par fil
+du processus de la page (`ps -M` : le fil audio temps réel, le fil
+principal) et du processus graphique. Si le fil audio grimpe pendant la
+rotation : le même rendu autrement (haut-parleurs virtuels fixes, la source
+ne déplaçant que des gains), à décider. La capture dans un worker n'y
+répondrait pas (fil principal libre) : elle reste prévue avec le master image
+(D16).
+
+**Côté application, pas de la lib** : une chaîne qui tombe retire sa tranche
+de la console sans le dire ailleurs que dans l'onglet des sources ; à
+signaler dans la console.
 
 ### D16 — L'image dans la console : une source, trois formes [décidé par l'auteur le 2026-12-11 ; conçu]
 
@@ -2437,9 +2470,15 @@ l'état protégé complet, les tranches compactes et téléphone). La tranche
 de référence reste `ConsoleStrip.svelte` : l'image lui AJOUTE une
 vignette, PRÊT / ANTENNE et un type image, elle ne lui retire rien.
 
-**Ordre** : 1. REC MP4 (D15, en cours) ; 2. master image et tranches à
-image (chaîne, webcam, fichier) ; 3. partage d'écran et canvas ; 4. le
-pont de visio, avec #1096 et #1098.
+**Ordre, revu par l'auteur le 2026-12-11** (remplace 1 REC MP4 → 2 master
+image → 3 écran et canvas → 4 pont de visio) : 1. REC MP4 (D15, livré) ; 2. un fichier comme source de la console (#1227, étape 3) ; 3. les prises
+MP4 de la console dans les enregistrements de l'application ; 4. la scène
+(#1229, son et placements) ; 5. master image et tranches à image ; 6. le
+partage d'écran seul, en version courte ; 7. la migration vers le core. Le
+pont de visio, la matrice et les sorties image auxiliaires (#1096, #1098)
+sont traités avec mediasoup, dans le core, après la migration ; le master
+image sera conçu hors du fil principal (worker), l'enregistreur y prenant
+ses images.
 
 ## Capture minimale de la voix (exigée par #624 pour la transcription, Epic #621) [conçu, non instruit ici]
 

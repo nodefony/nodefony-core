@@ -145,3 +145,50 @@ Détail du § 7 du `SKILL.md`.
     parfois une horloge audio figée et une sortie muette ; le vrai Chrome essaie le décodeur
     matériel puis le logiciel. Un refus de décodage se juge dans le vrai navigateur, par
     `chrome://media-internals` (ou DevTools, onglet Media), seul juge.
+
+## Juger une prise faite sur la machine réelle
+
+Mesuré du 2026-12-11 au 2026-12-12 sur des prises REC MP4 (`web/capture`) au Mac (Intel,
+Chrome 158). Une soirée entière a été perdue à chercher dans la lib des défauts qui venaient du
+juge ou de la machine : dans cet ordre, avant de soupçonner le code.
+
+1. **La machine.** `uptime` et `ps -axro %cpu,comm | head` AVANT la prise. Une charge de 98 sur 12
+   fils (conteneurs de développement d'un autre dépôt, machine virtuelle à 230-350 %) a donné
+   7,5 i/s et 597 images sautées en 35 s ; la même prise, conteneurs arrêtés : 24,87 i/s, 1 116
+   écarts sur 1 119 à 40 ms. La suite de tests d'un agent, ses bancs Chrome, les vérifications
+   automatiques d'une autre session (lint, typecheck) montent la charge à 300-500 : aucune
+   mesure pendant qu'ils tournent.
+2. **Le fichier.** `ffprobe -show_entries packet=pts_time,duration_time,flags` : les écarts entre
+   images sont-ils des multiples exacts de l'image (40 ms à 25 i/s) ? Oui → des images
+   **jamais prises** ; non → un problème de cadence.
+3. **La page.** [`scripts/page-frames.js`](../scripts/page-frames.js), collé dans la console du
+   navigateur pendant la prise : images signalées par la vidéo, blocages de plus de 80 ms. Si la
+   page a fourni les images (au Mac : 2 218 rappels en 90 s, 33 manqués, 1,5 s bloquée), ce
+   n'est ni la page ni le fil principal.
+4. **L'encodeur.** Le compteur d'images sautées de la prise (file de l'encodeur pleine) et ses
+   relances : un nombre élevé machine calme = encodeur affamé ou bloqué.
+5. **Les horloges.** [`scripts/frame-clocks.js`](../scripts/frame-clocks.js) : `mediaTime` du
+   rappel d'image et `timestamp` d'un `VideoFrame` pris sur la vidéo (direct HLS par hls.js :
+   identiques à 0,000 s près sur 496 images — hypothèse « deux horloges » réfutée).
+6. **Le navigateur.** `chrome://media-internals` : quel décodeur (au Mac, VideoToolbox puis
+   repli sur `FFmpegVideoDecoder` pour un H.264 720 × 576 anamorphosé) ; `video_track_selected`
+   « unset » = onglet passé en arrière-plan, l'image n'est plus décodée.
+
+**Les juges qui mentent :**
+
+- **ffmpeg, sortie `null`** : sans `-fps_mode passthrough -enc_time_base:v demux`, il range les
+  images sur la cadence estimée du flux et signale « non monotonically increasing dts » dès que
+  deux images sont plus proches qu'un pas — un fichier à cadence variable (image tenue, prise
+  de console) est déclaré défectueux sans l'être. `scripts/decode-check.mjs` les passe.
+- **ComplianceWarden** (GPAC, règles `isobmff`, version en ligne v37) : « Wrong arity for boxes
+  { mfro } in parents { mfra } … found 0 » sur TOUT MP4 fragmenté qui a un `mfra`, ceux de
+  ffmpeg compris — `mfra` absent de sa liste de boîtes à enfants (`getParseFunction`,
+  `src/core/common_boxes.cpp`), règle `tfra` `{0,1}` marquée `TODO`. Signalé :
+  gpac/ComplianceWarden#114. Pas un juge de nos tests tant que ce n'est pas corrigé ; un
+  contrôle ponctuel reste utile pour le reste de la structure.
+- **Le banc sans écran** ne reproduit ni le rappel d'image muet aux bascules d'affichage, ni
+  l'encodeur matériel qui cale (24 encodeurs 1080p : lents, jamais muets) : ces défauts ne se
+  voient que sur la vraie machine.
+- **VLC 3.0** se fige (« buffer deadlock ») sur un MP4 fragmenté dont une piste est écrite très
+  en retard sur les autres — QuickTime et Chrome le lisent : un lecteur tolérant ne prouve pas
+  l'entrelacement.
