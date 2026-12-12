@@ -2726,6 +2726,32 @@ doit pas s'y adosser.
   N Go, effacer les plus anciens), **déclenchement** (une mémoire circulaire
   de quelques segments, versée au support au déclic).
 
+#### Les profils d'encodage : la taille se règle à la source
+
+Le découpage ne change pas la taille ; le débit et le codec, si. La lib les
+prend déjà en option (`videoBitrate`, son AAC ou Opus) ; D17 les range en
+**profils** nommés, chacun vérifié par `isConfigSupported` (W3C WebCodecs)
+avant la prise, jamais supposé.
+
+| Profil         | Image                                            | Son                                               | Pour                                                |
+| -------------- | ------------------------------------------------ | ------------------------------------------------- | --------------------------------------------------- |
+| **conférence** | H.264, débit **variable** et bas (`bitrateMode`) | Opus, débit de parole (RFC 6716)                  | visages, diapositives : peu de mouvement            |
+| **TV**         | H.264, débit actuel (largeur × hauteur × 3)      | AAC (`mp4a.40.2`)                                 | image qui bouge beaucoup                            |
+| **scène**      | —                                                | PCM 24 bits par piste, tout codec en option (D15) | #1229                                               |
+| **compact**    | AV1 ou VP9, si le navigateur sait les encoder    | Opus                                              | archives longues ; ne se relit pas sur tout lecteur |
+
+**Estimations pour trois heures** (non mesurées ; gains par codec : ordres de
+grandeur courants, à vérifier ici) : profil TV actuel ≈ 2,6 Go ; conférence
+(≈ 1 Mbit/s + Opus 48 kbit/s) ≈ 1,4 Go ; compact AV1 (≈ 0,5 Mbit/s) ≈ 0,7 Go.
+
+**Deux limites [constat du banc] :** un encodeur logiciel (AV1 sans aide
+matérielle) charge le processeur, et le poste du banc a déjà sauté des images
+une fois chargé ; le décodeur matériel du serveur du banc (Raspberry Pi 3) ne
+lit que le H.264. D'où **H.264 par défaut**, les autres codecs en option avec
+l'avertissement « ne se relit pas partout ». Les valeurs de chaque profil se
+fixent **par mesure** sur une vraie prise (lisibilité des diapositives,
+taille), pas sur ces estimations.
+
 #### Écarté
 
 - **Un seul fichier écrit d'un bout à l'autre, avec retour en arrière**
@@ -2766,6 +2792,9 @@ doit pas s'y adosser.
 5. File pleine : arrêt et refus codé.
 6. Le partage ici / dans le core ci-dessus.
 7. La copie sur le disque du poste en option, désactivée par défaut.
+8. Les profils d'encodage (conférence, TV, scène, compact) : H.264 par
+   défaut, AV1 / VP9 en option quand le navigateur sait les encoder, valeurs
+   fixées par mesure.
 
 ## Capture minimale de la voix (exigée par #624 pour la transcription, Epic #621) [conçu, non instruit ici]
 
