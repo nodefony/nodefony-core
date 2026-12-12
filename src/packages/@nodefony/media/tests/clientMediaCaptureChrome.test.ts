@@ -375,6 +375,36 @@ describe.skipIf(!runnable)(
         ],
         dir,
       );
+      // La source TV HD telle que la console la reçoit : 1440×1080 affichée
+      // 1920×1080 (SAR 4:3, la HD recopiée sans ré-encodage), 25 i/s.
+      ffmpeg(
+        [
+          "-f",
+          "lavfi",
+          "-i",
+          "testsrc2=size=1440x1080:rate=25:duration=14",
+          "-f",
+          "lavfi",
+          "-i",
+          "sine=f=440:sample_rate=48000:duration=14",
+          "-vf",
+          "setsar=4/3",
+          "-c:v",
+          "libx264",
+          "-preset",
+          "ultrafast",
+          "-pix_fmt",
+          "yuv420p",
+          "-g",
+          "25",
+          "-c:a",
+          "aac",
+          "-movflags",
+          "+faststart",
+          "hd.mp4",
+        ],
+        dir,
+      );
       // La source TV telle que la console la reçoit : SD 720×576 anamorphosée
       // (SAR 64:45, affichée 1024×576), 25 i/s, une mire qui bouge.
       ffmpeg(
@@ -1227,19 +1257,35 @@ describe.skipIf(!runnable)(
       }
     }, 120_000);
 
-    it("la source TV de la console (SD 720×576 anamorphosée, 25 i/s) sous une page qui travaille comme la console : sans prise, prise sur place, prise dans le Worker — ce que perd la `<video>` elle-même, ce que garde le fichier", async () => {
-      interface IRun {
-        mode: string;
-        shown: number;
-        lost: number;
-        frames: number;
-        dropped: number;
-        repeated: number;
-        encoding: string;
-        b64: string;
-      }
-      const runs = await run<IRun[]>(
-        `
+    for (const tv of [
+      {
+        name: "SD 720×576 anamorphosée",
+        file: "sd",
+        width: 720,
+        sar: "64:45",
+        bitrate: 0,
+      },
+      {
+        name: "HD 1440×1080 anamorphosée",
+        file: "hd",
+        width: 1440,
+        sar: "4:3",
+        bitrate: 3_500_000,
+      },
+    ])
+      it(`la source TV de la console (${tv.name}, 25 i/s) sous une page qui travaille comme la console : sans prise, prise sur place, prise dans le Worker — ce que perd la \`<video>\` elle-même, ce que garde le fichier`, async () => {
+        interface IRun {
+          mode: string;
+          shown: number;
+          lost: number;
+          frames: number;
+          dropped: number;
+          repeated: number;
+          encoding: string;
+          b64: string;
+        }
+        const runs = await run<IRun[]>(
+          `
         ${PRELUDE}
         const spin = (ms) => { const end = performance.now() + ms; while (performance.now() < end); };
         // La console : un rendu à chaque image d'affichage (vumètres,
@@ -1250,13 +1296,13 @@ describe.skipIf(!runnable)(
         const meters = setInterval(() => spin(3), 50);
         const runs = [];
         for (const mode of ["aucune", "page", "worker"]) {
-          await playing(v, "/sd.mp4");
+          await playing(v, "/${tv.file}.mp4");
           await sleep(500);
           const q0 = v.getVideoPlaybackQuality();
           let capture = null, sink = null;
           if (mode !== "aucune") {
             sink = Capture.memorySink();
-            capture = Capture.createMp4Capture({ sink, audio: { node: fader, context: ctx }, video: v, worker: mode === "worker" });
+            capture = Capture.createMp4Capture({ sink, audio: { node: fader, context: ctx }, video: v, worker: mode === "worker"${tv.bitrate > 0 ? `, videoBitrate: ${tv.bitrate}` : ""} });
             await capture.start();
           }
           await sleep(8000);
@@ -1278,34 +1324,34 @@ describe.skipIf(!runnable)(
         clearInterval(meters);
         return runs;
       `,
-        90_000,
-      );
-      for (const one of runs) {
-        let file = "";
-        let holes = 0;
-        let longest = 0;
-        if (one.b64 !== "") {
-          file = keep(`sd-${one.mode}.mp4`, one.b64);
-          const video = ffprobeStreams(file).find(
-            (s) => s.codec_type === "video",
-          );
-          const ms = ffprobePackets(file)
-            .filter((p) => p.stream === video?.index)
-            .slice(1, -1)
-            .map((p) => p.duration / 90);
-          holes = ms.filter((d) => d > 50).length;
-          // Codée à sa taille (720×576), sa forme dite (64:45) : jamais agrandie.
-          expect(video?.width).toBe(720);
-          expect(video?.sample_aspect_ratio).toBe("64:45");
-          longest = Math.max(...ms);
-          expect(one.encoding).toBe(one.mode);
-          expect(ffmpegDecodeErrors(file).trim()).toBe("");
-        }
-        measures.push(
-          `source TV, prise ${one.mode} : la <video> a montré ${one.shown} images en 8 s, perdu ${one.lost}${file === "" ? "" : ` ; fichier ${one.frames} images (${one.dropped} sautées, ${one.repeated} répétées), ${holes} écarts > 50 ms, le plus long ${longest.toFixed(0)} ms`}`,
+          90_000,
         );
-      }
-    }, 120_000);
+        for (const one of runs) {
+          let file = "";
+          let holes = 0;
+          let longest = 0;
+          if (one.b64 !== "") {
+            file = keep(`${tv.file}-${one.mode}.mp4`, one.b64);
+            const video = ffprobeStreams(file).find(
+              (s) => s.codec_type === "video",
+            );
+            const ms = ffprobePackets(file)
+              .filter((p) => p.stream === video?.index)
+              .slice(1, -1)
+              .map((p) => p.duration / 90);
+            holes = ms.filter((d) => d > 50).length;
+            // Codée à sa taille, sa forme dite : jamais agrandie.
+            expect(video?.width).toBe(tv.width);
+            expect(video?.sample_aspect_ratio).toBe(tv.sar);
+            longest = Math.max(...ms);
+            expect(one.encoding).toBe(one.mode);
+            expect(ffmpegDecodeErrors(file).trim()).toBe("");
+          }
+          measures.push(
+            `source TV ${tv.file.toUpperCase()}, prise ${one.mode} : la <video> a montré ${one.shown} images en 8 s, perdu ${one.lost}${file === "" ? "" : ` ; fichier ${one.frames} images (${one.dropped} sautées, ${one.repeated} répétées), ${holes} écarts > 50 ms, le plus long ${longest.toFixed(0)} ms`}`,
+          );
+        }
+      }, 120_000);
 
     it("QUALITÉ de l'image sur la source TV (SD anamorphosée, mire qui bouge) : ressemblance à la source (SSIM) et débit obtenu, par réglage de l'encodeur — de quoi fixer le profil TV par mesure (D17, point 8)", async () => {
       interface IRun {

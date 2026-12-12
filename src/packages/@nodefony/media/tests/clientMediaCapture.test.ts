@@ -722,7 +722,7 @@ describe("prise MP4 — une horloge, celle du contexte", () => {
     expect(ts[51]).toBe(2_040_000);
   });
 
-  it("l'encodeur qui démarre (aucune sortie encore) ne fait sauter aucune image ; ensuite, au-delà de 3 images en attente, l'image est sautée", async () => {
+  it("l'encodeur qui démarre (aucune sortie encore) ne fait sauter aucune image ; ensuite, au-delà de 12 images en attente (0,5 s : les hoquets d'un encodeur matériel), l'image est sautée", async () => {
     FakeVideoEncoder.hold = true;
     const video = fakeVideo();
     const r = rig({ video: as<HTMLVideoElement>(video) });
@@ -733,13 +733,15 @@ describe("prise MP4 — une horloge, celle du contexte", () => {
     const encoder = FakeVideoEncoder.instances[0];
     expect(encoder?.encodeQueueSize).toBe(9);
     encoder?.release();
-    for (let i = 9; i <= 14; i++) video.show(1000 + i * 40);
+    // 18 images retenues : les 13 premières en file (au-delà de 12, pas avant),
+    // les 5 suivantes sautées.
+    for (let i = 9; i <= 26; i++) video.show(1000 + i * 40);
     FakeVideoEncoder.hold = false;
     encoder?.release();
     advance(0.6);
     const result = await capture.stop();
-    expect(result.droppedFrames).toBe(2);
-    expect(result.frames).toBe(13);
+    expect(result.droppedFrames).toBe(5);
+    expect(result.frames).toBe(22);
   });
 
   describe("l'encodeur vidéo bloqué (garde-fou)", () => {

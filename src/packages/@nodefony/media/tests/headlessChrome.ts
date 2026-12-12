@@ -25,6 +25,8 @@ import type { Readable, Writable } from "node:stream";
 export const CHROME_PATH_ENV = "NODEFONY_CHROME";
 /** Drapeaux supplémentaires, séparés par des espaces (`--no-sandbox`, `--use-angle=swiftshader`…). */
 export const CHROME_ARGS_ENV = "NODEFONY_CHROME_ARGS";
+/** `1` : une fenêtre visible au lieu d'un Chrome sans écran (mesures de composition, à la main). */
+export const CHROME_HEADFUL_ENV = "NODEFONY_CHROME_HEADFUL";
 /** `1` : Chrome introuvable = ÉCHEC et non test sauté (intégration continue). */
 export const CHROME_REQUIRED_ENV = "NODEFONY_CHROME_REQUIRED";
 
@@ -135,7 +137,10 @@ const DEFAULT_TIMEOUT_MS = 15_000;
 
 /** Les drapeaux de lancement : un Chrome muet, sans réseau de fond, au profil jetable. */
 const flags = (profile: string, extra: readonly string[]): string[] => [
-  "--headless=new",
+  // `NODEFONY_CHROME_HEADFUL=1` : une VRAIE fenêtre, composée par l'écran et la
+  // carte graphique de la machine — ce qu'un Chrome sans écran ne charge pas
+  // (une prise qui perd des images seulement page visible : mesuré le 12/12).
+  ...(process.env[CHROME_HEADFUL_ENV] === "1" ? [] : ["--headless=new"]),
   "--remote-debugging-pipe",
   `--user-data-dir=${profile}`,
   "--no-first-run",

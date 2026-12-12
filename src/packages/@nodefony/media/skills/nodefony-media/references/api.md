@@ -383,8 +383,8 @@ const { seconds, bytes, audioCodec, frames } = await capture.stop();
   2 112 trames, mesurées sur Chrome macOS, dites par la liste de montage (`elst`) [NV ailleurs].
 - **Image** : H.264 High, Main puis Baseline (niveau 4.0 jusqu'à 1920 × 1088, 5.1 au-delà),
   format `avc` (registre AVC §5.2 : l'`avcC` en `description`), `latencyMode: "realtime"`, image
-  clé chaque seconde (`keyFrame`, WebCodecs §7.13) ; plus de 3 images en attente dans l'encodeur :
-  l'image est sautée (`droppedFrames`) — sauf tant qu'il n'a rien rendu (il démarre). **Garde-fou** :
+  clé chaque seconde (`keyFrame`, WebCodecs §7.13) ; plus de 12 images (0,5 s) en attente dans
+  l'encodeur : l'image est sautée (`droppedFrames`) — sauf tant qu'il n'a rien rendu (il démarre). **Garde-fou** :
   rien rendu depuis 10 s, file pleine, ou une erreur — l'encodeur est relancé (fermé, recréé à la
   même configuration, image clé ; une fois par 10 s au plus ; `restarts`, évènement `restart`) ; une
   erreur moins de 10 s après la relance, ou une autre description que l'`avcC` écrit en tête :
@@ -417,7 +417,10 @@ const { seconds, bytes, audioCodec, frames } = await capture.stop();
   moins pour le même détail. Mesuré (banc « QUALITÉ », mire SD, Chrome 158, Mac, encodeur
   matériel annoncé, 12/12) : défaut 0,985 de SSIM pour 1,04 Mbit/s obtenus ; 3,5 Mbit/s visés :
   **0,998** pour 3,0 obtenus ; `latencyMode: "quality"` : 0,973 — plus bas, donc pas par défaut
-  (en `quality`, la file tient 12 images avant de sauter, 3 en temps réel). Une prise d'une source
+  (la file tient 12 images avant de sauter, en temps réel comme en `quality` : un encodeur
+  matériel a des hoquets de 100 à 500 ms quand la carte graphique compose aussi la page — à 3
+  images, une prise HD perdait 10 % de ses images au banc, 70 à 90 % sur un Mac Intel, console
+  visible ; à 12 : 0 en 1 min 28, mesuré le 12/12). Une prise d'une source
   déjà encodée est une SECONDE génération : son débit se choisit au moins égal à celui de la
   source (D17, « Qui a la meilleure qualité, selon la source »).
 - **Encodée dans un Worker** (`encode.worker.ts`, option `worker`, `true` par défaut) : les

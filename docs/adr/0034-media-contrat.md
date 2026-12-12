@@ -2461,6 +2461,56 @@ onglet en arrière-plan).
 de la console sans le dire ailleurs que dans l'onglet des sources ; à
 signaler dans la console.
 
+**L'image sautée console VISIBLE : la file de l'encodeur trop courte**
+[trouvé le 2026-12-12, soir ; Mac Intel i9-8950HK, écran du portable seul,
+Chrome 158 relancé, machine calme (charge 2 à 6)] — c'était le « gel de
+l'image » laissé ouvert ci-dessus. Quatre prises de l'auteur (chaîne HD
+1440×1080 et SD), relues image par image par tranches de 5 s :
+
+| Prise de l'auteur        | Console visible                           | Autre fenêtre devant (terminal) |
+| ------------------------ | ----------------------------------------- | ------------------------------- |
+| 19h53 (2:16, SD)         | 5 à 116 images / 125, trous 5,8 s         | 125 / 125, aucun trou           |
+| 20h41 (3:00, 3 relances) | 9 à 51 / 125, trous 10 et 21 s            | 125 / 125                       |
+| 20h56 (1:30, HD)         | 103 à 122 les 15 premières s, puis 1 à 44 | —                               |
+
+Le découpage, étape par étape, sur la vraie console, la vraie chaîne HD et
+le vrai bouton REC, pilotés dans un Chrome AVEC fenêtre (sondes posées par
+CDP : images montrées par la `<video>`, tâches longues, messages page ↔
+Worker, statistiques du cœur) :
+
+| Étape                                    | Mesure                                                  | Verdict       |
+| ---------------------------------------- | ------------------------------------------------------- | ------------- |
+| la `<video>` de la tranche               | 125 images montrées / 5 s, tout du long                 | hors de cause |
+| la page (interface, vumètres)            | 0 tâche longue ; JavaScript 89 à 96 % du temps au repos | hors de cause |
+| page → Worker                            | chaque image envoyée, accusée en 2 à 7 ms               | hors de cause |
+| écriture des segments                    | 1 à 4 ms                                                | hors de cause |
+| sans Worker (repli sur place)            | les mêmes pertes (99 à 125 / 125)                       | hors de cause |
+| images clés (1, 2 ou 6 s)                | 300 / 300 encodées dans chaque cas                      | hors de cause |
+| chaleur, état de Chrome, écran externe   | aucun bridage noté ; Chrome relancé ; écran du portable | hors de cause |
+| **le cœur : image sautée dès 3 en file** | 25, 39 puis 76 sautées en 40 s (« `d` » du cœur)        | **la cause**  |
+
+L'encodeur matériel a des hoquets de 100 à 500 ms quand la carte graphique
+compose aussi la page (sonde : encodeur nu, console visible) ; une file de
+3 images (120 ms) les faisait payer en images. **Décision** : 12 images (0,5
+s), en temps réel comme en `quality`. La même prise réelle : **0 image
+sautée en 1 min 28**, 125 / 125 par tranche de 5 s, la `<video>` toujours à
+25 i/s (pas de décodeur affamé par la file plus longue). Le laboratoire sans
+écran, puis AVEC fenêtre (`NODEFONY_CHROME_HEADFUL=1`), source HD locale :
+0 sautée même à 3 — la panne ne se voit qu'avec la console et le direct
+réels ; d'où la méthode ci-dessus, rangée dans `skill/references/mesures.md`.
+
+**Restent ouverts** : (1) côté serveur, le direct qui cale (« aucun segment
+depuis 12 s, relance ») n'est pas rattrapé par la tranche de la console :
+image et son restent muets jusqu'au débranchement (vu deux fois le 12/12, à
+45 et 95 s) ; (3) le direct HD qui démarre en erreur de décodage, une
+fois sur quatre au banc (`PIPELINE_ERROR_DECODE`, « Failed to send video packet
+for decoding », image NON clé à 0,16 s) : hls.js se répare seul, recommence,
+échoue encore — la découpe du direct côté serveur est à relire (premier
+segment qui ne commence pas par une image IDR ?) [NV] ; la console, elle, ne
+tombe plus sur ces réparations (« tv » existe déjà : corrigé le même soir) ;
+(2) la page qui consomme au repos (Chrome 44 à 49 %, système
+de fenêtres +15 points, console ouverte, son éteint) : à mesurer.
+
 ### D16 — L'image dans la console : une source, trois formes [décidé par l'auteur le 2026-12-11 ; conçu]
 
 **Le besoin.** La console mêle déjà des sons ; elle reçoit aussi des

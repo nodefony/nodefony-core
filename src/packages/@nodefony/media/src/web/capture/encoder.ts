@@ -54,12 +54,16 @@ export const VIDEO_SCALE = 90_000;
 export const TEXT_SCALE = 1000;
 /**
  * Images en attente dans l'encodeur au-delà desquelles une image est sautée :
- * en temps réel, l'encodeur rend chaque image aussitôt (3 suffisent) ; en
- * mode `quality`, il peut en garder pour mieux les coder (images de
- * référence à venir) — une file plus longue n'y est pas un retard.
+ * 12, soit 0,5 s à 25 i/s, en temps réel comme en `quality` (où l'encodeur
+ * garde des images pour mieux les coder). Un encodeur MATÉRIEL a des hoquets
+ * quand la carte graphique compose aussi la page : mesuré (12/12, Mac Intel,
+ * console visible, chaîne HD 1440×1080) de 100 à 500 ms. À 3 images (120 ms),
+ * chaque hoquet coûtait des images — 10 % au banc, 70 à 90 % sur la machine
+ * de l'auteur ; à 12, la même prise : 0 sautée en 1 min 28, la `<video>`
+ * toujours à 25 i/s. Un encodeur vraiment bloqué remplit la file quand même :
+ * la relance (`STALL_MS`) a sa propre règle.
  */
-const MAX_QUEUE = 3;
-const MAX_QUEUE_QUALITY = 12;
+const MAX_QUEUE = 12;
 /**
  * L'encodeur vidéo qui n'a RIEN rendu depuis `STALL_MS` alors que sa file
  * déborde est relancé, une fois par `STALL_MS` au plus ; un encodeur lent,
@@ -192,8 +196,7 @@ export function createEncoderCore(
   )
     throw new CaptureError("unsupported");
   const { channels, sampleRate, settings } = start;
-  const maxQueue =
-    start.video?.latencyMode === "quality" ? MAX_QUEUE_QUALITY : MAX_QUEUE;
+  const maxQueue = MAX_QUEUE;
   let originFrame = Infinity;
   // La taille CODÉE (celle des points de la source) et la taille AFFICHÉE :
   // une source anamorphosée (SD 720×576 affichée 1024×576) est codée à sa

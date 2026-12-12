@@ -1,7 +1,7 @@
 ---
 name: nodefony-media
 metadata:
-  version: 0.19.0
+  version: 0.19.1
 description: >
   Son, image et conteneurs d'une application Nodefony, au navigateur et au serveur, par
   `nodefony/media` plutôt qu'hls.js, un AudioContext ou un MP4 écrits à la main : lecteur
@@ -441,6 +441,7 @@ node node_modules/@nodefony/devkit/skills/nodefony-media/scripts/hls-check.mjs h
 | `levels.mjs`                        | crête, RMS, LUFS, crête vraie de référence, pour étalonner un vumètre de la lib                              | silence = `"-inf"` ; `--stream 0:a:m:language:fra` choisit la piste                                   |
 | `hls-check.mjs`                     | le manifeste respecte-t-il la RFC 8216 ? chaque défaut cite sa section                                       | `--live N` en direct, `--origin` pour CORS ; ne décode rien                                           |
 | `page-frames.js`, `frame-clocks.js` | images d'une `<video>` jamais signalées, blocages de la page ; horloges d'une image                          | à COLLER dans la console du navigateur ; juger une prise : `references/mesures.md`                    |
+| `take-steps.js`                     | une prise découpée par étape, toutes les 5 s : vidéo, page, Worker, écritures, file de l'encodeur            | à COLLER dans la console du navigateur AVANT REC                                                      |
 
 Sur un direct, borne toujours la lecture (`--duration`, `--frames`) : sans fin de flux, ffmpeg ne
 rend jamais la main (les scripts coupent à 120 s, `--timeout`).
