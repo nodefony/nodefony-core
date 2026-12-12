@@ -1,0 +1,21 @@
+/**
+ * `media/web/container` — un fichier comme source de la console (ADR
+ * `0034-media-contrat.md`, D15, « Symbiose console ↔ conteneur ») : chaque piste
+ * audio d'un MP4 devient un `AudioNode`, toutes lues à l'échantillon près sur
+ * un compteur commun, décodées par WebCodecs, avec lecture, pause et saut
+ * exact. Entrée séparée, sur `media/format/mp4/demux` : seule une page qui
+ * joue un fichier dans la console la paie. Aucun effet à l'import, aucun
+ * accès au DOM avant l'appel.
+ */
+export * from "./source";
+export {
+  CONTAINER_PROCESSOR,
+  HALF_TAPS,
+  containerWorkletMain,
+  containerWorkletSource,
+  halfTaps,
+} from "./container.worklet";
+export type {
+  IContainerScope,
+  IContainerTrackOptions,
+} from "./container.worklet";

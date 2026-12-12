@@ -1713,9 +1713,9 @@ Une **cinquième origine, « une piste d'un conteneur »**, entrée
 Critères [conçu] : un MP4 à 4 pistes audio → 4 tranches ; 0 trame d'écart
 entre pistes (impulsion simultanée) ; saut exact à la trame ; mémoire bornée
 sur 2 h ; aucune discontinuité à la frontière de deux blocs décodés (dérivée
-seconde, critère de D5). [NV] : qui rééchantillonne une piste dont la
-fréquence n'est pas celle du contexte (le décodeur, un contexte ouvert à la
-fréquence du fichier, ou le worklet).
+seconde, critère de D5). [NV levé le 2026-12-12] : qui rééchantillonne une
+piste dont la fréquence n'est pas celle du contexte — le worklet, mesuré
+(« #1227, étape 3 : la source de console »).
 
 #### Les familles : une entrée chacune, un budget chacune (complète D13)
 
@@ -1947,7 +1947,8 @@ vidéo reste dans le contrat dès le départ, seul l'ordre de livraison change :
 
 #### #1227 : ce qui est livré [mesuré le 2026-12-11]
 
-Étapes 0, 1, 2 et 4 faites ; reste l'étape 3 (source de console).
+Étapes 0, 1, 2 et 4 faites ; l'étape 3 (source de console) livrée le
+2026-12-12, plus bas.
 
 - **Trois entrées, pas une** [décidé par l'auteur le 2026-12-11] : la lecture
   et l'écriture séparées, pour qu'un lecteur ne paie pas l'écrivain ; le
@@ -2026,6 +2027,95 @@ length)`), réexportée par `nodefony/media/server` avec `fileByteSource` et
   dans `format/core/codecs.ts` si elle se déduit de la configuration, une
   fixture ffmpeg, et son nom dans `ROUND_TRIPS` (`clientMediaMp4Mux.test.ts`).
   Rien d'autre ne nomme un codec.
+
+#### #1227, étape 3 : la source de console [mesuré le 2026-12-12]
+
+`nodefony/media/web/container` : `openContainerSource(source, { context })`
+rend, pour chaque piste audio d'un MP4, un `AudioNode` que l'application
+branche par `addStrip(id, { node, kind, label, layout })` ; le moteur de la
+console ne change pas. Entrée navigateur seule (WebCodecs, `AudioWorklet`).
+Banc : Chrome 158 sans tête (macOS), Node 26 pour le processeur seul.
+
+- **Poids** (rolldown, minifié, gzip −9) : 4,42 Ko au-dessus de
+  `format/mp4/demux` (budget 5). L'écrivain MP4 n'est pas tiré.
+- **Un compteur commun** [conçu, mesuré] : UN `AudioWorklet` à N sorties,
+  une par piste, lit les pistes sur le compteur de trames du contexte, dans
+  le même `process` (Web Audio API §1.32). Une impulsion simultanée sur 4
+  pistes FLAC, PCM, Opus, AAC (6 canaux en tout) sort à la trame 48 000 sur
+  les 6 ; à 48, 44,1, 96 et 22,05 kHz, même trame, dans un contexte à 48 kHz
+  comme à 44,1 kHz : **0 trame d'écart**.
+- **Par blocs** : `AudioDecoder` (W3C WebCodecs §3) sur le fil principal,
+  2 s d'avance par piste (`aheadS`) ; chaque bloc transféré au processeur
+  par `postMessage` ; pas de `SharedArrayBuffer`. L'anneau d'une piste tient
+  `aheadS` + 1 s. **2 h virtuelles** (2 pistes PCM stéréo, 2,6 Gio, source
+  qui fabrique ses octets) : ouvert en 115 ms ; 36 s jouées en 3 endroits,
+  19,9 Mio lus en tout, 1,3 Mio lus d'avance au plus, 2,00 à 2,02 s
+  décodées d'avance ; tas JS stable pendant 30 s de lecture (4,8 à 6,6 Mio,
+  après ramasse-miettes).
+- **Le temps de la présentation** : l'amorçage du fichier (`elst`,
+  ISO/IEC 14496-12 §8.6.6 ; `iTunSMPB`) est retiré, la fin coupée
+  (remplissage, durée de piste). Mesuré dans Chrome 158 : le décodeur Opus
+  retire lui-même le pré-saut d'`OpusHead` (RFC 7845 §4.2) du premier
+  paquet après CHAQUE `configure` (648 trames au lieu de 960 pour 312) ; le
+  décodeur AAC ne retire pas l'amorçage (1 024, à retirer d'après `elst`).
+  Règle retenue, sans nommer de codec : la trame du premier bloc rendu après
+  une configuration = trame du paquet + (durée du paquet − trames rendues).
+  Limite : un pré-saut plus long qu'un paquet [NV].
+- **Saut exact** : décodage depuis le point d'accès (de la piste de
+  référence du lecteur MP4) 0,2 s plus tôt (RFC 7845 §4.6 : 80 ms au moins
+  pour Opus), décodeurs neufs, trames antérieures jetées. Une impulsion à la
+  trame 72 017, saut à 1,234567 s : exacte à la trame en FLAC, PCM, Opus,
+  AAC, et en FLAC à 44,1 kHz rééchantillonné.
+- **Continuité (D5)** : 2 s de sinus à 1 kHz après le départ, comparées au
+  décodage de ffmpeg trame pour trame : FLAC et AAC identiques, Opus
+  7,5·10⁻⁹, PCM 6,8·10⁻⁷ (Chrome divise un échantillon positif par 32 767,
+  ffmpeg par 32 768) ; dérivée seconde × 0,996 à × 1,039 celle du sinus
+  (critère × 1,44). Lecture, pause, reprise, saut en cours de lecture :
+  × 1,00 dans Chrome, × 1,03 au banc Node (gain mené comme
+  `setTargetAtTime`, τ = 10 ms ; « à zéro » à 8 τ). Données en retard : le
+  fondu part avant le manque, le compteur s'arrête (`waiting`), la reprise
+  repart de la même trame.
+- **Rééchantillonnage** [NV levé] : dans le processeur, sinc fenêtré par
+  Kaiser (β = 9), ±32 zéros de la fréquence la plus basse, polyphasé sur le
+  rapport exact compté en entiers (1 024 phases au plus), chaque phase
+  ramenée à un gain continu de 1 ; coupure à la Nyquist la plus basse
+  (Smith et Gossett, ICASSP 1984 ; formules de Kaiser, Oppenheim et Schafer
+  §7.6 — [NV : citées de mémoire]). Mesuré (sinus à −1 dBFS, FFT cohérente
+  de 65 536 points, THD+N dans 20 Hz – 20 kHz, la bande d'AES17) :
+  44,1 → 48 kHz −110,2 dB à 1 kHz, −105,3 dB à 10 kHz ; 48 → 44,1 kHz
+  −109,1 dB ; 96 → 48 kHz −151,9 dB ; 22,05 → 48 kHz −118,4 dB ; gain à
+  0,0001 dB ; −0,1 dB au plus jusqu'à 19 kHz. **Compromis assumé** : la
+  transition est centrée sur la Nyquist la plus basse (20,1 – 24,0 kHz pour
+  44,1 kHz) ; une raie à 21 kHz montée à 48 kHz laisse une image à
+  23,1 kHz à −22,8 dB — au-dessus de 20 kHz, rien en bande (−113 dB).
+- **Coût** (Node 26, Mac, charge 5 à 7) : copie à la même fréquence
+  39 ns par trame et par canal, 44,1 → 48 kHz 210 ns, 96 → 48 kHz 359 ns.
+  Dans Chrome, 4 pistes stéréo, 20 s hors temps réel : 0,9 % d'un cœur à la
+  même fréquence, 8,1 % rééchantillonnées de 44,1 kHz. Sur Pi 3 : [NV].
+- **Démarrage** : ouverture et première fenêtre décodée en 40 à 94 ms
+  (4 pistes) ; `play()` → premier bloc rendu, en temps réel : 4 à 34 ms,
+  plus la latence de sortie du contexte. Une prise REC MP4 réelle (AAC
+  stéréo, vidéo, sous-titres ; fragmentée) s'ouvre en 22 ms et joue sa
+  piste audio.
+- **L'ordre des canaux — écart au contrat** [mesuré] : le contrat disait
+  « 5.1 et 7.1 réordonnés par la table du conteneur ». Mesuré, salve par
+  canal, en 5.1 et 7.1 : FLAC et PCM sortent du décodeur dans l'ordre du
+  conteneur, réordonné par sa table (RFC 9639 §9.1.3 ; `chnl`,
+  ISO/IEC 23003-5) ; **Opus sort déjà dans l'ordre de Chromium** (le
+  décodeur de Chrome quitte l'ordre Vorbis du fichier : la table le
+  brouillerait), **AAC aussi** (ordre `null` au lecteur MP4, dit par la
+  mesure). `order` vaut `chromium` pour ces cas, `unknown` pour tout autre
+  (rendu tel quel, jamais deviné). L'ordre AAC en sortie de décodeur est
+  levé pour Chrome 158 seulement.
+- **Preuves** : 31 tests Node (`clientMediaContainer.test.ts` : le
+  processeur sur un faux contexte, le rééchantillonneur mesuré, la table des
+  ordres) ; 21 au banc Chrome (`clientMediaContainerChrome.test.ts`,
+  fixtures ffmpeg, sauté sans Chrome ni ffmpeg).
+- **[NV] restants** : Safari, Firefox, l'iPhone ; un ordre hors 1, 2, 6 et
+  8 canaux ; `ISample.discard` (aucun lecteur ne le pose encore : non
+  appliqué) ; le coût sur Pi 3 ; l'image du fichier (plus tard, le master
+  image se calera sur `timeAt`). Les nœuds doivent mener à la destination :
+  le processeur n'est tiré que par elle.
 
 #### Les sous-titres : une piste texte [décidé par l'auteur le 2026-12-11 ; à ajuster au développement]
 

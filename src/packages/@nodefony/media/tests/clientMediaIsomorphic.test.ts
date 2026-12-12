@@ -295,6 +295,18 @@ const ZONES: {
     },
   },
   {
+    // La source de console (D15) : le lecteur MP4 et son socle, la constante
+    // des rampes du modèle (D5), rien de la console ni du lecteur vidéo ; du
+    // moteur, le seul chargeur de processeurs.
+    name: "media/web/container",
+    files: () => filesOf(path.join("web", "container")),
+    // (Qu'il ne tire pas l'écrivain MP4 se mesure : `clientMediaBudgets`.)
+    inside: ["web/container", "format/mp4", "format/core", "model"],
+    packages: {
+      "../engine/worklets/loadWorklet": "web/container/source.ts",
+    },
+  },
+  {
     // Le Web Component : le moteur, rien d'autre.
     name: "media/web/player/element",
     files: () => filesOf(path.join("web", "player", "element")),
@@ -309,7 +321,8 @@ const ZONES: {
           !show(f).startsWith("web/spatial/") &&
           !show(f).startsWith("web/testing/") &&
           !show(f).startsWith("web/player/") &&
-          !show(f).startsWith("web/capture/"),
+          !show(f).startsWith("web/capture/") &&
+          !show(f).startsWith("web/container/"),
       ),
     // Le code publié ne tire pas les aides de test (`web/testing`).
     inside: ["web/console", "web/engine", "web/nodefony", "web/ui", "model"],
@@ -579,7 +592,7 @@ describe(
       expect(HOST.filter((name) => name in globalThis)).toEqual([]);
     });
 
-    it("`media/web`, `media/web/video`, `media/web/spatial`, `media/web/spatial/ui`, `media/web/player`, `media/web/capture` et `media/server` se chargent, et exportent", async () => {
+    it("`media/web`, `media/web/video`, `media/web/spatial`, `media/web/spatial/ui`, `media/web/player`, `media/web/capture`, `media/web/container` et `media/server` se chargent, et exportent", async () => {
       const web = await import("../src/web/index");
       const video = await import("../src/web/video/index");
       const spatial = await import("../src/web/spatial/index");
@@ -588,10 +601,26 @@ describe(
       const element = await import("../src/web/player/element/index");
       const server = await import("../src/server/index");
       const capture = await import("../src/web/capture/index");
+      const container = await import("../src/web/container/index");
       expect(typeof web.createAudioEngine).toBe("function");
       expect(typeof capture.createMp4Capture).toBe("function");
       // La mémoire en cible sert sans DOM.
       expect(capture.memorySink().size).toBe(0);
+      expect(typeof container.openContainerSource).toBe("function");
+      // L'ordre des canaux se décide sans DOM.
+      expect(
+        container.decodedOrder({
+          kind: "audio",
+          id: 1,
+          timescale: 48_000,
+          durationTicks: null,
+          isDefault: true,
+          webCodecs: true,
+          config: { codec: "opus", sampleRate: 48_000, numberOfChannels: 6 },
+          channelOrder: null,
+          delay: null,
+        }).order,
+      ).toBe("chromium");
       expect(typeof server.createHlsAssistant).toBe("function");
       expect(typeof video.deinterlace).toBe("function");
       expect(typeof spatial.createSpatializer).toBe("function");
@@ -726,6 +755,7 @@ const ENTRY_FILES = [
   "web/player/index.ts",
   "web/player/element/index.ts",
   "web/capture/index.ts",
+  "web/container/index.ts",
   "web/testing/index.ts",
   "server/index.ts",
 ].map((f) => path.join(MEDIA, f));

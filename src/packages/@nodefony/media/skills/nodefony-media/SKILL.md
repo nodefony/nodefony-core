@@ -1,15 +1,15 @@
 ---
 name: nodefony-media
 metadata:
-  version: 0.12.0
+  version: 0.13.0
 description: >
   Son, image et conteneurs d'une application Nodefony, au navigateur et au serveur, par
   `nodefony/media` plutôt qu'hls.js, un AudioContext ou un MP4 écrits à la main : lecteur
   `<nodefony-player>` (HLS ou fichier MP4, langue, sous-titres, différé, télécommande), assistant
   serveur (enregistrement TS, relais du direct), vumètre et LUFS, console (solo, mix-minus,
-  ducking), spatialisation (casque, 5.1, 7.1), lecture et écriture MP4 sans décoder. Dit ce qui
-  rate sans un message (geste, autoplay, CORS, PAFF) et le prouve. À charger AVANT de brancher un
-  son, un lecteur ou une piste, ou de servir une vidéo.
+  ducking), spatialisation (casque, 5.1, 7.1), lecture et écriture MP4 sans décoder, un fichier
+  comme source de la console. Dit ce qui rate sans un message (geste, autoplay, CORS, PAFF) et le
+  prouve. À charger AVANT de brancher un son, un lecteur ou une piste, ou de servir une vidéo.
   Déclencheurs : "pas de son", "son muet", "vumètre", "LUFS", "langue audio", "console de mixage",
   "mix-minus", "ducking", "lecteur vidéo", "nodefony-player", "hls.js", "servir du HLS", "la vidéo
   ne se lit pas", "zap lent", "PAFF", "AudioContext", "spatialisation", "HRTF", "5.1", "7.1",
@@ -59,7 +59,7 @@ description: >
 | des sous-titres : les montrer, les écrire          | § 6 « Lire » (sous-titres), puis `references/api.md` « Les sous-titres »                                   |
 | un chiffre de performance à annoncer               | [`references/mesures.md`](references/mesures.md) avant de mesurer quoi que ce soit                         |
 
-## 2. Treize entrées, deux natures
+## 2. Quinze entrées, deux natures
 
 | Entrée                              | Nature                                     | Contient                                                                                                                                                             |
 | ----------------------------------- | ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -76,6 +76,7 @@ description: >
 | `nodefony/media/web/player`         | **navigateur seul** (MSE ou HLS natif)     | `createPlayer` : HLS (hls.js à la demande, ou natif) ou fichier, relances, chien de garde, pistes, sous-titres, différé, `probePaff`                                 |
 | `nodefony/media/web/player/element` | **navigateur seul** (Custom Elements)      | `defineNodefonyPlayer()` : `<nodefony-player>`, au contrat `HTMLVideoElement`, clavier et télécommande                                                               |
 | `nodefony/media/web/capture`        | **navigateur seul** (WebCodecs)            | `createMp4Capture` : son d'un nœud, image d'une `<video>` ou d'un canvas, sous-titres tapés, en UN MP4 (AAC, Opus en repli ; H.264) ; `fileSystemSink`, `memorySink` |
+| `nodefony/media/web/container`      | **navigateur seul** (WebCodecs)            | `openContainerSource` : chaque piste audio d'un MP4 en `AudioNode` pour `addStrip` ; un compteur commun (0 trame d'écart), saut exact, rééchantillonnage             |
 | `nodefony/media/testing`            | **isomorphe** — pour les tests             | signaux de référence déterministes (sinus, bruit) et mesures de saut, pour tester TA chaîne de son                                                                   |
 
 Le serveur importe `nodefony/media` pour **parler le même vocabulaire** que le navigateur (pistes,

@@ -404,6 +404,84 @@ VideoFrame(video)` sans `timestamp` : l'image à la position de lecture, WebCode
 - **Échec en cours de prise** (encodeur, cible pleine) : état `error`, événement `error`, la
   cible est fermée (les fragments déjà écrits se relisent), `stop()` rejette avec l'erreur.
 
+## `nodefony/media/web/container` — un fichier comme source de la console (WebCodecs)
+
+Navigateur seul (ADR `0034-media-contrat.md`, D15, « Symbiose console ↔ conteneur ») : chaque piste
+audio d'un MP4 devient un `AudioNode`, que l'application branche comme toute origine « nœud » de la
+console. Le moteur de la console ne change pas. Budget : 5 Ko gzip au-dessus de
+`…/format/mp4/demux` (4,42 Ko mesurés, 2026-12-12).
+
+```ts
+import { openContainerSource } from "nodefony/media/web/container";
+
+const src = await openContainerSource(file, { context: ctx }); // File, Blob ou IByteSource
+for (const t of src.tracks)
+  desk.addStrip(`f${t.id}`, {
+    node: t.node,
+    kind: "music", // le choix de l'application
+    label: t.label ?? t.language ?? `piste ${t.id}`,
+    layout: t.layout, // "mono", "stereo" ou le nombre de canaux
+  });
+src.play(); // fondu d'entrée, τ = 10 ms
+await src.seek(61.5); // repart à la trame exacte ; rend l'instant atteint
+src.pause(); // fondu de sortie (8 τ), puis arrêt
+src.position; // l'instant joué, s — `timeAt(contextTime)` pour caler une image
+await src.close();
+```
+
+| Export                                                                                               | Ce que c'est                                                                                                                     |
+| ---------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `openContainerSource(source, { context, aheadS?, tracks?, signal?, demuxer? })` → `IContainerSource` | ouvre, décode la première fenêtre (2 s par défaut), charge le processeur ; rien ne sonne avant `play()`                          |
+| `IContainerSource` : `play()`, `pause()`, `seek(s)`, `close()`, `timeAt(t)`                          | `info`, `tracks`, `skipped` (pistes écartées), `duration`, `state`, `position`, `buffered`, `on("state" \| "error", fn)`         |
+| `IContainerTrack`                                                                                    | `id`, `node`, `label?`, `language?` (tel que le fichier le dit), `layout`, `channels`, `sampleRate`, `codec`, `order`, `track`   |
+| `ContainerSourceState`                                                                               | `paused` → `waiting` (données en route) ↔ `playing` → `ended` ; `error`, `closed`                                                |
+| `ContainerSourceError` (`fault`)                                                                     | `unsupported` (pas de WebCodecs ou d'`AudioWorklet`, aucune piste décodable), `decoder`, `state`, `limit` — `FormatError` à part |
+| `blobByteSource(blob)` → `IByteSource`                                                               | un `Blob` ou un `File` lu par tranches (`slice`)                                                                                 |
+| `decodedOrder(track)` → `{ order, perm }`                                                            | l'ordre des canaux à la sortie du décodeur, et la permutation vers celui de Chromium                                             |
+| `containerWorkletMain`, `containerWorkletSource`, `CONTAINER_PROCESSOR`, `halfTaps`, `HALF_TAPS`     | le processeur de lecture (texte chargé par `blob:`, comme les vumètres) ; le rayon du filtre                                     |
+
+- **Un compteur commun.** UN `AudioWorklet` à N sorties (une par piste) lit toutes les pistes sur
+  le compteur de trames du contexte, dans le même appel de `process` (Web Audio §1.32) : deux pistes
+  d'un fichier ne s'écartent pas d'un échantillon. Mesuré au banc Chrome : une impulsion simultanée
+  sur 4 pistes FLAC, PCM, Opus et AAC sort à la même trame ; de même à 48, 44,1, 96 et 22,05 kHz.
+  Chaque piste sort d'un `GainNode` à 1 (la sortie `k` du processeur) : `addStrip` branche la
+  sortie 0 d'un nœud.
+- **Par blocs, jamais le fichier.** `Mp4Demuxer` lit par fenêtre ; `AudioDecoder` (W3C WebCodecs
+  §3) décode sur le fil principal une fenêtre d'avance par piste (`aheadS`, 2 s) ; chaque bloc part
+  au processeur par `postMessage`, transféré — aucun `SharedArrayBuffer` : la page n'a pas à être
+  isolée (COOP/COEP). L'anneau d'une piste tient `aheadS` + 1 s. Mesuré sur 2 h virtuelles : le tas
+  stable pendant la lecture, 1,3 Mio lus d'avance au plus.
+- **Le temps de la présentation.** L'amorçage dit par le fichier (liste de montage, ISO/IEC 14496-12
+  §8.6.6 ; `iTunSMPB`) est retiré, la fin (remplissage, durée de piste) coupée. Ce que le décodeur
+  retire lui-même se lit au premier bloc rendu après chaque configuration : Chrome retire le
+  pré-saut d'un Opus (`OpusHead`, RFC 7845 §4.2) à CHAQUE configuration, pas l'amorçage d'un AAC
+  (mesuré, Chrome 158). Limite : un pré-saut plus long que le premier paquet n'est pas couvert.
+- **Le saut** repart à la trame du contexte la plus proche : lecture depuis le point d'accès
+  0,2 s plus tôt (RFC 7845 §4.6 : 80 ms au moins pour Opus), décodeurs neufs, trames antérieures
+  jetées. Mesuré exact à la trame en FLAC, PCM, Opus, AAC et FLAC à 44,1 kHz rééchantillonné. Une
+  source sans taille (`size: null`) ne saute pas : `FormatError` `seek`.
+- **Aucun saut de gain (D5).** Lecture, pause, saut et manque de données passent par un gain commun
+  mené comme `setTargetAtTime` (τ = 10 ms) ; « à zéro » à 8 τ. Données en retard : le fondu part
+  AVANT d'en manquer, le compteur s'arrête (`waiting`), la reprise repart de la même trame.
+  Dérivée seconde mesurée ≤ × 1,04 celle d'un sinus de 1 kHz (critère : × 1,44).
+- **Rééchantillonnage** (piste ≠ contexte) dans le processeur : sinc fenêtré par Kaiser (β = 9),
+  ±32 zéros de la fréquence la plus basse, polyphasé sur le rapport exact (compté en entiers),
+  chaque phase ramenée à un gain continu de 1. THD+N mesuré (20 Hz – 20 kHz, sinus à −1 dBFS) :
+  −110 dB de 44,1 à 48 kHz, −109 dB de 48 à 44,1, −152 dB de 96 à 48 ; −0,1 dB au plus jusqu'à
+  19 kHz. La transition est centrée sur la Nyquist la plus basse : ce qui la passe ne retombe
+  qu'au-dessus de 20 kHz (une image à 23,1 kHz d'une raie à 21 kHz : −23 dB). Coût : ≈ 210 ns par
+  trame et par canal (4 pistes stéréo à 44,1 kHz : 8 % d'un cœur dans Chrome au Mac) ; à la même
+  fréquence, une copie (0,9 %).
+- **L'ordre des canaux** (`order`) : `chromium` = celui de Chromium à la sortie du nœud (5.1 :
+  L R C LFE SL SR ; 7.1 : L R C LFE BL BR SL SR). FLAC et PCM : le décodeur rend l'ordre du
+  conteneur, réordonné par sa table (RFC 9639 §9.1.3 ; `chnl`, ISO/IEC 23003-5) ; Opus et AAC en
+  5.1 et 7.1 : le décodeur de Chrome rend DÉJÀ cet ordre (mesuré, Chrome 158). Tout le reste :
+  `unknown`, rendu tel quel, jamais deviné.
+- **Brancher avant de jouer** : le processeur ne tourne que tiré par la destination ; tant que
+  les nœuds n'y mènent pas, `play()` reste en `waiting`.
+- **Non essayé** : Safari, Firefox, l'iPhone ; un ordre de canaux hors 1, 2, 6 et 8 ; la vidéo du
+  fichier (plus tard : le master image se calera sur `timeAt`).
+
 ## `nodefony/media/web/video` — le désentrelacement (WebGL)
 
 | Exports                                                                                                                                                                        | Sert à                                                                   |
