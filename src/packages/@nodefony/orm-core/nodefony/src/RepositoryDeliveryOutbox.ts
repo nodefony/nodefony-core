@@ -32,7 +32,9 @@ export interface IDeliveryOutboxRow {
  * leaseUntil = <valeur lue>` : la valeur du bail ne revient jamais en arrière
  * (un bail neuf vaut toujours plus que l'instant de lecture), donc deux
  * instances qui ont lu la même ligne ne la gagnent pas toutes les deux. Une
- * requête par ligne reprise, au rythme lent du balayage (D4).
+ * requête par ligne reprise, au rythme lent du balayage (D4), encadrée par
+ * deux lectures : les candidats sur leurs seules clés, puis les corps des
+ * seules lignes gagnées.
  */
 export class RepositoryDeliveryOutbox implements IDeliveryOutbox<ITransaction> {
   readonly #repo: IRepository<IDeliveryOutboxRow>;
@@ -121,9 +123,14 @@ export class RepositoryDeliveryOutbox implements IDeliveryOutbox<ITransaction> {
   ): Promise<IOutboxRecord[]> {
     const max = Math.max(0, Math.trunc(limit));
     if (max === 0) return [];
+    // 1. Les candidats, sur leurs CLÉS seules : le tri ne porte jamais les
+    // corps. MySQL refuse un `ORDER BY` dont une ligne dépasse son tampon de
+    // tri (`ER_OUT_OF_SORTMEMORY`, ~256 Kio par défaut) — un courriel avec
+    // pièce jointe arrêtait toute la reprise de la file (#1249).
     const candidates = await this.#repo.find(
       { queue, leaseUntil: { $lte: now } },
       {
+        select: ["messageId", "leaseUntil"],
         order: [
           ["dueAt", "ASC"],
           ["messageId", "ASC"],
@@ -131,13 +138,29 @@ export class RepositoryDeliveryOutbox implements IDeliveryOutbox<ITransaction> {
         limit: max,
       },
     );
-    const claimed: IOutboxRecord[] = [];
+    // 2. Chaque ligne se gagne par compare-and-set sur son bail.
+    const won: string[] = [];
     for (const row of candidates) {
-      const won = await this.#repo.updateMany(
+      const changed = await this.#repo.updateMany(
         { messageId: row.messageId, leaseUntil: row.leaseUntil },
         { claimedBy: owner, leaseUntil },
       );
-      if (won === 1) claimed.push(toRecord(row, owner, leaseUntil));
+      if (changed === 1) won.push(row.messageId);
+    }
+    if (won.length === 0) return [];
+    // 3. Les corps des SEULES lignes gagnées, sans tri : une instance qui perd
+    // la course ne lit plus aucun corps. L'ordre d'échéance est celui de `won`.
+    const rows = await this.#repo.find({
+      messageId: { $in: won },
+      claimedBy: owner,
+      leaseUntil,
+    });
+    const byId = new Map<string, IDeliveryOutboxRow>();
+    for (const row of rows) byId.set(row.messageId, row);
+    const claimed: IOutboxRecord[] = [];
+    for (const messageId of won) {
+      const row = byId.get(messageId);
+      if (row !== undefined) claimed.push(toRecord(row, owner, leaseUntil));
     }
     return claimed;
   }

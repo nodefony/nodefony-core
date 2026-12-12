@@ -151,6 +151,60 @@ export function runDeliveryOutboxContract<TTransaction>(
       assert.deepEqual(got.body, body);
     });
 
+    it("reprend une fenêtre de PLUSIEURS gros corps, par ordre d'échéance, chacun octet pour octet", async () => {
+      // Le tri de la réservation ne doit jamais porter les corps : MySQL 8.4,
+      // à son tampon de tri par défaut, refusait la requête dès qu'une ligne
+      // lourde entrait dans la fenêtre — et toute la reprise de la file
+      // s'arrêtait avec elle (#1249).
+      const bodies = new Map<string, unknown>();
+      for (let n = 0; n < 12; n++) {
+        const bytes = new Uint8Array(300 * 1024);
+        for (let i = 0; i < bytes.length; i++) bytes[i] = (i * 31 + n) % 256;
+        const id = `m-heavy-${String(n).padStart(2, "0")}`;
+        const body = {
+          channel: "mail",
+          attachment: Buffer.from(bytes).toString("base64"),
+        };
+        bodies.set(id, body);
+        // Échéances à rebours de l'insertion : l'ordre rendu vient du tri.
+        await outbox().insert(
+          record(id, { body, dueAt: T0 - 1_000 + (12 - n), leaseUntil: 0 }),
+        );
+      }
+      const first = await outbox().claimExpired(
+        QUEUE,
+        "pod-b",
+        T0,
+        T0 + MINUTE,
+        10,
+      );
+      assert.deepEqual(
+        first.map((r) => r.messageId),
+        [11, 10, 9, 8, 7, 6, 5, 4, 3, 2].map(
+          (n) => `m-heavy-${String(n).padStart(2, "0")}`,
+        ),
+      );
+      for (const got of first) {
+        assert.deepEqual(got.body, bodies.get(got.messageId));
+        assert.equal(got.claimedBy, "pod-b");
+        assert.equal(got.leaseUntil, T0 + MINUTE);
+      }
+      const rest = await peer().claimExpired(
+        QUEUE,
+        "pod-c",
+        T0,
+        T0 + MINUTE,
+        10,
+      );
+      assert.deepEqual(
+        rest.map((r) => r.messageId),
+        ["m-heavy-01", "m-heavy-00"],
+      );
+      for (const got of rest) {
+        assert.deepEqual(got.body, bodies.get(got.messageId));
+      }
+    });
+
     it("refuse un identifiant déjà rangé, sans toucher à l'original", async () => {
       await outbox().insert(
         record("m-dup", { body: { v: "original" }, leaseUntil: 0 }),

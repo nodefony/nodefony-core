@@ -92,7 +92,7 @@ Joindre un utilisateur — envoi direct par canal ou notification routée, rang�
 - Store : prod + store nommé introuvable → throw `NOTIFICATION_STORE_UNAVAILABLE` ; ailleurs CRITIC + repli mémoire. `memory` en prod → WARNING `durableStoreRemedy`.
 - Dépôt mémoire : `queue.enqueue(msg, channel, {messageId, delayMs})`, dans `afterCommit` si transaction.
 - Dépôt durable : `outbox.insert({… queue:"notification", formatVersion:1, body:{channel,message}, claimedBy: instanceId, leaseUntil: now+leaseMs}, tx)` puis, après commit, `queue.restore([record])`. Ce que `restore` refuse (file pleine) → `releaseOne` + WARNING, repris au balayage.
-- Balayage : `renew(Q, owner, now+lease)` → `room = maxQueue - pending` → `claimExpired(…, room)` → `#readRow` → `#load`. Pas de chevauchement (`#sweeping`), reprogrammé en fin.
+- Balayage : `renew(Q, owner, now+lease)` → `room = maxQueue - pending` → `claimExpired(…, room)` → `#readRow` → `#load`. Pas de chevauchement (`#sweeping`), reprogrammé en fin, délai tiré dans ]0,8 ; 1] × `sweepIntervalMs` (`SWEEP_JITTER`, aléa `random` injectable) : déphase les instances, jamais plus tard que la période.
 - Ligne illisible (format ≠ 1, corps invalide, canal absent) : jamais jetée, ERROR une fois par `messageId` (Set paresseux), reste sous notre bail jusqu'à l'arrêt.
 - `send` de la file : `writer.isLost(id)` → `cancelled` (bail repris par une autre instance) ; le job EST l'`IChannelDelivery` (zéro alloc).
 - `notify` : valide TOUS les canaux avant le premier dépôt ; dépôts séquentiels (même transaction).
