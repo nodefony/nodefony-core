@@ -1145,7 +1145,7 @@ describe.skipIf(!runnable)(
       );
       for (const one of runs) {
         let file = "";
-        let gaps = 0;
+        let holes = 0;
         let longest = 0;
         if (one.b64 !== "") {
           file = keep(`sd-${one.mode}.mp4`, one.b64);
@@ -1156,13 +1156,13 @@ describe.skipIf(!runnable)(
             .filter((p) => p.stream === video?.index)
             .slice(1, -1)
             .map((p) => p.duration / 90);
-          gaps = ms.filter((d) => d > 50).length;
+          holes = ms.filter((d) => d > 50).length;
           longest = Math.max(...ms);
           expect(one.encoding).toBe(one.mode);
           expect(ffmpegDecodeErrors(file).trim()).toBe("");
         }
         measures.push(
-          `source TV, prise ${one.mode} : la <video> a montré ${one.shown} images en 8 s, perdu ${one.lost}${file === "" ? "" : ` ; fichier ${one.frames} images (${one.dropped} sautées, ${one.repeated} répétées), ${gaps} écarts > 50 ms, le plus long ${longest.toFixed(0)} ms`}`,
+          `source TV, prise ${one.mode} : la <video> a montré ${one.shown} images en 8 s, perdu ${one.lost}${file === "" ? "" : ` ; fichier ${one.frames} images (${one.dropped} sautées, ${one.repeated} répétées), ${holes} écarts > 50 ms, le plus long ${longest.toFixed(0)} ms`}`,
         );
       }
     }, 120_000);
