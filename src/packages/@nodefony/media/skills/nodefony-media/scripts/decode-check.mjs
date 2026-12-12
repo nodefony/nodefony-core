@@ -153,6 +153,15 @@ const results = rest.map((file) => {
       piped === null ? file : "pipe:0",
       ...limit,
       ...map,
+      // L'horloge du fichier, telle quelle : sans ces deux options, la sortie
+      // `null` range les images sur la cadence estimée du flux, et deux images
+      // plus proches qu'un pas (fichier à cadence variable : prise de console,
+      // image tenue) donnent « non monotonically increasing dts » sans défaut
+      // dans le fichier (mesuré sur des prises REC MP4, le 2026-12-12).
+      "-fps_mode",
+      "passthrough",
+      "-enc_time_base:v",
+      "demux",
       "-f",
       "null",
       "-",
