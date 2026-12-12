@@ -2726,6 +2726,31 @@ doit pas s'y adosser.
   N Go, effacer les plus anciens), **déclenchement** (une mémoire circulaire
   de quelques segments, versée au support au déclic).
 
+#### Rien n'est interdit, tout est un réglage
+
+**La règle** [demandée par l'auteur le 2026-12-12 : « […] »] : chaque couche a
+plusieurs réalisations **interchangeables** ; les valeurs par défaut sont des
+**recommandations mesurées**, jamais des interdits ; une limite du matériel
+ou du navigateur se dit par un **refus codé** (D11), jamais par une fonction
+absente de l'API.
+
+**Qui encode** est donc lui aussi un choix, entre la source et le découpage :
+
+| Encodeur            | Où                    | Quand                                                                                  |
+| ------------------- | --------------------- | -------------------------------------------------------------------------------------- |
+| **WebCodecs**       | navigateur            | le navigateur est la source (console, webcam, écran) : puce vidéo du poste             |
+| **serveur**         | serveur               | composer une image côté serveur, réencoder une archive (ffmpeg, GStreamer, puce vidéo) |
+| **aucun : recopie** | serveur ou navigateur | la source arrive déjà encodée (visio, caméra réseau) : rangée telle quelle             |
+
+Par défaut : le navigateur encode quand il est la source, le serveur recopie
+sans réencoder ; un encodeur serveur s'ajoute sans rien changer aux autres
+couches. Les limites connues sont celles des machines, pas de la lib : le
+Raspberry Pi 3 du banc a un encodeur H.264 matériel (V4L2 M2M) [NV, non
+mesuré sur le banc] mais n'encode pas d'AV1 en temps réel ; `showSaveFilePicker`
+n'existe que dans Chrome et Edge ; encoder en HEVC peut exiger une licence de
+brevets. Chaque encodeur se **sonde** avant la prise (`isConfigSupported`
+dans le navigateur, une sonde équivalente côté serveur).
+
 #### Les profils d'encodage : la taille se règle à la source
 
 Le découpage ne change pas la taille ; le débit et le codec, si. La lib les
@@ -2795,6 +2820,9 @@ taille), pas sur ces estimations.
 8. Les profils d'encodage (conférence, TV, scène, compact) : H.264 par
    défaut, AV1 / VP9 en option quand le navigateur sait les encoder, valeurs
    fixées par mesure.
+9. Rien n'est interdit, tout est un réglage : couche « qui encode »
+   (WebCodecs, serveur, recopie) interchangeable comme les autres ; défauts
+   = recommandations mesurées ; limites dites par un refus codé (D11).
 
 ## Capture minimale de la voix (exigée par #624 pour la transcription, Epic #621) [conçu, non instruit ici]
 
