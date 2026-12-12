@@ -40,8 +40,12 @@ export const TEXT_WINDOW_BYTES = 4096;
 const DASH_ROLE = "urn:mpeg:dash:role:2011";
 
 export interface IFileTextOptions {
-  /** Montrer d'office ces sous-titres (id ou langue) ; `null` : aucun. */
-  readonly select: string | null;
+  /**
+   * Montrer d'office ces sous-titres (id ou langue) ; `null` : aucun ;
+   * `undefined` : la première piste activée du fichier (`tkhd`, ISO/IEC
+   * 14496-12 §8.3.2 — le drapeau `default` de `web/capture`), aucune sinon.
+   */
+  readonly select: string | null | undefined;
   readonly fetch?: typeof fetch;
   /** Octets de la requête d'ouverture (`httpByteSource`) ; 64 Kio par défaut. */
   readonly headBytes?: number;
@@ -176,7 +180,11 @@ export function readFileTexts(
         role: t.role?.value ?? null,
       });
     }
-    show(options.select);
+    show(
+      options.select === undefined
+        ? (texts.find((t) => t.isDefault)?.id.toString() ?? null)
+        : options.select,
+    );
     const tracks = texts.map((t) => t.id);
     const cue =
       options.cue ??

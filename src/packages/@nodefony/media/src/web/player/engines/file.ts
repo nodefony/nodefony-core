@@ -38,7 +38,7 @@ export function createFileEngine(
   /** Chaque chargement en compte un : un module arrivé après le suivant est ignoré. */
   let loads = 0;
   /** Le choix de sous-titres : retenu d'un chargement à l'autre. */
-  let wanted: string | null = null;
+  let wanted: string | null | undefined;
   const unload = (): void => {
     loads++;
     texts?.stop();

@@ -371,6 +371,42 @@ describe("player — les sous-titres d'un fichier, en avançant avec la lecture"
     second.texts.stop();
   });
 
+  it("sans choix (`undefined`), la piste activée du fichier (`tkhd`, le `default` de `web/capture`) est montrée ; une piste non activée, non", async () => {
+    const shown = await subtitledMp4(
+      mp4Fixture("avc-aac-progressive.mp4"),
+      LONG,
+      { isDefault: true },
+    );
+    // Pas par `open` : un `undefined` y prendrait la valeur par défaut (`null`).
+    const unchosen = (v: FakeVideo, bytes: Uint8Array) => {
+      const reports: (string | null)[] = [];
+      vi.stubGlobal("VTTCue", FakeVTTCue);
+      const texts = readFileTexts(asVideo(v), "/f.mp4", {
+        select: undefined,
+        fetch: rangeServer(bytes).fetch,
+        report: (_, selected) => reports.push(selected),
+      });
+      return { texts, reports };
+    };
+    const v = new FakeVideo();
+    const first = unchosen(v, shown);
+    await settle();
+    expect(v.textTracks[0]?.mode).toBe("showing");
+    expect(first.reports.at(-1)).toBe("3");
+    first.texts.stop();
+    // `null` explicite : rien, même activée.
+    const second = open(v, shown, null);
+    await settle();
+    expect(v.textTracks[0]?.mode).toBe("disabled");
+    second.texts.stop();
+    const v2 = new FakeVideo();
+    const third = unchosen(v2, SUBTITLED);
+    await settle();
+    expect(v2.textTracks[0]?.mode).toBe("disabled");
+    expect(third.reports.at(-1)).toBeNull();
+    third.texts.stop();
+  });
+
   it("le rôle DASH `caption` donne une piste `captions` (W3C, « Sourcing In-band Media Resource Tracks », §2.3)", async () => {
     const bytes = await subtitledMp4(
       mp4Fixture("avc-aac-progressive.mp4"),

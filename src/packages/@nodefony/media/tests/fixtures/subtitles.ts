@@ -33,6 +33,8 @@ export interface ISubtitledOptions {
   readonly timescale?: number;
   /** Durée d'un fragment ; 1 s par défaut. */
   readonly chunkSeconds?: number;
+  /** Piste activée (`tkhd`) : montrée sans qu'on la choisisse ; non par défaut. */
+  readonly isDefault?: boolean;
 }
 
 /** La piste telle que `addTrack` la reçoit : sans ce que l'écrivain attribue. */
@@ -92,7 +94,7 @@ export async function subtitledMp4(
     kind: "text",
     codec: "tx3g",
     timescale,
-    isDefault: false,
+    isDefault: options.isDefault ?? false,
     webCodecs: false,
     language: options.language ?? "fra",
     label: options.label ?? "Français",

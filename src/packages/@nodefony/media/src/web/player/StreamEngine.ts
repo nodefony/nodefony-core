@@ -22,8 +22,11 @@ export interface IEngineLoad {
   readonly entry: boolean;
   /** Langue son préférée, prise dès le départ ; ensuite, `selectAudio` la change à chaud. */
   readonly audioLang: string | null;
-  /** Sous-titres à montrer dès qu'ils sont lus (id ou langue) ; `null` : aucun. */
-  readonly text: string | null;
+  /**
+   * Sous-titres à montrer dès qu'ils sont lus (id ou langue) ; `null` :
+   * aucun ; `undefined` : aucun choix, ceux que la source marque par défaut.
+   */
+  readonly text: string | null | undefined;
   /** Différé du direct en secondes (0 : aucun) ; cf `IPlayerOptions.timeshift`. */
   readonly timeshift: number;
 }

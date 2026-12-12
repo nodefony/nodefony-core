@@ -76,7 +76,11 @@ export interface IPlayerOptions {
   readonly engine?: "auto" | PlayerEngineKind;
   /** Langue son préférée (`fr`, `qaa`…), prise dès le départ. */
   readonly audioLang?: string;
-  /** Sous-titres montrés d'office (id ou langue, `fra`…) ; aucun par défaut. */
+  /**
+   * Sous-titres montrés d'office (id ou langue, `fra`…). Sans ce choix (ni
+   * `setTextTrack`) : ceux que la source marque par défaut — la piste activée
+   * (`tkhd`, ISO/IEC 14496-12 §8.3.2) d'un fichier ; aucun sinon.
+   */
   readonly textLang?: string;
   /** Lire les sous-titres d'un fichier (moteur `file`) ; `true` par défaut. */
   readonly texts?: boolean;
@@ -210,7 +214,8 @@ export function createPlayer(
   let destroyed = false;
   let wantPlay = options.autoplay ?? true;
   let audioLang = options.audioLang ?? null;
-  let textLang = options.textLang ?? null;
+  /** `undefined` : aucun choix, la source décide (cf `textLang`). */
+  let textLang: string | null | undefined = options.textLang;
   const attached: { stop(): void }[] = [];
 
   // Le chargement en cours.
