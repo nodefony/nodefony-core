@@ -2510,6 +2510,16 @@ même panne sur la page TV le 10/12. Elle passe désormais par le lecteur de
 la lib (`createPlayer`, `entry`, relances) : 10 démarrages à froid sur 10,
 image en 5 s. Leçon : un deuxième lecteur écrit à la main refait les pannes
 déjà corrigées dans le premier ;
+(4) **une prise solide sous forte charge** : copie de fichiers sur la
+même machine pendant une prise (22h33, le 12/12) → charge 84, page gelée,
+67 à 118 images sur 125 par 5 s puis un TROU DE 17 S — la dernière image
+n'a pas été tenue (`HOLD_S` est battu par le son, sur le fil principal,
+gelé lui aussi). Garder toutes les images est impossible machine saturée ;
+ne jamais laisser de trou l'est : tenir l'image depuis le Worker
+d'encodage (son propre minuteur) — à concevoir. Même soir, A/B à charge
+égale (12) : lecteur de la lib et hls.js nu, 0 image sautée tous deux ;
+`coreaudiod` gonflé à 3,3 Go par une quarantaine de Chrome de banc lancés
+d'affilée (relancé : 47 Mo) ;
 (2) la page qui consomme au repos (Chrome 44 à 49 %, système
 de fenêtres +15 points, console ouverte, son éteint) : à mesurer.
 
