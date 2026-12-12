@@ -29,6 +29,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { LIVE_PLAYLIST_POLICY } from "../livePolicy";
 import {
   CHROME_REQUIRED_ENV,
   findChrome,
@@ -643,6 +644,47 @@ describe.skipIf(!runnable)(
         expect(recoverMs).toBeLessThanOrEqual(6000);
         measure(
           `coupure 503 de 4 s : reprise ${recoverMs} ms après la fin de la coupure`,
+        );
+      },
+    );
+
+    it(
+      "direct relancé (le Pi relance ffmpeg : manifestes du direct, image ET pistes son, en 503 pendant 4 s) : avec `LIVE_PLAYLIST_POLICY`, hls.js les redemande sans erreur fatale et la lecture avance",
+      { timeout: 40_000 },
+      async () => {
+        bench?.restartLive();
+        await start({
+          source: { url: url("/live/master.m3u8"), live: true },
+          hlsConfig: { playlistLoadPolicy: LIVE_PLAYLIST_POLICY },
+        });
+        await until("première image", (x) => x.firstFrameMs !== null, 5000);
+        const before = (await snap()).events.length;
+        const logged = bench?.log.length ?? 0;
+        if (bench !== null)
+          bench.fault = {
+            kind: "playlist503",
+            until: performance.now() + 4000,
+          };
+        await sleep(4000);
+        // Redemandés pendant le refus : le test ne passe pas à vide.
+        const asked = (bench?.log.slice(logged) ?? []).filter((p) =>
+          /^\/live\/\w+\/index\.m3u8/.test(p),
+        ).length;
+        if (bench !== null) bench.fault = null;
+        // La lecture repart : au plus le dernier délai de réessai (4 s) et un segment.
+        const back = performance.now();
+        let moving = false;
+        while (!moving && performance.now() - back < 10_000)
+          moving = await advancing(1000, 5);
+        const backMs = Math.round(performance.now() - back);
+        const fatal = (await snap()).events
+          .slice(before)
+          .filter((e) => e.type === "retry" || e.type === "error");
+        expect(asked).toBeGreaterThanOrEqual(2);
+        expect(fatal).toEqual([]);
+        expect(moving).toBe(true);
+        measure(
+          `direct relancé 4 s (503) : ${asked} manifestes redemandés pendant le refus, ${fatal.length} erreur fatale, lecture repartie ${backMs} ms après`,
         );
       },
     );

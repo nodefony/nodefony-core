@@ -890,7 +890,7 @@ describe("prise MP4 — une horloge, celle du contexte", () => {
     expect(result.frames).toBe(11 + result.repeatedFrames + 5);
   });
 
-  it("`setVideo(null)` : la dernière image tient jusqu'au retrait, le son continue ; `setVideo(v)` reprend sans trou", async () => {
+  it("`setVideo(null)` : la dernière image tient — jusqu'à la suivante, sans trou (`setVideo(v)`), ou jusqu'à l'arrêt : la piste vidéo ne finit jamais avant le son ; débranchée, elle est répétée au battement du son", async () => {
     const video = fakeVideo();
     const r = rig({ video: as<HTMLVideoElement>(video) });
     const capture = createMp4Capture(r.options);
@@ -912,10 +912,30 @@ describe("prise MP4 — une horloge, celle du contexte", () => {
     const f = await reread(r.sink);
     expect(f.of("video").map((x) => [x.dts, x.duration])).toEqual([
       [0, 135_000],
-      [135_000, 45_000],
+      [135_000, 90_000],
     ]);
+    expect(result.repeatedFrames).toBe(0);
     const a = f.of("audio");
     expect((a.at(-1)?.dts ?? 0) + (a.at(-1)?.duration ?? 0)).toBe(96_000);
+  });
+
+  it("débranchée pendant que le son bat (tranche TV tombée) : l'image est répétée jusqu'à l'arrêt", async () => {
+    const v2 = fakeVideo();
+    const r2 = rig({ video: as<HTMLVideoElement>(v2) });
+    const c2 = createMp4Capture(r2.options);
+    await c2.start();
+    c2.setVideo(null);
+    let frame = ORIGIN_FRAME;
+    for (let i = 0; i < 20; i++) {
+      advance(0.1);
+      node().port.deliver(packet(frame, 4800));
+      frame += 4800;
+    }
+    const res2 = await c2.stop();
+    expect(res2.repeatedFrames).toBeGreaterThanOrEqual(3);
+    const s2 = (await reread(r2.sink)).of("video");
+    const end2 = (s2.at(-1)?.dts ?? 0) + (s2.at(-1)?.duration ?? 0);
+    expect(end2 / 90_000).toBeCloseTo(res2.seconds, 2);
   });
 
   it("une source non « origin-clean » : `CaptureError` `origin`, au départ (la prise ne part pas) comme à `setVideo` (la prise continue, l'image d'avant tient)", async () => {

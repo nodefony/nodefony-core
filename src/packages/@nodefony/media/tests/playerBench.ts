@@ -381,8 +381,16 @@ export interface IBench {
   readonly origin: string;
   /** Requêtes reçues (chemin et requête), dans l'ordre. */
   readonly log: string[];
-  /** `503` : segments refusés ; `hang` : segments sans réponse ; jusqu'à `until` (ms, horloge du processus). */
-  fault: { kind: "503" | "hang"; until: number } | null;
+  /**
+   * `503` : segments refusés ; `hang` : segments sans réponse ;
+   * `playlist503` / `playlist404` : manifestes du direct (niveaux et pistes
+   * son) refusés, comme pendant une relance ; jusqu'à `until` (ms, horloge
+   * du processus).
+   */
+  fault: {
+    kind: "503" | "hang" | "playlist503" | "playlist404";
+    until: number;
+  } | null;
   /** Le direct repart de sa première fenêtre. */
   restartLive(): void;
   close(): Promise<void>;
@@ -443,7 +451,12 @@ export async function serve(
     res.setHeader("cache-control", "no-store");
     const segment = /\.(ts|m4s)$/.test(url.pathname);
     const fault = bench.fault;
-    if (segment && fault !== null && performance.now() < fault.until) {
+    if (
+      segment &&
+      fault !== null &&
+      (fault.kind === "503" || fault.kind === "hang") &&
+      performance.now() < fault.until
+    ) {
       if (fault.kind === "hang") {
         hanging.add(res);
         res.on("close", () => hanging.delete(res));
@@ -477,6 +490,15 @@ export async function serve(
       return;
     }
     const live = /^\/live\/(\w+)\/index\.m3u8$/.exec(url.pathname);
+    if (
+      live !== null &&
+      fault !== null &&
+      (fault.kind === "playlist503" || fault.kind === "playlist404") &&
+      performance.now() < fault.until
+    ) {
+      res.writeHead(fault.kind === "playlist503" ? 503 : 404).end();
+      return;
+    }
     if (url.pathname === "/live/master.m3u8") {
       res.setHeader("content-type", TYPES[".m3u8"]);
       res.end(readFileSync(join(dir, "vod/master.m3u8"), "utf8"));

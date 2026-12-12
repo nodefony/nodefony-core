@@ -541,7 +541,12 @@ describe.skipIf(!runnable)(
 
     it("changement de chaîne (élément rechargé à une autre taille, puis `setVideo`) et tranche retirée : ni trou ni recul, taille de départ, image mise au cadre ; le son continue", async () => {
       const r = await run<{
-        result: { seconds: number; frames: number; droppedFrames: number };
+        result: {
+          seconds: number;
+          frames: number;
+          droppedFrames: number;
+          repeatedFrames: number;
+        };
         removedAt: number;
         otherAt: number;
         b64: string;
@@ -568,7 +573,7 @@ describe.skipIf(!runnable)(
         await playing(v, "/flash.mp4");
         capture.setVideo(v);
         await sleep(1000);
-        // 3. La tranche est retirée : l'image s'arrête, le son continue.
+        // 3. La tranche est retirée : la dernière image tient, répétée, jusqu'à l'arrêt.
         const removedAt = capture.seconds;
         capture.setVideo(null);
         await sleep(1200);
@@ -601,12 +606,12 @@ describe.skipIf(!runnable)(
       const rate = Number(audio?.sample_rate ?? 48_000);
       const audioEnd = ((last?.dts ?? 0) + (last?.duration ?? 0)) / rate;
       measures.push(
-        `changement de chaîne : ${frames.length} images, la plus longue ${longest.toFixed(2)} s ; image jusqu'à ${videoEnd.toFixed(2)} s (retrait à ${r.removedAt.toFixed(2)} s), son jusqu'à ${audioEnd.toFixed(2)} s, prise ${r.result.seconds.toFixed(2)} s`,
+        `changement de chaîne : ${frames.length} images dont ${r.result.repeatedFrames} répétées, la plus longue ${longest.toFixed(2)} s ; image jusqu'à ${videoEnd.toFixed(2)} s (retrait à ${r.removedAt.toFixed(2)} s), son jusqu'à ${audioEnd.toFixed(2)} s, prise ${r.result.seconds.toFixed(2)} s`,
       );
-      // L'image tient jusqu'au retrait, le son jusqu'à l'arrêt.
-      expect(Math.abs(videoEnd - r.removedAt)).toBeLessThan(0.1);
+      // Après le retrait, l'image est répétée : image et son vont jusqu'à l'arrêt.
+      expect(r.result.repeatedFrames).toBeGreaterThanOrEqual(1);
       expect(audioEnd).toBeGreaterThan(r.result.seconds - 0.1);
-      expect(audioEnd - videoEnd).toBeGreaterThan(1);
+      expect(Math.abs(audioEnd - videoEnd)).toBeLessThan(0.1);
       // L'autre chaîne (320 × 240) mise au cadre de 640 × 360 : bandes noires à gauche.
       const at = (r.otherAt + 0.5).toFixed(2);
       const band = printed(
@@ -816,7 +821,7 @@ describe.skipIf(!runnable)(
       60_000,
     );
 
-    it("la source qui CALE pendant une prise en segments (le cas réel du 12/12 : image tue ≈ 90 s) : l'image est tenue, chaque segment en a, ils s'enchaînent ; relue par `<nodefony-player>` (hls.js) du début à la fin, sans blocage ni retour au départ", async () => {
+    it("la source qui CALE, puis TOMBE, pendant une prise en segments (les essais réels du 12/12 : image tue ≈ 90 s ; direct perdu et tranche débranchée) : l'image est tenue, chaque segment en a, ils s'enchaînent ; relue par `<nodefony-player>` (hls.js) du début à la fin, sans blocage ni retour au départ", async () => {
       const r = await run<{
         segments: {
           kind: string;
@@ -842,14 +847,18 @@ describe.skipIf(!runnable)(
         await sleep(4000);
         await v.play();
         await sleep(2000);
+        // Puis la tranche tombe (direct perdu) : la console la débranche.
+        capture.setVideo(null);
+        v.pause();
+        await sleep(2500);
         const result = await capture.stop();
         v.pause();
         return { segments: segments.map(({ bytes, ...rest }) => rest), result };
       `);
       const [init, ...media] = r.segments;
       expect(init?.kind).toBe("init");
-      // L'image tenue : répétée pendant les 4 s de silence.
-      expect(r.result.repeatedFrames).toBeGreaterThanOrEqual(6);
+      // L'image tenue : répétée pendant les 4 s de silence, puis les 2,5 s sans source.
+      expect(r.result.repeatedFrames).toBeGreaterThanOrEqual(10);
       // Les segments s'enchaînent, chacun à sa durée cible arrondie (RFC 8216 §4.3.3.1).
       // Le premier part du premier échantillon reçu (quelques ms) ; les suivants, du précédent.
       let at = media[0]?.startS ?? 0;

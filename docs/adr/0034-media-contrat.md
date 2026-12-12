@@ -2898,6 +2898,16 @@ taille), pas sur ces estimations.
   rien n'y est prévu pour une vidéo qui se tait (la répétition d'image est
   laissée à l'étage d'encodage, `-fps_mode cfr`) — comme ici, où elle est
   dans `web/capture`, pas dans l'écrivain.
+  Troisième essai réel (2026-12-12, 17h10) : manifeste tenu par
+  l'application, servi en 1-3 ms, sans trou. Mais à 56 s le direct source
+  s'est bloqué (perte du flux), l'application l'a relancé, ses manifestes
+  ont répondu 404 le temps de la relance : hls.js, qui ne réessaie jamais
+  un 4xx, a lâché la source, débranchée de la prise (`setVideo(null)`) —
+  plus aucune image ensuite. Corrigé : un direct relancé répond 503
+  (réessayé, `playlistLoadPolicy` ~15 s), et une source débranchée garde sa
+  dernière image, répétée jusqu'à l'arrêt : la piste vidéo ne finit plus
+  avant le son (elle finissait au retrait). Bancs : « source qui CALE, puis
+  TOMBE » (prise en segments relue jusqu'au bout), « direct relancé ».
 
 ## Capture minimale de la voix (exigée par #624 pour la transcription, Epic #621) [conçu, non instruit ici]
 

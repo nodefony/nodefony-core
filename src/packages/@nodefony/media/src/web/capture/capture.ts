@@ -136,8 +136,9 @@ export interface IMp4CaptureResult {
 export interface IMp4Capture {
   readonly state: CaptureState;
   /**
-   * Images répétées depuis le départ : la source branchée ne donne plus
-   * d'image (fenêtre cachée ou recouverte, flux qui cale, lecture en pause),
+   * Images répétées depuis le départ : la source ne donne plus d'image
+   * (fenêtre cachée ou recouverte, flux qui cale, lecture en pause, source
+   * débranchée par `setVideo(null)`),
    * la dernière est reprise toutes les {@link HOLD_S} s, au rythme du son —
    * la piste vidéo ne s'interrompt jamais, la prise reste lisible partout
    * (un lecteur MSE ne joue un passage que si chaque piste y a des données).
@@ -162,10 +163,11 @@ export interface IMp4Capture {
     options?: { readonly at?: number; readonly maxS?: number },
   ): void;
   /**
-   * Change de source d'image, ou n'en prend plus (`null`) : la
-   * dernière image tient jusqu'à la suivante — sans trou — ou, s'il n'en
-   * vient plus, jusqu'à cet instant. Seulement si la prise est partie avec
-   * une image.
+   * Change de source d'image, ou n'en prend plus (`null`) : la dernière
+   * image tient jusqu'à la suivante, sans trou — ou jusqu'à l'arrêt,
+   * répétée comme celle d'une source muette (`repeatedFrames`) : une piste
+   * vidéo qui s'arrête avant le son figerait la lecture MSE de la prise.
+   * Seulement si la prise est partie avec une image.
    */
   setVideo(video: CaptureSource | null): void;
   /** Arrête, termine le fichier et ferme la cible. */
@@ -377,7 +379,6 @@ export function createMp4Capture(options: IMp4CaptureOptions): IMp4Capture {
   let outputMs = 0;
   let restartMs = -Infinity;
   let restarts = 0;
-  let detachedS: number | null = null;
   let held: Omit<ISample, "trackId" | "duration"> | null = null;
   let frames = 0;
   let dropped = 0;
@@ -720,12 +721,12 @@ export function createMp4Capture(options: IMp4CaptureOptions): IMp4Capture {
   };
 
   /**
-   * La source branchée se tait depuis {@link HOLD_S} (`seconds` : le temps
-   * de la prise, maintenant) : sa dernière image est reprise. Encodeur saturé : rien
+   * Aucune image (source muette ou débranchée) depuis {@link HOLD_S} (`seconds` : le temps
+   * de la prise, maintenant) : la dernière image est reprise. Encodeur saturé : rien
    * (la relance a sa propre règle).
    */
   const hold = (seconds: number): void => {
-    if (video === null || lastImage === null || videoEncoder === null) return;
+    if (lastImage === null || videoEncoder === null) return;
     const timestamp = Math.round(seconds * 1e6);
     if (
       timestamp - lastFrameUs < HOLD_S * 1e6 ||
@@ -985,7 +986,6 @@ export function createMp4Capture(options: IMp4CaptureOptions): IMp4Capture {
       if (state !== "recording" || (el !== null && videoEncoder === null))
         throw new CaptureError("state");
       if (el !== null) clean(el);
-      detachedS = el === null ? (video === null ? detachedS : now()) : null;
       watch(el);
     },
 
@@ -1010,7 +1010,7 @@ export function createMp4Capture(options: IMp4CaptureOptions): IMp4Capture {
         fail(e instanceof Error ? e : new CaptureError("encoder"));
       }
       check();
-      release(Math.round((detachedS ?? end) * VIDEO_SCALE));
+      release(Math.round(end * VIDEO_SCALE));
       closeCue(end);
       teardown();
       if (ids === null) {

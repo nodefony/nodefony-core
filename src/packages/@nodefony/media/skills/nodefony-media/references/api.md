@@ -391,7 +391,8 @@ const { seconds, bytes, audioCodec, frames } = await capture.stop();
   `CaptureError` `encoder`. Un encodeur lent qui rend encore n'est jamais relancé. Mesuré au Mac :
   des silences de l'encodeur matériel de 0,8 à 29 s rattrapés seuls, un autre jamais. **Source
   muette** (aucune image depuis `HOLD_S`, 0,5 s) : la dernière est répétée au battement du son
-  (`repeatedFrames`) — la piste vidéo ne s'interrompt jamais. Taille et cadence de la source au départ ; une image
+  (`repeatedFrames`) — la piste vidéo ne s'interrompt jamais ; `setVideo(null)` de même, jusqu'à
+  l'arrêt. Taille et cadence de la source au départ ; une image
   d'une autre taille ensuite (changement de chaîne) est **mise au cadre de départ** par un
   `OffscreenCanvas`, proportions gardées, bandes noires : l'`avcC` est écrit une fois dans le
   `moov`, une autre taille exigerait une autre description dans la même piste.

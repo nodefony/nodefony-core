@@ -168,6 +168,13 @@ Le contrôleur est celui de l'assistant (ci-dessus) : il passe `@Param("id")`, `
 et `@Query("paff")`, `@Query("entry")` à `respond`. Côté page :
 `<nodefony-player src="…/live/7/index.m3u8" live entry>`.
 
+**Encodeur relancé : 503, jamais 404.** Pendant qu'il réécrit ses manifestes, le direct existe
+encore : un manifeste absent se répond `503` (`retry-after`), réessayé par hls.js selon
+`playlistLoadPolicy` ; un `404` dit « parti », hls.js 1.7.4 ne réessaie JAMAIS un 4xx
+(`retryForHttpStatus`) et tombe (`levelLoadError`, `audioTrackLoadError` — une seule langue,
+rien vers quoi basculer). Côté page, une `playlistLoadPolicy` qui couvre la relance (~15 s :
+6 essais de 0,5 à 4 s). Banc : `clientMediaPlayerChrome.test.ts`, « direct relancé ».
+
 Restent à l'application : recevoir le signal (SRT, RTMP, diffusion), le mettre en HLS, compter
 les spectateurs, arrêter l'encodeur. Le réglage d'une régie et ses commandes :
 `references/ffmpeg.md` § 7. Les pièges (quota de flux, spectateur qui attend, segments
