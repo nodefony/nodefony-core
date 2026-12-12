@@ -230,6 +230,34 @@ export interface IDemuxer {
   close(): Promise<void>;
 }
 
+/**
+ * Un segment fermé d'un enregistrement découpé (D17) : il ne changera plus,
+ * sa taille est connue — la forme que tout support accepte.
+ */
+export interface IRecordedSegment {
+  /**
+   * `init` : `ftyp` + `moov`, la section d'initialisation (`EXT-X-MAP`,
+   * RFC 8216 §4.3.2.5) ; `media` : un segment fMP4, `moof` + `mdat` (§3.3).
+   */
+  readonly kind: "init" | "media";
+  /** 0 pour l'initialisation, puis 1, 2, … dans l'ordre. */
+  readonly sequence: number;
+  readonly bytes: Uint8Array;
+  /** Début, en s, à l'horloge de la piste pilote (la vidéo, sinon la première). */
+  readonly startS: number;
+  /** Durée, en s (`EXTINF`) ; 0 pour l'initialisation. */
+  readonly durationS: number;
+  /** S'ouvre sur un point d'accès de la piste pilote : se décode seul. */
+  readonly independent: boolean;
+}
+
+/** Où vont les segments d'un enregistrement découpé (D17). */
+export interface ISegmentSink {
+  segment(segment: IRecordedSegment): Promise<void>;
+  /** Plus aucun segment : l'enregistrement est fini. */
+  close(): Promise<void>;
+}
+
 export interface IMuxer {
   addTrack(track: INewTrack): number;
   /** En-tête : `ftyp` + `moov`, RIFF, EBML, OpusHead… */

@@ -91,6 +91,53 @@ export function vodPlaylist(
   return lines.join("\n");
 }
 
+/** Un segment d'enregistrement tel que son manifeste le nomme (D17). */
+export interface IEventSegment {
+  readonly uri: string;
+  /** `EXTINF`, en s. */
+  readonly durationS: number;
+  /** L'heure réelle de son premier échantillon (`EXT-X-PROGRAM-DATE-TIME`). */
+  readonly date?: Date;
+}
+
+/**
+ * Le manifeste d'un enregistrement découpé (D17), relu PENDANT qu'il
+ * s'écrit : segments fMP4 (RFC 8216 §3.3) et leur section d'initialisation
+ * (`EXT-X-MAP`, §4.3.2.5 ; version 6, §7) ; type `EVENT` (§4.3.3.5 : on n'y
+ * fait qu'ajouter, §6.2.1) ; `EXT-X-ENDLIST` une fois fini (§4.3.3.4).
+ *
+ * `targetS` se déclare au départ (`segmentSeconds` du découpage) : la
+ * `EXT-X-TARGETDURATION` ne change jamais (§6.2.1) ; un segment plus long,
+ * arrondi (§4.3.3.1), la relève — ce qui n'arrive que si un groupe
+ * d'images dépasse le segment.
+ */
+export function eventPlaylist(
+  map: string,
+  segments: readonly IEventSegment[],
+  options: { readonly targetS: number; readonly ended: boolean },
+): string {
+  const target = Math.max(
+    Math.ceil(options.targetS),
+    ...segments.map((s) => Math.round(s.durationS)),
+  );
+  const lines = [
+    "#EXTM3U",
+    "#EXT-X-VERSION:6",
+    "#EXT-X-PLAYLIST-TYPE:EVENT",
+    `#EXT-X-TARGETDURATION:${target}`,
+    "#EXT-X-MEDIA-SEQUENCE:0",
+    `#EXT-X-MAP:URI="${map}"`,
+  ];
+  for (const s of segments) {
+    if (s.date !== undefined)
+      lines.push(`#EXT-X-PROGRAM-DATE-TIME:${s.date.toISOString()}`);
+    lines.push(`#EXTINF:${s.durationS.toFixed(3)},`, s.uri);
+  }
+  if (options.ended) lines.push("#EXT-X-ENDLIST");
+  lines.push("");
+  return lines.join("\n");
+}
+
 /**
  * Les images clés d'un segment où entrer pour voir l'instant `at` (ms depuis
  * le début du segment), de la meilleure à la pire : la dernière avant `at`,

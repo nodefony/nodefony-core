@@ -2631,7 +2631,7 @@ sont traités avec mediasoup, dans le core, après la migration ; le master
 image sera conçu hors du fil principal (worker), l'enregistreur y prenant
 ses images.
 
-### D17 — Enregistrer : tout événement, tout support, toute durée [proposé le 2026-12-12 ; conçu, à valider point par point]
+### D17 — Enregistrer : tout événement, tout support, toute durée [décidé par l'auteur le 2026-12-12 ; étape 3a livrée]
 
 **Le besoin** [exprimé par l'auteur le 2026-12-12] : enregistrer **n'importe
 quel événement** (une prise de console, une conférence de trois heures, une
@@ -2804,7 +2804,7 @@ taille), pas sur ces estimations.
   rotation, de conservation et de déclenchement, enregistrement des visios
   (avec mediasoup).
 
-#### À valider par l'auteur, point par point
+#### Les neuf points, validés par l'auteur le 2026-12-12
 
 1. Les trois couches (source, découpage, support), le découpage dans
    `format`, isomorphe.
@@ -2823,6 +2823,24 @@ taille), pas sur ces estimations.
 9. Rien n'est interdit, tout est un réglage : couche « qui encode »
    (WebCodecs, serveur, recopie) interchangeable comme les autres ; défauts
    = recommandations mesurées ; limites dites par un refus codé (D11).
+
+#### Ici : trois étapes, chacune finie avant la suivante [ordre décidé par l'auteur le 2026-12-12]
+
+- **3a — le découpage** [livré le 2026-12-12] : `Mp4Segmenter` (entrée
+  `nodefony/media/format/mp4/mux`, sous-classe de `Mp4Muxer` : une seule
+  écriture MP4, livrée en segments, comme le font ffmpeg — `hls` en fMP4
+  sur l'écrivain `mp4` — ou GStreamer) et `eventPlaylist` (entrée
+  `nodefony/media/format`). `Mp4Muxer` écrit les mêmes octets qu'avant
+  (tests de l'écrivain inchangés). Tests : `clientMediaMp4Segment.test.ts` —
+  section d'initialisation sans `mehd`, segments `moof` + `mdat` sans
+  `mfra`, aucun au-delà de `segmentSeconds`, recollés relus à l'identique
+  par la lib et par ffmpeg, manifeste lu par ffmpeg comme une source HLS
+  (25 images sur 25).
+- **3b — la console envoie les segments pendant la prise** : le contrat
+  `IRecordingTarget`, la file d'attente, les adaptateurs mémoire et HTTP, le
+  dépôt côté serveur ; plus de sélecteur de fichier par défaut.
+- **3c — `#enregistrements` relit ces prises** (HLS) et recolle un seul MP4
+  au téléchargement.
 
 ## Capture minimale de la voix (exigée par #624 pour la transcription, Epic #621) [conçu, non instruit ici]
 
