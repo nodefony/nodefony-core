@@ -103,6 +103,7 @@ import DefaultRequestLogger from "./request-logger";
 import type { IRequestLogger } from "../interfaces/IRequestLogger";
 import PrettyRequestLogger from "./pretty-request-logger";
 import JsonAuditLogger from "./audit-logger";
+import { excludeRequestPaths } from "./request-log-filter";
 import { resolveTraceparent } from "./trace";
 import type { DefaultOptionsService, LogConfig } from "nodefony";
 import type { IHttpConfig } from "../config/config";
@@ -936,6 +937,9 @@ class HttpKernel extends Service implements IHttpKernelInterface {
    *   "pretty"  → PrettyRequestLogger (1 ligne colorée, P3.2)
    *   "json"    → JsonAuditLogger (PDU canonique, P3.1)
    *
+   * `kernel.options.log.requestLogger.exclude` enveloppe ensuite le journal
+   * retenu, quel que soit son format (`request-log-filter.ts`).
+   *
    * Programmatic override via `setRequestLogger(custom)` reste possible et
    * gagne toujours sur la config (idempotent — last setter wins).
    */
@@ -993,6 +997,12 @@ class HttpKernel extends Service implements IHttpKernelInterface {
       this.requestLogger = new JsonAuditLogger(opts);
     }
     // "default" → keep DefaultRequestLogger already set as field default.
+    // Chemins exclus (flux HLS, sondes) : valent pour les TROIS formats ;
+    // compilés ici en une seule expression, aucune enveloppe sans exclusion.
+    const exclude = kernelLog?.requestLogger?.exclude;
+    if (exclude !== undefined && exclude.length > 0) {
+      this.requestLogger = excludeRequestPaths(this.requestLogger, exclude);
+    }
   }
 
   /**

@@ -261,8 +261,9 @@ export interface OpenSearchDestinationConfig extends LogDestinationConfig {
 }
 
 /**
- * Réglage fin du journal d'audit JSON (`requestFormat: "json"`, défaut de la
- * production) — lu au démarrage par `HttpKernel` et passé au `JsonAuditLogger`.
+ * Réglage fin du journal des requêtes, lu au démarrage par `HttpKernel` :
+ * `exclude` vaut pour les trois formats, le reste pour le journal d'audit JSON
+ * (`requestFormat: "json"`, défaut de la production), à qui il est passé.
  *
  * Quel que soit le réglage, le journal garde TOUJOURS les erreurs, les
  * `status >= 400` et les modifications (méthodes non sûres, RFC 9110 §9.2.1) :
@@ -295,6 +296,16 @@ export interface RequestLoggerConfig {
    * @reactivity boot
    */
   nominal?: "auto" | "always" | "never";
+  /**
+   * Préfixes de chemin dont les lectures réussies ne sont pas écrites — flux
+   * HLS, sondes. `"/hls"` couvre `/hls` et tout ce qui est dessous, jamais
+   * `/hlsx`. Vaut pour les trois formats (`pretty`, `default`, `json`) ; une
+   * erreur, un `status >= 400` ou une modification sur ces chemins reste
+   * écrite.
+   * @default []
+   * @reactivity boot
+   */
+  exclude?: string[];
 }
 
 /** Observabilité — Syslog Nodefony + log backplane. */
