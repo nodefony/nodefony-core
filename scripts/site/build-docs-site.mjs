@@ -106,6 +106,7 @@ import {
   doc,
   esc,
 } from "../../.claude/skills/nodefony-html-report/lib/report.mjs";
+import { mapRelativeLinks, resolveRepoTarget } from "../lib/doc-links.mjs";
 import { schema } from "../../.claude/skills/nodefony-html-report/lib/schemas.mjs";
 import { NODEFONY_BRAND } from "../../.claude/skills/nodefony-html-report/lib/brand.mjs";
 import { anchorHeadings } from "./lib/html-text.mjs";
@@ -721,53 +722,22 @@ function decorate(html) {
  */
 function externalizeLinks(markdown, fromRepoDir, publishedPaths) {
   const dead = [];
-  const rewrite = (whole, target, hash = "") => {
-    const abs = path.posix
-      .normalize(path.posix.join(fromRepoDir, target))
-      .replace(/^\/+/, "");
-    const clean = abs.replace(/\/$/, "");
-    if (publishedPaths.has(clean)) return whole; // aura son URL de site
+  // Le parcours (ce qui est un lien, le code inline neutralisé, les `href` de
+  // cards) est celui de l'archive npm : `scripts/lib/doc-links.mjs`. Seule la
+  // DÉCISION est propre au site.
+  const out = mapRelativeLinks(markdown, (target, hash) => {
+    const clean = resolveRepoTarget(fromRepoDir, target);
+    if (publishedPaths.has(clean)) return null; // aura son URL de site
     // Le dossier de performance a son propre site, publié à côté.
-    if (clean.startsWith("docs/performance")) return whole;
+    if (clean.startsWith("docs/performance")) return null;
     const full = path.join(ROOT, clean);
     if (!existsSync(full)) {
       dead.push(target);
-      return whole;
+      return null;
     }
     const kind = statSync(full).isDirectory() ? "tree" : "blob";
-    return { url: `${REPO_URL}/${kind}/${BRANCH}/${clean}${hash}` };
-  };
-  // Le CODE INLINE est neutralisé d'abord : une page qui ENSEIGNE la syntaxe des
-  // liens cite ses exemples entre accents graves (`"href": "cors.md"`), et sans
-  // cette précaution ils sont traités comme de vraies cibles — signalés morts
-  // s'ils n'existent pas, et RÉÉCRITS en URL absolue s'ils existent, ce qui
-  // détruirait l'exemple. Les fences, elles, ne sont PAS masquées : les
-  // catalogues `nodefony-cards` en sont, et leurs cibles doivent bien être
-  // traduites. Même règle que le `doc-lint` du dépôt, qui neutralise déjà le code
-  // avant de juger un lien.
-  const inline = [];
-  const masked = markdown.replace(/`[^`\n]*`/g, (m) => {
-    inline.push(m);
-    return `\u0000INLINE${inline.length - 1}\u0000`;
+    return `${REPO_URL}/${kind}/${BRANCH}/${clean}${hash}`;
   });
-  const out = masked
-    .replace(
-      /\]\((?!https?:|mailto:|#)([^)\s]+?)(#[^)\s]*)?\)/g,
-      (whole, target, hash = "") => {
-        const r = rewrite(whole, target, hash);
-        return typeof r === "string" ? r : `](${r.url})`;
-      },
-    )
-    .replace(
-      // L'ancre se sépare de la cible, comme pour un lien markdown : collée,
-      // `index.md#section` n'était reconnue ni publiée ni présente sur le disque.
-      /"href"\s*:\s*"(?!https?:|mailto:|#)([^"\s#]+?)(#[^"\s]*)?"/g,
-      (whole, target, hash = "") => {
-        const r = rewrite(whole, target, hash);
-        return typeof r === "string" ? r : `"href": "${r.url}"`;
-      },
-    )
-    .replace(/\u0000INLINE(\d+)\u0000/g, (_, i) => inline[Number(i)]);
   return { markdown: out, dead };
 }
 

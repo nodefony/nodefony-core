@@ -370,6 +370,11 @@ n'emporte pas. Ne JAMAIS réintroduire de bascule au pack : le dépôt ne verrai
 Les pages de `docs/` qu'une application ne sert pas (`publish: core|none`) sont retirées par
 **négation de `files`** (manifeste restauré à l'octet près), puis cherchées dans le tarball
 dépaqueté : une page restée = pack refusé (`doc-pages.mjs`, règle du cœur `readDocScope`).
+Les **liens** des pages livrées suivent la disposition du DÉPÔT : `pack-all` les réécrit dans les
+archives dépaquetées, puis les refait (`scripts/lib/doc-links.mjs#rewriteForInstall`). Cible publiée
+→ chemin entre paquets INSTALLÉS ; autre fichier versionné → la forge au tag `v<version>`. Le
+contrôle juge ensuite l'archive finale : un lien mort dans `node_modules` = pack refusé. Un
+« lien mort une fois installé » vise un fichier ni publié ni versionné — à corriger dans la page.
 
 **La PORTE D'ENTRÉE est éprouvée en premier.** `create-nodefony` est installé depuis SON tarball et
 doit produire une application conforme : c'est le premier paquet qu'un inconnu exécute
