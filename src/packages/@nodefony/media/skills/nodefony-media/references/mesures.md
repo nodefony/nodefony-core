@@ -182,6 +182,23 @@ juge ou de la machine : dans cet ordre, avant de soupçonner le code.
    l'écrivain. Le banc « source qui CALE » (`clientMediaCaptureChrome.test.ts`) rejoue ce
    cas — pause de la `<video>` 4 s, relecture par hls.js jusqu'au bout — en 20 s.
 
+**Onglet caché : qui donne encore des images** (mesuré le 2026-12-12, Mac Intel ; onglet qui
+joue du son par un `AudioContext`, autre onglet devant 20 s ; banc manuel ou piloté, par
+seconde, visible → caché) :
+
+| Navigateur  | `<video>` rVFC | minuteur du fil principal | worklet | `captureStream` + `MediaStreamTrackProcessor` | `VideoDecoder` dans un Worker |
+| ----------- | -------------- | ------------------------- | ------- | --------------------------------------------- | ----------------------------- |
+| Chrome 158  | 25 → **0**     | 24 → 1                    | 37 → 37 | 25 → **25**, images nouvelles                 | 22 → 22                       |
+| Firefox 157 | 23 → **0,3**   | 23 → 24 (page sonore)     | 37 → 37 | absents                                       | 22 → 23                       |
+| Safari 27.2 | 22 → **24**    | 22 → 1                    | 36 → 38 | `captureStream` absent                        | 22 → 23                       |
+
+Chrome et Firefox cessent de décoder l'image d'une `<video>` cachée — une prise qui la lit
+n'a plus d'image (`HOLD_S` la tient) ; Chrome la décode encore tant qu'un `captureStream` est
+lu. Seul un décodage à soi (`VideoDecoder`, Worker) continue partout. Compatibilité
+(`mdn/browser-compat-data`, lue le même jour) : `HTMLMediaElement.captureStream` Chrome 62,
+Firefox 149, Safari non ; `MediaStreamTrackProcessor` Chrome 94 (fenêtre), Safari 18 (Worker
+seul), Firefox non.
+
 **Les juges qui mentent :**
 
 - **ffmpeg, sortie `null`** : sans `-fps_mode passthrough -enc_time_base:v demux`, il range les
