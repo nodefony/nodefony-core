@@ -80,12 +80,8 @@ class Parser {
    * @returns vrai si la réception a été interrompue
    */
   fail(error: HttpError): boolean {
-    const req = this.request.request as {
-      readableEnded?: boolean;
-      complete?: boolean;
-      pause?: () => void;
-    };
-    if (this.aborted || req.readableEnded === true || req.complete === true) {
+    const req = this.request.request;
+    if (this.aborted || req.readableEnded || req.complete) {
       return false;
     }
     this.aborted = true;
@@ -94,7 +90,7 @@ class Parser {
     this.failure = error;
     // Coupe la lecture du flux (la réponse d'erreur pourra encore partir ; Node
     // fermera la connexion après la réponse puisque le corps n'est pas drainé).
-    req.pause?.();
+    req.pause();
     if (this.onFailure) {
       this.onFailure(error);
     }
@@ -115,12 +111,7 @@ class Parser {
     if (this.failure) {
       return Promise.reject(this.failure);
     }
-    const req = this.request.request as {
-      readableEnded?: boolean;
-      complete?: boolean;
-      once(ev: string, cb: (...args: unknown[]) => void): unknown;
-      removeListener(ev: string, cb: (...args: unknown[]) => void): unknown;
-    };
+    const req = this.request.request;
     return new Promise((resolve, reject) => {
       if (req.readableEnded || req.complete) {
         return resolve();

@@ -1,6 +1,7 @@
 /// <reference types="node" />
 import { expect } from "vitest";
 import { EventEmitter } from "node:events";
+import { PassThrough } from "node:stream";
 import { createRequire } from "node:module";
 import {
   Parser,
@@ -180,9 +181,10 @@ describe("Parser — accumulation des chunks de corps", () => {
 // Bug : `once` n'auto-détache QUE celui qui fire → l'autre fuyait (1 listener
 // fantôme par requête à corps). Le fix retire explicitement le jumeau.
 describe("Parser.ended() — cleanup des listeners jumeaux end/error", () => {
-  // Mock SANS readableEnded/complete → ended() attache les jumeaux et attend.
+  // Flux RÉEL non terminé (`readableEnded`/`complete` faux) → ended() attache
+  // les jumeaux et attend ; `fail()` peut le suspendre (`pause`).
   function makePendingReq(): { req: HttpRequest; stream: EventEmitter } {
-    const stream = new EventEmitter();
+    const stream = new PassThrough();
     const req = {
       request: stream,
       data: Buffer.alloc(0),
