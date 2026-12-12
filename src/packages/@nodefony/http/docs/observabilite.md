@@ -352,8 +352,9 @@ en silence, elle laisserait l'horloge allumée chez qui croit l'avoir coupée.
 | `json`    | `JsonAuditLogger`      | 1 objet JSON canonique par requête (`audit-logger.ts#JsonAuditLogger`).                                               |
 | `default` | `DefaultRequestLogger` | Format legacy verbeux `URL : … FROM : … ID : <uuid>` (`request-logger.ts#DefaultRequestLogger.renderHttp`).           |
 
-Le **réglage fin** du logger JSON se déclare sous `log.requestLogger` (type `RequestLoggerConfig`,
-`types.ts#RequestLoggerConfig`), lu au démarrage :
+Le **réglage fin** du journal des requêtes se déclare sous `log.requestLogger` (type `RequestLoggerConfig`,
+`types.ts#RequestLoggerConfig`), lu au démarrage. `exclude` vaut pour les trois formats, les autres clés
+pour le logger JSON :
 
 ```typescript
 log: {
@@ -368,10 +369,36 @@ log: {
 | `nominal`       | `auto` | Audit des lectures réussies : `auto` = coupé quand `log.driver` vaut `null`, `always`/`never` = forcé. |
 | `includeStack`  | `null` | Pile d'appels des erreurs ; `null` = selon l'environnement, jamais en production.                      |
 | `maxCauseDepth` | `5`    | Profondeur maximale de la chaîne `Error.cause`.                                                        |
+| `exclude`       | `[]`   | Préfixes de chemin dont les lectures réussies ne sont pas écrites, dans les trois formats.             |
 
 Une clé mal orthographiée arrête le démarrage en la nommant. Le logger se pose aussi
 **programmatiquement** — `httpKernel.setRequestLogger(new JsonAuditLogger({ sampleRate: 10 }))` (options :
 `JsonAuditLoggerOptions`, `audit-logger.ts#JsonAuditLoggerOptions`) — et cet override gagne toujours sur la config.
+
+### Retirer un chemin bavard du journal — `exclude`
+
+Un flux vidéo HLS demande un segment toutes les deux à six secondes et par spectateur, une sonde
+de santé toutes les quelques secondes : ces lectures noient le journal sans rien apprendre.
+`exclude` les retire, et seulement elles :
+
+```typescript
+log: {
+  requestLogger: { exclude: ["/hls", "/media/"] },
+},
+```
+
+- `"/hls"` couvre `/hls` et tout ce qui est dessous (`/hls/live/seg-0001.ts`), jamais `/hlsx` ;
+  `"/media/"` couvre seulement ce qui est sous `/media/`. Le chemin comparé est celui que lit le
+  routeur, normalisé : `/api/../hls/a.ts` y arrive déjà résolu en `/hls/a.ts`.
+- Une requête d'un chemin exclu reste écrite quand elle échoue (exception, `status >= 400`, appel
+  RPC en échec) ou qu'elle modifie (`POST`, `PUT`, `PATCH`, `DELETE`) — la même règle que
+  l'échantillonnage (`audit-logger.ts#alwaysAudited`).
+- Les préfixes sont compilés au démarrage en une seule expression : un test par requête
+  (`request-log-filter.ts#compilePathPrefixes`). Sans `exclude`, rien ne s'ajoute au chemin d'une
+  requête.
+- Un préfixe qui ne commence pas par `/` arrête le démarrage.
+- `exclude` agit sur le logger posé par la configuration ; un logger posé par `setRequestLogger`
+  le remplace, exclusion comprise.
 
 ## 🧰 Les trois formateurs (et le contrat)
 
