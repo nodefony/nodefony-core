@@ -58,7 +58,7 @@ source: "docs/skills/index.md"
     "meta": "🟢 conforme · 📎 1 réf" },
   { "icon": "📘", "title": "documentation", "href": "nodefony-documentation.md",
     "desc": "Kit de dev de la DOCUMENTATION Nodefony, trois faces. (1) Le SITE PUBLIC : générateur `build-docs-site.mjs`, tri de ce qui devient public (dossier, statut, clé `publish`), liens relatifs, flux GitHub Pages unique, gate anti-lien-mort.",
-    "meta": "🟢 conforme v3.2.0 · ⚙️ 22 scripts · 📎 2 réf" },
+    "meta": "🟢 conforme v3.2.0 · ⚙️ 24 scripts · 📎 2 réf" },
   { "icon": "⚙️", "title": "framework-dev", "href": "nodefony-framework-dev.md",
     "desc": "Kit de dev du CŒUR backend de Nodefony : core (`nodefony`), `@nodefony/http` (pipeline, serveurs, WS, sessions), `@nodefony/framework` (Router, Controller, décorateurs) et les modules (services, stores, ORM).",
     "meta": "🟢 conforme v2.6.0 · 📎 13 réf" },
@@ -218,7 +218,7 @@ source: "docs/skills/index.md"
 | [`nodefony-decision-making`](nodefony-decision-making.md) | 3.5.0 | 130 | 7 | 0 | ✅ |
 | [`nodefony-devkit-bench`](nodefony-devkit-bench.md) | 1.5.0 | 453 | 10 | 21 | ✅ |
 | [`nodefony-devops`](nodefony-devops.md) | 1.1.0 | 164 | 0 | 1 | ✅ |
-| [`nodefony-documentation`](nodefony-documentation.md) | 3.2.0 | 492 | 2 | 22 | ✅ |
+| [`nodefony-documentation`](nodefony-documentation.md) | 3.2.0 | 493 | 2 | 24 | ✅ |
 | [`nodefony-framework-dev`](nodefony-framework-dev.md) | 2.6.0 | 441 | 13 | 0 | ✅ |
 | [`nodefony-frontend-dev`](nodefony-frontend-dev.md) | 1.3.3 | 123 | 6 | 1 | ✅ |
 | [`nodefony-html-report`](nodefony-html-report.md) | — | 368 | 3 | 9 | ✅ |
