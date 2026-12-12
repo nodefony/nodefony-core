@@ -2887,6 +2887,17 @@ taille), pas sur ces estimations.
   contigus, et coupe un morceau sans image clé à `segmentSeconds` +
   `SEGMENT_SLACK`. Banc Chrome « source qui CALE » : pause de 4 s, relue
   par hls.js jusqu'au bout, aucune image de plus de 0,6 s.
+  Le `levelLoadError` du premier essai : le stockage ne remplace pas un
+  fichier, le manifeste y était effacé puis redéposé à chaque segment — un
+  lecteur qui le relisait entre les deux recevait un 404 (RFC 8216 §6.2.1
+  veut un changement atomique). Ici, l'application tient le manifeste en
+  mémoire pendant la prise et le sert elle-même ; le stockage n'en reçoit
+  une copie qu'au premier segment, toutes les 30 s et à la fin. Comparé au
+  muxer HLS de ffmpeg (`libavformat/hlsenc.c`, lu le 2026-12-12) : même
+  mesure des segments (entre deux coupures, `pkt->pts - vs->end_pts`) ;
+  rien n'y est prévu pour une vidéo qui se tait (la répétition d'image est
+  laissée à l'étage d'encodage, `-fps_mode cfr`) — comme ici, où elle est
+  dans `web/capture`, pas dans l'écrivain.
 
 ## Capture minimale de la voix (exigée par #624 pour la transcription, Epic #621) [conçu, non instruit ici]
 

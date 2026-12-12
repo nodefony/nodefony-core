@@ -63,6 +63,12 @@ signe)`, jamais `stepPlacement` puis `place` à la main — sans quoi ni rond po
     démesurée (vu : 72 s) et ferait annoncer 12-18 s pour 1 s de son (RFC 8216 §4.3.3.1
     violé). `ChunkedMuxer` coupe aussi un morceau sans image clé à `segmentSeconds` +
     `SEGMENT_SLACK`.
+  - **Le manifeste d'un direct change d'un coup** (RFC 8216 §6.2.1 ; ffmpeg :
+    `-hls_flags temp_file`). Un stockage qui ne remplace pas un fichier (effacer puis
+    redéposer) laisse un instant SANS manifeste : 404, `levelLoadError` de hls.js. Le serveur
+    qui reçoit `segmentRecorder` tient alors le manifeste en mémoire pendant la prise, le sert
+    lui-même et ne le recopie sur le stockage que de loin en loin et à la fin — ce qui évite
+    aussi de réécrire une liste qui grandit à chaque segment.
   - **Sans `writeAt`** (cible qui ne revient pas en arrière : flux réseau), la durée totale du
     fichier fragmenté reste inconnue des lecteurs qui ne lisent que l'en-tête.
   - **Sous-titres en `sbtl` par défaut** : QuickTime ne propose que lui ; `textHandler: "text"`
