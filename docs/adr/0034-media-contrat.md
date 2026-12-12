@@ -2631,6 +2631,142 @@ sont traités avec mediasoup, dans le core, après la migration ; le master
 image sera conçu hors du fil principal (worker), l'enregistreur y prenant
 ses images.
 
+### D17 — Enregistrer : tout événement, tout support, toute durée [proposé le 2026-12-12 ; conçu, à valider point par point]
+
+**Le besoin** [exprimé par l'auteur le 2026-12-12] : enregistrer **n'importe
+quel événement** (une prise de console, une conférence de trois heures, une
+caméra allumée en permanence) **vers n'importe quel support** (le disque du
+poste, une clé USB, un stockage réseau, un stockage objet S3 ou MinIO, un
+serveur HTTP) **sur n'importe quelle durée**. Le stockage réseau d'un boîtier
+d'opérateur, celui du banc, n'est qu'un support parmi d'autres : la lib ne
+doit pas s'y adosser.
+
+**L'état de départ [mesuré, code lu le 2026-12-12].**
+
+- `nodefony/media/web/capture` écrit **un** fichier dans une `IByteSink`
+  (`write`, `writeAt` facultatif, `close`). L'écrivain
+  (`format/mp4/mux`) est **déjà fragmenté** : `ftyp` + `moov` (avec `mvex`),
+  puis un `moof` + `mdat` par fragment, chacun en **une** écriture, puis
+  `mfra` à la fin. Seule la durée de `mehd` demande un retour en arrière, et
+  seulement si la cible le permet.
+- Deux cibles : `fileSystemSink` (`showSaveFilePicker`, WICG File System
+  Access : Chrome et Edge seulement — Safari et Firefox ne l'exposent pas) et
+  `memorySink` (bornée à 256 Mio).
+- Débit par défaut : `videoBitrate` = largeur × hauteur × 3, soit
+  1,77 Mbit/s en 1024 × 576, plus 128 kbit/s de son : **≈ 0,85 Go par
+  heure**. La mémoire est pleine vers **19 min** ; trois heures font
+  **≈ 2,6 Go**.
+- Dans l'application (4d41975) : la prise est envoyée **en une fois, à
+  l'arrêt**, vers le stockage réseau du boîtier, dont le dépôt exige la
+  taille avant le premier octet ; le serveur refuse au-delà de 2 Gio. Une
+  conférence de trois heures n'y passe pas, et un envoi raté perd tout.
+
+**Les cas à couvrir :**
+
+| Cas                                    | Durée                     | Où tourne l'enregistreur           | Ce qui compte                                  |
+| -------------------------------------- | ------------------------- | ---------------------------------- | ---------------------------------------------- |
+| prise de console                       | minutes                   | navigateur                         | simple, relue tout de suite                    |
+| conférence                             | heures                    | navigateur                         | aucune limite de mémoire, rien perdu à l'arrêt |
+| caméra permanente                      | sans fin                  | **serveur** (pas d'onglet 24 h/24) | rotation, conservation bornée                  |
+| événement déclenché                    | secondes autour du déclic | serveur ou navigateur              | les secondes d'**avant** le déclic             |
+| scène multipiste (#1229)               | minutes à heures          | navigateur                         | une piste par source, synchro à l'échantillon  |
+| support coupé pendant l'enregistrement | —                         | partout                            | rien de perdu, reprise d'elle-même             |
+
+#### Le principe : trois couches séparées
+
+1. **La source et l'encodeur** : produisent des échantillons encodés et
+   horodatés. Aujourd'hui `web/capture` (WebCodecs) ; demain un enregistreur
+   serveur qui reçoit des flux déjà encodés (visio, caméra réseau) et ne fait
+   que les ranger.
+2. **Le découpage en segments** (nouveau, dans `nodefony/media/format`,
+   isomorphe) : regroupe les fragments en **segments fermés** de quelques
+   secondes, chacun ouvert sur une image clé. Un segment fini **ne change
+   plus** et sa **taille est connue** : c'est la seule forme que tous les
+   supports acceptent.
+   - Un **segment d'initialisation** (`ftyp` + `moov`, durées nulles dans
+     `mvhd` et `tkhd`, `mvex` après le dernier `trak` : RFC 8216 §3.3),
+     écrit une fois ; puis des **segments fMP4** (`moof` + `mdat`).
+   - **Aucun retour en arrière** : ni `mehd`, ni `mfra`.
+   - **Un index HLS** à côté : `EXT-X-MAP` (§4.3.2.5), playlist de type
+     `EVENT` pendant l'enregistrement, où l'on ne fait qu'ajouter
+     (§4.3.3.5), close par `EXT-X-ENDLIST` à l'arrêt (§4.3.3.4) ;
+     `EXT-X-PROGRAM-DATE-TIME` (§4.3.2.6) donne l'heure réelle, utile à une
+     caméra permanente. Un lecteur HLS relit donc la prise **pendant**
+     l'enregistrement.
+   - **Un seul MP4 sur demande** : le segment d'initialisation suivi des
+     segments, bout à bout, forme un MP4 fragmenté (ISO/IEC 14496-12,
+     fragments de film ; section exacte non relue ici [NV]) — un
+     téléchargement recolle, sans réencoder.
+3. **Le support** : un contrat minimal, `IRecordingTarget` (nom provisoire) —
+   déposer un segment sous une clé, lister, effacer. Un adaptateur par
+   support :
+
+   | Adaptateur        | Où                   | Pourquoi les segments lui conviennent                         |
+   | ----------------- | -------------------- | ------------------------------------------------------------- |
+   | mémoire           | partout              | essais, prises courtes                                        |
+   | HTTP              | navigateur → serveur | un dépôt par segment, taille connue                           |
+   | fichier / clé USB | serveur, poste       | écrire à la suite, sans retour en arrière                     |
+   | stockage réseau   | serveur              | taille exigée d'avance : le segment fini la connaît           |
+   | S3 / MinIO        | serveur              | un objet se dépose entier ; un objet par segment [NV, doc S3] |
+
+#### Ce qui rend l'ensemble sûr
+
+- **Une file d'attente bornée** entre le découpage et le support : un
+  support qui ne répond plus fait attendre les segments, qui repartent
+  ensuite (reprise avec délai croissant). Dans le navigateur, la file peut
+  vivre sur le disque privé du navigateur (OPFS, WHATWG File System) plutôt
+  qu'en mémoire — **disponibilité dans Safari et Firefox non vérifiée [NV]**.
+- **File pleine : un refus codé** (D11), jamais une perte silencieuse ; ce
+  qui est déjà déposé reste lisible.
+- **Les identifiants d'un stockage ne vont jamais dans le navigateur** : le
+  serveur dépose lui-même, ou donne une adresse de dépôt signée, valable peu
+  de temps [NV, doc S3].
+- **Des politiques, hors du découpage** : **rotation** (un nouvel
+  enregistrement toutes les N heures), **conservation** (garder N jours ou
+  N Go, effacer les plus anciens), **déclenchement** (une mémoire circulaire
+  de quelques segments, versée au support au déclic).
+
+#### Écarté
+
+- **Un seul fichier écrit d'un bout à l'autre, avec retour en arrière**
+  (`writeAt`) : ni S3 ni un stockage qui exige la taille d'avance ne le
+  permettent.
+- **Un envoi unique à l'arrêt** (l'état de 4d41975) : borné par la mémoire
+  ou par un seul navigateur, long à la fin, tout perdu s'il échoue.
+- **`MediaRecorder` avec `timeslice`** : structure choisie par le
+  navigateur, déjà écarté en D15.
+- **Tamponner sur la carte SD du serveur** : l'usure ; la file d'attente ne
+  garde que quelques segments.
+
+#### Ici, puis dans le core
+
+- **Ici, avant la migration** : le découpage (`format`), le contrat
+  `IRecordingTarget`, les adaptateurs mémoire et HTTP, l'adaptateur serveur
+  du stockage réseau du banc ; la console enregistre en segments ; les
+  prises se relisent en HLS (le lecteur des enregistrements le sait déjà) ;
+  le téléchargement recolle un seul MP4. La copie sur le disque du poste
+  devient une **option** (Chrome et Edge), plus le chemin par défaut. Ce que
+  4d41975 a écrit reste (la liste des prises, le lecteur) ; l'envoi unique
+  à l'arrêt est remplacé.
+- **Dans le core, après la migration** : adaptateurs fichier / USB et
+  S3 / MinIO, enregistreur serveur, caméra permanente, politiques de
+  rotation, de conservation et de déclenchement, enregistrement des visios
+  (avec mediasoup).
+
+#### À valider par l'auteur, point par point
+
+1. Les trois couches (source, découpage, support), le découpage dans
+   `format`, isomorphe.
+2. Les segments fMP4 + index HLS comme **seule** forme d'enregistrement ; un
+   seul MP4 seulement sur demande, par recollage.
+3. La durée d'un segment : quelques secondes, réglable ; valeur par défaut à
+   mesurer (taille de la file, délai de relecture).
+4. La file d'attente bornée, sur le disque privé du navigateur si les trois
+   navigateurs l'ont (à vérifier d'abord), en mémoire sinon.
+5. File pleine : arrêt et refus codé.
+6. Le partage ici / dans le core ci-dessus.
+7. La copie sur le disque du poste en option, désactivée par défaut.
+
 ## Capture minimale de la voix (exigée par #624 pour la transcription, Epic #621) [conçu, non instruit ici]
 
 l'application d'origine n'a pas de micro en production. Cette section fixe l'emplacement et
@@ -2752,6 +2888,9 @@ Ces sujets sont écartés par décision, pas par oubli :
   `veille-spatialisation-2026-12-10.md`.
 - EN 300 468 §6.4.11 (`supplementary_audio_descriptor`). RFC 8216 (HLS).
   RFC 6716 (Opus).
+- RFC 8216 §3.3, §4.3.2.5, §4.3.2.6, §4.3.3.4, §4.3.3.5 (segments fMP4 et
+  playlist `EVENT`, D17). ISO/IEC 14496-12 (fragments de film). WICG File
+  System Access, WHATWG File System (OPFS).
 - `node-web-audio-api` (IRCAM-ISMM) ; GStreamer `level`.
 - Code : `client/media/` ; tests : `tests/clientMedia*.test.ts` ; migration :
   `client/media/MIGRATION.md`.
