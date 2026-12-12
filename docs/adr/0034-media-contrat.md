@@ -2833,6 +2833,21 @@ signal de sortie sur des machines dédiées.
 5. Les deux enregistrements coexistent ; la liste des prises dit laquelle
    fait foi.
 
+**Qui a la meilleure qualité, selon la source** [précisé par l'auteur le
+2026-12-12] : ce n'est pas la taille (le navigateur encode la HD par la puce
+du poste), c'est la génération d'encodage.
+
+| Source                                                  | Meilleure qualité                                                                                         | Référence fiable     |
+| ------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- | -------------------- |
+| déjà sur le serveur (TV qu'il ré-encode, caméra réseau) | le serveur, par **recopie** sans ré-encodage (point 9 : « aucun : recopie »)                              | le serveur           |
+| seulement dans le navigateur (webcam, partage d'écran)  | le **navigateur** : il a l'image brute, le serveur n'en reçoit qu'une copie compressée pour le temps réel | le serveur, en filet |
+
+La prise navigateur d'une source TV est une **seconde** génération (essai
+réel du 2026-12-12 : la source ré-encodée par le serveur à 2,5 Mbit/s,
+puis par la prise à 0,9 Mbit/s obtenus — qualité jugée « très médiocre »
+par l'auteur) : sa qualité se choisit (profils, point 8), et la référence
+est la recopie du serveur.
+
 #### Ici, puis dans le core
 
 - **Ici, avant la migration** : le découpage (`format`), le contrat

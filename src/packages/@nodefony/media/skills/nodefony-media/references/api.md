@@ -396,12 +396,16 @@ const { seconds, bytes, audioCodec, frames } = await capture.stop();
   d'une autre taille ensuite (changement de chaîne) est **mise au cadre de départ** par un
   `OffscreenCanvas`, proportions gardées, bandes noires : l'`avcC` est écrit une fois dans le
   `moov`, une autre taille exigerait une autre description dans la même piste.
-- **Réglages de l'encodeur vidéo** : `videoBitrate` (défaut largeur × hauteur × 3 bit/s) et
+- **Réglages de l'encodeur vidéo** : `videoBitrate` (défaut : points CODÉS × 3 bit/s) et
   `videoEncoder` (`latencyMode`, `bitrateMode`, `hardwareAcceleration`, passés tels quels à
-  WebCodecs). Mesuré (banc « QUALITÉ », source SD 1024×576 affichée, Chrome 158, Mac, encodeur
-  matériel annoncé, 12/12) : défaut SSIM 0,986 pour 1,54 Mbit/s obtenus ; débit ×2 : 0,992 ;
-  `latencyMode: "quality"` : 0,963 — plus bas ici, donc pas par défaut. En `quality`, la file
-  de l'encodeur peut tenir 12 images avant de sauter (3 en temps réel).
+  WebCodecs). **Une source anamorphosée se code à sa taille** (SD 720×576 affichée 1024×576 :
+  `displayWidth` à l'encodeur, `pasp` 64:45 au conteneur), jamais agrandie : 42 % de points en
+  moins pour le même détail. Mesuré (banc « QUALITÉ », mire SD, Chrome 158, Mac, encodeur
+  matériel annoncé, 12/12) : défaut 0,985 de SSIM pour 1,04 Mbit/s obtenus ; 3,5 Mbit/s visés :
+  **0,998** pour 3,0 obtenus ; `latencyMode: "quality"` : 0,973 — plus bas, donc pas par défaut
+  (en `quality`, la file tient 12 images avant de sauter, 3 en temps réel). Une prise d'une source
+  déjà encodée est une SECONDE génération : son débit se choisit au moins égal à celui de la
+  source (D17, « Qui a la meilleure qualité, selon la source »).
 - **Encodée dans un Worker** (`encode.worker.ts`, option `worker`, `true` par défaut) : les
   encodeurs, l'écrivain, l'image tenue, la relance et les phrases tournent dans le **même cœur**
   (`encoder.ts`), dans le Worker ou sur place (`worker: false`, ou repli SILENCIEUX si le Worker

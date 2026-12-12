@@ -1157,6 +1157,9 @@ describe.skipIf(!runnable)(
             .slice(1, -1)
             .map((p) => p.duration / 90);
           holes = ms.filter((d) => d > 50).length;
+          // Codée à sa taille (720×576), sa forme dite (64:45) : jamais agrandie.
+          expect(video?.width).toBe(720);
+          expect(video?.sample_aspect_ratio).toBe("64:45");
           longest = Math.max(...ms);
           expect(one.encoding).toBe(one.mode);
           expect(ffmpegDecodeErrors(file).trim()).toBe("");
@@ -1170,32 +1173,26 @@ describe.skipIf(!runnable)(
     it("QUALITÉ de l'image sur la source TV (SD anamorphosée, mire qui bouge) : ressemblance à la source (SSIM) et débit obtenu, par réglage de l'encodeur — de quoi fixer le profil TV par mesure (D17, point 8)", async () => {
       interface IRun {
         name: string;
+        target: number;
         t0: number;
         frames: number;
         dropped: number;
         hardware: boolean;
         b64: string;
       }
-      const W = 1024 * 576;
       const configs = [
-        { name: "défaut (realtime, 3 bit/px·s)", options: {} },
+        { name: "défaut", bitrate: 720 * 576 * 3, options: {} },
         {
-          name: "quality",
-          options: { videoEncoder: { latencyMode: "quality" } },
+          name: "profil TV 3,5 Mbit/s",
+          bitrate: 3_500_000,
+          options: { videoBitrate: 3_500_000 },
         },
-        { name: "realtime ×2", options: { videoBitrate: W * 6 } },
         {
-          name: "quality ×2",
+          name: "3,5 Mbit/s, quality",
+          bitrate: 3_500_000,
           options: {
-            videoBitrate: W * 6,
+            videoBitrate: 3_500_000,
             videoEncoder: { latencyMode: "quality" },
-          },
-        },
-        {
-          name: "quality ×2 variable",
-          options: {
-            videoBitrate: W * 6,
-            videoEncoder: { latencyMode: "quality", bitrateMode: "variable" },
           },
         },
       ];
@@ -1213,7 +1210,7 @@ describe.skipIf(!runnable)(
           await sleep(6000);
           const result = await capture.stop();
           v.pause();
-          runs.push({ name: c.name, t0, frames: result.frames, dropped: result.droppedFrames, hardware, b64: await base64(sink.blob()) });
+          runs.push({ name: c.name, target: c.bitrate, t0, frames: result.frames, dropped: result.droppedFrames, hardware, b64: await base64(sink.blob()) });
         }
         return runs;
       `,
@@ -1232,7 +1229,7 @@ describe.skipIf(!runnable)(
             "-i",
             join(dir, "sd.mp4"),
             "-lavfi",
-            "[0:v]fps=25,setpts=PTS-STARTPTS,trim=start_frame=5:end_frame=125[a];[1:v]fps=25,scale=1024:576,setsar=1,setpts=PTS-STARTPTS,trim=start_frame=5:end_frame=125[b];[a][b]ssim",
+            "[0:v]fps=25,scale=1024:576,setsar=1,setpts=PTS-STARTPTS,trim=start_frame=5:end_frame=125[a];[1:v]fps=25,scale=1024:576,setsar=1,setpts=PTS-STARTPTS,trim=start_frame=5:end_frame=125[b];[a][b]ssim",
             "-f",
             "null",
             "-",
@@ -1262,7 +1259,7 @@ describe.skipIf(!runnable)(
           ),
         );
         measures.push(
-          `qualité, ${one.name} : SSIM ${ssim.toFixed(4)}, image ${((bytes * 8) / seconds / 1e6).toFixed(2)} Mbit/s (cible ${(one.name.includes("×2") ? 6 * W : 3 * W) / 1e6} Mbit/s), ${one.frames} images, ${one.dropped} sautées ; encodeur matériel annoncé : ${one.hardware ? "oui" : "non"}`,
+          `qualité, ${one.name} : SSIM ${ssim.toFixed(4)}, image ${((bytes * 8) / seconds / 1e6).toFixed(2)} Mbit/s (cible ${(one.target / 1e6).toFixed(2)} Mbit/s) en ${String(video?.width)}×${String(video?.height)} SAR ${String(video?.sample_aspect_ratio)}, ${one.frames} images, ${one.dropped} sautées ; encodeur matériel annoncé : ${one.hardware ? "oui" : "non"}`,
         );
         expect(ssim).toBeGreaterThan(0.5);
       }

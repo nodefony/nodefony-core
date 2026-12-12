@@ -195,10 +195,24 @@ export function createEncoderCore(
   const maxQueue =
     start.video?.latencyMode === "quality" ? MAX_QUEUE_QUALITY : MAX_QUEUE;
   let originFrame = Infinity;
+  // La taille CODÉE (celle des points de la source) et la taille AFFICHÉE :
+  // une source anamorphosée (SD 720×576 affichée 1024×576) est codée à sa
+  // taille, sa forme dite par le conteneur (`pasp`), jamais agrandie.
   const size =
     start.video === null
       ? null
       : { width: start.video.width, height: start.video.height };
+  const display =
+    start.video === null
+      ? null
+      : {
+          width: start.video.displayWidth ?? start.video.width,
+          height: start.video.displayHeight ?? start.video.height,
+        };
+  const anamorphic =
+    size !== null &&
+    display !== null &&
+    (display.width !== size.width || display.height !== size.height);
   let failed: Error | null = null;
   /** L'échec, relu (un rappel peut l'avoir posé pendant une attente). */
   const broken = (): Error | null => failed;
@@ -412,6 +426,12 @@ export function createEncoderCore(
           codedWidth: config.codedWidth ?? size?.width ?? 0,
           codedHeight: config.codedHeight ?? size?.height ?? 0,
           ...(description === undefined ? {} : { description }),
+          ...(anamorphic
+            ? {
+                displayAspectWidth: display.width,
+                displayAspectHeight: display.height,
+              }
+            : {}),
         },
         rotation: 0,
         interlaced: "progressive",
@@ -572,19 +592,27 @@ export function createEncoderCore(
       }
       lastFrameUs = timestamp;
       const { width, height } = size;
+      const shown = display ?? size;
       let image: CanvasImageSource = frame;
-      if (frame.displayWidth !== width || frame.displayHeight !== height) {
+      if (
+        frame.displayWidth !== shown.width ||
+        frame.displayHeight !== shown.height
+      ) {
         // Une autre taille : l'`avcC` de la piste est écrit une fois, en tête —
-        // l'image est mise au cadre de départ, proportions gardées, bandes noires.
+        // l'image est mise au cadre de départ, proportions gardées, bandes
+        // noires. Le cadre se calcule à la taille AFFICHÉE, puis se ramène aux
+        // points codés (une source anamorphosée y est resserrée, comme elle).
         canvas ??= new OffscreenCanvas(width, height);
         const g = canvas.getContext("2d");
         if (g !== null) {
           const scale = Math.min(
-            width / frame.displayWidth,
-            height / frame.displayHeight,
+            shown.width / frame.displayWidth,
+            shown.height / frame.displayHeight,
           );
-          const w = frame.displayWidth * scale;
-          const h = frame.displayHeight * scale;
+          const kx = width / shown.width;
+          const ky = height / shown.height;
+          const w = frame.displayWidth * scale * kx;
+          const h = frame.displayHeight * scale * ky;
           g.fillStyle = "#000";
           g.fillRect(0, 0, width, height);
           g.drawImage(frame, (width - w) / 2, (height - h) / 2, w, h);

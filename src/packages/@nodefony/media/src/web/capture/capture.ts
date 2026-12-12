@@ -717,9 +717,31 @@ export function createMp4Capture(options: IMp4CaptureOptions): IMp4Capture {
         if (audio === null) throw new CaptureError("unsupported");
         let videoConfig: VideoEncoderConfig | null = null;
         if (first !== null) {
+          // La taille CODÉE de la source (ses points), et l'affichée : une
+          // source anamorphosée (SD 720×576 affichée 1024×576) se code à sa
+          // taille — l'agrandir coûterait 42 % de points sans un détail de
+          // plus —, sa forme dite par `displayWidth` (WebCodecs §7.7) et le
+          // `pasp` du conteneur (ISO/IEC 14496-12 §12.1.4).
+          let coded = first;
+          if (el !== undefined && isVideo(el))
+            try {
+              const probe = new VideoFrame(el);
+              coded = {
+                width: probe.visibleRect?.width ?? probe.displayWidth,
+                height: probe.visibleRect?.height ?? probe.displayHeight,
+              };
+              probe.close();
+            } catch {
+              // Pas d'image à sonder : la taille affichée.
+            }
           // Dimensions paires : le 4:2:0 n'en code pas d'autres.
-          const width = first.width & ~1;
-          const height = first.height & ~1;
+          const width = coded.width & ~1;
+          const height = coded.height & ~1;
+          const shown = { width: first.width & ~1, height: first.height & ~1 };
+          const aspect =
+            shown.width === width && shown.height === height
+              ? {}
+              : { displayWidth: shown.width, displayHeight: shown.height };
           videoConfig = await supported(
             VideoEncoder.isConfigSupported.bind(VideoEncoder),
             avcCandidates(width, height).map((codec): VideoEncoderConfig =>
@@ -733,6 +755,7 @@ export function createMp4Capture(options: IMp4CaptureOptions): IMp4Capture {
                   latencyMode: "realtime" as const,
                   avc: { format: "avc" as const },
                 },
+                aspect,
                 options.videoEncoder,
               ),
             ),
