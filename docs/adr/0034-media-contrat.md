@@ -2303,25 +2303,35 @@ la méthode, les scripts et les juges qui mentent sont dans
 réelle ». Ce qui a été cru, puis réfuté — à ne pas rechercher une seconde
 fois :
 
-| Hypothèse                                                   | Verdict       | La mesure                                                                                                                             |
-| ----------------------------------------------------------- | ------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| la `<video>` cachée (`display:none`) ne donne plus d'image  | réfutée       | 20-30 s cachée : 25,0 i/s parfaits ; seules les BASCULES perdaient des images, et le filet qui les visait n'a rien changé             |
-| le fil principal, occupé, saute des images                  | réfutée       | 2 218 rappels d'image en 90 s, 33 manqués, 1,5 s bloquée au total, pendant une prise qui en perdait 1 032                             |
-| deux horloges d'image qui divergent (direct HLS)            | réfutée       | `mediaTime` = `VideoFrame.timestamp` à 0,000 s près, 496 images                                                                       |
-| un défaut du fichier (« dts 314 >= 314 »)                   | réfutée       | aucun paquet de durée nulle ni en recul ; le juge ffmpeg arrondissait au pas estimé du flux                                           |
-| un défaut de structure (`mfro` absent, ComplianceWarden)    | réfutée       | même erreur sur un fichier de ffmpeg ; défaut de l'outil, signalé (gpac/ComplianceWarden#114)                                         |
-| la file de l'encodeur pleine, machine chargée               | **établie**   | charge 98 : 7,5 i/s, 597 sautées en 35 s ; conteneurs de développement arrêtés : 24,87 i/s, 7 sautées                                 |
-| l'encodeur matériel affamé pendant la rotation 3D au casque | **à mesurer** | machine calme, fil principal libre : plus aucune image de 45 à 74 s, puis reprise seule ; cause supposée : le rendu HRTF en mouvement |
+| Hypothèse                                                   | Verdict     | La mesure                                                                                                                                                                            |
+| ----------------------------------------------------------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| la `<video>` cachée (`display:none`) ne donne plus d'image  | réfutée     | 20-30 s cachée : 25,0 i/s parfaits ; seules les BASCULES perdaient des images, et le filet qui les visait n'a rien changé                                                            |
+| le fil principal, occupé, saute des images                  | réfutée     | 2 218 rappels d'image en 90 s, 33 manqués, 1,5 s bloquée au total, pendant une prise qui en perdait 1 032                                                                            |
+| deux horloges d'image qui divergent (direct HLS)            | réfutée     | `mediaTime` = `VideoFrame.timestamp` à 0,000 s près, 496 images                                                                                                                      |
+| un défaut du fichier (« dts 314 >= 314 »)                   | réfutée     | aucun paquet de durée nulle ni en recul ; le juge ffmpeg arrondissait au pas estimé du flux                                                                                          |
+| un défaut de structure (`mfro` absent, ComplianceWarden)    | réfutée     | même erreur sur un fichier de ffmpeg ; défaut de l'outil, signalé (gpac/ComplianceWarden#114)                                                                                        |
+| la file de l'encodeur pleine, machine chargée               | **établie** | charge 98 : 7,5 i/s, 597 sautées en 35 s ; conteneurs de développement arrêtés : 24,87 i/s, 7 sautées                                                                                |
+| l'encodeur matériel affamé pendant la rotation 3D au casque | **réfutée** | rotation continue : le fil audio temps réel passe de 8,6 à 14,6 % d'un cœur, le fil principal de 8,8 à 15,2 %, le processus graphique de 35 à 41 % — pas de quoi affamer un encodeur |
 
-**Ce qui reste à mesurer** : la part du rendu HRTF (D14) quand une source
-bouge. Protocole : mode casque, console qui joue, 15 s source immobile, 30 s
-de rotation continue, 15 s fenêtre de placement fermée ; relevé fil par fil
-du processus de la page (`ps -M` : le fil audio temps réel, le fil
-principal) et du processus graphique. Si le fil audio grimpe pendant la
-rotation : le même rendu autrement (haut-parleurs virtuels fixes, la source
-ne déplaçant que des gains), à décider. La capture dans un worker n'y
-répondrait pas (fil principal libre) : elle reste prévue avec le master image
-(D16).
+**La part du rendu HRTF (D14) quand une source bouge** [mesuré le
+2026-12-12, Mac, Chrome 158, charge 3,4 au départ] : mode casque, console qui
+joue, fenêtre de placement ouverte ; 15 s source immobile, 30 s de rotation
+continue, 15 s fenêtre fermée ; relevé chaque seconde par `ps -M` (moyenne
+lissée par le système : les écarts sont sous-estimés, la fenêtre fermée garde
+la trace de la rotation). Moyennes, en % d'un cœur :
+
+| Phase          | Page | Fil principal | Fil audio temps réel (priorité 97R) | Processus graphique |
+| -------------- | ---: | ------------: | ----------------------------------: | ------------------: |
+| immobile       |   23 |           8,8 |                                 8,6 |                  35 |
+| rotation       |   38 |          15,2 |                                14,6 |                  41 |
+| fenêtre fermée |   32 |          11,6 |                                12,9 |                  40 |
+
+Le rendu HRTF en mouvement coûte environ 6 points d'un cœur au fil audio,
+loin de sa limite ; le fil principal paie autant (gestes, dessin de la
+fenêtre). **Décision** : pas de haut-parleurs virtuels, le rendu reste
+tel quel. Le gel de l'image d'une prise (20 s, deux relances) n'est pas
+expliqué par la 3D : cause à chercher ailleurs (charge de la machine,
+onglet en arrière-plan).
 
 **Côté application, pas de la lib** : une chaîne qui tombe retire sa tranche
 de la console sans le dire ailleurs que dans l'onglet des sources ; à
