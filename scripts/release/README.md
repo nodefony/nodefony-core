@@ -224,7 +224,7 @@ Pack release des workspaces publiables (modèle B — N-packages lockstep).
 - **Usage** : `npm run release:pack`
 - **Variable** `NF_RELEASE_REPO`
 - **Appelé par** : `npm run release:pack` · `release-smoke.yml` · `scaffold.yml` · `release/release.mjs` · `release/smoke-docker.sh` · `.claude/skills/nodefony-devkit-bench/scripts/lib/isolation.mjs`
-- **Utilise** : `lib/symbols-publish.mjs` · `lib/workspaces.mjs` · `release/doc-pages.mjs` · `release/fix-dts-extensions.mjs` · `release/release-core.mjs`
+- **Utilise** : `lib/doc-links.mjs` · `lib/symbols-publish.mjs` · `lib/workspaces.mjs` · `release/doc-pages.mjs` · `release/fix-dts-extensions.mjs` · `release/release-core.mjs`
 
 ## [`peers.mjs`](peers.mjs)
 

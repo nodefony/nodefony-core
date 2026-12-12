@@ -44,6 +44,21 @@ Le pot à cookies des bancs e2e se comporte comme un navigateur : une réponse q
 - **Lancé par** : `npm run test:tooling`
 - **Utilise** : `lib/cookie-jar.mjs`
 
+## [`doc-links.mjs`](doc-links.mjs)
+
+Liens RELATIFS d'une page de documentation : les trouver, les résoudre, les traduire vers la disposition où la page sera LUE.
+
+- **Usage** : `import { mapRelativeLinks, rewriteForInstall, deadInstalledLinks } from "../lib/doc-links.mjs"`
+- **Appelé par** : `release/pack-all.mjs` · `site/build-docs-site.mjs`
+- **Testé par** : `lib/doc-links.test.mjs`
+
+## [`doc-links.test.mjs`](doc-links.test.mjs)
+
+Éprouve la traduction des liens d’une page vers la disposition d’installation npm, et le contrôle qui juge l’archive reçue (#1260).
+
+- **Lancé par** : `npm run test:tooling`
+- **Utilise** : `lib/doc-links.mjs`
+
 ## [`pinned-binary.mjs`](pinned-binary.mjs)
 
 Binaire tiers ÉPINGLÉ : téléchargé une fois, refusé si sa somme diffère de celle FIGÉE par l'appelant, extrait à chaque usage depuis l'archive vérifiée.

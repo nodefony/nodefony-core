@@ -28,6 +28,7 @@ import {
 } from "node:fs";
 import path from "node:path";
 import { fixDtsExtensions } from "./fix-dts-extensions.mjs";
+import { deadInstalledLinks, rewriteForInstall } from "../lib/doc-links.mjs";
 import {
   auditerMetadonnees,
   ciblesDeTypes,
@@ -332,6 +333,111 @@ console.log(
   `\n${Object.keys(manifest).length} tarballs → release/tarballs/ (+ manifest.json)`,
 );
 
+// ── Les liens des pages, dans la disposition d'INSTALLATION ────────────────
+// Les pages partent sur npm pour être lues dans `node_modules` ; leurs liens
+// relatifs suivent la disposition du DÉPÔT. Installés, ils visent un `docs/`
+// racine qu'aucune archive ne porte, ou un autre paquet par son chemin dans le
+// dépôt (`../../packages/@nodefony/x`) au lieu de `../../@nodefony/x`. Ils sont
+// donc réécrits DANS l'archive dépaquetée — les pages du dépôt ne bougent pas,
+// et le site garde sa propre traduction — puis l'archive est refaite. Toutes
+// sont dépaquetées ensemble : savoir si une cible est publiée exige de voir
+// l'archive de l'AUTRE paquet. Le contrôle, plus bas, juge l'archive finale.
+const publies = workspaces
+  .filter((w) => manifest[w.name])
+  .map((w) => ({
+    name: w.name,
+    location: w.location.replaceAll("\\", "/"),
+    version: w.version,
+    repoUrl: String(w.repository?.url ?? w.repository ?? "")
+      .replace(/^git\+/, "")
+      .replace(/\.git$/, ""),
+  }));
+// Ce que la forge sert À LA VERSION : les chemins VERSIONNÉS, pas le disque —
+// un fichier généré existe ici et nulle part sur la forge.
+const versionnes = new Map();
+for (const f of execSync("git ls-files -z", { cwd: ROOT, encoding: "utf8" })
+  .split("\0")
+  .filter(Boolean)) {
+  versionnes.set(f, "blob");
+  for (let d = path.posix.dirname(f); d !== "."; d = path.posix.dirname(d))
+    versionnes.set(d, "tree");
+}
+const depaquetes = new Map();
+const temporaires = [];
+try {
+  for (const p of publies) {
+    const relatif = path.relative(OUT, mkdtempSync(path.join(OUT, ".liens-")));
+    temporaires.push(path.join(OUT, relatif));
+    const x = spawnSync("tar", ["-xzf", manifest[p.name], "-C", relatif], {
+      cwd: OUT,
+      encoding: "utf8",
+    });
+    if (x.status !== 0) {
+      const cause = (x.stderr || x.error?.message || `code ${x.status}`).trim();
+      throw new Error(
+        `${p.name} : extraction impossible (${cause}) — liens NON réécrits`,
+      );
+    }
+    depaquetes.set(p.name, path.join(OUT, relatif, "package"));
+  }
+  const shippedIn = (name, rel) => {
+    const racine = depaquetes.get(name);
+    return (
+      racine !== undefined && existsSync(path.join(racine, ...rel.split("/")))
+    );
+  };
+  for (const p of publies) {
+    const racine = depaquetes.get(p.name);
+    let pages = 0;
+    let liens = 0;
+    for (const e of readdirSync(racine, {
+      recursive: true,
+      withFileTypes: true,
+    })) {
+      if (!e.isFile() || !e.name.endsWith(".md")) continue;
+      const absolu = path.join(e.parentPath, e.name);
+      const rel = path.relative(racine, absolu).split(path.sep).join("/");
+      const r = rewriteForInstall(readFileSync(absolu, "utf8"), {
+        pageRepoPath: `${p.location}/${rel}`,
+        packages: publies,
+        shippedIn,
+        repoKind: (chemin) => versionnes.get(chemin) ?? null,
+        repoUrl: p.repoUrl,
+        ref: `v${p.version}`,
+      });
+      if (r.rewritten === 0) continue;
+      writeFileSync(absolu, r.markdown);
+      pages++;
+      liens += r.rewritten;
+    }
+    if (pages === 0) continue;
+    // Refaite depuis le dossier dépaqueté : il contient exactement ce que
+    // `files` avait retenu, manifeste compris. Même nom, même dossier.
+    const out = execSync(
+      `npm pack --silent --ignore-scripts --pack-destination "${OUT}"`,
+      { cwd: racine, encoding: "utf8" },
+    );
+    const tgz = out
+      .split("\n")
+      .map((l) => l.trim())
+      .findLast(Boolean);
+    if (tgz !== manifest[p.name]) {
+      throw new Error(
+        `${p.name} : l'archive refaite s'appelle « ${tgz} », pas « ${manifest[p.name]} »`,
+      );
+    }
+    console.log(
+      `  ${p.name} : ${liens} lien(s) réécrit(s) dans ${pages} page(s)`,
+    );
+  }
+} catch (erreur) {
+  console.error(`\n✗ ${erreur.message}`);
+  process.exitCode = 1;
+} finally {
+  for (const d of temporaires) rmSync(d, { recursive: true, force: true });
+}
+if (process.exitCode) process.exit();
+
 // ── Ce que le CONTENU publié porte ─────────────────────────────────────────
 // Les noms sont jugés par `release.mjs` (`detecterSuspects`) ; ici, l'intérieur
 // des fichiers : cartes de sources, chemins de cette machine, caractères
@@ -340,6 +446,10 @@ console.log(
 // npm y passe : la release, le smoke de la forge, le pack local.
 const racines = [ROOT, ROOT.replaceAll("\\", "/")];
 const alertes = [];
+// Ce que chaque archive porte, et ses pages : les liens se jugent APRÈS, quand
+// toutes les archives ont été vues — une cible vit souvent dans un autre paquet.
+const contenus = new Map();
+const pagesLivrees = [];
 for (const [nom, tgz] of Object.entries(manifest)) {
   // Extraction SOUS `release/tarballs/`, tous arguments RELATIFS (cwd) : sous
   // Windows, un chemin absolu porte un `C:` que GNU tar (celui de Git Bash) lit
@@ -378,23 +488,45 @@ for (const [nom, tgz] of Object.entries(manifest)) {
       alertes.push(
         `${nom} : ${p} — page interne (publish: core|none) emportée`,
       );
+    const contenu = new Set([""]);
+    contenus.set(nom, contenu);
     for (const e of readdirSync(dossier, {
       recursive: true,
       withFileTypes: true,
     })) {
-      if (!e.isFile()) continue;
       const absolu = path.join(e.parentPath, e.name);
       const relatif = path.relative(dossier, absolu).split(path.sep).join("/");
+      // Chemin dans le paquet INSTALLÉ : l'archive range tout sous `package/`.
+      const installe = relatif.replace(/^package\/?/, "");
+      contenu.add(installe);
+      if (!e.isFile()) continue;
       const texte = EXTENSIONS_INSPECTEES.test(relatif)
         ? readFileSync(absolu, "utf8")
         : null;
       for (const motif of detecterContenuSuspect(relatif, texte, racines))
         alertes.push(`${nom} : ${relatif} — ${motif}`);
+      if (installe.endsWith(".md"))
+        pagesLivrees.push({
+          nom,
+          rel: installe,
+          texte: texte ?? readFileSync(absolu, "utf8"),
+        });
     }
   } finally {
     rmSync(dossier, { recursive: true, force: true });
   }
 }
+// Une page installée ne doit renvoyer à rien d'absent : un agent qui suit le
+// lien dans `node_modules` tombe sinon sur un fichier qui n'existe pas.
+for (const page of pagesLivrees)
+  for (const cible of deadInstalledLinks(page.texte, {
+    packageName: page.nom,
+    pageRel: page.rel,
+    exists: (nom, rel) => contenus.get(nom)?.has(rel) ?? false,
+  }))
+    alertes.push(
+      `${page.nom} : ${page.rel} — lien mort une fois installé (${cible})`,
+    );
 if (alertes.length) {
   console.error(
     `\n✗ CONTENU PUBLIÉ SUSPECT (${alertes.length}) :\n  - ${alertes.join("\n  - ")}`,
@@ -402,5 +534,5 @@ if (alertes.length) {
   process.exit(1);
 }
 console.log(
-  `✓ contenu inspecté — ${Object.keys(manifest).length} tarballs dépaquetés, 0 carte de sources, 0 chemin de build, 0 invisible lu par un agent`,
+  `✓ contenu inspecté — ${Object.keys(manifest).length} tarballs dépaquetés, 0 carte de sources, 0 chemin de build, 0 invisible lu par un agent, 0 lien mort dans ${pagesLivrees.length} page(s)`,
 );

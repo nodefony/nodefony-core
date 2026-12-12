@@ -70,6 +70,37 @@
       "testedBy": []
     },
     {
+      "path": "scripts/lib/doc-links.mjs",
+      "test": false,
+      "purpose": "Liens RELATIFS d'une page de documentation : les trouver, les résoudre, les traduire vers la disposition où la page sera LUE.",
+      "usage": [
+        "import { mapRelativeLinks, rewriteForInstall, deadInstalledLinks } from \"../lib/doc-links.mjs\""
+      ],
+      "options": [],
+      "env": [],
+      "output": "",
+      "calledBy": [
+        "scripts/release/pack-all.mjs",
+        "scripts/site/build-docs-site.mjs"
+      ],
+      "testedBy": [
+        "scripts/lib/doc-links.test.mjs"
+      ]
+    },
+    {
+      "path": "scripts/lib/doc-links.test.mjs",
+      "test": true,
+      "purpose": "Éprouve la traduction des liens d’une page vers la disposition d’installation npm, et le contrôle qui juge l’archive reçue (#1260).",
+      "usage": [],
+      "options": [],
+      "env": [],
+      "output": "",
+      "calledBy": [
+        "npm run test:tooling"
+      ],
+      "testedBy": []
+    },
+    {
       "path": "scripts/lib/pinned-binary.mjs",
       "test": false,
       "purpose": "Binaire tiers ÉPINGLÉ : téléchargé une fois, refusé si sa somme diffère de celle FIGÉE par l'appelant, extrait à chaque usage depuis l'archive vérifiée.",
@@ -10603,8 +10634,8 @@
       ],
       "description": "Conduire une publication npm de Nodefony (N paquets verrouillés sur la même version) : quelle commande lancer, dans quel ordre, ce que chaque garde refuse, comment lire un échec. La chaîne appartient au PRODUIT (`npm run release`, `release:pack`, `release:smoke`) ; ce skill porte le raisonnement — une version publiée est BRÛLÉE, npm ne connaît pas la transaction, et ce qu'un dépôt voit de lui-même n'est pas ce qu'un installeur reçoit. À charger AVANT de publier ou de toucher à la surface publiée (`exports`, `files`, `peerDependencies`, gabarits d'application). Plan : `docs/release/nodefony-10.md`. Déclencheurs : \"publier sur npm\", \"faire une release\", \"préparer la publication\", \"puis-je publier ?\", \"estampiller la version\", \"changelog de la release\", \"ordre de publication\", \"packager les paquets\", \"smoke test release\", \"tester l'installation depuis les tarballs\", \"est-ce que le paquet publié marche ?\", \"surface npm\", \"types publiés\", \"tarball\", \"trusted publishing\", \"ENEEDAUTH\", \"avant de publier\".",
       "cost": {
-        "bodyLines": 463,
-        "approxTokens": 9697
+        "bodyLines": 468,
+        "approxTokens": 9818
       },
       "requires": [],
       "resources": {
@@ -10708,7 +10739,7 @@
           {
             "key": "corps < 500 lignes",
             "ok": true,
-            "detail": "463",
+            "detail": "468",
             "advisory": true
           }
         ]
