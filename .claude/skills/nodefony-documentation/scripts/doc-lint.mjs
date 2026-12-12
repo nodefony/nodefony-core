@@ -34,6 +34,19 @@ const seulementPubliees = process.argv.includes("--published");
 const cibles = process.argv
   .slice(2)
   .filter((a) => a !== "--instructions" && a !== "--published");
+// `--help` n'est pas une page : lu comme telle, il rendait « FICHIER ABSENT ».
+if (process.argv.includes("--help")) {
+  console.log(
+    "usage: node doc-lint.mjs <fichier.md|dossier ...> | --published [--instructions]",
+  );
+  process.exit(0);
+}
+// Une option inconnue est refusée, jamais prise pour un chemin.
+const inconnue = cibles.find((a) => a.startsWith("--"));
+if (inconnue) {
+  console.error(`doc-lint : option inconnue « ${inconnue} »`);
+  process.exit(2);
+}
 if (!cibles.length && !seulementPubliees) {
   console.error(
     "usage: node doc-lint.mjs <fichier.md|dossier ...> | --published",

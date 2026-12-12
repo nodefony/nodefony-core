@@ -20,10 +20,22 @@
  *
  * Usage : node render-figures.mjs <page.md> [--console-seulement]
  * Sortie : tmp/reports/figures-<page>/console-N.png et site-N.png, et pour
- *          chaque figure sa taille affichée — à ouvrir et à REGARDER.
+ *          chaque figure sa taille affichée — à ouvrir et à REGARDER. Côté
+ *          site, la largeur NATURELLE du schéma aussi : au-delà de 900 px
+ *          (`SCHEMA_LARGE_PX`), il défile au lieu d'être réduit.
+ *
+ * Le site se rend dans un dossier PROPRE au lancement (`tmp/sites/figures-*`),
+ * supprimé ensuite : deux rendus simultanés ne s'écrasent plus.
  * Prérequis : `playwright` (dépendance du dépôt) et Chrome installé.
  */
-import { mkdirSync, readFileSync, readdirSync, existsSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  existsSync,
+  rmSync,
+} from "node:fs";
 import path from "node:path";
 import { createRequire } from "node:module";
 import { execFileSync, execSync } from "node:child_process";
@@ -46,11 +58,15 @@ function chercherPage(racine, nom) {
 const REPO = execSync("git rev-parse --show-toplevel", {
   encoding: "utf8",
 }).trim();
+const USAGE = "usage : node render-figures.mjs <page.md> [--console-seulement]";
 const [pageArg, ...flags] = process.argv.slice(2);
-if (!pageArg) {
-  console.error(
-    "usage : node render-figures.mjs <page.md> [--console-seulement]",
-  );
+// `--help` n'est pas une page : lu comme telle, il finissait en ENOENT.
+if (pageArg === "--help" || flags.includes("--help")) {
+  console.log(USAGE);
+  process.exit(0);
+}
+if (!pageArg || pageArg.startsWith("--")) {
+  console.error(USAGE);
   process.exit(64);
 }
 const page = path.resolve(pageArg);
@@ -73,6 +89,7 @@ const mermaidJs = require.resolve("mermaid/dist/mermaid.min.js");
 const md = readFileSync(page, "utf8");
 const blocs = [...md.matchAll(/```mermaid\n([\s\S]*?)```/g)].map((m) => m[1]);
 const browser = await chromium.launch({ channel: "chrome", headless: true });
+let siteOut = null;
 
 try {
   // ── La console : mermaid + la règle d'échelle de MarkdownDoc ──────────────
@@ -121,20 +138,35 @@ try {
 
   // ── Le site : la page réellement rendue par le générateur ─────────────────
   if (!flags.includes("--console-seulement")) {
+    // Un dossier PROPRE à ce rendu : le défaut du générateur (`tmp/sites/docs`)
+    // est vidé à chaque appel, et deux rendus simultanés s'y écrasaient —
+    // « page rendue introuvable », ou pire, l'image d'une AUTRE version.
+    const racineSites = path.join(REPO, "tmp", "sites");
+    mkdirSync(racineSites, { recursive: true });
+    siteOut = mkdtempSync(path.join(racineSites, "figures-"));
     execFileSync(
       process.execPath,
-      ["scripts/site/build-docs-site.mjs", "--only", rel],
+      ["scripts/site/build-docs-site.mjs", "--only", rel, "--out", siteOut],
       {
         cwd: REPO,
         stdio: "ignore",
       },
     );
-    const trouve = chercherPage(path.join(REPO, "tmp", "sites", "docs"), slug);
+    const trouve = chercherPage(siteOut, slug);
     if (!trouve) throw new Error(`page rendue introuvable pour ${slug}`);
     const site = await browser.newPage({
       viewport: { width: 1440, height: 900 },
     });
     await site.goto(pathToFileURL(trouve).href);
+    // Le pied de page COLLANT recouvrait le bas de la figure photographiée :
+    // un schéma entier paraissait rogné. Tout élément fixe ou collant est remis
+    // dans le flux le temps des captures.
+    await site.evaluate(() => {
+      for (const el of document.querySelectorAll("body *")) {
+        const p = getComputedStyle(el).position;
+        if (p === "fixed" || p === "sticky") el.style.position = "static";
+      }
+    });
     const figures = await site.$$("figure.schema-zone");
     const brutes = await site.$$("pre.raw");
     console.log(
@@ -144,13 +176,20 @@ try {
       const fichier = path.join(out, `site-${i + 1}.png`);
       await f.screenshot({ path: fichier });
       const b = await f.boundingBox();
+      // La largeur NATURELLE décide du sort du schéma : réduit dans la colonne,
+      // ou « large » et défilant. La taille affichée ne le dit pas.
+      const { naturelle, large } = await f.evaluate((el) => ({
+        naturelle: Number(el.querySelector("svg")?.getAttribute("width") ?? 0),
+        large: el.classList.contains("large"),
+      }));
       console.log(
-        `  ${i + 1}  ${Math.round(b.width)} × ${Math.round(b.height)}  ${path.relative(REPO, fichier)}`,
+        `  ${i + 1}  ${Math.round(b.width)} × ${Math.round(b.height)}  naturelle ${Math.round(naturelle)} px${large ? " — LARGE : défile" : ""}  ${path.relative(REPO, fichier)}`,
       );
     }
   }
 } finally {
   await browser.close();
+  if (siteOut) rmSync(siteOut, { recursive: true, force: true });
 }
 console.log(
   "\n→ OUVRIR et REGARDER chaque image : un contrôle vert ne dit rien de ce que voit le lecteur.",
