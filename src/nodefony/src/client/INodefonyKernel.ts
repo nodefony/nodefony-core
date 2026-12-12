@@ -8,9 +8,9 @@
  * ADR-0007 D1.
  *
  * Ce fichier EST la spécification : toute évolution de surface passe par un
- * nouvel ADR. Il n'est PAS encore réexporté par le barrel client — il y revient
- * quand la console d'administration l'exerce (ADR-0007 D11.4), gardé par
- * `src/tests/clientSurfaceExercised.test.ts`.
+ * nouvel ADR. Il est réexporté par `nodefony/client` depuis que la console
+ * d'administration l'exerce (ADR-0007 D11.4) ; `src/tests/clientSurfaceExercised.test.ts`
+ * garde que toute interface publiée reste exercée.
  *
  * @module nodefony/client
  */

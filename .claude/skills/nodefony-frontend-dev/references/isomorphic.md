@@ -59,22 +59,25 @@ Sources des subpaths front : `src/nodefony/src/client/` (barrel `src/client/inde
     }
   },
   "./client":      { "types": "…/dist/client/types/src/client/index.d.ts",          "default": "./dist/client/client/index.js" },
-  "./debugbar":    { "types": "…/dist/client/types/src/client/debugbar/index.d.ts", "default": "./dist/client/client/debugbar/index.js" },
   "./react":       { "types": "…/dist/client/types/src/client/react/index.d.ts",    "default": "./dist/client/client/react/index.js" },
-  "./roles":       { "types": "…/dist/client/types/src/client/roles/index.d.ts",    "default": "./dist/client/client/roles/index.js" },
+  // ./vue, ./svelte, ./angular, ./roles, ./syslog, ./debugbar : même forme, client seul
+  "./cbor":        { "browser": { "import": { /* dist/client/… */ } }, "import": { /* dist/node/… */ } },
   "./debugbar.js": "./dist/client/debugbar.standalone.js",  // bundle IIFE autonome (script tag)
-  "./package.json": "./package.json"
+  "./login.js":    "./dist/login/login.js"                  // + ./login.css : page de connexion du framework
 }
 ```
 
-Deux dossiers de sortie distincts (Rollup, `preserveModules`) :
+La liste qui fait foi est la clé `exports` de `src/nodefony/package.json` ; le test
+`src/packages/@nodefony/devkit/tests/skills.test.ts` y confronte chaque import des skills livrés.
+
+Deux dossiers de sortie distincts (rolldown, `preserveModules`) :
 
 | Build       | Dossier        | Contenu                                                             |
 | ----------- | -------------- | ------------------------------------------------------------------- |
 | **node**    | `dist/node/`   | face serveur complète (Kernel, Container, http binding, CLI…)       |
 | **browser** | `dist/client/` | face navigateur : barrel client + `react/` + `roles/` + `debugbar/` |
 
-Point clé : **seul `"."` a une bifurcation `browser` vs `import`**. Les subpaths `./client`, `./react`, `./roles`, `./debugbar` pointent TOUJOURS vers `dist/client/` (ils sont client-only par nature — pas de face node). `./debugbar.js` est un bundle autonome (IIFE) injectable par `<script>` sans bundler.
+Point clé : **seuls `"."` et `"./cbor"` ont une bifurcation `browser` vs `import`**. Les subpaths `./client`, `./react`, `./vue`, `./svelte`, `./angular`, `./roles`, `./syslog`, `./debugbar` pointent TOUJOURS vers `dist/client/` (ils sont client-only par nature — pas de face node). `./debugbar.js` est un bundle autonome (IIFE) injectable par `<script>` sans bundler.
 
 ---
 
@@ -97,6 +100,11 @@ Explication figée dans le commentaire du fichier (`tsconfig.json:3`) :
 - **`tsc --noEmit`** (le filet de typage, `npm run typecheck`) ne le fait PAS par défaut → sans `customConditions: ["browser"]` il prend la face node, importe transitivement la source serveur, et part en erreurs cross-package.
 
 > Règle : tout `tsconfig.json` d'un front qui consomme `nodefony` doit poser `moduleResolution: "bundler"` + `customConditions: ["browser"]`. C'est le pendant tsc de ce que Vite fait à l'exécution.
+>
+> ⚠️ Une APPLICATION GÉNÉRÉE n'a qu'un `tsconfig.json`, commun au serveur et au front, SANS cette
+> condition (`src/nodefony/templates/app/base/tsconfig.json.tpl`) : son front importe donc
+> `nodefony/client` et l'entrée de son framework de vue, jamais `nodefony`. C'est le piège n°1 du
+> skill livré `nodefony-client`.
 
 Le build navigateur lui-même est isolé via `src/nodefony/tsconfigClient.json` : il ne compile QUE `./src/client` (`tsconfigClient.json:2`), **exclut** `kernel/finder/command/service` (`tsconfigClient.json:9-12`), et **shime les built-ins Node** par des stubs navigateur (`tsconfigClient.json:31-35`) :
 

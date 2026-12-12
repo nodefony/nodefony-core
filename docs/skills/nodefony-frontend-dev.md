@@ -5,7 +5,7 @@ lang: fr
 audience: [developer]
 topic: skills
 status: stable
-updated: 2026-12-11
+updated: 2026-12-12
 generated: .claude/skills/nodefony-skill/scripts/skills-doc.mjs
 source: ".claude/skills/nodefony-frontend-dev/SKILL.md"
 ---
@@ -18,7 +18,7 @@ source: ".claude/skills/nodefony-frontend-dev/SKILL.md"
 
 > [!TIP]
 > 🟢 **Conforme** au standard [Agent Skills](https://agentskills.io/specification.md) — _Anthropic (standard ouvert)_.
-> ℹ️ **6/6** contrôles normatifs (MUST) · 🛡️ **3/3** projet · 💡 **1/1** recommandé (SHOULD) · 🏷️ `v1.3.2`.
+> ℹ️ **6/6** contrôles normatifs (MUST) · 🛡️ **3/3** projet · 💡 **1/1** recommandé (SHOULD) · 🏷️ `v1.3.3`.
 
 > [!NOTE]
 > Fiche **générée** par `.claude/skills/nodefony-skill/scripts/skills-doc.mjs` à partir du `SKILL.md`. Ne pas l'éditer :
@@ -26,10 +26,10 @@ source: ".claude/skills/nodefony-frontend-dev/SKILL.md"
 
 | | |
 | --- | --- |
-| Version | `1.3.2` |
+| Version | `1.3.3` |
 | Famille | Développer le framework |
-| Corps | 117 lignes |
-| Coût d'activation | ~3 481 tokens (le corps est chargé à l'invocation) |
+| Corps | 123 lignes |
+| Coût d'activation | ~3 599 tokens (le corps est chargé à l'invocation) |
 | Description | 990 / 1024 caractères |
 | Déclencheurs | 21 |
 | Ressources `references/` | 6 page(s), 17 fichiers au total |
@@ -74,7 +74,7 @@ Détail déporté hors du corps — chargé seulement quand la tâche l'exige (d
 | `references/build-hmr.md` | Référence — Builder & HMR Vite (@nodefony/frontend) | 765 |
 | `references/data-bff.md` | Consommer le data-plane BFF (front Nodefony) | 245 |
 | `references/front-quality.md` | Qualité front (Nodefony) — temps réel calme · perf CSS · a11y · sécu | 154 |
-| `references/isomorphic.md` | Cœur isomorphe nodefony côté navigateur | 271 |
+| `references/isomorphic.md` | Cœur isomorphe nodefony côté navigateur | 279 |
 | `references/patterns.md` | Patterns d'écran front (Nodefony) — framework-agnostique | 168 |
 | `references/realtime-client.md` | NodefonySocket & hooks React (nodefony/client, nodefony/react) | 711 |
 
@@ -123,7 +123,7 @@ node .claude/skills/nodefony-frontend-dev/scripts/vite-host-startup.mjs --runs 5
 | aucun renvoi vers un skill inexistant | projet | ✅ |  | Nodefony : un renvoi vers un skill fusionné/retiré envoie dans le vide |
 | aucun renvoi vers une ressource inexistante | projet | ✅ |  | Nodefony : un renvoi `references/x.md` vers un fichier absent envoie l'agent dans le vide |
 | aucun numéro de ticket dans la prose | projet | ✅ |  | Nodefony : un numéro d'issue est un pointeur MORT dans un skill — la règle s'y écrit intemporelle (anti-journal) |
-| corps < 500 lignes | recommandé | ✅ | 117 | best-practices : corps court (index) + détail en `references/` (divulgation progressive) |
+| corps < 500 lignes | recommandé | ✅ | 123 | best-practices : corps court (index) + détail en `references/` (divulgation progressive) |
 
 _Le validateur officiel `skills-ref validate` couvre les règles normatives ; ce gate y ajoute les contrôles projet et un rappel des recommandations._
 

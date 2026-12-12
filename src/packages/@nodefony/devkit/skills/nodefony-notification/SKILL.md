@@ -1,7 +1,7 @@
 ---
 name: nodefony-notification
 metadata:
-  version: 1.4.1
+  version: 1.4.2
 description: >
   Envoie un message depuis une application Nodefony par `@nodefony/notification` : courriel
   (gabarit généré, traduit, contrôlé), notification dans l'application (`inApp`), messagerie
@@ -22,6 +22,9 @@ description: >
 > commune (par où commencer, comment prouver que c'est fait). Cette page-ci ne couvre QUE l'envoi
 > d'un message : courriel (§2.1 à §2.8), dans l'application et vers une messagerie d'équipe (§2.9),
 > notification du navigateur application fermée (§2.10), SMS et poussée mobile (§2.11).
+>
+> Les briques du navigateur — quelle entrée importer, le noyau client, les liaisons React, Vue,
+> Svelte et Angular, ce qui rate sans un message : `nodefony-client`.
 >
 > La documentation complète du module est INSTALLÉE avec lui, et `rg` ne descend pas dans
 > `node_modules`. Une commande la lit, avec la ligne exacte :

@@ -14,7 +14,7 @@ description: >
   est-il fini", "je ne trouve rien sur ce sujet", "ce n'est pas documenté", "je touche au
   frontend", "mon composant charge des données", "mon écran n'affiche rien".
 metadata:
-  version: 1.4.1
+  version: 1.4.2
 ---
 
 # nodefony-dev — développer dans cette application sans rien inventer
@@ -46,6 +46,7 @@ de son geste, et ceux-là ne se devinent pas — ils se paient.
 | Une ressource : table, validation, service, REST et WebSocket             | `nodefony-add-crud`              |
 | Une logique métier réutilisable, hors de tout controller                  | `nodefony-add-service`           |
 | Du temps réel : chat, canal, notification, jeu, sondes, tableau de bord   | `nodefony-add-realtime-channel`  |
+| Du code qui tourne dans la PAGE : socket, noyau client, hooks, rôles      | `nodefony-client`                |
 | Afficher qui est en ligne, combien de présents, « en train d'écrire »     | `nodefony-add-realtime-presence` |
 | Des octets en temps réel : image, audio, mesures binaires, CBOR           | `nodefony-add-realtime-binary`   |
 | Exposer ou appeler un service gRPC                                        | `nodefony-add-grpc-service`      |

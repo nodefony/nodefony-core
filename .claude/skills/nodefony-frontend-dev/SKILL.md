@@ -1,7 +1,7 @@
 ---
 name: nodefony-frontend-dev
 metadata:
-  version: 1.3.2
+  version: 1.3.3
 description: >
   Kit de dev FRONT de Nodefony — full-stack côté client : isomorphisme (`nodefony` partagé
   front/back), socket client (`NodefonySocket`, hooks React), builder Vite + HMR
@@ -73,6 +73,12 @@ ici un appel `ApiClient`/un hook/un canal consommé → vérifier/MAJ la section
 | Back : controller, service, data plane, realtime serveur, ORM                             | `nodefony-framework-dev`          |
 | Typer un truc tordu (utility types, `@types/node`)                                        | `nodefony-framework-dev` §1       |
 | Revue sécurité d'un diff front                                                            | `nodefony-security-review`        |
+| Ce que l'agent d'une APPLICATION sait du client : entrées, noyau, pièges (skill LIVRÉ)    | `nodefony-client` (devkit)        |
+
+> **Co-évolution avec le skill livré** : `src/packages/@nodefony/devkit/skills/nodefony-client/SKILL.md`
+> est la carte du client pour les applications. Une entrée, une brique ou un piège qui change ici
+> s'y reporte dans la même session ; ses imports sont confrontés aux `exports` par
+> `src/packages/@nodefony/devkit/tests/skills.test.ts`.
 
 ## 2. 🚨 RÈGLES ABSOLUES front (non négociables)
 
