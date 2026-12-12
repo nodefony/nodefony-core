@@ -283,6 +283,13 @@ const ZONES: {
     inside: ["server", "format"],
   },
   {
+    // L'enregistreur de segments et ses supports (D17) : le manifeste des
+    // formats, rien du navigateur (ECMAScript + Fetch, comme `server`).
+    name: "media/record",
+    files: () => filesOf("record"),
+    inside: ["record", "format"],
+  },
+  {
     // L'enregistreur MP4 (D15) : l'écrivain MP4 et son socle, rien de la
     // console ni du lecteur ; du moteur, le seul chargeur de processeurs
     // (un cache par contexte, partagé avec les vumètres).

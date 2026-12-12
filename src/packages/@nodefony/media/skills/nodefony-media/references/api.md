@@ -74,10 +74,12 @@ Signatures qui se devinent mal :
   image clé ; `firstMs` le raccourcit (démarrage rapide : moins d'octets avant la première image).
 - `vodPlaylist(segments, uri)` : `uri(n)` rend l'adresse du segment `n`. Version 3, `EXT-X-ENDLIST`.
 - `eventPlaylist(map, segments, { targetS, ended })` : le manifeste d'un enregistrement découpé
-  (`Mp4Segmenter`, D17), relu **pendant** qu'il s'écrit — version 6, `EXT-X-MAP:URI="map"`, type
+  (D17), relu **pendant** qu'il s'écrit — version 6, `EXT-X-MAP:URI="map"`, type
   `EVENT` ; `segments` = `IEventSegment[]` (`uri`, `durationS`, `date?` →
   `EXT-X-PROGRAM-DATE-TIME`) ; `ended` ajoute `EXT-X-ENDLIST`. `targetS` se déclare au départ
   (le `segmentSeconds` du découpage) : la durée cible ne change jamais (RFC 8216 §6.2.1).
+  `new EventPlaylist(map, targetS)` le tient au fil de l'eau : `add(segment)` en O(1), `render(ended)`
+  ne recompose que l'en-tête — pour un enregistrement sans fin.
 - `masterPlaylist(rendus, variantes, version = 3)` : les valeurs ne sont **pas échappées** — ni
   guillemet ni fin de ligne dans un `name` ou une `uri`. Le rendu `isDefault` sort toujours
   `AUTOSELECT=YES` (RFC 8216 §4.3.4.1). `extra` recopie tels quels des attributs `X-…`.
@@ -123,7 +125,7 @@ module Node, ni `Buffer`. Trois entrées, pour ne payer que ce qu'on emploie : l
 | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `…/format/core`      | le contrat : `IByteSource`, `IByteSink`, `IDemuxer`, `IMuxer`, `IMediaInfo`, `ITrack` (`IAudioTrack`, `IVideoTrack`, `IMetadataTrack`, `ITextTrack`), `ITrackRole`, `ITextCue`, `INewTrack`, `ISample`, `IAudioConfig`, `IVideoConfig`, `IVideoColorSpace`, `Speaker`, `ContainerFormat`, `FormatNote`, `FormatFault`, `IFormatLimits` ; `FormatError`, `DEFAULT_LIMITS`, `bytesSource`, `WINDOW_BYTES` (256 Kio) ; pour écrire un format : `ByteWindow`, `ChunkedMuxer`, `IChunkOptions`, les lectures bornées (`viewOf`, `within`, `bytesOf`, `u64`, `vint`, `fourcc`, `bounded`), les chaînes de codec (`avcCodec`, `hevcCodec`, `av1Codec`, `vp9Codec`, `aacConfig`, `opusHead`, `flacStreamInfo`, `pcmCodec`, `inWebCodecs`, `colorCodes`, `colorSpace`), les ordres de canaux (`flacChannelOrder`, `vorbisChannelOrder`, `isSpeaker`) |
 | `…/format/mp4/demux` | `Mp4Demuxer`, `IMp4DemuxerOptions` — MP4 progressif ET fragmenté, `.mov` compris ; `readTextSample` (les phrases d'un échantillon de sous-titres)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| `…/format/mp4/mux`   | `Mp4Muxer`, `IMp4MuxerOptions`, `Mp4Segmenter`, `IMp4SegmenterOptions` (D17), `textSamples` (des phrases en échantillons) — MP4 **fragmenté** seulement (le `moov` en tête d'un fichier fini : `ffmpeg -movflags +faststart`, côté serveur)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| `…/format/mp4/mux`   | `Mp4Muxer` (vers un `IByteSink` ou une `ISegmentSink`, D17), `IMp4MuxerOptions`, `textSamples` (des phrases en échantillons) — MP4 **fragmenté** seulement (le `moov` en tête d'un fichier fini : `ffmpeg -movflags +faststart`, côté serveur)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | `…/server`           | `fileByteSource(handle)`, `fileByteSink(handle)`, `IFileHandle` : un `FileHandle` de `node:fs/promises` en source ou en cible ; réexporte `IByteSource`, `IByteSink`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 
 **Les octets.** `IByteSource` = `{ size, read(offset, length, signal?) }` : `size` vaut `null` pour
@@ -211,9 +213,10 @@ await muxer.finish(); // dernier fragment, mfra, durée (writeAt) ; puis sink.cl
   Une coupure ne perd que le fragment en cours. Aucune limite de 4 Gio ; un fragment ≥ 2 Gio :
   `limit`.
 
-**Écrire en segments** (ADR D17) — `new Mp4Segmenter(target, { segmentSeconds = 6, …options de
-Mp4Muxer })`, où `target` est une `ISegmentSink` (`segment(s)`, `close()`) : la même écriture que
-`Mp4Muxer`, livrée en **segments fermés** — une taille connue, plus jamais modifiés, la forme que
+**Écrire en segments** (ADR D17) — `new Mp4Muxer(target, { segmentSeconds = 6, …options })`, où
+`target` est une `ISegmentSink` (`segment(s)`, `close()`) au lieu d'un `IByteSink`. Le découpage
+vit dans le socle (`ChunkedMuxer`, `format/core`) : tout écrivain par morceaux l'a sans rien
+écrire. La même écriture, livrée en **segments fermés** — une taille connue, plus jamais modifiés, la forme que
 tout support accepte (fichier, stockage objet, dépôt HTTP). `start` donne la section
 d'initialisation (`kind: "init"`, `sequence: 0`, `ftyp` + `moov`, sans `mehd`) ; chaque segment
 (`kind: "media"`, `sequence` 1, 2, …) regroupe des fragments `moof` + `mdat` (RFC 8216 §3.3) ;
@@ -222,6 +225,18 @@ d'initialisation (`kind: "init"`, `sequence: 0`, `ftyp` + `moov`, sans `mehd`) ;
 première). Un segment se ferme **avant** le fragment qui dépasserait `segmentSeconds` : aucun ne la
 dépasse si les images clés sont plus serrées que le segment. Bout à bout, ils forment un MP4
 fragmenté que `Mp4Demuxer` et ffmpeg relisent.
+
+**Ranger les segments** (`nodefony/media/record`, D17) — `segmentRecorder(target, options)` est
+une `ISegmentSink` : à donner au découpage (ou à `createMp4Capture({ sink })`). Il dépose sur
+`target` (`IRecordingTarget` : `put(key, bytes, type)`, remplace l'objet existant ; `httpTarget(base)`
+= `PUT base/key`) la section d'initialisation, chaque segment, puis l'index — un dépôt à la fois,
+dans l'ordre : l'index ne nomme jamais un segment absent. `layout` (`IRecordingLayout` : `init`,
+`segmentType`, `segmentKey(n)`, `index()` ou `null`) est un réglage ; `hlsLayout(targetS)` par
+défaut (`init.mp4`, `000001.m4s`…, `index.m3u8` type `EVENT`). File bornée (`maxQueueBytes`,
+64 Mio) : pleine → `RecordError` `queue-full` ; support injoignable → réessai, délai doublé
+(`retryMs` 1 s → `maxRetryMs` 30 s) ; `RecordError` `refused` (4xx hors 408/429) → arrêt ;
+`abort()` → `aborted`. `state` / `onState` : `segments`, `sent`, `queuedBytes`, `sentBytes`,
+`retrying`, `done`. Coût constant par segment : file à indice, index rendu une fois au départ.
 
 | Codec (`config.codec`)                     | Lu                                    | Écrit                                 | WebCodecs                                          |
 | ------------------------------------------ | ------------------------------------- | ------------------------------------- | -------------------------------------------------- |

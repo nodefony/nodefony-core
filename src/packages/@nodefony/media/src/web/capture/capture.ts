@@ -20,7 +20,12 @@
  * précédent ; l'entrelacement des pistes est celui de `Mp4Muxer`.
  */
 import { FormatError } from "../../format/core/error";
-import type { IByteSink, INewTrack, ISample } from "../../format/core/types";
+import type {
+  IByteSink,
+  INewTrack,
+  ISample,
+  ISegmentSink,
+} from "../../format/core/types";
 import { Mp4Muxer, textSamples } from "../../format/mp4/mux";
 import { loadWorklet } from "../engine/worklets/loadWorklet";
 import { CAPTURE_PROCESSOR, captureWorkletSource } from "./capture.worklet";
@@ -72,8 +77,15 @@ export type CaptureState =
   "idle" | "starting" | "recording" | "stopping" | "stopped" | "error";
 
 export interface IMp4CaptureOptions {
-  /** Où écrire : `fileSystemSink(handle)`, `memorySink()`, ou toute `IByteSink`. */
-  readonly sink: IByteSink;
+  /**
+   * Où écrire : un fichier (`IByteSink` : `fileSystemSink(handle)`,
+   * `memorySink()`…), ou des SEGMENTS fermés (`ISegmentSink` :
+   * `segmentRecorder` de `media/record`, D17) — sans limite de durée, déposés
+   * pendant la prise.
+   */
+  readonly sink: IByteSink | ISegmentSink;
+  /** Durée d'un segment, en s, quand `sink` reçoit des segments ; 6 par défaut. */
+  readonly segmentSeconds?: number;
   readonly audio: {
     /** Le nœud pris par dérivation (le master stéréo après fader) : son signal n'est pas touché. */
     readonly node: AudioNode;
@@ -286,20 +298,37 @@ export function createMp4Capture(options: IMp4CaptureOptions): IMp4Capture {
   let videoEncoder: VideoEncoder | null = null;
   let node: AudioWorkletNode | null = null;
   let ended: () => void = () => undefined;
-  // La cible, comptée.
-  const sink: IByteSink = {
-    write: async (chunk) => {
-      await options.sink.write(chunk);
-      bytes += chunk.length;
-    },
-    close: () => options.sink.close(),
-  };
-  const rewind = options.sink.writeAt?.bind(options.sink);
-  if (rewind !== undefined) sink.writeAt = rewind;
-  const muxer = new Mp4Muxer(sink, {
+  // La cible, comptée : un fichier, ou des segments (D17).
+  const target = options.sink;
+  const settings = {
     chunkSeconds: options.chunkSeconds ?? 1,
     textHandler: options.textHandler ?? "sbtl",
-  });
+    segmentSeconds: options.segmentSeconds ?? 6,
+  } as const;
+  let muxer: Mp4Muxer;
+  if ("segment" in target)
+    muxer = new Mp4Muxer(
+      {
+        segment: async (s) => {
+          await target.segment(s);
+          bytes += s.bytes.length;
+        },
+        close: () => target.close(),
+      },
+      settings,
+    );
+  else {
+    const sink: IByteSink = {
+      write: async (chunk) => {
+        await target.write(chunk);
+        bytes += chunk.length;
+      },
+      close: () => target.close(),
+    };
+    const rewind = target.writeAt?.bind(target);
+    if (rewind !== undefined) sink.writeAt = rewind;
+    muxer = new Mp4Muxer(sink, settings);
+  }
   /** Pistes connues une fois les premières sorties des encodeurs reçues. */
   let audioTrack: INewTrack | null = null;
   let videoTrack: INewTrack | null = null;

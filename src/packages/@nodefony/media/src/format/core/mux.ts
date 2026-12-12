@@ -13,6 +13,15 @@
  *   groupe d'images est long) ;
  * - les octets d'un échantillon sont lus à la fermeture de son morceau :
  *   l'appelant ne réutilise pas son tampon avant.
+ *
+ * En SEGMENTS (D17) — la cible est une `ISegmentSink` — les mêmes octets sont
+ * livrés en segments fermés : l'en-tête seul (la section d'initialisation),
+ * puis des morceaux regroupés jusqu'à `segmentSeconds` de la piste pilote (la
+ * première vidéo, sinon la première piste). Un segment se ferme AVANT le
+ * morceau qui le ferait dépasser ; ce que la fin écrit va dans le dernier. Un
+ * format y renonce à ce qui exige un retour en arrière ou un index global
+ * (`segmented`). Les bornes se suivent au fil de `write`, en ticks entiers de
+ * la piste pilote : aucune allocation par échantillon, aucune dérive.
  */
 import { FormatError } from "./error";
 import type {
@@ -21,6 +30,7 @@ import type {
   IMuxer,
   INewTrack,
   ISample,
+  ISegmentSink,
 } from "./types";
 
 export interface IChunkOptions {
@@ -28,7 +38,15 @@ export interface IChunkOptions {
   readonly chunkSeconds?: number;
   /** Octets d'échantillons gardés avant de fermer le morceau ; 16 Mio par défaut. */
   readonly maxChunkBytes?: number;
+  /** En segments (cible `ISegmentSink`) : durée visée d'un segment, en s ; 6 par défaut. */
+  readonly segmentSeconds?: number;
 }
+
+/** La cible d'un écrivain en segments : les octets n'y vont pas, seule la fermeture passe. */
+const segmentedSink = (target: ISegmentSink): IByteSink => ({
+  write: () => Promise.resolve(),
+  close: () => target.close(),
+});
 
 /** Une piste en cours d'écriture. */
 export interface IMuxTrack {
@@ -47,6 +65,9 @@ export abstract class ChunkedMuxer implements IMuxer {
   protected readonly tracks: IMuxTrack[] = [];
   /** Octets écrits à la suite dans la cible : l'adresse du prochain. */
   protected position = 0;
+  protected readonly sink: IByteSink;
+  /** En segments : ni retour en arrière, ni index global. */
+  protected readonly segmented: boolean;
   readonly #seconds: number;
   readonly #bytes: number;
   #state: "new" | "started" | "finished" = "new";
@@ -54,14 +75,42 @@ export abstract class ChunkedMuxer implements IMuxer {
   #held = 0;
   #since = 0;
   readonly #last = new Map<number, number>();
+  // ── En segments ──
+  readonly #target: ISegmentSink | null;
+  readonly #segmentSeconds: number;
+  /** La piste pilote (son id), et la durée d'un segment dans ses ticks. */
+  #pilot = 0;
+  #limit = 0;
+  #scale = 1;
+  /** Le morceau en attente, sur la piste pilote : premier dts, point d'accès, fin. */
+  #chunkStart = -1;
+  #chunkKey = false;
+  #chunkEnd = 0;
+  /** Le segment en cours : ses morceaux écrits, leur taille, ses bornes pilotes. */
+  #parts: Uint8Array[] = [];
+  #partBytes = 0;
+  #segmentStart = -1;
+  #segmentKey = false;
+  #segmentEnd = 0;
+  #sequence = 0;
 
   constructor(
-    protected readonly sink: IByteSink,
+    sink: IByteSink | ISegmentSink,
     protected readonly format: ContainerFormat,
     options: IChunkOptions = {},
   ) {
     this.#seconds = options.chunkSeconds ?? 1;
     this.#bytes = options.maxChunkBytes ?? 16 * 1024 * 1024;
+    this.#segmentSeconds = options.segmentSeconds ?? 6;
+    if ("segment" in sink) {
+      this.#target = sink;
+      this.sink = segmentedSink(sink);
+      this.segmented = true;
+    } else {
+      this.#target = null;
+      this.sink = sink;
+      this.segmented = false;
+    }
   }
 
   /** Refuse (`unsupported`) une piste que le format ne sait pas écrire. */
@@ -75,10 +124,52 @@ export abstract class ChunkedMuxer implements IMuxer {
     return new FormatError(fault, this.format, this.position);
   }
 
-  /** Écrit à la suite, et tient l'adresse. */
+  /** Écrit à la suite, et tient l'adresse ; en segments, les octets attendent leur segment. */
   protected async emit(bytes: Uint8Array): Promise<void> {
-    await this.sink.write(bytes);
+    if (this.#target === null) await this.sink.write(bytes);
+    else {
+      this.#parts.push(bytes);
+      this.#partBytes += bytes.length;
+    }
     this.position += bytes.length;
+  }
+
+  /** Les octets en attente, en UNE copie (aucune s'il n'y a qu'un morceau). */
+  #take(): Uint8Array {
+    const parts = this.#parts;
+    const only = parts.length === 1 ? parts.at(0) : undefined;
+    this.#parts = [];
+    if (only !== undefined) {
+      this.#partBytes = 0;
+      return only;
+    }
+    const bytes = new Uint8Array(this.#partBytes);
+    let at = 0;
+    for (const p of parts) {
+      bytes.set(p, at);
+      at += p.length;
+    }
+    this.#partBytes = 0;
+    return bytes;
+  }
+
+  /** Ferme le segment en cours : ses bornes, en ticks de la piste pilote. */
+  async #closeSegment(): Promise<void> {
+    const target = this.#target;
+    if (target === null || this.#parts.length === 0) return;
+    const start =
+      this.#segmentStart < 0 ? this.#segmentEnd : this.#segmentStart;
+    const segment = {
+      kind: "media" as const,
+      sequence: this.#sequence++,
+      bytes: this.#take(),
+      startS: start / this.#scale,
+      durationS: (this.#segmentEnd - start) / this.#scale,
+      independent: this.#segmentKey,
+    };
+    this.#segmentStart = -1;
+    this.#segmentKey = false;
+    await target.segment(segment);
   }
 
   addTrack(track: INewTrack): number {
@@ -92,8 +183,30 @@ export abstract class ChunkedMuxer implements IMuxer {
   async start(): Promise<void> {
     if (this.#state !== "new" || this.tracks.length === 0)
       throw this.fail("state");
+    // La piste pilote : la première vidéo, sinon la première piste.
+    const pilot =
+      this.tracks.find((t) => t.track.kind === "video") ?? this.tracks.at(0);
+    if (pilot !== undefined) {
+      this.#pilot = pilot.id;
+      this.#scale = pilot.track.timescale;
+      this.#limit = this.#segmentSeconds * pilot.track.timescale;
+    }
     this.#state = "started";
     await this.header();
+    // En segments : l'en-tête entier (en un ou plusieurs morceaux) est la
+    // section d'initialisation.
+    const target = this.#target;
+    if (target !== null && this.#parts.length > 0) {
+      this.#sequence = 1;
+      await target.segment({
+        kind: "init",
+        sequence: 0,
+        bytes: this.#take(),
+        startS: 0,
+        durationS: 0,
+        independent: true,
+      });
+    }
   }
 
   async write(sample: ISample): Promise<void> {
@@ -118,6 +231,14 @@ export abstract class ChunkedMuxer implements IMuxer {
     t.end = dts + sample.duration;
     this.#pending.push({ ...sample, dts });
     this.#held += sample.data.length;
+    // Les bornes du morceau sur la piste pilote : O(1), sans allocation.
+    if (t.id === this.#pilot) {
+      if (this.#chunkStart < 0) {
+        this.#chunkStart = dts;
+        this.#chunkKey = sample.key;
+      }
+      this.#chunkEnd = t.end;
+    }
   }
 
   async flush(): Promise<void> {
@@ -126,12 +247,31 @@ export abstract class ChunkedMuxer implements IMuxer {
     const samples = this.#pending;
     this.#pending = [];
     this.#held = 0;
+    if (this.#target !== null) {
+      const start = this.#chunkStart;
+      // Ce morceau ferait dépasser le segment : le segment se ferme avant.
+      if (
+        start >= 0 &&
+        this.#segmentStart >= 0 &&
+        this.#chunkEnd - this.#segmentStart > this.#limit
+      )
+        await this.#closeSegment();
+      if (start >= 0) {
+        if (this.#segmentStart < 0) {
+          this.#segmentStart = start;
+          this.#segmentKey = this.#chunkKey;
+        }
+        this.#segmentEnd = this.#chunkEnd;
+      }
+      this.#chunkStart = -1;
+    }
     await this.chunk(samples);
   }
 
   async finish(): Promise<void> {
     await this.flush();
     await this.trailer();
+    await this.#closeSegment();
     this.#state = "finished";
     await this.sink.close();
   }

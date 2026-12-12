@@ -1,5 +1,5 @@
 /**
- * Le découpage en segments (D17, étape 3a) : `Mp4Segmenter` écrit une
+ * Le découpage en segments (D17, étape 3a) : `Mp4Muxer` vers une `ISegmentSink` écrit une
  * section d'initialisation puis des segments fMP4 fermés (RFC 8216 §3.3),
  * sans retour en arrière ; `eventPlaylist` en écrit le manifeste `EVENT`.
  * Bout à bout, les segments forment un MP4 fragmenté que la lib et ffmpeg
@@ -9,18 +9,20 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { bytesSource } from "../src/format/core/index";
+import { ChunkedMuxer, bytesSource } from "../src/format/core/index";
 import type {
+  IByteSink,
   INewTrack,
   IRecordedSegment,
   ISample,
   ISegmentSink,
   ITrack,
 } from "../src/format/core/index";
-import { eventPlaylist } from "../src/format/hls";
+import { EventPlaylist, eventPlaylist } from "../src/format/hls";
 import { Mp4Demuxer } from "../src/format/mp4/demux";
-import { Mp4Segmenter } from "../src/format/mp4/mux";
-import type { IMp4SegmenterOptions } from "../src/format/mp4/mux";
+import { Mp4Muxer } from "../src/format/mp4/mux";
+import type { IMp4MuxerOptions } from "../src/format/mp4/mux";
+import type { IMuxSample } from "../src/format/core/mux";
 import { FFMPEG, ffmpegDecodeErrors, ffprobe } from "./fixtures/ffprobe";
 import { drain, sha256 } from "./fixtures/formatFuzz";
 import { mp4Fixture } from "./fixtures/mp4/index";
@@ -65,10 +67,10 @@ class Segments implements ISegmentSink {
 async function segment(
   tracks: readonly INewTrack[],
   samples: readonly ISample[],
-  options: IMp4SegmenterOptions,
+  options: IMp4MuxerOptions,
 ): Promise<Segments> {
   const out = new Segments();
-  const muxer = new Mp4Segmenter(out, options);
+  const muxer = new Mp4Muxer(out, options);
   for (const t of tracks) muxer.addTrack(t);
   await muxer.start();
   for (const s of samples) await muxer.write(s);
@@ -314,5 +316,111 @@ describe("format — le manifeste d'un enregistrement (`eventPlaylist`, RFC 8216
     expect(target([...segs, { uri: "3.m4s", durationS: 6.4 }])).toBe("6");
     // Un groupe d'images plus long que le segment : la cible est relevée.
     expect(target([...segs, { uri: "3.m4s", durationS: 6.6 }])).toBe("7");
+  });
+
+  it("tenu au fil de l'eau : `EventPlaylist` donne le même texte que `eventPlaylist`, et 200 000 segments passent (aucun étalement d'arguments)", () => {
+    const playlist = new EventPlaylist("init.mp4", 6);
+    playlist.add(segs[0] as (typeof segs)[number]);
+    playlist.add(segs[1] as (typeof segs)[number]);
+    expect(playlist.render(false)).toBe(
+      eventPlaylist("init.mp4", segs, { targetS: 6, ended: false }),
+    );
+    // Une caméra plus de deux semaines en segments de 6 s.
+    const long = new EventPlaylist("init.mp4", 6);
+    for (let i = 1; i <= 200_000; i++)
+      long.add({ uri: `${i}.m4s`, durationS: 6 });
+    expect(long.length).toBe(200_000);
+    expect(long.render(true).endsWith("200000.m4s\n#EXT-X-ENDLIST\n")).toBe(
+      true,
+    );
+  });
+});
+
+/**
+ * Le découpage vit dans le socle (`ChunkedMuxer`) : un format par morceaux
+ * quelconque (ici un format d'essai, octets lisibles) l'a sans rien écrire.
+ */
+class TestMuxer extends ChunkedMuxer {
+  constructor(sink: IByteSink | ISegmentSink) {
+    super(sink, "webm", { chunkSeconds: 1, segmentSeconds: 3 });
+  }
+  protected accept(): void {
+    // Toute piste.
+  }
+  protected async header(): Promise<void> {
+    await this.emit(new TextEncoder().encode("H"));
+    await this.emit(new TextEncoder().encode("EAD"));
+  }
+  protected async chunk(samples: readonly IMuxSample[]): Promise<void> {
+    await this.emit(
+      new TextEncoder().encode(`[${samples.map((x) => x.dts).join(",")}]`),
+    );
+  }
+  protected async trailer(): Promise<void> {
+    await this.emit(new TextEncoder().encode("END"));
+  }
+}
+
+describe("socle — le découpage en segments pour tout format par morceaux (D17)", () => {
+  /** Quatre-vingts images à 10 i/s, une clé par seconde, et leur son. */
+  const feed = async (muxer: TestMuxer): Promise<void> => {
+    // Les pistes d'une vraie fixture ; l'image pilote en 1/10 s, le son en 1/100.
+    const [video, audio] = (await fixture()).tracks;
+    if (video === undefined || audio === undefined) throw new Error("fixture");
+    muxer.addTrack({ ...video, timescale: 10 });
+    muxer.addTrack({ ...audio, timescale: 1000 });
+    await muxer.start();
+    for (let i = 0; i < 80; i++) {
+      // Image clé chaque seconde, son entrelacé.
+      await muxer.write({
+        trackId: 1,
+        dts: i,
+        pts: i,
+        duration: 1,
+        key: i % 10 === 0,
+        data: new Uint8Array(1),
+      });
+      await muxer.write({
+        trackId: 2,
+        dts: i * 100,
+        pts: i * 100,
+        duration: 100,
+        key: true,
+        data: new Uint8Array(1),
+      });
+    }
+    await muxer.finish();
+  };
+
+  it("l'en-tête entier en section d'initialisation ; des segments de 3 s pilotés par la vidéo ; la fin dans le dernier", async () => {
+    const out = new Segments();
+    await feed(new TestMuxer(out));
+    const text = (b: Uint8Array) => new TextDecoder().decode(b);
+    expect(out.closed).toBe(true);
+    expect(out.list[0]?.kind).toBe("init");
+    expect(text(out.list[0]?.bytes ?? new Uint8Array())).toBe("HEAD");
+    const media = out.list.slice(1);
+    expect(media.map((x) => x.sequence)).toEqual(media.map((_, i) => i + 1));
+    expect(media.map((x) => [x.startS, x.durationS])).toEqual([
+      [0, 3],
+      [3, 3],
+      [6, 2],
+    ]);
+    expect(media.every((x) => x.independent)).toBe(true);
+    expect(text(media.at(-1)?.bytes ?? new Uint8Array()).endsWith("END")).toBe(
+      true,
+    );
+    // Bout à bout : exactement ce que le même écrivain écrit dans un fichier.
+    const parts: Uint8Array[] = [];
+    await feed(
+      new TestMuxer({
+        write: (b) => {
+          parts.push(b);
+          return Promise.resolve();
+        },
+        close: () => Promise.resolve(),
+      }),
+    );
+    expect(text(out.joined())).toBe(parts.map(text).join(""));
   });
 });

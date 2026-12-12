@@ -51,8 +51,14 @@ import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { bytesSource } from "../src/format/core/index";
 import type { ITextTrack } from "../src/format/core/index";
+import { eventPlaylist } from "../src/format/hls";
 import { Mp4Demuxer, readTextSample } from "../src/format/mp4/demux";
-import { ffmpegCues, ffprobePackets, ffprobeStreams } from "./fixtures/ffprobe";
+import {
+  ffmpegCues,
+  ffmpegDecodeErrors,
+  ffprobePackets,
+  ffprobeStreams,
+} from "./fixtures/ffprobe";
 import { drain } from "./fixtures/formatFuzz";
 import { auditIso } from "./fixtures/isoSyntax";
 import {
@@ -901,6 +907,109 @@ describe.skipIf(!runnable)(
       measures.push(`canvas : ${r.frames} images en 1,5 s`);
       expect(video?.width).toBe(320);
       expect(r.frames).toBeGreaterThan(20);
+    }, 60_000);
+
+    it("en SEGMENTS (D17) : section d'initialisation puis segments d'1 s arrondie au plus, chacun ouvert sur une image clé ; recollés, ffmpeg les décode ; le manifeste `EVENT` se lit comme une source HLS", async () => {
+      const r = await run<{
+        segments: {
+          kind: string;
+          sequence: number;
+          durationS: number;
+          independent: boolean;
+          b64: string;
+        }[];
+        bytes: number;
+      }>(`
+        ${PRELUDE}
+        const canvas = document.createElement("canvas");
+        canvas.width = 320;
+        canvas.height = 180;
+        document.body.append(canvas);
+        const g = canvas.getContext("2d");
+        let n = 0;
+        const paint = () => { g.fillStyle = n++ % 2 ? "#fff" : "#000"; g.fillRect(0, 0, 320, 180); if (n < 100000) requestAnimationFrame(paint); };
+        paint();
+        const segments = [];
+        let closed = false;
+        const sink = {
+          segment: async (s) => { segments.push({ ...s, b64: await base64(new Blob([s.bytes])) }); },
+          close: async () => { closed = true; },
+        };
+        const capture = Capture.createMp4Capture({ sink, segmentSeconds: 1, audio: { node: fader, context: ctx }, video: canvas });
+        await capture.start();
+        await sleep(3500);
+        const result = await capture.stop();
+        n = 100000;
+        if (!closed) throw new Error("cible pas fermée");
+        return { segments: segments.map(({ bytes, ...rest }) => rest), bytes: result.bytes };
+      `);
+      const [init, ...media] = r.segments;
+      expect(init?.kind).toBe("init");
+      expect(media.length).toBeGreaterThanOrEqual(3);
+      for (const m of media) {
+        expect(m.kind).toBe("media");
+        expect(m.independent).toBe(true);
+        // Un groupe d'images réel dure un peu plus que la seconde visée
+        // (1,0017 s mesuré) : la règle est celle de la durée ARRONDIE
+        // (RFC 8216 §4.3.3.1).
+        expect(Math.round(m.durationS)).toBeLessThanOrEqual(1);
+      }
+      const all = r.segments.map((x) => Buffer.from(x.b64, "base64"));
+      expect(all.reduce((total, b) => total + b.length, 0)).toBe(r.bytes);
+      const joined = join(dir, "segmented.mp4");
+      writeFileSync(joined, Buffer.concat(all));
+      expect(ffmpegDecodeErrors(joined)).toBe("");
+      const back = await drain(
+        new Mp4Demuxer(bytesSource(new Uint8Array(readFileSync(joined)))),
+      );
+      expect(back.info.tracks.map((t) => t.kind).toSorted()).toEqual([
+        "audio",
+        "video",
+      ]);
+      writeFileSync(join(dir, "init.mp4"), all[0] ?? Buffer.alloc(0));
+      media.forEach((m, i) =>
+        writeFileSync(
+          join(dir, `${m.sequence}.m4s`),
+          all[i + 1] ?? Buffer.alloc(0),
+        ),
+      );
+      const playlist = join(dir, "segmented.m3u8");
+      writeFileSync(
+        playlist,
+        eventPlaylist(
+          "init.mp4",
+          media.map((m) => ({
+            uri: `${m.sequence}.m4s`,
+            durationS: m.durationS,
+          })),
+          { targetS: 1, ended: true },
+        ),
+      );
+      // À l'horloge du fichier (cadence variable d'un canvas) : sans ces deux
+      // options, la sortie `null` de ffmpeg voit un « dts non croissant » qui
+      // n'est pas dans le fichier (skill, mesures.md, « Les juges qui mentent »).
+      const decoded = spawnSync(
+        "ffmpeg",
+        [
+          "-v",
+          "error",
+          "-xerror",
+          "-i",
+          playlist,
+          "-fps_mode",
+          "passthrough",
+          "-enc_time_base:v",
+          "demux",
+          "-f",
+          "null",
+          "-",
+        ],
+        { encoding: "utf8" },
+      );
+      expect(`${decoded.status ?? ""} ${decoded.stderr}`.trim()).toBe("0");
+      measures.push(
+        `segments : ${media.length} de ${media.map((m) => m.durationS.toFixed(2)).join(" / ")} s`,
+      );
     }, 60_000);
   },
 );

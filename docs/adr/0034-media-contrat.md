@@ -2631,7 +2631,7 @@ sont traités avec mediasoup, dans le core, après la migration ; le master
 image sera conçu hors du fil principal (worker), l'enregistreur y prenant
 ses images.
 
-### D17 — Enregistrer : tout événement, tout support, toute durée [décidé par l'auteur le 2026-12-12 ; étape 3a livrée]
+### D17 — Enregistrer : tout événement, tout support, toute durée [décidé par l'auteur le 2026-12-12 ; étapes 3a et 3b livrées]
 
 **Le besoin** [exprimé par l'auteur le 2026-12-12] : enregistrer **n'importe
 quel événement** (une prise de console, une conférence de trois heures, une
@@ -2826,19 +2826,34 @@ taille), pas sur ces estimations.
 
 #### Ici : trois étapes, chacune finie avant la suivante [ordre décidé par l'auteur le 2026-12-12]
 
-- **3a — le découpage** [livré le 2026-12-12] : `Mp4Segmenter` (entrée
-  `nodefony/media/format/mp4/mux`, sous-classe de `Mp4Muxer` : une seule
-  écriture MP4, livrée en segments, comme le font ffmpeg — `hls` en fMP4
-  sur l'écrivain `mp4` — ou GStreamer) et `eventPlaylist` (entrée
-  `nodefony/media/format`). `Mp4Muxer` écrit les mêmes octets qu'avant
+- **3a — le découpage** [livré le 2026-12-12] : un écrivain vers une
+  `ISegmentSink` livre ses octets en segments (une seule écriture, comme
+  ffmpeg — `hls` en fMP4 sur l'écrivain `mp4` — ou GStreamer) et
+  `eventPlaylist` (entrée `nodefony/media/format`). D'abord une sous-classe
+  `Mp4Segmenter` ; puis, à la demande de l'auteur (généricité), le
+  découpage est DESCENDU dans le socle `ChunkedMuxer` (`format/core`) :
+  tout format par morceaux (WebM demain) l'a sans rien écrire, et
+  `Mp4Segmenter` a disparu avant toute publication. `Mp4Muxer` écrit les mêmes octets qu'avant
   (tests de l'écrivain inchangés). Tests : `clientMediaMp4Segment.test.ts` —
   section d'initialisation sans `mehd`, segments `moof` + `mdat` sans
   `mfra`, aucun au-delà de `segmentSeconds`, recollés relus à l'identique
   par la lib et par ffmpeg, manifeste lu par ffmpeg comme une source HLS
   (25 images sur 25).
-- **3b — la console envoie les segments pendant la prise** : le contrat
-  `IRecordingTarget`, la file d'attente, les adaptateurs mémoire et HTTP, le
-  dépôt côté serveur ; plus de sélecteur de fichier par défaut.
+- **3b — la console envoie les segments pendant la prise** [livré le
+  2026-12-12] : entrée `nodefony/media/record` — `segmentRecorder` (file
+  bornée, réessais, refus codés), `IRecordingTarget` et `httpTarget`,
+  l'organisation des objets en RÉGLAGE (`IRecordingLayout` ; `hlsLayout`
+  par défaut : HLS + fMP4 ; HLS + MPEG-TS, DASH + WebM, un dossier sans
+  index s'ajoutent sans toucher à l'enregistreur) ; `createMp4Capture`
+  accepte une `ISegmentSink` ; dépôt côté serveur `PUT
+/api/box-disk/recordings/{nom}/{objet}` ; la console envoie pendant
+  la prise, copie sur le poste en option (désactivée par défaut, point 7).
+  Coût par segment constant, quelle que soit la durée : aucune allocation
+  par échantillon pour les bornes, une copie par segment, file à indice,
+  index tenu au fil de l'eau (`EventPlaylist`) et rendu une fois au départ.
+  Reste propre au format HLS `EVENT` : le manifeste entier est redéposé
+  après chaque segment (sa taille croît avec la durée) — la rotation
+  (politique de D17) le borne pour une caméra permanente.
 - **3c — `#enregistrements` relit ces prises** (HLS) et recolle un seul MP4
   au téléchargement.
 

@@ -1,7 +1,7 @@
 ---
 name: nodefony-media
 metadata:
-  version: 0.14.0
+  version: 0.15.0
 description: >
   Son, image et conteneurs d'une application Nodefony, au navigateur et au serveur, par
   `nodefony/media` plutôt qu'hls.js, un AudioContext ou un MP4 écrits à la main : lecteur
@@ -59,7 +59,7 @@ description: >
 | des sous-titres : les montrer, les écrire          | § 6 « Lire » (sous-titres), puis `references/api.md` « Les sous-titres »                                   |
 | un chiffre de performance à annoncer               | [`references/mesures.md`](references/mesures.md) avant de mesurer quoi que ce soit                         |
 
-## 2. Quinze entrées, deux natures
+## 2. Seize entrées, deux natures
 
 | Entrée                              | Nature                                     | Contient                                                                                                                                                             |
 | ----------------------------------- | ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -67,7 +67,8 @@ description: >
 | `nodefony/media/format`             | **isomorphe** — des octets, 0 DOM, 0 Node  | manifestes HLS, paquets MPEG-TS et segment d'entrée, en-têtes H.264, détection et réassemblage PAFF                                                                  |
 | `nodefony/media/format/core`        | **isomorphe** — des octets, 0 DOM, 0 Node  | le socle des conteneurs : contrat (`IByteSource`, `IDemuxer`, `IMuxer`, pistes, échantillons), `FormatError`, bornes, chaînes de codec                               |
 | `nodefony/media/format/mp4/demux`   | **isomorphe** — des octets, 0 DOM, 0 Node  | `Mp4Demuxer` : les pistes d'un MP4 (progressif ou fragmenté), leurs échantillons compressés et la configuration WebCodecs de chacune                                 |
-| `nodefony/media/format/mp4/mux`     | **isomorphe** — des octets, 0 DOM, 0 Node  | `Mp4Muxer` : un MP4 fragmenté, audio, vidéo et métadonnées horodatées, tout codec de sa table                                                                        |
+| `nodefony/media/format/mp4/mux`     | **isomorphe** — des octets, 0 DOM, 0 Node  | `Mp4Muxer` : un MP4 fragmenté, audio, vidéo et métadonnées horodatées, tout codec de sa table ; en fichier ou en segments fermés (`ISegmentSink`, D17)               |
+| `nodefony/media/record`             | **isomorphe** — ECMAScript + Fetch, 0 Node | `segmentRecorder` : segments et manifeste HLS `EVENT` déposés sur un support (`IRecordingTarget`), file bornée, reprise ; `httpTarget` (`PUT`)                       |
 | `nodefony/media/server`             | **isomorphe** — ECMAScript + Fetch, 0 Node | `createHlsAssistant`, `openTsVod` : une VOD HLS tirée d'un TS ; `createHlsLiveRelay` : le direct d'un encodeur, au contrat du lecteur                                |
 | `nodefony/media/web`                | **navigateur seul** (Web Audio)            | session, moteur, graphe, console, points de mesure, son du lecteur, vumètres, `MediaService`                                                                         |
 | `nodefony/media/web/video`          | **navigateur seul** (WebGL)                | désentrelacement `bwdif` sur le GPU                                                                                                                                  |
