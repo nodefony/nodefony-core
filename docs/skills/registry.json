@@ -6073,8 +6073,8 @@
       ],
       "description": "Kit de dev de la DOCUMENTATION Nodefony, trois faces. (1) Le SITE PUBLIC : générateur `build-docs-site.mjs`, tri de ce qui devient public (dossier, statut, clé `publish`), liens relatifs, flux GitHub Pages unique, gate anti-lien-mort. (2) Le PORTAIL de la console d'administration et le module `@nodefony/documentation` (DocLayout, MarkdownDoc, data plane anti-traversée). (3) Le SYSTÈME D'ÉCRITURE : standard de rédaction et ses gates doc-lint, anchor-check, code-check, gen-counters. Déclencheurs : \"publier la doc\", \"site de documentation\", \"GitHub Pages\", \"cette page doit-elle être publique ?\", \"retirer une page du site\", \"publish\", \"portail doc\", \"DocLayout\", \"MarkdownDoc\", \"écrire une page de doc\", \"doc de référence\", \"standard de rédaction\", \"doc-lint\", \"anchor-check\", \"corpus doc\", \"reprendre la doc\", \"la doc dit-elle encore vrai ?\", \"corriger un écart doc↔code\".",
       "cost": {
-        "bodyLines": 492,
-        "approxTokens": 9369
+        "bodyLines": 493,
+        "approxTokens": 9427
       },
       "requires": [
         "base de données"
@@ -6323,6 +6323,28 @@
             "selfDocumented": false
           },
           {
+            "path": "scripts/fences.mjs",
+            "purpose": "Blocs de code mal fermés — le défaut que ni le rendu local ni la vérification des schémas ne voient.",
+            "usage": [
+              "node .claude/skills/nodefony-documentation/scripts/fences.selftest.mjs"
+            ],
+            "options": [],
+            "env": [],
+            "output": "",
+            "selfDocumented": false
+          },
+          {
+            "path": "scripts/fences.selftest.mjs",
+            "purpose": "Auto-contrôle des blocs de code mal fermés (`fences.mjs`).",
+            "usage": [
+              "node .claude/skills/nodefony-documentation/scripts/fences.selftest.mjs"
+            ],
+            "options": [],
+            "env": [],
+            "output": "",
+            "selfDocumented": false
+          },
+          {
             "path": "scripts/figures.mjs",
             "purpose": "Lisibilité des figures mermaid d'une page — ce qu'on ne voit qu'en REGARDANT le rendu, ramené à des règles qu'une machine relit.",
             "usage": [],
@@ -6534,7 +6556,7 @@
           {
             "key": "corps < 500 lignes",
             "ok": true,
-            "detail": "492",
+            "detail": "493",
             "advisory": true
           }
         ]

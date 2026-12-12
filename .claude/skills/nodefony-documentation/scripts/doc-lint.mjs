@@ -9,6 +9,7 @@ import { resoudreCorpus, instructionsDe } from "./corpus.mjs";
 import { indexerIdentifiants, symbolesFantomes } from "./symboles.mjs";
 import { defautsDesFigures } from "./figures.mjs";
 import { exampleDefects } from "./examples.mjs";
+import { fenceDefects } from "./fences.mjs";
 import { SYMBOL_ANCHOR_RE } from "./anchor-context.mjs";
 import { translationParityDefects } from "./translation-parity.mjs";
 
@@ -477,6 +478,12 @@ for (const f of files) {
     if (publishedSet().has(path.resolve(f)))
       errs.push(`exemple, ligne ${d.line} : ${d.message}`);
   }
+
+  // 9) BLOCS DE CODE MAL FERMÉS — une clôture collée au texte ne ferme rien : la
+  // suite de la page devient du code, sans que le rendu local ni les schémas le
+  // disent (`fences.mjs`, vécu #558).
+  for (const d of fenceDefects(src))
+    errs.push(`bloc de code, ligne ${d.line} : ${d.message}`);
 
   if (errs.length) failed++;
   report.push([f, errs, figures.avertissements]);

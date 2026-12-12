@@ -28,12 +28,12 @@ source: ".claude/skills/nodefony-documentation/SKILL.md"
 | --- | --- |
 | Version | `3.2.0` |
 | Famille | Développer le framework |
-| Corps | 492 lignes |
-| Coût d'activation | ~9 369 tokens (le corps est chargé à l'invocation) |
+| Corps | 493 lignes |
+| Coût d'activation | ~9 427 tokens (le corps est chargé à l'invocation) |
 | Description | 877 / 1024 caractères |
 | Déclencheurs | 18 |
 | Ressources `references/` | 2 page(s) |
-| Scripts | 22 |
+| Scripts | 24 |
 | Conformité | ✅ conforme au standard |
 
 ## Ce qu'il fait
@@ -98,6 +98,8 @@ script, donc toujours à jour après régénération.
 | `scripts/doc-lint.mjs` | doc-lint.mjs — Definition of Done mécanique pour la doc Nodefony. Une page ne peut être marquée ✅ que si elle PASSE ce linter. Usage : node doc-lint.mjs /tmp/corpus/*.md | `--help` `--instructions` `--list` `--published` `--show-toplevel` | — |
 | `scripts/examples.mjs` | Garde des EXEMPLES de code d'une page publiée (`doc-lint`). | — | — |
 | `scripts/examples.selftest.mjs` | Auto-contrôle de la garde des exemples (`examples.mjs`). | — | `NF_AUTRE` `NF_HOOK` `NF_JWT_KEYSET` `NF_X` `PG_URL` |
+| `scripts/fences.mjs` | Blocs de code mal fermés — le défaut que ni le rendu local ni la vérification des schémas ne voient. | — | — |
+| `scripts/fences.selftest.mjs` | Auto-contrôle des blocs de code mal fermés (`fences.mjs`). | — | — |
 | `scripts/figures.mjs` | Lisibilité des figures mermaid d'une page — ce qu'on ne voit qu'en REGARDANT le rendu, ramené à des règles qu'une machine relit. | — | — |
 | `scripts/figures.selftest.mjs` | Auto-contrôle des règles de lisibilité des figures (`figures.mjs`). | — | — |
 | `scripts/gen-counters.mjs` | gen-counters.mjs — génère les compteurs `coverage/tests.<topic>.json` en COMPTANT les cas réels (`it(`/`test(`) dans les fichiers de `test-map.json`. | `--show-toplevel` | — |
@@ -120,6 +122,8 @@ Usage : node anchor-inpage.mjs <page.md ...>
 Usage : node code-check.mjs <page.md ...>
 Usage : node doc-lint.mjs /tmp/corpus/*.md
 node .claude/skills/nodefony-documentation/scripts/examples.selftest.mjs
+node .claude/skills/nodefony-documentation/scripts/fences.selftest.mjs
+node .claude/skills/nodefony-documentation/scripts/fences.selftest.mjs
 node .claude/skills/nodefony-documentation/scripts/figures.selftest.mjs
 Usage : node gen-counters.mjs [topic...]   (sans args : tous les topics)
 node .claude/skills/nodefony-documentation/scripts/mermaid-check.mjs
@@ -166,7 +170,7 @@ import { translationParityDefects } from "./translation-parity.mjs"
 | aucun renvoi vers un skill inexistant | projet | ✅ |  | Nodefony : un renvoi vers un skill fusionné/retiré envoie dans le vide |
 | aucun renvoi vers une ressource inexistante | projet | ✅ |  | Nodefony : un renvoi `references/x.md` vers un fichier absent envoie l'agent dans le vide |
 | aucun numéro de ticket dans la prose | projet | ✅ |  | Nodefony : un numéro d'issue est un pointeur MORT dans un skill — la règle s'y écrit intemporelle (anti-journal) |
-| corps < 500 lignes | recommandé | ✅ | 492 | best-practices : corps court (index) + détail en `references/` (divulgation progressive) |
+| corps < 500 lignes | recommandé | ✅ | 493 | best-practices : corps court (index) + détail en `references/` (divulgation progressive) |
 
 _Le validateur officiel `skills-ref validate` couvre les règles normatives ; ce gate y ajoute les contrôles projet et un rappel des recommandations._
 
