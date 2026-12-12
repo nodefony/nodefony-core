@@ -137,6 +137,177 @@ function blocsDeCode(src: string): string {
     .join("\n");
 }
 
+/** Le paquet `nodefony` tel que ce dépôt le publie : son `package.json` et ses barrels. */
+const NODEFONY = path.join(
+  import.meta.dirname,
+  "..",
+  "..",
+  "..",
+  "..",
+  "nodefony",
+);
+
+/**
+ * Les chemins de types (`"types"`) d'une entrée d'`exports`, à toute profondeur
+ * de conditions (`browser` → `import` → `types`).
+ *
+ * @param entree - la valeur d'une clé d'`exports`.
+ * @returns les chemins `.d.ts` déclarés.
+ */
+function typesDe(entree: unknown): string[] {
+  if (typeof entree !== "object" || entree === null) return [];
+  const out: string[] = [];
+  for (const [cle, valeur] of Object.entries(entree)) {
+    if (cle === "types" && typeof valeur === "string") out.push(valeur);
+    else out.push(...typesDe(valeur));
+  }
+  return out;
+}
+
+/**
+ * Le barrel SOURCE qui produit un `.d.ts` publié : `dist/types/x.d.ts` vient
+ * de `src/x.ts`, `dist/client/types/src/x.d.ts` de `src/x.ts`.
+ *
+ * @param types - chemin `.d.ts` relatif au paquet.
+ * @returns le chemin source relatif au paquet, ou `null` hors de ces deux formes.
+ */
+function barrelDe(types: string): string | null {
+  const ts = types.replace(/\.d\.ts$/u, ".ts");
+  if (ts.startsWith("./dist/client/types/"))
+    return ts.slice("./dist/client/types/".length);
+  if (ts.startsWith("./dist/types/"))
+    return `src/${ts.slice("./dist/types/".length)}`;
+  return null;
+}
+
+/**
+ * Les noms qu'un barrel exporte : listes `export { a, b as c }` et
+ * déclarations `export function|class|const|interface|type|enum X`.
+ * Les barrels du paquet n'emploient pas `export *` — sans quoi cette
+ * lecture ne suffirait plus, et le test le dirait par un nom introuvable.
+ *
+ * @param src - le texte du barrel.
+ * @returns l'ensemble des noms exportés.
+ */
+function nomsExportes(src: string): Set<string> {
+  const noms = new Set<string>();
+  const sansCommentaires = src
+    .replace(/\/\*[\s\S]*?\*\//gu, "")
+    .replace(/\/\/[^\n]*/gu, "");
+  for (const [, liste] of sansCommentaires.matchAll(
+    /export\s+(?:type\s+)?\{([^}]*)\}/gu,
+  )) {
+    for (const brut of (liste ?? "").split(",")) {
+      const morceau = brut.trim().replace(/^type\s+/u, "");
+      if (morceau === "") continue;
+      const nom = morceau
+        .split(/\s+as\s+/u)
+        .at(-1)
+        ?.trim();
+      if (nom !== undefined && nom !== "") noms.add(nom);
+    }
+  }
+  for (const [, nom] of sansCommentaires.matchAll(
+    /export\s+(?:declare\s+)?(?:abstract\s+)?(?:async\s+)?(?:function\*?|class|const|let|var|interface|type|enum)\s+([A-Za-z_$][\w$]*)/gu,
+  )) {
+    if (nom !== undefined) noms.add(nom);
+  }
+  return noms;
+}
+
+/**
+ * Les entrées publiques du paquet `nodefony`, chacune avec les noms qu'elle
+ * exporte — `null` quand l'entrée est un fichier servi tel quel (`login.css`),
+ * dont aucun nom ne s'importe.
+ */
+const ENTREES_NODEFONY: Map<string, Set<string> | null> = (() => {
+  const pkg: unknown = JSON.parse(
+    readFileSync(path.join(NODEFONY, "package.json"), "utf8"),
+  );
+  const exportsDecl =
+    typeof pkg === "object" && pkg !== null
+      ? Reflect.get(pkg, "exports")
+      : null;
+  const out = new Map<string, Set<string> | null>();
+  if (typeof exportsDecl !== "object" || exportsDecl === null) return out;
+  for (const [cle, valeur] of Object.entries(exportsDecl)) {
+    const specificateur = cle === "." ? "nodefony" : `nodefony/${cle.slice(2)}`;
+    const barrels = typesDe(valeur)
+      .map(barrelDe)
+      .filter((b): b is string => b !== null);
+    if (barrels.length === 0) {
+      out.set(specificateur, null);
+      continue;
+    }
+    const noms = new Set<string>();
+    for (const b of barrels) {
+      for (const n of nomsExportes(
+        readFileSync(path.join(NODEFONY, b), "utf8"),
+      ))
+        noms.add(n);
+    }
+    out.set(specificateur, noms);
+  }
+  return out;
+})();
+
+/**
+ * Ce qu'un import vers `nodefony` dans un bloc de code a de FAUX : entrée
+ * absente d'`exports`, import par défaut (le paquet n'en a aucun), nom que
+ * l'entrée n'exporte pas.
+ *
+ * @param src - le markdown d'un skill.
+ * @returns un message par défaut trouvé, et le nombre d'imports examinés.
+ */
+function importsFaux(src: string): { fautes: string[]; vus: number } {
+  const fautes: string[] = [];
+  let vus = 0;
+  const code = [...src.matchAll(/```[^\n]*\n([\s\S]*?)```/gu)]
+    .map((m) => m[1] ?? "")
+    .join("\n");
+  for (const [, clause, spec] of code.matchAll(
+    /import\s+(?:type\s+)?([^;'"]*?)\s+from\s+["'](nodefony(?:\/[^"']*)?)["']/gu,
+  )) {
+    if (clause === undefined || spec === undefined) continue;
+    vus++;
+    const noms = ENTREES_NODEFONY.get(spec);
+    if (noms === undefined) {
+      fautes.push(`« ${spec} » n'est pas une entrée du paquet (exports)`);
+      continue;
+    }
+    const accolade = clause.indexOf("{");
+    const avant = (accolade === -1 ? clause : clause.slice(0, accolade))
+      .replace(/,\s*$/u, "")
+      .trim();
+    if (avant !== "" && !avant.startsWith("* as ")) {
+      fautes.push(
+        `import par défaut « ${avant} » depuis ${spec} : aucun export par défaut`,
+      );
+    }
+    if (accolade === -1 || noms === null) continue;
+    const liste = clause.slice(accolade + 1, clause.lastIndexOf("}"));
+    for (const brut of liste.split(",")) {
+      const nom = brut
+        .trim()
+        .replace(/^type\s+/u, "")
+        .split(/\s+as\s+/u)[0]
+        ?.trim();
+      if (nom === undefined || nom === "") continue;
+      if (!noms.has(nom))
+        fautes.push(`« ${nom} » n'est pas exporté par ${spec}`);
+    }
+  }
+  for (const [, spec] of code.matchAll(
+    /import\s*\(?\s*["'](nodefony(?:\/[^"']*)?)["']/gu,
+  )) {
+    if (spec === undefined) continue;
+    vus++;
+    if (!ENTREES_NODEFONY.has(spec))
+      fautes.push(`« ${spec} » n'est pas une entrée du paquet (exports)`);
+  }
+  return { fautes, vus };
+}
+
 describe("skills publiés", () => {
   it("il y en a, et chacun a son SKILL.md", () => {
     expect(skills.length).toBeGreaterThan(0);
@@ -230,6 +401,30 @@ describe("skills publiés", () => {
       }
     }
     expect(vus).toBeGreaterThan(0);
+  });
+
+  it("n'importe de `nodefony` que des entrées et des noms que le paquet publie", () => {
+    // Un agent COPIE les blocs de code d'un skill. Une entrée inventée
+    // (`nodefony/client/react`, `nodefony/realtime`), un nom renommé depuis, un
+    // import par défaut : le bloc compile dans la tête de qui l'a écrit, et
+    // casse dans l'application qui le recopie — sans que rien, ici, le voie.
+    // La source est le `package.json` du paquet et les barrels que ses
+    // `exports` désignent : la même que celle que l'installeur résout.
+    const fautes: string[] = [];
+    let vus = 0;
+    for (const nom of skills) {
+      for (const fichier of fichiersDe(nom).filter((f) => f.endsWith(".md"))) {
+        const r = importsFaux(readFileSync(fichier, "utf8"));
+        vus += r.vus;
+        for (const f of r.fautes)
+          fautes.push(`${path.relative(SKILLS, fichier)} : ${f}`);
+      }
+    }
+    expect(ENTREES_NODEFONY.get("nodefony/client")?.has("NodefonySocket")).toBe(
+      true,
+    );
+    expect(vus).toBeGreaterThan(0);
+    expect(fautes).toEqual([]);
   });
 
   it("n'emploie que des commandes qui passent aussi sous Windows", () => {
