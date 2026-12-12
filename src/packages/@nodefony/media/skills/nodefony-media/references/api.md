@@ -356,16 +356,16 @@ capture.setVideo(other); // change de source sans trou ; null : l'image s'arrêt
 const { seconds, bytes, audioCodec, frames } = await capture.stop();
 ```
 
-| Export                                                                                            | Ce que c'est                                                                                                                                                                                      |
-| ------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `createMp4Capture(options)` → `IMp4Capture`                                                       | une prise ; rien ne démarre avant `start()`                                                                                                                                                       |
-| `IMp4Capture` : `start()`, `addCue(text, { at?, maxS? })`, `setVideo(src)`, `stop()`              | `stop()` → `IMp4CaptureResult` (`seconds`, `bytes`, `audioCodec`, `videoCodec`, `frames`, `droppedFrames`, `restarts`, `repeatedFrames`, `cues`) ; `repeatedFrames` se lit aussi pendant la prise |
-| `state`, `seconds`, `bytes`, `audioCodec`, `on("state" \| "error" \| "restart", fn)` → désabonner | `idle` → `starting` → `recording` → `stopping` → `stopped`, ou `error`                                                                                                                            |
-| `fileSystemSink(handle)` → `Promise<IByteSink>`                                                   | un `FileSystemFileHandle` : `createWritable()`, `writeAt` = `seek` + `write` (la durée réécrite à la fin)                                                                                         |
-| `memorySink({ maxBytes? })` → `IMemorySink` (`size`, `blob(type?)`)                               | la mémoire, bornée (256 Mio par défaut) : au-delà, `FormatError` `limit`                                                                                                                          |
-| `CaptureError` (`fault` : `CaptureFault`)                                                         | `unsupported`, `video`, `origin`, `state`, `encoder`, `empty` — le message n'est pas du contrat                                                                                                   |
-| `CaptureSource`                                                                                   | `HTMLVideoElement` \| `HTMLCanvasElement` \| `OffscreenCanvas`                                                                                                                                    |
-| `captureWorkletMain`, `captureWorkletSource`, `CAPTURE_PROCESSOR`, `ICaptureScope`                | le processeur de prise du son (texte chargé par `blob:`, comme les vumètres)                                                                                                                      |
+| Export                                                                                                                                 | Ce que c'est                                                                                                                                                                                                  |
+| -------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `createMp4Capture(options)` → `IMp4Capture`                                                                                            | une prise ; rien ne démarre avant `start()`                                                                                                                                                                   |
+| `IMp4Capture` : `start()`, `addCue(text, { at?, maxS? })`, `setVideo(src)`, `stop()`                                                   | `stop()` → `IMp4CaptureResult` (`seconds`, `bytes`, `audioCodec`, `videoCodec`, `frames`, `droppedFrames`, `restarts`, `repeatedFrames`, `cues`, `encoding`) ; `repeatedFrames` se lit aussi pendant la prise |
+| `state`, `seconds`, `bytes`, `audioCodec`, `encoding` (`"worker"` \| `"page"`), `on("state" \| "error" \| "restart", fn)` → désabonner | `idle` → `starting` → `recording` → `stopping` → `stopped`, ou `error`                                                                                                                                        |
+| `fileSystemSink(handle)` → `Promise<IByteSink>`                                                                                        | un `FileSystemFileHandle` : `createWritable()`, `writeAt` = `seek` + `write` (la durée réécrite à la fin)                                                                                                     |
+| `memorySink({ maxBytes? })` → `IMemorySink` (`size`, `blob(type?)`)                                                                    | la mémoire, bornée (256 Mio par défaut) : au-delà, `FormatError` `limit`                                                                                                                                      |
+| `CaptureError` (`fault` : `CaptureFault`)                                                                                              | `unsupported`, `video`, `origin`, `state`, `encoder`, `empty` — le message n'est pas du contrat                                                                                                               |
+| `CaptureSource`                                                                                                                        | `HTMLVideoElement` \| `HTMLCanvasElement` \| `OffscreenCanvas`                                                                                                                                                |
+| `captureWorkletMain`, `captureWorkletSource`, `CAPTURE_PROCESSOR`, `ICaptureScope`                                                     | le processeur de prise du son (texte chargé par `blob:`, comme les vumètres)                                                                                                                                  |
 
 - **Une horloge, celle du contexte audio.** Le son est pris par un `AudioWorklet` (entrée
   `explicit` à `channels`, aucune sortie) qui date chaque paquet par `currentFrame` (Web Audio
@@ -396,6 +396,19 @@ const { seconds, bytes, audioCodec, frames } = await capture.stop();
   d'une autre taille ensuite (changement de chaîne) est **mise au cadre de départ** par un
   `OffscreenCanvas`, proportions gardées, bandes noires : l'`avcC` est écrit une fois dans le
   `moov`, une autre taille exigerait une autre description dans la même piste.
+- **Encodée dans un Worker** (`encode.worker.ts`, option `worker`, `true` par défaut) : les
+  encodeurs, l'écrivain, l'image tenue, la relance et les phrases tournent dans le **même cœur**
+  (`encoder.ts`), dans le Worker ou sur place (`worker: false`, ou repli SILENCIEUX si le Worker
+  ne démarre pas : `encoding` dit lequel). La page garde ce qui ne peut pas partir : la prise des
+  images (`requestVideoFrameCallback`, `VideoFrame` d'une `<video>`), leur datation sur l'horloge
+  du graphe, et la cible (une fonction ne passe pas d'un fil à l'autre). Le son va du processeur
+  au Worker par un `MessageChannel` direct, sans passer par la page. Ce qui passe : l'image
+  **transférée** (la poignée, pas les pixels), le paquet de son transféré, les octets rendus
+  copiés une fois puis transférés. Mesuré au banc (Chrome, Mac, 640×360) : la prise coûte déjà peu au fil principal (de
+  l'ordre de 1 %, dans le bruit de la mesure) ; sous blocs de 200 ms, l'image perd pareil dans
+  les deux modes (sa PRISE reste sur la page). Gain attendu sur machine faible et grande image
+  [NV]. Le Worker ne règle pas l'onglet caché : pour cela, décoder la source dans le Worker
+  (étape 2, à concevoir).
 - **L'enregistreur ne lit que la SORTIE** (D16 : sources → mélangeur d'images → Master image →
   enregistreur) : `CaptureSource` est une `<video>` (la chaîne, en attendant le mélangeur), lue
   par `requestVideoFrameCallback`, ou un canvas (`HTMLCanvasElement`, `OffscreenCanvas` : le

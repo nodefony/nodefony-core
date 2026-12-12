@@ -1164,11 +1164,18 @@ describe("spatialisation — limites du rendu", () => {
       for (let i = 0; i < count; i++) s.place({ azimuth: (i * 13) % 360 });
       return performance.now() - t0;
     };
+    // Le MEILLEUR de cinq mesures, au début puis après 5 000 positions : une
+    // machine chargée préempte une mesure ici et là (charge 40, 12/12 : 124
+    // ms contre 85 sur une seule mesure — un faux rouge), l'accumulation, elle,
+    // ralentirait CHAQUE mesure.
+    const best = (): number =>
+      Math.min(...Array.from({ length: 5 }, () => time(500)));
     time(200);
-    const first = time(500);
-    for (let i = 0; i < 4; i++) time(500);
-    expect(time(500)).toBeLessThan(first * 3);
-  });
+    const first = best();
+    for (let i = 0; i < 10; i++) time(500);
+    expect(best()).toBeLessThan(first * 3);
+    // Sous charge, 21 mesures de 500 positions passent les 5 s par défaut.
+  }, 30_000);
 
   it("un pas de 2° ne reprogramme que les gains qui bougent", () => {
     const ctx = offline(0.1);

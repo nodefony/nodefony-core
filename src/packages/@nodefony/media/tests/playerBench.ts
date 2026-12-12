@@ -549,6 +549,17 @@ export async function bundleIife(
   return `${output[0].code}\n;typeof ${name}`;
 }
 
+/** Un module ESM d'un seul tenant (un Worker de module, servi par le banc). */
+export async function bundleEsm(input: string): Promise<string> {
+  const bundle = await rolldown({ input, logLevel: "silent" });
+  const { output } = await bundle.generate({
+    format: "esm",
+    codeSplitting: false,
+  });
+  await bundle.close();
+  return output[0].code;
+}
+
 /**
  * Ouvre la page du banc servie par `serve` : `127.0.0.1` est un contexte
  * sécurisé, qu'exige WebCodecs (`about:blank` ne l'est pas).

@@ -45,6 +45,9 @@ export function captureWorkletMain(scope: ICaptureScope, name: string): void {
     fill: number;
     first: number;
     alive: boolean;
+    /** Le canal des paquets vers le Worker d'encodage ; `null` : le port du nœud. */
+    data: MessagePort | null;
+    started: boolean;
     constructor(options: { processorOptions?: unknown }) {
       super();
       this.channels = read(options.processorOptions, "channels", 2);
@@ -53,14 +56,25 @@ export function captureWorkletMain(scope: ICaptureScope, name: string): void {
       this.fill = 0;
       this.first = 0;
       this.alive = true;
-      // oxlint-disable-next-line unicorn/prefer-add-event-listener
-      this.port.onmessage = (e: MessageEvent<unknown>) => {
+      this.data = null;
+      this.started = false;
+      const onMessage = (e: MessageEvent<unknown>): void => {
+        // Un canal vers le Worker d'encodage : les paquets y vont tout droit,
+        // sans passer par le fil principal ; l'arrêt en vient aussi.
+        if (e.data instanceof MessagePort) {
+          this.data = e.data;
+          // oxlint-disable-next-line unicorn/prefer-add-event-listener
+          this.data.onmessage = onMessage;
+          return;
+        }
         if (e.data !== "end" || !this.alive) return;
         this.send();
         this.alive = false;
         // oxlint-disable-next-line unicorn/require-post-message-target-origin
-        this.port.postMessage("end");
+        (this.data ?? this.port).postMessage("end");
       };
+      // oxlint-disable-next-line unicorn/prefer-add-event-listener
+      this.port.onmessage = onMessage;
     }
     send(): void {
       const n = this.fill;
@@ -72,7 +86,15 @@ export function captureWorkletMain(scope: ICaptureScope, name: string): void {
           c * n,
         );
       this.fill = 0;
-      this.port.postMessage({ frame: this.first, data: out }, [out.buffer]);
+      const to = this.data ?? this.port;
+      to.postMessage({ frame: this.first, data: out }, [out.buffer]);
+      // Les paquets partis au Worker : le fil principal apprend seulement
+      // que le rendu passe par le fil du worklet (voir `start`).
+      if (this.data !== null && !this.started) {
+        this.started = true;
+        // oxlint-disable-next-line unicorn/require-post-message-target-origin
+        this.port.postMessage("started");
+      }
     }
     process(inputs: Float32Array[][]): boolean {
       if (!this.alive) return false;

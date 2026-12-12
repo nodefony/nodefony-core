@@ -2908,6 +2908,21 @@ taille), pas sur ces estimations.
   dernière image, répétée jusqu'à l'arrêt : la piste vidéo ne finit plus
   avant le son (elle finissait au retrait). Bancs : « source qui CALE, puis
   TOMBE » (prise en segments relue jusqu'au bout), « direct relancé ».
+  **Worker d'encodage** (2026-12-12, demandé par l'auteur) : l'encodage et
+  l'écriture d'une prise passent dans un Worker (`encode.worker.ts`) ; le
+  cœur (`encoder.ts`) est le MÊME sur place (`worker: false`, repli
+  silencieux si le Worker ne démarre pas, `encoding` le dit). Le son va du
+  processeur au Worker par un canal direct ; l'image est transférée (la
+  poignée, pas les pixels). La page garde la PRISE des images et leur
+  datation (une `<video>` n'existe que là) et la cible. Pas de WASM : les
+  encodeurs sont ceux du navigateur (puce vidéo), l'écrivain ne fait que
+  ranger des octets. Mesuré au banc (Chrome, Mac, 640×360) : la prise
+  coûtait déjà peu au fil principal (de l'ordre de 1 %) ; le Worker libère
+  ce peu, mais sous un fil principal bloqué l'image perd PAREIL dans les deux
+  modes, puisque sa prise y reste. Le gain attendu est sur les machines
+  faibles et les grandes images [NV, Pi et 1080p non mesurés] ; l'onglet
+  caché ne se règle qu'en décodant la source dans le Worker (étape 2, à
+  concevoir).
 
 ## Capture minimale de la voix (exigée par #624 pour la transcription, Epic #621) [conçu, non instruit ici]
 

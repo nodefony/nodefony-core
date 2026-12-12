@@ -1,7 +1,7 @@
 ---
 name: nodefony-media
 metadata:
-  version: 0.17.0
+  version: 0.18.0
 description: >
   Son, image et conteneurs d'une application Nodefony, au navigateur et au serveur, par
   `nodefony/media` plutôt qu'hls.js, un AudioContext ou un MP4 écrits à la main : lecteur

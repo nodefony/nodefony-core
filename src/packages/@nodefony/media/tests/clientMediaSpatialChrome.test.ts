@@ -35,6 +35,7 @@
  *
  * Sans Chrome : sauté, en le disant.
  */
+import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
@@ -43,7 +44,7 @@ import {
   launchChrome,
   type IHeadlessChrome,
 } from "./headlessChrome";
-import { bundleIife } from "./playerBench";
+import { bundleIife, openBenchPage, serve, type IBench } from "./playerBench";
 
 const SPATIAL_ENTRY = fileURLToPath(
   new URL("../src/web/spatial/index.ts", import.meta.url),
@@ -96,17 +97,23 @@ describe.skipIf(!runnable)(
     : `spatialisation au banc Chrome — SAUTÉ : ${lookup.reason}`,
   () => {
     let chrome: IHeadlessChrome | null = null;
+    let home: IBench | null = null;
     const measures: string[] = [];
 
     beforeAll(async () => {
       chrome = await launchChrome(lookup.path ?? "", [
         "--autoplay-policy=no-user-gesture-required",
       ]);
+      // Une page de 127.0.0.1 (contexte sécurisé) : le relevé du son est un
+      // worklet, qu'`about:blank` n'a pas.
+      home = await serve(tmpdir());
+      await openBenchPage(chrome, home.origin);
       await chrome.evaluate(await bundleIife(SPATIAL_ENTRY, "Spatial"));
     }, 60_000);
 
     afterAll(async () => {
       await chrome?.close();
+      await home?.close();
       if (measures.length > 0)
         console.log(
           `\nspatialisation au banc Chrome — mesures :\n  ${measures.join("\n  ")}\n`,
@@ -137,19 +144,46 @@ describe.skipIf(!runnable)(
             hrtf ? { channels: 2 } : {});
           const src = new ConstantSourceNode(ctx, { offset: 1 });
           src.connect(s.input);
+          // Le relevé du son, SUR LE FIL AUDIO (un worklet) : un
+          // ScriptProcessor, sur le fil principal, perd des morceaux quand la
+          // page est étouffée (charge 40, mesuré le 12/12 : des « sauts » de
+          // 0,097 qui n'étaient que des trous du relevé). Chaque morceau dit
+          // sa trame : un trou du relevé se voit, et n'est pas compté.
+          const recorder = \`registerProcessor("bench-rec", class extends AudioWorkletProcessor {
+            constructor() { super(); this.buf = new Float32Array(${CAPTURE}); this.fill = 0; this.at = 0; }
+            process(inputs) {
+              const x = inputs[0]?.[0];
+              if (x === undefined) return true;
+              if (this.fill === 0) this.at = currentFrame;
+              this.buf.set(x, this.fill);
+              this.fill += x.length;
+              if (this.fill === ${CAPTURE}) {
+                this.port.postMessage({ at: this.at, data: this.buf }, [this.buf.buffer]);
+                this.buf = new Float32Array(${CAPTURE});
+                this.fill = 0;
+              }
+              return true;
+            }
+          });\`;
+          await ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([recorder], { type: "text/javascript" })));
           const rec = [];
           let recording = true;
-          const capture = ctx.createScriptProcessor(${CAPTURE}, 2, 1);
-          capture.onaudioprocess = (e) => {
-            if (recording) rec.push(new Float32Array(e.inputBuffer.getChannelData(0)));
-          };
+          const capture = new AudioWorkletNode(ctx, "bench-rec", { numberOfInputs: 1, numberOfOutputs: 1, channelCount: 1, channelCountMode: "explicit" });
+          capture.port.onmessage = (e) => { if (recording) rec.push(e.data); };
           s.output.connect(capture).connect(ctx.destination);
           src.start();
           const channel = new MessageChannel();
           const tick = () => new Promise((r) => { channel.port1.onmessage = r; channel.port2.postMessage(0); });
           let calls = 0, errors = 0, first = null, seen = -1, az = 0, dir = 1, cost = 0;
           const t0 = performance.now();
-          while (performance.now() - t0 < ${DRAG_MS}) {
+          // Le temps du glissement, et au moins 120 places : une machine chargée
+          // rend ses quantums par paquets (77 places en ${DRAG_MS} ms à la
+          // charge 40, mesuré le 12/12) — le compte ne doit pas dépendre d'elle.
+          const going = () => {
+            const ms = performance.now() - t0;
+            return ms < ${DRAG_MS} || (calls < 120 && ms < ${4 * DRAG_MS});
+          };
+          while (going()) {
             await tick();
             const now = ctx.currentTime;
             if (now === seen) continue;
@@ -173,10 +207,13 @@ describe.skipIf(!runnable)(
           const pan = balance === null ? null : balance.pan.value;
           await ctx.close();
           const y = new Float32Array(rec.length * ${CAPTURE});
-          rec.forEach((b, j) => y.set(b, j * ${CAPTURE}));
+          rec.forEach((b, j) => y.set(b.data, j * ${CAPTURE}));
+          // Un morceau qui ne suit pas le précédent : la jonction n'est pas comparée.
+          const joins = new Set(rec.flatMap((b, j) =>
+            j > 0 && b.at !== rec[j - 1].at + ${CAPTURE} ? [j * ${CAPTURE}] : []));
           let frozen = 0, jumps = 0, worst = 0;
           for (let i = 129; i + 2 < y.length; i++) {
-            if (i % ${CAPTURE} === 0) continue;
+            if (joins.has(i)) continue;
             const d = Math.abs(y[i] - y[i - 1]);
             if (d <= 1e-3) continue;
             let still = true;
@@ -187,7 +224,7 @@ describe.skipIf(!runnable)(
           return { calls, errors, first, last: az, heard, pan,
             us: Math.round((cost / Math.max(1, calls)) * 1000), frozen, jumps, worst };
         })()`,
-        DRAG_MS + 20_000,
+        4 * DRAG_MS + 20_000,
       );
     };
 
@@ -217,7 +254,15 @@ describe.skipIf(!runnable)(
         expect(
           Math.abs((r.pan ?? NaN) - Math.sin((r.last * Math.PI) / 180)),
         ).toBeLessThan(1e-3);
-        expect(r.jumps).toBe(0);
+        // Le défaut cherché (une place appliquée SANS rampe) saute à presque
+        // chaque place, de 0,015 à 0,02 sur le canal gauche (gain à puissance
+        // constante, 2° par place). Une machine chargée fait au plus un
+        // quantum rendu en retard ici et là : mesuré (charge 20, 12/12) 1
+        // saut de 0,0024 (−52 dB) pour 133 places — pas un clic, un faux
+        // rouge si l'on exigeait zéro. D'où : 1 place sur 50 au plus, et
+        // jamais au-delà de la moitié d'une place sans rampe.
+        expect(r.jumps).toBeLessThanOrEqual(Math.floor(r.calls / 50));
+        expect(r.worst).toBeLessThan(0.0075);
       }, 40_000);
     }
   },
