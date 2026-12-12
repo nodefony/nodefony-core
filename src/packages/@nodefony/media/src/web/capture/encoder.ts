@@ -52,8 +52,14 @@ export class CaptureError extends Error {
 /** Horodatages des images et des phrases : ticks par seconde. */
 export const VIDEO_SCALE = 90_000;
 export const TEXT_SCALE = 1000;
-/** Images en attente dans l'encodeur au-delà desquelles une image est sautée. */
+/**
+ * Images en attente dans l'encodeur au-delà desquelles une image est sautée :
+ * en temps réel, l'encodeur rend chaque image aussitôt (3 suffisent) ; en
+ * mode `quality`, il peut en garder pour mieux les coder (images de
+ * référence à venir) — une file plus longue n'y est pas un retard.
+ */
 const MAX_QUEUE = 3;
+const MAX_QUEUE_QUALITY = 12;
 /**
  * L'encodeur vidéo qui n'a RIEN rendu depuis `STALL_MS` alors que sa file
  * déborde est relancé, une fois par `STALL_MS` au plus ; un encodeur lent,
@@ -186,6 +192,8 @@ export function createEncoderCore(
   )
     throw new CaptureError("unsupported");
   const { channels, sampleRate, settings } = start;
+  const maxQueue =
+    start.video?.latencyMode === "quality" ? MAX_QUEUE_QUALITY : MAX_QUEUE;
   let originFrame = Infinity;
   const size =
     start.video === null
@@ -447,7 +455,7 @@ export function createEncoderCore(
     const timestamp = Math.round(seconds * 1e6);
     if (
       timestamp - lastFrameUs < HOLD_S * 1e6 ||
-      videoEncoder.encodeQueueSize > MAX_QUEUE
+      videoEncoder.encodeQueueSize > maxQueue
     )
       return;
     lastFrameUs = timestamp;
@@ -555,7 +563,7 @@ export function createEncoderCore(
       }
       // L'encodeur qui démarre (aucune sortie encore) n'en saute aucune ;
       // bloqué (rien rendu depuis `STALL_MS`), il est relancé.
-      if (videoEncoder.encodeQueueSize > MAX_QUEUE && videoTrack !== null) {
+      if (videoEncoder.encodeQueueSize > maxQueue && videoTrack !== null) {
         dropped++;
         frame.close();
         if (performance.now() - outputMs > STALL_MS) restart();

@@ -396,6 +396,12 @@ const { seconds, bytes, audioCodec, frames } = await capture.stop();
   d'une autre taille ensuite (changement de chaîne) est **mise au cadre de départ** par un
   `OffscreenCanvas`, proportions gardées, bandes noires : l'`avcC` est écrit une fois dans le
   `moov`, une autre taille exigerait une autre description dans la même piste.
+- **Réglages de l'encodeur vidéo** : `videoBitrate` (défaut largeur × hauteur × 3 bit/s) et
+  `videoEncoder` (`latencyMode`, `bitrateMode`, `hardwareAcceleration`, passés tels quels à
+  WebCodecs). Mesuré (banc « QUALITÉ », source SD 1024×576 affichée, Chrome 158, Mac, encodeur
+  matériel annoncé, 12/12) : défaut SSIM 0,986 pour 1,54 Mbit/s obtenus ; débit ×2 : 0,992 ;
+  `latencyMode: "quality"` : 0,963 — plus bas ici, donc pas par défaut. En `quality`, la file
+  de l'encodeur peut tenir 12 images avant de sauter (3 en temps réel).
 - **Encodée dans un Worker** (`encode.worker.ts`, option `worker`, `true` par défaut) : les
   encodeurs, l'écrivain, l'image tenue, la relance et les phrases tournent dans le **même cœur**
   (`encoder.ts`), dans le Worker ou sur place (`worker: false`, ou repli SILENCIEUX si le Worker

@@ -1167,6 +1167,107 @@ describe.skipIf(!runnable)(
       }
     }, 120_000);
 
+    it("QUALITÉ de l'image sur la source TV (SD anamorphosée, mire qui bouge) : ressemblance à la source (SSIM) et débit obtenu, par réglage de l'encodeur — de quoi fixer le profil TV par mesure (D17, point 8)", async () => {
+      interface IRun {
+        name: string;
+        t0: number;
+        frames: number;
+        dropped: number;
+        hardware: boolean;
+        b64: string;
+      }
+      const W = 1024 * 576;
+      const configs = [
+        { name: "défaut (realtime, 3 bit/px·s)", options: {} },
+        {
+          name: "quality",
+          options: { videoEncoder: { latencyMode: "quality" } },
+        },
+        { name: "realtime ×2", options: { videoBitrate: W * 6 } },
+        {
+          name: "quality ×2",
+          options: {
+            videoBitrate: W * 6,
+            videoEncoder: { latencyMode: "quality" },
+          },
+        },
+        {
+          name: "quality ×2 variable",
+          options: {
+            videoBitrate: W * 6,
+            videoEncoder: { latencyMode: "quality", bitrateMode: "variable" },
+          },
+        },
+      ];
+      const runs = await run<IRun[]>(
+        `
+        ${PRELUDE}
+        const runs = [];
+        const hardware = (await VideoEncoder.isConfigSupported({ codec: "avc1.640028", width: 1024, height: 576, hardwareAcceleration: "prefer-hardware" })).supported === true;
+        for (const c of ${JSON.stringify(configs)}) {
+          await playing(v, "/sd.mp4");
+          const sink = Capture.memorySink();
+          const capture = Capture.createMp4Capture({ sink, audio: { node: fader, context: ctx }, video: v, ...c.options });
+          await capture.start();
+          const t0 = v.currentTime;
+          await sleep(6000);
+          const result = await capture.stop();
+          v.pause();
+          runs.push({ name: c.name, t0, frames: result.frames, dropped: result.droppedFrames, hardware, b64: await base64(sink.blob()) });
+        }
+        return runs;
+      `,
+        120_000,
+      );
+      const ssimOf = (file: string, from: number): number => {
+        const out = spawnSync(
+          "ffmpeg",
+          [
+            "-v",
+            "info",
+            "-i",
+            file,
+            "-ss",
+            from.toFixed(3),
+            "-i",
+            join(dir, "sd.mp4"),
+            "-lavfi",
+            "[0:v]fps=25,setpts=PTS-STARTPTS,trim=start_frame=5:end_frame=125[a];[1:v]fps=25,scale=1024:576,setsar=1,setpts=PTS-STARTPTS,trim=start_frame=5:end_frame=125[b];[a][b]ssim",
+            "-f",
+            "null",
+            "-",
+          ],
+          { encoding: "utf8" },
+        );
+        const m = / All:([\d.]+)/u.exec(out.stderr);
+        return m === null ? 0 : Number(m[1]);
+      };
+      for (const one of runs) {
+        const file = keep(
+          `quality-${one.frames}-${runs.indexOf(one)}.mp4`,
+          one.b64,
+        );
+        const video = ffprobeStreams(file).find(
+          (s) => s.codec_type === "video",
+        );
+        const packets = ffprobePackets(file).filter(
+          (p) => p.stream === video?.index,
+        );
+        const bytes = packets.reduce((n, p) => n + p.size, 0);
+        const seconds = packets.reduce((n, p) => n + p.duration, 0) / 90_000;
+        // L'alignement : l'instant de média au départ, à deux images près.
+        const ssim = Math.max(
+          ...[-0.08, -0.04, 0, 0.04, 0.08].map((d) =>
+            ssimOf(file, Math.max(0, one.t0 + d)),
+          ),
+        );
+        measures.push(
+          `qualité, ${one.name} : SSIM ${ssim.toFixed(4)}, image ${((bytes * 8) / seconds / 1e6).toFixed(2)} Mbit/s (cible ${(one.name.includes("×2") ? 6 * W : 3 * W) / 1e6} Mbit/s), ${one.frames} images, ${one.dropped} sautées ; encodeur matériel annoncé : ${one.hardware ? "oui" : "non"}`,
+        );
+        expect(ssim).toBeGreaterThan(0.5);
+      }
+    }, 240_000);
+
     it("un `OffscreenCanvas` ; une source non « origin-clean » : `CaptureError` `origin`", async () => {
       const r = await run<{
         offscreen: { frames: number; b64: string };

@@ -80,6 +80,17 @@ export interface IMp4CaptureOptions {
   readonly video?: CaptureSource;
   /** bit/s ; défaut : 0,1 bit par pixel à 30 images/s. */
   readonly videoBitrate?: number;
+  /**
+   * Les réglages de l'encodeur vidéo, passés tels quels à WebCodecs (W3C
+   * WebCodecs §7.7, `VideoEncoderConfig`) : `latencyMode` (`"realtime"` par
+   * défaut), `bitrateMode`, `hardwareAcceleration`. Rien n'est interdit : un
+   * réglage que le navigateur refuse fait passer au candidat suivant, puis
+   * `unsupported`.
+   */
+  readonly videoEncoder?: Pick<
+    VideoEncoderConfig,
+    "latencyMode" | "bitrateMode" | "hardwareAcceleration"
+  >;
   /** Une piste de sous-titres (`tx3g`) : sa langue (ISO 639-2/T), son nom, son rôle DASH. */
   readonly text?: ICaptureText;
   /** Durée visée d'un fragment, en s ; 1 par défaut. */
@@ -711,14 +722,20 @@ export function createMp4Capture(options: IMp4CaptureOptions): IMp4Capture {
           const height = first.height & ~1;
           videoConfig = await supported(
             VideoEncoder.isConfigSupported.bind(VideoEncoder),
-            avcCandidates(width, height).map((codec) => ({
-              codec,
-              width,
-              height,
-              bitrate: options.videoBitrate ?? Math.round(width * height * 3),
-              latencyMode: "realtime" as const,
-              avc: { format: "avc" as const },
-            })),
+            avcCandidates(width, height).map((codec): VideoEncoderConfig =>
+              Object.assign(
+                {
+                  codec,
+                  width,
+                  height,
+                  bitrate:
+                    options.videoBitrate ?? Math.round(width * height * 3),
+                  latencyMode: "realtime" as const,
+                  avc: { format: "avc" as const },
+                },
+                options.videoEncoder,
+              ),
+            ),
           );
           if (videoConfig === null) throw new CaptureError("unsupported");
         }
