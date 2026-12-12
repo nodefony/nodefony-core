@@ -2868,6 +2868,13 @@ taille), pas sur ces estimations.
   sous-titres ne s'affichent pas en HLS (le WebVTT viendra plus tard,
   décision de l'auteur) — ils restent dans le MP4 téléchargé. À vérifier en
   vrai : l'effacement d'un DOSSIER par `/fs/rm/` [NV].
+  Premier essai réel (2026-12-12) : l'image s'est tue ≈ 90 s pendant la
+  prise (onglet caché ou machine saturée) ; les segments se mesurant sur la
+  seule vidéo, plus rien n'est parti et la lecture en direct s'est figée.
+  Corrigé dans le socle (`ChunkedMuxer`) : au-delà de `PILOT_SILENCE` ×
+  `chunkSeconds` sans échantillon vidéo, morceaux et segments avancent sur
+  les autres pistes (le son), ouverts sans point d'accès jusqu'au retour de
+  l'image — test : 15 s de vidéo muette, segments continus et bornés.
 
 ## Capture minimale de la voix (exigée par #624 pour la transcription, Epic #621) [conçu, non instruit ici]
 

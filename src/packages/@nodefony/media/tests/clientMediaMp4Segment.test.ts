@@ -423,4 +423,55 @@ describe("socle — le découpage en segments pour tout format par morceaux (D17
     );
     expect(text(out.joined())).toBe(parts.map(text).join(""));
   });
+
+  it("la vidéo se TAIT 15 s (onglet caché, encodeur figé) : les segments continuent de partir, mesurés sur le son ; l'image revenue, ils repartent sur une image clé", async () => {
+    const out = new Segments();
+    const muxer = new TestMuxer(out);
+    const [video, audio] = (await fixture()).tracks;
+    if (video === undefined || audio === undefined) throw new Error("fixture");
+    muxer.addTrack({ ...video, timescale: 10 });
+    muxer.addTrack({ ...audio, timescale: 1000 });
+    await muxer.start();
+    const sent: number[] = [];
+    for (let i = 0; i < 230; i++) {
+      // L'image de 0 à 5 s, puis plus rien jusqu'à 20 s ; le son, sans trou.
+      if (i < 50 || i >= 200)
+        await muxer.write({
+          trackId: 1,
+          dts: i,
+          pts: i,
+          duration: 1,
+          key: i % 10 === 0,
+          data: new Uint8Array(1),
+        });
+      await muxer.write({
+        trackId: 2,
+        dts: i * 100,
+        pts: i * 100,
+        duration: 100,
+        key: true,
+        data: new Uint8Array(1),
+      });
+      // Ce qui est parti à cet instant : la vidéo muette ne fige pas l'envoi.
+      if (i === 190) sent.push(out.list.length - 1);
+    }
+    await muxer.finish();
+    const media = out.list.slice(1);
+    // Pendant le silence (5 → 19 s) : des segments sont partis.
+    expect(sent[0]).toBeGreaterThanOrEqual(5);
+    // Aucun ne dépasse sa durée de plus d'un morceau ; ils se suivent sans trou.
+    let at = 0;
+    for (const m of media) {
+      expect(m.durationS).toBeLessThanOrEqual(3 + 1);
+      expect(m.startS).toBeCloseTo(at, 9);
+      at = m.startS + m.durationS;
+    }
+    expect(at).toBeCloseTo(23, 9);
+    // Muets : sans point d'accès ; l'image revenue (20 s) : sur une image clé.
+    const back = media.find((m) => m.startS >= 20);
+    expect(back?.independent).toBe(true);
+    expect(
+      media.some((m) => m.startS > 5 && m.startS < 20 && !m.independent),
+    ).toBe(true);
+  });
 });
