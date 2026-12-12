@@ -281,15 +281,6 @@ function speakersRenderer(
   };
 }
 
-/** La valeur d'une courbe de `n` points à la fraction `u`, comme le moteur la rend (linéaire entre points). */
-function along(buf: Float32Array, base: number, n: number, u: number): number {
-  const k = Math.min(n - 1, Math.max(0, u * (n - 1)));
-  const i = Math.min(n - 2, Math.floor(k));
-  const a = buf[base + i] ?? 0;
-  const b = buf[base + i + 1] ?? a;
-  return a + (b - a) * (k - i);
-}
-
 /**
  * Construit le placement d'UNE source dans le contexte reçu. Le mode est fixé
  * à la création : changer de mode, c'est reconstruire et fondre (la console
@@ -356,24 +347,53 @@ export function createSpatializer(
  * bien qu'en mode enceintes la puissance reste constante pendant tout le
  * trajet. Des rampes indépendantes par gain feraient un fondu enchaîné entre
  * deux paires, pas un mouvement (mesuré : 0,4 dB d'écart de puissance sur un
- * pas de 15°). Une position reçue en plein glissement repart de la valeur que
- * le moteur REND à cet instant (mesuré, sinon : dérivée seconde × 1,56 sur un
- * glissé de souris).
+ * pas de 15°).
  *
- * Chemin chaud (chaque `pointermove`) : deux tampons réservés à la création,
- * alternés (l'un tient le glissement en cours, l'autre reçoit le suivant) ;
- * tout est calculé AVANT de toucher un paramètre. Programmation :
- *  - `cancelAndHoldAtTime` présent (Chromium, WebKit) : la courbe entière en
- *    un appel par paramètre (`setValueCurveAtTime`, qui copie la vue) ;
- *  - absent (Gecko) : `cancelScheduledValues`, la valeur rendue posée à
- *    l'instant, puis une rampe linéaire par point — même tracé, et jamais deux
- *    courbes qui se chevauchent (mesuré sous Node : le chevauchement claque,
- *    dérivée seconde × 70).
- * Un paramètre au repos qui le reste (gain d'une enceinte loin de la source)
- * n'est pas reprogrammé.
- * Un glissement qui n'a pas encore commencé (deux positions au même
- * `currentTime` : contexte suspendu, ou deux gestes dans un même bloc) est
- * retiré tel quel, et le nouveau part de sa valeur de départ.
+ * Un glissement n'est JAMAIS coupé : une place reçue pendant qu'il joue part
+ * de son arrivée, à sa fin. Le glissement suivant, tant qu'il n'a pas
+ * commencé, prend chaque nouvelle place (il est remplacé) ; trop près de son
+ * départ, on n'y touche plus et la place suivante s'enfile derrière lui. La
+ * dernière place demandée est donc toujours atteinte, au plus trois
+ * glissements après (en pratique deux : 50 à 100 ms derrière le geste).
+ * Les seuls événements posés sont des `setValueCurveAtTime` bout à bout, chacun
+ * un échantillon après la fin du précédent, et le retrait du suivant avant
+ * qu'il commence : `cancelScheduledValues` à son départ (spécification Web
+ * Audio 1.1, § 1.6.2 : « Cancels all scheduled parameter changes with times
+ * greater than or equal to cancelTime » ; la courbe d'avant, finie un
+ * échantillon plus tôt, est hors de « [T0, T0 + TD] » et reste). Un retrait
+ * à l'intérieur de la courbe ne suffit pas partout : `node-web-audio-api`
+ * 2.2.0 ne retire que par instant de départ (mesuré).
+ *
+ * « Trop près » : le fil audio rend par rafales — jusqu'à `baseLatency`
+ * (§ 1.2.2) d'un coup, plus un quantum (§ 1.1.1, `renderQuantumSize`) — et
+ * `currentTime` avance d'autant PENDANT `place()`. Mesuré au banc Chrome 158
+ * en `playback` (`baseLatency` 23 ms, `currentTime` qui saute de 1 024
+ * échantillons) : avec un seul quantum de garde, un suivant déjà commencé
+ * était retiré, la source revenait en arrière puis s'arrêtait 10 ms.
+ *
+ * Pourquoi pas `cancelAndHoldAtTime(maintenant)` puis une nouvelle courbe
+ * (l'ancien chemin, permis par la norme : § 1.6.2 raccourcit la courbe coupée
+ * à `t_c − t_3`, et « it's ok to schedule a value curve exactly at the time of
+ * another event ») : Chromium pose la valeur tenue en `setValueAtTime` au
+ * temps demandé, puis le fil audio la REPOUSSE à son propre instant
+ * (`ClampNewEventsToCurrentTime`, `audio_param_handler.cc`) quand il rendait
+ * déjà ce quantum — elle passe alors DANS la nouvelle courbe, qui se fige
+ * jusqu'à sa fin puis saute (D5 cassé), et le `cancelAndHoldAtTime` suivant,
+ * qui ne voit plus la courbe, la laisse entière : la courbe d'après lève
+ * `NotSupportedError` (§ 1.6.2 : « any events having a time strictly greater
+ * than T, but strictly less than T + D »). Mesuré au banc Chrome 158
+ * (`clientMediaSpatialChrome.test.ts`, une place par quantum) : au casque
+ * en `playback`, 115 places refusées sur 332 ; en balance, 96 sauts (pire
+ * 0,033) en `playback`, 16 en `interactive`. Une courbe et sa fin ne sont
+ * jamais repoussées : ce chemin-ci, 0 refus et 0 saut. Reste, comme pour tout
+ * chemin qui écrit pendant le rendu, le quantum figé quand le fil audio n'a
+ * pas le verrou du paramètre (5 à 10 en 3 s en `playback`, 0 en
+ * `interactive`).
+ *
+ * Chemin chaud (chaque `pointermove`) : un tampon réservé à la création
+ * (`setValueCurveAtTime` en fait une copie, § 1.6.2) ; un paramètre que le
+ * glissement laisse constant (gain d'une enceinte loin de la source) n'est
+ * pas programmé.
  */
 function glide(
   ctx: BaseAudioContext,
@@ -386,26 +406,34 @@ function glide(
 ): ISpatializer {
   const { params } = r;
   const count = params.length;
-  const hold =
-    count > 0 && typeof params[0]?.cancelAndHoldAtTime === "function";
-  /** 1 : le paramètre est au repos (sa dernière courbe était constante). */
-  const still = new Uint8Array(count).fill(1);
-  let current = new Float32Array(count * MAX_POINTS);
-  let spare = new Float32Array(count * MAX_POINTS);
+  /** 1 : le paramètre a une courbe dans le glissement suivant (à retirer s'il change). */
+  const queued = new Uint8Array(count);
+  const next = new Float32Array(count * MAX_POINTS);
   let position = start;
-  r.write(start.azimuth, start.elevation, start.distance, current, 0);
+  r.write(start.azimuth, start.elevation, start.distance, next, 0);
   for (let k = 0; k < count; k++) {
     // `at` : `undefined` possible sous toutes les options du compilateur.
     const param = params.at(k);
-    if (param !== undefined) param.value = current[k * MAX_POINTS] ?? 0;
+    if (param !== undefined) param.value = next[k * MAX_POINTS] ?? 0;
   }
-  // Le glissement en cours : d'où il part, quand, combien de temps, en combien de points.
+  // La garde : une rafale du fil audio (`baseLatency`, absent d'un contexte
+  // hors ligne) et un quantum (`renderQuantumSize`, 128 par défaut).
+  const live = ctx as {
+    readonly renderQuantumSize?: number;
+    readonly baseLatency?: number;
+  };
+  const frames = live.renderQuantumSize ?? 0;
+  const lead =
+    (frames > 0 ? frames : 128) / ctx.sampleRate + (live.baseLatency ?? 0);
+  const sample = 1 / ctx.sampleRate;
+  // Le dernier glissement programmé : d'où il part, l'instant demandé, son
+  // départ au plus tard, sa durée.
   let fromAz = start.azimuth;
   let fromEl = start.elevation;
   let fromD = start.distance;
+  let asked = Number.NEGATIVE_INFINITY;
   let begin = Number.NEGATIVE_INFINITY;
   let span = 0;
-  let points = 1;
 
   return {
     kind,
@@ -418,22 +446,21 @@ function glide(
     },
     place(patch) {
       const now = ctx.currentTime;
-      const u = span > 0 ? Math.min(1, Math.max(0, (now - begin) / span)) : 1;
-      // D'où l'on part : la place de l'instant, en plein glissement ou arrivée.
-      const az0 =
-        u >= 1
-          ? position.azimuth
-          : fromAz + normalizeAzimuth(position.azimuth - fromAz) * u;
-      const el0 =
-        u >= 1
-          ? position.elevation
-          : fromEl + (position.elevation - fromEl) * u;
-      const d0 =
-        u >= 1 ? position.distance : fromD + (position.distance - fromD) * u;
+      // Le dernier glissement n'a pas commencé, et le fil audio ne peut pas
+      // l'atteindre pendant cet appel : on le remplace, il part d'où il
+      // partait. Sinon, le nouveau part de son arrivée, à sa fin (ou tout de
+      // suite).
+      const replace = begin >= now + lead;
+      if (!replace) {
+        fromAz = position.azimuth;
+        fromEl = position.elevation;
+        fromD = position.distance;
+      }
+      const at = replace ? asked : Math.max(now, begin + span + sample);
       const target = nextPosition(position, patch);
-      const dAz = normalizeAzimuth(target.azimuth - az0);
-      const dEl = target.elevation - el0;
-      const dD = target.distance - d0;
+      const dAz = normalizeAzimuth(target.azimuth - fromAz);
+      const dEl = target.elevation - fromEl;
+      const dD = target.distance - fromD;
       const turn = Math.abs(dAz) + (r.elevation ? Math.abs(dEl) : 0);
       const duration = Math.max(SPATIAL_GLIDE_S, turn / SPATIAL_SPEED_DEG_S);
       const n = Math.min(
@@ -443,59 +470,36 @@ function glide(
           Math.ceil(turn / GLIDE_STEP_DEG),
         ) + 1,
       );
-      const next = spare;
       for (let i = 0; i < n; i++) {
         const v = i / (n - 1);
-        r.write(az0 + dAz * v, el0 + dEl * v, d0 + dD * v, next, i);
+        r.write(fromAz + dAz * v, fromEl + dEl * v, fromD + dD * v, next, i);
       }
-      // Le premier point est la valeur que le moteur REND à cet instant :
-      // entre deux points, il suit une droite, pas la géométrie.
-      if (u < 1)
-        for (let k = 0; k < count; k++)
-          next[k * MAX_POINTS] = along(current, k * MAX_POINTS, points, u);
       // Tout est calculé : on programme.
-      const pending = now <= begin;
       for (let k = 0; k < count; k++) {
         const param = params.at(k);
         if (param === undefined) continue;
+        if (replace && queued[k] === 1) param.cancelScheduledValues(asked);
         const base = k * MAX_POINTS;
-        // Un paramètre au repos qui le reste n'est pas reprogrammé : sur un
-        // pas de 2° en 7.1, 10 gains sur 14 restent à 0 (relu par Fable).
+        // Constant : le paramètre est déjà à cette valeur au départ du
+        // glissement (sa courbe précédente y finit) — rien à programmer. Sur
+        // un pas de 2° en 7.1, 10 gains sur 14 restent à 0 (relu par Fable).
         const v = next[base] ?? 0;
         let constant = true;
         for (let i = 1; i < n && constant; i++) constant = next[base + i] === v;
-        if (constant && (u >= 1 || still[k] === 1)) {
-          still[k] = 1;
-          continue;
-        }
-        still[k] = constant ? 1 : 0;
-        if (pending) param.cancelScheduledValues(now);
-        if (hold) {
-          if (!pending) param.cancelAndHoldAtTime(now);
+        queued[k] = constant ? 0 : 1;
+        if (!constant)
           param.setValueCurveAtTime(
             next.subarray(base, base + n),
-            now,
+            at,
             duration,
           );
-        } else {
-          if (!pending) param.cancelScheduledValues(now);
-          param.setValueAtTime(next[base] ?? 0, now);
-          for (let i = 1; i < n; i++)
-            param.linearRampToValueAtTime(
-              next[base + i] ?? 0,
-              now + (duration * i) / (n - 1),
-            );
-        }
       }
-      spare = current;
-      current = next;
-      fromAz = az0;
-      fromEl = el0;
-      fromD = d0;
       position = target;
-      begin = now;
+      // Le moteur avance le départ d'une courbe posée dans son passé
+      // (§ 1.6.2, « clamped to currentTime ») : la borne haute la couvre.
+      asked = at;
+      begin = Math.max(at, ctx.currentTime);
       span = duration;
-      points = n;
     },
     disconnect() {
       for (const node of nodes) node.disconnect();

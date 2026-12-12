@@ -665,9 +665,13 @@ describe("spatialisation — grands déplacements", () => {
 });
 
 describe("spatialisation — un glissé de souris (positions plus rapides que le glissement)", () => {
-  /** Une position toutes les 10 ms, de −90° à +90° : chaque courbe est coupée par la suivante. */
+  /**
+   * Une position toutes les 10 ms, de −90° à +90° : plus vite que le
+   * glissement (50 ms) — chaque glissement part de l'arrivée du précédent,
+   * sans être coupé.
+   */
   const drag = async (mode: ListeningMode): Promise<Float32Array[]> => {
-    const seconds = 1.2;
+    const seconds = 1.3;
     return renderScene((at) => {
       const ctx = offline(seconds, mode.mode === "speakers" ? 8 : 2);
       const s = createSpatializer(ctx, "voice", mode, {
@@ -701,10 +705,11 @@ describe("spatialisation — un glissé de souris (positions plus rapides que le
           curve(ch, SETTLED) / sineCurve(amplitude, 440),
         ).toBeLessThanOrEqual(1.44);
       // Arrivée : tout dans SR (+90°), à la puissance de la source. La dernière
-      // position tombe au bloc de 128 qui suit 1,1 s (1,1013 s) : son
-      // glissement finit à 1,1513 s.
-      const end = out.map((c) => rmsOf(c, Math.round(SR * 1.16)));
-      const source = rmsOf(sine(440, -20, 1.2, SR), Math.round(SR * 1.16));
+      // position tombe au bloc de 128 qui suit 1,1 s (1,1013 s) : le
+      // glissement qui la porte commence au plus tard à la fin de celui qui
+      // joue (≤ 1,1513 s) et finit au plus tard à 1,2014 s.
+      const end = out.map((c) => rmsOf(c, Math.round(SR * 1.21)));
+      const source = rmsOf(sine(440, -20, 1.3, SR), Math.round(SR * 1.21));
       expect(Math.abs(db((end[7] ?? 0) / source))).toBeLessThan(0.01);
       for (const c of [0, 1, 2, 3, 4, 5, 6]) expect(end[c]).toBe(0);
     });

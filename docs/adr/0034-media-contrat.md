@@ -792,32 +792,45 @@ layoutPreset("line" | "arc" | "circle", count, options); // model/, pur
   puissance : points à 9°, −0,12 dB mesuré). Le glissement dure 50 ms, plus
   pour un grand déplacement : vitesse bornée à 1 800°/s (l'élévation ne
   compte que là où elle est rendue, au casque) (0° → 180° en 50 ms
-  dépassait D5, × 1,64 ; relu par Fable). Une position reçue en plein
-  glissement repart de la valeur que le moteur rend à cet instant. [mesuré le
-  2026-12-10, sous Node] Des rampes indépendantes par gain faisaient un fondu
-  enchaîné entre deux paires d'enceintes, pas un mouvement : 0,4 dB d'écart
-  de puissance sur un pas de 15°. Repartir de la géométrie au lieu de la
-  valeur rendue faisait un petit saut à chaque position d'un glissé de souris
-  (dérivée seconde × 1,56).
-- **Programmation du glissement.** Avec `cancelAndHoldAtTime` (Chromium,
-  WebKit) : une courbe par paramètre (`setValueCurveAtTime`), un appel. Sans
-  lui (Gecko) : `cancelScheduledValues`, la valeur rendue posée à l'instant,
-  puis une rampe linéaire par point — même tracé. Jamais deux courbes qui se
-  chevauchent : sous Node, `cancelScheduledValues` ne retire pas une courbe
-  commencée, et le chevauchement claquait (relu par Fable, dérivée seconde
-  × 70,8). Deux positions au même `currentTime` (contexte suspendu, deux
-  gestes dans un bloc) : le glissement qui n'a pas commencé est retiré, le
-  nouveau part de sa valeur de départ. **[NV dans les navigateurs]** : une
-  courbe posée au même instant qu'un `cancelAndHoldAtTime` est à passer au
-  banc Chrome et Safari.
+  dépassait D5, × 1,64 ; relu par Fable). [mesuré le 2026-12-10, sous Node]
+  Des rampes indépendantes par gain faisaient un fondu enchaîné entre deux
+  paires d'enceintes, pas un mouvement : 0,4 dB d'écart de puissance sur un
+  pas de 15°.
+- **Un glissement n'est jamais coupé** [corrigé le 2026-12-12, mesuré au
+  banc Chrome 158] : une position reçue pendant qu'il joue part de son
+  arrivée, à sa fin ; le glissement suivant, tant qu'il n'a pas commencé,
+  prend chaque nouvelle position ; la dernière est toujours atteinte (50 à
+  100 ms derrière le geste, au lieu de 50). Programmation, la même partout :
+  des `setValueCurveAtTime` bout à bout (un échantillon d'écart), et le
+  suivant retiré avant son départ par `cancelScheduledValues` à son instant
+  de départ (Web Audio 1.1, § 1.6.2) — pas à l'intérieur de sa courbe,
+  `node-web-audio-api` ne retirant que par instant de départ. On n'y touche
+  plus à moins d'une rafale du fil audio de son départ (`baseLatency`,
+  § 1.2.2, plus un quantum) : `currentTime` avance d'autant pendant l'appel.
+  Corrigé : l'ancien chemin, `cancelAndHoldAtTime(maintenant)` puis une
+  courbe au même instant, est permis par la norme (§ 1.6.2 : la courbe coupée
+  est raccourcie à `t_c − t_3` ; « it's ok to schedule a value curve exactly
+  at the time of another event »), mais Chromium repousse la valeur tenue à
+  l'instant de son fil audio (`ClampNewEventsToCurrentTime`,
+  `audio_param_handler.cc`), dans la courbe suivante : la courbe se fige puis
+  saute, et l'appel d'après lève `NotSupportedError` (« overlaps », vu par
+  l'auteur en glissant vite dans la fenêtre Placement). Banc
+  `clientMediaSpatialChrome.test.ts` (une place par quantum de 2,9 ms) :
+  avant, au casque en `playback`, 115 places refusées sur 332, en balance 96
+  sauts (pire 0,033) en `playback` et 16 en `interactive` ; après, 0 et 0.
+  Reste le quantum figé quand le fil audio n'obtient pas le verrou du
+  paramètre que la page écrit (Chromium remplit alors le quantum de la valeur
+  précédente) : 5 à 10 en 3 s en `playback`, 0 en `interactive` — commun à
+  tout chemin qui écrit pendant le rendu. Coût d'une `place()` inchangé
+  (Chrome, casque stéréo : 33 à 38 µs, contre 40 à 42).
 - **Chemin chaud** : la disposition est préparée une fois (tableaux typés :
-  canaux, azimuts, vecteurs, arcs) ; chaque position écrit dans deux tampons
-  réservés à la création et alternés. Rien n'est alloué ni trié à chaque
-  mouvement. Un paramètre au repos qui le reste n'est pas reprogrammé : sur
-  un pas de 2° en 7.1, deux gains sur sept. Mesuré sous Node (relu par
-  Fable), une tranche stéréo sur 7.1 (14 gains) : 49 µs par `place()` avec
-  `cancelAndHoldAtTime`, 327 µs par rampes, contre 0,8 ms à la première
-  écriture ; le calcul en pèse 5 µs, le reste est le coût des appels au
+  canaux, azimuts, vecteurs, arcs) ; chaque position écrit dans un tampon
+  réservé à la création. Rien n'est alloué ni trié à chaque
+  mouvement. Un paramètre que le glissement laisse constant n'est pas
+  programmé : sur un pas de 2° en 7.1, deux gains sur sept. Mesuré sous Node
+  (relu par Fable), une tranche stéréo sur 7.1 (14 gains) : 49 µs par
+  `place()` avec `cancelAndHoldAtTime`, 327 µs par rampes, contre 0,8 ms à
+  la première écriture (le 2026-12-12, courbes bout à bout : 37 µs) ; le calcul en pèse 5 µs, le reste est le coût des appels au
   moteur. **WASM n'y gagnerait rien** : il passerait par les mêmes appels.
   Il servira quand la lib traitera elle-même des échantillons
   (`AudioWorklet` : extraction centre/ambiance, HRTF chargé).
