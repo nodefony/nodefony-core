@@ -397,4 +397,10 @@ class JsonAuditLogger implements IRequestLogger {
 }
 
 export default JsonAuditLogger;
-export { severityFromRpcCode, severityFromStatus, severityOfHttp, statusOf };
+export {
+  alwaysAudited,
+  severityFromRpcCode,
+  severityFromStatus,
+  severityOfHttp,
+  statusOf,
+};

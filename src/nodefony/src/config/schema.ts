@@ -94,10 +94,20 @@ const logSchema = z
             "Audit des lectures réussies : `auto` = coupé quand `driver` vaut " +
               "`null`, `always`/`never` = forcé. Défaut : `auto`.",
           ),
+        exclude: z
+          .array(z.string().startsWith("/"))
+          .optional()
+          .describe(
+            "Préfixes de chemin dont les lectures réussies ne sont pas écrites " +
+              "(`/hls` couvre `/hls/…`, jamais `/hlsx`), dans les trois formats. " +
+              "Erreurs, statuts >= 400 et modifications toujours écrits. Défaut : aucun.",
+          ),
       })
       .optional()
       .describe(
-        "Réglage fin du journal d'audit JSON (format `json`, défaut en production).",
+        "Réglage fin du journal des requêtes : `exclude` vaut pour tous les " +
+          "formats, le reste pour le journal d'audit JSON (format `json`, défaut " +
+          "en production).",
       ),
     buffered: z
       .union([z.boolean(), z.literal("auto")])

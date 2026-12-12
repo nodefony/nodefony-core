@@ -467,6 +467,7 @@ Extension de l'`AuditErrorEntry` :
 - Gate = `JsonAuditLogger.shouldSample(ctx, err)` (méthode optionnelle de `IRequestLogger`), appelée par `Context.logRequest()` **AVANT** `renderHttp` → skip = 0 objet/0 `JSON.stringify`.
 - Compteur **déterministe** modulo (pas de RNG — cohérent L2) ; les ≥400/erreurs n'avancent PAS le compteur (cadence 2xx stable). Clamp `<1`/NaN→1.
 - Câblé via `applyRequestLoggerFromConfig` (passe `sampleRate` à `JsonAuditLoggerOptions`). Pretty/Default loggers = pas de `shouldSample` ⇒ toujours loguer.
+- `log.requestLogger.exclude` (préfixes de chemin, 3 formats) : `request-log-filter.ts#excludeRequestPaths` ENVELOPPE le logger retenu au boot (seulement si liste non vide ⇒ 0 coût sinon). 1 RegExp compilée (`compilePathPrefixes`, `/hls` ⇒ `/hls` + `/hls/…`, jamais `/hlsx` ; 21-28 ns vs 28-52 ns `startsWith`, A/B mesuré) sur `request.pathname` (normalisé WHATWG). Garde = `audit-logger.ts#alwaysAudited` (erreur, ≥400, RPC en échec, méthode non sûre) — MÊME règle que l’échantillonnage. Lecture écartée ⇒ compteur `sampleRate` NON consommé. `setRequestLogger` remplace aussi l’enveloppe.
 - Micro-bench dist : `renderHttp` ~1365 ns/req vs `shouldSample` ~10 ns ; sampleRate=20 → poste audit 1365→78 ns/req (-94%). Défaut **iso-perf**. +7 tests sampling.
 
 ## RequestContext (ALS)

@@ -404,10 +404,13 @@ ont leur skill, qui part du symptôme : **`nodefony-troubleshoot`**.
   partiel** et croit tenir le fichier complet. Mesuré au banc, pas supposé. Le type MIME se déduit
   de l'extension (`.m3u8` et `.m4s` d'un flux HLS compris) : ne le passe pas à la main.
 - **Un flux à haute fréquence noie le journal** (HLS : un manifeste et un segment par seconde et
-  par spectateur). Le journal des requêtes RÉUSSIES se réduit sans toucher aux erreurs, toujours
-  journalisées : `httpKernel.setRequestLogger(new JsonAuditLogger({ nominal: false }))` (ou
-  `{ sampleRate: 10 }`, une sur dix) — `import { JsonAuditLogger } from "@nodefony/http"`, doc
-  `observabilite.md` § réglage fin. Ce réglage est global, pas par route.
+  par spectateur). Retire SES chemins du journal, dans la config de l'application :
+  `log: { requestLogger: { exclude: ["/hls"] } }` — `/hls` couvre `/hls/…`, jamais `/hlsx`,
+  dans les trois formats. Seules les lectures RÉUSSIES de ces chemins se taisent : une erreur, un
+  statut >= 400 ou une modification y restent écrits. Un test par requête, compilé au démarrage ;
+  rien du tout sans `exclude`. Pour réduire TOUT le journal plutôt qu'un chemin :
+  `requestLogger: { sampleRate: 10 }` (une lecture réussie sur dix) ou `nominal: "never"`. Doc
+  `observabilite.md` § « Retirer un chemin bavard du journal ».
 - **Un pod dont la base est en retard répond 503 sur `/readyz`** (jamais sur `/livez`) et reste
   hors du répartiteur : c'est voulu, ce n'est pas une panne. `npx nodefony orm:migrate:status` dit
   qui est en retard ; applique les migrations, les pods se mettent en service SEULS.

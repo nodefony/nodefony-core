@@ -221,6 +221,22 @@ describe("config — defineConfig (moteur Lot 1)", () => {
       );
     });
 
+    // #892 — les chemins exclus du journal des requêtes.
+    it("log.requestLogger.exclude : des préfixes de chemin se déclarent", () => {
+      assert.doesNotThrow(() =>
+        defineConfig({
+          log: { requestLogger: { exclude: ["/hls", "/media/"] } },
+        }).resolve(makeCtx()),
+      );
+    });
+
+    it("log.requestLogger.exclude : un préfixe sans « / » initial est refusé", () => {
+      const desc = defineConfig({
+        log: { requestLogger: { exclude: ["hls"] } },
+      });
+      assert.throws(() => desc.resolve(makeCtx()), /invalide/);
+    });
+
     it("log.requestLogger : un sampleRate < 1 est refusé", () => {
       const desc = defineConfig({
         log: { requestLogger: { sampleRate: 0 } },

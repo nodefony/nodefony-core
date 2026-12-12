@@ -346,7 +346,9 @@ singleton stateless, **zéro alloc per-request** au nominal) :
 
 - `DefaultRequestLogger` — format multi-champ legacy (`URL : … FROM : … ID : <uuid>`).
 - `PrettyRequestLogger` — 1 ligne human dev (`GET 200 /api 12.3ms 127.0.0.1 [a1b2c3d4]`, ANSI, requestId tronqué 8).
-- `JsonAuditLogger` — 1 PDU JSON canonique/req (`msgid="audit"`) : `{ts, requestId, userIdentifier, type, scheme, method, url, status, durationMs, remoteAddress, host, userAgent, hasAuthorization, hasCookie, phases?, error?, protocol?}`. Flags `hasAuthorization`/`hasCookie` = booléens (**valeurs jamais loggées**). Sampling via `sampleRate` (≥400/erreurs toujours loggés). Erreur enrichie : `{name, message, code?, errorType?, stack?, cause?}` (cause récursive, `maxCauseDepth` 5, stack si `NODE_ENV !== "production"`).
+- `JsonAuditLogger` — 1 PDU JSON canonique/req (`msgid="audit"`) : `{ts, requestId, userIdentifier, type, scheme, method, url, status, durationMs, remoteAddress, host, userAgent, hasAuthorization, hasCookie, phases?, error?, protocol?}`. Flags `hasAuthorization`/`hasCookie` = booléens (**valeurs jamais loggées**). Sampling via `sampleRate` (≥400/erreurs/méthodes non sûres toujours loggés, règle `audit-logger.ts#alwaysAudited`). Erreur enrichie : `{name, message, code?, errorType?, stack?, cause?}` (cause récursive, `maxCauseDepth` 5, stack si `NODE_ENV !== "production"`).
+
+- **Exclusion de chemins** (`log.requestLogger.exclude`, 3 formats) : `request-log-filter.ts#excludeRequestPaths` ENVELOPPE le logger retenu au boot, seulement si la liste n'est pas vide (0 coût sinon). Préfixes compilés en 1 RegExp (`compilePathPrefixes`) testée sur `request.pathname` ; garde = `alwaysAudited` (erreurs, ≥400, modifications jamais écartées). Toute nouvelle réduction du journal passe par CETTE garde, jamais par une règle recopiée.
 
 `severityFromStatus(s)` exporté : 2xx/3xx→INFO, 404/405→WARNING, 5xx→ERROR.
 
