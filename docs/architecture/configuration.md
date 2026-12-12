@@ -44,16 +44,22 @@ décide des défauts, tu décides des écarts de ton projet, ton devops décide 
 moteur est de les empiler **dans un ordre connu**, une fois, et de figer le résultat.
 
 ```mermaid
-flowchart TD
-  D["1 · Défauts du framework<br/>defaultAppConfig + schéma Zod de chaque module"] --> M["deep-merge"]
-  A["2 · Config du projet<br/>nodefony.config.ts + use()"] --> M
-  SRC["process.env<br/>.env du poste · shell · orchestrateur"] --> CAT["env.ts — defineEnv<br/>catalogue TYPÉ, seul lecteur"]
-  CAT -->|"ctx.env"| A
-  SRC --> O["3 · Override de déploiement<br/>NF__APP__… · NF__MODULE__… · …_FILE"]
-  M --> O
-  O --> V{"4 · Validation Zod"}
-  V -->|"invalide"| X["boot ARRÊTÉ<br/>champ fautif nommé · code de sortie 78"]
-  V -->|"valide"| R["config résolue et figée<br/>plus aucune lecture d'environnement"]
+flowchart LR
+  SRC["process.env<br/>.env, shell,<br/>orchestrateur"] --> CAT["env.ts<br/>catalogue typé,<br/>seul lecteur"]
+  CAT -->|"ctx.env"| A["2 · Config projet<br/>nodefony.config.ts<br/>+ use()"]
+  D["1 · Défauts<br/>framework + Zod"] --> M["deep-merge"]
+  A --> M
+```
+
+Le résultat du merge reçoit alors les overrides de déploiement, puis la validation.
+
+```mermaid
+flowchart LR
+  M["deep-merge"] --> O["3 · Override<br/>déploiement<br/>NF__…, …_FILE"]
+  SRC["process.env"] --> O
+  O --> V{"4 · Zod"}
+  V -->|"invalide"| X["boot arrêté<br/>champ nommé<br/>sortie 78"]
+  V -->|"valide"| R["config résolue<br/>et figée"]
 ```
 
 Le fait structurant tient en une ligne : **un seul endroit lit `process.env`** — le catalogue

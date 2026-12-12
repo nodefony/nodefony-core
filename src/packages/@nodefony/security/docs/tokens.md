@@ -50,14 +50,26 @@ source: "src/packages/@nodefony/security/docs/tokens.md"
 ## 🧠 Le modèle mental — émission, rotation, révocation
 
 ```mermaid
-flowchart TD
-  CLI["POST /nodefony/security/api/token (déprécié)<br/>{username, password, scope?}"] --> VER["users.authenticate<br/>(+ throttle NIST)"]
+flowchart LR
+  CLI["POST …/api/token<br/>(déprécié)"] --> VER["users.authenticate<br/>+ throttle NIST"]
   VER --> ISS["issueTokens"]
-  ISS --> AT["access token<br/>JWT EdDSA, typ at+jwt, 15 min"]
-  ISS --> RT["refresh token<br/>secret opaque nfr_…, stocké HACHÉ"]
-  RT --> ST[("ITokenStore<br/>memory · drizzle · mongoose · redis")]
-  AT -.->|kid| KS["JwtKeystore<br/>Ed25519 · JWKS public"]
-  REF["POST …/api/token/refresh<br/>{refresh_token}"] --> ROT{"déjà révoqué ?"}
+  ISS --> AT["access token<br/>JWT EdDSA · 15 min"]
+  ISS --> RT["refresh token<br/>nfr_… stocké HACHÉ"]
+```
+
+Où vont les deux jetons :
+
+```mermaid
+flowchart LR
+  RT["refresh token<br/>nfr_…"] --> ST[("ITokenStore<br/>haché")]
+  AT["access token<br/>JWT"] -.->|kid| KS["JwtKeystore<br/>Ed25519 · JWKS"]
+```
+
+La rotation du refresh token :
+
+```mermaid
+flowchart LR
+  REF["POST …/token/refresh<br/>{refresh_token}"] --> ROT{"déjà révoqué ?"}
   ROT -->|"oui = rejeu"| FAM["revokeFamily<br/>toute la famille coupée"]
   ROT -->|non| NEW["rotation : nouveau couple<br/>ancien chaîné + révoqué"]
 ```

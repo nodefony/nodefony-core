@@ -47,14 +47,19 @@ Un cookie voyage dans **deux en-têtes différents**, et Nodefony traite les deu
   **sérialisé** en une ligne `Set-Cookie:` avec ses attributs.
 
 ```mermaid
-flowchart TD
-  REQ["Requête<br/>en-tête Cookie: a=1; b=2"] --> PARSE["cookiesParser(context)<br/>parse + un Cookie par entrée"]
-  PARSE --> STORE["context.cookies<br/>Record&lt;nom, Cookie&gt; (lecture)"]
-  STORE --> CTRL["Contrôleur<br/>context.getRequestCookies(nom)"]
-  CTRL --> NEW["new Cookie(nom, valeur, options)"]
-  NEW --> SET["context.setCookie(cookie)<br/>→ response.addCookie"]
-  SET --> SER["Cookie.serialize()<br/>attributs + préfixes forcés"]
-  SER --> OUT["Réponse<br/>en-tête Set-Cookie: …"]
+flowchart LR
+  REQ["Requête<br/>en-tête Cookie"] --> PARSE["cookiesParser<br/>(context)"]
+  PARSE --> STORE["context.cookies<br/>lecture"]
+  STORE --> CTRL["Contrôleur<br/>getRequestCookies"]
+```
+
+Côté sortant, le contrôleur crée un cookie, qui devient une ligne `Set-Cookie` :
+
+```mermaid
+flowchart LR
+  NEW["new Cookie<br/>nom, valeur, options"] --> SET["context.setCookie<br/>→ addCookie"]
+  SET --> SER["Cookie.serialize<br/>attributs, préfixes"]
+  SER --> OUT["Réponse<br/>Set-Cookie"]
 ```
 
 Trois idées portent tout le reste :

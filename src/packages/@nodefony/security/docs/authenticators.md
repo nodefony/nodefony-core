@@ -39,14 +39,19 @@ source: "src/packages/@nodefony/security/docs/authenticators.md"
 ## 🧠 Le cycle d'un authenticator
 
 ```mermaid
-flowchart TD
-  REQ["Requête (HTTP ou WS)"] --> SUP{"supports(ctx) ?<br/>credential présent ?"}
-  SUP -->|non| NEXT["maillon suivant<br/>(ou 401 Zero Trust)"]
-  SUP -->|oui| CT["createToken()<br/>credential brut, non vérifié"]
-  CT --> AU["authenticate(token)<br/>vérifie · révocation · sujet"]
-  AU -->|échec| F["onFailure → 401 + challenge<br/>(message UNIFORME)"]
-  AU -->|succès| S["onSuccess → user + token dans l'ALS"]
-  S --> CTRL["→ autorisation → contrôleur"]
+flowchart LR
+  REQ["Requête<br/>HTTP ou WS"] --> SUP{"supports(ctx) ?<br/>credential présent ?"}
+  SUP -->|non| NEXT["maillon suivant<br/>ou 401 Zero Trust"]
+  SUP -->|oui| CT["createToken()<br/>credential non vérifié"]
+```
+
+Le jeton créé est ensuite vérifié :
+
+```mermaid
+flowchart LR
+  AU["authenticate(token)<br/>vérifie · révocation · sujet"] -->|échec| F["onFailure<br/>401 + challenge<br/>message UNIFORME"]
+  AU -->|succès| S["onSuccess<br/>user + token (ALS)"]
+  S --> CTRL["autorisation<br/>puis contrôleur"]
 ```
 
 C'est `Firewall.#authenticate()` (`firewall.ts#Firewall.#authenticate`) qui déroule ce cycle pour chaque maillon de la

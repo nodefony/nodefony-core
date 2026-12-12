@@ -51,16 +51,22 @@ Le pair classe chaque frame entrante avant toute chose. Ce classement — le **d
 cœur du protocole : il décide s'il faut répondre, à qui, et si une réponse est même possible.
 
 ```mermaid
-flowchart TD
-  IN["Frame entrante (JSON déjà parsé)"] --> V{"frame JSON-RPC 2.0 valide ?"}
-  V -->|non| INV["invalid — auditée, AUCUNE réponse"]
-  V -->|oui| M{"method présent ?"}
-  M -->|"method + id"| REQ["requête — un handler doit rendre result ou error"]
-  M -->|"method seul"| NOT["notification — pub/sub, aucune réponse"]
-  M -->|"id + result ou error"| RES["réponse — résout une requête sortante en attente"]
-  REQ --> OUT["result · error"]
-  NOT --> HUB["subscribe · unsubscribe · canal entrant"]
-  RES --> PROM["la Promise de l'appelant"]
+flowchart LR
+  IN["Frame"] --> V{"JSON-RPC<br/>valide ?"}
+  V -->|non| INV["invalid<br/>sans réponse"]
+  V -->|oui| M{"method ?"}
+  M -->|"+ id"| REQ["requête"]
+  M -->|"seul"| NOT["notification"]
+  M -->|"id + result"| RES["réponse"]
+```
+
+Chaque forme a ensuite sa destination :
+
+```mermaid
+flowchart LR
+  REQ["requête<br/>un handler répond"] --> OUT["result · error"]
+  NOT["notification<br/>pub/sub, sans réponse"] --> HUB["subscribe · unsubscribe<br/>canal entrant"]
+  RES["réponse<br/>résout l'appel sortant"] --> PROM["Promise<br/>de l'appelant"]
 ```
 
 Deux conséquences que le reste de la page décline :

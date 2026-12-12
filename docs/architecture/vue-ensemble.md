@@ -247,29 +247,25 @@ de chargement ; la résolution ne fait que **filtrer** (une entrée `policy: "de
 développement, une garde `when(config)` fausse écarte l'entrée).
 
 ```mermaid
-flowchart BT
-  core["nodefony (cœur)<br/>Service · Container · Kernel · Syslog"]
-  http["@nodefony/http<br/>serveurs · contextes · sessions"]
-  fw["@nodefony/framework<br/>Router · Controller · décorateurs"]
-  sec["@nodefony/security<br/>firewall · auth · audit"]
-  user["@nodefony/user"]
-  orm["@nodefony/orm-core"]
-  rt["@nodefony/realtime"]
-  front["@nodefony/frontend"]
-  studio["@nodefony/studio"]
-  app["TON application"]
-
-  http --> core
-  fw --> http
-  user --> orm
+flowchart LR
+  fw["@nodefony/framework<br/>Router · Controller"] --> http["@nodefony/http<br/>serveurs · sessions"]
+  http --> core["nodefony (cœur)<br/>Service · Container<br/>Kernel · Syslog"]
+  user["@nodefony/user"] --> orm["@nodefony/orm-core"]
   orm --> core
-  sec --> user
+```
+
+Les flèches vont d'un paquet vers celui dont il dépend. Au-dessus de ce socle viennent les paquets
+qui s'appuient sur `@nodefony/framework` et `@nodefony/user`, et enfin ton application.
+
+```mermaid
+flowchart LR
+  app["TON application"] --> sec["@nodefony/security<br/>firewall · auth · audit"]
+  app --> fw["@nodefony/framework"]
+  studio["@nodefony/studio"] --> front["@nodefony/frontend"]
   sec --> fw
-  rt --> fw
+  sec --> user["@nodefony/user"]
+  rt["@nodefony/realtime"] --> fw
   front --> fw
-  studio --> front
-  app --> fw
-  app --> sec
 ```
 
 > [!IMPORTANT]

@@ -39,17 +39,21 @@ source: "src/packages/@nodefony/security/docs/authorization.md"
 ## 🧠 Le modèle mental — un jury qui vote
 
 ```mermaid
-flowchart TD
-  Q["decide(token, attribute, subject)"] --> L{"pour chaque voter<br/>supports(attribute) ?"}
-  L -->|non| L
-  L -->|oui| V["vote() → GRANT / DENY / ABSTAIN"]
-  V -->|DENY| DZ["❌ refus immédiat (veto)<br/>+ audit WARNING"]
-  V -->|GRANT| G["granted = true<br/>(on continue le jury)"]
-  V -->|ABSTAIN| L
-  G --> E{"fin du jury"}
-  L --> E
-  E -->|"au moins un GRANT, aucun DENY"| OK["✅ accès accordé (muet)"]
-  E -->|"aucun GRANT (tous ABSTAIN / 0 voter)"| DZ2["❌ refus par défaut<br/>(Zero Trust)"]
+flowchart LR
+  Q["decide()"] --> L{"voter :<br/>supports ?"}
+  L -->|non| ABS["ignoré"]
+  L -->|oui| V["vote()"]
+  V -->|DENY| DZ["❌ veto immédiat<br/>+ audit WARNING"]
+  V -->|GRANT| G["granted = true<br/>jury continue"]
+  V -->|ABSTAIN| ABS
+```
+
+Le jury passe voter par voter, puis tranche :
+
+```mermaid
+flowchart LR
+  E{"fin du jury"} -->|"≥ 1 GRANT<br/>aucun DENY"| OK["✅ accès accordé<br/>(muet)"]
+  E -->|"aucun GRANT<br/>0 voter ou tous ABSTAIN"| DZ2["❌ refus par défaut<br/>(Zero Trust)"]
 ```
 
 Trois règles, et une seule ferme la porte par défaut :

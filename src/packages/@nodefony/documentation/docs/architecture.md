@@ -52,21 +52,27 @@ suffisent à comprendre l'ensemble :
   rayonnage inviolable.
 
 ```mermaid
-flowchart TD
+flowchart LR
   subgraph DISQUE["Le disque — la doc vit à côté du code"]
-    R["docs/ (racine)<br/>guides · ADR · architecture"]
+    R["docs/ racine<br/>guides · ADR"]
     M["&lt;module&gt;/docs/*.md<br/>ADR-0001"]
-    N["node_modules/@nodefony/*/docs<br/>paquets installés, même non chargés"]
+    N["node_modules/<br/>@nodefony/*/docs"]
   end
-  R --> SCAN["scanDocsDir()<br/>best-effort, récursif"]
+  R --> SCAN["scanDocsDir()<br/>best-effort"]
   M --> SCAN
   N --> SCAN
-  SCAN --> FM["parseFrontmatter()<br/>YAML plat, 0 dépendance"]
-  FM --> IDX["Index en cache<br/>slug → ScannedDoc · chemin repo → slug"]
-  IDX --> TREE["GET /api/tree<br/>sections ordonnées, hub en tête"]
+  SCAN --> FM["parseFrontmatter()<br/>YAML plat"]
+  FM --> IDX["Index en cache<br/>slug → doc<br/>chemin → slug"]
+```
+
+L'index sert ensuite deux routes, et la page sort enrichie :
+
+```mermaid
+flowchart LR
+  IDX["Index en cache"] --> TREE["GET /api/tree<br/>sections, hub<br/>en tête"]
   IDX --> PAGE["GET /api/page/{slug}"]
-  PAGE --> RES["variables {{ }} résolues<br/>+ liens relatifs traduits en slugs"]
-  RES --> UI["Portail Studio · site statique · RAG"]
+  PAGE --> RES["variables {{ }}<br/>liens → slugs"]
+  RES --> UI["Portail Studio<br/>site · RAG"]
 ```
 
 Trois règles tiennent tout l'édifice :

@@ -49,23 +49,27 @@ commun**, un **routeur commun** et un **firewall commun**. Écrire du temps rée
 qu'écrire une route web.
 
 ```mermaid
-flowchart TB
-  subgraph P1["Porte HTTP"]
-    A1["socket node:http / node:http2"] --> A2["onHttpRequest<br/>en-têtes · probes · rate-limit"]
-    A2 --> A3["handle → scope DI 'request'"]
-  end
-  subgraph P2["Porte WebSocket"]
-    B1["upgrade — lib ws"] --> B2["onWebsocketRequest<br/>rate-limit · cap connexions"]
-    B2 --> B3["scope DI 'request'"]
-  end
-  A3 --> C["Context — la base COMMUNE<br/>requestId · session · user · resolver"]
-  B3 --> C
-  C --> D["bulle ALS RequestContext.run"]
-  D --> E["Router.resolve → route + contrôleur"]
-  E --> F["Firewall — mêmes zones, mêmes rôles"]
-  F --> G["ton contrôleur"]
-  G --> H1["réponse HTTP + teardown"]
-  G --> H2["trames WS ⇄ close RFC 6455"]
+flowchart LR
+  Q["Requête"] --> A2["Porte HTTP<br/>onHttpRequest"]
+  Q --> B2["Porte WebSocket<br/>onWebsocketRequest"]
+```
+
+Chaque porte ouvre un scope DI « request », puis les deux aboutissent au même Context (requestId, session, user, resolver), posé dans la bulle ALS.
+
+```mermaid
+flowchart LR
+  S["scope DI<br/>request"] --> C["Context<br/>base commune"]
+  C --> D["bulle ALS<br/>RequestContext"]
+  D --> E["Router<br/>resolve"]
+```
+
+La suite est commune aux deux portes.
+
+```mermaid
+flowchart LR
+  F["Firewall<br/>mêmes zones"] --> G["ton<br/>contrôleur"]
+  G --> H1["réponse HTTP<br/>+ teardown"]
+  G --> H2["trames WS<br/>close RFC 6455"]
 ```
 
 ## 📖 Lexique
@@ -462,14 +466,20 @@ Le besoin : comprendre ce que voit le client quand ton action lève une exceptio
 du transport, et Nodefony fait la traduction pour toi.
 
 ```mermaid
-flowchart TD
-  T["throw dans ton action"] --> OE["HttpKernel.onError()"]
-  OE -->|contexte HTTP| RH["renderHttp — statut normalisé"]
-  RH --> SENT{"réponse déjà<br/>commencée ?"}
-  SENT -->|non| BODY["corps d'erreur rendu (JSON ou HTML)"]
-  SENT -->|oui| CL["fermeture — on n'écrase pas ce qui est parti"]
-  OE -->|contexte WS connecté| WC["close — code RFC 6455"]
-  OE -->|contexte WS non accepté| WR["reject — le handshake échoue"]
+flowchart LR
+  T["throw dans<br/>ton action"] --> OE["HttpKernel<br/>.onError()"]
+  OE -->|contexte HTTP| RH["renderHttp<br/>statut normalisé"]
+  OE -->|WS connecté| WC["close<br/>code RFC 6455"]
+  OE -->|WS non accepté| WR["reject<br/>handshake échoue"]
+```
+
+Pour un contexte HTTP, `renderHttp` regarde si la réponse est déjà partie.
+
+```mermaid
+flowchart LR
+  RH["renderHttp"] --> SENT{"déjà<br/>commencée ?"}
+  SENT -->|non| BODY["corps d'erreur<br/>JSON ou HTML"]
+  SENT -->|oui| CL["fermeture<br/>rien d'écrasé"]
 ```
 
 Côté HTTP, `HttpKernel.onError()` (`http-kernel.ts#HttpKernel.onError`) délègue à un **rendu remplaçable** : le

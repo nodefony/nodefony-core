@@ -455,14 +455,20 @@ L'app est chargée **en premier** : c'est elle qui porte la configuration, donc 
 suit à `onPreRegister`.
 
 ```mermaid
-flowchart TD
-  C["nodefony.config.ts<br/>modules: [use(…), …]"] --> R["resolveModuleEntries<br/>ORDRE PRÉSERVÉ"]
-  R -->|"policy dev + runtime prod"| X1["écarté (raison consignée)"]
-  R -->|"when(config) faux"| X2["écarté (raison consignée)"]
-  R -->|retenu| L["loadModule → import() résolu DEPUIS L'APP"]
-  L --> A["addModule → new + init() sous garde"]
-  A -->|échec| FS["fail-soft : consigné, les SUIVANTS se chargent"]
-  A -->|ok| OK["module actif, hooks câblés"]
+flowchart LR
+  C["nodefony.config.ts<br/>use(…)"] --> R["resolve<br/>ModuleEntries<br/>ordre préservé"]
+  R -->|"dev en prod"| X1["écarté<br/>raison notée"]
+  R -->|"when faux"| X2["écarté<br/>raison notée"]
+  R -->|retenu| L["loadModule<br/>import"]
+```
+
+Un module retenu passe ensuite à son chargement.
+
+```mermaid
+flowchart LR
+  L["loadModule<br/>import depuis l'app"] --> A["addModule<br/>new + init() gardé"]
+  A -->|échec| FS["fail-soft<br/>suivants chargés"]
+  A -->|ok| OK["module actif<br/>hooks câblés"]
 ```
 
 Trois points qui comptent.
@@ -598,12 +604,18 @@ Symétrique du boot, et décidé par l'ADR-0027. `Kernel.terminate()` (`Kernel.t
    `exit()` POSIX.
 
 ```mermaid
-flowchart TD
-  T["terminate(code) — SIGTERM, fin de commande"] --> I["kernel.isTerminating = true<br/>readyz → 503"]
-  I --> D["onDrain (ensemble) : délai, WebSocket 1001 et fin des flux,<br/>puis drain HTTP — les requêtes en vol finissent"]
-  D --> L["onTerminate (dernier inscrit d'abord) :<br/>temps réel → Redis, audit → base, timers"]
-  L --> Q["sortie, code d'origine (1 si un écouteur a échoué)"]
-  T -.->|"échéance 15 s dépassée"| F["CRITIC nommant la phase + sortie FORCÉE code 1"]
+flowchart LR
+  T["terminate(code)<br/>SIGTERM, fin"] --> I["isTerminating<br/>readyz 503"]
+  I --> D["onDrain<br/>WS 1001, HTTP"]
+  T -.->|"15 s dépassées"| F["CRITIC<br/>sortie forcée 1"]
+```
+
+Le drain terminé, la libération part du dernier écouteur inscrit.
+
+```mermaid
+flowchart LR
+  D["onDrain<br/>terminé"] --> L["onTerminate<br/>dernier inscrit<br/>d'abord"]
+  L --> Q["sortie<br/>code d'origine"]
 ```
 
 Les deux phases se choisissent par la **nature** de l'écouteur, jamais par son moment

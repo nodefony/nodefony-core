@@ -47,23 +47,30 @@ arithmétique local qui élimine les valeurs bidon **sans lire la base**. La **r
 simple champ posé — et elle prend effet à la requête suivante, partout.
 
 ```mermaid
-flowchart TD
-  subgraph EM["Émission (rare, session BFF requise)"]
-    POST["POST /nodefony/security/api/keys<br/>{name, scopes?, expiresInDays?}"] --> GEN["generateApiKey()<br/>32 octets aléatoires"]
-    GEN --> ONCE["réponse 201 : token CLAIR<br/>montré 1× puis oublié"]
-    GEN --> HASH["sha256(token) → secretHash"]
-    HASH --> ST[("ITokenStore — kind:'pat'<br/>memory · drizzle · mongoose · redis")]
-  end
-  subgraph VE["Vérification (chaque requête)"]
-    REQ["Authorization: Bearer nf_…"] --> FORM{"parseApiKey()<br/>longueur + charset + CRC"}
-    FORM -->|"invalide"| K401["401 — la base n'est PAS touchée"]
-    FORM -->|"valide"| LOOK["findByHash(sha256)"]
-    LOOK --> ST
-    LOOK --> CHK{"révoquée ? expirée ?<br/>porteur banni ? compte actif ?"}
-    CHK -->|"non"| OK["token promu : scopes + apiKeyId"]
-    CHK -->|"oui"| K401
-  end
-  REV["DELETE /…/keys/{id}"] -->|"revokedAt"| ST
+flowchart LR
+  POST["POST …/keys<br/>session BFF"] --> GEN["generateApiKey()<br/>32 octets"]
+  GEN --> ONCE["201 : token clair<br/>montré 1×"]
+  GEN --> HASH["sha256(token)<br/>= secretHash"]
+  HASH --> ST[("ITokenStore<br/>kind: pat")]
+  REV["DELETE<br/>…/keys/{id}"] -->|"revokedAt"| ST
+```
+
+À chaque requête, la vérification suit ce chemin :
+
+```mermaid
+flowchart LR
+  REQ["Bearer<br/>nf_…"] --> FORM{"parseApiKey()<br/>longueur · CRC"}
+  FORM -->|"invalide"| K1["401<br/>base non touchée"]
+  FORM -->|"valide"| LOOK["findByHash<br/>(sha256)"]
+```
+
+Puis la base tranche :
+
+```mermaid
+flowchart LR
+  LOOK["findByHash<br/>(sha256)"] --> CHK{"révoquée · expirée<br/>banni · inactif ?"}
+  CHK -->|"non"| OK["token promu<br/>scopes + apiKeyId"]
+  CHK -->|"oui"| K2["401"]
 ```
 
 ## 📖 Lexique

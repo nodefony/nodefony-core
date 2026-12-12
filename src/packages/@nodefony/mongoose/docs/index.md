@@ -127,19 +127,29 @@ Le tableau pour choisir en cinq secondes ; les cards en dessous pour le détail.
 ## 🧠 Le schéma général
 
 ```mermaid
-flowchart TD
-  APP["Ton application<br/>controllers, services"] --> REPO["IRepository&lt;T&gt;<br/>contrat portable orm-core"]
-  REPO --> MR["MongooseRepository<br/>id → _id · $like → $regex"]
-  MR --> MODEL["Modèle Mongoose<br/>compilé au boot"]
-  MODEL --> CNX["Connexion isolée<br/>mongoose.createConnection"]
+flowchart LR
+  APP["Ton application<br/>controllers<br/>services"] --> REPO["IRepository&lt;T&gt;<br/>contrat<br/>portable"]
+  REPO --> MR["MongooseRepository<br/>id → _id<br/>$like → $regex"]
+  MR --> MODEL["Modèle<br/>Mongoose<br/>compilé au boot"]
+```
+
+Le modèle s'appuie sur une connexion que la configuration et les entités fournissent :
+
+```mermaid
+flowchart LR
+  CFG["nodefony.config.ts<br/>use('@nodefony/mongoose')"] --> SVC["MongooseService<br/>1 ORM par<br/>connecteur"]
+  SVC --> CNX["Connexion<br/>isolée"]
+  ENT["Tes entités<br/>defineEntity<br/>@entities"] --> MODEL["Modèle Mongoose"]
+  MODEL --> CNX
   CNX --> DB[("MongoDB")]
+```
 
-  CFG["nodefony.config.ts<br/>use('@nodefony/mongoose', …)"] --> SVC["MongooseService<br/>1 ORM par connecteur"]
-  SVC --> CNX
-  ENT["Tes entités<br/>defineEntity + @entities"] --> MODEL
+Enfin, les briques du framework se branchent sur le même repository :
 
-  SESS["session"] -.->|store: mongoose| MR
-  TOK["tokens · passkeys · totp · audit · webhooks · idempotence"] -.->|store: mongoose| MR
+```mermaid
+flowchart LR
+  SESS["session"] -.->|store: mongoose| MR["MongooseRepository"]
+  TOK["tokens · passkeys · totp<br/>audit · webhooks · idempotence"] -.->|store: mongoose| MR
   USR["users"] -.->|provisionUsers| MR
 ```
 

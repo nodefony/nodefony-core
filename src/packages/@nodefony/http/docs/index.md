@@ -120,11 +120,17 @@ Le tableau pour choisir vite ; les cards en dessous pour savoir ce qu'on y trouv
 ## 🏛️ Place dans le framework
 
 ```mermaid
-flowchart TD
-  N["node:http · node:https · node:http2 · ws"] --> SRV["serveurs<br/>http · https/h2 · ws · wss"]
-  SRV --> HK["HttpKernel<br/>orchestrateur du pipeline"]
-  HK --> CTX["Context<br/>HttpContext · WebsocketContext"]
-  CTX --> SESS["sessions · cookies · upload"]
+flowchart LR
+  N["node:http · https<br/>http2 · ws"] --> SRV["serveurs<br/>http · https/h2<br/>ws · wss"]
+  SRV --> HK["HttpKernel<br/>orchestrateur<br/>du pipeline"]
+  HK --> CTX["Context<br/>HttpContext<br/>WebsocketContext"]
+```
+
+Le contexte traverse ensuite les sessions et le firewall avant de rejoindre le framework :
+
+```mermaid
+flowchart LR
+  CTX["Context"] --> SESS["sessions<br/>cookies · upload"]
   CTX --> FW["@nodefony/security<br/>firewall, CSRF, CORS"]
   FW --> FRW["@nodefony/framework<br/>routage → contrôleur"]
 ```

@@ -45,17 +45,20 @@ serveur est un service injectable qui possède son socket, et tous délèguent a
 `HttpKernel`. Le WebSocket **n'a pas de port à lui** : il se greffe sur le serveur HTTP correspondant.
 
 ```mermaid
-flowchart TD
-  CFG["nodefony.config.ts<br/>servers: { http, https }"] --> INIT["HttpKernel.initServers()"]
-  INIT -->|"servers.http ≠ false"| SH["server-http<br/>node:http — 5151"]
-  INIT -->|"servers.https ≠ false"| SS["server-https<br/>node:https ou node:http2 — 5152"]
-  SH --> WS["server-websocket<br/>ws:// sur 5151"]
-  SS --> WSS["server-websocket-secure<br/>wss:// sur 5152"]
-  SH --> HK["HttpKernel<br/>onHttpRequest / onWebsocketUpgrade"]
-  SS --> HK
-  WS --> HK
-  WSS --> HK
-  HK --> PIPE["pipeline commun<br/>contexte → routing → firewall → contrôleur"]
+flowchart LR
+  CFG["nodefony<br/>.config.ts"] --> INIT["HttpKernel<br/>initServers"]
+  INIT -->|"http ≠ false"| SH["server-http<br/>node:http<br/>5151"]
+  INIT -->|"https ≠ false"| SS["server-https<br/>node:https ou<br/>http2 · 5152"]
+  SH --> WS["server-<br/>websocket<br/>ws:// · 5151"]
+  SS --> WSS["server-websocket<br/>-secure<br/>wss:// · 5152"]
+```
+
+Les quatre serveurs délèguent ensuite au même orchestrateur :
+
+```mermaid
+flowchart LR
+  SRV["server-http · https<br/>websocket<br/>websocket-secure"] --> HK["HttpKernel<br/>onHttpRequest<br/>onWebsocketUpgrade"]
+  HK --> PIPE["Pipeline commun<br/>contexte → routing<br/>firewall → contrôleur"]
 ```
 
 Trois idées à retenir, et tout le reste en découle :

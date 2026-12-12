@@ -43,20 +43,31 @@ partout dans la pile async, sans qu'on ait à le passer d'appel en appel. Le dé
 ligne appartient à quelle requête ? ».
 
 ```mermaid
-flowchart TD
-  CL["Client<br/>(X-Request-Id ? traceparent ?)"] --> ENTRY["Entrée requête<br/>HttpContext / WebsocketContext"]
-  ENTRY --> ID{"X-Request-Id<br/>sûr ?"}
-  ID -->|"oui"| ADOPT["adopte la valeur cliente"]
-  ID -->|"non / absent"| GEN["génère un UUID v4"]
-  ADOPT --> ALS
-  GEN --> ALS["Bulle ALS<br/>RequestContext.run({ requestId, traceparent })"]
-  ALS --> LOGS["chaque Pdu créé dans la bulle<br/>est tagué requestId"]
-  ALS --> CTRL["controller / services<br/>lisent requestId (ALS)"]
-  ENTRY --> RESP["Réponse HTTP<br/>echo X-Request-Id + traceparent"]
-  ENTRY --> LINE["1 ligne de bilan par requête<br/>IRequestLogger (pretty | json | default)"]
-  LINE --> SYS["Syslog (cœur)<br/>ring + drivers → stdout/file/loki/opensearch"]
-  LOGS --> SYS
+flowchart LR
+  CL["Client<br/>X-Request-Id<br/>traceparent"] --> ENTRY["Entrée<br/>requête"]
+  ENTRY --> ID{"En-tête<br/>sûr ?"}
+  ID -->|"oui"| ADOPT["Adopte<br/>le client"]
+  ID -->|"non"| GEN["Génère<br/>un UUID v4"]
+  ADOPT --> ALS["Bulle ALS<br/>.run()"]
+  GEN --> ALS
 ```
+
+Une fois la bulle posée, l'identifiant sert partout :
+
+````mermaid
+flowchart LR
+  ALS["Bulle ALS"] --> LOGS["Chaque Pdu<br/>tagué requestId"]
+  ALS --> CTRL["Controller, services<br/>lisent requestId"]
+  LOGS --> SYS["Syslog (cœur)<br/>ring + drivers"]```
+
+L'entrée de requête produit aussi la réponse et la ligne de bilan :
+
+```mermaid
+flowchart LR
+  ENTRY["Entrée requête"] --> RESP["Réponse HTTP<br/>echo X-Request-Id<br/>+ traceparent"]
+  ENTRY --> LINE["1 ligne de bilan<br/>IRequestLogger"]
+  LINE --> SYS["Syslog (cœur)<br/>ring + drivers"]
+````
 
 Trois idées portent tout le reste :
 

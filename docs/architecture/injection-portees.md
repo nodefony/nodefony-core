@@ -595,17 +595,24 @@ concurrentes de la même socket.
 ## 🏗️ Architecture interne — comment une dépendance est résolue
 
 ```mermaid
-flowchart TD
-  START["@Inject('nom') sur un paramètre"] --> REG{"nom inscrit<br/>au registre @injectable ?"}
-  REG -->|non| CONT{"le conteneur du kernel<br/>connaît ce nom ?"}
-  CONT -->|oui| RET1["rend son instance"]
-  CONT -->|non| THROW["lève : not found or not injectable"]
-  REG -->|oui| SCOPE{"durée de vie<br/>de la classe ?"}
-  SCOPE -->|transient| NEW["construit une instance neuve"]
-  SCOPE -->|request| REQ["scope de la requête (ALS)<br/>exemplaire déjà posé ? sinon construit,<br/>pose sur le scope, rattache pour clean()"]
-  SCOPE -->|singleton| HIT{"le kernel porte<br/>déjà l'instance ?"}
-  HIT -->|oui| RET2["rend l'instance mémorisée"]
-  HIT -->|non| BUILD["construit (sans argument)<br/>puis la pose au kernel"]
+flowchart LR
+  START["@Inject('nom')<br/>sur un paramètre"] --> REG{"inscrit<br/>@injectable ?"}
+  REG -->|non| CONT{"kernel<br/>le connaît ?"}
+  CONT -->|oui| RET1["rend son<br/>instance"]
+  CONT -->|non| THROW["lève : not found<br/>or not injectable"]
+  REG -->|oui| NEXT["durée de vie<br/>(schéma suivant)"]
+```
+
+Pour un nom inscrit, la durée de vie de la classe décide de la suite.
+
+```mermaid
+flowchart LR
+  SCOPE{"durée de vie<br/>de la classe ?"}
+  SCOPE -->|transient| NEW["instance<br/>neuve"]
+  SCOPE -->|request| REQ["scope ALS<br/>posé ou construit"]
+  SCOPE -->|singleton| HIT{"kernel porte<br/>l'instance ?"}
+  HIT -->|oui| RET2["rend l'instance<br/>mémorisée"]
+  HIT -->|non| BUILD["construit,<br/>pose au kernel"]
 ```
 
 ### Le nœud de l'injection : registre de CLASSES, conteneur d'INSTANCES

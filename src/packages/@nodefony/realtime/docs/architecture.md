@@ -59,17 +59,23 @@ réel :
   à l'autre.
 
 ```mermaid
-flowchart TD
+flowchart LR
   subgraph POD_A["Process A — 1 hub"]
-    C1["Client 1<br/>1 WebSocket"] --> T1["WsConnectionTransport"]
-    C2["Client 2<br/>1 WebSocket"] --> T2["WsConnectionTransport"]
-    T1 --> P1["JsonRpcPeer<br/>frames JSON-RPC 2.0"]
+    C1["Client 1<br/>1 WebSocket"] --> T1["WsConnection<br/>Transport"]
+    C2["Client 2<br/>1 WebSocket"] --> T2["WsConnection<br/>Transport"]
+    T1 --> P1["JsonRpcPeer<br/>JSON-RPC 2.0"]
     T2 --> P2["JsonRpcPeer"]
-    P1 --> HUB_A["RealtimeHub<br/>canal → abonnés locaux"]
+    P1 --> HUB_A["RealtimeHub<br/>canal → abonnés<br/>locaux"]
     P2 --> HUB_A
-    SVC["Un service métier<br/>serverSocket().publish()"] --> HUB_A
+    SVC["Service métier<br/>serverSocket()<br/>.publish()"] --> HUB_A
   end
-  HUB_A -->|"canal déclaré broadcast"| BP["IBackplane<br/>loopback · cluster IPC · redis"]
+```
+
+Un canal déclaré `broadcast` passe ensuite par le backplane jusqu'aux autres process :
+
+```mermaid
+flowchart LR
+  HUB_A["RealtimeHub<br/>Process A"] -->|"canal déclaré<br/>broadcast"| BP["IBackplane<br/>loopback · cluster IPC<br/>redis"]
   BP --> HUB_B["RealtimeHub<br/>Process B"]
   HUB_B --> C3["Client 3"]
 ```

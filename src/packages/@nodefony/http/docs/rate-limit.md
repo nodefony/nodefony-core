@@ -188,17 +188,23 @@ Retry-After: 42
 La logique de fenêtre fixe tient dans `hit()` (`MemoryRateLimitStore.ts#MemoryRateLimitStore.hit`). Trois cas, tous O(1) :
 
 ```mermaid
-flowchart TD
-  H["hit(ip)"] --> Q{"IP déjà suivie ?"}
-  Q -->|"non"| NEW["nouvelle fenêtre<br/>count=1 (éviction au cap d'abord)"]
-  Q -->|"oui"| EXP{"fenêtre expirée ?<br/>now ≥ resetAt"}
-  EXP -->|"oui"| RST["reset EN PLACE<br/>count=1 · 0 alloc"]
-  EXP -->|"non"| INC["count += 1"]
-  INC --> OVER{"count > max ?"}
-  OVER -->|"non"| OK["verdict: autorisé<br/>remaining = max − count"]
-  OVER -->|"oui"| REJ["verdict: limité<br/>rejectedTotal++ · Retry-After ≥ 1"]
-  NEW --> OK
+flowchart LR
+  H["hit(ip)"] --> Q{"IP<br/>suivie ?"}
+  Q -->|"non"| NEW["Nouvelle<br/>fenêtre<br/>(éviction)"]
+  Q -->|"oui"| EXP{"Fenêtre<br/>expirée ?"}
+  EXP -->|"oui"| RST["Reset<br/>en place<br/>0 alloc"]
+  EXP -->|"non"| INC["count += 1<br/>(suite)"]
+  NEW --> OK["Autorisé"]
   RST --> OK
+```
+
+Si la fenêtre court encore, le compteur tranche :
+
+```mermaid
+flowchart LR
+  INC["count += 1"] --> OVER{"count > max ?"}
+  OVER -->|"non"| OK["Autorisé<br/>remaining = max − count"]
+  OVER -->|"oui"| REJ["Limité<br/>rejectedTotal++<br/>Retry-After ≥ 1"]
 ```
 
 Autour de ce cœur, le kernel orchestre le cycle de vie :

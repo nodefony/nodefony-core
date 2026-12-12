@@ -39,29 +39,19 @@ coverageFiles: IRepository.ts,IOrm.ts,IEntity.ts,criteria.ts,paginate.ts,Abstrac
 ## 🧠 Schéma général
 
 ```mermaid
-flowchart TB
-  subgraph app["TON APPLICATION"]
-    CTRL["Controller / Resolver / Commande CLI"]
-    SVC["Service métier<br/>(AbstractCrudService)"]
-    CTRL --> SVC
-  end
+flowchart LR
+  CTRL["Controller<br/>Resolver<br/>Commande CLI"] --> SVC["Service métier<br/>(Abstract<br/>CrudService)"]
+  SVC --> IREPO["IRepository&lt;T&gt;<br/>find · create<br/>upsert · …"]
+  IREPO --- IORM["IOrm<br/>connect<br/>getRepository<br/>transaction"]
+```
 
-  subgraph core["@nodefony/orm-core — les CONTRATS (aucun driver)"]
-    IREPO["IRepository&lt;T&gt;<br/>find · create · upsert · increment · …"]
-    IORM["IOrm<br/>connect · getRepository · transaction"]
-    REG["entityRegistry + ormRegistry<br/>(singletons process-wide)"]
-    IREPO --- IORM
-    IORM --- REG
-  end
+Ces contrats n'ont aucun driver : les registres savent quel driver sert quelle entité, et les drivers (modules bootables) les implémentent.
 
-  subgraph drv["Les DRIVERS — modules bootables"]
-    DZ["@nodefony/drizzle<br/>sqlite · postgres · mysql"]
-    MG["@nodefony/mongoose<br/>MongoDB"]
-  end
-
-  SVC --> IREPO
-  IORM --> DZ
-  IORM --> MG
+```mermaid
+flowchart LR
+  IORM["IOrm"] --- REG["entityRegistry<br/>+ ormRegistry<br/>(singletons)"]
+  IORM --> DZ["@nodefony/drizzle<br/>sqlite · postgres<br/>mysql"]
+  IORM --> MG["@nodefony/mongoose<br/>MongoDB"]
   DZ --> DB[("Base SQL")]
   MG --> MDB[("MongoDB")]
 ```

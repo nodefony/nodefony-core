@@ -46,23 +46,42 @@ Conséquence directe, à garder en tête pendant toute la lecture : **sans `@nod
 aucune politique de canal n'est appliquée.** Le transport fonctionne, les déclarations sont
 collectées, personne ne les fait respecter.
 
+Le handshake franchit d'abord la porte HTTP :
+
 ```mermaid
-flowchart TD
-  C["Client — GET /realtime<br/>Upgrade: websocket"] --> H1["1. Transport HTTP<br/>same-origin anti-CSWSH"]
+flowchart LR
+  C["Client<br/>GET /realtime<br/>Upgrade: websocket"] --> H1["1. Transport HTTP<br/>same-origin<br/>anti-CSWSH"]
   H1 -->|refus| X1["403 au handshake<br/>aucune socket"]
-  H1 --> H2["2. Firewall HTTP<br/>zone protégée ? 401 si anonyme"]
-  H2 --> H3["3. Origin realtime<br/>allowlist stricte (opt-in)"]
+  H1 --> H2["2. Firewall HTTP<br/>zone protégée ?<br/>401 si anonyme"]
+```
+
+Puis la porte du realtime, jusqu'au `welcome` :
+
+```mermaid
+flowchart LR
+  H2["Firewall<br/>passé"] --> H3["3. Origin<br/>allowlist stricte<br/>(opt-in)"]
   H3 -->|refus| X2["close 4003"]
-  H3 --> H4["4. Authenticator<br/>handshake → IRealtimeToken"]
+  H3 --> H4["4. Authenticator<br/>→ IRealtimeToken"]
   H4 -->|throw| X3["close 4001"]
-  H4 --> W["welcome — la porte est ouverte"]
-  W --> F["chaque frame entrante"]
-  F --> V{"verrou de frame<br/>posé par security ?"}
+  H4 --> W["welcome<br/>porte ouverte"]
+```
+
+Une fois la porte ouverte, chaque frame entrante est jugée :
+
+```mermaid
+flowchart LR
+  F["Frame<br/>entrante"] --> V{"verrou<br/>security ?"}
   V -->|non| PASS["tout passe"]
-  V -->|oui| D{"policy du canal<br/>satisfaite ?"}
-  D -->|non| DEN["drop + realtime:denied<br/>+ audit"]
-  D -->|oui| ACT["handler métier"]
-  W -.->|toutes les 30 s| REV["re-validation identité<br/>session morte → close 4001"]
+  V -->|oui| D{"policy<br/>satisfaite ?"}
+  D -->|non| DEN["drop + denied<br/>+ audit"]
+  D -->|oui| ACT["handler<br/>métier"]
+```
+
+Et l'identité est re-validée en continu :
+
+```mermaid
+flowchart LR
+  W["welcome"] -.->|"toutes les 30 s"| REV["re-validation identité<br/>session morte → close 4001"]
 ```
 
 Les étapes 1 et 2 appartiennent à `@nodefony/http` et `@nodefony/security` : la requête d'upgrade

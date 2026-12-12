@@ -24,14 +24,21 @@ source: "src/packages/@nodefony/user/docs/ajouter-des-champs.md"
 ## Schéma général
 
 ```mermaid
-flowchart TD
-    Q["Un champ à ajouter<br/>à l'utilisateur"] --> S{"Sensible ?<br/>(secret, donnée<br/>réglementée)"}
-    S -- oui --> E["Entité LIÉE, chiffrée<br/>lue seulement quand on en a besoin"]
-    S -- non --> V{"Lu à presque<br/>chaque requête ?"}
-    V -- oui --> C["COLONNE sur User<br/>filtrable, triable, indexable"]
-    V -- non --> G{"Faut-il filtrer<br/>ou trier dessus<br/>en SQL ?"}
-    G -- oui --> C
-    G -- non --> M["metadata (JSON)<br/>déjà là, aucune migration"]
+flowchart LR
+  Q["Nouveau<br/>champ"] --> S{"Sensible ?"}
+  S -- oui --> E["Entité LIÉE<br/>chiffrée"]
+  S -- non --> V{"Lu à chaque<br/>requête ?"}
+  V -- oui --> C["COLONNE<br/>sur User"]
+  V -- non --> N["Question<br/>suivante"]
+```
+
+Reste à décider, pour un champ non sensible et peu lu, où le ranger :
+
+```mermaid
+flowchart LR
+  N["Question<br/>suivante"] --> G{"Filtre ou tri<br/>en SQL ?"}
+  G -- oui --> C["COLONNE<br/>sur User"]
+  G -- non --> M["metadata JSON<br/>aucune migration"]
 ```
 
 ## Lexique
