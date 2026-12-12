@@ -102,7 +102,14 @@ async function benchServer(dir: string): Promise<{
       return;
     }
     const bytes = readFileSync(file);
-    res.setHeader("content-type", "video/mp4");
+    res.setHeader(
+      "content-type",
+      file.endsWith(".m3u8")
+        ? "application/vnd.apple.mpegurl"
+        : file.endsWith(".m4s")
+          ? "video/iso.segment"
+          : "video/mp4",
+    );
     res.setHeader("accept-ranges", "bytes");
     const m = /^bytes=(\d+)-(\d*)$/u.exec(req.headers.range ?? "");
     if (m === null) {
@@ -909,7 +916,7 @@ describe.skipIf(!runnable)(
       expect(r.frames).toBeGreaterThan(20);
     }, 60_000);
 
-    it("en SEGMENTS (D17) : section d'initialisation puis segments d'1 s arrondie au plus, chacun ouvert sur une image clé ; recollés, ffmpeg les décode ; le manifeste `EVENT` se lit comme une source HLS", async () => {
+    it("en SEGMENTS (D17) : section d'initialisation puis segments d'1 s arrondie au plus, chacun ouvert sur une image clé ; recollés, ffmpeg les décode ; le manifeste `EVENT` se lit comme une source HLS, et `<nodefony-player>` (hls.js) le joue malgré la piste texte", async () => {
       const r = await run<{
         segments: {
           kind: string;
@@ -935,9 +942,11 @@ describe.skipIf(!runnable)(
           segment: async (s) => { segments.push({ ...s, b64: await base64(new Blob([s.bytes])) }); },
           close: async () => { closed = true; },
         };
-        const capture = Capture.createMp4Capture({ sink, segmentSeconds: 1, audio: { node: fader, context: ctx }, video: canvas });
+        const capture = Capture.createMp4Capture({ sink, segmentSeconds: 1, audio: { node: fader, context: ctx }, video: canvas, text: { language: "fra", label: "Français", default: false } });
         await capture.start();
-        await sleep(3500);
+        await sleep(1200);
+        capture.addCue("Une phrase");
+        await sleep(2300);
         const result = await capture.stop();
         n = 100000;
         if (!closed) throw new Error("cible pas fermée");
@@ -958,12 +967,37 @@ describe.skipIf(!runnable)(
       expect(all.reduce((total, b) => total + b.length, 0)).toBe(r.bytes);
       const joined = join(dir, "segmented.mp4");
       writeFileSync(joined, Buffer.concat(all));
-      expect(ffmpegDecodeErrors(joined)).toBe("");
+      // À l'horloge du fichier (cadence variable d'un canvas) : sans ces deux
+      // options, la sortie `null` de ffmpeg voit un « dts non croissant » qui
+      // n'est pas dans le fichier (skill, mesures.md, « Les juges qui mentent »).
+      const decode = (input: string): string => {
+        const ran = spawnSync(
+          "ffmpeg",
+          [
+            "-v",
+            "error",
+            "-xerror",
+            "-i",
+            input,
+            "-fps_mode",
+            "passthrough",
+            "-enc_time_base:v",
+            "demux",
+            "-f",
+            "null",
+            "-",
+          ],
+          { encoding: "utf8" },
+        );
+        return `${ran.status ?? ""} ${ran.stderr}`.trim();
+      };
+      expect(decode(joined)).toBe("0");
       const back = await drain(
         new Mp4Demuxer(bytesSource(new Uint8Array(readFileSync(joined)))),
       );
       expect(back.info.tracks.map((t) => t.kind).toSorted()).toEqual([
         "audio",
+        "text",
         "video",
       ]);
       writeFileSync(join(dir, "init.mp4"), all[0] ?? Buffer.alloc(0));
@@ -985,31 +1019,34 @@ describe.skipIf(!runnable)(
           { targetS: 1, ended: true },
         ),
       );
-      // À l'horloge du fichier (cadence variable d'un canvas) : sans ces deux
-      // options, la sortie `null` de ffmpeg voit un « dts non croissant » qui
-      // n'est pas dans le fichier (skill, mesures.md, « Les juges qui mentent »).
-      const decoded = spawnSync(
-        "ffmpeg",
-        [
-          "-v",
-          "error",
-          "-xerror",
-          "-i",
-          playlist,
-          "-fps_mode",
-          "passthrough",
-          "-enc_time_base:v",
-          "demux",
-          "-f",
-          "null",
-          "-",
-        ],
-        { encoding: "utf8" },
-      );
-      expect(`${decoded.status ?? ""} ${decoded.stderr}`.trim()).toBe("0");
+      expect(decode(playlist)).toBe("0");
       measures.push(
         `segments : ${media.length} de ${media.map((m) => m.durationS.toFixed(2)).join(" / ")} s`,
       );
+
+      // Joué par `<nodefony-player>` en HLS (hls.js, MSE) : la piste texte de
+      // la section d'initialisation ne doit pas faire refuser le flux.
+      const played = await run<{
+        engine: string;
+        error: string | null;
+        width: number;
+        time: number;
+      }>(`
+        ${PRELUDE.split("const ctx")[0]}
+        document.body.innerHTML = '<nodefony-player id="h" src="/segmented.m3u8" muted></nodefony-player>';
+        const el = document.getElementById("h");
+        await until(() => el.readyState >= 2 || el.state?.error != null, 10000, "première image HLS");
+        await el.play().catch(() => undefined);
+        await until(() => el.currentTime > 1.5 || el.state?.error != null, 10000, "lecture HLS");
+        return { engine: el.state.engine, error: el.state.error == null ? null : el.state.error.code, width: el.videoWidth, time: el.currentTime };
+      `);
+      measures.push(
+        `HLS par <nodefony-player> : moteur ${played.engine}, ${played.width} px, ${played.time.toFixed(2)} s lues, erreur ${played.error ?? "aucune"}`,
+      );
+      expect(played.error).toBeNull();
+      expect(played.engine).toBe("hlsjs");
+      expect(played.width).toBe(320);
+      expect(played.time).toBeGreaterThan(1.5);
     }, 60_000);
   },
 );

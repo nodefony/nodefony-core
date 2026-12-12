@@ -2631,7 +2631,7 @@ sont traités avec mediasoup, dans le core, après la migration ; le master
 image sera conçu hors du fil principal (worker), l'enregistreur y prenant
 ses images.
 
-### D17 — Enregistrer : tout événement, tout support, toute durée [décidé par l'auteur le 2026-12-12 ; étapes 3a et 3b livrées]
+### D17 — Enregistrer : tout événement, tout support, toute durée [décidé par l'auteur le 2026-12-12 ; étapes 3a, 3b et 3c livrées]
 
 **Le besoin** [exprimé par l'auteur le 2026-12-12] : enregistrer **n'importe
 quel événement** (une prise de console, une conférence de trois heures, une
@@ -2854,8 +2854,20 @@ taille), pas sur ces estimations.
   Reste propre au format HLS `EVENT` : le manifeste entier est redéposé
   après chaque segment (sa taille croît avec la durée) — la rotation
   (politique de D17) le borne pour une caméra permanente.
-- **3c — `#enregistrements` relit ces prises** (HLS) et recolle un seul MP4
-  au téléchargement.
+- **3c — `#enregistrements` relit ces prises** [livré le 2026-12-12] :
+  chaque enregistrement découpé (un dossier) se regarde en HLS, PENDANT la
+  prise aussi (`GET …/recordings/{nom}/{objet}` : adresses relatives du
+  manifeste ; manifeste revalidé, segments immuables), se télécharge en UN
+  MP4 recollé au fil de l'eau par le Pi (`GET …/recordings/{nom}`, taille
+  connue d'avance, un objet ouvert à la fois, au rythme du lecteur) et
+  s'efface (`DELETE`). Le contenu du manifeste ne désigne jamais un autre
+  chemin du disque (noms validés). Le dépôt d'un objet ne relit plus le
+  dossier dans le cas courant (dépôt optimiste ; dossier relu seulement sur
+  refus) : coût constant, quelle que soit la durée. Banc Chrome :
+  `<nodefony-player>` (hls.js) joue la prise malgré sa piste texte ; les
+  sous-titres ne s'affichent pas en HLS (le WebVTT viendra plus tard,
+  décision de l'auteur) — ils restent dans le MP4 téléchargé. À vérifier en
+  vrai : l'effacement d'un DOSSIER par `/fs/rm/` [NV].
 
 ## Capture minimale de la voix (exigée par #624 pour la transcription, Epic #621) [conçu, non instruit ici]
 
