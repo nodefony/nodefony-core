@@ -709,6 +709,13 @@ interface IRpcCall {
   superviseur, l'état voulu des services d'un propriétaire), `held-plan-ack` et `held-state`
   (superviseur → serveur). Contrat, remparts et branchement d'un backend d'inférence :
   [ADR-0030](0030-services-portes-par-le-superviseur.md).
+- **Signal d'arrêt capté (#1273)** : le canal gagne `signal` (serveur → superviseur), émis au
+  premier `SIGINT`/`SIGTERM`/`SIGHUP`/`SIGQUIT` que la CLI capte
+  (`src/nodefony/src/kernel/supervisorLink.ts#SupervisorLink.announceStopSignal`). Le serveur
+  sort ensuite PROPREMENT, en `0` : sans l'annonce, le superviseur verrait une sortie
+  ordinaire et masquerait qu'un autre process l'a arrêté. Le verdict nomme le signal, sans
+  relance (`src/nodefony/src/service/dev/crashVerdict.ts#crashVerdict`). Le code de sortie ne
+  change pas : en production, `0` après un `SIGTERM` reste un arrêt réussi.
 
 **Amendement #538 — une seconde action, `command.complete` (Tab).** Le manifeste ne connaît
 que des noms d'options et de sous-commandes ; les VALEURS que seule l'application qui tourne sait

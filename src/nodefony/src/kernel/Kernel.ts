@@ -1082,6 +1082,9 @@ class Kernel extends Service implements IKernel {
     // Enfant du superviseur : sa mort (même tué net) arrête le serveur, qui
     // garderait sinon ses ports pour personne — cf SupervisorLink.stopOnSupervisorLoss.
     this.supervisorLink.stopOnSupervisorLoss(this);
+    // Un signal d'arrêt venu d'AILLEURS que du superviseur : le serveur sort
+    // en 0, le superviseur doit savoir pourquoi (#1273).
+    this.supervisorLink.announceStopSignal(this.cli);
 
     // `tmp/` est gitignored (jamais commité) → absent sur un checkout frais (CI),
     // un container/pod neuf ou un premier boot. `FileClass` fait un `lstatSync()`

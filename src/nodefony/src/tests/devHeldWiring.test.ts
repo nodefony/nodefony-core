@@ -160,6 +160,7 @@ function wire(
       retainHeldOwners: (owners) => void registry.retainOwners(owners),
       reply: (ack) => sendToServer(child, ack),
       receiveRpc: () => {},
+      receiveSignal: () => {},
       terminal,
     }),
   );
@@ -344,6 +345,7 @@ describe("superviseur — aiguillage des messages (unité)", () => {
       },
       reply: (a) => replies.push(a),
       receiveRpc: () => {},
+      receiveSignal: () => {},
       terminal,
     });
     route(statusView);
@@ -371,6 +373,7 @@ describe("superviseur — aiguillage des messages (unité)", () => {
       },
       reply: (a) => replies.push(a),
       receiveRpc: () => {},
+      receiveSignal: () => {},
       terminal: null,
     });
     expect(() => {
@@ -402,6 +405,7 @@ describe("superviseur — aiguillage des messages (unité)", () => {
       },
       reply: () => {},
       receiveRpc: () => {},
+      receiveSignal: () => {},
       terminal,
     });
     route(statusView);
@@ -425,6 +429,7 @@ describe("superviseur — aiguillage des messages (unité)", () => {
       retainHeldOwners: (owners) => retained.push(owners),
       reply: (a) => replies.push(a),
       receiveRpc: () => {},
+      receiveSignal: () => {},
       terminal,
     });
     route({ channel: DEV_CHANNEL, type: "held-owners", owners: ["frontend"] });
@@ -432,4 +437,30 @@ describe("superviseur — aiguillage des messages (unité)", () => {
     expect(replies).to.deep.equal([]);
     expect(calls).to.deep.equal([]);
   });
+
+  // #1273 — le serveur annonce le signal capté ; sans terminal aussi.
+  for (const withTerminal of [true, false]) {
+    it(`signal du serveur courant (${withTerminal ? "avec" : "sans"} terminal) : retenu, sans acquittement ni barre`, () => {
+      const { calls, terminal } = recorder();
+      const signals: NodeJS.Signals[] = [];
+      const replies: unknown[] = [];
+      const route = routeServerMessages({
+        isCurrent: () => true,
+        applyHeldPlan: () => {
+          throw new Error("jamais appelé");
+        },
+        retainHeldOwners: () => {
+          throw new Error("jamais appelé");
+        },
+        reply: (a) => replies.push(a),
+        receiveRpc: () => {},
+        receiveSignal: (signal) => signals.push(signal),
+        terminal: withTerminal ? terminal : null,
+      });
+      route({ channel: DEV_CHANNEL, type: "signal", signal: "SIGTERM" });
+      expect(signals).to.deep.equal(["SIGTERM"]);
+      expect(replies).to.deep.equal([]);
+      expect(calls).to.deep.equal([]);
+    });
+  }
 });

@@ -43,6 +43,10 @@ export interface ICrashVerdict {
  * @param signal - signal qui l'a tué (`null` s'il est sorti de lui-même).
  * @param uptimeMs - durée de vie du serveur, de son lancement à sa fin.
  * @param retries - reprises déjà comptées par l'appelant, AVANT ce verdict.
+ * @param announced - signal d'arrêt que le serveur a ANNONCÉ avoir capté
+ *   (canal `nf-dev`, type `signal`) : il en est sorti proprement, donc
+ *   `signal` vaut `null`. Ce superviseur ne l'a pas envoyé — sinon la sortie
+ *   serait sollicitée et ce verdict jamais rendu.
  * @returns la ligne à écrire, et s'il faut relancer.
  */
 export function crashVerdict(
@@ -50,7 +54,20 @@ export function crashVerdict(
   signal: NodeJS.Signals | null,
   uptimeMs: number,
   retries: number,
+  announced: NodeJS.Signals | null = null,
 ): ICrashVerdict {
+  // Signal capté puis arrêt propre : la cause est le signal, quel que soit le
+  // code de sortie. Le dire — sinon « code 0 » fait croire à une sortie
+  // ordinaire, et l'on cherche qui n'a pas honoré le signal (#1273).
+  if (signal === null && announced !== null) {
+    return {
+      message:
+        `serveur arrêté par un ${announced} venu d'un autre process — ` +
+        `sauvegarde un fichier ou /restart pour le relancer, Ctrl+C pour quitter`,
+      color: "yellow",
+      retry: false,
+    };
+  }
   const killed = signal === "SIGTERM" || signal === "SIGKILL";
   // Boot raté SÉMANTIQUE (canal = code de sortie, pas d'IPC) : le Kernel enfant
   // s'est arrêté « sans jamais démarrer » — soit aucun serveur en écoute

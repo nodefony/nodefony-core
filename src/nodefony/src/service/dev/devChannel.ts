@@ -190,6 +190,39 @@ export interface IDevRpc {
   frame: object;
 }
 
+/**
+ * Les signaux d'arrêt que le serveur annonce — ceux que `Cli.handleSignals`
+ * capte pour un arrêt propre.
+ */
+const ANNOUNCED_STOP_SIGNALS: ReadonlySet<string> = new Set([
+  "SIGINT",
+  "SIGTERM",
+  "SIGHUP",
+  "SIGQUIT",
+]);
+
+/**
+ * Ce signal est-il un signal d'arrêt que le serveur annonce ?
+ *
+ * @param value - la valeur reçue (émetteur d'évènements ou canal IPC).
+ * @returns `true` pour `SIGINT`, `SIGTERM`, `SIGHUP` ou `SIGQUIT`.
+ */
+export function isAnnouncedStopSignal(value: unknown): value is NodeJS.Signals {
+  return typeof value === "string" && ANNOUNCED_STOP_SIGNALS.has(value);
+}
+
+/**
+ * Serveur → superviseur : « je m'arrête sur ce signal ». Le serveur le capte et
+ * sort proprement en `0` : sans cette annonce, le superviseur ne verrait
+ * qu'une sortie ordinaire. Envoyé AVANT l'arrêt ; un signal que le
+ * superviseur a lui-même envoyé (rechargement, arrêt) est ignoré de son côté.
+ */
+export interface IDevSignal {
+  channel: typeof DEV_CHANNEL;
+  type: "signal";
+  signal: NodeJS.Signals;
+}
+
 /** Tout ce qui peut transiter sur le canal. */
 export type DevChannelMessage =
   | IDevStatusView
@@ -202,7 +235,8 @@ export type DevChannelMessage =
   | IDevHeldOwners
   | IDevQuestion
   | IDevAnswer
-  | IDevRpc;
+  | IDevRpc
+  | IDevSignal;
 
 /**
  * Ce que l'invite demande au serveur : les champs de
@@ -656,6 +690,7 @@ const KNOWN_TYPES: ReadonlySet<string> = new Set<DevChannelMessage["type"]>([
   "question",
   "answer",
   "rpc",
+  "signal",
 ]);
 
 /**
@@ -682,6 +717,11 @@ export function isDevChannelMessage(
   if (m.type === "resize") return isDevResize(message);
   if (m.type === "boot-step") return isBootStep(message);
   if (m.type === "runtime") return isRuntime(message);
+  if (m.type === "signal") {
+    return isAnnouncedStopSignal(
+      "signal" in message ? message.signal : undefined,
+    );
+  }
   if (m.type === "rpc") {
     const frame = "frame" in message ? message.frame : undefined;
     return typeof frame === "object" && frame !== null;

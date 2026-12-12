@@ -86,6 +86,8 @@ export interface IServerMessageRoutes {
   reply: (ack: IDevHeldPlanAck) => void;
   /** Remet une trame JSON-RPC au pair du serveur ÉMETTEUR (voie en direct). */
   receiveRpc: (frame: object) => void;
+  /** Retient le signal d'arrêt que le serveur annonce avoir capté. */
+  receiveSignal: (signal: NodeJS.Signals) => void;
   /** Le terminal en rendu humain, `null` ailleurs (`plain`, `json`, `--debug`). */
   terminal: Pick<
     DevTerminal,
@@ -118,6 +120,10 @@ export function routeServerMessages(
     }
     if (message.type === "rpc") {
       routes.receiveRpc(message.frame);
+      return;
+    }
+    if (message.type === "signal") {
+      routes.receiveSignal(message.signal);
       return;
     }
     const terminal = routes.terminal;

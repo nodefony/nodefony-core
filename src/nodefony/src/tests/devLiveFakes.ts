@@ -104,6 +104,7 @@ export function wireLive(
     retainHeldOwners: () => {},
     reply: () => {},
     receiveRpc: (frame) => peer.receive(frame),
+    receiveSignal: () => {},
     terminal: null,
   });
   endpoint.toSupervisor = (message) => {
