@@ -74,11 +74,30 @@ export function ffprobeStreams(file: string): Record<string, unknown>[] {
     : [];
 }
 
-/** Décode tout le fichier dans le vide ; rend ce que ffmpeg a écrit sur stderr (vide = sans erreur). */
+/**
+ * Décode tout le fichier dans le vide ; rend ce que ffmpeg a écrit sur stderr
+ * (vide = sans erreur). `-enc_time_base demux` : les images gardent l'horloge
+ * du fichier. Sans lui, ffmpeg les ramène au pas de la cadence devinée (1/25
+ * s) ; deux images à moins d'un demi-pas (la première d'une prise et la
+ * suivante, 20 ms) tombent dans la même case, et il dit « non monotonically
+ * increasing dts » — une erreur de SA conversion, pas du fichier, qui
+ * dépendait du hasard du minutage (un faux rouge).
+ */
 export function ffmpegDecodeErrors(file: string): string {
   const run = spawnSync(
     "ffmpeg",
-    ["-v", "error", "-xerror", "-i", file, "-f", "null", "-"],
+    [
+      "-v",
+      "error",
+      "-xerror",
+      "-i",
+      file,
+      "-enc_time_base",
+      "demux",
+      "-f",
+      "null",
+      "-",
+    ],
     { encoding: "utf8" },
   );
   return `${run.status === 0 ? "" : `code ${run.status} `}${run.stderr}`.trim();

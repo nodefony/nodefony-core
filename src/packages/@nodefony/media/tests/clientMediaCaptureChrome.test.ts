@@ -375,6 +375,36 @@ describe.skipIf(!runnable)(
         ],
         dir,
       );
+      // La source TV telle que la console la reçoit : SD 720×576 anamorphosée
+      // (SAR 64:45, affichée 1024×576), 25 i/s, une mire qui bouge.
+      ffmpeg(
+        [
+          "-f",
+          "lavfi",
+          "-i",
+          "testsrc2=size=720x576:rate=25:duration=14",
+          "-f",
+          "lavfi",
+          "-i",
+          "sine=f=440:sample_rate=48000:duration=14",
+          "-vf",
+          "setsar=64/45",
+          "-c:v",
+          "libx264",
+          "-preset",
+          "ultrafast",
+          "-pix_fmt",
+          "yuv420p",
+          "-g",
+          "25",
+          "-c:a",
+          "aac",
+          "-movflags",
+          "+faststart",
+          "sd.mp4",
+        ],
+        dir,
+      );
       // Ce que la source elle-même donne : l'écart de référence.
       const source = gaps(
         flashes(join(dir, "flash.mp4")),
@@ -1057,6 +1087,83 @@ describe.skipIf(!runnable)(
         // pas de répétition) — une MESURE, pas un seuil, sous peine de rouge
         // sur une machine chargée.
         expect(frames.length).toBeGreaterThan(20);
+      }
+    }, 120_000);
+
+    it("la source TV de la console (SD 720×576 anamorphosée, 25 i/s) sous une page qui travaille comme la console : sans prise, prise sur place, prise dans le Worker — ce que perd la `<video>` elle-même, ce que garde le fichier", async () => {
+      interface IRun {
+        mode: string;
+        shown: number;
+        lost: number;
+        frames: number;
+        dropped: number;
+        repeated: number;
+        encoding: string;
+        b64: string;
+      }
+      const runs = await run<IRun[]>(
+        `
+        ${PRELUDE}
+        const spin = (ms) => { const end = performance.now() + ms; while (performance.now() < end); };
+        // La console : un rendu à chaque image d'affichage (vumètres,
+        // interface, ~6 ms) et des mesures toutes les 50 ms (~3 ms).
+        let on = true;
+        const draw = () => { if (!on) return; spin(6); requestAnimationFrame(draw); };
+        requestAnimationFrame(draw);
+        const meters = setInterval(() => spin(3), 50);
+        const runs = [];
+        for (const mode of ["aucune", "page", "worker"]) {
+          await playing(v, "/sd.mp4");
+          await sleep(500);
+          const q0 = v.getVideoPlaybackQuality();
+          let capture = null, sink = null;
+          if (mode !== "aucune") {
+            sink = Capture.memorySink();
+            capture = Capture.createMp4Capture({ sink, audio: { node: fader, context: ctx }, video: v, worker: mode === "worker" });
+            await capture.start();
+          }
+          await sleep(8000);
+          const q1 = v.getVideoPlaybackQuality();
+          const result = capture === null ? null : await capture.stop();
+          v.pause();
+          runs.push({
+            mode,
+            shown: q1.totalVideoFrames - q0.totalVideoFrames,
+            lost: q1.droppedVideoFrames - q0.droppedVideoFrames,
+            frames: result?.frames ?? 0,
+            dropped: result?.droppedFrames ?? 0,
+            repeated: result?.repeatedFrames ?? 0,
+            encoding: result?.encoding ?? "",
+            b64: sink === null ? "" : await base64(sink.blob()),
+          });
+        }
+        on = false;
+        clearInterval(meters);
+        return runs;
+      `,
+        90_000,
+      );
+      for (const one of runs) {
+        let file = "";
+        let gaps = 0;
+        let longest = 0;
+        if (one.b64 !== "") {
+          file = keep(`sd-${one.mode}.mp4`, one.b64);
+          const video = ffprobeStreams(file).find(
+            (s) => s.codec_type === "video",
+          );
+          const ms = ffprobePackets(file)
+            .filter((p) => p.stream === video?.index)
+            .slice(1, -1)
+            .map((p) => p.duration / 90);
+          gaps = ms.filter((d) => d > 50).length;
+          longest = Math.max(...ms);
+          expect(one.encoding).toBe(one.mode);
+          expect(ffmpegDecodeErrors(file).trim()).toBe("");
+        }
+        measures.push(
+          `source TV, prise ${one.mode} : la <video> a montré ${one.shown} images en 8 s, perdu ${one.lost}${file === "" ? "" : ` ; fichier ${one.frames} images (${one.dropped} sautées, ${one.repeated} répétées), ${gaps} écarts > 50 ms, le plus long ${longest.toFixed(0)} ms`}`,
+        );
       }
     }, 120_000);
 

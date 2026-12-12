@@ -254,6 +254,8 @@ interface IEngine {
   stop(end: number, running: boolean): Promise<IEncoderStats>;
   /** Le canal à donner au processeur de son (Worker seulement). */
   readonly port: MessagePort | null;
+  /** Images sautées ICI, avant le cœur (Worker en retard) : comptées avec les siennes. */
+  readonly pageDropped: number;
   abort(): void;
 }
 
@@ -261,6 +263,7 @@ interface IEngine {
 const localEngine = (core: IEncoderCore): IEngine => ({
   inWorker: false,
   port: null,
+  pageDropped: 0,
   origin: (frame) => core.origin(frame),
   frame: (frame, timestamp) => core.frame(frame, timestamp),
   packet: (data) => core.packet(data),
@@ -382,13 +385,18 @@ const workerEngine = async (
     worker.terminate();
     channel.port2.close();
   };
+  let pageDropped = 0;
   return {
     inWorker: true,
     port: channel.port2,
+    get pageDropped() {
+      return pageDropped;
+    },
     origin: (frame) => tell({ t: "origin", frame }),
     frame(frame, timestamp) {
       // Le Worker en retard : l'image est sautée ici plutôt qu'empilée.
       if (inFlight >= IN_FLIGHT) {
+        pageDropped++;
         frame.close();
         return;
       }
@@ -836,7 +844,7 @@ export function createMp4Capture(options: IMp4CaptureOptions): IMp4Capture {
         audioCodec: audioCodec ?? "",
         videoCodec: result.videoCodec,
         frames: result.frames,
-        droppedFrames: result.dropped,
+        droppedFrames: result.dropped + engine.pageDropped,
         restarts: result.restarts,
         repeatedFrames: result.repeated,
         cues: result.cues,
