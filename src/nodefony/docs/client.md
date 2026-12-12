@@ -331,15 +331,27 @@ donc ignoré — et, en développement, la console le dit (`NodefonySocket.ts#No
 ### Ouvrir, perdre, retrouver la connexion
 
 ```mermaid
-stateDiagram-v2
-  [*] --> disconnected
-  disconnected --> connecting: connect()
-  connecting --> connected: transport ouvert (AVANT le welcome)
-  connected --> reconnecting: fermeture TRANSITOIRE (1006, 1011…)
-  reconnecting --> connected: nouvelle tentative réussie
-  connected --> error: fermeture DÉFINITIVE (1008, 1002…)
-  connected --> disconnected: disconnect()
-  error --> connecting: retryNow() après action corrective
+flowchart LR
+  D1(["disconnected"]) -->|"connect()"| C(["connecting"])
+  C -->|"transport ouvert<br/>AVANT le welcome"| K(["connected"])
+  K -->|"disconnect()"| D2(["disconnected"])
+```
+
+Une fois connecté, la connexion peut se perdre ; ce qui suit dépend du type de fermeture. Une
+fermeture **transitoire** relance la connexion :
+
+```mermaid
+flowchart LR
+  K(["connected"]) -->|"fermeture TRANSITOIRE<br/>1006, 1011…"| R(["reconnecting"])
+  R -->|"nouvelle tentative<br/>réussie"| K2(["connected"])
+```
+
+Une fermeture **définitive** s'arrête en erreur, jusqu'à une action corrective :
+
+```mermaid
+flowchart LR
+  K(["connected"]) -->|"fermeture DÉFINITIVE<br/>1008, 1002…"| E(["error"])
+  E -->|"retryNow() après<br/>action corrective"| C(["connecting"])
 ```
 
 La subtilité utile est la distinction entre fermeture **transitoire** et **définitive**.

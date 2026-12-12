@@ -51,21 +51,33 @@ Trois conséquences que tout le reste de la page décline :
 3. **Le contenu ne voyage jamais** → un cookie Nodefony ne porte ni données, ni jeton signé, ni JWT.
 
 ```mermaid
-flowchart TD
-  R["Requête HTTP ou WS"] --> I{"intent de route ?<br/>@UseSession / @Session<br/>ou cookie déjà présent"}
-  I -->|non| SKIP["aucune session<br/>0 lecture, 0 Set-Cookie"]
-  I -->|oui| C{"cookie<br/>présent ?"}
-  C -->|oui| RS["resume() → lit le store"]
-  C -->|non| CR["create() → id CSPRNG + cookie"]
-  RS --> V{"valide ?<br/>idle · absolute · strictMode"}
-  V -->|non| INV["invalidate()<br/>détruit + session neuve"]
-  V -->|oui| CTX["context.session"]
-  CR --> CTX
+flowchart LR
+  R["Requête<br/>HTTP ou WS"] --> I{"Intent de route ?<br/>@UseSession<br/>cookie présent"}
+  I -->|"non"| SKIP["Aucune session<br/>0 lecture<br/>0 Set-Cookie"]
+  I -->|"oui"| C{"Cookie<br/>présent ?"}
+  C -->|"oui"| RS["resume()<br/>lit le store"]
+  C -->|"non"| CR["create()<br/>id CSPRNG<br/>+ cookie"]
+```
+
+Une session reprise est validée avant d'arriver au contrôleur :
+
+```mermaid
+flowchart LR
+  RS["resume()"] --> V{"Valide ?<br/>idle · absolute<br/>strictMode"}
+  V -->|"non"| INV["invalidate()<br/>détruit + neuve"]
+  V -->|"oui"| CTX["context.session"]
   INV --> CTX
-  CTX --> W["controller lit / écrit"]
-  W --> S{"mutée ?"}
-  S -->|oui| WR["save() → write store"]
-  S -->|non| TO["touchIfNeeded()<br/>prolonge sans réécrire"]
+  CR["create()"] --> CTX
+```
+
+Le contrôleur lit ou écrit, puis la session est sauvée ou prolongée :
+
+```mermaid
+flowchart LR
+  CTX["context.session"] --> W["Contrôleur<br/>lit / écrit"]
+  W --> S{"Mutée ?"}
+  S -->|"oui"| WR["save()<br/>write store"]
+  S -->|"non"| TO["touchIfNeeded()<br/>prolonge sans écrire"]
 ```
 
 Le point d'activation est **unique et commun aux deux transports** : `HttpKernel.startSession()`
@@ -313,18 +325,24 @@ Source unique des défauts : le schéma Zod `sessionSchema` (`config.ts#sessionS
 réellement enregistrés (`SessionsService.initializeStorage()`, `sessions-service.ts#SessionsService.initializeStorage`).
 
 ```mermaid
-flowchart TD
-  A(["session.store = auto"]) --> F{"NF_STORE posé<br/>et enregistré ?"}
-  F -->|oui| FO["ce store<br/>(override global, bancs)"]
-  F -->|non| C{"infra cache<br/>NF_REDIS_URL ?"}
-  C -->|oui| RE["redis"]
-  C -->|non| D{"infra database<br/>NF_DATABASE_URL ?"}
-  D -->|mongo| MO["mongoose"]
-  D -->|sql| DZ["drizzle"]
-  D -->|aucune| L{"backend local<br/>persistant chargé ?"}
-  L -->|drizzle| SQ["drizzle (SQLite local)"]
-  L -->|mongoose| MG["mongoose"]
-  L -->|aucun| ME["memory (volatil)"]
+flowchart LR
+  A(["store<br/>= auto"]) --> F{"NF_STORE posé<br/>enregistré ?"}
+  F -->|"oui"| FO["Ce store<br/>(override)"]
+  F -->|"non"| C{"Infra cache<br/>NF_REDIS_URL ?"}
+  C -->|"oui"| RE["redis"]
+  C -->|"non"| D["Suite :<br/>database"]
+```
+
+Sans cache déclaré, la base de données puis le backend local décident :
+
+```mermaid
+flowchart LR
+  D{"Infra database<br/>NF_DATABASE<br/>_URL ?"} -->|"mongo"| MO["mongoose"]
+  D -->|"sql"| DZ["drizzle"]
+  D -->|"aucune"| L{"Backend local<br/>persistant ?"}
+  L -->|"drizzle"| SQ["drizzle<br/>SQLite local"]
+  L -->|"mongoose"| MG["mongoose"]
+  L -->|"aucun"| ME["memory<br/>volatil"]
 ```
 
 Deux comportements à connaître :

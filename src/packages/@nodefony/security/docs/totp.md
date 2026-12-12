@@ -45,22 +45,30 @@ regardent la même horloge, et calculent le même code chacun de leur côté. Se
 qu'on détient `K` — sans jamais le transmettre.
 
 ```mermaid
-flowchart TD
+flowchart LR
   subgraph ENR["1 · Enrôlement (une fois)"]
-    E1["POST …/totp/enroll<br/>secret aléatoire 160 bits"] --> E2["secret CHIFFRÉ au repos<br/>AES-256-GCM · confirmedAt = null"]
-    E2 --> E3["QR otpauth:// scanné par l'app<br/>(secret en clair = SEUL moment)"]
-    E3 --> E4["POST …/totp/confirm (1ᵉʳ code)<br/>→ 2FA actif + codes de récupération"]
+    E1["POST …/totp/enroll<br/>secret 160 bits"] --> E2["secret CHIFFRÉ<br/>AES-256-GCM<br/>confirmedAt = null"]
+    E2 --> E3["QR otpauth://<br/>secret en clair<br/>SEUL moment"]
+    E3 --> E4["POST …/totp/confirm<br/>1ᵉʳ code : 2FA actif<br/>+ codes récup."]
   end
+```
+
+```mermaid
+flowchart LR
   subgraph LOG["2 · Login (à chaque connexion)"]
-    L1["POST …/auth/login<br/>identifiant + mot de passe"] --> L2{"2FA activé ?"}
-    L2 -->|non| OK1["200 · session ouverte"]
-    L2 -->|oui| L3["202 mfaRequired<br/>défi PENDING · identité NON posée"]
-    L3 --> L4["POST …/auth/login/totp<br/>code à 6 chiffres"]
-    L4 --> L5{"code TOTP valide ?<br/>fenêtre ±1 pas · jamais rejoué"}
-    L5 -->|oui| OK2["200 · session ouverte"]
-    L5 -->|non| L6{"code de récupération ?"}
-    L6 -->|oui| OK3["200 · code consommé (usage unique)"]
-    L6 -->|non| KO["401 · message uniforme"]
+    L1["POST …/auth/login<br/>identifiant + mdp"] --> L2{"2FA activé ?"}
+    L2 -->|non| OK1["200<br/>session ouverte"]
+    L2 -->|oui| L3["202 mfaRequired<br/>défi PENDING<br/>identité NON posée"]
+  end
+```
+
+```mermaid
+flowchart LR
+  subgraph LOT["2 · Login — second facteur (POST …/login/totp)"]
+    L5{"code TOTP valide ?<br/>±1 pas · jamais rejoué"} -->|oui| OK2["200<br/>session ouverte"]
+    L5 -->|non| L6{"code de<br/>récupération ?"}
+    L6 -->|oui| OK3["200 · code consommé<br/>(usage unique)"]
+    L6 -->|non| KO["401<br/>message uniforme"]
   end
 ```
 

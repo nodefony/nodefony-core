@@ -40,17 +40,22 @@ source: "src/packages/@nodefony/security/docs/cors.md"
 ## 🧠 Le modèle mental — deux moments, une allowlist
 
 ```mermaid
-flowchart TD
-  REQ["Requête avec un en-tête Origin"] --> WS{"réponse HTTP ?"}
-  WS -->|non = WebSocket| SKIP["no-op — le WS a sa propre garde<br/>(checkWebsocketOrigin, anti-CSWSH)"]
-  WS -->|oui| PF{"preflight ?<br/>OPTIONS + Access-Control-Request-Method"}
-  PF -->|oui| PH["Cors.preflightHeaders(origin)"]
-  PF -->|non = requête réelle| AH["Cors.actualHeaders(origin)"]
-  PH --> WL{"origine dans l'allowlist ?"}
-  AH --> WL
-  WL -->|non| NONE["null → AUCUN en-tête posé<br/>le navigateur bloque, 0 info divulguée"]
-  WL -->|oui| SET["Access-Control-Allow-*<br/>+ Vary: Origin si l'origine est reflétée"]
-  PH --> C204["204 — court-circuit total :<br/>ni routing, ni parse, ni authentification"]
+flowchart LR
+  WS{"Origin présent :<br/>réponse HTTP ?"} -->|"non = WebSocket"| SKIP["no-op<br/>garde propre"]
+  WS -->|oui| PF{"preflight ?<br/>OPTIONS +<br/>Request-Method"}
+  PF -->|oui| PH["preflightHeaders<br/>(origin)"]
+  PF -->|"non = réelle"| AH["actualHeaders<br/>(origin)"]
+```
+
+La politique décide ensuite des en-têtes :
+
+```mermaid
+flowchart LR
+  PH["preflightHeaders<br/>(origin)"] --> WL{"origine dans<br/>l'allowlist ?"}
+  AH["actualHeaders<br/>(origin)"] --> WL
+  WL -->|non| NONE["null : aucun en-tête<br/>0 info divulguée"]
+  WL -->|oui| SET["Access-Control-Allow-*<br/>+ Vary: Origin"]
+  PH --> C204["204 court-circuit :<br/>ni routing ni auth"]
 ```
 
 Deux moments distincts, une seule allowlist. Le **preflight** est l'`OPTIONS` que le navigateur envoie

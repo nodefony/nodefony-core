@@ -37,24 +37,40 @@ source: "src/packages/@nodefony/security/docs/csrf.md"
 ## 🧠 Le modèle mental — deux couches, zéro friction la plupart du temps
 
 ```mermaid
-flowchart TD
-  REQ["requête entrante"] --> M{"méthode sûre ?<br/>GET/HEAD/OPTIONS/TRACE"}
-  M -->|"oui — 0 coût<br/>(+ @CsrfProtect : émettre le token)"| PASS["laisser passer"]
-  M -->|non = mutation| TO{"origine de confiance ?<br/>trustedOrigins ∪ CORS"}
-  TO -->|oui| PASS
-  TO -->|non| FM{"Sec-Fetch-Site ?"}
-  FM -->|same-origin / none| CP
-  FM -->|same-site| SS{"strictSameSite ?"}
-  SS -->|non| CP
-  SS -->|oui| B403["403"]
-  FM -->|cross-site| B403
-  FM -->|absent / inconnu| FB{"Origin/Referer<br/>same-host ?"}
-  FB -->|oui, ou non-navigateur| CP
-  FB -->|non| B403
-  CP{"route @CsrfProtect ?"} -->|oui| DS["exiger le token double-submit<br/>(en-tête ≡ cookie + HMAC)"]
+flowchart LR
+  M{"méthode sûre ?<br/>(GET, HEAD,<br/>OPTIONS, TRACE)"} -->|"oui"| P1["passe, 0 coût<br/>+ token si @CsrfProtect"]
+  M -->|"mutation"| TO{"origine de confiance ?<br/>trustedOrigins ∪ CORS"}
+  TO -->|oui| P2["laisser passer"]
+  TO -->|non| NX["→ provenance"]
+```
+
+Si l'origine n'est pas de confiance, la provenance tranche :
+
+```mermaid
+flowchart LR
+  FM{"Sec-Fetch-Site ?"} -->|"same-origin<br/>ou none"| CP["couche<br/>token"]
+  FM -->|"same-site"| SS{"strictSameSite<br/>activé ?"}
+  SS -->|"non"| CP
+  SS -->|"oui"| B1["403"]
+  FM -->|"cross-site"| B2["403"]
+```
+
+Si Sec-Fetch-Site est absent ou inconnu, on se rabat sur Origin et Referer :
+
+```mermaid
+flowchart LR
+  AB["Sec-Fetch-Site<br/>absent / inconnu"] --> FB{"Origin / Referer<br/>same-host ?<br/>(non-navigateur : oui)"} -->|"oui"| CP["→ couche token"]
+  FB -->|"non"| B3["403"]
+```
+
+Enfin la couche token, seulement sur les routes décorées :
+
+```mermaid
+flowchart LR
+  CP{"route<br/>@CsrfProtect ?"} -->|oui| DS["token double-submit<br/>en-tête ≡ cookie + HMAC"]
   CP -->|non| OK["→ contrôleur"]
-  DS -->|valide| OK
-  DS -->|absent / invalide| B403
+  DS -->|valide| OK2["→ contrôleur"]
+  DS -->|"absent / invalide"| B4["403"]
 ```
 
 La couche 1 (provenance) est **globale et active par défaut** ; la couche 2 (token) n'est payée que

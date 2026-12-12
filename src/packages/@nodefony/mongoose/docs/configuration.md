@@ -41,17 +41,21 @@ Une valeur de configuration traverse **six étapes** avant d'ouvrir une connexio
 écraser la précédente ; la dernière gèle le résultat.
 
 ```mermaid
-flowchart TD
-  D["1 · Défauts d'usine<br/>schéma Zod du module"] --> U["2 · Ta config d'app<br/>use('@nodefony/mongoose', …)"]
-  U --> O["3 · Override d'un autre module<br/>clé module-mongoose"]
-  O --> E["4 · Env<br/>NF_MONGODB_DEBUG · NF__MONGOOSE__…"]
-  E --> Z["5 · Validation Zod<br/>types, bornes, défauts manquants"]
-  Z --> V["6 · Adresse de la base<br/>MONGODB_URI · NF_DATABASE_URL"]
-  V --> F["Object.freeze<br/>config immuable"]
-  F --> S["MongooseService<br/>1 connexion par connecteur"]
-  S --> DB[("MongoDB")]
+flowchart LR
+  D["1 · Défauts<br/>schéma Zod"] --> U["2 · Config d'app<br/>use(…)"]
+  U --> O["3 · Override<br/>autre module"]
+  O --> E["4 · Env<br/>NF__…"]
+```
 
-  Z -. config invalide .-> KO["Boot interrompu<br/>message de champ précis"]
+Ce résultat passe ensuite à la validation, puis à l'adresse de la base.
+
+```mermaid
+flowchart LR
+  Z["5 · Validation<br/>Zod"] --> V["6 · Adresse<br/>de la base"]
+  V --> F["freeze<br/>immuable"]
+  F --> S["Mongoose<br/>Service"]
+  S --> DB[("MongoDB")]
+  Z -. invalide .-> KO["Boot<br/>interrompu"]
 ```
 
 Deux choses se lisent sur ce schéma, et elles expliquent presque tous les comportements de la page :

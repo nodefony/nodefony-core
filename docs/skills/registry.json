@@ -6257,6 +6257,10 @@
             ],
             "options": [
               {
+                "flag": "--help",
+                "help": ""
+              },
+              {
                 "flag": "--instructions",
                 "help": ""
               },
@@ -6377,7 +6381,15 @@
                 "help": ""
               },
               {
+                "flag": "--help",
+                "help": ""
+              },
+              {
                 "flag": "--only",
+                "help": ""
+              },
+              {
+                "flag": "--out",
                 "help": ""
               },
               {

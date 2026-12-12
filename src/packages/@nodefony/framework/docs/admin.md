@@ -43,19 +43,19 @@ Sépare **qui produit** la donnée (un module, sans rien savoir du transport) de
 vit au plus bas niveau (le core), le montage vit dans le framework.
 
 ```mermaid
-flowchart TD
-  subgraph P["Producteurs — IAdminApi (n'importe quel niveau de la pile)"]
-    K["kernel"]
-    H["http"]
-    S["security"]
-    O["orm"]
-  end
-  P -->|"register()"| AB["AdminBroker<br/>@nodefony/framework"]
-  AB -->|"mountAll() → Router.createRoute"| RT["routes<br/>/nodefony/&lt;ns&gt;/api/*"]
-  RT --> AC["AdminApiController.dispatch<br/>(pont unique, N endpoints)"]
-  AC -->|"RBAC + idempotence"| HDL["handler(IAdminRequest)"]
-  HDL -->|"JSON sérialisable"| OUT["HTTP renderJson<br/>ou frame WS-RPC"]
-  ST["Studio (vue)"] -.->|"consomme, ne possède pas"| RT
+flowchart LR
+  P["Producteurs IAdminApi<br/>kernel · http<br/>security · orm"] -->|"register()"| AB["AdminBroker<br/>@nodefony/framework"]
+  AB -->|"mountAll()"| RT["Routes<br/>/nodefony/ns/api/*"]
+  ST["Studio (vue)"] -.->|"consomme"| RT
+```
+
+Chaque route passe ensuite par le pont unique :
+
+```mermaid
+flowchart LR
+  RT["Routes<br/>/nodefony/ns/api/*"] --> AC["AdminApiController<br/>dispatch"]
+  AC -->|"RBAC + idempotence"| HDL["handler<br/>IAdminRequest"]
+  HDL -->|"JSON"| OUT["renderJson<br/>ou WS-RPC"]
 ```
 
 Trois idées à retenir :

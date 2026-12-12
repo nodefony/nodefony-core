@@ -31,18 +31,22 @@ Une route, c'est un **motif d'URL** + des **contraintes** (méthode, domaine, so
 dans leur **ordre de déclaration**, et la parcourt jusqu'au premier motif satisfait.
 
 ```mermaid
-flowchart TD
-  REQ["Requête HTTP<br/>ou handshake WS"] --> CP["pathname normalisé<br/>(slash final retiré)"]
-  CP --> IDX{"index de routes"}
-  IDX -->|"chemin littéral"| LIT["candidates O(1)<br/>Map path → routes"]
-  IDX -->|"{var} · * · regex"| DYN["scan ordonné"]
-  LIT --> P1["PASSE 1 — 1er match gagne<br/>chemin › vhost › méthode"]
-  DYN --> P1
-  P1 -->|"match"| OK["Resolver : route + variables<br/>→ contrôleur → action"]
+flowchart LR
+  REQ["Requête HTTP<br/>ou handshake WS"] --> CP["Pathname<br/>normalisé"]
+  CP --> IDX{"Index<br/>de routes"}
+  IDX -->|"littéral"| LIT["Map<br/>path → routes<br/>O(1)"]
+  IDX -->|"dynamique"| DYN["Scan ordonné<br/>{var} · * · regex"]
+```
+
+Les deux voies alimentent la passe 1 : le premier match gagne, en comparant chemin, puis vhost, puis méthode.
+
+```mermaid
+flowchart LR
+  P1["Passe 1<br/>1er match gagne"] -->|"match"| OK["Resolver<br/>route + variables<br/>→ contrôleur"]
   P1 -->|"vhost interdit"| E403["403"]
-  P1 -->|"aucun match"| P2["PASSE 2 — ce chemin existe-t-il<br/>pour une AUTRE méthode ?"]
-  P2 -->|"oui"| E405["405 + en-tête Allow agrégé"]
-  P2 -->|"non"| FB["fichiers statiques<br/>puis 404"]
+  P1 -->|"aucun match"| P2{"Passe 2 :<br/>autre méthode ?"}
+  P2 -->|"oui"| E405["405 + Allow<br/>agrégé"]
+  P2 -->|"non"| FB["Statiques<br/>puis 404"]
 ```
 
 Trois faits à retenir avant tout le reste :
