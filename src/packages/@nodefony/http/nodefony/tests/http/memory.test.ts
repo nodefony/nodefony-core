@@ -852,10 +852,13 @@ afterAll(async () => {
  * scénario en ouvre 1 750 (250 × 7 paliers) : 2 000 par scénario, mesurés une
  * fois pour `PORT_BATCH` scénarios — la mesure coûte une seconde de `netstat`
  * sous Windows, et un port rendu entre deux mesures ne fait qu'ajouter de la
- * marge.
+ * marge. `PORT_RESERVE` couvre l'écart entre le relevé et la plage réellement
+ * disponible : la forge a refusé un `connect` avec ~5 300 ports nominalement
+ * libres (plages réservées par le système, que le relevé ne retranche pas).
  */
-const PORT_BATCH = 3;
-const PORTS_NEEDED = PORT_BATCH * 2_000;
+const PORT_BATCH = 2;
+const PORT_RESERVE = 4_000;
+const PORTS_NEEDED = PORT_BATCH * 2_000 + PORT_RESERVE;
 let scenariosSinceMeasure = PORT_BATCH;
 
 // Attendre le FAIT (des ports rendus), jamais un délai fixe — avant le
