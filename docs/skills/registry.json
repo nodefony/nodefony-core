@@ -10573,7 +10573,7 @@
       "name": "nodefony-release",
       "summary": "Conduire une publication npm de Nodefony (N paquets verrouillés sur la même version) : quelle commande lancer, dans quel ordre, ce que chaque garde refuse, comment lire un échec.",
       "family": "Publier et distribuer",
-      "version": "2.4.0",
+      "version": "2.4.1",
       "keywords": [
         "release:pack",
         "release:smoke",
@@ -10603,13 +10603,15 @@
       ],
       "description": "Conduire une publication npm de Nodefony (N paquets verrouillés sur la même version) : quelle commande lancer, dans quel ordre, ce que chaque garde refuse, comment lire un échec. La chaîne appartient au PRODUIT (`npm run release`, `release:pack`, `release:smoke`) ; ce skill porte le raisonnement — une version publiée est BRÛLÉE, npm ne connaît pas la transaction, et ce qu'un dépôt voit de lui-même n'est pas ce qu'un installeur reçoit. À charger AVANT de publier ou de toucher à la surface publiée (`exports`, `files`, `peerDependencies`, gabarits d'application). Plan : `docs/release/nodefony-10.md`. Déclencheurs : \"publier sur npm\", \"faire une release\", \"préparer la publication\", \"puis-je publier ?\", \"estampiller la version\", \"changelog de la release\", \"ordre de publication\", \"packager les paquets\", \"smoke test release\", \"tester l'installation depuis les tarballs\", \"est-ce que le paquet publié marche ?\", \"surface npm\", \"types publiés\", \"tarball\", \"trusted publishing\", \"ENEEDAUTH\", \"avant de publier\".",
       "cost": {
-        "bodyLines": 539,
-        "approxTokens": 11373
+        "bodyLines": 463,
+        "approxTokens": 9697
       },
       "requires": [],
       "resources": {
-        "references": [],
-        "referenceFilesTotal": 0,
+        "references": [
+          "pieges.md"
+        ],
+        "referenceFilesTotal": 1,
         "scripts": [
           {
             "path": "scripts/compare-dts-exports.mjs",
@@ -10705,8 +10707,8 @@
           },
           {
             "key": "corps < 500 lignes",
-            "ok": false,
-            "detail": "539",
+            "ok": true,
+            "detail": "463",
             "advisory": true
           }
         ]
