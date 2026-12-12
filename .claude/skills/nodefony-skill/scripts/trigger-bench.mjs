@@ -245,6 +245,14 @@ const CASES = [
   ["ajoute un flux temps réel", "nodefony-add-realtime-channel"],
   ["mon canal websocket est public", "nodefony-add-realtime-channel"],
   ["afficher qui est en ligne dans le salon", "nodefony-add-realtime-presence"],
+  ["quoi importer de nodefony dans une page", "nodefony-client"],
+  [
+    "has no exported member NodefonySocket dans mon composant",
+    "nodefony-client",
+  ],
+  ["deux connexions WebSocket ouvertes pour la même page", "nodefony-client"],
+  ["ranger un service du navigateur dans le noyau client", "nodefony-client"],
+  ["partager une règle entre la page et le serveur", "nodefony-client"],
   [
     "combien de spectateurs regardent la partie",
     "nodefony-add-realtime-presence",

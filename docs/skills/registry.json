@@ -2,8 +2,8 @@
   "schema": "nodefony.skills-registry/1",
   "standard": "agent-skills",
   "generatedBy": ".claude/skills/nodefony-skill/scripts/skills-doc.mjs",
-  "generatedAt": "2026-12-11",
-  "count": 45,
+  "generatedAt": "2026-12-12",
+  "count": 46,
   "repoScripts": [
     {
       "path": "scripts/lib/conformance-verdict.mjs",
@@ -3473,7 +3473,7 @@
       "testedBy": []
     }
   ],
-  "conformant": 45,
+  "conformant": 46,
   "skills": [
     {
       "name": "nodefony-browser",
@@ -6647,7 +6647,7 @@
       "name": "nodefony-frontend-dev",
       "summary": "Kit de dev FRONT de Nodefony — full-stack côté client : isomorphisme (`nodefony` partagé front/back), socket client (`NodefonySocket`, hooks React), builder Vite + HMR (`@nodefony/frontend`, React/Vue/Angular), data-plane BFF (`ApiClient`/`useResource`), connexion sans interface (`NodefonyLogin`), RBAC isomorphe, ergonomie/a11y/perf (bundlés offline), et vérification d'une modif front — sans navigateur (transform Vite en `curl`, purge du prébundle) ou à l'écran → `nodefony-browser`.",
       "family": "Développer le framework",
-      "version": "1.3.2",
+      "version": "1.3.3",
       "keywords": [
         "nodefony",
         "NodefonySocket",
@@ -6686,8 +6686,8 @@
       ],
       "description": "Kit de dev FRONT de Nodefony — full-stack côté client : isomorphisme (`nodefony` partagé front/back), socket client (`NodefonySocket`, hooks React), builder Vite + HMR (`@nodefony/frontend`, React/Vue/Angular), data-plane BFF (`ApiClient`/`useResource`), connexion sans interface (`NodefonyLogin`), RBAC isomorphe, ergonomie/a11y/perf (bundlés offline), et vérification d'une modif front — sans navigateur (transform Vite en `curl`, purge du prébundle) ou à l'écran → `nodefony-browser`. Studio → `nodefony-studio-dev` ; scaffold front → `nodefony-create-frontend-module` ; back → `nodefony-framework-dev`. Déclencheurs : \"dev front nodefony\", \"page de connexion\", \"formulaire de login\", \"isomorphisme\", \"socket client\", \"NodefonySocket\", \"useNodefony\", \"hooks realtime\", \"HMR\", \"Vite nodefony\", \"ApiClient\", \"useResource\", \"data plane front\", \"BFF\", \"RBAC front\", \"accessibilité front\", \"perf front\", \"vérifie le front\", \"ma modif front passe ?\", \"transform Vite\", \"prébundle Vite périmé\".",
       "cost": {
-        "bodyLines": 117,
-        "approxTokens": 3481
+        "bodyLines": 123,
+        "approxTokens": 3599
       },
       "requires": [
         "serveur UP"
@@ -6805,7 +6805,7 @@
           {
             "key": "corps < 500 lignes",
             "ok": true,
-            "detail": "117",
+            "detail": "123",
             "advisory": true
           }
         ]
@@ -13242,7 +13242,7 @@
       "name": "nodefony-add-realtime-binary",
       "summary": "Fait passer des octets sur la socket Nodefony — mesures de capteurs, image, audio, état de jeu compact, document partagé — par le codec CBOR négocié et un `Uint8Array` dans la charge d'un canal, sous les mêmes gardes que le texte, au lieu de base64, d'un en-tête binaire maison ou d'un WebSocket brut.",
       "family": "Autres",
-      "version": "1.1.0",
+      "version": "1.1.1",
       "keywords": [
         "Uint8Array",
         "nodefony-add-realtime-channel"
@@ -13268,8 +13268,8 @@
       ],
       "description": "Fait passer des octets sur la socket Nodefony — mesures de capteurs, image, audio, état de jeu compact, document partagé — par le codec CBOR négocié et un `Uint8Array` dans la charge d'un canal, sous les mêmes gardes que le texte, au lieu de base64, d'un en-tête binaire maison ou d'un WebSocket brut. Dit QUAND le binaire gagne et quand il perd, chiffres mesurés à l'appui, comment représenter la donnée (tableau typé, bits tassés, réduction côté serveur), et ce qui rate sans un message. À charger AVANT de mettre des octets, un tableau typé ou un flux audio/vidéo dans un canal, ou de choisir un codec. Le canal lui-même relève de `nodefony-add-realtime-channel`. Déclencheurs : \"envoyer des octets\", \"binaire\", \"données binaires\", \"CBOR\", \"Uint8Array\", \"Float32Array\", \"tableau typé\", \"base64\", \"envoyer une image\", \"audio sur la socket\", \"flux de capteurs\", \"trames trop grosses\", \"réduire la bande passante\", \"mes octets arrivent en objet\", \"$bytes\", \"codec\", \"onRealtimeBinary\".",
       "cost": {
-        "bodyLines": 284,
-        "approxTokens": 4616
+        "bodyLines": 287,
+        "approxTokens": 4658
       },
       "requires": [],
       "resources": {
@@ -13343,7 +13343,7 @@
           {
             "key": "corps < 500 lignes",
             "ok": true,
-            "detail": "284",
+            "detail": "287",
             "advisory": true
           }
         ]
@@ -13357,7 +13357,7 @@
       "name": "nodefony-add-realtime-channel",
       "summary": "Branche le temps réel d'une application Nodefony par ses briques — canal, route appelée par la socket, entrée client, action, canal personnel, flux SSE, contrat typé — au lieu d'un WebSocket ou d'un contrôle d'accès écrits à la main.",
       "family": "Autres",
-      "version": "3.2.0",
+      "version": "3.2.1",
       "keywords": [
         "nodefony-add-realtime-presence",
         "nodefony-add-realtime-binary"
@@ -13384,7 +13384,7 @@
       "description": "Branche le temps réel d'une application Nodefony par ses briques — canal, route appelée par la socket, entrée client, action, canal personnel, flux SSE, contrat typé — au lieu d'un WebSocket ou d'un contrôle d'accès écrits à la main. Part du besoin (chat, salon privé, jeu, sondes, notification, tâche longue), mène à la ligne, à l'exemple exécuté et à son test, dit qui a le droit de LIRE et d'ÉCRIRE, et porte la production : plusieurs serveurs, reconnexion, redéploiement, révocation. À charger AVANT d'écrire un canal, un abonnement ou un flux. Qui est en ligne → `nodefony-add-realtime-presence` ; des octets → `nodefony-add-realtime-binary`. Déclencheurs : \"temps réel\", \"websocket\", \"canal\", \"push\", \"chat\", \"salon privé\", \"exclure un membre\", \"l'exclu revient\", \"réserver un canal à un rôle\", \"mon canal est public\", \"prévenir un utilisateur\", \"progression d'une tâche\", \"SSE\", \"tableau de bord en direct\", \"-32601\", \"ça marche en local, plus en cluster\", \"le canal ne répond jamais\".",
       "cost": {
         "bodyLines": 499,
-        "approxTokens": 8389
+        "approxTokens": 8409
       },
       "requires": [],
       "resources": {
@@ -13472,7 +13472,7 @@
       "name": "nodefony-add-realtime-presence",
       "summary": "Affiche qui est là sur un canal temps réel Nodefony — qui est en ligne dans un salon, combien de spectateurs, dans combien d'onglets — par l'option de présence que le framework tient lui-même, au lieu d'une liste de connectés écrite à la main qui ment dès deux serveurs.",
       "family": "Autres",
-      "version": "1.2.1",
+      "version": "1.2.2",
       "keywords": [
         "nodefony-add-realtime-channel"
       ],
@@ -13493,8 +13493,8 @@
       ],
       "description": "Affiche qui est là sur un canal temps réel Nodefony — qui est en ligne dans un salon, combien de spectateurs, dans combien d'onglets — par l'option de présence que le framework tient lui-même, au lieu d'une liste de connectés écrite à la main qui ment dès deux serveurs. Mène de la ligne à déclarer à l'écran (React, Vue, Angular, Svelte) et à son test, et porte ce qui ne se voit qu'en production : plusieurs serveurs, rechargement de page, redéploiement, salon de mille personnes. À charger AVANT d'écrire une liste de présents, un compteur de spectateurs ou un indicateur « en ligne ». Le canal lui-même (le créer, le protéger) relève de `nodefony-add-realtime-channel`. Déclencheurs : \"qui est en ligne ?\", \"afficher les connectés\", \"liste des présents\", \"combien de spectateurs\", \"indicateur en ligne\", \"statut en ligne\", \"Untel est en train d'écrire\", \"la liste clignote quand je recharge\", \"les présents ne sont pas les mêmes sur deux serveurs\", \"présence\", \"presence\", \"onPresence\", \"useNodefonyPresence\".",
       "cost": {
-        "bodyLines": 325,
-        "approxTokens": 5149
+        "bodyLines": 328,
+        "approxTokens": 5191
       },
       "requires": [],
       "resources": {
@@ -13565,7 +13565,7 @@
           {
             "key": "corps < 500 lignes",
             "ok": true,
-            "detail": "325",
+            "detail": "328",
             "advisory": true
           }
         ]
@@ -13685,7 +13685,7 @@
       "name": "nodefony-authentication",
       "summary": "Établit QUI est l'utilisateur d'une application Nodefony par ce que le framework sert déjà — page /login et son habillage, client NodefonyLogin, route me, second facteur, connexion récente, retour sûr après connexion, fournisseurs (Keycloak, GitHub), jeton d'un programme — au lieu de le réécrire.",
       "family": "Autres",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "keywords": [],
       "triggers": [
         "ajoute une page de connexion",
@@ -13707,8 +13707,8 @@
       ],
       "description": "Établit QUI est l'utilisateur d'une application Nodefony par ce que le framework sert déjà — page /login et son habillage, client NodefonyLogin, route me, second facteur, connexion récente, retour sûr après connexion, fournisseurs (Keycloak, GitHub), jeton d'un programme — au lieu de le réécrire. À charger AVANT d'écrire un formulaire de connexion, une redirection après login, une lecture de session ou un appel d'API depuis un script. Ce qu'un utilisateur connecté a le DROIT de faire → nodefony-protect-route. Déclencheurs : \"ajoute une page de connexion\", \"formulaire de login\", \"se connecter\", \"second facteur\", \"TOTP\", \"MFA\", \"exiger une connexion récente\", \"ramener l'utilisateur après la connexion\", \"?from=\", \"qui est connecté\", \"déconnexion\", \"Keycloak\", \"se connecter avec GitHub\", \"mon script doit appeler l'API sans formulaire\", \"jeton d'accès\", \"202 au login\".",
       "cost": {
-        "bodyLines": 220,
-        "approxTokens": 3428
+        "bodyLines": 223,
+        "approxTokens": 3470
       },
       "requires": [],
       "resources": {
@@ -13779,7 +13779,7 @@
           {
             "key": "corps < 500 lignes",
             "ok": true,
-            "detail": "220",
+            "detail": "223",
             "advisory": true
           }
         ]
@@ -14094,10 +14094,123 @@
       }
     },
     {
+      "name": "nodefony-client",
+      "summary": "Carte de la lib cliente d'une application Nodefony — ce qui tourne dans la page : noyau client et ses services, socket temps réel, flux SSE, connexion, rôles, CBOR, journaux remontés, et les liaisons React, Vue, Svelte et Angular.",
+      "family": "Autres",
+      "version": "1.0.0",
+      "keywords": [
+        "nodefony/client",
+        "nodefony"
+      ],
+      "triggers": [
+        "code front",
+        "quoi importer dans une page",
+        "côté client",
+        "nodefony/client",
+        "NodefonySocket",
+        "noyau client",
+        "NodefonyKernel",
+        "service du navigateur",
+        "isomorphe",
+        "partager du code avec le serveur",
+        "hook React",
+        "composable Vue",
+        "Svelte",
+        "Angular",
+        "la socket ne reçoit rien",
+        "deux connexions WebSocket",
+        "has no exported member",
+        "rôles dans l'interface"
+      ],
+      "description": "Carte de la lib cliente d'une application Nodefony — ce qui tourne dans la page : noyau client et ses services, socket temps réel, flux SSE, connexion, rôles, CBOR, journaux remontés, et les liaisons React, Vue, Svelte et Angular. Dit quelle entrée importer (`nodefony/client`, jamais `nodefony` dans une page), quelle brique prendre, ce qui est partagé avec le serveur, ce qui rate sans un message, et où lire le détail installé. À charger AVANT d'écrire du code qui s'exécute dans le navigateur. Déclencheurs : \"code front\", \"quoi importer dans une page\", \"côté client\", \"nodefony/client\", \"NodefonySocket\", \"noyau client\", \"NodefonyKernel\", \"service du navigateur\", \"isomorphe\", \"partager du code avec le serveur\", \"hook React\", \"composable Vue\", \"Svelte\", \"Angular\", \"la socket ne reçoit rien\", \"deux connexions WebSocket\", \"has no exported member\", \"rôles dans l'interface\".",
+      "cost": {
+        "bodyLines": 302,
+        "approxTokens": 5907
+      },
+      "requires": [],
+      "resources": {
+        "references": [],
+        "referenceFilesTotal": 0,
+        "scripts": []
+      },
+      "related": [
+        "nodefony-browser"
+      ],
+      "conformance": {
+        "ok": true,
+        "checks": [
+          {
+            "key": "name conforme et égal au dossier",
+            "ok": true,
+            "detail": null,
+            "advisory": false
+          },
+          {
+            "key": "en-tête analysable par un vrai parseur YAML",
+            "ok": true,
+            "detail": null,
+            "advisory": false
+          },
+          {
+            "key": "description de 1 à 1024 caractères",
+            "ok": true,
+            "detail": "879",
+            "advisory": false
+          },
+          {
+            "key": "aucun champ hors standard",
+            "ok": true,
+            "detail": null,
+            "advisory": false
+          },
+          {
+            "key": "compatibility ≤ 500 caractères (si présent)",
+            "ok": true,
+            "detail": "absent",
+            "advisory": false
+          },
+          {
+            "key": "dossier de ressources nommé `references/`",
+            "ok": true,
+            "detail": null,
+            "advisory": false
+          },
+          {
+            "key": "aucun renvoi vers un skill inexistant",
+            "ok": true,
+            "detail": null,
+            "advisory": false
+          },
+          {
+            "key": "aucun renvoi vers une ressource inexistante",
+            "ok": true,
+            "detail": null,
+            "advisory": false
+          },
+          {
+            "key": "aucun numéro de ticket dans la prose",
+            "ok": true,
+            "detail": null,
+            "advisory": false
+          },
+          {
+            "key": "corps < 500 lignes",
+            "ok": true,
+            "detail": "302",
+            "advisory": true
+          }
+        ]
+      },
+      "links": {
+        "source": "src/packages/@nodefony/devkit/skills/nodefony-client/SKILL.md",
+        "doc": "docs/skills/nodefony-client.md"
+      }
+    },
+    {
       "name": "nodefony-dev",
       "summary": "Conduit une tâche de développement de bout en bout dans une application Nodefony — comprendre le code en place, choisir la bonne façade, générer plutôt qu'écrire à la main, retrouver la référence installée qu'une recherche ordinaire ne voit pas, puis prouver que c'est fait — et se charge AVANT la première modification, quelle que soit la tâche.",
       "family": "Autres",
-      "version": "1.4.1",
+      "version": "1.4.2",
       "keywords": [],
       "triggers": [
         "je veux ajouter une fonctionnalité",
@@ -14117,8 +14230,8 @@
       ],
       "description": "Conduit une tâche de développement de bout en bout dans une application Nodefony — comprendre le code en place, choisir la bonne façade, générer plutôt qu'écrire à la main, retrouver la référence installée qu'une recherche ordinaire ne voit pas, puis prouver que c'est fait — et se charge AVANT la première modification, quelle que soit la tâche. Les gestes spécialisés ont leur propre skill (ressource REST, service, canal temps réel, garde de route, migration de schéma, écran vu au navigateur) ; celui-ci porte la conduite commune, les pièges du serveur et du front, et dit lequel prendre. Déclencheurs : \"je veux ajouter une fonctionnalité\", \"comment on code dans ce framework\", \"par où je commence\", \"où est la doc de ça\", \"comment ça marche ici\", \"avant de coder\", \"est-ce que j'écris ça à la main\", \"comment vérifier que c'est bon\", \"mon changement est-il fini\", \"je ne trouve rien sur ce sujet\", \"ce n'est pas documenté\", \"je touche au frontend\", \"mon composant charge des données\", \"mon écran n'affiche rien\".",
       "cost": {
-        "bodyLines": 495,
-        "approxTokens": 8691
+        "bodyLines": 496,
+        "approxTokens": 8719
       },
       "requires": [],
       "resources": {
@@ -14230,7 +14343,7 @@
           {
             "key": "corps < 500 lignes",
             "ok": true,
-            "detail": "495",
+            "detail": "496",
             "advisory": true
           }
         ]
@@ -14479,7 +14592,7 @@
       "name": "nodefony-notification",
       "summary": "Envoie un message depuis une application Nodefony par `@nodefony/notification` : courriel (gabarit généré, traduit, contrôlé), notification dans l'application (`inApp`), messagerie d'équipe (`chat` : Slack, Teams, Discord), notification du navigateur (`webPush`, VAPID), SMS et poussée vers une application mobile (`sms`, `mobilePush` : brancher un fournisseur).",
       "family": "Autres",
-      "version": "1.4.1",
+      "version": "1.4.2",
       "keywords": [
         "@nodefony/notification",
         "inApp",
@@ -14510,8 +14623,8 @@
       ],
       "description": "Envoie un message depuis une application Nodefony par `@nodefony/notification` : courriel (gabarit généré, traduit, contrôlé), notification dans l'application (`inApp`), messagerie d'équipe (`chat` : Slack, Teams, Discord), notification du navigateur (`webPush`, VAPID), SMS et poussée vers une application mobile (`sms`, `mobilePush` : brancher un fournisseur). Porte la preuve avant de dire « envoyé » — `notification:check`, aperçu, Mailpit, vrai fournisseur — et plus de cent pièges vécus (Gmail, Outlook, SMTP, DKIM, DNS, désinscription, abonnement expiré, numéro E.164). À charger AVANT d'écrire un gabarit, un appel d'envoi ou un fournisseur. Déclencheurs : \"envoyer un courriel\", \"mail de bienvenue\", \"newsletter\", \"mon mail arrive en spam\", \"le mail s'affiche mal dans Gmail\", \"configurer SMTP\", \"Mailpit\", \"DKIM\", \"lien de désinscription\", \"cloche de notifications\", \"alerter le canal Slack\", \"notification push\", \"service worker\", \"clé VAPID\", \"envoyer un SMS\", \"fournisseur SMS\", \"notifier le téléphone\".",
       "cost": {
-        "bodyLines": 486,
-        "approxTokens": 8444
+        "bodyLines": 489,
+        "approxTokens": 8486
       },
       "requires": [],
       "resources": {
@@ -14603,7 +14716,7 @@
           {
             "key": "corps < 500 lignes",
             "ok": true,
-            "detail": "486",
+            "detail": "489",
             "advisory": true
           }
         ]

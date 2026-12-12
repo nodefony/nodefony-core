@@ -1,7 +1,7 @@
 ---
 name: nodefony-authentication
 metadata:
-  version: 1.0.0
+  version: 1.0.1
 description: >
   Établit QUI est l'utilisateur d'une application Nodefony par ce que le framework sert déjà —
   page /login et son habillage, client NodefonyLogin, route me, second facteur, connexion
@@ -19,6 +19,9 @@ description: >
 > 🧭 **Tu es arrivé ici directement ? Charge aussi `nodefony-dev`** — il porte la conduite
 > commune (par où commencer, comment prouver que c'est fait). Cette page-ci ne couvre QUE la
 > connexion.
+>
+> Les briques du navigateur — quelle entrée importer, le noyau client, les liaisons React, Vue,
+> Svelte et Angular, ce qui rate sans un message : `nodefony-client`.
 >
 > Une réponse te manque ? Elle est probablement INSTALLÉE — `rg` ne descend pas dans
 > `node_modules`. `node node_modules/@nodefony/devkit/skills/nodefony-dev/scripts/docs.mjs <termes>`

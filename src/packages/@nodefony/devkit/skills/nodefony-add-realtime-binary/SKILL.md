@@ -1,7 +1,7 @@
 ---
 name: nodefony-add-realtime-binary
 metadata:
-  version: 1.1.0
+  version: 1.1.1
 description: >
   Fait passer des octets sur la socket Nodefony — mesures de capteurs, image, audio, état de
   jeu compact, document partagé — par le codec CBOR négocié et un `Uint8Array` dans la charge
@@ -22,6 +22,9 @@ description: >
 > 🧭 **Arrivé ici directement ? Charge aussi `nodefony-dev`** (la conduite commune) et
 > `nodefony-add-realtime-channel` (le canal qui porte les octets). Cette page ne couvre QUE les
 > octets.
+>
+> Les briques du navigateur — quelle entrée importer, le noyau client, les liaisons React, Vue,
+> Svelte et Angular, ce qui rate sans un message : `nodefony-client`.
 >
 > Pages installées — **exécute, puis lis** :
 >

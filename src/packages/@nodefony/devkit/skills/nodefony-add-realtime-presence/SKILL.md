@@ -1,7 +1,7 @@
 ---
 name: nodefony-add-realtime-presence
 metadata:
-  version: 1.2.1
+  version: 1.2.2
 description: >
   Affiche qui est là sur un canal temps réel Nodefony — qui est en ligne dans un salon, combien de
   spectateurs, dans combien d'onglets — par l'option de présence que le framework tient lui-même,
@@ -22,6 +22,9 @@ description: >
 > 🧭 **Arrivé ici directement ? Charge aussi `nodefony-dev`** (la conduite commune) et
 > `nodefony-add-realtime-channel` (le canal qui porte la présence). Cette page ne couvre QUE la
 > présence.
+>
+> Les briques du navigateur — quelle entrée importer, le noyau client, les liaisons React, Vue,
+> Svelte et Angular, ce qui rate sans un message : `nodefony-client`.
 >
 > Les pages de référence sont INSTALLÉES. Une commande les trouve — **exécute-la, puis lis la page** :
 >

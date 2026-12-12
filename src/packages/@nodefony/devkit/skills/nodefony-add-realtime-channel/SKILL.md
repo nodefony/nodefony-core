@@ -1,7 +1,7 @@
 ---
 name: nodefony-add-realtime-channel
 metadata:
-  version: 3.2.0
+  version: 3.2.1
 description: >
   Branche le temps réel d'une application Nodefony par ses briques — canal, route appelée par la
   socket, entrée client, action, canal personnel, flux SSE, contrat typé — au lieu d'un WebSocket
@@ -20,7 +20,7 @@ description: >
 
 > 🧭 **Arrivé ici directement ? Charge aussi `nodefony-dev`** : il porte la conduite commune (par
 > où commencer, comment prouver, les pièges du serveur et du front). Cette page ne couvre QUE le
-> temps réel.
+> temps réel ; les briques du navigateur (entrées, noyau client, liaisons) → `nodefony-client`.
 >
 > Les pages de référence sont INSTALLÉES (`rg` ne descend pas dans `node_modules`). Une commande
 > les trouve et rend leur chemin — **exécute-la, puis lis la page** :
