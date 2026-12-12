@@ -62,6 +62,8 @@ function world() {
         };
       },
       newMessageId: () => `m${++ids}`,
+      // Aucune gigue par défaut : les cas existants gardent la période exacte.
+      random: () => 0,
       log: (message, severity) => void logs.push([severity, message]),
       ...over,
     });
@@ -374,6 +376,39 @@ describe("Notifier — avec base : redémarrage et instances multiples", () => {
     await w.advance(20 * 60_000); // quatre durées de bail
     expect(b.sms.deliveries).toEqual([]);
     expect(a.sms.deliveries.length).toBeGreaterThan(1);
+  });
+
+  it("le balayage se réarme avec une gigue vers le bas : jamais après la période", async () => {
+    // Des instances démarrées ensemble balaieraient en phase, chacune relisant
+    // les mêmes candidats ; la gigue les déphase sans jamais retarder un
+    // balayage, donc sans toucher à l'invariant leaseMs ≥ 2 × période.
+    const w = world();
+    const db = new MemoryDeliveryOutbox();
+    const draws = [0, 0.5, 0.999];
+    let k = 0;
+    const delays: number[] = [];
+    const armed: (() => void)[] = [];
+    const a = instance(w, db, "pod-a", undefined, {
+      random: () => draws[k++] ?? 0,
+      schedule: (fn, ms) => {
+        delays.push(ms);
+        armed.push(fn);
+        return () => {};
+      },
+    });
+    await a.notifier.recover();
+    for (let i = 0; i < 2; i++) {
+      armed.shift()?.();
+      await settle();
+    }
+    expect(delays).toHaveLength(3);
+    expect(delays[0]).toBe(60_000);
+    expect(delays[1]).toBe(54_000);
+    expect(delays[2]).toBeCloseTo(60_000 * (1 - 0.2 * 0.999), 6);
+    for (const ms of delays) {
+      expect(ms).toBeLessThanOrEqual(60_000);
+      expect(ms).toBeGreaterThan(48_000);
+    }
   });
 
   it("file pleine à la validation : le message reste en base, bail rendu, repris quand la place revient", async () => {

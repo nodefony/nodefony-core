@@ -60,6 +60,11 @@ export interface INotifierOptions {
   readonly now: () => number;
   /** Minuteur annulable (posé en `unref()` pour un minuteur réel). */
   readonly schedule: (fn: () => void, ms: number) => () => void;
+  /**
+   * Tirage uniforme dans `[0, 1)` qui déphase le balayage entre instances
+   * (défaut `Math.random`). Injecté pour des tests déterministes.
+   */
+  readonly random?: () => number;
   /** Crée l'identifiant d'un message neuf. */
   readonly newMessageId: () => string;
   /** Écrit une ligne de journal ; aucun corps de message n'y entre. */
@@ -126,6 +131,16 @@ export function isObject(value: unknown): value is Record<string, unknown> {
  * Une notification routée passe par l'envoi direct de chaque canal : une seule
  * file, les mêmes réessais, les mêmes compteurs (ADR-0031 N2).
  */
+/**
+ * Gigue du balayage : le délai de réarmement est tiré dans
+ * `[1 − SWEEP_JITTER, 1] × sweepIntervalMs`. Des instances démarrées ensemble
+ * (déploiement progressif) balaieraient sinon en phase, chacune relisant les
+ * mêmes candidats pour n'en gagner aucun. Vers le BAS seulement : un balayage
+ * n'est jamais plus tardif que la période, donc l'invariant
+ * `leaseMs ≥ 2 × sweepIntervalMs` tient sans rien changer au schéma.
+ */
+const SWEEP_JITTER = 0.2;
+
 export class Notifier {
   readonly #options: INotifierOptions;
   readonly #channels = new Map<
@@ -831,9 +846,16 @@ export class Notifier {
         this.#cancelSweep = this.#options.schedule(() => {
           this.#cancelSweep = null;
           void this.#runSweep();
-        }, this.#options.sweepIntervalMs);
+        }, this.#sweepDelay());
       }
     }
+  }
+
+  /** Délai avant le prochain balayage : la période, moins la gigue tirée. */
+  #sweepDelay(): number {
+    const o = this.#options;
+    const draw = o.random === undefined ? Math.random() : o.random();
+    return o.sweepIntervalMs * (1 - SWEEP_JITTER * draw);
   }
 
   /** Un balayage : prolonger nos baux, reprendre les baux expirés, à la place libre. */
