@@ -504,16 +504,16 @@ src.position; // l'instant joué, s — `timeAt(contextTime)` pour caler une ima
 await src.close();
 ```
 
-| Export                                                                                               | Ce que c'est                                                                                                                     |
-| ---------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| `openContainerSource(source, { context, aheadS?, tracks?, signal?, demuxer? })` → `IContainerSource` | ouvre, décode la première fenêtre (2 s par défaut), charge le processeur ; rien ne sonne avant `play()`                          |
-| `IContainerSource` : `play()`, `pause()`, `seek(s)`, `close()`, `timeAt(t)`                          | `info`, `tracks`, `skipped` (pistes écartées), `duration`, `state`, `position`, `buffered`, `on("state" \| "error", fn)`         |
-| `IContainerTrack`                                                                                    | `id`, `node`, `label?`, `language?` (tel que le fichier le dit), `layout`, `channels`, `sampleRate`, `codec`, `order`, `track`   |
-| `ContainerSourceState`                                                                               | `paused` → `waiting` (données en route) ↔ `playing` → `ended` ; `error`, `closed`                                                |
-| `ContainerSourceError` (`fault`)                                                                     | `unsupported` (pas de WebCodecs ou d'`AudioWorklet`, aucune piste décodable), `decoder`, `state`, `limit` — `FormatError` à part |
-| `blobByteSource(blob)` → `IByteSource`                                                               | un `Blob` ou un `File` lu par tranches (`slice`)                                                                                 |
-| `decodedOrder(track)` → `{ order, perm }`                                                            | l'ordre des canaux à la sortie du décodeur, et la permutation vers celui de Chromium                                             |
-| `containerWorkletMain`, `containerWorkletSource`, `CONTAINER_PROCESSOR`, `halfTaps`, `HALF_TAPS`     | le processeur de lecture (texte chargé par `blob:`, comme les vumètres) ; le rayon du filtre                                     |
+| Export                                                                                               | Ce que c'est                                                                                                                                                                                                              |
+| ---------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `openContainerSource(source, { context, aheadS?, tracks?, signal?, demuxer? })` → `IContainerSource` | ouvre, décode la première fenêtre (2 s par défaut), charge le processeur ; rien ne sonne avant `play()`                                                                                                                   |
+| `IContainerSource` : `play(at?)`, `pause()`, `seek(s)`, `close()`, `timeAt(t)`                       | `info`, `tracks`, `skipped` (pistes écartées), `duration`, `state`, `position`, `buffered`, `on("state" \| "error", fn)` ; `play(at)` : pas avant l'instant `at` du contexte (départ programmé, au quantum de rendu près) |
+| `IContainerTrack`                                                                                    | `id`, `node`, `label?`, `language?` (tel que le fichier le dit), `layout`, `channels`, `sampleRate`, `codec`, `order`, `track`                                                                                            |
+| `ContainerSourceState`                                                                               | `paused` → `waiting` (données en route) ↔ `playing` → `ended` ; `error`, `closed`                                                                                                                                         |
+| `ContainerSourceError` (`fault`)                                                                     | `unsupported` (pas de WebCodecs ou d'`AudioWorklet`, aucune piste décodable), `decoder`, `state`, `limit` — `FormatError` à part                                                                                          |
+| `blobByteSource(blob)` → `IByteSource`                                                               | un `Blob` ou un `File` lu par tranches (`slice`)                                                                                                                                                                          |
+| `decodedOrder(track)` → `{ order, perm }`                                                            | l'ordre des canaux à la sortie du décodeur, et la permutation vers celui de Chromium                                                                                                                                      |
+| `containerWorkletMain`, `containerWorkletSource`, `CONTAINER_PROCESSOR`, `halfTaps`, `HALF_TAPS`     | le processeur de lecture (texte chargé par `blob:`, comme les vumètres) ; le rayon du filtre                                                                                                                              |
 
 - **Un compteur commun.** UN `AudioWorklet` à N sorties (une par piste) lit toutes les pistes sur
   le compteur de trames du contexte, dans le même appel de `process` (Web Audio §1.32) : deux pistes
@@ -556,6 +556,56 @@ await src.close();
   les nœuds n'y mènent pas, `play()` reste en `waiting`.
 - **Non essayé** : Safari, Firefox, l'iPhone ; un ordre de canaux hors 1, 2, 6 et 8 ; la vidéo du
   fichier (plus tard : le master image se calera sur `timeAt`).
+
+### Le son d'un direct MSE — `openLiveAudio` (ADR `0034-media-contrat.md`, D15)
+
+Pour un navigateur où le son d'une `<video>` MSE n'entre pas dans Web Audio (WebKit : silence
+absolu, `pieges.md`) : la lib relit les octets de son que le lecteur ajoute à son tampon, les
+décode (la source ci-dessus) et les cale sur l'IMAGE de l'élément, rendu muet. Un réglage de
+l'application, pas un défaut de la lib.
+
+```ts
+import { openLiveAudio } from "nodefony/media/web/container";
+import { createPlayer, hlsAudioFeed } from "nodefony/media/web/player";
+
+const live = openLiveAudio({ context: ctx, element: video }); // l'élément devient muet
+desk.addStrip("tv", {
+  node: live.node,
+  kind: "music",
+  label: "TV",
+  layout: "stereo",
+});
+const player = createPlayer(video, {
+  source: { url, live: true },
+  hlsAttach: hlsAudioFeed(live),
+});
+// …
+player.destroy();
+await live.close(); // rend à l'élément son `muted` d'avant
+```
+
+| Export                                                                                                | Ce que c'est                                                                                                                                                                 |
+| ----------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `openLiveAudio({ context, element, aheadS?, retainS?, toleranceS?, mute?, everyMs? })` → `ILiveAudio` | le pont ; `node` branchable tout de suite, le même jusqu'à `close()`                                                                                                         |
+| `ILiveAudio`                                                                                          | `node`, `state`, `stats` (`driftMs`, `resyncs`, `leadMs`, `reopens`), `append(octets, offsetS?)`, `flush(de, à)`, `heardAt(perfMs)`, `close()`, `on("state" \| "error", fn)` |
+| `LiveAudioState`                                                                                      | `opening` → `paused` (l'élément ne joue pas) ↔ `waiting` (recalage) ↔ `playing` ; `error`, `closed`                                                                          |
+
+- **L'heure** : à chaque image montrée (`requestVideoFrameCallback`), le son que le graphe calcule
+  à cet instant contre l'image — la même heure que celle dont `createMp4Capture` date ses images :
+  une prise garde l'accord qu'on entend. Au-delà de `toleranceS` (45 ms, médiane de 9 images), un
+  recalage : fondu, saut, départ programmé (`play(at)`) à la trame où l'image atteint la cible.
+- **Mesuré** (TV HD, 40 s) : Safari 27.2, son − image +15 à +24 ms puis −6 à +6, un seul recalage
+  (le départ) ; Chrome 158, marches d'une image (40 ms) de l'horloge de la `<video>` muette, un
+  recalage toutes les ~30 s — d'où le réglage : Chrome garde `createMediaElementSource`.
+- **Ne fait pas** : une vitesse ≠ 1 (chaque écart recale) ; le HLS natif sans MSE (aucun octet
+  à relire). Une réouverture suit une initialisation qui change de configuration, ou une erreur
+  du décodeur (5 par minute au plus, puis `error`).
+
+Le lecteur, isomorphe : `LiveMp4Demuxer` (`…/format/mp4/live`, `IDemuxer`) — `append(octets,
+offsetS?)` rend `init`, `same-init`, `reconfigure`, `media` ou `skipped` ; un fragment qui recouvre
+REMPLACE (W3C MSE §3.5.8), `flush(de, à)` comme `SourceBuffer.remove`, `retainS` (30 s), `keep`
+(les pistes gardées), `base` (l'instant de l'élément qui vaut 0), `span` ; `samples()` attend les
+ajouts jusqu'à `close()`.
 
 ## `nodefony/media/web/video` — le désentrelacement (WebGL)
 
@@ -753,14 +803,15 @@ undoButton.onclick = () => ui?.undo();
 
 ## Lecteur vidéo — `nodefony/media/web/player` (navigateur)
 
-| Exports                                                                                                                                                                                   | Sert à                                                                       |
-| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
-| `createPlayer`, `IPlayer`, `IPlayerOptions`, `PlayerAttach`                                                                                                                               | lire un HLS ou un fichier dans une `<video>` à soi                           |
-| `IPlayerSource`, `IPlayerState`, `PlayerPhase`, `IPlayerTimeline`, `PlayerStage`, `IPlayerAudioTrack`, `IPlayerTextTrack`, `IPlayerLevel`, `PlayerEngineKind`, `IPlayerEvents`            | l'état et les événements                                                     |
-| `PlayerError`, `PlayerErrorCode`                                                                                                                                                          | l'erreur codée                                                               |
-| `probePaff`, `IPaffSample`, `PaffCapability`                                                                                                                                              | essayer le décodage PAFF de ce navigateur                                    |
-| `manifestUrl`, `entryUrl`, `withQuery`, `isHlsSource`                                                                                                                                     | le contrat d'URL avec le serveur ; HLS ou fichier                            |
-| `IStreamEngine`, `IEngineLoad`, `IEngineHost`, `createHlsEngine`, `createNativeEngine`, `createFileEngine`, `IFileEngineOptions`, `IFileTextModule`, `loadHls`, `HlsClass`, `HlsSettings` | les moteurs (hls.js, HLS natif, fichier) : écrire un autre moteur, ou tester |
+| Exports                                                                                                                                                                                   | Sert à                                                                                          |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| `createPlayer`, `IPlayer`, `IPlayerOptions`, `PlayerAttach`                                                                                                                               | lire un HLS ou un fichier dans une `<video>` à soi                                              |
+| `IPlayerSource`, `IPlayerState`, `PlayerPhase`, `IPlayerTimeline`, `PlayerStage`, `IPlayerAudioTrack`, `IPlayerTextTrack`, `IPlayerLevel`, `PlayerEngineKind`, `IPlayerEvents`            | l'état et les événements                                                                        |
+| `PlayerError`, `PlayerErrorCode`                                                                                                                                                          | l'erreur codée                                                                                  |
+| `probePaff`, `IPaffSample`, `PaffCapability`                                                                                                                                              | essayer le décodage PAFF de ce navigateur                                                       |
+| `manifestUrl`, `entryUrl`, `withQuery`, `isHlsSource`                                                                                                                                     | le contrat d'URL avec le serveur ; HLS ou fichier                                               |
+| `IStreamEngine`, `IEngineLoad`, `IEngineHost`, `createHlsEngine`, `createNativeEngine`, `createFileEngine`, `IFileEngineOptions`, `IFileTextModule`, `loadHls`, `HlsClass`, `HlsSettings` | les moteurs (hls.js, HLS natif, fichier) : écrire un autre moteur, ou tester                    |
+| `hlsAudioFeed(cible)` → `HlsAttach`, `IAudioAppendTarget`                                                                                                                                 | recopier le son qu'hls.js ajoute à son tampon (avec son `timestampOffset`) vers `openLiveAudio` |
 
 `createPlayer(video, options)` → `IPlayer`. Le moteur est choisi aussitôt, de façon asynchrone.
 D'abord, HLS ou fichier (`isHlsSource`, ADR lecteur D7) : par `source.type` s'il est donné
@@ -772,24 +823,24 @@ demande) si `Hls.isSupported()` (MSE, ou MMS sur l'iPhone récent), sinon le HLS
 l'élément le lit ; rien → erreur `unsupported`. `engine: "native"` impose le natif sans charger
 hls.js ; `engine: "file"` impose le moteur fichier.
 
-| Option (`IPlayerOptions`) | Sens                                                                                                                                                                                          | Défaut                               |
-| ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------ |
-| `source`                  | `{ url, live, entry?, type? }` — obligatoire. `type` : type MIME, comme `<source type>`. `entry` : le serveur répare le segment d'arrivée ; un déplacement repart d'un lecteur neuf (hls.js)  | —                                    |
-| `paff`                    | capacité PAFF déclarée au serveur (`paff=` sur l'URL du manifeste)                                                                                                                            | absente : le serveur choisit         |
-| `engine`                  | `"auto"` · `"hlsjs"` · `"native"` · `"file"`                                                                                                                                                  | `"auto"`                             |
-| `textLang`                | sous-titres montrés dès le départ (`id` ou langue, `fra`) ; fichier seulement                                                                                                                 | aucun                                |
-| `texts`                   | lire les sous-titres d'un fichier ; `false` : rien n'est chargé ni lu                                                                                                                         | `true`                               |
-| `audioLang`               | langue son prise dès le départ (`fr`, `qaa`…)                                                                                                                                                 | celle du manifeste                   |
-| `autoplay`                | lancer au chargement — un refus du navigateur est avalé (vidéo en pause, aucune erreur)                                                                                                       | `true`                               |
-| `timeshift`               | différé du direct, en secondes : pendant la pause, la suite se charge, la reprise repart où l'image s'est arrêtée ; hls.js seulement                                                          | `0`                                  |
-| `retries`                 | relances avant l'erreur définitive ; `Infinity` pour une borne sans personne                                                                                                                  | `5`                                  |
-| `firstFrameMs`            | délai de la première image                                                                                                                                                                    | `10000`                              |
-| `stallMs`                 | lecture demandée qui n'avance plus (ni temps ni image), ou temps qui avance sans image                                                                                                        | `15000`                              |
-| `loadHls`                 | charger hls.js autrement                                                                                                                                                                      | `import("hls.js")`, version complète |
-| `hlsConfig`               | réglages hls.js (`Partial<HlsConfig>`) : latence du direct, tampons, politiques de chargement                                                                                                 | `{}`                                 |
-| `hlsAttach`               | `(hls) => (() => void) \| void`, appelé sur CHAQUE instance hls.js créée (une par chargement) : écouter ses événements (`INIT_PTS_FOUND`…) ; sa fin, à la destruction                         | —                                    |
-| `frames`                  | `() => number \| null` : images montrées par l'application quand l'image ne vient pas de la `<video>` (décodeur logiciel) ; remplace son compteur pour la première image et le chien de garde | compteur de la `<video>`             |
-| `attach`                  | `PlayerAttach[]` = `(video, engine) => { stop() } \| null`, appelés quand le moteur est choisi — AVANT que la source soit posée —, arrêtés par `destroy`                                      | —                                    |
+| Option (`IPlayerOptions`) | Sens                                                                                                                                                                                                                                  | Défaut                               |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------ |
+| `source`                  | `{ url, live, entry?, type? }` — obligatoire. `type` : type MIME, comme `<source type>`. `entry` : le serveur répare le segment d'arrivée ; un déplacement repart d'un lecteur neuf (hls.js)                                          | —                                    |
+| `paff`                    | capacité PAFF déclarée au serveur (`paff=` sur l'URL du manifeste)                                                                                                                                                                    | absente : le serveur choisit         |
+| `engine`                  | `"auto"` · `"hlsjs"` · `"native"` · `"file"`                                                                                                                                                                                          | `"auto"`                             |
+| `textLang`                | sous-titres montrés dès le départ (`id` ou langue, `fra`) ; fichier seulement                                                                                                                                                         | aucun                                |
+| `texts`                   | lire les sous-titres d'un fichier ; `false` : rien n'est chargé ni lu                                                                                                                                                                 | `true`                               |
+| `audioLang`               | langue son prise dès le départ (`fr`, `qaa`…)                                                                                                                                                                                         | celle du manifeste                   |
+| `autoplay`                | lancer au chargement — un refus du navigateur est avalé (vidéo en pause, aucune erreur)                                                                                                                                               | `true`                               |
+| `timeshift`               | différé du direct, en secondes : pendant la pause, la suite se charge, la reprise repart où l'image s'est arrêtée ; hls.js seulement                                                                                                  | `0`                                  |
+| `retries`                 | relances avant l'erreur définitive ; `Infinity` pour une borne sans personne                                                                                                                                                          | `5`                                  |
+| `firstFrameMs`            | délai de la première image                                                                                                                                                                                                            | `10000`                              |
+| `stallMs`                 | lecture demandée qui n'avance plus (ni temps ni image), ou temps qui avance sans image                                                                                                                                                | `15000`                              |
+| `loadHls`                 | charger hls.js autrement                                                                                                                                                                                                              | `import("hls.js")`, version complète |
+| `hlsConfig`               | réglages hls.js (`Partial<HlsConfig>`) : latence du direct, tampons, politiques de chargement                                                                                                                                         | `{}`                                 |
+| `hlsAttach`               | `(hls, Hls) => (() => void) \| void`, appelé sur CHAQUE instance hls.js créée (une par chargement) : écouter ses événements (`Hls.Events.INIT_PTS_FOUND`…, la classe en second argument : rien à importer) ; sa fin, à la destruction | —                                    |
+| `frames`                  | `() => number \| null` : images montrées par l'application quand l'image ne vient pas de la `<video>` (décodeur logiciel) ; remplace son compteur pour la première image et le chien de garde                                         | compteur de la `<video>`             |
+| `attach`                  | `PlayerAttach[]` = `(video, engine) => { stop() } \| null`, appelés quand le moteur est choisi — AVANT que la source soit posée —, arrêtés par `destroy`                                                                              | —                                    |
 
 - **Relances** : attente de 1 s × n, plafonnée à 30 s ; compteur remis à zéro à chaque première
   image. Un `decode` avant toute image de la source n'a droit qu'à UNE relance. `unsupported`

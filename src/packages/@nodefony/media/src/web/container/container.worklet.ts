@@ -21,7 +21,9 @@
  *
  * Messages reçus : `{ t: "data", k, at, d, e }` (piste `k`, première trame
  * `at` dans la fréquence de la piste, canaux bout à bout, époque `e`),
- * `{ t: "end", k, at, e }` (la piste finit à `at`), `{ t: "play" }`,
+ * `{ t: "end", k, at, e }` (la piste finit à `at`), `{ t: "play", at? }`
+ * (part dès que les données sont là ; avec `at`, pas avant la trame `at` du
+ * contexte, au quantum de rendu le plus proche : ±64 trames),
  * `{ t: "pause" }`, `{ t: "seek", n, e }` (repartir à la trame `n` du
  * contexte, nouvelle époque), `{ t: "stop" }`.
  * Messages postés : `{ t: "pos", n, at, s, run, want, e }` — la trame de
@@ -272,6 +274,8 @@ export function containerWorkletMain(
     /** Lecture voulue ; lecture en cours (le compteur avance). */
     want = false;
     run = false;
+    /** Trame du contexte avant laquelle la lecture ne part pas (`play` avec `at`). */
+    due = -Infinity;
     g = 0;
     k: number;
     fade: number;
@@ -312,8 +316,10 @@ export function containerWorkletMain(
           if (d instanceof Float32Array) track.write(num(m, "at", 0), d);
         } else if (t === "end" && track !== undefined && current)
           track.finish(num(m, "at", 0));
-        else if (t === "play") this.want = true;
-        else if (t === "pause") this.want = false;
+        else if (t === "play") {
+          this.want = true;
+          this.due = num(m, "at", -Infinity);
+        } else if (t === "pause") this.want = false;
         else if (t === "seek") {
           this.pending = [num(m, "n", 0), num(m, "e", 0)];
           if (this.g === 0) this.apply();
@@ -347,7 +353,12 @@ export function containerWorkletMain(
       if (this.pending === null && this.want) {
         const ok = (frames: number): boolean =>
           this.tracks.every((t) => t.ready(frames));
-        if (!this.run && ok(q + this.fade + (OUT >> 3))) this.run = true;
+        if (
+          !this.run &&
+          scope.currentFrame + (q >> 1) >= this.due &&
+          ok(q + this.fade + (OUT >> 3))
+        )
+          this.run = true;
         if (this.run && ok(q + this.fade)) target = 1;
       }
       if (this.run) {

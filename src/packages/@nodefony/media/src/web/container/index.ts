@@ -8,6 +8,7 @@
  * accès au DOM avant l'appel.
  */
 export * from "./source";
+export * from "./live";
 export {
   CONTAINER_PROCESSOR,
   HALF_TAPS,

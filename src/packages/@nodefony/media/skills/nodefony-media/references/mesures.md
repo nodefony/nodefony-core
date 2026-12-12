@@ -199,6 +199,18 @@ juge ou de la machine : dans cet ordre, avant de soupçonner le code.
    application : il clique sur SES libellés). Les bancs vitest : `NODEFONY_CHROME_HEADFUL=1`
    (fenêtre), `NODEFONY_CHROME_REQUIRED=1` (Chrome absent = échec), `KEEP_BENCH=1` (garde les
    fichiers produits), `-t "source TV de la console"` (SD et HD).
+9. **L'accord son/image d'un son décodé à côté de l'élément** (le 2026-12-13, `openLiveAudio`).
+   À chaque image montrée (`requestVideoFrameCallback`), trois écarts séparés : son − image, image −
+   horloge murale, son − horloge murale (`heardAt`), médiane et étendue par fenêtre, et les SAUTS
+   de plus de 10 ms de chaque côté. Un écart qui fait des marches au lieu de dériver désigne le
+   côté qui saute — c'est ainsi qu'ont été lues les marches d'une image de l'horloge d'une
+   `<video>` muette dans Chrome, le son restant plat. Juger qu'une prise porte LA source et non
+   une autre : la source seule dans le master, mise en pause au milieu de la prise ; niveau
+   seconde par seconde par `volumedetect` sur des tranches d'1 s (`astats` + `reset` compte en
+   trames AAC et lisse tout : il a montré −23 dB constants sur une prise où la source était
+   couverte). L'application témoin a ses deux bancs : Chrome (CDP, `--sync`, `--no-rec`,
+   `--step`) et Safari (WebDriver, `safaridriver` : `--empty`, `--rec`, `--pause-test`,
+   `--level`, `--analyze <prise>`).
 
 **Onglet caché : qui donne encore des images** (mesuré le 2026-12-12, Mac Intel ; onglet qui
 joue du son par un `AudioContext`, autre onglet devant 20 s ; banc manuel ou piloté, par

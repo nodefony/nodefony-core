@@ -90,3 +90,9 @@ signe)`, jamais `stepPlacement` puis `place` à la main — sans quoi ni rond po
     pas, une prise est muette. Un MP4 ordinaire (même origine) passe (−23 à −29 dB). Connu :
     WebKit bugs 266922, 256445, 180696 (non corrigé à cette version). `numberOfOutputs: 0` d'un
     worklet n'y est pour rien (vérifié : traité).
+    **Remède** (2026-12-13) : ne pas passer par l'élément — `hlsAudioFeed` (un `hlsAttach`)
+    recopie les octets de son qu'hls.js ajoute au tampon, `openLiveAudio` les décode et les cale
+    sur l'image ; l'élément est rendu muet. Mesuré : sortie du pont −22 à −38 dB TV qui joue,
+    −180 dB en pause ; prise Safari TV seule −30 à −36 dB, −91 dB en pause. Le choisir par
+    réglage de l'application (WebKit), pas par défaut partout : dans Chrome, l'horloge d'une
+    `<video>` MSE muette fait des marches d'une image (40 ms) que le pont doit rattraper.

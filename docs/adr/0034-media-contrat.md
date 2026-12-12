@@ -2523,6 +2523,68 @@ d'affilée (relancé : 47 Mo) ;
 (2) la page qui consomme au repos (Chrome 44 à 49 %, système
 de fenêtres +15 points, console ouverte, son éteint) : à mesurer.
 
+**Le son du direct dans Safari : décodé par la lib** [trouvé le 2026-12-12,
+réglé le 2026-12-13 ; Safari 27.2, Mac Intel]. Une prise Safari avait son
+image et pas le son de la TV. Cause, mesurée sur une page nue (hls.js,
+`MediaSource`, analyseur) : `createMediaElementSource` sur une `<video>`
+lue en MSE rend un SILENCE absolu (−180 dB) — l'élément joue vers les
+haut-parleurs, on l'entend, la console ne reçoit rien. Un MP4 ordinaire
+passe (−23 à −29 dB). Connu : WebKit 266922, 256445, 180696 ; 231656 pour
+le HLS natif. Aucun réglage de Safari ne le contourne.
+
+Remède — le son passe à côté de l'élément, sans rien de propre à Safari
+dans la lib :
+
+- `hlsAudioFeed` (`media/web/player`, un `hlsAttach`) recopie ce qu'hls.js
+  ajoute au tampon SON (`BUFFER_APPENDING`), avec le `timestampOffset`
+  qu'il applique (`offset` : instant de l'élément = instant de
+  l'échantillon + décalage, W3C MSE §3.5.8) ;
+- `LiveMp4Demuxer` (`media/format/mp4/live`, isomorphe) lit ces ajouts :
+  initialisation puis fragments, recouvrement remplacé et `remove` suivis
+  comme MSE, mémoire bornée (30 s) ;
+- `openLiveAudio` (`media/web/container`) les décode par la source
+  « fichier » (`openContainerSource`, son processeur, ses fondus D5) et les
+  cale sur l'IMAGE ; l'élément est rendu muet. La tranche branche son nœud,
+  le même jusqu'au débranchement.
+
+Le calage : à chaque image montrée (`requestVideoFrameCallback`), le son que
+le graphe calcule à cet instant contre l'image — la même heure que celle
+dont la prise date ses images (`graphTimeAt`, une seule définition pour les
+deux : sinon la prise décalerait ce que l'écoute accorde). Au-delà de 45 ms
+(médiane), un recalage : fondu, saut, puis départ PROGRAMMÉ — le processeur
+de la source accepte désormais `play(atContextTime)` et ne part pas avant
+cette trame. Première version écartée, mesurée : viser « image + avance
+apprise » sans départ programmé faisait une boucle (cible au-delà de ce
+qu'hls.js avait reçu, départ plus tardif, avance encore allongée : 10
+recalages en 30 s, avance à sa borne).
+
+Mesures (banc `consoleTakeSafari.mjs` et `consoleTake.mjs --sync`, TV HD) :
+
+| Navigateur, 40 s | son − image (médiane)      | son − horloge | image − horloge     | recalages          |
+| ---------------- | -------------------------- | ------------- | ------------------- | ------------------ |
+| Safari 27.2      | +15 à +24 ms, puis −6 à +6 | plat (0 saut) | ±30 ms, sans marche | 1 (le départ)      |
+| Chrome 158       | +6 ms, marches de 36 ms    | plat (0 saut) | marches d'une image | 1 toutes les ~30 s |
+
+Le son décodé suit l'horloge murale sans écart ; dans Chrome, c'est
+l'horloge de la `<video>` muette qui fait des marches d'une image (40 ms) :
+le pont les rattrape par un recalage. Chrome garde donc le chemin de
+l'élément (`createMediaElementSource`, son et image sur la même horloge) ;
+le pont est le défaut sous WebKit — un réglage de l'application
+(`?tvAudio=decode|element` pour le banc). Preuve dans la prise : Safari,
+scène « Vide » (la TV seule), TV mise en pause de 12 à 16 s → −30 à
+−36 dB, puis −91 dB pendant la pause, puis le son revient ; la sortie du
+pont, elle, passe de −22..−38 dB à −180 dB en pause.
+
+Piège de banc rencontré : la démo synthé couvrait la TV dans le master
+(niveau de la prise plat à −23 dB, pause invisible) ; et ses tranches
+« Mire » et « Bruit rose » sont COUPÉES par défaut — les « couper » d'un
+clic les rallume. Mesurer la TV seule : scène « Vide ».
+
+Ce que ça ne fait pas : suivre une vitesse ≠ 1 ; le HLS natif sans hls.js
+(iPhone sans MSE : aucun octet à relire) ; les images de Safari (17 à 130
+sautées par prise de 25 s dans ces essais, la page à 22-24 images/s) : un
+chantier à part.
+
 ### D16 — L'image dans la console : une source, trois formes [décidé par l'auteur le 2026-12-11 ; conçu]
 
 **Le besoin.** La console mêle déjà des sons ; elle reçoit aussi des

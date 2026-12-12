@@ -133,8 +133,13 @@ export interface IContainerSource {
    * du contexte — ce sur quoi une image se calera.
    */
   timeAt(contextTime: number): number;
-  /** Lit (après la fin : depuis le début). Fondu d'entrée, τ = 10 ms (D5). */
-  play(): void;
+  /**
+   * Lit (après la fin : depuis le début). Fondu d'entrée, τ = 10 ms (D5).
+   * `atContextTime` : pas avant cet instant du contexte (s), au quantum de
+   * rendu près (128 trames) — un départ programmé, qui ne dépend plus du
+   * temps de décodage ; sans : dès que les données sont là.
+   */
+  play(atContextTime?: number): void;
   /** Fondu de sortie (8 τ ≈ 80 ms), puis arrêt. */
   pause(): void;
   /**
@@ -635,12 +640,17 @@ export async function openContainerSource(
       const ahead = anchor.run ? Math.max(0, contextTime * R - anchor.at) : 0;
       return (anchor.n + ahead) / R;
     },
-    play() {
+    play(atContextTime) {
       alive();
       want = true;
-      if (state === "ended")
-        void handle.seek(0).then(() => post({ t: "play" }), fail);
-      else post({ t: "play" });
+      const go = {
+        t: "play",
+        ...(atContextTime === undefined
+          ? {}
+          : { at: Math.round(atContextTime * R) }),
+      };
+      if (state === "ended") void handle.seek(0).then(() => post(go), fail);
+      else post(go);
       setState(anchor.run ? "playing" : "waiting");
     },
     pause() {

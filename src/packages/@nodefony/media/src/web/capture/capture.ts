@@ -26,6 +26,7 @@ import type {
 } from "../../format/core/types";
 import { textSamples } from "../../format/mp4/mux";
 import { loadWorklet } from "../engine/worklets/loadWorklet";
+import { graphTimeAt } from "../engine/clock";
 import { CAPTURE_PROCESSOR, captureWorkletSource } from "./capture.worklet";
 import { CaptureError, createEncoderCore, readError, tagged } from "./encoder";
 import type {
@@ -554,27 +555,8 @@ export function createMp4Capture(options: IMp4CaptureOptions): IMp4Capture {
     for (const l of listeners.state) l(next);
   };
 
-  /**
-   * La trame que le graphe CALCULE à un instant de `performance` (ms), en s
-   * de contexte : la sortie (`getOutputTimestamp`, lissée) plus ce qui
-   * sépare le calcul de la sortie (`baseLatency` + `outputLatency`, Web
-   * Audio §1.2.1). Mesuré au banc : une `<video>` dont le son passe par le
-   * graphe montre l'image quand ce son ENTRE dans le graphe, pas quand il
-   * sort ; dater l'image par la trame calculée garde dans le fichier
-   * l'accord de la source (dater par la trame entendue décalait l'image de
-   * `outputLatency` : 240 ms dans Chrome sans écran).
-   */
-  const graphAt = (perfMs: number): number => {
-    const t = ctx.getOutputTimestamp();
-    const p = t.performanceTime ?? 0;
-    return p > 0
-      ? (t.contextTime ?? 0) +
-          ctx.baseLatency +
-          ctx.outputLatency +
-          (perfMs - p) / 1000
-      : // Rien de sorti encore : l'instant calculé.
-        ctx.currentTime + (perfMs - performance.now()) / 1000;
-  };
+  /** La trame que le graphe calcule à un instant de `performance` (ms) : `graphTimeAt`. */
+  const graphAt = (perfMs: number): number => graphTimeAt(ctx, perfMs);
   const now = (): number => graphAt(performance.now()) - origin;
 
   const teardown = (): void => {
