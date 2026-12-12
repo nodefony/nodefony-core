@@ -398,75 +398,85 @@ function measure(
   return { thdn: dB(inBand / ref), out: dB(outBand / ref), gain };
 }
 
-describe("source de console — le rééchantillonneur (sinc fenêtré, Kaiser β = 9, ±32 zéros, polyphasé), MESURÉ", () => {
-  const cases: readonly [number, number, number][] = [
-    [44_100, 48_000, 1000],
-    [44_100, 48_000, 10_000],
-    [48_000, 44_100, 1000],
-    [96_000, 48_000, 1000],
-    [22_050, 48_000, 1000],
-    [32_000, 48_000, 1000],
-    [44_100, 44_100, 1000],
-  ];
-  it.each(cases)(
-    "%i → %i Hz, sinus de %i Hz à −1 dBFS : THD+N (20 Hz – 20 kHz) ≤ −100 dB, gain à 0,01 dB",
-    (from, to, hz) => {
-      const m = measure(from, to, hz);
-      console.info(
-        `${from} → ${to} Hz, ${hz} Hz : THD+N ${m.thdn.toFixed(1)} dB, hors bande ${Number.isFinite(m.out) ? `${m.out.toFixed(1)} dB` : "rien"}, gain ${m.gain.toFixed(4)} dB`,
-      );
-      expect(m.thdn).toBeLessThanOrEqual(-100);
-      expect(Math.abs(m.gain)).toBeLessThan(0.01);
-    },
-  );
-
-  it("bande passante et transition : −0,1 dB au plus jusqu'à 19 kHz ; ce qui passe la Nyquist la plus basse ne retombe qu'AU-DESSUS de 20 kHz", () => {
-    for (const hz of [5000, 15_000, 18_000, 19_000]) {
-      const m = measure(44_100, 48_000, hz);
-      expect(m.gain).toBeGreaterThan(-0.1);
-    }
-    // La transition est centrée sur la Nyquist la plus basse (20,07 à
-    // 24,03 kHz pour 44,1 kHz) : une raie à 21 kHz y est atténuée, son image
-    // (44,1 − 21 = 23,1 kHz) ne l'est qu'en partie — mais rien n'arrive dans
-    // la bande 20 Hz – 20 kHz.
-    const up = measure(44_100, 48_000, 21_000, 0.89, true);
-    // 48 → 44,1 : 23 kHz se replie en 21,1 kHz, au-dessus de 20 kHz aussi
-    // (au-delà de N/2, la raie visée se lit à son repli : symétrie de la FFT
-    // d'un signal réel).
-    const down = measure(48_000, 44_100, 23_000, 0.89, true);
-    console.info(
-      `transition : 44,1 → 48 kHz, 21 kHz : en bande ${up.thdn.toFixed(1)} dB, au-dessus de 20 kHz (image à 23,1 kHz) ${up.out.toFixed(1)} dB ; 48 → 44,1 kHz, 23 kHz (repliée en 21,1 kHz) : en bande ${down.thdn.toFixed(1)} dB (rapportés au sinus d'entrée)`,
+// Du calcul pur (des secondes de son passées au filtre) : quelques centaines
+// de ms sur une machine calme, plus de 5 s à la charge 300 (mesuré le 12/12,
+// le délai par défaut de vitest) — un délai large, sans quoi la CI chargée du
+// core rougirait sans faute du code.
+describe(
+  "source de console — le rééchantillonneur (sinc fenêtré, Kaiser β = 9, ±32 zéros, polyphasé), MESURÉ",
+  { timeout: 60_000 },
+  () => {
+    const cases: readonly [number, number, number][] = [
+      [44_100, 48_000, 1000],
+      [44_100, 48_000, 10_000],
+      [48_000, 44_100, 1000],
+      [96_000, 48_000, 1000],
+      [22_050, 48_000, 1000],
+      [32_000, 48_000, 1000],
+      [44_100, 44_100, 1000],
+    ];
+    it.each(cases)(
+      "%i → %i Hz, sinus de %i Hz à −1 dBFS : THD+N (20 Hz – 20 kHz) ≤ −100 dB, gain à 0,01 dB",
+      (from, to, hz) => {
+        const m = measure(from, to, hz);
+        console.info(
+          `${from} → ${to} Hz, ${hz} Hz : THD+N ${m.thdn.toFixed(1)} dB, hors bande ${Number.isFinite(m.out) ? `${m.out.toFixed(1)} dB` : "rien"}, gain ${m.gain.toFixed(4)} dB`,
+        );
+        expect(m.thdn).toBeLessThanOrEqual(-100);
+        expect(Math.abs(m.gain)).toBeLessThan(0.01);
+      },
     );
-    // Plancher de la mesure fenêtrée : les lobes de Blackman-Harris (−92 dB).
-    expect(up.thdn).toBeLessThanOrEqual(-90);
-    expect(down.thdn).toBeLessThanOrEqual(-90);
-  });
 
-  it("coût sous Node (V8, comme le fil audio de Chrome) : affiché, ns par trame et par canal", () => {
-    const say: string[] = [];
-    for (const [from, channels] of [
-      [48_000, 2],
-      [44_100, 2],
-      [96_000, 2],
-    ] as const) {
-      const b = processor([{ channels, rate: from, capacity: from * 12 }]);
-      const d = new Float32Array(channels * from * 10);
-      b.send({ t: "data", k: 0, at: 0, d, e: 0 });
-      b.send({ t: "play" });
-      b.render(RATE * 0.2);
-      const o = [Array.from({ length: channels }, () => new Float32Array(128))];
-      const t0 = performance.now();
-      const frames = RATE * 8;
-      for (let i = 0; i < frames; i += 128) b.p.process([], o);
-      const ms = performance.now() - t0;
-      say.push(
-        `${from} → 48 kHz : ${((ms * 1e6) / frames / channels).toFixed(1)} ns/trame/canal (${((ms / 8 / 1000) * 100).toFixed(2)} % d'un cœur pour ${channels} canaux)`,
+    it("bande passante et transition : −0,1 dB au plus jusqu'à 19 kHz ; ce qui passe la Nyquist la plus basse ne retombe qu'AU-DESSUS de 20 kHz", () => {
+      for (const hz of [5000, 15_000, 18_000, 19_000]) {
+        const m = measure(44_100, 48_000, hz);
+        expect(m.gain).toBeGreaterThan(-0.1);
+      }
+      // La transition est centrée sur la Nyquist la plus basse (20,07 à
+      // 24,03 kHz pour 44,1 kHz) : une raie à 21 kHz y est atténuée, son image
+      // (44,1 − 21 = 23,1 kHz) ne l'est qu'en partie — mais rien n'arrive dans
+      // la bande 20 Hz – 20 kHz.
+      const up = measure(44_100, 48_000, 21_000, 0.89, true);
+      // 48 → 44,1 : 23 kHz se replie en 21,1 kHz, au-dessus de 20 kHz aussi
+      // (au-delà de N/2, la raie visée se lit à son repli : symétrie de la FFT
+      // d'un signal réel).
+      const down = measure(48_000, 44_100, 23_000, 0.89, true);
+      console.info(
+        `transition : 44,1 → 48 kHz, 21 kHz : en bande ${up.thdn.toFixed(1)} dB, au-dessus de 20 kHz (image à 23,1 kHz) ${up.out.toFixed(1)} dB ; 48 → 44,1 kHz, 23 kHz (repliée en 21,1 kHz) : en bande ${down.thdn.toFixed(1)} dB (rapportés au sinus d'entrée)`,
       );
-    }
-    console.info(`coût du processeur (Node) :\n  ${say.join("\n  ")}`);
-    expect(say).toHaveLength(3);
-  });
-});
+      // Plancher de la mesure fenêtrée : les lobes de Blackman-Harris (−92 dB).
+      expect(up.thdn).toBeLessThanOrEqual(-90);
+      expect(down.thdn).toBeLessThanOrEqual(-90);
+    });
+
+    it("coût sous Node (V8, comme le fil audio de Chrome) : affiché, ns par trame et par canal", () => {
+      const say: string[] = [];
+      for (const [from, channels] of [
+        [48_000, 2],
+        [44_100, 2],
+        [96_000, 2],
+      ] as const) {
+        const b = processor([{ channels, rate: from, capacity: from * 12 }]);
+        const d = new Float32Array(channels * from * 10);
+        b.send({ t: "data", k: 0, at: 0, d, e: 0 });
+        b.send({ t: "play" });
+        b.render(RATE * 0.2);
+        const o = [
+          Array.from({ length: channels }, () => new Float32Array(128)),
+        ];
+        const t0 = performance.now();
+        const frames = RATE * 8;
+        for (let i = 0; i < frames; i += 128) b.p.process([], o);
+        const ms = performance.now() - t0;
+        say.push(
+          `${from} → 48 kHz : ${((ms * 1e6) / frames / channels).toFixed(1)} ns/trame/canal (${((ms / 8 / 1000) * 100).toFixed(2)} % d'un cœur pour ${channels} canaux)`,
+        );
+      }
+      console.info(`coût du processeur (Node) :\n  ${say.join("\n  ")}`);
+      expect(say).toHaveLength(3);
+    });
+  },
+);
 
 // ───────────── L'ordre des canaux, l'adaptateur, les refus ─────────────
 
