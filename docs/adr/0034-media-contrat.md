@@ -2771,6 +2771,24 @@ Elle remplace la précédente sur quatre choix :
 Responsive : colonne à droite (≥ 1480 px), resserrée, bandeau au-dessus
 (< 1150 px), empilée sur téléphone ; aucune commande retirée.
 
+**Ce que la maquette retenue change à D16** [tranché par l'auteur le
+2026-12-13] :
+
+- **le son qui suit l'image a un défaut par type** : actif pour
+  `broadcast`, inactif pour `voice` et `music`, réglable par tranche
+  (`afvDefault`) — il remplace « une option, jamais le défaut » plus haut ;
+- **la T-bar est un levier de pupitre avec un rappel violet** (afficheurs,
+  liseré) : la règle gris = son, violet = image tient ; durées en
+  s:images, % affiché pendant la transition — elle remplace « T-bar
+  violette, échelle en % » ;
+- **une tranche image seule garde ses commandes de son hachurées**, aux
+  mêmes places (la règle des réflexes tient) ; ses réglages propres
+  (disposition de la Composition, Partager…) vont dans la fenêtre de la
+  source — la maquette, qui les mettait à la place du son, sera reprise ;
+- **l'état du mélangeur est une entrée isomorphe**, `nodefony/media/switcher`
+  (3 Ko ; 1,60 Ko mesurés) : le modèle `nodefony/media` (5,6 Ko pour 6)
+  ne l'absorbe pas, et un serveur peut le tenir (témoins, télécommande).
+
 **L'ancienne maquette** : [`maquettes/regie-image.html`](maquettes/regie-image.html)
 (validée « pour l'instant » par l'auteur le 2026-12-11 ; les détails se
 règlent à l'étape 2, sur la vraie console). **L'emplacement des images ne

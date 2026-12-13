@@ -559,13 +559,16 @@ await src.close();
 
 ### Le son d'un direct MSE — `openLiveAudio` (ADR `0034-media-contrat.md`, D15)
 
+Entrée à part, `nodefony/media/web/container/live` (2,39 Ko de plus que `web/container`) : une
+page qui joue un fichier ne la paie pas.
+
 Pour un navigateur où le son d'une `<video>` MSE n'entre pas dans Web Audio (WebKit : silence
 absolu, `pieges.md`) : la lib relit les octets de son que le lecteur ajoute à son tampon, les
 décode (la source ci-dessus) et les cale sur l'IMAGE de l'élément, rendu muet. Un réglage de
 l'application, pas un défaut de la lib.
 
 ```ts
-import { openLiveAudio } from "nodefony/media/web/container";
+import { openLiveAudio } from "nodefony/media/web/container/live";
 import { createPlayer, hlsAudioFeed } from "nodefony/media/web/player";
 
 const live = openLiveAudio({ context: ctx, element: video }); // l'élément devient muet
@@ -606,6 +609,52 @@ offsetS?)` rend `init`, `same-init`, `reconfigure`, `media` ou `skipped` ; un fr
 REMPLACE (W3C MSE §3.5.8), `flush(de, à)` comme `SourceBuffer.remove`, `retainS` (30 s), `keep`
 (les pistes gardées), `base` (l'instant de l'élément qui vaut 0), `span` ; `samples()` attend les
 ajouts jusqu'à `close()`.
+
+## `nodefony/media/switcher` — le mélangeur d'images, son état (isomorphe)
+
+L'état d'une régie, sans une image (ADR `0034-media-contrat.md`, D16, maquette
+`adr/maquettes/regie-tv.html`) : ni DOM, ni horloge — chaque geste reçoit `now` (s, une horloge
+monotone de l'appelant ; dans la console, celle du contexte audio). Le compositeur le LIT,
+l'interface le pilote, un serveur peut le tenir (témoins, télécommande).
+
+```ts
+import {
+  Director,
+  Switcher,
+  Watchdog,
+  afvDefault,
+} from "nodefony/media/switcher";
+
+const sw = new Switcher({ transition: "mix", durationS: 1 });
+sw.add("tv", now); // la première à l'antenne
+sw.add("cam", now); // la seconde en PRÊT
+sw.setLever(0.5, now); // la T-bar à mi-course : les deux à l'antenne
+sw.auto(now); // finit seule à la durée réglée
+// à chaque image du compositeur :
+sw.tick(now);
+const gain = sw.afvGain("tv"); // le son qui suit l'image, à puissance constante
+```
+
+| Export                                             | Ce que c'est                                                                                                                                                                                                   |
+| -------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Switcher({ transition?, durationS? })`            | `add`, `remove`, `setPreview`, `cut`, `cutTo`, `auto`, `setLever(0…1)`, `fadeToBlack`, `tick` ; `program`, `preview`, `transitioning`, `state`, `share(id)`, `afvGain(id)`, `tally(id)` ; `onChange`, `onTake` |
+| `ISwitcherState`                                   | `program`, `preview`, `position` (0…1), `lever` (0 haut … 1 bas), `direction`, `transition`, `durationS`, `auto`, `black`, `toBlack`, `programSince`                                                           |
+| `TransitionKind`, `Tally`, `ITake`                 | `mix` \| `dip` \| `wipe` ; `program` \| `preview` \| `null` ; `{ from, to, at, by }`                                                                                                                           |
+| `afvDefault(kind)`                                 | le son suit l'image par défaut : `broadcast` oui, `voice` et `music` non (un défaut, réglable par tranche)                                                                                                     |
+| `Director({ speakS?, minShotS?, pauseS?, wide? })` | la régie auto : `voice(id, parle, now)`, `forget`, `manual(now)`, `decide(vue, now)` → `IDirectorDecision` (`reason`, `preview`, `take`, `speakers`, `waitS`) ; une décision, jamais un geste                  |
+| `Watchdog({ stallS?, blackS? })`                   | le secours : `watch`, `unwatch`, `frame(id, now, noire?)`, `fault(id, now)` → `stalled` \| `black` \| `null`                                                                                                   |
+
+- **Le levier** : tiré au bout, PRÊT et ANTENNE s'échangent et il RESTE au bout ; la suivante se
+  tire dans l'autre sens (`direction`). Ramené à son départ, la transition est abandonnée. Un CUT
+  ne le bouge pas.
+- **Les témoins** : pendant une transition, les DEUX sources sont `program` (les deux sont vues).
+- **Les parts** : fondu et volet linéaires (1 − p, p) ; passage par le noir en deux moitiés.
+  `afvGain` : sin / cos de la part (−3 dB chacune à mi-fondu, niveau perçu constant pour deux
+  sources sans rapport), puis le fondu au noir.
+- **Une source qui part** : à l'antenne, le noir la remplace — rien ne monte tout seul.
+- **Défauts** (réglables) : une voix compte après 1 s, un plan tient 3 s, un geste suspend la régie
+  auto 10 s ; figée après 2 s sans image nouvelle, noire après 5 s. Seules les sources
+  surveillées comptent (un canvas immobile n'est pas en défaut).
 
 ## `nodefony/media/web/video` — le désentrelacement (WebGL)
 

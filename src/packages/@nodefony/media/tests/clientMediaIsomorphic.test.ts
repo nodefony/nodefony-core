@@ -32,7 +32,7 @@ const COMPILE = { timeout: 60_000 };
  *     strictes que celles d'une application.
  */
 const MEDIA = path.join(import.meta.dirname, "..", "client", "media");
-const ISOMORPHIC = ["model", "format", path.join("web", "testing")];
+const ISOMORPHIC = ["model", "format", path.join("web", "testing"), "switcher"];
 
 /** Les fichiers `.ts` d'un dossier de la lib, sous-dossiers compris. */
 const filesOf = (dir: string): string[] =>
@@ -44,7 +44,7 @@ const filesOf = (dir: string): string[] =>
 const show = (file: string): string =>
   path.relative(MEDIA, file).split(path.sep).join("/");
 
-/** Les sources isomorphes : `index.ts` de la lib, `model/`, `format/` et `web/testing/` (signaux purs, entrée `media/testing`). */
+/** Les sources isomorphes : `index.ts` de la lib, `model/`, `format/`, `web/testing/` (signaux purs, entrée `media/testing`) et `switcher/` (le mélangeur d'images, D16). */
 const sources = [path.join(MEDIA, "index.ts"), ...ISOMORPHIC.flatMap(filesOf)];
 
 /**
@@ -254,6 +254,13 @@ const ZONES: {
     inside: ["web/testing", "model"],
   },
   {
+    // Le mélangeur d'images, son état (D16) : isomorphe, du modèle les seuls
+    // types (`SourceKind`) ; ni le compositeur, ni la console.
+    name: "media/switcher",
+    files: () => filesOf("switcher"),
+    inside: ["switcher", "model"],
+  },
+  {
     // Le moteur de lecture : ni la console son ni le désentrelaceur (budget,
     // ADR lecteur-generique) ; hls.js par son seul adaptateur, à la demande ;
     // le lecteur MP4 par le seul module des sous-titres d'un fichier, chargé
@@ -268,7 +275,9 @@ const ZONES: {
     // Le moteur ne tire jamais le Web Component (8 Ko de plus).
     outside: ["web/player/element"],
     packages: {
-      "hls.js": "web/player/engines/hlsjs.ts",
+      // L'adaptateur, et les seuls TYPES des événements que le pont du son
+      // du direct écoute (`hlsAudioFeed`, effacés à la compilation).
+      "hls.js": ["web/player/engines/hlsjs.ts", "web/player/hlsAudioFeed.ts"],
       "../../format/mp4/demux": "web/player/fileText.ts",
       "../../format/core/types": [
         "web/player/fileText.ts",
@@ -299,6 +308,9 @@ const ZONES: {
     inside: ["web/capture", "format/mp4", "format/core"],
     packages: {
       "../engine/worklets/loadWorklet": "web/capture/capture.ts",
+      // L'horloge du graphe (un calcul sur `getOutputTimestamp`), partagée
+      // avec le pont du son du direct.
+      "../engine/clock": "web/capture/capture.ts",
     },
   },
   {
@@ -311,6 +323,7 @@ const ZONES: {
     inside: ["web/container", "format/mp4", "format/core", "model"],
     packages: {
       "../engine/worklets/loadWorklet": "web/container/source.ts",
+      "../engine/clock": "web/container/live.ts",
     },
   },
   {
