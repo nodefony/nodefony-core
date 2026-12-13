@@ -39,7 +39,12 @@
  * (@nodefony/security) passe `--baseline-security <dist>` : sans lui, l'« avant »
  * jugerait avec le security d'APRÈS, et l'écart du juge disparaîtrait.
  *
- * Mode enfant (interne) : --child <chemin> <mesure> [<dist realtime>] [<dist security>]
+ * `--zone` : la connexion entre par une ZONE du pare-feu qui exige `ROLE_USER`
+ * (`ctx.security`, lu par `onHandshake`) — le verrou applique alors les rôles de
+ * zone aux noms sans règle de rôle propre. Un `dist` qui ignore la zone (avant
+ * le correctif #1299) la reçoit aussi et n'en fait rien : c'est la référence.
+ *
+ * Mode enfant (interne) : --child <chemin> <mesure> [<dist realtime>] [<dist security>] [zone|nozone]
  */
 import { spawnSync } from "node:child_process";
 import path from "node:path";
@@ -58,13 +63,19 @@ const opt = (name, def) => {
 };
 
 if (args[0] === "--child") {
-  await child(args[1], args[2], args[3] ?? DEFAULT_RT, args[4] ?? SEC);
+  await child(
+    args[1],
+    args[2],
+    args[3] ?? DEFAULT_RT,
+    args[4] ?? SEC,
+    args[5] === "zone",
+  );
 } else {
   parent();
 }
 
 /** Mesure UN chemin, UNE variante, imprime `ns/trame` en JSON. */
-async function child(which, variant, RT, SECURITY) {
+async function child(which, variant, RT, SECURITY, zoned) {
   await import("reflect-metadata");
   const load = (dir, rel) => import(pathToFileURL(path.join(dir, rel)).href);
   const {
@@ -127,7 +138,22 @@ async function child(which, variant, RT, SECURITY) {
         }
       : realLock;
   const identity = createTestIdentity({ roles: ["ROLE_USER"] });
-  const h = createRealtimeHarness((ctx) => new BenchRt(ctx), {
+  // Zone du pare-feu telle que `SecuredArea` la présente (`ISecurityZone`).
+  const zone = zoned
+    ? {
+        name: "bench",
+        security: true,
+        stateless: false,
+        mode: "first",
+        authenticators: [],
+        roles: ["ROLE_USER"],
+      }
+    : null;
+  const create = (ctx) => {
+    if (zone !== null) ctx.security = zone;
+    return new BenchRt(ctx);
+  };
+  const h = createRealtimeHarness(create, {
     identity,
     ...(variant === "nolock" ? {} : { frameAuthorizer: lock }),
   });
@@ -144,21 +170,21 @@ async function child(which, variant, RT, SECURITY) {
   // Passe de contrôle : le verrou est-il APPELÉ, et laisse-t-il passer ?
   if (variant === "lock" || variant === "memo") {
     let calls = 0;
-    hub.setFrameAuthorizer((f, t) => {
+    hub.setFrameAuthorizer((f, t, z) => {
       calls++;
-      return lock(f, t);
+      return lock(f, t, z);
     });
     rt.handleRealtime(text);
     hub.setFrameAuthorizer(lock);
     if (calls === 0) fail("le verrou n'a pas été appelé sur la trame entrante");
   }
-  if (variant === "lockonly" && lock(frame, identity) !== true) {
+  if (variant === "lockonly" && lock(frame, identity, zone) !== true) {
     fail("le verrou refuse la trame : la mesure porterait sur un refus");
   }
 
   const step =
     variant === "lockonly"
-      ? () => lock(frame, identity)
+      ? () => lock(frame, identity, zone)
       : () => rt.handleRealtime(text);
   for (let i = 0; i < WARM; i++) step();
   const before = received;
@@ -180,10 +206,11 @@ function fail(message) {
 function parent() {
   const runs = Number(opt("--runs", "7"));
   const self = new URL(import.meta.url).pathname;
+  const zoneArg = args.includes("--zone") ? "zone" : "nozone";
   const measure = (which, variant, rt = DEFAULT_RT, sec = SEC) => {
     const r = spawnSync(
       process.execPath,
-      [self, "--child", which, variant, rt, sec],
+      [self, "--child", which, variant, rt, sec, zoneArg],
       {
         encoding: "utf8",
         cwd: ROOT,
