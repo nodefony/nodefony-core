@@ -51,6 +51,38 @@ export function namesApplicationAccess(
 }
 
 /**
+ * Rend la table des ENTRÉES sans ses noms du protocole (`subscribe`,
+ * `unsubscribe`, `ping`, `api.request`), en signalant chacun. Une entrée reçoit
+ * des notifications : `ping` passe sans juge (`gateFrame`), et son handler
+ * serait atteint en contournant sa propre règle. Une ACTION de même nom, elle,
+ * est une requête — jugée par le verrou, elle reste. Chemin froid
+ * (poignée de main), et seulement quand la table en porte un : la table neuve
+ * garde une forme stable, là où un `delete` la ferait passer en dictionnaire.
+ *
+ * @param table - table d'entrées ou d'actions déclarées.
+ * @param onDropped - appelé pour chaque nom écarté.
+ * @returns la table elle-même si elle ne porte aucun nom du protocole.
+ */
+export function withoutProtocolNames<T>(
+  table: Record<string, T>,
+  onDropped: (name: string) => void,
+): Record<string, T> {
+  let found = false;
+  for (const name of PROTOCOL_METHODS) {
+    if (Object.hasOwn(table, name)) {
+      found = true;
+      onDropped(name);
+    }
+  }
+  if (!found) return table;
+  const kept: Record<string, T> = {};
+  for (const [name, value] of Object.entries(table)) {
+    if (!PROTOCOL_METHODS.has(name)) kept[name] = value;
+  }
+  return kept;
+}
+
+/**
  * La connexion peut-elle admettre d'office les trames de ce nom ?
  *
  * Seulement un canal ENTRANT déclaré — une clé PROPRE de la table, jamais une

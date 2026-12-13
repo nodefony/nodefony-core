@@ -96,6 +96,7 @@ import {
   gateFrame,
   releaseRuleAdmission,
   revokeAdmission,
+  withoutProtocolNames,
 } from "./frameAdmission";
 
 /**
@@ -238,6 +239,12 @@ let warnedUnenforcedPolicies = false;
 let rawBinaryNoticed: WeakSet<IRealtimeConnectionState> | null = null;
 
 let warnedNoIdentity = false;
+
+/**
+ * Entrées au nom du protocole déjà signalées (« contrôleur:nom ») — une ERROR par
+ * déclaration fautive, jamais une par connexion. Alloué au premier signalement.
+ */
+let warnedProtocolNames: Set<string> | null = null;
 
 /**
  * RealtimeController — base d'un endpoint WebSocket temps réel SERVEUR (JSON-RPC 2.0).
@@ -653,6 +660,24 @@ export abstract class RealtimeController<
   }
 
   /**
+   * Signale, une fois par contrôleur et par nom, une entrée qui porte un nom du
+   * protocole — retirée, jamais distribuée. Le démarrage n'est pas bloqué : la
+   * règle déclarée ne peut plus être contournée, l'erreur se lit.
+   */
+  private reportProtocolName(name: string): void {
+    const key = `${this.name}:${name}`;
+    if (warnedProtocolNames?.has(key) === true) return;
+    (warnedProtocolNames ??= new Set<string>()).add(key);
+    this.log(
+      `entrée temps réel "${name}" IGNORÉE : ce nom appartient au protocole ` +
+        `(subscribe, unsubscribe, ping, api.request). Ses notifications suivent ` +
+        `le chemin du protocole et contourneraient la règle déclarée — ` +
+        `renommer l'entrée.`,
+      "ERROR",
+    );
+  }
+
+  /**
    * Handshake : seams sécurité #4 (Origin RFC 6455 §10.2) + #2 (authenticator
    * réseau) PUIS crée peer+transport, enregistre les actions, welcome + cleanup.
    *
@@ -1001,10 +1026,13 @@ export abstract class RealtimeController<
     // lecture la plus rapide sur la trame chaude. Un `method` hérité de son
     // prototype (`__proto__`, `toString`) n'arrive jamais jusqu'ici — `gateFrame`
     // le refuse avant la distribution.
-    const inboundMap: Record<string, RealtimeInboundHandler> = {
-      ...decoratedInbound,
-      ...overrideInbound,
-    };
+    // Un nom du protocole n'est jamais une entrée : `ping` passe sans juge
+    // (`gateFrame`), son handler serait atteint en contournant SA règle.
+    const inboundMap: Record<string, RealtimeInboundHandler> =
+      withoutProtocolNames(
+        { ...decoratedInbound, ...overrideInbound },
+        (name) => this.reportProtocolName(name),
+      );
     // #35 — canal montant des journaux du navigateur, déclaré ICI plutôt que dans un
     // contrôleur précis : le bénéfice est de servir une application quelconque, et le
     // faire porter par Studio (ou par n'importe quel endpoint nommé) l'aurait réservé

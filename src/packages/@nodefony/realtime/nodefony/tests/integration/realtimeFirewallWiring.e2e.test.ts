@@ -710,3 +710,62 @@ describe("#1299 — rôles de ZONE : une entrée sans politique propre suit les 
     admin.disconnect();
   });
 });
+
+/** Trames `ping` remises au handler d'une entrée qui porte ce nom. */
+let protoPings = 0;
+
+/** Contrôleur qui nomme une entrée comme une méthode du PROTOCOLE. */
+class ProtoRt extends RealtimeController {
+  constructor(ctx: ContextType) {
+    super("proto-rt", ctx);
+  }
+  // Une règle de rôle EXPLICITE : rien ne doit l'atteindre sans juge.
+  @RealtimeInbound("ping", { roles: ["ROLE_ADMIN"] })
+  onPing(): void {
+    protoPings++;
+  }
+  @RealtimeAction("proto:echo")
+  echo(): { ok: true } {
+    return { ok: true };
+  }
+  feed(raw: string | Uint8Array | null): void {
+    this.handleRealtime(raw);
+  }
+}
+
+const PROTO_ROUTE: IRtRoute = { Rt: ProtoRt, url: "/api/proto/realtime" };
+
+describe("#1299 — attaque : une entrée nommée comme le PROTOCOLE n'échappe pas à son juge", () => {
+  beforeEach(async () => {
+    getRealtimeHub().clear();
+    protoPings = 0;
+    await bootSecurity({
+      roleHierarchy: { ROLE_ADMIN: ["ROLE_USER"] },
+      areas: {
+        // Zone SANS rôles : seule la règle de l'entrée garde `ping`.
+        proto: {
+          pattern: "^/api/proto",
+          authenticators: ["session"],
+          realtime: true,
+        },
+      },
+    });
+  });
+
+  it("un ROLE_USER qui envoie `ping` n'atteint pas l'entrée `ping` gardée ROLE_ADMIN", async () => {
+    const user = await connectAs(USER, PROTO_ROUTE);
+    user.notify("ping", { ts: 1 });
+    // Témoin d'ordre : la réponse à l'action part APRÈS le traitement de `ping`.
+    expect(await user.request("proto:echo", {})).to.deep.equal({ ok: true });
+    expect(protoPings).to.equal(0);
+    user.disconnect();
+  });
+
+  it("même un administrateur n'y arrive pas : `ping` reste le battement du protocole", async () => {
+    const admin = await connectAs(ADMIN, PROTO_ROUTE);
+    admin.notify("ping", { ts: 1 });
+    expect(await admin.request("proto:echo", {})).to.deep.equal({ ok: true });
+    expect(protoPings).to.equal(0);
+    admin.disconnect();
+  });
+});
