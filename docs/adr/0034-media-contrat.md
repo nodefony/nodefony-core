@@ -2743,7 +2743,35 @@ attend. Sur un ordinateur, dans un navigateur :
 Chaque étape se finit en tranche verticale, utilisable de bout en bout,
 avant d'ouvrir la suivante.
 
-**La maquette** : [`maquettes/regie-image.html`](maquettes/regie-image.html)
+**La maquette retenue** [validée comme base par l'auteur le 2026-12-13 ;
+passe de finition plus tard] : [`maquettes/regie-tv.html`](maquettes/regie-tv.html).
+Elle remplace la précédente sur quatre choix :
+
+1. **Les tranches sont les colonnes du mélangeur** : une régie a une
+   rangée PRÊT et une rangée ANTENNE, une colonne par source. La tranche
+   commence par l'écran de sa source (témoin vert prêt, rouge à l'antenne,
+   rouges tous deux pendant une transition), puis ses deux points PRÊT /
+   ANT., puis le son inchangé. Même hauteur de tête pour toutes : une
+   source sans image dit « son seul », une source sans son garde la place
+   de ses réglages — tout reste aligné, faders compris.
+2. **La T-bar est un levier** : tiré du PRÊT (haut) vers l'ANTENNE (bas) ;
+   au bout, PRÊT et ANTENNE s'échangent et le levier reste où il est (la
+   suivante se tire dans l'autre sens). CUT, AUTO, MIX / NOIR / VOLET,
+   durée en s:images, FONDU AU NOIR ; le bloc est aligné sur les faders.
+3. **Le switch intelligent** : le son suit l'image (AFV, par tranche ; par
+   défaut oui pour `broadcast`, non pour `voice` et `music`) ; régie auto
+   sur la parole (1 s avant de proposer, 3 s par plan, deux voix → la
+   Composition, un geste à la main la suspend 10 s) ; secours sur image
+   figée ou noire à l'antenne (le retour reste humain) ; titre auto.
+4. **La mosaïque est une source** : la tranche Composition (incrustation,
+   côte à côte, 2×2), mise en PRÊT et passée à l'antenne comme les autres.
+   Incrustation et côte à côte servent le scénario phare ; au-delà, avec
+   la visio (mediasoup, dans le core).
+
+Responsive : colonne à droite (≥ 1480 px), resserrée, bandeau au-dessus
+(< 1150 px), empilée sur téléphone ; aucune commande retirée.
+
+**L'ancienne maquette** : [`maquettes/regie-image.html`](maquettes/regie-image.html)
 (validée « pour l'instant » par l'auteur le 2026-12-11 ; les détails se
 règlent à l'étape 2, sur la vraie console). **L'emplacement des images ne
 plaît pas à l'auteur** (2026-12-12) : à reprendre à l'étape 2, avant
