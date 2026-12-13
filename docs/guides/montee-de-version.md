@@ -165,13 +165,13 @@ corrige sans décision humaine, et une vérification qui rougirait pour eux ne p
 
 ## 📖 Lexique
 
-| Terme                         | Ce que c'est                                                                                                                                       |
-| ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Bloc framework**            | La partie d'`AGENTS.md` entre `<!-- nodefony:start -->` et `<!-- nodefony:end -->`, rendue par le framework. Le reste vous appartient.             |
-| **Pointeur de skill**         | Un court fichier sous `.agents/skills/` qui renvoie au skill livré dans `node_modules` : le contenu suit `npm install`, le pointeur non.           |
-| **Copie livrée**              | Un fichier qu'un paquet dépose dans l'application (`Dockerfile`, `.oxlintrc.json`, thème Keycloak), suivi par empreinte dans `scaffold.lock.json`. |
-| **Intacte / retouchée**       | Une copie dont l'empreinte est celle de la livraison précédente est intacte, donc remplaçable ; sinon elle est à vous, et gardée.                  |
-| **Verrouillage** (_lockstep_) | Tous les paquets Nodefony sortent sur la même version : on les monte ensemble.                                                                     |
+| Terme                         | Ce que c'est                                                                                                                                               |
+| ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Bloc framework**            | La partie d'`AGENTS.md` entre `<!-- nodefony:start -->` et `<!-- nodefony:end -->`, rendue par le framework. Le reste vous appartient.                     |
+| **Pointeur de skill**         | Un court fichier sous `.agents/skills/` qui renvoie au skill livré dans `node_modules` : le contenu suit `npm install`, le pointeur non.                   |
+| **Copie livrée**              | Un fichier qu'un paquet dépose dans l'application (`Dockerfile`, `nodefony.oxlintrc.json`, thème Keycloak), suivi par empreinte dans `scaffold.lock.json`. |
+| **Intacte / retouchée**       | Une copie dont l'empreinte est celle de la livraison précédente est intacte, donc remplaçable ; sinon elle est à vous, et gardée.                          |
+| **Verrouillage** (_lockstep_) | Tous les paquets Nodefony sortent sur la même version : on les monte ensemble.                                                                             |
 
 ## ⚠️ Pièges
 
@@ -198,12 +198,19 @@ corrige sans décision humaine, et une vérification qui rougirait pour eux ne p
   registre. S'il est identique à la livraison, la première montée l'y inscrit d'elle-même ; s'il
   diffère (retouché, ou rendu par une bêta plus ancienne), il est rapporté `modified` et reste à
   vous. Pour le remettre sous suivi : supprimez-le, puis `npx nodefony scaffold:sync` le repose.
-- **La grille de lint `.oxlintrc.json` est aussi une copie livrée** (depuis la 10.1), posée
-  seulement si l'application déclare `oxlint` (`contribute.ts#appUsesOxlint`). Une application
-  plus ancienne n'a pas d'empreinte au registre : sa grille est gardée telle quelle, et la première
-  montée pose la grille courante à côté, sous `.oxlintrc.json.nodefony-new`. Comparez — une règle
-  relâchée depuis, comme `consistent-return`, n'arrive que par là —, reportez ce que vous gardez,
-  supprimez le `.nodefony-new`. Une grille identique à la livraison entre au registre d'elle-même.
+- **La grille de lint est découpée en deux fichiers** (depuis la 10.1), posés seulement si
+  l'application déclare `oxlint` (`contribute.ts#appUsesOxlint`). `nodefony.oxlintrc.json` est la
+  grille du framework, une copie livrée que la montée rafraîchit : ne la retouchez pas.
+  `.oxlintrc.json` est à l'application : il étend la première (`"extends"`), et c'est là que vont
+  vos exclusions (code généré) et vos règles. Aucune montée ne le réécrit. Il porte aussi `env` et
+  `ignorePatterns`, qu'oxlint n'hérite pas d'une grille étendue.
+- **Une application plus ancienne a une grille d'un seul tenant**, que la montée migre :
+  - restée intacte et inscrite au registre, elle est remplacée par le `.oxlintrc.json` réduit ;
+  - retouchée, ou antérieure au registre (toute application 10.0), elle est gardée telle quelle,
+    et le `.oxlintrc.json` réduit est posé à côté sous `.oxlintrc.json.nodefony-new`. Vos
+    exclusions y sont déjà reprises ; reportez-y vos règles retouchées, remplacez votre
+    `.oxlintrc.json` par ce fichier, puis supprimez le `.nodefony-new`. Tant que vous ne l'avez pas
+    fait, l'ancienne grille s'applique seule et ne suit plus le framework.
 - **Le `tsconfig.json` n'est jamais rafraîchi**, volontairement : une option de compilation
   ajoutée change les types, et la poser pendant une montée casserait le typecheck de code qui
   compilait. Une option ajoutée au gabarit ne vaut donc que pour les applications neuves. Depuis

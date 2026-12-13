@@ -107,6 +107,26 @@ export interface IContributionWriteOptions {
    * copie en place n'est pas remplacée, la livraison est posée À CÔTÉ.
    */
   readonly requires?: IContributionRequirement;
+  /**
+   * Pour une SEMENCE qui remplace une forme ANCIENNE du même fichier (une copie
+   * jadis suivie, ou une semence d'avant un découpage) : rend `true` quand le
+   * contenu en place est encore sous cette ancienne forme.
+   *
+   * Une ancienne forme restée intacte (empreinte inscrite au registre) est
+   * remplacée par `--update`, et le fichier quitte le registre ; retouchée ou
+   * d'origine inconnue, elle est gardée et la semence posée À CÔTÉ
+   * (`<fichier>.nodefony-new`). Un contenu qui n'est plus sous l'ancienne forme
+   * est à l'application : il n'est jamais touché. Sans effet avec `tracked`.
+   */
+  readonly supersedes?: (existing: string) => boolean;
+  /**
+   * Chemin (en `/`) d'un fichier que celui-ci DÉSIGNE — une grille qui en étend
+   * une autre. Tant qu'il manque (retenu sous un plancher, par exemple), ce
+   * fichier n'est ni posé ni remplacé : il désignerait un fichier absent. Son
+   * empreinte inscrite est gardée, pour que la passe suivante le traite comme
+   * s'il n'avait pas attendu.
+   */
+  readonly dependsOn?: string;
 }
 
 /** L'outil qui doit pouvoir lire une copie livrée. */
@@ -390,6 +410,50 @@ export function createAppContributionContext(
     held.push({ file: relative, package: requires.package, ...below });
     return true;
   };
+  // Une SEMENCE trouve un fichier déjà là : il est à l'application — sauf s'il
+  // est encore sous l'ANCIENNE forme que cette semence remplace (`supersedes`).
+  const writeOverSeed = (
+    relative: string,
+    target: string,
+    content: string | Uint8Array,
+    existing: Buffer,
+    previous: string | undefined,
+    supersedes: ((existing: string) => boolean) | undefined,
+  ): boolean => {
+    if (supersedes === undefined || !supersedes(existing.toString("utf8"))) {
+      // Une entrée laissée au registre par l'ancienne forme en sort ici :
+      // `files` ne la reprend pas.
+      kept.push(relative);
+      return false;
+    }
+    if (
+      previous !== undefined &&
+      previous === contributionFingerprint(existing)
+    ) {
+      // L'ancienne copie suivie, restée intacte : la semence la remplace, et le
+      // fichier quitte le registre — il est désormais à l'application.
+      if (update) {
+        put(target, content);
+        updated.push(relative);
+        return true;
+      }
+      files[relative] = previous;
+      outdated.push(relative);
+      kept.push(relative);
+      return false;
+    }
+    // Retouchée, ou antérieure au registre : jamais remplacée. La semence est
+    // posée À CÔTÉ ; l'empreinte inscrite reste, pour qu'un retour sur la
+    // retouche rende le fichier remplaçable.
+    if (previous !== undefined) files[relative] = previous;
+    modified.push(relative);
+    kept.push(relative);
+    if (update) {
+      put(resolveInside(appRoot, `${relative}${PROPOSED_SUFFIX}`), content);
+      proposed.push(relative);
+    }
+    return false;
+  };
   const write = (
     relative: string,
     content: string | Uint8Array,
@@ -400,6 +464,18 @@ export function createAppContributionContext(
     // Lu UNE fois, l'absence constatée par l'échec : un `existsSync` suivi
     // d'une lecture laisse le fichier changer entre les deux (js/file-system-race).
     const existing = readIfPresent(target);
+    const dependency = writeOptions.dependsOn;
+    if (
+      dependency !== undefined &&
+      !written.includes(dependency) &&
+      !existsSync(resolveInside(appRoot, dependency))
+    ) {
+      // Le fichier désigné manque (posé en simulation, il est dans `written`).
+      const previous = recorded[relative];
+      if (previous !== undefined) files[relative] = previous;
+      if (existing !== null) kept.push(relative);
+      return false;
+    }
     if (existing === null) {
       if (holdBelowFloor(relative, content, writeOptions.requires)) {
         return false;
@@ -409,13 +485,19 @@ export function createAppContributionContext(
       if (tracked) files[relative] = contributionFingerprint(content);
       return true;
     }
+    const previous = recorded[relative];
     if (!tracked) {
-      kept.push(relative);
-      return false;
+      return writeOverSeed(
+        relative,
+        target,
+        content,
+        existing,
+        previous,
+        writeOptions.supersedes,
+      );
     }
     const delivered = contributionFingerprint(content);
     const current = contributionFingerprint(existing);
-    const previous = recorded[relative];
     if (current === delivered) {
       // Identique à la livraison : intact par constat, inscrit même s'il
       // précède le registre.

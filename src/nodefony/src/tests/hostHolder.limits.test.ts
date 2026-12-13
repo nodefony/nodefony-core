@@ -492,10 +492,18 @@ describe("L9 — plantages en rafale (rempart D6, tempête de relances)", () => 
     await until(() => host.status().state === "errored");
     // Le recul est de 20 ms au plus : laissé dix fois, rien ne doit plus naître.
     await sleep(200);
-    const pids = new Set(
-      statuses.map((s) => s.pid).filter((p): p is number => p !== null),
-    );
-    expect(pids.size).toBe(4);
+    // Des LANCEMENTS, pas des PID distincts : sous Windows un PID libéré est
+    // réattribué aussitôt (vu sur la forge : 3 pour 4). Un lancement = une
+    // entrée dans la phase « démarrage ou relance, PID connu » (`#spawn`
+    // publie après le `fork`) ; entre deux, la sortie a remis le PID à `null`.
+    const launching = (s: IHeldHostStatus | undefined): boolean =>
+      s !== undefined &&
+      (s.state === "starting" || s.state === "restarting") &&
+      s.pid !== null;
+    const launches = statuses.filter(
+      (s, i) => launching(s) && !launching(statuses[i - 1]),
+    ).length;
+    expect(launches).toBe(4);
     expect(host.status().state).toBe("errored");
   });
 });

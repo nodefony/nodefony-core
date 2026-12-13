@@ -15,7 +15,7 @@
 - `AGENTS.md` — instructions pour un agent IA, 100 % généré (régénéré par `create`) ; tes notes vivent dans sa zone préservée
 <% if (it.complete) { %>- `compose.yaml` — infra de dev docker : Redis<% if (it.db) { %>, <%= it.db.label %><% } %>, Loki/Grafana (profil)
 <% } %>- `rolldown.config.ts` — build : 3 lignes, délègue tout au socle publié `nodefony/bundler`
-- `.oxlintrc.json` — lint non-intrusif (warn) ; le style est délégué à Prettier
+- `.oxlintrc.json` — ta grille de lint : étend `nodefony.oxlintrc.json` (celle du framework, rafraîchie par `nodefony upgrade` — ne la retouche pas) ; tes exclusions et tes règles vont ici ; le style est délégué à Prettier
 - `vitest.config.ts` — tests unitaires ; porte le bloc `oxc` décorateurs (OBLIGATOIRE, commenté)
 - `vitest.e2e.config.ts` — tests e2e, config séparée : `npm test` ne montre que ce qu'il exécute
 - `var/` — données locales (sqlite, logs fichiers), gitignoré

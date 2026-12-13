@@ -16,6 +16,7 @@ import {
 } from "../cli/packageManager";
 import {
   APP_DOCKERFILE_PATH,
+  APP_LINT_BASE_PATH,
   APP_OXLINTRC_PATH,
   appPackageManager,
   contribute,
@@ -85,8 +86,13 @@ describe("Dockerfile d'application — une règle de rendu", () => {
       contribute(run.context);
       assert.deepEqual(run.written, []);
       assert.deepEqual(run.modified, []);
-      // La grille de lint (#885) est l'autre copie suivie du paquet.
-      assert.deepEqual(run.kept, [APP_DOCKERFILE_PATH, APP_OXLINTRC_PATH]);
+      // La grille de lint livrée (#885, #1283) est l'autre copie suivie du
+      // paquet ; la grille de l'application, semence, est gardée.
+      assert.deepEqual(run.kept, [
+        APP_DOCKERFILE_PATH,
+        APP_LINT_BASE_PATH,
+        APP_OXLINTRC_PATH,
+      ]);
       assert.equal(
         run.files[APP_DOCKERFILE_PATH],
         contributionFingerprint(readDockerfile(app)),

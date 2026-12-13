@@ -130,9 +130,14 @@ puis la procédure de `nodefony-migrate-schema`.
   `NF_IMAGE_NODE`, `NF_IMAGE_RUNTIME`, que compose et la CI relaient. Retouché, il est rapporté
   `modified` et ne suit plus. Le gestionnaire se relit dans l'application (champ
   `packageManager`, sinon le verrou) : sans l'un ni l'autre, `upgrade` n'y touche pas.
-- **`.oxlintrc.json` est aussi une copie livrée** (si `oxlint` est déclaré). Une grille d'une
-  application plus ancienne n'est pas au registre : elle est gardée, et la grille courante posée à
-  côté (`.oxlintrc.json.nodefony-new`) — compare, reporte, supprime. Le `tsconfig.json` n'est
+- **La grille de lint est en DEUX fichiers** (si `oxlint` est déclaré) : `nodefony.oxlintrc.json`
+  = grille du framework, copie livrée, JAMAIS retouchée ; `.oxlintrc.json` = à l'application,
+  l'étend (`extends`) et porte `env`, `ignorePatterns` (oxlint ne les hérite pas), ses exclusions
+  et ses règles. Une exclusion de code généré va TOUJOURS dans `.oxlintrc.json`. Une grille d'un
+  seul tenant (application plus ancienne) : intacte au registre → migrée par `upgrade` ;
+  retouchée ou hors registre → gardée, le `.oxlintrc.json` réduit posé à côté
+  (`.oxlintrc.json.nodefony-new`), exclusions déjà reprises — reporte les règles retouchées,
+  remplace, supprime le `.nodefony-new`. Le `tsconfig.json` n'est
   JAMAIS rafraîchi : une option ajoutée au gabarit (`noUncheckedIndexedAccess`) s'adopte à la
   main, puis `npm run typecheck` nomme ce qu'elle révèle.
 

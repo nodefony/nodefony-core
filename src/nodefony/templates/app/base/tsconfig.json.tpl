@@ -23,7 +23,7 @@
     "noFallthroughCasesInSwitch": true,
     // `tableau[i]` et `objet[clé]` sont typés `T | undefined` : la garde
     // `if (tableau[i])` est alors JUSTE, et la règle de lint
-    // `no-unnecessary-condition` (.oxlintrc.json) cesse de la refuser.
+    // `no-unnecessary-condition` (nodefony.oxlintrc.json) cesse de la refuser.
     "noUncheckedIndexedAccess": true,
     "experimentalDecorators": true,
     // Nodefony ne lit aucun type émis : une dépendance se nomme par

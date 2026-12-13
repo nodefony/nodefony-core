@@ -590,7 +590,8 @@ lecteur de ta syntaxe, donc aucun risque que l'un accepte ce que l'autre refuse.
 Il n'a **pas** besoin du paquet `typescript` — celui-ci ne reste dans les
 dépendances que pour ton éditeur.
 
-Les règles sont dans `.oxlintrc.json`, commentées par leur intention. Deux
+Les règles du framework sont dans `nodefony.oxlintrc.json`, commentées par leur
+intention ; les tiennes (et tes exclusions) dans `.oxlintrc.json`, qui l'étend. Deux
 familles ne pardonnent pas : le code mort (il finit par mentir) et le préfixe
 `node:` sur les modules du runtime (sans lui, un paquet npm homonyme peut prendre
 la place d'un module natif). Le reste avertit sans bloquer.
