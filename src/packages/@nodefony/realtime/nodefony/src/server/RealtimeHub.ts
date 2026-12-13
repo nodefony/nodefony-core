@@ -44,7 +44,7 @@ import type {
 } from "nodefony";
 import { AdmissionBudget, type IAdmissionLimits } from "./admissionBudget";
 import type { IChannelAdmissionRule } from "./connectionAdmission";
-import { dropRetainedVerdicts } from "./frameAdmission";
+import { dropRetainedVerdicts, namesApplicationAccess } from "./frameAdmission";
 import type { IRealtimeConnectionState } from "../../interfaces/IRealtimeConnectionState";
 import { DEFAULT_ACTION_POLICY } from "../../decorators/realtimeDecorators";
 import {
@@ -126,7 +126,8 @@ export type OriginGuard = (origin: string | undefined) => boolean;
  *
  * `zone` : la zone du pare-feu par laquelle la connexion est entrée, quand
  * elle exige des rôles ({@link RealtimeHub.setZoneForPeer}) ; `null` sinon. Un
- * verrou d'une version antérieure l'ignore.
+ * verrou d'une version antérieure l'ignore. Remise aux seules trames qui nomment
+ * un accès de l'application (`frameAdmission.ts#namesApplicationAccess`).
  */
 export type FrameAuthorizer = ((
   frame: unknown,
@@ -2550,6 +2551,27 @@ export class RealtimeHub {
   }
 
   /**
+   * Zone d'entrée à remettre au verrou pour CETTE trame — `null` si la
+   * connexion n'est entrée par aucune zone à rôles, ou si la trame ne nomme
+   * aucun accès de l'application (`frameAdmission.ts#namesApplicationAccess`).
+   * C'est realtime qui sait ce qui est du protocole : le verrou n'a pas à le
+   * deviner, et une entrée déclarée sans politique ne passe plus pour du protocole.
+   */
+  #zoneForFrame(frame: unknown, peer: JsonRpcPeer): ISecurityZone | null {
+    const zones = this.#peerZones;
+    if (zones === null) return null;
+    const zone = zones.get(peer);
+    if (zone === undefined) return null;
+    if (typeof frame !== "object" || frame === null || !("method" in frame))
+      return zone;
+    const method = frame.method;
+    return typeof method !== "string" ||
+      namesApplicationAccess(method, "id" in frame)
+      ? zone
+      : null;
+  }
+
+  /**
    * Renvoie le token associé au peer, ou `ANONYMOUS_REALTIME_TOKEN` si aucun
    * (cas Zero Trust : la lecture ne renvoie JAMAIS `null` — slot #6 audit
    * lookup garanti, voters P6 ne se posent jamais la question « actor ? »).
@@ -3131,7 +3153,7 @@ export class RealtimeHub {
       const verdict: unknown = authorizer(
         frame,
         this.getTokenForPeer(peer),
-        this.#peerZones?.get(peer) ?? null,
+        this.#zoneForFrame(frame, peer),
       );
       return verdict === true;
     } catch (e) {

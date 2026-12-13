@@ -10,6 +10,7 @@ import { defineRealtimeConfig } from "../../config/defineModuleConfig.js";
 import {
   RealtimeAction,
   RealtimeChannel,
+  RealtimeInbound,
 } from "../../decorators/realtimeDecorators.js";
 import type { ContextType } from "@nodefony/http";
 import type { RealtimePublish } from "../../interfaces/IRealtimeController.js";
@@ -456,6 +457,9 @@ class KioskRt extends RealtimeController {
   }
 }
 
+/** Trames `logs:note` réellement distribuées au contrôleur de la zone admin. */
+let adminNotes = 0;
+
 /** Contrôleur d'une zone qui exige un RÔLE : aucune politique de canal. */
 class AdminRt extends RealtimeController {
   constructor(ctx: ContextType) {
@@ -469,6 +473,16 @@ class AdminRt extends RealtimeController {
   @RealtimeAction("logs:purge")
   purge(): { purged: true } {
     return { purged: true };
+  }
+  // Action au nom du battement : une REQUÊTE, donc une action de l'application.
+  @RealtimeAction("ping")
+  pong(): string {
+    return "pong";
+  }
+  // Entrée SANS options : elle n'inscrit aucune politique au registre.
+  @RealtimeInbound("logs:note")
+  onNote(): void {
+    adminNotes++;
   }
   feed(raw: string | Uint8Array | null): void {
     this.handleRealtime(raw);
@@ -635,6 +649,64 @@ describe("#1299 — rôles de ZONE : une action sans politique propre suit les r
     const admin = await connectAs(ADMIN, ADMIN_ROUTE);
     const r = await admin.request("logs:purge", {});
     expect(r).to.deep.equal({ purged: true });
+    admin.disconnect();
+  });
+
+  it("attaque : une action nommée `ping` (requête) n'échappe pas aux rôles de la zone", async () => {
+    const user = await connectAs(USER, ADMIN_ROUTE);
+    const outcome = await user.request("ping", {}).then(
+      () => true,
+      () => false,
+    );
+    expect(outcome).to.equal(false);
+    user.disconnect();
+    const admin = await connectAs(ADMIN, ADMIN_ROUTE);
+    expect(await admin.request("ping", {})).to.equal("pong");
+    admin.disconnect();
+  });
+});
+
+describe("#1299 — rôles de ZONE : une entrée sans politique propre suit les rôles de sa zone", () => {
+  beforeEach(async () => {
+    getRealtimeHub().clear();
+    adminNotes = 0;
+    await bootSecurity({
+      roleHierarchy: {
+        ROLE_NODEFONY_ADMIN: ["ROLE_ADMIN"],
+        ROLE_ADMIN: ["ROLE_USER"],
+      },
+      areas: {
+        admin: {
+          pattern: "^/api/admin",
+          authenticators: ["session"],
+          roles: ["ROLE_ADMIN"],
+          realtime: true,
+        },
+      },
+    });
+  });
+
+  // La réponse à `logs:purge`, envoyée APRÈS la note sur la même connexion, est
+  // le témoin d'ordre : quand elle arrive, la note a été jugée.
+  const purgeAfter = (socket: NodefonySocket): Promise<boolean> =>
+    socket.request("logs:purge", {}).then(
+      () => true,
+      () => false,
+    );
+
+  it("un compte ROLE_USER entré par la route de la zone admin n'écrit pas sur logs:note", async () => {
+    const user = await connectAs(USER, ADMIN_ROUTE);
+    user.notify("logs:note", { text: "x" });
+    expect(await purgeAfter(user)).to.equal(false);
+    expect(adminNotes).to.equal(0);
+    user.disconnect();
+  });
+
+  it("témoin : la note d'un administrateur est distribuée", async () => {
+    const admin = await connectAs(ADMIN, ADMIN_ROUTE);
+    admin.notify("logs:note", { text: "x" });
+    expect(await purgeAfter(admin)).to.equal(true);
+    expect(adminNotes).to.equal(1);
     admin.disconnect();
   });
 });

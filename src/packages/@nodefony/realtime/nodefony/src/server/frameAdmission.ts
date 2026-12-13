@@ -26,6 +26,31 @@ const PROTOCOL_METHODS: ReadonlySet<string> = new Set([
 ]);
 
 /**
+ * La trame nomme-t-elle un accès de l'APPLICATION (canal, entrée, action) ?
+ *
+ * Seule cette sorte de trame est soumise aux rôles de la zone d'entrée
+ * (`RealtimeHub.runAuthorizer`). Une REQUÊTE est une action — sauf
+ * `api.request`, jugé par la zone de SA route (`SecuredArea`, invariant
+ * `api.request` ≤ `GET`) ; une requête `ping` est donc une action de
+ * l'application, le battement du protocole étant une notification. Une
+ * NOTIFICATION en est sauf `ping` et `unsubscribe`, qui ne nomment rien qu'on
+ * garde ; `subscribe` nomme un canal. Un nom inconnu en est aussi : il ne mène
+ * à rien, et le refuser coûte moins qu'oublier une entrée sans politique.
+ *
+ * @param method - méthode de la trame entrante.
+ * @param request - la trame porte un `id` (requête).
+ * @returns `true` si les rôles de la zone d'entrée s'appliquent.
+ */
+export function namesApplicationAccess(
+  method: string,
+  request: boolean,
+): boolean {
+  return request
+    ? method !== "api.request"
+    : method !== "ping" && method !== "unsubscribe";
+}
+
+/**
  * La connexion peut-elle admettre d'office les trames de ce nom ?
  *
  * Seulement un canal ENTRANT déclaré — une clé PROPRE de la table, jamais une

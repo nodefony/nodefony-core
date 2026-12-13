@@ -67,7 +67,8 @@ export interface ISystemChannelRule {
  * @param target  - pathname (api.request) ou nom de canal refusé.
  * @param reason  - raison machine stable (`zone_protected` | `channel_policy`
  *   | `channel_write_policy` — l'écriture distincte du canal a refusé, la
- *   lecture était satisfaite).
+ *   lecture était satisfaite | `zone_roles` — les règles du nom ne tranchant
+ *   pas le rôle, ceux de la zone d'entrée manquent au jeton).
  * @param token   - jeton WS de l'acteur (lu pour `getUserIdentifier()`).
  */
 export type FrameDenyReporter = (
@@ -466,35 +467,26 @@ function authorizeChannel(
   firewall: IFrameAuthorizerFirewall,
   resolver: IChannelPolicyResolver | null,
   systemRules: readonly ISystemChannelRule[],
-  zone: ISecurityZone | null,
-  holdsZoneRoles: (token: IRealtimeToken, zone: ISecurityZone) => boolean,
   onDeny?: FrameDenyReporter,
 ): boolean {
   // 1. Système = plancher non contournable (le métier ne peut pas l'affaiblir),
   //    et seul juge dans son namespace.
   let read = matchSystemPolicy(channel, systemRules);
-  const system = read !== null;
   let write: IChannelPolicy | null = null;
-  // Le nom est-il une déclaration de l'APPLICATION (canal, action, entrée) ?
-  // Un `subscribe` l'est toujours ; une autre trame ne l'est que si un nom
-  // déclaré la couvre — sinon c'est le protocole (`ping`, `unsubscribe`…).
-  let declaredName = !writing;
   // 2. Métier (décorateur) seulement hors namespace système. UNE résolution
   //    rend les deux sortes ; un hub d'avant n'expose que la lecture.
-  if (!system && resolver !== null) {
+  if (read === null && resolver !== null) {
     if (resolver.resolveChannelPolicies !== undefined) {
       const declared = resolver.resolveChannelPolicies(channel);
-      if (declared !== null) {
-        declaredName = true;
-        read = declared.policy;
-        if (writing) write = declared.write; // null : la lecture suffit
-      }
+      if (declared === null) return true; // canal applicatif libre (public)
+      read = declared.policy;
+      if (writing) write = declared.write; // null : la lecture suffit
     } else {
       read = resolver.resolveChannelPolicy?.(channel) ?? null;
-      if (read !== null) declaredName = true;
     }
   }
-  if (read !== null && !satisfies(read, token, firewall)) {
+  if (read === null) return true; // canal applicatif libre (public)
+  if (!satisfies(read, token, firewall)) {
     onDeny?.("channel", channel, "channel_policy", token); // refus audité (cold)
     return false;
   }
@@ -502,27 +494,35 @@ function authorizeChannel(
     onDeny?.("channel", channel, "channel_write_policy", token);
     return false;
   }
-  // 3. Rôles de la ZONE d'entrée — miroir exact de la route HTTP
-  //    (`Resolver._enforceActionSecurity`) : ils valent pour tout nom de
-  //    l'application qui ne décide pas LUI-MÊME du rôle. La poignée de main WS
-  //    en est dispensée (« ce sont les trames qui accèdent ») : sans cette
-  //    étape, personne ne les appliquait, et une zone `roles: ["ROLE_ADMIN"]`
-  //    laissait tout compte connecté lire et appeler ce qu'elle fermait.
-  if (
-    zone !== null &&
-    !system &&
-    declaredName &&
-    !decidesRole(read) &&
-    !decidesRole(write) &&
-    !holdsZoneRoles(token, zone)
-  ) {
-    onDeny?.("channel", channel, "zone_roles", token);
-    return false;
-  }
   return true;
 }
 
 /** La politique tranche-t-elle elle-même le RÔLE (clause `roles` non vide) ? */
+/**
+ * Le nom tranche-t-il LUI-MÊME le rôle — namespace système (seul juge), ou
+ * politique de lecture ou d'écriture qui porte une clause `roles` non vide ?
+ * Alors les rôles de la zone d'entrée ne s'y ajoutent pas, comme `@IsGranted`
+ * sur une route HTTP (`hasRoleClause`). Chemin froid : lu pour un jeton qui
+ * n'a pas les rôles de la zone, jamais pour celui qui les a.
+ */
+function nameDecidesRole(
+  channel: string,
+  writing: boolean,
+  resolver: IChannelPolicyResolver | null,
+  systemRules: readonly ISystemChannelRule[],
+): boolean {
+  if (matchSystemPolicy(channel, systemRules) !== null) return true;
+  if (resolver === null) return false;
+  if (resolver.resolveChannelPolicies !== undefined) {
+    const declared = resolver.resolveChannelPolicies(channel);
+    return (
+      declared !== null &&
+      (decidesRole(declared.policy) || (writing && decidesRole(declared.write)))
+    );
+  }
+  return decidesRole(resolver.resolveChannelPolicy?.(channel) ?? null);
+}
+
 function decidesRole(policy: IChannelPolicy | null): boolean {
   return (policy?.roles?.length ?? 0) > 0;
 }
@@ -590,10 +590,25 @@ export function buildFrameAuthorizer(
     }
     return false;
   };
+  // Dernière marche, seulement quand le hub remet une zone (connexion entrée
+  // par une zone à rôles) et que la règle du nom a déjà accordé.
+  const zoneAllows = (
+    channel: string,
+    writing: boolean,
+    token: IRealtimeToken,
+    zone: ISecurityZone,
+  ): boolean => {
+    // Le cas courant d'abord : le jeton a les rôles (mémo, une lecture).
+    if (holdsZoneRoles(token, zone)) return true;
+    // Chemin du refus, froid : le nom tranche-t-il LUI-MÊME le rôle ?
+    if (nameDecidesRole(channel, writing, resolver, systemRules)) return true;
+    onDeny?.("channel", channel, "zone_roles", token);
+    return false;
+  };
   const authorizer = (
     frame: unknown,
     token: IRealtimeToken,
-    zone: ISecurityZone | null = null,
+    zone?: ISecurityZone | null,
   ): boolean => {
     // La trame arrive du réseau : on la RÉTRÉCIT, on ne la convertit pas. Une
     // trame sans `method` n'est soumise à aucune règle (le pair la rejette).
@@ -613,33 +628,44 @@ export function buildFrameAuthorizer(
           : undefined;
       // params invalides → laisser passer : `startChannel` ignore un canal absent.
       if (typeof channel !== "string") return true;
-      return authorizeChannel(
-        channel,
-        false,
-        token,
-        firewall,
-        resolver,
-        systemRules,
-        zone,
-        holdsZoneRoles,
-        onDeny,
+      // La zone vient APRÈS la règle du nom, et seulement si le hub en remet
+      // une : sans zone, le verrou est exactement celui d'avant, plus un test.
+      return (
+        authorizeChannel(
+          channel,
+          false,
+          token,
+          firewall,
+          resolver,
+          systemRules,
+          onDeny,
+        ) &&
+        (zone === undefined ||
+          zone === null ||
+          zoneAllows(channel, false, token, zone))
       );
     }
-    // Inbound full-duplex : `method` = nom du canal entrant. Gardé UNIQUEMENT si
-    // une politique le couvre (système OU déclarée) — sinon (ping/unsubscribe/
-    // action libre) bypass. Pas de coût pour les méthodes non policées : un
-    // `resolveChannelPolicy` sur un registre vide est O(1) `null`.
+    // Entrée full-duplex ou action : `method` = le nom. Jugé par sa politique
+    // (système OU déclarée) s'il en a une, puis par les rôles de la zone
+    // d'entrée s'il ne tranche pas le rôle et que le hub en remet une (jamais
+    // pour le protocole). Sans politique ni zone : un `resolveChannelPolicies`
+    // O(1) `null` et une comparaison.
     if (typeof method === "string") {
-      return authorizeChannel(
-        method,
-        true,
-        token,
-        firewall,
-        resolver,
-        systemRules,
-        zone,
-        holdsZoneRoles,
-        onDeny,
+      // La zone vient APRÈS la règle du nom, et seulement si le hub en remet
+      // une : sans zone, le verrou est exactement celui d'avant, plus un test.
+      return (
+        authorizeChannel(
+          method,
+          true,
+          token,
+          firewall,
+          resolver,
+          systemRules,
+          onDeny,
+        ) &&
+        (zone === undefined ||
+          zone === null ||
+          zoneAllows(method, true, token, zone))
       );
     }
     return true;

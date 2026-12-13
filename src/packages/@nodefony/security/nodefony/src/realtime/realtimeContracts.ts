@@ -113,7 +113,9 @@ export interface IRealtimeAuthenticatorMatcher {
  *
  * `zone` : la zone par laquelle la connexion est entrée, quand elle exige des
  * rôles ; `null` sinon. Ses rôles valent pour tout canal ou action qui ne
- * décide pas lui-même du rôle — comme une route HTTP de la zone.
+ * décide pas lui-même du rôle — comme une route HTTP de la zone. Le hub ne la
+ * remet qu'aux trames qui nomment un accès de l'application (jamais `ping`,
+ * `unsubscribe`, `api.request`, ce dernier jugé par la zone de SA route).
  */
 export type FrameAuthorizer = ((
   frame: unknown,

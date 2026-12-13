@@ -63,6 +63,8 @@ const policies: Record<string, IChannelPolicies> = {
   "logs:purge": { policy: { authenticated: true }, write: null },
   "app:authed": { policy: { authenticated: true }, write: null },
   "app:userRole": { policy: { roles: ["ROLE_USER"] }, write: null },
+  // Liste de rôles VIDE : ne tranche rien, ne doit pas « ouvrir » le nom.
+  "app:emptyRoles": { policy: { roles: [] }, write: null },
 };
 const resolver: IChannelPolicyResolver = {
   resolveChannelPolicies: (channel) => policies[channel] ?? null,
@@ -108,6 +110,19 @@ describe("verrou de trames — rôles de la zone d'entrée", () => {
     );
   });
 
+  it("attaque : `roles: []` ne vaut pas décision de rôle — la zone tranche", () => {
+    const user = countingToken(["ROLE_USER"]);
+    assert.equal(authorize(sub("app:emptyRoles"), user, ADMIN_ZONE), false);
+    assert.equal(
+      authorize(
+        sub("app:emptyRoles"),
+        countingToken(["ROLE_ADMIN"]),
+        ADMIN_ZONE,
+      ),
+      true,
+    );
+  });
+
   it("politique qui TRANCHE le rôle : elle garde la main, la zone ne s'ajoute pas", () => {
     // Miroir de `@IsGranted` sur une route HTTP : la garde d'action décide.
     assert.equal(
@@ -116,17 +131,27 @@ describe("verrou de trames — rôles de la zone d'entrée", () => {
     );
   });
 
-  it("protocole (`ping`, `unsubscribe`) : jamais concerné par la zone", () => {
+  it("protocole (`ping`, `unsubscribe`) : le hub ne remet pas la zone, ils passent", () => {
+    // Savoir ce qui est du protocole appartient au hub (`namesApplicationAccess`) :
+    // le verrou reçoit `null` pour ces trames, et n'a rien à en deviner.
     const user = countingToken(["ROLE_USER"]);
-    assert.equal(authorize({ method: "ping", id: 1 }, user, ADMIN_ZONE), true);
+    assert.equal(authorize({ method: "ping", id: 1 }, user, null), true);
     assert.equal(
       authorize(
         { method: "unsubscribe", params: { channel: "x" } },
         user,
-        ADMIN_ZONE,
+        null,
       ),
       true,
     );
+  });
+
+  it("entrée déclarée SANS politique (rien au registre) : la zone s'applique", () => {
+    const user = countingToken(["ROLE_USER"]);
+    const admin = countingToken(["ROLE_ADMIN"]);
+    const note = { method: "logs:note", params: { text: "x" } };
+    assert.equal(authorize(note, user, ADMIN_ZONE), false);
+    assert.equal(authorize(note, admin, ADMIN_ZONE), true);
   });
 
   it("anonyme dans une zone à rôles : refusé sur un canal libre", () => {
