@@ -1158,23 +1158,33 @@ describe("spatialisation — limites du rendu", () => {
     // Le coût : les événements ne s'accumulent pas (contexte arrêté,
     // `currentTime` figé : chaque position remplace la précédente).
     const ctx = offline(0.1);
-    const s = createSpatializer(ctx, "music", SEVEN_ONE, { channels: 2 });
-    const time = (count: number): number => {
+    type Spatializer = ReturnType<typeof createSpatializer>;
+    const fresh = (): Spatializer => {
+      const n = createSpatializer(ctx, "music", SEVEN_ONE, { channels: 2 });
+      for (let i = 0; i < 200; i++) n.place({ azimuth: (i * 13) % 360 });
+      return n;
+    };
+    const time = (sp: Spatializer): number => {
       const t0 = performance.now();
-      for (let i = 0; i < count; i++) s.place({ azimuth: (i * 13) % 360 });
+      for (let i = 0; i < 500; i++) sp.place({ azimuth: (i * 13) % 360 });
       return performance.now() - t0;
     };
-    // Le MEILLEUR de cinq mesures, au début puis après 5 000 positions : une
-    // machine chargée préempte une mesure ici et là (charge 40, 12/12 : 124
-    // ms contre 85 sur une seule mesure — un faux rouge), l'accumulation, elle,
-    // ralentirait CHAQUE mesure.
-    const best = (): number =>
-      Math.min(...Array.from({ length: 5 }, () => time(500)));
-    time(200);
-    const first = best();
-    for (let i = 0; i < 10; i++) time(500);
-    expect(best()).toBeLessThan(first * 3);
-    // Sous charge, 21 mesures de 500 positions passent les 5 s par défaut.
+    const s = fresh();
+    for (let i = 0; i < 10; i++) time(s);
+    // La source qui a reçu 5 000 positions contre une source NEUVE à chaque
+    // tour, mesurées EN ALTERNANCE : les deux voient la même charge. Comparer
+    // un « avant » à un « après » pris plus tard rougissait quand la charge
+    // montait entre les deux (suite entière, charge 12-15, 13/12 ; charge 40,
+    // 12/12). Le MEILLEUR de neuf : une préemption ne touche qu'une mesure,
+    // l'accumulation, elle, ralentirait CHAQUE mesure de `s`.
+    const worn: number[] = [];
+    const control: number[] = [];
+    for (let i = 0; i < 9; i++) {
+      worn.push(time(s));
+      control.push(time(fresh()));
+    }
+    expect(Math.min(...worn)).toBeLessThan(Math.min(...control) * 3);
+    // Sous charge, ces mesures passent les 5 s par défaut.
   }, 30_000);
 
   it("un pas de 2° ne reprogramme que les gains qui bougent", () => {
