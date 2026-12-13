@@ -1500,6 +1500,22 @@ export abstract class RealtimeController<
   }
 
   /**
+   * Ce contrôleur DÉCLARE-t-il servir `channel` — nom exact décoré, ou motif
+   * décoré quand aucune surcharge de `createRealtimeChannel` ne tranche ?
+   *
+   * Pure : aucune fabrique n'est appelée. Une surcharge ne se sonde pas sans
+   * démarrer son producteur, donc elle ne vaut déclaration que pour les canaux
+   * qu'elle a elle-même ouverts (même classe, cf `IChannelOrigin`).
+   */
+  private declaresChannel(channel: string): boolean {
+    if (this._decoratedChannels?.[channel] !== undefined) return true;
+    return (
+      this.createRealtimeChannel === BASE_CREATE_CHANNEL &&
+      patternChannelFactory(this, this._decoratedChannels, channel) !== null
+    );
+  }
+
+  /**
    * Ouvre l'abonnement au hub et l'acquitte — canal sans `allow`, ou admis par sa règle.
    *
    * @param generation - génération d'appartenance rendue par `allow`, retenue
@@ -1579,6 +1595,12 @@ export abstract class RealtimeController<
       // La connexion entre au registre du canal : membre identifiable.
       this.connectionOf(ctx, state),
       generation,
+      // Garde de route : un canal VIVANT ouvert par un autre contrôleur ne se
+      // rejoint que si celui-ci le déclare aussi (cf `IChannelOrigin`).
+      {
+        key: this.constructor,
+        serves: (ch) => this.declaresChannel(ch),
+      },
     );
     if (ok) {
       state.channels.set(channel, sink);
@@ -1611,10 +1633,12 @@ export abstract class RealtimeController<
         ? `« ${channel} » appartient au namespace de plateforme, dont le ` +
             `plancher est CLOS tant qu'aucun module de sécurité n'est chargé — ` +
             `ce n'est pas ton identité qui est en cause`
-        : `aucun producteur pour « ${channel} » sur ce pod : vérifie ` +
+        : `aucun producteur pour « ${channel} » sur cette route : vérifie ` +
             `l'orthographe du canal, puis qu'un \`@RealtimeChannel("${channel}")\` ` +
-            `est bien déclaré dans un controller CHARGÉ (le runtime lit \`dist/\`, ` +
-            `pas les sources)`,
+            `est bien déclaré dans le controller de CETTE route, et chargé (le ` +
+            `runtime lit \`dist/\`, pas les sources). Un canal déclaré par un ` +
+            `AUTRE controller se lit par la route de celui-ci : sa garde ne ` +
+            `suit pas le canal`,
     );
     // DEBUG et non WARNING : un log par subscribe refusé sous flood serait un
     // amplificateur (même raison qu'au plafond de canaux).

@@ -341,6 +341,26 @@ export type ChannelFactory = (
   publish: RealtimePublish,
 ) => (() => void) | IRealtimeChannelProvider | null;
 
+/**
+ * La route qui demande un canal pour un client : sa clé (la classe de son
+ * contrôleur) et ce qu'elle DÉCLARE servir.
+ *
+ * Le hub partage un producteur par canal entre toutes les connexions. Sans
+ * cette marque, un canal ouvert par une route gardée (zone du pare-feu) se
+ * lisait ensuite par n'importe quelle autre route temps réel — et la réponse
+ * dépendait de l'historique du processus. Avec elle, un client ne rejoint un
+ * canal vivant que si sa route l'a ouvert, ou le déclare elle-même.
+ */
+export interface IChannelOrigin {
+  /** Identité de la route : la classe de son contrôleur. */
+  readonly key: object;
+  /**
+   * La route sert-elle ce canal par DÉCLARATION (nom exact ou motif décoré) ?
+   * Pure, sans effet : aucune fabrique n'est appelée pour répondre.
+   */
+  serves(channel: string): boolean;
+}
+
 interface ChannelState {
   /** dispose du provider partagé (`null` brièvement pendant la création). */
   dispose: (() => void) | null;
@@ -369,6 +389,15 @@ interface ChannelState {
    * personne n'ait dit que ce canal existait, sur un flux que rien ne produit.
    */
   owned: boolean;
+  /**
+   * Classe du contrôleur dont la FABRIQUE a produit le canal — c'est-à-dire la
+   * route qui le sert, et dont la garde (zone du pare-feu, jugée à la poignée
+   * de main) le couvre. `null` quand aucune route n'en répond : canal passif,
+   * ouvert par un service du serveur, ou servi par le hub lui-même (canal de
+   * plateforme, canal personnel `user:`). Lu au seul abonnement d'un client
+   * ({@link RealtimeHub.subscribeClient}), jamais par le fan-out.
+   */
+  origin: object | null;
   /** abonnés locaux (1 sink = 1 connexion). */
   sinks: Set<ChannelSink>;
   /**
@@ -807,7 +836,11 @@ export class RealtimeHub {
    * @param generation - génération d'appartenance rendue par `allow`
    *   (`{ generation }`), retenue sur ce membre et comparée par
    *   {@link evictUser} ; absente pour une admission par `true` ou sans `allow`.
-   * @returns `true` si abonné, `false` si canal inconnu ou fermé par le plancher.
+   * @param origin - la route qui demande : un canal VIVANT produit par une
+   *   autre route ne se rejoint que si celle-ci le déclare aussi. Absente, le
+   *   canal se rejoint sans condition de route (service, banc).
+   * @returns `true` si abonné, `false` si canal inconnu, fermé par le plancher,
+   *   ou servi par une autre route que celle qui le demande.
    */
   subscribeClient(
     channel: string,
@@ -816,6 +849,7 @@ export class RealtimeHub {
     buildFrame?: ChannelFrameBuilder,
     member?: RealtimeConnection,
     generation?: number,
+    origin?: IChannelOrigin,
   ): boolean {
     // 🔴 Un `*` désigne un MOTIF de politique, jamais un canal. Sans ce refus,
     // un client pourrait s'abonner littéralement à `chat:room:*` : le nom ne
@@ -846,7 +880,26 @@ export class RealtimeHub {
       );
       return false;
     }
-    if (!this.subscribe(channel, sink, factory, buildFrame)) return false;
+    if (origin !== undefined) {
+      // 🔴 Garde de ROUTE. Un canal vivant a déjà son producteur : la fabrique
+      // de CETTE route ne serait plus consultée, donc rien ne vérifierait que
+      // cette route le sert. Sans ce refus, la seule garde d'un canal sans
+      // politique propre — la zone du pare-feu sur la route qui le sert — se
+      // contournait par n'importe quelle autre route temps réel. La réponse est
+      // celle d'un canal éteint : aucun oracle sur ce que servent les autres.
+      const live = this.#channels?.get(channel);
+      if (
+        live !== undefined &&
+        live.origin !== null &&
+        live.origin !== origin.key &&
+        !origin.serves(channel)
+      )
+        return false;
+    }
+    if (
+      !this.#subscribe(channel, sink, factory, buildFrame, origin?.key ?? null)
+    )
+      return false;
     if (member !== undefined) {
       // Inscrit APRÈS l'abonnement réussi : un refus ne laisse aucune entrée.
       // `st` existe : `subscribe` vient de rendre `true` pour ce canal.
@@ -1019,6 +1072,22 @@ export class RealtimeHub {
     factory: ChannelFactory,
     buildFrame?: ChannelFrameBuilder,
   ): boolean {
+    return this.#subscribe(channel, sink, factory, buildFrame, null);
+  }
+
+  /**
+   * {@link subscribe}, en retenant la route dont la fabrique ouvre le canal.
+   *
+   * @param originKey - classe du contrôleur qui demande ; `null` pour un
+   *   service du serveur, qui n'est la route de personne.
+   */
+  #subscribe(
+    channel: string,
+    sink: ChannelSink,
+    factory: ChannelFactory,
+    buildFrame: ChannelFrameBuilder | undefined,
+    originKey: object | null,
+  ): boolean {
     const channels = (this.#channels ??= new Map<string, ChannelState>());
     let st = channels.get(channel);
     if (st) {
@@ -1035,7 +1104,7 @@ export class RealtimeHub {
       // fabrique — elle décide. Sink inscrit avant (même invariant qu'à la
       // création), et retiré si la fabrique ne connaît pas le canal.
       st.sinks.add(sink);
-      if (!this.#startProvider(st, channel, factory)) {
+      if (!this.#startProvider(st, channel, factory, originKey)) {
         st.sinks.delete(sink);
         return false;
       }
@@ -1060,6 +1129,7 @@ export class RealtimeHub {
       snapshot: null,
       pending: null,
       owned: false,
+      origin: null,
       sinks: singleSink(sink),
       members: null,
       generations: null,
@@ -1069,7 +1139,7 @@ export class RealtimeHub {
       forward: this.#isBroadcast(channel),
     };
     channels.set(channel, st);
-    if (!this.#startProvider(st, channel, factory)) {
+    if (!this.#startProvider(st, channel, factory, originKey)) {
       channels.delete(channel); // canal inconnu → rien créé, on nettoie
       return false;
     }
@@ -1104,6 +1174,7 @@ export class RealtimeHub {
       snapshot: null,
       pending: null,
       owned: false,
+      origin: null,
       sinks: singleSink(sink),
       members: null,
       generations: null,
@@ -1275,16 +1346,22 @@ export class RealtimeHub {
    * `owned`) : fabrique de l'abonné d'abord, registre des canaux SYSTÈME en
    * dernier recours. Chemin froid — une fois par canal ouvert.
    *
+   * @param originKey - route qui apporte la fabrique ; retenue seulement si
+   *   c'est SA fabrique qui produit le canal (cf `ChannelState.origin`).
    * @returns `false` = canal inconnu des deux ; l'état n'est pas touché.
    */
   #startProvider(
     st: ChannelState,
     channel: string,
     factory: ChannelFactory,
+    originKey: object | null,
   ): boolean {
     const publishFn = this.#publishFn;
     let made = factory(channel, publishFn);
+    // Produit par le hub (plateforme, `user:`) : aucune route n'en répond.
+    let origin = originKey;
     if (made === null) {
+      origin = null;
       // Inconnu du controller → dernier recours : factory de canal SYSTÈME
       // (plateforme) enregistrée par un module bas niveau (nodefony:audit…).
       const sys = this.#systemChannelFactories?.get(channel);
@@ -1302,6 +1379,7 @@ export class RealtimeHub {
       st.snapshot = made.snapshot ?? null;
     }
     st.owned = true;
+    st.origin = origin;
     return true;
   }
 
@@ -1772,6 +1850,7 @@ export class RealtimeHub {
       }
       rest.dispose = null;
       rest.owned = false;
+      rest.origin = null;
     }
     return ended;
   }

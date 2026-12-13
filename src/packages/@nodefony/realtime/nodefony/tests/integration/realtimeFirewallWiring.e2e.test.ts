@@ -177,7 +177,20 @@ async function bootSecurity(
   kernelHooks.get("onBoot")?.(); // #build → #wireRealtime → câble le hub singleton
 }
 
-function makeServer(wire: Wire): WiredRt {
+/** Contrôleur que ce banc sait monter : la trame entre par `feed`. */
+interface IFeedableRt {
+  feed(raw: string | Uint8Array | null): void;
+}
+
+/** Route d'un contrôleur : sa classe, et le chemin de sa poignée de main. */
+interface IRtRoute {
+  Rt: new (ctx: ContextType) => IFeedableRt;
+  url: string;
+}
+
+const WIRED_ROUTE: IRtRoute = { Rt: WiredRt, url: "/realtime" };
+
+function makeServer(wire: Wire, route: IRtRoute = WIRED_ROUTE): IFeedableRt {
   const conn = {
     get readyState() {
       return wire.open ? OPEN : TransportState.CLOSED;
@@ -195,13 +208,13 @@ function makeServer(wire: Wire): WiredRt {
     outboundTracer: () => null,
     connection: conn,
     once: () => {},
-    request: { headers: { host: "localhost" }, url: "/realtime" },
+    request: { headers: { host: "localhost" }, url: route.url },
     cookies: {},
-    url: "/realtime",
+    url: route.url,
     remoteAddress: "127.0.0.1",
     origin: "",
   };
-  const rt = new WiredRt(ctx as unknown as ContextType);
+  const rt = new route.Rt(ctx as unknown as ContextType);
   wire.feedServer = (raw) => rt.feed(raw);
   return rt;
 }
@@ -211,12 +224,15 @@ function makeServer(wire: Wire): WiredRt {
  * (`null` = anonyme : ALS vide → FirewallRealtimeAuthenticator ne supporte pas →
  * ANONYMOUS_REALTIME_TOKEN, comme un vrai visiteur non loggué).
  */
-async function connectAs(user: IUser | null): Promise<NodefonySocket> {
+async function connectAs(
+  user: IUser | null,
+  route: IRtRoute = WIRED_ROUTE,
+): Promise<NodefonySocket> {
   const wire = new Wire();
-  const rt = makeServer(wire);
+  const rt = makeServer(wire, route);
   const transport = new ManualTransport(wire);
   const client = new NodefonySocket(
-    { url: "ws://loopback/realtime", autoReconnect: false },
+    { url: `ws://loopback${route.url}`, autoReconnect: false },
     () => transport,
   );
   await client.connect(); // branche pumpClient, transport OPEN (PAS de handshake)
@@ -377,5 +393,143 @@ describe("F82 — plancher système SANS zone realtime qualifiante (fail-closed)
     expect(r.ticks).to.deep.equal([{ ok: true, channel: "chat:public" }]);
     expect(r.denied).to.have.length(0);
     anon.disconnect();
+  });
+});
+
+// Producteur de `tv:state` : le banc le pousse lui-même, comme un appareil qui
+// change d'état après l'ouverture du canal.
+let pushTvState: ((state: string) => void) | null = null;
+
+/** Contrôleur gardé par sa seule ROUTE : la zone `tv-zone`, aucune politique de canal. */
+class TvRt extends RealtimeController {
+  constructor(ctx: ContextType) {
+    super("tv-rt", ctx);
+  }
+  @RealtimeChannel("tv:state")
+  onTvState(channel: string, publish: RealtimePublish): () => void {
+    pushTvState = (state) => publish(channel, { state });
+    publish(channel, { state: "on" });
+    return () => {
+      pushTvState = null;
+    };
+  }
+  feed(raw: string | Uint8Array | null): void {
+    this.handleRealtime(raw);
+  }
+}
+
+/** Autre contrôleur temps réel, hors de toute zone : il ignore `tv:state`. */
+class OpenRt extends RealtimeController {
+  constructor(ctx: ContextType) {
+    super("open-rt", ctx);
+  }
+  @RealtimeChannel("weather:now")
+  onWeather(channel: string, publish: RealtimePublish): () => void {
+    publish(channel, { sky: "clear" });
+    return () => {};
+  }
+  feed(raw: string | Uint8Array | null): void {
+    this.handleRealtime(raw);
+  }
+}
+
+/** Autre route, hors zone, qui DÉCLARE elle aussi `tv:state` : choix de l'application. */
+class KioskRt extends RealtimeController {
+  constructor(ctx: ContextType) {
+    super("kiosk-rt", ctx);
+  }
+  @RealtimeChannel("tv:state")
+  onTvState(channel: string, publish: RealtimePublish): () => void {
+    publish(channel, { state: "kiosk" });
+    return () => {};
+  }
+  feed(raw: string | Uint8Array | null): void {
+    this.handleRealtime(raw);
+  }
+}
+
+const TV_ROUTE: IRtRoute = { Rt: TvRt, url: "/api/tv/realtime" };
+const OPEN_ROUTE: IRtRoute = { Rt: OpenRt, url: "/api/open/realtime" };
+const KIOSK_ROUTE: IRtRoute = { Rt: KioskRt, url: "/api/kiosk/realtime" };
+
+describe("#1299 — garde de ROUTE : un canal ne se lit pas par la route d'un autre contrôleur", () => {
+  // `tv:state` n'a AUCUNE politique décorée : sa seule garde est la zone du
+  // pare-feu qui couvre `/api/tv`, jugée à la poignée de main (en production,
+  // l'anonyme y essuie un 401 et n'ouvre jamais de socket sur cette route). Le
+  // hub, lui, partage UN producteur par canal entre toutes les connexions : une
+  // fois `tv:state` vivant, la fabrique n'est plus consultée — donc plus rien ne
+  // rappelle à quelle route le canal appartient.
+  beforeEach(async () => {
+    getRealtimeHub().clear();
+    pushTvState = null;
+    await bootSecurity({
+      roleHierarchy: {
+        ROLE_NODEFONY_ADMIN: ["ROLE_ADMIN"],
+        ROLE_ADMIN: ["ROLE_USER"],
+      },
+      areas: {
+        "tv-zone": {
+          pattern: "^/api/tv",
+          authenticators: ["session"],
+          realtime: true,
+        },
+      },
+    });
+  });
+
+  it("canal éteint : l'anonyme de la route ouverte essuie un refus (aucun producteur ici)", async () => {
+    const anon = await connectAs(null, OPEN_ROUTE);
+    const r = await trySubscribe(anon, "tv:state");
+    expect(r.ticks).to.have.length(0);
+    expect(r.denied.map((d) => d.channel)).to.deep.equal(["tv:state"]);
+    anon.disconnect();
+  });
+
+  it("canal VIVANT (ouvert par sa route gardée) : l'anonyme de la route ouverte n'en lit rien", async () => {
+    const admin = await connectAs(ADMIN, TV_ROUTE);
+    const a = await trySubscribe(admin, "tv:state");
+    expect(a.ticks).to.deep.equal([{ state: "on" }]);
+
+    const anon = await connectAs(null, OPEN_ROUTE);
+    const n = await trySubscribe(anon, "tv:state");
+    // L'appareil change d'état APRÈS l'abonnement de l'anonyme.
+    expect(pushTvState).not.toBe(null);
+    pushTvState?.("off");
+    await flush();
+    await flush();
+
+    expect(a.ticks).to.deep.equal([{ state: "on" }, { state: "off" }]);
+    expect(n.ticks).to.have.length(0);
+    expect(n.denied.map((d) => d.channel)).to.deep.equal(["tv:state"]);
+    anon.disconnect();
+    admin.disconnect();
+  });
+
+  it("canal vivant : une autre connexion de la MÊME route le rejoint", async () => {
+    const first = await connectAs(ADMIN, TV_ROUTE);
+    await trySubscribe(first, "tv:state");
+    const second = await connectAs(ADMIN, TV_ROUTE);
+    const s = await trySubscribe(second, "tv:state");
+    pushTvState?.("off");
+    await flush();
+    await flush();
+    expect(s.denied).to.have.length(0);
+    expect(s.ticks).to.deep.equal([{ state: "off" }]);
+    second.disconnect();
+    first.disconnect();
+  });
+
+  it("canal vivant : une route qui le DÉCLARE aussi le rejoint (choix de l'application)", async () => {
+    const admin = await connectAs(ADMIN, TV_ROUTE);
+    await trySubscribe(admin, "tv:state");
+    const kiosk = await connectAs(null, KIOSK_ROUTE);
+    const k = await trySubscribe(kiosk, "tv:state");
+    pushTvState?.("off");
+    await flush();
+    await flush();
+    expect(k.denied).to.have.length(0);
+    expect(k.ticks).to.deep.equal([{ state: "off" }]);
+    kiosk.disconnect();
+    admin.disconnect();
   });
 });
