@@ -797,6 +797,15 @@ export type ToEncoder =
     }
   | { readonly t: "origin"; readonly frame: number }
   | { readonly t: "frame"; readonly frame: VideoFrame; readonly ts: number }
+  /**
+   * Les images arrivent DROIT d'un autre fil par ce canal (`IFrameFeed.pipe`,
+   * le Worker d'un mélangeur), datées en ms depuis l'époque Unix : l'instant
+   * de la prise (s) est `at / 1000 + k`.
+   */
+  | { readonly t: "pipe"; readonly port: MessagePort; readonly k: number }
+  /** `k` remesuré par la page (l'horloge du son dérive de celle du système). */
+  | { readonly t: "clock"; readonly k: number }
+  | { readonly t: "unpipe" }
   /** Un paquet arrivé par le port du nœud (avant que le canal ne soit pris). */
   | { readonly t: "packet"; readonly data: unknown }
   | {

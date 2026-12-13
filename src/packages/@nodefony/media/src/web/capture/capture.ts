@@ -27,6 +27,7 @@ import type {
 import { textSamples } from "../../format/mp4/mux";
 import { loadWorklet } from "../engine/worklets/loadWorklet";
 import { graphTimeAt } from "../engine/clock";
+import type { IFrameFeed } from "../engine/frames";
 import { CAPTURE_PROCESSOR, captureWorkletSource } from "./capture.worklet";
 import { CaptureError, createEncoderCore, readError, tagged } from "./encoder";
 import type {
@@ -47,13 +48,16 @@ export type { CaptureFault } from "./encoder";
  * du mélange — webcam, écran, visio entrent par le mélangeur d'images :
  * - une `<video>` (la chaîne, en attendant le mélangeur), lue à chaque image
  *   qu'elle montre (`requestVideoFrameCallback`) ;
- * - un canvas (`HTMLCanvasElement`, `OffscreenCanvas` : le Master image), lu
- *   à chaque image d'affichage (`requestAnimationFrame`).
- * Ce sont des `CanvasImageSource` dont WebCodecs fait une `VideoFrame`
- * (W3C WebCodecs §9.4.2).
+ * - un canvas (`HTMLCanvasElement`, `OffscreenCanvas`), lu à chaque image
+ *   d'affichage (`requestAnimationFrame`) ;
+ * - un flux d'images toutes faites (`IFrameFeed`) : la sortie du mélangeur
+ *   d'images (`createMixer().output`, le master image), chaque image datée
+ *   par lui de l'instant où sa source a été vue.
+ * Les trois premières sont des `CanvasImageSource` dont WebCodecs fait une
+ * `VideoFrame` (W3C WebCodecs §9.4.2).
  */
 export type CaptureSource =
-  HTMLVideoElement | HTMLCanvasElement | OffscreenCanvas;
+  HTMLVideoElement | HTMLCanvasElement | OffscreenCanvas | IFrameFeed;
 
 export type CaptureState =
   "idle" | "starting" | "recording" | "stopping" | "stopped" | "error";
@@ -165,9 +169,10 @@ export interface IMp4Capture {
   /**
    * D'où viennent EN CE MOMENT les images de la `<video>` suivie : son flux
    * décodé, ou chaque image affichée (voir `videoFrames` : en `"auto"`, il
-   * change avec la visibilité de la page) ; `null` sans `<video>`.
+   * change avec la visibilité de la page) ; `"feed"` : un flux d'images
+   * toutes faites (le mélangeur) ; `null` sans `<video>` ni flux.
    */
-  readonly videoFrames: "stream" | "display" | null;
+  readonly videoFrames: "stream" | "display" | "feed" | null;
   /** Secondes écoulées depuis `start()` (horloge du contexte). */
   readonly seconds: number;
   /** Octets écrits jusqu'ici dans la cible. */
@@ -221,6 +226,12 @@ const JUMP_S = 0.1;
  * graphique), un Worker en retard ne doit pas les accumuler.
  */
 const IN_FLIGHT = 3;
+/**
+ * Le décalage entre l'époque et le temps de la prise, remesuré tant (ms) : le
+ * quartz du son dérive de celui du système de quelques ppm (une µs par
+ * seconde), bien en deçà de la ms qu'une image tolère.
+ */
+const CLOCK_MS = 1000;
 /** Écart au-delà duquel une date d'image n'est pas sur l'horloge de la page (`shownAt`). */
 const SANE_CLOCK_MS = 1000;
 /** Le Worker qui ne s'est pas dit prêt dans ce délai (ms) : la prise reprend sur place. */
@@ -281,6 +292,10 @@ const trackProcessor = (): ITrackProcessor | null => {
 const isVideo = (el: CaptureSource): el is HTMLVideoElement =>
   "videoWidth" in el;
 
+/** Un flux d'images toutes faites (le mélangeur), et non un élément. */
+const isFeed = (el: CaptureSource): el is IFrameFeed =>
+  "subscribe" in el && typeof el.subscribe === "function";
+
 /**
  * La taille de la source, si elle montre une image : une `<video>` au moins à
  * `HAVE_CURRENT_DATA` (2, HTML §4.8.11.7), un canvas non vide.
@@ -305,7 +320,9 @@ const sizeOf = (
  * bandes noires. Sans image encore (0 × 0) : rien d'imposé. Un canvas n'a pas
  * d'instant de média : 0, la date vient de l'horloge du contexte.
  */
-const frameInit = (el: CaptureSource): VideoFrameInit => {
+const frameInit = (
+  el: HTMLVideoElement | HTMLCanvasElement | OffscreenCanvas,
+): VideoFrameInit => {
   if (!isVideo(el)) return { timestamp: 0 };
   return el.videoWidth > 0 && el.videoHeight > 0
     ? { displayWidth: el.videoWidth, displayHeight: el.videoHeight }
@@ -318,6 +335,8 @@ const frameInit = (el: CaptureSource): VideoFrameInit => {
  * sans image encore (`InvalidStateError`) passe : son image viendra.
  */
 const clean = (el: CaptureSource): void => {
+  // Un flux donne des images déjà faites : rien à sonder.
+  if (isFeed(el)) return;
   try {
     new VideoFrame(el, { timestamp: 0 }).close();
   } catch (e) {
@@ -336,6 +355,16 @@ interface IEngine {
   stop(end: number, running: boolean): Promise<IEncoderStats>;
   /** Le canal à donner au processeur de son (Worker seulement). */
   readonly port: MessagePort | null;
+  /**
+   * Les images d'un flux arrivent droit au Worker par `port` (voir
+   * `IFrameFeed.pipe`), l'instant de la prise étant `at / 1000 + k` ; `null` :
+   * sur place, rien à court-circuiter.
+   */
+  readonly pipe: {
+    open(port: MessagePort, k: number): void;
+    clock(k: number): void;
+    close(): void;
+  } | null;
   /** Images sautées ICI, avant le cœur (Worker en retard) : comptées avec les siennes. */
   readonly pageDropped: number;
   abort(): void;
@@ -345,6 +374,7 @@ interface IEngine {
 const localEngine = (core: IEncoderCore): IEngine => ({
   inWorker: false,
   port: null,
+  pipe: null,
   pageDropped: 0,
   origin: (frame) => core.origin(frame),
   frame: (frame, timestamp) => core.frame(frame, timestamp),
@@ -471,6 +501,11 @@ const workerEngine = async (
   return {
     inWorker: true,
     port: channel.port2,
+    pipe: {
+      open: (port, k) => tell({ t: "pipe", port, k }, [port]),
+      clock: (k) => tell({ t: "clock", k }),
+      close: () => tell({ t: "unpipe" }),
+    },
     get pageDropped() {
       return pageDropped;
     },
@@ -559,7 +594,9 @@ export function createMp4Capture(options: IMp4CaptureOptions): IMp4Capture {
   let stream: MediaStream | null = null;
   let reader: ReadableStreamDefaultReader<VideoFrame> | null = null;
   let reading = 0;
-  let frameSource: "stream" | "display" | null = null;
+  let frameSource: "stream" | "display" | "feed" | null = null;
+  /** L'abonnement au flux suivi (`IFrameFeed`), à rendre. */
+  let unsubscribe: (() => void) | null = null;
   const framesMode = options.videoFrames ?? "auto";
   const processor = framesMode === "display" ? null : trackProcessor();
   /** La bascule affichage ↔ flux de `"auto"`, sur `visibilitychange`. */
@@ -677,6 +714,7 @@ export function createMp4Capture(options: IMp4CaptureOptions): IMp4Capture {
     }
     let frame: VideoFrame;
     if (given !== undefined) frame = given;
+    else if (isFeed(el)) return;
     else
       try {
         frame = new VideoFrame(el, frameInit(el));
@@ -732,6 +770,7 @@ export function createMp4Capture(options: IMp4CaptureOptions): IMp4Capture {
    * (`requestAnimationFrame`), daté du début de celle-ci.
    */
   const ask = (el: CaptureSource): void => {
+    if (isFeed(el)) return;
     if (isVideo(el)) callback = el.requestVideoFrameCallback(onFrame);
     else raf = requestAnimationFrame(onFrame);
   };
@@ -841,12 +880,46 @@ export function createMp4Capture(options: IMp4CaptureOptions): IMp4Capture {
       video.cancelVideoFrameCallback(callback);
     cancelAnimationFrame(raf);
     unfollow();
+    unsubscribe?.();
+    unsubscribe = null;
     if (onVisibility !== null)
       document.removeEventListener("visibilitychange", onVisibility);
     onVisibility = null;
     video = el;
     frameSource = null;
     if (el === null) return;
+    if (isFeed(el)) {
+      frameSource = "feed";
+      const pipe = engine?.pipe ?? null;
+      if (pipe !== null && el.pipe !== undefined) {
+        // Le Worker d'encodage et la source (le Worker du mélangeur) se
+        // parlent DIRECTEMENT : la page, occupée par l'interface, n'est plus
+        // sur le chemin des images. Elle ne donne que le passage de l'époque
+        // (ms) au temps de la prise (s), affine : `at / 1000 + k`.
+        const k = (): number =>
+          graphAt(0) - performance.timeOrigin / 1000 - origin;
+        const channel = new MessageChannel();
+        pipe.open(channel.port2, k());
+        const stop = el.pipe(channel.port1);
+        const timer = setInterval(() => pipe.clock(k()), CLOCK_MS);
+        unsubscribe = () => {
+          clearInterval(timer);
+          stop();
+          pipe.close();
+        };
+        return;
+      }
+      // Sur place : chaque image par la page, datée sur son horloge (ms),
+      // ramenée au temps du contexte comme celle d'un canvas.
+      unsubscribe = el.subscribe((frame, at) => {
+        if (video !== el) {
+          frame.close();
+          return;
+        }
+        encodeFrame(el, graphAt(at) - origin, undefined, frame);
+      });
+      return;
+    }
     if (isVideo(el) && processor !== null && streamable(el)) {
       if (framesMode === "stream") {
         frameSource = "stream";

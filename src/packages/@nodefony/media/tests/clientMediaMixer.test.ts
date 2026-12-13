@@ -1,0 +1,675 @@
+/**
+ * Le cœur du mélangeur d'images (`media/web/mixer`, `core.ts`) : quand il fait
+ * une image de sortie, et ce qu'il dessine — sans navigateur : horloge,
+ * minuteur et rendu factices. Le rendu WebGL lui-même est éprouvé au banc
+ * (Chrome, Safari).
+ */
+import { describe, expect, it } from "vitest";
+import { createMixerCore } from "../src/web/mixer/core";
+import type {
+  ICoreImage,
+  IMixerCoreHost,
+  IMixerCoreOptions,
+} from "../src/web/mixer/core";
+import { fitRect } from "../src/web/mixer/gl";
+import type { IDraw } from "../src/web/mixer/gl";
+import { createOutlets } from "../src/web/mixer/outlets";
+import {
+  PIPE_IN_FLIGHT,
+  pipeReceiver,
+  pipeSender,
+} from "../src/web/engine/frames";
+
+class FakeImage implements ICoreImage {
+  closed = false;
+  constructor(
+    readonly name: string,
+    readonly displayWidth = 1920,
+    readonly displayHeight = 1080,
+  ) {}
+  close(): void {
+    if (this.closed) throw new Error(`${this.name} fermée deux fois`);
+    this.closed = true;
+  }
+}
+
+/** Une horloge et un minuteur à la main, un rendu qui note tout. */
+function bench(
+  options: IMixerCoreOptions = {},
+  jitter: () => number = () => 0,
+  /** Un canvas de la page montre l'antenne (chaque sortie dessinée). */
+  shown = true,
+) {
+  let now = 0;
+  let timers: { at: number; fn: () => void; live: boolean; id: number }[] = [];
+  let ids = 0;
+  const uploads: string[] = [];
+  const draws: IDraw[] = [];
+  const outputs: number[] = [];
+  const forgotten: string[] = [];
+  /** Les sorties en passage direct : le nom de l'image reprise. */
+  const direct: string[] = [];
+  const host: IMixerCoreHost<FakeImage> = {
+    renderer: {
+      width: 1920,
+      height: 1080,
+      shown,
+      upload: (id, image) => uploads.push(`${id}:${image.name}`),
+      forget: (id) => forgotten.push(id),
+      // Le cœur réutilise l'objet du dessin : on en garde une copie.
+      draw: (d) => draws.push({ ...d }),
+    },
+    now: () => now,
+    later(fn, ms) {
+      const t = { at: now + ms + jitter(), fn, live: true, id: ++ids };
+      timers.push(t);
+      return t.id;
+    },
+    cancel(handle) {
+      for (const t of timers) if (t.id === handle) t.live = false;
+    },
+    output(at, image) {
+      outputs.push(at);
+      if (image !== null) {
+        // Reprise sur-le-champ : encore ouverte, le cœur la ferme ensuite.
+        expect(image.closed).toBe(false);
+        direct.push(image.name);
+      }
+    },
+    state: () => undefined,
+    take: () => undefined,
+  };
+  const core = createMixerCore(host, options);
+  /** Avance l'horloge jusqu'à `to` (ms), en jouant les minuteurs échus dans l'ordre. */
+  const advance = (to: number): void => {
+    for (;;) {
+      const due = timers
+        .filter((t) => t.live && t.at <= to)
+        .toSorted((a, b) => a.at - b.at)[0];
+      if (due === undefined) break;
+      due.live = false;
+      now = Math.max(now, due.at);
+      due.fn();
+    }
+    timers = timers.filter((t) => t.live);
+    now = to;
+  };
+  return {
+    core,
+    advance,
+    uploads,
+    draws,
+    outputs,
+    forgotten,
+    direct,
+    at: () => now,
+  };
+}
+
+describe("mélangeur — le passage direct", () => {
+  it("une source seule à l'antenne, à la taille de la sortie : sa propre image EST la sortie — ni envoi au GPU, ni dessin ; chaque image vue, fermée à l'arrivée de la suivante", () => {
+    const b = bench({}, () => 0, false);
+    b.core.add("tv");
+    b.advance(1);
+    b.outputs.length = 0;
+    b.draws.length = 0;
+    const images: FakeImage[] = [];
+    for (let i = 1; i <= 5; i++) {
+      b.advance(i * 40 - 1);
+      const img = new FakeImage(`f${i}`);
+      images.push(img);
+      b.core.frame("tv", img, i * 40);
+    }
+    expect(b.outputs).toEqual([40, 80, 120, 160, 200]);
+    expect(b.direct).toEqual(["f1", "f2", "f3", "f4", "f5"]);
+    expect(b.draws).toEqual([]);
+    expect(b.uploads).toEqual([]);
+    expect(images.slice(0, 4).every((f) => f.closed)).toBe(true);
+    // La dernière est gardée (sa texture servira à une transition).
+    expect(images[4]?.closed).toBe(false);
+    expect(b.core.stats.direct).toBe(5);
+    expect(b.core.stats.unseen).toBe(0);
+    b.core.stop();
+    expect(images[4]?.closed).toBe(true);
+  });
+
+  it("une source d'une AUTRE taille (1280 × 720 dans 1920 × 1080) : dessinée, mise au cadre", () => {
+    const b = bench({}, () => 0, false);
+    b.core.add("cam");
+    b.advance(39);
+    b.core.frame("cam", new FakeImage("c1", 1280, 720), 40);
+    expect(b.direct).toEqual([]);
+    expect(b.draws.at(-1)).toMatchObject({ a: "cam", b: null });
+  });
+
+  it("une transition part de l'image gardée : envoyée au GPU au premier dessin, puis plus de passage direct jusqu'à la fin", () => {
+    const b = bench({ durationS: 0.2 }, () => 0, false);
+    b.core.add("tv");
+    b.core.add("cam");
+    b.advance(39);
+    b.core.frame("tv", new FakeImage("t1"), 40);
+    expect(b.direct).toEqual(["t1"]);
+    expect(b.uploads).toEqual([]);
+    b.core.gesture({ g: "auto" });
+    b.core.frame("cam", new FakeImage("c1"), 41);
+    b.advance(80);
+    expect(b.uploads).toContain("tv:t1");
+    expect(b.draws.at(-1)).toMatchObject({ a: "tv", b: "cam" });
+    const during = b.direct.length;
+    b.advance(200);
+    expect(b.direct.length).toBe(during);
+    // Au bout : la nouvelle source seule, son image suivante passe directe.
+    b.advance(279);
+    b.core.frame("cam", new FakeImage("c9"), 280);
+    expect(b.direct.at(-1)).toBe("c9");
+  });
+
+  it("un canvas de la page montre l'antenne : passage direct ET dessin (le moniteur), l'image envoyée au GPU après avoir été reprise", () => {
+    const b = bench();
+    b.core.add("tv");
+    b.advance(39);
+    b.core.frame("tv", new FakeImage("t1"), 40);
+    expect(b.direct).toEqual(["t1"]);
+    expect(b.uploads.at(-1)).toBe("tv:t1");
+    expect(b.draws.at(-1)).toMatchObject({ a: "tv" });
+  });
+
+  it("au fondu au noir : dessiné (le noir n'est pas dans la source)", () => {
+    const b = bench({ durationS: 1 }, () => 0, false);
+    b.core.add("tv");
+    b.advance(39);
+    b.core.frame("tv", new FakeImage("t1"), 40);
+    b.core.gesture({ g: "ftb" });
+    b.advance(120);
+    expect(b.draws.at(-1)?.black).toBeGreaterThan(0);
+    expect(b.direct).toEqual(["t1"]);
+  });
+});
+
+describe("mélangeur — le cœur", () => {
+  it("la source à l'antenne mène : une sortie par image nouvelle, datée de l'instant où elle a été vue", () => {
+    const b = bench();
+    b.core.add("tv");
+    b.outputs.length = 0;
+    for (let i = 1; i <= 10; i++) {
+      // L'image arrive à son instant, avant le tic du même instant.
+      b.advance(i * 40 - 1);
+      b.core.frame("tv", new FakeImage(`f${i}`), i * 40);
+    }
+    expect(b.outputs).toEqual([40, 80, 120, 160, 200, 240, 280, 320, 360, 400]);
+    expect(b.uploads.at(-1)).toBe("tv:f10");
+    expect(b.draws.at(-1)).toMatchObject({
+      a: "tv",
+      b: null,
+      position: 0,
+      black: 0,
+    });
+  });
+
+  it("une source à 60 images/s donne une sortie à la cadence (25 i/s), images en trop fermées", () => {
+    const b = bench();
+    b.core.add("screen");
+    b.outputs.length = 0;
+    const images: FakeImage[] = [];
+    for (let i = 1; i <= 60; i++) {
+      const at = (i * 1000) / 60;
+      b.advance(at);
+      const img = new FakeImage(`s${i}`);
+      images.push(img);
+      b.core.frame("screen", img, at);
+    }
+    expect(b.outputs.length).toBeGreaterThanOrEqual(24);
+    expect(b.outputs.length).toBeLessThanOrEqual(26);
+    const gaps = b.outputs.slice(1).map((x, i) => x - (b.outputs[i] ?? 0));
+    expect(Math.min(...gaps)).toBeGreaterThanOrEqual(30);
+    expect(Math.max(...gaps)).toBeLessThanOrEqual(51);
+    // Toutes fermées, sauf la dernière gardée pour le prochain dessin.
+    expect(images.filter((x) => !x.closed).length).toBeLessThanOrEqual(1);
+  });
+
+  it("une source à 30 images/s (un canvas sur un écran à 30 Hz) sort à 25 i/s : une image sur six passée", () => {
+    const b = bench();
+    b.core.add("board");
+    b.outputs.length = 0;
+    for (let i = 1; i <= 90; i++) {
+      const at = (i * 1000) / 30;
+      b.advance(at);
+      b.core.frame("board", new FakeImage(`b${i}`), at);
+    }
+    expect(b.outputs.length).toBeGreaterThanOrEqual(74);
+    expect(b.outputs.length).toBeLessThanOrEqual(76);
+  });
+
+  it("une source à 25 i/s qui tremble (± 6 ms) : une sortie par image, ni doublée ni sautée", () => {
+    const b = bench();
+    b.core.add("tv");
+    // La première image avant le premier tic : la source mène dès le départ.
+    b.core.frame("tv", new FakeImage("t0"), 0);
+    b.outputs.length = 0;
+    const jitter = [0, 6, -5, 3, -6, 5, -2, 6, -6, 1];
+    for (let i = 1; i <= 100; i++) {
+      const at = i * 40 + (jitter[i % jitter.length] ?? 0);
+      b.advance(at - 1);
+      b.core.frame("tv", new FakeImage(`t${i}`), at);
+    }
+    expect(b.outputs.length).toBe(100);
+  });
+
+  it("l'image d'une source ni à l'antenne ni PRÊTE garde sa texture fraîche : envoyée au GPU, fermée, sans dessin ni sortie", () => {
+    const b = bench();
+    b.core.add("tv");
+    b.core.add("cam");
+    b.core.add("file");
+    b.advance(100);
+    const draws = b.draws.length;
+    const outputs = b.outputs.length;
+    const img = new FakeImage("x");
+    b.core.frame("file", img, 100);
+    expect(img.closed).toBe(true);
+    expect(b.uploads).toContain("file:x");
+    expect(b.draws.length).toBe(draws);
+    expect(b.outputs.length).toBe(outputs);
+    expect(b.core.stats.warmed).toBe(1);
+    // Un CUT direct vers elle : le dessin attend son image FRAÎCHE (sa
+    // texture date peut-être d'une seconde), qui arrive.
+    b.core.gesture({ g: "cutTo", id: "file" });
+    b.advance(139);
+    expect(b.draws.at(-1)).toMatchObject({ a: "tv" });
+    b.core.frame("file", new FakeImage("fresh"), 139);
+    expect(b.uploads.at(-1)).toBe("file:fresh");
+    expect(b.draws.at(-1)).toMatchObject({ a: "file", b: null });
+  });
+
+  it("la PRÊTE hors transition n'est pas dans l'image : sa texture rafraîchie, fermée, aucune sortie", () => {
+    const b = bench();
+    b.core.add("tv");
+    b.core.add("cam");
+    b.advance(1000);
+    b.outputs.length = 0;
+    const cam = new FakeImage("c1");
+    b.core.frame("cam", cam, 1000);
+    b.advance(1200);
+    expect(b.outputs).toEqual([]);
+    expect(cam.closed).toBe(true);
+    expect(b.uploads.at(-1)).toBe("cam:c1");
+  });
+
+  it("une coupe vers une source figée (aucune image fraîche) est dessinée au plus tard 2,5 périodes après", () => {
+    const b = bench();
+    b.core.add("tv");
+    b.core.add("cam");
+    b.core.frame("cam", new FakeImage("c0"), 0);
+    b.advance(1000);
+    b.core.gesture({ g: "cut" });
+    b.advance(1061);
+    expect(b.draws.at(-1)).not.toMatchObject({ a: "cam" });
+    b.advance(1121);
+    expect(b.draws.at(-1)).toMatchObject({ a: "cam", b: null });
+  });
+
+  it("AUTO : l'horloge du mélangeur mène, une sortie par période, l'avancement monte, puis l'échange", () => {
+    const b = bench({ durationS: 0.4 });
+    b.core.add("tv");
+    b.core.add("cam");
+    b.advance(1000);
+    b.outputs.length = 0;
+    b.draws.length = 0;
+    expect(b.core.gesture({ g: "auto" })).toBe(true);
+    // La source à l'antenne continue de donner ses images : elle ne mène plus.
+    for (let t = 1000; t <= 1500; t += 40) {
+      b.advance(t + 1);
+      b.core.frame("tv", new FakeImage(`t${t}`), t);
+      b.core.frame("cam", new FakeImage(`c${t}`), t);
+    }
+    const mid = b.draws.filter((d) => d.b === "cam");
+    expect(mid.length).toBeGreaterThanOrEqual(8);
+    const positions = mid.map((d) => d.position);
+    expect(positions).toEqual(positions.toSorted((x, y) => x - y));
+    expect(b.core.state.program).toBe("cam");
+    expect(b.core.state.preview).toBe("tv");
+    expect(b.draws.at(-1)).toMatchObject({ a: "cam", b: null, position: 0 });
+    // Les sorties ne reculent jamais, ni ne se serrent : une par case de la grille.
+    const gaps = b.outputs.slice(1).map((x, i) => x - (b.outputs[i] ?? 0));
+    expect(Math.min(...gaps)).toBeGreaterThanOrEqual(20);
+  });
+
+  it("AUTO quand la source menait à une autre phase que les tics (qui tremblent de ± 3 ms) : une sortie à CHAQUE tic", () => {
+    let k = 0;
+    const b = bench({ durationS: 1 }, () => (k++ % 2 === 0 ? 3 : -3));
+    b.core.add("tv");
+    b.core.add("cam");
+    // La source mène, ses images à mi-chemin entre deux tics (phase 20 ms).
+    for (let t = 20; t <= 1020; t += 40) {
+      b.advance(t);
+      b.core.frame("tv", new FakeImage(`t${t}`), t);
+    }
+    b.outputs.length = 0;
+    b.core.gesture({ g: "auto" });
+    for (let t = 1060; t <= 1980; t += 40) {
+      b.advance(t);
+      b.core.frame("tv", new FakeImage(`t${t}`), t);
+      b.core.frame("cam", new FakeImage(`c${t}`), t);
+    }
+    // 1 s de transition à 25 i/s : 23 tics dans la fenêtre, aucun sauté.
+    expect(b.outputs.length).toBeGreaterThanOrEqual(23);
+  });
+
+  it("le levier : l'entrante est vue au prochain tic, à la part que dit le levier", () => {
+    const b = bench();
+    b.core.add("tv");
+    b.core.add("cam");
+    b.advance(200);
+    b.core.gesture({ g: "lever", lever: 0.25 });
+    b.advance(241);
+    expect(b.draws.at(-1)).toMatchObject({ a: "tv", b: "cam", position: 0.25 });
+  });
+
+  it("une source qui ne donne plus d'image : l'horloge prend le relais pour un geste, puis plus rien tant que rien ne bouge", () => {
+    const b = bench();
+    b.core.add("tv");
+    b.core.add("board"); // un canvas immobile : aucune image après la première
+    b.core.frame("board", new FakeImage("b0"), 0);
+    b.advance(500);
+    b.core.gesture({ g: "cut" });
+    b.outputs.length = 0;
+    b.advance(600);
+    expect(b.outputs.length).toBe(1);
+    expect(b.draws.at(-1)).toMatchObject({ a: "board", b: null });
+    b.advance(2000);
+    expect(b.outputs.length).toBe(1);
+  });
+
+  it("le fondu au noir : mené par l'horloge jusqu'au noir, puis plus d'image", () => {
+    const b = bench({ durationS: 0.2 });
+    b.core.add("tv");
+    b.advance(100);
+    b.core.gesture({ g: "ftb" });
+    for (let t = 100; t <= 600; t += 40) {
+      b.advance(t + 1);
+      b.core.frame("tv", new FakeImage(`t${t}`), t);
+    }
+    const blacks = b.draws.map((d) => d.black);
+    expect(blacks.at(-1)).toBe(1);
+    expect(blacks.filter((x) => x > 0 && x < 1).length).toBeGreaterThanOrEqual(
+      3,
+    );
+    // Au noir, la source n'est plus dessinée image par image.
+    const n = b.outputs.length;
+    for (let t = 640; t <= 1000; t += 40) {
+      b.advance(t + 1);
+      b.core.frame("tv", new FakeImage(`t${t}`), t);
+    }
+    expect(b.outputs.length).toBe(n);
+  });
+
+  it("retirer une source : son image gardée est fermée, sa texture oubliée, le noir à l'antenne", () => {
+    const b = bench();
+    b.core.add("tv");
+    b.advance(10);
+    const img = new FakeImage("t");
+    b.core.frame("tv", img, 0);
+    const kept = new FakeImage("t2");
+    b.advance(15);
+    b.core.frame("tv", kept, 15); // dans la même case que la précédente : gardée
+    expect(kept.closed).toBe(false);
+    b.core.remove("tv");
+    expect(kept.closed).toBe(true);
+    expect(b.forgotten).toEqual(["tv"]);
+    expect(b.core.state.program).toBeNull();
+    b.advance(100);
+    expect(b.draws.at(-1)).toMatchObject({ a: null, b: null });
+  });
+
+  it("arrêté : plus de tic, les images gardées fermées, une image qui arrive fermée", () => {
+    const b = bench();
+    b.core.add("tv");
+    b.core.add("cam");
+    b.advance(50);
+    const cam = new FakeImage("c");
+    b.core.frame("cam", cam, 50);
+    b.core.stop();
+    expect(cam.closed).toBe(true);
+    const late = new FakeImage("late");
+    b.core.frame("tv", late, 60);
+    expect(late.closed).toBe(true);
+    const n = b.draws.length;
+    b.advance(1000);
+    expect(b.draws.length).toBe(n);
+  });
+
+  it("une cadence invalide est refusée", () => {
+    expect(() => bench({ rate: 0 })).toThrow(RangeError);
+  });
+});
+
+describe("mélangeur — l'image posée entière dans la sortie", () => {
+  it("16:9 dans 16:9 : pleine", () => {
+    expect(fitRect(1920, 1080, 1920, 1080)).toEqual([0, 0, 1, 1]);
+  });
+  it("4:3 dans 16:9 : bandes à gauche et à droite", () => {
+    const [x0, y0, x1, y1] = fitRect(1440, 1080, 1920, 1080);
+    expect([y0, y1]).toEqual([0, 1]);
+    expect(x0).toBeCloseTo(0.125, 6);
+    expect(x1).toBeCloseTo(0.875, 6);
+  });
+  it("anamorphosée (affichée 1920 × 1080) : pleine — c'est la taille AFFICHÉE qui compte", () => {
+    expect(fitRect(1920, 1080, 1920, 1080)).toEqual([0, 0, 1, 1]);
+  });
+  it("portrait (téléphone) : bandes sur les côtés", () => {
+    const [x0, , x1] = fitRect(1080, 1920, 1920, 1080);
+    expect(x1 - x0).toBeCloseTo((1080 / 1920) * (1080 / 1920), 6);
+  });
+  it("21:9 dans 16:9 : bandes en haut et en bas", () => {
+    const [x0, y0, x1, y1] = fitRect(2560, 1080, 1920, 1080);
+    expect([x0, x1]).toEqual([0, 1]);
+    expect(y1 - y0).toBeCloseTo(1920 / 1080 / (2560 / 1080), 6);
+  });
+  it("une taille inconnue : pleine (rien à diviser par zéro)", () => {
+    expect(fitRect(0, 0, 1920, 1080)).toEqual([0, 0, 1, 1]);
+  });
+});
+
+/** Un objet factice tenu pour le type du navigateur qu'il imite. */
+// oxlint-disable-next-line typescript/no-unnecessary-type-parameters -- le type visé est le seul sens de l'appel
+const as = <T>(fake: object): T => fake as unknown as T;
+
+/** Une image partagée : ses copies (`clone`) et leurs fermetures sont comptées. */
+class FakeFrame {
+  closed = false;
+  clones = 0;
+  constructor(
+    readonly name: string,
+    readonly origin: FakeFrame | null = null,
+  ) {}
+  clone(): FakeFrame {
+    (this.origin ?? this).clones++;
+    return new FakeFrame(`${this.name}'`, this.origin ?? this);
+  }
+  close(): void {
+    if (this.closed) throw new Error(`${this.name} fermée deux fois`);
+    this.closed = true;
+  }
+}
+
+type Listener = (e: { data: unknown }) => void;
+interface IFakePort {
+  readonly listeners: Set<Listener>;
+  readonly sent: unknown[];
+  closed: boolean;
+}
+/**
+ * Deux ports reliés, comme ceux d'un `MessageChannel` : chaque message arrive
+ * de l'autre côté à la tâche suivante ; un port fermé n'envoie ni ne reçoit.
+ */
+function channel() {
+  const make = (): IFakePort => ({
+    listeners: new Set(),
+    sent: [],
+    closed: false,
+  });
+  const a = make();
+  const b = make();
+  const link = (from: IFakePort, to: IFakePort) => ({
+    postMessage(message: unknown) {
+      if (from.closed) return;
+      from.sent.push(message);
+      setTimeout(() => {
+        if (!to.closed) for (const l of to.listeners) l({ data: message });
+      }, 0);
+    },
+    addEventListener: (_: string, l: Listener) => from.listeners.add(l),
+    removeEventListener: (_: string, l: Listener) => from.listeners.delete(l),
+    start() {},
+    close() {
+      from.closed = true;
+    },
+  });
+  return {
+    a,
+    b,
+    port1: as<MessagePort>(link(a, b)),
+    port2: as<MessagePort>(link(b, a)),
+  };
+}
+const tick = () => new Promise((r) => setTimeout(r, 5));
+
+describe("mélangeur — le canal direct vers un autre fil", () => {
+  it("chaque image passe TRANSFÉRÉE avec sa date, l'accusé revient ; rien de sauté", async () => {
+    const ch = channel();
+    const sender = pipeSender(ch.port1);
+    const got: string[] = [];
+    pipeReceiver(ch.port2, (frame, at, dropped) => {
+      got.push(`${as<FakeFrame>(frame).name}@${at}/${dropped}`);
+      frame.close();
+    });
+    for (let i = 1; i <= 6; i++) {
+      expect(sender.send(as<VideoFrame>(new FakeFrame(`f${i}`)), i * 40)).toBe(
+        true,
+      );
+      await tick();
+    }
+    expect(got).toEqual([
+      "f1@40/0",
+      "f2@80/0",
+      "f3@120/0",
+      "f4@160/0",
+      "f5@200/0",
+      "f6@240/0",
+    ]);
+    // La poignée est dans la liste de transfert (WHATWG HTML §9.4.3).
+    expect(sender.dropped).toBe(0);
+  });
+
+  it(`le fil d'en face en retard : au-delà de ${PIPE_IN_FLIGHT} images sans accusé, l'image est FERMÉE ici et comptée — le compte part avec la suivante`, async () => {
+    const ch = channel();
+    const sender = pipeSender(ch.port1);
+    const frames = Array.from({ length: 5 }, (_, i) => new FakeFrame(`f${i}`));
+    // Personne ne reçoit encore : aucun accusé.
+    const sent = frames.map((f) => sender.send(as<VideoFrame>(f), 0));
+    expect(sent).toEqual([true, true, true, false, false]);
+    expect(frames.map((f) => f.closed)).toEqual([
+      false,
+      false,
+      false,
+      true,
+      true,
+    ]);
+    expect(sender.dropped).toBe(2);
+    const counts: number[] = [];
+    pipeReceiver(ch.port2, (frame, _at, dropped) => {
+      counts.push(dropped);
+      frame.close();
+    });
+    await tick();
+    // Les trois en route arrivent (envoyées avant les pertes : 0) ; leurs
+    // accusés rouvrent le canal, la suivante dit les 2 perdues.
+    expect(counts).toEqual([0, 0, 0]);
+    expect(sender.send(as<VideoFrame>(new FakeFrame("f5")), 0)).toBe(true);
+    await tick();
+    expect(counts.at(-1)).toBe(2);
+  });
+
+  it("fermé : plus rien ne part, l'image est fermée (sans compter de perte)", () => {
+    const ch = channel();
+    const sender = pipeSender(ch.port1);
+    sender.close();
+    const f = new FakeFrame("f");
+    expect(sender.send(as<VideoFrame>(f), 0)).toBe(false);
+    expect(f.closed).toBe(true);
+    expect(sender.dropped).toBe(0);
+    expect(ch.a.closed).toBe(true);
+  });
+});
+
+describe("mélangeur — les sorties (la page, les canaux directs)", () => {
+  const outlets = () => {
+    const page: string[] = [];
+    const wants: boolean[] = [];
+    const o = createOutlets(
+      (frame, at) => {
+        page.push(`${as<FakeFrame>(frame).name}@${at}`);
+        frame.close();
+      },
+      (at) => at + 1_000_000,
+      (on) => wants.push(on),
+    );
+    return { o, page, wants };
+  };
+
+  it("personne : l'image est fermée, et le mélangeur n'en tire plus", () => {
+    const { o, page, wants } = outlets();
+    const f = new FakeFrame("f");
+    o.send(as<VideoFrame>(f), 40);
+    expect(f.closed).toBe(true);
+    expect(page).toEqual([]);
+    o.setPage(true);
+    o.setPage(false);
+    expect(wants).toEqual([true, false]);
+  });
+
+  it("la page seule : l'image elle-même, sans copie", () => {
+    const { o, page } = outlets();
+    o.setPage(true);
+    const f = new FakeFrame("f");
+    o.send(as<VideoFrame>(f), 40);
+    expect(page).toEqual(["f@40"]);
+    expect(f.clones).toBe(0);
+  });
+
+  it("la page et deux canaux : une copie de la poignée par canal, l'original à la page ; la date des canaux sur l'époque", async () => {
+    const { o, page, wants } = outlets();
+    o.setPage(true);
+    const c1 = channel();
+    const c2 = channel();
+    o.pipe(1, c1.port1);
+    o.pipe(2, c2.port1);
+    expect(wants).toEqual([true, true, true]);
+    const got: string[] = [];
+    for (const c of [c1, c2])
+      pipeReceiver(c.port2, (frame, at) => {
+        got.push(`${as<FakeFrame>(frame).name}@${at}`);
+        frame.close();
+      });
+    const f = new FakeFrame("f");
+    o.send(as<VideoFrame>(f), 40);
+    await tick();
+    expect(page).toEqual(["f@40"]);
+    expect(f.clones).toBe(2);
+    expect(got).toEqual(["f'@1000040", "f'@1000040"]);
+  });
+
+  it("un canal seul : l'original y part (aucune copie) ; débranché, ses pertes restent comptées et le mélangeur s'arrête", () => {
+    const { o, wants } = outlets();
+    const c = channel();
+    o.pipe(1, c.port1);
+    const frames = Array.from({ length: 5 }, (_, i) => new FakeFrame(`f${i}`));
+    for (const f of frames) o.send(as<VideoFrame>(f), 0);
+    expect(frames.every((f) => f.clones === 0)).toBe(true);
+    // Personne au bout : 3 en route, 2 perdues.
+    expect(o.dropped).toBe(2);
+    o.unpipe(1);
+    expect(o.dropped).toBe(2);
+    expect(wants).toEqual([true, false]);
+    expect(c.a.closed).toBe(true);
+  });
+});

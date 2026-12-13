@@ -68,6 +68,53 @@ export const afvDefault = (kind: SourceKind | null): boolean =>
 
 const clamp01 = (x: number): number => (x < 0 ? 0 : x > 1 ? 1 : x);
 
+/**
+ * Ce qu'il faut lire pour la part, le gain et le témoin d'une source : un
+ * état reçu (`ISwitcherState`) comme le `Switcher` lui-même, qui le donne par
+ * ses accesseurs — sans copier son état à chaque lecture (elles se font à
+ * chaque image).
+ */
+export type ISwitcherView = Pick<
+  ISwitcherState,
+  "program" | "preview" | "position" | "transition" | "black"
+>;
+
+/**
+ * La part d'une source dans l'image de l'antenne, 0 … 1, avant le fondu au
+ * noir, lue dans un état. Fondu enchaîné et volet : 1 − p pour la sortante,
+ * p pour l'entrante (le volet en surface) ; passage par le noir : la
+ * sortante s'éteint sur la première moitié, l'entrante s'allume sur la
+ * seconde. Une fonction de l'état seul : l'état qu'un compositeur renvoie
+ * d'un autre fil se lit comme celui du `Switcher`.
+ */
+export function shareIn(s: ISwitcherView, id: string): number {
+  const p = s.position;
+  const out = id === s.program;
+  const inc = id === s.preview && p > 0;
+  if (!out && !inc) return 0;
+  if (p === 0) return out ? 1 : 0;
+  if (s.transition === "dip")
+    return out ? clamp01(1 - 2 * p) : clamp01(2 * p - 1);
+  return out ? 1 - p : p;
+}
+
+/**
+ * Le gain du son d'une source qui suit l'image : sa part, à puissance
+ * constante (deux sources sans rapport l'une avec l'autre gardent le même
+ * niveau perçu au milieu d'un fondu : sin et cos, −3 dB chacune), puis le
+ * fondu au noir.
+ */
+export function afvGainIn(s: ISwitcherView, id: string): number {
+  return Math.sin((shareIn(s, id) * Math.PI) / 2) * (1 - s.black);
+}
+
+/** Le témoin : à l'antenne pour les DEUX sources d'une transition (les deux sont vues). */
+export function tallyIn(s: ISwitcherView, id: string): Tally {
+  if (id === s.program) return "program";
+  if (id === s.preview) return s.position > 0 ? "program" : "preview";
+  return null;
+}
+
 export class Switcher {
   #program: string | null = null;
   #preview: string | null = null;
@@ -234,6 +281,14 @@ export class Switcher {
   get preview(): string | null {
     return this.#preview;
   }
+  /** Avancement de la transition en cours, 0 … 1. */
+  get position(): number {
+    return this.#position;
+  }
+  /** Le fondu au noir de l'écran, 0 … 1. */
+  get black(): number {
+    return this.#black;
+  }
   /** Une transition est en cours (levier entre ses bouts, ou AUTO). */
   get transitioning(): boolean {
     return this.#position > 0 && this.#position < 1;
@@ -255,38 +310,19 @@ export class Switcher {
     };
   }
 
-  /**
-   * La part d'une source dans l'image de l'antenne, 0 … 1, avant le fondu au
-   * noir. Fondu enchaîné et volet : 1 − p pour la sortante, p pour
-   * l'entrante (le volet en surface) ; passage par le noir : la sortante
-   * s'éteint sur la première moitié, l'entrante s'allume sur la seconde.
-   */
+  /** La part d'une source dans l'image de l'antenne : {@link shareIn}. */
   share(id: string): number {
-    const p = this.#position;
-    const out = id === this.#program;
-    const inc = id === this.#preview && p > 0;
-    if (!out && !inc) return 0;
-    if (p === 0) return out ? 1 : 0;
-    if (this.#transition === "dip")
-      return out ? clamp01(1 - 2 * p) : clamp01(2 * p - 1);
-    return out ? 1 - p : p;
+    return shareIn(this, id);
   }
 
-  /**
-   * Le gain du son d'une source qui suit l'image : sa part, à puissance
-   * constante (deux sources sans rapport l'une avec l'autre gardent le même
-   * niveau perçu au milieu d'un fondu : sin et cos, −3 dB chacune), puis le
-   * fondu au noir.
-   */
+  /** Le gain du son qui suit l'image : {@link afvGainIn}. */
   afvGain(id: string): number {
-    return Math.sin((this.share(id) * Math.PI) / 2) * (1 - this.#black);
+    return afvGainIn(this, id);
   }
 
-  /** Le témoin : à l'antenne pour les DEUX sources d'une transition (les deux sont vues). */
+  /** Le témoin : {@link tallyIn}. */
   tally(id: string): Tally {
-    if (id === this.#program) return "program";
-    if (id === this.#preview) return this.#position > 0 ? "program" : "preview";
-    return null;
+    return tallyIn(this, id);
   }
 
   // ── Les abonnements ─────────────────────────────────────────

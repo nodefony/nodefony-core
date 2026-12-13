@@ -36,6 +36,7 @@ import type {
 } from "../src/web/capture/index";
 import { drain } from "./fixtures/formatFuzz";
 import { auditIso } from "./fixtures/isoSyntax";
+import type { IFrameFeed } from "../src/web/engine/frames";
 
 const RATE = 48_000;
 
@@ -1062,6 +1063,48 @@ describe("prise MP4 — une horloge, celle du contexte", () => {
       height: 144,
     });
     expect(result.frames).toBe(2);
+    expect(draws).toEqual([]);
+  });
+
+  it("un flux d'images toutes faites (la sortie du mélangeur) : chaque image prise telle quelle, datée par lui, à sa taille ; aucune lecture d'affichage ; désabonné à l'arrêt", async () => {
+    const listeners: ((frame: VideoFrame, at: number) => void)[] = [];
+    let unsubscribed = 0;
+    const feed: IFrameFeed = {
+      width: 1920,
+      height: 1080,
+      subscribe(listener) {
+        listeners.push(listener);
+        return () => {
+          unsubscribed++;
+          listeners.length = 0;
+        };
+      },
+    };
+    const r = rig({ video: feed });
+    const capture = createMp4Capture(r.options);
+    await capture.start();
+    node().port.deliver(packet(ORIGIN_FRAME));
+    expect(capture.videoFrames).toBe("feed");
+    const give = (at: number): FakeVideoFrame => {
+      const frame = new FakeVideoFrame(
+        { width: 1920, height: 1080 },
+        { timestamp: Math.round(at * 1000) },
+      );
+      for (const l of listeners) l(as<VideoFrame>(frame), at);
+      return frame;
+    };
+    const frames = [give(1040), give(1080), give(1120)];
+    // Aucune lecture d'affichage : le flux donne ses images.
+    expect(painters.size).toBe(0);
+    advance(0.2);
+    const result = await capture.stop();
+    expect(FakeVideoEncoder.instances[0]?.config).toMatchObject({
+      width: 1920,
+      height: 1080,
+    });
+    expect(result.frames).toBe(3);
+    expect(frames.every((f) => f.closed)).toBe(true);
+    expect(unsubscribed).toBe(1);
     expect(draws).toEqual([]);
   });
 

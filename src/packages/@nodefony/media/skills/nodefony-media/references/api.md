@@ -656,6 +656,35 @@ const gain = sw.afvGain("tv"); // le son qui suit l'image, à puissance constant
   auto 10 s ; figée après 2 s sans image nouvelle, noire après 5 s. Seules les sources
   surveillées comptent (un canvas immobile n'est pas en défaut).
 
+## `nodefony/media/web/mixer` — le compositeur d'images (WebGL, Worker)
+
+Des sources d'images mélangées en UNE sortie d'antenne (ADR `0034-media-contrat.md`, D16), l'état
+étant celui du `Switcher`. Le rendu tourne en WebGL dans un Worker (`OffscreenCanvas`), dans la
+page s'il ne démarre pas. La sortie est un `IFrameFeed` que l'enregistreur prend tel quel.
+
+```ts
+import { createMixer, fromCanvas, fromVideo } from "nodefony/media/web/mixer";
+import { createMp4Capture } from "nodefony/media/web/capture";
+
+const mixer = await createMixer({ canvas: pgm }); // `canvas` : montre l'antenne (facultatif)
+mixer.add("tv", fromVideo(video)); // la première à l'antenne
+mixer.add("scene", fromCanvas(scene3d)); // la suivante en PRÊT
+mixer.auto(); // fondu à la durée réglée
+const rec = createMp4Capture({ sink, audio, video: mixer.output }); // images par le canal direct
+await rec.start();
+// …
+mixer.close(); // rend Worker, contexte WebGL, images tenues
+```
+
+| Export                                                                       | Ce que c'est                                                                                                                                                                             |
+| ---------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `createMixer(options?)`                                                      | `width`, `height` (1920 × 1080), `rate` (25), `transition`, `durationS`, `canvas`, `worker` (`true`), `webgl1` ; `MixerError` `unsupported` sans WebCodecs, `webgl`                      |
+| `IMixer`                                                                     | `add(id, source)` (un `id` présent : la source est REMPLACÉE, la dernière image tient), `remove`, gestes du `Switcher`, `state`, `tally`, `share`, `afvGain`, `on`, `stats()`, `close()` |
+| `mixer.output` (`IFrameFeed`)                                                | `width`, `height`, `subscribe(listener(frame, at))` (l'abonné FERME l'image ; `at` en ms de la page), `pipe(port)` (le canal direct vers un autre fil)                                   |
+| `fromVideo(video)`, `fromTrack(track)`, `fromCanvas(canvas)`                 | les sources ; une source non « origin-clean » est refusée à `add`                                                                                                                        |
+| `pipeSender(port)`, `pipeReceiver(port, onFrame)` (`engine/frames`, interne) | le protocole du canal direct : images TRANSFÉRÉES, 3 sans accusé au plus, dates en ms de l'époque Unix                                                                                   |
+| `IMixerStats`                                                                | `drawMs`, `outputMs`, `inMs`, `received`, `unseen`, `direct` (sorties en passage direct), `pageDropped`, `pipeDropped`                                                                   |
+
 ## `nodefony/media/web/video` — le désentrelacement (WebGL)
 
 | Exports                                                                                                                                                                        | Sert à                                                                   |

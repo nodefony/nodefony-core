@@ -311,6 +311,29 @@ const ZONES: {
       // L'horloge du graphe (un calcul sur `getOutputTimestamp`), partagée
       // avec le pont du son du direct.
       "../engine/clock": "web/capture/capture.ts",
+      // Le TYPE d'un flux d'images toutes faites (la sortie du mélangeur),
+      // et le bout qui reçoit son canal direct, dans le Worker d'encodage.
+      "../engine/frames": [
+        "web/capture/capture.ts",
+        "web/capture/encode.worker.ts",
+      ],
+    },
+  },
+  {
+    // Le compositeur (D16) : l'état du mélangeur (`switcher`), la prise
+    // d'images partagée avec l'enregistreur ; ni la console, ni l'écrivain
+    // MP4, ni le lecteur.
+    name: "media/web/mixer",
+    files: () => filesOf(path.join("web", "mixer")),
+    inside: ["web/mixer", "switcher"],
+    packages: {
+      "../engine/frames": [
+        "web/mixer/index.ts",
+        "web/mixer/mixer.ts",
+        "web/mixer/sources.ts",
+        // Le bout qui envoie les canaux directs (`output.pipe`).
+        "web/mixer/outlets.ts",
+      ],
     },
   },
   {
@@ -342,7 +365,8 @@ const ZONES: {
           !show(f).startsWith("web/testing/") &&
           !show(f).startsWith("web/player/") &&
           !show(f).startsWith("web/capture/") &&
-          !show(f).startsWith("web/container/"),
+          !show(f).startsWith("web/container/") &&
+          !show(f).startsWith("web/mixer/"),
       ),
     // Le code publié ne tire pas les aides de test (`web/testing`).
     inside: ["web/console", "web/engine", "web/nodefony", "web/ui", "model"],
@@ -776,6 +800,7 @@ const ENTRY_FILES = [
   "web/player/element/index.ts",
   "web/capture/index.ts",
   "web/container/index.ts",
+  "web/mixer/index.ts",
   "web/testing/index.ts",
   "server/index.ts",
 ].map((f) => path.join(MEDIA, f));

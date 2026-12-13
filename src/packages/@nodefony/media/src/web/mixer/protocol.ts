@@ -1,0 +1,82 @@
+/**
+ * Les messages entre la page et le Worker du mélangeur (`mixer.worker.ts`).
+ * Les images passent TRANSFÉRÉES (la poignée, pas les pixels) ; les instants
+ * sont en ms depuis l'époque Unix (`performance.timeOrigin + now()`), seule
+ * horloge que la page et le Worker partagent.
+ */
+import type { ISwitcherState, ITake } from "../../switcher/switcher";
+import type { IMixerCoreOptions, IMixerCoreStats, MixerGesture } from "./core";
+
+/** Ce que le mélangeur a fait : le cœur, et le coût de ses images (ms, médianes). */
+export interface IMixerStats extends IMixerCoreStats {
+  /** Le dessin (envoi des images au GPU compris). */
+  readonly drawMs: number | null;
+  /**
+   * L'image de sortie, le temps qu'elle prend au fil du mélangeur : la
+   * `VideoFrame` tirée du canvas (Safari 27.2 la relit sur-le-champ, 9 à
+   * 13 ms à 1080p ; Chrome 158 la laisse sur le GPU, 0,1 ms ; mesuré le
+   * 2026-12-13), ou celle de la source en passage direct (aucune copie).
+   */
+  readonly outputMs: number | null;
+  /** Images de sources hors écran envoyées au GPU (une par seconde, la texture reste fraîche). */
+  readonly warmed: number;
+  /** Le trajet d'une image de source, de la page au cœur. */
+  readonly inMs: number | null;
+  /** Images de source fermées dans la page, le cœur en retard. */
+  readonly pageDropped: number;
+  /** Images de sortie fermées faute de place dans un canal direct (`output.pipe`). */
+  readonly pipeDropped: number;
+}
+
+export type ToMixer =
+  | {
+      readonly t: "start";
+      readonly canvas: OffscreenCanvas;
+      readonly options: IMixerCoreOptions;
+      readonly webgl1: boolean;
+      /** Le canvas est celui de la page, qui MONTRE l'antenne. */
+      readonly shown: boolean;
+    }
+  | { readonly t: "add"; readonly id: string }
+  | { readonly t: "remove"; readonly id: string }
+  | {
+      readonly t: "frame";
+      readonly id: string;
+      readonly frame: VideoFrame;
+      readonly at: number;
+      /** Envoyée à (ms, époque) : le trajet de la page au cœur. */
+      readonly sent: number;
+    }
+  | {
+      readonly t: "gesture";
+      readonly n: number;
+      readonly gesture: MixerGesture;
+    }
+  | { readonly t: "stats"; readonly n: number }
+  /** La page lit-elle les images de sortie ? Sinon, aucune n'est tirée du canvas. */
+  | { readonly t: "want"; readonly on: boolean }
+  /** Un canal direct vers un autre fil (`output.pipe`), désigné par `n`. */
+  | { readonly t: "pipe"; readonly n: number; readonly port: MessagePort }
+  | { readonly t: "unpipe"; readonly n: number }
+  | { readonly t: "stop" };
+
+export type FromMixer =
+  | { readonly t: "ready"; readonly api: "webgl2" | "webgl1" }
+  | { readonly t: "refused"; readonly reason: string }
+  | { readonly t: "state"; readonly state: ISwitcherState }
+  | { readonly t: "take"; readonly take: ITake }
+  | { readonly t: "done"; readonly n: number; readonly ok: boolean }
+  /** Une image de source est arrivée au cœur (la page en tient le compte en route). */
+  | { readonly t: "took"; readonly id: string }
+  | {
+      readonly t: "stats";
+      readonly n: number;
+      /** `pageDropped` est compté dans la page. */
+      readonly stats: Omit<IMixerStats, "pageDropped">;
+    }
+  | { readonly t: "output"; readonly frame: VideoFrame; readonly at: number };
+
+/** Un message à étiquette `t` (le seul contrôle : il vient de notre propre fil). */
+// oxlint-disable-next-line typescript/no-unnecessary-type-parameters -- `T` dit l'union à laquelle le message est rendu
+export const tagged = <T extends { readonly t: string }>(m: unknown): m is T =>
+  typeof m === "object" && m !== null && "t" in m && typeof m.t === "string";
