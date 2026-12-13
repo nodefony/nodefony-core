@@ -67,7 +67,7 @@ export function voiceActivityWorkletMain(
       this.sent = 0;
       // Réglage à chaud de l'enveloppe : `{ configure: { attackMs, … } }`.
       // `onmessage` démarre le port de lui-même ; `addEventListener` exigerait `start()`.
-      // oxlint-disable-next-line unicorn/prefer-add-event-listener
+      // oxlint-disable-next-line unicorn/prefer-add-event-listener -- `onmessage` démarre le port ; `addEventListener` demanderait `start()`
       this.port.onmessage = (e: MessageEvent<unknown>) => {
         const d = e.data;
         if (typeof d === "object" && d !== null && "configure" in d) {
@@ -91,7 +91,7 @@ export function voiceActivityWorkletMain(
         this.sent = n;
         const message = { s: this.detector.speaking, t: scope.currentTime };
         // Un `MessagePort` n'a pas d'origine cible (ce n'est pas `window.postMessage`).
-        // oxlint-disable-next-line unicorn/require-post-message-target-origin
+        // oxlint-disable-next-line unicorn/require-post-message-target-origin -- un `MessagePort` n'a pas d'origine cible
         this.port.postMessage(message);
       }
       return true;

@@ -63,17 +63,17 @@ export function captureWorkletMain(scope: ICaptureScope, name: string): void {
         // sans passer par le fil principal ; l'arrêt en vient aussi.
         if (e.data instanceof MessagePort) {
           this.data = e.data;
-          // oxlint-disable-next-line unicorn/prefer-add-event-listener
+          // oxlint-disable-next-line unicorn/prefer-add-event-listener -- `onmessage` démarre le port ; `addEventListener` demanderait `start()`
           this.data.onmessage = onMessage;
           return;
         }
         if (e.data !== "end" || !this.alive) return;
         this.send();
         this.alive = false;
-        // oxlint-disable-next-line unicorn/require-post-message-target-origin
+        // oxlint-disable-next-line unicorn/require-post-message-target-origin -- un `MessagePort` n'a pas d'origine cible
         (this.data ?? this.port).postMessage("end");
       };
-      // oxlint-disable-next-line unicorn/prefer-add-event-listener
+      // oxlint-disable-next-line unicorn/prefer-add-event-listener -- `onmessage` démarre le port ; `addEventListener` demanderait `start()`
       this.port.onmessage = onMessage;
     }
     send(): void {
@@ -92,7 +92,7 @@ export function captureWorkletMain(scope: ICaptureScope, name: string): void {
       // que le rendu passe par le fil du worklet (voir `start`).
       if (this.data !== null && !this.started) {
         this.started = true;
-        // oxlint-disable-next-line unicorn/require-post-message-target-origin
+        // oxlint-disable-next-line unicorn/require-post-message-target-origin -- un `MessagePort` n'a pas d'origine cible
         this.port.postMessage("started");
       }
     }

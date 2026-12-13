@@ -127,7 +127,7 @@ const HAVE_FUTURE_DATA = 3;
 
 const median = (values: readonly number[]): number => {
   // ES2022 (lib du paquet) : `toSorted` (ES2023) n'existe pas ; trié sur une copie.
-  // oxlint-disable-next-line unicorn/no-array-sort
+  // oxlint-disable-next-line unicorn/no-array-sort -- `toSorted` est ES2023, hors de la lib ES2022 du paquet
   const s = [...values].sort((a, b) => a - b);
   const m = s.length >> 1;
   return s.length % 2 === 1 ? (s[m] ?? 0) : ((s[m - 1] ?? 0) + (s[m] ?? 0)) / 2;

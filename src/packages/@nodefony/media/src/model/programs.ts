@@ -70,7 +70,7 @@ export function listPrograms(
   const sources: IProgramSource[] = [];
   for (const [id, list] of bySource) {
     // ES2022 (lib du paquet) : `toSorted` (ES2023) n'existe pas ; trié sur une copie.
-    // oxlint-disable-next-line unicorn/no-array-sort
+    // oxlint-disable-next-line unicorn/no-array-sort -- `toSorted` est ES2023, hors de la lib ES2022 du paquet
     const sorted = [...list].sort(
       (a, b) =>
         ROLE_RANK[roleOf(a)] - ROLE_RANK[roleOf(b)] ||
@@ -90,7 +90,7 @@ export function listPrograms(
     sources.push({ id, programs });
   }
   // ES2022 (lib du paquet) : pas de `toSorted` ; tableau propre à cette fonction, trié en place.
-  // oxlint-disable-next-line unicorn/no-array-sort
+  // oxlint-disable-next-line unicorn/no-array-sort -- `toSorted` est ES2023, hors de la lib ES2022 du paquet
   return sources.sort((a, b) => a.id.localeCompare(b.id));
 }
 

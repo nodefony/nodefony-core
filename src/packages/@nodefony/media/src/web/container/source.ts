@@ -566,7 +566,7 @@ export async function openContainerSource(
   });
   const worklet = node;
   worklet.onprocessorerror = () => fail(new ContainerSourceError("decoder"));
-  // oxlint-disable-next-line unicorn/prefer-add-event-listener
+  // oxlint-disable-next-line unicorn/prefer-add-event-listener -- `onmessage` démarre le port ; `addEventListener` demanderait `start()`
   worklet.port.onmessage = (e: MessageEvent<unknown>) => {
     const m = e.data;
     if (typeof m !== "object" || m === null) return;

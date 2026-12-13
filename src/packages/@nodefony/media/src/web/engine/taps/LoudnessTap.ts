@@ -82,7 +82,7 @@ export async function createLoudnessTap(
     onReading: null,
     reset() {
       // Un `MessagePort` n'a pas d'origine cible (ce n'est pas `window.postMessage`).
-      // oxlint-disable-next-line unicorn/require-post-message-target-origin
+      // oxlint-disable-next-line unicorn/require-post-message-target-origin -- un `MessagePort` n'a pas d'origine cible
       node.port.postMessage("reset");
       blocks = 0;
       reading.momentary = -Infinity;
