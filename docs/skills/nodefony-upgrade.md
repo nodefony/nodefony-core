@@ -5,7 +5,7 @@ lang: fr
 audience: [developer]
 topic: skills
 status: stable
-updated: 2026-12-10
+updated: 2026-12-13
 generated: .claude/skills/nodefony-skill/scripts/skills-doc.mjs
 source: "src/packages/@nodefony/devkit/skills/nodefony-upgrade/SKILL.md"
 ---
@@ -28,8 +28,8 @@ source: "src/packages/@nodefony/devkit/skills/nodefony-upgrade/SKILL.md"
 | --- | --- |
 | Version | `1.4.0` |
 | Famille | Autres |
-| Corps | 136 lignes |
-| Coût d'activation | ~2 105 tokens (le corps est chargé à l'invocation) |
+| Corps | 141 lignes |
+| Coût d'activation | ~2 211 tokens (le corps est chargé à l'invocation) |
 | Description | 801 / 1024 caractères |
 | Déclencheurs | 9 |
 | Ressources `references/` | 0 page(s) |
@@ -79,7 +79,7 @@ Formulations qui doivent conduire à l'**invoquer** (et non à lire ses fichiers
 | aucun renvoi vers un skill inexistant | projet | ✅ |  | Nodefony : un renvoi vers un skill fusionné/retiré envoie dans le vide |
 | aucun renvoi vers une ressource inexistante | projet | ✅ |  | Nodefony : un renvoi `references/x.md` vers un fichier absent envoie l'agent dans le vide |
 | aucun numéro de ticket dans la prose | projet | ✅ |  | Nodefony : un numéro d'issue est un pointeur MORT dans un skill — la règle s'y écrit intemporelle (anti-journal) |
-| corps < 500 lignes | recommandé | ✅ | 136 | best-practices : corps court (index) + détail en `references/` (divulgation progressive) |
+| corps < 500 lignes | recommandé | ✅ | 141 | best-practices : corps court (index) + détail en `references/` (divulgation progressive) |
 
 _Le validateur officiel `skills-ref validate` couvre les règles normatives ; ce gate y ajoute les contrôles projet et un rappel des recommandations._
 

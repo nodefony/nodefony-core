@@ -939,6 +939,14 @@ const APP_DOCKERFILE_TEMPLATE = ["templates", "app", "base", "Dockerfile.tpl"];
 /** Gabarit de la grille de lint d'une application, relatif à la racine du paquet. */
 const APP_OXLINTRC_TEMPLATE = ["templates", "app", "base", "oxlintrc.json.tpl"];
 
+/** Gabarit de la grille de lint livrée par le framework, relatif à la racine du paquet. */
+const APP_LINT_BASE_TEMPLATE = [
+  "templates",
+  "app",
+  "base",
+  "nodefony.oxlintrc.json.tpl",
+];
+
 /** Ce que le gabarit `Dockerfile.tpl` lit — cf {@link appDockerfileData}. */
 export interface IAppDockerfileData {
   /** Nom de l'application : titre et étiquettes OCI de l'image. */
@@ -1015,28 +1023,71 @@ export function renderAppDockerfile(
 }
 
 /**
- * Rend la grille de lint (`.oxlintrc.json`) d'une application, telle que
- * `create app` l'écrit.
+ * Rend un gabarit de lint du layer `base` hors de `create app`, avec les mêmes
+ * options du moteur.
+ *
+ * @param segments - chemin du gabarit, relatif à la racine du paquet
+ * @param data - données du gabarit
+ * @param packageRoot - racine du paquet `nodefony`
+ * @returns le texte rendu
+ * @throws si le gabarit laisse une balise non rendue
+ */
+function renderLintTemplate(
+  segments: readonly string[],
+  data: Record<string, unknown>,
+  packageRoot: string,
+): string {
+  const rendered = new Eta(ETA_OPTIONS).renderString(
+    readFileSync(path.join(packageRoot, ...segments), "utf8"),
+    data,
+  );
+  if (rendered.includes("<%")) {
+    throw new Error(`tag eta résiduel dans ${segments.join("/")}`);
+  }
+  return rendered;
+}
+
+/**
+ * Rend la grille de lint LIVRÉE (`nodefony.oxlintrc.json`), telle que
+ * `create app` l'écrit : règles, catégories, surcharges et options du
+ * framework, que `nodefony upgrade` rafraîchit.
  *
  * Même gabarit et mêmes options du moteur que le layer `base` ; la grille ne
  * dépend d'aucune réponse (préréglage, front, base) — l'égalité des deux rendus
  * est éprouvée par `appOxlintrc.test.ts`.
  *
  * @param packageRoot - racine du paquet `nodefony` (défaut : celle de ce fichier)
+ * @returns le texte de `nodefony.oxlintrc.json`
+ * @throws si le gabarit laisse une balise non rendue
+ */
+export function renderAppLintBase(
+  packageRoot: string = findPackageRoot(),
+): string {
+  return renderLintTemplate(APP_LINT_BASE_TEMPLATE, {}, packageRoot);
+}
+
+/**
+ * Rend la grille de lint de l'APPLICATION (`.oxlintrc.json`) : elle étend la
+ * grille livrée et porte ce qu'oxlint n'hérite pas d'une grille étendue —
+ * `env` et `ignorePatterns`.
+ *
+ * C'est une semence : posée une fois, elle est ensuite à l'application.
+ *
+ * @param appIgnorePatterns - exclusions propres à l'application, ajoutées
+ *   après celles du framework (reprises d'une ancienne grille retouchée)
+ * @param packageRoot - racine du paquet `nodefony` (défaut : celle de ce fichier)
  * @returns le texte de `.oxlintrc.json`
  * @throws si le gabarit laisse une balise non rendue
  */
 export function renderAppOxlintrc(
+  appIgnorePatterns: readonly string[] = [],
   packageRoot: string = findPackageRoot(),
 ): string {
-  const rendered = new Eta(ETA_OPTIONS).renderString(
-    readFileSync(path.join(packageRoot, ...APP_OXLINTRC_TEMPLATE), "utf8"),
-    {},
+  return renderLintTemplate(
+    APP_OXLINTRC_TEMPLATE,
+    { appIgnorePatterns },
+    packageRoot,
   );
-  if (rendered.includes("<%")) {
-    throw new Error("tag eta résiduel dans .oxlintrc.json");
-  }
-  return rendered;
 }
 
 /**

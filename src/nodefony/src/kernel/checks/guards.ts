@@ -32,6 +32,7 @@ import {
   packageManagerCommandLines,
   resolvePackageManager,
 } from "../../cli/packageManager";
+import { isJsonObject, parseJsoncObject } from "../../cli/jsonc";
 import {
   parseSilencingDirective,
   SILENCING_DIRECTIVE_PATTERN,
@@ -204,7 +205,7 @@ function categoryArms(
   linter: Record<string, unknown>,
   category: string,
 ): boolean {
-  const categories = (linter.categories ?? {}) as Record<string, unknown>;
+  const categories = objectField(linter, "categories");
   const severity = categories[category];
   return severity !== undefined && !isOff(severity);
 }
@@ -320,14 +321,69 @@ function silencedChecks(
 /** Lit un JSON qui tolère les commentaires — la configuration du linter en a. */
 function readJsonc(file: string): Record<string, unknown> | null {
   try {
-    const raw = readFileSync(file, "utf8")
-      // Les commentaires de ligne, hors de toute chaîne : la configuration du
-      // linter en porte, et `JSON.parse` les refuse.
-      .replace(/^\s*\/\/[^\n]*$/gmu, "");
-    return JSON.parse(raw) as Record<string, unknown>;
+    return parseJsoncObject(readFileSync(file, "utf8"));
   } catch {
     return null;
   }
+}
+
+/** Un champ objet d'une grille, ou un objet vide. */
+function objectField(
+  grid: Record<string, unknown>,
+  key: string,
+): Record<string, unknown> {
+  const value = grid[key];
+  return isJsonObject(value) ? value : {};
+}
+
+/** Un champ tableau d'une grille, ou un tableau vide. */
+function listField(grid: Record<string, unknown>, key: string): unknown[] {
+  const value = grid[key];
+  return Array.isArray(value) ? value : [];
+}
+
+/**
+ * La grille de lint EFFECTIVE : le fichier et les grilles qu'il étend
+ * (`extends`), fusionnés comme oxlint les fusionne — règles et catégories de la
+ * dernière grille qui les nomme, surcharges cumulées dans l'ordre. `env` et
+ * `ignorePatterns` restent ceux du fichier SEUL : oxlint ne les hérite pas.
+ *
+ * Sans cette lecture, une application dont `.oxlintrc.json` étend la grille
+ * livrée paraissait n'armer aucune règle.
+ *
+ * @param file - chemin natif de la grille
+ * @param seen - grilles déjà ouvertes sur ce chemin (un cycle est illisible)
+ * @returns la grille fusionnée, ou `null` si elle — ou une grille qu'elle
+ *   étend — est illisible ou absente : oxlint refuserait alors tout
+ */
+function readEffectiveLinter(
+  file: string,
+  seen: ReadonlySet<string> = new Set(),
+): Record<string, unknown> | null {
+  const own = readJsonc(file);
+  if (own === null) return null;
+  const extended = listField(own, "extends");
+  if (extended.length === 0) return own;
+  const visited = new Set([...seen, file]);
+  const rules: Record<string, unknown> = {};
+  const categories: Record<string, unknown> = {};
+  const overrides: unknown[] = [];
+  for (const entry of extended) {
+    if (typeof entry !== "string") return null;
+    const target = path.resolve(path.dirname(file), entry);
+    if (visited.has(target)) return null;
+    const base = readEffectiveLinter(target, visited);
+    if (base === null) return null;
+    Object.assign(rules, objectField(base, "rules"));
+    Object.assign(categories, objectField(base, "categories"));
+    overrides.push(...listField(base, "overrides"));
+  }
+  return {
+    ...own,
+    rules: { ...rules, ...objectField(own, "rules") },
+    categories: { ...categories, ...objectField(own, "categories") },
+    overrides: [...overrides, ...listField(own, "overrides")],
+  };
 }
 
 export interface IGuardCheckOptions {
@@ -349,7 +405,7 @@ export function checkGuards(options: IGuardCheckOptions): IGuardResult {
   const manifestPath = path.join(options.projectRoot, "package.json");
   const linterPath = path.join(options.projectRoot, ".oxlintrc.json");
   const manifest = readJsonc(manifestPath);
-  const linter = readJsonc(linterPath);
+  const linter = readEffectiveLinter(linterPath);
   const manifestFile = "package.json";
   const linterFile = ".oxlintrc.json";
 
@@ -434,10 +490,8 @@ export function checkGuards(options: IGuardCheckOptions): IGuardResult {
   }
 
   if (linter) {
-    const rules = (linter.rules ?? {}) as Record<string, unknown>;
-    const overrides: unknown[] = Array.isArray(linter.overrides)
-      ? linter.overrides
-      : [];
+    const rules = objectField(linter, "rules");
+    const overrides = listField(linter, "overrides");
     for (const { name, why, category } of REQUIRED_RULES) {
       if (isOff(declaredRule(rules, name))) {
         findings.push({

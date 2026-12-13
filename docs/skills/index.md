@@ -250,7 +250,7 @@ source: "docs/skills/index.md"
 | [`nodefony-notification`](nodefony-notification.md) | 1.4.2 | 489 | 3 | 1 | ✅ |
 | [`nodefony-protect-route`](nodefony-protect-route.md) | — | 357 | 0 | 0 | ✅ |
 | [`nodefony-troubleshoot`](nodefony-troubleshoot.md) | 1.2.0 | 209 | 0 | 1 | ✅ |
-| [`nodefony-upgrade`](nodefony-upgrade.md) | 1.4.0 | 136 | 0 | 0 | ✅ |
+| [`nodefony-upgrade`](nodefony-upgrade.md) | 1.4.0 | 141 | 0 | 0 | ✅ |
 
 ## 🔗 Pour aller plus loin
 

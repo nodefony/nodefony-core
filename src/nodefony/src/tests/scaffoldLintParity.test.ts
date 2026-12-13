@@ -4,8 +4,8 @@
  *   Le lint typé (`typeAware`, préréglage `strict-type-checked`, règles qui
  *   attrapent des défauts : promesse flottante, callback async là où l'on
  *   attend du synchrone, `return` sans `await` dans un `try`…) vit dans deux
- *   fichiers : `.oxlintrc.json` du dépôt, et le gabarit `oxlintrc.json.tpl`
- *   que reçoit chaque application. La duplication est imposée par la
+ *   fichiers : `.oxlintrc.json` du dépôt, et le gabarit `nodefony.oxlintrc.json.tpl`
+ *   — la grille livrée que reçoit chaque application. La duplication est imposée par la
  *   frontière — le dépôt porte des surcharges qui ne concernent que lui —, et
  *   deux copies divergent en silence : le gabarit n'avait ni `typeAware`, ni
  *   aucune règle typée, pendant que le dépôt passait à la norme entière.
@@ -21,6 +21,7 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, it, expect } from "vitest";
+import { parseJsonc } from "../cli/jsonc";
 
 const CORE = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -35,28 +36,9 @@ interface ILintConfig {
   overrides?: Array<{ files: string[]; rules?: Record<string, unknown> }>;
 }
 
-/** Lit un JSONC : commentaires retirés HORS des chaînes, virgules finales tolérées. */
+/** Lit une grille de lint : JSONC, le lecteur du cœur. */
 function readJsonc(file: string): ILintConfig {
-  const text = readFileSync(file, "utf8");
-  let out = "";
-  for (let i = 0; i < text.length; i++) {
-    const c = text[i];
-    if (c === '"') {
-      const start = i;
-      for (i++; i < text.length && text[i] !== '"'; i++) {
-        if (text[i] === "\\") i++;
-      }
-      out += text.slice(start, i + 1);
-    } else if (c === "/" && text[i + 1] === "/") {
-      while (i < text.length && text[i] !== "\n") i++;
-      out += "\n";
-    } else if (c === "/" && text[i + 1] === "*") {
-      i = text.indexOf("*/", i + 2) + 1;
-    } else {
-      out += c;
-    }
-  }
-  return JSON.parse(out.replace(/,(\s*[}\]])/g, "$1")) as ILintConfig;
+  return parseJsonc(readFileSync(file, "utf8")) as ILintConfig;
 }
 
 const typed = (rules: Record<string, unknown> = {}): Record<string, unknown> =>
@@ -70,7 +52,7 @@ const overrideFor = (cfg: ILintConfig, pattern: string) =>
 
 const repo = readJsonc(path.join(REPO, ".oxlintrc.json"));
 const template = readJsonc(
-  path.join(CORE, "templates/app/base/oxlintrc.json.tpl"),
+  path.join(CORE, "templates/app/base/nodefony.oxlintrc.json.tpl"),
 );
 
 describe("gabarit d'application — même rigueur de typage que le dépôt", () => {

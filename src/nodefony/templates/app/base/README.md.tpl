@@ -215,7 +215,7 @@ données, décisions du pare-feu.
 - `AGENTS.md` — instructions pour un agent IA, 100 % généré (régénéré par `create`) ; tes notes vivent dans sa zone préservée
 <% if (it.complete) { %>- `compose.yaml` — infra de dev docker : Redis<% if (it.db) { %>, <%= it.db.label %><% } %>, Loki/Grafana (profil)
 <% } %>- `rolldown.config.ts` — build : 3 lignes, délègue tout au socle publié `nodefony/bundler`
-- `.oxlintrc.json` — lint non-intrusif (warn) ; le style est délégué à Prettier
+- `.oxlintrc.json` — ta grille de lint : étend `nodefony.oxlintrc.json` (celle du framework, rafraîchie par `nodefony upgrade` — ne la retouche pas) ; tes exclusions et tes règles vont ici ; le style est délégué à Prettier
 - `vitest.config.ts` — tests unitaires ; porte le bloc `oxc` décorateurs (OBLIGATOIRE, commenté)
 - `vitest.e2e.config.ts` — tests e2e, config séparée : `npm test` ne montre que ce qu'il exécute
 - `var/` — données locales (sqlite, logs fichiers), gitignoré
@@ -341,7 +341,8 @@ lecteur de ta syntaxe, donc aucun risque que l'un accepte ce que l'autre refuse.
 Il n'a **pas** besoin du paquet `typescript` — celui-ci ne reste dans les
 dépendances que pour ton éditeur.
 
-Les règles sont dans `.oxlintrc.json`, commentées par leur intention. Deux
+Les règles du framework sont dans `nodefony.oxlintrc.json`, commentées par leur
+intention ; les tiennes (et tes exclusions) dans `.oxlintrc.json`, qui l'étend. Deux
 familles ne pardonnent pas : le code mort (il finit par mentir) et le préfixe
 `node:` sur les modules du runtime (sans lui, un paquet npm homonyme peut prendre
 la place d'un module natif). Le reste avertit sans bloquer.

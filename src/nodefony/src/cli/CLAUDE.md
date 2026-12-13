@@ -557,8 +557,9 @@ GABARITS du preset `complete` (compose, `.env`), contenu de l'application géné
 
 **Le paquet `nodefony` est un contributeur comme les autres** : `scaffold/contribute.ts#contribute`
 (déclaré `nodefony.contribute`, ENTRÉE de `rolldown.config.ts` — que rien n'importe, le treeshake la
-retirerait) pose le `Dockerfile` et `.oxlintrc.json` (si `oxlint` est déclaré, `appUsesOxlint`) en
-copie suivie — jamais `tsconfig.json` : une option de compilation posée par une montée casserait le
+retirerait) pose le `Dockerfile` et la grille livrée `nodefony.oxlintrc.json` (si `oxlint` est
+déclaré, `appUsesOxlint`) en copie suivie, plus `.oxlintrc.json` en SEMENCE qui l'étend — jamais
+`tsconfig.json` : une option de compilation posée par une montée casserait le
 typecheck. `installedPackageRoots` découvre donc
 `node_modules/nodefony` en premier (sauf dans le dépôt qui le produit). Rendu UNIQUE :
 `renderAppDockerfile` / `appDockerfileData` (`scaffold/engine.ts`), que le contexte de `create app`
@@ -582,8 +583,16 @@ rien n'est posé si rien ne le dit (`appPackageManager`).
   par `describeHeldContribution` (une seule écriture, `scaffold:sync` ET `upgrade`) :
   `upgrade --to` si la plage DÉCLARÉE est sous le plancher (`toolingRangeChanges`), sinon
   réinstaller — `upgrade --to` à version égale n'installe rien quand aucune plage ne bouge.
-  Version illisible ou outil absent → rien n'est retenu. Usage : `.oxlintrc.json` exige
+  Version illisible ou outil absent → rien n'est retenu. Usage : `nodefony.oxlintrc.json` exige
   `SCAFFOLD_VERSIONS.oxlint` (une grille citant une règle inconnue tue TOUT le lint).
+- **Semence qui remplace une ANCIENNE forme** (`write(…, { supersedes: (texte) => bool })`) : la
+  forme ancienne restée intacte (empreinte au registre) est remplacée par `--update` et quitte le
+  registre ; retouchée ou hors registre, elle est gardée et la semence posée à côté
+  (`.nodefony-new`) ; une forme nouvelle n'est jamais touchée. **`dependsOn: <chemin>`** : un
+  fichier qui en DÉSIGNE un autre (grille qui en étend une autre) n'est ni posé ni remplacé tant
+  que celui-ci manque, et garde son empreinte. Usage : `.oxlintrc.json` d'avant le découpage
+  (#1283) — oxlint n'hérite ni `env` ni `ignorePatterns` d'une grille étendue, d'où leur place dans
+  la semence ; les exclusions AJOUTÉES par l'app sont reprises dans la proposition.
 - **Porte d'administration** : `GET /nodefony/kernel/api/scaffold` (plan de `--update`) et
   `POST …/scaffold/sync` (`{ update }`), dev seulement, superviseur suspendu — MÊME
   `runAppContributions` (`framework/…/KernelAdminApi.ts`).

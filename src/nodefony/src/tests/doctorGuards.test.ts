@@ -180,6 +180,49 @@ describe("checkGuards — un filet décroché ne fait pas de bruit", () => {
     assert.isFalse(r.linterUnreadable);
     assert.equal(r.findings[0]?.kind, "rule-disabled");
   });
+
+  it("un commentaire en FIN de ligne ne rend pas la configuration illisible", () => {
+    poser(
+      ".oxlintrc.json",
+      '{\n  "rules": { "typescript/no-explicit-any": "off" } // coupée\n}',
+    );
+    const r = controler();
+    assert.isFalse(r.linterUnreadable);
+    assert.equal(r.findings[0]?.kind, "rule-disabled");
+  });
+
+  it("⭐ une grille qui ÉTEND la grille livrée arme les règles de celle-ci (#1283)", () => {
+    poser("nodefony.oxlintrc.json", LINTER_SAIN);
+    poser(".oxlintrc.json", {
+      extends: ["./nodefony.oxlintrc.json"],
+      ignorePatterns: ["dist/**"],
+    });
+    const r = controler();
+    assert.isFalse(r.linterUnreadable);
+    assert.lengthOf(r.findings, 0);
+    assert.equal(r.armed, 5);
+  });
+
+  it("la grille de l'application prime sur celle qu'elle étend", () => {
+    poser("nodefony.oxlintrc.json", LINTER_SAIN);
+    poser(".oxlintrc.json", {
+      extends: ["./nodefony.oxlintrc.json"],
+      rules: { "typescript/no-explicit-any": "off" },
+    });
+    const r = controler();
+    assert.equal(r.findings[0]?.kind, "rule-disabled");
+  });
+
+  it("🔴 une grille étendue ABSENTE rend la configuration illisible — oxlint refuserait tout", () => {
+    poser(".oxlintrc.json", { extends: ["./nodefony.oxlintrc.json"] });
+    assert.isTrue(controler().linterUnreadable);
+  });
+
+  it("un cycle d'extensions est illisible, sans boucler", () => {
+    poser("a.json", { extends: ["./.oxlintrc.json"] });
+    poser(".oxlintrc.json", { extends: ["./a.json"] });
+    assert.isTrue(controler().linterUnreadable);
+  });
 });
 
 describe("--env — une faute de frappe ne doit pas rendre un rapport plausible", () => {
