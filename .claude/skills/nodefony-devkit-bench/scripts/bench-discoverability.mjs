@@ -79,6 +79,7 @@
  * verdict, sondes, préuves). Exit 1 si une tâche échoue — AVANT S4 c'est
  * l'état ATTENDU : un banc qui n'a jamais mordu ne gate rien.
  */
+import { withoutReleaseQuarantine } from "../../../../scripts/lib/release-quarantine.mjs";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { needsShell } from "./lib/exec-portable.mjs";
 // La définition des directives de sourdine est celle de `doctor` (#1149) :
@@ -5966,6 +5967,8 @@ export function evaluateProbe(probe, matter) {
 
 const sh = (cmd, args, opts = {}) =>
   execFileSync(cmd, args, {
+    // Quarantaine levée (#513) : la témoin la porte, le catalogue monte le jour même.
+    env: withoutReleaseQuarantine(),
     encoding: "utf8",
     stdio: ["ignore", "pipe", "pipe"],
     // Le défaut de Node est 1 Mio, et il ne tronque pas : il LÈVE `ENOBUFS`.

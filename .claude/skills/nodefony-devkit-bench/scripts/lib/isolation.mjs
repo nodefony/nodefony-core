@@ -17,6 +17,7 @@
  * recopier les ferait diverger en silence : chacun passerait ses propres
  * contrôles avec sa propre idée de ce qu'« isolé » veut dire.
  */
+import { withoutReleaseQuarantine } from "../../../../../scripts/lib/release-quarantine.mjs";
 import { execFileSync } from "node:child_process";
 import {
   cpSync,
@@ -32,6 +33,8 @@ import { needsShell } from "./exec-portable.mjs";
 
 const sh = (cmd, args, opts = {}) =>
   execFileSync(cmd, args, {
+    // Quarantaine levée (#513) : la témoin la porte, le catalogue monte le jour même.
+    env: withoutReleaseQuarantine(),
     encoding: "utf8",
     stdio: ["ignore", "pipe", "pipe"],
     // Sous Windows, `npm` est un `.cmd` que Node refuse d'exécuter sans shell —

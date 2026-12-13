@@ -349,6 +349,36 @@ partent par le gestionnaire de paquets de l'application (npm, pnpm, yarn ou bun,
   oublie. Quand l'ancre manque, la commande ne devine pas : elle rend la ligne à
   écrire.
 
+## La quarantaine des versions tierces
+
+Une application générée refuse, pendant **3 jours**, une version tierce tout juste publiée.
+Un paquet piégé (compte de mainteneur volé, ver npm) est presque toujours retiré dans ce
+délai ; une application créée dans cette fenêtre l'embarquerait, et son verrou le figerait.
+Le réglage est écrit dans le fichier que lit le gestionnaire choisi :
+
+<!-- prettier-ignore -->
+| Gestionnaire | Fichier | Réglage |
+| --- | --- | --- |
+| npm (≥ 11.10) | `.npmrc` | `min-release-age=3` (jours) |
+| pnpm | `pnpm-workspace.yaml` | `minimumReleaseAge: 4320` (minutes) |
+| bun | `bunfig.toml` | `minimumReleaseAge = 259200` (secondes) |
+| yarn 1 | — | aucune option : pas de quarantaine |
+
+Elle est **courte exprès** : Nodefony s'emploie avec des composants récents, et elle ne
+filtre que la RÉSOLUTION d'une plage — sous verrou (`npm ci`, installation figée), rien
+ne change. Les paquets du framework (`nodefony`, `@nodefony/*`, `create-nodefony`) en sont
+exemptés : une application créée le jour d'une publication réclame cette version précise.
+Entre npm 11.10 et 11.16, npm ignore cette exemption ; `nodefony doctor` le signale avec la
+version qui corrige.
+
+Pour un correctif urgent, la lever sur une seule installation :
+
+```bash
+npm install <paquet> --min-release-age=0
+pnpm add <paquet> --config.minimum-release-age=0
+bun add <paquet> --minimum-release-age=0
+```
+
 ## Pièges
 
 <!-- prettier-ignore -->

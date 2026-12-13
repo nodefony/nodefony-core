@@ -102,6 +102,12 @@ permissions:
   contents: read
 
 env:
+  # Quarantaine des versions tierces levée (#513) : une application générée la
+  # porte (3 jours), et le dépôt monte ses dépendances le jour de leur sortie —
+  # sans levée, chaque montée du catalogue ferait tomber ses installations.
+  # Valeurs confrontées à la règle du cœur (releaseQuarantine.test.ts).
+  npm_config_min_release_age: "0"
+  PNPM_CONFIG_MINIMUM_RELEASE_AGE: "0"
   # Aucun binaire MongoDB à l'installation (#918) : `mongodb-memory-server`,
   # dépendance de développement de @nodefony/mongoose, en téléchargeait un à
   # CHAQUE `npm ci` (781 Mo sous Windows, un job coupé à 20 min avant ses tests).

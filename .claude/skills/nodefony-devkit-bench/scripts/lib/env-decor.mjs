@@ -37,6 +37,8 @@
  * de `isolation.mjs` et `http-probe.mjs`, avec le reste du socle partagé.
  */
 
+import { RELEASE_QUARANTINE_BYPASS_ENV } from "../../../../../scripts/lib/release-quarantine.mjs";
+
 /**
  * Compose l'environnement d'une application témoin.
  *
@@ -49,6 +51,10 @@ export function envDecor(...couches) {
   const herite = Object.fromEntries(
     Object.entries(process.env).filter(([cle]) => raisonDEcart(cle) === null),
   );
+  // Quarantaine des versions tierces levée (#513) : la témoin la porte, et le
+  // catalogue monte ses dépendances le jour de leur sortie — posée EXPLICITEMENT,
+  // comme les ports, jamais héritée du shell.
+  Object.assign(herite, RELEASE_QUARANTINE_BYPASS_ENV);
   return Object.assign(herite, ...couches);
 }
 

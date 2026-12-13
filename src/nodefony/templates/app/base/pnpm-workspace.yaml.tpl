@@ -22,4 +22,14 @@ strictDepBuilds: false
 
 overrides:
   "@esbuild-kit/core-utils>esbuild": "<%= it.pkg["esbuild"] %>"
-<% } %>
+
+# Quarantaine des versions tierces : une version publiée il y a moins de
+# <%= it.quarantine.days %> jours n'est pas retenue quand pnpm RÉSOUT une plage (en minutes). Un
+# paquet piégé est presque toujours retiré dans ce délai. Les paquets du
+# framework sont exemptés : une application créée le jour d'une publication de
+# Nodefony réclame cette version.
+# Correctif urgent : pnpm add <paquet> --config.minimum-release-age=0
+minimumReleaseAge: <%= it.quarantine.minutes %>
+minimumReleaseAgeExclude:
+<% for (const pattern of it.quarantine.patterns) { %>  - "<%= pattern %>"
+<% } %><% } %>
