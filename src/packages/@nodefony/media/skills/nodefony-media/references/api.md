@@ -1,4 +1,4 @@
-# API — `nodefony/media`, `…/format`, `…/web`, `…/web/video`, `…/web/player`, `…/server`
+# API — `nodefony/media`, `…/format`, `…/format/core`, `…/format/mp4/demux`, `…/format/mp4/mux`, `…/web`, `…/web/video`, `…/web/spatial`, `…/web/spatial/ui`, `…/web/player`, `…/server`
 
 > Référence chargée à la demande depuis le `SKILL.md`. Les signatures sont relevées sur le source
 > de la lib : en cas de doute, lire le `.d.ts` du paquet installé (`node_modules/nodefony/`)
@@ -60,7 +60,7 @@ n'est décodé. ⚠ = **réécrit son tampon en place**.
 
 | Module   | Exports                                                                                                                                                                                                                               | Sert à                                                                                                     |
 | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| `hls`    | `planSegments`, `vodPlaylist`, `entryKeys`, `masterPlaylist`, `countSegments`, `nextSequence`, `DESCRIBES_VIDEO`, `IKeyframe`, `ISegment`, `IAudioRenditionSpec`, `IVariantSpec`                                                      | ÉCRIRE des manifestes (RFC 8216) et choisir où entrer ; la LECTURE des rendus est dans `nodefony/media`    |
+| `hls`    | `planSegments`, `vodPlaylist`, `eventPlaylist`, `IEventSegment`, `entryKeys`, `masterPlaylist`, `countSegments`, `nextSequence`, `DESCRIBES_VIDEO`, `IKeyframe`, `ISegment`, `IAudioRenditionSpec`, `IVariantSpec`                    | ÉCRIRE des manifestes (RFC 8216) et choisir où entrer ; la LECTURE des rendus est dans `nodefony/media`    |
 | `mpegts` | `psiOf`, `videoPidOf`, `pidOf`, `mapElementaryStream`, `elementaryStream`, `stripM2ts`, `prepareEntry` ⚠, `entrySegment` ⚠, `alignAdts` ⚠, `nullPacket` ⚠, `TS_PACKET` (188), `M2TS_PACKET` (192), `NULL_PID`, `IElementaryStreamMap` | MPEG-TS au niveau des paquets (ISO/IEC 13818-1) : tables, flux élémentaire, segment d'entrée               |
 | `h264`   | `splitNals`, `readSps`, `readPps`, `readSliceMarking`, `isCleanEntry`, `planEntry`, `patchedBytes`, `hasFieldPictures`, `NalBitReader`, `INal`, `ISps`, `IPps`, `ISliceMarking`, `IMmco`, `IEntryPlan`, `IBitPatch`                   | lire des en-têtes H.264 (ISO/IEC 14496-10) ; juger et réparer un point d'entrée                            |
 | `paff`   | `readPaffTrack`, `mergePaffSegment`, `paffMerge`, `IPaffTrack`                                                                                                                                                                        | fondre les deux trames d'une image PAFF en UN échantillon fMP4 (ISO/IEC 14496-12), en réécrivant le `trun` |
@@ -73,6 +73,13 @@ Signatures qui se devinent mal :
   (octets du fichier, `end` exclu). Le premier segment commence à l'octet 0, les autres sur une
   image clé ; `firstMs` le raccourcit (démarrage rapide : moins d'octets avant la première image).
 - `vodPlaylist(segments, uri)` : `uri(n)` rend l'adresse du segment `n`. Version 3, `EXT-X-ENDLIST`.
+- `eventPlaylist(map, segments, { targetS, ended })` : le manifeste d'un enregistrement découpé
+  (D17), relu **pendant** qu'il s'écrit — version 6, `EXT-X-MAP:URI="map"`, type
+  `EVENT` ; `segments` = `IEventSegment[]` (`uri`, `durationS`, `date?` →
+  `EXT-X-PROGRAM-DATE-TIME`) ; `ended` ajoute `EXT-X-ENDLIST`. `targetS` se déclare au départ
+  (le `segmentSeconds` du découpage) : la durée cible ne change jamais (RFC 8216 §6.2.1).
+  `new EventPlaylist(map, targetS)` le tient au fil de l'eau : `add(segment)` en O(1), `render(ended)`
+  ne recompose que l'en-tête — pour un enregistrement sans fin.
 - `masterPlaylist(rendus, variantes, version = 3)` : les valeurs ne sont **pas échappées** — ni
   guillemet ni fin de ligne dans un `name` ou une `uri`. Le rendu `isDefault` sort toujours
   `AUTOSELECT=YES` (RFC 8216 §4.3.4.1). `extra` recopie tels quels des attributs `X-…`.
@@ -103,6 +110,503 @@ Signatures qui se devinent mal :
   `mdat`, un `trun` vidéo). `paffMerge(init, segment)` fait les deux d'un coup. **Pour WebKit en
   MSE seulement** : Chrome refuse le PAFF fusionné comme le PAFF séparé (`video.md`).
 
+## Les conteneurs — `nodefony/media/format/core`, `…/format/mp4/demux`, `…/format/mp4/mux` (isomorphes)
+
+Un **conteneur** range des pistes dans un fichier (MP4, Matroska, WAV, Ogg…) ; un **codec**
+compresse une piste (PCM, FLAC, Opus, AAC, H.264, AV1…). Ces entrées **ouvrent et fabriquent des
+conteneurs, jamais un codec** : elles rendent, pour chaque piste, ses échantillons compressés
+horodatés et la configuration de son décodeur, à la forme de WebCodecs (`AudioDecoderConfig`,
+`VideoDecoderConfig`) ; décoder revient à WebCodecs (navigateur) ou à ffmpeg (serveur). Ni DOM, ni
+module Node, ni `Buffer`. Trois entrées, pour ne payer que ce qu'on emploie : le socle
+(`format/core`, 2,8 Ko), la lecture MP4 (`format/mp4/demux`, 7,7 Ko de plus), l'écriture MP4
+(`format/mp4/mux`, 3,6 Ko de plus) — gzip −9, mesurés le 2026-12-11, sous-titres compris.
+
+| Entrée               | Exports                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `…/format/core`      | le contrat : `IByteSource`, `IByteSink`, `IDemuxer`, `IMuxer`, `IMediaInfo`, `ITrack` (`IAudioTrack`, `IVideoTrack`, `IMetadataTrack`, `ITextTrack`), `ITrackRole`, `ITextCue`, `INewTrack`, `ISample`, `IAudioConfig`, `IVideoConfig`, `IVideoColorSpace`, `Speaker`, `ContainerFormat`, `FormatNote`, `FormatFault`, `IFormatLimits` ; `FormatError`, `DEFAULT_LIMITS`, `bytesSource`, `WINDOW_BYTES` (256 Kio) ; pour écrire un format : `ByteWindow`, `ChunkedMuxer`, `IChunkOptions`, les lectures bornées (`viewOf`, `within`, `bytesOf`, `u64`, `vint`, `fourcc`, `bounded`), les chaînes de codec (`avcCodec`, `hevcCodec`, `av1Codec`, `vp9Codec`, `aacConfig`, `opusHead`, `flacStreamInfo`, `pcmCodec`, `inWebCodecs`, `colorCodes`, `colorSpace`), les ordres de canaux (`flacChannelOrder`, `vorbisChannelOrder`, `isSpeaker`) |
+| `…/format/mp4/demux` | `Mp4Demuxer`, `IMp4DemuxerOptions` — MP4 progressif ET fragmenté, `.mov` compris ; `readTextSample` (les phrases d'un échantillon de sous-titres)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `…/format/mp4/mux`   | `Mp4Muxer` (vers un `IByteSink` ou une `ISegmentSink`, D17), `IMp4MuxerOptions`, `textSamples` (des phrases en échantillons) — MP4 **fragmenté** seulement (le `moov` en tête d'un fichier fini : `ffmpeg -movflags +faststart`, côté serveur)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `…/server`           | `fileByteSource(handle)`, `fileByteSink(handle)`, `IFileHandle` : un `FileHandle` de `node:fs/promises` en source ou en cible ; réexporte `IByteSource`, `IByteSink`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+
+**Les octets.** `IByteSource` = `{ size, read(offset, length, signal?) }` : `size` vaut `null` pour
+une source sans taille (direct, prise en cours : `seek` lève alors `seek`, et seules les structures
+de tête sont lues) ; `read` rend **au plus** `length` octets, moins = fin de la source, et un
+tableau **neuf** à chaque appel (le lecteur garde des vues dessus). `bytesSource(uint8array)` en
+fait une d'un tampon en mémoire. `IByteSink` = `{ write(chunk), writeAt?(offset, chunk), close() }`
+: sans `writeAt`, la durée totale (`mehd`) n'est pas réécrite à la fin.
+
+```ts
+import { open } from "node:fs/promises";
+import { Mp4Demuxer } from "nodefony/media/format/mp4/demux";
+import { fileByteSource } from "nodefony/media/server";
+
+const handle = await open(path, "r");
+const demuxer = new Mp4Demuxer(await fileByteSource(handle));
+const info = await demuxer.open(); // pistes, durée, étiquettes, notes
+const audio = info.tracks.filter((t) => t.kind === "audio").map((t) => t.id);
+for await (const sample of demuxer.samples({ tracks: audio })) {
+  // sample.data : octets compressés ; sample.dts / pts en ticks de la piste
+}
+await demuxer.close();
+await handle.close(); // le FileHandle reste à l'appelant
+```
+
+`new Mp4Demuxer(source, { limits?, windowBytes? })` :
+
+| Membre                              | À savoir                                                                                                                                                                                                                                                                |
+| ----------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `open(signal?)` → `IMediaInfo`      | `{ format, durationS, tracks, tags, seekable, notes }` ; idempotent. Un `moov` en fin de fichier derrière un `mdat` de plusieurs Gio : 3 lectures, l'`mdat` est sauté par sa taille                                                                                     |
+| `samples({ tracks?, signal? })`     | dans l'ordre du FICHIER, qui est celui de **décodage** (images B : `dts` ≠ `pts`), toutes pistes entrelacées ; `tracks` filtre. `data` est une **vue** sur la fenêtre de lecture (zéro copie) : la garder retient toute sa fenêtre — `slice()` ce qu'on garde longtemps |
+| `seek(seconds, signal?)` → secondes | se place sur la **dernière image clé ≤ t** et rend l'instant réel ; le `samples()` suivant repart de là. Fragmenté : par `mfra`/`sidx` s'il y en a, sinon par parcours des `moof`                                                                                       |
+| `close()`                           | tout appel ensuite lève `state` ; ne ferme pas la source                                                                                                                                                                                                                |
+| `reads`                             | nombre de lectures faites à la source                                                                                                                                                                                                                                   |
+
+Une piste (`ITrack`) : `id`, `timescale` (ticks par seconde), `durationTicks`, `language` (tel que
+le fichier le dit : ISO 639-2 `fra` dans un MP4), `label`, `isDefault`, `webCodecs` (`false` :
+codec hors du registre WebCodecs — AC-3, E-AC-3, MPEG-2, MPEG-4 partie 2, PCM gros-boutiste —
+décrit et lu, à décoder sur le serveur). Audio : `config` (`codec`, `sampleRate`,
+`numberOfChannels`, `description?`), `channelOrder` (`Speaker[]`, l'ordre **du fichier**, jamais
+réordonné ; `null` s'il ne dit rien, ou s'il le dit par un `chnl` de version 1, non lu), `delay` (`primingFrames`, `paddingFrames` : **rendus, jamais
+appliqués**, c'est à l'appelant de jeter l'amorçage d'Opus ou d'AAC). Vidéo : `config` (`codec`,
+`description?`, `codedWidth`, `codedHeight`, `displayAspectWidth?`, `displayAspectHeight?`,
+`colorSpace?`), `rotation` (0, 90, 180, 270, sens horaire), `interlaced`. Métadonnées (`mett`) :
+`mime`. Texte (sous-titres, `kind: "text"`) : `codec` (`"tx3g"` · `"wvtt"`), `role` — voir « Les
+sous-titres » plus bas.
+
+**Pistes ignorées** (absentes de `tracks`, sans note) : pistes d'indication (`rtp `, `rrtp`,
+`rtcp`), flux MPEG-4 système (`mp4s`), sous-titres TTML et texte simple (`stpp`, `stxt`),
+métadonnées texte (`metx`).
+
+**Écrire** — `new Mp4Muxer(sink, { chunkSeconds = 1, maxChunkBytes = 16 Mio })` :
+
+```ts
+import { Mp4Muxer } from "nodefony/media/format/mp4/mux";
+
+const muxer = new Mp4Muxer(sink);
+const voice = muxer.addTrack({
+  kind: "audio",
+  timescale: 48000,
+  isDefault: true,
+  webCodecs: true,
+  config: { codec: "pcm-s24", sampleRate: 48000, numberOfChannels: 1 },
+  channelOrder: null,
+  delay: null,
+});
+await muxer.start(); // ftyp + moov
+await muxer.write({
+  trackId: voice,
+  dts: 0,
+  pts: 0,
+  duration: 1024,
+  key: true,
+  data,
+});
+await muxer.finish(); // dernier fragment, mfra, durée (writeAt) ; puis sink.close()
+```
+
+- `addTrack` → l'`id` de la piste ; un codec que l'écrivain ne sait pas porter lève
+  `unsupported` **ici**, jamais un fichier faux. `write` dans l'ordre de décodage par piste (un
+  `dts` qui recule : `order`) ; les pistes s'entrelacent seules. Les octets d'un échantillon sont
+  lus à la **fermeture de son fragment** : ne pas réutiliser son tampon avant.
+- Un fragment dure `chunkSeconds` ; avec de la vidéo, il ne se ferme que sur une image clé de la
+  première piste vidéo (chaque fragment se décode seul) — sauf tampon plein (`maxChunkBytes`).
+  Une coupure ne perd que le fragment en cours. Aucune limite de 4 Gio ; un fragment ≥ 2 Gio :
+  `limit`.
+
+**Écrire en segments** (ADR D17) — `new Mp4Muxer(target, { segmentSeconds = 6, …options })`, où
+`target` est une `ISegmentSink` (`segment(s)`, `close()`) au lieu d'un `IByteSink`. Le découpage
+vit dans le socle (`ChunkedMuxer`, `format/core`) : tout écrivain par morceaux l'a sans rien
+écrire. La même écriture, livrée en **segments fermés** — une taille connue, plus jamais modifiés, la forme que
+tout support accepte (fichier, stockage objet, dépôt HTTP). `start` donne la section
+d'initialisation (`kind: "init"`, `sequence: 0`, `ftyp` + `moov`, sans `mehd`) ; chaque segment
+(`kind: "media"`, `sequence` 1, 2, …) regroupe des fragments `moof` + `mdat` (RFC 8216 §3.3) ;
+`finish` donne le dernier, sans `mfra`, puis `target.close()`. Chaque segment dit `startS`,
+`durationS` et `independent` (ouvert sur un point d'accès de la piste pilote : la vidéo, sinon la
+première). Un segment se ferme **avant** le fragment qui dépasserait `segmentSeconds` : aucun ne la
+dépasse si les images clés sont plus serrées que le segment. Bout à bout, ils forment un MP4
+fragmenté que `Mp4Demuxer` et ffmpeg relisent.
+
+**Ranger les segments** (`nodefony/media/record`, D17) — `segmentRecorder(target, options)` est
+une `ISegmentSink` : à donner au découpage (ou à `createMp4Capture({ sink })`). Il dépose sur
+`target` (`IRecordingTarget` : `put(key, bytes, type)`, remplace l'objet existant ; `httpTarget(base)`
+= `PUT base/key`) la section d'initialisation, chaque segment, puis l'index — un dépôt à la fois,
+dans l'ordre : l'index ne nomme jamais un segment absent. `layout` (`IRecordingLayout` : `init`,
+`segmentType`, `segmentKey(n)`, `index()` ou `null`) est un réglage ; `hlsLayout(targetS)` par
+défaut (`init.mp4`, `000001.m4s`…, `index.m3u8` type `EVENT`). File bornée (`maxQueueBytes`,
+64 Mio) : pleine → `RecordError` `queue-full` ; support injoignable → réessai, délai doublé
+(`retryMs` 1 s → `maxRetryMs` 30 s) ; `RecordError` `refused` (4xx hors 408/429) → arrêt ;
+`abort()` → `aborted`. `state` / `onState` : `segments`, `sent`, `queuedBytes`, `sentBytes`,
+`retrying`, `done`. Coût constant par segment : file à indice, index rendu une fois au départ.
+
+| Codec (`config.codec`)                     | Lu                                    | Écrit                                 | WebCodecs                                          |
+| ------------------------------------------ | ------------------------------------- | ------------------------------------- | -------------------------------------------------- |
+| `pcm-s16`, `pcm-s24`, `pcm-s32`, `pcm-f32` | `ipcm`/`fpcm`, `lpcm`, `sowt`, `twos` | `ipcm`/`fpcm` petit-boutiste + `chnl` | oui (lire le PCM sans `AudioDecoder` : SKILL § 5)  |
+| `flac`                                     | `fLaC`                                | `fLaC` + `chnl`                       | oui                                                |
+| `opus`                                     | `Opus`                                | `Opus`, amorçage par `elst` et `roll` | oui ; `description` (OpusHead) au-delà de 2 canaux |
+| `mp4a.40.*` (AAC), `mp3`                   | `mp4a`                                | `mp4a.40.*` seulement                 | oui                                                |
+| `ac-3`, `ec-3`                             | `ac-3`, `ec-3`                        | non                                   | non : serveur                                      |
+| `tx3g`, `wvtt` (sous-titres)               | oui                                   | `tx3g` seulement                      | sans objet : `readTextSample`                      |
+| `avc1.*`, `avc3.*` (H.264)                 | oui                                   | oui (avec `description` : avcC)       | oui                                                |
+| `hvc1.*`, `hev1.*` (H.265)                 | oui                                   | oui                                   | oui (selon la plateforme)                          |
+| `av01.*` (AV1), `vp09.*`, `vp8`            | oui                                   | oui                                   | oui                                                |
+| `mp4v.*` (MPEG-4 partie 2, MPEG-2)         | oui                                   | non                                   | non : serveur                                      |
+
+Chaînes de codec et descriptions vérifiées le 2026-12-11 : chaque piste lue des fixtures se
+décode par WebCodecs dans Chrome 158 (macOS) à partir de ce que rend le lecteur.
+
+**Refus** : `FormatError` (`fault`, `format`, `offset`) — seuls les codes font partie du contrat.
+
+| `fault`       | Quand                                                                                                                                                                                                                                                                                                                                     |
+| ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `signature`   | ce n'est pas ce format (premiers octets) — l'extension du fichier n'est jamais lue                                                                                                                                                                                                                                                        |
+| `truncated`   | la source finit au milieu d'une structure                                                                                                                                                                                                                                                                                                 |
+| `corrupt`     | structure incohérente (taille qui déborde, table impossible)                                                                                                                                                                                                                                                                              |
+| `unsupported` | conforme mais non pris en charge : contenu chiffré, échantillons dans un autre fichier (`dref` sans `same-file-media`), source séquentielle sur un fichier qui exige de sauter ; à l'écriture, un codec hors table, AV1 sans `colr` ni en-tête de séquence, VP9 profil 1 ou 3 sans sous-échantillonnage de chroma, AVC sans `description` |
+| `limit`       | une borne de `IFormatLimits` franchie (`moov` > 64 Mio, échantillon > 64 Mio…) ; une phrase de sous-titre > 2048 octets UTF-8                                                                                                                                                                                                             |
+| `seek`        | saut demandé à une source sans taille                                                                                                                                                                                                                                                                                                     |
+| `order`       | écriture : `dts` qui recule dans une piste ; des phrases qui se chevauchent ou reculent (`textSamples`)                                                                                                                                                                                                                                   |
+| `state`       | appel hors cycle de vie (lire après `close`, écrire après `finish`)                                                                                                                                                                                                                                                                       |
+| `aborted`     | `AbortSignal` déclenché                                                                                                                                                                                                                                                                                                                   |
+
+Les anomalies **tolérées** ne lèvent pas : elles s'ajoutent à `info.notes` (`size-unknown`,
+`no-index`, `edit-list`, `duration-estimated`, `tag-skipped`…). Refuser ces fichiers refuserait la
+moitié des fichiers réels.
+
+### Les sous-titres — une piste texte (ADR `0034-media-contrat.md`, D15)
+
+Une piste `ITextTrack` : `kind: "text"`, `codec` (`"tx3g"` : texte 3GPP, 3GPP TS 26.245 ;
+`"wvtt"` : WebVTT dans un MP4, ISO/IEC 14496-30), `language` (ISO 639-2/T, `fra`, dans `mdhd`),
+`label`, `role` (`{ scheme, value }` lu tel quel dans la boîte `kind`, ou `null`). Une phrase,
+`ITextCue` : `start`, `end` (ticks de la piste), `text`, `settings?` (réglages WebVTT d'une phrase
+`wvtt`, W3C WebVTT §4.4).
+
+```ts
+import { Mp4Demuxer, readTextSample } from "nodefony/media/format/mp4/demux";
+import { Mp4Muxer, textSamples } from "nodefony/media/format/mp4/mux";
+
+// Lire : chaque échantillon d'une piste texte donne ses phrases.
+const texts = info.tracks.filter((t) => t.kind === "text");
+for await (const sample of demuxer.samples({
+  tracks: texts.map((t) => t.id),
+})) {
+  const track = texts.find((t) => t.id === sample.trackId);
+  if (track) for (const cue of readTextSample(track, sample)) show(cue); // ticks de la piste
+}
+
+// Écrire : une piste tx3g, puis les phrases en échantillons (trous comblés).
+const muxer = new Mp4Muxer(sink); // { textHandler: "text" } : la norme 3GPP stricte
+const subs = muxer.addTrack({
+  kind: "text",
+  codec: "tx3g",
+  timescale: 1000,
+  language: "fra",
+  label: "Français",
+  isDefault: false,
+  webCodecs: false,
+  role: { scheme: "urn:mpeg:dash:role:2011", value: "subtitle" }, // ou null
+});
+for (const sample of textSamples(subs, [
+  { start: 1000, end: 3000, text: "Bonjour" },
+]))
+  await muxer.write(sample); // entrelacés par dts avec l'image et le son
+```
+
+- **`readTextSample(track, sample)` → `ITextCue[]`** : un tableau, une phrase `tx3g` ou zéro (un
+  échantillon vide est un moment sans texte) ; une par `vttc` pour `wvtt` (un échantillon peut en
+  porter plusieurs). Texte UTF-8, ou UTF-16 marqué de `FE FF` (TS 26.245 §5.1, §5.2) ; les boîtes
+  de style qui suivent le texte (`styl`, `hlit`, `krok`…) sont sautées (§5.17) ; texte `wvtt`
+  rendu tel quel (balises `<v>`, `<i>` comprises). Longueur qui déborde : `corrupt`.
+- **`textSamples(trackId, cues, from = 0)` → `ISample[]`** : un échantillon par phrase, un
+  échantillon vide (2 octets) pour chaque trou, dans l'ordre. Phrases qui reculent, se
+  chevauchent ou de durée nulle : `order` ; texte > 2048 octets UTF-8 : `limit` (§5.17).
+- **Ce qui est écrit** : `hdlr` `sbtl` par défaut (QuickTime ne propose que lui : essai D15),
+  `text` par `textHandler: "text"` (§5.13) ; lus tous deux, avec `subt`. En-tête `nmhd` (§5.14).
+  Une entrée `tx3g` (§5.16) : fond transparent, texte centré en bas, blanc, police `Sans-Serif`
+  déclarée par `ftab` (§5.4), corps 5 % de la hauteur vidéo (12 au moins) ; aucune boîte de
+  style. Région (`tkhd`) : largeur de la vidéo, 15 % de sa hauteur, posée en bas (« Subtitle
+  track header size and placement », QuickTime File Format), calque −1 (§5.7). `role` non nul :
+  boîte `udta`/`kind`.
+- **Ignorés** : `stpp` (TTML) et `stxt` — hors contrat.
+
+## `nodefony/media/web/capture` — enregistrer en MP4 (WebCodecs)
+
+Navigateur seul (ADR `0034-media-contrat.md`, D15, « Enregistrer en MP4 depuis la console ») : le son
+d'un nœud Web Audio, l'image de la sortie (`<video>` ou canvas du Master image : ADR D16), des
+phrases tapées pendant la prise, encodés par WebCodecs et écrits par `Mp4Muxer` (MP4 fragmenté) dans une `IByteSink`.
+Budget : 4 Ko gzip au-dessus de `…/format/mp4/mux`.
+
+```ts
+import {
+  createMp4Capture,
+  fileSystemSink,
+  memorySink,
+} from "nodefony/media/web/capture";
+
+const out = desk.addOutput("rec-mp4", "master", { layout: "stereo" }); // le mix tel qu'en stéréo
+const handle = await window.showSaveFilePicker({ suggestedName: "prise.mp4" }); // à l'application
+const capture = createMp4Capture({
+  sink: await fileSystemSink(handle), // ou memorySink() → .blob()
+  audio: { node: out.bus.output, context: ctx },
+  video, // facultatif : <video>, <canvas> ou OffscreenCanvas (la sortie, jamais une source du mélange)
+  text: { language: "fra", label: "Français" }, // facultatif : une piste tx3g (+ role?, default?)
+});
+await capture.start();
+capture.addCue("Bonjour"); // commence maintenant, dure jusqu'à la suivante, 4 s au plus
+capture.setVideo(other); // change de source sans trou ; null : l'image s'arrête, le son continue
+const { seconds, bytes, audioCodec, frames } = await capture.stop();
+```
+
+| Export                                                                                                                                 | Ce que c'est                                                                                                                                                                                                  |
+| -------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `createMp4Capture(options)` → `IMp4Capture`                                                                                            | une prise ; rien ne démarre avant `start()`                                                                                                                                                                   |
+| `IMp4Capture` : `start()`, `addCue(text, { at?, maxS? })`, `setVideo(src)`, `stop()`                                                   | `stop()` → `IMp4CaptureResult` (`seconds`, `bytes`, `audioCodec`, `videoCodec`, `frames`, `droppedFrames`, `restarts`, `repeatedFrames`, `cues`, `encoding`) ; `repeatedFrames` se lit aussi pendant la prise |
+| `state`, `seconds`, `bytes`, `audioCodec`, `encoding` (`"worker"` \| `"page"`), `on("state" \| "error" \| "restart", fn)` → désabonner | `idle` → `starting` → `recording` → `stopping` → `stopped`, ou `error`                                                                                                                                        |
+| `fileSystemSink(handle)` → `Promise<IByteSink>`                                                                                        | un `FileSystemFileHandle` : `createWritable()`, `writeAt` = `seek` + `write` (la durée réécrite à la fin)                                                                                                     |
+| `memorySink({ maxBytes? })` → `IMemorySink` (`size`, `blob(type?)`)                                                                    | la mémoire, bornée (256 Mio par défaut) : au-delà, `FormatError` `limit`                                                                                                                                      |
+| `CaptureError` (`fault` : `CaptureFault`)                                                                                              | `unsupported`, `video`, `origin`, `state`, `encoder`, `empty` — le message n'est pas du contrat                                                                                                               |
+| `CaptureSource`                                                                                                                        | `HTMLVideoElement` \| `HTMLCanvasElement` \| `OffscreenCanvas`                                                                                                                                                |
+| `captureWorkletMain`, `captureWorkletSource`, `CAPTURE_PROCESSOR`, `ICaptureScope`                                                     | le processeur de prise du son (texte chargé par `blob:`, comme les vumètres)                                                                                                                                  |
+
+- **Une horloge, celle du contexte audio.** Le son est pris par un `AudioWorklet` (entrée
+  `explicit` à `channels`, aucune sortie) qui date chaque paquet par `currentFrame` (Web Audio
+  §1.32.3.1) : exact à la trame, sur tous les navigateurs — `MediaStreamTrackProcessor` n'est
+  exposé qu'aux workers par sa spec et date sur une autre horloge. Une image affichée à
+  `expectedDisplayTime` (WICG video-rvfc §2.2 ; un canvas : le temps de `requestAnimationFrame`)
+  est datée par la trame que le graphe calcule à cet instant : `getOutputTimestamp()` (Web Audio
+  §1.2.8) plus `baseLatency` + `outputLatency`. Mesuré au banc : une `<video>` dont le son passe
+  par le graphe montre l'image quand ce son ENTRE dans le graphe ; dater par l'instant entendu
+  décalait l'image de `outputLatency` (240 ms dans Chrome sans écran). Une phrase commence à la
+  même horloge. Ce qui précède `start()` ou suit `stop()` est retiré à la trame près.
+- **Son** : AAC-LC `mp4a.40.2` (registre AAC de WebCodecs, format `aac` : l'AudioSpecificConfig
+  en `description`), **Opus** si `AudioEncoder.isConfigSupported` refuse (registre Opus : le
+  `OpusHead`, pré-saut compris). L'amorçage d'un AAC n'est pas dans son flux (registre AAC §5) :
+  2 112 trames, mesurées sur Chrome macOS, dites par la liste de montage (`elst`) [NV ailleurs].
+- **Image** : H.264 High, Main puis Baseline (niveau 4.0 jusqu'à 1920 × 1088, 5.1 au-delà),
+  format `avc` (registre AVC §5.2 : l'`avcC` en `description`), `latencyMode: "realtime"`, image
+  clé chaque seconde (`keyFrame`, WebCodecs §7.13) ; plus de 12 images (0,5 s) en attente dans
+  l'encodeur : l'image est sautée (`droppedFrames`) — sauf tant qu'il n'a rien rendu (il démarre). **Garde-fou** :
+  rien rendu depuis 10 s, file pleine, ou une erreur — l'encodeur est relancé (fermé, recréé à la
+  même configuration, image clé ; une fois par 10 s au plus ; `restarts`, évènement `restart`) ; une
+  erreur moins de 10 s après la relance, ou une autre description que l'`avcC` écrit en tête :
+  `CaptureError` `encoder`. Un encodeur lent qui rend encore n'est jamais relancé. Mesuré au Mac :
+  des silences de l'encodeur matériel de 0,8 à 29 s rattrapés seuls, un autre jamais. **Source
+  muette** (aucune image depuis `HOLD_S`, 0,5 s) : la dernière est répétée au battement du son
+  (`repeatedFrames`) — la piste vidéo ne s'interrompt jamais ; `setVideo(null)` de même, jusqu'à
+  l'arrêt. Taille et cadence de la source au départ ; une image
+  d'une autre taille ensuite (changement de chaîne) est **mise au cadre de départ** par un
+  `OffscreenCanvas`, proportions gardées, bandes noires : l'`avcC` est écrit une fois dans le
+  `moov`, une autre taille exigerait une autre description dans la même piste.
+- **D'où viennent les images d'une `<video>`** (`videoFrames`) : `"display"` — chaque image
+  affichée (`requestVideoFrameCallback`) : chaque image de la source une fois, à son instant,
+  mais elle s'arrête page cachée (autre onglet, fenêtre réduite ou entièrement recouverte) :
+  l'image se fige ; `"stream"` — le flux décodé (`captureStream()` + `MediaStreamTrackProcessor`),
+  qui continue page cachée, mais que Chrome échantillonne à son propre rythme : selon la phase,
+  une image sur trois doublée et la suivante sautée (57 et 56 sur 150, une prise sur trois du banc
+  « QUALITÉ ») ; **`"auto"`, le défaut** là où la page a les deux (Chrome) : l'affichage tant que
+  la page est visible, le flux tant qu'elle est cachée (`visibilitychange`). Mesuré (banc « PAGE
+  cachée », Chrome 158, 12/12) : 126 images posées sur 126 attendues pendant les passages
+  cachés, 11 par l'affichage seul. Le flux redonnant la même image tant que la `<video>`
+  n'avance plus, seule une image dont `currentTime` a changé est prise (une source qui cale
+  reste comptée dans `repeatedFrames`) ; ses instants de capture (38,2 à 41,9 ms pour 40) sont
+  ramenés sur la grille de la cadence. `capture.videoFrames` dit laquelle sert en ce moment.
+  Safari et Firefox : `"display"` seul (l'image cachée de Firefox : nodefony-core#1274).
+- **Réglages de l'encodeur vidéo** : `videoBitrate` (défaut : points CODÉS × 3 bit/s) et
+  `videoEncoder` (`latencyMode`, `bitrateMode`, `hardwareAcceleration`, passés tels quels à
+  WebCodecs). **Une source anamorphosée se code à sa taille** (SD 720×576 affichée 1024×576 :
+  `displayWidth` à l'encodeur, `pasp` 64:45 au conteneur), jamais agrandie : 42 % de points en
+  moins pour le même détail. Mesuré (banc « QUALITÉ », mire SD, Chrome 158, Mac, encodeur
+  matériel annoncé, 12/12) : défaut 0,985 de SSIM pour 1,04 Mbit/s obtenus ; 3,5 Mbit/s visés :
+  **0,998** pour 3,0 obtenus ; `latencyMode: "quality"` : 0,973 — plus bas, donc pas par défaut
+  (la file tient 12 images avant de sauter, en temps réel comme en `quality` : un encodeur
+  matériel a des hoquets de 100 à 500 ms quand la carte graphique compose aussi la page — à 3
+  images, une prise HD perdait 10 % de ses images au banc, 70 à 90 % sur un Mac Intel, console
+  visible ; à 12 : 0 en 1 min 28, mesuré le 12/12). Une prise d'une source
+  déjà encodée est une SECONDE génération : son débit se choisit au moins égal à celui de la
+  source (D17, « Qui a la meilleure qualité, selon la source »).
+- **Encodée dans un Worker** (`encode.worker.ts`, option `worker`, `true` par défaut) : les
+  encodeurs, l'écrivain, l'image tenue, la relance et les phrases tournent dans le **même cœur**
+  (`encoder.ts`), dans le Worker ou sur place (`worker: false`, ou repli SILENCIEUX si le Worker
+  ne démarre pas : `encoding` dit lequel). La page garde ce qui ne peut pas partir : la prise des
+  images (`requestVideoFrameCallback`, `VideoFrame` d'une `<video>`), leur datation sur l'horloge
+  du graphe, et la cible (une fonction ne passe pas d'un fil à l'autre). Le son va du processeur
+  au Worker par un `MessageChannel` direct, sans passer par la page. Ce qui passe : l'image
+  **transférée** (la poignée, pas les pixels), le paquet de son transféré, les octets rendus
+  copiés une fois puis transférés. Mesuré au banc (Chrome, Mac, 640×360) : la prise coûte déjà peu au fil principal (de
+  l'ordre de 1 %, dans le bruit de la mesure) ; sous blocs de 200 ms, l'image perd pareil dans
+  les deux modes (sa PRISE reste sur la page). Gain attendu sur machine faible et grande image
+  [NV]. Le Worker ne règle pas l'onglet caché : pour cela, décoder la source dans le Worker
+  (étape 2, à concevoir).
+- **L'enregistreur ne lit que la SORTIE** (D16 : sources → mélangeur d'images → Master image →
+  enregistreur) : `CaptureSource` est une `<video>` (la chaîne, en attendant le mélangeur), lue
+  par `requestVideoFrameCallback`, ou un canvas (`HTMLCanvasElement`, `OffscreenCanvas` : le
+  Master image) lu à chaque `requestAnimationFrame`. Une piste (`getUserMedia`,
+  `getDisplayMedia`, visio) n'est pas une source de l'enregistreur : elle entre par le mélangeur
+  (`fromTrack`), où sa synchro se règle une fois. Une source non « origin-clean » (image d'une autre origine sans CORS) : `CaptureError`
+  `origin` à `start()` (la prise ne part pas) et à `setVideo` (la prise continue) — WebCodecs
+  §9.4.2 lève `SecurityError` ; un canvas qui le devient en cours de prise : l'image d'avant tient.
+- **L'écart entre deux images d'une `<video>` est celui de leurs instants de média** (`new
+VideoFrame(video)` sans `timestamp` : l'image à la position de lecture, WebCodecs §9.4.2) — 40 ms
+  à 25 i/s, non la cadence de l'affichage ; une image déjà prise n'est pas reprise. L'ancrage reste
+  l'horloge du contexte : l'écart (temps de la prise − instant de média) suit l'instant observé
+  par 1/32 par image, et repart de lui sur un saut de plus de 0,1 s (chaîne, rattrapage du direct,
+  recherche, pause). `start()` prend l'origine au premier paquet du processeur : le premier
+  worklet d'un contexte fait passer le rendu sur son fil, et l'horloge du graphe y recule de 35 à
+  65 ms (Chrome, mesuré) — prise avant, l'origine faussait les premières images.
+- **Ni trou ni recul** : chaque image tient jusqu'à la suivante (durée de l'échantillon) ; un
+  élément vidé (`emptied`, chaîne qui change) ne donne rien, l'image d'avant tient ; le rappel
+  d'image tient à travers `load()` (mesuré au banc). `setVideo(null)` : la dernière image tient jusqu'à cet
+  instant s'il n'en vient plus, le son continue ; `setVideo(src)` reprend. Une prise partie sans
+  image n'en prend pas en route (`state`) : le `moov` est déjà écrit.
+- **Phrases** : `addCue(texte)` clôt la précédente (à cet instant, `maxS` = 4 s au plus après son
+  début) et ouvre la nouvelle ; `""` clôt sans rouvrir ; `at` (s depuis le départ) date
+  autrement. Datée avant la précédente : `state` ; plus de 2 048 octets : `FormatError` `limit`.
+  `textSamples` comble les trous ; rôle DASH `subtitle` (ou `caption`), `hdlr` `sbtl`. La piste
+  texte avance AVEC les autres, à chaque échantillon d'image ou de son : la phrase qui a fait ses
+  `maxS` est close sans attendre la suivante, le vide est écrit par pas d'1 s — une phrase n'est
+  jamais écrite plus de `maxS` après son début. Un `traf` texte loin derrière l'image fige le
+  demux MP4 fragmenté de VLC 3.0.24 (« buffer deadlock prevented », mesuré).
+  `text.default: true` : la piste est marquée active (`tkhd` `track_enabled`, ISO/IEC 14496-12
+  §8.3.2) — le lecteur l'affiche sans qu'on la choisisse ; `false` par défaut (`track_in_movie`
+  seul).
+- **L'onglet reste au premier plan** (mesuré par l'auteur au Mac, `chrome://media-internals`) :
+  en arrière-plan, Chrome désélectionne la piste vidéo du `<video>` (`video_track_selected`
+  « unset ») et n'en décode plus l'image — la prise garde le son et tient la dernière image.
+- **Cibles** : `fileSystemSink` n'écrit rien sur le disque avant `close()` (WHATWG File System
+  §2.5.1 : « No changes are written to the actual file on disk until the stream has been
+  closed ») — une page fermée en pleine prise ne laisse rien. `memorySink` garde tout en
+  mémoire jusqu'au téléchargement. `showSaveFilePicker` (WICG File System Access §3.4, Chrome et
+  Edge) reste à l'application, appelé dans le geste.
+- **Échec en cours de prise** (encodeur, cible pleine) : état `error`, événement `error`, la
+  cible est fermée (les fragments déjà écrits se relisent), `stop()` rejette avec l'erreur.
+
+## `nodefony/media/web/container` — un fichier comme source de la console (WebCodecs)
+
+Navigateur seul (ADR `0034-media-contrat.md`, D15, « Symbiose console ↔ conteneur ») : chaque piste
+audio d'un MP4 devient un `AudioNode`, que l'application branche comme toute origine « nœud » de la
+console. Le moteur de la console ne change pas. Budget : 5 Ko gzip au-dessus de
+`…/format/mp4/demux` (4,42 Ko mesurés, 2026-12-12).
+
+```ts
+import { openContainerSource } from "nodefony/media/web/container";
+
+const src = await openContainerSource(file, { context: ctx }); // File, Blob ou IByteSource
+for (const t of src.tracks)
+  desk.addStrip(`f${t.id}`, {
+    node: t.node,
+    kind: "music", // le choix de l'application
+    label: t.label ?? t.language ?? `piste ${t.id}`,
+    layout: t.layout, // "mono", "stereo" ou le nombre de canaux
+  });
+src.play(); // fondu d'entrée, τ = 10 ms
+await src.seek(61.5); // repart à la trame exacte ; rend l'instant atteint
+src.pause(); // fondu de sortie (8 τ), puis arrêt
+src.position; // l'instant joué, s — `timeAt(contextTime)` pour caler une image
+await src.close();
+```
+
+| Export                                                                                               | Ce que c'est                                                                                                                                                                                                              |
+| ---------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `openContainerSource(source, { context, aheadS?, tracks?, signal?, demuxer? })` → `IContainerSource` | ouvre, décode la première fenêtre (2 s par défaut), charge le processeur ; rien ne sonne avant `play()`                                                                                                                   |
+| `IContainerSource` : `play(at?)`, `pause()`, `seek(s)`, `close()`, `timeAt(t)`                       | `info`, `tracks`, `skipped` (pistes écartées), `duration`, `state`, `position`, `buffered`, `on("state" \| "error", fn)` ; `play(at)` : pas avant l'instant `at` du contexte (départ programmé, au quantum de rendu près) |
+| `IContainerTrack`                                                                                    | `id`, `node`, `label?`, `language?` (tel que le fichier le dit), `layout`, `channels`, `sampleRate`, `codec`, `order`, `track`                                                                                            |
+| `ContainerSourceState`                                                                               | `paused` → `waiting` (données en route) ↔ `playing` → `ended` ; `error`, `closed`                                                                                                                                         |
+| `ContainerSourceError` (`fault`)                                                                     | `unsupported` (pas de WebCodecs ou d'`AudioWorklet`, aucune piste décodable), `decoder`, `state`, `limit` — `FormatError` à part                                                                                          |
+| `blobByteSource(blob)` → `IByteSource`                                                               | un `Blob` ou un `File` lu par tranches (`slice`)                                                                                                                                                                          |
+| `decodedOrder(track)` → `{ order, perm }`                                                            | l'ordre des canaux à la sortie du décodeur, et la permutation vers celui de Chromium                                                                                                                                      |
+| `containerWorkletMain`, `containerWorkletSource`, `CONTAINER_PROCESSOR`, `halfTaps`, `HALF_TAPS`     | le processeur de lecture (texte chargé par `blob:`, comme les vumètres) ; le rayon du filtre                                                                                                                              |
+
+- **Un compteur commun.** UN `AudioWorklet` à N sorties (une par piste) lit toutes les pistes sur
+  le compteur de trames du contexte, dans le même appel de `process` (Web Audio §1.32) : deux pistes
+  d'un fichier ne s'écartent pas d'un échantillon. Mesuré au banc Chrome : une impulsion simultanée
+  sur 4 pistes FLAC, PCM, Opus et AAC sort à la même trame ; de même à 48, 44,1, 96 et 22,05 kHz.
+  Chaque piste sort d'un `GainNode` à 1 (la sortie `k` du processeur) : `addStrip` branche la
+  sortie 0 d'un nœud.
+- **Par blocs, jamais le fichier.** `Mp4Demuxer` lit par fenêtre ; `AudioDecoder` (W3C WebCodecs
+  §3) décode sur le fil principal une fenêtre d'avance par piste (`aheadS`, 2 s) ; chaque bloc part
+  au processeur par `postMessage`, transféré — aucun `SharedArrayBuffer` : la page n'a pas à être
+  isolée (COOP/COEP). L'anneau d'une piste tient `aheadS` + 1 s. Mesuré sur 2 h virtuelles : le tas
+  stable pendant la lecture, 1,3 Mio lus d'avance au plus.
+- **Le temps de la présentation.** L'amorçage dit par le fichier (liste de montage, ISO/IEC 14496-12
+  §8.6.6 ; `iTunSMPB`) est retiré, la fin (remplissage, durée de piste) coupée. Ce que le décodeur
+  retire lui-même se lit au premier bloc rendu après chaque configuration : Chrome retire le
+  pré-saut d'un Opus (`OpusHead`, RFC 7845 §4.2) à CHAQUE configuration, pas l'amorçage d'un AAC
+  (mesuré, Chrome 158). Limite : un pré-saut plus long que le premier paquet n'est pas couvert.
+- **Le saut** repart à la trame du contexte la plus proche : lecture depuis le point d'accès
+  0,2 s plus tôt (RFC 7845 §4.6 : 80 ms au moins pour Opus), décodeurs neufs, trames antérieures
+  jetées. Mesuré exact à la trame en FLAC, PCM, Opus, AAC et FLAC à 44,1 kHz rééchantillonné. Une
+  source sans taille (`size: null`) ne saute pas : `FormatError` `seek`.
+- **Aucun saut de gain (D5).** Lecture, pause, saut et manque de données passent par un gain commun
+  mené comme `setTargetAtTime` (τ = 10 ms) ; « à zéro » à 8 τ. Données en retard : le fondu part
+  AVANT d'en manquer, le compteur s'arrête (`waiting`), la reprise repart de la même trame.
+  Dérivée seconde mesurée ≤ × 1,04 celle d'un sinus de 1 kHz (critère : × 1,44).
+- **Rééchantillonnage** (piste ≠ contexte) dans le processeur : sinc fenêtré par Kaiser (β = 9),
+  ±32 zéros de la fréquence la plus basse, polyphasé sur le rapport exact (compté en entiers),
+  chaque phase ramenée à un gain continu de 1. THD+N mesuré (20 Hz – 20 kHz, sinus à −1 dBFS) :
+  −110 dB de 44,1 à 48 kHz, −109 dB de 48 à 44,1, −152 dB de 96 à 48 ; −0,1 dB au plus jusqu'à
+  19 kHz. La transition est centrée sur la Nyquist la plus basse : ce qui la passe ne retombe
+  qu'au-dessus de 20 kHz (une image à 23,1 kHz d'une raie à 21 kHz : −23 dB). Coût : ≈ 210 ns par
+  trame et par canal (4 pistes stéréo à 44,1 kHz : 8 % d'un cœur dans Chrome au Mac) ; à la même
+  fréquence, une copie (0,9 %).
+- **L'ordre des canaux** (`order`) : `chromium` = celui de Chromium à la sortie du nœud (5.1 :
+  L R C LFE SL SR ; 7.1 : L R C LFE BL BR SL SR). FLAC et PCM : le décodeur rend l'ordre du
+  conteneur, réordonné par sa table (RFC 9639 §9.1.3 ; `chnl`, ISO/IEC 23003-5) ; Opus et AAC en
+  5.1 et 7.1 : le décodeur de Chrome rend DÉJÀ cet ordre (mesuré, Chrome 158). Tout le reste :
+  `unknown`, rendu tel quel, jamais deviné.
+- **Brancher avant de jouer** : le processeur ne tourne que tiré par la destination ; tant que
+  les nœuds n'y mènent pas, `play()` reste en `waiting`.
+- **Non essayé** : Safari, Firefox, l'iPhone ; un ordre de canaux hors 1, 2, 6 et 8 ; la vidéo du
+  fichier (plus tard : le master image se calera sur `timeAt`).
+
+### Le son d'un direct MSE — `openLiveAudio` (ADR `0034-media-contrat.md`, D15)
+
+Pour un navigateur où le son d'une `<video>` MSE n'entre pas dans Web Audio (WebKit : silence
+absolu, `pieges.md`) : la lib relit les octets de son que le lecteur ajoute à son tampon, les
+décode (la source ci-dessus) et les cale sur l'IMAGE de l'élément, rendu muet. Un réglage de
+l'application, pas un défaut de la lib.
+
+```ts
+import { openLiveAudio } from "nodefony/media/web/container";
+import { createPlayer, hlsAudioFeed } from "nodefony/media/web/player";
+
+const live = openLiveAudio({ context: ctx, element: video }); // l'élément devient muet
+desk.addStrip("tv", {
+  node: live.node,
+  kind: "music",
+  label: "TV",
+  layout: "stereo",
+});
+const player = createPlayer(video, {
+  source: { url, live: true },
+  hlsAttach: hlsAudioFeed(live),
+});
+// …
+player.destroy();
+await live.close(); // rend à l'élément son `muted` d'avant
+```
+
+| Export                                                                                                | Ce que c'est                                                                                                                                                                 |
+| ----------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `openLiveAudio({ context, element, aheadS?, retainS?, toleranceS?, mute?, everyMs? })` → `ILiveAudio` | le pont ; `node` branchable tout de suite, le même jusqu'à `close()`                                                                                                         |
+| `ILiveAudio`                                                                                          | `node`, `state`, `stats` (`driftMs`, `resyncs`, `leadMs`, `reopens`), `append(octets, offsetS?)`, `flush(de, à)`, `heardAt(perfMs)`, `close()`, `on("state" \| "error", fn)` |
+| `LiveAudioState`                                                                                      | `opening` → `paused` (l'élément ne joue pas) ↔ `waiting` (recalage) ↔ `playing` ; `error`, `closed`                                                                          |
+
+- **L'heure** : à chaque image montrée (`requestVideoFrameCallback`), le son que le graphe calcule
+  à cet instant contre l'image — la même heure que celle dont `createMp4Capture` date ses images :
+  une prise garde l'accord qu'on entend. Au-delà de `toleranceS` (45 ms, médiane de 9 images), un
+  recalage : fondu, saut, départ programmé (`play(at)`) à la trame où l'image atteint la cible.
+- **Mesuré** (TV HD, 40 s) : Safari 27.2, son − image +15 à +24 ms puis −6 à +6, un seul recalage
+  (le départ) ; Chrome 158, marches d'une image (40 ms) de l'horloge de la `<video>` muette, un
+  recalage toutes les ~30 s — d'où le réglage : Chrome garde `createMediaElementSource`.
+- **Ne fait pas** : une vitesse ≠ 1 (chaque écart recale) ; le HLS natif sans MSE (aucun octet
+  à relire). Une réouverture suit une initialisation qui change de configuration, ou une erreur
+  du décodeur (5 par minute au plus, puis `error`).
+
+Le lecteur, isomorphe : `LiveMp4Demuxer` (`…/format/mp4/live`, `IDemuxer`) — `append(octets,
+offsetS?)` rend `init`, `same-init`, `reconfigure`, `media` ou `skipped` ; un fragment qui recouvre
+REMPLACE (W3C MSE §3.5.8), `flush(de, à)` comme `SourceBuffer.remove`, `retainS` (30 s), `keep`
+(les pistes gardées), `base` (l'instant de l'élément qui vaut 0), `span` ; `samples()` attend les
+ajouts jusqu'à `close()`.
+
 ## `nodefony/media/web/video` — le désentrelacement (WebGL)
 
 | Exports                                                                                                                                                                        | Sert à                                                                   |
@@ -129,38 +633,214 @@ Signatures qui se devinent mal :
 Les fonctions marquées `@internal` dans les sources (décisions de cadence du désentrelaceur,
 appariement des trames PAFF, `ueBits`) servent aux tests de la lib et ne sont pas publiées.
 
+## `nodefony/media/web/spatial` — la spatialisation (Web Audio ; géométrie pure)
+
+| Exports                                                                                                                                                                                                                         | Sert à                                                                         |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| `createSpatializer`, `ISpatializer`, `ISpatializerOptions`, `SPATIAL_GLIDE_S`, `SPATIAL_SPEED_DEG_S`                                                                                                                            | placer UNE source dans un mode d'écoute, et la déplacer (`place`)              |
+| `createDiffusion`, `IDiffusion`, `Diffusion`, `IMatrixOptions`                                                                                                                                                                  | diffuser une tranche stéréo sur des enceintes : `front`, `matrix`, `all`       |
+| `ListeningMode`, `ISourcePosition`, `ISpeaker`, `SpeakerLayoutName`, `SPEAKER_LAYOUTS`, `FRONT`                                                                                                                                 | le vocabulaire : mode déclaré, position, disposition                           |
+| `vbapPanner`, `vbapGains`, `activePair`, `frontPair`, `stereoPan`, `distanceGain`, `hrtfElevation`, `toCartesian`, `layoutPreset`, `LayoutPreset`, `ILayoutPresetOptions`                                                       | la géométrie, pure (serveur compris)                                           |
+| `resolveLayout`, `layoutChannels`, `modeChannels`, `assertChannels`, `SpatialError`, `SpatialFault`                                                                                                                             | vérifier une disposition ou une sortie, refus codés (D11)                      |
+| `stereoPair`, `downmixMatrix`, `loudnessWeights`, `SURROUND_WEIGHT`, `matrixSettings`, `carriesDiffusion`                                                                                                                       | paire stéréo, repli ITU-R BS.775, poids BS.1770-4 : purs (serveur compris)     |
+| `consolePlacement`, `createStereoRoute`, `meterChannels`, `IChannelMeters`, `IAudioStage`, `IPlacementStage`, `IPlacementSpec`, `StageShape`                                                                                    | le placement de la console (injecté), routage d'une stéréo, vumètres par canal |
+| `normalizeAzimuth`, `fromItuAzimuth`, `toItuAzimuth`, `nextPosition`, `isPlaneSpeaker`, `HEIGHT_ELEVATION`, `MAX_CHANNELS`, `REFERENCE_DISTANCE_M`, `HRTF_MIN_ELEVATION`, `DEFAULT_STEREO_WIDTH`, `FRONT_SECTOR`, `SIDE_SECTOR` | conventions et bornes                                                          |
+
+- Le mode est **déclaré**, jamais deviné : `{ mode: "stereo" }`, `{ mode: "hrtf" }` (casque),
+  `{ mode: "speakers", layout: "5.1" | "7.1" | ISpeaker[] }`. Azimut en degrés, 0 devant,
+  **positif à droite** (l'ITU compte à gauche : `fromItuAzimuth`).
+- `createSpatializer(ctx, kind, mode, { channels?, position?, width? })` : `input` (où brancher la
+  source), `output` (2 canaux, ou ceux de la disposition), `place(patch)` (la source y glisse, sans
+  saut), `disconnect()` (le câble amont et le fondu avant retrait restent à l'appelant).
+- En mode enceintes, brancher `output` sur une destination réglée **`channelCount` = canaux de la
+  disposition, `channelInterpretation = "discrete"`** : au-delà du 5.1, la spécification ne définit
+  aucun mixage, et l'ordre est celui de Chromium (7.1 : L R C LFE BL BR SL SR).
+- Politique : `voice` partout ; `music` placée sur enceintes, en balance au casque (jamais
+  spatialisée) ; `broadcast` jamais. `createDiffusion` : `front` permis à tous, `matrix` et `all`
+  à `music` seule.
+- Refus `SpatialError.fault` : `empty`, `channel`, `duplicate`, `azimuth`, `coincident`,
+  `channels` (sortie trop étroite pour la disposition), `front`, `option`.
+- Fonctions pures, déduites de la disposition (1 à 32 canaux) :
+  - `stereoPair(layout)` → `[gauche, droite]` : la paire avant (`frontPair`), sinon les enceintes
+    de placement les plus proches de −30° et +30° (à égalité, la première déclarée) ; 5.1 et 7.1 :
+    `[0, 1]` ;
+  - `downmixMatrix(layout)` → `Float64Array(2·N)` (gauche puis droite) : la paire à 1, l'axe (0°,
+    180°) à √½ des deux côtés, toute autre enceinte à √½ de son côté, LFE omis ; sur 5.1,
+    exactement ITU-R BS.775-3 tableau 2 (BS.775 ne définit pas le 7.1 : la règle du surround y
+    est étendue) ; **aucune normalisation** (une scène pleine peut dépasser
+    0 dBFS une fois repliée) ; une fonction pure, que la console n'emploie pas (ses sorties prennent
+    le rendu stéréo parallèle) ;
+  - `loudnessWeights(layout)` → poids BS.1770-4 (tableau 3) : 1,41 entre 60° et 120° d'azimut sous
+    30° d'élévation, 1 ailleurs, 0 au LFE. À passer à `createLoudnessTap(ctx, from, weights)` ;
+  - `matrixSettings(matrix, sampleRate)` → réglages de `matrix` résolus (défauts −6 dB, 12 ms,
+    18 ms, 7 kHz) ; hors bornes : `SpatialError` `option` ;
+  - `carriesDiffusion(layout)` → la disposition a-t-elle une paire avant (`frontPair`) ?
+- **Console** : `createConsole(graph, { spatial: consolePlacement })` (cf `media/web`, Console).
+  `meterChannels(bank, ctx, master.output, mode)` pose un vumètre par canal du mode
+  (`readPeaks(out)`, `count`, `remove()`) ; le LFE reste vide ; à reposer après `listen()`.
+
+## `nodefony/media/web/spatial/ui` — la fenêtre de placement (canvas 2D ; géométrie pure)
+
+La lib fournit le **dessin** et les **gestes**, sans framework ; l'application fournit la fenêtre
+(dialogue), le canvas, les curseurs et les champs numériques, et relie les intentions à sa console.
+
+```ts
+const ui = createPlacementController(
+  { canvas, distance: distanceSlider, elevation: elevationSlider }, // azimut : le canvas
+  {
+    mode: { mode: "speakers", layout: "7.1" },
+    sources: strips.map((s) => ({
+      id: s.id,
+      name: s.name,
+      color: s.color,
+      position: s.position,
+    })),
+    selected: "guitare",
+    onPlace: (id, patch) => mixer.channel(id)?.place(patch), // l'application relie
+    onSelect: (id) => ui?.select(id), // ou change de tranche chez elle, puis select()
+    // grabRadius: 40, snapDegrees: 5, // pointeur imprécis (télécommande gyroscopique)
+    // speakerLabels: "name", // pavés : « Latéral droit » plutôt que « SR » (écran lu de loin)
+  },
+);
+new ResizeObserver(() => ui?.resize()).observe(canvas); // et au changement de devicePixelRatio
+frontButton.onclick = () => ui?.front(); // boutons visibles : le double-clic n'est qu'un raccourci
+undoButton.onclick = () => ui?.undo();
+// une place qui change ailleurs : ui?.setPosition(id, position) — jamais setSources
+// une table de touches à l'application : ui?.step("azimuth", +1) (rond pointillé, undo)
+// témoin de parole : onChange = (on) => ui?.setActive(id, on) — au changement, pas par image
+// sa navigation a le focus sur le palet : ui?.showFocus(true) (rouge plein)
+// fermeture : ui?.dispose()
+```
+
+| Exports                                                                                                                                                                                                                      | Sert à                                                                                                                |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `createPlacementController(elements, options)` → `IPlacementController \| null`                                                                                                                                              | attacher la fenêtre : gestes, clavier, ARIA ; `null` sans contexte 2D                                                 |
+| `setMode`, `setSources(sources, selected)`, `setPosition(id, pos)`, `select(id)`, `resize()`, `setTheme`                                                                                                                     | tenir la fenêtre à jour (un refus de la console : reposer la vraie place par `setPosition`)                           |
+| `front()`, `undo()`, `canUndo`, `selected`, `painter`, `dispose()`                                                                                                                                                           | devant ; annuler le geste (rond pointillé) ; retirer tous les écouteurs                                               |
+| `step(axis, sign, size?)` → `boolean` ; `axis` : `"azimuth" \| "distance" \| "elevation"`, `sign` : `1 \| -1`, `size` : `"fine" \| "large"`                                                                                  | un pas demandé par l'application (sa table de touches) : `onPlace`, rond pointillé, `undo()`                          |
+| `setActive(id, active)`, `showFocus(on)`                                                                                                                                                                                     | la source parle (deux anneaux) ; le palet choisi en focus sans `:focus-visible`                                       |
+| `createPlacementPainter(canvas, { theme?, labels?, geometry?, maxPixelRatio?, speakerLabels? })` → `IPlacementPainter \| null`                                                                                               | le peintre seul : `resize()`, `setMode`, `setSources`, `setTheme`, `paint(frame)`, `ring`                             |
+| `PLACEMENT_THEME`, `readPlacementTheme(el)`, `IPlacementTheme`                                                                                                                                                               | thème (`--media-place-active`, `--media-place-focus`, `--media-text`, police de l'élément)                            |
+| `placementGeometry`, `pointOf`, `radiusOf`, `azimuthAt`, `distanceAt`, `nearestPoint`, `foldFront`, `groupPoints`                                                                                                            | conversions écran ↔ azimut et distance, proximité d'un palet, repli stéréo, groupes de palets (purs)                  |
+| `IPlacementPoint`, `IPlacementPatch`, `IPlacementLimits`, `placementLimits`                                                                                                                                                  | un point (réutilisé), une demande partielle, les bornes de distance                                                   |
+| `sliderKeyAction`, `stepSlider`, `PlacementAxis`, `PlacementSliderAction`                                                                                                                                                    | les curseurs ARIA, chacun à son axe (motif slider de l'APG) (purs)                                                    |
+| `placementGrip`, `snapAzimuth`, `DEFAULT_PLACEMENT_GRIP`, `IPlacementGrip`                                                                                                                                                   | pointeurs imprécis : prise élargie, aimant d'azimut (purs, vérifiés)                                                  |
+| `prepareSpeakerRing`, `ringPair`                                                                                                                                                                                             | la paire active (celle d'`activePair`), sans allocation                                                               |
+| `DEFAULT_PLACEMENT_KEYMAP`, `placementKeyAction`, `stepPlacement`, `neighbourId`, `DEFAULT_PLACEMENT_STEPS`, `placementSteps`                                                                                                | clavier du palet : table touche → intention (remplaçable), pas vérifiés, tranche voisine (purs)                       |
+| `PLACEMENT_LABELS_FR`, `placementText(pos, labels, pair?, layout?)`, `azimuthText`, `distanceText`, `elevationText`, `speakerName(s, labels, layout?)`, `speakerMark(s, labels, layout?)`, `crowdText(name, others, labels)` | textes en clair (« 30° à droite, 1,5 m »), noms des enceintes (phrase, pavé), palets confondus, libellés remplaçables |
+| `arrangePlacement(preset, positions, options?)`                                                                                                                                                                              | « Ligne », « Arc », « Cercle » : les places de `layoutPreset`, hauteurs gardées                                       |
+
+- **Intentions, jamais la console** : `onPlace(id, patch)` reçoit une demande partielle, comme
+  `channel.place` ; pendant un glisser, c'est **le même objet**, réutilisé (le copier pour le
+  garder). Le contrôleur montre tout de suite la place demandée.
+- **Selon le mode** : casque (`hrtf`), tout le cercle, l'éloignement donne la distance, hauteur
+  −45° … +90° ; enceintes, celles de la disposition, la paire active en blanc, LFE en pointillé,
+  le palet **tourne** juste à l'extérieur du cercle (la distance passe par un champ), hauteur
+  grisée et gardée ; stéréo, l'arc avant (un point derrière se replie à la même balance),
+  hauteur grisée. Une `music` au casque reste en balance : l'application lui passe
+  `{ mode: "stereo" }`.
+- **Le pointeur d'abord** : glisser le palet (souris, trackpad — « tape puis glisse » compris —,
+  doigt, stylet) ; il ne part qu'au-delà de 4 px (un clic ne le bouge pas), sans sauter sous le
+  pointeur ; un pointeur à la fois. Survol (jamais au doigt) : halo sur le palet visé, curseur
+  `grab` / `grabbing` / `pointer` (point pâle), une image seulement si la cible change ; il ne
+  déplace rien. `hoverFocus: true` : le survol porte la tranche et le focus rouge (pavé de
+  télécommande). Double-clic sur le palet choisi = `front()`.
+- **Pointeurs imprécis** : `grabRadius` (px CSS) élargit la prise — seul le plus proche est pris ;
+  `snapDegrees` aimante l'azimut du glisser (pas la distance, pas le clavier). Négatif ou non
+  fini, comme un pas nul : `SpatialError` `option` à la création.
+- **Clavier du palet** (le canvas, D14) : ←/→ azimut ±5° (Maj ±1°), ↑/↓ distance ±0,1 m, Page
+  préc./suiv. hauteur ±5°, Origine devant. Une table d'application la remplace entière
+  (`{ ArrowUp: "previous", ArrowDown: "next", Enter: "front", … }`). **Sur chaque curseur
+  fourni** (`azimuth`, `distance`, `elevation`), les touches règlent CE curseur (APG) : ←/↓
+  moins, →/↑ plus, Page grand pas (45°, 0,5 m, 15° : `largeAzimuth`…), Origine/Fin les bornes (direction sur un cercle : Origine devant, Fin derrière).
+  Une touche sans effet, ou avec Ctrl/Alt/Cmd, n'est pas retenue. En stéréo, une source
+  derrière est repliée sur l'avant avant le pas.
+- **ARIA** : `role="slider"`, `tabindex="0"`, `aria-label` (s'il manque), `aria-valuemin/max/now`,
+  `aria-valuetext` en clair (sur enceintes, avec la paire : « …, entre avant droit et latéral
+  droit »), hauteur `aria-disabled` hors du casque ; sans tranche choisie, curseurs vidés et
+  `aria-disabled` ; bornes de distance de `geometry` ; sans curseur de hauteur, au casque, la
+  hauteur dans le texte. Mis à jour à chaque touche, à `setPosition` et à la FIN d'un glisser.
+  Focus visible (`:focus-visible`) : le palet passe en rouge plein, bord blanc. Annoncer le
+  changement de tranche revient à l'application.
+- **Noms des tranches, par groupe** : un palet à moins d'un diamètre du premier palet d'un groupe
+  (une scène multipiste non placée : onze au même endroit) en est (`groupPoints`, pur) — un
+  groupe tient dans un palet, jamais une chaîne (une rangée serrée fait des paires).
+  Chaque palet reste peint à SA place, la choisie dessus ; le groupe n'a qu'UN nom — celui de la
+  tranche choisie si elle en est, sinon du premier — suivi de « +N » (les autres, préparés dans
+  l'atlas), à la place d'un nom seul (de côté, au-dessus devant, au-dessous derrière), jamais
+  coupé. Deux noms de groupes voisins qui se touchent : le second se pose une ligne au-delà,
+  vers l'extérieur (une ligne et demie au plus, dans le canvas, jamais à travers la tête), sinon
+  ils se chevauchent — un nom ne quitte jamais sa place. `aria-valuetext` le dit : « Basse et 10
+  autres au même endroit, … » (libellés `crowd`, `crowdOne`, `crowdText`) ;
+  `painter.crowd(frame, i)` compte les autres. Groupes et places des noms ne se recalculent que
+  si une place, la choisie, la taille ou le mode change ; tableaux typés préparés à `setSources`.
+- **Noms des enceintes** : `speakerLabels: "name"` écrit sur les pavés `speakerMarks` des
+  libellés (« Avant gauche », « Surround droit » en 5.1, « Latéral droit » en 7.1, « Caisson »,
+  enceintes hautes `TFL`…), `\n` passant à la ligne, un peu plus petit ; défaut `"code"`
+  (« SR »). Clé `disposition/code` (`"5.1/SL"`) d'abord, pour une disposition NOMMÉE, puis le
+  code, puis le code lui-même ; même règle pour `speakers` (`aria-valuetext` : « entre avant
+  droit et surround droit » en 5.1). Un pavé reste entier dans le canvas.
+- **La source parle** : `setActive(id, true)` pose deux anneaux à sa couleur sous les palets ;
+  une image, ni décor ni vignettes repeints ; gardé par `setSources` (par `id`). À appeler au
+  CHANGEMENT (témoin de parole `onChange`), jamais par image ; aucune animation (pas de boucle).
+  Au peintre seul : `frame.active` (`Uint8Array`, 1 = parle).
+- **Un geste**, pour le rond pointillé et `undo()` : un glisser entier ; `front()` (ou le
+  double-clic) à lui seul ; une suite de touches ou de pas (`step`, palet, curseurs) sur la
+  même tranche, chacun moins de `stepPauseMs` (1500 ms) après le précédent. Une pause plus
+  longue, une autre tranche ou un glisser ouvrent un geste : sa place d'avant devient le rond
+  pointillé. `stepPauseMs` négatif ou non fini : `SpatialError` `option`.
+- **Focus montré par l'application** : `showFocus(true)` dessine le focus rouge du palet choisi
+  même sans `:focus-visible` (sa propre navigation, une télécommande, a le focus sur lui) ;
+  `false` par défaut : au pointeur, pas de rouge.
+- **Coût** : décor et vignettes peints hors écran par changement (même taille et densité :
+  rien ; vignettes refaites seulement si un nom, une couleur ou une initiale change ; un mode :
+  le décor seul) ; une image sans texte ni objet créé ; noms jamais hors du canvas, tronqués
+  par « … », copiés au pixel ; densité bornée à `maxPixelRatio` (2) ; un `requestAnimationFrame` au plus par changement (injectable : `requestFrame`,
+  `cancelFrame`). Le canvas reçoit `touch-action: none`. Mesuré (Chrome sans écran, Mac,
+  onze palets, 7.1, confondus ou en arc) : une image 0,017 à 0,027 ms, groupes compris (0,026
+  à 0,030 ms avant les retouches, même banc) ; `setActive` et `showFocus` = une image.
+- **Refus** : une disposition invalide lève `SpatialError` (D11) dans `setMode`, et rien ne change.
+
 ## Lecteur vidéo — `nodefony/media/web/player` (navigateur)
 
-| Exports                                                                                                                                                    | Sert à                                                              |
-| ---------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
-| `createPlayer`, `IPlayer`, `IPlayerOptions`, `PlayerAttach`                                                                                                | lire un HLS dans une `<video>` à soi                                |
-| `IPlayerSource`, `IPlayerState`, `PlayerPhase`, `IPlayerTimeline`, `PlayerStage`, `IPlayerAudioTrack`, `IPlayerLevel`, `PlayerEngineKind`, `IPlayerEvents` | l'état et les événements                                            |
-| `PlayerError`, `PlayerErrorCode`                                                                                                                           | l'erreur codée                                                      |
-| `probePaff`, `IPaffSample`, `PaffCapability`                                                                                                               | essayer le décodage PAFF de ce navigateur                           |
-| `manifestUrl`, `entryUrl`, `withQuery`                                                                                                                     | le contrat d'URL avec le serveur                                    |
-| `IStreamEngine`, `IEngineLoad`, `IEngineHost`, `createHlsEngine`, `createNativeEngine`, `loadHls`, `HlsClass`, `HlsSettings`                               | les moteurs (hls.js, HLS natif) : écrire un autre moteur, ou tester |
+| Exports                                                                                                                                                                                   | Sert à                                                                                          |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| `createPlayer`, `IPlayer`, `IPlayerOptions`, `PlayerAttach`                                                                                                                               | lire un HLS ou un fichier dans une `<video>` à soi                                              |
+| `IPlayerSource`, `IPlayerState`, `PlayerPhase`, `IPlayerTimeline`, `PlayerStage`, `IPlayerAudioTrack`, `IPlayerTextTrack`, `IPlayerLevel`, `PlayerEngineKind`, `IPlayerEvents`            | l'état et les événements                                                                        |
+| `PlayerError`, `PlayerErrorCode`                                                                                                                                                          | l'erreur codée                                                                                  |
+| `probePaff`, `IPaffSample`, `PaffCapability`                                                                                                                                              | essayer le décodage PAFF de ce navigateur                                                       |
+| `manifestUrl`, `entryUrl`, `withQuery`, `isHlsSource`                                                                                                                                     | le contrat d'URL avec le serveur ; HLS ou fichier                                               |
+| `IStreamEngine`, `IEngineLoad`, `IEngineHost`, `createHlsEngine`, `createNativeEngine`, `createFileEngine`, `IFileEngineOptions`, `IFileTextModule`, `loadHls`, `HlsClass`, `HlsSettings` | les moteurs (hls.js, HLS natif, fichier) : écrire un autre moteur, ou tester                    |
+| `hlsAudioFeed(cible)` → `HlsAttach`, `IAudioAppendTarget`                                                                                                                                 | recopier le son qu'hls.js ajoute à son tampon (avec son `timestampOffset`) vers `openLiveAudio` |
 
-`createPlayer(video, options)` → `IPlayer`. Le moteur est choisi aussitôt, de façon asynchrone :
-par la capacité, jamais par le nom du navigateur : hls.js (chargé à la demande) si
-`Hls.isSupported()` (MSE, ou MMS sur l'iPhone récent), sinon le HLS natif si l'élément le lit ;
-rien → erreur `unsupported`. `engine: "native"` impose le natif sans charger hls.js.
+`createPlayer(video, options)` → `IPlayer`. Le moteur est choisi aussitôt, de façon asynchrone.
+D'abord, HLS ou fichier (`isHlsSource`, ADR lecteur D7) : par `source.type` s'il est donné
+(`application/vnd.apple.mpegurl` ou `audio/mpegurl` : HLS ; tout autre, `video/mp4`… : fichier),
+sinon par le chemin de l'URL (`.m3u8`, `.m3u` : HLS, RFC 8216 §4 ; tout autre : fichier). Un
+fichier prend le moteur `file` : la `<video>` le lit elle-même (`src`), la lib n'en lit que les
+sous-titres. Un HLS : par la capacité, jamais par le nom du navigateur — hls.js (chargé à la
+demande) si `Hls.isSupported()` (MSE, ou MMS sur l'iPhone récent), sinon le HLS natif si
+l'élément le lit ; rien → erreur `unsupported`. `engine: "native"` impose le natif sans charger
+hls.js ; `engine: "file"` impose le moteur fichier.
 
-| Option (`IPlayerOptions`) | Sens                                                                                                                                                                                          | Défaut                               |
-| ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------ |
-| `source`                  | `{ url, live, entry? }` — obligatoire. `entry` : le serveur répare le segment d'arrivée ; un déplacement repart d'un lecteur neuf (hls.js)                                                    | —                                    |
-| `paff`                    | capacité PAFF déclarée au serveur (`paff=` sur l'URL du manifeste)                                                                                                                            | absente : le serveur choisit         |
-| `engine`                  | `"auto"` · `"hlsjs"` · `"native"`                                                                                                                                                             | `"auto"`                             |
-| `audioLang`               | langue son prise dès le départ (`fr`, `qaa`…)                                                                                                                                                 | celle du manifeste                   |
-| `autoplay`                | lancer au chargement — un refus du navigateur est avalé (vidéo en pause, aucune erreur)                                                                                                       | `true`                               |
-| `timeshift`               | différé du direct, en secondes : pendant la pause, la suite se charge, la reprise repart où l'image s'est arrêtée ; hls.js seulement                                                          | `0`                                  |
-| `retries`                 | relances avant l'erreur définitive ; `Infinity` pour une borne sans personne                                                                                                                  | `5`                                  |
-| `firstFrameMs`            | délai de la première image                                                                                                                                                                    | `10000`                              |
-| `stallMs`                 | lecture demandée qui n'avance plus (ni temps ni image), ou temps qui avance sans image                                                                                                        | `15000`                              |
-| `loadHls`                 | charger hls.js autrement                                                                                                                                                                      | `import("hls.js")`, version complète |
-| `hlsConfig`               | réglages hls.js (`Partial<HlsConfig>`) : latence du direct, tampons, politiques de chargement                                                                                                 | `{}`                                 |
-| `hlsAttach`               | `(hls) => (() => void) \| void`, appelé sur CHAQUE instance hls.js créée (une par chargement) : écouter ses événements (`INIT_PTS_FOUND`…) ; sa fin, à la destruction                         | —                                    |
-| `frames`                  | `() => number \| null` : images montrées par l'application quand l'image ne vient pas de la `<video>` (décodeur logiciel) ; remplace son compteur pour la première image et le chien de garde | compteur de la `<video>`             |
-| `attach`                  | `PlayerAttach[]` = `(video, engine) => { stop() } \| null`, appelés quand le moteur est choisi — AVANT que la source soit posée —, arrêtés par `destroy`                                      | —                                    |
+| Option (`IPlayerOptions`) | Sens                                                                                                                                                                                                                                  | Défaut                               |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------ |
+| `source`                  | `{ url, live, entry?, type? }` — obligatoire. `type` : type MIME, comme `<source type>`. `entry` : le serveur répare le segment d'arrivée ; un déplacement repart d'un lecteur neuf (hls.js)                                          | —                                    |
+| `paff`                    | capacité PAFF déclarée au serveur (`paff=` sur l'URL du manifeste)                                                                                                                                                                    | absente : le serveur choisit         |
+| `engine`                  | `"auto"` · `"hlsjs"` · `"native"` · `"file"`                                                                                                                                                                                          | `"auto"`                             |
+| `textLang`                | sous-titres montrés dès le départ (`id` ou langue, `fra`) ; fichier seulement                                                                                                                                                         | aucun                                |
+| `texts`                   | lire les sous-titres d'un fichier ; `false` : rien n'est chargé ni lu                                                                                                                                                                 | `true`                               |
+| `audioLang`               | langue son prise dès le départ (`fr`, `qaa`…)                                                                                                                                                                                         | celle du manifeste                   |
+| `autoplay`                | lancer au chargement — un refus du navigateur est avalé (vidéo en pause, aucune erreur)                                                                                                                                               | `true`                               |
+| `timeshift`               | différé du direct, en secondes : pendant la pause, la suite se charge, la reprise repart où l'image s'est arrêtée ; hls.js seulement                                                                                                  | `0`                                  |
+| `retries`                 | relances avant l'erreur définitive ; `Infinity` pour une borne sans personne                                                                                                                                                          | `5`                                  |
+| `firstFrameMs`            | délai de la première image                                                                                                                                                                                                            | `10000`                              |
+| `stallMs`                 | lecture demandée qui n'avance plus (ni temps ni image), ou temps qui avance sans image                                                                                                                                                | `15000`                              |
+| `loadHls`                 | charger hls.js autrement                                                                                                                                                                                                              | `import("hls.js")`, version complète |
+| `hlsConfig`               | réglages hls.js (`Partial<HlsConfig>`) : latence du direct, tampons, politiques de chargement                                                                                                                                         | `{}`                                 |
+| `hlsAttach`               | `(hls, Hls) => (() => void) \| void`, appelé sur CHAQUE instance hls.js créée (une par chargement) : écouter ses événements (`Hls.Events.INIT_PTS_FOUND`…, la classe en second argument : rien à importer) ; sa fin, à la destruction | —                                    |
+| `frames`                  | `() => number \| null` : images montrées par l'application quand l'image ne vient pas de la `<video>` (décodeur logiciel) ; remplace son compteur pour la première image et le chien de garde                                         | compteur de la `<video>`             |
+| `attach`                  | `PlayerAttach[]` = `(video, engine) => { stop() } \| null`, appelés quand le moteur est choisi — AVANT que la source soit posée —, arrêtés par `destroy`                                                                              | —                                    |
 
 - **Relances** : attente de 1 s × n, plafonnée à 30 s ; compteur remis à zéro à chaque première
   image. Un `decode` avant toute image de la source n'a droit qu'à UNE relance. `unsupported`
@@ -179,6 +859,7 @@ rien → erreur `unsupported`. `engine: "native"` impose le natif sans charger h
 | `seekToLive()`            | revenir au bord du direct (HLS natif : 3 s en deçà)                                                                        |
 | `suspend()`               | pause longue du direct : plus rien ne se charge, la dernière image reste ; `reload()` reprend. Sans effet en HLS natif     |
 | `setAudioTrack(idOrLang)` | par `id` ou par langue : bascule à chaud (image continue, son coupé ~0,4 s) ; retenue pour les relances ; hls.js seulement |
+| `setTextTrack(idOrLang)`  | sous-titres montrés, par `id` ou par langue ; `null` : aucun ; retenu pour les relances ; fichier seulement                |
 | `reload()`                | relancer, erreur et compteur effacés (« Réessayer »)                                                                       |
 | `subscribe(listener)`     | appelé tout de suite avec l'état courant, puis à chaque changement ; rend de quoi se désabonner                            |
 | `on(type, listener)`      | `error`, `retry`, `emptying`, `firstframe` ; rend de quoi se désabonner                                                    |
@@ -189,10 +870,11 @@ rien → erreur `unsupported`. `engine: "native"` impose le natif sans charger h
 | Champ                              | Sens                                                                                                                                                                                                                                              |
 | ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `phase`                            | `loading` · `playing` · `waiting` (seulement après 300 ms d'attente) · `paused` · `ended` · `retrying` · `error`                                                                                                                                  |
-| `engine`                           | `"hlsjs"` · `"native"`, `null` tant qu'il n'est pas choisi                                                                                                                                                                                        |
+| `engine`                           | `"hlsjs"` · `"native"` · `"file"`, `null` tant qu'il n'est pas choisi                                                                                                                                                                             |
 | `live`, `paused`, `duration`       | `duration` vaut `0` tant qu'elle n'est pas connue                                                                                                                                                                                                 |
 | `currentTime`                      | pendant un déplacement, l'instant visé                                                                                                                                                                                                            |
 | `audioTracks`, `audioTrack`        | `{ id, lang, label, attributes? }[]` (`attributes` : les attributs `X-…` du rendu `EXT-X-MEDIA`) ; l'`id` choisi. Vide en HLS natif                                                                                                               |
+| `textTracks`, `textTrack`          | `{ id, lang, label, role }[]` (`role` : la valeur de la boîte `kind`, `subtitle`…, ou `null`) ; l'`id` montré ou `null`. Vide hors fichier                                                                                                        |
 | `levels`                           | `{ height, bitrate }[]` du manifeste                                                                                                                                                                                                              |
 | `latency`                          | retard sur le bord du direct, en secondes ; `null` hors direct                                                                                                                                                                                    |
 | `bitrate`                          | débit vidéo mesuré, en bits par seconde de média ; `null` avant le premier segment et en HLS natif                                                                                                                                                |
@@ -216,6 +898,19 @@ chargement : démarrage, relance, déplacement réparé).
 `PlayerError.detail` porte le détail du moteur pour le diagnostic (`details` de hls.js,
 `media:<code>` suivi du code `PIPELINE_ERROR_…` de Chrome, `first-frame`, `stall`, `blind`) ; le
 message est en français et ne fait pas contrat. C'est `.reason`, pas `.code`.
+
+**Les sous-titres d'un fichier** (moteur `file`, ADR lecteur D7). Chrome ne montre pas seul une
+piste `tx3g` d'un MP4 (mesuré au banc : aucune `TextTrack` sur une `<video>` nue). Le moteur charge
+alors **à la demande** (`import()`) un module de 11,8 Ko gzip — le lecteur MP4 de la lib et une
+source HTTP à plages — qu'une page HLS ne charge jamais. Il lit les pistes texte par des requêtes
+`Range` bornées (RFC 9110 §14 ; ouverture de 64 Kio, puis fenêtres de 4 Kio), les phrases
+jusqu'à 30 s devant la position (`TEXT_AHEAD_S`), et repart d'un déplacement. Chaque piste devient
+une `TextTrack` de la `<video>` (`addTextTrack`) : `subtitles`, ou `captions` pour le rôle DASH
+`caption` (W3C, « Sourcing In-band Media Resource Tracks », §2.3) ; chaque phrase un `VTTCue`
+(W3C WebVTT §9.1), le texte `tx3g` échappé (`&`, `<` : §4.2.2). Le serveur doit répondre `206`
+avec `Content-Range` ; hors origine, l'exposer (`Access-Control-Expose-Headers: Content-Range`)
+— sinon pas de sous-titres (`state.textTracks` vide), sans erreur : l'image et le son n'en
+dépendent pas. HLS (`EXT-X-MEDIA TYPE=SUBTITLES`) : pas encore.
 
 `probePaff(sample, timeoutMs = 4000)` → `Promise<PaffCapability>` (`native` · `merged` · `software`
 · `none`). `sample` = `{ init, segment, mime }` : les URL d'un segment d'initialisation et d'un
@@ -245,7 +940,8 @@ n'est déclaré à l'import. Autres exports : `NODEFONY_PLAYER_TAG`, `NODEFONY_P
 
 | Attribut     | Propriété   | Sens                                                                                  |
 | ------------ | ----------- | ------------------------------------------------------------------------------------- |
-| `src`        | `src`       | URL du manifeste ; vide : aucun lecteur                                               |
+| `src`        | `src`       | URL du manifeste ou du fichier ; vide : aucun lecteur                                 |
+| `type`       | `type`      | type MIME de la source (`video/mp4`…) ; absent : déduit du chemin (`isHlsSource`)     |
 | `live`       | `live`      | un direct                                                                             |
 | `entry`      | `entry`     | VOD au segment d'arrivée réparé par le serveur (hls.js)                               |
 | `paff`       | `paff`      | `native` · `merged` · `software` · `none` ; `""` ou toute autre valeur : non déclarée |
@@ -267,7 +963,8 @@ programmée : après `src = …`, `load()` puis `play()` trouve le lecteur.
 null`), `options` (`INodefonyPlayerOptions` = `IPlayerOptions` sans `source`, `paff`,
   `autoplay`, `audioLang`), `labels` (`Partial<INodefonyPlayerLabels>`, complété par les libellés
   français par défaut), `canvasRenderer` (`(video, canvas) => { stop() } | null` : le canvas est
-  montré s'il rend une poignée), `setAudioTrack(idOrLang)`, `seekToLive()`, `suspend()`,
+  montré s'il rend une poignée), `setAudioTrack(idOrLang)`, `setTextTrack(idOrLang | null)`,
+  `textTracks` (ceux de la `<video>` : les sous-titres d'un fichier y sont posés), `seekToLive()`, `suspend()`,
   `reload()`, `toggleFullscreen()` (l'élément entier ; iPhone : la `<video>` seule).
 - **Événements** : ceux de la `<video>` (`NODEFONY_PLAYER_MEDIA_EVENTS` : `play`, `pause`,
   `playing`, `waiting`, `timeupdate`, `volumechange`, `ended`…) relayés tels quels, SANS bulle ;
@@ -335,17 +1032,37 @@ declare module "svelte/elements" {
 }
 ```
 
+**Dans chaque front** — la balise est du HTML standard (Custom Elements, HTML « Custom
+elements ») : tout front qui affiche du HTML l'affiche. La lib ne livre **aucun** adaptateur de
+framework, et c'est voulu (ADR du lecteur, D1-D2) : toute l'intelligence est dans le moteur, une
+correction vaut pour tous les fronts.
+
+| Front    | Ce qu'il faut                                                                                                                   |
+| -------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| HTML, JS | `defineNodefonyPlayer()` une fois, puis la balise                                                                               |
+| Svelte 5 | rien de plus ; pour le typage du gabarit, la déclaration ci-dessus (l'application de l'application d'origine s'en sert)                     |
+| React 19 | rien de plus (React 19 gère les éléments personnalisés) ; typage : déclarer la balise dans `JSX.IntrinsicElements`              |
+| Vue 3    | dire au compilateur que la balise vient du navigateur : `compilerOptions.isCustomElement: (tag) => tag.startsWith("nodefony-")` |
+| Angular  | `schemas: [CUSTOM_ELEMENTS_SCHEMA]` sur le composant qui l'emploie                                                              |
+
+Seule l'application Svelte est essayée ; React, Vue et Angular suivent leur documentation, sans
+essai dans ce dépôt. Sans la balise, `createPlayer(video, { source })` pilote une `<video>`
+ordinaire pour des commandes à soi. Un petit adaptateur (hook React, composable Vue, une vingtaine
+de lignes qui relaient `subscribe` dans l'état du framework) ne s'écrit **qu'à la demande d'une
+application** (ADR du lecteur, D3), sur le modèle de `nodefony/react` ou `nodefony/vue`.
+
 ## L'assistant serveur — `nodefony/media/server` (isomorphe)
 
 ECMAScript et Fetch seuls : aucun module Node, aucun fichier ouvert, aucun processus lancé. Les
 octets, l'index des images clés et un éventuel ré-encodage viennent de l'application.
 
-| Exports                                                                                                                                                                   | Sert à                                             |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------- |
-| `createHlsAssistant`, `IHlsAssistant`, `IHlsAssistantOptions`, `IHlsReply`, `HlsQuery`, `PaffCapability`                                                                  | servir manifeste et segments au contrat du lecteur |
-| `openTsVod`, `readTsVodSegment`, `tsVodSegment`, `ITsVod`, `ITsVodSource`, `ITsVodOptions`, `IByteSource`, `DEFAULT_SEGMENT_MS` (6000), `DEFAULT_FIRST_SEGMENT_MS` (2000) | la VOD seule, sans l'assistant                     |
-| `createHlsLiveRelay`, `IHlsLiveRelay`, `IHlsLiveRelayOptions`, `ILiveSource`, `LIVE_ENTRY` (`"index.m3u8"`)                                                               | relayer le direct qu'un encodeur écrit             |
-| `relayPlaylist`, `liveFieldCoded`, `liveEntrySegment`                                                                                                                     | les mêmes gestes, sans le relais                   |
+| Exports                                                                                                                                                    | Sert à                                                                                 |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| `createHlsAssistant`, `IHlsAssistant`, `IHlsAssistantOptions`, `IHlsReply`, `HlsQuery`, `PaffCapability`                                                   | servir manifeste et segments au contrat du lecteur                                     |
+| `openTsVod`, `readTsVodSegment`, `tsVodSegment`, `ITsVod`, `ITsVodSource`, `ITsVodOptions`, `DEFAULT_SEGMENT_MS` (6000), `DEFAULT_FIRST_SEGMENT_MS` (2000) | la VOD seule, sans l'assistant                                                         |
+| `fileByteSource`, `fileByteSink`, `IFileHandle`, `IByteSource`, `IByteSink`                                                                                | un `FileHandle` de `node:fs/promises` en source ou en cible d'octets (conteneurs, VOD) |
+| `createHlsLiveRelay`, `IHlsLiveRelay`, `IHlsLiveRelayOptions`, `ILiveSource`, `LIVE_ENTRY` (`"index.m3u8"`)                                                | relayer le direct qu'un encodeur écrit                                                 |
+| `relayPlaylist`, `liveFieldCoded`, `liveEntrySegment`                                                                                                      | les mêmes gestes, sans le relais                                                       |
 
 `createHlsAssistant(options)` → `IHlsAssistant` :
 
@@ -358,8 +1075,9 @@ octets, l'index des images clés et un éventuel ré-encodage viennent de l'appl
 | `segmentMs`                     | durée visée d'un segment, en ms                                                                                                                                                | `6000` |
 | `firstSegmentMs`                | durée visée du PREMIER segment (borné à `segmentMs`)                                                                                                                           | `2000` |
 
-`ITsVodSource` = `{ bytes, keyframes, packet }` : `bytes` est un `IByteSource` (`size`, et
-`read(from, to)` → `Promise<Uint8Array>`, les octets `[from, to)` ENTIERS) ; `keyframes` les
+`ITsVodSource` = `{ bytes, keyframes, packet }` : `bytes` est l'`IByteSource` commun aux
+conteneurs (`read(offset, length)`, ci-dessus « Les conteneurs »), de taille **connue** (`size`
+nombre : une VOD est un fichier) — `await fileByteSource(handle)` en donne une ; `keyframes` les
 `IKeyframe` (`{ ms, offset }`, croissants, positions alignées sur les paquets) ; `packet` `188`
 (TS) ou `192` (M2TS).
 
@@ -475,6 +1193,7 @@ Un fondu sans clic se prouve par `maxStep` du rendu : pas plus grand que la pent
 | `createAudioEngine(bus, options?)`         | `IAudioEngine`  | `session`, `attach(element, { kind, transport }, into)`, `refusal(element, { kind, transport })`, `detach()`, `release()`, `close()`, `attached`, `graph` (`null` avant `unlock()`), `speakers`, `attachSource(id, spec)`, `detachSource(id)`, `createBus(id, label?)`, `connect(from, to, options?)`, `disconnect(from, to)` |
 | `createAudioGraph(ctx, options?)`          | `IAudioGraph`   | `attachSource`, `detachSource`, `createBus`, `removeBus`, `connect`, `disconnect`, `connected`, `isolate(id)`, `dump()` ; refuse doublon, inconnu, cycle (`MediaGraphError.fault`)                                                                                                                                            |
 | `rampTo(ctx, param, target, tau?, delay?)` | —               | **le seul** moyen de changer un gain : jamais `.value =` ; `tau` vaut `RAMP_TAU_S` (10 ms) par défaut                                                                                                                                                                                                                         |
+| `rampAt(param, target, at, tau?)`          | —               | `rampTo` à un instant `at` déjà lu (temps du contexte) : plusieurs paramètres menés ensemble lisent l'horloge une fois                                                                                                                                                                                                        |
 
 - `bus` (`IMediaBus`) est ce qui publie les événements : un `Service` Nodefony, ou tout objet à
   `fire` / `on` / `off`. `composeMedia` le fournit ; ne construis session et moteur à la main que
@@ -497,7 +1216,11 @@ Un fondu sans clic se prouve par `maxStep` du rendu : pas plus grand que la pent
   câble se branche et se débranche d'un coup (pas de rampe : prévoir le fondu en aval).
 - Passer en mono par `channelCount = 1` bascule d'un coup (un clic) : la tranche le fait par une
   rampe sur les côtés (`mono(on)`, `½(G + D)` sur les deux canaux).
-- `IBus` : `fader(db)`, `mute(on)`, `faderDb`, `muted`, `input`, `output`, `postFader`.
+- `IBus` : `fader(db)`, `mute(on)`, `faderDb`, `muted`, `input`, `output`, `postFader`,
+  `channels`, `setChannels(n)` (au-delà de 2 : « discrete », sans mixage implicite), `dip(holdS)`
+  (creux de niveau programmé : vers zéro, retour après `holdS`), `twin` / `openTwin()` /
+  `closeTwin()` (`IBusTwin` : une seconde somme stéréo qui suit le fader et le mute du bus, mais
+  ni ses creux ni ses canaux ; `postFader` comme le bus).
 
 ### Lecteur
 
@@ -534,8 +1257,8 @@ n'a qu'un nœud : changer de langue y relance le lecteur, le sélecteur ne s'y a
 
 ### Console
 
-`createConsole(graph, { strips? })` → `IConsole` — `graph` est `engine.graph`, non nul après
-`unlock()` :
+`createConsole(graph, { strips?, spatial? })` → `IConsole` — `graph` est `engine.graph`, non nul
+après `unlock()` :
 
 - tranches : `addChannel(id, spec)` (une `SourceSpec`, envoyée au master), `removeChannel(id)`,
   `channel(id)` (ou `null`), `channels` ;
@@ -547,13 +1270,35 @@ n'a qu'un nœud : changer de langue y relance le lecteur, le sélecteur ne s'y a
   sous-groupe ou un auxiliaire — **mono par défaut**), `createMixMinus(id, { from, exclude },
 options?)` (rend aussi `members` et `exclude(ids)`), `removeOutput(id)`, `outputs` ;
   `IStreamOutput.stream` est un `MediaStream`, ou `null` hors temps réel ;
-- `dispose()` retire tout ce que la console a posé.
-
-Une tranche (`IConsoleChannel`) : `gain(db)`, `lowCut(on)`, `mono(on)`, `eq(patch)`,
-`send(auxId, { db?, pre?, muted? })`, `pan(-1…+1)`, `mute(on)`, `solo(on)`, `fader(db)`,
-`assign(busId, on)`, `duck(spec | null)`, `allows(traitement)`, `state`, `locked`, `meterIn`,
-`meterOut`. Sur une source `broadcast` (`locked`), seuls `fader`, `mute`, `solo`, `send` et `assign`
-passent ; le reste lève `MediaPolicyError`.
+- placement (D14), seulement avec `spatial: consolePlacement` (de `media/web/spatial`) ; sans lui,
+  la console est la console stéréo, et `place`, `diffuse`, `listen` autre que `stereo` lèvent
+  `MediaGraphError` `unsupported` :
+  - `listen(mode)` (`ListeningMode`), `listening` (une copie gelée) : creux du master et du bus de
+    solo (`LISTEN_DIP_S`, 80 ms = 8 τ, −69,5 dB au fond, puis la remontée), étages refaits, master et sous-groupes aux N
+    canaux du mode (`IBus.channels`), destination changée au fond du creux ; places gardées ; une
+    diffusion que la disposition ne porte pas (sans paire avant) retombe sur la place.
+    Vérifié AVANT tout changement : `SpatialError` `channels` si `destination.maxChannelCount` ne
+    suffit pas (aucun repli silencieux), ou le code d'une disposition fausse ;
+  - aux, bus de solo, sorties en flux et mix-minus restent stéréo ; le solo et une tranche non
+    placée sortent sur `stereoPair` de la disposition ; mix-minus et sorties d'auxiliaire sont
+    pris avant la place : ils ne dépendent pas du mode ;
+  - les rendez-vous du creux (destination, canaux rendus, retour des sorties au bus) sont pris
+    sur l'horloge AUDIO : un minuteur arrivé trop tôt se réarme (10 ms au moins) ; un contexte
+    suspendu les fait attendre sa reprise (`statechange`), sans minuteur ; un mode plus récent,
+    `dispose()` ou un contexte fermé les annulent, minuteurs compris ;
+  - **enregistrement et sorties en flux** (du master ou d'un sous-groupe) : le mix TEL QU'IL
+    SONNERAIT EN MODE STÉRÉO, quel que soit le mode — le rendu stéréo parallèle (chaque tranche
+    par sa balance du mode stéréo, diffusions ignorées, jusqu'aux jumeaux des bus). Il n'existe
+    que hors du mode stéréo et tant qu'une telle sortie (ou l'écoute AFL d'un sous-groupe, qui
+    le prend aussi) est ouverte ; il ne subit pas le creux du changement de mode ; en stéréo,
+    les sorties prennent les bus, sans un nœud de plus ;
+  - hors ligne (`OfflineAudioContext`), aucun minuteur : un mode qui demande moins de canaux laisse
+    les canaux en trop au master, muets ;
+- `dispose()` retire tout ce que la console a posé, et rend à la destination ses canaux. (`IConsoleChannel`) : `gain(db)`, `lowCut(on)`, `mono(on)`, `eq(patch)`,
+  `send(auxId, { db?, pre?, muted? })`, `pan(-1…+1)`, `mute(on)`, `solo(on)`, `fader(db)`,
+  `assign(busId, on)`, `duck(spec | null)`, `place(patch)`, `diffuse(diffusion | null, matrix?)`,
+  `allows(traitement)`, `state` (dont `position`, `diffusion`), `locked`, `meterIn`, `meterOut`. Sur une source `broadcast` (`locked`), seuls `fader`, `mute`, `solo`, `send` et `assign`
+  passent ; le reste lève `MediaPolicyError`.
 
 - `eq` : grave en plateau (repère `EQ_LOW_HZ`, 80 Hz), médium en cloche (100 Hz à 8 kHz), aigu en
   plateau (repère `EQ_HIGH_HZ`, 12 kHz), ±15 dB. Pour Web Audio, la fréquence d'un plateau est le
@@ -563,6 +1308,21 @@ passent ; le reste lève `MediaPolicyError`.
 - `pan` est un `StereoPannerNode` : sur une source stéréo, le côté visé MONTE (jusqu'à +6 dB ;
   +5,5 dB à `0.7`).
 - Aucun limiteur sur le chemin : un fader haut et le réglage `dialogue` peuvent écrêter.
+- `place({ azimuth?, elevation?, distance? })` : le DERNIER étage, après le mute, dans TOUS les
+  modes (D14, « 3b ») — PFL, AFL de tranche, envois et mix-minus ne le voient pas : une tranche
+  placée y est au centre, en stéréo aussi. En `stereo` (et pour une `music` au casque) : un étage
+  `sin(azimut)` plus la distance en gain, qui sonne comme `pan(sin(azimut))` (à l'arrondi près) ;
+  la balance de la tranche n'y est pour rien (centrée une fois, à la première place, si elle
+  était tournée ; cette première place part de l'azimut `asin(pan)`) ; voix au casque : HRTF ; enceintes : VBAP (une source déclarée `mono` est un
+  point, une stéréo deux canaux à ±30°). Refusé à `broadcast` (`MediaPolicyError`, `placement`).
+- `diffuse("front" | "matrix" | "all" | null, matrix?)` : une stéréo `music` sur les enceintes
+  (`upmix`, refusé à `voice` et `broadcast` ; `unsupported` sur une source mono) ; `null` revient
+  à la place. Les réglages de `matrix` sont vérifiés à l'appel, quel que soit le mode
+  (`SpatialError` `option`).
+- `pan(v)` sur une tranche placée ≡ `place({ azimuth: asin(v) })` (arc avant), dans tous les
+  modes ; `state.pan` y vaut `sin(azimut)`, l'arrière replié. L'arrière ne se restaure donc pas
+  par `pan(state.pan)` : par `place(state.position)`. Une tranche non placée : sa balance, comme
+  avant.
 
 `duck({ by, depthDb, attackMs?, releaseMs?, holdMs?, curve? })` est une **promesse** (elle attend
 le worklet de détection) ; les contrôles sont faits avant, et lèvent tout de suite :
@@ -576,14 +1336,14 @@ Tranche seule : `createChannelStrip(ctx, kind, options?)` ; logique de solo : `s
 
 Un point de mesure est une dérivation : `remove()` le retire sans changer un échantillon.
 
-| Fabrique                                                 | Mesure                                                                                                |
-| -------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
-| `createLevelTap(ctx, from, fftSize?, buffer?)`           | crête et RMS par canal (`AnalyserNode`) : `read(out)`, `readPeak(out)` ; fenêtre de 2048 par défaut   |
-| `await createPeakBank(ctx, every?)`                      | toutes les crêtes en UN `AudioWorkletNode` : `attach(node)` → `readPeak(out)` ; **lève** sans worklet |
-| `createSpectrumTap(ctx, from, { resolution, fftSize })`  | spectre par bandes, sur la somme mono (une opposition de phase s'y annule) : `layout`, `read(out)`    |
-| `await createLoudnessTap(ctx, from)`                     | LUFS momentané, court terme, intégré : `reading`, `onReading`, `reset()` ; **lève** sans worklet      |
-| `await createVoiceActivityTap(ctx, from, options?)`      | parole présente ou non : `speaking`, `onChange(speaking, at)` ; **lève** sans worklet                 |
-| `createRecorderTap(ctx, from, { mimeType?, channels? })` | `start(timesliceMs?)`, `await stop()` → `Blob` ; `recordingType()` → `{ mimeType, ext }` ou `null`    |
+| Fabrique                                                 | Mesure                                                                                                                                                                              |
+| -------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `createLevelTap(ctx, from, fftSize?, buffer?)`           | crête et RMS par canal (`AnalyserNode`) : `read(out)`, `readPeak(out)` ; fenêtre de 2048 par défaut                                                                                 |
+| `await createPeakBank(ctx, every?)`                      | toutes les crêtes en UN `AudioWorkletNode` : `attach(node)` → `readPeak(out)` ; **lève** sans worklet                                                                               |
+| `createSpectrumTap(ctx, from, { resolution, fftSize })`  | spectre par bandes, sur la somme mono (une opposition de phase s'y annule) : `layout`, `read(out)`                                                                                  |
+| `await createLoudnessTap(ctx, from, weights?)`           | LUFS momentané, court terme, intégré : `reading`, `onReading`, `reset()` ; **lève** sans worklet ; `weights` : un poids par canal (`loudnessWeights`), sinon deux canaux de poids 1 |
+| `await createVoiceActivityTap(ctx, from, options?)`      | parole présente ou non : `speaking`, `onChange(speaking, at)` ; **lève** sans worklet                                                                                               |
+| `createRecorderTap(ctx, from, { mimeType?, channels? })` | `start(timesliceMs?)`, `await stop()` → `Blob` ; `recordingType()` → `{ mimeType, ext }` ou `null`                                                                                  |
 
 Les worklets se chargent une fois par contexte (`loadLoudnessWorklet`, `loadVoiceActivityWorklet`),
 depuis une adresse `blob:` : ils exigent un contexte sécurisé (HTTPS ou `localhost`) et une CSP qui

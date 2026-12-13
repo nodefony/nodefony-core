@@ -167,8 +167,8 @@ Pour relire un enregistrement sans le remuxer : construire le manifeste VOD à p
 des images clés (temps → octet) — `planSegments` puis `vodPlaylist` —, et servir chaque segment
 comme une **plage d'octets** du fichier TS, PAT/PMT recopiés devant (`psiOf` ; RFC 8216 §3.2). Le
 segment d'entrée d'un déplacement passe par les réparations ci-dessus (`entryKeys`, `prepareEntry`,
-`entrySegment` : le code du § 6 du `SKILL.md`) ; les suivants partent tels quels (et se mettent en
-cache). **L'assistant `createHlsAssistant` fait tout cela** (`nodefony/media/server`, § 6
+`entrySegment` : le code de `lecteur.md` « Servir un enregistrement ») ; les suivants partent tels quels (et se mettent en
+cache). **L'assistant `createHlsAssistant` fait tout cela** (`nodefony/media/server`, `lecteur.md`
 « Servir un enregistrement ») : n'écris les routes à la main que pour une forme qu'il ne sert pas.
 Vérifier le manifeste produit par `hls-check.mjs`, et le segment d'entrée par
 `decode-check.mjs --strict`.
@@ -180,3 +180,14 @@ Vérifier le manifeste produit par `hls-check.mjs`, et le segment d'entrée par
 - **Ré-encoder un enregistrement PAFF segment par segment** perd ~20 images en tête de chaque
   segment : une session continue, ou une tâche de fond qui prépare la variante entière
   (`reencode`). **C**
+
+## Un décodeur à soi
+
+Le lecteur (`nodefony/media/web/player`, `<nodefony-player>`) pilote
+hls.js ou le HLS natif ; le décodeur reste celui du navigateur. Pas de DASH, de DRM, ni de
+décodeur de secours. Une application qui en branche un (WebAssembly, pour une vidéo que le
+navigateur refuse) garde le lecteur pour le SON et l'horloge, et passe par trois portes :
+`hlsConfig.pLoader` (manifeste réécrit en son seul : la variante pointe sur une piste son),
+`hlsAttach` (l'origine des temps, `INIT_PTS_FOUND` : temps du média = (PTS − `initPTS`) /
+`timescale`), `frames` (ses images, pour le chien de garde) ; l'image se dessine par
+`canvasRenderer` de l'élément, calée sur `video.currentTime` ([`api.md`](api.md)).

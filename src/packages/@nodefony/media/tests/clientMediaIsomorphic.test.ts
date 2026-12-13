@@ -25,8 +25,9 @@ const COMPILE = { timeout: 60_000 };
  *     directive `/// <reference lib="dom" />` rechargerait le DOM en silence ;
  *  3. chaque partie n'importe que ce que son entrée a le droit de tirer ;
  *  4. les `.d.ts` ÉMIS se compilent chez un consommateur sans DOM ni Node ;
- *  5. les entrées navigateur (`web`, `web/video`, `web/player`,
- *     `web/player/element`) se CHARGENT sans DOM : elles n'y touchent qu'à l'appel ;
+ *  5. les entrées navigateur (`web`, `web/video`, `web/spatial`,
+ *     `web/spatial/ui`, `web/player`, `web/player/element`) se CHARGENT sans
+ *     DOM : elles n'y touchent qu'à l'appel ;
  *  6. toute la lib compile sous les options du paquet de destination, plus
  *     strictes que celles d'une application.
  */
@@ -66,12 +67,27 @@ const OPTIONS: ts.CompilerOptions = {
  * du WinterTC (Ecma TC55), présentes dans Node, les navigateurs, Deno, Bun et
  * les workers. Une par une, avec la forme réellement employée : en ajouter une
  * demande de la justifier ici. `URL` : résoudre l'adresse d'un rendu HLS
- * relative au manifeste (`parseAudioRenditions`).
+ * relative au manifeste (`parseAudioRenditions`). `AbortSignal` : le contrat
+ * des conteneurs (D15) le nomme dans `IByteSource.read`, `IDemuxer.open`,
+ * `samples` et `seek` — seul `aborted` en est lu. `TextDecoder` et
+ * `TextEncoder` : les chaînes UTF-8 des conteneurs (étiquettes, noms de
+ * piste, type MIME d'une piste de métadonnées) ; `TextDecoder("utf-16be")` :
+ * un sous-titre `tx3g` en UTF-16 (3GPP TS 26.245 §5.1 ; Encoding Standard).
  */
 const COMMON = path.join(MEDIA, "__wintertc__.d.ts");
 const COMMON_SOURCE = `declare class URL {
   constructor(url: string, base?: string | URL);
   readonly href: string;
+}
+declare class AbortSignal {
+  readonly aborted: boolean;
+}
+declare class TextDecoder {
+  constructor(label?: string);
+  decode(input?: Uint8Array | DataView): string;
+}
+declare class TextEncoder {
+  encode(input?: string): Uint8Array;
 }
 `;
 
@@ -172,11 +188,11 @@ const ZONES: {
   /** Dossiers (relatifs à la lib) où un import relatif peut aboutir. */
   inside: readonly string[];
   /**
-   * Imports admis hors de la zone, et le SEUL fichier qui peut les écrire : le
-   * socle client, par son nom de paquet dans une application, par ses chemins
-   * relatifs une fois la lib dans le paquet `nodefony`.
+   * Imports admis hors de la zone, et les SEULS fichiers qui peuvent les
+   * écrire : le socle client, par son nom de paquet dans une application, par
+   * ses chemins relatifs une fois la lib dans le paquet `nodefony`.
    */
-  packages?: Readonly<Record<string, string>>;
+  packages?: Readonly<Record<string, string | readonly string[]>>;
   /** Sous-dossiers de `inside` interdits quand même (une entrée qui en tire une autre, plus lourde). */
   outside?: readonly string[];
 }[] = [
@@ -185,11 +201,52 @@ const ZONES: {
     files: () => [path.join(MEDIA, "index.ts"), ...filesOf("model")],
     inside: ["model"],
   },
-  { name: "media/format", files: () => filesOf("format"), inside: ["format"] },
+  {
+    // Les formats du chemin HLS. Le MP4 est une entrée à part (D15) : un
+    // relais HLS ne paie pas le lecteur de conteneur.
+    name: "media/format",
+    files: () =>
+      filesOf("format").filter((f) => !show(f).startsWith("format/mp4/")),
+    inside: ["format"],
+    outside: ["format/mp4"],
+  },
+  {
+    // Le socle des conteneurs : rien d'un format, pas même du chemin HLS.
+    name: "media/format/core",
+    files: () => filesOf(path.join("format", "core")),
+    inside: ["format/core"],
+  },
+  {
+    // Une famille de conteneurs : elle-même et le socle, rien d'autre.
+    name: "media/format/mp4",
+    files: () => filesOf(path.join("format", "mp4")),
+    inside: ["format/mp4", "format/core"],
+  },
   {
     name: "media/web/video",
     files: () => filesOf(path.join("web", "video")),
     inside: ["web/video", "model"],
+  },
+  {
+    // La spatialisation : la géométrie du modèle et son rendu, rien de la
+    // console (une console qui ne place rien n'en paie pas le poids).
+    name: "media/web/spatial",
+    files: () =>
+      filesOf(path.join("web", "spatial")).filter(
+        (f) => !show(f).startsWith("web/spatial/ui/"),
+      ),
+    inside: ["web/spatial", "model"],
+    // La fenêtre de placement est une entrée à part : le rendu ne la tire pas.
+    outside: ["web/spatial/ui"],
+  },
+  {
+    // La fenêtre de placement : la géométrie pure du modèle, et rien d'autre
+    // — ni le rendu (`web/spatial`), ni la console, ni les vumètres de
+    // `web/ui`. Elle émet des intentions ; l'application les passe à la
+    // console.
+    name: "media/web/spatial/ui",
+    files: () => filesOf(path.join("web", "spatial", "ui")),
+    inside: ["web/spatial/ui", "model"],
   },
   {
     name: "media/testing",
@@ -198,7 +255,10 @@ const ZONES: {
   },
   {
     // Le moteur de lecture : ni la console son ni le désentrelaceur (budget,
-    // ADR lecteur-generique) ; hls.js par son seul adaptateur, à la demande.
+    // ADR lecteur-generique) ; hls.js par son seul adaptateur, à la demande ;
+    // le lecteur MP4 par le seul module des sous-titres d'un fichier, chargé
+    // à la demande lui aussi (D7 ; `clientMediaBudgets` vérifie qu'il reste
+    // hors de l'entrée), et les types du socle pour lui et sa source HTTP.
     name: "media/web/player",
     files: () =>
       filesOf(path.join("web", "player")).filter(
@@ -207,13 +267,51 @@ const ZONES: {
     inside: ["web/player"],
     // Le moteur ne tire jamais le Web Component (8 Ko de plus).
     outside: ["web/player/element"],
-    packages: { "hls.js": "web/player/engines/hlsjs.ts" },
+    packages: {
+      "hls.js": "web/player/engines/hlsjs.ts",
+      "../../format/mp4/demux": "web/player/fileText.ts",
+      "../../format/core/types": [
+        "web/player/fileText.ts",
+        "web/player/httpSource.ts",
+      ],
+    },
   },
   {
     // L'assistant serveur du lecteur : les formats, rien du navigateur.
     name: "media/server",
     files: () => filesOf("server"),
     inside: ["server", "format"],
+  },
+  {
+    // L'enregistreur de segments et ses supports (D17) : le manifeste des
+    // formats, rien du navigateur (ECMAScript + Fetch, comme `server`).
+    name: "media/record",
+    files: () => filesOf("record"),
+    inside: ["record", "format"],
+  },
+  {
+    // L'enregistreur MP4 (D15) : l'écrivain MP4 et son socle, rien de la
+    // console ni du lecteur ; du moteur, le seul chargeur de processeurs
+    // (un cache par contexte, partagé avec les vumètres).
+    name: "media/web/capture",
+    files: () => filesOf(path.join("web", "capture")),
+    // (Qu'il ne tire pas le lecteur MP4 se mesure : `clientMediaBudgets`.)
+    inside: ["web/capture", "format/mp4", "format/core"],
+    packages: {
+      "../engine/worklets/loadWorklet": "web/capture/capture.ts",
+    },
+  },
+  {
+    // La source de console (D15) : le lecteur MP4 et son socle, la constante
+    // des rampes du modèle (D5), rien de la console ni du lecteur vidéo ; du
+    // moteur, le seul chargeur de processeurs.
+    name: "media/web/container",
+    files: () => filesOf(path.join("web", "container")),
+    // (Qu'il ne tire pas l'écrivain MP4 se mesure : `clientMediaBudgets`.)
+    inside: ["web/container", "format/mp4", "format/core", "model"],
+    packages: {
+      "../engine/worklets/loadWorklet": "web/container/source.ts",
+    },
   },
   {
     // Le Web Component : le moteur, rien d'autre.
@@ -227,8 +325,11 @@ const ZONES: {
       filesOf("web").filter(
         (f) =>
           !show(f).startsWith("web/video/") &&
+          !show(f).startsWith("web/spatial/") &&
           !show(f).startsWith("web/testing/") &&
-          !show(f).startsWith("web/player/"),
+          !show(f).startsWith("web/player/") &&
+          !show(f).startsWith("web/capture/") &&
+          !show(f).startsWith("web/container/"),
       ),
     // Le code publié ne tire pas les aides de test (`web/testing`).
     inside: ["web/console", "web/engine", "web/nodefony", "web/ui", "model"],
@@ -248,7 +349,7 @@ function trespasses(
   const out: string[] = [];
   for (const file of [...zone.files(), ...virtual.keys()]) {
     for (const spec of pulls(file, virtual.get(file))) {
-      if (zone.packages?.[spec] === show(file)) continue;
+      if ([zone.packages?.[spec] ?? []].flat().includes(show(file))) continue;
       if (!spec.startsWith(".")) {
         out.push(`${show(file)} → ${spec}`);
         continue;
@@ -351,7 +452,7 @@ describe("lib média — chaque entrée ne tire que son poids", COMPILE, () => {
   for (const zone of ZONES) {
     it(`${zone.name} n'importe que ${zone.inside.join(", ")}${
       zone.packages
-        ? ` — et ${Object.keys(zone.packages).join(", ")}, chacun par un seul fichier`
+        ? ` — et ${Object.keys(zone.packages).join(", ")}, chacun par ses seuls fichiers désignés`
         : ""
     }`, () => {
       expect(zone.files().length).toBeGreaterThan(0);
@@ -409,6 +510,34 @@ describe("lib média — chaque entrée ne tire que son poids", COMPILE, () => {
         new Map([[shader, 'import "../engine/AudioEngine";\n']]),
       ),
     ).toEqual(["web/video/__probe__.ts → ../engine/AudioEngine"]);
+    // La fenêtre de placement ne tire ni le rendu ni les vumètres ; le rendu
+    // ne tire pas la fenêtre.
+    const spatial = ZONES.find((z) => z.name === "media/web/spatial");
+    const ui = ZONES.find((z) => z.name === "media/web/spatial/ui");
+    if (!spatial || !ui) throw new Error("zones spatiales introuvables");
+    const panel = path.join(MEDIA, "web", "spatial", "ui", "__probe__.ts");
+    expect(
+      trespasses(
+        { ...ui, files: () => [] },
+        new Map([
+          [
+            panel,
+            'import "../Spatializer";\nimport "../../ui/MeterPainter";\n' +
+              'import "../../../model/spatial";\n',
+          ],
+        ]),
+      ),
+    ).toEqual([
+      "web/spatial/ui/__probe__.ts → ../Spatializer",
+      "web/spatial/ui/__probe__.ts → ../../ui/MeterPainter",
+    ]);
+    const render = path.join(MEDIA, "web", "spatial", "__probe__.ts");
+    expect(
+      trespasses(
+        { ...spatial, files: () => [] },
+        new Map([[render, 'export * from "./ui/index";\n']]),
+      ),
+    ).toEqual(["web/spatial/__probe__.ts → ./ui/index"]);
   });
 });
 
@@ -470,15 +599,48 @@ describe(
       expect(HOST.filter((name) => name in globalThis)).toEqual([]);
     });
 
-    it("`media/web`, `media/web/video`, `media/web/player` et `media/server` se chargent, et exportent", async () => {
+    it("`media/web`, `media/web/video`, `media/web/spatial`, `media/web/spatial/ui`, `media/web/player`, `media/web/capture`, `media/web/container` et `media/server` se chargent, et exportent", async () => {
       const web = await import("../src/web/index");
       const video = await import("../src/web/video/index");
+      const spatial = await import("../src/web/spatial/index");
+      const ui = await import("../src/web/spatial/ui/index");
       const player = await import("../src/web/player/index");
       const element = await import("../src/web/player/element/index");
       const server = await import("../src/server/index");
+      const capture = await import("../src/web/capture/index");
+      const container = await import("../src/web/container/index");
       expect(typeof web.createAudioEngine).toBe("function");
+      expect(typeof capture.createMp4Capture).toBe("function");
+      // La mémoire en cible sert sans DOM.
+      expect(capture.memorySink().size).toBe(0);
+      expect(typeof container.openContainerSource).toBe("function");
+      // L'ordre des canaux se décide sans DOM.
+      expect(
+        container.decodedOrder({
+          kind: "audio",
+          id: 1,
+          timescale: 48_000,
+          durationTicks: null,
+          isDefault: true,
+          webCodecs: true,
+          config: { codec: "opus", sampleRate: 48_000, numberOfChannels: 6 },
+          channelOrder: null,
+          delay: null,
+        }).order,
+      ).toBe("chromium");
       expect(typeof server.createHlsAssistant).toBe("function");
       expect(typeof video.deinterlace).toBe("function");
+      expect(typeof spatial.createSpatializer).toBe("function");
+      // La géométrie sert aussi sans DOM : un serveur vérifie une scène.
+      expect(spatial.vbapGains(90, "7.1")[7]).toBeCloseTo(1, 12);
+      expect(typeof ui.createPlacementController).toBe("function");
+      // La géométrie de la fenêtre aussi : un texte de position sans DOM.
+      expect(
+        ui.placementText(
+          { azimuth: 30, elevation: 0, distance: 1.5 },
+          ui.PLACEMENT_LABELS_FR,
+        ),
+      ).toBe("30° à droite, 1,5 m");
       expect(typeof player.createPlayer).toBe("function");
       expect(typeof element.defineNodefonyPlayer).toBe("function");
       // Le chargement n'a rien posé non plus sur l'hôte.
@@ -586,7 +748,7 @@ describe(
  * Garde 7 — `stripInternal`. Le paquet publie ses `.d.ts` sans ce qui porte
  * `@internal` (exports qui ne servent qu'aux tests). Si une signature PUBLIQUE
  * cite un type interne, le `.d.ts` publié référence un nom qui n'y est plus :
- * rien ne casse ici, tout casse chez l'utilisateur. On émet donc les huit
+ * rien ne casse ici, tout casse chez l'utilisateur. On émet donc les dix
  * entrées comme le paquet (DOM chargé : `web/` en a besoin) et on recompile
  * ce qui est émis.
  */
@@ -595,8 +757,12 @@ const ENTRY_FILES = [
   "format/index.ts",
   "web/index.ts",
   "web/video/index.ts",
+  "web/spatial/index.ts",
+  "web/spatial/ui/index.ts",
   "web/player/index.ts",
   "web/player/element/index.ts",
+  "web/capture/index.ts",
+  "web/container/index.ts",
   "web/testing/index.ts",
   "server/index.ts",
 ].map((f) => path.join(MEDIA, f));

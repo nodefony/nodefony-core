@@ -99,3 +99,162 @@ Biais connus :
 - **Le temps d'un zap** : `state.timeline` du lecteur (manifeste, premier segment, remis au
   décodeur, première image) ET le temps d'ouverture du serveur, côte à côte — l'un sans l'autre
   désigne le mauvais coupable (`video.md` « Le direct »).
+
+## Prouver sous Node et au navigateur
+
+Détail du § 7 du `SKILL.md`.
+
+- **Sous Node, rendu réel** : `node-web-audio-api` (devDependency, version exacte) rend le graphe
+  dans un `OfflineAudioContext` — passer la fabrique par `createContext`. Un test de fondu doit
+  **tomber** si l'on remplace la rampe par un saut : mesurer le plus grand écart entre deux
+  échantillons voisins du rendu. Ni `<audio>`/`<video>` (pas de `MediaElementAudioSourceNode`), ni
+  `MediaRecorder` n'existent sous Node. Les pièges de `node-web-audio-api` (2.2.0) :
+  - l'importer par son nom (`from "node-web-audio-api"`) ; ses classes sont typées comme celles
+    du DOM. `AudioWorkletNode` n'est pas global : le poser (`vi.stubGlobal`) pour le code qui
+    l'attend ;
+  - `getChannelData()` rend une vue que le moteur peut libérer ou réécrire : copier par
+    `copyFromChannel()` avant de mesurer ;
+  - `OfflineAudioContext.suspend(t)` est parfois rejeté (enregistrement asynchrone : attendre
+    ~20 ms, réessayer), ou échoue EN SILENCE — le geste programmé n'a pas lieu : refaire la
+    scène (trois fois au plus), ne jamais juger un rendu dont un geste a manqué ;
+  - les messages vers le port d'un worklet arrivent en retard : attendre l'accusé du processeur
+    avant `startRendering()` ou `resume()` ;
+  - un geste posé pile sur une frontière de bloc (128 trames) cache un saut : décaler ; un témoin
+    « aveugle » se fait sur UN son (plusieurs sons s'annulent) ; un test anti-clic d'égaliseur se
+    fait sur une COUPE (le clic y est, pas à la montée) ;
+  - le code d'un processeur de worklet, chargé par `blob:`, échappe à la couverture : appeler le
+    processeur directement avec un `AudioWorkletGlobalScope` factice ;
+  - un rendu lourd dépasse les 5 s par défaut d'un test : délai de 30 s.
+- **Au navigateur**, ce que Node ne prouve pas : élément branché, politique de lecture automatique,
+  `AudioWorklet`, session (`unlock()` avec et sans geste), lecteur vidéo — avec `nodefony-browser`.
+  Les pièges d'un banc :
+  - `element.click()` en JavaScript n'est PAS une activation : `unlock()` reste `suspended`,
+    `play()` avec le son rejette. Un vrai geste : le clic du pilote, ou CDP
+    `Input.dispatchMouseEvent` ; pour le plein écran, CDP `Runtime.evaluate` avec
+    `userGesture: true` ;
+  - ouvrir une vraie page de l'application en `http://127.0.0.1` : `about:blank` n'a pas
+    `VideoDecoder` ; `https://localhost` a échoué là où `127.0.0.1` passe (cause **supposée** :
+    `::1`) ; une page d'erreur (`default-src 'none'`) ou `data:` bloque le média ;
+  - ne pas contourner la CSP (`bypassCSP`) : un refus de production passerait inaperçu ;
+  - un avertissement de console fait échouer le banc ; tester le build SERVI, pas seulement le
+    serveur de développement (un `.wasm` servi en développement peut répondre 404 en production :
+    extensions de la route des statiques) ;
+  - un banc qui empaquette lui-même ses modules définit `process.env.NODE_ENV`, absent du
+    navigateur ;
+  - **sans écran ≠ cible** : Chrome sans écran décode en logiciel, dessine sur le processeur, a
+    parfois une horloge audio figée et une sortie muette ; le vrai Chrome essaie le décodeur
+    matériel puis le logiciel. Un refus de décodage se juge dans le vrai navigateur, par
+    `chrome://media-internals` (ou DevTools, onglet Media), seul juge.
+
+## Juger une prise faite sur la machine réelle
+
+Mesuré du 2026-12-11 au 2026-12-12 sur des prises REC MP4 (`web/capture`) au Mac (Intel,
+Chrome 158). Une soirée entière a été perdue à chercher dans la lib des défauts qui venaient du
+juge ou de la machine : dans cet ordre, avant de soupçonner le code.
+
+1. **La machine.** `uptime` et `ps -axro %cpu,comm | head` AVANT la prise. Une charge de 98 sur 12
+   fils (conteneurs de développement d'un autre dépôt, machine virtuelle à 230-350 %) a donné
+   7,5 i/s et 597 images sautées en 35 s ; la même prise, conteneurs arrêtés : 24,87 i/s, 1 116
+   écarts sur 1 119 à 40 ms. La suite de tests d'un agent, ses bancs Chrome, les vérifications
+   automatiques d'une autre session (lint, typecheck) montent la charge à 300-500 : aucune
+   mesure pendant qu'ils tournent.
+2. **Le fichier.** `ffprobe -show_entries packet=pts_time,duration_time,flags` : les écarts entre
+   images sont-ils des multiples exacts de l'image (40 ms à 25 i/s) ? Oui → des images
+   **jamais prises** ; non → un problème de cadence.
+3. **La page.** [`scripts/page-frames.js`](../scripts/page-frames.js), collé dans la console du
+   navigateur pendant la prise : images signalées par la vidéo, blocages de plus de 80 ms. Si la
+   page a fourni les images (au Mac : 2 218 rappels en 90 s, 33 manqués, 1,5 s bloquée), ce
+   n'est ni la page ni le fil principal.
+4. **L'encodeur.** Le compteur d'images sautées de la prise (file de l'encodeur pleine) et ses
+   relances : un nombre élevé machine calme = encodeur affamé ou bloqué.
+5. **Les horloges.** [`scripts/frame-clocks.js`](../scripts/frame-clocks.js) : `mediaTime` du
+   rappel d'image et `timestamp` d'un `VideoFrame` pris sur la vidéo (direct HLS par hls.js :
+   identiques à 0,000 s près sur 496 images — hypothèse « deux horloges » réfutée).
+6. **Le navigateur.** `chrome://media-internals` : quel décodeur (au Mac, VideoToolbox puis
+   repli sur `FFmpegVideoDecoder` pour un H.264 720 × 576 anamorphosé) ; `video_track_selected`
+   « unset » = onglet passé en arrière-plan, l'image n'est plus décodée.
+
+7. **Une prise en segments qui se relit mal** (blocage, retour au début) : relire le manifeste
+   (`EXTINF` arrondis ≤ `EXT-X-TARGETDURATION` ?), puis compter les images PAR segment
+   (`ffprobe -show_entries packet=stream_index,pts_time,duration_time` sur `init.mp4` + le
+   segment) : un segment sans image = la source s'est tue (voir `pieges.md`, « piste
+   muette ») ; une image de plusieurs dizaines de secondes = la même chose, vue de
+   l'écrivain. Le banc « source qui CALE » (`clientMediaCaptureChrome.test.ts`) rejoue ce
+   cas — pause de la `<video>` 4 s, relecture par hls.js jusqu'au bout — en 20 s.
+
+8. **Où se perdent les images : découper par étape** (le 2026-12-12, la cause de l'image
+   sautée console visible). Reproduire avec les VRAIS ingrédients — la console, le direct, le
+   bouton REC — dans un Chrome AVEC fenêtre (`--remote-debugging-port`, profil jetable) piloté
+   par CDP, des sondes posées avant la prise : `requestVideoFrameCallback` sur la `<video>`
+   (images montrées), `PerformanceObserver` `longtask`, `Worker` enveloppé (messages `frame` /
+   `took`, `segment` / `ack`, `stats` du cœur). Relever par 5 s, avec `top` pour Chrome et le
+   système de fenêtres. Ce qui a parlé : la vidéo à 125 / 125, la page sans tâche longue, les
+   accusés en 2 à 7 ms, mais le `dropped` du cœur qui monte — la file de l'encodeur. Puis une
+   sonde nue (un `VideoEncoder` nourri par la même `<video>`) pour comparer à la prise : ce
+   qui diffère est la cause. Les relevés sont dans l'ADR `0034-media-contrat.md`, D15, « L'image
+   sautée console VISIBLE ».
+   **Prêts à rejouer** : [`scripts/take-steps.js`](../scripts/take-steps.js), collé dans la
+   console du navigateur avant REC, donne ces relevés sur une prise faite à la main ; l'application
+   témoin a un script qui lance la prise entière en fenêtre et la relit (à écrire pour chaque
+   application : il clique sur SES libellés). Les bancs vitest : `NODEFONY_CHROME_HEADFUL=1`
+   (fenêtre), `NODEFONY_CHROME_REQUIRED=1` (Chrome absent = échec), `KEEP_BENCH=1` (garde les
+   fichiers produits), `-t "source TV de la console"` (SD et HD).
+9. **L'accord son/image d'un son décodé à côté de l'élément** (le 2026-12-13, `openLiveAudio`).
+   À chaque image montrée (`requestVideoFrameCallback`), trois écarts séparés : son − image, image −
+   horloge murale, son − horloge murale (`heardAt`), médiane et étendue par fenêtre, et les SAUTS
+   de plus de 10 ms de chaque côté. Un écart qui fait des marches au lieu de dériver désigne le
+   côté qui saute — c'est ainsi qu'ont été lues les marches d'une image de l'horloge d'une
+   `<video>` muette dans Chrome, le son restant plat. Juger qu'une prise porte LA source et non
+   une autre : la source seule dans le master, mise en pause au milieu de la prise ; niveau
+   seconde par seconde par `volumedetect` sur des tranches d'1 s (`astats` + `reset` compte en
+   trames AAC et lisse tout : il a montré −23 dB constants sur une prise où la source était
+   couverte). L'application témoin a ses deux bancs : Chrome (CDP, `--sync`, `--no-rec`,
+   `--step`) et Safari (WebDriver, `safaridriver` : `--empty`, `--rec`, `--pause-test`,
+   `--level`, `--analyze <prise>`, `--frame-probe` : une image de la `<video>` pas à pas dans un
+   Worker nu — tailles codée et affichée, transfert, emballage, dessin dans un canvas, encodage ;
+   c'est elle qui a montré les 55 ms de redessin de Safari).
+
+**Onglet caché : qui donne encore des images** (mesuré le 2026-12-12, Mac Intel ; onglet qui
+joue du son par un `AudioContext`, autre onglet devant 20 s ; banc manuel ou piloté, par
+seconde, visible → caché) :
+
+| Navigateur  | `<video>` rVFC | minuteur du fil principal | worklet | `captureStream` + `MediaStreamTrackProcessor` | `VideoDecoder` dans un Worker |
+| ----------- | -------------- | ------------------------- | ------- | --------------------------------------------- | ----------------------------- |
+| Chrome 158  | 25 → **0**     | 24 → 1                    | 37 → 37 | 25 → **25**, images nouvelles                 | 22 → 22                       |
+| Firefox 157 | 23 → **0,3**   | 23 → 24 (page sonore)     | 37 → 37 | absents                                       | 22 → 23                       |
+| Safari 27.2 | 22 → **24**    | 22 → 1                    | 36 → 38 | `captureStream` absent                        | 22 → 23                       |
+
+**Mais le flux de `captureStream` est ÉCHANTILLONNÉ** (mesuré le même soir, mire numérotée
+et banc « QUALITÉ ») : Chrome prend l'image courante à son propre rythme — instants de
+capture à 38,2 à 41,9 ms pour 40, et, selon la phase, une image sur trois doublée et la
+suivante sautée (57 et 56 sur 150 ; relu SANS recalage : `-fps_mode passthrough`). D'où
+`videoFrames: "auto"` : l'affichage tant que la page est visible, le flux seulement cachée.
+
+Chrome et Firefox cessent de décoder l'image d'une `<video>` cachée — une prise qui la lit
+n'a plus d'image (`HOLD_S` la tient) ; Chrome la décode encore tant qu'un `captureStream` est
+lu. Seul un décodage à soi (`VideoDecoder`, Worker) continue partout. Compatibilité
+(`mdn/browser-compat-data`, lue le même jour) : `HTMLMediaElement.captureStream` Chrome 62,
+Firefox 149, Safari non ; `MediaStreamTrackProcessor` Chrome 94 (fenêtre), Safari 18 (Worker
+seul), Firefox non.
+
+**Les juges qui mentent :**
+
+- **ffmpeg, sortie `null`** : sans `-fps_mode passthrough -enc_time_base:v demux`, il range les
+  images sur la cadence estimée du flux et signale « non monotonically increasing dts » dès que
+  deux images sont plus proches qu'un pas — un fichier à cadence variable (image tenue, prise
+  de console) est déclaré défectueux sans l'être. `scripts/decode-check.mjs` les passe.
+- **ComplianceWarden** (GPAC, règles `isobmff`, version en ligne v37) : « Wrong arity for boxes
+  { mfro } in parents { mfra } … found 0 » sur TOUT MP4 fragmenté qui a un `mfra`, ceux de
+  ffmpeg compris — `mfra` absent de sa liste de boîtes à enfants (`getParseFunction`,
+  `src/core/common_boxes.cpp`), règle `tfra` `{0,1}` marquée `TODO`. Signalé :
+  gpac/ComplianceWarden#114. Pas un juge de nos tests tant que ce n'est pas corrigé ; un
+  contrôle ponctuel reste utile pour le reste de la structure.
+- **Le banc sans écran** ne reproduit ni le rappel d'image muet aux bascules d'affichage, ni
+  l'encodeur matériel qui cale (24 encodeurs 1080p : lents, jamais muets) : ces défauts ne se
+  voient que sur la vraie machine.
+  `NODEFONY_CHROME_HEADFUL=1` lance les bancs dans une vraie fenêtre (écran et carte
+  graphique de la machine) ; même là, une source HD locale ne perd rien à une file de 3 —
+  seule la console réelle avec le direct a montré les pertes : la reproduire elle (point 8).
+- **VLC 3.0** se fige (« buffer deadlock ») sur un MP4 fragmenté dont une piste est écrite très
+  en retard sur les autres — QuickTime et Chrome le lisent : un lecteur tolérant ne prouve pas
+  l'entrelacement.

@@ -21,14 +21,27 @@ export function rampTo(
   tau = RAMP_TAU_S,
   delay = 0,
 ): void {
-  const now = ctx.currentTime + delay;
+  rampAt(param, target, ctx.currentTime + delay, tau);
+}
+
+/**
+ * {@link rampTo} à un instant `at` (temps du contexte) déjà lu : plusieurs
+ * paramètres menés ensemble lisent l'horloge une fois — une lecture de
+ * `currentTime` n'est pas gratuite partout (sous Node, ≈ 1 µs).
+ */
+export function rampAt(
+  param: AudioParam,
+  target: number,
+  at: number,
+  tau = RAMP_TAU_S,
+): void {
   // `cancelAndHoldAtTime` fige la valeur en cours ; sans lui (Firefox), on
   // repart de la valeur lue, ce qui revient au même à l'instant présent.
   if (typeof param.cancelAndHoldAtTime === "function")
-    param.cancelAndHoldAtTime(now);
+    param.cancelAndHoldAtTime(at);
   else {
-    param.cancelScheduledValues(now);
-    param.setValueAtTime(param.value, now);
+    param.cancelScheduledValues(at);
+    param.setValueAtTime(param.value, at);
   }
-  param.setTargetAtTime(target, now, tau);
+  param.setTargetAtTime(target, at, tau);
 }

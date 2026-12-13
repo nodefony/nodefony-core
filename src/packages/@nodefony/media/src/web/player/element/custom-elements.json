@@ -22,7 +22,15 @@
               "type": {
                 "text": "string"
               },
-              "description": "URL du manifeste HLS."
+              "description": "URL du manifeste HLS ou du fichier (MP4)."
+            },
+            {
+              "name": "type",
+              "fieldName": "type",
+              "type": {
+                "text": "string"
+              },
+              "description": "Type MIME de la source, comme `<source type>` : `application/vnd.apple.mpegurl` → HLS ; `video/mp4`, `audio/mp4` → fichier (moteur `file`). Absent : un chemin en `.m3u8` ou `.m3u` est du HLS (RFC 8216 §4), tout autre un fichier."
             },
             {
               "name": "live",
@@ -159,6 +167,28 @@
                   }
                 }
               ]
+            },
+            {
+              "kind": "method",
+              "name": "setTextTrack",
+              "description": "Sous-titres montrés, par `id` ou par langue ; `null` : aucun.",
+              "parameters": [
+                {
+                  "name": "idOrLang",
+                  "type": {
+                    "text": "string | null"
+                  }
+                }
+              ]
+            },
+            {
+              "kind": "field",
+              "name": "textTracks",
+              "type": {
+                "text": "TextTrackList"
+              },
+              "readonly": true,
+              "description": "Les pistes de texte de la `<video>` : les sous-titres d'un fichier y sont posés."
             },
             {
               "kind": "method",

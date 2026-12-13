@@ -8,7 +8,10 @@ import {
   LOUDNESS_PROCESSOR,
   loudnessWorkletSource,
 } from "../worklets/loudness.worklet";
-import type { ILoudnessMessage } from "../worklets/loudness.worklet";
+import type {
+  ILoudnessMessage,
+  ILoudnessProcessorOptions,
+} from "../worklets/loudness.worklet";
 import { loadWorklet } from "../worklets/loadWorklet";
 import type { ITap } from "./Tap";
 
@@ -32,23 +35,37 @@ const isMessage = (data: unknown): data is ILoudnessMessage =>
   typeof data === "object" && data !== null && "m" in data && "n" in data;
 
 /**
+ * @param weights - poids de chaque canal mesuré (ITU-R BS.1770-4 ; pour une
+ *   disposition d'enceintes, `loudnessWeights` de `media/web/spatial`).
+ *   Absent : deux canaux de poids 1, un mono copié à gauche et à droite.
  * @throws si `AudioWorklet` manque ou si le module est refusé : l'appelant
  *   continue sans LUFS (le vumètre et le spectre n'en dépendent pas).
  */
 export async function createLoudnessTap(
   ctx: BaseAudioContext,
   from: AudioNode,
+  weights?: ArrayLike<number>,
 ): Promise<ILoudnessTap> {
   await loadLoudnessWorklet(ctx);
-  const node = new AudioWorkletNode(ctx, LOUDNESS_PROCESSOR, {
+  const count = weights?.length ?? 2;
+  const options: AudioWorkletNodeOptions = {
     numberOfInputs: 1,
     numberOfOutputs: 0,
-    // Toujours deux canaux : un programme mono y est copié à gauche et à
-    // droite, et se lit comme le même programme diffusé en double mono.
-    channelCount: 2,
+    // Deux canaux par défaut : un programme mono y est copié à gauche et à
+    // droite, et se lit comme le même programme diffusé en double mono. Au
+    // delà, chaque canal reste le sien (« discrete »).
+    channelCount: count,
     channelCountMode: "explicit",
-    channelInterpretation: "speakers",
-  });
+    channelInterpretation: count > 2 ? "discrete" : "speakers",
+  };
+  if (weights !== undefined) {
+    const processorOptions: ILoudnessProcessorOptions = {
+      // Copiés : l'appelant garde les siens (le port les clone de toute façon).
+      weights: Float64Array.from(weights),
+    };
+    options.processorOptions = processorOptions;
+  }
+  const node = new AudioWorkletNode(ctx, LOUDNESS_PROCESSOR, options);
   const reading: ILoudness = {
     momentary: -Infinity,
     shortTerm: -Infinity,

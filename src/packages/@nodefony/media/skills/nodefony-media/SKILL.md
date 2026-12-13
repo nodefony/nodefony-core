@@ -1,23 +1,19 @@
 ---
 name: nodefony-media
 metadata:
-  version: 0.8.0
+  version: 0.20.1
 description: >
-  Fait entendre, mesurer et mixer le son d'une application Nodefony dans le navigateur, lit et
-  sert sa vidéo sans qu'un lecteur la refuse : lecteur HLS `<nodefony-player>` (relances, langue,
-  différé du direct, télécommande), assistant serveur qui sert un enregistrement TS et relaie le
-  direct d'un encodeur ou d'une régie, vumètre et
-  normalisation, écoute de contrôle, console (solo, mix-minus, ducking), sortie en flux,
-  enregistrement, par `nodefony/media`, `…/web`, `…/web/player`, `…/server` plutôt qu'hls.js ou
-  un AudioContext à la main ; HLS, MPEG-TS, PAFF, désentrelacement GPU : `…/format`,
-  `…/web/video`. Dit ce qui rate sans un message (geste, autoplay, CORS, CSP, HE-AAC, PAFF, sans
-  IDR) et le prouve par quatre scripts (ffmpeg, RFC 8216). À charger AVANT de brancher un son, un
-  lecteur vidéo ou une piste, de servir du HLS ou un enregistrement, de lancer ses scripts.
-  Déclencheurs : "pas de son", "son muet", "activer le son", "son en retard", "vumètre",
-  "normaliser le volume", "LUFS", "langue audio", "audiodescription", "console de mixage",
-  "mix-minus", "ducking", "enregistrer le son", "lecteur vidéo", "nodefony-player", "servir du
-  HLS", "relire un enregistrement", "la vidéo ne se lit pas", "image figée", "direct en pause",
-  "zap lent", "PAFF", "image qui se dédouble", "hls.js", "ffmpeg", "AudioContext".
+  Son, image et conteneurs d'une application Nodefony, au navigateur et au serveur, par
+  `nodefony/media` plutôt qu'hls.js, un AudioContext ou un MP4 écrits à la main : lecteur
+  `<nodefony-player>` (HLS ou fichier MP4, langue, sous-titres, différé, télécommande), assistant
+  serveur (enregistrement TS, relais du direct), vumètre et LUFS, console (solo, mix-minus,
+  ducking), spatialisation (casque, 5.1, 7.1), lecture et écriture MP4 sans décoder, un fichier
+  comme source de la console, le son d'un direct MSE décodé à côté de l'élément (Safari). Dit ce qui rate sans un message (geste, autoplay, CORS, PAFF) et le
+  prouve. À charger AVANT de brancher un son, un lecteur ou une piste, ou de servir une vidéo.
+  Déclencheurs : "pas de son", "son muet", "vumètre", "LUFS", "langue audio", "console de mixage",
+  "mix-minus", "ducking", "lecteur vidéo", "nodefony-player", "hls.js", "servir du HLS", "la vidéo
+  ne se lit pas", "zap lent", "PAFF", "AudioContext", "spatialisation", "HRTF", "5.1", "7.1",
+  "fichier MP4", "conteneur MP4", "sous-titres", "codec audio", "WebCodecs".
 ---
 
 # nodefony-media — le son du navigateur par la lib, la vidéo sans refus
@@ -33,56 +29,68 @@ description: >
 
 ## 1. Quand m'utiliser — et quand passer la main
 
-| Besoin                                                                | Où                                   |
-| --------------------------------------------------------------------- | ------------------------------------ |
-| brancher, mesurer, mixer du son dans le navigateur                    | **ici** (§ 2 à § 5)                  |
-| lire un HLS (direct, VOD) : relances, langue, différé, télécommande   | **ici** (§ 6 « Lire »)               |
-| servir de la vidéo ou du son en HLS, sans qu'un lecteur le refuse     | **ici** (§ 6, `references/video.md`) |
-| vérifier un fichier, un segment, un manifeste avant de le servir      | **ici** (§ 7, les scripts)           |
-| ouvrir l'écran dans un navigateur piloté, lire sa console, le mesurer | `nodefony-browser`                   |
-| faire passer des octets audio sur la socket                           | `nodefony-add-realtime-binary`       |
-| un canal temps réel pour piloter la lecture à distance                | `nodefony-add-realtime-channel`      |
-| réserver un flux aux personnes habilitées                             | `nodefony-protect-route`             |
-| un symptôme sans cause connue (404, 403, erreur au journal)           | `nodefony-troubleshoot`              |
+| Besoin                                                                | Où                                     |
+| --------------------------------------------------------------------- | -------------------------------------- |
+| brancher, mesurer, mixer du son dans le navigateur                    | **ici** (§ 2 à § 5)                    |
+| lire un HLS (direct, VOD) : relances, langue, différé, télécommande   | **ici** (§ 6 « Lire »)                 |
+| servir de la vidéo ou du son en HLS, sans qu'un lecteur le refuse     | **ici** (§ 6, `references/lecteur.md`) |
+| vérifier un fichier, un segment, un manifeste avant de le servir      | **ici** (§ 7, les scripts)             |
+| ouvrir l'écran dans un navigateur piloté, lire sa console, le mesurer | `nodefony-browser`                     |
+| faire passer des octets audio sur la socket                           | `nodefony-add-realtime-binary`         |
+| un canal temps réel pour piloter la lecture à distance                | `nodefony-add-realtime-channel`        |
+| réserver un flux aux personnes habilitées                             | `nodefony-protect-route`               |
+| un symptôme sans cause connue (404, 403, erreur au journal)           | `nodefony-troubleshoot`                |
 
 **Ordre de lecture selon la tâche** — ne lis que ta ligne :
 
-| Tâche                                              | Lire, dans l'ordre                                                                            |
-| -------------------------------------------------- | --------------------------------------------------------------------------------------------- |
-| un lecteur vidéo HLS dans une page                 | § 6 « Lire », § 5, puis [`references/api.md`](references/api.md) « Lecteur vidéo »            |
-| le son d'un lecteur (vidéo ou radio) : vumètre     | § 4, § 5, puis `references/api.md` « Lecteur »                                                |
-| désentrelacer une vidéo dans le navigateur         | § 6 « Au client », puis `references/api.md` « `nodefony/media/web/video` »                    |
-| une console, une écoute de contrôle, un mix-minus  | § 3, § 4, puis `references/api.md` « Console » — et § 7 avant de dire « fait »                |
-| relire un enregistrement TS (serveur et lecteur)   | § 6 « Servir un enregistrement », puis `references/api.md` « `nodefony/media/server` »        |
-| servir un direct en HLS (régie, diffusion)         | § 6 « Servir un direct » (`createHlsLiveRelay`), § 7 (sonder la SOURCE), puis `ffmpeg.md` § 7 |
-| écrire un manifeste, réparer un segment d'entrée   | § 6 « Par la lib », puis `references/api.md` « `nodefony/media/format` »                      |
-| « pas de son », « image figée », « son en retard » | § 5 (navigateur) ou § 6 (flux) ; puis le script du § 7 qui constate                           |
-| « direct en pause qui saute », « zap lent »        | § 6 « Lire », puis `references/video.md` « Le direct »                                        |
-| un guide, un menu par-dessus le lecteur (TV, PC)   | § 6 « Par-dessus le lecteur »                                                                 |
-| un chiffre de performance à annoncer               | [`references/mesures.md`](references/mesures.md) avant de mesurer quoi que ce soit            |
+| Tâche                                              | Lire, dans l'ordre                                                                                         |
+| -------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| un lecteur vidéo HLS dans une page                 | § 6 « Lire », § 5, puis [`references/api.md`](references/api.md) « Lecteur vidéo »                         |
+| le son d'un lecteur (vidéo ou radio) : vumètre     | § 4, § 5, puis `references/api.md` « Lecteur »                                                             |
+| désentrelacer une vidéo dans le navigateur         | `references/lecteur.md` « Au client », puis `references/api.md` « `nodefony/media/web/video` »             |
+| une console, une écoute de contrôle, un mix-minus  | § 3, § 4, puis `references/api.md` « Console » — et § 7 avant de dire « fait »                             |
+| relire un enregistrement TS (serveur et lecteur)   | `references/lecteur.md` « Servir un enregistrement », puis `references/api.md` « `nodefony/media/server` » |
+| servir un direct en HLS (régie, diffusion)         | `references/lecteur.md` « Servir un direct », § 7 (sonder la SOURCE), puis `ffmpeg.md` § 7                 |
+| écrire un manifeste, réparer un segment d'entrée   | `references/lecteur.md` « Servir un enregistrement », puis `references/api.md` « `nodefony/media/format` » |
+| « pas de son », « image figée », « son en retard » | § 5 (navigateur) ou `references/lecteur.md` (flux) ; puis le script du § 7 qui constate                    |
+| « direct en pause qui saute », « zap lent »        | § 6 « Lire », puis `references/video.md` « Le direct »                                                     |
+| un guide, un menu par-dessus le lecteur (TV, PC)   | `references/lecteur.md` « Par-dessus le lecteur »                                                          |
+| lire les pistes d'un MP4, écrire un MP4 fragmenté  | § 3 « Les conteneurs », § 5 « Conteneurs », puis `references/api.md` « Les conteneurs »                    |
+| des sous-titres : les montrer, les écrire          | § 6 « Lire » (sous-titres), puis `references/api.md` « Les sous-titres »                                   |
+| un chiffre de performance à annoncer               | [`references/mesures.md`](references/mesures.md) avant de mesurer quoi que ce soit                         |
 
-## 2. Huit entrées, deux natures
+## 2. Seize entrées, deux natures
 
-| Entrée                              | Nature                                     | Contient                                                                                                                                 |
-| ----------------------------------- | ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| `nodefony/media`                    | **isomorphe** — Node ET navigateur, 0 DOM  | types, unités, loi des faders, politique par `kind`, LUFS, pistes et langues, rendus HLS, programmes                                     |
-| `nodefony/media/format`             | **isomorphe** — des octets, 0 DOM, 0 Node  | manifestes HLS, paquets MPEG-TS et segment d'entrée, en-têtes H.264, détection et réassemblage PAFF                                      |
-| `nodefony/media/server`             | **isomorphe** — ECMAScript + Fetch, 0 Node | `createHlsAssistant`, `openTsVod` : une VOD HLS tirée d'un TS ; `createHlsLiveRelay` : le direct d'un encodeur, au contrat du lecteur    |
-| `nodefony/media/web`                | **navigateur seul** (Web Audio)            | session, moteur, graphe, console, points de mesure, son du lecteur, vumètres, `MediaService`                                             |
-| `nodefony/media/web/video`          | **navigateur seul** (WebGL)                | désentrelacement `bwdif` sur le GPU                                                                                                      |
-| `nodefony/media/web/player`         | **navigateur seul** (MSE ou HLS natif)     | `createPlayer` : lecture HLS (hls.js chargé à la demande, ou natif), relances, chien de garde, pistes, différé, chronologie, `probePaff` |
-| `nodefony/media/web/player/element` | **navigateur seul** (Custom Elements)      | `defineNodefonyPlayer()` : `<nodefony-player>`, au contrat `HTMLVideoElement`, clavier et télécommande                                   |
-| `nodefony/media/testing`            | **isomorphe** — pour les tests             | signaux de référence déterministes (sinus, bruit) et mesures de saut, pour tester TA chaîne de son                                       |
+| Entrée                              | Nature                                     | Contient                                                                                                                                                                                                                                                              |
+| ----------------------------------- | ------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `nodefony/media`                    | **isomorphe** — Node ET navigateur, 0 DOM  | types, unités, loi des faders, politique par `kind`, LUFS, pistes et langues, rendus HLS, programmes                                                                                                                                                                  |
+| `nodefony/media/format`             | **isomorphe** — des octets, 0 DOM, 0 Node  | manifestes HLS, paquets MPEG-TS et segment d'entrée, en-têtes H.264, détection et réassemblage PAFF                                                                                                                                                                   |
+| `nodefony/media/format/core`        | **isomorphe** — des octets, 0 DOM, 0 Node  | le socle des conteneurs : contrat (`IByteSource`, `IDemuxer`, `IMuxer`, pistes, échantillons), `FormatError`, bornes, chaînes de codec                                                                                                                                |
+| `nodefony/media/format/mp4/demux`   | **isomorphe** — des octets, 0 DOM, 0 Node  | `Mp4Demuxer` : les pistes d'un MP4 (progressif ou fragmenté), leurs échantillons compressés et la configuration WebCodecs de chacune                                                                                                                                  |
+| `nodefony/media/format/mp4/mux`     | **isomorphe** — des octets, 0 DOM, 0 Node  | `Mp4Muxer` : un MP4 fragmenté, audio, vidéo et métadonnées horodatées, tout codec de sa table ; en fichier ou en segments fermés (`ISegmentSink`, D17)                                                                                                                |
+| `nodefony/media/record`             | **isomorphe** — ECMAScript + Fetch, 0 Node | `segmentRecorder` : segments et manifeste HLS `EVENT` déposés sur un support (`IRecordingTarget`), file bornée, reprise ; `httpTarget` (`PUT`)                                                                                                                        |
+| `nodefony/media/server`             | **isomorphe** — ECMAScript + Fetch, 0 Node | `createHlsAssistant`, `openTsVod` : une VOD HLS tirée d'un TS ; `createHlsLiveRelay` : le direct d'un encodeur, au contrat du lecteur                                                                                                                                 |
+| `nodefony/media/web`                | **navigateur seul** (Web Audio)            | session, moteur, graphe, console, points de mesure, son du lecteur, vumètres, `MediaService`                                                                                                                                                                          |
+| `nodefony/media/web/video`          | **navigateur seul** (WebGL)                | désentrelacement `bwdif` sur le GPU                                                                                                                                                                                                                                   |
+| `nodefony/media/web/spatial`        | **navigateur** (Web Audio), géométrie pure | placer une source au casque (HRTF), en stéréo ou sur 5.1/7.1 (VBAP) ; diffuser une stéréo sur un ampli multicanal ; refus codés                                                                                                                                       |
+| `nodefony/media/web/spatial/ui`     | **navigateur** (canvas 2D), géométrie pure | la fenêtre de placement : peintre (tête, enceintes, palets) et gestes (glisser, double-clic, clavier réglable, ARIA), sans framework                                                                                                                                  |
+| `nodefony/media/web/player`         | **navigateur seul** (MSE ou HLS natif)     | `createPlayer` : HLS (hls.js à la demande, ou natif) ou fichier, relances, chien de garde, pistes, sous-titres, différé, `probePaff`                                                                                                                                  |
+| `nodefony/media/web/player/element` | **navigateur seul** (Custom Elements)      | `defineNodefonyPlayer()` : `<nodefony-player>`, au contrat `HTMLVideoElement`, clavier et télécommande                                                                                                                                                                |
+| `nodefony/media/web/capture`        | **navigateur seul** (WebCodecs)            | `createMp4Capture` : son d'un nœud, image d'une `<video>` ou d'un canvas, sous-titres tapés, en UN MP4 (AAC, Opus en repli ; H.264) ; `fileSystemSink`, `memorySink`                                                                                                  |
+| `nodefony/media/web/container`      | **navigateur seul** (WebCodecs)            | `openContainerSource` : chaque piste audio d'un MP4 en `AudioNode` pour `addStrip` ; un compteur commun (0 trame d'écart), saut exact, rééchantillonnage ; `openLiveAudio` : le son d'un direct MSE décodé et calé sur l'image (Safari, où l'élément rend du silence) |
+| `nodefony/media/testing`            | **isomorphe** — pour les tests             | signaux de référence déterministes (sinus, bruit) et mesures de saut, pour tester TA chaîne de son                                                                                                                                                                    |
 
 Le serveur importe `nodefony/media` pour **parler le même vocabulaire** que le navigateur (pistes,
 niveaux à l'échelle de l'élément `level` de GStreamer), `nodefony/media/format` pour écrire ses
 manifestes et préparer ses segments, `nodefony/media/server` pour servir un enregistrement au
-lecteur. Il n'importe jamais `media/web`, `media/web/video` ni `media/web/player`.
+lecteur. Il n'importe jamais `media/web`, `media/web/video` ni `media/web/player` ;
+`media/web/spatial` se charge sans DOM, pour vérifier une scène (dispositions, positions) avec les
+mêmes codes que le navigateur.
 `nodefony/media/server` n'ouvre aucun fichier et ne lance aucun processus : les octets et un
 éventuel ré-encodage viennent de l'application.
 
 Des entrées **séparées** : chacune ne pèse que ce qu'elle contient. Un lecteur audio n'importe
-ni les formats ni le désentrelaceur ; le lecteur vidéo (`web/player`) ne tire ni la console son
+ni les formats ni le désentrelaceur ; qui lit un MP4 ne paie pas son écriture, et inversement ; le lecteur vidéo (`web/player`) ne tire ni la console son
 ni le désentrelaceur — l'application les branche (`attach`, `canvasRenderer`) ; hls.js n'est
 chargé qu'au premier lecteur qui en a besoin. Ne les réexporte pas d'un module commun.
 
@@ -93,7 +101,9 @@ leur tampon en place** (`prepareEntry`, `entrySegment`, `alignAdts`, `nullPacket
 une copie si l'original doit rester intact (cache, fichier projeté en mémoire).
 
 **Aucun framework d'interface** : la lib appelle Web Audio et le DOM ; Svelte, Vue ou React
-l'appellent, elle ne les connaît pas (§ 5).
+l'appellent, elle ne les connaît pas (§ 5). `<nodefony-player>` est un **Web Component** (élément
+personnalisé, HTML standard) : la même balise dans tous les fronts, sans adaptateur — ce qu'il
+faut dans chacun : `references/api.md`, « Dans chaque front ».
 
 Vérifie d'abord que la version installée déclare ces entrées (`exports` de
 `node_modules/nodefony/package.json`) : sans elles, ce skill décrit une lib que l'application n'a
@@ -103,19 +113,23 @@ Chaque export, avec sa signature : [`references/api.md`](references/api.md).
 
 ## 3. Quel besoin → quelle façade
 
-| Tu veux…                                                                | La façade                                                                                  |
-| ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
-| le son d'un `<video>`/`<audio>` : vumètre, spectre, LUFS, normalisation | `composeMedia(kernel)` → `media.audio`, `media.meters`                                     |
-| proposer les langues (VF, VO, audiodescription)                         | `trackLabel`, `preferredTrack`, `parseAudioRenditions` ; `media.announceTrack()`           |
-| basculer entre programmes en fondu                                      | `createProgramSelector(ctx, { fadeMs })` → `add(id, node, group?)`, `select(id)`           |
-| écouter en contrôle sans ouvrir de micro                                | `createMonitor(ctx, programs)` → `output`, `selector`, `read(id, out)`                     |
-| une console : tranches, sous-groupes, auxiliaires, solo PFL/AFL         | `createConsole(graph)` → `addChannel(id, { kind, … })`                                     |
-| envoyer le mix ailleurs (WebRTC, enregistreur)                          | `console.addOutput(id, "master", { layout: "stereo" })` → `.stream`                        |
-| un retour sans sa propre voix (N-1)                                     | `console.createMixMinus(id, { from, exclude })`                                            |
-| baisser la musique quand quelqu'un parle                                | `console.channel(id).duck({ by: [idVoix], depthDb })` — tranche `music` seulement          |
-| savoir si quelqu'un parle                                               | `await createVoiceActivityTap(ctx, from)` → `speaking`, `onChange`                         |
-| enregistrer un mix                                                      | `createRecorderTap(ctx, from)` → `start()`, `await stop()` ; `recordingType()` : le format |
-| un routage à toi                                                        | `createAudioEngine(bus)` → `attachSource`, `createBus`, `connect`                          |
+| Tu veux…                                                                | La façade                                                                                                                            |
+| ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| le son d'un `<video>`/`<audio>` : vumètre, spectre, LUFS, normalisation | `composeMedia(kernel)` → `media.audio`, `media.meters`                                                                               |
+| proposer les langues (VF, VO, audiodescription)                         | `trackLabel`, `preferredTrack`, `parseAudioRenditions` ; `media.announceTrack()`                                                     |
+| basculer entre programmes en fondu                                      | `createProgramSelector(ctx, { fadeMs })` → `add(id, node, group?)`, `select(id)`                                                     |
+| écouter en contrôle sans ouvrir de micro                                | `createMonitor(ctx, programs)` → `output`, `selector`, `read(id, out)`                                                               |
+| une console : tranches, sous-groupes, auxiliaires, solo PFL/AFL         | `createConsole(graph)` → `addChannel(id, { kind, … })`                                                                               |
+| envoyer le mix ailleurs (WebRTC, enregistreur)                          | `console.addOutput(id, "master", { layout: "stereo" })` → `.stream`                                                                  |
+| un retour sans sa propre voix (N-1)                                     | `console.createMixMinus(id, { from, exclude })`                                                                                      |
+| baisser la musique quand quelqu'un parle                                | `console.channel(id).duck({ by: [idVoix], depthDb })` — tranche `music` seulement                                                    |
+| savoir si quelqu'un parle                                               | `await createVoiceActivityTap(ctx, from)` → `speaking`, `onChange`                                                                   |
+| enregistrer un mix                                                      | `createRecorderTap(ctx, from)` → `start()`, `await stop()` ; avec image et sous-titres en MP4 : `createMp4Capture` (`…/web/capture`) |
+| un routage à toi                                                        | `createAudioEngine(bus)` → `attachSource`, `createBus`, `connect`                                                                    |
+| une console spatialisée (casque, 5.1, 7.1)                              | `createConsole(graph, { spatial: consolePlacement })` → `listen("hrtf" \| "speakers" …)`                                             |
+| placer une tranche autour de l'auditeur                                 | `console.channel(id).place({ azimuth, distance?, elevation? })`                                                                      |
+| la fenêtre où l'on glisse les sources                                   | `createPlacementController({ canvas, … }, { mode, sources, onPlace })` (`…/spatial/ui`)                                              |
+| une stéréo sur toutes les enceintes                                     | `console.channel(id).diffuse("front" \| "matrix" \| "all")` — tranche `music` stéréo                                                 |
 
 Et pour l'image et les flux — `nodefony/media/format` (serveur ou navigateur) et
 `nodefony/media/web/video` (navigateur) :
@@ -131,6 +145,21 @@ Et pour l'image et les flux — `nodefony/media/format` (serveur ou navigateur) 
 | savoir si un flux est codé en trames séparées (PAFF)          | `hasFieldPictures(fluxÉlémentaire)` → `true` · `false` · `null` (pas su)                        |
 | fMP4 PAFF pour WebKit en MSE (**pas** Chrome, § 6)            | `readPaffTrack(init)` une fois, puis `mergePaffSegment(piste, segment)` à chaque segment        |
 | désentrelacer une `<video>` à l'écran                         | `deinterlace(video, canvas, { onFailure, …options })` → `stop()`, `status()`, `setFieldOrder()` |
+
+Et pour les conteneurs — `nodefony/media/format/core`, `…/mp4/demux`, `…/mp4/mux` (serveur ou
+navigateur). Un **conteneur** range des pistes (MP4, Matroska, WAV…), un **codec** les compresse
+(PCM, Opus, H.264…) ; ces entrées ouvrent et fabriquent des conteneurs, **jamais un codec** :
+décoder revient à WebCodecs (`AudioDecoder`, `VideoDecoder`) ou à ffmpeg.
+
+| Tu veux…                                                       | La façade                                                                                      |
+| -------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| savoir ce que contient un MP4 (pistes, codecs, durée, langues) | `await new Mp4Demuxer(source).open()` → `tracks`, `durationS`, `tags`, `notes`                 |
+| les échantillons d'une piste, à donner à WebCodecs             | `demuxer.samples({ tracks: [id] })` ; `track.config` se passe tel quel à `decoder.configure()` |
+| se placer à un instant                                         | `await demuxer.seek(s)` → l'instant réel de l'image clé ; `samples()` repart de là             |
+| un fichier du serveur comme source ou cible                    | `await fileByteSource(handle)`, `fileByteSink(handle)` (`nodefony/media/server`)               |
+| un tampon en mémoire comme source                              | `bytesSource(uint8array)`                                                                      |
+| écrire un MP4 fragmenté (prise, export, scène)                 | `new Mp4Muxer(sink)` → `addTrack(piste)`, `start()`, `write(échantillon)`…, `finish()`         |
+| changer de codec à l'écriture                                  | changer `config.codec` (et sa `description`) ; rien d'autre                                    |
 
 Et pour lire et servir — `nodefony/media/web/player`, `…/player/element` (navigateur) et
 `nodefony/media/server` (serveur) :
@@ -148,6 +177,12 @@ Et pour lire et servir — `nodefony/media/web/player`, `…/player/element` (na
 - **Ne crée jamais ton propre `AudioContext`.** Un élément n'a qu'UNE
   `MediaElementAudioSourceNode` dans toute sa vie : un second contexte le rend muet pour le
   premier. Le contexte de la page est `media.audio.engine.session.context`.
+- **`null` est obligatoire sans kernel** (`composeMedia()` ne compile pas, ADR-0007 D7 : un
+  kernel oublié ferait un second service, donc un second contexte). **`composeMedia(null)` crée
+  un service NEUF à chaque appel** (rien ne le retient) :
+  l'appeler une fois, dans un module partagé (`export const media = composeMedia(null)`), sinon
+  deux `AudioContext`. Et `await media.audio.close()` en quittant : aucun `onTerminate` ne le fait.
+  Avec un kernel, `composeMedia(kernel)` rend toujours le même et le ferme avec le kernel.
 - **`engine.graph` vaut `null` avant le premier `unlock()`** : `createConsole(graph)` se construit
   DANS le geste, après `unlock()`, jamais au chargement du module.
 - **Une sortie en flux est MONO par défaut** (`addOutput`, `createMixMinus`) : demander
@@ -266,6 +301,8 @@ const stop = media.meters.subscribe((frame, clipping) => {
   connexion tierce (OAuth) perd `window.opener`.
 - **Multipiste** (plusieurs `AudioBufferSourceNode` à jouer ensemble) : tous démarrés au MÊME
   `when` ; une piste plus courte se complète de silence, sinon `loopEnd` coupe sur la plus courte.
+- **Un MP4 fragmenté dont un `traf` texte remonte loin derrière l'image fige VLC 3.0** (« buffer
+  deadlock », mesuré) : `createMp4Capture` écrit les phrases au fil des fragments, `maxS` au plus.
 
 **Dans un composant** (Svelte, Vue, React) : le service vit dans un **module**, pas dans le
 composant — il survit aux changements d'écran. Le composant appelle `unlock()` dans son gestionnaire
@@ -280,6 +317,9 @@ jamais un état réactif mis à jour à chaque image. Profils, à passer à
   (~450 changements par seconde mesurés), LUFS (~23 par seconde). Texte rafraîchi au plus
   4 fois par seconde, dans des boîtes de taille fixe ; couleurs du thème lues une fois
   (`readTheme`), pas à chaque image ; le bloc des vumètres en `isolation: isolate`.
+- **Spatialisation** (placement, dispositions, fenêtre) et **conteneurs** (PCM, FLAC, amorçage,
+  ordre des canaux, échantillons-vues, sous-titres) : leurs pièges sont dans
+  [`references/pieges.md`](references/pieges.md) — à lire avant d'y toucher.
 - **Démontage** : `disconnect()` d'un câble absent lève `InvalidAccessError` et interrompt la
   suite du démontage. Retirer par les méthodes de la lib (`removeChannel`, `remove()`,
   `dispose()`), idempotentes ; ne pas débrancher ses nœuds à la main.
@@ -328,8 +368,8 @@ const el = document.querySelector("nodefony-player"); // typé : INodefonyPlayer
 el?.addEventListener("error", (e) => showError(e.detail.reason)); // définitive, sans bulle
 ```
 
-- **Attributs** : `src`, `live`, `entry`, `paff`, `audio-lang`, `autoplay`, `muted`, `controls`,
-  `keep-frame`.
+- **Attributs** : `src`, `type`, `live`, `entry`, `paff`, `audio-lang`, `autoplay`, `muted`,
+  `controls`, `keep-frame`.
   Les réglages riches passent par la propriété `options` (`timeshift`, `retries`, `hlsConfig`…).
   Un attribut (sauf `muted` et `controls`) ou `options` changé reconstruit le lecteur au
   microtâche suivant ; `load()` le fait tout de suite. Le détail : [`references/api.md`](references/api.md) « Lecteur vidéo ».
@@ -346,6 +386,11 @@ el?.addEventListener("error", (e) => showError(e.detail.reason)); // définitive
   puis `reload()` à la reprise.
 - **Langue** : `audio-lang` dès le départ ; `setAudioTrack(id | langue)` bascule à chaud.
   Chrome n'a pas `video.audioTracks` : lire `state.audioTracks`.
+- **Un fichier MP4 et ses sous-titres** : `src` hors `.m3u8` (ou `type="video/mp4"`) → moteur
+  `file`. Chrome ne montre PAS seul une piste `tx3g` (mesuré) : la lib la lit et la pose ;
+  `state.textTracks`, `setTextTrack(id | langue | null)`. Il faut un serveur à plages (`206`) et,
+  hors origine, `Access-Control-Expose-Headers: Content-Range` — sinon pas de sous-titres, sans
+  erreur (mesuré). HLS : pas de sous-titres.
 - **Désentrelacer** : `el.canvasRenderer = (video, canvas) => deinterlace(video, canvas, …)` ; le
   canvas prend le format d'affichage (`videoWidth / videoHeight`, pixels non carrés compris),
   `--nodefony-player-aspect` le force.
@@ -359,244 +404,19 @@ el?.addEventListener("error", (e) => showError(e.detail.reason)); // définitive
 - **Borne dédiée** (télévision, kiosque) sans personne pour un geste : le navigateur se lance avec
   `--autoplay-policy=no-user-gesture-required` — un réglage de déploiement, pas de la lib.
 
-### Par-dessus le lecteur : guide, menus — télécommande, pointeur, plein écran
+### Le reste : [`references/lecteur.md`](references/lecteur.md)
 
-Ce que la page pose AU-DESSUS de `<nodefony-player>` est à l'application ; ces pièges ne lèvent
-aucune erreur, ils se voient (constatés sur une borne TV pilotée à la télécommande et au pavé
-tactile, et dans un navigateur d'ordinateur).
+| Tu veux…                                                                      | Section de `references/lecteur.md` |
+| ----------------------------------------------------------------------------- | ---------------------------------- |
+| un guide, un menu par-dessus le lecteur (télécommande, pointeur, plein écran) | « Par-dessus le lecteur »          |
+| savoir ce qu'un lecteur refuse (HE-AAC, PAFF, sans IDR, CORS…)                | « Ce que les lecteurs refusent »   |
+| servir un enregistrement TS (`createHlsAssistant`)                            | « Servir un enregistrement »       |
+| servir un direct (`createHlsLiveRelay`)                                       | « Servir un direct »               |
 
-- **Plein écran = un seul élément affiché.** Le navigateur ne montre plus que l'élément passé à
-  `requestFullscreen()` : un guide posé à côté du lecteur disparaît. Le rendre DANS ce cadre
-  (un emplacement prévu par le composant du lecteur), et le fermer sur `fullscreenchange` :
-  Échap fait sortir du plein écran, le navigateur l'impose.
-- **Le repère du `position: fixed` n'est pas toujours l'écran.** `container-type`, `transform`,
-  `filter` — et une animation de `transform` en `animation-fill-mode: both` ou `forwards`, même
-  finie — font d'un ancêtre le repère : la couche se cale sur lui et son `overflow: hidden` la
-  coupe. Couper l'animation tant que la couche est ouverte, ou garder le cadre à la taille de
-  l'écran.
-- **Les raccourcis du lecteur jouent sous la couche.** Un lecteur écoute `keydown` sur `window`
-  (↑ ↓ changent de flux) : la couche écoute en CAPTURE et `stopImmediatePropagation()` ce
-  qu'elle traite. Télécommande : une pile d'intercepteurs, le dernier ouvert passe d'abord.
-- **Une fenêtre à la fois.** Menus, réglages du son et guide qui s'empilent se recouvrent : en
-  ouvrir une ferme l'autre, et toutes se ferment au chargement et en panne. La couche ouverte, le
-  chargement et le bandeau du lecteur se masquent (ils transparaissent sinon).
-- **Le survol déplace le focus sur un VRAI mouvement seulement.** Quand la liste défile sous un
-  pointeur immobile, Chrome renvoie un mouvement aux mêmes coordonnées : l'ignorer, comme tout
-  survol dans les 400 ms qui suivent une touche. Une ligne qui se déplie au survol pousse les
-  autres sous le pointeur, qui en déplie une autre : en cascade.
-- **Deux doigts : additionner les crans.** L'inertie du pavé envoie des dizaines de `wheel` :
-  un pas par 50 à 60 px de `deltaY` cumulé ; un geste horizontal compté une fois par 600 ms.
-  Un geste reste un raccourci : chaque action a sa cible visible (◀ ▶ ▲ ▼ ✕), sinon le pointeur
-  est coincé.
-- **Le pointeur caché à l'inactivité l'est aussi dans la couche** (`cursor: none` du cadre,
-  hérité) : `cursor: auto` à la racine de la couche.
-- **Le focus de la borne** : `:focus`, pas `:focus-visible` — après un clic du pavé,
-  `:focus-visible` est faux et la télécommande perd sa marque.
-- **Tailles lues à 4-5 m** (référence tvOS, écran de 1080 lignes) : texte 29 px, légendes 23 px
-  au moins, titres 38 px. Une unité `min(100vh / 1080, 100vw / 1920)` tient un écran plus haut
-  que 16:9 ; sur un ordinateur (60 cm), 70 % de ces tailles. Les règles globales de l'app (hauteur
-  mini d'un bouton pour le doigt, cadre de bouton) s'appliquent AUSSI dans la couche : des
-  pastilles rondes deviennent des ovales — les remettre à zéro à sa racine.
-- **Appareil faible** (carte ARM) : pas de `backdrop-filter` sur la vidéo ; une page opaque, le
-  son continue.
-
-### Ce que les lecteurs refusent
-
-Un fichier média se sert par `this.renderMediaStream(fichier)` (requêtes `Range` → `206`), jamais
-par un flux écrit à la main ; la sortie d'un processus (ffmpeg en direct) relève du flux d'octets
-du framework. Les deux pages installées :
-
-```bash
-node node_modules/@nodefony/devkit/skills/nodefony-dev/scripts/docs.mjs renderMediaStream
-```
-
-Le lecteur prend hls.js sur **MSE** dès que le navigateur l'a (Safari compris), le HLS natif
-seulement sans lui (iPhone ancien) ; le natif d'Apple lit le TS sans aide, hls.js refuse en
-bloc ce qu'un décodeur signale. **Sonde la source AVANT d'écrire la commande** (`probe.mjs`, § 7) :
-chaque ligne ci-dessous se détecte en une commande, et coûte une demi-journée sinon.
-
-| Le flux…                                    | Le lecteur…                                                                                                                                        | Le geste                                                                                                   |
-| ------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| porte son son en **HE-AAC**                 | remuxé en fMP4 : refusé (`bufferAppendError`) ; en TS, hls.js le lit — mais le premier segment d'un direct neuf peut le bloquer sans erreur fatale | AAC-LC stéréo 48 kHz si l'on remuxe ; en TS, surveiller le démarrage (`ffmpeg.md` § 1)                     |
-| a un codec hors AAC / H.264 (MPEG-2, AC-3…) | ne le décode pas, selon le navigateur                                                                                                              | `MediaSource.isTypeSupported()`, sinon ré-encoder                                                          |
-| est **entrelacé**                           | l'affiche tissé : tout ce qui bouge se dédouble                                                                                                    | au serveur si l'on ré-encode, sinon au client : `deinterlace`                                              |
-| est codé par **trame** (PAFF)               | Chrome : rien (MSE et WebCodecs), en TS comme en fMP4, trames fusionnées ou non ; le HLS natif d'Apple lit le TS copié                             | `probePaff` → `paff=none` → variante ré-encodée au serveur ; `mergePaffSegment` ne sert qu'à WebKit en MSE |
-| n'a **aucune IDR**                          | lecteur natif en TS : son seul                                                                                                                     | fMP4 (init + segments) ; ne pas annoncer `INDEPENDENT-SEGMENTS`                                            |
-| s'ouvre **sans SPS/PPS** devant             | rien jusqu'aux prochains paramètres                                                                                                                | fMP4 (l'init les porte) ou `dump_extra=freq=keyframe`                                                      |
-| son et image ne partent pas ensemble        | remuxé en fMP4 par ffmpeg : son décalé d'autant                                                                                                    | son en TS                                                                                                  |
-| entre sur une image I suivie de MMCO        | MSE, après un saut : `PIPELINE_ERROR_DECODE`                                                                                                       | `prepareEntry` + `entrySegment`, lecteur neuf à chaque saut                                                |
-| est **rejoint en direct** sans IDR          | Chrome, selon l'instant : écran noir ~2 s puis arrêt, ou `PIPELINE_ERROR_DECODE`                                                                   | un nouvel essai ; ne jamais classer le flux PAFF ou cassé sur cette seule erreur                           |
-| vient d'une autre origine                   | hls.js : erreur réseau ; Web Audio : silence                                                                                                       | CORS sur manifestes ET segments (`hls-check.mjs --origin`)                                                 |
-
-### Servir un enregistrement : l'assistant
-
-`createHlsAssistant` sert une VOD HLS tirée d'un fichier MPEG-TS (ou M2TS) et de ses images clés,
-au contrat du lecteur : capacité PAFF (`paff=`), segment d'arrivée réparé (`entry=1&at=`),
-premier segment court (2 s) et segment suivant lu d'avance. Une instance pour l'application, dans
-un service :
-
-```ts
-import { createHlsAssistant } from "nodefony/media/server";
-import type { HlsQuery, IHlsReply } from "nodefony/media/server";
-
-readonly #hls = createHlsAssistant({
-  // `null` : inconnu (404). Les octets viennent de l'application : fichier, disque réseau…
-  open: async (id) => {
-    const rec = await this.recordings.find(id);
-    if (rec === null) return null;
-    return {
-      bytes: { size: rec.size, read: (from, to) => readRange(rec.path, from, to) }, // [from, to) entiers
-      keyframes: rec.keyframes, // { ms, offset }[] croissants : l'index de l'enregistreur
-      packet: 188, // 192 pour un M2TS
-    };
-  },
-});
-
-hls(id: string, file: string, query: HlsQuery, range?: string): Promise<IHlsReply> {
-  return this.#hls.respond(id, file, query, range); // file : `index.m3u8` ou `{n}.ts`
-}
-async remove(id: string): Promise<void> {
-  /* … effacer l'enregistrement … */
-  this.#hls.forget(id); // effacé ou modifié : oublier ce qui en est retenu
-}
-```
-
-Un contrôleur Nodefony ne reçoit pas la `Request` Fetch (donc pas `handle(request)`) : il passe
-ses `@Param`/`@Query` à `respond` et rend une `Response`, ce qu'un contrôleur peut rendre :
-
-```ts
-@route("recording-hls", { path: "/hls/{id}/{file}", method: "GET" })
-async hls(
-  @Param("id") id: string,
-  @Param("file") file: string,
-  @Query("paff") paff?: string,
-  @Query("entry") entry?: string,
-  @Query("at") at?: string,
-  @Headers("range") range?: string, // Safari et l'iPhone lisent les segments par plages
-) {
-  const r = await this.recordings.hls(id, file, { paff, entry, at }, range);
-  return new Response(r.body, { status: r.status, headers: r.headers });
-}
-```
-
-Côté page : `<nodefony-player src="…/hls/42/index.m3u8" entry controls>`.
-
-- **PAFF** : détecté sur le début du fichier (`fieldCoded`). Un navigateur qui déclare `none`
-  (ou rien) reçoit la variante ré-encodée si l'application la fournit (`reencode`, son processus
-  à elle : `references/ffmpeg.md`), sinon la copie — qu'il ne décodera pas dans Chrome.
-- **Cache** : posé par l'assistant (manifeste `no-cache`, segment `private, max-age=3600`,
-  segment d'arrivée `no-store`) — ne pas le réécrire.
-- **Journal** : chaque requête HLS écrit son entrée (~2 lignes ; un direct à deux spectateurs :
-  ~7,7 Mo par heure). En production (format `json`), l'alléger par
-  `log.requestLogger.sampleRate` ou `log.requestLogger.nominal` dans la configuration du kernel.
-
-### Servir un direct : le relais
-
-Un encodeur (ffmpeg, la régie, la diffusion reçue) écrit un direct HLS dans un dossier ;
-`createHlsLiveRelay` le sert au contrat du lecteur. Il réduit les URI des listes à leur nom et y
-recopie `paff=`. Il attend `readySegments` segments avant de donner le premier manifeste. Il
-sert la variante d'une source PAFF (TS ou fMP4) à `none` et la copie fMP4 réassemblée à `merged`, et répare le segment d'arrivée (`entry=1`)
-seulement s'il ne commence pas par une IDR. **Un flux conforme passe octet pour octet** : rien
-n'est lu au-delà des en-têtes.
-
-```ts
-import { readFile } from "node:fs/promises";
-import { join } from "node:path";
-import { createHlsLiveRelay } from "nodefony/media/server";
-import type { ILiveSource } from "nodefony/media/server";
-
-// Le dossier où l'encodeur écrit : le nom du manifeste d'entrée, et ses fichiers par leur nom.
-const folder = (dir: string, playlist: string): ILiveSource => ({
-  playlist,
-  read: (name) => readFile(join(dir, name)).catch(() => null), // absent : null
-});
-
-readonly #live = createHlsLiveRelay({
-  open: async (id) => {
-    const dir = await this.encoders.start(id); // son processus à elle : `references/ffmpeg.md` § 7
-    return dir === null ? null : folder(dir, "master.m3u8");
-  },
-});
-// Encodeur relancé ou arrêté (il renumérote depuis 0) : `this.#live.forget(id)`.
-```
-
-Le contrôleur est celui de l'assistant (ci-dessus) : il passe `@Param("id")`, `@Param("file")`
-et `@Query("paff")`, `@Query("entry")` à `respond`. Côté page :
-`<nodefony-player src="…/live/7/index.m3u8" live entry>`.
-
-Restent à l'application : recevoir le signal (SRT, RTMP, diffusion), le mettre en HLS, compter
-les spectateurs, arrêter l'encodeur. Le réglage d'une régie et ses commandes :
-`references/ffmpeg.md` § 7. Les pièges (quota de flux, spectateur qui attend, segments
-réutilisés) : `references/video.md` « Le direct ». Le HLS natif charge lui-même ses segments, si
-bien que les paramètres du manifeste (`paff=`…) ne les atteignent pas. Le relais les recopie
-donc dans chaque adresse qu'il écrit.
-
-**À la main (`nodefony/media/format`)** : quand le serveur ne passe pas par le relais ni par
-l'assistant, la lib juge et répare les octets sans décoder une image :
-
-```ts
-import {
-  entryKeys,
-  entrySegment,
-  planSegments,
-  prepareEntry,
-  psiOf,
-  videoPidOf,
-  vodPlaylist,
-} from "nodefony/media/format";
-
-// Une fois par enregistrement : `index` = ses images clés ({ ms, offset }), `size` = sa taille.
-const segments = planSegments(index, size, 4000); // ≈ 4 s, chacun ouvert sur une image clé
-const manifest = vodPlaylist(segments, (n) => `seg/${n}.ts`);
-const psi = psiOf(head); // PAT + PMT, lues dans le début du fichier (`head`)
-const videoPid = psi === null ? null : videoPidOf(psi);
-
-// Le segment où le lecteur ENTRE après un déplacement à `atMs` dans le segment `seg` :
-// `bytes` = une COPIE des octets [seg.start, seg.end) du fichier (elle est réécrite).
-const keys = entryKeys(index, seg, atMs).map((offset) => offset - seg.start);
-if (videoPid !== null) {
-  const key = prepareEntry(bytes, videoPid, keys); // null : aucune entrée lisible ici
-  entrySegment(bytes, videoPid, key ?? 0); // 0 : la vidéo reste entière, le son est aligné
-}
-// Répondre : `psi` puis `bytes`. Les segments suivants partent tels quels.
-```
-
-- `prepareEntry` rend `null` si aucune image clé du segment n'est une entrée lisible : la vidéo
-  part entière (rang `0`), le décodeur se calera sur ce qu'il peut.
-- Ces fonctions lisent du TS à paquets de **188 octets** : un M2TS (192) passe d'abord par
-  `stripM2ts`, et un rang dans le segment se convertit (× 188 / 192).
-- La lib n'ouvre aucun fichier et ne construit pas l'index des images clés : il vient de ton
-  enregistreur, ou de `ffprobe` (`references/ffmpeg.md`).
-
-**Au client (`nodefony/media/web/video`)** — quand le serveur copie une vidéo entrelacée :
-
-```ts
-import { deinterlace } from "nodefony/media/web/video";
-
-// Le canvas recouvre la <video>, qui reste dessous et joue le son.
-const handle = deinterlace(video, canvas, {
-  onFailure: (why) => {
-    // "black" : le GPU ne reçoit pas l'image ; "frozen" : la lecture avance sans image neuve.
-    canvas.hidden = true; // rendre l'écran à la <video>
-    handle?.stop();
-  },
-});
-if (handle === null) canvas.hidden = true; // pas de WebGL : la vidéo reste affichée telle quelle
-```
-
-- La vidéo doit être de la **même origine** que la page, ou servie avec CORS et
-  `crossOrigin` posé : sinon WebGL refuse la texture (`status().error`).
-- Le canvas prend la taille de l'image **décodée** : sa mise à l'échelle (et les pixels non
-  carrés) se règle en CSS, pas par `width`/`height`.
-- `stop()` au démontage, toujours : la boucle tient un contexte WebGL.
-- Défaut `lookahead: true` : rendu exact, image en retard d'une image (40 ms) sur le son ;
-  `lookahead: false` supprime le retard. Sur une machine lente la qualité descend seule
-  (`adaptive`) ; `status()` dit ce qui tourne réellement (`algorithm`, `rate`, `clock`, `cpuMs`).
-
-Le détail, les causes et ce qui est mesuré ou seulement constaté :
-[`references/video.md`](references/video.md). Les commandes ffmpeg, option par option :
-[`references/ffmpeg.md`](references/ffmpeg.md). Le même travail côté GStreamer :
-[`references/gstreamer.md`](references/gstreamer.md).
+Deux règles avant d'ouvrir le détail : un fichier média se sert par
+`this.renderMediaStream(fichier)` (plages → `206`), jamais par un flux écrit à la main ; et
+**sonde la source AVANT d'écrire la commande** (`probe.mjs`, § 7) — chaque refus se détecte en une
+commande, et coûte une demi-journée sinon.
 
 ## 7. Prouver que c'est fait
 
@@ -614,96 +434,81 @@ node node_modules/@nodefony/devkit/skills/nodefony-media/scripts/levels.mjs voix
 node node_modules/@nodefony/devkit/skills/nodefony-media/scripts/hls-check.mjs https://hote/live/index.m3u8 --live 2
 ```
 
-| Script             | Répond à                                                                                                     | À savoir                                                                                              |
-| ------------------ | ------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------- |
-| `probe.mjs`        | pistes, langues et rôles, codecs à risque, entrelacement, PAFF, IDR ou non, SPS/PPS absents, écart son/image | lit un ÉCHANTILLON (`--frames`, 250 images) ; `warnings` donne le geste                               |
-| `decode-check.mjs` | le décodeur se plaint-il ? erreurs regroupées et comptées                                                    | juger un SEGMENT servi, pas une capture coupée ; `--init` pour un `.m4s` ; `--duration` sur un direct |
-| `levels.mjs`       | crête, RMS, LUFS, crête vraie de référence, pour étalonner un vumètre de la lib                              | silence = `"-inf"` ; `--stream 0:a:m:language:fra` choisit la piste                                   |
-| `hls-check.mjs`    | le manifeste respecte-t-il la RFC 8216 ? chaque défaut cite sa section                                       | `--live N` en direct, `--origin` pour CORS ; ne décode rien                                           |
+| Script                              | Répond à                                                                                                     | À savoir                                                                                              |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------- |
+| `probe.mjs`                         | pistes, langues et rôles, codecs à risque, entrelacement, PAFF, IDR ou non, SPS/PPS absents, écart son/image | lit un ÉCHANTILLON (`--frames`, 250 images) ; `warnings` donne le geste                               |
+| `decode-check.mjs`                  | le décodeur se plaint-il ? erreurs regroupées et comptées                                                    | juger un SEGMENT servi, pas une capture coupée ; `--init` pour un `.m4s` ; `--duration` sur un direct |
+| `levels.mjs`                        | crête, RMS, LUFS, crête vraie de référence, pour étalonner un vumètre de la lib                              | silence = `"-inf"` ; `--stream 0:a:m:language:fra` choisit la piste                                   |
+| `hls-check.mjs`                     | le manifeste respecte-t-il la RFC 8216 ? chaque défaut cite sa section                                       | `--live N` en direct, `--origin` pour CORS ; ne décode rien                                           |
+| `page-frames.js`, `frame-clocks.js` | images d'une `<video>` jamais signalées, blocages de la page ; horloges d'une image                          | à COLLER dans la console du navigateur ; juger une prise : `references/mesures.md`                    |
+| `take-steps.js`                     | une prise découpée par étape, toutes les 5 s : vidéo, page, Worker, écritures, file de l'encodeur            | à COLLER dans la console du navigateur AVANT REC                                                      |
 
 Sur un direct, borne toujours la lecture (`--duration`, `--frames`) : sans fin de flux, ffmpeg ne
 rend jamais la main (les scripts coupent à 120 s, `--timeout`).
 
 Et dans l'application :
 
-- **Sous Node, rendu réel** : `node-web-audio-api` (devDependency, version exacte) rend le graphe
-  dans un `OfflineAudioContext` — passer la fabrique par `createContext`. Un test de fondu doit
-  **tomber** si l'on remplace la rampe par un saut : mesurer le plus grand écart entre deux
-  échantillons voisins du rendu. Ni `<audio>`/`<video>` (pas de `MediaElementAudioSourceNode`), ni
-  `MediaRecorder` n'existent sous Node. Les pièges de `node-web-audio-api` (2.2.0) :
-  - l'importer par son nom (`from "node-web-audio-api"`) ; ses classes sont typées comme celles
-    du DOM. `AudioWorkletNode` n'est pas global : le poser (`vi.stubGlobal`) pour le code qui
-    l'attend ;
-  - `getChannelData()` rend une vue que le moteur peut libérer ou réécrire : copier par
-    `copyFromChannel()` avant de mesurer ;
-  - `OfflineAudioContext.suspend(t)` est parfois rejeté (enregistrement asynchrone : attendre
-    ~20 ms, réessayer), ou échoue EN SILENCE — le geste programmé n'a pas lieu : refaire la
-    scène (trois fois au plus), ne jamais juger un rendu dont un geste a manqué ;
-  - les messages vers le port d'un worklet arrivent en retard : attendre l'accusé du processeur
-    avant `startRendering()` ou `resume()` ;
-  - un geste posé pile sur une frontière de bloc (128 trames) cache un saut : décaler ; un témoin
-    « aveugle » se fait sur UN son (plusieurs sons s'annulent) ; un test anti-clic d'égaliseur se
-    fait sur une COUPE (le clic y est, pas à la montée) ;
-  - le code d'un processeur de worklet, chargé par `blob:`, échappe à la couverture : appeler le
-    processeur directement avec un `AudioWorkletGlobalScope` factice ;
-  - un rendu lourd dépasse les 5 s par défaut d'un test : délai de 30 s.
-- **Au navigateur**, ce que Node ne prouve pas : élément branché, politique de lecture automatique,
-  `AudioWorklet`, session (`unlock()` avec et sans geste), lecteur vidéo — avec `nodefony-browser`.
-  Les pièges d'un banc :
-  - `element.click()` en JavaScript n'est PAS une activation : `unlock()` reste `suspended`,
-    `play()` avec le son rejette. Un vrai geste : le clic du pilote, ou CDP
-    `Input.dispatchMouseEvent` ; pour le plein écran, CDP `Runtime.evaluate` avec
-    `userGesture: true` ;
-  - ouvrir une vraie page de l'application en `http://127.0.0.1` : `about:blank` n'a pas
-    `VideoDecoder` ; `https://localhost` a échoué là où `127.0.0.1` passe (cause **supposée** :
-    `::1`) ; une page d'erreur (`default-src 'none'`) ou `data:` bloque le média ;
-  - ne pas contourner la CSP (`bypassCSP`) : un refus de production passerait inaperçu ;
-  - un avertissement de console fait échouer le banc ; tester le build SERVI, pas seulement le
-    serveur de développement (un `.wasm` servi en développement peut répondre 404 en production :
-    extensions de la route des statiques) ;
-  - un banc qui empaquette lui-même ses modules définit `process.env.NODE_ENV`, absent du
-    navigateur ;
-  - **sans écran ≠ cible** : Chrome sans écran décode en logiciel, dessine sur le processeur, a
-    parfois une horloge audio figée et une sortie muette ; le vrai Chrome essaie le décodeur
-    matériel puis le logiciel. Un refus de décodage se juge dans le vrai navigateur, par
-    `chrome://media-internals` (ou DevTools, onglet Media), seul juge.
+- **Sous Node, rendu réel** (`node-web-audio-api`, `OfflineAudioContext`) et **au navigateur**
+  (ce que Node ne prouve pas : élément branché, lecture automatique, worklet, session, lecteur) :
+  les pièges de chaque banc sont dans [`references/mesures.md`](references/mesures.md) « Prouver
+  sous Node et au navigateur ». Un test de fondu doit **tomber** si l'on remplace la rampe par un
+  saut.
+- **Un conteneur** (lire ou écrire une boîte MP4, ajouter un codec) : la syntaxe se vérifie
+  MÉCANIQUEMENT contre `references/mpeg/` — l'outil de test de la lib
+  (`tests/fixtures/isoSyntax.ts`, `clientMediaMp4Syntax.test.ts`) relit chaque boîte écrite :
+  code, conteneur, version, drapeaux, taille ; une boîte que le JSON ne décrit pas (spec de
+  codec, 3GPP) se vérifie contre sa spec, section citée dans le test. La lecture se prouve sur
+  les **fichiers de conformité MPEG** (`node tests/fixtures/mpegConformance.ts` les télécharge,
+  commit épinglé, md5 ; `clientMediaMp4Conformance.test.ts` les compare à
+  `ffprobe -show_packets`) et sur des fixtures ffmpeg — ffmpeg est un témoin, pas la norme.
 - **Sur la cible** : un vumètre qui bouge ne prouve pas le son. Écouter.
 - Un chiffre de performance ne vaut que par son protocole : [`references/mesures.md`](references/mesures.md).
 
 ## 8. Les normes
 
-Une affirmation sur un format se vérifie dans sa norme. RFC 8216 (HLS) et son brouillon de
-2e édition, RFC 6381 (`codecs`), RFC 6464 (niveau audio RTP), RFC 2326 (RTSP) sont **hors ligne**
-dans `references/rfc/` ; H.264, MPEG-TS, MP4, AAC, BS.1770 et les specs W3C sont référencées, avec
-les phrases normatives qui ont coûté cher : [`references/normes.md`](references/normes.md). Chaque
-référence dit ce qui y est **vérifié** (texte fourni, commande rejouée) et ce qui n'est que
-**constaté** sur un flux réel : ne présente jamais le second comme une règle.
+Une affirmation sur un format se vérifie dans sa norme, **jamais « parce que ffmpeg fait comme
+ça »** : chaque choix de format cite sa norme et sa section ; ce qui ne repose que sur un texte
+non lu se marque « non vérifié ». Index : [`references/normes.md`](references/normes.md). Hors
+ligne, copies non modifiées :
+
+- `references/rfc/` : HLS (RFC 8216 et son brouillon de 2e édition), `codecs` (6381), FLAC
+  (9639), Opus (7845, 8486), Ogg (3533), Matroska (9559), HTTP et ses plages (9110), RTP (6464),
+  RTSP (2326) ;
+- `references/w3c/` : WebVTT, le format d'octets MSE pour ISO BMFF, le registre WebCodecs et
+  l'enregistrement de chaque codec (AVC, HEVC, AAC, FLAC, Opus, PCM, AV1, VP9) ;
+- `references/mpeg/` : la **syntaxe officielle** de chaque boîte MP4, publiée par MPEG (14496-12,
+  -14, -15, -30 ; champs, tailles, versions, conteneurs) — elle fait foi pour la syntaxe ; le SENS
+  des champs reste dans le texte ISO, payant.
+
+Lisibles en ligne, pas copiables : 3GPP TS 26.245 (`tx3g`), les specs de codec dans MP4 (Opus,
+FLAC, AV1, VP9), la spec QuickTime d'Apple. Les normes ISO/IEC sont payantes : jamais de copie
+dans un dépôt. Chaque référence dit ce qui y est **vérifié** (texte lu, commande rejouée) et ce
+qui n'est que **constaté** sur un flux réel : ne présente jamais le second comme une règle.
 
 ## 9. Hors de la lib
 
-- **Le décodage vidéo** : le lecteur (`nodefony/media/web/player`, `<nodefony-player>`) pilote
-  hls.js ou le HLS natif ; le décodeur reste celui du navigateur. Pas de DASH, de DRM, ni de
-  décodeur de secours. Une application qui en branche un (WebAssembly, pour une vidéo que le
-  navigateur refuse) garde le lecteur pour le SON et l'horloge, et passe par trois portes :
-  `hlsConfig.pLoader` (manifeste réécrit en son seul : la variante pointe sur une piste son),
-  `hlsAttach` (l'origine des temps, `INIT_PTS_FOUND` : temps du média = (PTS − `initPTS`) /
-  `timescale`), `frames` (ses images, pour le chien de garde) ; l'image se dessine par
-  `canvasRenderer` de l'élément, calée sur `video.currentTime` ([`references/api.md`](references/api.md)).
-- **Démultiplexer, décoder, encoder** : `nodefony/media/format` lit des en-têtes et réécrit des
-  octets en place ; il ne sort ni image ni échantillon audio. Remuxer et ré-encoder restent
-  l'affaire de ffmpeg (`references/ffmpeg.md`), lancé par l'application — l'assistant serveur
-  n'appelle que son crochet `reencode`.
+- **Le décodage vidéo** : celui du navigateur (hls.js ou HLS natif) ; pas de DASH, de DRM, ni de
+  décodeur de secours. En brancher un (WebAssembly) : `references/video.md` « Un décodeur à soi ».
+- **Décoder, encoder** : aucune entrée ne sort une image ni un échantillon audio DÉCODÉ.
+  `nodefony/media/format` lit des en-têtes et réécrit des octets en place ; `…/format/mp4/demux`
+  rend les échantillons COMPRESSÉS d'un MP4 et la configuration de leur décodeur, `…/mp4/mux` les
+  range dans un MP4 fragmenté. Décoder et encoder : WebCodecs au navigateur, ffmpeg au serveur
+  (`references/ffmpeg.md`), lancé par l'application — l'assistant serveur n'appelle que son
+  crochet `reencode`. Autres conteneurs (Matroska/WebM, WAV, Ogg, MPEG-TS hors HLS) : pas encore.
 - **Ouvrir un fichier, indexer ses images clés** : à l'application. L'assistant
   (`nodefony/media/server`) sert une VOD tirée d'un TS à partir des octets et de l'index qu'elle
-  lui donne (§ 6).
+  lui donne (`references/lecteur.md`).
 - **Le direct** : recevoir le signal (SRT, RTMP, WHIP, diffusion), le mettre en HLS, compter
   les spectateurs : à l'application. La lib relaie ce que l'encodeur écrit
-  (`createHlsLiveRelay`, § 6 « Servir un direct »). LL-HLS et une source distante : pas encore.
-- **H.265, AV1, MPEG-2 vidéo, les groupes de tranches (FMO)** : `format/` ne lit que du H.264 de
-  diffusion ordinaire.
+  (`createHlsLiveRelay`, `references/lecteur.md` « Servir un direct »). LL-HLS et une source distante : pas encore.
+- **H.265, AV1, MPEG-2 vidéo, les groupes de tranches (FMO)** dans le flux : `format/` (HLS,
+  MPEG-TS, PAFF, désentrelacement) ne lit que du H.264 de diffusion ordinaire. Dans un MP4,
+  `format/mp4/*` porte la piste de tous les codecs de sa table (`references/api.md`) — sans
+  jamais lire leur flux.
 
-- **La spatialisation HRTF** et **une façade de conférence** : pas livrées. Ne cherche ni
-  `createConference` ni mode `"hrtf"` — placer une voix se fait par la balance (`pan`) de sa tranche.
+- **Une façade de conférence** : pas livrée. Ne cherche pas `createConference`.
+- **Pas encore** : le signal d'identification des canaux, l'enregistrement de scène (la
+  spatialisation de la console, elle, est livrée : `…/web/spatial`, `…/web/spatial/ui`).
 - **La téléphonie** (DTMF, SIP) : l'affaire d'un autocommutateur et d'un pont WebRTC, pas d'un
   onglet.
 - **La sélection des orateurs** d'une conférence : côté serveur (SFU, extension RTP

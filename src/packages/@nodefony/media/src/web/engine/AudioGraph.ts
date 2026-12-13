@@ -23,7 +23,7 @@
 import { MediaPolicyError } from "../../model/policy";
 import type { ChannelLayout, Gain, SourceKind } from "../../model/types";
 import { RAMP_TAU_S, dbToGain } from "../../model/units";
-import { rampTo } from "./Ramp";
+import { rampAt, rampTo } from "./Ramp";
 
 /**
  * Comment un `<audio>`/`<video>` est nourri, tel que le lecteur le nomme :
@@ -119,6 +119,39 @@ export interface IBus extends IInlet, IOutlet {
   readonly postFader: AudioNode;
   fader(db: Gain): void;
   mute(on: boolean): void;
+  /** Canaux de la somme : 2 au départ (mixage « speakers »). */
+  readonly channels: number;
+  /**
+   * Change les canaux de la somme (1 à 32). Au-delà de deux, aucun mixage
+   * implicite (« discrete ») : une stéréo y garde ses canaux 0 et 1, une
+   * entrée à N canaux les garde tous (ADR média, D14). Franc : à faire quand
+   * les canaux retirés sont muets.
+   */
+  setChannels(count: number): void;
+  /**
+   * Un creux de niveau (D5) : la sortie descend vers zéro, puis remonte
+   * `holdS` secondes plus tard (vers zéro si le bus est coupé). Programmé en
+   * entier dans le moteur : il tient hors ligne comme en temps réel. Le mute
+   * et le fader restent ce qu'ils étaient.
+   */
+  dip(holdS: number): void;
+  /**
+   * Le jumeau stéréo du bus, s'il est ouvert : une seconde somme, à deux
+   * canaux (« speakers »), qui suit le fader et le mute du bus — mais ni ses
+   * creux, ni ses changements de canaux. Ce qu'on y branche est à la charge
+   * de l'appelant (la console y fait le rendu stéréo d'une scène placée).
+   */
+  readonly twin: IBusTwin | null;
+  /** Ouvre le jumeau (ou rend celui qui est ouvert), au fader et au mute du bus. */
+  openTwin(): IBusTwin;
+  /** Ferme le jumeau : ses câbles du graphe et ses nœuds. */
+  closeTwin(): void;
+}
+
+/** Le jumeau stéréo d'un bus ({@link IBus.twin}). */
+export interface IBusTwin extends IInlet, IOutlet {
+  /** Après le fader, avant le mute : le point AFL du jumeau. */
+  readonly postFader: AudioNode;
 }
 
 export interface ISpeakers extends IInlet {
@@ -228,6 +261,28 @@ interface ISourceEntry {
 }
 
 const key = (from: string, to: string) => `${from}\u0000${to}`;
+
+/** Une rampe de {@link rampTo} (τ = `RAMP_TAU_S`), suivie par le calcul. */
+function followRamp(start: number): {
+  at(t: number): number;
+  set(t: number, target: number): void;
+} {
+  let t0 = 0;
+  let from = start;
+  let to = start;
+  const at = (t: number): number =>
+    to + (from - to) * Math.exp(-Math.max(0, t - t0) / RAMP_TAU_S);
+  return {
+    at,
+    set(t, target) {
+      // Une rampe finie (20 τ : l'écart est sous le bit de poids faible)
+      // n'a plus rien à calculer — le cas d'un geste isolé.
+      from = t - t0 > 20 * RAMP_TAU_S ? to : at(t);
+      t0 = t;
+      to = target;
+    },
+  };
+}
 
 /** Seul un contexte temps réel sait lire un flux (et voit le temps passer). */
 const isRealtime = (ctx: BaseAudioContext): ctx is AudioContext =>
@@ -444,6 +499,15 @@ export function createAudioGraph(
       node.connect(gate);
       let faderDb: Gain = 0;
       let muted = false;
+      let channels = 2;
+      let twin:
+        | (IBusTwin & { readonly sum: GainNode; readonly gate: GainNode })
+        | null = null;
+      // Le fader et le mute, suivis à la main : `.value` d'un AudioParam
+      // retarde d'un bloc pendant une rampe, et un jumeau ouvert en cours de
+      // rampe doit partir d'où elle EN EST.
+      const faderLevel = followRamp(1);
+      const muteLevel = followRamp(1);
       const bus: IBus = {
         id,
         role: "bus",
@@ -459,11 +523,73 @@ export function createAudioGraph(
         },
         fader(db) {
           faderDb = Number.isNaN(db) ? 0 : db;
-          rampTo(ctx, node.gain, dbToGain(faderDb));
+          // Le gain et l'horloge, une fois pour les deux sommes.
+          const g = dbToGain(faderDb);
+          const now = ctx.currentTime;
+          rampAt(node.gain, g, now);
+          faderLevel.set(now, g);
+          if (twin !== null) rampAt(twin.sum.gain, g, now);
         },
         mute(on) {
           muted = on;
-          rampTo(ctx, gate.gain, on ? 0 : 1);
+          const g = on ? 0 : 1;
+          const now = ctx.currentTime;
+          rampAt(gate.gain, g, now);
+          muteLevel.set(now, g);
+          if (twin !== null) rampAt(twin.gate.gain, g, now);
+        },
+        get twin() {
+          return twin;
+        },
+        openTwin() {
+          if (twin !== null) return twin;
+          const sum = ctx.createGain();
+          sum.channelCount = 2;
+          sum.channelCountMode = "explicit";
+          sum.channelInterpretation = "speakers";
+          // Là où en est le fader (une rampe en cours : il la rejoint).
+          sum.gain.value = faderLevel.at(ctx.currentTime);
+          rampTo(ctx, sum.gain, dbToGain(faderDb));
+          const mute = ctx.createGain();
+          // Là où en est le mute (une rampe en cours : il la rejoint).
+          mute.gain.value = muteLevel.at(ctx.currentTime);
+          rampTo(ctx, mute.gain, muted ? 0 : 1);
+          sum.connect(mute);
+          twin = {
+            id: `${id}:stéréo`,
+            input: sum,
+            output: mute,
+            postFader: sum,
+            sum,
+            gate: mute,
+          };
+          return twin;
+        },
+        closeTwin() {
+          if (twin === null) return;
+          graph.isolate(twin.id);
+          twin.input.disconnect();
+          twin.output.disconnect();
+          twin = null;
+        },
+        get channels() {
+          return channels;
+        },
+        setChannels(count) {
+          // Le nœud d'abord : s'il refuse (compte hors bornes), le bus ne ment pas.
+          node.channelCount = count;
+          node.channelInterpretation = count > 2 ? "discrete" : "speakers";
+          channels = count;
+        },
+        dip(holdS) {
+          // La rampe de D5 (τ = RAMP_TAU_S), ni plus raide ni plus lente :
+          // au fond, après `holdS`, elle a parcouru holdS / τ constantes.
+          rampTo(ctx, gate.gain, 0);
+          gate.gain.setTargetAtTime(
+            muted ? 0 : 1,
+            ctx.currentTime + holdS,
+            RAMP_TAU_S,
+          );
         },
       };
       buses.set(id, bus);
@@ -474,6 +600,7 @@ export function createAudioGraph(
     removeBus(id) {
       const bus = buses.get(id);
       if (bus === undefined) return;
+      bus.closeTwin();
       graph.isolate(id);
       bus.input.disconnect();
       bus.output.disconnect();

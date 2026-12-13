@@ -1336,6 +1336,7 @@ describe("player — adaptateur natif", () => {
     const stages: string[] = [];
     const h: IEngineHost = {
       tracks: (list) => tracks.push(list),
+      texts: () => undefined,
       levels: () => undefined,
       fatal: (e) => faults.push(e),
       stage: (s) => stages.push(s),
@@ -1361,6 +1362,7 @@ describe("player — adaptateur natif", () => {
       startAt: 90,
       entry: false,
       audioLang: null,
+      text: null,
       timeshift: 0,
     });
     expect(v.src).toBe("/vod.m3u8");
@@ -1398,6 +1400,7 @@ describe("player — adaptateur natif", () => {
       startAt: 30,
       entry: false,
       audioLang: null,
+      text: null,
       timeshift: 0,
     });
     e.unload();
@@ -1410,6 +1413,7 @@ describe("player — adaptateur natif", () => {
       startAt: -1,
       entry: false,
       audioLang: null,
+      text: null,
       timeshift: 0,
     });
     e.destroy();

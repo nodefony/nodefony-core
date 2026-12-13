@@ -47,8 +47,10 @@ export type HlsSettings = Partial<HlsConfig>;
  * (`INIT_PTS_FOUND`) pour caler une image décodée ailleurs sur l'horloge du
  * son, par exemple. Rend de quoi se débrancher ; appelé à la destruction de
  * l'instance. Ne pas piloter hls.js par là : le moteur en reste maître.
+ * Second argument : la classe chargée (`Hls.Events`), pour écouter sans
+ * importer hls.js soi-même.
  */
-export type HlsAttach = (hls: Hls) => (() => void) | void;
+export type HlsAttach = (hls: Hls, Hls: HlsClass) => (() => void) | void;
 
 /** Charge hls.js (version complète : la « light » ignore les pistes son alternatives). */
 export async function loadHls(): Promise<HlsClass> {
@@ -301,7 +303,7 @@ export function createHlsEngine(
       if (request.entry) own.fLoader = entryLoader(HlsCtor, plan);
       const p = new HlsCtor({ ...config, ...own });
       hls = p;
-      detachHls = attachHls?.(p) ?? null;
+      detachHls = attachHls?.(p, HlsCtor) ?? null;
       let recovered = false;
       /** Erreur de décodage : une reprise sur place, puis le lecteur décide. */
       const decodeFailed = (detail: string): void => {
@@ -406,6 +408,8 @@ export function createHlsEngine(
       hls.audioTrack = Number(id);
     },
     latency: () => (hls === null ? null : hls.latency),
+    // Les sous-titres d'un HLS (`EXT-X-MEDIA TYPE=SUBTITLES`) : pas encore (D7).
+    selectText: () => undefined,
     nextSegment(t) {
       for (const s of segments) if (s.start > t + 0.5) return s.start;
       return null;

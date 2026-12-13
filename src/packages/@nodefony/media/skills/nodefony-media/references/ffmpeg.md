@@ -126,10 +126,7 @@ l'enregistrement, et l'assistant la sert par `reencode`. L'index des images clé
 plages, dont chaque entrée commence par une image clé.
 
 ```
-ffmpeg -i enregistrement.ts -map 0:v:0 -vf … -c:v h264_v4l2m2m -g 25 -keyint_min 25 \
-  -map 0:a? -c:a copy -f mpegts pipe:1 \
-| ffmpeg -f mpegts -i pipe:0 -map 0 -c copy -bsf:v dump_extra=freq=keyframe \
-  -f hls -hls_time 1 -hls_playlist_type vod -hls_flags single_file sortie/index.m3u8
+ffmpeg -i enregistrement.ts -map 0:v:0 -vf … -c:v h264_v4l2m2m -g 25 -keyint_min 25 -map 0:a? -c:a copy -f mpegts pipe:1 | ffmpeg -f mpegts -i pipe:0 -map 0 -c copy -bsf:v dump_extra=freq=keyframe -f hls -hls_time 1 -hls_playlist_type vod -hls_flags single_file sortie/index.m3u8
 ```
 
 Chaque `#EXT-X-BYTERANGE:longueur@position` donne une image clé : `position` dans
@@ -228,13 +225,7 @@ segments octet pour octet.
 **SRT** (par défaut : chiffré, retransmet ce qui se perd) — le serveur écoute, la régie appelle :
 
 ```
-ffmpeg -i "srt://0.0.0.0:9000?mode=listener&latency=200000&passphrase=…" \
-  -map 0:v -map 0:a -c copy \
-  -f hls -hls_time 2 -hls_list_size 6 \
-  -hls_flags delete_segments+temp_file+independent_segments \
-  -hls_segment_filename "%v_%05d.ts" \
-  -var_stream_map "v:0,agroup:aud,name:video a:0,agroup:aud,language:fr,name:fr,default:yes a:1,agroup:aud,language:en,name:en" \
-  -master_pl_name master.m3u8 "%v.m3u8"
+ffmpeg -i "srt://0.0.0.0:9000?mode=listener&latency=200000&passphrase=…" -map 0:v -map 0:a -c copy -f hls -hls_time 2 -hls_list_size 6 -hls_flags delete_segments+temp_file+independent_segments -hls_segment_filename "%v_%05d.ts" -var_stream_map "v:0,agroup:aud,name:video a:0,agroup:aud,language:fr,name:fr,default:yes a:1,agroup:aud,language:en,name:en" -master_pl_name master.m3u8 "%v.m3u8"
 ```
 
 **Non essayée ici** : le ffmpeg de la machine du banc n'a pas `libsrt` (`ffmpeg -protocols`
@@ -245,10 +236,7 @@ doit lister `srt`). `latency` se donne en **microsecondes** (200 ms ici).
 servie intacte par le relais :
 
 ```
-ffmpeg -listen 1 -i rtmp://0.0.0.0:1935/live/regie -c copy \
-  -f hls -hls_time 2 -hls_list_size 6 \
-  -hls_flags delete_segments+temp_file+independent_segments \
-  -hls_segment_filename "seg_%05d.ts" live.m3u8
+ffmpeg -listen 1 -i rtmp://0.0.0.0:1935/live/regie -c copy -f hls -hls_time 2 -hls_list_size 6 -hls_flags delete_segments+temp_file+independent_segments -hls_segment_filename "seg_%05d.ts" live.m3u8
 ```
 
 - **L'émetteur coupe, le récepteur s'arrête** (`Input/output error`, normal) et écrit

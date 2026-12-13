@@ -78,6 +78,7 @@ export function createNativeEngine(
     suspend: () => undefined,
     // Aucune piste exposée (`host.tracks([])`) : rien à basculer.
     selectAudio: () => undefined,
+    selectText: () => undefined,
     nextSegment: () => null,
     destroy() {
       unload();

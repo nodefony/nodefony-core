@@ -223,14 +223,24 @@ function analyserBins(signal: Float32Array, fftSize: number): Float32Array {
       0.08 * Math.cos((4 * Math.PI * n) / fftSize);
     x[n] = (signal[n] ?? 0) * w;
   }
+  // TFD directe par table : cos(2πkn/N) = table[(k·n) mod N]. Même résultat
+  // que `Math.cos(2πk/N · n)` (plus exact : l'angle est réduit en entiers), et
+  // ~100 fois plus vite — à 2,6–3,1 s, ce test frôlait le délai de 5 s quand
+  // toute la suite tournait (vu échouer le 2026-12-10).
+  const cos = new Float64Array(fftSize);
+  const sin = new Float64Array(fftSize);
+  for (let m = 0; m < fftSize; m++) {
+    cos[m] = Math.cos((2 * Math.PI * m) / fftSize);
+    sin[m] = Math.sin((2 * Math.PI * m) / fftSize);
+  }
   const bins = new Float32Array(fftSize / 2);
   for (let k = 0; k < bins.length; k++) {
     let re = 0;
     let im = 0;
-    const step = (2 * Math.PI * k) / fftSize;
     for (let n = 0; n < fftSize; n++) {
-      re += (x[n] ?? 0) * Math.cos(step * n);
-      im -= (x[n] ?? 0) * Math.sin(step * n);
+      const m = (k * n) % fftSize;
+      re += (x[n] ?? 0) * (cos[m] ?? 0);
+      im -= (x[n] ?? 0) * (sin[m] ?? 0);
     }
     bins[k] = 20 * Math.log10(Math.hypot(re, im) / fftSize);
   }

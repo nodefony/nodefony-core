@@ -91,6 +91,72 @@ export function vodPlaylist(
   return lines.join("\n");
 }
 
+/** Un segment d'enregistrement tel que son manifeste le nomme (D17). */
+export interface IEventSegment {
+  readonly uri: string;
+  /** `EXTINF`, en s. */
+  readonly durationS: number;
+  /** L'heure réelle de son premier échantillon (`EXT-X-PROGRAM-DATE-TIME`). */
+  readonly date?: Date;
+}
+
+/**
+ * Le manifeste d'un enregistrement découpé (D17), relu PENDANT qu'il
+ * s'écrit : segments fMP4 (RFC 8216 §3.3) et leur section d'initialisation
+ * (`EXT-X-MAP`, §4.3.2.5 ; version 6, §7) ; type `EVENT` (§4.3.3.5 : on n'y
+ * fait qu'ajouter, §6.2.1) ; `EXT-X-ENDLIST` une fois fini (§4.3.3.4).
+ *
+ * `targetS` se déclare au départ (`segmentSeconds` du découpage) : la
+ * `EXT-X-TARGETDURATION` ne change jamais (§6.2.1) ; un segment plus long,
+ * arrondi (§4.3.3.1), la relève — ce qui n'arrive que si un groupe
+ * d'images dépasse le segment.
+ *
+ * Tenu au fil de l'eau : `add` ajoute les lignes d'UN segment (O(1)), et
+ * `render` ne recompose que l'en-tête — un enregistrement de plusieurs
+ * jours n'est jamais reparcouru.
+ */
+export class EventPlaylist {
+  #body = "";
+  #target: number;
+  #count = 0;
+
+  constructor(
+    readonly map: string,
+    targetS: number,
+  ) {
+    this.#target = Math.ceil(targetS);
+  }
+
+  /** Segments listés. */
+  get length(): number {
+    return this.#count;
+  }
+
+  add(segment: IEventSegment): void {
+    const rounded = Math.round(segment.durationS);
+    if (rounded > this.#target) this.#target = rounded;
+    if (segment.date !== undefined)
+      this.#body += `#EXT-X-PROGRAM-DATE-TIME:${segment.date.toISOString()}\n`;
+    this.#body += `#EXTINF:${segment.durationS.toFixed(3)},\n${segment.uri}\n`;
+    this.#count++;
+  }
+
+  render(ended: boolean): string {
+    return `#EXTM3U\n#EXT-X-VERSION:6\n#EXT-X-PLAYLIST-TYPE:EVENT\n#EXT-X-TARGETDURATION:${this.#target}\n#EXT-X-MEDIA-SEQUENCE:0\n#EXT-X-MAP:URI="${this.map}"\n${this.#body}${ended ? "#EXT-X-ENDLIST\n" : ""}`;
+  }
+}
+
+/** {@link EventPlaylist} d'un coup : le manifeste de `segments`. */
+export function eventPlaylist(
+  map: string,
+  segments: readonly IEventSegment[],
+  options: { readonly targetS: number; readonly ended: boolean },
+): string {
+  const playlist = new EventPlaylist(map, options.targetS);
+  for (const s of segments) playlist.add(s);
+  return playlist.render(options.ended);
+}
+
 /**
  * Les images clés d'un segment où entrer pour voir l'instant `at` (ms depuis
  * le début du segment), de la meilleure à la pire : la dernière avant `at`,

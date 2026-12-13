@@ -29,6 +29,14 @@
  *    `normalize` restent interdits : ils TRANSFORMERAIENT le programme.
  * D'où deux traitements distincts : `gain` = gain d'entrée, `fader` = niveau
  * de la tranche dans le mix.
+ *
+ * Spatialisation (ADR D14, nodefony-core#1098) — trois traitements distincts :
+ *  - `placement` : la place d'une tranche sur N enceintes, par des GAINS
+ *    seuls (VBAP) — le `pan` étendu à N enceintes. Permis à `voice` et `music` ;
+ *  - `upmix` : la diffusion d'une tranche stéréo sur les enceintes autres que
+ *    la paire avant (`matrix`, `all`). `music` seule : une voix se PLACE ;
+ *  - `spatial` : le rendu binaural (HRTF, loi de distance) — il TRANSFORME le
+ *    signal (filtrage par la tête, retard entre les oreilles) : `voice` seule.
  */
 import type { SourceKind } from "./types";
 
@@ -46,6 +54,8 @@ export type Treatment =
   | "insert"
   | "channels"
   | "pan"
+  | "placement"
+  | "upmix"
   | "loudness"
   | "normalize";
 
@@ -64,6 +74,7 @@ export const POLICY: Readonly<Record<SourceKind, readonly Treatment[]>> =
       "insert",
       "channels",
       "pan",
+      "placement",
     ],
     music: [
       ...MEASURES,
@@ -74,11 +85,14 @@ export const POLICY: Readonly<Record<SourceKind, readonly Treatment[]>> =
       "insert",
       "channels",
       "pan",
+      "placement",
+      "upmix",
       "normalize",
     ],
     // Programme protégé : la mesure, et son NIVEAU dans le mix (fader, mute).
     // Aucun traitement : ni gain d'entrée, ni insert, ni conversion de
-    // canaux, ni balance, ni spatialisation, ni ducking, ni normalisation.
+    // canaux, ni balance, ni placement, ni diffusion, ni spatialisation, ni
+    // ducking, ni normalisation.
     broadcast: [...MEASURES, "fader", "mute"],
   });
 

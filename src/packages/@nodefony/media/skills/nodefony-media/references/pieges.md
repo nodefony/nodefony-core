@@ -1,0 +1,108 @@
+# Pièges par domaine — spatialisation, conteneurs
+
+> **Maintenance** : vérité courante, jamais un journal — comme le `SKILL.md`, dont cette page
+> porte le détail (§ 5).
+
+- **Spatialisation** (`references/api.md`, `…/web/spatial` et `…/web/spatial/ui`) :
+  - **5.1 ou 7.1 sans la sortie qui va avec** : `listen("speakers")` lève `SpatialError`
+    `channels` si `destination.maxChannelCount` ne suffit pas — jamais un repli silencieux. Lire
+    `maxChannelCount` d'abord : il vaut ce que le système déclare pour la sortie (un ampli en HDMI
+    compris).
+  - **Au-delà du 5.1, le navigateur ne sait pas mélanger** : les bus multicanaux sont en
+    `channelInterpretation = "discrete"`. Ne pas brancher un nœud à soi entre deux sans le
+    régler pareil.
+  - **L'enregistrement et les flux restent stéréo**, et ce n'est pas un repli : ils prennent le
+    jumeau stéréo du bus (`twin`), le mix tel qu'il sonnerait en mode stéréo. Les places 3D ne
+    sont pas dans le fichier : l'enregistrement de scène n'est pas livré.
+  - **Une tranche placée n'écoute plus sa balance** : `pan(v)` y devient
+    `place({ azimuth: asin(v) })`, l'arrière replié sur l'avant. Restaurer une place par
+    `place(state.position)`, jamais par `pan(state.pan)`.
+  - **Sans `spatial: consolePlacement`**, la console reste stéréo : `place`, `diffuse` et
+    `listen` autre que `"stereo"` lèvent `MediaGraphError` `unsupported`. C'est voulu (le poids
+    du placement n'est chargé que si on l'injecte).
+  - **La fenêtre de placement ne touche pas au son** : elle rend un `patch` à `onPlace`, et c'est
+    l'application qui appelle `place`. Une place passe par `setPosition`, jamais par
+    `setSources` (qui refait les vignettes). Au changement de densité d'écran, rappeler
+    `resize()`.
+  - **Le pointeur d'abord** : glisser à la souris, au trackpad, au doigt ; le double-clic et le
+    clavier sont des raccourcis. Poser des boutons visibles pour `front()` et `undo()`. Pointeur
+    imprécis (télécommande gyroscopique) : `grabRadius` et `snapDegrees`.
+  - **Des touches à l'application** (télécommande prise par sa navigation) : `ui.step(axe,
+signe)`, jamais `stepPlacement` puis `place` à la main — sans quoi ni rond pointillé ni
+    `undo()`. Un geste de pas se clôt après `stepPauseMs` (1500 ms) sans pas.
+  - **Son focus à elle** : la navigation de l'application porte le focus sur le palet →
+    `ui.showFocus(true)` ; compter sur `canvas.focus()` ne montre rien sans `:focus-visible`.
+  - **« Parle »** : `ui.setActive(id, on)` dans le `onChange` du témoin de parole, au
+    changement ; jamais une boucle par image, jamais un détecteur de plus pour la fenêtre.
+  - **Palets confondus** : un nom par groupe (« Basse +10 »), chaque palet à sa place. N'écarter
+    ni ne réécrire les noms soi-même : qui est là se lit dans `aria-valuetext` ou
+    `ui.painter.crowd(frame, i)`.
+- **Conteneurs** (`references/api.md`, « Les conteneurs ») :
+  - **Le PCM ne passe pas par `AudioDecoder`** : dans Chrome 158, décoder du `pcm-s24` puis
+    lire l'`AudioData` (`copyTo`, f32 comme format natif) **bloque le fil principal** de la page
+    (mesuré le 2026-12-11). Le PCM n'a rien à décompresser : convertir ses octets soi-même.
+  - **Chrome lit le FLAC, il ne l'écrit pas** : `AudioEncoder` refuse `flac` (mesuré, 44,1 à
+    96 kHz). Le décodage, lui, est sans perte en 2, 6 et 8 canaux, 16 et 24 bits.
+  - **L'amorçage n'est pas appliqué** : `track.delay.primingFrames` (Opus, AAC) est rendu, à
+    l'appelant de jeter ces trames — sinon le son est décalé et commence par un clic.
+  - **L'ordre des canaux est celui du fichier** (`track.channelOrder`), jamais réordonné : un
+    5.1 FLAC met les surrounds en arrière (`BL BR`), le 5.1 de la lib en latéral (`SL SR`).
+  - **Un échantillon lu est une vue** sur la fenêtre de lecture (256 Kio) : le garder retient la
+    fenêtre entière ; `slice()` ce qui doit durer. À l'écriture, l'inverse : les octets sont lus
+    à la fermeture du fragment, ne pas réutiliser le tampon avant.
+  - **L'extension ne compte pas** : seul le début du fichier décide (`signature` sinon).
+  - **Une piste muette bloque toute la lecture MSE** : un lecteur de navigateur ne joue un
+    passage que si CHAQUE piste y a des données ; un trou d'image fige l'image ET le son, et
+    hls.js revient au début. Une prise ne laisse donc jamais la vidéo se taire :
+    `createMp4Capture` répète la dernière image toutes les `HOLD_S` (0,5 s) au battement du
+    son, et le compte (`repeatedFrames`, qui croît = image figée : à montrer). Causes
+    vues : fenêtre cachée ou recouverte (Chrome bride les rappels d'image et les minuteurs,
+    pas le worklet audio), flux qui cale, lecture en pause.
+  - **Les bornes d'un segment se mesurent sur l'avancée** (le plus récent instant reçu, toutes
+    pistes), jamais sur `dts + durée` : une image tenue longtemps arrive avec une durée
+    démesurée (vu : 72 s) et ferait annoncer 12-18 s pour 1 s de son (RFC 8216 §4.3.3.1
+    violé). `ChunkedMuxer` coupe aussi un morceau sans image clé à `segmentSeconds` +
+    `SEGMENT_SLACK`.
+  - **Le manifeste d'un direct change d'un coup** (RFC 8216 §6.2.1 ; ffmpeg :
+    `-hls_flags temp_file`). Un stockage qui ne remplace pas un fichier (effacer puis
+    redéposer) laisse un instant SANS manifeste : 404, `levelLoadError` de hls.js. Le serveur
+    qui reçoit `segmentRecorder` tient alors le manifeste en mémoire pendant la prise, le sert
+    lui-même et ne le recopie sur le stockage que de loin en loin et à la fin — ce qui évite
+    aussi de réécrire une liste qui grandit à chaque segment.
+  - **Sans `writeAt`** (cible qui ne revient pas en arrière : flux réseau), la durée totale du
+    fichier fragmenté reste inconnue des lecteurs qui ne lisent que l'en-tête.
+  - **Sous-titres en `sbtl` par défaut** : QuickTime ne propose que lui ; `textHandler: "text"`
+    pour la norme 3GPP stricte. Phrases par `textSamples()` : chevauchement → `order`.
+  - **Safari 27.2, `AudioEncoder` AAC** : sa `description` est le descripteur ES ENTIER
+    (ISO/IEC 14496-1, étiquette 0x03), pas l'AudioSpecificConfig que demande le registre AAC de
+    WebCodecs. Écrite telle quelle, le fichier se lit « 22 050 Hz, 0 canal » et ffmpeg refuse le
+    son. L'écrivain MP4 la réduit à son `DecoderSpecificInfo` (`audioSpecificConfig`, mesuré le
+    2026-12-12).
+- **Capture** (`references/api.md`, « REC MP4 ») :
+  - **Safari 27.2, `expectedDisplayTime`** d'une `<video>` MSE : sur une AUTRE horloge, en retard
+    de 110 375 089 ms sur l'instant du rappel (WICG video-rvfc §2.2 le veut sur celle de
+    `performance.now()`). Une prise qui datait l'image par lui l'écartait : la prise n'avait que
+    sa première image, tenue. La date est refusée à plus d'1 s de l'instant du rappel
+    (`shownAt`, mesuré le 2026-12-12 ; une `<video>` de canvas, elle, est juste).
+  - **Safari 27.2, son d'une `<video>` MSE dans Web Audio** : `createMediaElementSource` y rend
+    un SILENCE ABSOLU (−180 dB, mesuré le 2026-12-12 sur une page nue : hls.js, `MediaSource`) —
+    et l'élément continue de jouer vers les haut-parleurs : on l'entend, la console ne le reçoit
+    pas, une prise est muette. Un MP4 ordinaire (même origine) passe (−23 à −29 dB). Connu :
+    WebKit bugs 266922, 256445, 180696 (non corrigé à cette version). `numberOfOutputs: 0` d'un
+    worklet n'y est pour rien (vérifié : traité).
+    **Remède** (2026-12-13) : ne pas passer par l'élément — `hlsAudioFeed` (un `hlsAttach`)
+    recopie les octets de son qu'hls.js ajoute au tampon, `openLiveAudio` les décode et les cale
+    sur l'image ; l'élément est rendu muet. Mesuré : sortie du pont −22 à −38 dB TV qui joue,
+    −180 dB en pause ; prise Safari TV seule −30 à −36 dB, −91 dB en pause. Le choisir par
+    réglage de l'application (WebKit), pas par défaut partout : dans Chrome, l'horloge d'une
+    `<video>` MSE muette fait des marches d'une image (40 ms) que le pont doit rattraper.
+  - **Safari 27.2, `new VideoFrame(video)` d'une source anamorphosée** (HD 1440 × 1080, points
+    4:3) : l'image sort affichée 1440 × 1080, SANS le rapport d'aspect, quand l'élément dit
+    `videoWidth` 1920 (mesuré le 2026-12-13). Tout code qui compare la taille affichée de l'image à
+    celle de l'élément croit à un changement de taille. La prise redessinait ainsi CHAQUE image
+    dans un `OffscreenCanvas` (55 ms l'image dans Safari, plus que les 40 ms d'une image : 17 à
+    20 images/s, 17 à 205 sautées par prise) et l'écrasait entre deux bandes noires
+    (`cropdetect` : `crop=1080:1080:180:0`). Remède : donner la taille affichée de l'élément,
+    `new VideoFrame(video, { displayWidth: video.videoWidth, displayHeight: video.videoHeight })`
+    (W3C WebCodecs §9.4.2 le permet ; Safari la respecte, points inchangés) — après : 25
+    images/s au Worker, accusé en 2 ms, 0 sautée, image pleine.

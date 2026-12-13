@@ -112,6 +112,7 @@ const keyframes = (count: number, packetSize = TS) =>
   })).filter((k) => k.ms > 0);
 
 interface IMemory extends IByteSource {
+  readonly size: number;
   reads: [number, number][];
 }
 const memory = (bytes: Uint8Array): IMemory => {
@@ -119,9 +120,9 @@ const memory = (bytes: Uint8Array): IMemory => {
   return {
     size: bytes.length,
     reads,
-    read(from, to) {
-      reads.push([from, to]);
-      return Promise.resolve(bytes.slice(from, to));
+    read(offset, length) {
+      reads.push([offset, offset + length]);
+      return Promise.resolve(bytes.slice(offset, offset + length));
     },
   };
 };

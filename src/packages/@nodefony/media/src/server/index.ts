@@ -13,7 +13,7 @@ export {
   readTsVodSegment,
   tsVodSegment,
 } from "./tsVod";
-export type { IByteSource, ITsVod, ITsVodOptions, ITsVodSource } from "./tsVod";
+export type { ITsVod, ITsVodOptions, ITsVodSource } from "./tsVod";
 export { createHlsAssistant } from "./hlsAssistant";
 export type { IHlsAssistant, IHlsAssistantOptions } from "./hlsAssistant";
 export type { HlsQuery, IHlsReply, PaffCapability } from "./reply";
@@ -29,3 +29,6 @@ export type {
   IHlsLiveRelayOptions,
   ILiveSource,
 } from "./liveRelay";
+export { fileByteSink, fileByteSource } from "./fileSource";
+export type { IFileHandle } from "./fileSource";
+export type { IByteSink, IByteSource } from "../format/core/types";

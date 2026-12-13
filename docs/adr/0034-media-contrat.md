@@ -165,6 +165,12 @@ baisser ni couper une radio, ce que l'utilisateur a refusé. Le contrat devient 
   en couche 1. Seule la console insère **un** nœud de niveau, qui porte son
   fader et son mute.
 
+**Deux traitements, `placement` et `upmix`** [livrés le 2026-12-10, D14] :
+`placement` place une tranche sur N enceintes par des gains seuls ; il est
+permis à `voice` et à `music`. `upmix` diffuse une tranche stéréo sur les
+enceintes ; il est permis à `music` seule. `spatial` (HRTF) reste réservé à
+`voice`.
+
 **La TV est une source `music`, pas `broadcast`.** C'est le **spectateur** qui
 règle son écoute (dialogue, nuit, mono), pas une régie qui doit transmettre le
 programme intact. `broadcast` est réservé à ce qui doit traverser sans
@@ -471,19 +477,12 @@ mesurés).
     source (HE-AAC v2 à 48 kb/s) : à l'écoute, Chrome décode comme ffmpeg
     (corrélation 1,000), bascule comprise. La relance qu'elle justifiait
     coûtait une image noire et un rechargement à chaque changement de langue.
-- **Spatialisation HRTF** [conçu], réservée à `voice` par la politique
-  (sous-ticket 7). **Ne dépend pas du sous-ticket 0** : elle se construit et
-  se prouve sans conférence. Seul le mode par défaut en dépend : tant que
-  l'annulation d'écho du son rendu par Web Audio n'est **pas vérifiée**
-  (sous-ticket 0, conférence WebRTC), le défaut reste `"stereo"`.
-  _Corrigé le 2026-12-10_ : cette ligne disait « bloquée ».
-  - **Mode déclaré, jamais deviné** (D4) : `"hrtf"` au casque,
-    `"stereo"` (`StereoPannerNode`) sur haut-parleurs. Défaut : `"stereo"`.
-    C'est le seul mode sans risque connu pour l'écho, et le HRTF n'est
-    fidèle qu'au casque.
-  - Le rendu HRTF dépend du navigateur : la spécification ne normalise pas
-    le jeu de fonctions de transfert. La lib promet une **direction**, pas
-    une précision de localisation.
+- **Spatialisation** [moteur livré le 2026-12-10] : voir **D14** (casque et enceintes 5.1/7.1,
+  position d'une tranche, politique, fenêtre de placement, critères). Elle
+  **ne dépend pas du sous-ticket 0** : elle se construit et se prouve sans
+  conférence. Seul le mode par défaut en dépend : tant que l'annulation
+  d'écho du son rendu par Web Audio n'est **pas vérifiée**, le défaut reste
+  `"stereo"`. _Corrigé le 2026-12-10_ : cette ligne disait « bloquée ».
   - La spatialisation est **locale** : elle s'applique à l'écoute de chacun.
     Une sortie en flux (D6) ne porte jamais un placement HRTF : renvoyé
     dans WebRTC, il serait replié en mono.
@@ -534,7 +533,9 @@ Trois classes d'erreur, chacune avec un code stable :
 
 - `MediaRouteError.reason` (`RefusalCode`) ;
 - `MediaGraphError.fault` (`duplicate`, `unknown`, `cycle`, `unsupported`) ;
-- `MediaPolicyError.kind` et `MediaPolicyError.treatment`.
+- `MediaPolicyError.kind` et `MediaPolicyError.treatment` ;
+- `SpatialError.fault` (`empty`, `channel`, `duplicate`, `azimuth`,
+  `coincident`, `channels`, `front`, `option` ; D14).
 
 Seuls les codes font partie du contrat ; les messages (aujourd'hui en
 français) n'en font pas partie. Une application traduit à partir du code.
@@ -573,12 +574,14 @@ implémentée en Rust, exposée par napi).
 
 **Budgets en vigueur (révision du 2026-12-06)** — gzip, socle client externe :
 
-| Sous-chemin                | Budget    | Mesuré le 2026-12-06 (esbuild minifié, gzip −9)   | Budget précédent    |
-| -------------------------- | --------- | ------------------------------------------------- | ------------------- |
-| `nodefony/media`           | **6 Ko**  | 5,6 Ko                                            | 4 Ko (2026-12-04)   |
-| `nodefony/media/web`       | **22 Ko** | 20,9 Ko                                           | 18 Ko (2026-12-04)  |
-| `nodefony/media/format`    | **8 Ko**  | 7,0 Ko (6,8 Ko une fois le lecteur de SPS unifié) | — (entrée nouvelle) |
-| `nodefony/media/web/video` | **7 Ko**  | 6,4 Ko                                            | — (entrée nouvelle) |
+| Sous-chemin                     | Budget                                                    | Mesuré le 2026-12-06 (esbuild minifié, gzip −9)                    | Budget précédent                       |
+| ------------------------------- | --------------------------------------------------------- | ------------------------------------------------------------------ | -------------------------------------- |
+| `nodefony/media`                | **6 Ko**                                                  | 5,6 Ko                                                             | 4 Ko (2026-12-04)                      |
+| `nodefony/media/web`            | **25 Ko**                                                 | 22,0 Ko (rolldown, 2026-12-10, console branchée)                   | 22 Ko (2026-12-06)                     |
+| `nodefony/media/format`         | **8 Ko**                                                  | 7,0 Ko (6,8 Ko une fois le lecteur de SPS unifié)                  | — (entrée nouvelle)                    |
+| `nodefony/media/web/video`      | **7 Ko**                                                  | 6,4 Ko                                                             | — (entrée nouvelle)                    |
+| `nodefony/media/web/spatial`    | **6 Ko**                                                  | 5,6 Ko (rolldown, 2026-12-10, console branchée)                    | 5 Ko (4,3 Ko mesurés avant la console) |
+| `nodefony/media/web/spatial/ui` | **11,5 Ko** (8 Ko validé, relevé deux fois le 2026-12-10) | 10,98 Ko après les retouches (rolldown, 2026-12-10) ; 9,3 Ko avant | — (entrée nouvelle)                    |
 
 **Décision (2026-12-06) : les budgets passent à 6 et 22 Ko, et les deux
 entrées nouvelles reçoivent 8 et 7 Ko.** La croissance depuis le 2026-12-04
@@ -586,7 +589,46 @@ vient de fonctions VOULUES — la console complète, les worklets des vumètres 
 et non d'un gonflement accidentel. Un budget est une alarme contre une dérive
 future : il garde donc une petite marge au-dessus de la mesure, sans plus.
 `format` et `web/video` sont des entrées séparées pour qu'un lecteur audio ne
-paie ni les formats ni le désentrelaceur.
+paie ni les formats ni le désentrelaceur. **Décision (2026-12-10)** :
+`web/spatial` aussi, à 5 Ko — mis dans `media` et `media/web`, la
+spatialisation les portait à 7,1 et 22,9 Ko, au-delà de leurs budgets, et une
+console qui ne place rien l'aurait payée.
+**Décision (2026-12-10, validée par l'auteur)** : `web/spatial` à 6 Ko — le
+placement de la console y vit (injecté, D14) avec le repli, le routage et les
+poids ; `media/web` à 25 Ko — il mesure 21,97 Ko une fois la console
+branchée (mode d'écoute, bus à N canaux, poids du LUFS), et la marge de 3 Ko
+reste une alarme. La fenêtre de placement n'y entre pas : elle vit hors de
+`web`, pour qu'une console qui ne place rien ne la paie pas.
+**Décision (2026-12-10, choix validé par l'auteur)** : la fenêtre de
+placement est une entrée à elle, `nodefony/media/web/spatial/ui` (dossier
+`web/spatial/ui/`), qui n'importe que `model/` : ni `media/web` ni
+`media/web/spatial` n'en paient rien. Budget **validé par l'auteur le
+2026-12-10** : 8 Ko pour 7,5 Ko mesurés alors (contrôleur, peintre,
+géométrie pure qu'ils lisent). Après la relecture de la fenêtre (survol,
+curseurs à leur axe, pointeurs imprécis, noms bornés au canvas), **9,3 Ko :
+budget relevé à 9,5 Ko par l'auteur**.
+Après les cinq retouches de D14 (un nom par groupe de palets, noms des
+enceintes, source qui parle, pas de l'application, focus montré), **10,98
+Ko : budget relevé à 11,5 Ko par l'auteur le 2026-12-10** (des fonctions
+voulues, payées seulement à l'ouverture de la fenêtre ; une image reste
+plus rapide qu'avant, 0,017 à 0,027 ms).
+Ce qui pèse (gzip, mesuré en retirant chaque part) : les groupes 0,74 Ko
+(dont l'écart des voisins 0,18 et la phrase ARIA 0,19), le pas, la source
+qui parle et le focus du contrôleur 0,14, les noms d'enceintes et les
+anneaux le reste ; 9,28 Ko avant les retouches.
+
+**Décision (2026-12-11, demandée par l'auteur : « […] »)** :
+`web/capture` passe de 4 à **4,1 Ko** au-dessus de `format/mp4/mux`, au
+strict nécessaire (mesure arrondie au dixième supérieur, sans marge). Ce que
+la différence achète, mesuré : l'origine de la prise est prise au premier
+paquet du processeur, après le saut de l'horloge du graphe que provoque le
+premier module de worklet d'un contexte (D15, « Enregistrer en MP4 : ce qui
+est livré ») — 20 octets (4 095 → 4 115 o) ; au banc, les images du départ
+passent de 41 à 43 ms pendant ~1,5 s à 39,6-40,7 ms dès la première,
+suite complète comprise. **Puis 4,2 Ko** (même jour, même demande) : 147
+octets (4 115 → 4 262 o) pour le garde-fou de l'encodeur vidéo (D15) — une
+prise réelle perdait ses 24 dernières secondes d'image, encodeur muet jusqu'à
+l'arrêt ; au banc, un encodeur rendu muet est relancé et l'image reprend.
 
 **Historique — décisions du 2026-12-04, remplacées par la révision ci-dessus :**
 
@@ -607,6 +649,2476 @@ une application réelle (#1093) y a ajouté la console complète — égaliseur
 appareils — puis les vumètres par un processeur du fil audio (`PeakBank`,
 +1 Ko, qui retire 74 analyseurs du graphe et 57 % du script de la page sur le
 Pi). 18 Ko laisse la même marge qu'avant (≈ 8 %) au-dessus des 16,6 Ko mesurés.
+
+### D14 — Spatialisation et sortie multicanale [décidé le 2026-12-10 ; moteur livré]
+
+**Livré le 2026-12-10**, entrée `nodefony/media/web/spatial` (D13) : la
+géométrie (`model/spatial.ts`, pure), les trois rendus, le glissement, la
+diffusion d'une stéréo, les refus codés ; 59 tests en rendu réel sous Node,
+deux relectures. **Livré le 2026-12-10, branchement dans la console** (§
+« Branchement dans la console » ci-dessous ; 61 tests ; 69 sabotages, tous
+détectés). **Livré le 2026-12-10, la fenêtre de placement** (§ « La fenêtre
+de placement » ci-dessous ; entrée `nodefony/media/web/spatial/ui`, D13 ;
+92 tests sous Node après la relecture ; sabotages en copie hors dépôt). **À venir** : le signal d'identification des
+canaux, le banc dans de vrais navigateurs (glissement, `maxChannelCount`,
+changement de mode en temps réel, la fenêtre sous un vrai pointeur et un
+lecteur d'écran).
+
+Instruit par la veille `veille-spatialisation-2026-12-10.md` (à côté de cet
+ADR). Ticket : #1098. **Décidé par l'auteur le 2026-12-10** : la
+spatialisation est la partie la plus importante de la lib ; le **casque** et
+les **amplis multicanaux** (5.1, 7.1, reliés en HDMI) sont deux modes de
+premier rang ; elle se construit et se prouve sans conférence ni WebRTC.
+
+**Le constat qui fixe l'architecture.** Aucun nœud natif ne sait faire les deux
+modes :
+
+- `PannerNode` (HRTF comme `equalpower`) sort **toujours en stéréo** (spécification
+  § 1.27) : il ne peut pas alimenter un ampli 7.1 ;
+- la spécification ne définit l'ordre des canaux et les mixages `"speakers"`
+  que jusqu'au **5.1** (§ 4.1 à 4.5) ; à 8 canaux, `"speakers"` retombe sur
+  `"discrete"`. Mesuré sous Node : une voix mono branchée sur une destination
+  à 6 canaux sort **dans le centre seul**, sur 8 canaux **dans l'avant gauche
+  seul**.
+
+La lib écrit donc chaque canal elle-même. **Aucune tranche n'atteint une
+destination multicanale par mixage implicite** : elle sort par un étage qui
+produit exactement N canaux nommés (`ChannelMergerNode`, destination en
+`"discrete"`).
+
+#### Le mode d'écoute : déclaré, global, jamais deviné (D4)
+
+```ts
+type ListeningMode =
+  | { mode: "stereo" } // défaut, comportement actuel
+  | { mode: "hrtf" } // casque
+  | { mode: "speakers"; layout: "5.1" | "7.1" | readonly ISpeaker[] };
+
+interface ISpeaker {
+  channel: number; // index dans la destination
+  azimuth: number; // degrés, 0 devant, positif à DROITE
+  elevation?: number; // défaut 0
+  lfe?: boolean; // exclu du placement
+}
+```
+
+- **`"stereo"`** : pan gauche/droite (`StereoPannerNode`), deux canaux. Reste
+  le défaut tant que l'écho du son Web Audio n'est pas mesuré (sous-ticket 0) :
+  c'est le seul mode sans risque connu en conférence.
+- **`"hrtf"`** : un `PannerNode` en `panningModel: "HRTF"` par source
+  spatialisée. Les trois moteurs (Chromium, Firefox, WebKit) embarquent la même
+  base IRCAM Listen composite, non individualisée : la lib promet une
+  **direction**, pas une précision. Élévation bornée à −45°..+90° (limite de la
+  base) ; paramètres k-rate ; 256 échantillons de latence dans Chromium.
+  **Aucune dépendance** : Omnitone (ambisonie → binaural) ne coûte pas moins que
+  six `PannerNode` pour six sources, et Resonance Audio est archivé. Des HRTF
+  chargées (SADIE II, Apache 2.0) restent possibles plus tard derrière la même
+  interface.
+- **`"speakers"`** : **VBAP à deux dimensions** (Pulkki 1997) : la source est
+  répartie entre les deux enceintes qui encadrent son azimut, gains à
+  puissance constante (somme des carrés = 1), sur une disposition déclarée.
+  Ce ne sont que des gains : le coût est celui d'un pan.
+  - Tables de la lib, dans l'**ordre de Chromium** (code lu :
+    `media/base/channel_layout.h`), angles ITU-R :
+
+    | Disposition | 0    | 1    | 2   | 3   | 4     | 5     | 6    | 7    |
+    | ----------- | ---- | ---- | --- | --- | ----- | ----- | ---- | ---- |
+    | `"5.1"`     | −30° | +30° | 0°  | LFE | −110° | +110° | —    | —    |
+    | `"7.1"`     | −30° | +30° | 0°  | LFE | −135° | +135° | −90° | +90° |
+
+    5.1 : ITU-R BS.775-4 (surrounds de 100° à 120°). 7.1 : ITU-R BS.2051-3,
+    système I (latéraux 85° à 110°, arrières 120° à 150°). Une liste
+    d'`ISpeaker` couvre toute autre disposition sans nouveau mode.
+
+  - **Accepté seulement si `destination.maxChannelCount` couvre la
+    disposition**, sinon refus codé (D11). Ce refus ne vise que les
+    enceintes : la stéréo et le casque se construisent sur une sortie mono, où
+    le moteur les mélange. Aucun repli silencieux : le repli
+    est une décision de l'application.
+  - **Délais, niveaux et graves : rien côté lib.** La calibration de l'ampli
+    règle la distance et le niveau de chaque enceinte, et renvoie les graves
+    des petites enceintes vers le caisson. La lib suppose un cercle
+    d'enceintes équidistantes et de même niveau ; elle ajouterait sinon une
+    seconde correction.
+  - **LFE : toujours nul.** Il est restitué à +10 dB (BS.775) et l'ampli y
+    envoie déjà les graves ; y écrire les doublerait.
+  - **Placement à deux dimensions.** Une enceinte HAUTE (|élévation| ≥ 30°,
+    où commence la couche haute de l'ITU-R BS.2051) garde son canal mais ne
+    reçoit rien ; en deçà, elle compte dans le cercle (des surrounds posés à
+    +10° sont la pose courante, relu par Fable) : la compter dans le cercle placerait
+    une source au plafond (relu par Fable : une 5.1 avec deux enceintes hautes
+    à ±30° perdait L entre −30° et 0°, une 2.0.2 n'avait plus de solution).
+  - **Disposition refusée avec un code** (D11) : canal hors de 0 … 31 ou en
+    double, azimut non fini, aucune enceinte de placement, deux enceintes de
+    placement au même azimut (`coincident` : plus de solution VBAP).
+  - **Un arc de 180° ou plus** (une paire seule, une paire avant sans
+    surround) n'a pas de solution VBAP : la source passe d'un bord à l'autre à
+    puissance constante (`cos`, `sin` de la fraction parcourue), continu et
+    symétrique, les deux bords à −3 dB au milieu du trou. Aller à l'enceinte
+    la plus proche faisait basculer la source d'un bord à l'autre au milieu du
+    trou (relu par Fable, dérivée seconde × 2,21).
+
+Changer de mode change le nombre de canaux de la destination : la bascule passe
+par un fondu (D5). Le navigateur peut rouvrir le flux de sortie à ce moment
+**[NV, à mesurer]**.
+
+#### La position appartient à la tranche, et survit au changement de mode
+
+```ts
+interface ISourcePosition {
+  azimuth: number; // degrés, −180..+180, 0 devant, positif à droite
+  elevation: number; // degrés, −90..+90
+  distance: number; // mètres
+}
+strip.place(position); // traitement "placement" ou "spatial" selon le mode
+layoutPreset("line" | "arc" | "circle", count, options); // model/, pur
+```
+
+- **Une seule convention**, dans un seul fichier de `model/` : l'ITU compte
+  l'azimut positif vers la **gauche**, l'interface et la lib vers la droite.
+  Repère Web Audio : `x = d·sin(az)·cos(él)`, `y = d·sin(él)`,
+  `z = −d·cos(az)·cos(él)`.
+- **Replis définis**, donc testables :
+  - en `"stereo"`, la position devient un pan (`sin(azimut)`), l'arrière
+    se replie sur l'avant ; la distance y est un gain, comme sur enceintes ;
+  - en `"hrtf"`, elle est utilisée entière, élévation bornée à −45° ;
+  - en `"speakers"`, l'élévation est ignorée, la distance n'est qu'un gain,
+    et elle ne descend pas sous le cercle des enceintes : on ne rapproche pas
+    une source en deçà.
+- **Tout mouvement est un glissement** (D5) : la source va de sa place à la
+  nouvelle par le plus court chemin. Chaque paramètre suit la géométrie point
+  par point, un point toutes les 5 ms **et** tous les 3° (entre deux points le
+  moteur suit une droite, et une droite entre deux gains VBAP perd de la
+  puissance : points à 9°, −0,12 dB mesuré). Le glissement dure 50 ms, plus
+  pour un grand déplacement : vitesse bornée à 1 800°/s (l'élévation ne
+  compte que là où elle est rendue, au casque) (0° → 180° en 50 ms
+  dépassait D5, × 1,64 ; relu par Fable). [mesuré le 2026-12-10, sous Node]
+  Des rampes indépendantes par gain faisaient un fondu enchaîné entre deux
+  paires d'enceintes, pas un mouvement : 0,4 dB d'écart de puissance sur un
+  pas de 15°.
+- **Un glissement n'est jamais coupé** [corrigé le 2026-12-12, mesuré au
+  banc Chrome 158] : une position reçue pendant qu'il joue part de son
+  arrivée, à sa fin ; le glissement suivant, tant qu'il n'a pas commencé,
+  prend chaque nouvelle position ; la dernière est toujours atteinte (50 à
+  100 ms derrière le geste, au lieu de 50). Programmation, la même partout :
+  des `setValueCurveAtTime` bout à bout (un échantillon d'écart), et le
+  suivant retiré avant son départ par `cancelScheduledValues` à son instant
+  de départ (Web Audio 1.1, § 1.6.2) — pas à l'intérieur de sa courbe,
+  `node-web-audio-api` ne retirant que par instant de départ. On n'y touche
+  plus à moins d'une rafale du fil audio de son départ (`baseLatency`,
+  § 1.2.2, plus un quantum) : `currentTime` avance d'autant pendant l'appel.
+  Corrigé : l'ancien chemin, `cancelAndHoldAtTime(maintenant)` puis une
+  courbe au même instant, est permis par la norme (§ 1.6.2 : la courbe coupée
+  est raccourcie à `t_c − t_3` ; « it's ok to schedule a value curve exactly
+  at the time of another event »), mais Chromium repousse la valeur tenue à
+  l'instant de son fil audio (`ClampNewEventsToCurrentTime`,
+  `audio_param_handler.cc`), dans la courbe suivante : la courbe se fige puis
+  saute, et l'appel d'après lève `NotSupportedError` (« overlaps », vu par
+  l'auteur en glissant vite dans la fenêtre Placement). Banc
+  `clientMediaSpatialChrome.test.ts` (une place par quantum de 2,9 ms) :
+  avant, au casque en `playback`, 115 places refusées sur 332, en balance 96
+  sauts (pire 0,033) en `playback` et 16 en `interactive` ; après, 0 et 0.
+  Reste le quantum figé quand le fil audio n'obtient pas le verrou du
+  paramètre que la page écrit (Chromium remplit alors le quantum de la valeur
+  précédente) : 5 à 10 en 3 s en `playback`, 0 en `interactive` — commun à
+  tout chemin qui écrit pendant le rendu. Coût d'une `place()` inchangé
+  (Chrome, casque stéréo : 33 à 38 µs, contre 40 à 42).
+  **Signalé à Chromium le 2026-12-12** : commentaire, avec une page de
+  démonstration autonome (sans la lib), sur le ticket ouvert
+  [crbug.com/581931898](https://crbug.com/581931898) (« Fix AudioParam
+  SetValueCurve same-timestamp ordering and CancelAndHoldAtTime truncation »,
+  assigné), dont le point 2 décrit notre exception (`CancelAndHoldAtTime()`
+  ne regarde que `events_[i - 1]`). Le nôtre y ajoute un chemin à appels
+  dans l'ordre, en temps réel, et la courbe figée puis le saut du rendu, que
+  ce ticket ne couvre pas. Reproduit hors de la lib à chaque passage
+  (Chrome 158, `PannerNode` HRTF, `playback`, appels au milieu d'une rafale
+  du fil audio) : 137 à 152 exceptions sur ~700 appels ; rendu figé 47 ms
+  puis chute d'un échantillon dans 35 essais sur 100. **Le contournement
+  (glissements bout à bout) reste, même corrigé** : il ne coupe jamais une
+  courbe et coûte moins. À relire quand le ticket sera clos : la version de
+  Chrome qui corrige, et si le rendu figé est couvert.
+- **Chemin chaud** : la disposition est préparée une fois (tableaux typés :
+  canaux, azimuts, vecteurs, arcs) ; chaque position écrit dans un tampon
+  réservé à la création. Rien n'est alloué ni trié à chaque
+  mouvement. Un paramètre que le glissement laisse constant n'est pas
+  programmé : sur un pas de 2° en 7.1, deux gains sur sept. Mesuré sous Node
+  (relu par Fable), une tranche stéréo sur 7.1 (14 gains) : 49 µs par
+  `place()` avec `cancelAndHoldAtTime`, 327 µs par rampes, contre 0,8 ms à
+  la première écriture (le 2026-12-12, courbes bout à bout : 37 µs) ; le calcul en pèse 5 µs, le reste est le coût des appels au
+  moteur. **WASM n'y gagnerait rien** : il passerait par les mêmes appels.
+  Il servira quand la lib traitera elle-même des échantillons
+  (`AudioWorklet` : extraction centre/ambiance, HRTF chargé).
+- **Débrancher** : `disconnect()` retire les nœuds du placement ; le câble
+  amont et le fondu avant retrait (D5) restent à la console.
+- **Une tranche stéréo placée** garde ses deux canaux, posés à
+  `azimut ± largeur/2` (largeur réglable ; 60° par défaut, l'ouverture de la
+  paire avant).
+
+#### Branchement dans la console [livré le 2026-12-10, mesuré sous Node]
+
+`createConsole(graph, { spatial: consolePlacement })` : le placement est
+**injecté** depuis `media/web/spatial` ; sans lui, la console garde son API et
+son comportement stéréo (`place`, `diffuse`, `listen` autre que `stereo`
+lèvent `MediaGraphError` `unsupported`). Rien n'est écrit pour une
+disposition particulière : tout se déduit des enceintes déclarées (1 à 32
+canaux). Sept choix, tranchés par l'auteur le 2026-12-10 :
+
+1. **Le placement est le DERNIER étage de la tranche**, après le mute (et le
+   ducking). PFL, AFL, envois pré et post, mix-minus et vumètres de tranche
+   restent stéréo et ne le voient pas (mesuré : l'envoi d'une voix placée à
+   +90°, 3 m, est l'envoi de la voix non placée, à l'arrondi près). Avec 3b
+   (choix 3), c'est vrai en stéréo aussi : une tranche placée y est entendue
+   au CENTRE en PFL, en AFL de tranche et dans ses envois, comme sur une vraie
+   table ; mix-minus et sorties d'auxiliaire ne dépendent plus du mode
+   (vérifié : identiques en stéréo, 5.1, 7.1 et au casque, à l'arrondi près).
+2. **Master et sous-groupes à N canaux**, N du mode (2 en stéréo et au
+   casque ; ceux de la disposition sur enceintes), au-delà de deux sans
+   mixage implicite (« discrete ») ; auxiliaires, bus de solo, sorties en flux
+   et mix-minus restent stéréo. Chaque bus porte en plus, à la demande, un
+   **jumeau stéréo** (`IBus.twin`, cf choix 6).
+3. **En `stereo`, `place()` sonne comme l'ancien `pan()`** : `sin(azimut)`,
+   l'arrière replié sur l'avant, la distance en gain. **Amendé le
+   2026-12-10 (« 3b », décision de l'auteur sur proposition de la
+   relecture)** : d'abord posé sur le `StereoPannerNode` de la tranche, ce
+   rendu est désormais, dans TOUS les modes, stéréo compris, l'étage de
+   placement après le mute (`pan` : `sin(azimut)` et la distance) ; une
+   tranche PLACÉE ne touche plus jamais sa balance de tranche (elle la centre
+   une seule fois, à sa première place, si elle était tournée). Raison :
+   la balance de tranche changeait à chaque passage stéréo ↔ multicanal, et
+   deux balances en série (celle de la tranche qui revient au centre, celle
+   du rendu parallèle qui prend l'azimut) ne composent pas une balance —
+   mesuré avant 3b, sur une voix à 60° : l'enregistrement bombait d'un
+   rapport × 2,89 (crête sur 5 ms) pendant ≈ 30 ms ; après 3b : 0,00 dB,
+   dérivée seconde × 1,00, l'enregistrement est à l'arrondi près celui d'une
+   console restée en stéréo. Une tranche NON placée reste bit pour bit la
+   console d'avant (vérifié : console avec le kit sans place = console sans
+   lui, écart nul) ; une tranche placée sonne, une fois l'étage posé, comme
+   `pan(sin(azimut))` d'une console sans kit (écart ≤ 1e-7). **`pan(v)` sur
+   une tranche placée ≡ `place({ azimuth: asin(v) })`** (arc avant), dans
+   tous les modes ; `state.pan` y vaut `sin(azimut)` replié, dans tous les
+   modes. L'arrière ne se restaure pas par `pan()` : par `state.position`.
+   La PREMIÈRE place d'une tranche non placée part de l'azimut `asin(pan)`
+   de sa balance, pas de 0°.
+4. **`console.listen(mode)`** : tout est vérifié et préparé AVANT de rien
+   toucher — `SpatialError` `channels` si `destination.maxChannelCount` ne
+   couvre pas la disposition (mesuré : mode, canaux, destination et rendu
+   inchangés), aucun repli silencieux ; de même une diffusion `matrix` hors
+   bornes, refusée par `diffuse()` quel que soit le mode (`matrixSettings`,
+   fonction pure), et une diffusion que la disposition ne porte pas (sans
+   paire avant) retombe sur la place ou le routage. Puis creux du master et
+   du bus de solo (rampe de D5, τ = 10 ms, retour `LISTEN_DIP_S` = 80 ms plus
+   tard, programmé dans le moteur : `IBus.dip`) — **80 ms validé par
+   l'auteur le 2026-12-10** : 8 τ, soit −69,5 dB au fond, le même temps que
+   le retrait d'un câble fondu (`FADE_MS`). Étages refaits par fondu croisé
+   des câbles du graphe, chaque tranche gardant sa place. Les canaux des bus
+   montent tout de suite ; ceux de la destination changent au fond du creux,
+   où les bus redescendent aussi, en temps réel. Ces rendez-vous sont pris
+   sur l'horloge AUDIO : un minuteur du mur arrivé avant que le rendu y soit
+   (rendu en retard) se réarme, 10 ms au moins ; un contexte suspendu (avant
+   le premier geste) n'a plus d'horloge : le rendez-vous attend sa reprise
+   (`statechange`), sans minuteur ; un mode plus récent, `dispose()` ou un
+   contexte fermé l'annulent, minuteur compris — rien ne reste armé, rien ne
+   retient la console. Hors ligne, aucun minuteur : les canaux en trop
+   restent, muets. `dispose()` rend à la destination ses canaux d'origine. Mesuré,
+   stéréo → 7.1 → casque → stéréo : dérivée seconde ≤ × 1,44 sur chaque
+   canal (D5), et chaque mode sonne, canal par canal au centième de dB, comme
+   une console qui y serait depuis le début. L'entrée
+   d'un étage HRTF monte en rampe : sa latence faisait démarrer sa sortie net
+   après le début du fondu (× 2,6 sans la rampe, vérifié).
+5. **Vumètres du master : un par canal** (`meterChannels`, LFE vide) ; **LUFS
+   multicanal** par les poids d'ITU-R BS.1770-4, tableau 3
+   (`loudnessWeights` : 1,41 entre 60° et 120° d'azimut sous 30°
+   d'élévation, 1 ailleurs, LFE exclu). Stéréo : même nombre qu'avant (poids
+   absents ou `[1, 1]`, identiques). Mesuré, 5.1 : une voix en surround
+   mesure +1,49 dB de plus que devant. Sur la table 7.1, les arrières à ±135°
+   pèsent 1,0 — c'est la règle de position de la norme.
+6. **Enregistrement et sorties en flux : le mix TEL QU'IL SONNERAIT EN MODE
+   STÉRÉO**, quel que soit le mode d'écoute [remplace le 2026-12-10 le repli
+   ITU-R BS.775 d'abord retenu]. Raison, mesurée par la relecture : le repli
+   des bus faisait varier le niveau enregistré d'un mode à l'autre (+1,6 à
+   +4,6 dB), creusait un peigne avec `matrix` (ses retards repliés sur
+   l'avant), claquait au changement de mode (dérivée seconde × 4 à × 14) et
+   portait le creux du changement de mode dans l'enregistrement. Rendu :
+   un **rendu stéréo parallèle** — chaque tranche y entre par le rendu du
+   mode stéréo de sa place (`sin(azimut)`, l'arrière replié sur l'avant, la
+   distance en gain : le choix 3, en permanence), ses diffusions ignorées (une musique y entre telle
+   quelle), par les jumeaux stéréo des sous-groupes jusqu'à celui du master
+   (`IBus.twin` : même fader, même mute ; ni creux, ni changement de
+   canaux) ; la sortie d'un sous-groupe prend le jumeau de ce sous-groupe.
+   Il n'existe QUE hors du mode stéréo, et tant qu'une sortie en flux du
+   master ou d'un sous-groupe (ou l'écoute AFL d'un sous-groupe) le demande :
+   en stéréo, les sorties prennent les bus eux-mêmes, sans un nœud de plus
+   (vérifié : même nombre de nœuds, bit pour bit). Il s'ouvre au début de
+   `listen()`, avant le creux : la sortie passe du bus à son jumeau dans le
+   même bloc, quand les deux portent le même son ; un jumeau ouvert pendant
+   une rampe de fader ou de mute part d'où elle en est (suivie par le
+   calcul : `.value` d'un `AudioParam` retarde d'un bloc). Au retour en
+   stéréo, la sortie reprend le bus 20 τ après la remontée du creux, sur
+   l'horloge audio (un minuteur en retard n'y change rien, un minuteur en
+   avance attend). Ses nœuds partent après le fondu de la dernière écoute
+   AFL. Mesuré : l'enregistrement hors stéréo est celui d'une console restée
+   en stéréo, sous les gestes (fader et mute des bus, fader, mute, balance et
+   place des tranches, assignations, ajouts et retraits de tranches et de
+   groupes, solos), à l'arrondi près hors ligne (≤ 1e-7) et ≤ 3e-5 en temps
+   réel simulé (un câble retiré à 8 τ, comme dans le graphe), première
+   place comprise — d'une tranche ajoutée comme d'une tranche qui sonne
+   déjà (écart 3e-2 avant, 3e-8 après) : le mode stéréo y change d'étage
+   par fondu croisé, l'entrée du jumeau fait de même (une entrée neuve à la
+   place, l'ancienne fondue), au lieu de glisser. Et :
+   niveau enregistré identique en stéréo, 5.1 et 7.1 pour `front`, `all`
+   et `matrix` (≤ 0,01 dB) ; `matrix` s'enregistre exactement comme
+   `front` (aucun peigne) ; d'un mode multicanal à l'autre (7.1 → casque →
+   5.1), l'enregistrement ne change pas d'un échantillon ; dérivée seconde
+   ≤ × 1,00 de celle du sinus à chaque changement de mode, minuteur à l'heure
+   ou en retard ; une voix à 180° s'enregistre au centre. **L'écoute AFL
+   d'un sous-groupe** prend aussi son jumeau : ce qu'on écoute en solo est
+   ce qu'on enregistre, et un seul mécanisme sert les deux. Le repli
+   `downmixMatrix` reste une fonction pure du modèle (la paire à 1, l'axe à
+   √½ des deux côtés, toute autre enceinte à √½ de son côté, LFE omis ; sur
+   5.1, exactement ITU-R BS.775-3, tableau 2 ; BS.775 ne définit pas le 7.1,
+   la règle du surround y est étendue ; aucune normalisation), que la
+   console n'emploie plus. Lever le solo d'un sous-groupe hors stéréo ne
+   claque plus (× 402 avant, jumeau fermé sous l'écoute qui fondait) : × 1,34
+   à 300 Hz, la valeur du mode stéréo — le fondu croisé de la régie, qui
+   ne relève pas du placement : préexistant (la console d'avant la
+   spatialisation fait de même), à traiter séparément.
+7. **Solo sur enceintes** : le bus de solo, stéréo, sort sur la **paire
+   stéréo** de la disposition (`stereoPair` : la paire avant, sinon les
+   enceintes de placement les plus proches de ∓30°) — canaux 0 et 1 en 5.1
+   et 7.1 (destination « discrete », aucun nœud), routé ailleurs. Une tranche
+   non placée, et un `broadcast` (sa sortie est stéréo : un programme mono y
+   est copié G = D), y vont aussi. Le
+   master reste inchangé pendant un solo (mesuré à l'arrondi près).
+
+Politique : `place` exige `placement` (`voice`, `music` ; `broadcast` refusé),
+`diffuse` exige `upmix` (`music` seule, stéréo). Au casque, une `music` reste
+en balance (le repli de D14), sur un étage après le mute. Une source déclarée `mono` est placée comme un point ; une stéréo,
+comme deux canaux à ±30°.
+
+[NV] **en temps réel** : les minuteurs du creux et du retour au bus
+(simulés sous Node, à l'heure et en retard, avec la console qui se croit en
+temps réel), le changement de `destination.channelCount` dans les
+navigateurs (réouverture du flux de sortie, au fond du creux).
+
+**À venir** : l'enregistrement de scène (pistes séparées et positions
+horodatées, rendu à nouveau à la lecture), ticket du core #1229.
+
+#### La politique par `kind` (complète D3)
+
+| Traitement                                                     | `voice`  | `music`    | `broadcast` |
+| -------------------------------------------------------------- | -------- | ---------- | ----------- |
+| `pan` (deux enceintes)                                         | permis   | permis     | interdit    |
+| **`placement`** (N enceintes, gains seuls)                     | permis   | **permis** | interdit    |
+| **`upmix`** (diffusion d'une tranche stéréo : `all`, `matrix`) | interdit | permis     | interdit    |
+| `spatial` (HRTF, loi de distance, réverbération de scène)      | permis   | interdit   | interdit    |
+
+- **`placement` n'est pas de la spatialisation.** VBAP est la loi du pan
+  étendue à N enceintes : des gains, sans filtre ni retard. Posée sur une
+  enceinte, la piste en sort identique à l'entrée. `policy.ts` le disait déjà
+  du pan (« Ce n'est PAS la spatialisation »). Le HRTF, lui, **transforme** le
+  signal (filtrage par la tête, retard entre les oreilles) : D3 continue de
+  l'interdire à la musique.
+- Un `broadcast` en mode `"speakers"` sort sur l'avant gauche/droit, bit pour
+  bit, comme aujourd'hui en stéréo.
+- Une `music` en mode `"hrtf"` reste en pan : au casque, la musique n'est pas
+  spatialisée.
+
+#### La musique sur un ampli 7.1
+
+**Le fait qui décide** (manuel d'un ampli AV 7.1 lu, même logique chez un
+second constructeur) : l'ampli choisit son traitement d'après le **format du
+flux**, pas d'après son contenu. En PCM multicanal, « Straight » rend les
+canaux tels quels. Le décodeur de surround n'a plus de stéréo à étendre, et
+« 7ch Stereo » replie d'abord tout en deux canaux, ce qui détruirait une scène
+de voix. **Une page qui sort 8 canaux prend à l'ampli la décision d'étendre la
+stéréo** [V manuel, à confirmer au banc]. Une tranche stéréo `music` a donc un
+**mode de diffusion** :
+
+1. **`front`, défaut** : la stéréo intacte, bit pour bit, sur l'avant
+   gauche/droit ; les autres canaux sont nuls.
+2. **`matrix`, l'option « étendue »** :
+   - l'avant reste intact ;
+   - les latéraux et les arrières reçoivent `L − R`, retardé de 10 à 20 ms
+     (un retard distinct par paire), filtré passe-bas et atténué ;
+   - ni centre dérivé, ni LFE.
+
+   Un signal mono (L = R) ne va **jamais** à l'arrière : la voix chantée et
+   la basse restent devant. C'est une matrice passive générique, pas la copie
+   d'un décodeur de marque.
+
+3. **`all`** : la copie sur toutes les enceintes. Disponible et nommée pour ce
+   qu'elle est, une ambiance : l'image s'effondre vers l'enceinte la plus
+   proche.
+
+   Une enceinte dans l'axe (0°, 180° : un centre arrière de 6.1) n'est ni à
+   gauche ni à droite : `all` et `matrix` n'y mettent rien (en `matrix`, `+S`
+   et `−S` s'y annuleraient). Réglages bornés, sinon refus `option` : niveau
+   −60 … 0 dB, retards 0 … 100 ms, coupure 20 Hz … Nyquist.
+
+4. **Un multipiste** (un backing track en pistes séparées) : chaque piste est
+   **placée**. La scène par défaut est **frontale** (disposition `arc`) :
+   l'auditeur est un musicien face au groupe, pas au milieu.
+5. **Hors première version** : l'extension fréquentielle (extraction du
+   centre et de l'ambiance, Avendano et Jot 2004), qui coûte 21 à 43 ms de
+   latence en `AudioWorklet`, et la réverbération vers les surrounds, qui est
+   un effet créatif et pas une diffusion.
+
+Une page de **musique seule**, sans voix placées, peut préférer ouvrir deux
+canaux et laisser l'ampli étendre la stéréo. C'est le choix de
+l'**application**, pas de la lib. Elle peut aussi piloter l'ampli par son
+serveur (programme `straight`, Enhancer coupé) : hors lib.
+
+#### La fenêtre de placement (console, couche 2)
+
+- **Sur la tranche** : quand la tranche est spatialisée (`voice`) ou placée
+  (`music` en mode `"speakers"`), le bouton pan devient un **bouton rond qui
+  montre la position en miniature**. Un clic ouvre la fenêtre.
+- **La fenêtre** : une **tête vue de dessus** (crâne, nez vers l'avant, deux
+  oreilles), dessinée en schéma neutre. Un **palet** se fait glisser autour
+  d'elle : l'angle donne l'azimut, l'éloignement la distance. Un **curseur à
+  part** règle la hauteur, comme le panner surround des stations
+  audionumériques.
+- **Le fond dépend du mode** :
+  - en `"hrtf"`, la tête et tout le cercle ; hauteur de −45° à +90° ;
+  - en `"speakers"`, **les enceintes de la disposition déclarée**, dessinées
+    à leur angle ; la paire active est mise en évidence (VBAP rendu
+    visible) ; le curseur de hauteur est grisé, sans perdre sa valeur pour le
+    casque ;
+  - en `"stereo"`, l'arc avant seulement.
+- **Les autres tranches** apparaissent en points pâles. Un clic sur l'un d'eux
+  passe à cette tranche sans fermer la fenêtre.
+- **Les dispositions prédéfinies** (ligne, arc, cercle) rangent d'un clic
+  toutes les tranches placées.
+- **Les champs numériques** (azimut, distance, hauteur) donnent la reprise
+  exacte. Des boutons visibles « Devant » et « Annuler » (`front()`,
+  `undo()`) ; le double-clic n'en est qu'un raccourci.
+- **Tout se fait au pointeur seul** : le geste PRINCIPAL est le glisser —
+  souris, trackpad (celui de la TV compris, qui arrive comme une souris),
+  doigt, stylet. Le clavier est un complément.
+- **Au clavier**, sur la TV à la télécommande : le palet est exposé comme
+  curseur ARIA (`role="slider"`), plus un curseur par réglage fourni par
+  l'application (direction, distance, hauteur).
+  - sur le **palet**, la table de D14 : flèches gauche/droite azimut ±5°
+    (±1° avec Maj), flèches haut/bas distance, Page précédente/suivante
+    hauteur, Origine devant ;
+  - sur **chacun des curseurs**, les touches règlent CE curseur, selon le
+    motif slider de l'ARIA APG : ←/↓ moins, →/↑ plus, Page grand pas (45°,
+    0,5 m, 15°), Origine/Fin les bornes annoncées ; sur le cercle de la
+    direction (casque, enceintes), qui n'a pas de bornes, Origine ramène
+    devant (0°) et Fin derrière (180°) ;
+  - la table du palet est remplaçable (télécommande) ; celle des curseurs
+    est fixe (c'est celle qu'annoncent les lecteurs d'écran).
+
+  `aria-valuetext` dit la position en clair (« 30° à droite, 1,5 m »).
+
+- **Le partage entre la lib et l'application**, comme pour les vumètres (un
+  peintre dans la lib, le composant dans l'application) :
+  - **la lib** : la géométrie (conversions, dispositions, paire active,
+    pas du clavier) dans `model/`, fonctions pures testées sans son ; le
+    dessin et les gestes, sans framework, dans `web/spatial/ui/` ;
+  - **l'application** : la fenêtre (dialogue, composant de sa console).
+
+**Livré le 2026-12-10** — entrée `nodefony/media/web/spatial/ui`. Quatre
+choix **validés par l'auteur** le même jour :
+
+1. **Une entrée à elle**, `web/spatial/ui/`, avec son budget (D13) ; elle
+   n'importe que `model/` (gardé : `clientMediaIsomorphic`, zone
+   `media/web/spatial/ui`, témoin compris).
+2. **La lib fournit le dessin ET les gestes**, sans framework :
+   `createPlacementPainter` (canvas 2D) et `createPlacementController`, qui
+   s'attache à des éléments fournis par l'application (le canvas, jusqu'à
+   trois curseurs ARIA). Glisser le palet (Pointer Events, pointeur capturé,
+   tactile compris), double-clic → devant, clic sur un point pâle → l'autre
+   tranche, clavier, `role="slider"`, `aria-valuenow/min/max`,
+   `aria-valuetext` en clair, focus visible. Le contrôleur **émet des
+   intentions** (`onPlace(id, demande)`, `onSelect(id)`) et n'appelle jamais
+   la console ; `dispose()` retire tous ses écouteurs. L'application fournit
+   la fenêtre (dialogue) et les champs numériques.
+3. **Clavier réglable** : par défaut la table ci-dessus ; l'application
+   fournit la sienne (une télécommande : ↑/↓ autre tranche, OK devant). La
+   table touche → intention et les pas sont purs, dans `model/placement.ts`.
+4. **Dessin léger, règles des vumètres** : décor peint hors écran une fois
+   par changement de taille, de mode, de disposition ou de thème ; vignettes
+   des palets une fois par changement de tranches ; une image = des copies,
+   un arc, quelques cercles, ni texte ni objet créé ; aucune boucle, un
+   `requestAnimationFrame` au plus par changement ; `devicePixelRatio`
+   (borné à 2, `maxPixelRatio`) ; thème et libellés injectables (français
+   par défaut). Sur
+   enceintes, **la distance ne se règle pas au glisser** : le palet tourne
+   juste à l'extérieur du cercle des enceintes, la distance passe par un
+   champ.
+
+Décisions de mise en œuvre (non tranchées par la maquette) :
+
+- en `"stereo"`, la hauteur est grisée comme sur enceintes (la balance ne
+  la rend pas), et le glisser ne règle que l'azimut, replié sur l'arc avant
+  à la même balance (un point à 135° donne 45°) ;
+- le double-clic et Origine ne ramènent devant que l'**azimut** : la
+  distance et la hauteur (peut-être grisée, donc invisible) restent ;
+- un pas du clavier tombe sur la grille du pas (23° → 25°) et va toujours
+  dans le sens demandé (une distance de 5 m saisie au champ, hors des
+  bornes du geste, revient à 2,5 m par « plus près » et ne bouge pas par
+  « plus loin ») ; une touche sans effet (borne, hauteur grisée, bout de la
+  liste) n'est pas retenue : elle reste à l'application ;
+- les attributs ARIA suivent chaque touche et la FIN d'un glisser, pas
+  chaque mouvement (aucune chaîne créée par mouvement) ; la demande passée à
+  `onPlace` pendant un glisser est le même objet, réutilisé ;
+- la place d'avant le geste (rond pointillé) reste après le geste, pour
+  `undo()` ; elle s'efface au changement de tranche ; un simple clic n'en
+  pose pas (elle naît au premier mouvement du glisser).
+
+**Relecture (2026-12-10), corrections et compléments** — décisions de mise
+en œuvre validées par l'auteur le même jour :
+
+- **le glisser** : un pointeur à la fois (un second doigt ne vole pas le
+  geste) ; le palet ne part qu'au-delà de 4 px (un clic ne le déplace pas) ;
+  « tape puis glisse » au trackpad marche comme l'appui maintenu ; le
+  décalage d'appui est gardé (le palet ne saute pas sous le pointeur) ; le
+  rectangle du canvas est relu au défilement de la page ; `buttons = 0`,
+  `pointercancel` et `lostpointercapture` terminent le geste ;
+- **le survol** (souris, trackpad, stylet ; jamais au doigt) : un halo léger
+  sur le palet visé, curseur `grab` sur la tranche choisie, `grabbing` en
+  glissant, `pointer` sur un point pâle ; il ne déplace aucune source et ne
+  redessine que si la cible change. Option `hoverFocus` (désactivée par
+  défaut) : le survol porte la tranche et le focus rouge, comme le pavé de
+  la TV ;
+- **le double-clic** ne compte que sur le palet choisi (deux appuis dans le
+  vide ne ramènent rien devant) ;
+- **pointeurs imprécis** (télécommande gyroscopique, présentée comme souris
+  et clavier : glisser = OK maintenu en bougeant la main, avec un léger
+  tremblement) : `grabRadius` élargit la prise autour de chaque palet (px
+  CSS ; jamais moins que la portée ordinaire ; seul le plus proche est pris,
+  la tranche choisie ne l'emporte que sur son propre disque) ; `snapDegrees`
+  aimante l'azimut du GLISSER sur ses multiples (la distance n'est pas
+  aimantée, le clavier garde ses pas). Négatifs ou non finis : refus
+  `SpatialError` `option` (D11), comme un pas du clavier nul, négatif ou non
+  fini ;
+- **le clavier** : une touche avec Ctrl, Alt ou Cmd reste à la page ; en
+  stéréo, une source placée derrière (par le casque) est repliée sur l'arc
+  avant avant le pas, et l'ARIA la dit repliée ;
+- **le focus visible** suit `:focus-visible` (Tab : rouge ; clic : non),
+  avec un repli « pas d'appui en cours » là où le sélecteur manque ;
+- **l'ARIA** : sans tranche choisie, les curseurs sont vidés et
+  `aria-disabled` ; les bornes de distance sont celles de la géométrie ;
+  sans curseur de hauteur, au casque, la hauteur est dite dans le texte de
+  la direction. Annoncer le changement de tranche revient à l'application ;
+- **le dessin** : le nom d'une tranche ne sort jamais du canvas (de côté ;
+  dans l'axe ou s'il ne tient pas, au-dessus devant, au-dessous derrière) ;
+  copié au pixel d'écran ; un nom trop long est tronqué par « … ». Les
+  enceintes hautes (|élévation| ≥ 30°) sont en pointillé comme le LFE : le
+  placement ne les sert pas. Sur enceintes, toute distance de 1 m au bout
+  du geste a son rayon (plus de distances confondues au même rayon) ;
+- **le coût** : même taille et même densité, `resize()` ne repeint rien ;
+  les vignettes ne se refont que si un nom, une couleur ou une initiale
+  change — une PLACE se passe par `setPosition`, jamais par `setSources` ;
+  changer de mode ne refait que le décor ; le calque allumé n'est
+  dimensionné que sur enceintes. `resize()` est à rappeler au changement de
+  `devicePixelRatio` (zoom, autre écran).
+
+**Retouches (2026-12-10), validées par l'auteur** — à l'usage de la fenêtre
+dans une application (écran lu de loin, téléphone, ordinateur) :
+
+- **un nom par groupe de palets** : un palet à moins d'un diamètre du
+  premier palet d'un groupe (une scène multipiste non placée : onze au même
+  endroit) en est (`groupPoints`, pur) ; un groupe tient dans un palet,
+  jamais une chaîne qui s'étire (« au même endroit » reste vrai). Chaque palet reste peint à sa
+  place (la vérité), la choisie dessus ; le groupe n'a qu'un nom — celui
+  de la tranche choisie si elle en est, sinon du premier — suivi de « +N »,
+  à la place d'un nom seul, jamais coupé ; `aria-valuetext` le dit (« Basse
+  et 10 autres au même endroit »). Deux noms de groupes voisins qui se
+  touchent : le second se pose une ligne au-delà, vers l'extérieur (une
+  ligne et demie au plus, dans le canvas, jamais à travers la tête), sinon
+  ils se chevauchent plutôt que de mentir sur la place. Recalcul seulement
+  quand une place, la choisie, la taille ou le mode change ; tableaux
+  typés, « +N » préparés dans l'atlas : aucun texte ni objet par image.
+  **Remplace** un premier essai qui écartait chaque nom vers la place
+  libre la plus proche : sur une scène en arc devant, des noms finissaient
+  derrière la tête (une place fausse), pour deux à trois fois le coût
+  d'une image ;
+- **noms des enceintes** : option `speakerLabels: "name"` (défaut
+  `"code"`) ; les noms viennent de la table des libellés (`speakerMarks`,
+  `\n` = à la ligne), jamais du code : aucune langue supposée. Une clé
+  `disposition/code` (`"5.1/SL"`) prime pour une disposition nommée — la
+  table française dit « Surround » en 5.1 (comme un ampli) et « Latéral »
+  en 7.1, sur les pavés comme dans `aria-valuetext` ;
+- **une source qui parle** : `setActive(id, oui)`, deux anneaux fixes à sa
+  couleur sous les palets, une image ; ni décor ni vignettes repeints ;
+  appelé au CHANGEMENT d'activité (témoin de parole), jamais par image. Un
+  halo animé aurait demandé une boucle d'images tant qu'on parle : écarté ;
+- **un pas demandé par l'application** (sa table de touches) :
+  `step(axe, signe, taille?)`, le même calcul qu'une touche (`stepSlider`),
+  par `onPlace`, avec le rond pointillé et `undo()`. **Un geste**, pour le
+  rond pointillé : un glisser entier ; `front()` à lui seul ; une suite de
+  touches ou de pas sur la même tranche, chacun moins de `stepPauseMs`
+  (1500 ms) après le précédent — une pause plus longue, une autre tranche
+  ou un glisser en ouvrent un autre. Négatif ou non fini : `SpatialError`
+  `option` ;
+- **le focus montré par l'application** : `showFocus(oui)` dessine le focus
+  rouge du palet choisi sans `:focus-visible` (la navigation de
+  l'application l'a sur lui) ; faux par défaut, si bien qu'au pointeur le
+  rouge ne vient toujours pas.
+
+Coût mesuré (Chrome sans écran, Mac, onze palets, 7.1, textes × 1,2,
+confondus ou en arc, une tranche déplacée à chaque image ou aucune) : une
+image 0,017 à 0,027 ms, groupes compris (0,026 à 0,030 ms avant les
+retouches, même banc ; 0,056 à 0,071 ms avec le premier essai) ;
+`setActive` et `showFocus` coûtent une image. Poids : voir D13.
+
+[NV] sous un vrai pointeur (souris, doigt, stylet), un vrai lecteur d'écran
+et à la télécommande : les tests tournent sous Node, sur un contexte 2D et
+des éléments factices. [NV] le coût sur une petite machine : mesuré sur Mac
+seulement.
+
+#### Ce que la lib ne fait pas
+
+- Elle ne détecte ni le casque, ni l'ampli, ni la disposition des enceintes
+  (D4).
+- Elle ne règle ni le système (profil de sortie, disposition des haut-parleurs
+  de l'OS), ni l'ampli.
+- Elle ne suit pas la tête : aucune API web standard n'expose l'orientation d'un
+  casque. L'auditeur se tourne par `AudioListener`.
+- Les sorties en flux (D6, `MediaStreamAudioDestinationNode`) restent
+  stéréo : la sortie multicanale est la **destination du contexte**. Une sortie
+  en flux ne porte jamais un placement HRTF (D9).
+
+#### Critères de test
+
+**Sous Node** (`OfflineAudioContext` à 8 canaux : fonctionne en
+`node-web-audio-api` 2.2.0, mesuré) :
+
+| Cas                        | Critère                                                                                                                                   |
+| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `music` en `front`         | canaux 0 et 1 identiques à l'entrée (écart 0), canaux 2 à 7 nuls                                                                          |
+| placement sur une enceinte | pour chaque enceinte, une source à son azimut : ce canal porte l'énergie, les autres sous −60 dB                                          |
+| placement entre deux       | exactement 2 canaux non nuls ; somme des carrés des gains = 1 à ±0,1 dB                                                                   |
+| tour complet en rampe      | puissance totale constante à ±0,1 dB ; critère D5 tenu                                                                                    |
+| ordre des canaux (7.1)     | +90° → canal 7 ; +135° → 5 ; −90° → 6 ; −135° → 4 ; 0° → 2                                                                                |
+| LFE                        | canal 3 strictement nul dans tous les placements                                                                                          |
+| aucun mixage implicite     | une voix mono placée à +30° ne met rien dans le canal 0                                                                                   |
+| `matrix`                   | avant bit pour bit ; entrée mono → surrounds sous −80 dB ; retard = consigne à ±1 échantillon ; niveau à ±0,5 dB                          |
+| HRTF, indices seulement    | à +90° droite − gauche ≥ 3 dB, symétrique à −90° (±1,5 dB) ; à 0° écart ≤ 2 dB (sujet de Node asymétrique : 1,6 dB mesuré en bruit blanc) |
+| glissé de souris (7.1)     | une position toutes les 10 ms : puissance constante à ±0,1 dB, D5 tenu, arrivée exacte                                                    |
+| repli `"stereo"`           | pan = sin(azimut) à ±0,01                                                                                                                 |
+| politique                  | `spatial` sur une `music`, `placement` ou `upmix` sur un `broadcast` : `MediaPolicyError`                                                 |
+| dispositions               | `layoutPreset("circle", 6)` → 6 azimuts à 60° d'écart ; fonctions pures                                                                   |
+
+Le HRTF de `node-web-audio-api` vient d'un autre sujet (IRC_1003) que celui des
+navigateurs : les tests jugent des **indices** (écart de niveau et de temps
+entre les oreilles), jamais des échantillons, et jamais Node contre Chrome.
+**D5 au casque ne se prouve pas sous Node** : son `PannerNode` HRTF change de
+filtre de tête d'un bloc à l'autre, sans fondu (mesuré : un nœud nu déplacé
+donne une dérivée seconde × 10,5 à × 11,4, contre × 1,0 immobile). Sous
+Node, le test vérifie que le glissement de la lib fait au moins trois fois
+mieux que le nœud nu ; D5 au casque se mesure au banc Chrome, qui fond entre
+deux filtres.
+
+**Au banc** :
+
+- `maxChannelCount` relevé à l'ouverture et après chaque changement de sortie ;
+- **identification des canaux** : une sortie virtuelle à 8 canaux,
+  enregistrée, prouve que le canal i arrive à la position attendue ; puis une
+  écoute enceinte par enceinte sur l'ampli, une fois par banc. Latéraux et
+  arrières peuvent se croiser selon la convention de chaque étage HDMI : le
+  noyau Linux documente lui-même cette correspondance croisée. [mesuré le
+  2026-12-10, à l'oreille, sur un ampli 7.1 en entrée HDMI] Le défaut réel
+  était plus large : un serveur de son qui ne lit pas la carte des canaux
+  de la sortie HDMI suppose l'ordre d'une carte analogique, et seuls FL et FR
+  tombent juste (RR au centre, FC sur un côté). Il se corrige dans la
+  configuration du serveur de son, jamais dans la lib ; l'écoute doit
+  envoyer les canaux **par leur nom** au serveur de son, sans outil qui les
+  convertisse : un outil de test d'enceintes en ligne de commande a donné,
+  par sa propre conversion, une carte fausse d'une autre façon ;
+- la charge du fil audio pour six voix, dans les trois modes. Sous Node, un
+  `PannerNode` HRTF coûte 20 à 35 fois un pan ; un placement sur 8 canaux
+  coûte autant qu'un pan. Ces chiffres ne sont pas ceux de Chrome : on ne
+  décide rien sur eux.
+
+**Les cas d'essai de l'application** : une **table ronde** de cinq ou six
+lectures LibriVox (domaine public, lecteurs différents) lues ensemble, et un
+**backing track de blues** sur un ampli 7.1. Aucun seuil de la lib ne se règle
+sur le matériel d'essai.
+
+#### La console refaite : les choix de forme [décidé par l'auteur le 2026-12-10]
+
+Tranchés sur une maquette (perdue avec un dossier temporaire ; la console
+livrée en tient lieu, `ConsoleStrip.svelte` et la fenêtre de placement de
+`web/spatial/ui` en sont la référence). Recommandés un par un, validés :
+
+1. **Une seule page** : la console refaite ; les démonstrations sont des
+   scènes de sa barre Scène (synthé, table ronde, blues stéréo, blues
+   multipiste).
+2. **Ordinateur** : panneau à onglets à droite (Aide · Sources · Sorties ·
+   Trajet) ; écran étroit : dessous.
+3. **Fenêtre de placement** : points pâles = les autres tranches ; rond en
+   pointillé = la place d'avant le geste.
+4. **Distance** : sur enceintes, en champ seul (palet hors du cercle) ; au
+   casque, aussi à la souris.
+5. **TV** : ↑↓ = autre tranche, OK = devant (dans « Placer ») ; pas de mode
+   casque sur la TV.
+6. **TV, console** : OK ouvre un menu de tranche (Placer · Muet · Solo),
+   jamais un muet direct.
+7. **Diffusion** : « Avant · Étendue · Partout » (`front` / `matrix` /
+   `all` en petit sur ordinateur).
+8. **Test des enceintes** : tour de la pièce, une enceinte à la fois, on
+   attend la réponse ; « entendue ailleurs » → le test continue, le bilan le
+   redit et l'explique (l'ordre des canaux relève du système).
+9. **REC du master en 7.1** : le mix « comme en mode stéréo » par le jumeau
+   stéréo des bus (remplace le repli ITU d'abord retenu).
+10. **Voix de la table ronde** nommées par l'auteur lu.
+11. **Langue** : TV en français ; ordinateur en codes, le français au survol ;
+    en 5.1, « Surround gauche / droit » comme sur un ampli.
+
+La TV ne montre pas : trim, égaliseur, envois, N-1, PFL/AFL, micro, disque,
+REC, distance et hauteur, réglage fin de la matrice. Tout le reste de la
+console est conservé sur ordinateur, libellés compris.
+
+### D15 — Les conteneurs : démultiplexer, multiplexer, jamais décoder [décidé le 2026-12-10]
+
+**Décidé par l'auteur le 2026-12-10**, à la suite de D14 : l'enregistrement de
+la console sort le mix « tel qu'en mode stéréo », donc sans les placements.
+Garder chaque source et ses positions exige un conteneur multipiste avec des
+métadonnées horodatées, et la lib n'en lit ni n'en écrit aucun. Le même jour,
+l'auteur a étendu le chantier à **tous** les conteneurs courants, **la vidéo au
+même rang que l'audio**, et a exigé que chaque conteneur lu devienne une
+source de la console. Epic : #1226 ; tickets en fin de section.
+
+**L'état de départ [mesuré, code lu le 2026-12-10].** L'entrée
+`nodefony/media/format` (D13 : 8 Ko de budget, 7,0 Ko mesurés) lit des
+en-têtes H.264, des paquets MPEG-TS et le segment d'entrée HLS, des manifestes
+HLS. **Elle n'a aucun écrivain de conteneur** : `paff.ts` réécrit le `trun`
+d'un segment MP4 fragmenté **existant** (réassemblage des trames PAFF), ne crée
+ni `ftyp`, ni `moov`, ni `moof`, et rend `null` sur une forme inattendue au
+lieu d'un refus codé. Aucun lecteur de conteneur audio. Côté navigateur,
+`decodeAudioData` décode WAV, FLAC, Ogg et MP3, mais **une seule piste, le
+fichier entier en mémoire, sans horodatage ni métadonnée** ; aucun navigateur
+ne lit AVI, MPEG-PS ou FLV.
+
+#### Le principe : démultiplexer, pas décoder
+
+La lib **sépare** les pistes d'un fichier et rend, pour chacune, ses
+échantillons compressés horodatés, la configuration de son décodeur et ses
+métadonnées ; elle **assemble** l'inverse. Elle ne décode ni n'encode aucun
+codec :
+
+- **le décodage existe déjà là où il faut** : WebCodecs (`AudioDecoder`,
+  `VideoDecoder`) dans le navigateur, ffmpeg ou GStreamer sur le serveur. Un
+  décodeur en JavaScript ou en WASM serait plus lent, plus lourd, et un second
+  exemplaire de ce que la plateforme fait ;
+- **un conteneur est de la structure, un codec est du calcul** : le premier
+  tient dans quelques Ko de code isomorphe, le second non (D13) ;
+- **la même lecture sert les deux côtés** : le serveur sait ce que contient un
+  fichier sans lancer ffprobe, le navigateur lit des pistes que
+  `decodeAudioData` mélange ou ignore.
+
+La seule frontière franchie est volontaire et isolée : la **source de
+console** (ci-dessous) appelle WebCodecs pour jouer une piste, dans une entrée
+`web/` à part ; les lecteurs de conteneurs, eux, restent sans décodeur.
+
+#### L'interface commune
+
+Isomorphe, sous `client/media/format/core/` : aucun DOM, aucun module Node
+(D1). Les configurations ont la **forme** de celles de WebCodecs sans en
+importer le type : une entrée isomorphe ne nomme pas `AudioDecoderConfig`.
+
+```ts
+/** Où lire : des plages d'octets, jamais un fichier entier. */
+interface IByteSource {
+  /** Taille si connue (fichier, Content-Length) ; null en direct. */
+  readonly size: number | null;
+  /** Au plus `length` octets depuis `offset` ; moins = fin de la source. */
+  read(
+    offset: number,
+    length: number,
+    signal?: AbortSignal,
+  ): Promise<Uint8Array>;
+}
+
+/** Où écrire. `writeAt` seulement si la cible sait revenir en arrière. */
+interface IByteSink {
+  write(chunk: Uint8Array): Promise<void>;
+  writeAt?(offset: number, chunk: Uint8Array): Promise<void>;
+  close(): Promise<void>;
+}
+
+type ContainerFormat =
+  | "mp4"
+  | "wav"
+  | "matroska"
+  | "webm"
+  | "ogg"
+  | "flac"
+  | "mp3"
+  | "adts"
+  | "mpegts"
+  | "mpegps"
+  | "avi"
+  | "flv";
+
+type Speaker =
+  | "FL"
+  | "FR"
+  | "FC"
+  | "LFE"
+  | "BL"
+  | "BR"
+  | "FLC"
+  | "FRC"
+  | "BC"
+  | "SL"
+  | "SR"
+  | "TC"
+  | "TFL"
+  | "TFC"
+  | "TFR"
+  | "TBL"
+  | "TBC"
+  | "TBR";
+
+/** Forme de `AudioDecoderConfig` (WebCodecs), sans type DOM. */
+interface IAudioConfig {
+  readonly codec: string; // "flac", "opus", "mp4a.40.2", "pcm-s24", "ac-3"…
+  readonly sampleRate: number;
+  readonly numberOfChannels: number;
+  readonly description?: Uint8Array;
+}
+
+/** Forme de `VideoDecoderConfig` (WebCodecs), sans type DOM. */
+interface IVideoConfig {
+  readonly codec: string; // "avc1.64001f", "hvc1.1.6.L93.B0", "av01.0.04M.08", "vp09.00.10.08"…
+  readonly description?: Uint8Array; // avcC, hvcC, av1C ; absente = Annex B
+  readonly codedWidth: number;
+  readonly codedHeight: number;
+  readonly displayAspectWidth?: number;
+  readonly displayAspectHeight?: number;
+}
+
+interface ITrackBase {
+  readonly id: number;
+  readonly timescale: number; // ticks par seconde des horodatages de la piste
+  readonly durationTicks: number | null;
+  readonly language?: string; // BCP 47
+  readonly label?: string;
+  readonly isDefault: boolean;
+  /** Le codec est-il dans le registre WebCodecs ? Sinon : serveur seulement. */
+  readonly webCodecs: boolean;
+}
+interface IAudioTrack extends ITrackBase {
+  readonly kind: "audio";
+  readonly config: IAudioConfig;
+  /** Ordre des canaux tel que le conteneur le dit ; null s'il ne dit rien. */
+  readonly channelOrder: readonly Speaker[] | null;
+  /** Amorçage et remplissage, en trames : rendus, jamais appliqués. */
+  readonly delay: {
+    readonly primingFrames: number;
+    readonly paddingFrames: number | null;
+  } | null;
+}
+interface IVideoTrack extends ITrackBase {
+  readonly kind: "video";
+  readonly config: IVideoConfig;
+  readonly rotation: 0 | 90 | 180 | 270;
+  readonly interlaced: "progressive" | "fields" | "unknown";
+}
+interface IMetadataTrack extends ITrackBase {
+  readonly kind: "metadata";
+  readonly mime: string; // "application/vnd.nodefony.scene+json"…
+}
+type ITrack = IAudioTrack | IVideoTrack | IMetadataTrack;
+
+interface ISample {
+  readonly trackId: number;
+  readonly dts: number | null; // ordre de décodage ; null si le conteneur ne le dit pas
+  readonly pts: number | null; // instant d'affichage ; null si irreconstructible
+  readonly duration: number;
+  readonly key: boolean;
+  readonly data: Uint8Array;
+  /** Trames à jeter au début ou à la fin de ce morceau (Opus, MP3, AAC). */
+  readonly discard?: { readonly start: number; readonly end: number };
+}
+
+interface IMediaInfo {
+  readonly format: ContainerFormat;
+  readonly durationS: number | null;
+  readonly tracks: readonly ITrack[];
+  readonly tags: Readonly<Record<string, string>>;
+  readonly seekable: boolean;
+  readonly notes: readonly FormatNote[];
+}
+
+interface IDemuxer {
+  open(signal?: AbortSignal): Promise<IMediaInfo>;
+  /** Dans l'ordre du fichier, c'est-à-dire de DÉCODAGE, toutes pistes entrelacées. */
+  samples(options?: {
+    readonly tracks?: readonly number[];
+    readonly signal?: AbortSignal;
+  }): AsyncIterableIterator<ISample>;
+  /** Se place sur le dernier point d'accès ≤ t ; rend l'instant réel, en s. */
+  seek(seconds: number, signal?: AbortSignal): Promise<number>;
+  close(): Promise<void>;
+}
+
+interface IMuxer {
+  addTrack(track: Omit<ITrack, "id" | "durationTicks">): number;
+  start(): Promise<void>; // en-tête : ftyp + moov, RIFF, EBML, OpusHead…
+  write(sample: ISample): Promise<void>; // `order` si le dts recule dans une piste
+  flush(): Promise<void>; // ferme le fragment, le cluster ou la page en cours
+  finish(): Promise<void>; // index, durée, tailles (par writeAt si possible)
+}
+
+interface IFormatLimits {
+  readonly maxHeaderBytes: number; // un `moov`, une PMT, un ID3v2 : 64 Mio par défaut
+  readonly maxSampleBytes: number; // 64 Mio par défaut
+  readonly maxTagBytes: number; // 1 Mio par défaut ; une image d'étiquette au-delà est sautée
+  readonly maxDepth: number; // imbrication des boîtes et éléments : 32
+  readonly maxEntries: number; // entrées d'une table : 2^24
+}
+```
+
+Les **horodatages** sont des entiers en ticks de la piste (`timescale`), en
+`number` : sûrs jusqu'à 2^53, soit plus de 3 000 ans à 90 kHz. Les
+**positions** dans une source aussi : plus de 4 Gio sans `bigint`.
+Une piste dont le codec est hors du registre WebCodecs (AC-3, E-AC-3,
+MPEG-2 vidéo, MPEG-4 partie 2, MJPEG, DTS) est **décrite** et ses échantillons
+sont rendus : seul le serveur saura les décoder (`webCodecs: false`).
+
+#### La vidéo, au même rang que l'audio
+
+| Codec        | Configuration lue                                               | Chaîne WebCodecs                                 | Forme des échantillons                                                    |
+| ------------ | --------------------------------------------------------------- | ------------------------------------------------ | ------------------------------------------------------------------------- |
+| H.264 / AVC  | `avcC` (MP4, Matroska, FLV), SPS (TS, PS, AVI)                  | `avc1.PPCCLL`                                    | AVCC avec description, Annex B sans [NV : acceptée par chaque navigateur] |
+| H.265 / HEVC | `hvcC` ; `hvc1` (paramètres hors flux) ou `hev1` (dans le flux) | `hvc1.…` / `hev1.…` (ISO/IEC 14496-15, annexe E) | comme AVC                                                                 |
+| AV1          | `av1C`                                                          | `av01.P.LLT.DD`                                  | OBU                                                                       |
+| VP8 / VP9    | `vpcC` (MP4), `CodecPrivate` (Matroska)                         | `vp8`, `vp09.PP.LL.DD`                           | images                                                                    |
+| MPEG-2 vidéo | en-tête de séquence (TS, PS)                                    | aucune                                           | images, serveur seulement                                                 |
+
+- **PTS et DTS distincts** : avec des images B, l'ordre de décodage n'est pas
+  celui d'affichage. `samples()` rend toujours l'ordre de **décodage**, celui
+  qu'attend un décodeur. Matroska et FLV ne stockent que l'affichage (plus un
+  décalage de composition en FLV) ; AVI ne stocke que l'ordre : `pts` peut y
+  valoir `null`, avec une note.
+- **Images clés et navigation** : `stss`, drapeaux de `trun`, `sidx`,
+  `mfra`/`tfra` (MP4) ; `Cues` (Matroska) ; `idx1`, `indx`/`ix##` (AVI) ;
+  IDR, IRAP ou en-tête de séquence (TS, PS) ; `onMetaData.keyframes` (FLV).
+  `seek(t)` rend la dernière image clé dont l'instant ≤ t.
+- **Géométrie** : rotation (matrice de `tkhd`, projection Matroska [NV]),
+  rapport d'aspect (`pasp`, `DisplayWidth`/`DisplayHeight`, en-tête de
+  séquence MPEG-2), couleur (`colr`, `Colour`).
+- **Entrelacement** : signalé (`fiel`, `FieldOrder`, `frame_mbs_only_flag`) ;
+  un H.264 codé en trames (PAFF) se répare par la fonction existante, hors
+  des lecteurs.
+- **Écriture** (MP4 et WebM) : audio, vidéo et métadonnées **multiplexés**, les
+  échantillons entrelacés dans le temps avec un tampon borné ; un fragment
+  (MP4) ou un cluster (WebM) vidéo commence par une image clé, pour qu'il se
+  décode seul.
+
+#### Lire par blocs
+
+- **Jamais un fichier entier en mémoire.** Un lecteur avance dans une fenêtre
+  (**256 Kio**, mesuré et tranché le 2026-12-11 : 15 à 30 % plus rapide que 64 Kio) et **saute** ce qu'il n'a pas à lire par sa
+  taille déclarée : un `mdat` de 3 Gio devant un `moov` en fin de fichier, le
+  `data` d'un WAV devant un `iXML`, `movi` d'un AVI devant son `idx1`.
+- **La mémoire est bornée par `IFormatLimits`**, pas par la taille du fichier.
+  Une table qui annonce plus d'entrées qu'elle n'a d'octets est refusée
+  **avant** toute allocation (le contrôle existe déjà dans
+  `mergePaffSegment`).
+- **4 Gio et plus** : `co64` et `largesize` (MP4), `ds64` (RF64, BW64),
+  `AVIX` et `ix##` (OpenDML), tailles EBML sur 8 octets. Prouvé sur une
+  **source virtuelle** de 5 Gio qui fabrique ses octets à la demande : aucun
+  fichier de 4 Gio sur disque ni dans le dépôt.
+- **Deux modes de source** : accès direct (fichier, `Blob`, HTTP à plages),
+  où `seek` marche ; séquentielle (direct, prise en cours), où `seek` lève
+  `seek` et où seules les structures en tête sont lues.
+- Le serveur écrit son adaptateur de fichier (`FileHandle.read`) hors de
+  l'entrée isomorphe : dix lignes, dans `server/`.
+
+#### Les refus codés (D11)
+
+`FormatError.fault` — seuls les codes font partie du contrat ; chaque erreur
+porte aussi `format` et l'adresse (`offset`) où elle a été constatée.
+
+| `fault`       | Quand                                                                                             |
+| ------------- | ------------------------------------------------------------------------------------------------- |
+| `signature`   | ce n'est pas ce format (octets magiques absents)                                                  |
+| `truncated`   | la source finit au milieu d'une structure annoncée                                                |
+| `corrupt`     | structure incohérente : taille qui déborde son parent, somme de contrôle fausse, champ hors norme |
+| `unsupported` | conforme mais non pris en charge : codec, variante, version, contenu chiffré                      |
+| `limit`       | une borne de `IFormatLimits` franchie                                                             |
+| `seek`        | instant inatteignable (source séquentielle, aucun index et parcours refusé)                       |
+| `order`       | multiplexeur : `dts` qui recule dans une piste                                                    |
+| `state`       | appel hors cycle de vie (écrire après `finish`, lire après `close`)                               |
+| `aborted`     | `AbortSignal` déclenché                                                                           |
+
+**Les anomalies tolérées ne sont pas des erreurs** : un enregistrement
+interrompu (taille `0xFFFFFFFF`, `movi` trop court), un index absent, une
+page Ogg abîmée qu'on saute, un trou de continuité MPEG-TS. Le lecteur
+continue et le dit par une **note** codée (`FormatNote` : `size-unknown`,
+`no-index`, `continuity`, `discontinuity`, `chain`, `pmt-change`,
+`duration-estimated`, `sbr-implicit`, `no-pts`, `tag-skipped`,
+`channel-mask`, `edit-list`, `field-pictures`). Refuser ces fichiers
+refuserait la moitié des fichiers réels.
+
+**Écart assumé** : les fonctions existantes du chemin HLS (`psiOf`,
+`mergePaffSegment`…) gardent leur contrat (`null`, `RangeError`) ; elles
+servent un relais qui doit laisser passer un segment intact. Les nouveaux
+lecteurs lèvent `FormatError`.
+
+#### La robustesse se prouve par un banc commun
+
+Un seul banc, `tests/fixtures/formatFuzz.ts`, sur le patron de
+`tests/clientMediaFormatFuzz.test.ts` (graine fixe, `prng`, octets
+« presque plausibles ») :
+
+- **fixtures réelles** : produites par ffmpeg sur signaux de synthèse
+  (commande en tête de chaque test), plus les prises de `MediaRecorder` ;
+  chaque piste comparée à `ffprobe -show_packets -show_data_hash sha256`
+  (nombre, horodatages, somme de contrôle des octets) à 0 près ;
+- **troncatures** : toutes les longueurs jusqu'à 64 Kio, puis 2 000 tirées ;
+- **mutations** : 10 000 par lecteur (bits inversés, octets écrasés, blocs
+  dupliqués ou retirés, tailles mises à 0 ou au maximum) ;
+- **verdicts** : seule `FormatError` sort ; chaque entrée rend la main ; le
+  nombre d'appels à `read` reste borné par la taille de la source (aucune
+  relecture en boucle) ; l'allocation ne dépasse pas `IFormatLimits`.
+  Chaque garde est **vue mordre** : on la retire, un test tombe.
+
+#### Symbiose console ↔ conteneur
+
+**Décidé par l'auteur le 2026-12-10 : chaque conteneur lu devient une source
+de la console.** Aujourd'hui une tranche reçoit quatre origines
+(`SourceSpec`, `web/engine/AudioGraph.ts`) : un élément média (le navigateur
+mélange alors toutes ses pistes audio en une), un `MediaStream`, une
+`MediaStreamTrack`, ou un nœud. Le multipiste de démonstration
+(`consoleDemo/multitrack.ts`) décode chaque piste **en entier** par
+`decodeAudioData`, un fichier par piste, et branche le tampon comme nœud.
+[mesuré, code lu]
+
+Une **cinquième origine, « une piste d'un conteneur »**, entrée
+`nodefony/media/web/container` (#1227) :
+
+- démultiplexée par `IDemuxer`, décodée par `AudioDecoder` (WebCodecs), lue
+  **par blocs** : une fenêtre d'avance par piste (proposée : 2 s, à
+  mesurer), jamais le fichier entier ;
+- **une piste = une tranche** ; le conteneur renseigne la tranche : nom,
+  langue, disposition (`layout` ; 5.1 et 7.1 réordonnés vers l'ordre de
+  Chromium par la table ci-dessous, jamais devinés) ;
+- **synchronisation à l'échantillon** : un seul `AudioWorklet` à N sorties lit
+  les pistes d'un même fichier sur **un compteur de trames commun** — la même
+  raison que la capture de scène, en miroir ;
+- **transport commun** : lecture, pause, saut ; le saut repart **à la trame
+  exacte** (décodage depuis le point d'accès et le pré-roulage, trames
+  antérieures jetées) ; amorçage et remplissage appliqués ici, pas dans le
+  lecteur de conteneur ;
+- une scène enregistrée se rouvre par cette voie : ses tranches et leurs
+  positions sont recréées depuis le fichier (#1229).
+
+Critères [conçu] : un MP4 à 4 pistes audio → 4 tranches ; 0 trame d'écart
+entre pistes (impulsion simultanée) ; saut exact à la trame ; mémoire bornée
+sur 2 h ; aucune discontinuité à la frontière de deux blocs décodés (dérivée
+seconde, critère de D5). [NV levé le 2026-12-12] : qui rééchantillonne une
+piste dont la fréquence n'est pas celle du contexte — le worklet, mesuré
+(« #1227, étape 3 : la source de console »).
+
+#### Les familles : une entrée chacune, un budget chacune (complète D13)
+
+Une entrée par famille, pour qu'un lecteur WAV ne paie pas Matroska. Les
+entrées de famille importent le socle de `nodefony/media/format`, compté
+**externe** dans leur mesure, comme le socle client. Budgets **proposés, à
+mesurer** à la livraison, puis tranchés comme en D13.
+
+| Format                                 | Audio | Vidéo | Métadonnées                                    | Lecture | Écriture          | Entrée                            | Budget proposé | Ticket |
+| -------------------------------------- | ----- | ----- | ---------------------------------------------- | ------- | ----------------- | --------------------------------- | -------------- | ------ |
+| H.264, HLS, PAFF                       | —     | H.264 | —                                              | oui     | réécriture PAFF   | `nodefony/media/format`           | 8 Ko           | —      |
+| socle commun des conteneurs            | —     | —     | —                                              | —       | —                 | `nodefony/media/format/core`      | 3 Ko           | #1227  |
+| MP4 / ISO BMFF (progressif, fragmenté) | oui   | oui   | `mett`, `udta`/`ilst`, `chnl`                  | oui     | —                 | `nodefony/media/format/mp4/demux` | 9 Ko + socle   | #1227  |
+| MP4 fragmenté                          | oui   | oui   | `mett`, `udta`/`ilst`, `chnl`                  | —       | fragmenté         | `nodefony/media/format/mp4/mux`   | 5 Ko + socle   | #1227  |
+| WAV, RF64, BW64, BWF                   | oui   | —     | `bext`, `iXML`, `axml`/`chna`, `LIST`          | oui     | oui               | `nodefony/media/format/wav`       | 4 Ko           | #1228  |
+| Matroska / WebM                        | oui   | oui   | `Tags`, sous-titres texte                      | oui     | oui, + réparation | `nodefony/media/format/matroska`  | 8 Ko           | #1230  |
+| Ogg (Opus, Vorbis, FLAC)               | oui   | —     | commentaires Vorbis                            | oui     | Ogg Opus          | `nodefony/media/format/ogg`       | 5 Ko           | #1231  |
+| FLAC natif, MP3, AAC ADTS              | oui   | —     | ID3v2/v1, APEv2 (sauté), commentaires Vorbis   | oui     | —                 | `nodefony/media/format/audio`     | 6 Ko           | #1232  |
+| MPEG-TS                                | oui   | oui   | descripteurs de PMT (langue, audiodescription) | oui     | —                 | `nodefony/media/format/ts`        | 6 Ko           | #1233  |
+| AVI / OpenDML, MPEG-PS, FLV            | oui   | oui   | `strn`, `onMetaData`                           | oui     | —                 | `nodefony/media/format/legacy`    | 6 Ko           | #1234  |
+| source de console                      | oui   | —     | —                                              | (joue)  | —                 | `nodefony/media/web/container`    | 5 Ko           | #1227  |
+| scène : modèle, validation             | —     | —     | `IScene`                                       | oui     | oui               | `nodefony/media/scene`            | 3 Ko           | #1229  |
+| scène : capture, lecture               | oui   | —     | événements                                     | oui     | oui               | `nodefony/media/web/scene`        | 6 Ko           | #1229  |
+
+Le modèle `nodefony/media` (5,6 Ko pour 6) n'absorbe pas le format de
+scène : d'où `nodefony/media/scene`.
+
+#### Bibliothèques existantes : vérifier avant d'écrire
+
+**Règle (2026-12-10)** : chaque ticket de famille commence par vérifier si une
+bibliothèque **compatible Apache 2.0** couvre son format derrière
+`IDemuxer`/`IMuxer` (un adaptateur), mesure son poids contre le budget de
+l'entrée, la passe au **même banc de robustesse**, et n'écrit que ce qu'elle
+ne couvre pas. La décision se consigne ici, format par format.
+
+| Bibliothèque | Ce qu'elle annonce                                                              | À vérifier [NV]                                                                                                          |
+| ------------ | ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| Mediabunny   | TypeScript, sans dépendance ; lit et écrit MP4, WebM, Ogg, WAV, MP3, ADTS, FLAC | licence, couverture format par format, fonctionnement sous Node sans DOM, poids après élagage, refus codés ou exceptions |
+| mp4box.js    | lecture et écriture ISO BMFF                                                    | licence (BSD-3 annoncée), poids, écriture fragmentée, typage                                                             |
+
+Ce que la règle ne change pas : le contrat (`IDemuxer`, `IMuxer`, fautes,
+notes), les critères de fin des tickets, et la source de console, qui
+n'existe dans aucune bibliothèque.
+
+**Vérifié le 2026-12-11 : aucune des deux, pour aucun format** [mesuré,
+décidé par l'auteur]. Poids minifié puis gzip (`esbuild --bundle --minify`,
+`gzip -9`), seules les classes nécessaires importées :
+
+| Bibliothèque      | Licence      | Usage mesuré                   | Poids | Budget de l'entrée |
+| ----------------- | ------------ | ------------------------------ | ----- | ------------------ |
+| Mediabunny 1.66.7 | MPL-2.0      | écriture MP4 (paquets encodés) | 35 Ko | 9 Ko               |
+| Mediabunny 1.66.7 | MPL-2.0      | lecture MP4                    | 45 Ko | 9 Ko               |
+| Mediabunny 1.66.7 | MPL-2.0      | lecture Matroska               | 43 Ko | 8 Ko               |
+| Mediabunny 1.66.7 | MPL-2.0      | lecture MP3                    | 25 Ko | 6 Ko               |
+| Mediabunny 1.66.7 | MPL-2.0      | lecture WAV                    | 25 Ko | 4 Ko               |
+| Mediabunny 1.66.7 | MPL-2.0      | lecture Ogg                    | 24 Ko | 5 Ko               |
+| mp4box.js 2.6.0   | BSD-3-Clause | `createFile`                   | 46 Ko | 9 Ko               |
+
+- **4 à 6 fois chaque budget**, et pas par accident : Mediabunny embarque
+  environ 24 Ko de socle (entrée, file, conversions) même pour un seul
+  format ; la lib écrit son socle une fois, dans `nodefony/media/format`, et
+  chaque famille n'ajoute que sa partie.
+- **Ce qui manque est ce qui fait la scène** : Mediabunny écrit FLAC
+  (`dfLa`), PCM (`ipcm`), le MP4 fragmenté et `udta`, mais ni piste de
+  métadonnées horodatées (`mett`) ni boîte `chnl` [code lu]. Les placements
+  devraient alors passer par une piste de sous-titres détournée, qu'un lecteur
+  ordinaire proposerait dans son menu et afficherait en JSON à l'écran ; une
+  piste `mett` est ignorée [NV, à vérifier par lecteur], et de vrais
+  sous-titres restent possibles sur leur propre piste.
+- **Conséquence** : la lib écrit ses lecteurs et écrivains. La règle reste en
+  vigueur pour une bibliothèque nouvelle ; Mediabunny et mp4box.js ne sont
+  plus à revérifier ticket par ticket.
+
+#### Le conteneur de l'enregistrement de scène
+
+| Choix | Conteneur                                                          | Verdict                             |
+| ----- | ------------------------------------------------------------------ | ----------------------------------- |
+| **B** | **MP4 fragmenté, une piste par source + une piste de métadonnées** | **retenu**                          |
+| A     | un FLAC (ou WAV) par piste + `scene.json`                          | **export** pour les logiciels audio |
+| C     | Matroska / WebM multipiste                                         | pas maintenant                      |
+| D     | BW64 avec ADM (`axml`, `chna`)                                     | pas maintenant ; export plus tard   |
+
+**B, retenu :**
+
+- **une piste audio par source, toujours en PCM brut 24 bits** (`ipcm`,
+  ISO/IEC 23003-5, boîte `chnl`) [décidé par l'auteur le 2026-12-11, sur
+  mesure] : une seule façon d'écrire, dans tous les navigateurs. Le serveur
+  peut recompresser en FLAC plus tard sans toucher aux événements. La lecture
+  de FLAC dans un MP4 (`fLaC`/`dfLa`) reste prise en charge : c'est le format
+  des fichiers des autres.
+
+  **Mesure du 2026-12-11** (Chrome 158, macOS, banc WebCodecs : signal
+  entier connu de 600 trames à 48 kHz, comparé échantillon par
+  échantillon) :
+
+  | Essai                                            | Résultat                                             |
+  | ------------------------------------------------ | ---------------------------------------------------- |
+  | décoder du FLAC, 2, 6 et 8 canaux, 16 et 24 bits | **oui**, 0 écart, ordre des canaux conservé          |
+  | encoder du FLAC, 44,1, 48 et 96 kHz              | **non** : `isConfigSupported` refuse                 |
+  | décoder `pcm-s24` puis `AudioData.copyTo`        | **bloque le fil principal** (f32-planar comme natif) |
+  | décoder `pcm-s16`                                | oui, 0 écart                                         |
+
+  Conséquences : sans encodeur FLAC dans Chrome, le PCM était nécessaire de
+  toute façon ; et le PCM se relit **sans WebCodecs**, par conversion des
+  octets dans la lib (jamais `pcm-s24` par `AudioDecoder`). Safari : à
+  mesurer, sans effet sur ce choix (seulement sur la lecture de FLAC).
+
+  **Tout codec en option, prêt par configuration** [demandé par l'auteur le
+  2026-12-11] : PCM par défaut, mais la capture de scène (#1229) prend
+  n'importe quel codec que le navigateur sait encoder (`AudioEncoder`,
+  vérifié par `isConfigSupported`) et que l'écrivain sait porter — par
+  exemple Opus, environ dix fois moins de place que le PCM (0,5 Go par heure
+  et par voix mono), avec perte. Changer de codec = une option, sans toucher
+  à `format/` : l'écrivain ne connaît aucun codec préféré ; une **table de
+  codecs** associe à chacun sa boîte d'échantillon et de configuration
+  (`ipcm`/`pcmC`, `fLaC`/`dfLa`, `Opus`/`dOps`, `mp4a`/`esds`, `avc1`/`avcC`,
+  `hvc1`/`hvcC`, `av01`/`av1C`, `vp09`/`vpcC`), le lecteur la partage, et
+  rien d'autre ne nomme un codec. Ajouter un codec = une entrée et son test
+  d'aller-retour ; un codec absent = `unsupported` à `addTrack`, jamais un
+  fichier faux. Livré et prouvé par aller-retour avec #1227 ;
+
+- **une piste de métadonnées horodatées** (`mett`, `mime_format`
+  `application/vnd.nodefony.scene+json`) : l'en-tête de scène (`IScene` sans
+  ses événements) au début [emplacement exact : boîte de configuration de
+  `mett` si l'édition en vigueur d'ISO/IEC 14496-12 la définit, NV ; sinon
+  premier échantillon], puis **un échantillon par fragment** : l'**état
+  complet** de chaque cible à l'entrée du fragment, puis ses événements. Un
+  saut ne lit qu'un fragment ; un fragment perdu ne fausse pas les suivants ;
+- **timescale = `sampleRate`** pour toutes les pistes : un événement tombe
+  sur une trame exacte ;
+- **écrit fragment par fragment** (1 s proposée, à mesurer) : une coupure ne
+  perd que le dernier fragment ; mémoire bornée par un fragment ; `tfdt` et
+  adresses relatives au `moof` : **aucune limite de 4 Gio** ;
+- l'écrivain MP4 est **entièrement à écrire** (#1227) : rien n'existe à
+  étendre (état de départ ci-dessus) ;
+- relisible ailleurs : un lecteur ordinaire joue les pistes et ignore la
+  piste `mett` [NV] — sans placement, ce qui est voulu.
+
+**A, en export** : un FLAC ou un WAV par piste (format étendu, RF64 au-delà
+de 4 Gio) et `scene.json` (le même `IScene`, événements compris), dans un
+dossier ; ZIP non compressé en option. C'est ce qu'importe une station
+audionumérique. Pas en enregistrement : plusieurs fichiers à tenir cohérents,
+et un ZIP écrit au fil de l'eau perd son répertoire final à la coupure.
+
+**C, Matroska, pas maintenant** : techniquement apte (multipiste, tailles
+inconnues en direct, pas de limite de 4 Gio). Mais WebKit lit mal le WebM :
+la prise de `MediaRecorder` y saute et claque, même réindexée [mesuré le
+2026-12-06, iOS 27] ; aucun codec standard de métadonnées horodatées en JSON
+(il faudrait détourner une piste de sous-titres) ; et le MP4 sert déjà les
+prises de la console.
+
+**D, ADM dans un BW64, pas maintenant** : c'est la norme des objets audio
+(ITU-R BS.2076, BS.2088), et un export plus tard. Mais :
+
+- un WAV ne se fragmente pas : `axml` ne s'écrit qu'à la fin, quand tous
+  les mouvements sont connus, et une coupure perd **toutes** les positions ;
+- l'XML ADM décrit chaque mouvement par un bloc : volumineux pour une scène
+  où l'on déplace des voix à la souris ;
+- un moteur de rendu ADM applique **sa** loi de panoramique, pas le
+  glissement de la lib (D14) : le re-rendu ne serait plus celui du direct ;
+- l'ADM compte l'azimut positif à gauche : une conversion de plus.
+
+#### L'ordre des canaux, conteneur par conteneur
+
+La lib **rend l'ordre lu et ne réordonne jamais** les octets ; elle fournit
+une table par conteneur, chacune testée par une impulsion par canal.
+
+| Conteneur ou codec               | 5.1                                                         | 7.1                                                 | Source                                              |
+| -------------------------------- | ----------------------------------------------------------- | --------------------------------------------------- | --------------------------------------------------- |
+| sortie de la lib (Chromium, D14) | `FL FR FC LFE SL SR`                                        | `FL FR FC LFE BL BR SL SR`                          | code lu, D14                                        |
+| WAV étendu                       | ordre des bits du masque : `0x60F` latéraux, `0x3F` arrière | `0x63F` = `FL FR FC LFE BL BR SL SR`                | masque de canaux                                    |
+| FLAC (natif, Ogg, MP4, Matroska) | `FL FR FC LFE BL BR`                                        | `FL FR FC LFE BL BR SL SR`                          | RFC 9639 ; masque explicite possible en commentaire |
+| Opus famille 1, Vorbis           | `FL FC FR BL BR LFE`                                        | `FL FC FR SL SR BL BR LFE`                          | Vorbis I §4.3.9, RFC 7845 §5.1.1.2                  |
+| AAC (configuration de canaux)    | `FC FL FR BL BR LFE` [NV]                                   | configuration 7 : `FC FLC FRC FL FR BL BR LFE` [NV] | ISO/IEC 14496-3 ; sortie de WebCodecs [NV]          |
+| AC-3                             | `FL FC FR SL SR LFE` [NV]                                   | —                                                   | ordre du flux selon `acmod` [NV]                    |
+| MP4 PCM (`ipcm`)                 | boîte `chnl`                                                | boîte `chnl`                                        | ISO/IEC 23003-5                                     |
+| Matroska                         | aucun propre : celui du codec                               | idem                                                | RFC 9559                                            |
+| MP3                              | 2 canaux au plus                                            | —                                                   | —                                                   |
+
+Le 5.1 de la lib met ses surrounds à ±110° (ITU-R BS.775) : ils s'écrivent
+en latéraux (`0x60F`) dans un WAV, à confirmer au banc, certains lecteurs
+attendant `0x3F`.
+
+#### Hors périmètre
+
+- **Décoder ou encoder** un codec : WebCodecs, ffmpeg, GStreamer.
+- **AIFF, CAF** : aucun usage du chantier ; ffmpeg les convertit en WAV côté
+  serveur.
+- **Écrire** les formats hérités (AVI, MPEG-PS, FLV), le MP4 progressif
+  (`moov` en tête : `-movflags +faststart` côté serveur), MPEG-TS.
+- **Le contenu chiffré** (CENC, AES des HLS, CSS des DVD) : `unsupported`.
+- **La navigation DVD** (`.ifo`), les sous-titres en image (DVD, DVB) : listés,
+  pas lus.
+- **L'export ADM BWF**, l'ambisonie, MPEG-H 3D Audio, les objets d'E-AC-3 :
+  un ticket chacun, plus tard.
+- **La génération de manifestes** au-delà de ce que `hls.ts` fait déjà.
+
+#### Tickets
+
+| #     | Ticket                                                                  | Jalon  | Jours |
+| ----- | ----------------------------------------------------------------------- | ------ | ----- |
+| #1226 | Epic : lire et écrire les conteneurs audio et vidéo                     | 11.0.0 | somme |
+| #1227 | MP4 audio et vidéo, fragmenté ou non ; socle commun ; source de console | 11.0.0 | 7     |
+| #1228 | WAV multicanal, RF64, BWF, ADM                                          | 11.0.0 | 2     |
+| #1229 | enregistrement de scène, re-rendu, exports                              | 11.0.0 | 5,5   |
+| #1230 | WebM et Matroska, réparation des prises de `MediaRecorder`              | 12.0.0 | 4     |
+| #1231 | Ogg : Opus, Vorbis, FLAC ; écriture Ogg Opus                            | 12.0.0 | 2     |
+| #1232 | FLAC, MP3, AAC hors conteneur                                           | 12.0.0 | 2     |
+| #1233 | MPEG-TS : audio, vidéo, tables, horloge                                 | 12.0.0 | 3     |
+| #1234 | AVI et OpenDML, MPEG-PS, FLV (lecture)                                  | 12.0.0 | 3     |
+
+**[NV] à lever avant ou pendant les tickets** : FLAC dans WebCodecs (encodage
+et décodage, par navigateur) ; boîte de configuration de `mett` ; forme de la
+description Vorbis pour WebCodecs ; AVC en Annex B sans description dans
+chaque navigateur ; chaîne `hvc1` ; ordres AAC et AC-3 en sortie de décodeur ;
+masque 5.1 attendu par les lecteurs ; `decodeAudioData` sur un RF64 ;
+rééchantillonnage de la source de console.
+
+**#1227 découpé, dans cet ordre [décidé par l'auteur le 2026-12-11]** — la
+vidéo reste dans le contrat dès le départ, seul l'ordre de livraison change :
+
+| Étape | Contenu                                                                      | Jours |
+| ----- | ---------------------------------------------------------------------------- | ----- |
+| 0     | FLAC dans WebCodecs, encodage et décodage, Chrome et Safari : FLAC ou `ipcm` | 0,1   |
+| 1     | socle commun (`IByteSource`, `FormatError`, notes, banc) et lecture MP4      | 2     |
+| 2     | écriture fMP4 audio : FLAC ou `ipcm`, `chnl`, piste `mett` des placements    | 1,5   |
+| 3     | source de console `nodefony/media/web/container`                             | 2     |
+| 4     | vidéo : lecture et écriture                                                  | 1,5   |
+
+#### #1227 : ce qui est livré [mesuré le 2026-12-11]
+
+Étapes 0, 1, 2 et 4 faites ; l'étape 3 (source de console) livrée le
+2026-12-12, plus bas.
+
+- **Trois entrées, pas une** [décidé par l'auteur le 2026-12-11] : la lecture
+  et l'écriture séparées, pour qu'un lecteur ne paie pas l'écrivain ; le
+  socle à part, compté une fois. Mesuré (rolldown, minifié, gzip −9) :
+  `format/core` 2,76 Ko (budget 3), `format/mp4/demux` 6,75 Ko de plus que
+  le socle (9), `format/mp4/mux` 2,84 Ko de plus (5). `format` reste à
+  6,97 Ko : le socle n'y est pas réexporté. D'un bloc, l'entrée MP4 pesait
+  10,32 Ko hors socle, au-dessus des 9 Ko proposés.
+- **Une seule `IByteSource`** : celle de l'assistant VOD (`server/tsVod.ts`,
+  `read(from, to)`) est remplacée par celle du socle (`read(offset,
+length)`), réexportée par `nodefony/media/server` avec `fileByteSource` et
+  `fileByteSink` (adaptateurs du `FileHandle` de Node, hors entrée
+  isomorphe).
+- **Preuves** : 233 tests (`clientMediaFormatCore`, `clientMediaMp4`,
+  `clientMediaMp4Mux`, `clientMediaMp4Fuzz`) ; 33 fixtures ffmpeg relues
+  paquet par paquet comme `ffprobe -show_packets -show_data_hash sha256` ;
+  aller-retour lecture → écriture → `ffprobe` identique sur 19 fixtures
+  (PCM 16/24/32f, 96 kHz, 5.1, 7.1, FLAC, Opus 2 et 6 canaux avec amorçage,
+  AAC, AVC, HEVC, AV1, VP9) ; troncatures, 10 000 mutations, source
+  virtuelle de 5 Gio ; chaque `throw` du socle et du MP4 neutralisé un par
+  un fait tomber un test (50 sur 50).
+- **Perf** (Node 26, Mac) : écriture 371 Mio/s (cible nulle), 412 Mio/s
+  (fichier), surcoût du conteneur 0,028 % ; `open` d'un MP4 progressif de
+  2 h (517 501 échantillons, `moov` en fin) en 2 à 3 ms et 3 lectures ;
+  saut + premier échantillon en 0,7 ms (fragmenté, `mfra`) et 15 ms
+  (progressif 2 h). Lecture zéro copie (vues sur la fenêtre) ; l'écriture
+  fait une copie par fragment, voulue : un fragment part entier ou pas du
+  tout.
+- **Écarts au contrat, assumés** : un tampon plein (`maxChunkBytes`,
+  16 Mio) ferme le fragment même hors image clé ; un fragment ≥ 2 Gio est
+  refusé (`limit`) ; `language` est rendu tel que le fichier le dit
+  (ISO 639-2 d'un `mdhd`, comme `trackLabel`), sans conversion en BCP 47 ;
+  `rotation` est comptée dans le sens horaire ; la durée d'un fMP4 sans
+  `mehd` est estimée (`duration-estimated`) ; `paddingFrames` ne se dit pas
+  en fragmenté ; non lus : `sdtp`, `sgpd roll`, `urim` (aucun champ au
+  contrat) ; non écrits : AC-3, E-AC-3, MP3, MPEG-4 partie 2, PCM
+  gros-boutiste (`unsupported` à `addTrack`).
+- **[NV] levés** : un lecteur ordinaire (ffmpeg) joue l'audio et ignore la
+  piste `mett` ; `sbgp`/`sgpd` dans le `traf` acceptés ; FLAC et `ipcm` +
+  `chnl` en 5.1/7.1 relus dans le bon ordre par ffmpeg ; chaînes de codec et
+  descriptions (`avc1`, `avc3`, `hvc1`, `hev1`, `av01`, `vp09`, `mp4a`,
+  `mp3`, `opus`, `flac`) : chaque piste des fixtures se décode par WebCodecs
+  dans Chrome 158 (macOS) à partir de ce que rend le lecteur.
+- **[NV] restants** : sémantique de `txtC` (la boîte existe : `TextConfigBox`,
+  `FullBox('txtC', 0, 0)`, facultative dans `mett`, `stxt`, `sbtt` —
+  syntaxe MPEG, `14496-12/boxes.json` ; non écrite) ; ordres AAC et AC-3 en sortie de décodeur
+  (`channelOrder` rendu `null`) ; AVC en Annex B sans description (refusé à
+  l'écriture) ; Safari et l'iPhone.
+- **Revue de conformité** [2026-12-11] : chaque boîte écrite est vérifiée
+  par la syntaxe publiée par MPEG (`tests/fixtures/isoSyntax.ts`,
+  `clientMediaMp4Syntax.test.ts`), les règles des specs de codec une par une
+  avec leur section ; la lecture, par les fichiers de conformité MPEG
+  (`tests/fixtures/mpegConformance.ts`, commit épinglé, md5 ;
+  `clientMediaMp4Conformance.test.ts`, sauté sans eux). Corrigé à
+  l'écriture : `srat` en tête des boîtes d'une `AudioSampleEntryV1` ; FLAC
+  au-delà de 65 535 Hz en entrée de version 0 (FLAC dans ISO BMFF §3.3.1) ;
+  Opus à 48 000 Hz, `channelcount` M + N, `elst` toujours, marque `iso2`
+  (§4.3.1, §4.4, §4.1) ; AV1 : marque `av01`, `colr` exigée sans en-tête de
+  séquence (§2.1, §2.3.4) ; VP9 : `vpcC` porte les champs facultatifs de la
+  chaîne, et la chaîne relue les dit (forme longue) ; plus de `mp41`. À la
+  lecture : `dref` externe refusé (`unsupported`) ; `chnl` de version 1 non
+  lu ; dts des fragments sans `tfdt` à la suite du `moov` ; `trun` en ordre
+  de décodage quel que soit le rangement du `mdat` ; saut dans les fragments
+  d'un fichier mixte ; `sidx` hiérarchique écarté au profit de `mfra`.
+- **Pour un second format** : tout `format/core` se reprend tel quel (contrat,
+  `FormatError`, `ByteWindow`, lectures bornées gros- et petit-boutistes,
+  varint EBML, chaînes de codec, ordres de canaux, `ChunkedMuxer` — prouvé
+  par un format d'essai de 15 lignes), comme le banc
+  (`tests/fixtures/formatFuzz.ts` : `{ name, open, fixtures }`). Un WAV ou
+  un FLAC natif implémenteront `IMuxer` directement (pas de morceaux
+  multipistes) ; MPEG-TS et PS sans index sauteront par dichotomie, non
+  exacte, à signaler par une note.
+- **Ajouter un codec au MP4** : une entrée dans `AUDIO_CODECS` ou
+  `VIDEO_CODECS` (`format/mp4/codecs.ts` : types d'entrée, `read` de la boîte
+  de configuration, `write` qui rend l'entrée ou `null`), la chaîne WebCodecs
+  dans `format/core/codecs.ts` si elle se déduit de la configuration, une
+  fixture ffmpeg, et son nom dans `ROUND_TRIPS` (`clientMediaMp4Mux.test.ts`).
+  Rien d'autre ne nomme un codec.
+
+#### #1227, étape 3 : la source de console [mesuré le 2026-12-12]
+
+`nodefony/media/web/container` : `openContainerSource(source, { context })`
+rend, pour chaque piste audio d'un MP4, un `AudioNode` que l'application
+branche par `addStrip(id, { node, kind, label, layout })` ; le moteur de la
+console ne change pas. Entrée navigateur seule (WebCodecs, `AudioWorklet`).
+Banc : Chrome 158 sans tête (macOS), Node 26 pour le processeur seul.
+
+- **Poids** (rolldown, minifié, gzip −9) : 4,42 Ko au-dessus de
+  `format/mp4/demux` (budget 5). L'écrivain MP4 n'est pas tiré.
+- **Un compteur commun** [conçu, mesuré] : UN `AudioWorklet` à N sorties,
+  une par piste, lit les pistes sur le compteur de trames du contexte, dans
+  le même `process` (Web Audio API §1.32). Une impulsion simultanée sur 4
+  pistes FLAC, PCM, Opus, AAC (6 canaux en tout) sort à la trame 48 000 sur
+  les 6 ; à 48, 44,1, 96 et 22,05 kHz, même trame, dans un contexte à 48 kHz
+  comme à 44,1 kHz : **0 trame d'écart**.
+- **Par blocs** : `AudioDecoder` (W3C WebCodecs §3) sur le fil principal,
+  2 s d'avance par piste (`aheadS`) ; chaque bloc transféré au processeur
+  par `postMessage` ; pas de `SharedArrayBuffer`. L'anneau d'une piste tient
+  `aheadS` + 1 s. **2 h virtuelles** (2 pistes PCM stéréo, 2,6 Gio, source
+  qui fabrique ses octets) : ouvert en 115 ms ; 36 s jouées en 3 endroits,
+  19,9 Mio lus en tout, 1,3 Mio lus d'avance au plus, 2,00 à 2,02 s
+  décodées d'avance ; tas JS stable pendant 30 s de lecture (4,8 à 6,6 Mio,
+  après ramasse-miettes).
+- **Le temps de la présentation** : l'amorçage du fichier (`elst`,
+  ISO/IEC 14496-12 §8.6.6 ; `iTunSMPB`) est retiré, la fin coupée
+  (remplissage, durée de piste). Mesuré dans Chrome 158 : le décodeur Opus
+  retire lui-même le pré-saut d'`OpusHead` (RFC 7845 §4.2) du premier
+  paquet après CHAQUE `configure` (648 trames au lieu de 960 pour 312) ; le
+  décodeur AAC ne retire pas l'amorçage (1 024, à retirer d'après `elst`).
+  Règle retenue, sans nommer de codec : la trame du premier bloc rendu après
+  une configuration = trame du paquet + (durée du paquet − trames rendues).
+  Limite : un pré-saut plus long qu'un paquet [NV].
+- **Saut exact** : décodage depuis le point d'accès (de la piste de
+  référence du lecteur MP4) 0,2 s plus tôt (RFC 7845 §4.6 : 80 ms au moins
+  pour Opus), décodeurs neufs, trames antérieures jetées. Une impulsion à la
+  trame 72 017, saut à 1,234567 s : exacte à la trame en FLAC, PCM, Opus,
+  AAC, et en FLAC à 44,1 kHz rééchantillonné.
+- **Continuité (D5)** : 2 s de sinus à 1 kHz après le départ, comparées au
+  décodage de ffmpeg trame pour trame : FLAC et AAC identiques, Opus
+  7,5·10⁻⁹, PCM 6,8·10⁻⁷ (Chrome divise un échantillon positif par 32 767,
+  ffmpeg par 32 768) ; dérivée seconde × 0,996 à × 1,039 celle du sinus
+  (critère × 1,44). Lecture, pause, reprise, saut en cours de lecture :
+  × 1,00 dans Chrome, × 1,03 au banc Node (gain mené comme
+  `setTargetAtTime`, τ = 10 ms ; « à zéro » à 8 τ). Données en retard : le
+  fondu part avant le manque, le compteur s'arrête (`waiting`), la reprise
+  repart de la même trame.
+- **Rééchantillonnage** [NV levé] : dans le processeur, sinc fenêtré par
+  Kaiser (β = 9), ±32 zéros de la fréquence la plus basse, polyphasé sur le
+  rapport exact compté en entiers (1 024 phases au plus), chaque phase
+  ramenée à un gain continu de 1 ; coupure à la Nyquist la plus basse
+  (Smith et Gossett, ICASSP 1984 ; formules de Kaiser, Oppenheim et Schafer
+  §7.6 — [NV : citées de mémoire]). Mesuré (sinus à −1 dBFS, FFT cohérente
+  de 65 536 points, THD+N dans 20 Hz – 20 kHz, la bande d'AES17) :
+  44,1 → 48 kHz −110,2 dB à 1 kHz, −105,3 dB à 10 kHz ; 48 → 44,1 kHz
+  −109,1 dB ; 96 → 48 kHz −151,9 dB ; 22,05 → 48 kHz −118,4 dB ; gain à
+  0,0001 dB ; −0,1 dB au plus jusqu'à 19 kHz. **Compromis assumé** : la
+  transition est centrée sur la Nyquist la plus basse (20,1 – 24,0 kHz pour
+  44,1 kHz) ; une raie à 21 kHz montée à 48 kHz laisse une image à
+  23,1 kHz à −22,8 dB — au-dessus de 20 kHz, rien en bande (−113 dB).
+- **Coût** (Node 26, Mac, charge 5 à 7) : copie à la même fréquence
+  39 ns par trame et par canal, 44,1 → 48 kHz 210 ns, 96 → 48 kHz 359 ns.
+  Dans Chrome, 4 pistes stéréo, 20 s hors temps réel : 0,9 % d'un cœur à la
+  même fréquence, 8,1 % rééchantillonnées de 44,1 kHz. Sur Pi 3 : [NV].
+- **Démarrage** : ouverture et première fenêtre décodée en 40 à 94 ms
+  (4 pistes) ; `play()` → premier bloc rendu, en temps réel : 4 à 34 ms,
+  plus la latence de sortie du contexte. Une prise REC MP4 réelle (AAC
+  stéréo, vidéo, sous-titres ; fragmentée) s'ouvre en 22 ms et joue sa
+  piste audio.
+- **L'ordre des canaux — écart au contrat** [mesuré] : le contrat disait
+  « 5.1 et 7.1 réordonnés par la table du conteneur ». Mesuré, salve par
+  canal, en 5.1 et 7.1 : FLAC et PCM sortent du décodeur dans l'ordre du
+  conteneur, réordonné par sa table (RFC 9639 §9.1.3 ; `chnl`,
+  ISO/IEC 23003-5) ; **Opus sort déjà dans l'ordre de Chromium** (le
+  décodeur de Chrome quitte l'ordre Vorbis du fichier : la table le
+  brouillerait), **AAC aussi** (ordre `null` au lecteur MP4, dit par la
+  mesure). `order` vaut `chromium` pour ces cas, `unknown` pour tout autre
+  (rendu tel quel, jamais deviné). L'ordre AAC en sortie de décodeur est
+  levé pour Chrome 158 seulement.
+- **Preuves** : 31 tests Node (`clientMediaContainer.test.ts` : le
+  processeur sur un faux contexte, le rééchantillonneur mesuré, la table des
+  ordres) ; 21 au banc Chrome (`clientMediaContainerChrome.test.ts`,
+  fixtures ffmpeg, sauté sans Chrome ni ffmpeg).
+- **[NV] restants** : Safari, Firefox, l'iPhone ; un ordre hors 1, 2, 6 et
+  8 canaux ; `ISample.discard` (aucun lecteur ne le pose encore : non
+  appliqué) ; le coût sur Pi 3 ; l'image du fichier (plus tard, le master
+  image se calera sur `timeAt`). Les nœuds doivent mener à la destination :
+  le processeur n'est tiré que par elle.
+
+#### Les sous-titres : une piste texte [décidé par l'auteur le 2026-12-11 ; à ajuster au développement]
+
+**Le besoin** : un enregistrement de la console porte vidéo, son et
+sous-titres dans UN fichier MP4, relu par `<nodefony-player>` (ADR du
+lecteur, D7). **La règle** : chaque point cite sa norme ; ce qui ne repose
+que sur un texte non lu est marqué [NV].
+
+**Quel format écrire : `tx3g`, lire aussi `wvtt`.**
+
+| Format                      | Norme                                                                                                                                                                 | Lisible par                                           | Retenu                     |
+| --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------- | -------------------------- |
+| `tx3g` (3GPP Timed Text)    | 3GPP TS 26.245 V19.0.0 (2025-10), gratuite à lire, non copiable (« No part may be reproduced »)                                                                       | ffmpeg (`mov_text`), QuickTime, Safari, VLC           | **écrit et lu**            |
+| `wvtt` (WebVTT dans un MP4) | ISO/IEC 14496-30 (payante) ; syntaxe de `wvtt`, `vttC`, `vlab` dans `references/mpeg/14496-30/` ; `vttc`, `payl`, `sttg`, `iden`, `vtte`, `vtta` absents du JSON [NV] | GPAC ; **ni ffmpeg ni ffprobe** (`16_vtt.mp4` refusé) | **lu seulement**           |
+| `stpp` (TTML), `stxt`       | 14496-30, 14496-12                                                                                                                                                    | —                                                     | ignorés, comme aujourd'hui |
+
+Écrire `wvtt` ferait un fichier que ffmpeg ne relit pas, sur une structure
+d'échantillon [NV] ; `tx3g` se vérifie de bout en bout (ffprobe, fichiers de
+conformité `09_text`, `22_tx3g`) et sa norme se lit gratuitement.
+
+**Ce que la norme 3GPP fixe, et que l'écrivain suit** (TS 26.245 V19.0.0) :
+
+- gestionnaire `hdlr` = **`sbtl` par défaut** [décidé par l'auteur le
+  2026-12-11, sur essai] — un écart ASSUMÉ à TS 26.245 §5.13 (`text`). Essai
+  du 2026-12-11 : deux MP4 identiques sauf l'étiquette (`mov_text` de ffmpeg
+  9.0.1, `hdlr` réécrit), ouverts dans QuickTime Player (macOS) : **seul
+  `sbtl` est proposé en sous-titres** ; `text` n'apparaît pas. ffmpeg écrit
+  `sbtl` dans tous ses modes MP4 et 3GP (aucune option ne le change ; seul
+  `-f mov` écrit `text`, avec l'en-tête QuickTime `gmhd`). `sbtl` est le type
+  « sous-titres » du format QuickTime d'Apple [NV : spec QuickTime, gratuite,
+  à lire pour citer la section]. Un réglage d'écriture rend `text` pour qui
+  veut la norme 3GPP stricte (fichiers de conformité MPEG : `text`). La
+  lecture accepte les deux, sans note (deux usages établis) ; Safari et
+  l'iPhone restent à essayer ;
+- en-tête de média **`nmhd`** vide (§5.14) ;
+- `TextSampleEntry('tx3g')` (§5.16) : `displayFlags` 0, justification
+  horizontale centrée (1) et verticale en bas (−1), fond transparent
+  (alpha 0), boîte de texte par défaut = la région, style par défaut
+  (`startChar` = `endChar` = 0, §5.15), et la table des polices **`ftab`
+  obligatoire** (« A font table shall follow ») avec une police,
+  `Sans-Serif` (nom spécial, §5.4) ;
+- échantillon (§5.17) : longueur sur 16 bits puis le texte, **UTF-8** (§5.1),
+  sans zéro final ; **au plus 2 048 octets** (« Authors should limit… ») :
+  au-delà, refus codé `limit` ; aucune boîte de style écrite ;
+  à la lecture, les boîtes de modification (`styl`, `hlit`, `krok`…) sont
+  sautées (« Any unrecognised box… should be skipped ») et un texte UTF-16
+  (marque d'ordre `\uFEFF`) est décodé ;
+- **un moment sans texte = un échantillon de longueur 0** : la syntaxe le
+  permet (§5.17) et les fichiers de conformité MPEG le font ; la norme ne
+  l'impose pas — les échantillons d'une piste se suivant sans trou
+  (14496-12, `stts` et `trun`), l'écrivain comble chaque intervalle ;
+- langue : `mdhd`, ISO 639-2/T (§5.9 ; `und` permis) ;
+- région : `tkhd` `width`/`height` = ceux de la vidéo, `tx` = `ty` = 0,
+  `layer` −1 (devant la vidéo : « More negative layer values are towards the
+  viewer », §5.7).
+
+**Le modèle** (`format/core/types.ts`) : un 4ᵉ genre de piste,
+`ITextTrack` (`kind: "text"`, `codec: "tx3g" | "wvtt"`, `language`,
+`role`), et une phrase horodatée `ITextCue` (`start`, `end` en ticks de la
+piste, `text`, `settings?` : les réglages WebVTT bruts d'un `sttg`, W3C
+WebVTT §4.4, gardés tels quels). La lib DONNE et PREND des phrases :
+`readTextSample(track, sample)` → `ITextCue | null` (`null` : un moment sans
+texte) ; côté écriture, une fonction qui change une liste de phrases en
+échantillons, trous comblés. Phrases qui se chevauchent : refus codé
+`order` (une piste `tx3g` montre un échantillon à la fois).
+
+**Le rôle** (sous-titres ou sous-titres pour sourds) : 14496-12 a la boîte
+`kind` (`udta`, `schemeURI` + `value`, syntaxe dans `references/mpeg/`). Lue
+et rendue brute ; écrite avec le schéma de rôles DASH
+(`urn:mpeg:dash:role:2011`, `subtitle` / `caption`) — **[NV] : valeurs à
+vérifier dans les recommandations DASH-IF (gratuites) avant de coder**,
+sinon le rôle n'est pas écrit.
+
+**Hors périmètre** : styles, couleurs, karaoké, défilement (`styl`, `hlit`,
+`krok`, `dlay`…) à l'écriture ; TTML (`stpp`) ; sous-titres en image ;
+réglages WebVTT appliqués à l'écran (étape suivante du lecteur).
+
+**Preuves prévues** : la syntaxe `tx3g` vérifiée champ par champ contre
+TS 26.245 (§ citée dans chaque test) ; `09_text`, `22_tx3g` lus, phrases et
+temps égaux à `ffmpeg -c:s webvtt` ; `16_vtt` lu ([NV] : seule source) ;
+aller-retour écriture → ffprobe → WebVTT, temps à l'échantillon près (le
+décalage de +80 ms vu avec ffmpeg le 2026-12-11 ne doit pas exister ici) ;
+mutations et troncatures du banc commun ; budgets inchangés (`demux` ≤ 9 Ko,
+`mux` ≤ 5 Ko au-dessus du socle).
+
+#### Les sous-titres : ce qui est livré [mesuré le 2026-12-11]
+
+`format/mp4/text.ts` (lecture et écriture des phrases), `entry.ts` (entrée
+`tx3g`, région), `demux.ts` (piste texte, boîte `kind`), `mux.ts`
+(`textHandler`, `tkhd`, `nmhd`, `udta`/`kind`). Exports :
+`ITextTrack`, `ITextCue`, `ITrackRole` (`format/core`) ; `readTextSample`
+(`…/mp4/demux`) ; `textSamples`, `IMp4MuxerOptions.textHandler`
+(`…/mp4/mux`).
+
+| Point                                                                     | Source                                                                                                     | Preuve (test)                                                                                        |
+| ------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `hdlr` `sbtl` par défaut, `text` en réglage ; lus tous deux et `subt`     | QuickTime File Format, « Subtitle media » (« a media type of 'sbtl' ») ; TS 26.245 §5.13                   | `clientMediaMp4Text` (les deux étiquettes, relues) ; `isoSyntax` (`EXTRA_HANDLERS`)                  |
+| `nmhd`                                                                    | TS 26.245 §5.14                                                                                            | `clientMediaMp4Text`                                                                                 |
+| entrée `tx3g` champ par champ, `ftab` en tête, police par défaut présente | TS 26.245 §5.15, §5.16, §5.4                                                                               | `clientMediaMp4Text` (octets) ; `auditIso` étendu (`tx3gEntry`), qui mord sur deux entrées fautives  |
+| échantillon : longueur 16 bits + UTF-8, ≤ 2048 octets (`limit`)           | TS 26.245 §5.17, §5.1                                                                                      | `clientMediaMp4Text`                                                                                 |
+| lecture : UTF-16 marqué `FE FF`, boîtes de modification sautées           | TS 26.245 §5.1, §5.2, §5.17                                                                                | `clientMediaMp4Text` ; `22_tx3g` (é ï ö Ä)                                                           |
+| trous comblés par des échantillons vides ; chevauchement → `order`        | 14496-12 (`stts`, `trun` sans trou) ; TS 26.245 §5.17                                                      | `clientMediaMp4Text` ; aller-retour ffprobe (dts, durées, tailles égaux)                             |
+| langue ISO 639-2/T dans `mdhd`                                            | TS 26.245 §5.9                                                                                             | `clientMediaMp4Text` ; fixtures `mov_text` (`fra`)                                                   |
+| `tkhd` : calque −1, région en bas                                         | TS 26.245 §5.7 ; QuickTime, « Subtitle track header size and placement »                                   | `clientMediaMp4Text` (calque, matrice, largeur, hauteur)                                             |
+| rôle DASH `subtitle` / `caption` écrit en `udta`/`kind`                   | DASH-IF IOP Part 9 V5.0.0 (2022-01), §5.1.1 « Text tracks » ; boîte `kind` : 14496-12 (`references/mpeg/`) | `clientMediaMp4Text` (octets) ; `16_vtt` (rôle lu brut)                                              |
+| `wvtt` lu : une phrase par `vttc` (`payl`, `sttg`)                        | 14496-30 (`wvtt` dans `references/mpeg/`) ; `vttc`… [NV]                                                   | `16_vtt` : deux phrases, texte et réglages                                                           |
+| fichiers réels                                                            | conformité MPEG `09_text`, `22_tx3g` ; ffmpeg `mov_text` (progressif, fragmenté)                           | phrases égales à `ffmpeg -f webvtt` ; fuzz (mutations, troncatures) sur les deux fixtures `mov_text` |
+
+- **Aller-retour exact** : un MP4 écrit par la lib, relu par
+  `ffmpeg -f webvtt`, rend les phrases au milliseconde près, en `sbtl` comme
+  en `text` — pas de décalage (celui de +80 ms vient du multiplexeur de
+  ffmpeg, vu sur sa fixture fragmentée).
+- **Poids** (rolldown, gzip −9) : `format/core` 2 873 o (inchangé) ;
+  `…/mp4/demux` 10 732 o, soit +7,67 Kio au-dessus du socle (+441 o pour les
+  sous-titres ; budget 9) ; `…/mp4/mux` 6 515 o, +3,56 Kio (+491 o ;
+  budget 5).
+- **[NV] levés** : le type `sbtl` (QuickTime File Format, « Subtitle media »,
+  lu le 2026-12-11) ; les valeurs de rôle (`subtitle` par défaut, `caption`,
+  DASH-IF IOP Part 9 §5.1.1 — le texte les fixe pour l'élément `Role` d'un
+  MPD).
+- **[NV] restants** : les boîtes `vttc`, `payl`, `sttg`, `iden`, `vtte`,
+  `vtta` (14496-30 payante : lues sur `16_vtt` seul) ; le schéma DASH dans
+  la boîte `kind` d'un fichier (14496-12 donne la boîte, pas le
+  vocabulaire) ; Safari et l'iPhone (affichage de `sbtl`, doublon possible
+  avec la piste posée par le lecteur).
+- **Écarts au texte décidé ci-dessus** :
+  - `readTextSample` rend `ITextCue[]` et non `ITextCue | null` : un
+    échantillon `wvtt` peut porter plusieurs `vttc` ; `[]` est le moment
+    sans texte ;
+  - région : non pas « `tkhd` = taille de la vidéo, `tx` = `ty` = 0 », mais
+    la région d'Apple pour `sbtl` sans placement vertical : largeur de la
+    vidéo, 15 % de sa hauteur, translation à 85 % (QuickTime, « Subtitle
+    track header size and placement ») — une région permise par §5.7, et
+    qui ne laisse pas la boîte par défaut (en haut) poser le texte en haut
+    de l'image. Corps du texte : 5 % de la hauteur vidéo (W3C WebVTT §7.4,
+    « 5vh »), 12 au moins (§5.4) ;
+  - ffprobe marque « clé » tout paquet de sous-titres et donne au dernier
+    échantillon vide la durée du film : les comparaisons des fixtures
+    `mov_text` suivent les drapeaux du `trun` et la durée 0 écrite
+    (`clientMediaMp4.test.ts`, exception commentée).
+
+#### Enregistrer en MP4 depuis la console : `nodefony/media/web/capture` [décidé par l'auteur le 2026-12-11]
+
+**Le besoin** : un bouton « REC MP4 » de la console qui écrit, dans UN
+fichier relu par `<nodefony-player>` (ADR du lecteur, D7), l'image d'une
+`<video>` (une chaîne), le son du master après fader et des sous-titres
+tapés pendant la prise. Mac d'abord ; jamais réglé sur le Pi.
+
+**Les quatre choix** (recommandés, validés le 2026-12-11) :
+
+1. **Son en AAC** (`mp4a.40.2`), **Opus** si `AudioEncoder.isConfigSupported`
+   refuse : un fichier à RELIRE dans `<video>`, QuickTime, Safari, l'iPhone
+   exige un son compressé ; le PCM 24 bits reste celui de la scène (#1229).
+2. **Fichier sur le disque du poste** : `showSaveFilePicker` → un
+   `FileSystemWritableFileStream` en `IByteSink` (avec `writeAt` : `seek`
+   puis `write`, durée réécrite à la fin) ; sans cette API (Firefox, Safari),
+   repli en mémoire puis téléchargement, borné. Vers le serveur : étape
+   suivante (`#enregistrements`).
+3. **Sous-titres tapés pendant la prise** : une phrase validée commence à cet
+   instant et dure jusqu'à la suivante, 4 s au plus ; `textSamples` comble
+   les trous. Import d'un `.vtt` : plus tard.
+4. **Une entrée de la lib, `nodefony/media/web/capture`** (navigateur seul,
+   WebCodecs), base `nodefony/media/format/mp4/mux` : seule une page qui
+   enregistre la paie ; l'enregistreur de scène (#1229) la reprendra.
+   L'application ne fait que l'interface.
+
+**Écarté** : `MediaRecorder` en `video/mp4` (Chrome sait l'écrire) — pas de
+piste de sous-titres, une structure choisie par le navigateur, rien de
+réutilisable pour la scène.
+
+**Le risque principal : la synchronisation.** Image (`requestVideoFrameCallback`
+→ `VideoFrame` → `VideoEncoder` H.264, image clé chaque seconde) et son (bus
+→ `AudioData` → `AudioEncoder`) horodatés sur UNE horloge, celle du
+contexte audio. Preuve au banc Chrome : une source à flash et bip
+simultanés, enregistrée, écart mesuré par ffprobe < 1 image (40 ms).
+
+#### Enregistrer en MP4 : ce qui est livré [mesuré le 2026-12-11]
+
+Entrée `nodefony/media/web/capture` (`web/capture/` : `capture.ts`,
+`capture.worklet.ts`, `sinks.ts`) ; dans l'application, `ConsoleRecMp4.svelte`
+(bouton « REC MP4 » de la baie des sorties, à côté du REC WebM). API et
+détail : `skill/references/api.md`, « `nodefony/media/web/capture` ».
+
+| Point                                                                                                                    | Source                                                                                                                                       | Preuve                                                                                                                                                                                                                                                          |
+| ------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| son pris par un `AudioWorklet`, daté par `currentFrame`                                                                  | Web Audio API 1.1 §1.32.3.1 [NV : texte non relu, table des matières seule]                                                                  | `clientMediaCapture` (trames retirées avant le départ et après l'arrêt) ; banc Chrome                                                                                                                                                                           |
+| image datée par la trame calculée : `getOutputTimestamp` + latences                                                      | Web Audio §1.2.8 (`contextTime`, `performanceTime`) ; WICG video-rvfc §2.2                                                                   | banc Chrome : écart flash ↔ bip −3 à −8 ms (source : 0 ms)                                                                                                                                                                                                      |
+| AAC-LC `mp4a.40.2`, Opus en repli ; amorçage AAC 2 112 trames en `elst`                                                  | registres AAC (§3, §5) et Opus (§3) de WebCodecs ; 2 112 mesuré (Chrome 158, macOS) [NV ailleurs]                                            | `clientMediaCapture` (repli, `elst`) ; sonde hors suite : un clic encodé à 500 ms ressort à 544 ms (AAC) et 500 ms (Opus) ; avec l'`elst`, le banc de synchro                                                                                                   |
+| H.264 `avc`, image clé chaque seconde, taille de départ, mise au cadre                                                   | registre AVC §5.2 ; WebCodecs §7.13 (`keyFrame`), §9.4.2 (`VideoFrame` d'une `<video>`) ; niveaux [NV : H.264 table A-1]                     | `clientMediaCapture` ; banc Chrome (640 × 360 gardé, bandes noires mesurées)                                                                                                                                                                                    |
+| ni trou ni recul (changement de chaîne, `setVideo`), image arrêtée au retrait                                            | 14496-12 (`trun` sans trou)                                                                                                                  | banc Chrome : chaque image finit où commence la suivante ; image jusqu'au retrait, son jusqu'à l'arrêt                                                                                                                                                          |
+| phrases : jusqu'à la suivante, 4 s au plus ; trous comblés ; `sbtl`                                                      | D15 « Les sous-titres »                                                                                                                      | `clientMediaCapture` ; banc Chrome (ffmpeg `webvtt`, `Mp4Demuxer`, `<nodefony-player>`)                                                                                                                                                                         |
+| `fileSystemSink` : `createWritable`, `writeAt` = `seek` + `write`                                                        | WHATWG File System §2.3.2, §2.5.1, §2.5.2 ; `showSaveFilePicker` : WICG File System Access §3.4                                              | `clientMediaCapture` (faux flux) ; essai à la main sur le Mac                                                                                                                                                                                                   |
+| syntaxe du fichier                                                                                                       | `isoSyntax` (14496-12, TS 26.245)                                                                                                            | `auditIso` vide sur le fichier du banc Chrome                                                                                                                                                                                                                   |
+| la sortie seule (D16) : `<video>`, canvas / `OffscreenCanvas`                                                            | WebCodecs §9.4.2 ; WICG video-rvfc §2.2                                                                                                      | `clientMediaCapture` ; banc Chrome : `<canvas>`, `OffscreenCanvas`                                                                                                                                                                                              |
+| source non « origin-clean » : `CaptureError` `origin`                                                                    | WebCodecs §9.4.2 (`SecurityError`)                                                                                                           | `clientMediaCapture` ; banc Chrome : `<video>` d'une autre origine sans CORS, canvas qui en a dessiné une image                                                                                                                                                 |
+| texte au fil des fragments : phrase close à `maxS` sans attendre la suivante, vide par pas d'1 s                         | 14496-12 (`tfdt` par `traf`) ; TS 26.245 §5.17 (`tx3g` vide) ; VLC 3.0.24 : demux MP4 fragmenté figé (« buffer deadlock prevented », mesuré) | `clientMediaCapture` (`tfdt` image − `tfdt` texte ≤ 4 s par fragment) ; essai de l'auteur au Mac : pire retard texte/image 3,6 s sur 74 fragments ; banc VLC (non discriminant, voir plus bas)                                                                  |
+| image d'une `<video>` : écart = instants de média ; ancrage à l'horloge du contexte, repris sur un saut > 0,1 s          | WebCodecs §9.4.2 (`timestamp` de la position de lecture) ; WICG video-rvfc §2.2 (`expectedDisplayTime`, `mediaTime`)                         | `clientMediaCapture` (40 ± 1 ms, saut) ; banc Chrome : 6 bascules `display:none`, 112-113 images, 0 sautée, aucun trou > 2 images, 40 ± 1 ms dès la première image (seul et dans la suite complète) ; essai de l'auteur au Mac : écarts tous multiples de 40 ms |
+| l'encodeur qui démarre (aucune sortie) ne fait sauter aucune image ; muet 10 s ou en erreur : relancé, même `avcC` exigé | WebCodecs (`encodeQueueSize`)                                                                                                                | `clientMediaCapture` (2 sautées après la première sortie, aucune avant)                                                                                                                                                                                         |
+| `text.default` : sous-titres affichés par défaut                                                                         | 14496-12 §8.3.2 (`tkhd` : `track_enabled` = 1, `track_in_movie` = 2)                                                                         | `clientMediaCapture` : drapeaux 3 avec `true`, 2 sinon ; case « Sous-titres affichés par défaut » dans `ConsoleRecMp4.svelte`, figée pendant la prise                                                                                                           |
+
+- **Poids** (rolldown, gzip −9) : 4 115 o au-dessus de `…/format/mp4/mux`
+  4 262 o depuis le garde-fou de l'encodeur (budget 4,2 Ko ; relevé deux fois
+  le 2026-12-11, départ corrigé puis garde-fou : D13). Les refus codés n'ont pas de phrase (`capture : state`), comme
+  `FormatError` : ~0,2 Ko gagnés. Lire aussi une piste coûtait 0,13 Ko et
+  passait le budget (4,08 Ko) : retirée, voir le point suivant.
+- **L'enregistreur ne lit que la sortie (D16)** : `CaptureSource` est la
+  `<video>` de l'étape 1 (la chaîne, en attendant le mélangeur) ou le canvas
+  du Master image (`HTMLCanvasElement` | `OffscreenCanvas`). Les pistes
+  (webcam, écran, visio) entrent par le mélangeur d'images, jamais par
+  l'enregistreur : leur synchro se réglera là, une fois. Essayé puis retiré
+  (décision de l'auteur) : une piste lue par une `<video>` interne en
+  `srcObject` ; son écart flash ↔ bip allait de −8 à −59 ms selon la charge,
+  quand la `<video>` donnée directement reste sous 15 ms. Gardés : le refus
+  `origin`, l'`OffscreenCanvas`.
+- **Banc Chrome sans écran** (Chrome 158, macOS) : AAC accepté (le repli Opus
+  n'a pas servi : prouvé sous Node) ; 4,8 s, 25 Ko, 42 kbit/s sur une source
+  noire à flashs (débit indicatif : l'image ne bouge pas) ; aucune image
+  sautée. Le rappel d'image vient aussi d'une `<video>` cachée (`hidden`) :
+  41 rappels en 2 s cachée (démarrage compris), 50 visible [mesuré sans écran ; à essayer sur le Mac].
+- **Écarts au texte décidé** :
+  - l'horloge : non pas l'instant ENTENDU (`getOutputTimestamp` seul), mais la
+    trame CALCULÉE (plus `baseLatency` + `outputLatency`) — l'élément accorde
+    son image à l'entrée du graphe (mesuré : sinon 298 ms d'écart sans écran) ;
+  - `setVideo(source | null)` en plus (changement de chaîne, tranche retirée,
+    autre source) ; un `OffscreenCanvas` accepté ; un refus de plus,
+    `origin` ;
+  - l'amorçage AAC est une constante mesurée, non lue dans le flux.
+- **Essayé, sans effet sur le Mac, retiré** : un filet qui reprenait l'image
+  à l'image d'affichage quand le rappel d'image se taisait ; au Mac, 21,4 i/s
+  et des trous de 80 ms à 1,9 s par grappes aux changements d'onglet et à la
+  frappe. Cause établie ensuite (bloc suivant) : ni la page ni le fil
+  principal, mais la file de l'encodeur pleine — machine chargée, ou encodeur
+  affamé.
+- **Départ, corrigé** : le premier module de worklet d'un contexte fait
+  passer le rendu sur le fil du worklet ~30 ms après `addModule` ; l'horloge
+  du graphe y recule de 35 à 65 ms sur `performance`, et pendant ~20 à 45 ms
+  `getOutputTimestamp` rend `performanceTime` 0 et `outputLatency` 0 (sonde
+  au banc, Chrome 158, macOS). L'origine était prise avant : l'ancrage des
+  premières images se rattrapait par 1/32, images de 41 à 43 ms pendant
+  ~1,5 s. `start()` attend désormais le premier paquet du processeur (1 s au
+  plus ; rien si le contexte ne tourne pas) avant de prendre l'origine.
+  Banc D : 39,6 à 40,7 ms dès la première image, seul (4 passages) et dans la
+  suite complète. Une console dont les vumètres ont déjà chargé leur worklet
+  n'a pas ce saut ; il coûtait sur une prise faite la première.
+- **Images sautées de la prise au Mac calme** (prise de l'auteur, 1024 × 576,
+  24,87 i/s) : les deux trous (240 ms à 0,71 s, 120 ms à 3,71 s) sont des
+  multiples exacts de 40 ms, 5 + 2 images, soit les 7 de `droppedFrames` :
+  la file de l'encodeur a dépassé 3 images APRÈS sa première sortie — pas
+  l'horloge, ni l'encodeur qui démarre (E). Non reproduit sans écran : 3
+  prises de 5 s en 1024 × 576, 0 image sautée. La cause est l'encodeur
+  matériel qui cale un instant ; le seuil (`MAX_QUEUE` = 3) est un choix de
+  l'enregistreur, non changé sans mesure qui le justifie. Les prises à
+  7,5 i/s et à 597 images sautées : machine saturée (charge 98 sur 12 fils).
+- **Garde-fou de l'encodeur vidéo** : un encodeur qui n'a RIEN rendu depuis
+  10 s alors que sa file déborde est relancé — fermé (ses images en attente
+  comptées sautées), recréé à la configuration de départ, image clé ; une
+  relance au plus par 10 s ; un encodeur lent qui rend encore ne l'est
+  jamais. Une erreur de l'encodeur : relancé ; une nouvelle erreur moins de
+  10 s après : la prise s'arrête (`encoder`). Un encodeur relancé qui rendrait
+  une autre description que l'`avcC` écrit en tête arrête aussi la prise
+  (`encoder`) : jamais d'images que la piste ne décrit pas. Comptées :
+  `restarts` du résultat, évènement `restart`, « N relances de l'encodeur »
+  à l'arrêt dans la console. Ce qui fixe les seuils, mesuré sur des prises
+  de l'auteur au Mac (Intel, fil principal libre : 2 218 rappels d'image en
+  90 s, 33 non signalés) : silences de l'encodeur rattrapés seuls de 0,8, 7 et
+  29 s ; un autre jamais rattrapé en 24 s (image perdue jusqu'à l'arrêt). De
+  l'intérieur, un encodeur mort et un encodeur affamé se ressemblent : la
+  relance ne sert que le premier ; elle coûte peu au second (l'image tient,
+  une image clé). Même description d'un encodeur neuf à l'autre (Chrome 158
+  sans écran, macOS Intel : 9 cas, 640 × 360 à 1920 × 1080, trois profils).
+  Un vrai encodeur bloqué n'a pas pu être provoqué au banc (24 encodeurs
+  1080p ensemble : lents, jamais muets) ; le banc rend muet le premier
+  encodeur (il avale les images) : relancé après 10,06 s, un vrai encodeur
+  neuf, image clé, piste sans trou, décodée sans erreur par ffmpeg.
+- **Accélération matérielle** (`hardwareAcceleration`, WebCodecs
+  `VideoEncoderConfig`) : non posée (`no-preference`). Au banc (Chrome 158
+  sans écran, macOS Intel), `no-preference` rend le même `avcC` et le même
+  débit que `prefer-hardware` (VideoToolbox, déduit), `prefer-software` un
+  autre `avcC` (octet de contraintes) et deux fois le débit, latence médiane
+  8-9 ms contre 11-15 ms en 1024 × 576. Passer au logiciel EN COURS de prise
+  est donc impossible (autre description) ; le choisir AU DÉPART éviterait
+  peut-être les silences de l'encodeur matériel — non mesuré sur une vraie
+  prise, non changé.
+- **Onglet en arrière-plan** (mesuré par l'auteur au Mac,
+  `chrome://media-internals`) : Chrome désélectionne la piste vidéo du
+  `<video>` (`video_track_selected` « unset ») et n'en décode plus l'image ;
+  la prise garde le son et tient la dernière image. L'onglet de la console
+  doit rester au premier plan.
+- **Constat, non corrigé** : sur ce Mac (Intel), la chaîne LD (H.264 High
+  4.0, 720 × 576 codé, 1024 × 576 affiché) retombe du décodeur VideoToolbox
+  vers `FFmpegVideoDecoder` (« video decoder fallback after initial decode
+  error », `chrome://media-internals`, relevé par l'auteur).
+- **Banc VLC non discriminant** : sans écran, l'ancien fichier (texte 6 s puis
+  25 s derrière l'image) ne fige pas VLC ; la preuve est le test `tfdt`.
+- **Dérive constatée, non corrigée** : sans écran, l'image de la `<video>`
+  avance de 1,3 ms par seconde sur le son du graphe (l'élément affiche à
+  l'horloge du système, le graphe tire au rythme de son appareil de sortie
+  factice) ; le fichier la reproduit telle qu'elle est vue et entendue. Sur une
+  longue prise au Mac, à mesurer avant de conclure.
+- **Reste pour `#enregistrements`** : écrire vers le serveur (une
+  `IByteSink` en flux), relire et ranger les prises, importer un `.vtt`, la
+  scène (#1229) sur cette entrée.
+
+#### Enregistrer en MP4 : la mise au point sur la machine réelle [mesuré du 2026-12-11 au 2026-12-12]
+
+Prises de l'auteur au Mac (Intel i9-8950HK, Chrome 158), relues par ffprobe ;
+la méthode, les scripts et les juges qui mentent sont dans
+`skill/references/mesures.md`, « Juger une prise faite sur la machine
+réelle ». Ce qui a été cru, puis réfuté — à ne pas rechercher une seconde
+fois :
+
+| Hypothèse                                                   | Verdict     | La mesure                                                                                                                                                                            |
+| ----------------------------------------------------------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| la `<video>` cachée (`display:none`) ne donne plus d'image  | réfutée     | 20-30 s cachée : 25,0 i/s parfaits ; seules les BASCULES perdaient des images, et le filet qui les visait n'a rien changé                                                            |
+| le fil principal, occupé, saute des images                  | réfutée     | 2 218 rappels d'image en 90 s, 33 manqués, 1,5 s bloquée au total, pendant une prise qui en perdait 1 032                                                                            |
+| deux horloges d'image qui divergent (direct HLS)            | réfutée     | `mediaTime` = `VideoFrame.timestamp` à 0,000 s près, 496 images                                                                                                                      |
+| un défaut du fichier (« dts 314 >= 314 »)                   | réfutée     | aucun paquet de durée nulle ni en recul ; le juge ffmpeg arrondissait au pas estimé du flux                                                                                          |
+| un défaut de structure (`mfro` absent, ComplianceWarden)    | réfutée     | même erreur sur un fichier de ffmpeg ; défaut de l'outil, signalé (gpac/ComplianceWarden#114)                                                                                        |
+| la file de l'encodeur pleine, machine chargée               | **établie** | charge 98 : 7,5 i/s, 597 sautées en 35 s ; conteneurs de développement arrêtés : 24,87 i/s, 7 sautées                                                                                |
+| l'encodeur matériel affamé pendant la rotation 3D au casque | **réfutée** | rotation continue : le fil audio temps réel passe de 8,6 à 14,6 % d'un cœur, le fil principal de 8,8 à 15,2 %, le processus graphique de 35 à 41 % — pas de quoi affamer un encodeur |
+
+**La part du rendu HRTF (D14) quand une source bouge** [mesuré le
+2026-12-12, Mac, Chrome 158, charge 3,4 au départ] : mode casque, console qui
+joue, fenêtre de placement ouverte ; 15 s source immobile, 30 s de rotation
+continue, 15 s fenêtre fermée ; relevé chaque seconde par `ps -M` (moyenne
+lissée par le système : les écarts sont sous-estimés, la fenêtre fermée garde
+la trace de la rotation). Moyennes, en % d'un cœur :
+
+| Phase          | Page | Fil principal | Fil audio temps réel (priorité 97R) | Processus graphique |
+| -------------- | ---: | ------------: | ----------------------------------: | ------------------: |
+| immobile       |   23 |           8,8 |                                 8,6 |                  35 |
+| rotation       |   38 |          15,2 |                                14,6 |                  41 |
+| fenêtre fermée |   32 |          11,6 |                                12,9 |                  40 |
+
+Le rendu HRTF en mouvement coûte environ 6 points d'un cœur au fil audio,
+loin de sa limite ; le fil principal paie autant (gestes, dessin de la
+fenêtre). **Décision** : pas de haut-parleurs virtuels, le rendu reste
+tel quel. Le gel de l'image d'une prise (20 s, deux relances) n'est pas
+expliqué par la 3D : cause à chercher ailleurs (charge de la machine,
+onglet en arrière-plan).
+
+**Côté application, pas de la lib** : une chaîne qui tombe retire sa tranche
+de la console sans le dire ailleurs que dans l'onglet des sources ; à
+signaler dans la console.
+
+**L'image sautée console VISIBLE : la file de l'encodeur trop courte**
+[trouvé le 2026-12-12, soir ; Mac Intel i9-8950HK, écran du portable seul,
+Chrome 158 relancé, machine calme (charge 2 à 6)] — c'était le « gel de
+l'image » laissé ouvert ci-dessus. Quatre prises de l'auteur (chaîne HD
+1440×1080 et SD), relues image par image par tranches de 5 s :
+
+| Prise de l'auteur        | Console visible                           | Autre fenêtre devant (terminal) |
+| ------------------------ | ----------------------------------------- | ------------------------------- |
+| 19h53 (2:16, SD)         | 5 à 116 images / 125, trous 5,8 s         | 125 / 125, aucun trou           |
+| 20h41 (3:00, 3 relances) | 9 à 51 / 125, trous 10 et 21 s            | 125 / 125                       |
+| 20h56 (1:30, HD)         | 103 à 122 les 15 premières s, puis 1 à 44 | —                               |
+
+Le découpage, étape par étape, sur la vraie console, la vraie chaîne HD et
+le vrai bouton REC, pilotés dans un Chrome AVEC fenêtre (sondes posées par
+CDP : images montrées par la `<video>`, tâches longues, messages page ↔
+Worker, statistiques du cœur) :
+
+| Étape                                    | Mesure                                                  | Verdict       |
+| ---------------------------------------- | ------------------------------------------------------- | ------------- |
+| la `<video>` de la tranche               | 125 images montrées / 5 s, tout du long                 | hors de cause |
+| la page (interface, vumètres)            | 0 tâche longue ; JavaScript 89 à 96 % du temps au repos | hors de cause |
+| page → Worker                            | chaque image envoyée, accusée en 2 à 7 ms               | hors de cause |
+| écriture des segments                    | 1 à 4 ms                                                | hors de cause |
+| sans Worker (repli sur place)            | les mêmes pertes (99 à 125 / 125)                       | hors de cause |
+| images clés (1, 2 ou 6 s)                | 300 / 300 encodées dans chaque cas                      | hors de cause |
+| chaleur, état de Chrome, écran externe   | aucun bridage noté ; Chrome relancé ; écran du portable | hors de cause |
+| **le cœur : image sautée dès 3 en file** | 25, 39 puis 76 sautées en 40 s (« `d` » du cœur)        | **la cause**  |
+
+L'encodeur matériel a des hoquets de 100 à 500 ms quand la carte graphique
+compose aussi la page (sonde : encodeur nu, console visible) ; une file de
+3 images (120 ms) les faisait payer en images. **Décision** : 12 images (0,5
+s), en temps réel comme en `quality`. La même prise réelle : **0 image
+sautée en 1 min 28**, 125 / 125 par tranche de 5 s, la `<video>` toujours à
+25 i/s (pas de décodeur affamé par la file plus longue). Le laboratoire sans
+écran, puis AVEC fenêtre (`NODEFONY_CHROME_HEADFUL=1`), source HD locale :
+0 sautée même à 3 — la panne ne se voit qu'avec la console et le direct
+réels ; d'où la méthode ci-dessus, rangée dans `skill/references/mesures.md`.
+
+**Restent ouverts** : (1) côté serveur, le direct qui cale (« aucun segment
+depuis 12 s, relance ») n'est pas rattrapé par la tranche de la console :
+image et son restent muets jusqu'au débranchement (vu deux fois le 12/12, à
+45 et 95 s) ; (3) ~~le direct HD qui démarre en erreur de décodage~~ — RÉSOLU le même
+soir : 1 démarrage à froid sur 3 au banc (`PIPELINE_ERROR_DECODE`, image I
+non IDR en tête : GOP ouvert) ; la tranche de la console lisait par un
+hls.js nu, sans le segment d'arrivée réparé (`entry`) qui avait réglé la
+même panne sur la page TV le 10/12. Elle passe désormais par le lecteur de
+la lib (`createPlayer`, `entry`, relances) : 10 démarrages à froid sur 10,
+image en 5 s. Leçon : un deuxième lecteur écrit à la main refait les pannes
+déjà corrigées dans le premier ;
+(4) **une prise solide sous forte charge** : copie de fichiers sur la
+même machine pendant une prise (22h33, le 12/12) → charge 84, page gelée,
+67 à 118 images sur 125 par 5 s puis un TROU DE 17 S — la dernière image
+n'a pas été tenue (`HOLD_S` est battu par le son, sur le fil principal,
+gelé lui aussi). Garder toutes les images est impossible machine saturée ;
+ne jamais laisser de trou l'est : tenir l'image depuis le Worker
+d'encodage (son propre minuteur) — à concevoir. Même soir, A/B à charge
+égale (12) : lecteur de la lib et hls.js nu, 0 image sautée tous deux ;
+`coreaudiod` gonflé à 3,3 Go par une quarantaine de Chrome de banc lancés
+d'affilée (relancé : 47 Mo) ;
+(2) la page qui consomme au repos (Chrome 44 à 49 %, système
+de fenêtres +15 points, console ouverte, son éteint) : à mesurer.
+
+**Le son du direct dans Safari : décodé par la lib** [trouvé le 2026-12-12,
+réglé le 2026-12-13 ; Safari 27.2, Mac Intel]. Une prise Safari avait son
+image et pas le son de la TV. Cause, mesurée sur une page nue (hls.js,
+`MediaSource`, analyseur) : `createMediaElementSource` sur une `<video>`
+lue en MSE rend un SILENCE absolu (−180 dB) — l'élément joue vers les
+haut-parleurs, on l'entend, la console ne reçoit rien. Un MP4 ordinaire
+passe (−23 à −29 dB). Connu : WebKit 266922, 256445, 180696 ; 231656 pour
+le HLS natif. Aucun réglage de Safari ne le contourne.
+
+Remède — le son passe à côté de l'élément, sans rien de propre à Safari
+dans la lib :
+
+- `hlsAudioFeed` (`media/web/player`, un `hlsAttach`) recopie ce qu'hls.js
+  ajoute au tampon SON (`BUFFER_APPENDING`), avec le `timestampOffset`
+  qu'il applique (`offset` : instant de l'élément = instant de
+  l'échantillon + décalage, W3C MSE §3.5.8) ;
+- `LiveMp4Demuxer` (`media/format/mp4/live`, isomorphe) lit ces ajouts :
+  initialisation puis fragments, recouvrement remplacé et `remove` suivis
+  comme MSE, mémoire bornée (30 s) ;
+- `openLiveAudio` (`media/web/container`) les décode par la source
+  « fichier » (`openContainerSource`, son processeur, ses fondus D5) et les
+  cale sur l'IMAGE ; l'élément est rendu muet. La tranche branche son nœud,
+  le même jusqu'au débranchement.
+
+Le calage : à chaque image montrée (`requestVideoFrameCallback`), le son que
+le graphe calcule à cet instant contre l'image — la même heure que celle
+dont la prise date ses images (`graphTimeAt`, une seule définition pour les
+deux : sinon la prise décalerait ce que l'écoute accorde). Au-delà de 45 ms
+(médiane), un recalage : fondu, saut, puis départ PROGRAMMÉ — le processeur
+de la source accepte désormais `play(atContextTime)` et ne part pas avant
+cette trame. Première version écartée, mesurée : viser « image + avance
+apprise » sans départ programmé faisait une boucle (cible au-delà de ce
+qu'hls.js avait reçu, départ plus tardif, avance encore allongée : 10
+recalages en 30 s, avance à sa borne).
+
+Mesures (banc `consoleTakeSafari.mjs` et `consoleTake.mjs --sync`, TV HD) :
+
+| Navigateur, 40 s | son − image (médiane)      | son − horloge | image − horloge     | recalages          |
+| ---------------- | -------------------------- | ------------- | ------------------- | ------------------ |
+| Safari 27.2      | +15 à +24 ms, puis −6 à +6 | plat (0 saut) | ±30 ms, sans marche | 1 (le départ)      |
+| Chrome 158       | +6 ms, marches de 36 ms    | plat (0 saut) | marches d'une image | 1 toutes les ~30 s |
+
+Le son décodé suit l'horloge murale sans écart ; dans Chrome, c'est
+l'horloge de la `<video>` muette qui fait des marches d'une image (40 ms) :
+le pont les rattrape par un recalage. Chrome garde donc le chemin de
+l'élément (`createMediaElementSource`, son et image sur la même horloge) ;
+le pont est le défaut sous WebKit — un réglage de l'application
+(`?tvAudio=decode|element` pour le banc). Preuve dans la prise : Safari,
+scène « Vide » (la TV seule), TV mise en pause de 12 à 16 s → −30 à
+−36 dB, puis −91 dB pendant la pause, puis le son revient ; la sortie du
+pont, elle, passe de −22..−38 dB à −180 dB en pause.
+
+Piège de banc rencontré : la démo synthé couvrait la TV dans le master
+(niveau de la prise plat à −23 dB, pause invisible) ; et ses tranches
+« Mire » et « Bruit rose » sont COUPÉES par défaut — les « couper » d'un
+clic les rallume. Mesurer la TV seule : scène « Vide ».
+
+Ce que ça ne fait pas : suivre une vitesse ≠ 1 ; le HLS natif sans hls.js
+(iPhone sans MSE : aucun octet à relire).
+
+**Les 20 images/s de Safari : l'image sans son rapport d'aspect** [trouvé et
+réglé le 2026-12-13]. Découpée par étape (banc `consoleTakeSafari.mjs`) :
+la page montrait 115 à 121 images par 5 s, n'en envoyait que 85 au Worker,
+accusées en 150 ms (médiane ; 3 ms dans Chrome) — avec 3 images en route au
+plus, 3 / 0,15 s = 20 images/s. Une sonde nue (`--frame-probe`, une image
+de la TV pas à pas dans un Worker) : la `VideoFrame` d'une `<video>`
+anamorphosée sort affichée 1440 × 1080 (l'élément : 1920), le Worker de la
+prise y voyait une autre taille et la redessinait dans un `OffscreenCanvas`
+(55 ms l'image), ÉCRASÉE au cadre (bandes noires : `crop=1080:1080:180:0`
+dans les prises Safari). Remède : l'image tirée de la `<video>` reçoit la
+taille affichée de l'élément (`displayWidth`, W3C WebCodecs §9.4.2), que
+Safari respecte. Prise Safari de 30 s après : 25 images/s au Worker, accusé
+en 2 ms, 0 sautée, 736 images (24,5/s) dans le fichier, image pleine, le
+son de la TV à −31 dB.
+
+### D16 — L'image dans la console : une source, trois formes [décidé par l'auteur le 2026-12-11 ; conçu]
+
+**Le besoin.** La console mêle déjà des sons ; elle reçoit aussi des
+images : une chaîne, une webcam, un fichier, et demain un partage
+d'écran, une scène 3D WebGL, un tableau blanc, les participants d'une
+visio. Un mélangeur d'images en sort UN programme (le « master image »),
+que l'enregistreur (`nodefony/media/web/capture`, D15) écrit avec le
+master son.
+
+**Le principe : le mélangeur ne connaît qu'« une source qui donne des
+images ».** Le navigateur n'en donne que sous trois formes ; la lib les
+ramène à un seul contrat, `IImageSource`, par trois adaptateurs :
+
+| Forme                                   | Adaptateur   | Sources                                                                               |
+| --------------------------------------- | ------------ | ------------------------------------------------------------------------------------- |
+| `HTMLVideoElement`                      | `fromVideo`  | chaîne, fichier                                                                       |
+| `MediaStreamTrack` vidéo                | `fromTrack`  | webcam (`getUserMedia`), partage d'écran (`getDisplayMedia`), piste reçue d'une visio |
+| `HTMLCanvasElement` / `OffscreenCanvas` | `fromCanvas` | 3D WebGL, tableau blanc, tout ce qu'une page dessine                                  |
+
+Brancher une nouvelle sorte de source, c'est choisir l'adaptateur : le
+mélangeur et l'enregistreur ne changent pas. La lib ne fait ni la 3D ni
+le tableau blanc : elle PREND leur canvas.
+
+**L'enregistreur ne connaît pas les sources** [corrigé le 2026-12-11,
+après une première version qui lui faisait lire les pistes]. Comme dans
+OBS, GStreamer (`compositor` → encodeur) ou ffmpeg (graphe de filtres →
+encodeur) : sources → mélangeur → master image → enregistreur. Les
+adaptateurs (`fromTrack` compris) vivent dans le mélangeur, et la
+synchronisation d'une piste s'y règle une seule fois ; l'enregistreur
+(D15) ne lit que la sortie — le canvas du master image, et, à l'étape 1,
+une `<video>` en attendant le mélangeur. Les enregistreurs SANS mélangeur
+(`MediaRecorder`, Mediabunny 1.66.7 : `CanvasSource`,
+`MediaStreamVideoTrackSource`, vérifié dans son paquet) acceptent les
+pistes eux-mêmes : la lib n'est pas dans ce cas.
+
+Sources à relire à l'écriture [NV] : W3C WebCodecs (constructeur
+`VideoFrame` depuis une image du DOM, refus d'une image non
+« origin-clean ») ; W3C Media Capture and Streams (`MediaStreamTrack`) ;
+W3C Screen Capture (`getDisplayMedia`) ; W3C Media Capture from DOM
+Elements (`captureStream`) ; W3C MediaStreamTrack Insertable Media
+Processing (`MediaStreamTrackProcessor`). La spécification WebCodecs
+elle-même n'est pas dans `skill/references/w3c/` (seuls les registres y
+sont) : à ajouter avant le code.
+
+**Deux types par tranche, sur deux axes.** Le type SON existant
+(`voice`, `music`, `broadcast`) dit ce qu'on a le droit de faire au son
+(D3) ; il ne décrit pas l'image. Une tranche gagne un type IMAGE,
+facultatif : `tv`, `camera`, `screen`, `canvas`, `remote`, `file`, ou
+aucun. Une tranche peut être son seul (une musique), image seule (un
+tableau blanc) ou les deux (une webcam, un participant). Le type image
+choisit les réglages de sa fenêtre (miroir d'une caméra, désentrelacement
+d'une chaîne, écran partagé) et des règles (une source distante arrive
+son fermé).
+
+**L'image et le son d'une tranche sont indépendants** : un fader baissé
+n'ôte pas l'image de l'antenne ; « le son suit l'image » sera une
+option, jamais le défaut.
+
+**Mêmes boutons aux mêmes places** [exigé par l'auteur le 2026-12-11 :
+« […] »]. Toutes les tranches, son, image ou les deux,
+gardent la même colonne de commandes, aux mêmes hauteurs ; rien ne
+s'insère dans la tranche. L'image d'une source vit AU-DESSUS, sur un
+« pont d'écrans » aligné sur les tranches (comme le pont de vumètres
+d'une console) : vignette, type image, PRÊT / ANTENNE ; l'écran du master
+image y siège au-dessus de lui. Une source sans son garde sa tranche
+entière, commandes hachurées (le dessin existant d'une commande que la
+politique interdit), type son « sans son ».
+
+**Le master image** : à côté du master son ; plein écran d'abord (une image à la fois), passée
+par COUPE, FONDU (durée réglable) ou NOIR ; sa T-bar violette fait la transition manuelle (voir plus bas), son
+vumètre montre la luminance. Mélangeur en WebGL, comme le désentrelaceur.
+Plusieurs images à la fois (incrustation, côte à côte, mosaïque) et
+plusieurs sorties : voir « Plusieurs images » ci-dessous.
+
+**Plusieurs images** [demandé par l'auteur le 2026-12-11]. Deux besoins
+distincts :
+
+- **plusieurs images sur UNE sortie** : des mises en page du master image
+  — plein écran, incrustation (une image dans un coin), côte à côte,
+  mosaïque (la grille d'une visio) ; PRÊT / ANTENNE désignent les cases
+  (choisir la source de chaque case : ensuite) ;
+- **des sorties qui ne montrent pas la même chose** : une MATRICE, sources
+  en lignes, sorties en colonnes. Le master image reste la sortie
+  principale (PRÊT / ANTENNE, coupe, fondu, noir) ; les autres sont des
+  sorties image auxiliaires (visio, second écran), chacune sa source —
+  une image, la mosaïque ou le master image lui-même —, comme les AUX du
+  son. Le MP4 enregistre le master image ; la visio peut recevoir autre
+  chose.
+
+**Un geste d'image ne ressemble pas à un geste de son** [exigé par
+l'auteur]. Gris = son, violet = image. La transition manuelle se fait par
+une T-bar violette (le levier des mélangeurs vidéo), échelle en %, jamais
+par un fader gris gradué en dB ; NOIR reste une touche, à la durée du
+rotatif DURÉE.
+
+**Dans quel ordre** : l'étape 2 livre le master image en plein écran et
+la T-bar ; les mises en page ensuite (la mosaïque avant la visio) ; la
+matrice et les sorties image auxiliaires avec la visio.
+
+**Une visio : un pont, jamais une dépendance.** La lib ne dépend d'aucun
+client de visio. Un pont, écrit dans l'application de visio, écoute les
+événements de sa salle et appelle la console :
+
+- un participant consommé → `addStrip(id, { track, kind: "voice" })` pour
+  sa piste audio (les sources `track`/`stream` existent déjà,
+  `AudioGraph`) et `fromTrack` pour sa piste vidéo ; participant parti →
+  la tranche est retirée ; pause → la tranche le montre ;
+- l'orateur actif signalé par la salle → information de la tranche (et,
+  plus tard, base d'une régie automatique) ;
+- en sortie : un bus de la console en flux (`addOutput`, `.stream`) et le
+  master image (`captureStream()` de son canvas) remplacent le micro et
+  la caméra que la salle produit.
+
+Le mix envoyé à la salle exclut les participants distants (chacun reçoit
+déjà les autres par le serveur, SFU) : un bus « visio » sans eux, le
+principe du N-1 (D6) appliqué à tous les distants. L'annulation d'écho :
+#1096 (core).
+
+Constaté dans un client mediasoup existant de l'auteur (mediasoup-client
+3.8.1, en JavaScript ; la dernière version publiée est 3.27.0, même
+version majeure — notes de version non relues [NV]) : la salle est un
+`Service` Nodefony client qui émet `consume`, `consumerClosed`,
+`consumerPaused`, `consumerResumed`, `peerClosed`, `activeSpeaker` ; ses
+méthodes d'envoi du micro et de la caméra acceptent un flux venu
+d'ailleurs. Le pont s'y branche sans toucher à mediasoup ; ce client
+devra d'abord quitter l'ancien `nodefony.medias` pour cette lib.
+
+**Le scénario phare** [fixé par l'auteur le 2026-12-11]. La boussole de
+D15 et D16 : chaque étape en rapproche, une idée qui ne le sert pas
+attend. Sur un ordinateur, dans un navigateur :
+
+1. une chaîne de télévision à l'image, son son coupé dans sa tranche ;
+2. une scène musicale multipiste (la démo « Blues ») au son, mixée à la
+   console ;
+3. la webcam de l'ordinateur, image et voix, dans sa tranche ;
+4. des sous-titres tapés en direct ;
+5. le tout enregistré en UN MP4 (image du master image, son du master,
+   piste texte), relu par `<nodefony-player>` ;
+6. puis diffusé dans une visio : les participants voient le master image
+   et entendent le mix sans eux-mêmes (N-1), et leurs propres tranches
+   entrent dans la console.
+
+Chaque étape se finit en tranche verticale, utilisable de bout en bout,
+avant d'ouvrir la suivante.
+
+**La maquette** : [`maquettes/regie-image.html`](maquettes/regie-image.html)
+(validée « pour l'instant » par l'auteur le 2026-12-11 ; les détails se
+règlent à l'étape 2, sur la vraie console). **L'emplacement des images ne
+plaît pas à l'auteur** (2026-12-12) : à reprendre à l'étape 2, avant
+d'écrire ; ce qui en est retenu pour le fichier source (#1227, étape 3) :
+la carte « Fichier vidéo » de l'onglet Sources, « Choisir un fichier… ». Elle montre les tranches à
+image (vignette, PRÊT / ANTENNE, type son et type image), les sources de
+l'onglet Sources (webcam, fichier, partage d'écran, canvas 3D et tableau
+blanc, visio simulée), le Master image et la fenêtre de chaque image.
+**Ce n'est pas une spécification** : ses tranches son sont simplifiées
+(manquent entre autres les envois AUX, PLACE / DIFFUSION, DUCK, N-1,
+l'état protégé complet, les tranches compactes et téléphone). La tranche
+de référence reste `ConsoleStrip.svelte` : l'image lui AJOUTE une
+vignette, PRÊT / ANTENNE et un type image, elle ne lui retire rien.
+
+**Ordre, revu par l'auteur le 2026-12-11** (remplace 1 REC MP4 → 2 master
+image → 3 écran et canvas → 4 pont de visio) : 1. REC MP4 (D15, livré) ; 2. un fichier comme source de la console (#1227, étape 3) ; 3. les prises
+MP4 de la console dans les enregistrements de l'application ; 4. la scène
+(#1229, son et placements) ; 5. master image et tranches à image ; 6. le
+partage d'écran seul, en version courte ; 7. la migration vers le core. Le
+pont de visio, la matrice et les sorties image auxiliaires (#1096, #1098)
+sont traités avec mediasoup, dans le core, après la migration ; le master
+image sera conçu hors du fil principal (worker), l'enregistreur y prenant
+ses images.
+
+### D17 — Enregistrer : tout événement, tout support, toute durée [décidé par l'auteur le 2026-12-12 ; étapes 3a, 3b et 3c livrées]
+
+**Le besoin** [exprimé par l'auteur le 2026-12-12] : enregistrer **n'importe
+quel événement** (une prise de console, une conférence de trois heures, une
+caméra allumée en permanence) **vers n'importe quel support** (le disque du
+poste, une clé USB, un stockage réseau, un stockage objet S3 ou MinIO, un
+serveur HTTP) **sur n'importe quelle durée**. Le stockage réseau d'un boîtier
+d'opérateur, celui du banc, n'est qu'un support parmi d'autres : la lib ne
+doit pas s'y adosser.
+
+**L'état de départ [mesuré, code lu le 2026-12-12].**
+
+- `nodefony/media/web/capture` écrit **un** fichier dans une `IByteSink`
+  (`write`, `writeAt` facultatif, `close`). L'écrivain
+  (`format/mp4/mux`) est **déjà fragmenté** : `ftyp` + `moov` (avec `mvex`),
+  puis un `moof` + `mdat` par fragment, chacun en **une** écriture, puis
+  `mfra` à la fin. Seule la durée de `mehd` demande un retour en arrière, et
+  seulement si la cible le permet.
+- Deux cibles : `fileSystemSink` (`showSaveFilePicker`, WICG File System
+  Access : Chrome et Edge seulement — Safari et Firefox ne l'exposent pas) et
+  `memorySink` (bornée à 256 Mio).
+- Débit par défaut : `videoBitrate` = largeur × hauteur × 3, soit
+  1,77 Mbit/s en 1024 × 576, plus 128 kbit/s de son : **≈ 0,85 Go par
+  heure**. La mémoire est pleine vers **19 min** ; trois heures font
+  **≈ 2,6 Go**.
+- Dans l'application (4d41975) : la prise est envoyée **en une fois, à
+  l'arrêt**, vers le stockage réseau du boîtier, dont le dépôt exige la
+  taille avant le premier octet ; le serveur refuse au-delà de 2 Gio. Une
+  conférence de trois heures n'y passe pas, et un envoi raté perd tout.
+
+**Les cas à couvrir :**
+
+| Cas                                    | Durée                     | Où tourne l'enregistreur           | Ce qui compte                                  |
+| -------------------------------------- | ------------------------- | ---------------------------------- | ---------------------------------------------- |
+| prise de console                       | minutes                   | navigateur                         | simple, relue tout de suite                    |
+| conférence                             | heures                    | navigateur                         | aucune limite de mémoire, rien perdu à l'arrêt |
+| caméra permanente                      | sans fin                  | **serveur** (pas d'onglet 24 h/24) | rotation, conservation bornée                  |
+| événement déclenché                    | secondes autour du déclic | serveur ou navigateur              | les secondes d'**avant** le déclic             |
+| scène multipiste (#1229)               | minutes à heures          | navigateur                         | une piste par source, synchro à l'échantillon  |
+| support coupé pendant l'enregistrement | —                         | partout                            | rien de perdu, reprise d'elle-même             |
+
+#### Le principe : trois couches séparées
+
+1. **La source et l'encodeur** : produisent des échantillons encodés et
+   horodatés. Aujourd'hui `web/capture` (WebCodecs) ; demain un enregistreur
+   serveur qui reçoit des flux déjà encodés (visio, caméra réseau) et ne fait
+   que les ranger.
+2. **Le découpage en segments** (nouveau, dans `nodefony/media/format`,
+   isomorphe) : regroupe les fragments en **segments fermés** de quelques
+   secondes, chacun ouvert sur une image clé. Un segment fini **ne change
+   plus** et sa **taille est connue** : c'est la seule forme que tous les
+   supports acceptent.
+   - Un **segment d'initialisation** (`ftyp` + `moov`, durées nulles dans
+     `mvhd` et `tkhd`, `mvex` après le dernier `trak` : RFC 8216 §3.3),
+     écrit une fois ; puis des **segments fMP4** (`moof` + `mdat`).
+   - **Aucun retour en arrière** : ni `mehd`, ni `mfra`.
+   - **Un index HLS** à côté : `EXT-X-MAP` (§4.3.2.5), playlist de type
+     `EVENT` pendant l'enregistrement, où l'on ne fait qu'ajouter
+     (§4.3.3.5), close par `EXT-X-ENDLIST` à l'arrêt (§4.3.3.4) ;
+     `EXT-X-PROGRAM-DATE-TIME` (§4.3.2.6) donne l'heure réelle, utile à une
+     caméra permanente. Un lecteur HLS relit donc la prise **pendant**
+     l'enregistrement.
+   - **Un seul MP4 sur demande** : le segment d'initialisation suivi des
+     segments, bout à bout, forme un MP4 fragmenté (ISO/IEC 14496-12,
+     fragments de film ; section exacte non relue ici [NV]) — un
+     téléchargement recolle, sans réencoder.
+3. **Le support** : un contrat minimal, `IRecordingTarget` (nom provisoire) —
+   déposer un segment sous une clé, lister, effacer. Un adaptateur par
+   support :
+
+   | Adaptateur        | Où                   | Pourquoi les segments lui conviennent                         |
+   | ----------------- | -------------------- | ------------------------------------------------------------- |
+   | mémoire           | partout              | essais, prises courtes                                        |
+   | HTTP              | navigateur → serveur | un dépôt par segment, taille connue                           |
+   | fichier / clé USB | serveur, poste       | écrire à la suite, sans retour en arrière                     |
+   | stockage réseau   | serveur              | taille exigée d'avance : le segment fini la connaît           |
+   | S3 / MinIO        | serveur              | un objet se dépose entier ; un objet par segment [NV, doc S3] |
+
+#### Ce qui rend l'ensemble sûr
+
+- **Une file d'attente bornée** entre le découpage et le support : un
+  support qui ne répond plus fait attendre les segments, qui repartent
+  ensuite (reprise avec délai croissant). Dans le navigateur, la file peut
+  vivre sur le disque privé du navigateur (OPFS, WHATWG File System) plutôt
+  qu'en mémoire — **disponibilité dans Safari et Firefox non vérifiée [NV]**.
+- **File pleine : un refus codé** (D11), jamais une perte silencieuse ; ce
+  qui est déjà déposé reste lisible.
+- **Les identifiants d'un stockage ne vont jamais dans le navigateur** : le
+  serveur dépose lui-même, ou donne une adresse de dépôt signée, valable peu
+  de temps [NV, doc S3].
+- **Des politiques, hors du découpage** : **rotation** (un nouvel
+  enregistrement toutes les N heures), **conservation** (garder N jours ou
+  N Go, effacer les plus anciens), **déclenchement** (une mémoire circulaire
+  de quelques segments, versée au support au déclic).
+
+#### Rien n'est interdit, tout est un réglage
+
+**La règle** [demandée par l'auteur le 2026-12-12 : « […] »] : chaque couche a
+plusieurs réalisations **interchangeables** ; les valeurs par défaut sont des
+**recommandations mesurées**, jamais des interdits ; une limite du matériel
+ou du navigateur se dit par un **refus codé** (D11), jamais par une fonction
+absente de l'API.
+
+**Qui encode** est donc lui aussi un choix, entre la source et le découpage :
+
+| Encodeur            | Où                    | Quand                                                                                  |
+| ------------------- | --------------------- | -------------------------------------------------------------------------------------- |
+| **WebCodecs**       | navigateur            | le navigateur est la source (console, webcam, écran) : puce vidéo du poste             |
+| **serveur**         | serveur               | composer une image côté serveur, réencoder une archive (ffmpeg, GStreamer, puce vidéo) |
+| **aucun : recopie** | serveur ou navigateur | la source arrive déjà encodée (visio, caméra réseau) : rangée telle quelle             |
+
+Par défaut : le navigateur encode quand il est la source, le serveur recopie
+sans réencoder ; un encodeur serveur s'ajoute sans rien changer aux autres
+couches. Les limites connues sont celles des machines, pas de la lib : le
+Raspberry Pi 3 du banc a un encodeur H.264 matériel (V4L2 M2M) [NV, non
+mesuré sur le banc] mais n'encode pas d'AV1 en temps réel ; `showSaveFilePicker`
+n'existe que dans Chrome et Edge ; encoder en HEVC peut exiger une licence de
+brevets. Chaque encodeur se **sonde** avant la prise (`isConfigSupported`
+dans le navigateur, une sonde équivalente côté serveur).
+
+#### Les profils d'encodage : la taille se règle à la source
+
+Le découpage ne change pas la taille ; le débit et le codec, si. La lib les
+prend déjà en option (`videoBitrate`, son AAC ou Opus) ; D17 les range en
+**profils** nommés, chacun vérifié par `isConfigSupported` (W3C WebCodecs)
+avant la prise, jamais supposé.
+
+| Profil         | Image                                            | Son                                               | Pour                                                |
+| -------------- | ------------------------------------------------ | ------------------------------------------------- | --------------------------------------------------- |
+| **conférence** | H.264, débit **variable** et bas (`bitrateMode`) | Opus, débit de parole (RFC 6716)                  | visages, diapositives : peu de mouvement            |
+| **TV**         | H.264, débit actuel (largeur × hauteur × 3)      | AAC (`mp4a.40.2`)                                 | image qui bouge beaucoup                            |
+| **scène**      | —                                                | PCM 24 bits par piste, tout codec en option (D15) | #1229                                               |
+| **compact**    | AV1 ou VP9, si le navigateur sait les encoder    | Opus                                              | archives longues ; ne se relit pas sur tout lecteur |
+
+**Estimations pour trois heures** (non mesurées ; gains par codec : ordres de
+grandeur courants, à vérifier ici) : profil TV actuel ≈ 2,6 Go ; conférence
+(≈ 1 Mbit/s + Opus 48 kbit/s) ≈ 1,4 Go ; compact AV1 (≈ 0,5 Mbit/s) ≈ 0,7 Go.
+
+**Deux limites [constat du banc] :** un encodeur logiciel (AV1 sans aide
+matérielle) charge le processeur, et le poste du banc a déjà sauté des images
+une fois chargé ; le décodeur matériel du serveur du banc (Raspberry Pi 3) ne
+lit que le H.264. D'où **H.264 par défaut**, les autres codecs en option avec
+l'avertissement « ne se relit pas partout ». Les valeurs de chaque profil se
+fixent **par mesure** sur une vraie prise (lisibilité des diapositives,
+taille), pas sur ces estimations.
+
+#### Écarté
+
+- **Un seul fichier écrit d'un bout à l'autre, avec retour en arrière**
+  (`writeAt`) : ni S3 ni un stockage qui exige la taille d'avance ne le
+  permettent.
+- **Un envoi unique à l'arrêt** (l'état de 4d41975) : borné par la mémoire
+  ou par un seul navigateur, long à la fin, tout perdu s'il échoue.
+- **`MediaRecorder` avec `timeslice`** : structure choisie par le
+  navigateur, déjà écarté en D15.
+- **Tamponner sur la carte SD du serveur** : l'usure ; la file d'attente ne
+  garde que quelques segments.
+
+#### L'enregistrement qui fait foi : côté serveur [décidé par l'auteur le 2026-12-12]
+
+**La décision.** L'enregistrement de **référence** — celui qui fait foi
+(preuve, archive, obligation) — se fait **côté serveur**. La prise
+navigateur (`web/capture`) reste : copie de qualité, et seule voie pour ce
+que seul le navigateur voit ; elle n'est jamais la seule trace d'un
+enregistrement qui doit tenir. Ticket du core : nodefony/nodefony-core#1276.
+
+**Pourquoi [mesuré le 2026-12-12].** Une prise navigateur dépend de ce que
+le poste et le navigateur veulent bien donner :
+
+- **onglet caché** : Chrome 158 et Firefox 157 cessent de décoder la
+  `<video>` source (`requestVideoFrameCallback` 25 → 0 et 23 → 0,3 i/s) ;
+  Safari 27.2 continue. L'image de la prise fige ; Chrome a un contournement
+  (`captureStream` + `MediaStreamTrackProcessor`), Firefox aucun
+  (nodefony/nodefony-core#1274) ;
+- **poste chargé** : l'encodeur vidéo du poste ne suit plus — essais réels :
+  70, 46 et 53 images sautées sur des prises d'1 min 27 à 2 min 06, poste
+  chargé par d'autres travaux ; au banc, poste libre, aucune ;
+- **fin de la page** : onglet fermé, veille, plantage du navigateur.
+
+Aucun de ces trois points ne se corrige dans la lib : ce sont des choix du
+navigateur et des limites du poste. La pratique du domaine va dans le même
+sens [NV, de mémoire, non relu ce jour] : les visioconférences enregistrent
+côté serveur (Jitsi : Jibri ; LiveKit : Egress), la diffusion enregistre le
+signal de sortie sur des machines dédiées.
+
+**La forme** [conçue ; à instruire dans #1276] :
+
+1. Le navigateur envoie le **son du master** au serveur au fil de l'eau
+   (Opus sur WebRTC, par mediasoup).
+2. Le serveur prend l'**image à sa source** quand il l'a déjà (une source
+   TV qu'il reçoit et ré-encode lui-même, une caméra réseau), sinon il reçoit
+   le flux du navigateur (webcam, partage d'écran) par le même SFU.
+3. Il écrit avec le **même découpage** (`format`, isomorphe) : segments fMP4
+   - index HLS `EVENT`, relus par le même lecteur — couche « qui encode »
+     = serveur (point 9 ci-dessous), le reste inchangé.
+4. **Accord son / image** : le master a été calculé contre une image
+   affichée avec retard dans la page ; le navigateur joint la correspondance
+   entre l'horloge de son graphe et l'instant de média de la source (la prise
+   navigateur la calcule déjà pour dater ses images) ; visée : une image.
+5. Les deux enregistrements coexistent ; la liste des prises dit laquelle
+   fait foi.
+
+**Qui a la meilleure qualité, selon la source** [précisé par l'auteur le
+2026-12-12] : ce n'est pas la taille (le navigateur encode la HD par la puce
+du poste), c'est la génération d'encodage.
+
+| Source                                                  | Meilleure qualité                                                                                         | Référence fiable     |
+| ------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- | -------------------- |
+| déjà sur le serveur (TV qu'il ré-encode, caméra réseau) | le serveur, par **recopie** sans ré-encodage (point 9 : « aucun : recopie »)                              | le serveur           |
+| seulement dans le navigateur (webcam, partage d'écran)  | le **navigateur** : il a l'image brute, le serveur n'en reçoit qu'une copie compressée pour le temps réel | le serveur, en filet |
+
+La prise navigateur d'une source TV est une **seconde** génération (essai
+réel du 2026-12-12 : la source ré-encodée par le serveur à 2,5 Mbit/s,
+puis par la prise à 0,9 Mbit/s obtenus — qualité jugée « très médiocre »
+par l'auteur) : sa qualité se choisit (profils, point 8), et la référence
+est la recopie du serveur.
+
+#### Ici, puis dans le core
+
+- **Ici, avant la migration** : le découpage (`format`), le contrat
+  `IRecordingTarget`, les adaptateurs mémoire et HTTP, l'adaptateur serveur
+  du stockage réseau du banc ; la console enregistre en segments ; les
+  prises se relisent en HLS (le lecteur des enregistrements le sait déjà) ;
+  le téléchargement recolle un seul MP4. La copie sur le disque du poste
+  devient une **option** (Chrome et Edge), plus le chemin par défaut. Ce que
+  4d41975 a écrit reste (la liste des prises, le lecteur) ; l'envoi unique
+  à l'arrêt est remplacé.
+- **Dans le core, après la migration** : adaptateurs fichier / USB et
+  S3 / MinIO, enregistreur serveur, caméra permanente, politiques de
+  rotation, de conservation et de déclenchement, enregistrement des visios
+  (avec mediasoup).
+
+#### Les neuf points, validés par l'auteur le 2026-12-12
+
+1. Les trois couches (source, découpage, support), le découpage dans
+   `format`, isomorphe.
+2. Les segments fMP4 + index HLS comme **seule** forme d'enregistrement ; un
+   seul MP4 seulement sur demande, par recollage.
+3. La durée d'un segment : quelques secondes, réglable ; valeur par défaut à
+   mesurer (taille de la file, délai de relecture).
+4. La file d'attente bornée, sur le disque privé du navigateur si les trois
+   navigateurs l'ont (à vérifier d'abord), en mémoire sinon.
+5. File pleine : arrêt et refus codé.
+6. Le partage ici / dans le core ci-dessus.
+7. La copie sur le disque du poste en option, désactivée par défaut.
+8. Les profils d'encodage (conférence, TV, scène, compact) : H.264 par
+   défaut, AV1 / VP9 en option quand le navigateur sait les encoder, valeurs
+   fixées par mesure.
+9. Rien n'est interdit, tout est un réglage : couche « qui encode »
+   (WebCodecs, serveur, recopie) interchangeable comme les autres ; défauts
+   = recommandations mesurées ; limites dites par un refus codé (D11).
+
+#### Ici : trois étapes, chacune finie avant la suivante [ordre décidé par l'auteur le 2026-12-12]
+
+- **3a — le découpage** [livré le 2026-12-12] : un écrivain vers une
+  `ISegmentSink` livre ses octets en segments (une seule écriture, comme
+  ffmpeg — `hls` en fMP4 sur l'écrivain `mp4` — ou GStreamer) et
+  `eventPlaylist` (entrée `nodefony/media/format`). D'abord une sous-classe
+  `Mp4Segmenter` ; puis, à la demande de l'auteur (généricité), le
+  découpage est DESCENDU dans le socle `ChunkedMuxer` (`format/core`) :
+  tout format par morceaux (WebM demain) l'a sans rien écrire, et
+  `Mp4Segmenter` a disparu avant toute publication. `Mp4Muxer` écrit les mêmes octets qu'avant
+  (tests de l'écrivain inchangés). Tests : `clientMediaMp4Segment.test.ts` —
+  section d'initialisation sans `mehd`, segments `moof` + `mdat` sans
+  `mfra`, aucun au-delà de `segmentSeconds`, recollés relus à l'identique
+  par la lib et par ffmpeg, manifeste lu par ffmpeg comme une source HLS
+  (25 images sur 25).
+- **3b — la console envoie les segments pendant la prise** [livré le
+  2026-12-12] : entrée `nodefony/media/record` — `segmentRecorder` (file
+  bornée, réessais, refus codés), `IRecordingTarget` et `httpTarget`,
+  l'organisation des objets en RÉGLAGE (`IRecordingLayout` ; `hlsLayout`
+  par défaut : HLS + fMP4 ; HLS + MPEG-TS, DASH + WebM, un dossier sans
+  index s'ajoutent sans toucher à l'enregistreur) ; `createMp4Capture`
+  accepte une `ISegmentSink` ; dépôt côté serveur `PUT
+/api/box-disk/recordings/{nom}/{objet}` ; la console envoie pendant
+  la prise, copie sur le poste en option (désactivée par défaut, point 7).
+  Coût par segment constant, quelle que soit la durée : aucune allocation
+  par échantillon pour les bornes, une copie par segment, file à indice,
+  index tenu au fil de l'eau (`EventPlaylist`) et rendu une fois au départ.
+  Reste propre au format HLS `EVENT` : le manifeste entier est redéposé
+  après chaque segment (sa taille croît avec la durée) — la rotation
+  (politique de D17) le borne pour une caméra permanente.
+- **3c — `#enregistrements` relit ces prises** [livré le 2026-12-12] :
+  chaque enregistrement découpé (un dossier) se regarde en HLS, PENDANT la
+  prise aussi (`GET …/recordings/{nom}/{objet}` : adresses relatives du
+  manifeste ; manifeste revalidé, segments immuables), se télécharge en UN
+  MP4 recollé au fil de l'eau par le Pi (`GET …/recordings/{nom}`, taille
+  connue d'avance, un objet ouvert à la fois, au rythme du lecteur) et
+  s'efface (`DELETE`). Le contenu du manifeste ne désigne jamais un autre
+  chemin du disque (noms validés). Le dépôt d'un objet ne relit plus le
+  dossier dans le cas courant (dépôt optimiste ; dossier relu seulement sur
+  refus) : coût constant, quelle que soit la durée. Banc Chrome :
+  `<nodefony-player>` (hls.js) joue la prise malgré sa piste texte ; les
+  sous-titres ne s'affichent pas en HLS (le WebVTT viendra plus tard,
+  décision de l'auteur) — ils restent dans le MP4 téléchargé. À vérifier en
+  vrai : l'effacement d'un DOSSIER par `/fs/rm/` [NV].
+  Premier essai réel (2026-12-12) : l'image s'est tue ≈ 90 s pendant la
+  prise (onglet caché ou machine saturée) ; les segments se mesurant sur la
+  seule vidéo, plus rien n'est parti et la lecture en direct s'est figée.
+  Corrigé dans le socle (`ChunkedMuxer`) : au-delà de `PILOT_SILENCE` ×
+  `chunkSeconds` sans échantillon vidéo, morceaux et segments avancent sur
+  les autres pistes (le son), ouverts sans point d'accès jusqu'au retour de
+  l'image — test : 15 s de vidéo muette, segments continus et bornés.
+  Deuxième essai réel (2026-12-12, deux fenêtres) : la source a donné
+  quelques images éparses, chacune tenue jusqu'à la suivante (une de
+  72,6 s) ; les segments mesurés sur `dts + durée` annonçaient 12 à 18 s
+  pour 1 s de son (RFC 8216 §4.3.3.1 violé), et des segments sans image
+  figeaient la lecture (MSE ne joue un passage que si chaque piste y a des
+  données), hls.js revenant au début. Corrigé à deux niveaux : la prise ne
+  laisse plus la vidéo se taire (`HOLD_S` = 0,5 s : dernière image répétée
+  au battement du son, `repeatedFrames`, « image figée » dans la console) ;
+  le socle mesure les segments sur l'AVANCÉE (plus récent instant reçu),
+  contigus, et coupe un morceau sans image clé à `segmentSeconds` +
+  `SEGMENT_SLACK`. Banc Chrome « source qui CALE » : pause de 4 s, relue
+  par hls.js jusqu'au bout, aucune image de plus de 0,6 s.
+  Le `levelLoadError` du premier essai : le stockage ne remplace pas un
+  fichier, le manifeste y était effacé puis redéposé à chaque segment — un
+  lecteur qui le relisait entre les deux recevait un 404 (RFC 8216 §6.2.1
+  veut un changement atomique). Ici, l'application tient le manifeste en
+  mémoire pendant la prise et le sert elle-même ; le stockage n'en reçoit
+  une copie qu'au premier segment, toutes les 30 s et à la fin. Comparé au
+  muxer HLS de ffmpeg (`libavformat/hlsenc.c`, lu le 2026-12-12) : même
+  mesure des segments (entre deux coupures, `pkt->pts - vs->end_pts`) ;
+  rien n'y est prévu pour une vidéo qui se tait (la répétition d'image est
+  laissée à l'étage d'encodage, `-fps_mode cfr`) — comme ici, où elle est
+  dans `web/capture`, pas dans l'écrivain.
+  Troisième essai réel (2026-12-12, 17h10) : manifeste tenu par
+  l'application, servi en 1-3 ms, sans trou. Mais à 56 s le direct source
+  s'est bloqué (perte du flux), l'application l'a relancé, ses manifestes
+  ont répondu 404 le temps de la relance : hls.js, qui ne réessaie jamais
+  un 4xx, a lâché la source, débranchée de la prise (`setVideo(null)`) —
+  plus aucune image ensuite. Corrigé : un direct relancé répond 503
+  (réessayé, `playlistLoadPolicy` ~15 s), et une source débranchée garde sa
+  dernière image, répétée jusqu'à l'arrêt : la piste vidéo ne finit plus
+  avant le son (elle finissait au retrait). Bancs : « source qui CALE, puis
+  TOMBE » (prise en segments relue jusqu'au bout), « direct relancé ».
+  **Worker d'encodage** (2026-12-12, demandé par l'auteur) : l'encodage et
+  l'écriture d'une prise passent dans un Worker (`encode.worker.ts`) ; le
+  cœur (`encoder.ts`) est le MÊME sur place (`worker: false`, repli
+  silencieux si le Worker ne démarre pas, `encoding` le dit). Le son va du
+  processeur au Worker par un canal direct ; l'image est transférée (la
+  poignée, pas les pixels). La page garde la PRISE des images et leur
+  datation (une `<video>` n'existe que là) et la cible. Pas de WASM : les
+  encodeurs sont ceux du navigateur (puce vidéo), l'écrivain ne fait que
+  ranger des octets. Mesuré au banc (Chrome, Mac, 640×360) : la prise
+  coûtait déjà peu au fil principal (de l'ordre de 1 %) ; le Worker libère
+  ce peu, mais sous un fil principal bloqué l'image perd PAREIL dans les deux
+  modes, puisque sa prise y reste. Le gain attendu est sur les machines
+  faibles et les grandes images [NV, Pi et 1080p non mesurés] ; l'onglet
+  caché ne se règle qu'en décodant la source dans le Worker (étape 2, à
+  concevoir).
 
 ## Capture minimale de la voix (exigée par #624 pour la transcription, Epic #621) [conçu, non instruit ici]
 
@@ -638,20 +3150,28 @@ la forme ; les valeurs restent à mesurer.
 
 ## Pièges à inscrire au §12 de l'epic
 
-| Piège                                                 | Effet                                           | Statut                          |
-| ----------------------------------------------------- | ----------------------------------------------- | ------------------------------- |
-| `createMediaElementSource` une seule fois par élément | `InvalidStateError` au second appel             | mesuré                          |
-| HLS natif WebKit dans Web Audio                       | silence sans erreur                             | mesuré, source refusée          |
-| Contexte suspendu                                     | **image vidéo figée**, `paused === false`       | mesuré                          |
-| `resume()` sans geste                                 | promesse en attente, jamais rejetée             | mesuré, `resumeTimeoutMs`       |
-| Source sans CORS dans Web Audio                       | silence sans erreur                             | mesuré, `not-cors`              |
-| CSP `media-src` sans l'hôte du flux                   | radio muette                                    | mesuré                          |
-| Remuxage fMP4 (ffmpeg)                                | son en retard de 0,6 à 1,4 s                    | mesuré, garder le TS            |
-| Rendu audio séparé avec hls.js                        | première image en retard d'environ 3,5 s        | mesuré                          |
-| Passe-haut « ouvert »                                 | pas neutre : il faut un fondu, pas un paramètre | mesuré                          |
-| `DynamicsCompressorNode`                              | +9 dB de rattrapage non réglable                | mesuré, `trimDb`                |
-| `node-web-audio-api` 2.2.0 `suspend()`                | geste hors ligne manqué, en silence             | mesuré, test refait             |
-| Annulation d'écho du son Web Audio                    | écho sur haut-parleurs                          | **NON VÉRIFIÉ** (sous-ticket 0) |
+| Piège                                                 | Effet                                                               | Statut                                    |
+| ----------------------------------------------------- | ------------------------------------------------------------------- | ----------------------------------------- |
+| `createMediaElementSource` une seule fois par élément | `InvalidStateError` au second appel                                 | mesuré                                    |
+| HLS natif WebKit dans Web Audio                       | silence sans erreur                                                 | mesuré, source refusée                    |
+| Contexte suspendu                                     | **image vidéo figée**, `paused === false`                           | mesuré                                    |
+| `resume()` sans geste                                 | promesse en attente, jamais rejetée                                 | mesuré, `resumeTimeoutMs`                 |
+| Source sans CORS dans Web Audio                       | silence sans erreur                                                 | mesuré, `not-cors`                        |
+| CSP `media-src` sans l'hôte du flux                   | radio muette                                                        | mesuré                                    |
+| Remuxage fMP4 (ffmpeg)                                | son en retard de 0,6 à 1,4 s                                        | mesuré, garder le TS                      |
+| Rendu audio séparé avec hls.js                        | première image en retard d'environ 3,5 s                            | mesuré                                    |
+| Passe-haut « ouvert »                                 | pas neutre : il faut un fondu, pas un paramètre                     | mesuré                                    |
+| `DynamicsCompressorNode`                              | +9 dB de rattrapage non réglable                                    | mesuré, `trimDb`                          |
+| `node-web-audio-api` 2.2.0 `suspend()`                | geste hors ligne manqué, en silence                                 | mesuré, test refait                       |
+| Annulation d'écho du son Web Audio                    | écho sur haut-parleurs                                              | **NON VÉRIFIÉ** (sous-ticket 0)           |
+| Mixage implicite vers 6 ou 8 canaux                   | voix mono dans le centre seul (6), l'avant gauche seul (8)          | mesuré sous Node, D14                     |
+| 7.1 hors de la spécification                          | ni ordre ni `"speakers"` : `"discrete"`, ordre de Chromium          | code lu, D14                              |
+| `maxChannelCount` qui ment vers le bas                | 2 sur un vrai 7.1 (serveur de son, anti-pistage, OS en « Stéréo »)  | code lu, à mesurer, D14                   |
+| Latéraux et arrières croisés selon l'étage HDMI       | voix « à droite » qui sort derrière                                 | documenté (noyau), test d'identification  |
+| Serveur de son qui ignore la carte des canaux HDMI    | en 7.1, RR au centre, FC sur un côté ; FL et FR justes              | mesuré à l'oreille, réglé dans le système |
+| Flux à 8 canaux vers un ampli                         | l'ampli n'étend plus la stéréo                                      | manuel lu, à confirmer, D14               |
+| `PannerNode` HRTF                                     | stéréo seule, k-rate, 256 échantillons de latence, élévation ≥ −45° | code lu, D14                              |
+| HRTF de `node-web-audio-api`                          | autre sujet que les navigateurs                                     | code lu : indices seulement               |
 
 ## Hors périmètre
 
@@ -671,7 +3191,13 @@ Ces sujets sont écartés par décision, pas par oubli :
 - **Le code de `nodefony-client`.** La lib a été réécrite sur son concept
   (console, bus, pistes), sans reprendre une ligne de code.
 - **La détection automatique casque / haut-parleurs** : aucune API
-  standard ne la permet (D4).
+  standard ne la permet (D4). Pas plus que celle de l'ampli ou de la
+  disposition des enceintes (D14).
+- **Le suivi de tête et les HRTF individualisées** : aucune API web standard
+  pour l'orientation d'un casque ; des HRTF chargées restent une évolution
+  possible derrière l'interface de D14.
+- **Le pilotage de l'ampli** (programme sonore, Enhancer) : il relève de
+  l'application, par son serveur (D14).
 - **L'égaliseur paramétrique par tranche et l'automation** : en
   conférence, personne ne les règle. Les préréglages d'écoute (D8)
   couvrent le besoin du lecteur.
@@ -690,6 +3216,11 @@ Ces sujets sont écartés par décision, pas par oubli :
   et haut-parleurs. Le Pi n'a pas de micro ; le banc #631 doit le prévoir.
   Tant qu'il n'est pas fait, le mode de spatialisation par défaut reste
   `"stereo"` (D9).
+- **#1098** (spatialisation) : son périmètre s'élargit au mode enceintes
+  5.1/7.1, au placement de la musique et à la fenêtre de placement (D14). Il ne
+  dépend plus du sous-ticket 0, et deux nouveaux traitements, `placement` et
+  `upmix`, entrent dans `Treatment`. Le moteur est livré (entrée
+  `nodefony/media/web/spatial`) ; restent la console, la fenêtre et le banc.
 - **#460** (boîtier) : il importe `nodefony/media` pour son `hello`, ses
   niveaux (`ILevel`, même échelle que GStreamer `level`) et ses pistes
   (`ITrackDescriptor` avec `lang` et `role`).
@@ -703,8 +3234,16 @@ Ces sujets sont écartés par décision, pas par oubli :
 - W3C Web Audio API 1.0 : §1.1 (états), §4.2 (mélange des canaux),
   `createMediaElementSource`.
 - ITU-R BS.1770-4, EBU R128, EBU Tech 3341. Délibération CSA 2011-29.
+- ITU-R BS.775-4 (5.1), ITU-R BS.2051-3 (dispositions d'enceintes). V. Pulkki,
+  « Virtual Sound Source Positioning Using Vector Base Amplitude Panning »,
+  JAES 45(6), 1997. C. Avendano et J.-M. Jot, « A Frequency-Domain Approach to
+  Multichannel Upmix », JAES 52(7/8), 2004. Veille du 2026-12-10 :
+  `veille-spatialisation-2026-12-10.md`.
 - EN 300 468 §6.4.11 (`supplementary_audio_descriptor`). RFC 8216 (HLS).
   RFC 6716 (Opus).
+- RFC 8216 §3.3, §4.3.2.5, §4.3.2.6, §4.3.3.4, §4.3.3.5 (segments fMP4 et
+  playlist `EVENT`, D17). ISO/IEC 14496-12 (fragments de film). WICG File
+  System Access, WHATWG File System (OPFS).
 - `node-web-audio-api` (IRCAM-ISMM) ; GStreamer `level`.
 - Code : `client/media/` ; tests : `tests/clientMedia*.test.ts` ; migration :
   `client/media/MIGRATION.md`.
