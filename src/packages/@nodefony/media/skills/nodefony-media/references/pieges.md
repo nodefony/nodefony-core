@@ -110,10 +110,10 @@ signe)`, jamais `stepPlacement` puis `place` à la main — sans quoi ni rond po
   - **Safari tue la page qui encode une image enveloppée deux fois à des dates différentes** :
     une image d'une `<video>`, `new VideoFrame(f, { timestamp: t1 })` puis `new VideoFrame(…, {
 timestamp: t2 })` avec `t2 ≠ t1` (même d'1 µs), puis `VideoEncoder.encode()` → le processus de
-    rendu tombe (SIGILL dans `SharedVideoFrameWriter::writeBuffer`, Safari 27.2, 2026-12-13). Une
+    rendu tombe (SIGILL dans `SharedVideoFrameWriter::writeBuffer`, Safari 27.2, 2026-12-13 ; [WebKit #335907](https://bugs.webkit.org/show_bug.cgi?id=335907)). Une
     seule enveloppe, deux à la même date, ou `clone()` passent. L'enregistreur enveloppe chaque
     image pour la dater : lui donner une image d'origine ou un `clone()`. Le passage direct du
-    mélangeur fait `clone()`.
+    mélangeur fait `clone()` — à garder même corrigé : `clone()` ne coûte rien.
   - **Safari ignore `transfer` à la construction** (`new VideoFrame(buffer, { transfer })`) : il
     copie. Chrome prend le tampon.
   - **Safari relit le canvas** à `new VideoFrame(canvas)` : 9 à 13 ms par image à 1080p ; Chrome

@@ -77,8 +77,8 @@ export function browserCore(
           // Safari 27.2 tue la page qui encode une image d'une `<video>`
           // enveloppée deux fois à des dates DIFFÉRENTES (même d'1 µs ;
           // SIGILL dans `SharedVideoFrameWriter::writeBuffer`, reproduit le
-          // 2026-12-13 ; une enveloppe, ou deux à la même date, ou `clone()`
-          // passent) — et l'enregistreur enveloppe
+          // 2026-12-13, WebKit #335907 ; une enveloppe, ou deux à la même
+          // date, ou `clone()` passent) — et l'enregistreur enveloppe
           // chaque image pour la dater. Sinon le canvas dessiné.
           frame =
             direct === null
