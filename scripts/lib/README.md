@@ -88,6 +88,15 @@ Port fermé : une connexion tentée échouerait autrement qu'avec ce message.
 - **Lancé par** : `npm run test:tooling`
 - **Utilise** : `lib/redis-session-purge.mjs` · `lib/repo-root.mjs`
 
+## [`release-quarantine.mjs`](release-quarantine.mjs)
+
+Levée de la quarantaine des versions tierces (#513) pour les DÉCORS du dépôt.
+
+- **Usage** : `node scripts/lib/release-quarantine.mjs --exports   # `export …` à évaluer (npm + pnpm)`
+- **Usage** : `node scripts/lib/release-quarantine.mjs --args <gestionnaire>   # option d’installation (bun)`
+- **Appelé par** : `.claude/skills/nodefony-devkit-bench/scripts/bench-discoverability.mjs` · `.claude/skills/nodefony-devkit-bench/scripts/lib/env-decor.mjs` · `.claude/skills/nodefony-devkit-bench/scripts/lib/isolation.mjs` · `release/smoke-docker.sh` · `scaffold/check-scaffold-frontends.mjs`
+- **Testé par** : `src/nodefony/src/tests/releaseQuarantine.test.ts`
+
 ## [`repo-root.mjs`](repo-root.mjs)
 
 Racine du dépôt — seule implémentation pour les scripts de `scripts/`.

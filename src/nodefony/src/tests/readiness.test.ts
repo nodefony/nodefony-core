@@ -223,6 +223,27 @@ describe("check — état d'installation et environnement", () => {
     assert.include(r.findings[0]!.message, "drizzle");
   });
 
+  it("🔴 NOMME un npm qui ignore l'exemption de la quarantaine (11.10 à 11.16)", async () => {
+    app({ name: "a" });
+    writeFileSync(
+      path.join(dir, ".npmrc"),
+      "min-release-age=3\nmin-release-age-exclude[]=@nodefony/*\n",
+    );
+    const agent = (v: string): string => `npm/${v} node/v26.14.0 linux x64`;
+    const old = await checkReadiness({
+      projectRoot: dir,
+      userAgent: agent("11.16.0"),
+    });
+    assert.deepEqual(kinds(old.findings), ["package-manager"]);
+    assert.equal(old.findings[0]!.file, ".npmrc");
+    assert.include(old.findings[0]!.message, "npm@^11.17");
+    const fixed = await checkReadiness({
+      projectRoot: dir,
+      userAgent: agent("11.17.0"),
+    });
+    assert.deepEqual(kinds(fixed.findings), []);
+  });
+
   it("se TAIT quand `node_modules` n'existe pas du tout", async () => {
     // Cent lignes pour dire « npm install » n'apprennent rien à personne.
     rmSync(path.join(dir, "node_modules"), { recursive: true, force: true });

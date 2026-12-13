@@ -132,6 +132,7 @@ import {
   resolvePackageManager,
   type IPackageManagerToolchain,
 } from "../packageManager";
+import { releaseQuarantineSettings } from "../releaseQuarantine";
 import type { PackageManagerName } from "../../Cli";
 // L'infra déclarée et l'ordre de la cascade `.env` ont chacun UNE
 // implémentation, celle qu'exécute le kernel. Le scaffold les emprunte : une
@@ -370,6 +371,7 @@ const RENAMES: Record<string, string> = {
   "gitlab-ci.yml": ".gitlab-ci.yml",
   env: ".env",
   "env.example": ".env.example",
+  npmrc: ".npmrc",
 };
 
 /**
@@ -2639,6 +2641,10 @@ function dispatchScaffold(
     pmExec: packageManagerCommandLines(packageManager).exec,
     // Catalogue de versions tierces (source unique — cf versions.ts).
     pkg: SCAFFOLD_VERSIONS,
+    // Quarantaine des versions tierces (#513) : la même durée et la même
+    // exemption, rendues dans l’unité de chaque gestionnaire (.npmrc,
+    // pnpm-workspace.yaml, bunfig.toml) — cf releaseQuarantine.ts.
+    quarantine: releaseQuarantineSettings(),
     // Bloc `allowScripts` (npm) : la règle que `nodefony upgrade` applique
     // aussi. `better-sqlite3` n'y entre que si le gabarit le DÉCLARE — même
     // condition que ses deux lignes de dépendances, confrontée au rendu par

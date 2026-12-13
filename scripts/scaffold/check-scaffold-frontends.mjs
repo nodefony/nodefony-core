@@ -38,6 +38,7 @@ import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { REPO_ROOT as ROOT } from "../lib/repo-root.mjs";
+import { withoutReleaseQuarantine } from "../lib/release-quarantine.mjs";
 import { tailOf } from "../lib/tail-of.mjs";
 import {
   assertPeerUnique,
@@ -110,7 +111,9 @@ for (const { preset, fw, label } of runs) {
       "--frontend",
       fw,
     ],
-    { cwd: ROOT, encoding: "utf8" },
+    // Quarantaine levée (#513) : les pairs s’épinglent sur les versions du
+    // dépôt, montées le jour de leur sortie — l’app les refuserait 3 jours.
+    { cwd: ROOT, encoding: "utf8", env: withoutReleaseQuarantine() },
   );
   if (gen.status !== 0) {
     console.error(`✗ ${label} — la génération a échoué (code ${gen.status})`);
@@ -138,6 +141,7 @@ for (const { preset, fw, label } of runs) {
   const reinstall = spawnSync(NPM, ["install", "--no-audit", "--no-fund"], {
     cwd: dest,
     encoding: "utf8",
+    env: withoutReleaseQuarantine(),
     shell: process.platform === "win32",
   });
   const peers = reinstall.status === 0 ? assertPeerUnique(ROOT, dest) : null;

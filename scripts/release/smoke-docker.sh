@@ -76,6 +76,11 @@ runs() { [[ "$SCENARIO" == "all" || "$SCENARIO" == "$1" || "${SCENARIO%%:*}" == 
 # le décalait en silence, et le seul symptôme était un chemin doublé
 # (`.claude/skills/.claude/skills/…`) au premier `node`.
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+# Quarantaine des versions tierces levée (#513) pour TOUT ce que ce banc
+# installe : l’application générée la porte, et le catalogue monte ses
+# dépendances le jour de leur sortie. bun n’a pas de variable : son option est
+# ajoutée à sa ligne d’installation (scénario pm).
+eval "$(node "$ROOT/scripts/lib/release-quarantine.mjs" --exports)"
 
 # Les clés de PRODUCTION des scénarios qui démarrent une app du preset complet,
 # jetables, tirées par la commande du PRODUIT. Elle seule sait quelles clés
@@ -2037,7 +2042,7 @@ if runs pm; then
     rewrite_deps "$PAPP" "$PM"
 
     step "[pm:$PM] install · build · typecheck (poste de dev)"
-    (cd "$PAPP" && sh -c "$(pm_line "$PM" install)") > "$WORK/.pm-$PM-install.out" 2>&1 \
+    (cd "$PAPP" && sh -c "$(pm_line "$PM" install) $(node "$ROOT/scripts/lib/release-quarantine.mjs" --args "$PM")") > "$WORK/.pm-$PM-install.out" 2>&1 \
       || { tail -30 "$WORK/.pm-$PM-install.out"; fail "$PM install"; }
     LOCK="$(pm_line "$PM" lockfile)"
     [ -f "$PAPP/$LOCK" ] || fail "$PM install n'a pas écrit $LOCK"

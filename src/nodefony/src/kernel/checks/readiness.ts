@@ -54,6 +54,7 @@ import {
   diskManifestReader,
 } from "./sourceText";
 import { checkManagerDrift, declaredPackageManager } from "./managerDrift";
+import { npmQuarantineFinding } from "../../cli/releaseQuarantine";
 import {
   packageManagerCommandLines,
   resolvePackageManager,
@@ -411,6 +412,11 @@ export async function checkReadiness(input: {
    * absent.
    */
   portPolicy?: PortPolicy | null;
+  /**
+   * Agent du gestionnaire qui lance la commande (`npm_config_user_agent`),
+   * injecté — lu dans l’environnement quand il est absent.
+   */
+  userAgent?: string | null;
 }): Promise<IReadinessResult> {
   const { projectRoot } = input;
   const targetEnv = input.targetEnv ?? null;
@@ -528,6 +534,25 @@ export async function checkReadiness(input: {
   // nouvel outil ne lit pas : un module non lié se paie au démarrage.
   for (const f of checkManagerDrift({ projectRoot, configured })) {
     findings.push({ kind: "package-manager", ...f });
+  }
+
+  // ─── 3 ter. La quarantaine des versions tierces tient-elle ? ──────────────
+  // De npm 11.10 à 11.16, `.npmrc` met en quarantaine SANS lire l’exemption
+  // du framework : l’installation du jour d’une publication de Nodefony échoue.
+  // La version se constate dans l’agent de l’invocation, jamais devinée.
+  const npmrcFile = path.join(projectRoot, ".npmrc");
+  const quarantine = npmQuarantineFinding(
+    input.userAgent === undefined
+      ? process.env["npm_config_user_agent"]
+      : (input.userAgent ?? undefined),
+    existsSync(npmrcFile) ? readFileSync(npmrcFile, "utf8") : null,
+  );
+  if (quarantine !== null) {
+    findings.push({
+      kind: "package-manager",
+      message: quarantine,
+      file: ".npmrc",
+    });
   }
 
   // ─── 4. Ports déjà tenus ──────────────────────────────────────────────────

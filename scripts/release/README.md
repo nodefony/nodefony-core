@@ -305,7 +305,7 @@ Smoke test release (modèle B) + preuve Dockerfile/graceful shutdown/frontend.
 - **Variable** `SSE_REL`
 - **Variable** `SSE_SPREAD`
 - **Appelé par** : `npm run release:smoke` · `release-preflight.yml`
-- **Utilise** : `release/attw.mjs` · `release/image-gate.mjs` · `release/pack-all.mjs`
+- **Utilise** : `lib/release-quarantine.mjs` · `release/attw.mjs` · `release/image-gate.mjs` · `release/pack-all.mjs`
 
 ## [`tarball-types.test.mjs`](tarball-types.test.mjs)
 

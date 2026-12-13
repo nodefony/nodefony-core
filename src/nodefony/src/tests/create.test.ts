@@ -32,6 +32,7 @@ import {
   tablesTouchedBySql,
   type ICreateRequest,
 } from "../cli/create";
+import { RELEASE_QUARANTINE_BYPASS_ENV } from "../cli/releaseQuarantine";
 import { AGENT_TARGETS, pointeursInstructions } from "../cli/agentTargets";
 import { IMAGE_NODEFONY_BIN } from "../cli/nodefonyBin";
 import { createAppCommand, NODE_ENGINE_LABEL } from "../cli/installCommand";
@@ -13740,6 +13741,9 @@ describe("create app — quand la base ne répond pas, la cause se NOMME (#302)"
                 // garanti, sans dépendre d'un conteneur qui tourne ou pas.
                 env: {
                   ...process.env,
+                  // Quarantaine des versions tierces levée (#513) : l’app la
+                  // porte, et le catalogue monte le jour de la sortie.
+                  ...RELEASE_QUARANTINE_BYPASS_ENV,
                   NF_DATABASE_URL:
                     "postgres://nobody:nobody@127.0.0.1:1/nobody",
                 },
@@ -13800,6 +13804,9 @@ describe("create app — quand la base ne répond pas, la cause se NOMME (#302)"
                 maxBuffer: 64 * 1024 * 1024,
                 env: {
                   ...process.env,
+                  // Quarantaine des versions tierces levée (#513) : l’app la
+                  // porte, et le catalogue monte le jour de la sortie.
+                  ...RELEASE_QUARANTINE_BYPASS_ENV,
                   NODE_ENV: "production",
                   NF_STORE: "memory",
                   NF_DATABASE_URL:

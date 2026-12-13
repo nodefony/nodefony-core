@@ -327,6 +327,8 @@ const latest = new Map();
 const latestNode = new Map();
 /** pkg → toutes les versions publiées (pour résoudre une plage sans deviner). */
 const published = new Map();
+/** pkg → date de dernière modification du document (abrégé), en ms. */
+const modifiedAt = new Map();
 const failed = [];
 /** paquet → { version → message } : versions que l'amont a DÉPRÉCIÉES. */
 const deprecatedVersions = new Map();
@@ -371,6 +373,8 @@ async function fetchOne(name) {
     const tagNode = tag ? body?.versions?.[tag]?.engines?.node : undefined;
     if (typeof tagNode === "string") latestNode.set(name, tagNode);
     if (body?.versions) published.set(name, Object.keys(body.versions));
+    const modified = Date.parse(body?.modified ?? "");
+    if (Number.isFinite(modified)) modifiedAt.set(name, modified);
     const dep = deprecatedVersionsOf(body);
     if (dep !== null) deprecatedVersions.set(name, dep);
   } catch (e) {
@@ -1030,6 +1034,59 @@ if ((floorInstalled.length || floorLatest.length) && !AS_JSON) {
     );
   process.stdout.write(
     "     Faire : relever le plancher `engines` (rupture une fois publié — politique de compatibilité), ou rester sur la version d'avant.\n",
+  );
+}
+
+// ── 4 bis. La QUARANTAINE d'une application générée (#513) — information ─────
+//
+// Une application générée refuse, 3 jours durant, une version tierce tout juste
+// publiée (`.npmrc`, `pnpm-workspace.yaml`, `bunfig.toml`). Le dépôt, lui, monte
+// le jour même : rien à bloquer ici. Mais si le PLANCHER d'une entrée du
+// catalogue est cette version-là, aucune version plus ancienne ne satisfait la
+// plage, et une application créée ce jour-là ne s'installe pas. À geler avant
+// une publication. Le document abrégé du registre ne porte pas les dates : seul
+// un paquet modifié dans la fenêtre fait lire son document complet.
+const QUARANTINE_MS = 3 * 24 * 60 * 60 * 1000;
+const quarantined = [];
+{
+  const now = Date.now();
+  const recent = [];
+  for (const [name, specs] of wanted) {
+    const modified = modifiedAt.get(name);
+    if (modified === undefined || now - modified >= QUARANTINE_MS) continue;
+    for (const [spec, origins] of specs) {
+      if (!origins.some((o) => o.startsWith(CATALOGUE_SCAFFOLD))) continue;
+      const floor = baseVersion(spec);
+      if (floor !== null) recent.push({ name, spec, floor });
+    }
+  }
+  await Promise.all(
+    recent.map(async (e) => {
+      try {
+        const url = `${REGISTRY}/${e.name.replaceAll("/", "%2F")}`;
+        const res = await fetch(url);
+        if (!res.ok) return;
+        const at = Date.parse((await res.json())?.time?.[e.floor] ?? "");
+        if (Number.isFinite(at) && now - at < QUARANTINE_MS) {
+          const hours = Math.floor((now - at) / 3_600_000);
+          quarantined.push({ ...e, hours });
+        }
+      } catch {
+        // Un registre muet ne rend pas l'information fausse : elle manque.
+      }
+    }),
+  );
+}
+if (quarantined.length && !AS_JSON) {
+  process.stdout.write(
+    `\nℹ️  catalogue du scaffold sous quarantaine (< 3 jours) — une application créée aujourd'hui ne s'installerait pas :\n`,
+  );
+  for (const q of quarantined)
+    process.stdout.write(
+      `     ${q.name} ${q.spec} — ${q.floor} publiée il y a ${q.hours} h\n`,
+    );
+  process.stdout.write(
+    "     Faire : rien pour le dépôt ; avant une publication, garder la version d'avant au catalogue.\n",
   );
 }
 

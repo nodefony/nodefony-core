@@ -5,7 +5,7 @@ lang: fr
 audience: [developer]
 topic: skills
 status: stable
-updated: 2026-11-12
+updated: 2026-12-13
 generated: .claude/skills/nodefony-skill/scripts/skills-doc.mjs
 source: "src/packages/@nodefony/devkit/skills/nodefony-troubleshoot/SKILL.md"
 ---
@@ -18,7 +18,7 @@ source: "src/packages/@nodefony/devkit/skills/nodefony-troubleshoot/SKILL.md"
 
 > [!TIP]
 > 🟢 **Conforme** au standard [Agent Skills](https://agentskills.io/specification.md) — _Anthropic (standard ouvert)_.
-> ℹ️ **6/6** contrôles normatifs (MUST) · 🛡️ **3/3** projet · 💡 **1/1** recommandé (SHOULD) · 🏷️ `v1.1.0`.
+> ℹ️ **6/6** contrôles normatifs (MUST) · 🛡️ **3/3** projet · 💡 **1/1** recommandé (SHOULD) · 🏷️ `v1.2.0`.
 
 > [!NOTE]
 > Fiche **générée** par `.claude/skills/nodefony-skill/scripts/skills-doc.mjs` à partir du `SKILL.md`. Ne pas l'éditer :
@@ -26,12 +26,12 @@ source: "src/packages/@nodefony/devkit/skills/nodefony-troubleshoot/SKILL.md"
 
 | | |
 | --- | --- |
-| Version | `1.1.0` |
+| Version | `1.2.0` |
 | Famille | Autres |
-| Corps | 208 lignes |
-| Coût d'activation | ~4 968 tokens (le corps est chargé à l'invocation) |
-| Description | 1022 / 1024 caractères |
-| Déclencheurs | 15 |
+| Corps | 209 lignes |
+| Coût d'activation | ~5 872 tokens (le corps est chargé à l'invocation) |
+| Description | 1024 / 1024 caractères |
+| Déclencheurs | 16 |
 | Ressources `references/` | 0 page(s) |
 | Scripts | 1 |
 | Conformité | ✅ conforme au standard |
@@ -50,7 +50,7 @@ Ce skill en nomme d'autres — pour déléguer, ou pour dire ce qu'il ne fait pa
 
 Formulations qui doivent conduire à l'**invoquer** (et non à lire ses fichiers) :
 
-`l'application ne démarre plus` · `le serveur plante au démarrage` · `ma route répond 404` · `ça marchait hier` · `dépanner` · `erreur dans les logs` · `tous mes tests sont rouges` · `cette page est lente` · `trop de requêtes SQL` · `problème de N+1` · `mesure cette route` · `est-ce plus rapide après ma modification` · `erreur 500 intermittente` · `EADDRINUSE` · `ECONNREFUSED`
+`l'application ne démarre plus` · `le serveur plante au démarrage` · `ma route répond 404` · `ça marchait hier` · `dépanner` · `erreur dans les logs` · `tous mes tests sont rouges` · `cette page est lente` · `trop de requêtes SQL` · `problème de N+1` · `mesure cette route` · `est-ce plus rapide` · `erreur 500 intermittente` · `EADDRINUSE` · `ECONNREFUSED` · `installation refusée`
 
 ## Ce que contient le corps
 
@@ -83,14 +83,14 @@ script, donc toujours à jour après régénération.
 | --- | :---: | :---: | --- | --- |
 | name conforme et égal au dossier | ℹ️ normatif | ✅ |  | spec § name : 1-64 car., minuscules alphanumériques + `-`, ni au bord ni consécutifs, = nom du dossier |
 | en-tête analysable par un vrai parseur YAML | ℹ️ normatif | ✅ |  | spec § frontmatter : « YAML frontmatter » — un en-tête que YAML refuse n'est pas rendu par GitHub, alors que le parseur de l'agent, tolérant, l'accepte sans un mot |
-| description de 1 à 1024 caractères | ℹ️ normatif | ✅ | 1022 | spec § description : 1-1024 car., non vide (quoi + quand) |
+| description de 1 à 1024 caractères | ℹ️ normatif | ✅ | 1024 | spec § description : 1-1024 car., non vide (quoi + quand) |
 | aucun champ hors standard | ℹ️ normatif | ✅ |  | spec § frontmatter : seuls `name`, `description`, `license`, `compatibility`, `metadata`, `allowed-tools` (version → `metadata.version`) |
 | compatibility ≤ 500 caractères (si présent) | ℹ️ normatif | ✅ | absent | spec § compatibility : 1-500 car. si fourni |
 | dossier de ressources nommé `references/` | ℹ️ normatif | ✅ |  | spec § resources : le dossier de détail se nomme `references/` (pluriel) |
 | aucun renvoi vers un skill inexistant | projet | ✅ |  | Nodefony : un renvoi vers un skill fusionné/retiré envoie dans le vide |
 | aucun renvoi vers une ressource inexistante | projet | ✅ |  | Nodefony : un renvoi `references/x.md` vers un fichier absent envoie l'agent dans le vide |
 | aucun numéro de ticket dans la prose | projet | ✅ |  | Nodefony : un numéro d'issue est un pointeur MORT dans un skill — la règle s'y écrit intemporelle (anti-journal) |
-| corps < 500 lignes | recommandé | ✅ | 208 | best-practices : corps court (index) + détail en `references/` (divulgation progressive) |
+| corps < 500 lignes | recommandé | ✅ | 209 | best-practices : corps court (index) + détail en `references/` (divulgation progressive) |
 
 _Le validateur officiel `skills-ref validate` couvre les règles normatives ; ce gate y ajoute les contrôles projet et un rappel des recommandations._
 

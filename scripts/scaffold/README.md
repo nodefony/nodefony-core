@@ -37,7 +37,7 @@ Le front que `nodefony create app --frontend <fw>` PRODUIT passe-t-il les contr�
 
 - **Usage** : `node scripts/scaffold/check-scaffold-frontends.mjs [react vue angular svelte] [--preset=complete|minimal] [--keep]`
 - **Appelé par** : `scaffold.yml`
-- **Utilise** : `lib/repo-root.mjs` · `lib/tail-of.mjs`
+- **Utilise** : `lib/release-quarantine.mjs` · `lib/repo-root.mjs` · `lib/tail-of.mjs`
 
 ## [`format-templates.mjs`](format-templates.mjs)
 
