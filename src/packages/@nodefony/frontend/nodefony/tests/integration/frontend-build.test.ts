@@ -120,6 +120,62 @@ describe("@nodefony/frontend — prod build + renderProdTags (P14.5)", () => {
     }
   });
 
+  it("🔴 un Worker et le wasm qu'il charge entrent dans la liste des empreintes (#1295)", async () => {
+    // Décor jetable : Vite bâtit le Worker dans une passe à part, puis ré-émet
+    // ses sorties sous un nom FIXÉ, sans le drapeau `immutable`. Le wasm passe
+    // 4 Kio : en deçà, Vite l'inline en `data:` et il n'y a plus de fichier.
+    // Chemin FIXE sous OUT_DIR (nettoyé par afterAll) : rolldown range son
+    // rapport de build par chemin de sortie, un nom aléatoire l'accumulerait.
+    const root = path.join(OUT_DIR, "worker-front");
+    fs.rmSync(root, { recursive: true, force: true });
+    try {
+      fs.mkdirSync(path.join(root, "src"), { recursive: true });
+      fs.writeFileSync(
+        path.join(root, "src", "main.ts"),
+        'new Worker(new URL("./encode.worker.ts", import.meta.url), { type: "module" }).postMessage(1);\n',
+      );
+      fs.writeFileSync(
+        path.join(root, "src", "encode.worker.ts"),
+        'const wasm = new URL("./codec.wasm", import.meta.url);\nself.onmessage = () => void fetch(wasm);\n',
+      );
+      fs.writeFileSync(
+        path.join(root, "src", "codec.wasm"),
+        new Uint8Array(20_000).fill(7),
+      );
+      const outDir = path.join(root, "dist");
+      const vite = (await import("vite")) as {
+        build: (c: Record<string, unknown>) => Promise<unknown>;
+      };
+      await vite.build({
+        ...(await new ViteBuilder().buildViteConfig(
+          [makeEntry({ root, outDir })],
+          "production",
+        )),
+        logLevel: "silent",
+      });
+
+      const assets = fs.readdirSync(path.join(outDir, "assets"));
+      const worker = assets.find((f) => /^encode\.worker-.+\.js$/.test(f));
+      const wasm = assets.find((f) => /^codec-.+\.wasm$/.test(f));
+      expect(worker, "Worker bâti").to.be.a("string");
+      expect(wasm, "wasm émis en fichier").to.be.a("string");
+      const list = JSON.parse(
+        fs.readFileSync(
+          path.join(outDir, ...IMMUTABLE_ASSETS_FILE.split("/")),
+          "utf8",
+        ),
+      ) as { files: string[] };
+      expect(list.files).to.include(`assets/${worker!}`);
+      expect(list.files).to.include(`assets/${wasm!}`);
+      expect(
+        assets.includes(`${wasm!}.br`),
+        "variante du wasm écrite une fois",
+      ).to.equal(true);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it("vite build écrit le rapport de build de rolldown, relatif au cwd (agents, budgets)", () => {
     // Écrit par le build du test précédent : rolldown range le rapport sous
     // `node_modules/.rolldown/report/<outDir relatif au cwd>/`, chaque `..`

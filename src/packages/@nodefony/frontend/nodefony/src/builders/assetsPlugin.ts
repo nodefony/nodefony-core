@@ -65,6 +65,8 @@ export interface INodefonyAssetsPlugin {
       bundle: Record<string, IOutputItem>,
     ): Promise<void>;
   };
+  /** Fin du build principal : remet à zéro l'état accumulé entre les passes. */
+  writeBundle(): void;
 }
 
 /** Octets d'une sortie, ou `null` si elle n'est pas à compresser. */
@@ -99,24 +101,37 @@ async function emitIfSmaller(
  * du contenu. Tourne en `order: "post"` pour lire le contenu FINAL (après les
  * plugins de Vite qui réécrivent le HTML ou le manifeste).
  *
+ * Vite bâtit chaque Worker dans une passe À PART, qui reprend ce plugin, puis
+ * ré-émet ses sorties dans le bundle principal sous un nom FIXÉ : rolldown n'y
+ * pose plus `immutable`, et les variantes déjà écrites y reviennent. L'état
+ * vit donc dans la fermeture, d'une passe à l'autre — une empreinte vue dans
+ * n'importe quelle passe entre dans la liste, un fichier déjà examiné n'est
+ * pas recompressé. Seule la passe principale écrit sur disque : `writeBundle`
+ * (jamais appelé pour une passe Worker) remet l'état à zéro.
+ *
  * @param options - `precompress` : écrire les variantes `.br`/`.gz`
  * @returns le plugin, à placer dans `build.rolldownOptions.plugins`
  */
 export function nodefonyAssetsPlugin(
   options: INodefonyAssetsPluginOptions,
 ): INodefonyAssetsPlugin {
+  // Empreintes vues dans TOUTES les passes du build (principale et Workers).
+  const immutable = new Set<string>();
+  // Sorties déjà examinées pour la compression, dans une passe précédente.
+  const examined = new Set<string>();
   return {
     name: "nodefony:assets",
     generateBundle: {
       order: "post",
       async handler(_outputOptions, bundle) {
+        // La liste d'une passe Worker revient ici : la nôtre la remplace.
+        delete bundle[IMMUTABLE_ASSETS_FILE];
         const items = Object.values(bundle);
+        for (const item of items)
+          if (item.immutable === true) immutable.add(item.fileName);
         const list: IImmutableAssetsList = {
           version: 1,
-          files: items
-            .filter((item) => item.immutable === true)
-            .map((item) => item.fileName)
-            .sort(),
+          files: [...immutable].sort(),
         };
         this.emitFile({
           type: "asset",
@@ -127,6 +142,8 @@ export function nodefonyAssetsPlugin(
         // Le pool de zlib (threads de libuv) fait le travail : rien ne bloque.
         const work: Promise<void>[] = [];
         for (const item of items) {
+          if (examined.has(item.fileName)) continue;
+          examined.add(item.fileName);
           const bytes = compressibleBytes(item);
           if (bytes === null) continue;
           const limit = bytes.byteLength * MIN_GAIN;
@@ -153,6 +170,10 @@ export function nodefonyAssetsPlugin(
         }
         await Promise.all(work);
       },
+    },
+    writeBundle() {
+      immutable.clear();
+      examined.clear();
     },
   };
 }
