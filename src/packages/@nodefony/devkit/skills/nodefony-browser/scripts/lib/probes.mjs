@@ -29,6 +29,8 @@ export const FAMILIES = Object.freeze({
   pli: "proportions — l'action principale visible sans défiler, la place du bloc principal dans l'écran",
   notifications:
     "notifications du navigateur — permission accordée, chaque `new Notification()` relevée (titre, corps, étiquette)",
+  repos:
+    "la page au REPOS — repeintes par seconde et éléments repeints (trace du moteur), animations actives hors compositeur, temps des fils de rendu",
 });
 
 /**
@@ -702,6 +704,171 @@ export function summarizeAxe(report) {
       otherTargets: Math.max(0, v.nodes.length - 5),
       documentation: v.helpUrl,
     })),
+  };
+}
+
+/** Durée d'observation de la famille `repos`, en millisecondes, quand rien n'est réglé. */
+export const DEFAULT_REST_MS = 3000;
+
+/**
+ * Repeintes par seconde au-delà desquelles une page au repos est en ALERTE.
+ *
+ * Une page immobile peut repeindre légitimement : un curseur de saisie qui
+ * clignote (~2/s), une horloge à la seconde. Au-delà de 10, ce n'est plus un
+ * contenu qui change, c'est une ANIMATION qui repeint à chaque image (60/s) —
+ * le coût qu'on cherche, et qui fausse toute mesure faite à côté.
+ */
+export const REST_PAINTS_ALERT_PER_S = 10;
+
+/**
+ * Catégories de trace demandées au moteur : `Paint` (et le nœud repeint) vit
+ * dans `devtools.timeline`, les tâches de chaque fil dans `toplevel`, et les
+ * noms des fils dans les métadonnées.
+ */
+export const REST_TRACE_CATEGORIES = Object.freeze([
+  "devtools.timeline",
+  "disabled-by-default-devtools.timeline",
+  "toplevel",
+  "__metadata",
+]);
+
+/**
+ * Événements de trace que la famille `repos` garde ; le reste est jeté à
+ * l'arrivée — une trace de quelques secondes en compte des centaines de milliers.
+ */
+export const REST_TRACE_EVENTS = new Set([
+  "Paint",
+  "thread_name",
+  "RunTask",
+  "ThreadControllerImpl::RunTask",
+  "ThreadPool_RunTask",
+]);
+
+/**
+ * Propriétés que le compositeur anime SANS repeindre. Une animation qui en
+ * écrit une autre (`background-position`, `width`, `color`…) repeint son
+ * élément à chaque image.
+ */
+const COMPOSITOR_PROPERTIES = new Set([
+  "transform",
+  "opacity",
+  "translate",
+  "rotate",
+  "scale",
+]);
+
+/**
+ * Analyse la durée d'observation de la famille `repos` (`NF_BROWSER_REST_MS`).
+ *
+ * Bornes 1 000–60 000 ms : en deçà une animation lente ne fait pas un tour, au-delà
+ * la sonde ne rend plus la main. Malformée ou hors bornes, la valeur est RENDUE
+ * invalide, jamais remplacée en silence par le défaut.
+ *
+ * @param {string|undefined} raw - durée en millisecondes ; absente ou vide = défaut.
+ * @returns {{ restMs: number, invalid: string | null }}
+ */
+export function parseRestMs(raw) {
+  const text = (raw ?? "").trim();
+  if (text === "") return { restMs: DEFAULT_REST_MS, invalid: null };
+  const n = Number(text);
+  return Number.isInteger(n) && n >= 1000 && n <= 60_000
+    ? { restMs: n, invalid: null }
+    : { restMs: DEFAULT_REST_MS, invalid: text };
+}
+
+/**
+ * Résume une trace du moteur de rendu prise sur une page AU REPOS.
+ *
+ * Rendue PURE pour être éprouvée sans navigateur. Trois constats : combien de
+ * fois la page repeint par seconde et QUEL élément (le nœud que nomme le
+ * moteur), quelles animations tournent hors compositeur, et la part de chaque
+ * fil occupée — le fil GPU compris, que rien d'autre ne montre.
+ *
+ * @param {object[]} events - événements de trace (`name`, `ph`, `ts`, `dur` en µs, `pid`, `tid`, `args`).
+ * @param {number} windowMs - durée RÉELLEMENT observée.
+ * @param {{name: string, target: string, infinite: boolean, properties: string[]}[]} [animations]
+ *   animations actives relevées dans la page.
+ * @param {Set<string>|null} [frames] - cadres de la page mesurée ; une repeinte
+ *   d'un autre onglet n'est pas comptée. `null` = tout compter.
+ * @returns {object} verdict, repeintes, animations hors compositeur, fils les plus occupés.
+ */
+export function summarizeRestTrace(
+  events,
+  windowMs,
+  animations = [],
+  frames = null,
+) {
+  const seconds = Math.max(windowMs, 1) / 1000;
+  const threadNames = new Map();
+  const tasksByThread = new Map();
+  const paintedBy = new Map();
+  let paints = 0;
+  for (const e of events) {
+    if (e.ph === "M" && e.name === "thread_name") {
+      threadNames.set(`${e.pid}:${e.tid}`, e.args?.name ?? "?");
+    } else if (e.name === "Paint") {
+      const data = e.args?.data ?? {};
+      if (frames !== null && data.frame && !frames.has(data.frame)) continue;
+      paints += 1;
+      const node =
+        data.nodeName ??
+        (data.nodeId == null ? "document" : `nœud ${data.nodeId}`);
+      paintedBy.set(node, (paintedBy.get(node) ?? 0) + 1);
+    } else if (e.ph === "X" && typeof e.dur === "number") {
+      const key = `${e.pid}:${e.tid}`;
+      let list = tasksByThread.get(key);
+      if (list === undefined) tasksByThread.set(key, (list = []));
+      list.push([e.ts, e.ts + e.dur]);
+    }
+  }
+  // Les noms de tâche s'imbriquent (`ThreadControllerImpl::RunTask` contient
+  // `RunTask`) : seul l'intervalle le plus EXTÉRIEUR compte, sinon le même
+  // temps serait compté deux fois.
+  const threads = [];
+  for (const [key, spans] of tasksByThread) {
+    spans.sort((a, b) => a[0] - b[0] || b[1] - a[1]);
+    let busy = 0;
+    let end = -Infinity;
+    for (const [start, stop] of spans) {
+      if (stop <= end) continue;
+      busy += stop - Math.max(start, end);
+      end = stop;
+    }
+    threads.push({
+      thread: threadNames.get(key) ?? key,
+      busyPct: Math.round((busy / 1000 / Math.max(windowMs, 1)) * 1000) / 10,
+    });
+  }
+  threads.sort((a, b) => b.busyPct - a.busyPct);
+  const offCompositor = animations.filter((a) =>
+    a.properties.some((p) => !COMPOSITOR_PROPERTIES.has(p)),
+  );
+  const paintsPerSecond = Math.round((paints / seconds) * 10) / 10;
+  return {
+    verdict:
+      paintsPerSecond > REST_PAINTS_ALERT_PER_S ||
+      offCompositor.some((a) => a.infinite)
+        ? "ALERTE"
+        : "OK",
+    windowMs,
+    paints: {
+      total: paints,
+      perSecond: paintsPerSecond,
+      alertAbovePerSecond: REST_PAINTS_ALERT_PER_S,
+      elements: [...paintedBy]
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 5)
+        .map(([element, count]) => ({
+          element: element.slice(0, 120),
+          count,
+        })),
+    },
+    animations: {
+      running: animations.length,
+      infinite: animations.filter((a) => a.infinite).length,
+      offCompositor: offCompositor.slice(0, 5),
+    },
+    threads: threads.slice(0, 6),
   };
 }
 

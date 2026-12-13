@@ -296,16 +296,17 @@ Le socle ci-dessus sort toujours. Le reste s'active par famille, chacune rendant
 NF_BROWSER_FAMILIES=axe,perf,reseau node .../scripts/inspect.mjs /tableau-de-bord "Chiffre d affaires"
 ```
 
-| Famille      | Question à laquelle elle répond                                                                       |
-| ------------ | ----------------------------------------------------------------------------------------------------- |
-| **`axe`**    | **Audit WCAG complet par `axe-core` — une centaine de règles, dont le contraste de TOUT le texte**    |
-| `a11y`       | Étiquettes, noms accessibles, hiérarchie des titres, cibles < 24 px, arbre d'accessibilité            |
-| `rendu`      | Débordement horizontal, éléments hors viewport, polices RÉELLEMENT chargées                           |
-| `reseau`     | Requêtes, échecs, ressources lourdes et lentes, octets réellement transférés                          |
-| `perf`       | TTFB, FCP, LCP, CLS, tâches longues — verdict sur les seuils Web Vitals                               |
-| `stockage`   | Attributs des cookies et inventaire du Web Storage — **jamais les valeurs**                           |
-| `responsive` | Le débordement horizontal rejoué à plusieurs largeurs (`NF_BROWSER_WIDTHS`)                           |
-| `pli`        | Faut-il défiler pour AGIR ? Le bouton principal face au bas de l'écran, la place du bloc qui le porte |
+| Famille      | Question à laquelle elle répond                                                                                                           |
+| ------------ | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| **`axe`**    | **Audit WCAG complet par `axe-core` — une centaine de règles, dont le contraste de TOUT le texte**                                        |
+| `a11y`       | Étiquettes, noms accessibles, hiérarchie des titres, cibles < 24 px, arbre d'accessibilité                                                |
+| `rendu`      | Débordement horizontal, éléments hors viewport, polices RÉELLEMENT chargées                                                               |
+| `reseau`     | Requêtes, échecs, ressources lourdes et lentes, octets réellement transférés                                                              |
+| `perf`       | TTFB, FCP, LCP, CLS, tâches longues — verdict sur les seuils Web Vitals                                                                   |
+| `stockage`   | Attributs des cookies et inventaire du Web Storage — **jamais les valeurs**                                                               |
+| `responsive` | Le débordement horizontal rejoué à plusieurs largeurs (`NF_BROWSER_WIDTHS`)                                                               |
+| `pli`        | Faut-il défiler pour AGIR ? Le bouton principal face au bas de l'écran, la place du bloc qui le porte                                     |
+| `repos`      | Que COÛTE la page quand rien ne bouge ? Repeintes par seconde et élément repeint, animations hors compositeur, fils occupés (GPU compris) |
 
 `NF_BROWSER_FAMILIES=toutes` active tout ; un nom inconnu est **refusé** (code 64), jamais ignoré.
 Ce que chaque champ veut dire, comment lire un verdict, et **quand chaque famille se trompe** :

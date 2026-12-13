@@ -15,7 +15,7 @@
  * `@env` NF_BROWSER_OUT dossier des captures et de l'état d'authentification (défaut constaté de la même façon)
  * `@env` NF_BROWSER_PAGE chemin de la page à ouvrir (défaut /)
  * `@env` NF_BROWSER_EXPECT texte DISCRIMINANT attendu avant de mesurer (défaut : aucun, on mesure après domcontentloaded)
- * `@env` NF_BROWSER_FAMILIES familles de sondes à activer, séparées par des virgules (a11y, axe, rendu, reseau, perf, stockage, responsive, pli, notifications — ou « toutes ») ; défaut : aucune, le socle seul
+ * `@env` NF_BROWSER_FAMILIES familles de sondes à activer, séparées par des virgules (a11y, axe, rendu, reseau, perf, stockage, responsive, pli, notifications, repos — ou « toutes ») ; défaut : aucune, le socle seul
  * `@env` NF_BROWSER_AWAY `1` : la page se croit AILLEURS (onglet caché, autre application au premier plan) — pour mesurer ce qu'elle ne fait qu'en l'absence de la personne
  * `@env` NF_BROWSER_ENGINE navigateur imposé (chromium, chrome, msedge, firefox, webkit) ; sans lui, le premier qui répond
  * `@env` NF_BROWSER_COLOR_SCHEME schéma de couleurs émulé (light, dark, no-preference) — un défaut peut n'exister que dans UN thème
@@ -35,6 +35,7 @@
  *   origine opaque, que la page ne peut pas lire. Cadre introuvable → code 65.
  * `@env` NF_BROWSER_PROBES sélecteurs CSS à sonder, séparés par des virgules (`libellé=sélecteur`) ;
  *                        `hôte >>> sélecteur` entre dans le Shadow DOM ouvert de l'hôte
+ * `@env` NF_BROWSER_REST_MS durée d'observation de la famille repos, en millisecondes (défaut 3000, bornes 1000–60000)
  * `@env` NF_BROWSER_WIDTHS largeurs de la famille responsive (défaut 360,768,1280)
  * `@env` NF_BROWSER_VIEWPORT écran mesuré : mobile, mobile-court, tablette, bureau (défaut), large, tres-large, ou LARGEURxHAUTEUR — sous 600 px, émulé en téléphone (tactile, densité 2)
  * `@env` NF_BROWSER_PRIMARY sélecteur de l'action principale pour la famille pli (défaut : le plus grand bouton de validation visible)
@@ -63,6 +64,10 @@ import {
   stampedName,
   parseWidths,
   pageExpression,
+  parseRestMs,
+  REST_TRACE_CATEGORIES,
+  REST_TRACE_EVENTS,
+  summarizeRestTrace,
   summarizeAxe,
   verdictGlobal,
 } from "./lib/probes.mjs";
@@ -124,6 +129,15 @@ if (unknown.length > 0) {
   process.exit(64); // EX_USAGE
 }
 const active = new Set(kept);
+const { restMs: REST_MS, invalid: invalidRestMs } = parseRestMs(
+  process.env.NF_BROWSER_REST_MS,
+);
+if (invalidRestMs !== null) {
+  console.error(
+    `NF_BROWSER_REST_MS : « ${invalidRestMs} » — un entier de millisecondes entre 1000 et 60000`,
+  );
+  process.exit(64); // EX_USAGE
+}
 /** `NF_BROWSER_AWAY=1` : la page se croit cachée et sans le focus. */
 const AWAY = process.env.NF_BROWSER_AWAY === "1";
 
@@ -1051,6 +1065,89 @@ if (active.has("pli")) {
           : {}),
     };
   }, primarySelector);
+}
+
+// ── Famille repos — ce que la page COÛTE quand rien ne bouge ────────────────
+// Une animation qui repeint à chaque image ne se voit sur aucune capture et ne
+// laisse aucune erreur : elle occupe le fil principal ET le processus GPU, et
+// fausse toute mesure prise à côté. Seule une TRACE du moteur la montre — le
+// nombre de `Paint` par seconde et le nœud repeint. Protocole Chromium : un
+// autre moteur rend « INDISPONIBLE », jamais un « OK » non mesuré.
+// Mesurée APRÈS les autres familles (rien ne bouge plus) et avant la capture.
+if (active.has("repos")) {
+  try {
+    // Laisser retomber ce que le chargement et les mesures ont déclenché.
+    await page.waitForTimeout(1000);
+    const animations = await page.evaluate(() => {
+      // `document.getAnimations()` ne voit pas les Shadow DOM : on les parcourt.
+      const roots = [document];
+      for (let i = 0; i < roots.length; i++)
+        for (const el of roots[i].querySelectorAll("*"))
+          if (el.shadowRoot) roots.push(el.shadowRoot);
+      const out = [];
+      for (const root of roots)
+        for (const a of root.getAnimations()) {
+          if (a.playState !== "running" || out.length >= 50) continue;
+          const effect = a.effect;
+          const target = effect?.target;
+          const properties = new Set();
+          for (const frame of effect?.getKeyframes?.() ?? [])
+            for (const p of Object.keys(frame))
+              if (
+                !["offset", "computedOffset", "easing", "composite"].includes(p)
+              )
+                properties.add(
+                  p.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`),
+                );
+          const cls = target?.classList?.length
+            ? `.${[...target.classList].join(".")}`
+            : "";
+          out.push({
+            name: a.animationName ?? a.id ?? "?",
+            target:
+              `${target?.tagName?.toLowerCase() ?? "?"}${cls}${effect?.pseudoElement ?? ""}`.slice(
+                0,
+                90,
+              ),
+            infinite: effect?.getTiming?.().iterations === Infinity,
+            properties: [...properties],
+          });
+        }
+      return out;
+    });
+    const cdp = await ctx.newCDPSession(page);
+    const frames = new Set();
+    const walk = (node) => {
+      frames.add(node.frame.id);
+      for (const child of node.childFrames ?? []) walk(child);
+    };
+    walk((await cdp.send("Page.getFrameTree")).frameTree);
+    const events = [];
+    cdp.on("Tracing.dataCollected", ({ value }) => {
+      for (const e of value) if (REST_TRACE_EVENTS.has(e.name)) events.push(e);
+    });
+    const complete = new Promise((resolve) =>
+      cdp.once("Tracing.tracingComplete", resolve),
+    );
+    await cdp.send("Tracing.start", {
+      transferMode: "ReportEvents",
+      traceConfig: { includedCategories: [...REST_TRACE_CATEGORIES] },
+    });
+    const started = performance.now();
+    await page.waitForTimeout(REST_MS);
+    await cdp.send("Tracing.end");
+    const windowMs = Math.round(performance.now() - started);
+    await complete;
+    await cdp.detach();
+    measured.repos = summarizeRestTrace(events, windowMs, animations, frames);
+  } catch (e) {
+    measured.repos = {
+      verdict: "INDISPONIBLE",
+      reason: String(e).slice(0, 200),
+      remedy:
+        "La trace du moteur passe par le protocole Chromium : NF_BROWSER_ENGINE=chromium (ou chrome, msedge).",
+    };
+  }
 }
 
 // ── Lire un ÉTAT de l'application — `NF_BROWSER_EVAL` ───────────────────────
