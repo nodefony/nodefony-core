@@ -380,7 +380,9 @@ JSON Schema pour l'écran de configuration de Studio.
 
 Le build écrit aussi, à côté du manifeste, la liste des fichiers dont le nom porte une empreinte du
 contenu (`.vite/nodefony-immutable.json`). La liste vient du bundler lui-même (drapeau `immutable`
-de rolldown), jamais d'une supposition sur le nom ou le dossier `assets/`. Le serveur statique de
+de rolldown), jamais d'une supposition sur le nom ou le dossier `assets/`. Elle couvre aussi ce que
+bâtissent les Workers (leur code, un `.wasm` qu'ils chargent), que Vite construit dans une passe à
+part puis recopie sous un nom fixé. Le serveur statique de
 `@nodefony/http` la lit au montage de l'`outDir` : ces fichiers partent avec
 `Cache-Control: public, max-age=31536000, immutable`, les autres gardent le cache par défaut. Les
 variantes `.br`/`.gz` sont servies selon l'`Accept-Encoding` du navigateur ; rien n'est compressé

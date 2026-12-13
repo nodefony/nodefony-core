@@ -116,3 +116,108 @@ describe("nodefonyAssetsPlugin — empreintes et variantes du build (#895)", () 
     expect([...emitted.keys()]).to.deep.equal([IMMUTABLE_ASSETS_FILE]);
   });
 });
+
+/** Joue UNE passe sur une instance de plugin partagée entre les passes. */
+async function pass(
+  plugin: ReturnType<typeof nodefonyAssetsPlugin>,
+  bundle: Parameters<typeof run>[1],
+): Promise<Map<string, string | Uint8Array>> {
+  const emitted = new Map<string, string | Uint8Array>();
+  const ctx = {
+    emitFile(file: Emitted): string {
+      emitted.set(file.fileName, file.source);
+      return file.fileName;
+    },
+  };
+  await plugin.generateBundle.handler.call(ctx, {}, bundle);
+  return emitted;
+}
+
+function listOf(emitted: Map<string, string | Uint8Array>): string[] {
+  return (
+    JSON.parse(String(emitted.get(IMMUTABLE_ASSETS_FILE))) as {
+      files: string[];
+    }
+  ).files;
+}
+
+describe("nodefonyAssetsPlugin — passes Worker de Vite (#1295)", () => {
+  // Ce que Vite fait d'un Worker : une passe à part, qui reprend le plugin,
+  // puis ses sorties ré-émises dans le bundle principal sous un nom FIXÉ —
+  // rolldown n'y pose plus `immutable`, et les variantes y reviennent.
+  const workerPass = () => ({
+    "assets/encode.worker-a1b2.js": {
+      type: "chunk" as const,
+      fileName: "assets/encode.worker-a1b2.js",
+      immutable: true,
+      code: big,
+    },
+  });
+  const mainPass = (variants: Map<string, string | Uint8Array>) => ({
+    "assets/index-c3d4.js": {
+      type: "chunk" as const,
+      fileName: "assets/index-c3d4.js",
+      immutable: true,
+      code: big,
+    },
+    "assets/encode.worker-a1b2.js": {
+      type: "asset" as const,
+      fileName: "assets/encode.worker-a1b2.js",
+      immutable: false,
+      source: big,
+    },
+    ...Object.fromEntries(
+      [...variants].map(([fileName, source]) => [
+        fileName,
+        { type: "asset" as const, fileName, immutable: false, source },
+      ]),
+    ),
+  });
+
+  it("🔴 la liste de la passe principale porte les empreintes vues dans la passe Worker", async () => {
+    const plugin = nodefonyAssetsPlugin({ precompress: false });
+    const fromWorker = await pass(plugin, workerPass());
+    const main = await pass(plugin, mainPass(fromWorker));
+    expect(listOf(main)).to.deep.equal([
+      "assets/encode.worker-a1b2.js",
+      "assets/index-c3d4.js",
+    ]);
+  });
+
+  it("🔴 un fichier compressé dans la passe Worker n'est pas recompressé dans la principale", async () => {
+    const plugin = nodefonyAssetsPlugin({ precompress: true });
+    const fromWorker = await pass(plugin, workerPass());
+    expect(fromWorker.has("assets/encode.worker-a1b2.js.br")).to.equal(true);
+    const main = await pass(plugin, mainPass(fromWorker));
+    expect(main.has("assets/encode.worker-a1b2.js.br")).to.equal(false);
+    expect(main.has("assets/encode.worker-a1b2.js.gz")).to.equal(false);
+    expect(main.has("assets/index-c3d4.js.br"), "le reste l'est").to.equal(
+      true,
+    );
+  });
+
+  it("writeBundle remet l'état à zéro : un build suivant ne reprend rien", async () => {
+    const plugin = nodefonyAssetsPlugin({ precompress: true });
+    await pass(plugin, workerPass());
+    plugin.writeBundle();
+    const next = await pass(plugin, {
+      "assets/other-e5f6.js": {
+        type: "chunk",
+        fileName: "assets/other-e5f6.js",
+        immutable: true,
+        code: big,
+      },
+      "assets/encode.worker-a1b2.js": {
+        type: "asset",
+        fileName: "assets/encode.worker-a1b2.js",
+        immutable: false,
+        source: big,
+      },
+    });
+    expect(listOf(next)).to.deep.equal(["assets/other-e5f6.js"]);
+    expect(
+      next.has("assets/encode.worker-a1b2.js.br"),
+      "réexaminé après remise à zéro",
+    ).to.equal(true);
+  });
+});
