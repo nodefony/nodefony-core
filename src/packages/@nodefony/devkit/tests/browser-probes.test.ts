@@ -1148,3 +1148,144 @@ describe("playActions — NF_BROWSER_WAIT_MS est BRANCHÉ (#1037)", async () => 
     }
   });
 });
+
+describe("famille repos — ce que la page coûte quand rien ne bouge (#1277)", () => {
+  interface IAnimation {
+    name: string;
+    target: string;
+    infinite: boolean;
+    properties: string[];
+  }
+  interface IRepos {
+    verdict: string;
+    paints: {
+      total: number;
+      perSecond: number;
+      elements: { element: string; count: number }[];
+    };
+    animations: {
+      running: number;
+      infinite: number;
+      offCompositor: IAnimation[];
+    };
+    threads: { thread: string; busyPct: number }[];
+  }
+  interface ITraceEvent {
+    name: string;
+    ph: string;
+    ts?: number;
+    dur?: number;
+    pid: number;
+    tid: number;
+    args?: Record<string, unknown>;
+  }
+  const summarizeRestTrace = fonctionDe<
+    (
+      events: ITraceEvent[],
+      windowMs: number,
+      animations?: IAnimation[],
+      frames?: Set<string> | null,
+    ) => IRepos
+  >(probes, "summarizeRestTrace");
+  const parseRestMs = fonctionDe<
+    (raw: string | undefined) => { restMs: number; invalid: string | null }
+  >(probes, "parseRestMs");
+
+  const paint = (nodeName: string, frame = "F1"): ITraceEvent => ({
+    name: "Paint",
+    ph: "X",
+    ts: 0,
+    dur: 100,
+    pid: 1,
+    tid: 1,
+    args: { data: { frame, nodeName } },
+  });
+  // Le défaut de #1277 : la barre repeinte à chaque image, 60 fois par seconde.
+  const sixtyPerSecond = (seconds: number): ITraceEvent[] =>
+    Array.from({ length: 60 * seconds }, () => paint("DIV class='bar bottom'"));
+
+  it("repos est une famille de l'allowlist", () => {
+    expect(Object.hasOwn(FAMILIES, "repos")).toBe(true);
+  });
+
+  it("une animation qui repeint à chaque image est une ALERTE, et le nœud est nommé", () => {
+    const r = summarizeRestTrace(sixtyPerSecond(3), 3000);
+    expect(r.verdict).toBe("ALERTE");
+    expect(r.paints.perSecond).toBe(60);
+    expect(r.paints.elements[0]).toEqual({
+      element: "DIV class='bar bottom'",
+      count: 180,
+    });
+  });
+
+  it("un curseur qui clignote ou une horloge ne sont PAS une alerte", () => {
+    const caret = Array.from({ length: 6 }, () => paint("INPUT"));
+    expect(summarizeRestTrace(caret, 3000).verdict).toBe("OK");
+    expect(summarizeRestTrace([], 3000).paints.perSecond).toBe(0);
+  });
+
+  it("une repeinte d'un AUTRE onglet n'est pas comptée", () => {
+    const other = Array.from({ length: 180 }, () => paint("DIV", "AUTRE"));
+    expect(
+      summarizeRestTrace(other, 3000, [], new Set(["F1"])).paints.total,
+    ).toBe(0);
+    expect(summarizeRestTrace(other, 3000, [], null).paints.total).toBe(180);
+  });
+
+  it("une animation infinie hors compositeur est une ALERTE même sans repeinte relevée", () => {
+    const flow: IAnimation = {
+      name: "flow",
+      target: "div.bar::before",
+      infinite: true,
+      properties: ["background-position"],
+    };
+    const ring: IAnimation = {
+      name: "nf-ring",
+      target: "span.dot.connected::after",
+      infinite: true,
+      properties: ["transform", "opacity"],
+    };
+    expect(summarizeRestTrace([], 3000, [ring]).verdict).toBe("OK");
+    const r = summarizeRestTrace([], 3000, [ring, flow]);
+    expect(r.verdict).toBe("ALERTE");
+    expect(r.animations).toEqual({
+      running: 2,
+      infinite: 2,
+      offCompositor: [flow],
+    });
+  });
+
+  it("le temps d'un fil compte une seule fois les tâches imbriquées", () => {
+    const events: ITraceEvent[] = [
+      {
+        name: "thread_name",
+        ph: "M",
+        pid: 9,
+        tid: 2,
+        args: { name: "CrGpuMain" },
+      },
+      // 300 ms au total sur 1 s : la tâche intérieure ne s'ajoute pas.
+      {
+        name: "ThreadControllerImpl::RunTask",
+        ph: "X",
+        ts: 0,
+        dur: 200_000,
+        pid: 9,
+        tid: 2,
+      },
+      { name: "RunTask", ph: "X", ts: 50_000, dur: 100_000, pid: 9, tid: 2 },
+      { name: "RunTask", ph: "X", ts: 500_000, dur: 100_000, pid: 9, tid: 2 },
+    ];
+    expect(summarizeRestTrace(events, 1000).threads).toEqual([
+      { thread: "CrGpuMain", busyPct: 30 },
+    ]);
+  });
+
+  it("NF_BROWSER_REST_MS : défaut 3 s, bornes 1–60 s, le reste RENDU invalide", () => {
+    expect(parseRestMs(undefined)).toEqual({ restMs: 3000, invalid: null });
+    expect(parseRestMs("10000")).toEqual({ restMs: 10000, invalid: null });
+    for (const raw of ["3s", "999", "60001", "1.5"]) {
+      expect(parseRestMs(raw), raw).toEqual({ restMs: 3000, invalid: raw });
+    }
+  });
+});

@@ -230,6 +230,35 @@ visible (un bouton « retour » est aussi un `submit`, jamais le plus large). Su
 formulaires, désigne-la : `NF_BROWSER_PRIMARY="#mon-bouton"`. Le bloc est le plus grand ancêtre de
 l'action resté plus étroit que l'écran : sur une page sans carte, c'est une colonne, pas un cadre.
 
+## `repos` — ce que la page coûte quand rien ne bouge
+
+Une animation qui repeint à chaque image ne se voit sur aucune capture et ne lève aucune erreur :
+elle occupe le fil principal ET le processus GPU, sans fin, et fausse toute mesure prise à côté
+(canvas, WebGL, décodage vidéo). La famille laisse la page retomber une seconde, puis prend une
+**trace du moteur de rendu** pendant `NF_BROWSER_REST_MS` (défaut 3 000 ms, bornes 1 000–60 000) :
+
+- `paints` — repeintes par seconde, et les éléments repeints tels que le moteur les nomme
+  (`DIV class='bar bottom'`) ; seuls les cadres de la page mesurée comptent ;
+- `animations` — les animations en cours (Shadow DOM compris), et celles **hors compositeur** :
+  une animation qui écrit autre chose que `transform`, `opacity`, `translate`, `rotate` ou
+  `scale` repeint son élément à chaque image ;
+- `threads` — la part de chaque fil occupée pendant l'observation (`CrGpuMain` = processus GPU,
+  `CrRendererMain` = fil principal de la page).
+
+Verdict `ALERTE` au-delà de **10 repeintes par seconde**, ou dès qu'une animation INFINIE tourne hors
+compositeur. Mesurée après les autres familles et avant la capture.
+
+**Quand elle se trompe** :
+
+- Une page immobile peut repeindre légitimement : un curseur de saisie qui clignote (~2/s), une
+  horloge à la seconde. C'est pourquoi le seuil est à 10/s, pas à 0 : au-delà, c'est une animation.
+- Une animation sur le compositeur ne repeint pas mais COMPOSE chaque image : `paints` reste à zéro
+  pendant que le fil GPU travaille un peu. Lire `threads` avant de conclure « gratuit ».
+- Le décor compte : un mode développement (HMR, sondes, barre de dev) n'a pas le coût d'une version
+  bâtie. Comparer deux mesures = même page, même navigateur, même durée.
+- Protocole Chromium seulement (`chromium`, `chrome`, `msedge`) : sous un autre moteur, la
+  famille rend `INDISPONIBLE`, jamais un `OK` non mesuré.
+
 ## Lire un verdict sans se faire piéger
 
 1. **`ALERTE` n'est pas « cassé »** — c'est « mérite un regard ». Le détail dit lequel.
