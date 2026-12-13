@@ -2768,6 +2768,15 @@ sont traités avec mediasoup, dans le core, après la migration ; le master
 image sera conçu hors du fil principal (worker), l'enregistreur y prenant
 ses images.
 
+**Ordre, revu par l'auteur le 2026-12-13** (étapes 1 à 3 livrées) : 4. master
+image et tranches à image ; 5. le partage d'écran seul, en version courte ; 6. la scène (#1229, son et placements), toujours avant la migration ; 7. la
+migration vers le core. Pourquoi la scène passe après l'image : le
+scénario phare enregistre le mix (image du master image, son du master),
+pas les sources séparées ; le master image en est le cœur — une prise
+prend aujourd'hui l'image d'UNE `<video>`, sans choix ni passage d'une
+source à l'autre. La scène venait d'abord parce qu'elle réutilisait les
+briques MP4 fraîchement écrites : une raison de confort, pas de besoin.
+
 ### D17 — Enregistrer : tout événement, tout support, toute durée [décidé par l'auteur le 2026-12-12 ; étapes 3a, 3b et 3c livrées]
 
 **Le besoin** [exprimé par l'auteur le 2026-12-12] : enregistrer **n'importe
