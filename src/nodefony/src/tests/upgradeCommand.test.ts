@@ -236,11 +236,29 @@ describe("isUpgradePending — ce que `--check` compte", () => {
     outdated: [],
     modified: [],
     proposed: [],
+    held: [],
     error: null,
   };
 
   it("à jour : rien à faire", () => {
     assert.strictEqual(isUpgradePending(base), false);
+  });
+  it("🔴 livraison retenue par un outil sous son plancher : en retard, et le rendu le dit (#1282)", () => {
+    const held = {
+      file: ".oxlintrc.json",
+      package: "oxlint",
+      installed: "1.94.0",
+      minVersion: "1.97.0",
+      raisedByUpgrade: true,
+    };
+    const report = {
+      ...base,
+      contributions: [{ ...contribution, kept: [held.file], held: [held] }],
+    };
+    assert.strictEqual(isUpgradePending(report), true);
+    const text = renderUpgrade(report);
+    assert.ok(text.includes("en attente de l'outillage"), text);
+    assert.ok(text.includes(`nodefony upgrade --to ${version}`), text);
   });
   it("bloc périmé : en retard", () => {
     assert.strictEqual(
@@ -342,6 +360,7 @@ describe("isUpgradePending — ce que `--check` compte", () => {
           kept: ["Dockerfile"],
           modified: ["Dockerfile"],
           proposed: ["Dockerfile"],
+          held: [],
         },
       ],
     };

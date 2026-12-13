@@ -92,7 +92,7 @@ export function packageOfKey(key: string): string {
  * @param range - valeur lue dans le manifeste.
  * @returns la plus petite version acceptée, ou `null`.
  */
-function floorOf(range: string): semver.SemVer | null {
+export function floorOf(range: string): semver.SemVer | null {
   if (ANY_RANGE.has(range.trim()) || semver.validRange(range) === null) {
     return null;
   }

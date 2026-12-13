@@ -87,6 +87,7 @@ describe("contributions des paquets à l'application", () => {
         outdated: [],
         modified: [],
         proposed: [],
+        held: [],
         error: null,
       },
     ]);
@@ -405,6 +406,7 @@ describe("scaffold:sync --update — registre de provenance", () => {
           outdated: [],
           modified: ["b.css"],
           proposed: ["b.css"],
+          held: [],
           error: null,
         },
       ],
@@ -525,6 +527,7 @@ describe("scaffold:sync --update — registre de provenance", () => {
           outdated: ["a.css"],
           modified: ["b.css"],
           proposed: [],
+          held: [],
           error: null,
         },
       ],

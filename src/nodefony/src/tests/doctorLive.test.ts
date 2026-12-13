@@ -638,6 +638,7 @@ const contribution = (
   outdated: [],
   modified: [],
   proposed: [],
+  held: [],
   error: null,
   ...partiel,
 });
@@ -787,6 +788,7 @@ describe("doctor --live — les fichiers livrés par les paquets (#268)", () => 
             kept: [`${THEME}/login.ftl`],
             modified: [`${THEME}/login.ftl`],
             proposed: [],
+            held: [],
           }),
         ),
       ),

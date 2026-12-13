@@ -1305,7 +1305,9 @@ export {
 export type {
   IAppContributionContext,
   IAppContributionReport,
+  IContributionRequirement,
   IContributionWriteOptions,
+  IHeldContribution,
   IScaffoldLock,
   IScaffoldLockPackage,
   TAppContributor,
