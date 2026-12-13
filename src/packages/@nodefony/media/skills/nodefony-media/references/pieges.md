@@ -107,11 +107,13 @@ signe)`, jamais `stepPlacement` puis `place` à la main — sans quoi ni rond po
     (W3C WebCodecs §9.4.2 le permet ; Safari la respecte, points inchangés) — après : 25
     images/s au Worker, accusé en 2 ms, 0 sautée, image pleine.
 - **Mélangeur d'images** (`references/api.md`, `nodefony/media/web/mixer`) :
-  - **Safari tue la page qui encode une image enveloppée deux fois** : `new VideoFrame(new
-VideoFrame(<video>))` puis `VideoEncoder.encode()` → le processus de rendu tombe (SIGILL dans
-    `SharedVideoFrameWriter::writeBuffer`, Safari 27.2, 2026-12-13). L'enregistreur enveloppe
-    chaque image pour la dater : lui donner une image d'origine ou un `clone()`, jamais une
-    enveloppe. Le passage direct du mélangeur fait `clone()`.
+  - **Safari tue la page qui encode une image enveloppée deux fois à des dates différentes** :
+    une image d'une `<video>`, `new VideoFrame(f, { timestamp: t1 })` puis `new VideoFrame(…, {
+timestamp: t2 })` avec `t2 ≠ t1` (même d'1 µs), puis `VideoEncoder.encode()` → le processus de
+    rendu tombe (SIGILL dans `SharedVideoFrameWriter::writeBuffer`, Safari 27.2, 2026-12-13). Une
+    seule enveloppe, deux à la même date, ou `clone()` passent. L'enregistreur enveloppe chaque
+    image pour la dater : lui donner une image d'origine ou un `clone()`. Le passage direct du
+    mélangeur fait `clone()`.
   - **Safari ignore `transfer` à la construction** (`new VideoFrame(buffer, { transfer })`) : il
     copie. Chrome prend le tampon.
   - **Safari relit le canvas** à `new VideoFrame(canvas)` : 9 à 13 ms par image à 1080p ; Chrome

@@ -74,10 +74,11 @@ export function browserCore(
           // Passage direct : une copie de la POIGNÉE de la source (mêmes
           // points, aucune copie), son `timestamp` gardé — la date de la
           // sortie est `at`, donnée à part. Pas `new VideoFrame(direct, …)` :
-          // Safari 27.2 tue la page qui encode une image enveloppée DEUX fois
-          // (`new VideoFrame(new VideoFrame(<video>))` → `encode()` : SIGILL
-          // dans `SharedVideoFrameWriter::writeBuffer`, reproduit en 20 lignes
-          // le 2026-12-13 ; `clone()` passe) — et l'enregistreur enveloppe
+          // Safari 27.2 tue la page qui encode une image d'une `<video>`
+          // enveloppée deux fois à des dates DIFFÉRENTES (même d'1 µs ;
+          // SIGILL dans `SharedVideoFrameWriter::writeBuffer`, reproduit le
+          // 2026-12-13 ; une enveloppe, ou deux à la même date, ou `clone()`
+          // passent) — et l'enregistreur enveloppe
           // chaque image pour la dater. Sinon le canvas dessiné.
           frame =
             direct === null
