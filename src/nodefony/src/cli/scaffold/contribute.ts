@@ -5,6 +5,7 @@ import {
   resolvePackageManager,
 } from "../packageManager";
 import { renderAppDockerfile, renderAppOxlintrc } from "./engine";
+import { versionOf } from "./versions";
 import {
   dependencyNames,
   manifestString,
@@ -109,6 +110,11 @@ export function contribute(context: IAppContributionContext): void {
     );
   }
   if (appUsesOxlint(context)) {
-    context.write(APP_OXLINTRC_PATH, renderAppOxlintrc(), { tracked: true });
+    // La grille cite des règles qu'un oxlint plus ancien ne connaît pas : il
+    // refuserait TOUTE la grille (« Rule … not found »), lint mort (#1282).
+    context.write(APP_OXLINTRC_PATH, renderAppOxlintrc(), {
+      tracked: true,
+      requires: { package: "oxlint", range: versionOf("oxlint") },
+    });
   }
 }

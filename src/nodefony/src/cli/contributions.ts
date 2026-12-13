@@ -8,6 +8,9 @@ import {
 import { createHash } from "node:crypto";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import semver from "semver";
+import { version as nodefonyVersion } from "../../package.json";
+import { floorOf, toolingRangeChanges } from "./upgradeRanges";
 import { printUsage, printUsageError, type IUsagePage } from "./usageReport";
 import { SysExit } from "./sysexits";
 import { findProjectRoot } from "./projectRoot";
@@ -97,6 +100,42 @@ export interface IContributionWriteOptions {
    * intacte. Défaut `false` : une semence, à l'application dès qu'elle existe.
    */
   readonly tracked?: boolean;
+  /**
+   * L'outil qui LIT cette copie, et la plage dont il doit atteindre le
+   * plancher. Une grille de lint qui cite une règle neuve rend l'outil plus
+   * ancien inutilisable (« Rule … not found ») : en dessous du plancher, la
+   * copie en place n'est pas remplacée, la livraison est posée À CÔTÉ.
+   */
+  readonly requires?: IContributionRequirement;
+}
+
+/** L'outil qui doit pouvoir lire une copie livrée. */
+export interface IContributionRequirement {
+  /** Nom npm de l'outil, installé dans l'application. */
+  readonly package: string;
+  /** Plage livrée (catalogue du gabarit) : son PLANCHER est le minimum exigé. */
+  readonly range: string;
+}
+
+/**
+ * Une copie dont la livraison n'est pas posée : l'outil installé, CONSTATÉ dans
+ * `node_modules`, est sous le plancher qu'elle exige.
+ */
+export interface IHeldContribution {
+  /** Chemin de la copie, relatif à la racine. */
+  readonly file: string;
+  /** L'outil qui la lit. */
+  readonly package: string;
+  /** Version installée, lue dans son `package.json`. */
+  readonly installed: string;
+  /** Plus petite version qui lit la livraison. */
+  readonly minVersion: string;
+  /**
+   * `true` : la plage DÉCLARÉE est sous le plancher, `upgrade --to` la relève
+   * et réinstalle. `false` : elle l'admet déjà — c'est l'installation qui est
+   * en retard, et `upgrade --to` à version égale n'installerait rien.
+   */
+  readonly raisedByUpgrade: boolean;
 }
 
 /**
@@ -142,6 +181,12 @@ export interface IAppContributionReport {
    * simulation, nommés sans être écrits. Sous-ensemble de `modified`.
    */
   readonly proposed: readonly string[];
+  /**
+   * Copies dont la livraison attend un outil plus récent que celui installé :
+   * la copie en place reste, la livraison est posée à côté
+   * (`<fichier>${PROPOSED_SUFFIX}`) jusqu'à ce que l'outil soit relevé.
+   */
+  readonly held: readonly IHeldContribution[];
   /** Raison de l'échec, ou `null`. */
   readonly error: string | null;
 }
@@ -309,6 +354,7 @@ export function createAppContributionContext(
   outdated: string[];
   modified: string[];
   proposed: string[];
+  held: IHeldContribution[];
   files: Record<string, string>;
 } {
   const appName = options.appName ?? readAppName(appRoot);
@@ -321,11 +367,28 @@ export function createAppContributionContext(
   const outdated: string[] = [];
   const modified: string[] = [];
   const proposed: string[] = [];
+  const held: IHeldContribution[] = [];
   const files: Record<string, string> = {};
   const put = (target: string, content: string | Uint8Array): void => {
     if (dryRun) return;
     mkdirSync(path.dirname(target), { recursive: true });
     writeFileSync(target, content);
+  };
+  // L'outil qui lit la livraison est-il sous son plancher ? Constaté dans
+  // `node_modules`, jamais déduit : une version illisible ne retient rien.
+  // Retenue, la livraison est posée À CÔTÉ — la copie en place reste lisible
+  // par l'outil installé, jusqu'à ce que `upgrade --to` le relève.
+  const holdBelowFloor = (
+    relative: string,
+    content: string | Uint8Array,
+    requires: IContributionRequirement | undefined,
+  ): boolean => {
+    if (requires === undefined) return false;
+    const below = installedBelowFloor(appRoot, requires);
+    if (below === null) return false;
+    put(resolveInside(appRoot, `${relative}${PROPOSED_SUFFIX}`), content);
+    held.push({ file: relative, package: requires.package, ...below });
+    return true;
   };
   const write = (
     relative: string,
@@ -338,6 +401,9 @@ export function createAppContributionContext(
     // d'une lecture laisse le fichier changer entre les deux (js/file-system-race).
     const existing = readIfPresent(target);
     if (existing === null) {
+      if (holdBelowFloor(relative, content, writeOptions.requires)) {
+        return false;
+      }
       put(target, content);
       written.push(relative);
       if (tracked) files[relative] = contributionFingerprint(content);
@@ -359,6 +425,11 @@ export function createAppContributionContext(
     }
     if (previous === current) {
       // Intact (empreinte de la livraison précédente) mais en retard.
+      if (update && holdBelowFloor(relative, content, writeOptions.requires)) {
+        files[relative] = previous;
+        kept.push(relative);
+        return false;
+      }
       if (update) {
         put(target, content);
         files[relative] = delivered;
@@ -415,8 +486,77 @@ export function createAppContributionContext(
     outdated,
     modified,
     proposed,
+    held,
     files,
   };
+}
+
+/**
+ * Une copie retenue, dite en une ligne : la raison, ce qui est posé, le geste.
+ * Seule écriture de ce constat — `scaffold:sync` et `upgrade` la rendent telle
+ * quelle.
+ *
+ * @param held - la copie retenue
+ * @param dryRun - simulation : la livraison serait posée, sans l'être
+ * @returns la ligne, sans indentation
+ */
+export function describeHeldContribution(
+  held: IHeldContribution,
+  dryRun: boolean,
+): string {
+  const gesture = held.raisedByUpgrade
+    ? `\`nodefony upgrade --to ${nodefonyVersion}\` relève ${held.package} et la pose.`
+    : `La plage déclarée admet ${held.minVersion} : réinstaller les dépendances, puis \`nodefony upgrade\`.`;
+  return (
+    `${held.file} — ${held.package} ${held.installed} installé, la livraison exige ${held.minVersion} : ` +
+    `gardé ; livraison ${dryRun ? "à poser" : "posée"} à côté (${held.file}${PROPOSED_SUFFIX}). ${gesture}`
+  );
+}
+
+/**
+ * La version d'un outil installé dans l'application, si elle est SOUS le
+ * plancher exigé.
+ *
+ * Lue dans `node_modules/<paquet>/package.json` : c'est l'outil qui tournera.
+ * Le manifeste de l'application ne dit que ce qui est DEMANDÉ (`^1.94.0`
+ * installe 1.97 comme 1.94). Absent, illisible ou d'une version non semver →
+ * `null` : rien ne dit que l'outil ne lira pas la copie.
+ *
+ * @param appRoot - racine de l'application
+ * @param requires - l'outil et la plage livrée
+ * @returns version installée et plancher, ou `null` si rien ne retient la copie
+ */
+function installedBelowFloor(
+  appRoot: string,
+  requires: IContributionRequirement,
+): { installed: string; minVersion: string; raisedByUpgrade: boolean } | null {
+  const floor = floorOf(requires.range);
+  if (floor === null) return null;
+  const tool = readJsonObject(
+    resolveInside(appRoot, `node_modules/${requires.package}/package.json`),
+  );
+  const raw = tool?.["version"];
+  const installed = semver.valid(typeof raw === "string" ? raw : null);
+  if (installed === null || !semver.lt(installed, floor)) return null;
+  // Même jugement que `upgrade` sur l'outillage : une seule règle.
+  const app = readJsonObject(resolveInside(appRoot, "package.json"));
+  const raisedByUpgrade =
+    app !== null &&
+    toolingRangeChanges(app, { [requires.package]: requires.range }, false)
+      .length > 0;
+  return { installed, minVersion: floor.version, raisedByUpgrade };
+}
+
+/** Un fichier JSON objet, ou `null` s'il est absent, illisible ou d'une autre forme. */
+function readJsonObject(file: string): Record<string, unknown> | null {
+  const text = readIfPresent(file);
+  if (text === null) return null;
+  try {
+    const data: unknown = JSON.parse(text.toString("utf8"));
+    return isPlainObject(data) ? data : null;
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -481,6 +621,7 @@ export async function runAppContributions(
       outdated: run.outdated,
       modified: run.modified,
       proposed: run.proposed,
+      held: run.held,
       error,
     });
   }
@@ -570,6 +711,9 @@ export function renderScaffoldSync(
     if (r.error !== null) lines.push(`  ✗ ${r.error}`);
     for (const f of r.written) lines.push(`  + ${f} (${posed})`);
     for (const f of r.updated) lines.push(`  ↻ ${f} (${refreshed})`);
+    for (const h of r.held) {
+      lines.push(`  ⏸ ${describeHeldContribution(h, mode.dryRun)}`);
+    }
     for (const f of r.outdated)
       lines.push(`  ~ ${f} (en retard sur le paquet)`);
     for (const f of r.modified) {
@@ -579,7 +723,11 @@ export function renderScaffoldSync(
           : `  ! ${f} (diffère du paquet — retouché ou d'origine inconnue, gardé)`,
       );
     }
-    const flagged = new Set([...r.outdated, ...r.modified]);
+    const flagged = new Set([
+      ...r.outdated,
+      ...r.modified,
+      ...r.held.map((h) => h.file),
+    ]);
     const plain = r.kept.filter((f) => !flagged.has(f)).length;
     if (plain > 0) lines.push(`  = ${String(plain)} déjà là, gardé(s)`);
     outdated += r.outdated.length;

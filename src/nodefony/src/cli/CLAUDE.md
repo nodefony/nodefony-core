@@ -575,6 +575,15 @@ rien n'est posé si rien ne le dit (`appPackageManager`).
   livraison précédente (intacte) ; différente → `modified`, gardée ; identique à la livraison →
   inscrite même sans registre. Rapport : `written`/`kept`/`updated`/`outdated ⊂ kept`/`modified ⊂ kept`.
   Registre réécrit seulement s'il change ; une contribution en échec garde son entrée.
+- **Copie LUE par un outil** (`write(…, { tracked: true, requires: { package, range } })`) : la
+  version de l'outil se CONSTATE dans `node_modules/<paquet>/package.json` ; sous le plancher de
+  `range`, la copie en place n'est jamais remplacée (ni posée si absente), la livraison va à côté
+  (`.nodefony-new`) et le rapport la porte sous `held` (`isUpgradePending` la compte). Geste rendu
+  par `describeHeldContribution` (une seule écriture, `scaffold:sync` ET `upgrade`) :
+  `upgrade --to` si la plage DÉCLARÉE est sous le plancher (`toolingRangeChanges`), sinon
+  réinstaller — `upgrade --to` à version égale n'installe rien quand aucune plage ne bouge.
+  Version illisible ou outil absent → rien n'est retenu. Usage : `.oxlintrc.json` exige
+  `SCAFFOLD_VERSIONS.oxlint` (une grille citant une règle inconnue tue TOUT le lint).
 - **Porte d'administration** : `GET /nodefony/kernel/api/scaffold` (plan de `--update`) et
   `POST …/scaffold/sync` (`{ update }`), dev seulement, superviseur suspendu — MÊME
   `runAppContributions` (`framework/…/KernelAdminApi.ts`).

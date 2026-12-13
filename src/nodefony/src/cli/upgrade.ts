@@ -39,6 +39,7 @@ import { syncSkillPointers } from "./aiSync";
 import { syncEnvExample, type IEnvExampleSync } from "./env";
 import type { IAiSyncPlan } from "./aiSyncReport";
 import {
+  describeHeldContribution,
   PROPOSED_SUFFIX,
   runAppContributions,
   type IAppContributionReport,
@@ -287,7 +288,10 @@ export function isUpgradePending(report: IUpgradeReport): boolean {
     report.skills.skills.some((s) => s.action !== "inchange") ||
     report.contributions.some(
       (c) =>
-        c.written.length > 0 || c.updated.length > 0 || c.outdated.length > 0,
+        c.written.length > 0 ||
+        c.updated.length > 0 ||
+        c.outdated.length > 0 ||
+        c.held.length > 0,
     )
   );
 }
@@ -475,10 +479,20 @@ export function renderUpgrade(report: IUpgradeReport): string {
       ],
     }))
     .filter((c) => c.created.length + c.refreshed.length > 0);
+  // Une livraison retenue par un outil trop ancien n'est pas « à jour » : elle
+  // attend le geste que la ligne nomme (#1282).
+  const held = report.contributions.flatMap((c) => c.held);
   lines.push(
     `  ${"fichiers livrés".padEnd(16)} ` +
-      (delivered.length === 0 ? "à jour" : `${delivered.length} paquet(s)`),
+      (delivered.length > 0
+        ? `${delivered.length} paquet(s)`
+        : held.length > 0
+          ? "en attente de l'outillage"
+          : "à jour"),
   );
+  for (const h of held) {
+    lines.push(`    ⏸ ${describeHeldContribution(h, report.dryRun)}`);
+  }
   for (const c of delivered) {
     const counts = [
       c.created.length > 0
