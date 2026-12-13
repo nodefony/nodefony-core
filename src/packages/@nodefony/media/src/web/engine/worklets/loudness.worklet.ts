@@ -63,7 +63,7 @@ export function loudnessWorkletMain(
       );
       this.sent = 0;
       // `onmessage` démarre le port de lui-même ; `addEventListener` exigerait `start()`.
-      // oxlint-disable-next-line unicorn/prefer-add-event-listener
+      // oxlint-disable-next-line unicorn/prefer-add-event-listener -- `onmessage` démarre le port ; `addEventListener` demanderait `start()`
       this.port.onmessage = (e: MessageEvent<unknown>) => {
         if (e.data === "reset") {
           this.meter.reset();
@@ -87,7 +87,7 @@ export function loudnessWorkletMain(
           n,
         };
         // Un `MessagePort` n'a pas d'origine cible (ce n'est pas `window.postMessage`).
-        // oxlint-disable-next-line unicorn/require-post-message-target-origin
+        // oxlint-disable-next-line unicorn/require-post-message-target-origin -- un `MessagePort` n'a pas d'origine cible
         this.port.postMessage(message);
       }
       return true;

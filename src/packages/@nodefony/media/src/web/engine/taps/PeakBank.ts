@@ -106,7 +106,7 @@ export async function createPeakBank(
   const close = (block: IBlock) => {
     // « stop » : le processeur rend `false`, le nœud peut être libéré.
     // Un `MessagePort` n'a pas d'origine cible (ce n'est pas `window.postMessage`).
-    // oxlint-disable-next-line unicorn/require-post-message-target-origin
+    // oxlint-disable-next-line unicorn/require-post-message-target-origin -- un `MessagePort` n'a pas d'origine cible
     block.node.port.postMessage("stop");
     block.node.port.close();
     const i = blocks.indexOf(block);

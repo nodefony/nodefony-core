@@ -8,7 +8,8 @@
  * accès au DOM avant l'appel.
  */
 export * from "./source";
-export * from "./live";
+// Le son d'un direct MSE (`openLiveAudio`) est une entrée à part,
+// `media/web/container/live` : une page qui joue un fichier ne la paie pas.
 export {
   CONTAINER_PROCESSOR,
   HALF_TAPS,

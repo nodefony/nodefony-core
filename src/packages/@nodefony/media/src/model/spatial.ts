@@ -308,7 +308,7 @@ function ring(speakers: readonly ISpeaker[]): ISpeaker[] {
     .map((s) => Object.assign({}, s, { azimuth: normalizeAzimuth(s.azimuth) }));
   // ES2022 (lib du paquet) : `toSorted` (ES2023) n'existe pas ; tableau propre
   // à cette fonction, trié en place.
-  // oxlint-disable-next-line unicorn/no-array-sort
+  // oxlint-disable-next-line unicorn/no-array-sort -- `toSorted` est ES2023, hors de la lib ES2022 du paquet
   return placed.sort((a, b) => a.azimuth - b.azimuth);
 }
 
@@ -474,7 +474,7 @@ export function frontPair(
     });
     // ES2022 (lib du paquet) : `toSorted` (ES2023) n'existe pas ; tableau propre
     // à cette fonction, trié en place.
-    // oxlint-disable-next-line unicorn/no-array-sort
+    // oxlint-disable-next-line unicorn/no-array-sort -- `toSorted` est ES2023, hors de la lib ES2022 du paquet
     return candidates.sort(
       (a, b) =>
         Math.abs(normalizeAzimuth(a.azimuth) - 30 * side) -

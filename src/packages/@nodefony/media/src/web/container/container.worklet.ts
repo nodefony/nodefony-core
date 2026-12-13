@@ -303,7 +303,7 @@ export function containerWorkletMain(
       this.k = 1 - Math.exp(-1 / (tau * OUT));
       this.fade = Math.ceil(8 * tau * OUT);
       this.every = num(o, "every", 1024);
-      // oxlint-disable-next-line unicorn/prefer-add-event-listener
+      // oxlint-disable-next-line unicorn/prefer-add-event-listener -- `onmessage` démarre le port ; `addEventListener` demanderait `start()`
       this.port.onmessage = (e: MessageEvent<unknown>) => {
         const m = e.data;
         const t: unknown =
@@ -335,14 +335,14 @@ export function containerWorkletMain(
       this.run = false;
       this.done = false;
       for (const t of this.tracks) t.seek(this.n);
-      // oxlint-disable-next-line unicorn/require-post-message-target-origin
+      // oxlint-disable-next-line unicorn/require-post-message-target-origin -- un `MessagePort` n'a pas d'origine cible
       this.port.postMessage({ t: "seeked", e: this.epoch });
     }
     report(at = scope.currentFrame): void {
       this.since = 0;
       const { n, run, want, epoch: e } = this;
       const s = this.tracks.map((t) => t.start);
-      // oxlint-disable-next-line unicorn/require-post-message-target-origin
+      // oxlint-disable-next-line unicorn/require-post-message-target-origin -- un `MessagePort` n'a pas d'origine cible
       this.port.postMessage({ t: "pos", n, at, s, run, want, e });
     }
     process(_inputs: Float32Array[][], outputs: Float32Array[][]): boolean {
@@ -384,7 +384,7 @@ export function containerWorkletMain(
         this.done = true;
         this.want = this.run = false;
         this.g = 0;
-        // oxlint-disable-next-line unicorn/require-post-message-target-origin
+        // oxlint-disable-next-line unicorn/require-post-message-target-origin -- un `MessagePort` n'a pas d'origine cible
         this.port.postMessage({ t: "ended", e: this.epoch });
       }
       this.since += q;

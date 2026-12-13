@@ -65,7 +65,7 @@ export function levelsWorkletMain(scope: ILevelsScope, name: string): void {
       this.alive = true;
       this.loud = true;
       // `onmessage` démarre le port de lui-même ; `addEventListener` exigerait `start()`.
-      // oxlint-disable-next-line unicorn/prefer-add-event-listener
+      // oxlint-disable-next-line unicorn/prefer-add-event-listener -- `onmessage` démarre le port ; `addEventListener` demanderait `start()`
       this.port.onmessage = (e: MessageEvent<unknown>) => {
         // « stop » : `process` rend `false`, le nœud peut être libéré.
         if (e.data === "stop") this.alive = false;
@@ -126,7 +126,7 @@ export function levelsWorkletMain(scope: ILevelsScope, name: string): void {
         this.loud = loud;
         // Copié par le clonage structuré : le tableau reste à nous.
         // Un `MessagePort` n'a pas d'origine cible (ce n'est pas `window.postMessage`).
-        // oxlint-disable-next-line unicorn/require-post-message-target-origin
+        // oxlint-disable-next-line unicorn/require-post-message-target-origin -- un `MessagePort` n'a pas d'origine cible
         this.port.postMessage(peaks);
         peaks.fill(0);
       }

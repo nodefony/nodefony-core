@@ -2743,7 +2743,53 @@ attend. Sur un ordinateur, dans un navigateur :
 Chaque étape se finit en tranche verticale, utilisable de bout en bout,
 avant d'ouvrir la suivante.
 
-**La maquette** : [`maquettes/regie-image.html`](maquettes/regie-image.html)
+**La maquette retenue** [validée comme base par l'auteur le 2026-12-13 ;
+passe de finition plus tard] : [`maquettes/regie-tv.html`](maquettes/regie-tv.html).
+Elle remplace la précédente sur quatre choix :
+
+1. **Les tranches sont les colonnes du mélangeur** : une régie a une
+   rangée PRÊT et une rangée ANTENNE, une colonne par source. La tranche
+   commence par l'écran de sa source (témoin vert prêt, rouge à l'antenne,
+   rouges tous deux pendant une transition), puis ses deux points PRÊT /
+   ANT., puis le son inchangé. Même hauteur de tête pour toutes : une
+   source sans image dit « son seul », une source sans son garde la place
+   de ses réglages — tout reste aligné, faders compris.
+2. **La T-bar est un levier** : tiré du PRÊT (haut) vers l'ANTENNE (bas) ;
+   au bout, PRÊT et ANTENNE s'échangent et le levier reste où il est (la
+   suivante se tire dans l'autre sens). CUT, AUTO, MIX / NOIR / VOLET,
+   durée en s:images, FONDU AU NOIR ; le bloc est aligné sur les faders.
+3. **Le switch intelligent** : le son suit l'image (AFV, par tranche ; par
+   défaut oui pour `broadcast`, non pour `voice` et `music`) ; régie auto
+   sur la parole (1 s avant de proposer, 3 s par plan, deux voix → la
+   Composition, un geste à la main la suspend 10 s) ; secours sur image
+   figée ou noire à l'antenne (le retour reste humain) ; titre auto.
+4. **La mosaïque est une source** : la tranche Composition (incrustation,
+   côte à côte, 2×2), mise en PRÊT et passée à l'antenne comme les autres.
+   Incrustation et côte à côte servent le scénario phare ; au-delà, avec
+   la visio (mediasoup, dans le core).
+
+Responsive : colonne à droite (≥ 1480 px), resserrée, bandeau au-dessus
+(< 1150 px), empilée sur téléphone ; aucune commande retirée.
+
+**Ce que la maquette retenue change à D16** [tranché par l'auteur le
+2026-12-13] :
+
+- **le son qui suit l'image a un défaut par type** : actif pour
+  `broadcast`, inactif pour `voice` et `music`, réglable par tranche
+  (`afvDefault`) — il remplace « une option, jamais le défaut » plus haut ;
+- **la T-bar est un levier de pupitre avec un rappel violet** (afficheurs,
+  liseré) : la règle gris = son, violet = image tient ; durées en
+  s:images, % affiché pendant la transition — elle remplace « T-bar
+  violette, échelle en % » ;
+- **une tranche image seule garde ses commandes de son hachurées**, aux
+  mêmes places (la règle des réflexes tient) ; ses réglages propres
+  (disposition de la Composition, Partager…) vont dans la fenêtre de la
+  source — la maquette, qui les mettait à la place du son, sera reprise ;
+- **l'état du mélangeur est une entrée isomorphe**, `nodefony/media/switcher`
+  (3 Ko ; 1,60 Ko mesurés) : le modèle `nodefony/media` (5,6 Ko pour 6)
+  ne l'absorbe pas, et un serveur peut le tenir (témoins, télécommande).
+
+**L'ancienne maquette** : [`maquettes/regie-image.html`](maquettes/regie-image.html)
 (validée « pour l'instant » par l'auteur le 2026-12-11 ; les détails se
 règlent à l'étape 2, sur la vraie console). **L'emplacement des images ne
 plaît pas à l'auteur** (2026-12-12) : à reprendre à l'étape 2, avant
@@ -2767,6 +2813,72 @@ pont de visio, la matrice et les sorties image auxiliaires (#1096, #1098)
 sont traités avec mediasoup, dans le core, après la migration ; le master
 image sera conçu hors du fil principal (worker), l'enregistreur y prenant
 ses images.
+
+**Ordre, revu par l'auteur le 2026-12-13** (étapes 1 à 3 livrées) : 4. master
+image et tranches à image ; 5. le partage d'écran seul, en version courte ; 6. la scène (#1229, son et placements), toujours avant la migration ; 7. la
+migration vers le core. Pourquoi la scène passe après l'image : le
+scénario phare enregistre le mix (image du master image, son du master),
+pas les sources séparées ; le master image en est le cœur — une prise
+prend aujourd'hui l'image d'UNE `<video>`, sans choix ni passage d'une
+source à l'autre. La scène venait d'abord parce qu'elle réutilisait les
+briques MP4 fraîchement écrites : une raison de confort, pas de besoin.
+
+**Le compositeur, étape 2 de l'image** [écrit et mesuré le 2026-12-13 ;
+entrée `nodefony/media/web/mixer`] : `createMixer` mélange des sources
+(`fromVideo`, `fromTrack`, `fromCanvas`) en UNE sortie d'antenne, un
+`IFrameFeed` que l'enregistreur prend (`createMp4Capture({ video:
+mixer.output })`). L'état est celui du `Switcher` ; le rendu est WebGL dans un
+Worker (`OffscreenCanvas`), page en repli.
+
+- **Le cœur est séparé du navigateur** (`core.ts`) : horloge, minuteur et
+  rendu injectés, éprouvé dans Node (`clientMediaMixer`). Une image de
+  sortie part quand l'antenne change ; la source qui MÈNE (la plus fraîche à
+  l'antenne) en donne la cadence ; une source figée (aucune image depuis
+  2,5 périodes) laisse la main au minuteur. Au plus 2 images de source en
+  route par source (le reste est fermé dans la page, compté).
+- **Rien n'est tiré si personne ne lit** : la sortie n'existe que pour un
+  abonné (`output.subscribe`) ou un canal (`output.pipe`).
+- **Le passage direct** : une source SEULE à l'antenne (ni transition, ni
+  noir), à la taille de la sortie, EST la sortie — `clone()` de son image,
+  sans dessin ni relecture. Dessinée seulement si un canvas de la page montre
+  l'antenne.
+- **Le canal direct** (`IFrameFeed.pipe`, `engine/frames.ts`) : les images
+  vont du Worker du mélangeur au Worker d'encodage par un `MessagePort`,
+  TRANSFÉRÉES, au plus 3 sans accusé (au-delà : fermées, comptées dans
+  `droppedFrames` de la prise). La page ne donne que le passage de l'époque
+  (ms) au temps de la prise (s), `at / 1000 + k`, remesuré chaque seconde.
+  Le fil de la page, occupé par l'interface, n'est plus sur le chemin.
+
+**Mesures** (MacBook, Chrome 158 et Safari 27.2, 1080p à 25 i/s ; bancs
+rejouables de l'application témoin, `frontend/src/tests/benches/mixer/`,
+`run.mjs <banc> [--safari]`, et `consoleTake.mjs` pour la console) :
+
+| Ce qui est mesuré                                                     | Chrome                                    | Safari                  |
+| --------------------------------------------------------------------- | ----------------------------------------- | ----------------------- |
+| sortie tirée du canvas (`new VideoFrame(canvas)`)                     | 0,1 ms (reste sur le GPU)                 | 9 à 13 ms (relue)       |
+| relecture asynchrone par tampons de pixels (anneau de 3, `fenceSync`) | 11,6 ms ; 42 ms page chargée              | 23 ms, 3 images sautées |
+| passage direct                                                        | 0 ms                                      | 0 ms                    |
+| console avec mélangeur et REC, sans barre de dev, vs sans mélangeur   | GPU +2 points, page ≈ 0                   | —                       |
+| prise relue (30 s, passage direct, canal direct)                      | 745 images, écart max 40,3 ms, aucun trou | 0 image sautée (banc)   |
+
+- **WebAssembly n'est pas candidat** pour le mélange : `copyTo` d'une image
+  1080p coûte 3 à 4 ms (p95 12 ms), un mélange naïf en JS 5 à 12 ms ; une
+  mosaïque de 9 sources dépasserait 35 ms par image. Le GPU mélange sans
+  sortir les pixels ; le passage direct couvre le cas courant (une source).
+- **La relecture asynchrone est écartée** : plus lente partout que
+  `new VideoFrame(canvas)` dès que la page travaille.
+- **Les vumètres restent des canvas 2D** : au banc isolé (17 vumètres),
+  des calques CSS déplacés coûtaient le moins au GPU (Chrome 5 à 6 %, Safari
+  8,8 %, contre 36 % et 52 % en canvas 2D, 6 à 9 % et 44 % en un canvas
+  WebGL). Dans la console (≈ 30 vumètres, 4 calques par colonne), le fil de
+  la page passait de 11,6 % à 41 % — `PaintArtifactCompositor::Update`,
+  Blink refaisant l'arbre des calques à chaque image ; 17,8 % avec 2 calques
+  par colonne. Un canvas qui ne se repeint que lorsqu'une LED change
+  (`ledSignature`) reste le meilleur réel.
+- **Le coût de la page venait d'ailleurs** : la barre de développement de
+  Nodefony anime un fond sans fin (fil GPU 29,9 % → 8,6 % sans elle ;
+  ticket nodefony-core #1277) ; un onglet d'un autre navigateur saturait le
+  GPU partagé (11 → 25 i/s une fois fermé).
 
 ### D17 — Enregistrer : tout événement, tout support, toute durée [décidé par l'auteur le 2026-12-12 ; étapes 3a, 3b et 3c livrées]
 

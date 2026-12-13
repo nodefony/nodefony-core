@@ -106,3 +106,23 @@ signe)`, jamais `stepPlacement` puis `place` à la main — sans quoi ni rond po
     `new VideoFrame(video, { displayWidth: video.videoWidth, displayHeight: video.videoHeight })`
     (W3C WebCodecs §9.4.2 le permet ; Safari la respecte, points inchangés) — après : 25
     images/s au Worker, accusé en 2 ms, 0 sautée, image pleine.
+- **Mélangeur d'images** (`references/api.md`, `nodefony/media/web/mixer`) :
+  - **Safari tue la page qui encode une image enveloppée deux fois à des dates différentes** :
+    une image d'une `<video>`, `new VideoFrame(f, { timestamp: t1 })` puis `new VideoFrame(…, {
+timestamp: t2 })` avec `t2 ≠ t1` (même d'1 µs), puis `VideoEncoder.encode()` → le processus de
+    rendu tombe (SIGILL dans `SharedVideoFrameWriter::writeBuffer`, Safari 27.2, 2026-12-13 ; [WebKit #335907](https://bugs.webkit.org/show_bug.cgi?id=335907)). Une
+    seule enveloppe, deux à la même date, ou `clone()` passent. L'enregistreur enveloppe chaque
+    image pour la dater : lui donner une image d'origine ou un `clone()`. Le passage direct du
+    mélangeur fait `clone()` — à garder même corrigé : `clone()` ne coûte rien.
+  - **Safari ignore `transfer` à la construction** (`new VideoFrame(buffer, { transfer })`) : il
+    copie. Chrome prend le tampon.
+  - **Safari relit le canvas** à `new VideoFrame(canvas)` : 9 à 13 ms par image à 1080p ; Chrome
+    la laisse sur le GPU (0,1 ms). D'où le passage direct dès qu'une source seule est à
+    l'antenne, et aucune sortie tirée sans abonné.
+  - **Une `ImageBitmap` d'une `<video>` peut être PÉRIMÉE** et ralentit le dessin suivant (5 →
+    25 ms) : le mélangeur prend des `VideoFrame`.
+  - **Le `timestamp` d'une image de sortie n'est pas sa date** : en passage direct, c'est celui de
+    la source. La date est `at`, donnée à part (`subscribe`, `pipe`).
+  - **Mesurer** sans la barre de développement de Nodefony (elle anime un fond sans fin : le fil
+    GPU triple) et sans autre navigateur ouvert sur une page animée (le GPU est partagé) —
+    `consoleTake.mjs --no-debugbar --trace 4`.

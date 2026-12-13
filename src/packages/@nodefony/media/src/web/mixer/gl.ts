@@ -1,0 +1,364 @@
+/**
+ * Le rendu du mélangeur d'images, par le GPU (WebGL 2, sinon WebGL 1) : deux
+ * images au plus (la sortante et l'entrante d'une transition), chacune posée
+ * entière dans l'image de sortie à ses proportions (bandes noires au besoin),
+ * mêlées par fondu, passage par le noir ou volet, puis le fondu au noir de
+ * l'écran entier. Un seul passage, un seul dessin.
+ *
+ * Les shaders sont en GLSL ES 1.00, que WebGL 2 accepte aussi : un GPU qui
+ * n'a que WebGL 1 garde le mélangeur. Mêmes formules que `shareIn`
+ * (`media/switcher`) : ce qu'on voit est ce que l'état dit.
+ */
+import type { TransitionKind } from "../../switcher/switcher";
+
+type TGl = WebGL2RenderingContext | WebGLRenderingContext;
+
+/** Ce qu'un dessin met à l'écran. */
+export interface IDraw {
+  /** La source à l'antenne (sortante d'une transition), ou `null` : noir. */
+  readonly a: string | null;
+  /** L'entrante d'une transition, ou `null`. */
+  readonly b: string | null;
+  readonly kind: TransitionKind;
+  /** Avancement de la transition, 0 … 1. */
+  readonly position: number;
+  /** Fondu au noir de l'écran, 0 … 1. */
+  readonly black: number;
+}
+
+export interface IRenderer {
+  readonly api: "webgl2" | "webgl1";
+  /** L'image d'une source devient sa texture ; l'image reste à l'appelant (qui la ferme). */
+  upload(
+    id: string,
+    image: TexImageSource,
+    width: number,
+    height: number,
+  ): void;
+  /** La source a-t-elle une texture ? */
+  has(id: string): boolean;
+  /** Oublie la texture d'une source. */
+  forget(id: string): void;
+  draw(d: IDraw): void;
+  /** Le contexte est perdu (GPU réinitialisé) : rien ne se dessine jusqu'au retour. */
+  readonly lost: boolean;
+  destroy(): void;
+}
+
+/** Bord adouci du volet, en part de la largeur. */
+const WIPE_SOFT = 0.02;
+
+const VERTEX = `attribute vec2 p;
+varying vec2 uv;
+void main() {
+  uv = vec2(p.x * 0.5 + 0.5, 0.5 - p.y * 0.5);
+  gl_Position = vec4(p, 0.0, 1.0);
+}`;
+
+/*
+ * `ra`, `rb` : le rectangle de chaque image dans la sortie (x0, y0, x1, y1,
+ * en part de la sortie) ; hors de lui, noir. `kind` : 0 fondu, 1 passage par
+ * le noir, 2 volet (l'entrante gagne de gauche à droite).
+ */
+const FRAGMENT = `precision mediump float;
+varying vec2 uv;
+uniform sampler2D ta;
+uniform sampler2D tb;
+uniform vec4 ra;
+uniform vec4 rb;
+uniform float ha;
+uniform float hb;
+uniform float p;
+uniform float kind;
+uniform float black;
+uniform float soft;
+vec4 take(sampler2D t, vec4 r, float has) {
+  vec2 q = (uv - r.xy) / (r.zw - r.xy);
+  float inside = step(0.0, q.x) * step(q.x, 1.0) * step(0.0, q.y) * step(q.y, 1.0);
+  return vec4(texture2D(t, clamp(q, 0.0, 1.0)).rgb * inside * has, 1.0);
+}
+void main() {
+  vec4 a = take(ta, ra, ha);
+  vec4 b = take(tb, rb, hb);
+  vec3 c;
+  if (kind > 1.5) {
+    float e = smoothstep(p * (1.0 + soft) - soft, p * (1.0 + soft), uv.x);
+    c = mix(b.rgb, a.rgb, e);
+  } else if (kind > 0.5) {
+    c = p < 0.5 ? a.rgb * (1.0 - 2.0 * p) : b.rgb * (2.0 * p - 1.0);
+  } else {
+    c = mix(a.rgb, b.rgb, p);
+  }
+  gl_FragColor = vec4(c * (1.0 - black), 1.0);
+}`;
+
+const KIND: Readonly<Record<TransitionKind, number>> = {
+  mix: 0,
+  dip: 1,
+  wipe: 2,
+};
+
+/**
+ * Le rectangle d'une image de `w` × `h` (taille AFFICHÉE) posée entière dans
+ * une sortie de `W` × `H`, centrée : (x0, y0, x1, y1) en part de la sortie.
+ */
+export function fitRect(
+  w: number,
+  h: number,
+  W: number,
+  H: number,
+): readonly [number, number, number, number] {
+  if (!(w > 0 && h > 0 && W > 0 && H > 0)) return [0, 0, 1, 1];
+  const r = w / h / (W / H);
+  if (r >= 1) {
+    const k = 1 / r;
+    return [0, (1 - k) / 2, 1, (1 + k) / 2];
+  }
+  return [(1 - r) / 2, 0, (1 + r) / 2, 1];
+}
+
+interface ITexture {
+  readonly tex: WebGLTexture;
+  width: number;
+  height: number;
+  /** Son rectangle dans la sortie, recalculé quand sa taille change (pas à chaque dessin). */
+  readonly rect: Float32Array;
+}
+
+/** Le rectangle d'une image posée entière, écrit dans `into` (sans allouer). */
+const fitInto = (
+  into: Float32Array,
+  w: number,
+  h: number,
+  W: number,
+  H: number,
+): void => {
+  const r = fitRect(w, h, W, H);
+  into[0] = r[0];
+  into[1] = r[1];
+  into[2] = r[2];
+  into[3] = r[3];
+};
+const FULL = new Float32Array([0, 0, 1, 1]);
+
+/** Les lieux des uniformes, relus à chaque (re)création du contexte. */
+interface IUniforms {
+  readonly ra: WebGLUniformLocation | null;
+  readonly rb: WebGLUniformLocation | null;
+  readonly ha: WebGLUniformLocation | null;
+  readonly hb: WebGLUniformLocation | null;
+  readonly p: WebGLUniformLocation | null;
+  readonly kind: WebGLUniformLocation | null;
+  readonly black: WebGLUniformLocation | null;
+}
+
+type GlCanvas = OffscreenCanvas | HTMLCanvasElement;
+
+const CONTEXT: WebGLContextAttributes = {
+  alpha: false,
+  antialias: false,
+  depth: false,
+  stencil: false,
+  preserveDrawingBuffer: false,
+  powerPreference: "default",
+};
+
+const getGl = (canvas: GlCanvas, webgl1: boolean): TGl | null => {
+  // Les deux formes de canvas ont les mêmes `getContext` WebGL ; TypeScript les sépare.
+  const get = (
+    id: "webgl2" | "webgl",
+  ): RenderingContext | OffscreenRenderingContext | null =>
+    canvas.getContext(id, CONTEXT);
+  const gl2 = webgl1 ? null : get("webgl2");
+  if (gl2 instanceof WebGL2RenderingContext) return gl2;
+  const gl1 = get("webgl");
+  return gl1 instanceof WebGLRenderingContext ? gl1 : null;
+};
+
+/**
+ * Le rendu sur un canvas (`OffscreenCanvas` dans un Worker, ou celui de la
+ * page) ; `null` si le navigateur n'y donne pas WebGL.
+ */
+export function createRenderer(
+  canvas: GlCanvas,
+  options: { readonly webgl1?: boolean } = {},
+): IRenderer | null {
+  const gl = getGl(canvas, options.webgl1 === true);
+  if (gl === null) return null;
+  const api = gl instanceof WebGL2RenderingContext ? "webgl2" : "webgl1";
+  let lost = false;
+  let program: WebGLProgram | null = null;
+  let uniforms: IUniforms | null = null;
+  let black: WebGLTexture | null = null;
+  let quad: WebGLBuffer | null = null;
+  const textures = new Map<string, ITexture>();
+
+  const compile = (type: number, source: string): WebGLShader => {
+    const s = gl.createShader(type);
+    if (s === null) throw new Error("shader");
+    gl.shaderSource(s, source);
+    gl.compileShader(s);
+    if (gl.getShaderParameter(s, gl.COMPILE_STATUS) !== true)
+      throw new Error(`shader : ${gl.getShaderInfoLog(s) ?? ""}`);
+    return s;
+  };
+  const newTexture = (): WebGLTexture => {
+    const t = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, t);
+    // Des tailles quelconques (non puissances de 2) : ni mipmap ni répétition (WebGL 1).
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    return t;
+  };
+
+  /** Programme, géométrie et texture noire : à la création et au retour du contexte. */
+  const init = (): void => {
+    const p = gl.createProgram();
+    const vs = compile(gl.VERTEX_SHADER, VERTEX);
+    const fs = compile(gl.FRAGMENT_SHADER, FRAGMENT);
+    gl.attachShader(p, vs);
+    gl.attachShader(p, fs);
+    gl.linkProgram(p);
+    // Liés, les shaders ne servent plus : le programme les garde (WebGL §5.14.9).
+    gl.detachShader(p, vs);
+    gl.detachShader(p, fs);
+    gl.deleteShader(vs);
+    gl.deleteShader(fs);
+    if (gl.getProgramParameter(p, gl.LINK_STATUS) !== true)
+      throw new Error(`programme : ${gl.getProgramInfoLog(p) ?? ""}`);
+    gl.useProgram(p);
+    program = p;
+    const buf = gl.createBuffer();
+    quad = buf;
+    gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+    gl.bufferData(
+      gl.ARRAY_BUFFER,
+      new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]),
+      gl.STATIC_DRAW,
+    );
+    const loc = gl.getAttribLocation(p, "p");
+    gl.enableVertexAttribArray(loc);
+    gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+    gl.uniform1i(gl.getUniformLocation(p, "ta"), 0);
+    gl.uniform1i(gl.getUniformLocation(p, "tb"), 1);
+    gl.uniform1f(gl.getUniformLocation(p, "soft"), WIPE_SOFT);
+    uniforms = {
+      ra: gl.getUniformLocation(p, "ra"),
+      rb: gl.getUniformLocation(p, "rb"),
+      ha: gl.getUniformLocation(p, "ha"),
+      hb: gl.getUniformLocation(p, "hb"),
+      p: gl.getUniformLocation(p, "p"),
+      kind: gl.getUniformLocation(p, "kind"),
+      black: gl.getUniformLocation(p, "black"),
+    };
+    black = newTexture();
+    gl.texImage2D(
+      gl.TEXTURE_2D,
+      0,
+      gl.RGBA,
+      1,
+      1,
+      0,
+      gl.RGBA,
+      gl.UNSIGNED_BYTE,
+      new Uint8Array([0, 0, 0, 255]),
+    );
+    gl.viewport(0, 0, canvas.width, canvas.height);
+  };
+  init();
+
+  const onLost = (e: Event): void => {
+    // Annoncer qu'on attend le retour du contexte (WebGL §5.15.2).
+    e.preventDefault();
+    lost = true;
+    textures.clear();
+  };
+  const onRestored = (): void => {
+    lost = false;
+    init();
+  };
+  canvas.addEventListener("webglcontextlost", onLost);
+  canvas.addEventListener("webglcontextrestored", onRestored);
+
+  const bind = (
+    unit: number,
+    id: string | null,
+    rect: WebGLUniformLocation | null,
+    has: WebGLUniformLocation | null,
+  ): void => {
+    const t = id === null ? undefined : textures.get(id);
+    gl.activeTexture(gl.TEXTURE0 + unit);
+    gl.bindTexture(gl.TEXTURE_2D, t === undefined ? black : t.tex);
+    gl.uniform4fv(rect, t === undefined ? FULL : t.rect);
+    gl.uniform1f(has, t === undefined ? 0 : 1);
+  };
+
+  return {
+    api,
+    get lost() {
+      return lost;
+    },
+    upload(id, image, width, height) {
+      if (lost) return;
+      let t = textures.get(id);
+      if (t === undefined) {
+        t = {
+          tex: newTexture(),
+          width: 0,
+          height: 0,
+          rect: new Float32Array(4),
+        };
+        textures.set(id, t);
+      }
+      if (t.width !== width || t.height !== height) {
+        t.width = width;
+        t.height = height;
+        fitInto(t.rect, width, height, canvas.width, canvas.height);
+      }
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, t.tex);
+      gl.texImage2D(
+        gl.TEXTURE_2D,
+        0,
+        gl.RGBA,
+        gl.RGBA,
+        gl.UNSIGNED_BYTE,
+        image,
+      );
+    },
+    has: (id) => textures.has(id),
+    forget(id) {
+      const t = textures.get(id);
+      if (t === undefined) return;
+      textures.delete(id);
+      if (!lost) gl.deleteTexture(t.tex);
+    },
+    draw(d) {
+      if (lost || uniforms === null || program === null) return;
+      gl.viewport(0, 0, canvas.width, canvas.height);
+      bind(0, d.a, uniforms.ra, uniforms.ha);
+      bind(1, d.b, uniforms.rb, uniforms.hb);
+      gl.uniform1f(uniforms.p, d.b === null ? 0 : d.position);
+      gl.uniform1f(uniforms.kind, KIND[d.kind]);
+      gl.uniform1f(uniforms.black, d.black);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    },
+    destroy() {
+      canvas.removeEventListener("webglcontextlost", onLost);
+      canvas.removeEventListener("webglcontextrestored", onRestored);
+      if (!lost) {
+        for (const t of textures.values()) gl.deleteTexture(t.tex);
+        if (black !== null) gl.deleteTexture(black);
+        if (quad !== null) gl.deleteBuffer(quad);
+        if (program !== null) gl.deleteProgram(program);
+      }
+      textures.clear();
+      black = null;
+      quad = null;
+      program = null;
+      uniforms = null;
+    },
+  };
+}

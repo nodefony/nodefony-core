@@ -75,6 +75,29 @@ const kind = (bytes: Uint8Array): string =>
 const after = (a: IKept, t: number, id: number): boolean =>
   a.t > t || (a.t === t && a.sample.trackId > id);
 
+/**
+ * Ce que le DOM, Node et les workers ajoutent à `AbortSignal` : l'écouter.
+ * Le contrat des conteneurs n'en lit que `aborted` (l'API commune du WinterTC,
+ * ECMAScript seul ailleurs) ; quand l'hôte sait l'écouter, l'attente se
+ * réveille dès l'abandon, sinon à l'octet suivant ou à la fermeture.
+ */
+interface IAbortListening {
+  addEventListener(
+    type: "abort",
+    listener: () => void,
+    options?: { readonly once?: boolean },
+  ): void;
+  removeEventListener(type: "abort", listener: () => void): void;
+}
+const canListen = (
+  signal: AbortSignal,
+): signal is AbortSignal & IAbortListening =>
+  "addEventListener" in signal && "removeEventListener" in signal;
+const listening = (
+  signal: AbortSignal | undefined,
+): (AbortSignal & IAbortListening) | null =>
+  signal !== undefined && canListen(signal) ? signal : null;
+
 /** Ce qui décrit une piste pour son décodeur : deux inits égales sur ce point se suivent. */
 const signature = (t: ITrack): string =>
   t.kind === "audio" || t.kind === "video"
@@ -292,13 +315,14 @@ export class LiveMp4Demuxer implements IDemuxer {
   }
 
   #wait(signal?: AbortSignal): Promise<void> {
+    const events = listening(signal);
     return new Promise<void>((resolve) => {
       const done = (): void => {
-        signal?.removeEventListener("abort", done);
+        events?.removeEventListener("abort", done);
         resolve();
       };
       this.#wake.push(done);
-      signal?.addEventListener("abort", done, { once: true });
+      events?.addEventListener("abort", done, { once: true });
     });
   }
 

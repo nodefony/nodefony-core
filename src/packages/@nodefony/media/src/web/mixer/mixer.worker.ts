@@ -1,0 +1,97 @@
+/**
+ * Le Worker du mélangeur d'images (`createMixer`) : le cœur (`core.ts`) et le
+ * rendu WebGL (`gl.ts`) sur un `OffscreenCanvas` hors du fil de la page —
+ * mesuré le 2026-12-13 (deux sources 1080p, fondu à 25 i/s) : Safari 27.2 y
+ * tient 25 i/s à 3 ms près (p95), contre 23 ms dans la page.
+ */
+import { createRenderer } from "./gl";
+import { browserCore } from "./host";
+import type { IBrowserCore } from "./host";
+import { createOutlets } from "./outlets";
+import { tagged } from "./protocol";
+import type { FromMixer, ToMixer } from "./protocol";
+
+const post = (message: FromMixer, transfer: Transferable[] = []): void => {
+  // Le fil d'un Worker : `postMessage(message, { transfer })` (les types DOM le voient en fenêtre).
+  self.postMessage(message, { transfer });
+};
+/** L'horloge commune à la page et au Worker : ms depuis l'époque Unix. */
+const now = (): number => performance.timeOrigin + performance.now();
+
+let mixer: IBrowserCore | null = null;
+/** Les sorties : la page, et les canaux directs (le Worker d'encodage d'une prise). */
+const outlets = createOutlets(
+  (frame, at) => post({ t: "output", frame, at }, [frame]),
+  // L'horloge du Worker EST celle des canaux (l'époque).
+  (at) => at,
+  (on) => mixer?.want(on),
+);
+
+self.addEventListener("message", (e: MessageEvent<unknown>) => {
+  const m = e.data;
+  if (!tagged<ToMixer>(m)) return;
+  switch (m.t) {
+    case "start": {
+      try {
+        const renderer = createRenderer(m.canvas, { webgl1: m.webgl1 });
+        if (renderer === null) {
+          post({ t: "refused", reason: "webgl" });
+          return;
+        }
+        mixer = browserCore(m.canvas, renderer, m.options, m.shown, now, {
+          output: (frame, at) => outlets.send(frame, at),
+          state: (state) => post({ t: "state", state }),
+          take: (take) => post({ t: "take", take }),
+        });
+        post({ t: "ready", api: renderer.api });
+      } catch (err) {
+        post({ t: "refused", reason: String(err) });
+      }
+      return;
+    }
+    case "add":
+      mixer?.core.add(m.id);
+      return;
+    case "remove":
+      mixer?.core.remove(m.id);
+      return;
+    case "frame":
+      if (mixer === null) m.frame.close();
+      else mixer.frame(m.id, m.frame, m.at, m.sent);
+      post({ t: "took", id: m.id });
+      return;
+    case "want":
+      outlets.setPage(m.on);
+      return;
+    case "pipe":
+      outlets.pipe(m.n, m.port);
+      return;
+    case "unpipe":
+      outlets.unpipe(m.n);
+      return;
+    case "gesture": {
+      let ok = false;
+      try {
+        ok = mixer?.core.gesture(m.gesture) ?? false;
+      } catch {
+        ok = false;
+      }
+      post({ t: "done", n: m.n, ok });
+      return;
+    }
+    case "stats":
+      if (mixer !== null)
+        post({
+          t: "stats",
+          n: m.n,
+          stats: { ...mixer.stats(), pipeDropped: outlets.dropped },
+        });
+      return;
+    case "stop":
+      outlets.close();
+      mixer?.stop();
+      mixer = null;
+      self.close();
+      return;
+  }
+});

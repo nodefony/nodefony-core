@@ -1,0 +1,177 @@
+/**
+ * Les sources du mélangeur (ADR `0034-media-contrat.md`, D16, « une source, trois
+ * formes ») : le navigateur ne donne des images que sous trois formes, la lib
+ * les ramène à un seul contrat, `IImageSource`. Brancher une nouvelle sorte
+ * de source, c'est choisir l'adaptateur : le mélangeur et l'enregistreur ne
+ * changent pas. La lib ne joue rien elle-même : une `<video>` lui arrive déjà
+ * lancée par la page (le geste de la personne, qu'exige la lecture, est à la
+ * page).
+ */
+import { mediaDating, watchFrames, watchTrack } from "../engine/frames";
+import type { IFrameWatch } from "../engine/frames";
+
+/** Pourquoi une source ne donnera pas d'image. */
+export type MixerFault = "unsupported" | "origin" | "webgl" | "state";
+
+export class MixerError extends Error {
+  override readonly name = "MixerError";
+  /** Le code seul est du contrat ; l'erreur d'origine en `cause`. */
+  constructor(
+    readonly fault: MixerFault,
+    options?: ErrorOptions,
+  ) {
+    super(`mixer : ${fault}`, options);
+  }
+}
+
+/** Une source d'images, quelle que soit sa forme. */
+export interface IImageSource {
+  readonly kind: "video" | "track" | "canvas";
+  /**
+   * Commence à donner ses images : chacune, une `VideoFrame` que le
+   * destinataire FERME, datée sur l'horloge de la page (ms). `wants` dit si
+   * une image est voulue maintenant (sinon elle n'est pas tirée : le
+   * mélangeur ne prend à pleine cadence que l'antenne et la PRÊTE). Une
+   * source non « origin-clean » est refusée ici (`MixerError` `origin`).
+   */
+  start(
+    push: (frame: VideoFrame, at: number) => void,
+    wants?: () => boolean,
+  ): void;
+  stop(): void;
+}
+
+/**
+ * Refuse, codé, un élément dont WebCodecs ne fera jamais d'image : non
+ * « origin-clean » (`SecurityError`, W3C WebCodecs §9.4.2). Un élément sans
+ * image encore (`InvalidStateError`) passe : son image viendra.
+ */
+const clean = (
+  el: HTMLVideoElement | HTMLCanvasElement | OffscreenCanvas,
+): void => {
+  if (typeof VideoFrame === "undefined") throw new MixerError("unsupported");
+  try {
+    new VideoFrame(el, { timestamp: 0 }).close();
+  } catch (e) {
+    if (e instanceof DOMException && e.name === "SecurityError")
+      throw new MixerError("origin", { cause: e });
+  }
+};
+
+/**
+ * La date d'une image prise : l'instant de média + un écart qui suit
+ * l'instant observé (`mediaDating`) — des dates régulières, ancrées sur
+ * l'horloge de la page. Sans instant de média (un canvas) : l'instant où
+ * elle est vue.
+ */
+const dated = (): ((at: number, shown: number, media: number) => number) => {
+  const date = mediaDating();
+  return (at, shown, media) =>
+    Number.isNaN(media)
+      ? at
+      : date(at / 1000, Number.isNaN(shown) ? media : shown, media) * 1000;
+};
+
+/**
+ * Une `<video>` (une chaîne, un fichier) : chaque image qu'elle montre ; page
+ * cachée, là où la page le peut (Chrome), son flux décodé — l'image ne se
+ * fige pas quand on change d'onglet.
+ */
+export function fromVideo(
+  video: HTMLVideoElement,
+  options: { readonly mode?: "auto" | "stream" | "display" } = {},
+): IImageSource {
+  let watch: IFrameWatch | null = null;
+  return {
+    kind: "video",
+    start(push, wants) {
+      clean(video);
+      watch?.stop();
+      const date = dated();
+      watch = watchFrames(
+        video,
+        (frame, at, shown, media) => push(frame, date(at, shown, media)),
+        wants === undefined ? options : { ...options, wants },
+      );
+    },
+    stop() {
+      watch?.stop();
+      watch = null;
+    },
+  };
+}
+
+/**
+ * Un canvas (une scène 3D, un tableau blanc, ce qu'une page dessine) : une
+ * image à chaque image d'affichage, datée de son début. La lib ne dessine
+ * pas la scène : elle PREND son canvas.
+ */
+export function fromCanvas(
+  canvas: HTMLCanvasElement | OffscreenCanvas,
+): IImageSource {
+  let watch: IFrameWatch | null = null;
+  return {
+    kind: "canvas",
+    start(push, wants) {
+      clean(canvas);
+      watch?.stop();
+      watch = watchFrames(
+        canvas,
+        (frame, at) => push(frame, at),
+        wants === undefined ? {} : { wants },
+      );
+    },
+    stop() {
+      watch?.stop();
+      watch = null;
+    },
+  };
+}
+
+/**
+ * Une piste vidéo (webcam, partage d'écran, participant d'une visio) : son
+ * flux d'images, là où la page a `MediaStreamTrackProcessor` (Chrome) ;
+ * ailleurs, une `<video>` muette que la lib crée pour la montrer, et dont
+ * elle prend les images (`fromVideo`). La piste reste à l'appelant : `stop()`
+ * ne l'arrête pas.
+ */
+export function fromTrack(track: MediaStreamTrack): IImageSource {
+  if (track.kind !== "video") throw new MixerError("state");
+  let watch: IFrameWatch | null = null;
+  let hidden: { video: HTMLVideoElement; source: IImageSource } | null = null;
+  return {
+    kind: "track",
+    start(push, wants) {
+      if (typeof VideoFrame === "undefined")
+        throw new MixerError("unsupported");
+      watch?.stop();
+      const date = dated();
+      watch = watchTrack(
+        track,
+        (frame, at, shown, media) => push(frame, date(at, shown, media)),
+        wants,
+      );
+      if (watch !== null) return;
+      const video = document.createElement("video");
+      video.muted = true;
+      video.playsInline = true;
+      video.srcObject = new MediaStream([track]);
+      // Une `<video>` muette d'un flux de la page se lance sans geste
+      // (HTML, règles de lecture automatique) [NV Safari hors banc].
+      void video.play().catch(() => undefined);
+      const source = fromVideo(video, { mode: "display" });
+      hidden = { video, source };
+      source.start(push, wants);
+    },
+    stop() {
+      watch?.stop();
+      watch = null;
+      if (hidden !== null) {
+        hidden.source.stop();
+        hidden.video.pause();
+        hidden.video.srcObject = null;
+        hidden = null;
+      }
+    },
+  };
+}

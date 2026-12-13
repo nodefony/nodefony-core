@@ -1,0 +1,172 @@
+// Le mélangeur de la lib de bout en bout : deux vidéos et un canvas, A seul
+// (passage direct), AUTO vers B, CUT sur le canvas, fondu au noir, volet ;
+// cadence et écarts de la sortie, une image lue par phase (contenu, taille),
+// ce que le mélangeur a compté, et la prise si `rec=1`.
+//
+// Requête : worker=0 (rendu dans la page), rec=1 (enregistre), capworker=0
+// (encodeur dans la page), nodisplay (aucun canvas qui montre l'antenne),
+// nosub (personne ne lit la sortie, hors prise), nosample.
+import { createMp4Capture, memorySink } from "#media/web/capture";
+import { createMixer, fromCanvas, fromVideo } from "#media/web/mixer";
+import { playVideos, query, stageCanvas, start, wait } from "./page";
+
+interface ISpan {
+  readonly n: number;
+  readonly fps: number;
+  readonly gapMin: number | null;
+  readonly gapMed: number | null;
+  readonly gapMax: number | null;
+}
+
+start(async () => {
+  const [a, b] = await playVideos("a.mp4", "b.mp4");
+  // Une source canvas : rouge en haut, bleu en bas, un trait vert qui bouge.
+  const src = stageCanvas(640, 360);
+  const ctx = src.getContext("2d");
+  if (ctx === null) throw new Error("canvas 2D absent");
+  let x = 0;
+  const paint = (): void => {
+    ctx.fillStyle = "#f00";
+    ctx.fillRect(0, 0, 640, 180);
+    ctx.fillStyle = "#00f";
+    ctx.fillRect(0, 180, 640, 180);
+    ctx.fillStyle = "#0f0";
+    ctx.fillRect(x % 640, 150, 20, 60);
+    x += 8;
+    requestAnimationFrame(paint);
+  };
+  paint();
+
+  const mixer = await createMixer({
+    ...(query.has("nodisplay") ? {} : { canvas: stageCanvas(320, 180) }),
+    worker: query.get("worker") !== "0",
+  });
+
+  const outs: number[] = [];
+  const latency: number[] = [];
+  const samples: Record<string, string> = {};
+  let phase = "start";
+  const probe = new OffscreenCanvas(192, 108);
+  const pctx = probe.getContext("2d", { willReadFrequently: true });
+  let lastSample = 0;
+  const pixel = (u: number, v: number): string => {
+    const d = pctx?.getImageData(
+      Math.floor(u * 191),
+      Math.floor(v * 107),
+      1,
+      1,
+    ).data;
+    return d === undefined ? "" : `${d[0]},${d[1]},${d[2]}`;
+  };
+  if (!query.has("nosub"))
+    mixer.output.subscribe((frame, at) => {
+      outs.push(at);
+      latency.push(performance.now() - at);
+      if (!query.has("nosample") && at - lastSample > 300 && pctx !== null) {
+        lastSample = at;
+        pctx.drawImage(frame, 0, 0, 192, 108);
+        samples[phase] =
+          `haut ${pixel(0.5, 0.1)} | bas ${pixel(0.5, 0.9)} | ` +
+          `${frame.displayWidth}×${frame.displayHeight}`;
+      }
+      frame.close();
+    });
+  const takes: string[] = [];
+  mixer.on("take", (t) => takes.push(`${t.from}→${t.to} ${t.by}`));
+  const span = (from: number, to: number): ISpan => {
+    const xs = outs.filter((t) => t >= from && t < to);
+    const gaps = xs.slice(1).map((t, i) => t - (xs[i] ?? t));
+    const s = gaps.toSorted((p, q) => p - q);
+    const r = (v: number | undefined): number | null =>
+      v === undefined ? null : Math.round(v * 10) / 10;
+    return {
+      n: xs.length,
+      fps: Math.round((xs.length / ((to - from) / 1000)) * 10) / 10,
+      gapMin: r(s[0]),
+      gapMed: r(s[s.length >> 1]),
+      gapMax: r(s.at(-1)),
+    };
+  };
+  const now = (): number => performance.now();
+
+  mixer.add("a", fromVideo(a));
+  mixer.add("b", fromVideo(b));
+  mixer.add("c", fromCanvas(src));
+
+  let rec: ReturnType<typeof createMp4Capture> | null = null;
+  if (query.has("rec")) {
+    const context = new AudioContext();
+    await context.resume();
+    const node = new OscillatorNode(context, { frequency: 440 });
+    node.start();
+    rec = createMp4Capture({
+      sink: memorySink(),
+      audio: { node, context },
+      video: mixer.output,
+      videoBitrate: 2_500_000,
+      worker: query.get("capworker") !== "0",
+    });
+    await rec.start();
+  }
+
+  const P: Record<string, unknown> = {
+    worker: mixer.inWorker,
+    api: mixer.api,
+  };
+  let t0 = now();
+  phase = "A seul";
+  await wait(3000);
+  P.aSeul = span(t0 + 500, now());
+  P.statsASeul = await mixer.stats();
+  phase = "AUTO";
+  mixer.setDuration(1);
+  t0 = now();
+  mixer.auto();
+  await wait(1000);
+  P.auto = span(t0, now());
+  await wait(300);
+  phase = "B seul";
+  t0 = now();
+  await wait(2000);
+  P.bSeul = span(t0 + 300, now());
+  phase = "canvas";
+  mixer.cutTo("c");
+  await wait(1500);
+  P.canvas = span(now() - 1000, now());
+  phase = "noir";
+  mixer.fadeToBlack();
+  await wait(1500);
+  const atBlack = outs.length;
+  await wait(1000);
+  P.sortiesAuNoir = outs.length - atBlack;
+  phase = "retour";
+  mixer.fadeToBlack();
+  await wait(1500);
+  phase = "volet";
+  mixer.setTransition("wipe");
+  mixer.setPreview("a");
+  await wait(200);
+  mixer.setLever(0.5);
+  await wait(600);
+  const lat = latency.toSorted((p, q) => p - q);
+  P.latenceMs = {
+    med: Math.round((lat[lat.length >> 1] ?? 0) * 10) / 10,
+    max: Math.round((lat.at(-1) ?? 0) * 10) / 10,
+  };
+  P.statsFin = await mixer.stats();
+  if (rec !== null) {
+    const r = await rec.stop();
+    P.prise = {
+      secondes: r.seconds,
+      images: r.frames,
+      sautees: r.droppedFrames,
+      ips: Math.round((r.frames / r.seconds) * 10) / 10,
+    };
+  }
+  P.monotone = outs.slice(1).every((t, i) => t > (outs[i] ?? t));
+  P.prises = takes;
+  P.images = samples;
+  P.sorties = mixer.outputs;
+  mixer.close();
+  return P;
+});
