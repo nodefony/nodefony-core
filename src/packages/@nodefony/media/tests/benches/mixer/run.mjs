@@ -1,0 +1,441 @@
+/**
+ * Les bancs du mélangeur d'images (ADR D16) — rejouables, dans un VRAI
+ * navigateur affiché (le GPU de la machine, pas un rendu logiciel).
+ *
+ *   node frontend/src/tests/benches/mixer/run.mjs <banc> [options]
+ *
+ *   <banc>          mixer, sortie, relecture, copie, compose, encodeur,
+ *                   canal, vumetres, webkit (voir README.md)
+ *   --safari        Safari par `safaridriver` (livré avec macOS ; une fois :
+ *                   `safaridriver --enable`, et « Autoriser l'automatisation
+ *                   à distance » dans Safari) ; défaut : Chrome
+ *   --q <a,b>       les variantes, séparées par des virgules (chacune une
+ *                   requête : `worker=0&rec=1`) ; défaut : celles du banc
+ *   --chrome <ch>   Chrome à lancer (défaut : NODEFONY_CHROME, sinon celui
+ *                   de /Applications)
+ *
+ * Les vidéos de test sont GÉNÉRÉES par ffmpeg (mire `testsrc2`, 20 s, 25 i/s :
+ * a.mp4 1920×1080, b.mp4 1440×1080 affichée 1920 — pixels 4:3) dans
+ * `<tmpdir>/nodefony-mixer-bench/`, une fois ; les pages y sont construites
+ * par Vite à chaque lancement.
+ *
+ * Avant de croire un chiffre : la charge de la machine est affichée d'abord
+ * (une pile Docker ou un autre navigateur qui anime faussent tout), et un
+ * chiffre de banc se confirme dans la console réelle (`consoleTake.mjs
+ * --no-debugbar --trace`).
+ */
+import { execFileSync, spawn } from "node:child_process";
+import {
+  createReadStream,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  statSync,
+} from "node:fs";
+import { createServer } from "node:http";
+import { availableParallelism, loadavg, tmpdir } from "node:os";
+import { extname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { parseArgs } from "node:util";
+import { build } from "vite";
+
+const BENCHES = {
+  mixer: { q: "worker=1,worker=0,worker=1&rec=1", timeoutS: 40 },
+  sortie: { q: "", timeoutS: 30 },
+  relecture: { q: "", timeoutS: 40 },
+  copie: { q: "", timeoutS: 30 },
+  compose: {
+    q: "mode=worker&emit=1,mode=worker2d&emit=1,mode=main&emit=1",
+    timeoutS: 30,
+  },
+  encodeur: {
+    q: "src=gl,src=2d,src=cpu,src=video,src=relay,src=gl&cap=1",
+    timeoutS: 30,
+  },
+  canal: {
+    q: "via=port,via=self,via=port&mode=clone,via=port&mode=reframe,via=port&mode=buffer",
+    timeoutS: 25,
+  },
+  vumetres: {
+    q: "mode=canvas,mode=webgl,mode=css",
+    timeoutS: 10,
+    threads: true,
+  },
+  // `diff` en dernier : il tue la page dans Safari 27.2.
+  webkit: { q: "ts=once,ts=same,ts=clone,ts=diff", timeoutS: 20 },
+};
+
+const { values, positionals } = parseArgs({
+  allowPositionals: true,
+  options: {
+    safari: { type: "boolean", default: false },
+    q: { type: "string" },
+    chrome: { type: "string" },
+  },
+});
+const name = positionals[0] ?? "";
+const bench = BENCHES[name];
+if (bench === undefined) {
+  console.error(
+    `banc inconnu « ${name} » ; au choix : ${Object.keys(BENCHES).join(", ")}`,
+  );
+  process.exit(2);
+}
+const variants = (values.q ?? bench.q).split(",");
+const here = fileURLToPath(new URL(".", import.meta.url));
+const cache = join(tmpdir(), "nodefony-mixer-bench");
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+// ── La machine ───────────────────────────────────────────────────────────
+const [load1] = loadavg();
+const cores = availableParallelism();
+console.log(
+  `charge : ${load1.toFixed(1)} sur 1 min, ${cores} cœurs` +
+    (load1 > cores / 2 ? " — ⚠ machine chargée, chiffres suspects" : ""),
+);
+
+// ── Les vidéos de test ───────────────────────────────────────────────────
+const VIDEOS = {
+  "a.mp4": "testsrc2=size=1920x1080:rate=25:duration=20",
+  "b.mp4": "testsrc2=size=1440x1080:rate=25:duration=20,hue=h=120,setsar=4/3",
+};
+mkdirSync(cache, { recursive: true });
+for (const [file, graph] of Object.entries(VIDEOS)) {
+  const path = join(cache, file);
+  if (existsSync(path)) continue;
+  console.log(`ffmpeg : ${file}`);
+  execFileSync("ffmpeg", [
+    "-y",
+    "-loglevel",
+    "error",
+    "-f",
+    "lavfi",
+    "-i",
+    graph,
+    "-c:v",
+    "libx264",
+    "-profile:v",
+    "high",
+    "-pix_fmt",
+    "yuv420p",
+    "-g",
+    "50",
+    "-b:v",
+    "6M",
+    path,
+  ]);
+}
+
+// ── Les pages ────────────────────────────────────────────────────────────
+const dist = join(cache, "dist");
+await build({
+  configFile: false,
+  root: here,
+  base: "./",
+  logLevel: "warn",
+  build: { outDir: dist, emptyOutDir: true, target: "es2022", minify: false },
+  worker: { format: "es" },
+});
+
+// ── Le serveur (Range : Safari l'exige pour une <video>) ─────────────────
+const TYPES = {
+  ".html": "text/html",
+  ".js": "text/javascript",
+  ".mp4": "video/mp4",
+};
+const server = createServer((req, res) => {
+  const url = new URL(req.url ?? "/", "http://x");
+  const path = url.pathname.startsWith("/media/")
+    ? join(cache, url.pathname.slice(7))
+    : join(dist, url.pathname === "/" ? "index.html" : url.pathname);
+  if (!path.startsWith(cache) || !existsSync(path)) {
+    res.writeHead(404).end();
+    return;
+  }
+  const size = statSync(path).size;
+  const head = {
+    "content-type": TYPES[extname(path)] ?? "application/octet-stream",
+    "accept-ranges": "bytes",
+    "cache-control": "no-store",
+  };
+  const range = /bytes=(\d*)-(\d*)/.exec(req.headers.range ?? "");
+  if (range === null) {
+    res.writeHead(200, { ...head, "content-length": size });
+    createReadStream(path).pipe(res);
+    return;
+  }
+  const from = range[1] ? Number(range[1]) : 0;
+  const to = range[2] ? Number(range[2]) : size - 1;
+  res.writeHead(206, {
+    ...head,
+    "content-range": `bytes ${from}-${to}/${size}`,
+    "content-length": to - from + 1,
+  });
+  createReadStream(path, { start: from, end: to }).pipe(res);
+});
+await new Promise((resolve) => server.listen(0, "127.0.0.1", () => resolve()));
+const origin = `http://127.0.0.1:${server.address().port}`;
+const pageUrl = (q, click) =>
+  `${origin}/index.html?banc=${name}${q ? `&${q}` : ""}${click ? "&click=1" : ""}`;
+
+const show = (q, value) =>
+  console.log(
+    `\n▸ ${name} ${q || "(défaut)"}\n${JSON.stringify(value, null, 1)}`,
+  );
+
+// ── Chrome (CDP) ─────────────────────────────────────────────────────────
+async function chrome() {
+  const bin =
+    values.chrome ??
+    process.env.NODEFONY_CHROME ??
+    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
+  const profile = mkdtempSync(join(tmpdir(), "mixer-bench-"));
+  const port = 9300 + Math.floor(Math.random() * 600);
+  const proc = spawn(
+    bin,
+    [
+      `--remote-debugging-port=${port}`,
+      `--user-data-dir=${profile}`,
+      "--no-first-run",
+      "--no-default-browser-check",
+      "--autoplay-policy=no-user-gesture-required",
+      "--window-size=1440,900",
+      "--window-position=0,0",
+      // Une fenêtre cachée ou au second plan ne doit pas ralentir la mesure :
+      // Chrome y met en pause les vidéos muettes et freine les minuteurs.
+      "--disable-background-media-suspend",
+      "--disable-backgrounding-occluded-windows",
+      "--disable-renderer-backgrounding",
+      "--disable-background-timer-throttling",
+      "about:blank",
+    ],
+    { stdio: "ignore" },
+  );
+  try {
+    let tabs = null;
+    for (let i = 0; i < 40 && tabs === null; i++) {
+      await wait(250);
+      tabs = await fetch(`http://127.0.0.1:${port}/json`)
+        .then((r) => r.json())
+        .catch(() => null);
+    }
+    const ws = new WebSocket(
+      tabs.find((t) => t.type === "page").webSocketDebuggerUrl,
+    );
+    await new Promise((resolve) => ws.addEventListener("open", resolve));
+    let id = 0;
+    const pending = new Map();
+    let events = [];
+    let traced = null;
+    ws.addEventListener("message", (e) => {
+      const m = JSON.parse(e.data);
+      if (m.method === "Tracing.dataCollected") events.push(...m.params.value);
+      if (m.method === "Tracing.tracingComplete") traced?.();
+      pending.get(m.id)?.(m);
+      pending.delete(m.id);
+    });
+    const cdp = (method, params = {}) =>
+      new Promise((resolve) => {
+        const i = ++id;
+        pending.set(i, resolve);
+        ws.send(JSON.stringify({ id: i, method, params }));
+      });
+    const evaluate = async (expression) =>
+      (
+        await cdp("Runtime.evaluate", {
+          expression,
+          awaitPromise: true,
+          returnByValue: true,
+        })
+      ).result?.result?.value;
+    const version = await cdp("Browser.getVersion");
+    console.log(`navigateur : ${version.result?.product}`);
+    for (const q of variants) {
+      await cdp("Page.navigate", { url: pageUrl(q, false) });
+      let state = null;
+      for (let i = 0; i < bench.timeoutS * 2; i++) {
+        await wait(500);
+        state = await evaluate("globalThis.R");
+        if (state?.done) break;
+      }
+      if (!bench.threads) {
+        show(q, state?.done ? (state.error ?? state.result) : "délai dépassé");
+        continue;
+      }
+      // Le coût par fil, d'après une trace de 4 s.
+      await wait(2000);
+      events = [];
+      await cdp("Tracing.start", {
+        categories: "toplevel,blink,cc,gpu,viz,v8,devtools.timeline",
+        transferMode: "ReportEvents",
+      });
+      await wait(4000);
+      const done = new Promise((resolve) => (traced = resolve));
+      await cdp("Tracing.end");
+      await done;
+      show(q, { ...state.result, ...threadShares(events, 4) });
+    }
+    ws.close();
+  } finally {
+    proc.kill();
+    await wait(500);
+    rmSync(profile, { recursive: true, force: true });
+  }
+}
+
+/** Part de chaque fil (%), le temps propre des tranches de premier niveau. */
+function threadShares(events, seconds) {
+  const threads = new Map();
+  const procs = new Map();
+  const byThread = new Map();
+  for (const e of events) {
+    if (e.ph === "M" && e.name === "thread_name")
+      threads.set(`${e.pid}:${e.tid}`, e.args.name);
+    if (e.ph === "M" && e.name === "process_name")
+      procs.set(e.pid, e.args.name);
+    if (e.ph === "X" && e.dur) {
+      const k = `${e.pid}:${e.tid}`;
+      if (!byThread.has(k)) byThread.set(k, []);
+      byThread.get(k).push(e);
+    }
+  }
+  const busy = new Map();
+  for (const [k, list] of byThread) {
+    let end = -1;
+    let total = 0;
+    for (const e of list.toSorted((a, b) => a.ts - b.ts)) {
+      if (e.ts < end) continue;
+      total += e.dur;
+      end = e.ts + e.dur;
+    }
+    busy.set(
+      `${procs.get(Number(k.split(":")[0]))}/${threads.get(k)}`,
+      (total / (seconds * 1e6)) * 100,
+    );
+  }
+  const sum = (re) =>
+    Math.round(
+      [...busy].filter(([k]) => re.test(k)).reduce((s, [, v]) => s + v, 0) * 10,
+    ) / 10;
+  return {
+    "page %": sum(/Renderer\/CrRendererMain/),
+    "compositeur %": sum(/Renderer\/Compositor/),
+    "tramage %": sum(/Renderer\/.*(Raster|ThreadPool)/),
+    "GPU %": sum(/GPU Process\/CrGpuMain/),
+    "viz %": sum(/GPU Process\/VizCompositor/),
+  };
+}
+
+// ── Safari (WebDriver) ───────────────────────────────────────────────────
+async function safari() {
+  const port = 4479 + Math.floor(Math.random() * 400);
+  const root = `http://localhost:${port}`;
+  const call = async (method, path, body) => {
+    const r = await fetch(root + path, {
+      method,
+      headers: { "content-type": "application/json" },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    const j = await r.json();
+    if (j.value?.error)
+      throw new Error(`${j.value.error} : ${j.value.message}`);
+    return j.value;
+  };
+  const driver = spawn("safaridriver", ["-p", String(port)], {
+    stdio: "ignore",
+  });
+  let session = null;
+  const open = async () => {
+    const s = await call("POST", "/session", {
+      capabilities: { alwaysMatch: { browserName: "safari" } },
+    });
+    session = `/session/${s.sessionId}`;
+    await call("POST", `${session}/window/rect`, {
+      width: 1440,
+      height: 900,
+      x: 0,
+      y: 0,
+    }).catch(() => undefined);
+    return s.capabilities;
+  };
+  const evaluate = (script) =>
+    call("POST", `${session}/execute/sync`, { script, args: [] });
+  const close = async () => {
+    if (session !== null) await call("DELETE", session).catch(() => undefined);
+    session = null;
+  };
+  try {
+    await wait(1500);
+    // Une session (une fenêtre) par variante : Safari garde la page quittée
+    // en cache, ses vidéos et ses décodeurs avec, et la suivante cale.
+    for (const q of variants) {
+      const caps = await open();
+      if (q === variants[0])
+        console.log(`navigateur : Safari ${caps.browserVersion}`);
+      try {
+        await call("POST", `${session}/url`, { url: pageUrl(q, true) });
+        for (
+          let i = 0;
+          i < 20 && !(await evaluate("return globalThis.R?.ready === true"));
+          i++
+        )
+          await wait(250);
+        const go = Object.values(
+          await call("POST", `${session}/element`, {
+            using: "css selector",
+            value: "#go",
+          }),
+        )[0];
+        await call("POST", `${session}/element/${go}/click`, {});
+        let state = null;
+        for (let i = 0; i < bench.timeoutS * 2; i++) {
+          await wait(500);
+          state = await evaluate("return globalThis.R");
+          if (state?.done) break;
+        }
+        if (!bench.threads) {
+          show(
+            q,
+            state?.done ? (state.error ?? state.result) : "délai dépassé",
+          );
+          continue;
+        }
+        // Le coût par processus, d'après `ps` : 5 relevés à 1 s.
+        await wait(2500);
+        const xs = [];
+        for (let i = 0; i < 5; i++) {
+          await wait(1000);
+          const out = execFileSync("ps", ["-Ao", "pcpu,comm"])
+            .toString()
+            .split("\n");
+          const cpu = (re) =>
+            out
+              .filter((l) => re.test(l))
+              .reduce((s, l) => s + parseFloat(l), 0);
+          xs.push([cpu(/WebKit\.WebContent/), cpu(/WebKit\.GPU/)]);
+        }
+        const avg = (k) =>
+          Math.round((xs.reduce((s, x) => s + x[k], 0) / xs.length) * 10) / 10;
+        show(q, {
+          ...state.result,
+          "WebContent %": avg(0),
+          "GPU WebKit %": avg(1),
+        });
+      } catch (e) {
+        show(q, `la page est tombée (${e.message})`);
+      } finally {
+        await close();
+      }
+    }
+  } finally {
+    await close();
+    driver.kill();
+  }
+}
+
+try {
+  await (values.safari ? safari() : chrome());
+} finally {
+  server.close();
+}

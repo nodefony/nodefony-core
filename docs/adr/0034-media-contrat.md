@@ -2849,7 +2849,9 @@ Worker (`OffscreenCanvas`), page en repli.
   (ms) au temps de la prise (s), `at / 1000 + k`, remesuré chaque seconde.
   Le fil de la page, occupé par l'interface, n'est plus sur le chemin.
 
-**Mesures** (MacBook, Chrome 158 et Safari 27.2, 1080p à 25 i/s) :
+**Mesures** (MacBook, Chrome 158 et Safari 27.2, 1080p à 25 i/s ; bancs
+rejouables de l'application témoin, `frontend/src/tests/benches/mixer/`,
+`run.mjs <banc> [--safari]`, et `consoleTake.mjs` pour la console) :
 
 | Ce qui est mesuré                                                     | Chrome                                    | Safari                  |
 | --------------------------------------------------------------------- | ----------------------------------------- | ----------------------- |

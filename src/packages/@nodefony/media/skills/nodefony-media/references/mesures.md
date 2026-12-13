@@ -100,6 +100,41 @@ Biais connus :
   décodeur, première image) ET le temps d'ouverture du serveur, côte à côte — l'un sans l'autre
   désigne le mauvais coupable (`video.md` « Le direct »).
 
+## Mesurer le mélangeur d'images
+
+Mesuré le 2026-12-13 (Mac Intel, Chrome 158, Safari 27.2), relevés dans l'ADR `0034-media-contrat.md`,
+D16, « Le compositeur, étape 2 ».
+
+- **Une vraie fenêtre**, jamais sans écran : sans écran, le rendu est logiciel et le GPU, ce
+  qu'on mesure, est absent. Chrome lancé avec `--disable-background-media-suspend`,
+  `--disable-backgrounding-occluded-windows`, `--disable-renderer-backgrounding` et
+  `--disable-background-timer-throttling` : une fenêtre au second plan met en pause les vidéos
+  muettes (`play()` rejeté) et freine les minuteurs. **C**
+- **Les deux moteurs** : ce qui ne coûte rien dans Chrome peut coûter 10 ms dans Safari
+  (`new VideoFrame(canvas)` relit le canvas : 0,1 ms contre 9 à 13 ms). Un choix d'architecture
+  se mesure dans les deux.
+- **Le coût par fil**, pas une durée de fonction : trace CDP (`Tracing.start`, catégories
+  `toplevel,blink,cc,gpu,viz`), temps propre des tranches de premier niveau de
+  `CrRendererMain` (la page), `Compositor`, `CrGpuMain` (le GPU) ; dans Safari, `ps` sur
+  `WebKit.WebContent` et `WebKit.GPU`. **C**
+- **Des vidéos synthétiques** (mire `testsrc2` de ffmpeg) : une 1920 × 1080 et une 1440 × 1080
+  affichée en 1920 (pixels 4:3) — la seconde vérifie que le passage direct ne se déclenche qu'à
+  la taille AFFICHÉE de la sortie.
+- **Lire l'image, pas seulement la compter** : une image de sortie par phase, réduite, dont on lit
+  quelques points (haut, bas) — c'est ce qui prouve que la coupe a bien eu lieu et que l'image
+  n'est pas retournée.
+- **Un chiffre de banc isolé se confirme dans l'application** : au banc, des vumètres en calques
+  CSS coûtaient le moins ; dans la console (≈ 30 vumètres), ils ont fait passer le fil de la page
+  de 11,6 % à 41 %. Ne rien adopter sur le seul banc. **C**
+- **La barre de développement du framework et les autres navigateurs ouverts** faussent le GPU
+  (voir `pieges.md`) : les fermer, ou les noter à côté du chiffre.
+
+L'application témoin garde ces bancs, rejouables d'une commande chacun dans Chrome ou Safari :
+le mélangeur de bout en bout (avec prise), la sortie tirée d'un canvas, la relecture par tampons
+de pixels, le coût d'un mélange hors GPU, où dessiner (Worker ou page), le débit de l'encodeur
+selon la source, le canal entre Workers, les vumètres, et la reproduction du bogue WebKit
+#335907.
+
 ## Prouver sous Node et au navigateur
 
 Détail du § 7 du `SKILL.md`.
