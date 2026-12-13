@@ -57,6 +57,7 @@ import {
   type IPolicyDeclaration,
 } from "./channelPolicyResolution";
 import { frameRateRejectedTotal } from "@nodefony/http";
+import type { ISecurityZone } from "@nodefony/http";
 import type {
   ContractServerEmit,
   EventNames,
@@ -122,10 +123,15 @@ export type OriginGuard = (origin: string | undefined) => boolean;
  * verrou sait la rédiger (`null` sinon). Lu après un refus seulement
  * ({@link RealtimeHub.explainDenial}) — jamais sur le trajet d'une trame
  * acceptée. Elle va au journal du serveur, et au client hors production.
+ *
+ * `zone` : la zone du pare-feu par laquelle la connexion est entrée, quand
+ * elle exige des rôles ({@link RealtimeHub.setZoneForPeer}) ; `null` sinon. Un
+ * verrou d'une version antérieure l'ignore.
  */
 export type FrameAuthorizer = ((
   frame: unknown,
   token: IRealtimeToken,
+  zone?: ISecurityZone | null,
 ) => boolean) & {
   readonly judgesWrite?: true;
   readonly explain?: (frame: unknown, token: IRealtimeToken) => string | null;
@@ -694,6 +700,10 @@ export class RealtimeHub {
   // WeakMap : 0 fuite mémoire quand le peer est GC à la fermeture connexion.
   // Lazy : `null` tant qu'aucun token posé (cas mono-process non sécurisé).
   #peerTokens: WeakMap<JsonRpcPeer, IRealtimeToken> | null = null;
+  // Zone d'ENTRÉE de chaque connexion, quand elle exige des rôles (cf
+  // `setZoneForPeer`). `null` tant qu'aucune n'en exige : une application sans
+  // zone à rôles ne paie rien par trame.
+  #peerZones: WeakMap<JsonRpcPeer, ISecurityZone> | null = null;
 
   // Verrou de frame (seam #1 → P6). `null` = pas de politique → `runAuthorizer`
   // rend `true` immédiatement (bypass d'une comparaison). Le RealtimeController
@@ -2519,6 +2529,27 @@ export class RealtimeHub {
   }
 
   /**
+   * Retient la zone du pare-feu par laquelle la connexion est ENTRÉE — posée
+   * par `RealtimeController.onHandshake()`, puis remise au verrou de frame à
+   * chaque trame gardée.
+   *
+   * Pourquoi : les rôles d'une zone ne sont pas exigés à la poignée de main
+   * WebSocket (« ce sont les trames qui accèdent »). Le verrou doit donc les
+   * appliquer lui-même aux canaux et actions qui ne décident pas de leur rôle —
+   * sans quoi une zone `roles: ["ROLE_ADMIN"]` laissait tout compte connecté
+   * lire et appeler ce qu'elle était censée fermer.
+   *
+   * N'est appelée que pour une zone qui exige des rôles : la `WeakMap` reste
+   * absente, et la trame ne paie rien, partout ailleurs.
+   */
+  setZoneForPeer(peer: JsonRpcPeer, zone: ISecurityZone): void {
+    (this.#peerZones ??= new WeakMap<JsonRpcPeer, ISecurityZone>()).set(
+      peer,
+      zone,
+    );
+  }
+
+  /**
    * Renvoie le token associé au peer, ou `ANONYMOUS_REALTIME_TOKEN` si aucun
    * (cas Zero Trust : la lecture ne renvoie JAMAIS `null` — slot #6 audit
    * lookup garanti, voters P6 ne se posent jamais la question « actor ? »).
@@ -3097,7 +3128,11 @@ export class RealtimeHub {
     try {
       // Lu en `unknown` : le type promet un booléen, un verrou écrit en
       // JavaScript ou déclaré `async` peut rendre autre chose.
-      const verdict: unknown = authorizer(frame, this.getTokenForPeer(peer));
+      const verdict: unknown = authorizer(
+        frame,
+        this.getTokenForPeer(peer),
+        this.#peerZones?.get(peer) ?? null,
+      );
       return verdict === true;
     } catch (e) {
       this.#notifyOnce(
@@ -3164,6 +3199,7 @@ export class RealtimeHub {
       return probe(
         { method: "subscribe", params: { channel } },
         this.getTokenForPeer(peer),
+        this.#peerZones?.get(peer) ?? null,
       );
     } catch (e) {
       this.#notifyOnce(
@@ -3211,6 +3247,7 @@ export class RealtimeHub {
     this.#broadcastPrefixes = null;
     this.#authenticators = null;
     this.#peerTokens = null;
+    this.#peerZones = null;
     this.#frameAuthorizer = null;
     // Posée par le même appel que le verrou (`setFrameAuthorizer`) : elle tombe
     // avec lui, sinon une sonde orpheline masquerait encore des canaux à

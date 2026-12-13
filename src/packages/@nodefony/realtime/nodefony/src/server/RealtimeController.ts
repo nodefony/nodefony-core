@@ -886,6 +886,12 @@ export abstract class RealtimeController<
     // Pose `peer → token` AVANT le welcome → voters/audit lookup garanti dès
     // la 1ʳᵉ frame entrante (hot-path O(1) via WeakMap).
     hub.setTokenForPeer(peer, token);
+    // Zone d'entrée (posée par le pare-feu sur le contexte de l'upgrade) : ses
+    // rôles, dispensés à la poignée de main, sont jugés trame par trame par le
+    // verrou. Retenue seulement quand elle en exige — sinon rien à juger.
+    const zone = ctx.security;
+    if (zone?.security === true && zone.roles !== null && zone.roles.length > 0)
+      hub.setZoneForPeer(peer, zone);
     transport.onMessage((raw) => {
       let parsed: unknown;
       try {

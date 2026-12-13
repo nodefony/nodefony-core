@@ -7,7 +7,10 @@ import { RealtimeController } from "../../src/server/RealtimeController.js";
 import { getRealtimeHub } from "../../src/server/RealtimeHub.js";
 import { RealtimeService } from "../../src/service/RealtimeService.js";
 import { defineRealtimeConfig } from "../../config/defineModuleConfig.js";
-import { RealtimeChannel } from "../../decorators/realtimeDecorators.js";
+import {
+  RealtimeAction,
+  RealtimeChannel,
+} from "../../decorators/realtimeDecorators.js";
 import type { ContextType } from "@nodefony/http";
 import type { RealtimePublish } from "../../interfaces/IRealtimeController.js";
 // Le VRAI Firewall de @nodefony/security (source) — c'est SON `#wireRealtime` qui
@@ -131,6 +134,10 @@ const USER = mkUser("alice", ["ROLE_USER"]);
  * Boote le VRAI Firewall sur un container partagé avec le VRAI RealtimeService,
  * et déclenche `#wireRealtime` (câblage hub = singleton, partagé avec le controller).
  */
+// Pare-feu du dernier démarrage : le banc lui demande la zone d'une route,
+// comme `HttpKernel.prepareFrontController` (`firewall.isSecure`) en production.
+let firewall: Firewall | null = null;
+
 async function bootSecurity(
   fwOptions?: Record<string, unknown>,
 ): Promise<void> {
@@ -156,7 +163,7 @@ async function bootSecurity(
       kernelHooks.set(event, cb);
     },
   });
-  new Firewall({
+  firewall = new Firewall({
     container,
     notificationsCenter: nc,
     options: fwOptions ?? {
@@ -213,6 +220,7 @@ function makeServer(wire: Wire, route: IRtRoute = WIRED_ROUTE): IFeedableRt {
     url: route.url,
     remoteAddress: "127.0.0.1",
     origin: "",
+    security: firewall?.matchPath(route.url) ?? null,
   };
   const rt = new route.Rt(ctx as unknown as ContextType);
   wire.feedServer = (raw) => rt.feed(raw);
@@ -448,6 +456,26 @@ class KioskRt extends RealtimeController {
   }
 }
 
+/** Contrôleur d'une zone qui exige un RÔLE : aucune politique de canal. */
+class AdminRt extends RealtimeController {
+  constructor(ctx: ContextType) {
+    super("admin-rt", ctx);
+  }
+  @RealtimeChannel("logs:stream")
+  onLogs(channel: string, publish: RealtimePublish): () => void {
+    publish(channel, { line: "boot" });
+    return () => {};
+  }
+  @RealtimeAction("logs:purge")
+  purge(): { purged: true } {
+    return { purged: true };
+  }
+  feed(raw: string | Uint8Array | null): void {
+    this.handleRealtime(raw);
+  }
+}
+
+const ADMIN_ROUTE: IRtRoute = { Rt: AdminRt, url: "/api/admin/realtime" };
 const TV_ROUTE: IRtRoute = { Rt: TvRt, url: "/api/tv/realtime" };
 const OPEN_ROUTE: IRtRoute = { Rt: OpenRt, url: "/api/open/realtime" };
 const KIOSK_ROUTE: IRtRoute = { Rt: KioskRt, url: "/api/kiosk/realtime" };
@@ -530,6 +558,83 @@ describe("#1299 — garde de ROUTE : un canal ne se lit pas par la route d'un au
     expect(k.denied).to.have.length(0);
     expect(k.ticks).to.deep.equal([{ state: "off" }]);
     kiosk.disconnect();
+    admin.disconnect();
+  });
+});
+
+describe("#1299 — rôles de ZONE : un canal sans politique propre suit les rôles de sa zone", () => {
+  // La zone `admin` exige `ROLE_ADMIN` à toute route qu'elle couvre et qui ne
+  // décide pas elle-même (`areaSchema.roles`). La poignée de main WebSocket en
+  // est dispensée (`Resolver._areaSecurity`) : « ce sont les frames qui
+  // accèdent ». Le verrou de l'abonnement doit donc l'appliquer.
+  beforeEach(async () => {
+    getRealtimeHub().clear();
+    await bootSecurity({
+      roleHierarchy: {
+        ROLE_NODEFONY_ADMIN: ["ROLE_ADMIN"],
+        ROLE_ADMIN: ["ROLE_USER"],
+      },
+      areas: {
+        admin: {
+          pattern: "^/api/admin",
+          authenticators: ["session"],
+          roles: ["ROLE_ADMIN"],
+          realtime: true,
+        },
+      },
+    });
+  });
+
+  it("un compte ROLE_USER entré par la route de la zone admin ne lit pas logs:stream", async () => {
+    const user = await connectAs(USER, ADMIN_ROUTE);
+    const u = await trySubscribe(user, "logs:stream");
+    expect(u.ticks).to.have.length(0);
+    expect(u.denied.map((d) => d.channel)).to.deep.equal(["logs:stream"]);
+    user.disconnect();
+  });
+
+  it("témoin : un administrateur le lit", async () => {
+    const admin = await connectAs(ADMIN, ADMIN_ROUTE);
+    const a = await trySubscribe(admin, "logs:stream");
+    expect(a.denied).to.have.length(0);
+    expect(a.ticks).to.deep.equal([{ line: "boot" }]);
+    admin.disconnect();
+  });
+});
+
+describe("#1299 — rôles de ZONE : une action sans politique propre suit les rôles de sa zone", () => {
+  beforeEach(async () => {
+    getRealtimeHub().clear();
+    await bootSecurity({
+      roleHierarchy: {
+        ROLE_NODEFONY_ADMIN: ["ROLE_ADMIN"],
+        ROLE_ADMIN: ["ROLE_USER"],
+      },
+      areas: {
+        admin: {
+          pattern: "^/api/admin",
+          authenticators: ["session"],
+          roles: ["ROLE_ADMIN"],
+          realtime: true,
+        },
+      },
+    });
+  });
+
+  it("un compte ROLE_USER entré par la route de la zone admin n'appelle pas logs:purge", async () => {
+    const user = await connectAs(USER, ADMIN_ROUTE);
+    const outcome = await user.request("logs:purge", {}).then(
+      (r) => ({ ok: true as const, r }),
+      (e: unknown) => ({ ok: false as const, e }),
+    );
+    expect(outcome.ok).to.equal(false);
+    user.disconnect();
+  });
+
+  it("témoin : un administrateur l'appelle", async () => {
+    const admin = await connectAs(ADMIN, ADMIN_ROUTE);
+    const r = await admin.request("logs:purge", {});
+    expect(r).to.deep.equal({ purged: true });
     admin.disconnect();
   });
 });

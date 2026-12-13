@@ -10,6 +10,7 @@ import type {
   IChannelPolicy,
   IRealtimeToken,
 } from "./realtimeContracts";
+import type { ISecurityZone } from "@nodefony/http";
 
 /**
  * Surface MINIMALE du firewall consommée par le verrou de frame : matcher une
@@ -465,26 +466,35 @@ function authorizeChannel(
   firewall: IFrameAuthorizerFirewall,
   resolver: IChannelPolicyResolver | null,
   systemRules: readonly ISystemChannelRule[],
+  zone: ISecurityZone | null,
+  holdsZoneRoles: (token: IRealtimeToken, zone: ISecurityZone) => boolean,
   onDeny?: FrameDenyReporter,
 ): boolean {
   // 1. Système = plancher non contournable (le métier ne peut pas l'affaiblir),
   //    et seul juge dans son namespace.
   let read = matchSystemPolicy(channel, systemRules);
+  const system = read !== null;
   let write: IChannelPolicy | null = null;
+  // Le nom est-il une déclaration de l'APPLICATION (canal, action, entrée) ?
+  // Un `subscribe` l'est toujours ; une autre trame ne l'est que si un nom
+  // déclaré la couvre — sinon c'est le protocole (`ping`, `unsubscribe`…).
+  let declaredName = !writing;
   // 2. Métier (décorateur) seulement hors namespace système. UNE résolution
   //    rend les deux sortes ; un hub d'avant n'expose que la lecture.
-  if (read === null && resolver !== null) {
+  if (!system && resolver !== null) {
     if (resolver.resolveChannelPolicies !== undefined) {
       const declared = resolver.resolveChannelPolicies(channel);
-      if (declared === null) return true; // canal applicatif libre (public)
-      read = declared.policy;
-      if (writing) write = declared.write; // null : la lecture suffit
+      if (declared !== null) {
+        declaredName = true;
+        read = declared.policy;
+        if (writing) write = declared.write; // null : la lecture suffit
+      }
     } else {
       read = resolver.resolveChannelPolicy?.(channel) ?? null;
+      if (read !== null) declaredName = true;
     }
   }
-  if (read === null) return true; // canal applicatif libre (public)
-  if (!satisfies(read, token, firewall)) {
+  if (read !== null && !satisfies(read, token, firewall)) {
     onDeny?.("channel", channel, "channel_policy", token); // refus audité (cold)
     return false;
   }
@@ -492,7 +502,29 @@ function authorizeChannel(
     onDeny?.("channel", channel, "channel_write_policy", token);
     return false;
   }
+  // 3. Rôles de la ZONE d'entrée — miroir exact de la route HTTP
+  //    (`Resolver._enforceActionSecurity`) : ils valent pour tout nom de
+  //    l'application qui ne décide pas LUI-MÊME du rôle. La poignée de main WS
+  //    en est dispensée (« ce sont les trames qui accèdent ») : sans cette
+  //    étape, personne ne les appliquait, et une zone `roles: ["ROLE_ADMIN"]`
+  //    laissait tout compte connecté lire et appeler ce qu'elle fermait.
+  if (
+    zone !== null &&
+    !system &&
+    declaredName &&
+    !decidesRole(read) &&
+    !decidesRole(write) &&
+    !holdsZoneRoles(token, zone)
+  ) {
+    onDeny?.("channel", channel, "zone_roles", token);
+    return false;
+  }
   return true;
+}
+
+/** La politique tranche-t-elle elle-même le RÔLE (clause `roles` non vide) ? */
+function decidesRole(policy: IChannelPolicy | null): boolean {
+  return (policy?.roles?.length ?? 0) > 0;
 }
 
 /**
@@ -531,7 +563,38 @@ export function buildFrameAuthorizer(
   const resolver = options?.channelResolver ?? null;
   const systemRules = options?.systemRules ?? DEFAULT_SYSTEM_RULES;
   const onDeny = options?.onDeny;
-  const authorizer = (frame: unknown, token: IRealtimeToken): boolean => {
+  // Verdicts FAVORABLES des rôles de zone, par jeton. Le jeton est figé à la
+  // poignée de main et la zone d'entrée ne change pas pendant la connexion :
+  // le verdict ne bouge pas, donc il se calcule UNE fois. Sans ce mémo, chaque
+  // trame paierait `getRoles()` (une copie du tableau) et le parcours de la
+  // hiérarchie. Clé faible : l'entrée part avec le jeton. Un refus n'est pas
+  // retenu (rare, et l'anonyme partagé ne doit rien retenir). Alloué au premier
+  // accord seulement.
+  let zoneGranted: WeakMap<IRealtimeToken, ISecurityZone> | null = null;
+  const holdsZoneRoles = (
+    token: IRealtimeToken,
+    zone: ISecurityZone,
+  ): boolean => {
+    if (zoneGranted?.get(token) === zone) return true;
+    const roles = zone.roles;
+    if (roles === null || !token.isAuthenticated()) return false;
+    const held = token.getRoles();
+    for (const role of roles) {
+      if (firewall.hasRole(held, role)) {
+        (zoneGranted ??= new WeakMap<IRealtimeToken, ISecurityZone>()).set(
+          token,
+          zone,
+        );
+        return true;
+      }
+    }
+    return false;
+  };
+  const authorizer = (
+    frame: unknown,
+    token: IRealtimeToken,
+    zone: ISecurityZone | null = null,
+  ): boolean => {
     // La trame arrive du réseau : on la RÉTRÉCIT, on ne la convertit pas. Une
     // trame sans `method` n'est soumise à aucune règle (le pair la rejette).
     if (typeof frame !== "object" || frame === null || !("method" in frame)) {
@@ -557,6 +620,8 @@ export function buildFrameAuthorizer(
         firewall,
         resolver,
         systemRules,
+        zone,
+        holdsZoneRoles,
         onDeny,
       );
     }
@@ -572,6 +637,8 @@ export function buildFrameAuthorizer(
         firewall,
         resolver,
         systemRules,
+        zone,
+        holdsZoneRoles,
         onDeny,
       );
     }
