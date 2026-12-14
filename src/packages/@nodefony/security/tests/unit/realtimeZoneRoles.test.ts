@@ -4,11 +4,11 @@ import type { ISecurityZone } from "@nodefony/http";
 import {
   buildFrameAuthorizer,
   DEFAULT_SYSTEM_RULES,
+  type IChannelPolicyResolver,
   type IFrameAuthorizerFirewall,
 } from "../../nodefony/src/realtime/frameAuthorizer";
 import type {
   IChannelPolicies,
-  IChannelPolicyResolver,
   IRealtimeToken,
 } from "../../nodefony/src/realtime/realtimeContracts";
 
