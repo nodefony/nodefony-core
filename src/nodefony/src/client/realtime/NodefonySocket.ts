@@ -1136,6 +1136,13 @@ export class NodefonySocket<
   // Borne de la poignée de main en cours — `null` hors ouverture.
   private connectTimer: ReturnType<typeof setTimeout> | null = null;
   private intentionalClose = false;
+  // Détenteurs comptés par `acquire()` : un entier, pas une liste — la socket
+  // n'a pas à savoir QUI la tient, seulement si quelqu'un la tient encore.
+  private _holders = 0;
+  // Une libération du dernier détenteur attend la fin de la tâche courante.
+  private _releaseQueued = false;
+  // Ouverte par `connect()` : son propriétaire la garde, les détenteurs non.
+  private _openedByOwner = false;
   // Stats génériques par méthode/canal — calculées ici (au point d'arrivée des
   // frames), donc fiables et réutilisables par toute app.
   private readonly _stats = new Map<string, MessageStats>();
@@ -1273,7 +1280,11 @@ export class NodefonySocket<
    * allocation supplémentaire, et le fichier du contrat, fait de types seuls,
    * n'ajoute aucun octet au paquet du navigateur.
    *
-   * @typeParam C - le contrat de l'application.
+   * Une page qui parle à plusieurs contrôleurs de sa zone (une socket les joint
+   * tous, ADR-0022 §11) compose leurs contrats par intersection :
+   * `fromContract<TvContract & AmpliContract>`.
+   *
+   * @typeParam C - le contrat de l'application, ou l'intersection de plusieurs.
    * @param opts - options de connexion, comme pour le constructeur ; `shared: true`
    *   rend la socket partagée de la page pour cette adresse.
    * @param transportFactory - fabrique de transport (tests), comme pour le constructeur.
@@ -1286,6 +1297,8 @@ export class NodefonySocket<
    * socket.on("chat:room", (m) => m.text);
    * // la socket de la page, celle que partagent tous les consommateurs de l'adresse :
    * const page = NodefonySocket.fromContract<ChatContract>({ url: "/chat", shared: true });
+   * // plusieurs contrôleurs de la zone, une socket :
+   * const maison = NodefonySocket.fromContract<TvContract & AmpliContract>({ url: "/api/tv/realtime", shared: true });
    * ```
    */
   static fromContract<C extends IRealtimeContract>(
@@ -1435,6 +1448,14 @@ export class NodefonySocket<
    *   `ws:`/`wss:`/`http:`/`https:`, ou porte des identifiants.
    */
   async connect(url?: string): Promise<void> {
+    // Ouverte par son propriétaire (noyau, Provider, application) : les
+    // détenteurs d'`acquire()` ne la fermeront pas sous lui.
+    this._openedByOwner = true;
+    return this.open(url);
+  }
+
+  /** Ouvre la connexion — le corps de {@link connect}, sans en prendre la propriété. */
+  private async open(url?: string): Promise<void> {
     // « connecting » SANS transport = la sonde d'un échec court : un connect()
     // (ex. après login) ne doit pas se perdre dans ce court-circuit.
     if (this._state === "connected") return;
@@ -1454,6 +1475,64 @@ export class NodefonySocket<
     return this.openSocket();
   }
 
+  /**
+   * Tient la socket : la connecte si besoin, et rend la fonction qui la relâche.
+   * Quand le DERNIER détenteur relâche, la socket se ferme — à la fin de la tâche
+   * courante, pour qu'un composant qui se remonte aussitôt (double montage de
+   * React en développement, changement d'écran) la reprenne sans coupure.
+   *
+   * Les détenteurs ne ferment que ce qu'ILS ont ouvert : une socket ouverte par
+   * {@link connect} (le noyau, `NodefonyProvider`, l'application) appartient à
+   * qui l'a ouverte, et reste ouverte quand le dernier détenteur relâche.
+   *
+   * Pour une socket que plusieurs parties d'une page partagent
+   * (`shared()`) : chacune la tient le temps qu'elle s'en sert, et aucune ne
+   * la ferme sous les autres. {@link disconnect} reste inchangé et ferme pour
+   * tous (déconnexion volontaire) ; un détenteur suivant la rouvre.
+   *
+   * @returns la fonction qui relâche CE détenteur — sans effet au second appel.
+   *
+   * @example
+   * ```ts
+   * const release = NodefonySocket.shared({ url: "/api/tv/realtime" }).acquire();
+   * // …
+   * release();
+   * // React : le nettoyage de l'effet EST la libération
+   * useEffect(() => socket.acquire(), [socket]);
+   * ```
+   */
+  acquire(): () => void {
+    this._holders++;
+    if (this._state !== "connected") {
+      this.open().catch(() => {
+        /* la reconnexion automatique prend le relais ; l'état se lit par `onState` */
+      });
+    }
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      this._holders--;
+      if (this._holders !== 0 || this._releaseQueued) return;
+      this._releaseQueued = true;
+      queueMicrotask(() => {
+        this._releaseQueued = false;
+        if (
+          this._holders === 0 &&
+          !this._openedByOwner &&
+          this._state !== "disconnected"
+        ) {
+          this.disconnect();
+        }
+      });
+    };
+  }
+
+  /** Nombre de détenteurs qui tiennent la socket par {@link acquire}. */
+  get holders(): number {
+    return this._holders;
+  }
+
   /** L'URL configurée, ou l'échec franc — jamais une valeur devinée. */
   private requireUrl(): string {
     if (!this.opts.url) throw NodefonySocket.missingUrl();
@@ -1462,6 +1541,7 @@ export class NodefonySocket<
 
   disconnect(): void {
     this.intentionalClose = true;
+    this._openedByOwner = false;
     this.clearTimers();
     if (this.statsTimer !== null) {
       clearInterval(this.statsTimer);
