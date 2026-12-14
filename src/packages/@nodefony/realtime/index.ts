@@ -57,7 +57,7 @@ import type { ISecurityZone } from "@nodefony/http";
 import { getDeclaredRealtimeNames } from "./nodefony/decorators/realtimeDecorators";
 import {
   buildZoneDirectory,
-  controllerZone,
+  controllerZoneVerdict,
   type IZoneCandidate,
 } from "./nodefony/src/server/zoneDirectory";
 import {
@@ -135,7 +135,9 @@ function zoneCandidates(
   container: { get(name: string): unknown } | null | undefined,
   classes: readonly { key: string; ctor: object }[],
 ): IZoneCandidate[] {
-  if (classes.length < 2) return [];
+  // Même seul, un contrôleur est décrit : `nodefony inspect realtime` dit
+  // alors pourquoi sa socket ne joint rien d'autre.
+  if (classes.length === 0) return [];
   const router: unknown = container?.get("router");
   const all = isFrameworkRouter(router) ? router.getRoutes("") : [];
   const routes = Array.isArray(all) ? all : [];
@@ -156,21 +158,25 @@ function zoneCandidates(
         (route.methodsSet === undefined || route.methodsSet.has("WEBSOCKET")),
     );
     const file = own[0]?.filePath;
+    const verdict =
+      "initialize" in proto
+        ? "initialize"
+        : controllerZoneVerdict(
+            own.map((route) => ({
+              path: route.path ?? "",
+              params: route.variables.length > 0,
+              bypassFirewall: route.bypassFirewall,
+              guarded: routeHasOwnGuard(route),
+            })),
+            zoneOfPath,
+          );
     candidates.push({
       ctor,
       label: file === undefined ? key : `${key} (${file})`,
-      zone:
-        "initialize" in proto
-          ? undefined
-          : controllerZone(
-              own.map((route) => ({
-                path: route.path ?? "",
-                params: route.variables.length > 0,
-                bypassFirewall: route.bypassFirewall,
-                guarded: routeHasOwnGuard(route),
-              })),
-              zoneOfPath,
-            ),
+      name: key,
+      paths: own.map((route) => route.path ?? ""),
+      zone: typeof verdict === "string" ? undefined : verdict,
+      excluded: typeof verdict === "string" ? verdict : undefined,
       names: getDeclaredRealtimeNames(ctor),
       overridesFactory:
         Reflect.get(proto, "createRealtimeChannel") !== baseFactory,

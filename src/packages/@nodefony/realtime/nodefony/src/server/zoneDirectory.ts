@@ -26,13 +26,55 @@ export interface IZoneRouteFacts {
 }
 
 /**
- * La zone d'un contrôleur, d'après ses routes WebSocket — ou `undefined` quand
- * il ne partage pas sa socket et n'est joignable que par SA route.
+ * Pourquoi un contrôleur ne partage pas sa socket — il n'est joignable que par
+ * SA route, et n'en joint aucun autre.
+ */
+export type ZoneExclusion =
+  /** Aucune route WebSocket : le contrôleur n'a pas de porte. */
+  | "no-websocket-route"
+  /** Une route à paramètres (`/room/:id`) : sa zone dépend de la requête. */
+  | "route-params"
+  /** Une route qui contourne le pare-feu (`bypassFirewall`). */
+  | "bypass-firewall"
+  /** Une route gardée au-delà de sa zone (`@IsGranted`, `@RequireScope`…). */
+  | "own-guard"
+  /** Une zone que le chemin seul ne décide pas (hôte, configuration invalide). */
+  | "zone-undecided"
+  /** Des routes dans deux zones. */
+  | "two-zones"
+  /** La classe définit `initialize()`, qu'une trame n'attend pas. */
+  | "initialize";
+
+/**
+ * La zone d'un contrôleur d'après ses routes WebSocket, ou la RAISON pour
+ * laquelle il ne partage pas sa socket ({@link ZoneExclusion}). `null` : hors
+ * de toute zone — les contrôleurs hors zone partagent entre eux.
  *
- * Non partagé : aucune route WebSocket ; une route à paramètres, qui contourne
- * le pare-feu, ou gardée au-delà de sa zone (sa porte a un vigile de plus) ;
- * une zone que le chemin seul ne décide pas (hôte) ; des routes dans deux
- * zones. `null` : hors de toute zone.
+ * @param routes - les routes WebSocket du contrôleur.
+ * @param zoneOfPath - zone d'un chemin (`IFirewallGate.zoneOfPath`).
+ */
+export function controllerZoneVerdict(
+  routes: readonly IZoneRouteFacts[],
+  zoneOfPath: (path: string) => ISecurityZone | null | undefined,
+): ISecurityZone | null | ZoneExclusion {
+  if (routes.length === 0) return "no-websocket-route";
+  let found: ISecurityZone | null | undefined = undefined;
+  for (const route of routes) {
+    if (route.params) return "route-params";
+    if (route.bypassFirewall) return "bypass-firewall";
+    if (route.guarded) return "own-guard";
+    const zone = zoneOfPath(route.path);
+    if (zone === undefined) return "zone-undecided";
+    if (found === undefined) found = zone;
+    else if (found !== zone) return "two-zones";
+  }
+  return found ?? null;
+}
+
+/**
+ * La zone d'un contrôleur, d'après ses routes WebSocket — ou `undefined` quand
+ * il ne partage pas sa socket et n'est joignable que par SA route (la raison :
+ * {@link controllerZoneVerdict}). `null` : hors de toute zone.
  *
  * @param routes - les routes WebSocket du contrôleur.
  * @param zoneOfPath - zone d'un chemin (`IFirewallGate.zoneOfPath`).
@@ -41,16 +83,8 @@ export function controllerZone(
   routes: readonly IZoneRouteFacts[],
   zoneOfPath: (path: string) => ISecurityZone | null | undefined,
 ): ISecurityZone | null | undefined {
-  if (routes.length === 0) return undefined;
-  let found: ISecurityZone | null | undefined = undefined;
-  for (const route of routes) {
-    if (route.params || route.bypassFirewall || route.guarded) return undefined;
-    const zone = zoneOfPath(route.path);
-    if (zone === undefined) return undefined;
-    if (found === undefined) found = zone;
-    else if (found !== zone) return undefined;
-  }
-  return found;
+  const verdict = controllerZoneVerdict(routes, zoneOfPath);
+  return typeof verdict === "string" ? undefined : verdict;
 }
 
 /** Un contrôleur candidat au partage, tel que le démarrage le décrit. */
@@ -61,6 +95,12 @@ export interface IZoneCandidate {
   readonly label: string;
   /** Sa zone ({@link controllerZone}) ; `undefined` = non partagé. */
   readonly zone: ISecurityZone | null | undefined;
+  /** Pourquoi il ne partage pas, quand `zone` vaut `undefined` (`inspect`). */
+  readonly excluded?: ZoneExclusion | undefined;
+  /** Nom court du contrôleur (`inspect`) ; défaut : `label`. */
+  readonly name?: string | undefined;
+  /** Chemins de ses routes WebSocket (`inspect`). */
+  readonly paths?: readonly string[] | undefined;
   /** Noms décorés. */
   readonly names: IDeclaredRealtimeNames;
   /**
@@ -115,6 +155,8 @@ class ZoneShare implements IRealtimeZoneShare {
   readonly inbound = new Map<string, object>();
   readonly patterns: IZonePattern[] = [];
   readonly members: IZoneCandidate[] = [];
+  /** Noms retirés du partage (déclarés deux fois), clé {@link nameKey}. */
+  readonly withdrawn = new Set<string>();
 
   constructor(zone: ISecurityZone | null) {
     this.zone = zone;
@@ -135,8 +177,13 @@ class ZoneShare implements IRealtimeZoneShare {
   }
 }
 
-/** Sortes de noms, pour le registre et le message d'ambiguïté. */
-type NameKind = "canal" | "action" | "entrée";
+/** Sortes de noms temps réel, telles qu'un humain les lit. */
+export type ZoneNameKind = "canal" | "motif" | "action" | "entrée";
+
+/** Clé d'un nom dans {@link ZoneShare.withdrawn}. */
+function nameKey(kind: ZoneNameKind, name: string): string {
+  return `${kind}\u0000${name}`;
+}
 
 /**
  * Inscrit chaque nom d'une sorte ; un nom déclaré par deux classes de la zone
@@ -144,7 +191,7 @@ type NameKind = "canal" | "action" | "entrée";
  */
 function claimNames(
   table: Map<string, object>,
-  kind: NameKind,
+  kind: ZoneNameKind,
   share: ZoneShare,
   byLabel: Map<object, string>,
   report: (message: string) => void,
@@ -160,6 +207,7 @@ function claimNames(
     if (owner === candidate.ctor) return;
     table.delete(name);
     ambiguous.add(name);
+    share.withdrawn.add(nameKey(kind, name));
     report(
       `temps réel : ${kind} « ${name} » déclaré(e) par ${byLabel.get(owner) ?? "?"} ` +
         `ET par ${candidate.label}, dans la zone ${zoneLabel(share.zone)} — ` +
@@ -176,18 +224,107 @@ function zoneLabel(zone: ISecurityZone | null): string {
 }
 
 /**
+ * Pourquoi un nom n'est servi que par SA route : la raison du contrôleur
+ * ({@link ZoneExclusion}), ou celle du nom.
+ */
+export type ZoneRouteOnly =
+  | ZoneExclusion
+  /** Seul contrôleur temps réel de sa zone : rien à partager. */
+  | "alone-in-zone"
+  /** Nom déclaré par un autre contrôleur de la zone (ERROR au démarrage). */
+  | "declared-twice"
+  /** Motif d'une classe qui surcharge `createRealtimeChannel`. */
+  | "factory-override"
+  /** Entrée au nom du protocole (`ping`…). */
+  | "protocol-name";
+
+/** Un nom temps réel déclaré, et jusqu'où une socket l'atteint. */
+export interface IZoneNameReach {
+  readonly kind: ZoneNameKind;
+  readonly name: string;
+  /** Nom court du contrôleur qui le déclare. */
+  readonly controller: string;
+  /** Chemins des routes WebSocket de ce contrôleur. */
+  readonly paths: readonly string[];
+  /** Sa zone ; `null` hors zone ; `undefined` si non partagé (raison : `routeOnly`). */
+  readonly zone: ISecurityZone | null | undefined;
+  /** `null` : toute socket de la zone l'atteint ; sinon pourquoi sa seule route. */
+  readonly routeOnly: ZoneRouteOnly | null;
+}
+
+/**
  * Le registre des zones temps réel d'une application, calculé au démarrage.
  */
 export class RealtimeZoneDirectory {
   readonly #doors: Map<object, IZoneDoorView>;
   readonly #servedIn: Map<string, string>;
+  readonly #candidates: readonly IZoneCandidate[];
+  readonly #shares: ReadonlyMap<ISecurityZone | null, ZoneShare>;
 
   constructor(
     doors: Map<object, IZoneDoorView>,
     servedIn: Map<string, string>,
+    candidates: readonly IZoneCandidate[] = [],
+    shares: ReadonlyMap<ISecurityZone | null, ZoneShare> = new Map(),
   ) {
     this.#doors = doors;
     this.#servedIn = servedIn;
+    this.#candidates = candidates;
+    this.#shares = shares;
+  }
+
+  /**
+   * Chaque nom décoré de chaque contrôleur temps réel, avec sa zone et
+   * jusqu'où une socket l'atteint — ce que `nodefony inspect realtime` rend.
+   * Chemin froid : alloue à chaque appel, jamais lu par une trame.
+   *
+   * @returns un nom par entrée, dans l'ordre de déclaration des contrôleurs.
+   */
+  describe(): IZoneNameReach[] {
+    const out: IZoneNameReach[] = [];
+    for (const candidate of this.#candidates) {
+      const share =
+        candidate.zone === undefined
+          ? undefined
+          : this.#shares.get(candidate.zone);
+      const controllerReason: ZoneRouteOnly | null =
+        share === undefined
+          ? (candidate.excluded ?? "zone-undecided")
+          : share.members.length < 2
+            ? "alone-in-zone"
+            : null;
+      const reach = (
+        kind: ZoneNameKind,
+        name: string,
+        own: ZoneRouteOnly | null,
+      ): void => {
+        out.push({
+          kind,
+          name,
+          controller: candidate.name ?? candidate.label,
+          paths: candidate.paths ?? [],
+          zone: candidate.zone,
+          routeOnly:
+            controllerReason ??
+            (share?.withdrawn.has(nameKey(kind, name)) === true
+              ? "declared-twice"
+              : own),
+        });
+      };
+      for (const name of candidate.names.channels) {
+        if (!name.includes("*")) reach("canal", name, null);
+        else
+          reach(
+            "motif",
+            name,
+            candidate.overridesFactory ? "factory-override" : null,
+          );
+      }
+      for (const name of candidate.names.actions) reach("action", name, null);
+      for (const name of candidate.names.inbound)
+        reach("entrée", name, isProtocolMethod(name) ? "protocol-name" : null);
+    }
+    return out;
   }
 
   /**
@@ -263,6 +400,7 @@ export function buildZoneDirectory(
           if (owner === undefined) patternSources.set(name, member.ctor);
           else if (owner !== null && owner !== member.ctor) {
             patternSources.set(name, null);
+            share.withdrawn.add(nameKey("motif", name));
             report(
               `temps réel : motif « ${name} » déclaré par ${byLabel.get(owner) ?? "?"} ` +
                 `ET par ${member.label}, dans la zone ${zoneLabel(share.zone)} — ` +
@@ -298,7 +436,7 @@ export function buildZoneDirectory(
       doors.set(member.ctor, view);
     }
   }
-  return new RealtimeZoneDirectory(doors, servedIn);
+  return new RealtimeZoneDirectory(doors, servedIn, candidates, shares);
 }
 
 /** Les noms d'une table servis par une AUTRE classe que `door`. */

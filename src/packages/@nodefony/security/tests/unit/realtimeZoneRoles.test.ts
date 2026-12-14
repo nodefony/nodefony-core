@@ -195,3 +195,35 @@ describe("verrou de trames — rôles de la zone d'entrée", () => {
     assert.equal(authorize(sub("logs:stream"), admin, rootZone), false);
   });
 });
+
+describe("verrou de trames — roleDecidedBy : le verrou dit QUI tranche le rôle (inspect realtime)", () => {
+  it("règle système, clause `roles` du nom, sinon la zone", () => {
+    const decide = authorize.roleDecidedBy;
+    assert.ok(decide, "le verrou se décrit");
+    assert.equal(decide("nodefony:syslog", false), "system");
+    assert.equal(decide("app:userRole", false), "name");
+    assert.equal(decide("app:emptyRoles", false), "zone");
+    assert.equal(decide("app:authed", true), "zone");
+    assert.equal(decide("libre:canal", false), "zone");
+  });
+
+  it("concorde avec le VERDICT : « zone » ⇔ un ROLE_USER entré par la zone admin est refusé", () => {
+    for (const name of [
+      "app:userRole",
+      "app:emptyRoles",
+      "app:authed",
+      "libre:canal",
+    ]) {
+      const granted = authorize(
+        sub(name),
+        countingToken(["ROLE_USER"]),
+        ADMIN_ZONE,
+      );
+      assert.equal(
+        authorize.roleDecidedBy?.(name, false) === "zone",
+        !granted,
+        name,
+      );
+    }
+  });
+});

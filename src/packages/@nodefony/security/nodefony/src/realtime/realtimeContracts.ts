@@ -116,6 +116,10 @@ export interface IRealtimeAuthenticatorMatcher {
  * décide pas lui-même du rôle — comme une route HTTP de la zone. Le hub ne la
  * remet qu'aux trames qui nomment un accès de l'application (jamais `ping`,
  * `unsubscribe`, `api.request`, ce dernier jugé par la zone de SA route).
+ *
+ * `roleDecidedBy` : qui tranche le rôle d'un nom — règle système (`system`),
+ * clause `roles` du nom (`name`), sinon les rôles de la zone (`zone`). Lu
+ * par l'introspection seulement (`nodefony inspect realtime`).
  */
 export type FrameAuthorizer = ((
   frame: unknown,
@@ -124,6 +128,10 @@ export type FrameAuthorizer = ((
 ) => boolean) & {
   readonly judgesWrite?: true;
   readonly explain?: (frame: unknown, token: IRealtimeToken) => string | null;
+  readonly roleDecidedBy?: (
+    name: string,
+    writing: boolean,
+  ) => "system" | "name" | "zone";
 };
 
 /**

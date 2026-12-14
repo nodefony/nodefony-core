@@ -3,6 +3,7 @@ import type { ISecurityZone } from "@nodefony/http";
 import {
   buildZoneDirectory,
   controllerZone,
+  controllerZoneVerdict,
   type IZoneCandidate,
   type IZoneRouteFacts,
 } from "../../src/server/zoneDirectory";
@@ -219,5 +220,76 @@ describe("buildZoneDirectory — qui sert quoi, porte par porte", () => {
     expect(
       d.doorOf(Ampli, MAISON)?.share.patternOwner("room:a:x"),
     ).toBeUndefined();
+  });
+});
+
+describe("controllerZoneVerdict — POURQUOI un contrôleur garde sa seule route (inspect)", () => {
+  it.each([
+    ["no-websocket-route", [] as IZoneRouteFacts[]],
+    ["route-params", [route("/api/maison/:room", { params: true })]],
+    ["bypass-firewall", [route("/api/maison/x", { bypassFirewall: true })]],
+    ["own-guard", [route("/api/maison/x", { guarded: true })]],
+    ["zone-undecided", [route("/vhost/x")]],
+    ["two-zones", [route("/api/maison/x"), route("/api/admin/x")]],
+  ])("%s", (reason, routes) => {
+    expect(controllerZoneVerdict(routes, byPath)).toBe(reason);
+  });
+
+  it("partagé : la zone, ou null hors zone", () => {
+    expect(controllerZoneVerdict([route("/api/maison/x")], byPath)).toBe(
+      MAISON,
+    );
+    expect(controllerZoneVerdict([route("/api/public")], byPath)).toBeNull();
+  });
+});
+
+describe("RealtimeZoneDirectory.describe — jusqu'où une socket atteint chaque nom", () => {
+  const reachOf = (
+    entries: ReturnType<ReturnType<typeof buildZoneDirectory>["describe"]>,
+    kind: string,
+    name: string,
+  ) => entries.find((e) => e.kind === kind && e.name === name)?.routeOnly;
+
+  const entries = buildZoneDirectory(
+    [
+      candidate(Ampli, MAISON, {
+        channels: ["ampli:state", "shared:dup"],
+        actions: ["ampli:volume"],
+        inbound: ["ping"],
+      }),
+      candidate(Tv, MAISON, { channels: ["shared:dup", "tv:room:*"] }, true),
+      {
+        ...candidate(Net, undefined, { channels: ["net:rate"] }),
+        excluded: "own-guard",
+      },
+      candidate(Logs, ADMIN, { channels: ["logs:stream"] }),
+    ],
+    () => {},
+  ).describe();
+
+  it("partagé dans la zone → null (toute la zone)", () => {
+    expect(reachOf(entries, "canal", "ampli:state")).toBeNull();
+    expect(reachOf(entries, "action", "ampli:volume")).toBeNull();
+  });
+
+  it("chaque raison de garder sa seule route est nommée", () => {
+    expect(reachOf(entries, "canal", "shared:dup")).toBe("declared-twice");
+    expect(reachOf(entries, "motif", "tv:room:*")).toBe("factory-override");
+    expect(reachOf(entries, "entrée", "ping")).toBe("protocol-name");
+    expect(reachOf(entries, "canal", "net:rate")).toBe("own-guard");
+    expect(reachOf(entries, "canal", "logs:stream")).toBe("alone-in-zone");
+  });
+
+  it("chaque nom décoré de chaque contrôleur est rendu, même exclu", () => {
+    expect(entries.map((e) => `${e.controller}:${e.name}`)).toEqual([
+      "Ampli:ampli:state",
+      "Ampli:shared:dup",
+      "Ampli:ampli:volume",
+      "Ampli:ping",
+      "Tv:shared:dup",
+      "Tv:tv:room:*",
+      "Net:net:rate",
+      "Logs:logs:stream",
+    ]);
   });
 });

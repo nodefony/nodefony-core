@@ -4,7 +4,8 @@ import { Container, Event, RequestContext } from "nodefony";
 import type { Module } from "nodefony";
 import type { IUser } from "@nodefony/user";
 import { RealtimeController } from "../../src/server/RealtimeController.js";
-import { getRealtimeHub } from "../../src/server/RealtimeHub.js";
+import { getRealtimeHub, RealtimeHub } from "../../src/server/RealtimeHub.js";
+import { buildRealtimeReach } from "../../src/server/RealtimeAdminApi.js";
 import { RealtimeService } from "../../src/service/RealtimeService.js";
 import { defineRealtimeConfig } from "../../config/defineModuleConfig.js";
 import {
@@ -969,5 +970,48 @@ describe("#1299 — une socket par ZONE : les autres contrôleurs de la zone son
     const { denied } = await trySubscribe(user, "tvz:state");
     expect(denied.map((d) => d.channel)).to.deep.equal(["tvz:state"]);
     user.disconnect();
+  });
+
+  it("inspect realtime : canal → zone → serrure, lus sur le registre et le verrou RÉELS", () => {
+    const rows = buildRealtimeReach(getRealtimeHub());
+    const row = (name: string) => rows.find((r) => r.name === name);
+    expect(row("tvz:state")).to.deep.equal({
+      name: "tvz:state",
+      kind: "canal",
+      zone: "maison",
+      controller: "TvZoneRt",
+      reach: "toute la zone",
+      lock: "rôles de la zone ROLE_USER",
+    });
+    expect(row("tvz:power")).to.deep.include({
+      kind: "action",
+      zone: "maison",
+      reach: "toute la zone",
+    });
+    expect(row("tvz:note")?.lock).to.include("rôles de la zone ROLE_USER");
+    // Seul contrôleur de la zone admin : sa socket ne joint rien d'autre.
+    expect(row("logs:stream")).to.deep.include({
+      zone: "admin",
+      reach: "sa route : seul de sa zone",
+      lock: "rôles de la zone ROLE_ADMIN",
+    });
+  });
+
+  it("inspect realtime : le filtre restreint aux noms, zones ou contrôleurs qui le portent", () => {
+    const names = buildRealtimeReach(getRealtimeHub(), "TVZ").map(
+      (r) => r.name,
+    );
+    expect(names).to.have.members(["tvz:state", "tvz:power", "tvz:note"]);
+  });
+
+  it("inspect realtime : sans verrou, la serrure le DIT au lieu de se dire « libre »", () => {
+    const bare = new RealtimeHub();
+    const directory = getRealtimeHub().zoneDirectory;
+    if (directory === null) throw new Error("registre absent");
+    bare.setZoneDirectory(directory);
+    const lock = buildRealtimeReach(bare).find(
+      (r) => r.name === "tvz:state",
+    )?.lock;
+    expect(lock).to.equal("aucun verrou (sans sécurité)");
   });
 });

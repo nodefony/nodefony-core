@@ -678,9 +678,25 @@ export function buildFrameAuthorizer(
       ? null
       : explainReservedSuffix(channel, token, firewall, systemRules);
   };
+  // Qui tranche le rôle d'un nom — la MÊME règle que `zoneAllows` applique,
+  // rendue pour l'introspection (`nodefony inspect realtime`), jamais lue par
+  // une trame.
+  const roleDecidedBy = (
+    name: string,
+    writing: boolean,
+  ): "system" | "name" | "zone" =>
+    matchSystemPolicy(name, systemRules) !== null
+      ? "system"
+      : nameDecidesRole(name, writing, resolver, systemRules)
+        ? "name"
+        : "zone";
   // Le hub refuse un verrou qui ne juge pas l'écriture face à une écriture
   // distincte déclarée : celui-ci la juge. Posé une fois, à la construction.
-  return Object.assign(authorizer, { judgesWrite: true as const, explain });
+  return Object.assign(authorizer, {
+    judgesWrite: true as const,
+    explain,
+    roleDecidedBy,
+  });
 }
 
 export default buildFrameAuthorizer;

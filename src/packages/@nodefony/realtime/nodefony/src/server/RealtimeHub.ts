@@ -129,6 +129,11 @@ export type OriginGuard = (origin: string | undefined) => boolean;
  * elle exige des rôles ({@link RealtimeHub.setZoneForPeer}) ; `null` sinon. Un
  * verrou d'une version antérieure l'ignore. Remise aux seules trames qui nomment
  * un accès de l'application (`frameAdmission.ts#namesApplicationAccess`).
+ *
+ * `roleDecidedBy` : QUI tranche le rôle d'un nom — une règle système, la
+ * politique du nom, ou les rôles de la zone d'entrée ({@link RealtimeRoleAuthority}).
+ * Lu par l'introspection seulement (`nodefony inspect realtime`), jamais par
+ * une trame : c'est le verrou qui décrit sa propre règle, sans seconde copie.
  */
 export type FrameAuthorizer = ((
   frame: unknown,
@@ -137,7 +142,19 @@ export type FrameAuthorizer = ((
 ) => boolean) & {
   readonly judgesWrite?: true;
   readonly explain?: (frame: unknown, token: IRealtimeToken) => string | null;
+  readonly roleDecidedBy?: (
+    name: string,
+    writing: boolean,
+  ) => RealtimeRoleAuthority;
 };
+
+/**
+ * Qui tranche le RÔLE exigé pour un nom temps réel : une règle système de la
+ * plateforme (`system`), la clause `roles` de la politique du nom (`name`),
+ * ou à défaut les rôles de la zone par laquelle la connexion est entrée
+ * (`zone`, ADR-0022 §11).
+ */
+export type RealtimeRoleAuthority = "system" | "name" | "zone";
 
 interface RegisteredAuthenticator {
   readonly matcher: ICompiledRealtimeMatcher;
@@ -2654,6 +2671,17 @@ export class RealtimeHub {
    */
   hasFrameAuthorizer(): boolean {
     return this.#frameAuthorizer !== null;
+  }
+
+  /**
+   * Qui tranche le rôle de ce nom, d'après le verrou posé — `null` sans
+   * verrou, ou face à un verrou qui ne sait pas le dire. Introspection seule.
+   *
+   * @param name - canal, motif, action ou entrée.
+   * @param writing - le nom s'ÉCRIT (action, entrée) plutôt qu'il ne se lit.
+   */
+  roleDecidedBy(name: string, writing: boolean): RealtimeRoleAuthority | null {
+    return this.#frameAuthorizer?.roleDecidedBy?.(name, writing) ?? null;
   }
 
   /**
