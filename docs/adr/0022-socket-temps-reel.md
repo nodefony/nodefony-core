@@ -1255,6 +1255,13 @@ par laquelle elle est entrée, pas le contrôleur de sa route.**
   Aucun contrôleur à écrire, aucune route, aucune clé de configuration : le regroupement est
   celui que la configuration du pare-feu écrit déjà.
 
+- **Entre deux zones, le SERVEUR fait passer, la socket non.** Une socket entrée par `maison` ne lit
+  jamais un canal d'`admin` : la preuve plus forte qu'`admin` peut exiger (certificat, jeton) serait
+  contournée par un cookie entré ailleurs — limite de sécurité, pas d'usage. Patron recommandé : un
+  service écoute le canal source (`hub.listen`, écoute passive) et republie ce qui doit traverser
+  dans un canal de l'autre zone (`hub.publish`), qui garde sa propre règle ; rien ne fuit d'office.
+  Sinon, le client ouvre une socket par zone (comme Phoenix, une par contexte d'authentification),
+  ou la configuration met les deux routes dans la même zone.
 - **Hors de toute zone**, ou sans module de sécurité, les contrôleurs partagent la socket — leurs
   canaux sont déjà publics ; le plancher de plateforme (`nodefony:*`) reste.
 - **Détails tranchés** :
