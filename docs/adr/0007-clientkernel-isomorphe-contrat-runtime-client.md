@@ -531,6 +531,25 @@ tarball existe et la tentation de « voir plus tard » gagne.
 > l'estampille. Désormais il tombe sur le commit qui le provoque, quand la décision est encore
 > bon marché.
 >
+> **Révisé le 2026-12-14 — `nodefony/debugbar` relevé à 65 KB, `nodefony/client` inchangé à
+> 40 KB** (décision de l'auteur, #1299). La barre était à 64,00 KB sur `dev` : zéro marge, quand
+> la révision précédente en laissait 3,8. Coût de chaque lot de #1299, mesuré sur les sources par
+> le même bundler (minifié, gzip 9) :
+>
+> | Lot                                                                               | `client`  | `debugbar` |
+> | --------------------------------------------------------------------------------- | --------- | ---------- |
+> | Départ (`dev`)                                                                    | 39,21     | 64,00      |
+> | Une socket par zone : le pair fournit tard l'action d'un voisin (`resolveAction`) | +0,04     | +0,04      |
+> | La page tient la socket à plusieurs (`hold`), et le Provider React la tient       | +0,16     | +0,15      |
+> | **Arrivée**                                                                       | **39,41** | **64,19**  |
+>
+> Deux capacités voulues par le ticket, qui ne s'amaigrissent pas : `hold` évite à un site grand
+> public de garder une socket ouverte sur chaque écran qui n'en fait rien, et la barre embarque sa
+> propre copie de la socket, donc chaque octet du client s'y retrouve. La barre reste
+> **dev-only** ; le budget qui protège l'utilisateur, celui du client, n'a pas bougé (marge
+> 0,6 KB). Marge laissée à la barre : 0,8 KB — le prochain ajout au client la consommera, et
+> repassera par une décision.
+>
 > Un dépassement de budget = blocker de release, pas un warning.
 > L'implémentation Phase 3.2 commence par un **prototype + mesure** avant tout engagement de code
 > définitif (garde-fou déjà acté dans la vision).
