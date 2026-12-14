@@ -59,6 +59,8 @@ constructor(opts?: NodefonySocketOptions, transportFactory?: RealtimeTransportFa
 
 `NodefonySocket.shared(opts)` renvoie **une seule instance par URL** (résolue en absolu, stockée sur `globalThis.__nfRealtime__`, `NodefonySocket.ts#NodefonySocket.shared`) → plusieurs consommateurs d'une même page (app + debug bar) partagent **une seule socket WebSocket**. Les `opts` ne s'appliquent qu'à la 1ʳᵉ création. Le noyau client l'appelle lui-même — `NodefonySocket.shared(opt)` (`NodefonyKernel.ts#NodefonyKernel.#details`) ; une application comme Studio ne la nomme plus, elle passe par `new NodefonyKernel` (`RootStore.ts#RootStore.constructor`) et donne le noyau à son fournisseur (`kernel={…}`).
 
+**Deux zones du pare-feu = deux sockets** (ADR-0022 §11) : une socket ouverte par une route de la zone `maison` ne lit jamais un canal de la zone `admin`, quels que soient les rôles du compte. Ce qui doit traverser se relaie CÔTÉ SERVEUR (`hub.listen` → `hub.publish`, canal d'arrivée dans la zone du client) ; sinon le client ouvre une socket par zone (`NodefonySocket.shared({ url })` sur une route de chaque zone).
+
 `NodefonySocketOptions` (`NodefonySocket.ts#NodefonySocketOptions`) :
 
 ```ts
