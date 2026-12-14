@@ -25,6 +25,8 @@ import { NodefonySocket } from "../client/realtime/NodefonySocket";
 
 /** Sockets instanciées depuis le début du cas courant. */
 let ouvertes: string[] = [];
+/** Fermetures demandées au transport depuis le début du cas courant. */
+let fermees = 0;
 
 class FakeWebSocket {
   static readonly CONNECTING = 0;
@@ -35,7 +37,9 @@ class FakeWebSocket {
   addEventListener(): void {}
   removeEventListener(): void {}
   send(): void {}
-  close(): void {}
+  close(): void {
+    fermees++;
+  }
 }
 
 let root: Root | null = null;
@@ -43,6 +47,7 @@ let hote: HTMLDivElement | null = null;
 
 beforeEach(() => {
   ouvertes = [];
+  fermees = 0;
   // Le registre de `shared()` vit sur `globalThis` : sans purge, un cas hérite
   // de la socket du précédent et « prouve » un partage qui n'a pas eu lieu.
   delete (globalThis as { __nfRealtime__?: unknown }).__nfRealtime__;
@@ -129,6 +134,59 @@ describe("NodefonyProvider", () => {
       );
     });
     expect(ouvertes).toHaveLength(0);
+  });
+
+  it("sans hold : quitter l'écran ne coupe pas la socket — elle appartient à la page", async () => {
+    act(() => {
+      root!.render(
+        React.createElement(NodefonyProvider, { url: "/api/live/realtime" }),
+      );
+    });
+    act(() => root!.render(null));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(ouvertes).toHaveLength(1);
+    expect(fermees).toBe(0);
+  });
+
+  it("hold : la socket s'ouvre avec l'écran et se ferme quand le dernier qui la tient part", async () => {
+    const ecran = (cle: string) =>
+      React.createElement(NodefonyProvider, {
+        url: "/api/suivi/realtime",
+        hold: true,
+        key: cle,
+      });
+    act(() => {
+      root!.render(
+        React.createElement(React.Fragment, null, ecran("a"), ecran("b")),
+      );
+    });
+    expect(ouvertes).toHaveLength(1);
+    // Un des deux écrans part : l'autre la tient encore.
+    act(() =>
+      root!.render(React.createElement(React.Fragment, null, ecran("a"))),
+    );
+    await new Promise((r) => setTimeout(r, 0));
+    expect(fermees).toBe(0);
+    // Le dernier part : plus personne ne la tient, elle se ferme.
+    act(() => root!.render(null));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(fermees).toBe(1);
+  });
+
+  it("hold sur une socket fournie : son cycle reste à l'application", async () => {
+    const mien = NodefonySocket.shared({
+      url: "/nodefony/studio/api/realtime",
+    });
+    ouvertes = [];
+    act(() => {
+      root!.render(
+        React.createElement(NodefonyProvider, { client: mien, hold: true }),
+      );
+    });
+    act(() => root!.render(null));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(ouvertes).toHaveLength(0);
+    expect(mien.holders).toBe(0);
   });
 
   it("refuse franchement une url manquante, en nommant la route attendue", () => {

@@ -1136,7 +1136,7 @@ export class NodefonySocket<
   // Borne de la poignée de main en cours — `null` hors ouverture.
   private connectTimer: ReturnType<typeof setTimeout> | null = null;
   private intentionalClose = false;
-  // Détenteurs comptés par `acquire()` : un entier, pas une liste — la socket
+  // Détenteurs comptés par `hold()` : un entier, pas une liste — la socket
   // n'a pas à savoir QUI la tient, seulement si quelqu'un la tient encore.
   private _holders = 0;
   // Une libération du dernier détenteur attend la fin de la tâche courante.
@@ -1449,7 +1449,7 @@ export class NodefonySocket<
    */
   async connect(url?: string): Promise<void> {
     // Ouverte par son propriétaire (noyau, Provider, application) : les
-    // détenteurs d'`acquire()` ne la fermeront pas sous lui.
+    // détenteurs d'`hold()` ne la fermeront pas sous lui.
     this._openedByOwner = true;
     return this.open(url);
   }
@@ -1494,14 +1494,14 @@ export class NodefonySocket<
    *
    * @example
    * ```ts
-   * const release = NodefonySocket.shared({ url: "/api/tv/realtime" }).acquire();
+   * const release = NodefonySocket.shared({ url: "/api/tv/realtime" }).hold();
    * // …
    * release();
    * // React : le nettoyage de l'effet EST la libération
-   * useEffect(() => socket.acquire(), [socket]);
+   * useEffect(() => socket.hold(), [socket]);
    * ```
    */
-  acquire(): () => void {
+  hold(): () => void {
     this._holders++;
     if (this._state !== "connected") {
       this.open().catch(() => {
@@ -1528,7 +1528,7 @@ export class NodefonySocket<
     };
   }
 
-  /** Nombre de détenteurs qui tiennent la socket par {@link acquire}. */
+  /** Nombre de détenteurs qui tiennent la socket par {@link hold}. */
   get holders(): number {
     return this._holders;
   }

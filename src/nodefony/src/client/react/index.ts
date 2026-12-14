@@ -152,6 +152,16 @@ export interface NodefonyProviderProps {
    * ni `connect`, ni `disconnect`.
    */
   client?: NodefonySocket;
+  /**
+   * Le Provider TIENT la socket tant qu'il est affiché : ouverte à son
+   * montage, fermée quand plus aucun détenteur ne la tient
+   * ({@link NodefonySocket.hold}). Pour une socket qui ne sert qu'à quelques
+   * écrans : poser le Provider autour d'eux, pas à la racine.
+   *
+   * Sans `hold` (défaut), la socket vit autant que la page. Sans effet sur
+   * une socket fournie (`kernel`, `client`) : son cycle reste à l'application.
+   */
+  hold?: boolean;
   children?: React.ReactNode;
 }
 
@@ -163,6 +173,13 @@ export interface NodefonyProviderProps {
  * ```tsx
  * <NodefonyProvider url="/api/live/realtime">
  *   <Chat />
+ * </NodefonyProvider>
+ * ```
+ *
+ * @example Socket d'un seul écran — ouverte avec lui, fermée en le quittant :
+ * ```tsx
+ * <NodefonyProvider url="/api/suivi/realtime" hold>
+ *   <SuiviCommande />
  * </NodefonyProvider>
  * ```
  *
@@ -182,7 +199,7 @@ export interface NodefonyProviderProps {
 export function NodefonyProvider(
   props: NodefonyProviderProps,
 ): React.ReactElement {
-  const { url, client, kernel } = props;
+  const { url, client, kernel, hold } = props;
   // `connectShared` dédoublonne par URL absolue : deux Providers de même URL
   // rendent la même instance. Le `useMemo` n'est donc pas là pour la justesse
   // mais pour éviter la résolution d'URL à chaque rendu.
@@ -196,9 +213,13 @@ export function NodefonyProvider(
     [client, url, kernel],
   );
   // `start()` est idempotent, avale le rejet, et ne touche PAS au cycle d'une
-  // socket fournie — les trois règles vivent dans le socle, pas ici. Toujours
-  // pas de `disconnect()` au démontage : la connexion appartient à la PAGE.
-  React.useEffect(() => connection?.start(), [connection]);
+  // socket fournie — les trois règles vivent dans le socle, pas ici. Jamais de
+  // `disconnect()` au démontage : sans `hold`, la connexion appartient à la
+  // PAGE ; avec, le nettoyage relâche, et seul le DERNIER détenteur ferme.
+  React.useEffect(
+    () => (hold === true ? connection?.hold() : connection?.start()),
+    [connection, hold],
+  );
   return React.createElement(
     NodefonyKernelContext.Provider,
     { value: kernel ?? null },

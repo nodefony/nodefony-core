@@ -6,7 +6,7 @@ import {
 } from "../realtime/IRealtimeTransport";
 
 /**
- * `acquire()` (#1299) : plusieurs parties d'une page tiennent la MÊME socket ;
+ * `hold()` (#1299) : plusieurs parties d'une page tiennent la MÊME socket ;
  * le dernier détenteur qui relâche la ferme, `disconnect()` reste inchangé.
  */
 class HeldTransport implements IRealtimeTransport {
@@ -65,12 +65,12 @@ function heldSocket(): { socket: NodefonySocket; transports: HeldTransport[] } {
 /** Laisse passer la fin de la tâche courante (libération différée). */
 const endOfTask = (): Promise<void> => new Promise((r) => setTimeout(r, 0));
 
-describe("NodefonySocket.acquire — une socket tenue par plusieurs parties de la page", () => {
+describe("NodefonySocket.hold — une socket tenue par plusieurs parties de la page", () => {
   it("le premier détenteur connecte, le second réutilise la même connexion", () => {
     const { socket, transports } = heldSocket();
-    socket.acquire();
+    socket.hold();
     transports[0]?.fireOpen();
-    socket.acquire();
+    socket.hold();
     expect(transports).toHaveLength(1);
     expect(socket.holders).toBe(2);
     expect(socket.state).toBe("connected");
@@ -78,9 +78,9 @@ describe("NodefonySocket.acquire — une socket tenue par plusieurs parties de l
 
   it("relâcher un détenteur sur deux ne ferme rien ; le dernier ferme", async () => {
     const { socket, transports } = heldSocket();
-    const releaseA = socket.acquire();
+    const releaseA = socket.hold();
     transports[0]?.fireOpen();
-    const releaseB = socket.acquire();
+    const releaseB = socket.hold();
     releaseA();
     await endOfTask();
     expect(socket.state).toBe("connected");
@@ -94,10 +94,10 @@ describe("NodefonySocket.acquire — une socket tenue par plusieurs parties de l
 
   it("relâcher puis reprendre dans la même tâche ne coupe pas (double montage React)", async () => {
     const { socket, transports } = heldSocket();
-    const release = socket.acquire();
+    const release = socket.hold();
     transports[0]?.fireOpen();
     release();
-    socket.acquire();
+    socket.hold();
     await endOfTask();
     expect(socket.state).toBe("connected");
     expect(transports).toHaveLength(1);
@@ -106,9 +106,9 @@ describe("NodefonySocket.acquire — une socket tenue par plusieurs parties de l
 
   it("relâcher deux fois le même détenteur ne retire pas celui d'un autre", async () => {
     const { socket, transports } = heldSocket();
-    const releaseA = socket.acquire();
+    const releaseA = socket.hold();
     transports[0]?.fireOpen();
-    socket.acquire();
+    socket.hold();
     releaseA();
     releaseA();
     await endOfTask();
@@ -118,12 +118,12 @@ describe("NodefonySocket.acquire — une socket tenue par plusieurs parties de l
 
   it("disconnect() ferme pour tous, inchangé ; un détenteur suivant rouvre", async () => {
     const { socket, transports } = heldSocket();
-    const release = socket.acquire();
+    const release = socket.hold();
     transports[0]?.fireOpen();
     socket.disconnect();
     expect(socket.state).toBe("disconnected");
     expect(socket.holders).toBe(1);
-    socket.acquire();
+    socket.hold();
     expect(transports).toHaveLength(2);
     transports[1]?.fireOpen();
     expect(socket.state).toBe("connected");
@@ -136,14 +136,14 @@ describe("NodefonySocket.acquire — une socket tenue par plusieurs parties de l
     const { socket, transports } = heldSocket();
     void socket.connect().catch(() => {});
     transports[0]?.fireOpen();
-    const release = socket.acquire();
+    const release = socket.hold();
     release();
     await endOfTask();
     expect(socket.state).toBe("connected");
     expect(transports[0]?.closed).toBe(0);
     // disconnect() rend la propriété : les détenteurs suivants ferment ce qu'ils rouvrent.
     socket.disconnect();
-    const again = socket.acquire();
+    const again = socket.hold();
     transports[1]?.fireOpen();
     again();
     await endOfTask();
@@ -152,7 +152,7 @@ describe("NodefonySocket.acquire — une socket tenue par plusieurs parties de l
 
   it("le dernier détenteur qui relâche une socket déjà fermée ne la referme pas", async () => {
     const { socket, transports } = heldSocket();
-    const release = socket.acquire();
+    const release = socket.hold();
     transports[0]?.fireOpen();
     socket.disconnect();
     const identities: unknown[] = [];
