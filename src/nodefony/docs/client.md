@@ -189,6 +189,27 @@ main en main.
 
 > **Retenir** : `new` pour comprendre l'objet, `shared()` partout dans une application.
 
+**Plusieurs parties de la page qui tiennent la même socket** — un écran par appareil, un panneau
+qui se monte et se démonte — la TIENNENT au lieu de l'ouvrir et de la fermer :
+`socket.acquire()` la connecte si besoin et rend la fonction qui relâche
+(`client/realtime/NodefonySocket.ts#NodefonySocket.acquire`). Le DERNIER détenteur qui relâche la
+ferme, à la fin de la tâche courante : un composant qui se remonte aussitôt (double montage de
+React en développement, changement d'écran) la reprend sans coupure. `disconnect()` ne change pas
+et ferme pour tous. Une socket ouverte par `connect()` — le noyau, `NodefonyProvider` — reste à
+son propriétaire : les détenteurs ne la ferment jamais.
+
+```typescript
+// React : le nettoyage de l'effet EST la libération.
+useEffect(() => socket.acquire(), [socket]);
+```
+
+**Une socket pour toute une zone du pare-feu** : elle joint les contrôleurs temps réel de sa zone
+([sécurité](../../packages/@nodefony/realtime/docs/securite.md#-la-zone-dentrée--jusquoù-une-socket-atteint-et-ses-rôles)).
+Les contrats de ces contrôleurs se composent par intersection —
+`NodefonySocket.fromContract<TvContract & AmpliContract>({ url, shared: true })` : les hooks, la
+charge de chaque nom et les routes du pont restent typés. Une `url` par zone : deux routes d'une
+même zone feraient deux sockets, `shared()` partageant par adresse.
+
 Un seul fichier, monté une fois au démarrage du front.
 
 ```typescript

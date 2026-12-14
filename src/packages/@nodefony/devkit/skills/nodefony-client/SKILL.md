@@ -104,6 +104,8 @@ noms, mêmes garanties d'un front à l'autre. Un écran sans framework emploie l
 | tenir l'application : socket, journal, identité, services    | `new NodefonyKernel({ realtime: { url } })` (§ 4)                                                                         | `nodefony/client`  |
 | UNE socket pour toute la page                                | le noyau, ou `NodefonySocket.shared({ url })` — jamais deux `new`                                                         | `nodefony/client`  |
 | des canaux de PLUSIEURS contrôleurs d'une même zone          | UNE socket, sur la route de l'un d'eux : elle joint toute la zone (`nodefony-add-realtime-channel`)                       | `nodefony/client`  |
+| plusieurs parties de la page TIENNENT la même socket         | `const release = socket.acquire()` — le DERNIER `release()` la ferme ; jamais `disconnect()` d'un composant               | `nodefony/client`  |
+| typer les canaux de PLUSIEURS contrôleurs d'une même zone    | `NodefonySocket.fromContract<TvContract & AmpliContract>({ url, shared: true })` — leurs contrats par intersection        | `nodefony/client`  |
 | des canaux de DEUX zones du pare-feu                         | une socket par zone (`shared({ url })` sur une route de chacune) — ou le serveur relaie (`nodefony-add-realtime-channel`) | `nodefony/client`  |
 | recevoir un canal                                            | `subscribe(canal)` ET `on(canal, h)` — ou le hook du front, qui fait les deux                                             | client ou le front |
 | la dernière valeur d'un canal dans un composant              | `useNodefonyChannelData` / `nodefonyChannelData` / `injectNodefonyChannelData`                                            | le front           |
@@ -274,7 +276,11 @@ exported member 'NodefonySocket'`), quand le bundler, lui, résout la face navig
    `shared()` ne comptent qu'à la PREMIÈRE création : un `codec` passé ensuite est ignoré.
 5. **`socket.disconnect()` au démontage d'un composant** coupe la socket de TOUTE la page, et
    efface l'identité. Un composant libère SON abonnement (le `dispose` rendu, ou le hook) ; la
-   socket appartient au noyau ou au point d'entrée.
+   socket appartient au noyau ou au point d'entrée. Sans noyau ni fournisseur, chaque partie qui
+   s'en sert la TIENT : `useEffect(() => socket.acquire(), [socket])` — le nettoyage de l'effet
+   relâche, le dernier ferme, un remontage aussitôt (double montage React) ne coupe pas. Une
+   socket ouverte par `connect()` (noyau, `NodefonyProvider`) reste à son propriétaire : les
+   détenteurs ne la ferment jamais.
 6. **Une trame émise avant la connexion est perdue** : pas de file d'attente hors ligne. Émettre
    après `await socket.connect()`, ou depuis un composant monté sous le fournisseur.
 7. **`socket.request("/chemin")` rend `-32601`** : `request` appelle une action RPC par son NOM.

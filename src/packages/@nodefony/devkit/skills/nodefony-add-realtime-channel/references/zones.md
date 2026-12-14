@@ -21,6 +21,11 @@ première demande de cette connexion, jamais à l'ouverture. Ce qui reste à SA 
 
 Un refus `unknown` en développement dit, quand c'est le cas, dans quelle zone le canal est servi.
 
+**Côté page** : UNE `url` par zone — la route WebSocket de n'importe quel contrôleur de la zone ;
+deux `url` d'une même zone feraient deux sockets (`shared()` partage par adresse). Typer :
+`NodefonySocket.fromContract<TvContract & AmpliContract>({ url, shared: true })` ; tenir :
+`socket.acquire()` (→ `nodefony-client`).
+
 **Le voir avant de le supposer** : `npx nodefony inspect realtime [filtre]` rend, nom par nom, la
 zone, la serrure (`lock`) et la portée (`reach`) — `--json` pour toutes les colonnes, le
 contrôleur et ses routes compris. La serrure vient du verrou lui-même : `rôles de la zone X` quand

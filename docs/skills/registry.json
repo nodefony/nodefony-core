@@ -14220,8 +14220,8 @@
       ],
       "description": "Carte de la lib cliente d'une application Nodefony — ce qui tourne dans la page : noyau client et ses services, socket temps réel, flux SSE, connexion, rôles, CBOR, journaux remontés, et les liaisons React, Vue, Svelte et Angular. Dit quelle entrée importer (`nodefony/client`, jamais `nodefony` dans une page), quelle brique prendre, ce qui est partagé avec le serveur, ce qui rate sans un message, et où lire le détail installé. À charger AVANT d'écrire du code qui s'exécute dans le navigateur. Déclencheurs : \"code front\", \"quoi importer dans une page\", \"côté client\", \"nodefony/client\", \"NodefonySocket\", \"noyau client\", \"NodefonyKernel\", \"service du navigateur\", \"isomorphe\", \"partager du code avec le serveur\", \"hook React\", \"composable Vue\", \"Svelte\", \"Angular\", \"la socket ne reçoit rien\", \"deux connexions WebSocket\", \"has no exported member\", \"rôles dans l'interface\".",
       "cost": {
-        "bodyLines": 304,
-        "approxTokens": 6217
+        "bodyLines": 310,
+        "approxTokens": 6412
       },
       "requires": [],
       "resources": {
@@ -14292,7 +14292,7 @@
           {
             "key": "corps < 500 lignes",
             "ok": true,
-            "detail": "304",
+            "detail": "310",
             "advisory": true
           }
         ]

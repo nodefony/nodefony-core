@@ -131,6 +131,21 @@ forme `<T>` : socket typée → charge déduite, socket nue → `unknown`. Les h
 l'instance de `NodefonySocket.shared({ url })` (celle de la barre de debug) vue par le contrat —
 jamais une seconde connexion. Refuse une fabrique de transport (`TypeError`).
 
+**Contrats composés** : une socket joint les contrôleurs de sa zone ; la page compose leurs
+contrats par INTERSECTION, `fromContract<TvContract & AmpliContract>`. `on`/`emit`/`request`/`get`
+restent des portes permissives (nom hors contrat = charge `unknown`) ; les hooks et les types
+nommés (`EventNames`, `ContractClientListen`) ne voient que les noms écrits. Piège soldé : dans
+l'intersection, un contrat sans `serverRoutes` apporte le motif du moule, et `keyof` absorbait la
+route écrite dans `GET /${string}` → `DeclaredRouteKeys` lit les clés par `as`, propriété par
+propriété (`RealtimeEventMap.ts#DeclaredRouteKeys`). Gardé par `clientComposeContracts.types.test.ts`.
+
+**Détenteurs comptés — `acquire(): () => void`** (`NodefonySocket.ts#NodefonySocket.acquire`) :
+`_holders` (entier) ; le dernier `release` ferme par `queueMicrotask` (un remontage dans la même
+tâche reprend — double montage React) ; `release` idempotent ; jamais de fermeture si
+`_openedByOwner` (posé par `connect()` public, rendu par `disconnect()`) — le noyau et
+`NodefonyProvider` gardent leur socket. `acquire` ouvre par `open()` privé, qui ne prend pas la
+propriété. `disconnect()` inchangé. Tests `NodefonySocketAcquire.test.ts` (7, gardes débranchées).
+
 **Canaux de plateforme typés** : étendre `IPlatformRealtimeContract` (`nodefony/client`,
 `realtime/platformContract.ts`) — `serverToClient: PlatformServerToClient & { …les siens }`.
 `nodefony:socket` y livre `RealtimeHealthReport` (`IRealtimeClusterHealth | IRealtimeHealth`,
