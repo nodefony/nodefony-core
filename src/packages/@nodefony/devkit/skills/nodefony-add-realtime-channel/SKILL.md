@@ -84,25 +84,9 @@ client, il attend puis expire. Un canal qui « ne répond jamais » se cherche d
 réseau. Canal public voulu : une zone au pattern ÉNUMÉRÉ terminé par `(/|$)` (skill
 `nodefony-protect-route`), jamais `anonymous` remis sur `main`.
 
-🔴 **Une socket ne sert QUE les canaux du contrôleur qui porte sa route WebSocket** : ouverte sur
-`/api/arena/realtime`, `room:42` est refusé (`unknown`). Une socket par page : regroupe les canaux
-dans un même contrôleur. Seul `user:<id>` est fourni par toutes.
-
-🔴 **Deux zones du pare-feu ne se parlent pas par la socket — le SERVEUR fait passer.** Une socket
-entrée par la zone `maison` ne lit jamais un canal de la zone `admin` : la preuve plus forte
-qu'`admin` peut exiger serait contournée par un cookie entré ailleurs. Pour faire traverser une
-information, un service écoute le canal source et republie ce qui doit passer dans un canal de
-l'autre zone, qui garde sa propre politique :
-
-```ts
-const hub = getRealtimeHub();
-hub.listen("net:alerts", (alert) => {
-  hub.publish("maison:alerts", summarize(alert)); // seul le résumé traverse
-});
-```
-
-`listen` est une écoute passive : il ne fait pas exister le canal pour les autres. Sinon, le
-navigateur ouvre une socket par zone, ou la configuration met les deux routes dans la même zone.
+🔴 **Une socket ne sert QUE les canaux du contrôleur qui porte sa route WebSocket** (`room:42` sur
+`/api/arena/realtime` → `unknown`) : regroupe-les dans un contrôleur ; seul `user:<id>` est servi
+par toutes. Zones (rôles, noms réservés, relais) : [`references/zones.md`](references/zones.md).
 
 **N'écris ni `new WebSocket(...)` côté serveur, ni `ws.on(...)`, ni un `WebSocketServer`** : tu
 perdrais le routage par canal, l'identité partagée avec HTTP, la reconnexion et la contre-pression.
@@ -303,15 +287,6 @@ clé refuse le démarrage en nommant la classe et le canal. Les axes se cumulent
   canal que tout le monde lit et que seuls certains écrivent se déclare donc deux fois, lecture
   ouverte et écriture gardée. Deux déclarations contradictoires d'une même sorte sur un nom
   refusent le démarrage.
-- **Sans décision de RÔLE, les rôles de la ZONE s'appliquent** — comme une route HTTP sans
-  `@IsGranted`. Une socket ouverte par une zone qui exige `ROLE_ADMIN` ne lit, n'écrit et
-  n'appelle rien qui ne porte pas lui-même `roles` : un `ROLE_USER` y est refusé même sur un canal
-  sans politique. Une politique `roles: [...]` tranche à la place de la zone ; `authenticated`,
-  `scopes`, `allow` ou `roles: []` ne tranchent pas le rôle, la zone s'y ajoute.
-- **`subscribe`, `unsubscribe`, `ping` et `api.request` sont RÉSERVÉS** : ce sont les noms du
-  protocole. Une **entrée** (`@RealtimeInbound`) qui en porte un est ignorée, avec une ERROR au
-  démarrage qui demande de la renommer — la notification `ping` est le battement, elle passe sans
-  contrôle. Une **action** de même nom reste permise : c'est une requête, jugée.
 - **Une entrée sous un AUTRE nom n'hérite PAS de la politique du canal qu'elle vise** :
   `@RealtimeInbound("room:send")` ne reçoit pas l'`allow` de `room:*` — elle vérifie l'appartenance
   elle-même, par le MÊME service que l'admission (ou devient une route, §3).
