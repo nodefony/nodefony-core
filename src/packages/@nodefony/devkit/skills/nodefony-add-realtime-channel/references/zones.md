@@ -21,6 +21,26 @@ première demande de cette connexion, jamais à l'ouverture. Ce qui reste à SA 
 
 Un refus `unknown` en développement dit, quand c'est le cas, dans quelle zone le canal est servi.
 
+**Le voir avant de le supposer** : `npx nodefony inspect realtime [filtre]` rend, nom par nom, la
+zone, la serrure (`lock`) et la portée (`reach`) — `--json` pour toutes les colonnes, le
+contrôleur et ses routes compris. La serrure vient du verrou lui-même : `rôles de la zone X` quand
+la zone tranche le rôle, `rôles X` quand le nom le tranche, `libre` quand rien ne garde.
+
+| `reach`                          | Ce que ça veut dire                                                |
+| -------------------------------- | ------------------------------------------------------------------ |
+| `toute la zone`                  | toute socket ouverte par une route de la zone l'atteint            |
+| `sa route : seul de sa zone`     | aucun autre contrôleur temps réel dans la zone : rien à partager   |
+| `sa route : garde propre`        | `@IsGranted`/`@RequireScope`/`@RequireAuthentication` sur sa route |
+| `sa route : paramètres`          | route WebSocket à paramètres : sa zone dépend de la requête        |
+| `sa route : hors pare-feu`       | route en `bypassFirewall`                                          |
+| `sa route : deux zones`          | ses routes WebSocket tombent dans deux zones                       |
+| `sa route : zone non calculable` | zone d'hôte, ou configuration du pare-feu invalide                 |
+| `sa route : initialize()`        | la classe définit `initialize()`                                   |
+| `sa route : nom en double`       | un autre contrôleur de la zone déclare le même nom (ERROR au boot) |
+| `sa route : fabrique surchargée` | motif d'une classe qui surcharge `createRealtimeChannel`           |
+| `sa route : protocole`           | entrée au nom du protocole (`ping`…), retirée                      |
+| `injoignable : aucune route WS`  | contrôleur temps réel sans route `WEBSOCKET`                       |
+
 ## 1. Les rôles de la zone s'appliquent au temps réel
 
 - **Sans décision de RÔLE, les rôles de la ZONE s'appliquent** — comme une route HTTP sans

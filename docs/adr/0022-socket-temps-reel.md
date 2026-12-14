@@ -1265,17 +1265,39 @@ par laquelle elle est entrée, pas le contrôleur de sa route.**
 - **Hors de toute zone**, ou sans module de sécurité, les contrôleurs partagent la socket — leurs
   canaux sont déjà publics ; le plancher de plateforme (`nodefony:*`) reste.
 - **Détails tranchés** :
-  - un contrôleur dont la route WebSocket porte une garde propre (`@IsGranted`…) n'est joignable
-    que par **sa** route : sa porte a un vigile de plus que la zone ;
-  - un contrôleur dont la zone n'est pas calculable au démarrage (chemin à paramètres, routes
-    WebSocket dans deux zones) n'est joignable que par sa route ;
-  - un nom de canal ou d'action déclaré par deux contrôleurs d'une même zone refuse le démarrage,
-    en nommant les deux fichiers ;
+  - **seuls les noms DÉCORÉS se partagent** (`@RealtimeChannel`, `@RealtimeAction`,
+    `@RealtimeInbound`) : ils se lisent sur la classe au démarrage. Un nom produit par une
+    surcharge (`realtimeActions()`, `createRealtimeChannel`) ne se connaît qu'en instanciant la
+    classe — il ne sert que **sa** route ; une classe qui surcharge `createRealtimeChannel` ne
+    partage pas ses motifs ;
+  - un contrôleur dont la route WebSocket porte une garde propre (`@IsGranted`, `@RequireScope`,
+    `@RequireAuthentication`) n'est joignable que par **sa** route : sa porte a un vigile de plus
+    que la zone ;
+  - un contrôleur dont la zone n'est pas calculable au démarrage n'est joignable que par sa route :
+    chemin à paramètres, routes WebSocket dans deux zones, route hors pare-feu
+    (`bypassFirewall`), zone que le chemin seul ne décide pas (hôte, configuration du pare-feu
+    invalide) ; de même une classe qui définit `initialize()`, qu'une trame n'attend pas ;
+  - **l'exclusion est symétrique** : un contrôleur qui n'est joignable que par sa route ne joint
+    pas non plus les autres — sa socket ne sert que lui ;
+  - un nom de canal, d'action ou d'entrée déclaré par deux contrôleurs d'une même zone **sort du
+    partage** : chacun le garde pour sa route, et le démarrage le signale en ERROR en nommant les
+    deux contrôleurs (`src/packages/@nodefony/realtime/nodefony/src/server/zoneDirectory.ts#buildZoneDirectory`).
+    Le démarrage n'est pas bloqué — amendement du texte initial (« refuse le démarrage ») : une
+    règle trop stricte se retire et avertit, et la retirer ne fait rien perdre, puisque chaque nom
+    reste servi par sa route. Idem pour deux motifs de même poids ;
+  - **une entrée admise d'office n'ouvre pas l'action voisine de même nom** : le raccourci
+    « entrée déjà admise » saute le verrou ; une REQUÊTE du même nom, servie par un autre
+    contrôleur de la zone, le traverse donc toujours
+    (`src/packages/@nodefony/realtime/nodefony/src/server/frameAdmission.ts#canAdmit`) — attaque
+    trouvée en écrivant le partage, fermée avant livraison ;
   - un contrôleur par classe et par connexion, créé **au premier usage**, jamais N à l'ouverture ;
   - le binaire brut, non routé (§3), reste au contrôleur de la porte ; le codec est négocié une fois
     par connexion et partagé ;
   - ce qui n'est pas vu bloque : l'accueil annonce ce que la zone permet, un refus en
-    développement nomme les deux zones, `nodefony inspect` montre canal → zone → serrure ;
+    développement nomme la zone qui sert le canal, `nodefony inspect realtime [filtre]` montre
+    canal → zone → serrure, et pourquoi un nom ne sert que sa route. La serrure y est décrite par
+    le verrou lui-même (`roleDecidedBy`, `src/packages/@nodefony/security/nodefony/src/realtime/frameAuthorizer.ts#buildFrameAuthorizer`),
+    jamais par une seconde écriture de sa règle ;
   - côté client, la socket est partagée avec un compte d'utilisateurs (`acquire` / `release`),
     `disconnect()` inchangé, les contrats se composent.
 - **La zone se juge par SORTE de trame** (`src/packages/@nodefony/realtime/nodefony/src/server/frameAdmission.ts#namesApplicationAccess`) :
@@ -1300,6 +1322,17 @@ par laquelle elle est entrée, pas le contrôleur de sa route.**
     la zone est une étape à part, qui ne lit si le nom tranche le rôle que sur le chemin du refus. Trame complète (§9, `micro-realtime-frame-ab.mjs`, `--runs 15`, deux passages) : `inbound`
     +0,7 à +2,8 %, même signe, sous le seuil de 5 % ; `notify`, `binary`, `publish` changent de signe d'un
     passage à l'autre — bruit.
+  - **partage** — calculé une fois au démarrage
+    (`src/packages/@nodefony/realtime/nodefony/src/server/zoneDirectory.ts#buildZoneDirectory`) ;
+    la poignée de main paie une lecture de `Map` (`RealtimeHub.ts#RealtimeHub.zoneDoorOf`),
+    rien quand la zone ne compte qu'un contrôleur. Une action voisine est résolue au PREMIER appel
+    de son nom puis enregistrée (`src/nodefony/src/realtime/JsonRpcPeer.ts#JsonRpcPeer.handleRequest`),
+    le contrôleur voisin créé au premier usage et retenu sur la connexion. Trame complète
+    (`micro-realtime-frame-ab.mjs`, `--runs 15`, deux passages) : `inbound` −1,4 / −1,4 %,
+    `notify` +1,4 / −1,9 %, `binary` +0,4 / +0,6 %, `publish` (25 runs) −4,4 / −0,9 % ; verrou
+    seul (`micro-frame-authorizer.mjs --zone`) de signes contraires d'un passage à l'autre —
+    bruit. Mémoire : le voisin part avec la connexion (gate `wsZoneSibling`, 0,29 Ko retenu par
+    connexion, aucun scope résiduel).
   - **Accepté par l'auteur le 2026-12-14.** Juger la zone une fois à l'ouverture rendrait l'appel
     gratuit, mais ajoute au hub un point de branchement public : il se décidera avec l'écart des
     actions, pas avant.
@@ -1320,9 +1353,15 @@ par laquelle elle est entrée, pas le contrôleur de sa route.**
 - **Gardé par** : `src/packages/@nodefony/realtime/nodefony/tests/integration/realtimeFirewallWiring.e2e.test.ts`
   (canal, action et entrée sans politique en zone à rôles ; action et entrée nommées `ping`),
   `…/tests/unit/RealtimeHubSecurity.test.ts` (zone remise par sorte de trame),
-  `src/packages/@nodefony/security/tests/unit/realtimeZoneRoles.test.ts` — chacun vu rouge en
-  débranchant ; le partage par zone aura ses bancs avec le serveur, et le banc du Pi (5 sockets
-  contre 1 : mémoire, reconnexion) en est le critère de validation.
+  `src/packages/@nodefony/security/tests/unit/realtimeZoneRoles.test.ts` ; pour le partage,
+  `…/realtime/nodefony/tests/unit/zoneDirectory.test.ts` (regroupement, doublons, motifs,
+  raisons d'exclusion), `…/security/tests/unit/zoneOfPath.test.ts` (zone d'un chemin),
+  `…/realtime/nodefony/tests/unit/frameAdmission.attack.test.ts` (entrée admise contre action
+  voisine), le même e2e (canal, action et entrée d'un voisin ; rôles de zone ; autre zone ;
+  `inspect realtime`) et le gate mémoire `wsZoneSibling`
+  (`src/packages/@nodefony/http/nodefony/tests/http/memory.test.ts`) — chacun vu rouge en
+  débranchant. Le banc du Pi (5 sockets contre 1 : mémoire, reconnexion) reste le critère de
+  validation en usage réel.
 
 ### Normes
 

@@ -148,6 +148,7 @@ npx nodefony inspect modules --json    # modules CHARGÉS — pas ceux que le ma
 npx nodefony inspect entities --json   # entités déclarées à l'ORM
 npx nodefony inspect stores --json     # où sont RÉELLEMENT écrites les données (sessions, cache…)
 npx nodefony inspect graph --json      # graphe des entités et de leurs relations
+npx nodefony inspect realtime --json   # temps réel : canal → zone → serrure, portée de chaque nom
 ```
 
 Ces commandes bootent l'application **sans ouvrir un seul port** et rendent exactement ce que sert

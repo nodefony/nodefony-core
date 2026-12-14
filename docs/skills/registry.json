@@ -7411,8 +7411,8 @@
       ],
       "description": "Interroge le dépôt Nodefony par TROIS voies : le graphe symbolique pour les relations de CODE (qui étend, implémente ou importe un symbole ; où il est défini ; signature d'une méthode), la commande `nodefony inspect` pour l'état RÉEL d'une application (routes montées, services, config effective et provenance de chaque valeur), et le serveur MCP de Nodefony quand la session y est branchée — mêmes réponses par outils, sans boot, si l'application tourne. Donne aussi le diff propre. Déclencheurs : \"qui étend cette classe ?\", \"qui implémente cette interface ?\", \"qui utilise ce symbole ?\", \"où est défini X ?\", \"trouver les consommateurs\", \"analyse d'impact avant refactor\", \"quels paramètres prend cette méthode ?\", \"lire une méthode\", \"plan de ce fichier\", \"montre la config de ce module\", \"quelles routes expose ce module\", \"ce service est-il enregistré ?\", \"qu'est-ce que j'ai modifié ?\", \"graphe symbolique\", \"interroge l'application qui tourne\", \"demande au serveur MCP\", \"carte de visite de l'application\".",
       "cost": {
-        "bodyLines": 322,
-        "approxTokens": 4888
+        "bodyLines": 323,
+        "approxTokens": 4913
       },
       "requires": [],
       "resources": {
@@ -7524,7 +7524,7 @@
           {
             "key": "corps < 500 lignes",
             "ok": true,
-            "detail": "322",
+            "detail": "323",
             "advisory": true
           }
         ]
@@ -14326,8 +14326,8 @@
       ],
       "description": "Conduit une tâche de développement de bout en bout dans une application Nodefony — comprendre le code en place, choisir la bonne façade, générer plutôt qu'écrire à la main, retrouver la référence installée qu'une recherche ordinaire ne voit pas, puis prouver que c'est fait — et se charge AVANT la première modification, quelle que soit la tâche. Les gestes spécialisés ont leur propre skill (ressource REST, service, canal temps réel, garde de route, migration de schéma, écran vu au navigateur) ; celui-ci porte la conduite commune, les pièges du serveur et du front, et dit lequel prendre. Déclencheurs : \"je veux ajouter une fonctionnalité\", \"comment on code dans ce framework\", \"par où je commence\", \"où est la doc de ça\", \"comment ça marche ici\", \"avant de coder\", \"est-ce que j'écris ça à la main\", \"comment vérifier que c'est bon\", \"mon changement est-il fini\", \"je ne trouve rien sur ce sujet\", \"ce n'est pas documenté\", \"je touche au frontend\", \"mon composant charge des données\", \"mon écran n'affiche rien\".",
       "cost": {
-        "bodyLines": 499,
-        "approxTokens": 8787
+        "bodyLines": 500,
+        "approxTokens": 8812
       },
       "requires": [],
       "resources": {
@@ -14438,8 +14438,8 @@
           },
           {
             "key": "corps < 500 lignes",
-            "ok": true,
-            "detail": "499",
+            "ok": false,
+            "detail": "500",
             "advisory": true
           }
         ]

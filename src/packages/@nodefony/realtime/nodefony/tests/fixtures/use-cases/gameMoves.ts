@@ -81,7 +81,7 @@ export class ArenaService extends Service {
   }
 }
 
-// Sa socket : `/api/arena/realtime` (préfixe + route). Elle ne sert que les canaux déclarés ici.
+// Sa socket : `/api/arena/realtime` (préfixe + route). Elle joint aussi les contrôleurs de sa zone.
 @controller("/api/arena")
 export class ArenaRealtime extends RealtimeController {
   // Instancié PAR CONNEXION : l'état du jeu ne peut pas vivre dans `this`. Il

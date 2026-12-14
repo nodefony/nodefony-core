@@ -3,7 +3,7 @@ import type { ContextType } from "@nodefony/http";
 import { RealtimeChannel, RealtimeController } from "../../../../index";
 import type { RealtimePublish } from "../../../../index";
 
-// Sa socket : `/api/board/realtime` (préfixe + route). Elle ne sert que les canaux déclarés ici.
+// Sa socket : `/api/board/realtime` (préfixe + route). Elle joint aussi les contrôleurs de sa zone.
 @controller("/api/board")
 export class BoardRealtime extends RealtimeController {
   /** Cadence du tableau : une publication par seconde, quel que soit le nombre d'écrans. */

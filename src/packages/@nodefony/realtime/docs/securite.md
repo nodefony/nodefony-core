@@ -22,7 +22,7 @@ tags:
   ]
 version: "doc"
 status: stable
-updated: 2026-07-19
+updated: 2026-12-14
 source: "src/packages/@nodefony/realtime/docs/securite.md"
 ---
 
@@ -868,6 +868,60 @@ l'alerte. Le test ne prouve pas que le canal est fermé — il prouve que le fra
 > **rien** : le registre `#channelPolicies` reste vide, la condition est fausse, et les planchers
 > système restent pourtant non appliqués. La détection couvre le risque métier, pas le risque
 > plateforme.
+
+### 🏠 La zone d'entrée — jusqu'où une socket atteint, et ses rôles
+
+Une socket est ouverte par la route WebSocket d'un contrôleur, mais elle ne s'arrête pas à lui :
+elle atteint les canaux, actions et entrées **décorés** de tous les contrôleurs temps réel dont la
+route est dans **la même zone du pare-feu** (ADR-0022 §11). Une page n'ouvre donc qu'une socket par
+zone, sans rien déclarer de plus : le regroupement est celui que `areas` écrit déjà.
+
+Chaque trame passe deux marches, dans cet ordre :
+
+1. **La zone** — le nom est-il servi par un contrôleur de la zone d'entrée ? Sinon `unknown`, la
+   même réponse qu'un canal éteint : aucun oracle sur ce qui existe ailleurs.
+2. **La serrure** — la politique du nom (`roles`, `authenticated`, `scopes`, `allow`). Si elle
+   ne tranche pas le RÔLE, les rôles de la zone s'y ajoutent, exactement comme sur une route HTTP
+   de la zone sans `@IsGranted`.
+
+| Demande, socket ouverte par `/api/maison/ampli` | Servi par         | Serrure                      | `ROLE_USER`  |
+| ----------------------------------------------- | ----------------- | ---------------------------- | ------------ |
+| `tv:state` (canal sans politique)               | Tv, zone maison   | rôles de la zone             | ✅           |
+| `tv:power` (action `roles: ["ROLE_PARENT"]`)    | Tv, zone maison   | la politique du nom          | ❌           |
+| `logs:stream`                                   | Admin, zone admin | — (hors de la zone d'entrée) | ❌ `unknown` |
+
+**Restent à leur seule route** — ils ne sont joints que par elle, et leur socket ne joint qu'eux :
+un contrôleur dont la route WebSocket porte sa propre garde (`@IsGranted`, `@RequireScope`,
+`@RequireAuthentication`), une route à paramètres ou hors pare-feu, des routes dans deux zones,
+une zone que le chemin seul ne décide pas (hôte), une classe qui définit `initialize()` ; et, nom
+par nom, ce qu'une surcharge produit (`realtimeActions()`, `createRealtimeChannel`) ou ce que
+deux contrôleurs de la zone déclarent sous le même nom (ERROR au démarrage, qui nomme les deux).
+Le registre se calcule une fois au démarrage
+(`zoneDirectory.ts#buildZoneDirectory`) ; la poignée de main n'en paie qu'une lecture.
+
+**Entre deux zones, c'est le serveur qui relaie.** Une socket entrée par `maison` ne lit jamais un
+canal d'`admin` : la preuve plus forte qu'`admin` peut exiger serait contournée par un cookie entré
+ailleurs. Un service écoute le canal source (`hub.listen`) et republie ce qui doit traverser dans un
+canal de l'autre zone (`hub.publish`), qui garde sa propre règle. Sinon, une socket par zone.
+
+**Le voir, plutôt que le déduire** — `npx nodefony inspect realtime [filtre]` rend, nom par nom,
+la zone, la serrure et la portée (`toute la zone`, ou la raison de la seule route) :
+
+```text
+  name         zone    lock                         reach                     kind
+  tv:state     maison  rôles de la zone ROLE_USER   toute la zone             canal
+  tv:power     maison  rôles ROLE_PARENT            toute la zone             action
+  chat:online  —       authentifié · garde de la r… sa route : garde propre   canal
+  logs:stream  admin   rôles de la zone ROLE_ADMIN  sa route : seul de sa zone canal
+```
+
+La serrure y est décrite par le verrou lui-même (`frameAuthorizer.ts#buildFrameAuthorizer`,
+`roleDecidedBy`), jamais par une copie de sa règle ; `--json` rend toutes les colonnes.
+
+> [!CAUTION]
+> **Une entrée admise d'office n'ouvre pas l'action voisine du même nom.** Une entrée dont le
+> verdict est retenu saute le verrou aux trames suivantes ; une REQUÊTE portant le même nom, servie
+> par un autre contrôleur de la zone, le traverse donc toujours (`frameAdmission.ts#canAdmit`).
 
 ### Ce que le refus laisse voir
 

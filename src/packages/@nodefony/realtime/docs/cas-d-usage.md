@@ -49,10 +49,13 @@ entrées. C'est la forme que produit la commande :
 npx nodefony create controller Arena --kind realtime   # sert /api/arena/realtime
 ```
 
-> ⚠️ **Une socket ne sert que les canaux du contrôleur qui porte sa route.** Pour `room:*`, le
-> navigateur ouvre `/api/room/realtime` : ouverte sur un autre contrôleur, la socket refuse
-> `room:42` (`unknown`). Pour qu'une page n'ouvre qu'une socket, regroupez ses canaux dans un même
-> contrôleur. Seul `user:<id>` est fourni par toutes.
+> ⚠️ **Une socket joint les contrôleurs temps réel de SA zone du pare-feu, pas au-delà.** Pour
+> `room:*`, le navigateur ouvre `/api/room/realtime`, ou la route WebSocket d'un autre contrôleur
+> temps réel de la même zone : une socket suffit pour toute la zone. Ouverte par une route d'une
+> AUTRE zone, elle refuse `room:42` (`unknown`). Restent à leur seule route : un contrôleur à garde
+> propre (`@IsGranted`), à route paramétrée, ou un nom déclaré par deux contrôleurs de la zone —
+> `npx nodefony inspect realtime` dit, nom par nom, jusqu'où une socket l'atteint, et pourquoi.
+> Seul `user:<id>` est fourni par toutes.
 
 Chaque exemple range ses responsabilités de la même façon, parce qu'un contrôleur temps réel est
 instancié **par connexion** : rien de partagé ne peut vivre dans `this`.
@@ -178,7 +181,7 @@ export class ArenaService extends Service {
   }
 }
 
-// Sa socket : `/api/arena/realtime` (préfixe + route). Elle ne sert que les canaux déclarés ici.
+// Sa socket : `/api/arena/realtime` (préfixe + route). Elle joint aussi les contrôleurs de sa zone.
 @controller("/api/arena")
 export class ArenaRealtime extends RealtimeController {
   // Instancié PAR CONNEXION : l'état du jeu ne peut pas vivre dans `this`. Il
@@ -492,7 +495,7 @@ export class MatchAdmission extends Service implements IChannelAdmission {
   }
 }
 
-// Sa socket : `/api/match/realtime` (préfixe + route). Elle ne sert que les canaux déclarés ici.
+// Sa socket : `/api/match/realtime` (préfixe + route). Elle joint aussi les contrôleurs de sa zone.
 @controller("/api/match")
 export class MatchRealtime extends RealtimeController {
   // Instancié PAR CONNEXION : les parties vivent dans le service, le même pour tous.
@@ -728,8 +731,8 @@ export class RoomAdmission extends Service implements IChannelAdmission {
 }
 
 // La socket de CE contrôleur s'ouvre sur `/api/room/realtime` : le préfixe de la
-// classe, puis le chemin de sa route WebSocket. Seuls les canaux déclarés ICI y
-// sont servis — une socket ouverte ailleurs ne connaît pas `room:*`.
+// classe, puis le chemin de sa route WebSocket. Elle sert `room:*`, et les canaux
+// des autres contrôleurs temps réel de sa zone du pare-feu — pas au-delà.
 @controller("/api/room")
 export class RoomRealtime extends RealtimeController {
   // Instancié PAR CONNEXION : ce qui est partagé entre membres vit dans le
@@ -1007,7 +1010,7 @@ import {
   getRealtimeHub,
 } from "@nodefony/realtime";
 
-// Sa socket : `/api/sensor/realtime` (préfixe + route). Elle ne sert que les canaux déclarés ici.
+// Sa socket : `/api/sensor/realtime` (préfixe + route). Elle joint aussi les contrôleurs de sa zone.
 @controller("/api/sensor")
 export class SensorRealtime extends RealtimeController {
   constructor(context: ContextType) {
@@ -1176,7 +1179,7 @@ import type { ContextType } from "@nodefony/http";
 import { RealtimeChannel, RealtimeController } from "@nodefony/realtime";
 import type { RealtimePublish } from "@nodefony/realtime";
 
-// Sa socket : `/api/board/realtime` (préfixe + route). Elle ne sert que les canaux déclarés ici.
+// Sa socket : `/api/board/realtime` (préfixe + route). Elle joint aussi les contrôleurs de sa zone.
 @controller("/api/board")
 export class BoardRealtime extends RealtimeController {
   /** Cadence du tableau : une publication par seconde, quel que soit le nombre d'écrans. */
@@ -1506,7 +1509,7 @@ export class TaskAdmission extends Service implements IChannelAdmission {
   }
 }
 
-// Sa socket : `/api/task/realtime` (préfixe + route). Elle ne sert que les canaux déclarés ici.
+// Sa socket : `/api/task/realtime` (préfixe + route). Elle joint aussi les contrôleurs de sa zone.
 @controller("/api/task")
 export class TaskRealtime extends RealtimeController {
   // Instancié PAR CONNEXION : les tâches vivent dans le service, le même pour tous.

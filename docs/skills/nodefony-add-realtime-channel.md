@@ -74,7 +74,7 @@ Détail déporté hors du corps — chargé seulement quand la tâche l'exige (d
 | --- | --- | --: |
 | `references/contrat.md` | Un contrat, déclaré UNE fois — typer les deux bouts | 23 |
 | `references/production.md` | Ce qui ne se voit qu'en production — plusieurs serveurs, réseau, révocation, charge | 143 |
-| `references/zones.md` | Zones du pare-feu et temps réel — qui joint quoi, et comment traverser | 55 |
+| `references/zones.md` | Zones du pare-feu et temps réel — qui joint quoi, et comment traverser | 75 |
 
 
 ## Conformité au standard Agent Skills

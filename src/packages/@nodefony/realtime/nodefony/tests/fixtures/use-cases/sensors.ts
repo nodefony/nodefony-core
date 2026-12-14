@@ -7,7 +7,7 @@ import {
   getRealtimeHub,
 } from "../../../../index";
 
-// Sa socket : `/api/sensor/realtime` (préfixe + route). Elle ne sert que les canaux déclarés ici.
+// Sa socket : `/api/sensor/realtime` (préfixe + route). Elle joint aussi les contrôleurs de sa zone.
 @controller("/api/sensor")
 export class SensorRealtime extends RealtimeController {
   constructor(context: ContextType) {
