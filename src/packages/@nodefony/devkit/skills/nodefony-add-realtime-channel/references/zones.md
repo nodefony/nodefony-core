@@ -19,15 +19,9 @@
 
 Une socket entrée par la zone `maison` ne lit jamais un canal de la zone `admin` : la preuve plus forte
 qu'`admin` peut exiger serait contournée par un cookie entré ailleurs. Pour faire traverser une
-information, un service écoute le canal source et republie ce qui doit passer dans un canal de
-l'autre zone, qui garde sa propre politique :
-
-```ts
-const hub = getRealtimeHub();
-hub.listen("net:alerts", (alert) => {
-  hub.publish("maison:alerts", summarize(alert)); // seul le résumé traverse
-});
-```
+information, un service écoute le canal source (`getRealtimeHub().listen("net:alerts", …)`)
+et republie ce qui doit passer dans un canal de l'autre zone (`hub.publish("maison:alerts", résumé)`),
+qui garde sa propre politique : seul le résumé traverse.
 
 `listen` est une écoute passive : il ne fait pas exister le canal pour les autres. Sinon, le
 navigateur ouvre une socket par zone, ou la configuration met les deux routes dans la même zone.
