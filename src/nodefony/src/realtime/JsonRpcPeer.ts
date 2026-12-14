@@ -411,6 +411,18 @@ export interface IJsonRpcPeerHooks<
       ) => boolean)
     | undefined;
   /**
+   * Fournit, au premier appel, le gestionnaire d'une action que le pair ne
+   * connaît pas — le pair l'enregistre et ne redemande plus. Rien n'est payé
+   * par une action enregistrée : le crochet n'est lu que sur le chemin
+   * « méthode introuvable ». `undefined` rendu = `-32601`, comme sans crochet.
+   *
+   * Sert au serveur temps réel : une socket atteint les actions des autres
+   * contrôleurs de sa zone, dont l'instance n'est créée qu'à leur premier
+   * appel (ADR-0022 §11). Appelé APRÈS `beforeDispatch`, qui a jugé la trame.
+   */
+  resolveAction?:
+    ((method: string) => RpcActionHandler | undefined) | undefined;
+  /**
    * **Seam audit 5/5 (P13 → P6.14)** — fire-and-forget sur évènements
    * protocolaires notables (cf {@link FrameAuditReason}). Sync (pas de
    * back-pressure : un audit lent ne doit pas ralentir le pipeline RPC).
@@ -1184,13 +1196,30 @@ export class JsonRpcPeer<
     }
   }
 
+  /**
+   * Action fournie tard par {@link IJsonRpcPeerHooks.resolveAction}, enregistrée
+   * pour les appels suivants. Chemin froid : une action inconnue seulement.
+   */
+  private resolveLateAction(method: string): RpcActionHandler | undefined {
+    const resolve = this.opts.resolveAction;
+    if (resolve === undefined) return undefined;
+    const late = resolve(method);
+    if (late !== undefined)
+      (this.actions ??= new Map<string, RpcActionHandler | CallHandler>()).set(
+        method,
+        late,
+      );
+    return late;
+  }
+
   private handleRequest(
     id: JsonRpcId,
     method: string,
     params: unknown,
     rawFrame: unknown,
   ): void {
-    const handler = this.actions?.get(method);
+    let handler = this.actions?.get(method);
+    handler ??= this.resolveLateAction(method);
     if (!handler) {
       this.opts.onFrameAudit?.("method_not_found", rawFrame, this);
       this.emit(

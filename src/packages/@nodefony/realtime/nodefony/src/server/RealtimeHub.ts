@@ -44,7 +44,7 @@ import type {
 } from "nodefony";
 import { AdmissionBudget, type IAdmissionLimits } from "./admissionBudget";
 import type { IChannelAdmissionRule } from "./connectionAdmission";
-import { dropRetainedVerdicts } from "./frameAdmission";
+import { dropRetainedVerdicts, namesApplicationAccess } from "./frameAdmission";
 import type { IRealtimeConnectionState } from "../../interfaces/IRealtimeConnectionState";
 import { DEFAULT_ACTION_POLICY } from "../../decorators/realtimeDecorators";
 import {
@@ -57,6 +57,7 @@ import {
   type IPolicyDeclaration,
 } from "./channelPolicyResolution";
 import { frameRateRejectedTotal } from "@nodefony/http";
+import type { ISecurityZone } from "@nodefony/http";
 import type {
   ContractServerEmit,
   EventNames,
@@ -92,6 +93,7 @@ import type {
 import type { IRealtimeHandshake } from "../../interfaces/IRealtimeHandshake";
 import type { IRealtimeToken } from "../../interfaces/IRealtimeToken";
 import { ANONYMOUS_REALTIME_TOKEN } from "./AnonymousRealtimeToken";
+import type { IZoneDoorView, RealtimeZoneDirectory } from "./zoneDirectory";
 
 /**
  * Fonction de filtrage Origin — `true` = upgrade autorisée. Posée par
@@ -122,14 +124,37 @@ export type OriginGuard = (origin: string | undefined) => boolean;
  * verrou sait la rédiger (`null` sinon). Lu après un refus seulement
  * ({@link RealtimeHub.explainDenial}) — jamais sur le trajet d'une trame
  * acceptée. Elle va au journal du serveur, et au client hors production.
+ *
+ * `zone` : la zone du pare-feu par laquelle la connexion est entrée, quand
+ * elle exige des rôles ({@link RealtimeHub.setZoneForPeer}) ; `null` sinon. Un
+ * verrou d'une version antérieure l'ignore. Remise aux seules trames qui nomment
+ * un accès de l'application (`frameAdmission.ts#namesApplicationAccess`).
+ *
+ * `roleDecidedBy` : QUI tranche le rôle d'un nom — une règle système, la
+ * politique du nom, ou les rôles de la zone d'entrée ({@link RealtimeRoleAuthority}).
+ * Lu par l'introspection seulement (`nodefony inspect realtime`), jamais par
+ * une trame : c'est le verrou qui décrit sa propre règle, sans seconde copie.
  */
 export type FrameAuthorizer = ((
   frame: unknown,
   token: IRealtimeToken,
+  zone?: ISecurityZone | null,
 ) => boolean) & {
   readonly judgesWrite?: true;
   readonly explain?: (frame: unknown, token: IRealtimeToken) => string | null;
+  readonly roleDecidedBy?: (
+    name: string,
+    writing: boolean,
+  ) => RealtimeRoleAuthority;
 };
+
+/**
+ * Qui tranche le RÔLE exigé pour un nom temps réel : une règle système de la
+ * plateforme (`system`), la clause `roles` de la politique du nom (`name`),
+ * ou à défaut les rôles de la zone par laquelle la connexion est entrée
+ * (`zone`, ADR-0022 §11).
+ */
+export type RealtimeRoleAuthority = "system" | "name" | "zone";
 
 interface RegisteredAuthenticator {
   readonly matcher: ICompiledRealtimeMatcher;
@@ -341,6 +366,26 @@ export type ChannelFactory = (
   publish: RealtimePublish,
 ) => (() => void) | IRealtimeChannelProvider | null;
 
+/**
+ * La route qui demande un canal pour un client : sa clé (la classe de son
+ * contrôleur) et ce qu'elle DÉCLARE servir.
+ *
+ * Le hub partage un producteur par canal entre toutes les connexions. Sans
+ * cette marque, un canal ouvert par une route gardée (zone du pare-feu) se
+ * lisait ensuite par n'importe quelle autre route temps réel — et la réponse
+ * dépendait de l'historique du processus. Avec elle, un client ne rejoint un
+ * canal vivant que si sa route l'a ouvert, ou le déclare elle-même.
+ */
+export interface IChannelOrigin {
+  /** Identité de la route : la classe de son contrôleur. */
+  readonly key: object;
+  /**
+   * La route sert-elle ce canal par DÉCLARATION (nom exact ou motif décoré) ?
+   * Pure, sans effet : aucune fabrique n'est appelée pour répondre.
+   */
+  serves(channel: string): boolean;
+}
+
 interface ChannelState {
   /** dispose du provider partagé (`null` brièvement pendant la création). */
   dispose: (() => void) | null;
@@ -369,6 +414,15 @@ interface ChannelState {
    * personne n'ait dit que ce canal existait, sur un flux que rien ne produit.
    */
   owned: boolean;
+  /**
+   * Classe du contrôleur dont la FABRIQUE a produit le canal — c'est-à-dire la
+   * route qui le sert, et dont la garde (zone du pare-feu, jugée à la poignée
+   * de main) le couvre. `null` quand aucune route n'en répond : canal passif,
+   * ouvert par un service du serveur, ou servi par le hub lui-même (canal de
+   * plateforme, canal personnel `user:`). Lu au seul abonnement d'un client
+   * ({@link RealtimeHub.subscribeClient}), jamais par le fan-out.
+   */
+  origin: object | null;
   /** abonnés locaux (1 sink = 1 connexion). */
   sinks: Set<ChannelSink>;
   /**
@@ -665,6 +719,16 @@ export class RealtimeHub {
   // WeakMap : 0 fuite mémoire quand le peer est GC à la fermeture connexion.
   // Lazy : `null` tant qu'aucun token posé (cas mono-process non sécurisé).
   #peerTokens: WeakMap<JsonRpcPeer, IRealtimeToken> | null = null;
+  // Zone d'ENTRÉE de chaque connexion, quand elle exige des rôles (cf
+  // `setZoneForPeer`). `null` tant qu'aucune n'en exige : une application sans
+  // zone à rôles ne paie rien par trame.
+  #peerZones: WeakMap<JsonRpcPeer, ISecurityZone> | null = null;
+  /**
+   * Registre des zones temps réel (ADR-0022 §11), posé au démarrage du noyau ;
+   * `null` tant qu'il ne l'est pas — chaque connexion sert alors son seul
+   * contrôleur.
+   */
+  #zoneDirectory: RealtimeZoneDirectory | null = null;
 
   // Verrou de frame (seam #1 → P6). `null` = pas de politique → `runAuthorizer`
   // rend `true` immédiatement (bypass d'une comparaison). Le RealtimeController
@@ -807,7 +871,11 @@ export class RealtimeHub {
    * @param generation - génération d'appartenance rendue par `allow`
    *   (`{ generation }`), retenue sur ce membre et comparée par
    *   {@link evictUser} ; absente pour une admission par `true` ou sans `allow`.
-   * @returns `true` si abonné, `false` si canal inconnu ou fermé par le plancher.
+   * @param origin - la route qui demande : un canal VIVANT produit par une
+   *   autre route ne se rejoint que si celle-ci le déclare aussi. Absente, le
+   *   canal se rejoint sans condition de route (service, banc).
+   * @returns `true` si abonné, `false` si canal inconnu, fermé par le plancher,
+   *   ou servi par une autre route que celle qui le demande.
    */
   subscribeClient(
     channel: string,
@@ -816,6 +884,7 @@ export class RealtimeHub {
     buildFrame?: ChannelFrameBuilder,
     member?: RealtimeConnection,
     generation?: number,
+    origin?: IChannelOrigin,
   ): boolean {
     // 🔴 Un `*` désigne un MOTIF de politique, jamais un canal. Sans ce refus,
     // un client pourrait s'abonner littéralement à `chat:room:*` : le nom ne
@@ -846,7 +915,26 @@ export class RealtimeHub {
       );
       return false;
     }
-    if (!this.subscribe(channel, sink, factory, buildFrame)) return false;
+    if (origin !== undefined) {
+      // 🔴 Garde de ROUTE. Un canal vivant a déjà son producteur : la fabrique
+      // de CETTE route ne serait plus consultée, donc rien ne vérifierait que
+      // cette route le sert. Sans ce refus, la seule garde d'un canal sans
+      // politique propre — la zone du pare-feu sur la route qui le sert — se
+      // contournait par n'importe quelle autre route temps réel. La réponse est
+      // celle d'un canal éteint : aucun oracle sur ce que servent les autres.
+      const live = this.#channels?.get(channel);
+      if (
+        live !== undefined &&
+        live.origin !== null &&
+        live.origin !== origin.key &&
+        !origin.serves(channel)
+      )
+        return false;
+    }
+    if (
+      !this.#subscribe(channel, sink, factory, buildFrame, origin?.key ?? null)
+    )
+      return false;
     if (member !== undefined) {
       // Inscrit APRÈS l'abonnement réussi : un refus ne laisse aucune entrée.
       // `st` existe : `subscribe` vient de rendre `true` pour ce canal.
@@ -1019,6 +1107,22 @@ export class RealtimeHub {
     factory: ChannelFactory,
     buildFrame?: ChannelFrameBuilder,
   ): boolean {
+    return this.#subscribe(channel, sink, factory, buildFrame, null);
+  }
+
+  /**
+   * {@link subscribe}, en retenant la route dont la fabrique ouvre le canal.
+   *
+   * @param originKey - classe du contrôleur qui demande ; `null` pour un
+   *   service du serveur, qui n'est la route de personne.
+   */
+  #subscribe(
+    channel: string,
+    sink: ChannelSink,
+    factory: ChannelFactory,
+    buildFrame: ChannelFrameBuilder | undefined,
+    originKey: object | null,
+  ): boolean {
     const channels = (this.#channels ??= new Map<string, ChannelState>());
     let st = channels.get(channel);
     if (st) {
@@ -1035,7 +1139,7 @@ export class RealtimeHub {
       // fabrique — elle décide. Sink inscrit avant (même invariant qu'à la
       // création), et retiré si la fabrique ne connaît pas le canal.
       st.sinks.add(sink);
-      if (!this.#startProvider(st, channel, factory)) {
+      if (!this.#startProvider(st, channel, factory, originKey)) {
         st.sinks.delete(sink);
         return false;
       }
@@ -1060,6 +1164,7 @@ export class RealtimeHub {
       snapshot: null,
       pending: null,
       owned: false,
+      origin: null,
       sinks: singleSink(sink),
       members: null,
       generations: null,
@@ -1069,7 +1174,7 @@ export class RealtimeHub {
       forward: this.#isBroadcast(channel),
     };
     channels.set(channel, st);
-    if (!this.#startProvider(st, channel, factory)) {
+    if (!this.#startProvider(st, channel, factory, originKey)) {
       channels.delete(channel); // canal inconnu → rien créé, on nettoie
       return false;
     }
@@ -1104,6 +1209,7 @@ export class RealtimeHub {
       snapshot: null,
       pending: null,
       owned: false,
+      origin: null,
       sinks: singleSink(sink),
       members: null,
       generations: null,
@@ -1275,16 +1381,22 @@ export class RealtimeHub {
    * `owned`) : fabrique de l'abonné d'abord, registre des canaux SYSTÈME en
    * dernier recours. Chemin froid — une fois par canal ouvert.
    *
+   * @param originKey - route qui apporte la fabrique ; retenue seulement si
+   *   c'est SA fabrique qui produit le canal (cf `ChannelState.origin`).
    * @returns `false` = canal inconnu des deux ; l'état n'est pas touché.
    */
   #startProvider(
     st: ChannelState,
     channel: string,
     factory: ChannelFactory,
+    originKey: object | null,
   ): boolean {
     const publishFn = this.#publishFn;
     let made = factory(channel, publishFn);
+    // Produit par le hub (plateforme, `user:`) : aucune route n'en répond.
+    let origin = originKey;
     if (made === null) {
+      origin = null;
       // Inconnu du controller → dernier recours : factory de canal SYSTÈME
       // (plateforme) enregistrée par un module bas niveau (nodefony:audit…).
       const sys = this.#systemChannelFactories?.get(channel);
@@ -1302,6 +1414,7 @@ export class RealtimeHub {
       st.snapshot = made.snapshot ?? null;
     }
     st.owned = true;
+    st.origin = origin;
     return true;
   }
 
@@ -1772,6 +1885,7 @@ export class RealtimeHub {
       }
       rest.dispose = null;
       rest.owned = false;
+      rest.origin = null;
     }
     return ended;
   }
@@ -2440,6 +2554,75 @@ export class RealtimeHub {
   }
 
   /**
+   * Pose le registre des zones calculé au démarrage (`Realtime.onKernelReady`).
+   *
+   * @param directory - le registre ; `null` le retire.
+   */
+  setZoneDirectory(directory: RealtimeZoneDirectory | null): void {
+    this.#zoneDirectory = directory;
+  }
+
+  /** Le registre des zones, `null` s'il n'est pas posé. */
+  get zoneDirectory(): RealtimeZoneDirectory | null {
+    return this.#zoneDirectory;
+  }
+
+  /**
+   * Ce qu'une connexion entrée par la route de `door` atteint dans sa zone,
+   * au-delà de son contrôleur — `null` le plus souvent : aucun registre, zone
+   * à un seul contrôleur, porte gardée ou zone constatée différente de celle
+   * calculée. Une lecture de `Map` par poignée de main.
+   *
+   * @param door - classe du contrôleur de la route.
+   * @param zone - zone posée par le pare-feu sur la connexion (`null` hors zone).
+   */
+  zoneDoorOf(door: object, zone: ISecurityZone | null): IZoneDoorView | null {
+    return this.#zoneDirectory?.doorOf(door, zone) ?? null;
+  }
+
+  /**
+   * Retient la zone du pare-feu par laquelle la connexion est ENTRÉE — posée
+   * par `RealtimeController.onHandshake()`, puis remise au verrou de frame à
+   * chaque trame gardée.
+   *
+   * Pourquoi : les rôles d'une zone ne sont pas exigés à la poignée de main
+   * WebSocket (« ce sont les trames qui accèdent »). Le verrou doit donc les
+   * appliquer lui-même aux canaux et actions qui ne décident pas de leur rôle —
+   * sans quoi une zone `roles: ["ROLE_ADMIN"]` laissait tout compte connecté
+   * lire et appeler ce qu'elle était censée fermer.
+   *
+   * N'est appelée que pour une zone qui exige des rôles : la `WeakMap` reste
+   * absente, et la trame ne paie rien, partout ailleurs.
+   */
+  setZoneForPeer(peer: JsonRpcPeer, zone: ISecurityZone): void {
+    (this.#peerZones ??= new WeakMap<JsonRpcPeer, ISecurityZone>()).set(
+      peer,
+      zone,
+    );
+  }
+
+  /**
+   * Zone d'entrée à remettre au verrou pour CETTE trame — `null` si la
+   * connexion n'est entrée par aucune zone à rôles, ou si la trame ne nomme
+   * aucun accès de l'application (`frameAdmission.ts#namesApplicationAccess`).
+   * C'est realtime qui sait ce qui est du protocole : le verrou n'a pas à le
+   * deviner, et une entrée déclarée sans politique ne passe plus pour du protocole.
+   */
+  #zoneForFrame(frame: unknown, peer: JsonRpcPeer): ISecurityZone | null {
+    const zones = this.#peerZones;
+    if (zones === null) return null;
+    const zone = zones.get(peer);
+    if (zone === undefined) return null;
+    if (typeof frame !== "object" || frame === null || !("method" in frame))
+      return zone;
+    const method = frame.method;
+    return typeof method !== "string" ||
+      namesApplicationAccess(method, "id" in frame)
+      ? zone
+      : null;
+  }
+
+  /**
    * Renvoie le token associé au peer, ou `ANONYMOUS_REALTIME_TOKEN` si aucun
    * (cas Zero Trust : la lecture ne renvoie JAMAIS `null` — slot #6 audit
    * lookup garanti, voters P6 ne se posent jamais la question « actor ? »).
@@ -2488,6 +2671,17 @@ export class RealtimeHub {
    */
   hasFrameAuthorizer(): boolean {
     return this.#frameAuthorizer !== null;
+  }
+
+  /**
+   * Qui tranche le rôle de ce nom, d'après le verrou posé — `null` sans
+   * verrou, ou face à un verrou qui ne sait pas le dire. Introspection seule.
+   *
+   * @param name - canal, motif, action ou entrée.
+   * @param writing - le nom s'ÉCRIT (action, entrée) plutôt qu'il ne se lit.
+   */
+  roleDecidedBy(name: string, writing: boolean): RealtimeRoleAuthority | null {
+    return this.#frameAuthorizer?.roleDecidedBy?.(name, writing) ?? null;
   }
 
   /**
@@ -3018,7 +3212,11 @@ export class RealtimeHub {
     try {
       // Lu en `unknown` : le type promet un booléen, un verrou écrit en
       // JavaScript ou déclaré `async` peut rendre autre chose.
-      const verdict: unknown = authorizer(frame, this.getTokenForPeer(peer));
+      const verdict: unknown = authorizer(
+        frame,
+        this.getTokenForPeer(peer),
+        this.#zoneForFrame(frame, peer),
+      );
       return verdict === true;
     } catch (e) {
       this.#notifyOnce(
@@ -3085,6 +3283,7 @@ export class RealtimeHub {
       return probe(
         { method: "subscribe", params: { channel } },
         this.getTokenForPeer(peer),
+        this.#peerZones?.get(peer) ?? null,
       );
     } catch (e) {
       this.#notifyOnce(
@@ -3132,6 +3331,8 @@ export class RealtimeHub {
     this.#broadcastPrefixes = null;
     this.#authenticators = null;
     this.#peerTokens = null;
+    this.#peerZones = null;
+    this.#zoneDirectory = null;
     this.#frameAuthorizer = null;
     // Posée par le même appel que le verrou (`setFrameAuthorizer`) : elle tombe
     // avec lui, sinon une sonde orpheline masquerait encore des canaux à

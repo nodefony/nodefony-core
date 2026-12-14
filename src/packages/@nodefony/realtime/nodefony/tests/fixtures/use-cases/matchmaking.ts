@@ -74,7 +74,7 @@ export class MatchAdmission extends Service implements IChannelAdmission {
   }
 }
 
-// Sa socket : `/api/match/realtime` (préfixe + route). Elle ne sert que les canaux déclarés ici.
+// Sa socket : `/api/match/realtime` (préfixe + route). Elle joint aussi les contrôleurs de sa zone.
 @controller("/api/match")
 export class MatchRealtime extends RealtimeController {
   // Instancié PAR CONNEXION : les parties vivent dans le service, le même pour tous.

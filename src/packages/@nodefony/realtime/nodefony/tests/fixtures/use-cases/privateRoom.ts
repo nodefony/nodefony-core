@@ -61,8 +61,8 @@ export class RoomAdmission extends Service implements IChannelAdmission {
 }
 
 // La socket de CE contrôleur s'ouvre sur `/api/room/realtime` : le préfixe de la
-// classe, puis le chemin de sa route WebSocket. Seuls les canaux déclarés ICI y
-// sont servis — une socket ouverte ailleurs ne connaît pas `room:*`.
+// classe, puis le chemin de sa route WebSocket. Elle sert `room:*`, et les canaux
+// des autres contrôleurs temps réel de sa zone du pare-feu — pas au-delà.
 @controller("/api/room")
 export class RoomRealtime extends RealtimeController {
   // Instancié PAR CONNEXION : ce qui est partagé entre membres vit dans le

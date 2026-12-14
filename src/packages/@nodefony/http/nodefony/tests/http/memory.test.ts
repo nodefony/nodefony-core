@@ -673,6 +673,44 @@ const ACTIONS = {
       ws.once("close", () => resolve());
       ws.once("error", reject);
     }),
+  // Une socket par ZONE (#1299, ADR-0022 §11) : la porte `/api/live/realtime`
+  // (LiveSalonController) demande un canal et une action servis par l'AUTRE
+  // contrôleur de la zone `^/api/live/` (LiveCodecController). Il est créé
+  // pour CETTE connexion au premier usage, gardé sur son état, et doit partir
+  // avec elle. Une erreur (nom refusé) rompt le scénario : le gate rougit au
+  // lieu de mesurer un chemin qui n'a pas été suivi.
+  wsZoneSibling: () =>
+    new Promise<void>((resolve, reject) => {
+      const ws = new WebSocket(`${WSS}/api/live/realtime`, wsOpts);
+      let pending = 2;
+      const done = (): void => {
+        if (--pending === 0) ws.close();
+      };
+      ws.on("message", (raw: Buffer) => {
+        const frame = JSON.parse(raw.toString()) as {
+          id?: unknown;
+          method?: unknown;
+          error?: unknown;
+        };
+        if (frame.method === "realtime:welcome") {
+          ws.send(
+            '{"jsonrpc":"2.0","method":"subscribe","params":{"channel":"codec:tick"}}',
+          );
+          ws.send('{"jsonrpc":"2.0","id":1,"method":"codec:echo","params":{}}');
+        } else if (frame.method === "realtime:subscribed") done();
+        else if (frame.method === "realtime:denied") {
+          ws.terminate();
+          reject(new Error("codec:tick refusé : la zone n'est pas partagée"));
+        } else if (frame.id === 1) {
+          if (frame.error !== undefined) {
+            ws.terminate();
+            reject(new Error("codec:echo refusé : la zone n'est pas partagée"));
+          } else done();
+        }
+      });
+      ws.once("close", () => resolve());
+      ws.once("error", reject);
+    }),
   // Proxy inverse (#528) : relayés AVANT le routage, vers le Vite de la console.
   proxyGet: () => relayedGet(`${VITE}/@vite/env`),
   // Le même relais, reçu en HTTP/2 : traduction h2 → HTTP/1.1 vers l'amont.
@@ -749,6 +787,7 @@ const WARMUP = {
   requestService: 450,
   wsRequestService: 400,
   wsJsonRpc: 400,
+  wsZoneSibling: 400,
   proxyGet: 450,
   h2cProxyGet: 450,
   proxyWs: 300,
@@ -1245,6 +1284,14 @@ describe("Memory leaks — WebSocket (requires server)", function () {
       THRESHOLDS.wsRequestService,
     );
     await probesReleased("WS connections resolving a request-scoped service");
+  });
+
+  it("WS zone sibling (#1299) — the other controller of the zone, created per connection, leaves with it", async () => {
+    await wsLoop(
+      "WS zone sibling",
+      plan("wsZoneSibling", 50),
+      THRESHOLDS.wsZoneSibling,
+    );
   });
 
   it("WS JSON-RPC peer round-trips (welcome, -32601, inbound notification) — retains nothing per connection", async () => {

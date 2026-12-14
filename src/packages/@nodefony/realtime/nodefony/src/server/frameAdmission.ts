@@ -26,12 +26,80 @@ const PROTOCOL_METHODS: ReadonlySet<string> = new Set([
 ]);
 
 /**
+ * Le nom est-il une méthode du protocole (`subscribe`, `unsubscribe`, `ping`,
+ * `api.request`) ? Jamais une entrée, ni à la porte ni par la zone.
+ *
+ * @param name - nom déclaré.
+ */
+export function isProtocolMethod(name: string): boolean {
+  return PROTOCOL_METHODS.has(name);
+}
+
+/**
+ * La trame nomme-t-elle un accès de l'APPLICATION (canal, entrée, action) ?
+ *
+ * Seule cette sorte de trame est soumise aux rôles de la zone d'entrée
+ * (`RealtimeHub.runAuthorizer`). Une REQUÊTE est une action — sauf
+ * `api.request`, jugé par la zone de SA route (`SecuredArea`, invariant
+ * `api.request` ≤ `GET`) ; une requête `ping` est donc une action de
+ * l'application, le battement du protocole étant une notification. Une
+ * NOTIFICATION en est sauf `ping` et `unsubscribe`, qui ne nomment rien qu'on
+ * garde ; `subscribe` nomme un canal. Un nom inconnu en est aussi : il ne mène
+ * à rien, et le refuser coûte moins qu'oublier une entrée sans politique.
+ *
+ * @param method - méthode de la trame entrante.
+ * @param request - la trame porte un `id` (requête).
+ * @returns `true` si les rôles de la zone d'entrée s'appliquent.
+ */
+export function namesApplicationAccess(
+  method: string,
+  request: boolean,
+): boolean {
+  return request
+    ? method !== "api.request"
+    : method !== "ping" && method !== "unsubscribe";
+}
+
+/**
+ * Rend la table des ENTRÉES sans ses noms du protocole (`subscribe`,
+ * `unsubscribe`, `ping`, `api.request`), en signalant chacun. Une entrée reçoit
+ * des notifications : `ping` passe sans juge (`gateFrame`), et son handler
+ * serait atteint en contournant sa propre règle. Une ACTION de même nom, elle,
+ * est une requête — jugée par le verrou, elle reste. Chemin froid
+ * (poignée de main), et seulement quand la table en porte un : la table neuve
+ * garde une forme stable, là où un `delete` la ferait passer en dictionnaire.
+ *
+ * @param table - table d'entrées ou d'actions déclarées.
+ * @param onDropped - appelé pour chaque nom écarté.
+ * @returns la table elle-même si elle ne porte aucun nom du protocole.
+ */
+export function withoutProtocolNames<T>(
+  table: Record<string, T>,
+  onDropped: (name: string) => void,
+): Record<string, T> {
+  let found = false;
+  for (const name of PROTOCOL_METHODS) {
+    if (Object.hasOwn(table, name)) {
+      found = true;
+      onDropped(name);
+    }
+  }
+  if (!found) return table;
+  const kept: Record<string, T> = {};
+  for (const [name, value] of Object.entries(table)) {
+    if (!PROTOCOL_METHODS.has(name)) kept[name] = value;
+  }
+  return kept;
+}
+
+/**
  * La connexion peut-elle admettre d'office les trames de ce nom ?
  *
  * Seulement un canal ENTRANT déclaré — une clé PROPRE de la table, jamais une
  * héritée de son prototype —, qui n'est ni une méthode du protocole ni une
- * action : la lecture admise ne regarde que le nom, et une requête d'action du
- * même nom passerait sinon sans le verrou. Cold path (admission, jamais par trame).
+ * action — de la connexion, ou d'un autre contrôleur de sa zone (ADR-0022 §11) :
+ * la lecture admise ne regarde que le nom, et une requête d'action du même nom
+ * passerait sinon sans le verrou. Cold path (admission, jamais par trame).
  */
 function canAdmit(
   state: IRealtimeConnectionState,
@@ -41,7 +109,8 @@ function canAdmit(
   return (
     Object.hasOwn(inbound, name) &&
     !PROTOCOL_METHODS.has(name) &&
-    !state.peer.methods.includes(name)
+    !state.peer.methods.includes(name) &&
+    state.zone?.share.actions.has(name) !== true
   );
 }
 

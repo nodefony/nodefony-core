@@ -2,10 +2,15 @@ import type {
   IAdminApi,
   IAdminDescriptor,
   IAdminEndpoint,
+  IAdminRequest,
+  IChannelPolicy,
   IInstanceErrorHealth,
 } from "nodefony";
+import type { ISecurityZone } from "@nodefony/http";
 import { ProcessProbe, Nodefony, readOrmHealth } from "nodefony";
 import { getRealtimeHub } from "./RealtimeHub";
+import type { RealtimeHub } from "./RealtimeHub";
+import type { IZoneNameReach, ZoneRouteOnly } from "./zoneDirectory";
 import { listBackplaneDrivers } from "../backplane/backplaneRegistry";
 import { clusterProbeHealth } from "../cluster/ClusterProbeClient";
 import type {
@@ -84,6 +89,142 @@ export async function buildRealtimeHealth(): Promise<
   return clusterProbeHealth() ?? buildOwnHealth();
 }
 
+/**
+ * Un nom temps réel tel que `nodefony inspect realtime` le rend : qui le
+ * sert, dans quelle zone, jusqu'où une socket l'atteint, ce qui le garde.
+ */
+export interface IRealtimeReachRow {
+  /** Canal, motif, action ou entrée. */
+  readonly name: string;
+  readonly kind: IZoneNameReach["kind"];
+  /** Nom de la zone du pare-feu ; `(hors zone)` ; `—` si non calculée. */
+  readonly zone: string;
+  /** Contrôleur qui le déclare, et ses routes WebSocket. */
+  readonly controller: string;
+  /** `toute la zone`, ou pourquoi sa seule route. */
+  readonly reach: string;
+  /** La serrure : clauses du nom, et rôles de la zone quand ils s'appliquent. */
+  readonly lock: string;
+}
+
+/**
+ * Pourquoi un nom n'est servi que par sa route, en clair et COURT : le tableau
+ * d'`inspect` tient en 80 colonnes, la serrure doit y rester visible. Le
+ * détail de chaque raison vit dans le skill `nodefony-add-realtime-channel`.
+ */
+const ROUTE_ONLY_REASON: Record<ZoneRouteOnly, string> = {
+  "no-websocket-route": "injoignable : aucune route WS",
+  "route-params": "sa route : paramètres",
+  "bypass-firewall": "sa route : hors pare-feu",
+  "own-guard": "sa route : garde propre",
+  "zone-undecided": "sa route : zone non calculable",
+  "two-zones": "sa route : deux zones",
+  initialize: "sa route : initialize()",
+  "alone-in-zone": "sa route : seul de sa zone",
+  "declared-twice": "sa route : nom en double",
+  "factory-override": "sa route : fabrique surchargée",
+  "protocol-name": "sa route : protocole",
+};
+
+/** Les clauses d'une politique, en clair. */
+function policyClauses(
+  policy: IChannelPolicy,
+  prefix: string,
+  out: string[],
+): void {
+  if (policy.roles !== undefined && policy.roles.length > 0)
+    out.push(`${prefix}rôles ${policy.roles.join(" | ")}`);
+  if (policy.scopes !== undefined && policy.scopes.length > 0)
+    out.push(`${prefix}scopes ${policy.scopes.join(" | ")}`);
+  if (policy.authenticated === true && policy.roles === undefined)
+    out.push(`${prefix}authentifié`);
+  if (policy.authenticated === false) out.push(`${prefix}public`);
+  if (policy.allow !== undefined) out.push(`${prefix}allow()`);
+}
+
+/**
+ * La serrure d'un nom : ce que sa politique exige, et les rôles de la zone
+ * quand le verrou dit que c'est elle qui tranche le rôle. Le verrou décrit sa
+ * propre règle (`roleDecidedBy`) : rien n'est redéduit ici.
+ */
+function describeLock(hub: RealtimeHub, entry: IZoneNameReach): string {
+  const writing = entry.kind === "action" || entry.kind === "entrée";
+  const decidedBy = hub.roleDecidedBy(entry.name, writing);
+  if (decidedBy === null)
+    return hub.hasFrameAuthorizer()
+      ? "verrou qui ne se décrit pas"
+      : "aucun verrou (sans sécurité)";
+  if (decidedBy === "system") return "règle système de la plateforme";
+  const parts: string[] = [];
+  const declared = hub.resolveChannelPolicies(entry.name);
+  if (declared !== null) {
+    policyClauses(declared.policy, "", parts);
+    if (writing && declared.write !== null)
+      policyClauses(declared.write, "écriture : ", parts);
+  }
+  const zone: ISecurityZone | null | undefined = entry.zone;
+  if (
+    decidedBy === "zone" &&
+    zone?.security === true &&
+    zone.roles !== null &&
+    zone.roles.length > 0
+  )
+    parts.push(`rôles de la zone ${zone.roles.join(" | ")}`);
+  if (entry.routeOnly === "own-guard") parts.push("garde de la route");
+  return parts.length === 0 ? "libre" : parts.join(" · ");
+}
+
+/**
+ * Canal → zone → serrure : chaque nom temps réel déclaré, avec la zone du
+ * contrôleur qui le sert, jusqu'où une socket l'atteint (ADR-0022 §11) et ce
+ * qui le garde. Chemin froid (introspection).
+ *
+ * @param hub - le hub du process.
+ * @param needle - filtre facultatif (nom, zone ou contrôleur, sans casse).
+ * @returns une ligne par nom ; vide sans registre (démarrage pas fini).
+ */
+export function buildRealtimeReach(
+  hub: RealtimeHub,
+  needle?: string,
+): IRealtimeReachRow[] {
+  const entries = hub.zoneDirectory?.describe() ?? [];
+  const wanted = needle?.toLowerCase();
+  const rows: IRealtimeReachRow[] = [];
+  for (const entry of entries) {
+    const zone =
+      entry.zone === undefined
+        ? "—"
+        : entry.zone === null
+          ? "(hors zone)"
+          : entry.zone.name;
+    const controller =
+      entry.paths.length === 0
+        ? entry.controller
+        : `${entry.controller} ${entry.paths.join(", ")}`;
+    if (
+      wanted !== undefined &&
+      !entry.name.toLowerCase().includes(wanted) &&
+      !zone.toLowerCase().includes(wanted) &&
+      !controller.toLowerCase().includes(wanted)
+    )
+      continue;
+    // Ordre des clés = ordre des colonnes, celui du titre : canal → zone →
+    // serrure. Le tableau d'`inspect` retire les DERNIÈRES faute de place.
+    rows.push({
+      name: entry.name,
+      zone,
+      lock: describeLock(hub, entry),
+      reach:
+        entry.routeOnly === null
+          ? "toute la zone"
+          : ROUTE_ONLY_REASON[entry.routeOnly],
+      kind: entry.kind,
+      controller,
+    });
+  }
+  return rows;
+}
+
 const descriptor: IAdminDescriptor = {
   label: "Realtime",
   icon: "wifi",
@@ -102,6 +243,20 @@ export function createRealtimeAdminApi(): IAdminApi {
       summary:
         "Santé de la socket (per-instance) — canaux + abonnés, fan-out (publish/livraisons), connexions, octets/frames, backpressure (bufferedAmount max/total, slow-consumers).",
       handler: () => buildRealtimeHealth(),
+    },
+    {
+      path: "zones",
+      summary:
+        "Canal → zone → serrure : chaque nom temps réel déclaré, le contrôleur et la zone qui le servent, " +
+        "jusqu'où une socket l'atteint (toute la zone ou sa seule route, et pourquoi), ce qui le garde. " +
+        "Optional ?q= narrows (name, zone, controller).",
+      handler: (request: IAdminRequest) => {
+        const q = request.query.q;
+        return buildRealtimeReach(
+          getRealtimeHub(),
+          typeof q === "string" && q !== "" ? q : undefined,
+        );
+      },
     },
   ];
 

@@ -221,14 +221,22 @@ export type RoutesMap = Record<`${BridgeVerb} /${string}`, IContractRoute>;
  * `user:${string}` est une déclaration. Mais le motif de la carte des routes
  * n'en est pas une : laissé, il faisait passer toute route d'une socket SANS
  * contrat pour déclarée, et `get<T>()` y rendait `unknown` au lieu de `T`.
+ *
+ * Les clés se lisent propriété par propriété (`as`), jamais par `keyof R` :
+ * dans une intersection de contrats (`TvContract & NetContract`), `NetContract`
+ * apporte le motif du moule, et l'union `keyof` y ABSORBE la route écrite
+ * (`"GET /api/tv"` est un sous-type de `GET /${string}`) — la route se perdait.
  */
-type DeclaredRouteKeys<R> = {
-  [K in keyof R & string]: K extends `${BridgeVerb} ${infer P}`
-    ? `/${string}` extends P
-      ? never
-      : K
-    : never;
-}[keyof R & string];
+type DeclaredRouteKeys<R> = keyof {
+  [
+    K in keyof R as K extends `${BridgeVerb} ${infer P}`
+      ? `/${string}` extends P
+        ? never
+        : K
+      : never
+  ]: true;
+} &
+  string;
 
 /** Membre `M` d'une route déclarée, lu par sa PRÉSENCE (`undefined` sinon). */
 type RoutePart<

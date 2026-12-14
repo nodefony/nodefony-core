@@ -227,6 +227,7 @@ npx nodefony inspect module http       # un module en détail (config, services,
 npx nodefony inspect stores --json     # où sont réellement écrites les données
 npx nodefony inspect entities --json   # entités déclarées à l'ORM
 npx nodefony inspect graph --json      # graphe des entités et de leurs relations
+npx nodefony inspect realtime --json   # temps réel : canal → zone → serrure, portée de chaque nom
 ```
 
 Ce que ça coûte et ce que ça garantit :

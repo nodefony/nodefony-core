@@ -145,7 +145,7 @@ serait sans effet à la régénération suivante.
     "meta": "🟢 conforme" },
   { "icon": "🛡️", "title": "security-review", "href": "skills/nodefony-security-review.md",
     "desc": "Relit la sécurité du code d'une application Nodefony avant le commit : un script sur le diff, puis une grille de jugement. Le script nomme, fichier et ligne, ce qu'un motif suffit à voir — route ouverte à l'anonyme ou hors de toute zone du pare-feu, mutation sans jeton anti-falsification, SQL…",
-    "meta": "🟢 conforme v1.0.0 · ⚙️ 1 script" }
+    "meta": "🟢 conforme v1.1.0 · ⚙️ 1 script" }
 ]
 ```
 
@@ -214,7 +214,7 @@ serait sans effet à la régénération suivante.
     "meta": "🟢 conforme v1.1.1 · 📎 2 réf" },
   { "icon": "🔧", "title": "add-realtime-channel", "href": "skills/nodefony-add-realtime-channel.md",
     "desc": "Branche le temps réel d'une application Nodefony par ses briques — canal, route appelée par la socket, entrée client, action, canal personnel, flux SSE, contrat typé — au lieu d'un WebSocket ou d'un contrôle d'accès écrits à la main.",
-    "meta": "🟢 conforme v3.2.1 · 📎 2 réf" },
+    "meta": "🟢 conforme v3.3.0 · 📎 3 réf" },
   { "icon": "🔧", "title": "add-realtime-presence", "href": "skills/nodefony-add-realtime-presence.md",
     "desc": "Affiche qui est là sur un canal temps réel Nodefony — qui est en ligne dans un salon, combien de spectateurs, dans combien d'onglets — par l'option de présence que le framework tient lui-même, au lieu d'une liste de connectés écrite à la main qui ment dès deux serveurs.",
     "meta": "🟢 conforme v1.2.2" },
@@ -229,7 +229,7 @@ serait sans effet à la régénération suivante.
     "meta": "🟢 conforme · ⚙️ 4 scripts · 📎 3 réf" },
   { "icon": "🔧", "title": "client", "href": "skills/nodefony-client.md",
     "desc": "Carte de la lib cliente d'une application Nodefony — ce qui tourne dans la page : noyau client et ses services, socket temps réel, flux SSE, connexion, rôles, CBOR, journaux remontés, et les liaisons React, Vue, Svelte et Angular.",
-    "meta": "🟢 conforme v1.0.0" },
+    "meta": "🟢 conforme v1.1.0" },
   { "icon": "🔧", "title": "dev", "href": "skills/nodefony-dev.md",
     "desc": "Conduit une tâche de développement de bout en bout dans une application Nodefony — comprendre le code en place, choisir la bonne façade, générer plutôt qu'écrire à la main, retrouver la référence installée qu'une recherche ordinaire ne voit pas, puis prouver que c'est fait — et se charge AVANT…",
     "meta": "🟢 conforme v1.4.2 · ⚙️ 1 script · 📎 2 réf" },
@@ -244,7 +244,7 @@ serait sans effet à la régénération suivante.
     "meta": "🟢 conforme" },
   { "icon": "🔧", "title": "troubleshoot", "href": "skills/nodefony-troubleshoot.md",
     "desc": "Dépanne une application Nodefony en partant du SYMPTÔME constaté — démarrage qui échoue, route en 404, refus 401 ou 403 inattendu, erreur au journal, colonne absente, tests rouges d'un coup, page lente — et donne pour chacun le premier geste, la commande qui le constate et le skill qui porte le…",
-    "meta": "🟢 conforme v1.2.0 · ⚙️ 1 script" },
+    "meta": "🟢 conforme v1.3.0 · ⚙️ 1 script" },
   { "icon": "🔧", "title": "upgrade", "href": "skills/nodefony-upgrade.md",
     "desc": "Monte une application Nodefony vers une nouvelle version du framework sans rien laisser derrière : tous les paquets ensemble et sous le bon canal, puis `nodefony upgrade` pour la documentation des agents, les skills et les fichiers livrés qu'un `npm install` ne refait pas, puis les ruptures…",
     "meta": "🟢 conforme v1.4.0" }

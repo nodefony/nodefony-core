@@ -1,7 +1,7 @@
 ---
 name: nodefony-add-realtime-channel
 metadata:
-  version: 3.2.1
+  version: 3.3.0
 description: >
   Branche le temps réel d'une application Nodefony par ses briques — canal, route appelée par la
   socket, entrée client, action, canal personnel, flux SSE, contrat typé — au lieu d'un WebSocket
@@ -13,7 +13,7 @@ description: >
   Déclencheurs : "temps réel", "websocket", "canal", "push", "chat", "salon privé", "exclure un
   membre", "l'exclu revient", "réserver un canal à un rôle", "mon canal est public", "prévenir un
   utilisateur", "progression d'une tâche", "SSE", "tableau de bord en direct", "-32601", "ça marche en
-  local, plus en cluster", "le canal ne répond jamais".
+  local, plus en cluster", "le canal ne répond jamais", "faire communiquer deux zones".
 ---
 
 # add-realtime-channel — le temps réel par sa brique
@@ -84,9 +84,11 @@ client, il attend puis expire. Un canal qui « ne répond jamais » se cherche d
 réseau. Canal public voulu : une zone au pattern ÉNUMÉRÉ terminé par `(/|$)` (skill
 `nodefony-protect-route`), jamais `anonymous` remis sur `main`.
 
-🔴 **Une socket ne sert QUE les canaux du contrôleur qui porte sa route WebSocket** : ouverte sur
-`/api/arena/realtime`, `room:42` est refusé (`unknown`). Une socket par page : regroupe les canaux
-dans un même contrôleur. Seul `user:<id>` est fourni par toutes.
+🔴 **Une socket joint les contrôleurs temps réel de SA ZONE du pare-feu, pas au-delà** : ouverte
+par `/api/ampli/realtime`, elle lit `tv:state` si le contrôleur de la Tv a sa route WebSocket dans
+la même zone — une socket suffit pour toute la zone. Un canal d'une AUTRE zone répond `unknown`.
+Exceptions (le contrôleur ne joint et n'est joint que par SA route), noms partagés, rôles, relais
+entre zones : [`references/zones.md`](references/zones.md).
 
 **N'écris ni `new WebSocket(...)` côté serveur, ni `ws.on(...)`, ni un `WebSocketServer`** : tu
 perdrais le routage par canal, l'identité partagée avec HTTP, la reconnexion et la contre-pression.

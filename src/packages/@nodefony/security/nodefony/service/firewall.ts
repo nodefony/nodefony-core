@@ -943,6 +943,33 @@ class Firewall extends Service implements IFirewall {
     return null;
   }
 
+  /**
+   * Zone d'un chemin de route, au démarrage — hors requête, donc sans hôte.
+   *
+   * Même ordre que {@link matchPath} : la première zone dont le motif couvre le
+   * chemin décide. Si c'est une zone à hôte propre, la réponse dépend de la
+   * requête : `undefined`, non calculable — comme une configuration invalide,
+   * qui à l'exécution capture tout. Chemin froid (démarrage seulement).
+   *
+   * @param pathname - chemin de route, sans paramètre.
+   * @returns la zone, `null` si aucune ne couvre le chemin, `undefined` si
+   *   on ne peut pas le savoir sans la requête.
+   */
+  zoneOfPath(pathname: string): SecuredArea | null | undefined {
+    if (this.#configError) return undefined;
+    if (!this.#areas) return null;
+    for (const area of this.#areas) {
+      if (area.host) {
+        // `matchPath` sans hôte rend `false` pour une zone à hôte : on teste
+        // son motif SEUL — s'il couvre le chemin, l'hôte de la requête décide.
+        if (area.matchPath(pathname, area.host)) return undefined;
+        continue;
+      }
+      if (area.matchPath(pathname)) return area;
+    }
+    return null;
+  }
+
   /** Match rapide de zone — pose `context.security`. `true` si zone capturée. */
   isSecure(context: ContextType): boolean {
     if (this.#configError) return true; // fail-closed : tout capturer

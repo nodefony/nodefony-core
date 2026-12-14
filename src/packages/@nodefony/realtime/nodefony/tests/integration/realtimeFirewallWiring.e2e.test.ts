@@ -1,13 +1,23 @@
-import { describe, it, expect, beforeEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import "reflect-metadata";
 import { Container, Event, RequestContext } from "nodefony";
 import type { Module } from "nodefony";
 import type { IUser } from "@nodefony/user";
 import { RealtimeController } from "../../src/server/RealtimeController.js";
-import { getRealtimeHub } from "../../src/server/RealtimeHub.js";
+import { getRealtimeHub, RealtimeHub } from "../../src/server/RealtimeHub.js";
+import { buildRealtimeReach } from "../../src/server/RealtimeAdminApi.js";
 import { RealtimeService } from "../../src/service/RealtimeService.js";
 import { defineRealtimeConfig } from "../../config/defineModuleConfig.js";
-import { RealtimeChannel } from "../../decorators/realtimeDecorators.js";
+import {
+  getDeclaredRealtimeNames,
+  RealtimeAction,
+  RealtimeChannel,
+  RealtimeInbound,
+} from "../../decorators/realtimeDecorators.js";
+import {
+  buildZoneDirectory,
+  controllerZone,
+} from "../../src/server/zoneDirectory.js";
 import type { ContextType } from "@nodefony/http";
 import type { RealtimePublish } from "../../interfaces/IRealtimeController.js";
 // Le VRAI Firewall de @nodefony/security (source) — c'est SON `#wireRealtime` qui
@@ -131,6 +141,13 @@ const USER = mkUser("alice", ["ROLE_USER"]);
  * Boote le VRAI Firewall sur un container partagé avec le VRAI RealtimeService,
  * et déclenche `#wireRealtime` (câblage hub = singleton, partagé avec le controller).
  */
+// Pare-feu du dernier démarrage : le banc lui demande la zone d'une route,
+// comme `HttpKernel.prepareFrontController` (`firewall.isSecure`) en production.
+let firewall: Firewall | null = null;
+// Conteneur des contrôleurs d'une zone partagée (#1299, ADR-0022 §11) : son
+// injecteur crée l'AUTRE contrôleur de la zone, comme le routeur celui de la route.
+let zoneContainer: Container | null = null;
+
 async function bootSecurity(
   fwOptions?: Record<string, unknown>,
 ): Promise<void> {
@@ -156,7 +173,7 @@ async function bootSecurity(
       kernelHooks.set(event, cb);
     },
   });
-  new Firewall({
+  firewall = new Firewall({
     container,
     notificationsCenter: nc,
     options: fwOptions ?? {
@@ -177,7 +194,20 @@ async function bootSecurity(
   kernelHooks.get("onBoot")?.(); // #build → #wireRealtime → câble le hub singleton
 }
 
-function makeServer(wire: Wire): WiredRt {
+/** Contrôleur que ce banc sait monter : la trame entre par `feed`. */
+interface IFeedableRt {
+  feed(raw: string | Uint8Array | null): void;
+}
+
+/** Route d'un contrôleur : sa classe, et le chemin de sa poignée de main. */
+interface IRtRoute {
+  Rt: new (ctx: ContextType) => IFeedableRt;
+  url: string;
+}
+
+const WIRED_ROUTE: IRtRoute = { Rt: WiredRt, url: "/realtime" };
+
+function makeServer(wire: Wire, route: IRtRoute = WIRED_ROUTE): IFeedableRt {
   const conn = {
     get readyState() {
       return wire.open ? OPEN : TransportState.CLOSED;
@@ -195,13 +225,15 @@ function makeServer(wire: Wire): WiredRt {
     outboundTracer: () => null,
     connection: conn,
     once: () => {},
-    request: { headers: { host: "localhost" }, url: "/realtime" },
+    request: { headers: { host: "localhost" }, url: route.url },
     cookies: {},
-    url: "/realtime",
+    url: route.url,
     remoteAddress: "127.0.0.1",
     origin: "",
+    security: firewall?.matchPath(route.url) ?? null,
+    ...(zoneContainer === null ? {} : { container: zoneContainer }),
   };
-  const rt = new WiredRt(ctx as unknown as ContextType);
+  const rt = new route.Rt(ctx as unknown as ContextType);
   wire.feedServer = (raw) => rt.feed(raw);
   return rt;
 }
@@ -211,12 +243,15 @@ function makeServer(wire: Wire): WiredRt {
  * (`null` = anonyme : ALS vide → FirewallRealtimeAuthenticator ne supporte pas →
  * ANONYMOUS_REALTIME_TOKEN, comme un vrai visiteur non loggué).
  */
-async function connectAs(user: IUser | null): Promise<NodefonySocket> {
+async function connectAs(
+  user: IUser | null,
+  route: IRtRoute = WIRED_ROUTE,
+): Promise<NodefonySocket> {
   const wire = new Wire();
-  const rt = makeServer(wire);
+  const rt = makeServer(wire, route);
   const transport = new ManualTransport(wire);
   const client = new NodefonySocket(
-    { url: "ws://loopback/realtime", autoReconnect: false },
+    { url: `ws://loopback${route.url}`, autoReconnect: false },
     () => transport,
   );
   await client.connect(); // branche pumpClient, transport OPEN (PAS de handshake)
@@ -377,5 +412,606 @@ describe("F82 — plancher système SANS zone realtime qualifiante (fail-closed)
     expect(r.ticks).to.deep.equal([{ ok: true, channel: "chat:public" }]);
     expect(r.denied).to.have.length(0);
     anon.disconnect();
+  });
+});
+
+// Producteur de `tv:state` : le banc le pousse lui-même, comme un appareil qui
+// change d'état après l'ouverture du canal.
+let pushTvState: ((state: string) => void) | null = null;
+
+/** Contrôleur gardé par sa seule ROUTE : la zone `tv-zone`, aucune politique de canal. */
+class TvRt extends RealtimeController {
+  constructor(ctx: ContextType) {
+    super("tv-rt", ctx);
+  }
+  @RealtimeChannel("tv:state")
+  onTvState(channel: string, publish: RealtimePublish): () => void {
+    pushTvState = (state) => publish(channel, { state });
+    publish(channel, { state: "on" });
+    return () => {
+      pushTvState = null;
+    };
+  }
+  feed(raw: string | Uint8Array | null): void {
+    this.handleRealtime(raw);
+  }
+}
+
+/** Autre contrôleur temps réel, hors de toute zone : il ignore `tv:state`. */
+class OpenRt extends RealtimeController {
+  constructor(ctx: ContextType) {
+    super("open-rt", ctx);
+  }
+  @RealtimeChannel("weather:now")
+  onWeather(channel: string, publish: RealtimePublish): () => void {
+    publish(channel, { sky: "clear" });
+    return () => {};
+  }
+  feed(raw: string | Uint8Array | null): void {
+    this.handleRealtime(raw);
+  }
+}
+
+/** Autre route, hors zone, qui DÉCLARE elle aussi `tv:state` : choix de l'application. */
+class KioskRt extends RealtimeController {
+  constructor(ctx: ContextType) {
+    super("kiosk-rt", ctx);
+  }
+  @RealtimeChannel("tv:state")
+  onTvState(channel: string, publish: RealtimePublish): () => void {
+    publish(channel, { state: "kiosk" });
+    return () => {};
+  }
+  feed(raw: string | Uint8Array | null): void {
+    this.handleRealtime(raw);
+  }
+}
+
+/** Trames `logs:note` réellement distribuées au contrôleur de la zone admin. */
+let adminNotes = 0;
+
+/** Contrôleur d'une zone qui exige un RÔLE : aucune politique de canal. */
+class AdminRt extends RealtimeController {
+  constructor(ctx: ContextType) {
+    super("admin-rt", ctx);
+  }
+  @RealtimeChannel("logs:stream")
+  onLogs(channel: string, publish: RealtimePublish): () => void {
+    publish(channel, { line: "boot" });
+    return () => {};
+  }
+  @RealtimeAction("logs:purge")
+  purge(): { purged: true } {
+    return { purged: true };
+  }
+  // Action au nom du battement : une REQUÊTE, donc une action de l'application.
+  @RealtimeAction("ping")
+  pong(): string {
+    return "pong";
+  }
+  // Entrée SANS options : elle n'inscrit aucune politique au registre.
+  @RealtimeInbound("logs:note")
+  onNote(): void {
+    adminNotes++;
+  }
+  feed(raw: string | Uint8Array | null): void {
+    this.handleRealtime(raw);
+  }
+}
+
+const ADMIN_ROUTE: IRtRoute = { Rt: AdminRt, url: "/api/admin/realtime" };
+const TV_ROUTE: IRtRoute = { Rt: TvRt, url: "/api/tv/realtime" };
+const OPEN_ROUTE: IRtRoute = { Rt: OpenRt, url: "/api/open/realtime" };
+const KIOSK_ROUTE: IRtRoute = { Rt: KioskRt, url: "/api/kiosk/realtime" };
+
+describe("#1299 — garde de ROUTE : un canal ne se lit pas par la route d'un autre contrôleur", () => {
+  // `tv:state` n'a AUCUNE politique décorée : sa seule garde est la zone du
+  // pare-feu qui couvre `/api/tv`, jugée à la poignée de main (en production,
+  // l'anonyme y essuie un 401 et n'ouvre jamais de socket sur cette route). Le
+  // hub, lui, partage UN producteur par canal entre toutes les connexions : une
+  // fois `tv:state` vivant, la fabrique n'est plus consultée — donc plus rien ne
+  // rappelle à quelle route le canal appartient.
+  beforeEach(async () => {
+    getRealtimeHub().clear();
+    pushTvState = null;
+    await bootSecurity({
+      roleHierarchy: {
+        ROLE_NODEFONY_ADMIN: ["ROLE_ADMIN"],
+        ROLE_ADMIN: ["ROLE_USER"],
+      },
+      areas: {
+        "tv-zone": {
+          pattern: "^/api/tv",
+          authenticators: ["session"],
+          realtime: true,
+        },
+      },
+    });
+  });
+
+  it("canal éteint : l'anonyme de la route ouverte essuie un refus (aucun producteur ici)", async () => {
+    const anon = await connectAs(null, OPEN_ROUTE);
+    const r = await trySubscribe(anon, "tv:state");
+    expect(r.ticks).to.have.length(0);
+    expect(r.denied.map((d) => d.channel)).to.deep.equal(["tv:state"]);
+    anon.disconnect();
+  });
+
+  it("canal VIVANT (ouvert par sa route gardée) : l'anonyme de la route ouverte n'en lit rien", async () => {
+    const admin = await connectAs(ADMIN, TV_ROUTE);
+    const a = await trySubscribe(admin, "tv:state");
+    expect(a.ticks).to.deep.equal([{ state: "on" }]);
+
+    const anon = await connectAs(null, OPEN_ROUTE);
+    const n = await trySubscribe(anon, "tv:state");
+    // L'appareil change d'état APRÈS l'abonnement de l'anonyme.
+    expect(pushTvState).not.toBe(null);
+    pushTvState?.("off");
+    await flush();
+    await flush();
+
+    expect(a.ticks).to.deep.equal([{ state: "on" }, { state: "off" }]);
+    expect(n.ticks).to.have.length(0);
+    expect(n.denied.map((d) => d.channel)).to.deep.equal(["tv:state"]);
+    anon.disconnect();
+    admin.disconnect();
+  });
+
+  it("canal vivant : une autre connexion de la MÊME route le rejoint", async () => {
+    const first = await connectAs(ADMIN, TV_ROUTE);
+    await trySubscribe(first, "tv:state");
+    const second = await connectAs(ADMIN, TV_ROUTE);
+    const s = await trySubscribe(second, "tv:state");
+    pushTvState?.("off");
+    await flush();
+    await flush();
+    expect(s.denied).to.have.length(0);
+    expect(s.ticks).to.deep.equal([{ state: "off" }]);
+    second.disconnect();
+    first.disconnect();
+  });
+
+  it("canal vivant : une route qui le DÉCLARE aussi le rejoint (choix de l'application)", async () => {
+    const admin = await connectAs(ADMIN, TV_ROUTE);
+    await trySubscribe(admin, "tv:state");
+    const kiosk = await connectAs(null, KIOSK_ROUTE);
+    const k = await trySubscribe(kiosk, "tv:state");
+    pushTvState?.("off");
+    await flush();
+    await flush();
+    expect(k.denied).to.have.length(0);
+    expect(k.ticks).to.deep.equal([{ state: "off" }]);
+    kiosk.disconnect();
+    admin.disconnect();
+  });
+});
+
+describe("#1299 — rôles de ZONE : un canal sans politique propre suit les rôles de sa zone", () => {
+  // La zone `admin` exige `ROLE_ADMIN` à toute route qu'elle couvre et qui ne
+  // décide pas elle-même (`areaSchema.roles`). La poignée de main WebSocket en
+  // est dispensée (`Resolver._areaSecurity`) : « ce sont les frames qui
+  // accèdent ». Le verrou de l'abonnement doit donc l'appliquer.
+  beforeEach(async () => {
+    getRealtimeHub().clear();
+    await bootSecurity({
+      roleHierarchy: {
+        ROLE_NODEFONY_ADMIN: ["ROLE_ADMIN"],
+        ROLE_ADMIN: ["ROLE_USER"],
+      },
+      areas: {
+        admin: {
+          pattern: "^/api/admin",
+          authenticators: ["session"],
+          roles: ["ROLE_ADMIN"],
+          realtime: true,
+        },
+      },
+    });
+  });
+
+  it("un compte ROLE_USER entré par la route de la zone admin ne lit pas logs:stream", async () => {
+    const user = await connectAs(USER, ADMIN_ROUTE);
+    const u = await trySubscribe(user, "logs:stream");
+    expect(u.ticks).to.have.length(0);
+    expect(u.denied.map((d) => d.channel)).to.deep.equal(["logs:stream"]);
+    user.disconnect();
+  });
+
+  it("témoin : un administrateur le lit", async () => {
+    const admin = await connectAs(ADMIN, ADMIN_ROUTE);
+    const a = await trySubscribe(admin, "logs:stream");
+    expect(a.denied).to.have.length(0);
+    expect(a.ticks).to.deep.equal([{ line: "boot" }]);
+    admin.disconnect();
+  });
+});
+
+describe("#1299 — rôles de ZONE : une action sans politique propre suit les rôles de sa zone", () => {
+  beforeEach(async () => {
+    getRealtimeHub().clear();
+    await bootSecurity({
+      roleHierarchy: {
+        ROLE_NODEFONY_ADMIN: ["ROLE_ADMIN"],
+        ROLE_ADMIN: ["ROLE_USER"],
+      },
+      areas: {
+        admin: {
+          pattern: "^/api/admin",
+          authenticators: ["session"],
+          roles: ["ROLE_ADMIN"],
+          realtime: true,
+        },
+      },
+    });
+  });
+
+  it("un compte ROLE_USER entré par la route de la zone admin n'appelle pas logs:purge", async () => {
+    const user = await connectAs(USER, ADMIN_ROUTE);
+    const outcome = await user.request("logs:purge", {}).then(
+      (r) => ({ ok: true as const, r }),
+      (e: unknown) => ({ ok: false as const, e }),
+    );
+    expect(outcome.ok).to.equal(false);
+    user.disconnect();
+  });
+
+  it("témoin : un administrateur l'appelle", async () => {
+    const admin = await connectAs(ADMIN, ADMIN_ROUTE);
+    const r = await admin.request("logs:purge", {});
+    expect(r).to.deep.equal({ purged: true });
+    admin.disconnect();
+  });
+
+  it("attaque : une action nommée `ping` (requête) n'échappe pas aux rôles de la zone", async () => {
+    const user = await connectAs(USER, ADMIN_ROUTE);
+    const outcome = await user.request("ping", {}).then(
+      () => true,
+      () => false,
+    );
+    expect(outcome).to.equal(false);
+    user.disconnect();
+    const admin = await connectAs(ADMIN, ADMIN_ROUTE);
+    expect(await admin.request("ping", {})).to.equal("pong");
+    admin.disconnect();
+  });
+});
+
+describe("#1299 — rôles de ZONE : une entrée sans politique propre suit les rôles de sa zone", () => {
+  beforeEach(async () => {
+    getRealtimeHub().clear();
+    adminNotes = 0;
+    await bootSecurity({
+      roleHierarchy: {
+        ROLE_NODEFONY_ADMIN: ["ROLE_ADMIN"],
+        ROLE_ADMIN: ["ROLE_USER"],
+      },
+      areas: {
+        admin: {
+          pattern: "^/api/admin",
+          authenticators: ["session"],
+          roles: ["ROLE_ADMIN"],
+          realtime: true,
+        },
+      },
+    });
+  });
+
+  // La réponse à `logs:purge`, envoyée APRÈS la note sur la même connexion, est
+  // le témoin d'ordre : quand elle arrive, la note a été jugée.
+  const purgeAfter = (socket: NodefonySocket): Promise<boolean> =>
+    socket.request("logs:purge", {}).then(
+      () => true,
+      () => false,
+    );
+
+  it("un compte ROLE_USER entré par la route de la zone admin n'écrit pas sur logs:note", async () => {
+    const user = await connectAs(USER, ADMIN_ROUTE);
+    user.notify("logs:note", { text: "x" });
+    expect(await purgeAfter(user)).to.equal(false);
+    expect(adminNotes).to.equal(0);
+    user.disconnect();
+  });
+
+  it("témoin : la note d'un administrateur est distribuée", async () => {
+    const admin = await connectAs(ADMIN, ADMIN_ROUTE);
+    admin.notify("logs:note", { text: "x" });
+    expect(await purgeAfter(admin)).to.equal(true);
+    expect(adminNotes).to.equal(1);
+    admin.disconnect();
+  });
+});
+
+/** Trames `ping` remises au handler d'une entrée qui porte ce nom. */
+let protoPings = 0;
+
+/** Contrôleur qui nomme une entrée comme une méthode du PROTOCOLE. */
+class ProtoRt extends RealtimeController {
+  constructor(ctx: ContextType) {
+    super("proto-rt", ctx);
+  }
+  // Une règle de rôle EXPLICITE : rien ne doit l'atteindre sans juge.
+  @RealtimeInbound("ping", { roles: ["ROLE_ADMIN"] })
+  onPing(): void {
+    protoPings++;
+  }
+  @RealtimeAction("proto:echo")
+  echo(): { ok: true } {
+    return { ok: true };
+  }
+  feed(raw: string | Uint8Array | null): void {
+    this.handleRealtime(raw);
+  }
+}
+
+const PROTO_ROUTE: IRtRoute = { Rt: ProtoRt, url: "/api/proto/realtime" };
+
+describe("#1299 — attaque : une entrée nommée comme le PROTOCOLE n'échappe pas à son juge", () => {
+  beforeEach(async () => {
+    getRealtimeHub().clear();
+    protoPings = 0;
+    await bootSecurity({
+      roleHierarchy: { ROLE_ADMIN: ["ROLE_USER"] },
+      areas: {
+        // Zone SANS rôles : seule la règle de l'entrée garde `ping`.
+        proto: {
+          pattern: "^/api/proto",
+          authenticators: ["session"],
+          realtime: true,
+        },
+      },
+    });
+  });
+
+  it("un ROLE_USER qui envoie `ping` n'atteint pas l'entrée `ping` gardée ROLE_ADMIN", async () => {
+    const user = await connectAs(USER, PROTO_ROUTE);
+    user.notify("ping", { ts: 1 });
+    // Témoin d'ordre : la réponse à l'action part APRÈS le traitement de `ping`.
+    expect(await user.request("proto:echo", {})).to.deep.equal({ ok: true });
+    expect(protoPings).to.equal(0);
+    user.disconnect();
+  });
+
+  it("même un administrateur n'y arrive pas : `ping` reste le battement du protocole", async () => {
+    const admin = await connectAs(ADMIN, PROTO_ROUTE);
+    admin.notify("ping", { ts: 1 });
+    expect(await admin.request("proto:echo", {})).to.deep.equal({ ok: true });
+    expect(protoPings).to.equal(0);
+    admin.disconnect();
+  });
+});
+
+// ─── #1299 — une socket par ZONE (ADR-0022 §11) ─────────────────────────────
+
+let tvBuilt = 0;
+let tvNotes = 0;
+
+/** Contrôleur de la zone maison : sa route sert la porte. */
+class AmpliRt extends RealtimeController {
+  constructor(ctx: ContextType) {
+    super("ampli-rt", ctx);
+  }
+  @RealtimeChannel("ampli:state")
+  onAmpli(channel: string, publish: RealtimePublish): () => void {
+    publish(channel, { volume: 12 });
+    return () => {};
+  }
+  @RealtimeAction("ampli:volume")
+  volume(): number {
+    return 12;
+  }
+  feed(raw: string | Uint8Array | null): void {
+    this.handleRealtime(raw);
+  }
+}
+
+/** AUTRE contrôleur de la même zone : jamais la route de la socket. */
+class TvZoneRt extends RealtimeController {
+  constructor(ctx: ContextType) {
+    super("tv-zone-rt", ctx);
+    tvBuilt++;
+  }
+  @RealtimeChannel("tvz:state")
+  onTv(channel: string, publish: RealtimePublish): () => void {
+    publish(channel, { state: "on" });
+    return () => {};
+  }
+  @RealtimeAction("tvz:power")
+  power(): string {
+    return "on";
+  }
+  @RealtimeInbound("tvz:note")
+  onNote(): void {
+    tvNotes++;
+  }
+  feed(raw: string | Uint8Array | null): void {
+    this.handleRealtime(raw);
+  }
+}
+
+const AMPLI_ROUTE: IRtRoute = { Rt: AmpliRt, url: "/api/maison/ampli" };
+const TV_ZONE_ROUTE: IRtRoute = { Rt: TvZoneRt, url: "/api/maison/tv" };
+
+/** Le registre des zones, calculé comme au démarrage (`Realtime.onKernelReady`). */
+function installZones(routes: readonly IRtRoute[]): void {
+  const fw = firewall;
+  if (fw === null) throw new Error("pare-feu non démarré");
+  getRealtimeHub().setZoneDirectory(
+    buildZoneDirectory(
+      routes.map((r) => ({
+        ctor: r.Rt,
+        label: r.Rt.name,
+        zone: controllerZone(
+          [
+            {
+              path: r.url,
+              params: false,
+              bypassFirewall: false,
+              guarded: false,
+            },
+          ],
+          (p) => fw.zoneOfPath(p),
+        ),
+        names: getDeclaredRealtimeNames(r.Rt),
+        overridesFactory: false,
+      })),
+      () => {},
+    ),
+  );
+}
+
+async function requestOutcome(
+  socket: NodefonySocket,
+  method: string,
+): Promise<{ ok: boolean; value: unknown }> {
+  return socket.request(method, {}).then(
+    (value: unknown) => ({ ok: true, value }),
+    (e: unknown) => ({ ok: false, value: e }),
+  );
+}
+
+describe("#1299 — une socket par ZONE : les autres contrôleurs de la zone sont joignables", () => {
+  beforeEach(async () => {
+    getRealtimeHub().clear();
+    tvBuilt = 0;
+    tvNotes = 0;
+    await bootSecurity({
+      roleHierarchy: { ROLE_ADMIN: ["ROLE_USER"] },
+      areas: {
+        maison: {
+          pattern: "^/api/maison",
+          authenticators: ["session"],
+          roles: ["ROLE_USER"],
+          realtime: true,
+        },
+        admin: {
+          pattern: "^/api/admin",
+          authenticators: ["session"],
+          roles: ["ROLE_ADMIN"],
+          realtime: true,
+        },
+      },
+    });
+    const container = new Container();
+    container.set("injector", {
+      instantiate: (Ctor: new (ctx: ContextType) => object, ctx: ContextType) =>
+        new Ctor(ctx),
+    });
+    zoneContainer = container;
+    installZones([AMPLI_ROUTE, TV_ZONE_ROUTE, ADMIN_ROUTE]);
+  });
+
+  afterEach(() => {
+    zoneContainer = null;
+  });
+
+  it("l'accueil annonce les canaux et actions de la zone, sans créer l'autre contrôleur", async () => {
+    const user = await connectAs(USER, AMPLI_ROUTE);
+    expect(user.serverChannels).to.include("tvz:state");
+    expect(user.serverChannels).to.include("ampli:state");
+    expect(user.serverMethods).to.include("tvz:power");
+    expect(tvBuilt).to.equal(0);
+    user.disconnect();
+  });
+
+  it("un canal d'un autre contrôleur de la zone se lit par la route de celui-ci", async () => {
+    const user = await connectAs(USER, AMPLI_ROUTE);
+    const { ticks, denied } = await trySubscribe(user, "tvz:state");
+    expect(denied).to.deep.equal([]);
+    expect(ticks).to.deep.equal([{ state: "on" }]);
+    expect(tvBuilt).to.equal(1);
+    user.disconnect();
+  });
+
+  it("une action d'un autre contrôleur de la zone répond, et ce contrôleur n'est créé qu'une fois", async () => {
+    const user = await connectAs(USER, AMPLI_ROUTE);
+    expect(await requestOutcome(user, "tvz:power")).to.deep.equal({
+      ok: true,
+      value: "on",
+    });
+    expect(await requestOutcome(user, "tvz:power")).to.deep.equal({
+      ok: true,
+      value: "on",
+    });
+    expect(tvBuilt).to.equal(1);
+    user.disconnect();
+  });
+
+  it("une entrée d'un autre contrôleur de la zone est distribuée", async () => {
+    const user = await connectAs(USER, AMPLI_ROUTE);
+    user.notify("tvz:note", { text: "x" });
+    expect((await requestOutcome(user, "ampli:volume")).ok).to.equal(true);
+    expect(tvNotes).to.equal(1);
+    user.disconnect();
+  });
+
+  it("les rôles de la zone s'appliquent aussi aux noms des autres contrôleurs", async () => {
+    const anon = await connectAs(null, AMPLI_ROUTE);
+    expect((await requestOutcome(anon, "tvz:power")).ok).to.equal(false);
+    anon.notify("tvz:note", { text: "x" });
+    await requestOutcome(anon, "ampli:volume");
+    expect(tvNotes).to.equal(0);
+    expect(tvBuilt).to.equal(0);
+    anon.disconnect();
+  });
+
+  it("une socket ne sort pas de sa zone : le canal de la zone admin y est inconnu", async () => {
+    const admin = await connectAs(ADMIN, AMPLI_ROUTE);
+    const { ticks, denied } = await trySubscribe(admin, "logs:stream");
+    expect(ticks).to.deep.equal([]);
+    expect(denied.map((d) => d.channel)).to.deep.equal(["logs:stream"]);
+    expect((await requestOutcome(admin, "logs:purge")).ok).to.equal(false);
+    admin.disconnect();
+  });
+
+  it("sans contrôleur voisin dans la zone, rien n'est partagé (porte seule)", async () => {
+    installZones([AMPLI_ROUTE, ADMIN_ROUTE]);
+    const user = await connectAs(USER, AMPLI_ROUTE);
+    expect(user.serverChannels).not.to.include("tvz:state");
+    const { denied } = await trySubscribe(user, "tvz:state");
+    expect(denied.map((d) => d.channel)).to.deep.equal(["tvz:state"]);
+    user.disconnect();
+  });
+
+  it("inspect realtime : canal → zone → serrure, lus sur le registre et le verrou RÉELS", () => {
+    const rows = buildRealtimeReach(getRealtimeHub());
+    const row = (name: string) => rows.find((r) => r.name === name);
+    expect(row("tvz:state")).to.deep.equal({
+      name: "tvz:state",
+      kind: "canal",
+      zone: "maison",
+      controller: "TvZoneRt",
+      reach: "toute la zone",
+      lock: "rôles de la zone ROLE_USER",
+    });
+    expect(row("tvz:power")).to.deep.include({
+      kind: "action",
+      zone: "maison",
+      reach: "toute la zone",
+    });
+    expect(row("tvz:note")?.lock).to.include("rôles de la zone ROLE_USER");
+    // Seul contrôleur de la zone admin : sa socket ne joint rien d'autre.
+    expect(row("logs:stream")).to.deep.include({
+      zone: "admin",
+      reach: "sa route : seul de sa zone",
+      lock: "rôles de la zone ROLE_ADMIN",
+    });
+  });
+
+  it("inspect realtime : le filtre restreint aux noms, zones ou contrôleurs qui le portent", () => {
+    const names = buildRealtimeReach(getRealtimeHub(), "TVZ").map(
+      (r) => r.name,
+    );
+    expect(names).to.have.members(["tvz:state", "tvz:power", "tvz:note"]);
+  });
+
+  it("inspect realtime : sans verrou, la serrure le DIT au lieu de se dire « libre »", () => {
+    const bare = new RealtimeHub();
+    const directory = getRealtimeHub().zoneDirectory;
+    if (directory === null) throw new Error("registre absent");
+    bare.setZoneDirectory(directory);
+    const lock = buildRealtimeReach(bare).find(
+      (r) => r.name === "tvz:state",
+    )?.lock;
+    expect(lock).to.equal("aucun verrou (sans sécurité)");
   });
 });

@@ -475,8 +475,14 @@ describe("ReverseProxy — requêtes HTTP/1.1", () => {
   it("un client parti coupe l'échange amont", async () => {
     let upstreamClosed!: () => void;
     const closed = new Promise<void>((resolve) => (upstreamClosed = resolve));
+    // Le client part APRÈS que l’échange amont a commencé : on attend ce FAIT,
+    // jamais une durée — sur un runner lent, 100 ms ne suffisaient pas à ce que
+    // la requête atteigne l’amont, qui n’ouvrait alors aucune connexion à fermer.
+    let upstreamReached!: () => void;
+    const reached = new Promise<void>((resolve) => (upstreamReached = resolve));
     const server = http.createServer((req) => {
       req.socket.on("close", () => upstreamClosed());
+      upstreamReached();
     });
     const port = await front(
       proxyWith({
@@ -491,7 +497,7 @@ describe("ReverseProxy — requêtes HTTP/1.1", () => {
     });
     req.on("error", () => undefined);
     req.end();
-    await new Promise((r) => setTimeout(r, 100));
+    await reached;
     req.destroy();
     await closed;
   });

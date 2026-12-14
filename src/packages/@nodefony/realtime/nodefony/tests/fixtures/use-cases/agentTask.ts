@@ -65,7 +65,7 @@ export class TaskAdmission extends Service implements IChannelAdmission {
   }
 }
 
-// Sa socket : `/api/task/realtime` (préfixe + route). Elle ne sert que les canaux déclarés ici.
+// Sa socket : `/api/task/realtime` (préfixe + route). Elle joint aussi les contrôleurs de sa zone.
 @controller("/api/task")
 export class TaskRealtime extends RealtimeController {
   // Instancié PAR CONNEXION : les tâches vivent dans le service, le même pour tous.

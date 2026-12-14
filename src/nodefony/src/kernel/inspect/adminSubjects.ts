@@ -115,6 +115,14 @@ export const INSPECT_SUBJECTS: Record<string, IInspectSubject> = {
     path: "graph",
     summary: "graphe des entités et de leurs relations",
   },
+  realtime: {
+    namespace: "realtime",
+    path: "zones",
+    summary:
+      "canal → zone → serrure : qui sert chaque nom temps réel, jusqu'où une socket l'atteint, ce qui le garde",
+    // `inspect realtime tv` : les noms, zones ou contrôleurs qui portent `tv`.
+    filter: "q",
+  },
 };
 
 /**

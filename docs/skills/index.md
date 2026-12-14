@@ -6,7 +6,7 @@ audience: [developer]
 topic: skills
 tests: none
 status: stable
-updated: 2026-12-13
+updated: 2026-12-14
 generated: .claude/skills/nodefony-skill/scripts/skills-doc.mjs
 source: "docs/skills/index.md"
 ---
@@ -174,7 +174,7 @@ source: "docs/skills/index.md"
     "meta": "🟢 conforme v1.1.1 · 📎 2 réf" },
   { "icon": "🔧", "title": "add-realtime-channel", "href": "nodefony-add-realtime-channel.md",
     "desc": "Branche le temps réel d'une application Nodefony par ses briques — canal, route appelée par la socket, entrée client, action, canal personnel, flux SSE, contrat typé — au lieu d'un WebSocket ou d'un contrôle d'accès écrits à la main.",
-    "meta": "🟢 conforme v3.2.1 · 📎 2 réf" },
+    "meta": "🟢 conforme v3.3.0 · 📎 3 réf" },
   { "icon": "🔧", "title": "add-realtime-presence", "href": "nodefony-add-realtime-presence.md",
     "desc": "Affiche qui est là sur un canal temps réel Nodefony — qui est en ligne dans un salon, combien de spectateurs, dans combien d'onglets — par l'option de présence que le framework tient lui-même, au lieu d'une liste de connectés écrite à la main qui ment dès deux serveurs.",
     "meta": "🟢 conforme v1.2.2" },
@@ -186,7 +186,7 @@ source: "docs/skills/index.md"
     "meta": "🟢 conforme v1.0.1" },
   { "icon": "🔧", "title": "client", "href": "nodefony-client.md",
     "desc": "Carte de la lib cliente d'une application Nodefony — ce qui tourne dans la page : noyau client et ses services, socket temps réel, flux SSE, connexion, rôles, CBOR, journaux remontés, et les liaisons React, Vue, Svelte et Angular.",
-    "meta": "🟢 conforme v1.0.0" },
+    "meta": "🟢 conforme v1.1.0" },
   { "icon": "🔧", "title": "dev", "href": "nodefony-dev.md",
     "desc": "Conduit une tâche de développement de bout en bout dans une application Nodefony — comprendre le code en place, choisir la bonne façade, générer plutôt qu'écrire à la main, retrouver la référence installée qu'une recherche ordinaire ne voit pas, puis prouver que c'est fait — et se charge AVANT…",
     "meta": "🟢 conforme v1.4.2 · ⚙️ 1 script · 📎 2 réf" },
@@ -198,7 +198,7 @@ source: "docs/skills/index.md"
     "meta": "🟢 conforme" },
   { "icon": "🔧", "title": "troubleshoot", "href": "nodefony-troubleshoot.md",
     "desc": "Dépanne une application Nodefony en partant du SYMPTÔME constaté — démarrage qui échoue, route en 404, refus 401 ou 403 inattendu, erreur au journal, colonne absente, tests rouges d'un coup, page lente — et donne pour chacun le premier geste, la commande qui le constate et le skill qui porte le…",
-    "meta": "🟢 conforme v1.2.0 · ⚙️ 1 script" },
+    "meta": "🟢 conforme v1.3.0 · ⚙️ 1 script" },
   { "icon": "🔧", "title": "upgrade", "href": "nodefony-upgrade.md",
     "desc": "Monte une application Nodefony vers une nouvelle version du framework sans rien laisser derrière : tous les paquets ensemble et sous le bon canal, puis `nodefony upgrade` pour la documentation des agents, les skills et les fichiers livrés qu'un `npm install` ne refait pas, puis les ruptures…",
     "meta": "🟢 conforme v1.4.0" }
@@ -223,14 +223,14 @@ source: "docs/skills/index.md"
 | [`nodefony-frontend-dev`](nodefony-frontend-dev.md) | 1.3.3 | 123 | 6 | 1 | ✅ |
 | [`nodefony-html-report`](nodefony-html-report.md) | — | 368 | 3 | 9 | ✅ |
 | [`nodefony-identifiers`](nodefony-identifiers.md) | 1.0.0 | 219 | 0 | 7 | ✅ |
-| [`nodefony-inspect`](nodefony-inspect.md) | 1.1.0 | 322 | 0 | 2 | ✅ |
+| [`nodefony-inspect`](nodefony-inspect.md) | 1.1.0 | 323 | 0 | 2 | ✅ |
 | [`nodefony-load-test`](nodefony-load-test.md) | — | 484 | 5 | 85 | ✅ |
 | [`nodefony-migrate-schema`](nodefony-migrate-schema.md) | — | 15 | 0 | 0 | ✅ |
 | [`nodefony-multipod-bench`](nodefony-multipod-bench.md) | — | 153 | 2 | 17 | ✅ |
 | [`nodefony-release`](nodefony-release.md) | 2.4.1 | 468 | 1 | 2 | ✅ |
 | [`nodefony-rfc`](nodefony-rfc.md) | 1.13.0 | 399 | 0 | 7 | ✅ |
 | [`nodefony-roadmap`](nodefony-roadmap.md) | 2.1.0 | 122 | 0 | 0 | ✅ |
-| [`nodefony-security-review`](nodefony-security-review.md) | — | 401 | 0 | 0 | ✅ |
+| [`nodefony-security-review`](nodefony-security-review.md) | — | 402 | 0 | 0 | ✅ |
 | [`nodefony-session`](nodefony-session.md) | 1.1.0 | 211 | 1 | 17 | ✅ |
 | [`nodefony-skill`](nodefony-skill.md) | 1.2.0 | 298 | 0 | 5 | ✅ |
 | [`nodefony-start-server`](nodefony-start-server.md) | — | 270 | 0 | 2 | ✅ |
@@ -241,15 +241,15 @@ source: "docs/skills/index.md"
 | [`nodefony-add-crud`](nodefony-add-crud.md) | — | 287 | 0 | 0 | ✅ |
 | [`nodefony-add-grpc-service`](nodefony-add-grpc-service.md) | 1.0.0 | 166 | 0 | 1 | ✅ |
 | [`nodefony-add-realtime-binary`](nodefony-add-realtime-binary.md) | 1.1.1 | 287 | 2 | 0 | ✅ |
-| [`nodefony-add-realtime-channel`](nodefony-add-realtime-channel.md) | 3.2.1 | 499 | 2 | 0 | ✅ |
+| [`nodefony-add-realtime-channel`](nodefony-add-realtime-channel.md) | 3.3.0 | 501 | 3 | 0 | ✅ |
 | [`nodefony-add-realtime-presence`](nodefony-add-realtime-presence.md) | 1.2.2 | 328 | 0 | 0 | ✅ |
 | [`nodefony-add-service`](nodefony-add-service.md) | — | 120 | 0 | 0 | ✅ |
 | [`nodefony-authentication`](nodefony-authentication.md) | 1.0.1 | 223 | 0 | 0 | ✅ |
-| [`nodefony-client`](nodefony-client.md) | 1.0.0 | 302 | 0 | 0 | ✅ |
-| [`nodefony-dev`](nodefony-dev.md) | 1.4.2 | 499 | 2 | 1 | ✅ |
+| [`nodefony-client`](nodefony-client.md) | 1.1.0 | 313 | 0 | 0 | ✅ |
+| [`nodefony-dev`](nodefony-dev.md) | 1.4.2 | 500 | 2 | 1 | ✅ |
 | [`nodefony-notification`](nodefony-notification.md) | 1.4.2 | 489 | 3 | 1 | ✅ |
-| [`nodefony-protect-route`](nodefony-protect-route.md) | — | 357 | 0 | 0 | ✅ |
-| [`nodefony-troubleshoot`](nodefony-troubleshoot.md) | 1.2.0 | 209 | 0 | 1 | ✅ |
+| [`nodefony-protect-route`](nodefony-protect-route.md) | — | 366 | 0 | 0 | ✅ |
+| [`nodefony-troubleshoot`](nodefony-troubleshoot.md) | 1.3.0 | 212 | 0 | 1 | ✅ |
 | [`nodefony-upgrade`](nodefony-upgrade.md) | 1.4.0 | 141 | 0 | 0 | ✅ |
 
 ## 🔗 Pour aller plus loin

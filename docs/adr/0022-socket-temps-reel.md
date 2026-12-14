@@ -59,6 +59,8 @@ livré en 10.0 les a soldées (voir les guides).
   codec protobuf de la socket n'arrive pas avec le chantier gRPC (§2, lignes datées).
 - **Précisé** par [ADR-0025](0025-presence-repartie-d-un-canal.md) (P1) : la présence d'un canal,
   d'abord laissée à l'application (§6), est portée par le framework.
+- **Amendé le 2026-12-14** (§11, #1299) : une socket par zone du pare-feu, au lieu d'une par
+  contrôleur ; les rôles de la zone s'appliquent au temps réel ; les noms du protocole sont réservés.
 
 Ce document porte sur la **socket**. Le socle commun aux livraisons est
 [ADR-0021](0021-temps-reel-evenement-et-livraisons.md), dont les décisions S1 à S9 font foi ici ;
@@ -1222,6 +1224,145 @@ rupture de fil suit la politique de l'API : majeure, et une version de sous-prot
 - **Rupture si différé après 10.0 : NON** — mais sans le contrôle 5 une rupture de fil ne se
   verrait pas, et le contrôle 4 fixe les octets que la série 10 promet.
 
+### 11. Une socket par zone
+
+**Décision (amendement du 2026-12-14, #1299) : la portée d'une connexion est la ZONE du pare-feu
+par laquelle elle est entrée, pas le contrôleur de sa route.**
+
+- **Constaté** : une application à cinq contrôleurs temps réel ouvre cinq sockets, une par route
+  (l'application du Pi, banc réel du framework). Et rien n'écrivait la frontière : une socket
+  lisait le canal vivant d'un autre contrôleur par sa propre route — fermé par `6722dc325` en
+  version stricte, « même contrôleur », que cette décision élargit.
+- **La règle, en deux marches et dans cet ordre** :
+  1. **Zone** — le canal ou l'action est servi par un contrôleur temps réel dont la route est dans
+     la même zone que la porte. Sinon refus, la même réponse qu'un canal éteint : aucun oracle.
+  2. **Serrure** — la politique du nom (`@RealtimeChannel`, `@RealtimeAction`,
+     `@RealtimeInbound` : `roles`, `authenticated`, `scopes`, `allow` ; §6 décision 1 quater).
+     Si elle ne tranche pas le RÔLE, les rôles de la zone s'y ajoutent — miroir exact de la route
+     HTTP (`src/packages/@nodefony/framework/nodefony/src/Resolver.ts#Resolver._enforceActionSecurity`,
+     condition `hasRoleClause`). `roles: []` ne tranche rien.
+- **Exemple.** Zones `maison` (Ampli, Tv, Net) et `admin` (Admin) ; Léa a `ROLE_ENFANT`, Paul
+  `ROLE_PARENT`. Chacun ouvre UNE socket, par `/api/ampli/realtime`.
+
+  | Demande        | Contrôleur / zone | Serrure       | Léa | Paul |
+  | -------------- | ----------------- | ------------- | --- | ---- |
+  | `ampli:state`  | Ampli / maison    | —             | ✅  | ✅   |
+  | `ampli:volume` | Ampli / maison    | `ROLE_PARENT` | ❌  | ✅   |
+  | `tv:state`     | Tv / maison       | —             | ✅  | ✅   |
+  | `net:rate`     | Net / maison      | `ROLE_PARENT` | ❌  | ✅   |
+  | `logs:stream`  | Admin / **admin** | —             | ❌  | ❌   |
+
+  Aucun contrôleur à écrire, aucune route, aucune clé de configuration : le regroupement est
+  celui que la configuration du pare-feu écrit déjà.
+
+- **Entre deux zones, le SERVEUR fait passer, la socket non.** Une socket entrée par `maison` ne lit
+  jamais un canal d'`admin` : la preuve plus forte qu'`admin` peut exiger (certificat, jeton) serait
+  contournée par un cookie entré ailleurs — limite de sécurité, pas d'usage. Patron recommandé : un
+  service écoute le canal source (`hub.listen`, écoute passive) et republie ce qui doit traverser
+  dans un canal de l'autre zone (`hub.publish`), qui garde sa propre règle ; rien ne fuit d'office.
+  Sinon, le client ouvre une socket par zone (comme Phoenix, une par contexte d'authentification),
+  ou la configuration met les deux routes dans la même zone.
+- **Hors de toute zone**, ou sans module de sécurité, les contrôleurs partagent la socket — leurs
+  canaux sont déjà publics ; le plancher de plateforme (`nodefony:*`) reste.
+- **Détails tranchés** :
+  - **seuls les noms DÉCORÉS se partagent** (`@RealtimeChannel`, `@RealtimeAction`,
+    `@RealtimeInbound`) : ils se lisent sur la classe au démarrage. Un nom produit par une
+    surcharge (`realtimeActions()`, `createRealtimeChannel`) ne se connaît qu'en instanciant la
+    classe — il ne sert que **sa** route ; une classe qui surcharge `createRealtimeChannel` ne
+    partage pas ses motifs ;
+  - un contrôleur dont la route WebSocket porte une garde propre (`@IsGranted`, `@RequireScope`,
+    `@RequireAuthentication`) n'est joignable que par **sa** route : sa porte a un vigile de plus
+    que la zone ;
+  - un contrôleur dont la zone n'est pas calculable au démarrage n'est joignable que par sa route :
+    chemin à paramètres, routes WebSocket dans deux zones, route hors pare-feu
+    (`bypassFirewall`), zone que le chemin seul ne décide pas (hôte, configuration du pare-feu
+    invalide) ; de même une classe qui définit `initialize()`, qu'une trame n'attend pas ;
+  - **l'exclusion est symétrique** : un contrôleur qui n'est joignable que par sa route ne joint
+    pas non plus les autres — sa socket ne sert que lui ;
+  - un nom de canal, d'action ou d'entrée déclaré par deux contrôleurs d'une même zone **sort du
+    partage** : chacun le garde pour sa route, et le démarrage le signale en ERROR en nommant les
+    deux contrôleurs (`src/packages/@nodefony/realtime/nodefony/src/server/zoneDirectory.ts#buildZoneDirectory`).
+    Le démarrage n'est pas bloqué — amendement du texte initial (« refuse le démarrage ») : une
+    règle trop stricte se retire et avertit, et la retirer ne fait rien perdre, puisque chaque nom
+    reste servi par sa route. Idem pour deux motifs de même poids ;
+  - **une entrée admise d'office n'ouvre pas l'action voisine de même nom** : le raccourci
+    « entrée déjà admise » saute le verrou ; une REQUÊTE du même nom, servie par un autre
+    contrôleur de la zone, le traverse donc toujours
+    (`src/packages/@nodefony/realtime/nodefony/src/server/frameAdmission.ts#canAdmit`) — attaque
+    trouvée en écrivant le partage, fermée avant livraison ;
+  - un contrôleur par classe et par connexion, créé **au premier usage**, jamais N à l'ouverture ;
+  - le binaire brut, non routé (§3), reste au contrôleur de la porte ; le codec est négocié une fois
+    par connexion et partagé ;
+  - ce qui n'est pas vu bloque : l'accueil annonce ce que la zone permet, un refus en
+    développement nomme la zone qui sert le canal, `nodefony inspect realtime [filtre]` montre
+    canal → zone → serrure, et pourquoi un nom ne sert que sa route. La serrure y est décrite par
+    le verrou lui-même (`roleDecidedBy`, `src/packages/@nodefony/security/nodefony/src/realtime/frameAuthorizer.ts#buildFrameAuthorizer`),
+    jamais par une seconde écriture de sa règle ;
+  - côté client, la socket est partagée avec un compte d'utilisateurs (`acquire` / `release`),
+    `disconnect()` inchangé, les contrats se composent.
+- **La zone se juge par SORTE de trame** (`src/packages/@nodefony/realtime/nodefony/src/server/frameAdmission.ts#namesApplicationAccess`) :
+  une requête est une action de l'application, sauf `api.request`, jugée par la zone de SA route
+  (invariant `api.request` ≤ `GET`) ; une notification l'est aussi, sauf `ping` et
+  `unsubscribe`. Le hub ne remet la zone qu'à ces trames ; le verrou ne connaît pas le protocole.
+- **Les noms du protocole sont réservés** — `subscribe`, `unsubscribe`, `ping`, `api.request`.
+  Une ENTRÉE qui en porte un est retirée à la poignée de main, signalée en ERROR une fois, sans
+  bloquer le démarrage (`frameAdmission.ts#withoutProtocolNames`) : la notification `ping` est le
+  battement, elle passe sans juge, et son gestionnaire était atteint en contournant sa règle. Une
+  ACTION de même nom reste : c'est une requête, jugée.
+- **Coût, au regard de la décision 1 ter (§6)** :
+  - **ouverture** — la zone est retenue sur la connexion seulement si elle exige des rôles
+    (`src/packages/@nodefony/realtime/nodefony/src/server/RealtimeHub.ts#RealtimeHub.setZoneForPeer`) ;
+    sinon rien n'est alloué, et le verrou ne fait qu'un test de plus ;
+  - **`subscribe` et entrée** — jugés une fois, le verdict d'une entrée est retenu (décision 1 bis) ;
+  - **action** — jugée à chaque appel, comme avant : c'est l'écart déjà constaté à la décision
+    1 ter. La zone y ajoute une lecture de mémo par jeton, **+15 à +23 ns** par appel, dans une
+    zone à rôles seulement ; sans zone, verrou inchangé dans le bruit (`micro-frame-authorizer.mjs`,
+    médiane de 7, deux passages). La vérification de la règle du nom, elle, n'a pas bougé
+    (`src/packages/@nodefony/security/nodefony/src/realtime/frameAuthorizer.ts#buildFrameAuthorizer`) ;
+    la zone est une étape à part, qui ne lit si le nom tranche le rôle que sur le chemin du refus. Trame complète (§9, `micro-realtime-frame-ab.mjs`, `--runs 15`, deux passages) : `inbound`
+    +0,7 à +2,8 %, même signe, sous le seuil de 5 % ; `notify`, `binary`, `publish` changent de signe d'un
+    passage à l'autre — bruit.
+  - **partage** — calculé une fois au démarrage
+    (`src/packages/@nodefony/realtime/nodefony/src/server/zoneDirectory.ts#buildZoneDirectory`) ;
+    la poignée de main paie une lecture de `Map` (`RealtimeHub.ts#RealtimeHub.zoneDoorOf`),
+    rien quand la zone ne compte qu'un contrôleur. Une action voisine est résolue au PREMIER appel
+    de son nom puis enregistrée (`src/nodefony/src/realtime/JsonRpcPeer.ts#JsonRpcPeer.handleRequest`),
+    le contrôleur voisin créé au premier usage et retenu sur la connexion. Trame complète
+    (`micro-realtime-frame-ab.mjs`, `--runs 15`, deux passages) : `inbound` −1,4 / −1,4 %,
+    `notify` +1,4 / −1,9 %, `binary` +0,4 / +0,6 %, `publish` (25 runs) −4,4 / −0,9 % ; verrou
+    seul (`micro-frame-authorizer.mjs --zone`) de signes contraires d'un passage à l'autre —
+    bruit. Mémoire : le voisin part avec la connexion (gate `wsZoneSibling`, 0,29 Ko retenu par
+    connexion, aucun scope résiduel).
+  - **Accepté par l'auteur le 2026-12-14.** Juger la zone une fois à l'ouverture rendrait l'appel
+    gratuit, mais ajoute au hub un point de branchement public : il se décidera avec l'écart des
+    actions, pas avant.
+- **Normes et antériorités** :
+  - **Phoenix Channels** — une socket par contexte d'authentification (`connect/3`), chaque
+    canal autorisé à l'entrée (`join/3`) : le modèle « une socket, des canaux jugés un par un ».
+  - **Action Cable** — la connexion identifie (`identified_by`), chaque abonnement peut refuser
+    (`reject` dans `subscribed`).
+  - **Socket.IO** — des espaces de noms multiplexés sur une seule connexion, un intergiciel par
+    espace de noms. Écart retenu : chez eux la frontière est déclarée dans le code ; ici c'est la
+    zone que le pare-feu écrit déjà, sans déclaration de plus.
+  - **JSON-RPC 2.0 §4** ne réserve que le préfixe `rpc.` ; les noms du protocole de la socket,
+    gelés en `v1`, n'en portent pas — d'où la réservation par refus plutôt que par la norme.
+- **Rupture si différé : NON** (#1299) : passer de « même contrôleur » à « même zone » ouvre, ne
+  ferme rien. Les deux correctifs de sécurité livrés avec — rôles de la zone, noms du protocole —
+  sont des ruptures de COMPORTEMENT assumées : seul change le code dont une règle déclarée n'était
+  pas appliquée.
+- **Gardé par** : `src/packages/@nodefony/realtime/nodefony/tests/integration/realtimeFirewallWiring.e2e.test.ts`
+  (canal, action et entrée sans politique en zone à rôles ; action et entrée nommées `ping`),
+  `…/tests/unit/RealtimeHubSecurity.test.ts` (zone remise par sorte de trame),
+  `src/packages/@nodefony/security/tests/unit/realtimeZoneRoles.test.ts` ; pour le partage,
+  `…/realtime/nodefony/tests/unit/zoneDirectory.test.ts` (regroupement, doublons, motifs,
+  raisons d'exclusion), `…/security/tests/unit/zoneOfPath.test.ts` (zone d'un chemin),
+  `…/realtime/nodefony/tests/unit/frameAdmission.attack.test.ts` (entrée admise contre action
+  voisine), le même e2e (canal, action et entrée d'un voisin ; rôles de zone ; autre zone ;
+  `inspect realtime`) et le gate mémoire `wsZoneSibling`
+  (`src/packages/@nodefony/http/nodefony/tests/http/memory.test.ts`) — chacun vu rouge en
+  débranchant. Le banc du Pi (5 sockets contre 1 : mémoire, reconnexion) reste le critère de
+  validation en usage réel.
+
 ### Normes
 
 | Norme                        | Ce qu'elle tranche ici                                                                                                                                                                                                                                      |
@@ -1257,6 +1398,12 @@ fin de flux (section 7). Aucun vocabulaire d'A2A n'entre dans la socket.
 - **Deux copies de `decideSend`** (5) : deux règles qui divergent en silence.
 - **L'appartenance sur le bus** (6) : elle étendrait l'enveloppe figée (S6).
 - **Le curseur passé à la fabrique partagée** (7) : il ne servirait que le premier abonné.
+- **Une route `/realtime` montée d'office** (11) : inutilisée, c'est une surface d'attaque
+  gratuite, et le framework n'impose pas de chemin.
+- **Un contrôleur « porte commune » qui déclare ceux qu'il regroupe** (11) : une déclaration de
+  plus, alors que la configuration du pare-feu porte déjà le regroupement.
+- **« Mêmes rôles, même accès »** (11) : une zone d'administration qui exige une preuve forte
+  serait atteinte par un cookie entré par une autre zone.
 
 ## Conséquences
 

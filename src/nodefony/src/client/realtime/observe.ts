@@ -171,6 +171,13 @@ export interface SharedConnection {
    * reste lisible par {@link observeState}.
    */
   start(): void;
+  /**
+   * Tient la socket si elle nous appartient — ouverte au premier détenteur,
+   * fermée quand le dernier relâche ({@link NodefonySocket.hold}) — et rend la
+   * fonction qui relâche. Socket fournie (noyau, `client`) : son cycle reste à
+   * l'application, la fonction rendue ne fait rien.
+   */
+  hold(): () => void;
 }
 
 /**
@@ -227,22 +234,33 @@ export function kernelWithoutSocket(opts: ConnectSharedOptions): boolean {
  *   `client`, ni `url` : l'adresse dépend de l'application, le framework n'en
  *   devine aucune.
  */
+/** Relâchement d'une socket qui ne nous appartient pas : rien à rendre. */
+const noRelease = (): void => {};
+
 export function connectShared(opts: ConnectSharedOptions): SharedConnection {
   if (kernelWithoutSocket(opts)) {
     throw new Error(`connectShared : ${KERNEL_WITHOUT_SOCKET}`);
   }
   const provided = opts.kernel?.get("realtime") ?? opts.client;
-  const socket = provided ?? NodefonySocket.shared({ url: opts.url });
-  const owned = !provided;
+  if (provided) {
+    // Fournie : son cycle appartient à l'application — ni ouverture ni tenue.
+    return {
+      socket: provided,
+      owned: false,
+      start(): void {},
+      hold: () => noRelease,
+    };
+  }
+  const socket = NodefonySocket.shared({ url: opts.url });
   return {
     socket,
-    owned,
+    owned: true,
     start(): void {
-      if (!owned) return;
       void socket.connect().catch(() => {
         /* la reconnexion automatique prend le relais ; l'état est lisible par `observeState` */
       });
     },
+    hold: () => socket.hold(),
   };
 }
 

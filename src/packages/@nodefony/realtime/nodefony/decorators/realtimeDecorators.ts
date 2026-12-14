@@ -730,6 +730,32 @@ export function getRealtimeInbound(
   return out;
 }
 
+/** Noms DÉCORÉS d'une classe de contrôleur, par sorte — lus sans instance. */
+export interface IDeclaredRealtimeNames {
+  /** `@RealtimeAction`. */
+  readonly actions: readonly string[];
+  /** `@RealtimeChannel` — noms exacts et motifs (`chat:room:*`). */
+  readonly channels: readonly string[];
+  /** `@RealtimeInbound`. */
+  readonly inbound: readonly string[];
+}
+
+/**
+ * Les noms qu'une classe DÉCLARE par ses décorateurs, sans l'instancier — ce
+ * qu'une autre route de sa zone peut servir (ADR-0022 §11). Une surcharge
+ * (`realtimeActions()`, `createRealtimeChannel`…) n'y figure pas : elle ne se
+ * lit que sur une instance. Démarrage seulement.
+ *
+ * @param ctor - constructeur du contrôleur.
+ */
+export function getDeclaredRealtimeNames(ctor: object): IDeclaredRealtimeNames {
+  return {
+    actions: Object.keys(readMetadataMap(ACTIONS_KEY, ctor) ?? {}),
+    channels: Object.keys(readMetadataMap(CHANNELS_KEY, ctor) ?? {}),
+    inbound: Object.keys(readMetadataMap(INBOUND_KEY, ctor) ?? {}),
+  };
+}
+
 /**
  * La classe déclare-t-elle une ACTION (`@RealtimeAction`) sous ce nom ? Sert à refuser un `allow` posé sur une action, que rien n'appliquerait.
  *

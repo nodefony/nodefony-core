@@ -17,6 +17,9 @@ dans un fichier partagé que les deux côtés importent :
 - Navigateur : `NodefonySocket.fromContract<C>({ url })` ; serveur :
   `extends ContractRealtimeController<C>` ; politiques par `@RealtimePolicy` sur la classe (un nom
   hors contrat ne compile pas) — n'ajoute pas `@RealtimeAction` à une méthode de la table.
+- Plusieurs contrôleurs dans la même zone : chacun garde SON contrat ; la page qui les sert par
+  une socket les compose par intersection, `fromContract<TvContract & AmpliContract>`. Les
+  hooks, la charge de chaque nom et les routes du pont restent typés.
 - Une `Date` arrive en `string` : le contrat lit le type à travers JSON.
 - **Le type n'est pas une validation** : la politique et le schéma de route restent les gardes.
 - Le contrat complet du chat : `chatContract.ts` de la démo ; la règle : `actions.md` (contrat).

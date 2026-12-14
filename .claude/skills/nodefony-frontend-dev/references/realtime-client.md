@@ -59,6 +59,8 @@ constructor(opts?: NodefonySocketOptions, transportFactory?: RealtimeTransportFa
 
 `NodefonySocket.shared(opts)` renvoie **une seule instance par URL** (résolue en absolu, stockée sur `globalThis.__nfRealtime__`, `NodefonySocket.ts#NodefonySocket.shared`) → plusieurs consommateurs d'une même page (app + debug bar) partagent **une seule socket WebSocket**. Les `opts` ne s'appliquent qu'à la 1ʳᵉ création. Le noyau client l'appelle lui-même — `NodefonySocket.shared(opt)` (`NodefonyKernel.ts#NodefonyKernel.#details`) ; une application comme Studio ne la nomme plus, elle passe par `new NodefonyKernel` (`RootStore.ts#RootStore.constructor`) et donne le noyau à son fournisseur (`kernel={…}`).
 
+**Une zone du pare-feu = UNE socket** (ADR-0022 §11) : ouverte par la route WebSocket d'un contrôleur, elle joint aussi les canaux, actions et entrées DÉCORÉS des autres contrôleurs temps réel de la même zone — l'accueil (`serverChannels`, `serverMethods`) les annonce. Le client n'a donc pas à ouvrir une socket par contrôleur. Restent à LEUR route seule : un contrôleur à garde propre (`@IsGranted`…), à route paramétrée ou qui définit `initialize()`. **Deux zones du pare-feu = deux sockets** : une socket ouverte par une route de la zone `maison` ne lit jamais un canal de la zone `admin`, quels que soient les rôles du compte. Ce qui doit traverser se relaie CÔTÉ SERVEUR (`hub.listen` → `hub.publish`, canal d'arrivée dans la zone du client) ; sinon le client ouvre une socket par zone (`NodefonySocket.shared({ url })` sur une route de chaque zone).
+
 `NodefonySocketOptions` (`NodefonySocket.ts#NodefonySocketOptions`) :
 
 ```ts
@@ -128,6 +130,26 @@ forme `<T>` : socket typée → charge déduite, socket nue → `unknown`. Les h
 **La socket PARTAGÉE de la page, typée** : `fromContract<C>({ url, shared: true })` rend
 l'instance de `NodefonySocket.shared({ url })` (celle de la barre de debug) vue par le contrat —
 jamais une seconde connexion. Refuse une fabrique de transport (`TypeError`).
+
+**Contrats composés** : une socket joint les contrôleurs de sa zone ; la page compose leurs
+contrats par INTERSECTION, `fromContract<TvContract & AmpliContract>`. `on`/`emit`/`request`/`get`
+restent des portes permissives (nom hors contrat = charge `unknown`) ; les hooks et les types
+nommés (`EventNames`, `ContractClientListen`) ne voient que les noms écrits. Piège soldé : dans
+l'intersection, un contrat sans `serverRoutes` apporte le motif du moule, et `keyof` absorbait la
+route écrite dans `GET /${string}` → `DeclaredRouteKeys` lit les clés par `as`, propriété par
+propriété (`RealtimeEventMap.ts#DeclaredRouteKeys`). Gardé par `clientComposeContracts.types.test.ts`.
+
+**Détenteurs comptés — `hold(): () => void`** (`NodefonySocket.ts#NodefonySocket.hold`) :
+`_holders` (entier) ; le dernier `release` ferme par `queueMicrotask` (un remontage dans la même
+tâche reprend — double montage React) ; `release` idempotent ; jamais de fermeture si
+`_openedByOwner` (posé par `connect()` public, rendu par `disconnect()`) — le noyau et
+`NodefonyProvider` gardent leur socket. `hold` ouvre par `open()` privé, qui ne prend pas la
+propriété. `disconnect()` inchangé. Tests `NodefonySocketHold.test.ts` (7, gardes débranchées).
+Socle : `SharedConnection.hold()` (`observe.ts#connectShared`) — socket fournie → relâchement
+vide (cycle à l'application). React seul l'expose sur son point d'entrée
+(`NodefonyProviderProps.hold`, effet `hold ? connection.hold() : connection.start()`) : les
+points d'entrée Vue/Svelte/Angular valent pour l'application entière, la tenue y est le geste
+natif (`onScopeDispose`, `$effect`, `DestroyRef.onDestroy`). Tests `NodefonyProvider.test.ts`.
 
 **Canaux de plateforme typés** : étendre `IPlatformRealtimeContract` (`nodefony/client`,
 `realtime/platformContract.ts`) — `serverToClient: PlatformServerToClient & { …les siens }`.

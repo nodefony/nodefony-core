@@ -10,6 +10,7 @@ import type {
   IChannelPolicy,
   IRealtimeToken,
 } from "./realtimeContracts";
+import type { ISecurityZone } from "@nodefony/http";
 
 /**
  * Surface MINIMALE du firewall consommée par le verrou de frame : matcher une
@@ -66,7 +67,8 @@ export interface ISystemChannelRule {
  * @param target  - pathname (api.request) ou nom de canal refusé.
  * @param reason  - raison machine stable (`zone_protected` | `channel_policy`
  *   | `channel_write_policy` — l'écriture distincte du canal a refusé, la
- *   lecture était satisfaite).
+ *   lecture était satisfaite | `zone_roles` — les règles du nom ne tranchant
+ *   pas le rôle, ceux de la zone d'entrée manquent au jeton).
  * @param token   - jeton WS de l'acteur (lu pour `getUserIdentifier()`).
  */
 export type FrameDenyReporter = (
@@ -495,6 +497,36 @@ function authorizeChannel(
   return true;
 }
 
+/** La politique tranche-t-elle elle-même le RÔLE (clause `roles` non vide) ? */
+/**
+ * Le nom tranche-t-il LUI-MÊME le rôle — namespace système (seul juge), ou
+ * politique de lecture ou d'écriture qui porte une clause `roles` non vide ?
+ * Alors les rôles de la zone d'entrée ne s'y ajoutent pas, comme `@IsGranted`
+ * sur une route HTTP (`hasRoleClause`). Chemin froid : lu pour un jeton qui
+ * n'a pas les rôles de la zone, jamais pour celui qui les a.
+ */
+function nameDecidesRole(
+  channel: string,
+  writing: boolean,
+  resolver: IChannelPolicyResolver | null,
+  systemRules: readonly ISystemChannelRule[],
+): boolean {
+  if (matchSystemPolicy(channel, systemRules) !== null) return true;
+  if (resolver === null) return false;
+  if (resolver.resolveChannelPolicies !== undefined) {
+    const declared = resolver.resolveChannelPolicies(channel);
+    return (
+      declared !== null &&
+      (decidesRole(declared.policy) || (writing && decidesRole(declared.write)))
+    );
+  }
+  return decidesRole(resolver.resolveChannelPolicy?.(channel) ?? null);
+}
+
+function decidesRole(policy: IChannelPolicy | null): boolean {
+  return (policy?.roles?.length ?? 0) > 0;
+}
+
 /**
  * Construit le verrou de frame WS branché sur le hub realtime par le firewall au
  * boot (`RealtimeService.setFrameAuthorizer`). SYNC, 0 lecture base : lit le
@@ -531,7 +563,53 @@ export function buildFrameAuthorizer(
   const resolver = options?.channelResolver ?? null;
   const systemRules = options?.systemRules ?? DEFAULT_SYSTEM_RULES;
   const onDeny = options?.onDeny;
-  const authorizer = (frame: unknown, token: IRealtimeToken): boolean => {
+  // Verdicts FAVORABLES des rôles de zone, par jeton. Le jeton est figé à la
+  // poignée de main et la zone d'entrée ne change pas pendant la connexion :
+  // le verdict ne bouge pas, donc il se calcule UNE fois. Sans ce mémo, chaque
+  // trame paierait `getRoles()` (une copie du tableau) et le parcours de la
+  // hiérarchie. Clé faible : l'entrée part avec le jeton. Un refus n'est pas
+  // retenu (rare, et l'anonyme partagé ne doit rien retenir). Alloué au premier
+  // accord seulement.
+  let zoneGranted: WeakMap<IRealtimeToken, ISecurityZone> | null = null;
+  const holdsZoneRoles = (
+    token: IRealtimeToken,
+    zone: ISecurityZone,
+  ): boolean => {
+    if (zoneGranted?.get(token) === zone) return true;
+    const roles = zone.roles;
+    if (roles === null || !token.isAuthenticated()) return false;
+    const held = token.getRoles();
+    for (const role of roles) {
+      if (firewall.hasRole(held, role)) {
+        (zoneGranted ??= new WeakMap<IRealtimeToken, ISecurityZone>()).set(
+          token,
+          zone,
+        );
+        return true;
+      }
+    }
+    return false;
+  };
+  // Dernière marche, seulement quand le hub remet une zone (connexion entrée
+  // par une zone à rôles) et que la règle du nom a déjà accordé.
+  const zoneAllows = (
+    channel: string,
+    writing: boolean,
+    token: IRealtimeToken,
+    zone: ISecurityZone,
+  ): boolean => {
+    // Le cas courant d'abord : le jeton a les rôles (mémo, une lecture).
+    if (holdsZoneRoles(token, zone)) return true;
+    // Chemin du refus, froid : le nom tranche-t-il LUI-MÊME le rôle ?
+    if (nameDecidesRole(channel, writing, resolver, systemRules)) return true;
+    onDeny?.("channel", channel, "zone_roles", token);
+    return false;
+  };
+  const authorizer = (
+    frame: unknown,
+    token: IRealtimeToken,
+    zone?: ISecurityZone | null,
+  ): boolean => {
     // La trame arrive du réseau : on la RÉTRÉCIT, on ne la convertit pas. Une
     // trame sans `method` n'est soumise à aucune règle (le pair la rejette).
     if (typeof frame !== "object" || frame === null || !("method" in frame)) {
@@ -550,29 +628,44 @@ export function buildFrameAuthorizer(
           : undefined;
       // params invalides → laisser passer : `startChannel` ignore un canal absent.
       if (typeof channel !== "string") return true;
-      return authorizeChannel(
-        channel,
-        false,
-        token,
-        firewall,
-        resolver,
-        systemRules,
-        onDeny,
+      // La zone vient APRÈS la règle du nom, et seulement si le hub en remet
+      // une : sans zone, le verrou est exactement celui d'avant, plus un test.
+      return (
+        authorizeChannel(
+          channel,
+          false,
+          token,
+          firewall,
+          resolver,
+          systemRules,
+          onDeny,
+        ) &&
+        (zone === undefined ||
+          zone === null ||
+          zoneAllows(channel, false, token, zone))
       );
     }
-    // Inbound full-duplex : `method` = nom du canal entrant. Gardé UNIQUEMENT si
-    // une politique le couvre (système OU déclarée) — sinon (ping/unsubscribe/
-    // action libre) bypass. Pas de coût pour les méthodes non policées : un
-    // `resolveChannelPolicy` sur un registre vide est O(1) `null`.
+    // Entrée full-duplex ou action : `method` = le nom. Jugé par sa politique
+    // (système OU déclarée) s'il en a une, puis par les rôles de la zone
+    // d'entrée s'il ne tranche pas le rôle et que le hub en remet une (jamais
+    // pour le protocole). Sans politique ni zone : un `resolveChannelPolicies`
+    // O(1) `null` et une comparaison.
     if (typeof method === "string") {
-      return authorizeChannel(
-        method,
-        true,
-        token,
-        firewall,
-        resolver,
-        systemRules,
-        onDeny,
+      // La zone vient APRÈS la règle du nom, et seulement si le hub en remet
+      // une : sans zone, le verrou est exactement celui d'avant, plus un test.
+      return (
+        authorizeChannel(
+          method,
+          true,
+          token,
+          firewall,
+          resolver,
+          systemRules,
+          onDeny,
+        ) &&
+        (zone === undefined ||
+          zone === null ||
+          zoneAllows(method, true, token, zone))
       );
     }
     return true;
@@ -585,9 +678,25 @@ export function buildFrameAuthorizer(
       ? null
       : explainReservedSuffix(channel, token, firewall, systemRules);
   };
+  // Qui tranche le rôle d'un nom — la MÊME règle que `zoneAllows` applique,
+  // rendue pour l'introspection (`nodefony inspect realtime`), jamais lue par
+  // une trame.
+  const roleDecidedBy = (
+    name: string,
+    writing: boolean,
+  ): "system" | "name" | "zone" =>
+    matchSystemPolicy(name, systemRules) !== null
+      ? "system"
+      : nameDecidesRole(name, writing, resolver, systemRules)
+        ? "name"
+        : "zone";
   // Le hub refuse un verrou qui ne juge pas l'écriture face à une écriture
   // distincte déclarée : celui-ci la juge. Posé une fois, à la construction.
-  return Object.assign(authorizer, { judgesWrite: true as const, explain });
+  return Object.assign(authorizer, {
+    judgesWrite: true as const,
+    explain,
+    roleDecidedBy,
+  });
 }
 
 export default buildFrameAuthorizer;

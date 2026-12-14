@@ -36,6 +36,18 @@ export interface ISecurityZone {
 export interface IFirewallGate {
   /** Match rapide de zone : pose `context.security`, `true` si une zone capture. */
   isSecure(context: ContextType): boolean;
+  /**
+   * La zone d'un CHEMIN, calculée au démarrage — sans requête, donc sans hôte.
+   *
+   * `null` : aucune zone ne capture ce chemin. `undefined` : la réponse
+   * dépend de l'hôte (une zone à hôte propre couvre le chemin avant toute
+   * autre) ou la configuration du pare-feu est invalide — non calculable.
+   * Lu par `@nodefony/realtime` pour savoir quels contrôleurs temps réel
+   * partagent une socket (ADR-0022 §11).
+   *
+   * @param pathname - chemin de route, sans paramètre.
+   */
+  zoneOfPath?(pathname: string): ISecurityZone | null | undefined;
   /** Authentifie la requête d'une zone protégée ; rejette si elle est refusée. */
   handleSecurity(context: ContextType): Promise<ContextType>;
   /** Refuse une requête qui ne présente pas le jeton CSRF attendu. */

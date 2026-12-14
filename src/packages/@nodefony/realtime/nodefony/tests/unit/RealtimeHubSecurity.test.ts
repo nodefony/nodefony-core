@@ -1,4 +1,5 @@
 import { describe, it, expect } from "vitest";
+import type { ISecurityZone } from "@nodefony/http";
 import { JsonRpcPeer } from "nodefony";
 import { RealtimeHub } from "../../src/server/RealtimeHub.js";
 import { ANONYMOUS_REALTIME_TOKEN } from "../../src/server/AnonymousRealtimeToken.js";
@@ -285,6 +286,62 @@ describe("RealtimeHub — Seam #1 Verrou de frame (P6)", () => {
     expect(hub.runAuthorizer(frame, peer)).to.equal(true);
     expect(seen).to.equal(authToken); // le verrou lit le cache, jamais la base
     expect(seenFrame).to.equal(frame);
+  });
+
+  it("#1299 — la zone d'entrée n'est remise qu'aux trames qui nomment un accès de l'application", () => {
+    const hub = new RealtimeHub();
+    const peer = new JsonRpcPeer({ send: () => {} });
+    const zone: ISecurityZone = {
+      name: "admin",
+      security: true,
+      stateless: false,
+      mode: "first",
+      authenticators: [],
+      roles: ["ROLE_ADMIN"],
+    };
+    hub.setZoneForPeer(peer, zone);
+    const seen: (ISecurityZone | null | undefined)[] = [];
+    hub.setFrameAuthorizer((_frame, _token, z) => {
+      seen.push(z);
+      return true;
+    });
+    for (const frame of [
+      { method: "subscribe", params: { channel: "logs:stream" } },
+      { method: "logs:note", params: {} }, // entrée déclarée sans politique
+      { method: "inconnu", params: {} },
+      { id: 1, method: "logs:purge", params: {} },
+      { id: 2, method: "ping" }, // requête = ACTION de l'application
+      { method: "ping" }, // battement du protocole
+      { method: "unsubscribe", params: { channel: "logs:stream" } },
+      { id: 3, method: "api.request", params: { path: "/x" } }, // zone de SA route
+      { method: 42 }, // forme fautive : la zone reste (fermé par défaut)
+      { params: {} },
+    ])
+      hub.runAuthorizer(frame, peer);
+    expect(seen).to.deep.equal([
+      zone,
+      zone,
+      zone,
+      zone,
+      zone,
+      null,
+      null,
+      null,
+      zone,
+      zone,
+    ]);
+  });
+
+  it("#1299 — connexion entrée sans zone à rôles : le verrou reçoit null", () => {
+    const hub = new RealtimeHub();
+    const peer = new JsonRpcPeer({ send: () => {} });
+    let seen: ISecurityZone | null | undefined;
+    hub.setFrameAuthorizer((_frame, _token, z) => {
+      seen = z;
+      return true;
+    });
+    hub.runAuthorizer({ method: "logs:note", params: {} }, peer);
+    expect(seen).to.equal(null);
   });
 
   it("runAuthorizer : peer sans token → ANONYMOUS passé à l'authorizer (Zero Trust)", () => {

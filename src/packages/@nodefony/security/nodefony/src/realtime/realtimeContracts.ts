@@ -4,6 +4,7 @@ import type {
   ISubscriberIdentity,
   TokenStatus,
 } from "nodefony";
+import type { ISecurityZone } from "@nodefony/http";
 /**
  * Miroirs STRUCTURELS des contrats `@nodefony/realtime` — **zéro import** du
  * module realtime (ni runtime ni type-only).
@@ -109,13 +110,28 @@ export interface IRealtimeAuthenticatorMatcher {
  *
  * `explain` : la phrase qui dit pourquoi une trame a été refusée, ou `null` —
  * lue par le hub après un refus seulement (chemin froid).
+ *
+ * `zone` : la zone par laquelle la connexion est entrée, quand elle exige des
+ * rôles ; `null` sinon. Ses rôles valent pour tout canal ou action qui ne
+ * décide pas lui-même du rôle — comme une route HTTP de la zone. Le hub ne la
+ * remet qu'aux trames qui nomment un accès de l'application (jamais `ping`,
+ * `unsubscribe`, `api.request`, ce dernier jugé par la zone de SA route).
+ *
+ * `roleDecidedBy` : qui tranche le rôle d'un nom — règle système (`system`),
+ * clause `roles` du nom (`name`), sinon les rôles de la zone (`zone`). Lu
+ * par l'introspection seulement (`nodefony inspect realtime`).
  */
 export type FrameAuthorizer = ((
   frame: unknown,
   token: IRealtimeToken,
+  zone?: ISecurityZone | null,
 ) => boolean) & {
   readonly judgesWrite?: true;
   readonly explain?: (frame: unknown, token: IRealtimeToken) => string | null;
+  readonly roleDecidedBy?: (
+    name: string,
+    writing: boolean,
+  ) => "system" | "name" | "zone";
 };
 
 /**

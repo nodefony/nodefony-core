@@ -2255,6 +2255,26 @@ function computeActionMeta(
 }
 
 /**
+ * L'action d'une route porte-t-elle sa PROPRE garde — `@IsGranted`,
+ * `@RequireScope` ou `@RequireAuthentication`, de classe ou de méthode ?
+ *
+ * Lecture `Reflect` sans mémo : appelée au démarrage seulement, elle ne pose
+ * pas `route.actionMeta` (posé à la première requête, après le hash de route).
+ * Lu par `@nodefony/realtime` : un contrôleur dont la porte WebSocket a un
+ * vigile de plus que sa zone ne partage pas sa socket (ADR-0022 §11).
+ *
+ * @param routeDef - la route (contrôleur et méthode).
+ * @returns `true` si la route est gardée au-delà de sa zone.
+ */
+export function routeHasOwnGuard(routeDef: {
+  controller?: { prototype: object } | null | undefined;
+  classMethod?: string | undefined;
+}): boolean {
+  const meta = computeActionMeta(routeDef.controller, routeDef.classMethod);
+  return meta.security !== null || meta.authentication !== null;
+}
+
+/**
  * P5 — Metadata d'action d'une route, **mémoïsées au 1er hit** sur
  * `route.actionMeta` (pattern frère de {@link routeExpectsBodyStream}) :
  * `undefined` = pas encore résolu → 1 lecture `Reflect` par route pour la vie

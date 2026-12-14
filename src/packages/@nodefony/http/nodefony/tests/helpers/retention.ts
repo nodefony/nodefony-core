@@ -148,6 +148,12 @@ export const THRESHOLDS = {
    */
   wsActionError: 1024,
   /**
+   * connexion WS qui joint l'AUTRE contrôleur temps réel de sa zone (#1299,
+   * ADR-0022 §11) : il est créé pour la connexion au premier usage et part
+   * avec elle. Seuil commun des boucles WebSocket.
+   */
+  wsZoneSibling: 1024,
+  /**
    * GET servis par `renderBytes` (#1146), en alternance 200 / 206 / 416 —
    * (0,05 Ko, serveur neuf) ; le seuil commun s'y applique. Vu ROUGE sur une
    * fuite témoin de 2 Kio par requête (2,01 puis 2,12 Ko). Le même poids en
