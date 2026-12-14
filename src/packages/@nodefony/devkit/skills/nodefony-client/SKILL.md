@@ -99,29 +99,29 @@ noms, mêmes garanties d'un front à l'autre. Un écran sans framework emploie l
 
 ## 3. Quel besoin → quelle brique
 
-| Je veux…                                                     | La brique                                                                                                                 | Entrée             |
-| ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------- | ------------------ |
-| tenir l'application : socket, journal, identité, services    | `new NodefonyKernel({ realtime: { url } })` (§ 4)                                                                         | `nodefony/client`  |
-| UNE socket pour toute la page                                | le noyau, ou `NodefonySocket.shared({ url })` — jamais deux `new`                                                         | `nodefony/client`  |
-| des canaux de PLUSIEURS contrôleurs d'une même zone          | UNE socket, sur la route de l'un d'eux : elle joint toute la zone (`nodefony-add-realtime-channel`)                       | `nodefony/client`  |
-| plusieurs parties de la page TIENNENT la même socket         | `const release = socket.acquire()` — le DERNIER `release()` la ferme ; jamais `disconnect()` d'un composant               | `nodefony/client`  |
-| typer les canaux de PLUSIEURS contrôleurs d'une même zone    | `NodefonySocket.fromContract<TvContract & AmpliContract>({ url, shared: true })` — leurs contrats par intersection        | `nodefony/client`  |
-| des canaux de DEUX zones du pare-feu                         | une socket par zone (`shared({ url })` sur une route de chacune) — ou le serveur relaie (`nodefony-add-realtime-channel`) | `nodefony/client`  |
-| recevoir un canal                                            | `subscribe(canal)` ET `on(canal, h)` — ou le hook du front, qui fait les deux                                             | client ou le front |
-| la dernière valeur d'un canal dans un composant              | `useNodefonyChannelData` / `nodefonyChannelData` / `injectNodefonyChannelData`                                            | le front           |
-| appeler une route du serveur par la socket                   | `socket.get` / `post` / `put` / `patch` / `delete(chemin, …)`                                                             | `nodefony/client`  |
-| appeler une action RPC par son nom                           | `socket.request(nom, params)`                                                                                             | `nodefony/client`  |
-| typer canaux, routes et actions par UN contrat               | `NodefonySocket.fromContract<C>({ url })`, `C extends IRealtimeContract`                                                  | `nodefony/client`  |
-| l'identité RÉSOLUE par le serveur (rôles compris)            | `socket.identity`, `onIdentity(h)`, `useNodefonyIdentity()`                                                               | client ou le front |
-| les messages adressés à CE compte                            | `socket.onUser(h)`                                                                                                        | `nodefony/client`  |
-| un flux SSE                                                  | `new NodefonySse(url)`, ou `useNodefonySse(url)` et ses jumeaux                                                           | client ou le front |
-| se connecter sans écrire de `fetch`                          | `NodefonyLogin` — détail → `nodefony-authentication`                                                                      | client ou le front |
-| montrer ou cacher selon un rôle                              | `hasRole`, `hasAnyRole`, `RoleSet` sur `identity.roles`                                                                   | `nodefony/roles`   |
-| les erreurs de la page dans le journal du pod                | `installSyslogUplink`, `installErrorCapture`                                                                              | `nodefony/client`  |
-| des styles sous une politique de sécurité du contenu stricte | `readCspNonce()`, `adoptStyles(css, racine)`                                                                              | `nodefony/client`  |
-| un retour sûr après une redirection                          | `safeRedirectPath(chemin)`                                                                                                | `nodefony/client`  |
-| une clé d'idempotence, un chemin à paramètres                | `createIdempotencyKey()`, `fillRoutePath(gabarit, params)`                                                                | `nodefony/client`  |
-| l'état de la socket en mots (diagnostic, console)            | `socketSnapshot(socket)` puis `describeSocket(instantané)`                                                                | `nodefony/client`  |
+| Je veux…                                                     | La brique                                                                                                                   | Entrée             |
+| ------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------- | ------------------ |
+| tenir l'application : socket, journal, identité, services    | `new NodefonyKernel({ realtime: { url } })` (§ 4)                                                                           | `nodefony/client`  |
+| UNE socket pour toute la page                                | le noyau, ou `NodefonySocket.shared({ url })` — jamais deux `new`                                                           | `nodefony/client`  |
+| des canaux de PLUSIEURS contrôleurs d'une même zone          | UNE socket, sur la route de l'un d'eux : elle joint toute la zone (`nodefony-add-realtime-channel`)                         | `nodefony/client`  |
+| plusieurs parties de la page TIENNENT la même socket         | `const release = socket.hold()` — le DERNIER `release()` la ferme ; React : `<NodefonyProvider url hold>` autour des écrans | `nodefony/client`  |
+| typer les canaux de PLUSIEURS contrôleurs d'une même zone    | `NodefonySocket.fromContract<TvContract & AmpliContract>({ url, shared: true })` — leurs contrats par intersection          | `nodefony/client`  |
+| des canaux de DEUX zones du pare-feu                         | une socket par zone (`shared({ url })` sur une route de chacune) — ou le serveur relaie (`nodefony-add-realtime-channel`)   | `nodefony/client`  |
+| recevoir un canal                                            | `subscribe(canal)` ET `on(canal, h)` — ou le hook du front, qui fait les deux                                               | client ou le front |
+| la dernière valeur d'un canal dans un composant              | `useNodefonyChannelData` / `nodefonyChannelData` / `injectNodefonyChannelData`                                              | le front           |
+| appeler une route du serveur par la socket                   | `socket.get` / `post` / `put` / `patch` / `delete(chemin, …)`                                                               | `nodefony/client`  |
+| appeler une action RPC par son nom                           | `socket.request(nom, params)`                                                                                               | `nodefony/client`  |
+| typer canaux, routes et actions par UN contrat               | `NodefonySocket.fromContract<C>({ url })`, `C extends IRealtimeContract`                                                    | `nodefony/client`  |
+| l'identité RÉSOLUE par le serveur (rôles compris)            | `socket.identity`, `onIdentity(h)`, `useNodefonyIdentity()`                                                                 | client ou le front |
+| les messages adressés à CE compte                            | `socket.onUser(h)`                                                                                                          | `nodefony/client`  |
+| un flux SSE                                                  | `new NodefonySse(url)`, ou `useNodefonySse(url)` et ses jumeaux                                                             | client ou le front |
+| se connecter sans écrire de `fetch`                          | `NodefonyLogin` — détail → `nodefony-authentication`                                                                        | client ou le front |
+| montrer ou cacher selon un rôle                              | `hasRole`, `hasAnyRole`, `RoleSet` sur `identity.roles`                                                                     | `nodefony/roles`   |
+| les erreurs de la page dans le journal du pod                | `installSyslogUplink`, `installErrorCapture`                                                                                | `nodefony/client`  |
+| des styles sous une politique de sécurité du contenu stricte | `readCspNonce()`, `adoptStyles(css, racine)`                                                                                | `nodefony/client`  |
+| un retour sûr après une redirection                          | `safeRedirectPath(chemin)`                                                                                                  | `nodefony/client`  |
+| une clé d'idempotence, un chemin à paramètres                | `createIdempotencyKey()`, `fillRoutePath(gabarit, params)`                                                                  | `nodefony/client`  |
+| l'état de la socket en mots (diagnostic, console)            | `socketSnapshot(socket)` puis `describeSocket(instantané)`                                                                  | `nodefony/client`  |
 
 Les noms courants, rangés par entrée — tous publiés, un test le vérifie :
 
@@ -277,10 +277,13 @@ exported member 'NodefonySocket'`), quand le bundler, lui, résout la face navig
 5. **`socket.disconnect()` au démontage d'un composant** coupe la socket de TOUTE la page, et
    efface l'identité. Un composant libère SON abonnement (le `dispose` rendu, ou le hook) ; la
    socket appartient au noyau ou au point d'entrée. Sans noyau ni fournisseur, chaque partie qui
-   s'en sert la TIENT : `useEffect(() => socket.acquire(), [socket])` — le nettoyage de l'effet
-   relâche, le dernier ferme, un remontage aussitôt (double montage React) ne coupe pas. Une
-   socket ouverte par `connect()` (noyau, `NodefonyProvider`) reste à son propriétaire : les
-   détenteurs ne la ferment jamais.
+   s'en sert la TIENT, et la fonction rendue va au nettoyage du front : React
+   `useEffect(() => socket.hold(), [socket])` (ou `<NodefonyProvider url hold>` autour des
+   écrans), Vue `onScopeDispose(socket.hold())`, Svelte `$effect(() => socket.hold())`, Angular
+   `inject(DestroyRef).onDestroy(socket.hold())`. Le dernier ferme ; un remontage aussitôt (double
+   montage React) ne coupe pas. Une socket ouverte par `connect()` (noyau, `NodefonyProvider`
+   sans `hold`, plugin Vue, `configureNodefony`, `provideNodefony`) reste à son propriétaire :
+   les détenteurs ne la ferment jamais.
 6. **Une trame émise avant la connexion est perdue** : pas de file d'attente hors ligne. Émettre
    après `await socket.connect()`, ou depuis un composant monté sous le fournisseur.
 7. **`socket.request("/chemin")` rend `-32601`** : `request` appelle une action RPC par son NOM.

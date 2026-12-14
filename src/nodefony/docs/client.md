@@ -191,17 +191,32 @@ main en main.
 
 **Plusieurs parties de la page qui tiennent la même socket** — un écran par appareil, un panneau
 qui se monte et se démonte — la TIENNENT au lieu de l'ouvrir et de la fermer :
-`socket.acquire()` la connecte si besoin et rend la fonction qui relâche
-(`client/realtime/NodefonySocket.ts#NodefonySocket.acquire`). Le DERNIER détenteur qui relâche la
+`socket.hold()` la connecte si besoin et rend la fonction qui relâche
+(`client/realtime/NodefonySocket.ts#NodefonySocket.hold`). Le DERNIER détenteur qui relâche la
 ferme, à la fin de la tâche courante : un composant qui se remonte aussitôt (double montage de
 React en développement, changement d'écran) la reprend sans coupure. `disconnect()` ne change pas
-et ferme pour tous. Une socket ouverte par `connect()` — le noyau, `NodefonyProvider` — reste à
-son propriétaire : les détenteurs ne la ferment jamais.
+et ferme pour tous. Une socket ouverte par `connect()` — le noyau, `NodefonyProvider` sans
+`hold` — reste à son propriétaire : les détenteurs ne la ferment jamais.
+
+Un geste, et la fonction rendue est ce que chaque front attend de son nettoyage :
 
 ```typescript
-// React : le nettoyage de l'effet EST la libération.
-useEffect(() => socket.acquire(), [socket]);
+// React — sur le Provider, autour des seuls écrans qui en ont besoin :
+<NodefonyProvider url="/api/live/realtime" hold>…</NodefonyProvider>
+// ou dans un composant :
+useEffect(() => socket.hold(), [socket]);
+// Vue
+onScopeDispose(socket.hold());
+// Svelte 5
+$effect(() => socket.hold());
+// Angular
+inject(DestroyRef).onDestroy(socket.hold());
 ```
+
+Seul React porte `hold` sur son point d'entrée : c'est le seul qui se pose AUTOUR d'un écran. Les
+points d'entrée de Vue (`nodefonyVue`), Svelte (`configureNodefony`) et Angular
+(`provideNodefony`) valent pour toute l'application, qui ne se démonte pas — y tenir la socket
+reviendrait à la garder ouverte, ce qu'ils font déjà.
 
 **Une socket pour toute une zone du pare-feu** : elle joint les contrôleurs temps réel de sa zone
 ([sécurité](../../packages/@nodefony/realtime/docs/securite.md#-la-zone-dentrée--jusquoù-une-socket-atteint-et-ses-rôles)).

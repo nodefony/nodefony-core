@@ -139,12 +139,17 @@ l'intersection, un contrat sans `serverRoutes` apporte le motif du moule, et `ke
 route écrite dans `GET /${string}` → `DeclaredRouteKeys` lit les clés par `as`, propriété par
 propriété (`RealtimeEventMap.ts#DeclaredRouteKeys`). Gardé par `clientComposeContracts.types.test.ts`.
 
-**Détenteurs comptés — `acquire(): () => void`** (`NodefonySocket.ts#NodefonySocket.acquire`) :
+**Détenteurs comptés — `hold(): () => void`** (`NodefonySocket.ts#NodefonySocket.hold`) :
 `_holders` (entier) ; le dernier `release` ferme par `queueMicrotask` (un remontage dans la même
 tâche reprend — double montage React) ; `release` idempotent ; jamais de fermeture si
 `_openedByOwner` (posé par `connect()` public, rendu par `disconnect()`) — le noyau et
-`NodefonyProvider` gardent leur socket. `acquire` ouvre par `open()` privé, qui ne prend pas la
-propriété. `disconnect()` inchangé. Tests `NodefonySocketAcquire.test.ts` (7, gardes débranchées).
+`NodefonyProvider` gardent leur socket. `hold` ouvre par `open()` privé, qui ne prend pas la
+propriété. `disconnect()` inchangé. Tests `NodefonySocketHold.test.ts` (7, gardes débranchées).
+Socle : `SharedConnection.hold()` (`observe.ts#connectShared`) — socket fournie → relâchement
+vide (cycle à l'application). React seul l'expose sur son point d'entrée
+(`NodefonyProviderProps.hold`, effet `hold ? connection.hold() : connection.start()`) : les
+points d'entrée Vue/Svelte/Angular valent pour l'application entière, la tenue y est le geste
+natif (`onScopeDispose`, `$effect`, `DestroyRef.onDestroy`). Tests `NodefonyProvider.test.ts`.
 
 **Canaux de plateforme typés** : étendre `IPlatformRealtimeContract` (`nodefony/client`,
 `realtime/platformContract.ts`) — `serverToClient: PlatformServerToClient & { …les siens }`.

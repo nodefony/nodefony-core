@@ -24,7 +24,7 @@ Un refus `unknown` en développement dit, quand c'est le cas, dans quelle zone l
 **Côté page** : UNE `url` par zone — la route WebSocket de n'importe quel contrôleur de la zone ;
 deux `url` d'une même zone feraient deux sockets (`shared()` partage par adresse). Typer :
 `NodefonySocket.fromContract<TvContract & AmpliContract>({ url, shared: true })` ; tenir :
-`socket.acquire()` (→ `nodefony-client`).
+`socket.hold()` (→ `nodefony-client`).
 
 **Le voir avant de le supposer** : `npx nodefony inspect realtime [filtre]` rend, nom par nom, la
 zone, la serrure (`lock`) et la portée (`reach`) — `--json` pour toutes les colonnes, le
