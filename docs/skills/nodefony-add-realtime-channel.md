@@ -44,7 +44,7 @@ Branche le temps réel d'une application Nodefony par ses briques — canal, rou
 
 Ce skill en nomme d'autres — pour déléguer, ou pour dire ce qu'il ne fait pas :
 
-[`browser`](nodefony-browser.md)
+[`browser`](nodefony-browser.md) · [`security-review`](nodefony-security-review.md)
 
 ## Quand il se déclenche
 
@@ -74,7 +74,7 @@ Détail déporté hors du corps — chargé seulement quand la tâche l'exige (d
 | --- | --- | --: |
 | `references/contrat.md` | Un contrat, déclaré UNE fois — typer les deux bouts | 23 |
 | `references/production.md` | Ce qui ne se voit qu'en production — plusieurs serveurs, réseau, révocation, charge | 143 |
-| `references/zones.md` | Zones du pare-feu et temps réel — qui joint quoi, et comment traverser | 34 |
+| `references/zones.md` | Zones du pare-feu et temps réel — qui joint quoi, et comment traverser | 43 |
 
 
 ## Conformité au standard Agent Skills

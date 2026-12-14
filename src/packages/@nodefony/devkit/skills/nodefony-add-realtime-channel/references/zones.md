@@ -31,3 +31,12 @@ hub.listen("net:alerts", (alert) => {
 
 `listen` est une écoute passive : il ne fait pas exister le canal pour les autres. Sinon, le
 navigateur ouvre une socket par zone, ou la configuration met les deux routes dans la même zone.
+
+## 3. Voisins
+
+| Besoin                                                       | Skill                      |
+| ------------------------------------------------------------ | -------------------------- |
+| Déclarer une zone, son motif, ses rôles par défaut           | `nodefony-protect-route`   |
+| Relire un relais entre zones avant de dire « fait »          | `nodefony-security-review` |
+| Un compte refusé sans raison visible, une ERROR au démarrage | `nodefony-troubleshoot`    |
+| Ouvrir une socket par zone côté navigateur                   | `nodefony-client`          |

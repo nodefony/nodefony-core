@@ -29,7 +29,7 @@ source: "src/packages/@nodefony/devkit/skills/nodefony-client/SKILL.md"
 | Version | `1.1.0` |
 | Famille | Autres |
 | Corps | 303 lignes |
-| Coût d'activation | ~5 994 tokens (le corps est chargé à l'invocation) |
+| Coût d'activation | ~6 164 tokens (le corps est chargé à l'invocation) |
 | Description | 879 / 1024 caractères |
 | Déclencheurs | 18 |
 | Ressources `references/` | 0 page(s) |
