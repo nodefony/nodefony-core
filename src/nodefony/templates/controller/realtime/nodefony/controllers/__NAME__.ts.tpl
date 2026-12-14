@@ -140,7 +140,12 @@ let publishToChannel: RealtimePublish | null = null;
 <% if (it.roleGuard) { %>   *
    * « Libre » s'entend ici DERRIÈRE la garde de la classe : `@IsGranted("<%= it.role %>")`
    * refuse la poignée de main elle-même (403 à l'anonyme), donc seul un porteur
-   * du rôle atteint ce canal. Rien à ajouter pour le fermer davantage.
+   * du rôle atteint ce canal — et seulement par CETTE route : une classe gardée
+   * ne partage pas sa socket avec les autres contrôleurs de sa zone.
+<% } else { %>   *
+   * « Libre » pour toute socket de la ZONE du pare-feu de cette route : une
+   * socket ouverte par un AUTRE contrôleur temps réel de la même zone lit aussi
+   * ce canal, sous les rôles de la zone (une socket par zone, ADR-0022 §11).
 <% } %>   */
   @RealtimeChannel("<%= it.channel %>:events")
   events(_channel: string, publish: RealtimePublish): () => void {

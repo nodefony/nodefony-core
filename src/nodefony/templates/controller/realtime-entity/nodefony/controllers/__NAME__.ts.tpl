@@ -40,10 +40,13 @@ import { <%= it.channelConst %> } from "../service/<%= it.relayClass %>";
  * (React : `useNodefonyChannelData("<%= it.channel %>")` de `nodefony/react`.)
  *
  * ⚠️ **Qui reçoit quoi.** Le canal diffuse la ligne ENTIÈRE, telle que
- * `GET` la rend, à quiconque passe la poignée de main de cette socket. Il doit
- * donc être au moins aussi fermé que la LECTURE de la ressource : si la liste de
- * `<%= it.entityPascal %>` est réservée à un rôle, réserve cette socket au même rôle
- * (`--role` à la génération, ou `@IsGranted` sur la classe).
+ * `GET` la rend, à quiconque passe la poignée de main de cette socket — ou
+ * d'une autre socket ouverte dans la même zone du pare-feu, qui joint ce
+ * contrôleur sans passer par sa route (une socket par zone, ADR-0022 §11). Il
+ * doit donc être au moins aussi fermé que la LECTURE de la ressource : si la
+ * liste de `<%= it.entityPascal %>` est réservée à un rôle, réserve cette socket au
+ * même rôle (`--role` à la génération, ou `@IsGranted` sur la classe) — gardée
+ * ainsi, elle ne se joint plus que par sa route.
  *
  * `@RealtimeBroadcast("<%= it.entityKebab %>:")` fait traverser le canal d'un pod à
  * l'autre quand un bus est configuré : l'écriture arrive sur un pod, l'abonné est

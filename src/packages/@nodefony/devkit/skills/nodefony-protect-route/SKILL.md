@@ -71,8 +71,10 @@ exiger un autre.
 🔴 **Le rôle de la zone garde AUSSI le temps réel.** Une socket ouverte par une route de la zone
 ne lit, n'écrit et n'appelle rien qui ne porte pas lui-même `roles` sans avoir les rôles de la
 zone : un canal ou une action sans politique y est refusé à un `ROLE_USER` si la zone exige
-`ROLE_ADMIN`. `@RealtimeChannel(nom, { roles: [...] })` décide comme `@IsGranted`. Et une socket ne
-joint JAMAIS une autre zone : ce qui doit traverser se relaie côté serveur → skill
+`ROLE_ADMIN`. `@RealtimeChannel(nom, { roles: [...] })` décide comme `@IsGranted`. Une socket
+joint les AUTRES contrôleurs temps réel de sa zone, et JAMAIS une autre zone : ce qui doit
+traverser se relaie côté serveur. Un contrôleur temps réel qui porte sa propre garde
+(`@IsGranted` sur la classe ou la route) reste à part : il ne se joint que par SA route → skill
 `nodefony-add-realtime-channel` (sa référence sur les zones).
 
 🔴 **`@RequireScope` seul ne remplace PAS un rôle.** Un scope dit ce qu'une **clé déléguée** peut

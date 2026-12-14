@@ -230,7 +230,7 @@ source: "docs/skills/index.md"
 | [`nodefony-release`](nodefony-release.md) | 2.4.1 | 468 | 1 | 2 | ✅ |
 | [`nodefony-rfc`](nodefony-rfc.md) | 1.13.0 | 399 | 0 | 7 | ✅ |
 | [`nodefony-roadmap`](nodefony-roadmap.md) | 2.1.0 | 122 | 0 | 0 | ✅ |
-| [`nodefony-security-review`](nodefony-security-review.md) | — | 401 | 0 | 0 | ✅ |
+| [`nodefony-security-review`](nodefony-security-review.md) | — | 402 | 0 | 0 | ✅ |
 | [`nodefony-session`](nodefony-session.md) | 1.1.0 | 211 | 1 | 17 | ✅ |
 | [`nodefony-skill`](nodefony-skill.md) | 1.2.0 | 298 | 0 | 5 | ✅ |
 | [`nodefony-start-server`](nodefony-start-server.md) | — | 270 | 0 | 2 | ✅ |
@@ -248,7 +248,7 @@ source: "docs/skills/index.md"
 | [`nodefony-client`](nodefony-client.md) | 1.1.0 | 304 | 0 | 0 | ✅ |
 | [`nodefony-dev`](nodefony-dev.md) | 1.4.2 | 499 | 2 | 1 | ✅ |
 | [`nodefony-notification`](nodefony-notification.md) | 1.4.2 | 489 | 3 | 1 | ✅ |
-| [`nodefony-protect-route`](nodefony-protect-route.md) | — | 364 | 0 | 0 | ✅ |
+| [`nodefony-protect-route`](nodefony-protect-route.md) | — | 366 | 0 | 0 | ✅ |
 | [`nodefony-troubleshoot`](nodefony-troubleshoot.md) | 1.3.0 | 212 | 0 | 1 | ✅ |
 | [`nodefony-upgrade`](nodefony-upgrade.md) | 1.4.0 | 141 | 0 | 0 | ✅ |
 
