@@ -145,7 +145,7 @@ serait sans effet à la régénération suivante.
     "meta": "🟢 conforme" },
   { "icon": "🛡️", "title": "security-review", "href": "skills/nodefony-security-review.md",
     "desc": "Relit la sécurité du code d'une application Nodefony avant le commit : un script sur le diff, puis une grille de jugement. Le script nomme, fichier et ligne, ce qu'un motif suffit à voir — route ouverte à l'anonyme ou hors de toute zone du pare-feu, mutation sans jeton anti-falsification, SQL…",
-    "meta": "🟢 conforme v1.0.0 · ⚙️ 1 script" }
+    "meta": "🟢 conforme v1.1.0 · ⚙️ 1 script" }
 ]
 ```
 
@@ -244,7 +244,7 @@ serait sans effet à la régénération suivante.
     "meta": "🟢 conforme" },
   { "icon": "🔧", "title": "troubleshoot", "href": "skills/nodefony-troubleshoot.md",
     "desc": "Dépanne une application Nodefony en partant du SYMPTÔME constaté — démarrage qui échoue, route en 404, refus 401 ou 403 inattendu, erreur au journal, colonne absente, tests rouges d'un coup, page lente — et donne pour chacun le premier geste, la commande qui le constate et le skill qui porte le…",
-    "meta": "🟢 conforme v1.2.0 · ⚙️ 1 script" },
+    "meta": "🟢 conforme v1.3.0 · ⚙️ 1 script" },
   { "icon": "🔧", "title": "upgrade", "href": "skills/nodefony-upgrade.md",
     "desc": "Monte une application Nodefony vers une nouvelle version du framework sans rien laisser derrière : tous les paquets ensemble et sous le bon canal, puis `nodefony upgrade` pour la documentation des agents, les skills et les fichiers livrés qu'un `npm install` ne refait pas, puis les ruptures…",
     "meta": "🟢 conforme v1.4.0" }

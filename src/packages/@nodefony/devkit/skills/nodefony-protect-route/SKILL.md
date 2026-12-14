@@ -68,6 +68,13 @@ décide seule, ce qui laisse exister une page réservée à un autre rôle dans 
 fermée. Écris donc le rôle **une fois sur la zone**, et ne le répète sur une route que pour en
 exiger un autre.
 
+🔴 **Le rôle de la zone garde AUSSI le temps réel.** Une socket ouverte par une route de la zone
+ne lit, n'écrit et n'appelle rien qui ne porte pas lui-même `roles` sans avoir les rôles de la
+zone : un canal ou une action sans politique y est refusé à un `ROLE_USER` si la zone exige
+`ROLE_ADMIN`. `@RealtimeChannel(nom, { roles: [...] })` décide comme `@IsGranted`. Et une socket ne
+joint JAMAIS une autre zone : ce qui doit traverser se relaie côté serveur → skill
+`nodefony-add-realtime-channel` (sa référence sur les zones).
+
 🔴 **`@RequireScope` seul ne remplace PAS un rôle.** Un scope dit ce qu'une **clé déléguée** peut
 faire en ton nom ; sur une session humaine il n'a aucune prise. Une route gardée par un scope seul
 n'a donc rien décidé de ton identité — et le rôle de sa zone continue de s'appliquer, ce qui est

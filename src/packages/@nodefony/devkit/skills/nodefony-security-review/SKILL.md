@@ -14,7 +14,7 @@ description: >
   protégée ?", "revue de sécurité", "relecture de sécurité", "audit de sécurité de mon code",
   "y a-t-il une faille", "injection SQL", "secret dans le code", "avant de commiter".
 metadata:
-  version: 1.0.0
+  version: 1.1.0
 ---
 
 # nodefony-security-review — relire avant de commiter, faute par faute
@@ -82,21 +82,23 @@ ou qui ÉCRIT se relit comme une route ouverte.
 
 ## 3. La grille — ce qu'on cherche, ce qui le montre, ce qui le corrige
 
-| Ce qu'on cherche                                                          | Ce qui le montre                   | Le geste juste                                                                                                                                                     |
-| ------------------------------------------------------------------------- | ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Une route nouvelle que l'anonyme atteint (zone `anonymous`, ou hors zone) | le script (`route-open`)           | `@IsGranted("ROLE_…")`, ou une zone qui exige une session → `nodefony-protect-route`                                                                               |
-| Une mutation sans `@CsrfProtect` sous une zone à session                  | le script                          | `@CsrfProtect()` ; le client sème le jeton par un `GET` → `nodefony-protect-route`                                                                                 |
-| « Connecté ? » testé sur l'utilisateur brut                               | le script (`raw-identity`)         | `this.user` dans un controller → `nodefony-authentication`                                                                                                         |
-| Une donnée reçue dans du SQL brut                                         | le script                          | le gabarit `` sql`… ${valeur}` `` de drizzle lie la valeur ; jamais `sql.raw` sur une entrée                                                                       |
-| Un secret dans le source, un `.env` dans le diff                          | le script, puis `npx nodefony env` | variable `NF_…` déclarée dans `env.ts`, valeur dans le `.env` du poste, jamais commité ; `npx nodefony env` AVANT et APRÈS prouve qu'elle est lue → `nodefony-dev` |
-| Un mot de passe, un jeton, un cookie dans le journal                      | le script                          | journaliser l'identifiant de l'objet, jamais la valeur                                                                                                             |
-| Une garde éteinte (`rateLimit`, `unsafe-inline`, secret en clair)         | le script                          | régler un seuil, jamais éteindre → `nodefony-protect-route`                                                                                                        |
-| Une redirection vers une adresse reçue                                    | le script                          | `safeRedirectPath(valeur)`, importé de `nodefony`                                                                                                                  |
-| Un chemin de fichier, une commande composés avec une entrée               | le script                          | vérifier que le chemin reste sous sa racine ; `execFile` avec un tableau d'arguments, sans shell                                                                   |
-| Un outil MCP publié (`getMcpTools()`), une porte MCP ouverte au réseau    | le script                          | lecture seule et rien qu'on ne lirait sans compte ; sinon `scopes` + `mcp.authorization` (`node_modules/@nodefony/devkit/docs/index.md`)                           |
-| Ce qui était DÉJÀ ouvert avant ce diff (`@Anonymous`, zone publique)      | `npx nodefony doctor`              | famille « Surface ouverte » : l'inventaire, à relire                                                                                                               |
-| Un secret suivi par git, une variable non déclarée                        | `npx nodefony doctor`              | familles « Secrets hors de git » et « Variables déclarées »                                                                                                        |
-| Une dépendance à vulnérabilité connue                                     | `npm audit --omit=dev`             | monter la version corrigée ; jamais `--force` sans lire ce qu'il casse                                                                                             |
+| Ce qu'on cherche                                                            | Ce qui le montre                   | Le geste juste                                                                                                                                                     |
+| --------------------------------------------------------------------------- | ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Une route nouvelle que l'anonyme atteint (zone `anonymous`, ou hors zone)   | le script (`route-open`)           | `@IsGranted("ROLE_…")`, ou une zone qui exige une session → `nodefony-protect-route`                                                                               |
+| Une mutation sans `@CsrfProtect` sous une zone à session                    | le script                          | `@CsrfProtect()` ; le client sème le jeton par un `GET` → `nodefony-protect-route`                                                                                 |
+| « Connecté ? » testé sur l'utilisateur brut                                 | le script (`raw-identity`)         | `this.user` dans un controller → `nodefony-authentication`                                                                                                         |
+| Une donnée reçue dans du SQL brut                                           | le script                          | le gabarit `` sql`… ${valeur}` `` de drizzle lie la valeur ; jamais `sql.raw` sur une entrée                                                                       |
+| Un secret dans le source, un `.env` dans le diff                            | le script, puis `npx nodefony env` | variable `NF_…` déclarée dans `env.ts`, valeur dans le `.env` du poste, jamais commité ; `npx nodefony env` AVANT et APRÈS prouve qu'elle est lue → `nodefony-dev` |
+| Un mot de passe, un jeton, un cookie dans le journal                        | le script                          | journaliser l'identifiant de l'objet, jamais la valeur                                                                                                             |
+| Une garde éteinte (`rateLimit`, `unsafe-inline`, secret en clair)           | le script                          | régler un seuil, jamais éteindre → `nodefony-protect-route`                                                                                                        |
+| Une redirection vers une adresse reçue                                      | le script                          | `safeRedirectPath(valeur)`, importé de `nodefony`                                                                                                                  |
+| Un chemin de fichier, une commande composés avec une entrée                 | le script                          | vérifier que le chemin reste sous sa racine ; `execFile` avec un tableau d'arguments, sans shell                                                                   |
+| Un outil MCP publié (`getMcpTools()`), une porte MCP ouverte au réseau      | le script                          | lecture seule et rien qu'on ne lirait sans compte ; sinon `scopes` + `mcp.authorization` (`node_modules/@nodefony/devkit/docs/index.md`)                           |
+| Un relais entre zones : `hub.listen` d'un canal puis `hub.publish` ailleurs | la relecture du diff               | republier un objet construit champ par champ, jamais le message entier : le canal d'arrivée est lu par une autre zone → `nodefony-add-realtime-channel`            |
+| Un canal ou une action temps réel sans `roles` dans une zone sans rôle      | la relecture du diff               | tout compte connecté y accède : `roles` sur le nom, ou des rôles sur la zone → `nodefony-protect-route`                                                            |
+| Ce qui était DÉJÀ ouvert avant ce diff (`@Anonymous`, zone publique)        | `npx nodefony doctor`              | famille « Surface ouverte » : l'inventaire, à relire                                                                                                               |
+| Un secret suivi par git, une variable non déclarée                          | `npx nodefony doctor`              | familles « Secrets hors de git » et « Variables déclarées »                                                                                                        |
+| Une dépendance à vulnérabilité connue                                       | `npm audit --omit=dev`             | monter la version corrigée ; jamais `--force` sans lire ce qu'il casse                                                                                             |
 
 ## 4. Ce que seul un jugement tranche
 
