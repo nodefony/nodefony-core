@@ -34,6 +34,7 @@ import {
   TRY_AGAIN_LATER_CLOSE_CODE,
   TransportState,
   stripTrailingSlashes,
+  type Injector,
 } from "nodefony";
 import type { ContextType, WebsocketContext } from "@nodefony/http";
 import {
@@ -72,7 +73,10 @@ import type {
 import type { IRealtimeHandshake } from "../../interfaces/IRealtimeHandshake";
 import type { IRealtimeToken } from "../../interfaces/IRealtimeToken";
 import type { IRealtimeChannelProvider } from "../../interfaces/IRealtimeChannelProvider";
-import type { IRealtimeConnectionState } from "../../interfaces/IRealtimeConnectionState";
+import type {
+  IRealtimeConnectionState,
+  IZoneSibling,
+} from "../../interfaces/IRealtimeConnectionState";
 import {
   getRealtimeActions,
   getRealtimeChannels,
@@ -239,6 +243,49 @@ let warnedUnenforcedPolicies = false;
 let rawBinaryNoticed: WeakSet<IRealtimeConnectionState> | null = null;
 
 let warnedNoIdentity = false;
+
+/**
+ * Une classe de contrôleur temps réel concrète — ce que le registre des zones
+ * désigne, et que la connexion instancie au premier usage.
+ */
+type RealtimeControllerClass = (new (
+  context: ContextType,
+  ...dependencies: unknown[]
+) => RealtimeController) & { readonly prototype: RealtimeController };
+
+/**
+ * La valeur est-elle une classe de contrôleur temps réel ?
+ *
+ * @param value - classe désignée par le registre des zones.
+ */
+function isRealtimeControllerClass(
+  value: object,
+): value is RealtimeControllerClass {
+  return (
+    typeof value === "function" && value.prototype instanceof RealtimeController
+  );
+}
+
+/**
+ * Valeur d'une entrée servie par un AUTRE contrôleur de la zone, tant qu'il
+ * n'est pas créé (ADR-0022 §11) : une seule fonction partagée par toutes les
+ * connexions — aucune fermeture par connexion. Jamais appelée : la
+ * distribution la remplace par le vrai gestionnaire à la première trame.
+ */
+const ZONE_INBOUND: RealtimeInboundHandler = () => undefined;
+
+/**
+ * Noms de deux listes, sans doublon, dans l'ordre — accueil seulement.
+ */
+function unionOfNames(
+  own: readonly string[],
+  more: readonly string[],
+): string[] {
+  const seen = new Set(own);
+  const out = [...own];
+  for (const name of more) if (!seen.has(name)) out.push(name);
+  return out;
+}
 
 /**
  * Entrées au nom du protocole déjà signalées (« contrôleur:nom ») — une ERROR par
@@ -907,6 +954,14 @@ export abstract class RealtimeController<
         }
       };
     }
+    // Zone (ADR-0022 §11) : ce que les AUTRES contrôleurs de la zone servent à
+    // cette socket. `null` le plus souvent — zone à un seul contrôleur, porte
+    // gardée — et rien de ce qui suit ne coûte alors quoi que ce soit.
+    const doorView = hub.zoneDoorOf(this.constructor, ctx.security ?? null);
+    // Leurs actions : demandées au pair au PREMIER appel d'un nom qu'il ne
+    // connaît pas, jamais enregistrées d'avance.
+    if (doorView !== null)
+      peerOptions.resolveAction = (method) => this.zoneAction(ctx, method);
     const peer = new JsonRpcPeer(peerOptions);
     // Pose `peer → token` AVANT le welcome → voters/audit lookup garanti dès
     // la 1ʳᵉ frame entrante (hot-path O(1) via WeakMap).
@@ -939,14 +994,7 @@ export abstract class RealtimeController<
     });
     // Actions = décorateurs `@RealtimeAction` + override `realtimeActions()`. L'override
     // gagne en cas de conflit (un user peut volontairement écraser un décorateur hérité).
-    const decoratedActions = getRealtimeActions(
-      this,
-      this.actionParamsWrapper(ctx),
-    );
-    const allActions: Record<string, RpcActionHandler> = {
-      ...decoratedActions,
-      ...this.realtimeActions(),
-    };
+    const allActions = this.actionTable(ctx);
     for (const [name, handler] of Object.entries(allActions)) {
       peer.register(name, handler);
       // Défaut FERMÉ pour TOUTE action, quelle que soit sa voie de déclaration :
@@ -1020,19 +1068,21 @@ export abstract class RealtimeController<
 
     // Canaux full-duplex = décorateurs `@RealtimeInbound` + override `realtimeInbound()`.
     // `null` si AUCUN des deux n'en déclare → 0 lookup sur le chemin notification.
-    const decoratedInbound = getRealtimeInbound(this);
-    const overrideInbound = this.realtimeInbound();
     // Objet ordinaire, de même forme pour chaque connexion de ce contrôleur : la
     // lecture la plus rapide sur la trame chaude. Un `method` hérité de son
     // prototype (`__proto__`, `toString`) n'arrive jamais jusqu'ici — `gateFrame`
     // le refuse avant la distribution.
     // Un nom du protocole n'est jamais une entrée : `ping` passe sans juge
     // (`gateFrame`), son handler serait atteint en contournant SA règle.
-    const inboundMap: Record<string, RealtimeInboundHandler> =
-      withoutProtocolNames(
-        { ...decoratedInbound, ...overrideInbound },
-        (name) => this.reportProtocolName(name),
-      );
+    const inboundMap = this.inboundTable();
+    // Entrées des autres contrôleurs de la zone : le NOM entre dans la table
+    // dès l'ouverture — le verrou des trames les juge comme les siennes, `allow`
+    // et verdicts retenus compris —, la valeur reste la sentinelle partagée
+    // jusqu'à la première trame. Celles de la porte gagnent.
+    if (doorView !== null) {
+      for (const name of doorView.foreignInbound)
+        if (!Object.hasOwn(inboundMap, name)) inboundMap[name] = ZONE_INBOUND;
+    }
     // #35 — canal montant des journaux du navigateur, déclaré ICI plutôt que dans un
     // contrôleur précis : le bénéfice est de servir une application quelconque, et le
     // faire porter par Studio (ou par n'importe quel endpoint nommé) l'aurait réservé
@@ -1071,6 +1121,8 @@ export abstract class RealtimeController<
       admitted: null,
       retained: null,
       connection: null,
+      zone: doorView,
+      siblings: null,
     };
     ctx.__nfRealtime = state;
 
@@ -1146,10 +1198,16 @@ export abstract class RealtimeController<
     //
     // Coût : une fois par CONNEXION, jamais par frame — un appel de sonde par
     // canal déclaré, sur un chemin déjà occupé par un handshake WebSocket.
-    const announcedChannels = [
+    const ownChannels = [
       ...(this._decoratedChannels ? Object.keys(this._decoratedChannels) : []),
       ...this.realtimeChannels(),
-    ].filter((channel) => hub.probeChannel(channel, peer));
+    ];
+    // La zone s'annonce aussi (ADR-0022 §11) — filtrée par la même sonde.
+    const announcedChannels = (
+      doorView === null
+        ? ownChannels
+        : unionOfNames(ownChannels, doorView.foreignChannels)
+    ).filter((channel) => hub.probeChannel(channel, peer));
     // L'identité est lue sur le `token` NEUTRE (`IRealtimeToken`) déjà résolu au
     // handshake (authenticator P6 ou `ANONYMOUS_REALTIME_TOKEN`) — 0 dépendance
     // security, 0 re-lecture base. Le client la consomme pour savoir QUI il est
@@ -1162,7 +1220,10 @@ export abstract class RealtimeController<
       ts: Date.now(),
       protocol: "jsonrpc-2.0",
       channels: announcedChannels,
-      methods: peer.methods,
+      methods:
+        doorView === null
+          ? peer.methods
+          : unionOfNames(peer.methods, doorView.foreignActions),
       // Annonce de capacité : sans elle, un client récent n'attend pas un
       // acquittement qu'un serveur ancien n'enverrait jamais.
       subscriptionAcks: true,
@@ -1206,8 +1267,12 @@ export abstract class RealtimeController<
     }
     // Full-duplex : `method` == nom du canal entrant déclaré → handler (per-connexion).
     const state = ctx.__nfRealtime;
-    const handler = state?.inbound?.[method];
-    if (handler) {
+    let handler = state?.inbound?.[method];
+    // Entrée d'un autre contrôleur de la zone, pas encore créé : une
+    // comparaison sur la trame, et le gestionnaire réel la remplace ensuite.
+    if (handler === ZONE_INBOUND && state !== undefined)
+      handler = this.zoneInbound(ctx, state, method);
+    if (handler && state !== undefined) {
       getRealtimeHub().recordInbound(); // sonde : frame full-duplex entrante
       // reply = push serveur→client sur le MÊME canal, vers CETTE connexion ;
       // la poignée de la connexion en dernier (ajoutée sans casser les
@@ -1599,26 +1664,31 @@ export abstract class RealtimeController<
     let servedByPattern = false;
     // Posé par la fermeture ci-dessous : TypeScript ne voit pas l'affectation.
     const isServedByPattern = (): boolean => servedByPattern;
+    // Qui sert ce canal : ce contrôleur, ou un autre de sa zone (ADR-0022 §11).
+    const server =
+      state.zone === null
+        ? this
+        : (this.channelServer(ctx, state, channel) ?? this);
     const ok = getRealtimeHub().subscribeClient(
       channel,
       sink,
       (ch, publish) => {
-        const decFactory = this._decoratedChannels?.[ch];
+        const decFactory = server._decoratedChannels?.[ch];
         if (decFactory) return decFactory(ch, publish);
         // Sans surcharge, un motif décoré (`chat:room:*`) sert les noms qu'il
         // couvre. AVEC surcharge, elle seule décide : son `null` est un REFUS
         // (contrat enseigné), qu'un motif ne doit jamais contourner.
-        if (this.createRealtimeChannel === BASE_CREATE_CHANNEL) {
+        if (server.createRealtimeChannel === BASE_CREATE_CHANNEL) {
           const byPattern = patternChannelFactory(
-            this,
-            this._decoratedChannels,
+            server,
+            server._decoratedChannels,
             ch,
           );
           if (byPattern === null) return null;
           servedByPattern = true;
           return byPattern(ch, publish);
         }
-        const made = this.createRealtimeChannel(ch, publish);
+        const made = server.createRealtimeChannel(ch, publish);
         if (made !== null) servedByPattern = true;
         return made;
       },
@@ -1632,8 +1702,8 @@ export abstract class RealtimeController<
       // Garde de route : un canal VIVANT ouvert par un autre contrôleur ne se
       // rejoint que si celui-ci le déclare aussi (cf `IChannelOrigin`).
       {
-        key: this.constructor,
-        serves: (ch) => this.declaresChannel(ch),
+        key: server.constructor,
+        serves: (ch) => server.declaresChannel(ch),
       },
     );
     if (ok) {
@@ -1667,12 +1737,7 @@ export abstract class RealtimeController<
         ? `« ${channel} » appartient au namespace de plateforme, dont le ` +
             `plancher est CLOS tant qu'aucun module de sécurité n'est chargé — ` +
             `ce n'est pas ton identité qui est en cause`
-        : `aucun producteur pour « ${channel} » sur cette route : vérifie ` +
-            `l'orthographe du canal, puis qu'un \`@RealtimeChannel("${channel}")\` ` +
-            `est bien déclaré dans le controller de CETTE route, et chargé (le ` +
-            `runtime lit \`dist/\`, pas les sources). Un canal déclaré par un ` +
-            `AUTRE controller se lit par la route de celui-ci : sa garde ne ` +
-            `suit pas le canal`,
+        : this.unknownChannelDetail(ctx, channel),
     );
     // DEBUG et non WARNING : un log par subscribe refusé sous flood serait un
     // amplificateur (même raison qu'au plafond de canaux).
@@ -1681,6 +1746,184 @@ export abstract class RealtimeController<
         ? `WS subscribe refusé (canal de plateforme, aucun module de sécurité) → ${channel}`
         : `WS subscribe refusé (aucun producteur pour ce canal) → ${channel}`,
       "DEBUG",
+    );
+  }
+
+  /**
+   * Les actions de CE contrôleur pour une connexion : décorées, puis la
+   * surcharge `realtimeActions()`, qui gagne en cas de conflit (un utilisateur
+   * peut écraser volontairement un décorateur hérité). Une fois par connexion.
+   */
+  private actionTable(ctx: WebsocketContext): Record<string, RpcActionHandler> {
+    return {
+      ...getRealtimeActions(this, this.actionParamsWrapper(ctx)),
+      ...this.realtimeActions(),
+    };
+  }
+
+  /**
+   * Les entrées de CE contrôleur : décorées, puis la surcharge
+   * `realtimeInbound()` — sans les noms du protocole, signalés une fois. Une
+   * table neuve par appel : la connexion y ajoute ses propres clés.
+   */
+  private inboundTable(): Record<string, RealtimeInboundHandler> {
+    return withoutProtocolNames(
+      { ...getRealtimeInbound(this), ...this.realtimeInbound() },
+      (name) => this.reportProtocolName(name),
+    );
+  }
+
+  /**
+   * Un AUTRE contrôleur de la zone pour cette connexion, créé à son premier
+   * usage puis gardé sur l'état (ADR-0022 §11) — comme le routeur crée celui
+   * de la route : injection, contexte de la connexion, module. Jamais N à
+   * l'ouverture : une connexion qui ne lui demande rien ne le crée pas.
+   *
+   * @returns `null` si la classe n'est pas un contrôleur temps réel ou si sa
+   *   création échoue (journalisée) — le nom se refuse alors comme inconnu.
+   */
+  private siblingOf(
+    ctx: WebsocketContext,
+    state: IRealtimeConnectionState,
+    owner: object,
+  ): IZoneSibling | null {
+    const known = state.siblings?.get(owner);
+    if (known !== undefined) return known;
+    if (!isRealtimeControllerClass(owner)) return null;
+    let controller: RealtimeController;
+    try {
+      // `owner` est une classe de contrôleur temps réel (garde ci-dessus) :
+      // l'injecteur rend une instance de CETTE classe.
+      const made = ctx.container
+        ?.get<Injector>("injector")
+        ?.instantiate<RealtimeController>(owner, ctx);
+      if (made === undefined) return null;
+      controller = made;
+    } catch (e) {
+      this.log(
+        `temps réel : le contrôleur ${owner.name} de la zone n'a pas pu être ` +
+          `créé pour cette connexion — ses canaux, actions et entrées y sont ` +
+          `refusés : ${e instanceof Error ? e.message : String(e)}`,
+        "ERROR",
+      );
+      return null;
+    }
+    const module = owner.prototype.module;
+    if (module !== undefined) controller.module = module;
+    controller._decoratedChannels = getRealtimeChannels(controller);
+    const sibling: IZoneSibling = { controller, actions: null, inbound: null };
+    (state.siblings ??= new Map<object, IZoneSibling>()).set(owner, sibling);
+    return sibling;
+  }
+
+  /**
+   * Le contrôleur qui sert `channel` pour cette connexion : celui de la route
+   * s'il le déclare (nom exact), sinon celui de la zone qui le déclare
+   * exactement, sinon celui de la route s'il a une surcharge ou un motif qui
+   * le couvre, sinon celui de la zone dont un motif le couvre. Au `subscribe`
+   * seulement, et seulement quand la zone en compte plusieurs.
+   *
+   * @returns l'autre contrôleur qui sert le canal, ou `null` : celui-ci.
+   */
+  private channelServer(
+    ctx: WebsocketContext,
+    state: IRealtimeConnectionState,
+    channel: string,
+  ): RealtimeController | null {
+    const view = state.zone;
+    if (view === null || this._decoratedChannels?.[channel] !== undefined)
+      return null;
+    const exact = view.share.channels.get(channel);
+    if (exact !== undefined && exact !== this.constructor)
+      return this.siblingOf(ctx, state, exact)?.controller ?? null;
+    if (
+      this.createRealtimeChannel !== BASE_CREATE_CHANNEL ||
+      patternChannelFactory(this, this._decoratedChannels, channel) !== null
+    )
+      return null;
+    const owner = view.share.patternOwner(channel);
+    if (owner !== undefined && owner !== this.constructor)
+      return this.siblingOf(ctx, state, owner)?.controller ?? null;
+    return null;
+  }
+
+  /**
+   * L'action d'un AUTRE contrôleur de la zone, demandée par le pair au premier
+   * appel d'un nom qu'il ne connaît pas — puis enregistrée par lui. La trame a
+   * déjà passé le verrou (`beforeDispatch`) : la règle du nom est globale.
+   */
+  private zoneAction(
+    ctx: WebsocketContext,
+    method: string,
+  ): RpcActionHandler | undefined {
+    const state = ctx.__nfRealtime;
+    if (state === undefined) return undefined;
+    const owner = state.zone?.share.actions.get(method);
+    if (owner === undefined || owner === this.constructor) return undefined;
+    const sibling = this.siblingOf(ctx, state, owner);
+    if (sibling === null) return undefined;
+    const table = (sibling.actions ??= sibling.controller.actionTable(ctx));
+    return Object.hasOwn(table, method) ? table[method] : undefined;
+  }
+
+  /**
+   * L'entrée d'un AUTRE contrôleur de la zone, à sa première trame : le
+   * contrôleur est créé, et TOUTES ses entrées remplacent leur sentinelle dans
+   * la table de la connexion — des valeurs changent, aucune clé n'est ajoutée
+   * (forme stable, cf `admittedTable`).
+   */
+  private zoneInbound(
+    ctx: WebsocketContext,
+    state: IRealtimeConnectionState,
+    method: string,
+  ): RealtimeInboundHandler | undefined {
+    const view = state.zone;
+    const inbound = state.inbound;
+    if (view === null || inbound === null) return undefined;
+    const owner = view.share.inbound.get(method);
+    if (owner === undefined) return undefined;
+    const sibling = this.siblingOf(ctx, state, owner);
+    if (sibling === null) return undefined;
+    const table = (sibling.inbound ??= sibling.controller.inboundTable());
+    for (const name of view.foreignInbound) {
+      if (
+        inbound[name] !== ZONE_INBOUND ||
+        view.share.inbound.get(name) !== owner ||
+        !Object.hasOwn(table, name)
+      )
+        continue;
+      const real = table[name];
+      if (real !== undefined) inbound[name] = real;
+    }
+    const handler = inbound[method];
+    return handler === ZONE_INBOUND ? undefined : handler;
+  }
+
+  /**
+   * Pourquoi un canal n'a pas de producteur pour CETTE connexion — pour le
+   * développeur seulement (`denyChannel` ne l'envoie pas en production).
+   * Nomme les deux zones quand le canal est servi ailleurs.
+   */
+  private unknownChannelDetail(ctx: WebsocketContext, channel: string): string {
+    const elsewhere =
+      getRealtimeHub().zoneDirectory?.zoneServing(channel) ?? null;
+    const here = ctx.security?.name ?? null;
+    if (elsewhere !== null && elsewhere !== here)
+      return (
+        `« ${channel} » est servi dans la zone « ${elsewhere} », et cette ` +
+        `socket est entrée par ${here === null ? "une route hors zone" : `la zone « ${here} »`} ` +
+        `: une socket ne sort pas de sa zone. Ouvre une socket par une route ` +
+        `de « ${elsewhere} », ou fais relayer ce qui doit traverser par le ` +
+        `serveur (\`hub.listen\` puis \`hub.publish\`, ADR-0022 §11)`
+      );
+    return (
+      `aucun producteur pour « ${channel} » dans la zone de cette route : ` +
+      `vérifie l'orthographe du canal, puis qu'un ` +
+      `\`@RealtimeChannel("${channel}")\` est déclaré dans un controller ` +
+      `CHARGÉ dont la route WebSocket est dans la même zone (le runtime lit ` +
+      `\`dist/\`, pas les sources). Un controller dont la route porte sa ` +
+      `propre garde, des paramètres, ou une méthode \`initialize()\`, ne se ` +
+      `lit que par SA route`
     );
   }
 

@@ -26,6 +26,16 @@ const PROTOCOL_METHODS: ReadonlySet<string> = new Set([
 ]);
 
 /**
+ * Le nom est-il une méthode du protocole (`subscribe`, `unsubscribe`, `ping`,
+ * `api.request`) ? Jamais une entrée, ni à la porte ni par la zone.
+ *
+ * @param name - nom déclaré.
+ */
+export function isProtocolMethod(name: string): boolean {
+  return PROTOCOL_METHODS.has(name);
+}
+
+/**
  * La trame nomme-t-elle un accès de l'APPLICATION (canal, entrée, action) ?
  *
  * Seule cette sorte de trame est soumise aux rôles de la zone d'entrée
@@ -87,8 +97,9 @@ export function withoutProtocolNames<T>(
  *
  * Seulement un canal ENTRANT déclaré — une clé PROPRE de la table, jamais une
  * héritée de son prototype —, qui n'est ni une méthode du protocole ni une
- * action : la lecture admise ne regarde que le nom, et une requête d'action du
- * même nom passerait sinon sans le verrou. Cold path (admission, jamais par trame).
+ * action — de la connexion, ou d'un autre contrôleur de sa zone (ADR-0022 §11) :
+ * la lecture admise ne regarde que le nom, et une requête d'action du même nom
+ * passerait sinon sans le verrou. Cold path (admission, jamais par trame).
  */
 function canAdmit(
   state: IRealtimeConnectionState,
@@ -98,7 +109,8 @@ function canAdmit(
   return (
     Object.hasOwn(inbound, name) &&
     !PROTOCOL_METHODS.has(name) &&
-    !state.peer.methods.includes(name)
+    !state.peer.methods.includes(name) &&
+    state.zone?.share.actions.has(name) !== true
   );
 }
 

@@ -144,10 +144,9 @@ describe("#726 — les pages montrent exactement les exemples exécutés", () =>
     }
   });
 
-  // Une socket ne sert QUE les canaux du contrôleur qui porte sa route
-  // WebSocket (`RealtimeController.onHandshake` lit les décorateurs de `this`).
-  // Le harnais instancie la classe sans passer par le routeur : il ne voit pas
-  // un client qui ouvre la socket d'un AUTRE contrôleur — vécu, la page visait
+  // Une socket ne sert que les canaux des contrôleurs de SA zone (ADR-0022
+  // §11), et le harnais n'a ni routeur ni zone : il sert la classe du cas, et
+  // ne voit pas un client qui ouvre la socket d'un AUTRE contrôleur — vécu, la page visait
   // `/api/live/realtime` pour les sept cas, où `room:*` n'existe pas.
   it.each(servers)(
     "%s : la socket que vise le client est servie par le contrôleur du cas",

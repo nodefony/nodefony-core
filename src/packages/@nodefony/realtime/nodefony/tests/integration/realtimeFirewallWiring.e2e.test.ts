@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import "reflect-metadata";
 import { Container, Event, RequestContext } from "nodefony";
 import type { Module } from "nodefony";
@@ -8,10 +8,15 @@ import { getRealtimeHub } from "../../src/server/RealtimeHub.js";
 import { RealtimeService } from "../../src/service/RealtimeService.js";
 import { defineRealtimeConfig } from "../../config/defineModuleConfig.js";
 import {
+  getDeclaredRealtimeNames,
   RealtimeAction,
   RealtimeChannel,
   RealtimeInbound,
 } from "../../decorators/realtimeDecorators.js";
+import {
+  buildZoneDirectory,
+  controllerZone,
+} from "../../src/server/zoneDirectory.js";
 import type { ContextType } from "@nodefony/http";
 import type { RealtimePublish } from "../../interfaces/IRealtimeController.js";
 // Le VRAI Firewall de @nodefony/security (source) — c'est SON `#wireRealtime` qui
@@ -138,6 +143,9 @@ const USER = mkUser("alice", ["ROLE_USER"]);
 // Pare-feu du dernier démarrage : le banc lui demande la zone d'une route,
 // comme `HttpKernel.prepareFrontController` (`firewall.isSecure`) en production.
 let firewall: Firewall | null = null;
+// Conteneur des contrôleurs d'une zone partagée (#1299, ADR-0022 §11) : son
+// injecteur crée l'AUTRE contrôleur de la zone, comme le routeur celui de la route.
+let zoneContainer: Container | null = null;
 
 async function bootSecurity(
   fwOptions?: Record<string, unknown>,
@@ -222,6 +230,7 @@ function makeServer(wire: Wire, route: IRtRoute = WIRED_ROUTE): IFeedableRt {
     remoteAddress: "127.0.0.1",
     origin: "",
     security: firewall?.matchPath(route.url) ?? null,
+    ...(zoneContainer === null ? {} : { container: zoneContainer }),
   };
   const rt = new route.Rt(ctx as unknown as ContextType);
   wire.feedServer = (raw) => rt.feed(raw);
@@ -767,5 +776,198 @@ describe("#1299 — attaque : une entrée nommée comme le PROTOCOLE n'échappe 
     expect(await admin.request("proto:echo", {})).to.deep.equal({ ok: true });
     expect(protoPings).to.equal(0);
     admin.disconnect();
+  });
+});
+
+// ─── #1299 — une socket par ZONE (ADR-0022 §11) ─────────────────────────────
+
+let tvBuilt = 0;
+let tvNotes = 0;
+
+/** Contrôleur de la zone maison : sa route sert la porte. */
+class AmpliRt extends RealtimeController {
+  constructor(ctx: ContextType) {
+    super("ampli-rt", ctx);
+  }
+  @RealtimeChannel("ampli:state")
+  onAmpli(channel: string, publish: RealtimePublish): () => void {
+    publish(channel, { volume: 12 });
+    return () => {};
+  }
+  @RealtimeAction("ampli:volume")
+  volume(): number {
+    return 12;
+  }
+  feed(raw: string | Uint8Array | null): void {
+    this.handleRealtime(raw);
+  }
+}
+
+/** AUTRE contrôleur de la même zone : jamais la route de la socket. */
+class TvZoneRt extends RealtimeController {
+  constructor(ctx: ContextType) {
+    super("tv-zone-rt", ctx);
+    tvBuilt++;
+  }
+  @RealtimeChannel("tvz:state")
+  onTv(channel: string, publish: RealtimePublish): () => void {
+    publish(channel, { state: "on" });
+    return () => {};
+  }
+  @RealtimeAction("tvz:power")
+  power(): string {
+    return "on";
+  }
+  @RealtimeInbound("tvz:note")
+  onNote(): void {
+    tvNotes++;
+  }
+  feed(raw: string | Uint8Array | null): void {
+    this.handleRealtime(raw);
+  }
+}
+
+const AMPLI_ROUTE: IRtRoute = { Rt: AmpliRt, url: "/api/maison/ampli" };
+const TV_ZONE_ROUTE: IRtRoute = { Rt: TvZoneRt, url: "/api/maison/tv" };
+
+/** Le registre des zones, calculé comme au démarrage (`Realtime.onKernelReady`). */
+function installZones(routes: readonly IRtRoute[]): void {
+  const fw = firewall;
+  if (fw === null) throw new Error("pare-feu non démarré");
+  getRealtimeHub().setZoneDirectory(
+    buildZoneDirectory(
+      routes.map((r) => ({
+        ctor: r.Rt,
+        label: r.Rt.name,
+        zone: controllerZone(
+          [
+            {
+              path: r.url,
+              params: false,
+              bypassFirewall: false,
+              guarded: false,
+            },
+          ],
+          (p) => fw.zoneOfPath(p),
+        ),
+        names: getDeclaredRealtimeNames(r.Rt),
+        overridesFactory: false,
+      })),
+      () => {},
+    ),
+  );
+}
+
+async function requestOutcome(
+  socket: NodefonySocket,
+  method: string,
+): Promise<{ ok: boolean; value: unknown }> {
+  return socket.request(method, {}).then(
+    (value: unknown) => ({ ok: true, value }),
+    (e: unknown) => ({ ok: false, value: e }),
+  );
+}
+
+describe("#1299 — une socket par ZONE : les autres contrôleurs de la zone sont joignables", () => {
+  beforeEach(async () => {
+    getRealtimeHub().clear();
+    tvBuilt = 0;
+    tvNotes = 0;
+    await bootSecurity({
+      roleHierarchy: { ROLE_ADMIN: ["ROLE_USER"] },
+      areas: {
+        maison: {
+          pattern: "^/api/maison",
+          authenticators: ["session"],
+          roles: ["ROLE_USER"],
+          realtime: true,
+        },
+        admin: {
+          pattern: "^/api/admin",
+          authenticators: ["session"],
+          roles: ["ROLE_ADMIN"],
+          realtime: true,
+        },
+      },
+    });
+    const container = new Container();
+    container.set("injector", {
+      instantiate: (Ctor: new (ctx: ContextType) => object, ctx: ContextType) =>
+        new Ctor(ctx),
+    });
+    zoneContainer = container;
+    installZones([AMPLI_ROUTE, TV_ZONE_ROUTE, ADMIN_ROUTE]);
+  });
+
+  afterEach(() => {
+    zoneContainer = null;
+  });
+
+  it("l'accueil annonce les canaux et actions de la zone, sans créer l'autre contrôleur", async () => {
+    const user = await connectAs(USER, AMPLI_ROUTE);
+    expect(user.serverChannels).to.include("tvz:state");
+    expect(user.serverChannels).to.include("ampli:state");
+    expect(user.serverMethods).to.include("tvz:power");
+    expect(tvBuilt).to.equal(0);
+    user.disconnect();
+  });
+
+  it("un canal d'un autre contrôleur de la zone se lit par la route de celui-ci", async () => {
+    const user = await connectAs(USER, AMPLI_ROUTE);
+    const { ticks, denied } = await trySubscribe(user, "tvz:state");
+    expect(denied).to.deep.equal([]);
+    expect(ticks).to.deep.equal([{ state: "on" }]);
+    expect(tvBuilt).to.equal(1);
+    user.disconnect();
+  });
+
+  it("une action d'un autre contrôleur de la zone répond, et ce contrôleur n'est créé qu'une fois", async () => {
+    const user = await connectAs(USER, AMPLI_ROUTE);
+    expect(await requestOutcome(user, "tvz:power")).to.deep.equal({
+      ok: true,
+      value: "on",
+    });
+    expect(await requestOutcome(user, "tvz:power")).to.deep.equal({
+      ok: true,
+      value: "on",
+    });
+    expect(tvBuilt).to.equal(1);
+    user.disconnect();
+  });
+
+  it("une entrée d'un autre contrôleur de la zone est distribuée", async () => {
+    const user = await connectAs(USER, AMPLI_ROUTE);
+    user.notify("tvz:note", { text: "x" });
+    expect((await requestOutcome(user, "ampli:volume")).ok).to.equal(true);
+    expect(tvNotes).to.equal(1);
+    user.disconnect();
+  });
+
+  it("les rôles de la zone s'appliquent aussi aux noms des autres contrôleurs", async () => {
+    const anon = await connectAs(null, AMPLI_ROUTE);
+    expect((await requestOutcome(anon, "tvz:power")).ok).to.equal(false);
+    anon.notify("tvz:note", { text: "x" });
+    await requestOutcome(anon, "ampli:volume");
+    expect(tvNotes).to.equal(0);
+    expect(tvBuilt).to.equal(0);
+    anon.disconnect();
+  });
+
+  it("une socket ne sort pas de sa zone : le canal de la zone admin y est inconnu", async () => {
+    const admin = await connectAs(ADMIN, AMPLI_ROUTE);
+    const { ticks, denied } = await trySubscribe(admin, "logs:stream");
+    expect(ticks).to.deep.equal([]);
+    expect(denied.map((d) => d.channel)).to.deep.equal(["logs:stream"]);
+    expect((await requestOutcome(admin, "logs:purge")).ok).to.equal(false);
+    admin.disconnect();
+  });
+
+  it("sans contrôleur voisin dans la zone, rien n'est partagé (porte seule)", async () => {
+    installZones([AMPLI_ROUTE, ADMIN_ROUTE]);
+    const user = await connectAs(USER, AMPLI_ROUTE);
+    expect(user.serverChannels).not.to.include("tvz:state");
+    const { denied } = await trySubscribe(user, "tvz:state");
+    expect(denied.map((d) => d.channel)).to.deep.equal(["tvz:state"]);
+    user.disconnect();
   });
 });

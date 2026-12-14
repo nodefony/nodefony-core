@@ -48,7 +48,18 @@ import {
   createAdmissionResolver,
   registerControllerPolicies,
 } from "./nodefony/src/server/channelPolicyRegistry";
-import { getRouteSchema, isFrameworkRouter } from "@nodefony/framework";
+import {
+  getRouteSchema,
+  isFrameworkRouter,
+  routeHasOwnGuard,
+} from "@nodefony/framework";
+import type { ISecurityZone } from "@nodefony/http";
+import { getDeclaredRealtimeNames } from "./nodefony/decorators/realtimeDecorators";
+import {
+  buildZoneDirectory,
+  controllerZone,
+  type IZoneCandidate,
+} from "./nodefony/src/server/zoneDirectory";
 import {
   assertContractRoutes,
   readContractRoutes,
@@ -108,6 +119,102 @@ import {
  * pas bloquer la montée des serveurs. Cf `Realtime.#startWithTimeout`.
  */
 const BACKPLANE_START_TIMEOUT_MS = 5_000;
+
+/**
+ * Les contrôleurs temps réel, avec la zone de leurs routes WebSocket — ce
+ * que le registre des zones regroupe (ADR-0022 §11). Démarrage seulement.
+ *
+ * Un contrôleur qui définit `initialize()` n'est joignable que par sa route :
+ * l'instance d'une autre route se crée au fil d'une trame, qui n'attend pas
+ * une mise en place asynchrone.
+ *
+ * @param container - le conteneur du noyau (routeur, pare-feu).
+ * @param classes - les classes de contrôleur temps réel et leur clé de registre.
+ */
+function zoneCandidates(
+  container: { get(name: string): unknown } | null | undefined,
+  classes: readonly { key: string; ctor: object }[],
+): IZoneCandidate[] {
+  if (classes.length < 2) return [];
+  const router: unknown = container?.get("router");
+  const all = isFrameworkRouter(router) ? router.getRoutes("") : [];
+  const routes = Array.isArray(all) ? all : [];
+  const zoneOfPath = firewallZoneReader(container?.get("firewall"));
+  // Lue par `Reflect.get` : on compare des IDENTITÉS de fonction, sans appel.
+  const baseFactory: unknown = Reflect.get(
+    RealtimeController.prototype,
+    "createRealtimeChannel",
+  );
+  const candidates: IZoneCandidate[] = [];
+  for (const { key, ctor } of classes) {
+    const proto: unknown = Reflect.get(ctor, "prototype");
+    if (!(proto instanceof RealtimeController)) continue;
+    const own = routes.filter(
+      (route) =>
+        route.controller === ctor &&
+        route.path !== undefined &&
+        (route.methodsSet === undefined || route.methodsSet.has("WEBSOCKET")),
+    );
+    const file = own[0]?.filePath;
+    candidates.push({
+      ctor,
+      label: file === undefined ? key : `${key} (${file})`,
+      zone:
+        "initialize" in proto
+          ? undefined
+          : controllerZone(
+              own.map((route) => ({
+                path: route.path ?? "",
+                params: route.variables.length > 0,
+                bypassFirewall: route.bypassFirewall,
+                guarded: routeHasOwnGuard(route),
+              })),
+              zoneOfPath,
+            ),
+      names: getDeclaredRealtimeNames(ctor),
+      overridesFactory:
+        Reflect.get(proto, "createRealtimeChannel") !== baseFactory,
+    });
+  }
+  return candidates;
+}
+
+/**
+ * La zone d'un chemin selon le pare-feu, lue au démarrage.
+ *
+ * Sans pare-feu (aucun module de sécurité), aucune zone : tout chemin est hors
+ * zone. Un pare-feu qui ne sait pas répondre (version antérieure) rend la zone
+ * NON CALCULABLE : chaque contrôleur garde alors sa seule route.
+ *
+ * @param firewall - le service `firewall` du conteneur.
+ */
+function firewallZoneReader(
+  firewall: unknown,
+): (path: string) => ISecurityZone | null | undefined {
+  if (firewall === undefined || firewall === null) return () => null;
+  if (!isRecord(firewall) || !isCallable(firewall.zoneOfPath))
+    return () => undefined;
+  const zoneOfPath = firewall.zoneOfPath.bind(firewall);
+  return (path) => {
+    const zone: unknown = zoneOfPath(path);
+    if (zone === null) return null;
+    return isSecurityZone(zone) ? zone : undefined;
+  };
+}
+
+/**
+ * La valeur a-t-elle la forme d'une zone du pare-feu (`ISecurityZone`) ?
+ *
+ * @param value - ce que rend `zoneOfPath`.
+ */
+function isSecurityZone(value: unknown): value is ISecurityZone {
+  return (
+    isRecord(value) &&
+    typeof value.name === "string" &&
+    typeof value.security === "boolean" &&
+    (value.roles === null || Array.isArray(value.roles))
+  );
+}
 
 // ── Drivers backplane natifs ──────────────────────────────────────────────
 //
@@ -350,9 +457,11 @@ class Realtime extends Module<IRealtimeConfig> {
     // Routes montées, lues UNE fois et seulement si un contrôleur déclare une
     // table `serverRoutes` : un démarrage sans contrat de routes ne paie rien.
     let mounted: IMountedBridgeRoute[] | null = null;
+    const realtimeClasses: { key: string; ctor: object }[] = [];
     for (const key in controllers) {
       const ctor = controllers[key];
       if (ctor !== undefined && ctor.prototype instanceof RealtimeController) {
+        realtimeClasses.push({ key, ctor });
         registerControllerPolicies(hub, ctor, resolveAdmission);
         const table = readContractRoutes(ctor);
         if (table !== null) {
@@ -361,6 +470,13 @@ class Realtime extends Module<IRealtimeConfig> {
         }
       }
     }
+    // Une socket par ZONE (ADR-0022 §11) : qui sert quoi, calculé une fois.
+    hub.setZoneDirectory(
+      buildZoneDirectory(
+        zoneCandidates(this.kernel?.container, realtimeClasses),
+        (message) => this.log(message, "ERROR"),
+      ),
+    );
     return this;
   }
 

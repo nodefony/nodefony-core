@@ -130,6 +130,7 @@ import {
   buildContextParamArgs,
   getParamArgsMeta,
   getRouteSchema,
+  routeHasOwnGuard,
 } from "./nodefony/decorators/routerDecorators";
 export type { IHttpMethodDecorator } from "./nodefony/decorators/routerDecorators";
 // Routes typées et validées par un schéma (ADR-0018) : la validation est
@@ -618,6 +619,7 @@ export {
   buildContextParamArgs,
   getParamArgsMeta,
   getRouteSchema,
+  routeHasOwnGuard,
   registerIdempotencyStore,
   getIdempotencyStoreFactory,
   listIdempotencyStores,

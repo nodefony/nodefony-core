@@ -4,6 +4,22 @@ import type { ChannelSink } from "../src/server/RealtimeHub";
 import type { RealtimeConnection } from "../src/server/RealtimeConnection";
 import type { ConnectionAdmission } from "../src/server/connectionAdmission";
 import type { RealtimeInboundHandler } from "./IRealtimeController";
+import type { IZoneDoorView } from "../src/server/zoneDirectory";
+import type { RpcActionHandler } from "nodefony";
+import type { RealtimeController } from "../src/server/RealtimeController";
+
+/**
+ * Un AUTRE contrôleur de la zone, servi par cette connexion (ADR-0022 §11) :
+ * créé au premier nom qui lui appartient, avec ses tables lues une fois.
+ */
+export interface IZoneSibling {
+  /** L'instance, liée à la même connexion que le contrôleur de la route. */
+  readonly controller: RealtimeController;
+  /** Ses actions (décorées + surcharge), lues au premier appel. */
+  actions: Record<string, RpcActionHandler> | null;
+  /** Ses entrées (décorées + surcharge), lues à la première trame. */
+  inbound: Record<string, RealtimeInboundHandler> | null;
+}
 
 /**
  * État du protocole temps réel d'UNE connexion WebSocket — posé au welcome, et
@@ -66,6 +82,14 @@ export interface IRealtimeConnectionState {
    * la première trame entrante qui la demande.
    */
   connection: RealtimeConnection | null;
+  /**
+   * Ce que les AUTRES contrôleurs de la zone servent à cette connexion — `null`
+   * quand la zone n'en compte qu'un, ou que la porte ne partage pas : rien de
+   * plus n'est alors payé, nulle part.
+   */
+  zone: IZoneDoorView | null;
+  /** Les autres contrôleurs déjà créés pour cette connexion ; `null` avant le premier. */
+  siblings: Map<object, IZoneSibling> | null;
 }
 
 declare module "@nodefony/http" {

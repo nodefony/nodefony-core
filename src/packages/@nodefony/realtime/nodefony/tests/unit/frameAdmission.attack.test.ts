@@ -9,6 +9,10 @@ import {
   type FrameAuthorizer,
 } from "../../src/server/RealtimeHub";
 import { MAX_RETAINED_FRAME_VERDICTS } from "../../src/server/frameAdmission";
+import { Container } from "nodefony";
+import type { ISecurityZone } from "@nodefony/http";
+import { RealtimeAction } from "../../decorators/realtimeDecorators";
+import { buildZoneDirectory } from "../../src/server/zoneDirectory";
 import type {
   RealtimeInboundHandler,
   RealtimePublish,
@@ -798,5 +802,83 @@ describe("#622 red-team E — contrôleur sans canal entrant : le verrou juge ch
     assert.equal(spy.count("chat"), 2);
     assert.equal(spy.count("toString"), 1);
     assert.deepEqual(rt.received, {});
+  });
+});
+
+// ─── #1299 — une socket par ZONE : l'admission d'office ne déborde pas sur la zone ───
+
+const MAISON: ISecurityZone = {
+  name: "maison",
+  security: true,
+  stateless: false,
+  mode: "first",
+  authenticators: ["session"],
+  roles: null,
+};
+
+let zoneActionRuns = 0;
+
+/** Autre contrôleur de la zone : une ACTION au nom d'une entrée de la porte. */
+class ZoneActRt extends RealtimeController {
+  constructor(ctx: ContextType) {
+    super("zone-act-rt", ctx);
+  }
+  @RealtimeAction("zact")
+  zact(): string {
+    zoneActionRuns++;
+    return "zone";
+  }
+}
+
+describe("#1299 red-team — admission d'office et contrôleurs de la zone", () => {
+  it("une entrée admise ne fait pas sauter le verrou à l'ACTION du même nom servie par un autre contrôleur de la zone", async () => {
+    zoneActionRuns = 0;
+    AtkRt.extraInbound = ["zact"];
+    getRealtimeHub().setZoneDirectory(
+      buildZoneDirectory(
+        [
+          {
+            ctor: AtkRt,
+            label: "AtkRt",
+            zone: MAISON,
+            names: { actions: [], channels: [], inbound: [] },
+            overridesFactory: true,
+          },
+          {
+            ctor: ZoneActRt,
+            label: "ZoneActRt",
+            zone: MAISON,
+            names: { actions: ["zact"], channels: [], inbound: [] },
+            overridesFactory: false,
+          },
+        ],
+        () => {},
+      ),
+    );
+    // Le verrou admet la NOTIFICATION « zact », refuse la REQUÊTE « zact ».
+    const spy = spyLock((_m, f) => !("id" in f));
+    getRealtimeHub().setFrameAuthorizer(spy.lock);
+    getRealtimeHub().useAuthenticator(
+      { pattern: "/realtime" },
+      { name: "fixe", supports: () => true, authenticate: async () => token },
+    );
+    const container = new Container();
+    container.set("injector", {
+      instantiate: (Ctor: new (ctx: ContextType) => object, ctx: ContextType) =>
+        new Ctor(ctx),
+    });
+    const h = makeCtx();
+    const rt = new AtkRt({ ...h.ctx, security: MAISON, container });
+    rt.boot();
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    rt.push("zact");
+    rt.push("zact");
+    await settle();
+    rt.call("zact", 11);
+    await settle();
+    const reply = h.sent.find((f) => f.id === 11);
+    assert.ok(reply !== undefined && "error" in reply, "requête refusée");
+    assert.equal(zoneActionRuns, 0);
+    assert.equal(spy.count("zact"), 3, "la requête a été jugée par le verrou");
   });
 });

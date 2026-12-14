@@ -788,3 +788,49 @@ describe("JsonRpcPeer — moteur protocole isomorphe", () => {
     });
   });
 });
+
+describe("JsonRpcPeer — résolution tardive d'une action (resolveAction)", () => {
+  it("une méthode inconnue est demandée UNE fois au crochet, puis servie depuis la table", async () => {
+    const sent: unknown[] = [];
+    const asked: string[] = [];
+    const peer = new JsonRpcPeer({
+      send: (f) => {
+        sent.push(f);
+      },
+      resolveAction: (method) => {
+        asked.push(method);
+        return method === "late" ? () => "tard" : undefined;
+      },
+    });
+    peer.receive({ jsonrpc: "2.0", id: 1, method: "late" });
+    peer.receive({ jsonrpc: "2.0", id: 2, method: "late" });
+    peer.receive({ jsonrpc: "2.0", id: 3, method: "nope" });
+    await flush();
+    expect(asked).to.deep.equal(["late", "nope"]);
+    // L'erreur part de façon synchrone, les résultats après la microtâche.
+    expect(sent).to.have.deep.members([
+      { jsonrpc: "2.0", id: 1, result: "tard" },
+      { jsonrpc: "2.0", id: 2, result: "tard" },
+      {
+        jsonrpc: "2.0",
+        id: 3,
+        error: { code: -32601, message: "method not found: nope" },
+      },
+    ]);
+  });
+
+  it("une action déjà enregistrée ne consulte jamais le crochet", async () => {
+    const asked: string[] = [];
+    const peer = new JsonRpcPeer({
+      send: () => {},
+      resolveAction: (method) => {
+        asked.push(method);
+        return undefined;
+      },
+    });
+    peer.register("known", () => 1);
+    peer.receive({ jsonrpc: "2.0", id: 1, method: "known" });
+    await flush();
+    expect(asked).to.deep.equal([]);
+  });
+});

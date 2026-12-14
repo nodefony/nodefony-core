@@ -93,6 +93,7 @@ import type {
 import type { IRealtimeHandshake } from "../../interfaces/IRealtimeHandshake";
 import type { IRealtimeToken } from "../../interfaces/IRealtimeToken";
 import { ANONYMOUS_REALTIME_TOKEN } from "./AnonymousRealtimeToken";
+import type { IZoneDoorView, RealtimeZoneDirectory } from "./zoneDirectory";
 
 /**
  * Fonction de filtrage Origin — `true` = upgrade autorisée. Posée par
@@ -705,6 +706,12 @@ export class RealtimeHub {
   // `setZoneForPeer`). `null` tant qu'aucune n'en exige : une application sans
   // zone à rôles ne paie rien par trame.
   #peerZones: WeakMap<JsonRpcPeer, ISecurityZone> | null = null;
+  /**
+   * Registre des zones temps réel (ADR-0022 §11), posé au démarrage du noyau ;
+   * `null` tant qu'il ne l'est pas — chaque connexion sert alors son seul
+   * contrôleur.
+   */
+  #zoneDirectory: RealtimeZoneDirectory | null = null;
 
   // Verrou de frame (seam #1 → P6). `null` = pas de politique → `runAuthorizer`
   // rend `true` immédiatement (bypass d'une comparaison). Le RealtimeController
@@ -2530,6 +2537,33 @@ export class RealtimeHub {
   }
 
   /**
+   * Pose le registre des zones calculé au démarrage (`Realtime.onKernelReady`).
+   *
+   * @param directory - le registre ; `null` le retire.
+   */
+  setZoneDirectory(directory: RealtimeZoneDirectory | null): void {
+    this.#zoneDirectory = directory;
+  }
+
+  /** Le registre des zones, `null` s'il n'est pas posé. */
+  get zoneDirectory(): RealtimeZoneDirectory | null {
+    return this.#zoneDirectory;
+  }
+
+  /**
+   * Ce qu'une connexion entrée par la route de `door` atteint dans sa zone,
+   * au-delà de son contrôleur — `null` le plus souvent : aucun registre, zone
+   * à un seul contrôleur, porte gardée ou zone constatée différente de celle
+   * calculée. Une lecture de `Map` par poignée de main.
+   *
+   * @param door - classe du contrôleur de la route.
+   * @param zone - zone posée par le pare-feu sur la connexion (`null` hors zone).
+   */
+  zoneDoorOf(door: object, zone: ISecurityZone | null): IZoneDoorView | null {
+    return this.#zoneDirectory?.doorOf(door, zone) ?? null;
+  }
+
+  /**
    * Retient la zone du pare-feu par laquelle la connexion est ENTRÉE — posée
    * par `RealtimeController.onHandshake()`, puis remise au verrou de frame à
    * chaque trame gardée.
@@ -3270,6 +3304,7 @@ export class RealtimeHub {
     this.#authenticators = null;
     this.#peerTokens = null;
     this.#peerZones = null;
+    this.#zoneDirectory = null;
     this.#frameAuthorizer = null;
     // Posée par le même appel que le verrou (`setFrameAuthorizer`) : elle tombe
     // avec lui, sinon une sonde orpheline masquerait encore des canaux à
