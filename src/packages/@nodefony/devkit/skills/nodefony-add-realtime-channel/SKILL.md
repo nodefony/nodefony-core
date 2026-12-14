@@ -84,9 +84,11 @@ client, il attend puis expire. Un canal qui « ne répond jamais » se cherche d
 réseau. Canal public voulu : une zone au pattern ÉNUMÉRÉ terminé par `(/|$)` (skill
 `nodefony-protect-route`), jamais `anonymous` remis sur `main`.
 
-🔴 **Une socket ne sert QUE les canaux du contrôleur qui porte sa route WebSocket** (`room:42` sur
-`/api/arena/realtime` → `unknown`) : regroupe-les dans un contrôleur ; seul `user:<id>` est servi
-par toutes. Zones (rôles, noms réservés, relais) : [`references/zones.md`](references/zones.md).
+🔴 **Une socket joint les contrôleurs temps réel de SA ZONE du pare-feu, pas au-delà** : ouverte
+par `/api/ampli/realtime`, elle lit `tv:state` si le contrôleur de la Tv a sa route WebSocket dans
+la même zone — une socket suffit pour toute la zone. Un canal d'une AUTRE zone répond `unknown`.
+Exceptions (le contrôleur ne joint et n'est joint que par SA route), noms partagés, rôles, relais
+entre zones : [`references/zones.md`](references/zones.md).
 
 **N'écris ni `new WebSocket(...)` côté serveur, ni `ws.on(...)`, ni un `WebSocketServer`** : tu
 perdrais le routage par canal, l'identité partagée avec HTTP, la reconnexion et la contre-pression.

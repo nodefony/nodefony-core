@@ -103,6 +103,7 @@ noms, mêmes garanties d'un front à l'autre. Un écran sans framework emploie l
 | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------- | ------------------ |
 | tenir l'application : socket, journal, identité, services    | `new NodefonyKernel({ realtime: { url } })` (§ 4)                                                                         | `nodefony/client`  |
 | UNE socket pour toute la page                                | le noyau, ou `NodefonySocket.shared({ url })` — jamais deux `new`                                                         | `nodefony/client`  |
+| des canaux de PLUSIEURS contrôleurs d'une même zone          | UNE socket, sur la route de l'un d'eux : elle joint toute la zone (`nodefony-add-realtime-channel`)                       | `nodefony/client`  |
 | des canaux de DEUX zones du pare-feu                         | une socket par zone (`shared({ url })` sur une route de chacune) — ou le serveur relaie (`nodefony-add-realtime-channel`) | `nodefony/client`  |
 | recevoir un canal                                            | `subscribe(canal)` ET `on(canal, h)` — ou le hook du front, qui fait les deux                                             | client ou le front |
 | la dernière valeur d'un canal dans un composant              | `useNodefonyChannelData` / `nodefonyChannelData` / `injectNodefonyChannelData`                                            | le front           |

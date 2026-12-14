@@ -13473,8 +13473,8 @@
       ],
       "description": "Branche le temps réel d'une application Nodefony par ses briques — canal, route appelée par la socket, entrée client, action, canal personnel, flux SSE, contrat typé — au lieu d'un WebSocket ou d'un contrôle d'accès écrits à la main. Part du besoin (chat, salon privé, jeu, sondes, notification, tâche longue), mène à la ligne, à l'exemple exécuté et à son test, dit qui a le droit de LIRE et d'ÉCRIRE, et porte la production : plusieurs serveurs, reconnexion, redéploiement, révocation. À charger AVANT d'écrire un canal, un abonnement ou un flux. Qui est en ligne → `nodefony-add-realtime-presence` ; des octets → `nodefony-add-realtime-binary`. Déclencheurs : \"temps réel\", \"websocket\", \"canal\", \"push\", \"chat\", \"salon privé\", \"exclure un membre\", \"l'exclu revient\", \"réserver un canal à un rôle\", \"mon canal est public\", \"prévenir un utilisateur\", \"progression d'une tâche\", \"SSE\", \"tableau de bord en direct\", \"-32601\", \"ça marche en local, plus en cluster\", \"le canal ne répond jamais\", \"faire communiquer deux zones\".",
       "cost": {
-        "bodyLines": 499,
-        "approxTokens": 8425
+        "bodyLines": 501,
+        "approxTokens": 8464
       },
       "requires": [],
       "resources": {
@@ -13549,8 +13549,8 @@
           },
           {
             "key": "corps < 500 lignes",
-            "ok": true,
-            "detail": "499",
+            "ok": false,
+            "detail": "501",
             "advisory": true
           }
         ]
@@ -14220,8 +14220,8 @@
       ],
       "description": "Carte de la lib cliente d'une application Nodefony — ce qui tourne dans la page : noyau client et ses services, socket temps réel, flux SSE, connexion, rôles, CBOR, journaux remontés, et les liaisons React, Vue, Svelte et Angular. Dit quelle entrée importer (`nodefony/client`, jamais `nodefony` dans une page), quelle brique prendre, ce qui est partagé avec le serveur, ce qui rate sans un message, et où lire le détail installé. À charger AVANT d'écrire du code qui s'exécute dans le navigateur. Déclencheurs : \"code front\", \"quoi importer dans une page\", \"côté client\", \"nodefony/client\", \"NodefonySocket\", \"noyau client\", \"NodefonyKernel\", \"service du navigateur\", \"isomorphe\", \"partager du code avec le serveur\", \"hook React\", \"composable Vue\", \"Svelte\", \"Angular\", \"la socket ne reçoit rien\", \"deux connexions WebSocket\", \"has no exported member\", \"rôles dans l'interface\".",
       "cost": {
-        "bodyLines": 303,
-        "approxTokens": 6164
+        "bodyLines": 304,
+        "approxTokens": 6217
       },
       "requires": [],
       "resources": {
@@ -14292,7 +14292,7 @@
           {
             "key": "corps < 500 lignes",
             "ok": true,
-            "detail": "303",
+            "detail": "304",
             "advisory": true
           }
         ]
@@ -14950,8 +14950,8 @@
       ],
       "description": "Relit la sécurité du code d'une application Nodefony avant le commit : un script sur le diff, puis une grille de jugement. Le script nomme, fichier et ligne, ce qu'un motif suffit à voir — route ouverte à l'anonyme ou hors de toute zone du pare-feu, mutation sans jeton anti-falsification, SQL interpolé, secret écrit ou journalisé, identité brute qui inclut l'anonyme, garde éteinte, redirection ouverte — avec le geste qui corrige et le skill qui le porte ; la grille couvre le droit sur l'objet, les champs renvoyés, les entrées non bornées. À charger AVANT de commiter une route, une requête, un service qui touche des données ou de la configuration de sécurité. Écrire la garde elle-même → `nodefony-protect-route`. Déclencheurs : \"c'est sûr ?\", \"est-ce sécurisé ?\", \"relis la sécurité avant que je commite\", \"ma route est-elle protégée ?\", \"revue de sécurité\", \"relecture de sécurité\", \"audit de sécurité de mon code\", \"y a-t-il une faille\", \"injection SQL\", \"secret dans le code\", \"avant de commiter\".",
       "cost": {
-        "bodyLines": 112,
-        "approxTokens": 2955
+        "bodyLines": 113,
+        "approxTokens": 3120
       },
       "requires": [],
       "resources": {
@@ -15105,7 +15105,7 @@
           {
             "key": "corps < 500 lignes",
             "ok": true,
-            "detail": "112",
+            "detail": "113",
             "advisory": true
           }
         ]
@@ -15145,8 +15145,8 @@
       ],
       "description": "Dépanne une application Nodefony en partant du SYMPTÔME constaté — démarrage qui échoue, route en 404, refus 401 ou 403 inattendu, erreur au journal, colonne absente, tests rouges d'un coup, page lente — et donne pour chacun le premier geste, la commande qui le constate et le skill qui porte le détail. Extrait les erreurs du journal par un script ; mesure une route par l'outil MCP `nodefony_profile_route` (il tire lui-même les requêtes), le trafic qu'on génère par `nodefony_observe`. À charger DÈS qu'une chose qui marchait ne marche plus, AVANT de lire les sources ou de contourner la panne. Coder une fonctionnalité → `nodefony-dev`. Déclencheurs : \"l'application ne démarre plus\", \"le serveur plante au démarrage\", \"ma route répond 404\", \"ça marchait hier\", \"dépanner\", \"erreur dans les logs\", \"tous mes tests sont rouges\", \"cette page est lente\", \"trop de requêtes SQL\", \"problème de N+1\", \"mesure cette route\", \"est-ce plus rapide\", \"erreur 500 intermittente\", \"EADDRINUSE\", \"ECONNREFUSED\", \"installation refusée\".",
       "cost": {
-        "bodyLines": 211,
-        "approxTokens": 6104
+        "bodyLines": 212,
+        "approxTokens": 6430
       },
       "requires": [],
       "resources": {
@@ -15258,7 +15258,7 @@
           {
             "key": "corps < 500 lignes",
             "ok": true,
-            "detail": "211",
+            "detail": "212",
             "advisory": true
           }
         ]

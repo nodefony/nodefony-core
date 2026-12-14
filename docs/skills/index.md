@@ -241,15 +241,15 @@ source: "docs/skills/index.md"
 | [`nodefony-add-crud`](nodefony-add-crud.md) | — | 287 | 0 | 0 | ✅ |
 | [`nodefony-add-grpc-service`](nodefony-add-grpc-service.md) | 1.0.0 | 166 | 0 | 1 | ✅ |
 | [`nodefony-add-realtime-binary`](nodefony-add-realtime-binary.md) | 1.1.1 | 287 | 2 | 0 | ✅ |
-| [`nodefony-add-realtime-channel`](nodefony-add-realtime-channel.md) | 3.3.0 | 499 | 3 | 0 | ✅ |
+| [`nodefony-add-realtime-channel`](nodefony-add-realtime-channel.md) | 3.3.0 | 501 | 3 | 0 | ✅ |
 | [`nodefony-add-realtime-presence`](nodefony-add-realtime-presence.md) | 1.2.2 | 328 | 0 | 0 | ✅ |
 | [`nodefony-add-service`](nodefony-add-service.md) | — | 120 | 0 | 0 | ✅ |
 | [`nodefony-authentication`](nodefony-authentication.md) | 1.0.1 | 223 | 0 | 0 | ✅ |
-| [`nodefony-client`](nodefony-client.md) | 1.1.0 | 303 | 0 | 0 | ✅ |
+| [`nodefony-client`](nodefony-client.md) | 1.1.0 | 304 | 0 | 0 | ✅ |
 | [`nodefony-dev`](nodefony-dev.md) | 1.4.2 | 499 | 2 | 1 | ✅ |
 | [`nodefony-notification`](nodefony-notification.md) | 1.4.2 | 489 | 3 | 1 | ✅ |
 | [`nodefony-protect-route`](nodefony-protect-route.md) | — | 364 | 0 | 0 | ✅ |
-| [`nodefony-troubleshoot`](nodefony-troubleshoot.md) | 1.3.0 | 211 | 0 | 1 | ✅ |
+| [`nodefony-troubleshoot`](nodefony-troubleshoot.md) | 1.3.0 | 212 | 0 | 1 | ✅ |
 | [`nodefony-upgrade`](nodefony-upgrade.md) | 1.4.0 | 141 | 0 | 0 | ✅ |
 
 ## 🔗 Pour aller plus loin

@@ -3,6 +3,24 @@
 > Chargé depuis `SKILL.md` §2. Décision qui fait foi : ADR-0022 §11 (« Une socket par
 > zone »), dans la documentation du framework.
 
+## 0. Une socket par zone
+
+Une connexion ouverte par la route WebSocket d'un contrôleur atteint aussi les canaux, actions et
+entrées des AUTRES contrôleurs temps réel dont la route WebSocket est dans la même zone (hors de
+toute zone, ceux qui sont hors zone se partagent de même). L'autre contrôleur est créé à la
+première demande de cette connexion, jamais à l'ouverture. Ce qui reste à SA route seule :
+
+- seuls les noms **décorés** se partagent (`@RealtimeChannel`, `@RealtimeAction`,
+  `@RealtimeInbound`) — un nom produit par une surcharge (`realtimeActions()`,
+  `realtimeInbound()`, `createRealtimeChannel()`) ne sert que la route de son contrôleur ;
+- un contrôleur dont une route WebSocket a des **paramètres**, une **garde propre**
+  (`@IsGranted`, `@RequireScope`, `@RequireAuthentication`), contourne le pare-feu, ou tombe
+  dans **deux zones**, ou qui définit **`initialize()`** : il ne joint ni n'est joint ;
+- un nom déclaré par **deux contrôleurs** d'une même zone n'est partagé par aucun : une ERROR au
+  démarrage nomme les deux classes, chacun le garde pour sa route. Renomme l'un des deux.
+
+Un refus `unknown` en développement dit, quand c'est le cas, dans quelle zone le canal est servi.
+
 ## 1. Les rôles de la zone s'appliquent au temps réel
 
 - **Sans décision de RÔLE, les rôles de la ZONE s'appliquent** — comme une route HTTP sans
