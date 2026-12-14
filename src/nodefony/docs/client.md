@@ -200,9 +200,11 @@ et ferme pour tous. Une socket ouverte par `connect()` — le noyau, `NodefonyPr
 
 Un geste, et la fonction rendue est ce que chaque front attend de son nettoyage :
 
-```typescript
+```tsx ignore
 // React — sur le Provider, autour des seuls écrans qui en ont besoin :
-<NodefonyProvider url="/api/live/realtime" hold>…</NodefonyProvider>
+<NodefonyProvider url="/api/live/realtime" hold>
+  …
+</NodefonyProvider>;
 // ou dans un composant :
 useEffect(() => socket.hold(), [socket]);
 // Vue
