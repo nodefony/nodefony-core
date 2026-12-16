@@ -43,12 +43,19 @@ export function withoutComments(source: string): string {
   return scanComments(source, null);
 }
 
-/** Un commentaire d'une source : son corps, et la ligne où il s'ouvre. */
+/** Un commentaire d'une source : son corps, sa forme, et la ligne où il s'ouvre. */
 export interface ISourceComment {
   /** Le texte, délimiteurs (`//`, `/*`, `*\/`) retirés. */
   body: string;
   /** La ligne d'ouverture, comptée à partir de 1. */
   line: number;
+  /** `line` pour `// …`, `block` pour `/* … *\/`. */
+  kind: "line" | "block";
+  /**
+   * Le commentaire ouvre-t-il sa ligne (seuls des blancs avant lui) ? Faux
+   * pour un commentaire de fin de ligne, qui parle du code qu'il suit.
+   */
+  ownLine: boolean;
 }
 
 /**
@@ -72,7 +79,16 @@ export function sourceComments(source: string): ISourceComment[] {
       if (source.charCodeAt(k) === 10) line++;
     }
     counted = start;
-    comments.push({ body: source.slice(bodyStart, bodyEnd), line });
+    // Seuls des blancs entre le début de la ligne et l'ouverture ?
+    let k = start - 1;
+    let c = source.charCodeAt(k);
+    while (k >= 0 && (c === 32 || c === 9)) c = source.charCodeAt(--k);
+    comments.push({
+      body: source.slice(bodyStart, bodyEnd),
+      line,
+      kind: source.charCodeAt(start + 1) === 47 ? "line" : "block",
+      ownLine: k < 0 || c === 10 || c === 13,
+    });
   });
   return comments;
 }

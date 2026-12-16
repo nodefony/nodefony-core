@@ -95,3 +95,62 @@ export function parseSilencingDirective(
   }
   return null;
 }
+
+/**
+ * Ce que {@link reasonAbove} lit d'un commentaire — la forme structurelle de
+ * `ISourceComment`, redite ici parce que ce fichier n'importe rien.
+ */
+export interface ICommentAbove {
+  /** Le texte, délimiteurs retirés. */
+  body: string;
+  /** La ligne d'ouverture, comptée à partir de 1. */
+  line: number;
+  /** `line` pour `// …`, `block` pour `/* … *\/`. */
+  kind: "line" | "block";
+  /** Le commentaire ouvre-t-il sa ligne ? */
+  ownLine: boolean;
+}
+
+/**
+ * La raison écrite AU-DESSUS d'une directive : le bloc de commentaires `//`
+ * contigu qui la précède immédiatement (#1284).
+ *
+ * C'est un écart assumé avec la convention d'ESLint, qui ne connaît que
+ * `-- raison` sur la même ligne : la garde exige qu'une justification EXISTE
+ * et se lise À CÔTÉ de la directive, et un commentaire juste au-dessus remplit
+ * les deux conditions — pratique répandue, qu'il serait absurde de punir.
+ *
+ * Ne compte que ce qui est collé à la directive : un `//` seul sur sa ligne,
+ * sur la ligne précédente, puis ceux qui le précèdent sans interruption. Une
+ * ligne vide, une ligne de code, un commentaire de fin de ligne, un bloc
+ * `/* *\/` ou une autre directive ROMPENT le bloc.
+ *
+ * @param comments - les commentaires du fichier, dans l'ordre du texte.
+ * @param index - la position de la directive dans `comments`.
+ * @returns les lignes du bloc jointes par une espace, ou `null` s'il n'y en a
+ *   pas, ou s'il est vide.
+ */
+export function reasonAbove(
+  comments: readonly ICommentAbove[],
+  index: number,
+): string | null {
+  const directive = comments[index];
+  if (directive === undefined) return null;
+  let expected = directive.line - 1;
+  let reason = "";
+  for (let j = index - 1; j >= 0; j--) {
+    const c = comments[j];
+    if (
+      c === undefined ||
+      c.line !== expected ||
+      c.kind !== "line" ||
+      !c.ownLine ||
+      parseSilencingDirective(c.body) !== null
+    )
+      break;
+    const text = c.body.trim();
+    if (text !== "") reason = reason === "" ? text : `${text} ${reason}`;
+    expected--;
+  }
+  return reason === "" ? null : reason;
+}
