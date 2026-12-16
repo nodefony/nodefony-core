@@ -470,7 +470,12 @@ le gabarit d'application accepte déjà en développement.
 
 **Si `domainCheck` est actif**, la barrière d'hôte refuse tout nom absent de `trustedHosts` (réponse
 `421`), relais `/_vite/` compris : ajoute l'IP ou le nom de l'appareil à `trustedHosts` du module
-HTTP. Sans `domainCheck` — le défaut d'une application générée — tout `Host` passe.
+HTTP. Sans `domainCheck` — le défaut d'une application générée — les routes de l'application
+acceptent tout `Host`, mais le relais `/_vite/` garde sa propre barrière (option de montage
+`guardHost`, règle `allowedHosts` de Vite) : il sert une adresse IP, `localhost`, un nom en
+`*.localhost` ou un nom de `trustedHosts`, et répond `421` à tout autre nom. Un appareil du réseau
+local qui charge le front par l'IP de la machine passe donc sans réglage ; par un nom, ajoute ce
+nom à `trustedHosts`.
 
 Deux limites viennent des appareils, pas du relais :
 
