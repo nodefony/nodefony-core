@@ -308,6 +308,11 @@ if (pm === "pnpm") {
 fs.writeFileSync(p, JSON.stringify(pkg, null, 2) + "\n");
 process.stdout.write("deps réécrites : " + n + (pm === "npm" ? "" : " · épinglées (" + pm + ")") + "\n");
 ' "$dir" "${2:-}" || fail "réécriture des dépendances"
+  # Les variables de levée (`--exports`, plus haut) ne traversent pas
+  # `docker build` : pnpm y revérifie le lockfile figé contre la quarantaine
+  # de `pnpm-workspace.yaml` et le refuse (#1303). Levée dans les fichiers.
+  node "$ROOT/scripts/lib/release-quarantine.mjs" --lift "$dir" \
+    || fail "levée de la quarantaine dans $dir"
 }
 
 # Joue, CÔTÉ HÔTE, ce que le produit prescrit à qui a généré son application

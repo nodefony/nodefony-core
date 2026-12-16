@@ -2,7 +2,7 @@
   "schema": "nodefony.skills-registry/1",
   "standard": "agent-skills",
   "generatedBy": ".claude/skills/nodefony-skill/scripts/skills-doc.mjs",
-  "generatedAt": "2026-12-14",
+  "generatedAt": "2026-12-16",
   "count": 46,
   "repoScripts": [
     {
@@ -172,7 +172,8 @@
       "purpose": "Levée de la quarantaine des versions tierces (#513) pour les DÉCORS du dépôt.",
       "usage": [
         "node scripts/lib/release-quarantine.mjs --exports   # `export …` à évaluer (npm + pnpm)",
-        "node scripts/lib/release-quarantine.mjs --args <gestionnaire>   # option d’installation (bun)"
+        "node scripts/lib/release-quarantine.mjs --args <gestionnaire>   # option d’installation (bun)",
+        "node scripts/lib/release-quarantine.mjs --lift <dossier-app>   # fichiers qui entrent dans l’image"
       ],
       "options": [],
       "env": [],

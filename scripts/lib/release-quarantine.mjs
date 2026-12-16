@@ -12,7 +12,10 @@
  *
  * @usage    node scripts/lib/release-quarantine.mjs --exports   # `export …` à évaluer (npm + pnpm)
  * @usage    node scripts/lib/release-quarantine.mjs --args <gestionnaire>   # option d’installation (bun)
+ * @usage    node scripts/lib/release-quarantine.mjs --lift <dossier-app>   # fichiers qui entrent dans l’image
  */
+import fs from "node:fs";
+import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 /** Variables qui lèvent la quarantaine de npm et de pnpm — chacun la sienne. */
@@ -42,17 +45,66 @@ export function withoutReleaseQuarantine(env = process.env) {
   return { ...env, ...RELEASE_QUARANTINE_BYPASS_ENV };
 }
 
+/**
+ * Réglages de quarantaine qu'une application emporte dans son image : fichier,
+ * ligne rendue par le gabarit, ligne levée. `.npmrc` n'y figure pas — le
+ * `.dockerignore` généré l'exclut de l'image (il porte les jetons de registre).
+ */
+const APP_QUARANTINE_LINES = Object.freeze([
+  ["pnpm-workspace.yaml", /^minimumReleaseAge: \d+$/mu, "minimumReleaseAge: 0"],
+  ["bunfig.toml", /^minimumReleaseAge = \d+$/mu, "minimumReleaseAge = 0"],
+]);
+
+/**
+ * Lève la quarantaine DANS les fichiers d'une application générée, pour les
+ * installations que l'environnement ne traverse pas : `docker build`.
+ *
+ * pnpm vérifie un lockfile figé contre `minimumReleaseAge` : une application
+ * installée par le banc, quarantaine levée sur l'hôte, voyait son image refuser
+ * le lockfile dès qu'une dépendance avait moins de trois jours
+ * (`ERR_PNPM_MINIMUM_RELEASE_AGE_VIOLATION`, #1303).
+ *
+ * @param {string} appDir - dossier de l'application
+ * @returns {string[]} les fichiers réécrits (vide pour npm et yarn)
+ * @throws Si un fichier porte le réglage sous une forme que ce module ne sait
+ *   plus lever — un gabarit changé ne doit pas laisser le banc rougir plus tard.
+ */
+export function liftAppQuarantine(appDir) {
+  const lifted = [];
+  for (const [file, pattern, replacement] of APP_QUARANTINE_LINES) {
+    const target = path.join(appDir, file);
+    if (!fs.existsSync(target)) continue;
+    const text = fs.readFileSync(target, "utf8");
+    if (!text.includes("minimumReleaseAge")) continue;
+    if (!pattern.test(text)) {
+      throw new Error(
+        `${target} : réglage minimumReleaseAge sous une forme inconnue — mettre à jour release-quarantine.mjs`,
+      );
+    }
+    fs.writeFileSync(target, text.replace(pattern, replacement));
+    lifted.push(file);
+  }
+  return lifted;
+}
+
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const [flag, pm] = process.argv.slice(2);
+  const [flag, arg] = process.argv.slice(2);
   if (flag === "--exports") {
     for (const [key, value] of Object.entries(RELEASE_QUARANTINE_BYPASS_ENV)) {
       process.stdout.write(`export ${key}=${value}\n`);
     }
-  } else if (flag === "--args" && pm !== undefined) {
-    process.stdout.write(releaseQuarantineBypassArgs(pm).join(" "));
+  } else if (flag === "--args" && arg !== undefined) {
+    process.stdout.write(releaseQuarantineBypassArgs(arg).join(" "));
+  } else if (flag === "--lift" && arg !== undefined) {
+    const lifted = liftAppQuarantine(arg);
+    process.stdout.write(
+      lifted.length > 0
+        ? `quarantaine levée dans l'image : ${lifted.join(", ")}\n`
+        : "",
+    );
   } else {
     process.stderr.write(
-      "usage : release-quarantine.mjs --exports | --args <gestionnaire>\n",
+      "usage : release-quarantine.mjs --exports | --args <gestionnaire> | --lift <dossier-app>\n",
     );
     process.exit(64);
   }
