@@ -21,7 +21,11 @@ import {
   ChatChannel,
   type IChatChannelOptions,
 } from "../nodefony/src/channels/ChatChannel";
-import { isSecurityInstalled } from "../nodefony/src/channels/outboundSecurity";
+import {
+  isSecurityInstalled,
+  loadSecurity,
+  type IOutboundSecurity,
+} from "../nodefony/src/channels/outboundSecurity";
 
 interface IHit {
   readonly method: string;
@@ -84,6 +88,26 @@ beforeEach(() => {
   hits = [];
   reply = { status: 200 };
 });
+
+/**
+ * La vraie garde, dont le résolveur DNS est en panne. Jamais le DNS du poste :
+ * `.invalid` y échoue vite sous Linux, mais un runner macOS a mis plus de 2 s à
+ * le dire — le délai du canal tombait d'abord, et le journal disait « timeout ».
+ * Le cas éprouve le VERDICT d'un hôte irrésoluble, pas le résolveur du poste.
+ */
+async function dnsDown(): Promise<IOutboundSecurity> {
+  const security = await loadSecurity();
+  return {
+    ...security,
+    fetchPublic: (url, options) => {
+      const guarded = {
+        ...options,
+        resolver: () => Promise.reject(new Error("ENOTFOUND")),
+      };
+      return security.fetchPublic(url, guarded);
+    },
+  };
+}
 
 function open(over: Partial<IChatChannelOptions> = {}, maxRetries = 0) {
   let ids = 0;
@@ -220,10 +244,10 @@ describe("canal chat — remise par la garde des adresses", () => {
   });
 
   it("panne DNS (hôte sans adresse) → retry : l'alerte d'astreinte n'est pas perdue", async () => {
-    const { logs } = await deliver({
-      text: "t",
-      url: "https://nodefony-991.invalid/hook",
-    });
+    const { logs } = await deliver(
+      { text: "t", url: "https://nodefony-991.invalid/hook" },
+      { load: dnsDown },
+    );
     expect(logs.some(([, l]) => l.includes("unresolvable → retry"))).toBe(true);
   });
 
@@ -244,7 +268,7 @@ describe("canal chat — remise par la garde des adresses", () => {
       ],
     ] as const) {
       reply = { status };
-      const { logs } = await deliver(message);
+      const { logs } = await deliver(message, { load: dnsDown });
       for (const [, line] of logs) all.push(line);
     }
     expect(all.length).toBeGreaterThan(0);
