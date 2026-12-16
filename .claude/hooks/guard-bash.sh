@@ -134,4 +134,13 @@ if printf '%s' "$cmd" | grep -qE '(^|[;&|(`]|do|then|\$\()[[:space:]]*python3?([
   deny "REFUS — pas de Python dans l'outillage de ce dépôt : Node ou rien. Un calcul ponctuel : \`node -e '…'\` ; un script qui resservira : un \`.mjs\` dans les \`scripts/\` du skill concerné, avec son autotest. Une modification de texte : l'outil Edit."
 fi
 
+# 16. Un build et des tests ne tournent jamais ENSEMBLE (`build-locks.mjs`) : le build
+#     réécrit les `dist` que les tests importent. Règle posée EN DERNIER : elle pose un
+#     verrou, qu'aucun refus ci-dessus ne doit laisser orphelin. Node n'est lancé que
+#     si la commande nomme un de ces gestes.
+if printf '%s' "$cmd" | grep -qE '(build|clean|typecheck|test|vitest|turbo|rolldown|tsgo|tsc|push)'; then
+  lock=$(printf '%s' "$payload" | node "$(dirname "${BASH_SOURCE[0]}")/build-locks.mjs" 2>/dev/null)
+  case $lock in "deny "*) deny "${lock#deny }" ;; esac
+fi
+
 exit 0

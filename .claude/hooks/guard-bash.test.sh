@@ -237,6 +237,54 @@ done
 echo "=== règle 7 — mention, recherche, Node : doivent PASSER ==="
 for c in 'echo python3' 'rg -n python3 docs/' 'node -e 1' 'ls pythonic/'; do t PASSE "$c"; done
 
+echo "=== règle 16 — build et tests jamais ENSEMBLE (verrous par tool_use_id) ==="
+export NF_GUARD_LOCK_DIR="$R/locks"
+REL="$(dirname "$H")/build-locks-release.sh"
+# u <attendu> <tool_use_id> <commande> — comme t, avec l'identifiant qui porte le verrou
+u() {
+  local attendu=$1 id=$2 c=$3 r d
+  r=$(jq -n --arg c "$c" --arg w "$R" --arg i "$id" '{cwd:$w,tool_use_id:$i,tool_input:{command:$c}}' | bash "$H")
+  d=$(printf '%s' "$r" | jq -r '.hookSpecificOutput.permissionDecision' 2>/dev/null)
+  d=${d:-PASSE}
+  if [ "$d" = "$attendu" ]; then
+    printf '  ok   %-42s %s\n' "[$id] $c" "$d"
+  else
+    printf '  KO   %-42s %s (attendu %s)\n' "[$id] $c" "$d" "$attendu"
+    ko=$((ko + 1))
+  fi
+}
+rel() { jq -n --arg i "$1" '{tool_use_id:$i}' | bash "$REL"; }
+u PASSE w1 'npm run build'
+u deny r1 'cd /tmp/x && npx vitest run'
+u deny w2 'git push'
+u deny w3 'npm run typecheck'
+rel w1
+u PASSE r1 'cd /tmp/x && npx vitest run'
+u PASSE r2 'npm run test:memory > tmp/runs/m.log 2>&1'
+u deny w4 'node scripts/repo/turbo.mjs run build'
+u deny w5 'npm run test:all'
+u PASSE x1 'npm run lint'
+u PASSE x2 'rg -n build src'
+u PASSE x3 'git commit -m "fix(http): corriger une chose"'
+rel r1
+rel r2
+u PASSE w4 'node scripts/repo/turbo.mjs run build'
+rel w4
+for k in x1 x2 x3; do rel "$k"; done
+echo "  — verrou orphelin périmé : ne bloque plus"
+printf '{"kind":"writer","cmd":"npm run build","at":0}' >"$NF_GUARD_LOCK_DIR/orphelin.json"
+u PASSE r3 'npx vitest run'
+rel r3
+echo "  — sans tool_use_id : aucun verrou (rien pour le lever)"
+u PASSE "" 'npm run build'
+if [ -z "$(ls -A "$NF_GUARD_LOCK_DIR")" ]; then
+  echo "  ok   aucun verrou résiduel (refus et levées compris)"
+else
+  echo "  KO   verrous résiduels : $(ls -A "$NF_GUARD_LOCK_DIR")"
+  ko=$((ko + 1))
+fi
+unset NF_GUARD_LOCK_DIR
+
 echo
 if [ "$ko" -eq 0 ]; then
   echo "BANC VERT — 0 écart"

@@ -34,7 +34,13 @@
  * `[turbo] bilan affiché`, on le supprime et les scripts de `package.json`
  * reviennent à `turbo run …` — le garder masquerait le comportement réel.
  *
+ * Partout : `NF_TURBO_OUTPUT_LOGS` (`errors-only`, `new-only`…) devient
+ * `--output-logs` ({@link withOutputLogs}). Le pre-push le pose : sur un build en
+ * cache, turbo REJOUE sinon le journal de chaque paquet — 190 Ko pour un push qui ne
+ * bâtit rien, versés dans le terminal ou dans le contexte d'un agent.
+ *
  * @usage node scripts/repo/turbo.mjs run build [options turbo…]
+ * @env NF_TURBO_OUTPUT_LOGS valeur de `--output-logs` (`errors-only`, `new-only`…) ; le pre-push pose `errors-only`
  */
 import { spawn } from "node:child_process";
 import { createRequire } from "node:module";
@@ -54,6 +60,22 @@ import {
 /** Silence toléré APRÈS le bilan avant de déclarer turbo figé. */
 export const GRACE_SECONDS = TURBO_FREEZE_GRACE_MS / 1000;
 
+/**
+ * Ajoute `--output-logs=<mode>` aux arguments de turbo, AVANT un éventuel `--`
+ * (ce qui le suit part aux tâches, pas à turbo). Rien si le mode est absent ou si
+ * l'appelant a déjà choisi le sien.
+ *
+ * @param {string[]} args - les arguments de turbo.
+ * @param {string | null | undefined} mode - la valeur de `--output-logs`.
+ * @returns {string[]} les arguments, complétés ou tels quels.
+ */
+export function withOutputLogs(args, mode) {
+  if (!mode || args.some((a) => a.startsWith("--output-logs"))) return args;
+  const end = args.indexOf("--");
+  const at = end === -1 ? args.length : end;
+  return [...args.slice(0, at), `--output-logs=${mode}`, ...args.slice(at)];
+}
+
 /** Arrête l'arbre de `child` par l'implémentation unique du cœur. */
 function killTree(child) {
   signalChildTree(child, "SIGKILL");
@@ -68,20 +90,23 @@ function defaultCommand() {
 /**
  * Lance turbo et rend son code de sortie — sous garde quand `guarded`.
  *
- * @param {string[]} args - les arguments de turbo (`run build --filter=…`).
+ * @param {string[]} turboArgs - les arguments de turbo (`run build --filter=…`).
  * @param {object} [options]
  * @param {boolean} [options.guarded] - garde active (défaut : `CI` posé).
  * @param {string[]} [options.command] - l'exécutable et ses premiers arguments (défaut : le shim turbo).
  * @param {number} [options.graceSeconds] - silence toléré après le bilan.
+ * @param {string | null} [options.outputLogs] - `--output-logs` (défaut : `NF_TURBO_OUTPUT_LOGS`).
  * @returns {Promise<number>} le code de sortie.
  */
-export async function runTurbo(args, options = {}) {
+export async function runTurbo(turboArgs, options = {}) {
   const ci = process.env.CI;
   const {
     guarded = Boolean(ci) && ci !== "false",
     command = defaultCommand(),
     graceSeconds = GRACE_SECONDS,
+    outputLogs = process.env.NF_TURBO_OUTPUT_LOGS,
   } = options;
+  const args = withOutputLogs(turboArgs, outputLogs);
   const [file, ...pre] = command;
 
   if (!guarded) {
