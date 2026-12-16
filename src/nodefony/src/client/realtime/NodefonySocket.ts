@@ -1106,6 +1106,15 @@ export class NodefonySocket<
   // porter (`RealtimeController.handleRealtime`). Ce drapeau est donc la seule fenêtre
   // où un `subscribe` compte. Un booléen, remis à `false` à chaque tentative.
   private _welcomed = false;
+  // Attente du `realtime:welcome` de la connexion courante — UNE promesse
+  // partagée par tous les `hold(task)` en attente, créée au premier, soldée à
+  // l'accueil ou rejetée par une coupure. `null` hors attente : aucun coût pour
+  // qui n'emprunte jamais.
+  private _welcomeWait: {
+    promise: Promise<void>;
+    resolve: () => void;
+    reject: (error: Error) => void;
+  } | null = null;
   // Le serveur de CETTE connexion acquitte-t-il les abonnements ? Annoncé au
   // welcome (`subscriptionAcks`) ; sans l'annonce, un abonnement est réputé
   // actif dès son rejeu — attendre un acquittement qui ne viendra pas
@@ -1454,6 +1463,34 @@ export class NodefonySocket<
     return this.open(url);
   }
 
+  /** Corps de {@link hold} à tâche : tenir, attendre l'accueil, exécuter, relâcher. */
+  private async holdDuring<T>(
+    task: (socket: this) => T | PromiseLike<T>,
+  ): Promise<T> {
+    const release = this.hold();
+    try {
+      await this.whenWelcomed();
+      return await task(this);
+    } finally {
+      release();
+    }
+  }
+
+  /** Résout quand le serveur de la connexion courante a envoyé son accueil. */
+  private whenWelcomed(): Promise<void> {
+    if (this._welcomed && this._state === "connected") return Promise.resolve();
+    if (this._welcomeWait === null) {
+      let resolve!: () => void;
+      let reject!: (error: Error) => void;
+      const promise = new Promise<void>((res, rej) => {
+        resolve = res;
+        reject = rej;
+      });
+      this._welcomeWait = { promise, resolve, reject };
+    }
+    return this._welcomeWait.promise;
+  }
+
   /** Ouvre la connexion — le corps de {@link connect}, sans en prendre la propriété. */
   private async open(url?: string): Promise<void> {
     // « connecting » SANS transport = la sonde d'un échec court : un connect()
@@ -1501,7 +1538,39 @@ export class NodefonySocket<
    * useEffect(() => socket.hold(), [socket]);
    * ```
    */
-  hold(): () => void {
+  hold(): () => void;
+  /**
+   * Tient la socket le temps d'UNE tâche : la connecte si besoin, attend que le
+   * serveur écoute, exécute la tâche, puis la relâche — succès ou échec.
+   *
+   * Pour un écran qui ne garde aucune socket ouverte mais en a besoin le temps
+   * d'un appel (un bouton « Afficher sur la TV » sur une page d'accueil). Si
+   * aucun autre détenteur ne la tient, la socket se ferme après la tâche ; si
+   * un écran la tient, elle reste ouverte pour lui. Ne prend PAS la propriété
+   * de la socket, à la différence de {@link connect} : la tâche finie, rien ne
+   * reste ouvert derrière elle.
+   *
+   * L'attente va jusqu'au `realtime:welcome`, pas seulement jusqu'à
+   * l'ouverture : avant l'accueil, le serveur authentifie encore et JETTE toute
+   * trame reçue — une requête partie à l'ouverture se perdrait jusqu'à son
+   * délai. L'ouverture est bornée par `connectTimeout` ; ensuite, le serveur
+   * envoie son accueil ou ferme la connexion.
+   *
+   * @param task - le travail à faire sur la socket prête ; elle lui est passée.
+   * @returns ce que rend la tâche.
+   * @throws Error si la connexion est refusée ou perdue avant l'accueil (la
+   *   tâche n'est alors pas exécutée), ou ce que lève la tâche.
+   *
+   * @example
+   * ```ts
+   * await socket.hold((s) => s.request("tv.show", { url }));
+   * ```
+   */
+  hold<T>(task: (socket: this) => T | PromiseLike<T>): Promise<T>;
+  hold<T>(
+    task?: (socket: this) => T | PromiseLike<T>,
+  ): (() => void) | Promise<T> {
+    if (task !== undefined) return this.holdDuring(task);
     this._holders++;
     if (this._state !== "connected") {
       this.open().catch(() => {
@@ -2754,6 +2823,11 @@ export class NodefonySocket<
    */
   private replaySubscriptions(): void {
     this._welcomed = true;
+    const wait = this._welcomeWait;
+    if (wait !== null) {
+      this._welcomeWait = null;
+      wait.resolve();
+    }
     // Chaque `subscribe` émis retire la référence de version de sa vue de présence
     // (ADR-0025 P2 bis) : la liste de CETTE connexion la refondera.
     if (this._presence !== null) this.unsyncPresence(null);
@@ -3698,6 +3772,20 @@ export class NodefonySocket<
     // un, celle-ci n'en émettra pas un second.
     if (s === "connected") this._unsentNotified = false;
     this._state = s;
+    // Connexion perdue ou abandonnée avant l'accueil : un emprunt en attente
+    // échoue maintenant plutôt que de pendre jusqu'à une reconnexion incertaine.
+    if (
+      this._welcomeWait !== null &&
+      (s === "disconnected" || s === "error" || s === "reconnecting")
+    ) {
+      const wait = this._welcomeWait;
+      this._welcomeWait = null;
+      wait.reject(
+        new Error(
+          `[nodefony] connexion temps réel perdue avant l'accueil du serveur (${s})`,
+        ),
+      );
+    }
     this.fireLocal(LOCAL_EVENTS.state, s);
   }
 }

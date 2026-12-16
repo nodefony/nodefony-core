@@ -13481,8 +13481,8 @@
       ],
       "description": "Branche le temps réel d'une application Nodefony par ses briques — canal, route appelée par la socket, entrée client, action, canal personnel, flux SSE, contrat typé — au lieu d'un WebSocket ou d'un contrôle d'accès écrits à la main. Part du besoin (chat, salon privé, jeu, sondes, notification, tâche longue), mène à la ligne, à l'exemple exécuté et à son test, dit qui a le droit de LIRE et d'ÉCRIRE, et porte la production : plusieurs serveurs, reconnexion, redéploiement, révocation. À charger AVANT d'écrire un canal, un abonnement ou un flux. Qui est en ligne → `nodefony-add-realtime-presence` ; des octets → `nodefony-add-realtime-binary`. Déclencheurs : \"temps réel\", \"websocket\", \"canal\", \"push\", \"chat\", \"salon privé\", \"exclure un membre\", \"l'exclu revient\", \"réserver un canal à un rôle\", \"mon canal est public\", \"prévenir un utilisateur\", \"progression d'une tâche\", \"SSE\", \"tableau de bord en direct\", \"-32601\", \"ça marche en local, plus en cluster\", \"le canal ne répond jamais\", \"faire communiquer deux zones\".",
       "cost": {
-        "bodyLines": 501,
-        "approxTokens": 8464
+        "bodyLines": 506,
+        "approxTokens": 8550
       },
       "requires": [],
       "resources": {
@@ -13558,7 +13558,7 @@
           {
             "key": "corps < 500 lignes",
             "ok": false,
-            "detail": "501",
+            "detail": "506",
             "advisory": true
           }
         ]
@@ -14228,8 +14228,8 @@
       ],
       "description": "Carte de la lib cliente d'une application Nodefony — ce qui tourne dans la page : noyau client et ses services, socket temps réel, flux SSE, connexion, rôles, CBOR, journaux remontés, et les liaisons React, Vue, Svelte et Angular. Dit quelle entrée importer (`nodefony/client`, jamais `nodefony` dans une page), quelle brique prendre, ce qui est partagé avec le serveur, ce qui rate sans un message, et où lire le détail installé. À charger AVANT d'écrire du code qui s'exécute dans le navigateur. Déclencheurs : \"code front\", \"quoi importer dans une page\", \"côté client\", \"nodefony/client\", \"NodefonySocket\", \"noyau client\", \"NodefonyKernel\", \"service du navigateur\", \"isomorphe\", \"partager du code avec le serveur\", \"hook React\", \"composable Vue\", \"Svelte\", \"Angular\", \"la socket ne reçoit rien\", \"deux connexions WebSocket\", \"has no exported member\", \"rôles dans l'interface\".",
       "cost": {
-        "bodyLines": 313,
-        "approxTokens": 7027
+        "bodyLines": 314,
+        "approxTokens": 7104
       },
       "requires": [],
       "resources": {
@@ -14300,7 +14300,7 @@
           {
             "key": "corps < 500 lignes",
             "ok": true,
-            "detail": "313",
+            "detail": "314",
             "advisory": true
           }
         ]

@@ -150,6 +150,12 @@ vide (cycle à l'application). React seul l'expose sur son point d'entrée
 (`NodefonyProviderProps.hold`, effet `hold ? connection.hold() : connection.start()`) : les
 points d'entrée Vue/Svelte/Angular valent pour l'application entière, la tenue y est le geste
 natif (`onScopeDispose`, `$effect`, `DestroyRef.onDestroy`). Tests `NodefonyProvider.test.ts`.
+**Tenue le temps d'une tâche — `hold(task): Promise<T>`** (surcharge, corps `holdDuring`) :
+`hold()` + `whenWelcomed()` + tâche + `release` en `finally`. Attend le `realtime:welcome`, pas
+l'ouverture (le serveur jette les trames avant, `RealtimeController.ts#RealtimeController.handleRealtime`).
+`_welcomeWait` : UNE promesse partagée, paresseuse, soldée dans `replaySubscriptions`, rejetée par
+`setState` vers `disconnected`/`error`/`reconnecting`. Tests `NodefonySocketHoldTask.test.ts`
+(7 ; libération, attente d'accueil et rejet sur coupure débranchés un à un).
 
 **Canaux de plateforme typés** : étendre `IPlatformRealtimeContract` (`nodefony/client`,
 `realtime/platformContract.ts`) — `serverToClient: PlatformServerToClient & { …les siens }`.
