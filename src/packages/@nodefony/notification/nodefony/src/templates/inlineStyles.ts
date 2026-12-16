@@ -1,4 +1,4 @@
-import type { Options } from "@css-inline/css-inline";
+import type { CssInliner, InlineOptions } from "@css-inline/css-inline";
 import { NotificationError } from "../errors/NotificationError";
 
 /**
@@ -15,7 +15,7 @@ import { NotificationError } from "../errors/NotificationError";
  * - `keepClasses` : les at-rules gardées visent ces classes ;
  * - `loadRemoteStylesheets: false` : jamais de requête réseau pendant un rendu.
  */
-const OPTIONS: Options = {
+const OPTIONS: InlineOptions = {
   keepStyleTags: true,
   removeInlinedSelectors: true,
   keepAtRules: true,
@@ -26,14 +26,16 @@ const OPTIONS: Options = {
   loadRemoteStylesheets: false,
 };
 
-type Inliner = (html: string, options: Options) => Promise<string>;
+let inliner: Promise<CssInliner> | null = null;
 
-let inliner: Promise<Inliner> | null = null;
-
-/** Charge le moteur au premier courriel HTML : une app qui n'en compose pas ne le paie pas. */
-function loadInliner(): Promise<Inliner> {
+/**
+ * Charge le moteur au premier courriel HTML : une app qui n'en compose pas ne
+ * le paie pas. Un seul `CssInliner`, qui garde ses options d'un courriel à
+ * l'autre au lieu de les relire à chaque appel.
+ */
+function loadInliner(): Promise<CssInliner> {
   inliner ??= import("@css-inline/css-inline").then(
-    (engine) => engine.inlineAsync,
+    (engine) => new engine.CssInliner(OPTIONS),
     (error: unknown) => {
       inliner = null;
       throw new NotificationError(
@@ -156,6 +158,6 @@ export function stripCssComments(css: string): string {
  */
 export async function inlineStyles(html: string): Promise<string> {
   if (!html.includes("<style")) return html;
-  const inline = await loadInliner();
-  return escapeAttributeBrackets(await inline(html, OPTIONS));
+  const engine = await loadInliner();
+  return escapeAttributeBrackets(await engine.inlineAsync(html));
 }
