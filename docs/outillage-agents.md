@@ -322,6 +322,26 @@ fichiers. Un skill peut être très lu sans jamais être invoqué — c'est un s
 | `.claude/commands/migration-audit.md` | `/migration-audit` → délègue au skill d'audit                           |
 | `.claude/hooks/guard-bash.sh`         | Refuse avant exécution les gestes Bash mesurés coûteux (une règle commentée par geste), dont un build lancé à côté de tests (`build-locks.mjs`, verrou levé par `build-locks-release.sh`) |
 
+### Code Mode — le dépôt y est compatible
+
+En Code Mode (expérimental, `CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1` dans l'environnement du
+poste — jamais dans un fichier du dépôt), l'agent n'appelle plus les outils un par un : il écrit
+un script JavaScript qui les enchaîne et ne rend que ce qu'il en extrait. **Les garde-fous restent
+en place**, parce que le script ne touche au disque et au shell qu'à travers les mêmes outils :
+chaque commande `$` passe par `guard-bash.sh`, `file().slice()` et `Read` par le hook de
+lecture, `edit()` et `write()` par Edit et Write. Un refus lève une exception dans le script :
+ce qui précède est appliqué, la suite ne tourne pas.
+
+Ce que ce mode change, et que les hooks tiennent :
+
+- **Le parallélisme ne coûte plus rien, donc on en abuse.** Un `Promise.all` d'un build (ou d'un
+  typecheck, qui rebâtit les `dist`) et de suites de tests fabrique des rouges qui n'existent pas.
+  Le verrou de `build-locks.mjs` refuse les deux appels.
+- **Une sortie rendue entière entre quand même dans le contexte.** Capturer dans `tmp/runs/`,
+  puis filtrer ; le pre-push ne rejoue plus que les erreurs de turbo (`NF_TURBO_OUTPUT_LOGS`).
+- **Les variables du script sont jetables** : elles vivent en mémoire le temps de la session.
+  Ce qui doit durer se commite.
+
 ## Les scripts embarqués
 
 Plusieurs skills portent du code exécutable — c'est là que se trouve la valeur qu'un texte ne peut
