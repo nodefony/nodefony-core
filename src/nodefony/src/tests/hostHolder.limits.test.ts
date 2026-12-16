@@ -719,15 +719,24 @@ describe("L11 — 20 services à la fois, puis stopAll", () => {
 
 describe("L12 — le teneur tué net (SIGKILL)", () => {
   it("l'hôte perd son canal et sort de lui-même : aucun orphelin", async () => {
+    // Hors du dépôt, comme tout hôte de fixture : l'hôte hérite de ce dossier (#1314).
     const holder = spawn(process.execPath, [HOLDER], {
-      stdio: ["ignore", "pipe", "ignore"],
+      cwd: HELD_HOST_CWD,
+      stdio: ["ignore", "pipe", "pipe"],
     });
     strays.push(holder.pid as number);
+    let cause = "";
+    holder.stderr.setEncoding("utf8");
+    holder.stderr.on("data", (text: string) => {
+      cause += text;
+    });
     const hostPid = await new Promise<number>((resolve, reject) => {
       holder.stdout.once("data", (b: Buffer) =>
         resolve(Number(String(b).trim())),
       );
-      holder.once("exit", () => reject(new Error("teneur sorti trop tôt")));
+      holder.once("close", () =>
+        reject(new Error(`teneur sorti trop tôt : ${cause.trim()}`)),
+      );
     });
     strays.push(hostPid);
     expect(isPidAlive(hostPid)).toBe(true);
