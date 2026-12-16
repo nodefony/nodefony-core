@@ -155,6 +155,7 @@ interface IMountOptions {
   websocket: boolean;
   methods: string[];
   stripHeaders: string[];
+  guardHost?: boolean;
 }
 
 /** Faux `reverse-proxy` : retient les montages, comme le vrai. */
@@ -215,6 +216,9 @@ describe("FrontendService — /_vite/<famille>/ monté sur le proxy inverse", ()
     expect(mount?.websocket).to.equal(true);
     expect(mount?.methods).to.deep.equal(["GET", "HEAD"]);
     expect(mount?.stripHeaders).to.deep.equal(["cookie", "authorization"]);
+    // Le relais réécrit `Host` vers Vite : il rejoue lui-même la règle
+    // `allowedHosts` de Vite (IP, localhost, trustedHosts), même sans domainCheck.
+    expect(mount?.guardHost).to.equal(true);
     // La cible est LOCALE et calculée à la requête (le port vient au démarrage).
     expect(mount?.target()).to.equal("http://127.0.0.1:5173");
   });

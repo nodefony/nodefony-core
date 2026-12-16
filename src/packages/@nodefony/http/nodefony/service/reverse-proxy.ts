@@ -20,6 +20,7 @@ import {
 } from "../src/proxy/forward";
 import {
   isAmbiguousPath,
+  isGuardedHostAllowed,
   normalizePrefix,
   parseProxyOrigin,
   proxyMountProblems,
@@ -44,6 +45,11 @@ interface IMountRecord extends IProxyMount {
   agent: http.Agent | null;
   /** Tunnels WebSocket ouverts vers l'amont — bornés par `maxSockets`, hors pool. */
   tunnels: number;
+  /**
+   * Dernier `Host` admis par la barrière `guardHost` : un navigateur répète le
+   * même sur chaque fichier d'une page, la règle n'est alors jouée qu'une fois.
+   */
+  allowedHost: string | undefined;
 }
 
 /**
@@ -85,7 +91,8 @@ interface IHttpKernelRules {
  * Règles communes à tout montage : en-têtes de connexion jamais transmis
  * (RFC 9110 §7.6.1), `X-Forwarded-For/-Proto/-Host` et `Via` posés par le
  * proxy, Host hors `trustedHosts` jamais relayé (même barrière, même 421 que
- * toute requête), amont injoignable → 502, amont muet → 504, boucle → 508.
+ * toute requête — et, pour un montage `guardHost`, même sans `domainCheck`),
+ * amont injoignable → 502, amont muet → 504, boucle → 508.
  */
 class ReverseProxy extends Service {
   module: Module;
@@ -166,6 +173,7 @@ class ReverseProxy extends Service {
       lastUrl: undefined,
       agent: null,
       tunnels: 0,
+      allowedHost: undefined,
     };
     // Normalisés UNE fois ici : la comparaison par requête reste un `includes`.
     if (options.methods) {
@@ -302,6 +310,22 @@ class ReverseProxy extends Service {
     return this.container?.get<IHttpKernelRules>("HttpKernel") ?? undefined;
   }
 
+  /**
+   * Barrière d'un montage `guardHost` : `true` si ce `Host` doit être refusé
+   * (cf {@link isGuardedHostAllowed}). Sans `guardHost`, une lecture de champ.
+   */
+  #guardRefuses(mount: IMountRecord, host: string | undefined): boolean {
+    if (mount.guardHost !== true) return false;
+    if (host !== undefined && host === mount.allowedHost) return false;
+    const rules = this.rules();
+    const allowed = isGuardedHostAllowed(
+      hostnameOf(host),
+      rules === undefined ? undefined : (h) => rules.isTrustedHostname(h),
+    );
+    if (allowed) mount.allowedHost = host;
+    return !allowed;
+  }
+
   /** Ce que le proxy annonce à l'amont sur le client. */
   private fromOf(
     req: ProxiedRequest,
@@ -324,8 +348,10 @@ class ReverseProxy extends Service {
    * pas encore connue → `503` + `Retry-After`, sans aller jusqu'au routage.
    *
    * L'appelant a déjà tranché la barrière d'hôte : c'est le pipeline HTTP, qui
-   * la calcule pour toute requête (`Context.validDomain`). Un chemin ambigu
-   * sous un préfixe monté rend 400, sans contacter l'amont.
+   * la calcule pour toute requête (`Context.validDomain`). Un montage
+   * `guardHost` y ajoute la sienne, jouée ici même sans `domainCheck` : `Host`
+   * qu'un amont de développement refuserait → 421. Un chemin ambigu sous un
+   * préfixe monté rend 400. Dans les deux cas, l'amont n'est pas contacté.
    *
    * ⚠️ Un préfixe monté est servi AVANT le pare-feu, la CSRF et les en-têtes
    * de sécurité applicatifs : c'est une surface publique pour qui atteint
@@ -347,6 +373,10 @@ class ReverseProxy extends Service {
     if (mount === undefined) return undefined;
     const method = req.method ?? "GET";
     if (mount.methods && !mount.methods.includes(method)) return undefined;
+    const host = requestAuthority(req.headers);
+    if (this.#guardRefuses(mount, host)) {
+      return answerPlain(res, 421, "Misdirected Request");
+    }
     const target = this.targetOf(mount);
     if (target === undefined) {
       // Le préfixe est À l'amont, même quand il n'écoute pas encore (Vite en
@@ -357,7 +387,6 @@ class ReverseProxy extends Service {
     if (isAmbiguousPath(req.url ?? "/")) {
       return answerPlain(res, 400, "Bad Request");
     }
-    const host = requestAuthority(req.headers);
     return forwardRequest(
       req,
       res,
@@ -374,8 +403,9 @@ class ReverseProxy extends Service {
    * serveur WebSocket de Nodefony.
    *
    * Contrôles, dans l'ordre, chacun avec la réponse que rendrait le serveur
-   * WebSocket de Nodefony : cible pas encore connue → 503 ; `Host` hors `trustedHosts` (si `domainCheck`) →
-   * 421 ; chemin ambigu ou handshake non conforme (RFC 6455 §4.2.1 — seul
+   * WebSocket de Nodefony : `Host` refusé par la barrière `guardHost` du
+   * montage → 421 ; cible pas encore connue → 503 ; `Host` hors `trustedHosts`
+   * (si `domainCheck`) → 421 ; chemin ambigu ou handshake non conforme (RFC 6455 §4.2.1 — seul
    * `Upgrade: websocket` est relayé, jamais un tunnel `h2c`) → 400 ;
    * `Origin` refusée par la MÊME règle que le serveur WebSocket (anti-CSWSH,
    * RFC 6455 §10.2) → 403 ; `maxSockets` tunnels déjà ouverts vers l'amont →
@@ -391,6 +421,11 @@ class ReverseProxy extends Service {
   ): boolean {
     const mount = this.match(req.url) as IMountRecord | undefined;
     if (mount?.websocket !== true) return false;
+    const host = req.headers.host;
+    if (this.#guardRefuses(mount, host)) {
+      refuseUpgrade(socket, 421, "Misdirected Request");
+      return true;
+    }
     const target = this.targetOf(mount);
     if (target === undefined) {
       // Amont pas encore prêt : un refus HTTP AVANT le 101 (RFC 6455 §4.2.2).
@@ -400,7 +435,6 @@ class ReverseProxy extends Service {
       refuseUpgrade(socket, 503, "Service Unavailable");
       return true;
     }
-    const host = req.headers.host;
     const hostname = hostnameOf(host);
     const rules = this.rules();
     if (

@@ -203,12 +203,12 @@ export default defineConfig<typeof env>((ctx) => ({
      *
      * En développement, `host.docker.internal` est un hôte de confiance : c'est
      * la boucle locale VUE D'UN CONTENEUR (navigateur piloté, `npx nodefony see`).
-     * La liste ne compte que si `domainCheck` est activé : elle ouvre alors la
-     * barrière Host ET le relais des assets Vite (`/_vite/`). Sans `domainCheck`
-     * (le défaut), tout `Host` passe — la page, ses scripts et le rechargement à
-     * chaud suivent l'origine de la requête, quel que soit le nom. Avec lui, un
-     * appareil du réseau local (`NF_BIND_ALL`) s'ajoute ici par l'IP de la
-     * machine. Jamais en production.
+     * Sans `domainCheck` (le défaut), les routes acceptent tout `Host` ; le relais
+     * des assets Vite (`/_vite/`) garde, lui, sa propre barrière : adresse IP,
+     * `localhost`, `*.localhost` ou nom de cette liste, sinon `421`. Avec
+     * `domainCheck`, la liste ouvre aussi la barrière Host des routes. Un appareil
+     * du réseau local (`NF_BIND_ALL`) passe par l'IP de la machine ; par un
+     * nom, il s'ajoute ici. Jamais en production.
      */
     use("@nodefony/http", {
       ...(ctx.isDev ? { trustedHosts: ["host.docker.internal"] } : {}),

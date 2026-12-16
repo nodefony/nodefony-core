@@ -264,10 +264,14 @@ ${fsAllowLines}
     },
 `;
     // Ni `allowedHosts` ni `cors` : le proxy inverse de Nodefony réécrit `Host`
-    // sur `127.0.0.1:<port>`, que Vite accepte d'office, et la page partage
-    // l'origine de ses scripts — aucune requête n'est inter-origines. Les deux
-    // barrières de Vite (DNS-rebinding, CORS restreint depuis CVE-2025-24010)
-    // restent donc à leur réglage le plus strict (#528).
+    // sur `127.0.0.1:<port>`, que Vite accepte d'office — sa barrière
+    // `allowedHosts` ne voit donc plus le nom du client. C'est le RELAIS qui la
+    // rejoue (`guardHost` du montage `/_vite/`, `FrontendService.mountDevProxy`) :
+    // IP, `localhost`, `*.localhost` ou `trustedHosts`, même sans `domainCheck`.
+    // La page partage l'origine de ses scripts — aucune requête n'est
+    // inter-origines, le CORS de Vite reste au plus strict (CVE-2025-24010).
+    // `fs.allow` = racine de l'espace de travail : le défaut de Vite lui-même,
+    // que le code partagé front/serveur (isomorphisme) exige (#528).
     // 🔴 AUCUNE ligne `hmr` n'est émise, JAMAIS — et c'est délibéré.
     // Le client Vite déduit l'adresse de son socket de l'URL par laquelle IL a
     // été chargé (`client.mjs` : `__HMR_HOSTNAME__ || importMetaUrl.hostname`,

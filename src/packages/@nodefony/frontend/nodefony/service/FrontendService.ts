@@ -86,6 +86,7 @@ interface IReverseProxyService {
       websocket: boolean;
       methods: string[];
       stripHeaders: string[];
+      guardHost: boolean;
       accessLog?: "all" | "errors";
     },
   ): void;
@@ -576,7 +577,10 @@ class FrontendService extends Service implements IFrontendService {
    *
    * GET/HEAD seulement (Vite ne sert que des lectures) ; `cookie` et
    * `authorization` ne lui parviennent pas — un serveur de sources n'a pas à
-   * voir la session. Posé avant `start()` : tant que Vite n'est pas prêt, la
+   * voir la session. Seuls les `Host` que Vite accepterait lui-même passent
+   * (`guardHost` : IP, `localhost`, `*.localhost`, `trustedHosts`), même sans
+   * `domainCheck` — le relais réécrit `Host`, Vite ne peut plus trier.
+   * Posé avant `start()` : tant que Vite n'est pas prêt, la
    * cible est inconnue et le relais répond `503` — à la socket de sonde du
    * client Vite comprise, AVANT tout `101` : la page ne recharge qu'une fois
    * Vite revenu, jamais sur une page blanche (#577). No-op sans proxy
@@ -605,6 +609,9 @@ class FrontendService extends Service implements IFrontendService {
       websocket: true,
       methods: ["GET", "HEAD"],
       stripHeaders: ["cookie", "authorization"],
+      // Le relais réécrit `Host` vers Vite, qui ne peut plus appliquer son
+      // `allowedHosts` : le relais le rejoue (IP, localhost, trustedHosts).
+      guardHost: true,
       // Une page charge des centaines de modules : seuls les échecs méritent
       // une ligne d'accès (Vite écrit lui-même ses erreurs de transformation).
       accessLog: "errors",
