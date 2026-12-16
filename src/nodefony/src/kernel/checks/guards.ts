@@ -13,8 +13,11 @@
  * le linter ne connaît que la directive INUTILE (`reportUnusedDisableDirectives`),
  * et une directive qui tait une vraie erreur passe. C'est un filet décroché
  * ligne par ligne, et c'est donc l'affaire de ce contrôle. Une directive qui
- * DÉCLARE sa raison (`-- raison`) est une exception énoncée : listée, jamais
- * refusée — un framework ne limite pas l'usage, il exige qu'il soit dit.
+ * DÉCLARE sa raison est une exception énoncée : listée, jamais refusée — un
+ * framework ne limite pas l'usage, il exige qu'il soit dit. La raison s'écrit
+ * sous deux formes : `-- raison` sur la ligne de la directive (convention
+ * ESLint), ou un bloc de commentaires `//` collé juste au-dessus d'elle
+ * (#1284, {@link reasonAbove}) — une ligne vide entre les deux la fait perdre.
  *
  * Ce que `doctor` apporte, et que personne ne fait : vérifier que la garde
  * EXISTE. Une application où quelqu'un a mis `"no-explicit-any": "off"`, retiré
@@ -35,6 +38,7 @@ import {
 import { isJsonObject, parseJsoncObject } from "../../cli/jsonc";
 import {
   parseSilencingDirective,
+  reasonAbove,
   SILENCING_DIRECTIVE_PATTERN,
   type ISilencingDirective,
 } from "./directives";
@@ -290,21 +294,25 @@ function silencedChecks(
       }
       // Le tri rapide d'abord : presque aucun fichier n'en porte.
       if (!SILENCING_DIRECTIVE_PATTERN.test(text)) continue;
-      for (const comment of sourceComments(text)) {
+      const comments = sourceComments(text);
+      for (let i = 0; i < comments.length; i++) {
+        const comment = comments[i];
+        if (comment === undefined) continue;
         const d = parseSilencingDirective(comment.body);
         if (!d) continue;
         const where = `${rel}:${comment.line}`;
-        if (d.reason !== null) {
+        const reason = d.reason ?? reasonAbove(comments, i);
+        if (reason !== null) {
           notices.push({
             file: where,
-            message: `\`${d.directive}\` fait taire ${silencedWhat(d)} — raison déclarée : « ${d.reason} »`,
+            message: `\`${d.directive}\` fait taire ${silencedWhat(d)} — raison déclarée : « ${reason} »`,
           });
           continue;
         }
         const fix =
           d.tool === "typescript"
-            ? `corriger l'erreur de type (\`${pm.run("typecheck")}\` sans la directive la nomme) ; une exception voulue se déclare : \`@ts-expect-error -- raison\``
-            : `corriger ce que le linter signale (\`${pm.run("lint")}\` sans la directive le nomme${d.rules.some((r) => r.endsWith("no-deprecated")) ? ", et son message porte le REMPLAÇANT de l'API dépréciée" : ""}) ; une exception voulue se déclare : \`${d.directive}${d.rules.length > 0 ? " " + d.rules.join(", ") : ""} -- raison\``;
+            ? `corriger l'erreur de type (\`${pm.run("typecheck")}\` sans la directive la nomme) ; une exception voulue se déclare : \`@ts-expect-error -- raison\`, ou par un commentaire \`//\` juste au-dessus`
+            : `corriger ce que le linter signale (\`${pm.run("lint")}\` sans la directive le nomme${d.rules.some((r) => r.endsWith("no-deprecated")) ? ", et son message porte le REMPLAÇANT de l'API dépréciée" : ""}) ; une exception voulue se déclare : \`${d.directive}${d.rules.length > 0 ? " " + d.rules.join(", ") : ""} -- raison\`, ou par un commentaire \`//\` juste au-dessus`;
         findings.push({
           kind: "check-silenced",
           file: where,

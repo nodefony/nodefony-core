@@ -14,6 +14,7 @@ import path from "node:path";
 import { checkGuards, VERIFY_STEPS } from "../kernel/checks/guards";
 import {
   parseSilencingDirective,
+  reasonAbove,
   SILENCING_DIRECTIVE_PATTERN,
 } from "../kernel/checks/directives";
 import { sourceComments, withoutComments } from "../kernel/checks/sourceText";
@@ -429,6 +430,42 @@ describe("checkGuards — un contrôle mis en sourdine dans le code", () => {
     );
   });
 
+  it("⭐ la raison écrite dans un commentaire `//` JUSTE AU-DESSUS est acceptée (#1284)", () => {
+    source(
+      "nodefony/controller/UserController.ts",
+      DEPRECIE.replace(
+        "  // eslint-disable-next-line",
+        "  // le schéma du client tiers\n  // l'exige encore\n  // eslint-disable-next-line",
+      ),
+    );
+    const r = controler();
+    assert.lengthOf(sourdines(), 0);
+    assert.lengthOf(r.silencedNotices ?? [], 1);
+    assert.include(
+      r.silencedNotices?.[0]?.message ?? "",
+      "raison déclarée : « le schéma du client tiers l'exige encore »",
+    );
+    // La ligne rapportée est celle de la DIRECTIVE, pas de sa raison.
+    assert.equal(
+      r.silencedNotices?.[0]?.file,
+      "nodefony/controller/UserController.ts:5",
+    );
+  });
+
+  it("🔴 séparée de son commentaire par une ligne vide, la directive reste SANS raison", () => {
+    source(
+      "nodefony/controller/UserController.ts",
+      DEPRECIE.replace(
+        "  // eslint-disable-next-line",
+        "  // le schéma du client tiers l'exige encore\n\n  // eslint-disable-next-line",
+      ),
+    );
+    const [f, ...reste] = sourdines();
+    assert.lengthOf(reste, 0);
+    assert.equal(f?.file, "nodefony/controller/UserController.ts:5");
+    assert.include(f?.message ?? "", "juste au-dessus");
+  });
+
   it("🔴 `@ts-ignore` dans un contrôleur est refusé ; dans un test, rien", () => {
     source(
       "nodefony/controller/A.ts",
@@ -518,6 +555,31 @@ describe("parseSilencingDirective — une seule définition des directives", () 
     );
   });
 
+  it("la raison AU-DESSUS : le seul bloc `//` collé, rompu par tout le reste (#1284)", () => {
+    const raison = (texte: string): string | null => {
+      const cs = sourceComments(texte);
+      const i = cs.findIndex((c) => parseSilencingDirective(c.body) !== null);
+      return reasonAbove(cs, i);
+    };
+    const D = "// oxlint-disable-next-line no-console\nconsole.log(1);\n";
+    assert.equal(
+      raison("// trace voulue\n//\n// en dev\n" + D),
+      "trace voulue en dev",
+    );
+    assert.equal(raison("  // indentée\n  " + D), "indentée");
+    for (const avant of [
+      "// trop loin\n\n", // ligne vide
+      "// coupée\nconst a = 1;\n", // ligne de code
+      "const a = 1; // fin de ligne\n", // commentaire de fin de ligne
+      "/* bloc */\n", // pas un `//`
+      "// @ts-ignore\n", // une autre directive n'est pas une raison
+      "//\n", // vide
+      "", // rien
+    ]) {
+      assert.isNull(raison(avant + D), JSON.stringify(avant));
+    }
+  });
+
   it("le motif du banc reconnaît chaque directive que le contrôle juge", () => {
     for (const directive of [
       "eslint-disable",
@@ -544,9 +606,9 @@ describe("sourceComments — l'envers de withoutComments", () => {
       "/* beta\n   lignes */\n" +
       "// gamma\n";
     assert.deepEqual(sourceComments(texte), [
-      { body: " alpha", line: 1 },
-      { body: " beta\n   lignes ", line: 3 },
-      { body: " gamma", line: 5 },
+      { body: " alpha", line: 1, kind: "line", ownLine: false },
+      { body: " beta\n   lignes ", line: 3, kind: "block", ownLine: true },
+      { body: " gamma", line: 5, kind: "line", ownLine: true },
     ]);
     // La même passe : le code rendu ne contient plus aucun des trois.
     const code = withoutComments(texte);
