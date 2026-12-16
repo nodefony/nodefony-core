@@ -2551,7 +2551,12 @@
         "node scripts/repo/turbo.mjs run build [options turbo…]"
       ],
       "options": [],
-      "env": [],
+      "env": [
+        {
+          "name": "NF_TURBO_OUTPUT_LOGS",
+          "help": "valeur de `--output-logs` (`errors-only`, `new-only`…) ; le pre-push pose `errors-only`"
+        }
+      ],
       "output": "",
       "calledBy": [
         "npm run build",
@@ -2565,6 +2570,8 @@
         "npm run test:load",
         "npm run test:memory",
         "npm run typecheck",
+        ".githooks/pre-push",
+        ".claude/hooks/guard-bash.test.sh",
         "scripts/site/build-site.mjs"
       ],
       "testedBy": [

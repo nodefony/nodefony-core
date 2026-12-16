@@ -10,7 +10,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { runTurbo } from "./turbo.mjs";
+import { runTurbo, withOutputLogs } from "./turbo.mjs";
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "nf-turbo-guard-"));
 afterAll(() => fs.rmSync(dir, { recursive: true, force: true }));
@@ -100,6 +100,7 @@ describe("runTurbo hors garde — transparent", () => {
     const out = path.join(dir, "argv-plain.json");
     const code = await runTurbo(["run", "build"], {
       guarded: false,
+      outputLogs: null,
       command: fakeTurbo(
         "plain",
         `(await import("node:fs")).default.writeFileSync(${JSON.stringify(out)}, JSON.stringify(argv)); process.exitCode = 3;`,
@@ -107,5 +108,49 @@ describe("runTurbo hors garde — transparent", () => {
     });
     expect(code).toBe(3);
     expect(JSON.parse(fs.readFileSync(out, "utf8"))).toEqual(["run", "build"]);
+  }, 15_000);
+});
+
+describe("NF_TURBO_OUTPUT_LOGS — la sortie de turbo choisie par l'appelant", () => {
+  it("ajoute --output-logs AVANT un `--`, jamais après (ce qui suit part aux tâches)", () => {
+    expect(withOutputLogs(["run", "build"], "errors-only")).toEqual([
+      "run",
+      "build",
+      "--output-logs=errors-only",
+    ]);
+    expect(withOutputLogs(["run", "test", "--", "-u"], "errors-only")).toEqual([
+      "run",
+      "test",
+      "--output-logs=errors-only",
+      "--",
+      "-u",
+    ]);
+  });
+
+  it("sans mode, ou mode déjà choisi par l'appelant : arguments intacts", () => {
+    expect(withOutputLogs(["run", "build"], undefined)).toEqual([
+      "run",
+      "build",
+    ]);
+    expect(withOutputLogs(["run", "build"], "")).toEqual(["run", "build"]);
+    const own = ["run", "build", "--output-logs=full"];
+    expect(withOutputLogs(own, "errors-only")).toEqual(own);
+  });
+
+  it("runTurbo le transmet à turbo", async () => {
+    const out = path.join(dir, "argv-logs.json");
+    await runTurbo(["run", "build"], {
+      guarded: false,
+      outputLogs: "errors-only",
+      command: fakeTurbo(
+        "logs",
+        `(await import("node:fs")).default.writeFileSync(${JSON.stringify(out)}, JSON.stringify(argv));`,
+      ),
+    });
+    expect(JSON.parse(fs.readFileSync(out, "utf8"))).toEqual([
+      "run",
+      "build",
+      "--output-logs=errors-only",
+    ]);
   }, 15_000);
 });

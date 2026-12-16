@@ -52,9 +52,14 @@ if git rev-parse --verify -q '@{u}' >/dev/null; then
     fi
   fi
 fi
+# Turbo n'affiche que les ERREURS (`scripts/repo/turbo.mjs#withOutputLogs`) : sur
+# un build en cache, il rejouait sinon le journal de chaque paquet — 190 Ko pour un
+# push qui ne bâtit rien, que personne ne lit, et qu'un agent recevait en entier.
+# Un échec garde son journal complet, préfixé du paquet. Surchargeable.
+export NF_TURBO_OUTPUT_LOGS="${NF_TURBO_OUTPUT_LOGS:-errors-only}"
 # Le dernier verdict n'avait aucun message : turbo et tsc impriment l'erreur,
 # mais rien ne disait que le PUSH était refusé, ni par où reprendre.
-npx turbo run build || {
+node scripts/repo/turbo.mjs run build || {
   echo "" >&2
   echo "❌ pre-push REFUSÉ : le build a échoué (erreur ci-dessus, préfixée du paquet « @nodefony/x:build: »)." >&2
   echo "   Pourquoi : la CI reconstruit tout depuis zéro ; ce qui ne se construit pas ici n'y passera pas." >&2

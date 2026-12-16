@@ -15,7 +15,7 @@
 | Infrastructure | 14 |
 | Interrupteur de coût | 9 |
 | Décor de banc | 46 |
-| Runtime produit | 102 |
+| Runtime produit | 103 |
 
 ## Décor de banc
 
@@ -185,7 +185,7 @@ déclarée n'a pas été exercée.
 | `NF_RUN_PERF` | micro-bancs de performance (seuils non déterministes) |
 | `NF_RUN_WS_RUPTURE` | sondes de rupture WebSocket (épuisent les ports) |
 
-## Runtime produit (102)
+## Runtime produit (103)
 
 Lues par le produit : leur vérité est le TSDoc de leur site de lecture, et
 c'est là qu'elle doit rester — la recopier ici en ferait une seconde vérité.
@@ -291,6 +291,7 @@ Ce relevé donne le premier site de lecture, pour y aller directement.
 | `NF_START` | `src/nodefony/src/kernel/Kernel.ts:619` |
 | `NF_TEST_ENV` | `src/packages/@nodefony/devkit/tests/integration/mcp-http.test.ts:67` |
 | `NF_TLS_CA_FILE` | `src/packages/@nodefony/http/nodefony/tests/unit/httpRegisterTrust.test.ts:62` |
+| `NF_TURBO_OUTPUT_LOGS` | `scripts/repo/turbo.mjs:107` |
 | `NF_USER_PASSWORD` | `src/packages/@nodefony/http/nodefony/tests/websockets/presence-e2e.test.ts:50` |
 | `NF_WORKER_SLOT` | `src/nodefony/src/service/cluster/ClusterManager.ts:84` |
 | `NF_WORKERS` | `src/nodefony/src/service/cluster/topology.ts:89` |
