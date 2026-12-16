@@ -73,8 +73,19 @@ export function liftAppQuarantine(appDir) {
   const lifted = [];
   for (const [file, pattern, replacement] of APP_QUARANTINE_LINES) {
     const target = path.join(appDir, file);
-    if (!fs.existsSync(target)) continue;
-    const text = fs.readFileSync(target, "utf8");
+    // Lire directement, l'absence se constate à la lecture : un `existsSync`
+    // préalable ouvre une fenêtre où le fichier change entre le test et l'usage.
+    let text;
+    try {
+      text = fs.readFileSync(target, "utf8");
+    } catch (error) {
+      const code =
+        error instanceof Error
+          ? /** @type {NodeJS.ErrnoException} */ (error).code
+          : undefined;
+      if (code === "ENOENT") continue;
+      throw error;
+    }
     if (!text.includes("minimumReleaseAge")) continue;
     if (!pattern.test(text)) {
       throw new Error(
