@@ -175,6 +175,74 @@ function isTestOrBuild(verb, args) {
   );
 }
 
+/** Scripts qui RÉÉCRIVENT les `dist` (typecheck : turbo rebâtit les dépendances ;
+ *  test:all : enchaîne build puis tests). Testés AVANT les lecteurs. */
+const WRITER_SCRIPTS = /^(?:build|clean|typecheck|test:all)(?::|$)/;
+/** Scripts qui LISENT les `dist` sans les écrire. */
+const READER_SCRIPTS = /^(?:test|vitest)(?::|$)/;
+
+/** Ce qu'une étape fait des `dist` — cf {@link commandKind}. */
+function stageKind(verb, args) {
+  if (verb === "npx" || verb === "bunx") {
+    const i = args.findIndex((a) => !a.startsWith("-"));
+    return i === -1 ? null : stageKind(args[i], args.slice(i + 1));
+  }
+  if (RUNNERS.has(verb)) {
+    const sub = args[0];
+    const rest =
+      sub === "run" || sub === "run-script" || sub === "exec"
+        ? args.slice(1)
+        : args;
+    const i = rest.findIndex((a) => !a.startsWith("-"));
+    if (i === -1) return null;
+    if (sub === "exec") return stageKind(rest[i], rest.slice(i + 1));
+    if (WRITER_SCRIPTS.test(rest[i])) return "writer";
+    return READER_SCRIPTS.test(rest[i]) ? "reader" : null;
+  }
+  switch (verb) {
+    case "turbo":
+    case "rolldown":
+      return "writer";
+    case "vitest":
+      return "reader";
+    case "tsc":
+    case "tsgo":
+      return args.includes("--noEmit") ? "reader" : "writer";
+    case "nodefony":
+      return args[0] === "build" ? "writer" : null;
+    case "node":
+      return args.some((a) => /(?:^|\/)(?:turbo|render-demo)\.mjs$/.test(a))
+        ? "writer"
+        : null;
+    case "git":
+      // Le pre-push bâtit tout (`.githooks/pre-push`).
+      return gitArgs(args)[0] === "push" ? "writer" : null;
+    default:
+      return null;
+  }
+}
+
+/**
+ * Ce qu'une commande fait des `dist` du dépôt : `"writer"` si une de ses étapes
+ * les réécrit (build, clean, typecheck, turbo, push — le pre-push bâtit),
+ * `"reader"` si elle ne fait que les lire (tests, typecheck sans émission), null
+ * sinon. Sert aux verrous de `build-locks.mjs` : un écrivain ne tourne jamais à
+ * côté d'un autre écrivain ni d'un lecteur.
+ *
+ * @param cmd - la commande Bash telle que l'agent l'envoie.
+ * @returns le rôle le plus fort trouvé (`writer` l'emporte).
+ */
+export function commandKind(cmd) {
+  let kind = null;
+  for (const stages of parse(cmd))
+    for (const words of stages) {
+      const k = stageKind(...verbOf(words));
+      if (k === "writer") return k;
+      kind ??= k;
+    }
+  return kind;
+}
+
 /**
  * Le verdict d'une commande : `{ decision: "deny" | "ask", reason }`, ou null.
  *

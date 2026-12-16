@@ -60,7 +60,7 @@ endroits**. C'est le diagnostic dominant de l'inventaire ci-dessous.
 | **Divulgation progressive** | Le principe du standard : métadonnées légères d'abord, corps à l'activation, ressources à la demande        |
 | **`references/`**           | Détail chargé à la demande (le standard exige ce nom, **au pluriel**, et **un seul niveau**)                |
 | **`scripts/`**              | Code exécutable embarqué que le skill lance au lieu de le réécrire                                          |
-| **Garde-fou (hook)**        | Programme lancé par le harnais avant un outil — ici `.claude/hooks/guard-bash.sh`, qui refuse deux gestes   |
+| **Garde-fou (hook)**        | Programme lancé par le harnais autour d'un outil — ici `.claude/hooks/`, qui refuse les gestes mesurés coûteux |
 
 ## Les skills, par famille
 
@@ -320,7 +320,7 @@ fichiers. Un skill peut être très lu sans jamais être invoqué — c'est un s
 | ------------------------------------- | ----------------------------------------------------------------------- |
 | `.claude/commands/start-server.md`    | `/start-server [start\|stop\|restart\|debug\|build]` → délègue au skill |
 | `.claude/commands/migration-audit.md` | `/migration-audit` → délègue au skill d'audit                           |
-| `.claude/hooks/guard-bash.sh`         | Refuse `rg -r` (c'est `--replace`) et tout `cd` relatif avant exécution |
+| `.claude/hooks/guard-bash.sh`         | Refuse avant exécution les gestes Bash mesurés coûteux (une règle commentée par geste), dont un build lancé à côté de tests (`build-locks.mjs`, verrou levé par `build-locks-release.sh`) |
 
 ## Les scripts embarqués
 
@@ -465,8 +465,7 @@ Reste, hors périmètre de cette page : le **registre des écarts doc↔code** e
 `tests: none` — assumé. Cet outillage n'est pas du code du framework : il n'est pas chargé au boot,
 n'entre dans aucun paquet publié et n'a pas de suite propre. Ce qui doit mordre ici, ce sont les
 **gates** que les skills portent eux-mêmes (`doc-lint`, `anchor-check`, `code-check` pour la doc ;
-`skills-ref validate` pour la conformité) et le garde-fou `guard-bash.sh`, éprouvé sur treize cas
-dans les deux sens avant d'être installé.
+`skills-ref validate` pour la conformité) et le garde-fou `guard-bash.sh`, éprouvé dans les deux sens par son banc `guard-bash.test.sh`.
 
 ## 🔗 Pour aller plus loin
 
