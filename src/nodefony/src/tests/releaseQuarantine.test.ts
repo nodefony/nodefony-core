@@ -120,6 +120,19 @@ describe("quarantaine — levée dans les décors du dépôt", () => {
       `$(pm_line "$PM" install) $(node ${lever} --args "$PM")`,
     );
   });
+
+  it("le banc lève la quarantaine dans les fichiers de chaque app qu'il installe (#1303)", () => {
+    // Les variables ne traversent pas `docker build` : sans cette ligne, pnpm
+    // refuse le lockfile figé dans l'image dès qu'une dépendance a < 3 jours.
+    const smoke = fs.readFileSync(
+      path.join(repoRoot, "scripts", "release", "smoke-docker.sh"),
+      "utf8",
+    );
+    assert.match(
+      smoke,
+      /^rewrite_deps\(\) \{[\s\S]*?node "\$ROOT\/scripts\/lib\/release-quarantine\.mjs" --lift "\$dir"[\s\S]*?^\}$/mu,
+    );
+  });
 });
 
 describe("quarantaine — npm qui ignore l'exemption (doctor)", () => {
@@ -160,12 +173,16 @@ describe("quarantaine — rendue par le gabarit, pour le gestionnaire choisi", (
     fs.rmSync(tmp, { recursive: true, force: true });
   });
 
-  const app = (pm: string): string => {
-    const dest = path.join(tmp, pm);
+  const app = (pm: string, variant = ""): string => {
+    const dest = path.join(tmp, pm + variant);
     runScaffold(
       {
         type: "app",
-        answers: { name: `app-${pm}`, preset: "minimal", packageManager: pm },
+        answers: {
+          name: `app-${pm}${variant}`,
+          preset: "minimal",
+          packageManager: pm,
+        },
         dir: dest,
         force: false,
       },
@@ -218,5 +235,41 @@ describe("quarantaine — rendue par le gabarit, pour le gestionnaire choisi", (
     assert.isNull(read(dest, ".npmrc"));
     assert.isNull(read(dest, "bunfig.toml"));
     assert.isNull(read(dest, "pnpm-workspace.yaml"));
+  });
+
+  it("la levée du banc atteint les fichiers qui entrent dans l'image (#1303)", async () => {
+    const { liftAppQuarantine } = (await import(
+      pathToFileURL(
+        path.join(repoRoot, "scripts", "lib", "release-quarantine.mjs"),
+      ).href
+    )) as { liftAppQuarantine: (dir: string) => string[] };
+
+    const pnpm = app("pnpm", "-lift");
+    assert.deepEqual(liftAppQuarantine(pnpm), ["pnpm-workspace.yaml"]);
+    const yaml = read(pnpm, "pnpm-workspace.yaml") ?? "";
+    assert.match(yaml, /^minimumReleaseAge: 0$/mu);
+    // L'exemption reste : seule la durée tombe.
+    assert.match(yaml, /^minimumReleaseAgeExclude:\n {2}- "nodefony"$/mu);
+
+    const bun = app("bun", "-lift");
+    assert.deepEqual(liftAppQuarantine(bun), ["bunfig.toml"]);
+    assert.match(
+      read(bun, "bunfig.toml") ?? "",
+      /^\[install\]\nminimumReleaseAge = 0$/mu,
+    );
+
+    // npm : `.npmrc` n'entre pas dans l'image (.dockerignore) — on n'y touche pas.
+    const npm = app("npm", "-lift");
+    assert.deepEqual(liftAppQuarantine(npm), []);
+    assert.match(read(npm, ".npmrc") ?? "", /^min-release-age=3$/mu);
+    assert.deepEqual(liftAppQuarantine(app("yarn", "-lift")), []);
+
+    // Un gabarit qui changerait la forme du réglage doit faire tomber le banc
+    // ICI, pas dans l'image une nuit de montée.
+    fs.writeFileSync(
+      path.join(pnpm, "pnpm-workspace.yaml"),
+      'minimumReleaseAge: "3d"\n',
+    );
+    assert.throws(() => liftAppQuarantine(pnpm), /forme inconnue/u);
   });
 });
