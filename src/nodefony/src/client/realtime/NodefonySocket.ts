@@ -1164,7 +1164,7 @@ export class NodefonySocket<
     null;
   // Les codecs de CETTE socket, fixés une fois par la règle partagée avec le
   // serveur (`frameCodecSet`) : texte, binaire offert, offre de sous-protocoles.
-  // Réassignés une seule fois au plus, avant toute connexion (`adoptRequestedCodec`).
+  // Réassignés une seule fois au plus, avant toute connexion (`#adoptRequestedCodec`).
   private codecs: IFrameCodecSet;
   // Compteurs du fil, `null` tant que personne ne les lit (`wireStats`) : la trame ne
   // paie alors qu'un test.
@@ -1257,7 +1257,7 @@ export class NodefonySocket<
       // connexion n'est ouverte : il ne se négocie qu'au handshake, rien n'est encore
       // décidé. Cas courant : la barre de debug crée la socket partagée avant que
       // l'application ne demande le sien.
-      !client.adoptRequestedCodec(opts.codec) &&
+      !client.#adoptRequestedCodec(opts.codec) &&
       isVerbose()
     ) {
       // Connexion déjà ouverte : le codec serait ignoré EN SILENCE, et la page
@@ -2634,7 +2634,7 @@ export class NodefonySocket<
    * @param codec - le codec demandé.
    * @returns `false` si une connexion est ouverte ou en cours : le codec est ignoré.
    */
-  private adoptRequestedCodec(codec: IFrameCodec): boolean {
+  #adoptRequestedCodec(codec: IFrameCodec): boolean {
     if (this.transport !== null) return false;
     this.opts.codec = codec;
     this.codecs = frameCodecSet(codec);
