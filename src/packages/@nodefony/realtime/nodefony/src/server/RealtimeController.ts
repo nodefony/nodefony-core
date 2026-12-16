@@ -1606,7 +1606,7 @@ export abstract class RealtimeController<
    * démarrer son producteur, donc elle ne vaut déclaration que pour les canaux
    * qu'elle a elle-même ouverts (même classe, cf `IChannelOrigin`).
    */
-  private declaresChannel(channel: string): boolean {
+  #declaresChannel(channel: string): boolean {
     if (this._decoratedChannels?.[channel] !== undefined) return true;
     return (
       this.createRealtimeChannel === BASE_CREATE_CHANNEL &&
@@ -1703,7 +1703,7 @@ export abstract class RealtimeController<
       // rejoint que si celui-ci le déclare aussi (cf `IChannelOrigin`).
       {
         key: server.constructor,
-        serves: (ch) => server.declaresChannel(ch),
+        serves: (ch) => server.#declaresChannel(ch),
       },
     );
     if (ok) {

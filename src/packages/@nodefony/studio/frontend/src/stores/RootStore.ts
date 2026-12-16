@@ -164,7 +164,7 @@ export class RootStore {
     const authService = new AuthService(this.api);
     this.auth = new AuthStore(authService);
     this.connection = new ConnectionStore(this.realtime, realtimeUrl());
-    this.chat = new ChatStore(this.realtime);
+    this.chat = new ChatStore();
     this.admin = new AdminStore(this.api);
     this.profiler = new ProfilerStore(this.api);
 

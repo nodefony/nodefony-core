@@ -26,7 +26,6 @@ class MockTransport implements IRealtimeTransport {
   private _onOpen: (() => void) | null = null;
   private _onMessage: ((raw: RealtimeFrameData) => void) | null = null;
   private _onClose: ((code: number, reason: string) => void) | null = null;
-  private _onError: ((err: unknown) => void) | null = null;
 
   connect(): void {
     this.connectCalls++;
@@ -49,8 +48,8 @@ class MockTransport implements IRealtimeTransport {
   onClose(cb: (code: number, reason: string) => void): void {
     this._onClose = cb;
   }
-  onError(cb: (err: unknown) => void): void {
-    this._onError = cb;
+  onError(): void {
+    // Ce transport simulé ne lève jamais d'erreur : rien à retenir.
   }
   // déclencheurs de test
   fireOpen(): void {
