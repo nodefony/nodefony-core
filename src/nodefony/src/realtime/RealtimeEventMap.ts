@@ -468,6 +468,34 @@ export type ContractRouteSchemas<C extends IRealtimeContract> = {
   };
 };
 
+/**
+ * Table de NOMS qu'un contrôleur de contrat déclare pour que ses actions se
+ * partagent dans sa zone (#1311) : une entrée `true` par méthode de
+ * `serverMethods`, ni plus ni moins — l'action oubliée comme le nom hors contrat
+ * ne compilent pas.
+ *
+ * Pourquoi une table de plus : les actions d'un contrat sont servies par
+ * `realtimeActions()`, qui ne se lit que sur une INSTANCE, créée connexion par
+ * connexion. Le démarrage ne peut donc pas en connaître les noms, et sans eux
+ * une socket ouverte par un autre contrôleur de la zone répond `-32601`. Les
+ * types du contrat, eux, sont effacés à l'exécution.
+ *
+ * @example
+ * ```ts
+ * class TvRt extends ContractRealtimeController<TvContract> {
+ *   static readonly serverMethods = {
+ *     "tv:info": true,
+ *   } satisfies ContractMethodNames<TvContract>;
+ *   protected realtimeActions() {
+ *     return { "tv:info": () => this.info() };
+ *   }
+ * }
+ * ```
+ */
+export type ContractMethodNames<C extends IRealtimeContract> = {
+  readonly [K in ContractActionNames<ContractServerMethods<C>>]: true;
+};
+
 /** Carte d'une direction du contrat ; direction absente → `M` déclaré par le moule (permissif). */
 type ContractSide<C, K extends keyof IRealtimeContract, M> = K extends keyof C
   ? NonNullable<C[K]> extends M

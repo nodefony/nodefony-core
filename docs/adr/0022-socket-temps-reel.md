@@ -1265,10 +1265,15 @@ par laquelle elle est entrée, pas le contrôleur de sa route.**
 - **Hors de toute zone**, ou sans module de sécurité, les contrôleurs partagent la socket — leurs
   canaux sont déjà publics ; le plancher de plateforme (`nodefony:*`) reste.
 - **Détails tranchés** :
-  - **seuls les noms DÉCORÉS se partagent** (`@RealtimeChannel`, `@RealtimeAction`,
-    `@RealtimeInbound`) : ils se lisent sur la classe au démarrage. Un nom produit par une
-    surcharge (`realtimeActions()`, `createRealtimeChannel`) ne se connaît qu'en instanciant la
-    classe — il ne sert que **sa** route ; une classe qui surcharge `createRealtimeChannel` ne
+  - **seuls les noms DÉCLARÉS sans instance se partagent** : les décorés (`@RealtimeChannel`,
+    `@RealtimeAction`, `@RealtimeInbound`) et, pour un contrôleur à contrat, les actions listées
+    par la table statique `serverMethods` (`satisfies ContractMethodNames<C>`, #1311) — ils se
+    lisent sur la classe au démarrage. Sans cette table, les actions d'un contrat répondaient
+    `-32601` par la socket d'un autre contrôleur : la voie typée recommandée était exclue de la
+    socket unique. Un nom produit par une surcharge SEULE (`realtimeActions()` sans table,
+    `createRealtimeChannel`) ne se connaît qu'en instanciant la classe — il ne sert que **sa**
+    route. Lire la table à la première instance aurait rendu le partage dépendant de l'ordre des
+    connexions ; une classe qui surcharge `createRealtimeChannel` ne
     partage pas ses motifs ;
   - un contrôleur dont la route WebSocket porte une garde propre (`@IsGranted`, `@RequireScope`,
     `@RequireAuthentication`) n'est joignable que par **sa** route : sa porte a un vigile de plus

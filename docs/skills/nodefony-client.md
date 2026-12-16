@@ -5,7 +5,7 @@ lang: fr
 audience: [developer]
 topic: skills
 status: stable
-updated: 2026-12-14
+updated: 2026-12-16
 generated: .claude/skills/nodefony-skill/scripts/skills-doc.mjs
 source: "src/packages/@nodefony/devkit/skills/nodefony-client/SKILL.md"
 ---
@@ -29,7 +29,7 @@ source: "src/packages/@nodefony/devkit/skills/nodefony-client/SKILL.md"
 | Version | `1.1.0` |
 | Famille | Autres |
 | Corps | 313 lignes |
-| Coût d'activation | ~6 493 tokens (le corps est chargé à l'invocation) |
+| Coût d'activation | ~7 027 tokens (le corps est chargé à l'invocation) |
 | Description | 879 / 1024 caractères |
 | Déclencheurs | 18 |
 | Ressources `references/` | 0 page(s) |

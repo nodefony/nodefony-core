@@ -429,6 +429,7 @@ export type {
   ContractClientActions,
   ContractClientRoutes,
   ContractRouteSchemas,
+  ContractMethodNames,
   BridgeVerb,
   IContractRoute,
   RoutesMap,

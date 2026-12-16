@@ -101,7 +101,7 @@ export interface IZoneCandidate {
   readonly name?: string | undefined;
   /** Chemins de ses routes WebSocket (`inspect`). */
   readonly paths?: readonly string[] | undefined;
-  /** Noms décorés. */
+  /** Noms déclarés sans instance : décorés, plus la table `serverMethods`. */
   readonly names: IDeclaredRealtimeNames;
   /**
    * La classe surcharge `createRealtimeChannel` : ses MOTIFS décorés ne se
@@ -109,6 +109,12 @@ export interface IZoneCandidate {
    * sonde pas sans démarrer son producteur.
    */
   readonly overridesFactory: boolean;
+  /**
+   * La classe sert des actions par `realtimeActions()` sans les lister dans
+   * `serverMethods` : dans une zone partagée, le démarrage l'avertit — ses
+   * actions n'y sont jointes que par sa route.
+   */
+  readonly undeclaredActionTable?: boolean;
 }
 
 /** Motif de canal décoré, servi par une classe de la zone. */
@@ -274,7 +280,7 @@ export class RealtimeZoneDirectory {
   }
 
   /**
-   * Chaque nom décoré de chaque contrôleur temps réel, avec sa zone et
+   * Chaque nom déclaré de chaque contrôleur temps réel, avec sa zone et
    * jusqu'où une socket l'atteint — ce que `nodefony inspect realtime` rend.
    * Chemin froid : alloue à chaque appel, jamais lu par une trame.
    *
@@ -360,10 +366,13 @@ export class RealtimeZoneDirectory {
  *
  * @param candidates - les contrôleurs temps réel de l'application.
  * @param report - journal d'une ambiguïté (ERROR).
+ * @param warn - journal d'une table d'actions non déclarée dans une zone
+ *   partagée (WARNING) : rien n'est retiré, mais un voisin y recevrait `-32601`.
  */
 export function buildZoneDirectory(
   candidates: readonly IZoneCandidate[],
   report: (message: string) => void,
+  warn: (message: string) => void = () => {},
 ): RealtimeZoneDirectory {
   const shares = new Map<ISecurityZone | null, ZoneShare>();
   const servedIn = new Map<string, string>();
@@ -393,6 +402,14 @@ export function buildZoneDirectory(
     const entry = claimNames(share.inbound, "entrée", share, byLabel, report);
     const patternSources = new Map<string, object | null>();
     for (const member of share.members) {
+      if (member.undeclaredActionTable === true)
+        warn(
+          `temps réel : ${member.label} sert des actions par realtimeActions() ` +
+            `sans en lister les noms — une socket ouverte par un autre contrôleur ` +
+            `de la zone ${zoneLabel(share.zone)} y reçoit -32601 (méthode inconnue). ` +
+            `Liste-les dans la classe : static readonly serverMethods = ` +
+            `{ "<action>": true } satisfies ContractMethodNames<C> (ADR-0022 §11).`,
+        );
       for (const name of member.names.channels) {
         if (!name.includes("*")) channel(member, name);
         else if (!member.overridesFactory) {

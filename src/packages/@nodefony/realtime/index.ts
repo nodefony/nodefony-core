@@ -62,6 +62,7 @@ import {
 } from "./nodefony/src/server/zoneDirectory";
 import {
   assertContractRoutes,
+  hasUndeclaredActionTable,
   readContractRoutes,
 } from "./nodefony/src/server/contractRoutes";
 import type { IMountedBridgeRoute } from "./nodefony/src/server/contractRoutes";
@@ -147,6 +148,10 @@ function zoneCandidates(
     RealtimeController.prototype,
     "createRealtimeChannel",
   );
+  const baseActions: unknown = Reflect.get(
+    RealtimeController.prototype,
+    "realtimeActions",
+  );
   const candidates: IZoneCandidate[] = [];
   for (const { key, ctor } of classes) {
     const proto: unknown = Reflect.get(ctor, "prototype");
@@ -180,6 +185,7 @@ function zoneCandidates(
       names: getDeclaredRealtimeNames(ctor),
       overridesFactory:
         Reflect.get(proto, "createRealtimeChannel") !== baseFactory,
+      undeclaredActionTable: hasUndeclaredActionTable(ctor, baseActions),
     });
   }
   return candidates;
@@ -481,6 +487,7 @@ class Realtime extends Module<IRealtimeConfig> {
       buildZoneDirectory(
         zoneCandidates(this.kernel?.container, realtimeClasses),
         (message) => this.log(message, "ERROR"),
+        (message) => this.log(message, "WARNING"),
       ),
     );
     return this;

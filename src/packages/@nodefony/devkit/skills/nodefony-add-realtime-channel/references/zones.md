@@ -10,9 +10,12 @@ entrées des AUTRES contrôleurs temps réel dont la route WebSocket est dans la
 toute zone, ceux qui sont hors zone se partagent de même). L'autre contrôleur est créé à la
 première demande de cette connexion, jamais à l'ouverture. Ce qui reste à SA route seule :
 
-- seuls les noms **décorés** se partagent (`@RealtimeChannel`, `@RealtimeAction`,
-  `@RealtimeInbound`) — un nom produit par une surcharge (`realtimeActions()`,
-  `realtimeInbound()`, `createRealtimeChannel()`) ne sert que la route de son contrôleur ;
+- seuls les noms **déclarés sans instance** se partagent : les décorés (`@RealtimeChannel`,
+  `@RealtimeAction`, `@RealtimeInbound`) et, pour un contrôleur à contrat, les actions listées par
+  `static readonly serverMethods = { … } satisfies ContractMethodNames<C>` (→ `contrat.md`) — un
+  nom produit par une surcharge SEULE (`realtimeActions()` sans cette table,
+  `realtimeInbound()`, `createRealtimeChannel()`) ne sert que la route de son contrôleur — une
+  table d'actions non listée dans une zone partagée est signalée par un WARNING au démarrage ;
 - un contrôleur dont une route WebSocket a des **paramètres**, une **garde propre**
   (`@IsGranted`, `@RequireScope`, `@RequireAuthentication`), contourne le pare-feu, ou tombe
   dans **deux zones**, ou qui définit **`initialize()`** : il ne joint ni n'est joint ;

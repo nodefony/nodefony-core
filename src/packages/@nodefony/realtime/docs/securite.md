@@ -872,7 +872,8 @@ l'alerte. Le test ne prouve pas que le canal est fermé — il prouve que le fra
 ### 🏠 La zone d'entrée — jusqu'où une socket atteint, et ses rôles
 
 Une socket est ouverte par la route WebSocket d'un contrôleur, mais elle ne s'arrête pas à lui :
-elle atteint les canaux, actions et entrées **décorés** de tous les contrôleurs temps réel dont la
+elle atteint les canaux, actions et entrées **déclarés** — décorés, ou listés par `serverMethods`
+pour un contrôleur à contrat (#1311) — de tous les contrôleurs temps réel dont la
 route est dans **la même zone du pare-feu** (ADR-0022 §11). Une page n'ouvre donc qu'une socket par
 zone, sans rien déclarer de plus : le regroupement est celui que `areas` écrit déjà.
 
@@ -894,7 +895,8 @@ Chaque trame passe deux marches, dans cet ordre :
 un contrôleur dont la route WebSocket porte sa propre garde (`@IsGranted`, `@RequireScope`,
 `@RequireAuthentication`), une route à paramètres ou hors pare-feu, des routes dans deux zones,
 une zone que le chemin seul ne décide pas (hôte), une classe qui définit `initialize()` ; et, nom
-par nom, ce qu'une surcharge produit (`realtimeActions()`, `createRealtimeChannel`) ou ce que
+par nom, ce qu'une surcharge produit seule (`realtimeActions()` sans table `serverMethods`,
+`createRealtimeChannel`) ou ce que
 deux contrôleurs de la zone déclarent sous le même nom (ERROR au démarrage, qui nomme les deux).
 Le registre se calcule une fois au démarrage
 (`zoneDirectory.ts#buildZoneDirectory`) ; la poignée de main n'en paie qu'une lecture.

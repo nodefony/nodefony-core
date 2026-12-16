@@ -958,6 +958,24 @@ Seuls des segments `{nom}` entiers se déclarent (`routePath.ts#isSimpleRouteTem
 contrainte passe par `requirements`. Le chat complet, messages privés compris :
 [cookbook](./cookbook-chat.md#quatre--un-contrat-pour-les-deux-côtés--lenvoi-et-les-messages-privés-typés).
 
+Même raison pour les **actions**, dès qu'une page joint ce contrôleur par la socket d'un AUTRE
+contrôleur de sa zone ([sécurité](./securite.md), « La zone d'entrée ») : la table
+`realtimeActions()` n'existe que sur une instance, créée connexion par connexion, donc le
+démarrage n'en connaît pas les noms et la socket voisine répond `-32601` (un WARNING du démarrage
+nomme la classe quand sa zone est partagée). Le contrôleur les liste en statique, `satisfies ContractMethodNames<C>` — une action oubliée ou en trop ne compile
+pas :
+
+```ts
+class TvRt extends ContractRealtimeController<TvContract> {
+  static readonly serverMethods = {
+    "tv:info": true,
+  } satisfies ContractMethodNames<TvContract>;
+  protected realtimeActions() {
+    return { "tv:info": () => this.info() };
+  }
+}
+```
+
 ## ⚠️ Pièges
 
 | Symptôme                                                            | Cause                                                                              | Correction                                                                                   |
