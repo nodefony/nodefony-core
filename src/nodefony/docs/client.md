@@ -220,6 +220,19 @@ points d'entrée de Vue (`nodefonyVue`), Svelte (`configureNodefony`) et Angular
 (`provideNodefony`) valent pour toute l'application, qui ne se démonte pas — y tenir la socket
 reviendrait à la garder ouverte, ce qu'ils font déjà.
 
+**Un écran qui n'a besoin de la socket que le temps d'UN appel** — un bouton « Afficher sur la TV »
+sur une page d'accueil qui ne tient rien — passe la tâche à `hold` :
+
+```ts ignore
+await socket.hold((s) => s.request("tv.show", { url }));
+```
+
+La socket est tenue, connectée si besoin, ATTENDUE jusqu'à l'accueil du serveur (`realtime:welcome`
+— avant, il jette les trames), la tâche s'exécute, puis la socket est relâchée, succès ou échec :
+elle se ferme si aucun écran ne la tient, reste ouverte sinon. Connexion refusée ou perdue avant
+l'accueil : la promesse rejette et la tâche ne part pas. Jamais `connect()` pour ce cas : il prend
+la propriété de la socket, que plus aucun détenteur ne fermera.
+
 **Une socket pour toute une zone du pare-feu** : elle joint les contrôleurs temps réel de sa zone
 ([sécurité](../../packages/@nodefony/realtime/docs/securite.md#-la-zone-dentrée--jusquoù-une-socket-atteint-et-ses-rôles)).
 Les contrats de ces contrôleurs se composent par intersection —
@@ -1192,7 +1205,7 @@ Le détail du builder, du rechargement à chaud et du rendu de la page côté se
 | Après une reconnexion, plus rien n'arrive                        | Le serveur repart d'un état vide ; le client ré-émet ses abonnements                                                                                                                                     | Comportement natif ; vérifier que l'abonnement passe bien par `subscribe()`                                       |
 | La reconnexion ne repart jamais                                  | Fermeture **définitive** (1008 = 401/403 traduit), reconnexion volontairement coupée                                                                                                                     | Corriger la cause (se connecter) puis `retryNow()` (`client/realtime/NodefonySocket.ts#NodefonySocket.retryNow`)  |
 | Deux connexions WebSocket pour la même page                      | Deux `new NodefonySocket(…)` au lieu de l'instance partagée                                                                                                                                              | `NodefonySocket.shared()` (`client/realtime/NodefonySocket.ts#NodefonySocket.shared`)                             |
-| Les trames envoyées juste après la connexion sont perdues        | la trame est abandonnée tant que le transport n’est pas ouvert (`client/realtime/NodefonySocket.ts#NodefonySocket.admitFrame`)                                                                           | Émettre après la résolution de `connect()`                                                                        |
+| Les trames envoyées juste après la connexion sont perdues        | la trame est abandonnée tant que le transport n’est pas ouvert (`client/realtime/NodefonySocket.ts#NodefonySocket.admitFrame`)                                                                           | `await socket.hold((s) => s.request(…))`, qui attend l’accueil du serveur avant d’émettre                         |
 | La cadence adaptative « perd » des messages                      | Employée sur un canal d'**événements**, où décimer supprime des éléments                                                                                                                                 | La réserver aux canaux d'état, ou passer `enabled: false`                                                         |
 | `hasAnyRole(roles, [])` rend `false` et surprend                 | Aucune exigence ne peut être satisfaite (`client/roles/roles.ts#hasAnyRole`)                                                                                                                             | Convention assumée ; `hasAllRoles` avec une liste vide rend `true`                                                |
 | `RoleRegistry` lève au 32ᵉ rôle                                  | Limite des entiers 32 bits signés (`client/roles/registry.ts#RoleRegistry`)                                                                                                                              | Rester sur les chaînes / `RoleSet` au-delà de 31 rôles                                                            |

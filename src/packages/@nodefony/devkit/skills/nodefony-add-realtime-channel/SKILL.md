@@ -430,6 +430,11 @@ par les deux côtés : `NodefonySocket.fromContract<C>()` au navigateur, `Contra
 au serveur, `@RealtimePolicy` sur la classe. Les quatre clés, leurs pièges et le contrat du chat :
 [`references/contrat.md`](references/contrat.md). **Le type n'est pas une validation.**
 
+Plusieurs contrôleurs d'une même zone sur UNE socket (`shared: true` côté client) : chacun liste
+les NOMS de ses actions, `static readonly serverMethods = { "tv:info": true } satisfies
+ContractMethodNames<TvContract>` — sinon ses actions rendent `-32601` aux sockets de ses voisins,
+et le démarrage l'avertit (WARNING qui nomme la classe).
+
 ## 10. Prouver
 
 ```bash
