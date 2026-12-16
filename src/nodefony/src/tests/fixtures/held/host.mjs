@@ -3,6 +3,10 @@
 import { spawn } from "node:child_process";
 import { existsSync, writeFileSync } from "node:fs";
 import { serveHeldService } from "../../../service/dev/heldChannel.ts";
+import { assertOutsideRepository } from "./hostCwd.ts";
+
+// Hors du dépôt, sinon un `nodefony stop` voisin l'abat (#1314).
+assertOutsideRepository();
 
 let deaf = false;
 let stopDelayMs = 0;

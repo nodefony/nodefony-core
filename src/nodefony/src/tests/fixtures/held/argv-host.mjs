@@ -3,11 +3,13 @@
 // réalise l'URL du module, pas `argv[1]`.
 import { fileURLToPath } from "node:url";
 import { serveHeldService } from "../../../service/dev/heldChannel.ts";
+import { assertOutsideRepository } from "./hostCwd.ts";
 
 if (
   typeof process.send === "function" &&
   process.argv[1] === fileURLToPath(import.meta.url)
 ) {
+  assertOutsideRepository();
   serveHeldService({
     async start() {
       globalThis.__keep = setInterval(() => {}, 1_000);

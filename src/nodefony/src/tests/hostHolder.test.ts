@@ -208,13 +208,24 @@ describe("HostHolder — sortie de l'hôte par lignes complètes", () => {
 
 describe("hôte — jamais d'orphelin", () => {
   it("perdre le canal (teneur mort, même tué net) fait sortir l'hôte", async () => {
+    // Hors du dépôt, sinon un `nodefony stop` voisin l'abat (#1314).
     const child = fork(HOST, [], {
-      stdio: ["ignore", "ignore", "ignore", "ipc"],
+      cwd: HELD_HOST_CWD,
+      stdio: ["ignore", "ignore", "pipe", "ipc"],
       execArgv: [],
     });
-    const ready = new Promise<void>((resolve) =>
-      child.on("message", () => resolve()),
-    );
+    let cause = "";
+    child.stderr?.setEncoding("utf8");
+    child.stderr?.on("data", (text: string) => {
+      cause += text;
+    });
+    // Mort avant `ready` : échouer sur sa cause, jamais attendre le délai du test.
+    const ready = new Promise<void>((resolve, reject) => {
+      child.on("message", () => resolve());
+      child.once("close", () =>
+        reject(new Error(`hôte sorti avant ready : ${cause.trim()}`)),
+      );
+    });
     child.send({
       channel: HELD_CHANNEL,
       type: "start",
