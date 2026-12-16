@@ -231,17 +231,18 @@ démarrage en la nommant (`proxySchema`, `config.ts#proxySchema`).
 
 Chaque montage (`proxyMountSchema`, `config.ts#proxyMountSchema`) :
 
-| Option         | Type                  | Défaut            | Effet                                                                                                                        |
-| -------------- | --------------------- | ----------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| `target`       | `string`              | — (requis)        | Origine de l'amont, `http(s)://hôte[:port]`, **sans chemin**.                                                                |
-| `methods`      | `string[]`            | toutes            | Méthodes relayées ; une autre méthode suit le routage de l'application.                                                      |
-| `websocket`    | `boolean`             | `false`           | Relaie aussi l'upgrade WebSocket du préfixe.                                                                                 |
-| `stripPrefix`  | `boolean`             | `false`           | Retire le préfixe du chemin transmis ; `Location` est alors ramené sous le préfixe.                                          |
-| `preserveHost` | `boolean`             | `false`           | Transmet le `Host` du client au lieu de celui de la cible.                                                                   |
-| `stripHeaders` | `string[]`            | `[]`              | En-têtes de requête à ne pas transmettre (`cookie`, `authorization`…).                                                       |
-| `timeoutMs`    | entier                | `proxy.timeoutMs` | Délai d'inactivité propre au montage, handshake WebSocket compris (jusqu'au `101`). Ne s'applique pas à un WebSocket établi. |
-| `secure`       | `boolean`             | `true`            | Vérifie le certificat d'une cible `https`. `false` n'est accepté que vers la boucle locale.                                  |
-| `accessLog`    | `"all"` \| `"errors"` | `"all"`           | Ligne d'accès des requêtes relayées : toutes, ou seulement celles en échec (statut ≥ 400), avec le statut rendu par l'amont. |
+| Option         | Type                  | Défaut            | Effet                                                                                                                           |
+| -------------- | --------------------- | ----------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `target`       | `string`              | — (requis)        | Origine de l'amont, `http(s)://hôte[:port]`, **sans chemin**.                                                                   |
+| `methods`      | `string[]`            | toutes            | Méthodes relayées ; une autre méthode suit le routage de l'application.                                                         |
+| `websocket`    | `boolean`             | `false`           | Relaie aussi l'upgrade WebSocket du préfixe.                                                                                    |
+| `stripPrefix`  | `boolean`             | `false`           | Retire le préfixe du chemin transmis ; `Location` est alors ramené sous le préfixe.                                             |
+| `preserveHost` | `boolean`             | `false`           | Transmet le `Host` du client au lieu de celui de la cible.                                                                      |
+| `guardHost`    | `boolean`             | `false`           | N'accepte que les `Host` d'un amont de développement (IP, `localhost`, `*.localhost`, `trustedHosts`), même sans `domainCheck`. |
+| `stripHeaders` | `string[]`            | `[]`              | En-têtes de requête à ne pas transmettre (`cookie`, `authorization`…).                                                          |
+| `timeoutMs`    | entier                | `proxy.timeoutMs` | Délai d'inactivité propre au montage, handshake WebSocket compris (jusqu'au `101`). Ne s'applique pas à un WebSocket établi.    |
+| `secure`       | `boolean`             | `true`            | Vérifie le certificat d'une cible `https`. `false` n'est accepté que vers la boucle locale.                                     |
+| `accessLog`    | `"all"` \| `"errors"` | `"all"`           | Ligne d'accès des requêtes relayées : toutes, ou seulement celles en échec (statut ≥ 400), avec le statut rendu par l'amont.    |
 
 **Refusés au démarrage**, avec le motif (`proxyMountProblems()`, `rules.ts#proxyMountProblems`) :
 
@@ -325,6 +326,7 @@ Avant de relayer, chaque contrôle rend la réponse qu'aurait rendue le serveur 
 
 | Le handshake…                                                             | Réponse |
 | ------------------------------------------------------------------------- | ------- |
+| porte un `Host` refusé par la barrière `guardHost` du montage             | **421** |
 | porte un `Host` hors `trustedHosts` (si `domainCheck`)                    | **421** |
 | a un chemin ambigu, ou n'est pas un handshake RFC 6455 conforme           | **400** |
 | porte une `Origin` refusée par la règle du serveur WebSocket              | **403** |
@@ -438,6 +440,10 @@ une connexion à usage unique, sans recréer de pool que personne ne fermerait.
   upgrade relayé que pour un upgrade servi, plus `maxSockets` tunnels par amont.
 - **Barrière d'hôte maintenue** : un `Host` hors `trustedHosts` n'est jamais relayé ; il suit le
   pipeline jusqu'au 421, comme toute requête (`HttpKernel.routeHttpRequest()`, `http-kernel.ts#HttpKernel.routeHttpRequest`).
+  Un montage `guardHost` rejoue en plus, même sans `domainCheck`, la règle `allowedHosts` de Vite
+  — IP littérale, `localhost`, `*.localhost` ou `trustedHosts` — car le `Host` réécrit vers la cible
+  ne permet plus à l'amont de trier lui-même (`isGuardedHostAllowed()`, `rules.ts#isGuardedHostAllowed`).
+  `@nodefony/frontend` le pose sur `/_vite/`.
 - **Chemins ambigus refusés**, pas normalisés : `.`, `..`, `\`, octet nul et leurs formes encodées
   `%2e`, `%2f`, `%5c`, `%00`, `%25` (`isAmbiguousPath()`, `rules.ts#isAmbiguousPath`).
 - **Chaîne de confiance** : `Forwarded`, `X-Forwarded-*` et `X-Real-IP` d'un client direct sont

@@ -62,6 +62,7 @@ describe("config `proxy` — défauts", () => {
       websocket: false,
       stripPrefix: false,
       preserveHost: false,
+      guardHost: false,
       stripHeaders: ["Cookie"],
       secure: true,
       accessLog: "all",

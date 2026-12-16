@@ -1188,6 +1188,17 @@ const proxyMountSchema = z
           "false : l'amont reçoit son propre nom (ce qu'attend un serveur qui " +
           "filtre les noms d'hôte), le nom d'origine part en `X-Forwarded-Host`.",
       ),
+    guardHost: z
+      .boolean()
+      .default(false)
+      .describe(
+        "N'accepte que les `Host` qu'un serveur de développement accepterait " +
+          "lui-même : adresse IP, `localhost`, `*.localhost`, ou un nom de " +
+          "`trustedHosts` — même sans `domainCheck`. Sinon 421, l'amont n'est " +
+          "pas contacté. Pour un amont qui filtre les noms d'hôte (Vite et son " +
+          "`allowedHosts`) : le `Host` réécrit vers la cible ne lui permet plus " +
+          "de le faire.",
+      ),
     stripHeaders: z
       .array(z.string())
       .default([])

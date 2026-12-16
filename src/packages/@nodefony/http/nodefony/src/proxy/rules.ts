@@ -1,3 +1,4 @@
+import { isIP } from "node:net";
 import { isLoopbackHostname, parseBareOrigin } from "nodefony";
 
 /** Schémas d’amont d’un relais : un proxy inverse ne parle que HTTP. */
@@ -227,6 +228,35 @@ export function isAmbiguousPath(url: string): boolean {
     if (segment === "." || segment === "..") return true;
   }
   return false;
+}
+
+/**
+ * Ce `Host` est-il un de ceux qu'un amont de développement accepterait
+ * lui-même ? Règle d'un montage `guardHost` : celle de `server.allowedHosts`
+ * de Vite par défaut — adresse IP littérale, `localhost` ou un nom sous
+ * `.localhost` (RFC 6761 §6.3, toujours résolu vers la boucle locale) —, plus
+ * les noms que l'application déclare de confiance (`trustedHosts`).
+ *
+ * Le relais réécrit `Host` vers sa cible : l'amont ne voit plus le nom du
+ * client et ne peut plus appliquer sa propre règle. Le relais la rejoue donc
+ * avant de le contacter — que `domainCheck` soit actif ou non. Tout autre nom
+ * est refusé.
+ *
+ * @param hostname - nom d'hôte NU, minuscules, sans port (`URL.hostname` :
+ *   `[::1]` garde ses crochets), ou `null` si l'autorité est absente ou invalide
+ * @param isTrustedHostname - règle `trustedHosts` du noyau HTTP, si présent
+ * @returns `true` si l'amont peut être contacté
+ */
+export function isGuardedHostAllowed(
+  hostname: string | null,
+  isTrustedHostname?: (hostname: string) => boolean,
+): boolean {
+  if (hostname === null || hostname === "") return false;
+  const bare =
+    hostname.charCodeAt(0) === 91 /* [ */ ? hostname.slice(1, -1) : hostname;
+  if (isIP(bare) !== 0) return true;
+  if (bare === "localhost" || bare.endsWith(".localhost")) return true;
+  return isTrustedHostname?.(hostname) === true;
 }
 
 /** Clé de handshake : 16 octets en base64 (RFC 6455 §4.1, §4.2.1). */

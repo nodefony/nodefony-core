@@ -44,6 +44,18 @@ export interface IProxyMountOptions {
    */
   preserveHost?: boolean | undefined;
   /**
+   * N'accepte que les `Host` qu'un amont de développement accepterait
+   * lui-même : adresse IP littérale, `localhost`, `*.localhost`, ou un nom de
+   * `trustedHosts` — que `domainCheck` soit actif ou non. Tout autre nom reçoit
+   * `421`, requête comme upgrade WebSocket, sans que l'amont soit contacté.
+   *
+   * Le relais réécrit `Host` vers la cible : un amont qui filtre les noms
+   * d'hôte (Vite et son `allowedHosts`) ne voit plus celui du client, et ne
+   * peut plus appliquer sa règle. Défaut `false` : un relais générique ne
+   * limite pas les hôtes.
+   */
+  guardHost?: boolean | undefined;
+  /**
    * En-têtes de requête à ne pas transmettre (insensible à la casse) — ce
    * dont l'amont n'a pas l'usage ne doit pas lui parvenir (`cookie`,
    * `authorization` vers un serveur de sources, par exemple).

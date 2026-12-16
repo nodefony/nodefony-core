@@ -34,6 +34,7 @@ import HttpKernel from "../../service/http-kernel";
 import { MAX_VIA_HOPS, receivedMaxForwards } from "../../src/proxy/forward";
 import { createSelfSignedCertificate } from "../../service/x509";
 import type { IProxyMountOptions } from "../../interfaces/IReverseProxy";
+import { isGuardedHostAllowed } from "../../src/proxy/rules";
 
 /** Ce que l'amont a reçu, pour l'assertion. */
 interface ISeen {
@@ -1585,5 +1586,203 @@ describe("ReverseProxy — Max-Forwards (RFC 9110 §7.6.2)", () => {
     expect(answer.body).toContain(`host: 127.0.0.1:${port}\r\n`);
     expect(answer.body).not.toContain(":path");
     expect(up.seen).toHaveLength(0);
+  });
+});
+
+describe("ReverseProxy — barrière d'hôte d'un amont local (`guardHost`)", () => {
+  // Un amont de développement (Vite) se protège en ne servant qu'un `Host`
+  // local. Le relais réécrit `Host` vers sa cible : sans barrière, il
+  // BLANCHIRAIT tout nom de domaine. `guardHost` rejoue la règle de l'amont
+  // (`allowedHosts` de Vite : IP littérale, `localhost`, `*.localhost`) plus
+  // `trustedHosts` — que `domainCheck` soit actif ou non (défaut : inactif).
+  const TRUSTED = "app.example.test";
+  // Monté comme le fait @nodefony/frontend (`mountDevProxy`) : par `mount()`.
+  const mounted = (target: string, websocket = false): ReverseProxy => {
+    const proxy = withRules(proxyWith(), { host: (h) => h === TRUSTED });
+    proxy.mount("/_vite/default/", {
+      target,
+      websocket,
+      methods: ["GET", "HEAD"],
+      stripHeaders: ["cookie", "authorization"],
+      guardHost: true,
+    });
+    return proxy;
+  };
+
+  it.each([
+    "evil.example.test",
+    "evil.example.test:5151",
+    "EVIL.EXAMPLE.TEST",
+    "localhost.evil.example.test",
+    "127.0.0.1.nip.io",
+    "app.example.test.evil.example.test",
+    "evil-localhost",
+  ])("Host %s : 421, l'amont n'est jamais joint", async (host) => {
+    const up = await upstream();
+    const port = await front(mounted(up.origin));
+    const res = await get(port, "/_vite/default/@fs/app/env.ts", {
+      headers: { host },
+    });
+    expect(res.status).toBe(421);
+    expect(up.seen).toHaveLength(0);
+  });
+
+  it.each([
+    "127.0.0.1",
+    "localhost:5151",
+    "LOCALHOST",
+    "app.localhost:5151",
+    "[::1]:5151",
+    "192.168.1.20:5151",
+    TRUSTED,
+    `${TRUSTED}:5151`,
+  ])("Host %s : relayé (contrôle positif)", async (host) => {
+    const up = await upstream();
+    const port = await front(mounted(up.origin));
+    const res = await get(port, "/_vite/default/@vite/client", {
+      headers: { host },
+    });
+    expect(res.status).toBe(200);
+    expect(up.seen).toHaveLength(1);
+  });
+
+  it("upgrade WebSocket, Host étranger : 421, l'amont n'est jamais joint", async () => {
+    let reached = 0;
+    const server = http.createServer((_q, res) => res.end());
+    const wss = new WebSocketServer({ server });
+    wss.on("connection", () => (reached += 1));
+    closers.push(
+      () =>
+        new Promise((resolve) => {
+          for (const c of wss.clients) c.terminate();
+          wss.close(() => resolve());
+        }),
+    );
+    const upPort = await listen(server);
+    const port = await front(mounted(`http://127.0.0.1:${upPort}`, true));
+    const attempt = (host: string): Promise<unknown> =>
+      new Promise((resolve, reject) => {
+        const ws = new WebSocket(`ws://127.0.0.1:${port}/_vite/default/`, {
+          headers: { host },
+        });
+        closers.push(async () => ws.terminate());
+        ws.once("open", resolve);
+        ws.once("unexpected-response", (_q, res) =>
+          reject(new Error(`HTTP ${res.statusCode}`)),
+        );
+        ws.once("error", reject);
+      });
+    await expect(attempt("evil.example.test")).rejects.toThrow("HTTP 421");
+    expect(reached).toBe(0);
+    await expect(attempt(`localhost:${port}`)).resolves.toBeUndefined();
+    expect(reached).toBe(1);
+  });
+
+  it("montage SANS `guardHost` : un relais générique ne limite pas les hôtes", async () => {
+    const up = await upstream();
+    const port = await front(
+      withRules(proxyWith({ "/svc/": { target: up.origin } }), {
+        host: (h) => h === TRUSTED,
+      }),
+    );
+    const res = await get(port, "/svc/x", {
+      headers: { host: "evil.example.test" },
+    });
+    expect(res.status).toBe(200);
+    expect(up.seen).toHaveLength(1);
+  });
+});
+
+describe("ReverseProxy — barrière `guardHost` : branches", () => {
+  const guarded = (target: string): ReverseProxy => {
+    const proxy = withRules(proxyWith(), {
+      host: (h) => h === "app.example.test",
+    });
+    proxy.mount("/_vite/default/", { target, guardHost: true });
+    return proxy;
+  };
+
+  it("un Host admis ne laisse pas passer le suivant (mémoire d'un seul nom)", async () => {
+    const up = await upstream();
+    const port = await front(guarded(up.origin));
+    expect(
+      (await get(port, "/_vite/default/a", { headers: { host: "localhost" } }))
+        .status,
+    ).toBe(200);
+    expect(
+      (
+        await get(port, "/_vite/default/a", {
+          headers: { host: "evil.example.test" },
+        })
+      ).status,
+    ).toBe(421);
+    expect(up.seen).toHaveLength(1);
+  });
+
+  it("HTTP/1.0 sans Host : 421, l'amont n'est jamais joint", async () => {
+    const up = await upstream();
+    const port = await front(guarded(up.origin));
+    const answer = await raw(port, "GET /_vite/default/a HTTP/1.0\r\n\r\n");
+    expect(answer).toMatch(/^HTTP\/1\.1 421 /);
+    expect(up.seen).toHaveLength(0);
+  });
+
+  it("hors noyau HTTP (aucune règle `trustedHosts`) : seuls les noms locaux", async () => {
+    const up = await upstream();
+    const proxy = proxyWith();
+    proxy.mount("/_vite/default/", { target: up.origin, guardHost: true });
+    const port = await front(proxy);
+    const status = async (host: string): Promise<number> =>
+      (await get(port, "/_vite/default/a", { headers: { host } })).status;
+    expect(await status("app.example.test")).toBe(421);
+    expect(await status("localhost")).toBe(200);
+  });
+
+  it("`guardHost` ET `domainCheck` : la règle la plus stricte l'emporte", async () => {
+    const up = await upstream();
+    const proxy = withRules(proxyWith(), {
+      host: (h) => h === "app.example.test",
+      domainCheck: true,
+    });
+    proxy.mount("/_vite/default/", {
+      target: up.origin,
+      websocket: true,
+      guardHost: true,
+    });
+    const port = await front(proxy);
+    const answer = await raw(
+      port,
+      "GET /_vite/default/ HTTP/1.1\r\nHost: localhost\r\nUpgrade: websocket\r\n" +
+        "Connection: Upgrade\r\nSec-WebSocket-Version: 13\r\n" +
+        "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n",
+    );
+    expect(answer).toMatch(/^HTTP\/1\.1 421 /);
+  });
+});
+
+describe("isGuardedHostAllowed — la règle `allowedHosts` de Vite, rejouée", () => {
+  const trusted = (h: string): boolean => h === "app.example.test";
+
+  it.each([
+    ["127.0.0.1", true],
+    ["10.0.0.7", true],
+    ["[::1]", true],
+    ["[::ffff:127.0.0.1]", true],
+    ["localhost", true],
+    ["a.b.localhost", true],
+    ["app.example.test", true],
+    ["localhost.", false],
+    ["xlocalhost", false],
+    ["localhost.example.test", false],
+    ["evil.example.test", false],
+    ["", false],
+    [null, false],
+  ] as const)("%s → %s", (hostname, expected) => {
+    expect(isGuardedHostAllowed(hostname, trusted)).toBe(expected);
+  });
+
+  it("sans règle `trustedHosts` : un nom de domaine n'est jamais admis", () => {
+    expect(isGuardedHostAllowed("app.example.test")).toBe(false);
+    expect(isGuardedHostAllowed("localhost")).toBe(true);
   });
 });
