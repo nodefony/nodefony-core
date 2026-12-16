@@ -9,12 +9,7 @@ import {
   Query,
 } from "@nodefony/framework";
 import { Context, HttpContext, HttpError } from "@nodefony/http";
-import {
-  Inject,
-  Fetch,
-  nodefonyError as Error,
-  RequestContext,
-} from "nodefony";
+import { nodefonyError as Error, RequestContext } from "nodefony";
 
 /**
  * Bundle standalone de la debug bar (`nodefony/debugbar.js`), lu UNE fois +
@@ -103,10 +98,7 @@ const contextHooksState = {
 @controller("/nodefony/test")
 @UseSession()
 class DefaultController extends Controller {
-  constructor(
-    context: Context,
-    @Inject("Fetch") private readonly fetchService: Fetch,
-  ) {
+  constructor(context: Context) {
     super("DefaultController", context);
   }
 

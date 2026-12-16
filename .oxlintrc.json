@@ -449,11 +449,14 @@
     "jsx-a11y/prefer-tag-over-role": "off",
     // Une zone qui DÉFILE doit se joindre au clavier (WCAG 2.1.1 ; règle
     // axe `scrollable-region-focusable`) : le patron WAI est `role="region"`,
-    // un nom accessible et `tabIndex`. Le défaut de la règle n'admet que
-    // `tabpanel` ; un autre rôle non interactif focalisable reste refusé.
+    // un nom accessible et `tabIndex`. Un `separator` FOCALISABLE est un
+    // widget (WAI-ARIA 1.2, patron APG « window splitter ») : la poignée de
+    // largeur des colonnes de DataGrid se règle au clavier (WCAG 2.1.1). Le
+    // défaut de la règle n'admet que `tabpanel` ; un autre rôle non
+    // interactif focalisable reste refusé.
     "jsx-a11y/no-noninteractive-tabindex": [
       "error",
-      { "roles": ["tabpanel", "region"] }
+      { "roles": ["tabpanel", "region", "separator"] }
     ],
     // Une liste à FOCUS ITINÉRANT (APG, « roving tabindex ») : les messages du
     // chat ne font qu'UN arrêt de tabulation, ↑/↓ passent de l'un à l'autre.
