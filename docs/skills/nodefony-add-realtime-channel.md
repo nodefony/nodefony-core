@@ -5,7 +5,7 @@ lang: fr
 audience: [developer]
 topic: skills
 status: stable
-updated: 2026-12-14
+updated: 2026-12-16
 generated: .claude/skills/nodefony-skill/scripts/skills-doc.mjs
 source: "src/packages/@nodefony/devkit/skills/nodefony-add-realtime-channel/SKILL.md"
 ---
@@ -72,9 +72,9 @@ Détail déporté hors du corps — chargé seulement quand la tâche l'exige (d
 
 | Fichier | Ce qu'il couvre | Lignes |
 | --- | --- | --: |
-| `references/contrat.md` | Un contrat, déclaré UNE fois — typer les deux bouts | 26 |
+| `references/contrat.md` | Un contrat, déclaré UNE fois — typer les deux bouts | 30 |
 | `references/production.md` | Ce qui ne se voit qu'en production — plusieurs serveurs, réseau, révocation, charge | 143 |
-| `references/zones.md` | Zones du pare-feu et temps réel — qui joint quoi, et comment traverser | 80 |
+| `references/zones.md` | Zones du pare-feu et temps réel — qui joint quoi, et comment traverser | 83 |
 
 
 ## Conformité au standard Agent Skills

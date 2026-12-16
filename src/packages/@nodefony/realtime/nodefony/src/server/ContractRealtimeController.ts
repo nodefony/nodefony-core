@@ -168,6 +168,12 @@ type ContractRealtimeControllerConstructor = Omit<
  * vérifie que chacune est montée, servie par la socket et valide LE MÊME schéma
  * (`BootConfigurationError` sinon). Sans cette table, aucun contrôle.
  *
+ * Joint par la socket d'un AUTRE contrôleur de sa zone, il liste aussi les NOMS
+ * de ses actions : `static readonly serverMethods = { … } satisfies
+ * ContractMethodNames<C>`. La table `realtimeActions()` n'existe que sur une
+ * instance ; sans cette liste, le démarrage ne connaît pas ses noms et la socket
+ * voisine répond `-32601` (#1311).
+ *
  * @typeParam C - le contrat de l'application.
  *
  * @example
@@ -180,6 +186,15 @@ type ContractRealtimeControllerConstructor = Omit<
  * }
  *
  * class DashRt extends ContractRealtimeController<DashContract> {} // sans serverMethods
+ *
+ * class TvRt extends ContractRealtimeController<TvContract> {
+ *   static readonly serverMethods = {
+ *     "tv:info": true, // partagée dans la zone ; oubli ou nom en trop : ne compile pas
+ *   } satisfies ContractMethodNames<TvContract>;
+ *   protected realtimeActions() {
+ *     return { "tv:info": () => this.info() };
+ *   }
+ * }
  *
  * class ChatRoutesRt extends ContractRealtimeController<ChatContract> {
  *   static readonly serverRoutes = {

@@ -39,6 +39,52 @@ function normalizePath(path: string): string {
   return end === path.length ? path : path.slice(0, end);
 }
 
+/** Réponse partagée d'une classe sans table : aucune allocation. */
+const NO_METHOD_NAMES: readonly string[] = Object.freeze([]);
+
+/**
+ * Les noms d'actions qu'une classe de contrôleur déclare en statique
+ * (`static readonly serverMethods = { … } satisfies ContractMethodNames<C>`) —
+ * ceux que sa zone partage alors avec les noms décorés (#1311). Vide quand
+ * elle n'en déclare pas.
+ *
+ * @param ctor - la classe du contrôleur.
+ * @returns les noms, dans l'ordre de la table.
+ * @throws BootConfigurationError si la table n'est pas `{ "<action>": true }`.
+ */
+export function readContractMethodNames(ctor: object): readonly string[] {
+  const table: unknown = Reflect.get(ctor, "serverMethods");
+  if (table === undefined) return NO_METHOD_NAMES;
+  if (!isRecord(table) || !Object.values(table).every((v) => v === true)) {
+    throw new BootConfigurationError(
+      `${typeof ctor === "function" ? ctor.name : "(contrôleur)"} : « serverMethods » ` +
+        `doit être un objet { "<action>": true } (ContractMethodNames<C>).`,
+    );
+  }
+  return Object.keys(table);
+}
+
+/**
+ * La classe sert-elle des actions par une surcharge de `realtimeActions()` sans
+ * en lister les noms dans `serverMethods` ? Ses actions ne répondent alors que
+ * sur SA route : une socket ouverte par un voisin de zone y reçoit `-32601`
+ * sans explication — d'où l'avertissement du démarrage (#1311).
+ *
+ * @param ctor - la classe du contrôleur.
+ * @param baseActions - `realtimeActions` de la classe de base, comparée par
+ *   IDENTITÉ (aucun appel) : une classe qui ne la surcharge pas n'a pas de table.
+ * @returns `true` quand la table existe et qu'aucun nom n'est déclaré.
+ */
+export function hasUndeclaredActionTable(
+  ctor: object,
+  baseActions: unknown,
+): boolean {
+  const proto: unknown = Reflect.get(ctor, "prototype");
+  if (typeof proto !== "object" || proto === null) return false;
+  if (Reflect.get(proto, "realtimeActions") === baseActions) return false;
+  return readContractMethodNames(ctor).length === 0;
+}
+
 /**
  * Lit la table `serverRoutes` qu'une classe de contrôleur déclare en statique —
  * `null` quand elle n'en déclare pas (aucun contrôle).

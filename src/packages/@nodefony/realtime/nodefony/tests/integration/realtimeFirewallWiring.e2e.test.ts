@@ -1,9 +1,10 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import "reflect-metadata";
 import { Container, Event, RequestContext } from "nodefony";
-import type { Module } from "nodefony";
+import type { ContractMethodNames, IRealtimeContract, Module } from "nodefony";
 import type { IUser } from "@nodefony/user";
 import { RealtimeController } from "../../src/server/RealtimeController.js";
+import { ContractRealtimeController } from "../../src/server/ContractRealtimeController.js";
 import { getRealtimeHub, RealtimeHub } from "../../src/server/RealtimeHub.js";
 import { buildRealtimeReach } from "../../src/server/RealtimeAdminApi.js";
 import { RealtimeService } from "../../src/service/RealtimeService.js";
@@ -1013,5 +1014,84 @@ describe("#1299 — une socket par ZONE : les autres contrôleurs de la zone son
       (r) => r.name === "tvz:state",
     )?.lock;
     expect(lock).to.equal("aucun verrou (sans sécurité)");
+  });
+});
+
+// ── #1311 : un contrôleur à CONTRAT sert ses actions par sa TABLE
+//    (`realtimeActions()`), qui n'existe que sur une instance. Déclarées en
+//    statique (`serverMethods`), elles se partagent dans la zone comme les noms
+//    décorés.
+interface TvcContract extends IRealtimeContract {
+  serverMethods: { "tvc:info": { in: void; out: { model: string } } };
+}
+let tvcBuilt = 0;
+
+/** Contrôleur à contrat de la zone maison : son action vit dans sa table. */
+class TvcRt extends ContractRealtimeController<TvcContract> {
+  static readonly serverMethods = {
+    "tvc:info": true,
+  } satisfies ContractMethodNames<TvcContract>;
+  constructor(ctx: ContextType) {
+    super("tvc-rt", ctx);
+    tvcBuilt++;
+  }
+  protected realtimeActions() {
+    return { "tvc:info": () => ({ model: "oled" }) };
+  }
+  feed(raw: string | Uint8Array | null): void {
+    this.handleRealtime(raw);
+  }
+}
+
+const TVC_ROUTE: IRtRoute = { Rt: TvcRt, url: "/api/maison/tvc" };
+
+describe("#1311 — les actions de la TABLE d'un contrôleur à contrat se partagent dans la zone", () => {
+  beforeEach(async () => {
+    getRealtimeHub().clear();
+    tvcBuilt = 0;
+    await bootSecurity({
+      roleHierarchy: { ROLE_ADMIN: ["ROLE_USER"] },
+      areas: {
+        maison: {
+          pattern: "^/api/maison",
+          authenticators: ["session"],
+          roles: ["ROLE_USER"],
+          realtime: true,
+        },
+      },
+    });
+    const container = new Container();
+    container.set("injector", {
+      instantiate: (Ctor: new (ctx: ContextType) => object, ctx: ContextType) =>
+        new Ctor(ctx),
+    });
+    zoneContainer = container;
+    installZones([AMPLI_ROUTE, TVC_ROUTE]);
+  });
+
+  afterEach(() => {
+    zoneContainer = null;
+  });
+
+  it("par la socket de l'ampli, l'action de table de l'autre contrôleur répond — plus de -32601", async () => {
+    const user = await connectAs(USER, AMPLI_ROUTE);
+    expect(await requestOutcome(user, "tvc:info")).to.deep.equal({
+      ok: true,
+      value: { model: "oled" },
+    });
+    expect(tvcBuilt).to.equal(1);
+    user.disconnect();
+  });
+
+  it("inspect realtime : l'action de table est listée, portée « toute la zone »", () => {
+    const row = buildRealtimeReach(getRealtimeHub()).find(
+      (r) => r.name === "tvc:info",
+    );
+    expect(row).to.deep.include({
+      kind: "action",
+      zone: "maison",
+      controller: "TvcRt",
+      reach: "toute la zone",
+    });
   });
 });

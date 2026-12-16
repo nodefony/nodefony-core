@@ -43,6 +43,7 @@ import type {
 } from "../src/server/ContractRealtimeController";
 import { isCallable, isRecord, isThenable } from "../src/guards";
 import { presenceDefect, samePresence } from "../src/server/channelPresence";
+import { readContractMethodNames } from "../src/server/contractRoutes";
 
 /** Clés de métadonnées posées sur le constructor de la classe controller. */
 const ACTIONS_KEY = "realtime:actions";
@@ -730,9 +731,9 @@ export function getRealtimeInbound(
   return out;
 }
 
-/** Noms DÉCORÉS d'une classe de contrôleur, par sorte — lus sans instance. */
+/** Noms DÉCLARÉS d'une classe de contrôleur, par sorte — lus sans instance. */
 export interface IDeclaredRealtimeNames {
-  /** `@RealtimeAction`. */
+  /** `@RealtimeAction`, puis la table statique `serverMethods` (#1311). */
   readonly actions: readonly string[];
   /** `@RealtimeChannel` — noms exacts et motifs (`chat:room:*`). */
   readonly channels: readonly string[];
@@ -741,16 +742,23 @@ export interface IDeclaredRealtimeNames {
 }
 
 /**
- * Les noms qu'une classe DÉCLARE par ses décorateurs, sans l'instancier — ce
- * qu'une autre route de sa zone peut servir (ADR-0022 §11). Une surcharge
- * (`realtimeActions()`, `createRealtimeChannel`…) n'y figure pas : elle ne se
- * lit que sur une instance. Démarrage seulement.
+ * Les noms qu'une classe DÉCLARE sans être instanciée — ce qu'une autre route
+ * de sa zone peut servir (ADR-0022 §11) : ses décorateurs, et pour les actions
+ * la table statique `serverMethods` d'un contrôleur de contrat (#1311). Une
+ * surcharge (`realtimeActions()`, `createRealtimeChannel`…) n'y figure pas
+ * d'elle-même : elle ne se lit que sur une instance. Démarrage seulement.
  *
  * @param ctor - constructeur du contrôleur.
+ * @throws BootConfigurationError si `serverMethods` n'a pas la forme attendue.
  */
 export function getDeclaredRealtimeNames(ctor: object): IDeclaredRealtimeNames {
+  const decorated = Object.keys(readMetadataMap(ACTIONS_KEY, ctor) ?? {});
+  const fromTable = readContractMethodNames(ctor);
   return {
-    actions: Object.keys(readMetadataMap(ACTIONS_KEY, ctor) ?? {}),
+    actions:
+      fromTable.length === 0
+        ? decorated
+        : [...new Set([...decorated, ...fromTable])],
     channels: Object.keys(readMetadataMap(CHANNELS_KEY, ctor) ?? {}),
     inbound: Object.keys(readMetadataMap(INBOUND_KEY, ctor) ?? {}),
   };

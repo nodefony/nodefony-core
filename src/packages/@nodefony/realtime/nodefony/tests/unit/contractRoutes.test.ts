@@ -12,6 +12,8 @@ import { BootConfigurationError, Module } from "nodefony";
 import { FRAMEWORK_ROUTER, route } from "@nodefony/framework";
 import {
   assertContractRoutes,
+  hasUndeclaredActionTable,
+  readContractMethodNames,
   readContractRoutes,
 } from "../../src/server/contractRoutes";
 import type { IMountedBridgeRoute } from "../../src/server/contractRoutes";
@@ -174,6 +176,46 @@ describe("contrat de routes — contrôle au démarrage", () => {
     expect(
       failure({ "POST /chat/send": { body: SendBody, result: 1 } }),
     ).to.match(/clé « result » inconnue/);
+  });
+
+  it("lit les noms d'actions déclarés en statique (#1311), vide sans table", () => {
+    class WithNames {
+      static readonly serverMethods = { "tv:info": true, "tv:power": true };
+    }
+    class WithoutNames {}
+    class BadNames {
+      static readonly serverMethods = { "tv:info": "oui" };
+    }
+    expect(readContractMethodNames(WithNames)).to.deep.equal([
+      "tv:info",
+      "tv:power",
+    ]);
+    expect(readContractMethodNames(WithoutNames)).to.deep.equal([]);
+    expect(() => readContractMethodNames(BadNames)).to.throw(
+      BootConfigurationError,
+      /BadNames : « serverMethods » doit être un objet/,
+    );
+  });
+
+  it("table d'actions surchargée SANS noms déclarés → signalée ; déclarée ou absente → non", () => {
+    class Base {
+      realtimeActions(): Record<string, unknown> {
+        return {};
+      }
+    }
+    class Undeclared extends Base {
+      override realtimeActions(): Record<string, unknown> {
+        return { "tv:info": () => 1 };
+      }
+    }
+    class Declared extends Undeclared {
+      static readonly serverMethods = { "tv:info": true };
+    }
+    class NoTable extends Base {}
+    const base: unknown = Reflect.get(Base.prototype, "realtimeActions");
+    expect(hasUndeclaredActionTable(Undeclared, base)).to.equal(true);
+    expect(hasUndeclaredActionTable(Declared, base)).to.equal(false);
+    expect(hasUndeclaredActionTable(NoTable, base)).to.equal(false);
   });
 
   it("lit la table statique, et ne contrôle rien sans elle", () => {

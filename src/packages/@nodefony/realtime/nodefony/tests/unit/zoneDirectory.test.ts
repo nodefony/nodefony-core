@@ -137,6 +137,23 @@ describe("buildZoneDirectory — qui sert quoi, porte par porte", () => {
     expect(view?.share.channels.get("net:rate")).toBe(Net);
   });
 
+  it("table d'actions non déclarée dans une zone PARTAGÉE → WARNING qui nomme la classe et la ligne ; seule dans sa zone → rien", () => {
+    const warnings: string[] = [];
+    buildZoneDirectory(
+      [
+        candidate(Ampli, MAISON),
+        { ...candidate(Tv, MAISON), undeclaredActionTable: true },
+        { ...candidate(Logs, ADMIN), undeclaredActionTable: true },
+      ],
+      () => {},
+      (m) => warnings.push(m),
+    );
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toContain("Tv sert des actions par realtimeActions()");
+    expect(warnings[0]).toContain("-32601");
+    expect(warnings[0]).toContain("static readonly serverMethods");
+  });
+
   it("seule dans sa zone, une porte n'a AUCUNE vue (rien n'est payé)", () => {
     expect(directory.doorOf(Logs, ADMIN)).toBeNull();
   });

@@ -11,6 +11,7 @@ import {
   type ContractClientListen,
   type ContractServerEmit,
   type ContractRouteSchemas,
+  type ContractMethodNames,
 } from "nodefony";
 import { z } from "zod";
 import { ContractRealtimeController } from "../../src/server/ContractRealtimeController.js";
@@ -327,6 +328,29 @@ function _contractOnly(): void {
   class ForgottenRt extends ContractRealtimeController<ChatContract> {}
   void ForgottenRt;
 }
+
+// ── PARTAGE DANS LA ZONE (#1311) : la table statique des NOMS d'actions suit le
+//    contrat, ni plus ni moins.
+function _sharedMethodNames(): void {
+  const complete = {
+    "chat:send": true,
+    "chat:history": true,
+  } satisfies ContractMethodNames<ChatContract>;
+  void complete;
+  const missing = {
+    "chat:send": true,
+    // @ts-expect-error ACTION OUBLIÉE : `chat:history` manque
+  } satisfies ContractMethodNames<ChatContract>;
+  void missing;
+  const extra = {
+    "chat:send": true,
+    "chat:history": true,
+    // @ts-expect-error NOM HORS CONTRAT
+    "chat:typo": true,
+  } satisfies ContractMethodNames<ChatContract>;
+  void extra;
+}
+void _sharedMethodNames;
 
 // ── DIFFUSION SERVEUR (#707) : un service, un job, une boucle de jeu publient par
 //    le hub — `getRealtimeHub<C>()` le lit à travers le contrat, sans rien coûter.
