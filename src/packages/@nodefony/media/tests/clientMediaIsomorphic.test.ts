@@ -346,7 +346,10 @@ const ZONES: {
     inside: ["web/container", "format/mp4", "format/core", "model"],
     packages: {
       "../engine/worklets/loadWorklet": "web/container/source.ts",
-      "../engine/clock": "web/container/live.ts",
+      // L'horloge du graphe : le direct, et l'image d'un fichier sur son son.
+      "../engine/clock": ["web/container/live.ts", "web/container/source.ts"],
+      // Le seul TYPE d'une source du mélangeur (effacé à la compilation).
+      "../mixer/sources": "web/container/video.ts",
     },
   },
   {

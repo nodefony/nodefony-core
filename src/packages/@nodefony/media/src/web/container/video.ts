@@ -263,7 +263,9 @@ export function videoLane(
     const d = decoder;
     if (d?.state !== "configured" || closed) return;
     while (read < waiting.length && count + d.decodeQueueSize < max) {
-      const s = waiting[read++];
+      // `at` : `undefined` possible sous les deux configurations (paquet, appli).
+      const s = waiting.at(read++);
+      if (s === undefined) break;
       if (needKey && !s.key) continue;
       needKey = false;
       const pts = s.pts ?? s.dts ?? 0;

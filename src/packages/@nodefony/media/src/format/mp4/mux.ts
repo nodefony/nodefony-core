@@ -132,9 +132,11 @@ export class Mp4Muxer extends ChunkedMuxer {
         const cos = [1, 0, -1, 0][turn] ?? 1;
         const sin = [0, 1, 0, -1][turn] ?? 0;
         const written = this.#written.get(track);
+        // Une vidéo : le début de sa présentation (`startTicks`, les images
+        // de retard d'un encodage à images B), rendu tel que lu.
         const priming =
           audio === null
-            ? 0
+            ? (video?.startTicks ?? 0)
             : Math.round(
                 ((written?.priming ?? 0) * track.timescale) /
                   audio.config.sampleRate,
