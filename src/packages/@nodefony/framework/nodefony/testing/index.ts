@@ -38,6 +38,7 @@
  * @packageDocumentation
  */
 import http from "node:http";
+import { fileURLToPath } from "node:url";
 import type { IncomingHttpHeaders, OutgoingHttpHeaders } from "node:http";
 import { duplexPair } from "node:stream";
 import {
@@ -51,6 +52,7 @@ import {
   replayHeaders,
 } from "nodefony";
 import { HttpKernel } from "@nodefony/http";
+import { alignRootWithLoader } from "./loaderRoot.js";
 
 /** Adresse que le pipeline lit pour le client : celle d'un appel local. */
 const LOOPBACK = "127.0.0.1";
@@ -225,12 +227,16 @@ export async function createHttpHarness(
   // absent ou plus ancien qu'une source ferait servir l'ancien code — une route
   // neuve répondrait 404 et le test accuserait le contrôleur. La règle est
   // celle de `doctor`, jamais une copie.
-  const root = options.root ?? findProjectRoot(process.cwd());
-  if (root === null) {
+  const found = options.root ?? findProjectRoot(process.cwd());
+  if (found === null) {
     throw new Error(
       `createHttpHarness : aucune application Nodefony ici (nodefony.config.ts introuvable en remontant depuis ${process.cwd()}) — passer { root }.`,
     );
   }
+  // La racine s'écrit comme le chemin d'où vient le framework : sinon le noyau
+  // importe le build de l'application sous une autre URL (nom court 8.3 de
+  // Windows), qui charge une seconde copie de `nodefony`.
+  const root = alignRootWithLoader(found, fileURLToPath(import.meta.url));
   const unbuilt = checkFreshness(root).findings.find(
     (finding) =>
       finding.kind === "dist-missing" || finding.kind === "dist-stale",
