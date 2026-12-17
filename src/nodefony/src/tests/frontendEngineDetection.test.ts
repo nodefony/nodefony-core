@@ -207,6 +207,7 @@ describe("upgrade et doctor sur une application Svelte réelle", () => {
       allowScripts: [],
       target: null,
       newer: null,
+      imageRelays: [],
     };
     assert.match(
       renderUpgrade(report),
