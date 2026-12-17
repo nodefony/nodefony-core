@@ -504,16 +504,36 @@ src.position; // l'instant joué, s — `timeAt(contextTime)` pour caler une ima
 await src.close();
 ```
 
-| Export                                                                                               | Ce que c'est                                                                                                                                                                                                              |
-| ---------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `openContainerSource(source, { context, aheadS?, tracks?, signal?, demuxer? })` → `IContainerSource` | ouvre, décode la première fenêtre (2 s par défaut), charge le processeur ; rien ne sonne avant `play()`                                                                                                                   |
-| `IContainerSource` : `play(at?)`, `pause()`, `seek(s)`, `close()`, `timeAt(t)`                       | `info`, `tracks`, `skipped` (pistes écartées), `duration`, `state`, `position`, `buffered`, `on("state" \| "error", fn)` ; `play(at)` : pas avant l'instant `at` du contexte (départ programmé, au quantum de rendu près) |
-| `IContainerTrack`                                                                                    | `id`, `node`, `label?`, `language?` (tel que le fichier le dit), `layout`, `channels`, `sampleRate`, `codec`, `order`, `track`                                                                                            |
-| `ContainerSourceState`                                                                               | `paused` → `waiting` (données en route) ↔ `playing` → `ended` ; `error`, `closed`                                                                                                                                         |
-| `ContainerSourceError` (`fault`)                                                                     | `unsupported` (pas de WebCodecs ou d'`AudioWorklet`, aucune piste décodable), `decoder`, `state`, `limit` — `FormatError` à part                                                                                          |
-| `blobByteSource(blob)` → `IByteSource`                                                               | un `Blob` ou un `File` lu par tranches (`slice`)                                                                                                                                                                          |
-| `decodedOrder(track)` → `{ order, perm }`                                                            | l'ordre des canaux à la sortie du décodeur, et la permutation vers celui de Chromium                                                                                                                                      |
-| `containerWorkletMain`, `containerWorkletSource`, `CONTAINER_PROCESSOR`, `halfTaps`, `HALF_TAPS`     | le processeur de lecture (texte chargé par `blob:`, comme les vumètres) ; le rayon du filtre                                                                                                                              |
+| Export                                                                                                                     | Ce que c'est                                                                                                                                                                                                                                                              |
+| -------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `openContainerSource(source, { context, aheadS?, tracks?, signal?, demuxer?, video?, videoFrames? })` → `IContainerSource` | ouvre, décode la première fenêtre (2 s par défaut), charge le processeur ; rien ne sonne avant `play()`                                                                                                                                                                   |
+| `IContainerSource` : `play(at?)`, `pause()`, `seek(s)`, `close()`, `timeAt(t)`                                             | `info`, `tracks`, `skipped` (pistes écartées), `video` (l'image, `video: true`, sinon `null`), `duration`, `state`, `position`, `buffered`, `on("state" \| "error", fn)` ; `play(at)` : pas avant l'instant `at` du contexte (départ programmé, au quantum de rendu près) |
+| `IContainerTrack`                                                                                                          | `id`, `node`, `label?`, `language?` (tel que le fichier le dit), `layout`, `channels`, `sampleRate`, `codec`, `order`, `track`                                                                                                                                            |
+| `ContainerSourceState`                                                                                                     | `paused` → `waiting` (données en route) ↔ `playing` → `ended` ; `error`, `closed`                                                                                                                                                                                         |
+| `ContainerSourceError` (`fault`)                                                                                           | `unsupported` (pas de WebCodecs ou d'`AudioWorklet`, aucune piste décodable), `decoder`, `state`, `limit` — `FormatError` à part                                                                                                                                          |
+| `blobByteSource(blob)` → `IByteSource`                                                                                     | un `Blob` ou un `File` lu par tranches (`slice`)                                                                                                                                                                                                                          |
+| `decodedOrder(track)` → `{ order, perm }`                                                                                  | l'ordre des canaux à la sortie du décodeur, et la permutation vers celui de Chromium                                                                                                                                                                                      |
+| `IContainerVideo` (`video: true`) : `image`, `width`, `height`, `track`, `thumbnail(canvas, everyMs?)`, `failed`           | l'image du fichier sur l'horloge de son son : `mixer.add(id, src.video.image)` ; une vignette de tête dessinée au plus 4 fois par s ; `failed` : le décodeur d'image en erreur, le son continue                                                                           |
+| `containerWorkletMain`, `containerWorkletSource`, `CONTAINER_PROCESSOR`, `halfTaps`, `HALF_TAPS`                           | le processeur de lecture (texte chargé par `blob:`, comme les vumètres) ; le rayon du filtre                                                                                                                                                                              |
+
+- **L'image du fichier (`video: true`), sur l'horloge de SON son.** La piste vidéo est lue par le
+  MÊME lecteur que le son, décodée par `VideoDecoder` (W3C WebCodecs §4), et chaque image part au
+  mélangeur à l'instant où le graphe calcule son son (`timeAt(graphTimeAt(ctx, now))`, l'heure dont
+  la prise REC date ses images) : pas de `<video>`, pas de seconde horloge, l'image ne peut pas
+  dériver du son. Au plus `videoFrames` (4) images décodées d'avance, anneau fixe, chaque
+  `VideoFrame` fermée sur tous les chemins ; une image non voulue (ni antenne ni PRÊT) n'est pas
+  poussée. Le saut montre l'image EXACTE (les images décodées depuis l'image clé, avant le point,
+  fermées sans être montrées) ; à l'arrêt, la dernière image tient. Le début de présentation de la
+  vidéo (`elst`, `IVideoTrack.startTicks`) est appliqué. Le code n'est chargé que si l'on demande
+  l'image : une source son seul ne paie rien (budget de l'entrée inchangé). Mesuré au banc Chrome
+  (H.264 à images B + AAC) : écart son rendu − image poussée de −2,7 à +10,7 ms, médiane 0. Pas
+  encore : la rotation, le désentrelacement, un fichier sans aucune piste son.
+
+  ```ts
+  const src = await openContainerSource(file, { context: ctx, video: true });
+  if (src.video !== null) mixer.add("fichier", src.video.image);
+  src.video?.thumbnail(headCanvas); // la vignette de la tête de tranche
+  ```
 
 - **Un compteur commun.** UN `AudioWorklet` à N sorties (une par piste) lit toutes les pistes sur
   le compteur de trames du contexte, dans le même appel de `process` (Web Audio §1.32) : deux pistes

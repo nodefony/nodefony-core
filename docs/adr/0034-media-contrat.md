@@ -2117,6 +2117,44 @@ Banc : Chrome 158 sans tête (macOS), Node 26 pour le processeur seul.
   image se calera sur `timeAt`). Les nœuds doivent mener à la destination :
   le processeur n'est tiré que par elle.
 
+#### L'image d'un fichier, sur l'horloge de son son [mesuré le 2026-12-17]
+
+`openContainerSource(source, { context, video: true })` lit aussi la
+première piste vidéo que WebCodecs décode, par le MÊME lecteur que le son
+(une boucle, un `samples()`), et la rend en `video.image`, une source du
+mélangeur (D16). Choix et raisons :
+
+- **L'horloge du son, pas un `<video>`** : chaque image part à l'instant
+  de `performance` où le graphe calcule son son, `timeAt(graphTimeAt(ctx,
+now))` — la définition dont la prise REC date ses images et que le pont
+  du son du direct emploie. Une seule lecture du fichier, une seule
+  horloge : l'image ne peut pas dériver. Un `<video>` à côté aurait été une
+  seconde lecture et une seconde horloge à recaler.
+- **Le coût borné** : `VideoDecoder` (W3C WebCodecs §4, matériel quand le
+  navigateur le peut) ; au plus 4 images décodées d'avance (`videoFrames`),
+  dans un anneau fixe ; on ne donne à décoder que tant que `images +
+decodeQueueSize < 4` (l'évènement `dequeue` relance). Un minuteur réarmé
+  à l'échéance de l'image suivante (≤ 100 ms ; 250 ms à l'arrêt) : pas de
+  boucle de rendu. Une image non voulue n'est pas poussée ; la vignette
+  d'une tête de tranche est dessinée au plus 4 fois par s.
+- **Le saut exact** : décodage depuis l'image clé, les images d'avant le
+  point fermées sans être montrées ; à l'arrêt, l'image n'est donnée que
+  lorsque la suivante est là (ou que plus rien ne vient).
+- **Le début de présentation** : la liste de montage de la vidéo (les
+  images de retard d'un encodage à images B) est rendue par le lecteur MP4
+  en `IVideoTrack.startTicks`, appliquée ici, réécrite par l'écrivain MP4.
+- **Zéro coût sans image** : le code est chargé à la demande ; le budget de
+  l'entrée (5 Ko) ne bouge pas, une source son seul ne lit pas un octet
+  d'image.
+- **Mesures** : banc Chrome (H.264 320 × 180 à 25 i/s, images B, AAC),
+  1,5 s de lecture : 37 à 38 images, écart son rendu − image poussée de
+  −2,7 à +10,7 ms (médiane 0), saut à l'arrêt à 2,52 s : UNE image
+  poussée, l'exacte. Node (faux décodeur) : images vivantes bornées, toutes
+  fermées (fin, saut, erreur), aucune image poussée non voulue.
+- **[NV] restants** : Safari, Firefox ; la rotation (`rotation`) ; une
+  piste à trames (`interlaced: "fields"`, rendue telle que décodée) ; un
+  fichier sans piste son ; le coût sur Pi 3.
+
 #### Les sous-titres : une piste texte [décidé par l'auteur le 2026-12-11 ; à ajuster au développement]
 
 **Le besoin** : un enregistrement de la console porte vidéo, son et
