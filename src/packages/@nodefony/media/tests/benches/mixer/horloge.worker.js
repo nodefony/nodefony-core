@@ -2,7 +2,11 @@
 // dans un Worker : le retard de chaque tic sur son échéance, par phase de
 // l'onglet (dite par la page). Rendu à « stop ».
 const now = () => performance.timeOrigin + performance.now();
-const late = { visible: [], cachée: [] };
+// Préalloué : 25 tics/s pendant 2 h au plus.
+const CAP = 25 * 7200;
+const buf = new Float64Array(CAP);
+const hid = new Uint8Array(CAP);
+let n = 0;
 let phase = "visible";
 let period = 40;
 let next = 0;
@@ -11,13 +15,18 @@ let running = false;
 const tick = () => {
   if (!running) return;
   const t = now();
-  late[phase].push(t - next);
+  if (n < CAP) {
+    buf[n] = t - next;
+    hid[n] = phase === "cachée" ? 1 : 0;
+    n++;
+  }
   next += period;
   if (t - next > period) next = t + period;
   timer = setTimeout(tick, Math.max(0, next - t));
 };
 self.addEventListener("message", ({ data }) => {
-  if (data.t === "start") {
+  if (data.t === "ping") self.postMessage({ epoch: now() }, []);
+  else if (data.t === "start") {
     period = data.period;
     phase = data.phase;
     running = true;
@@ -27,6 +36,9 @@ self.addEventListener("message", ({ data }) => {
   else if (data.t === "stop") {
     running = false;
     clearTimeout(timer);
+    const late = { visible: [], cachée: [] };
+    for (let i = 0; i < n; i++)
+      (hid[i] === 1 ? late.cachée : late.visible).push(buf[i]);
     self.postMessage({ late }, []);
   }
 });

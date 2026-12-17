@@ -3867,11 +3867,77 @@ Ce qu'on en tire :
   vrai mélangeur ; Mac au calme (`uptime` d'abord), puis Pi HDMI, Bluetooth,
   Safari ; écart d'époque page / Worker.
 
+#### Le banc refait [Mac Intel i9-8950HK, Chrome 159, sortie intégrée 48 kHz, le 2026-12-17]
+
+Le banc corrigé d'après la revue : contexte de la console (`"playback"`), un
+son à −50 dBFS (une page qui joue du son), relevés préalloués, sauts jugés
+sur le bruit mesuré (MAD), pente Theil-Sen par segment entre sauts, résidus
+publiés, compteurs de coupures de Chrome (`AudioContext.playbackStats`,
+présent dans Chrome 159), écart d'époque page / Worker, mélangeur de la lib
+avec deux sources 1080p. Puis trois passes de 5 min pour isoler la cause des
+sauts. Charge : 6,1 au départ de la longue passe (signalée), 2,6 à 3,7
+ensuite.
+
+| Passe                                                  | Sauts (trame sortie)                   | Bruit σ d'un relevé | Dérive                                                             | Coupures (`playbackStats`)     |
+| ------------------------------------------------------ | -------------------------------------- | ------------------- | ------------------------------------------------------------------ | ------------------------------ |
+| `s=1800`, `"playback"`, −50 dBFS (caché à mi-parcours) | **0 en 30 min**                        | 0,06 ms             | **+18,3 ppm** (quartiles 18,1 / 18,5), 66 ms/h ; résidus ≤ 0,34 ms | 0                              |
+| `s=300`, `"interactive"`, −50 dBFS                     | 0                                      | 0,06 ms             | +19,5 ppm (19,2 / 19,8)                                            | 0                              |
+| `s=300`, `"interactive"`, **muet** (`tone=off`)        | **9, −210 ms au total** (de 4 à 96 ms) | **0,57 ms**         | indéterminée (−11 / +2)                                            | 0, mais 225 s comptées sur 300 |
+| `s=300`, `"interactive"`, **−140 dBFS**                | **0**                                  | 0,06 ms             | +18,6 ppm (18,3 / 18,9)                                            | 0, 301,7 s comptées sur 300    |
+
+Et, sur la longue passe :
+
+- **`currentTime` avance par paquets** de la taille du tampon (21,3 ms en
+  `"playback"`) : relevé une fois par seconde, il « saute » de −18 à −20 ms
+  toutes les 8 s environ (312 sauts apparents). Il ne se **lit** pas comme une
+  horloge ; seul `getOutputTimestamp` est lisse. Il reste l'échelle où l'on
+  **programme** (`AudioParam`, `start(at)`), exacte à l'échantillon.
+- **Latence en `"playback"`** : 21,3 ms (base) + 48 ms (sortie), fixe.
+- **Minuteurs de la page, onglet caché, page qui joue du son** : médiane
+  0,4 ms, pire 2,2 ms — **pas bridés**. Muette, ils le sont (960 ms).
+- **Sortie calée actuelle (8055812)** : fin de transition à **15-16 ms** de
+  la cible, visible comme caché (le tic suivant du mélangeur).
+- **Tics du Worker** : médiane 3-4 ms, pire 19 ms ; **vrai mélangeur** :
+  1 tic en retard sur 11 243.
+- **Époque page / Worker** : 0 à 0,05 ms d'écart (aller-retour ≤ 0,1 ms).
+- `playbackStats` a cessé de compter quand l'onglet a été caché (901 s sur
+  1 800) [observé, non expliqué].
+
+Ce qu'on en tire :
+
+- **La dérive est établie** : ≈ **+18 à +19 ppm** sur ce Mac, ≈ 66 ms par
+  heure, stable sur trois passes. Elle justifie l'asservissement ; les
+  premières valeurs (−756, ±12 ppm) étaient des sauts et du bruit.
+- **Les sauts venaient du silence, pas du rendu.** Un graphe qui ne sort que
+  des zéros exacts : Chrome ne compte plus le temps de lecture (225 s sur
+  300), le bruit du relevé décuple, l'horloge saute de dizaines de ms ; aucune
+  coupure n'est comptée. Interprétation probable : Chrome **suspend la vraie
+  sortie** pendant un silence numérique et fait tourner le graphe sur un
+  minuteur, puis rebascule (un « suspendeur de silence » dans Chromium [NV,
+  code non relu]). Un signal à **−140 dBFS** — sous le pas d'un
+  convertisseur 24 bits, donc **muet à la sortie** — suffit à l'empêcher :
+  zéro saut.
+- **Décision qui en découle** : la régie pose une **porteuse inaudible**
+  (−140 dBFS) sur la sortie principale tant que l'horloge de régie est la
+  carte son. Elle ne s'entend pas, ne coûte qu'un nœud natif, et garde
+  l'horloge lisse même quand le programme est muet (une régie d'image sans
+  son, un silence avant l'antenne). Un **réglage** de la lib (rien n'est
+  interdit), actif par défaut ; à vérifier : Safari, le Pi, une interface
+  externe.
+- **Une page qui joue du son n'est pas bridée**, même cachée : le pire cas
+  de la première passe (58,5 s) était celui d'une page muette. Les gestes
+  datés restent dans le Worker : la porteuse est sous le seuil où Chrome
+  tient la page pour « audible » [NV], et les 15-16 ms d'erreur de la sortie
+  calée viennent du tic du mélangeur, pas du minuteur.
+- **L'asservissement** : bruit 0,06 ms sur la trame sortie ; le seuil
+  `max(3 ms, 4 σ)` des précisions vaut donc 3 ms. Sans silence, aucun saut
+  en 40 min de mesure : RECALAGE sera rare sur ce Mac.
+
 #### Dans quel ordre (une étape, un module)
 
-1. Le banc « horloge » (mesures ci-dessus) : le « avant ». **Écrit** ;
-   minuteurs mesurés ; **à refaire** sur le contexte de la console (voir
-   « Banc à refaire »), puis Pi, Bluetooth, Safari ; mesures de perf « avant »
+1. Le banc « horloge » (mesures ci-dessus) : le « avant ». **Écrit, refait
+   et mesuré au Mac** (dérive +18 ppm, sauts dus au silence, porteuse
+   inaudible) ; reste Pi HDMI, Bluetooth, Safari ; mesures de perf « avant »
    de la revue (G, n° 1 à 5).
 2. a. Lib : `IRegieClock` **seul** (temps de régie, échantillonneur unique)
    nourrit la prise, les sources et le mélangeur, **sans changer le
@@ -3907,7 +3973,7 @@ la liste est dans la revue, elle fait foi.
 
 **Validée par l'auteur le 2026-12-17** (« […] »), puis amendée le même jour d'après la revue critique (« […] »). **Questions ouvertes** : l'origine du timecode par
 défaut (départ du son ou heure du jour) ; les seuils d'alerte et
-d'asservissement (d'après le banc refait) ; la forme du fil de temps et de
+d'asservissement (bruit mesuré au Mac : 0,06 ms) ; la forme du fil de temps et de
 la tuile (maquette) ; la prise pendant une suspension (trou, ou silence).
 
 ## Capture minimale de la voix (exigée par #624 pour la transcription, Epic #621) [conçu, non instruit ici]

@@ -3,19 +3,22 @@
 // sortie son (Chrome lancé SANS les drapeaux qui empêchent de brider un
 // onglet caché : on mesure le navigateur tel qu'il est).
 //
-//  - dérive : la carte son contre l'horloge système, en ppm — couples
-//    (`contextTime`, `performanceTime`) de `getOutputTimestamp()` une fois
-//    par seconde, droite des moindres carrés ; écart à la droite, sauts ;
-//    latences de sortie (`baseLatency`, `outputLatency`), min et max ;
+//  - dérive : la carte son contre l'horloge système — couples
+//    (`contextTime`, `performanceTime`) de `getOutputTimestamp()` (trame
+//    SORTIE) et (`currentTime`, `performance.now()`) (trame CALCULÉE), une
+//    fois par seconde ; sauts détectés sur le bruit mesuré (MAD), pente
+//    robuste (Theil-Sen) par segment entre sauts, résidus publiés ;
+//  - les compteurs de coupures du navigateur, s'il en a (`playbackStats`) :
+//    la preuve qu'un saut est un calage du rendu ;
 //  - tics : le minuteur d'un mélangeur (même boucle que `core.ts`, 40 ms),
-//    dans un Worker et dans la page : retard de chaque tic sur son échéance ;
-//  - sortie calée telle qu'écrite à l'étape 4 (8055812) : un minuteur de la
-//    page vise le départ d'un AUTO de 1 s, le mélangeur de la lib le joue ;
-//    l'erreur de départ du minuteur et l'erreur de FIN de la transition (la
-//    prise du mélangeur, `take`), sur l'horloge audio.
+//    dans un Worker et dans la page ; écart d'époque page / Worker ;
+//  - sortie calée telle qu'écrite à l'étape 4 (8055812), sur le mélangeur de
+//    la lib (deux sources 1080p) : erreur de départ et de FIN.
 //
-// Tout est rangé par phase : « visible », puis « cachée » quand run.mjs ouvre
-// un onglet devant (à mi-parcours). Requête : s=<durée en s> (défaut 60).
+// Requête : s=<durée en s> (défaut 60) ; hint=playback|interactive (défaut
+// playback, celui de la console, AudioSession.ts) ; tone=<dBFS>|off (défaut
+// −50 : un son que Chrome tient pour audible, presque inaudible — une page
+// muette est bridée plus fort, ADR D18) ; nohide (lu par run.mjs).
 import { createMixer, fromCanvas } from "#media/web/mixer";
 import { graphTimeAt } from "../../../src/web/engine/clock";
 import { query, stageCanvas, start, wait } from "./page";
@@ -42,88 +45,163 @@ function summary(xs: readonly number[]): Record<string, number | null> {
   };
 }
 
-interface IPair {
-  readonly phase: Phase;
-  /** `getOutputTimestamp()` : la trame SORTIE, et son instant système. */
-  readonly perfMs: number;
-  readonly ctxMs: number;
-  /** `currentTime` (la trame CALCULÉE) et `performance.now()` au même relevé. */
-  readonly nowMs: number;
-  readonly curMs: number;
+/** Les relevés, préalloués : aucune allocation pendant la mesure. */
+interface IPairs {
+  n: number;
+  readonly hidden: Uint8Array;
+  /** `getOutputTimestamp()` : instant système, instant audio (ms). */
+  readonly perf: Float64Array;
+  readonly ctx: Float64Array;
+  /** `performance.now()` et `currentTime` au même relevé (ms). */
+  readonly now: Float64Array;
+  readonly cur: Float64Array;
 }
-/** Un saut : l'horloge audio a avancé de plus ou de moins que le système, d'un relevé au suivant. */
-const JUMP_MS = 5;
+const pairsOf = (cap: number): IPairs => ({
+  n: 0,
+  hidden: new Uint8Array(cap),
+  perf: new Float64Array(cap),
+  ctx: new Float64Array(cap),
+  now: new Float64Array(cap),
+  cur: new Float64Array(cap),
+});
+
+const median = (xs: Float64Array | number[]): number => {
+  const s = Float64Array.from(xs).toSorted();
+  return s.length === 0 ? Number.NaN : s[s.length >> 1];
+};
+
 /**
- * La dérive d'une horloge audio contre le système, sur des couples (x =
- * système, y = audio) : la pente brute (moindres carrés), et la pente HORS
- * SAUTS (la somme des avancées des intervalles sans saut) — un quartz dérive
- * lentement ; un saut est autre chose (rendu qui cale, relevé faux).
+ * La dérive d'une horloge audio (y) contre le système (x), en ppm.
+ * 1. Les écarts d'un relevé au suivant, `e = Δy − Δx` ; leur bruit `σ`
+ *    estimé par la MAD (robuste aux sauts).
+ * 2. Un SAUT : `|e| > max(2 ms, 5 σ)`. Les segments entre deux sauts.
+ * 3. Pente commune robuste : médiane des pentes de toutes les paires d'un
+ *    même segment espacées d'au moins 60 s (Theil-Sen, le bruit d'un relevé
+ *    pèse peu sur 60 s). Incertitude : écart des pentes des quartiles.
+ * 4. Résidus à cette pente, par segment (ordonnée médiane).
  */
 function drift(
-  pairs: readonly IPair[],
-  x: (p: IPair) => number,
-  y: (p: IPair) => number,
+  P: IPairs,
+  xs: Float64Array,
+  ys: Float64Array,
   t0: number,
 ): Record<string, unknown> {
-  const n = pairs.length;
-  if (n < 3) return { n };
-  const first = pairs[0];
-  const x0 = x(first);
-  const y0 = y(first);
-  let sx = 0,
-    sy = 0,
-    sxx = 0,
-    sxy = 0;
-  for (const p of pairs) {
-    const dx = x(p) - x0;
-    const dy = y(p) - y0;
-    sx += dx;
-    sy += dy;
-    sxx += dx * dx;
-    sxy += dx * dy;
-  }
-  const a = (n * sxy - sx * sy) / (n * sxx - sx * sx);
-  let cleanX = 0;
-  let cleanY = 0;
+  const n = P.n;
+  if (n < 10) return { n };
+  const e = new Float64Array(n - 1);
+  for (let i = 1; i < n; i++)
+    e[i - 1] = ys[i] - ys[i - 1] - (xs[i] - xs[i - 1]);
+  const med = median(e);
+  const dev = new Float64Array(e.length);
+  for (let i = 0; i < e.length; i++) dev[i] = Math.abs(e[i] - med);
+  const sigma = 1.4826 * median(dev);
+  const thr = Math.max(2, 5 * sigma);
+  const cuts: number[] = [];
   const jumps: string[] = [];
   let jumpTotal = 0;
-  for (let i = 1; i < n; i++) {
-    const p = pairs[i];
-    const q = pairs[i - 1];
-    const dx = x(p) - x(q);
-    const dy = y(p) - y(q);
-    if (Math.abs(dy - dx) > JUMP_MS) {
-      jumpTotal += dy - dx;
-      if (jumps.length < 20)
+  const hist = {
+    "> 1 ms": 0,
+    "> 2,67 ms (1 bloc)": 0,
+    "> 5 ms": 0,
+    "> 10 ms": 0,
+  };
+  for (let i = 0; i < e.length; i++) {
+    const a = Math.abs(e[i]);
+    if (a > 1) hist["> 1 ms"]++;
+    if (a > 2.67) hist["> 2,67 ms (1 bloc)"]++;
+    if (a > 5) hist["> 5 ms"]++;
+    if (a > 10) hist["> 10 ms"]++;
+    if (a > thr) {
+      cuts.push(i + 1);
+      jumpTotal += e[i];
+      if (jumps.length < 40)
         jumps.push(
-          `${((x(p) - t0) / 1000).toFixed(1)} s (${p.phase}) : ${(dy - dx).toFixed(1)} ms sur ${dx.toFixed(0)} ms`,
+          `${((xs[i + 1] - t0) / 1000).toFixed(0)} s${P.hidden[i + 1] === 1 ? " (cachée)" : ""} : ${e[i].toFixed(1)} ms`,
         );
-    } else {
-      cleanX += dx;
-      cleanY += dy;
     }
   }
-  const ppm = (k: number): number => Math.round((k - 1) * 1e6 * 10) / 10;
+  // Segments [début, fin[ entre les sauts.
+  const bounds = [0, ...cuts, n];
+  const slopes: number[] = [];
+  const MIN_SPAN = 60_000;
+  for (let s = 0; s + 1 < bounds.length; s++) {
+    const a = bounds[s];
+    const b = bounds[s + 1];
+    for (let i = a; i < b; i++)
+      for (let j = i + 1; j < b; j++) {
+        const dx = xs[j] - xs[i];
+        if (dx >= MIN_SPAN) slopes.push((ys[j] - ys[i]) / dx);
+      }
+  }
+  if (slopes.length === 0)
+    return {
+      n,
+      "bruit σ (ms)": r2(sigma),
+      sauts: cuts.length,
+      "les sauts": jumps,
+      pente: "segments trop courts",
+    };
+  const sorted = Float64Array.from(slopes).toSorted();
+  const q = (f: number): number => sorted[Math.floor((sorted.length - 1) * f)];
+  const k = q(0.5);
+  const ppm = (v: number): number => Math.round((v - 1) * 1e6 * 10) / 10;
+  // Résidus par segment, à la pente commune.
+  const res: number[] = [];
+  for (let s = 0; s + 1 < bounds.length; s++) {
+    const a = bounds[s];
+    const b = bounds[s + 1];
+    const off: number[] = [];
+    for (let i = a; i < b; i++) off.push(ys[i] - k * xs[i]);
+    const c = median(off);
+    for (const o of off) res.push(Math.abs(o - c));
+  }
+  const rs = Float64Array.from(res).toSorted();
+  const rq = (f: number): number => r2(rs[Math.floor((rs.length - 1) * f)]);
   return {
     n,
-    secondes: Math.round((x(pairs.at(-1) as IPair) - x0) / 1000),
-    "ppm brut": ppm(a),
-    "ppm hors sauts": cleanX > 0 ? ppm(cleanY / cleanX) : null,
-    "ms/heure hors sauts":
-      cleanX > 0 ? Math.round((cleanY / cleanX - 1) * 3.6e6 * 10) / 10 : null,
-    sauts: jumps.length,
+    secondes: Math.round((xs[n - 1] - xs[0]) / 1000),
+    "bruit σ d'un relevé (ms, MAD)": r2(sigma),
+    "seuil de saut (ms)": r2(thr),
+    "|Δaudio − Δsystème| d'un relevé au suivant": hist,
+    sauts: cuts.length,
     "sauts, total (ms)": r2(jumpTotal),
     "les sauts": jumps,
+    "dérive (ppm, Theil-Sen par segment)": ppm(k),
+    "dérive, quartiles des pentes (ppm)": [ppm(q(0.25)), ppm(q(0.75))],
+    "dérive (ms/heure)": Math.round((k - 1) * 3.6e6 * 10) / 10,
+    "résidus (ms) méd / p99 / max": [rq(0.5), rq(0.99), rq(1)],
   };
+}
+
+/** Les compteurs de coupures du navigateur, s'il en a (noms selon la version). */
+function playbackStats(ctx: AudioContext): Record<string, unknown> | null {
+  const o = ctx as unknown as Record<string, unknown>;
+  for (const name of ["playbackStats", "playoutStats"]) {
+    const s = o[name];
+    if (typeof s === "object" && s !== null) {
+      const out: Record<string, unknown> = { api: name };
+      for (const key in s) {
+        const v = (s as Record<string, unknown>)[key];
+        if (typeof v === "number") out[key] = Math.round(v * 1000) / 1000;
+      }
+      return out;
+    }
+  }
+  return null;
 }
 
 start(async () => {
   const S = Number(query.get("s") ?? 60);
-  const ctx = new AudioContext({ latencyHint: "interactive" });
+  const hint = query.get("hint") === "interactive" ? "interactive" : "playback";
+  const toneQ = query.get("tone") ?? "-50";
+  const ctx = new AudioContext({ latencyHint: hint });
   await ctx.resume();
-  // Le graphe doit calculer : une source muette vers la sortie.
-  const silent = new ConstantSourceNode(ctx, { offset: 0 });
-  silent.connect(ctx.destination);
+  // Le graphe doit calculer : un son très faible (audible pour Chrome), ou
+  // une source muette (tone=off).
+  const level = toneQ === "off" ? 0 : 10 ** (Number(toneQ) / 20);
+  const silent = new OscillatorNode(ctx, { frequency: 440 });
+  const gain = new GainNode(ctx, { gain: level });
+  silent.connect(gain).connect(ctx.destination);
   silent.start();
   const events: string[] = [];
   const t0 = performance.now();
@@ -142,23 +220,31 @@ start(async () => {
   const audioNow = (): number => graphTimeAt(ctx, performance.now());
 
   // ── Dérive et latences, une fois par seconde ──
-  const pairs: IPair[] = [];
-  const base: number[] = [];
-  const out: number[] = [];
+  const cap = S + 60;
+  const pairs = pairsOf(cap);
+  const base = new Float64Array(cap);
+  const out = new Float64Array(cap);
+  let nLat = 0;
+  const stats0 = playbackStats(ctx);
   const sample = setInterval(() => {
     const t = ctx.getOutputTimestamp();
     const p = t.performanceTime ?? 0;
     const nowMs = performance.now();
-    if (p > 0)
-      pairs.push({
-        phase: phaseNow(),
-        perfMs: p,
-        ctxMs: (t.contextTime ?? 0) * 1000,
-        nowMs,
-        curMs: ctx.currentTime * 1000,
-      });
-    base.push(ctx.baseLatency * 1000);
-    out.push(ctx.outputLatency * 1000);
+    const i = pairs.n;
+    if (p > 0 && i < cap) {
+      pairs.hidden[i] = document.visibilityState === "hidden" ? 1 : 0;
+      pairs.perf[i] = p;
+      pairs.ctx[i] = (t.contextTime ?? 0) * 1000;
+      pairs.now[i] = nowMs;
+      pairs.cur[i] = ctx.currentTime * 1000;
+      pairs.n = i + 1;
+    }
+    if (nLat < cap) {
+      base[nLat] = ctx.baseLatency * 1000;
+      out[nLat] =
+        ("outputLatency" in ctx ? ctx.outputLatency : Number.NaN) * 1000;
+      nLat++;
+    }
   }, 1000);
 
   // ── Les tics d'un mélangeur : dans un Worker, et dans la page ──
@@ -168,10 +254,39 @@ start(async () => {
   const workerReport = new Promise<Record<Phase, number[]>>((resolve) =>
     worker.addEventListener(
       "message",
-      ({ data }: MessageEvent<{ late: Record<Phase, number[]> }>) =>
-        resolve(data.late),
+      ({ data }: MessageEvent<{ late?: Record<Phase, number[]> }>) => {
+        if (data.late !== undefined) resolve(data.late);
+      },
     ),
   );
+  // Écart d'époque page / Worker : allers-retours, le plus court fait foi.
+  const epoch = async (): Promise<Record<string, number>> => {
+    let best = Infinity;
+    let offset = Number.NaN;
+    for (let i = 0; i < 30; i++) {
+      const a = performance.timeOrigin + performance.now();
+      const w = await new Promise<number>((resolve) => {
+        const on = ({ data }: MessageEvent<{ epoch?: number }>): void => {
+          if (data.epoch === undefined) return;
+          worker.removeEventListener("message", on);
+          resolve(data.epoch);
+        };
+        worker.addEventListener("message", on);
+        worker.postMessage({ t: "ping" }, []);
+      });
+      const b = performance.timeOrigin + performance.now();
+      if (b - a < best) {
+        best = b - a;
+        offset = w - (a + b) / 2;
+      }
+      await wait(20);
+    }
+    return {
+      "aller-retour le plus court (ms)": r2(best),
+      "écart Worker − page (ms)": r2(offset),
+    };
+  };
+  const epochStart = await epoch();
   worker.postMessage({ t: "start", period: 40, phase: phaseNow() }, []);
   let pagePhase: Phase = phaseNow();
   const pageLate = byPhase();
@@ -199,11 +314,11 @@ start(async () => {
     return c;
   };
   const mixer = await createMixer({
-    canvas: stageCanvas(320, 180),
+    canvas: stageCanvas(1920, 1080),
     worker: true,
   });
-  mixer.add("a", fromCanvas(paint(stageCanvas(320, 180), "#c22")));
-  mixer.add("b", fromCanvas(paint(stageCanvas(320, 180), "#22c")));
+  mixer.add("a", fromCanvas(paint(stageCanvas(1920, 1080), "#c22")));
+  mixer.add("b", fromCanvas(paint(stageCanvas(1920, 1080), "#22c")));
   mixer.setDuration(1);
   // L'instant d'une prise : en s d'époque dans le Worker, en s de page sur place.
   const originMs = mixer.inWorker ? performance.timeOrigin : 0;
@@ -241,8 +356,10 @@ start(async () => {
   clearInterval(exits);
   ticking = false;
   clearTimeout(pageTimer);
+  const epochEnd = await epoch();
   worker.postMessage({ t: "stop" }, []);
   const workerLate = await workerReport;
+  const stats1 = playbackStats(ctx);
   worker.terminate();
   const stats = await mixer.stats();
   mixer.close();
@@ -256,20 +373,24 @@ start(async () => {
   return {
     navigateur: navigator.userAgent,
     "fréquence (Hz)": ctx.sampleRate,
-    "latence de base (ms)": summary(base),
-    "latence de sortie (ms)": summary(out),
+    contexte: `latencyHint ${hint}, son ${toneQ === "off" ? "muet" : `${toneQ} dBFS`}`,
+    "latence de base (ms)": summary(Array.from(base.subarray(0, nLat))),
+    "latence de sortie (ms)": summary(Array.from(out.subarray(0, nLat))),
     "dérive, trame sortie (getOutputTimestamp)": drift(
       pairs,
-      (p) => p.perfMs,
-      (p) => p.ctxMs,
+      pairs.perf,
+      pairs.ctx,
       t0,
     ),
     "dérive, trame calculée (currentTime)": drift(
       pairs,
-      (p) => p.nowMs,
-      (p) => p.curMs,
+      pairs.now,
+      pairs.cur,
       t0,
     ),
+    "coupures du navigateur (playbackStats), début → fin":
+      stats1 === null ? "absent de ce navigateur" : [stats0, stats1],
+    "époque Worker − page, début / fin": [epochStart, epochEnd],
     "tics Worker, retard (ms)": per(workerLate),
     "tics page, retard (ms)": per(pageLate),
     "sortie calée (8055812) — départ du minuteur, erreur (ms)": per(startErr),
