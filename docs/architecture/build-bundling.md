@@ -451,7 +451,10 @@ flowchart LR
   build en échec — jamais un second build pendant que le serveur importe `dist/`, que rolldown
   vide avant d'écrire.
 - **Le dossier `frontend/` est exclu de la surveillance** (`devWatch.ts#isIgnoredWatchPath`) : une modification
-  front ne doit surtout pas redémarrer le serveur, sinon on perd le HMR de Vite.
+  front ne doit surtout pas redémarrer le serveur, sinon on perd le HMR de Vite. Sauf sous `nodefony/`
+  (et le paquet `@nodefony/frontend`) : `nodefony/frontend/register…Entry.ts` est du code SERVEUR,
+  importé par `index.ts`. La règle est celle que `doctor` et le démarrage appliquent au même `dist/`
+  (`bundleSources.ts#isServerSourcePath`).
 - **Hors monorepo**, jamais turbo, qui n'a rien à ordonner. Mais un module LOCAL (`modules/<nom>`,
   né de `create module`) est un workspace que l'app charge par son `dist/` et laisse hors de son
   bundle : le superviseur le surveille et le rebâtit DANS son dossier, avec sa config

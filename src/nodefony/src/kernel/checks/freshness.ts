@@ -22,6 +22,13 @@
  * sens, et le dit dans son message.
  */
 import path from "node:path";
+import { liveSupervisorPid } from "../../service/dev/devProcess";
+import {
+  BUNDLE_SOURCE_ROOTS,
+  hasBuildScript,
+  isServerSourcePath,
+  newestBundleSource,
+} from "./bundleSources";
 import semver from "semver";
 import {
   existsSync,
@@ -32,7 +39,7 @@ import {
   statSync,
 } from "node:fs";
 import { formatDuration } from "./report";
-import { isSkippedDir, isTestFile } from "./walk";
+import { isSkippedDir } from "./walk";
 import { withoutComments } from "./sourceText";
 import { version as frameworkVersion } from "../../../package.json";
 import {
@@ -72,76 +79,6 @@ export interface IFreshnessResult {
    * il n'y a rien à comparer, et le silence ne vaut pas quitus.
    */
   notComparable: boolean;
-}
-
-/** Dossiers de sources d'une application, dans l'ordre où on les rencontre. */
-const SOURCES = ["nodefony", "src", "index.ts", "nodefony.config.ts", "env.ts"];
-
-/**
- * Ce fichier entre-t-il dans le build ?
- *
- * Un test n'y entre PAS : le bundler ne l'emporte pas, et le `dist/` n'a
- * aucune raison d'être plus récent que lui. Le compter faisait réclamer un
- * `npm run build` après chaque test écrit — un geste inutile, réclamé par un
- * outil de diagnostic, donc un outil qu'on apprend à ignorer.
- *
- * @param filePath - chemin relatif, écrit en `/`.
- * @returns `true` si une modification de ce fichier périme le build.
- */
-function isBuiltSource(filePath: string): boolean {
-  // Un `.d.ts` est PRODUIT par le build : plus récent que lui par
-  // construction, il ferait crier à chaque compilation. C'est la seule
-  // exclusion propre à ce contrôle.
-  if (!filePath.endsWith(".ts") || filePath.endsWith(".d.ts")) return false;
-  if (isTestFile(filePath)) return false;
-  // Le reste vient de la règle COMMUNE (`walk.ts`) : ce parcours ne peut pas
-  // lister les fichiers à sauter pour son compte — c'est ainsi qu'il s'est mis
-  // à compter les tests que les autres contrôles excluaient déjà.
-  return !filePath.split("/").some((segment) => isSkippedDir(segment));
-}
-
-/** La source la plus RÉCEMMENT modifiée sous un chemin, et laquelle. */
-function newestUnder(
-  root: string,
-  rel: string,
-): { mtime: number; file: string } {
-  const rien = { mtime: 0, file: "" };
-  const target = path.join(root, rel);
-  const stat = statSync(target, { throwIfNoEntry: false });
-  if (!stat) return rien;
-  if (stat.isFile())
-    return isBuiltSource(rel) ? { mtime: stat.mtimeMs, file: rel } : rien;
-  // Normaliser AVANT de filtrer : `readdirSync` rend `a\b` sous Windows, et
-  // un filtre écrit en `/` n'y mordrait pas.
-  const files = readdirSync(target, { recursive: true, encoding: "utf8" }).map(
-    (entry) => entry.split(path.sep).join("/"),
-  );
-  // Une unité de build IMBRIQUÉE (son `package.json` ET son script `build`)
-  // a son propre `dist/`, que {@link checkFrameworkBuild} juge : ses sources
-  // ne périment pas celui-ci. Vécu : dans un dépôt qui porte ses paquets sous
-  // `src/`, chaque source de `src/packages/@nodefony/http` était comparée au
-  // `dist/` de l'APPLICATION. Un module local sans script `build`, compilé par
-  // la racine, reste compté.
-  const nested: string[] = [];
-  for (const filePath of files) {
-    if (!filePath.endsWith("/package.json")) continue;
-    const dir = filePath.slice(0, -"/package.json".length);
-    if (dir.split("/").some((segment) => isSkippedDir(segment))) continue;
-    if (hasBuildScript(path.join(target, dir))) nested.push(`${dir}/`);
-  }
-  let found = rien;
-  for (const filePath of files) {
-    if (!isBuiltSource(filePath)) continue;
-    if (nested.some((d) => filePath.startsWith(d))) continue;
-    const s = statSync(path.join(target, filePath), { throwIfNoEntry: false });
-    if (s?.isFile() && s.mtimeMs > found.mtime) {
-      // Le FICHIER, pas la racine qui le contient : « `src` est plus récent
-      // que le build » n'apprend rien, et n'aide personne à comprendre
-      // pourquoi le contrôle crie.
-      found = { mtime: s.mtimeMs, file: `${rel}/${filePath}` };
-    }
-  }
-  return found;
 }
 
 /**
@@ -222,7 +159,7 @@ const FRONT_SOURCE_RE =
  */
 function declaredFrontendEntries(projectRoot: string): IFrontendEntry[] {
   const entries: IFrontendEntry[] = [];
-  for (const rel of SOURCES) {
+  for (const rel of BUNDLE_SOURCE_ROOTS) {
     const target = path.join(projectRoot, rel);
     const stat = statSync(target, { throwIfNoEntry: false });
     if (!stat) continue;
@@ -230,11 +167,7 @@ function declaredFrontendEntries(projectRoot: string): IFrontendEntry[] {
       ? [rel]
       : readdirSync(target, { recursive: true, encoding: "utf8" })
           .map((entry) => `${rel}/${entry.split(path.sep).join("/")}`)
-          .filter(
-            (f) =>
-              f.endsWith(".ts") &&
-              !f.split("/").some((segment) => isSkippedDir(segment)),
-          );
+          .filter((f) => isServerSourcePath(f, true));
     for (const file of files) {
       const full = path.join(projectRoot, file);
       // On OUVRE, on ne demande pas d'abord « est-ce un fichier ? » : entre la
@@ -344,25 +277,24 @@ export function checkFrontendBuild(projectRoot: string): IFreshnessFinding[] {
  * @param projectRoot - racine de l'application.
  * @param nodeVersion - version du runtime (injectée : une fonction qui lit
  *   `process.version` ne s'éprouve que sur la version qu'elle décrit).
+ * @param devSupervisorPid - PID du superviseur de développement VIVANT de
+ *   cette application, `null` s'il n'en tourne aucun ; constaté par son
+ *   pidfile quand l'appelant ne le donne pas. Il décide du geste : un `dist`
+ *   périmé sous un superviseur vivant veut dire un build en cours ou en échec,
+ *   et un second build lancé à côté doublerait le sien.
  * @returns les écarts, et si la comparaison a pu avoir lieu.
  */
 export function checkFreshness(
   projectRoot: string,
   nodeVersion: string = process.version,
+  devSupervisorPid: number | null = liveSupervisorPid(projectRoot),
 ): IFreshnessResult {
   const findings: IFreshnessFinding[] = [];
 
   const dist = path.join(projectRoot, "dist", "index.js");
   const distStat = statSync(dist, { throwIfNoEntry: false });
-  let plusRecente = 0;
-  let porteuse = "";
-  for (const rel of SOURCES) {
-    const when = newestUnder(projectRoot, rel);
-    if (when.mtime > plusRecente) {
-      plusRecente = when.mtime;
-      porteuse = when.file;
-    }
-  }
+  const { mtime: plusRecente, file: porteuse } =
+    newestBundleSource(projectRoot);
 
   if (plusRecente > 0 && !distStat) {
     findings.push({
@@ -375,13 +307,28 @@ export function checkFreshness(
     });
   } else if (distStat && plusRecente > distStat.mtimeMs) {
     const gap = formatDuration((plusRecente - distStat.mtimeMs) / 1000);
+    const changed =
+      `des sources ont changé APRÈS le dernier build (\`${porteuse}\` est ` +
+      `plus récent de ${gap} que \`dist/index.js\`)`;
     findings.push({
       kind: "dist-stale",
+      // Le geste dépend de qui tient le build : un superviseur vivant rebâtit à
+      // chaque modification, donc un écart persistant sous lui est un build en
+      // cours ou en échec — jamais une commande oubliée (#1288).
       message:
-        `des sources ont changé APRÈS le dernier build (\`${porteuse}\` est ` +
-        `plus récent de ${gap} que \`dist/index.js\`) : le runtime sert ` +
-        "encore l'ancien code — une route neuve répondra 404, un export retiré " +
-        "restera servi. → `npm run build`",
+        devSupervisorPid === null
+          ? `${changed} : le runtime sert encore l'ancien code — une route ` +
+            "neuve répondra 404, un export retiré restera servi. Aucun serveur " +
+            "de développement ne tourne ici pour le rebâtir (`nodefony " +
+            "development` le fait à chaque modification) : rebâtir avant de " +
+            "conclure ou de déployer. → `npm run build`"
+          : `${changed}, alors que le serveur de développement de cette ` +
+            `application tourne (pid ${devSupervisorPid}) : il rebâtit à chaque ` +
+            "modification, donc son build est en cours ou a ÉCHOUÉ — et tant " +
+            "qu'il n'aboutit pas, c'est l'ancien code qui est servi. Un `npm " +
+            "run build` lancé à côté doublerait le sien. → lire le terminal de " +
+            "`nodefony development` : attendre la fin du build, ou corriger " +
+            "l'erreur qu'il affiche",
       file: porteuse,
     });
   }
@@ -601,26 +548,6 @@ function estLie(filePath: string): boolean {
   }
 }
 
-/** Le manifeste du paquet déclare-t-il un script `build` ? Illisible → oui (on juge). */
-function hasBuildScript(dir: string): boolean {
-  try {
-    const pkg: unknown = JSON.parse(
-      readFileSync(path.join(dir, "package.json"), "utf8"),
-    );
-    if (typeof pkg !== "object" || pkg === null || !("scripts" in pkg))
-      return false;
-    const { scripts } = pkg;
-    return (
-      typeof scripts === "object" &&
-      scripts !== null &&
-      "build" in scripts &&
-      typeof scripts.build === "string"
-    );
-  } catch {
-    return true;
-  }
-}
-
 /**
  * Les paquets `@nodefony/*` LIÉS dont le build manque ou date d'avant les sources.
  *
@@ -676,15 +603,7 @@ export function checkFrameworkBuild(projectRoot: string): IFreshnessFinding[] {
     const dist = statSync(path.join(actual, "dist", "index.js"), {
       throwIfNoEntry: false,
     });
-    let plusRecente = 0;
-    let porteuse = "";
-    for (const rel of SOURCES) {
-      const when = newestUnder(actual, rel);
-      if (when.mtime > plusRecente) {
-        plusRecente = when.mtime;
-        porteuse = when.file;
-      }
-    }
+    const { mtime: plusRecente, file: porteuse } = newestBundleSource(actual);
     if (plusRecente === 0) continue; // aucune source : rien à comparer
     if (!dist) {
       findings.push({

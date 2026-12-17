@@ -10,9 +10,10 @@
  * RÉ-EXPORTE, donc tout consommateur existant garde son import.
  */
 
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
+import { newestBundleSource } from "../../kernel/checks/bundleSources";
 import { turboVerbosityArgs } from "./turboFreeze";
 
 /**
@@ -210,18 +211,19 @@ export function resolveLocalBin(
 
 /**
  * `true` si le `dist/index.js` de l'application est absent, bâti pour la
- * production (sans sourcemaps), ou plus ancien qu'une de ses sources : fichiers
- * racine (`index.ts`, `nodefony.config.ts`, `env.ts`) et sources de l'app sous
- * `nodefony/` et `config/`.
+ * production (sans sourcemaps), ou plus ancien qu'une de ses sources serveur.
+ *
+ * Les sources sont celles que `doctor` compare au même `dist` — la règle est
+ * UNE, `kernel/checks/bundleSources.ts#newestBundleSource` : fichiers racine,
+ * `nodefony/`, `config/`, `src/`, tests, `.d.ts` et sources client exclus.
+ * Deux listes avaient divergé : le démarrage comptait les tests et ignorait
+ * `src/`, `doctor` l'inverse. `modules/` n'y est PAS : un module local est
+ * hors du bundle de l'app, sa fraîcheur se juge sur SON dist.
  *
  * La règle vaut DANS le dépôt du framework comme dans une application
  * autonome : l'app racine du dépôt n'est pas un workspace turbo, `turbo run
- * build` ne la couvre donc pas. Restreinte aux trois fichiers racine, elle
- * laissait une config éditée serveur arrêté (`nodefony/config/security.ts`)
- * démarrer sur l'ancien `dist`, sans un mot. `modules/` n'y est PAS : un
- * module local est hors du bundle de l'app, sa fraîcheur se juge sur SON dist.
- * Une app est petite : la marche récursive coûte quelques stats, une fois, au
- * boot.
+ * build` ne la couvre donc pas. Une app est petite, et le parcours est élagué :
+ * quelques stats, une fois, au boot.
  *
  * @param cwd - la racine de l'application.
  * @returns `true` s'il faut rebâtir.
@@ -238,36 +240,5 @@ export function isRootDistStale(cwd: string): boolean {
   } catch {
     return true;
   }
-  const newer = (p: string): boolean => {
-    try {
-      return statSync(p).mtimeMs > distMtime;
-    } catch {
-      return false;
-    }
-  };
-  if (
-    ["index.ts", "nodefony.config.ts", "env.ts"].some((src) =>
-      newer(path.join(cwd, src)),
-    )
-  ) {
-    return true;
-  }
-  // `nodefony` porte `nodefony/config/` ; `config` racine n'est gardé que pour
-  // l'existant.
-  for (const dirName of ["nodefony", "config"]) {
-    const dir = path.join(cwd, dirName);
-    if (!existsSync(dir)) continue;
-    try {
-      for (const entry of readdirSync(dir, {
-        withFileTypes: true,
-        recursive: true,
-      })) {
-        if (!entry.isFile() || !entry.name.endsWith(".ts")) continue;
-        if (newer(path.join(entry.parentPath, entry.name))) return true;
-      }
-    } catch {
-      // dossier illisible → ne bloque pas la détection
-    }
-  }
-  return false;
+  return newestBundleSource(cwd).mtime > distMtime;
 }

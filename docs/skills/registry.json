@@ -6629,8 +6629,8 @@
       ],
       "description": "Kit de dev du CŒUR backend de Nodefony : core (`nodefony`), `@nodefony/http` (pipeline, serveurs, WS, sessions), `@nodefony/framework` (Router, Controller, décorateurs) et les modules (services, stores, ORM). À charger DÈS qu'une tâche va ÉDITER du code backend, avant la première modification : porte les règles absolues (perf-mémoire, TS strict, lazy alloc, cleanup listeners, ALS), les conventions de structure/config, les recettes vérifiées au source, les gotchas et les RFC hors ligne. Déclencheurs : \"modifier du code backend\", \"coder dans le kernel\", \"toucher au cœur ou au pipeline\", \"créer un service injectable/module/controller\", \"commande CLI\", \"entité/repository/adapter ORM\", \"store et pagination\", \"listPage/contrat IPage\", \"endpoint HTTP/WS ou data plane admin\", \"décorateur route\", \"@IsGranted/@Idempotent\", \"realtime/WebSocket\", \"service gRPC\", \"firewall\", \"certificats TLS\", \"structure d'un module\", \"defineConfig\", \"découper un gros fichier\", \"où brancher ce comportement ?\".",
       "cost": {
-        "bodyLines": 441,
-        "approxTokens": 10650
+        "bodyLines": 443,
+        "approxTokens": 10690
       },
       "requires": [],
       "resources": {
@@ -6728,7 +6728,7 @@
           {
             "key": "corps < 500 lignes",
             "ok": true,
-            "detail": "441",
+            "detail": "443",
             "advisory": true
           }
         ]
@@ -14314,7 +14314,7 @@
       "name": "nodefony-dev",
       "summary": "Conduit une tâche de développement de bout en bout dans une application Nodefony — comprendre le code en place, choisir la bonne façade, générer plutôt qu'écrire à la main, retrouver la référence installée qu'une recherche ordinaire ne voit pas, puis prouver que c'est fait — et se charge AVANT la première modification, quelle que soit la tâche.",
       "family": "Autres",
-      "version": "1.4.2",
+      "version": "1.4.3",
       "keywords": [],
       "triggers": [
         "je veux ajouter une fonctionnalité",
@@ -14334,8 +14334,8 @@
       ],
       "description": "Conduit une tâche de développement de bout en bout dans une application Nodefony — comprendre le code en place, choisir la bonne façade, générer plutôt qu'écrire à la main, retrouver la référence installée qu'une recherche ordinaire ne voit pas, puis prouver que c'est fait — et se charge AVANT la première modification, quelle que soit la tâche. Les gestes spécialisés ont leur propre skill (ressource REST, service, canal temps réel, garde de route, migration de schéma, écran vu au navigateur) ; celui-ci porte la conduite commune, les pièges du serveur et du front, et dit lequel prendre. Déclencheurs : \"je veux ajouter une fonctionnalité\", \"comment on code dans ce framework\", \"par où je commence\", \"où est la doc de ça\", \"comment ça marche ici\", \"avant de coder\", \"est-ce que j'écris ça à la main\", \"comment vérifier que c'est bon\", \"mon changement est-il fini\", \"je ne trouve rien sur ce sujet\", \"ce n'est pas documenté\", \"je touche au frontend\", \"mon composant charge des données\", \"mon écran n'affiche rien\".",
       "cost": {
-        "bodyLines": 523,
-        "approxTokens": 9214
+        "bodyLines": 530,
+        "approxTokens": 9342
       },
       "requires": [],
       "resources": {
@@ -14447,7 +14447,7 @@
           {
             "key": "corps < 500 lignes",
             "ok": false,
-            "detail": "523",
+            "detail": "530",
             "advisory": true
           }
         ]
