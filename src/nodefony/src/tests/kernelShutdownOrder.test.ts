@@ -74,6 +74,24 @@ describe("Arrêt du noyau — onTerminate dans l'ordre inverse (ADR-0027 D3)", (
     assert.deepStrictEqual(codes, [0]);
   });
 
+  it("noyau embarqué (ownsProcess = false) : l'arrêt se déroule, le process n'est pas terminé", async () => {
+    const k = mkKernel();
+    k.ownsProcess = false;
+    let drained = false;
+    let terminated = false;
+    k.once("onDrain", () => {
+      drained = true;
+    });
+    k.once("onTerminate", () => {
+      terminated = true;
+    });
+    const result = await k.terminate(0);
+    assert.strictEqual(result, k);
+    assert.strictEqual(drained, true, "onDrain doit partir");
+    assert.strictEqual(terminated, true, "onTerminate doit partir");
+    assert.deepStrictEqual(codes, [], "aucune sortie de process demandée");
+  });
+
   it("un à la fois : un écouteur asynchrone finit avant que le précédent inscrit commence", async () => {
     const k = mkKernel();
     const order: string[] = [];

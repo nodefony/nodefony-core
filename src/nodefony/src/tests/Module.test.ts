@@ -594,10 +594,21 @@ describe("Module — addCommand()", () => {
     assert.throws(() => mod.addCommand(class {} as any), /Kernel not ready/);
   });
 
-  it("kernel réel sans cli → throw 'Kernel not ready'", () => {
+  it("noyau sans ligne de commande (embarqué) → commande non enregistrée, sans lever", () => {
     const { mod } = makeModuleWithKernel("cmd-real-kernel");
-    // kernel.cli = null → mod.kernel.cli = null → throw
-    assert.throws(() => mod.addCommand(class {} as any), /Kernel not ready/);
+    // kernel.cli = null : aucune CLI où monter la commande. Le refuser faisait
+    // échouer le chargement de tout module qui en déclare une (#1280).
+    let built = false;
+    const result = mod.addCommand(
+      class {
+        constructor() {
+          built = true;
+        }
+      } as any,
+    );
+    assert.strictEqual(result, undefined);
+    assert.strictEqual(built, false, "la commande ne doit pas être construite");
+    assert.deepStrictEqual(Object.keys(mod.commands), []);
   });
 });
 

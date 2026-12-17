@@ -675,20 +675,29 @@ class Module<TConfig = Record<string, unknown>>
   /**
    * Enregistre une commande CLI custom rattachée à ce module.
    *
-   * Pattern legacy `nodefony <name>:<action>` (ex: `nodefony users:add`). Le {@link CliKernel}
-   * doit être disponible (sinon throw `Kernel not ready`). En mode cluster worker, exceptions
-   * non-primary sont silencieusement avalées (retour `void`).
+   * Pattern legacy `nodefony <name>:<action>` (ex: `nodefony users:add`). En mode cluster
+   * worker, exceptions non-primary sont silencieusement avalées (retour `void`).
+   *
+   * Un noyau sans ligne de commande — noyau EMBARQUÉ, le harnais de test HTTP
+   * (`@nodefony/framework/testing`) — n'a aucun `CliKernel` où monter la
+   * commande : elle n'est pas enregistrée (`void`), et le module se charge.
+   * Le refuser faisait échouer le chargement de TOUT module qui déclare une
+   * commande dans son constructeur, soit la plupart.
    *
    * @param cliCommand - constructeur de la commande (extends `Command`).
-   * @returns instance de la commande enregistrée OU `void` si worker secondaire.
-   * @throws `Error("Kernel not ready")` si `kernel.cli` n'est pas instancié.
+   * @returns instance de la commande enregistrée OU `void` (worker secondaire,
+   *   noyau sans ligne de commande).
+   * @throws `Error("Kernel not ready")` si le module n'a pas de kernel — le
+   *   signe d'une seconde copie du paquet `nodefony` (cf `Service`).
    */
   public addCommand(
     cliCommand: new (cli: CliKernel) => Command,
   ): Command | void {
-    if (this.kernel?.cli) {
+    const kernel = this.kernel;
+    if (!kernel) throw new Error(`Kernel not ready`);
+    if (kernel.cli) {
       try {
-        const command = new cliCommand(this.kernel.cli as CliKernel);
+        const command = new cliCommand(kernel.cli as CliKernel);
         this.commands[command.name] = command;
         return command;
       } catch (e) {
@@ -699,7 +708,6 @@ class Module<TConfig = Record<string, unknown>>
         }
       }
     }
-    throw new Error(`Kernel not ready`);
   }
 
   /**

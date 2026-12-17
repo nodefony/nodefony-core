@@ -14,7 +14,7 @@
 | --- | ---: |
 | Infrastructure | 14 |
 | Interrupteur de coût | 9 |
-| Décor de banc | 46 |
+| Décor de banc | 47 |
 | Runtime produit | 103 |
 
 ## Décor de banc
@@ -123,6 +123,12 @@ rien : elle change ce qui est EXÉCUTÉ.
 | `NF_DB_OUTAGE_MYSQL_CONTAINER` | Nom du conteneur MySQL que le banc a le droit d'ARRÊTER pour éprouver une coupure réelle. | nom docker | Le banc de coupure MySQL est SAUTÉ. |
 | `NF_DB_OUTAGE_PG_CONTAINER` | Nom du conteneur PostgreSQL que le banc a le droit d'ARRÊTER pour éprouver une coupure réelle. | nom docker | Le banc de coupure PostgreSQL est SAUTÉ. |
 
+### harnais HTTP en processus
+
+| Variable | Rôle | Valeurs | Absente ⇒ |
+| --- | --- | --- | --- |
+| `NF_HARNESS_PROBE` | Sonde du test du harnais HTTP en processus (`framework/…/integration/httpHarness.test.ts`) : l'option `env` la pose avant le démarrage, `close()` doit la retirer. | `posée` — valeur fixée par le test lui-même | État NORMAL hors du test : il la retire avant de démarrer, et vérifie qu'elle a disparu après `close()`. Rien ne saute sans elle. |
+
 ### notice des variables d'environnement
 
 | Variable | Rôle | Valeurs | Absente ⇒ |
@@ -202,8 +208,8 @@ Ce relevé donne le premier site de lecture, pour y aller directement.
 | `NF_BENCH_AUDIT_NOMINAL` | `src/packages/@nodefony/http/nodefony/service/http-kernel.ts:320` |
 | `NF_BENCH_ROUTE` | `src/modules/test/index.ts:124` |
 | `NF_BIND_ALL` | `scripts/test/test-all.ts:872` |
-| `NF_BOOT_TIMEOUT_MS` | `src/nodefony/src/kernel/Kernel.ts:3285` |
-| `NF_BOOT_WARN_MS` | `src/nodefony/src/kernel/Kernel.ts:3297` |
+| `NF_BOOT_TIMEOUT_MS` | `src/nodefony/src/kernel/Kernel.ts:3298` |
+| `NF_BOOT_WARN_MS` | `src/nodefony/src/kernel/Kernel.ts:3310` |
 | `NF_BROWSER_ACTION` | `src/packages/@nodefony/devkit/skills/nodefony-browser/scripts/socket.mjs:58` |
 | `NF_BROWSER_ACTION_PARAMS` | `src/packages/@nodefony/devkit/skills/nodefony-browser/scripts/socket.mjs:44` |
 | `NF_BROWSER_ACTIONS` | `src/packages/@nodefony/devkit/skills/nodefony-browser/scripts/inspect.mjs:116` |
@@ -263,7 +269,7 @@ Ce relevé donne le premier site de lecture, pour y aller directement.
 | `NF_HUB_SOURCE` | `scripts/release/hub-description.mjs:69` |
 | `NF_INSTANCE_ID` | `src/packages/@nodefony/framework/nodefony/controller/AdminApiController.ts:105` |
 | `NF_JWT_KEYSET` | `src/packages/@nodefony/security/tests/support/keystoreProcess.ts:18` |
-| `NF_KERNEL_TRACE_FILE` | `src/nodefony/src/kernel/Kernel.ts:807` |
+| `NF_KERNEL_TRACE_FILE` | `src/nodefony/src/kernel/Kernel.ts:820` |
 | `NF_MODE_START` | `src/nodefony/src/kernel/commands/ClusterCommand.ts:71` |
 | `NF_MONGODB_DEBUG` | `src/packages/@nodefony/mongoose/tests/unit/config.test.ts:177` |
 | `NF_NO_TTY` | `src/nodefony/src/cli/ask.ts:125` |
@@ -288,7 +294,7 @@ Ce relevé donne le premier site de lecture, pour y aller directement.
 | `NF_SMS_FREE_MOBILE_KEY` | `src/modules/sms-free-mobile/tests/realSms.test.ts:52` |
 | `NF_SMS_FREE_MOBILE_OWNER` | `src/modules/sms-free-mobile/tests/realSms.test.ts:61` |
 | `NF_SMS_FREE_MOBILE_USER` | `src/modules/sms-free-mobile/tests/realSms.test.ts:48` |
-| `NF_START` | `src/nodefony/src/kernel/Kernel.ts:619` |
+| `NF_START` | `src/nodefony/src/kernel/Kernel.ts:632` |
 | `NF_TEST_ENV` | `src/packages/@nodefony/devkit/tests/integration/mcp-http.test.ts:67` |
 | `NF_TLS_CA_FILE` | `src/packages/@nodefony/http/nodefony/tests/unit/httpRegisterTrust.test.ts:62` |
 | `NF_TURBO_OUTPUT_LOGS` | `scripts/repo/turbo.mjs:107` |

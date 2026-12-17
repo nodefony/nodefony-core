@@ -249,6 +249,15 @@ Protège une **mutation** (POST/PUT/PATCH/DELETE ; no-op GET/HEAD/WEBSOCKET) con
 - `serveGrpc()` : action de base, synchrone, `endpoint.serve(this.context, this)`.
 - Gotcha : un nom de méthode proto = un membre de `Controller` (`Render`, `Remove`…) → TS2416 puis refus au démarrage ; renommer dans le contrat.
 
+## Harnais HTTP — `@nodefony/framework/testing` (`nodefony/testing/index.ts`)
+
+- `createHttpHarness({ externalServices?, root?, env? })` → `IHttpHarness { kernel, request(méthode, url, { headers, body }), csrfHeaders(cookie?), signIn(id, mdp), close() }`. `signIn`/`csrfHeaders` rejouent par `replayHeaders` (cœur, `runtime/authRoutes.ts`) — même règle que `nodefony/testing#csrfHeaders`. Doc publique : `docs/controller.md` § Tester une action sans serveur ; preuve : `tests/integration/httpHarness.test.ts` (renderBytes 200/206/416/HEAD/If-Range).
+- Boot : `new Kernel("production", null)` (`NODE_ENV` prime, cf `resolveRuntimeEnv`), `ownsProcess = false`, `runProfile` = `CONSOLE_DATA_RUN_PROFILE` (défaut) ou `CONSOLE_RUN_PROFILE` (`externalServices: false`), jusqu'à `onPostReady` — pas de commande ⇒ jamais de `finishOrPark`.
+- Transport : `http.createServer()` jamais en écoute, listener `HttpKernel.onHttpRequest(req, res, "http")` ; par requête un `duplexPair()`, `server.emit("connection", côtéServeur)`, `http.request({ createConnection })` — ⚠️ JAMAIS `agent: false` (ignore `createConnection` → ECONNREFUSED). Le côté serveur reçoit `remoteAddress`/`remotePort`/`localAddress`/`timeout`/`setTimeout`/`setNoDelay`/`setKeepAlive` (lus par Request, rate limit, StreamLifecycle).
+- Gardes AVANT boot : racine (`root` ?? `findProjectRoot(cwd)`), `dist` frais (`checkFreshness` du cœur : `dist-missing`/`dist-stale` → refus qui nomme `npm run build`), un seul harnais par process (singleton kernel + `Router.routes` statique). `process.chdir(root)` et `env` le temps du harnais, rendus par `close()` (aussi sur un démarrage qui lève).
+- Gotchas : `NODE_ENV=test` ⇒ moteur production ⇒ modules `policy:"dev"` écartés (le module `test` du dépôt exige `NODE_ENV=development`). Config vitest unitaire du framework `isolate: false` ⇒ le test du harnais vit en intégration (isolation par fichier). Le `dist` d'un module local n'est pas contrôlé.
+- Gabarit : `create controller --kind rest` rend `tests/<kebab>-http.test.ts` (`templates/controller/rest/tests/`) ; `verify` de l'app = `build` AVANT `test`.
+
 ## Réponses en flux — `renderSse` / `renderStream`
 
 - Habillages MINCES de `HttpContext.openSse` / `HttpContext.openStream` (http) : 500 hors HTTP, rien d'autre. Le cycle de vie (prise de la réponse, session, gardes, parité) vit dans http (`StreamLifecycle`, cf `http/MEMORY.md`).

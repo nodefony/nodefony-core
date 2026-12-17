@@ -134,6 +134,13 @@ describe("gabarit d'application — ordre de verify (#808)", () => {
     assert.isAbove(steps.indexOf("env:check"), steps.indexOf("build"));
   });
 
+  it("test passe APRÈS build — le harnais HTTP (`@nodefony/framework/testing`) démarre le dist", () => {
+    // Un test généré par `create controller --kind rest` boote l'application
+    // depuis son build : lancé avant lui, il refusait un `dist` périmé et
+    // `verify` tombait sur une étape qui n'était pas en faute (#1280).
+    assert.isAbove(steps.indexOf("test"), steps.indexOf("build"));
+  });
+
   // L'ordre est RECOPIÉ en prose (AGENTS.md, CI, menu) : chaque copie suit le script.
   const prose = steps.join(", ");
   for (const rel of [

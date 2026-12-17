@@ -3,6 +3,7 @@ import cluster, { type Worker } from "node:cluster";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { inspect } from "node:util";
 import type { SendHandle } from "node:child_process";
 import Container, { Scope } from "../Container";
@@ -31,6 +32,7 @@ import CliKernel from "./CliKernel";
 import type { PackageManagerName } from "../Cli";
 import Module from "./Module";
 import { BOOT_CONFIG_ERROR_LABEL } from "./bootErrorLabels";
+import { alignRootWithLoader } from "./pathForm";
 import { resolveModuleEntry, toImportSpecifier } from "./resolveModuleEntry";
 import {
   devModulesLoaded,
@@ -555,7 +557,16 @@ class Kernel extends Service implements IKernel {
   appEnvironment: AppEnvironmentType = {
     environment: process.env.NODE_ENV as string,
   };
-  path: string = process.cwd();
+  /**
+   * Racine de l'application : le répertoire courant, écrit comme le chemin
+   * d'où vient ce paquet — sinon, sous Windows (nom court 8.3), le build de
+   * l'application s'importerait sous une autre URL et chargerait une seconde
+   * copie de `nodefony` (cf {@link alignRootWithLoader}).
+   */
+  path: string = alignRootWithLoader(
+    process.cwd(),
+    fileURLToPath(import.meta.url),
+  );
   /**
    * Le noyau dans sa topologie de processus ({@link KernelCluster}) — famille
    * CLUSTER, par composition. Alloué au constructeur : le rôle est lu dès
@@ -603,6 +614,19 @@ class Kernel extends Service implements IKernel {
    * {@link terminate}.
    */
   private parkTimer: NodeJS.Timeout | null = null;
+  /**
+   * Le noyau POSSÈDE-t-il son process ? `true` par défaut : {@link terminate}
+   * démonte tout puis sort du process — c'est la fin normale d'une commande ou
+   * d'un serveur.
+   *
+   * `false` pour un noyau EMBARQUÉ dans un process qui ne lui appartient pas,
+   * le harnais de test HTTP (`@nodefony/framework/testing`) : `terminate`
+   * déroule le même arrêt (`onDrain` puis `onTerminate`, sous la même
+   * échéance) et rend la main sans sortir — le process est celui du lanceur de
+   * tests, et il a d'autres fichiers à jouer. Le code de sortie n'est alors
+   * posé nulle part : il n'y a pas de process à faire sortir.
+   */
+  ownsProcess: boolean = true;
 
   /**
    * Le shutdown en cours, s'il y en a un — garde de ré-entrance de
@@ -4487,7 +4511,7 @@ class Kernel extends Service implements IKernel {
           "DEBUG",
         );
         try {
-          CliKernel.quit(code);
+          if (this.ownsProcess) CliKernel.quit(code);
           resolve(this);
         } catch (e) {
           this.log(e, "ERROR");

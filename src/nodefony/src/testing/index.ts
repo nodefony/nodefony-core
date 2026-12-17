@@ -20,7 +20,11 @@ import {
   type SpareStopOutcome,
 } from "./stopChildTree";
 import { servedPort } from "./servedPort";
-import { AUTH_LOGIN_PATH, AUTH_ME_PATH } from "../runtime/authRoutes";
+import {
+  AUTH_LOGIN_PATH,
+  AUTH_ME_PATH,
+  replayHeaders,
+} from "../runtime/authRoutes";
 import { isSqliteUrl, testDatabaseUrl } from "../runtime/e2eDatabase";
 import { appEnvironment } from "../kernel/checks/projectScope";
 
@@ -268,26 +272,9 @@ export async function csrfHeaders(
         `l'application sert-elle @nodefony/security ? (le décor de test, pas la route mesurée)`,
     );
   }
-  // Les cookies reçus REMPLACENT ceux du même nom : la réponse peut aussi
-  // reposer la session, et deux valeurs d'un même cookie se contrediraient.
-  const jar = new Map<string, string>();
-  const keep = (pair: string): void => {
-    const eq = pair.indexOf("=");
-    if (eq > 0) jar.set(pair.slice(0, eq).trim(), pair.slice(eq + 1).trim());
-  };
-  for (const pair of cookie.split(";")) keep(pair);
-  for (const line of res.headers.getSetCookie())
-    keep(line.split(";", 1).join(""));
-  const headers: Record<string, string> = {
-    cookie: [...jar].map(([k, v]) => `${k}=${v}`).join("; "),
-  };
-  const token = jar.get(CSRF_COOKIE);
-  if (token) headers["x-csrf-token"] = decodeURIComponent(token);
-  return headers;
+  // La règle de fusion est celle du harnais HTTP en processus : une seule.
+  return replayHeaders(cookie, res.headers.getSetCookie());
 }
-
-/** Nom du cookie lisible du jeton anti-CSRF (posé par `@nodefony/http`). */
-const CSRF_COOKIE = "csrf-token";
 
 /** Connexion par mot de passe : rend l'en-tête `cookie`, ou lève en nommant le compte. */
 async function openSession(

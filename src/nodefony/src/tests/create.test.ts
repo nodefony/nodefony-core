@@ -6886,6 +6886,60 @@ describe("nodefony create — scaffold 3 fronts (spec + moteur + CLI)", () => {
       );
     });
 
+    it("rest : naît avec un test HTTP qui passe par le harnais, sans serveur ni port", () => {
+      // #1280 — la saveur la plus courante était la seule sans test : mcp et
+      // realtime en avaient un, rest rien. Le test se nomme d'après la ROUTE.
+      const dest = path.join(tmp, "resttest");
+      scaffold(dest, { name: "resttest", preset: "complete" });
+      controller(dest, { name: "item", kind: "rest", route: "/api/items" });
+      const test = readFileSync(
+        path.join(dest, "tests", "item-http.test.ts"),
+        "utf8",
+      );
+      for (const marker of [
+        'from "@nodefony/framework/testing"',
+        'const ROUTE = "/api/items";',
+        "await app?.close();",
+        // Chaque création porte SA clé : la route est `@Idempotent()`.
+        '"idempotency-key": randomUUID()',
+        "une création sans Idempotency-Key est refusée (400)",
+        // complete → security : le moteur de PRODUCTION du lanceur exige une
+        // session sur /api. Le test s'authentifie (admin semé par le décor,
+        // compte sans rôle créé en processus), et chaque refus a son cas —
+        // sans le compte SANS rôle, retirer @IsGranted ne ferait rien tomber.
+        "NF_ADMIN_PASSWORD: E2E_ADMIN_PASSWORD",
+        'NF__SECURITY__ALLOWINSECURECREDENTIALS: "true"',
+        'await app.signIn("admin", E2E_ADMIN_PASSWORD)',
+        "await app.csrfHeaders()",
+        "une écriture sans jeton anti-CSRF est refusée (403)",
+        "l'anonyme est refusé (401)",
+        "un compte sans le rôle reçoit 403",
+      ]) {
+        assert.include(test, marker, `manque ${marker}`);
+      }
+      // minimal (sans security) : ni jeton, ni refus de rôle — la suppression
+      // aboutit et l'item disparaît.
+      const mini = path.join(tmp, "resttestmin");
+      scaffold(mini, { name: "resttestmin", preset: "minimal" });
+      controller(mini, { name: "item", kind: "rest" });
+      const testMin = readFileSync(
+        path.join(mini, "tests", "item-http.test.ts"),
+        "utf8",
+      );
+      assert.include(testMin, 'const ROUTE = "/api/item";');
+      assert.include(testMin, "createHttpHarness({ externalServices: false })");
+      assert.notInclude(testMin, "csrf");
+      assert.notInclude(testMin, "signIn");
+      assert.notInclude(testMin, "ROLE_ADMIN");
+      assert.include(testMin, "DELETE retire l'item, qui n'est plus lisible");
+      // Aucun tag eta résiduel, et les blocs conditionnels ne laissent pas de
+      // ligne vide en double (le formateur de l'app la réécrirait).
+      for (const src of [test, testMin]) {
+        assert.notMatch(src, /<%|%>/u);
+        assert.notMatch(src, /\n\n\n/u);
+      }
+    });
+
     it("duplex : mêmes actions REST + socket (pont api.request) ; garde dep realtime", () => {
       const dest = path.join(tmp, "duplex");
       scaffold(dest, { name: "duplex", preset: "complete" });

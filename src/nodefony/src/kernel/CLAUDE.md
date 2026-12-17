@@ -235,7 +235,7 @@ Cf [`injector/CLAUDE.md`](injector/CLAUDE.md) pour le détail.
 | Symptôme | Cause | Fix |
 | --- | --- | --- |
 | `Cannot read 'environment' of undefined` | Constructor CliKernel | Conditionner dans `onKernelStart()` |
-| `Kernel not ready` (`addCommand`) | `cli === null` | Vérifier `kernel.cli` avant `addCommand` |
+| `Kernel not ready` (`addCommand`) | module sans `kernel` | Un noyau sans CLI (embarqué) n'enregistre pas la commande et ne lève pas |
 | Hook lifecycle pas appelé | Arrow function / property init au lieu de prototype | Méthode classique `async onKernelBoot() {}` |
 | `setCommandComplete` retourne false | `this.command === null` | Vérifier qu'une command est attachée |
 | `isModule(null)` → TypeError | Pas false, vraiment throw | Vérifier null avant |

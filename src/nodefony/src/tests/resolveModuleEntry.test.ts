@@ -3,7 +3,6 @@ import { expect } from "vitest";
 import {
   mkdirSync,
   mkdtempSync,
-  realpathSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -114,6 +113,18 @@ describe("resolveModuleEntry — résolution des modules depuis l'app", () => {
     expect(resolveModuleEntry(appRoot, "@app/blog")).to.match(/^file:\/\//u);
   });
 
+  it("l'entrée suit la FORME de la racine, pas la cible du lien de workspace", () => {
+    // La racine atteinte par un autre chemin (un lien — sous Windows, le nom
+    // court 8.3 joue ce rôle) : le module doit s'écrire sous cette forme-là,
+    // sinon il importe `nodefony` sous une autre URL que l'application.
+    const alias = path.join(elsewhere, "alias-app");
+    symlinkSync(appRoot, alias, "junction");
+    const file = fileURLToPath(resolveModuleEntry(alias, "@app/blog"));
+    expect(file).to.equal(
+      path.join(alias, "modules", "blog", "dist", "index.js"),
+    );
+  });
+
   it("rend une URL importable telle quelle par import()", async () => {
     const entry = resolveModuleEntry(appRoot, "@app/blog");
     const mod = (await import(entry)) as { default: unknown };
@@ -138,7 +149,7 @@ describe("resolveModuleEntry — résolution des modules depuis l'app", () => {
     const entry = resolveModuleEntry(appRoot, "./local/demo");
     expect(entry).to.match(/^file:\/\//u);
     expect(fileURLToPath(entry)).to.equal(
-      realpathSync(path.join(appRoot, "local", "demo", "dist", "index.js")),
+      path.join(appRoot, "local", "demo", "dist", "index.js"),
     );
     const mod = (await import(entry)) as { default: { local?: boolean } };
     expect(mod.default.local).to.equal(true);
@@ -147,7 +158,7 @@ describe("resolveModuleEntry — résolution des modules depuis l'app", () => {
   it("résout un module désigné par un chemin ABSOLU", () => {
     const abs = path.join(appRoot, "local", "demo");
     expect(fileURLToPath(resolveModuleEntry(appRoot, abs))).to.equal(
-      realpathSync(path.join(abs, "dist", "index.js")),
+      path.join(abs, "dist", "index.js"),
     );
   });
 

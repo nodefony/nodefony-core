@@ -45,6 +45,42 @@ export const AUTH_LOGOUT_PATH = `${AUTH_API_BASE}/logout`;
  */
 export const AUTH_ME_PATH = `${AUTH_API_BASE}/me`;
 
+/** Cookie qui porte le jeton anti-CSRF — semé par {@link AUTH_ME_PATH}. */
+export const CSRF_COOKIE_NAME = "csrf-token";
+
+/** En-tête par lequel une écriture rejoue le jeton anti-CSRF. */
+export const CSRF_HEADER_NAME = "x-csrf-token";
+
+/**
+ * En-têtes qu'un client rejoue après une réponse : ses cookies fusionnés avec
+ * ceux que la réponse pose, et le jeton anti-CSRF dans son en-tête s'il est là.
+ *
+ * Un cookie reçu REMPLACE celui du même nom : la réponse peut reposer la
+ * session, et deux valeurs d'un même cookie se contrediraient.
+ *
+ * @param cookie - en-tête `cookie` déjà porté (chaîne vide pour un anonyme).
+ * @param setCookie - lignes `set-cookie` de la réponse.
+ * @returns `cookie`, plus {@link CSRF_HEADER_NAME} quand le jeton est posé.
+ */
+export function replayHeaders(
+  cookie: string,
+  setCookie: readonly string[],
+): Record<string, string> {
+  const jar = new Map<string, string>();
+  const keep = (pair: string): void => {
+    const eq = pair.indexOf("=");
+    if (eq > 0) jar.set(pair.slice(0, eq).trim(), pair.slice(eq + 1).trim());
+  };
+  for (const pair of cookie.split(";")) keep(pair);
+  for (const line of setCookie) keep(line.split(";", 1).join(""));
+  const headers: Record<string, string> = {
+    cookie: [...jar].map(([k, v]) => `${k}=${v}`).join("; "),
+  };
+  const token = jar.get(CSRF_COOKIE_NAME);
+  if (token) headers[CSRF_HEADER_NAME] = decodeURIComponent(token);
+  return headers;
+}
+
 /** Défi de connexion par passkey : `POST` (corps vide) → options WebAuthn en JSON. */
 export const WEBAUTHN_LOGIN_OPTIONS_PATH = `${WEBAUTHN_API_BASE}/login/options`;
 
