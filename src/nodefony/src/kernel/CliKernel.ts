@@ -8,7 +8,7 @@ import { toImportSpecifier } from "./resolveModuleEntry";
 import Cli, { CliDefaultOptions, PackageManagerName } from "../Cli";
 import { resolvePackageManager } from "../cli/packageManager";
 import Kernel, { TypeKernelOptions } from "./Kernel";
-import { lightRunNotFoundHint } from "./moduleGating";
+import { lightRunNotFoundHint, loadFailureNotFoundHint } from "./moduleGating";
 import type { IRunProfile } from "./runProfile";
 import { CONSOLE_RUN_PROFILE } from "./runProfile";
 import Command, { commandUsageHint } from "../command/Command";
@@ -827,6 +827,13 @@ class CliKernel extends Cli {
             if (gated !== null) {
               this.log(lightRunNotFoundHint(requested, gated), "ERROR");
             }
+            // Un module qui a levé à l'import n'a posé aucune commande : le
+            // dire, sinon on cherche une faute de frappe dans un nom juste.
+            const failed = loadFailureNotFoundHint(
+              requested,
+              kernel.getBootReport().modulesSkipped,
+            );
+            if (failed !== null) this.log(failed, "ERROR");
           }
           await this.kernel?.terminate(SysExit.USAGE);
           return;

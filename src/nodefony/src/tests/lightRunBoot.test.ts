@@ -261,5 +261,64 @@ describe.skipIf(!fs.existsSync(DIST))(
         `l'indice du run allégé manque\n${r.texte}`,
       );
     }, 120_000);
+
+    it("🔴 une commande introuvable parce que son module a levé à l'IMPORT nomme ce module et sa cause (#1321)", async () => {
+      // Application à part : un module qui casse ne doit pas changer le décor
+      // des cas voisins.
+      const casse = fs.mkdtempSync(
+        path.join(os.tmpdir(), "nf-light-run-casse-"),
+      );
+      try {
+        fs.writeFileSync(
+          path.join(casse, "package.json"),
+          JSON.stringify({
+            name: "nf-light-run-casse",
+            version: "1.0.0",
+            type: "module",
+            main: "dist/index.js",
+            dependencies: { nodefony: "^10.0.0", "faux-casse": "^1.0.0" },
+          }),
+        );
+        fs.writeFileSync(
+          path.join(casse, "nodefony.config.ts"),
+          "export default {};",
+        );
+        poserPaquet(casse, "faux-casse", null, "FAUX-CASSE-CONSTRUIT", [
+          ["casse:run", {}],
+        ]);
+        // Le module lève AVANT de s'enregistrer : sa commande n'existe pas.
+        fs.writeFileSync(
+          path.join(casse, "node_modules", "faux-casse", "index.js"),
+          'throw new Error("FAUX-CASSE-IMPORT");\n',
+        );
+        fs.mkdirSync(path.join(casse, "dist"), { recursive: true });
+        fs.writeFileSync(
+          path.join(casse, "dist", "index.js"),
+          [
+            `import { Module, defineConfig } from ${CORE};`,
+            `const config = defineConfig({ modules: ["faux-casse"] });`,
+            `export default class App extends Module {`,
+            `  constructor(kernel) {`,
+            `    super("app", kernel, import.meta.url, config);`,
+            `  }`,
+            `}`,
+            ``,
+          ].join("\n"),
+        );
+        const r = await lancer(["casse:run"], casse);
+        assert.strictEqual(r.code, SysExit.USAGE, r.texte);
+        // L'ERREUR elle-même nomme le module et la cause — pas seulement
+        // l'avertissement du démarrage, qu'un démarrage silencieux peut taire.
+        const indice = r.texte
+          .split("\n")
+          .find((l) => /ERROR/u.test(l) && l.includes("import en échec"));
+        assert.ok(indice, `indice d'import en échec absent\n${r.texte}`);
+        assert.ok(indice.includes("faux-casse"), indice);
+        assert.ok(indice.includes("FAUX-CASSE-IMPORT"), indice);
+        assert.ok(indice.includes('"casse:run"'), indice);
+      } finally {
+        fs.rmSync(casse, { recursive: true, force: true });
+      }
+    }, 120_000);
   },
 );

@@ -21,6 +21,7 @@
  *    Le diagnostic n'applique que le premier : il prédit un serveur.
  */
 import type { IModuleManifestEntry } from "../types/IModuleManifest";
+import type { IBootFailure } from "./bootReport";
 
 /** Ce que la garde `when()` d'un manifeste reçoit — la config fusionnée du kernel. */
 export type GateConfig = Parameters<
@@ -367,5 +368,35 @@ export function lightRunNotFoundHint(
     `run allégé : ${gated.join(", ")} (servesTraffic) n'ont pas été chargés. ` +
     `Si "${command}" vient de l'un d'eux, il doit la déclarer dans ` +
     `"nodefony": { "loadAllModulesFor": [ … ] } de son package.json.`
+  );
+}
+
+/**
+ * Rédige l'indice ajouté à « commande introuvable » quand un module du
+ * manifeste n'a pas pu être IMPORTÉ.
+ *
+ * Un module qui lève à l'import est sauté sans arrêter le démarrage (fail-soft) :
+ * ses commandes n'existent donc pas. Sans cet indice, l'erreur envoie chercher
+ * une faute de frappe dans un nom juste, et la cause — l'import qui a levé — ne
+ * se lit que dans un avertissement que le démarrage silencieux d'une commande
+ * peut avoir tu.
+ *
+ * @param command - la commande demandée.
+ * @param failures - les échecs non bloquants du démarrage
+ *   (`getBootReport().modulesSkipped`) ; seuls ceux de l'étape `load` comptent.
+ * @returns l'indice à afficher sous l'erreur, ou `null` si aucun module n'a
+ *   manqué son import.
+ */
+export function loadFailureNotFoundHint(
+  command: string,
+  failures: readonly IBootFailure[],
+): string | null {
+  const notLoaded = failures.filter((f) => f.phase === "load");
+  if (notLoaded.length === 0) return null;
+  return (
+    `module(s) non chargé(s), import en échec : ${notLoaded
+      .map((f) => `${f.module} (${f.reason})`)
+      .join(" ; ")}. Si "${command}" vient de l'un d'eux, c'est cet import ` +
+    `qu'il faut corriger, pas le nom de la commande.`
   );
 }

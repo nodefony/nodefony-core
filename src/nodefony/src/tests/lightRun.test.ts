@@ -5,6 +5,7 @@ import {
   gatedByLightRunReason,
   lightRunNotFoundHint,
   lightRunRefusal,
+  loadFailureNotFoundHint,
   parseRunManifest,
   type IModuleEntry,
 } from "../kernel/moduleGating";
@@ -147,5 +148,26 @@ describe("messages — le refus et l'indice disent le geste qui répare", () => 
     assert.include(m, "@nodefony/frontend");
     assert.include(m, '"front:bild"');
     assert.include(m, '"loadAllModulesFor"');
+  });
+
+  it("l'indice d'une commande introuvable nomme le module dont l'IMPORT a échoué, et sa cause (#1321)", () => {
+    const m = loadFailureNotFoundHint("casse:run", [
+      { module: "faux-casse", reason: "boum à l'import", phase: "load" },
+      { module: "autre", reason: "hook en échec", phase: "lifecycle" },
+    ]);
+    assert.isNotNull(m);
+    assert.include(m, "faux-casse (boum à l'import)");
+    assert.include(m, '"casse:run"');
+    // Un échec de cycle de vie n'a pas empêché les commandes d'exister.
+    assert.notInclude(m, "autre");
+  });
+
+  it("aucun import en échec : pas d'indice", () => {
+    assert.isNull(loadFailureNotFoundHint("x", []));
+    assert.isNull(
+      loadFailureNotFoundHint("x", [
+        { module: "m", reason: "r", phase: "init" },
+      ]),
+    );
   });
 });

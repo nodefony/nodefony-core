@@ -114,7 +114,13 @@ function lireServices(s: Sortie): IServiceVu[] {
 }
 
 function lireRapport(s: Sortie): IRapport {
-  assert.strictEqual(s.code, 0, `test:batch doit sortir en 0\n${s.stderr}`);
+  // Les DEUX sorties : la cause d'un module absent (avertissement du démarrage,
+  // rapport) peut n'être que sur la sortie standard.
+  assert.strictEqual(
+    s.code,
+    0,
+    `test:batch doit sortir en 0\n--- stdout\n${s.stdout}\n--- stderr\n${s.stderr}`,
+  );
   const ligne = s.stdout.split("\n").find((l) => l.startsWith(REPORT_PREFIX));
   assert.ok(ligne, `rapport absent de la sortie\n${s.stdout}\n${s.stderr}`);
   const brut: unknown = JSON.parse(ligne.slice(REPORT_PREFIX.length));
