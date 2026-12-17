@@ -3933,12 +3933,51 @@ Ce qu'on en tire :
   `max(3 ms, 4 σ)` des précisions vaut donc 3 ms. Sans silence, aucun saut
   en 40 min de mesure : RECALAGE sera rare sur ce Mac.
 
+#### Les mesures de perf « avant », dans la console réelle [Mac, Chrome 159, le 2026-12-17]
+
+`node frontend/src/tests/consoleTake.mjs --no-debugbar [--no-rec] [--file mire.mp4] --trace 10`
+(sondes ajoutées pour D18 : appels à `getOutputTimestamp` par 5 s, coupures
+`playbackStats`, tas JS, tics en retard du mélangeur ; `--file` ouvre et
+lance un MP4 dans la tranche fichier). Source TV en HD 1080p25 ; fichier :
+mire 1080p25 H.264 + AAC, 120 s. Charge 2 à 3. Trace : temps propre par fil,
+en % d'un cœur.
+
+| Scénario                  | Fil audio (worklet) | Page  | GPU   | `getOutputTimestamp` | Tas JS           | Coupures | Mélangeur                              |
+| ------------------------- | ------------------- | ----- | ----- | -------------------- | ---------------- | -------- | -------------------------------------- |
+| TV seule                  | 1,4 %               | 1,6 % | 3,5 % | 0 /s                 | 35-45 Mo, stable | 0        | passage direct ; 1 tic en retard sur 2 |
+| TV + prise REC (60 s)     | 1,5 %               | 1,8 % | 3,4 % | 3 /s                 | voir plus bas    | 0        | 0 en retard                            |
+| TV + **fichier qui joue** | 1,8 %               | 2,3 % | 4,4 % | **≈ 240 /s**         | 38-52 Mo, stable | 0        | 0 en retard sur 3                      |
+
+- **`getOutputTimestamp`, ≈ 240 appels par seconde** quand un fichier joue
+  (≈ 10 par image, pas 2 comme l'estimait la revue) : `graphTimeAt` appelé
+  par la source fichier à chaque calcul de son minuteur d'images et de son
+  avance (`video.ts`, `source.ts`). Un appel coûte **0,30 µs** au Mac (banc
+  de 200 000 appels ; `currentTime` + `outputLatency` : 0,08 µs) : le temps
+  est négligeable, mais **chaque appel crée un objet** — 240 objets par
+  seconde pour le ramasse-miettes, à multiplier par le nombre de fichiers.
+  C'est le gain mesurable de l'étape 2a : **critère, 0 appel par image** (le
+  seul échantillonneur, une fois par seconde).
+- **La prise : 3 appels par seconde** (son asservissement, `CLOCK_MS`), pas
+  un par image.
+- **`renderCapacity`** (charge du fil audio par bloc) est **absent** de
+  Chrome 159 : la charge du fil audio se lit dans la trace (fil « Realtime
+  AudioWorklet thread »). Au Mac : 1,4 à 1,8 % d'un cœur.
+- **Tas pendant une prise de 3 min** (`--seconds 180`) : il monte de 43 à
+  103 Mo (≈ 20 Mo par minute, du même ordre que le débit de la prise : 63 Mo
+  en 2 min 59), puis **retombe à 41 Mo d'un coup** avant l'arrêt — un
+  ramasse-miettes majeur, pas une fuite. À surveiller sur le Pi (1 Go de
+  mémoire) : mesurer la même prise sur le kiosque.
+- **Aucune coupure** du son dans les quatre passes (compteur de Chrome).
+
+Ce sont les références de l'étape 2a : fil audio, page et GPU à ±1 point,
+tas sans pente nouvelle, `getOutputTimestamp` à 1 par seconde au plus.
+
 #### Dans quel ordre (une étape, un module)
 
 1. Le banc « horloge » (mesures ci-dessus) : le « avant ». **Écrit, refait
    et mesuré au Mac** (dérive +18 ppm, sauts dus au silence, porteuse
-   inaudible) ; reste Pi HDMI, Bluetooth, Safari ; mesures de perf « avant »
-   de la revue (G, n° 1 à 5).
+   inaudible) ; mesures de perf « avant » faites au Mac (console réelle) ;
+   reste Pi HDMI (banc et console), Bluetooth, Safari.
 2. a. Lib : `IRegieClock` **seul** (temps de régie, échantillonneur unique)
    nourrit la prise, les sources et le mélangeur, **sans changer le
    comportement** : les bancs de prise restent verts, plus de
