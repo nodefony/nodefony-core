@@ -3333,7 +3333,7 @@ est la recopie du serveur.
   caché ne se règle qu'en décodant la source dans le Worker (étape 2, à
   concevoir).
 
-### D18 — L'horloge de la régie : une grille d'images battue par la carte son [validé par l'auteur le 2026-12-17 ; banc écrit, le reste conçu]
+### D18 — L'horloge de la régie : une grille d'images battue par la carte son [validé par l'auteur le 2026-12-17 ; revue critique « valide avec réserves » (revue-d18-horloge-2026-12-17.md) : 13 points à reprendre avant le code ; banc écrit, le reste conçu]
 
 **Le besoin** [exprimé par l'auteur le 2026-12-17]. La tranche d'un fichier
 (D16, étape 4, 8055812) a une **SORTIE CALÉE** : l'AUTO de retour part à temps
