@@ -44,42 +44,76 @@ function summary(xs: readonly number[]): Record<string, number | null> {
 
 interface IPair {
   readonly phase: Phase;
+  /** `getOutputTimestamp()` : la trame SORTIE, et son instant système. */
   readonly perfMs: number;
   readonly ctxMs: number;
+  /** `currentTime` (la trame CALCULÉE) et `performance.now()` au même relevé. */
+  readonly nowMs: number;
+  readonly curMs: number;
 }
-/** La droite ctx = a·perf + b : la pente donne la dérive, les écarts la gigue. */
-function drift(pairs: readonly IPair[]): Record<string, number | null> {
+/** Un saut : l'horloge audio a avancé de plus ou de moins que le système, d'un relevé au suivant. */
+const JUMP_MS = 5;
+/**
+ * La dérive d'une horloge audio contre le système, sur des couples (x =
+ * système, y = audio) : la pente brute (moindres carrés), et la pente HORS
+ * SAUTS (la somme des avancées des intervalles sans saut) — un quartz dérive
+ * lentement ; un saut est autre chose (rendu qui cale, relevé faux).
+ */
+function drift(
+  pairs: readonly IPair[],
+  x: (p: IPair) => number,
+  y: (p: IPair) => number,
+  t0: number,
+): Record<string, unknown> {
   const n = pairs.length;
   if (n < 3) return { n };
-  const x0 = pairs[0]?.perfMs ?? 0;
-  const y0 = pairs[0]?.ctxMs ?? 0;
+  const first = pairs[0];
+  const x0 = x(first);
+  const y0 = y(first);
   let sx = 0,
     sy = 0,
     sxx = 0,
     sxy = 0;
   for (const p of pairs) {
-    const x = p.perfMs - x0;
-    const y = p.ctxMs - y0;
-    sx += x;
-    sy += y;
-    sxx += x * x;
-    sxy += x * y;
+    const dx = x(p) - x0;
+    const dy = y(p) - y0;
+    sx += dx;
+    sy += dy;
+    sxx += dx * dx;
+    sxy += dx * dy;
   }
   const a = (n * sxy - sx * sy) / (n * sxx - sx * sx);
-  const b = (sy - a * sx) / n;
-  const res = pairs.map((p) => p.ctxMs - y0 - (a * (p.perfMs - x0) + b));
-  const steps = pairs.slice(1).filter((p, i) => {
-    const q = pairs[i];
-    return Math.abs(p.ctxMs - q.ctxMs - (p.perfMs - q.perfMs)) > 5;
-  }).length;
-  const span = (pairs.at(-1)?.perfMs ?? x0) - x0;
+  let cleanX = 0;
+  let cleanY = 0;
+  const jumps: string[] = [];
+  let jumpTotal = 0;
+  for (let i = 1; i < n; i++) {
+    const p = pairs[i];
+    const q = pairs[i - 1];
+    const dx = x(p) - x(q);
+    const dy = y(p) - y(q);
+    if (Math.abs(dy - dx) > JUMP_MS) {
+      jumpTotal += dy - dx;
+      if (jumps.length < 20)
+        jumps.push(
+          `${((x(p) - t0) / 1000).toFixed(1)} s (${p.phase}) : ${(dy - dx).toFixed(1)} ms sur ${dx.toFixed(0)} ms`,
+        );
+    } else {
+      cleanX += dx;
+      cleanY += dy;
+    }
+  }
+  const ppm = (k: number): number => Math.round((k - 1) * 1e6 * 10) / 10;
   return {
     n,
-    secondes: Math.round(span / 1000),
-    ppm: Math.round((a - 1) * 1e6 * 10) / 10,
-    "dérive ms/heure": Math.round((a - 1) * 3600 * 1000 * 10) / 10,
-    "écart à la droite, ms (max)": r2(Math.max(...res.map(Math.abs))),
-    "sauts > 5 ms": steps,
+    secondes: Math.round((x(pairs.at(-1) as IPair) - x0) / 1000),
+    "ppm brut": ppm(a),
+    "ppm hors sauts": cleanX > 0 ? ppm(cleanY / cleanX) : null,
+    "ms/heure hors sauts":
+      cleanX > 0 ? Math.round((cleanY / cleanX - 1) * 3.6e6 * 10) / 10 : null,
+    sauts: jumps.length,
+    "sauts, total (ms)": r2(jumpTotal),
+    "les sauts": jumps,
   };
 }
 
@@ -114,11 +148,14 @@ start(async () => {
   const sample = setInterval(() => {
     const t = ctx.getOutputTimestamp();
     const p = t.performanceTime ?? 0;
+    const nowMs = performance.now();
     if (p > 0)
       pairs.push({
         phase: phaseNow(),
         perfMs: p,
         ctxMs: (t.contextTime ?? 0) * 1000,
+        nowMs,
+        curMs: ctx.currentTime * 1000,
       });
     base.push(ctx.baseLatency * 1000);
     out.push(ctx.outputLatency * 1000);
@@ -221,11 +258,18 @@ start(async () => {
     "fréquence (Hz)": ctx.sampleRate,
     "latence de base (ms)": summary(base),
     "latence de sortie (ms)": summary(out),
-    dérive: {
-      tout: drift(pairs),
-      visible: drift(pairs.filter((p) => p.phase === "visible")),
-      cachée: drift(pairs.filter((p) => p.phase === "cachée")),
-    },
+    "dérive, trame sortie (getOutputTimestamp)": drift(
+      pairs,
+      (p) => p.perfMs,
+      (p) => p.ctxMs,
+      t0,
+    ),
+    "dérive, trame calculée (currentTime)": drift(
+      pairs,
+      (p) => p.nowMs,
+      (p) => p.curMs,
+      t0,
+    ),
     "tics Worker, retard (ms)": per(workerLate),
     "tics page, retard (ms)": per(pageLate),
     "sortie calée (8055812) — départ du minuteur, erreur (ms)": per(startErr),

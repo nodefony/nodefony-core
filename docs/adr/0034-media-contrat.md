@@ -3622,9 +3622,46 @@ le fichier, qui mène (`core.ts`).
   image ; courbe du son à **0 échantillon** de l'instant de régie ; aucun geste
   daté exécuté en ROUE LIBRE sans être journalisé.
 
+#### Le « avant », mesuré [banc `horloge`, Mac Intel i9-8950HK, Chrome 159, sortie intégrée 48 kHz, le 2026-12-17]
+
+`node frontend/src/tests/benches/mixer/run.mjs horloge --q s=600` : Chrome
+**tel qu'il est** (sans les drapeaux qui empêchent de brider un onglet
+caché). Charge 3,6 sur 12 cœurs. L'onglet a été caché par moments (fenêtres
+de l'auteur devant, puis un onglet ouvert devant par le banc).
+
+| Mesure                                                     | Onglet visible                        | Onglet caché                        |
+| ---------------------------------------------------------- | ------------------------------------- | ----------------------------------- |
+| sortie calée de 8055812 : départ du minuteur, erreur       | méd. 0,6 ms, p95 5,4 ms, pire 599 ms  | méd. **500 ms**, pire **58,5 s**    |
+| sortie calée de 8055812 : **fin** de la transition, erreur | méd. 17 ms, p95 21 ms, pire 619 ms    | méd. **518 ms**, pire **58,5 s**    |
+| minuteur de la page (tic 40 ms), retard                    | méd. 0,5 ms, p99 1,8 ms, pire 204 ms  | méd. 960 ms, pire **60 s**          |
+| minuteur d'un **Worker** (tic 40 ms), retard               | méd. 3,3 ms, p99 4,9 ms, pire 10,3 ms | méd. 3,3 ms, p99 5 ms, pire 12,5 ms |
+| latence de base / de sortie                                | 5,33 ms / 16 ms, fixes                | idem                                |
+
+Ce qu'on en tire :
+
+- **Un minuteur de la page ne peut porter aucun geste daté** : caché, Chrome
+  ne le réveille qu'une fois par seconde, puis **une fois par minute** après
+  5 min (le bridage renforcé). La sortie calée actuelle peut arriver une
+  minute en retard. Le point 4 de la décision (gestes datés exécutés par le
+  mélangeur) est confirmé.
+- **Le Worker n'est pas bridé** ici : 3 à 5 ms de retard systématique, sans
+  différence visible/caché. Les gestes datés vivent donc dans le Worker du
+  mélangeur ; les 3 ms se rattrapent par le calcul de la position depuis
+  `at` (point 4).
+- **Visible, l'erreur de fin (17 ms) est faite** du minuteur (~1 ms), du
+  passage au Worker et du **tic suivant** (jusqu'à 40 ms) : c'est la
+  quantification à la grille que les gestes datés suppriment.
+- **Dérive : à remesurer.** La première passe donne −756 ppm avec 15 sauts
+  de plus de 5 ms (écart à la droite jusqu'à 90 ms) : ce n'est pas la
+  dérive d'un quartz (typiquement sous 100 ppm), mais des **sauts** de
+  l'horloge audio ou de son relevé. Le banc a été complété pour les séparer
+  (dérive hors sauts ; sauts datés ; trame sortie contre trame calculée).
+  Sur la passe de 30 s sans saut : 20 ppm.
+
 #### Dans quel ordre (une étape, un module)
 
-1. Le banc « horloge » (mesures ci-dessus) : le « avant ».
+1. Le banc « horloge » (mesures ci-dessus) : le « avant ». **Écrit** ;
+   minuteurs mesurés ; dérive et sauts à remesurer.
 2. Lib : `IRegieClock`, asservissement du mélangeur, états et journal ; le
    fil de temps de la console et sa fenêtre (voir avant de corriger) ; la
    tuile du multiviewer vient avec l'étape « écrans » (master image dans sa

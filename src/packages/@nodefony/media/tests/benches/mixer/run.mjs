@@ -266,7 +266,10 @@ async function chrome() {
       await cdp("Page.navigate", { url: pageUrl(q, false) });
       let state = null;
       const limit = limitS(q);
-      const hideAt = bench.hide ? (limit - bench.timeoutS) / 2 : Infinity;
+      const hideAt =
+        bench.hide && !q.includes("nohide")
+          ? (limit - bench.timeoutS) / 2
+          : Infinity;
       let front = null;
       for (let i = 0; i < limit * 2; i++) {
         await wait(500);
