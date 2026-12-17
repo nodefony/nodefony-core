@@ -26,7 +26,7 @@ import type {
 } from "../../format/core/types";
 import { textSamples } from "../../format/mp4/mux";
 import { loadWorklet } from "../engine/worklets/loadWorklet";
-import { graphTimeAt } from "../engine/clock";
+import { graphTimeAt, resampleClock } from "../engine/clock";
 import type { IFrameFeed } from "../engine/frames";
 import { CAPTURE_PROCESSOR, captureWorkletSource } from "./capture.worklet";
 import { CaptureError, createEncoderCore, readError, tagged } from "./encoder";
@@ -901,7 +901,11 @@ export function createMp4Capture(options: IMp4CaptureOptions): IMp4Capture {
         const channel = new MessageChannel();
         pipe.open(channel.port2, k());
         const stop = el.pipe(channel.port1);
-        const timer = setInterval(() => pipe.clock(k()), CLOCK_MS);
+        // Le battement relève l'horloge partagée (D18) : `k` est frais.
+        const timer = setInterval(() => {
+          resampleClock(ctx);
+          pipe.clock(k());
+        }, CLOCK_MS);
         unsubscribe = () => {
           clearInterval(timer);
           stop();
@@ -1094,6 +1098,8 @@ export function createMp4Capture(options: IMp4CaptureOptions): IMp4Capture {
         // étaient de l'autre côté du saut : images de 41 à 43 ms pendant ~1,5 s.
         await running;
         check();
+        // Un autre lecteur a pu relever avant le saut : relever (D18).
+        resampleClock(ctx);
         origin = graphAt(performance.now());
         engine.origin(Math.round(origin * ctx.sampleRate));
         setState("recording");

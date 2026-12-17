@@ -377,6 +377,7 @@ interface IFakeContext {
   modules: number;
   audioWorklet: { addModule(url: string): Promise<void> };
   getOutputTimestamp(): { contextTime: number; performanceTime: number };
+  addEventListener(type: string, l: () => void): void;
 }
 const fakeContext = (): IFakeContext => {
   const ctx: IFakeContext = {
@@ -396,6 +397,8 @@ const fakeContext = (): IFakeContext => {
       contextTime: clock.contextTime,
       performanceTime: clock.performanceTime,
     }),
+    // L'horloge de régie (D18) écoute `statechange` et `sinkchange`.
+    addEventListener: () => undefined,
   };
   return ctx;
 };
