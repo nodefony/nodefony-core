@@ -141,8 +141,11 @@ puis la procédure de `nodefony-migrate-schema`.
   et ses règles. Une exclusion de code généré va TOUJOURS dans `.oxlintrc.json`. Une grille d'un
   seul tenant (application plus ancienne) : intacte au registre → migrée par `upgrade` ;
   retouchée ou hors registre → gardée, le `.oxlintrc.json` réduit posé à côté
-  (`.oxlintrc.json.nodefony-new`), exclusions déjà reprises — reporte les règles retouchées,
-  remplace, supprime le `.nodefony-new`. Le `tsconfig.json` n'est
+  (`.oxlintrc.json.nodefony-new`), exclusions déjà reprises avec leurs commentaires — reporte
+  les règles retouchées, remplace, supprime le `.nodefony-new`. **oxlint installé sous le
+  plancher** : la grille livrée n'est pas posée (une règle inconnue arrête tout le lint), elle
+  attend à côté ; le geste est `npx nodefony upgrade --tooling` (ou réinstaller si la plage
+  l'admet déjà), puis `upgrade` la pose. Le `tsconfig.json` n'est
   JAMAIS rafraîchi : une option ajoutée au gabarit (`noUncheckedIndexedAccess`) s'adopte à la
   main, puis `npm run typecheck` nomme ce qu'elle révèle.
 

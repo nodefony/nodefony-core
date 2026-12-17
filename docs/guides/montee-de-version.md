@@ -68,7 +68,9 @@ Nodefony 10.0.0-beta.3 installé.
 `nodefony upgrade --check` annonce une version publiée plus récente que l'installée, avec la ligne
 à taper (`nodefony upgrade --to <version>`). Il nomme aussi, champ par champ, chaque plage
 `@nodefony/*` qui vise une autre version que `nodefony` installé — surcharges comprises — et
-l'outillage du gabarit resté sous son plancher. La demande au registre est bornée dans le temps,
+l'outillage du gabarit resté sous son plancher, avec le geste qui le relève : `--to`, ou
+`--tooling` quand seul l'outillage est en retard ou que le framework vient d'archives locales
+(étape 2). La demande au registre est bornée dans le temps,
 se coupe comme celle de `create app` (`NF_NO_UPDATE_CHECK=1`, et toujours en intégration
 continue), et hors ligne elle ne dit rien.
 
@@ -210,11 +212,18 @@ corrige sans décision humaine, et une vérification qui rougirait pour eux ne p
   `.oxlintrc.json` est à l'application : il étend la première (`"extends"`), et c'est là que vont
   vos exclusions (code généré) et vos règles. Aucune montée ne le réécrit. Il porte aussi `env` et
   `ignorePatterns`, qu'oxlint n'hérite pas d'une grille étendue.
+- **La grille livrée attend un oxlint assez récent** : elle cite des règles qu'un oxlint plus
+  ancien ne connaît pas, et une seule règle inconnue arrête TOUT le lint. Si l'oxlint installé
+  est sous le plancher du gabarit, `nodefony.oxlintrc.json` n'est donc pas remplacé : la
+  livraison est posée à côté (`.nodefony-new`) et `upgrade` nomme le geste —
+  `nodefony upgrade --tooling` si la plage déclarée est sous le plancher, sinon réinstaller les
+  dépendances. Relancée ensuite, la montée pose la grille.
 - **Une application plus ancienne a une grille d'un seul tenant**, que la montée migre :
   - restée intacte et inscrite au registre, elle est remplacée par le `.oxlintrc.json` réduit ;
   - retouchée, ou antérieure au registre (toute application 10.0), elle est gardée telle quelle,
     et le `.oxlintrc.json` réduit est posé à côté sous `.oxlintrc.json.nodefony-new`. Vos
-    exclusions y sont déjà reprises ; reportez-y vos règles retouchées, remplacez votre
+    exclusions y sont déjà reprises, avec le commentaire qui les accompagne ; reportez-y vos
+    règles retouchées, remplacez votre
     `.oxlintrc.json` par ce fichier, puis supprimez le `.nodefony-new`. Tant que vous ne l'avez pas
     fait, l'ancienne grille s'applique seule et ne suit plus le framework.
 - **Le `tsconfig.json` n'est jamais rafraîchi**, volontairement : une option de compilation
