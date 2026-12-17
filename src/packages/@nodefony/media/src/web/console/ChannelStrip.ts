@@ -177,6 +177,12 @@ export interface IChannelStrip {
   pan(value: number): void;
   /** Coupe la tranche ; le fader garde sa position. */
   mute(on: boolean): void;
+  /**
+   * Le son suit l'image (AFV, ADR D16) : gain 0 … 1 que la régie donne à la
+   * tranche selon la place de son image à l'antenne, en rampe. Porté par le
+   * gain du mute (aucun nœud de plus) ; le fader garde sa position.
+   */
+  afv(gain: number): void;
   dialogue(on: boolean): void;
   night(on: boolean): void;
   lowCut(on: boolean): void;
@@ -222,6 +228,8 @@ export function createChannelStrip(
   let inputDb = 0;
   let panValue = 0;
   let muted = false;
+  /** Gain du son qui suit l'image (AFV) : 1 hors régie. */
+  let follow = 1;
   const clampFader =
     options.faderMinDb === undefined && options.faderMaxDb === undefined
       ? clampGainDb
@@ -255,6 +263,7 @@ export function createChannelStrip(
       // Cette tranche-ci n'a AUCUN nœud : le niveau d'un programme protégé
       // (fader, mute) est porté par la console, pas par elle.
       mute: () => assertAllowed(kind, "gain"),
+      afv: () => assertAllowed(kind, "gain"),
       dialogue: refuse,
       night: refuse,
       lowCut: refuse,
@@ -484,7 +493,11 @@ export function createChannelStrip(
     mute(on) {
       assertAllowed(kind, "mute");
       muted = on;
-      rampTo(ctx, gate.gain, on ? 0 : 1);
+      rampTo(ctx, gate.gain, on ? 0 : follow);
+    },
+    afv(gain) {
+      follow = Math.min(1, Math.max(0, gain));
+      if (!muted) rampTo(ctx, gate.gain, follow);
     },
     dialogue(on) {
       assertAllowed(kind, "insert");

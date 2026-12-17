@@ -214,6 +214,14 @@ export interface IConsoleChannel {
    */
   pan(value: number): void;
   mute(on: boolean): void;
+  /**
+   * Le son suit l'image (AFV, ADR D16) : gain 0 … 1 donné par la régie
+   * d'image (`afvGain` du mélangeur), en rampe. Permis à tout `kind` — un
+   * programme protégé compris : c'est une décision d'antenne, pas un
+   * traitement. Après le fader, avec le mute : l'écoute AFL l'entend encore,
+   * les envois pré-fader aussi.
+   */
+  afv(gain: number): void;
   /** Écoute (PFL ou AFL, selon le mode) : envoie la tranche sur le bus de solo. Ne touche pas au mix. */
   solo(on: boolean): void;
   fader(db: Gain): void;
@@ -1259,11 +1267,13 @@ export function createConsole(
         if (at.gain !== feedTo.gain)
           rampTo(ctx, feed.gain.gain, (at.gain = feedTo.gain));
       };
+      /** Gain du son qui suit l'image (AFV) : 1 hors régie. */
+      let follow = 1;
       /** Le niveau d'un programme protégé : son fader puis son mute, en rampe. */
       const applyLevel = () => {
         if (level === null || gate === null) return;
         rampTo(ctx, level.gain, dbToGain(state.faderDb));
-        rampTo(ctx, gate.gain, state.muted ? 0 : 1);
+        rampTo(ctx, gate.gain, state.muted ? 0 : follow);
       };
       /** Les deux prises d'envoi : avant le fader (celle du PFL), après le mute. */
       const sendTap = (pre: boolean): IOutlet => (pre ? tap.pfl : out);
@@ -1366,6 +1376,14 @@ export function createConsole(
           }
           s.pan(value);
           state.pan = s.panValue;
+        },
+        afv(gain) {
+          if (level === null) {
+            need("mute").afv(gain);
+            return;
+          }
+          follow = Math.min(1, Math.max(0, gain));
+          applyLevel();
         },
         mute(on) {
           if (level === null) need("mute").mute(on);

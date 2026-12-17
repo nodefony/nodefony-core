@@ -1373,10 +1373,13 @@ options?)` (rend aussi `members` et `exclude(ids)`), `removeOutput(id)`, `output
   - hors ligne (`OfflineAudioContext`), aucun minuteur : un mode qui demande moins de canaux laisse
     les canaux en trop au master, muets ;
 - `dispose()` retire tout ce que la console a posé, et rend à la destination ses canaux. (`IConsoleChannel`) : `gain(db)`, `lowCut(on)`, `mono(on)`, `eq(patch)`,
-  `send(auxId, { db?, pre?, muted? })`, `pan(-1…+1)`, `mute(on)`, `solo(on)`, `fader(db)`,
+  `send(auxId, { db?, pre?, muted? })`, `pan(-1…+1)`, `mute(on)`, `afv(0…1)`, `solo(on)`, `fader(db)`,
   `assign(busId, on)`, `duck(spec | null)`, `place(patch)`, `diffuse(diffusion | null, matrix?)`,
-  `allows(traitement)`, `state` (dont `position`, `diffusion`), `locked`, `meterIn`, `meterOut`. Sur une source `broadcast` (`locked`), seuls `fader`, `mute`, `solo`, `send` et `assign`
+  `allows(traitement)`, `state` (dont `position`, `diffusion`), `locked`, `meterIn`, `meterOut`. Sur une source `broadcast` (`locked`), seuls `fader`, `mute`, `afv`, `solo`, `send` et `assign`
   passent ; le reste lève `MediaPolicyError`.
+- `afv(gain)` : le son qui suit l'image (D16) — le gain `afvGain(id)` du mélangeur, 0 … 1, en rampe ;
+  porté par le gain du mute (aucun nœud de plus), le fader garde sa position ; l'écoute AFL et les
+  envois pré-fader l'ignorent.
 
 - `eq` : grave en plateau (repère `EQ_LOW_HZ`, 80 Hz), médium en cloche (100 Hz à 8 kHz), aigu en
   plateau (repère `EQ_HIGH_HZ`, 12 kHz), ±15 dB. Pour Web Audio, la fréquence d'un plateau est le
