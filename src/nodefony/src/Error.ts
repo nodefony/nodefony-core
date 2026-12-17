@@ -12,8 +12,9 @@ import clc from "./colors";
 // l'installe. Ils sont DÉPRÉCIÉS et seront retirés en 11.0.0 : ils font compiler
 // `err.code` sur n'importe quelle erreur, sans rien vérifier. Le lint
 // (`typescript/no-deprecated`) refuse toute lecture qui passe encore par eux ;
-// lire ces champs à travers un type qui les déclare (`NodeJS.ErrnoException`,
-// `assert.AssertionError`, une classe qui étend `nodefonyError`, une interface
+// lire ces champs à travers un type qui les déclare (`NodeJS.ErrnoException`
+// quand Node la fournit — une `Error` attrapée ne s'y affecte pas, `errno`
+// diverge —, `assert.AssertionError`, une classe qui étend `nodefonyError`, une interface
 // qui étend `Error` et redéclare le champ). Une garde `"code" in err` ne suffit
 // PAS tant que ce bloc existe : la lecture se résout encore sur le champ
 // déprécié. Le message de dépréciation est le même partout : il nomme
@@ -21,8 +22,10 @@ import clc from "./colors";
 declare global {
   interface Error {
     /**
-     * @deprecated Ajouté par Nodefony à toute `Error`, retiré en 11.0.0 : lire `errno` sur une
-     * `NodeJS.ErrnoException`, ou déclarer le champ sur une classe qui étend `nodefonyError`.
+     * @deprecated Ajouté par Nodefony à toute `Error`, retiré en 11.0.0 : le lire à travers une
+     * interface qui étend `Error` et le redéclare (`errno?: unknown`), sur la
+     * `NodeJS.ErrnoException` que Node fournit déjà (rappel `node:fs`) — une `Error` attrapée ne
+     * s'y affecte pas —, ou le déclarer sur une classe qui étend `nodefonyError`.
      */
     errno?: string | number | undefined;
     /**
@@ -58,8 +61,10 @@ declare global {
      */
     operator?: any;
     /**
-     * @deprecated Ajouté par Nodefony à toute `Error`, retiré en 11.0.0 : lire `syscall` sur
-     * une `NodeJS.ErrnoException`, ou déclarer le champ sur une classe qui étend `nodefonyError`.
+     * @deprecated Ajouté par Nodefony à toute `Error`, retiré en 11.0.0 : le lire à travers une
+     * interface qui étend `Error` et le redéclare (`syscall?: unknown`), sur la
+     * `NodeJS.ErrnoException` que Node fournit déjà (rappel `node:fs`) — une `Error` attrapée ne
+     * s'y affecte pas —, ou le déclarer sur une classe qui étend `nodefonyError`.
      */
     syscall?: any;
     /**
@@ -87,9 +92,10 @@ declare global {
      */
     fields?: any;
     /**
-     * @deprecated Ajouté par Nodefony à toute `Error`, retiré en 11.0.0 : lire `code` sur une
-     * `NodeJS.ErrnoException`, ou à travers une interface qui étend `Error` et le redéclare
-     * (`code?: unknown`), ou le déclarer sur une classe qui étend `nodefonyError`.
+     * @deprecated Ajouté par Nodefony à toute `Error`, retiré en 11.0.0 : le lire à travers une
+     * interface qui étend `Error` et le redéclare (`code?: unknown`), sur la
+     * `NodeJS.ErrnoException` que Node fournit déjà (rappel `node:fs`) — une `Error` attrapée ne
+     * s'y affecte pas —, ou le déclarer sur une classe qui étend `nodefonyError`.
      */
     code?: any;
     /**

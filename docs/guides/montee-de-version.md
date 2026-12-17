@@ -235,6 +235,30 @@ corrige sans décision humaine, et une vérification qui rougirait pour eux ne p
   à `compilerOptions` de `tsconfig.json` — et, avec un front Angular, de
   `frontend/tsconfig.app.json` —, puis corrigez ce que `npm run typecheck` signale : chaque
   accès indexé dont le résultat est utilisé sans garde.
+- **Les champs que Nodefony ajoutait au type global `Error` sont dépréciés** (depuis la 10.1,
+  retirés en 11.0.0) : `code`, `errno`, `syscall`, `address`, `port` et les autres. La grille de
+  lint livrée refuse toute lecture qui passe encore par eux (`typescript/no-deprecated`), y
+  compris la tournure Node la plus courante : une garde `"code" in error` ne suffit pas, la
+  lecture se résout encore sur le champ déprécié. Le geste : affecter l'erreur, sans conversion, à
+  un type qui déclare le champ, et le lire à travers lui.
+
+  ```ts
+  interface ICodedError extends Error {
+    code?: unknown;
+  }
+
+  export function isMissingFile(error: unknown): boolean {
+    if (!(error instanceof Error)) return false;
+    const coded: ICodedError = error;
+    return coded.code === "ENOENT";
+  }
+  ```
+
+  `NodeJS.ErrnoException` convient là où Node la fournit déjà, comme le premier argument d'un
+  rappel `node:fs` (`(error) => error?.code`). Pas pour une erreur attrapée par `catch` :
+  jusqu'à la 11.0, `errno` y est typé `string | number` d'un côté et `number` de l'autre, et
+  l'affectation échoue au `typecheck` (`TS2322`). Le code écrit avec une interface à vous reste
+  juste après le retrait.
 
 ## 🧪 Tests & couverture
 
