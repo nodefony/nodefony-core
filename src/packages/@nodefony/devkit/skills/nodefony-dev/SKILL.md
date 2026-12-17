@@ -395,17 +395,19 @@ ont leur skill, qui part du symptôme : **`nodefony-troubleshoot`**.
   `throw … 409` pour un identifiant déjà pris. Le vérifier toi-même d'abord (« existe-t-il ? » puis
   insertion) est plus lent ET **faux sous concurrence** : deux requêtes simultanées passent toutes
   les deux le test avant que l'une n'écrive. La contrainte de la base est le seul arbitre exact.
-- **Un fichier ne se sert pas à la main.** Trois façades : `this.renderMediaStream(file)` sert les
+- **Un fichier ne se sert pas à la main.** Quatre façades : `this.renderMediaStream(file)` sert les
   **requêtes par plage** (`Range` → 206 + `Content-Range`, 416 hors plage), qu'exige un lecteur
   vidéo ou audio pour se déplacer ; `this.streamFile(file)` envoie le fichier ENTIER ;
-  `this.renderFileDownload(file)` force le téléchargement. Un flux RELAYÉ (autre API, processus) :
+  `this.renderFileDownload(file)` force le téléchargement ; `this.renderBytes(octets, headers)` sert
+  des octets EN MÉMOIRE (segment HLS réassemblé, fichier produit à la volée) avec la même règle de
+  plages, `HEAD` compris — `return await` dans un `try`. Un flux RELAYÉ (autre API, processus) :
   `this.renderStream(source, { headers })`, ou la `Response` d'un `fetch()` renvoyée telle quelle.
   Recomposer ça (`createReadStream`, `response.write`, une `Response` à la main) compile, passe les
   tests — et le client reçoit **200 avec un corps partiel** : un statut posé à la main n'atteint
   jamais la socket (le pipeline écrit statut et en-têtes à SON tour). Mesuré au banc. Le type MIME
   se déduit de l'extension (`.m3u8`, `.m4s` compris) : ne le passe pas à la main.
 - **Un flux à haute fréquence noie le journal** (HLS : un manifeste et un segment par seconde et
-  par spectateur). Retire SES chemins du journal, dans la config de l'application :
+  par spectateur ; un segment tenu en mémoire se sert par `renderBytes`, jamais recomposé). Retire SES chemins du journal, dans la config de l'application :
   `log: { requestLogger: { exclude: ["/hls"] } }` — `/hls` couvre `/hls/…`, jamais `/hlsx`,
   dans les trois formats. Seules les lectures RÉUSSIES de ces chemins se taisent : une erreur, un
   statut >= 400 ou une modification y restent écrits. Un test par requête, compilé au démarrage ;

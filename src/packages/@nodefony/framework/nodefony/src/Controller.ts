@@ -1375,6 +1375,15 @@ class Controller extends Service implements IController {
    *
    * La tranche part en vue (`subarray`) : aucun octet n'est copié.
    *
+   * `HEAD` est servi sans rien écrire : une route `GET` accepte aussi `HEAD`
+   * (`Route.ts#Route.compileRequirements`), et la réponse porte les mêmes en-têtes — `Content-Length` du
+   * corps ENTIER, `Accept-Ranges` — sans un octet de corps. `Range` y est
+   * ignorée (§14.2) : toujours 200.
+   *
+   * La valeur rendue peut être une promesse : dans un `try`, la renvoyer par
+   * `return await this.renderBytes(…)`, sinon un rejet échappe au `catch` — et
+   * la règle `typescript/return-await` de la grille de lint livrée le refuse.
+   *
    * @example
    * ```ts
    * @route("hls-segment", { path: "/live/{name}.ts" })

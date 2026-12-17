@@ -241,8 +241,10 @@ charge)`. La charge est un objet, un tableau, des octets ou rien — **un scalai
   (`publish("c", 42)` → `TypeError`) : écris `{ value: 42 }`. Un canal au nom calculé se publie par
   son nom (``getRealtimeHub().publish(`room:${id}`, charge)``).
 - **État ou événement ?** Une position, une jauge : seule la dernière valeur compte — garde-la et
-  diffuse au rythme du serveur (`setInterval`, `unref()`) ; un relais à chaque réception ne se tolère
-  qu'à faible cadence. Un message de chat : chacun compte — persiste-le AVANT de le publier (§3).
+  publie-la quand elle change ; l'abonné qui arrive la reçoit par `snapshot` (puce suivante), JAMAIS
+  par une rediffusion périodique. `setInterval` (`unref()`) ne sert qu'à ÉCHANTILLONNER : relever
+  une jauge qui ne prévient pas, ou borner la cadence d'une source plus rapide que le réseau. Un
+  message de chat : chacun compte — persiste-le AVANT de le publier (§3).
 - **L'abonné qui ARRIVE voit l'état sans attendre** : la fabrique rend `{ dispose, snapshot }`.
   `snapshot()` rend l'état courant (objet, ou Promise d'un objet lu en base), envoyé à CET abonné
   seul, après l'accusé et AVANT le direct (`IRealtimeChannelProvider`) — l'historique d'un salon se
@@ -479,8 +481,12 @@ it("exclu : `evicted` tout de suite, puis refusé à la page rechargée", async 
 });
 ```
 
-- Sans `identity` : **anonyme**. `resetHub` au premier harnais seulement ; `subscriptions()`,
-  `denials()`, `messages(canal)` : acquittés, refus, reçus.
+- Sans `identity` : **anonyme**. `subscriptions()`, `denials()`, `messages(canal)` : acquittés,
+  refus, reçus.
+- **Deux connexions sur le même hub : `resetHub: false` dès la seconde.** `resetHub` (défaut
+  `true`) VIDE le hub à la création du harnais : laissé au défaut sur le deuxième écran, il efface
+  canaux et connexions du premier, et le second redevient « premier abonné » — un faux rouge. Le
+  patron ci-dessus l'écrit `resetHub: open.length === 0`.
 - **`roles` / `authenticated` ne sont jugés qu'avec un verrou** : passe
   `frameAuthorizer: createTestFrameAuthorizer(getRealtimeHub())` au harnais, sinon la politique
   n'est appliquée par personne — et le test est vert pour la mauvaise raison.
