@@ -18,6 +18,12 @@
       "types": "./dist/types/nodefony/grpc/index.d.ts",
       "import": "./dist/nodefony/grpc/index.js",
       "default": "./dist/nodefony/grpc/index.js"
+    },
+    "./testing": {
+      "nodefony-source": "./nodefony/testing/index.ts",
+      "types": "./dist/types/nodefony/testing/index.d.ts",
+      "import": "./dist/nodefony/testing/index.js",
+      "default": "./dist/nodefony/testing/index.js"
     }
   },
   "scripts": {
