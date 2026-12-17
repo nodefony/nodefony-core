@@ -817,6 +817,20 @@ describe("console — égaliseur 3 bandes et auxiliaires", () => {
     expect(gain()).toBe(-3);
   });
 
+  it("AFV : l'envoi pré-fader l'ignore (le câble garde son niveau), le mute le ferme toujours", () => {
+    const { desk: d } = desk();
+    const alice = d.addChannel("alice", source("voice"));
+    d.addAux("x1");
+    alice.send("x1", { db: -3, pre: true });
+    const gain = () => d.graph.dump().edges.find((e) => e.to === "x1")?.gainDb;
+    alice.afv(0);
+    expect(gain()).toBe(-3);
+    alice.mute(true);
+    expect(gain()).toBe(-Infinity);
+    alice.mute(false);
+    expect(gain()).toBe(-3);
+  });
+
   it("le mute d'un envoi ferme son câble et garde le niveau du rotatif", () => {
     const { desk: d } = desk();
     const alice = d.addChannel("alice", source("voice"));

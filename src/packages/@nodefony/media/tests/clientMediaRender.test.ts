@@ -692,7 +692,11 @@ describe("rendu réel — broadcast : programme protégé", () => {
   it.each([
     ["fader −12 dB", (ch: IConsoleChannel) => ch.fader(-12), -32],
     ["mute", (ch: IConsoleChannel) => ch.mute(true), -Infinity],
-    ["son qui suit l'image : AFV 0", (ch: IConsoleChannel) => ch.afv(0), -Infinity],
+    [
+      "son qui suit l'image : AFV 0",
+      (ch: IConsoleChannel) => ch.afv(0),
+      -Infinity,
+    ],
     [
       "AFV 0,5, fader −6 dB, mute puis réouverture",
       (ch: IConsoleChannel) => {
@@ -1168,6 +1172,23 @@ describe("rendu réel — tranche du lecteur : neutre = identité", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("AFV 0 : la sortie (mix, envois post-fader, mix-minus) se tait, le point pré-fader entend tout", async () => {
+    const [pre] = await render(1, (ctx) => {
+      const strip = createChannelStrip(ctx, "music");
+      player(ctx, l0, r0).connect(strip.input);
+      strip.afv(0);
+      strip.preFader.connect(ctx.destination);
+    });
+    expect(maxDifference(pre ?? l0, l0)).toBeLessThan(1e-7);
+    const [out] = await render(1, (ctx) => {
+      const strip = createChannelStrip(ctx, "music");
+      player(ctx, l0, r0).connect(strip.input);
+      strip.afv(0);
+      strip.output.connect(ctx.destination);
+    });
+    expect(db(peakOf(out ?? l0, SR))).toBeLessThan(-100);
   });
 
   it("le point pré-fader est avant le mute", async () => {

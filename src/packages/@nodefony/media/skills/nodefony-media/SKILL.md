@@ -122,6 +122,7 @@ Chaque export, avec sa signature : [`references/api.md`](references/api.md).
 | une console : tranches, sous-groupes, auxiliaires, solo PFL/AFL         | `createConsole(graph)` → `addChannel(id, { kind, … })`                                                                               |
 | envoyer le mix ailleurs (WebRTC, enregistreur)                          | `console.addOutput(id, "master", { layout: "stereo" })` → `.stream`                                                                  |
 | un retour sans sa propre voix (N-1)                                     | `console.createMixMinus(id, { from, exclude })`                                                                                      |
+| le son qui suit l'image (régie vidéo, AFV)                              | `desk.channel(id).afv(mixer.afvGain(id))` à chaque `state` ; défaut `afvDefault(kind)` — `references/api.md` « Le son suit l'image » |
 | baisser la musique quand quelqu'un parle                                | `console.channel(id).duck({ by: [idVoix], depthDb })` — tranche `music` seulement                                                    |
 | savoir si quelqu'un parle                                               | `await createVoiceActivityTap(ctx, from)` → `speaking`, `onChange`                                                                   |
 | enregistrer un mix                                                      | `createRecorderTap(ctx, from)` → `start()`, `await stop()` ; avec image et sous-titres en MP4 : `createMp4Capture` (`…/web/capture`) |

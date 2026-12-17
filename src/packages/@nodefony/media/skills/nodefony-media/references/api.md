@@ -656,6 +656,57 @@ const gain = sw.afvGain("tv"); // le son qui suit l'image, à puissance constant
   auto 10 s ; figée après 2 s sans image nouvelle, noire après 5 s. Seules les sources
   surveillées comptent (un canvas immobile n'est pas en défaut).
 
+### Le son suit l'image (AFV) : le mélangeur mène la tranche
+
+Le mélangeur d'images calcule le gain (`afvGain(id)`), la console le porte (`channel.afv(gain)`) :
+la lib ne relie pas les deux — c'est à l'application de dire QUELLE tranche suit QUELLE image, et
+si elle la suit. Convention : la tranche et l'image portent le même `id`.
+
+```ts
+import { afvDefault } from "nodefony/media/switcher";
+
+// Par tranche à image : suit-elle l'image ? Un défaut par type, réglable (ADR D16).
+const follows = new Map([
+  ["tv", afvDefault("broadcast")],
+  ["cam", afvDefault("voice")],
+]);
+const last = new Map<string, number>();
+mixer.on("state", () => {
+  for (const [id, on] of follows) {
+    const gain = on ? mixer.afvGain(id) : 1;
+    if (last.get(id) === gain) continue; // l'état arrive à chaque image d'une transition
+    last.set(id, gain);
+    desk.channel(id).afv(gain);
+  }
+});
+// Ne plus la faire suivre : rendre le son, sans toucher au fader.
+follows.set("tv", false);
+desk.channel("tv").afv(1);
+```
+
+- **Le gain** : 1 à l'antenne, 0 hors antenne ; pendant une transition, sin / cos de la part
+  (−3 dB chacune à mi-fondu, niveau perçu constant) ; le fondu au noir y est compris. Une image
+  retirée du mélangeur donne 0 : sa tranche se tait si elle suit.
+- **Le défaut** : `afvDefault(kind)` — `broadcast` suit (une chaîne, un fichier : image et son
+  vont ensemble) ; `voice` et `music` non (on entend qui parle quelle que soit l'image ; le fond
+  reste). Un défaut, jamais une règle : chaque tranche se règle. Une tranche sans image (son seul)
+  ne suit rien : ne pas l'appeler.
+- **Ce qui ne bouge pas** : le fader (sa position reste celle de l'opérateur) ; aucun nœud de plus
+  (le gain du mute porte l'AFV). Le **mute l'emporte** : `afv(1)` sous un mute laisse la tranche
+  coupée, et la réouverture revient au gain AFV tenu, pas à 1.
+- **Ce qui le suit** : tout ce qui part de la sortie de la tranche — le mix, les envois post-fader,
+  les mix-minus. **Ce qui l'ignore** : les écoutes PFL et AFL et les envois pré-fader (un retour de
+  scène ne se coupe pas quand la caméra change de plan), comme sur une console dont le fader est
+  commandé par le mélangeur vidéo ; le mute, lui, ferme toujours un envoi pré-fader.
+- **Permis au programme protégé** (`broadcast`, `locked`) : une décision d'antenne, pas un
+  traitement.
+- **Sans clic** : chaque appel est une rampe (`RAMP_TAU_S`) ; 25 appels par seconde pendant une
+  transition suivent la course — mesuré au rendu réel (`tests/clientMediaRender.test.ts`).
+  N'appeler que si la valeur change : hors transition, l'état ne bouge pas et rien ne part au fil
+  audio.
+- **Le fil** : `mixer.on("state")` arrive dans la page ; aucune boucle à tenir (pas de
+  `requestAnimationFrame`), donc rien ne tourne quand rien ne change.
+
 ## `nodefony/media/web/mixer` — le compositeur d'images (WebGL, Worker)
 
 Des sources d'images mélangées en UNE sortie d'antenne (ADR `0034-media-contrat.md`, D16), l'état
