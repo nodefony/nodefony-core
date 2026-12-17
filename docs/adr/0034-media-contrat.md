@@ -2155,6 +2155,33 @@ decodeQueueSize < 4` (l'évènement `dequeue` relance). Un minuteur réarmé
   piste à trames (`interlaced: "fields"`, rendue telle que décodée) ; un
   fichier sans piste son ; le coût sur Pi 3.
 
+#### L'onde des pistes d'un fichier [mesuré le 2026-12-17]
+
+`nodefony/media/web/container/waveform` : `computeWaveform(blob)` rend,
+par piste audio, trois rangées de crêtes (graves < 250 Hz, médiums, aigus
+
+> 2,5 kHz), 0 … 255 — l'onde des têtes de tranche de la maquette validée
+> (`maquettes/tranche-fichier.html`). Choix et raisons :
+
+- **Une fois, hors du fil de la page** : un Worker (le fichier passe en
+  `Blob`, sans copie d'octets ; les ondes reviennent transférées), sinon
+  sur place. UNE lecture du fichier pour toutes les pistes ; `AudioDecoder`
+  avec au plus 16 morceaux en attente.
+- **Jamais au détriment du direct** : le travail par tranches de 8 ms,
+  suivies d'un repos à proportion de `share` (0,5 d'un cœur par défaut) ;
+  sur un Pi 3 qui joue sa console, le calcul attend son tour.
+- **Le moins cher qui se lise** : la moyenne des canaux et deux passe-bas à
+  un pôle par échantillon, aucune allocation par bloc (les plans réutilisés).
+  Pentes de 6 dB/oct : un 60 Hz laisse un quart de son amplitude aux
+  médiums, un 8 kHz un tiers — la couleur juste domine, ce que demande un
+  repérage d'un coup d'œil (voix, battement, silence).
+- **Mesures** : Chrome, Mac (charge moyenne ≈ 2,5) : une minute stéréo AAC,
+  400 colonnes, 174 à 225 ms à 100 % d'un cœur (≈ 300 × le temps réel),
+  417 à 446 ms à 50 %. Dans l'application (Vite), par le Worker : 30 s, deux
+  pistes, ≈ 330 ms, résultat identique au calcul sur place, le fil de la
+  page jamais retenu plus de 2 ms. Entrée : 0,12 Ko.
+- **[NV] restants** : Safari, Firefox ; le coût sur Pi 3.
+
 #### Les sous-titres : une piste texte [décidé par l'auteur le 2026-12-11 ; à ajuster au développement]
 
 **Le besoin** : un enregistrement de la console porte vidéo, son et

@@ -535,6 +535,24 @@ await src.close();
   src.video?.thumbnail(headCanvas); // la vignette de la tête de tranche
   ```
 
+- **L'onde des pistes, pour les têtes de tranche.** Entrée à part,
+  `nodefony/media/web/container/waveform` (0,12 Ko ; le calcul chargé à la demande) :
+  `computeWaveform(blob, { columns?, tracks?, share?, signal?, worker? })` → une `IWaveform` par piste
+  audio décodable, `{ trackId, columns, durationS, low, mid, high }`, trois `Uint8Array` de crêtes
+  0 … 255 (255 : le plus fort de la piste). Graves sous `LOW_HZ` (250 Hz), aigus au-dessus de
+  `HIGH_HZ` (2,5 kHz), médiums entre, par deux passe-bas à un pôle (pentes de 6 dB/oct : la bonne
+  couleur domine, les autres ne sont pas nulles). Calculée UNE fois, dans un Worker (sinon sur
+  place), UNE lecture du fichier pour toutes les pistes, en ne prenant que `share` d'un cœur (0,5
+  par défaut : un Pi qui joue sa console garde la main) ; dessinée une fois par l'application, le
+  curseur de lecture en `transform`. Mesuré (Chrome, Mac) : une minute stéréo AAC en 174 à 225 ms à
+  100 % d'un cœur, le double à 50 % ; dans l'application, par le Worker, le fil de la page jamais
+  retenu plus de 2 ms.
+
+  ```ts
+  import { computeWaveform } from "nodefony/media/web/container/waveform";
+  const waves = await computeWaveform(file, { columns: 400 }); // une par piste
+  ```
+
 - **Un compteur commun.** UN `AudioWorklet` à N sorties (une par piste) lit toutes les pistes sur
   le compteur de trames du contexte, dans le même appel de `process` (Web Audio §1.32) : deux pistes
   d'un fichier ne s'écartent pas d'un échantillon. Mesuré au banc Chrome : une impulsion simultanée

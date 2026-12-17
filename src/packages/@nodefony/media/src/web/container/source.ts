@@ -34,6 +34,7 @@ import { Mp4Demuxer } from "../../format/mp4/demux";
 import type { ChannelLayout } from "../../model/types";
 import { RAMP_TAU_S } from "../../model/units";
 import { loadWorklet } from "../engine/worklets/loadWorklet";
+import { blobByteSource } from "./bytes";
 import { graphTimeAt } from "../engine/clock";
 import type { IContainerVideo, IVideoLane } from "./video";
 import {
@@ -175,12 +176,7 @@ export const PREROLL_S = 0.2;
 /** Écart toléré entre pistes dans le fichier, au-delà de la fenêtre (s). */
 export const SKEW_S = 30;
 
-/** Une `IByteSource` sur un `Blob` ou un `File` : une tranche (`slice`) par lecture. */
-export const blobByteSource = (blob: Blob): IByteSource => ({
-  size: blob.size,
-  read: async (offset, length) =>
-    new Uint8Array(await blob.slice(offset, offset + length).arrayBuffer()),
-});
+export { blobByteSource };
 
 const CHROMIUM = new Map<number, readonly Speaker[]>([
   [6, ["FL", "FR", "FC", "LFE", "SL", "SR"]],

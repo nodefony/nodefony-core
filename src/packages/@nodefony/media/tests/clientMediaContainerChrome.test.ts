@@ -58,6 +58,9 @@ import {
 } from "./headlessChrome";
 import { bundleIife, ffmpeg, hasFfmpeg, openBenchPage } from "./playerBench";
 
+const WAVE = fileURLToPath(
+  new URL("../src/web/container/waveform.ts", import.meta.url),
+);
 const ENTRY = fileURLToPath(
   new URL("../src/web/container/index.ts", import.meta.url),
 );
@@ -281,6 +284,33 @@ describe.skipIf(!runnable)(
 
     beforeAll(async () => {
       dir = mkdtempSync(join(tmpdir(), "nodefony-container-"));
+      // L'onde : deux pistes AAC — 60 Hz 2 s puis silence ; 8 kHz — et une minute stéréo.
+      make("wave.mp4", [
+        "-f",
+        "lavfi",
+        "-i",
+        "aevalsrc=if(lt(t\\,2)\\,0.5*sin(2*PI*60*t)\\,0):s=48000:d=4",
+        "-f",
+        "lavfi",
+        "-i",
+        "sine=f=8000:r=48000:d=4",
+        "-map",
+        "0",
+        "-map",
+        "1",
+        "-c:a",
+        "aac",
+      ]);
+      make("minute.mp4", [
+        "-f",
+        "lavfi",
+        "-i",
+        "sine=f=440:r=48000:d=60",
+        "-ac",
+        "2",
+        "-c:a",
+        "aac",
+      ]);
       // Image + son : H.264 à images B (liste de montage de deux images), AAC, 4 s.
       make("av.mp4", [
         "-f",
@@ -436,6 +466,7 @@ describe.skipIf(!runnable)(
       ]);
       await openBenchPage(chrome, home.origin);
       await page(await bundleIife(ENTRY, "Container"));
+      await page(await bundleIife(WAVE, "Wave"));
     }, 180_000);
 
     afterAll(async () => {
@@ -767,6 +798,49 @@ describe.skipIf(!runnable)(
       expect(r).toHaveLength(2);
     });
 
+    it("l'onde par bandes (`computeWaveform`) : la bonne couleur au bon endroit, une ligne par piste ; une minute stéréo, son coût à 100 % et à 50 % d'un cœur", async () => {
+      const r = await run<{
+        tracks: number;
+        a: [number, number, number, number];
+        b: [number, number, number];
+        full: number;
+        half: number;
+        cols: number;
+      }>(`
+        const blob = async (n) => (await fetch("/" + n)).blob();
+        const avg = (a, from, to) => { let s = 0; for (let i = from; i < to; i++) s += a[i]; return s / (to - from); };
+        const w = await Wave.computeWaveform(await blob("wave.mp4"), { columns: 40, worker: false });
+        const [A, B] = w;
+        const minute = await blob("minute.mp4");
+        let t0 = performance.now();
+        const m = await Wave.computeWaveform(minute, { columns: 400, worker: false, share: 1 });
+        const full = performance.now() - t0;
+        t0 = performance.now();
+        await Wave.computeWaveform(minute, { columns: 400, worker: false, share: 0.5 });
+        const half = performance.now() - t0;
+        return {
+          tracks: w.length,
+          a: [avg(A.low, 2, 18), avg(A.mid, 2, 18), avg(A.low, 22, 38) + avg(A.mid, 22, 38) + avg(A.high, 22, 38), A.durationS],
+          b: [avg(B.high, 2, 38), avg(B.mid, 2, 38), avg(B.low, 2, 38)],
+          full, half, cols: m[0].columns,
+        };
+      `);
+      measures.push(
+        `onde : une minute stéréo AAC, 400 colonnes, sur place — ${r.full.toFixed(0)} ms à 100 % d'un cœur (${(60_000 / r.full).toFixed(0)} × le temps réel), ${r.half.toFixed(0)} ms à 50 %`,
+      );
+      expect(r.tracks).toBe(2);
+      expect(r.a[3]).toBeCloseTo(4, 1);
+      // Piste A : les graves pendant 2 s, puis rien.
+      expect(r.a[0]).toBeGreaterThan(2.5 * r.a[1]);
+      expect(r.a[2]).toBeLessThan(3);
+      // Piste B : les aigus (pentes de 6 dB/oct : un tiers déborde en médiums).
+      expect(r.b[0]).toBeGreaterThan(2.5 * r.b[1]);
+      expect(r.b[0]).toBeGreaterThan(10 * r.b[2]);
+      expect(r.cols).toBe(400);
+      // À 50 % d'un cœur : jamais plus vite qu'à 100 %.
+      expect(r.half).toBeGreaterThan(r.full * 0.9);
+    });
+
     it("l'image du fichier (`video: true`) : décodée par WebCodecs, poussée à son instant sur l'horloge du son ; saut exact à l'arrêt ; sans `video`, aucune image lue", async () => {
       const r = await run<{
         plain: boolean;
@@ -815,7 +889,10 @@ describe.skipIf(!runnable)(
       // Liste de montage appliquée : la première image est à 0.
       expect(r.first).toBeCloseTo(0, 3);
       expect(r.size).toBe("320×180");
-      expect(r.count).toBeGreaterThanOrEqual(30);
+      // Des images, sans compter la cadence : sous charge, une image en retard
+      // est remplacée par la suivante (c'est voulu) — ce qui se prouve ici
+      // est le calage, pas la cadence de la machine.
+      expect(r.count).toBeGreaterThanOrEqual(10);
       // Jamais plus d'une image d'écart avec le son (40 ms), dans un sens ou l'autre.
       expect(Math.max(...r.lags.map(Math.abs))).toBeLessThan(0.08);
       // Le saut à l'arrêt : UNE image poussée, l'exacte (n° 63).
