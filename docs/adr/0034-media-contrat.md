@@ -3333,7 +3333,7 @@ est la recopie du serveur.
   caché ne se règle qu'en décodant la source dans le Worker (étape 2, à
   concevoir).
 
-### D18 — L'horloge de la régie : une grille d'images battue par la carte son [proposé le 2026-12-17 ; conçu, à valider par l'auteur]
+### D18 — L'horloge de la régie : une grille d'images battue par la carte son [validé par l'auteur le 2026-12-17 ; banc écrit, le reste conçu]
 
 **Le besoin** [exprimé par l'auteur le 2026-12-17]. La tranche d'un fichier
 (D16, étape 4, 8055812) a une **SORTIE CALÉE** : l'AUTO de retour part à temps
@@ -3465,14 +3465,48 @@ l'**état** (Locked, Holdover, Freerun) ; vMix, les **images perdues par
 du timecode (externe ou générateur) en couleur. L'ATEM n'affiche pas le
 verrouillage de sa référence : un manque, pas un modèle.
 
-**Proposé** (forme à trancher avec l'auteur sur une maquette) :
+**Où la montrer** [proposé le 2026-12-17, à essayer sur une maquette].
+L'auteur, le 2026-12-17 : « […] ». Une régie n'a pas UNE horloge : il y en a une
+au-dessus du multiviewer et une à la console son. Les multiviewers en font
+une tuile : Ross règle une horloge et un timecode hh:mm:ss:ff, en place et en
+taille, sur son multiviewer [V,
+https://help.rossvideo.com/carbonite-01/Tasks/Setup/Video/MVClock-Setup.html] ;
+Kaleido-X sépare « horloges » et « alarmes », avec anti-rebond, suppression
+et alarmes globales [V, table des matières du manuel v13.2.0] ; l'ATEM
+Constellation pose sur chaque vue un cadre de tally, un nom et des vumètres,
+et a un générateur de timecode interne, entrée et sortie XLR [V, fiches
+techniques]. D'où :
 
-- **Un bandeau HORLOGE**, en tête du master image, une ligne :
-  `HORLOGE  carte son · 48 kHz · CALÉE    TC 00:12:34:17    son/image −4 ms`.
-  La source dit d'où vient la cadence (« carte son », « carte son · PTP » si
-  l'interface le déclare, « système » en roue libre) ; l'état en mot, jamais
-  en rouge/vert seul (ce sont ANT. et PRÊT).
-- **Une fenêtre de détail** (clic sur le bandeau) :
+- **L'horloge est sur chaque écran de la régie, d'UNE seule source.**
+  - **Écran des tranches** (la console) : un **fil de temps** dans la barre du
+    haut, à côté de « le son tourne » — il y reste quand on fait défiler les
+    tranches, et c'est là que vit l'état de la session :
+    `● carte son 48 kHz · CALÉE   00:12:34:17`. Clic : la fenêtre de détail.
+  - **Écran du master image en plein écran** (le **multiviewer** de la
+    régie) : une **tuile HORLOGE**, comme celle d'un multiviewer — le
+    timecode en grand, la source et l'état, l'écart son/image, et le
+    **compte à rebours du prochain geste daté** (« AUTO dans 4,3 s · sortie
+    calée »), celui que regarde la scripte.
+  - **Tête d'un fichier** : son restant (déjà là) et, armée, l'heure de sa
+    sortie calée.
+- **Plusieurs écrans** : le master image s'ouvre dans **sa propre fenêtre**
+  (« sur l'écran 2 »), en plein écran. Chrome et Edge la posent directement
+  sur l'écran choisi (Window Management API : `getScreenDetails()`,
+  `requestFullscreen({ screen })`, sur permission) [V, MDN] ; ailleurs, on
+  la glisse à la main. La console, le son et le mélangeur restent dans la
+  fenêtre des tranches ; l'autre fenêtre ne fait que montrer (même origine :
+  la première écrit dans la seconde). À concevoir avec l'étape « écrans ».
+- **Une alarme est vue partout à la fois** (même état, plusieurs vues), avec
+  le vocabulaire des multiviewers : **anti-rebond** (une alarme tient au
+  moins quelques secondes), **acquitter** (on a vu ; elle reste au journal).
+- **Neuf : le journal est daté en timecode de régie**, pas en heure du
+  système. La prise MP4 étant sur la même horloge, chaque ligne du journal
+  (« 00:41:03:03 ROUE LIBRE ») **mène à son instant dans l'enregistrement** :
+  on revoit et on réentend ce qui s'est passé au moment de l'alerte.
+
+Ce que la fenêtre de détail et les alertes contiennent :
+
+- **La fenêtre de détail** (clic sur le fil de temps ou sur la tuile) :
   - dérive carte son / système, en ppm, sur la dernière minute ;
   - latence de sortie (`baseLatency` + `outputLatency`), en ms ;
   - écart son/image du programme, mesuré, en ms (médiane, pire) ;
@@ -3480,18 +3514,24 @@ verrouillage de sa référence : un manque, pas un modèle.
     répétées ou sautées **par source** (le frame sync de chaque entrée) ;
   - prochain geste daté : « AUTO dans 4,32 s (sortie calée) » ;
   - timecode reçu : source, état (CALÉ, MAINTIEN, PERDU), écart avec la régie ;
-  - **le journal** : « 20:41:03,120 son suspendu → ROUE LIBRE · 20:41:09,480
+  - **le journal** : « 00:41:03:03 son suspendu → ROUE LIBRE · 00:41:09:12
     recalée, saut 6,36 s ».
+- **La source** dit d'où vient la cadence (« carte son », « carte son · PTP »
+  si l'interface le déclare, « système » en roue libre) ; l'**état** en mot,
+  jamais en rouge/vert seul (ce sont ANT. et PRÊT).
 - **Les alertes**, en mot et en couleur d'avertissement, **avant** la panne
   quand c'est possible :
   - écart son/image hors de la fenêtre d'EBU R 37 [chiffres NV] : averti ;
     hors du seuil de détection de BT.1359 (+45 / −125 ms) : alerte ;
   - dérive des quartz au-delà d'un seuil (à fixer d'après le banc) ;
   - ROUE LIBRE, RECALAGE ;
+  - un geste daté que la page n'a pas pu tenir (onglet caché : voir le banc) ;
   - source qui répète ou saute des images au-delà de N par minute ;
   - timecode entrant en MAINTIEN, puis PERDU.
 - **Coût** : tout est calculé dans le Worker et dans la page **une fois par
-  seconde** ; le bandeau est un texte qui change à la seconde ; rien par image.
+  seconde** ; le fil de temps et la tuile sont des textes qui changent à la
+  seconde (le timecode à l'image : une animation du compositeur relancée à la
+  seconde, aucune boucle par image) ; rien par image.
 
 #### Le chronogramme d'une sortie calée, à la milliseconde
 
@@ -3551,7 +3591,9 @@ le fichier, qui mène (`core.ts`).
 
 1. Le banc « horloge » (mesures ci-dessus) : le « avant ».
 2. Lib : `IRegieClock`, asservissement du mélangeur, états et journal ; le
-   bandeau HORLOGE dans la console (voir avant de corriger).
+   fil de temps de la console et sa fenêtre (voir avant de corriger) ; la
+   tuile du multiviewer vient avec l'étape « écrans » (master image dans sa
+   fenêtre, en plein écran sur un second écran).
 3. Lib : gestes datés, son qui suit programmé ; l'application : SORTIE
    CALÉE et LANCER réécrits dessus.
 4. Timecode de régie à l'écran, puis LTC en sortie (essai réel avec une
@@ -3565,10 +3607,9 @@ les gestes datés y entrent probablement, le reste (LTC, MTC) dans des entrées
 à part, chargées à la demande. Relèvements à demander à l'auteur, mesures en
 main.
 
-**Questions ouvertes pour l'auteur** : l'emplacement du bandeau (master image,
-ou barre du haut à côté de « le son tourne », puisque l'horloge gouverne aussi
-le son) ; l'origine du timecode par défaut (départ du son ou heure du jour) ;
-les seuils d'alerte (d'après le banc).
+**Validée par l'auteur le 2026-12-17** (« […] »). **Questions ouvertes** : l'origine du timecode par défaut (départ
+du son ou heure du jour) ; les seuils d'alerte (d'après le banc) ; la forme
+du fil de temps et de la tuile (maquette).
 
 ## Capture minimale de la voix (exigée par #624 pour la transcription, Epic #621) [conçu, non instruit ici]
 
