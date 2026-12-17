@@ -132,8 +132,8 @@ describe("NodefonySocket.hold(task) — un appel ponctuel sur la socket partagé
     const { socket, transports } = holdTaskSocket();
     const opened = socket.connect();
     transports[0]?.fireOpen();
-    await opened;
     transports[0]?.fireWelcome();
+    await opened;
     await socket.hold(() => "ok");
     await endOfTask();
     expect(socket.state).toBe("connected");

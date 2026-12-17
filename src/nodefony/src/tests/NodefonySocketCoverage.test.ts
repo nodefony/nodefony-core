@@ -367,14 +367,15 @@ describe("NodefonySocket — la fenêtre où le serveur écoute (welcome)", () =
     const p = client.connect();
     const t = last();
     t!.fireOpenSansWelcome();
-    await p;
-    // La socket est ouverte et l'état dit `connected` — mais le serveur authentifie
-    // encore : une frame émise ici serait jetée SANS RÉPONSE POSSIBLE (son transport
-    // JSON-RPC n'est pas branché). Émettre maintenant, c'est parler dans le vide.
-    expect(client.state).to.equal("connected");
+    // La socket est ouverte, mais le serveur authentifie encore : une frame émise
+    // ici serait jetée SANS RÉPONSE POSSIBLE (son transport JSON-RPC n'est pas
+    // branché). La connexion n'est donc pas prête (#1318) : l'état ne le dit pas.
+    expect(client.state).to.equal("connecting");
     expect(abonnements(t!)).to.have.length(0);
 
     t!.fireWelcome();
+    await p;
+    expect(client.state).to.equal("connected");
     expect(abonnements(t!)).to.deep.equal(["chan:z"]);
   });
 

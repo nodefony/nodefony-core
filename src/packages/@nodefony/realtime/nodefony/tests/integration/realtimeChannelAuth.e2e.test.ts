@@ -1154,7 +1154,13 @@ describe("#622 — authenticate bloqué : 1013, puis le vrai client revient (ADR
         return transport;
       },
     );
-    await client.connect();
+    // La 1ʳᵉ tentative est fermée AVANT l'accueil : `connect()`, réglé sur
+    // CETTE tentative, rejette (#1318) — la reconnexion, elle, continue en fond.
+    const first = await client.connect().then(
+      () => "accueillie",
+      () => "rejetée",
+    );
+    expect(first, "1ʳᵉ tentative jamais accueillie").to.equal("rejetée");
     await until(() => client.identity !== null);
     expect(
       transports.flatMap((t) => t.serverCloseCodes),

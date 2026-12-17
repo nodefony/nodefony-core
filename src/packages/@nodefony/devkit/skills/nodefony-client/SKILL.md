@@ -285,8 +285,11 @@ exported member 'NodefonySocket'`), quand le bundler, lui, résout la face navig
    montage React) ne coupe pas. Une socket ouverte par `connect()` (noyau, `NodefonyProvider`
    sans `hold`, plugin Vue, `configureNodefony`, `provideNodefony`) reste à son propriétaire :
    les détenteurs ne la ferment jamais.
-6. **Une trame émise avant la connexion est perdue** : pas de file d'attente hors ligne. Émettre
-   après `await socket.connect()`, ou depuis un composant monté sous le fournisseur.
+6. **Une trame émise avant que la socket soit PRÊTE est refusée** : pas de file d'attente. Prête =
+   accueillie par le serveur, état `connected` ; avant, le serveur authentifie et jetterait la
+   trame, donc une requête rejette aussitôt (« pas encore accueilli »). Émettre après
+   `await socket.connect()` (il résout à l'accueil), sur `onState("connected")` ou `onIdentity`,
+   ou depuis un composant monté sous le fournisseur.
 7. **`socket.request("/chemin")` rend `-32601`** : `request` appelle une action RPC par son NOM.
    Une route se lit par `get("/chemin")`, s'écrit par `post`/`put`/`patch`/`delete`.
 8. **`get<T>()` hors contrat AFFIRME le type, il ne valide rien** : une réponse mal formée

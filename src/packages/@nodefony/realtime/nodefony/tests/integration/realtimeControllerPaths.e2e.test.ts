@@ -380,6 +380,8 @@ async function connect(
   client: NodefonySocket;
   rt: ApiRt;
   transport: LoopbackClientTransport;
+  /** Échec de `connect()` — une connexion refusée avant l'accueil la fait rejeter (#1318). */
+  refusal: unknown;
 }> {
   const wire = new LoopbackWire();
   const rt = makeServer(wire, opts);
@@ -388,10 +390,13 @@ async function connect(
     { url: "ws://loopback/realtime", autoReconnect: false },
     () => transport,
   );
-  await client.connect();
+  const refusal = await client.connect().then(
+    () => null,
+    (error: unknown) => error,
+  );
   await flush();
   await flush();
-  return { client, rt, transport };
+  return { client, rt, transport, refusal };
 }
 
 describe("RealtimeController E2E — handshake : Origin + auth", () => {
@@ -403,8 +408,11 @@ describe("RealtimeController E2E — handshake : Origin + auth", () => {
 
   it("Origin refusée par le guard → close 4003, jamais de welcome", async () => {
     getRealtimeHub().setOriginGuard(() => false);
-    const { client, transport } = await connect();
+    const { client, transport, refusal } = await connect();
     expect(transport.lastCloseCode).to.equal(4003);
+    expect(refusal, "connect() rejette : jamais accueillie").to.be.instanceOf(
+      Error,
+    );
     expect(client.identity).to.equal(null); // welcome jamais reçu
     client.disconnect();
   });
@@ -421,8 +429,11 @@ describe("RealtimeController E2E — handshake : Origin + auth", () => {
       },
     };
     getRealtimeHub().useAuthenticator({ pattern: /.*/ }, badAuth);
-    const { transport } = await connect();
+    const { transport, refusal } = await connect();
     expect(transport.lastCloseCode).to.equal(4001);
+    expect(refusal, "connect() rejette : jamais accueillie").to.be.instanceOf(
+      Error,
+    );
   });
 
   it("authenticator OK → welcome avec l'identité résolue", async () => {
