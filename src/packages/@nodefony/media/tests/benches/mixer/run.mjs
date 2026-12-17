@@ -5,7 +5,7 @@
  *   node frontend/src/tests/benches/mixer/run.mjs <banc> [options]
  *
  *   <banc>          mixer, sortie, relecture, copie, compose, encodeur,
- *                   canal, vumetres, webkit (voir README.md)
+ *                   canal, vumetres, webkit, horloge (voir README.md)
  *   --safari        Safari par `safaridriver` (livré avec macOS ; une fois :
  *                   `safaridriver --enable`, et « Autoriser l'automatisation
  *                   à distance » dans Safari) ; défaut : Chrome
@@ -64,6 +64,9 @@ const BENCHES = {
   },
   // `diff` en dernier : il tue la page dans Safari 27.2.
   webkit: { q: "ts=once,ts=same,ts=clone,ts=diff", timeoutS: 20 },
+  // ADR D18. `real` : Chrome tel qu'il est (onglet caché bridé) ; `hide` : un
+  // onglet ouvert devant à mi-parcours. La durée (`s=`) s'ajoute au délai.
+  horloge: { q: "s=120", timeoutS: 30, real: true, hide: true },
 };
 
 const { values, positionals } = parseArgs({
@@ -176,6 +179,9 @@ const server = createServer((req, res) => {
 });
 await new Promise((resolve) => server.listen(0, "127.0.0.1", () => resolve()));
 const origin = `http://127.0.0.1:${server.address().port}`;
+/** Le délai d'une variante : celui du banc, plus sa durée (`s=`) s'il en a une. */
+const limitS = (q) =>
+  bench.timeoutS + Number(/(?:^|&)s=(\d+)/.exec(q)?.[1] ?? 0);
 const pageUrl = (q, click) =>
   `${origin}/index.html?banc=${name}${q ? `&${q}` : ""}${click ? "&click=1" : ""}`;
 
@@ -204,10 +210,15 @@ async function chrome() {
       "--window-position=0,0",
       // Une fenêtre cachée ou au second plan ne doit pas ralentir la mesure :
       // Chrome y met en pause les vidéos muettes et freine les minuteurs.
-      "--disable-background-media-suspend",
-      "--disable-backgrounding-occluded-windows",
-      "--disable-renderer-backgrounding",
-      "--disable-background-timer-throttling",
+      // Sauf pour un banc `real`, qui mesure justement ce freinage.
+      ...(bench.real
+        ? []
+        : [
+            "--disable-background-media-suspend",
+            "--disable-backgrounding-occluded-windows",
+            "--disable-renderer-backgrounding",
+            "--disable-background-timer-throttling",
+          ]),
       "about:blank",
     ],
     { stdio: "ignore" },
@@ -254,11 +265,22 @@ async function chrome() {
     for (const q of variants) {
       await cdp("Page.navigate", { url: pageUrl(q, false) });
       let state = null;
-      for (let i = 0; i < bench.timeoutS * 2; i++) {
+      const limit = limitS(q);
+      const hideAt = bench.hide ? (limit - bench.timeoutS) / 2 : Infinity;
+      let front = null;
+      for (let i = 0; i < limit * 2; i++) {
         await wait(500);
+        // À mi-parcours, un onglet devant : la page du banc passe « cachée ».
+        if (front === null && i / 2 >= hideAt) {
+          front = await cdp("Target.createTarget", { url: "about:blank" });
+          console.log("onglet ouvert devant : la page du banc est cachée");
+        }
         state = await evaluate("globalThis.R");
         if (state?.done) break;
       }
+      const opened = front?.result?.targetId;
+      if (opened !== undefined)
+        await cdp("Target.closeTarget", { targetId: opened });
       if (!bench.threads) {
         show(q, state?.done ? (state.error ?? state.result) : "délai dépassé");
         continue;
@@ -389,7 +411,7 @@ async function safari() {
         )[0];
         await call("POST", `${session}/element/${go}/click`, {});
         let state = null;
-        for (let i = 0; i < bench.timeoutS * 2; i++) {
+        for (let i = 0; i < limitS(q) * 2; i++) {
           await wait(500);
           state = await evaluate("return globalThis.R");
           if (state?.done) break;
