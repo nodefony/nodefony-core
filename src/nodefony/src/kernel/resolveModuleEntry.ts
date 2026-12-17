@@ -1,6 +1,7 @@
 import { createRequire } from "node:module";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import { rebaseOnto } from "./pathForm";
 
 /**
  * Rend un chemin importable par `import()`, et laisse tout le reste intact.
@@ -64,6 +65,12 @@ export function isModulePath(entry: string): boolean {
  * l'application, jamais du répertoire courant ; un dossier se résout par le champ
  * `main` de son `package.json`, que `nodefony create module` pose toujours.
  *
+ * Le point d'entrée trouvé sous la racine est réécrit sous la FORME de la racine
+ * ({@link rebaseOnto}) : la cible d'un lien de workspace garde la forme qu'avait
+ * le dossier à l'installation (nom court 8.3 sous Windows), et un module chargé
+ * sous une autre URL que l'application importerait une seconde copie de
+ * `nodefony`.
+ *
  * @param appRoot - racine de l'application (`kernel.path`).
  * @param moduleName - nom du paquet, ou chemin du module, tel qu'écrit dans le
  *   manifeste `modules`.
@@ -81,7 +88,7 @@ export function resolveModuleEntry(
     const request = isModulePath(moduleName)
       ? path.resolve(appRoot, moduleName)
       : moduleName;
-    return pathToFileURL(require.resolve(request)).href;
+    return pathToFileURL(rebaseOnto(require.resolve(request), appRoot)).href;
   } catch {
     return moduleName;
   }

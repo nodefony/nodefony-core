@@ -1,6 +1,6 @@
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { alignRootWithLoader } from "../../testing/loaderRoot.js";
+import { alignRootWithLoader, rebaseOnto } from "../kernel/pathForm";
 
 // Décor Windows rejoué ailleurs : grammaire `path.win32`, et la forme canonique
 // injectée — celle que `realpathSync.native` rend sur un poste de forge.
@@ -60,5 +60,39 @@ describe("alignRootWithLoader — la racine suit la forme du chargeur", () => {
     expect(alignRootWithLoader(SHORT, harnessIn(LONG), path.win32, boom)).toBe(
       SHORT,
     );
+  });
+});
+
+describe("rebaseOnto — une entrée résolue suit la forme de la racine", () => {
+  it("Windows : lien de workspace écrit en nom court 8.3, racine en forme longue → forme longue", () => {
+    const target = path.win32.join(
+      SHORT,
+      "modules",
+      "blog",
+      "dist",
+      "index.js",
+    );
+    expect(rebaseOnto(target, LONG, path.win32, developShortName)).toBe(
+      path.win32.join(LONG, "modules", "blog", "dist", "index.js"),
+    );
+  });
+
+  it("une entrée HORS de la racine (framework lié ailleurs) reste inchangée", () => {
+    expect(
+      rebaseOnto(
+        "/repo/src/packages/x/dist/index.js",
+        "/tmp/app",
+        path.posix,
+        (t) => t,
+      ),
+    ).toBe("/repo/src/packages/x/dist/index.js");
+  });
+
+  it("chemin illisible → entrée inchangée, jamais une exception", () => {
+    const boom = (): string => {
+      throw new Error("ENOENT");
+    };
+    const target = path.win32.join(SHORT, "a.js");
+    expect(rebaseOnto(target, LONG, path.win32, boom)).toBe(target);
   });
 });
