@@ -916,6 +916,55 @@ code du framework applique — et attend de toi — les règles suivantes :
 | « Contrôleur … : écriture de « this.x » refusée » | Un état de requête écrit sur un singleton (le défaut) | Argument décoré, service `request`, ou `@Scope("request")` sur la classe |
 | Event loop figé sur une route de fichier | `getFile()` synchrone (`lstatSync`, `Controller.ts#Controller.forward`) | Utiliser `getFileAsync()` (`Controller.ts#Controller.getFileAsync`) |
 
+## 🧪 Tester une action sans serveur — `@nodefony/framework/testing`
+
+`createHttpHarness` (`nodefony/testing/index.ts#createHttpHarness`) démarre l'APPLICATION dans le
+process du test, en profil console (aucun port), et lui fait servir de vraies requêtes HTTP/1.1. Le
+transport est un `http.Server` jamais mis en écoute, à qui l'on remet une connexion en mémoire
+(`duplexPair` de `node:stream`) ; la requête entre par la porte des vrais serveurs
+(`HttpKernel.onHttpRequest`). Routage, schémas, pare-feu, idempotence, `HEAD`, `Content-Length`,
+plages d'octets : rien n'est simulé.
+
+```ts
+import { afterAll, beforeAll, expect, it } from "vitest";
+import { createHttpHarness } from "@nodefony/framework/testing";
+import type { IHttpHarness } from "@nodefony/framework/testing";
+
+let app: IHttpHarness;
+beforeAll(async () => {
+  app = await createHttpHarness({ externalServices: false });
+}, 60_000);
+afterAll(async () => {
+  await app.close();
+});
+
+it("rend 206 et Content-Range pour une plage", async () => {
+  const res = await app.request("GET", "/media/clip", {
+    headers: { range: "bytes=0-99" },
+  });
+  expect(res.status).toBe(206);
+  expect(res.headers["content-range"]).toMatch(/^bytes 0-99\//u);
+});
+```
+
+| Option / méthode                              | Ce qu'elle fait                                                                                                                 |
+| --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `externalServices`                            | `true` (défaut) : connexions ouvertes comme par le serveur. `false` : aucune, stockages du framework en mémoire.                |
+| `root`                                        | racine de l'application ; défaut : le premier dossier qui porte `nodefony.config.ts` en remontant depuis le répertoire courant. |
+| `request(méthode, chemin, { headers, body })` | rend `status`, `headers`, `body` (`Uint8Array`), `text()`, `json()`. En-tête `host` posé par défaut.                            |
+| `close()`                                     | arrête le noyau sans terminer le process du test (`Kernel.ownsProcess`), rend le répertoire courant.                            |
+
+Ce qu'il faut savoir :
+
+- **Il charge le build** (`dist/`), comme le serveur. Un `dist` absent ou plus ancien que les
+  sources est refusé à la création, par la règle de `doctor` (`checkFreshness`) — jamais un 404
+  qu'on attribuerait au contrôleur. Le `dist` d'un module local n'est pas contrôlé.
+- **Un harnais par fichier de test** : le noyau est un singleton du process (`Nodefony.getKernel()`),
+  un second est refusé en le disant. Vitest isole chaque fichier dans son worker.
+- **HTTP/1.1 seul, pas de jar de cookies** : `set-cookie` est rendu brut ; une écriture sous
+  `@CsrfProtect()` rejoue le cookie et l'en-tête `x-csrf-token` semés par `/me`.
+- `nodefony create controller --kind rest` génère ce test (`tests/<route>-http.test.ts`).
+
 ## 🧪 Tests & couverture
 
 Trois familles couvrent la brique — les **chiffres exacts vivent dans la carte de tests** de la page

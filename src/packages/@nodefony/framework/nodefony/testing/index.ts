@@ -26,6 +26,10 @@
  * });
  * ```
  *
+ * Le noyau charge le BUILD de l'application (`dist/`), comme le serveur :
+ * `npm run build` avant les tests. Un `dist` absent ou plus ancien que les
+ * sources est refusé à la création du harnais, en le disant.
+ *
  * Ce que le harnais ne fait PAS (v1) : HTTP/2, WebSocket (le temps réel a le
  * sien, `@nodefony/realtime/testing`), jar de cookies (`set-cookie` est rendu
  * brut, à renvoyer dans `headers.cookie`), délais d'inactivité (la socket en
@@ -40,6 +44,8 @@ import {
   Kernel,
   CONSOLE_DATA_RUN_PROFILE,
   CONSOLE_RUN_PROFILE,
+  checkFreshness,
+  findProjectRoot,
 } from "nodefony";
 import { HttpKernel } from "@nodefony/http";
 
@@ -59,6 +65,14 @@ export interface IHttpHarnessOptions {
    * aucune donnée, sans toucher à la base de l'application.
    */
   readonly externalServices?: boolean;
+  /**
+   * Racine de l'application à démarrer. Par défaut, le premier dossier qui
+   * porte `nodefony.config.ts` en remontant depuis le répertoire courant :
+   * un test rangé dans un module (`modules/<nom>/tests/`) démarre ainsi
+   * l'application qui le charge. Le répertoire courant y est placé le temps du
+   * harnais, puis rendu par `close()`.
+   */
+  readonly root?: string;
 }
 
 /** Ce qu'une requête porte en plus de sa méthode et de son chemin. */
@@ -169,12 +183,35 @@ function asLoopbackSocket<S extends object>(side: S) {
 export async function createHttpHarness(
   options: IHttpHarnessOptions = {},
 ): Promise<IHttpHarness> {
+  // Le noyau charge le BUILD de l'application, pas ses sources : un `dist`
+  // absent ou plus ancien qu'une source ferait servir l'ancien code — une route
+  // neuve répondrait 404 et le test accuserait le contrôleur. La règle est
+  // celle de `doctor`, jamais une copie.
+  const root = options.root ?? findProjectRoot(process.cwd());
+  if (root === null) {
+    throw new Error(
+      `createHttpHarness : aucune application Nodefony ici (nodefony.config.ts introuvable en remontant depuis ${process.cwd()}) — passer { root }.`,
+    );
+  }
+  const unbuilt = checkFreshness(root).findings.find(
+    (finding) =>
+      finding.kind === "dist-missing" || finding.kind === "dist-stale",
+  );
+  if (unbuilt !== undefined) {
+    throw new Error(`createHttpHarness : ${unbuilt.message}`);
+  }
+
   if (harnessCreated) {
     throw new Error(
       "createHttpHarness : un harnais existe déjà dans ce process — le créer UNE fois par fichier de test (beforeAll) et le partager entre les cas.",
     );
   }
   harnessCreated = true;
+
+  // Le noyau lit sa racine dans le répertoire courant (`Kernel.path`, `tmp/`,
+  // manifeste) : on l'y place, et `close()` le rend.
+  const previousCwd = process.cwd();
+  process.chdir(root);
 
   const kernel = new Kernel("production", null);
   // Le process est celui du lanceur de tests : l'arrêt du noyau ne doit pas
@@ -190,6 +227,7 @@ export async function createHttpHarness(
   const httpKernel = kernel.get<unknown>("HttpKernel");
   if (!(httpKernel instanceof HttpKernel)) {
     await kernel.terminate(0);
+    process.chdir(previousCwd);
     throw new Error(
       "createHttpHarness : l'application ne charge pas @nodefony/http — aucun pipeline HTTP à éprouver.",
     );
@@ -247,6 +285,7 @@ export async function createHttpHarness(
     async close(): Promise<void> {
       server.removeAllListeners("request");
       await kernel.terminate(0);
+      process.chdir(previousCwd);
     },
   };
 }

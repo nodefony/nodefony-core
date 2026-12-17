@@ -17,6 +17,9 @@
 // `Module.addCommand` (les modules ne se chargent plus : 404 partout).
 //
 import { expect } from "vitest";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createHttpHarness, type IHttpHarness } from "../../testing/index.js";
 
@@ -33,14 +36,14 @@ let previousNodeEnv: string | undefined;
 beforeAll(async () => {
   previousCwd = process.cwd();
   previousNodeEnv = process.env.NODE_ENV;
-  process.chdir(REPO_ROOT);
   process.env.NODE_ENV = "development";
-  app = await createHttpHarness({ externalServices: false });
+  app = await createHttpHarness({ externalServices: false, root: REPO_ROOT });
 }, 60_000);
 
 afterAll(async () => {
   await app?.close();
-  process.chdir(previousCwd);
+  // `close()` rend le répertoire courant que le harnais a pris pour démarrer.
+  expect(process.cwd()).toBe(previousCwd);
   if (previousNodeEnv === undefined) delete process.env.NODE_ENV;
   else process.env.NODE_ENV = previousNodeEnv;
 });
@@ -49,6 +52,7 @@ describe("createHttpHarness — une action servie sans port, par le vrai pipelin
   it("aucun serveur n'écoute : le noyau a démarré en console", () => {
     expect(app.kernel.postReady).toBe(true);
     expect(app.kernel.runProfile.servers).toBe(false);
+    expect(process.cwd()).toBe(REPO_ROOT.replace(/[\\/]$/u, ""));
   });
 
   it("renderBytes : 200, le segment entier, octet par octet", async () => {
@@ -108,6 +112,34 @@ describe("createHttpHarness — une action servie sans port, par le vrai pipelin
     expect(ok.headers["x-request-id"]).toMatch(/\S+/);
     const missing = await app.request("GET", "/nodefony/test/aucune-route-ici");
     expect(missing.status).toBe(404);
+  });
+
+  it("une application jamais construite est refusée AVANT le démarrage, avec le geste", async () => {
+    // Le noyau charge le `dist`, pas les sources : sans cette garde, un test
+    // lancé avant `npm run build` voyait 404 partout et accusait le contrôleur.
+    const unbuilt = mkdtempSync(path.join(tmpdir(), "nf-harness-"));
+    try {
+      writeFileSync(path.join(unbuilt, "index.ts"), "export {};\n");
+      await expect(createHttpHarness({ root: unbuilt })).rejects.toThrow(
+        /npm run build/,
+      );
+    } finally {
+      rmSync(unbuilt, { recursive: true, force: true });
+    }
+  });
+
+  it("hors de toute application, le refus dit quoi chercher et quoi passer", async () => {
+    const outside = mkdtempSync(path.join(tmpdir(), "nf-harness-"));
+    const before = process.cwd();
+    try {
+      process.chdir(outside);
+      await expect(createHttpHarness()).rejects.toThrow(
+        /nodefony\.config\.ts introuvable.*\{ root \}/,
+      );
+    } finally {
+      process.chdir(before);
+      rmSync(outside, { recursive: true, force: true });
+    }
   });
 
   it("un second harnais dans le même process est refusé, en le disant", async () => {

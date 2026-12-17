@@ -1532,6 +1532,13 @@ export type {
 // Nom de la config Vite que le superviseur de dev RÉÉCRIT à chaque démarrage :
 // `@nodefony/frontend` l'écrit, `doctor` l'écarte des sources du front.
 export { GENERATED_VITE_CONFIG_FILE } from "./kernel/checks/freshness";
+// Sources contre build — la règle de `doctor`, lue aussi par le harnais de test
+// HTTP (`@nodefony/framework/testing`), qui boote le `dist` de l'application.
+export { checkFreshness } from "./kernel/checks/freshness";
+export type {
+  IFreshnessFinding,
+  IFreshnessResult,
+} from "./kernel/checks/freshness";
 // Les lecteurs du MANIFESTE (racine + fragments de `nodefony/config/`) —
 // publiés parce qu'un module du framework (`security:secrets`) et un module
 // tiers lisent la configuration de l'application comme `doctor` la lit : une
