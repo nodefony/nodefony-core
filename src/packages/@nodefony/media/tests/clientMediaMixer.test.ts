@@ -4,7 +4,7 @@
  * minuteur et rendu factices. Le rendu WebGL lui-même est éprouvé au banc
  * (Chrome, Safari).
  */
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createMixerCore } from "../src/web/mixer/core";
 import type {
   ICoreImage,
@@ -19,6 +19,7 @@ import {
   pipeReceiver,
   pipeSender,
 } from "../src/web/engine/frames";
+import { fromVideo } from "../src/web/mixer/sources";
 
 class FakeImage implements ICoreImage {
   closed = false;
@@ -770,5 +771,87 @@ describe("mélangeur — le secours (sources surveillées) et l'écran PRÊT", (
     b.core.frame("cam", new FakeImage("c1"), 40);
     expect(shown).toEqual(["cam", "ecran"]);
     b.core.stop();
+  });
+});
+
+describe("mélangeur — l'entrée d'une `<video>` (origine)", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+  /** Le `VideoFrame` de Safari 27.2 : « tainted » tant que le flux n'a pas d'image (mesuré le 2026-12-17). */
+  const safariFrame = (tainted: boolean) =>
+    class {
+      constructor(el: { readyState: number }) {
+        if (tainted || el.readyState < 2)
+          throw new DOMException("Video element is tainted", "SecurityError");
+      }
+      close(): void {}
+    };
+  const video = (readyState: number) =>
+    as<HTMLVideoElement>({
+      readyState,
+      videoWidth: 0,
+      requestVideoFrameCallback: () => 1,
+      cancelVideoFrameCallback: () => undefined,
+    });
+
+  it("un flux pas encore chargé (webcam, partage d'écran sous Safari) : accepté, l'image viendra", () => {
+    vi.stubGlobal("VideoFrame", safariFrame(false));
+    vi.stubGlobal("cancelAnimationFrame", () => undefined);
+    const src = fromVideo(video(0), { mode: "display" });
+    expect(() => {
+      src.start(() => undefined);
+    }).not.toThrow();
+    src.stop();
+  });
+
+  it("une image d'une autre origine, chargée : refusée à l'entrée (`origin`)", () => {
+    vi.stubGlobal("VideoFrame", safariFrame(true));
+    const src = fromVideo(video(4), { mode: "display" });
+    expect(() => {
+      src.start(() => undefined);
+    }).toThrow(/origin/);
+  });
+
+  it("devenue voulue (PRÊT, antenne), une source immobile donne son image MAINTENANT (`refresh`) — un écran partagé fixe n'en rappelle pas d'autre", () => {
+    let made = 0;
+    vi.stubGlobal(
+      "VideoFrame",
+      class {
+        timestamp = 0;
+        constructor() {
+          made++;
+        }
+        close(): void {}
+      },
+    );
+    vi.stubGlobal("cancelAnimationFrame", () => undefined);
+    const el = as<HTMLVideoElement>({
+      readyState: 4,
+      videoWidth: 1920,
+      videoHeight: 1080,
+      requestVideoFrameCallback: () => 1,
+      cancelVideoFrameCallback: () => undefined,
+    });
+    const src = fromVideo(el, { mode: "display" });
+    const got: number[] = [];
+    let want = false;
+    src.start(
+      (f, at) => {
+        got.push(at);
+        f.close();
+      },
+      () => want,
+    );
+    const checked = made; // le contrôle d'origine
+    src.refresh?.();
+    expect(got).toHaveLength(0); // pas voulue : pas même tirée
+    expect(made).toBe(checked);
+    want = true;
+    src.refresh?.();
+    expect(got).toHaveLength(1);
+    src.stop();
+    src.refresh?.();
+    expect(got).toHaveLength(1); // arrêtée : plus rien
   });
 });

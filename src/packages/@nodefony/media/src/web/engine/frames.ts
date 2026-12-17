@@ -108,6 +108,8 @@ export interface IFrameWatch {
   /** D'où viennent les images en ce moment. */
   readonly via: "display" | "stream" | null;
   stop(): void;
+  /** L'image montrée maintenant, même déjà donnée (`display` seulement ; datée de maintenant). */
+  refresh?(): void;
 }
 
 /**
@@ -324,6 +326,18 @@ export function watchFrames(
   return {
     get via() {
       return via;
+    },
+    refresh() {
+      if (stopped || via !== "display" || !isVideo(el)) return;
+      if (el.readyState < 2 || (wants !== undefined && !wants())) return;
+      let frame: VideoFrame;
+      try {
+        frame = new VideoFrame(el, frameInit(el));
+      } catch {
+        return;
+      }
+      // Sans instant de média : le destinataire la date de maintenant.
+      onFrame(frame, performance.now(), NaN, NaN);
     },
     stop() {
       if (stopped) return;

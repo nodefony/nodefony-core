@@ -40,6 +40,12 @@ export interface IImageSource {
     wants?: () => boolean,
   ): void;
   stop(): void;
+  /**
+   * Une image maintenant, même sans nouvelle : le mélangeur l'appelle quand
+   * la source devient voulue (PRÊT, antenne). Une `<video>` ne rappelle
+   * qu'à une image NOUVELLE ; un écran partagé fixe n'en fait presque pas.
+   */
+  refresh?(): void;
 }
 
 /**
@@ -47,10 +53,22 @@ export interface IImageSource {
  * « origin-clean » (`SecurityError`, W3C WebCodecs §9.4.2). Un élément sans
  * image encore (`InvalidStateError`) passe : son image viendra.
  */
+/** HTML, `HTMLMediaElement.HAVE_CURRENT_DATA` (absent hors navigateur). */
+const HAVE_CURRENT_DATA = 2;
+
 const clean = (
   el: HTMLVideoElement | HTMLCanvasElement | OffscreenCanvas,
 ): void => {
   if (typeof VideoFrame === "undefined") throw new MixerError("unsupported");
+  // Une `<video>` sans image encore : rien à juger. HTML (« check the
+  // usability of the image argument ») la dit inutilisable, d'où
+  // `InvalidStateError`, et WebCodecs le vérifie AVANT l'origine (§9.4.2,
+  // étapes 1 puis 2) ; Safari 27.2 lève à tort `SecurityError` (« Video
+  // element is tainted ») sur un flux (`srcObject`) pas encore chargé —
+  // mesuré le 2026-12-17 : la webcam et le partage d'écran (`fromTrack`)
+  // étaient refusés. Une vraie image d'une autre origine est alors tue à
+  // chaque image (le secours la voit figée), pas refusée à l'entrée.
+  if ("readyState" in el && el.readyState < HAVE_CURRENT_DATA) return;
   try {
     new VideoFrame(el, { timestamp: 0 }).close();
   } catch (e) {
@@ -98,6 +116,9 @@ export function fromVideo(
     stop() {
       watch?.stop();
       watch = null;
+    },
+    refresh() {
+      watch?.refresh?.();
     },
   };
 }
@@ -173,6 +194,9 @@ export function fromTrack(track: MediaStreamTrack): IImageSource {
         hidden.video.srcObject = null;
         hidden = null;
       }
+    },
+    refresh() {
+      hidden?.source.refresh?.();
     },
   };
 }

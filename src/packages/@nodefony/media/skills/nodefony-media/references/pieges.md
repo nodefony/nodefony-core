@@ -107,6 +107,14 @@ signe)`, jamais `stepPlacement` puis `place` à la main — sans quoi ni rond po
     (W3C WebCodecs §9.4.2 le permet ; Safari la respecte, points inchangés) — après : 25
     images/s au Worker, accusé en 2 ms, 0 sautée, image pleine.
 - **Mélangeur d'images** (`references/api.md`, `nodefony/media/web/mixer`) :
+  - **Safari dit « tainted » une `<video>` dont le flux n'a pas encore d'image** : `srcObject`
+    posé, `readyState` 0 → `new VideoFrame(video)` lève `SecurityError` (« Video element is
+    tainted »), là où la norme veut `InvalidStateError` (WebCodecs §9.4.2 : l'utilisabilité, étape
+    1, AVANT l'origine, étape 2). Sans flux : `InvalidStateError` ; une fois l'image là : rien
+    (Safari 27.2, mesuré le 2026-12-17). `fromTrack` (webcam, partage d'écran) crée sa `<video>`
+    et la confie aussitôt : elle était refusée en `origin`, et l'application perdait TOUT le
+    master image. Remède : aucun jugement d'origine tant que `readyState < HAVE_CURRENT_DATA` ;
+    et côté application, une source refusée est dite sans fermer le mélangeur.
   - **Safari tue la page qui encode une image enveloppée deux fois à des dates différentes** :
     une image d'une `<video>`, `new VideoFrame(f, { timestamp: t1 })` puis `new VideoFrame(…, {
 timestamp: t2 })` avec `t2 ≠ t1` (même d'1 µs), puis `VideoEncoder.encode()` → le processus de

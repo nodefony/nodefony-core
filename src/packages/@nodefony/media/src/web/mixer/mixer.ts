@@ -315,6 +315,7 @@ export async function createMixer(
   const webgl1 = options.webgl1 === true;
   /** Les défauts dits par le cœur ; l'écran PRÊT branché (la PRÊTE vient alors à pleine cadence). */
   const faults = new Map<string, Fault>();
+  const sources = new Map<string, IImageSource>();
   let previewShown = false;
   let state = initialState(options);
   let outputs = 0;
@@ -326,7 +327,15 @@ export async function createMixer(
   const feeds = new Set<(frame: VideoFrame, at: number) => void>();
   const io: IEngineIo = {
     state(s) {
+      const was = state;
       state = s;
+      // Une source qui devient voulue donne son image MAINTENANT : une source
+      // immobile (un écran partagé fixe) ne rappelle sinon qu'au prochain
+      // changement, et l'écran restait noir.
+      if (s.preview !== was.preview && s.preview !== null)
+        sources.get(s.preview)?.refresh?.();
+      if (s.program !== was.program && s.program !== null)
+        sources.get(s.program)?.refresh?.();
       for (const l of listeners.state) l(s);
     },
     take(t) {
@@ -383,7 +392,6 @@ export async function createMixer(
     link = localLink(own, core, webgl1, own === display, io);
   }
   const engine = link;
-  const sources = new Map<string, IImageSource>();
 
   const mixer: IMixer = {
     get inWorker() {
@@ -475,7 +483,10 @@ export async function createMixer(
     async showPreview(canvas) {
       if (closed) throw new MixerError("state");
       const ok = await engine.preview(canvas);
-      previewShown = ok && canvas !== null;
+      const shown = ok && canvas !== null;
+      if (shown && !previewShown && state.preview !== null)
+        sources.get(state.preview)?.refresh?.();
+      previewShown = shown;
       return ok;
     },
     stats: () => (closed ? Promise.resolve(null) : engine.stats()),
