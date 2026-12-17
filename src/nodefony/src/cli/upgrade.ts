@@ -50,6 +50,7 @@ import {
   refreshAgentsGuide,
   type IAgentsGuideRefresh,
 } from "./scaffold/engine";
+import { readImageRelayGaps, type IImageRelayGap } from "./imageRelays";
 
 /**
  * La page d'aide de `nodefony upgrade` pour une version du framework.
@@ -120,6 +121,16 @@ export function upgradeUsage(frameworkVersion: string): IUsagePage {
           "sous un profil jamais démarré. Retirer le service du compose suffit " +
           "à ne plus le recevoir ; le rapport range chaque fichier sous son " +
           "paquet, `+` créé, `~` rafraîchi.",
+      },
+      {
+        title: "CE QU'ELLE SIGNALE SANS L'ÉCRIRE",
+        paragraph:
+          "Le `compose.yaml` et la CI générés appartiennent à l'application : " +
+          "elle ne les réécrit jamais. Nés avant que l'image se choisisse par " +
+          "variables (`NF_IMAGE_TARGET`, `NF_IMAGE_PACKAGES`, `NF_IMAGE_NODE`, " +
+          "`NF_IMAGE_RUNTIME`), ils construiraient la fin par défaut quoi qu'on " +
+          "pose, sans erreur : le rapport nomme les variables qui manquent et " +
+          "donne le bloc à reporter. `--check` ne les compte pas en retard.",
       },
     ],
     options: [
@@ -219,6 +230,12 @@ export interface IUpgradeReport {
   target: string | null;
   /** Version publiée plus récente (`--check`) ; `null` hors ligne, coupé ou à jour. */
   newer: INewerRelease | null;
+  /**
+   * Compose et CI générés qui construisent l'image sans relayer
+   * `NF_IMAGE_TARGET` & co. : fichiers de l'application, signalés, jamais
+   * réécrits.
+   */
+  imageRelays: IImageRelayGap[];
 }
 
 /**
@@ -300,7 +317,8 @@ function completeAllowScripts(
 /**
  * L'application est-elle en retard sur les paquets installés ?
  *
- * Une copie RETOUCHÉE (`modified`) ou un pointeur orphelin ne comptent pas :
+ * Une copie RETOUCHÉE (`modified`), un pointeur orphelin ou un fichier qui ne
+ * relaie pas les variables d'image (`imageRelays`) ne comptent pas :
  * aucun des deux ne se rafraîchit sans décision humaine, et un `--check` qui
  * rougirait pour eux ne passerait plus jamais. Même règle pour la version
  * posée à côté d'une copie retouchée (`proposed`) : elle se repose à chaque
@@ -360,6 +378,7 @@ export async function runUpgrade(
     toolingOnly: false,
     target: null,
     newer: null,
+    imageRelays: readImageRelayGaps(projectRoot),
   };
 }
 
@@ -578,7 +597,8 @@ export function renderUpgrade(report: IUpgradeReport): string {
     kept.length +
       report.skills.preserves.length +
       report.skills.orphelins.length +
-      failed.length >
+      failed.length +
+      report.imageRelays.length >
     0
   ) {
     lines.push("", "À trancher à la main :");
@@ -599,6 +619,15 @@ export function renderUpgrade(report: IUpgradeReport): string {
     for (const c of failed) {
       lines.push(
         `  ${c.packageName} — contribution en échec : ${String(c.error)}`,
+      );
+    }
+    // Le Dockerfile promet un choix de fin par variables ; un fichier qui ne
+    // les relaie pas le rend sans effet, sans erreur (#1287).
+    for (const gap of report.imageRelays) {
+      lines.push(
+        `  ${gap.file} — construit l'image sans relayer ${gap.missing.join(", ")} : ` +
+          `la fin de l'image s'y ignore sans erreur. À reporter ${gap.where} :`,
+        ...gap.block.split("\n").map((line) => `      ${line}`),
       );
     }
   }

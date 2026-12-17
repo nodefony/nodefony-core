@@ -112,6 +112,7 @@ describe("doctor et upgrade nomment ce qui a changé dans AGENTS.md", () => {
       allowScripts: [],
       target: null,
       newer: null,
+      imageRelays: [],
     };
     assert.match(renderUpgrade(report), /~ moteur front : svelte → react/u);
   });

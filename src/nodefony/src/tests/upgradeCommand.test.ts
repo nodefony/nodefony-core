@@ -21,7 +21,12 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { version } from "../../package.json";
-import { refreshAgentsGuide, runScaffold } from "../cli/scaffold/engine";
+import {
+  findPackageRoot,
+  refreshAgentsGuide,
+  runScaffold,
+} from "../cli/scaffold/engine";
+import { findImageRelayGaps, IMAGE_VARIABLES } from "../cli/imageRelays";
 import {
   isUpgradePending,
   parseUpgradeArgv,
@@ -229,6 +234,7 @@ describe("isUpgradePending — ce que `--check` compte", () => {
     allowScripts: [],
     target: null,
     newer: null,
+    imageRelays: [],
   };
   const contribution = {
     packageName: "@nodefony/security",
@@ -382,6 +388,204 @@ describe("isUpgradePending — ce que `--check` compte", () => {
       }),
       false,
     );
+  });
+});
+
+/*
+ *   #1287 — vécu sur une application réelle : `NF_IMAGE_TARGET=with-packages
+ *   NF_IMAGE_PACKAGES=ffmpeg docker compose build` ne faisait RIEN, sans erreur.
+ *   Son compose, né avant le relais, construisait `runtime` quoi qu'on pose, et
+ *   `upgrade` ne rafraîchit que le Dockerfile.
+ */
+describe("findImageRelayGaps — compose et CI qui ne relaient pas les variables d'image (#1287)", () => {
+  const templates = path.join(findPackageRoot(), "templates", "app");
+  const gabarits: Record<string, string> = {
+    "compose.yaml": path.join(templates, "complete", "compose.yaml.tpl"),
+    ".github/workflows/ci.yml": path.join(
+      templates,
+      "base",
+      "github",
+      "workflows",
+      "ci.yml.tpl",
+    ),
+    ".github/workflows/production.yml": path.join(
+      templates,
+      "complete",
+      "github",
+      "workflows",
+      "production.yml.tpl",
+    ),
+    ".gitlab-ci.yml": path.join(templates, "base", "gitlab-ci.yml.tpl"),
+  };
+  const disque = (files: Record<string, string>) => (file: string) =>
+    files[file] ?? null;
+
+  // Les formes d'avant le relais, telles que les gabarits les écrivaient.
+  const anciens: Record<string, string> = {
+    "compose.yaml": [
+      "x-app-service: &app-service",
+      "  build:",
+      "    context: .",
+      "    args:",
+      "      VCS_REF: ${VCS_REF:-}",
+      "  image: demo:local",
+    ].join("\n"),
+    ".github/workflows/ci.yml": [
+      "jobs:",
+      "  image:",
+      "    steps:",
+      "      - name: Construire l'image",
+      "        run: docker build -t demo:ci .",
+    ].join("\n"),
+    ".github/workflows/production.yml": [
+      "jobs:",
+      "  image:",
+      "    steps:",
+      "      - run: docker compose -f compose.yaml -f compose.ci.yaml --profile app up -d --build",
+    ].join("\n"),
+    ".gitlab-ci.yml": [
+      "image-check:",
+      "  script:",
+      "    - docker build -t demo:ci .",
+    ].join("\n"),
+  };
+
+  it("🔴 compose et CI d'avant le relais : chacun signalé, les quatre variables nommées", () => {
+    const gaps = findImageRelayGaps(disque(anciens));
+    assert.deepStrictEqual(
+      gaps.map((g) => g.file),
+      Object.keys(anciens),
+    );
+    for (const gap of gaps)
+      assert.deepStrictEqual(gap.missing, [...IMAGE_VARIABLES]);
+  });
+
+  it("🔴 les fichiers des gabarits actuels ne sont pas signalés", () => {
+    const actuels = Object.fromEntries(
+      Object.entries(gabarits).map(([file, tpl]) => [
+        file,
+        readFileSync(tpl, "utf8"),
+      ]),
+    );
+    assert.deepStrictEqual(findImageRelayGaps(disque(actuels)), []);
+  });
+
+  it("le bloc conseillé est celui que le gabarit écrit, ligne à ligne", () => {
+    const gaps = findImageRelayGaps(disque(anciens));
+    for (const gap of gaps) {
+      const tpl = gabarits[gap.file];
+      assert.ok(tpl !== undefined, gap.file);
+      const lignes = new Set(
+        readFileSync(tpl, "utf8")
+          .split(/\r?\n/u)
+          .map((l) => l.trim()),
+      );
+      for (const line of gap.block.split("\n")) {
+        assert.ok(
+          lignes.has(line.trim()),
+          `${gap.file} : « ${line.trim()} » absent du gabarit`,
+        );
+      }
+    }
+  });
+
+  it("une variable citée en commentaire seulement n'est pas relayée", () => {
+    const gaps = findImageRelayGaps(
+      disque({
+        "compose.yaml": [
+          "# NF_IMAGE_TARGET=with-packages NF_IMAGE_PACKAGES=ffmpeg docker compose build",
+          "# NF_IMAGE_NODE NF_IMAGE_RUNTIME",
+          anciens["compose.yaml"] ?? "",
+        ].join("\n"),
+      }),
+    );
+    assert.deepStrictEqual(
+      gaps.map((g) => g.missing),
+      [[...IMAGE_VARIABLES]],
+    );
+  });
+
+  it("relais partiel : seules les variables absentes sont nommées", () => {
+    const gaps = findImageRelayGaps(
+      disque({
+        "compose.yaml": [
+          anciens["compose.yaml"] ?? "",
+          "    target: ${NF_IMAGE_TARGET:-runtime}",
+          "      PACKAGES: ${NF_IMAGE_PACKAGES:-}",
+        ].join("\n"),
+      }),
+    );
+    assert.deepStrictEqual(
+      gaps.map((g) => g.missing),
+      [["NF_IMAGE_NODE", "NF_IMAGE_RUNTIME"]],
+    );
+  });
+
+  it("un compose qui ne construit rien ne promet rien ; absent, rien n'est lu", () => {
+    assert.deepStrictEqual(
+      findImageRelayGaps(
+        disque({
+          "compose.yaml": "services:\n  redis:\n    image: redis:8-alpine\n",
+        }),
+      ),
+      [],
+    );
+    assert.deepStrictEqual(findImageRelayGaps(disque({})), []);
+  });
+
+  it("le premier nom de compose présent fait foi, comme pour Docker Compose", () => {
+    const old = anciens["compose.yaml"] ?? "";
+    assert.deepStrictEqual(
+      findImageRelayGaps(disque({ "docker-compose.yml": old })).map(
+        (g) => g.file,
+      ),
+      ["docker-compose.yml"],
+    );
+    assert.deepStrictEqual(
+      findImageRelayGaps(
+        disque({
+          "compose.yaml": readFileSync(gabarits["compose.yaml"] ?? "", "utf8"),
+          "docker-compose.yml": old,
+        }),
+      ),
+      [],
+    );
+  });
+
+  it("upgrade le dit sous « À trancher à la main », bloc compris, sans rougir --check", () => {
+    const [gap] = findImageRelayGaps(
+      disque({ "compose.yaml": anciens["compose.yaml"] ?? "" }),
+    );
+    assert.ok(gap !== undefined);
+    const report: IUpgradeReport = {
+      version,
+      dryRun: true,
+      agents: { status: "unchanged", file: "AGENTS.md" },
+      skills: {
+        directory: ".agents/skills",
+        skills: [],
+        orphelins: [],
+        preserves: [],
+      },
+      contributions: [],
+      envExample: { status: "synced", variables: 3, unreadable: [] },
+      ranges: [],
+      tooling: [],
+      localSources: [],
+      toolingOnly: false,
+      allowScripts: [],
+      target: null,
+      newer: null,
+      imageRelays: [gap],
+    };
+    assert.strictEqual(isUpgradePending(report), false);
+    const text = renderUpgrade(report);
+    assert.match(text, /À trancher à la main :/u);
+    assert.match(
+      text,
+      /compose\.yaml — construit l'image sans relayer NF_IMAGE_TARGET, NF_IMAGE_PACKAGES, NF_IMAGE_NODE, NF_IMAGE_RUNTIME/u,
+    );
+    assert.match(text, /^ {8}target: \$\{NF_IMAGE_TARGET:-runtime\}$/mu);
   });
 });
 
