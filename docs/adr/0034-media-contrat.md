@@ -3333,6 +3333,243 @@ est la recopie du serveur.
   caché ne se règle qu'en décodant la source dans le Worker (étape 2, à
   concevoir).
 
+### D18 — L'horloge de la régie : une grille d'images battue par la carte son [proposé le 2026-12-17 ; conçu, à valider par l'auteur]
+
+**Le besoin** [exprimé par l'auteur le 2026-12-17]. La tranche d'un fichier
+(D16, étape 4, 8055812) a une **SORTIE CALÉE** : l'AUTO de retour part à temps
+pour finir **sur la dernière image** du fichier. Écrite d'abord avec un
+minuteur de la page, elle a amené la question : « […] », puis « […] », « […] », et « […] ». La veille est
+rangée à part : `veille-horloge-2026-12-17.md`.
+
+#### L'état de départ [code lu le 2026-12-17]
+
+| Horloge                                    | Ce qui la fait avancer            | Qui la lit aujourd'hui                                                                                                                                                                                                                         |
+| ------------------------------------------ | --------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **carte son** (`AudioContext.currentTime`) | le quartz de l'appareil de sortie | tout le son ; l'image d'un fichier (D15 : `clock: timeAt(graphTimeAt(ctx, perf))`) ; la prise MP4 (`graphTimeAt`, asservissement époque → prise toutes les `CLOCK_MS` = 1 s, `capture.ts`) ; le son décodé d'un direct (`play(atContextTime)`) |
+| **système** (`performance.now()`, époque)  | l'horloge de l'ordinateur         | le **mélangeur d'images** et son **Switcher** (`mixer.worker.ts` : `now = timeOrigin + performance.now()`) ; les minuteurs de la page (la sortie calée de 8055812)                                                                             |
+| **chaque source en direct**                | son capteur, son émetteur         | sa cadence propre ; le mélangeur la ramène à sa grille (une image au plus par case, `core.ts`)                                                                                                                                                 |
+| **le fichier**                             | aucune : des dates                | `mdhd`/`tkhd`, liste d'édition `elst` (ISO/IEC 14496-12) ; le lecteur les pose sur l'horloge qu'on lui donne                                                                                                                                   |
+
+Trois coutures en découlent :
+
+1. Le Switcher annonce « l'horloge du contexte audio dans la console » ; le
+   Worker lui donne l'horloge **système**. Image et son ne sont pas sur la
+   même horloge : une durée d'AUTO, un instant de transition, dérivent de
+   l'écart entre les deux quartz.
+2. Le son qui suit l'image (`follow.ts`) reçoit un gain **à chaque message
+   d'état** : il suit avec le retard et la gigue du passage Worker → page →
+   fil audio, jamais à l'échantillon.
+3. Un geste « à tel instant » (la sortie calée) n'existe pas : seul un
+   minuteur de la page peut le déclencher — en retard sous charge, bridé dans
+   un onglet caché [NV, à mesurer], et lancé même quand le son est arrêté.
+
+#### Comment font les autres [veille du 2026-12-17]
+
+| Monde                                                            | Qui est maître                                                                                       | Comment le reste suit                                                                                                                                                                                                        |
+| ---------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| broadcast (ATEM, Ross, consoles de car)                          | une **référence de maison** : black burst / tri-level, aujourd'hui PTP (SMPTE ST 2059-2, ST 2110-10) | les mélangeurs ont une entrée Ref ; le son est **dérivé** de la référence vidéo (AES11, ITU-R BS.2032) : 1 920 échantillons par image à 48 kHz en 25 i/s (ITU-R BT.1305) ; ce qui n'est pas calé passe par un **frame sync** |
+| consoles et réseaux audio (Yamaha CL, Lawo, Dante, AES67, Milan) | word clock, ou **PTP** (IEEE 1588 ; gPTP 802.1AS en AVB)                                             | chaque appareil cale le quartz de sa carte son ; il affiche sa source et son état                                                                                                                                            |
+| logiciels de régie (vMix, OBS)                                   | l'horloge de l'**ordinateur**                                                                        | les cartes son qui dérivent sont **rééchantillonnées**                                                                                                                                                                       |
+| lecteurs (ffplay, GStreamer)                                     | la **sortie audio**                                                                                  | les images sont sautées ou tenues pour suivre le son                                                                                                                                                                         |
+| spectacle (grandMA, QLab)                                        | un **timecode** donne la **position** (LTC SMPTE 12M, MTC, ArtTimeCode, OSC)                         | les consoles lumière déclenchent sur le timecode ; QLab émet le LTC **par la même carte son** que le son                                                                                                                     |
+
+La leçon : la synchro a **deux étages**, que tout le métier sépare. La
+**cadence** (à quelle vitesse bat le temps) vient d'une source ; la
+**position** (où en est le spectacle, hh:mm:ss:ii) d'une autre. L'intuition
+« la vidéo est maître » est celle du broadcast, où la référence de maison est
+un signal vidéo ; elle est respectée ici par la position, comptée en images.
+
+#### Pourquoi la carte son bat la cadence, ici
+
+1. **Une page ne reçoit aucune référence** : ni black burst, ni PTP, ni UDP.
+   Ses deux oscillateurs, le quartz de la carte son et l'horloge système, ne
+   se règlent ni l'un ni l'autre.
+2. **Le quartz de la carte son est ce qui sort et ce qui s'enregistre** : le
+   son du programme et celui de la prise en sont faits, échantillon par
+   échantillon. Le prendre pour maître ne demande **aucun rééchantillonnage**.
+   Prendre l'horloge système (façon vMix) obligerait à rééchantillonner
+   **tout** le son en continu — un traitement de plus, sur le Pi aussi.
+3. **Il s'arrête quand le son s'arrête** (contexte suspendu, sortie
+   changée) : rien ne part « à l'heure » sur un programme muet.
+4. **C'est la porte de la référence d'une salle** : une interface Dante, AES67
+   ou Milan cale le quartz de sa carte son sur le PTP de la salle. La régie
+   devient alors calée sur la maison **sans changer une ligne**.
+5. **Déplacer une image ne s'entend pas** : c'est ce que fait un frame sync en
+   broadcast, et ce que fait déjà le mélangeur (une image par case de sa
+   grille).
+
+#### La décision
+
+1. **L'oscillateur de la régie est la carte son** ; l'instant de la régie est
+   `graphTimeAt` (la trame calculée, D15). La **grille** d'images s'en
+   déduit : une image = `sampleRate / cadence` échantillons — 1 920 à
+   48 kHz en 25 i/s, 1 764 à 44,1 kHz ; quand ce n'est pas un entier
+   (29,97 i/s), la séquence de BT.1305 (8 008 échantillons pour 5 images).
+2. **Trois états, le vocabulaire du PTP** : **CALÉE** (l'horloge audio
+   avance, la correspondance est fraîche) ; **RECALAGE** (correspondance
+   reprise après un saut : sortie changée, reprise du contexte) ; **ROUE
+   LIBRE** (contexte suspendu ou fermé : le mélangeur continue sur l'horloge
+   système, comme un mélangeur qui perd sa Ref In, et se recale au retour du
+   son). Un passage d'un état à l'autre est **journalisé**.
+3. **Le mélangeur s'asservit** : la page lui envoie la correspondance
+   (instant système ↔ instant de régie) **une fois par seconde**, par le même
+   procédé que la prise (`capture.ts`, `CLOCK_MS`) ; le Worker en déduit
+   l'instant de régie à chaque tic, par sa propre horloge. Une correction
+   **glisse** (pas de saut d'image) sous un seuil, et est journalisée au-delà.
+   Le Switcher reçoit enfin l'horloge que son en-tête annonce.
+4. **Des gestes datés** : `cut(at)`, `auto(at)` (en secondes de régie). La
+   position d'une transition se calcule depuis `at`, jamais depuis le tic
+   précédent : un tic en retard tombe à la bonne place, sans retard cumulé.
+   Le geste prend effet sur la **première case de la grille** ≥ `at` (la
+   coupe tombe entre deux images, comme au point de commutation du broadcast,
+   SMPTE RP 168 [NV]). Un geste daté s'annule ; un geste à la main reste
+   immédiat.
+5. **Le son qui suit l'image, programmé** : pour un geste daté, la courbe de
+   gain de chaque tranche qui suit (`afvGainIn`, puissance constante) est
+   **posée d'avance** sur ses `AudioParam`, de `at` à `at + durée` :
+   le son bascule à l'échantillon, au même instant que l'image. Le levier
+   tiré à la main garde le suivi par messages.
+6. **Le fichier sur la régie** : son temps de média se pose sur la régie par
+   une **ancre** (`play(atContextTime)`, reprise à chaque lecture, pause,
+   saut). Sa **fin de présentation** est la date de la dernière image affichée
+   **plus sa durée** (pas la dernière décodée : images B, cadence variable,
+   `elst`). **SORTIE CALÉE** = `auto(fin − durée de l'AUTO)` ; **LANCER** =
+   `play(at)` à l'instant de la coupe. La sortie calée de 8055812 (minuteur
+   de la page) est remplacée.
+7. **Le temps de la régie se lit en timecode** (hh:mm:ss:ii, SMPTE 12M) :
+   origine au départ du son, à l'heure du jour, ou reçue d'un timecode — un
+   réglage. 29,97 i/s en « drop frame » [NV, texte de 12M non relu].
+8. **Le timecode en sortie**, pour que la lumière suive la régie : **LTC**
+   écrit par un worklet sur une voie de la **même** sortie que le programme
+   (jamais une seconde carte son : un second quartz) ; **MTC** par Web MIDI
+   (`send(octets, instant)` daté), là où le navigateur l'offre ;
+   **ArtTimeCode** et **OSC** (timetags) par le **serveur**, la page ne
+   parlant pas UDP.
+9. **Le timecode en entrée** (LTC sur une entrée audio, MTC) donne la
+   **position**, jamais la cadence : la régie se recale sur lui (« jam ») et le
+   tient sur son quartz pendant une coupure (**MAINTIEN**, le « holdover » du
+   PTP) ; perdu au-delà d'un délai, elle le dit.
+10. **Un réglage, pas un interdit** : l'horloge de la régie est une interface
+    (`IRegieClock`, nom provisoire). Par défaut la carte son ; l'horloge
+    système reste possible (une régie d'images sans son), en sachant qu'alors
+    le son n'est **pas** rééchantillonné et que la prise dérive de l'écart
+    des quartz — dit à l'écran.
+
+#### La voir : d'où vient l'horloge, à la milliseconde
+
+Ce que les autres affichent [veille] : Lawo, une couleur par **source**
+(PTP, word clock, recherche, interne) ; Dante, le **rôle** (Leader,
+Follower), l'**alerte avant la perte** (orange) et un **journal** ; le PTP,
+l'**état** (Locked, Holdover, Freerun) ; vMix, les **images perdues par
+étage** (source, rendu) et le temps de rendu en ms ; grandMA3, la **source**
+du timecode (externe ou générateur) en couleur. L'ATEM n'affiche pas le
+verrouillage de sa référence : un manque, pas un modèle.
+
+**Proposé** (forme à trancher avec l'auteur sur une maquette) :
+
+- **Un bandeau HORLOGE**, en tête du master image, une ligne :
+  `HORLOGE  carte son · 48 kHz · CALÉE    TC 00:12:34:17    son/image −4 ms`.
+  La source dit d'où vient la cadence (« carte son », « carte son · PTP » si
+  l'interface le déclare, « système » en roue libre) ; l'état en mot, jamais
+  en rouge/vert seul (ce sont ANT. et PRÊT).
+- **Une fenêtre de détail** (clic sur le bandeau) :
+  - dérive carte son / système, en ppm, sur la dernière minute ;
+  - latence de sortie (`baseLatency` + `outputLatency`), en ms ;
+  - écart son/image du programme, mesuré, en ms (médiane, pire) ;
+  - tics du mélangeur en retard (`lateTicks`, déjà compté), images
+    répétées ou sautées **par source** (le frame sync de chaque entrée) ;
+  - prochain geste daté : « AUTO dans 4,32 s (sortie calée) » ;
+  - timecode reçu : source, état (CALÉ, MAINTIEN, PERDU), écart avec la régie ;
+  - **le journal** : « 20:41:03,120 son suspendu → ROUE LIBRE · 20:41:09,480
+    recalée, saut 6,36 s ».
+- **Les alertes**, en mot et en couleur d'avertissement, **avant** la panne
+  quand c'est possible :
+  - écart son/image hors de la fenêtre d'EBU R 37 [chiffres NV] : averti ;
+    hors du seuil de détection de BT.1359 (+45 / −125 ms) : alerte ;
+  - dérive des quartz au-delà d'un seuil (à fixer d'après le banc) ;
+  - ROUE LIBRE, RECALAGE ;
+  - source qui répète ou saute des images au-delà de N par minute ;
+  - timecode entrant en MAINTIEN, puis PERDU.
+- **Coût** : tout est calculé dans le Worker et dans la page **une fois par
+  seconde** ; le bandeau est un texte qui change à la seconde ; rien par image.
+
+#### Le chronogramme d'une sortie calée, à la milliseconde
+
+Fichier de 20,000 s à 25 i/s à l'antenne, webcam en PRÊT, AUTO réglé à
+1,000 s (25 images). Instants en secondes de régie ; la grille est calée sur
+le fichier, qui mène (`core.ts`).
+
+| Instant                       | Image de sortie                    | p de l'AUTO               | gain du fichier | gain de la webcam |
+| ----------------------------- | ---------------------------------- | ------------------------- | --------------- | ----------------- |
+| 18,960                        | n° 474                             | 0                         | 1               | 0                 |
+| **19,000** (= 20,000 − 1,000) | 475                                | 0 : l'AUTO part           | 1,000           | 0,000             |
+| 19,040                        | 476                                | 0,04                      | 0,998           | 0,063             |
+| 19,500                        | 487                                | 0,50                      | 0,707           | 0,707             |
+| 19,960                        | 499 : la dernière image du fichier | 0,96                      | 0,063           | 0,998             |
+| **20,000**                    | 500                                | 1 : la webcam à l'antenne | 0               | 1                 |
+
+- **Aujourd'hui (8055812)** : le minuteur de la page part à « 19,000 » de
+  l'horloge système, avec sa gigue ; le message au Worker ; puis le premier
+  tic suivant (jusqu'à 40 ms). La transition finit **jusqu'à une image et
+  quelques ms après** la dernière image — la dernière image tient, rien de
+  noir ; dans un onglet caché, beaucoup plus [NV]. Le son suit par messages.
+- **Avec D18** : `auto(19,000)` est posé une fois ; chaque tic calcule
+  `p = (t − 19,000) / 1,000` ; l'image n° 500 est la webcam seule. Le gain
+  des tranches est posé d'avance de 19,000 à 20,000 : écart **0 échantillon**
+  entre la courbe et l'instant de régie ; l'écart son/image restant est celui
+  de `graphTimeAt`, mesuré pour la prise : −3 à −8 ms (D15).
+
+#### Ce qui marchera, ce qui reste à prouver [A, à confirmer au banc]
+
+|                | Quoi                                                                                                                                                                          | Pourquoi                                                                                                                                        |
+| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| **sûr**        | asservissement du mélangeur, gestes datés, sortie calée, LANCER                                                                                                               | le procédé tourne déjà dans la prise (mesuré, D15) ; un AUTO daté n'est qu'un calcul de position                                                |
+| **sûr**        | son qui suit, programmé                                                                                                                                                       | les `AudioParam` sont programmés à l'échantillon (Web Audio) ; la console le fait déjà (creux de D14, rendez-vous sur l'horloge audio)          |
+| **sûr**        | bandeau, fenêtre, journal                                                                                                                                                     | des nombres que la lib a déjà (`lateTicks`, latences, ancre) ou calcule une fois par seconde                                                    |
+| **probable**   | LTC en sortie                                                                                                                                                                 | un signal simple (80 bits par image) ; il lui faut une voie libre sur la **même** sortie : interface multivoie, ou une voie sacrifiée en stéréo |
+| **probable**   | MTC en sortie                                                                                                                                                                 | Web MIDI daté ; Chrome et Edge, pas Safari                                                                                                      |
+| **à mesurer**  | dérive réelle des quartz (Mac, Pi) ; minuteurs d'un Worker dans un onglet caché ; `getOutputTimestamp` et `outputLatency` dans Safari ; sortie Bluetooth (latence qui change) | rien de cela n'est encore mesuré ici                                                                                                            |
+| **plus tard**  | timecode en entrée (décodage LTC, maintien)                                                                                                                                   | plus délicat ; utile quand une conduite extérieure mène                                                                                         |
+| **serveur**    | ArtTimeCode, OSC, sACN                                                                                                                                                        | UDP : un pont du serveur, dans le core                                                                                                          |
+| **matériel**   | calage sur le PTP d'une salle                                                                                                                                                 | demande une interface AES67, Dante ou Milan ; non essayable avec la carte son du Mac                                                            |
+| **impossible** | caler l'écran de l'opérateur (60 Hz)                                                                                                                                          | il n'est pas la sortie : il montre, il ne fait pas foi                                                                                          |
+
+#### Mesures à faire avant le code (banc « horloge »)
+
+- **Dérive** carte son / système, en ppm, sur 10 min : Mac (sortie intégrée,
+  casque Bluetooth), Pi (HDMI). La valeur sans écran (1,3 ms par seconde,
+  mesurée pour la prise MP4) vient d'un appareil factice : elle ne vaut pas
+  pour une vraie carte.
+- **Gigue** des tics du mélangeur, au premier plan et en onglet caché.
+- **Sortie calée de 8055812**, mesurée telle quelle (écart fin de transition
+  / dernière image), pour avoir le « avant ».
+- Critère de l'« après » : fin de transition **sur la case** de la dernière
+  image ; courbe du son à **0 échantillon** de l'instant de régie ; aucun geste
+  daté exécuté en ROUE LIBRE sans être journalisé.
+
+#### Dans quel ordre (une étape, un module)
+
+1. Le banc « horloge » (mesures ci-dessus) : le « avant ».
+2. Lib : `IRegieClock`, asservissement du mélangeur, états et journal ; le
+   bandeau HORLOGE dans la console (voir avant de corriger).
+3. Lib : gestes datés, son qui suit programmé ; l'application : SORTIE
+   CALÉE et LANCER réécrits dessus.
+4. Timecode de régie à l'écran, puis LTC en sortie (essai réel avec une
+   console lumière si l'auteur en a une).
+5. MTC en sortie (Web MIDI).
+6. Timecode en entrée (position, maintien).
+7. Core : ponts réseau ArtTimeCode, OSC, sACN (avec la migration).
+
+**Budgets** (D13) : `web/mixer` (8 Ko) a peu de marge ; l'asservissement et
+les gestes datés y entrent probablement, le reste (LTC, MTC) dans des entrées
+à part, chargées à la demande. Relèvements à demander à l'auteur, mesures en
+main.
+
+**Questions ouvertes pour l'auteur** : l'emplacement du bandeau (master image,
+ou barre du haut à côté de « le son tourne », puisque l'horloge gouverne aussi
+le son) ; l'origine du timecode par défaut (départ du son ou heure du jour) ;
+les seuils d'alerte (d'après le banc).
+
 ## Capture minimale de la voix (exigée par #624 pour la transcription, Epic #621) [conçu, non instruit ici]
 
 l'application d'origine n'a pas de micro en production. Cette section fixe l'emplacement et
@@ -3458,5 +3695,9 @@ Ces sujets sont écartés par décision, pas par oubli :
   playlist `EVENT`, D17). ISO/IEC 14496-12 (fragments de film). WICG File
   System Access, WHATWG File System (OPFS).
 - `node-web-audio-api` (IRCAM-ISMM) ; GStreamer `level`.
+- D18 (horloge de la régie) : SMPTE ST 2059-1/-2, ST 2110-10, SMPTE 12M-1
+  (timecode), ITU-R BT.1305, BS.2032, BT.1359, EBU R 37, AES11, IEEE 1588,
+  IEEE 802.1AS, OSC 1.0 ; veille du 2026-12-17 :
+  `veille-horloge-2026-12-17.md`.
 - Code : `client/media/` ; tests : `tests/clientMedia*.test.ts` ; migration :
   `client/media/MIGRATION.md`.
