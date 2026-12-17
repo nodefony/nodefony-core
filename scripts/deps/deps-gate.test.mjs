@@ -203,6 +203,148 @@ describe("la garde des dépendances mord là où elle était muette", () => {
   });
 });
 
+/**
+ * Un faux registre qui PORTE des dates de publication — le décor que la garde
+ * de quarantaine exige, et qu'un registre injoignable ne peut pas fournir.
+ *
+ * @param paquets - nom → { version → âge en heures }.
+ * @returns l'adresse du registre et sa fermeture.
+ */
+async function registreDate(paquets) {
+  const { createServer } = await import("node:http");
+  const now = Date.now();
+  const server = createServer((req, res) => {
+    const nom = decodeURIComponent((req.url ?? "/").slice(1));
+    const ages = paquets[nom];
+    if (!ages) {
+      res.writeHead(404).end();
+      return;
+    }
+    const versions = Object.keys(ages);
+    const plusHaute = versions.at(-1);
+    const time = Object.fromEntries(
+      versions.map((v) => [
+        v,
+        new Date(now - ages[v] * 3_600_000).toISOString(),
+      ]),
+    );
+    res.writeHead(200, { "content-type": "application/json" }).end(
+      JSON.stringify({
+        name: nom,
+        "dist-tags": { latest: plusHaute },
+        versions: Object.fromEntries(versions.map((v) => [v, { version: v }])),
+        modified: time[plusHaute],
+        time,
+      }),
+    );
+  });
+  await new Promise((ok) => server.listen(0, "127.0.0.1", ok));
+  const { port } = server.address();
+  return {
+    url: `http://127.0.0.1:${port}`,
+    close: () => new Promise((ok) => server.close(ok)),
+  };
+}
+
+/** `lancer`, mais ASYNCHRONE : le faux registre vit dans CE processus. */
+async function lancerAvecRegistre(dir, registry, args = []) {
+  const { spawn } = await import("node:child_process");
+  return new Promise((ok) => {
+    const child = spawn(process.execPath, [SCRIPT, ...args], {
+      env: { ...process.env, NF_DEPS_ROOT: dir, NF_DEPS_REGISTRY: registry },
+    });
+    let out = "";
+    let err = "";
+    child.stdout.on("data", (c) => (out += c));
+    child.stderr.on("data", (c) => (err += c));
+    child.on("close", (code) => ok({ code, out, err }));
+  });
+}
+
+const CATALOGUE = (entrees) =>
+  "export const SCAFFOLD_VERSIONS: Record<string, string> = {\n" +
+  entrees.map(([n, v]) => `  "${n}": "${v}",\n`).join("") +
+  "};\n";
+
+describe("la quarantaine d'une application générée", () => {
+  it("un plancher du CATALOGUE publié il y a moins de 3 jours rougit la garde, et le plancher à poser est calculé", async () => {
+    const reg = await registreDate({ truc: { "1.1.0": 240, "1.2.0": 5 } });
+    try {
+      const dir = decor("quarantaine-catalogue", {
+        "package.json": manifeste({ devDependencies: { truc: "1.2.0" } }),
+        "src/nodefony/src/cli/scaffold/versions.ts": CATALOGUE([
+          ["truc", "^1.2.0"],
+        ]),
+      });
+      const r = await lancerAvecRegistre(dir, reg.url, ["--gate"]);
+      expect(r.err).toContain("sous quarantaine");
+      expect(r.err).toContain("truc ^1.2.0");
+      expect(r.err).toContain("poser ^1.1.0");
+      expect(r.code).toBe(1);
+    } finally {
+      await reg.close();
+    }
+  });
+
+  it("un pin EXACT du catalogue se solde par une plage, conciliable avec le pin du dépôt", async () => {
+    const reg = await registreDate({ truc: { "1.1.0": 240, "1.2.0": 5 } });
+    try {
+      const dir = decor("quarantaine-exact", {
+        "package.json": manifeste({ devDependencies: { truc: "1.2.0" } }),
+        "src/nodefony/src/cli/scaffold/versions.ts": CATALOGUE([
+          ["truc", "1.2.0"],
+        ]),
+      });
+      const r = await lancerAvecRegistre(dir, reg.url, ["--gate"]);
+      expect(r.err).toContain("poser ^1.1.0");
+      expect(r.code).toBe(1);
+    } finally {
+      await reg.close();
+    }
+  });
+
+  it("un plancher ANCIEN passe, même si l'amont vient de publier plus haut", async () => {
+    const reg = await registreDate({ truc: { "1.1.0": 240, "1.2.0": 5 } });
+    try {
+      const dir = decor("quarantaine-ancien", {
+        "package.json": manifeste({ devDependencies: { truc: "1.2.0" } }),
+        "src/nodefony/src/cli/scaffold/versions.ts": CATALOGUE([
+          ["truc", "^1.1.0"],
+        ]),
+      });
+      const r = await lancerAvecRegistre(dir, reg.url, ["--gate"]);
+      expect(r.out + r.err).not.toContain("sous quarantaine");
+      expect(r.code).toBe(0);
+    } finally {
+      await reg.close();
+    }
+  });
+
+  it("la dépendance d'un paquet PUBLIÉ est nommée sans rougir — un devDependencies du dépôt n'est rien", async () => {
+    const reg = await registreDate({ truc: { "1.1.0": 240, "1.2.0": 5 } });
+    try {
+      const dir = decor("quarantaine-publie", {
+        "package.json": manifeste({
+          private: true,
+          devDependencies: { truc: "1.2.0" },
+        }),
+        "pkg/a/package.json": manifeste({
+          name: "a",
+          dependencies: { truc: "1.2.0" },
+        }),
+        "src/nodefony/src/cli/scaffold/versions.ts": CATALOGUE([]),
+      });
+      const r = await lancerAvecRegistre(dir, reg.url, ["--gate"]);
+      expect(r.out).toContain("paquets PUBLIÉS sous quarantaine");
+      expect(r.out).toContain("pkg/a/package.json");
+      expect(r.out).not.toContain("faux"); // la racine privée n'est pas citée
+      expect(r.code).toBe(0);
+    } finally {
+      await reg.close();
+    }
+  });
+});
+
 describe("la ligne de commande ne lance rien qu'on n'a pas demandé", () => {
   // Le décor porte un défaut que l'inventaire signalerait : s'il apparaît dans
   // la sortie, c'est que l'inventaire a TOURNÉ.

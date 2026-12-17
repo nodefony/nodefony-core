@@ -187,6 +187,13 @@ const wanted = new Map();
 /** Manifestes que le contrôle n'a PAS pu lire — comptés, jamais tus. */
 const illisibles = [];
 
+/**
+ * Manifestes de paquets PUBLIÉS (ni `private`, ni gabarit) : leurs
+ * `dependencies` / `peerDependencies` sont résolues chez l'installeur d'une
+ * application, quarantaine comprise — cf § 4 bis.
+ */
+const publies = new Set();
+
 // Un gabarit de scaffold porte des jetons d'interpolation à la place des
 // valeurs : il n'est pas du JSON, et c'est normal. Tout autre manifeste
 // illisible est un trou dans le périmètre — le taire laisserait ses
@@ -202,6 +209,7 @@ for (const rel of manifests) {
     if (!estGabarit(rel)) illisibles.push(rel);
     continue;
   }
+  if (json.private !== true && !estGabarit(rel)) publies.add(rel);
   /** @type {Array<[string, Array<[string, unknown]>]>} */
   const champs = DEP_FIELDS.map((f) => [f, Object.entries(json[f] ?? {})]);
   if (rel === "package.json") {
@@ -1037,16 +1045,74 @@ if ((floorInstalled.length || floorLatest.length) && !AS_JSON) {
   );
 }
 
-// ── 4 bis. La QUARANTAINE d'une application générée (#513) — information ─────
+// ── 4 bis. La QUARANTAINE de ce que reçoit une APPLICATION (#513) ────────────
 //
 // Une application générée refuse, 3 jours durant, une version tierce tout juste
-// publiée (`.npmrc`, `pnpm-workspace.yaml`, `bunfig.toml`). Le dépôt, lui, monte
-// le jour même : rien à bloquer ici. Mais si le PLANCHER d'une entrée du
-// catalogue est cette version-là, aucune version plus ancienne ne satisfait la
-// plage, et une application créée ce jour-là ne s'installe pas. À geler avant
-// une publication. Le document abrégé du registre ne porte pas les dates : seul
-// un paquet modifié dans la fenêtre fait lire son document complet.
+// publiée (`.npmrc`, `pnpm-workspace.yaml`, `bunfig.toml`) — et bien des postes
+// posent la même règle chez eux. Si le PLANCHER d'une plage qu'elle reçoit est
+// cette version-là, aucune version plus ancienne ne la satisfait : `create app`
+// échoue ce jour-là, pour tout le monde, sur un `ETARGET` qui ne parle pas de
+// nous. Deux sources : le catalogue du scaffold, et les `dependencies` /
+// `peerDependencies` / `optionalDependencies` d'un paquet PUBLIÉ. Le dépôt, lui,
+// monte le jour même dans ses `devDependencies` : rien à garder là.
+//
+// 🔴 Sous `--gate`, c'est un ÉCHEC, et pas une information : relevé le jour de
+// la publication amont (#1307), le plancher est entré sur `dev` sans un mot, et
+// la quarantaine a cassé la création d'application du dépôt lui-même. Le geste
+// est toujours le même — poser comme plancher la plus haute version hors
+// quarantaine de la même ligne, que le rapport CALCULE. Une plage à plancher
+// ancien reçoit quand même la dernière version chez qui n'a pas de quarantaine.
+//
+// Le document abrégé du registre ne porte pas les dates : seul un paquet modifié
+// dans la fenêtre fait lire son document complet. Un registre muet rend
+// l'information manquante, jamais fausse — il ne fait rien échouer.
 const QUARANTINE_MS = 3 * 24 * 60 * 60 * 1000;
+/** Champs d'un paquet publié que l'installeur d'une application résout. */
+const CHAMPS_RECUS = new Set([
+  "dependencies",
+  "peerDependencies",
+  "optionalDependencies",
+]);
+/** Cette déclaration atteint-elle l'arbre d'une application ? */
+function recueParUneApp(origin) {
+  if (origin.startsWith(CATALOGUE_SCAFFOLD)) return true;
+  const sep = origin.lastIndexOf("#");
+  return (
+    publies.has(origin.slice(0, sep)) && CHAMPS_RECUS.has(origin.slice(sep + 1))
+  );
+}
+/**
+ * La version à poser en plancher : la plus haute, hors quarantaine, ANTÉRIEURE
+ * au plancher actuel et sur la même ligne — la mineure pour `~` et pour un
+ * `^0.x`, la majeure sinon.
+ *
+ * Une version EXACTE devient une plage `^` : un pin plus ancien serait
+ * inconciliable avec le pin du dépôt (npm installerait deux exemplaires), quand
+ * la plage l'accepte encore et donne la dernière à qui n'a pas de quarantaine.
+ *
+ * @param spec - plage déclarée.
+ * @param floor - son plancher.
+ * @param time - dates de publication du registre (`version → ISO`).
+ * @param now - instant de référence, en ms.
+ * @returns la plage à écrire, ou `null` si aucune version ne convient.
+ */
+function plancherHorsQuarantaine(spec, floor, time, now) {
+  const [fa, fb] = floor.split(".").map(Number);
+  const memeMineure =
+    spec.startsWith("~") || (spec.startsWith("^") && fa === 0);
+  let best = null;
+  for (const [v, iso] of Object.entries(time)) {
+    if (!/^\d+\.\d+\.\d+$/.test(v)) continue;
+    const [va, vb] = v.split(".").map(Number);
+    if (va !== fa || (memeMineure && vb !== fb)) continue;
+    const at = Date.parse(iso);
+    if (!Number.isFinite(at) || now - at < QUARANTINE_MS) continue;
+    if (cmp(v, floor) >= 0) continue;
+    if (best === null || cmp(v, best) > 0) best = v;
+  }
+  if (best === null) return null;
+  return isExactPin(spec) ? `^${best}` : spec.replace(floor, best);
+}
 const quarantined = [];
 {
   const now = Date.now();
@@ -1055,9 +1121,10 @@ const quarantined = [];
     const modified = modifiedAt.get(name);
     if (modified === undefined || now - modified >= QUARANTINE_MS) continue;
     for (const [spec, origins] of specs) {
-      if (!origins.some((o) => o.startsWith(CATALOGUE_SCAFFOLD))) continue;
+      const recues = origins.filter(recueParUneApp);
+      if (!recues.length) continue;
       const floor = baseVersion(spec);
-      if (floor !== null) recent.push({ name, spec, floor });
+      if (floor !== null) recent.push({ name, spec, floor, origins: recues });
     }
   }
   await Promise.all(
@@ -1066,30 +1133,57 @@ const quarantined = [];
         const url = `${REGISTRY}/${e.name.replaceAll("/", "%2F")}`;
         const res = await fetch(url);
         if (!res.ok) return;
-        const at = Date.parse((await res.json())?.time?.[e.floor] ?? "");
+        const time = (await res.json())?.time ?? {};
+        const at = Date.parse(time[e.floor] ?? "");
         if (Number.isFinite(at) && now - at < QUARANTINE_MS) {
-          const hours = Math.floor((now - at) / 3_600_000);
-          quarantined.push({ ...e, hours });
+          quarantined.push({
+            ...e,
+            catalogue: e.origins.some((o) => o.startsWith(CATALOGUE_SCAFFOLD)),
+            hours: Math.floor((now - at) / 3_600_000),
+            freeAt: new Date(at + QUARANTINE_MS).toISOString().slice(0, 16),
+            suggested: plancherHorsQuarantaine(e.spec, e.floor, time, now),
+          });
         }
       } catch {
         // Un registre muet ne rend pas l'information fausse : elle manque.
       }
     }),
   );
+  quarantined.sort((a, b) => a.name.localeCompare(b.name));
 }
+/** Une ligne par plancher en quarantaine, avec le geste qui la solde. */
+const ligneQuarantaine = (q) => {
+  const ou = q.origins.map((o) => o.split("#")[0]).join(", ");
+  const libre = `hors quarantaine le ${q.freeAt} UTC`;
+  // Un paquet publié se solde le plus souvent en ATTENDANT : il ne touche
+  // personne avant la publication, et sa version exacte est un choix.
+  const geste = q.catalogue
+    ? q.suggested
+      ? `poser ${q.suggested}`
+      : `aucune version antérieure sur cette ligne : ${libre}`
+    : `publier après le ${q.freeAt} UTC${q.suggested ? `, ou poser ${q.suggested}` : ""}`;
+  return `   ${q.name} ${q.spec} — ${q.floor} publiée il y a ${q.hours} h (${ou})\n     → ${geste}`;
+};
+// Le catalogue casse `create app` le jour même : refusé sous `--gate`. Les
+// dépendances d'un paquet publié ne touchent personne avant la publication, et
+// les redescendre rétrograderait ce que le dépôt installe (un correctif de `ws`
+// compris) : elles sont NOMMÉES ici, à solder avant de publier.
+const quarantineCatalogue = quarantined.filter((q) => q.catalogue);
+const quarantinePubliee = quarantined.filter((q) => !q.catalogue);
 if (quarantined.length && !AS_JSON) {
-  process.stdout.write(
-    `\nℹ️  catalogue du scaffold sous quarantaine (< 3 jours) — une application créée aujourd'hui ne s'installerait pas :\n`,
-  );
-  for (const q of quarantined)
+  if (quarantineCatalogue.length && !ARGS.has("--gate"))
     process.stdout.write(
-      `     ${q.name} ${q.spec} — ${q.floor} publiée il y a ${q.hours} h\n`,
+      `\nℹ️  catalogue du scaffold sous quarantaine (< 3 jours) — une application créée aujourd'hui ne s'installerait pas (\`--gate\` le refuse) :\n` +
+        quarantineCatalogue.map(ligneQuarantaine).join("\n") +
+        "\n",
     );
-  process.stdout.write(
-    "     Faire : rien pour le dépôt ; avant une publication, garder la version d'avant au catalogue.\n",
-  );
+  if (quarantinePubliee.length)
+    process.stdout.write(
+      `\n⚠️  dépendances de paquets PUBLIÉS sous quarantaine — sans effet avant la publication, à solder AVANT de publier :\n` +
+        quarantinePubliee.map(ligneQuarantaine).join("\n") +
+        "\n",
+    );
 }
-
 // ── 5. Le VERDICT — sous `--gate` seulement ─────────────────────────────────
 //
 // 🔴 Pourquoi un drapeau plutôt qu'un échec par défaut : ce script est d'abord
@@ -1170,6 +1264,15 @@ if (ARGS.has("--gate")) {
     process.stderr.write(
       `\n❌ garde des dépendances : ${breachFatals.length} override(s) hors de la plage de leur tiers\n` +
         breachFatals.map((b) => `   ${b.key} [${b.verdict}]`).join("\n") +
+        "\n",
+    );
+    process.exit(1);
+  }
+  if (quarantineCatalogue.length) {
+    process.stderr.write(
+      `\n❌ garde des dépendances : ${quarantineCatalogue.length} plancher(s) du catalogue du scaffold sous quarantaine — ` +
+        `une application créée aujourd'hui ne s'installerait pas\n` +
+        quarantineCatalogue.map(ligneQuarantaine).join("\n") +
         "\n",
     );
     process.exit(1);

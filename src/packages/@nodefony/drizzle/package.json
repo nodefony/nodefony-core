@@ -90,7 +90,7 @@
     "@nodefony/security": "^10.0.3",
     "@nodefony/user": "^10.0.3",
     "better-sqlite3": "^13.0.0",
-    "mysql2": "^3.27.0",
+    "mysql2": "^3.26.6",
     "nodefony": "^10.0.3",
     "pg": "^8.23.0"
   },
