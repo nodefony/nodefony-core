@@ -23,6 +23,7 @@ import {
   runScaffold,
 } from "../cli/scaffold/engine";
 import { versionOf } from "../cli/scaffold/versions";
+import { parseJsoncObject } from "../cli/jsonc";
 
 /**
  * La grille de lint d'une application est DÉCOUPÉE (#1283) :
@@ -214,6 +215,43 @@ describe("migration d'une grille d'avant le découpage", () => {
     );
   });
 
+  it("⭐ le commentaire qui accompagne une exclusion de l'application passe dans la semence (#1312)", () => {
+    // Le cas vécu (app du Pi) : la reprise gardait le motif, pas son explication.
+    const own = [
+      "{",
+      '  "ignorePatterns": [',
+      '    "node_modules/**",',
+      '    "**/*_pb.ts",',
+      "    // Colle JavaScript générée par Emscripten (`build.sh`) :",
+      "    // elle ne s'édite jamais.",
+      '    "frontend/wasm/*/h264play*.mjs",',
+      '    "src/generated/**", // en fin de ligne',
+      '    "src/bare/**"',
+      "  ],",
+      '  "rules": {}',
+      "}",
+      "",
+    ].join("\n");
+    const app = legacyApp(own);
+    const run = createAppContributionContext(app, { update: true });
+    contribute(run.context);
+    const seed = readText(app, `${APP_OXLINTRC_PATH}${PROPOSED_SUFFIX}`) ?? "";
+    assert.include(
+      seed,
+      "    // Colle JavaScript générée par Emscripten (`build.sh`) :\n" +
+        "    // elle ne s'édite jamais.\n" +
+        '    "frontend/wasm/*/h264play*.mjs"',
+    );
+    assert.include(seed, '    // en fin de ligne\n    "src/generated/**"');
+    assert.include(seed, ',\n    "src/bare/**"\n');
+    const patterns = parseJsoncObject(seed)?.ignorePatterns;
+    assert.includeMembers(Array.isArray(patterns) ? patterns : [], [
+      "frontend/wasm/*/h264play*.mjs",
+      "src/generated/**",
+      "src/bare/**",
+    ]);
+  });
+
   it("une grille qui étend déjà la grille livrée quitte le registre sans être touchée", () => {
     const app = generate();
     const own = renderAppOxlintrc(["vendor/**"]);
@@ -264,7 +302,7 @@ describe("🔴 oxlint installé sous le plancher de la grille (#1282)", () => {
     return { app, run };
   };
 
-  it("1.94 installé ET déclaré : rien ne bouge, la grille livrée va à côté, upgrade --to relèvera", () => {
+  it("1.94 installé ET déclaré : rien ne bouge, la grille livrée va à côté, upgrade --tooling relèvera", () => {
     const { app, run } = intactLegacy("1.94.0", "^1.94.0");
     assert.equal(
       readText(app, APP_OXLINTRC_PATH),
@@ -361,7 +399,7 @@ describe("🔴 oxlint installé sous le plancher de la grille (#1282)", () => {
     const line = describeHeldContribution(held, false);
     assert.include(line, `oxlint 1.94.0 installé, la livraison exige ${floor}`);
     assert.include(line, `${APP_LINT_BASE_PATH}${PROPOSED_SUFFIX}`);
-    assert.include(line, `nodefony upgrade --to ${version}`);
+    assert.include(line, "nodefony upgrade --tooling");
     const sync = renderScaffoldSync(
       [
         {

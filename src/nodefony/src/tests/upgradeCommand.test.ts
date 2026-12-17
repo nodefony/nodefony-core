@@ -224,6 +224,8 @@ describe("isUpgradePending — ce que `--check` compte", () => {
     envExample: { status: "synced", variables: 3, unreadable: [] },
     ranges: [],
     tooling: [],
+    localSources: [],
+    toolingOnly: false,
     allowScripts: [],
     target: null,
     newer: null,
@@ -258,7 +260,7 @@ describe("isUpgradePending — ce que `--check` compte", () => {
     assert.strictEqual(isUpgradePending(report), true);
     const text = renderUpgrade(report);
     assert.ok(text.includes("en attente de l'outillage"), text);
-    assert.ok(text.includes(`nodefony upgrade --to ${version}`), text);
+    assert.ok(text.includes("nodefony upgrade --tooling"), text);
   });
   it("bloc périmé : en retard", () => {
     assert.strictEqual(

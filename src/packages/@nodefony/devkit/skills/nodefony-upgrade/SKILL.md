@@ -73,6 +73,11 @@ installée rejoue la remise au niveau. Plan sans rien écrire : ajouter `--dry-r
 paquet déclaré (⚠️ sans version, `npm install nodefony` suit le canal `latest`), puis
 `npx nodefony upgrade`, qui remet l'application au niveau sans rien installer.
 
+**Framework tenu d'archives ou d'un checkout** (`file:vendor/*.tgz`, `link:`) : ne pas lancer
+`--to`, qui viserait le registre npm. Remplacer les archives et installer, puis
+`npx nodefony upgrade --tooling` : l'outillage du gabarit sous son plancher est relevé et
+installé, aucune dépendance du framework ne bouge. `upgrade` le propose de lui-même.
+
 Elle réécrit le bloc framework d'`AGENTS.md` (le texte hors des marqueurs `<!-- nodefony:start -->`
 / `<!-- nodefony:end -->` ne bouge pas), pose les pointeurs des skills apparus, rafraîchit les
 copies livrées restées intactes et, sous npm, ajoute au bloc `allowScripts` du `package.json` les
@@ -136,8 +141,11 @@ puis la procédure de `nodefony-migrate-schema`.
   et ses règles. Une exclusion de code généré va TOUJOURS dans `.oxlintrc.json`. Une grille d'un
   seul tenant (application plus ancienne) : intacte au registre → migrée par `upgrade` ;
   retouchée ou hors registre → gardée, le `.oxlintrc.json` réduit posé à côté
-  (`.oxlintrc.json.nodefony-new`), exclusions déjà reprises — reporte les règles retouchées,
-  remplace, supprime le `.nodefony-new`. Le `tsconfig.json` n'est
+  (`.oxlintrc.json.nodefony-new`), exclusions déjà reprises avec leurs commentaires — reporte
+  les règles retouchées, remplace, supprime le `.nodefony-new`. **oxlint installé sous le
+  plancher** : la grille livrée n'est pas posée (une règle inconnue arrête tout le lint), elle
+  attend à côté ; le geste est `npx nodefony upgrade --tooling` (ou réinstaller si la plage
+  l'admet déjà), puis `upgrade` la pose. Le `tsconfig.json` n'est
   JAMAIS rafraîchi : une option ajoutée au gabarit (`noUncheckedIndexedAccess`) s'adopte à la
   main, puis `npm run typecheck` nomme ce qu'elle révèle.
 

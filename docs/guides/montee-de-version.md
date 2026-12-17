@@ -68,7 +68,9 @@ Nodefony 10.0.0-beta.3 installé.
 `nodefony upgrade --check` annonce une version publiée plus récente que l'installée, avec la ligne
 à taper (`nodefony upgrade --to <version>`). Il nomme aussi, champ par champ, chaque plage
 `@nodefony/*` qui vise une autre version que `nodefony` installé — surcharges comprises — et
-l'outillage du gabarit resté sous son plancher. La demande au registre est bornée dans le temps,
+l'outillage du gabarit resté sous son plancher, avec le geste qui le relève : `--to`, ou
+`--tooling` quand seul l'outillage est en retard ou que le framework vient d'archives locales
+(étape 2). La demande au registre est bornée dans le temps,
 se coupe comme celle de `create app` (`NF_NO_UPDATE_CHECK=1`, et toujours en intégration
 continue), et hors ligne elle ne dit rien.
 
@@ -102,6 +104,12 @@ politique complète est dans [Compatibilité](./compatibilite.md).
 
 Un canal (`--to beta`) se résout auprès du registre ; une cible sous la majeure installée est
 refusée. `--to <version> --dry-run` montre le plan sans rien écrire.
+
+**Framework installé depuis une source locale** — archives `file:vendor/*.tgz` avant
+publication, checkout lié par `create app --link` : ces dépendances suivent leur source, pas le
+registre, et `upgrade` ne propose pas `--to` (`upgradeRanges.ts#localFrameworkSources`). Le
+geste qu'il nomme est `nodefony upgrade --tooling` : l'outillage sous son plancher est relevé et
+installé, sans toucher à une seule dépendance du framework, et sans relance.
 
 Monter à la main reste possible : nommer chaque paquet que le `package.json` déclare, à la même
 version, `devDependencies` comprises, puis lancer `nodefony upgrade`.
@@ -204,11 +212,18 @@ corrige sans décision humaine, et une vérification qui rougirait pour eux ne p
   `.oxlintrc.json` est à l'application : il étend la première (`"extends"`), et c'est là que vont
   vos exclusions (code généré) et vos règles. Aucune montée ne le réécrit. Il porte aussi `env` et
   `ignorePatterns`, qu'oxlint n'hérite pas d'une grille étendue.
+- **La grille livrée attend un oxlint assez récent** : elle cite des règles qu'un oxlint plus
+  ancien ne connaît pas, et une seule règle inconnue arrête TOUT le lint. Si l'oxlint installé
+  est sous le plancher du gabarit, `nodefony.oxlintrc.json` n'est donc pas remplacé : la
+  livraison est posée à côté (`.nodefony-new`) et `upgrade` nomme le geste —
+  `nodefony upgrade --tooling` si la plage déclarée est sous le plancher, sinon réinstaller les
+  dépendances. Relancée ensuite, la montée pose la grille.
 - **Une application plus ancienne a une grille d'un seul tenant**, que la montée migre :
   - restée intacte et inscrite au registre, elle est remplacée par le `.oxlintrc.json` réduit ;
   - retouchée, ou antérieure au registre (toute application 10.0), elle est gardée telle quelle,
     et le `.oxlintrc.json` réduit est posé à côté sous `.oxlintrc.json.nodefony-new`. Vos
-    exclusions y sont déjà reprises ; reportez-y vos règles retouchées, remplacez votre
+    exclusions y sont déjà reprises, avec le commentaire qui les accompagne ; reportez-y vos
+    règles retouchées, remplacez votre
     `.oxlintrc.json` par ce fichier, puis supprimez le `.nodefony-new`. Tant que vous ne l'avez pas
     fait, l'ancienne grille s'applique seule et ne suit plus le framework.
 - **Le `tsconfig.json` n'est jamais rafraîchi**, volontairement : une option de compilation
@@ -227,7 +242,7 @@ corrige sans décision humaine, et une vérification qui rougirait pour eux ne p
 | Type | Où | Ce qui est prouvé |
 | --- | --- | --- |
 | Unitaires | `nodefony` `upgradeCommand.test.ts` | le bloc périmé est réécrit et lui seul, la simulation n'écrit rien, une absence n'est pas comblée, un monorepo n'est pas touché, `doctor` nomme `nodefony upgrade`, `--check` ne compte ni copie retouchée ni absence |
-| Unitaires | `nodefony` `upgradeTo.test.ts` | `--to` réécrit dépendances, `devDependencies` et surcharges à la même version (épinglée gardée, `workspace:`/`$`/`*` intacts), relève l'outillage sous le plancher sans rien descendre ni ajouter, `typescript` intact ; installe une fois par le gestionnaire de l'app ; passe la main au binaire installé quand la cible n'est pas la version qui tourne ; refuse de descendre de majeure ; hors ligne, un canal ne s'écrit pas ; `--check` nomme chaque plage avec son champ et la version publiée, se tait en CI ; sans `--to`, rien ne change — registre et installation injectés, sans réseau |
+| Unitaires | `nodefony` `upgradeTo.test.ts` | `--to` réécrit dépendances, `devDependencies` et surcharges à la même version (épinglée gardée, `workspace:`/`$`/`*` intacts), relève l'outillage sous le plancher sans rien descendre ni ajouter, `typescript` intact ; installe une fois par le gestionnaire de l'app ; passe la main au binaire installé quand la cible n'est pas la version qui tourne ; refuse de descendre de majeure ; hors ligne, un canal ne s'écrit pas ; `--check` nomme chaque plage avec son champ et la version publiée, se tait en CI ; sans `--to`, rien ne change ; `--tooling` relève l'outillage seul, installe une fois, ne touche aucune plage du framework ni une source `file:` ; framework en source locale → `--tooling` nommé, jamais `--to` — registre et installation injectés, sans réseau |
 | Unitaires | `nodefony` `appDockerfile.test.ts` | `create app` et la contribution rendent le même `Dockerfile` pour npm, pnpm, yarn et bun ; une copie intacte est remplacée par `--update`, une retouchée gardée `modified` ; gestionnaire introuvable = rien posé ; le paquet `nodefony` est découvert, sauf dans le dépôt qui le produit |
 | Unitaires | `nodefony` `appOxlintrc.test.ts` | `create app` et la contribution rendent la même grille de lint (préréglages et fronts) ; une copie intacte est remplacée par `--update` ; une grille posée avant le registre est gardée et la livraison posée à côté ; une application qui ne déclare pas `oxlint` ne la reçoit pas |
 | Unitaires (CLI) | `nodefony` `standaloneHelp.test.ts`, `manPage.test.ts` | `upgrade` répond à `--help` sans démarrer l'application ; la page de manuel décrit le CLI réel |

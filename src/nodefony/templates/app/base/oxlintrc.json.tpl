@@ -18,8 +18,9 @@
     // son propre `/* eslint-disable */`, que `reportUnusedDisableDirectives`
     // signalerait comme inutile — et `--deny-warnings` en ferait une erreur.
     // Même motif que `.prettierignore`.
-    "**/*_pb.ts"<% for (const pattern of it.appIgnorePatterns ?? []) { %>,
-    <%= JSON.stringify(pattern) %><% } %>
+    "**/*_pb.ts"<% for (const entry of it.appIgnorePatterns ?? []) { %>,<% for (const line of entry.comments) { %>
+    <%= line %><% } %>
+    <%= JSON.stringify(entry.pattern) %><% } %>
   ],
   "rules": {}
 }

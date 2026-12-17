@@ -69,6 +69,44 @@ export function isFrameworkPackage(name: string): boolean {
 }
 
 /**
+ * Une source LOCALE : archive ou dossier du disque (`file:`, `link:`,
+ * `portal:`, chemin relatif ou absolu). `workspace:` n'en est pas une ici :
+ * il désigne un paquet du dépôt de l'application, pas le framework.
+ */
+const LOCAL_SOURCE = /^(?:file:|link:|portal:|\.{1,2}\/|\/|~\/)/u;
+
+/**
+ * Les paquets du framework que l'application installe depuis une source
+ * locale — archives `vendor/*.tgz` avant publication, checkout lié par
+ * `create app --link`.
+ *
+ * Leur version est celle de l'archive ou du checkout, jamais une plage : ni
+ * `--check` ni `--to` ne la lisent. `upgrade` s'en sert pour ne pas
+ * proposer `--to`, qui viserait le registre npm à la place de ce que
+ * l'application a choisi.
+ *
+ * @param data - contenu parsé du `package.json`.
+ * @returns leurs noms, dans l'ordre du manifeste, sans doublon.
+ */
+export function localFrameworkSources(data: Record<string, unknown>): string[] {
+  const names = new Set<string>();
+  for (const block of DECLARED_BLOCKS) {
+    const record = data[block];
+    if (!isPlainObject(record)) continue;
+    for (const [name, value] of Object.entries(record)) {
+      if (
+        typeof value === "string" &&
+        isFrameworkPackage(name) &&
+        LOCAL_SOURCE.test(value.trim())
+      ) {
+        names.add(name);
+      }
+    }
+  }
+  return [...names];
+}
+
+/**
  * Le paquet que vise une clé de surcharge : `@nodefony/http`,
  * `**\/@nodefony/http` (yarn), `parent/@nodefony/http`, `@nodefony/http@^10`
  * (npm). Le dernier segment fait foi, avec sa portée s'il en a une.

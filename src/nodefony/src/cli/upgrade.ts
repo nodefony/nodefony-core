@@ -31,6 +31,7 @@ import {
 } from "./scaffold/allowScripts";
 import {
   frameworkRangeChanges,
+  localFrameworkSources,
   toolingRangeChanges,
   type IRangeChange,
 } from "./upgradeRanges";
@@ -96,8 +97,19 @@ export function upgradeUsage(frameworkVersion: string): IUsagePage {
           "et nommée), et `.env.example` (`env --example`). Elle complète " +
           "aussi le bloc `allowScripts` (npm) des entrées que le gabarit " +
           "déclare et qui manquent — une entrée présente n'est jamais " +
-          "modifiée. Elle ne démarre pas l'application ; sans `--to`, elle " +
-          "n'installe rien, et c'est sa seule écriture au `package.json`.",
+          "modifiée. Elle ne démarre pas l'application ; sans `--to` ni " +
+          "`--tooling`, elle n'installe rien, et c'est sa seule écriture au " +
+          "`package.json`.",
+      },
+      {
+        title: "FRAMEWORK EN SOURCE LOCALE",
+        paragraph:
+          "Une application qui tient le framework d'archives ou d'un checkout " +
+          "(`file:vendor/*.tgz`, `link:`, chemin) suit ces sources, pas le " +
+          "registre : `upgrade` le dit et ne propose pas `--to`. " +
+          "`nodefony upgrade --tooling` relève alors l'outillage sous son " +
+          "plancher et installe, sans toucher à une seule dépendance du " +
+          "framework.",
       },
       {
         title: "FICHIERS POSÉS",
@@ -114,6 +126,10 @@ export function upgradeUsage(frameworkVersion: string): IUsagePage {
       {
         term: "--to <version|canal>",
         text: "monte tous les paquets du framework à cette version, installe, puis rejoue les gestes",
+      },
+      {
+        term: "--tooling",
+        text: "relève l'outillage du gabarit sous son plancher et installe, sans toucher au framework",
       },
       {
         term: "--check",
@@ -138,6 +154,10 @@ export function upgradeUsage(frameworkVersion: string): IUsagePage {
       {
         term: `npm install ${packageSpec("nodefony", frameworkVersion)} ${packageSpec("@nodefony/http", frameworkVersion)} … && nodefony upgrade`,
         text: "la même chose à la main : monter les paquets, puis l'application",
+      },
+      {
+        term: "nodefony upgrade --tooling",
+        text: "framework en archives locales : relever l'outillage seul, puis installer",
       },
       {
         term: "nodefony upgrade --check",
@@ -177,8 +197,18 @@ export interface IUpgradeReport {
    * aligner) sur la cible.
    */
   ranges: IRangeChange[];
-  /** Outillage du gabarit déclaré sous son plancher — relevé avec `--to`. */
+  /**
+   * Outillage du gabarit déclaré sous son plancher — relevé avec `--to` ou
+   * `--tooling`.
+   */
   tooling: IRangeChange[];
+  /**
+   * Paquets du framework installés depuis une source locale (`file:`,
+   * `link:`, chemin) : `--to` viserait le registre, il n'est pas proposé.
+   */
+  localSources: string[];
+  /** `--tooling` : l'outillage seul a été relevé (ou le serait). */
+  toolingOnly: boolean;
   /**
    * Entrées `allowScripts` du gabarit absentes du manifeste — ajoutées hors
    * simulation ; `null` : application qui n'installe pas par npm, seul à lire
@@ -217,17 +247,19 @@ function readAppManifest(projectRoot: string): IPackageManifest | null {
 function rangeDrift(projectRoot: string): {
   ranges: IRangeChange[];
   tooling: IRangeChange[];
+  localSources: string[];
 } {
   let manifest: IPackageManifest | null;
   try {
     manifest = readAppManifest(projectRoot);
   } catch {
-    return { ranges: [], tooling: [] };
+    return { ranges: [], tooling: [], localSources: [] };
   }
-  if (manifest === null) return { ranges: [], tooling: [] };
+  if (manifest === null) return { ranges: [], tooling: [], localSources: [] };
   return {
     ranges: frameworkRangeChanges(manifest.data, version, false),
     tooling: toolingRangeChanges(manifest.data, SCAFFOLD_VERSIONS, false),
+    localSources: localFrameworkSources(manifest.data),
   };
 }
 
@@ -325,6 +357,7 @@ export async function runUpgrade(
     contributions: await runAppContributions(projectRoot, dryRun, true),
     envExample: await syncEnvExample(projectRoot, dryRun),
     ...rangeDrift(projectRoot),
+    toolingOnly: false,
     target: null,
     newer: null,
   };
@@ -356,29 +389,50 @@ function renderRanges(report: IUpgradeReport): string[] {
   const lines: string[] = [];
   const target = report.target;
   const n = report.ranges.length;
+  const local = report.localSources.length;
+  // Une source locale n'est pas une plage : la nommer dit pourquoi `--to`
+  // n'est pas proposé (#1312).
+  const localNote =
+    local > 0 ? ` — ${local} paquet(s) en source locale (file:…)` : "";
   lines.push(
     `  ${"framework".padEnd(16)} ` +
       (n === 0
         ? `à jour (${target ?? report.version})`
         : target === null
           ? `${n} plage(s) en retard sur ${report.version}`
-          : `${n} plage(s) ${report.dryRun ? "à aligner" : "alignée(s)"} sur ${target}`),
+          : `${n} plage(s) ${report.dryRun ? "à aligner" : "alignée(s)"} sur ${target}`) +
+      localNote,
     ...rangeLines(report.ranges),
   );
   const t = report.tooling.length;
+  const raising = target !== null || report.toolingOnly;
   lines.push(
     `  ${"outillage".padEnd(16)} ` +
       (t === 0
         ? "à jour"
-        : target === null
-          ? `${t} paquet(s) sous le plancher du gabarit`
-          : `${t} paquet(s) ${report.dryRun ? "à relever" : "relevé(s)"} au plancher du gabarit`),
+        : raising
+          ? `${t} paquet(s) ${report.dryRun ? "à relever" : "relevé(s)"} au plancher du gabarit`
+          : `${t} paquet(s) sous le plancher du gabarit`),
     ...rangeLines(report.tooling),
   );
-  if (target === null && n + t > 0) {
-    lines.push(
-      `    → \`nodefony upgrade --to ${report.version}\` les aligne et installe`,
-    );
+  if (target === null && !report.toolingOnly) {
+    // Le framework lu depuis une source locale suit son archive ou son
+    // checkout : `--to` le repointerait vers le registre npm.
+    if (n > 0 && local === 0) {
+      lines.push(
+        `    → \`nodefony upgrade --to ${report.version}\` les aligne et installe`,
+      );
+    } else if (n > 0) {
+      lines.push(
+        "    → framework installé depuis une source locale : ces plages s'alignent " +
+          "à la main (`--to` viserait le registre npm)",
+      );
+    }
+    if (t > 0 && (n === 0 || local > 0)) {
+      lines.push(
+        "    → `nodefony upgrade --tooling` relève l'outillage et installe",
+      );
+    }
   }
   if (target !== null && target !== report.version && report.dryRun) {
     lines.push(
@@ -568,6 +622,8 @@ export function parseUpgradeArgv(argv: string[]):
       help: boolean;
       /** `--to` : version ou canal visé ; `null` sans `--to`. */
       to: string | null;
+      /** `--tooling` : relever l'outillage seul, sans toucher au framework. */
+      tooling: boolean;
       /** Passe lancée par la précédente, une fois la cible installée. */
       afterInstall: boolean;
     }
@@ -581,6 +637,7 @@ export function parseUpgradeArgv(argv: string[]):
   let check = false;
   let help = false;
   let to: string | null = null;
+  let tooling = false;
   let afterInstall = false;
   for (let i = 0; i < args.length; i += 1) {
     const a = args[i];
@@ -588,6 +645,7 @@ export function parseUpgradeArgv(argv: string[]):
     else if (a === "--json") json = true;
     else if (a === "--dry-run") dryRun = true;
     else if (a === "--check") check = true;
+    else if (a === "--tooling") tooling = true;
     else if (a === AFTER_INSTALL_FLAG) afterInstall = true;
     else if (a === "--cwd" || a === "--to") {
       const v = args.at(i + 1);
@@ -607,7 +665,12 @@ export function parseUpgradeArgv(argv: string[]):
   if (afterInstall && to === null) {
     return { error: `${AFTER_INSTALL_FLAG} ne va pas sans --to` };
   }
-  return { cwd, json, dryRun, check, help, to, afterInstall };
+  if (tooling && to !== null) {
+    return {
+      error: "--tooling et --to s'excluent : --to relève déjà l'outillage",
+    };
+  }
+  return { cwd, json, dryRun, check, help, to, tooling, afterInstall };
 }
 
 /**
@@ -760,6 +823,11 @@ interface IAlignedManifest {
  * Aligne le manifeste sur `target`, installe, et passe la main à la version
  * installée quand ce n'est pas celle qui tourne.
  *
+ * `target` à `null` (`--tooling`) : seul l'outillage du gabarit installé est
+ * relevé — aucune plage du framework ne bouge, aucune relance. C'est le geste
+ * d'une application qui tient le framework d'archives locales, ou qui veut
+ * l'outillage sans changer de version.
+ *
  * Le binaire qui tourne est l'ANCIEN : ses gabarits, son bloc d'`AGENTS.md`,
  * ses planchers d'outillage sont ceux de sa version. Il réécrit donc les
  * plages et installe, puis relance `nodefony upgrade --to <cible>` par le
@@ -771,11 +839,11 @@ interface IAlignedManifest {
  */
 function alignManifest(
   projectRoot: string,
-  target: string,
+  target: string | null,
   options: { dryRun: boolean; json: boolean; afterInstall: boolean },
   io: IUpgradeIo,
 ): IAlignedManifest | number {
-  if (options.afterInstall && version !== target) {
+  if (target !== null && options.afterInstall && version !== target) {
     process.stderr.write(
       `upgrade: l'installation n'a pas posé nodefony ${target} — ` +
         `l'application tourne en ${version}. Vérifier le verrou, puis relancer.\n`,
@@ -797,7 +865,8 @@ function alignManifest(
   }
   const apply = !options.dryRun;
   const manager = managerOf(projectRoot);
-  const ranges = frameworkRangeChanges(manifest.data, target, apply);
+  const ranges =
+    target === null ? [] : frameworkRangeChanges(manifest.data, target, apply);
   const tooling = toolingRangeChanges(manifest.data, SCAFFOLD_VERSIONS, apply);
   // Complété AVANT l'installation : c'est elle qui avertirait.
   const allowScripts =
@@ -806,14 +875,19 @@ function alignManifest(
   if (options.dryRun) return aligned;
   const added = allowScripts?.length ?? 0;
   const changed = ranges.length + tooling.length + added > 0;
-  if (!changed && version === target) return aligned;
+  // Version égale : rien ne change de version, donc pas de relance.
+  const here = target === null || version === target;
+  if (!changed && here) return aligned;
   if (changed) {
     fs.writeFileSync(
       manifest.file,
       `${JSON.stringify(manifest.data, null, 2)}\n`,
     );
     process.stderr.write(
-      `package.json : ${ranges.length} plage(s) du framework → ${target}, ` +
+      "package.json : " +
+        (target === null
+          ? ""
+          : `${ranges.length} plage(s) du framework → ${target}, `) +
         `${tooling.length} outil(s) relevé(s)` +
         (added > 0 ? `, ${added} entrée(s) allowScripts ajoutée(s)` : "") +
         ".\n",
@@ -826,7 +900,7 @@ function alignManifest(
     );
     return 1;
   }
-  if (version === target) return aligned;
+  if (here) return aligned;
   return io.handOff(projectRoot, manager, [
     "upgrade",
     "--to",
@@ -889,10 +963,19 @@ export async function runUpgradeCommand(
     const step = alignManifest(projectRoot, target, { ...parsed, dryRun }, io);
     if (typeof step === "number") return step;
     aligned = step;
+  } else if (parsed.tooling) {
+    const step = alignManifest(projectRoot, null, { ...parsed, dryRun }, io);
+    if (typeof step === "number") return step;
+    aligned = step;
   }
   const report: IUpgradeReport = {
     ...(await runUpgrade(projectRoot, dryRun)),
-    ...aligned,
+    // `--tooling` n'aligne pas le framework, et ne tait pas son retard : les
+    // plages restent celles que lit `runUpgrade`.
+    ...(parsed.tooling && aligned !== null
+      ? { tooling: aligned.tooling, allowScripts: aligned.allowScripts }
+      : aligned),
+    toolingOnly: parsed.tooling,
     target,
     newer: await newer,
   };

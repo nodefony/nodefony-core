@@ -581,8 +581,8 @@ rien n'est posé si rien ne le dit (`appPackageManager`).
   `range`, la copie en place n'est jamais remplacée (ni posée si absente), la livraison va à côté
   (`.nodefony-new`) et le rapport la porte sous `held` (`isUpgradePending` la compte). Geste rendu
   par `describeHeldContribution` (une seule écriture, `scaffold:sync` ET `upgrade`) :
-  `upgrade --to` si la plage DÉCLARÉE est sous le plancher (`toolingRangeChanges`), sinon
-  réinstaller — `upgrade --to` à version égale n'installe rien quand aucune plage ne bouge.
+  `upgrade --tooling` si la plage DÉCLARÉE est sous le plancher (`toolingRangeChanges`), sinon
+  réinstaller — aucune réécriture de plage ne bouge une installation en retard.
   Version illisible ou outil absent → rien n'est retenu. Usage : `nodefony.oxlintrc.json` exige
   `SCAFFOLD_VERSIONS.oxlint` (une grille citant une règle inconnue tue TOUT le lint).
 - **Semence qui remplace une ANCIENNE forme** (`write(…, { supersedes: (texte) => bool })`) : la
@@ -592,7 +592,9 @@ rien n'est posé si rien ne le dit (`appPackageManager`).
   fichier qui en DÉSIGNE un autre (grille qui en étend une autre) n'est ni posé ni remplacé tant
   que celui-ci manque, et garde son empreinte. Usage : `.oxlintrc.json` d'avant le découpage
   (#1283) — oxlint n'hérite ni `env` ni `ignorePatterns` d'une grille étendue, d'où leur place dans
-  la semence ; les exclusions AJOUTÉES par l'app sont reprises dans la proposition.
+  la semence ; les exclusions AJOUTÉES par l'app sont reprises dans la proposition, AVEC leurs
+  commentaires (`jsonc.ts#arrayEntryComments` : ceux écrits depuis l'entrée précédente, et celui
+  de fin de ligne).
 - **Porte d'administration** : `GET /nodefony/kernel/api/scaffold` (plan de `--update`) et
   `POST …/scaffold/sync` (`{ update }`), dev seulement, superviseur suspendu — MÊME
   `runAppContributions` (`framework/…/KernelAdminApi.ts`).
@@ -608,7 +610,7 @@ rien n'est posé si rien ne le dit (`appPackageManager`).
 
 ## `nodefony upgrade` — remettre l'app au niveau de ses paquets (standalone 0-boot)
 
-`nodefony upgrade [--check] [--dry-run] [--json] [--cwd <path>]` — rejoue, après une montée de
+`nodefony upgrade [--to <v>|--tooling] [--check] [--dry-run] [--json] [--cwd <path>]` — rejoue, après une montée de
 version, les quatre gestes que `npm install` ne fait pas, chacun par SON implémentation :
 `refreshAgentsGuide` (bloc framework d'`AGENTS.md`, `scaffold/engine.ts` — même garde monorepo
 que `create module`, et un `AGENTS.md` ABSENT n'est pas recréé), `syncSkillPointers` (`ai:sync`),
@@ -622,6 +624,12 @@ en 1 si `isUpgradePending` (copie retouchée, absence, orphelin n'y comptent pas
 tranche sans humain). `doctor` réutilise le même jugement (`checkAgentsGuide`, famille
 « Fraîcheur du build ») — une règle, une implémentation. Le bloc se juge sur son RENDU, jamais sur
 une version inscrite : il n'en porte pas.
+
+**Framework en source locale** (`file:`, `link:`, chemin — archives avant publication, `create app
+--link`) : `upgradeRanges.ts#localFrameworkSources` les nomme, et `upgrade` ne propose plus `--to`
+(il viserait le registre). Le geste nommé est `--tooling` : `alignManifest(root, null, …)`, la
+MÊME écriture que `--to` sans plage du framework ni relance — l'outillage relevé, une installation.
+`--tooling` et `--to` s'excluent (`--to` relève déjà l'outillage).
 
 `nodefony man [--path]` : `man nodefony` ne trouve la page qu'en installation GLOBALE ; cette
 commande ouvre celle du paquet du projet. La présence de `man` se CONSTATE (échec du lancement →
