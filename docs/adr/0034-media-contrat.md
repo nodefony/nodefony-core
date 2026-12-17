@@ -3651,17 +3651,32 @@ Ce qu'on en tire :
 - **Visible, l'erreur de fin (17 ms) est faite** du minuteur (~1 ms), du
   passage au Worker et du **tic suivant** (jusqu'à 40 ms) : c'est la
   quantification à la grille que les gestes datés suppriment.
-- **Dérive : à remesurer.** La première passe donne −756 ppm avec 15 sauts
-  de plus de 5 ms (écart à la droite jusqu'à 90 ms) : ce n'est pas la
-  dérive d'un quartz (typiquement sous 100 ppm), mais des **sauts** de
-  l'horloge audio ou de son relevé. Le banc a été complété pour les séparer
-  (dérive hors sauts ; sauts datés ; trame sortie contre trame calculée).
-  Sur la passe de 30 s sans saut : 20 ppm.
+- **Dérive, seconde passe** (`--q "s=300&nohide"`, 287 s, charge 3,5) :
+  hors sauts, **−12,9 ppm** sur la trame sortie et **+11,7 ppm** sur la
+  trame calculée — la vraie dérive du quartz de ce Mac est de l'ordre de
+  **±12 ppm, soit ≈ 45 ms par heure** : 3 images sur une conférence de
+  3 h. Petite, mais réelle : elle justifie l'asservissement.
+- **Des sauts, réels** : 5 à 6 en 5 min, de 5 à 29 ms, **tous vers
+  l'arrière** (−60 à −67 ms au total), aux **mêmes instants** sur la trame
+  sortie et sur la trame calculée (83 s : −25,7 et −28,8 ms ; 171 s ; 195 et
+  196 s). Ce n'est donc pas le relevé : c'est le **rendu audio qui cale**
+  (des blocs non calculés à temps — interprétation probable, à confirmer à
+  l'oreille sur un son continu). La première passe (−756 ppm « bruts ») en
+  était faite.
+- **Ce que les sauts décident** : une régie sur l'horloge **système** (façon
+  vMix) aurait vu le son prendre **60 ms de retard en 5 min** sur l'image —
+  au-delà du seuil de détection de BT.1359 en une dizaine de minutes. Sur
+  l'horloge **audio**, l'image suit le son, calages compris : l'accord tient.
+  Le choix de D18 est confirmé par la mesure. En contrepartie, chaque saut
+  doit être **vu** (RECALAGE au journal) et absorbé sans à-coup d'image (le
+  mélangeur répète ou saute une image, comme un frame sync).
+- **Reste à mesurer** : le Pi (HDMI), un casque Bluetooth, Safari ; un son
+  continu à l'écoute pour confirmer que les sauts s'entendent.
 
 #### Dans quel ordre (une étape, un module)
 
 1. Le banc « horloge » (mesures ci-dessus) : le « avant ». **Écrit** ;
-   minuteurs mesurés ; dérive et sauts à remesurer.
+   minuteurs, dérive et sauts mesurés au Mac ; Pi, Bluetooth, Safari à faire.
 2. Lib : `IRegieClock`, asservissement du mélangeur, états et journal ; le
    fil de temps de la console et sa fenêtre (voir avant de corriger) ; la
    tuile du multiviewer vient avec l'étape « écrans » (master image dans sa
