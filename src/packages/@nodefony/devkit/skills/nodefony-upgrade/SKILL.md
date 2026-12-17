@@ -148,6 +148,12 @@ puis la procédure de `nodefony-migrate-schema`.
   l'admet déjà), puis `upgrade` la pose. Le `tsconfig.json` n'est
   JAMAIS rafraîchi : une option ajoutée au gabarit (`noUncheckedIndexedAccess`) s'adopte à la
   main, puis `npm run typecheck` nomme ce qu'elle révèle.
+- **Les champs ajoutés par Nodefony au type global `Error` sont dépréciés** (`code`, `errno`,
+  `syscall`…) : le lint livré refuse `"code" in error && error.code`. Affecter l'erreur à une
+  interface qui étend `Error` et redéclare le champ (`code?: unknown`), puis lire à travers
+  elle ; `NodeJS.ErrnoException` seulement quand Node la fournit (rappel `node:fs`) — une
+  `Error` attrapée ne s'y affecte pas (`TS2322`, `errno` diverge). Exemple complet : guide
+  « Monter de version », § Pièges.
 
 ## 4. Gate — la montée est faite quand
 
