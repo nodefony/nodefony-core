@@ -248,6 +248,53 @@ describe("renderBytes — plages tirées au sort contre le serveur réel", () =>
   });
 });
 
+describe("renderBytes — HEAD sur la route GET", () => {
+  // La route (`test-bytes-segment`) ne déclare que `GET` — une route SANS
+  // méthode déclarée accepte tous les verbes et ne prouverait rien. `HEAD` est ajouté par le routeur
+  // (`Route.ts`), et la réponse se tait sans perdre ses en-têtes. `Range` est
+  // ignorée pour `HEAD` (RFC 9110 §14.2) : la réponse décrit le corps ENTIER.
+  const cases: Record<string, string>[] = [{}, { range: "bytes=0-9" }];
+
+  it("HTTP/1.1 : 200, Content-Length du corps entier, aucun octet, Range ignorée", async () => {
+    const agent = new http.Agent({ keepAlive: true, maxSockets: 1 });
+    try {
+      for (const headers of cases) {
+        const got = await overHttp1(agent, BASE, headers, "HEAD");
+        expect(got.status, JSON.stringify(headers)).toBe(200);
+        expect(got.headers["content-length"]).toBe(String(LEN));
+        expect(got.headers["accept-ranges"]).toBe("bytes");
+        expect(got.headers["content-range"]).toBeUndefined();
+        expect(got.body.length).toBe(0);
+      }
+      // La connexion gardée reste saine : le GET suivant rend le corps entier.
+      const after = await overHttp1(agent, BASE, {});
+      expect(after.body.equals(memorySegment(0, LEN - 1))).toBe(true);
+    } finally {
+      agent.destroy();
+    }
+  });
+
+  it("HTTP/2 : même réponse, sans corps", async () => {
+    const session = http2.connect("https://localhost:5152", {
+      rejectUnauthorized: false,
+    });
+    try {
+      for (const headers of cases) {
+        const got = await overHttp2(session, BASE, {
+          ":method": "HEAD",
+          ...headers,
+        });
+        expect(got.status, JSON.stringify(headers)).toBe(200);
+        expect(got.headers["content-length"]).toBe(String(LEN));
+        expect(got.headers["accept-ranges"]).toBe("bytes");
+        expect(got.body.length).toBe(0);
+      }
+    } finally {
+      session.close();
+    }
+  });
+});
+
 describe("renderBytes — en-têtes Range hostiles : jamais un 5xx", () => {
   const HOSTILE: readonly string[] = [
     "",

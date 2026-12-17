@@ -70,7 +70,7 @@ class ByteRangeController extends Controller {
   }
 
   /** Le segment de 1 000 octets, sous une ETag fixe : 200, 206, 416, 304. */
-  @route("test-bytes-segment", { path: "" })
+  @route("test-bytes-segment", { path: "", requirements: { methods: ["GET"] } })
   segment() {
     return this.renderBytes(MEMORY_SEGMENT, {
       "Content-Type": "video/mp2t",
