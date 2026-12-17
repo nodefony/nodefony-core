@@ -303,6 +303,25 @@ describe("l'image d'un fichier — sur l'horloge du son", () => {
     expect(r.frames.alive).toBe(0);
   });
 
+  it("refresh (le mélangeur la veut maintenant) : en pause, l'image tenue part tout de suite, une fois", () => {
+    const r = rig();
+    r.wanted(false);
+    for (const s of samples(25)) r.lane.submit(s);
+    r.dec().emit();
+    expect(r.pushed).toHaveLength(0);
+    r.wanted(true);
+    r.lane.image.refresh?.();
+    expect(r.pushed.map((p) => p.ts)).toEqual([0]);
+    r.lane.image.refresh?.();
+    expect(r.pushed).toHaveLength(2);
+    vi.advanceTimersByTime(1000);
+    expect(r.pushed).toHaveLength(2);
+    r.lane.close();
+    r.lane.image.refresh?.();
+    expect(r.pushed).toHaveLength(2);
+    expect(r.frames.alive).toBe(0);
+  });
+
   it("la liste de montage : l'instant 0 de la présentation est `startTicks` (deux images B de retard)", () => {
     const r = rig({ startTicks: (2 * TIMESCALE) / FPS });
     for (const s of samples(3)) r.lane.submit(s);

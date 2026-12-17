@@ -536,7 +536,16 @@ function channel() {
     port2: as<MessagePort>(link(b, a)),
   };
 }
-const tick = () => new Promise((r) => setTimeout(r, 5));
+/**
+ * Laisse passer les messages en route : chaque saut du faux port est UN tour
+ * de minuteur (`setTimeout(0)`), un aller-retour (image, accusé) en fait
+ * deux. Quatre tours successifs : déterministe quelle que soit la charge
+ * (une attente de 5 ms tombait, sous charge, dans le même tour que le premier
+ * saut : l'accusé arrivait après l'assertion).
+ */
+const tick = async (): Promise<void> => {
+  for (let i = 0; i < 4; i++) await new Promise((r) => setTimeout(r, 0));
+};
 
 describe("mélangeur — le canal direct vers un autre fil", () => {
   it("chaque image passe TRANSFÉRÉE avec sa date, l'accusé revient ; rien de sauté", async () => {

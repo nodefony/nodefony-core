@@ -374,6 +374,13 @@ export function videoLane(
       push = null;
       wants = null;
     },
+    // Le mélangeur la veut maintenant (PRÊT, antenne) : un fichier en pause
+    // ne fait aucune image nouvelle, l'image tenue lui est donc due.
+    refresh() {
+      if (held === null || push === null) return;
+      fresh = true;
+      advance(performance.now());
+    },
   };
 
   return {

@@ -95,7 +95,7 @@ export interface IMixer {
   tally(id: string): Tally;
   share(id: string): number;
   afvGain(id: string): number;
-  /** Le défaut d'une source : `stalled` (aucune image depuis `stallS`), `null` sinon — un canvas n'est jamais en défaut. */
+  /** Le défaut d'une source : `stalled` (aucune image depuis `stallS`), `null` sinon — un canvas, l'image d'un fichier ne sont jamais en défaut. */
   fault(id: string): Fault;
   /**
    * L'écran PRÊT : un canvas de la page où le mélangeur montre la source
@@ -447,8 +447,11 @@ export async function createMixer(
       sources.set(id, source);
       // Une entrée déjà là change de source sans quitter l'antenne : sa
       // dernière image tient jusqu'à la première de la nouvelle (un zap).
-      // Surveillée par le secours sauf un canvas (immobile sans être en défaut).
-      if (previous === undefined) engine.add(id, source.kind !== "canvas");
+      // Surveillée par le secours sauf un canvas et l'image d'un fichier :
+      // immobiles sans être en défaut (un fichier en pause TIENT son image ;
+      // sa panne, c'est son décodeur, dite par `video.failed`).
+      if (previous === undefined)
+        engine.add(id, source.kind !== "canvas" && source.kind !== "container");
       else previous.stop();
     },
     remove(id) {

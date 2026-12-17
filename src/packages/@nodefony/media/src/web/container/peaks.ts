@@ -56,7 +56,6 @@ export function createPeaks(
   const a2 = pole(HIGH_HZ, rate);
   let lp1 = 0;
   let lp2 = 0;
-  const perFrame = n / total;
   return {
     push(planes, channels, frames, at) {
       const p0 = planes.at(0);
@@ -72,10 +71,14 @@ export function createPeaks(
           i = Math.min(frames, -at);
           continue;
         }
-        const col = Math.floor(f * perFrame);
+        // En entiers (`f × n`, `(col + 1) × total` : exacts) : `f × (n / total)`
+        // en flottant manque une frontière exacte (8 997 × 40 / 44 985 = 8 rendait
+        // 7,999…, la fin de colonne retombait sur `f` : boucle sans fin).
+        const col = Math.floor((f * n) / total);
         if (col >= n) return;
-        // La fin de la colonne, en trames du bloc : la boucle intérieure ne calcule plus d'indice.
-        const end = Math.min(frames, Math.ceil((col + 1) / perFrame) - at);
+        // La fin de la colonne, en trames du bloc (au moins une trame : la
+        // boucle avance toujours) ; la boucle intérieure ne calcule plus d'indice.
+        const end = Math.min(frames, Math.max(i + 1, Math.ceil(((col + 1) * total) / n) - at));
         let pl = low[col] ?? 0;
         let pm = mid[col] ?? 0;
         let ph = high[col] ?? 0;

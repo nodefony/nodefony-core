@@ -513,7 +513,7 @@ await src.close();
 | `ContainerSourceError` (`fault`)                                                                                           | `unsupported` (pas de WebCodecs ou d'`AudioWorklet`, aucune piste décodable), `decoder`, `state`, `limit` — `FormatError` à part                                                                                                                                          |
 | `blobByteSource(blob)` → `IByteSource`                                                                                     | un `Blob` ou un `File` lu par tranches (`slice`)                                                                                                                                                                                                                          |
 | `decodedOrder(track)` → `{ order, perm }`                                                                                  | l'ordre des canaux à la sortie du décodeur, et la permutation vers celui de Chromium                                                                                                                                                                                      |
-| `IContainerVideo` (`video: true`) : `image`, `width`, `height`, `track`, `thumbnail(canvas, everyMs?)`, `failed`           | l'image du fichier sur l'horloge de son son : `mixer.add(id, src.video.image)` ; une vignette de tête dessinée au plus 4 fois par s ; `failed` : le décodeur d'image en erreur, le son continue                                                                           |
+| `IContainerVideo` (`video: true`) : `image`, `width`, `height`, `track`, `thumbnail(canvas, everyMs?)`, `failed`           | l'image du fichier sur l'horloge de son son : `mixer.add(id, src.video.image)` ; en pause, `image.refresh()` redonne l'image tenue au mélangeur qui la veut (PRÊT, antenne) ; une vignette de tête dessinée au plus 4 fois par s ; `failed` : le décodeur d'image en erreur, le son continue                                                                           |
 | `containerWorkletMain`, `containerWorkletSource`, `CONTAINER_PROCESSOR`, `halfTaps`, `HALF_TAPS`                           | le processeur de lecture (texte chargé par `blob:`, comme les vumètres) ; le rayon du filtre                                                                                                                                                                              |
 
 - **L'image du fichier (`video: true`), sur l'horloge de SON son.** La piste vidéo est lue par le
@@ -782,7 +782,8 @@ mixer.close(); // rend Worker, contexte WebGL, images tenues
   de plus. Pas d'image depuis `stallS` (2 s ; une source qui n'en a JAMAIS donné aussi, une
   webcam qui ne démarre pas) : `on("fault", { id, fault: "stalled" })`, une fois ; à la
   première image revenue, `fault: null`. `mixer.fault(id)` rend l'état. Un `fromCanvas`
-  n'est pas surveillé (une scène peut ne rien redessiner sans être en panne). Retirée : oubliée.
+  n'est pas surveillé (une scène peut ne rien redessiner sans être en panne), ni l'image d'un
+  fichier (`video.image` : en pause, elle TIENT son image ; sa panne est `video.failed`). Retirée : oubliée.
 - **L'écran PRÊT** : `await mixer.showPreview(canvas)` confie un 2ᵉ canvas au mélangeur, qui y
   dessine la source en PRÊT à chaque image d'elle (le canvas est transféré au Worker : il ne
   revient pas ; un canvas neuf pour un mélangeur neuf). `false` : pas de WebGL de plus —
