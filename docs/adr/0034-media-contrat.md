@@ -3533,6 +3533,41 @@ Ce que la fenêtre de détail et les alertes contiennent :
   seconde (le timecode à l'image : une animation du compositeur relancée à la
   seconde, aucune boucle par image) ; rien par image.
 
+#### Les usages précis : tous datés sur la régie, tous montrés [ajouté le 2026-12-17]
+
+L'auteur, le 2026-12-17 : « […] ». Chacun de ces gestes
+est un **instant de régie** (point 4 de la décision), jamais un minuteur de
+la page ; chacun se **voit** là où on agit.
+
+| Usage                                                          | L'instant                                    | Ce que la tranche (ou la tuile) montre                                  | Exigence                                                       |
+| -------------------------------------------------------------- | -------------------------------------------- | ----------------------------------------------------------------------- | -------------------------------------------------------------- |
+| **départ à heure fixe** d'un fichier                           | un timecode de régie, ou une heure du jour   | `DÉPART 20:30:00:00 · dans 2:14`, puis le restant                       | partir sur la case de la grille ; prêt **avant** (pré-roulage) |
+| **LANCER** (départ au passage à l'antenne)                     | l'instant de la coupe, ou le début de l'AUTO | LANCER armé                                                             | la première image du fichier sur la première image à l'antenne |
+| **SORTIE CALÉE**                                               | fin de présentation − durée de l'AUTO        | l'heure de la sortie, son compte à rebours ; le rouge au bout de l'onde | la fin de la transition sur la dernière image                  |
+| **enchaînement** de deux fichiers (sans trou)                  | la fin de présentation du premier            | « ENCHAÎNE → générique.mp4 »                                            | zéro image noire, zéro échantillon de silence entre les deux   |
+| **DÉPART AU FADER**                                            | le bloc audio où le fader s'ouvre            | DÉPART AU FADER armé                                                    | à 1 bloc près (128 échantillons, 2,7 ms à 48 kHz)              |
+| **repères** et **point d'entrée / de sortie**                  | une image du fichier                         | les traits de couleur sur l'onde, le temps du repère                    | saut à l'image exacte (`seek` à l'image)                       |
+| **décompte** (scripte)                                         | un timecode d'arrivée                        | 10 → 0 sur la tuile et dans la tranche visée                            | le 0 sur la case de l'instant                                  |
+| **coupe ou AUTO à un timecode** (conduite)                     | un timecode de régie                         | sur la tuile : « AUTO à 00:15:00:00 · dans 0:42 »                       | la case exacte                                                 |
+| **prise (REC) qui démarre ou s'arrête** à un timecode          | un timecode de régie                         | sur la tuile et au bouton REC                                           | la première image de la prise sur la case                      |
+| **timecode reçu** (LTC, MTC) : un fichier « suit » la conduite | la position reçue                            | « SUIT LTC · 00:12:34:17 · calé »                                       | le fichier recalé sur la position reçue, tenu en MAINTIEN      |
+
+Ce que cela impose de plus :
+
+- **Le pré-roulage** : un fichier qui part à un instant doit être **prêt**
+  avant (décodeur chaud, premières images décodées, son en tampon). La source
+  sait déjà partir à un instant (`play(atContextTime)`, D15) ; la tranche dit
+  « PRÊT À PARTIR » ou, si ce n'est pas le cas à T − pré-roulage, une
+  **alerte** (« pas prêt : départ à 20:30:00:00 compromis »).
+- **L'heure du jour est une troisième horloge** : celle du système, tenue à
+  l'heure par le réseau (NTP). Un timecode « heure du jour » garde la
+  **cadence** de la carte son et se **recale doucement** sur l'heure du
+  système (comme un générateur de timecode calé sur le GPS ou le NTP) ; l'écart
+  est montré dans la fenêtre de détail, le recalage journalisé.
+- **Le temps affiché est le temps de régie**, dans la tranche comme sur la
+  tuile : un timecode lu dans la tranche d'un fichier et celui de la tuile
+  sont la même horloge, à l'image près.
+
 #### Le chronogramme d'une sortie calée, à la milliseconde
 
 Fichier de 20,000 s à 25 i/s à l'antenne, webcam en PRÊT, AUTO réglé à
