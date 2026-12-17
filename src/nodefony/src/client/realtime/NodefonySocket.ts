@@ -170,6 +170,12 @@ import {
 } from "../../realtime/backpressure";
 import { BACKPRESSURE_CLOSE_CODE } from "../../realtime/closeCodes";
 
+/**
+ * État de la connexion temps réel. `connected` veut dire **prête** : le serveur a
+ * accueilli la connexion (`realtime:welcome`) et traite ce qu'on lui envoie.
+ * Une socket ouverte que le serveur authentifie encore reste `connecting` (ou
+ * `reconnecting`), et refuse aussitôt toute émission (#1318).
+ */
 export type RealtimeState =
   "disconnected" | "connecting" | "connected" | "reconnecting" | "error";
 
@@ -510,6 +516,22 @@ const STABLE_CONNECTION_MS = 5000;
 
 /** Délai d'ouverture par défaut (ms) — cf {@link NodefonySocketOptions.connectTimeout}. */
 const CONNECT_TIMEOUT_DEFAULT = 10_000;
+
+/**
+ * Notice d'une socket ouverte que le serveur n'a jamais accueillie dans le délai
+ * de connexion (#1318) : le plus souvent une adresse qui n'est pas servie par le
+ * temps réel de Nodefony, ou une authentification qui ne rend pas la main.
+ */
+function unwelcomedNotice(): NodefonyNotice {
+  return {
+    level: "warning",
+    title: "Temps réel",
+    message:
+      "Le serveur a ouvert la connexion temps réel sans l'accueillir — nouvel essai",
+    source: "realtime",
+    ts: Date.now(),
+  };
+}
 /** Borne de la sonde d'un échec d'ouverture (ms). */
 const PROBE_TIMEOUT_MS = 5000;
 
@@ -1438,9 +1460,12 @@ export class NodefonySocket<
    * pendant une connexion en cours, il rend la promesse de CETTE tentative (le
    * double montage de React en développement appelle `connect()` deux fois).
    *
-   * Se règle sur CETTE tentative : résout à l'ouverture, rejette si la socket se
-   * ferme avant de s'ouvrir (délai `connectTimeout` dépassé, réseau,
-   * `disconnect()`). Avec `autoReconnect`, la reconnexion continue en fond après
+   * Se règle sur CETTE tentative : résout à l'**accueil du serveur**
+   * (`realtime:welcome`), pas à la simple ouverture — entre les deux, le serveur
+   * authentifie et jette toute trame reçue. Une requête lancée après
+   * `await connect()` part donc sur une connexion prête. Rejette si la socket se
+   * ferme avant l'accueil (délai `connectTimeout` dépassé, qui couvre aussi
+   * l'attente de l'accueil ; réseau ; `disconnect()`). Avec `autoReconnect`, la reconnexion continue en fond après
    * un rejet — l'état se suit par {@link onState}. Un appel non attendu s'écrit
    * donc `socket.connect().catch(() => {})`, jamais `void socket.connect()`.
    *
@@ -1496,7 +1521,12 @@ export class NodefonySocket<
     // « connecting » SANS transport = la sonde d'un échec court : un connect()
     // (ex. après login) ne doit pas se perdre dans ce court-circuit.
     if (this._state === "connected") return;
-    if (this._state === "connecting" && this.transport !== null) {
+    // Tentative en vol — poignée de main, ou socket ouverte qui attend l'accueil
+    // (#1318) : la rendre, jamais en ouvrir une seconde.
+    if (
+      (this._state === "connecting" || this._state === "reconnecting") &&
+      this.transport !== null
+    ) {
       if (this._opening !== null) return this._opening;
       return;
     }
@@ -2237,10 +2267,11 @@ export class NodefonySocket<
    *
    * @param data - les octets à émettre, sur un `ArrayBuffer` non partagé —
    *   `WebSocket.send` refuse une vue sur un `SharedArrayBuffer`.
-   * @returns `true` si la trame est partie, `false` si le transport était fermé.
+   * @returns `true` si la trame est partie, `false` si le transport était fermé
+   *   ou pas encore accueilli par le serveur.
    */
   sendBinary(data: Uint8Array<ArrayBuffer>): boolean {
-    if (this.transport?.readyState !== TransportState.OPEN) {
+    if (this.transport?.readyState !== TransportState.OPEN || !this._welcomed) {
       this._framesUnsent++;
       return false;
     }
@@ -2407,6 +2438,16 @@ export class NodefonySocket<
     // isomorphe. Les surcharges ont déjà borné `method`/`params` par le
     // contrat ; ici le pair est lu sous la carte permissive — le résultat est
     // une donnée réseau, que les surcharges décrivent sans la valider.
+    // Ouverte mais pas encore accueillie : le serveur jetterait la requête, qui
+    // n'échouerait qu'au bout de son délai, sans dire pourquoi (#1318).
+    if (!this._welcomed && this.transport?.readyState === TransportState.OPEN) {
+      this._framesUnsent++;
+      return Promise.reject(
+        new Error(
+          `[nodefony] requête « ${method} » refusée : le serveur n'a pas encore accueilli la connexion — attendre connect() ou passer par hold(task)`,
+        ),
+      );
+    }
     return this.peer.requestAs<ActionsMap, string>(method, params, options);
   }
 
@@ -2902,14 +2943,14 @@ export class NodefonySocket<
    * annoncées (canaux/actions découvrables) et émet `__identity__`. Tolérant à un
    * welcome partiel/legacy (champs absents → `null`). Cold path (1×/connexion).
    */
-  private ingestWelcome(params: unknown): void {
+  private ingestWelcome(params: unknown): boolean {
     // Avant la sortie anticipée : un welcome partiel/legacy n'annonce rien, et
     // c'est précisément le cas où il ne faut pas attendre d'acquittement.
     this._subscriptionAcks = ownField(params, "subscriptionAcks") === true;
     // Avant le rejeu des abonnements (`dispatchNotification`) : ils partent déjà
     // dans le codec retenu.
     this.adoptCodec(ownField(params, "codec"), ownField(params, "bytes"));
-    if (params === null || typeof params !== "object") return;
+    if (params === null || typeof params !== "object") return false;
     this._identity = identityOf(ownField(params, "identity"));
     this._serverChannels = stringsOf(ownField(params, "channels"));
     this._serverMethods = stringsOf(ownField(params, "methods"));
@@ -2933,11 +2974,36 @@ export class NodefonySocket<
         0,
         false,
       );
-    // Détail dans la console — SEULEMENT s'il n'y a pas de noyau : quand il y en
-    // a un, c'est lui qui parle, il a plus à dire (état, identité, services).
-    // C'est le moment juste : avant l'accueil, il n'y aurait rien à montrer.
-    if (this.opts.banner !== false && !hasKernel()) this.detailsSocket();
-    this.fireLocal(LOCAL_EVENTS.identity, this._identity);
+    return true;
+  }
+
+  /**
+   * Acte l'accueil du serveur : la connexion devient PRÊTE (#1318). Le délai de
+   * connexion s'arrête, l'état passe à `connected`, le battement de cœur part, et
+   * une reconnexion est annoncée rétablie. Appelé APRÈS le rejeu des abonnements :
+   * un écouteur d'état qui émet trouve la connexion accueillie.
+   */
+  private markWelcomed(): void {
+    if (this.connectTimer !== null) {
+      clearTimeout(this.connectTimer);
+      this.connectTimer = null;
+    }
+    const wasReconnecting = this.reconnectAttempt > 0;
+    this.setState("connected");
+    // Un écouteur d'état a pu appeler `disconnect()`.
+    if (this.intentionalClose) return;
+    if (this.heartbeatTimer === null) this.startHeartbeat();
+    // Notice de rétablissement : seulement après une vraie perte (pas au 1er
+    // connect) → l'UI confirme le retour du temps réel.
+    if (wasReconnecting) {
+      this.fireNotice({
+        level: "success",
+        title: "Temps réel",
+        message: "Connexion temps réel rétablie",
+        source: "realtime",
+        ts: Date.now(),
+      });
+    }
   }
 
   /**
@@ -3022,10 +3088,19 @@ export class NodefonySocket<
    */
   private dispatchNotification(method: string, params: unknown): void {
     if (method === "realtime:welcome") {
-      this.ingestWelcome(params);
+      const announced = this.ingestWelcome(params);
       // HORS de `ingestWelcome`, qui sort tôt sur un welcome partiel/legacy : le
-      // rejeu est dû quel que soit le contenu de la trame.
+      // rejeu et la mise en service sont dus quel que soit le contenu de la trame.
       this.replaySubscriptions();
+      this.markWelcomed();
+      // L'identité s'annonce une fois la connexion PRÊTE : un `onIdentity` qui
+      // appelle `request()` trouve l'accueil acté (#1318).
+      if (announced && !this.intentionalClose) {
+        // Détail dans la console — SEULEMENT s'il n'y a pas de noyau : quand il y
+        // en a un, c'est lui qui parle, il a plus à dire (état, identité, services).
+        if (this.opts.banner !== false && !hasKernel()) this.detailsSocket();
+        this.fireLocal(LOCAL_EVENTS.identity, this._identity);
+      }
     } else if (method === "realtime:subscribed") this.ingestSubscribed(params);
     else if (method === "realtime:denied") this.ingestDenied(params);
     else if (method === "realtime:closed") this.ingestClosed(params);
@@ -3158,6 +3233,11 @@ export class NodefonySocket<
         return;
       }
       let openedAt = 0;
+      // Le délai couvre la poignée de main PUIS l'accueil du serveur (#1318) :
+      // ouverte sans accueil, la socket n'est pas prête. Posé quand le délai
+      // expire sur une socket ouverte que le serveur n'a jamais accueillie.
+      let unwelcomed = false;
+      const timeout = this.opts.connectTimeout ?? CONNECT_TIMEOUT_DEFAULT;
       // Un navigateur signale ouverture et fermeture APRÈS coup : un transport
       // remplacé entre-temps (`disconnect()` puis `connect()` aussitôt — le
       // double montage de React en développement) ne touche plus à la socket.
@@ -3170,32 +3250,18 @@ export class NodefonySocket<
           resolve();
           return;
         }
-        if (this.connectTimer) clearTimeout(this.connectTimer);
-        this.connectTimer = null;
         openedAt = Date.now();
-        const wasReconnecting = this.reconnectAttempt > 0;
         this._nextRetryAt = null;
-        this.setState("connected");
         if (this.intentionalClose) {
           resolve();
           return;
         }
-        this.startHeartbeat();
-        // Le rejeu des abonnements N'A PAS LIEU ICI : la socket est ouverte, mais le
-        // serveur authentifie encore et jette toute frame reçue avant son welcome.
-        // Il se fait à l'ingestion du `realtime:welcome` — cf `replaySubscriptions`.
-        // Notice de rétablissement : seulement après une vraie perte (pas au 1er
-        // connect) → l'UI confirme le retour du temps réel.
-        if (wasReconnecting) {
-          this.fireNotice({
-            level: "success",
-            title: "Temps réel",
-            message: "Connexion temps réel rétablie",
-            source: "realtime",
-            ts: Date.now(),
-          });
-        }
-        resolve();
+        // OUVERTE n'est pas PRÊTE (#1318) : le serveur authentifie encore et
+        // jette toute frame reçue avant son `realtime:welcome`. L'état, le
+        // battement de cœur, la notice de rétablissement et la tentative — donc
+        // `connect()` — se règlent à l'accueil (`markWelcomed`) ; une coupure
+        // d'ici là rejette l'attente (`setState`).
+        this.whenWelcomed().then(resolve, reject);
       });
       transport.onMessage((raw) => {
         if (!replaced()) this.handleMessage(raw);
@@ -3211,6 +3277,12 @@ export class NodefonySocket<
           reject(
             new Error(
               `[nodefony] connexion temps réel fermée avant ouverture (code ${code})`,
+            ),
+          );
+        } else if (unwelcomed) {
+          reject(
+            new Error(
+              `[nodefony] connexion temps réel ouverte mais jamais accueillie par le serveur en ${timeout} ms — l'adresse sert-elle le temps réel de Nodefony ?`,
             ),
           );
         }
@@ -3244,16 +3316,23 @@ export class NodefonySocket<
           void this.probeThenSettle(socketUrl, code, reason);
           return;
         }
-        this.settleClose(code, reason);
+        // Fermée par NOTRE délai d'accueil : le code 1000 qu'on a posé dirait
+        // « fin normale, définitive » — c'est une panne transitoire, qui se retente.
+        if (unwelcomed) this.settleClose(1006, reason, unwelcomedNotice());
+        else this.settleClose(code, reason);
       });
-      // Une poignée de main sans réponse ne laisse pas `connect()` pendue : la
-      // fermer la fait échouer (1006), et la reconnexion prend le relais.
-      const timeout = this.opts.connectTimeout ?? CONNECT_TIMEOUT_DEFAULT;
+      // Une poignée de main sans réponse — ou un serveur qui ouvre sans jamais
+      // accueillir — ne laisse pas `connect()` pendue : la fermer la fait
+      // échouer, et la reconnexion prend le relais.
       if (timeout > 0) {
         this.connectTimer = setTimeout(
           () => {
             this.connectTimer = null;
-            transport.close(1000, "connect timeout");
+            unwelcomed = openedAt !== 0;
+            transport.close(
+              1000,
+              unwelcomed ? "welcome timeout" : "connect timeout",
+            );
           },
           Math.min(timeout, TIMER_MAX),
         );
@@ -3286,10 +3365,14 @@ export class NodefonySocket<
    * le code la permet (RFC 6455 §7.4) — sinon état `error` (définitif) ou
    * `disconnected` (transitoire, reconnexion désactivée).
    */
-  private settleClose(code: number, reason: string): void {
+  private settleClose(
+    code: number,
+    reason: string,
     // Criticité qui casse le temps réel (RFC 6455 §7.4) → notice normalisée,
-    // pendant client du `toWsCloseCode` serveur (@nodefony/http).
-    const notice = closeCodeToNotice(code, reason);
+    // pendant client du `toWsCloseCode` serveur (@nodefony/http) — sauf quand
+    // l'appelant connaît mieux la cause que le code (délai d'accueil, #1318).
+    notice: NodefonyNotice | null = closeCodeToNotice(code, reason),
+  ): void {
     if (notice) this.fireNotice(notice);
     // Un écouteur de notice a pu appeler `disconnect()`.
     if (this.disconnectRequested()) return;
@@ -3651,8 +3734,8 @@ export class NodefonySocket<
   }
 
   /**
-   * Admet une frame à l'émission si — et seulement si — le transport est ouvert
-   * et la contre-pression la laisse passer.
+   * Admet une frame à l'émission si — et seulement si — le transport est ouvert,
+   * le serveur a accueilli la connexion, et la contre-pression la laisse passer.
    *
    * La frame n'est **pas** mise en file d'attente : rejouer une intention après
    * coup peut être pire que la perdre (une commande obsolète appliquée en
@@ -3665,10 +3748,11 @@ export class NodefonySocket<
    * sérialisation.
    *
    * @returns `true` si la frame peut partir, `false` si le transport était
-   *   fermé ou la contre-pression l'a jetée.
+   *   fermé, pas encore accueilli, ou si la contre-pression l'a jetée.
    */
   private admitFrame(): boolean {
-    if (this.transport?.readyState !== TransportState.OPEN) {
+    // Avant l'accueil, le serveur jette la frame sans pouvoir répondre (#1318).
+    if (this.transport?.readyState !== TransportState.OPEN || !this._welcomed) {
       this._framesUnsent++;
       return false;
     }

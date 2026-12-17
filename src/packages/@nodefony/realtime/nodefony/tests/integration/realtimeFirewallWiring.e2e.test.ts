@@ -255,7 +255,9 @@ async function connectAs(
     { url: `ws://loopback${route.url}`, autoReconnect: false },
     () => transport,
   );
-  await client.connect(); // branche pumpClient, transport OPEN (PAS de handshake)
+  // `connect()` ne se résout qu'à l'ACCUEIL (#1318) : l'ouvrir (branche
+  // pumpClient, transport OPEN, PAS de handshake), jouer le handshake, PUIS l'attendre.
+  const opening = client.connect();
   await flush();
   // Handshake DANS l'ALS (ce que fait HttpKernel.handleWebsocket en prod).
   // Le pare-feu pose l'utilisateur ET son jeton (`firewall.ts`) : un `user`
@@ -271,6 +273,7 @@ async function connectAs(
       await flush();
     },
   );
+  await opening;
   return client;
 }
 

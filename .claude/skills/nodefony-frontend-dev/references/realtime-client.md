@@ -99,7 +99,7 @@ await client.connect(url?);   // idempotent ; no-op si déjà connected/connecti
 client.disconnect();          // logout : ferme (1000), annule les requêtes en vol, identité→null (:311)
 ```
 
-`connect()` résout une fois `connected`. `disconnect()` est une fermeture **volontaire** : elle dispose le peer (rejette les requêtes en vol immédiatement plutôt que timeout) et remet `identity`/`serverChannels`/`serverMethods` à `null`.
+`connect()` résout à l'**accueil du serveur** (`realtime:welcome`), pas à l'ouverture : `connected` = PRÊTE. Entre l'ouverture et l'accueil, l'état reste `connecting`/`reconnecting`, `admitFrame` refuse toute frame (le serveur la jetterait) et `request()` rejette en nommant la cause. `connectTimeout` couvre aussi l'attente de l'accueil ; un serveur qui ouvre sans accueillir fait rejeter `connect()` (« jamais accueillie ») et la reco reprend (fermeture traitée en transitoire, `unwelcomedNotice`). `markWelcomed` (appelé après `replaySubscriptions`) pose `connected`, arme le heartbeat et la notice « rétablie » ; `onIdentity` est émis APRÈS, donc un rappel peut émettre. `disconnect()` est une fermeture **volontaire** : elle dispose le peer (rejette les requêtes en vol immédiatement plutôt que timeout) et remet `identity`/`serverChannels`/`serverMethods` à `null`.
 
 ---
 
@@ -183,8 +183,8 @@ retryNow(): void;                           // force une reco immédiate, annule
 
 - **State machine** : `disconnected → connecting → connected → reconnecting → error`. Chaque transition émet l'event LOCAL `__state__` (`setState`).
 - **Backoff exponentiel** (`scheduleReconnect`) : `delay = min(reconnectDelay × 2^(attempt-1), reconnectDelayMax)`. Émet l'event local `__reconnect__` `{ attempt, delay, nextRetryAt }` → l'UI peut afficher un compte à rebours.
-- **Re-subscribe automatique** : à chaque (ré)ouverture, tous les canaux ref-comptés sont ré-émis au serveur (`openSocket`) — couvre le reconnect ET un `subscribe` appelé avant l'ouverture.
-- **Heartbeat** : ping `{ ts }` toutes les `heartbeatInterval` ms tant que le transport est OPEN (`startHeartbeat`). Timer `unref` (n'empêche pas la sortie de process côté Node/test).
+- **Re-subscribe automatique** : à chaque `realtime:welcome`, tous les canaux ref-comptés sont ré-émis au serveur (`replaySubscriptions`) — couvre le reconnect ET un `subscribe` appelé avant l'ouverture. Jamais à l'ouverture : le serveur jette ce qui précède son accueil.
+- **Heartbeat** : ping `{ ts }` toutes les `heartbeatInterval` ms, armé à l'accueil (`markWelcomed` → `startHeartbeat`). Timer `unref` (n'empêche pas la sortie de process côté Node/test).
 - **Sémantique des close codes** (RFC 6455 §7.4) : un code **définitif** (1000, 1002, 1003, 1007, 1008=401/403, 1010, 4004 privé Nodefony) **ne relance PAS** la reco (sinon un anonyme martèle un endpoint protégé) → état `error`, l'app doit agir (login) puis `connect()`/`retryNow()`. Les codes **transitoires** (1001 restart, 1006 perte réseau, 1011, code absent) relancent la reco. Décidé par `isReconnectableCloseCode` (`notice.ts#isReconnectableCloseCode`, set `FATAL_CLOSE_CODES` `notice.ts#FATAL_CLOSE_CODES`).
 
 Limite assumée : une frame émise hors connexion (transport pas OPEN) est **droppée** avant même d’être encodée (pas de buffering offline, `NodefonySocket.ts#NodefonySocket.admitFrame` — le peer interroge `admit` AVANT d’encoder).

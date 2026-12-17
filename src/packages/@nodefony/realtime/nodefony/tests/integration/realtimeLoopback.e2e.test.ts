@@ -153,6 +153,8 @@ async function connectPair(
   conn: { bufferedAmount: number };
   fireFinish: () => void;
   closeServer: (code?: number, reason?: string) => void;
+  /** Échec de `connect()` — une connexion refusée avant l'accueil la fait rejeter (#1318). */
+  refusal: unknown;
 }> {
   const wire = new LoopbackWire();
   const { rt, conn, fireFinish, closeServer } = makeServer(wire, serverHs);
@@ -161,10 +163,14 @@ async function connectPair(
     { url: "ws://loopback/realtime", autoReconnect: false, ...clientOpts },
     () => transport,
   );
-  await client.connect(); // résout sur onOpen
-  await flush(); // laisse le handshake serveur (async) livrer le welcome
+  // Résout à l'ACCUEIL du serveur (#1318), rejette sur un refus avant lui.
+  const refusal = await client.connect().then(
+    () => null,
+    (error: unknown) => error,
+  );
   await flush();
-  return { client, rt, conn, fireFinish, closeServer };
+  await flush();
+  return { client, rt, conn, fireFinish, closeServer, refusal };
 }
 
 describe("Realtime loopback E2E — VRAI client ↔ VRAI serveur (la jonction)", () => {
@@ -514,9 +520,12 @@ describe("Realtime loopback E2E — VRAI client ↔ VRAI serveur (la jonction)",
 
   it("seam #4 Origin refusée → close, AUCUN welcome (identity reste null)", async () => {
     getRealtimeHub().setOriginGuard((o) => o === "https://app.example.com");
-    const { client } = await connectPair(
+    const { client, refusal } = await connectPair(
       {},
       { url: "/realtime", origin: "https://evil.com" },
+    );
+    expect(refusal, "connect() rejette : jamais accueillie").to.be.instanceOf(
+      Error,
     );
     expect(client.identity).to.equal(null); // jamais welcomé (refusé au handshake)
     expect(client.serverChannels).to.equal(null);

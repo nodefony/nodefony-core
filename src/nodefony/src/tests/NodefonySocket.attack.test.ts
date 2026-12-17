@@ -1014,9 +1014,16 @@ describe("RED-TEAM NodefonySocket — serveur WebSocket hostile", () => {
     const decor = await serve(() => {
       /* ouvre, ne dit rien */
     });
-    const c = make({ url: decor.url, autoReconnect: false });
+    // Ouverte sans accueil n'est pas prête (#1318) : le délai de connexion couvre
+    // l'attente de l'accueil, et `connect()` échoue au lieu de se dire prête.
+    const c = make({
+      url: decor.url,
+      autoReconnect: false,
+      connectTimeout: 300,
+    });
     const verdict = await settled(c.connect(), 1500);
-    expect(verdict).to.not.equal("pending");
+    expect(verdict).to.equal("rejected");
+    expect(c.state).to.not.equal("connected");
   });
 
   it("V8 · une requête restée sans réponse est rejetée à son délai et ne laisse rien de pendant", async () => {
