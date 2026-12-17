@@ -603,6 +603,19 @@ class Kernel extends Service implements IKernel {
    * {@link terminate}.
    */
   private parkTimer: NodeJS.Timeout | null = null;
+  /**
+   * Le noyau POSSÈDE-t-il son process ? `true` par défaut : {@link terminate}
+   * démonte tout puis sort du process — c'est la fin normale d'une commande ou
+   * d'un serveur.
+   *
+   * `false` pour un noyau EMBARQUÉ dans un process qui ne lui appartient pas,
+   * le harnais de test HTTP (`@nodefony/framework/testing`) : `terminate`
+   * déroule le même arrêt (`onDrain` puis `onTerminate`, sous la même
+   * échéance) et rend la main sans sortir — le process est celui du lanceur de
+   * tests, et il a d'autres fichiers à jouer. Le code de sortie n'est alors
+   * posé nulle part : il n'y a pas de process à faire sortir.
+   */
+  ownsProcess: boolean = true;
 
   /**
    * Le shutdown en cours, s'il y en a un — garde de ré-entrance de
@@ -4487,7 +4500,7 @@ class Kernel extends Service implements IKernel {
           "DEBUG",
         );
         try {
-          CliKernel.quit(code);
+          if (this.ownsProcess) CliKernel.quit(code);
           resolve(this);
         } catch (e) {
           this.log(e, "ERROR");
