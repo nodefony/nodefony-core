@@ -27,12 +27,15 @@ import type {
   IDemuxer,
   IMediaInfo,
   ISample,
+  IVideoTrack,
   Speaker,
 } from "../../format/core/types";
 import { Mp4Demuxer } from "../../format/mp4/demux";
 import type { ChannelLayout } from "../../model/types";
 import { RAMP_TAU_S } from "../../model/units";
 import { loadWorklet } from "../engine/worklets/loadWorklet";
+import { graphTimeAt } from "../engine/clock";
+import type { IContainerVideo, IVideoLane } from "./video";
 import {
   CONTAINER_PROCESSOR,
   containerWorkletSource,
@@ -107,6 +110,14 @@ export interface IContainerSourceOptions {
   readonly signal?: AbortSignal;
   /** Le lecteur du conteneur ; `Mp4Demuxer` par défaut. */
   readonly demuxer?: (source: IByteSource) => IDemuxer;
+  /**
+   * Lire aussi l'image (la première piste vidéo que WebCodecs décode) : elle
+   * sort en `video`, sur l'horloge du son. `false` par défaut : une source
+   * son seul ne lit pas un octet d'image.
+   */
+  readonly video?: boolean;
+  /** Images décodées d'avance au plus (`video`) ; 4 par défaut. */
+  readonly videoFrames?: number;
 }
 
 /** Les événements d'une source. */
@@ -121,6 +132,8 @@ export interface IContainerSource {
   readonly tracks: readonly IContainerTrack[];
   /** Les pistes audio écartées : codec hors WebCodecs, ou refusé par ce navigateur. */
   readonly skipped: readonly number[];
+  /** L'image du fichier (`video: true`), sur l'horloge du son ; `null` sinon. */
+  readonly video: IContainerVideo | null;
   /** Durée, en s ; `null` si le fichier ne la dit pas. */
   readonly duration: number | null;
   readonly state: ContainerSourceState;
@@ -311,6 +324,32 @@ export async function openContainerSource(
     throw new ContainerSourceError("unsupported");
   }
 
+  // L'image, si on la demande et que WebCodecs la décode ; sinon la piste est sautée.
+  let videoTrack: IVideoTrack | null = null;
+  let videoCfg: VideoDecoderConfig | null = null;
+  // Chargé seulement si l'on demande l'image : une source son seul ne paie
+  // pas un octet de ce code (budget de l'entrée, D13).
+  const lane =
+    options.video === true && typeof VideoDecoder !== "undefined"
+      ? await import("./video")
+      : null;
+  if (lane !== null)
+    for (const t of info.tracks) {
+      if (t.kind !== "video" || options.tracks?.includes(t.id) === false)
+        continue;
+      const cfg = lane.videoDecoderConfig(t);
+      const ok =
+        t.webCodecs &&
+        (await VideoDecoder.isConfigSupported(cfg).catch(() => null))
+          ?.supported === true;
+      if (ok) {
+        videoTrack = t;
+        videoCfg = cfg;
+        break;
+      }
+      skipped.push(t.id);
+    }
+
   let state: ContainerSourceState = "paused";
   let node: AudioWorkletNode | null = null;
   let epoch = 0;
@@ -324,6 +363,22 @@ export async function openContainerSource(
   let failure: Error | null = null;
   const listeners = new Map<string, Set<(value: never) => void>>();
   const ids = states.map((s) => s.t.id);
+  const videoId = videoTrack?.id ?? -1;
+  if (videoTrack !== null) ids.push(videoTrack.id);
+  const timeAt = (contextTime: number): number => {
+    const ahead = anchor.run ? Math.max(0, contextTime * R - anchor.at) : 0;
+    return (anchor.n + ahead) / R;
+  };
+  const video: IVideoLane | null =
+    videoTrack === null || videoCfg === null || lane === null
+      ? null
+      : lane.videoLane(videoTrack, videoCfg, {
+          clock: (perfMs) => timeAt(graphTimeAt(ctx, perfMs)),
+          running: () => anchor.run,
+          ...(options.videoFrames === undefined
+            ? {}
+            : { maxFrames: options.videoFrames }),
+        });
   const byId = new Map(states.map((s) => [s.t.id, s]));
   let it = demuxer.samples({ tracks: ids, ...(signal ? { signal } : {}) });
 
@@ -365,6 +420,7 @@ export async function openContainerSource(
     if (state === "closed" || state === "error") return;
     failure = e instanceof Error ? e : new ContainerSourceError("decoder");
     for (const s of states) if (s.dec?.state !== "closed") s.dec?.close();
+    video?.close();
     post({ t: "stop" });
     for (const [, , reject] of request.splice(0)) reject(failure);
     setState("error");
@@ -443,11 +499,18 @@ export async function openContainerSource(
     for (const s of states)
       if (s.queued - s.start > (aheadS + SKEW_S) * s.rate)
         throw new ContainerSourceError("limit");
-    return states.some(
-      (s) => s.queued < s.last && s.queued - s.start < aheadS * s.rate,
+    return (
+      states.some(
+        (s) => s.queued < s.last && s.queued - s.start < aheadS * s.rate,
+      ) ||
+      (video?.hungry(aheadS) ?? false)
     );
   };
   const submit = (sample: ISample): void => {
+    if (sample.trackId === videoId) {
+      video?.submit(sample);
+      return;
+    }
     const s = byId.get(sample.trackId);
     if (s?.dec == null) return;
     const pts = sample.pts ?? sample.dts ?? 0;
@@ -479,6 +542,7 @@ export async function openContainerSource(
       s.pending = [];
       s.dec = decoder(s);
     }
+    video?.reset();
     it = demuxer.samples({ tracks: ids, ...(signal ? { signal } : {}) });
     eof = flushed = false;
     return n / R;
@@ -494,6 +558,7 @@ export async function openContainerSource(
         if (asked !== undefined) {
           try {
             asked[1](await reseek(asked[0]));
+            video?.wake();
           } catch (e) {
             asked[2](e);
           }
@@ -502,8 +567,10 @@ export async function openContainerSource(
         if (!eof && needMore()) {
           const r = await it.next();
           if (request.length > 0) continue;
-          if (r.done === true) eof = true;
-          else submit(r.value);
+          if (r.done === true) {
+            eof = true;
+            video?.end();
+          } else submit(r.value);
           continue;
         }
         if (eof && !flushed) {
@@ -579,7 +646,9 @@ export async function openContainerSource(
     }
     if (v.t === "seeked") acked = true;
     if (v.t === "pos" && typeof v.n === "number" && typeof v.at === "number") {
+      const was = anchor.run;
       anchor = { n: v.n, at: v.at, run: v.run === true };
+      if (was !== anchor.run) video?.wake();
       const starts = Array.isArray(v.s) ? v.s : [];
       states.forEach((s, i) => {
         const at: unknown = starts[i];
@@ -621,6 +690,7 @@ export async function openContainerSource(
     info,
     tracks,
     skipped,
+    video,
     duration:
       info.durationS ??
       (lasts.every(Number.isFinite) ? Math.max(...lasts) : null),
@@ -636,10 +706,7 @@ export async function openContainerSource(
         Math.min(...states.map((s) => (s.got - s.start) / s.rate)),
       );
     },
-    timeAt(contextTime) {
-      const ahead = anchor.run ? Math.max(0, contextTime * R - anchor.at) : 0;
-      return (anchor.n + ahead) / R;
-    },
+    timeAt,
     play(atContextTime) {
       alive();
       want = true;
@@ -676,6 +743,7 @@ export async function openContainerSource(
       worklet.disconnect();
       for (const t of tracks) t.node.disconnect();
       for (const s of states) if (s.dec?.state !== "closed") s.dec?.close();
+      video?.close();
       for (const [, , reject] of request.splice(0))
         reject(new ContainerSourceError("state"));
       poke();

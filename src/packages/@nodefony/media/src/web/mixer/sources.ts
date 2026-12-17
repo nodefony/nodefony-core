@@ -26,7 +26,8 @@ export class MixerError extends Error {
 
 /** Une source d'images, quelle que soit sa forme. */
 export interface IImageSource {
-  readonly kind: "video" | "track" | "canvas";
+  /** `container` : l'image d'un fichier lue par la lib (`openContainerSource`, `video: true`). */
+  readonly kind: "video" | "track" | "canvas" | "container";
   /**
    * Commence à donner ses images : chacune, une `VideoFrame` que le
    * destinataire FERME, datée sur l'horloge de la page (ms). `wants` dit si

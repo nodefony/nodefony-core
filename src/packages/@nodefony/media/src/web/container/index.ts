@@ -8,6 +8,8 @@
  * accès au DOM avant l'appel.
  */
 export * from "./source";
+// L'image d'un fichier (`video: true`) : chargée à la demande par la source.
+export type { IContainerVideo, IVideoDecoderLike } from "./video";
 // Le son d'un direct MSE (`openLiveAudio`) est une entrée à part,
 // `media/web/container/live` : une page qui joue un fichier ne la paie pas.
 export {

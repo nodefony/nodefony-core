@@ -125,6 +125,13 @@ export interface IAudioTrack extends ITrackBase {
 export interface IVideoTrack extends ITrackBase {
   readonly kind: "video";
   readonly config: IVideoConfig;
+  /**
+   * Le début de la présentation, en ticks de la piste : l'instant que la liste
+   * de montage (`elst`, ISO/IEC 14496-12 §8.6.6) place à 0 — les deux images
+   * de retard d'un encodage avec images B, par exemple. Rendu, jamais
+   * appliqué (comme l'amorçage du son) ; absent : 0.
+   */
+  readonly startTicks?: number;
   readonly rotation: 0 | 90 | 180 | 270;
   readonly interlaced: "progressive" | "fields" | "unknown";
 }

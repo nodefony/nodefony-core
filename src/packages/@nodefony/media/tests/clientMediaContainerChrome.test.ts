@@ -281,6 +281,28 @@ describe.skipIf(!runnable)(
 
     beforeAll(async () => {
       dir = mkdtempSync(join(tmpdir(), "nodefony-container-"));
+      // Image + son : H.264 à images B (liste de montage de deux images), AAC, 4 s.
+      make("av.mp4", [
+        "-f",
+        "lavfi",
+        "-i",
+        "testsrc2=size=320x180:rate=25:d=4",
+        "-f",
+        "lavfi",
+        "-i",
+        "sine=f=440:r=48000:d=4",
+        "-c:v",
+        "libx264",
+        "-bf",
+        "2",
+        "-g",
+        "25",
+        "-pix_fmt",
+        "yuv420p",
+        "-c:a",
+        "aac",
+        "-shortest",
+      ]);
       // 4 pistes, 4 codecs, une impulsion à la trame 48 000 de chacune ;
       // langue et nom dits par le fichier.
       const input = (expr: string): string[] => ["-f", "lavfi", "-i", expr];
@@ -743,6 +765,63 @@ describe.skipIf(!runnable)(
           `coût (Chrome, ${load}) : 4 pistes stéréo à ${rate} Hz → 48 kHz, 20 s rendues en ${ms.toFixed(0)} ms = ${((ms / 20_000) * 100).toFixed(2)} % d'un cœur`,
         );
       expect(r).toHaveLength(2);
+    });
+
+    it("l'image du fichier (`video: true`) : décodée par WebCodecs, poussée à son instant sur l'horloge du son ; saut exact à l'arrêt ; sans `video`, aucune image lue", async () => {
+      const r = await run<{
+        plain: boolean;
+        first: number;
+        size: string;
+        lags: number[];
+        count: number;
+        seeked: number[];
+        thumb: boolean;
+      }>(`
+        const ctx = new AudioContext({ sampleRate: 48000 });
+        await ctx.resume();
+        const plain = (await open("av.mp4", ctx)).video === null;
+        const src = await open("av.mp4", ctx, { video: true });
+        for (const t of src.tracks) t.node.connect(ctx.destination);
+        const v = src.video;
+        const got = [];
+        v.image.start((f, at) => {
+          got.push([f.timestamp / 1e6, src.position, at]);
+          f.close();
+        });
+        const thumb = new OffscreenCanvas(92, 52);
+        v.thumbnail(thumb);
+        src.play();
+        await sleep(1500);
+        src.pause();
+        await sleep(100);
+        const played = got.slice();
+        got.length = 0;
+        await src.seek(2.52);
+        await sleep(600);
+        const seeked = got.map((g) => g[0]);
+        const px = thumb.getContext("2d").getImageData(46, 26, 1, 1).data;
+        await src.close();
+        await ctx.close();
+        // L'écart (s) entre l'instant que le son joue (rendu) et l'image poussée.
+        const lags = played.slice(1).map((g) => g[1] - g[0]);
+        return { plain, first: played[0]?.[0] ?? -1, size: v.width + "×" + v.height, lags, count: played.length, seeked, thumb: px[0] + px[1] + px[2] > 0 };
+      `);
+      const sorted = r.lags.toSorted((a, b) => a - b);
+      const median = sorted[sorted.length >> 1] ?? NaN;
+      measures.push(
+        `image du fichier : ${r.size}, ${String(r.count)} images en 1,5 s ; écart son rendu − image poussée : médiane ${(median * 1000).toFixed(1)} ms, de ${((sorted[0] ?? NaN) * 1000).toFixed(1)} à ${((sorted.at(-1) ?? NaN) * 1000).toFixed(1)} ms`,
+      );
+      expect(r.plain).toBe(true);
+      // Liste de montage appliquée : la première image est à 0.
+      expect(r.first).toBeCloseTo(0, 3);
+      expect(r.size).toBe("320×180");
+      expect(r.count).toBeGreaterThanOrEqual(30);
+      // Jamais plus d'une image d'écart avec le son (40 ms), dans un sens ou l'autre.
+      expect(Math.max(...r.lags.map(Math.abs))).toBeLessThan(0.08);
+      // Le saut à l'arrêt : UNE image poussée, l'exacte (n° 63).
+      expect(r.seeked).toHaveLength(1);
+      expect(r.seeked[0]).toBeCloseTo(2.52, 3);
+      expect(r.thumb).toBe(true);
     });
 
     it("en temps réel : latence de démarrage (`play()` → premier bloc rendu), et une prise réelle de la console si elle est là", async () => {

@@ -655,6 +655,9 @@ export class Mp4Demuxer implements IDemuxer {
         config: entry.config,
         rotation: t.rotation,
         interlaced: entry.interlaced,
+        ...(t.edit === null || t.edit.time === 0
+          ? {}
+          : { startTicks: t.edit.time }),
       };
     // Amorçage et remplissage : `iTunSMPB` d'abord (exact), puis la liste de
     // montage, puis ce qu'en dit la configuration du codec.
