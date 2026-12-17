@@ -346,7 +346,9 @@ await app.close(); // afterAll
 - Il charge le **build** (`dist/`), comme le serveur : `npm run build` d'abord (`verify` le fait
   dans le bon ordre). Un `dist` absent ou périmé est refusé en le disant — jamais un 404 muet.
 - `externalServices: false` : aucune connexion, stockages du framework en mémoire. Retire-le dès
-  que l'action lit la base. Pas de jar de cookies : `set-cookie` est rendu brut, rejoue-le.
+  que l'action lit la base. Moteur de PRODUCTION : une zone exige une session → `signIn(id, mdp)`
+  rend `cookie` + `x-csrf-token`, `csrfHeaders()` un anonyme ; `env: {…}` pose le décor
+  (le test généré montre lequel). Jamais d'exception dans le pare-feu pour un test.
 - Le test d'un module démarre l'application qui le charge (racine trouvée en remontant). ⚠️ Le
   `dist` du MODULE n'est pas contrôlé : rebâtis-le après l'avoir modifié.
 

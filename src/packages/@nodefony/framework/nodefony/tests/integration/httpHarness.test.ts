@@ -37,13 +37,20 @@ beforeAll(async () => {
   previousCwd = process.cwd();
   previousNodeEnv = process.env.NODE_ENV;
   process.env.NODE_ENV = "development";
-  app = await createHttpHarness({ externalServices: false, root: REPO_ROOT });
+  delete process.env.NF_HARNESS_PROBE;
+  app = await createHttpHarness({
+    externalServices: false,
+    root: REPO_ROOT,
+    env: { NF_HARNESS_PROBE: "posée" },
+  });
 }, 60_000);
 
 afterAll(async () => {
   await app?.close();
   // `close()` rend le répertoire courant que le harnais a pris pour démarrer.
   expect(process.cwd()).toBe(previousCwd);
+  // … et l'environnement : une variable absente avant le redevient.
+  expect(process.env.NF_HARNESS_PROBE).toBeUndefined();
   if (previousNodeEnv === undefined) delete process.env.NODE_ENV;
   else process.env.NODE_ENV = previousNodeEnv;
 });
@@ -105,6 +112,17 @@ describe("createHttpHarness — une action servie sans port, par le vrai pipelin
     });
     expect(res.status).toBe(206);
     expect(res.headers["content-range"]).toBe("bytes 0-1/1000");
+  });
+
+  it("env : la variable est posée AVANT le démarrage, le temps du harnais", () => {
+    expect(process.env.NF_HARNESS_PROBE).toBe("posée");
+  });
+
+  it("csrfHeaders : un anonyme reçoit le cookie et l'en-tête du jeton anti-CSRF, de même valeur", async () => {
+    const headers = await app.csrfHeaders();
+    const token = headers["x-csrf-token"];
+    expect(token).toMatch(/\S+/);
+    expect(headers.cookie).toContain("csrf-token=");
   });
 
   it("la réponse porte ce que pose le pipeline : X-Request-Id, et un 404 rendu par le framework", async () => {

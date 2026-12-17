@@ -951,6 +951,9 @@ it("rend 206 et Content-Range pour une plage", async () => {
 | --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
 | `externalServices`                            | `true` (défaut) : connexions ouvertes comme par le serveur. `false` : aucune, stockages du framework en mémoire.                |
 | `root`                                        | racine de l'application ; défaut : le premier dossier qui porte `nodefony.config.ts` en remontant depuis le répertoire courant. |
+| `env`                                         | variables posées AVANT le démarrage (elles priment sur le `.env`), rendues à leur valeur d'avant par `close()`.                 |
+| `signIn(identifiant, mot de passe)`           | ouvre une session comme un client et rend les en-têtes à rejouer : `cookie` et `x-csrf-token`.                                  |
+| `csrfHeaders(cookie?)`                        | sème le jeton anti-CSRF (`GET` de `/me`) ; sans argument, un anonyme qui porte le jeton.                                        |
 | `request(méthode, chemin, { headers, body })` | rend `status`, `headers`, `body` (`Uint8Array`), `text()`, `json()`. En-tête `host` posé par défaut.                            |
 | `close()`                                     | arrête le noyau sans terminer le process du test (`Kernel.ownsProcess`), rend le répertoire courant.                            |
 
@@ -961,8 +964,32 @@ Ce qu'il faut savoir :
   qu'on attribuerait au contrôleur. Le `dist` d'un module local n'est pas contrôlé.
 - **Un harnais par fichier de test** : le noyau est un singleton du process (`Nodefony.getKernel()`),
   un second est refusé en le disant. Vitest isole chaque fichier dans son worker.
-- **HTTP/1.1 seul, pas de jar de cookies** : `set-cookie` est rendu brut ; une écriture sous
-  `@CsrfProtect()` rejoue le cookie et l'en-tête `x-csrf-token` semés par `/me`.
+- **Le moteur est celui de la PRODUCTION** (le lanceur de tests pose `NODE_ENV=test`) : une zone
+  du pare-feu exige une session, une écriture sous `@CsrfProtect()` le jeton. Le test
+  s'authentifie donc comme un client, jamais par une exception dans le pare-feu :
+
+  ```ts
+  import { randomBytes } from "node:crypto";
+  import { E2E_ADMIN_PASSWORD } from "nodefony/testing";
+
+  app = await createHttpHarness({
+    externalServices: false,
+    env: {
+      NF_ADMIN_PASSWORD: E2E_ADMIN_PASSWORD, // la production ne sème aucun compte sans lui
+      NF_CSRF_SECRET: randomBytes(32).toString("base64"), // exigé par env.ts, absent d'un clone
+      NF__SECURITY__ALLOWINSECURECREDENTIALS: "true", // la socket en mémoire n'a pas de TLS
+    },
+  });
+  const admin = await app.signIn("admin", E2E_ADMIN_PASSWORD);
+  await app.request("DELETE", "/api/items/42", { headers: admin });
+  ```
+
+  Une garde de RÔLE ne se prouve qu'avec un compte connecté SANS le rôle : le test généré en crée
+  un par `users.createUser`. Fusion des cookies et rejeu du jeton : `replayHeaders` (cœur), la
+  même règle que `csrfHeaders` de `nodefony/testing`.
+
+- **HTTP/1.1 seul, pas de jar de cookies général** : `set-cookie` est rendu brut, hors `signIn`
+  et `csrfHeaders`.
 - `nodefony create controller --kind rest` génère ce test (`tests/<route>-http.test.ts`).
 
 ## 🧪 Tests & couverture

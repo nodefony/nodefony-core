@@ -6898,16 +6898,22 @@ describe("nodefony create — scaffold 3 fronts (spec + moteur + CLI)", () => {
       );
       for (const marker of [
         'from "@nodefony/framework/testing"',
-        "createHttpHarness({ externalServices: false })",
         'const ROUTE = "/api/items";',
         "await app?.close();",
-        // complete → security : les écritures rejouent le jeton anti-CSRF semé
-        // par `/me`, et le refus SANS jeton est éprouvé — sinon un test vert
-        // ne dirait pas si la garde existe.
-        '"/nodefony/security/api/auth/me"',
-        '"x-csrf-token": token',
+        // Chaque création porte SA clé : la route est `@Idempotent()`.
+        '"idempotency-key": randomUUID()',
+        "une création sans Idempotency-Key est refusée (400)",
+        // complete → security : le moteur de PRODUCTION du lanceur exige une
+        // session sur /api. Le test s'authentifie (admin semé par le décor,
+        // compte sans rôle créé en processus), et chaque refus a son cas —
+        // sans le compte SANS rôle, retirer @IsGranted ne ferait rien tomber.
+        "NF_ADMIN_PASSWORD: E2E_ADMIN_PASSWORD",
+        'NF__SECURITY__ALLOWINSECURECREDENTIALS: "true"',
+        'await app.signIn("admin", E2E_ADMIN_PASSWORD)',
+        "await app.csrfHeaders()",
         "une écriture sans jeton anti-CSRF est refusée (403)",
-        "DELETE est réservé à ROLE_ADMIN",
+        "l'anonyme est refusé (401)",
+        "un compte sans le rôle reçoit 403",
       ]) {
         assert.include(test, marker, `manque ${marker}`);
       }
@@ -6921,7 +6927,9 @@ describe("nodefony create — scaffold 3 fronts (spec + moteur + CLI)", () => {
         "utf8",
       );
       assert.include(testMin, 'const ROUTE = "/api/item";');
+      assert.include(testMin, "createHttpHarness({ externalServices: false })");
       assert.notInclude(testMin, "csrf");
+      assert.notInclude(testMin, "signIn");
       assert.notInclude(testMin, "ROLE_ADMIN");
       assert.include(testMin, "DELETE retire l'item, qui n'est plus lisible");
       // Aucun tag eta résiduel, et les blocs conditionnels ne laissent pas de

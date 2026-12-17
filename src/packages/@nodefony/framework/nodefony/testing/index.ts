@@ -31,9 +31,9 @@
  * sources est refusé à la création du harnais, en le disant.
  *
  * Ce que le harnais ne fait PAS (v1) : HTTP/2, WebSocket (le temps réel a le
- * sien, `@nodefony/realtime/testing`), jar de cookies (`set-cookie` est rendu
- * brut, à renvoyer dans `headers.cookie`), délais d'inactivité (la socket en
- * mémoire n'arme aucun minuteur).
+ * sien, `@nodefony/realtime/testing`), jar de cookies général (`set-cookie` est
+ * rendu brut ; `signIn` et `csrfHeaders` rendent les en-têtes d'une session),
+ * délais d'inactivité (la socket en mémoire n'arme aucun minuteur).
  *
  * @packageDocumentation
  */
@@ -41,11 +41,14 @@ import http from "node:http";
 import type { IncomingHttpHeaders, OutgoingHttpHeaders } from "node:http";
 import { duplexPair } from "node:stream";
 import {
+  AUTH_LOGIN_PATH,
+  AUTH_ME_PATH,
   Kernel,
   CONSOLE_DATA_RUN_PROFILE,
   CONSOLE_RUN_PROFILE,
   checkFreshness,
   findProjectRoot,
+  replayHeaders,
 } from "nodefony";
 import { HttpKernel } from "@nodefony/http";
 
@@ -73,6 +76,14 @@ export interface IHttpHarnessOptions {
    * harnais, puis rendu par `close()`.
    */
   readonly root?: string;
+  /**
+   * Variables d'environnement posées AVANT le démarrage, et rendues à leur
+   * valeur d'avant par `close()`. Elles priment sur le `.env` de
+   * l'application (le shell gagne toujours) : c'est le décor d'un démarrage de
+   * production — `NF_ADMIN_PASSWORD` pour semer le compte d'administration,
+   * un secret exigé par `env.ts` qu'un clone n'a pas.
+   */
+  readonly env?: Readonly<Record<string, string>>;
 }
 
 /** Ce qu'une requête porte en plus de sa méthode et de son chemin. */
@@ -121,8 +132,35 @@ export interface IHttpHarness {
     init?: IHttpHarnessRequestInit,
   ): Promise<IHttpHarnessResponse>;
   /**
+   * Sème le jeton anti-CSRF (`GET` de la route d'identité de
+   * `@nodefony/security`) et rend les en-têtes à rejouer : `cookie` et
+   * `x-csrf-token`. Sans argument : un ANONYME qui porte le jeton — de quoi
+   * prouver qu'un refus vient de l'identité, pas de la défense anti-CSRF.
+   *
+   * @param cookie - en-tête `cookie` d'une session déjà ouverte.
+   * @returns les en-têtes à rejouer sur chaque requête.
+   * @throws Si la route d'identité ne rend pas 200 (`@nodefony/security` absent).
+   */
+  csrfHeaders(cookie?: string): Promise<Record<string, string>>;
+  /**
+   * Ouvre une session par mot de passe, comme un client, et rend les en-têtes
+   * à rejouer — cookie de session ET jeton anti-CSRF.
+   *
+   * En production le mot de passe reçu en clair est refusé (403) : la socket du
+   * harnais n'a pas de TLS. Le décor le pose, et l'écrit :
+   * `env: { NF__SECURITY__ALLOWINSECURECREDENTIALS: "true" }`.
+   *
+   * @param username - identifiant du compte.
+   * @param password - son mot de passe.
+   * @returns les en-têtes de la session.
+   * @throws Si la connexion ne rend pas 200 — le message porte la réponse : c'est
+   *   le décor qui est en cause, pas la route que le test mesure.
+   */
+  signIn(username: string, password: string): Promise<Record<string, string>>;
+  /**
    * Arrête l'application — le même arrêt que celui d'un serveur (connexions
-   * fermées, services nettoyés) — sans terminer le process du test.
+   * fermées, services nettoyés) — sans terminer le process du test — puis rend
+   * le répertoire courant et l'environnement d'avant.
    */
   close(): Promise<void>;
 }
@@ -212,6 +250,19 @@ export async function createHttpHarness(
   // manifeste) : on l'y place, et `close()` le rend.
   const previousCwd = process.cwd();
   process.chdir(root);
+  // L'environnement d'avant, rendu à la fermeture : `undefined` = absente.
+  const previousEnv = new Map<string, string | undefined>();
+  for (const [name, value] of Object.entries(options.env ?? {})) {
+    previousEnv.set(name, process.env[name]);
+    process.env[name] = value;
+  }
+  const restore = (): void => {
+    process.chdir(previousCwd);
+    for (const [name, value] of previousEnv) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  };
 
   const kernel = new Kernel("production", null);
   // Le process est celui du lanceur de tests : l'arrêt du noyau ne doit pas
@@ -222,12 +273,17 @@ export async function createHttpHarness(
       ? CONSOLE_RUN_PROFILE
       : CONSOLE_DATA_RUN_PROFILE),
   };
-  await kernel.start();
+  try {
+    await kernel.start();
+  } catch (cause) {
+    restore();
+    throw cause;
+  }
 
   const httpKernel = kernel.get<unknown>("HttpKernel");
   if (!(httpKernel instanceof HttpKernel)) {
     await kernel.terminate(0);
-    process.chdir(previousCwd);
+    restore();
     throw new Error(
       "createHttpHarness : l'application ne charge pas @nodefony/http — aucun pipeline HTTP à éprouver.",
     );
@@ -279,13 +335,43 @@ export async function createHttpHarness(
       else req.end(init.body);
     });
 
+  const setCookieOf = (res: IHttpHarnessResponse): string[] =>
+    res.headers["set-cookie"] ?? [];
+
+  const csrfHeaders = async (cookie = ""): Promise<Record<string, string>> => {
+    const res = await request(
+      "GET",
+      AUTH_ME_PATH,
+      cookie ? { headers: { cookie } } : {},
+    );
+    if (res.status !== 200) {
+      throw new Error(
+        `createHttpHarness : ${AUTH_ME_PATH} a rendu ${res.status} — l'application sert-elle @nodefony/security ?`,
+      );
+    }
+    return replayHeaders(cookie, setCookieOf(res));
+  };
+
   return {
     kernel,
     request,
+    csrfHeaders,
+    async signIn(username, password): Promise<Record<string, string>> {
+      const res = await request("POST", AUTH_LOGIN_PATH, {
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ username, password }),
+      });
+      if (res.status !== 200) {
+        throw new Error(
+          `createHttpHarness : connexion « ${username} » refusée (${res.status}) — ${res.text().slice(0, 300)}`,
+        );
+      }
+      return csrfHeaders(replayHeaders("", setCookieOf(res)).cookie ?? "");
+    },
     async close(): Promise<void> {
       server.removeAllListeners("request");
       await kernel.terminate(0);
-      process.chdir(previousCwd);
+      restore();
     },
   };
 }

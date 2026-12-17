@@ -264,6 +264,13 @@ export const BENCH_DECOR: Record<string, IEnvDeclaration> = {
       "Le lanceur (`src/modules/test/conformance/server.mjs`) ne trace rien ; la passe est inchangée.",
     group: "suite de conformité gRPC (#695)",
   },
+  NF_HARNESS_PROBE: {
+    what: "Sonde du test du harnais HTTP en processus (`framework/…/integration/httpHarness.test.ts`) : l'option `env` la pose avant le démarrage, `close()` doit la retirer.",
+    values: "`posée` — valeur fixée par le test lui-même",
+    absent:
+      "État NORMAL hors du test : il la retire avant de démarrer, et vérifie qu'elle a disparu après `close()`. Rien ne saute sans elle.",
+    group: "harnais HTTP en processus",
+  },
   NF_MCP_TEST_BASE: {
     what: "Origine de la porte MCP éprouvée par le banc.",
     values: "URL — défaut `https://127.0.0.1:5152`",
