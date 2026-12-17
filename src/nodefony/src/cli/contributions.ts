@@ -9,7 +9,6 @@ import { createHash } from "node:crypto";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import semver from "semver";
-import { version as nodefonyVersion } from "../../package.json";
 import { floorOf, toolingRangeChanges } from "./upgradeRanges";
 import { printUsage, printUsageError, type IUsagePage } from "./usageReport";
 import { SysExit } from "./sysexits";
@@ -151,9 +150,9 @@ export interface IHeldContribution {
   /** Plus petite version qui lit la livraison. */
   readonly minVersion: string;
   /**
-   * `true` : la plage DÉCLARÉE est sous le plancher, `upgrade --to` la relève
-   * et réinstalle. `false` : elle l'admet déjà — c'est l'installation qui est
-   * en retard, et `upgrade --to` à version égale n'installerait rien.
+   * `true` : la plage DÉCLARÉE est sous le plancher, `upgrade --tooling` la
+   * relève et réinstalle. `false` : elle l'admet déjà — c'est l'installation
+   * qui est en retard, et aucune réécriture de plage ne la ferait bouger.
    */
   readonly raisedByUpgrade: boolean;
 }
@@ -397,7 +396,7 @@ export function createAppContributionContext(
   // L'outil qui lit la livraison est-il sous son plancher ? Constaté dans
   // `node_modules`, jamais déduit : une version illisible ne retient rien.
   // Retenue, la livraison est posée À CÔTÉ — la copie en place reste lisible
-  // par l'outil installé, jusqu'à ce que `upgrade --to` le relève.
+  // par l'outil installé, jusqu'à ce que `upgrade --tooling` le relève.
   const holdBelowFloor = (
     relative: string,
     content: string | Uint8Array,
@@ -587,7 +586,7 @@ export function describeHeldContribution(
   dryRun: boolean,
 ): string {
   const gesture = held.raisedByUpgrade
-    ? `\`nodefony upgrade --to ${nodefonyVersion}\` relève ${held.package} et la pose.`
+    ? `\`nodefony upgrade --tooling\` relève ${held.package} et la pose.`
     : `La plage déclarée admet ${held.minVersion} : réinstaller les dépendances, puis \`nodefony upgrade\`.`;
   return (
     `${held.file} — ${held.package} ${held.installed} installé, la livraison exige ${held.minVersion} : ` +

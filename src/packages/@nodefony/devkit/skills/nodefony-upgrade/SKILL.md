@@ -73,6 +73,11 @@ installée rejoue la remise au niveau. Plan sans rien écrire : ajouter `--dry-r
 paquet déclaré (⚠️ sans version, `npm install nodefony` suit le canal `latest`), puis
 `npx nodefony upgrade`, qui remet l'application au niveau sans rien installer.
 
+**Framework tenu d'archives ou d'un checkout** (`file:vendor/*.tgz`, `link:`) : ne pas lancer
+`--to`, qui viserait le registre npm. Remplacer les archives et installer, puis
+`npx nodefony upgrade --tooling` : l'outillage du gabarit sous son plancher est relevé et
+installé, aucune dépendance du framework ne bouge. `upgrade` le propose de lui-même.
+
 Elle réécrit le bloc framework d'`AGENTS.md` (le texte hors des marqueurs `<!-- nodefony:start -->`
 / `<!-- nodefony:end -->` ne bouge pas), pose les pointeurs des skills apparus, rafraîchit les
 copies livrées restées intactes et, sous npm, ajoute au bloc `allowScripts` du `package.json` les

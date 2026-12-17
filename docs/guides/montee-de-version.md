@@ -103,6 +103,12 @@ politique complète est dans [Compatibilité](./compatibilite.md).
 Un canal (`--to beta`) se résout auprès du registre ; une cible sous la majeure installée est
 refusée. `--to <version> --dry-run` montre le plan sans rien écrire.
 
+**Framework installé depuis une source locale** — archives `file:vendor/*.tgz` avant
+publication, checkout lié par `create app --link` : ces dépendances suivent leur source, pas le
+registre, et `upgrade` ne propose pas `--to` (`upgradeRanges.ts#localFrameworkSources`). Le
+geste qu'il nomme est `nodefony upgrade --tooling` : l'outillage sous son plancher est relevé et
+installé, sans toucher à une seule dépendance du framework, et sans relance.
+
 Monter à la main reste possible : nommer chaque paquet que le `package.json` déclare, à la même
 version, `devDependencies` comprises, puis lancer `nodefony upgrade`.
 
@@ -227,7 +233,7 @@ corrige sans décision humaine, et une vérification qui rougirait pour eux ne p
 | Type | Où | Ce qui est prouvé |
 | --- | --- | --- |
 | Unitaires | `nodefony` `upgradeCommand.test.ts` | le bloc périmé est réécrit et lui seul, la simulation n'écrit rien, une absence n'est pas comblée, un monorepo n'est pas touché, `doctor` nomme `nodefony upgrade`, `--check` ne compte ni copie retouchée ni absence |
-| Unitaires | `nodefony` `upgradeTo.test.ts` | `--to` réécrit dépendances, `devDependencies` et surcharges à la même version (épinglée gardée, `workspace:`/`$`/`*` intacts), relève l'outillage sous le plancher sans rien descendre ni ajouter, `typescript` intact ; installe une fois par le gestionnaire de l'app ; passe la main au binaire installé quand la cible n'est pas la version qui tourne ; refuse de descendre de majeure ; hors ligne, un canal ne s'écrit pas ; `--check` nomme chaque plage avec son champ et la version publiée, se tait en CI ; sans `--to`, rien ne change — registre et installation injectés, sans réseau |
+| Unitaires | `nodefony` `upgradeTo.test.ts` | `--to` réécrit dépendances, `devDependencies` et surcharges à la même version (épinglée gardée, `workspace:`/`$`/`*` intacts), relève l'outillage sous le plancher sans rien descendre ni ajouter, `typescript` intact ; installe une fois par le gestionnaire de l'app ; passe la main au binaire installé quand la cible n'est pas la version qui tourne ; refuse de descendre de majeure ; hors ligne, un canal ne s'écrit pas ; `--check` nomme chaque plage avec son champ et la version publiée, se tait en CI ; sans `--to`, rien ne change ; `--tooling` relève l'outillage seul, installe une fois, ne touche aucune plage du framework ni une source `file:` ; framework en source locale → `--tooling` nommé, jamais `--to` — registre et installation injectés, sans réseau |
 | Unitaires | `nodefony` `appDockerfile.test.ts` | `create app` et la contribution rendent le même `Dockerfile` pour npm, pnpm, yarn et bun ; une copie intacte est remplacée par `--update`, une retouchée gardée `modified` ; gestionnaire introuvable = rien posé ; le paquet `nodefony` est découvert, sauf dans le dépôt qui le produit |
 | Unitaires | `nodefony` `appOxlintrc.test.ts` | `create app` et la contribution rendent la même grille de lint (préréglages et fronts) ; une copie intacte est remplacée par `--update` ; une grille posée avant le registre est gardée et la livraison posée à côté ; une application qui ne déclare pas `oxlint` ne la reçoit pas |
 | Unitaires (CLI) | `nodefony` `standaloneHelp.test.ts`, `manPage.test.ts` | `upgrade` répond à `--help` sans démarrer l'application ; la page de manuel décrit le CLI réel |

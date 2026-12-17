@@ -1066,6 +1066,14 @@ export function renderAppLintBase(
   return renderLintTemplate(APP_LINT_BASE_TEMPLATE, {}, packageRoot);
 }
 
+/** Une exclusion propre à l'application, et les commentaires qui l'expliquent. */
+export interface IAppIgnorePattern {
+  /** Le motif, tel qu'oxlint le lit. */
+  readonly pattern: string;
+  /** Lignes de commentaire écrites avec lui (`// …`), rendues au-dessus. */
+  readonly comments: readonly string[];
+}
+
 /**
  * Rend la grille de lint de l'APPLICATION (`.oxlintrc.json`) : elle étend la
  * grille livrée et porte ce qu'oxlint n'hérite pas d'une grille étendue —
@@ -1074,18 +1082,22 @@ export function renderAppLintBase(
  * C'est une semence : posée une fois, elle est ensuite à l'application.
  *
  * @param appIgnorePatterns - exclusions propres à l'application, ajoutées
- *   après celles du framework (reprises d'une ancienne grille retouchée)
+ *   après celles du framework (reprises d'une ancienne grille retouchée) ; un
+ *   motif nu, ou avec ses commentaires
  * @param packageRoot - racine du paquet `nodefony` (défaut : celle de ce fichier)
  * @returns le texte de `.oxlintrc.json`
  * @throws si le gabarit laisse une balise non rendue
  */
 export function renderAppOxlintrc(
-  appIgnorePatterns: readonly string[] = [],
+  appIgnorePatterns: readonly (string | IAppIgnorePattern)[] = [],
   packageRoot: string = findPackageRoot(),
 ): string {
+  const entries: IAppIgnorePattern[] = appIgnorePatterns.map((p) =>
+    typeof p === "string" ? { pattern: p, comments: [] } : p,
+  );
   return renderLintTemplate(
     APP_OXLINTRC_TEMPLATE,
-    { appIgnorePatterns },
+    { appIgnorePatterns: entries },
     packageRoot,
   );
 }

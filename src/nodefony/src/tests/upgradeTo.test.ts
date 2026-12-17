@@ -424,4 +424,115 @@ describe("runUpgradeCommand --to / --check — la commande, système injecté", 
     expect(d.installs).toEqual([]);
     expect(d.relances).toEqual([]);
   });
+
+  /** L'app du Pi : le framework par archives locales, l'outillage sous son plancher. */
+  const parArchives = (racine: string): void => {
+    const m = manifesteBeta6();
+    m.dependencies = {
+      nodefony: "file:vendor/nodefony/nodefony-10.0.3.tgz",
+      "@nodefony/http": "file:vendor/nodefony/nodefony-http-10.0.3.tgz",
+      lodash: "^4.17.0",
+    };
+    m.devDependencies = {
+      "@nodefony/devkit": "file:vendor/nodefony/nodefony-devkit-10.0.3.tgz",
+      vitest: "^4.0.0",
+      typescript: "^5.9.0",
+    };
+    m.overrides = { nodefony: "$nodefony" };
+    delete m.resolutions;
+    delete m.pnpm;
+    writeFileSync(
+      path.join(racine, "package.json"),
+      `${JSON.stringify(m, null, 2)}\n`,
+    );
+  };
+
+  it("⭐ framework par archives locales : le geste nommé est --tooling, jamais --to (#1312)", async () => {
+    const d = decor();
+    parArchives(d.racine);
+    capturer();
+    const code = await runUpgradeCommand(argv(d.racine, "--dry-run"), d.io);
+    expect(code, erreurs).toBe(0);
+    expect(sortie).toMatch(/devDependencies vitest : \^4\.0\.0 →/u);
+    expect(sortie).toMatch(/3 paquet\(s\) en source locale/u);
+    expect(sortie).toMatch(/nodefony upgrade --tooling/u);
+    expect(sortie).not.toMatch(/upgrade --to\b/u);
+  });
+
+  it("--json nomme les paquets du framework venus d'une source locale", async () => {
+    const d = decor();
+    parArchives(d.racine);
+    capturer();
+    await runUpgradeCommand(argv(d.racine, "--dry-run", "--json"), d.io);
+    const rapport: unknown = JSON.parse(sortie);
+    expect(rapport).toMatchObject({
+      localSources: ["nodefony", "@nodefony/http", "@nodefony/devkit"],
+    });
+  });
+
+  it("--tooling : relève l'outillage, installe UNE fois, ne touche aucune plage du framework, sans relance", async () => {
+    const d = decor();
+    capturer();
+    const code = await runUpgradeCommand(argv(d.racine, "--tooling"), d.io);
+    expect(code, erreurs).toBe(0);
+    expect(d.installs).toEqual(["npm"]);
+    expect(d.relances).toEqual([]);
+    const m = d.manifeste();
+    expect(m.dependencies).toMatchObject({ nodefony: "^10.0.0-beta.6" });
+    expect(m.overrides).toMatchObject({
+      "@nodefony/mongoose": "^10.0.0-beta.6",
+    });
+    expect(m.devDependencies).toMatchObject({
+      "@nodefony/devkit": "^10.0.0-beta.6",
+      vitest: SCAFFOLD_VERSIONS.vitest,
+      typescript: "^5.9.0",
+    });
+    expect(sortie).toMatch(/outillage\s+1 paquet\(s\) relevé\(s\)/u);
+    // Le retard du framework reste DIT : --tooling ne le cache pas.
+    expect(sortie).toMatch(/framework\s+\d+ plage\(s\) en retard/u);
+  });
+
+  it("--tooling sur une app par archives : les sources locales restent, l'outillage monte", async () => {
+    const d = decor();
+    parArchives(d.racine);
+    capturer();
+    const code = await runUpgradeCommand(argv(d.racine, "--tooling"), d.io);
+    expect(code, erreurs).toBe(0);
+    expect(d.installs).toEqual(["npm"]);
+    const m = d.manifeste();
+    expect(m.dependencies).toMatchObject({
+      nodefony: "file:vendor/nodefony/nodefony-10.0.3.tgz",
+    });
+    expect(m.devDependencies).toMatchObject({
+      "@nodefony/devkit": "file:vendor/nodefony/nodefony-devkit-10.0.3.tgz",
+      vitest: SCAFFOLD_VERSIONS.vitest,
+    });
+  });
+
+  it("--tooling --dry-run : le plan, rien d'écrit, rien d'installé", async () => {
+    const d = decor();
+    const avant = readFileSync(path.join(d.racine, "package.json"), "utf8");
+    capturer();
+    const code = await runUpgradeCommand(
+      argv(d.racine, "--tooling", "--dry-run"),
+      d.io,
+    );
+    expect(code, erreurs).toBe(0);
+    expect(readFileSync(path.join(d.racine, "package.json"), "utf8")).toBe(
+      avant,
+    );
+    expect(d.installs).toEqual([]);
+    expect(sortie).toMatch(/outillage\s+1 paquet\(s\) à relever/u);
+  });
+
+  it("--tooling et --to s'excluent : erreur d'usage, rien d'écrit", async () => {
+    const d = decor();
+    capturer();
+    const code = await runUpgradeCommand(
+      argv(d.racine, "--tooling", "--to", version),
+      d.io,
+    );
+    expect(code).toBe(64);
+    expect(d.installs).toEqual([]);
+  });
 });

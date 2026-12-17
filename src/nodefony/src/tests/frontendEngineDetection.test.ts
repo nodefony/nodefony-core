@@ -202,6 +202,8 @@ describe("upgrade et doctor sur une application Svelte réelle", () => {
       envExample: { status: "synced", variables: 0, unreadable: [] },
       ranges: [],
       tooling: [],
+      localSources: [],
+      toolingOnly: false,
       allowScripts: [],
       target: null,
       newer: null,

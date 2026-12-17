@@ -4,11 +4,12 @@ import {
   packageManagerFromField,
   resolvePackageManager,
 } from "../packageManager";
-import { parseJsoncObject } from "../jsonc";
+import { arrayEntryComments, parseJsoncObject } from "../jsonc";
 import {
   renderAppDockerfile,
   renderAppLintBase,
   renderAppOxlintrc,
+  type IAppIgnorePattern,
 } from "./engine";
 import { versionOf } from "./versions";
 import {
@@ -56,17 +57,21 @@ function isLegacyAppLintGrid(text: string): boolean {
  * Les exclusions qu'une application a AJOUTÉES à une grille de l'ancienne
  * forme — celles que le framework ne livre pas. La semence proposée les
  * reprend : la retouche la plus courante (écarter du code généré) passe sans
- * rien recopier.
+ * rien recopier — avec le commentaire qui dit POURQUOI, sans lequel personne
+ * n'ose plus retirer le motif (#1312).
  *
  * @param text - contenu de `.oxlintrc.json`, ou `null` s'il est absent
- * @returns les motifs propres à l'application, dans leur ordre
+ * @returns les motifs propres à l'application, dans leur ordre, et leurs commentaires
  */
-function addedIgnorePatterns(text: string | null): string[] {
+function addedIgnorePatterns(text: string | null): IAppIgnorePattern[] {
   if (text === null || !isLegacyAppLintGrid(text)) return [];
   const grid = parseJsoncObject(text);
   const framework = parseJsoncObject(renderAppOxlintrc());
   const own = new Set(stringList(framework?.ignorePatterns));
-  return stringList(grid?.ignorePatterns).filter((p) => !own.has(p));
+  const comments = arrayEntryComments(text, "ignorePatterns");
+  return stringList(grid?.ignorePatterns)
+    .filter((p) => !own.has(p))
+    .map((pattern) => ({ pattern, comments: comments.get(pattern) ?? [] }));
 }
 
 /** Les chaînes d'une valeur JSON, si c'est un tableau. */

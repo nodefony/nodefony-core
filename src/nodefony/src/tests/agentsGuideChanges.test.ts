@@ -107,6 +107,8 @@ describe("doctor et upgrade nomment ce qui a changé dans AGENTS.md", () => {
       envExample: { status: "synced", variables: 0, unreadable: [] },
       ranges: [],
       tooling: [],
+      localSources: [],
+      toolingOnly: false,
       allowScripts: [],
       target: null,
       newer: null,
