@@ -1410,7 +1410,7 @@ après `unlock()` :
   `channel(id)` (ou `null`), `channels` ;
 - bus : `master`, `addGroup(id, label?)`, `groups`, `addAux(id, label?)`, `removeAux(id)`, `auxes` ;
 - écoute : `channel.solo(on)`, `setSoloMode("pfl" | "afl")`, `soloGroup(id, on)` (AFL d'un
-  sous-groupe ou d'un auxiliaire), `setSoloRoute("speakers" | "separate")`, `soloBus`, `soloing`,
+  sous-groupe ou d'un auxiliaire), `audition(entrée | null)` (écouter avant de prendre), `setSoloRoute("speakers" | "separate")`, `soloBus`, `soloing`,
   `monitor` ;
 - sorties : `addOutput(id, feed, { label?, layout? })` (un `IStreamOutput` qui copie `master`, un
   sous-groupe ou un auxiliaire — **mono par défaut**), `createMixMinus(id, { from, exclude },
@@ -1441,7 +1441,7 @@ options?)` (rend aussi `members` et `exclude(ids)`), `removeOutput(id)`, `output
   - hors ligne (`OfflineAudioContext`), aucun minuteur : un mode qui demande moins de canaux laisse
     les canaux en trop au master, muets ;
 - `dispose()` retire tout ce que la console a posé, et rend à la destination ses canaux. (`IConsoleChannel`) : `gain(db)`, `lowCut(on)`, `mono(on)`, `eq(patch)`,
-  `send(auxId, { db?, pre?, muted? })`, `pan(-1…+1)`, `mute(on)`, `afv(0…1)`, `solo(on)`, `fader(db)`,
+  `send(auxId, { db?, pre?, muted? })`, `pan(-1…+1)`, `mute(on)`, `afv(0…1)`, `replaceInput(entrée)`, `solo(on)`, `fader(db)`,
   `assign(busId, on)`, `duck(spec | null)`, `place(patch)`, `diffuse(diffusion | null, matrix?)`,
   `allows(traitement)`, `state` (dont `position`, `diffusion`), `locked`, `meterIn`, `meterOut`. Sur une source `broadcast` (`locked`), seuls `fader`, `mute`, `afv`, `solo`, `send` et `assign`
   passent ; le reste lève `MediaPolicyError`.
@@ -1502,6 +1502,67 @@ dans l'ordre, Opus en MP4 (`audio/mp4;codecs=opus`, `.m4a` — WebKit d'iOS reli
 WebM de `MediaRecorder`, pas ce MP4), MP4 au codec du navigateur, puis Opus en WebM.
 
 ### Périphériques
+
+| `await listVideoDevices()` | les caméras, même forme : `{ devices, hidden, defaultLabel: "" }` ; `hidden` tant que la caméra n'est pas accordée ; un nom tu devient « Caméra n » |
+| `device.groupId` | le même appareil physique (W3C Media Capture §9.3) : le micro d'une webcam, l'entrée et la sortie d'un casque ; absent si le navigateur le tait |
+| `deviceOf(piste, devices)` | l'appareil RÉEL derrière une piste ouverte : son `deviceId` s'il est listé, sinon celui du même `groupId` (Chrome ouvre `"default"` quand on demande l'appareil par défaut) ; `null` : introuvable — montrer la piste elle-même |
+| `watchDevices(onChange)` | `devicechange` (§9.5) : un casque, une webcam branchés ou retirés en direct ; rend de quoi cesser d'écouter |
+| `exclusiveCapture()` | `true` sous WebKit (`navigator.vendor`, HTML §8.10.1.1) : UNE capture par type — ouvrir un 2ᵉ micro termine ou coupe le premier (WebKit bugs 179964, 235713, 180748). N'y ouvrir aucun candidat pendant qu'un micro sert |
+| `inputQuality(piste)` | `{ sampleRate, channels, telephone, bluetooth }` lus sur la piste (`getSettings()`, §4.3.8) ; `telephone` : 16 kHz ou moins (profil mains libres d'un casque Bluetooth) ; `bluetooth` : le nom le dit (indice de Chrome, pas une norme) ; `null` quand le navigateur se tait |
+| `cameraConstraints(id, size?, strict?)`, `await openCamera(id, size?)` | une caméra à la taille et à la cadence voulues AU PLUS (défaut 1280 × 720, 25 i/s ; bornes `max`), l'offre la plus proche si l'appareil n'a rien dessous (`OverconstrainedError`) ; les autres refus remontent |
+
+#### Changer de micro ou de caméra en direct, écouter avant de prendre
+
+La régie d'une webcam (ADR D16) : l'intervenant arrive avec son casque, ou un micro de prise de son
+sérieux — on le change **sur la tranche, à l'antenne**, sans clic, sans rien perdre des réglages.
+
+```ts
+import {
+  deviceOf,
+  exclusiveCapture,
+  inputConstraints,
+  inputQuality,
+  listAudioDevices,
+  openCamera,
+} from "nodefony/media/web";
+import { fromTrack } from "nodefony/media/web/mixer";
+
+const { devices } = await listAudioDevices("audioinput");
+const live = deviceOf(micTrack, devices); // le micro en service (peut être « default »)
+// Un candidat : ouvert pour son vumètre et sa qualité (JAMAIS sous Safari, ni un Bluetooth d'office).
+if (!exclusiveCapture()) {
+  const cand = await navigator.mediaDevices.getUserMedia(inputConstraints(id));
+  const q = inputQuality(cand.getAudioTracks()[0]); // 48 kHz · mono ? mode téléphone ?
+  desk.audition({ stream: cand }); // au bus de solo, comme un PFL : le programme ne l'entend pas
+  // … « Prendre » :
+  desk.audition(null);
+  await desk.channel("cam").replaceInput({ stream: cand }); // fondu 30 ms, la tranche reste
+  for (const t of oldStream.getTracks()) t.stop(); // APRÈS la promesse
+}
+// Une autre caméra : la nouvelle remplace l'ancienne, dont la dernière image tient jusque-là.
+const [cam] = (await openCamera(camId)).getVideoTracks();
+mixer.add("cam", fromTrack(cam));
+oldCam.removeEventListener("ended", onEnded); // stop() ne déclenche pas « ended » (§4.3.1.2)…
+oldCam.stop(); // … mais un écouteur oublié retient la piste
+```
+
+- **`channel.replaceInput({ stream | track | node })`** : fondu enchaîné de 30 ms à puissance
+  constante (`INPUT_SWAP_S`), puis la nouvelle entrée est branchée en direct — **aucun nœud ne
+  reste**. Fader, EQ, AFV, envois, mute, place : inchangés. Deux appels s'enchaînent. Refusé à un
+  élément média et à un `broadcast` (la source y est sa propre sortie). Hors ligne, la promesse
+  se résout tout de suite (les gains du fondu restent, à l'identité).
+- **`desk.audition(entrée | null, { layout? })`** : l'entrée part sur le bus de solo, brute, mono
+  par défaut (somme ½(G + D)), en rampe ; un autre appel la remplace, `null` l'arrête ;
+  `desk.auditioning`. La régie bascule comme pour un PFL : en solo `speakers`, elle quitte le
+  master le temps de l'écoute — pour écouter au casque sans priver la salle, solo `separate` et
+  une sortie casque.
+- **Coût** : rien d'ouvert hors du choix ; les vumètres des candidats prennent chacun un point de la
+  banque commune (`createPeakBank`), pas d'analyseur ni de boucle à eux ; les courbes du fondu
+  sont calculées une fois pour le module (le navigateur en fait sa copie, Web Audio API,
+  `setValueCurveAtTime`).
+- Preuves : `tests/clientMediaInputSwap.test.ts` (rendu réel : aucun saut, à mi-fondu −3 dB
+  chacun, enchaînement, retrait en plein fondu, tranche intacte, écoute sur le solo seul, retour
+  de la régie), `tests/clientMediaDevices.test.ts`.
 
 | Fonction                                                | À savoir                                                                                                                                                                                                                                                                            |
 | ------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

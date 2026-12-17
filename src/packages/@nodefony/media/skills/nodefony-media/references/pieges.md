@@ -126,3 +126,35 @@ timestamp: t2 })` avec `t2 ≠ t1` (même d'1 µs), puis `VideoEncoder.encode()`
   - **Mesurer** sans la barre de développement de Nodefony (elle anime un fond sans fin : le fil
     GPU triple) et sans autre navigateur ouvert sur une page animée (le GPU est partagé) —
     `consoleTake.mjs --no-debugbar --trace 4`.
+- **Appareils de capture, changement en direct** (`references/api.md` « Changer de micro ou de
+  caméra en direct », `…/web/engine/Devices.ts`, `AudioGraph.replaceInput`) :
+  - **Safari ne tient qu'UNE capture par type** : ouvrir un 2ᵉ micro termine ou coupe le premier
+    — celui qui est à l'antenne (WebKit bugs 179964, 235713, 180748). `exclusiveCapture()` le
+    dit : n'y ouvrir aucun candidat (ni vumètre, ni écoute), prendre directement — le son se
+    coupe un instant. Ne pas en faire un `if (Safari)` dans l'application : la lib décide.
+  - **Ouvrir un micro Bluetooth dégrade le casque** : il passe en profil mains libres (16 kHz ou
+    moins, `inputQuality().telephone`), son écoute comprise. Jamais d'ouverture d'office pour un
+    vumètre : à la demande (« Tester »). `bluetooth` vient du nom (indice de Chrome, aucune
+    norme) : un faux négatif est possible, `telephone` se lit sur la piste une fois ouverte.
+  - **Chrome ouvre `"default"`** quand on demande l'appareil par défaut : `getSettings().deviceId`
+    vaut `"default"`, que les listes de la lib ne montrent pas (pseudo-appareil). Retrouver
+    l'appareil réel par `deviceOf(piste, devices)` (même `groupId`, Media Capture §9.3) ;
+    introuvable : montrer la piste elle-même, pas « aucun micro ».
+  - **Sans permission, les listes sont vides ou anonymes** (`hidden`, §9.2.2) : Chrome cache les
+    appareils eux-mêmes. Ne pas en conclure qu'il n'y a pas de caméra.
+  - **Arrêter l'ancienne entrée APRÈS `await replaceInput()`** : avant, le fondu part d'un silence
+    (un trou de 30 ms). Le fondu en temps réel est rendu sur la date du contexte, la promesse
+    tombe une fois la nouvelle entrée branchée en direct et les gains retirés.
+  - **`stop()` ne déclenche pas `ended`** (Media Capture §4.3.1.2) : un écouteur `ended` posé sur
+    l'ancienne piste ne se déclenchera donc pas au changement — mais il la retient. Le retirer
+    (`removeEventListener`) avant `stop()` ; le poser sur la nouvelle.
+  - **Hors ligne, `replaceInput` laisse ses deux gains** (à 0 et 1 au bout du fondu) : il n'y a pas
+    d'horloge murale pour les retirer. Sans effet sur le son ; ne pas compter les nœuds d'un rendu
+    hors ligne après un changement.
+  - **`audition` passe par le solo** : en `setSoloRoute("speakers")`, la régie quitte le master le
+    temps de l'écoute, comme un PFL. Pour écouter un candidat sans priver la salle : solo
+    `separate` et une sortie casque.
+  - **Un candidat écouté puis pris** : `audition(null)` d'abord, puis `replaceInput` avec le MÊME
+    flux (pas de réouverture : un 2ᵉ `getUserMedia` du même appareil est un 2ᵉ capteur sous
+    certains systèmes). Le flux change de propriétaire : celui qui ferme le dialogue ne l'arrête
+    plus.

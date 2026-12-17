@@ -1,7 +1,7 @@
 ---
 name: nodefony-media
 metadata:
-  version: 0.24.0
+  version: 0.25.0
 description: >
   Son, image et conteneurs d'une application Nodefony, au navigateur et au serveur, par
   `nodefony/media` plutôt qu'hls.js, un AudioContext ou un MP4 écrits à la main : lecteur
@@ -113,25 +113,27 @@ Chaque export, avec sa signature : [`references/api.md`](references/api.md).
 
 ## 3. Quel besoin → quelle façade
 
-| Tu veux…                                                                | La façade                                                                                                                            |
-| ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| le son d'un `<video>`/`<audio>` : vumètre, spectre, LUFS, normalisation | `composeMedia(kernel)` → `media.audio`, `media.meters`                                                                               |
-| proposer les langues (VF, VO, audiodescription)                         | `trackLabel`, `preferredTrack`, `parseAudioRenditions` ; `media.announceTrack()`                                                     |
-| basculer entre programmes en fondu                                      | `createProgramSelector(ctx, { fadeMs })` → `add(id, node, group?)`, `select(id)`                                                     |
-| écouter en contrôle sans ouvrir de micro                                | `createMonitor(ctx, programs)` → `output`, `selector`, `read(id, out)`                                                               |
-| une console : tranches, sous-groupes, auxiliaires, solo PFL/AFL         | `createConsole(graph)` → `addChannel(id, { kind, … })`                                                                               |
-| envoyer le mix ailleurs (WebRTC, enregistreur)                          | `console.addOutput(id, "master", { layout: "stereo" })` → `.stream`                                                                  |
-| un retour sans sa propre voix (N-1)                                     | `console.createMixMinus(id, { from, exclude })`                                                                                      |
-| le son qui suit l'image (régie vidéo, AFV)                              | `followImage(mixer, (id) => desk.channel(id), [[id, afvDefault(kind)]])` — `references/api.md` « Le son suit l'image »               |
-| une source d'image figée (le secours), l'écran PRÊT                     | `mixer.on("fault")`, `mixer.showPreview(canvas)` — `references/api.md` « Le secours et l'écran PRÊT »                                |
-| baisser la musique quand quelqu'un parle                                | `console.channel(id).duck({ by: [idVoix], depthDb })` — tranche `music` seulement                                                    |
-| savoir si quelqu'un parle                                               | `await createVoiceActivityTap(ctx, from)` → `speaking`, `onChange`                                                                   |
-| enregistrer un mix                                                      | `createRecorderTap(ctx, from)` → `start()`, `await stop()` ; avec image et sous-titres en MP4 : `createMp4Capture` (`…/web/capture`) |
-| un routage à toi                                                        | `createAudioEngine(bus)` → `attachSource`, `createBus`, `connect`                                                                    |
-| une console spatialisée (casque, 5.1, 7.1)                              | `createConsole(graph, { spatial: consolePlacement })` → `listen("hrtf" \| "speakers" …)`                                             |
-| placer une tranche autour de l'auditeur                                 | `console.channel(id).place({ azimuth, distance?, elevation? })`                                                                      |
-| la fenêtre où l'on glisse les sources                                   | `createPlacementController({ canvas, … }, { mode, sources, onPlace })` (`…/spatial/ui`)                                              |
-| une stéréo sur toutes les enceintes                                     | `console.channel(id).diffuse("front" \| "matrix" \| "all")` — tranche `music` stéréo                                                 |
+| Tu veux…                                                                | La façade                                                                                                                             |
+| ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| le son d'un `<video>`/`<audio>` : vumètre, spectre, LUFS, normalisation | `composeMedia(kernel)` → `media.audio`, `media.meters`                                                                                |
+| proposer les langues (VF, VO, audiodescription)                         | `trackLabel`, `preferredTrack`, `parseAudioRenditions` ; `media.announceTrack()`                                                      |
+| basculer entre programmes en fondu                                      | `createProgramSelector(ctx, { fadeMs })` → `add(id, node, group?)`, `select(id)`                                                      |
+| écouter en contrôle sans ouvrir de micro                                | `createMonitor(ctx, programs)` → `output`, `selector`, `read(id, out)`                                                                |
+| une console : tranches, sous-groupes, auxiliaires, solo PFL/AFL         | `createConsole(graph)` → `addChannel(id, { kind, … })`                                                                                |
+| envoyer le mix ailleurs (WebRTC, enregistreur)                          | `console.addOutput(id, "master", { layout: "stereo" })` → `.stream`                                                                   |
+| un retour sans sa propre voix (N-1)                                     | `console.createMixMinus(id, { from, exclude })`                                                                                       |
+| le son qui suit l'image (régie vidéo, AFV)                              | `followImage(mixer, (id) => desk.channel(id), [[id, afvDefault(kind)]])` — `references/api.md` « Le son suit l'image »                |
+| une source d'image figée (le secours), l'écran PRÊT                     | `mixer.on("fault")`, `mixer.showPreview(canvas)` — `references/api.md` « Le secours et l'écran PRÊT »                                 |
+| changer de micro ou de caméra en direct, écouter avant                  | `channel.replaceInput(entrée)`, `desk.audition(entrée)`, `exclusiveCapture()`, `deviceOf` — `references/api.md` « Changer de micro… » |
+| lister les caméras, ouvrir une caméra à la bonne taille                 | `listVideoDevices()`, `watchDevices(fn)`, `openCamera(id, size?)`, `inputQuality(piste)` — `references/api.md` « Périphériques »      |
+| baisser la musique quand quelqu'un parle                                | `console.channel(id).duck({ by: [idVoix], depthDb })` — tranche `music` seulement                                                     |
+| savoir si quelqu'un parle                                               | `await createVoiceActivityTap(ctx, from)` → `speaking`, `onChange`                                                                    |
+| enregistrer un mix                                                      | `createRecorderTap(ctx, from)` → `start()`, `await stop()` ; avec image et sous-titres en MP4 : `createMp4Capture` (`…/web/capture`)  |
+| un routage à toi                                                        | `createAudioEngine(bus)` → `attachSource`, `createBus`, `connect`                                                                     |
+| une console spatialisée (casque, 5.1, 7.1)                              | `createConsole(graph, { spatial: consolePlacement })` → `listen("hrtf" \| "speakers" …)`                                              |
+| placer une tranche autour de l'auditeur                                 | `console.channel(id).place({ azimuth, distance?, elevation? })`                                                                       |
+| la fenêtre où l'on glisse les sources                                   | `createPlacementController({ canvas, … }, { mode, sources, onPlace })` (`…/spatial/ui`)                                               |
+| une stéréo sur toutes les enceintes                                     | `console.channel(id).diffuse("front" \| "matrix" \| "all")` — tranche `music` stéréo                                                  |
 
 Et pour l'image et les flux — `nodefony/media/format` (serveur ou navigateur) et
 `nodefony/media/web/video` (navigateur) :

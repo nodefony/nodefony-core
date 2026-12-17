@@ -86,6 +86,40 @@ export type SourceSpec =
 
 export type SourceOrigin = "element" | "stream" | "track" | "node";
 
+/**
+ * Une nouvelle entrée pour une source déjà branchée (`replaceInput`) : un
+ * flux, une piste ou un nœud — pas un élément média (tenu par le moteur, une
+ * fois pour toujours). Le `kind` et la disposition DÉCLARÉE restent ceux de
+ * la source.
+ */
+export type SourceInput =
+  | Pick<IStreamSource, "stream">
+  | Pick<ITrackSource, "track">
+  | Pick<INodeSource, "node">;
+
+/**
+ * Durée du fondu d'un changement d'entrée (30 ms, à puissance constante) :
+ * assez long pour qu'aucun échantillon ne saute (ADR D5), assez court pour
+ * qu'on n'entende pas deux micros à la fois.
+ */
+export const INPUT_SWAP_S = 0.03;
+
+/** Points des courbes de fondu (64 : la rampe est interpolée entre eux). */
+const SWAP_POINTS = 64;
+/**
+ * Les courbes du fondu à puissance constante, calculées UNE fois : le
+ * navigateur en fait sa copie à chaque appel (Web Audio API,
+ * `AudioParam.setValueCurveAtTime()`, argument `values` : « an internal copy
+ * of the curve is created »), on peut donc les partager.
+ */
+const SWAP_DOWN = new Float32Array(SWAP_POINTS);
+const SWAP_UP = new Float32Array(SWAP_POINTS);
+for (let i = 0; i < SWAP_POINTS; i++) {
+  const x = (i / (SWAP_POINTS - 1)) * (Math.PI / 2);
+  SWAP_DOWN[i] = Math.cos(x);
+  SWAP_UP[i] = Math.sin(x);
+}
+
 export interface ISourceLayout {
   /** Ce qui entre (observé ou déclaré). */
   readonly input: ChannelLayout;
@@ -227,6 +261,27 @@ export interface IAudioGraph {
   readonly sources: readonly ISource[];
   readonly buses: readonly IBus[];
   attachSource(id: string, spec: SourceSpec): ISource;
+  /**
+   * Change l'ENTRÉE d'une source branchée, sans rien d'autre : un micro pour
+   * un autre, en direct. Fondu enchaîné à puissance constante
+   * (`INPUT_SWAP_S`), puis la nouvelle entrée est branchée en direct — aucun
+   * nœud ne reste. Tout ce qui suit (tranche, réglages, câbles) est inchangé.
+   * Deux appels de suite s'enchaînent. La promesse se résout quand
+   * l'ancienne entrée est débranchée : c'est alors à l'appelant de l'arrêter
+   * (`track.stop()`). Dans un contexte hors ligne, elle se résout tout de
+   * suite (les deux gains du fondu restent, à l'identité une fois fini).
+   *
+   * @throws MediaGraphError `unknown` (source absente), `unsupported`
+   *   (élément média, `broadcast` : la source est sa sortie, flux hors temps réel)
+   */
+  replaceInput(id: string, input: SourceInput, fadeS?: number): Promise<void>;
+  /**
+   * Le nœud d'une entrée (flux, piste, nœud), sans le brancher : pour
+   * l'écouter à part (`IConsole.audition`).
+   *
+   * @throws MediaGraphError `unsupported` : flux hors temps réel
+   */
+  inputNode(input: SourceInput): AudioNode;
   /** Retire la source et tous ses câbles. */
   detachSource(id: string): void;
   createBus(id: string, label?: string): IBus;
@@ -255,6 +310,18 @@ interface IWire {
 interface ISourceEntry {
   source: ISource;
   raw: AudioNode;
+  /** La disposition DÉCLARÉE à l'attache (`null` : observée sur l'entrée). */
+  declared: ChannelLayout | null;
+  /**
+   * Les étages d'un changement d'entrée en cours de fondu (hors ligne : ils
+   * restent) ; le dernier porte l'entrée en service. `old` : ce qui
+   * nourrissait l'entrée de la source avant lui.
+   */
+  fades: { old: AudioNode; out: GainNode; in: GainNode }[];
+  /** Les changements d'entrée, l'un après l'autre. */
+  queue: Promise<void>;
+  /** Met à jour l'origine et la disposition d'entrée annoncées. */
+  rebind(origin: SourceOrigin, input: ChannelLayout): void;
   /** Premier nœud après `raw` : somme mono, sortie, ou `raw` lui-même. */
   inlet: AudioNode;
   element: HTMLMediaElement | null;
@@ -387,8 +454,8 @@ export function createAudioGraph(
       const raw = rawNode(spec);
       /** Le nœud où la source est branchée (elle-même si rien n'est inséré). */
       let inlet: AudioNode = raw;
-      const input = inputLayout(spec);
-      const origin: SourceOrigin =
+      let input = inputLayout(spec);
+      let origin: SourceOrigin =
         "node" in spec
           ? "node"
           : "element" in spec
@@ -439,10 +506,14 @@ export function createAudioGraph(
           role: "source",
           kind,
           label,
-          origin,
+          get origin() {
+            return origin;
+          },
           output: out,
           layout: {
-            input,
+            get input() {
+              return input;
+            },
             get output() {
               return output;
             },
@@ -466,8 +537,88 @@ export function createAudioGraph(
         raw,
         inlet,
         element: "element" in spec ? spec.element : null,
+        declared: spec.layout ?? null,
+        fades: [],
+        queue: Promise.resolve(),
+        rebind(o, l) {
+          origin = o;
+          input = l;
+        },
       });
       return source;
+    },
+
+    inputNode(input) {
+      // Le `kind` ne joue pas : `rawNode` ne lit que l'origine.
+      return rawNode({ ...input, kind: "voice" });
+    },
+
+    replaceInput(id, input, fadeS = INPUT_SWAP_S) {
+      const entry = sources.get(id);
+      if (entry === undefined) throw new MediaGraphError("unknown", id);
+      if (entry.element !== null || entry.source.output === entry.raw)
+        throw new MediaGraphError(
+          "unsupported",
+          `« ${id} » : l'entrée d'un élément média ou d'un programme protégé ne se change pas`,
+        );
+      // Levé tout de suite (flux hors temps réel), avant d'attendre quoi que ce soit.
+      const next = rawNode({ ...input, kind: entry.source.kind });
+      const origin: SourceOrigin =
+        "node" in input ? "node" : "stream" in input ? "stream" : "track";
+      const layout =
+        entry.declared ?? inputLayout({ ...input, kind: entry.source.kind });
+      const swap = (): Promise<void> => {
+        if (sources.get(id) !== entry) {
+          // Retirée entre-temps : la nouvelle entrée n'a nulle part où aller.
+          return Promise.resolve();
+        }
+        // Ce qui nourrit l'entrée de la source : l'entrée en service, ou le
+        // gain du fondu précédent resté branché (hors ligne).
+        const old = entry.fades.at(-1)?.in ?? entry.raw;
+        const out = ctx.createGain();
+        const inn = ctx.createGain();
+        inn.gain.value = 0;
+        // Dans la même tâche : appliqué au même quantum, aucun trou.
+        old.disconnect(entry.inlet);
+        old.connect(out).connect(entry.inlet);
+        next.connect(inn).connect(entry.inlet);
+        const t0 = ctx.currentTime;
+        if (fadeS > 0) {
+          out.gain.setValueCurveAtTime(SWAP_DOWN, t0, fadeS);
+          inn.gain.setValueCurveAtTime(SWAP_UP, t0, fadeS);
+        } else {
+          out.gain.value = 0;
+          inn.gain.value = 1;
+        }
+        entry.raw = next;
+        entry.fades.push({ old, out, in: inn });
+        entry.rebind(origin, layout);
+        // Hors ligne, le temps du rendu n'est pas celui des minuteurs : les
+        // gains restent (à l'identité une fois le fondu fini).
+        if (!isRealtime(ctx)) return Promise.resolve();
+        return new Promise<void>((resolve) => {
+          setTimeout(
+            () => {
+              // En temps réel, les changements s'enchaînent : ce fondu est le seul.
+              if (entry.fades.length === 1 && entry.fades[0]?.in === inn) {
+                // La nouvelle entrée en direct, dans la même tâche : à gain 1, le même signal.
+                next.disconnect(inn);
+                next.connect(entry.inlet);
+                old.disconnect(out);
+                out.disconnect();
+                inn.disconnect();
+                entry.fades = [];
+              }
+              resolve();
+            },
+            // Le fondu, plus une marge : le rendu peut être en avance sur
+            // `currentTime` d'un bloc ou deux.
+            (fadeS + 0.1) * 1000,
+          );
+        });
+      };
+      entry.queue = entry.queue.then(swap);
+      return entry.queue;
     },
 
     detachSource(id) {
@@ -478,7 +629,18 @@ export function createAudioGraph(
         // Le PREMIER nœud après la source (la somme mono, ou la sortie) : la
         // source n'est branchée qu'à lui. Débrancher un câble absent lève
         // (InvalidAccessError) et interromprait tout le démontage.
-        entry.raw.disconnect(entry.inlet);
+        const last = entry.fades.at(-1);
+        if (last === undefined) entry.raw.disconnect(entry.inlet);
+        else {
+          // En plein changement d'entrée : les gains des fondus partent.
+          for (const f of entry.fades) f.old.disconnect(f.out);
+          entry.raw.disconnect(last.in);
+          for (const f of entry.fades) {
+            f.out.disconnect();
+            f.in.disconnect();
+          }
+          entry.fades = [];
+        }
         if (entry.inlet !== entry.source.output) entry.inlet.disconnect();
         entry.source.output.disconnect();
       }

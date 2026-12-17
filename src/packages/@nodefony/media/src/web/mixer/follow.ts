@@ -45,8 +45,12 @@ export function followImage(
   let stopped = false;
   const send = (id: string, gain: number): void => {
     if (sent.get(id) === gain) return;
+    const target = channel(id);
+    // Pas (encore) de tranche : rien n'est noté — elle recevra son gain au
+    // prochain `set` ou au prochain état.
+    if (target === null) return;
     sent.set(id, gain);
-    channel(id)?.afv(gain);
+    target.afv(gain);
   };
   const apply = (s: ISwitcherState): void => {
     for (const [id, on] of follows) send(id, on ? afvGainIn(s, id) : 1);

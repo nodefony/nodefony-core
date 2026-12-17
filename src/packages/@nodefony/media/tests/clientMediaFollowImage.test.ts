@@ -109,6 +109,19 @@ describe("followImage — le son qui suit l'image", () => {
     expect(m.listeners).toBe(0);
   });
 
+  it("une tranche créée APRÈS (webcam d'abord sans son) : `set` lui donne son gain", () => {
+    const m = fakeMixer();
+    const s = strips();
+    let exists = false;
+    const f = followImage(m, (id) => (exists ? s.channel(id) : null), [
+      ["cam", true],
+    ]);
+    expect(s.calls).toEqual([]);
+    exists = true;
+    f.set("cam", true);
+    expect(s.calls).toEqual(["cam=0.000"]);
+  });
+
   it("une tranche absente (`null`) : rien n'est appelé, sans erreur", () => {
     const m = fakeMixer();
     expect(() => followImage(m, () => null, [["tv", true]])).not.toThrow();

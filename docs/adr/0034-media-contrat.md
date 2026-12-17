@@ -2900,6 +2900,22 @@ rejouables de l'application témoin, `frontend/src/tests/benches/mixer/`,
 
 Rien de l'étape 3 ne suppose « une seule source plein écran » : le master image ne gère qu'un écran d'antenne ; la composition le remplit.
 
+**Les appareils d'une source de capture, changés en direct** (étape 3, 17/12/2026). Une webcam est
+UNE tranche, image et son ; l'intervenant arrive avec un casque ou un micro de prise de son : on
+change d'appareil à l'antenne, sans toucher à la tranche.
+
+- Le son : `channel.replaceInput(entrée)` — fondu enchaîné de 30 ms à puissance constante, puis
+  la nouvelle entrée branchée en direct ; aucun nœud ne reste. Fader, EQ, AFV, envois, place
+  inchangés. On écoute d'abord : `desk.audition(entrée)` met le candidat sur le bus de solo,
+  comme un PFL, sans qu'il atteigne le programme.
+- L'image : le mélangeur prend la nouvelle caméra sous le même identifiant ; la dernière image
+  de l'ancienne tient jusqu'à la première de la nouvelle.
+- Les différences des navigateurs sont dans la lib (`engine/Devices.ts`) : capture exclusive de
+  WebKit (`exclusiveCapture` — aucun candidat ouvert), pseudo-appareil `"default"` de Chrome
+  (`deviceOf`, par `groupId`), mode téléphone d'un casque Bluetooth (`inputQuality`, jamais
+  d'ouverture d'office). Normes : W3C Media Capture and Streams §4.3.1.2, §4.3.8, §9.2.2, §9.3,
+  §9.5 ; WHATWG HTML §8.10.1.1.
+
 ### D17 — Enregistrer : tout événement, tout support, toute durée [décidé par l'auteur le 2026-12-12 ; étapes 3a, 3b et 3c livrées]
 
 **Le besoin** [exprimé par l'auteur le 2026-12-12] : enregistrer **n'importe

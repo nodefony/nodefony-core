@@ -111,6 +111,7 @@ import type {
   IInlet,
   IOutlet,
   ISource,
+  SourceInput,
   SourceSpec,
 } from "../engine/AudioGraph";
 import { rampTo } from "../engine/Ramp";
@@ -125,6 +126,10 @@ import type { MonitorSource, SoloMode } from "./SoloLogic";
 
 export const MASTER_BUS = "master";
 export const SOLO_BUS = "solo";
+/** Le point d'écoute d'une entrée avant de la prendre (`audition`), vu par le moniteur. */
+const AUDITION = "ecoute";
+/** Un câble à gain sort en 8 τ (≈ −70 dB) : l'entrée se débranche après. */
+const AUDITION_RELEASE_MS = RAMP_TAU_S * 8 * 1000 + 50;
 /** Niveau d'envoi maximal, en dB : la course d'un fader. */
 export const SEND_MAX_DB = FADER_MAX_DB;
 
@@ -222,6 +227,16 @@ export interface IConsoleChannel {
    * les envois pré-fader aussi.
    */
   afv(gain: number): void;
+  /**
+   * Change l'ENTRÉE de la tranche en direct (un micro pour un autre) : fondu
+   * enchaîné de 30 ms à puissance constante, sans clic ; fader, EQ, AFV,
+   * envois, mute et place ne bougent pas. La promesse se résout quand
+   * l'ancienne entrée est débranchée — l'appelant l'arrête alors
+   * (`track.stop()`). Voir `IAudioGraph.replaceInput`.
+   *
+   * @throws MediaGraphError `unsupported` : élément média, `broadcast`
+   */
+  replaceInput(input: SourceInput): Promise<void>;
   /** Écoute (PFL ou AFL, selon le mode) : envoie la tranche sur le bus de solo. Ne touche pas au mix. */
   solo(on: boolean): void;
   fader(db: Gain): void;
@@ -318,6 +333,22 @@ export interface IConsole {
   readonly soloedGroups: readonly string[];
   /** Écoute AFL d'un sous-groupe ou d'un auxiliaire : après son fader, avant son mute. */
   soloGroup(id: string, on: boolean): void;
+  /**
+   * Écouter avant de prendre : une entrée qui n'est sur AUCUNE tranche (le
+   * micro qu'on hésite à prendre) part sur le bus de solo, comme un PFL — la
+   * régie (ou le casque, solo `separate`) l'entend, le programme ne voit
+   * rien. Brute : ni gain, ni EQ. Un autre appel remplace l'écoute (fondu) ;
+   * `null` l'arrête. L'entrée reste à l'appelant : il l'arrête après
+   * `audition(null)`.
+   *
+   * @param options.layout - `mono` (défaut : une voix, sommée ½(G + D)) ou `stereo`
+   */
+  audition(
+    input: SourceInput | null,
+    options?: { layout?: "mono" | "stereo" },
+  ): void;
+  /** Une entrée est-elle en écoute (`audition`) ? */
+  readonly auditioning: boolean;
   /** Les auxiliaires : des bus nourris par les envois, reliés à rien. */
   readonly auxes: readonly IBus[];
   /** Un auxiliaire de plus, relié à rien (on l'écoute en solo). */
@@ -491,6 +522,10 @@ export function createConsole(
   const soloedGroups = new Set<string>();
   let monitor: MonitorSource = "master";
   let soloing = false;
+  /** L'écoute avant de prendre (`audition`). */
+  let auditioned: { raw: AudioNode; sum: GainNode; outlet: IOutlet } | null =
+    null;
+  let auditions = 0;
   let soloRoute: SoloRoute = "speakers";
   let soloMode: SoloMode = "pfl";
   /** Les deux prises d'écoute de chaque tranche. */
@@ -762,6 +797,7 @@ export function createConsole(
           solo: c.state.solo,
         })),
         ...[...soloedGroups].map((id) => ({ id, solo: true })),
+        { id: AUDITION, solo: auditioned !== null },
       ]) === "solo";
     const next: MonitorSource =
       soloing && soloRoute === "speakers" ? "solo" : "master";
@@ -939,6 +975,37 @@ export function createConsole(
     },
     get soloing() {
       return soloing;
+    },
+    get auditioning() {
+      return auditioned !== null;
+    },
+    audition(input, opts = {}) {
+      const was = auditioned;
+      auditioned = null;
+      if (was !== null) {
+        // Le câble sort en fondu ; l'entrée est débranchée de sa somme après.
+        graph.disconnect(was.outlet, soloBus);
+        setTimeout(() => {
+          was.raw.disconnect(was.sum);
+        }, AUDITION_RELEASE_MS);
+      }
+      if (input !== null) {
+        const raw = graph.inputNode(input);
+        const sum = ctx.createGain();
+        sum.channelCount = (opts.layout ?? "mono") === "mono" ? 1 : 2;
+        sum.channelCountMode = "explicit";
+        sum.channelInterpretation = "speakers";
+        raw.connect(sum);
+        auditions += 1;
+        const outlet: IOutlet = {
+          id: `${AUDITION}:${String(auditions)}`,
+          output: sum,
+        };
+        // Un câble à gain : il entre en rampe, comme un PFL.
+        graph.connect(outlet, soloBus);
+        auditioned = { raw, sum, outlet };
+      }
+      applyMonitor();
     },
     get soloRoute() {
       return soloRoute;
@@ -1385,6 +1452,10 @@ export function createConsole(
           follow = Math.min(1, Math.max(0, gain));
           applyLevel();
         },
+        replaceInput(input) {
+          // La tranche ne bouge pas : seule l'entrée de sa source change.
+          return graph.replaceInput(id, input);
+        },
         mute(on) {
           if (level === null) need("mute").mute(on);
           state.muted = on;
@@ -1726,6 +1797,11 @@ export function createConsole(
       }
       groups.clear();
       soloedGroups.clear();
+      if (auditioned !== null) {
+        graph.isolate(auditioned.outlet.id);
+        auditioned.raw.disconnect(auditioned.sum);
+        auditioned = null;
+      }
       // Les jumeaux partent avec leurs bus, les entrées avec les tranches.
       aflOuts.clear();
       unstage(soloOut, soloBus.output, soloStage);
