@@ -3924,6 +3924,11 @@ Ce qu'on en tire :
   son, un silence avant l'antenne). Un **réglage** de la lib (rien n'est
   interdit), actif par défaut ; à vérifier : Safari, le Pi, une interface
   externe.
+  **Faite le 2026-12-18** : `startCarrier` (`engine/AudioSession.ts`), une
+  `ConstantSourceNode` à 10^(−140/20) sur `destination`, posée par
+  `createAudioSession` sur le contexte qu'elle crée (option `carrier`).
+  Banc (`tone=carrier`, `"interactive"`, page muette par ailleurs, 5 min) :
+  **0 saut**, bruit 0,06 ms, dérive +19 ppm, 301,7 s comptées sur 300.
 - **Une page qui joue du son n'est pas bridée**, même cachée : le pire cas
   de la première passe (58,5 s) était celui d'une page muette. Les gestes
   datés restent dans le Worker : la porteuse est sous le seuil où Chrome

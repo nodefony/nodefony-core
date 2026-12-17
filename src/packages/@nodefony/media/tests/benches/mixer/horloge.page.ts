@@ -16,10 +16,11 @@
 //    la lib (deux sources 1080p) : erreur de départ et de FIN.
 //
 // Requête : s=<durée en s> (défaut 60) ; hint=playback|interactive (défaut
-// playback, celui de la console, AudioSession.ts) ; tone=<dBFS>|off (défaut
+// playback, celui de la console, AudioSession.ts) ; tone=<dBFS>|off|carrier (défaut
 // −50 : un son que Chrome tient pour audible, presque inaudible — une page
 // muette est bridée plus fort, ADR D18) ; nohide (lu par run.mjs).
 import { createMixer, fromCanvas } from "#media/web/mixer";
+import { startCarrier } from "../../../src/web/engine/AudioSession";
 import { graphTimeAt } from "../../../src/web/engine/clock";
 import { query, stageCanvas, start, wait } from "./page";
 
@@ -198,11 +199,14 @@ start(async () => {
   await ctx.resume();
   // Le graphe doit calculer : un son très faible (audible pour Chrome), ou
   // une source muette (tone=off).
-  const level = toneQ === "off" ? 0 : 10 ** (Number(toneQ) / 20);
+  // tone=carrier : la porteuse de la lib (startCarrier, D18), seule.
+  const carrier = toneQ === "carrier";
+  const level = toneQ === "off" || carrier ? 0 : 10 ** (Number(toneQ) / 20);
   const silent = new OscillatorNode(ctx, { frequency: 440 });
   const gain = new GainNode(ctx, { gain: level });
   silent.connect(gain).connect(ctx.destination);
   silent.start();
+  if (carrier) startCarrier(ctx);
   const events: string[] = [];
   const t0 = performance.now();
   const stamp = (): string =>

@@ -10,6 +10,12 @@ import {
   resampleClock,
   SAMPLE_MS,
 } from "../src/web/engine/clock";
+import type { IMediaBus } from "../src/model/events";
+import {
+  CARRIER_DBFS,
+  createAudioSession,
+  startCarrier,
+} from "../src/web/engine/AudioSession";
 
 /**
  * Un faux contexte : l'horloge audio avance avec `performance`, sans
@@ -178,5 +184,53 @@ describe("horloge de la régie (D18, étape 2a)", () => {
     const off = { currentTime: 2 } as unknown as BaseAudioContext;
     expect(graphTimeAt(off, f.now + 100)).toBeCloseTo(2.1, 9);
     resampleClock(off);
+  });
+});
+
+describe("porteuse inaudible (D18)", () => {
+  /** Le bus des événements : rien n'y écoute ici. */
+  const noBus = { fire: () => undefined } as unknown as IMediaBus;
+  /** Un contexte qui enregistre ce qu'on y branche. */
+  const recording = () => {
+    const log: string[] = [];
+    const node = {
+      offset: { value: 0 },
+      connect: (to: unknown) =>
+        log.push(to === destination ? "→ sortie" : "→ ailleurs"),
+      start: () => log.push("start"),
+    };
+    const destination = {};
+    const ctx = {
+      destination,
+      state: "running",
+      createConstantSource: () => {
+        log.push("source");
+        return node;
+      },
+      addEventListener: () => undefined,
+      resume: () => Promise.resolve(),
+    };
+    return { ctx, node, log };
+  };
+
+  it("−140 dBFS, constante, sur la sortie, démarrée", () => {
+    const { ctx, node, log } = recording();
+    startCarrier(ctx as unknown as AudioContext);
+    expect(20 * Math.log10(node.offset.value)).toBeCloseTo(CARRIER_DBFS, 9);
+    expect(log).toEqual(["source", "→ sortie", "start"]);
+  });
+
+  it("un contexte fourni ne l'a que si on la demande", async () => {
+    const a = recording();
+    await createAudioSession(noBus, {
+      createContext: () => a.ctx as unknown as AudioContext,
+    }).unlock();
+    expect(a.log).toEqual([]);
+    const b = recording();
+    await createAudioSession(noBus, {
+      createContext: () => b.ctx as unknown as AudioContext,
+      carrier: true,
+    }).unlock();
+    expect(b.log).toEqual(["source", "→ sortie", "start"]);
   });
 });

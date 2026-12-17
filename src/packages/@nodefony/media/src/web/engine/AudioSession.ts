@@ -38,9 +38,39 @@ export function latencyOf(ctx: {
   return { base: ms(ctx.baseLatency), output: ms(ctx.outputLatency) };
 }
 
+/**
+ * Le niveau de la porteuse : −140 dBFS, sous le pas d'un convertisseur
+ * 24 bits (−144 dBFS) et loin sous celui d'un 16 bits — muette à la sortie.
+ */
+export const CARRIER_DBFS = -140;
+
+/**
+ * La porteuse inaudible (ADR D18, « Le banc refait ») : une valeur constante
+ * à {@link CARRIER_DBFS} sur la sortie du contexte. Un graphe qui ne sort que
+ * des zéros exacts, Chrome cesse de compter le temps de lecture et l'horloge
+ * audio saute de 4 à 96 ms (9 sauts en 5 min, mesuré au Mac) ; avec ce
+ * signal, aucun saut. Branchée sur `destination`, hors de tout bus : ni
+ * vumètre, ni prise ne la voient. Un nœud natif, aucun calcul en JavaScript ;
+ * le contexte la possède et la ferme avec lui.
+ */
+export function startCarrier(ctx: BaseAudioContext): ConstantSourceNode {
+  const node = ctx.createConstantSource();
+  node.offset.value = 10 ** (CARRIER_DBFS / 20);
+  node.connect(ctx.destination);
+  node.start();
+  return node;
+}
+
 export interface IAudioSessionOptions {
   /** Fabrique du contexte (injection : tests, `latencyHint` différent). */
   createContext?: () => AudioContext;
+  /**
+   * La porteuse inaudible ({@link startCarrier}) : l'horloge de la régie reste
+   * lisse même quand le programme est muet. Par défaut, oui pour le contexte
+   * que la session crée ; un contexte fourni par `createContext` ne l'a que
+   * si on la demande.
+   */
+  carrier?: boolean;
   /** Délai au-delà duquel un `resume()` sans réponse compte comme un échec. */
   resumeTimeoutMs?: number;
 }
@@ -120,6 +150,8 @@ export function createAudioSession(
         return current();
       if (ctx === null) {
         ctx = createContext();
+        if (options.carrier ?? options.createContext === undefined)
+          startCarrier(ctx);
         ctx.addEventListener("statechange", () => {
           publish();
         });
