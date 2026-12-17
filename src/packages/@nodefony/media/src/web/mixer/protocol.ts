@@ -5,6 +5,7 @@
  * horloge que la page et le Worker partagent.
  */
 import type { ISwitcherState, ITake } from "../../switcher/switcher";
+import type { Fault } from "../../switcher/watchdog";
 import type { IMixerCoreOptions, IMixerCoreStats, MixerGesture } from "./core";
 
 /** Ce que le mélangeur a fait : le cœur, et le coût de ses images (ms, médianes). */
@@ -37,7 +38,9 @@ export type ToMixer =
       /** Le canvas est celui de la page, qui MONTRE l'antenne. */
       readonly shown: boolean;
     }
-  | { readonly t: "add"; readonly id: string }
+  | { readonly t: "add"; readonly id: string; readonly watched: boolean }
+  /** L'écran PRÊT : un canvas de la page transféré, ou `null` (débranché). */
+  | { readonly t: "preview"; readonly canvas: OffscreenCanvas | null }
   | { readonly t: "remove"; readonly id: string }
   | {
       readonly t: "frame";
@@ -74,7 +77,11 @@ export type FromMixer =
       /** `pageDropped` est compté dans la page. */
       readonly stats: Omit<IMixerStats, "pageDropped">;
     }
-  | { readonly t: "output"; readonly frame: VideoFrame; readonly at: number };
+  | { readonly t: "output"; readonly frame: VideoFrame; readonly at: number }
+  /** Une source surveillée entre en défaut, ou en sort. */
+  | { readonly t: "fault"; readonly id: string; readonly fault: Fault }
+  /** L'écran PRÊT a-t-il pu être branché ? */
+  | { readonly t: "previewed"; readonly ok: boolean };
 
 /** Un message à étiquette `t` (le seul contrôle : il vient de notre propre fil). */
 // oxlint-disable-next-line typescript/no-unnecessary-type-parameters -- `T` dit l'union à laquelle le message est rendu

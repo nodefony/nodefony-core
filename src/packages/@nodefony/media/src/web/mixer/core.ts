@@ -39,6 +39,16 @@
  * {@link STALL_PERIODS} périodes) : sa texture peut dater d'une seconde, et
  * la montrer serait un retour en arrière visible. Une source qui n'a jamais
  * donné d'image, ou qui n'en donne plus, est dessinée tout de suite.
+ *
+ * Le SECOURS (ADR D16) : le cœur voit arriver chaque image de chaque source —
+ * il tient le `Watchdog` (`media/switcher`) des sources surveillées (une
+ * vidéo, une piste ; pas un canvas, immobile sans défaut) et dit quand l'une
+ * est figée, ou revient. Aucune mesure de plus : l'arrivée des images suffit.
+ *
+ * L'écran PRÊT (`preview`) : un second rendu, que le cœur nourrit des images
+ * de la source PRÊTE — la seule qu'il montre ; il la dessine à chaque image
+ * d'elle (la page l'envoie alors à pleine cadence). Le rendu principal n'en
+ * reçoit qu'une par seconde (sa texture reste fraîche pour une transition).
  */
 import { Switcher } from "../../switcher/switcher";
 import type {
@@ -47,6 +57,8 @@ import type {
   TransitionKind,
 } from "../../switcher/switcher";
 import type { IDraw } from "./gl";
+import { Watchdog } from "../../switcher/watchdog";
+import type { Fault } from "../../switcher/watchdog";
 
 /** Ce que le cœur sait d'une image : sa taille affichée ; il la ferme. */
 export interface ICoreImage {
@@ -70,6 +82,17 @@ export interface ICoreRenderer<F extends ICoreImage> {
   draw(d: IDraw): void;
 }
 
+/**
+ * L'écran PRÊT, vu du cœur : un rendu à part, qui ne montre qu'une source.
+ * `upload` ne ferme pas l'image (le cœur s'en charge).
+ */
+export interface ICorePreview<F extends ICoreImage> {
+  upload(id: string, image: F, width: number, height: number): void;
+  /** Montre la texture de `id` (noir sans texture, ou `null`). */
+  show(id: string | null): void;
+  forget(id: string): void;
+}
+
 /** Un geste de la régie, tel qu'il passe d'un fil à l'autre. */
 export type MixerGesture =
   | { readonly g: "cut" }
@@ -86,6 +109,8 @@ export interface IMixerCoreOptions {
   readonly rate?: number;
   readonly transition?: TransitionKind;
   readonly durationS?: number;
+  /** Une source surveillée sans image depuis tant de s : figée ; 2 par défaut (`Watchdog`). */
+  readonly stallS?: number;
 }
 
 export interface IMixerCoreHost<F extends ICoreImage> {
@@ -105,6 +130,8 @@ export interface IMixerCoreHost<F extends ICoreImage> {
   state(s: ISwitcherState): void;
   /** Une prise d'antenne. */
   take(t: ITake): void;
+  /** Une source surveillée entre en défaut (`stalled`), ou en sort (`null`). */
+  fault(id: string, fault: Fault): void;
 }
 
 /** Ce que le cœur a fait depuis son départ. */
@@ -125,11 +152,16 @@ export interface IMixerCoreStats {
 }
 
 export interface IMixerCore<F extends ICoreImage> {
-  add(id: string): void;
+  /** `watched` : surveillée par le secours (une vidéo, une piste) ; vrai par défaut. */
+  add(id: string, watched?: boolean): void;
   remove(id: string): void;
   /** Une image d'une source, vue à `at` (ms). Le cœur la ferme. */
   frame(id: string, image: F, at: number): void;
   gesture(g: MixerGesture): boolean;
+  /** L'écran PRÊT branché, ou débranché (`null`). */
+  preview(screen: ICorePreview<F> | null): void;
+  /** Le défaut d'une source (`null` : aucun, ou non surveillée). */
+  fault(id: string): Fault;
   readonly state: ISwitcherState;
   /** Images de sortie faites. */
   readonly outputs: number;
@@ -145,7 +177,16 @@ interface ISlot<F> {
   lastAt: number;
   /** Images reçues. */
   received: number;
+  /** Dernier envoi au rendu principal d'une image hors de l'antenne (ms). */
+  warmAt: number;
 }
+
+/**
+ * Une source hors de l'antenne envoie une image au rendu principal par tant
+ * de ms au plus (la PRÊTE, montrée à pleine cadence sur l'écran PRÊT,
+ * comprise) : sa texture reste fraîche, sans 25 envois par seconde.
+ */
+const WARM_MS = 1000;
 
 type Mutable<T> = { -readonly [K in keyof T]: T[K] };
 
@@ -172,6 +213,13 @@ export function createMixerCore<F extends ICoreImage>(
       : { durationS: options.durationS }),
   });
   const slots = new Map<string, ISlot<F>>();
+  const watchdog = new Watchdog(
+    options.stallS === undefined ? {} : { stallS: options.stallS },
+  );
+  /** Le dernier défaut dit de chaque source surveillée. */
+  const faults = new Map<string, Fault>();
+  let screen: ICorePreview<F> | null = null;
+  let shownPreview: string | null = null;
   let dirty = true;
   let lastOut = -Infinity;
   /** La grille des sorties : son origine (ms) et la dernière case servie. */
@@ -203,6 +251,12 @@ export function createMixerCore<F extends ICoreImage>(
     if (s.program !== lastProgram) {
       lastProgram = s.program;
       changedAt = host.now();
+    }
+    // Une autre source PRÊTE : sa texture si l'écran l'a déjà, sinon le noir
+    // jusqu'à sa prochaine image (au plus une période, la page l'envoie).
+    if (screen !== null && s.preview !== shownPreview) {
+      shownPreview = s.preview;
+      screen.show(shownPreview);
     }
     host.state(s);
   });
@@ -318,11 +372,29 @@ export function createMixerCore<F extends ICoreImage>(
     return true;
   };
 
+  /**
+   * Les défauts des sources surveillées, dits quand ils changent. À chaque
+   * tic, sans allocation : un rappel posé une fois (`forEach`), l'instant
+   * dans une variable.
+   */
+  let watchedAt = 0;
+  const check = (_slot: ISlot<F>, id: string): void => {
+    const f = watchdog.fault(id, watchedAt);
+    if (f === (faults.get(id) ?? null)) return;
+    faults.set(id, f);
+    host.fault(id, f);
+  };
+  const watch = (now: number): void => {
+    watchedAt = sec(now);
+    slots.forEach(check);
+  };
+
   const tick = (): void => {
     if (stopped) return;
     const now = host.now();
     if (now - next > period / 2) lateTicks++;
     sw.tick(sec(now));
+    watch(now);
     if (dirty && tickDraws(now)) {
       // L'horloge reprend la main (d'une source, ou après un long silence) :
       // la grille se cale sur ses tics — calée sur la phase de la source, un
@@ -348,14 +420,17 @@ export function createMixerCore<F extends ICoreImage>(
   tick();
 
   return {
-    add(id) {
+    add(id, watched = true) {
       if (stopped || slots.has(id)) return;
       slots.set(id, {
         pending: null,
         out: false,
         lastAt: -Infinity,
         received: 0,
+        warmAt: -Infinity,
       });
+      // Surveillée dès son entrée : une source qui ne donne jamais d'image est en défaut.
+      if (watched) watchdog.watch(id, sec(host.now()));
       sw.add(id, sec(host.now()));
     },
     remove(id) {
@@ -363,7 +438,10 @@ export function createMixerCore<F extends ICoreImage>(
       if (slot === undefined) return;
       close(slot);
       slots.delete(id);
+      watchdog.unwatch(id);
+      faults.delete(id);
       host.renderer.forget(id);
+      screen?.forget(id);
       sw.remove(id, sec(host.now()));
     },
     frame(id, image, at) {
@@ -374,10 +452,28 @@ export function createMixerCore<F extends ICoreImage>(
         image.close();
         return;
       }
+      watchdog.frame(id, sec(at));
+      if (screen !== null && id === sw.preview) {
+        // L'écran PRÊT la montre à chaque image (pendant une transition aussi :
+        // il montre l'entrante, comme un moniteur PRÊT de régie).
+        screen.upload(id, image, image.displayWidth, image.displayHeight);
+        screen.show(id);
+      }
       if (!onScreen(id)) {
-        // Hors de l'image (la page n'en envoie qu'une par seconde) : sa
-        // texture reste fraîche, une transition vers elle ne part pas du noir.
+        // Hors de l'image (la page n'en envoie qu'une par seconde, sauf à
+        // l'écran PRÊT) : sa texture reste fraîche, une transition vers elle
+        // ne part pas du noir.
         slot.lastAt = at;
+        // La PRÊTE montrée à pleine cadence : une image par seconde au rendu principal.
+        if (
+          screen !== null &&
+          id === sw.preview &&
+          at - slot.warmAt < WARM_MS
+        ) {
+          image.close();
+          return;
+        }
+        slot.warmAt = at;
         host.renderer.upload(
           id,
           image,
@@ -439,6 +535,13 @@ export function createMixerCore<F extends ICoreImage>(
           return false;
       }
     },
+    preview(target) {
+      if (stopped) return;
+      screen = target;
+      shownPreview = sw.preview;
+      target?.show(shownPreview);
+    },
+    fault: (id) => faults.get(id) ?? null,
     get state() {
       return sw.state;
     },
@@ -458,6 +561,7 @@ export function createMixerCore<F extends ICoreImage>(
       offTake();
       for (const slot of slots.values()) close(slot);
       slots.clear();
+      screen = null;
     },
   };
 }

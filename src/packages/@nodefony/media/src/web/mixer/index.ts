@@ -8,6 +8,7 @@
  */
 export * from "./mixer";
 export * from "./sources";
+export * from "./follow";
 export { fitRect } from "./gl";
 export type { IDraw } from "./gl";
 export type { IFrameFeed } from "../engine/frames";

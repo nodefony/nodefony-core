@@ -5,7 +5,8 @@
  */
 import { createMixerCore } from "./core";
 import type { IMixerCore, IMixerCoreOptions } from "./core";
-import type { IRenderer } from "./gl";
+import type { IDraw, IRenderer } from "./gl";
+import type { Fault } from "../../switcher/watchdog";
 import type { IMixerStats } from "./protocol";
 import type { ISwitcherState, ITake } from "../../switcher/switcher";
 import { timings } from "./timing";
@@ -17,6 +18,12 @@ export interface IBrowserCore {
   stats(): Omit<IMixerStats, "pageDropped" | "pipeDropped">;
   /** Tirer une image de sortie à chaque dessin (quelqu'un la lit). */
   want(on: boolean): void;
+  /**
+   * L'écran PRÊT : un canvas (le sien, ou celui de la page transféré ici)
+   * où le cœur montre la source PRÊTE ; `null` le débranche. Faux : pas de
+   * WebGL pour lui (l'antenne n'en souffre pas).
+   */
+  preview(canvas: OffscreenCanvas | HTMLCanvasElement | null): boolean;
   stop(): void;
 }
 
@@ -30,7 +37,12 @@ export function browserCore(
     output(frame: VideoFrame, at: number): void;
     state(s: ISwitcherState): void;
     take(t: ITake): void;
+    fault(id: string, fault: Fault): void;
   },
+  /** Un rendu de plus, pour l'écran PRÊT (le même WebGL que l'antenne). */
+  makeRenderer: (
+    canvas: OffscreenCanvas | HTMLCanvasElement,
+  ) => IRenderer | null = () => null,
 ): IBrowserCore {
   const draw = timings();
   const out = timings();
@@ -93,9 +105,19 @@ export function browserCore(
       },
       state: (s) => io.state(s),
       take: (t) => io.take(t),
+      fault: (id, f) => io.fault(id, f),
     },
     options,
   );
+  let screen: IRenderer | null = null;
+  /** Le dessin de l'écran PRÊT, réutilisé : une source, sans transition ni noir. */
+  const pvw: { -readonly [K in keyof IDraw]: IDraw[K] } = {
+    a: null,
+    b: null,
+    kind: "mix",
+    position: 0,
+    black: 0,
+  };
   return {
     core,
     frame(id, frame, at, sent) {
@@ -111,8 +133,29 @@ export function browserCore(
     want(on) {
       wanted = on;
     },
+    preview(target) {
+      core.preview(null);
+      screen?.destroy();
+      screen = null;
+      if (target === null) return true;
+      const r = makeRenderer(target);
+      if (r === null) return false;
+      screen = r;
+      core.preview({
+        upload: (id, image, width, height) =>
+          r.upload(id, image, width, height),
+        show(id) {
+          pvw.a = id;
+          r.draw(pvw);
+        },
+        forget: (id) => r.forget(id),
+      });
+      return true;
+    },
     stop() {
       core.stop();
+      screen?.destroy();
+      screen = null;
       renderer.destroy();
     },
   };

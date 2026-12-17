@@ -49,6 +49,8 @@ function bench(
   const forgotten: string[] = [];
   /** Les sorties en passage direct : le nom de l'image reprise. */
   const direct: string[] = [];
+  /** Les défauts dits par le cœur : `id:défaut@instant`. */
+  const faults: string[] = [];
   const host: IMixerCoreHost<FakeImage> = {
     renderer: {
       width: 1920,
@@ -78,6 +80,7 @@ function bench(
     },
     state: () => undefined,
     take: () => undefined,
+    fault: (id, f) => faults.push(`${id}:${String(f)}@${String(now)}`),
   };
   const core = createMixerCore(host, options);
   /** Avance l'horloge jusqu'à `to` (ms), en jouant les minuteurs échus dans l'ordre. */
@@ -102,6 +105,7 @@ function bench(
     outputs,
     forgotten,
     direct,
+    faults,
     at: () => now,
   };
 }
@@ -671,5 +675,100 @@ describe("mélangeur — les sorties (la page, les canaux directs)", () => {
     expect(o.dropped).toBe(2);
     expect(wants).toEqual([true, false]);
     expect(c.a.closed).toBe(true);
+  });
+});
+
+describe("mélangeur — le secours (sources surveillées) et l'écran PRÊT", () => {
+  it("une source surveillée sans image depuis 2 s est dite figée, une fois ; elle revient à sa première image", () => {
+    const b = bench();
+    b.core.add("tv");
+    for (let i = 1; i <= 10; i++) {
+      b.advance(i * 40 - 1);
+      b.core.frame("tv", new FakeImage(`f${i}`), i * 40);
+    }
+    expect(b.faults).toEqual([]);
+    b.advance(2400);
+    expect(b.core.fault("tv")).toBe("stalled");
+    b.advance(4000);
+    expect(b.faults).toEqual([expect.stringMatching(/^tv:stalled@24\d\d$/)]);
+    b.core.frame("tv", new FakeImage("back"), 4000);
+    b.advance(4040);
+    expect(b.core.fault("tv")).toBeNull();
+    expect(b.faults.at(-1)).toMatch(/^tv:null@/);
+    b.core.stop();
+  });
+
+  it("une source qui n'a JAMAIS donné d'image est en défaut (une webcam qui ne démarre pas) ; un canvas (non surveillé) jamais", () => {
+    const b = bench();
+    b.core.add("cam");
+    b.core.add("scene", false);
+    b.advance(3000);
+    expect(b.core.fault("cam")).toBe("stalled");
+    expect(b.core.fault("scene")).toBeNull();
+    expect(b.faults.filter((f) => f.startsWith("scene"))).toEqual([]);
+    b.core.stop();
+  });
+
+  it("retirée : plus surveillée, son défaut oublié", () => {
+    const b = bench();
+    b.core.add("cam");
+    b.advance(3000);
+    b.core.remove("cam");
+    expect(b.core.fault("cam")).toBeNull();
+    b.core.stop();
+  });
+
+  it("l'écran PRÊT montre la PRÊTE à chaque image d'elle, sans sortie ; le rendu principal n'en reçoit qu'une par seconde", () => {
+    const b = bench();
+    const shown: (string | null)[] = [];
+    const up: string[] = [];
+    b.core.add("tv");
+    b.core.add("cam");
+    b.core.preview({
+      upload: (id, image) => up.push(`${id}:${image.name}`),
+      show: (id) => shown.push(id),
+      forget: () => undefined,
+    });
+    expect(shown).toEqual(["cam"]);
+    // Le tic qui suit l'entrée des sources a dessiné (l'état a changé) : compter après lui.
+    b.advance(39);
+    b.uploads.length = 0;
+    const outs = b.outputs.length;
+    const imgs: FakeImage[] = [];
+    for (let i = 1; i <= 30; i++) {
+      b.advance(i * 40 - 1);
+      const img = new FakeImage(`c${i}`, 1280, 720);
+      imgs.push(img);
+      b.core.frame("cam", img, i * 40);
+    }
+    expect(up).toHaveLength(30);
+    expect(shown.filter((s) => s === "cam")).toHaveLength(31);
+    // Une par seconde au rendu principal (40 ms, puis 1040 ms) ; aucune sortie (la TV n'envoie rien).
+    expect(b.uploads).toEqual(["cam:c1", "cam:c26"]);
+    // Seul le tic à 40 ms (l'entrée des sources a changé l'état) a sorti une image ; aucune ensuite.
+    expect(b.outputs.slice(outs).filter((t) => t > 40)).toEqual([]);
+    expect(imgs.every((f) => f.closed)).toBe(true);
+    b.core.stop();
+  });
+
+  it("une autre PRÊTE : l'écran passe à elle aussitôt ; débranché, plus rien n'y va", () => {
+    const b = bench();
+    const shown: (string | null)[] = [];
+    b.core.add("tv");
+    b.core.add("cam");
+    b.core.add("ecran");
+    b.core.preview({
+      upload: () => undefined,
+      show: (id) => shown.push(id),
+      forget: () => undefined,
+    });
+    b.core.gesture({ g: "preview", id: "ecran" });
+    expect(shown).toEqual(["cam", "ecran"]);
+    b.core.preview(null);
+    b.core.gesture({ g: "preview", id: "cam" });
+    b.advance(39);
+    b.core.frame("cam", new FakeImage("c1"), 40);
+    expect(shown).toEqual(["cam", "ecran"]);
+    b.core.stop();
   });
 });

@@ -24,11 +24,9 @@ import type {
   TransitionKind,
 } from "../../switcher/switcher";
 import type { IFrameFeed } from "../engine/frames";
-import type { IMixerCoreOptions, MixerGesture } from "./core";
-import { createRenderer } from "./gl";
-import { browserCore } from "./host";
-import type { IBrowserCore } from "./host";
-import { createOutlets } from "./outlets";
+import type { Fault } from "../../switcher/watchdog";
+import type { IMixerCoreOptions } from "./core";
+import type { IEngineIo, IEngineLink } from "./link";
 import { tagged } from "./protocol";
 import type { FromMixer, IMixerStats, ToMixer } from "./protocol";
 import { MixerError } from "./sources";
@@ -53,11 +51,15 @@ export interface IMixerOptions {
   readonly worker?: boolean;
   /** WebGL 1 même là où WebGL 2 existe (essais). */
   readonly webgl1?: boolean;
+  /** Une source surveillée sans image depuis tant de s : en défaut ; 2 par défaut. */
+  readonly stallS?: number;
 }
 
 export interface IMixerEvents {
   readonly state: ISwitcherState;
   readonly take: ITake;
+  /** Une source surveillée (vidéo, piste) entre en défaut (`stalled`), ou en sort (`null`). */
+  readonly fault: { readonly id: string; readonly fault: Fault };
 }
 
 export interface IMixer {
@@ -93,6 +95,16 @@ export interface IMixer {
   tally(id: string): Tally;
   share(id: string): number;
   afvGain(id: string): number;
+  /** Le défaut d'une source : `stalled` (aucune image depuis `stallS`), `null` sinon — un canvas n'est jamais en défaut. */
+  fault(id: string): Fault;
+  /**
+   * L'écran PRÊT : un canvas de la page où le mélangeur montre la source
+   * PRÊTE (dessinée par lui, dans son Worker : la page ne copie rien ; une
+   * composition s'y montrera comme une source). Sa taille est celle que la
+   * page lui a donnée. Un canvas donné ne revient pas (son contrôle passe au
+   * Worker) ; `null` débranche l'écran. Faux : pas d'écran PRÊT possible ici.
+   */
+  showPreview(canvas: HTMLCanvasElement | null): Promise<boolean>;
 
   on<K extends keyof IMixerEvents>(
     type: K,
@@ -137,29 +149,6 @@ const initialState = (options: IMixerOptions): ISwitcherState => ({
   programSince: 0,
 });
 
-/** Ce que la page dit au cœur, où qu'il soit. */
-interface IEngineLink {
-  readonly inWorker: boolean;
-  readonly api: "webgl2" | "webgl1";
-  add(id: string): void;
-  remove(id: string): void;
-  frame(id: string, frame: VideoFrame, at: number): void;
-  gesture(g: MixerGesture): void;
-  want(on: boolean): void;
-  /** Un canal direct vers un autre fil (`output.pipe`), désigné par `n`. */
-  pipe(n: number, port: MessagePort): void;
-  unpipe(n: number): void;
-  stats(): Promise<IMixerStats | null>;
-  stop(): void;
-}
-
-interface IEngineIo {
-  state(s: ISwitcherState): void;
-  take(t: ITake): void;
-  /** Une image de sortie, datée sur l'horloge de la page (ms). */
-  output(frame: VideoFrame, at: number): void;
-}
-
 const epoch = (pageMs: number): number => performance.timeOrigin + pageMs;
 const page = (epochMs: number): number => epochMs - performance.timeOrigin;
 
@@ -186,6 +175,8 @@ const workerLink = async (
   };
   let n = 0;
   const asked = new Map<number, (s: IMixerStats | null) => void>();
+  /** Les branchements de l'écran PRÊT en attente de réponse, dans l'ordre. */
+  const previewing: ((ok: boolean) => void)[] = [];
   const inFlight = new Map<string, number>();
   let pageDropped = 0;
   const api = await new Promise<"webgl2" | "webgl1" | null>((resolve) => {
@@ -212,6 +203,12 @@ const workerLink = async (
         case "take":
           io.take(m.take);
           return;
+        case "fault":
+          io.fault(m.id, m.fault);
+          return;
+        case "previewed":
+          previewing.shift()?.(m.ok);
+          return;
         case "output":
           io.output(m.frame, page(m.at));
           return;
@@ -235,8 +232,21 @@ const workerLink = async (
   return {
     inWorker: true,
     api,
-    add: (id) => tell({ t: "add", id }),
+    add: (id, watched) => tell({ t: "add", id, watched }),
     remove: (id) => tell({ t: "remove", id }),
+    preview(display) {
+      if (
+        display !== null &&
+        typeof display.transferControlToOffscreen !== "function"
+      )
+        return Promise.resolve(false);
+      const target =
+        display === null ? null : display.transferControlToOffscreen();
+      return new Promise((resolve) => {
+        previewing.push(resolve);
+        tell({ t: "preview", canvas: target }, target === null ? [] : [target]);
+      });
+    },
     frame(id, frame, at) {
       const flying = inFlight.get(id) ?? 0;
       if (flying >= IN_FLIGHT) {
@@ -273,57 +283,10 @@ const workerLink = async (
     stop: () => {
       for (const resolve of asked.values()) resolve(null);
       asked.clear();
+      for (const resolve of previewing.splice(0)) resolve(false);
       tell({ t: "stop" });
       // Le Worker se ferme lui-même après avoir rendu ses images ; filet.
       setTimeout(() => worker.terminate(), 1000);
-    },
-  };
-};
-
-/** Le cœur sur place, sur un canvas de la page (ou à elle). */
-const localLink = (
-  canvas: HTMLCanvasElement | OffscreenCanvas,
-  options: IMixerCoreOptions,
-  webgl1: boolean,
-  shown: boolean,
-  io: IEngineIo,
-): IEngineLink => {
-  const renderer = createRenderer(canvas, { webgl1 });
-  if (renderer === null) throw new MixerError("webgl");
-  const now = (): number => performance.now();
-  let mixer: IBrowserCore | null = null;
-  const outlets = createOutlets(
-    (frame, at) => io.output(frame, at),
-    epoch,
-    (on) => mixer?.want(on),
-  );
-  const core = browserCore(canvas, renderer, options, shown, now, {
-    state: (st) => io.state(st),
-    take: (t) => io.take(t),
-    output: (frame, at) => outlets.send(frame, at),
-  });
-  mixer = core;
-  return {
-    inWorker: false,
-    api: renderer.api,
-    add: (id) => core.core.add(id),
-    remove: (id) => core.core.remove(id),
-    frame: (id, frame, at) => core.frame(id, frame, at, now()),
-    want: (on) => outlets.setPage(on),
-    pipe: (k, port) => outlets.pipe(k, port),
-    unpipe: (k) => outlets.unpipe(k),
-    gesture: (g) => {
-      core.core.gesture(g);
-    },
-    stats: () =>
-      Promise.resolve({
-        ...core.stats(),
-        pageDropped: 0,
-        pipeDropped: outlets.dropped,
-      }),
-    stop: () => {
-      outlets.close();
-      core.stop();
     },
   };
 };
@@ -347,15 +310,19 @@ export async function createMixer(
     ...(options.durationS === undefined
       ? {}
       : { durationS: options.durationS }),
+    ...(options.stallS === undefined ? {} : { stallS: options.stallS }),
   };
   const webgl1 = options.webgl1 === true;
+  /** Les défauts dits par le cœur ; l'écran PRÊT branché (la PRÊTE vient alors à pleine cadence). */
+  const faults = new Map<string, Fault>();
+  let previewShown = false;
   let state = initialState(options);
   let outputs = 0;
   let pipes = 0;
   let closed = false;
   const listeners: {
     [K in keyof IMixerEvents]: Set<(value: IMixerEvents[K]) => void>;
-  } = { state: new Set(), take: new Set() };
+  } = { state: new Set(), take: new Set(), fault: new Set() };
   const feeds = new Set<(frame: VideoFrame, at: number) => void>();
   const io: IEngineIo = {
     state(s) {
@@ -364,6 +331,11 @@ export async function createMixer(
     },
     take(t) {
       for (const l of listeners.take) l(t);
+    },
+    fault(id, fault) {
+      if (fault === null) faults.delete(id);
+      else faults.set(id, fault);
+      for (const l of listeners.fault) l({ id, fault });
     },
     output(frame, at) {
       outputs++;
@@ -407,6 +379,7 @@ export async function createMixer(
         : typeof OffscreenCanvas !== "undefined"
           ? new OffscreenCanvas(width, height)
           : Object.assign(document.createElement("canvas"), { width, height });
+    const { localLink } = await import("./local");
     link = localLink(own, core, webgl1, own === display, io);
   }
   const engine = link;
@@ -460,13 +433,14 @@ export async function createMixer(
         // Lu à chaque image : l'état reçu, sans copie ni allocation.
         () =>
           state.program === id ||
-          (state.preview === id && state.position > 0) ||
+          (state.preview === id && (state.position > 0 || previewShown)) ||
           performance.now() - sentAt >= WARM_MS,
       );
       sources.set(id, source);
       // Une entrée déjà là change de source sans quitter l'antenne : sa
       // dernière image tient jusqu'à la première de la nouvelle (un zap).
-      if (previous === undefined) engine.add(id);
+      // Surveillée par le secours sauf un canvas (immobile sans être en défaut).
+      if (previous === undefined) engine.add(id, source.kind !== "canvas");
       else previous.stop();
     },
     remove(id) {
@@ -497,6 +471,13 @@ export async function createMixer(
     tally: (id) => tallyIn(state, id),
     share: (id) => shareIn(state, id),
     afvGain: (id) => afvGainIn(state, id),
+    fault: (id) => faults.get(id) ?? null,
+    async showPreview(canvas) {
+      if (closed) throw new MixerError("state");
+      const ok = await engine.preview(canvas);
+      previewShown = ok && canvas !== null;
+      return ok;
+    },
     stats: () => (closed ? Promise.resolve(null) : engine.stats()),
     on(type, listener) {
       const set: Set<(value: IMixerEvents[typeof type]) => void> =
@@ -512,6 +493,7 @@ export async function createMixer(
       feeds.clear();
       listeners.state.clear();
       listeners.take.clear();
+      listeners.fault.clear();
       engine.stop();
     },
   };

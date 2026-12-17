@@ -658,31 +658,31 @@ const gain = sw.afvGain("tv"); // le son qui suit l'image, à puissance constant
 
 ### Le son suit l'image (AFV) : le mélangeur mène la tranche
 
-Le mélangeur d'images calcule le gain (`afvGain(id)`), la console le porte (`channel.afv(gain)`) :
-la lib ne relie pas les deux — c'est à l'application de dire QUELLE tranche suit QUELLE image, et
-si elle la suit. Convention : la tranche et l'image portent le même `id`.
+Le mélangeur d'images calcule le gain (`afvGain(id)`), la console le porte (`channel.afv(gain)`).
+La lib ne sait pas QUELLE tranche suit QUELLE image : l'application le dit, par le même `id`
+pour la tranche et l'image. `followImage` (`nodefony/media/web/mixer`) fait la liaison : à
+chaque état, chaque tranche qui suit reçoit son gain, et seulement s'il a changé.
 
 ```ts
 import { afvDefault } from "nodefony/media/switcher";
+import { followImage } from "nodefony/media/web/mixer";
 
 // Par tranche à image : suit-elle l'image ? Un défaut par type, réglable (ADR D16).
-const follows = new Map([
+const follow = followImage(mixer, (id) => desk.channel(id), [
   ["tv", afvDefault("broadcast")],
   ["cam", afvDefault("voice")],
 ]);
-const last = new Map<string, number>();
-mixer.on("state", () => {
-  for (const [id, on] of follows) {
-    const gain = on ? mixer.afvGain(id) : 1;
-    if (last.get(id) === gain) continue; // l'état arrive à chaque image d'une transition
-    last.set(id, gain);
-    desk.channel(id).afv(gain);
-  }
-});
-// Ne plus la faire suivre : rendre le son, sans toucher au fader.
-follows.set("tv", false);
-desk.channel("tv").afv(1);
+follow.set("cam", true); // la webcam suit aussi
+follow.set("tv", false); // ne plus suivre : le son revient (afv(1)), le fader ne bouge pas
+follow.forget("cam"); // image retirée : sa tranche retrouve son son si elle suivait
+follow.stop(); // mélangeur fermé : chaque tranche menée retrouve son son
 ```
+
+`followImage(mixer, channel, initial?)` ne demande au mélangeur que `state` et `on("state")`
+(`IFollowSource`), et à la tranche que `afv(gain)` (`IFollowTarget`). `channel(id)` peut
+rendre `null` (pas de tranche : rien n'est appelé). La recette à la main, si l'application
+veut autre chose : `desk.channel(id).afv(on ? mixer.afvGain(id) : 1)` à chaque `state`, en
+n'appelant que si la valeur change.
 
 - **Le gain** : 1 à l'antenne, 0 hors antenne ; pendant une transition, sin / cos de la part
   (−3 dB chacune à mi-fondu, niveau perçu constant) ; le fondu au noir y est compris. Une image
@@ -705,7 +705,8 @@ desk.channel("tv").afv(1);
   N'appeler que si la valeur change : hors transition, l'état ne bouge pas et rien ne part au fil
   audio.
 - **Le fil** : `mixer.on("state")` arrive dans la page ; aucune boucle à tenir (pas de
-  `requestAnimationFrame`), donc rien ne tourne quand rien ne change.
+  `requestAnimationFrame`), donc rien ne tourne quand rien ne change. Preuves :
+  `tests/clientMediaFollowImage.test.ts`.
 
 ## `nodefony/media/web/mixer` — le compositeur d'images (WebGL, Worker)
 
@@ -727,14 +728,30 @@ await rec.start();
 mixer.close(); // rend Worker, contexte WebGL, images tenues
 ```
 
-| Export                                                                       | Ce que c'est                                                                                                                                                                             |
-| ---------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `createMixer(options?)`                                                      | `width`, `height` (1920 × 1080), `rate` (25), `transition`, `durationS`, `canvas`, `worker` (`true`), `webgl1` ; `MixerError` `unsupported` sans WebCodecs, `webgl`                      |
-| `IMixer`                                                                     | `add(id, source)` (un `id` présent : la source est REMPLACÉE, la dernière image tient), `remove`, gestes du `Switcher`, `state`, `tally`, `share`, `afvGain`, `on`, `stats()`, `close()` |
-| `mixer.output` (`IFrameFeed`)                                                | `width`, `height`, `subscribe(listener(frame, at))` (l'abonné FERME l'image ; `at` en ms de la page), `pipe(port)` (le canal direct vers un autre fil)                                   |
-| `fromVideo(video)`, `fromTrack(track)`, `fromCanvas(canvas)`                 | les sources ; une source non « origin-clean » est refusée à `add`                                                                                                                        |
-| `pipeSender(port)`, `pipeReceiver(port, onFrame)` (`engine/frames`, interne) | le protocole du canal direct : images TRANSFÉRÉES, 3 sans accusé au plus, dates en ms de l'époque Unix                                                                                   |
-| `IMixerStats`                                                                | `drawMs`, `outputMs`, `inMs`, `received`, `unseen`, `direct` (sorties en passage direct), `pageDropped`, `pipeDropped`                                                                   |
+| Export                                                                       | Ce que c'est                                                                                                                                                                                                                                            |
+| ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `createMixer(options?)`                                                      | `width`, `height` (1920 × 1080), `rate` (25), `transition`, `durationS`, `canvas`, `worker` (`true`), `webgl1`, `stallS` (2 : le secours) ; `MixerError` `unsupported` sans WebCodecs, `webgl`                                                          |
+| `IMixer`                                                                     | `add(id, source)` (un `id` présent : la source est REMPLACÉE, la dernière image tient), `remove`, gestes du `Switcher`, `state`, `tally`, `share`, `afvGain`, `fault(id)`, `showPreview(canvas)`, `on` (`state`, `take`, `fault`), `stats()`, `close()` |
+| `mixer.output` (`IFrameFeed`)                                                | `width`, `height`, `subscribe(listener(frame, at))` (l'abonné FERME l'image ; `at` en ms de la page), `pipe(port)` (le canal direct vers un autre fil)                                                                                                  |
+| `fromVideo(video)`, `fromTrack(track)`, `fromCanvas(canvas)`                 | les sources ; une source non « origin-clean » est refusée à `add`                                                                                                                                                                                       |
+| `pipeSender(port)`, `pipeReceiver(port, onFrame)` (`engine/frames`, interne) | le protocole du canal direct : images TRANSFÉRÉES, 3 sans accusé au plus, dates en ms de l'époque Unix                                                                                                                                                  |
+| `IMixerStats`                                                                | `drawMs`, `outputMs`, `inMs`, `received`, `unseen`, `direct` (sorties en passage direct), `pageDropped`, `pipeDropped`                                                                                                                                  |
+
+### Le secours et l'écran PRÊT : le mélangeur les tient
+
+- **Le secours** : chaque source d'image (vidéo, piste) est surveillée par un `Watchdog`
+  (`nodefony/media/switcher`) DANS le mélangeur — là où les images arrivent, sans un message
+  de plus. Pas d'image depuis `stallS` (2 s ; une source qui n'en a JAMAIS donné aussi, une
+  webcam qui ne démarre pas) : `on("fault", { id, fault: "stalled" })`, une fois ; à la
+  première image revenue, `fault: null`. `mixer.fault(id)` rend l'état. Un `fromCanvas`
+  n'est pas surveillé (une scène peut ne rien redessiner sans être en panne). Retirée : oubliée.
+- **L'écran PRÊT** : `await mixer.showPreview(canvas)` confie un 2ᵉ canvas au mélangeur, qui y
+  dessine la source en PRÊT à chaque image d'elle (le canvas est transféré au Worker : il ne
+  revient pas ; un canvas neuf pour un mélangeur neuf). `false` : pas de WebGL de plus —
+  l'application montre la source elle-même. `showPreview(null)` le rend. Coût : la PRÊTE est
+  décodée de toute façon (elle peut passer à l'antenne à tout instant) ; le rendu principal n'en
+  reçoit alors qu'une image par seconde (de quoi couper net), au lieu de chaque image.
+- Preuves : `tests/clientMediaMixer.test.ts` « le secours (sources surveillées) et l'écran PRÊT ».
 
 ## `nodefony/media/web/video` — le désentrelacement (WebGL)
 

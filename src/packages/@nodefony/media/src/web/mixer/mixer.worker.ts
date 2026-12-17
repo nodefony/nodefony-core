@@ -38,11 +38,21 @@ self.addEventListener("message", (e: MessageEvent<unknown>) => {
           post({ t: "refused", reason: "webgl" });
           return;
         }
-        mixer = browserCore(m.canvas, renderer, m.options, m.shown, now, {
-          output: (frame, at) => outlets.send(frame, at),
-          state: (state) => post({ t: "state", state }),
-          take: (take) => post({ t: "take", take }),
-        });
+        const webgl1 = m.webgl1;
+        mixer = browserCore(
+          m.canvas,
+          renderer,
+          m.options,
+          m.shown,
+          now,
+          {
+            output: (frame, at) => outlets.send(frame, at),
+            state: (state) => post({ t: "state", state }),
+            take: (take) => post({ t: "take", take }),
+            fault: (id, fault) => post({ t: "fault", id, fault }),
+          },
+          (canvas) => createRenderer(canvas, { webgl1 }),
+        );
         post({ t: "ready", api: renderer.api });
       } catch (err) {
         post({ t: "refused", reason: String(err) });
@@ -50,7 +60,10 @@ self.addEventListener("message", (e: MessageEvent<unknown>) => {
       return;
     }
     case "add":
-      mixer?.core.add(m.id);
+      mixer?.core.add(m.id, m.watched);
+      return;
+    case "preview":
+      post({ t: "previewed", ok: mixer?.preview(m.canvas) ?? false });
       return;
     case "remove":
       mixer?.core.remove(m.id);
