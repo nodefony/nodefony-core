@@ -45,6 +45,11 @@ export interface IRegieClock {
   graphAt(perfMs: number): number;
   /** Relève à la prochaine lecture (origine d'une prise, battement de son Worker). */
   invalidate(): void;
+  /**
+   * L'instant `performance` du dernier relevé (ms), NaN avant le premier : un
+   * relevé neuf se voit à ce qu'il change (le temps de régie, `web/regie`).
+   */
+  readonly at: number;
 }
 
 /** Marge de la sentinelle au-delà de la bande d'un paquet (s). */
@@ -96,6 +101,9 @@ function createRegieClock(ctx: AudioContext): IRegieClock {
       return graphS + (perfMs - atMs) / 1000;
     },
     invalidate,
+    get at() {
+      return atMs;
+    },
   };
 }
 

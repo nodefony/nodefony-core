@@ -3991,6 +3991,19 @@ tas sans pente nouvelle, `getOutputTimestamp` à 1 par seconde au plus.
    le fil de temps de la console et sa fenêtre (voir avant de corriger) ; la
    tuile du multiviewer vient avec l'étape « écrans » (master image dans sa
    fenêtre, en plein écran sur un second écran).
+   **2b-1 faite le 2026-12-18** : `createRegie` (entrée `web/regie`,
+   1,82 Ko) — la droite `régie(p) = r0 + (p − p0) × pente` battue par les
+   relevés de l'horloge partagée (lue toutes les 100 ms, relevé neuf au moins
+   une fois par seconde) ; glisser sous `max(3 ms, 4 σ)` (un quart de
+   l'écart, pente = régression de la dernière minute) ; calage confirmé au
+   relevé suivant (pris 100 ms plus tard) : la droite saute, la lecture est
+   tenue (jamais de recul), compté, journalisé et RECALAGE au-delà d'une
+   image ; ROUE LIBRE (suspendu, rien de sorti, plus rien ne sort depuis
+   2,5 s), le décalage absorbe le saut au retour ; RECALAGE tenu 3 s ;
+   journal de 256 lignes en temps de régie ; origine « départ », « heure du
+   jour » ou donnée (un réglage) ; `timecodeOf`. Reste : 2b-2, le mélangeur
+   battu par la droite (tics phasés sur les cases, `p` à l'instant de la
+   case) ; 2b-3, le fil de temps et sa fenêtre (maquette d'abord).
 3. Lib : gestes datés, son qui suit programmé ; l'application : SORTIE
    CALÉE et LANCER réécrits dessus.
 4. Timecode de régie à l'écran, puis LTC en sortie (essai réel avec une
