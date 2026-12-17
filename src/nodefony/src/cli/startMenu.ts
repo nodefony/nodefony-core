@@ -297,9 +297,9 @@ export const NPM_SCRIPT_CATALOG: readonly {
 }[] = [
   {
     script: "verify",
-    summary: "typecheck + lint + format + env + tests + build + doctor",
+    summary: "typecheck + lint + format + build + tests + env + doctor",
     group: "Qualité — la passe (npm run)",
-    when: "LA passe avant de dire « fait » : typecheck, lint, format:check, test, build, env:check, doctor, dans cet ordre. Les tests seuls ne typecheckent rien.",
+    when: "LA passe avant de dire « fait » : typecheck, lint, format:check, build, test, env:check, doctor, dans cet ordre. Les tests seuls ne typecheckent rien.",
   },
   {
     script: "test",

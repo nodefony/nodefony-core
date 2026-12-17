@@ -5362,7 +5362,10 @@ function runControllerScaffold(
       : null;
   const NOTES: Record<TControllerKindChoice, string[]> = {
     hello: [`GET  ${route}`, `WS   ${route}/echo`],
-    rest: [`REST ${route} (GET/POST) · ${route}/{id} (GET/PUT/PATCH/DELETE)`],
+    rest: [
+      `REST ${route} (GET/POST) · ${route}/{id} (GET/PUT/PATCH/DELETE)`,
+      `TEST tests/${kebab}-http.test.ts — \`npm run build && npx vitest run\` (harnais @nodefony/framework/testing : l'application servie sans port)`,
+    ],
     duplex: [
       `REST ${route} (GET/POST) · ${route}/{id} (GET/DELETE)`,
       `WS   ${route}/realtime (socket Nodefony — mêmes actions via socket.get/post/delete)`,

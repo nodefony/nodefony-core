@@ -318,8 +318,8 @@ routes auth` ne rend que les routes dont le chemin, le nom, le contrôleur, l'ac
 4. **Édite le moins possible**, et regroupe : toutes les modifications serveur d'une même
    fonctionnalité, PUIS un seul cycle de reconstruction. Le frontend passe en HMR, zéro
    redémarrage.
-5. **Prouve.** `npm run verify` — une seule commande : types, style, mise en forme,
-   `.env.example`, tests, build, câblage, dans cet ordre. Elle s'arrête au premier rouge, et
+5. **Prouve.** `npm run verify` — une seule commande : types, style, mise en forme, build,
+   tests, `.env.example`, câblage, dans cet ordre. Elle s'arrête au premier rouge, et
    **ce rouge est ta tâche suivante**. Il se CORRIGE, jamais ne se fait taire : aucun
    `eslint-disable`, `oxlint-disable`, `@ts-ignore` ni `@ts-expect-error` pour passer un gate.
    `doctor`, dernier maillon de `verify`, refuse une telle directive sans raison : `… -- raison`
@@ -330,6 +330,25 @@ routes auth` ne rend que les routes dont le chemin, le nom, le contrôleur, l'ac
 
 **Le point d'arrêt qu'on rate** : `npm test` seul ne prouve pas que ça compile — vitest
 n'inspecte aucun type. Une application peut être verte et ne pas compiler.
+
+**Éprouver une route HTTP sans serveur** — `@nodefony/framework/testing`. Le harnais démarre
+TON application dans le process du test, sans port, et lui fait servir de vraies requêtes
+HTTP/1.1 : routage, schémas, pare-feu, idempotence, plages d'octets — le pipeline de production.
+`create controller --kind rest` génère déjà ce test (`tests/<route>-http.test.ts`) : pars de lui.
+
+```ts
+const app = await createHttpHarness({ externalServices: false }); // beforeAll — UN par fichier
+const res = await app.request("GET", "/api/items/42");
+expect(res.status).toBe(404);
+await app.close(); // afterAll
+```
+
+- Il charge le **build** (`dist/`), comme le serveur : `npm run build` d'abord (`verify` le fait
+  dans le bon ordre). Un `dist` absent ou périmé est refusé en le disant — jamais un 404 muet.
+- `externalServices: false` : aucune connexion, stockages du framework en mémoire. Retire-le dès
+  que l'action lit la base. Pas de jar de cookies : `set-cookie` est rendu brut, rejoue-le.
+- Le test d'un module démarre l'application qui le charge (racine trouvée en remontant). ⚠️ Le
+  `dist` du MODULE n'est pas contrôlé : rebâtis-le après l'avoir modifié.
 
 ### Le poids du modèle est un CHOIX, et il est mesuré
 
@@ -482,7 +501,7 @@ widget vivant → [`references/ecran-vivant.md`](references/ecran-vivant.md).
 ## 10. Avant de dire « fait »
 
 ```bash
-npm run verify        # types, style, mise en forme, .env.example, tests, build, câblage
+npm run verify        # types, style, mise en forme, build, tests, .env.example, câblage
 npm run test:e2e      # boot réel + HTTP/WS — le gate LENT, hors `verify`
 ```
 
