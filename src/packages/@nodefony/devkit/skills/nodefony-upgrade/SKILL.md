@@ -133,7 +133,9 @@ puis la procédure de `nodefony-migrate-schema`.
   sécurité) ne t'atteignent que s'il est resté intact. Une base, des paquets système ou une cible
   se règlent SANS le retoucher — `--build-arg` ou `NF_IMAGE_TARGET`, `NF_IMAGE_PACKAGES`,
   `NF_IMAGE_NODE`, `NF_IMAGE_RUNTIME`, que compose et la CI relaient. Retouché, il est rapporté
-  `modified` et ne suit plus. Le gestionnaire se relit dans l'application (champ
+  `modified` et ne suit plus. Un `compose.yaml` ou une CI nés avant ce relais construisent la fin
+  par défaut quoi qu'on pose, sans erreur : `upgrade` les nomme sous « À trancher à la main »
+  avec le bloc à reporter, sans jamais les réécrire — ils appartiennent à l'application. Le gestionnaire se relit dans l'application (champ
   `packageManager`, sinon le verrou) : sans l'un ni l'autre, `upgrade` n'y touche pas.
 - **La grille de lint est en DEUX fichiers** (si `oxlint` est déclaré) : `nodefony.oxlintrc.json`
   = grille du framework, copie livrée, JAMAIS retouchée ; `.oxlintrc.json` = à l'application,
