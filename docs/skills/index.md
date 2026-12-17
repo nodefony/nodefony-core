@@ -189,7 +189,7 @@ source: "docs/skills/index.md"
     "meta": "🟢 conforme v1.1.0" },
   { "icon": "🔧", "title": "dev", "href": "nodefony-dev.md",
     "desc": "Conduit une tâche de développement de bout en bout dans une application Nodefony — comprendre le code en place, choisir la bonne façade, générer plutôt qu'écrire à la main, retrouver la référence installée qu'une recherche ordinaire ne voit pas, puis prouver que c'est fait — et se charge AVANT…",
-    "meta": "🟢 conforme v1.4.2 · ⚙️ 1 script · 📎 2 réf" },
+    "meta": "🟢 conforme v1.4.3 · ⚙️ 1 script · 📎 2 réf" },
   { "icon": "🔧", "title": "notification", "href": "nodefony-notification.md",
     "desc": "Envoie un message depuis une application Nodefony par `@nodefony/notification` : courriel (gabarit généré, traduit, contrôlé), notification dans l'application (`inApp`), messagerie d'équipe (`chat` : Slack, Teams, Discord), notification du navigateur (`webPush`, VAPID), SMS et poussée vers une…",
     "meta": "🟢 conforme v1.4.2 · ⚙️ 1 script · 📎 3 réf" },
@@ -219,7 +219,7 @@ source: "docs/skills/index.md"
 | [`nodefony-devkit-bench`](nodefony-devkit-bench.md) | 1.5.0 | 453 | 10 | 21 | ✅ |
 | [`nodefony-devops`](nodefony-devops.md) | 1.1.0 | 164 | 0 | 1 | ✅ |
 | [`nodefony-documentation`](nodefony-documentation.md) | 3.2.0 | 493 | 2 | 24 | ✅ |
-| [`nodefony-framework-dev`](nodefony-framework-dev.md) | 2.6.0 | 441 | 13 | 0 | ✅ |
+| [`nodefony-framework-dev`](nodefony-framework-dev.md) | 2.6.0 | 443 | 13 | 0 | ✅ |
 | [`nodefony-frontend-dev`](nodefony-frontend-dev.md) | 1.3.3 | 123 | 6 | 1 | ✅ |
 | [`nodefony-html-report`](nodefony-html-report.md) | — | 368 | 3 | 9 | ✅ |
 | [`nodefony-identifiers`](nodefony-identifiers.md) | 1.0.0 | 219 | 0 | 7 | ✅ |
@@ -246,7 +246,7 @@ source: "docs/skills/index.md"
 | [`nodefony-add-service`](nodefony-add-service.md) | — | 120 | 0 | 0 | ✅ |
 | [`nodefony-authentication`](nodefony-authentication.md) | 1.0.1 | 223 | 0 | 0 | ✅ |
 | [`nodefony-client`](nodefony-client.md) | 1.1.0 | 317 | 0 | 0 | ✅ |
-| [`nodefony-dev`](nodefony-dev.md) | 1.4.2 | 523 | 2 | 1 | ✅ |
+| [`nodefony-dev`](nodefony-dev.md) | 1.4.3 | 530 | 2 | 1 | ✅ |
 | [`nodefony-notification`](nodefony-notification.md) | 1.4.2 | 489 | 3 | 1 | ✅ |
 | [`nodefony-protect-route`](nodefony-protect-route.md) | — | 366 | 0 | 0 | ✅ |
 | [`nodefony-troubleshoot`](nodefony-troubleshoot.md) | 1.3.0 | 212 | 0 | 1 | ✅ |

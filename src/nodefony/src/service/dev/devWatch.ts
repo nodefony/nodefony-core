@@ -12,6 +12,7 @@
 import { EventEmitter } from "node:events";
 import { readdirSync, statSync, watch, type WatchEventType } from "node:fs";
 import path from "node:path";
+import { isServerSourcePath } from "../../kernel/checks/bundleSources";
 
 /** Dossier des modules locaux d'une application (`create module`). */
 export const APP_MODULES_DIR = "modules";
@@ -132,14 +133,16 @@ export function needsServerRestart(files: readonly string[]): boolean {
  *
  * Le superviseur ne surveille que le **serveur** : les sources client ont leur
  * propre boucle (HMR Vite), les artefacts (`dist`) sont produits par le build, et
- * les tests ne font pas partie du runtime.
+ * les tests ne font pas partie du runtime. Le verdict est celui de
+ * `kernel/checks/bundleSources.ts#isServerSourcePath` — la règle que `doctor`
+ * et le démarrage appliquent au même `dist`. Le watch en avait sa copie, en
+ * motifs de chemin : elle ignorait `nodefony/frontend/register…Entry.ts`, du
+ * code SERVEUR importé par `index.ts`, et l'éditer ne rebâtissait rien (#1288).
  *
- * ⚠️ Le piège que cette fonction referme : « frontend » est un RÔLE (le dossier
- * des sources SPA d'un module : `studio/frontend/`, `modules/x/frontend/`) **et**
- * un NOM DE PAQUET (`@nodefony/frontend`, le builder Vite — qui est du code
- * SERVEUR). Ignorer tout segment nommé `frontend` rendait le watch AVEUGLE sur
- * tout ce paquet : on l'éditait, il ne se passait rien, jamais. On n'exclut donc
- * le dossier `frontend` que lorsqu'il n'est PAS le paquet `@nodefony/frontend`.
+ * ⚠️ Le piège que la règle referme : « frontend » est un RÔLE (le dossier des
+ * sources SPA d'un module : `studio/frontend/`, `modules/x/frontend/`) **et** un
+ * nom de dossier SERVEUR (`nodefony/frontend/`, le paquet `@nodefony/frontend`).
+ * C'est le PARENT qui tranche (`bundleSources.ts#isClientSourceDir`).
  *
  * Fonction PURE (pas de fs) → testable sans watcher ni serveur.
  *
@@ -147,24 +150,11 @@ export function needsServerRestart(files: readonly string[]): boolean {
  * @param isFile - `true` si l'entrée est un fichier (un non-`.ts` est alors ignoré).
  */
 export function isIgnoredWatchPath(p: string, isFile = false): boolean {
-  // En tête : le cas le plus fréquent d'une rafale (`.js`/`.map` d'un build), sans regex.
+  // En tête : le cas le plus fréquent d'une rafale (`.js`/`.map` d'un build),
+  // sans découper le chemin.
   if (isFile && !p.endsWith(".ts")) return true;
-  if (IGNORED_WATCH_DIR.test(p)) return true;
-  if (CLIENT_SOURCES_DIR.test(p)) return true;
-  return TEST_SOURCE_FILE.test(p);
+  return !isServerSourcePath(p, isFile);
 }
-
-/**
- * Artefacts (`node_modules`, `dist`, `.git`), tests, et dossiers de TRAVAIL
- * (`tmp`, `var`) : réécrits en permanence par le runtime et les suites de tests,
- * ils ne contiennent aucune source. Les scanner n'apporte rien et coûte un
- * crash : sous Windows, lire un dossier en train d'être supprimé rend `EBUSY`.
- */
-const IGNORED_WATCH_DIR =
-  /(^|[/\\])(node_modules|dist|\.git|tests|tmp|var)([/\\]|$)/;
-/** Sources client d'un module (HMR Vite) — mais PAS le paquet `@nodefony/frontend`. */
-const CLIENT_SOURCES_DIR = /(^|[/\\])(?<!@nodefony[/\\])frontend([/\\]|$)/;
-const TEST_SOURCE_FILE = /\.(test|spec)\.ts$/;
 
 /**
  * Applique {@link isIgnoredWatchPath} à une entrée relative au projet ou absolue —

@@ -726,6 +726,21 @@ export function wrap(text: string, width: number, indent: string): string[] {
 }
 
 /**
+ * Le geste tel qu'on le copie : sans aucun accent grave.
+ *
+ * Un geste peut être suivi de prose (« `npm run build` dans le dépôt du
+ * framework ») ; ne retirer que les accents des BORDS y laissait celui du
+ * milieu, qui partait avec la commande copiée. La liste « À faire ensuite » et
+ * la ligne sous chaque problème le nettoyaient chacune à sa façon : UNE règle.
+ *
+ * @param action - le geste extrait par {@link splitAction}.
+ * @returns le geste nettoyé.
+ */
+export function actionCommand(action: string): string {
+  return action.replace(/`/gu, "").trim();
+}
+
+/**
  * Sépare le CONSTAT du GESTE dans un message qui porte les deux.
  *
  * Les contrôles écrivent « … → `npm run build` » : la flèche est le signe

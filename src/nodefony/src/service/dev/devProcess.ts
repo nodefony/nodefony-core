@@ -913,6 +913,19 @@ export function isPidAlive(pid: number): boolean {
 }
 
 /**
+ * Le PID du superviseur de développement de ce projet s'il est VIVANT, sinon
+ * `null` — constaté par son pidfile et un signal 0, jamais supposé. Un pidfile
+ * orphelin (superviseur tué) ne compte pas.
+ *
+ * @param cwd - racine du projet.
+ * @returns le PID vivant, ou `null`.
+ */
+export function liveSupervisorPid(cwd: string): number | null {
+  const pid = readSupervisorPid(cwd);
+  return pid !== null && isPidAlive(pid) ? pid : null;
+}
+
+/**
  * Nom d'image d'une ligne `tasklist /NH /FO CSV` — fonction PURE.
  *
  * `tasklist` sort `"node.exe","4212","Console","1","52 480 K"`, mais aussi, quand le

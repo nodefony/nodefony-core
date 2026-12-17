@@ -14,7 +14,7 @@ description: >
   est-il fini", "je ne trouve rien sur ce sujet", "ce n'est pas documenté", "je touche au
   frontend", "mon composant charge des données", "mon écran n'affiche rien".
 metadata:
-  version: 1.4.2
+  version: 1.4.3
 ---
 
 # nodefony-dev — développer dans cette application sans rien inventer
@@ -506,6 +506,13 @@ widget vivant → [`references/ecran-vivant.md`](references/ecran-vivant.md).
 npm run verify        # types, style, mise en forme, build, tests, .env.example, câblage
 npm run test:e2e      # boot réel + HTTP/WS — le gate LENT, hors `verify`
 ```
+
+`doctor` rougit « Fraîcheur du build » quand une source est plus récente que `dist/` : ce
+rouge dit VRAI — le runtime sert l'ancien code. Le geste dépend de qui tient le build, et le
+message le nomme. Sous `nodefony development`, le build suit chaque modification : un rouge
+qui PERSISTE veut dire un build en cours ou en échec — lis le terminal du serveur, ne lance pas
+un `npm run build` à côté du sien. Sans serveur de développement, rebâtis avant de conclure ou
+de déployer (`verify` le fait avant `doctor`).
 
 Ton diff change ce que le build produit (taille, dépendance, build plus lent) ? Chaque build
 écrit un rapport : lis [`references/rapport-de-build.md`](references/rapport-de-build.md) avant de

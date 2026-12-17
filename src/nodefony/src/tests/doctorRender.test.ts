@@ -523,6 +523,33 @@ describe("doctor — les gestes, dédoublonnés et copiables", () => {
     assert.equal(gestes[0]?.command, "npm run build");
   });
 
+  // Un geste suivi de prose (« `npm run build` dans le dépôt du framework ») :
+  // la liste des gestes et la ligne sous le problème le nettoyaient chacune à
+  // SA façon, et la liste gardait l'accent grave du milieu — copié avec la
+  // commande, il la cassait.
+  it("🔴 un geste suivi de prose sort SANS accent grave, dans la liste comme sous le problème", () => {
+    const r = rapport({
+      freshness: {
+        findings: [
+          {
+            kind: "framework-stale" as const,
+            message: "a → `npm run build` dans le dépôt du framework",
+          },
+        ],
+        notComparable: false,
+      },
+    });
+    assert.equal(
+      nextActions(r, [])[0]?.command,
+      "npm run build dans le dépôt du framework",
+    );
+    const lignes = renderReport(r, options())
+      .map(nu)
+      .filter((l) => l.includes("npm run build"));
+    assert.isNotEmpty(lignes);
+    for (const l of lignes) assert.notInclude(l, "`", l);
+  });
+
   it("les gestes des contrôles SAUTÉS y figurent aussi", () => {
     const r = horsApplication();
     const commandes = nextActions(

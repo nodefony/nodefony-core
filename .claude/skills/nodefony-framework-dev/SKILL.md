@@ -290,8 +290,10 @@ Pour un type tordu ou une signature `@types/node` exacte, `curl` la source brute
 - **🔒 Le serveur ÉCRIT dans les sources → SUSPENDRE le superviseur dev, sinon il se tue lui-même.**
   En dev, le `DevSupervisor` (process **parent**) watch `DEV_WATCH_PATHS` — `src/`, `nodefony/`,
   `config/`, `modules/` (modules locaux : rebâtis DANS leur dossier, l'app les charge par leur
-  `dist/`, cf `planStandaloneRebuild`), `index.ts`, `nodefony.config.ts`, `env.ts` (cf `isIgnoredWatchPath` : `node_modules`/`dist`/`tests`/`*.test.ts`/
-  non-`.ts`/`frontend` — sauf le paquet `@nodefony/frontend` — sont ignorés) et **redémarre l'enfant**
+  `dist/`, cf `planStandaloneRebuild`), `index.ts`, `nodefony.config.ts`, `env.ts` (verdict par chemin =
+  `kernel/checks/bundleSources.ts#isServerSourcePath`, LA règle que `doctor` et le démarrage appliquent
+  aussi : `node_modules`/`dist`/`tests`/`*.test.ts`/`.d.ts`/non-`.ts`/sources client `frontend/` —
+  sauf sous `nodefony/` ou `@nodefony/`, où c'est du code serveur — sont ignorés) et **redémarre l'enfant**
   à chaque `.ts` touché. Or certaines opérations SERVEUR écrivent précisément là : génération de code
   (`create module` depuis Studio), migration, installation d'un module. Le redémarrage tombe alors **au
   milieu** et **tue le `npm install` en cours** (le process npm est un enfant du serveur) → `node_modules`

@@ -35,6 +35,7 @@ import {
   summaryLine,
   wrap,
   splitAction,
+  actionCommand,
   highlightCode,
   stateSymbol,
   TITLES,
@@ -635,7 +636,7 @@ function actionLine(
   width: number,
 ): string[] {
   if (!action) return [];
-  const cleaned = action.replace(/`/gu, "").trim();
+  const cleaned = actionCommand(action);
   return wrap(cleaned, width - 10, "").map((l, i) =>
     i === 0
       ? `${BODY}${p.action("▸")} ${p.action(l)}`
@@ -673,7 +674,7 @@ export function nextActions(
   const actions: IAction[] = [];
   const seen = new Set<string>();
   const add = (command: string, why: string): void => {
-    const cleaned = command.replace(/^`|`$/gu, "").trim();
+    const cleaned = actionCommand(command);
     if (cleaned === "" || seen.has(cleaned)) return;
     seen.add(cleaned);
     actions.push({ command: cleaned, why: why });
