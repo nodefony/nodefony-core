@@ -4425,6 +4425,135 @@ mesure du PRÊT et des tranches.
 l'auteur du 2026-12-18) ; une étape, un module : veille, puis le calcul
 dans le cœur du mélangeur et ses tests, puis le panneau.
 
+### D21 — La tranche multicanale [proposé le 2026-12-18 ; à valider par l'auteur avant tout code]
+
+**Le besoin.** Deux sources ont plus de deux canaux qui doivent arriver
+chacun à SON enceinte : le son d'alignement d'un master 5.1 ou 7.1 (D19 : la
+séquence BLITS, UER Tech 3304 §4.1, ou la séquence multicanal de l'UER, §4.2,
+déjà calculées par `lineup`) et un fichier 5.1 ou 7.1 (tranche fichier,
+lecteur multipiste). BLITS ne sert qu'à vérifier chaque enceinte une à une :
+mélangé en stéréo, il ne prouve plus rien.
+
+**Le constat (code lu le 2026-12-18).**
+
+- `AudioGraph.attachSource` : toute source non `broadcast` sort par un
+  `GainNode` à **2 canaux `explicit`** ; `ISourceLayout.output` n'accepte que
+  `"mono"` ou `"stereo"` (`MediaGraphError` `unsupported`). Un fichier 5.1
+  est donc mélangé en stéréo dès l'entrée de sa tranche.
+- Une source `broadcast` n'a aucun nœud (sa sortie est sa source), son fader
+  et son mute sont des `GainNode` sans contrainte : ses N canaux passent. Mais
+  l'étage `route` du placement (D14, point 7) est un passage à **2 canaux** :
+  elle arrive sur la paire avant, mélangée.
+- `ChannelStrip` est construite pour la stéréo : somme et différence
+  ½(G ± D) (mono, dialogue), `StereoPannerNode` (balance),
+  `DynamicsCompressorNode` (nuit).
+
+**Ce que permet la norme** (Web Audio API 1.1, Editor's Draft du 17 novembre
+2026, copie `skill/references/w3c/webaudio.html`, tableaux « Property /
+Value » de chaque nœud) :
+
+| Nœud                                                                     | Canaux                                                                  | Dans une tranche à N canaux                   |
+| ------------------------------------------------------------------------ | ----------------------------------------------------------------------- | --------------------------------------------- |
+| `GainNode` (§1.20), `BiquadFilterNode` (§1.13), `WaveShaperNode` (§1.31) | `channelCountMode` `"max"` : autant que l'entrée                        | trim, coupe-bas, égaliseur, fader, mute, duck |
+| `DynamicsCompressorNode` (§1.19), `StereoPannerNode` (§1.30)             | « The channel count cannot be greater than two » (`NotSupportedError`)  | **non** : ni compresseur, ni balance          |
+| `PannerNode` (§1.27), `ConvolverNode` (§1.17)                            | deux au plus, même phrase                                               | un par canal (casque, ci-dessous)             |
+| `AnalyserNode` (§1.8)                                                    | mesure sur l'entrée **descendue en mono** (« Time-Domain Down-Mixing ») | un analyseur par canal, après un séparateur   |
+| `ChannelSplitterNode` (§1.15), `ChannelMergerNode` (§1.14)               | un canal par sortie, par entrée                                         | vu-mètres, routage canal par canal            |
+
+Et la descente 5.1 → stéréo de la norme (§4.5) : `L + √½·(C + SL)`,
+`R + √½·(C + SR)`, LFE omis, sans normalisation — exactement le
+`downmixMatrix` du modèle (D14 : ITU-R BS.775-3, tableau 2 ; pour le 7.1,
+que ni BS.775 ni §4.5 ne définissent, la règle du surround étendue).
+
+**Décision proposée.**
+
+1. **Une tranche est multicanale quand sa source déclare une disposition
+   nommée** (`"5.1"`, `"7.1"`, les tables de D14, ordre de la lib) :
+   `SourceSpec.layout` l'accepte, `ISourceLayout.output` la rend (lecture
+   seule). Un simple nombre de canaux sans disposition (une piste à 6
+   canaux d'ordre inconnu) reste mélangé en stéréo comme aujourd'hui [A] :
+   sans ordre établi, envoyer le canal 3 à l'enceinte 3 serait un hasard.
+2. **La chaîne garde N canaux de bout en bout**, chaque nœud en
+   `channelCount` N `"explicit"` (aucun mixage implicite, la règle de D14) :
+   gain d'entrée, coupe-bas, égaliseur 3 bandes (les mêmes filtres, appliqués
+   à chaque canal), fader, mute, duck. Mêmes rampes (D5), mêmes bornes.
+3. **Refusés, codés** (`MediaPolicyError` `channels`, un refus et non un
+   interdit) : balance, mono, dialogue, nuit, compresseur. La norme borne
+   leurs nœuds à deux canaux, et leurs formules (½(G ± D)) sont celles d'une
+   paire. Un compresseur LIÉ sur N canaux (une seule réduction pour tous,
+   sinon l'image bouge) demande un `AudioWorklet` : chantier à part [A].
+4. **Vu-mètres : un par canal**, par le séparateur de canaux comme ceux du
+   master (`meterChannels`), créés quand la tranche est affichée et rendus à
+   son retrait.
+5. **Vers le master, un étage `discrete`** (nouveau nom d'étage du
+   placement, à la place de `route`, `pan`, `place`), selon le mode
+   d'écoute :
+   - **enceintes, même disposition** : canal i vers enceinte i, par un
+     passage à N canaux `"discrete"` — l'identité, sans calcul ;
+   - **enceintes, autre disposition** (5.1 sur un ampli 7.1, ou l'inverse) :
+     chaque canal principal est un point à l'angle nominal de son enceinte
+     (tables de D14), placé par le VBAP de la lib sur les enceintes
+     présentes ; un point qui tombe sur une enceinte lui donne tout (gain 1),
+     donc la même disposition retrouve l'identité. Le LFE va au LFE, ou nulle
+     part si la disposition n'en a pas [A : c'est la règle de `downmixMatrix`] ;
+   - **stéréo** : la descente §4.5 (`downmixMatrix`) ;
+   - **casque** : à trancher (question 1).
+6. **Écoutes, envois, mix-minus et rendu stéréo parallèle restent
+   stéréo** (D14, choix 6 : PFL/AFL, auxiliaires, sorties en flux,
+   enregistrement « comme en mode stéréo ») : la tranche les nourrit par la
+   même descente `downmixMatrix`. Ce qu'on écoute en solo est donc ce qu'on
+   enregistre, comme pour les autres tranches.
+7. **Un `broadcast` multicanal (la mire)** ne gagne que le point 5 : aucun
+   traitement, fader et mute à N canaux, puis l'étage `discrete`.
+8. **La mire de la console suit le master** : 5.1 → BLITS (défaut, Tech 3304
+   §4.1 : « recommandé ») ou la séquence UER (§4.2) ; 7.1 → la séquence UER ;
+   stéréo et casque → R 49 stéréo. Un réglage sur la ligne « Mire » permet
+   d'en choisir une autre ; un changement de mode d'écoute remplace le son en
+   fondu (D5).
+
+**Ordre de réalisation** (chaque étape testée et mesurée avant la suivante) :
+
+1. Lib : `layout` nommé dans `SourceSpec`, `broadcast` à N canaux, étage
+   `discrete` (enceintes, même disposition et autre disposition ; stéréo par
+   `downmixMatrix`), vu-mètres par canal ; puis la mire BLITS / UER dans la
+   console. Banc : un BLITS joué en 5.1 relu canal par canal à la
+   destination.
+2. Lib : la tranche `music` à N canaux (point 2), les refus (point 3), les
+   écoutes et envois par la descente (point 6) ; puis le fichier 5.1/7.1 de
+   la console.
+3. Le casque, selon la réponse à la question 1.
+4. Docs : `api.md`, `MIGRATION.md`, skill ; budgets mesurés (`web`
+   25 Ko, `web/spatial` 6 Ko), un dépassement soumis à l'auteur.
+
+**Critères de test.** Hors ligne (`OfflineAudioContext`) : 5.1 sur 5.1 à
+0 dB, chaque canal identique à l'entrée (à l'arrondi flottant) et nul
+ailleurs ; 5.1 sur 7.1 et 7.1 sur 5.1, gains VBAP à puissance constante et
+LFE au LFE ; stéréo, les coefficients de §4.5 ; fader, mute et égaliseur
+appliqués à chaque canal à l'identique ; aucun saut (dérivée seconde, D5)
+aux changements de mode ; refus codés du point 3 ; une tranche retirée rend
+ses nœuds.
+
+**Questions ouvertes (à trancher par l'auteur).**
+
+1. **Le casque** : (a) des enceintes virtuelles — chaque canal principal par
+   un `PannerNode` HRTF à l'angle de son enceinte (5 en 5.1, 7 en 7.1 par
+   tranche : le coût est à mesurer) ; ou (b) la descente stéréo, comme le
+   rendu stéréo parallèle. Recommandé : (a) par défaut, (b) en réglage.
+2. **Le dialogue d'une tranche 5.1** : le relever ne se fait plus par
+   ½(G + D) mais sur le canal central seul — le garder sous ce nom, ou
+   plus tard.
+3. **Le placement d'une tranche multicanale** : fixe (chaque canal à son
+   enceinte), ou une rotation d'ensemble plus tard.
+
+**Écarté** : mélanger le multicanal en stéréo à l'entrée (ce que fait la lib
+aujourd'hui) ; une entrée directe du master réservée aux signaux de réglage
+(un chemin à part, sans tranche, inutile aux fichiers) ; laisser le
+navigateur faire la conversion (`channelInterpretation` `"speakers"`
+au-delà du 5.1 retombe sur `"discrete"`, D14).
+
+Maquette : `maquettes/tranche-multicanale.html` (ce n'est pas une
+spécification : la référence reste `ConsoleStrip.svelte`).
+
 ## Capture minimale de la voix (exigée par #624 pour la transcription, Epic #621) [conçu, non instruit ici]
 
 l'application d'origine n'a pas de micro en production. Cette section fixe l'emplacement et
