@@ -32,7 +32,7 @@ de 2018), **un** process, route de banc
 | Écho WebSocket 1:1                                | ≈ 40 000 (clair) à 56 000 (TLS) msg/s | messages reçus **et** renvoyés par seconde, à ELU 1                                   |
 | Diffusion à 100 abonnés                           | ≈ 307 000 livraisons/s                | une livraison = un message remis à un abonné ; c'est elle qui coûte, pas l'émission   |
 | HTTP/1.1, route triviale                          | ≈ 22 000 req/s (`wrk`, 64 connexions) | p99 ≈ 0,2 ms à vide — **ton** contrôleur, ta base et tes services dominent ce chiffre |
-| Mémoire au repos (RSS)                            | **à mesurer chez toi**                | dépend des modules chargés ; `docker stats` sur un conteneur prêt et sans trafic      |
+| Mémoire au repos (RSS)                            | **à mesurer chez toi** (§6)           | dépend des modules chargés ; l'application la décompose elle-même, sans redémarrer    |
 
 🔴 **Ce que ces constantes ne disent pas.** Une route réelle lit une base, signe un jeton, rend une
 vue : elle coûte dix à cent fois la route de banc. Le coût d'un **flux SSE** ouvert n'est pas
@@ -121,3 +121,34 @@ livraisons/s), 300 req/s. Ton application mesure `D_msg = 60 000`, `D_req = 1 50
 > Le CPU d'un conteneur additionne la boucle, le ramasse-miettes et les fils d'E/S : il surestime
 > un peu l'ELU. C'est sans gravité pour dimensionner — la marge `u = 0,6` le couvre — mais deux
 > mesures ne se comparent qu'avec le même instrument.
+
+## 6. Ce que pèse ta mémoire au repos — et pourquoi
+
+`RSS_repos` (§3) se lit sur **le serveur qui tourne**, sans le redémarrer : l'endpoint
+d'administration `GET /nodefony/kernel/api/memory` (rôle admin), l'invite du Deck en
+développement (`/inspect memory`), ou l'outil MCP `nodefony_inspect` avec le sujet `memory`.
+Lancé depuis un terminal, `npx nodefony inspect memory` mesure **sa propre** commande, pas le
+serveur — la sortie le dit.
+
+| Ligne de la sortie                        | Ce qu'elle dit                                                                                                                                    |
+| ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `RSS`                                     | ce que le système compte pour le processus : c'est ce chiffre que `limits.memory` doit couvrir                                                    |
+| `tas V8 utilisé / réservé`                | les objets JavaScript. Une fuite se lit sur l'**utilisé** dans le temps, jamais sur le rapport utilisé/réservé, que V8 garde toujours proche de 1 |
+| `Tas V8 par espace`                       | `old_space` grossit avec ce qui vit longtemps (caches, sessions en mémoire) ; `code_space` avec le code chargé                                    |
+| `RSS par zone` — binaire, `.so`           | le décor : le binaire de Node et ses bibliothèques, ≈ 40 à 50 Mo que l'on ne réduit pas                                                           |
+| `RSS par zone` — anonyme, `[heap]`        | le tas V8 et les allocateurs natifs. Un `[heap]` gros au repos, c'est de la mémoire native gardée après un pic (glibc ne la rend pas toujours)    |
+| `Fichiers chargés par paquet` (`modules`) | le CODE chargé, par paquet : où chercher un paquet chargé pour rien                                                                               |
+
+Linux seulement pour la répartition par zone (`/proc/self/smaps`) : ailleurs, la sortie dit que
+la capacité manque, et le reste reste exact.
+
+🔴 **Les fichiers par paquet ne disent pas ce qu'un module COÛTE.** Ils comptent le code ; ce
+qu'un module crée et fait tourner (supervision, historique, catalogue) ne s'impute pas à ses
+fichiers — mesuré sur une application réelle, l'écart va jusqu'à ×70. Le coût réel d'un module se
+mesure par **absence** : le même processus avec et sans lui (`policy: "dev"`, ou retiré du
+manifeste), **au même âge** de processus, `RSS` de part et d'autre. Le relevé `modules` bloque
+la boucle quelques dizaines de millisecondes : à la demande, jamais en sonde périodique.
+
+⚠️ **Pas d'instantané du tas sur un serveur de production pour « voir ».** Sous glibc, il gonfle le
+RSS jusqu'au redémarrage (mesuré : 147 → 302 Mo) et fige le processus le temps de l'écrire. C'est
+un geste de diagnostic, sur un exemplaire qu'on peut redémarrer ensuite.

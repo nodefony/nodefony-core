@@ -15,6 +15,10 @@ import {
 import { localOperatorCaller } from "../adminPlane/adminCaller";
 import { renderTable, type TableRow } from "../../cli/tableReport";
 import { shouldColorize, usableWidth } from "../checks/report";
+import {
+  isMemoryFootprint,
+  renderMemoryFootprint,
+} from "../../service/memoryFootprint";
 
 /**
  * `kernelEvent: "onPostReady"` — et pas `onReady`, malgré les apparences.
@@ -331,6 +335,12 @@ class Inspect extends Command {
     columns: number | undefined,
   ): string {
     const color = shouldColorize(process.env, Boolean(this.kernel?.isTTY));
+    if (
+      INSPECT_SUBJECTS[subject]?.render === "memory" &&
+      isMemoryFootprint(payload)
+    ) {
+      return renderMemoryFootprint(payload);
+    }
     if (Array.isArray(payload)) {
       if (payload.length === 0) {
         // 🔴 La SORTIE d'une commande ne passe pas par le journal.

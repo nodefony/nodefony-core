@@ -4,6 +4,9 @@ import { join } from "node:path";
 import { createRequire } from "node:module";
 import {
   GitService,
+  MEMORY_INCLUDES,
+  parseMemoryInclude,
+  readMemoryFootprint,
   getActiveLogDriver,
   listLogDrivers,
   Syslog,
@@ -967,6 +970,29 @@ export function createKernelAdminApi(kernel: IKernel): IAdminApi {
         // Identité git (branche + commit court) — lecture `.git`, sans spawn.
         git: GitService.read(),
       }),
+    },
+    {
+      path: "memory",
+      summary:
+        "Process memory breakdown — RSS, V8 heap spaces, mapped zones (Linux /proc/self/smaps); `?include=modules` adds loaded files per package",
+      // Le PRODUCTEUR est au cœur (`readMemoryFootprint`) : la CLI, l'invite du
+      // Deck et le MCP lisent ce même endpoint — une seule mesure, trois portes.
+      handler: async (request: IAdminRequest) => {
+        const include = parseMemoryInclude(request.query.include);
+        if (!include.ok) {
+          return {
+            status: 400,
+            body: {
+              error: `inclusion inconnue : ${include.unknown.join(", ")}`,
+              accepted: MEMORY_INCLUDES,
+            },
+          };
+        }
+        return readMemoryFootprint({
+          modules: include.modules,
+          serving: kernel.runProfile.servers,
+        });
+      },
     },
     {
       // Le PLAN de `scaffold:sync --update` : ce qui serait posé, rafraîchi,

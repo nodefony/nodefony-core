@@ -531,6 +531,28 @@ export type {
 export { RichProcessProbe } from "./service/cluster/richProcessProbe";
 export type { IProcessRich } from "./service/cluster/richProcessProbe";
 export {
+  MEMORY_INCLUDES,
+  MEMORY_ZONE_KINDS,
+  isMemoryFootprint,
+  packageFromNodeModules,
+  parseMemoryInclude,
+  readMemoryFootprint,
+  renderMemoryFootprint,
+  summarizeSmaps,
+} from "./service/memoryFootprint";
+export type {
+  IAnonymousMapping,
+  ILoadedModulesReport,
+  ILoadedPackage,
+  IMemoryFootprint,
+  IMemoryFootprintOptions,
+  IMemoryFootprintSources,
+  IMemoryZone,
+  IMemoryZonesReport,
+  ISmapsSummary,
+  MemoryZoneKind,
+} from "./service/memoryFootprint";
+export {
   setOrmHealthProvider,
   readOrmHealth,
   setOrmRichProvider,

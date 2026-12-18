@@ -41,8 +41,11 @@ export interface IInspectSubject {
    * qu'il veut des fiches, sinon le tableau retire cette colonne faute de
    * place — et il retire exactement ce qu'on venait lire. Les portes qui
    * rendent du JSON (MCP, `--json`) ignorent ce champ.
+   *
+   * `memory` : la répartition mémoire a son rendu propre (octets lisibles,
+   * zones, paquets) — un objet imbriqué brut y noierait le RSS.
    */
-  render?: "cards";
+  render?: "cards" | "memory";
 }
 
 /**
@@ -114,6 +117,15 @@ export const INSPECT_SUBJECTS: Record<string, IInspectSubject> = {
     namespace: "orm",
     path: "graph",
     summary: "graphe des entités et de leurs relations",
+  },
+  memory: {
+    namespace: "kernel",
+    path: "memory",
+    summary:
+      "mémoire du processus — RSS, tas V8 par espace, zones (Linux) ; `modules` : fichiers chargés par paquet",
+    // `inspect memory modules` : le relevé coûteux, à la demande seulement.
+    filter: "include",
+    render: "memory",
   },
   realtime: {
     namespace: "realtime",
