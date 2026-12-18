@@ -219,7 +219,7 @@ const workerLink = async (
           previewing.shift()?.(m.ok);
           return;
         case "output":
-          io.output(m.frame, page(m.at));
+          io.output(m.frame, page(m.at), m.repeat);
           return;
         case "took":
           inFlight.set(m.id, Math.max(0, (inFlight.get(m.id) ?? 0) - 1));
@@ -275,9 +275,10 @@ const workerLink = async (
         [frame],
       );
     },
-    want: (on) => tell({ t: "want", on }),
+    want: (on, repeats) => tell({ t: "want", on, repeats }),
     // Le port part au Worker : les images iront de lui au fil d'en face.
-    pipe: (k, port) => tell({ t: "pipe", n: k, port }, [port]),
+    pipe: (k, port, repeats) =>
+      tell({ t: "pipe", n: k, port, repeats }, [port]),
     unpipe: (k) => tell({ t: "unpipe", n: k }),
     gesture: (gesture) => tell({ t: "gesture", n: ++n, gesture }),
     clock: (perfMs, regieS, rate) =>
@@ -335,7 +336,13 @@ export async function createMixer(
   const listeners: {
     [K in keyof IMixerEvents]: Set<(value: IMixerEvents[K]) => void>;
   } = { state: new Set(), take: new Set(), fault: new Set() };
-  const feeds = new Set<(frame: VideoFrame, at: number) => void>();
+  /** Les abonnés de la page, et s'ils veulent les répétitions. */
+  const feeds = new Map<(frame: VideoFrame, at: number) => void, boolean>();
+  /** Ceux qui veulent les répétitions, comptés (pas de parcours à chaque image). */
+  let repeatFeeds = 0;
+  const wantNow = (): void => {
+    if (!closed) engine.want(feeds.size > 0, repeatFeeds > 0);
+  };
   const io: IEngineIo = {
     state(s) {
       const was = state;
@@ -357,16 +364,17 @@ export async function createMixer(
       else faults.set(id, fault);
       for (const l of listeners.fault) l({ id, fault });
     },
-    output(frame, at) {
+    output(frame, at, repeat) {
       outputs++;
-      if (closed || feeds.size === 0) {
+      let left = repeat ? repeatFeeds : feeds.size;
+      if (closed || left === 0) {
         frame.close();
         return;
       }
       // Chaque abonné a SA image (il la ferme) ; l'original va au dernier.
       // Un seul abonné (l'enregistreur, le cas courant) : sans clone.
-      let left = feeds.size;
-      for (const feed of feeds) feed(--left === 0 ? frame : frame.clone(), at);
+      for (const [feed, rep] of feeds)
+        if (rep || !repeat) feed(--left === 0 ? frame : frame.clone(), at);
     },
   };
 
@@ -414,18 +422,22 @@ export async function createMixer(
     output: {
       width,
       height,
-      subscribe(listener) {
-        feeds.add(listener);
-        if (feeds.size === 1) engine.want(true);
+      subscribe(listener, opts) {
+        const rep = opts?.repeats === true;
+        if (feeds.has(listener)) return () => undefined;
+        feeds.set(listener, rep);
+        if (rep) repeatFeeds++;
+        wantNow();
         return () => {
-          if (feeds.delete(listener) && feeds.size === 0 && !closed)
-            engine.want(false);
+          if (!feeds.delete(listener)) return;
+          if (rep) repeatFeeds--;
+          wantNow();
         };
       },
-      pipe(port) {
+      pipe(port, opts) {
         if (closed) throw new MixerError("state");
         const k = ++pipes;
-        engine.pipe(k, port);
+        engine.pipe(k, port, opts?.repeats === true);
         return () => {
           if (!closed) engine.unpipe(k);
         };

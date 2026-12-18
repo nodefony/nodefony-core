@@ -128,6 +128,14 @@ export interface IMp4CaptureOptions {
    * Ailleurs, et pour un canvas (lu à chaque image d'affichage) : `"display"`.
    */
   readonly videoFrames?: "auto" | "stream" | "display";
+  /**
+   * Un flux d'images (`IFrameFeed` : la sortie du mélangeur) : recevoir aussi
+   * ses images RÉPÉTÉES (une case comblée, ADR D18). Faux par défaut : la
+   * durée de l'image précédente s'allonge d'elle-même dans le MP4 (`trun`,
+   * ISO/IEC 14496-12), rien n'est encodé ni envoyé ; vrai : un fichier à
+   * cadence fixe, chaque répétition encodée.
+   */
+  readonly repeats?: boolean;
 }
 
 export interface IMp4CaptureResult {
@@ -900,7 +908,8 @@ export function createMp4Capture(options: IMp4CaptureOptions): IMp4Capture {
           graphAt(0) - performance.timeOrigin / 1000 - origin;
         const channel = new MessageChannel();
         pipe.open(channel.port2, k());
-        const stop = el.pipe(channel.port1);
+        // Ses répétitions selon `options.repeats` (IFeedOptions).
+        const stop = el.pipe(channel.port1, options);
         // Le battement relève l'horloge partagée (D18) : `k` est frais.
         const timer = setInterval(() => {
           resampleClock(ctx);
@@ -921,7 +930,7 @@ export function createMp4Capture(options: IMp4CaptureOptions): IMp4Capture {
           return;
         }
         encodeFrame(el, graphAt(at) - origin, undefined, frame);
-      });
+      }, options);
       return;
     }
     if (isVideo(el) && processor !== null && streamable(el)) {

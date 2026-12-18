@@ -4023,7 +4023,16 @@ tas sans pente nouvelle, `getOutputTimestamp` à 1 par seconde au plus.
    source est gardée (ni trou ni case en double à son retour). Une sortie
    menée par la source garde la date de son image (au plus une demi-case de
    sa case). `repeated` compté. Personne ne lit : rien de répété. Le
-   `HOLD_S` de l'enregistreur reste en filet. À mesurer : banc Safari (image
+   `HOLD_S` de l'enregistreur reste en filet. **Les répétitions, pour qui
+   les veut** (2026-12-18, tranché par Fable après le banc Safari : la TV
+   décodée n'y donne que ≈ 18,5 i/s, l'encodeur n'en tient que ≈ 22/s ;
+   chaque répétition encodée faisait jeter ≈ 3 images/s, 121 sur 40 s) :
+   `IFeedOptions.repeats` sur `subscribe` / `pipe`, faux par défaut ;
+   personne n'en veut, le cœur n'en fait aucune (ni clone, ni message) ;
+   l'enregistreur (`IMp4CaptureOptions.repeats`, faux) allonge l'image
+   précédente (`trun`) ; un bus à cadence fixe s'abonne avec. Banc Safari
+   au calme : 741 images, 0 sautée (avant mes ajouts : 765, 1) ; Chrome :
+   0 sautée. À mesurer : banc Safari (image
    arrêtée répétée, WebKit #335907), charge d'encodage Mac et Pi, tampons des
    sources. Reste : 2b-3, le fil de temps et sa fenêtre (maquette d'abord).
 

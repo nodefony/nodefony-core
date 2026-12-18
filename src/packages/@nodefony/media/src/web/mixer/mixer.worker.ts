@@ -21,10 +21,10 @@ const now = (): number => performance.timeOrigin + performance.now();
 let mixer: IBrowserCore | null = null;
 /** Les sorties : la page, et les canaux directs (le Worker d'encodage d'une prise). */
 const outlets = createOutlets(
-  (frame, at) => post({ t: "output", frame, at }, [frame]),
+  (frame, at, repeat) => post({ t: "output", frame, at, repeat }, [frame]),
   // L'horloge du Worker EST celle des canaux (l'époque).
   (at) => at,
-  (on) => mixer?.want(on),
+  (on, repeats) => mixer?.want(on, repeats),
 );
 
 self.addEventListener("message", (e: MessageEvent<unknown>) => {
@@ -46,7 +46,7 @@ self.addEventListener("message", (e: MessageEvent<unknown>) => {
           m.shown,
           now,
           {
-            output: (frame, at) => outlets.send(frame, at),
+            output: (frame, at, repeat) => outlets.send(frame, at, repeat),
             state: (state) => post({ t: "state", state }),
             take: (take) => post({ t: "take", take }),
             fault: (id, fault) => post({ t: "fault", id, fault }),
@@ -74,13 +74,13 @@ self.addEventListener("message", (e: MessageEvent<unknown>) => {
       post({ t: "took", id: m.id });
       return;
     case "want":
-      outlets.setPage(m.on);
+      outlets.setPage(m.on, m.repeats);
       return;
     case "clock":
       mixer?.core.clock(m.at, m.regieS, m.rate);
       return;
     case "pipe":
-      outlets.pipe(m.n, m.port);
+      outlets.pipe(m.n, m.port, m.repeats);
       return;
     case "unpipe":
       outlets.unpipe(m.n);

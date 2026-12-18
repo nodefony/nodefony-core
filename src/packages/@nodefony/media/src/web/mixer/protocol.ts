@@ -64,9 +64,14 @@ export type ToMixer =
       readonly rate: number;
     }
   /** La page lit-elle les images de sortie ? Sinon, aucune n'est tirée du canvas. */
-  | { readonly t: "want"; readonly on: boolean }
+  | { readonly t: "want"; readonly on: boolean; readonly repeats: boolean }
   /** Un canal direct vers un autre fil (`output.pipe`), désigné par `n`. */
-  | { readonly t: "pipe"; readonly n: number; readonly port: MessagePort }
+  | {
+      readonly t: "pipe";
+      readonly n: number;
+      readonly port: MessagePort;
+      readonly repeats: boolean;
+    }
   | { readonly t: "unpipe"; readonly n: number }
   | { readonly t: "stop" };
 
@@ -84,7 +89,13 @@ export type FromMixer =
       /** `pageDropped` est compté dans la page. */
       readonly stats: Omit<IMixerStats, "pageDropped">;
     }
-  | { readonly t: "output"; readonly frame: VideoFrame; readonly at: number }
+  | {
+      readonly t: "output";
+      readonly frame: VideoFrame;
+      readonly at: number;
+      /** Une case comblée : aux abonnés qui veulent les répétitions. */
+      readonly repeat: boolean;
+    }
   /** Une source surveillée entre en défaut, ou en sort. */
   | { readonly t: "fault"; readonly id: string; readonly fault: Fault }
   /** L'écran PRÊT a-t-il pu être branché ? */

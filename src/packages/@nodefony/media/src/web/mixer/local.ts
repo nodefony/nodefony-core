@@ -26,9 +26,9 @@ export const localLink = (
   const now = (): number => performance.now();
   let mixer: IBrowserCore | null = null;
   const outlets = createOutlets(
-    (frame, at) => io.output(frame, at),
+    (frame, at, repeat) => io.output(frame, at, repeat),
     epoch,
-    (on) => mixer?.want(on),
+    (on, repeats) => mixer?.want(on, repeats),
   );
   const core = browserCore(
     canvas,
@@ -39,7 +39,7 @@ export const localLink = (
     {
       state: (st) => io.state(st),
       take: (t) => io.take(t),
-      output: (frame, at) => outlets.send(frame, at),
+      output: (frame, at, repeat) => outlets.send(frame, at, repeat),
       fault: (id, f) => io.fault(id, f),
     },
     (target) => createRenderer(target, { webgl1 }),
@@ -52,8 +52,8 @@ export const localLink = (
     preview: (display) => Promise.resolve(core.preview(display)),
     remove: (id) => core.core.remove(id),
     frame: (id, frame, at) => core.frame(id, frame, at, now()),
-    want: (on) => outlets.setPage(on),
-    pipe: (k, port) => outlets.pipe(k, port),
+    want: (on, repeats) => outlets.setPage(on, repeats),
+    pipe: (k, port, repeats) => outlets.pipe(k, port, repeats),
     unpipe: (k) => outlets.unpipe(k),
     gesture: (g) => {
       core.core.gesture(g);

@@ -16,8 +16,8 @@ export interface IBrowserCore {
   /** Une image d'une source, envoyée à `sent` (ms, même horloge que `now`). */
   frame(id: string, frame: VideoFrame, at: number, sent: number): void;
   stats(): Omit<IMixerStats, "pageDropped" | "pipeDropped">;
-  /** Tirer une image de sortie à chaque dessin (quelqu'un la lit). */
-  want(on: boolean): void;
+  /** Tirer une image de sortie à chaque dessin (quelqu'un la lit) ; `repeats` : combler les cases sans image neuve (quelqu'un veut les répétitions). */
+  want(on: boolean, repeats: boolean): void;
   /**
    * L'écran PRÊT : un canvas (le sien, ou celui de la page transféré ici)
    * où le cœur montre la source PRÊTE ; `null` le débranche. Faux : pas de
@@ -34,7 +34,7 @@ export function browserCore(
   shown: boolean,
   now: () => number,
   io: {
-    output(frame: VideoFrame, at: number): void;
+    output(frame: VideoFrame, at: number, repeat: boolean): void;
     state(s: ISwitcherState): void;
     take(t: ITake): void;
     fault(id: string, fault: Fault): void;
@@ -49,7 +49,9 @@ export function browserCore(
   const transit = timings();
   let spent = 0;
   let wanted = false;
-  /** La dernière sortie, gardée (personne ne lit : aucune) pour combler une case. */
+  /** Quelqu'un veut les répétitions : le cœur comble les cases. */
+  let repeats = false;
+  /** La dernière sortie, gardée (personne ne veut de répétitions : aucune) pour combler une case. */
   let still: VideoFrame | null = null;
   const core = createMixerCore<VideoFrame>(
     {
@@ -75,9 +77,9 @@ export function browserCore(
       // Dans un Worker comme dans la page, la poignée d'un minuteur est un nombre.
       later: (fn, ms) => Number(setTimeout(fn, ms)),
       cancel: (handle) => clearTimeout(handle),
-      // Quelqu'un lit la sortie : le cœur comble les cases sans image neuve.
+      // Quelqu'un veut les répétitions : le cœur comble les cases sans image neuve.
       get wanted() {
-        return wanted;
+        return repeats;
       },
       output(at, direct, repeat) {
         // Personne ne la lit : la relire du GPU coûterait 9 à 13 ms dans
@@ -107,7 +109,7 @@ export function browserCore(
             from === null
               ? new VideoFrame(canvas, { timestamp: Math.round(at * 1000) })
               : from.clone();
-          if (repeat !== true) {
+          if (repeat !== true && repeats) {
             still?.close();
             still = frame.clone();
           }
@@ -116,7 +118,7 @@ export function browserCore(
           return;
         }
         out.add(performance.now() - t0);
-        io.output(frame, at);
+        io.output(frame, at, repeat === true);
       },
       state: (s) => io.state(s),
       take: (t) => io.take(t),
@@ -145,9 +147,10 @@ export function browserCore(
       outputMs: out.median,
       inMs: transit.median,
     }),
-    want(on) {
+    want(on, rep) {
       wanted = on;
-      if (on) return;
+      repeats = on && rep;
+      if (repeats) return;
       still?.close();
       still = null;
     },

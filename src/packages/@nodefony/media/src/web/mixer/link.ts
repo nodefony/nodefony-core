@@ -19,9 +19,10 @@ export interface IEngineLink {
   gesture(g: MixerGesture): void;
   /** La droite du temps de régie, `perfMs` sur l'horloge de la page. */
   clock(perfMs: number, regieS: number, rate: number): void;
-  want(on: boolean): void;
+  /** La page lit-elle les sorties, et les répétitions ? */
+  want(on: boolean, repeats: boolean): void;
   /** Un canal direct vers un autre fil (`output.pipe`), désigné par `n`. */
-  pipe(n: number, port: MessagePort): void;
+  pipe(n: number, port: MessagePort, repeats: boolean): void;
   unpipe(n: number): void;
   stats(): Promise<IMixerStats | null>;
   stop(): void;
@@ -32,5 +33,5 @@ export interface IEngineIo {
   take(t: ITake): void;
   fault(id: string, fault: Fault): void;
   /** Une image de sortie, datée sur l'horloge de la page (ms). */
-  output(frame: VideoFrame, at: number): void;
+  output(frame: VideoFrame, at: number, repeat: boolean): void;
 }

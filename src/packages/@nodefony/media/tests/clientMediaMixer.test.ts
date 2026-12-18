@@ -631,15 +631,20 @@ describe("mélangeur — les sorties (la page, les canaux directs)", () => {
   const outlets = () => {
     const page: string[] = [];
     const wants: boolean[] = [];
+    /** Quelqu'un veut-il les répétitions, à chaque changement. */
+    const reps: boolean[] = [];
     const o = createOutlets(
       (frame, at) => {
         page.push(`${as<FakeFrame>(frame).name}@${at}`);
         frame.close();
       },
       (at) => at + 1_000_000,
-      (on) => wants.push(on),
+      (on, repeats) => {
+        wants.push(on);
+        reps.push(repeats);
+      },
     );
-    return { o, page, wants };
+    return { o, page, wants, reps };
   };
 
   it("personne : l'image est fermée, et le mélangeur n'en tire plus", () => {
@@ -648,14 +653,14 @@ describe("mélangeur — les sorties (la page, les canaux directs)", () => {
     o.send(as<VideoFrame>(f), 40);
     expect(f.closed).toBe(true);
     expect(page).toEqual([]);
-    o.setPage(true);
-    o.setPage(false);
+    o.setPage(true, true);
+    o.setPage(false, false);
     expect(wants).toEqual([true, false]);
   });
 
   it("la page seule : l'image elle-même, sans copie", () => {
     const { o, page } = outlets();
-    o.setPage(true);
+    o.setPage(true, true);
     const f = new FakeFrame("f");
     o.send(as<VideoFrame>(f), 40);
     expect(page).toEqual(["f@40"]);
@@ -664,11 +669,11 @@ describe("mélangeur — les sorties (la page, les canaux directs)", () => {
 
   it("la page et deux canaux : une copie de la poignée par canal, l'original à la page ; la date des canaux sur l'époque", async () => {
     const { o, page, wants } = outlets();
-    o.setPage(true);
+    o.setPage(true, true);
     const c1 = channel();
     const c2 = channel();
-    o.pipe(1, c1.port1);
-    o.pipe(2, c2.port1);
+    o.pipe(1, c1.port1, true);
+    o.pipe(2, c2.port1, true);
     expect(wants).toEqual([true, true, true]);
     const got: string[] = [];
     for (const c of [c1, c2])
@@ -687,7 +692,7 @@ describe("mélangeur — les sorties (la page, les canaux directs)", () => {
   it("un canal seul : l'original y part (aucune copie) ; débranché, ses pertes restent comptées et le mélangeur s'arrête", () => {
     const { o, wants } = outlets();
     const c = channel();
-    o.pipe(1, c.port1);
+    o.pipe(1, c.port1, true);
     const frames = Array.from({ length: 5 }, (_, i) => new FakeFrame(`f${i}`));
     for (const f of frames) o.send(as<VideoFrame>(f), 0);
     expect(frames.every((f) => f.clones === 0)).toBe(true);
@@ -697,6 +702,40 @@ describe("mélangeur — les sorties (la page, les canaux directs)", () => {
     expect(o.dropped).toBe(2);
     expect(wants).toEqual([true, false]);
     expect(c.a.closed).toBe(true);
+  });
+
+  it("les répétitions ne vont qu'à qui les veut : l'enregistreur (sans) ne reçoit rien, le bus (avec) les reçoit ; personne n'en veut : le cœur n'en fait pas", async () => {
+    const { o, page, reps } = outlets();
+    const rec = channel();
+    const bus = channel();
+    o.pipe(1, rec.port1, false);
+    expect(reps.at(-1)).toBe(false);
+    o.pipe(2, bus.port1, true);
+    expect(reps.at(-1)).toBe(true);
+    const got: string[] = [];
+    pipeReceiver(rec.port2, (frame) => {
+      got.push(`rec:${as<FakeFrame>(frame).name}`);
+      frame.close();
+    });
+    pipeReceiver(bus.port2, (frame) => {
+      got.push(`bus:${as<FakeFrame>(frame).name}`);
+      frame.close();
+    });
+    const fresh = new FakeFrame("neuve");
+    const again = new FakeFrame("répétée");
+    o.send(as<VideoFrame>(fresh), 40);
+    o.send(as<VideoFrame>(again), 80, true);
+    await tick();
+    expect(got.toSorted()).toEqual(["bus:neuve", "bus:répétée", "rec:neuve'"]);
+    // La répétition n'avait qu'un destinataire : l'original, sans copie.
+    expect(again.clones).toBe(0);
+    expect(page).toEqual([]);
+    o.unpipe(2);
+    expect(reps.at(-1)).toBe(false);
+    // Plus personne n'en veut : une répétition est fermée sur place.
+    const none = new FakeFrame("seule");
+    o.send(as<VideoFrame>(none), 120, true);
+    expect(none.closed).toBe(true);
   });
 });
 
