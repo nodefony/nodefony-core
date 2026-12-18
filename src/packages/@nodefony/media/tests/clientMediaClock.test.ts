@@ -9,6 +9,7 @@ import {
   regieClockOf,
   resampleClock,
   SAMPLE_MS,
+  WARM_MS,
 } from "../src/web/engine/clock";
 import type { IMediaBus } from "../src/model/events";
 import {
@@ -20,7 +21,10 @@ import {
 /**
  * Un faux contexte : l'horloge audio avance avec `performance`, sans
  * dériver ; `currentTime` avance par paquets de `baseLatency`, comme dans
- * Chrome en `"playback"` (D18, banc refait).
+ * Chrome en `"playback"` (D18, banc refait), et précède la trame sortie de
+ * `baseLatency` + la latence RÉELLE de sortie (`pipe`, l'annoncée par
+ * défaut) — mesuré dans Chrome au Mac : 247,6 ms pour 5,8 + 242 annoncées
+ * (Bluetooth), 23,6 pour 5,3 + 18 (haut-parleurs).
  */
 class FakeCtx {
   now = 1000;
@@ -28,6 +32,8 @@ class FakeCtx {
   out = 5;
   baseLatency = 0.0213;
   outputLatency: number | undefined = 0.048;
+  /** La latence de sortie RÉELLE (s) ; `null` : l'annoncée. */
+  pipe: number | null = null;
   calls = 0;
   started = true;
   /** Suspendu : la sortie ne bouge plus, `getOutputTimestamp` rend le dernier couple. */
@@ -35,7 +41,7 @@ class FakeCtx {
   readonly listeners = new Map<string, () => void>();
   get currentTime(): number {
     const q = Number.isFinite(this.baseLatency) ? this.baseLatency : 0;
-    const t = this.out + q;
+    const t = this.out + q + (this.pipe ?? this.outputLatency ?? 0);
     return q > 0 ? Math.floor(t / q) * q : t;
   }
   getOutputTimestamp(): AudioTimestamp {
@@ -171,6 +177,64 @@ describe("horloge de la régie (D18, étape 2a)", () => {
     expect(graphTimeAt(ctx, f.now + 50)).toBeCloseTo(f.currentTime + 0.05, 9);
     graphTimeAt(ctx, f.now);
     expect(f.calls).toBe(2);
+  });
+
+  it("le flux de sortie qui se remplit (Bluetooth au démarrage) : l'écart MESURÉ, relevé toutes les WARM_MS ; l'annoncé et la période une fois d'accord", () => {
+    const ctx = asCtx(f);
+    // Chrome annonce déjà 240 ms ; l'écart réel n'en est qu'à 107.
+    f.outputLatency = 0.24;
+    f.pipe = 0.107;
+    const truth = (perfMs: number): number =>
+      f.out + f.baseLatency + (f.pipe ?? 0) + (perfMs - f.now) / 1000;
+    expect(Math.abs(graphTimeAt(ctx, f.now) - truth(f.now))).toBeLessThan(
+      f.baseLatency + 1e-9,
+    );
+    expect(f.calls).toBe(1);
+    // L'écart réel monte : relevé à WARM_MS, toujours juste au paquet près.
+    for (const pipe of [0.205, 0.249]) {
+      f.tick(WARM_MS);
+      f.pipe = pipe;
+      expect(Math.abs(graphTimeAt(ctx, f.now) - truth(f.now))).toBeLessThan(
+        f.baseLatency + 1e-9,
+      );
+    }
+    expect(f.calls).toBe(3);
+    // D'accord à un paquet près : l'annoncé, lisse, et la période revient.
+    f.pipe = null;
+    f.tick(WARM_MS);
+    expect(graphTimeAt(ctx, f.now)).toBeCloseTo(before(f, f.now), 9);
+    // Plus de relevé à WARM_MS : aucun pendant 750 ms (moins d'une période).
+    const calls = f.calls;
+    for (let i = 0; i < 15; i++) {
+      f.tick(WARM_MS);
+      graphTimeAt(ctx, f.now);
+    }
+    expect(f.calls).toBe(calls);
+  });
+
+  it("outputLatency non annoncée (0), sortie réelle de 80 ms : l'écart mesuré, relevé à la période une fois le désaccord installé", () => {
+    const ctx = asCtx(f);
+    f.outputLatency = undefined;
+    f.pipe = 0.08;
+    const truth = f.out + f.baseLatency + 0.08;
+    expect(Math.abs(graphTimeAt(ctx, f.now) - truth)).toBeLessThan(
+      f.baseLatency + 1e-9,
+    );
+    // Un désaccord qui dure une période : plus un remplissage, la période revient.
+    for (let i = 0; i < 20; i++) {
+      f.tick(WARM_MS);
+      graphTimeAt(ctx, f.now);
+    }
+    expect(f.calls).toBe(21);
+    const calls = f.calls;
+    for (let i = 0; i < 15; i++) {
+      f.tick(WARM_MS);
+      graphTimeAt(ctx, f.now);
+    }
+    expect(f.calls).toBe(calls);
+    expect(
+      Math.abs(graphTimeAt(ctx, f.now) - (f.out + f.baseLatency + 0.08)),
+    ).toBeLessThan(f.baseLatency + 1e-9);
   });
 
   it("outputLatency absente, baseLatency non finie : pas de NaN", () => {

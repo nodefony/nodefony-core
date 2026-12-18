@@ -398,7 +398,11 @@ interface IFakeContext {
 const fakeContext = (): IFakeContext => {
   const ctx: IFakeContext = {
     sampleRate: RATE,
-    currentTime: 0,
+    // Comme Chrome (mesuré, D18 amendé le 2026-12-19) : la trame calculée
+    // précède la trame sortie de `baseLatency` + `outputLatency`.
+    get currentTime() {
+      return clock.contextTime + ctx.baseLatency + ctx.outputLatency;
+    },
     baseLatency: 0.005,
     outputLatency: 0.015,
     state: "running",

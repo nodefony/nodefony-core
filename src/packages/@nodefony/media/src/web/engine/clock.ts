@@ -21,6 +21,21 @@
  * fois. L'écart dû à l'extrapolation est la dérive des quartz sur une
  * seconde : ≈ 18 µs au Mac (D18, banc refait).
  *
+ * Le flux de sortie qui se REMPLIT (démarrage, sortie changée) : Chrome y
+ * annonce déjà la latence finale (`outputLatency`) alors que l'écart réel
+ * entre la trame calculée (`currentTime`) et la trame sortie
+ * (`contextTime`) monte encore — mesuré au Mac, casque Bluetooth, Chrome :
+ * 240 ms annoncées dès 200 ms, écart réel 8 → 107 → 205 → 249 ms en
+ * 400 ms (stable ensuite, 248 ms pour 242 + 6 annoncées ; haut-parleurs :
+ * 23,6 ms pour 18 + 5,3). Un relevé fait là, gardé une période, poussait
+ * les images jusqu'à 200 ms trop tôt. Le relevé compare donc l'écart
+ * MESURÉ à l'écart ANNONCÉ : d'accord à un paquet près, l'annoncé (lisse) ;
+ * sinon le mesuré (juste au paquet près), et un nouveau relevé
+ * {@link WARM_MS} plus tard, jusqu'à l'accord. Un désaccord qui dure une
+ * période ({@link SAMPLE_MS}) n'est plus un remplissage : un navigateur qui
+ * n'annonce pas `outputLatency` (ou mal) reste sur l'écart mesuré, relevé
+ * à la période normale.
+ *
  * Un SAUT de l'horloge audio (rendu qui cale, silence, sortie changée) se
  * voit par une sentinelle sans allocation : l'écart entre la prédiction et
  * `currentTime`. `currentTime` avance par paquets (hypothèse : un paquet =
@@ -38,6 +53,8 @@ const outputs = (ctx: BaseAudioContext): ctx is AudioContext =>
 
 /** Une correspondance relevée au plus une fois par période (ms). */
 export const SAMPLE_MS = 1000;
+/** Tant que le flux de sortie se remplit (écart mesuré ≠ annoncé) : un relevé par … (ms). */
+export const WARM_MS = 50;
 
 /** L'horloge de la régie d'un contexte (ADR D18) : la lecture partagée. */
 export interface IRegieClock {
@@ -71,6 +88,8 @@ function createRegieClock(ctx: AudioContext): IRegieClock {
   let hi = 0;
   /** Largeur d'un paquet de `currentTime` plus la marge (s). */
   let band = 0;
+  /** Depuis quand l'écart mesuré et l'annoncé sont en désaccord (ms de `performance`) ; 0 : d'accord. */
+  let apart = 0;
   const invalidate = (): void => {
     dueMs = 0;
   };
@@ -91,12 +110,23 @@ function createRegieClock(ctx: AudioContext): IRegieClock {
         if (p <= 0) return ctx.currentTime + (perfMs - now) / 1000;
         // Absentes ou NaN (certains navigateurs) : 0, pas NaN.
         const base = ctx.baseLatency || 0;
-        const out = ctx.outputLatency || 0;
-        atMs = p;
-        graphS = (t.contextTime ?? 0) + base + out;
-        dueMs = now + SAMPLE_MS;
-        lo = hi = graphS + (now - p) / 1000 - ctx.currentTime;
+        const sent = t.contextTime ?? 0;
+        const told = base + (ctx.outputLatency || 0);
+        // L'écart réel, trame calculée − trame sortie, à l'instant `now`.
+        const seen = ctx.currentTime - sent - (now - p) / 1000;
         band = base + SLACK_S;
+        const settled = Math.abs(seen - told) <= band;
+        const lat = settled ? told : seen;
+        apart = settled ? 0 : apart || now;
+        atMs = p;
+        graphS = sent + lat;
+        // Un désaccord qui dure une période n'est plus un remplissage : le
+        // navigateur annonce mal (ou pas) sa latence — le mesuré, à la
+        // période normale.
+        dueMs =
+          now + (settled || now - apart >= SAMPLE_MS ? SAMPLE_MS : WARM_MS);
+        // L'écart prédiction − `currentTime` à cet instant.
+        lo = hi = lat - seen;
       }
       return graphS + (perfMs - atMs) / 1000;
     },

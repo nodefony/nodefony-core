@@ -3432,6 +3432,24 @@ un signal vidéo ; elle est respectée ici par la position, comptée en images.
    correspondance **une fois par seconde** et en déduit le temps de régie à
    chaque tic. Les règles (sauter ou glisser) sont dans « L'asservissement ».
    Le Switcher reçoit enfin l'horloge que son en-tête annonce.
+   **Amendé le 2026-12-19 — le flux de sortie qui se remplit.** Au démarrage
+   (et à un changement de sortie), Chrome annonce déjà la latence finale
+   (`outputLatency`) alors que l'écart réel `currentTime` − `contextTime`
+   monte encore. Mesuré au Mac, casque Bluetooth : 240 ms annoncées dès
+   200 ms, écart réel 8 → 107 → 205 → 249 ms en 400 ms, stable ensuite
+   (248 ms pour 242 + 6 annoncées ; haut-parleurs du Mac : 23,6 pour
+   18 + 5,3). Un relevé fait là, gardé une période, poussait l'image d'un
+   fichier jusqu'à 200 ms trop tôt (médiane −152 ms ; le banc
+   `clientMediaContainerChrome` rougissait sur une sortie Bluetooth). Le
+   relevé compare désormais l'écart MESURÉ à l'ANNONCÉ : d'accord à un
+   paquet près (`baseLatency` + 5 ms), l'annoncé, lisse ; sinon le mesuré,
+   juste au paquet près, et un relevé `WARM_MS` (50 ms) plus tard jusqu'à
+   l'accord. Un désaccord qui dure une période (1 s) n'est plus un
+   remplissage : un navigateur qui n'annonce pas `outputLatency` (ou mal)
+   reste sur le mesuré, relevé à la période normale. Après : médiane +2,7 ms, de −5,3 à +8 ms, sortie Bluetooth.
+   Reste hors de ce relevé, par définition : l'image est datée par le son
+   CALCULÉ ; la montrer quand le son est ENTENDU (250 ms plus tard en
+   Bluetooth) est le rôle de la sortie qui présente — chantier des sorties.
 4. **Des gestes datés** : `cut(at)`, `auto(at)` (en secondes de régie),
    exécutés **dans le Worker** (le banc : un minuteur de page ne tient pas).
    La position d'une transition se calcule depuis **l'instant de la case**

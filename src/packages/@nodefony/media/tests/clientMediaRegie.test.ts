@@ -31,8 +31,9 @@ class FakeCtx {
   /** Un relevé faux, une fois (s). */
   glitch = 0;
   readonly listeners = new Map<string, () => void>();
+  /** Comme Chrome (mesuré, D18 amendé le 2026-12-19) : sortie + `baseLatency` + `outputLatency`. */
   get currentTime(): number {
-    return this.out + this.baseLatency;
+    return this.out + this.baseLatency + this.outputLatency;
   }
   getOutputTimestamp(): AudioTimestamp {
     if (this.frozen !== null) return this.frozen;
