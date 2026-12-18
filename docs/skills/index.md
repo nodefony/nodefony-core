@@ -82,8 +82,8 @@ source: "docs/skills/index.md"
     "desc": "Kit debug runtime de Nodefony — à charger quand quelque chose vient de casser, pas pour concevoir. Codifie les recettes de diagnostic éprouvées : flake mémoire (l'isolation dit la vérité), vert en isolation et rouge en suite (ressource partagée, pas régression), qualifier une régression par une…",
     "meta": "🟢 conforme v1.2.0" },
   { "icon": "📈", "title": "load-test", "href": "nodefony-load-test.md",
-    "desc": "Charge, stress et DIMENSIONNEMENT HTTP/WebSocket de Nodefony : suites Vitest versionnées (non-régression, sondes de rupture derrière un flag) et une trentaine de scripts autonomes (plafond WS, débit, RPS, percentiles, capacité d'un pod, cluster).",
-    "meta": "🟢 conforme · ⚙️ 85 scripts · 📎 5 réf" },
+    "desc": "Charge, stress et DIMENSIONNEMENT HTTP/WebSocket de Nodefony : suites Vitest versionnées (non-régression, sondes de rupture) et des scripts autonomes (plafond WS, débit, RPS, percentiles, capacité d'un pod, cluster).",
+    "meta": "🟢 conforme · ⚙️ 86 scripts · 📎 5 réf" },
   { "icon": "🛰️", "title": "multipod-bench", "href": "nodefony-multipod-bench.md",
     "desc": "Monte un banc MULTI-PODS réel — plusieurs applications partageant un bus Redis — pour prouver un comportement cluster invisible aux tests unitaires : fan-out cross-pod, cloisonnement entre applications, injection depuis le bus, latence et débit de bout en bout.",
     "meta": "🟢 conforme · ⚙️ 17 scripts · 📎 2 réf" },
@@ -224,7 +224,7 @@ source: "docs/skills/index.md"
 | [`nodefony-html-report`](nodefony-html-report.md) | — | 368 | 3 | 9 | ✅ |
 | [`nodefony-identifiers`](nodefony-identifiers.md) | 1.0.0 | 219 | 0 | 7 | ✅ |
 | [`nodefony-inspect`](nodefony-inspect.md) | 1.1.0 | 323 | 0 | 2 | ✅ |
-| [`nodefony-load-test`](nodefony-load-test.md) | — | 484 | 5 | 85 | ✅ |
+| [`nodefony-load-test`](nodefony-load-test.md) | — | 496 | 5 | 86 | ✅ |
 | [`nodefony-migrate-schema`](nodefony-migrate-schema.md) | — | 15 | 0 | 0 | ✅ |
 | [`nodefony-multipod-bench`](nodefony-multipod-bench.md) | — | 153 | 2 | 17 | ✅ |
 | [`nodefony-release`](nodefony-release.md) | 2.4.1 | 468 | 1 | 2 | ✅ |

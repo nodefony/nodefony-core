@@ -32,7 +32,7 @@ de 2018), **un** process, route de banc
 | Écho WebSocket 1:1                                | ≈ 40 000 (clair) à 56 000 (TLS) msg/s | messages reçus **et** renvoyés par seconde, à ELU 1                                   |
 | Diffusion à 100 abonnés                           | ≈ 307 000 livraisons/s                | une livraison = un message remis à un abonné ; c'est elle qui coûte, pas l'émission   |
 | HTTP/1.1, route triviale                          | ≈ 22 000 req/s (`wrk`, 64 connexions) | p99 ≈ 0,2 ms à vide — **ton** contrôleur, ta base et tes services dominent ce chiffre |
-| Mémoire au repos (RSS)                            | **à mesurer chez toi** (§6)           | dépend des modules chargés ; l'application la décompose elle-même, sans redémarrer    |
+| Mémoire au repos (RSS)                            | ≈ 126 Mo à vide, **à mesurer** (§6)   | dépend des modules chargés ; l'application la décompose elle-même, sans redémarrer    |
 
 🔴 **Ce que ces constantes ne disent pas.** Une route réelle lit une base, signe un jeton, rend une
 vue : elle coûte dix à cent fois la route de banc. Le coût d'un **flux SSE** ouvert n'est pas
@@ -144,10 +144,22 @@ la capacité manque, et le reste reste exact.
 
 🔴 **Les fichiers par paquet ne disent pas ce qu'un module COÛTE.** Ils comptent le code ; ce
 qu'un module crée et fait tourner (supervision, historique, catalogue) ne s'impute pas à ses
-fichiers — mesuré sur une application réelle, l'écart va jusqu'à ×70. Le coût réel d'un module se
-mesure par **absence** : le même processus avec et sans lui (`policy: "dev"`, ou retiré du
-manifeste), **au même âge** de processus, `RSS` de part et d'autre. Le relevé `modules` bloque
-la boucle quelques dizaines de millisecondes : à la demande, jamais en sonde périodique.
+fichiers. Le coût réel d'un module se mesure par **absence** : le même processus avec et sans lui
+(`policy: "dev"`, ou retiré du manifeste), **au même âge** de processus, `RSS` de part et
+d'autre, et sur **plusieurs démarrages de chaque côté** (médiane de 5). Le relevé `modules`
+bloque la boucle quelques dizaines de millisecondes : à la demande, jamais en sonde périodique.
+
+🔴 **Une mesure unique de chaque côté ne tranche rien.** Sous glibc, la mémoire native qu'un pic
+laisse derrière lui reste comptée dans le RSS : sur un serveur réel, deux mesures isolées d'une même
+liste de modules ont différé de plus de 10 Mo — assez pour imputer à un module ce qui n'est que
+l'histoire du processus. Vécu : la console et
+`@nodefony/ai` ont d'abord été chiffrées à 37 Mo sur une mesure de chaque côté ; cinq démarrages
+de chaque côté, sans trafic, donnent ≈ 1,4 Mo.
+
+**Repère** — application `complete` générée, Node 26, Linux glibc x86_64, sans trafic, médiane de
+5 démarrages à 9 min : **≈ 126 Mo** de RSS, dont ≈ 48 Mo de tas V8. La console et `@nodefony/ai`,
+que le gabarit charge en production, en font ≈ 1,4 Mo. Ton application, ses modules et son trafic
+fixent le tien : ce repère dit l'ordre de grandeur du socle, pas ta limite.
 
 ⚠️ **Pas d'instantané du tas sur un serveur de production pour « voir ».** Sous glibc, il gonfle le
 RSS jusqu'au redémarrage (mesuré : 147 → 302 Mo) et fige le processus le temps de l'écrire. C'est

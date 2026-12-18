@@ -2,14 +2,15 @@
 name: nodefony-load-test
 description: >
   Charge, stress et DIMENSIONNEMENT HTTP/WebSocket de Nodefony : suites Vitest versionnées
-  (non-régression, sondes de rupture derrière un flag) et une trentaine de scripts autonomes
+  (non-régression, sondes de rupture) et des scripts autonomes
   (plafond WS, débit, RPS, percentiles, capacité d'un pod, cluster).
-  **À charger AVANT de lancer un de ces scripts** : le script produit un chiffre, c'est le protocole
+  **À charger AVANT d'en lancer un** : le script produit un chiffre, c'est le protocole
   qui en fait une mesure — décor requis, médiane de N runs, et les pièges qui ont déjà produit des
   chiffres faux (mesurer sous rafale ne mesure pas la latence, une variance ×3 ne tranche rien).
   Déclencheurs : "test de charge", "stress", "benchmark", "combien de connexions", "jusqu'à la
   rupture", "RPS", "latence p99", "est-ce que ça tient la charge ?", "combien de pods ?",
   "c'est plus rapide ?", "impact perf de ce changement ?", "mesurer avant/après",
+  "coût mémoire d'un module",
   "dimensionner", "pourquoi plus lent que X", "où part le CPU d'une requête", "profiler" —
   ces derniers : profil COMPARÉ (`profile-compare.sh`) AVANT tout audit de code. Profil
   d'une route → outil MCP `nodefony_profile_route`.
@@ -440,6 +441,18 @@ Trois choses que ce banc fait, et qu'il ne faut pas défaire :
 
 Ce banc élimine les fuites GROSSIÈRES. Il ne remplace pas une observation de plusieurs
 jours en production, et le dit dans sa propre sortie.
+
+## Ce qu'un module COÛTE en mémoire : par son ABSENCE — `scripts/module-absence.mjs`
+
+`inspect memory modules` compte le CODE d'un paquet, pas ce que le module crée et fait tourner. Le
+coût se lit en le retirant : `node …/scripts/module-absence.mjs --modules @nodefony/studio,@nodefony/ai`
+(docker, `npm run build` puis `npm run release:pack`) génère l'application hors du dépôt, bâtit une
+image Linux par variante (`base`, `without-<module>`, `without-all`), lance 5 démarrages
+**entrelacés** par variante et rend les médianes du RSS au repos (9 min).
+🔴 **Jamais une mesure par côté** : sous glibc, la mémoire native qu'un pic laisse reste dans le RSS,
+et deux mesures isolées d'une même liste de modules ont différé de plus de 10 Mo — Studio et `ai`
+ont été chiffrés 37 Mo ainsi, ≈ 1,4 Mo sur cinq démarrages. Sous ≈ 1 Mo (l'écart entre deux
+démarrages à vide), un gain n'est pas lisible. Au repos ne dit rien de l'usage.
 
 ## Publier les résultats (HTML) — et la question à poser AVANT
 

@@ -5,14 +5,14 @@ lang: fr
 audience: [developer]
 topic: skills
 status: stable
-updated: 2026-12-11
+updated: 2026-12-18
 generated: .claude/skills/nodefony-skill/scripts/skills-doc.mjs
 source: ".claude/skills/nodefony-load-test/SKILL.md"
 ---
 
 # `nodefony-load-test`
 
-> Charge, stress et DIMENSIONNEMENT HTTP/WebSocket de Nodefony : suites Vitest versionnées (non-régression, sondes de rupture derrière un flag) et une trentaine de scripts autonomes (plafond WS, débit, RPS, percentiles, capacité d'un pod, cluster).
+> Charge, stress et DIMENSIONNEMENT HTTP/WebSocket de Nodefony : suites Vitest versionnées (non-régression, sondes de rupture) et des scripts autonomes (plafond WS, débit, RPS, percentiles, capacité d'un pod, cluster).
 
 📍 [Documentation](../index.md) › [Outillage agents](../outillage-agents.md) › **nodefony-load-test**
 
@@ -28,21 +28,21 @@ source: ".claude/skills/nodefony-load-test/SKILL.md"
 | --- | --- |
 | Version | — (non versionné) |
 | Famille | Exécuter, diagnostiquer, mesurer |
-| Corps | 484 lignes |
-| Coût d'activation | ~7 879 tokens (le corps est chargé à l'invocation) |
-| Description | 1023 / 1024 caractères |
-| Déclencheurs | 16 |
+| Corps | 496 lignes |
+| Coût d'activation | ~8 108 tokens (le corps est chargé à l'invocation) |
+| Description | 1008 / 1024 caractères |
+| Déclencheurs | 17 |
 | Ressources `references/` | 5 page(s) |
-| Scripts | 85 |
+| Scripts | 86 |
 | Conformité | ✅ conforme au standard |
 
 ## Ce qu'il fait
 
-Charge, stress et DIMENSIONNEMENT HTTP/WebSocket de Nodefony : suites Vitest versionnées (non-régression, sondes de rupture derrière un flag) et une trentaine de scripts autonomes (plafond WS, débit, RPS, percentiles, capacité d'un pod, cluster). **À charger AVANT de lancer un de ces scripts** : le script produit un chiffre, c'est le protocole qui en fait une mesure — décor requis, médiane de N runs, et les pièges qui ont déjà produit des chiffres faux (mesurer sous rafale ne mesure pas la latence, une variance ×3 ne tranche rien).
+Charge, stress et DIMENSIONNEMENT HTTP/WebSocket de Nodefony : suites Vitest versionnées (non-régression, sondes de rupture) et des scripts autonomes (plafond WS, débit, RPS, percentiles, capacité d'un pod, cluster). **À charger AVANT d'en lancer un** : le script produit un chiffre, c'est le protocole qui en fait une mesure — décor requis, médiane de N runs, et les pièges qui ont déjà produit des chiffres faux (mesurer sous rafale ne mesure pas la latence, une variance ×3 ne tranche rien).
 
 ## Prérequis
 
-Ce que le décor doit fournir pour que ses scripts disent quelque chose : **serveur UP** · **redis** · **dist à jour (npm run build)** · **docker** · **base de données** · **dist à jour (npm run build) ; l'environnement (NODE_ENV** · **NF_*) vient de l'appelant**.
+Ce que le décor doit fournir pour que ses scripts disent quelque chose : **serveur UP** · **redis** · **dist à jour (npm run build)** · **docker** · **base de données** · **dist à jour (npm run build) ; l'environnement (NODE_ENV** · **NF_*) vient de l'appelant** · **docker démarré ; `npm run build` puis `npm run release:pack` (tarballs du jour) ; les variantes vivent ~hold s en parallèle (≈ 180 Mo chacune)**.
 
 ## Skills voisins
 
@@ -54,7 +54,7 @@ Ce skill en nomme d'autres — pour déléguer, ou pour dire ce qu'il ne fait pa
 
 Formulations qui doivent conduire à l'**invoquer** (et non à lire ses fichiers) :
 
-`test de charge` · `stress` · `benchmark` · `combien de connexions` · `jusqu'à la rupture` · `RPS` · `latence p99` · `est-ce que ça tient la charge ?` · `combien de pods ?` · `c'est plus rapide ?` · `impact perf de ce changement ?` · `mesurer avant/après` · `dimensionner` · `pourquoi plus lent que X` · `où part le CPU d'une requête` · `profiler`
+`test de charge` · `stress` · `benchmark` · `combien de connexions` · `jusqu'à la rupture` · `RPS` · `latence p99` · `est-ce que ça tient la charge ?` · `combien de pods ?` · `c'est plus rapide ?` · `impact perf de ce changement ?` · `mesurer avant/après` · `coût mémoire d'un module` · `dimensionner` · `pourquoi plus lent que X` · `où part le CPU d'une requête` · `profiler`
 
 ## Ce que contient le corps
 
@@ -68,6 +68,7 @@ Formulations qui doivent conduire à l'**invoquer** (et non à lire ses fichiers
 - 🚨 RÈGLE N°1 ter — la machine doit être CALME, et le thermal ne suffit pas
 - 🚨 RÈGLE N°2 — un banc e2e a un DÉCOR ; décor manquant ≠ échec
 - Chercher une FUITE : une PENTE, jamais un delta — `scripts/soak.mjs`
+- Ce qu'un module COÛTE en mémoire : par son ABSENCE — `scripts/module-absence.mjs`
 - Publier les résultats (HTML) — et la question à poser AVANT
 - Gotchas (vécus — ne pas réapprendre)
 - Références
@@ -140,6 +141,7 @@ script, donc toujours à jour après régénération.
 | `scripts/kill-guard.sh` | Garde de mise à mort des bancs — À SOURCER, jamais à exécuter. | — | — |
 | `scripts/log-sink-contention.mjs` | Microbench ISOLÉ du driver de sink de log (LB.W / axe W2). | — | `JSON_OUT` `LINES` `ONLY` `RUNS` `VARIANT` `WARMUP` `WID` `WORKERS` |
 | `scripts/machine-regime.sh` | RÉGIME MACHINE — l'état du processeur au moment d'une mesure. | `--format` | — |
+| `scripts/module-absence.mjs` | Banc — ce qu'un module COÛTE en mémoire, mesuré par son ABSENCE : la même application générée, construite en image Linux (glibc) avec et sans le module, N démarrages par variante, ENTRELACÉS, relevé au repos après un âge fixe. | `--build-arg` `--dir` `--env` `--env-file` `--exports` `--frontend` `--help` `--hold` `--label` `--lift` `--modules` `--name` `--no-audit` `--no-fund` `--no-git` `--no-install` `--preset` `--runs` `--yes` | — |
 | `scripts/native-sample.mjs` | Lit une capture `sample <pid> <s> -file <f>` (macOS) et rend le temps PROPRE du fil principal, par famille et par frame, en µs par requête — et, quand la table `perf.map` du process est posée à côté de la capture, QUI l'a payé : chaque échantillon natif est imputé à son premier ancêtre JavaScript. | `--accept-noise` `--cpu-prof` `--dir` `--perf-basic-prof` `--prof` | — |
 | `scripts/native-sample.test.mjs` | Éprouve le lecteur de captures `sample` (native-sample.mjs) sur une capture miniature écrite à la main : temps propre, nommage par perf.map, imputation au premier ancêtre JS, moyenne par camp. Un changement du format de `sample` ou de la table perf doit faire tomber ce test, pas fausser un banc en silence. npx vitest run .claude/skills/nodefony-load-test/scripts/native-sample.test.mjs | — | — |
 | `scripts/perf-campaign.sh` | Campagne de mesure PUBLIABLE, sans surveillance — la matière de `docs/performance/data/<version>.json`, rejouée au protocole de la dernière publication : trois paires de débit, le cas applicatif, et une tenue longue. | `--at` `--capacity` `--conn` `--http-path` `--json` `--minutes` `--only` `--out` `--porcelain` `--seconds` `--short` `--soak-min` `--tries` `--window` | `NF_PARITY_CAMPS` `ONLY` `SOAK_MIN` `TRIES` |
@@ -216,6 +218,7 @@ node .claude/skills/nodefony-load-test/scripts/idempotency-cluster-e2e.mjs
 node .claude/skills/nodefony-load-test/scripts/idempotency-postgres-e2e.mjs
 node .claude/skills/nodefony-load-test/scripts/idempotency-userland-e2e.mjs
 node .claude/skills/nodefony-load-test/scripts/log-sink-contention.mjs
+node .claude/skills/nodefony-load-test/scripts/module-absence.mjs --modules @nodefony/studio,@nodefony/ai
 node native-sample.mjs <capture> <rps>                      # un camp
 bash perf-campaign.sh [--at HH:MM] [--out DIR] [--soak-min 90] [--tries 3]
 node perf-compose.mjs --campaign tmp/perf-campaign-<date> \
@@ -332,6 +335,15 @@ node .claude/skills/nodefony-load-test/scripts/grpc-unary-overhead.mjs --runs 9 
 | `--serve-raw` | interne : démarre le serveur du camp adaptateur-nu |
 | `--load` | interne : processus client d'une passe sous charge |
 
+#### `scripts/module-absence.mjs`
+
+Produit : médianes par variante et écart à `base` sur la sortie ; détail `tmp/bench/module-absence-<label>.json`
+
+```bash
+node .claude/skills/nodefony-load-test/scripts/module-absence.mjs --modules @nodefony/studio,@nodefony/ai
+node .claude/skills/nodefony-load-test/scripts/module-absence.mjs --modules @nodefony/studio --runs 5 --hold 540 --label studio
+```
+
 #### `scripts/server-boot-bench.mjs`
 
 
@@ -355,14 +367,14 @@ node .claude/skills/nodefony-load-test/scripts/server-boot-bench.mjs 7 tmp/bench
 | --- | :---: | :---: | --- | --- |
 | name conforme et égal au dossier | ℹ️ normatif | ✅ |  | spec § name : 1-64 car., minuscules alphanumériques + `-`, ni au bord ni consécutifs, = nom du dossier |
 | en-tête analysable par un vrai parseur YAML | ℹ️ normatif | ✅ |  | spec § frontmatter : « YAML frontmatter » — un en-tête que YAML refuse n'est pas rendu par GitHub, alors que le parseur de l'agent, tolérant, l'accepte sans un mot |
-| description de 1 à 1024 caractères | ℹ️ normatif | ✅ | 1023 | spec § description : 1-1024 car., non vide (quoi + quand) |
+| description de 1 à 1024 caractères | ℹ️ normatif | ✅ | 1008 | spec § description : 1-1024 car., non vide (quoi + quand) |
 | aucun champ hors standard | ℹ️ normatif | ✅ |  | spec § frontmatter : seuls `name`, `description`, `license`, `compatibility`, `metadata`, `allowed-tools` (version → `metadata.version`) |
 | compatibility ≤ 500 caractères (si présent) | ℹ️ normatif | ✅ | absent | spec § compatibility : 1-500 car. si fourni |
 | dossier de ressources nommé `references/` | ℹ️ normatif | ✅ |  | spec § resources : le dossier de détail se nomme `references/` (pluriel) |
 | aucun renvoi vers un skill inexistant | projet | ✅ |  | Nodefony : un renvoi vers un skill fusionné/retiré envoie dans le vide |
 | aucun renvoi vers une ressource inexistante | projet | ✅ |  | Nodefony : un renvoi `references/x.md` vers un fichier absent envoie l'agent dans le vide |
 | aucun numéro de ticket dans la prose | projet | ✅ |  | Nodefony : un numéro d'issue est un pointeur MORT dans un skill — la règle s'y écrit intemporelle (anti-journal) |
-| corps < 500 lignes | recommandé | ✅ | 484 | best-practices : corps court (index) + détail en `references/` (divulgation progressive) |
+| corps < 500 lignes | recommandé | ✅ | 496 | best-practices : corps court (index) + détail en `references/` (divulgation progressive) |
 
 _Le validateur officiel `skills-ref validate` couvre les règles normatives ; ce gate y ajoute les contrôles projet et un rappel des recommandations._
 
