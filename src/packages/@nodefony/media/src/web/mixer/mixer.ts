@@ -89,6 +89,15 @@ export interface IMixer {
   setPreview(id: string): void;
   setTransition(kind: TransitionKind): void;
   setDuration(s: number): void;
+  /**
+   * Bat le mélangeur au temps de la régie (ADR D18) : la droite que rend
+   * `createRegie(ctx).onLine` (`nodefony/media/web/regie`) —
+   * `régie(p) = regieS + (p − perfMs) / 1000 × rate`, `p` en ms de
+   * `performance`. Les tics tombent sur ses cases, une transition finit sur
+   * la sienne ; le son perd du temps : l'image l'attend (tic tenu). `perfMs`
+   * NaN : l'horloge du système, comme sans régie.
+   */
+  clock(perfMs: number, regieS: number, rate: number): void;
 
   /** Le dernier état reçu. */
   readonly state: ISwitcherState;
@@ -271,6 +280,8 @@ const workerLink = async (
     pipe: (k, port) => tell({ t: "pipe", n: k, port }, [port]),
     unpipe: (k) => tell({ t: "unpipe", n: k }),
     gesture: (gesture) => tell({ t: "gesture", n: ++n, gesture }),
+    clock: (perfMs, regieS, rate) =>
+      tell({ t: "clock", at: epoch(perfMs), regieS, rate }),
     stats: () =>
       new Promise((resolve) => {
         const id = ++n;
@@ -471,6 +482,9 @@ export async function createMixer(
     fadeToBlack: () => engine.gesture({ g: "ftb" }),
     setPreview: (id) => engine.gesture({ g: "preview", id }),
     setTransition: (kind) => engine.gesture({ g: "transition", kind }),
+    clock: (perfMs, regieS, rate) => {
+      if (!closed) engine.clock(perfMs, regieS, rate);
+    },
     setDuration(s) {
       if (!Number.isFinite(s) || s <= 0)
         throw new RangeError(`durée de transition invalide : ${String(s)}`);

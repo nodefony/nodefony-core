@@ -17,6 +17,8 @@ export interface IEngineLink {
   remove(id: string): void;
   frame(id: string, frame: VideoFrame, at: number): void;
   gesture(g: MixerGesture): void;
+  /** La droite du temps de régie, `perfMs` sur l'horloge de la page. */
+  clock(perfMs: number, regieS: number, rate: number): void;
   want(on: boolean): void;
   /** Un canal direct vers un autre fil (`output.pipe`), désigné par `n`. */
   pipe(n: number, port: MessagePort): void;

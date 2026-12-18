@@ -122,8 +122,9 @@ describe("temps de la régie (D18, étape 2b)", () => {
     let n = 0;
     r.onLine(() => n++);
     run(10_000);
-    expect(n).toBeGreaterThanOrEqual(10);
-    expect(n).toBeLessThanOrEqual(11);
+    // Une tout de suite, puis une par relevé neuf.
+    expect(n).toBeGreaterThanOrEqual(11);
+    expect(n).toBeLessThanOrEqual(12);
   });
 
   it("un calage de 21 ms : suivi en moins de 1,2 s sans reculer, compté quand il a tenu, pas journalisé (sous une image)", () => {
@@ -266,6 +267,7 @@ describe("temps de la régie (D18, étape 2b)", () => {
     const r = open();
     let n = 0;
     r.onLine(() => n++);
+    n = 0;
     r.close();
     expect(stopped).toBe(true);
     expect(f.listeners.has("sinkchange")).toBe(false);

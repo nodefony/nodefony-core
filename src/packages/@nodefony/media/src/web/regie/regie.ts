@@ -97,7 +97,7 @@ export interface IRegie {
   info(): IRegieInfo;
   /** Le journal, du plus ancien au plus récent ({@link JOURNAL_SIZE} lignes au plus). */
   journal(): IRegieEvent[];
-  /** La droite (`régie(p) = regieS + (p − perfMs) / 1000 × rate`), à chaque changement. */
+  /** La droite (`régie(p) = regieS + (p − perfMs) / 1000 × rate`) : tout de suite, puis à chaque changement. */
   onLine(
     fn: (perfMs: number, regieS: number, rate: number) => void,
   ): () => void;
@@ -465,6 +465,9 @@ export function createRegie(
     journal: () => log.map((e) => ({ at: e.at, kind: e.kind, ms: e.ms })),
     onLine(f) {
       lines.add(f);
+      // La droite courante d'abord : un abonné tardif (le mélangeur ouvert
+      // après le son) n'attend pas le relevé suivant.
+      f(p0, r0, rate);
       return () => lines.delete(f);
     },
     onState(f) {

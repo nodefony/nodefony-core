@@ -76,6 +76,9 @@ self.addEventListener("message", (e: MessageEvent<unknown>) => {
     case "want":
       outlets.setPage(m.on);
       return;
+    case "clock":
+      mixer?.core.clock(m.at, m.regieS, m.rate);
+      return;
     case "pipe":
       outlets.pipe(m.n, m.port);
       return;

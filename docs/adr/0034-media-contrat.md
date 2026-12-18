@@ -4001,9 +4001,18 @@ tas sans pente nouvelle, `getOutputTimestamp` à 1 par seconde au plus.
    image ; ROUE LIBRE (suspendu, rien de sorti, plus rien ne sort depuis
    2,5 s), le décalage absorbe le saut au retour ; RECALAGE tenu 3 s ;
    journal de 256 lignes en temps de régie ; origine « départ », « heure du
-   jour » ou donnée (un réglage) ; `timecodeOf`. Reste : 2b-2, le mélangeur
-   battu par la droite (tics phasés sur les cases, `p` à l'instant de la
-   case) ; 2b-3, le fil de temps et sa fenêtre (maquette d'abord).
+   jour » ou donnée (un réglage) ; `timecodeOf`. **2b-2 faite le 2026-12-18** :
+   `IMixer.clock(perfMs, regieS, rate)` reçoit la droite (trois nombres,
+   message `clock` au Worker ; la console la branche sur `regie.onLine`, qui
+   donne la droite courante dès l'abonnement) ; le tic `k` tombe à l'instant
+   de la case `k / cadence` de la régie, la transition s'y calcule (un AUTO
+   d'une seconde = 25 images) ; une case passée de moins d'une demi-période
+   compte encore (le glissement d'une droite ne saute rien) ; le son perd du
+   temps : tic TENU (image répétée, jamais de recul, au plus 1 s, au-delà la
+   grille repart) ; il en gagne : cases sautées ; `held` / `skipped`
+   comptés dans les stats du cœur ; sans régie, rien ne change. Worker du
+   mélangeur 6,06 Ko (budget 6,5 Ko, accord de l'auteur). Reste : 2b-3, le
+   fil de temps et sa fenêtre (maquette d'abord).
 
    **Banc Pi 3, le 2026-12-18** [Chromium 156, kiosque, sortie HDMI par
    PipeWire, 48 kHz, paquets de 1024 échantillons] :

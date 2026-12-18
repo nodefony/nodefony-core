@@ -56,6 +56,13 @@ export type ToMixer =
       readonly gesture: MixerGesture;
     }
   | { readonly t: "stats"; readonly n: number }
+  /** La droite du temps de régie (`IMixerCore.clock`), `at` en ms d'époque. */
+  | {
+      readonly t: "clock";
+      readonly at: number;
+      readonly regieS: number;
+      readonly rate: number;
+    }
   /** La page lit-elle les images de sortie ? Sinon, aucune n'est tirée du canvas. */
   | { readonly t: "want"; readonly on: boolean }
   /** Un canal direct vers un autre fil (`output.pipe`), désigné par `n`. */

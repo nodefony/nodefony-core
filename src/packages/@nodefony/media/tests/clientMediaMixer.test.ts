@@ -864,3 +864,103 @@ describe("mélangeur — l'entrée d'une `<video>` (origine)", () => {
     expect(got).toHaveLength(1); // arrêtée : plus rien
   });
 });
+
+describe("mélangeur — battu par le temps de régie (D18, étape 2b-2)", () => {
+  /** Les instants des sorties menées par l'horloge (aucune source ne donne d'image). */
+  const ticks = (
+    b: ReturnType<typeof bench>,
+    from: number,
+    to: number,
+  ): number[] => {
+    b.outputs.length = 0;
+    b.advance(to);
+    return b.outputs.filter((t) => t > from);
+  };
+
+  it("sans régie : rien ne change (une période après l'autre, sur l'horloge du cœur)", () => {
+    const b = bench();
+    b.advance(1000);
+    expect(b.core.stats).toMatchObject({ skipped: 0, held: 0 });
+  });
+
+  it("les tics tombent sur les cases de la régie, à sa phase et à sa dérive", () => {
+    // Un fondu au noir de 30 s : l'horloge mène, chaque tic dessine.
+    const b = bench({ durationS: 30 });
+    b.core.add("a");
+    b.core.gesture({ g: "ftb" }); // le fondu au noir : l'horloge mène, chaque tic dessine
+    // La régie vaut 7,013 s à 0 ms, et sa carte son dérive de +100 ppm.
+    b.core.clock(0, 7.013, 1.0001);
+    const out = ticks(b, 0, 2000);
+    // Case k (k / 25 s de régie) ↔ instant (k / 25 − 7,013) / 1,0001 s.
+    for (const t of out.slice(1, 20)) {
+      const k = Math.round((7.013 + (t / 1000) * 1.0001) * 25);
+      expect(Math.abs(t - ((k / 25 - 7.013) / 1.0001) * 1000)).toBeLessThan(
+        1e-6,
+      );
+    }
+    expect(b.core.stats).toMatchObject({ skipped: 0, held: 0 });
+  });
+
+  it("une transition finit sur sa case : AUTO d'une seconde, la dernière image de mélange sur une case", () => {
+    const b = bench({ durationS: 1 });
+    b.core.add("a");
+    b.core.add("b");
+    b.core.clock(0, 3.017, 1);
+    b.advance(100);
+    b.core.gesture({ g: "auto" });
+    b.draws.length = 0;
+    b.advance(1500);
+    const mixes = b.draws.filter((d) => d.b !== null).map((d) => d.position);
+    // 25 images de mélange au plus, positions croissantes, la dernière à 1 ou presque.
+    expect(mixes.length).toBeGreaterThanOrEqual(24);
+    expect(mixes.length).toBeLessThanOrEqual(26);
+    expect(mixes.every((p, i) => i === 0 || p > (mixes[i - 1] ?? 0))).toBe(
+      true,
+    );
+  });
+
+  it("le son perd 120 ms : le tic est tenu (l'image l'attend), jamais en arrière ; il gagne 120 ms : des cases sautées", () => {
+    // Un fondu au noir de 30 s : l'horloge mène, chaque tic dessine.
+    const b = bench({ durationS: 30 });
+    b.core.add("a");
+    b.core.gesture({ g: "ftb" });
+    b.core.clock(0, 10, 1);
+    b.advance(1000);
+    // La droite recule de 120 ms (trois cases) : la prochaine case attend.
+    b.core.clock(1000, 10.88, 1);
+    const held = ticks(b, 1000, 1300);
+    expect(held[0]).toBeGreaterThanOrEqual(1120);
+    expect(b.core.stats.held).toBe(1);
+    // Puis elle avance de 120 ms : trois cases sautées, une seule fois.
+    b.core.clock(1300, 11.18 + 0.12, 1);
+    b.advance(1600);
+    // Trois cases de son gagné, quatre selon la phase de la case en attente.
+    expect(b.core.stats.skipped).toBeGreaterThanOrEqual(3);
+    expect(b.core.stats.skipped).toBeLessThanOrEqual(4);
+  });
+
+  it("un recul de plus d'une seconde : la grille repart au lieu de figer l'image", () => {
+    // Un fondu au noir de 30 s : l'horloge mène, chaque tic dessine.
+    const b = bench({ durationS: 30 });
+    b.core.add("a");
+    b.core.gesture({ g: "ftb" });
+    b.core.clock(0, 10, 1);
+    b.advance(1000);
+    b.core.clock(1000, 8, 1);
+    const out = ticks(b, 1000, 1200);
+    expect(out.length).toBeGreaterThanOrEqual(4);
+  });
+
+  it("une nouvelle droite chaque seconde (le glissement du bruit) : ni case sautée, ni tenue", () => {
+    // Un fondu au noir de 30 s : l'horloge mène, chaque tic dessine.
+    const b = bench({ durationS: 30 });
+    b.core.add("a");
+    b.core.gesture({ g: "ftb" });
+    for (let s = 0; s < 10; s++) {
+      b.core.clock(s * 1000, 5 + s + (s % 2 ? 0.0004 : -0.0004), 1);
+      b.advance((s + 1) * 1000);
+    }
+    const { skipped, held } = b.core.stats;
+    expect({ skipped, held }).toEqual({ skipped: 0, held: 0 });
+  });
+});

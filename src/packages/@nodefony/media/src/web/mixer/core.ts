@@ -149,6 +149,10 @@ export interface IMixerCoreStats {
   readonly ticked: number;
   /** Tics en retard de plus d'une demi-période. */
   readonly lateTicks: number;
+  /** Battu par le temps de régie : cases sautées (le son a gagné du temps, ou un tic très en retard). */
+  readonly skipped: number;
+  /** Battu par le temps de régie : tics tenus (le son a perdu du temps, l'image l'attend). */
+  readonly held: number;
 }
 
 export interface IMixerCore<F extends ICoreImage> {
@@ -162,6 +166,14 @@ export interface IMixerCore<F extends ICoreImage> {
   preview(screen: ICorePreview<F> | null): void;
   /** Le défaut d'une source (`null` : aucun, ou non surveillée). */
   fault(id: string): Fault;
+  /**
+   * La droite du temps de régie (ADR D18, `createRegie` de `web/regie`) :
+   * `régie(t) = regieS + (t − at) / 1000 × rate`, `at` sur l'horloge du cœur
+   * (ms). Les tics tombent alors sur les cases de la régie (`k / cadence`),
+   * et une transition se calcule à l'instant de sa case. `at` NaN : l'horloge
+   * du cœur seule, comme sans régie.
+   */
+  clock(at: number, regieS: number, rate: number): void;
   readonly state: ISwitcherState;
   /** Images de sortie faites. */
   readonly outputs: number;
@@ -195,6 +207,9 @@ type Mutable<T> = { -readonly [K in keyof T]: T[K] };
  * l'horloge du mélangeur prend le relais.
  */
 const STALL_PERIODS = 2.5;
+
+/** Un tic tenu (le son a perdu du temps) au plus tant de ms : au-delà, la grille de régie repart. */
+const HOLD_MAX_MS = 1000;
 
 export function createMixerCore<F extends ICoreImage>(
   host: IMixerCoreHost<F>,
@@ -237,6 +252,14 @@ export function createMixerCore<F extends ICoreImage>(
   let stopped = false;
   let next = host.now();
   let timer = -1;
+  // La droite du temps de régie (`clock`) ; NaN : sans régie.
+  let lineAt = Number.NaN;
+  let lineS = 0;
+  let lineRate = 1;
+  /** La dernière case de régie servie par un tic. */
+  let cellK = -Infinity;
+  let skipped = 0;
+  let held = 0;
   /** Le dessin, réutilisé (voir `ICoreRenderer`). */
   const scene: Mutable<IDraw> = {
     a: null,
@@ -389,25 +412,52 @@ export function createMixerCore<F extends ICoreImage>(
     slots.forEach(check);
   };
 
+  /** L'instant (ms, horloge du cœur) de la case `k` de la régie. */
+  const cell = (k: number): number =>
+    lineAt + ((k / rate - lineS) / lineRate) * 1000;
+  /**
+   * Le prochain tic : sur la case suivante de la régie (une case passée de
+   * moins d'une demi-période compte encore : le glissement d'une droite au
+   * ras d'une case ne la saute pas), ou une période plus loin sans régie. Une
+   * case ne recule jamais (le son a perdu du temps : le tic est TENU, l'image
+   * répétée — au plus {@link HOLD_MAX_MS}, au-delà la grille repart) ; un
+   * retard ne se rattrape pas en rafale (cases sautées).
+   */
+  const plan = (now: number): void => {
+    if (Number.isNaN(lineAt)) {
+      next += period;
+      if (now - next > period) next = now + period;
+      return;
+    }
+    let k =
+      Math.floor((lineS + ((now - lineAt) / 1000) * lineRate) * rate - 0.5) + 1;
+    if (k <= cellK) {
+      const wait = cell(cellK + 1) - now;
+      if (wait <= HOLD_MAX_MS) k = cellK + 1;
+      // Plus d'une case et demie d'attente : vraiment tenu.
+      if (wait > 1.5 * period) held++;
+    } else if (cellK > -Infinity) skipped += k - cellK - 1;
+    cellK = k;
+    next = cell(k);
+  };
+
   const tick = (): void => {
     if (stopped) return;
     const now = host.now();
     if (now - next > period / 2) lateTicks++;
-    sw.tick(sec(now));
+    // L'instant de la case (battu par la régie), sauf tic très en retard.
+    const at = Number.isNaN(lineAt) || now - next > period / 2 ? now : next;
+    sw.tick(sec(at));
     watch(now);
-    if (dirty && tickDraws(now)) {
+    if (dirty && tickDraws(at)) {
       // L'horloge reprend la main (d'une source, ou après un long silence) :
       // la grille se cale sur ses tics — calée sur la phase de la source, un
       // tic près d'une demi-case retomberait dans la case servie (sauté).
-      if (leader !== null || now - lastOut > STALL_PERIODS * period)
-        anchor(now);
+      if (leader !== null || at - lastOut > STALL_PERIODS * period) anchor(at);
       leader = null;
-      if (render(now)) ticked++;
+      if (render(at)) ticked++;
     }
-    // Le tic suivant, sur la grille de la cadence ; un retard de plus d'une
-    // période (fil occupé, onglet bridé) ne se rattrape pas en rafale.
-    next += period;
-    if (now - next > period) next = now + period;
+    plan(now);
     timer = host.later(tick, Math.max(0, next - now));
   };
 
@@ -542,6 +592,20 @@ export function createMixerCore<F extends ICoreImage>(
       target?.show(shownPreview);
     },
     fault: (id) => faults.get(id) ?? null,
+    clock(at, regieS, k) {
+      if (stopped) return;
+      lineAt = at;
+      lineS = regieS;
+      lineRate = k;
+      if (timer === -1) return;
+      // Le tic en attente se replace sur la nouvelle droite : sa case servie
+      // plus tôt, plus tard (tenue), ou sautée.
+      host.cancel(timer);
+      const now = host.now();
+      cellK--;
+      plan(now);
+      timer = host.later(tick, Math.max(0, next - now));
+    },
     get state() {
       return sw.state;
     },
@@ -551,7 +615,17 @@ export function createMixerCore<F extends ICoreImage>(
     get stats() {
       const received: Record<string, number> = {};
       for (const [id, slot] of slots) received[id] = slot.received;
-      return { received, unseen, warmed, direct, led, ticked, lateTicks };
+      return {
+        received,
+        unseen,
+        warmed,
+        direct,
+        led,
+        ticked,
+        lateTicks,
+        skipped,
+        held,
+      };
     },
     stop() {
       if (stopped) return;
