@@ -43,7 +43,7 @@ class VideoController extends Controller {
   private async mediaFile(name: string): Promise<string> {
     const file = path.join(this.mediaDir, name);
     const found = await stat(file).catch(() => null);
-    if (found === null || !found.isFile()) {
+    if (!found?.isFile()) {
       throw new HttpError(`vidéo « ${name} » absente de media/`, 404);
     }
     return file;

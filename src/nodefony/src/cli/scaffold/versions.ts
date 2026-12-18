@@ -84,7 +84,13 @@ export const SCAFFOLD_VERSIONS: Record<string, string> = {
   oxlint: "^1.98.0",
   // Les règles TYPÉES d'oxlint (`typeAware` du gabarit `.oxlintrc.json`) :
   // sans ce paquet, `npm run lint` sort en erreur « Failed to find tsgolint ».
-  "oxlint-tsgolint": "^7.0.2009",
+  // Plage TILDE, pas caret : la 7.1.2000 prête à un membre REDÉCLARÉ la
+  // dépréciation de son membre de base (oxc-project/tsgolint#1616). Avec le
+  // `code` que Nodefony ajoute, déprécié, à `Error`, toute lecture de `.code`
+  // sur une erreur qui le redéclare (`ConnectError`, une interface `ICoded…`)
+  // devenait rouge, et une application neuve échouait à son propre lint (#1332).
+  // Repasser en caret quand une 7.1 corrigée est publiée.
+  "oxlint-tsgolint": "~7.0.2009",
   prettier: "^3.10.3",
   rolldown: "^1.5.0",
   typescript: "^6.0.3",
