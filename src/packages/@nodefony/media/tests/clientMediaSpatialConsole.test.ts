@@ -13,13 +13,17 @@ import { afterEach, describe, expect, expectTypeOf, it, vi } from "vitest";
 import { MediaPolicyError } from "../src/model/policy";
 import { LOUDNESS } from "../src/model/loudness";
 import {
+  SPEAKER_LAYOUTS,
   SpatialError,
+  discreteRoute,
   downmixMatrix,
   loudnessWeights,
   stereoPair,
   stereoPan,
+  vbapGains,
 } from "../src/model/spatial";
 import type {
+  ISourcePosition,
   ISpeaker,
   ListeningMode,
   StageShape,
@@ -1960,5 +1964,333 @@ describe("console spatialisée — troisième relecture", () => {
         },
       ),
     ).toBe("front{}");
+  });
+});
+
+// ── D21 : la tranche multicanale (étape 1 : un `broadcast` 5.1 ou 7.1) ──
+
+/** Une fréquence par canal, pour lire chaque canal dans un mélange (le LFE grave). */
+const TONES: Readonly<Record<"5.1" | "7.1", readonly number[]>> = {
+  "5.1": [300, 500, 700, 50, 900, 1100],
+  "7.1": [300, 500, 700, 50, 900, 1100, 1300, 1500],
+};
+
+/** Un tampon à N canaux lu dès t = 0 : la fréquence `hz[c]` au canal c, à `dbfs`. */
+function playerN(
+  ctx: BaseAudioContext,
+  hz: readonly number[],
+  seconds: number,
+  dbfs: number | readonly number[] = -20,
+): AudioBufferSourceNode {
+  const buffer = ctx.createBuffer(hz.length, Math.round(SR * seconds), SR);
+  hz.forEach((f, c) => {
+    const level = typeof dbfs === "number" ? dbfs : (dbfs[c] ?? -20);
+    buffer.getChannelData(c).set(sine(f, level, seconds, SR));
+  });
+  const node = ctx.createBufferSource();
+  node.buffer = buffer;
+  node.start();
+  return node;
+}
+
+/** Le programme multicanal `id` : un `broadcast` à la disposition nommée. */
+function program(
+  s: IScene,
+  layout: "5.1" | "7.1",
+  seconds: number,
+  id = "mire",
+): IConsoleChannel {
+  return s.desk.addChannel(id, {
+    node: playerN(s.ctx, TONES[layout], seconds),
+    kind: "broadcast",
+    layout,
+  });
+}
+
+/** Niveau (dB) de la fréquence `hz` au canal `x`, en régime établi. */
+const toneDb = (x: Float32Array | undefined, hz: number): number =>
+  db(ampIn(x, hz, 0.2, 0.4));
+
+/**
+ * Chaque canal principal de la source, posé à son azimut par VBAP sur le
+ * mode : le niveau attendu de chaque fréquence à chaque sortie.
+ */
+function expectVbap(
+  x: Float32Array[],
+  source: "5.1" | "7.1",
+  mode: ListeningMode & { mode: "speakers" },
+): void {
+  const hz = TONES[source];
+  for (const s of SPEAKER_LAYOUTS[source]) {
+    if (s.lfe) continue;
+    const g = vbapGains(s.azimuth, mode.layout);
+    let power = 0;
+    g.forEach((v, c) => {
+      power += v * v;
+      const got = toneDb(x[c], hz[s.channel] ?? 0);
+      if (v < 1e-6) expect(got).toBeLessThan(-100);
+      else expect(got).toBeCloseTo(-20 + db(v), 1);
+    });
+    expect(power).toBeCloseTo(1, 9);
+  }
+}
+
+describe("D21 — tranche multicanale : la matrice (pur)", () => {
+  it("5.1 sur 5.1 : l'identité, LFE au LFE ; 360° = 0°", () => {
+    const r = discreteRoute("5.1", FIVE_ONE);
+    expect(r.mains).toEqual([0, 1, 2, 4, 5]);
+    expect(r.targets).toEqual([0, 1, 2, 4, 5]);
+    expect([r.lfe, r.lfeTo]).toEqual([3, 3]);
+    const g = r.gains(0, new Float64Array(25));
+    for (let i = 0; i < 5; i++)
+      for (let j = 0; j < 5; j++)
+        expect(g[i * 5 + j]).toBeCloseTo(i === j ? 1 : 0, 12);
+    const turned = Array.from(r.gains(360, new Float64Array(25)));
+    turned.forEach((v, k) => {
+      expect(v).toBeCloseTo(g[k] ?? NaN, 12);
+    });
+  });
+
+  it("une rotation de l'écart entre deux enceintes pose chaque canal ENTIER sur la suivante", () => {
+    // L (−30°) tourné de 60° : sur R (+30°), seul.
+    const r = discreteRoute("5.1", FIVE_ONE);
+    const g = r.gains(60, new Float64Array(25));
+    // Ligne 0 (L), colonnes : L R C SL SR.
+    expect(g[1]).toBeCloseTo(1, 12);
+    expect(g[0]).toBeCloseTo(0, 12);
+  });
+
+  it("stéréo et casque : le repli de Web Audio §4.5 (L + √½·C + √½·SL), LFE omis, rotation sans effet", () => {
+    for (const mode of [STEREO, HRTF]) {
+      const r = discreteRoute("5.1", mode);
+      expect(r.targets).toEqual([0, 1]);
+      expect(r.lfeTo).toBe(-1);
+      expect(r.turns).toBe(false);
+      const g = Array.from(r.gains(90, new Float64Array(10)));
+      expect(g).toEqual([1, 0, 0, 1, HALF, HALF, HALF, 0, 0, HALF]);
+    }
+    // 7.1 (BS.775 étendue, D14) : chaque surround √½ dans son côté.
+    const g7 = Array.from(
+      discreteRoute("7.1", STEREO).gains(0, new Float64Array(14)),
+    );
+    expect(g7).toEqual([
+      1,
+      0,
+      0,
+      1,
+      HALF,
+      HALF,
+      HALF,
+      0,
+      0,
+      HALF,
+      HALF,
+      0,
+      0,
+      HALF,
+    ]);
+  });
+
+  it("forme de l'étage : identité sans nœud sur la même disposition, matrice ailleurs, tournante avec une place", () => {
+    const spec = (position: ISourcePosition | null) => ({
+      channels: 2 as const,
+      layout: "5.1" as const,
+      position,
+      diffusion: null,
+    });
+    expect(consolePlacement.shape("broadcast", FIVE_ONE, spec(null))).toBe("");
+    expect(consolePlacement.shape("broadcast", SEVEN_ONE, spec(null))).toBe(
+      "discrete",
+    );
+    expect(consolePlacement.shape("broadcast", STEREO, spec(null))).toBe(
+      "discrete",
+    );
+    const at = { azimuth: 10, elevation: 0, distance: 1 };
+    expect(consolePlacement.shape("music", FIVE_ONE, spec(at))).toBe("rotate");
+    expect(consolePlacement.shape("music", STEREO, spec(at))).toBe("discrete");
+  });
+});
+
+describe("D21 — tranche multicanale : un `broadcast` 5.1 ou 7.1 dans la console", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("5.1 sur un ampli 5.1 : chaque canal sort sur le sien, bit pour bit (LFE compris)", async () => {
+    const seconds = 0.5;
+    const x = await render(
+      seconds,
+      (s) => {
+        s.desk.listen(FIVE_ONE);
+        program(s, "5.1", seconds);
+      },
+      { channels: 6 },
+    );
+    const after = (c: Float32Array | undefined) =>
+      (c ?? new Float32Array(0)).subarray(Math.round(RISEN * SR));
+    TONES["5.1"].forEach((hz, c) => {
+      expect(
+        maxDifference(after(x[c]), after(sine(hz, -20, seconds, SR))),
+      ).toBeLessThan(SAME_MIX);
+    });
+  });
+
+  it("7.1 sur un ampli 7.1 : de même", async () => {
+    const x = await render(0.5, (s) => {
+      s.desk.listen(SEVEN_ONE);
+      program(s, "7.1", 0.5);
+    });
+    TONES["7.1"].forEach((hz, c) => {
+      expect(toneDb(x[c], hz)).toBeCloseTo(-20, 2);
+      x.forEach((other, o) => {
+        if (o !== c) expect(toneDb(other, hz)).toBeLessThan(-100);
+      });
+    });
+  });
+
+  it("5.1 sur un ampli 7.1 et 7.1 sur un ampli 5.1 : chaque canal à son azimut par VBAP, LFE au LFE", async () => {
+    const a = await render(0.5, (s) => {
+      s.desk.listen(SEVEN_ONE);
+      program(s, "5.1", 0.5);
+    });
+    expectVbap(a, "5.1", SEVEN_ONE as ListeningMode & { mode: "speakers" });
+    expect(toneDb(a[3], 50)).toBeCloseTo(-20, 2);
+    const b = await render(
+      0.5,
+      (s) => {
+        s.desk.listen(FIVE_ONE);
+        program(s, "7.1", 0.5);
+      },
+      { channels: 6 },
+    );
+    expectVbap(b, "7.1", FIVE_ONE as ListeningMode & { mode: "speakers" });
+    expect(toneDb(b[3], 50)).toBeCloseTo(-20, 2);
+  });
+
+  it("en stéréo : le repli §4.5 (5.1) et sa règle étendue (7.1), LFE omis", async () => {
+    const half = -20 + db(HALF);
+    const a = await render(0.5, (s) => {
+      program(s, "5.1", 0.5);
+    });
+    expect(live(a)).toEqual([0, 1]);
+    expect(toneDb(a[0], 300)).toBeCloseTo(-20, 2);
+    expect(toneDb(a[0], 700)).toBeCloseTo(half, 2);
+    expect(toneDb(a[0], 900)).toBeCloseTo(half, 2);
+    expect(toneDb(a[0], 1100)).toBeLessThan(-100);
+    expect(toneDb(a[1], 1100)).toBeCloseTo(half, 2);
+    expect(toneDb(a[0], 50)).toBeLessThan(-100);
+    const b = await render(0.5, (s) => {
+      program(s, "7.1", 0.5);
+    });
+    // BL (900) et SL (1300) à gauche, BR (1100) et SR (1500) à droite.
+    for (const hz of [900, 1300]) expect(toneDb(b[0], hz)).toBeCloseTo(half, 2);
+    for (const hz of [1100, 1500])
+      expect(toneDb(b[1], hz)).toBeCloseTo(half, 2);
+    expect(toneDb(b[0], 1500)).toBeLessThan(-100);
+  });
+
+  it("stéréo → 5.1 → 7.1 → stéréo : aucune discontinuité (D5)", async () => {
+    const x = await render(1, (s, at) => {
+      s.desk.addChannel("mire", {
+        node: playerN(
+          s.ctx,
+          Array.from({ length: 6 }, () => 1000),
+          1,
+        ),
+        kind: "broadcast",
+        layout: "5.1",
+      });
+      at(0.25, () => s.desk.listen(FIVE_ONE));
+      at(0.5, () => s.desk.listen(SEVEN_ONE));
+      at(0.75, () => s.desk.listen(STEREO));
+    });
+    const sineCurve = (amp: number) => amp * ((2 * Math.PI * 1000) / SR) ** 2;
+    for (const c of x) {
+      const amp = peak(c);
+      if (amp < 1e-4) continue;
+      expect(curve(c, SETTLED) / sineCurve(amp)).toBeLessThanOrEqual(1.44);
+    }
+  });
+
+  it("solo PFL et enregistrement : le repli stéréo, même sur un ampli 7.1", async () => {
+    const half = -20 + db(HALF);
+    const solo = await render(0.5, (s) => {
+      s.desk.listen(SEVEN_ONE);
+      program(s, "7.1", 0.5).solo(true);
+    });
+    expect(live(solo)).toEqual([0, 1]);
+    expect(toneDb(solo[0], 700)).toBeCloseTo(half, 2);
+    expect(toneDb(solo[0], 1300)).toBeCloseTo(half, 2);
+    expect(toneDb(solo[1], 1500)).toBeCloseTo(half, 2);
+    const rec = await render(0.5, (s) => {
+      s.desk.listen(SEVEN_ONE);
+      program(s, "7.1", 0.5);
+      recording(s);
+    });
+    expect(live(rec, 0.3)).toEqual([0, 1]);
+    expect(toneDb(rec[0], 300)).toBeCloseTo(-20, 2);
+    expect(toneDb(rec[0], 900)).toBeCloseTo(half, 2);
+    expect(toneDb(rec[1], 1100)).toBeCloseTo(half, 2);
+  });
+
+  it("un vumètre par canal de la tranche, dans l'ordre de sa disposition", async () => {
+    vi.stubGlobal("AudioWorkletNode", AudioWorkletNode);
+    const levels = [-6, -8, -10, -12, -14, -16];
+    const ctx = new OfflineAudioContext(6, SR / 2, SR);
+    const desk = createConsole(createAudioGraph(ctx), {
+      spatial: consolePlacement,
+    });
+    const mire = desk.addChannel("mire", {
+      node: playerN(ctx, TONES["5.1"], 0.5, levels),
+      kind: "broadcast",
+      layout: "5.1",
+    });
+    const bank = await createPeakBank(ctx, 6);
+    const meters = meterChannels(bank, ctx, mire.meterOut, 6);
+    expect(meters.count).toBe(6);
+    await ctx.startRendering();
+    const out = new Float32Array(6);
+    await vi.waitFor(() => {
+      meters.readPeaks(out);
+      expect(out[5]).toBeCloseTo(-16, 0);
+    }, 5000);
+    meters.readPeaks(out);
+    levels.forEach((l, c) => {
+      expect(out[c]).toBeCloseTo(l, 0);
+    });
+    meters.remove();
+  });
+
+  it("refus codés : une musique 5.1 (étape 2), une console sans placement ; rien n'est branché", async () => {
+    await render(0.1, (s) => {
+      expect(() => program(s, "5.1", 0.1, "film")).not.toThrow();
+      expect(() =>
+        s.desk.addChannel("musique", {
+          node: playerN(s.ctx, TONES["5.1"], 0.1),
+          kind: "music",
+          layout: "5.1",
+        }),
+      ).toThrow(MediaGraphError);
+      expect(s.graph.sources.map((x) => x.id)).toEqual(["film"]);
+    });
+    await render(
+      0.1,
+      (s) => {
+        expect(() => program(s, "5.1", 0.1)).toThrow(MediaGraphError);
+        expect(s.graph.sources).toEqual([]);
+      },
+      { kit: false },
+    );
+  });
+
+  it("retirée, la tranche se tait sur tous les canaux, et ses replis avec elle", async () => {
+    const x = await render(0.6, (s, at) => {
+      s.desk.listen(FIVE_ONE);
+      const m = program(s, "5.1", 0.6);
+      m.solo(true);
+      recording(s);
+      at(0.3, () => s.desk.removeChannel("mire"));
+    });
+    for (const c of x) expect(peak(c, 0.45)).toBe(0);
   });
 });

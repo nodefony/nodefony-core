@@ -1,0 +1,185 @@
+/**
+ * La tranche multicanale au banc Chrome (ADR `0034-media-contrat.md`, D21, étape 1) :
+ * la mire de la console — BLITS (UER Tech 3304 §4.1), la séquence de l'UER
+ * (§4.2) — dans la VRAIE console, rendue par le moteur Web Audio de Blink,
+ * puis relue canal par canal à la destination.
+ *
+ * Hors ligne (`OfflineAudioContext`) : Chrome sans écran n'a pas de sortie
+ * à 6 ou 8 canaux, et la destination d'un rendu hors ligne EST celle que la
+ * console règle (canaux, « discrete »). Ce qu'on attend se calcule dans la
+ * page à partir des fonctions pures de la lib, éprouvées à part
+ * (`vbapGains`, `downmixMatrix`) — pas de la matrice que l'on teste :
+ *  - même disposition : chaque canal à l'identique ;
+ *  - autre disposition : chaque canal principal par VBAP à son azimut, LFE
+ *    au LFE ;
+ *  - stéréo : le repli de Web Audio §4.5 (ITU-R BS.775-3, tableau 2) et sa
+ *    règle étendue au 7.1 (D14).
+ * L'écart toléré, 10⁻⁶ : l'arrondi des gains en float32.
+ *
+ * Sans Chrome : sauté, en le disant.
+ */
+import { tmpdir } from "node:os";
+import { fileURLToPath } from "node:url";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import {
+  CHROME_REQUIRED_ENV,
+  findChrome,
+  launchChrome,
+  type IHeadlessChrome,
+} from "./headlessChrome";
+import { bundleIife, openBenchPage, serve, type IBench } from "./playerBench";
+
+const entry = (path: string): string =>
+  fileURLToPath(new URL(`../src/${path}`, import.meta.url));
+
+/** Ce que rend une relecture : par canal de sortie, l'écart et le niveau. */
+interface IReadBack {
+  /** Canaux de la destination. */
+  channels: number;
+  /** Plus grand écart au signal attendu, par canal. */
+  error: number[];
+  /** Crête attendue, par canal (0 : canal muet). */
+  expected: number[];
+  /** Crête relue, par canal. */
+  heard: number[];
+}
+
+const lookup = findChrome();
+const runnable = lookup.path !== null;
+
+if (!runnable && !lookup.required)
+  console.warn(
+    `\n⚠  tranche multicanale au banc Chrome : tests SAUTÉS, rien n'est vérifié — ${lookup.reason}.\n`,
+  );
+
+if (!runnable && lookup.required)
+  describe("tranche multicanale au banc Chrome", () => {
+    it(`Chrome est exigé (${CHROME_REQUIRED_ENV}=1)`, () => {
+      expect.fail(lookup.reason);
+    });
+  });
+
+describe.skipIf(!runnable)(
+  runnable
+    ? "tranche multicanale au banc Chrome (la mire relue canal par canal)"
+    : `tranche multicanale au banc Chrome — SAUTÉ : ${lookup.reason}`,
+  () => {
+    let chrome: IHeadlessChrome | null = null;
+    let home: IBench | null = null;
+
+    beforeAll(async () => {
+      chrome = await launchChrome(lookup.path ?? "", []);
+      home = await serve(tmpdir());
+      await openBenchPage(chrome, home.origin);
+      await chrome.evaluate(
+        await bundleIife(entry("web/index.ts"), "MediaWeb"),
+      );
+      await chrome.evaluate(
+        await bundleIife(entry("web/spatial/index.ts"), "Spatial"),
+      );
+      await chrome.evaluate(
+        await bundleIife(entry("generate/index.ts"), "Generate"),
+      );
+    }, 120_000);
+
+    afterAll(async () => {
+      await chrome?.close();
+      await home?.close();
+    });
+
+    /**
+     * Rend la mire `sound` (disposition `source`) dans une console au mode
+     * `mode`, un tour entier après le creux du changement de mode, et la
+     * compare, échantillon par échantillon, à ce que les fonctions pures
+     * annoncent.
+     */
+    const readBack = (
+      source: "5.1" | "7.1",
+      sequence: "blits" | "ebu",
+      mode: "stereo" | "5.1" | "7.1",
+    ): Promise<IReadBack> => {
+      if (chrome === null) throw new Error("Chrome n'est pas lancé");
+      return chrome.evaluate<IReadBack>(
+        `(async () => {
+          const rate = 48000;
+          const s = Generate.lineup({ sampleRate: rate, channels: ${JSON.stringify(source)}, sequence: ${JSON.stringify(sequence)} });
+          const n = s.channels.length;
+          const len = s.channels[0].length;
+          const mode = ${JSON.stringify(mode)} === "stereo" ? { mode: "stereo" } : { mode: "speakers", layout: ${JSON.stringify(mode)} };
+          const outs = mode.mode === "stereo" ? 2 : Spatial.layoutChannels(mode.layout);
+          // Un tour, plus le creux du changement de mode (≈ 0,13 s) : on relit le tour d'après.
+          const skip = Math.round(0.25 * rate);
+          const ctx = new OfflineAudioContext(outs, skip + len, rate);
+          const desk = MediaWeb.createConsole(MediaWeb.createAudioGraph(ctx), { spatial: Spatial.consolePlacement });
+          if (mode.mode !== "stereo") desk.listen(mode);
+          const buffer = ctx.createBuffer(n, len, rate);
+          s.channels.forEach((c, i) => buffer.getChannelData(i).set(c));
+          const node = ctx.createBufferSource();
+          node.buffer = buffer;
+          node.loop = true;
+          node.start();
+          desk.addChannel("mire", { node, kind: "broadcast", layout: ${JSON.stringify(source)} });
+          const out = await ctx.startRendering();
+          // La matrice ATTENDUE, des fonctions pures : M[c][o].
+          const M = Array.from({ length: n }, () => new Float64Array(outs));
+          const speakers = Spatial.SPEAKER_LAYOUTS[${JSON.stringify(source)}];
+          if (mode.mode === "stereo") {
+            const dm = Spatial.downmixMatrix(${JSON.stringify(source)});
+            for (let c = 0; c < n; c++) { M[c][0] = dm[c]; M[c][1] = dm[n + c]; }
+          } else {
+            const lfeTo = Spatial.SPEAKER_LAYOUTS[mode.layout].find((sp) => sp.lfe)?.channel ?? -1;
+            for (const sp of speakers) {
+              if (sp.lfe) { if (lfeTo >= 0) M[sp.channel][lfeTo] = 1; continue; }
+              const g = Spatial.vbapGains(sp.azimuth, mode.layout);
+              for (let o = 0; o < outs; o++) M[sp.channel][o] = g[o];
+            }
+          }
+          const error = [], expected = [], heard = [];
+          for (let o = 0; o < outs; o++) {
+            const y = out.getChannelData(o);
+            let e = 0, pe = 0, ph = 0;
+            for (let i = skip; i < skip + len; i++) {
+              const k = i % len;
+              let want = 0;
+              for (let c = 0; c < n; c++) want += M[c][o] * s.channels[c][k];
+              e = Math.max(e, Math.abs(y[i] - want));
+              pe = Math.max(pe, Math.abs(want));
+              ph = Math.max(ph, Math.abs(y[i]));
+            }
+            error.push(e); expected.push(pe); heard.push(ph);
+          }
+          return { channels: outs, error, expected, heard };
+        })()`,
+        120_000,
+      );
+    };
+
+    const check = (r: IReadBack, channels: number): void => {
+      expect(r.channels).toBe(channels);
+      r.error.forEach((e, o) => {
+        expect(e, `canal ${o}`).toBeLessThan(1e-6);
+        // Un canal attendu muet l'est ; un canal qui porte quelque chose le porte.
+        if ((r.expected[o] ?? 0) === 0) expect(r.heard[o]).toBe(0);
+        else expect(r.heard[o]).toBeGreaterThan(0.05);
+      });
+    };
+
+    it("BLITS 5.1 sur un ampli 5.1 : chaque canal à l'identique", async () => {
+      check(await readBack("5.1", "blits", "5.1"), 6);
+    }, 120_000);
+
+    it("séquence de l'UER 7.1 sur un ampli 7.1 : chaque canal à l'identique", async () => {
+      check(await readBack("7.1", "ebu", "7.1"), 8);
+    }, 120_000);
+
+    it("BLITS 5.1 sur un ampli 7.1, séquence 7.1 sur un ampli 5.1 : VBAP à l'azimut de chaque canal, LFE au LFE", async () => {
+      check(await readBack("5.1", "blits", "7.1"), 8);
+      check(await readBack("7.1", "ebu", "5.1"), 6);
+    }, 240_000);
+
+    it("BLITS 5.1 et séquence 7.1 en stéréo : le repli §4.5 (et sa règle étendue), LFE omis", async () => {
+      check(await readBack("5.1", "blits", "stereo"), 2);
+      check(await readBack("7.1", "ebu", "stereo"), 2);
+    }, 240_000);
+  },
+);

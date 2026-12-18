@@ -554,6 +554,12 @@ export interface IMatrixOptions {
 export interface IPlacementSpec {
   /** Canaux de la source : 1 (déclarée mono) ou 2. */
   readonly channels: 1 | 2;
+  /**
+   * Disposition NOMMÉE de la source (D21) : chaque canal garde son rôle, et
+   * `channels` ne joue plus. Sa place n'est qu'une ROTATION de toute la
+   * scène (l'azimut ; ni hauteur ni distance).
+   */
+  readonly layout?: SpeakerLayoutName | undefined;
   /** Sa place (`null` : jamais placée). */
   readonly position: ISourcePosition | null;
   /** Sa diffusion (`null` : aucune ; prime sur la place). */
@@ -566,10 +572,18 @@ export interface IPlacementSpec {
  * étage, il suffit de le déplacer. `""` : aucun nœud ; `pan` : la place en
  * balance ; `route` : une stéréo menée à la paire stéréo du mode ; `hrtf`,
  * `place` : la place rendue (casque, enceintes) ; une diffusion suivie de
- * ses réglages en JSON.
+ * ses réglages en JSON ; `discrete`, `rotate` : une source multicanale
+ * vers le mode, fixe ou tournante (D21, {@link discreteRoute}).
  */
 export type StageShape =
-  "" | "pan" | "route" | "hrtf" | "place" | `${Diffusion}${string}`;
+  | ""
+  | "pan"
+  | "route"
+  | "hrtf"
+  | "place"
+  | "discrete"
+  | "rotate"
+  | `${Diffusion}${string}`;
 
 /** Les réglages de `matrix`, résolus (défauts posés) et vérifiés. */
 export interface IMatrixSettings {
@@ -714,6 +728,103 @@ export function downmixMatrix(
     }
   }
   return out;
+}
+
+/**
+ * Où va une source MULTICANALE (disposition nommée) dans un mode d'écoute
+ * (ADR D21, point 5), préparé une fois : la matrice de ses canaux
+ * principaux (hors LFE) vers les canaux de sortie, et le sort de son LFE.
+ */
+export interface IDiscreteRoute {
+  /** Canaux de la source (6 en 5.1, 8 en 7.1). */
+  readonly inputs: number;
+  /** Canaux de sortie du mode (2 en stéréo et au casque). */
+  readonly outputs: number;
+  /** Les canaux principaux de la source (hors LFE), dans l'ordre des canaux. */
+  readonly mains: readonly number[];
+  /** Les canaux de sortie qu'ils nourrissent : enceintes de placement, ou G et D. */
+  readonly targets: readonly number[];
+  /** Le LFE de la source (−1 : aucun). */
+  readonly lfe: number;
+  /** Où il arrive : le LFE du mode, ou −1 (omis : pas de LFE, stéréo, casque). */
+  readonly lfeTo: number;
+  /** La rotation entre-t-elle dans les gains ? (Enceintes seulement.) */
+  readonly turns: boolean;
+  /**
+   * Les gains d'une rotation (degrés, ajoutés à l'azimut de chaque canal
+   * principal), écrits dans `out` : `out[i × targets.length + j]` est le gain
+   * de `mains[i]` vers `targets[j]`. Rien d'alloué : le chemin d'un glissé.
+   */
+  gains(rotation: number, out: Float64Array): Float64Array;
+}
+
+/**
+ * La matrice d'une source multicanale vers un mode (D21, point 5) :
+ *  - enceintes : chaque canal principal est un point à son azimut nominal
+ *    (plus la rotation), posé par VBAP ({@link vbapPanner}) sur les
+ *    enceintes du mode ; même disposition, sans rotation : l'identité, à
+ *    l'arrondi près (la console n'y pose alors aucun nœud). Le LFE va au LFE
+ *    du mode, ou est omis s'il n'y en a pas [A] ;
+ *  - stéréo et casque : le repli {@link downmixMatrix} (ITU-R BS.775-3,
+ *    tableau 2 ; Web Audio §4.5 pour le 5.1), LFE omis ; la rotation n'y
+ *    joue pas (« sans effet en stéréo », D21 point 10).
+ */
+export function discreteRoute(
+  source: SpeakerLayoutName,
+  mode: ListeningMode,
+): IDiscreteRoute {
+  const speakers = SPEAKER_LAYOUTS[source];
+  const inputs = layoutChannels(source);
+  const mains = speakers.filter((s) => !s.lfe).map((s) => s.channel);
+  const lfe = speakers.find((s) => s.lfe)?.channel ?? -1;
+  if (mode.mode !== "speakers") {
+    const down = downmixMatrix(source);
+    const targets = [0, 1] as const;
+    return {
+      inputs,
+      outputs: 2,
+      mains,
+      targets,
+      lfe,
+      lfeTo: -1,
+      turns: false,
+      gains(_rotation, out) {
+        for (let i = 0; i < mains.length; i++) {
+          const c = mains[i] ?? 0;
+          out[2 * i] = down[c] ?? 0;
+          out[2 * i + 1] = down[inputs + c] ?? 0;
+        }
+        return out;
+      },
+    };
+  }
+  const layout = resolveLayout(mode.layout);
+  const outputs = layoutChannels(mode.layout);
+  const targets = layout.filter(isPlaneSpeaker).map((s) => s.channel);
+  const azimuths = Float64Array.from(
+    mains,
+    (c) => speakers.find((s) => s.channel === c)?.azimuth ?? 0,
+  );
+  const pan = vbapPanner(mode.layout);
+  const scratch = new Float64Array(outputs);
+  return {
+    inputs,
+    outputs,
+    mains,
+    targets,
+    lfe,
+    lfeTo: layout.find((s) => s.lfe)?.channel ?? -1,
+    turns: true,
+    gains(rotation, out) {
+      const t = targets.length;
+      for (let i = 0; i < mains.length; i++) {
+        pan((azimuths[i] ?? 0) + rotation, scratch);
+        for (let j = 0; j < t; j++)
+          out[i * t + j] = scratch[targets[j] ?? 0] ?? 0;
+      }
+      return out;
+    },
+  };
 }
 
 /** Poids d'un canal surround dans l'intensité perçue : +1,5 dB (ITU-R BS.1770-4). */

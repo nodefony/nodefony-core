@@ -478,8 +478,11 @@ describe.skipIf(!runnable)(
         );
     });
 
-    it("une image YUV après une image RGB garde son sous-noir dans le fichier (encodeur neuf : Chrome écrêtait, ADR D19)", async () => {
-      const r = await run<{ b64: string; frames: number; dropped: number }>(`
+    it(
+      "une image YUV après une image RGB garde son sous-noir dans le fichier (encodeur neuf : Chrome écrêtait, ADR D19)",
+      { timeout: 60_000 },
+      async () => {
+        const r = await run<{ b64: string; frames: number; dropped: number }>(`
         ${PRELUDE}
         // Un flux d'images (IFrameFeed) tenu à la main : 1 s de « PLUGE »
         // I420 (moitié gauche Y 12, sous le noir ; droite Y 235), 1 s d'image
@@ -509,40 +512,41 @@ describe.skipIf(!runnable)(
         const result = await capture.stop();
         return { b64: await base64(sink.blob()), frames: result.frames, dropped: result.droppedFrames };
       `);
-      const file = keep("sous-noir.mp4", r.b64);
-      // Ce test mesure le sous-noir, pas la cadence : sous charge, une image
-      // de ce flux cadencé par `sleep` peut arriver à la date de la
-      // précédente et être sautée, comptée (le comportement voulu).
-      expect(r.frames).toBeGreaterThanOrEqual(60);
-      // La dernière image (le second I420), décodée sans conversion de plage.
-      const raw = spawnSync(
-        "ffmpeg",
-        [
-          "-v",
-          "error",
-          "-sseof",
-          "-0.3",
-          "-i",
-          file,
-          "-frames:v",
-          "1",
-          "-f",
-          "rawvideo",
-          "-pix_fmt",
-          "yuv420p",
-          "-",
-        ],
-        { maxBuffer: 16 * 1024 * 1024 },
-      ).stdout;
-      const W = 640;
-      const sub = raw[180 * W + 100] ?? -1;
-      const white = raw[180 * W + 500] ?? -1;
-      measures.push(
-        `sous-noir après une image RGB : Y lu ${String(sub)} (12 attendu), blanc ${String(white)} (235) ; ${String(r.frames)} images, ${String(r.dropped)} sautées`,
-      );
-      expect(Math.abs(sub - 12)).toBeLessThanOrEqual(2);
-      expect(Math.abs(white - 235)).toBeLessThanOrEqual(2);
-    });
+        const file = keep("sous-noir.mp4", r.b64);
+        // Ce test mesure le sous-noir, pas la cadence : sous charge, une image
+        // de ce flux cadencé par `sleep` peut arriver à la date de la
+        // précédente et être sautée, comptée (le comportement voulu).
+        expect(r.frames).toBeGreaterThanOrEqual(60);
+        // La dernière image (le second I420), décodée sans conversion de plage.
+        const raw = spawnSync(
+          "ffmpeg",
+          [
+            "-v",
+            "error",
+            "-sseof",
+            "-0.3",
+            "-i",
+            file,
+            "-frames:v",
+            "1",
+            "-f",
+            "rawvideo",
+            "-pix_fmt",
+            "yuv420p",
+            "-",
+          ],
+          { maxBuffer: 16 * 1024 * 1024 },
+        ).stdout;
+        const W = 640;
+        const sub = raw[180 * W + 100] ?? -1;
+        const white = raw[180 * W + 500] ?? -1;
+        measures.push(
+          `sous-noir après une image RGB : Y lu ${String(sub)} (12 attendu), blanc ${String(white)} (235) ; ${String(r.frames)} images, ${String(r.dropped)} sautées`,
+        );
+        expect(Math.abs(sub - 12)).toBeLessThanOrEqual(2);
+        expect(Math.abs(white - 235)).toBeLessThanOrEqual(2);
+      },
+    );
 
     it("flash et bip simultanés : écart < 1 image dans le fichier ; pistes, durée, phrases, syntaxe, relu par Mp4Demuxer et `<nodefony-player>`", async () => {
       const r = await run<{

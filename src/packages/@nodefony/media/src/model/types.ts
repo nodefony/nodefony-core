@@ -8,11 +8,19 @@
  * le nom de l'epic.
  */
 
+import type { SpeakerLayoutName } from "./spatial";
+
 /** Nature d'une source : elle décide de ce qu'on a le droit de lui faire (cf `policy.ts`). */
 export type SourceKind = "voice" | "music" | "broadcast";
 
-/** Disposition des canaux : `input` s'observe, `output` se choisit. */
-export type ChannelLayout = "mono" | "stereo" | number;
+/**
+ * Disposition des canaux : `input` s'observe, `output` se choisit. Un nombre
+ * nu ne dit que le compte des canaux, pas leur rôle : il est replié. Une
+ * disposition NOMMÉE (`"5.1"`, `"7.1"`, dans l'ordre de Chromium, D14) dit
+ * le rôle de chaque canal : c'est elle qui fait une tranche multicanale
+ * (ADR D21, point 1).
+ */
+export type ChannelLayout = "mono" | "stereo" | SpeakerLayoutName | number;
 
 /** Gain en décibels ; `-Infinity` = coupé. */
 export type Gain = number;

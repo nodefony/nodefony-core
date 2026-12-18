@@ -24,8 +24,10 @@
 import {
   REFERENCE_DISTANCE_M,
   carriesDiffusion,
+  discreteRoute,
   matrixSettings,
   distanceGain,
+  layoutChannels,
   modeChannels,
   assertChannels,
   nextPosition,
@@ -38,6 +40,7 @@ import type {
   IPlacementSpec,
   ISourcePosition,
   ListeningMode,
+  SpeakerLayoutName,
   StageShape,
 } from "../../model/spatial";
 import type { SourceKind } from "../../model/types";
@@ -59,6 +62,9 @@ export interface IPlacementStage extends IAudioStage {
 
 /** Ce que la console sait d'une tranche (un type du modèle, que la console nomme aussi). */
 export type { IPlacementSpec } from "../../model/spatial";
+
+/** Le mode stéréo, pour le repli d'une source multicanale. */
+const STEREO_MODE: ListeningMode = Object.freeze({ mode: "stereo" });
 
 /** Un nœud de passage à `count` canaux fixes. */
 function passage(
@@ -130,6 +136,73 @@ export function createStereoRoute(
   return stage(input, merger, nodes);
 }
 
+/**
+ * Une source MULTICANALE vers le mode (D21, point 5) : la matrice de
+ * {@link discreteRoute}, un gain par case. Fixe (`turns` faux, ou sans
+ * rotation à suivre) : seules les cases non nulles ont un nœud, et une case
+ * à 1 est un câble nu. Tournante : toutes les cases vers les enceintes ont
+ * leur gain, posé une fois — tourner ne fait que les mener en rampe (D5),
+ * rien n'est alloué ni rebranché pendant un glissé. Le LFE va au LFE du mode
+ * par un câble nu, ou nulle part.
+ */
+export function createDiscrete(
+  ctx: BaseAudioContext,
+  source: SpeakerLayoutName,
+  mode: ListeningMode,
+  rotation: number | null = null,
+): IPlacementStage {
+  const r = discreteRoute(source, mode);
+  const turning = r.turns && rotation !== null;
+  const t = r.targets.length;
+  const cells = r.mains.length * t;
+  const now = r.gains(rotation ?? 0, new Float64Array(cells));
+  const input = passage(ctx, r.inputs, "discrete");
+  const split = ctx.createChannelSplitter(r.inputs);
+  const merger = ctx.createChannelMerger(r.outputs);
+  input.connect(split);
+  const nodes: AudioNode[] = [input, split, merger];
+  /** Le gain de chaque case (`null` : un câble nu, ou rien). */
+  const cell: (GainNode | null)[] = [];
+  for (let i = 0; i < r.mains.length; i++)
+    for (let j = 0; j < t; j++) {
+      const v = now[i * t + j] ?? 0;
+      const from = r.mains[i] ?? 0;
+      const to = r.targets[j] ?? 0;
+      if (!turning && v === 0) cell.push(null);
+      else if (!turning && v === 1) {
+        split.connect(merger, from, to);
+        cell.push(null);
+      } else {
+        const g = passage(ctx, 1);
+        g.gain.value = v;
+        split.connect(g, from);
+        g.connect(merger, 0, to);
+        nodes.push(g);
+        cell.push(g);
+      }
+    }
+  if (r.lfe >= 0 && r.lfeTo >= 0) split.connect(merger, r.lfe, r.lfeTo);
+  if (!turning) return stage(input, merger, nodes);
+  const next = new Float64Array(cells);
+  let at = rotation;
+  return stage(input, merger, nodes, (p) => {
+    // Chemin chaud (un glissé) : une rotation inchangée ne coûte rien, une
+    // case inchangée n'est pas reprogrammée.
+    if (p.azimuth === at) return;
+    at = p.azimuth;
+    r.gains(at, next);
+    let k = 0;
+    for (const g of cell) {
+      const v = next[k] ?? 0;
+      if (g !== null && v !== now[k]) {
+        now[k] = v;
+        ramp(ctx, g.gain, v);
+      }
+      k++;
+    }
+  });
+}
+
 /** Ce que rend un vumètre (structure de `IPeakReader`, sans en tirer le module). */
 interface IPeakSlot {
   readPeak(out: Float32Array): void;
@@ -145,17 +218,19 @@ export interface IChannelMeters {
 }
 
 /**
- * Un vumètre par canal du mode (une banque de crêtes, `createPeakBank`) :
- * `count` = les canaux de la disposition ; le LFE y est, et reste vide, la
- * console n'y écrivant jamais. À reposer après un changement de mode.
+ * Un vumètre par canal (une banque de crêtes, `createPeakBank`). D'un mode :
+ * `count` = les canaux de la disposition ; le LFE y est, et reste vide tant
+ * qu'aucune source multicanale n'y écrit ; à reposer après un changement de
+ * mode. D'un nombre : les canaux d'une tranche multicanale (D21, point 4),
+ * dans l'ordre de sa disposition.
  */
 export function meterChannels(
   bank: { attach(node: AudioNode): IPeakSlot },
   ctx: BaseAudioContext,
   from: AudioNode,
-  mode: ListeningMode,
+  mode: ListeningMode | number,
 ): IChannelMeters {
-  const count = modeChannels(mode);
+  const count = typeof mode === "number" ? mode : modeChannels(mode);
   const split = ctx.createChannelSplitter(count);
   from.connect(split);
   const taps: AudioNode[] = [];
@@ -244,6 +319,16 @@ export const consolePlacement = {
     spec: IPlacementSpec,
   ): StageShape {
     const { position, diffusion } = spec;
+    // Une source multicanale (D21) : la même disposition sans rotation est
+    // l'identité, sans nœud ; sinon sa matrice, tournante sur des enceintes
+    // quand elle a une place.
+    if (spec.layout !== undefined) {
+      if (position === null)
+        return mode.mode === "speakers" && mode.layout === spec.layout
+          ? ""
+          : "discrete";
+      return mode.mode === "speakers" ? "rotate" : "discrete";
+    }
     if (mode.mode === "stereo")
       return position === null || kind === "broadcast" ? "" : "pan";
     if (mode.mode === "hrtf")
@@ -272,6 +357,16 @@ export const consolePlacement = {
     const shape = consolePlacement.shape(kind, mode, spec);
     const position = spec.position ?? FRONT;
     if (shape === "") return null;
+    if (
+      (shape === "discrete" || shape === "rotate") &&
+      spec.layout !== undefined
+    )
+      return createDiscrete(
+        ctx,
+        spec.layout,
+        mode,
+        shape === "rotate" ? position.azimuth : null,
+      );
     if (shape === "pan") {
       // La place en balance (stéréo ; musique au casque), après le mute.
       const pan = ctx.createStereoPanner();
@@ -322,4 +417,13 @@ export const consolePlacement = {
     return stage(d.input, d.output, [d]);
   },
   route: createStereoRoute,
+  /**
+   * Le repli stéréo d'une source multicanale (D21, point 6) : ce qu'en
+   * entendent écoutes, envois, mix-minus et rendu stéréo parallèle.
+   */
+  downmix(ctx: BaseAudioContext, layout: SpeakerLayoutName): IAudioStage {
+    return createDiscrete(ctx, layout, STEREO_MODE);
+  },
+  /** Canaux d'une disposition nommée (6, 8). */
+  layoutChannels,
 };

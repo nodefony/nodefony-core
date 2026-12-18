@@ -109,16 +109,16 @@ qui ne montre aucun bus.
 
 Les types du §5 de l'epic sont repris **à l'identique**, sauf deux écarts :
 
-| Type               | Contrat                                                                                                                         |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------------------- |
-| `SourceKind`       | `"voice" \| "music" \| "broadcast"`, **obligatoire, sans défaut**. Un `attachSource` sans `kind` est refusé par le compilateur. |
-| `ChannelLayout`    | `"mono" \| "stereo" \| number` ; `input` observé, `output` choisi                                                               |
-| `ILevel`           | `{ peak, rms, at }`, en dBFS et en ms. **Même échelle** que GStreamer `level`, mesurée à 0,00 dB près sur le même fichier.      |
-| `Gain`             | décibels ; `-Infinity` = fermé                                                                                                  |
-| `IMixMinusSpec`    | `{ from: busId, exclude: sourceId[] }` [conçu]                                                                                  |
-| `ITrackDescriptor` | `{ id, kind, layout, label, deviceId?, programId?, lang?, role? }` **[écart : `lang` et `role` ajoutés]**                       |
-| `IProgram`         | `{ id, label, tracks }`                                                                                                         |
-| `ILatencyReport`   | `{ base, output, roundTrip? }` en ms, **`null` admis** **[écart]**                                                              |
+| Type               | Contrat                                                                                                                                         |
+| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `SourceKind`       | `"voice" \| "music" \| "broadcast"`, **obligatoire, sans défaut**. Un `attachSource` sans `kind` est refusé par le compilateur.                 |
+| `ChannelLayout`    | `"mono" \| "stereo" \| "5.1" \| "7.1" \| number` ; `input` observé, `output` choisi ; une disposition nommée fait une tranche multicanale (D21) |
+| `ILevel`           | `{ peak, rms, at }`, en dBFS et en ms. **Même échelle** que GStreamer `level`, mesurée à 0,00 dB près sur le même fichier.                      |
+| `Gain`             | décibels ; `-Infinity` = fermé                                                                                                                  |
+| `IMixMinusSpec`    | `{ from: busId, exclude: sourceId[] }` [conçu]                                                                                                  |
+| `ITrackDescriptor` | `{ id, kind, layout, label, deviceId?, programId?, lang?, role? }` **[écart : `lang` et `role` ajoutés]**                                       |
+| `IProgram`         | `{ id, label, tracks }`                                                                                                                         |
+| `ILatencyReport`   | `{ base, output, roundTrip? }` en ms, **`null` admis** **[écart]**                                                                              |
 
 **Pourquoi `lang` et `role`.** Une même chaîne porte plusieurs pistes :
 français, VO (`qaa`), audiodescription (`qad`), allemand (`deu`). Leur ordre
@@ -4541,7 +4541,15 @@ que ni BS.775 ni §4.5 ne définissent, la règle du surround étendue).
    `discrete` (enceintes, même disposition et autre disposition ; stéréo par
    `downmixMatrix`), vu-mètres par canal ; puis la mire BLITS / UER dans la
    console. Banc : un BLITS joué en 5.1 relu canal par canal à la
-   destination.
+   destination. **Fait le 2026-12-18** pour le `broadcast` (la mire) :
+   `discreteRoute` (modèle), `createDiscrete` et le repli `downmix` du kit,
+   `meterChannels` par nombre ; écoutes, envois, mix-minus et rendu
+   parallèle d'un `broadcast` multicanal déjà par le repli (point 6) ; une
+   `music` nommée est refusée (`MediaGraphError` `unsupported`) jusqu'à
+   l'étape 2. Rotation (`rotate`) prête dans le kit, branchée à l'étape 3.
+   Banc Chrome hors ligne (`clientMediaMultichannelChrome`) : Chrome sans
+   écran n'a pas de sortie à 6 ou 8 canaux ; l'essai sur l'ampli reste à
+   faire à l'oreille.
 2. Lib : la tranche `music` à N canaux (point 2), les refus (point 3), les
    écoutes et envois par la descente (point 6) ; puis le fichier 5.1/7.1 de
    la console.
