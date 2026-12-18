@@ -7,6 +7,7 @@
  * lancée par la page (le geste de la personne, qu'exige la lecture, est à la
  * page).
  */
+import type { Fault } from "../../switcher/watchdog";
 import { mediaDating, watchFrames, watchTrack } from "../engine/frames";
 import type { IFrameWatch } from "../engine/frames";
 
@@ -46,6 +47,14 @@ export interface IImageSource {
    * qu'à une image NOUVELLE ; un écran partagé fixe n'en fait presque pas.
    */
   refresh?(): void;
+  /**
+   * Une source dont le rythme ne dit rien de sa santé (un écran partagé ne
+   * donne d'image qu'au changement : une diapositive reste immobile une
+   * minute) dit elle-même son défaut — `report` à chaque changement, puis la
+   * fonction qui la débranche. Le secours ne la juge alors pas au rythme de
+   * ses images.
+   */
+  health?(report: (fault: Fault) => void): () => void;
 }
 
 /**
@@ -161,8 +170,28 @@ export function fromTrack(track: MediaStreamTrack): IImageSource {
   if (track.kind !== "video") throw new MixerError("state");
   let watch: IFrameWatch | null = null;
   let hidden: { video: HTMLVideoElement; source: IImageSource } | null = null;
+  // Une capture d'écran porte `displaySurface` (W3C Screen Capture §5.4) :
+  // ses images ne viennent qu'au changement. Sa santé, c'est sa piste —
+  // arrêtée (`ended`), ou muette (`muted` : la source ne peut plus donner
+  // d'image, W3C Media Capture and Streams §4.3.1) [NV Safari].
+  const health =
+    track.getSettings().displaySurface === undefined
+      ? undefined
+      : (report: (fault: Fault) => void): (() => void) => {
+          const tell = (): void =>
+            report(
+              track.readyState === "ended" || track.muted ? "stalled" : null,
+            );
+          const events = ["ended", "mute", "unmute"];
+          for (const e of events) track.addEventListener(e, tell);
+          tell();
+          return () => {
+            for (const e of events) track.removeEventListener(e, tell);
+          };
+        };
   return {
     kind: "track",
+    ...(health === undefined ? {} : { health }),
     start(push, wants) {
       if (typeof VideoFrame === "undefined")
         throw new MixerError("unsupported");

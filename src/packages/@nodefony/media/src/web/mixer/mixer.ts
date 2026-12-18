@@ -328,6 +328,8 @@ export async function createMixer(
   /** Les défauts dits par le cœur ; l'écran PRÊT branché (la PRÊTE vient alors à pleine cadence). */
   const faults = new Map<string, Fault>();
   const sources = new Map<string, IImageSource>();
+  /** Les sources qui disent elles-mêmes leur santé : de quoi les débrancher. */
+  const health = new Map<string, () => void>();
   let previewShown = false;
   let state = initialState(options);
   let outputs = 0;
@@ -473,15 +475,36 @@ export async function createMixer(
       // Surveillée par le secours sauf un canvas et l'image d'un fichier :
       // immobiles sans être en défaut (un fichier en pause TIENT son image ;
       // sa panne, c'est son décodeur, dite par `video.failed`).
+      health.get(id)?.();
+      health.delete(id);
       if (previous === undefined)
-        engine.add(id, source.kind !== "canvas" && source.kind !== "container");
+        engine.add(
+          id,
+          source.kind !== "canvas" &&
+            source.kind !== "container" &&
+            source.health === undefined,
+        );
       else previous.stop();
+      // Une source qui dit sa santé (un écran partagé) : son défaut vient
+      // d'elle, pas du rythme de ses images.
+      const off = source.health?.((f) => {
+        if (
+          !closed &&
+          sources.get(id) === source &&
+          f !== (faults.get(id) ?? null)
+        )
+          io.fault(id, f);
+      });
+      if (off !== undefined) health.set(id, off);
     },
     remove(id) {
       const source = sources.get(id);
       if (source === undefined) return;
       sources.delete(id);
       source.stop();
+      health.get(id)?.();
+      health.delete(id);
+      if (faults.has(id)) io.fault(id, null);
       engine.remove(id);
     },
     get sources() {
@@ -530,6 +553,8 @@ export async function createMixer(
       closed = true;
       for (const s of sources.values()) s.stop();
       sources.clear();
+      for (const off of health.values()) off();
+      health.clear();
       feeds.clear();
       listeners.state.clear();
       listeners.take.clear();

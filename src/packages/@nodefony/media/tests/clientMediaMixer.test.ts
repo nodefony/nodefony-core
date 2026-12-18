@@ -19,7 +19,7 @@ import {
   pipeReceiver,
   pipeSender,
 } from "../src/web/engine/frames";
-import { fromVideo } from "../src/web/mixer/sources";
+import { fromTrack, fromVideo } from "../src/web/mixer/sources";
 
 class FakeImage implements ICoreImage {
   closed = false;
@@ -1172,5 +1172,46 @@ describe("mélangeur — aucune case perdue quand la grille se recale (sortie lu
       expect(r.min, `fraîche à +${String(late)} ms`).toBeGreaterThanOrEqual(20);
       b.core.stop();
     }
+  });
+});
+
+describe("mélangeur — la santé d'un écran partagé", () => {
+  /** Une piste à la surface de `MediaStreamTrack` qu'on lit : réglages, état, évènements. */
+  class FakeTrack extends EventTarget {
+    readonly kind = "video";
+    readyState: "live" | "ended" = "live";
+    muted = false;
+    constructor(readonly settings: { displaySurface?: string }) {
+      super();
+    }
+    getSettings(): { displaySurface?: string } {
+      return this.settings;
+    }
+    set(change: "mute" | "unmute" | "ended"): void {
+      if (change === "ended") this.readyState = "ended";
+      else this.muted = change === "mute";
+      this.dispatchEvent(new Event(change));
+    }
+  }
+
+  it("un écran partagé (`displaySurface`) dit sa santé par sa piste — muette ou arrêtée : en défaut ; immobile : jamais ; débranché : plus rien", () => {
+    const track = new FakeTrack({ displaySurface: "window" });
+    const source = fromTrack(as<MediaStreamTrack>(track));
+    const said: (string | null)[] = [];
+    const off = source.health?.((f) => said.push(f));
+    expect(off).toBeTypeOf("function");
+    expect(said).toEqual([null]);
+    track.set("mute");
+    track.set("unmute");
+    track.set("ended");
+    expect(said).toEqual([null, "stalled", null, "stalled"]);
+    off?.();
+    track.set("mute");
+    expect(said).toHaveLength(4);
+  });
+
+  it("une webcam (sans `displaySurface`) : jugée au rythme de ses images, pas de santé dite", () => {
+    const source = fromTrack(as<MediaStreamTrack>(new FakeTrack({})));
+    expect(source.health).toBeUndefined();
   });
 });
