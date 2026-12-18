@@ -14,9 +14,13 @@
  *   s'importe par son nom fait avaler son `dist/` par le bundler) ;
  * - le side-effect de `reflect-metadata` survit au tree-shaking (il patche le global
  *   `Reflect` ; le striper = `Reflect.defineMetadata is not a function` au runtime) ;
- * - `nodefony` est externalisé en EXACT-MATCH seulement : avec `preserveModules`, les
- *   chunks internes sont nommés par chemin relatif (`nodefony/service/…`) et un match
- *   par préfixe les externaliserait à tort.
+ * - `nodefony` est externalisé en EXACT-MATCH, plus ses sous-chemins PUBLIÉS
+ *   (`nodefony/cli`, `nodefony/client`… — les clés de son `exports`) : avec
+ *   `preserveModules`, les chunks internes sont nommés par chemin relatif
+ *   (`nodefony/service/…`) et un match par préfixe les externaliserait à tort. Mais
+ *   un sous-chemin publié non externalisé est EMBARQUÉ, et avec lui une seconde copie
+ *   du cœur (`Container`, `Nodefony`…) dans le paquet qui l'importe — vécu (#1290) :
+ *   Studio importait `nodefony/cli` et ne démarrait plus.
  *
  * Les décorateurs legacy (`experimentalDecorators`) sont lus par rolldown depuis le
  * `tsconfig.json` du package — rien à passer ici. Les `.d.ts`
@@ -27,6 +31,7 @@ import path from "node:path";
 import { defineConfig } from "rolldown";
 import type { RolldownOptions, RolldownPluginOption } from "rolldown";
 import { buildReportDevtools } from "./buildReport";
+import { exports as nodefonyExports } from "../../package.json";
 
 export { buildReportDevtools } from "./buildReport";
 export type { IBuildReportDevtools } from "./buildReport";
@@ -81,9 +86,17 @@ interface IPackageManifest {
   peerDependencies?: Record<string, string>;
 }
 
+/** Les sous-chemins que `nodefony` publie (`nodefony/cli`…), lus dans son `exports`. */
+const NODEFONY_SUBPATHS: ReadonlySet<string> = new Set(
+  Object.keys(nodefonyExports)
+    .filter((key) => key.startsWith("./"))
+    .map((key) => `nodefony/${key.slice(2)}`),
+);
+
 /**
  * Matcher `external` des packages Nodefony : exact-match ou préfixe `<nom>/`,
- * SAUF pour `nodefony` (exact-match seulement — cf invariant en tête de fichier).
+ * SAUF pour `nodefony` : exact-match, plus ses sous-chemins PUBLIÉS seulement
+ * (cf invariant en tête de fichier).
  */
 export function nodefonyExternalMatcher(
   external: string[],
@@ -91,7 +104,9 @@ export function nodefonyExternalMatcher(
   return (id: string) =>
     id !== "." &&
     external.some(
-      (e) => id === e || (e !== "nodefony" && id.startsWith(e + "/")),
+      (e) =>
+        id === e ||
+        (e === "nodefony" ? NODEFONY_SUBPATHS.has(id) : id.startsWith(e + "/")),
     );
 }
 
