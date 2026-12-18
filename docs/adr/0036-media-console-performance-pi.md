@@ -252,6 +252,22 @@ Lecture :
   `dmesg` avant chaque fenêtre et s'arrête ; `NODRAW=1` pour la console
   web. `CmaFree` tombe à 0–16 Mo dès que les vumètres dessinent.
 
+Deux passes de plus (même jour) :
+
+- **Dessin réellement coupé** (`NODRAW=1` : `fillRect`, `clearRect`,
+  `drawImage`, `putImageData`) : la page reste à 109–121 %, et retombe à
+  43 % sans vumètres. Ce n'est donc **pas le dessin des canvas** qui coûte à
+  la page, mais ce que fait chaque image quand les crêtes arrivent (boucle
+  `requestAnimationFrame`, puis style, mise en page et peinture par
+  Chromium : `(program)`). Faux messages sans calcul : page 66 %.
+- **Page figée** (`NOFRAME=1 NOWORKLET=1 NODRAW=1`, `requestAnimationFrame`
+  neutralisé) : page 8–14 % ; graphe seul sur le fil de la sortie **84 %**,
+  rapport 1,000 (contre 90 % page vivante, 73 % vue TV) ; silence 36 %
+  (contre 41 %, 25 %). La concurrence de la page pèse ≈ 6 points ; il reste
+  **≈ 11 points constants** (même au silence) entre la console web et la
+  vue TV à graphe égal. Piste : les 25 répartiteurs des points de mesure
+  (36 contre 11), restés branchés en amont des analyseurs coupés.
+
 ## Décisions
 
 ### D1 — Tranches natives TypeScript par défaut [mesuré]
