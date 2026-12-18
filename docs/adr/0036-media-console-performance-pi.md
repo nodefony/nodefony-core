@@ -453,6 +453,21 @@ Conséquences :
 - D4, D5, D6 et C1 restent valables, mais ne bloquent plus rien. On les fera
   quand un ticket touchera les vumètres, ou si une cible plus faible apparaît.
 
+### D9 — Le Pi 3 garde la vue TV ; la console web complète vise l'ordinateur [tranché le 2026-12-18]
+
+Après les mesures du vrai kiosque (M9 : huit passes, vumètres, fil du
+worklet, textes, boucle d'images, tranches WASM), l'auteur acte que la
+console web complète ne vise pas le Pi 3. Elle vise l'ordinateur et le mini
+PC ; le Pi 3 garde la **vue TV**, qui tient le multipiste (73 % du fil de la
+sortie, aucune coupure). Cela confirme D8 et clôt la demande du 2026-12-05
+de faire tenir la console complète sur le Pi 3.
+
+- La spec ne change pas : rien n'est retiré de la console web.
+- La vue TV reste le garde-fou du Pi (D8) ; `scripts/bench-pi-charge.mjs`
+  la mesure dans le vrai kiosque.
+- C1 (le mélangeur dans un seul worklet) reste une piste, sans échéance : à
+  reprendre seulement si une cible plus faible que l'ordinateur revient.
+
 ## Pistes [conçu], à prouver en temps réel
 
 ### C1 — Tout le mélangeur dans un seul worklet Rust
