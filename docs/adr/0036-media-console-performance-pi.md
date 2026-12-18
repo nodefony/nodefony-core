@@ -282,6 +282,11 @@ Aucun réglage de la page ne fait tenir la console web : chacun rend 10 à 20
 points, quand il en faut ≈ 75. **Le mur est le fil audio** : le graphe seul y
 demande déjà 84 à 111 % selon le fil qui le rend.
 
+**Tranches WASM dans le vrai kiosque** (`QUERY=strip=wasm`, même jour) :
+demande du fil audio 161–169 % tout branché (natif 162 %), 106 % sans
+vumètres (natif 107 %), **87 % au silence** (natif 57 %) : la banque calcule
+même sur du silence. M8 confirmé sur l'écran réel : aucun gain.
+
 ## Décisions
 
 ### D1 — Tranches natives TypeScript par défaut [mesuré]
