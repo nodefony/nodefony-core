@@ -7,6 +7,7 @@
 import type { ISwitcherState, ITake } from "../../switcher/switcher";
 import type { Fault } from "../../switcher/watchdog";
 import type { IMixerCoreOptions, IMixerCoreStats, MixerGesture } from "./core";
+import type { IGeneratedImage } from "./generated";
 
 /** Ce que le mélangeur a fait : le cœur, et le coût de ses images (ms, médianes). */
 export interface IMixerStats extends IMixerCoreStats {
@@ -42,6 +43,12 @@ export type ToMixer =
   /** L'écran PRÊT : un canvas de la page transféré, ou `null` (débranché). */
   | { readonly t: "preview"; readonly canvas: OffscreenCanvas | null }
   | { readonly t: "remove"; readonly id: string }
+  /** L'image générée d'une source (la mire, D19), faite par le Worker ; `null` : plus d'image générée. */
+  | {
+      readonly t: "generate";
+      readonly id: string;
+      readonly image: IGeneratedImage | null;
+    }
   | {
       readonly t: "frame";
       readonly id: string;

@@ -6,5 +6,6 @@
  * serveur l'emploient de même.
  */
 export * from "./errors";
+export * from "./look";
 export * from "./bars";
 export * from "./lineup";

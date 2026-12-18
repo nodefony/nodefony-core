@@ -10,6 +10,9 @@
 import type { Fault } from "../../switcher/watchdog";
 import { mediaDating, watchFrames, watchTrack } from "../engine/frames";
 import type { IFrameWatch } from "../engine/frames";
+import { checkColorBarsLook } from "../../generate/look";
+import type { IColorBarsLook } from "../../generate/look";
+import type { IGeneratedImage } from "./generated";
 
 /** Pourquoi une source ne donnera pas d'image. */
 export type MixerFault = "unsupported" | "origin" | "webgl" | "state";
@@ -27,8 +30,17 @@ export class MixerError extends Error {
 
 /** Une source d'images, quelle que soit sa forme. */
 export interface IImageSource {
-  /** `container` : l'image d'un fichier lue par la lib (`openContainerSource`, `video: true`). */
-  readonly kind: "video" | "track" | "canvas" | "container";
+  /**
+   * `container` : l'image d'un fichier lue par la lib (`openContainerSource`,
+   * `video: true`) ; `generated` : une image que le mélangeur fait lui-même
+   * ({@link colorBarsSource}).
+   */
+  readonly kind: "video" | "track" | "canvas" | "container" | "generated";
+  /**
+   * Une image GÉNÉRÉE (D19) : la page n'en envoie aucune — le cœur la fait,
+   * là où il tourne, d'après cette description ; `start` ne pousse rien.
+   */
+  readonly generated?: IGeneratedImage;
   /**
    * Commence à donner ses images : chacune, une `VideoFrame` que le
    * destinataire FERME, datée sur l'horloge de la page (ms). `wants` dit si
@@ -227,5 +239,26 @@ export function fromTrack(track: MediaStreamTrack): IImageSource {
     refresh() {
       hidden?.source.refresh?.();
     },
+  };
+}
+
+/**
+ * La mire de barres (ADR `0034-media-contrat.md`, D19 ; SMPTE RP 219-1, ou UER
+ * 100/0/75/0) : faite par le mélangeur dans son Worker, à la taille de sa
+ * sortie, en I420 8 bits — à l'antenne seule, elle sort en passage direct,
+ * ses codes intacts jusqu'à l'encodeur (le PLUGE −2 % compris). Une image
+ * fixe : jamais en défaut (le secours ne la surveille pas). Le son de la mire
+ * est à part (`lineup`, `media/generate`), dans la page. Lève
+ * `GenerateError` `option` pour un réglage hors de ses bornes.
+ */
+export function colorBarsSource(look: IColorBarsLook = {}): IImageSource {
+  checkColorBarsLook(look);
+  // Une copie : le réglage de la page peut changer, l'image décrite non.
+  const generated: IGeneratedImage = { type: "bars", look: { ...look } };
+  return {
+    kind: "generated",
+    generated,
+    start: () => undefined,
+    stop: () => undefined,
   };
 }

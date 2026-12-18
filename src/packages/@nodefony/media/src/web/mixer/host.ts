@@ -4,6 +4,7 @@
  * au Worker et au cœur sur place : les deux mesurent pareil.
  */
 import { createMixerCore } from "./core";
+import type { IGeneratedImage, IGeneratedSources } from "./generated";
 import type { IMixerCore, IMixerCoreOptions } from "./core";
 import type { IDraw, IRenderer } from "./gl";
 import type { Fault } from "../../switcher/watchdog";
@@ -15,6 +16,8 @@ export interface IBrowserCore {
   readonly core: IMixerCore<VideoFrame>;
   /** Une image d'une source, envoyée à `sent` (ms, même horloge que `now`). */
   frame(id: string, frame: VideoFrame, at: number, sent: number): void;
+  /** L'image générée d'une source (la mire, D19), faite ici ; `null` : plus d'image générée. */
+  generate(id: string, image: IGeneratedImage | null): void;
   stats(): Omit<IMixerStats, "pageDropped" | "pipeDropped">;
   /** Tirer une image de sortie à chaque dessin (quelqu'un la lit) ; `repeats` : combler les cases sans image neuve (quelqu'un veut les répétitions). */
   want(on: boolean, repeats: boolean): void;
@@ -53,6 +56,32 @@ export function browserCore(
   let repeats = false;
   /** La dernière sortie, gardée (personne ne veut de répétitions : aucune) pour combler une case. */
   let still: VideoFrame | null = null;
+  // Les images générées (la mire, D19), à la taille de la sortie : le
+  // passage direct les prend telles quelles. Leur code — le gestionnaire et
+  // le calcul — est un morceau chargé au premier besoin : le Worker d'un
+  // mélangeur sans mire n'en paie que cet aiguillage.
+  let generated: IGeneratedSources | null = null;
+  let generating: Promise<IGeneratedSources | null> | null = null;
+  let stopped = false;
+  const loadGenerated = (): Promise<IGeneratedSources | null> =>
+    (generating ??= import("./generated").then(
+      ({ browserGenerated }) => {
+        if (stopped) return null;
+        generated = browserGenerated(
+          canvas.width,
+          canvas.height,
+          // Données au cœur datées de leur envoi.
+          (id, frame) => core.frame(id, frame, now()),
+          // Aucune image ne viendra : dite comme une source figée (le
+          // secours ne la surveille pas, rien d'autre ne le dirait).
+          (id) => io.fault(id, "stalled"),
+        );
+        // Aucun état à rattraper : chaque image est donnée au cœur à sa
+        // naissance, l'état ne sert qu'à ses changements suivants.
+        return generated;
+      },
+      () => null,
+    ));
   const core = createMixerCore<VideoFrame>(
     {
       renderer: {
@@ -120,7 +149,10 @@ export function browserCore(
         out.add(performance.now() - t0);
         io.output(frame, at, repeat === true);
       },
-      state: (s) => io.state(s),
+      state(s) {
+        io.state(s);
+        generated?.state(s);
+      },
       take: (t) => io.take(t),
       fault: (id, f) => io.fault(id, f),
     },
@@ -140,6 +172,17 @@ export function browserCore(
     frame(id, frame, at, sent) {
       transit.add(now() - sent);
       core.frame(id, frame, at);
+    },
+    generate(id, image) {
+      if (generated !== null) {
+        generated.set(id, image);
+        return;
+      }
+      // Avant le chargement : dans l'ordre des demandes (une seule promesse).
+      void loadGenerated().then((g) => {
+        if (g !== null) g.set(id, image);
+        else if (!stopped && image !== null) io.fault(id, "stalled");
+      });
     },
     stats: () => ({
       ...core.stats,
@@ -171,9 +214,14 @@ export function browserCore(
         },
         forget: (id) => r.forget(id),
       });
+      // Une mire PRÊTE n'envoie rien d'elle-même : son image, maintenant.
+      generated?.refresh(core.state.preview);
       return true;
     },
     stop() {
+      stopped = true;
+      generated?.stop();
+      generated = null;
       core.stop();
       still?.close();
       still = null;

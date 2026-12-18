@@ -68,6 +68,9 @@ self.addEventListener("message", (e: MessageEvent<unknown>) => {
     case "remove":
       mixer?.core.remove(m.id);
       return;
+    case "generate":
+      mixer?.generate(m.id, m.image);
+      return;
     case "frame":
       if (mixer === null) m.frame.close();
       else mixer.frame(m.id, m.frame, m.at, m.sent);

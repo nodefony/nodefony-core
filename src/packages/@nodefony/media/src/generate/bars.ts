@@ -13,30 +13,17 @@
  * Calculée une fois : rien ici n'est sur un chemin chaud.
  */
 import { GenerateError } from "./errors";
+import { checkColorBarsLook } from "./look";
+import type { IColorBarsLook } from "./look";
 
-/** Les sous-motifs de RP 219-1 (§4.1, Figure 1). */
-export interface IColorBarsOptions {
+/** La mire : sa taille, sa profondeur, et son allure ({@link IColorBarsLook}). */
+export interface IColorBarsOptions extends IColorBarsLook {
   /** Largeur de l'image, paire. */
   readonly width: number;
   /** Hauteur de l'image, paire. */
   readonly height: number;
   /** Profondeur : 8 (défaut), 10 ou 12 bits (annexe B). */
   readonly bits?: 8 | 10 | 12;
-  /** `rp219` (défaut) ou `ebu` : 100/0/75/0, huit barres plein écran (BT.471-1, Fig. 1 b). */
-  readonly pattern?: "rp219" | "ebu";
-  /** Sous-motif `*1`, en % du blanc : 40 par défaut (§4.1, « réglable »). */
-  readonly gray1?: number;
-  /** Sous-motif `*4`, en % du blanc : 15 par défaut (§4.1, « réglable »). */
-  readonly gray4?: number;
-  /**
-   * Sous-motif `*2` : blanc 75 % (défaut), blanc 100 %, +I, ou −I — qui
-   * met +Q en `*3` (§4.1 : l'un ne va pas sans l'autre) ; sinon `*3` est noir.
-   */
-  readonly chroma?: "white75" | "white100" | "+I" | "-I";
-  /** Sous-motifs `*5` « sous le noir » et `*6` « au-dessus du blanc », ensemble (§4.1) ; faux par défaut. */
-  readonly extremes?: boolean;
-  /** Front de 10 à 90 % : 55 ns par défaut (§4.2). */
-  readonly riseNs?: number;
   /**
    * Fréquence d'échantillonnage de la luminance, Hz : 74,25 MHz pour 1920 et
    * 1280 de large (SMPTE ST 274, ST 296) ; pour une autre largeur, la même
@@ -261,6 +248,7 @@ export function colorBars(options: IColorBarsOptions): IYuvImage {
       "size",
       `mire : ${a} × ${b}, dimensions paires attendues`,
     );
+  checkColorBarsLook(options);
   const gray1 = options.gray1 ?? 40;
   const gray4 = options.gray4 ?? 15;
   const riseNs = options.riseNs ?? 55;
@@ -270,9 +258,6 @@ export function colorBars(options: IColorBarsOptions): IYuvImage {
   if (
     // Le type ne protège pas l'appelant JavaScript : la profondeur se vérifie.
     ![8, 10, 12].includes(bits) ||
-    !(gray1 >= 0 && gray1 <= 100) ||
-    !(gray4 >= 0 && gray4 <= 100) ||
-    !(riseNs >= 0 && Number.isFinite(riseNs)) ||
     !(rate > 0 && Number.isFinite(rate))
   )
     throw new GenerateError("option", "mire : réglage hors de ses bornes");

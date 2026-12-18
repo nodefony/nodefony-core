@@ -51,6 +51,7 @@ export const localLink = (
     add: (id, watched) => core.core.add(id, watched),
     preview: (display) => Promise.resolve(core.preview(display)),
     remove: (id) => core.core.remove(id),
+    generate: (id, image) => core.generate(id, image),
     frame: (id, frame, at) => core.frame(id, frame, at, now()),
     want: (on, repeats) => outlets.setPage(on, repeats),
     pipe: (k, port, repeats) => outlets.pipe(k, port, repeats),

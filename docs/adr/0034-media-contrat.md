@@ -4117,7 +4117,7 @@ défaut (départ du son ou heure du jour) ; les seuils d'alerte et
 d'asservissement (bruit mesuré au Mac : 0,06 ms) ; la forme du fil de temps et de
 la tuile (maquette) ; la prise pendant une suspension (trou, ou silence).
 
-### D19 — Les sources générées : la mire et le décompte [les six points validés par l'auteur le 2026-12-18 ; étape 1 faite le 2026-12-18 : `media/generate`, le calcul pur]
+### D19 — Les sources générées : la mire et le décompte [les six points validés par l'auteur le 2026-12-18 ; étapes 1 et 2 faites le 2026-12-18 : `media/generate`, le calcul pur ; la mire faite par le cœur du mélangeur, `colorBarsSource`]
 
 **Le besoin.** Une régie s'aligne sur une mire avant de prendre l'antenne, et
 part au programme sur un décompte. Dans la console, la « Mire 1 kHz » n'est

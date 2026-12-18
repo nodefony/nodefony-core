@@ -1,0 +1,306 @@
+/**
+ * La mire dans le mélangeur (ADR `0034-media-contrat.md`, D19, étape 2) : l'image
+ * générée là où tourne le cœur (`web/mixer/generated.ts`), donnée au VRAI
+ * cœur (`core.ts`) — horloge, minuteur, rendu et images factices. Ce qu'on
+ * garde : la mire sort en PASSAGE DIRECT (ni dessin, ni GPU) dès qu'elle est
+ * seule à l'antenne ; immobile, elle ne coûte rien ; aucune image n'est
+ * perdue ni fermée deux fois. Et le calcul reste hors du Worker tant qu'il
+ * n'est pas demandé (morceau à part).
+ */
+import path from "node:path";
+import { rolldown } from "rolldown";
+import { describe, expect, it } from "vitest";
+import { createMixerCore } from "../src/web/mixer/core";
+import type {
+  ICoreImage,
+  IMixerCoreHost,
+} from "../src/web/mixer/core";
+import { generatedSources } from "../src/web/mixer/generated";
+import type { IGeneratedImage } from "../src/web/mixer/generated";
+import { colorBarsSource } from "../src/web/mixer/sources";
+import { GenerateError } from "../src/generate";
+
+/** Les images ouvertes du banc en cours : elles doivent toutes finir fermées. */
+let alive = new Set<Frame>();
+
+class Frame implements ICoreImage {
+  closed = false;
+  constructor(
+    readonly name: string,
+    readonly displayWidth = 1920,
+    readonly displayHeight = 1080,
+  ) {
+    alive.add(this);
+  }
+  close(): void {
+    if (this.closed) throw new Error(`${this.name} fermée deux fois`);
+    this.closed = true;
+    alive.delete(this);
+  }
+}
+
+/** Laisse passer les tâches en attente (le calcul « chargé », les copies dues). */
+const settle = (): Promise<void> => new Promise((r) => setTimeout(r, 0));
+
+function bench(options: { shown?: boolean; fail?: boolean } = {}) {
+  alive = new Set<Frame>();
+  let now = 0;
+  let timers: { at: number; fn: () => void; live: boolean; id: number }[] = [];
+  let ids = 0;
+  let made = 0;
+  let clones = 0;
+  const uploads: string[] = [];
+  const draws: number[] = [];
+  /** Sorties : le nom de l'image reprise (passage direct), `drawn` sinon. */
+  const outputs: string[] = [];
+  const faults: string[] = [];
+  let wanted = false;
+  const asked: IGeneratedImage[] = [];
+  const generated = generatedSources<Frame>({
+    make(image) {
+      asked.push(image);
+      if (options.fail === true) return Promise.reject(new Error("refus"));
+      const master = new Frame(`mire${++made}`);
+      return Promise.resolve(master);
+    },
+    clone: (f) => {
+      clones++;
+      return new Frame(`${f.name}'`, f.displayWidth, f.displayHeight);
+    },
+    close: (f) => f.close(),
+    push: (id, frame) => core.frame(id, frame, now),
+    fail: (id) => faults.push(id),
+  });
+  const host: IMixerCoreHost<Frame> = {
+    get wanted() {
+      return wanted;
+    },
+    renderer: {
+      width: 1920,
+      height: 1080,
+      shown: options.shown === true,
+      upload: (id, image) => uploads.push(`${id}:${image.name}`),
+      forget: () => undefined,
+      draw: () => draws.push(now),
+    },
+    now: () => now,
+    later(fn, ms) {
+      const t = { at: now + ms, fn, live: true, id: ++ids };
+      timers.push(t);
+      return t.id;
+    },
+    cancel(handle) {
+      for (const t of timers) if (t.id === handle) t.live = false;
+    },
+    output(_at, image, repeat) {
+      outputs.push(
+        `${image === null ? "drawn" : image.name}${repeat === true ? "*" : ""}`,
+      );
+    },
+    state: (s) => generated.state(s),
+    take: () => undefined,
+    fault: () => undefined,
+  };
+  const core = createMixerCore(host, {});
+  const advance = (to: number): void => {
+    for (;;) {
+      const due = timers
+        .filter((t) => t.live && t.at <= to)
+        .toSorted((a, b) => a.at - b.at)[0];
+      if (due === undefined) break;
+      due.live = false;
+      now = Math.max(now, due.at);
+      due.fn();
+    }
+    timers = timers.filter((t) => t.live);
+    now = to;
+  };
+  return {
+    core,
+    generated,
+    advance,
+    /** Les sources entrent ; le noir du départ (aucune image encore) écarté. */
+    start(...names: string[]) {
+      for (const id of names) core.add(id, id === "cam");
+      advance(1);
+      outputs.length = 0;
+      draws.length = 0;
+      uploads.length = 0;
+    },
+    uploads,
+    draws,
+    outputs,
+    faults,
+    asked,
+    /** Copies données au cœur. */
+    clones: () => clones,
+    want: (on: boolean) => {
+      wanted = on;
+    },
+  };
+}
+
+const BARS: IGeneratedImage = { type: "bars", look: {} };
+
+describe("mélangeur — la mire faite par le cœur (D19)", () => {
+  it("seule à l'antenne : elle sort en passage direct, ni dessin ni GPU ; immobile, plus rien ne sort", async () => {
+    const b = bench();
+    b.start("mire");
+    b.generated.set("mire", BARS);
+    await settle();
+    b.advance(1000);
+    expect(b.outputs).toEqual(["mire1'"]);
+    expect(b.draws).toEqual([]);
+    expect(b.uploads).toEqual([]);
+    expect(b.core.stats.direct).toBe(1);
+    b.generated.stop();
+    b.core.stop();
+    expect(alive.size).toBe(0);
+  });
+
+  it("lue avec répétitions (l'enregistreur) : dès qu'elle est là, chaque case reçoit la même image, toujours sans dessin", async () => {
+    const b = bench();
+    b.start("mire");
+    b.want(true);
+    b.generated.set("mire", BARS);
+    await settle();
+    b.advance(400);
+    // Les premières cases peuvent répéter la sortie d'avant (le noir) ;
+    // ensuite, la mire seule, sans une copie de plus.
+    const from = b.outputs.findIndex((o) => o.startsWith("mire"));
+    expect(from).toBeGreaterThanOrEqual(0);
+    const after = b.outputs.slice(from);
+    expect(after.length).toBeGreaterThanOrEqual(7);
+    expect(new Set(after.map((o) => o.replace("*", "")))).toEqual(
+      new Set(["mire1'"]),
+    );
+    expect(b.draws).toEqual([]);
+    expect(b.clones()).toBe(1);
+    b.generated.stop();
+    b.core.stop();
+    expect(alive.size).toBe(0);
+  });
+
+  it("PRÊTE puis coupée à l'antenne : sa texture d'abord, puis le passage direct — sans attendre", async () => {
+    const b = bench();
+    b.start("cam", "mire");
+    b.generated.set("mire", BARS);
+    await settle();
+    // La caméra à l'antenne : la mire, PRÊTE, part au GPU (sa texture).
+    expect(b.uploads).toEqual(["mire:mire1'"]);
+    b.advance(30);
+    b.core.frame("cam", new Frame("c1"), 30);
+    expect(b.outputs).toEqual(["c1"]);
+    b.advance(70);
+    b.core.gesture({ g: "cut" });
+    await settle();
+    b.advance(200);
+    // La copie de la mire, sitôt la coupe faite : passage direct.
+    expect(b.outputs).toEqual(["c1", "mire1'"]);
+    expect(b.draws).toEqual([]);
+    expect(b.core.stats.direct).toBeGreaterThanOrEqual(2);
+    b.generated.stop();
+    b.core.stop();
+    expect(alive.size).toBe(0);
+  });
+
+  it("après un fondu au noir et retour : de nouveau en passage direct (le noir, lui, est dessiné)", async () => {
+    const b = bench();
+    b.start("mire");
+    b.generated.set("mire", BARS);
+    await settle();
+    b.core.gesture({ g: "ftb" });
+    b.advance(1100);
+    expect(b.draws.length).toBeGreaterThan(0);
+    b.outputs.length = 0;
+    b.core.gesture({ g: "ftb" });
+    b.advance(2200);
+    await settle();
+    b.advance(2240);
+    expect(b.outputs.at(-1)).toBe("mire1'");
+    b.generated.stop();
+    b.core.stop();
+    expect(alive.size).toBe(0);
+  });
+
+  it("une image faite pour un réglage dépassé est jetée, jamais donnée ; retirée, plus aucune copie", async () => {
+    const b = bench();
+    b.start("mire");
+    b.generated.set("mire", BARS);
+    b.generated.set("mire", { type: "bars", look: { pattern: "ebu" } });
+    await settle();
+    b.advance(200);
+    expect(b.asked.length).toBe(2);
+    expect(b.outputs).toEqual(["mire2'"]);
+    const clones = b.clones();
+    // Retirée : sa dernière image tient (comme toute source), rien de neuf.
+    b.generated.set("mire", null);
+    b.core.gesture({ g: "ftb" });
+    b.advance(1500);
+    b.core.gesture({ g: "ftb" });
+    b.advance(3000);
+    await settle();
+    expect(b.clones()).toBe(clones);
+    b.generated.stop();
+    b.core.stop();
+    expect(alive.size).toBe(0);
+  });
+
+  it("l'image n'a pas pu être faite : dite (fail), rien ne sort", async () => {
+    const b = bench({ fail: true });
+    b.start("mire");
+    b.generated.set("mire", BARS);
+    await settle();
+    expect(b.faults).toEqual(["mire"]);
+    expect(b.outputs).toEqual([]);
+    b.generated.stop();
+    b.core.stop();
+  });
+
+  it("arrêtée avant d'être faite : l'image arrivée après est fermée", async () => {
+    const b = bench();
+    b.start("mire");
+    b.generated.set("mire", BARS);
+    b.generated.stop();
+    await settle();
+    expect(b.outputs).toEqual([]);
+    b.core.stop();
+    expect(alive.size).toBe(0);
+  });
+});
+
+describe("mélangeur — colorBarsSource (D19)", () => {
+  it("une source « generated » : l'allure copiée, rien à pousser", () => {
+    const look = { pattern: "ebu" as const, gray1: 0 };
+    const s = colorBarsSource(look);
+    expect(s.kind).toBe("generated");
+    expect(s.generated).toEqual({ type: "bars", look });
+    expect(s.generated?.look).not.toBe(look);
+  });
+
+  it("un réglage hors bornes est refusé dans la page, codé", () => {
+    let fault: string | undefined;
+    try {
+      colorBarsSource({ gray4: -1 });
+    } catch (e) {
+      fault = e instanceof GenerateError ? e.fault : "autre";
+    }
+    expect(fault).toBe("option");
+  });
+
+  it("le Worker du mélangeur ne charge le calcul qu'à la demande : un morceau à part", async () => {
+    const media = path.join(import.meta.dirname, "../src/");
+    const build = await rolldown({
+      input: path.join(media, "web/mixer/mixer.worker.ts"),
+      logLevel: "silent",
+      external: (id) => !/^[./#]/.test(id) && !id.startsWith(media),
+    });
+    const { output } = await build.generate({ format: "esm" });
+    await build.close();
+    const chunks = output.filter((o) => o.type === "chunk");
+    const entry = chunks.find((c) => c.isEntry);
+    const lazy = chunks.filter((c) => !c.isEntry);
+    expect(entry?.code).not.toContain("dimensions paires");
+    expect(lazy.some((c) => c.code.includes("dimensions paires"))).toBe(true);
+  });
+});

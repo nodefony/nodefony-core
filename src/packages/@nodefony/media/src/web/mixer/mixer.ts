@@ -104,7 +104,7 @@ export interface IMixer {
   tally(id: string): Tally;
   share(id: string): number;
   afvGain(id: string): number;
-  /** Le défaut d'une source : `stalled` (aucune image depuis `stallS`), `null` sinon — un canvas, l'image d'un fichier ne sont jamais en défaut. */
+  /** Le défaut d'une source : `stalled` (aucune image depuis `stallS`), `null` sinon — un canvas, l'image d'un fichier ne sont jamais en défaut ; une mire seulement si son image n'a pu être faite. */
   fault(id: string): Fault;
   /**
    * L'écran PRÊT : un canvas de la page où le mélangeur montre la source
@@ -243,6 +243,7 @@ const workerLink = async (
     api,
     add: (id, watched) => tell({ t: "add", id, watched }),
     remove: (id) => tell({ t: "remove", id }),
+    generate: (id, image) => tell({ t: "generate", id, image }),
     preview(display) {
       if (
         display !== null &&
@@ -450,6 +451,13 @@ export async function createMixer(
     },
     add(id, source) {
       if (closed) throw new MixerError("state");
+      // Une image générée est faite à la taille de la sortie, en 4:2:0 :
+      // des dimensions paires (`colorBars`, `GenerateError` `size`).
+      if (
+        source.generated !== undefined &&
+        (width % 2 !== 0 || height % 2 !== 0)
+      )
+        throw new MixerError("unsupported");
       const previous = sources.get(id);
       // `start` refuse une source non « origin-clean » AVANT qu'elle n'entre
       // (une entrée déjà là garde alors sa source).
@@ -482,9 +490,14 @@ export async function createMixer(
           id,
           source.kind !== "canvas" &&
             source.kind !== "container" &&
+            source.kind !== "generated" &&
             source.health === undefined,
         );
       else previous.stop();
+      // Une image générée : le cœur la fait ; une source qui en remplace une
+      // ne la fait plus (avant ses images, sur le même fil de messages).
+      if (source.generated !== undefined) engine.generate(id, source.generated);
+      else if (previous?.generated !== undefined) engine.generate(id, null);
       // Une source qui dit sa santé (un écran partagé) : son défaut vient
       // d'elle, pas du rythme de ses images.
       const off = source.health?.((f) => {
@@ -502,6 +515,7 @@ export async function createMixer(
       if (source === undefined) return;
       sources.delete(id);
       source.stop();
+      if (source.generated !== undefined) engine.generate(id, null);
       health.get(id)?.();
       health.delete(id);
       if (faults.has(id)) io.fault(id, null);

@@ -338,7 +338,9 @@ const ZONES: {
     // MP4, ni le lecteur.
     name: "media/web/mixer",
     files: () => filesOf(path.join("web", "mixer")),
-    inside: ["web/mixer", "switcher"],
+    // De `generate`, l'allure de la mire (`look`) dans la page ; le calcul,
+    // chargé à la demande par le cœur.
+    inside: ["web/mixer", "switcher", "generate"],
     packages: {
       "../engine/frames": [
         "web/mixer/index.ts",

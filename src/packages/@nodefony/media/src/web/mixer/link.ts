@@ -6,6 +6,7 @@
 import type { ISwitcherState, ITake } from "../../switcher/switcher";
 import type { Fault } from "../../switcher/watchdog";
 import type { MixerGesture } from "./core";
+import type { IGeneratedImage } from "./generated";
 import type { IMixerStats } from "./protocol";
 
 /** Ce que la page dit au cœur, où qu'il soit. */
@@ -15,6 +16,8 @@ export interface IEngineLink {
   add(id: string, watched: boolean): void;
   preview(canvas: HTMLCanvasElement | null): Promise<boolean>;
   remove(id: string): void;
+  /** L'image générée d'une source, faite là où tourne le cœur ; `null` : plus d'image générée. */
+  generate(id: string, image: IGeneratedImage | null): void;
   frame(id: string, frame: VideoFrame, at: number): void;
   gesture(g: MixerGesture): void;
   /** La droite du temps de régie, `perfMs` sur l'horloge de la page. */
