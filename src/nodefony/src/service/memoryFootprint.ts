@@ -171,8 +171,36 @@ export function parseMemoryInclude(
 const LARGEST_ANONYMOUS = 5;
 /** Paquet attribué à un fichier qu'aucun `package.json` ne revendique. */
 const NO_PACKAGE = "(sans paquet)";
-/** En-tête d'une zone : `début-fin perms offset dev inode [chemin]`. */
-const SMAPS_HEADER = /^[0-9a-f]+-[0-9a-f]+\s+\S+\s+\S+\s+\S+\s+\S+\s*(.*)$/;
+/** Champs d'un en-tête de zone AVANT le chemin : `début-fin perms offset dev inode`. */
+const SMAPS_HEADER_FIELDS = 5;
+/** Premier champ d'un en-tête : l'intervalle d'adresses `début-fin`, en hexadécimal. */
+const ADDRESS_RANGE = /^[0-9a-f]+-[0-9a-f]+$/;
+const SPACE = 32;
+
+/**
+ * Chemin d'une ligne d'en-tête de zone, `null` pour toute autre ligne.
+ *
+ * Découpage champ par champ, en un seul passage : pas d'expression régulière
+ * à quantificateurs successifs sur la ligne entière (motif ReDoS signalé par
+ * CodeQL, `js/polynomial-redos`).
+ *
+ * @param line - une ligne de `smaps`
+ * @returns le chemin (vide pour une zone anonyme), ou `null`
+ */
+function headerPathname(line: string): string | null {
+  const first = line.indexOf(" ");
+  if (first <= 0 || !ADDRESS_RANGE.test(line.slice(0, first))) return null;
+  let position = first;
+  for (let field = 1; field < SMAPS_HEADER_FIELDS; field++) {
+    while (line.charCodeAt(position) === SPACE) position++;
+    if (position >= line.length) return null;
+    const next = line.indexOf(" ", position);
+    if (next === -1) return field === SMAPS_HEADER_FIELDS - 1 ? "" : null;
+    position = next;
+  }
+  while (line.charCodeAt(position) === SPACE) position++;
+  return line.slice(position);
+}
 /** Bibliothèque partagée : `libc.so.6`, `libstdc++.so.6.0.33`, `x.so`. */
 const SHARED_LIBRARY = /\.so(\.\d+)*$/;
 const DELETED_SUFFIX = " (deleted)";
@@ -252,9 +280,9 @@ export function summarizeSmaps(text: string, execPath: string): ISmapsSummary {
       }
       continue;
     }
-    const header = SMAPS_HEADER.exec(line);
-    if (header === null) continue;
-    current = zoneIndexOf(header[1] ?? "", execPath);
+    const pathname = headerPathname(line);
+    if (pathname === null) continue;
+    current = zoneIndexOf(pathname, execPath);
     mappings[current] = (mappings[current] ?? 0) + 1;
     size = 0;
   }

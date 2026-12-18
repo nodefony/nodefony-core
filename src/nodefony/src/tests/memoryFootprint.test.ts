@@ -107,6 +107,25 @@ describe("memoryFootprint — répartition par zone (smaps)", () => {
     ]);
   });
 
+  it("reconnaît un en-tête sans chemin, avec ou sans espace final", () => {
+    const text = [
+      "7f00-7f01 rw-p 00000000 00:00 0",
+      "Rss: 8 kB",
+      "7f02-7f03 rw-p 00000000 00:00 0   ",
+      "Rss: 4 kB",
+      "VmFlags: rd wr mr mw me ac",
+      "",
+    ].join("\n");
+    const anonymous = summarizeSmaps(text, EXEC).zones.find(
+      (z) => z.kind === "anonymous",
+    );
+    expect(anonymous).to.deep.equal({
+      kind: "anonymous",
+      rssBytes: 12 * KB,
+      mappings: 2,
+    });
+  });
+
   it("reconnaît le binaire même supprimé du disque (mise à jour de node en place)", () => {
     const text = SMAPS.replace(
       "1234 /usr/local/bin/node",
