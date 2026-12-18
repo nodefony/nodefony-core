@@ -99,6 +99,7 @@ import type {
   IMatrixOptions,
   IPlacementSpec,
   ISourcePosition,
+  HeadphonesRender,
   ListeningMode,
   SpeakerLayoutName,
   StageShape,
@@ -127,16 +128,15 @@ import type { MonitorSource, SoloMode } from "./SoloLogic";
 
 export const MASTER_BUS = "master";
 /**
- * Ce qu'une tranche multicanale refuse (ADR D21, point 3) — balance, mono,
- * diffusion d'une stéréo, rendu binaural d'un point — et, jusqu'à l'étape 3,
- * sa place (la rotation d'ensemble, point 10).
+ * Ce qu'une tranche multicanale refuse (ADR D21, point 3) : balance, mono,
+ * diffusion d'une stéréo, rendu binaural d'un point. Sa place est une
+ * rotation de toute la scène (point 10).
  */
 const MULTICHANNEL_REFUSED: ReadonlySet<Treatment> = new Set<Treatment>([
   "pan",
   "channels",
   "upmix",
   "spatial",
-  "placement",
 ]);
 export const SOLO_BUS = "solo";
 /** Le point d'écoute d'une entrée avant de la prendre (`audition`), vu par le moniteur. */
@@ -197,6 +197,10 @@ export interface IChannelState {
   position: ISourcePosition | null;
   /** Diffusion d'une stéréo `music` sur les enceintes (`null` : aucune). */
   diffusion: Diffusion | null;
+  /** Dialogue en service (la tranche le porte sur ½(G + D), ou sur C en multicanal). */
+  dialogue: boolean;
+  /** Une tranche multicanale au casque (D21, point 5) : `virtual` par défaut. */
+  headphones: HeadphonesRender;
 }
 
 export interface IConsoleChannel {
@@ -276,10 +280,32 @@ export interface IConsoleChannel {
    * azimut (`asin`) et la remet au centre. La place survit au changement de
    * mode. Annule une diffusion.
    *
+   * Une tranche MULTICANALE (D21, point 10) : seul l'azimut compte, une
+   * ROTATION de toute la scène (−180° … +180°, le LFE ne tourne pas) ; ni
+   * hauteur ni distance. Sans effet en stéréo (la descente n'a pas d'angle).
+   *
    * @throws MediaGraphError `unsupported` : console sans `spatial`
    * @throws MediaPolicyError (`placement`) sur un `broadcast`
    */
   place(patch: Partial<ISourcePosition>): void;
+  /**
+   * Le dialogue : la voix relevée, le reste baissé (`DIALOGUE`) — sur
+   * ½(G + D) d'une stéréo, sur le canal central d'une source multicanale
+   * (D21, point 9).
+   *
+   * @throws MediaPolicyError `insert` sur un `broadcast` ; `channels` sur
+   *   une source multicanale sans canal central
+   */
+  dialogue(on: boolean): void;
+  /**
+   * Une tranche multicanale au casque (D21, point 5) : enceintes virtuelles
+   * (`virtual`, le défaut) ou la descente stéréo (`downmix`). Retenu dans
+   * les autres modes, pour le prochain passage au casque.
+   *
+   * @throws MediaGraphError `unsupported` : console sans `spatial`
+   * @throws MediaPolicyError `channels` : la tranche n'est pas multicanale
+   */
+  headphones(render: HeadphonesRender): void;
   /**
    * Diffuse une stéréo `music` sur les enceintes (`front`, `matrix`, `all` ;
    * `null` : retour à la place). Sans effet audible en stéréo et au casque.
@@ -450,6 +476,8 @@ export interface ISpatialKit {
   downmix(ctx: BaseAudioContext, layout: SpeakerLayoutName): IConsoleStage;
   /** Canaux d'une disposition nommée. */
   layoutChannels(layout: SpeakerLayoutName): number;
+  /** Le canal central d'une disposition nommée (`-1` : aucun). */
+  centre(layout: SpeakerLayoutName): number;
 }
 
 /** Options de {@link createConsole}. */
@@ -1104,7 +1132,10 @@ export function createConsole(
             faderMaxDb: FADER_MAX_DB,
             ...(named === null || kit === null
               ? {}
-              : { channels: kit.layoutChannels(named) }),
+              : {
+                  channels: kit.layoutChannels(named),
+                  centre: kit.centre(named),
+                }),
           });
       if (strip !== null) strips.set(id, strip);
       /**
@@ -1197,6 +1228,8 @@ export function createConsole(
         ducking: null,
         position: null,
         diffusion: null,
+        dialogue: false,
+        headphones: "virtual",
       };
       /** La tranche, ou l'erreur de politique qui dit pourquoi il n'y en a pas. */
       const need = (treatment: Treatment): IChannelStrip => {
@@ -1219,12 +1252,14 @@ export function createConsole(
         channels: 1 | 2;
         layout: SpeakerLayoutName | undefined;
         position: ISourcePosition | null;
+        headphones: HeadphonesRender;
         diffusion: Diffusion | null;
         matrix: IMatrixOptions | undefined;
       } = {
         channels: source.layout.input === "mono" ? 1 : 2,
         layout: named ?? undefined,
         position: null,
+        headphones: "virtual",
         diffusion: null,
         matrix: undefined,
       };
@@ -1283,6 +1318,10 @@ export function createConsole(
         }
         state.position = position;
         state.diffusion = diffusion;
+        // Multicanale : sa place est une rotation (D21, point 10). Le rendu
+        // stéréo parallèle et sa balance n'en voient rien : la descente n'a
+        // pas d'angle.
+        if (named !== null) return;
         if (position !== null) {
           // Placée : la balance de la tranche reste au centre (D14, 3b) ;
           // celle qu'elle avait avant sa première place y est devenue l'azimut.
@@ -1306,7 +1345,14 @@ export function createConsole(
           kit.next(null, {
             azimuth: (Math.asin(state.pan) * 180) / Math.PI,
           });
-        change(kit.next(from, patch), null, undefined);
+        // Multicanale : l'azimut seul — une scène n'a ni hauteur ni distance.
+        const asked =
+          named === null
+            ? patch
+            : patch.azimuth === undefined
+              ? {}
+              : { azimuth: patch.azimuth };
+        change(kit.next(from, asked), null, undefined);
       };
       placers.set(id, {
         plan,
@@ -1631,6 +1677,24 @@ export function createConsole(
         },
         place(patch) {
           placeAt(patch);
+        },
+        dialogue(on) {
+          need("insert").dialogue(on);
+          state.dialogue = on;
+        },
+        headphones(render) {
+          if (kit === null) throw unplaced();
+          if (named === null) throw new MediaPolicyError(kind, "channels");
+          const was = placing.headphones;
+          placing.headphones = render;
+          try {
+            if (kit.shape(kind, listening, placing) !== stageShape)
+              plan(listening, false)();
+          } catch (e) {
+            placing.headphones = was;
+            throw e;
+          }
+          state.headphones = render;
         },
         diffuse(diffusion, opts) {
           if (kit === null) throw unplaced();

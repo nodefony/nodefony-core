@@ -66,6 +66,17 @@ export interface ISpatializerOptions {
   position?: Partial<ISourcePosition>;
   /** Largeur d'une source stéréo, en degrés, 0 … 180. Défaut : 60°. */
   width?: number;
+  /**
+   * Une SCÈNE (ADR D21, points 5 et 10) : l'azimut nominal de chaque canal
+   * d'une source multicanale, LFE exclu (remplace `channels` et `width`).
+   * La place la fait tourner entière : chaque canal à son azimut plus celui
+   * de la place. Rendue sur les enceintes (VBAP) et au casque — des
+   * enceintes VIRTUELLES, une `music` comprise : ce sont des enceintes, pas
+   * une source spatialisée ; la politique est celle de l'appelant (la
+   * console, qui refuse la rotation d'un `broadcast`). Pas en stéréo : la
+   * descente n'a pas d'angle (`SpatialError` `option`).
+   */
+  azimuths?: readonly number[];
 }
 
 export interface ISpatializer {
@@ -300,15 +311,25 @@ export function createSpatializer(
   mode: ListeningMode,
   options: ISpatializerOptions = {},
 ): ISpatializer {
-  const sourceChannels = options.channels ?? 1;
+  const scene = options.azimuths;
+  const sourceChannels = scene?.length ?? options.channels ?? 1;
   const width = option(options.width, DEFAULT_STEREO_WIDTH, 0, 180, "width");
-  /** Une musique au casque se replie en balance stéréo. */
+  /** Une musique au casque se replie en balance stéréo ; une scène, non. */
   const render =
-    mode.mode === "hrtf" && kind !== "voice" ? "stereo" : mode.mode;
-  assertAllowed(
-    kind,
-    render === "speakers" ? "placement" : render === "hrtf" ? "spatial" : "pan",
-  );
+    mode.mode === "hrtf" && kind !== "voice" && scene === undefined
+      ? "stereo"
+      : mode.mode;
+  if (scene === undefined)
+    assertAllowed(
+      kind,
+      render === "speakers"
+        ? "placement"
+        : render === "hrtf"
+          ? "spatial"
+          : "pan",
+    );
+  else if (render === "stereo")
+    throw new SpatialError("option", "une scène ne se place pas en stéréo");
   // Seule une disposition d'enceintes exige ses canaux : la stéréo et le
   // casque se replient en mono sur une sortie qui n'en a qu'un (le moteur
   // mélange, comme pour toute source stéréo).
@@ -319,9 +340,11 @@ export function createSpatializer(
   const nodes: AudioNode[] = [input];
   /** L'écart de chaque canal source à l'azimut : 0, ou ∓ largeur/2. */
   const offsets =
-    sourceChannels === 1
-      ? Float64Array.of(0)
-      : Float64Array.of(-width / 2, width / 2);
+    scene !== undefined
+      ? Float64Array.from(scene)
+      : sourceChannels === 1
+        ? Float64Array.of(0)
+        : Float64Array.of(-width / 2, width / 2);
   let renderer: IRenderer;
   if (render === "stereo")
     renderer = stereoRenderer(ctx, input, nodes, sourceChannels);

@@ -4565,7 +4565,30 @@ que ni BS.775 ni §4.5 ne définissent, la règle du surround étendue).
    console affiche un vu-mètre par canal en entrée et sa route au lieu de la
    balance.
 3. Le casque (enceintes virtuelles, point 5), le dialogue (point 9) et la
-   rotation (point 10).
+   rotation (point 10). **Fait le 2026-12-19** :
+   - casque : `createScene` du kit, un `PannerNode` HRTF par canal principal
+     par le placement de D14 (`createSpatializer` reçoit `azimuths`, une
+     SCÈNE) ; LFE omis ; `channel.headphones("downmix")` pour la descente.
+     Mesuré hors ligne, sous Node et dans Chrome : identique, à 10⁻⁶ près, à
+     des `PannerNode` posés à la main ;
+   - rotation : `channel.place({ azimuth })`, l'azimut seul (ni hauteur ni
+     distance). Le glissement est celui de D14 et non des rampes gain par
+     gain : D14 a mesuré que des rampes indépendantes font un fondu entre
+     deux paires (0,4 dB de puissance perdue sur un pas de 15°), le
+     glissement garde la puissance constante. Le LFE ne tourne pas ; sans
+     effet en stéréo et dans la descente au casque, ni dans le rendu stéréo
+     parallèle (vérifié) ;
+   - dialogue : `channel.dialogue(on)` (sur ½(G + D) d'une stéréo, sur C
+     d'une multicanale) ; C a son propre chemin (présence, `midDb`), les
+     autres canaux un gain commun à `sideDb` : C sort à l'échantillon près
+     comme le ½(G + D) d'une stéréo L = R ;
+   - D5 sous Node : rotations sur enceintes, changements de mode, dialogue
+     et descente sans saut (× 1,44 au plus). **Au casque, une rotation sous
+     le son sort de D5 dans Chrome** (mesuré le 2026-12-19, × 4,0) — comme
+     une VOIX qu'on déplace au casque depuis D14 (× 6,9 dans le même
+     essai) : c'est le `PannerNode` HRTF de Blink quand sa position glisse,
+     pas la scène. Défaut antérieur, à traiter pour lui-même (D14) ; le banc
+     vérifie que la scène ne fait pas pire que la voix.
 4. Docs : `api.md`, `MIGRATION.md`, skill ; budgets mesurés (`web`
    25 Ko, `web/spatial` 6 Ko), un dépassement soumis à l'auteur.
 

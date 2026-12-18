@@ -140,6 +140,12 @@ export interface IChannelStripOptions {
    * ne sait pas le faire LÈVE : elle ne replie pas en silence.
    */
   channels?: number;
+  /**
+   * Le canal CENTRAL d'une source multicanale (`-1` ou absent : aucun) :
+   * celui que relève le dialogue (D21, point 9). Sans lui, le dialogue est
+   * refusé (`channels`).
+   */
+  centre?: number;
 }
 
 /**
@@ -340,10 +346,13 @@ export function createChannelStrip(
   }
   assertAllowed(kind, "gain");
   if ((options.channels ?? 2) > 2)
-    return createMultichannelStrip(ctx, kind, options.channels ?? 2, {
-      settings,
-      clampFader,
-    });
+    return createMultichannelStrip(
+      ctx,
+      kind,
+      options.channels ?? 2,
+      options.centre ?? -1,
+      { settings, clampFader },
+    );
 
   const mono = (gain: number) => {
     const g = ctx.createGain();
@@ -606,11 +615,20 @@ function fixed<N extends AudioNode>(node: N, count: number): N {
 }
 
 /**
- * La tranche d'une source MULTICANALE (ADR D21, points 2 et 3) : la chaîne de
- * la tranche stéréo, à N canaux, sans ce que la norme borne à deux canaux.
+ * La tranche d'une source MULTICANALE (ADR D21, points 2, 3 et 9) : la chaîne
+ * de la tranche stéréo, à N canaux, sans ce que la norme borne à deux canaux.
  *
- *   entrée (trim) ─┬─ direct ────┬─ intensité ─ [égaliseur] ─ pré ─ fader ─ mute
- *                  └─ passe-haut ┘
+ *   entrée (trim) ─ dialogue ─┬─ direct ────┬─ intensité ─ [égaliseur] ─ pré ─ fader ─ mute
+ *                             └─ passe-haut ┘
+ *
+ * Le dialogue (point 9) porte sur le canal CENTRAL ce que la stéréo porte
+ * sur ½(G + D) : la bosse de présence et `DIALOGUE.midDb` ; tous les autres
+ * canaux (avant, ambiances, LFE) prennent `DIALOGUE.sideDb`, le fader
+ * `DIALOGUE.trimDb`. Mêmes constantes, mêmes fondus. Ses nœuds sont en
+ * place dès la création, à l'identité (gains à 1, bosse à 0 dB), comme la
+ * matrice somme/différence de la stéréo : un séparateur ; C par la présence
+ * et son gain vers une réunion à lui ; les autres canaux vers une seconde
+ * réunion et leur gain commun (`sides`) ; les deux se somment ensuite.
  *
  * Chaque nœud est à N canaux `explicit` `discrete` : un `BiquadFilterNode`
  * filtre chaque canal à part, avec les mêmes coefficients (Web Audio §1.13) ;
@@ -623,13 +641,13 @@ function fixed<N extends AudioNode>(node: N, count: number): N {
  *  - nuit : le `DynamicsCompressorNode` aussi (§1.19), et un compresseur
  *    LIÉ sur N canaux (une seule réduction pour tous, sinon l'image bouge)
  *    demande un `AudioWorklet` — un chantier à part ;
- *  - dialogue : sa forme multicanale (sur le centre, D21 point 9) vient avec
- *    l'étape 3.
+ *  - dialogue sans canal central.
  */
 function createMultichannelStrip(
   ctx: BaseAudioContext,
   kind: SourceKind,
   channels: number,
+  centre: number,
   shared: {
     settings: IStripSettings;
     clampFader: (db: number) => number;
@@ -652,9 +670,46 @@ function createMultichannelStrip(
   const pre = gain();
   const fader = gain();
   const gate = gain();
-  input.connect(flat).connect(level);
-  input.connect(highpass).connect(cut).connect(level);
+  /** Ce qui suit le dialogue (l'entrée, s'il n'y a pas de centre). */
+  let voiced: AudioNode = input;
+  /** Le dialogue : gain commun (`sides`), présence et correction de C. */
+  let sides: GainNode | null = null;
+  let presence: BiquadFilterNode | null = null;
+  let lift: GainNode | null = null;
+  if (centre >= 0 && centre < channels) {
+    const split = ctx.createChannelSplitter(channels);
+    const merge = ctx.createChannelMerger(channels);
+    presence = ctx.createBiquadFilter();
+    presence.type = "peaking";
+    presence.frequency.value = DIALOGUE.presenceHz;
+    presence.Q.value = DIALOGUE.presenceQ;
+    presence.gain.value = 0;
+    lift = fixed(ctx.createGain(), 1);
+    sides = gain();
+    const alone = ctx.createChannelMerger(channels);
+    input.connect(split);
+    for (let c = 0; c < channels; c++)
+      if (c === centre)
+        split.connect(presence, c).connect(lift).connect(alone, 0, c);
+      else split.connect(merge, c, c);
+    merge.connect(sides);
+    // C a son propre chemin, à part du gain commun : la même rampe unique
+    // que ½(G + D) de la stéréo. Les deux se somment à l'entrée suivante
+    // (chacun est nul sur les canaux de l'autre).
+    alone.connect(flat);
+    alone.connect(highpass);
+    voiced = sides;
+  }
+  voiced.connect(flat).connect(level);
+  voiced.connect(highpass).connect(cut).connect(level);
   level.connect(pre).connect(fader).connect(gate);
+  const setFader = (): void => {
+    rampTo(
+      ctx,
+      fader.gain,
+      dbToGain(settings.gainDb + (settings.dialogue ? DIALOGUE.trimDb : 0)),
+    );
+  };
 
   let eqSettings: IEqSettings = { ...FLAT_EQ };
   let trimDb = 0;
@@ -693,7 +748,7 @@ function createMultichannelStrip(
     },
     fader(db) {
       settings.gainDb = clampFader(db);
-      rampTo(ctx, fader.gain, dbToGain(settings.gainDb));
+      setFader();
     },
     gain(db) {
       inputDb = clampDb(db, TRIM_MIN_DB, TRIM_MAX_DB);
@@ -710,7 +765,26 @@ function createMultichannelStrip(
       if (!muted) rampTo(ctx, gate.gain, follow);
     },
     dialogue(on) {
-      if (on) refuse();
+      assertAllowed(kind, "insert");
+      if (sides === null || presence === null || lift === null) {
+        if (on) refuse();
+        return;
+      }
+      settings.dialogue = on;
+      rampTo(ctx, presence.gain, on ? DIALOGUE.presenceDb : 0, CROSSFADE_TAU_S);
+      rampTo(
+        ctx,
+        lift.gain,
+        on ? dbToGain(DIALOGUE.midDb) : 1,
+        CROSSFADE_TAU_S,
+      );
+      rampTo(
+        ctx,
+        sides.gain,
+        on ? dbToGain(DIALOGUE.sideDb) : 1,
+        CROSSFADE_TAU_S,
+      );
+      setFader();
     },
     night(on) {
       if (on) refuse();

@@ -19,11 +19,17 @@
  *  - `front`, `matrix`, `all` : la diffusion d'une stéréo `music`
  *    ({@link createDiffusion}) ;
  *  - `route` : une stéréo non placée vers la paire stéréo de la disposition
- *    ({@link stereoPair}), quand ce n'est pas déjà `[0, 1]`.
+ *    ({@link stereoPair}), quand ce n'est pas déjà `[0, 1]` ;
+ *  - une source MULTICANALE (D21) : `discrete`, sa matrice fixe
+ *    ({@link createDiscrete}) ; `rotate` (enceintes) et `virtual` (casque),
+ *    sa scène qui tourne ({@link createScene}).
  */
 import {
   REFERENCE_DISTANCE_M,
+  SPEAKER_LAYOUTS,
   carriesDiffusion,
+  centreChannel,
+  resolveLayout,
   discreteRoute,
   matrixSettings,
   distanceGain,
@@ -137,70 +143,85 @@ export function createStereoRoute(
 }
 
 /**
- * Une source MULTICANALE vers le mode (D21, point 5) : la matrice de
- * {@link discreteRoute}, un gain par case. Fixe (`turns` faux, ou sans
- * rotation à suivre) : seules les cases non nulles ont un nœud, et une case
- * à 1 est un câble nu. Tournante : toutes les cases vers les enceintes ont
- * leur gain, posé une fois — tourner ne fait que les mener en rampe (D5),
- * rien n'est alloué ni rebranché pendant un glissé. Le LFE va au LFE du mode
- * par un câble nu, ou nulle part.
+ * Une source MULTICANALE vers le mode, à place fixe (D21, point 5) : la
+ * matrice de {@link discreteRoute} sans rotation. Seules les cases non
+ * nulles ont un nœud, et une case à 1 est un câble nu : la même disposition
+ * est l'identité, bit pour bit. Le LFE va au LFE du mode par un câble nu,
+ * ou nulle part.
  */
 export function createDiscrete(
   ctx: BaseAudioContext,
   source: SpeakerLayoutName,
   mode: ListeningMode,
-  rotation: number | null = null,
 ): IPlacementStage {
   const r = discreteRoute(source, mode);
-  const turning = r.turns && rotation !== null;
   const t = r.targets.length;
-  const cells = r.mains.length * t;
-  const now = r.gains(rotation ?? 0, new Float64Array(cells));
+  const gains = r.gains(0, new Float64Array(r.mains.length * t));
   const input = passage(ctx, r.inputs, "discrete");
   const split = ctx.createChannelSplitter(r.inputs);
   const merger = ctx.createChannelMerger(r.outputs);
   input.connect(split);
   const nodes: AudioNode[] = [input, split, merger];
-  /** Le gain de chaque case (`null` : un câble nu, ou rien). */
-  const cell: (GainNode | null)[] = [];
-  for (let i = 0; i < r.mains.length; i++)
-    for (let j = 0; j < t; j++) {
-      const v = now[i * t + j] ?? 0;
-      const from = r.mains[i] ?? 0;
-      const to = r.targets[j] ?? 0;
-      if (!turning && v === 0) cell.push(null);
-      else if (!turning && v === 1) {
-        split.connect(merger, from, to);
-        cell.push(null);
-      } else {
+  let k = 0;
+  for (const from of r.mains)
+    for (const to of r.targets) {
+      const v = gains[k++] ?? 0;
+      if (v === 1) split.connect(merger, from, to);
+      else if (v !== 0) {
         const g = passage(ctx, 1);
         g.gain.value = v;
-        split.connect(g, from);
-        g.connect(merger, 0, to);
+        split.connect(g, from).connect(merger, 0, to);
         nodes.push(g);
-        cell.push(g);
       }
     }
   if (r.lfe >= 0 && r.lfeTo >= 0) split.connect(merger, r.lfe, r.lfeTo);
-  if (!turning) return stage(input, merger, nodes);
-  const next = new Float64Array(cells);
-  let at = rotation;
-  return stage(input, merger, nodes, (p) => {
-    // Chemin chaud (un glissé) : une rotation inchangée ne coûte rien, une
-    // case inchangée n'est pas reprogrammée.
-    if (p.azimuth === at) return;
-    at = p.azimuth;
-    r.gains(at, next);
-    let k = 0;
-    for (const g of cell) {
-      const v = next[k] ?? 0;
-      if (g !== null && v !== now[k]) {
-        now[k] = v;
-        ramp(ctx, g.gain, v);
-      }
-      k++;
-    }
+  return stage(input, merger, nodes);
+}
+
+/**
+ * La SCÈNE d'une source multicanale, qui tourne (D21, points 5 et 10) :
+ * chaque canal principal est un point à l'angle de son enceinte plus la
+ * rotation — VBAP sur les enceintes, un `PannerNode` HRTF par canal au
+ * casque (les enceintes virtuelles). Le glissement est celui de
+ * {@link createSpatializer} (D14 : la puissance reste constante pendant le
+ * trajet ; rien d'alloué par geste). Le LFE ne tourne pas : au LFE du mode
+ * par un câble nu, omis au casque (comme dans la descente §4.5).
+ */
+export function createScene(
+  ctx: BaseAudioContext,
+  kind: SourceKind,
+  source: SpeakerLayoutName,
+  mode: ListeningMode,
+  rotation: number,
+): IPlacementStage {
+  const speakers = SPEAKER_LAYOUTS[source];
+  const inputs = layoutChannels(source);
+  const mains = speakers.filter((s) => !s.lfe);
+  const s = createSpatializer(ctx, kind, mode, {
+    azimuths: mains.map((m) => m.azimuth),
+    position: { azimuth: rotation },
   });
+  const input = passage(ctx, inputs, "discrete");
+  const split = ctx.createChannelSplitter(inputs);
+  const gather = ctx.createChannelMerger(mains.length);
+  input.connect(split);
+  mains.forEach((m, i) => split.connect(gather, m.channel, i));
+  gather.connect(s.input);
+  const lfe = speakers.find((x) => x.lfe);
+  const to =
+    mode.mode === "speakers"
+      ? resolveLayout(mode.layout).find((x) => x.lfe)
+      : undefined;
+  if (lfe !== undefined && to !== undefined)
+    split.connect(s.output, lfe.channel, to.channel);
+  // Le HRTF a une latence : l'entrée monte en rampe (comme l'étage `hrtf`).
+  if (mode.mode === "hrtf") {
+    input.gain.value = 0;
+    ramp(ctx, input.gain, 1);
+  }
+  // La console ne lui donne qu'un azimut (distance de référence, au plan) :
+  // la place passe telle quelle, sans objet alloué.
+  return stage(input, s.output, [input, split, gather, s], (p) => s.place(p));
 }
 
 /** Ce que rend un vumètre (structure de `IPeakReader`, sans en tirer le module). */
@@ -319,15 +340,16 @@ export const consolePlacement = {
     spec: IPlacementSpec,
   ): StageShape {
     const { position, diffusion } = spec;
-    // Une source multicanale (D21) : la même disposition sans rotation est
-    // l'identité, sans nœud ; sinon sa matrice, tournante sur des enceintes
-    // quand elle a une place.
+    // Une source multicanale (D21) : la descente en stéréo (et au casque si
+    // on la choisit), les enceintes virtuelles au casque ; sur les enceintes,
+    // sans place, l'identité (aucun nœud) ou sa matrice fixe, et avec une
+    // place, sa scène qui tourne.
     if (spec.layout !== undefined) {
-      if (position === null)
-        return mode.mode === "speakers" && mode.layout === spec.layout
-          ? ""
-          : "discrete";
-      return mode.mode === "speakers" ? "rotate" : "discrete";
+      if (mode.mode === "hrtf")
+        return spec.headphones === "downmix" ? "discrete" : "virtual";
+      if (mode.mode === "stereo") return "discrete";
+      if (position !== null) return "rotate";
+      return mode.layout === spec.layout ? "" : "discrete";
     }
     if (mode.mode === "stereo")
       return position === null || kind === "broadcast" ? "" : "pan";
@@ -357,16 +379,10 @@ export const consolePlacement = {
     const shape = consolePlacement.shape(kind, mode, spec);
     const position = spec.position ?? FRONT;
     if (shape === "") return null;
-    if (
-      (shape === "discrete" || shape === "rotate") &&
-      spec.layout !== undefined
-    )
-      return createDiscrete(
-        ctx,
-        spec.layout,
-        mode,
-        shape === "rotate" ? position.azimuth : null,
-      );
+    if (spec.layout !== undefined)
+      return shape === "discrete"
+        ? createDiscrete(ctx, spec.layout, mode)
+        : createScene(ctx, kind, spec.layout, mode, position.azimuth);
     if (shape === "pan") {
       // La place en balance (stéréo ; musique au casque), après le mute.
       const pan = ctx.createStereoPanner();
@@ -426,4 +442,6 @@ export const consolePlacement = {
   },
   /** Canaux d'une disposition nommée (6, 8). */
   layoutChannels,
+  /** Le canal central d'une disposition nommée, `-1` sans centre (le dialogue, D21 point 9). */
+  centre: centreChannel,
 };

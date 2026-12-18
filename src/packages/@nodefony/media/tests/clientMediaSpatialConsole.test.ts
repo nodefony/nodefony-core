@@ -40,6 +40,7 @@ import type {
   ISpatialKit,
 } from "../src/web/console/Console";
 import { createChannelStrip } from "../src/web/console/ChannelStrip";
+import { DIALOGUE } from "../src/web/console/presets";
 import type { IChannelStrip } from "../src/web/console/ChannelStrip";
 import {
   MediaGraphError,
@@ -2057,11 +2058,12 @@ function expectVbap(
   x: Float32Array[],
   source: "5.1" | "7.1",
   mode: ListeningMode & { mode: "speakers" },
+  rotation = 0,
 ): void {
   const hz = TONES[source];
   for (const s of SPEAKER_LAYOUTS[source]) {
     if (s.lfe) continue;
-    const g = vbapGains(s.azimuth, mode.layout);
+    const g = vbapGains(s.azimuth + rotation, mode.layout);
     let power = 0;
     g.forEach((v, c) => {
       power += v * v;
@@ -2430,11 +2432,12 @@ describe("D21 — tranche multicanale : une `music` 5.1 ou 7.1 (étape 2)", () =
     }
   });
 
-  it("refus codés : balance, mono, diffusion, place (étape 3) ; la tranche le dit par `allows`", async () => {
+  it("refus codés : balance, mono, diffusion ; la tranche le dit par `allows`", async () => {
     await render(0.1, (s) => {
       const m = program(s, "5.1", 0.1, "film", "music");
-      for (const t of ["pan", "channels", "upmix", "placement"] as const)
+      for (const t of ["pan", "channels", "upmix"] as const)
         expect(m.allows(t)).toBe(false);
+      expect(m.allows("placement")).toBe(true);
       expect(m.allows("insert")).toBe(true);
       expect(m.allows("ducking")).toBe(true);
       const code = (fn: () => void): string | undefined => {
@@ -2448,8 +2451,7 @@ describe("D21 — tranche multicanale : une `music` 5.1 ou 7.1 (étape 2)", () =
       expect(code(() => m.pan(0.3))).toBe("pan");
       expect(code(() => m.mono(true))).toBe("channels");
       expect(code(() => m.diffuse("all"))).toBe("upmix");
-      expect(code(() => m.place({ azimuth: 30 }))).toBe("placement");
-      // La tranche elle-même : nuit et dialogue (étape 3) aussi.
+      // La tranche elle-même : la nuit, et le dialogue sans canal central.
       const strip = createChannelStrip(s.ctx, "music", { channels: 6 });
       expect(code(() => strip.night(true))).toBe("channels");
       expect(code(() => strip.dialogue(true))).toBe("channels");
@@ -2505,6 +2507,260 @@ describe("D21 — tranche multicanale : une `music` 5.1 ou 7.1 (étape 2)", () =
       at(0.5, () => s.desk.listen(SEVEN_ONE));
       at(0.6, () => m.eq({ highDb: 6 }));
       at(0.75, () => s.desk.listen(STEREO));
+    });
+    const sineCurve = (amp: number) => amp * ((2 * Math.PI * 1000) / SR) ** 2;
+    for (const c of x) {
+      const amp = peak(c);
+      if (amp < 1e-4) continue;
+      expect(curve(c, SETTLED) / sineCurve(amp)).toBeLessThanOrEqual(1.44);
+    }
+  });
+});
+
+/**
+ * Les enceintes virtuelles À LA MAIN : un `PannerNode` HRTF par canal
+ * principal, à l'angle de son enceinte plus `rotation`, à la distance de
+ * référence — la référence du casque (D21, point 5).
+ */
+async function virtualReference(
+  layout: "5.1" | "7.1",
+  seconds: number,
+  rotation = 0,
+): Promise<Float32Array[]> {
+  const ctx = new OfflineAudioContext(2, Math.round(SR * seconds), SR);
+  for (const s of SPEAKER_LAYOUTS[layout]) {
+    if (s.lfe) continue;
+    const p = ctx.createPanner();
+    p.panningModel = "HRTF";
+    p.distanceModel = "inverse";
+    p.refDistance = 1;
+    p.rolloffFactor = 1;
+    p.maxDistance = 10_000;
+    const a = ((s.azimuth + rotation) * Math.PI) / 180;
+    p.positionX.value = Math.sin(a);
+    p.positionY.value = 0;
+    p.positionZ.value = -Math.cos(a);
+    player(ctx, sine(TONES[layout][s.channel] ?? 0, -20, seconds, SR))
+      .connect(p)
+      .connect(ctx.destination);
+  }
+  const b = await ctx.startRendering();
+  return [b.getChannelData(0), b.getChannelData(1)];
+}
+
+describe("D21 — tranche multicanale : casque, dialogue, rotation (étape 3)", () => {
+  const settled = (c: Float32Array | undefined): Float32Array =>
+    (c ?? new Float32Array(0)).subarray(Math.round(RISEN * SR));
+
+  it.each(["5.1", "7.1"] as const)(
+    "%s au casque : chaque canal principal est un HRTF à l'angle de son enceinte, LFE omis",
+    async (layout) => {
+      const seconds = 0.6;
+      const x = await render(seconds, (s) => {
+        s.desk.listen(HRTF);
+        program(s, layout, seconds, "film", "music");
+      });
+      const ref = await virtualReference(layout, seconds);
+      expect(live(x)).toEqual([0, 1]);
+      for (const c of [0, 1])
+        expect(maxDifference(settled(x[c]), settled(ref[c]))).toBeLessThan(
+          1e-6,
+        );
+      // Le LFE (50 Hz) n'y est pas.
+      expect(toneDb(x[0], 50)).toBeLessThan(-100);
+    },
+  );
+
+  it("un `broadcast` 5.1 au casque : les mêmes enceintes virtuelles (point 7)", async () => {
+    const seconds = 0.6;
+    const x = await render(seconds, (s) => {
+      s.desk.listen(HRTF);
+      program(s, "5.1", seconds);
+    });
+    const ref = await virtualReference("5.1", seconds);
+    for (const c of [0, 1])
+      expect(maxDifference(settled(x[c]), settled(ref[c]))).toBeLessThan(1e-6);
+  });
+
+  it('au casque, `headphones("downmix")` : la descente stéréo, comme en mode stéréo', async () => {
+    const seconds = 0.6;
+    const x = await render(seconds, (s) => {
+      s.desk.listen(HRTF);
+      const m = program(s, "5.1", seconds, "film", "music");
+      m.headphones("downmix");
+      expect(m.state.headphones).toBe("downmix");
+    });
+    const ref = await render(seconds, (s) => {
+      program(s, "5.1", seconds, "film", "music");
+    });
+    for (const c of [0, 1])
+      expect(maxDifference(settled(x[c]), settled(ref[c]))).toBeLessThan(1e-6);
+  });
+
+  it("dialogue : C relevé avec sa présence (comme ½(G + D) d'une stéréo), tous les autres canaux à `sideDb`", async () => {
+    const seconds = 0.6;
+    const x = await render(
+      seconds,
+      (s) => {
+        s.desk.listen(FIVE_ONE);
+        const m = program(s, "5.1", seconds, "film", "music");
+        m.dialogue(true);
+        expect(m.state.dialogue).toBe(true);
+      },
+      { channels: 6 },
+    );
+    // La voix d'une stéréo L = R = la tonalité de C : son côté est nul, sa
+    // somme passe par le relevé et la présence — ce que reçoit C.
+    const ref = await render(seconds, (s) => {
+      s.music("st", TONES["5.1"][2] ?? 0, TONES["5.1"][2] ?? 0).dialogue(true);
+    });
+    expect(maxDifference(settled(x[2]), settled(ref[0]))).toBeLessThan(
+      SAME_MIX,
+    );
+    for (const c of [0, 1, 3, 4, 5])
+      expect(toneDb(x[c], TONES["5.1"][c] ?? 0)).toBeCloseTo(
+        -20 + DIALOGUE.sideDb + DIALOGUE.trimDb,
+        2,
+      );
+  });
+
+  it("dialogue : refus codés — `broadcast`, et une tranche multicanale sans canal central", async () => {
+    await render(0.1, (s) => {
+      expect(() => program(s, "5.1", 0.1).dialogue(true)).toThrow(
+        MediaPolicyError,
+      );
+      const strip = createChannelStrip(s.ctx, "music", { channels: 6 });
+      expect(() => strip.dialogue(true)).toThrow(MediaPolicyError);
+      expect(() =>
+        createChannelStrip(s.ctx, "music", { channels: 6, centre: 2 }).dialogue(
+          true,
+        ),
+      ).not.toThrow();
+    });
+  });
+
+  it("rotation sur les enceintes : chaque canal à son azimut + la rotation, par VBAP ; le LFE ne tourne pas", async () => {
+    for (const rotation of [30, -75, 180]) {
+      const x = await render(
+        0.6,
+        (s) => {
+          s.desk.listen(FIVE_ONE);
+          const m = program(s, "5.1", 0.6, "film", "music");
+          m.place({ azimuth: rotation, distance: 5, elevation: 40 });
+          // Une scène : l'azimut seul.
+          expect(m.state.position).toEqual({
+            azimuth: rotation,
+            elevation: 0,
+            distance: 1,
+          });
+          expect(m.state.pan).toBe(0);
+        },
+        { channels: 6 },
+      );
+      expectVbap(x, "5.1", { mode: "speakers", layout: "5.1" }, rotation);
+      expect(toneDb(x[3], 50)).toBeCloseTo(-20, 2);
+    }
+  });
+
+  it("rotation de 0° : l'identité ; de 360° : celle de 0°", async () => {
+    const run = (azimuth: number | null) =>
+      render(
+        0.5,
+        (s) => {
+          s.desk.listen(SEVEN_ONE);
+          const m = program(s, "7.1", 0.5, "film", "music");
+          if (azimuth !== null) m.place({ azimuth });
+        },
+        { channels: 8 },
+      );
+    const [none, zero, full] = await Promise.all([run(null), run(0), run(360)]);
+    for (let c = 0; c < 8; c++) {
+      expect(maxDifference(settled(zero[c]), settled(none[c]))).toBeLessThan(
+        1e-6,
+      );
+      expect(maxDifference(settled(full[c]), settled(zero[c]))).toBeLessThan(
+        1e-7,
+      );
+    }
+  });
+
+  it("rotation au casque : les enceintes virtuelles tournées", async () => {
+    const seconds = 0.6;
+    const x = await render(seconds, (s) => {
+      s.desk.listen(HRTF);
+      program(s, "5.1", seconds, "film", "music").place({ azimuth: 50 });
+    });
+    const ref = await virtualReference("5.1", seconds, 50);
+    for (const c of [0, 1])
+      expect(maxDifference(settled(x[c]), settled(ref[c]))).toBeLessThan(1e-6);
+  });
+
+  it("en stéréo, la rotation est sans effet ; l'enregistrement ne la voit dans aucun mode", async () => {
+    const stereo = (azimuth: number | null) =>
+      render(0.5, (s) => {
+        const m = program(s, "5.1", 0.5, "film", "music");
+        if (azimuth !== null) m.place({ azimuth });
+      });
+    const [a, b] = await Promise.all([stereo(null), stereo(120)]);
+    for (const c of [0, 1])
+      expect(maxDifference(a[c], b[c])).toBeLessThan(SAME_MIX);
+    const rec = (azimuth: number | null) =>
+      render(0.5, (s) => {
+        s.desk.listen(FIVE_ONE);
+        const m = program(s, "5.1", 0.5, "film", "music");
+        if (azimuth !== null) m.place({ azimuth });
+        recording(s);
+      });
+    const [r0, r1] = await Promise.all([rec(null), rec(-140)]);
+    for (const c of [0, 1])
+      expect(maxDifference(settled(r0[c]), settled(r1[c]))).toBeLessThan(
+        SAME_MIX,
+      );
+  });
+
+  it("refus codés : la rotation d'un `broadcast` ; `headphones` d'une tranche stéréo", async () => {
+    await render(0.1, (s) => {
+      const code = (fn: () => void): string | undefined => {
+        try {
+          fn();
+          return undefined;
+        } catch (e) {
+          return e instanceof MediaPolicyError ? e.treatment : String(e);
+        }
+      };
+      expect(code(() => program(s, "5.1", 0.1).place({ azimuth: 30 }))).toBe(
+        "placement",
+      );
+      expect(code(() => s.music("st", 300, 500).headphones("downmix"))).toBe(
+        "channels",
+      );
+    });
+  });
+
+  /*
+   * Sans rotation AU CASQUE : sous Node, le `PannerNode` HRTF change de
+   * filtre de tête d'un bloc à l'autre, sans fondu (mesuré le 2026-12-10,
+   * `clientMediaSpatial.test.ts` : × 10,5 à × 11,4 sur un nœud nu) — D5 au
+   * casque se mesure au banc Chrome (`clientMediaMultichannelChrome`).
+   */
+  it("rotations sur les enceintes, modes, dialogue et descente sous le son : aucune discontinuité (D5)", async () => {
+    const x = await render(1.2, (s, at) => {
+      const m = s.desk.addChannel("film", {
+        node: playerN(
+          s.ctx,
+          Array.from({ length: 6 }, () => 1000),
+          1.2,
+        ),
+        kind: "music",
+        layout: "5.1",
+      });
+      at(0.2, () => s.desk.listen(FIVE_ONE));
+      at(0.35, () => m.place({ azimuth: 60 }));
+      at(0.45, () => m.place({ azimuth: -150 }));
+      at(0.6, () => s.desk.listen(HRTF));
+      at(0.85, () => m.dialogue(true));
+      at(0.9, () => m.headphones("downmix"));
+      at(1.0, () => s.desk.listen(STEREO));
     });
     const sineCurve = (amp: number) => amp * ((2 * Math.PI * 1000) / SR) ** 2;
     for (const c of x) {

@@ -189,6 +189,109 @@ describe.skipIf(!runnable)(
       check(await readBack("5.1", "blits", "stereo", { faderDb: -6 }), 2);
     }, 240_000);
 
+    /**
+     * Au casque (D21, points 5 et 10) : un 5.1 à 1 kHz sur tous ses canaux,
+     * en enceintes virtuelles (`voice` : une voix mono placée, le témoin).
+     * `turns` : des places pendant le son. Rend la plus grande dérivée
+     * seconde de chaque oreille, rapportée à celle d'un sinus de même crête
+     * (D5 : × 1,44 au plus, la borne de la console), et l'écart à des
+     * `PannerNode` HRTF posés à la main (le 5.1 sans rotation).
+     */
+    const headphones = (
+      turns: readonly [number, number][],
+      what: "film" | "voice" = "film",
+    ): Promise<{ ratio: number[]; error: number[] }> => {
+      if (chrome === null) throw new Error("Chrome n'est pas lancé");
+      return chrome.evaluate<{ ratio: number[]; error: number[] }>(
+        `(async () => {
+          const rate = 48000, seconds = 1.4, len = Math.round(rate * seconds);
+          const tone = new Float32Array(len);
+          for (let i = 0; i < len; i++) tone[i] = 0.1 * Math.sin(2 * Math.PI * 1000 * i / rate);
+          const play = (ctx, channels) => {
+            const b = ctx.createBuffer(channels, len, rate);
+            for (let c = 0; c < channels; c++) b.getChannelData(c).set(tone);
+            const n = ctx.createBufferSource();
+            n.buffer = b;
+            n.start();
+            return n;
+          };
+          const ctx = new OfflineAudioContext(2, len, rate);
+          const desk = MediaWeb.createConsole(MediaWeb.createAudioGraph(ctx), { spatial: Spatial.consolePlacement });
+          desk.listen({ mode: "hrtf" });
+          const voice = ${JSON.stringify(what)} === "voice";
+          const ch = voice
+            ? desk.addChannel("voix", { node: play(ctx, 1), kind: "voice", layout: "mono" })
+            : desk.addChannel("film", { node: play(ctx, 6), kind: "music", layout: "5.1" });
+          if (voice) ch.place({ azimuth: 0 });
+          for (const [t, azimuth] of ${JSON.stringify(turns)})
+            void ctx.suspend(t).then(() => { ch.place({ azimuth }); void ctx.resume(); });
+          const out = await ctx.startRendering();
+          // La référence : un PannerNode HRTF par canal principal, à la main.
+          const ref = new OfflineAudioContext(2, len, rate);
+          for (const s of Spatial.SPEAKER_LAYOUTS["5.1"]) {
+            if (s.lfe) continue;
+            const p = ref.createPanner();
+            p.panningModel = "HRTF";
+            p.distanceModel = "inverse";
+            p.refDistance = 1;
+            p.rolloffFactor = 1;
+            p.maxDistance = 10000;
+            const a = s.azimuth * Math.PI / 180;
+            p.positionX.value = Math.sin(a);
+            p.positionY.value = 0;
+            p.positionZ.value = -Math.cos(a);
+            play(ref, 1).connect(p).connect(ref.destination);
+          }
+          const want = await ref.startRendering();
+          const from = Math.round(0.3 * rate);
+          const k = (2 * Math.PI * 1000 / rate) ** 2;
+          const ratio = [], error = [];
+          for (let o = 0; o < 2; o++) {
+            const y = out.getChannelData(o), w = want.getChannelData(o);
+            let pk = 0, d2 = 0, e = 0;
+            for (let i = from; i < len - 1; i++) {
+              pk = Math.max(pk, Math.abs(y[i]));
+              d2 = Math.max(d2, Math.abs(y[i + 1] - 2 * y[i] + y[i - 1]));
+              e = Math.max(e, Math.abs(y[i] - w[i]));
+            }
+            ratio.push(d2 / (pk * k));
+            error.push(e);
+          }
+          return { ratio, error };
+        })()`,
+        120_000,
+      );
+    };
+
+    it("au casque, les enceintes virtuelles : chaque canal un HRTF à l'angle de son enceinte (le moteur de Blink)", async () => {
+      const r = await headphones([]);
+      for (const e of r.error) expect(e).toBeLessThan(1e-6);
+      for (const v of r.ratio) expect(v).toBeLessThanOrEqual(1.44);
+    }, 120_000);
+
+    /*
+     * Mesuré le 2026-12-19 (Chrome, hors ligne) : sous un glissement, le
+     * `PannerNode` HRTF de Blink sort de D5 — une VOIX déplacée de même
+     * monte à × 6,9, la scène 5.1 à × 4,0. C'est le rendu HRTF d'un point
+     * qui bouge (D14), pas la scène : elle fait au plus aussi mal que la voix.
+     * Le défaut du casque en mouvement est à traiter pour lui-même.
+     */
+    it("au casque, la scène qui tourne sous le son : pas plus de saut qu'une voix déplacée de même (le HRTF de Blink en mouvement, D14)", async () => {
+      const turns: [number, number][] = [
+        [0.4, 90],
+        [0.7, -120],
+        [0.9, -100],
+        [1.1, 45],
+      ];
+      const [film, voice] = await Promise.all([
+        headphones(turns),
+        headphones(turns, "voice"),
+      ]);
+      expect(Math.max(...film.ratio)).toBeLessThanOrEqual(
+        Math.max(...voice.ratio),
+      );
+    }, 120_000);
+
     it("BLITS 5.1 et séquence 7.1 en stéréo : le repli §4.5 (et sa règle étendue), LFE omis", async () => {
       check(await readBack("5.1", "blits", "stereo"), 2);
       check(await readBack("7.1", "ebu", "stereo"), 2);

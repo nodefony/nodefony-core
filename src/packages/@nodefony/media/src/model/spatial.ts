@@ -146,6 +146,19 @@ export const isPlaneSpeaker = (s: ISpeaker): boolean =>
   !s.lfe && !(Math.abs(s.elevation ?? 0) >= HEIGHT_ELEVATION);
 
 /**
+ * Le canal CENTRAL d'une disposition (au plan, à 0°), `-1` sans centre : le
+ * canal du dialogue d'une source multicanale (ADR D21, point 9).
+ */
+export function centreChannel(
+  layout: SpeakerLayoutName | readonly ISpeaker[],
+): number {
+  for (const s of resolveLayout(layout))
+    if (isPlaneSpeaker(s) && normalizeAzimuth(s.azimuth) === 0)
+      return s.channel;
+  return -1;
+}
+
+/**
  * Les enceintes d'une disposition, vérifiées : canaux entiers dans 0 … 31 et
  * uniques, azimuts finis, au moins une enceinte de placement, deux enceintes
  * de placement jamais au même azimut (le VBAP n'aurait plus de solution).
@@ -550,6 +563,13 @@ export interface IMatrixOptions {
   lowpassHz?: number;
 }
 
+/**
+ * Une source multicanale au casque (ADR D21, point 5) : `virtual`, un HRTF
+ * par canal à l'angle de son enceinte (le défaut, décidé par l'auteur) ;
+ * `downmix`, la descente stéréo (`downmixMatrix`), sans filtre de tête.
+ */
+export type HeadphonesRender = "virtual" | "downmix";
+
 /** Ce que la console dit d'une tranche au placement, pour choisir son étage. */
 export interface IPlacementSpec {
   /** Canaux de la source : 1 (déclarée mono) ou 2. */
@@ -562,6 +582,8 @@ export interface IPlacementSpec {
   readonly layout?: SpeakerLayoutName | undefined;
   /** Sa place (`null` : jamais placée). */
   readonly position: ISourcePosition | null;
+  /** Au casque, une source multicanale (D21, point 5) : enceintes virtuelles (défaut) ou la descente stéréo. */
+  readonly headphones?: HeadphonesRender | undefined;
   /** Sa diffusion (`null` : aucune ; prime sur la place). */
   readonly diffusion: Diffusion | null;
   readonly matrix?: IMatrixOptions | undefined;
@@ -572,8 +594,9 @@ export interface IPlacementSpec {
  * étage, il suffit de le déplacer. `""` : aucun nœud ; `pan` : la place en
  * balance ; `route` : une stéréo menée à la paire stéréo du mode ; `hrtf`,
  * `place` : la place rendue (casque, enceintes) ; une diffusion suivie de
- * ses réglages en JSON ; `discrete`, `rotate` : une source multicanale
- * vers le mode, fixe ou tournante (D21, {@link discreteRoute}).
+ * ses réglages en JSON ; une source multicanale (D21) : `discrete`, sa
+ * matrice fixe ({@link discreteRoute}), `rotate` (enceintes) et `virtual`
+ * (casque), sa scène qui tourne.
  */
 export type StageShape =
   | ""
@@ -583,6 +606,7 @@ export type StageShape =
   | "place"
   | "discrete"
   | "rotate"
+  | "virtual"
   | `${Diffusion}${string}`;
 
 /** Les réglages de `matrix`, résolus (défauts posés) et vérifiés. */
