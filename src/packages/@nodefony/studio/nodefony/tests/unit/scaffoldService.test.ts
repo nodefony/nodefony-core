@@ -31,7 +31,8 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { Container, runScaffold } from "nodefony";
+import { Container } from "nodefony";
+import { runScaffold } from "nodefony/cli";
 import ScaffoldService, { stepCommand } from "../../service/ScaffoldService";
 
 /**

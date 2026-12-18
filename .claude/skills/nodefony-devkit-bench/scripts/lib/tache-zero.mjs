@@ -205,7 +205,7 @@ export function situerTours(tours) {
  *
  * 🔴 **Cette table est une COPIE**, et elle est assumée comme telle. Sa source
  * unique vit dans le produit (`FRONTEND_PARAMS[<moteur>].client`,
- * `src/nodefony/src/cli/scaffold/engine.ts`), en TypeScript, derrière une
+ * `src/nodefony/src/cli/scaffold/frontendParams.ts`), en TypeScript, derrière une
  * frontière de paquets qu'un banc en JavaScript pur ne franchit pas : le
  * décor isolé n'a ni le checkout ni un `dist` à importer.
  *

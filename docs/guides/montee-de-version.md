@@ -118,12 +118,12 @@ version, `devDependencies` comprises, puis lancer `nodefony upgrade`.
 
 La commande rejoue quatre gestes, chacun par l'implémentation qui le fait déjà ailleurs :
 
-| Geste                                              | Implémentation                                                                                                                                   | Ce qu'il ne fait jamais                                                                             |
-| -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------- |
-| Réécrit le **bloc framework** d'`AGENTS.md`        | `refreshAgentsGuide()` (`engine.ts#refreshAgentsGuide`), le remplacement borné par `replaceFrameworkBlock()` (`engine.ts#replaceFrameworkBlock`) | toucher au texte hors des marqueurs `<!-- nodefony:start/end -->` ; recréer un `AGENTS.md` supprimé |
-| Pose les **pointeurs de skills**, nouveaux compris | `syncSkillPointers()` (`aiSync.ts#syncSkillPointers`), le geste d'`ai:sync`                                                                      | remplacer un `SKILL.md` écrit à la main ; supprimer un orphelin                                     |
-| Rafraîchit les **copies livrées** restées intactes | `runAppContributions()` (`contributions.ts#runAppContributions`), celui de `scaffold:sync --update`                                              | écraser une copie que l'application a retouchée                                                     |
-| Régénère **`.env.example`**                        | `syncEnvExample()` (`env.ts#syncEnvExample`), celui de `env --example` — le modèle dérive aussi des modules installés                            | conclure « à jour » sur un catalogue illisible : il est rapporté « non vérifié »                    |
+| Geste                                              | Implémentation                                                                                                                                             | Ce qu'il ne fait jamais                                                                             |
+| -------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| Réécrit le **bloc framework** d'`AGENTS.md`        | `refreshAgentsGuide()` (`agentsGuide.ts#refreshAgentsGuide`), le remplacement borné par `replaceFrameworkBlock()` (`agentsGuide.ts#replaceFrameworkBlock`) | toucher au texte hors des marqueurs `<!-- nodefony:start/end -->` ; recréer un `AGENTS.md` supprimé |
+| Pose les **pointeurs de skills**, nouveaux compris | `syncSkillPointers()` (`aiSync.ts#syncSkillPointers`), le geste d'`ai:sync`                                                                                | remplacer un `SKILL.md` écrit à la main ; supprimer un orphelin                                     |
+| Rafraîchit les **copies livrées** restées intactes | `runAppContributions()` (`contributions.ts#runAppContributions`), celui de `scaffold:sync --update`                                                        | écraser une copie que l'application a retouchée                                                     |
+| Régénère **`.env.example`**                        | `syncEnvExample()` (`env.ts#syncEnvExample`), celui de `env --example` — le modèle dérive aussi des modules installés                                      | conclure « à jour » sur un catalogue illisible : il est rapporté « non vérifié »                    |
 
 Le tout est orchestré par `runUpgrade()` (`upgrade.ts#runUpgrade`). Ce que la commande ne tranche pas —
 une copie retouchée, un skill écrit à la main, un pointeur orphelin — est **nommé** sous
@@ -259,6 +259,20 @@ corrige sans décision humaine, et une vérification qui rougirait pour eux ne p
   jusqu'à la 11.0, `errno` y est typé `string | number` d'un côté et `number` de l'autre, et
   l'affectation échoue au `typecheck` (`TS2322`). Le code écrit avec une interface à vous reste
   juste après le retrait.
+
+- **L'outillage de la ligne de commande quitte l'entrée principale** (déprécié depuis la 10.1,
+  retiré de `nodefony` en 11.0.0) : le générateur (`runScaffold`, `resolveAnswers`,
+  `scaffoldCaps`, `getScaffoldContext`, `hydrateQuestion`, `renderDemoModule` et leurs types
+  `IScaffold…`, `TScaffoldAnswers`), la page de manuel (`renderManPage`, `escapeRoff`,
+  `MAN_PAGE_NAME`), le câblage des agents (`argvMcpWiring`, `mcpWiringPlan`) et
+  `runAiMcpCommand`. Importés depuis `nodefony`, ils chargeaient le générateur dans tout
+  processus — un serveur en production compris. Ils vivent désormais sous `nodefony/cli` ;
+  l'éditeur barre l'ancien import, et la grille de lint livrée le refuse
+  (`typescript/no-deprecated`). Le geste : changer le chemin, rien d'autre.
+
+  ```ts
+  import { runScaffold } from "nodefony/cli"; // et non plus "nodefony"
+  ```
 
 ## 🧪 Tests & couverture
 

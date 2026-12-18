@@ -612,7 +612,7 @@ rien n'est posé si rien ne le dit (`appPackageManager`).
 
 `nodefony upgrade [--to <v>|--tooling] [--check] [--dry-run] [--json] [--cwd <path>]` — rejoue, après une montée de
 version, les quatre gestes que `npm install` ne fait pas, chacun par SON implémentation :
-`refreshAgentsGuide` (bloc framework d'`AGENTS.md`, `scaffold/engine.ts` — même garde monorepo
+`refreshAgentsGuide` (bloc framework d'`AGENTS.md`, `scaffold/agentsGuide.ts` — même garde monorepo
 que `create module`, et un `AGENTS.md` ABSENT n'est pas recréé), `syncSkillPointers` (`ai:sync`),
 `runAppContributions(root, dry, true)` (`scaffold:sync --update`), `syncEnvExample` (`env
 --example` — le modèle dérive AUSSI des raccourcis des modules installés : une montée le
@@ -726,7 +726,7 @@ vivent dans `node_modules` — et AVANT `git init`, parce que ces fichiers sont 
 être versionnés). Sans ce geste, le lot ne servirait qu'à qui connaît déjà `ai:sync` :
 personne n'apprend un verbe absent. Régénération BORNÉE :
 `create module` réécrit le seul BLOC entre marqueurs depuis l'état réel (inventaire
-`modules/*`) ; la page de l'utilisateur, autour, est intacte (`renderProjectAgents`/`replaceFrameworkBlock`, `engine.ts`). Sans frontend, `GET /` répond (HomeController JSON accueil — avec
+`modules/*`) ; la page de l'utilisateur, autour, est intacte (`renderProjectAgents`/`replaceFrameworkBlock`, `agentsGuide.ts`). Sans frontend, `GET /` répond (HomeController JSON accueil — avec
 front, `AppController` tient `/`). Suites franches : e2e EXCLUS de
 `vitest.config.ts`, ciblés par `vitest.e2e.config.ts` seule (`npm test` n'affiche
 jamais de skipped-vert).
@@ -800,7 +800,7 @@ déclaré → refus avant tout fichier. `--dir` était lu SANS EFFET : le module
 dossier scopé sans un mot. La garde qui protège l'`AGENTS.md` écrit à la main se juge sur le layout
 du DÉPÔT, jamais sur le dossier visé — un module privé du framework reste dans un dépôt de paquets.
 
-⚠️ **Une brique se juge ATTEIGNABLE** (`engine.ts#readAppDependencyNames` : dépendances + paquets des
+⚠️ **Une brique se juge ATTEIGNABLE** (`agentsGuide.ts#readAppDependencyNames` : dépendances + paquets des
 workspaces déclarés). Ne lire que les dépendances refusait `--controller realtime` dans le dépôt du
 framework (où `@nodefony/realtime` est un workspace) et faisait AJOUTER par `create front` une
 dépendance racine vers un paquet qui y vit déjà.
@@ -1011,8 +1011,9 @@ l'admin web) :
   Ajouter un choix = une entrée ici, aucun front à modifier.
 - `scaffold/engine.ts` — moteur PUR (`resolveAnswers` valide/défaute contre la
   spec ; `runScaffold` rend les templates) : zéro I/O terminal, appelable par
-  argv, readline ou un futur endpoint data plane. Exporté par l'index public
-  (`getScaffoldSpec`/`runScaffold`).
+  argv, readline ou un futur endpoint data plane. Publié par le sous-chemin `nodefony/cli` (`runScaffold` et sa famille ; sur l'entrée
+  principale ils sont DÉPRÉCIÉS, retrait 11.0, #1330 — garde `tests/cliToolingSubpath.test.ts`) ;
+  `getScaffoldSpec` reste sur `nodefony`.
 - `scaffold/interactive.ts` — front terminal : chaque question de la spec est
   traduite en `IQuestion` (`scaffoldQuestion`) et posée par `ask()` (moteur
   unique `cli/question.ts`, flux injectables → testé par octets). En TTY sans `--yes`,
@@ -1026,6 +1027,12 @@ l'admin web) :
   garde sa forme — script et Studio la fournissent toujours entière. Studio a sa
   propre sérialisation, confrontée à `formatEntityField` (`entityFieldsParity.test.ts`).
 - `create.ts` — adaptateur argv (flags → réponses partielles) + orchestration.
+- ⚠️ **Rien de ce que le CLI charge à CHAQUE lancement n'importe le moteur** (#1290) : les
+  listes de choix (`scaffold/choices.ts`), les pages d'aide (`upgradeUsage.ts`, `aiMcpUsage.ts`), le
+  bloc `AGENTS.md` que `doctor` juge (`scaffold/agentsGuide.ts`) et l'état des jetons
+  (`aiMcpTokens.ts`) vivent à part, et `run*Command` se charge par `import()` à l'exécution.
+  Un import statique de `engine.ts`, `create.ts`, `upgrade.ts` ou `aiMcp.ts` depuis le noyau
+  remet ~1,3 Mo de sources dans chaque serveur.
 
 **`--demo` (#747)** — la démo naît module PRIVÉ `modules/demo/`, posé par le moteur de
 `create module` (sous-scaffold dans la MÊME transaction, après `renderProjectAgents` pour que le

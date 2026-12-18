@@ -344,7 +344,7 @@ sous le namespace `<module>:<action>`. Elles apparaissent dans `--help` comme le
 ## 🏗️ Échafauder — `create`
 
 `create` prend un **type** en argument — **sept** (`app | module | controller | service | front |
-entity | command`, `CREATE_TYPES`, `create.ts#CREATE_TYPES`) — et route vers un moteur de scaffold unique
+entity | command`, `CREATE_TYPES`, `scaffold/choices.ts#CREATE_TYPES`) — et route vers un moteur de scaffold unique
 (`runCreateCommand()`, `create.ts#runCreateCommand`) :
 
 ```bash
@@ -372,7 +372,7 @@ nommant les dossiers possibles. Dossier scopé → paquet publiable sous ce scop
 privé. Pour les autres types, `--dir` n'est qu'un point de départ : on remonte au
 `nodefony.config.ts` du projet.
 
-**Une brique se juge ATTEIGNABLE, pas seulement déclarée** (`engine.ts#readAppDependencyNames`) :
+**Une brique se juge ATTEIGNABLE, pas seulement déclarée** (`agentsGuide.ts#readAppDependencyNames`) :
 un paquet de workspace est lié dans `node_modules` par le gestionnaire, donc l'application l'importe
 sans le déclarer. Dans le dépôt du framework, `@nodefony/realtime` et `@nodefony/frontend` sont des
 workspaces : `--controller realtime` et `--frontend react` y sont acceptés, et le `package.json`

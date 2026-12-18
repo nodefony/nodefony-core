@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 import { printUsage, printUsageError, type IUsagePage } from "./usageReport";
 import { SysExit } from "./sysexits";
 import { stripGlobalCliFlags } from "./globalFlags";
-import { findPackageRoot } from "./scaffold/engine";
+import { findPackageRoot } from "./scaffold/packageRoot";
 
 /** La page d'aide — `nodefony man --help`, et le rappel après un refus. */
 export const MAN_USAGE: IUsagePage = {

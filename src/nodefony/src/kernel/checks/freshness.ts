@@ -45,10 +45,10 @@ import { version as frameworkVersion } from "../../../package.json";
 import {
   agentsGuideChanges,
   refreshAgentsGuide,
-} from "../../cli/scaffold/engine";
+} from "../../cli/scaffold/agentsGuide";
 import { syncSkillPointers } from "../../cli/aiSync";
 import { agentsPresents } from "../../cli/agentTargets";
-import { agentTokenStates, guessOrigin } from "../../cli/aiMcp";
+import { agentTokenStates, guessOrigin } from "../../cli/aiMcpTokens";
 import { buildMcpUrl, MCP_ENDPOINT_PATH } from "../../cli/aiMcpReport";
 
 /** Un écart entre ce qui est écrit et ce qui s'exécutera. */

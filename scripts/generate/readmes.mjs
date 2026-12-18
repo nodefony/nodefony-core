@@ -339,7 +339,7 @@ export function extractEmbed(row, vitrine) {
  * @returns le README rendu.
  */
 async function renderVitrine() {
-  const { runScaffold } = await import("nodefony");
+  const { runScaffold } = await import("nodefony/cli");
   const version = JSON.parse(
     readFileSync(
       path.join(REPO_ROOT, "src", "nodefony", "package.json"),

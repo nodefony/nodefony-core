@@ -36,6 +36,32 @@ describe("nodefony/bundler — socle rolldown partagé (subpath publiable)", () 
       assert.isFalse(matcher("nodefony/service/service"));
     });
 
+    // #1290 : un sous-chemin publié non externalisé embarquait une seconde copie du
+    // cœur dans le paquet qui l'importe (Studio → `nodefony/cli` : 150 fichiers du
+    // cœur recopiés, `semver` en CommonJS compris, et un module qui ne se chargeait plus).
+    it("les sous-chemins PUBLIÉS de nodefony sont externes, chacun d'eux", () => {
+      const manifest: unknown = JSON.parse(
+        readFileSync(path.resolve("package.json"), "utf8"),
+      );
+      const exportsField =
+        typeof manifest === "object" &&
+        manifest !== null &&
+        "exports" in manifest
+          ? manifest.exports
+          : null;
+      const subpaths = Object.keys(
+        typeof exportsField === "object" && exportsField !== null
+          ? exportsField
+          : {},
+      )
+        .filter((key) => key.startsWith("./"))
+        .map((key) => `nodefony/${key.slice(2)}`);
+      assert.include(subpaths, "nodefony/cli");
+      for (const subpath of subpaths) {
+        assert.isTrue(matcher(subpath), subpath);
+      }
+    });
+
     it("ni '.' ni les inconnus", () => {
       assert.isFalse(matcher("."));
       assert.isFalse(matcher("commander"));

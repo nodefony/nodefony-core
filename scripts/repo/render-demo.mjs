@@ -28,7 +28,7 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { renderDemoModule } from "nodefony";
+import { renderDemoModule } from "nodefony/cli";
 
 const root = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),

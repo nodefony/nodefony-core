@@ -48,7 +48,6 @@ import {
 } from "../cli/completion";
 import Completion from "./commands/CompletionCommand";
 import Create from "./commands/CreateCommand";
-import { runCreateCommand } from "../cli/create";
 import { shouldColorize, usableWidth } from "./checks/report";
 import {
   renderHelp,
@@ -75,9 +74,7 @@ import Image from "./commands/ImageCommand";
 import { runImageCheckCommand } from "../cli/image";
 import { runAiSyncCommand } from "../cli/aiSync";
 import { runScaffoldSyncCommand } from "../cli/contributions";
-import { runUpgradeCommand } from "../cli/upgrade";
 import { runManCommand } from "../cli/man";
-import { runAiMcpCommand } from "../cli/aiMcp";
 import { exitCodeOfQuestions } from "../cli/ask";
 import { runGitHooksCommand } from "../cli/gitHooks";
 import { DebugType, EnvironmentType } from "../types/globals";
@@ -276,7 +273,10 @@ class CliKernel extends Cli {
     // Cas nominal = HORS de tout projet (`npx nodefony create app mon-app`) : il
     // n'y a RIEN à booter (pas de nodefony.config.ts). Templates shippés npm.
     // Async : le mode interactif (TTY) pose les questions de la spec en readline.
+    // `create`, `upgrade` et `ai:mcp` tirent le générateur : chargés ICI, à la
+    // demande, jamais par l'import de ce fichier — sinon tout serveur le porte (#1290).
     if (requested === "create") {
+      const { runCreateCommand } = await import("../cli/create");
       return process.exit(
         await exitCodeOfQuestions(() => runCreateCommand(process.argv)),
       );
@@ -390,6 +390,7 @@ class CliKernel extends Cli {
     // de version : le `dist/` de l'app n'est pas encore reconstruit sur les
     // nouveaux paquets, un boot y chargerait l'ancien code — ou échouerait.
     if (requested === "upgrade") {
+      const { runUpgradeCommand } = await import("../cli/upgrade");
       return process.exit(await runUpgradeCommand(process.argv));
     }
 
@@ -399,6 +400,7 @@ class CliKernel extends Cli {
     // Standalone pour la même raison que `ai:sync` — la route est servie par un
     // module `policy: "dev"`, donc invisible à un terminal sans `NODE_ENV`.
     if (requested === "ai:mcp") {
+      const { runAiMcpCommand } = await import("../cli/aiMcp");
       return process.exit(
         await exitCodeOfQuestions(() => runAiMcpCommand(process.argv)),
       );

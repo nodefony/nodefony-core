@@ -10,7 +10,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, it } from "vitest";
 import { assert } from "chai";
-import { createAppContributionContext, runScaffold } from "nodefony";
+import { createAppContributionContext } from "nodefony";
+import { runScaffold } from "nodefony/cli";
 import {
   APP_KEYCLOAK_REALM_FILE,
   APP_PARTNER_DEV_RESOURCE,
