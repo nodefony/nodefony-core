@@ -183,7 +183,8 @@
         ".claude/skills/nodefony-devkit-bench/scripts/lib/env-decor.mjs",
         ".claude/skills/nodefony-devkit-bench/scripts/lib/isolation.mjs",
         "scripts/release/smoke-docker.sh",
-        "scripts/scaffold/check-scaffold-frontends.mjs"
+        "scripts/scaffold/check-scaffold-frontends.mjs",
+        ".claude/skills/nodefony-load-test/scripts/module-absence.mjs"
       ],
       "testedBy": [
         "src/nodefony/src/tests/releaseQuarantine.test.ts"
@@ -7544,7 +7545,7 @@
     },
     {
       "name": "nodefony-load-test",
-      "summary": "Charge, stress et DIMENSIONNEMENT HTTP/WebSocket de Nodefony : suites Vitest versionnées (non-régression, sondes de rupture derrière un flag) et une trentaine de scripts autonomes (plafond WS, débit, RPS, percentiles, capacité d'un pod, cluster).",
+      "summary": "Charge, stress et DIMENSIONNEMENT HTTP/WebSocket de Nodefony : suites Vitest versionnées (non-régression, sondes de rupture) et des scripts autonomes (plafond WS, débit, RPS, percentiles, capacité d'un pod, cluster).",
       "family": "Exécuter, diagnostiquer, mesurer",
       "version": null,
       "keywords": [],
@@ -7561,15 +7562,16 @@
         "c'est plus rapide ?",
         "impact perf de ce changement ?",
         "mesurer avant/après",
+        "coût mémoire d'un module",
         "dimensionner",
         "pourquoi plus lent que X",
         "où part le CPU d'une requête",
         "profiler"
       ],
-      "description": "Charge, stress et DIMENSIONNEMENT HTTP/WebSocket de Nodefony : suites Vitest versionnées (non-régression, sondes de rupture derrière un flag) et une trentaine de scripts autonomes (plafond WS, débit, RPS, percentiles, capacité d'un pod, cluster). **À charger AVANT de lancer un de ces scripts** : le script produit un chiffre, c'est le protocole qui en fait une mesure — décor requis, médiane de N runs, et les pièges qui ont déjà produit des chiffres faux (mesurer sous rafale ne mesure pas la latence, une variance ×3 ne tranche rien). Déclencheurs : \"test de charge\", \"stress\", \"benchmark\", \"combien de connexions\", \"jusqu'à la rupture\", \"RPS\", \"latence p99\", \"est-ce que ça tient la charge ?\", \"combien de pods ?\", \"c'est plus rapide ?\", \"impact perf de ce changement ?\", \"mesurer avant/après\", \"dimensionner\", \"pourquoi plus lent que X\", \"où part le CPU d'une requête\", \"profiler\" — ces derniers : profil COMPARÉ (`profile-compare.sh`) AVANT tout audit de code. Profil d'une route → outil MCP `nodefony_profile_route`.",
+      "description": "Charge, stress et DIMENSIONNEMENT HTTP/WebSocket de Nodefony : suites Vitest versionnées (non-régression, sondes de rupture) et des scripts autonomes (plafond WS, débit, RPS, percentiles, capacité d'un pod, cluster). **À charger AVANT d'en lancer un** : le script produit un chiffre, c'est le protocole qui en fait une mesure — décor requis, médiane de N runs, et les pièges qui ont déjà produit des chiffres faux (mesurer sous rafale ne mesure pas la latence, une variance ×3 ne tranche rien). Déclencheurs : \"test de charge\", \"stress\", \"benchmark\", \"combien de connexions\", \"jusqu'à la rupture\", \"RPS\", \"latence p99\", \"est-ce que ça tient la charge ?\", \"combien de pods ?\", \"c'est plus rapide ?\", \"impact perf de ce changement ?\", \"mesurer avant/après\", \"coût mémoire d'un module\", \"dimensionner\", \"pourquoi plus lent que X\", \"où part le CPU d'une requête\", \"profiler\" — ces derniers : profil COMPARÉ (`profile-compare.sh`) AVANT tout audit de code. Profil d'une route → outil MCP `nodefony_profile_route`.",
       "cost": {
-        "bodyLines": 484,
-        "approxTokens": 7879
+        "bodyLines": 496,
+        "approxTokens": 8108
       },
       "requires": [
         "serveur UP",
@@ -7578,7 +7580,8 @@
         "docker",
         "base de données",
         "dist à jour (npm run build) ; l'environnement (NODE_ENV",
-        "NF_*) vient de l'appelant"
+        "NF_*) vient de l'appelant",
+        "docker démarré ; `npm run build` puis `npm run release:pack` (tarballs du jour) ; les variantes vivent ~hold s en parallèle (≈ 180 Mo chacune)"
       ],
       "resources": {
         "references": [
@@ -8825,6 +8828,95 @@
             "selfDocumented": false
           },
           {
+            "path": "scripts/module-absence.mjs",
+            "purpose": "Banc — ce qu'un module COÛTE en mémoire, mesuré par son ABSENCE : la même application générée, construite en image Linux (glibc) avec et sans le module, N démarrages par variante, ENTRELACÉS, relevé au repos après un âge fixe.",
+            "usage": [
+              "node .claude/skills/nodefony-load-test/scripts/module-absence.mjs --modules @nodefony/studio,@nodefony/ai",
+              "node .claude/skills/nodefony-load-test/scripts/module-absence.mjs --modules @nodefony/studio --runs 5 --hold 540 --label studio"
+            ],
+            "options": [
+              {
+                "flag": "--build-arg",
+                "help": ""
+              },
+              {
+                "flag": "--dir",
+                "help": ""
+              },
+              {
+                "flag": "--env",
+                "help": ""
+              },
+              {
+                "flag": "--env-file",
+                "help": ""
+              },
+              {
+                "flag": "--exports",
+                "help": ""
+              },
+              {
+                "flag": "--frontend",
+                "help": ""
+              },
+              {
+                "flag": "--help",
+                "help": ""
+              },
+              {
+                "flag": "--hold",
+                "help": ""
+              },
+              {
+                "flag": "--label",
+                "help": ""
+              },
+              {
+                "flag": "--lift",
+                "help": ""
+              },
+              {
+                "flag": "--modules",
+                "help": ""
+              },
+              {
+                "flag": "--name",
+                "help": ""
+              },
+              {
+                "flag": "--no-audit",
+                "help": ""
+              },
+              {
+                "flag": "--no-fund",
+                "help": ""
+              },
+              {
+                "flag": "--no-git",
+                "help": ""
+              },
+              {
+                "flag": "--no-install",
+                "help": ""
+              },
+              {
+                "flag": "--preset",
+                "help": ""
+              },
+              {
+                "flag": "--runs",
+                "help": ""
+              },
+              {
+                "flag": "--yes",
+                "help": ""
+              }
+            ],
+            "env": [],
+            "output": "médianes par variante et écart à `base` sur la sortie ; détail `tmp/bench/module-absence-<label>.json`",
+            "selfDocumented": true
+          },
+          {
             "path": "scripts/native-sample.mjs",
             "purpose": "Lit une capture `sample <pid> <s> -file <f>` (macOS) et rend le temps PROPRE du fil principal, par famille et par frame, en µs par requête — et, quand la table `perf.map` du process est posée à côté de la capture, QUI l'a payé : chaque échantillon natif est imputé à son premier ancêtre JavaScript.",
             "usage": [
@@ -9998,7 +10090,7 @@
           {
             "key": "description de 1 à 1024 caractères",
             "ok": true,
-            "detail": "1023",
+            "detail": "1008",
             "advisory": false
           },
           {
@@ -10040,7 +10132,7 @@
           {
             "key": "corps < 500 lignes",
             "ok": true,
-            "detail": "484",
+            "detail": "496",
             "advisory": true
           }
         ]
