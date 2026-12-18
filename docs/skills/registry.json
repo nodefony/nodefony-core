@@ -184,7 +184,7 @@
         ".claude/skills/nodefony-devkit-bench/scripts/lib/isolation.mjs",
         "scripts/release/smoke-docker.sh",
         "scripts/scaffold/check-scaffold-frontends.mjs",
-        ".claude/skills/nodefony-load-test/scripts/module-absence.mjs"
+        ".claude/skills/nodefony-load-test/scripts/lib/generated-app.mjs"
       ],
       "testedBy": [
         "src/nodefony/src/tests/releaseQuarantine.test.ts"
@@ -7570,8 +7570,8 @@
       ],
       "description": "Charge, stress et DIMENSIONNEMENT HTTP/WebSocket de Nodefony : suites Vitest versionnées (non-régression, sondes de rupture) et des scripts autonomes (plafond WS, débit, RPS, percentiles, capacité d'un pod, cluster). **À charger AVANT d'en lancer un** : le script produit un chiffre, c'est le protocole qui en fait une mesure — décor requis, médiane de N runs, et les pièges qui ont déjà produit des chiffres faux (mesurer sous rafale ne mesure pas la latence, une variance ×3 ne tranche rien). Déclencheurs : \"test de charge\", \"stress\", \"benchmark\", \"combien de connexions\", \"jusqu'à la rupture\", \"RPS\", \"latence p99\", \"est-ce que ça tient la charge ?\", \"combien de pods ?\", \"c'est plus rapide ?\", \"impact perf de ce changement ?\", \"mesurer avant/après\", \"coût mémoire d'un module\", \"dimensionner\", \"pourquoi plus lent que X\", \"où part le CPU d'une requête\", \"profiler\" — ces derniers : profil COMPARÉ (`profile-compare.sh`) AVANT tout audit de code. Profil d'une route → outil MCP `nodefony_profile_route`.",
       "cost": {
-        "bodyLines": 496,
-        "approxTokens": 8108
+        "bodyLines": 492,
+        "approxTokens": 8008
       },
       "requires": [
         "serveur UP",
@@ -7581,17 +7581,19 @@
         "base de données",
         "dist à jour (npm run build) ; l'environnement (NODE_ENV",
         "NF_*) vient de l'appelant",
-        "docker démarré ; `npm run build` puis `npm run release:pack` (tarballs du jour) ; les variantes vivent ~hold s en parallèle (≈ 180 Mo chacune)"
+        "docker démarré ; `npm run build` puis `npm run release:pack` (tarballs du jour) ; les variantes vivent ~hold s en parallèle (≈ 180 Mo chacune)",
+        "docker démarré ; `npm run build` puis `npm run release:pack` ; 3 conteneurs vivants (≈ 350 Mo chacun) ; ≈ 50 min"
       ],
       "resources": {
         "references": [
           "ab-perf-mono-prod.md",
           "catalogue.md",
+          "memoire-process.md",
           "profil-compare.md",
           "protocoles-bancs-charge.md",
           "reperes-empiriques.md"
         ],
-        "referenceFilesTotal": 5,
+        "referenceFilesTotal": 6,
         "scripts": [
           {
             "path": "scripts/aimd-demo.mjs",
@@ -8840,23 +8842,7 @@
                 "help": ""
               },
               {
-                "flag": "--dir",
-                "help": ""
-              },
-              {
-                "flag": "--env",
-                "help": ""
-              },
-              {
                 "flag": "--env-file",
-                "help": ""
-              },
-              {
-                "flag": "--exports",
-                "help": ""
-              },
-              {
-                "flag": "--frontend",
                 "help": ""
               },
               {
@@ -8872,31 +8858,11 @@
                 "help": ""
               },
               {
-                "flag": "--lift",
-                "help": ""
-              },
-              {
                 "flag": "--modules",
                 "help": ""
               },
               {
                 "flag": "--name",
-                "help": ""
-              },
-              {
-                "flag": "--no-audit",
-                "help": ""
-              },
-              {
-                "flag": "--no-fund",
-                "help": ""
-              },
-              {
-                "flag": "--no-git",
-                "help": ""
-              },
-              {
-                "flag": "--no-install",
                 "help": ""
               },
               {
@@ -8906,14 +8872,115 @@
               {
                 "flag": "--runs",
                 "help": ""
-              },
-              {
-                "flag": "--yes",
-                "help": ""
               }
             ],
             "env": [],
             "output": "médianes par variante et écart à `base` sur la sortie ; détail `tmp/bench/module-absence-<label>.json`",
+            "selfDocumented": true
+          },
+          {
+            "path": "scripts/native-peak.mjs",
+            "purpose": "Banc — la mémoire NATIVE rendue (ou non) au système après un pic, par allocateur.",
+            "usage": [
+              "node .claude/skills/nodefony-load-test/scripts/native-peak.mjs",
+              "node .claude/skills/nodefony-load-test/scripts/native-peak.mjs --runs 5 --variants glibc,jemalloc --label essai"
+            ],
+            "options": [
+              {
+                "flag": "--after",
+                "help": ""
+              },
+              {
+                "flag": "--build-arg",
+                "help": ""
+              },
+              {
+                "flag": "--calm-max",
+                "help": ""
+              },
+              {
+                "flag": "--conn",
+                "help": ""
+              },
+              {
+                "flag": "--dur",
+                "help": ""
+              },
+              {
+                "flag": "--entrypoint",
+                "help": ""
+              },
+              {
+                "flag": "--env-file",
+                "help": ""
+              },
+              {
+                "flag": "--help",
+                "help": ""
+              },
+              {
+                "flag": "--label",
+                "help": ""
+              },
+              {
+                "flag": "--latency",
+                "help": ""
+              },
+              {
+                "flag": "--name",
+                "help": ""
+              },
+              {
+                "flag": "--network",
+                "help": ""
+              },
+              {
+                "flag": "--no-install-recommends",
+                "help": ""
+              },
+              {
+                "flag": "--parallel",
+                "help": ""
+              },
+              {
+                "flag": "--path",
+                "help": ""
+              },
+              {
+                "flag": "--rest",
+                "help": ""
+              },
+              {
+                "flag": "--rm",
+                "help": ""
+              },
+              {
+                "flag": "--runs",
+                "help": ""
+              },
+              {
+                "flag": "--tail",
+                "help": ""
+              },
+              {
+                "flag": "--target",
+                "help": ""
+              },
+              {
+                "flag": "--variants",
+                "help": ""
+              },
+              {
+                "flag": "--version",
+                "help": ""
+              },
+              {
+                "flag": "--warmup",
+                "help": ""
+              }
+            ],
+            "env": [],
+            "output": "médianes par variante sur la sortie ; détail `tmp/bench/native-peak-<label>.json` ; code 1 si un run est invalide",
             "selfDocumented": true
           },
           {
@@ -10068,6 +10135,7 @@
         ]
       },
       "related": [
+        "nodefony-devops",
         "nodefony-html-report",
         "nodefony-start-server",
         "nodefony-tail-error-logs"
@@ -10132,7 +10200,7 @@
           {
             "key": "corps < 500 lignes",
             "ok": true,
-            "detail": "496",
+            "detail": "492",
             "advisory": true
           }
         ]

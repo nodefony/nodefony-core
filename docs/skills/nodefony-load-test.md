@@ -28,12 +28,12 @@ source: ".claude/skills/nodefony-load-test/SKILL.md"
 | --- | --- |
 | Version | — (non versionné) |
 | Famille | Exécuter, diagnostiquer, mesurer |
-| Corps | 496 lignes |
-| Coût d'activation | ~8 108 tokens (le corps est chargé à l'invocation) |
+| Corps | 492 lignes |
+| Coût d'activation | ~8 008 tokens (le corps est chargé à l'invocation) |
 | Description | 1008 / 1024 caractères |
 | Déclencheurs | 17 |
-| Ressources `references/` | 5 page(s) |
-| Scripts | 86 |
+| Ressources `references/` | 6 page(s) |
+| Scripts | 87 |
 | Conformité | ✅ conforme au standard |
 
 ## Ce qu'il fait
@@ -42,13 +42,13 @@ Charge, stress et DIMENSIONNEMENT HTTP/WebSocket de Nodefony : suites Vitest ver
 
 ## Prérequis
 
-Ce que le décor doit fournir pour que ses scripts disent quelque chose : **serveur UP** · **redis** · **dist à jour (npm run build)** · **docker** · **base de données** · **dist à jour (npm run build) ; l'environnement (NODE_ENV** · **NF_*) vient de l'appelant** · **docker démarré ; `npm run build` puis `npm run release:pack` (tarballs du jour) ; les variantes vivent ~hold s en parallèle (≈ 180 Mo chacune)**.
+Ce que le décor doit fournir pour que ses scripts disent quelque chose : **serveur UP** · **redis** · **dist à jour (npm run build)** · **docker** · **base de données** · **dist à jour (npm run build) ; l'environnement (NODE_ENV** · **NF_*) vient de l'appelant** · **docker démarré ; `npm run build` puis `npm run release:pack` (tarballs du jour) ; les variantes vivent ~hold s en parallèle (≈ 180 Mo chacune)** · **docker démarré ; `npm run build` puis `npm run release:pack` ; 3 conteneurs vivants (≈ 350 Mo chacun) ; ≈ 50 min**.
 
 ## Skills voisins
 
 Ce skill en nomme d'autres — pour déléguer, ou pour dire ce qu'il ne fait pas :
 
-[`html-report`](nodefony-html-report.md) · [`start-server`](nodefony-start-server.md) · [`tail-error-logs`](nodefony-tail-error-logs.md)
+[`devops`](nodefony-devops.md) · [`html-report`](nodefony-html-report.md) · [`start-server`](nodefony-start-server.md) · [`tail-error-logs`](nodefony-tail-error-logs.md)
 
 ## Quand il se déclenche
 
@@ -68,7 +68,7 @@ Formulations qui doivent conduire à l'**invoquer** (et non à lire ses fichiers
 - 🚨 RÈGLE N°1 ter — la machine doit être CALME, et le thermal ne suffit pas
 - 🚨 RÈGLE N°2 — un banc e2e a un DÉCOR ; décor manquant ≠ échec
 - Chercher une FUITE : une PENTE, jamais un delta — `scripts/soak.mjs`
-- Ce qu'un module COÛTE en mémoire : par son ABSENCE — `scripts/module-absence.mjs`
+- Mesurer la mémoire d'un process — par ABSENCE, et après un PIC
 - Publier les résultats (HTML) — et la question à poser AVANT
 - Gotchas (vécus — ne pas réapprendre)
 - Références
@@ -82,6 +82,7 @@ Détail déporté hors du corps — chargé seulement quand la tâche l'exige (d
 | --- | --- | --: |
 | `references/ab-perf-mono-prod.md` | Niveau 3 — A/B perf mono prod : détails | 148 |
 | `references/catalogue.md` | Catalogue des scripts — ce que chacun prouve | 432 |
+| `references/memoire-process.md` | Mesurer la mémoire d'un process — par absence, et après un pic | 44 |
 | `references/profil-compare.md` | Profil comparé — le coût d'une requête face à un témoin équitable | 88 |
 | `references/protocoles-bancs-charge.md` | Protocoles détaillés des bancs de charge les plus utilisés | 245 |
 | `references/reperes-empiriques.md` | Repères empiriques — pour situer un résultat | 30 |
@@ -141,7 +142,8 @@ script, donc toujours à jour après régénération.
 | `scripts/kill-guard.sh` | Garde de mise à mort des bancs — À SOURCER, jamais à exécuter. | — | — |
 | `scripts/log-sink-contention.mjs` | Microbench ISOLÉ du driver de sink de log (LB.W / axe W2). | — | `JSON_OUT` `LINES` `ONLY` `RUNS` `VARIANT` `WARMUP` `WID` `WORKERS` |
 | `scripts/machine-regime.sh` | RÉGIME MACHINE — l'état du processeur au moment d'une mesure. | `--format` | — |
-| `scripts/module-absence.mjs` | Banc — ce qu'un module COÛTE en mémoire, mesuré par son ABSENCE : la même application générée, construite en image Linux (glibc) avec et sans le module, N démarrages par variante, ENTRELACÉS, relevé au repos après un âge fixe. | `--build-arg` `--dir` `--env` `--env-file` `--exports` `--frontend` `--help` `--hold` `--label` `--lift` `--modules` `--name` `--no-audit` `--no-fund` `--no-git` `--no-install` `--preset` `--runs` `--yes` | — |
+| `scripts/module-absence.mjs` | Banc — ce qu'un module COÛTE en mémoire, mesuré par son ABSENCE : la même application générée, construite en image Linux (glibc) avec et sans le module, N démarrages par variante, ENTRELACÉS, relevé au repos après un âge fixe. | `--build-arg` `--env-file` `--help` `--hold` `--label` `--modules` `--name` `--preset` `--runs` | — |
+| `scripts/native-peak.mjs` | Banc — la mémoire NATIVE rendue (ou non) au système après un pic, par allocateur. | `--after` `--build-arg` `--calm-max` `--conn` `--dur` `--entrypoint` `--env-file` `--help` `--label` `--latency` `--name` `--network` `--no-install-recommends` `--parallel` `--path` `--rest` `--rm` `--runs` `--tail` `--target` `--variants` `--version` `--warmup` | — |
 | `scripts/native-sample.mjs` | Lit une capture `sample <pid> <s> -file <f>` (macOS) et rend le temps PROPRE du fil principal, par famille et par frame, en µs par requête — et, quand la table `perf.map` du process est posée à côté de la capture, QUI l'a payé : chaque échantillon natif est imputé à son premier ancêtre JavaScript. | `--accept-noise` `--cpu-prof` `--dir` `--perf-basic-prof` `--prof` | — |
 | `scripts/native-sample.test.mjs` | Éprouve le lecteur de captures `sample` (native-sample.mjs) sur une capture miniature écrite à la main : temps propre, nommage par perf.map, imputation au premier ancêtre JS, moyenne par camp. Un changement du format de `sample` ou de la table perf doit faire tomber ce test, pas fausser un banc en silence. npx vitest run .claude/skills/nodefony-load-test/scripts/native-sample.test.mjs | — | — |
 | `scripts/perf-campaign.sh` | Campagne de mesure PUBLIABLE, sans surveillance — la matière de `docs/performance/data/<version>.json`, rejouée au protocole de la dernière publication : trois paires de débit, le cas applicatif, et une tenue longue. | `--at` `--capacity` `--conn` `--http-path` `--json` `--minutes` `--only` `--out` `--porcelain` `--seconds` `--short` `--soak-min` `--tries` `--window` | `NF_PARITY_CAMPS` `ONLY` `SOAK_MIN` `TRIES` |
@@ -219,6 +221,7 @@ node .claude/skills/nodefony-load-test/scripts/idempotency-postgres-e2e.mjs
 node .claude/skills/nodefony-load-test/scripts/idempotency-userland-e2e.mjs
 node .claude/skills/nodefony-load-test/scripts/log-sink-contention.mjs
 node .claude/skills/nodefony-load-test/scripts/module-absence.mjs --modules @nodefony/studio,@nodefony/ai
+node .claude/skills/nodefony-load-test/scripts/native-peak.mjs
 node native-sample.mjs <capture> <rps>                      # un camp
 bash perf-campaign.sh [--at HH:MM] [--out DIR] [--soak-min 90] [--tries 3]
 node perf-compose.mjs --campaign tmp/perf-campaign-<date> \
@@ -344,6 +347,15 @@ node .claude/skills/nodefony-load-test/scripts/module-absence.mjs --modules @nod
 node .claude/skills/nodefony-load-test/scripts/module-absence.mjs --modules @nodefony/studio --runs 5 --hold 540 --label studio
 ```
 
+#### `scripts/native-peak.mjs`
+
+Produit : médianes par variante sur la sortie ; détail `tmp/bench/native-peak-<label>.json` ; code 1 si un run est invalide
+
+```bash
+node .claude/skills/nodefony-load-test/scripts/native-peak.mjs
+node .claude/skills/nodefony-load-test/scripts/native-peak.mjs --runs 5 --variants glibc,jemalloc --label essai
+```
+
 #### `scripts/server-boot-bench.mjs`
 
 
@@ -374,7 +386,7 @@ node .claude/skills/nodefony-load-test/scripts/server-boot-bench.mjs 7 tmp/bench
 | aucun renvoi vers un skill inexistant | projet | ✅ |  | Nodefony : un renvoi vers un skill fusionné/retiré envoie dans le vide |
 | aucun renvoi vers une ressource inexistante | projet | ✅ |  | Nodefony : un renvoi `references/x.md` vers un fichier absent envoie l'agent dans le vide |
 | aucun numéro de ticket dans la prose | projet | ✅ |  | Nodefony : un numéro d'issue est un pointeur MORT dans un skill — la règle s'y écrit intemporelle (anti-journal) |
-| corps < 500 lignes | recommandé | ✅ | 496 | best-practices : corps court (index) + détail en `references/` (divulgation progressive) |
+| corps < 500 lignes | recommandé | ✅ | 492 | best-practices : corps court (index) + détail en `references/` (divulgation progressive) |
 
 _Le validateur officiel `skills-ref validate` couvre les règles normatives ; ce gate y ajoute les contrôles projet et un rappel des recommandations._
 

@@ -28,17 +28,14 @@
  * - ne comparer que des chiffres du même banc : la RSS dépend de l'architecture et de Node.
  */
 import { execFileSync, spawnSync } from "node:child_process";
-import {
-  cpSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import {
+  prepareGeneratedApp,
+  writeProductionSecrets,
+} from "./lib/generated-app.mjs";
 
 const ROOT = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -80,76 +77,22 @@ const docker = (a) =>
     stdio: ["ignore", "pipe", "pipe"],
   });
 
-// HORS du dépôt : dedans, la résolution remonterait aux node_modules des workspaces.
-const work = mkdtempSync(path.join(os.tmpdir(), "nf-module-absence-"));
-const app = path.join(work, "app");
-const env = { ...process.env };
-for (const l of execFileSync(
-  "node",
-  [path.join(ROOT, "scripts/lib/release-quarantine.mjs"), "--exports"],
-  { encoding: "utf8" },
-).split("\n")) {
-  const m = /^export (\w+)=(.*)$/u.exec(l);
-  if (m) env[m[1]] = m[2];
-}
-const run = (cmd, a, cwd, log) => {
-  const r = spawnSync(cmd, a, { cwd, env, encoding: "utf8" });
-  writeFileSync(path.join(work, `${log}.log`), `${r.stdout}${r.stderr}`);
-  if (r.status !== 0)
-    throw new Error(
-      `${log} : échec (code ${r.status}) — ${path.join(work, `${log}.log`)}`,
-    );
-};
+// HORS du dépôt, depuis les tarballs du jour : `lib/generated-app.mjs`.
+const ctx = prepareGeneratedApp(ROOT, { preset, prefix: "nf-module-absence-" });
+const { work, app, pkg, run } = ctx;
 const names = [];
+// Interrompu (Ctrl+C, kill), le `finally` ne s'exécute pas : conteneurs et dossier resteraient.
+for (const sig of ["SIGINT", "SIGTERM"]) {
+  process.once(sig, () => {
+    for (const n of names) spawnSync("docker", ["rm", "-f", n]);
+    ctx.cleanup();
+    process.exit(130);
+  });
+}
 try {
   step(
     `application « ${preset} » générée depuis les tarballs du jour (${work})`,
   );
-  run(
-    "node",
-    [
-      path.join(ROOT, "node_modules/nodefony/bin/nodefony"),
-      "create",
-      "app",
-      "absence",
-      "--dir",
-      app,
-      "--yes",
-      "--preset",
-      preset,
-      "--frontend",
-      "none",
-      "--no-install",
-      "--no-git",
-    ],
-    ROOT,
-    "scaffold",
-  );
-  cpSync(path.join(ROOT, "release/tarballs"), path.join(app, "tarballs"), {
-    recursive: true,
-  });
-  const manifest = JSON.parse(
-    readFileSync(path.join(app, "tarballs/manifest.json"), "utf8"),
-  );
-  const pkgPath = path.join(app, "package.json");
-  const pkg = JSON.parse(readFileSync(pkgPath, "utf8"));
-  for (const block of ["dependencies", "devDependencies"]) {
-    for (const dep of Object.keys(pkg[block] ?? {}))
-      if (manifest[dep]) pkg[block][dep] = `file:./tarballs/${manifest[dep]}`;
-  }
-  writeFileSync(pkgPath, `${JSON.stringify(pkg, null, 2)}\n`);
-  run(
-    "node",
-    [path.join(ROOT, "scripts/lib/release-quarantine.mjs"), "--lift", app],
-    ROOT,
-    "quarantine",
-  );
-  // La migration s'écrit au poste (drizzle-kit est une devDependency) et voyage dans l'image.
-  run("npm", ["install", "--no-audit", "--no-fund"], app, "install");
-  run("npm", ["run", "build"], app, "build");
-  if (pkg.dependencies?.["@nodefony/drizzle"])
-    run("npx", ["nodefony", "orm:generate", "--name", "init"], app, "generate");
-
   step("variantes");
   const cfgPath = path.join(app, "nodefony.config.ts");
   const cfg0 = readFileSync(cfgPath, "utf8");
@@ -193,19 +136,7 @@ try {
   writeFileSync(cfgPath, cfg0);
 
   // Les clés de PRODUCTION, tirées par la commande du produit, dans un fichier jetable.
-  const secrets = execFileSync(
-    "node",
-    [
-      path.join(ROOT, "node_modules/nodefony/bin/nodefony"),
-      "security:secrets",
-      "--env",
-    ],
-    { cwd: ROOT, encoding: "utf8" },
-  )
-    .split("\n")
-    .filter((l) => /^NF_[A-Z0-9_]+=/u.test(l));
-  const envFile = path.join(work, "secrets.env");
-  writeFileSync(envFile, `${secrets.join("\n")}\n`, { mode: 0o600 });
+  const envFile = writeProductionSecrets(ROOT, path.join(work, "secrets.env"));
   const probe = path.join(work, "probe.mjs");
   writeFileSync(
     probe,
@@ -343,5 +274,5 @@ try {
   process.stdout.write(`\ndétail : ${outFile}\n`);
 } finally {
   for (const n of names) spawnSync("docker", ["rm", "-f", n]);
-  rmSync(work, { recursive: true, force: true });
+  ctx.cleanup();
 }
