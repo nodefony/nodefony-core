@@ -138,6 +138,18 @@ export interface IMp4CaptureOptions {
   readonly repeats?: boolean;
 }
 
+/** Les images sautées d'une prise, par cause. */
+export interface IDroppedFrames {
+  /** L'encodeur saturé (plus de 12 images en attente) ou relancé. */
+  readonly encoder: number;
+  /** Datées avant la précédente (l'image répétée faute de source l'a précédée). */
+  readonly late: number;
+  /** Données à l'encodeur, jamais rendues. */
+  readonly lost: number;
+  /** Perdues en route : le canal direct du mélangeur, ou le Worker de la prise en retard. */
+  readonly transport: number;
+}
+
 export interface IMp4CaptureResult {
   /** Durée de la prise, en s. */
   readonly seconds: number;
@@ -150,6 +162,8 @@ export interface IMp4CaptureResult {
   /** Images écrites, et images que l'encodeur, trop chargé, n'a pas reçues. */
   readonly frames: number;
   readonly droppedFrames: number;
+  /** Les images sautées par cause ; leur somme : `droppedFrames`. */
+  readonly droppedBy: IDroppedFrames;
   /** Relances de l'encodeur vidéo bloqué ou en erreur. */
   readonly restarts: number;
   /** Images RÉPÉTÉES faute d'image de la source (voir `repeatedFrames` de la prise). */
@@ -584,6 +598,9 @@ export function createMp4Capture(options: IMp4CaptureOptions): IMp4Capture {
   let stats: IEncoderStats = {
     frames: 0,
     dropped: 0,
+    late: 0,
+    lost: 0,
+    pipe: 0,
     repeated: 0,
     restarts: 0,
     cues: 0,
@@ -1182,6 +1199,12 @@ export function createMp4Capture(options: IMp4CaptureOptions): IMp4Capture {
         videoCodec: result.videoCodec,
         frames: result.frames,
         droppedFrames: result.dropped + engine.pageDropped,
+        droppedBy: {
+          encoder: result.dropped - result.late - result.lost - result.pipe,
+          late: result.late,
+          lost: result.lost,
+          transport: result.pipe + engine.pageDropped,
+        },
         restarts: result.restarts,
         repeatedFrames: result.repeated,
         cues: result.cues,

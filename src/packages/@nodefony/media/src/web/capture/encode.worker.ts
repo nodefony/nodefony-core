@@ -29,7 +29,7 @@ let pipeDropped = 0;
 const withPipe = (stats: IEncoderStats): IEncoderStats =>
   pipeDropped === 0
     ? stats
-    : { ...stats, dropped: stats.dropped + pipeDropped };
+    : { ...stats, dropped: stats.dropped + pipeDropped, pipe: pipeDropped };
 let next = 0;
 const waiting = new Map<number, { ok: () => void; ko: (e: Error) => void }>();
 /** Une écriture de la page : rendue quand elle l'a faite (ou refusée). */

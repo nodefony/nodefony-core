@@ -117,7 +117,13 @@ export interface IEncoderStart {
 /** Les compteurs, rendus à chaque changement (et à la fin). */
 export interface IEncoderStats {
   readonly frames: number;
+  /** Images sautées, toutes causes ; dont `late` et `lost`, et `pipe` (canal direct, compté par le Worker) ; le reste : encodeur saturé ou relancé. */
   readonly dropped: number;
+  /** Datées avant la précédente. */
+  readonly late: number;
+  /** Données à l'encodeur, jamais rendues. */
+  readonly lost: number;
+  readonly pipe: number;
   readonly repeated: number;
   readonly restarts: number;
   readonly cues: number;
@@ -269,16 +275,21 @@ export function createEncoderCore(
   let held: Omit<ISample, "trackId" | "duration"> | null = null;
   let frames = 0;
   let dropped = 0;
+  let tooLate = 0;
+  let lost = 0;
   /** Images données à l'encodeur : celles qu'il ne rend pas sont comptées perdues à l'arrêt. */
   let sent = 0;
   /** La dernière image donnée à l'encodeur (une copie, `clone` : sans recopie des pixels), et ses répétitions. */
   let lastImage: VideoFrame | null = null;
   /**
-   * La dernière image copiée dans une toile, à la première reprise : chaque
-   * reprise en est une image neuve — une même `VideoFrame` enveloppée deux
-   * fois, à deux dates, fait tomber l'encodage de Safari (WebKit #335907).
+   * La dernière image recopiée en mémoire (`copyTo`), à la première reprise :
+   * chaque reprise en est une image neuve, au même format et au même espace
+   * de couleurs (l'encodeur garde sa description). Ni la même `VideoFrame`
+   * ni sa copie (`clone`) enveloppée à une autre date : l'encodage de Safari
+   * tombe (WebKit #335907) ; ni une toile : Chrome change de description.
    */
-  let still: OffscreenCanvas | null = null;
+  let still: ((timestamp: number) => VideoFrame) | null = null;
+  let copying: VideoFrame | null = null;
   let repeated = 0;
   // Phrases.
   let cue: { start: number; text: string; maxS: number } | null = null;
@@ -287,6 +298,9 @@ export function createEncoderCore(
   const stats = (): IEncoderStats => ({
     frames,
     dropped,
+    late: tooLate,
+    lost,
+    pipe: 0,
     repeated,
     restarts,
     cues,
@@ -302,6 +316,7 @@ export function createEncoderCore(
     lastImage?.close();
     lastImage = null;
     still = null;
+    copying = null;
   };
   const fail = (error: Error): void => {
     if (failed !== null) return;
@@ -491,16 +506,36 @@ export function createEncoderCore(
       videoEncoder.encodeQueueSize > maxQueue
     )
       return;
+    if (still === null) {
+      // La copie part ; la reprise suit, à un prochain appel, quand elle est
+      // prête (une image neuve arrivée entre-temps l'annule).
+      const from = lastImage;
+      const { format, visibleRect: rect } = from;
+      if (copying === from || format === null) return;
+      copying = from;
+      const data = new Uint8Array(from.allocationSize());
+      from.copyTo(data).then(
+        (layout) => {
+          const init = {
+            format,
+            codedWidth: from.codedWidth,
+            codedHeight: from.codedHeight,
+            displayWidth: from.displayWidth,
+            displayHeight: from.displayHeight,
+            ...(rect === null ? {} : { visibleRect: rect }),
+            colorSpace: from.colorSpace.toJSON(),
+            layout,
+          };
+          if (lastImage === from)
+            still = (t) => new VideoFrame(data, { ...init, timestamp: t });
+        },
+        () => undefined,
+      );
+      return;
+    }
     lastFrameUs = timestamp;
     repeated++;
-    if (still === null && typeof OffscreenCanvas === "function") {
-      still = new OffscreenCanvas(
-        lastImage.displayWidth,
-        lastImage.displayHeight,
-      );
-      still.getContext("2d")?.drawImage(lastImage, 0, 0);
-    }
-    send(new VideoFrame(still ?? lastImage, { timestamp }), timestamp);
+    send(still(timestamp), timestamp);
     tell();
   };
 
@@ -601,7 +636,10 @@ export function createEncoderCore(
         timestamp <= lastFrameUs ||
         timestamp < 0
       ) {
-        if (timestamp <= lastFrameUs) dropped++;
+        if (timestamp <= lastFrameUs) {
+          dropped++;
+          tooLate++;
+        }
         frame.close();
         return;
       }
@@ -648,6 +686,7 @@ export function createEncoderCore(
       lastImage?.close();
       lastImage = out.clone();
       still = null;
+      copying = null;
       send(out, timestamp);
     },
 
@@ -728,7 +767,8 @@ export function createEncoderCore(
       release(Math.round(end * VIDEO_SCALE));
       // Données à l'encodeur, jamais rendues (un encodeur « temps réel » peut
       // en sauter) : perdues, comptées.
-      dropped += Math.max(0, sent - frames);
+      lost = Math.max(0, sent - frames);
+      dropped += lost;
       closeCue(end);
       teardown();
       if (ids === null) {

@@ -4047,9 +4047,13 @@ tas sans pente nouvelle, `getOutputTimestamp` à 1 par seconde au plus.
    **Image arrêtée, Safari** (2026-12-18) : depuis que le mélangeur ne répète
    plus pour l'enregistreur, sa reprise (`hold`) réenveloppait la même
    `VideoFrame` à chaque date — l'encodage de Safari tombait dès la pause
-   (WebKit #335907, deux prises sur deux). La dernière image est copiée une
-   fois dans une toile, chaque reprise en est une image neuve : trois prises
-   Safari tenues, dont 62 s d'image arrêtée. À mesurer : banc Safari (image
+   (WebKit #335907). Un `clone` ne suffit pas (il partage l'image : Safari
+   tombe encore, mesuré) ; une toile non plus (Chrome change de description
+   H.264, la prise s'arrête — test « la source qui CALE », et 447 images
+   sautées au banc). La dernière image est recopiée une fois en mémoire
+   (`copyTo` : même format, mêmes couleurs), chaque reprise en est une image
+   neuve : Safari tient 20 s et 62 s d'image arrêtée, Chrome repasse. Les
+   images sautées sont dites par cause (`droppedBy`). À mesurer : banc Safari (image
    arrêtée répétée, WebKit #335907), charge d'encodage Mac et Pi, tampons des
    sources. Reste : 2b-3, le fil de temps et sa fenêtre (maquette d'abord).
 
