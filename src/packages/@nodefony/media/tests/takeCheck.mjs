@@ -47,14 +47,20 @@ let mp4 = what;
 if (!existsSync(what)) {
   process.env.NODE_TLS_REJECT_UNAUTHORIZED = "0";
   const base = `${opt.url}/api/box-disk/recordings/${what}/`;
+  // Un segment à la fois, trois essais : le serveur relaie le disque, une
+  // rafale de demandes lui fait rendre des 502.
   const get = async (f) => {
-    const r = await fetch(base + f);
-    if (!r.ok) throw new Error(`${f} : ${r.status}`);
-    return new Uint8Array(await r.arrayBuffer());
+    for (let i = 0; ; i++) {
+      const r = await fetch(base + f);
+      if (r.ok) return new Uint8Array(await r.arrayBuffer());
+      if (i === 2) throw new Error(`${f} : ${r.status}`);
+      await new Promise((ok) => setTimeout(ok, 500));
+    }
   };
   const list = new TextDecoder().decode(await get("index.m3u8"));
   const segs = list.split("\n").filter((l) => l.endsWith(".m4s"));
-  const parts = await Promise.all(["init.mp4", ...segs].map(get));
+  const parts = [];
+  for (const f of ["init.mp4", ...segs]) parts.push(await get(f));
   const dir = mkdtempSync(path.join(os.tmpdir(), "prise-"));
   mp4 = path.join(dir, "take.mp4");
   writeFileSync(mp4, Buffer.concat(parts));
