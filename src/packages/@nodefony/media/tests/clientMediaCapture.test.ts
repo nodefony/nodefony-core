@@ -1022,6 +1022,45 @@ describe("prise MP4 — une horloge, celle du contexte", () => {
     expect(end2 / 90_000).toBeCloseTo(res2.seconds, 2);
   });
 
+  it("une image arrêtée longtemps : chaque reprise est une image neuve, tirée d'UNE copie de la dernière — jamais la même `VideoFrame` enveloppée deux fois à deux dates (WebKit #335907, l'encodage de Safari tombe)", async () => {
+    const listeners: ((frame: VideoFrame, at: number) => void)[] = [];
+    const feed: IFrameFeed = {
+      width: 1920,
+      height: 1080,
+      subscribe(listener) {
+        listeners.push(listener);
+        return () => {
+          listeners.length = 0;
+        };
+      },
+    };
+    const r = rig({ video: feed });
+    const capture = createMp4Capture(r.options);
+    await capture.start();
+    let frame = ORIGIN_FRAME;
+    node().port.deliver(packet(frame, 4800));
+    frame += 4800;
+    const image = new FakeVideoFrame(
+      { width: 1920, height: 1080 },
+      { timestamp: 40_000 },
+    );
+    for (const l of listeners) l(as<VideoFrame>(image), 1040);
+    // Deux secondes de son, aucune image.
+    for (let i = 0; i < 20; i++) {
+      advance(0.1);
+      node().port.deliver(packet(frame, 4800));
+      frame += 4800;
+    }
+    const result = await capture.stop();
+    expect(result.repeatedFrames).toBeGreaterThanOrEqual(3);
+    const encoded = FakeVideoEncoder.instances[0]?.frames ?? [];
+    const repeats = encoded.slice(1).map((e) => e.frame.source);
+    expect(repeats.length).toBeGreaterThanOrEqual(3);
+    // Une seule copie, et ce n'est pas une VideoFrame.
+    expect(new Set(repeats).size).toBe(1);
+    expect(repeats[0]).not.toBeInstanceOf(FakeVideoFrame);
+  });
+
   it("une source non « origin-clean » : `CaptureError` `origin`, au départ (la prise ne part pas) comme à `setVideo` (la prise continue, l'image d'avant tient)", async () => {
     const tainted: IFakeCanvas = { width: 320, height: 180, tainted: true };
     const refused = createMp4Capture(

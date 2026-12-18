@@ -4043,7 +4043,13 @@ tas sans pente nouvelle, `getOutputTimestamp` à 1 par seconde au plus.
    compte toutes ses pertes** : image datée avant la précédente, image jamais
    rendue par l'encodeur (`droppedFrames` ; `web/capture` 7,1 Ko, accord de
    l'auteur). Reste non compté : les fermetures du canal direct dans les
-   derniers instants d'une prise (après la dernière image reçue). À mesurer : banc Safari (image
+   derniers instants d'une prise (après la dernière image reçue).
+   **Image arrêtée, Safari** (2026-12-18) : depuis que le mélangeur ne répète
+   plus pour l'enregistreur, sa reprise (`hold`) réenveloppait la même
+   `VideoFrame` à chaque date — l'encodage de Safari tombait dès la pause
+   (WebKit #335907, deux prises sur deux). La dernière image est copiée une
+   fois dans une toile, chaque reprise en est une image neuve : trois prises
+   Safari tenues, dont 62 s d'image arrêtée. À mesurer : banc Safari (image
    arrêtée répétée, WebKit #335907), charge d'encodage Mac et Pi, tampons des
    sources. Reste : 2b-3, le fil de temps et sa fenêtre (maquette d'abord).
 

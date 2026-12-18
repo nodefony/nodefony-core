@@ -273,6 +273,12 @@ export function createEncoderCore(
   let sent = 0;
   /** La dernière image donnée à l'encodeur (une copie, `clone` : sans recopie des pixels), et ses répétitions. */
   let lastImage: VideoFrame | null = null;
+  /**
+   * La dernière image copiée dans une toile, à la première reprise : chaque
+   * reprise en est une image neuve — une même `VideoFrame` enveloppée deux
+   * fois, à deux dates, fait tomber l'encodage de Safari (WebKit #335907).
+   */
+  let still: OffscreenCanvas | null = null;
   let repeated = 0;
   // Phrases.
   let cue: { start: number; text: string; maxS: number } | null = null;
@@ -295,6 +301,7 @@ export function createEncoderCore(
       if (encoder !== null && encoder.state !== "closed") encoder.close();
     lastImage?.close();
     lastImage = null;
+    still = null;
   };
   const fail = (error: Error): void => {
     if (failed !== null) return;
@@ -486,7 +493,14 @@ export function createEncoderCore(
       return;
     lastFrameUs = timestamp;
     repeated++;
-    send(new VideoFrame(lastImage, { timestamp }), timestamp);
+    if (still === null && typeof OffscreenCanvas === "function") {
+      still = new OffscreenCanvas(
+        lastImage.displayWidth,
+        lastImage.displayHeight,
+      );
+      still.getContext("2d")?.drawImage(lastImage, 0, 0);
+    }
+    send(new VideoFrame(still ?? lastImage, { timestamp }), timestamp);
     tell();
   };
 
@@ -633,6 +647,7 @@ export function createEncoderCore(
       frame.close();
       lastImage?.close();
       lastImage = out.clone();
+      still = null;
       send(out, timestamp);
     },
 
