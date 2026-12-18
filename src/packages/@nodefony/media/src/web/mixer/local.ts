@@ -28,7 +28,7 @@ export const localLink = (
   const outlets = createOutlets(
     (frame, at, repeat) => io.output(frame, at, repeat),
     epoch,
-    (on, repeats) => mixer?.want(on, repeats),
+    (on, repeats, joined) => mixer?.want(on, repeats, joined),
   );
   const core = browserCore(
     canvas,
@@ -53,7 +53,7 @@ export const localLink = (
     remove: (id) => core.core.remove(id),
     generate: (id, image) => core.generate(id, image),
     frame: (id, frame, at) => core.frame(id, frame, at, now()),
-    want: (on, repeats) => outlets.setPage(on, repeats),
+    want: (on, repeats, joined) => outlets.setPage(on, repeats, joined),
     pipe: (k, port, repeats) => outlets.pipe(k, port, repeats),
     unpipe: (k) => outlets.unpipe(k),
     gesture: (g) => {

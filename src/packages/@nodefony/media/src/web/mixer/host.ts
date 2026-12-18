@@ -20,7 +20,8 @@ export interface IBrowserCore {
   generate(id: string, image: IGeneratedImage | null): void;
   stats(): Omit<IMixerStats, "pageDropped" | "pipeDropped">;
   /** Tirer une image de sortie à chaque dessin (quelqu'un la lit) ; `repeats` : combler les cases sans image neuve (quelqu'un veut les répétitions). */
-  want(on: boolean, repeats: boolean): void;
+  /** `joined` : un lecteur de plus — la prochaine case lui ressort l'image tenue. */
+  want(on: boolean, repeats: boolean, joined?: boolean): void;
   /**
    * L'écran PRÊT : un canvas (le sien, ou celui de la page transféré ici)
    * où le cœur montre la source PRÊTE ; `null` le débranche. Faux : pas de
@@ -190,9 +191,19 @@ export function browserCore(
       outputMs: out.median,
       inMs: transit.median,
     }),
-    want(on, rep) {
+    want(on, rep, joined) {
       wanted = on;
       repeats = on && rep;
+      // Un lecteur arrive : l'image tenue lui ressort. Une mire à l'antenne
+      // redonne une copie de son image (exacte, passage direct) ; sinon le
+      // cœur ressort ce qu'il tient — la poignée de la source si elle n'est
+      // pas encore partie au GPU, le dessin sinon.
+      if (
+        on &&
+        joined === true &&
+        generated?.refresh(core.state.program) !== true
+      )
+        core.renew();
       if (repeats) return;
       still?.close();
       still = null;

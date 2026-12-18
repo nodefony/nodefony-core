@@ -276,7 +276,8 @@ const workerLink = async (
         [frame],
       );
     },
-    want: (on, repeats) => tell({ t: "want", on, repeats }),
+    want: (on, repeats, joined) =>
+      tell({ t: "want", on, repeats, joined: joined === true }),
     // Le port part au Worker : les images iront de lui au fil d'en face.
     pipe: (k, port, repeats) =>
       tell({ t: "pipe", n: k, port, repeats }, [port]),
@@ -343,8 +344,8 @@ export async function createMixer(
   const feeds = new Map<(frame: VideoFrame, at: number) => void, boolean>();
   /** Ceux qui veulent les répétitions, comptés (pas de parcours à chaque image). */
   let repeatFeeds = 0;
-  const wantNow = (): void => {
-    if (!closed) engine.want(feeds.size > 0, repeatFeeds > 0);
+  const wantNow = (joined = false): void => {
+    if (!closed) engine.want(feeds.size > 0, repeatFeeds > 0, joined);
   };
   const io: IEngineIo = {
     state(s) {
@@ -430,7 +431,9 @@ export async function createMixer(
         if (feeds.has(listener)) return () => undefined;
         feeds.set(listener, rep);
         if (rep) repeatFeeds++;
-        wantNow();
+        // Il reçoit l'image tenue : une antenne immobile (la mire) ne sort
+        // sinon plus rien, et une prise lancée dessus restait sans image.
+        wantNow(true);
         return () => {
           if (!feeds.delete(listener)) return;
           if (rep) repeatFeeds--;

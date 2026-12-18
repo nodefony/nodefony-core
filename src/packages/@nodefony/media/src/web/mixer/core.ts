@@ -184,6 +184,14 @@ export interface IMixerCore<F extends ICoreImage> {
    * du cœur seule, comme sans régie.
    */
   clock(at: number, regieS: number, rate: number): void;
+  /**
+   * Un lecteur arrive (un enregistreur qu'on lance) : la prochaine case
+   * ressort l'image tenue — en passage direct, la poignée de la source, sans
+   * dessin. Sans cela, une antenne immobile (la mire, un écran fixe) ne
+   * sortait plus rien et la prise restait sans image jusqu'au changement
+   * suivant.
+   */
+  renew(): void;
   readonly state: ISwitcherState;
   /** Images de sortie faites. */
   readonly outputs: number;
@@ -381,12 +389,24 @@ export function createMixerCore<F extends ICoreImage>(
     const stamp = Math.max(at, lastOut + 1);
     lastOut = stamp;
     outputs++;
-    repeated++;
+    // Une image de la source jamais sortie n'est pas une répétition : arrivée
+    // dans une case déjà servie (la fin d'un fondu, une coupe), elle sort
+    // pour TOUS — sinon un lecteur sans répétitions (l'enregistreur) garde la
+    // dernière image dessinée, et une source immobile (la mire) ne lui
+    // arrive jamais.
+    let fresh = false;
     if (img !== null) {
       const slot = slots.get(sw.program ?? "");
-      if (slot !== undefined) slot.out = true;
+      if (slot !== undefined) {
+        fresh = !slot.out;
+        slot.out = true;
+      }
     }
-    host.output(stamp, img, true);
+    if (fresh) {
+      direct++;
+      dirty = false;
+    } else repeated++;
+    host.output(stamp, img, !fresh);
   };
 
   /** Comble les cases vides jusqu'à `to` (trois au plus : au-delà, un trou assumé, pas une rafale). */
@@ -662,6 +682,9 @@ export function createMixerCore<F extends ICoreImage>(
       target?.show(shownPreview);
     },
     fault: (id) => faults.get(id) ?? null,
+    renew() {
+      dirty = true;
+    },
     clock(at, regieS, k) {
       if (stopped) return;
       lineAt = at;

@@ -1,0 +1,194 @@
+// La mire et le PLUGE de la lib (ADR D19, étape 4) faits par le mélangeur,
+// mesurés deux fois :
+// - À LA SORTIE du mélangeur, avant tout encodage : une image de la mire
+//   seule à l'antenne, puis du PLUGE seul, relue octet par octet
+//   (`VideoFrame.copyTo`) contre `colorBars` / `pluge` — le passage direct
+//   doit les rendre EXACTES ; une image du fondu entre les deux (rendue,
+//   donc recalculée) ;
+// - DANS LE FICHIER (la prise REC MP4, avec le son d'alignement R 49) :
+//   déposé au lanceur (`PUT /upload/`), qui le relit par ffmpeg
+//   (`mire.check.mjs`) aux points que cette page lui donne.
+//
+// Requête : worker=0 (mélangeur dans la page).
+import { colorBars, lineup, pluge } from "#media/generate";
+import type { IYuvImage } from "#media/generate";
+import { createMp4Capture, memorySink } from "#media/web/capture";
+import { colorBarsSource, createMixer, plugeSource } from "#media/web/mixer";
+import { query, stageCanvas, start, wait } from "./page";
+
+const W = 1920;
+const H = 1080;
+
+interface IExact {
+  readonly format: string | null;
+  readonly size: string;
+  /** Octets différents de l'attendu (Y, Cb, Cr), et le plus grand écart ; `null` : image non I420. */
+  readonly differ: number | null;
+  readonly maxDiff: number | null;
+}
+
+/** Les points où la zone est UNIE autour (±8 colonnes, ±`dy` lignes) : là, un encodeur n'a pas de bord à adoucir. */
+const flatPoints = (
+  img: IYuvImage,
+  dy: number,
+): { x: number; y: number; Y: number; Cb: number; Cr: number }[] => {
+  const d = img.data;
+  const cw = W / 2;
+  const cOff = W * H;
+  const out: { x: number; y: number; Y: number; Cb: number; Cr: number }[] = [];
+  for (let y = 16; y < H - 16; y += 18)
+    for (let x = 16; x < W - 16; x += 24) {
+      const v = d[y * W + x] ?? -1;
+      let flat = true;
+      for (let j = -dy; j <= dy && flat; j++)
+        for (let i = -8; i <= 8 && flat; i += 2)
+          flat = d[(y + j) * W + x + i] === v;
+      if (!flat) continue;
+      const c = (y >> 1) * cw + (x >> 1);
+      out.push({
+        x,
+        y,
+        Y: v,
+        Cb: d[cOff + c] ?? -1,
+        Cr: d[cOff + cOff / 4 + c] ?? -1,
+      });
+    }
+  return out;
+};
+
+start(async () => {
+  const context = new AudioContext();
+  await context.resume();
+  const tone = lineup({ sampleRate: context.sampleRate, channels: "stereo" });
+  const buffer = context.createBuffer(
+    2,
+    tone.channels[0]?.length ?? 1,
+    tone.sampleRate,
+  );
+  tone.channels.forEach((c, i) => {
+    buffer.getChannelData(i).set(c);
+  });
+  const player = new AudioBufferSourceNode(context, { buffer, loop: true });
+  const gain = new GainNode(context);
+  player.connect(gain);
+
+  const mixer = await createMixer({
+    canvas: stageCanvas(320, 180),
+    worker: query.get("worker") !== "0",
+  });
+  const bars = colorBars({ width: W, height: H });
+  const plugeImg = pluge({ width: W, height: H });
+
+  // Une image de la sortie, relue contre l'attendue. Avec les répétitions :
+  // une source générée ne sort qu'une image à sa naissance (passage direct),
+  // les cases suivantes la répètent.
+  let want: { expected: IYuvImage | null; done: (r: IExact) => void } | null =
+    null;
+  mixer.output.subscribe(
+    (frame) => {
+      const w = want;
+      if (w === null) {
+        frame.close();
+        return;
+      }
+      want = null;
+      const size = `${String(frame.codedWidth)}×${String(frame.codedHeight)}`;
+      const format = frame.format;
+      if (
+        w.expected === null ||
+        format !== "I420" ||
+        frame.codedWidth !== W ||
+        frame.codedHeight !== H
+      ) {
+        frame.close();
+        w.done({ format, size, differ: null, maxDiff: null });
+        return;
+      }
+      const exp = w.expected.data;
+      const got = new Uint8Array(frame.allocationSize());
+      void frame
+        .copyTo(got)
+        .then(() => {
+          let differ = 0;
+          let maxDiff = 0;
+          for (let i = 0; i < exp.length; i++) {
+            const e = Math.abs((got[i] ?? 0) - (exp[i] ?? 0));
+            if (e > 0) differ++;
+            if (e > maxDiff) maxDiff = e;
+          }
+          w.done({ format, size, differ, maxDiff });
+        })
+        .finally(() => {
+          frame.close();
+        });
+    },
+    { repeats: true },
+  );
+  const grab = (expected: IYuvImage | null): Promise<IExact> =>
+    new Promise((done) => {
+      want = { expected, done };
+    });
+
+  mixer.add("mire", colorBarsSource());
+  mixer.add("pluge", plugeSource());
+  const sink = memorySink();
+  const rec = createMp4Capture({
+    sink,
+    audio: { node: gain, context },
+    video: mixer.output,
+    videoBitrate: 8_000_000,
+  });
+  await rec.start();
+  player.start();
+  const t0 = performance.now();
+  const at = (): number => Math.round(performance.now() - t0) / 1000;
+
+  const P: Record<string, unknown> = { worker: mixer.inWorker, api: mixer.api };
+  await wait(2000);
+  P.mireSortie = await grab(bars);
+  await wait(2000);
+  const fade0 = at();
+  mixer.setDuration(2);
+  mixer.auto();
+  await wait(1000);
+  P.fonduSortie = await grab(null);
+  await wait(1200);
+  const fade1 = at();
+  await wait(2000);
+  P.plugeSortie = await grab(plugeImg);
+  await wait(1500);
+  const end = at();
+  P.stats = await mixer.stats();
+  const r = await rec.stop();
+  player.stop();
+  P.prise = {
+    secondes: r.seconds,
+    parCause: r.droppedBy,
+    repetees: r.repeatedFrames,
+    images: r.frames,
+    sautees: r.droppedFrames,
+    codecs: [r.videoCodec, r.audioCodec],
+  };
+  const name = `mire-${query.get("worker") === "0" ? "page" : "worker"}-${navigator.userAgent.includes("Chrome") ? "chrome" : "safari"}.mp4`;
+  const put = await fetch(`/upload/${name}`, {
+    method: "PUT",
+    body: sink.blob(),
+  });
+  P.fichier = put.ok ? name : `dépôt refusé (${String(put.status)})`;
+  // Ce que le lanceur vérifie dans le fichier (temps depuis le départ de la prise, s).
+  P.verifier = {
+    phases: {
+      mire: [0.5, fade0 - 0.2],
+      fondu: [fade0 + 0.3, fade1 - 0.5],
+      pluge: [fade1 + 0.5, end - 0.3],
+    },
+    mireAt: 2,
+    plugeAt: Math.round((fade1 + end) * 50) / 100,
+    mirePoints: flatPoints(bars, 4),
+    plugePoints: flatPoints(plugeImg, 2),
+    crete: tone.crest,
+  };
+  await context.close();
+  mixer.close();
+  return P;
+});

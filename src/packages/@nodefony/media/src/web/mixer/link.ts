@@ -23,7 +23,8 @@ export interface IEngineLink {
   /** La droite du temps de régie, `perfMs` sur l'horloge de la page. */
   clock(perfMs: number, regieS: number, rate: number): void;
   /** La page lit-elle les sorties, et les répétitions ? */
-  want(on: boolean, repeats: boolean): void;
+  /** `joined` : un abonné de plus, à qui ressortir l'image tenue. */
+  want(on: boolean, repeats: boolean, joined?: boolean): void;
   /** Un canal direct vers un autre fil (`output.pipe`), désigné par `n`. */
   pipe(n: number, port: MessagePort, repeats: boolean): void;
   unpipe(n: number): void;

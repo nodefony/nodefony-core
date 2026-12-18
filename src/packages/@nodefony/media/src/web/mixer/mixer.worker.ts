@@ -24,7 +24,7 @@ const outlets = createOutlets(
   (frame, at, repeat) => post({ t: "output", frame, at, repeat }, [frame]),
   // L'horloge du Worker EST celle des canaux (l'époque).
   (at) => at,
-  (on, repeats) => mixer?.want(on, repeats),
+  (on, repeats, joined) => mixer?.want(on, repeats, joined),
 );
 
 self.addEventListener("message", (e: MessageEvent<unknown>) => {
@@ -77,7 +77,7 @@ self.addEventListener("message", (e: MessageEvent<unknown>) => {
       post({ t: "took", id: m.id });
       return;
     case "want":
-      outlets.setPage(m.on, m.repeats);
+      outlets.setPage(m.on, m.repeats, m.joined === true);
       return;
     case "clock":
       mixer?.core.clock(m.at, m.regieS, m.rate);

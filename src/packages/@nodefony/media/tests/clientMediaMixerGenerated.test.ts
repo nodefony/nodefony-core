@@ -158,6 +158,54 @@ describe("mélangeur — la mire faite par le cœur (D19)", () => {
     expect(alive.size).toBe(0);
   });
 
+  it("à la fin d'un fondu vers la mire, avec un lecteur à répétitions : sa première image sort pour TOUS (pas en répétition)", async () => {
+    // L'antenne montrée (un écran) : comme dans la console.
+    const b = bench({ shown: true });
+    b.start("cam", "mire");
+    b.want(true);
+    b.generated.set("mire", BARS);
+    await settle();
+    for (let t = 20; t <= 400; t += 40) {
+      b.advance(t);
+      b.core.frame("cam", new Frame(`c${String(t)}`), t);
+    }
+    b.core.gesture({ g: "auto" });
+    // Pas de 10 ms : la copie de la mire, demandée quand elle devient seule à
+    // l'antenne, arrive moins d'une demi-case après la dernière sortie du
+    // fondu — dans une case déjà servie.
+    for (let t = 410; t <= 1600; t += 10) {
+      b.advance(t);
+      if (t % 40 === 0) b.core.frame("cam", new Frame(`c${String(t)}`), t);
+      await settle();
+    }
+    b.advance(2400);
+    const mire = b.outputs.filter((o) => o.startsWith("mire"));
+    // La première image de la mire après le fondu : une sortie, pas une répétition.
+    expect(mire[0]).toBe("mire1'");
+    expect(mire.slice(1).every((o) => o === "mire1'*")).toBe(true);
+    b.generated.stop();
+    b.core.stop();
+    expect(alive.size).toBe(0);
+  });
+
+  it("un lecteur qui arrive (une prise lancée sur la mire) reçoit l'image tenue, en passage direct", async () => {
+    const b = bench();
+    b.start("mire");
+    b.generated.set("mire", BARS);
+    await settle();
+    b.advance(1000);
+    expect(b.outputs).toEqual(["mire1'"]);
+    // Immobile : plus rien ne sortait — une prise lancée maintenant restait sans image.
+    b.core.renew();
+    b.advance(1100);
+    expect(b.outputs).toEqual(["mire1'", "mire1'"]);
+    expect(b.draws).toEqual([]);
+    expect(b.core.stats.direct).toBe(2);
+    b.generated.stop();
+    b.core.stop();
+    expect(alive.size).toBe(0);
+  });
+
   it("lue avec répétitions (l'enregistreur) : dès qu'elle est là, chaque case reçoit la même image, toujours sans dessin", async () => {
     const b = bench();
     b.start("mire");

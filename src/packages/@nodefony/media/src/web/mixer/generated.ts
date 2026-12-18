@@ -39,8 +39,12 @@ export interface IGeneratedSources {
   state(
     s: Pick<ISwitcherState, "program" | "preview" | "position" | "black">,
   ): void;
-  /** L'image de `id` maintenant, si elle en a une (l'écran PRÊT vient d'être branché). */
-  refresh(id: string | null): void;
+  /**
+   * L'image de `id` maintenant, si elle en a une (l'écran PRÊT vient d'être
+   * branché, un lecteur arrive) ; rend vrai si `id` est une source générée
+   * dont l'image est faite.
+   */
+  refresh(id: string | null): boolean;
   stop(): void;
 }
 
@@ -130,7 +134,9 @@ export function generatedSources<F>(io: IGeneratedIo<F>): IGeneratedSources {
       }
     },
     refresh(id) {
-      if (id !== null) want(id);
+      if (id === null) return false;
+      want(id);
+      return made.has(id);
     },
     stop() {
       stopped = true;

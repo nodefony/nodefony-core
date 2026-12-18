@@ -27,6 +27,7 @@
 import { execFileSync, spawn } from "node:child_process";
 import {
   createReadStream,
+  createWriteStream,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -39,6 +40,7 @@ import { extname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { build } from "vite";
+import { checkMire } from "./mire.check.mjs";
 
 const BENCHES = {
   mixer: { q: "worker=1,worker=0,worker=1&rec=1", timeoutS: 40 },
@@ -67,6 +69,10 @@ const BENCHES = {
   // ADR D18. `real` : Chrome tel qu'il est (onglet caché bridé) ; `hide` : un
   // onglet ouvert devant à mi-parcours. La durée (`s=`) s'ajoute au délai.
   horloge: { q: "s=120", timeoutS: 30, real: true, hide: true },
+  // ADR D19 : la mire et le PLUGE exacts à la sortie, puis relus dans la prise.
+  mire: { q: "worker=1,worker=0", timeoutS: 40, check: checkMire },
+  // Diagnostic D19 : l'encodeur H.264 garde-t-il le sous-noir (PLUGE) ?
+  noirenc: { q: "", timeoutS: 30 },
 };
 
 const { values, positionals } = parseArgs({
@@ -147,8 +153,18 @@ const TYPES = {
   ".js": "text/javascript",
   ".mp4": "video/mp4",
 };
+const uploads = join(cache, "uploads");
+mkdirSync(uploads, { recursive: true });
 const server = createServer((req, res) => {
   const url = new URL(req.url ?? "/", "http://x");
+  // Une prise déposée par la page, que le lanceur relit (banc « mire »).
+  if (req.method === "PUT" && url.pathname.startsWith("/upload/")) {
+    const target = join(uploads, url.pathname.slice(8).replace(/[^\w.-]/g, ""));
+    req
+      .pipe(createWriteStream(target))
+      .on("finish", () => res.writeHead(201).end());
+    return;
+  }
   const path = url.pathname.startsWith("/media/")
     ? join(cache, url.pathname.slice(7))
     : join(dist, url.pathname === "/" ? "index.html" : url.pathname);
@@ -185,10 +201,24 @@ const limitS = (q) =>
 const pageUrl = (q, click) =>
   `${origin}/index.html?banc=${name}${q ? `&${q}` : ""}${click ? "&click=1" : ""}`;
 
-const show = (q, value) =>
+const show = (q, value) => {
+  // Les points à vérifier ne s'affichent pas : le lanceur les relit.
+  const shown =
+    typeof value === "object" && value !== null && "verifier" in value
+      ? { ...value, verifier: undefined }
+      : value;
   console.log(
-    `\n▸ ${name} ${q || "(défaut)"}\n${JSON.stringify(value, null, 1)}`,
+    `\n▸ ${name} ${q || "(défaut)"}\n${JSON.stringify(shown, null, 1)}`,
   );
+  if (bench.check !== undefined)
+    try {
+      console.log(
+        `▸ ${name} ${q} — le fichier\n${JSON.stringify(bench.check(uploads, value), null, 1)}`,
+      );
+    } catch (e) {
+      console.log(`▸ ${name} ${q} — fichier illisible : ${e.message}`);
+    }
+};
 
 // ── Chrome (CDP) ─────────────────────────────────────────────────────────
 async function chrome() {

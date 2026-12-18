@@ -71,7 +71,13 @@ export type ToMixer =
       readonly rate: number;
     }
   /** La page lit-elle les images de sortie ? Sinon, aucune n'est tirée du canvas. */
-  | { readonly t: "want"; readonly on: boolean; readonly repeats: boolean }
+  | {
+      readonly t: "want";
+      readonly on: boolean;
+      readonly repeats: boolean;
+      /** Un abonné de plus : il reçoit l'image tenue (`renew`). */
+      readonly joined?: boolean;
+    }
   /** Un canal direct vers un autre fil (`output.pipe`), désigné par `n`. */
   | {
       readonly t: "pipe";
