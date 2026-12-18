@@ -149,7 +149,10 @@ npx nodefony inspect entities --json   # entités déclarées à l'ORM
 npx nodefony inspect stores --json     # où sont RÉELLEMENT écrites les données (sessions, cache…)
 npx nodefony inspect graph --json      # graphe des entités et de leurs relations
 npx nodefony inspect realtime --json   # temps réel : canal → zone → serrure, portée de chaque nom
+npx nodefony inspect memory            # mémoire : RSS, tas V8, zones (Linux) ; `memory modules` : fichiers par paquet
 ```
+
+`inspect memory` d'un terminal mesure la commande elle-même ; le SERVEUR se lit par l'invite du Deck ou `nodefony_inspect` (MCP) — lecture : skill `nodefony-devops`, dimensionnement §6.
 
 Ces commandes bootent l'application **sans ouvrir un seul port** et rendent exactement ce que sert
 la console d'administration — même code, deux portes.
