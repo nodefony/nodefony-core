@@ -49,6 +49,8 @@ export function browserCore(
   const transit = timings();
   let spent = 0;
   let wanted = false;
+  /** La dernière sortie, gardée (personne ne lit : aucune) pour combler une case. */
+  let still: VideoFrame | null = null;
   const core = createMixerCore<VideoFrame>(
     {
       renderer: {
@@ -73,7 +75,11 @@ export function browserCore(
       // Dans un Worker comme dans la page, la poignée d'un minuteur est un nombre.
       later: (fn, ms) => Number(setTimeout(fn, ms)),
       cancel: (handle) => clearTimeout(handle),
-      output(at, direct) {
+      // Quelqu'un lit la sortie : le cœur comble les cases sans image neuve.
+      get wanted() {
+        return wanted;
+      },
+      output(at, direct, repeat) {
         // Personne ne la lit : la relire du GPU coûterait 9 à 13 ms dans
         // Safari (mesuré le 2026-12-13), pour rien. Écartés au banc : une
         // `ImageBitmap` (le dessin suivant passait de 5 à 25 ms, la copie
@@ -92,10 +98,19 @@ export function browserCore(
           // 2026-12-13, WebKit #335907 ; une enveloppe, ou deux à la même
           // date, ou `clone()` passent) — et l'enregistreur enveloppe
           // chaque image pour la dater. Sinon le canvas dessiné.
+          // Une case comblée : l'image de la source, sinon la dernière
+          // sortie gardée — jamais le canvas relu plus tard (son tampon de
+          // dessin n'est pas garanti après composition).
+          const from = repeat === true ? (direct ?? still) : direct;
+          if (repeat === true && from === null) return;
           frame =
-            direct === null
+            from === null
               ? new VideoFrame(canvas, { timestamp: Math.round(at * 1000) })
-              : direct.clone();
+              : from.clone();
+          if (repeat !== true) {
+            still?.close();
+            still = frame.clone();
+          }
         } catch {
           // Contexte perdu, image déjà fermée : pas d'image ce tic-ci.
           return;
@@ -132,6 +147,9 @@ export function browserCore(
     }),
     want(on) {
       wanted = on;
+      if (on) return;
+      still?.close();
+      still = null;
     },
     preview(target) {
       core.preview(null);
@@ -154,6 +172,8 @@ export function browserCore(
     },
     stop() {
       core.stop();
+      still?.close();
+      still = null;
       screen?.destroy();
       screen = null;
       renderer.destroy();

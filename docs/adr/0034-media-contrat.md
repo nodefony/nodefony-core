@@ -4011,8 +4011,21 @@ tas sans pente nouvelle, `getOutputTimestamp` à 1 par seconde au plus.
    temps : tic TENU (image répétée, jamais de recul, au plus 1 s, au-delà la
    grille repart) ; il en gagne : cases sautées ; `held` / `skipped`
    comptés dans les stats du cœur ; sans régie, rien ne change. Worker du
-   mélangeur 6,06 Ko (budget 6,5 Ko, accord de l'auteur). Reste : 2b-3, le
-   fil de temps et sa fenêtre (maquette d'abord).
+   mélangeur 6,06 Ko (budget 6,5 Ko, accord de l'auteur). **Cases comblées** (2026-12-18, tranché par Fable) :
+   une prise montrait 2 à 15 i/s quand un partage d'écran peu animé était
+   seul à l'antenne — le cœur ne sortait qu'à l'image neuve, l'enregistreur
+   ne répétait qu'après 0,5 s. Désormais, sortie lue (`wanted`), chaque
+   case sans image neuve reçoit la dernière (`repeat` : la poignée de la
+   source en passage direct, sinon la dernière sortie gardée par l'hôte —
+   jamais le canvas relu) : aux tics quand l'horloge mène ; la dernière case
+   finie quand une source lente mène ; et, à l'arrivée d'une image neuve,
+   les cases restées vides derrière elle (trois au plus). La grille de la
+   source est gardée (ni trou ni case en double à son retour). Une sortie
+   menée par la source garde la date de son image (au plus une demi-case de
+   sa case). `repeated` compté. Personne ne lit : rien de répété. Le
+   `HOLD_S` de l'enregistreur reste en filet. À mesurer : banc Safari (image
+   arrêtée répétée, WebKit #335907), charge d'encodage Mac et Pi, tampons des
+   sources. Reste : 2b-3, le fil de temps et sa fenêtre (maquette d'abord).
 
    **Banc Pi 3, le 2026-12-18** [Chromium 156, kiosque, sortie HDMI par
    PipeWire, 48 kHz, paquets de 1024 échantillons] :

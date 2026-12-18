@@ -125,7 +125,15 @@ export interface IMixerCoreHost<F extends ICoreImage> {
    * d'une source qui EST la sortie (passage direct), à reprendre sans la
    * garder (le cœur la ferme).
    */
-  output(at: number, direct: F | null): void;
+  output(at: number, direct: F | null, repeat?: boolean): void;
+  /**
+   * Quelqu'un lit la sortie : chaque case sans image neuve est comblée — la
+   * dernière répétée (`output` avec `repeat` : `direct`, l'image de la source
+   * en passage direct, sinon l'hôte ressort sa dernière sortie). Une antenne
+   * sort sa cadence quoi qu'il arrive (ADR D18 : image répétée, comme un
+   * synchroniseur d'images). Absent : faux.
+   */
+  readonly wanted?: boolean;
   /** L'état a changé. */
   state(s: ISwitcherState): void;
   /** Une prise d'antenne. */
@@ -153,6 +161,8 @@ export interface IMixerCoreStats {
   readonly skipped: number;
   /** Battu par le temps de régie : tics tenus (le son a perdu du temps, l'image l'attend). */
   readonly held: number;
+  /** Cases comblées par la dernière image (aucune image neuve), sortie lue. */
+  readonly repeated: number;
 }
 
 export interface IMixerCore<F extends ICoreImage> {
@@ -260,6 +270,7 @@ export function createMixerCore<F extends ICoreImage>(
   let cellK = -Infinity;
   let skipped = 0;
   let held = 0;
+  let repeated = 0;
   /** Le dessin, réutilisé (voir `ICoreRenderer`). */
   const scene: Mutable<IDraw> = {
     a: null,
@@ -357,6 +368,29 @@ export function createMixerCore<F extends ICoreImage>(
       : null;
   };
 
+  /**
+   * Comble la case `cell` (à `at`) sans dessin : `img`, l'image de la source
+   * en passage direct, sinon (`null`) la dernière sortie, que l'hôte garde.
+   */
+  const repeat = (cell: number, at: number, img: F | null): void => {
+    lastCell = cell;
+    const stamp = Math.max(at, lastOut + 1);
+    lastOut = stamp;
+    outputs++;
+    repeated++;
+    if (img !== null) {
+      const slot = slots.get(sw.program ?? "");
+      if (slot !== undefined) slot.out = true;
+    }
+    host.output(stamp, img, true);
+  };
+
+  /** Comble les cases vides jusqu'à `to` (trois au plus : au-delà, un trou assumé, pas une rafale). */
+  const fill = (to: number, img: F | null): void => {
+    for (let j = Math.max(lastCell + 1, to - 2); j <= to; j++)
+      repeat(j, origin + j * period, img);
+  };
+
   /** Dessine et sort, si la case de `at` n'est pas déjà servie ; rend vrai s'il l'a fait. */
   const render = (at: number): boolean => {
     // Jamais deux sorties à moins d'une demi-période, d'où qu'elles viennent
@@ -449,13 +483,32 @@ export function createMixerCore<F extends ICoreImage>(
     const at = Number.isNaN(lineAt) || now - next > period / 2 ? now : next;
     sw.tick(sec(at));
     watch(now);
+    let served = false;
     if (dirty && tickDraws(at)) {
       // L'horloge reprend la main (d'une source, ou après un long silence) :
       // la grille se cale sur ses tics — calée sur la phase de la source, un
       // tic près d'une demi-case retomberait dans la case servie (sauté).
       if (leader !== null || at - lastOut > STALL_PERIODS * period) anchor(at);
       leader = null;
-      if (render(at)) ticked++;
+      if (render(at)) {
+        ticked++;
+        served = true;
+      }
+    }
+    if (!served && host.wanted === true && !Number.isNaN(origin)) {
+      const c = Math.floor((at - origin) / period);
+      if (tickDraws(at)) {
+        // L'horloge mène, rien de neuf : les cases passées reçoivent la
+        // dernière image, sur la grille de la source qui menait — gardée
+        // (`leader` inchangé) : à son retour, ni trou ni case en double.
+        fill(c, passable());
+      } else {
+        // La source mène (lente, ou figée depuis moins de 2,5 cases) : la
+        // dernière case finie depuis une demi-période au moins, restée sans
+        // sortie, est comblée — une image en retard de transport y a eu sa
+        // chance ; la case courante reste à la source.
+        fill(c - 1, passable());
+      }
     }
     plan(now);
     timer = host.later(tick, Math.max(0, next - now));
@@ -553,6 +606,11 @@ export function createMixerCore<F extends ICoreImage>(
       if (!leads(at)) return;
       // La source reprend la main (nouvelle source à l'antenne, retour après
       // un silence) : la grille se cale sur elle.
+      // Les cases restées vides depuis la sortie précédente (une source plus
+      // lente que la cadence, entre deux tics), sur la grille d'avant : la
+      // dernière sortie d'abord — l'image neuve a déjà pris la place.
+      if (host.wanted === true && !Number.isNaN(origin))
+        fill(cellOf(at) - 1, null);
       if (leader !== id || at - lastOut > STALL_PERIODS * period) anchor(at);
       leader = id;
       if (render(at)) led++;
@@ -625,6 +683,7 @@ export function createMixerCore<F extends ICoreImage>(
         lateTicks,
         skipped,
         held,
+        repeated,
       };
     },
     stop() {

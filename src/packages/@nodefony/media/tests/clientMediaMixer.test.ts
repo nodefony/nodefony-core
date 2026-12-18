@@ -52,7 +52,13 @@ function bench(
   const direct: string[] = [];
   /** Les défauts dits par le cœur : `id:défaut@instant`. */
   const faults: string[] = [];
+  /** Les cases comblées (la dernière image répétée). */
+  const repeats: number[] = [];
+  let wanted = false;
   const host: IMixerCoreHost<FakeImage> = {
+    get wanted() {
+      return wanted;
+    },
     renderer: {
       width: 1920,
       height: 1080,
@@ -71,8 +77,9 @@ function bench(
     cancel(handle) {
       for (const t of timers) if (t.id === handle) t.live = false;
     },
-    output(at, image) {
+    output(at, image, repeat) {
       outputs.push(at);
+      if (repeat === true) repeats.push(at);
       if (image !== null) {
         // Reprise sur-le-champ : encore ouverte, le cœur la ferme ensuite.
         expect(image.closed).toBe(false);
@@ -107,6 +114,11 @@ function bench(
     forgotten,
     direct,
     faults,
+    repeats,
+    /** Quelqu'un lit la sortie (l'enregistreur). */
+    want: (on: boolean) => {
+      wanted = on;
+    },
     at: () => now,
   };
 }
@@ -962,5 +974,103 @@ describe("mélangeur — battu par le temps de régie (D18, étape 2b-2)", () =>
     }
     const { skipped, held } = b.core.stats;
     expect({ skipped, held }).toEqual({ skipped: 0, held: 0 });
+  });
+});
+
+describe("mélangeur — une antenne sort sa cadence (cases comblées, sortie lue)", () => {
+  /** Une source à l'antenne à `fps` images/s (gigue `jit` ms), de 0 à `toMs`. */
+  const feed = (fps: number, toMs: number, want = true, jit = 0) => {
+    const b = bench({}, () => 0, false);
+    b.want(want);
+    b.core.add("s");
+    b.advance(1);
+    const images: FakeImage[] = [];
+    let i = 0;
+    for (let t = 5; t < toMs; t += 1000 / fps) {
+      const at = t + (i % 2 === 0 ? jit : -jit);
+      b.advance(at);
+      const img = new FakeImage(`f${String(i++)}`);
+      images.push(img);
+      b.core.frame("s", img, at);
+    }
+    b.advance(toMs);
+    return { b, images };
+  };
+  const gaps = (outs: number[]): number[] =>
+    outs.slice(1).map((t, i) => t - (outs[i] ?? 0));
+
+  for (const fps of [2, 10, 15, 20]) {
+    it(`une source à ${String(fps)} i/s : 25 sorties par seconde, dates croissantes, jamais deux cases d'écart`, () => {
+      const { b } = feed(fps, 5000);
+      const outs = b.outputs.filter((t) => t >= 1000 && t < 5000);
+      expect(outs.length).toBeGreaterThanOrEqual(99);
+      expect(outs.length).toBeLessThanOrEqual(101);
+      const g = gaps(outs);
+      expect(Math.min(...g)).toBeGreaterThan(0);
+      // Une sortie menée par la source garde sa date (l'instant de son
+      // image, au plus une demi-case de sa case) : jamais deux cases d'écart.
+      expect(Math.max(...g)).toBeLessThan(80);
+      expect(b.core.stats.repeated).toBeGreaterThan(0);
+    });
+  }
+
+  it("une source à 25 i/s, même avec 8 ms de gigue : aucune case comblée (passé la mise en route)", () => {
+    const { b } = feed(25, 5000, true, 8);
+    expect(b.repeats.filter((t) => t > 200)).toEqual([]);
+  });
+
+  it("personne ne lit la sortie : rien de répété (la source seule)", () => {
+    const { b } = feed(2, 5000, false);
+    expect(b.core.stats.repeated).toBe(0);
+    expect(b.repeats).toEqual([]);
+  });
+
+  it("chaque image rendue : la dernière gardée tant que la source vit, fermée à l'arrêt", () => {
+    const { b, images } = feed(2, 3000);
+    expect(images.slice(0, -1).every((f) => f.closed)).toBe(true);
+    b.core.stop();
+    expect(images.every((f) => f.closed)).toBe(true);
+  });
+
+  it("au noir complet : les cases comblées sans dessin", () => {
+    const b = bench({ durationS: 0.2 });
+    b.want(true);
+    b.core.add("s");
+    b.core.frame("s", new FakeImage("x"), 1);
+    b.core.gesture({ g: "ftb" });
+    b.advance(1000);
+    const drawn = b.draws.length;
+    const outs = b.outputs.length;
+    b.advance(2000);
+    expect(b.outputs.length - outs).toBeGreaterThanOrEqual(24);
+    expect(b.draws.length).toBe(drawn);
+    b.core.stop();
+  });
+
+  it("une source qui revient après 10 s : son image sort en deux cases au plus", () => {
+    const { b } = feed(25, 1000);
+    b.advance(11000);
+    const before = b.outputs.length;
+    const img = new FakeImage("retour");
+    b.core.frame("s", img, 11000);
+    b.advance(11085);
+    expect(b.outputs.length).toBeGreaterThan(before);
+    expect(b.direct.includes("retour")).toBe(true);
+    b.core.stop();
+  });
+
+  it("battu par la régie : la source figée, les cases comblées tombent sur la grille, sans recul", () => {
+    const b = bench({}, () => 0, false);
+    b.want(true);
+    b.core.add("s");
+    b.core.clock(0, 7.013, 1.0001);
+    b.core.frame("s", new FakeImage("seule"), 2);
+    b.advance(3000);
+    const outs = b.outputs.filter((t) => t > 500);
+    const g = gaps(outs);
+    expect(Math.min(...g)).toBeGreaterThan(0);
+    expect(Math.max(...g)).toBeLessThanOrEqual(41);
+    expect(outs.length).toBeGreaterThanOrEqual(62);
+    b.core.stop();
   });
 });
