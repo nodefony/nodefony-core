@@ -4117,7 +4117,7 @@ défaut (départ du son ou heure du jour) ; les seuils d'alerte et
 d'asservissement (bruit mesuré au Mac : 0,06 ms) ; la forme du fil de temps et de
 la tuile (maquette) ; la prise pendant une suspension (trou, ou silence).
 
-### D19 — Les sources générées : la mire et le décompte [les six points validés par l'auteur le 2026-12-18 ; étapes 1 et 2 faites le 2026-12-18 : `media/generate`, le calcul pur ; la mire faite par le cœur du mélangeur, `colorBarsSource`]
+### D19 — Les sources générées : la mire et le décompte [les six points validés par l'auteur le 2026-12-18 ; étapes 1 à 3 faites le 2026-12-18 : `media/generate`, le calcul pur ; la mire faite par le cœur du mélangeur, `colorBarsSource` ; les signaux de réglage de la console, voir l'amendement]
 
 **Le besoin.** Une régie s'aligne sur une mire avant de prendre l'antenne, et
 part au programme sur un décompte. Dans la console, la « Mire 1 kHz » n'est
@@ -4269,7 +4269,7 @@ norme ; ce qui n'en a pas est marqué [A].
    passage direct) ; le chargement à la demande vérifié.
 3. Console et application : la tranche « Mire » (image + son, niveau
    déclaré, réglages des sous-motifs) dans l'onglet Sources ; la démo
-   synthé reprend la mire de la lib.
+   synthé reprend la mire de la lib. — Élargie : voir l'amendement.
 4. Banc « mire » (Chrome, Safari) : rien n'est dit livré avant.
 5. Le décompte et le banc « synchro » — après les gestes datés (D18,
    étape 3).
@@ -4280,12 +4280,62 @@ norme ; ce qui n'en a pas est marqué [A].
 `OscillatorNode` avec des coupures programmées (à replanifier sans fin, et
 la coupure ne tombe pas sur un zéro) ; une rampe sur les coupures (R 49 n'en
 demande pas, elle allongerait la coupure mesurée) ; la mire HDR (UIT-R
-BT.2111) tant que la lib sort du BT.709.
+BT.2111) tant que la lib sort du BT.709 — un chantier à part, voir
+l'amendement.
 
 **Questions ouvertes** : le nom de l'entrée et son budget ; un ident écrit
 (nom de la régie, heure) au-dessus de la mire, ou rien ; la séquence
 multicanal UER pour 7.1 (ordre exact des voies latérales et arrière : la
 Figure 3 ne montre que le 5.1).
+
+#### Amendement du 2026-12-18 — les signaux de réglage (étape 3, élargie par l'auteur)
+
+L'auteur a élargi l'étape 3 : la démo synthé ne garde que ses trois boucles ;
+la mire ET les autres signaux d'alignement vont dans l'onglet Sources, une
+section « Signaux de réglage », chacun expliqué (à quoi il sert, comment les
+régisseurs son et image s'en servent). Veille du même jour, textes lus :
+`veille-reglage-2026-12-18.md`.
+
+- **Mire** : l'image RP 219-1 (ou UER 100/0/75/0) et le son R 49 stéréo dans
+  UNE tranche `broadcast`, fader à 0 dB, le son suit l'image ; le niveau
+  d'alignement se choisit (R 68 −18 dBFS ou RP 155 −20 dBFS de crête) par un
+  gain sur le tampon calculé une fois ; les sous-motifs `*1` à `*6` réglables.
+- **PLUGE** : UIT-R BT.814-4, annexe 2 (normative), HD — niveaux de la
+  Table 2, places des Tables 4 et 5, bornes incluses (note de la Figure 2).
+  Image seule, faite par le mélangeur comme la mire (`plugeSource`,
+  `IGeneratedImage` devient une union `bars` | `pluge`). Le texte ne dit pas
+  l'ordre des fines bandes, ni la chrominance, ni le 720p : alternées clair
+  puis sombre, chrominance neutre, coordonnées mises à l'échelle [A].
+- **Bruit rose, bruit blanc** : SMPTE ST 2095-1:2023, Table 1 — bande 10 Hz à
+  22,4 kHz (−3 dB, Butterworth d'ordre 4), crête 11,5 à 12 dB, période d'au
+  moins 10 s, chaque tiers d'octave de 20 Hz à 16 kHz à ±0,25 dB.
+  `calibrationNoise` le fait dans le domaine des fréquences [A] : amplitude
+  exacte par raie, phases d'un générateur déterministe, FFT inverse sur
+  2^19 points — un bruit périodique, sans jointure à la boucle, dont les
+  tiers d'octave tombent juste par construction (un filtre rose temporel ne
+  les tient qu'à un tirage près). Le générateur d'exemple de la norme
+  (annexe, informative) n'est pas repris. Deux niveaux efficaces : −18 dBFS,
+  le niveau d'alignement de l'écoute de référence (UER Tech 3276 §2.5 ;
+  UIT-R BS.1116-3 §8.4.1), et −21,5 dBFS (ST 2095-1). Ni Tech 3276 ni
+  BS.1116-3 ne disent si leur dBFS est RMS ou AES17 (3 dB d'écart, ST 2095-1
+  §4.6 à 4.8) : RMS ici [A]. Tranches `music` mono, coupées à l'arrivée :
+  on vise une enceinte (balance, placement) avant d'ouvrir le mute.
+- **Critères de test ajoutés** : PLUGE, codes de la Table 2 aux bornes des
+  Tables 4 et 5 en 8, 10 et 12 bits, et une autre taille ; bruit rose,
+  chaque tiers d'octave de la Table 1 à ±0,25 dB, crête 11,5 à 12 dB,
+  niveau à ±0,10 dB, ±0,75 dB par seconde et ±2 dB par 125 ms, deux voies
+  décorrélées, le même signal à chaque appel ; bruit blanc, +3 dB par octave.
+- **Budget** : `media/generate` mesure 4,31 Ko gzip avec le PLUGE, le bruit et
+  sa FFT — au-dessus des 3,5 Ko ; porté à 4,5 Ko (accord de l'auteur, 2026-12-18).
+- **Le HDR, un chantier à part** (et non plus « écarté ») : HDR est un
+  concept ; ses formats ouverts sont HDR10 (PQ, SMPTE ST 2084, primaires
+  BT.2020) et HLG (UIT-R BT.2100), Dolby Vision est propriétaire. La mire HDR
+  ouverte existe (UIT-R BT.2111, variantes PQ et HLG ; BT.814-4 a ses PLUGE
+  PQ et HLG) et son calcul est du même ordre que celui-ci. Ce qui manque est
+  la chaîne : le mélangeur, l'antenne et l'enregistreur sont en BT.709 SDR —
+  une mire HDR y serait convertie, donc fausse. À ouvrir comme chantier
+  « chaîne HDR » (BT.2100 du mélangeur au fichier), dont la mire BT.2111
+  serait la première pièce ; non décidé.
 
 ## Capture minimale de la voix (exigée par #624 pour la transcription, Epic #621) [conçu, non instruit ici]
 

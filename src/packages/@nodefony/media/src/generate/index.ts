@@ -8,4 +8,6 @@
 export * from "./errors";
 export * from "./look";
 export * from "./bars";
+export * from "./pluge";
 export * from "./lineup";
+export * from "./noise";

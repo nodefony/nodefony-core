@@ -484,6 +484,19 @@ export function colorBars(options: IColorBarsOptions): IYuvImage {
     row0 += band.h;
   }
 
+  return yuvImage(a, b, bits, data);
+}
+
+/** Les plans I420 `data` (Y, Cb, Cr) d'une image `a` × `b`, décrits pour WebCodecs. */
+export function yuvImage(
+  a: number,
+  b: number,
+  bits: 8 | 10 | 12,
+  data: Uint8Array | Uint16Array,
+): IYuvImage {
+  const ySize = a * b;
+  const cw = a / 2;
+  const cSize = cw * (b / 2);
   const bytes = bits === 8 ? 1 : 2;
   return {
     format: bits === 8 ? "I420" : bits === 10 ? "I420P10" : "I420P12",

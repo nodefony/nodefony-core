@@ -275,7 +275,9 @@ describe("mélangeur — colorBarsSource (D19)", () => {
     const s = colorBarsSource(look);
     expect(s.kind).toBe("generated");
     expect(s.generated).toEqual({ type: "bars", look });
-    expect(s.generated?.look).not.toBe(look);
+    expect(s.generated?.type === "bars" ? s.generated.look : look).not.toBe(
+      look,
+    );
   });
 
   it("un réglage hors bornes est refusé dans la page, codé", () => {

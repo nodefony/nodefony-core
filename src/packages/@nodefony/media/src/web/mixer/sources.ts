@@ -262,3 +262,17 @@ export function colorBarsSource(look: IColorBarsLook = {}): IImageSource {
     stop: () => undefined,
   };
 }
+
+/**
+ * Le PLUGE (UIT-R BT.814-4, annexe 2) : le signal qui règle un écran — le
+ * noir, puis le blanc. Comme la mire : fait par le mélangeur, en I420, exact
+ * seul à l'antenne ; image seule, jamais en défaut.
+ */
+export function plugeSource(): IImageSource {
+  return {
+    kind: "generated",
+    generated: { type: "pluge" },
+    start: () => undefined,
+    stop: () => undefined,
+  };
+}

@@ -14,6 +14,13 @@ import {
   SMPTE_RP155_CREST,
 } from "../src/generate";
 import type { IYuvImage } from "../src/generate";
+import {
+  ALIGNMENT_RMS_DBFS,
+  calibrationNoise,
+  pluge,
+  ST2095_RMS_DBFS,
+} from "../src/generate";
+import { fft } from "../src/generate/fft";
 
 /** Codes [Y, Cb, Cr] des tables B.1 à B.8, en 8, 10 et 12 bits. */
 const B: Record<string, readonly (readonly [number, number, number])[]> = {
@@ -505,5 +512,161 @@ describe("media/generate — son d'alignement (D19)", () => {
     // Horaire depuis L : L, C, R, SR, SL.
     expect(peak(span(s.channels[5], 48_000, 6.5, 7))).toBeCloseTo(0.125, 3);
     expect(peak(span(s.channels[4], 48_000, 7.5, 8))).toBeCloseTo(0.125, 3);
+  });
+});
+
+describe("media/generate — PLUGE UIT-R BT.814-4 (D19)", () => {
+  const lum = (img: IYuvImage, x: number, y: number): number =>
+    img.data[y * img.width + x] ?? -1;
+  for (const bits of [8, 10, 12] as const) {
+    const k = 2 ** (bits - 8);
+    it(`1920 × 1080, ${bits} bits : les niveaux de la Table 2 aux places des Tables 4 et 5 (bornes incluses)`, () => {
+      const img = pluge({ width: 1920, height: 1080, bits });
+      // Lignes de BT.709 : la ligne L est la rangée L − 42.
+      const row = (l: number): number => l - 42;
+      expect(lum(img, 0, 0)).toBe(16 * k);
+      // Le carré au niveau haut : Sd 888 à Se 1031, Le 510 à Lf 653.
+      expect(lum(img, 888, row(510))).toBe(235 * k);
+      expect(lum(img, 1031, row(653))).toBe(235 * k);
+      expect(lum(img, 887, row(510))).toBe(16 * k);
+      expect(lum(img, 1032, row(653))).toBe(16 * k);
+      expect(lum(img, 960, row(509))).toBe(16 * k);
+      // À droite, Sf 1320 à Sg 1607 : plus clair Lb 366 à Ld 509, plus sombre Lg 654 à Li 797.
+      expect(lum(img, 1320, row(366))).toBe(20 * k);
+      expect(lum(img, 1607, row(509))).toBe(20 * k);
+      expect(lum(img, 1320, row(654))).toBe(12 * k);
+      expect(lum(img, 1607, row(797))).toBe(12 * k);
+      expect(lum(img, 1608, row(400))).toBe(16 * k);
+      expect(lum(img, 1400, row(365))).toBe(16 * k);
+      expect(lum(img, 1400, row(798))).toBe(16 * k);
+      // À gauche, Sb 312 à Sc 599, Lc 387 à Lh 776 : 39 bandes de 10 lignes.
+      const left = new Set<number>();
+      for (let l = 387; l <= 776; l++) left.add(lum(img, 400, row(l)));
+      expect(left).toEqual(new Set([20 * k, 12 * k]));
+      expect(lum(img, 400, row(386))).toBe(16 * k);
+      expect(lum(img, 400, row(777))).toBe(16 * k);
+      expect(lum(img, 311, row(500))).toBe(16 * k);
+      expect(lum(img, 600, row(500))).toBe(16 * k);
+      // Chrominance neutre.
+      const c = img.data[1920 * 1080 + 100] ?? -1;
+      expect(c).toBe(128 * k);
+    });
+  }
+
+  it("une autre taille : les mêmes zones, mises à l'échelle", () => {
+    const img = pluge({ width: 1280, height: 720 });
+    expect(lum(img, 640, 360)).toBe(235);
+    expect(lum(img, 960, 260)).toBe(20);
+    expect(lum(img, 960, 450)).toBe(12);
+    expect(lum(img, 20, 20)).toBe(16);
+  });
+});
+
+/** Valeur efficace en dBFS RMS (pleine échelle = crête 1). */
+const rmsDb = (s: Float32Array, from = 0, to = s.length): number => {
+  let sum = 0;
+  for (let i = from; i < to; i++) sum += (s[i] ?? 0) ** 2;
+  return 10 * Math.log10(sum / (to - from));
+};
+
+describe("media/generate — bruit de réglage, SMPTE ST 2095-1:2023 Table 1 (D19)", () => {
+  const rate = 48_000;
+  const pink = calibrationNoise({ sampleRate: rate });
+  const [p] = pink.channels;
+  const s = p ?? new Float32Array(0);
+
+  it("période d'au moins 10 s (2^19 échantillons à 48 kHz), niveau −21,5 dBFS RMS à 0,10 dB", () => {
+    expect(s.length).toBe(524_288);
+    expect(pink.seconds).toBeGreaterThanOrEqual(10);
+    expect(pink.rmsDbfs).toBe(ST2095_RMS_DBFS);
+    expect(Math.abs(rmsDb(s) - -21.5)).toBeLessThanOrEqual(0.1);
+  });
+
+  it("facteur de crête entre 11,5 et 12 dB", () => {
+    const top = s.reduce((m, v) => Math.max(m, Math.abs(v)), 0);
+    const crest = 20 * Math.log10(top) - rmsDb(s);
+    expect(crest).toBeGreaterThanOrEqual(11.5);
+    expect(crest).toBeLessThanOrEqual(12.001);
+  });
+
+  it("chaque tiers d'octave de 20 Hz à 16 kHz à −36,74 dBFS RMS ±0,25 dB", () => {
+    const n = s.length;
+    const re = new Float64Array(n);
+    const im = new Float64Array(n);
+    for (let i = 0; i < n; i++) re[i] = s[i] ?? 0;
+    fft(re, im);
+    // Parseval : puissance d'une bande = Σ 2|X_k|² / N² sur ses raies.
+    const band = (f0: number, f1: number): number => {
+      let sum = 0;
+      for (
+        let kk = Math.ceil((f0 * n) / rate);
+        kk <= Math.floor((f1 * n) / rate);
+        kk++
+      )
+        sum += (2 * ((re[kk] ?? 0) ** 2 + (im[kk] ?? 0) ** 2)) / (n * n);
+      return 10 * Math.log10(sum);
+    };
+    // Centres en base 10 (k = 13 : 20 Hz … k = 42 : 16 kHz), bords à 10^(±1/20).
+    for (let kk = 13; kk <= 42; kk++) {
+      const fc = 1000 * 10 ** ((kk - 30) / 10);
+      const level = band(fc * 10 ** (-1 / 20), fc * 10 ** (1 / 20));
+      expect(
+        Math.abs(level - -36.74),
+        `${fc.toFixed(0)} Hz : ${level.toFixed(2)}`,
+      ).toBeLessThanOrEqual(0.25);
+    }
+  });
+
+  it("toute seconde à ±0,75 dB, toute fenêtre de 125 ms à ±2 dB", () => {
+    for (let i = 0; i + rate <= s.length; i += rate / 4)
+      expect(Math.abs(rmsDb(s, i, i + rate) - -21.5)).toBeLessThanOrEqual(0.75);
+    const w = rate / 8;
+    for (let i = 0; i + w <= s.length; i += w / 2)
+      expect(Math.abs(rmsDb(s, i, i + w) - -21.5)).toBeLessThanOrEqual(2);
+  });
+
+  it("deux voies : décorrélées ; le même signal à chaque appel (aucun hasard)", () => {
+    const two = calibrationNoise({
+      sampleRate: rate,
+      channels: 2,
+      rmsDbfs: ALIGNMENT_RMS_DBFS,
+    });
+    const [a, b] = two.channels;
+    let ab = 0;
+    let aa = 0;
+    for (let i = 0; i < (a?.length ?? 0); i++) {
+      ab += (a?.[i] ?? 0) * (b?.[i] ?? 0);
+      aa += (a?.[i] ?? 0) ** 2;
+    }
+    expect(Math.abs(ab / aa)).toBeLessThan(0.02);
+    expect(Math.abs(rmsDb(a ?? s) - -18)).toBeLessThanOrEqual(0.1);
+    expect(calibrationNoise({ sampleRate: rate }).channels[0]).toEqual(s);
+  });
+
+  it("blanc : même énergie par hertz — une octave haute porte 3 dB de plus que la précédente", () => {
+    const [w] = calibrationNoise({ sampleRate: rate, color: "white" }).channels;
+    const n = w?.length ?? 0;
+    const re = new Float64Array(n);
+    const im = new Float64Array(n);
+    for (let i = 0; i < n; i++) re[i] = w?.[i] ?? 0;
+    fft(re, im);
+    const oct = (f0: number): number => {
+      let sum = 0;
+      for (
+        let kk = Math.ceil((f0 * n) / rate);
+        kk < Math.floor((2 * f0 * n) / rate);
+        kk++
+      )
+        sum += (re[kk] ?? 0) ** 2 + (im[kk] ?? 0) ** 2;
+      return 10 * Math.log10(sum);
+    };
+    expect(oct(2000) - oct(1000)).toBeCloseTo(3.01, 1);
+    expect(oct(4000) - oct(2000)).toBeCloseTo(3.01, 1);
+  });
+
+  it("44,1 kHz : au mieux — la période passe à 2^19 (11,9 s), le niveau tient", () => {
+    const [x] = calibrationNoise({ sampleRate: 44_100 }).channels;
+    expect(x?.length).toBe(524_288);
+    expect(Math.abs(rmsDb(x ?? s) - -21.5)).toBeLessThanOrEqual(0.1);
   });
 });

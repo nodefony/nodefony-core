@@ -20,15 +20,16 @@
  * tient la dernière, ou le cœur la répète pour qui veut les répétitions).
  */
 import { colorBars } from "../../generate/bars";
+import { pluge } from "../../generate/pluge";
 import type { IColorBarsLook } from "../../generate/look";
 import type { ISwitcherState } from "../../switcher/switcher";
 
 /** Une image générée, telle que la page la décrit au cœur (elle passe d'un fil à l'autre). */
-export interface IGeneratedImage {
+export type IGeneratedImage =
   /** La mire de barres (`colorBars`, `media/generate`), à la taille de la sortie, 8 bits. */
-  readonly type: "bars";
-  readonly look: IColorBarsLook;
-}
+  | { readonly type: "bars"; readonly look: IColorBarsLook }
+  /** Le PLUGE d'UIT-R BT.814-4 (`pluge`), le réglage d'un écran. */
+  | { readonly type: "pluge" };
 
 /** Les images générées d'un cœur. */
 export interface IGeneratedSources {
@@ -152,7 +153,10 @@ export const barsFrame =
   async (image: IGeneratedImage): Promise<VideoFrame> => {
     // Une promesse pour le contrat de `make` ; le calcul, ici, est sur place.
     await Promise.resolve();
-    const img = colorBars({ ...image.look, width, height, bits: 8 });
+    const img =
+      image.type === "pluge"
+        ? pluge({ width, height, bits: 8 })
+        : colorBars({ ...image.look, width, height, bits: 8 });
     return new VideoFrame(img.data, {
       format: "I420",
       codedWidth: img.width,
