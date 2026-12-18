@@ -339,9 +339,13 @@ export function createMixerCore<F extends ICoreImage>(
     if (Number.isNaN(origin)) origin = at - (lastCell + 1) * period;
     return Math.round((at - origin) / period);
   };
-  /** Recale la grille pour que `at` ouvre la case suivante. */
+  /**
+   * Recale la grille pour que `at` ouvre la case suivante — ou, à moins
+   * d'une demi-période de la dernière sortie, tombe dans la case servie (son
+   * image sortira à la suivante) : jamais deux dates à moins d'une demi-case.
+   */
   const anchor = (at: number): void => {
-    origin = at - (lastCell + 1) * period;
+    origin = at - (lastCell + (at - lastOut < period / 2 ? 0 : 1)) * period;
   };
 
   /** L'image gardée d'une source part au GPU, puis est fermée. */
@@ -488,7 +492,15 @@ export function createMixerCore<F extends ICoreImage>(
       // L'horloge reprend la main (d'une source, ou après un long silence) :
       // la grille se cale sur ses tics — calée sur la phase de la source, un
       // tic près d'une demi-case retomberait dans la case servie (sauté).
-      if (leader !== null || at - lastOut > STALL_PERIODS * period) anchor(at);
+      if (leader !== null || at - lastOut > STALL_PERIODS * period) {
+        // Avant de recaler, les cases de l'ancienne grille passées d'une
+        // demi-période au moins reçoivent la dernière sortie : un recalage
+        // ne fait jamais disparaître de case (un seul écart, au plus une case
+        // et demie), seulement si quelqu'un veut les répétitions.
+        if (host.wanted === true && !Number.isNaN(origin))
+          fill(Math.floor((at - origin) / period - 0.5), null);
+        anchor(at);
+      }
       leader = null;
       if (render(at)) {
         ticked++;

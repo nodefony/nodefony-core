@@ -269,6 +269,8 @@ export function createEncoderCore(
   let held: Omit<ISample, "trackId" | "duration"> | null = null;
   let frames = 0;
   let dropped = 0;
+  /** Images données à l'encodeur : celles qu'il ne rend pas sont comptées perdues à l'arrêt. */
+  let sent = 0;
   /** La dernière image donnée à l'encodeur (une copie, `clone` : sans recopie des pixels), et ses répétitions. */
   let lastImage: VideoFrame | null = null;
   let repeated = 0;
@@ -465,6 +467,7 @@ export function createEncoderCore(
     const keyFrame = timestamp - lastKeyUs >= 1e6;
     if (keyFrame) lastKeyUs = timestamp;
     videoEncoder?.encode(out, { keyFrame });
+    sent++;
     out.close();
   };
 
@@ -503,6 +506,8 @@ export function createEncoderCore(
   const restart = (): void => {
     if (videoEncoder === null || start.video === null) return;
     dropped += videoEncoder.encodeQueueSize;
+    // Déjà comptées : pas une seconde fois à l'arrêt.
+    sent -= videoEncoder.encodeQueueSize;
     if (videoEncoder.state !== "closed") videoEncoder.close();
     restartMs = outputMs = performance.now();
     lastKeyUs = -Infinity;
@@ -573,7 +578,8 @@ export function createEncoderCore(
     },
 
     frame(frame, timestamp) {
-      // Déjà prise, ou avant la précédente (une image répétée compte).
+      // Déjà prise, ou avant la précédente (une image répétée compte) :
+      // perdue, et comptée — une prise ne perd rien en silence.
       if (
         failed !== null ||
         videoEncoder === null ||
@@ -581,6 +587,7 @@ export function createEncoderCore(
         timestamp <= lastFrameUs ||
         timestamp < 0
       ) {
+        if (timestamp <= lastFrameUs) dropped++;
         frame.close();
         return;
       }
@@ -704,6 +711,9 @@ export function createEncoderCore(
       const failure = broken();
       if (failure !== null) throw failure;
       release(Math.round(end * VIDEO_SCALE));
+      // Données à l'encodeur, jamais rendues (un encodeur « temps réel » peut
+      // en sauter) : perdues, comptées.
+      dropped += Math.max(0, sent - frames);
       closeCue(end);
       teardown();
       if (ids === null) {

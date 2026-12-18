@@ -1113,3 +1113,64 @@ describe("mélangeur — une antenne sort sa cadence (cases comblées, sortie lu
     b.core.stop();
   });
 });
+
+describe("mélangeur — aucune case perdue quand la grille se recale (sortie lue avec répétitions)", () => {
+  /** Les écarts entre sorties successives, et les sorties de [from, to). */
+  const check = (outs: number[], from: number, to: number) => {
+    const o = outs.filter((t) => t >= from && t < to);
+    const g = o.slice(1).map((t, i) => t - (o[i] ?? 0));
+    return { n: o.length, max: Math.max(...g), min: Math.min(...g) };
+  };
+
+  it("une fenêtre partagée DESSINÉE (plus petite que la sortie) toutes les 503,7 ms, à toutes les phases : jamais plus d'une case et demie, le bon compte, jamais deux dates à moins d'une demi-case", () => {
+    for (let phase = 0; phase < 40; phase += 3) {
+      const b = bench({}, () => 0, false);
+      b.want(true);
+      b.core.add("win");
+      b.core.clock(0, 0, 1);
+      b.advance(1);
+      for (let t = 5 + phase; t < 6000; t += 503.7) {
+        b.advance(t);
+        b.core.frame("win", new FakeImage("w", 1280, 720), t);
+      }
+      b.advance(6000);
+      const r = check(b.outputs, 1000, 5000);
+      expect(r.max, `phase ${String(phase)}`).toBeLessThanOrEqual(60);
+      expect(r.min, `phase ${String(phase)}`).toBeGreaterThanOrEqual(20);
+      expect(Math.abs(r.n - 100), `phase ${String(phase)}`).toBeLessThanOrEqual(
+        1,
+      );
+      b.core.stop();
+    }
+  });
+
+  it("un CUT vers une webcam dont l'image fraîche arrive 150 ms après (une image tiède par seconde avant) : ni trou, ni deux dates à moins d'une demi-case", () => {
+    for (let late = 100; late <= 160; late += 15) {
+      const b = bench({}, () => 0, false);
+      b.want(true);
+      b.core.add("tv");
+      b.core.add("cam");
+      b.core.clock(0, 0, 1);
+      b.advance(1);
+      for (let t = 7; t < 4000; t += 40) {
+        b.advance(t);
+        b.core.frame("tv", new FakeImage("tv"), t);
+        // La webcam, hors antenne : une image par seconde (sa texture reste fraîche).
+        if (Math.floor(t / 1000) !== Math.floor((t - 40) / 1000))
+          b.core.frame("cam", new FakeImage("cam"), t + 13);
+        if (t >= 2000) break;
+      }
+      b.core.gesture({ g: "cutTo", id: "cam" });
+      const cutAt = b.at();
+      for (let t = cutAt + late; t < 4000; t += 40) {
+        b.advance(t);
+        b.core.frame("cam", new FakeImage("cam"), t);
+      }
+      b.advance(4000);
+      const r = check(b.outputs, 1000, 4000);
+      expect(r.max, `fraîche à +${String(late)} ms`).toBeLessThanOrEqual(60);
+      expect(r.min, `fraîche à +${String(late)} ms`).toBeGreaterThanOrEqual(20);
+      b.core.stop();
+    }
+  });
+});

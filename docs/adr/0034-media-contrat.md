@@ -4032,7 +4032,18 @@ tas sans pente nouvelle, `getOutputTimestamp` à 1 par seconde au plus.
    l'enregistreur (`IMp4CaptureOptions.repeats`, faux) allonge l'image
    précédente (`trun`) ; un bus à cadence fixe s'abonne avec. Banc Safari
    au calme : 741 images, 0 sautée (avant mes ajouts : 765, 1) ; Chrome :
-   0 sautée. À mesurer : banc Safari (image
+   0 sautée.
+   **Aucune case perdue au recalage** (2026-12-18, cause trouvée par Fable,
+   simulée puis corrigée) : la reprise de main par l'horloge recalait la
+   grille et effaçait une case (trous de 80 à 120 ms, non comptés, prise
+   réelle webcam + partage) ; désormais les cases de l'ancienne grille
+   passées d'une demi-période sont comblées avant tout recalage, et un
+   recalage à moins d'une demi-période de la dernière sortie tombe dans la
+   case servie (jamais deux dates à moins d'une demi-case). **L'enregistreur
+   compte toutes ses pertes** : image datée avant la précédente, image jamais
+   rendue par l'encodeur (`droppedFrames` ; `web/capture` 7,1 Ko, accord de
+   l'auteur). Reste non compté : les fermetures du canal direct dans les
+   derniers instants d'une prise (après la dernière image reçue). À mesurer : banc Safari (image
    arrêtée répétée, WebKit #335907), charge d'encodage Mac et Pi, tampons des
    sources. Reste : 2b-3, le fil de temps et sa fenêtre (maquette d'abord).
 

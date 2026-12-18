@@ -1111,6 +1111,48 @@ describe("prise MP4 — une horloge, celle du contexte", () => {
     expect(draws).toEqual([]);
   });
 
+  it("une prise ne perd rien en silence : une image datée avant la précédente, une image que l'encodeur ne rend jamais — chacune comptée dans `droppedFrames`", async () => {
+    const listeners: ((frame: VideoFrame, at: number) => void)[] = [];
+    const feed: IFrameFeed = {
+      width: 1920,
+      height: 1080,
+      subscribe(listener) {
+        listeners.push(listener);
+        return () => {
+          listeners.length = 0;
+        };
+      },
+    };
+    const r = rig({ video: feed });
+    const capture = createMp4Capture(r.options);
+    await capture.start();
+    node().port.deliver(packet(ORIGIN_FRAME));
+    const give = (at: number): FakeVideoFrame => {
+      const frame = new FakeVideoFrame(
+        { width: 1920, height: 1080 },
+        { timestamp: Math.round(at * 1000) },
+      );
+      for (const l of listeners) l(as<VideoFrame>(frame), at);
+      return frame;
+    };
+    const late = [give(1040), give(1080), give(1060)];
+    expect(late[2]?.closed).toBe(true);
+    // L'encodeur avale la suivante : donnée, jamais rendue.
+    const encoder = FakeVideoEncoder.instances[0];
+    if (encoder === undefined) throw new Error("pas d'encodeur");
+    const encode = encoder.encode.bind(encoder);
+    encoder.encode = (frame) => {
+      frame.close();
+    };
+    give(1120);
+    encoder.encode = encode;
+    give(1160);
+    advance(0.2);
+    const result = await capture.stop();
+    expect(result.frames).toBe(3);
+    expect(result.droppedFrames).toBe(2);
+  });
+
   it("un `<canvas>` : une image par image d'affichage, à sa taille", async () => {
     const r = rig({
       video: as<HTMLCanvasElement>({ width: 320, height: 180 }),
