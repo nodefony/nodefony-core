@@ -4004,6 +4004,33 @@ tas sans pente nouvelle, `getOutputTimestamp` à 1 par seconde au plus.
    jour » ou donnée (un réglage) ; `timecodeOf`. Reste : 2b-2, le mélangeur
    battu par la droite (tics phasés sur les cases, `p` à l'instant de la
    case) ; 2b-3, le fil de temps et sa fenêtre (maquette d'abord).
+
+   **Banc Pi 3, le 2026-12-18** [Chromium 156, kiosque, sortie HDMI par
+   PipeWire, 48 kHz, paquets de 1024 échantillons] :
+   - au calme (5 min × 3, puis 3 min × 3 relevés bruts à 100 ms) : aucune
+     coupure ; l'heure de sortie (`getOutputTimestamp`) OSCILLE — deux
+     niveaux à 4,3 ms toutes les 1,5 à 3 s, une pente de −85 à −130 ppm entre
+     deux, des recalages de +6,3 ms — alors que `currentTime` reste lisse :
+     c'est la latence annoncée par PipeWire qui bouge, pas du son perdu ;
+     bruit d'un relevé 0,5 à 1,1 ms (Mac : 0,06) ; le silence ne fait pas
+     perdre de temps comme au Mac ; la porteuse ne gêne rien ;
+   - rejoués dans `createRegie`, ces relevés comptaient 64 « calages » par
+     minute (σ appris sur les seuls relevés acceptés) : corrigé — σ est
+     l'écart à la TENDANCE de la dernière minute ; un saut n'est un calage
+     que s'il tient 10 s (un aller-retour est du bruit, qui relève le seuil
+     une minute) ; les sauts des 10 premières secondes sont suivis sans être
+     comptés ; le seuil ne dépasse jamais une image. Résultat : 0 à 2
+     « calages » de 5 ms en 3 min, la droite à 7 ms du son ;
+   - sous charge, blues multipiste (11 pistes) : **vue TV du kiosque** —
+     temps audio / temps réel 1,00001, aucune coupure en 2 min, fil audio
+     72 % d'un cœur (le 2026-12-04, sans écran : 99 %, 0,847) ; **console web
+     complète** sur l'écran du Pi — 0,55, 5243 coupures en 2 min, fil audio
+     101 % (vumètres, LUFS, détecteurs de voix), page 136 %, mémoire du GPU
+     épuisée (`vc4-drm : Failed to allocate binner memory: -12`, 360 BO,
+     83 Mo) : des morceaux d'écran manquent. Rejoué, le temps de régie compte
+     48 s perdues (≈ 54 s réelles), reste en RECALAGE, une crise par ligne
+     de journal.
+
 3. Lib : gestes datés, son qui suit programmé ; l'application : SORTIE
    CALÉE et LANCER réécrits dessus.
 4. Timecode de régie à l'écran, puis LTC en sortie (essai réel avec une

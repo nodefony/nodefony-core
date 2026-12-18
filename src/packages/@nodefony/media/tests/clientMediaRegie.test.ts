@@ -6,8 +6,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   createRegie,
   FRESH_MS,
-  HOLD_MS,
   POLL_MS,
+  REVERT_MS,
+  WARMUP_MS,
   timecodeOf,
 } from "../src/web/regie";
 import type { IRegie, IRegieOptions } from "../src/web/regie";
@@ -93,10 +94,10 @@ describe("temps de la régie (D18, étape 2b)", () => {
     run(POLL_MS);
     expect(r.state).toBe("relocking");
     expect(r.journal().map((e) => e.kind)).toEqual(["locked"]);
-    run(HOLD_MS);
+    run(WARMUP_MS);
     expect(seen).toEqual(["relocking", "locked"]);
     // Origine au départ : 0 à la création.
-    expect(r.now()).toBeCloseTo((HOLD_MS + POLL_MS) / 1000, 3);
+    expect(r.now()).toBeCloseTo((WARMUP_MS + POLL_MS) / 1000, 3);
   });
 
   it("dérive de 18 ppm : apprise en une minute, la droite suit le son à 0,1 ms, aucun calage", () => {
@@ -125,22 +126,24 @@ describe("temps de la régie (D18, étape 2b)", () => {
     expect(n).toBeLessThanOrEqual(11);
   });
 
-  it("un calage de 21 ms : vu en moins de 1,2 s, compté, pas journalisé (sous une image), le temps tenu sans reculer", () => {
+  it("un calage de 21 ms : suivi en moins de 1,2 s sans reculer, compté quand il a tenu, pas journalisé (sous une image)", () => {
     const r = open();
-    run(5000);
+    run(WARMUP_MS + 2000);
+    const off = r.now() - graph();
     f.out -= 0.021;
     let last = r.now();
-    let seenAfter = -1;
+    let followedAt = -1;
     let t = 0;
-    run(3000, () => {
+    run(REVERT_MS + 1000, () => {
       t += POLL_MS;
       const v = r.now();
       expect(v).toBeGreaterThanOrEqual(last);
       last = v;
-      if (seenAfter < 0 && r.info().slips.count === 1) seenAfter = t;
+      if (followedAt < 0 && Math.abs(r.now() - graph() - off) < 0.001)
+        followedAt = t;
     });
-    expect(seenAfter).toBeGreaterThan(0);
-    expect(seenAfter).toBeLessThanOrEqual(FRESH_MS + 2 * POLL_MS);
+    expect(followedAt).toBeGreaterThan(0);
+    expect(followedAt).toBeLessThanOrEqual(FRESH_MS + 2 * POLL_MS + 21);
     expect(r.info().slips).toMatchObject({ count: 1, perMin: 1 });
     expect(r.info().slips.totalMs).toBeCloseTo(21, 0);
     expect(r.journal().map((e) => e.kind)).toEqual(["locked"]);
@@ -149,23 +152,58 @@ describe("temps de la régie (D18, étape 2b)", () => {
 
   it("un calage de 60 ms : journalisé (signé), RECALAGE, la droite rejoint le son", () => {
     const r = open();
-    run(5000);
+    run(WARMUP_MS + 2000);
     const off = r.now() - graph();
     f.out -= 0.06;
     run(1500);
     expect(r.state).toBe("relocking");
+    run(REVERT_MS);
     const slip = r.journal().at(-1);
     expect(slip?.kind).toBe("slip");
     expect(slip?.ms).toBeCloseTo(-60, 0);
-    run(HOLD_MS);
     expect(r.state).toBe("locked");
     // Le son a perdu 60 ms : la régie aussi (elle suit ce qu'on entend).
     expect(r.now() - graph() - off).toBeCloseTo(0, 3);
   });
 
+  it("une sortie qui oscille (PipeWire au Pi 3, mesuré : deux niveaux à 4,3 ms, en dents de scie) : aucun calage ; un vrai calage de 25 ms par-dessus, compté", () => {
+    // Le relevé du Pi (banc du 2026-12-18, sortie HDMI) : l'heure de sortie
+    // saute de +4,3 ms puis revient, toutes les 1,5 à 3 s, et glisse de
+    // −130 ppm entre deux ; `currentTime` reste lisse, aucun son perdu.
+    let level = 0;
+    let since = 0;
+    const steps = [1.6, 2.4, 1.9, 3, 2.1, 1.5, 2.7];
+    let k = 0;
+    const wobble = (): void => {
+      since += POLL_MS;
+      if (since >= (steps[k % steps.length] ?? 2) * 1000) {
+        since = 0;
+        k++;
+        level = level === 0 ? 0.0043 : 0;
+      }
+      f.glitch = 0;
+    };
+    const real = f.getOutputTimestamp.bind(f);
+    f.getOutputTimestamp = () => {
+      const t = real();
+      return {
+        contextTime: (t.contextTime ?? 0) + level - since * 1.3e-7,
+        performanceTime: t.performanceTime ?? 0,
+      };
+    };
+    const r = open();
+    run(180_000, wobble);
+    expect(r.info().slips.count).toBe(0);
+    expect(r.info().thresholdMs).toBeGreaterThan(4.3);
+    f.out -= 0.025;
+    run(REVERT_MS + 2000, wobble);
+    expect(r.info().slips.count).toBe(1);
+    expect(r.info().slips.totalMs).toBeGreaterThan(20);
+  });
+
   it("un relevé faux isolé n'est pas un calage", () => {
     const r = open();
-    run(5000);
+    run(WARMUP_MS + 2000);
     f.glitch = 0.01;
     run(FRESH_MS + 4 * POLL_MS);
     run(3000);
@@ -174,7 +212,7 @@ describe("temps de la régie (D18, étape 2b)", () => {
 
   it("suspendu 5 s : ROUE LIBRE, le temps continue ; au retour, le décalage absorbe le saut, sans à-coup", () => {
     const r = open();
-    run(5000);
+    run(WARMUP_MS + 2000);
     f.state = "suspended";
     f.frozen = { contextTime: f.out, performanceTime: f.now };
     const before = r.now();

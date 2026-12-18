@@ -10,14 +10,19 @@
  * droite est confrontée au son :
  *
  * - **glisser** : l'écart est du bruit de relevé ou de la dérive des quartz
- *   (sous `max(3 ms, 4 σ)`, σ le bruit mesuré) ; la droite en prend une part
+ *   (sous `max(3 ms, 4 σ)`, σ le bruit mesuré : l'écart des relevés à la
+ *   tendance de la dernière minute — 0,06 ms au Mac, 1 à 3 ms au Pi 3 sous
+ *   PipeWire, dont l'heure de sortie oscille de 4,3 ms sans perdre de son) ; la droite en prend une part
  *   ({@link GLIDE}), la pente est la régression des relevés de la dernière
  *   minute (la dérive, en ppm) ;
  * - **sauter** : un écart plus grand, confirmé par le relevé suivant (pris
- *   100 ms plus tard), est un CALAGE — du temps audio perdu (ou gagné) pour de
- *   bon : la droite saute, et le temps de régie lu est TENU jusqu'à ce qu'elle
- *   le rattrape (il ne recule jamais : une image répétée, comme un frame
- *   sync). Compté ; journalisé et RECALAGE au-delà d'une image ;
+ *   100 ms plus tard) : la droite saute aussitôt, et le temps de régie lu est
+ *   TENU jusqu'à ce qu'elle le rattrape (il ne recule jamais : une image
+ *   répétée, comme un frame sync) ; RECALAGE au-delà d'une image. Le saut est
+ *   un CALAGE — du temps audio perdu (ou gagné) pour de bon — s'il tient
+ *   {@link REVERT_MS} : alors compté, et journalisé au-delà d'une image. Un
+ *   aller-retour est du bruit de la sortie (PipeWire au Pi), qui relève le
+ *   seuil ;
  * - **ROUE LIBRE** : contexte suspendu, ou rien de sorti encore — la droite
  *   continue sur sa pente ; au retour du son, le DÉCALAGE absorbe le saut du
  *   temps du contexte (journalisé) : le temps de régie continue là où le
@@ -52,7 +57,8 @@ export interface IRegieOptions {
  * Une ligne du journal, datée en temps de régie : `locked` (première prise
  * de l'horloge), `freewheel` (le son s'arrête), `relocked` (`ms` : le saut
  * du temps du contexte absorbé par le décalage), `slip` (un calage de plus
- * d'une image, `ms` signé : négatif, le son a perdu du temps), `output` (la
+ * d'une image, `ms` signé : négatif, le son a perdu du temps ; une crise de
+ * calages enchaînés cumule sur une ligne), `output` (la
  * sortie change, `ms` : sa nouvelle latence).
  */
 export interface IRegieEvent {
@@ -72,8 +78,10 @@ export interface IRegieInfo {
   readonly ppm: number | null;
   /** `baseLatency` + `outputLatency` (ms) : la trame entendue suit la calculée de tant. */
   readonly latencyMs: number;
-  /** Le bruit d'un relevé (σ, ms). */
+  /** Le bruit d'un relevé (σ, ms) : son écart à la tendance de la dernière minute. */
   readonly noiseMs: number;
+  /** Le plus petit saut compté pour un calage (ms) : `max(3 ms, 4 σ)`, une image au plus. */
+  readonly thresholdMs: number;
   /** Les calages : dans la dernière minute, depuis le départ, et leur total (ms). */
   readonly slips: {
     readonly perMin: number;
@@ -103,6 +111,12 @@ export const POLL_MS = 100;
 export const FRESH_MS = 1000;
 /** Un dernier relevé plus vieux que tant (ms) : plus rien ne sort, roue libre. */
 export const STALE_MS = 2500;
+/** Après une prise de l'horloge, les sauts sont suivis sans être comptés tant (ms) : le bruit s'apprend. */
+export const WARMUP_MS = 10_000;
+/** Un saut qui tient tant (ms) sans revenir est un calage. */
+export const REVERT_MS = 10_000;
+/** Un aller-retour relève le seuil tant (ms). */
+export const FLOOR_MS = 60_000;
 /** RECALAGE tenu au moins tant (ms) : anti-rebond. */
 export const HOLD_MS = 3000;
 /** Le plus petit saut (s) : sous lui, c'est du bruit qu'on glisse. */
@@ -145,6 +159,15 @@ export function createRegie(
   let state: RegieState = "freewheel";
   let first = true;
   let holdUntil = 0;
+  /** Avant cet instant (ms), un saut est suivi sans être compté : la sortie se met en route. */
+  let warmUntil = 0;
+  // Les sauts en attente : comptés s'ils tiennent, oubliés s'ils reviennent.
+  const candP = new Float64Array(8);
+  const candE = new Float64Array(8);
+  let cn = 0;
+  /** La hauteur du dernier aller-retour (s), et quand il a été vu (ms). */
+  let floor = 0;
+  let floorAt = -Infinity;
   /** Le dernier relevé traité (ms de `performance`). */
   let lastAt = Number.NaN;
   let freshDue = 0;
@@ -171,16 +194,26 @@ export function createRegie(
   let slips = 0;
   let slipMs = 0;
 
-  const log: IRegieEvent[] = [];
+  const log: { at: number; kind: IRegieEvent["kind"]; ms: number }[] = [];
+  /** Le dernier calage journalisé (ms de `performance`). */
+  let slipLineAt = -Infinity;
   const lines = new Set<
     (perfMs: number, regieS: number, rate: number) => void
   >();
   const states = new Set<(state: RegieState) => void>();
 
   const lineAt = (p: number): number => r0 + ((p - p0) / 1000) * rate;
+  /** La lecture monotone : dans l'ordre du temps, jamais en arrière. */
+  const read = (p: number): number => {
+    const v = lineAt(p);
+    if (p < lastPerf) return v;
+    lastPerf = p;
+    if (v > lastValue) lastValue = v;
+    return lastValue;
+  };
   const journal = (kind: IRegieEvent["kind"], ms: number): void => {
     if (log.length === JOURNAL_SIZE) log.shift();
-    log.push({ at: lineAt(performance.now()), kind, ms });
+    log.push({ at: read(performance.now()), kind, ms });
   };
   const setState = (s: RegieState): void => {
     if (s === state) return;
@@ -200,9 +233,11 @@ export function createRegie(
     fi = (fi + 1) % FIT;
     if (fn < FIT) fn++;
   };
+  /** La tendance des relevés : centre (`fitX` ms, `fitY` s), calculé à chaque appel. */
+  let fitX = 0;
+  let fitY = 0;
   /** La pente des relevés (moindres carrés, centrés) ; `rate` si trop courte. */
   const fit = (): number => {
-    if (fn < 3) return rate;
     let mx = 0;
     let my = 0;
     let lo = Infinity;
@@ -214,19 +249,31 @@ export function createRegie(
       if (x < lo) lo = x;
       if (x > hi) hi = x;
     }
-    if (hi - lo < 10_000) return rate;
-    mx /= fn;
-    my /= fn;
+    fitX = mx / fn;
+    fitY = my / fn;
+    if (fn < 3 || hi - lo < 10_000) return rate;
     let sxy = 0;
     let sxx = 0;
     for (let i = 0; i < fn; i++) {
-      const dx = ((fx[i] ?? 0) - mx) / 1000;
-      sxy += dx * ((fy[i] ?? 0) - my);
+      const dx = ((fx[i] ?? 0) - fitX) / 1000;
+      sxy += dx * ((fy[i] ?? 0) - fitY);
       sxx += dx * dx;
     }
     const r = sxy / sxx;
     return Math.abs(r - 1) <= MAX_DRIFT ? r : rate;
   };
+  /** Le plus petit écart tenu pour un saut (s) : le plancher, le bruit mesuré, ou l'aller-retour vu dans la minute. */
+  const threshold = (): number =>
+    // Jamais au-delà d'une image : un saut d'une image se voit toujours,
+    // même quand le bruit mesuré s'emballe (le Pi saturé : σ de 3 s).
+    Math.min(
+      1 / fps,
+      Math.max(
+        MIN_SLIP_S,
+        4 * sigma,
+        performance.now() - floorAt < FLOOR_MS ? floor : 0,
+      ),
+    );
   const noisePush = (e: number): void => {
     noise[ni] = e;
     ni = (ni + 1) % NOISE;
@@ -252,45 +299,102 @@ export function createRegie(
       pending = Number.NaN;
       fitReset();
       fitPush(p, pred);
-      holdUntil = p + HOLD_MS;
+      // RECALAGE le temps d'apprendre le bruit de la sortie : la mise en
+      // route d'une sortie (PipeWire au Pi : des écarts de 10 à 50 ms dans les
+      // premières secondes) est suivie, pas comptée.
+      warmUntil = holdUntil = p + WARMUP_MS;
       setState("relocking");
       fireLine();
       return;
     }
     const y = g + off;
     const err = y - pred;
-    const thr = Math.max(MIN_SLIP_S, 4 * sigma);
-    if (Math.abs(err) <= thr) {
+    if (Math.abs(err) <= threshold()) {
       pending = Number.NaN;
-      noisePush(Math.abs(err));
       r0 = pred + err * GLIDE;
       p0 = p;
       fitPush(p, y);
       rate = fit();
+      // Le bruit : l'écart à la TENDANCE de la dernière minute, pas à la
+      // droite qui le poursuit — une sortie qui oscille (PipeWire au Pi :
+      // deux niveaux à 4,3 ms, en dents de scie, aucun son perdu) le montre.
+      noisePush(Math.abs(y - fitY - ((p - fitX) / 1000) * rate));
       fireLine();
       return;
     }
-    if (Number.isNaN(pending) || Math.abs(err - pending) > thr) {
-      // Un écart seul : à confirmer par le relevé suivant, pris aussitôt.
+    if (
+      Number.isNaN(pending) ||
+      err * pending < 0 ||
+      Math.abs(err) < Math.abs(pending) - threshold()
+    ) {
+      // Un écart seul : à confirmer par le relevé suivant, pris aussitôt —
+      // du même sens, et au moins aussi grand (un son qui perd du temps en
+      // continu, le Pi saturé, creuse l'écart d'un relevé à l'autre).
       pending = err;
       freshDue = 0;
       return;
     }
-    // Confirmé : un calage. La droite saute ; les relevés gardés la suivent.
+    // Confirmé : la droite saute ; les relevés gardés la suivent.
     pending = Number.NaN;
-    slips++;
-    slipMs += Math.abs(err) * 1000;
-    slipAt[si] = p;
-    si = (si + 1) % slipAt.length;
     for (let i = 0; i < fn; i++) fy[i] = (fy[i] ?? 0) + err;
     r0 = y;
     p0 = p;
+    fireLine();
+    if (p < warmUntil) return;
     if (Math.abs(err) > 1 / fps) {
-      journal("slip", err * 1000);
-      holdUntil = p + HOLD_MS;
+      holdUntil = Math.max(holdUntil, p + HOLD_MS);
       setState("relocking");
     }
-    fireLine();
+    // Un aller-retour (un saut, puis son contraire) est du bruit de la
+    // sortie : ni l'un ni l'autre n'est compté, et le seuil monte à sa
+    // hauteur pour une minute.
+    for (let k = 0; k < cn; k++) {
+      const e = candE[k] ?? 0;
+      if (
+        e * err < 0 &&
+        Math.abs(e + err) <= Math.max(MIN_SLIP_S, Math.abs(err) / 2)
+      ) {
+        floor = Math.max(floor, 1.5 * Math.max(Math.abs(e), Math.abs(err)));
+        floorAt = p;
+        candP[k] = candP[cn - 1] ?? 0;
+        candE[k] = candE[cn - 1] ?? 0;
+        cn--;
+        return;
+      }
+    }
+    // Sinon, un calage probable : compté s'il tient {@link REVERT_MS}.
+    if (cn === candP.length) settle(Infinity);
+    candP[cn] = p;
+    candE[cn] = err;
+    cn++;
+  };
+
+  /** Les sauts qui ont tenu jusqu'à `p` (ms) sont des calages : comptés, journalisés au-delà d'une image. */
+  const settle = (p: number): void => {
+    for (let k = 0; k < cn;) {
+      const at = candP[k] ?? 0;
+      if (p - at < REVERT_MS) {
+        k++;
+        continue;
+      }
+      const e = candE[k] ?? 0;
+      slips++;
+      slipMs += Math.abs(e) * 1000;
+      slipAt[si] = at;
+      si = (si + 1) % slipAt.length;
+      if (Math.abs(e) > 1 / fps) {
+        // Une crise (des calages qui s'enchaînent) tient sur UNE ligne, qui
+        // cumule : compter, pas inonder.
+        const last = log.at(-1);
+        if (last?.kind === "slip" && at - slipLineAt < HOLD_MS)
+          last.ms += e * 1000;
+        else journal("slip", e * 1000);
+        slipLineAt = at;
+      }
+      candP[k] = candP[cn - 1] ?? 0;
+      candE[k] = candE[cn - 1] ?? 0;
+      cn--;
+    }
   };
 
   const poll = (): void => {
@@ -316,6 +420,7 @@ export function createRegie(
       lastAt = at;
       take(at, clock.graphAt(at));
     }
+    if (cn > 0) settle(p);
     if (state === "relocking" && p >= holdUntil) setState("locked");
   };
 
@@ -337,13 +442,7 @@ export function createRegie(
   )(poll, POLL_MS);
 
   return {
-    now(perfMs = performance.now()) {
-      const v = lineAt(perfMs);
-      if (perfMs < lastPerf) return v;
-      lastPerf = perfMs;
-      if (v > lastValue) lastValue = v;
-      return lastValue;
-    },
+    now: (perfMs = performance.now()) => read(perfMs),
     get state() {
       return state;
     },
@@ -353,16 +452,17 @@ export function createRegie(
       for (const t of slipAt) if (t > 0 && p - t <= 60_000) perMin++;
       return {
         state,
-        at: this.now(p),
+        at: read(p),
         fps,
         sampleRate: ctx.sampleRate,
         ppm: fn >= 10 && rate !== 1 ? (rate - 1) * 1e6 : null,
         latencyMs: ((ctx.baseLatency || 0) + (ctx.outputLatency || 0)) * 1000,
         noiseMs: sigma * 1000,
+        thresholdMs: threshold() * 1000,
         slips: { perMin, count: slips, totalMs: slipMs },
       };
     },
-    journal: () => log.slice(),
+    journal: () => log.map((e) => ({ at: e.at, kind: e.kind, ms: e.ms })),
     onLine(f) {
       lines.add(f);
       return () => lines.delete(f);
