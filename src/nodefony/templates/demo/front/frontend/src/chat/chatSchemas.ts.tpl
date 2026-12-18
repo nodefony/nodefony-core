@@ -200,7 +200,7 @@ export const EventBody = z
     end: z.number().int().nonnegative(),
     /** Le fuseau du navigateur (`Intl…timeZone`), gardé avec l'événement. */
     timeZone: z.string().min(1).max(64).refine(isTimeZone, {
-      message: "fuseau horaire inconnu",
+      error: "fuseau horaire inconnu",
     }),
     attendees: z.array(AccountIdentifier).max(EVENT_ATTENDEES_MAX).default([]),
   })
