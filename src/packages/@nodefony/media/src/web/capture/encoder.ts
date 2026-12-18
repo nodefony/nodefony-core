@@ -573,7 +573,7 @@ export function createEncoderCore(
    * une image RGB garde son espace (sRGB, plage complète) et y convertit les
    * images YUV suivantes : le sous-noir est écrêté (PLUGE −2 %, Y 12 → 16),
    * alors que l'encodeur logiciel et Safari les gardent exactes — mesuré
-   * (Chrome 159, bancs `noirenc`, `noirfix`, `mire`), ticket Chromium. Le
+   * (Chrome 159, bancs `noirenc`, `noirfix`, `mire`), crbug 598655800. Le
    * coût : une image clé à chaque passage du dessin au passage direct.
    */
   const renew = (): void => {

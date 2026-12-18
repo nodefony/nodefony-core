@@ -4358,8 +4358,8 @@ régisseurs son et image s'en servent). Veille du même jour, textes lus :
     l'enregistreur : une image YUV après une image RGB part dans un
     encodeur NEUF (l'ancien finit de rendre, la piste reste dans l'ordre) —
     une image clé par passage du dessin au passage direct. Ticket Chromium
-    à déposer par l'auteur ; contournement à garder tant qu'il n'est pas
-    corrigé.
+    déposé par l'auteur le 2026-12-18 : issues.chromium.org/issues/598655800 ;
+    contournement à garder tant qu'il n'est pas corrigé.
 - **Hors de ce chantier, constaté** : dans Safari 27.2, une prise du
   mélangeur dans la PAGE (`worker: false`, le repli) fait tomber la page,
   mire ou non (banc `mixer`, `worker=0&rec=1`) — la signature de WebKit
@@ -4425,7 +4425,7 @@ mesure du PRÊT et des tranches.
 l'auteur du 2026-12-18) ; une étape, un module : veille, puis le calcul
 dans le cœur du mélangeur et ses tests, puis le panneau.
 
-### D21 — La tranche multicanale [proposé le 2026-12-18 ; à valider par l'auteur avant tout code]
+### D21 — La tranche multicanale [décidé par l'auteur le 2026-12-18]
 
 **Le besoin.** Deux sources ont plus de deux canaux qui doivent arriver
 chacun à SON enceinte : le son d'alignement d'un master 5.1 ou 7.1 (D19 : la
@@ -4465,7 +4465,7 @@ Et la descente 5.1 → stéréo de la norme (§4.5) : `L + √½·(C + SL)`,
 `downmixMatrix` du modèle (D14 : ITU-R BS.775-3, tableau 2 ; pour le 7.1,
 que ni BS.775 ni §4.5 ne définissent, la règle du surround étendue).
 
-**Décision proposée.**
+**Décision.**
 
 1. **Une tranche est multicanale quand sa source déclare une disposition
    nommée** (`"5.1"`, `"7.1"`, les tables de D14, ordre de la lib) :
@@ -4478,9 +4478,9 @@ que ni BS.775 ni §4.5 ne définissent, la règle du surround étendue).
    gain d'entrée, coupe-bas, égaliseur 3 bandes (les mêmes filtres, appliqués
    à chaque canal), fader, mute, duck. Mêmes rampes (D5), mêmes bornes.
 3. **Refusés, codés** (`MediaPolicyError` `channels`, un refus et non un
-   interdit) : balance, mono, dialogue, nuit, compresseur. La norme borne
-   leurs nœuds à deux canaux, et leurs formules (½(G ± D)) sont celles d'une
-   paire. Un compresseur LIÉ sur N canaux (une seule réduction pour tous,
+   interdit) : balance, mono, nuit, compresseur. La norme borne leurs nœuds
+   à deux canaux, et la formule du mono (½(G + D)) est celle d'une paire.
+   Le dialogue et la place ont leur forme multicanale (points 9 et 10). Un compresseur LIÉ sur N canaux (une seule réduction pour tous,
    sinon l'image bouge) demande un `AudioWorklet` : chantier à part [A].
 4. **Vu-mètres : un par canal**, par le séparateur de canaux comme ceux du
    master (`meterChannels`), créés quand la tranche est affichée et rendus à
@@ -4497,7 +4497,13 @@ que ni BS.775 ni §4.5 ne définissent, la règle du surround étendue).
      donc la même disposition retrouve l'identité. Le LFE va au LFE, ou nulle
      part si la disposition n'en a pas [A : c'est la règle de `downmixMatrix`] ;
    - **stéréo** : la descente §4.5 (`downmixMatrix`) ;
-   - **casque** : à trancher (question 1).
+   - **casque** (décidé par l'auteur) : des **enceintes virtuelles** —
+     chaque canal principal par un `PannerNode` HRTF (§1.27, deux canaux au
+     plus : un par canal) à l'angle de son enceinte (tables de D14), le
+     moteur de tête de D14 ; 5 nœuds en 5.1, 7 en 7.1 par tranche, coût
+     mesuré au banc. Le LFE est omis, comme dans la descente §4.5 [A]. La
+     descente stéréo reste un réglage de la tranche (`headphones:
+"downmix"`), défaut `"virtual"`.
 6. **Écoutes, envois, mix-minus et rendu stéréo parallèle restent
    stéréo** (D14, choix 6 : PFL/AFL, auxiliaires, sorties en flux,
    enregistrement « comme en mode stéréo ») : la tranche les nourrit par la
@@ -4510,6 +4516,24 @@ que ni BS.775 ni §4.5 ne définissent, la règle du surround étendue).
    stéréo et casque → R 49 stéréo. Un réglage sur la ligne « Mire » permet
    d'en choisir une autre ; un changement de mode d'écoute remplace le son en
    fondu (D5).
+9. **Le dialogue d'une tranche multicanale** (décidé par l'auteur : dès
+   maintenant) agit sur le **canal central** : il y porte ce que la stéréo
+   porte sur ½(G + D) — relevé `DIALOGUE.midDb` et bosse de présence
+   (`presenceHz`, `presenceQ`, `presenceDb`) sur C seul —, les autres
+   canaux (L, R, surrounds, LFE) prennent `DIALOGUE.sideDb`, le gain
+   d'entrée `trimDb`. Mêmes constantes que la stéréo, réglées à l'écoute
+   comme elles [A : aucune norme ne fixe ces valeurs]. Sans canal central
+   (une disposition qui n'en a pas), refus codé.
+10. **La place d'une tranche multicanale** (décidé par l'auteur : dès
+    maintenant) est une **rotation d'ensemble** : un angle, de −180° à
+    +180°, ajouté à celui de chaque canal principal ; le LFE ne tourne pas.
+    Rotation nulle et même disposition : l'identité (point 5). Sinon le
+    VBAP aux enceintes, les enceintes virtuelles au casque, aux angles
+    tournés. En stéréo, la descente §4.5 n'a pas d'angle : la rotation n'y
+    est pas appliquée et la tranche le dit (« sans effet en stéréo ») [A].
+    La distance ne s'applique pas : une source multicanale est une scène,
+    pas un point. Rampes de D5 sur les gains du VBAP et les positions des
+    `PannerNode` ; un glissé n'alloue rien (règle du chemin chaud).
 
 **Ordre de réalisation** (chaque étape testée et mesurée avant la suivante) :
 
@@ -4521,7 +4545,8 @@ que ni BS.775 ni §4.5 ne définissent, la règle du surround étendue).
 2. Lib : la tranche `music` à N canaux (point 2), les refus (point 3), les
    écoutes et envois par la descente (point 6) ; puis le fichier 5.1/7.1 de
    la console.
-3. Le casque, selon la réponse à la question 1.
+3. Le casque (enceintes virtuelles, point 5), le dialogue (point 9) et la
+   rotation (point 10).
 4. Docs : `api.md`, `MIGRATION.md`, skill ; budgets mesurés (`web`
    25 Ko, `web/spatial` 6 Ko), un dépassement soumis à l'auteur.
 
@@ -4531,19 +4556,14 @@ ailleurs ; 5.1 sur 7.1 et 7.1 sur 5.1, gains VBAP à puissance constante et
 LFE au LFE ; stéréo, les coefficients de §4.5 ; fader, mute et égaliseur
 appliqués à chaque canal à l'identique ; aucun saut (dérivée seconde, D5)
 aux changements de mode ; refus codés du point 3 ; une tranche retirée rend
-ses nœuds.
+ses nœuds ; au casque, chaque canal identique au rendu HRTF d'une source
+mono à l'angle de son enceinte ; dialogue : C seul relevé, les autres à
+`sideDb` ; rotation de 0° identique à l'identité, de 360° identique à 0°,
+un canal tourné de l'écart entre deux enceintes arrive entier à la
+suivante.
 
-**Questions ouvertes (à trancher par l'auteur).**
-
-1. **Le casque** : (a) des enceintes virtuelles — chaque canal principal par
-   un `PannerNode` HRTF à l'angle de son enceinte (5 en 5.1, 7 en 7.1 par
-   tranche : le coût est à mesurer) ; ou (b) la descente stéréo, comme le
-   rendu stéréo parallèle. Recommandé : (a) par défaut, (b) en réglage.
-2. **Le dialogue d'une tranche 5.1** : le relever ne se fait plus par
-   ½(G + D) mais sur le canal central seul — le garder sous ce nom, ou
-   plus tard.
-3. **Le placement d'une tranche multicanale** : fixe (chaque canal à son
-   enceinte), ou une rotation d'ensemble plus tard.
+**Tranché par l'auteur le 2026-12-18** : enceintes virtuelles au casque,
+dialogue et rotation dès maintenant (points 5, 9, 10).
 
 **Écarté** : mélanger le multicanal en stéréo à l'entrée (ce que fait la lib
 aujourd'hui) ; une entrée directe du master réservée aux signaux de réglage
