@@ -4117,6 +4117,176 @@ défaut (départ du son ou heure du jour) ; les seuils d'alerte et
 d'asservissement (bruit mesuré au Mac : 0,06 ms) ; la forme du fil de temps et de
 la tuile (maquette) ; la prise pendant une suspension (trou, ou silence).
 
+### D19 — Les sources générées : la mire et le décompte [les six points validés par l'auteur le 2026-12-18 ; conçu, rien d'écrit]
+
+**Le besoin.** Une régie s'aligne sur une mire avant de prendre l'antenne, et
+part au programme sur un décompte. Dans la console, la « Mire 1 kHz » n'est
+qu'une démo de l'application (`consoleDemo/sources.ts` : un oscillateur à
+−20 dBFS de crête, sans image ni identification des voies). Ordre de D16
+(2026-12-17) : les sources générées — mire, décompte — avant la gestion des
+blancs. Veille du 2026-12-18, normes lues sur leurs textes :
+`veille-mire-2026-12-18.md`. Rien ici n'est inventé : chaque valeur cite sa
+norme ; ce qui n'en a pas est marqué [A].
+
+#### La décision
+
+1. **La mire image est SMPTE RP 219-1:2014** (reprise d'ARIB STD-B28), par
+   défaut :
+   - géométrie de l'annexe C — pour 1920 × 1080 et 1280 × 720, les tables
+     **littéralement** (jeu « entiers pairs », que le 4:2:2 exige : Tables
+     C.1 à C.4 (b), hauteurs Table C.5) ; pour toute autre taille, les mêmes
+     fractions de la ligne et de la hauteur (§C.1 : « scalable »), largeurs
+     arrondies au pair, la somme tenue égale à la largeur [A] ;
+   - valeurs Y'CbCr de l'annexe B (8 bits pour une sortie 8 bits, 10 bits
+     pour une sortie 10 bits), BT.709, plage réduite (ST 274) ;
+   - fronts de 55 ns de 10 à 90 %, forme « sinus carré intégré » (§4.2,
+     « shall ») : à 74,25 MHz (1080 et 720), ≈ 4,1 échantillons ; pour une
+     autre fréquence d'échantillonnage, la même durée en échantillons de la
+     ligne [A] ;
+   - les sous-motifs sont des **réglages** : `*1` gris 40 % et `*4` gris
+     15 % (réglables, §4.1), `*2` blanc 75 % / blanc 100 % / +I / −I,
+     `*3` noir ou +Q (−I et +Q liés, §4.1), `*5`/`*6` sous le noir et
+     au-dessus du blanc (liés, §4.1) ; défauts : ceux de la norme (gris 40 %,
+     blanc 75 %, noir, noir, blanc) ;
+   - **variante** : barres UER 100/0/75/0 (UIT-R BT.471-1, Fig. 1 b), huit
+     barres plein écran, pour qui l'attend ;
+   - **aucun texte dans la mire** : RP 219-1 n'en met pas ; un ident écrit,
+     s'il vient, est une couche à part [A].
+2. **La mire est construite en Y'CbCr, pas dessinée en RGB.** Le PLUGE −2 %
+   (Y 8 bits = 12) et les options `*5`/`*6` (1 et 254) sont hors de ce
+   qu'un R'G'B' 0–255 donne une fois converti en plage réduite : un dessin
+   WebGL ou 2D les ramène au noir (16) et au blanc (235), la mire mentirait
+   en silence. L'image est donc calculée **une fois**, plans I420 remplis
+   des codes de l'annexe B, et enveloppée dans une `VideoFrame` I420
+   (`colorSpace` : primaires, transfert et matrice BT.709,
+   `fullRange: false`). En **passage direct** (la mire seule à l'antenne,
+   à la taille de la sortie), cette image EST la sortie : les codes
+   arrivent tels quels à l'encodeur. Dans une transition (rendu WebGL, en
+   RGB), le −2 % et les options `*5`/`*6` sont écrêtés : c'est dit dans
+   la tranche (« mire exacte : seule à l'antenne »), pas caché. Ce qu'en
+   font l'encodeur de Chrome et celui de Safari (I420 reçu tel quel, ou
+   reconverti) : **non vérifié**, le banc le dit avant toute livraison.
+3. **Le son d'alignement : un tampon calculé une fois, lu en boucle.**
+   - Niveau **en crête**, comme le définissent les deux normes : **1/8 de
+     la pleine échelle** par défaut (UER R 68, Table 1 : 0FFF en 16 bits,
+     note 2 : 1:8, −18,06 dBFS), **1/10** en réglage (SMPTE RP 155 §2.1 :
+     0CCD en 16 bits, −20 dBFS) ; le niveau choisi est **déclaré** sur la
+     tranche et dans les métadonnées de la prise (UIT-R BS.1726,
+     recommande 1).
+   - Stéréo : 1 kHz, voies **cohérentes et en phase**, la gauche coupée
+     **0,25 s toutes les 3 s** (UER R 49, Table 2, notes 2 et 3), la coupure
+     en fin de période (Tech 3304, Figure 1 : tonalité de 0 à 2,75 s).
+     R 49 ne fixe pas la forme de la coupure : elle tombe sur un **passage
+     par zéro** du sinus, sans rampe, durées exactes [A]. 1 kHz fait un
+     nombre entier de périodes en 3 s et en 250 ms : à 48 kHz, le zéro est
+     sur un échantillon ; à 44,1 kHz, la coupure prend l'échantillon le plus
+     proche (marche résiduelle au plus sin(π·1000/44100) ≈ 7 % de la crête)
+     [A].
+   - Un master **5.1** : la séquence **BLITS** (UER Tech 3304 §4.1 :
+     13,4 s, idents par voie à −18 dBFS, « stéréo » 1 kHz, contrôle de
+     phase 2 kHz à −24 dBFS) ; **7.1 et au-delà** : la séquence multicanal
+     UER (§4.2 : 3 s de 1 kHz cohérent, idents de 0,5 s dans l'ordre
+     horaire depuis l'avant gauche, LFE à 80 Hz continu ; la durée exacte
+     des silences est relevée sur la Figure 3 et prouvée par un test au
+     moment du code). Les voies dans l'ordre de la lib (D14).
+   - Lu par un `AudioBufferSourceNode` en boucle (3 s, ou 13,4 s pour
+     BLITS : 144 000 et 643 200 échantillons à 48 kHz, entiers aussi à
+     44,1 kHz) : la phase est continue d'un tour à l'autre, **aucun calcul
+     par bloc** sur le fil audio.
+4. **Le décompte : 10 → 0, calé sur l'amorce de R 49.** Aucune norme ouverte
+   ne décrit le décompte d'un diffuseur (veille, §4). Ce qui l'est : 8 s de
+   noir ou d'appel puis 2 s de noir et silence avant le programme (UER R 49,
+   Table 2), et la marque **flash + blip** (UER R 37 : une image de blanc
+   crête, et 1 kHz au niveau d'alignement pendant la même image). D'où :
+   - 10 → 3 affichés, un chiffre par seconde ;
+   - sur la case du « 2 » : **flash + blip** — une image de blanc 100 %, et
+     1 kHz au niveau d'alignement pendant **une période d'image** (1 920
+     échantillons à 48 kHz en 25 i/s), commençant sur l'échantillon de
+     début de la case ;
+   - 2 s de noir et silence, puis 0 = la première image du programme ;
+   - le 0 est un **instant de régie** (D18, « Les usages précis ») : le
+     décompte ne part qu'avec les gestes datés (D18, étape 3) — avant,
+     il n'est pas écrit.
+5. **Le flash + blip mesure la synchro.** Dans une prise, l'image du flash
+   et le premier échantillon du blip donnent l'écart son/image sans clap,
+   jugé contre UER R 37 (par étage : son 5 ms en avance à 15 ms en retard ;
+   bout à bout : 40 / 60 ms) et UIT-R BT.1359-1. C'est le banc « synchro »
+   qui remplace les claps du 2026-12-18 (+30 ms mesurés à l'oreille et à
+   l'œil).
+6. **Une source, une tranche** : la mire (image + son) est UNE tranche,
+   comme une webcam ; type `broadcast` — un signal d'alignement ne
+   s'égalise pas, ne se compresse pas (D3). Le décompte de même.
+
+#### Où vivent les pièces
+
+- **Le calcul est pur et isomorphe** : plans I420 de la mire, tampons des
+  sons d'alignement — des tableaux typés, sans DOM ni Web Audio, utilisables
+  aussi sous Node (fixtures de tests, serveur). Une **entrée à part**,
+  proposée `nodefony/media/generate` (budget à demander, mesure en main ;
+  `package.json` à ne toucher qu'avec l'accord de l'auteur).
+- **L'image naît dans le Worker du mélangeur**, là où bat la grille (D18) :
+  une source générée n'a pas de trajet page → Worker, et le flash tombe sur
+  sa case. Le Worker charge le calcul **à la demande** (`import()`), comme
+  `local.ts` côté page, pour que `mixer.worker` (6,26 / 6,5 Ko) ne grossisse
+  que d'un message (`add` avec la description de la source). Qu'un
+  `import()` dans le Worker sorte en morceau à part avec la construction
+  actuelle : **à vérifier** ; sinon, l'image est calculée dans la page et
+  transférée une fois (une poignée, pas de copie) — `rollup.config.ts`
+  n'est pas touché sans accord.
+- **Le son est dans la page** (Web Audio) : un `AudioBufferSourceNode`
+  branché comme source `node` de la tranche.
+- **Coût** : la mire est **une** image ; elle sort en passage direct, une
+  fois, puis l'enregistreur l'allonge (D18, « répétitions pour qui les
+  veut », faux par défaut) ; aucune allocation par image. Le secours ne la
+  surveille pas (une image fixe n'est pas une panne, comme `fromCanvas`).
+  Le décompte : une image neuve par seconde (chiffre dessiné dans un
+  `OffscreenCanvas` du Worker : le RGB y suffit, ni sous-noir ni
+  sur-blanc), plus le flash et le noir. Chaque `VideoFrame` fermée sur
+  tous les chemins.
+
+#### Critères de test
+
+- **Unitaires (vitest)** : au centre de chaque zone, les codes Y/Cb/Cr égalent
+  l'annexe B (8 et 10 bits) ; largeurs et hauteurs égalent les Tables C.1 à
+  C.5 en 1080 et 720 ; la somme des largeurs vaut la ligne pour toute
+  taille ; un front fait 55 ns ±10 % de 10 à 90 % ; liaisons −I/+Q et
+  `*5`/`*6` ; crête du son = 1/8 (ou 1/10) à un pas de quantification ;
+  coupures de 250 ms exactes (48 kHz), une toutes les 3 s, à gauche
+  seulement ; voies en phase ; BLITS : instants et fréquences du §4.1 ;
+  boucle sans saut de phase.
+- **Banc « mire »** (Chrome et Safari, Mac ; dans `app/frontend/src/tests/`) :
+  une prise de la mire seule à l'antenne, relue par ffmpeg zone par zone
+  (`signalstats`) : codes à ±1, PLUGE −2 % présent ; la même pendant un
+  fondu : l'écrêtage attendu, mesuré ; son : crête, instants des coupures.
+- **Banc « synchro »** (avec le décompte) : écart flash/blip d'une prise,
+  contre R 37 par étage.
+
+#### Dans quel ordre (une étape, un module)
+
+1. Lib : le calcul pur (mire RP 219-1 et barres UER ; sons stéréo, BLITS,
+   multicanal UER) et ses tests ; budget de l'entrée proposé à l'auteur.
+2. Lib : la source générée dans le mélangeur (message `add`, image I420,
+   passage direct) ; le chargement à la demande vérifié.
+3. Console et application : la tranche « Mire » (image + son, niveau
+   déclaré, réglages des sous-motifs) dans l'onglet Sources ; la démo
+   synthé reprend la mire de la lib.
+4. Banc « mire » (Chrome, Safari) : rien n'est dit livré avant.
+5. Le décompte et le banc « synchro » — après les gestes datés (D18,
+   étape 3).
+6. Skill (`references/normes.md` : les normes de la veille, références
+   seules ; `api.md`) et `MIGRATION.md`.
+
+**Écarté** : dessiner la mire dans un canvas (le −2 % disparaît) ; un
+`OscillatorNode` avec des coupures programmées (à replanifier sans fin, et
+la coupure ne tombe pas sur un zéro) ; une rampe sur les coupures (R 49 n'en
+demande pas, elle allongerait la coupure mesurée) ; la mire HDR (UIT-R
+BT.2111) tant que la lib sort du BT.709.
+
+**Questions ouvertes** : le nom de l'entrée et son budget ; un ident écrit
+(nom de la régie, heure) au-dessus de la mire, ou rien ; la séquence
+multicanal UER pour 7.1 (ordre exact des voies latérales et arrière : la
+Figure 3 ne montre que le 5.1).
+
 ## Capture minimale de la voix (exigée par #624 pour la transcription, Epic #621) [conçu, non instruit ici]
 
 l'application d'origine n'a pas de micro en production. Cette section fixe l'emplacement et
@@ -4246,5 +4416,8 @@ Ces sujets sont écartés par décision, pas par oubli :
   (timecode), ITU-R BT.1305, BS.2032, BT.1359, EBU R 37, AES11, IEEE 1588,
   IEEE 802.1AS, OSC 1.0 ; veille du 2026-12-17 :
   `veille-horloge-2026-12-17.md`.
+- D19 (mire et décompte) : SMPTE RP 219-1:2014, SMPTE RP 155-2004, UIT-R
+  BT.471-1, BS.1726, BT.1359-1, UER R 37, R 49, R 68, Tech 3304 ; veille du
+  2026-12-18 : `veille-mire-2026-12-18.md`.
 - Code : `client/media/` ; tests : `tests/clientMedia*.test.ts` ; migration :
   `client/media/MIGRATION.md`.
