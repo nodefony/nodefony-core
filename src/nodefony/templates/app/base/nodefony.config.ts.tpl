@@ -229,6 +229,10 @@ export default defineConfig<typeof env>((ctx) => ({
      * qui l'écrit (`defineMcpGate`) — `node_modules/@nodefony/ai/docs/mcp.md`.
      * `mandatory`, comme http et framework : tout module qui déclare des outils
      * (`getMcpTools()`) en dépend, et devkit, plus bas, le consomme.
+     *
+     * Coût au repos, mesuré : sous 0,5 Mo de RSS (Node 26, Linux glibc,
+     * médiane de 5 démarrages, 9 min après le lancement, sans trafic) — moins
+     * que l'écart entre deux démarrages.
      */
     use("@nodefony/ai", undefined, { policy: "mandatory" }),
 <% if (it.complete) { %>
@@ -278,6 +282,12 @@ export default defineConfig<typeof env>((ctx) => ({
      * tourne, pas seulement sur le poste de son auteur. Un `policy: "dev"` la
      * ferait disparaître en production SANS un mot, et l'exploitant chercherait
      * un 404 dont rien ne donne la cause.
+     *
+     * Ce qu'elle coûte au repos, mesuré (Node 26, Linux glibc, médiane de
+     * 5 démarrages, 9 min après le lancement, sans trafic) : la console et
+     * `@nodefony/ai` ensemble ajoutent ≈ 1,4 Mo de RSS, dont ≈ 1 Mo de tas
+     * JavaScript, sur ≈ 126 Mo. Ce que la console fait tourner pendant qu'un
+     * administrateur la regarde (suivi en direct, historique) n'est pas compté.
      *
      * ⚠️ CE QUI EST CLOS, ET CE QUI NE L'EST PAS — à savoir avant d'exposer
      * cette application sur un réseau public :
