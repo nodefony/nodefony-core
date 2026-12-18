@@ -1,15 +1,11 @@
+import { getScaffoldSpec } from "nodefony";
 import {
   getScaffoldContext,
-  getScaffoldSpec,
   hydrateQuestion,
   scaffoldCaps,
-} from "nodefony";
-import type {
-  IScaffoldCaps,
-  IScaffoldConnector,
-  IScaffoldContext,
-  IScaffoldTypeSpec,
-} from "nodefony";
+} from "nodefony/cli";
+import type { IScaffoldCaps, IScaffoldTypeSpec } from "nodefony";
+import type { IScaffoldConnector, IScaffoldContext } from "nodefony/cli";
 
 /**
  * Types de scaffold servis par l'écran « Créer ».

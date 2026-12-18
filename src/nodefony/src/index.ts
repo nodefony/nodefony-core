@@ -116,7 +116,17 @@ export {
 // ses commandes de module ne peuvent figurer dans la page du framework, et
 // elle seule peut donc rendre la sienne. Publier la fonction évite qu'un
 // projet réécrive un générateur roff à côté du nôtre.
-export { renderManPage, escapeRoff, MAN_PAGE_NAME } from "./cli/manPage";
+// Dépréciés sur l'entrée principale (#1290) : ils tirent le générateur dans tout
+// processus qui importe `nodefony`. Même chose pour les blocs marqués `nodefony/cli`
+// ci-dessous.
+export {
+  /** @deprecated Importer depuis `nodefony/cli` — retiré de `nodefony` en 11.0 (#1330). */
+  renderManPage,
+  /** @deprecated Importer depuis `nodefony/cli` — retiré de `nodefony` en 11.0 (#1330). */
+  escapeRoff,
+  /** @deprecated Importer depuis `nodefony/cli` — retiré de `nodefony` en 11.0 (#1330). */
+  MAN_PAGE_NAME,
+} from "./cli/tooling";
 export { default as Command } from "./command/Command";
 export { default as Builder } from "./command/Builder";
 
@@ -1271,7 +1281,12 @@ export {
 export { capAllows } from "./cli/scaffold/spec";
 // Le câblage des agents choisis à la création : UNE construction d'appel, servie
 // au terminal comme à Studio. Recopiée, elle divergerait au premier drapeau.
-export { argvMcpWiring, mcpWiringPlan } from "./cli/create";
+export {
+  /** @deprecated Importer depuis `nodefony/cli` — retiré de `nodefony` en 11.0 (#1330). */
+  argvMcpWiring,
+  /** @deprecated Importer depuis `nodefony/cli` — retiré de `nodefony` en 11.0 (#1330). */
+  mcpWiringPlan,
+} from "./cli/tooling";
 export type {
   IScaffoldQuestion,
   IScaffoldTypeSpec,
@@ -1279,24 +1294,32 @@ export type {
   TPresetChoice,
   TScaffoldCap,
 } from "./cli/scaffold/spec";
+export { listTargets } from "./cli/scaffold/targets";
+export { findProjectRoot } from "./cli/projectRoot";
 export {
+  /** @deprecated Importer depuis `nodefony/cli` — retiré de `nodefony` en 11.0 (#1330). */
   runScaffold,
+  /** @deprecated Importer depuis `nodefony/cli` — retiré de `nodefony` en 11.0 (#1330). */
   resolveAnswers,
-  listTargets,
-  findProjectRoot,
+  /** @deprecated Importer depuis `nodefony/cli` — retiré de `nodefony` en 11.0 (#1330). */
   scaffoldCaps,
+  /** @deprecated Importer depuis `nodefony/cli` — retiré de `nodefony` en 11.0 (#1330). */
   getScaffoldContext,
   // Les choix RÉELS d'une question (`optionsFrom`) — une règle pour le terminal
   // et pour Studio, qui reçoit sa spec déjà hydratée.
+  /** @deprecated Importer depuis `nodefony/cli` — retiré de `nodefony` en 11.0 (#1330). */
   hydrateQuestion,
   // Le module de la démo rendu dans un dossier, sans câbler d'application :
   // `create app --demo` et l'application de développement du dépôt.
+  /** @deprecated Importer depuis `nodefony/cli` — retiré de `nodefony` en 11.0 (#1330). */
   renderDemoModule,
-} from "./cli/scaffold/engine";
+} from "./cli/tooling";
 export type {
+  /** @deprecated Importer depuis `nodefony/cli` — retiré de `nodefony` en 11.0 (#1330). */
   IScaffoldContext,
+  /** @deprecated Importer depuis `nodefony/cli` — retiré de `nodefony` en 11.0 (#1330). */
   IScaffoldConnector,
-} from "./cli/scaffold/engine";
+} from "./cli/tooling";
 // Les fichiers qu'un paquet LIVRE à l'application (`nodefony.contribute` dans
 // son package.json) : le cœur exécute la contribution sans connaître le paquet.
 export {
@@ -1328,15 +1351,20 @@ export {
   APP_NAME_RE,
 } from "./cli/scaffold/destination";
 export type { IScaffoldRoot } from "./cli/scaffold/destination";
+export type { IScaffoldCaps } from "./cli/scaffold/spec";
+export type { IScaffoldTarget } from "./cli/scaffold/targets";
 export type {
+  /** @deprecated Importer depuis `nodefony/cli` — retiré de `nodefony` en 11.0 (#1330). */
   IScaffoldRequest,
+  /** @deprecated Importer depuis `nodefony/cli` — retiré de `nodefony` en 11.0 (#1330). */
   IScaffoldResult,
+  /** @deprecated Importer depuis `nodefony/cli` — retiré de `nodefony` en 11.0 (#1330). */
   IRenderDemoModuleOptions,
+  /** @deprecated Importer depuis `nodefony/cli` — retiré de `nodefony` en 11.0 (#1330). */
   IScaffoldRunOptions,
-  IScaffoldCaps,
-  IScaffoldTarget,
+  /** @deprecated Importer depuis `nodefony/cli` — retiré de `nodefony` en 11.0 (#1330). */
   TScaffoldAnswers,
-} from "./cli/scaffold/engine";
+} from "./cli/tooling";
 // Simulation : `runScaffold(…, { dryRun: true })` rend le PLAN au lieu d'écrire.
 // Le diff est calculé ici et non par chaque front, pour que la préview d'un
 // front décrive exactement l'exécution qui suivra.
@@ -1472,7 +1500,11 @@ export type {
   IMcpServerEntry,
   McpConfigAction,
 } from "./cli/aiMcpReport";
-export { runAiMcpCommand, guessOrigin } from "./cli/aiMcp";
+export { guessOrigin } from "./cli/aiMcpTokens";
+export {
+  /** @deprecated Importer depuis `nodefony/cli` — retiré de `nodefony` en 11.0 (#1330). */
+  runAiMcpCommand,
+} from "./cli/tooling";
 
 // Les agents de développement — table UNIQUE. Elle vit dans le cœur parce que
 // `ai:mcp` et `create app` sont des commandes du cœur, et que `security:mcp:token`

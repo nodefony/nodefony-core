@@ -260,6 +260,20 @@ corrige sans décision humaine, et une vérification qui rougirait pour eux ne p
   l'affectation échoue au `typecheck` (`TS2322`). Le code écrit avec une interface à vous reste
   juste après le retrait.
 
+- **L'outillage de la ligne de commande quitte l'entrée principale** (déprécié depuis la 10.1,
+  retiré de `nodefony` en 11.0.0) : le générateur (`runScaffold`, `resolveAnswers`,
+  `scaffoldCaps`, `getScaffoldContext`, `hydrateQuestion`, `renderDemoModule` et leurs types
+  `IScaffold…`, `TScaffoldAnswers`), la page de manuel (`renderManPage`, `escapeRoff`,
+  `MAN_PAGE_NAME`), le câblage des agents (`argvMcpWiring`, `mcpWiringPlan`) et
+  `runAiMcpCommand`. Importés depuis `nodefony`, ils chargeaient le générateur dans tout
+  processus — un serveur en production compris. Ils vivent désormais sous `nodefony/cli` ;
+  l'éditeur barre l'ancien import, et la grille de lint livrée le refuse
+  (`typescript/no-deprecated`). Le geste : changer le chemin, rien d'autre.
+
+  ```ts
+  import { runScaffold } from "nodefony/cli"; // et non plus "nodefony"
+  ```
+
 ## 🧪 Tests & couverture
 
 <!-- prettier-ignore -->

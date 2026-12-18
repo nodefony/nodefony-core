@@ -1011,8 +1011,9 @@ l'admin web) :
   Ajouter un choix = une entrée ici, aucun front à modifier.
 - `scaffold/engine.ts` — moteur PUR (`resolveAnswers` valide/défaute contre la
   spec ; `runScaffold` rend les templates) : zéro I/O terminal, appelable par
-  argv, readline ou un futur endpoint data plane. Exporté par l'index public
-  (`getScaffoldSpec`/`runScaffold`).
+  argv, readline ou un futur endpoint data plane. Publié par le sous-chemin `nodefony/cli` (`runScaffold` et sa famille ; sur l'entrée
+  principale ils sont DÉPRÉCIÉS, retrait 11.0, #1330 — garde `tests/cliToolingSubpath.test.ts`) ;
+  `getScaffoldSpec` reste sur `nodefony`.
 - `scaffold/interactive.ts` — front terminal : chaque question de la spec est
   traduite en `IQuestion` (`scaffoldQuestion`) et posée par `ask()` (moteur
   unique `cli/question.ts`, flux injectables → testé par octets). En TTY sans `--yes`,

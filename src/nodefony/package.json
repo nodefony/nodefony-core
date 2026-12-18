@@ -25,6 +25,11 @@
       "import": "./dist/node/bundler/index.js",
       "default": "./dist/node/bundler/index.js"
     },
+    "./cli": {
+      "types": "./dist/types/cli/tooling.d.ts",
+      "import": "./dist/node/cli/tooling.js",
+      "default": "./dist/node/cli/tooling.js"
+    },
     "./testing": {
       "types": "./dist/types/testing/index.d.ts",
       "import": "./dist/node/testing/index.js",

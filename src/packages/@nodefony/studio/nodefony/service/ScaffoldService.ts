@@ -15,9 +15,7 @@ import {
   portableSpawn,
   resolvePackageManager,
   packageManagerUpdateInstallArgs,
-  argvMcpWiring,
   AGENT_TARGETS,
-  runScaffold,
   listTargets,
   findProjectRoot,
   suspendSupervisor,
@@ -31,13 +29,17 @@ import {
   type Container,
   type Module,
   type IScaffoldChange,
-  type IScaffoldRequest,
-  type IScaffoldResult,
   type IScaffoldRoot,
   type IScaffoldTarget,
-  type TScaffoldAnswers,
   type TScaffoldStep,
 } from "nodefony";
+import {
+  argvMcpWiring,
+  runScaffold,
+  type IScaffoldRequest,
+  type IScaffoldResult,
+  type TScaffoldAnswers,
+} from "nodefony/cli";
 
 /**
  * Étapes exécutables APRÈS l'écriture des fichiers, et la commande npm de

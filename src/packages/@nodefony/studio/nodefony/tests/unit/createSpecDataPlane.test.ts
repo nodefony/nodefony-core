@@ -12,13 +12,8 @@ import os from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, it } from "vitest";
 import { expect } from "vitest";
-import {
-  getScaffoldContext,
-  getScaffoldSpec,
-  hydrateQuestion,
-  Nodefony,
-  runScaffold,
-} from "nodefony";
+import { getScaffoldSpec, Nodefony } from "nodefony";
+import { getScaffoldContext, hydrateQuestion, runScaffold } from "nodefony/cli";
 import {
   composeCreateSpec,
   connectorsFromOrmSummaries,
