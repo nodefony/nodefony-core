@@ -1,6 +1,6 @@
 import Command, { OptionsCommandInterface } from "../../command/Command";
 import CliKernel from "../CliKernel";
-import { runAiMcpCommand, AI_MCP_USAGE } from "../../cli/aiMcp";
+import { AI_MCP_USAGE } from "../../cli/aiMcpUsage";
 import { usageExamples } from "../../cli/usageReport";
 
 const options: OptionsCommandInterface = {
@@ -102,6 +102,8 @@ class AiMcp extends Command {
     if (opts?.dryRun) argv.push("--dry-run");
     if (opts?.json) argv.push("--json");
     if (opts?.cwd) argv.push("--cwd", opts.cwd);
+    // Chargé à l'exécution : `ai:mcp` tire le générateur (#1290).
+    const { runAiMcpCommand } = await import("../../cli/aiMcp");
     await this.terminate(await runAiMcpCommand(argv));
     return this;
   }

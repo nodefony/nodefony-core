@@ -24,6 +24,7 @@ import { renderStartPanel } from "./startPanel";
 // Les sept listes de choix ont disparu d'ici AVEC la section qui les recopiait :
 // l'aide les DÉRIVE désormais de la spec (`scaffold/help.ts`).
 import { capAllows, FRONTEND_CHOICES, getScaffoldSpec } from "./scaffold/spec";
+import { CREATE_TYPES } from "./scaffold/choices";
 import {
   findProjectRoot,
   listTargets,
@@ -76,17 +77,7 @@ import { isolatedGitEnv } from "./gitEnv";
  * boot kernel — cas nominal HORS projet : `npx nodefony create app mon-app`.
  */
 
-/** Types de scaffold disponibles. */
-export const CREATE_TYPES = [
-  "app",
-  "module",
-  "controller",
-  "service",
-  "front",
-  "entity",
-  "command",
-  "notification",
-] as const;
+export { CREATE_TYPES };
 export type TCreateType = (typeof CREATE_TYPES)[number];
 
 /**

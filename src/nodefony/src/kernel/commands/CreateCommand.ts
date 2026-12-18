@@ -1,14 +1,17 @@
 import Command, { OptionsCommandInterface } from "../../command/Command";
 import CliKernel from "../CliKernel";
-import { CREATE_TYPES, runCreateCommand } from "../../cli/create";
 // La SOURCE des choix, pas une copie : recopiée dans le texte d'aide, la liste
 // avait vieilli — `svelte` était servi par le générateur et absent de l'aide,
 // donc réputé non supporté par qui lit l'aide avant d'essayer.
+// Les listes vivent dans un fichier LÉGER : cette classe est construite à chaque
+// lancement du CLI, serveur compris, et le moteur de génération n'a rien à y faire
+// (#1290) — il n'est chargé qu'à l'exécution de `create`.
 import {
+  CREATE_TYPES,
   FRONTEND_CHOICES,
   LICENSE_CHOICES,
   PRESET_CHOICES,
-} from "../../cli/scaffold/spec";
+} from "../../cli/scaffold/choices";
 import { usageCatalog } from "../../cli/scaffold/help";
 import { usageExamples } from "../../cli/usageReport";
 
@@ -85,6 +88,7 @@ class Create extends Command {
 
   override async generate(): Promise<this> {
     // Même routeur que le fast-path — argv porte déjà type/name/options.
+    const { runCreateCommand } = await import("../../cli/create");
     await runCreateCommand(process.argv);
     return this;
   }

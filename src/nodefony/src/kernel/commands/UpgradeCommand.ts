@@ -1,6 +1,6 @@
 import Command, { OptionsCommandInterface } from "../../command/Command";
 import CliKernel from "../CliKernel";
-import { runUpgradeCommand, UPGRADE_USAGE } from "../../cli/upgrade";
+import { UPGRADE_USAGE } from "../../cli/upgradeUsage";
 import { usageExamples } from "../../cli/usageReport";
 
 const options: OptionsCommandInterface = {
@@ -71,6 +71,8 @@ class Upgrade extends Command {
     if (opts?.dryRun) argv.push("--dry-run");
     if (opts?.json) argv.push("--json");
     if (opts?.cwd) argv.push("--cwd", opts.cwd);
+    // Chargé à l'exécution : `upgrade` tire le générateur (#1290).
+    const { runUpgradeCommand } = await import("../../cli/upgrade");
     await this.terminate(await runUpgradeCommand(argv));
     return this;
   }
