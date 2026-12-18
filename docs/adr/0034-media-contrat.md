@@ -4552,7 +4552,18 @@ que ni BS.775 ni §4.5 ne définissent, la règle du surround étendue).
    faire à l'oreille.
 2. Lib : la tranche `music` à N canaux (point 2), les refus (point 3), les
    écoutes et envois par la descente (point 6) ; puis le fichier 5.1/7.1 de
-   la console.
+   la console. **Fait le 2026-12-18** : `createChannelStrip(…, { channels })`
+   — entrée, coupe-bas, intensité, égaliseur (même code que la stéréo),
+   pré-fader, fader, mute, chaque nœud à N canaux `explicit` `discrete` ;
+   balance, mono, nuit, diffusion et place refusées (`MediaPolicyError`,
+   message « à N canaux »), dialogue jusqu'à l'étape 3 ; `allows()` le dit
+   à l'interface ; une `voice` nommée est refusée (`channels`). Les prises
+   PFL/AFL de la tranche passent aussi par le repli. Côté graphe, une source
+   nommée sort à N canaux et garde sa disposition. Le conteneur NOMME
+   `"5.1"`/`"7.1"` une piste dont l'ordre des canaux est établi (celui de
+   Chromium) ; un ordre inconnu reste un nombre, replié. La tranche de la
+   console affiche un vu-mètre par canal en entrée et sa route au lieu de la
+   balance.
 3. Le casque (enceintes virtuelles, point 5), le dialogue (point 9) et la
    rotation (point 10).
 4. Docs : `api.md`, `MIGRATION.md`, skill ; budgets mesurés (`web`

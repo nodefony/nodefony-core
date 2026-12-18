@@ -85,7 +85,11 @@ export interface IContainerTrack {
   readonly label?: string;
   /** La langue telle que le fichier la dit (ISO 639-2 d'un `mdhd`, BCP 47 ailleurs). */
   readonly language?: string;
-  /** `"mono"`, `"stereo"`, ou le nombre de canaux. */
+  /**
+   * `"mono"`, `"stereo"`, `"5.1"` ou `"7.1"` (6 ou 8 canaux dans l'ordre de
+   * Chromium : une tranche multicanale, ADR D21), ou le nombre de canaux
+   * d'un ordre inconnu (replié).
+   */
   readonly layout: ChannelLayout;
   readonly channels: number;
   /** Fréquence décodée, en Hz (avant rééchantillonnage vers le contexte). */
@@ -665,8 +669,19 @@ export async function openContainerSource(
       node: out,
       ...(label === undefined ? {} : { label }),
       ...(language === undefined ? {} : { language }),
+      // Un ordre ÉTABLI (celui de Chromium) se NOMME : la console en fait une
+      // tranche multicanale (ADR D21, point 1) ; un ordre inconnu reste un
+      // nombre de canaux, replié.
       layout:
-        s.channels === 1 ? "mono" : s.channels === 2 ? "stereo" : s.channels,
+        s.channels === 1
+          ? "mono"
+          : s.channels === 2
+            ? "stereo"
+            : s.order === "chromium" && s.channels === 6
+              ? "5.1"
+              : s.order === "chromium" && s.channels === 8
+                ? "7.1"
+                : s.channels,
       channels: s.channels,
       sampleRate: s.rate,
       codec: s.cfg.codec,

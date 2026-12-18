@@ -97,6 +97,8 @@ describe.skipIf(!runnable)(
       source: "5.1" | "7.1",
       sequence: "blits" | "ebu",
       mode: "stereo" | "5.1" | "7.1",
+      /** Une `music` (sa tranche à N canaux) au fader `faderDb`, au lieu du `broadcast`. */
+      music: { faderDb: number } | null = null,
     ): Promise<IReadBack> => {
       if (chrome === null) throw new Error("Chrome n'est pas lancé");
       return chrome.evaluate<IReadBack>(
@@ -118,7 +120,10 @@ describe.skipIf(!runnable)(
           node.buffer = buffer;
           node.loop = true;
           node.start();
-          desk.addChannel("mire", { node, kind: "broadcast", layout: ${JSON.stringify(source)} });
+          const music = ${JSON.stringify(music)};
+          const ch = desk.addChannel("mire", { node, kind: music === null ? "broadcast" : "music", layout: ${JSON.stringify(source)} });
+          if (music !== null) ch.fader(music.faderDb);
+          const scale = music === null ? 1 : Math.pow(10, music.faderDb / 20);
           const out = await ctx.startRendering();
           // La matrice ATTENDUE, des fonctions pures : M[c][o].
           const M = Array.from({ length: n }, () => new Float64Array(outs));
@@ -142,6 +147,7 @@ describe.skipIf(!runnable)(
               const k = i % len;
               let want = 0;
               for (let c = 0; c < n; c++) want += M[c][o] * s.channels[c][k];
+              want *= scale;
               e = Math.max(e, Math.abs(y[i] - want));
               pe = Math.max(pe, Math.abs(want));
               ph = Math.max(ph, Math.abs(y[i]));
@@ -175,6 +181,12 @@ describe.skipIf(!runnable)(
     it("BLITS 5.1 sur un ampli 7.1, séquence 7.1 sur un ampli 5.1 : VBAP à l'azimut de chaque canal, LFE au LFE", async () => {
       check(await readBack("5.1", "blits", "7.1"), 8);
       check(await readBack("7.1", "ebu", "5.1"), 6);
+    }, 240_000);
+
+    it("une `music` 5.1 et 7.1 (sa tranche à N canaux, fader à −6 dB) : chaque canal à sa place, au niveau du fader", async () => {
+      check(await readBack("5.1", "blits", "5.1", { faderDb: -6 }), 6);
+      check(await readBack("7.1", "ebu", "5.1", { faderDb: -6 }), 6);
+      check(await readBack("5.1", "blits", "stereo", { faderDb: -6 }), 2);
     }, 240_000);
 
     it("BLITS 5.1 et séquence 7.1 en stéréo : le repli §4.5 (et sa règle étendue), LFE omis", async () => {

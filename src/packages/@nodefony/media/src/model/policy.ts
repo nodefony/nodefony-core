@@ -103,8 +103,11 @@ export function allows(kind: SourceKind, treatment: Treatment): boolean {
 export class MediaPolicyError extends Error {
   readonly kind: SourceKind;
   readonly treatment: Treatment;
-  constructor(kind: SourceKind, treatment: Treatment) {
-    super(`traitement « ${treatment} » interdit sur une source ${kind}`);
+  /** `channels` : refusé parce que la source a N canaux, pas pour son `kind` (ADR D21, point 3). */
+  constructor(kind: SourceKind, treatment: Treatment, channels?: number) {
+    super(
+      `traitement « ${treatment} » interdit sur une source ${kind}${channels === undefined ? "" : ` à ${channels} canaux`}`,
+    );
     this.name = "MediaPolicyError";
     this.kind = kind;
     this.treatment = treatment;

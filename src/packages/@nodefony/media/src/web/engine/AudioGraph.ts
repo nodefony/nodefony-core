@@ -127,7 +127,8 @@ export interface ISourceLayout {
    * Ce qui sort : `"stereo"` (défaut ; un mono est copié à gauche et à droite)
    * ou `"mono"` (somme normalisée `½(G + D)`, Web Audio API §4.2). Bascule
    * FRANCHE (`channelCount`) : pour un passage en fondu, le bouton mono de la
-   * tranche. Interdit sur `broadcast`.
+   * tranche. Interdit sur `broadcast`. Une source à disposition NOMMÉE
+   * (`"5.1"`, `"7.1"`, D21) sort à ses N canaux, et la garde (lecture seule).
    */
   output: ChannelLayout;
 }
@@ -486,10 +487,12 @@ export function createAudioGraph(
         };
       } else {
         // Sortie stéréo explicite : un mono y est copié à gauche et à droite.
+        // Une disposition NOMMÉE (D21) garde ses N canaux, sans mixage.
+        const named = spec.layout === "5.1" ? 6 : spec.layout === "7.1" ? 8 : 0;
         const out = ctx.createGain();
-        out.channelCount = 2;
+        out.channelCount = named === 0 ? 2 : named;
         out.channelCountMode = "explicit";
-        out.channelInterpretation = "speakers";
+        out.channelInterpretation = named === 0 ? "speakers" : "discrete";
         inlet = out;
         if (spec.layout === "mono") {
           // Déclaré mono : sommé ½(G + D) (Web Audio §4.2), puis recopié G/D.
@@ -500,7 +503,8 @@ export function createAudioGraph(
           raw.connect(sum).connect(out);
           inlet = sum;
         } else raw.connect(out);
-        let output: ChannelLayout = "stereo";
+        let output: ChannelLayout =
+          named === 0 ? "stereo" : (spec.layout ?? "stereo");
         source = {
           id,
           role: "source",
@@ -518,6 +522,11 @@ export function createAudioGraph(
               return output;
             },
             set output(next: ChannelLayout) {
+              // Multicanale : sa sortie EST sa disposition (D21, point 1).
+              if (named !== 0) {
+                if (next === output) return;
+                throw new MediaPolicyError(kind, "channels", named);
+              }
               if (next !== "mono" && next !== "stereo")
                 throw new MediaGraphError(
                   "unsupported",

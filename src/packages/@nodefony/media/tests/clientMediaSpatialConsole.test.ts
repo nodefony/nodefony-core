@@ -2036,10 +2036,11 @@ function program(
   layout: "5.1" | "7.1",
   seconds: number,
   id = "mire",
+  kind: SourceKind = "broadcast",
 ): IConsoleChannel {
   return s.desk.addChannel(id, {
     node: playerN(s.ctx, TONES[layout], seconds),
-    kind: "broadcast",
+    kind,
     layout,
   });
 }
@@ -2298,17 +2299,14 @@ describe("D21 — tranche multicanale : un `broadcast` 5.1 ou 7.1 dans la consol
     meters.remove();
   });
 
-  it("refus codés : une musique 5.1 (étape 2), une console sans placement ; rien n'est branché", async () => {
+  it("refus codés : une voix 5.1, une console sans placement ; rien n'est branché", async () => {
     await render(0.1, (s) => {
       expect(() => program(s, "5.1", 0.1, "film")).not.toThrow();
-      expect(() =>
-        s.desk.addChannel("musique", {
-          node: playerN(s.ctx, TONES["5.1"], 0.1),
-          kind: "music",
-          layout: "5.1",
-        }),
-      ).toThrow(MediaGraphError);
-      expect(s.graph.sources.map((x) => x.id)).toEqual(["film"]);
+      expect(() => program(s, "5.1", 0.1, "musique", "music")).not.toThrow();
+      expect(() => program(s, "5.1", 0.1, "voix", "voice")).toThrow(
+        MediaPolicyError,
+      );
+      expect(s.graph.sources.map((x) => x.id)).toEqual(["film", "musique"]);
     });
     await render(
       0.1,
@@ -2329,5 +2327,190 @@ describe("D21 — tranche multicanale : un `broadcast` 5.1 ou 7.1 dans la consol
       at(0.3, () => s.desk.removeChannel("mire"));
     });
     for (const c of x) expect(peak(c, 0.45)).toBe(0);
+  });
+});
+
+describe("D21 — tranche multicanale : une `music` 5.1 ou 7.1 (étape 2)", () => {
+  it("5.1 sur un ampli 5.1, tout à zéro : chaque canal à l'identique ; sa sortie garde sa disposition", async () => {
+    const seconds = 0.5;
+    let layout: unknown = null;
+    const x = await render(
+      seconds,
+      (s) => {
+        s.desk.listen(FIVE_ONE);
+        const m = program(s, "5.1", seconds, "film", "music");
+        layout = m.source.layout.output;
+        expect(() => {
+          m.source.layout.output = "stereo";
+        }).toThrow(MediaPolicyError);
+      },
+      { channels: 6 },
+    );
+    expect(layout).toBe("5.1");
+    const after = (c: Float32Array | undefined) =>
+      (c ?? new Float32Array(0)).subarray(Math.round(RISEN * SR));
+    TONES["5.1"].forEach((hz, c) => {
+      expect(
+        maxDifference(after(x[c]), after(sine(hz, -20, seconds, SR))),
+      ).toBeLessThan(SAME_MIX);
+    });
+  });
+
+  it("trim, coupe-bas, égaliseur et fader : chaque canal traité comme la gauche d'une tranche stéréo aux mêmes réglages", async () => {
+    const seconds = 0.6;
+    const settle = (ch: IConsoleChannel) => {
+      ch.gain(4);
+      ch.lowCut(true);
+      ch.eq({ lowDb: 9, midDb: -6, midHz: 400, highDb: 7 });
+      ch.fader(-5);
+    };
+    // Le même bruit large (une somme de raies) sur tous les canaux.
+    const tones = [60, 250, 1000, 4000, 9000];
+    const mix = (): Float32Array => {
+      const out = new Float32Array(Math.round(SR * seconds));
+      for (const hz of tones) {
+        const s1 = sine(hz, -26, seconds, SR);
+        for (let i = 0; i < out.length; i++)
+          out[i] = (out[i] ?? 0) + (s1[i] ?? 0);
+      }
+      return out;
+    };
+    const signal = mix();
+    const multi = await render(
+      seconds,
+      (s) => {
+        s.desk.listen(FIVE_ONE);
+        const buffer = s.ctx.createBuffer(6, signal.length, SR);
+        for (let c = 0; c < 6; c++) buffer.getChannelData(c).set(signal);
+        const node = s.ctx.createBufferSource();
+        node.buffer = buffer;
+        node.start();
+        settle(
+          s.desk.addChannel("film", { node, kind: "music", layout: "5.1" }),
+        );
+      },
+      { channels: 6 },
+    );
+    const ref = await render(seconds, (s) => {
+      settle(
+        s.desk.addChannel("st", {
+          node: player(s.ctx, signal, signal),
+          kind: "music",
+        }),
+      );
+    });
+    const after = (c: Float32Array | undefined) =>
+      (c ?? new Float32Array(0)).subarray(Math.round(RISEN * SR));
+    // Le traitement a bien agi (ce n'est pas l'identité)…
+    expect(maxDifference(after(ref[0]), after(signal))).toBeGreaterThan(1e-3);
+    // … et chaque canal (LFE compris : la tranche le traite comme les autres) est la gauche de la stéréo.
+    for (let c = 0; c < 6; c++)
+      expect(
+        maxDifference(after(multi[c]), after(ref[0])),
+        `canal ${c}`,
+      ).toBeLessThan(1e-6);
+  });
+
+  it("mute et retrait : tous les canaux se taisent", async () => {
+    const x = await render(
+      0.8,
+      (s, at) => {
+        s.desk.listen(FIVE_ONE);
+        const m = program(s, "5.1", 0.8, "film", "music");
+        at(0.3, () => m.mute(true));
+        at(0.45, () => m.mute(false));
+        at(0.6, () => s.desk.removeChannel("film"));
+      },
+      { channels: 6 },
+    );
+    for (const c of x) {
+      // Muet : le reste de la rampe (10 τ après le geste), sous −100 dB.
+      expect(db(rmsOf(c, 0.4, 0.45))).toBeLessThan(-100);
+      expect(peak(c, 0.75)).toBe(0);
+    }
+  });
+
+  it("refus codés : balance, mono, diffusion, place (étape 3) ; la tranche le dit par `allows`", async () => {
+    await render(0.1, (s) => {
+      const m = program(s, "5.1", 0.1, "film", "music");
+      for (const t of ["pan", "channels", "upmix", "placement"] as const)
+        expect(m.allows(t)).toBe(false);
+      expect(m.allows("insert")).toBe(true);
+      expect(m.allows("ducking")).toBe(true);
+      const code = (fn: () => void): string | undefined => {
+        try {
+          fn();
+          return undefined;
+        } catch (e) {
+          return e instanceof MediaPolicyError ? e.treatment : String(e);
+        }
+      };
+      expect(code(() => m.pan(0.3))).toBe("pan");
+      expect(code(() => m.mono(true))).toBe("channels");
+      expect(code(() => m.diffuse("all"))).toBe("upmix");
+      expect(code(() => m.place({ azimuth: 30 }))).toBe("placement");
+      // La tranche elle-même : nuit et dialogue (étape 3) aussi.
+      const strip = createChannelStrip(s.ctx, "music", { channels: 6 });
+      expect(code(() => strip.night(true))).toBe("channels");
+      expect(code(() => strip.dialogue(true))).toBe("channels");
+      expect(code(() => strip.pan(-1))).toBe("channels");
+      expect(() => strip.night(false)).not.toThrow();
+    });
+  });
+
+  it("solo PFL, envoi auxiliaire et enregistrement : le repli stéréo d'une music 7.1, même sur un ampli 7.1", async () => {
+    const half = -20 + db(HALF);
+    const solo = await render(0.5, (s) => {
+      s.desk.listen(SEVEN_ONE);
+      program(s, "7.1", 0.5, "film", "music").solo(true);
+    });
+    expect(live(solo)).toEqual([0, 1]);
+    expect(toneDb(solo[0], 300)).toBeCloseTo(-20, 2);
+    expect(toneDb(solo[0], 700)).toBeCloseTo(half, 2);
+    expect(toneDb(solo[1], 1500)).toBeCloseTo(half, 2);
+    const aux = await render(0.5, (s) => {
+      s.desk.listen(SEVEN_ONE);
+      const a = s.desk.addAux("x");
+      const m = program(s, "7.1", 0.5, "film", "music");
+      m.send("x", { db: 0 });
+      s.graph.disconnect(s.desk.master, s.graph.speakers);
+      a.output.connect(s.ctx.destination);
+    });
+    expect(live(aux, 0.3)).toEqual([0, 1]);
+    expect(toneDb(aux[0], 900)).toBeCloseTo(half, 2);
+    expect(toneDb(aux[1], 1100)).toBeCloseTo(half, 2);
+    const rec = await render(0.5, (s) => {
+      s.desk.listen(SEVEN_ONE);
+      program(s, "7.1", 0.5, "film", "music");
+      recording(s);
+    });
+    expect(live(rec, 0.3)).toEqual([0, 1]);
+    expect(toneDb(rec[0], 1300)).toBeCloseTo(half, 2);
+    expect(toneDb(rec[1], 500)).toBeCloseTo(-20, 2);
+  });
+
+  it("stéréo → 5.1 → 7.1 → stéréo sous un fader qui bouge : aucune discontinuité (D5)", async () => {
+    const x = await render(1, (s, at) => {
+      const m = s.desk.addChannel("film", {
+        node: playerN(
+          s.ctx,
+          Array.from({ length: 6 }, () => 1000),
+          1,
+        ),
+        kind: "music",
+        layout: "5.1",
+      });
+      at(0.2, () => m.fader(-8));
+      at(0.25, () => s.desk.listen(FIVE_ONE));
+      at(0.5, () => s.desk.listen(SEVEN_ONE));
+      at(0.6, () => m.eq({ highDb: 6 }));
+      at(0.75, () => s.desk.listen(STEREO));
+    });
+    const sineCurve = (amp: number) => amp * ((2 * Math.PI * 1000) / SR) ** 2;
+    for (const c of x) {
+      const amp = peak(c);
+      if (amp < 1e-4) continue;
+      expect(curve(c, SETTLED) / sineCurve(amp)).toBeLessThanOrEqual(1.44);
+    }
   });
 });

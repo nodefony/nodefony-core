@@ -126,6 +126,18 @@ import { monitorSource } from "./SoloLogic";
 import type { MonitorSource, SoloMode } from "./SoloLogic";
 
 export const MASTER_BUS = "master";
+/**
+ * Ce qu'une tranche multicanale refuse (ADR D21, point 3) — balance, mono,
+ * diffusion d'une stéréo, rendu binaural d'un point — et, jusqu'à l'étape 3,
+ * sa place (la rotation d'ensemble, point 10).
+ */
+const MULTICHANNEL_REFUSED: ReadonlySet<Treatment> = new Set<Treatment>([
+  "pan",
+  "channels",
+  "upmix",
+  "spatial",
+  "placement",
+]);
 export const SOLO_BUS = "solo";
 /** Le point d'écoute d'une entrée avant de la prendre (`audition`), vu par le moniteur. */
 const AUDITION = "ecoute";
@@ -1080,17 +1092,20 @@ export function createConsole(
       const named: SpeakerLayoutName | null =
         spec.layout === "5.1" || spec.layout === "7.1" ? spec.layout : null;
       if (named !== null && kit === null) throw unplaced();
-      if (named !== null && spec.kind !== "broadcast")
-        throw new MediaGraphError(
-          "unsupported",
-          "tranche multicanale : un `broadcast` pour l'instant (D21, étape 2 : la musique)",
-        );
+      // Une voix est un point, pas une scène : une voix multicanale n'a pas de sens.
+      if (named !== null && spec.kind === "voice")
+        throw new MediaPolicyError("voice", "channels");
       const source = graph.attachSource(id, spec);
       const { kind } = source;
       const locked = kind === "broadcast";
       const strip = locked
         ? null
-        : makeStrip(ctx, kind, { faderMaxDb: FADER_MAX_DB });
+        : makeStrip(ctx, kind, {
+            faderMaxDb: FADER_MAX_DB,
+            ...(named === null || kit === null
+              ? {}
+              : { channels: kit.layoutChannels(named) }),
+          });
       if (strip !== null) strips.set(id, strip);
       /**
        * Programme protégé : son niveau (fader), puis son mute — et rien
@@ -1152,12 +1167,13 @@ export function createConsole(
       const tap: Record<SoloMode, IOutlet> = {
         pfl: {
           id: `${id}:pfl`,
-          output: strip === null ? fold(source.output) : strip.preFader,
+          output: fold(strip === null ? source.output : strip.preFader),
         },
         afl: {
           id: `${id}:afl`,
-          output:
-            strip === null ? fold(level ?? source.output) : strip.postFader,
+          output: fold(
+            strip === null ? (level ?? source.output) : strip.postFader,
+          ),
         },
       };
       taps.set(id, tap);
@@ -1186,6 +1202,12 @@ export function createConsole(
       const need = (treatment: Treatment): IChannelStrip => {
         if (strip === null || !allows(kind, treatment))
           throw new MediaPolicyError(kind, treatment);
+        if (named !== null && MULTICHANNEL_REFUSED.has(treatment))
+          throw new MediaPolicyError(
+            kind,
+            treatment,
+            kit?.layoutChannels(named),
+          );
         return strip;
       };
       /** Ce qui part vers les bus : `out`, ou l'étage de placement qui le suit. */
@@ -1440,7 +1462,9 @@ export function createConsole(
         meterIn: strip === null ? source.output : strip.input,
         meterOut: out.output,
         state,
-        allows: (treatment) => allows(kind, treatment),
+        allows: (treatment) =>
+          allows(kind, treatment) &&
+          !(named !== null && MULTICHANNEL_REFUSED.has(treatment)),
         gain(db) {
           const s = need("gain");
           s.gain(db);

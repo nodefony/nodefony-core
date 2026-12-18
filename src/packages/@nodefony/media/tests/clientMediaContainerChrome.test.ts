@@ -531,22 +531,30 @@ describe.skipIf(!runnable)(
     it.each(["flac", "pcm", "opus", "aac"])(
       "%s en 5.1 et 7.1 : chaque canal du nœud est celui de l'ordre de Chromium",
       async (codec) => {
-        const r = await run<{ order: string[]; first: number[][] }>(`
+        const r = await run<{
+          order: string[];
+          layout: string[];
+          first: number[][];
+        }>(`
           const order = [];
+          const layout = [];
           const first = [];
           for (const n of [6, 8]) {
             const ctx = offline(n === 6 ? 2.4 : 3, 48000, n);
             const src = await open("order" + n + "-${codec}.mp4", ctx);
             order.push(src.tracks[0].order);
+            layout.push(String(src.tracks[0].layout));
             wire(ctx, src);
             src.play();
             const { channels } = await render(ctx, src);
             // L'instant (s, au dixième) de la salve de chaque canal.
             first.push(channels.map((c) => Math.round(c.findIndex((v) => Math.abs(v) > 0.05) / 4800) / 10));
           }
-          return { order, first };
+          return { order, layout, first };
         `);
         expect(r.order).toEqual(["chromium", "chromium"]);
+        // Ordre établi : la disposition est NOMMÉE (tranche multicanale, D21).
+        expect(r.layout).toEqual(["5.1", "7.1"]);
         // ffmpeg écrit 5.1 = FL FR FC LFE BL BR et 7.1 = FL FR FC LFE BL BR
         // SL SR ; Chromium : L R C LFE (S|B)L (S|B)R et L R C LFE BL BR SL SR —
         // le canal c du nœud porte la salve du canal c (0,3 s × (c + 1)).
