@@ -237,7 +237,7 @@ critère.
 
 ⚠️ **La table des portes est une COPIE** — sa source vit dans le produit, en
 TypeScript, derrière une frontière de paquets qu'un banc en JavaScript pur ne franchit
-pas. Son auto-contrôle la **confronte** au source (`engine.ts`) plutôt que de la
+pas. Son auto-contrôle la **confronte** au source (`frontendParams.ts`) plutôt que de la
 relire : ajouter un moteur au produit sans l'ajouter ici fait TOMBER le contrôle.
 
 ⚠️ **Ce changement touche aussi la tâche 3**, dont c'était la sonde `code` statique :

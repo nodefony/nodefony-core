@@ -388,7 +388,7 @@ cas(
   const ici = path.dirname(fileURLToPath(import.meta.url));
   const engine = path.resolve(
     ici,
-    "../../../../../src/nodefony/src/cli/scaffold/engine.ts",
+    "../../../../../src/nodefony/src/cli/scaffold/frontendParams.ts",
   );
   if (!existsSync(engine)) {
     // Skill livré par npm sans le checkout : le DIRE, jamais compter vert.
