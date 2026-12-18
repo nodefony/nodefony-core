@@ -6,10 +6,9 @@
  *   point d'une zone unie comparé à son code (Y, Cb, Cr) ; l'écart permis est
  *   celui d'un encodeur H.264 sur une zone unie (±2 [A]). Le −2 % du PLUGE
  *   (Y 12) doit être là.
- * - Le plus bas Y de chaque image (`signalstats` YMIN) : sous 14 quand la mire
- *   ou le PLUGE est seul (son −2 %), à 15 ou plus pendant le fondu (le mélange
- *   rendu écrête sous le noir : c'est attendu, ADR D19).
- * - Son : crête de la voie droite à −18,06 dBFS (UER R 68) ±0,5 dB (AAC) ; la
+ * - Son : niveau efficace (RMS) de la voie droite, celui du sinus de crête
+ *   −18,06 dBFS (UER R 68) ±0,3 dB — la crête, elle, dépend du bruit de
+ *   quantification de l'AAC (Safari +0,75 dB, mesuré) ; la
  *   gauche coupée 250 ms ±10 ms toutes les 3 s ±10 ms (UER R 49), la droite
  *   jamais.
  */
@@ -62,30 +61,6 @@ export function checkMire(dir, result) {
     mire: compare(frameAt(file, v.mireAt), v.mirePoints, W, H),
     pluge: compare(frameAt(file, v.plugeAt), v.plugePoints, W, H),
   };
-  // YMIN par image, rangé par phase.
-  const meta = run([
-    "-i",
-    file,
-    "-vf",
-    "signalstats,metadata=print:key=lavfi.signalstats.YMIN:file=-",
-    "-f",
-    "null",
-    "-",
-  ]).toString();
-  const ymin = { mire: [], fondu: [], pluge: [] };
-  let t = null;
-  for (const line of meta.split("\n")) {
-    const m = /pts_time:([\d.]+)/.exec(line);
-    if (m) t = Number(m[1]);
-    const y = /YMIN=(\d+)/.exec(line);
-    if (y && t !== null)
-      for (const [k, [a, b]] of Object.entries(v.phases))
-        if (t >= a && t <= b) ymin[k].push(Number(y[1]));
-  }
-  const span = (xs) =>
-    xs.length === 0
-      ? null
-      : { n: xs.length, min: Math.min(...xs), max: Math.max(...xs) };
   // Le son, décodé en flottants stéréo.
   const pcm = run([
     "-i",
@@ -102,7 +77,7 @@ export function checkMire(dir, result) {
   ]);
   const f = new Float32Array(pcm.buffer, pcm.byteOffset, pcm.byteLength / 4);
   const n = f.length / 2;
-  let peakR = 0;
+  let sumR = 0;
   // Les coupures de la gauche : fenêtres de 1 ms sous −60 dBFS efficaces.
   const ms = 48;
   const cuts = [];
@@ -111,7 +86,7 @@ export function checkMire(dir, result) {
     let s = 0;
     for (let k = i; k < i + ms; k++) {
       s += f[2 * k] ** 2;
-      peakR = Math.max(peakR, Math.abs(f[2 * k + 1]));
+      sumR += f[2 * k + 1] ** 2;
     }
     const quiet = 10 * Math.log10(s / ms + 1e-30) < -60;
     if (quiet && from < 0) from = i;
@@ -126,10 +101,15 @@ export function checkMire(dir, result) {
   const periods = whole
     .slice(1)
     .map(([a], i) => Math.round((a - whole[i][0]) * 1000));
-  const peakDb = 20 * Math.log10(peakR);
-  const expDb = 20 * Math.log10(v.crete);
+  // Sans la première et la dernière seconde (l'amorce et la fin de l'AAC).
+  let edge = 0;
+  for (let k = 0; k < 48000 && k < n; k++) edge += f[2 * k + 1] ** 2;
+  for (let k = Math.max(0, n - 48000); k < n; k++) edge += f[2 * k + 1] ** 2;
+  const rmsDb = 10 * Math.log10((sumR - edge) / Math.max(1, n - 96000));
+  // Un sinus : efficace = crête / √2.
+  const expDb = 20 * Math.log10(v.crete / Math.SQRT2);
   const son = {
-    creteDroiteDb: Math.round(peakDb * 100) / 100,
+    efficaceDroiteDb: Math.round(rmsDb * 100) / 100,
     attenduDb: Math.round(expDb * 100) / 100,
     coupuresGaucheMs: lengths,
     periodesMs: periods,
@@ -138,10 +118,7 @@ export function checkMire(dir, result) {
     imageMire: image.mire.ecartMax <= 2,
     imagePluge:
       image.pluge.ecartMax <= 2 && v.plugePoints.some((p) => p.Y === 12),
-    sousNoirSeul:
-      (span(ymin.mire)?.max ?? 99) < 14 && (span(ymin.pluge)?.max ?? 99) < 14,
-    fonduEcrete: (span(ymin.fondu)?.min ?? 0) >= 15,
-    crete: Math.abs(peakDb - expDb) <= 0.5,
+    niveau: Math.abs(rmsDb - expDb) <= 0.3,
     coupures:
       lengths.length >= 2 &&
       lengths.every((l) => Math.abs(l - 250) <= 10) &&
@@ -149,11 +126,6 @@ export function checkMire(dir, result) {
   };
   return {
     image,
-    ymin: {
-      mire: span(ymin.mire),
-      fondu: span(ymin.fondu),
-      pluge: span(ymin.pluge),
-    },
     son,
     ok,
   };

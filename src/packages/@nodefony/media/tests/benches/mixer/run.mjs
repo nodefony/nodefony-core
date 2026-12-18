@@ -70,9 +70,15 @@ const BENCHES = {
   // onglet ouvert devant à mi-parcours. La durée (`s=`) s'ajoute au délai.
   horloge: { q: "s=120", timeoutS: 30, real: true, hide: true },
   // ADR D19 : la mire et le PLUGE exacts à la sortie, puis relus dans la prise.
-  mire: { q: "worker=1,worker=0", timeoutS: 40, check: checkMire },
+  mire: {
+    q: "worker=1,worker=0,worker=1&debut=fondu,worker=0&debut=fondu",
+    timeoutS: 40,
+    check: checkMire,
+  },
   // Diagnostic D19 : l'encodeur H.264 garde-t-il le sous-noir (PLUGE) ?
   noirenc: { q: "", timeoutS: 30 },
+  // Diagnostic D19 : le contournement (un codeur neuf), sa description.
+  noirfix: { q: "", timeoutS: 60 },
 };
 
 const { values, positionals } = parseArgs({

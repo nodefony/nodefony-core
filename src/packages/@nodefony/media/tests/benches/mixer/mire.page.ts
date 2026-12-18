@@ -9,7 +9,9 @@
 //   déposé au lanceur (`PUT /upload/`), qui le relit par ffmpeg
 //   (`mire.check.mjs`) aux points que cette page lui donne.
 //
-// Requête : worker=0 (mélangeur dans la page).
+// Requête : worker=0 (mélangeur dans la page) ; debut=fondu : la prise
+// commence PENDANT un fondu (des images dessinées d'abord), puis le PLUGE
+// seul, un fondu retour, la mire seule.
 import { colorBars, lineup, pluge } from "#media/generate";
 import type { IYuvImage } from "#media/generate";
 import { createMp4Capture, memorySink } from "#media/web/capture";
@@ -138,26 +140,51 @@ start(async () => {
     video: mixer.output,
     videoBitrate: 8_000_000,
   });
+  const fromFade = query.get("debut") === "fondu";
+  mixer.setDuration(2);
+  if (fromFade) {
+    // Mire → PLUGE en cours : la prise commence sur des images dessinées.
+    await wait(1000);
+    mixer.auto();
+    await wait(500);
+  }
   await rec.start();
   player.start();
   const t0 = performance.now();
   const at = (): number => Math.round(performance.now() - t0) / 1000;
 
-  const P: Record<string, unknown> = { worker: mixer.inWorker, api: mixer.api };
-  await wait(2000);
-  P.mireSortie = await grab(bars);
-  await wait(2000);
-  const fade0 = at();
-  mixer.setDuration(2);
-  mixer.auto();
-  await wait(1000);
-  P.fonduSortie = await grab(null);
-  await wait(1200);
-  const fade1 = at();
-  await wait(2000);
-  P.plugeSortie = await grab(plugeImg);
-  await wait(1500);
-  const end = at();
+  const P: Record<string, unknown> = {
+    worker: mixer.inWorker,
+    api: mixer.api,
+    debut: fromFade ? "fondu" : "mire",
+  };
+  let mireAt: number;
+  let plugeAt: number;
+  if (!fromFade) {
+    await wait(2000);
+    mireAt = at();
+    P.mireSortie = await grab(bars);
+    await wait(2000);
+    mixer.auto();
+    await wait(1000);
+    P.fonduSortie = await grab(null);
+    await wait(3200);
+    plugeAt = at();
+    P.plugeSortie = await grab(plugeImg);
+    await wait(1500);
+  } else {
+    await wait(500);
+    P.fonduSortie = await grab(null);
+    await wait(3000);
+    plugeAt = at();
+    P.plugeSortie = await grab(plugeImg);
+    await wait(500);
+    mixer.auto();
+    await wait(4200);
+    mireAt = at();
+    P.mireSortie = await grab(bars);
+    await wait(1500);
+  }
   P.stats = await mixer.stats();
   const r = await rec.stop();
   player.stop();
@@ -169,7 +196,7 @@ start(async () => {
     sautees: r.droppedFrames,
     codecs: [r.videoCodec, r.audioCodec],
   };
-  const name = `mire-${query.get("worker") === "0" ? "page" : "worker"}-${navigator.userAgent.includes("Chrome") ? "chrome" : "safari"}.mp4`;
+  const name = `mire-${query.get("worker") === "0" ? "page" : "worker"}${fromFade ? "-fondu" : ""}-${navigator.userAgent.includes("Chrome") ? "chrome" : "safari"}.mp4`;
   const put = await fetch(`/upload/${name}`, {
     method: "PUT",
     body: sink.blob(),
@@ -177,13 +204,8 @@ start(async () => {
   P.fichier = put.ok ? name : `dépôt refusé (${String(put.status)})`;
   // Ce que le lanceur vérifie dans le fichier (temps depuis le départ de la prise, s).
   P.verifier = {
-    phases: {
-      mire: [0.5, fade0 - 0.2],
-      fondu: [fade0 + 0.3, fade1 - 0.5],
-      pluge: [fade1 + 0.5, end - 0.3],
-    },
-    mireAt: 2,
-    plugeAt: Math.round((fade1 + end) * 50) / 100,
+    mireAt,
+    plugeAt,
     mirePoints: flatPoints(bars, 4),
     plugePoints: flatPoints(plugeImg, 2),
     crete: tone.crest,

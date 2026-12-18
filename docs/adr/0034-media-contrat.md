@@ -4339,6 +4339,33 @@ régisseurs son et image s'en servent). Veille du même jour, textes lus :
   « chaîne HDR » (BT.2100 du mélangeur au fichier), dont la mire BT.2111
   serait la première pièce ; non décidé.
 
+- **Mesuré au banc « mire »** (`benches/mixer/mire.page.ts`, 2026-12-18 ;
+  Chrome 159 et Safari 27.2, macOS, mélangeur dans le Worker) : à la sortie
+  du mélangeur, la mire et le PLUGE sont identiques octet pour octet à
+  `colorBars` / `pluge` ; dans la prise MP4, écart de 1 code au plus sur
+  la mire, 2 sur le PLUGE (dont le −2 %, Y 12), son à ±0,1 dB de son niveau
+  efficace. Le banc a trouvé trois défauts :
+  - un lecteur qui arrive (une prise lancée sur une source immobile) ne
+    recevait rien jusqu'au changement suivant — il reçoit l'image tenue ;
+  - après un fondu, la première image en passage direct sortait comme une
+    répétition, que l'enregistreur ignore — une image jamais sortie sort
+    pour tous ;
+  - l'encodeur H.264 MATÉRIEL de Chrome (macOS) qui a reçu une image RGB y
+    convertit les images I420 suivantes : le sous-noir est écrêté (Y 12 →
+    16), et pas seulement pour la mire, pour toute source en passage direct
+    après un dessin. L'encodeur logiciel et Safari restent exacts (bancs
+    `noirenc`, `noirfix`, page autonome hors de la lib). Contournement dans
+    l'enregistreur : une image YUV après une image RGB part dans un
+    encodeur NEUF (l'ancien finit de rendre, la piste reste dans l'ordre) —
+    une image clé par passage du dessin au passage direct. Ticket Chromium
+    à déposer par l'auteur ; contournement à garder tant qu'il n'est pas
+    corrigé.
+- **Hors de ce chantier, constaté** : dans Safari 27.2, une prise du
+  mélangeur dans la PAGE (`worker: false`, le repli) fait tomber la page,
+  mire ou non (banc `mixer`, `worker=0&rec=1`) — la signature de WebKit
+  #335907 (SIGILL dans `SharedVideoFrameWriter::writeBuffer`). Le Worker,
+  chemin par défaut, n'est pas touché. À reprendre à part.
+
 ### D20 — Forme d'onde et vecteurscope dans le master image [principe validé par l'auteur le 2026-12-18 ; à faire APRÈS la migration de la lib dans le core — l'idée est gardée ici]
 
 **Le besoin.** Une mire (D19) ne sert qu'avec des appareils pour la lire. En

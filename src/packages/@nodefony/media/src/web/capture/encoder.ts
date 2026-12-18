@@ -272,6 +272,13 @@ export function createEncoderCore(
   let outputMs = 0;
   let restartMs = -Infinity;
   let restarts = 0;
+  /** La dernière image donnée était RGB (dessinée) ; `null` : aucune encore. */
+  let lastRgb: boolean | null = null;
+  /** Encodeurs remplacés qui finissent de rendre : les sorties du neuf attendent derrière. */
+  let draining = 0;
+  const waiting: [EncodedVideoChunk, EncodedVideoChunkMetadata | undefined][] =
+    [];
+  let drained: Promise<unknown> = Promise.resolve();
   let held: Omit<ISample, "trackId" | "duration"> | null = null;
   let frames = 0;
   let dropped = 0;
@@ -539,13 +546,50 @@ export function createEncoderCore(
     tell();
   };
 
-  /** Un encodeur vidéo neuf, à la configuration de départ. */
+  /**
+   * Un encodeur vidéo neuf, à la configuration de départ. Pendant qu'un
+   * encodeur remplacé finit de rendre (`renew`), les sorties du neuf
+   * attendent : la piste reste dans l'ordre. L'erreur d'un remplacé ne
+   * relance rien (ses images non rendues sont comptées perdues à l'arrêt).
+   */
   const openVideo = (config: VideoEncoderConfig): void => {
-    videoEncoder = new VideoEncoder({
-      output: onVideoChunk,
-      error: onVideoError,
+    const encoder: VideoEncoder = new VideoEncoder({
+      output: (chunk, meta) => {
+        if (encoder === videoEncoder && draining > 0)
+          waiting.push([chunk, meta]);
+        else onVideoChunk(chunk, meta);
+      },
+      error: (e) => {
+        if (encoder === videoEncoder) onVideoError(e);
+      },
     });
-    videoEncoder.configure(config);
+    encoder.configure(config);
+    videoEncoder = encoder;
+  };
+  /**
+   * Une image YUV après une image RGB (le passage direct après un fondu
+   * dessiné) : un encodeur NEUF la reçoit, l'ancien finit de rendre les
+   * siennes. L'encodeur matériel de Chrome (macOS, VideoToolbox) qui a reçu
+   * une image RGB garde son espace (sRGB, plage complète) et y convertit les
+   * images YUV suivantes : le sous-noir est écrêté (PLUGE −2 %, Y 12 → 16),
+   * alors que l'encodeur logiciel et Safari les gardent exactes — mesuré
+   * (Chrome 159, bancs `noirenc`, `noirfix`, `mire`), ticket Chromium. Le
+   * coût : une image clé à chaque passage du dessin au passage direct.
+   */
+  const renew = (): void => {
+    const old = videoEncoder;
+    if (old === null || start.video === null) return;
+    draining++;
+    openVideo(start.video);
+    lastKeyUs = -Infinity;
+    const retire = (): void => {
+      if (old.state !== "closed") old.close();
+      draining--;
+      if (draining > 0) return;
+      const ready = waiting.splice(0);
+      if (failed === null) for (const [c, m] of ready) onVideoChunk(c, m);
+    };
+    drained = Promise.all([drained, old.flush().then(retire, retire)]);
   };
   /**
    * Relance l'encodeur vidéo : l'ancien est fermé (ses images en attente
@@ -683,6 +727,10 @@ export function createEncoderCore(
       }
       const out = new VideoFrame(image, { timestamp });
       frame.close();
+      // Les formats RGB de WebCodecs (`VideoPixelFormat`) : une image dessinée.
+      const rgb = /^(RGB|BGR)/.test(out.format ?? "");
+      if (lastRgb === true && !rgb) renew();
+      lastRgb = rgb;
       lastImage?.close();
       lastImage = out.clone();
       still = null;
@@ -759,6 +807,8 @@ export function createEncoderCore(
       try {
         await audioEncoder.flush();
         await videoEncoder?.flush();
+        // Les remplacés finissent ; les sorties du dernier, en attente, partent.
+        await drained;
       } catch (e) {
         fail(e instanceof Error ? e : new CaptureError("encoder"));
       }
