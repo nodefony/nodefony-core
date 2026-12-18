@@ -168,10 +168,38 @@ interface IScene {
 }
 
 /** Rend une console à `channels` canaux ; `build` la règle et programme ses gestes. */
+/**
+ * Fait `make` sous un `AudioContext` qui EST l'`OfflineAudioContext` : la
+ * console créée là se croit en temps réel (elle lit `AudioContext` à sa
+ * création, et arme ses minuteurs). Le global est rendu AUSSITÔT : un rendu
+ * hors ligne fait ensuite dans le même test reste hors ligne. (Laissé en
+ * place jusqu'à la fin du test, il faisait d'un rendu « hors ligne » un rendu
+ * à minuteurs du mur, sans horloge capturée : son résultat dépendait de la
+ * charge de la machine.)
+ */
+function asRealtime<R>(make: () => R): R {
+  const had = Object.getOwnPropertyDescriptor(globalThis, "AudioContext");
+  Object.defineProperty(globalThis, "AudioContext", {
+    value: OfflineAudioContext,
+    configurable: true,
+    writable: true,
+  });
+  try {
+    return make();
+  } finally {
+    if (had === undefined) Reflect.deleteProperty(globalThis, "AudioContext");
+    else Object.defineProperty(globalThis, "AudioContext", had);
+  }
+}
+
 function render(
   seconds: number,
   build: (scene: IScene, at: At) => void,
-  options: { channels?: number; kit?: boolean | ISpatialKit } = {},
+  options: {
+    channels?: number;
+    kit?: boolean | ISpatialKit;
+    live?: boolean;
+  } = {},
 ): Promise<Float32Array[]> {
   return renderScene((at) => {
     const ctx = new OfflineAudioContext(
@@ -180,17 +208,19 @@ function render(
       SR,
     );
     const graph = createAudioGraph(ctx);
-    const desk = createConsole(
-      graph,
-      options.kit === false
-        ? {}
-        : {
-            spatial:
-              options.kit === true || options.kit === undefined
-                ? consolePlacement
-                : options.kit,
-          },
-    );
+    const make = () =>
+      createConsole(
+        graph,
+        options.kit === false
+          ? {}
+          : {
+              spatial:
+                options.kit === true || options.kit === undefined
+                  ? consolePlacement
+                  : options.kit,
+            },
+      );
+    const desk = options.live === true ? asRealtime(make) : make();
     build(
       {
         ctx,
@@ -302,7 +332,6 @@ function renderLive(
   build: (scene: IScene, at: At, clock: IClock) => void,
   options: { channels?: number } = {},
 ): Promise<Float32Array[]> {
-  vi.stubGlobal("AudioContext", OfflineAudioContext);
   return render(
     seconds,
     (scene, at) => {
@@ -314,7 +343,7 @@ function renderLive(
         build(scene, timed, clock);
       });
     },
-    options,
+    { ...options, live: true },
   );
 }
 
@@ -1421,6 +1450,14 @@ describe("console spatialisée — enregistrement : le mix tel qu'en mode stér�
         ).toBeLessThanOrEqual(1.1);
       }
     }
+  });
+
+  it("un rendu « temps réel » simulé rend le global `AudioContext` aussitôt : le rendu hors ligne d'après reste hors ligne", async () => {
+    const before = Object.getOwnPropertyDescriptor(globalThis, "AudioContext");
+    await renderLive(0.1, () => undefined);
+    expect(Object.getOwnPropertyDescriptor(globalThis, "AudioContext")).toEqual(
+      before,
+    );
   });
 
   it("REC hors stéréo ≡ REC d'une console restée en stéréo, sous les gestes (fader et mute des bus, tranches, assignations, ajouts et retraits, solos)", async () => {

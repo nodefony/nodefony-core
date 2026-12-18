@@ -694,6 +694,19 @@ describe.skipIf(!runnable)(
       { timeout: 40_000 },
       async () => {
         const stallMs = 3000;
+        // La panne est armée AVANT la lecture, à partir du 2e segment : le
+        // lecteur n'a jamais plus d'un segment (2 s) en tampon. Armée après la
+        // première image, elle laissait jouer jusqu'à 10 s de tampon sous
+        // charge — assez pour que Chrome sans écran, qui cessait alors de
+        // présenter les images, fasse parler la règle « le temps avance sans
+        // image » (`no-picture`, même seuil) avant `stalled`. Ici, ce temps
+        // sans image est borné à 2 s < `stallMs`.
+        if (bench !== null)
+          bench.fault = {
+            kind: "hang",
+            until: performance.now() + 60_000,
+            fromSegment: 1,
+          };
         await start({
           source: { url: url("/vod/master.m3u8"), live: false },
           stallMs,
@@ -719,8 +732,6 @@ describe.skipIf(!runnable)(
           },
         });
         await until("première image", (x) => x.firstFrameMs !== null, 5000);
-        if (bench !== null)
-          bench.fault = { kind: "hang", until: performance.now() + 60_000 };
         const s = await until(
           "`stalled`",
           (x) =>
