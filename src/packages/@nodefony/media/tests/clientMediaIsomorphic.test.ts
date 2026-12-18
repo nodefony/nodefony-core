@@ -369,10 +369,10 @@ const ZONES: {
   },
   {
     // Le temps de la régie (D18) : de la lib, la seule horloge du graphe.
-    name: "media/web/regie",
-    files: () => filesOf(path.join("web", "regie")),
-    inside: ["web/regie"],
-    packages: { "../engine/clock": "web/regie/regie.ts" },
+    name: "media/web/clock",
+    files: () => filesOf(path.join("web", "clock")),
+    inside: ["web/clock"],
+    packages: { "../engine/clock": "web/clock/clock.ts" },
   },
   {
     // Le Web Component : le moteur, rien d'autre.
@@ -392,7 +392,7 @@ const ZONES: {
           !show(f).startsWith("web/capture/") &&
           !show(f).startsWith("web/container/") &&
           !show(f).startsWith("web/mixer/") &&
-          !show(f).startsWith("web/regie/"),
+          !show(f).startsWith("web/clock/"),
       ),
     // Le code publié ne tire pas les aides de test (`web/testing`).
     inside: ["web/console", "web/engine", "web/nodefony", "web/ui", "model"],
@@ -827,7 +827,7 @@ const ENTRY_FILES = [
   "web/capture/index.ts",
   "web/container/index.ts",
   "web/mixer/index.ts",
-  "web/regie/index.ts",
+  "web/clock/index.ts",
   "web/testing/index.ts",
   "generate/index.ts",
   "server/index.ts",

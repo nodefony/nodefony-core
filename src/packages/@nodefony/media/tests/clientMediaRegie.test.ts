@@ -10,8 +10,8 @@ import {
   REVERT_MS,
   WARMUP_MS,
   timecodeOf,
-} from "../src/web/regie";
-import type { IRegie, IRegieOptions } from "../src/web/regie";
+} from "../src/web/clock";
+import type { IRegie, IRegieOptions } from "../src/web/clock";
 
 /** Un faux contexte : la trame sortie avance avec `performance`, à la dérive près. */
 class FakeCtx {

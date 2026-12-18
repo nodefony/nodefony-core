@@ -47,7 +47,7 @@ export interface IRegieClock {
   invalidate(): void;
   /**
    * L'instant `performance` du dernier relevé (ms), NaN avant le premier : un
-   * relevé neuf se voit à ce qu'il change (le temps de régie, `web/regie`).
+   * relevé neuf se voit à ce qu'il change (le temps de régie, `web/clock`).
    */
   readonly at: number;
 }

@@ -177,7 +177,7 @@ export interface IMixerCore<F extends ICoreImage> {
   /** Le défaut d'une source (`null` : aucun, ou non surveillée). */
   fault(id: string): Fault;
   /**
-   * La droite du temps de régie (ADR D18, `createRegie` de `web/regie`) :
+   * La droite du temps de régie (ADR D18, `createRegie` de `web/clock`) :
    * `régie(t) = regieS + (t − at) / 1000 × rate`, `at` sur l'horloge du cœur
    * (ms). Les tics tombent alors sur les cases de la régie (`k / cadence`),
    * et une transition se calcule à l'instant de sa case. `at` NaN : l'horloge
