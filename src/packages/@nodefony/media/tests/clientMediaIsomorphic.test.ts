@@ -32,7 +32,13 @@ const COMPILE = { timeout: 60_000 };
  *     strictes que celles d'une application.
  */
 const MEDIA = path.join(import.meta.dirname, "..", "client", "media");
-const ISOMORPHIC = ["model", "format", path.join("web", "testing"), "switcher"];
+const ISOMORPHIC = [
+  "model",
+  "format",
+  path.join("web", "testing"),
+  "switcher",
+  "generate",
+];
 
 /** Les fichiers `.ts` d'un dossier de la lib, sous-dossiers compris. */
 const filesOf = (dir: string): string[] =>
@@ -44,7 +50,7 @@ const filesOf = (dir: string): string[] =>
 const show = (file: string): string =>
   path.relative(MEDIA, file).split(path.sep).join("/");
 
-/** Les sources isomorphes : `index.ts` de la lib, `model/`, `format/`, `web/testing/` (signaux purs, entrée `media/testing`) et `switcher/` (le mélangeur d'images, D16). */
+/** Les sources isomorphes : `index.ts` de la lib, `model/`, `format/`, `web/testing/` (signaux purs, entrée `media/testing`), `switcher/` (le mélangeur d'images, D16) et `generate/` (les sources générées, D19). */
 const sources = [path.join(MEDIA, "index.ts"), ...ISOMORPHIC.flatMap(filesOf)];
 
 /**
@@ -259,6 +265,13 @@ const ZONES: {
     name: "media/switcher",
     files: () => filesOf("switcher"),
     inside: ["switcher", "model"],
+  },
+  {
+    // Les sources générées (D19) : des tableaux typés ; du modèle, les
+    // seules dispositions d'enceintes (D14) — ni la console, ni le mélangeur.
+    name: "media/generate",
+    files: () => filesOf("generate"),
+    inside: ["generate", "model"],
   },
   {
     // Le moteur de lecture : ni la console son ni le désentrelaceur (budget,
@@ -814,6 +827,7 @@ const ENTRY_FILES = [
   "web/mixer/index.ts",
   "web/regie/index.ts",
   "web/testing/index.ts",
+  "generate/index.ts",
   "server/index.ts",
 ].map((f) => path.join(MEDIA, f));
 

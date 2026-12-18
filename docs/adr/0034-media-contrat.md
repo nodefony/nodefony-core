@@ -4117,7 +4117,7 @@ défaut (départ du son ou heure du jour) ; les seuils d'alerte et
 d'asservissement (bruit mesuré au Mac : 0,06 ms) ; la forme du fil de temps et de
 la tuile (maquette) ; la prise pendant une suspension (trou, ou silence).
 
-### D19 — Les sources générées : la mire et le décompte [les six points validés par l'auteur le 2026-12-18 ; conçu, rien d'écrit]
+### D19 — Les sources générées : la mire et le décompte [les six points validés par l'auteur le 2026-12-18 ; étape 1 faite le 2026-12-18 : `media/generate`, le calcul pur]
 
 **Le besoin.** Une régie s'aligne sur une mire avant de prendre l'antenne, et
 part au programme sur un décompte. Dans la console, la « Mire 1 kHz » n'est
@@ -4178,10 +4178,10 @@ norme ; ce qui n'en a pas est marqué [A].
      en fin de période (Tech 3304, Figure 1 : tonalité de 0 à 2,75 s).
      R 49 ne fixe pas la forme de la coupure : elle tombe sur un **passage
      par zéro** du sinus, sans rampe, durées exactes [A]. 1 kHz fait un
-     nombre entier de périodes en 3 s et en 250 ms : à 48 kHz, le zéro est
-     sur un échantillon ; à 44,1 kHz, la coupure prend l'échantillon le plus
-     proche (marche résiduelle au plus sin(π·1000/44100) ≈ 7 % de la crête)
-     [A].
+     nombre entier de périodes en 2,75 s et en 3 s, qui font un nombre
+     entier d'échantillons à 48 kHz (132 000, 144 000) comme à 44,1 kHz
+     (121 275, 132 300) : la coupure tombe sur un échantillon nul, la
+     phase comptée depuis le début du tampon [A].
    - Un master **5.1** : la séquence **BLITS** (UER Tech 3304 §4.1 :
      13,4 s, idents par voie à −18 dBFS, « stéréo » 1 kHz, contrôle de
      phase 2 kHz à −24 dBFS) ; **7.1 et au-delà** : la séquence multicanal
