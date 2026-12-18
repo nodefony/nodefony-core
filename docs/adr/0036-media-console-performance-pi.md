@@ -210,6 +210,48 @@ Résultats :
 Le hors-ligne du Pi a un coût fixe énorme : 99 µs pour 27 gains, soit 3,7 µs
 par gain contre 0,5 à l'unité. **Il ne prédit pas le temps réel.**
 
+### M9 — Le vrai kiosque, poste par poste (2026-12-18) [mesuré]
+
+Banc : `ISOLATE=1 WEB=1 node scripts/bench-pi-charge.mjs` (D6 réalisée :
+kiosque relancé avec son port de débogage, fenêtres de 20 s, multipiste
+11 pistes). Demande = charge du fil ÷ rapport temps audio / temps réel.
+
+| Fenêtre                                    | Fil qui rend le son | Demande   | Page      |
+| ------------------------------------------ | ------------------- | --------- | --------- |
+| Vue TV (aucun worklet)                     | sortie              | 73 %      | 1 %       |
+| Vue TV, silence                            | sortie              | 25 %      | 2 %       |
+| Console web, tout branché                  | worklet             | 161–179 % | 115–139 % |
+| — sans vumètres (worklet des crêtes)       | worklet             | 103–112 % | 37–40 %   |
+| — sans LUFS / sans détecteur de voix       | worklet             | inchangé  | inchangé  |
+| — silence                                  | worklet             | 50–60 %   | 2–31 %    |
+| Console web sans AudioWorklet (analyseurs) | sortie              | 127 %     | 91–97 %   |
+| — sans analyseurs                          | sortie              | 90 %      | 35 %      |
+| — silence                                  | sortie              | 41 %      | 35 %      |
+
+Lecture :
+
+- **Les vumètres font la saturation**, sur les deux fils : ≈ 55 points de
+  demande sur le fil du worklet (M2 en comptait 22 sans écran), et ≈ 80
+  points sur la page. Le profil de la page est à 58 % dans `(program)`
+  (Chromium natif), notre JS ≈ 3 % : ce n'est pas notre code de dessin
+  qui coûte, mais ce que Chromium fait des 27 canvas mis à jour.
+- **LUFS et détecteur de voix : aucun coût mesurable.**
+- **Le fil du worklet coûte en lui-même ≈ 20 points** : même graphe sans
+  mesure, 111 % sur le fil du worklet contre 90 % sur le fil de la sortie ;
+  au silence, 60 contre 41. Un seul worklet présent suffit à faire passer
+  tout le rendu sur ce fil.
+- **Reste ≈ 17 points entre la console web et la vue TV** à graphe égal
+  (90 contre 73 ; silence 41 contre 25), non expliqués : nœuds en plus,
+  concurrence de la page (35 % contre 1 %) sur le L2 partagé (Q1) ?
+- Le neutralisateur de dessin du banc ne coupait que `fillRect` et
+  `clearRect` : la page restait à 105–115 %. Corrigé (`drawImage`,
+  `putImageData` aussi) : le partage entre dessin et messages reste à mesurer.
+- **Incident** : deux passes enchaînées de la console web complète ont
+  bloqué le pilote `vc4` du noyau (`vc4_overflow_mem_work`, `cage` en
+  état D, image figée) : redémarrage du Pi. Le banc vérifie désormais
+  `dmesg` avant chaque fenêtre et s'arrête ; `NODRAW=1` pour la console
+  web. `CmaFree` tombe à 0–16 Mo dès que les vumètres dessinent.
+
 ## Décisions
 
 ### D1 — Tranches natives TypeScript par défaut [mesuré]
