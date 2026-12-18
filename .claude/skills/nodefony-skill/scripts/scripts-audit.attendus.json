@@ -125,6 +125,7 @@
     "scripts/repo/safe-commit.sh",
     "scripts/site/render-og-image.mjs",
     "scripts/test/realtime-coverage-map.mjs",
-    "scripts/test/testbed-report.ts"
+    "scripts/test/testbed-report.ts",
+    ".claude/skills/nodefony-load-test/scripts/module-absence.mjs"
   ]
 }
