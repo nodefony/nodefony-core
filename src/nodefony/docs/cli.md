@@ -344,7 +344,7 @@ sous le namespace `<module>:<action>`. Elles apparaissent dans `--help` comme le
 ## 🏗️ Échafauder — `create`
 
 `create` prend un **type** en argument — **sept** (`app | module | controller | service | front |
-entity | command`, `CREATE_TYPES`, `create.ts#CREATE_TYPES`) — et route vers un moteur de scaffold unique
+entity | command`, `CREATE_TYPES`, `scaffold/choices.ts#CREATE_TYPES`) — et route vers un moteur de scaffold unique
 (`runCreateCommand()`, `create.ts#runCreateCommand`) :
 
 ```bash
