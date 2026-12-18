@@ -4030,6 +4030,11 @@ tas sans pente nouvelle, `getOutputTimestamp` à 1 par seconde au plus.
      83 Mo) : des morceaux d'écran manquent. Rejoué, le temps de régie compte
      48 s perdues (≈ 54 s réelles), reste en RECALAGE, une crise par ligne
      de journal.
+   - **après le déploiement** de la 2a et de la porteuse (même passe) : vue TV
+     1,00008, aucune coupure, fil audio 72,9 % (avant 72,2 % : la porteuse ne
+     coûte rien de mesurable, sa `ConstantSource` est bien posée) ; console
+     web 0,56 (avant 0,55), fil audio 98 %, page 134 % : inchangée — la 2a
+     n'agit que sur un fichier qui joue et sur la prise.
 
 3. Lib : gestes datés, son qui suit programmé ; l'application : SORTIE
    CALÉE et LANCER réécrits dessus.
