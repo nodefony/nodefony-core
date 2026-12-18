@@ -268,6 +268,20 @@ Deux passes de plus (même jour) :
   vue TV à graphe égal. Piste : les 25 répartiteurs des points de mesure
   (36 contre 11), restés branchés en amont des analyseurs coupés.
 
+Deux essais du côté de la page (même jour, dessin coupé) :
+
+- **Les textes** (`TEXTS=1`) : 18 éléments changent, surtout les afficheurs
+  des vumètres (91 changements en 5 s) et la mesure LUFS (33). Boîtes figées
+  (taille fixe, `contain: strict`) : page 110 → 108 % ; textes masqués,
+  borne du gain : page 90 %, demande du fil audio 158 → 142 %.
+- **La boucle d'images bridée** (`FPS=1`) : 25 images/s → page 93 %,
+  demande 151 % ; 15 images/s → page 85 %, demande 147 % (natif : 114 %,
+  160 %). La trace (`TRACE=1`) montrait déjà la page à ≈ 14 images/s.
+
+Aucun réglage de la page ne fait tenir la console web : chacun rend 10 à 20
+points, quand il en faut ≈ 75. **Le mur est le fil audio** : le graphe seul y
+demande déjà 84 à 111 % selon le fil qui le rend.
+
 ## Décisions
 
 ### D1 — Tranches natives TypeScript par défaut [mesuré]
