@@ -4339,6 +4339,65 @@ régisseurs son et image s'en servent). Veille du même jour, textes lus :
   « chaîne HDR » (BT.2100 du mélangeur au fichier), dont la mire BT.2111
   serait la première pièce ; non décidé.
 
+### D20 — Forme d'onde et vecteurscope dans le master image [principe validé par l'auteur le 2026-12-18 ; à faire APRÈS la migration de la lib dans le core — l'idée est gardée ici]
+
+**Le besoin.** Une mire (D19) ne sert qu'avec des appareils pour la lire. En
+régie, l'ingénieur de la vision a deux écrans de mesure à côté des images :
+le **moniteur de forme d'onde** (la luminance de chaque ligne : x = position
+dans la ligne, y = niveau, de 0 % au noir à 100 % au blanc) et le
+**vecteurscope** (la couleur de chaque point : l'angle est la teinte, la
+distance au centre la saturation ; les barres d'une mire tombent dans des
+cases dessinées). Ils montrent ce que l'œil ne voit pas : un gain de trop,
+un noir relevé (plage convertie deux fois), une formule SD (BT.601) au lieu
+de HD (BT.709), une saturation fausse. Sans eux, la mire de la console ne
+peut que se regarder. Maquette : `maquettes/mesures-image.html` (elle
+simule ces quatre défauts sur une mire simplifiée).
+
+#### La décision (cinq points proposés, validés dans le principe)
+
+1. **Calculés par la carte graphique, dans le Worker du mélangeur**, sur la
+   texture de l'antenne qu'il tient déjà : chaque point d'une image réduite
+   (ordre de grandeur 480 × 270, ≈ 130 000 points [A]) est un sommet, lu
+   dans la texture par son numéro (`gl_VertexID`, `texelFetch`, aucun
+   tampon de sommets), posé à sa place de mesure et ajouté par mélange
+   additif dans une texture d'accumulation, puis affiché avec une courbe de
+   luminosité [A]. La page ne recopie aucune image.
+2. **Fermés, ils ne coûtent rien** : ni passe de rendu, ni code — le calcul
+   est un morceau chargé à l'ouverture, comme la mire (D19).
+3. **Ils lisent l'antenne**, ce qui part ; le PRÊT au choix ensuite.
+4. **Affichage** : un panneau « Mesures » sous les deux écrans du master
+   image, forme d'onde à gauche, vecteurscope à droite ; leur canvas est
+   transféré au Worker (`OffscreenCanvas`), comme l'écran d'antenne.
+   Cadence : chaque image de l'antenne ou une sur deux, à décider à la
+   mesure [A].
+5. **Graduations** : forme d'onde en % de la plage nominale (Y' 16 → 0 %,
+   235 → 100 % en 8 bits ; plage réduite de BT.709), lignes à 0, 25, 50,
+   75 et 100 %, le hors-plage marqué ; vecteurscope en Cb (horizontal) et
+   Cr (vertical), les cases aux codes des barres 75 % de SMPTE RP 219-1
+   annexe B — les valeurs que les tests de `colorBars` vérifient déjà. La
+   taille des cases n'est fixée par aucun texte lu à ce jour [NV] : [A] à
+   la veille.
+
+#### Avant le code
+
+- **Veille** : UER R 103 (tolérances de gamme du signal ; de mémoire, de
+  −1 % à 103 % [NV]) ; ce que les normes disent des graticules, s'il y en a
+  [NV].
+- **Critères de test** : la mire RP 219-1 seule à l'antenne — chaque marche
+  de la forme d'onde à la hauteur de son code (à un pas de l'image réduite
+  près), chaque maximum du vecteurscope dans sa case ; un défaut injecté
+  (gain, matrice) déplace ce qu'il doit ; coût d'une image mesuré au Mac
+  (passe de rendu, aucune allocation par image), sans recul de cadence de
+  l'antenne ; rien de calculé panneau fermé.
+
+**Plus tard, en options** : parade RGB ou Y'CbCr, histogramme, fausses
+couleurs, mesures HDR (avec le chantier « chaîne HDR », D19 amendement),
+mesure du PRÊT et des tranches.
+
+**Ordre** : après la migration de la lib dans nodefony-core (décision de
+l'auteur du 2026-12-18) ; une étape, un module : veille, puis le calcul
+dans le cœur du mélangeur et ses tests, puis le panneau.
+
 ## Capture minimale de la voix (exigée par #624 pour la transcription, Epic #621) [conçu, non instruit ici]
 
 l'application d'origine n'a pas de micro en production. Cette section fixe l'emplacement et
@@ -4470,6 +4529,10 @@ Ces sujets sont écartés par décision, pas par oubli :
   `veille-horloge-2026-12-17.md`.
 - D19 (mire et décompte) : SMPTE RP 219-1:2014, SMPTE RP 155-2004, UIT-R
   BT.471-1, BS.1726, BT.1359-1, UER R 37, R 49, R 68, Tech 3304 ; veille du
-  2026-12-18 : `veille-mire-2026-12-18.md`.
+  2026-12-18 : `veille-mire-2026-12-18.md` ; signaux de réglage (PLUGE, bruit) :
+  UIT-R BT.814-4, UER Tech 3276, UIT-R BS.1116-3, SMPTE ST 2095-1:2023 ; veille
+  du 2026-12-18 : `veille-reglage-2026-12-18.md`.
+- D20 (forme d'onde et vecteurscope) : SMPTE RP 219-1 annexe B (cases) ;
+  UER R 103 à lire ; maquette `maquettes/mesures-image.html`.
 - Code : `client/media/` ; tests : `tests/clientMedia*.test.ts` ; migration :
   `client/media/MIGRATION.md`.
