@@ -3663,7 +3663,9 @@ l'**état** (Locked, Holdover, Freerun) ; vMix, les **images perdues par
 du timecode (externe ou générateur) en couleur. L'ATEM n'affiche pas le
 verrouillage de sa référence : un manque, pas un modèle.
 
-**Où la montrer** [proposé le 2026-12-17, à essayer sur une maquette].
+**Où la montrer** [proposé le 2026-12-17, à essayer sur une maquette ; maquette
+`maquettes/horloge-regie.html` (2026-12-19) : le fil de temps et sa fenêtre,
+soumise à l'auteur].
 L'auteur, le 2026-12-17 : « […] ». Une régie n'a pas UNE horloge : il y en a une
 au-dessus du multiviewer et une à la console son. Les multiviewers en font
 une tuile : Ross règle une horloge et un timecode hh:mm:ss:ff, en place et en
