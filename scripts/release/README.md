@@ -289,7 +289,7 @@ release.mjs — PRÉPARE une release Nodefony, et refuse tout ce qui ne se rattr
 - **Variable** `GITHUB_ACTIONS`
 - **Appelé par** : `npm run release` · `node.js.yml` · `release-preflight.yml` · `release.yml`
 - **Testé par** : `release/release-core.test.mjs`
-- **Utilise** : `lib/workspaces.mjs` · `gates/size-check.mjs` · `generate/generate-man.mjs` · `release/accueil-gate.mjs` · `release/api-diff-core.mjs` · `release/api-diff.mjs` · `release/attendre-ci.mjs` · `release/pack-all.mjs` · `release/readme-gate.mjs` · `release/release-core.mjs`
+- **Utilise** : `lib/workspaces.mjs` · `gates/size-check.mjs` · `deps/check-deps-latest.mjs` · `generate/generate-man.mjs` · `release/accueil-gate.mjs` · `release/api-diff-core.mjs` · `release/api-diff.mjs` · `release/attendre-ci.mjs` · `release/pack-all.mjs` · `release/readme-gate.mjs` · `release/release-core.mjs`
 
 ## [`smoke-docker.sh`](smoke-docker.sh)
 

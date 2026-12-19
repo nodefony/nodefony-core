@@ -450,8 +450,7 @@ function probeA11y() {
     if (text) return text;
     if (el.getAttribute("title")) return el.getAttribute("title");
     const img = el.querySelector("img[alt]");
-    if (img && img.getAttribute("alt")?.trim())
-      return img.getAttribute("alt").trim();
+    if (img?.getAttribute("alt")?.trim()) return img.getAttribute("alt").trim();
     return "";
   };
   const withoutAlt = [...document.querySelectorAll("img")]

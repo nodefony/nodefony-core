@@ -70,11 +70,7 @@ export class MemoryUnsubscribeStore implements IUnsubscribeStore {
   remove(channel: string, recipient: string, topic: string): Promise<boolean> {
     const recipients = this.#byChannel.get(channel);
     const topics = recipients?.get(recipient);
-    if (
-      recipients === undefined ||
-      topics === undefined ||
-      !topics.delete(topic)
-    ) {
+    if (recipients === undefined || !topics?.delete(topic)) {
       return Promise.resolve(false);
     }
     if (topics.size === 0) recipients.delete(recipient);

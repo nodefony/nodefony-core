@@ -99,7 +99,7 @@ function CpuBody({ source }: WidgetRenderProps<RealtimeHealthReport>) {
 
 // ─────────────────────────────── Heap ──────────────────────────────
 function heapRep(norm: NormalizedHealth | null): number | null {
-  if (!norm || !norm.instances.some((i) => i.process)) return null;
+  if (!norm?.instances.some((i) => i.process)) return null;
   return fmtMB(
     norm.instances.reduce((s, i) => s + (i.process?.heapUsed ?? 0), 0),
   );

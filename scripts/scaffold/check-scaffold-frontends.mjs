@@ -145,7 +145,7 @@ for (const { preset, fw, label } of runs) {
     shell: process.platform === "win32",
   });
   const peers = reinstall.status === 0 ? assertPeerUnique(ROOT, dest) : null;
-  if (peers === null || !peers.ok) {
+  if (!peers?.ok) {
     // Un DÉCOR défaillant ne rend aucun verdict sur le gabarit : le dire tel
     // quel, plutôt que de laisser la compilation l'imputer au code généré.
     console.error(

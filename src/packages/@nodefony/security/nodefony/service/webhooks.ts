@@ -469,7 +469,7 @@ class WebhookService extends Service {
       events: [...input.events],
       enabled: input.enabled ?? true,
       description: input.description ?? null,
-      tenantId: input.tenantId ?? null,
+      tenantId: null, // refusé plus haut s'il est rempli
       createdBy: input.createdBy ?? null,
       createdAt: now,
       updatedAt: now,

@@ -14,29 +14,29 @@ import clc from "./colors";
 // (`typescript/no-deprecated`) refuse toute lecture qui passe encore par eux ;
 // lire ces champs à travers un type qui les déclare (`NodeJS.ErrnoException`
 // quand Node la fournit — une `Error` attrapée ne s'y affecte pas, `errno`
-// diverge —, `assert.AssertionError`, une classe qui étend `nodefonyError`, une interface
-// qui étend `Error` et redéclare le champ). Une garde `"code" in err` ne suffit
+// diverge —, `assert.AssertionError`, une classe qui étend `nodefonyError`, ou un type
+// qui n'étend PAS `Error` — une redéclaration hérite de la dépréciation). Une garde `"code" in err` ne suffit
 // PAS tant que ce bloc existe : la lecture se résout encore sur le champ
 // déprécié. Le message de dépréciation est le même partout : il nomme
 // le geste, que l'éditeur affiche au survol.
 declare global {
   interface Error {
     /**
-     * @deprecated Ajouté par Nodefony à toute `Error`, retiré en 11.0.0 : le lire à travers une
-     * interface qui étend `Error` et le redéclare (`errno?: unknown`), sur la
+     * @deprecated Ajouté par Nodefony à toute `Error`, retiré en 11.0.0 : le lire à travers un
+     * type qui n'étend pas `Error` (`{ readonly errno?: unknown }` — une redéclaration hérite de la dépréciation), sur la
      * `NodeJS.ErrnoException` que Node fournit déjà (rappel `node:fs`) — une `Error` attrapée ne
      * s'y affecte pas —, ou le déclarer sur une classe qui étend `nodefonyError`.
      */
     errno?: string | number | undefined;
     /**
-     * @deprecated Ajouté par Nodefony à toute `Error`, retiré en 11.0.0 : le lire à travers une
-     * interface qui étend `Error` et le redéclare (`bytesParsed?: unknown`), ou le déclarer sur une
+     * @deprecated Ajouté par Nodefony à toute `Error`, retiré en 11.0.0 : le lire à travers un
+     * type qui n'étend pas `Error` (`{ readonly bytesParsed?: unknown }` — une redéclaration hérite de la dépréciation), ou le déclarer sur une
      * classe qui étend `nodefonyError`.
      */
     bytesParsed?: number | undefined;
     /**
-     * @deprecated Ajouté par Nodefony à toute `Error`, retiré en 11.0.0 : le lire à travers une
-     * interface qui étend `Error` et le redéclare (`errors?: unknown`), ou le déclarer sur une
+     * @deprecated Ajouté par Nodefony à toute `Error`, retiré en 11.0.0 : le lire à travers un
+     * type qui n'étend pas `Error` (`{ readonly errors?: unknown }` — une redéclaration hérite de la dépréciation), ou le déclarer sur une
      * classe qui étend `nodefonyError`.
      */
     errors?: any;
@@ -61,64 +61,64 @@ declare global {
      */
     operator?: any;
     /**
-     * @deprecated Ajouté par Nodefony à toute `Error`, retiré en 11.0.0 : le lire à travers une
-     * interface qui étend `Error` et le redéclare (`syscall?: unknown`), sur la
+     * @deprecated Ajouté par Nodefony à toute `Error`, retiré en 11.0.0 : le lire à travers un
+     * type qui n'étend pas `Error` (`{ readonly syscall?: unknown }` — une redéclaration hérite de la dépréciation), sur la
      * `NodeJS.ErrnoException` que Node fournit déjà (rappel `node:fs`) — une `Error` attrapée ne
      * s'y affecte pas —, ou le déclarer sur une classe qui étend `nodefonyError`.
      */
     syscall?: any;
     /**
-     * @deprecated Ajouté par Nodefony à toute `Error`, retiré en 11.0.0 : le lire à travers une
-     * interface qui étend `Error` et le redéclare (`address?: unknown`), ou le déclarer sur une
+     * @deprecated Ajouté par Nodefony à toute `Error`, retiré en 11.0.0 : le lire à travers un
+     * type qui n'étend pas `Error` (`{ readonly address?: unknown }` — une redéclaration hérite de la dépréciation), ou le déclarer sur une
      * classe qui étend `nodefonyError`.
      */
     address?: any;
     /**
-     * @deprecated Ajouté par Nodefony à toute `Error`, retiré en 11.0.0 : le lire à travers une
-     * interface qui étend `Error` et le redéclare (`port?: unknown`), ou le déclarer sur une
+     * @deprecated Ajouté par Nodefony à toute `Error`, retiré en 11.0.0 : le lire à travers un
+     * type qui n'étend pas `Error` (`{ readonly port?: unknown }` — une redéclaration hérite de la dépréciation), ou le déclarer sur une
      * classe qui étend `nodefonyError`.
      */
     port?: any;
     /**
-     * @deprecated Ajouté par Nodefony à toute `Error`, retiré en 11.0.0 : le lire à travers une
-     * interface qui étend `Error` et le redéclare (`rawPacket?: unknown`), ou le déclarer sur une
+     * @deprecated Ajouté par Nodefony à toute `Error`, retiré en 11.0.0 : le lire à travers un
+     * type qui n'étend pas `Error` (`{ readonly rawPacket?: unknown }` — une redéclaration hérite de la dépréciation), ou le déclarer sur une
      * classe qui étend `nodefonyError`.
      */
     rawPacket?: any;
     /**
-     * @deprecated Ajouté par Nodefony à toute `Error`, retiré en 11.0.0 : le lire à travers une
-     * interface qui étend `Error` et le redéclare (`fields?: unknown`), ou le déclarer sur une
+     * @deprecated Ajouté par Nodefony à toute `Error`, retiré en 11.0.0 : le lire à travers un
+     * type qui n'étend pas `Error` (`{ readonly fields?: unknown }` — une redéclaration hérite de la dépréciation), ou le déclarer sur une
      * classe qui étend `nodefonyError`.
      */
     fields?: any;
     /**
-     * @deprecated Ajouté par Nodefony à toute `Error`, retiré en 11.0.0 : le lire à travers une
-     * interface qui étend `Error` et le redéclare (`code?: unknown`), sur la
+     * @deprecated Ajouté par Nodefony à toute `Error`, retiré en 11.0.0 : le lire à travers un
+     * type qui n'étend pas `Error` (`{ readonly code?: unknown }` — une redéclaration hérite de la dépréciation), sur la
      * `NodeJS.ErrnoException` que Node fournit déjà (rappel `node:fs`) — une `Error` attrapée ne
      * s'y affecte pas —, ou le déclarer sur une classe qui étend `nodefonyError`.
      */
     code?: any;
     /**
-     * @deprecated Ajouté par Nodefony à toute `Error`, retiré en 11.0.0 : le lire à travers une
-     * interface qui étend `Error` et le redéclare (`index?: unknown`), ou le déclarer sur une
+     * @deprecated Ajouté par Nodefony à toute `Error`, retiré en 11.0.0 : le lire à travers un
+     * type qui n'étend pas `Error` (`{ readonly index?: unknown }` — une redéclaration hérite de la dépréciation), ou le déclarer sur une
      * classe qui étend `nodefonyError`.
      */
     index?: any;
     /**
-     * @deprecated Ajouté par Nodefony à toute `Error`, retiré en 11.0.0 : le lire à travers une
-     * interface qui étend `Error` et le redéclare (`value?: unknown`), ou le déclarer sur une
+     * @deprecated Ajouté par Nodefony à toute `Error`, retiré en 11.0.0 : le lire à travers un
+     * type qui n'étend pas `Error` (`{ readonly value?: unknown }` — une redéclaration hérite de la dépréciation), ou le déclarer sur une
      * classe qui étend `nodefonyError`.
      */
     value?: any;
     /**
-     * @deprecated Ajouté par Nodefony à toute `Error`, retiré en 11.0.0 : le lire à travers une
-     * interface qui étend `Error` et le redéclare (`table?: unknown`), ou le déclarer sur une
+     * @deprecated Ajouté par Nodefony à toute `Error`, retiré en 11.0.0 : le lire à travers un
+     * type qui n'étend pas `Error` (`{ readonly table?: unknown }` — une redéclaration hérite de la dépréciation), ou le déclarer sur une
      * classe qui étend `nodefonyError`.
      */
     table?: any;
     /**
-     * @deprecated Ajouté par Nodefony à toute `Error`, retiré en 11.0.0 : le lire à travers une
-     * interface qui étend `Error` et le redéclare (`constraint?: unknown`), ou le déclarer sur une
+     * @deprecated Ajouté par Nodefony à toute `Error`, retiré en 11.0.0 : le lire à travers un
+     * type qui n'étend pas `Error` (`{ readonly constraint?: unknown }` — une redéclaration hérite de la dépréciation), ou le déclarer sur une
      * classe qui étend `nodefonyError`.
      */
     constraint?: any;

@@ -323,7 +323,7 @@ class WebsocketContext extends Context implements IWebsocketContextInterface {
         proxyFor:
           fwd.forwardedFor ?? (req.headers["x-forwarded-for"] as string),
         proxyHost: fwd.host ?? (req.headers["x-forwarded-host"] as string),
-        proxyVia: req.headers.via as string,
+        proxyVia: req.headers.via,
       };
       this.log(
         `PROXY WEBSOCKET REQUEST ${fwd.fromStandard ? "Forwarded (RFC 7239)" : "x-forwarded"} VIA : ${this.proxy.proxyVia}`,
@@ -696,7 +696,7 @@ class WebsocketContext extends Context implements IWebsocketContextInterface {
   collectFrame(frame: FrameProfile | null): void {
     // La décision a été prise à l'ouverture (`beginFrame`) : la relire ici
     // pourrait seulement la contredire.
-    if (frame === null || !frame.profiled) return;
+    if (!frame?.profiled) return;
     this.get<Profiler>("profiler")?.collect(frame);
   }
 

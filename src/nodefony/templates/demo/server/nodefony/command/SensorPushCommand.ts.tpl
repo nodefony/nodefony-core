@@ -254,23 +254,31 @@ async function* readings(
 }
 // #endregion
 
+/** Le statut d'un appel refusé, lu sans passer par le type `Error`. */
+interface IRpcStatus {
+  readonly code: Code;
+}
+
 /** Traduit un refus ou une panne de l'appel en geste. */
 function pushFailure(error: unknown, base: string): CallFailure {
+  // Le code se lit à travers un type qui n'étend pas `Error` : celui de
+  // `ConnectError` hérite de la dépréciation que le cœur pose sur `Error.code`.
   if (error instanceof ConnectError) {
-    if (error.code === Code.Unauthenticated) {
+    const status: IRpcStatus = error;
+    if (status.code === Code.Unauthenticated) {
       return new CallFailure(
         `jeton refusé (16 UNAUTHENTICATED) par ${base}.`,
         "est-ce bien CETTE application qui écoute là ? `npx nodefony status` dit où elle tourne ;\n" +
           "    sinon, même configuration ? relance `npm run dev`",
       );
     }
-    if (error.code === Code.PermissionDenied) {
+    if (status.code === Code.PermissionDenied) {
       return new CallFailure(
         `scope refusé (7 PERMISSION_DENIED) par ${base}.`,
         `le jeton doit porter ${TELEMETRY_PUSH_SCOPE} : --as admin`,
       );
     }
-    if (error.code === Code.Unimplemented) {
+    if (status.code === Code.Unimplemented) {
       return new CallFailure(
         `${base} ne sert pas TelemetryService (12 UNIMPLEMENTED).`,
         "le module demo est-il chargé, et bâti ? npx nodefony inspect routes",

@@ -22,7 +22,7 @@
     "vite"
   ],
   "dependencies": {
-    "vue": "3.5.47"
+    "vue": "3.5.48"
   },
   "peerDependencies": {
     "@nodefony/framework": "*",
@@ -37,9 +37,9 @@
     "@nodefony/frontend": "*",
     "@nodefony/http": "*",
     "@types/node": "26.6.12",
-    "@vitejs/plugin-vue": "^6.1.1",
+    "@vitejs/plugin-vue": "^6.1.2",
     "nodefony": "*",
-    "vue-tsc": "3.4.2"
+    "vue-tsc": "3.4.3"
   },
   "license": "Apache-2.0"
 }

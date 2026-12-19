@@ -920,6 +920,10 @@
         {
           "flag": "--gate",
           "help": "GARDE : code non nul si l'arbre se dédoublerait"
+        },
+        {
+          "flag": "--release",
+          "help": "avec --gate : la quarantaine d'une application générée"
         }
       ],
       "env": [
@@ -936,7 +940,8 @@
       "calledBy": [
         "npm run deps:check",
         "npm run deps:gate",
-        "node.js.yml"
+        "node.js.yml",
+        "scripts/release/release.mjs"
       ],
       "testedBy": [
         "scripts/deps/deps-gate.test.mjs"

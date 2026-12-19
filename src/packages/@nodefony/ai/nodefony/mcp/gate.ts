@@ -126,7 +126,7 @@ export const mcpGateSchema = mcpConfigSchema
         z.literal("modules"),
         z.array(
           z.custom<IMcpTool>(isMcpToolLike, {
-            message:
+            error:
               "un outil MCP porte `name`, `description`, `inputSchema` et `handler`",
           }),
         ),

@@ -1015,6 +1015,28 @@ if (PROMOUVOIR) {
     }
   }
 
+  // LA QUARANTAINE DES APPLICATIONS — refusée ICI, jamais sur `dev`.
+  //
+  // Le dépôt monte ses versions le jour de leur sortie, catalogue du scaffold
+  // compris : sa forge ne fait que les NOMMER. Mais une application créée avec
+  // ce paquet refuse, 3 jours durant, une version tout juste publiée — un
+  // plancher trop jeune ferait échouer `create app` chez tout le monde (#1307).
+  // C'est donc la publication qui refuse : attendre leur sortie, ou poser le
+  // plancher que le rapport calcule.
+  {
+    const r = spawnSync(
+      "node",
+      ["scripts/deps/check-deps-latest.mjs", "--gate", "--release"],
+      { cwd: ROOT, stdio: "inherit" },
+    );
+    if (r.status !== 0) {
+      echouer(
+        "des versions sous quarantaine partiraient chez les applications — voir ci-dessus.\n" +
+          "  Attendre leur sortie de quarantaine, ou poser le plancher calculé, puis relancer.",
+      );
+    }
+  }
+
   const sale = git("status", "--porcelain");
   if (sale) {
     git("commit", "-am", `chore(release): ${VERSION}`);

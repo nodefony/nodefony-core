@@ -363,7 +363,7 @@ export function createSecurityAdminApi(container: Container): IAdminApi {
         request: IAdminRequest,
       ): Promise<IPage<IAuditEvent> | IAdminResponse<{ error: string }>> => {
         const audit = container.get("auditService") as IAuditReader | undefined;
-        if (!audit || !audit.isEnabled()) {
+        if (!audit?.isEnabled()) {
           return { status: 503, body: { error: "audit journal unavailable" } };
         }
         return audit.listPage(parseAuditQuery(request.query));
@@ -402,7 +402,7 @@ export function createSecurityAdminApi(container: Container): IAdminApi {
         const oauth = container.get("oauth2") as IOAuthDiagnoser | undefined;
         // Social login éteint : une RÉPONSE, pas une panne — il n'y a aucun
         // fournisseur dont le branchement pourrait échouer.
-        if (!oauth || !oauth.isEnabled()) {
+        if (!oauth?.isEnabled()) {
           return { enabled: false, providers: [] };
         }
         const raw = request.query.provider;
@@ -484,7 +484,7 @@ export function createSecurityAdminApi(container: Container): IAdminApi {
         | IAdminResponse<{ error: string }>
       > => {
         const svc = container.get("apiKeys") as IApiKeyAdmin | undefined;
-        if (!svc || !svc.isEnabled()) {
+        if (!svc?.isEnabled()) {
           return { status: 503, body: { error: "api keys unavailable" } };
         }
         // Pagination serveur (jamais un listAll matérialisé). `keys` = LA page
@@ -518,7 +518,7 @@ export function createSecurityAdminApi(container: Container): IAdminApi {
         request: IAdminRequest,
       ): Promise<ITokenCounts | IAdminResponse<{ error: string }>> => {
         const svc = container.get("apiKeys") as IApiKeyAdmin | undefined;
-        if (!svc || !svc.isEnabled()) {
+        if (!svc?.isEnabled()) {
           return { status: 503, body: { error: "api keys unavailable" } };
         }
         // Un décompte n'a ni fenêtre ni ordre : ce que le contrat de page
@@ -570,7 +570,7 @@ export function createSecurityAdminApi(container: Container): IAdminApi {
         { ok: true; key: IApiKeyView } | IAdminResponse<{ error: string }>
       > => {
         const svc = container.get("apiKeys") as IApiKeyAdmin | undefined;
-        if (!svc || !svc.isEnabled()) {
+        if (!svc?.isEnabled()) {
           return { status: 503, body: { error: "api keys unavailable" } };
         }
         const id = request.params.id;

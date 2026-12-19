@@ -156,7 +156,7 @@ export class LiveCommandRoute {
       if (crashed) return this.#onCrashed(command, io);
     }
     const peer = this.#peer;
-    if (peer === null || !peer.ready) return null;
+    if (!peer?.ready) return null;
     try {
       const result = await peer.execute(params, signal);
       if (!result.live) return null;

@@ -85,7 +85,7 @@ const attachmentsSchema = z
       ),
   })
   .refine((c) => c.maxInlineBytes <= c.maxTotalBytes, {
-    message: "maxInlineBytes ne peut dépasser maxTotalBytes",
+    error: "maxInlineBytes ne peut dépasser maxTotalBytes",
     path: ["maxInlineBytes"],
   });
 
@@ -111,7 +111,7 @@ const dkimSchema = z.strictObject({
     .string()
     .max(253)
     .regex(DNS_NAME, {
-      message: "un nom de domaine ASCII (example.org, forme xn-- si accentué)",
+      error: "un nom de domaine ASCII (example.org, forme xn-- si accentué)",
     })
     .nullable()
     .default(null)
@@ -125,7 +125,7 @@ const dkimSchema = z.strictObject({
     .string()
     .max(63)
     .regex(DNS_NAME, {
-      message: "un sélecteur DNS (2026a, mail.prod)",
+      error: "un sélecteur DNS (2026a, mail.prod)",
     })
     .nullable()
     .default(null)
@@ -163,7 +163,7 @@ const mailSchema = z.strictObject({
     .string()
     .min(1)
     .refine((value) => /^smtps?:\/\//i.test(value), {
-      message: "doit commencer par smtp:// ou smtps://",
+      error: "doit commencer par smtp:// ou smtps://",
     })
     .nullable()
     .default(null)
@@ -208,7 +208,7 @@ const chatSchema = z.strictObject({
         const url = new URL(value);
         return url.username === "" && url.password === "";
       },
-      { message: "sans identifiants" },
+      { error: "sans identifiants" },
     )
     .nullable()
     .default(null)
@@ -257,7 +257,7 @@ const webPushSchema = z.strictObject({
   privateKey: z
     .string()
     .regex(/^[A-Za-z0-9_-]{43}$/, {
-      message: "32 octets en base64url (43 caractères, sans =)",
+      error: "32 octets en base64url (43 caractères, sans =)",
     })
     .nullable()
     .default(null)
@@ -277,7 +277,7 @@ const webPushSchema = z.strictObject({
       (value) =>
         URL.canParse(value) &&
         (value.startsWith("mailto:") || value.startsWith("https:")),
-      { message: "une adresse mailto: ou https:" },
+      { error: "une adresse mailto: ou https:" },
     )
     .nullable()
     .default(null)
@@ -325,7 +325,7 @@ const unsubscribeSchema = z.strictObject({
   path: z
     .string()
     .regex(/^(?:\/[A-Za-z0-9._~-]+)+$/, {
-      message:
+      error:
         "un chemin absolu sans « / » final (/notification/unsubscribe), sans requête",
     })
     .default("/notification/unsubscribe")
@@ -339,7 +339,7 @@ const unsubscribeSchema = z.strictObject({
   mailto: z
     .string()
     .regex(/^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+$/, {
-      message: "une adresse nue (desinscription@example.org)",
+      error: "une adresse nue (desinscription@example.org)",
     })
     .nullable()
     .default(null)
@@ -403,7 +403,7 @@ export const notificationConfigSchema = z
             url.password === ""
           );
         },
-        { message: "ni requête, ni fragment, ni identifiants" },
+        { error: "ni requête, ni fragment, ni identifiants" },
       )
       .nullable()
       .default(null)
@@ -481,7 +481,7 @@ export const notificationConfigSchema = z
   // Un bail plus court que deux balayages expirerait entre deux prolongations :
   // une instance VIVANTE se ferait reprendre ses messages, envoyés deux fois.
   .refine((c) => c.leaseMs >= 2 * c.sweepIntervalMs, {
-    message: "leaseMs doit valoir au moins deux sweepIntervalMs",
+    error: "leaseMs doit valoir au moins deux sweepIntervalMs",
     path: ["leaseMs"],
   });
 

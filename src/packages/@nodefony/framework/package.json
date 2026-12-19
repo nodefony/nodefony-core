@@ -71,7 +71,7 @@
     "nodefony": "^10.0.3",
     "tsx": "4.23.16",
     "vitest": "5.1.2",
-    "ws": "8.23.3"
+    "ws": "8.23.4"
   },
   "license": "Apache-2.0",
   "readmeFilename": "README.md",

@@ -51,6 +51,9 @@
  * @option --all     + les pins déjà à jour (implique --strict)
  * @option --json    sortie machine
  * @option --gate    GARDE : code non nul si l'arbre se dédoublerait
+ * @option --release avec --gate : la quarantaine d'une application générée
+ *                   devient un REFUS (catalogue du scaffold ET dépendances des
+ *                   paquets publiés) — c'est la publication qui l'exige, pas `dev`
  */
 
 import { execFileSync } from "node:child_process";
@@ -89,6 +92,8 @@ const ARGS = new Set(process.argv.slice(2));
 const SHOW_ALL = ARGS.has("--all");
 const STRICT = ARGS.has("--strict") || SHOW_ALL;
 const AS_JSON = ARGS.has("--json");
+/** La garde de PUBLICATION : seule à refuser la quarantaine (§ 4 bis). */
+const RELEASE = ARGS.has("--gate") && ARGS.has("--release");
 
 /** Paquets dont la version du registre ne dit rien d'utile ici. */
 const IGNORED = new Set(["nodefony"]);
@@ -1056,10 +1061,12 @@ if ((floorInstalled.length || floorLatest.length) && !AS_JSON) {
 // `peerDependencies` / `optionalDependencies` d'un paquet PUBLIÉ. Le dépôt, lui,
 // monte le jour même dans ses `devDependencies` : rien à garder là.
 //
-// 🔴 Sous `--gate`, c'est un ÉCHEC, et pas une information : relevé le jour de
-// la publication amont (#1307), le plancher est entré sur `dev` sans un mot, et
-// la quarantaine a cassé la création d'application du dépôt lui-même. Le geste
-// est toujours le même — poser comme plancher la plus haute version hors
+// 🔴 Sous `--gate --release` — la garde de PUBLICATION —, c'est un ÉCHEC : un
+// paquet publié avec ce plancher ferait échouer `create app` chez tout le monde
+// (#1307). Sous `--gate` seul — `dev` et sa forge —, c'est une information :
+// le dépôt monte ses versions le jour de leur sortie, et rien ne part chez un
+// utilisateur avant la publication. Le geste, au moment de publier : attendre la
+// sortie de quarantaine, ou poser comme plancher la plus haute version hors
 // quarantaine de la même ligne, que le rapport CALCULE. Une plage à plancher
 // ancien reçoit quand même la dernière version chez qui n'a pas de quarantaine.
 //
@@ -1164,20 +1171,25 @@ const ligneQuarantaine = (q) => {
     : `publier après le ${q.freeAt} UTC${q.suggested ? `, ou poser ${q.suggested}` : ""}`;
   return `   ${q.name} ${q.spec} — ${q.floor} publiée il y a ${q.hours} h (${ou})\n     → ${geste}`;
 };
-// Le catalogue casse `create app` le jour même : refusé sous `--gate`. Les
-// dépendances d'un paquet publié ne touchent personne avant la publication, et
-// les redescendre rétrograderait ce que le dépôt installe (un correctif de `ws`
-// compris) : elles sont NOMMÉES ici, à solder avant de publier.
+// 🔴 La quarantaine ne bride PAS le développement — décision de l'auteur : `dev`
+// monte ses versions le jour de leur sortie, catalogue du scaffold compris.
+// Une application ne reçoit ce catalogue qu'à la PUBLICATION du paquet : c'est
+// donc la publication qui refuse (`--gate --release`, appelé par
+// `release.mjs`), et `dev` qui NOMME. Les dépendances d'un paquet publié
+// suivent la même règle ; les redescendre rétrograderait ce que le dépôt
+// installe (un correctif de `ws` compris).
+// Rançon connue : un `create app` lancé depuis `dev` pendant ces 3 jours
+// échoue sous la quarantaine du poste — `npm install --min-release-age=0`.
 const quarantineCatalogue = quarantined.filter((q) => q.catalogue);
 const quarantinePubliee = quarantined.filter((q) => !q.catalogue);
 if (quarantined.length && !AS_JSON) {
-  if (quarantineCatalogue.length && !ARGS.has("--gate"))
+  if (quarantineCatalogue.length && !RELEASE)
     process.stdout.write(
-      `\nℹ️  catalogue du scaffold sous quarantaine (< 3 jours) — une application créée aujourd'hui ne s'installerait pas (\`--gate\` le refuse) :\n` +
+      `\n⚠️  catalogue du scaffold sous quarantaine (< 3 jours) — sans effet avant la publication, à solder AVANT de publier (\`--gate --release\` le refuse) :\n` +
         quarantineCatalogue.map(ligneQuarantaine).join("\n") +
         "\n",
     );
-  if (quarantinePubliee.length)
+  if (quarantinePubliee.length && !RELEASE)
     process.stdout.write(
       `\n⚠️  dépendances de paquets PUBLIÉS sous quarantaine — sans effet avant la publication, à solder AVANT de publier :\n` +
         quarantinePubliee.map(ligneQuarantaine).join("\n") +
@@ -1268,11 +1280,11 @@ if (ARGS.has("--gate")) {
     );
     process.exit(1);
   }
-  if (quarantineCatalogue.length) {
+  if (RELEASE && quarantined.length) {
     process.stderr.write(
-      `\n❌ garde des dépendances : ${quarantineCatalogue.length} plancher(s) du catalogue du scaffold sous quarantaine — ` +
-        `une application créée aujourd'hui ne s'installerait pas\n` +
-        quarantineCatalogue.map(ligneQuarantaine).join("\n") +
+      `\n❌ garde de publication : ${quarantined.length} version(s) sous quarantaine — ` +
+        `une application créée avec ce paquet ne s'installerait pas avant leur sortie\n` +
+        quarantined.map(ligneQuarantaine).join("\n") +
         "\n",
     );
     process.exit(1);

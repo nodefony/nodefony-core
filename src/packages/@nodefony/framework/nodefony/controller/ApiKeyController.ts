@@ -69,7 +69,7 @@ class ApiKeyController extends SecurityApiController {
   /** Émission : crée une clé pour le porteur courant → token clair (1×). */
   async create() {
     const svc = this.#manager();
-    if (!svc || !svc.isEnabled()) {
+    if (!svc?.isEnabled()) {
       return this.renderJson({ error: "API keys unavailable" }, 503);
     }
     const holder = await this.#currentHolder();
@@ -106,7 +106,7 @@ class ApiKeyController extends SecurityApiController {
    */
   async capabilities() {
     const svc = this.#manager();
-    if (!svc || !svc.isEnabled()) {
+    if (!svc?.isEnabled()) {
       return this.renderJson({ error: "API keys unavailable" }, 503);
     }
     // P6.8 — enrichit le formulaire avec le catalogue de scopes DÉCOUVERT des
@@ -123,7 +123,7 @@ class ApiKeyController extends SecurityApiController {
   /** Liste les clés du porteur courant (vue publique, sans secret). */
   async list() {
     const svc = this.#manager();
-    if (!svc || !svc.isEnabled()) {
+    if (!svc?.isEnabled()) {
       return this.renderJson({ error: "API keys unavailable" }, 503);
     }
     const subject = await this.#currentSubject();
@@ -136,7 +136,7 @@ class ApiKeyController extends SecurityApiController {
   /** Révocation : seulement une clé DU porteur courant (sinon 404, anti-énumération). */
   async revoke(id: unknown) {
     const svc = this.#manager();
-    if (!svc || !svc.isEnabled()) {
+    if (!svc?.isEnabled()) {
       return this.renderJson({ error: "API keys unavailable" }, 503);
     }
     const subject = await this.#currentSubject();

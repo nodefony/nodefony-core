@@ -105,7 +105,7 @@ export function bridgeServesVerb(
   methods: ReadonlySet<string> | undefined,
   verb: string,
 ): boolean {
-  if (methods === undefined || !methods.has("WEBSOCKET")) return false;
+  if (!methods?.has("WEBSOCKET")) return false;
   if (methods.has(verb)) return true;
   return verb === "GET" && methods.size === 1;
 }

@@ -248,7 +248,7 @@ describe("memoryFootprint — lecture du processus", () => {
       }),
     );
     const modules = footprint.modules;
-    if (modules === null || !modules.supported) {
+    if (!modules?.supported) {
       throw new Error("relevé attendu");
     }
     expect(modules.builtins).to.equal(2);
@@ -287,7 +287,7 @@ describe("memoryFootprint — lecture du processus", () => {
       serving: false,
     });
     const modules = footprint.modules;
-    if (modules === null || !modules.supported) {
+    if (!modules?.supported) {
       throw new Error("relevé réel attendu");
     }
     expect(modules.files).to.be.greaterThan(10);
