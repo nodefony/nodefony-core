@@ -28,6 +28,24 @@ budgets, invariants) qui sera publié avec `nodefony@10.0.0`. **L'implémentatio
 Phase 3.2 post-MVP**. Comme l'ADR-0006, ce document EST la spécification à respecter le jour de
 l'implémentation.
 
+**Révision du 2026-12-19 (seconde) — le noyau prévient ses services (#917).** D5 ne s'arrêtait
+qu'aux événements : un service composé n'était jamais prévenu, et `terminate()` l'oubliait sans
+lui parler — un minuteur ouvert par lui vivait jusqu'à la fin de la page. Le noyau appelle
+désormais trois points d'entrée FACULTATIFS, décrits par le contrat structurel
+`INodefonyKernelService` (aucun héritage) : `onBoot(kernel)` après l'événement `onBoot`, dans
+l'ordre d'enregistrement, chacun ATTENDU avant la socket et `onReady` (qui veut donc dire
+« services prêts ») ; `onTerminate(kernel)` puis `clean()` après l'événement `onTerminate`, en
+ordre INVERSE, sans attente (`pagehide` n'accorde aucun délai). Vocabulaire du noyau serveur et de
+`Service.clean()`, symétrie nominale de D5. Règles de bord : un échec est journalisé en `ERROR`
+en nommant le service, sans arrêter les autres ; un service non démarré ne reçoit pas
+`onTerminate` mais reçoit `clean()` ; un service enregistré tard démarre aussitôt ; une instance
+remplacée est arrêtée. La socket `realtime` reste HORS du cycle : partagée par URL avec la barre
+de debug, elle garde le cycle que le noyau lui donnait déjà (`connect`/`disconnect`). Le registre
+passe d'un objet sans prototype à une `Map` : seul l'ordre d'insertion de la `Map` vaut pour toute
+clé. **Alternatives écartées** : laisser chaque service s'abonner à `onTerminate` (le contournement
+d'avant, qui obligeait chaque service à connaître le noyau et n'ordonnait rien) ; ne rien attendre
+au démarrage (`onReady` n'aurait plus rien garanti).
+
 **Révision du 2026-12-19 — le bus du noyau s'ouvre à l'application, ses noms restent au noyau (#916).**
 D2 gagne `fire()`, et D5 devient une carte typée : `NodefonyKernelEvents` (nom → arguments,
 `onVisibility` reçoit un `boolean`) reste FERMÉE et réservée au noyau ; `NodefonyAppEvents`, vide,
@@ -254,7 +272,7 @@ export interface INodefonyKernel {
 
   // ── Lifecycle (D5) ──
   boot(): Promise<void>; // compose + connecte (idempotent)
-  terminate(): Promise<void>; // flush + disconnect (best-effort sur pagehide)
+  terminate(): Promise<void>; // flush + arrêt des services (inverse) + disconnect (best-effort sur pagehide)
   readonly state: "created" | "booting" | "ready" | "terminated";
 
   // ── Événements (mêmes noms nominaux que le back quand le sens est le même) ──
@@ -332,6 +350,10 @@ hook back singé sans équivalent réel) :
 
 Ces six noms sont **réservés au noyau** (révision #916) : l'application les écoute, elle publie les
 siens par `fire` après les avoir déclarés dans `NodefonyAppEvents`.
+
+Les SERVICES composés suivent le même cycle (révision #917) : `onBoot` attendu dans l'ordre
+d'enregistrement entre l'événement `onBoot` et `onReady`, puis `onTerminate` et `clean()` en
+ordre inverse après l'événement `onTerminate` — contrat `INodefonyKernelService`.
 
 **Pourquoi `pagehide` et pas seulement `beforeunload`** : `beforeunload` n'est pas fiable sur
 mobile (bfcache) ; `pagehide` est le signal moderne recommandé. Le contrat nomme l'événement

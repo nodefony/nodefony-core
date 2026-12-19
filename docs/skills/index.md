@@ -186,7 +186,7 @@ source: "docs/skills/index.md"
     "meta": "🟢 conforme v1.0.1" },
   { "icon": "🔧", "title": "client", "href": "nodefony-client.md",
     "desc": "Carte de la lib cliente d'une application Nodefony — ce qui tourne dans la page : noyau client et ses services, socket temps réel, flux SSE, connexion, rôles, CBOR, journaux remontés, et les liaisons React, Vue, Svelte et Angular.",
-    "meta": "🟢 conforme v1.2.0" },
+    "meta": "🟢 conforme v1.3.0" },
   { "icon": "🔧", "title": "dev", "href": "nodefony-dev.md",
     "desc": "Conduit une tâche de développement de bout en bout dans une application Nodefony — comprendre le code en place, choisir la bonne façade, générer plutôt qu'écrire à la main, retrouver la référence installée qu'une recherche ordinaire ne voit pas, puis prouver que c'est fait — et se charge AVANT…",
     "meta": "🟢 conforme v1.4.3 · ⚙️ 1 script · 📎 2 réf" },
@@ -245,7 +245,7 @@ source: "docs/skills/index.md"
 | [`nodefony-add-realtime-presence`](nodefony-add-realtime-presence.md) | 1.2.2 | 328 | 0 | 0 | ✅ |
 | [`nodefony-add-service`](nodefony-add-service.md) | — | 120 | 0 | 0 | ✅ |
 | [`nodefony-authentication`](nodefony-authentication.md) | 1.0.1 | 223 | 0 | 0 | ✅ |
-| [`nodefony-client`](nodefony-client.md) | 1.2.0 | 334 | 0 | 0 | ✅ |
+| [`nodefony-client`](nodefony-client.md) | 1.3.0 | 374 | 0 | 0 | ✅ |
 | [`nodefony-dev`](nodefony-dev.md) | 1.4.3 | 541 | 2 | 1 | ✅ |
 | [`nodefony-notification`](nodefony-notification.md) | 1.4.2 | 489 | 3 | 1 | ✅ |
 | [`nodefony-protect-route`](nodefony-protect-route.md) | — | 366 | 0 | 0 | ✅ |
