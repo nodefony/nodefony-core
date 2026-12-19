@@ -4634,7 +4634,7 @@ au-delà du 5.1 retombe sur `"discrete"`, D14).
 Maquette : `maquettes/tranche-multicanale.html` (ce n'est pas une
 spécification : la référence reste `ConsoleStrip.svelte`).
 
-### D22 — Le rendu binaural de la lib : une scène ambisonique, un décodeur fixe [proposé le 2026-12-19 ; à valider par l'auteur avant tout code]
+### D22 — Le rendu binaural de la lib : une scène ambisonique, un décodeur fixe [option C, ordre 3, validée par l'auteur le 2026-12-19 ; étape 1 (banc) faite le même jour, écoute de l'auteur en attente]
 
 **Le problème, mesuré.** Au casque, la lib rend aujourd'hui chaque source
 (voix placée, enceinte virtuelle d'une tranche 5.1/7.1, D21) par un
@@ -4756,6 +4756,60 @@ le flou. Ce prix est mesuré à l'étape 1, avant toute ligne de la lib.
 4. **Docs et budgets** : `api.md`, `MIGRATION.md`, skill. Le budget du code et
    la place des 16 Ko de filtres sont soumis à l'auteur : soit un fichier
    chargé, soit dans le paquet.
+
+**Étape 1 — le banc, mesuré le 2026-12-19** (`tests/binaural.ts`,
+`tests/clientMediaBinauralBench.test.ts`, `BINAURAL_BENCH=1` ; données
+SADIE II v2-2, `D1.zip` de Zenodo, hors dépôt). Décodeur MagLS d'ordre 3,
+coupure 2 kHz, calculé depuis les 9201 directions de la KU100 à 48 kHz
+(quadrature par anneaux, Σ poids = 4π à 10⁻⁵), 256 prises :
+- **Un piège, corrigé** : au-dessus de la coupure, MagLS fige la phase. Sans
+  précaution, l'aigu tombe alors avant l'instant zéro, et 73 % de l'énergie
+  des filtres sort des 256 prises. Le retard d'arrivée commun (première
+  attaque du jeu, moins 2 échantillons) est donc retiré avant le calcul et
+  rendu après. Il reste 0,2 % d'énergie hors des filtres.
+- **Timbre en champ diffus** (moyenne sur la sphère, par tiers d'octave de
+  100 Hz à 16 kHz) : à 0,5 dB près. Les moindres carrés seuls perdent
+  20,9 dB à 16 kHz.
+- **Retard interaural** : à 30 µs près aux angles du 7.1 (par exemple
+  793 → 779 µs à 90°, −8 → −7 µs de face).
+- **Écart par oreille** (moyen / pire tiers d'octave) :
+  - de face : 0,7 / 1,8 dB (décodeur complet), 0,7–1,1 / 3,8 dB (symétrique) ;
+  - à ±30° : ≤ 1,3 / 3,6 dB ;
+  - le pire cas est l'oreille à l'ombre de la tête aux côtés et à l'arrière,
+    là où son niveau est le plus bas : jusqu'à 11 dB sur un tiers d'octave.
+    C'est la limite connue de l'ordre 3 côté contralatéral (Arend et al.,
+    2023).
+- **Clics (D5)** : en glissant une voix de −90° à +90° (2° toutes les
+  10 ms) ou en tournant une scène 7.1 de 360° en 2 s, la dérivée seconde
+  vaut × 1,000 celle du sinus, dans Node comme dans Chrome. Le `PannerNode`
+  HRTF, sur les mêmes gestes, monte à × 27,9–30,4 (glisser) et
+  × 9,7–15,6 (scène).
+- **Même rendu partout** : le graphe rend le calcul à 10⁻⁷ près, et Chrome
+  rend comme Node à 10⁻⁶ de la crête.
+- **Latence** : un `ConvolverNode` n'en ajoute aucune (0 échantillon, Node
+  et Chrome). La crête de face arrive à 1,27 ms avec C, contre 6,35 ms avec
+  le `PannerNode` de Chrome (2,10 ms pour la HRIR mesurée). C rapproche donc
+  le son de l'image de 5 ms (D18). Safari et Firefox restent à mesurer.
+- **Coût** (Chrome hors ligne, % d'un cœur, 18 sources), immobiles puis en
+  mouvement :
+
+  | Rendu | Immobiles | En mouvement |
+  |---|---|---|
+  | `PannerNode` | 2,0 % | 18,3 % |
+  | C complet, `GainNode` | 7,0 % | 8,6 % |
+  | C symétrique, `GainNode` | 6,4 % | 8,5 % |
+  | C, encodeur en `AudioWorklet` | 10,2–13,1 % | 10,9–11,9 % |
+
+  L'encodeur en `AudioWorklet` coûte **plus** que 16 `GainNode` par source :
+  il est écarté.
+- **Écoute** : les fichiers A / C / REF (la HRIR mesurée, immobile) sont
+  dans `~/.cache/nodefony-media/ecoute-binaural/index.html` (`BINAURAL_LISTEN=1`),
+  au même niveau efficace : voix de face, voix qui tourne, table ronde à
+  5 voix, chaque enceinte du 7.1, scène 7.1 qui tourne.
+- **Reste à trancher par l'auteur, après écoute** :
+  - le décodeur **complet** (de face, 1,8 dB au pire au lieu de 3,8) ou
+    **symétrique** (moitié moins de convolutions, 0,6 point de cœur de moins) ;
+  - la coupure (1,5 kHz mesuré : à peu près la même chose).
 
 **Critères de test.** Hors ligne :
 - encodage puis décodage d'une source à l'angle d'une mesure de SADIE : écart
