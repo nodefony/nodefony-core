@@ -232,6 +232,14 @@ describe("unit — les règles TypeScript du framework valent pour ce qu'il prod
 describe("unit — l'environnement passe par le catalogue, et par lui seul", () => {
   /** Le catalogue typé de l'application : `env.ts` à sa racine. */
   const ENV_TS = path.join(APP, "env.ts");
+  /**
+   * Un décor de test POSE son environnement, c'est son rôle — et il ne
+   * s'exécute jamais en production. Une config Vitest en est un :
+   * `vitest.e2e.config.ts` pose `NF_RUNTIME_STATE_DIR` pour le `globalSetup`,
+   * que l'option `test.env` n'atteint pas.
+   */
+  const TEST_DECOR =
+    /(^|[\\/])tests?[\\/]|\.test\.ts$|\.setup\.ts$|(^|[\\/])vitest(\.[\w-]+)?\.config\.ts$/;
 
   it("le catalogue `env.ts` existe", () => {
     expect(existsSync(ENV_TS)).toBe(true);
@@ -243,12 +251,10 @@ describe("unit — l'environnement passe par le catalogue, et par lui seul", () 
     // `nodefony env`, donc absente de tout diagnostic, et le jour où elle
     // manque en production personne ne sait qu'elle existait.
     //
-    // Les tests sont exclus : un décor de test POSE son environnement, c'est
-    // son rôle — et il ne s'exécute jamais en production.
+    // Les décors de test sont exclus (`TEST_DECOR`).
     const coupables = SOURCES.filter((p) => {
       if (p === ENV_TS) return false;
-      if (/(^|[\\/])tests?[\\/]|\.test\.ts$|\.setup\.ts$/.test(relatif(p)))
-        return false;
+      if (TEST_DECOR.test(relatif(p))) return false;
       return /process\.env\b/.test(code(p));
     }).map(relatif);
     expect(coupables).toEqual([]);
@@ -260,8 +266,7 @@ describe("unit — l'environnement passe par le catalogue, et par lui seul", () 
     for (const p of SOURCES) {
       if (p === ENV_TS) continue;
       // Même exclusion que ci-dessus : un décor de test pose son environnement.
-      if (/(^|[\\/])tests?[\\/]|\.test\.ts$|\.setup\.ts$/.test(relatif(p)))
-        continue;
+      if (TEST_DECOR.test(relatif(p))) continue;
       for (const m of code(p).matchAll(/\bNF_[A-Z0-9_]+\b/g)) {
         // `NF__MODULE__CLE` n'est pas une variable du catalogue : c'est la
         // surcharge d'un CHEMIN de configuration par l'environnement. Le double
