@@ -5,7 +5,7 @@ lang: fr
 audience: [developer]
 topic: skills
 status: stable
-updated: 2026-12-10
+updated: 2026-12-19
 generated: .claude/skills/nodefony-skill/scripts/skills-doc.mjs
 source: ".claude/skills/nodefony-devkit-bench/SKILL.md"
 ---
@@ -28,12 +28,12 @@ source: ".claude/skills/nodefony-devkit-bench/SKILL.md"
 | --- | --- |
 | Version | `1.5.0` |
 | Famille | Autres |
-| Corps | 453 lignes |
-| Coût d'activation | ~7 646 tokens (le corps est chargé à l'invocation) |
+| Corps | 472 lignes |
+| Coût d'activation | ~7 915 tokens (le corps est chargé à l'invocation) |
 | Description | 1014 / 1024 caractères |
 | Déclencheurs | 0 |
 | Ressources `references/` | 10 page(s) |
-| Scripts | 21 |
+| Scripts | 22 |
 | Conformité | ✅ conforme au standard |
 
 ## Ce qu'il fait
@@ -42,7 +42,7 @@ source: ".claude/skills/nodefony-devkit-bench/SKILL.md"
 
 ## Prérequis
 
-Ce que le décor doit fournir pour que ses scripts disent quelque chose : **serveur UP** · **redis** · **base de données** · **docker**.
+Ce que le décor doit fournir pour que ses scripts disent quelque chose : **serveur UP** · **redis** · **base de données** · **docker** · **docker (conteneur `--privileged` : systemd en PID 1) ; `npm run build` (le**.
 
 ## Skills voisins
 
@@ -58,6 +58,7 @@ Ce skill en nomme d'autres — pour déléguer, ou pour dire ce qu'il ne fait pa
 - Les trois gros bancs — le protocole vit en `references/`
 - Banc de schéma — un vrai modèle de données est-il exprimable ?
 - Banc de portabilité — une app née en SQLite tient-elle ailleurs ?
+- Banc systemd — l'unité générée tient-elle sous un vrai systemd ?
 - Banc de schéma réel — le kit tient-il un vrai logiciel ?
 - Interpréter un échec — commencer par le décor
 - Quand les lancer
@@ -110,6 +111,7 @@ script, donc toujours à jour après régénération.
 | `scripts/suivre-run.mjs` | Suit un run du banc PENDANT qu'il se joue, au lieu d'attendre son rapport. | `--depuis` `--session` `--timeline` `--tout` | `NF_DEVKIT_BENCH_AGENT` |
 | `scripts/verify-generated.mjs` | Banc de VÉRITÉ du code généré — « ce que le scaffold produit tient-il debout ? » | `--admin` `--app` `--auth` `--ca` `--config` `--connector` `--controller` `--database` `--demo` `--deny-warnings` `--detach` `--dialect` `--drop-accounts` `--entity` `--env` `--exact` `--force` `--format` `--from-database` `--frontend` `--index` `--inject` `--input-type` `--issuer` `--json` `--jwt-keyset` `--keep` `--kind` `--link` `--module` `--name` `--no` `--no-audit` `--no-controller` `--no-e2e` `--no-fund` `--no-ignore` `--no-install` `--no-tests` `--nom` `--out` `--password` `--preset` `--profile` `--read-state` `--repack` `--resource` `--role` `--scope` `--service` `--ttl` `--unique` `--use-system-ca` `--username` `--wait` `--workspace` `--workspaces` `--write` `--yes` | `NF_DEVKIT_REQUIRE_DOCKER` |
 | `scripts/verify-runtime.mjs` | Banc de CONFORMITÉ de l'application générée — « ce qui a été câblé tient-il les promesses du framework ? » | `--config` `--etage` `--keep` `--link` `--reporter` | — |
+| `scripts/verify-systemd-unit.mjs` | L'unité systemd GÉNÉRÉE (`deploy/systemd/<app>.service`) tient-elle sous un VRAI systemd ? Le dépôt ne lit que le texte rendu ; ce banc l'EXÉCUTE. | `--cgroupns` `--keep` `--name` `--no-install-recommends` `--no-pager` `--node-image` `--now` `--privileged` `--progress` `--tmpfs` `--value` | — |
 
 **Invocation telle que documentée dans chaque script :**
 
@@ -126,6 +128,7 @@ node reinit-decor.selftest.mjs <runDir d'un run précédent>
 node .claude/skills/nodefony-devkit-bench/scripts/selftests.mjs
 node suivre-run.mjs                    # le run le plus récent
 node scripts/verify-generated.mjs            # décor ISOLÉ + toutes les étapes
+node .claude/skills/nodefony-devkit-bench/scripts/verify-systemd-unit.mjs [--node-image node:26-slim] [--keep]
 ```
 
 **Toutes les variables lues par ce skill** : `NF_CLE` · `NF_DEVKIT_BENCH_AGENT` · `NF_DEVKIT_BENCH_AGENT_ARGS` · `NF_DEVKIT_BENCH_AGENT_ENV` · `NF_DEVKIT_BENCH_MCP` · `NF_DEVKIT_BENCH_MODEL` · `NF_DEVKIT_REQUIRE_DOCKER` · `NF_MYSQL_URL` · `NF_PG_URL`
@@ -178,7 +181,7 @@ node .claude/skills/nodefony-devkit-bench/scripts/selftests.mjs
 | aucun renvoi vers un skill inexistant | projet | ✅ |  | Nodefony : un renvoi vers un skill fusionné/retiré envoie dans le vide |
 | aucun renvoi vers une ressource inexistante | projet | ✅ |  | Nodefony : un renvoi `references/x.md` vers un fichier absent envoie l'agent dans le vide |
 | aucun numéro de ticket dans la prose | projet | ✅ |  | Nodefony : un numéro d'issue est un pointeur MORT dans un skill — la règle s'y écrit intemporelle (anti-journal) |
-| corps < 500 lignes | recommandé | ✅ | 453 | best-practices : corps court (index) + détail en `references/` (divulgation progressive) |
+| corps < 500 lignes | recommandé | ✅ | 472 | best-practices : corps court (index) + détail en `references/` (divulgation progressive) |
 
 _Le validateur officiel `skills-ref validate` couvre les règles normatives ; ce gate y ajoute les contrôles projet et un rappel des recommandations._
 

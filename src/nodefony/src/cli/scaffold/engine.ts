@@ -2140,7 +2140,11 @@ function dispatchScaffold(
   const eta = new Eta(ETA_OPTIONS);
   const templates = path.join(packageRoot, "templates", request.type);
   const written: string[] = [];
-  renderLayer(eta, path.join(templates, "base"), dest, data, written, writer);
+  // `__APP__` nomme l'unité systemd d'après l'application (`deploy/systemd/<app>.service`) :
+  // elle s'installe sous ce nom dans `/etc/systemd/system/`, et `systemctl` le prend.
+  renderLayer(eta, path.join(templates, "base"), dest, data, written, writer, {
+    __APP__: String(answers.name),
+  });
   // Le greffon Prettier du moteur : même geste, même fonction que `create front`.
   if (front !== null && front.prettierPlugin !== null) {
     wirePrettierPlugin(

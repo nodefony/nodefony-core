@@ -2,7 +2,7 @@
   "schema": "nodefony.skills-registry/1",
   "standard": "agent-skills",
   "generatedBy": ".claude/skills/nodefony-skill/scripts/skills-doc.mjs",
-  "generatedAt": "2026-12-18",
+  "generatedAt": "2026-12-19",
   "count": 46,
   "repoScripts": [
     {
@@ -4336,14 +4336,15 @@
       "triggers": [],
       "description": "Éprouve ce que Nodefony PRODUIT et ce qu'il fait CROIRE, par quatre mesures — le code généré tient-il debout (compilation, tests, HTTP réel), un agent lâché dans une application fraîche découvre-t-il l'outillage, le modèle de données d'un vrai logiciel libre est-il exprimable, et que conclut un agent qui lit le dépôt sans y entrer. À charger AVANT de déclarer finie une évolution des gabarits, du moteur de génération ou des pages d'accueil : les assertions du dépôt lisent des chaînes dans des fichiers rendus — elles ne voient ni qu'un type généré ne compile pas, ni qu'un lecteur conclut le contraire de ce qu'on croit écrire. Déclencheurs - \"j'ai modifié le scaffold\", \"le code généré compile-t-il ?\", \"est-ce que create entity marche encore ?\", \"rejouer le banc devkit\", \"l'agent trouve-t-il les générateurs ?\", \"un vrai schéma est-il exprimable ?\", \"combien de tours a pris l'agent ?\", \"un agent recommanderait-il ce framework ?\", \"que conclut un agent en lisant le dépôt ?\", \"notre accueil dit-il vrai ?\".",
       "cost": {
-        "bodyLines": 453,
-        "approxTokens": 7646
+        "bodyLines": 472,
+        "approxTokens": 7915
       },
       "requires": [
         "serveur UP",
         "redis",
         "base de données",
-        "docker"
+        "docker",
+        "docker (conteneur `--privileged` : systemd en PID 1) ; `npm run build` (le"
       ],
       "resources": {
         "references": [
@@ -5790,6 +5791,62 @@
             "env": [],
             "output": "",
             "selfDocumented": false
+          },
+          {
+            "path": "scripts/verify-systemd-unit.mjs",
+            "purpose": "L'unité systemd GÉNÉRÉE (`deploy/systemd/<app>.service`) tient-elle sous un VRAI systemd ? Le dépôt ne lit que le texte rendu ; ce banc l'EXÉCUTE.",
+            "usage": [
+              "node .claude/skills/nodefony-devkit-bench/scripts/verify-systemd-unit.mjs [--node-image node:26-slim] [--keep]"
+            ],
+            "options": [
+              {
+                "flag": "--cgroupns",
+                "help": ""
+              },
+              {
+                "flag": "--keep",
+                "help": ""
+              },
+              {
+                "flag": "--name",
+                "help": ""
+              },
+              {
+                "flag": "--no-install-recommends",
+                "help": ""
+              },
+              {
+                "flag": "--no-pager",
+                "help": ""
+              },
+              {
+                "flag": "--node-image",
+                "help": ""
+              },
+              {
+                "flag": "--now",
+                "help": ""
+              },
+              {
+                "flag": "--privileged",
+                "help": ""
+              },
+              {
+                "flag": "--progress",
+                "help": ""
+              },
+              {
+                "flag": "--tmpfs",
+                "help": ""
+              },
+              {
+                "flag": "--value",
+                "help": ""
+              }
+            ],
+            "env": [],
+            "output": "",
+            "selfDocumented": false
           }
         ]
       },
@@ -5860,7 +5917,7 @@
           {
             "key": "corps < 500 lignes",
             "ok": true,
-            "detail": "453",
+            "detail": "472",
             "advisory": true
           }
         ]

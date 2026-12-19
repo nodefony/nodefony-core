@@ -316,6 +316,25 @@ perdrait le voyage.
   PostgreSQL `en_US.utf8` trie par octets sous Alpine, en linguistique sous Debian.
 - Bases `nf_portability*` recréées vides à chaque passe : un décor sale fabrique un faux verdict.
 
+## Banc systemd — l'unité générée tient-elle sous un vrai systemd ?
+
+`create app` pose `deploy/systemd/<app>.service` (Linux seulement). Le test du dépôt
+(`appSystemdUnit.test.ts`) n'en lit que le texte ; ce banc l'EXÉCUTE.
+
+```bash
+npm run build && npm run release:pack     # le cœur rend l'unité, les tarballs du jour l'installent
+node .claude/skills/nodefony-devkit-bench/scripts/verify-systemd-unit.mjs [--node-image node:26-slim] [--keep]
+```
+
+Application `complete` générée, puis image Debian avec systemd pour PID 1 (`--privileged`), où
+la recette écrite EN TÊTE de l'unité est rejouée telle quelle : si elle ment, l'image ne se
+construit pas. Six constats : `systemd-analyze verify`, service actif, `/readyz` à 200,
+processus non root, migration passée avant le démarrage, `systemctl stop` sans SIGKILL.
+
+- **Contexte de construction = un CLONE propre** : fichier d'exclusion propre au banc (le
+  `.dockerignore` de l'application écarte `deploy/` de son image, et c'est voulu).
+- Statut d'un `ExecStartPre` : systemd l'écrit `code=exited ; status=0`, pas `0/SUCCESS`.
+
 ## Banc de schéma réel — le kit tient-il un vrai logiciel ?
 
 Une matrice synthétique prouve la couverture des TYPES, pas que le kit de colonnes tient un
