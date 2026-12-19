@@ -233,7 +233,7 @@ source: "docs/skills/index.md"
 | [`nodefony-security-review`](nodefony-security-review.md) | — | 402 | 0 | 0 | ✅ |
 | [`nodefony-session`](nodefony-session.md) | 1.1.0 | 211 | 1 | 17 | ✅ |
 | [`nodefony-skill`](nodefony-skill.md) | 1.2.0 | 298 | 0 | 5 | ✅ |
-| [`nodefony-start-server`](nodefony-start-server.md) | — | 270 | 0 | 2 | ✅ |
+| [`nodefony-start-server`](nodefony-start-server.md) | — | 271 | 0 | 2 | ✅ |
 | [`nodefony-studio-dev`](nodefony-studio-dev.md) | 2.1.0 | 145 | 6 | 0 | ✅ |
 | [`nodefony-tail-error-logs`](nodefony-tail-error-logs.md) | — | 84 | 0 | 0 | ✅ |
 | [`nodefony-test-campaign`](nodefony-test-campaign.md) | 1.1.0 | 235 | 1 | 1 | ✅ |
@@ -246,10 +246,10 @@ source: "docs/skills/index.md"
 | [`nodefony-add-service`](nodefony-add-service.md) | — | 120 | 0 | 0 | ✅ |
 | [`nodefony-authentication`](nodefony-authentication.md) | 1.0.1 | 223 | 0 | 0 | ✅ |
 | [`nodefony-client`](nodefony-client.md) | 1.1.0 | 317 | 0 | 0 | ✅ |
-| [`nodefony-dev`](nodefony-dev.md) | 1.4.3 | 533 | 2 | 1 | ✅ |
+| [`nodefony-dev`](nodefony-dev.md) | 1.4.3 | 534 | 2 | 1 | ✅ |
 | [`nodefony-notification`](nodefony-notification.md) | 1.4.2 | 489 | 3 | 1 | ✅ |
 | [`nodefony-protect-route`](nodefony-protect-route.md) | — | 366 | 0 | 0 | ✅ |
-| [`nodefony-troubleshoot`](nodefony-troubleshoot.md) | 1.3.0 | 212 | 0 | 1 | ✅ |
+| [`nodefony-troubleshoot`](nodefony-troubleshoot.md) | 1.3.0 | 213 | 0 | 1 | ✅ |
 | [`nodefony-upgrade`](nodefony-upgrade.md) | 1.4.0 | 157 | 0 | 0 | ✅ |
 
 ## 🔗 Pour aller plus loin

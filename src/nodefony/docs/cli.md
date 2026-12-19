@@ -132,6 +132,7 @@ arrière-plan constatable sans lire son journal :
 
 ```bash
 npx nodefony status || npx nodefony dev   # démarrer seulement si rien ne tourne ici
+npx nodefony status --require-stopped && npm run build   # refuser AVANT de bâtir si ça tourne
 ```
 
 **Plusieurs applications sur le même poste.** `status` et `stop` sont scopés au projet du

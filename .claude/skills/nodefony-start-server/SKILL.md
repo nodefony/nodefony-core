@@ -44,6 +44,7 @@ Nodefony** (pratique pour des zombies, ou quand le dist est cassé) :
 
 ```bash
 node node_modules/nodefony/bin/nodefony status   # arbre process dev (superviseur/serveur/Vite) + PID/uptime/RSS/%CPU + ports
+node node_modules/nodefony/bin/nodefony status --require-stopped   # précondition : 0 si rien de ce projet ne tourne, 69 + geste sinon
 node node_modules/nodefony/bin/nodefony stop      # arrêt PROPRE du mode dev (group-kill : superviseur → enfant + Vite)
 ```
 
