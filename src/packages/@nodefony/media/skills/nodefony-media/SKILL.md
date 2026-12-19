@@ -12,7 +12,7 @@ description: >
   prouve. À charger AVANT de brancher un son, un lecteur ou une piste, ou de servir une vidéo.
   Déclencheurs : "pas de son", "son muet", "vumètre", "LUFS", "langue audio", "console de mixage",
   "mix-minus", "ducking", "lecteur vidéo", "nodefony-player", "hls.js", "servir du HLS", "la vidéo
-  ne se lit pas", "zap lent", "PAFF", "AudioContext", "spatialisation", "HRTF", "5.1", "7.1",
+  ne se lit pas", "zap lent", "PAFF", "AudioContext", "spatialisation", "binaural", "HRTF", "5.1", "7.1",
   "fichier MP4", "conteneur MP4", "sous-titres", "codec audio", "WebCodecs".
 ---
 
@@ -72,7 +72,8 @@ description: >
 | `nodefony/media/server`             | **isomorphe** — ECMAScript + Fetch, 0 Node | `createHlsAssistant`, `openTsVod` : une VOD HLS tirée d'un TS ; `createHlsLiveRelay` : le direct d'un encodeur, au contrat du lecteur                                                                                                                                                                                                                                                                        |
 | `nodefony/media/web`                | **navigateur seul** (Web Audio)            | session, moteur, graphe, console, points de mesure, son du lecteur, vumètres, `MediaService`                                                                                                                                                                                                                                                                                                                 |
 | `nodefony/media/web/video`          | **navigateur seul** (WebGL)                | désentrelacement `bwdif` sur le GPU                                                                                                                                                                                                                                                                                                                                                                          |
-| `nodefony/media/web/spatial`        | **navigateur** (Web Audio), géométrie pure | placer une source au casque (HRTF), en stéréo ou sur 5.1/7.1 (VBAP) ; diffuser une stéréo sur un ampli multicanal ; refus codés                                                                                                                                                                                                                                                                              |
+| `nodefony/media/web/spatial`        | **navigateur** (Web Audio), géométrie pure | placer une source au casque (binaural : ambisonie d'ordre 3 et un décodeur), en stéréo ou sur 5.1/7.1 (VBAP) ; diffuser une stéréo sur un ampli multicanal ; refus codés                                                                                                                                                                                                                                     |
+| `nodefony/media/web/spatial/ku100`  | **isomorphe** — des données                | `KU100` : le décodeur binaural de la tête KU100 (16 filtres par oreille, dérivés de SADIE II), à charger à la demande                                                                                                                                                                                                                                                                                        |
 | `nodefony/media/web/spatial/ui`     | **navigateur** (canvas 2D), géométrie pure | la fenêtre de placement : peintre (tête, enceintes, palets) et gestes (glisser, double-clic, clavier réglable, ARIA), sans framework                                                                                                                                                                                                                                                                         |
 | `nodefony/media/web/player`         | **navigateur seul** (MSE ou HLS natif)     | `createPlayer` : HLS (hls.js à la demande, ou natif) ou fichier, relances, chien de garde, pistes, sous-titres, différé, `probePaff`                                                                                                                                                                                                                                                                         |
 | `nodefony/media/web/player/element` | **navigateur seul** (Custom Elements)      | `defineNodefonyPlayer()` : `<nodefony-player>`, au contrat `HTMLVideoElement`, clavier et télécommande                                                                                                                                                                                                                                                                                                       |
@@ -130,7 +131,8 @@ Chaque export, avec sa signature : [`references/api.md`](references/api.md).
 | savoir si quelqu'un parle                                               | `await createVoiceActivityTap(ctx, from)` → `speaking`, `onChange`                                                                    |
 | enregistrer un mix                                                      | `createRecorderTap(ctx, from)` → `start()`, `await stop()` ; avec image et sous-titres en MP4 : `createMp4Capture` (`…/web/capture`)  |
 | un routage à toi                                                        | `createAudioEngine(bus)` → `attachSource`, `createBus`, `connect`                                                                     |
-| une console spatialisée (casque, 5.1, 7.1)                              | `createConsole(graph, { spatial: consolePlacement })` → `listen("binaural" \| "speakers" …)`                                          |
+| une console spatialisée (casque, 5.1, 7.1)                              | `createConsole(graph, { spatial: consolePlacement })` → `listen({ mode: "speakers", layout: "5.1" })`                                 |
+| le casque en binaural (voix autour de la tête)                          | `const { KU100 } = await import("nodefony/media/web/spatial/ku100")` ; `console.listen({ mode: "binaural" }, { decoder: KU100 })`     |
 | placer une tranche autour de l'auditeur                                 | `console.channel(id).place({ azimuth, distance?, elevation? })`                                                                       |
 | la fenêtre où l'on glisse les sources                                   | `createPlacementController({ canvas, … }, { mode, sources, onPlace })` (`…/spatial/ui`)                                               |
 | une stéréo sur toutes les enceintes                                     | `console.channel(id).diffuse("front" \| "matrix" \| "all")` — tranche `music` stéréo                                                  |
@@ -512,7 +514,9 @@ qui n'est que **constaté** sur un flux réel : ne présente jamais le second co
 
 - **Une façade de conférence** : pas livrée. Ne cherche pas `createConference`.
 - **Pas encore** : le signal d'identification des canaux, l'enregistrement de scène (la
-  spatialisation de la console, elle, est livrée : `…/web/spatial`, `…/web/spatial/ui`).
+  spatialisation de la console, elle, est livrée : `…/web/spatial`, `…/web/spatial/ui`), le
+  binaural par sortie (un auxiliaire ou le solo au casque pendant que la salle reste en stéréo :
+  le mode d'écoute est celui du master).
 - **La téléphonie** (DTMF, SIP) : l'affaire d'un autocommutateur et d'un pont WebRTC, pas d'un
   onglet.
 - **La sélection des orateurs** d'une conférence : côté serveur (SFU, extension RTP

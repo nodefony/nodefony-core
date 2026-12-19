@@ -4634,7 +4634,7 @@ au-delà du 5.1 retombe sur `"discrete"`, D14).
 Maquette : `maquettes/tranche-multicanale.html` (ce n'est pas une
 spécification : la référence reste `ConsoleStrip.svelte`).
 
-### D22 — Le rendu binaural de la lib : une scène ambisonique, un décodeur fixe [option C, ordre 3, décodeur complet, validée par l'auteur le 2026-12-19 ; étape 1 (banc) faite et écoutée (DT 770 : « […] », sans clic) ; étape 2 faite et relue par Fable : bus ambisonique à 18 canaux, module `ku100`, application branchée]
+### D22 — Le rendu binaural de la lib : une scène ambisonique, un décodeur fixe [option C, ordre 3, décodeur complet, validée par l'auteur le 2026-12-19 ; étape 1 (banc) faite et écoutée (DT 770 : « […] », sans clic) ; étape 2 faite et relue par Fable : bus ambisonique à 18 canaux, module `ku100`, application branchée ; étape 3 faite (« Binaural » et son bouton (i)) ; étape 4 faite (docs ; budgets tenus)]
 
 **Le problème, mesuré.** Au casque, la lib rend aujourd'hui chaque source
 (voix placée, enceinte virtuelle d'une tranche 5.1/7.1, D21) par un

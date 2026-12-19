@@ -8,6 +8,18 @@
     `channels` si `destination.maxChannelCount` ne suffit pas — jamais un repli silencieux. Lire
     `maxChannelCount` d'abord : il vaut ce que le système déclare pour la sortie (un ampli en HDMI
     compris).
+  - **Le binaural est pour un casque, et c'est le mode du master** : `listen({ mode: "binaural" })`
+    rend tout le master pour deux oreilles. Envoyé aux haut-parleurs d'une salle, il sonne coloré
+    et sans effet ; le dire à l'écran (l'application de référence affiche « CASQUE SEULEMENT »
+    sur le master). Auxiliaires, N-1, solo, flux et enregistrement restent en stéréo.
+  - **Le décodeur se charge à la demande** : `await import("…/web/spatial/ku100")` au premier
+    passage au casque, jamais au démarrage (17,3 Ko gzip). Un échec de chargement : rester dans le
+    mode en cours et le dire ; `listen` sans `decoder` ni décodeur en service lève
+    `SpatialError` `option` sans rien changer.
+  - **Rien de non linéaire sur le bus casque** : ses 18 canaux ne sont pas des haut-parleurs. Un
+    compresseur, un limiteur, un vumètre de sonie se posent sur `masterOutput` (après le
+    décodeur), jamais sur `master.output`. Ne pas renvoyer un même signal par le direct ET par
+    une voix placée : 1,27 ms d'écart, un peigne vers 394 Hz.
   - **Au-delà du 5.1, le navigateur ne sait pas mélanger** : les bus multicanaux sont en
     `channelInterpretation = "discrete"`. Ne pas brancher un nœud à soi entre deux sans le
     régler pareil.

@@ -1,4 +1,4 @@
-# API — `nodefony/media`, `…/format`, `…/format/core`, `…/format/mp4/demux`, `…/format/mp4/mux`, `…/web`, `…/web/video`, `…/web/spatial`, `…/web/spatial/ui`, `…/web/player`, `…/server`
+# API — `nodefony/media`, `…/format`, `…/format/core`, `…/format/mp4/demux`, `…/format/mp4/mux`, `…/web`, `…/web/video`, `…/web/spatial`, `…/web/spatial/ui`, `…/web/spatial/ku100`, `…/web/player`, `…/server`
 
 > Référence chargée à la demande depuis le `SKILL.md`. Les signatures sont relevées sur le source
 > de la lib : en cas de doute, lire le `.d.ts` du paquet installé (`node_modules/nodefony/`)
@@ -820,22 +820,23 @@ appariement des trames PAFF, `ueBits`) servent aux tests de la lib et ne sont pa
 
 ## `nodefony/media/web/spatial` — la spatialisation (Web Audio ; géométrie pure)
 
-| Exports                                                                                                                                                                                                                         | Sert à                                                                         |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
-| `createSpatializer`, `ISpatializer`, `ISpatializerOptions`, `SPATIAL_GLIDE_S`, `SPATIAL_SPEED_DEG_S`                                                                                                                            | placer UNE source dans un mode d'écoute, et la déplacer (`place`)              |
-| `createDiffusion`, `IDiffusion`, `Diffusion`, `IMatrixOptions`                                                                                                                                                                  | diffuser une tranche stéréo sur des enceintes : `front`, `matrix`, `all`       |
-| `ListeningMode`, `ISourcePosition`, `ISpeaker`, `SpeakerLayoutName`, `SPEAKER_LAYOUTS`, `FRONT`                                                                                                                                 | le vocabulaire : mode déclaré, position, disposition                           |
-| `vbapPanner`, `vbapGains`, `activePair`, `frontPair`, `stereoPan`, `distanceGain`, `hrtfElevation`, `toCartesian`, `layoutPreset`, `LayoutPreset`, `ILayoutPresetOptions`                                                       | la géométrie, pure (serveur compris)                                           |
-| `resolveLayout`, `layoutChannels`, `modeChannels`, `assertChannels`, `SpatialError`, `SpatialFault`                                                                                                                             | vérifier une disposition ou une sortie, refus codés (D11)                      |
-| `stereoPair`, `downmixMatrix`, `loudnessWeights`, `SURROUND_WEIGHT`, `matrixSettings`, `carriesDiffusion`                                                                                                                       | paire stéréo, repli ITU-R BS.775, poids BS.1770-4 : purs (serveur compris)     |
-| `consolePlacement`, `createStereoRoute`, `meterChannels`, `IChannelMeters`, `IAudioStage`, `IPlacementStage`, `IPlacementSpec`, `StageShape`                                                                                    | le placement de la console (injecté), routage d'une stéréo, vumètres par canal |
-| `normalizeAzimuth`, `fromItuAzimuth`, `toItuAzimuth`, `nextPosition`, `isPlaneSpeaker`, `HEIGHT_ELEVATION`, `MAX_CHANNELS`, `REFERENCE_DISTANCE_M`, `HRTF_MIN_ELEVATION`, `DEFAULT_STEREO_WIDTH`, `FRONT_SECTOR`, `SIDE_SECTOR` | conventions et bornes                                                          |
+| Exports                                                                                                                                                                                                   | Sert à                                                                         |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| `createSpatializer`, `ISpatializer`, `ISpatializerOptions`, `SPATIAL_GLIDE_S`, `SPATIAL_SPEED_DEG_S`                                                                                                      | placer UNE source dans un mode d'écoute, et la déplacer (`place`)              |
+| `createDiffusion`, `IDiffusion`, `Diffusion`, `IMatrixOptions`                                                                                                                                            | diffuser une tranche stéréo sur des enceintes : `front`, `matrix`, `all`       |
+| `ListeningMode`, `ISourcePosition`, `ISpeaker`, `SpeakerLayoutName`, `SPEAKER_LAYOUTS`, `FRONT`                                                                                                           | le vocabulaire : mode déclaré, position, disposition                           |
+| `vbapPanner`, `vbapGains`, `activePair`, `frontPair`, `stereoPan`, `distanceGain`, `toCartesian`, `layoutPreset`, `LayoutPreset`, `ILayoutPresetOptions`                                                  | la géométrie, pure (serveur compris)                                           |
+| `resolveLayout`, `layoutChannels`, `modeChannels`, `assertChannels`, `SpatialError`, `SpatialFault`                                                                                                       | vérifier une disposition ou une sortie, refus codés (D11)                      |
+| `stereoPair`, `downmixMatrix`, `loudnessWeights`, `SURROUND_WEIGHT`, `matrixSettings`, `carriesDiffusion`                                                                                                 | paire stéréo, repli ITU-R BS.775, poids BS.1770-4 : purs (serveur compris)     |
+| `createBinauralDecoder`, `IBinauralDecoder`, `IBinauralFilters`, `binauralFiltersAt`, `sphericalHarmonics`, `AMBISONIC_ORDER`, `busChannels`, `HEADPHONE_DIRECT`, `HEADPHONE_BUS_CHANNELS`                | le binaural (D22) : encodeur ambisonique d'ordre 3, bus casque, décodeur       |
+| `consolePlacement`, `createStereoRoute`, `meterChannels`, `IChannelMeters`, `IAudioStage`, `IPlacementStage`, `IPlacementSpec`, `StageShape`                                                              | le placement de la console (injecté), routage d'une stéréo, vumètres par canal |
+| `normalizeAzimuth`, `fromItuAzimuth`, `toItuAzimuth`, `nextPosition`, `isPlaneSpeaker`, `HEIGHT_ELEVATION`, `MAX_CHANNELS`, `REFERENCE_DISTANCE_M`, `DEFAULT_STEREO_WIDTH`, `FRONT_SECTOR`, `SIDE_SECTOR` | conventions et bornes                                                          |
 
 - Le mode est **déclaré**, jamais deviné : `{ mode: "stereo" }`, `{ mode: "binaural" }` (casque),
   `{ mode: "speakers", layout: "5.1" | "7.1" | ISpeaker[] }`. Azimut en degrés, 0 devant,
   **positif à droite** (l'ITU compte à gauche : `fromItuAzimuth`).
-- `createSpatializer(ctx, kind, mode, { channels?, position?, width? })` : `input` (où brancher la
-  source), `output` (2 canaux, ou ceux de la disposition), `place(patch)` (la source y glisse, sans
+- `createSpatializer(ctx, kind, mode, { channels?, position?, width?, decoder? })` : `input` (où
+  brancher la source), `output` (2 canaux, ou ceux de la disposition ; au casque, voir « Binaural »), `place(patch)` (la source y glisse, sans
   saut), `disconnect()` (le câble amont et le fondu avant retrait restent à l'appelant).
 - En mode enceintes, brancher `output` sur une destination réglée **`channelCount` = canaux de la
   disposition, `channelInterpretation = "discrete"`** : au-delà du 5.1, la spécification ne définit
@@ -861,8 +862,43 @@ appariement des trames PAFF, `ueBits`) servent aux tests de la lib et ne sont pa
     18 ms, 7 kHz) ; hors bornes : `SpatialError` `option` ;
   - `carriesDiffusion(layout)` → la disposition a-t-elle une paire avant (`frontPair`) ?
 - **Console** : `createConsole(graph, { spatial: consolePlacement })` (cf `media/web`, Console).
-  `meterChannels(bank, ctx, master.output, mode)` pose un vumètre par canal du mode
-  (`readPeaks(out)`, `count`, `remove()`) ; le LFE reste vide ; à reposer après `listen()`.
+  `meterChannels(bank, ctx, console.masterOutput, mode)` pose un vumètre par canal du mode
+  (`readPeaks(out)`, `count`, `remove()`) ; le LFE reste vide ; à reposer après `listen()` —
+  `masterOutput`, pas `master.output` : au casque, le master porte les 18 canaux du bus, et
+  seule la sortie du décodeur est ce qu'on entend.
+
+### Binaural — le casque (ADR `0034-media-contrat.md`, D22)
+
+- **Le rendu** : chaque voix est encodée en ambisonie d'ordre `AMBISONIC_ORDER` (3), au format
+  AmbiX (ordre ACN, normalisation SN3D, sans phase de Condon-Shortley ; `sphericalHarmonics`) —
+  16 gains, rien d'autre par source. Elle part sur un **bus casque** de `HEADPHONE_BUS_CHANNELS`
+  (18) canaux : `HEADPHONE_DIRECT` (2) directs, une stéréo non placée (une `music` en balance,
+  le solo), puis les 16 canaux ambisoniques. Un décodeur **fixe** rend les deux oreilles, une
+  fois pour toutes les sources : `createBinauralDecoder(ctx, filtres)` → `IBinauralDecoder`
+  (`input` : le bus, 18 canaux `discrete` ; `output` : 2 canaux ; `disconnect()`), un
+  `ConvolverNode` par canal et par oreille. Toute la sphère : hauteur −90° … +90°.
+  `busChannels(mode)` : les canaux des bus d'un mode (18 au casque, ceux de la sortie ailleurs).
+- **Les filtres** : `IBinauralFilters` = `{ order: 1 | 2 | 3, rate, left, right }`, (N + 1)²
+  filtres par oreille, un par canal ACN, tous de même longueur. Ceux de la tête Neumann KU100
+  (calculés depuis SADIE II, Apache 2.0, attribution dans `NOTICE`) sont l'entrée
+  `nodefony/media/web/spatial/ku100` (`KU100`, 48 kHz, 17,3 Ko gzip) : à charger À LA DEMANDE,
+  au premier passage au casque — `const { KU100 } = await import("nodefony/media/web/spatial/ku100")`.
+  Tout jeu de même forme la remplace : une autre tête, des HRTF mesurées sur l'auditeur. Un
+  décodeur d'ordre plus bas ne lit que les premiers canaux du bus (l'encodeur reste d'ordre 3).
+- `binauralFiltersAt(filtres, rate)` : le jeu à la fréquence du contexte (lui-même, ou sa copie
+  rééchantillonnée, calculée une fois par jeu et par fréquence) ; le même retard à toute
+  fréquence (0,02 dB au pire tiers d'octave à 44,1 et 96 kHz). Jeu mal formé : `SpatialError`
+  `option`. `createBinauralDecoder` l'appelle.
+- `createSpatializer(…, { decoder })` en mode `binaural` : avec `decoder`, la sortie est stéréo ;
+  sans, elle est le bus casque (18 canaux), à décoder plus loin, une fois pour toutes (ce que
+  fait la console).
+- **Un casque, obligatoirement** : chaque oreille doit recevoir son seul canal. Sur des
+  enceintes, chaque oreille entend les deux et l'effet disparaît (le son reste coloré).
+- **Ce que le bus casque admet** : seul du linéaire identique sur tous les canaux (gain, fader,
+  mute). Un compresseur ou un limiteur se pose APRÈS le décodeur (`DynamicsCompressorNode`
+  plafonne d'ailleurs à 2 canaux). Le chemin ambisonique a 1,27 ms de retard de groupe, le
+  chemin direct aucun : un même signal par les deux (un auxiliaire « sec » renvoyé avec sa voix
+  placée) fait un peigne (≈ 394 Hz).
 
 ## `nodefony/media/web/spatial/ui` — la fenêtre de placement (canvas 2D ; géométrie pure)
 
@@ -1458,12 +1494,22 @@ options?)` (rend aussi `members` et `exclude(ids)`), `removeOutput(id)`, `output
 - placement (D14), seulement avec `spatial: consolePlacement` (de `media/web/spatial`) ; sans lui,
   la console est la console stéréo, et `place`, `diffuse`, `listen` autre que `stereo` lèvent
   `MediaGraphError` `unsupported` :
-  - `listen(mode)` (`ListeningMode`), `listening` (une copie gelée) : creux du master et du bus de
+  - `listen(mode, { decoder? })` (`ListeningMode`, `IListenOptions`), `listening` (une copie gelée) : creux du master et du bus de
     solo (`LISTEN_DIP_S`, 80 ms = 8 τ, −69,5 dB au fond, puis la remontée), étages refaits, master et sous-groupes aux N
     canaux du mode (`IBus.channels`), destination changée au fond du creux ; places gardées ; une
     diffusion que la disposition ne porte pas (sans paire avant) retombe sur la place.
     Vérifié AVANT tout changement : `SpatialError` `channels` si `destination.maxChannelCount` ne
     suffit pas (aucun repli silencieux), ou le code d'une disposition fausse ;
+  - au casque (`binaural`, D22) : `decoder` (un `IBinauralFilters`, `KU100` par exemple) ; sans
+    lui, le décodeur en service est repris ; aucun en service : `SpatialError` `option`, rien ne
+    change. Master et sous-groupes portent alors les 18 canaux du bus casque, le décodeur est
+    posé derrière le master (son entrée monte en rampe) ;
+  - `masterOutput` : ce que les haut-parleurs reçoivent — le master, ou au casque la sortie du
+    décodeur. Change à chaque `listen`, sans événement : vumètre et sonie posés dessus se
+    reposent après chaque changement de mode ;
+  - le mode est celui du **master** : un master envoyé aux haut-parleurs d'une salle en
+    `binaural` y porte un rendu fait pour un casque. Un choix binaural par sortie (auxiliaire,
+    solo) n'existe pas encore (chantier des sorties) ;
   - aux, bus de solo, sorties en flux et mix-minus restent stéréo ; le solo et une tranche non
     placée sortent sur `stereoPair` de la disposition ; mix-minus et sorties d'auxiliaire sont
     pris avant la place : ils ne dépendent pas du mode ;
@@ -1501,7 +1547,8 @@ options?)` (rend aussi `members` et `exclude(ids)`), `removeOutput(id)`, `output
   placée y est au centre, en stéréo aussi. En `stereo` (et pour une `music` au casque) : un étage
   `sin(azimut)` plus la distance en gain, qui sonne comme `pan(sin(azimut))` (à l'arrondi près) ;
   la balance de la tranche n'y est pour rien (centrée une fois, à la première place, si elle
-  était tournée ; cette première place part de l'azimut `asin(pan)`) ; voix au casque : HRTF ; enceintes : VBAP (une source déclarée `mono` est un
+  était tournée ; cette première place part de l'azimut `asin(pan)`) ; voix au casque : l'encodeur ambisonique (16 gains), rendu par le décodeur du master ;
+  enceintes : VBAP (une source déclarée `mono` est un
   point, une stéréo deux canaux à ±30°). Refusé à `broadcast` (`MediaPolicyError`, `placement`).
 - `diffuse("front" | "matrix" | "all" | null, matrix?)` : une stéréo `music` sur les enceintes
   (`upmix`, refusé à `voice` et `broadcast` ; `unsupported` sur une source mono) ; `null` revient
