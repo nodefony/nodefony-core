@@ -3588,19 +3588,44 @@ et refuserait tout autre AUTO (`switcher.ts`). Donc :
 **Le son qui suit, programmé** (F7). Aujourd'hui l'AFV et le mute agissent
 sur le **même** gain (`ChannelStrip.ts` : `mute` et `afv` font
 `rampTo(gate.gain, …)`), et `setValueCurveAtTime` interdit tout autre
-événement dans son intervalle. Donc :
+événement dans son intervalle. **Amendé le 2026-12-19** d'après la relecture
+de la conception (validé par l'auteur) :
 
-- l'AFV programmé a **son propre gain**, en série avec celui du mute : le
-  mute reste libre pendant une courbe ;
-- le suivi par messages (`follow.ts`) est **suspendu** pendant un geste daté
-  (sinon il casse la courbe) ;
-- **fondu au noir** pendant un AUTO : deux gains en série (AFV, noir), pas
-  une courbe produit ;
+- **deux gains, deux rôles** : le `gate` porte le **mute seul** (inchangé) ;
+  un **gain AFV** à lui, entre le fader et le mute, porte la part de l'image
+  **× (1 − noir)** en **une seule courbe calculée par la lib** — et non plus
+  deux gains en série (AFV, noir). Sans état à chaque image (critère 7), le
+  noir n'aurait plus de messages pour mener un second gain ; une courbe
+  produit n'automatise qu'un paramètre par tranche et ne peut pas faire de
+  bosse (deux rampes simultanées, l'une vers 1, l'autre vers 0 : ≈ −12 dB
+  au milieu) ;
+- le gain AFV est créé quand la tranche **se met à suivre** l'image (pas au
+  premier geste) ; une tranche qui ne suit pas n'en a pas : à gain 1 sans
+  automation, Chromium copie le bloc (`GainHandler::Process`), ≈ 4 µs par
+  bloc au Pi 3 [estimé d'après M2] ;
+- **pour tout AUTO et tout fondu au noir**, armés ou à la main : l'état porte
+  l'instant et la position de départ de l'AUTO et du noir ; la courbe se
+  pose à leur départ ; le suivi par messages (`follow.ts`) ne reste que pour
+  le levier tiré à la main ;
+- **un seul `Float32Array(65)` de travail**, rempli à chaque pose sur la
+  fenêtre `[max(départ, maintenant), fin]`, premier point = la valeur du
+  moment : il couvre le départ en retard, l'AUTO parti d'un levier à
+  mi-course, le passage par le noir, le produit avec le noir, la courbe
+  tronquée par une coupe ; le navigateur copie la courbe — aucune allocation
+  côté lib par geste (65 points : erreur ≈ −82 dB) ;
+- **règles de pose** : jamais une courbe dans le passé (Chromium la décale
+  entière, d'autres moteurs y entrent au milieu) ; jamais un événement passé
+  devant une courbe future (le paramètre passerait en calcul par
+  échantillon pendant toute l'attente) ; rien sur un gain qui ne change pas ;
+  seule la **tête de file** des gestes armés est posée ;
 - **annuler** une courbe sans `cancelAndHoldAtTime` (absent de Firefox,
-  défaut Chromium déjà signalé) : `cancelScheduledValues` puis
-  `setValueAtTime(valeur calculée)` ;
-- courbes : deux `Float32Array(65)` statiques (puissance constante,
-  sinus/cosinus), le navigateur les copie — aucune allocation par geste.
+  défaut Chromium déjà signalé) : `cancelScheduledValues(départ de la
+  courbe)`, puis, si elle est partie, `setValueAtTime(valeur calculée,
+  maintenant)` et une rampe qui converge (la timeline se vide) ;
+- **dans l'ordre** : (1) les champs de l'état, l'émission par image gardée ;
+  (2) le son programmé sur ces champs ; (3) la fin de l'émission par image
+  (critère 7 : la page calcule la position ; la T-bar par une transition CSS,
+  pas `requestAnimationFrame`).
 
 **Deux lectures de la même horloge, et les sorties** (F8).
 
@@ -4121,7 +4146,9 @@ tas sans pente nouvelle, `getOutputTimestamp` à 1 par seconde au plus.
 
 3. Lib : gestes datés, son qui suit programmé ; l'application : SORTIE
    CALÉE et LANCER réécrits dessus. Découpée en trois : 3a (les gestes
-   datés dans le mélangeur), 3b (le son qui suit, programmé), 3c
+   datés dans le mélangeur), 3b (le son qui suit, programmé : d'abord les champs de l'état, puis les
+   courbes pour tout AUTO et tout fondu au noir, puis la fin de l'émission
+   par image — F7 amendé le 2026-12-19), 3c
    (l'application). **3a faite le 2026-12-19** : `Switcher.arm(nom, "cut" |
 "auto", at, { to, end })`, `disarm`, `state.armed` (un tableau neuf
    à chaque changement de la file, jamais par image), `onArmedEnd`
