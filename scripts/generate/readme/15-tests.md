@@ -2,7 +2,8 @@
 
 ```bash
 npm test             # unitaires : l'app se CHARGE (imports, décorateurs, config) — < 1 s
-npm run test:e2e     # build + boot RÉEL (production --detach --wait) + HTTP + WS + probes — tourne à côté de `npm run dev`, sans l'arrêter
+npm run test:e2e     # build + boot RÉEL (production --detach --wait) + HTTP + WS + probes — tourne à côté de `npm run dev`, sans l'arrêter<% if (it.front) { %>
+                     # dont tests/front.e2e.test.ts : ta page, dans un navigateur (pilote : npx nodefony see --install)<% } %>
 ```
 
 <% if (it.db && !it.mongo) { %>> **Les e2e ont besoin de DEUX bases de plus**, sur ton serveur
