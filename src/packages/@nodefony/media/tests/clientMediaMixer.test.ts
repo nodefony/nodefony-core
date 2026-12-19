@@ -20,6 +20,7 @@ import {
   pipeSender,
 } from "../src/web/engine/frames";
 import { fromTrack, fromVideo } from "../src/web/mixer/sources";
+import type { IArmedEnd, ITake } from "../src/switcher";
 
 class FakeImage implements ICoreImage {
   closed = false;
@@ -55,6 +56,8 @@ function bench(
   /** Les cases comblées (la dernière image répétée). */
   const repeats: number[] = [];
   let wanted = false;
+  const takes: ITake[] = [];
+  const ends: IArmedEnd[] = [];
   const host: IMixerCoreHost<FakeImage> = {
     get wanted() {
       return wanted;
@@ -87,7 +90,8 @@ function bench(
       }
     },
     state: () => undefined,
-    take: () => undefined,
+    take: (t) => takes.push(t),
+    armed: (e) => ends.push(e),
     fault: (id, f) => faults.push(`${id}:${String(f)}@${String(now)}`),
   };
   const core = createMixerCore(host, options);
@@ -115,6 +119,9 @@ function bench(
     direct,
     faults,
     repeats,
+    /** Les prises d'antenne, la fin des gestes armés. */
+    takes,
+    ends,
     /** Quelqu'un lit la sortie (l'enregistreur). */
     want: (on: boolean) => {
       wanted = on;
@@ -1013,6 +1020,122 @@ describe("mélangeur — battu par le temps de régie (D18, étape 2b-2)", () =>
     }
     const { skipped, held } = b.core.stats;
     expect({ skipped, held }).toEqual({ skipped: 0, held: 0 });
+  });
+});
+
+describe("mélangeur — les gestes datés (D18, étape 3)", () => {
+  /** Deux sources, l'horloge mène (aucune image), battu par une régie qui vaut `r0` à 0 ms. */
+  const rig = (r0: number, durationS = 1) => {
+    const b = bench({ durationS });
+    b.core.add("a");
+    b.core.add("b");
+    b.core.clock(0, r0, 1);
+    return b;
+  };
+
+  it("sans temps de régie, rien n'est armé : l'instant ne voudrait rien dire", () => {
+    const b = bench();
+    b.core.add("a");
+    b.core.add("b");
+    expect(
+      b.core.gesture({
+        g: "arm",
+        name: "x",
+        gesture: "auto",
+        at: 5,
+        options: {},
+      }),
+    ).toBe(false);
+    expect(b.core.state.armed).toEqual([]);
+  });
+
+  it("l'état vit sur le temps de régie : une coupe à la main est datée en secondes de régie", () => {
+    const b = rig(3.017);
+    b.advance(500);
+    b.core.gesture({ g: "cut" });
+    expect(b.takes[0]?.at).toBeCloseTo(3.517, 6);
+    expect(b.core.state.programSince).toBeCloseTo(3.517, 6);
+  });
+
+  it("un AUTO armé à 4,000 s part sur la case de 4,000 : 24 images de mélange, chacune à la position de SA case (k / 25 − 4), la prise datée 5,000", () => {
+    const b = rig(3.017);
+    expect(
+      b.core.gesture({
+        g: "arm",
+        name: "x",
+        gesture: "auto",
+        at: 4,
+        options: {},
+      }),
+    ).toBe(true);
+    expect(b.core.state.armed).toMatchObject([
+      { name: "x", gesture: "auto", to: "b", at: 4 },
+    ]);
+    b.advance(2500);
+    const mixes = b.draws.filter((d) => d.b !== null).map((d) => d.position);
+    expect(mixes).toHaveLength(24);
+    mixes.forEach((p, i) => expect(p).toBeCloseTo((i + 1) * 0.04, 9));
+    expect(b.ends).toMatchObject([{ outcome: "fired", armed: { name: "x" } }]);
+    expect(b.ends[0]?.at).toBeCloseTo(4, 9);
+    expect(b.takes).toMatchObject([{ from: "a", to: "b", by: "mix" }]);
+    expect(b.takes[0]?.at).toBeCloseTo(5, 9);
+    expect(b.core.state.armed).toEqual([]);
+  });
+
+  it("une coupe armée entre deux cases tombe sur la première case qui suit (comme au point de commutation)", () => {
+    const b = rig(0);
+    b.core.gesture({
+      g: "arm",
+      name: "c",
+      gesture: "cut",
+      at: 1.003,
+      options: {},
+    });
+    b.advance(1500);
+    expect(b.takes).toMatchObject([{ to: "b", by: "cut" }]);
+    expect(b.takes[0]?.at).toBeCloseTo(1.04, 9);
+  });
+
+  it("la droite change (le glissement d'une seconde à l'autre) : le geste part toujours sur sa case de régie", () => {
+    const b = rig(10);
+    b.core.gesture({
+      g: "arm",
+      name: "c",
+      gesture: "cut",
+      at: 12,
+      options: {},
+    });
+    b.advance(1000);
+    b.core.clock(1000, 11.0004, 1.00002);
+    b.advance(3000);
+    expect(b.takes[0]?.at).toBeCloseTo(12, 9);
+  });
+
+  it("l'horloge du cœur, puis la régie : un fondu au noir en cours continue là où il en était", () => {
+    const b = bench({ durationS: 2 });
+    b.core.add("a");
+    b.advance(1000);
+    b.core.gesture({ g: "ftb" });
+    b.advance(1500);
+    const before = b.core.state.black;
+    b.core.clock(1500, 42, 1);
+    b.advance(1540);
+    expect(b.core.state.black).toBeGreaterThanOrEqual(before);
+    expect(b.core.state.black - before).toBeLessThan(0.05);
+  });
+
+  it("arrêté : la file est vidée, sans rien dire (plus personne n'écoute)", () => {
+    const b = rig(0);
+    b.core.gesture({
+      g: "arm",
+      name: "x",
+      gesture: "auto",
+      at: 9,
+      options: {},
+    });
+    b.core.stop();
+    expect(b.ends).toMatchObject([]);
+    expect(b.core.state.armed).toEqual([]);
   });
 });
 

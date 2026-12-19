@@ -3,7 +3,7 @@
  * place) — des types seulement : le cœur sur place (`local.ts`) se charge à
  * part, seulement si le Worker ne démarre pas.
  */
-import type { ISwitcherState, ITake } from "../../switcher/switcher";
+import type { IArmedEnd, ISwitcherState, ITake } from "../../switcher/switcher";
 import type { Fault } from "../../switcher/watchdog";
 import type { MixerGesture } from "./core";
 import type { IGeneratedImage } from "./generated";
@@ -35,6 +35,7 @@ export interface IEngineLink {
 export interface IEngineIo {
   state(s: ISwitcherState): void;
   take(t: ITake): void;
+  armed(e: IArmedEnd): void;
   fault(id: string, fault: Fault): void;
   /** Une image de sortie, datée sur l'horloge de la page (ms). */
   output(frame: VideoFrame, at: number, repeat: boolean): void;

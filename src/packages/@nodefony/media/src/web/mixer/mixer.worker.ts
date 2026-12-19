@@ -49,6 +49,7 @@ self.addEventListener("message", (e: MessageEvent<unknown>) => {
             output: (frame, at, repeat) => outlets.send(frame, at, repeat),
             state: (state) => post({ t: "state", state }),
             take: (take) => post({ t: "take", take }),
+            armed: (end) => post({ t: "armed", e: end }),
             fault: (id, fault) => post({ t: "fault", id, fault }),
           },
           (canvas) => createRenderer(canvas, { webgl1 }),

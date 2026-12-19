@@ -9,7 +9,7 @@ import type { IMixerCore, IMixerCoreOptions } from "./core";
 import type { IDraw, IRenderer } from "./gl";
 import type { Fault } from "../../switcher/watchdog";
 import type { IMixerStats } from "./protocol";
-import type { ISwitcherState, ITake } from "../../switcher/switcher";
+import type { IArmedEnd, ISwitcherState, ITake } from "../../switcher/switcher";
 import { timings } from "./timing";
 
 export interface IBrowserCore {
@@ -41,6 +41,7 @@ export function browserCore(
     output(frame: VideoFrame, at: number, repeat: boolean): void;
     state(s: ISwitcherState): void;
     take(t: ITake): void;
+    armed(e: IArmedEnd): void;
     fault(id: string, fault: Fault): void;
   },
   /** Un rendu de plus, pour l'écran PRÊT (le même WebGL que l'antenne). */
@@ -155,6 +156,7 @@ export function browserCore(
         generated?.state(s);
       },
       take: (t) => io.take(t),
+      armed: (e) => io.armed(e),
       fault: (id, f) => io.fault(id, f),
     },
     options,

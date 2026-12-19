@@ -3255,7 +3255,7 @@ est la recopie du serveur.
   par défaut : HLS + fMP4 ; HLS + MPEG-TS, DASH + WebM, un dossier sans
   index s'ajoutent sans toucher à l'enregistreur) ; `createMp4Capture`
   accepte une `ISegmentSink` ; dépôt côté serveur `PUT
-  …/recordings/{nom}/{objet}` (une route de l'application) ; la console envoie pendant
+…/recordings/{nom}/{objet}` (une route de l'application) ; la console envoie pendant
   la prise, copie sur le poste en option (désactivée par défaut, point 7).
   Coût par segment constant, quelle que soit la durée : aucune allocation
   par échantillon pour les bornes, une copie par segment, file à indice,
@@ -4120,7 +4120,24 @@ tas sans pente nouvelle, `getOutputTimestamp` à 1 par seconde au plus.
      n'agit que sur un fichier qui joue et sur la prise.
 
 3. Lib : gestes datés, son qui suit programmé ; l'application : SORTIE
-   CALÉE et LANCER réécrits dessus.
+   CALÉE et LANCER réécrits dessus. Découpée en trois : 3a (les gestes
+   datés dans le mélangeur), 3b (le son qui suit, programmé), 3c
+   (l'application). **3a faite le 2026-12-19** : `Switcher.arm(nom, "cut" |
+"auto", at, { to, end })`, `disarm`, `state.armed` (un tableau neuf
+   à chaque changement de la file, jamais par image), `onArmedEnd`
+   (`fired`, `disarmed`, `overridden`, `void`) ; cible fixée à
+   l'armement, calé sur sa fin (`end` : une autre durée déplace le départ),
+   8 au plus, vidée à l'arrêt ; un geste à la main (coupe, AUTO, levier)
+   désarme tout ; la prise d'une transition datée de sa FIN. Le Switcher du
+   cœur vit sur le temps de régie (point 3) : chaque image lui donne
+   l'instant exact de sa case (`k / cadence`) ; au changement d'horloge,
+   `rebase` — ce qui joue continue. Trouvé en route : un AUTO parti est une
+   transition dès la position 0 (PRÊT refusé, une coupe le finit). Les
+   lectures pures de l'état (`shareIn`, `afvGainIn`, `tallyIn`,
+   `afvDefault`) passent dans `switcher/view.ts` : la page du mélangeur
+   chargeait toute la classe `Switcher` sans s'en servir (7,41 → 6,72 Ko).
+   Worker du mélangeur : 6,63 → 7,43 Ko ; budget relevé de 7 à 7,5 Ko
+   (accord de l'auteur, 2026-12-19).
 4. Timecode de régie à l'écran, puis LTC en sortie (essai réel avec une
    console lumière si l'auteur en a une).
 5. MTC en sortie (Web MIDI).

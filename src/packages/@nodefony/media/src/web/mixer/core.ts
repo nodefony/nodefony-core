@@ -52,6 +52,9 @@
  */
 import { Switcher } from "../../switcher/switcher";
 import type {
+  DatedGesture,
+  IArmOptions,
+  IArmedEnd,
   ISwitcherState,
   ITake,
   TransitionKind,
@@ -102,7 +105,17 @@ export type MixerGesture =
   | { readonly g: "ftb" }
   | { readonly g: "preview"; readonly id: string }
   | { readonly g: "transition"; readonly kind: TransitionKind }
-  | { readonly g: "duration"; readonly s: number };
+  | { readonly g: "duration"; readonly s: number }
+  /** Un geste daté (ADR D18) : `at` en secondes de régie ; refusé sans régie (`clock`). */
+  | {
+      readonly g: "arm";
+      readonly name: string;
+      readonly gesture: DatedGesture;
+      readonly at: number;
+      readonly options: IArmOptions;
+    }
+  /** Désarme le geste `name` (`null` : tous). */
+  | { readonly g: "disarm"; readonly name: string | null };
 
 export interface IMixerCoreOptions {
   /** Cadence de la sortie, images/s ; 25 par défaut. */
@@ -138,6 +151,8 @@ export interface IMixerCoreHost<F extends ICoreImage> {
   state(s: ISwitcherState): void;
   /** Une prise d'antenne. */
   take(t: ITake): void;
+  /** La fin d'un geste armé (parti, désarmé, débordé, sans objet). Absent : non dite. */
+  armed?(e: IArmedEnd): void;
   /** Une source surveillée entre en défaut (`stalled`), ou en sort (`null`). */
   fault(id: string, fault: Fault): void;
 }
@@ -197,6 +212,11 @@ export interface IMixerCore<F extends ICoreImage> {
    * (ms). Les tics tombent alors sur les cases de la régie (`k / cadence`),
    * et une transition se calcule à l'instant de sa case. `at` NaN : l'horloge
    * du cœur seule, comme sans régie.
+   *
+   * L'état (`Switcher`) vit alors sur le temps de régie : l'instant d'une
+   * transition, d'une prise, d'un geste armé sont des secondes de régie (sans
+   * régie : les secondes de l'horloge du cœur). Au changement d'horloge, ce
+   * qui joue continue là où il en était (`Switcher.rebase`).
    */
   clock(at: number, regieS: number, rate: number): void;
   /**
@@ -322,8 +342,17 @@ export function createMixerCore<F extends ICoreImage>(
     host.state(s);
   });
   const offTake = sw.onTake((t) => host.take(t));
+  const offArmed = sw.onArmedEnd((e) => host.armed?.(e));
 
   const sec = (ms: number): number => ms / 1000;
+  /** L'instant `ms` (horloge du cœur) en temps de régie (s) ; sans régie, en s du cœur. */
+  const regieAt = (ms: number): number =>
+    Number.isNaN(lineAt)
+      ? ms / 1000
+      : lineS + ((ms - lineAt) / 1000) * lineRate;
+  /** Le dernier instant donné au `Switcher` (s) : son temps ne recule jamais. */
+  let swT = -Infinity;
+  const swNow = (s: number): number => (s > swT ? (swT = s) : swT);
   /** Dans l'image de l'antenne : la source à l'antenne, l'entrante d'une transition. */
   const onScreen = (id: string): boolean =>
     id === sw.program || (id === sw.preview && sw.position > 0);
@@ -512,6 +541,14 @@ export function createMixerCore<F extends ICoreImage>(
     if (k <= cellK) {
       const wait = cell(cellK + 1) - now;
       if (wait <= HOLD_MAX_MS) k = cellK + 1;
+      else {
+        // La régie a reculé de plus d'une seconde (`createRegie` ne le fait
+        // jamais : un défaut) : la grille repart, l'état avec elle — une
+        // transition, un fondu continuent au lieu de geler.
+        const ds = (k - 1 - cellK) / rate;
+        sw.rebase(ds);
+        swT += ds;
+      }
       // Plus d'une case et demie d'attente : vraiment tenu.
       if (wait > 1.5 * period) held++;
     } else if (cellK > -Infinity) skipped += k - cellK - 1;
@@ -522,10 +559,14 @@ export function createMixerCore<F extends ICoreImage>(
   const tick = (): void => {
     if (stopped) return;
     const now = host.now();
-    if (now - next > period / 2) lateTicks++;
+    const late = now - next > period / 2;
+    if (late) lateTicks++;
     // L'instant de la case (battu par la régie), sauf tic très en retard.
-    const at = Number.isNaN(lineAt) || now - next > period / 2 ? now : next;
-    sw.tick(sec(at));
+    const free = Number.isNaN(lineAt) || late;
+    const at = free ? now : next;
+    // L'état avance au temps de régie de la case — exact (`k / cadence`) :
+    // un geste armé y part, une transition s'y calcule.
+    sw.tick(swNow(free ? regieAt(at) : cellK / rate));
     watch(now);
     let served = false;
     if (dirty && tickDraws(at)) {
@@ -588,7 +629,7 @@ export function createMixerCore<F extends ICoreImage>(
       });
       // Surveillée dès son entrée : une source qui ne donne jamais d'image est en défaut.
       if (watched) watchdog.watch(id, sec(host.now()));
-      sw.add(id, sec(host.now()));
+      sw.add(id, swNow(regieAt(host.now())));
     },
     remove(id) {
       const slot = slots.get(id);
@@ -599,7 +640,7 @@ export function createMixerCore<F extends ICoreImage>(
       faults.delete(id);
       host.renderer.forget(id);
       screen?.forget(id);
-      sw.remove(id, sec(host.now()));
+      sw.remove(id, swNow(regieAt(host.now())));
     },
     frame(id, image, at) {
       const slot = slots.get(id);
@@ -674,7 +715,7 @@ export function createMixerCore<F extends ICoreImage>(
     },
     gesture(g) {
       if (stopped) return false;
-      const now = sec(host.now());
+      const now = swNow(regieAt(host.now()));
       switch (g.g) {
         case "cut":
           return sw.cut(now);
@@ -696,6 +737,13 @@ export function createMixerCore<F extends ICoreImage>(
         case "duration":
           sw.durationS = g.s;
           return true;
+        case "arm":
+          // En secondes de régie : sans elle, l'instant ne voudrait rien dire.
+          return (
+            !Number.isNaN(lineAt) && sw.arm(g.name, g.gesture, g.at, g.options)
+          );
+        case "disarm":
+          return sw.disarm(g.name, now);
         default:
           return false;
       }
@@ -712,9 +760,18 @@ export function createMixerCore<F extends ICoreImage>(
     },
     clock(at, regieS, k) {
       if (stopped) return;
+      const was = Number.isNaN(lineAt);
+      const before = regieAt(host.now());
       lineAt = at;
       lineS = regieS;
       lineRate = k;
+      if (was !== Number.isNaN(lineAt)) {
+        // L'état change d'horloge (le système ↔ la régie) : ce qui joue
+        // continue là où il en était.
+        const ds = regieAt(host.now()) - before;
+        sw.rebase(ds);
+        swT += ds;
+      }
       if (timer === -1) return;
       // Le tic en attente se replace sur la nouvelle droite : sa case servie
       // plus tôt, plus tard (tenue), ou sautée.
@@ -761,6 +818,9 @@ export function createMixerCore<F extends ICoreImage>(
       if (timer !== -1) host.cancel(timer);
       offState();
       offTake();
+      offArmed();
+      // La file des gestes armés est vidée à l'arrêt (ADR D18).
+      sw.disarm(null, swT);
       for (const slot of slots.values()) close(slot);
       slots.clear();
       screen = null;

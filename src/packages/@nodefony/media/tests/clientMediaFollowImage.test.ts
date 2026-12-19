@@ -18,6 +18,7 @@ const base: ISwitcherState = {
   black: 0,
   toBlack: false,
   programSince: 0,
+  armed: [],
 };
 
 function fakeMixer() {

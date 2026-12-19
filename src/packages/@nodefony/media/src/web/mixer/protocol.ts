@@ -4,7 +4,7 @@
  * sont en ms depuis l'époque Unix (`performance.timeOrigin + now()`), seule
  * horloge que la page et le Worker partagent.
  */
-import type { ISwitcherState, ITake } from "../../switcher/switcher";
+import type { IArmedEnd, ISwitcherState, ITake } from "../../switcher/switcher";
 import type { Fault } from "../../switcher/watchdog";
 import type { IMixerCoreOptions, IMixerCoreStats, MixerGesture } from "./core";
 import type { IGeneratedImage } from "./generated";
@@ -93,6 +93,8 @@ export type FromMixer =
   | { readonly t: "refused"; readonly reason: string }
   | { readonly t: "state"; readonly state: ISwitcherState }
   | { readonly t: "take"; readonly take: ITake }
+  /** La fin d'un geste armé (ADR D18). */
+  | { readonly t: "armed"; readonly e: IArmedEnd }
   | { readonly t: "done"; readonly n: number; readonly ok: boolean }
   /** Une image de source est arrivée au cœur (la page en tient le compte en route). */
   | { readonly t: "took"; readonly id: string }

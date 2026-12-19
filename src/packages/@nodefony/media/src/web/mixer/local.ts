@@ -39,6 +39,7 @@ export const localLink = (
     {
       state: (st) => io.state(st),
       take: (t) => io.take(t),
+      armed: (e) => io.armed(e),
       output: (frame, at, repeat) => outlets.send(frame, at, repeat),
       fault: (id, f) => io.fault(id, f),
     },

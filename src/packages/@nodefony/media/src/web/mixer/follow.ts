@@ -10,7 +10,7 @@
  * tranche qui cesse de suivre, ou qu'on oublie, retrouve son son (`afv(1)`) ;
  * le fader ne bouge jamais.
  */
-import { afvGainIn } from "../../switcher/switcher";
+import { afvGainIn } from "../../switcher/view";
 import type { ISwitcherState } from "../../switcher/switcher";
 
 /** Ce qu'il faut d'une tranche : `IConsoleChannel` (`media/web`) l'est. */

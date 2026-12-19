@@ -16,8 +16,11 @@
  * lecture. Ce qui exige le geste de la personne (lancer une `<video>`,
  * `getDisplayMedia`) reste à la page.
  */
-import { afvGainIn, shareIn, tallyIn } from "../../switcher/switcher";
+import { afvGainIn, shareIn, tallyIn } from "../../switcher/view";
 import type {
+  DatedGesture,
+  IArmOptions,
+  IArmedEnd,
   ISwitcherState,
   ITake,
   Tally,
@@ -58,6 +61,8 @@ export interface IMixerOptions {
 export interface IMixerEvents {
   readonly state: ISwitcherState;
   readonly take: ITake;
+  /** La fin d'un geste armé : parti, désarmé, débordé par un geste à la main, sans objet. */
+  readonly armed: IArmedEnd;
   /** Une source surveillée (vidéo, piste) entre en défaut (`stalled`), ou en sort (`null`). */
   readonly fault: { readonly id: string; readonly fault: Fault };
 }
@@ -89,6 +94,27 @@ export interface IMixer {
   setPreview(id: string): void;
   setTransition(kind: TransitionKind): void;
   setDuration(s: number): void;
+  /**
+   * Arme un geste daté (ADR D18) : `gesture` part seul sur la première image
+   * de sortie dont l'instant de régie atteint `at` (s, `regie.now()` de
+   * `createRegie`) — dans le Worker, sans minuteur de la page (bridé, en
+   * retard sous charge). Vers `options.to` (la PRÊTE de l'instant par
+   * défaut : fixée à l'armement) ; `options.end` : `at` est la FIN du
+   * geste (la sortie calée : une autre durée d'AUTO déplace son départ, pas
+   * sa fin). Un nom déjà armé est remplacé. Une coupe, un AUTO, le levier à
+   * la main avant l'échéance le désarment. Il se voit dans `state.armed` ;
+   * sa fin vient par l'événement `armed`. Rien n'est armé (`state.armed`
+   * le dit) sans temps de régie (`clock`), au-delà de `ARMED_MAX` gestes,
+   * ni vers une source absente ou à l'antenne.
+   */
+  arm(
+    name: string,
+    gesture: DatedGesture,
+    at: number,
+    options?: IArmOptions,
+  ): void;
+  /** Désarme le geste `name` ; sans nom, tous. */
+  disarm(name?: string): void;
   /**
    * Bat le mélangeur au temps de la régie (ADR D18) : la droite que rend
    * `createRegie(ctx).onLine` (`nodefony/media/web/clock`) —
@@ -156,6 +182,7 @@ const initialState = (options: IMixerOptions): ISwitcherState => ({
   black: 0,
   toBlack: false,
   programSince: 0,
+  armed: [],
 });
 
 const epoch = (pageMs: number): number => performance.timeOrigin + pageMs;
@@ -211,6 +238,9 @@ const workerLink = async (
           return;
         case "take":
           io.take(m.take);
+          return;
+        case "armed":
+          io.armed(m.e);
           return;
         case "fault":
           io.fault(m.id, m.fault);
@@ -339,7 +369,7 @@ export async function createMixer(
   let closed = false;
   const listeners: {
     [K in keyof IMixerEvents]: Set<(value: IMixerEvents[K]) => void>;
-  } = { state: new Set(), take: new Set(), fault: new Set() };
+  } = { state: new Set(), take: new Set(), armed: new Set(), fault: new Set() };
   /** Les abonnés de la page, et s'ils veulent les répétitions. */
   const feeds = new Map<(frame: VideoFrame, at: number) => void, boolean>();
   /** Ceux qui veulent les répétitions, comptés (pas de parcours à chaque image). */
@@ -362,6 +392,9 @@ export async function createMixer(
     },
     take(t) {
       for (const l of listeners.take) l(t);
+    },
+    armed(e) {
+      for (const l of listeners.armed) l(e);
     },
     fault(id, fault) {
       if (fault === null) faults.delete(id);
@@ -534,6 +567,9 @@ export async function createMixer(
     fadeToBlack: () => engine.gesture({ g: "ftb" }),
     setPreview: (id) => engine.gesture({ g: "preview", id }),
     setTransition: (kind) => engine.gesture({ g: "transition", kind }),
+    arm: (name, gesture, at, opts = {}) =>
+      engine.gesture({ g: "arm", name, gesture, at, options: opts }),
+    disarm: (name) => engine.gesture({ g: "disarm", name: name ?? null }),
     clock: (perfMs, regieS, rate) => {
       if (!closed) engine.clock(perfMs, regieS, rate);
     },
@@ -575,6 +611,7 @@ export async function createMixer(
       feeds.clear();
       listeners.state.clear();
       listeners.take.clear();
+      listeners.armed.clear();
       listeners.fault.clear();
       engine.stop();
     },
