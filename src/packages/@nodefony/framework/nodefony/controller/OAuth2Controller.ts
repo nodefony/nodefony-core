@@ -368,7 +368,7 @@ class OAuth2Controller extends SecurityApiController {
   async backchannelLogout(provider: string) {
     const noStore = { "cache-control": "no-store" };
     const svc = this.#service();
-    if (!svc || !svc.listProviders().includes(provider)) {
+    if (!svc?.listProviders().includes(provider)) {
       return this.renderJson({ error: "Unknown provider" }, 404, noStore);
     }
     if (!svc.backchannelLogout) {

@@ -485,7 +485,7 @@ class AuthFlow extends Service {
    */
   describeLoginPage(): ILoginPageDescription | null {
     const page = this.#resolveLoginPage();
-    if (page === null || !page.enabled) {
+    if (!page?.enabled) {
       return null;
     }
     const offered =

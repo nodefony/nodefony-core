@@ -1640,7 +1640,7 @@ export class RealtimeHub {
       // Un canal n'y reste que tant qu'il a quelque chose d'échu à venir.
       for (const st of active) {
         const presence = st.presence;
-        if (presence === null || !presence.live) {
+        if (!presence?.live) {
           active.delete(st);
           continue;
         }

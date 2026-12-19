@@ -125,7 +125,7 @@ export class HeldServicesClient implements IHeldServicesClient {
 
   submit(declaration: IHeldServiceDeclaration): Promise<void> {
     const expected = this.#expected;
-    if (expected === null || !expected.delete(declaration.key)) {
+    if (!expected?.delete(declaration.key)) {
       return Promise.reject(
         new Error(
           `held services of "${this.owner}": service "${declaration.key}" is not expected by the plan`,

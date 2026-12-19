@@ -58,7 +58,7 @@ function eligibleKernel(
   const kernel = service.kernel;
   // Aucun noyau (service construit dans un test) ou un run qui ne sert pas de
   // trafic : rien à planifier, et ce n'est pas une erreur.
-  if (kernel === null || !kernel.runProfile.servers) return null;
+  if (!kernel?.runProfile.servers) return null;
   if (!allWorkers && !isLeadWorker()) return null;
   return kernel;
 }

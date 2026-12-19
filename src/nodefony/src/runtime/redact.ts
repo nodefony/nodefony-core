@@ -72,7 +72,7 @@ const MASK = "***";
  * @returns le même texte, mots de passe d'URL remplacés par `***`.
  */
 export function redactUrlCredentials(text: string): string {
-  if (!text || !text.includes("://")) return text;
+  if (!text.includes("://")) return text;
   return text.replace(URL_PASSWORD, `$1:${MASK}@`);
 }
 

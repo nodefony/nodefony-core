@@ -108,7 +108,7 @@ class TokenAuthController extends SecurityApiController {
     response?.setHeader("deprecation", PASSWORD_GRANT_DEPRECATION);
     response?.setHeader("link", PASSWORD_GRANT_DEPRECATION_LINK);
     const svc = this.#issuer();
-    if (!svc || !svc.isEnabled()) {
+    if (!svc?.isEnabled()) {
       return this.renderJson({ error: "Token issuance unavailable" }, 503);
     }
     const post = this.body as Record<string, unknown> | undefined;
@@ -143,7 +143,7 @@ class TokenAuthController extends SecurityApiController {
   /** Rotation : refresh présenté → nouveau couple (ancien révoqué). */
   async refresh() {
     const svc = this.#issuer();
-    if (!svc || !svc.isEnabled()) {
+    if (!svc?.isEnabled()) {
       return this.renderJson({ error: "Token issuance unavailable" }, 503);
     }
     const post = this.body as Record<string, unknown> | undefined;

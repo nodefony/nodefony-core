@@ -203,7 +203,7 @@ class ApiKeyService extends Service {
       prefix: generated.publicPrefix,
       subjectId,
       subjectType,
-      tenantId: opts.tenantId ?? null,
+      tenantId: null, // refusé plus haut s'il est rempli
       scopes,
       audience: [],
       resources: null,

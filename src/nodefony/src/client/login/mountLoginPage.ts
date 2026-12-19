@@ -362,7 +362,7 @@ export function mountLoginPage(
     const select = event.target;
     if (!(select instanceof HTMLSelectElement)) return;
     const form = select.form;
-    if (form === null || !form.hasAttribute("data-preview-picker")) return;
+    if (!form?.hasAttribute("data-preview-picker")) return;
     const layout = form.querySelector<HTMLSelectElement>(
       'select[name="layout"]',
     );

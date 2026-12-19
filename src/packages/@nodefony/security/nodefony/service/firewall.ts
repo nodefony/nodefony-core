@@ -998,7 +998,7 @@ class Firewall extends Service implements IFirewall {
       throw new AuthenticationError("Security configuration invalid");
     }
     const area = context.security as ISecuredArea | null | undefined;
-    if (!area || !area.security) return context; // hors zone ou zone publique
+    if (!area?.security) return context; // hors zone ou zone publique
     const bypass = (context as { resolver?: { bypassFirewall?: boolean } })
       .resolver?.bypassFirewall;
     // Radiographie (dev-only) : le chemin de succès est MUET côté audit (le

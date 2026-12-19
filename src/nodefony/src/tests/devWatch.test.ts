@@ -953,7 +953,7 @@ describe("DevSupervisor — code navigateur du cœur : rebâti, serveur CONSERV�
       const text = readFileSync(file, "utf8");
       for (const m of text.matchAll(statement)) {
         const spec = m[1] ?? m[2] ?? m[3];
-        if (spec === undefined || !spec.startsWith(".")) continue;
+        if (!spec?.startsWith(".")) continue;
         const target = path.resolve(path.dirname(file), spec);
         if (target === browserDir || target.startsWith(browserDir + path.sep))
           offenders.push(`${path.relative(CORE, file)} → ${spec}`);

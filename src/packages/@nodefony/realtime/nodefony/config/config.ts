@@ -350,7 +350,7 @@ export const realtimeConfigSchema = z
     publicOrigin: z
       .string()
       .refine((value) => realtimeConnectSource(value) !== null, {
-        message:
+        error:
           "publicOrigin : une origine nue est attendue — schéma ws, wss, http ou " +
           "https, hôte, port facultatif ; ni chemin, ni joker (ex. " +
           "`wss://rt.example.com`).",

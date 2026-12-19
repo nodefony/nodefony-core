@@ -941,7 +941,7 @@ class Resolver implements IResolver {
       return null;
     }
     const area = this.context.security;
-    if (!area || !area.security) return null;
+    if (!area?.security) return null;
     const roles = area.roles;
     if (roles === null || roles.length === 0) return null;
     let requirement = areaRequirements.get(area);

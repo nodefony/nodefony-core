@@ -120,7 +120,7 @@ const areaSchema = z
     entryPoint: z
       .string()
       .refine((value) => safeRedirectPath(value, "") === value, {
-        message:
+        error:
           "entryPoint doit être un chemin de CETTE origine (`/login`), jamais une adresse externe",
       })
       .optional()
@@ -163,7 +163,7 @@ const areaSchema = z
       area.subjectPolicy === undefined ||
       area.authenticators.includes("external-jwt"),
     {
-      message:
+      error:
         "subjectPolicy ne s'applique qu'aux jetons tiers : la zone doit lister l'authenticator « external-jwt »",
       path: ["subjectPolicy"],
     },
@@ -172,7 +172,7 @@ const areaSchema = z
     (area) =>
       area.ephemeralRoles === undefined || area.subjectPolicy === "ephemeral",
     {
-      message:
+      error:
         'ephemeralRoles exige subjectPolicy: "ephemeral" écrit dans la MÊME zone — un pouvoir local ne s\'hérite pas',
       path: ["ephemeralRoles"],
     },
@@ -206,7 +206,7 @@ const corsSchema = z
   })
   .describe("Cross-Origin Resource Sharing.")
   .refine((c) => !(c.credentials && c.origins.includes("*")), {
-    message:
+    error:
       "CORS: credentials=true est INCOMPATIBLE avec origins:['*'] (le navigateur le refuse, OWASP). Lister les origines explicitement.",
   });
 
@@ -528,7 +528,7 @@ const jwtSchema = z
               }
             },
             {
-              message:
+              error:
                 "jeu de clés illisible — attendu le JSON produit par `npx nodefony security:secrets --jwt-keyset` ({ active, keys: [JWK privé avec kid] }), sur une ligne",
             },
           )

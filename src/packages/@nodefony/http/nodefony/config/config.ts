@@ -1383,7 +1383,7 @@ const grpcSchema = z
       ),
   })
   .refine((grpc) => grpc.grpc || grpc.grpcWeb || grpc.connect, {
-    message:
+    error:
       "grpc : au moins un protocole doit rester servi (grpc, grpcWeb ou connect) — " +
       "pour ne servir aucun service gRPC, n'en déclarer aucun.",
   })

@@ -419,7 +419,7 @@ export function createAppContributionContext(
     previous: string | undefined,
     supersedes: ((existing: string) => boolean) | undefined,
   ): boolean => {
-    if (supersedes === undefined || !supersedes(existing.toString("utf8"))) {
+    if (!supersedes?.(existing.toString("utf8"))) {
       // Une entrée laissée au registre par l'ancienne forme en sort ici :
       // `files` ne la reprend pas.
       kept.push(relative);
