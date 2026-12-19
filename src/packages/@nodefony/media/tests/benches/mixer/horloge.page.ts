@@ -20,9 +20,28 @@
 // −50 : un son que Chrome tient pour audible, presque inaudible — une page
 // muette est bridée plus fort, ADR D18) ; nohide (lu par run.mjs).
 import { createMixer, fromCanvas } from "#media/web/mixer";
-import { startCarrier } from "../../../src/web/engine/AudioSession";
-import { graphTimeAt } from "../../../src/web/engine/clock";
+import { startCarrier } from "#media/web";
 import { query, stageCanvas, start, wait } from "./page";
+
+/**
+ * L'heure BRUTE de la carte son vue d'un instant de `performance` : un
+ * relevé `getOutputTimestamp` À CHAQUE APPEL (Web Audio API §1.2.8), plus
+ * `baseLatency` + `outputLatency` (§1.2.1) — la définition de la lib
+ * quand ce banc a été écrit (le « avant » de la D18, 2026-12-17). Depuis
+ * l'étape 2a, la lib relève une fois par seconde et extrapole : ce banc,
+ * qui mesure l'horloge elle-même (sauts, dérive), garde le relevé brut —
+ * et n'entre pas dans la lib par un fichier interne (`mediaImports`).
+ */
+const graphTimeAt = (ctx: AudioContext, perfMs: number): number => {
+  const t = ctx.getOutputTimestamp();
+  const p = t.performanceTime ?? 0;
+  // Safari n'annonce pas `outputLatency` partout (ADR D18, « lu avec garde »).
+  const out = Number.isFinite(ctx.outputLatency) ? ctx.outputLatency : 0;
+  if (p > 0)
+    return (t.contextTime ?? 0) + ctx.baseLatency + out + (perfMs - p) / 1000;
+  // Rien de sorti encore : l'instant calculé.
+  return ctx.currentTime + (perfMs - performance.now()) / 1000;
+};
 
 type Phase = "visible" | "cachée";
 const phaseNow = (): Phase =>
