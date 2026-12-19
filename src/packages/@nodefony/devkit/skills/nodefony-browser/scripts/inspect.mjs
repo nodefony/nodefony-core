@@ -320,7 +320,12 @@ if (EXPECT) {
         `Page réellement ouverte : ${page.url()}\n` +
         (LOGIN && new URL(page.url()).pathname.endsWith(LOGIN)
           ? "→ on est resté sur le formulaire de connexion : identifiants refusés, ou la page demandée est protégée et NF_BROWSER_USER n'a pas été fourni."
-          : "→ la page est bien ouverte : le texte attendu est absent, ou il n'est pas encore rendu."),
+          : "→ la page est bien ouverte : le texte attendu est absent, ou il n'est pas encore rendu.") +
+        // La cause la plus fréquente d'une page VIDE : un composant qui lève au
+        // montage. Sans ces lignes, le refus dit « absent » et tait pourquoi.
+        (uncaughtErrors.length > 0
+          ? `\nErreurs JavaScript non rattrapées :\n${uncaughtErrors.map((e) => `  ${e}`).join("\n")}`
+          : ""),
     );
     await browser.close();
     process.exit(65); // EX_DATAERR
