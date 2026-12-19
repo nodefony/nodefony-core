@@ -143,7 +143,7 @@
     "build:types": "tsgo -p tsconfig.declarations.json && tsgo -p tsconfigClient.json --emitDeclarationOnly"
   },
   "dependencies": {
-    "@inquirer/prompts": "10.0.0",
+    "@inquirer/prompts": "10.0.1",
     "@types/semver": "7.8.0",
     "cli-table3": "0.6.5",
     "commander": "15.1.0",
@@ -198,7 +198,7 @@
     "tsx": "4.23.16",
     "vitest": "5.1.2",
     "vue": "^3.5.48",
-    "ws": "8.23.3",
+    "ws": "8.23.4",
     "zod": "^4.6.7"
   },
   "repository": {
