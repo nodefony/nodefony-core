@@ -200,6 +200,7 @@ COPY --from=jemalloc /opt/libjemalloc.so.2 /usr/lib/libjemalloc.so.2
 ENV LD_PRELOAD=/usr/lib/libjemalloc.so.2 MALLOC_CONF=background_thread:true
 ```
 
-Hors conteneur (systemd) : `Environment=LD_PRELOAD=… MALLOC_CONF=background_thread:true` dans
-l'unité. Dans les deux cas, **prouver qu'il est chargé** : `grep -c libjemalloc /proc/<pid>/maps`
+Hors conteneur (systemd) : l'unité que génère `create app`, `deploy/systemd/<app>.service`,
+porte ces deux lignes EN COMMENTAIRE (`Environment=LD_PRELOAD=…`, `Environment=MALLOC_CONF=…`) —
+les décommenter après `apt install libjemalloc2`. Dans les deux cas, **prouver qu'il est chargé** : `grep -c libjemalloc /proc/<pid>/maps`
 doit rendre un nombre non nul. Une variable mal orthographiée ne lève rien, et l'on garde glibc.

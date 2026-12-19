@@ -261,6 +261,36 @@ terminationGracePeriodSeconds: 30 # > durée du graceful shutdown (~mesurée < 1
   réel** démarre nettement plus vite que l'application de démonstration du dépôt. Ajustez
   `initialDelaySeconds` en conséquence plutôt que de recopier une valeur.
 
+## Sans conteneur — l'unité systemd générée
+
+Sur un serveur Linux sans orchestrateur (VPS, machine nue, Raspberry Pi), c'est **systemd** qui
+tient le rôle de l'orchestrateur : il lance le process au premier plan, le relance s'il tombe et
+lui envoie `SIGTERM` à l'arrêt. `nodefony create app` génère l'unité qui va avec,
+`deploy/systemd/<app>.service` — **Linux seulement** : systemd n'existe ni sous macOS ni sous
+Windows.
+
+Elle reprend le contrat de l'image, à l'identique : un utilisateur système dédié, le code à
+`root`, seuls `var/` et `tmp/` inscriptibles, `NODE_ENV=production`, les secrets dans
+`/etc/<app>.env` (lisible du seul root — la production n'a aucun fichier `.env`), la migration
+avant le démarrage quand l'application a une base SQL, et un délai d'arrêt (`TimeoutStopSec=30`)
+supérieur au drain du serveur. Un code de sortie `78` (configuration refusée) arrête les
+relances : relancer ne la répare pas.
+
+**La recette d'installation est écrite en tête du fichier** — construire dans un clone propre,
+poser l'application sous `/opt/<app>`, écrire les secrets, déclarer l'unité :
+
+```bash
+sudo cp deploy/systemd/<app>.service /etc/systemd/system/
+sudo systemctl daemon-reload && sudo systemctl enable --now <app>
+journalctl -u <app> -f
+```
+
+Le fichier appartient à l'application : chemins, utilisateur, ports sous 1024 se retouchent
+dedans. Après une retouche, `systemd-analyze verify <app>.service` le relit.
+
+> Avec **plusieurs** exemplaires derrière un équilibreur, retirer la ligne `ExecStartPre` : la
+> migration se lance une seule fois, avant eux (`nodefony orm:migrate`), jamais dans chaque unité.
+
 ## 📖 Lexique
 
 | Terme                                    | Ce que c'est                                                                                                         |
@@ -298,6 +328,7 @@ Les chiffres exacts vivent dans la carte de l'aperçu, régénérée en comptant
 | Unitaires (signaux, CLI) | `nodefony` `Cli.test.ts` | les signaux attachés, le second signal qui coupe court, les codes de sortie |
 | Unitaires (cluster) | `nodefony` `ClusterManager.test.ts`, `ClusterProbeAggregator.test.ts`, `ClusterRelay.test.ts` | la supervision des ouvriers, l'agrégation des sondes, le relais entre process |
 | Intégration (CLI réelle) | `nodefony` `CliIntegration.test.ts`, `detachedStart.test.ts` | le démarrage effectif, et ce que le détachement change |
+| Unitaires (unité systemd) | `nodefony` `appSystemdUnit.test.ts` | l'unité rendue : nom de l'application, contrat de l'image, migration selon la base, délai d'arrêt au-dessus du drain |
 
 > Ce que ces tests ne couvrent **pas** : le comportement d'un orchestrateur réel. Le contrat
 > « SIGTERM → arrêt propre » est vérifié sur le process ; ce que Kubernetes en fait dépend de vos

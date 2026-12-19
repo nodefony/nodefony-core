@@ -6,7 +6,7 @@ audience: [developer]
 topic: skills
 tests: none
 status: stable
-updated: 2026-12-18
+updated: 2026-12-19
 generated: .claude/skills/nodefony-skill/scripts/skills-doc.mjs
 source: "docs/skills/index.md"
 ---
@@ -150,7 +150,7 @@ source: "docs/skills/index.md"
     "meta": "🟢 conforme v3.5.0 · 📎 7 réf" },
   { "icon": "🔧", "title": "devkit-bench", "href": "nodefony-devkit-bench.md",
     "desc": "Éprouve ce que Nodefony PRODUIT et ce qu'il fait CROIRE, par quatre mesures — le code généré tient-il debout (compilation, tests, HTTP réel), un agent lâché dans une application fraîche découvre-t-il l'outillage, le modèle de données d'un vrai logiciel libre est-il exprimable, et que conclut un…",
-    "meta": "🟢 conforme v1.5.0 · ⚙️ 21 scripts · 📎 10 réf" },
+    "meta": "🟢 conforme v1.5.0 · ⚙️ 22 scripts · 📎 10 réf" },
   { "icon": "🔧", "title": "devops", "href": "nodefony-devops.md",
     "desc": "Porte le déploiement d'une application Nodefony côté FRAMEWORK : les gabarits qui rendent son image, son compose, sa topologie, ses manifestes Kubernetes et sa chaîne d'intégration.",
     "meta": "🟢 conforme v1.1.0 · ⚙️ 1 script" },
@@ -216,7 +216,7 @@ source: "docs/skills/index.md"
 | [`nodefony-create-module`](nodefony-create-module.md) | — | 306 | 1 | 0 | ✅ |
 | [`nodefony-debug`](nodefony-debug.md) | 1.2.0 | 255 | 0 | 0 | ✅ |
 | [`nodefony-decision-making`](nodefony-decision-making.md) | 3.5.0 | 130 | 7 | 0 | ✅ |
-| [`nodefony-devkit-bench`](nodefony-devkit-bench.md) | 1.5.0 | 453 | 10 | 21 | ✅ |
+| [`nodefony-devkit-bench`](nodefony-devkit-bench.md) | 1.5.0 | 472 | 10 | 22 | ✅ |
 | [`nodefony-devops`](nodefony-devops.md) | 1.1.0 | 164 | 0 | 1 | ✅ |
 | [`nodefony-documentation`](nodefony-documentation.md) | 3.2.0 | 493 | 2 | 24 | ✅ |
 | [`nodefony-framework-dev`](nodefony-framework-dev.md) | 2.6.0 | 443 | 13 | 0 | ✅ |
