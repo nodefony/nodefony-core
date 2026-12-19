@@ -295,6 +295,11 @@ avec l'algorithme de Node. Calculé à la main, `playwright-core` se chargeait p
 perdait `chromium`. Côté sondes, `lib/dependencies.mjs#importDependency` : projet d'abord, chargeur
 ensuite ; nom de variable et de chargeur confrontés par `seeCommand.test.ts`.
 
+**Deux portes, une localisation** : `see.ts#locateBrowserProbe` (sonde + cache + ce qui manque) sert
+`runSeeCommand` ET `testing/openPage.ts#openPage` — le test de front d'une application générée
+(`tests/front.e2e.test.ts`, lancé par `test:e2e`). `--install` SANS page installe puis s'arrête
+(`isInstallOnly`) : c'est l'étape de la CI générée, posée avant que le serveur ne tourne.
+
 ## Complétion shell — `cli/completion.ts`
 
 `nodefony completion <bash|zsh|fish>` imprime le script à sourcer ; au TAB le script appelle

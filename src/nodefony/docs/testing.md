@@ -29,11 +29,12 @@ source: "src/nodefony/docs/testing.md"
 
 Trois questions différentes, qu'il ne faut pas confondre :
 
-| Ce que vous voulez éprouver                          | Ce qu'il vous faut                                |
-| ---------------------------------------------------- | ------------------------------------------------- |
-| La logique d'**un service**, seule                   | `createTestModule()` — aucun serveur, aucun port  |
-| Le comportement de **l'application qui tourne**      | le harnais généré + `runningAppPort()`            |
-| Ce qui ne s'observe qu'**au démarrage** d'un process | `startSpareApp()` — un exemplaire jetable, à part |
+| Ce que vous voulez éprouver                          | Ce qu'il vous faut                                 |
+| ---------------------------------------------------- | -------------------------------------------------- |
+| La logique d'**un service**, seule                   | `createTestModule()` — aucun serveur, aucun port   |
+| Le comportement de **l'application qui tourne**      | le harnais généré + `runningAppPort()`             |
+| Ce qui ne s'observe qu'**au démarrage** d'un process | `startSpareApp()` — un exemplaire jetable, à part  |
+| Ce que **le navigateur** reçoit — le front monté     | `openPage()` — un vrai navigateur, dans `test:e2e` |
 
 Le point commun : **rien de tout cela ne demande de fabriquer un kernel à la main**. Un service
 Nodefony reçoit un `Module`, et un `Module` réclame normalement un `Kernel` — sans porte d'entrée,
@@ -88,6 +89,7 @@ console.log(res.status);
 | `stopRunningApp()` (`testing/index.ts#stopRunningApp`) | Arrête l'application démarrée par le décor, et elle seule — le serveur de développement reste debout | Le `teardown` du décor |
 | `startSpareApp()` (`testing/index.ts#startSpareApp`) | Démarre un exemplaire jetable dans un état choisi, puis restaure l'état d'exécution | Éprouver un démarrage, pas un fonctionnement |
 | `nodefonyBin()` (`testing/index.ts`) | Résout le lanceur du framework, où qu'il soit installé | Appeler une commande depuis un script |
+| `openPage()` (`testing/openPage.ts#openPage`) | Ouvre une page dans un vrai navigateur (la sonde de `nodefony see`) et rend ses erreurs JavaScript, ses violations CSP et ses requêtes en échec | Tester le FRONT : la page se monte-t-elle, sans erreur ? |
 
 ### `createTestModule()` — et ce qu'il ne fait pas
 
@@ -127,6 +129,33 @@ expect(res.location).toMatch(/\/login\?from=%2Faccount$/u);
 ```
 
 Le côté API, lui, s'éprouve avec `fetch()` : c'est exactement ce qu'il simule.
+
+### `openPage()` — le front, tel qu'un visiteur le reçoit
+
+Un composant qui lève au montage, un import cassé au build, une ressource que la politique de
+sécurité du contenu refuse : le serveur répond **200** sur une page vide, et aucun `fetch()` ne le
+voit. `openPage()` ouvre la page dans un vrai navigateur — le bundle BÂTI, servi par le serveur de
+la suite — et attend un texte que seul le composant monté affiche.
+
+```ts ignore
+import { openPage } from "nodefony/testing";
+import { appBaseUrl } from "./e2e.setup";
+
+const page = await openPage(`${appBaseUrl()}/`, { expect: "Mon application" });
+expect(page.uncaughtErrors).toEqual([]); // erreurs JavaScript non rattrapées
+expect(page.cspViolations).toEqual([]); // ressources refusées par la CSP
+expect(page.failedRequests).toEqual([]); // requêtes refusées ou répondues ≥ 400
+```
+
+- **Texte jamais apparu → le test échoue** en citant les erreurs JavaScript de la page : c'est la
+  cause la plus fréquente d'une page vide.
+- **Le navigateur est celui de la machine** (Chromium du pilote, sinon Chrome, sinon Edge). Le
+  pilote (`playwright-core`, sans navigateur) se pose UNE fois, hors du projet :
+  `npx nodefony see --install` — ni `package.json` ni verrou ne changent. Absent, `openPage()`
+  échoue en donnant cette commande ; elle ne se saute jamais, un test sauté compterait comme vert.
+- `consoleErrors` est rendu, pas jugé : un `401` d'anonyme y est légitime.
+- Une application créée avec un front naît avec `tests/front.e2e.test.ts`, lancé par
+  `npm run test:e2e`, et une CI qui pose le pilote avant la suite.
 
 ## Le harnais généré — `tests/e2e.setup.ts`
 

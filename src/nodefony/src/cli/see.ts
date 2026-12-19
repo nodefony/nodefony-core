@@ -428,6 +428,61 @@ export function resolveBrowserScript(
   return existsSync(file) ? file : null;
 }
 
+/** Ce qu'il faut pour lancer une sonde, constaté sur le disque. */
+export interface IBrowserProbe {
+  /** Le chemin absolu de la sonde du mode, dans `@nodefony/devkit`. */
+  readonly script: string;
+  /** Le cache des dépendances des sondes ({@link browserDependencyCache}). */
+  readonly cache: string;
+  /** Les paquets du mode que ni le projet ni le cache ne portent. */
+  readonly missing: readonly string[];
+}
+
+/** Le système courant, lu comme {@link browserDependencyCache} l'attend. */
+function currentCacheHost(): IBrowserCacheHost {
+  return { platform: process.platform, env: process.env, home: os.homedir() };
+}
+
+/**
+ * Localise la sonde d'un mode, son cache, et ce qui lui manque.
+ *
+ * Une seule implémentation pour les deux portes qui lancent une sonde : la
+ * commande `see` et `openPage` de `nodefony/testing`. Recopiée, la règle
+ * « le projet d'abord, le cache ensuite » divergerait au premier réglage, et un
+ * test de front conclurait « pilote absent » là où `see` l'aurait trouvé.
+ *
+ * @param root - racine de l'application.
+ * @param mode - le mode demandé.
+ * @param host - système, environnement et dossier personnel (le courant par défaut).
+ * @returns la sonde, ou `null` quand `@nodefony/devkit` n'est pas installé.
+ */
+export function locateBrowserProbe(
+  root: string,
+  mode: SeeMode,
+  host: IBrowserCacheHost = currentCacheHost(),
+): IBrowserProbe | null {
+  const script = resolveBrowserScript(root, mode);
+  if (script === null) return null;
+  const cache = browserDependencyCache(host);
+  return { script, cache, missing: missingDependencies(script, mode, cache) };
+}
+
+/**
+ * Vrai quand `--install` est demandé SANS page : installer, puis s'arrêter.
+ *
+ * C'est le geste d'une intégration continue, qui pose le pilote AVANT que
+ * l'application ne tourne : ouvrir `/` aussitôt après échouerait sur un
+ * serveur absent, et ferait échouer l'étape qui n'avait qu'à installer.
+ *
+ * @param argv - la ligne de commande complète.
+ */
+export function isInstallOnly(argv: readonly string[]): boolean {
+  return (
+    argv.includes("--install") &&
+    stripGlobalCliFlags(scriptArguments(argv)).every((a) => a.startsWith("-"))
+  );
+}
+
 /**
  * La page de `nodefony see --help`.
  *
@@ -476,7 +531,7 @@ export const SEE_USAGE: IUsagePage = {
   options: [
     {
       term: "--install",
-      text: "Installe les paquets manquants du mode dans un cache utilisateur, hors du projet.",
+      text: "Installe les paquets manquants du mode dans un cache utilisateur, hors du projet. Sans page, n'ouvre rien : le geste d'une intégration continue.",
     },
     { term: "--audit", text: "Mode audit Lighthouse." },
     { term: "--watch", text: "Mode observation dans la durée." },
@@ -492,6 +547,10 @@ export const SEE_USAGE: IUsagePage = {
       text: "Une page précise, en attendant un texte qui prouve qu'elle est peuplée.",
     },
     { term: "nodefony see --audit /", text: "L'audit complet de l'accueil." },
+    {
+      term: "nodefony see --install",
+      text: "Pose le pilote hors du projet, sans ouvrir de page.",
+    },
   ],
   exitCodes: [
     {
@@ -538,8 +597,8 @@ export async function runSeeCommand(argv: readonly string[]): Promise<number> {
   }
 
   const mode = pickMode(argv);
-  const script = resolveBrowserScript(root, mode);
-  if (!script) {
+  const probe = locateBrowserProbe(root, mode);
+  if (probe === null) {
     process.stderr.write(
       "[nodefony] le paquet qui porte le navigateur piloté n'est pas installé.\n" +
         "           npm i -D @nodefony/devkit\n",
@@ -547,12 +606,8 @@ export async function runSeeCommand(argv: readonly string[]): Promise<number> {
     return 1;
   }
 
-  const cache = browserDependencyCache({
-    platform: process.platform,
-    env: process.env,
-    home: os.homedir(),
-  });
-  const missing = missingDependencies(script, mode, cache);
+  const { script, cache, missing } = probe;
+  const installOnly = isInstallOnly(argv);
   if (missing.length) {
     if (!argv.includes("--install")) {
       process.stderr.write(
@@ -571,7 +626,12 @@ export async function runSeeCommand(argv: readonly string[]): Promise<number> {
       browserDependencyRanges(script),
     );
     if (status !== 0) return status;
+  } else if (installOnly) {
+    process.stdout.write(
+      `[nodefony] rien à installer : la sonde du mode ${mode} trouve tout ce qu'elle charge.\n`,
+    );
   }
+  if (installOnly) return 0;
 
   // Le script est lancé par le Node COURANT, chemin absolu : aucun interpréteur
   // intermédiaire, donc rien à citer ni à échapper sur aucune plateforme. Le
