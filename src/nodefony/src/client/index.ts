@@ -1,6 +1,7 @@
 import Container from "../Container";
 import { randomUuid } from "../runtime/randomUuid";
 import Service from "../Service";
+import Event from "../Event";
 import Syslog from "../syslog/Syslog";
 import Pdu, { SEVERITY_NAMES, BROWSER_ORIGIN } from "../syslog/Pdu";
 import {
@@ -202,6 +203,12 @@ export { NodefonyKernel } from "./NodefonyKernel";
 export type {
   NodefonyKernelIdentity,
   NodefonyKernelEvent,
+  NodefonyKernelEvents,
+  NodefonyAppEvents,
+  NodefonyAppEvent,
+  NodefonyBusEvent,
+  NodefonyEventArgs,
+  NodefonyEventHandler,
   NodefonyKernelOptions,
   NodefonyKernelState,
   INodefonyKernel,
@@ -222,6 +229,7 @@ export function generateId(): string {
 export {
   Service,
   Container,
+  Event,
   Pdu,
   SEVERITY_NAMES,
   BROWSER_ORIGIN,

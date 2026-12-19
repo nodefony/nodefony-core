@@ -229,7 +229,7 @@ serait sans effet à la régénération suivante.
     "meta": "🟢 conforme · ⚙️ 4 scripts · 📎 3 réf" },
   { "icon": "🔧", "title": "client", "href": "skills/nodefony-client.md",
     "desc": "Carte de la lib cliente d'une application Nodefony — ce qui tourne dans la page : noyau client et ses services, socket temps réel, flux SSE, connexion, rôles, CBOR, journaux remontés, et les liaisons React, Vue, Svelte et Angular.",
-    "meta": "🟢 conforme v1.1.0" },
+    "meta": "🟢 conforme v1.2.0" },
   { "icon": "🔧", "title": "dev", "href": "skills/nodefony-dev.md",
     "desc": "Conduit une tâche de développement de bout en bout dans une application Nodefony — comprendre le code en place, choisir la bonne façade, générer plutôt qu'écrire à la main, retrouver la référence installée qu'une recherche ordinaire ne voit pas, puis prouver que c'est fait — et se charge AVANT…",
     "meta": "🟢 conforme v1.4.3 · ⚙️ 1 script · 📎 2 réf" },

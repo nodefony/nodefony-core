@@ -9,7 +9,7 @@ import {
   installRequestIdProvider,
   installSyslogUplink,
 } from "nodefony";
-import type { NodefonyKernelIdentity, NoticeLevel } from "nodefony";
+import type { NoticeLevel } from "nodefony";
 import { CBOR_FRAME_CODEC } from "nodefony/cbor";
 import type { StudioContract, StudioSocket } from "../realtime/studioContract";
 import { AuthStore } from "./AuthStore";
@@ -186,11 +186,7 @@ export class RootStore {
 
     // Ce qui reste ici est ce qui appartient VRAIMENT à Studio : SES caches.
     // Le noyau n'en connaît aucun — il notifie, l'application purge.
-    this.kernel.on("onIdentityChange", (...args) => {
-      const [, previous] = args as [
-        NodefonyKernelIdentity | null,
-        NodefonyKernelIdentity | null,
-      ];
+    this.kernel.on("onIdentityChange", (_identity, previous) => {
       // Purge les réponses d'endpoints admin mémorisées : aucune donnée d'une
       // identité précédente ne survit dans un store singleton. Le remontage
       // React (clé `AuthGuard`) vide les états locaux des pages ; ceci couvre

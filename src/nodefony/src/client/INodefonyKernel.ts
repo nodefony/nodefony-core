@@ -46,13 +46,79 @@ export type NodefonyKernelState =
  * - `onOnline` — bascule `online`/`offline` du navigateur.
  * - `onTerminate` — page en cours de déchargement (`pagehide`, best-effort).
  */
-export type NodefonyKernelEvent =
-  | "onBoot"
-  | "onReady"
-  | "onIdentityChange"
-  | "onVisibility"
-  | "onOnline"
-  | "onTerminate";
+export type NodefonyKernelEvent = keyof NodefonyKernelEvents;
+
+/**
+ * Carte FERMÉE des événements du noyau : nom → arguments reçus par le handler.
+ *
+ * Ces six noms sont RÉSERVÉS au noyau : il est seul à les émettre. Une
+ * application les écoute (`kernel.on`), elle ne les publie jamais — un faux
+ * `onTerminate` ou un faux `onIdentityChange` tromperait tous ceux qui s'y
+ * fient pour libérer leurs ressources ou purger leurs caches. `kernel.fire` le
+ * refuse au compilateur, et lève à l'exécution pour le code non typé.
+ */
+export interface NodefonyKernelEvents {
+  /** Composition faite, `boot()` appelé. */
+  onBoot: [kernel: INodefonyKernel];
+  /** Services connectés (socket ouverte, ou opt-out realtime). */
+  onReady: [kernel: INodefonyKernel];
+  /** L'identité a changé ; la socket a DÉJÀ été re-négociée (D9). */
+  onIdentityChange: [
+    identity: NodefonyKernelIdentity | null,
+    previous: NodefonyKernelIdentity | null,
+  ];
+  /** `true` quand la page est de nouveau à l'écran. */
+  onVisibility: [visible: boolean];
+  /** `true` quand le navigateur repasse en ligne. */
+  onOnline: [online: boolean];
+  /** Page en cours de déchargement — dernier événement du noyau. */
+  onTerminate: [kernel: INodefonyKernel];
+}
+
+/**
+ * Registre OUVERT des événements de l'APPLICATION sur le bus du noyau : nom →
+ * tuple des arguments.
+ *
+ * Vide par défaut, complété par **augmentation de module** — la même mécanique
+ * que {@link NodefonyKernelServices}. Un nom déjà pris par le noyau
+ * ({@link NodefonyKernelEvents}) y est ignoré : ni émissible ni retypable.
+ *
+ * @example
+ * ```typescript
+ * declare module "nodefony/client" {
+ *   interface NodefonyAppEvents {
+ *     onCartChange: [count: number];
+ *   }
+ * }
+ * kernel.on("onCartChange", (count) => badge.update(count)); // count: number
+ * kernel.fire("onCartChange", 3);
+ * ```
+ */
+export interface NodefonyAppEvents {}
+
+/** Nom d'un événement d'application — tout nom déclaré hors de ceux du noyau. */
+export type NodefonyAppEvent = Exclude<
+  keyof NodefonyAppEvents,
+  NodefonyKernelEvent
+>;
+
+/** Tout nom qui circule sur le bus du noyau : réservé au noyau, ou d'application. */
+export type NodefonyBusEvent = NodefonyKernelEvent | NodefonyAppEvent;
+
+/** Arguments que reçoit le handler d'un événement du bus. */
+export type NodefonyEventArgs<K extends NodefonyBusEvent> = Extract<
+  K extends NodefonyKernelEvent
+    ? NodefonyKernelEvents[K]
+    : K extends keyof NodefonyAppEvents
+      ? NodefonyAppEvents[K]
+      : never,
+  readonly unknown[]
+>;
+
+/** Handler d'un événement du bus, typé par son nom. */
+export type NodefonyEventHandler<K extends NodefonyBusEvent> = (
+  ...args: NodefonyEventArgs<K>
+) => void;
 
 /**
  * Identité runtime déclarée par l'application au kernel.
@@ -206,8 +272,14 @@ export interface INodefonyKernel {
   readonly identity: NodefonyKernelIdentity | null;
 
   // ── Événements ─────────────────────────────────────────────────────────────
-  /** Abonne un handler à un événement du kernel (API `Event` du Core, chaînable). */
-  on(event: NodefonyKernelEvent, handler: (...args: unknown[]) => void): this;
+  /**
+   * Abonne un handler à un événement du bus — du noyau ou de l'application
+   * (API `Event` du Core, chaînable). Les arguments sont typés par le nom.
+   */
+  on<K extends NodefonyBusEvent>(
+    event: K,
+    handler: NodefonyEventHandler<K>,
+  ): this;
   /**
    * Retire un handler abonné par `on` (chaînable).
    *
@@ -216,7 +288,24 @@ export interface INodefonyKernel {
    * désabonner sans lever. C'est ce membre qui permet à une liaison de vue de
    * suivre l'état ou l'identité du kernel sans fuir un handler par montage.
    */
-  off(event: NodefonyKernelEvent, handler: (...args: unknown[]) => void): this;
+  off<K extends NodefonyBusEvent>(
+    event: K,
+    handler: NodefonyEventHandler<K>,
+  ): this;
+  /**
+   * Publie un événement d'APPLICATION sur le bus du noyau, de façon synchrone.
+   *
+   * Les noms du noyau ({@link NodefonyKernelEvents}) sont refusés : au
+   * compilateur, et à l'exécution par une `TypeError` — seul le noyau dit qu'il
+   * démarre, change d'identité ou se termine. Sans effet sur un noyau terminé.
+   *
+   * @returns `true` si au moins un handler a reçu l'événement
+   * @throws TypeError Si le nom est réservé au noyau
+   */
+  fire<K extends NodefonyAppEvent>(
+    event: K,
+    ...args: NodefonyEventArgs<K>
+  ): boolean;
 
   // ── Observabilité (ADR-0007 D8) ────────────────────────────────────────────
   /**

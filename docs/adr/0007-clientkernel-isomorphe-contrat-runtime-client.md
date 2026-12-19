@@ -28,6 +28,18 @@ budgets, invariants) qui sera publié avec `nodefony@10.0.0`. **L'implémentatio
 Phase 3.2 post-MVP**. Comme l'ADR-0006, ce document EST la spécification à respecter le jour de
 l'implémentation.
 
+**Révision du 2026-12-19 — le bus du noyau s'ouvre à l'application, ses noms restent au noyau (#916).**
+D2 gagne `fire()`, et D5 devient une carte typée : `NodefonyKernelEvents` (nom → arguments,
+`onVisibility` reçoit un `boolean`) reste FERMÉE et réservée au noyau ; `NodefonyAppEvents`, vide,
+s'augmente comme `NodefonyKernelServices`. `on`/`off` acceptent les deux, `fire` seulement les
+événements d'application : un nom du noyau est refusé au compilateur et lève une `TypeError` à
+l'exécution. Motif : rien n'écoute le bus pour agir sur la socket (`setIdentity` la re-négocie
+directement), mais les liaisons de vue, la barre de debug et la console d'administration libèrent
+leurs ressources et purgent leurs caches sur la parole du noyau — un faux `onTerminate` les
+tromperait. **Alternative écartée** : un second bus réservé à l'application, qui doublait le
+mécanisme d'écoute sans protéger mieux. `Event` rejoint le barrel `nodefony/client` ; aucun octet
+de plus au bundle, `Service` le tirait déjà.
+
 **Révision du 2026-10-09 — le noyau prend son nom de famille, et entre dans les composants.**
 Le noyau s'appelle désormais **`NodefonyKernel`** (`src/nodefony/src/client/NodefonyKernel.ts`), comme
 `NodefonySocket` et `NodefonySse` : la référence du framework porte son nom, pas un préfixe
@@ -317,6 +329,9 @@ hook back singé sans équivalent réel) :
 | `onVisibility`          | `document.visibilitychange`                    | — (client-specific) |
 | `onOnline`              | `online`/`offline`                             | — (client-specific) |
 | `onTerminate`           | `pagehide`/`beforeunload` (best-effort)        | `onTerminate`       |
+
+Ces six noms sont **réservés au noyau** (révision #916) : l'application les écoute, elle publie les
+siens par `fire` après les avoir déclarés dans `NodefonyAppEvents`.
 
 **Pourquoi `pagehide` et pas seulement `beforeunload`** : `beforeunload` n'est pas fiable sur
 mobile (bfcache) ; `pagehide` est le signal moderne recommandé. Le contrat nomme l'événement

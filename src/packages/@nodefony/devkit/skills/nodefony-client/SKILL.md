@@ -1,7 +1,7 @@
 ---
 name: nodefony-client
 metadata:
-  version: 1.1.0
+  version: 1.2.0
 description: >
   Carte de la lib cliente d'une application Nodefony — ce qui tourne dans la page : noyau client
   et ses services, socket temps réel, flux SSE, connexion, rôles, CBOR, journaux remontés, et les
@@ -231,8 +231,25 @@ const catalog = kernel.get("catalog"); // CatalogService | undefined
   journal — la page `service` installée en donne le modèle.
 - **Le noyau ne prévient pas encore ses services** au démarrage ni à l'arrêt. Un service qui ouvre
   une ressource (minuteur, écouteur, connexion) la libère lui-même sur l'événement du noyau :
-  `kernel.on("onTerminate", () => …)`. Les événements : `onBoot`, `onReady`, `onIdentityChange`,
-  `onVisibility`, `onOnline`, `onTerminate`.
+  `kernel.on("onTerminate", () => …)`. Les événements du noyau, typés : `onBoot`/`onReady`/
+  `onTerminate` reçoivent le noyau, `onIdentityChange` reçoit `(identity, previous)`,
+  `onVisibility` et `onOnline` un `boolean`.
+- **Les services se parlent par le bus du noyau** : l'application déclare ses événements par
+  augmentation, comme ses services, puis `kernel.fire(nom, ...args)` publie et `kernel.on(nom, h)`
+  reçoit — arguments typés aux deux bouts. Les six noms du noyau sont RÉSERVÉS : `fire` les refuse
+  au compilateur et lève une `TypeError` à l'exécution, parce que d'autres libèrent leurs
+  ressources ou purgent leurs caches sur la parole du noyau.
+
+  ```ts
+  declare module "nodefony/client" {
+    interface NodefonyAppEvents {
+      onCartChange: [count: number];
+    }
+  }
+  kernel.on("onCartChange", (count) => badge.update(count)); // count: number
+  kernel.fire("onCartChange", 3);
+  ```
+
 - **Deux identités, à ne pas confondre** : celle que l'application DÉCLARE au noyau
   (`useNodefonyKernelIdentity()`, suit les changements de compte) et celle que le serveur a
   RÉSOLUE à l'accueil de la socket (`useNodefonyIdentity()`, porte les rôles).
