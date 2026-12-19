@@ -22,7 +22,7 @@
     "vite"
   ],
   "dependencies": {
-    "svelte": "5.61.1"
+    "svelte": "5.62.0"
   },
   "peerDependencies": {
     "@nodefony/framework": "*",
