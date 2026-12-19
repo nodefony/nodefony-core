@@ -4634,7 +4634,7 @@ au-delà du 5.1 retombe sur `"discrete"`, D14).
 Maquette : `maquettes/tranche-multicanale.html` (ce n'est pas une
 spécification : la référence reste `ConsoleStrip.svelte`).
 
-### D22 — Le rendu binaural de la lib : une scène ambisonique, un décodeur fixe [option C, ordre 3, validée par l'auteur le 2026-12-19 ; étape 1 (banc) faite le même jour, écoute de l'auteur en attente]
+### D22 — Le rendu binaural de la lib : une scène ambisonique, un décodeur fixe [option C, ordre 3, validée par l'auteur le 2026-12-19 ; étape 1 (banc) faite le même jour ; première écoute favorable, écoute de référence au DT 770 à faire]
 
 **Le problème, mesuré.** Au casque, la lib rend aujourd'hui chaque source
 (voix placée, enceinte virtuelle d'une tranche 5.1/7.1, D21) par un
@@ -4806,6 +4806,10 @@ coupure 2 kHz, calculé depuis les 9201 directions de la KU100 à 48 kHz
   dans `~/.cache/nodefony-media/ecoute-binaural/index.html` (`BINAURAL_LISTEN=1`),
   au même niveau efficace : voix de face, voix qui tourne, table ronde à
   5 voix, chaque enceinte du 7.1, scène 7.1 qui tourne.
+- **Première écoute de l'auteur** (2026-12-19, casque Bluetooth grand public,
+  pas une écoute de référence) : C « […] »
+  que A. L'écoute de référence se fera au casque fermé DT 770, avant de
+  livrer l'étape 2.
 - **Reste à trancher par l'auteur, après écoute** :
   - le décodeur **complet** (de face, 1,8 dB au pire au lieu de 3,8) ou
     **symétrique** (moitié moins de convolutions, 0,6 point de cœur de moins) ;
