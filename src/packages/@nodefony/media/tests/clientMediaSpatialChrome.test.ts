@@ -131,7 +131,7 @@ describe.skipIf(!runnable)(
      */
     const drag = (
       latencyHint: AudioContextLatencyCategory,
-      mode: "hrtf" | "scene" | "stereo",
+      mode: "binaural" | "scene" | "stereo",
     ): Promise<IDragResult> => {
       if (chrome === null) throw new Error("Chrome n'est pas lancé");
       return chrome.evaluate<IDragResult>(
@@ -142,11 +142,11 @@ describe.skipIf(!runnable)(
           const createStereoPanner = ctx.createStereoPanner.bind(ctx);
           ctx.createStereoPanner = () => (balance = createStereoPanner());
           const kind = ${JSON.stringify(mode)};
-          const hrtf = kind !== "stereo";
+          const binaural = kind !== "stereo";
           // Au casque, sans décodeur : la sortie est le bus de 18 canaux.
           const s = kind === "scene"
-            ? Spatial.createScene(ctx, "music", "7.1", { mode: "hrtf" }, 0)
-            : Spatial.createSpatializer(ctx, "voice", { mode: hrtf ? "hrtf" : "stereo" }, {});
+            ? Spatial.createScene(ctx, "music", "7.1", { mode: "binaural" }, 0)
+            : Spatial.createSpatializer(ctx, "voice", { mode: binaural ? "binaural" : "stereo" }, {});
           // Des sources constantes : une par canal de la scène, d'un niveau différent.
           const offsets = kind === "scene" ? [0.3, 0.25, 0.2, 0.15, 0.1, 0.12, 0.08, 0.05] : [1];
           const merge = ctx.createChannelMerger(offsets.length);
@@ -182,7 +182,7 @@ describe.skipIf(!runnable)(
           let recording = true;
           const capture = new AudioWorkletNode(ctx, "bench-rec", { numberOfInputs: 1, numberOfOutputs: 1, channelCount: 1, channelCountMode: "explicit" });
           capture.port.onmessage = (e) => { if (recording) rec.push(e.data); };
-          if (hrtf) {
+          if (binaural) {
             // Y (ACN 1), le canal 3 du bus : il suit l'azimut.
             const split = ctx.createChannelSplitter(18);
             const pick = new GainNode(ctx, { channelCount: 1, channelCountMode: "explicit" });
@@ -222,7 +222,7 @@ describe.skipIf(!runnable)(
           // Deux glissements au plus, et de la marge.
           await new Promise((r) => setTimeout(r, 400));
           recording = false;
-          const pan = hrtf ? null : balance.pan.value;
+          const pan = binaural ? null : balance.pan.value;
           await ctx.close();
           const y = new Float32Array(rec.length * ${CAPTURE});
           rec.forEach((b, j) => y.set(b.data, j * ${CAPTURE}));
@@ -241,7 +241,7 @@ describe.skipIf(!runnable)(
           }
           // Ce que Y doit valoir à la dernière place : Σ niveau × Y(angle + rotation).
           let heard = null, wanted = null;
-          if (hrtf) {
+          if (binaural) {
             const sh = new Float64Array(16);
             const at = (a) => { Spatial.sphericalHarmonics(3, a, 0, sh); return sh[1]; };
             wanted = kind === "scene"
@@ -258,7 +258,7 @@ describe.skipIf(!runnable)(
 
     for (const hint of ["playback", "interactive"] as const) {
       for (const [kind, label] of [
-        ["hrtf", "casque, une voix (16 gains)"],
+        ["binaural", "casque, une voix (16 gains)"],
         ["scene", "casque, une scène 7.1 qui tourne (7 × 16 gains)"],
       ] as const)
         it(`${label} en « ${hint} » : une place par quantum, aucune exception, la dernière atteinte, aucun saut (D5)`, async () => {

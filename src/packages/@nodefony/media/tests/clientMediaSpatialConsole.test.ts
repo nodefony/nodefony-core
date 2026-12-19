@@ -71,7 +71,7 @@ const SR = 48_000;
 const SEVEN_ONE: ListeningMode = { mode: "speakers", layout: "7.1" };
 const FIVE_ONE: ListeningMode = { mode: "speakers", layout: "5.1" };
 const STEREO: ListeningMode = { mode: "stereo" };
-const HRTF: ListeningMode = { mode: "hrtf" };
+const BINAURAL: ListeningMode = { mode: "binaural" };
 const HALF = Math.SQRT1_2;
 /** Les rampes de départ (τ = 10 ms) et les fondus croisés sont finis. */
 const SETTLED = 0.15;
@@ -779,7 +779,7 @@ describe("console spatialisée — changement de mode d'écoute", () => {
             seen.push(s.desk.listening.mode);
           });
         step(0.25, SEVEN_ONE);
-        step(0.5, HRTF);
+        step(0.5, BINAURAL);
         step(0.75, STEREO);
       };
     const x = await render(1, scene(true));
@@ -790,7 +790,7 @@ describe("console spatialisée — changement de mode d'écoute", () => {
       if (amp < 1e-4) continue;
       expect(curve(c, SETTLED) / sineCurve(amp)).toBeLessThanOrEqual(1.44);
     }
-    expect(seen).toEqual(["speakers", "hrtf", "stereo"]);
+    expect(seen).toEqual(["speakers", "binaural", "stereo"]);
     // Chaque mode sonne comme une console qui y est depuis le début : les
     // places ont suivi (comparé sur le son, canal par canal).
     const same = (ref: Float32Array[], t0: number, t1: number) => {
@@ -803,7 +803,7 @@ describe("console spatialisée — changement de mode d'écoute", () => {
       }
     };
     same(await render(1, scene(false, SEVEN_ONE)), 0.4, 0.5);
-    same(await render(1, scene(false, HRTF)), 0.65, 0.75);
+    same(await render(1, scene(false, BINAURAL)), 0.65, 0.75);
     same(await render(1, scene(false)), 0.9, 1);
   });
 
@@ -842,7 +842,7 @@ describe("console spatialisée — changement de mode d'écoute", () => {
     const music = await render(
       0.3,
       ({ desk, music: m }) => {
-        desk.listen(HRTF, HP);
+        desk.listen(BINAURAL, HP);
         m("b", 1000, 1000).place({ azimuth: 90 });
       },
       { channels: 2 },
@@ -852,7 +852,7 @@ describe("console spatialisée — changement de mode d'écoute", () => {
     const voice = await render(
       0.3,
       ({ desk, voice: v }) => {
-        desk.listen(HRTF, HP);
+        desk.listen(BINAURAL, HP);
         v("a", 1000).place({ azimuth: 90 });
       },
       { channels: 2 },
@@ -1465,7 +1465,7 @@ describe("console spatialisée — enregistrement : le mix tel qu'en mode stér�
         };
         if (moves) {
           step(0.2, SEVEN_ONE);
-          step(0.6, HRTF);
+          step(0.6, BINAURAL);
           step(1.0, FIVE_ONE);
           step(1.4, STEREO);
         }
@@ -1615,7 +1615,7 @@ describe("console spatialisée — enregistrement : le mix tel qu'en mode stér�
             ? renderLive(1, scene(mode, gesture, feed))
             : render(1, scene(mode, gesture, feed));
         const ref = await go(STEREO);
-        for (const mode of [SEVEN_ONE, HRTF]) {
+        for (const mode of [SEVEN_ONE, BINAURAL]) {
           const x = await go(mode);
           // Tout, la première place d'une tranche ajoutée comprise
           // (« ajouts », 0,2 s) : le jumeau y fait le fondu croisé de l'étage.
@@ -1660,7 +1660,7 @@ describe("console spatialisée — enregistrement : le mix tel qu'en mode stér�
         merger.connect(s.ctx.destination);
       });
     const ref = await outs(STEREO);
-    for (const mode of [FIVE_ONE, SEVEN_ONE, HRTF]) {
+    for (const mode of [FIVE_ONE, SEVEN_ONE, BINAURAL]) {
       const x = await outs(mode);
       for (let c = 0; c < 4; c++)
         expect(
@@ -2137,7 +2137,7 @@ describe("D21 — tranche multicanale : la matrice (pur)", () => {
   });
 
   it("stéréo et casque : le repli de Web Audio §4.5 (L + √½·C + √½·SL), LFE omis, rotation sans effet", () => {
-    for (const mode of [STEREO, HRTF]) {
+    for (const mode of [STEREO, BINAURAL]) {
       const r = discreteRoute("5.1", mode);
       expect(r.targets).toEqual([0, 1]);
       expect(r.lfeTo).toBe(-1);
@@ -2600,7 +2600,7 @@ describe("D21 — tranche multicanale : casque, dialogue, rotation (étape 3)", 
     async (layout) => {
       const seconds = 0.6;
       const x = await render(seconds, (s) => {
-        s.desk.listen(HRTF, HP);
+        s.desk.listen(BINAURAL, HP);
         program(s, layout, seconds, "film", "music");
       });
       const ref = await virtualReference(layout, seconds);
@@ -2617,7 +2617,7 @@ describe("D21 — tranche multicanale : casque, dialogue, rotation (étape 3)", 
   it("un `broadcast` 5.1 au casque : les mêmes enceintes virtuelles (point 7)", async () => {
     const seconds = 0.6;
     const x = await render(seconds, (s) => {
-      s.desk.listen(HRTF, HP);
+      s.desk.listen(BINAURAL, HP);
       program(s, "5.1", seconds);
     });
     const ref = await virtualReference("5.1", seconds);
@@ -2628,7 +2628,7 @@ describe("D21 — tranche multicanale : casque, dialogue, rotation (étape 3)", 
   it('au casque, `headphones("downmix")` : la descente stéréo, comme en mode stéréo', async () => {
     const seconds = 0.6;
     const x = await render(seconds, (s) => {
-      s.desk.listen(HRTF, HP);
+      s.desk.listen(BINAURAL, HP);
       const m = program(s, "5.1", seconds, "film", "music");
       m.headphones("downmix");
       expect(m.state.headphones).toBe("downmix");
@@ -2730,7 +2730,7 @@ describe("D21 — tranche multicanale : casque, dialogue, rotation (étape 3)", 
   it("rotation au casque : les enceintes virtuelles tournées", async () => {
     const seconds = 0.6;
     const x = await render(seconds, (s) => {
-      s.desk.listen(HRTF, HP);
+      s.desk.listen(BINAURAL, HP);
       program(s, "5.1", seconds, "film", "music").place({ azimuth: 50 });
     });
     const ref = await virtualReference("5.1", seconds, 50);
@@ -2800,7 +2800,7 @@ describe("D21 — tranche multicanale : casque, dialogue, rotation (étape 3)", 
       at(0.2, () => s.desk.listen(FIVE_ONE, HP));
       at(0.35, () => m.place({ azimuth: 60 }));
       at(0.45, () => m.place({ azimuth: -150 }));
-      at(0.6, () => s.desk.listen(HRTF, HP));
+      at(0.6, () => s.desk.listen(BINAURAL, HP));
       at(0.85, () => m.dialogue(true));
       at(0.9, () => m.headphones("downmix"));
       at(1.0, () => s.desk.listen(STEREO, HP));
@@ -2824,27 +2824,27 @@ describe("console spatialisée — D22 : le décodeur binaural du master (relect
     const desk = createConsole(createAudioGraph(ctx), {
       spatial: consolePlacement,
     });
-    expect(faultOf(() => desk.listen(HRTF))).toBe("option");
+    expect(faultOf(() => desk.listen(BINAURAL))).toBe("option");
     // Le refus ne change rien.
     expect(desk.listening.mode).toBe("stereo");
     expect(desk.masterOutput).toBe(desk.master.output);
-    desk.listen(HRTF, HP);
+    desk.listen(BINAURAL, HP);
     const decoded = desk.masterOutput;
     expect(decoded).not.toBe(desk.master.output);
     expect(decoded.channelCount).toBe(2);
     // Rappelé sans `decoder` : le même, rien ne bouge.
-    desk.listen(HRTF);
+    desk.listen(BINAURAL);
     expect(desk.masterOutput).toBe(decoded);
     // Hors du casque, plus de décodeur en service : refus à nouveau.
     desk.listen(STEREO);
     expect(desk.masterOutput).toBe(desk.master.output);
-    expect(faultOf(() => desk.listen(HRTF))).toBe("option");
+    expect(faultOf(() => desk.listen(BINAURAL))).toBe("option");
     desk.dispose();
   });
 
   it("I-4 : binaural → 7.1, rien de l'ambisonie ne fuit dans le centre ni le LFE pendant le creux (< −100 dB)", async () => {
     const x = await render(1, (s, at) => {
-      s.desk.listen(HRTF, HP);
+      s.desk.listen(BINAURAL, HP);
       s.voice("a", 1000).place({ azimuth: 90 });
       at(0.5, () => s.desk.listen(SEVEN_ONE));
     });
@@ -2858,10 +2858,10 @@ describe("console spatialisée — D22 : le décodeur binaural du master (relect
     const x = await render(1.2, (s, at) => {
       s.voice("a", 1000).place({ azimuth: 30 });
       s.music("b", 500, 700);
-      at(0.3, () => s.desk.listen(HRTF, HP));
+      at(0.3, () => s.desk.listen(BINAURAL, HP));
       // Rappelé avant la fin du fondu du câble stéréo (< 8 τ).
       at(0.33, () => s.desk.listen(SEVEN_ONE));
-      at(0.7, () => s.desk.listen(HRTF, HP));
+      at(0.7, () => s.desk.listen(BINAURAL, HP));
     });
     const sineCurve = (amp: number) => amp * ((2 * Math.PI * 1000) / SR) ** 2;
     for (const c of x) {
@@ -2881,9 +2881,9 @@ describe("console spatialisée — D22 : le décodeur binaural du master (relect
     const scene =
       (swap: boolean) =>
       (s: IScene, at: At): void => {
-        s.desk.listen(HRTF, swap ? HP : { decoder: order1 });
+        s.desk.listen(BINAURAL, swap ? HP : { decoder: order1 });
         s.voice("a", 1000).place({ azimuth: 60, elevation: 20 });
-        if (swap) at(0.3, () => s.desk.listen(HRTF, { decoder: order1 }));
+        if (swap) at(0.3, () => s.desk.listen(BINAURAL, { decoder: order1 }));
       };
     const got = await render(1, scene(true), { channels: 2 });
     const want = await render(1, scene(false), { channels: 2 });
@@ -2900,7 +2900,7 @@ describe("console spatialisée — D22 : le décodeur binaural du master (relect
         if (mode.mode !== "stereo") s.desk.listen(mode, HP);
         s.music("b", 500, 700);
       };
-    const hp = await render(0.5, scene(HRTF), { channels: 2 });
+    const hp = await render(0.5, scene(BINAURAL), { channels: 2 });
     const st = await render(0.5, scene(STEREO), { channels: 2 });
     for (let c = 0; c < 2; c++) {
       let worst = 0;
@@ -2917,7 +2917,7 @@ describe("console spatialisée — D22 : le décodeur binaural du master (relect
     const scene =
       (grouped: boolean) =>
       (s: IScene): void => {
-        s.desk.listen(HRTF, HP);
+        s.desk.listen(BINAURAL, HP);
         const a = s.voice("a", 1000);
         a.place({ azimuth: -50, elevation: 10 });
         if (grouped) {
@@ -2940,13 +2940,13 @@ describe("console spatialisée — D22 : le décodeur binaural du master (relect
     const desk = createConsole(createAudioGraph(ctx), {
       spatial: consolePlacement,
     });
-    desk.listen(HRTF, HP);
+    desk.listen(BINAURAL, HP);
     desk.addChannel("m", {
       node: player(ctx, sine(500, -12, 0.5, SR), sine(500, -12, 0.5, SR)),
       kind: "music",
     });
     const bank = await createPeakBank(ctx, 6);
-    const meters = meterChannels(bank, ctx, desk.master.output, HRTF);
+    const meters = meterChannels(bank, ctx, desk.master.output, BINAURAL);
     expect(meters.count).toBe(2);
     await ctx.startRendering();
     const out = new Float32Array(2);

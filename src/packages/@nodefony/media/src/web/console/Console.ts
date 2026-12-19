@@ -273,7 +273,7 @@ export interface IConsoleChannel {
   duck(spec: IDuckingSpec | null): Promise<void>;
   /**
    * Place la tranche (champs absents : inchangés ; D14). Rendue selon le mode
-   * d'écoute : balance `sin(azimut)` et distance en stéréo, HRTF au casque
+   * d'écoute : balance `sin(azimut)` et distance en stéréo, BINAURAL au casque
    * pour une voix (balance pour une musique), VBAP sur les enceintes. Le
    * DERNIER étage de la tranche, après le mute, dans tous les modes : PFL,
    * AFL, envois et mix-minus ne le voient pas (la tranche y est au centre).
@@ -502,7 +502,7 @@ export interface ISpatialKit {
 export interface IListenOptions {
   /**
    * Au casque, les filtres du décodeur binaural (D22 ; ceux de la tête
-   * KU100 : `media/web/spatial/ku100`). Exigés en mode `hrtf`.
+   * KU100 : `media/web/spatial/ku100`). Exigés en mode `binaural`.
    */
   decoder?: IBinauralFilters;
 }
@@ -1921,14 +1921,16 @@ export function createConsole(
       // Au casque sans `decoder` : celui qui est en service (un choix déjà
       // fait explicitement, D22 point 14) ; aucun en service : refus codé.
       const filters =
-        mode.mode === "hrtf" ? (listenOptions.decoder ?? decoding) : null;
+        mode.mode === "binaural" ? (listenOptions.decoder ?? decoding) : null;
       if (
         JSON.stringify(mode) === JSON.stringify(listening) &&
         filters === decoding
       )
         return;
       const dec =
-        mode.mode === "hrtf" ? kit.decoder(ctx, filters ?? undefined) : null;
+        mode.mode === "binaural"
+          ? kit.decoder(ctx, filters ?? undefined)
+          : null;
       const commits = [...placers.values()].map((p) => p.plan(mode, true));
       const pair = kit.route(ctx, mode);
       // Le rendu stéréo parallèle s'ouvre AVANT tout changement (creux,

@@ -119,7 +119,7 @@ export function placementGeometry(
   const { minDistance, maxDistance } = placementLimits(options);
   const edge = Math.max(0, side / 2 - puck - font * 0.4);
   const head = side * 0.062;
-  if (backdrop === "hrtf") {
+  if (backdrop === "binaural") {
     const metre = edge / maxDistance;
     return {
       backdrop,
@@ -164,7 +164,7 @@ export function placementGeometry(
 /** Rayon, en px, où se dessine une source à `distance` m (borné à la fenêtre). */
 export function radiusOf(geo: IPlacementGeometry, distance: number): number {
   const d = Number.isFinite(distance) ? distance : REFERENCE_DISTANCE_M;
-  if (geo.backdrop === "hrtf")
+  if (geo.backdrop === "binaural")
     return clamp(d * geo.metre, geo.minDistance * geo.metre, geo.edge);
   return clamp(
     geo.ring + Math.max(0, d - REFERENCE_DISTANCE_M) * geo.metre,
@@ -232,7 +232,7 @@ export function distanceAt(
   const r = Math.hypot(x - geo.cx, y - geo.cy);
   const metre = geo.metre > 0 ? geo.metre : 1;
   const d =
-    geo.backdrop === "hrtf"
+    geo.backdrop === "binaural"
       ? r / metre
       : REFERENCE_DISTANCE_M + Math.max(0, r - geo.ring) / metre;
   return clamp(d, geo.minDistance, geo.maxDistance);
@@ -511,7 +511,7 @@ export const PLACEMENT_MAX_ELEVATION = 90;
 
 /** La hauteur se règle-t-elle dans ce fond ? Au casque seulement : ailleurs, elle est grisée et GARDÉE. */
 export const elevationActive = (backdrop: PlacementBackdrop): boolean =>
-  backdrop === "hrtf";
+  backdrop === "binaural";
 
 /** Le multiple de `step` suivant (sens +1) ou précédent (−1) : les pas tombent sur la grille. */
 function snapStep(value: number, step: number, sign: 1 | -1): number {

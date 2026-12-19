@@ -166,7 +166,7 @@ async function placed(
   const ctx = offline(seconds, mode.mode === "speakers" ? 8 : 2);
   // Au casque, le décodeur de la tête KU100 (D22) : la sortie est stéréo.
   const s = createSpatializer(ctx, kind, mode, {
-    ...(mode.mode === "hrtf" ? { decoder: KU100 } : {}),
+    ...(mode.mode === "binaural" ? { decoder: KU100 } : {}),
     ...options,
     position,
   });
@@ -231,7 +231,7 @@ describe("spatialisation — modèle (pur)", () => {
   });
 
   it("une sortie trop étroite est refusée, sans repli silencieux", () => {
-    expect(modeChannels({ mode: "hrtf" })).toBe(2);
+    expect(modeChannels({ mode: "binaural" })).toBe(2);
     expect(modeChannels(SEVEN_ONE)).toBe(8);
     expect(() => assertChannels(SEVEN_ONE, 8)).not.toThrow();
     expect(() => assertChannels(SEVEN_ONE, 2)).toThrow(SpatialError);
@@ -490,14 +490,14 @@ describe("spatialisation — politique (D3, D14)", () => {
     const ctx = offline(0.1);
     for (const mode of [
       { mode: "stereo" },
-      { mode: "hrtf" },
+      { mode: "binaural" },
       SEVEN_ONE,
     ] as const)
       expect(() => createSpatializer(ctx, "broadcast", mode)).toThrow(
         MediaPolicyError,
       );
     expect(() =>
-      createSpatializer(ctx, "music", { mode: "hrtf" }),
+      createSpatializer(ctx, "music", { mode: "binaural" }),
     ).not.toThrow();
   });
 
@@ -736,7 +736,7 @@ describe("spatialisation — un glissé de souris (positions plus rapides que le
       const ctx = offline(seconds, mode.mode === "speakers" ? 8 : 2);
       const s = createSpatializer(ctx, "voice", mode, {
         position: { azimuth: -90 },
-        ...(mode.mode === "hrtf" ? { decoder: KU100 } : {}),
+        ...(mode.mode === "binaural" ? { decoder: KU100 } : {}),
       });
       player(ctx, sine(440, -20, seconds, SR)).connect(s.input);
       s.output.connect(ctx.destination);
@@ -790,7 +790,7 @@ describe("spatialisation — un glissé de souris (positions plus rapides que le
         peak = Math.max(peak, Math.abs(ch[i] ?? 0));
       return curve(ch, SETTLED) / sineCurve(peak, 440);
     };
-    const out = await drag({ mode: "hrtf" });
+    const out = await drag({ mode: "binaural" });
     const bare = await renderScene((at) => {
       const ctx = offline(1.2, 2);
       const p = ctx.createPanner();
@@ -840,7 +840,7 @@ describe("spatialisation — rendu réel, stéréo et casque", () => {
   it("HRTF : à ±90°, l'oreille du côté de la source passe de ≥ 3 dB ; devant, ≤ 2 dB", async () => {
     const ears = async (az: number): Promise<number> => {
       const [l = 0, r = 0] = levels(
-        await placed("voice", { mode: "hrtf" }, { azimuth: az }, {}, 0.5),
+        await placed("voice", { mode: "binaural" }, { azimuth: az }, {}, 0.5),
       );
       return db(r / l);
     };
@@ -853,16 +853,22 @@ describe("spatialisation — rendu réel, stéréo et casque", () => {
   });
 
   it("HRTF : une musique au casque n'est pas spatialisée — même rendu qu'en stéréo, sur les deux canaux", async () => {
-    const hrtf = await placed("music", { mode: "hrtf" }, { azimuth: 30 });
+    const binaural = await placed(
+      "music",
+      { mode: "binaural" },
+      { azimuth: 30 },
+    );
     const stereo = await placed("music", { mode: "stereo" }, { azimuth: 30 });
     for (const c of [0, 1])
       expect(
         maxDifference(
-          hrtf[c] ?? new Float32Array(),
+          binaural[c] ?? new Float32Array(),
           stereo[c] ?? new Float32Array(1),
         ),
       ).toBe(0);
-    expect(rmsOf(hrtf[1] ?? new Float32Array(1), SETTLED)).toBeGreaterThan(0.1);
+    expect(rmsOf(binaural[1] ?? new Float32Array(1), SETTLED)).toBeGreaterThan(
+      0.1,
+    );
   });
 });
 
@@ -1131,7 +1137,12 @@ describe("spatialisation — limites du rendu", () => {
       createSpatializer(mono, "voice", { mode: "stereo" }),
     ).not.toThrow();
     expect(() =>
-      createSpatializer(mono, "voice", { mode: "hrtf" }, { decoder: KU100 }),
+      createSpatializer(
+        mono,
+        "voice",
+        { mode: "binaural" },
+        { decoder: KU100 },
+      ),
     ).not.toThrow();
     expect(faultOf(() => createSpatializer(mono, "voice", FIVE_ONE))).toBe(
       "channels",
@@ -1188,7 +1199,7 @@ describe("spatialisation — limites du rendu", () => {
     for (const elevation of [90, -90]) {
       const out = await placed(
         "voice",
-        { mode: "hrtf" },
+        { mode: "binaural" },
         { azimuth: 0, elevation },
         {},
         0.5,
@@ -1293,11 +1304,11 @@ describe("spatialisation — le rendu binaural (D22)", () => {
     const s = createSpatializer(
       ctx,
       "voice",
-      { mode: "hrtf" },
+      { mode: "binaural" },
       { position: { azimuth: 40, elevation: 10, distance: 2 } },
     );
     expect(s.channels).toBe(18);
-    expect(busChannels({ mode: "hrtf" })).toBe(18);
+    expect(busChannels({ mode: "binaural" })).toBe(18);
     const src = noise(0.25, 0.3, SR);
     player(ctx, src).connect(s.input);
     s.output.connect(ctx.destination);
@@ -1326,7 +1337,7 @@ describe("spatialisation — le rendu binaural (D22)", () => {
       const s = createSpatializer(
         ctx,
         "voice",
-        { mode: "hrtf" },
+        { mode: "binaural" },
         { decoder: KU100, position: { azimuth, elevation } },
       );
       const imp = new Float32Array(Math.round(0.05 * SR));
@@ -1378,7 +1389,7 @@ describe("spatialisation — le rendu binaural (D22)", () => {
     for (const f of bad) {
       let fault = "";
       try {
-        createSpatializer(ctx, "voice", { mode: "hrtf" }, { decoder: f });
+        createSpatializer(ctx, "voice", { mode: "binaural" }, { decoder: f });
       } catch (e) {
         if (e instanceof SpatialError) fault = e.fault;
       }
@@ -1418,7 +1429,7 @@ describe("spatialisation — le rendu binaural (D22), relecture de Fable", () =>
       const s = createSpatializer(
         ctx,
         "voice",
-        { mode: "hrtf" },
+        { mode: "binaural" },
         { decoder: low, position: { azimuth: 135, elevation: 30 } },
       );
       const imp = new Float32Array(Math.round(0.05 * SR));

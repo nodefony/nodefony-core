@@ -14,7 +14,7 @@
  * Sous-ticket 4 (console) — deux précisions, à porter aussi à l'ADR :
  *  - `pan` : la balance gauche/droite de la tranche (epic §3 « tranche : mute,
  *    fader, pan », §10 `ch.pan(-0.4)`). Ce n'est PAS la spatialisation
- *    (`spatial`, HRTF, réservée à `voice`) : `music` y a droit ;
+ *    (`spatial`, BINAURAL, réservée à `voice`) : `music` y a droit ;
  *  - `voice` reçoit `insert` et `channels` : l'epic ne lui interdit rien
  *    (« Interdit : — »), §10 appelle `ch.mono(true)` sur une voix, et le
  *    coupe-bas est le premier geste d'une tranche voix.
@@ -35,7 +35,7 @@
  *    seuls (VBAP) — le `pan` étendu à N enceintes. Permis à `voice` et `music` ;
  *  - `upmix` : la diffusion d'une tranche stéréo sur les enceintes autres que
  *    la paire avant (`matrix`, `all`). `music` seule : une voix se PLACE ;
- *  - `spatial` : le rendu binaural (HRTF, loi de distance) — il TRANSFORME le
+ *  - `spatial` : le rendu binaural (BINAURAL, loi de distance) — il TRANSFORME le
  *    signal (filtrage par la tête, retard entre les oreilles) : `voice` seule.
  */
 import type { SourceKind } from "./types";

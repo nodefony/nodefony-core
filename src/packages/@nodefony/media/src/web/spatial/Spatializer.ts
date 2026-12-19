@@ -6,7 +6,7 @@
  * Trois rendus, un par mode d'écoute DÉCLARÉ :
  *
  *   "stereo"   entrée ─ niveau ─ StereoPannerNode ─────────────────── 2 canaux
- *   "hrtf"     entrée ─ encodeur (16 gains par canal source) ─ bus de 18 canaux
+ *   "binaural"     entrée ─ encodeur (16 gains par canal source) ─ bus de 18 canaux
  *              (2 directs + ambisonie d'ordre 3, D22) ─ [décodeur] ─ 2 canaux
  *   "speakers" entrée ─ ┬─ gain enceinte 1 ─┐
  *                       ├─ gain enceinte 2 ─┼─ ChannelMergerNode ─── N canaux
@@ -304,7 +304,7 @@ function speakersRenderer(
  * s'en charge), parce que le nombre de canaux de sortie change.
  *
  * Politique (D3, D14) : `"stereo"` exige `pan` ; `"speakers"` exige
- * `placement` ; `"hrtf"` exige `spatial` — sauf pour une `music`, qui reste en
+ * `placement` ; `"binaural"` exige `spatial` — sauf pour une `music`, qui reste en
  * balance au casque (on ne spatialise pas une musique) et exige `pan`.
  * Un `broadcast` est refusé partout. La sortie doit porter le mode
  * (`destination.maxChannelCount`) : sinon {@link SpatialError} `channels`,
@@ -322,7 +322,7 @@ export function createSpatializer(
   const width = option(options.width, DEFAULT_STEREO_WIDTH, 0, 180, "width");
   /** Une musique au casque se replie en balance stéréo ; une scène, non. */
   const render =
-    mode.mode === "hrtf" && kind !== "voice" && scene === undefined
+    mode.mode === "binaural" && kind !== "voice" && scene === undefined
       ? "stereo"
       : mode.mode;
   if (scene === undefined)
@@ -330,7 +330,7 @@ export function createSpatializer(
       kind,
       render === "speakers"
         ? "placement"
-        : render === "hrtf"
+        : render === "binaural"
           ? "spatial"
           : "pan",
     );
@@ -365,7 +365,7 @@ export function createSpatializer(
   }
   // Le décodeur demandé, au casque seulement (une disposition d'enceintes
   // peut aussi avoir 18 canaux) : la sortie passe aux deux oreilles.
-  if (render === "hrtf" && options.decoder !== undefined) {
+  if (render === "binaural" && options.decoder !== undefined) {
     const d = decoderNodes(ctx, options.decoder, nodes);
     renderer.output.connect(d.input);
     renderer = { ...renderer, output: d.output, channels: 2 };

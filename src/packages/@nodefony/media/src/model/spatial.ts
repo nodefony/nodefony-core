@@ -38,7 +38,7 @@ export interface ISpeaker {
  */
 export type ListeningMode =
   | { readonly mode: "stereo" }
-  | { readonly mode: "hrtf" }
+  | { readonly mode: "binaural" }
   | {
       readonly mode: "speakers";
       readonly layout: SpeakerLayoutName | readonly ISpeaker[];
@@ -240,7 +240,7 @@ export function modeChannels(mode: ListeningMode): number {
  * {@link HEADPHONE_BUS_CHANNELS}, décodés une fois à la sortie (D22).
  */
 export function busChannels(mode: ListeningMode): number {
-  return mode.mode === "hrtf" ? HEADPHONE_BUS_CHANNELS : modeChannels(mode);
+  return mode.mode === "binaural" ? HEADPHONE_BUS_CHANNELS : modeChannels(mode);
 }
 
 /**
@@ -696,7 +696,7 @@ export interface IPlacementSpec {
 /**
  * Le nom de l'étage de placement d'une tranche ; deux noms égaux : même
  * étage, il suffit de le déplacer. `""` : aucun nœud ; `pan` : la place en
- * balance ; `route` : une stéréo menée à la paire stéréo du mode ; `hrtf`,
+ * balance ; `route` : une stéréo menée à la paire stéréo du mode ; `binaural`,
  * `place` : la place rendue (casque, enceintes) ; une diffusion suivie de
  * ses réglages en JSON ; une source multicanale (D21) : `discrete`, sa
  * matrice fixe ({@link discreteRoute}), `rotate` (enceintes) et `virtual`
@@ -706,7 +706,7 @@ export type StageShape =
   | ""
   | "pan"
   | "route"
-  | "hrtf"
+  | "binaural"
   | "place"
   | "discrete"
   | "rotate"

@@ -14,7 +14,7 @@
  *  - `pan` : la place en balance — en mode stéréo, et pour une musique au
  *    casque : `sin(azimut)` et la distance. La balance de la tranche reste
  *    au centre (D14, 3b) : PFL, AFL et envois ne voient pas la place ;
- *  - `hrtf` : une voix au casque ({@link createSpatializer}), encodée sur le
+ *  - `binaural` : une voix au casque ({@link createSpatializer}), encodée sur le
  *    bus casque (18 canaux, D22) que le décodeur du master rend aux oreilles
  *    ({@link consolePlacement.decoder}) ;
  *  - `place` : VBAP sur les enceintes ({@link createSpatializer}) ;
@@ -257,7 +257,7 @@ export function meterChannels(
   // Un bus casque (D22) : deux colonnes APPROCHÉES, chaque direct plus le
   // canal omnidirectionnel (W) — le niveau et l'écrêtage, pas la place ; le
   // master se mesure, lui, après le décodeur (un nombre : 2).
-  const ambisonic = typeof mode !== "number" && mode.mode === "hrtf";
+  const ambisonic = typeof mode !== "number" && mode.mode === "binaural";
   const count = typeof mode === "number" ? mode : modeChannels(mode);
   const split = ctx.createChannelSplitter(
     ambisonic ? HEADPHONE_BUS_CHANNELS : count,
@@ -382,7 +382,7 @@ export const consolePlacement = {
     // sans place, l'identité (aucun nœud) ou sa matrice fixe, et avec une
     // place, sa scène qui tourne.
     if (spec.layout !== undefined) {
-      if (mode.mode === "hrtf")
+      if (mode.mode === "binaural")
         return spec.headphones === "downmix" ? "discrete" : "virtual";
       if (mode.mode === "stereo") return "discrete";
       if (position !== null) return "rotate";
@@ -390,8 +390,8 @@ export const consolePlacement = {
     }
     if (mode.mode === "stereo")
       return position === null || kind === "broadcast" ? "" : "pan";
-    if (mode.mode === "hrtf")
-      return position === null ? "" : kind === "voice" ? "hrtf" : "pan";
+    if (mode.mode === "binaural")
+      return position === null ? "" : kind === "voice" ? "binaural" : "pan";
     // Une diffusion que la disposition ne porte pas (pas de paire avant)
     // retombe sur la place, ou sur le routage d'une stéréo.
     if (diffusion !== null && kind === "music" && carriesDiffusion(mode.layout))
@@ -443,7 +443,7 @@ export const consolePlacement = {
       const r = createStereoRoute(ctx, mode);
       return r === null ? null : stage(r.input, r.output, [r]);
     }
-    if (shape === "hrtf" || shape === "place") {
+    if (shape === "binaural" || shape === "place") {
       const s = createSpatializer(ctx, kind, mode, {
         channels: spec.channels,
         position,

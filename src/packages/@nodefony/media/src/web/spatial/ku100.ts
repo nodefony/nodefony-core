@@ -4,7 +4,7 @@
  * canal ambisonique d'ordre 3 (AmbiX : ACN, SN3D), à donner au mode casque :
  *
  *   const { KU100 } = await import("#media/web/spatial/ku100");
- *   console.listen({ mode: "hrtf" }, { decoder: KU100 });
+ *   console.listen({ mode: "binaural" }, { decoder: KU100 });
  *
  * Une entrée à part : chargée au premier passage au casque, elle ne pèse
  * rien sur une console qui n'y va pas. Tout `IBinauralFilters` la remplace

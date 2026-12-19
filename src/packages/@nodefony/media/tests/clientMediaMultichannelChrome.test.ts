@@ -222,7 +222,7 @@ describe.skipIf(!runnable)(
           };
           const ctx = new OfflineAudioContext(2, len, rate);
           const desk = MediaWeb.createConsole(MediaWeb.createAudioGraph(ctx), { spatial: Spatial.consolePlacement });
-          desk.listen({ mode: "hrtf" }, { decoder: Ku100.KU100 });
+          desk.listen({ mode: "binaural" }, { decoder: Ku100.KU100 });
           const voice = ${JSON.stringify(what)} === "voice";
           const ch = voice
             ? desk.addChannel("voix", { node: play(ctx, 1), kind: "voice", layout: "mono" })

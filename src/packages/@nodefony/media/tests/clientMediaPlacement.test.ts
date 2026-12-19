@@ -77,7 +77,7 @@ import type {
   IPlacementPainterOptions,
 } from "../src/web/spatial/ui/PlacementPainter";
 
-const HRTF: ListeningMode = { mode: "hrtf" };
+const BINAURAL: ListeningMode = { mode: "binaural" };
 const STEREO: ListeningMode = { mode: "stereo" };
 const SEVEN: ListeningMode = { mode: "speakers", layout: "7.1" };
 const at = (azimuth: number, distance = 1, elevation = 0): ISourcePosition => ({
@@ -92,7 +92,7 @@ describe("placement — conversions écran ↔ position", () => {
   const p: IPlacementPoint = { x: 0, y: 0 };
 
   it("au casque : 0° en haut, 90° à droite, et l'aller-retour rend la position", () => {
-    const g = placementGeometry(500, 400, "hrtf");
+    const g = placementGeometry(500, 400, "binaural");
     // Le carré utile est le plus petit côté, centré.
     expect([g.cx, g.cy, g.side]).toEqual([250, 200, 400]);
     pointOf(g, 0, 1, p);
@@ -112,7 +112,7 @@ describe("placement — conversions écran ↔ position", () => {
   });
 
   it("au casque : distance bornée aux deux bouts, au dessin comme au geste", () => {
-    const g = placementGeometry(400, 400, "hrtf", {
+    const g = placementGeometry(400, 400, "binaural", {
       minDistance: 0.5,
       maxDistance: 2,
     });
@@ -172,12 +172,12 @@ describe("placement — conversions écran ↔ position", () => {
   });
 
   it("taille des textes : proportionnelle au côté, bornée, réglable", () => {
-    expect(placementGeometry(380, 380, "hrtf").font).toBeCloseTo(10, 9);
-    expect(placementGeometry(100, 100, "hrtf").font).toBe(9);
+    expect(placementGeometry(380, 380, "binaural").font).toBeCloseTo(10, 9);
+    expect(placementGeometry(100, 100, "binaural").font).toBe(9);
     expect(
-      placementGeometry(760, 760, "hrtf", { textScale: 1.5 }).font,
+      placementGeometry(760, 760, "binaural", { textScale: 1.5 }).font,
     ).toBeCloseTo(30, 9);
-    expect(placementGeometry(4_000, 4_000, "hrtf").font).toBe(40);
+    expect(placementGeometry(4_000, 4_000, "binaural").font).toBe(40);
   });
 });
 
@@ -314,11 +314,11 @@ describe("placement — clavier", () => {
   });
 
   it("azimut : pas sur la grille, tour complet, arc avant en stéréo", () => {
-    expect(stepPlacement("right", at(0), "hrtf")).toEqual({ azimuth: 5 });
-    expect(stepPlacement("right", at(23), "hrtf")).toEqual({ azimuth: 25 });
-    expect(stepPlacement("left", at(23), "hrtf")).toEqual({ azimuth: 20 });
-    expect(stepPlacement("left", at(25), "hrtf")).toEqual({ azimuth: 20 });
-    expect(stepPlacement("rightFine", at(23.4), "hrtf")).toEqual({
+    expect(stepPlacement("right", at(0), "binaural")).toEqual({ azimuth: 5 });
+    expect(stepPlacement("right", at(23), "binaural")).toEqual({ azimuth: 25 });
+    expect(stepPlacement("left", at(23), "binaural")).toEqual({ azimuth: 20 });
+    expect(stepPlacement("left", at(25), "binaural")).toEqual({ azimuth: 20 });
+    expect(stepPlacement("rightFine", at(23.4), "binaural")).toEqual({
       azimuth: 24,
     });
     expect(stepPlacement("leftFine", at(-3), "speakers")).toEqual({
@@ -327,28 +327,30 @@ describe("placement — clavier", () => {
     expect(stepPlacement("right", at(180), "speakers")).toEqual({
       azimuth: -175,
     });
-    expect(stepPlacement("left", at(-178), "hrtf")).toEqual({ azimuth: 180 });
+    expect(stepPlacement("left", at(-178), "binaural")).toEqual({
+      azimuth: 180,
+    });
     expect(stepPlacement("right", at(88), "stereo")).toEqual({ azimuth: 90 });
     expect(stepPlacement("right", at(90), "stereo")).toBeNull();
     expect(stepPlacement("left", at(-90), "stereo")).toBeNull();
   });
 
   it("distance : bornée, et un pas va toujours dans le sens demandé", () => {
-    expect(stepPlacement("farther", at(0, 1.5), "hrtf")).toEqual({
+    expect(stepPlacement("farther", at(0, 1.5), "binaural")).toEqual({
       distance: 1.6,
     });
-    expect(stepPlacement("closer", at(0, 1.53), "hrtf")).toEqual({
+    expect(stepPlacement("closer", at(0, 1.53), "binaural")).toEqual({
       distance: 1.5,
     });
-    expect(stepPlacement("farther", at(0, 2.5), "hrtf")).toBeNull();
-    expect(stepPlacement("closer", at(0, 0.5), "hrtf")).toBeNull();
+    expect(stepPlacement("farther", at(0, 2.5), "binaural")).toBeNull();
+    expect(stepPlacement("closer", at(0, 0.5), "binaural")).toBeNull();
     // Saisie à 5 m au champ : « plus près » la ramène au bord, « plus loin » ne fait rien.
     expect(stepPlacement("closer", at(0, 5), "speakers")).toEqual({
       distance: 2.5,
     });
     expect(stepPlacement("farther", at(0, 5), "speakers")).toBeNull();
     expect(
-      stepPlacement("farther", at(0, 1), "hrtf", undefined, {
+      stepPlacement("farther", at(0, 1), "binaural", undefined, {
         minDistance: 1,
         maxDistance: 1,
       }),
@@ -356,13 +358,15 @@ describe("placement — clavier", () => {
   });
 
   it("hauteur : au casque seulement (−90° … +90°, toute la sphère : D22), grisée ailleurs", () => {
-    expect(stepPlacement("up", at(0, 1, 0), "hrtf")).toEqual({ elevation: 5 });
-    expect(stepPlacement("down", at(0, 1, 0), "hrtf")).toEqual({
+    expect(stepPlacement("up", at(0, 1, 0), "binaural")).toEqual({
+      elevation: 5,
+    });
+    expect(stepPlacement("down", at(0, 1, 0), "binaural")).toEqual({
       elevation: -5,
     });
-    expect(stepPlacement("up", at(0, 1, 90), "hrtf")).toBeNull();
-    expect(stepPlacement("down", at(0, 1, -90), "hrtf")).toBeNull();
-    expect(stepPlacement("down", at(0, 1, -45), "hrtf")).toEqual({
+    expect(stepPlacement("up", at(0, 1, 90), "binaural")).toBeNull();
+    expect(stepPlacement("down", at(0, 1, -90), "binaural")).toBeNull();
+    expect(stepPlacement("down", at(0, 1, -45), "binaural")).toEqual({
       elevation: -50,
     });
     expect(stepPlacement("up", at(0, 1, 0), "speakers")).toBeNull();
@@ -370,12 +374,12 @@ describe("placement — clavier", () => {
   });
 
   it("devant ne touche que l'azimut ; une autre tranche revient à l'appelant", () => {
-    expect(stepPlacement("front", at(30, 2, 40), "hrtf")).toEqual({
+    expect(stepPlacement("front", at(30, 2, 40), "binaural")).toEqual({
       azimuth: 0,
     });
-    expect(stepPlacement("front", at(0), "hrtf")).toBeNull();
-    expect(stepPlacement("next", at(30), "hrtf")).toBeNull();
-    expect(stepPlacement("previous", at(30), "hrtf")).toBeNull();
+    expect(stepPlacement("front", at(0), "binaural")).toBeNull();
+    expect(stepPlacement("next", at(30), "binaural")).toBeNull();
+    expect(stepPlacement("previous", at(30), "binaural")).toBeNull();
   });
 
   it("stéréo, source derrière : repliée d'abord, puis le pas (jamais un saut au bord)", () => {
@@ -391,7 +395,7 @@ describe("placement — clavier", () => {
     for (const bad of [0, -5, Number.NaN, Number.POSITIVE_INFINITY]) {
       expect(() => placementSteps({ azimuth: bad })).toThrow(SpatialError);
       expect(() =>
-        stepPlacement("right", at(0), "hrtf", {
+        stepPlacement("right", at(0), "binaural", {
           ...DEFAULT_PLACEMENT_STEPS,
           azimuth: bad,
         }),
@@ -437,7 +441,7 @@ describe("placement — clavier", () => {
     const az = (
       a: Parameters<typeof stepSlider>[1],
       p: ISourcePosition,
-      b: "hrtf" | "stereo" = "hrtf",
+      b: "binaural" | "stereo" = "binaural",
     ) => stepSlider("azimuth", a, p, b);
     expect(az("increase", at(0))).toEqual({ azimuth: 5 });
     expect(az("increaseFine", at(0))).toEqual({ azimuth: 1 });
@@ -458,7 +462,7 @@ describe("placement — clavier", () => {
   it("curseurs de distance et de hauteur : pas, grand pas, bornes (géométrie), hauteur grisée", () => {
     const limits = { minDistance: 0.8, maxDistance: 4 };
     const d = (a: Parameters<typeof stepSlider>[1], p: ISourcePosition) =>
-      stepSlider("distance", a, p, "hrtf", DEFAULT_PLACEMENT_STEPS, limits);
+      stepSlider("distance", a, p, "binaural", DEFAULT_PLACEMENT_STEPS, limits);
     expect(d("increase", at(0, 1))).toEqual({ distance: 1.1 });
     expect(d("decreaseFine", at(0, 1))).toEqual({ distance: 0.9 });
     expect(d("increaseLarge", at(0, 1))).toEqual({ distance: 1.5 });
@@ -468,7 +472,7 @@ describe("placement — clavier", () => {
     expect(d("decrease", at(0, 0.8))).toBeNull();
     const e = (
       a: Parameters<typeof stepSlider>[1],
-      b: "hrtf" | "speakers" = "hrtf",
+      b: "binaural" | "speakers" = "binaural",
     ) => stepSlider("elevation", a, at(0, 1, 10), b);
     expect(e("increase")).toEqual({ elevation: 15 });
     expect(e("increaseLarge")).toEqual({ elevation: 15 });
@@ -478,7 +482,7 @@ describe("placement — clavier", () => {
     expect(e("increase", "speakers")).toBeNull();
     expect(e("max", "speakers")).toBeNull();
     expect(() =>
-      stepSlider("distance", "increaseLarge", at(0), "hrtf", {
+      stepSlider("distance", "increaseLarge", at(0), "binaural", {
         ...DEFAULT_PLACEMENT_STEPS,
         largeDistance: 0,
       }),
@@ -528,16 +532,16 @@ describe("placement — clavier", () => {
       distance: 0.25,
       elevation: 10,
     };
-    expect(stepPlacement("right", at(0), "hrtf", steps)).toEqual({
+    expect(stepPlacement("right", at(0), "binaural", steps)).toEqual({
       azimuth: 15,
     });
-    expect(stepPlacement("leftFine", at(0), "hrtf", steps)).toEqual({
+    expect(stepPlacement("leftFine", at(0), "binaural", steps)).toEqual({
       azimuth: -0.5,
     });
-    expect(stepPlacement("farther", at(0, 1), "hrtf", steps)).toEqual({
+    expect(stepPlacement("farther", at(0, 1), "binaural", steps)).toEqual({
       distance: 1.25,
     });
-    expect(stepPlacement("up", at(0), "hrtf", steps)).toEqual({
+    expect(stepPlacement("up", at(0), "binaural", steps)).toEqual({
       elevation: 10,
     });
   });
@@ -836,7 +840,7 @@ describe("PlacementPainter — décor une fois, images sans texte", () => {
   }
 
   it("la première image peint le décor et les vignettes ; les suivantes ne font que copier", () => {
-    const { painter, main, canvas, back, lit, atlas } = setup(HRTF);
+    const { painter, main, canvas, back, lit, atlas } = setup(BINAURAL);
     // Écran ×2 : tampons doublés, dessin en px CSS.
     expect([canvas.width, canvas.height]).toEqual([800, 800]);
     expect(main.of("setTransform")).toEqual([[2, 0, 0, 2, 0, 0]]);
@@ -891,13 +895,13 @@ describe("PlacementPainter — décor une fois, images sans texte", () => {
   });
 
   it("le palet choisi dessus, les autres pâles (moitié d'opacité), noms copiés de l'atlas", () => {
-    const { painter, main } = setup(HRTF);
+    const { painter, main } = setup(BINAURAL);
     painter.paint(frameOf([-15, 40, -60], [1.5, 1, 2], 1));
     const copies = main.calls.filter((c) => c.op === "drawImage").slice(1);
     // Deux copies par palet (pastille, nom) : 2 pâles puis le choisi.
     expect(copies.map((c) => c.alpha)).toEqual([0.5, 0.5, 0.5, 0.5, 1, 1]);
     // L'anneau blanc du choisi (pas de focus) : un trait, aucun remplissage.
-    const g = placementGeometry(400, 400, "hrtf");
+    const g = placementGeometry(400, 400, "binaural");
     const p = pointOf(g, 40, 1, { x: 0, y: 0 });
     const ring = main.calls.find(
       (c) =>
@@ -910,13 +914,13 @@ describe("PlacementPainter — décor une fois, images sans texte", () => {
   });
 
   it("focus au clavier : plein rouge, bord blanc", () => {
-    const { painter, main } = setup(HRTF);
+    const { painter, main } = setup(BINAURAL);
     const frame = frameOf([30], [1], 0);
     frame.focused = true;
     painter.paint(frame);
     const fills = main.calls.filter((c) => c.op === "fill");
     expect(fills.map((c) => c.fillStyle)).toEqual([PLACEMENT_THEME.focus]);
-    const g = placementGeometry(400, 400, "hrtf");
+    const g = placementGeometry(400, 400, "binaural");
     expect(
       main
         .of("arc")
@@ -928,13 +932,13 @@ describe("PlacementPainter — décor une fois, images sans texte", () => {
   });
 
   it("place d'avant le geste : un rond pointillé, toujours la même liste de pointillés", () => {
-    const { painter, main } = setup(HRTF);
+    const { painter, main } = setup(BINAURAL);
     const frame = frameOf([30], [1], 0);
     frame.ghost = true;
     frame.ghostAzimuth = -90;
     frame.ghostDistance = 2;
     painter.paint(frame);
-    const g = placementGeometry(400, 400, "hrtf");
+    const g = placementGeometry(400, 400, "binaural");
     const ghost = main.calls.find(
       (c) =>
         c.op === "arc" && Math.abs(Number(c.args[2]) - g.puck * 0.8) < 1e-9,
@@ -1019,7 +1023,7 @@ describe("PlacementPainter — décor une fois, images sans texte", () => {
   });
 
   it("redessin seulement sur changement : décor (taille, densité, mode, thème), vignettes (noms, couleurs, thème)", () => {
-    const { painter, back, atlas, canvas } = setup(HRTF);
+    const { painter, back, atlas, canvas } = setup(BINAURAL);
     const frame = frameOf([0], [1], 0);
     painter.paint(frame);
     const n = () => [back.count("fillText"), atlas.count("fillText")];
@@ -1066,12 +1070,12 @@ describe("PlacementPainter — décor une fois, images sans texte", () => {
   });
 
   it("densité bornée : 2 par défaut, `maxPixelRatio` au-delà ; atlas copié à la densité", () => {
-    const a = setup(HRTF);
+    const a = setup(BINAURAL);
     vi.stubGlobal("devicePixelRatio", 3);
     a.canvas.rect.width = 401;
     a.painter.resize();
     expect(a.canvas.width).toBe(802);
-    const b = setup(HRTF, { maxPixelRatio: 3 });
+    const b = setup(BINAURAL, { maxPixelRatio: 3 });
     vi.stubGlobal("devicePixelRatio", 3);
     b.canvas.rect.width = 401;
     b.painter.resize();
@@ -1085,9 +1089,9 @@ describe("PlacementPainter — décor une fois, images sans texte", () => {
   });
 
   it("le nom : à droite, à gauche, au-dessus devant, au-dessous derrière ; gras pour la choisie ; au pixel", () => {
-    const g = placementGeometry(400, 400, "hrtf");
+    const g = placementGeometry(400, 400, "binaural");
     const nameOf = (az: number, selected: number) => {
-      const t = setup(HRTF, {}, ["Hugo"]);
+      const t = setup(BINAURAL, {}, ["Hugo"]);
       t.painter.paint(frameOf([az], [1.5], selected));
       const copies = t.main.of("drawImage");
       const name = copies.at(-1) ?? [];
@@ -1126,7 +1130,7 @@ describe("PlacementPainter — décor une fois, images sans texte", () => {
       "Batterie",
       "Une tranche au nom vraiment très long",
     ];
-    for (const mode of [HRTF, SEVEN, STEREO])
+    for (const mode of [BINAURAL, SEVEN, STEREO])
       for (const textScale of [1, 1.2])
         for (const [w, h] of [
           [400, 400],
@@ -1346,7 +1350,7 @@ describe("PlacementPainter — décor une fois, images sans texte", () => {
   it("groupe : jamais coupé, et devant la tête son nom reste devant — confondus et en arc, modes × échelles × formats", () => {
     let checked = 0;
     const bad: string[] = [];
-    for (const mode of [HRTF, SEVEN, STEREO])
+    for (const mode of [BINAURAL, SEVEN, STEREO])
       for (const textScale of [1, 1.2])
         for (const [w, h] of [
           [400, 400],
@@ -1384,7 +1388,7 @@ describe("PlacementPainter — décor une fois, images sans texte", () => {
   });
 
   it("groupes voisins : le second nom s'écarte d'une ligne vers l'extérieur (au-dessus devant, au-dessous derrière), sinon ils se chevauchent", () => {
-    const geo = placementGeometry(400, 400, "hrtf");
+    const geo = placementGeometry(400, 400, "binaural");
     const line = geo.font * 1.6;
     /** Deux palets de part et d'autre de `az`, à `d` m, juste plus loin qu'un diamètre. */
     const pairAt = (az: number, d: number, selected = -1) => {
@@ -1405,7 +1409,7 @@ describe("PlacementPainter — décor une fois, images sans texte", () => {
       [0, -1],
       [180, 1],
     ] as const) {
-      const t = setup(HRTF, {}, ["Basse", "Piano"]);
+      const t = setup(BINAURAL, {}, ["Basse", "Piano"]);
       t.painter.paint(pairAt(az, 1.6));
       const [a, b] = labelsOf(t);
       // Une ligne de texte (1,6 corps), au pixel d'écran près.
@@ -1413,7 +1417,7 @@ describe("PlacementPainter — décor une fois, images sans texte", () => {
       expect(t.painter.crowd(pairAt(az, 1.6), 0)).toBe(0);
     }
     // La choisie ne bouge pas : c'est l'autre qui s'écarte.
-    const t = setup(HRTF, {}, ["Basse", "Piano"]);
+    const t = setup(BINAURAL, {}, ["Basse", "Piano"]);
     t.painter.paint(pairAt(0, 1.6, 1));
     const shown = labelsOf(t);
     expect(shown.map((l) => l.text)).toEqual(["Basse", "Piano"]);
@@ -1431,7 +1435,7 @@ describe("PlacementPainter — décor une fois, images sans texte", () => {
   });
 
   it("groupes : aucun objet créé par image ; recalculés quand une place, la taille ou le mode change", () => {
-    const t = setup(HRTF, {}, ["Basse", "Guitare", "Piano"]);
+    const t = setup(BINAURAL, {}, ["Basse", "Guitare", "Piano"]);
     const frame = frameOf([0, 0, 0], [1, 1, 1], 1);
     t.painter.paint(frame);
     const atlasCalls = t.atlas.calls.length;
@@ -1584,7 +1588,7 @@ describe("PlacementPainter — décor une fois, images sans texte", () => {
   });
 
   it("source qui parle (`active`) : deux anneaux à sa couleur sous les palets ; sans `active`, rien", () => {
-    const t = setup(HRTF, {}, ["Hugo", "Zola", "Sand"]);
+    const t = setup(BINAURAL, {}, ["Hugo", "Zola", "Sand"]);
     t.painter.setSources([
       sprite("Hugo", "#6cc4ff"),
       sprite("Zola", "#d9a441"),
@@ -1601,7 +1605,7 @@ describe("PlacementPainter — décor une fois, images sans texte", () => {
       (c) => c.op === "stroke" && c.strokeStyle === "#d9a441",
     );
     expect(rings.map((c) => c.alpha)).toEqual([0.95, 0.45]);
-    const g = placementGeometry(400, 400, "hrtf");
+    const g = placementGeometry(400, 400, "binaural");
     const p = pointOf(g, 40, 1, { x: 0, y: 0 });
     const radii = t.main
       .of("arc")
@@ -1635,7 +1639,7 @@ describe("PlacementPainter — décor une fois, images sans texte", () => {
   });
 
   it("calque allumé : dimensionné sur enceintes seulement", () => {
-    const t = setup(HRTF);
+    const t = setup(BINAURAL);
     t.painter.paint(frameOf([0], [1], 0));
     expect(t.lit.count("fillText")).toBe(0);
     expect([t.litCanvas.width, t.litCanvas.height]).toEqual([1, 1]);
@@ -1689,7 +1693,7 @@ describe("PlacementPainter — décor une fois, images sans texte", () => {
   });
 
   it("disposition refusée depuis le casque : le décor repeint reste celui du casque", () => {
-    const { painter, back } = setup(HRTF);
+    const { painter, back } = setup(BINAURAL);
     painter.paint(frameOf([0], [1], 0));
     expect(() => painter.setMode({ mode: "speakers", layout: [] })).toThrow(
       SpatialError,
@@ -1705,7 +1709,7 @@ describe("PlacementPainter — décor une fois, images sans texte", () => {
   });
 
   it("sans surface après coup : plus de géométrie, plus d'image", () => {
-    const { painter, canvas, main } = setup(HRTF);
+    const { painter, canvas, main } = setup(BINAURAL);
     canvas.rect.width = 0;
     expect(painter.resize()).toBe(false);
     expect(painter.geometry).toBeNull();
@@ -1752,7 +1756,7 @@ describe("PlacementController — gestes, clavier, ARIA", () => {
   ];
 
   function setup(
-    mode: ListeningMode = HRTF,
+    mode: ListeningMode = BINAURAL,
     extra: Partial<IPlacementControllerOptions> = {},
     withSliders = true,
     withAzimuth = false,
@@ -1884,7 +1888,7 @@ describe("PlacementController — gestes, clavier, ARIA", () => {
   }
 
   it("ARIA posé à l'attache : trois curseurs, valeurs en clair, nom gardé s'il existe", () => {
-    const t = setup(HRTF);
+    const t = setup(BINAURAL);
     const a = t.canvas.attrs;
     expect(a.get("role")).toBe("slider");
     expect(a.get("tabindex")).toBe("0");
@@ -1929,12 +1933,12 @@ describe("PlacementController — gestes, clavier, ARIA", () => {
     expect(t.canvas.attrs.get("aria-valuemin")).toBe("-90");
     expect(t.canvas.attrs.get("aria-valuetext")).toBe("15° à gauche, 1,5 m");
     expect(t.elevationEl.attrs.get("aria-disabled")).toBe("true");
-    t.controller.setMode(HRTF);
+    t.controller.setMode(BINAURAL);
     expect(t.elevationEl.attrs.get("aria-disabled")).toBe("false");
   });
 
   it("glisser au casque : capture, demandes réutilisées (azimut ET distance), une image par lot, ARIA à la fin", () => {
-    const t = setup(HRTF);
+    const t = setup(BINAURAL);
     const down = t.pointer("pointerdown", t.client(-15, 1.5));
     expect(down.prevented).toBe(true);
     expect(t.canvas.captured.has(7)).toBe(true);
@@ -1999,7 +2003,7 @@ describe("PlacementController — gestes, clavier, ARIA", () => {
   });
 
   it("toucher : la portée est plus large qu'à la souris", () => {
-    const t = setup(HRTF);
+    const t = setup(BINAURAL);
     const p = t.client(-15, 1.5);
     const off = {
       clientX: p.clientX + t.geo.puck + t.geo.font,
@@ -2012,7 +2016,7 @@ describe("PlacementController — gestes, clavier, ARIA", () => {
   });
 
   it("appui loin de tout palet, ou bouton droit : rien", () => {
-    const t = setup(HRTF);
+    const t = setup(BINAURAL);
     const e = t.pointer("pointerdown", t.client(150, 0.6));
     expect(e.prevented).toBe(false);
     expect(t.canvas.captured.size).toBe(0);
@@ -2031,7 +2035,7 @@ describe("PlacementController — gestes, clavier, ARIA", () => {
   });
 
   it("clic sur un point pâle : `onSelect`, sans déplacer ; deux clics dessus ne le ramènent pas devant", () => {
-    const t = setup(HRTF);
+    const t = setup(BINAURAL);
     t.pointer("pointerdown", t.client(-60, 1.5));
     t.pointer("pointerdown", t.client(-60, 1.5), { dt: 100 });
     expect(t.selected).toEqual(["zola", "zola"]);
@@ -2043,7 +2047,7 @@ describe("PlacementController — gestes, clavier, ARIA", () => {
   });
 
   it("double-clic : devant (l'azimut seul)", () => {
-    const t = setup(HRTF);
+    const t = setup(BINAURAL);
     t.pointer("pointerdown", t.client(-15, 1.5));
     t.pointer("pointerup", t.client(-15, 1.5), { dt: 80 });
     const e = t.pointer("pointerdown", t.client(-15, 1.5), { dt: 120 });
@@ -2051,7 +2055,7 @@ describe("PlacementController — gestes, clavier, ARIA", () => {
     expect(t.placed).toEqual([["hugo", { azimuth: 0 }]]);
     expect(t.canvas.attrs.get("aria-valuetext")).toBe("devant, 1,5 m");
     // Trop lents : deux clics, pas un double-clic.
-    const u = setup(HRTF);
+    const u = setup(BINAURAL);
     u.pointer("pointerdown", u.client(-15, 1.5));
     u.pointer("pointerup", u.client(-15, 1.5), { dt: 80 });
     u.pointer("pointerdown", u.client(-15, 1.5), { dt: 500 });
@@ -2059,7 +2063,7 @@ describe("PlacementController — gestes, clavier, ARIA", () => {
   });
 
   it("clavier par défaut (D14) : flèches, Maj, pages, Origine ; une touche sans effet n'est pas avalée", () => {
-    const t = setup(HRTF);
+    const t = setup(BINAURAL);
     expect(t.key(t.canvas, "ArrowRight").prevented).toBe(true);
     expect(t.key(t.canvas, "ArrowLeft", true).prevented).toBe(true);
     t.key(t.distanceEl, "ArrowUp");
@@ -2092,7 +2096,7 @@ describe("PlacementController — gestes, clavier, ARIA", () => {
   });
 
   it("une table d'application (télécommande) : ↑/↓ autre tranche, OK devant, rien au bout", () => {
-    const t = setup(HRTF, {
+    const t = setup(BINAURAL, {
       keymap: {
         ArrowLeft: "left",
         ArrowRight: "right",
@@ -2114,7 +2118,7 @@ describe("PlacementController — gestes, clavier, ARIA", () => {
   });
 
   it("focus visible : au clavier seulement (plein rouge), pas après un clic", () => {
-    const t = setup(HRTF);
+    const t = setup(BINAURAL);
     const focusFills = () =>
       t.main.calls.filter(
         (c) => c.op === "fill" && c.fillStyle === PLACEMENT_THEME.focus,
@@ -2142,7 +2146,7 @@ describe("PlacementController — gestes, clavier, ARIA", () => {
   });
 
   it("une image au plus par changement : les changements d'une image fusionnés, aucune boucle", () => {
-    const t = setup(HRTF);
+    const t = setup(BINAURAL);
     const before = t.requested;
     expect(t.flush()).toBe(0);
     t.controller.setPosition("zola", at(45, 2));
@@ -2160,7 +2164,7 @@ describe("PlacementController — gestes, clavier, ARIA", () => {
   });
 
   it("de nouvelles tranches : plus de cases, la place d'avant effacée au changement de tranche", () => {
-    const t = setup(HRTF);
+    const t = setup(BINAURAL);
     t.key(t.canvas, "ArrowRight");
     expect(t.controller.canUndo).toBe(true);
     t.controller.setSources(
@@ -2177,14 +2181,14 @@ describe("PlacementController — gestes, clavier, ARIA", () => {
   });
 
   it("sans curseurs fournis, le canvas porte seul l'ARIA et le clavier", () => {
-    const t = setup(HRTF, {}, false);
+    const t = setup(BINAURAL, {}, false);
     expect(t.canvas.attrs.get("role")).toBe("slider");
     t.key(t.canvas, "ArrowUp");
     expect(t.placed).toEqual([["hugo", { distance: 1.6 }]]);
   });
 
   it("`dispose` : plus aucun écouteur, l'image en attente annulée, la capture rendue", () => {
-    const t = setup(HRTF);
+    const t = setup(BINAURAL);
     expect(t.canvas.listenerCount).toBeGreaterThan(0);
     t.pointer("pointerdown", t.client(-15, 1.5));
     t.key(t.canvas, "ArrowRight");
@@ -2218,7 +2222,7 @@ describe("PlacementController — gestes, clavier, ARIA", () => {
   ) => ({ clientX: p.clientX + dx, clientY: p.clientY + dy });
 
   it("trackpad, « tape puis glisse » : rien sous le seuil ; au-delà, sans saut (décalage d'appui gardé)", () => {
-    const t = setup(HRTF);
+    const t = setup(BINAURAL);
     const p = t.client(-15, 1.5);
     t.pointer("pointerdown", offset(p, 5, 3));
     t.pointer("pointermove", offset(p, 7, 4), { dt: 5 });
@@ -2229,7 +2233,7 @@ describe("PlacementController — gestes, clavier, ARIA", () => {
   });
 
   it("un simple clic : ni déplacement, ni place d'avant", () => {
-    const t = setup(HRTF);
+    const t = setup(BINAURAL);
     t.pointer("pointerdown", t.client(-15, 1.5));
     t.pointer("pointerup", t.client(-15, 1.5), { dt: 5 });
     expect(t.placed).toEqual([]);
@@ -2241,14 +2245,14 @@ describe("PlacementController — gestes, clavier, ARIA", () => {
   });
 
   it("azimut du glisser arrondi au degré", () => {
-    const t = setup(HRTF);
+    const t = setup(BINAURAL);
     t.pointer("pointerdown", t.client(-15, 1.5));
     t.pointer("pointermove", t.client(90.4, 2), { dt: 5 });
     expect(t.placed).toEqual([["hugo", { azimuth: 90, distance: 2 }]]);
   });
 
   it("annuler après deux glisser : la place d'avant le DERNIER", () => {
-    const t = setup(HRTF);
+    const t = setup(BINAURAL);
     t.pointer("pointerdown", t.client(-15, 1.5));
     t.pointer("pointermove", t.client(90, 2), { dt: 5 });
     t.pointer("pointerup", t.client(90, 2), { dt: 5 });
@@ -2263,7 +2267,7 @@ describe("PlacementController — gestes, clavier, ARIA", () => {
   });
 
   it("un second pointeur ne vole pas le geste (appui, mouvement, fin)", () => {
-    const t = setup(HRTF);
+    const t = setup(BINAURAL);
     t.pointer("pointerdown", t.client(-15, 1.5));
     t.pointer("pointerdown", t.client(-60, 1.5), { pointerId: 8, dt: 5 });
     expect(t.selected).toEqual([]);
@@ -2278,7 +2282,7 @@ describe("PlacementController — gestes, clavier, ARIA", () => {
 
   for (const end of ["lostpointercapture", "pointercancel"] as const)
     it(`\`${end}\` termine le glisser : plus rien ne bouge, l'ARIA suit`, () => {
-      const t = setup(HRTF);
+      const t = setup(BINAURAL);
       t.pointer("pointerdown", t.client(-15, 1.5));
       t.pointer("pointermove", t.client(90, 2), { dt: 5 });
       t.pointer(end, t.client(90, 2), { dt: 5 });
@@ -2288,7 +2292,7 @@ describe("PlacementController — gestes, clavier, ARIA", () => {
     });
 
   it("bouton relâché sans `pointerup` (buttons = 0) : fin du glisser", () => {
-    const t = setup(HRTF);
+    const t = setup(BINAURAL);
     t.pointer("pointerdown", t.client(-15, 1.5));
     t.pointer("pointermove", t.client(90, 2), { dt: 5, buttons: 0 });
     expect(t.placed).toEqual([]);
@@ -2298,7 +2302,7 @@ describe("PlacementController — gestes, clavier, ARIA", () => {
   });
 
   it("la page défile pendant le glisser : le rectangle est relu", () => {
-    const t = setup(HRTF);
+    const t = setup(BINAURAL);
     t.pointer("pointerdown", t.client(-15, 1.5));
     t.canvas.rect.top = -30;
     t.canvas.ownerDocument.dispatch("scroll", {});
@@ -2307,7 +2311,7 @@ describe("PlacementController — gestes, clavier, ARIA", () => {
   });
 
   it("double-clic : dans le vide, rien ; deux touchers loin l'un de l'autre sur le palet, rien", () => {
-    const t = setup(HRTF);
+    const t = setup(BINAURAL);
     t.pointer("pointerdown", t.client(150, 0.6));
     t.pointer("pointerup", t.client(150, 0.6), { dt: 50 });
     t.pointer("pointerdown", t.client(150, 0.6), { dt: 50 });
@@ -2323,7 +2327,7 @@ describe("PlacementController — gestes, clavier, ARIA", () => {
   });
 
   it("palet, point pâle voisin, puis ce point devenu choisi : trois appuis rapides, pas de double-clic", () => {
-    const t = setup(HRTF);
+    const t = setup(BINAURAL);
     t.controller.setPosition("zola", at(-25, 1.5));
     const h = t.client(-15, 1.5);
     const z = t.client(-25, 1.5);
@@ -2350,7 +2354,7 @@ describe("PlacementController — gestes, clavier, ARIA", () => {
   });
 
   it("un appui dans le vide entre deux appuis sur le palet : jamais un double-clic", () => {
-    const t = setup(HRTF);
+    const t = setup(BINAURAL);
     const g = t.geo;
     const h = t.client(-15, 1.5);
     // Vers l'extérieur, le long du rayon : 6 px (sur le palet), 17 px (dans le vide).
@@ -2364,7 +2368,7 @@ describe("PlacementController — gestes, clavier, ARIA", () => {
     t.pointer("pointerup", out(17), { dt: 30 });
     t.pointer("pointerdown", out(6), { dt: 30 });
     expect(t.placed).toEqual([]);
-    const u = setup(HRTF);
+    const u = setup(BINAURAL);
     u.pointer("pointerdown", out(17));
     u.pointer("pointerup", out(17), { dt: 30 });
     u.pointer("pointerdown", out(6), { dt: 30 });
@@ -2373,7 +2377,7 @@ describe("PlacementController — gestes, clavier, ARIA", () => {
   });
 
   it("`front()` : devant, annulable ; déjà devant, `false`", () => {
-    const t = setup(HRTF);
+    const t = setup(BINAURAL);
     expect(t.controller.front()).toBe(true);
     expect(t.placed).toEqual([["hugo", { azimuth: 0 }]]);
     expect(t.canvas.attrs.get("aria-valuenow")).toBe("0");
@@ -2383,7 +2387,7 @@ describe("PlacementController — gestes, clavier, ARIA", () => {
   });
 
   it("survol : halo et curseur, une image par changement de cible, aucune source déplacée", () => {
-    const t = setup(HRTF);
+    const t = setup(BINAURAL);
     const before = t.requested;
     t.pointer("pointermove", t.client(-60, 1.5), { buttons: 0 });
     expect(t.canvas.style.cursor).toBe("pointer");
@@ -2418,7 +2422,7 @@ describe("PlacementController — gestes, clavier, ARIA", () => {
   });
 
   it("survol au doigt : ignoré", () => {
-    const t = setup(HRTF);
+    const t = setup(BINAURAL);
     const before = t.requested;
     t.pointer("pointermove", t.client(-60, 1.5), {
       pointerType: "touch",
@@ -2429,7 +2433,7 @@ describe("PlacementController — gestes, clavier, ARIA", () => {
   });
 
   it("`hoverFocus` : le survol porte la tranche et le focus rouge ; désactivé par défaut", () => {
-    const t = setup(HRTF, { hoverFocus: true });
+    const t = setup(BINAURAL, { hoverFocus: true });
     t.pointer("pointermove", t.client(-60, 1.5), { buttons: 0 });
     expect(t.selected).toEqual(["zola"]);
     t.controller.select("zola");
@@ -2441,13 +2445,13 @@ describe("PlacementController — gestes, clavier, ARIA", () => {
       ),
     ).toHaveLength(1);
     expect(t.placed).toEqual([]);
-    const u = setup(HRTF);
+    const u = setup(BINAURAL);
     u.pointer("pointermove", u.client(-60, 1.5), { buttons: 0 });
     expect(u.selected).toEqual([]);
   });
 
   it("`grabRadius` : prise élargie, toujours le plus proche", () => {
-    const g = placementGeometry(400, 400, "hrtf");
+    const g = placementGeometry(400, 400, "binaural");
     const h = pointOf(g, -15, 1.5, { x: 0, y: 0 });
     const z = pointOf(g, -60, 1.5, { x: 0, y: 0 });
     // Plus près de Zola que de Hugo (la choisie), à portée des deux.
@@ -2455,7 +2459,7 @@ describe("PlacementController — gestes, clavier, ARIA", () => {
       clientX: h.x + 0.7 * (z.x - h.x) + 10,
       clientY: h.y + 0.7 * (z.y - h.y) + 20,
     };
-    const t = setup(HRTF, { grabRadius: 70 });
+    const t = setup(BINAURAL, { grabRadius: 70 });
     t.pointer("pointerdown", near);
     expect(t.selected).toEqual(["zola"]);
     expect(t.canvas.captured.size).toBe(0);
@@ -2467,7 +2471,7 @@ describe("PlacementController — gestes, clavier, ARIA", () => {
     };
     t.pointer("pointerdown", inward, { dt: 1_000 });
     expect(t.canvas.captured.has(7)).toBe(true);
-    const u = setup(HRTF);
+    const u = setup(BINAURAL);
     u.pointer("pointerdown", near);
     u.pointer("pointerdown", inward, { dt: 1_000 });
     expect(u.selected).toEqual([]);
@@ -2475,7 +2479,7 @@ describe("PlacementController — gestes, clavier, ARIA", () => {
   });
 
   it("`snapDegrees` : l'azimut du glisser aimanté, la distance non, le clavier garde ses pas", () => {
-    const t = setup(HRTF, { snapDegrees: 15 });
+    const t = setup(BINAURAL, { snapDegrees: 15 });
     t.pointer("pointerdown", t.client(-15, 1.5));
     t.pointer("pointermove", t.client(47, 1.73), { dt: 5 });
     t.pointer("pointermove", t.client(50, 1.8), { dt: 5 });
@@ -2496,13 +2500,13 @@ describe("PlacementController — gestes, clavier, ARIA", () => {
       { snapDegrees: -5 },
       { snapDegrees: Number.POSITIVE_INFINITY },
     ])
-      expect(() => setup(HRTF, extra)).toThrow(SpatialError);
+      expect(() => setup(BINAURAL, extra)).toThrow(SpatialError);
   });
 
   // ── Relecture : clavier et focus ──
 
   it("Ctrl, Alt ou Cmd : la touche reste à la page", () => {
-    const t = setup(HRTF);
+    const t = setup(BINAURAL);
     for (const mod of ["ctrlKey", "altKey", "metaKey"]) {
       const e = {
         key: "ArrowRight",
@@ -2521,7 +2525,7 @@ describe("PlacementController — gestes, clavier, ARIA", () => {
   });
 
   it("focus au Tab : visible (repli sans `:focus-visible`) ; avec `:focus-visible`, le navigateur décide", () => {
-    const t = setup(HRTF);
+    const t = setup(BINAURAL);
     const reds = () =>
       t.main.calls.filter(
         (c) => c.op === "fill" && c.fillStyle === PLACEMENT_THEME.focus,
@@ -2553,7 +2557,7 @@ describe("PlacementController — gestes, clavier, ARIA", () => {
   });
 
   it("curseurs ARIA : chacun règle SON axe (APG) ; le palet garde la table de D14", () => {
-    const t = setup(HRTF, {}, true, true);
+    const t = setup(BINAURAL, {}, true, true);
     expect(t.azimuthEl.attrs.get("role")).toBe("slider");
     t.key(t.azimuthEl, "ArrowUp");
     expect(t.placed.at(-1)).toEqual(["hugo", { azimuth: -10 }]);
@@ -2591,7 +2595,7 @@ describe("PlacementController — gestes, clavier, ARIA", () => {
   // ── Relecture : ARIA ──
 
   it("ARIA : suit `setPosition` et `setSources`, arrondie, normalisée", () => {
-    const t = setup(HRTF);
+    const t = setup(BINAURAL);
     t.controller.setPosition("hugo", at(12.6, 1.234));
     expect(t.canvas.attrs.get("aria-valuenow")).toBe("13");
     expect(t.distanceEl.attrs.get("aria-valuenow")).toBe("1.23");
@@ -2611,7 +2615,7 @@ describe("PlacementController — gestes, clavier, ARIA", () => {
   });
 
   it("ARIA sans tranche choisie : curseurs vidés et désactivés ; de retour, réactivés", () => {
-    const t = setup(HRTF);
+    const t = setup(BINAURAL);
     t.controller.select("inconnue");
     for (const el of [t.canvas, t.distanceEl, t.elevationEl]) {
       expect(el.attrs.get("aria-disabled")).toBe("true");
@@ -2625,10 +2629,12 @@ describe("PlacementController — gestes, clavier, ARIA", () => {
   });
 
   it("ARIA : bornes de distance de la géométrie ; hauteur dans le texte sans curseur de hauteur", () => {
-    const t = setup(HRTF, { geometry: { minDistance: 0.8, maxDistance: 4 } });
+    const t = setup(BINAURAL, {
+      geometry: { minDistance: 0.8, maxDistance: 4 },
+    });
     expect(t.distanceEl.attrs.get("aria-valuemin")).toBe("0.8");
     expect(t.distanceEl.attrs.get("aria-valuemax")).toBe("4");
-    const u = setup(HRTF, {}, false);
+    const u = setup(BINAURAL, {}, false);
     expect(u.canvas.attrs.get("aria-valuetext")).toBe(
       `15° à gauche, 1,5 m, ${elevationText(10, PLACEMENT_LABELS_FR)}`,
     );
@@ -2648,7 +2654,7 @@ describe("PlacementController — gestes, clavier, ARIA", () => {
     createPlacementController(
       { canvas: asCanvas(canvas), distance: asElement(distance) },
       {
-        mode: HRTF,
+        mode: BINAURAL,
         sources: SOURCES,
         selected: "hugo",
         onPlace: () => undefined,
@@ -2664,7 +2670,7 @@ describe("PlacementController — gestes, clavier, ARIA", () => {
     let now = 10_000;
     const clock = vi.spyOn(performance, "now").mockImplementation(() => now);
     try {
-      const t = setup(HRTF);
+      const t = setup(BINAURAL);
       const ghosts = () =>
         t.main.calls.filter((c) => c.op === "stroke" && c.dash.length > 0)
           .length;
@@ -2707,7 +2713,7 @@ describe("PlacementController — gestes, clavier, ARIA", () => {
     let now = 10_000;
     const clock = vi.spyOn(performance, "now").mockImplementation(() => now);
     try {
-      const t = setup(HRTF, { stepPauseMs: 1000 });
+      const t = setup(BINAURAL, { stepPauseMs: 1000 });
       t.controller.step("azimuth", 1); // −15 → −10
       now += 999;
       t.controller.step("azimuth", 1); // −5, même geste
@@ -2761,13 +2767,13 @@ describe("PlacementController — gestes, clavier, ARIA", () => {
     t.controller.select("inconnue");
     expect(t.controller.step("azimuth", 1)).toBe(false);
     for (const bad of [-1, Number.NaN, Number.POSITIVE_INFINITY])
-      expect(() => setup(HRTF, { stepPauseMs: bad })).toThrow(
+      expect(() => setup(BINAURAL, { stepPauseMs: bad })).toThrow(
         expect.objectContaining({ name: "SpatialError", fault: "option" }),
       );
   });
 
   it("`setActive` : la source parle — une image par changement, ni décor ni vignettes repeints, gardée par `setSources`", () => {
-    const t = setup(HRTF);
+    const t = setup(BINAURAL);
     const before = t.requested;
     const offscreenCalls = () =>
       t.offscreen.reduce((n, c) => n + (c.context?.calls.length ?? 0), 0);
@@ -2800,7 +2806,7 @@ describe("PlacementController — gestes, clavier, ARIA", () => {
   });
 
   it("`showFocus` : le palet choisi en focus sans `:focus-visible` ; jamais par défaut (un clic ne le montre pas)", () => {
-    const t = setup(HRTF);
+    const t = setup(BINAURAL);
     const focusFills = () =>
       t.main.calls.filter(
         (c) => c.op === "fill" && c.fillStyle === PLACEMENT_THEME.focus,
@@ -2862,7 +2868,7 @@ describe("PlacementController — gestes, clavier, ARIA", () => {
     expect(
       createPlacementController(
         { canvas: asCanvas(fakeCanvas(null, 400, 400)) },
-        { mode: HRTF, sources: [], selected: "", onPlace: () => undefined },
+        { mode: BINAURAL, sources: [], selected: "", onPlace: () => undefined },
       ),
     ).toBeNull();
   });

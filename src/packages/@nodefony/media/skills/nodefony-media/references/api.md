@@ -831,7 +831,7 @@ appariement des trames PAFF, `ueBits`) servent aux tests de la lib et ne sont pa
 | `consolePlacement`, `createStereoRoute`, `meterChannels`, `IChannelMeters`, `IAudioStage`, `IPlacementStage`, `IPlacementSpec`, `StageShape`                                                                                    | le placement de la console (injecté), routage d'une stéréo, vumètres par canal |
 | `normalizeAzimuth`, `fromItuAzimuth`, `toItuAzimuth`, `nextPosition`, `isPlaneSpeaker`, `HEIGHT_ELEVATION`, `MAX_CHANNELS`, `REFERENCE_DISTANCE_M`, `HRTF_MIN_ELEVATION`, `DEFAULT_STEREO_WIDTH`, `FRONT_SECTOR`, `SIDE_SECTOR` | conventions et bornes                                                          |
 
-- Le mode est **déclaré**, jamais deviné : `{ mode: "stereo" }`, `{ mode: "hrtf" }` (casque),
+- Le mode est **déclaré**, jamais deviné : `{ mode: "stereo" }`, `{ mode: "binaural" }` (casque),
   `{ mode: "speakers", layout: "5.1" | "7.1" | ISpeaker[] }`. Azimut en degrés, 0 devant,
   **positif à droite** (l'ITU compte à gauche : `fromItuAzimuth`).
 - `createSpatializer(ctx, kind, mode, { channels?, position?, width? })` : `input` (où brancher la
@@ -918,7 +918,7 @@ undoButton.onclick = () => ui?.undo();
 - **Intentions, jamais la console** : `onPlace(id, patch)` reçoit une demande partielle, comme
   `channel.place` ; pendant un glisser, c'est **le même objet**, réutilisé (le copier pour le
   garder). Le contrôleur montre tout de suite la place demandée.
-- **Selon le mode** : casque (`hrtf`), tout le cercle, l'éloignement donne la distance, hauteur
+- **Selon le mode** : casque (`binaural`), tout le cercle, l'éloignement donne la distance, hauteur
   −90° … +90° (toute la sphère, D22) ; enceintes, celles de la disposition, la paire active en blanc, LFE en pointillé,
   le palet **tourne** juste à l'extérieur du cercle (la distance passe par un champ), hauteur
   grisée et gardée ; stéréo, l'arc avant (un point derrière se replie à la même balance),
