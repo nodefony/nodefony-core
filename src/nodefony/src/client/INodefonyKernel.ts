@@ -170,6 +170,77 @@ export interface NodefonyKernelServices {
 }
 
 /**
+ * Points d'entrée OPTIONNELS par lesquels le noyau client prévient un service
+ * composé de son démarrage et de son arrêt.
+ *
+ * Le contrat est **structurel** : aucun héritage n'est demandé, aucune méthode
+ * n'est obligatoire. Le noyau regarde, au moment d'appeler, si le service porte
+ * la méthode ; un service qui n'en déclare aucune ne coûte rien. Le vocabulaire
+ * est celui du noyau serveur et de `Service` quand le sens est le même :
+ * `onBoot` / `onTerminate` pour les étapes du cycle, `clean()` pour la
+ * libération — si bien qu'un `Service` du cœur composé tel quel est libéré
+ * sans rien écrire.
+ *
+ * Le cycle, tel que {@link INodefonyKernel.boot} et
+ * {@link INodefonyKernel.terminate} le déroulent :
+ *
+ * 1. **Démarrage** — après l'événement `onBoot` du noyau, chaque service reçoit
+ *    `onBoot(kernel)` dans l'ordre de son ENREGISTREMENT, et le noyau ATTEND
+ *    qu'il ait fini avant de passer au suivant puis d'ouvrir la socket : quand
+ *    `onReady` est émis, les services sont prêts. Un service enregistré après
+ *    cette étape reçoit son `onBoot` aussitôt, sans être attendu.
+ * 2. **Arrêt** — après l'événement `onTerminate` du noyau, en ordre INVERSE :
+ *    `onTerminate(kernel)` pour chaque service qui a reçu `onBoot`, puis
+ *    `clean()` pour CHAQUE service enregistré, démarré ou non — il peut tenir
+ *    une ressource depuis sa construction. Rien n'est attendu : sur `pagehide`,
+ *    le navigateur n'accorde aucun délai. Un `onTerminate` asynchrone retarde
+ *    seulement le `clean()` de SON service, jamais celui des autres.
+ * 3. **Remplacement** — `set()` d'une autre instance sous un nom déjà pris
+ *    arrête l'ancienne (`onTerminate` si elle était démarrée, puis `clean()`)
+ *    et démarre la nouvelle si le noyau a déjà démarré ses services.
+ *
+ * Un point d'entrée qui lève, ou dont la promesse est rejetée, est journalisé
+ * en `ERROR` dans {@link INodefonyKernel.syslog}, en nommant le service et le
+ * point d'entrée ; les autres services sont appelés quand même.
+ *
+ * La socket `realtime` n'entre PAS dans ce cycle : partagée par URL avec
+ * d'autres consommateurs (la barre de debug), elle est connectée et déconnectée
+ * par le noyau lui-même, et jamais libérée par lui.
+ *
+ * @example
+ * ```typescript
+ * class Cart implements INodefonyKernelService {
+ *   #timer: ReturnType<typeof setInterval> | null = null;
+ *   onBoot(kernel: INodefonyKernel): void {
+ *     this.#timer = setInterval(() => this.refresh(kernel), 30_000);
+ *   }
+ *   refresh(kernel: INodefonyKernel): void {
+ *     kernel.syslog.log("panier rafraîchi", "DEBUG");
+ *   }
+ *   clean(): void {
+ *     if (this.#timer !== null) clearInterval(this.#timer);
+ *     this.#timer = null;
+ *   }
+ * }
+ * kernel.set("cart", new Cart());
+ * ```
+ */
+export interface INodefonyKernelService {
+  /**
+   * Le noyau démarre — le service ouvre ce dont il a besoin. Attendu par le
+   * noyau avant `onReady` : un travail long se lance sans être rendu.
+   */
+  onBoot?(kernel: INodefonyKernel): void | Promise<void>;
+  /**
+   * Le noyau s'arrête — dernier mot du service (vider un tampon, prévenir le
+   * serveur). Best-effort : jamais attendu par le noyau.
+   */
+  onTerminate?(kernel: INodefonyKernel): void | Promise<void>;
+  /** Libère les ressources du service (minuteurs, écouteurs, connexions). */
+  clean?(): void | Promise<void>;
+}
+
+/**
  * Options de `new NodefonyKernel()`.
  *
  * Tout est facultatif : un kernel sans option est légal et ne compose rien —
@@ -242,7 +313,12 @@ export interface INodefonyKernel {
   get<K extends keyof NodefonyKernelServices>(
     name: K,
   ): NodefonyKernelServices[K] | undefined;
-  /** Enregistre un service sous son nom contractuel. */
+  /**
+   * Enregistre un service sous son nom contractuel. S'il déclare les points
+   * d'entrée de {@link INodefonyKernelService}, le noyau l'intègre à son cycle
+   * — démarré aussitôt si les services le sont déjà ; une autre instance
+   * remplacée sous le même nom est arrêtée puis libérée.
+   */
   set<K extends keyof NodefonyKernelServices>(
     name: K,
     svc: NodefonyKernelServices[K],
@@ -251,9 +327,17 @@ export interface INodefonyKernel {
   has(name: string): boolean;
 
   // ── Lifecycle (ADR-0007 D5) ────────────────────────────────────────────────
-  /** Compose et connecte les services (idempotent). Émet `onBoot` puis `onReady`. */
+  /**
+   * Démarre le noyau (idempotent) : émet `onBoot`, appelle `onBoot` de chaque
+   * service dans l'ordre d'enregistrement en l'attendant
+   * ({@link INodefonyKernelService}), connecte la socket, puis émet `onReady`.
+   */
   boot(): Promise<void>;
-  /** Flush l'observabilité et déconnecte (best-effort sur `pagehide`). Émet `onTerminate`. */
+  /**
+   * Arrête le noyau (idempotent, best-effort sur `pagehide`) : émet
+   * `onTerminate`, appelle `onTerminate` puis `clean()` des services en ordre
+   * inverse sans les attendre, et déconnecte la socket.
+   */
   terminate(): Promise<void>;
   /** État courant du kernel — jamais régressif. */
   readonly state: NodefonyKernelState;

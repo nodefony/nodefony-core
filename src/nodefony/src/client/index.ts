@@ -212,6 +212,7 @@ export type {
   NodefonyKernelOptions,
   NodefonyKernelState,
   INodefonyKernel,
+  INodefonyKernelService,
   NodefonyKernelServices,
 } from "./INodefonyKernel";
 
