@@ -3255,7 +3255,7 @@ est la recopie du serveur.
   par défaut : HLS + fMP4 ; HLS + MPEG-TS, DASH + WebM, un dossier sans
   index s'ajoutent sans toucher à l'enregistreur) ; `createMp4Capture`
   accepte une `ISegmentSink` ; dépôt côté serveur `PUT
-/api/box-disk/recordings/{nom}/{objet}` ; la console envoie pendant
+  …/recordings/{nom}/{objet}` (une route de l'application) ; la console envoie pendant
   la prise, copie sur le poste en option (désactivée par défaut, point 7).
   Coût par segment constant, quelle que soit la durée : aucune allocation
   par échantillon pour les bornes, une copie par segment, file à indice,
