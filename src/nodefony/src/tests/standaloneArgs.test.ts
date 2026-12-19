@@ -59,6 +59,26 @@ describe("parseStandaloneArgs — status/stop refusent ce qu'ils ne déclarent p
     });
   });
 
+  it("`--require-stopped` : à `status` seul, et jamais avec `--json`", () => {
+    assert.deepStrictEqual(
+      parseStandaloneArgs("status", argv("status", "--require-stopped")),
+      { help: false, all: false, json: false, requireStopped: true },
+    );
+    assert.deepStrictEqual(
+      parseStandaloneArgs("stop", argv("stop", "--require-stopped")),
+      { error: "option inconnue : --require-stopped" },
+    );
+    // Un flux JSON qui sortirait en échec quand tout va bien tromperait le
+    // script qui le lit : la combinaison se refuse, elle ne se tranche pas.
+    assert.deepStrictEqual(
+      parseStandaloneArgs(
+        "status",
+        argv("status", "--json", "--require-stopped"),
+      ),
+      { error: "--json et --require-stopped s'excluent" },
+    );
+  });
+
   it("`--json` n'appartient qu'à `status`", () => {
     assert.deepStrictEqual(
       parseStandaloneArgs("status", argv("status", "--json")),

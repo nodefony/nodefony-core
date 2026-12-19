@@ -658,6 +658,57 @@ describe("status — le décalage de ports et le VERDICT du code de sortie", () 
     assert.strictEqual(code, 69, "EX_UNAVAILABLE — le service n'est pas là");
   });
 
+  it("🔴 `--require-stopped` : un serveur à NOUS → 69 et le geste, AVANT toute étape lourde", async () => {
+    // Vécu sur une app réelle : `test:e2e` bâtissait, PUIS le lanceur refusait
+    // parce que le serveur de dev tournait. La précondition dit la même chose,
+    // avant le build.
+    writeRuntimeState(mine, { pid: process.pid, ports: [5151] });
+    const mien = proc(4242, "server");
+    let out = "";
+    const code = await runStatusReport(
+      mine,
+      {
+        discover: (): ProcessDiscovery => ({ supported: true, procs: [mien] }),
+        getCwd: (pid: number) => (pid === mien.pid ? mine : null),
+        probe: async (): Promise<PortState[]> => [
+          { port: 5151, listening: true },
+        ],
+        probeReadiness: async () => ({ ready: true, blocked: 0 }),
+        write: (s) => (out += s),
+      },
+      { requireStopped: true },
+    );
+    assert.strictEqual(code, 69);
+    assert.match(out, /CE projet tourne déjà/);
+    assert.match(out, /nodefony stop/);
+  });
+
+  it("`--require-stopped` : rien de CE projet → 0, et rien d'écrit — même si un VOISIN tient le port", async () => {
+    const voisin = mkdtempSync(path.join(os.tmpdir(), "nf-voisin-"));
+    writeRuntimeState(voisin, { pid: process.pid, ports: [5151] });
+    const leur = proc(9999, "server");
+    let out = "";
+    const code = await runStatusReport(
+      mine,
+      {
+        discover: (): ProcessDiscovery => ({ supported: true, procs: [leur] }),
+        getCwd: (pid: number) => (pid === leur.pid ? voisin : null),
+        probe: async (): Promise<PortState[]> => [
+          { port: 5151, listening: true },
+        ],
+        write: (s) => (out += s),
+      },
+      { requireStopped: true },
+    );
+    rmSync(voisin, { recursive: true, force: true });
+    assert.strictEqual(code, 0);
+    assert.strictEqual(
+      out,
+      "",
+      "une précondition qui passe ne pollue pas la chaîne",
+    );
+  });
+
   it("un serveur à NOUS → code 0", async () => {
     writeRuntimeState(mine, { pid: process.pid, ports: [5151] });
     const mien = proc(4242, "server");

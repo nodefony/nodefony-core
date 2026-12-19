@@ -64,7 +64,7 @@ export const STATUS_PAGE: IUsagePage = {
   tagline:
     "dit quels processus Nodefony de ce projet tournent, dans quel mode, et " +
     "sur quels ports",
-  synopsis: ["nodefony status [--json]"],
+  synopsis: ["nodefony status [--json | --require-stopped]"],
   sections: [
     {
       title: "CE QU'ELLE OBSERVE",
@@ -90,6 +90,12 @@ export const STATUS_PAGE: IUsagePage = {
       term: "--json",
       text: "l'état et le bilan du démarrage en JSON (schéma versionné)",
     },
+    {
+      term: "--require-stopped",
+      text:
+        "inverse le verdict : 0 si rien de ce projet ne tourne, 69 et le " +
+        "geste sinon — à placer AVANT une étape qui en démarrera un",
+    },
   ],
   examples: [
     { term: "nodefony status", text: "l'état des processus de ce projet" },
@@ -100,6 +106,10 @@ export const STATUS_PAGE: IUsagePage = {
     {
       term: "nodefony status || nodefony dev",
       text: "démarrer seulement si rien ne tourne ici",
+    },
+    {
+      term: "nodefony status --require-stopped && npm run build",
+      text: "refuser AVANT de bâtir quand le projet tourne déjà (test:e2e)",
     },
   ],
   exitCodes: [
@@ -169,7 +179,11 @@ export async function runStandaloneDevCommand(name: string): Promise<number> {
   if ("error" in parsed) return printUsageError(page, parsed.error);
   if (parsed.help) return printUsage(page);
   if (name === "status") {
-    return runStatusReport(cwd, {}, { json: parsed.json });
+    return runStatusReport(
+      cwd,
+      {},
+      { json: parsed.json, requireStopped: parsed.requireStopped === true },
+    );
   }
   if (name === "stop")
     return runStopReport(cwd, { all: parsed.all, target: parsed.target });
@@ -183,6 +197,8 @@ export interface IStandaloneArgs {
   all: boolean;
   /** `status --json` — sans effet sur `stop`, qui ne la déclare pas. */
   json: boolean;
+  /** `status --require-stopped` — posé seulement quand il est demandé. */
+  requireStopped?: boolean;
   /** La cible de `stop` (nom ou chemin de projet), ou `undefined`. */
   target?: string;
 }
@@ -212,12 +228,18 @@ export function parseStandaloneArgs(
     if (word === "-h" || word === "--help") parsed.help = true;
     else if (name === "stop" && word === "--all") parsed.all = true;
     else if (name === "status" && word === "--json") parsed.json = true;
+    else if (name === "status" && word === "--require-stopped")
+      parsed.requireStopped = true;
     else if (word.startsWith("-"))
       return { error: `option inconnue : ${word}` };
     else if (name === "stop" && parsed.target === undefined)
       parsed.target = word;
     else return { error: `argument inattendu : ${word}` };
   }
+  // L'une décrit l'état, l'autre REFUSE : un flux JSON qui sortirait en échec
+  // quand tout va bien tromperait le script qui le lit.
+  if (parsed.json && parsed.requireStopped)
+    return { error: "--json et --require-stopped s'excluent" };
   return parsed;
 }
 
@@ -619,16 +641,30 @@ export function buildStatusJson(
  * Collecte (ps + ports + pidfile) puis écrit le rapport status sur stdout.
  *
  * @returns le code de sortie : `EX_OK` si un runtime de CE projet tourne,
- *   `EX_UNAVAILABLE` sinon — cf {@link STATUS_PAGE}.
+ *   `EX_UNAVAILABLE` sinon — cf {@link STATUS_PAGE}. Avec `requireStopped`, le
+ *   MÊME verdict inversé : `EX_OK` si rien ne tourne (sans rien écrire),
+ *   `EX_UNAVAILABLE` et le geste sinon.
  */
 export async function runStatusReport(
   cwd: string,
   deps: DevObservationDeps = {},
-  opts: { json?: boolean } = {},
+  opts: { json?: boolean; requireStopped?: boolean } = {},
 ): Promise<number> {
   // CLI standalone : le process appelant n'est PAS un process dev → `includeSelf` neutre.
   const report = await collectDevStatus(cwd, deps);
   const write = deps.write ?? ((chunk: string) => writeSync(1, chunk));
+  // Une PRÉCONDITION, posée avant une étape qui démarrera ce projet (`test:e2e`
+  // d'une application générée) : le refus du lanceur — un runtime de CE projet
+  // tourne déjà — tombait APRÈS le build. Même règle (`report.running`), dite
+  // plus tôt ; muette quand elle passe, elle ne pollue pas la chaîne qu'elle ouvre.
+  if (opts.requireStopped) {
+    if (!report.running) return SysExit.OK;
+    write(
+      "⛔ un runtime Nodefony de CE projet tourne déjà — `nodefony stop` " +
+        "l'arrête, `nodefony status` le décrit\n",
+    );
+    return SysExit.UNAVAILABLE;
+  }
   if (opts.json) {
     write(
       `${JSON.stringify(buildStatusJson(report, readLastBoot(cwd), Date.now()), null, 2)}\n`,

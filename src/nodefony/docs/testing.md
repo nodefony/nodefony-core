@@ -85,6 +85,7 @@ console.log(res.status);
 | `userLogin()` (`testing/index.ts#userLogin`) | Ouvre une session sur le compte SANS rôle du décor e2e (`E2E_USER_IDENTIFIER`) | Prouver qu'une garde de RÔLE mord — l'anonyme est refusé avec ou sans elle |
 | `csrfHeaders()` (`testing/index.ts#csrfHeaders`) | Complète une identité du jeton anti-CSRF (`cookie` + `x-csrf-token`), semé par `GET …/auth/me` | Toute requête d'un test e2e : ajouter `@CsrfProtect()` ne casse alors rien |
 | `navigate()` (`testing/index.ts#navigate`) | Joue une navigation de navigateur (`Sec-Fetch-Mode: navigate`), sans suivre la redirection | Éprouver qu'une page conduit l'anonyme à la connexion |
+| `stopRunningApp()` (`testing/index.ts#stopRunningApp`) | Arrête l'application démarrée par le décor, et elle seule — le serveur de développement reste debout | Le `teardown` du décor |
 | `startSpareApp()` (`testing/index.ts#startSpareApp`) | Démarre un exemplaire jetable dans un état choisi, puis restaure l'état d'exécution | Éprouver un démarrage, pas un fonctionnement |
 | `nodefonyBin()` (`testing/index.ts`) | Résout le lanceur du framework, où qu'il soit installé | Appeler une commande depuis un script |
 
@@ -141,8 +142,16 @@ cet ordre, **une fois pour toute la suite** :
    en même temps et qu'aucun ne doit toucher aux tables.
 3. **Démarrer l'application** par `production --detach --wait` : la commande ne rend la main que
    lorsque la disponibilité est constatée — aucune attente arbitraire.
-4. **L'arrêter à la fin** (`stop`), sans exception : un serveur orphelin tient les ports et fait
-   échouer l'essai suivant sur une erreur qui ne parle pas de lui.
+4. **L'arrêter à la fin** (`stopRunningApp()`), sans exception : un serveur orphelin tient les
+   ports et fait échouer l'essai suivant sur une erreur qui ne parle pas de lui. L'arrêt ne vise
+   QUE ce serveur — jamais `nodefony stop`, qui emporterait le serveur de développement.
+
+**La suite tourne à côté de `nodefony development`.** `vitest.e2e.config.ts` pose
+`NF_RUNTIME_STATE_DIR` (valeur : `E2E_RUNTIME_STATE_DIR`) : le serveur de la suite publie son état
+dans ce dossier à lui, prend des ports libres (`NF_PORT=0`) et une base à part. Chaque lecteur —
+`runningAppPort()`, le lanceur, `stopRunningApp()` — lit l'état du serveur que son environnement
+désigne : la suite n'interroge jamais le serveur de développement, même s'il se recharge pendant
+le run.
 
 Le fichier expose aussi `E2E_BASE_URL` — une base **séparée de celle du développement**, ce qui
 n'est pas une coquetterie : une suite qui écrit dans la base de développement y sème un compte
@@ -179,13 +188,13 @@ démarrage, et deux tirages successifs peuvent rendre le même numéro.
 
 ## 📖 Lexique
 
-| Terme                  | Ce que c'est                                                                                                                      |
-| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| **Sous-chemin**        | Une porte d'entrée secondaire d'un paquet (`nodefony/testing` à côté de `nodefony`), déclarée dans son `package.json`.            |
-| **e2e**                | _End to end_ — un test qui exerce la chaîne entière, du client à la base réelle, sans rien simuler.                               |
-| **Module jetable**     | Ce que rend `createTestModule()` : un porteur de conteneur et d'événements, sans kernel, sans port, sans configuration.           |
-| **État d'exécution**   | Le fichier où une application publie ses ports en démarrant. C'est lui que `runningAppPort()` lit — un seul par racine de projet. |
-| **Exemplaire jetable** | Un second process de la même application, sur un autre port, démarré pour observer un cas de démarrage précis.                    |
+| Terme                  | Ce que c'est                                                                                                                                                                                       |
+| ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Sous-chemin**        | Une porte d'entrée secondaire d'un paquet (`nodefony/testing` à côté de `nodefony`), déclarée dans son `package.json`.                                                                             |
+| **e2e**                | _End to end_ — un test qui exerce la chaîne entière, du client à la base réelle, sans rien simuler.                                                                                                |
+| **Module jetable**     | Ce que rend `createTestModule()` : un porteur de conteneur et d'événements, sans kernel, sans port, sans configuration.                                                                            |
+| **État d'exécution**   | Le fichier où une application publie ses ports en démarrant. C'est lui que `runningAppPort()` lit — un par racine de projet, sauf quand `NF_RUNTIME_STATE_DIR` en désigne un autre (la suite e2e). |
+| **Exemplaire jetable** | Un second process de la même application, sur un autre port, démarré pour observer un cas de démarrage précis.                                                                                     |
 
 ## ⚠️ Pièges
 

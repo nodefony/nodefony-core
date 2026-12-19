@@ -6160,36 +6160,39 @@ describe("nodefony create — scaffold 3 fronts (spec + moteur + CLI)", () => {
         /NF_PORT_HTTPS:\s*"0"/u,
         "le serveur de test doit aussi prendre son port HTTPS du noyau",
       );
-      // Le teardown n'arrête que ce que le setup a LANCÉ. Vitest l'appelle même
-      // après un setup en échec — or le lanceur refuse de démarrer quand
-      // `npm run dev` tourne, et un `stop` aveugle tuait alors ce serveur de
-      // développement (vu sur un agent réel : 3 process abattus).
+      // La suite tourne À CÔTÉ du serveur de développement (#1339) : elle
+      // publie son état dans SON dossier — posé par la config e2e, que décor
+      // et fichiers de test héritent —, sinon elle écrase celui du serveur de
+      // dev et peut finir par l'interroger s'il se recharge pendant le run.
+      assert.match(
+        e2eConfig,
+        /process\.env\.NF_RUNTIME_STATE_DIR\s*=\s*E2E_RUNTIME_STATE_DIR;/u,
+        "la config e2e doit donner à la suite son propre dossier d'état",
+      );
+      // L'arrêt ne vise que SON serveur. `nodefony stop` arrête tout le
+      // projet : en fin de suite, il emportait le serveur de développement
+      // (vu sur un agent réel : 3 process abattus).
+      assert.notMatch(
+        e2eSetup,
+        /runNodefony\(\s*\[\s*"stop"/u,
+        "le décor ne doit jamais lancer `nodefony stop` — il tuerait le serveur de dev",
+      );
       assert.match(
         e2eSetup,
-        /if \(EXTERNAL_BASE_URL \|\| !started\) return;/u,
-        "le teardown ne doit rien arrêter quand le setup n'a rien démarré",
+        /export async function teardown\(\)[^]*?await stopRunningApp\(\);/u,
+        "le teardown arrête le serveur de la suite, même après un lancement en échec",
       );
-      // …mais il arrête ce qu'il a lancé, MÊME quand le lancement a échoué
-      // après coup. Vu au banc de portabilité : poste mis en veille pendant
-      // `--wait`, délai dépassé, serveur UP et détaché — orphelin, il tenait le
-      // port et faisait tomber l'étape suivante. Le verdict se constate donc
-      // AVANT le lancement : rien de ce projet ne tournait → l'arrêt est à nous.
+      // …et un exemplaire laissé par un run INTERROMPU est arrêté AVANT le
+      // lancement : dans le dossier de la suite, il ne peut être que le sien.
       const spawnAt = e2eSetup.indexOf('"production", "--detach", "--wait"');
-      const startedAt = e2eSetup.indexOf(
-        "started = readRuntimeState(process.cwd()) === null;",
-      );
+      const sweepAt = e2eSetup.indexOf("await stopRunningApp();");
       assert.isAbove(spawnAt, -1);
-      assert.isAbove(
-        startedAt,
-        -1,
-        "`started` se constate sur l'état d'exécution",
-      );
+      assert.isAbove(sweepAt, -1);
       assert.isBelow(
-        startedAt,
+        sweepAt,
         spawnAt,
-        "`started` se pose AVANT le lancement, sinon un lancement en échec laisse un orphelin",
+        "l'orphelin d'un run interrompu s'arrête AVANT le lancement",
       );
-      assert.notInclude(e2eSetup, "started = true;");
       // Et le descripteur doit le LAISSER PASSER : `0` est falsy, un test de
       // vérité le jetterait et retomberait sur 5151 — le port qu'on fuyait.
       const configPorts = readFileSync(

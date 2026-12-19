@@ -52,7 +52,7 @@
       "stop": "Arrête proprement l'application qui tourne.",
       "status": "Dit si l'application tourne, et sur quels ports.",
       "test": "Lance les tests unitaires (aucun serveur requis).",
-      "test:e2e": "Bâtit, démarre un vrai serveur, et éprouve les routes de bout en bout.",
+      "test:e2e": "Bâtit, démarre un vrai serveur à côté de celui de développement, et éprouve les routes de bout en bout.",
       "coverage": "Lance les tests en mesurant la couverture.",
       "typecheck": "Contrôle les types sans rien produire.",
       "lint": "Passe le linter, tout avertissement étant une erreur.",

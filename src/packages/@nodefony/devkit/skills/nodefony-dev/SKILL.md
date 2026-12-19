@@ -266,6 +266,7 @@ foi le jour où les deux divergent.
 npm run dev                              # développement : rechargement auto, Ctrl+C pour arrêter
 npx nodefony development --no-watch      # développement SANS rechargement : un process, stable
 npx nodefony status                      # que tourne-t-il ? ports, PID — ne boote rien
+npx nodefony status --require-stopped    # précondition : 0 si rien ne tourne ici, 69 + geste sinon
 npx nodefony stop                        # arrêt PROPRE de tout runtime de cette application
 npx nodefony stop <nom|chemin>           # arrêter un AUTRE projet, sans changer de dossier
 npx nodefony production --detach --wait   # boot réel en arrière-plan ; rend la main ports OUVERTS
@@ -507,7 +508,7 @@ widget vivant → [`references/ecran-vivant.md`](references/ecran-vivant.md).
 
 ```bash
 npm run verify        # types, style, mise en forme, build, tests, .env.example, câblage
-npm run test:e2e      # boot réel + HTTP/WS — le gate LENT, hors `verify`
+npm run test:e2e      # boot réel + HTTP/WS — le gate LENT, hors `verify` ; tourne à côté du serveur de dev, sans l'arrêter
 ```
 
 `doctor` rougit « Fraîcheur du build » quand une source est plus récente que `dist/` : ce

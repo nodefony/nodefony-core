@@ -10,12 +10,15 @@ import type { DefaultOptionsService } from "../Service";
 import { nodefonyBin } from "../cli/nodefonyBin";
 import { spawnsAsGroupLeader } from "../service/dev/devProcess";
 import {
+  clearRuntimeState,
+  clearReadinessState,
   readRuntimeState,
   readinessStateFile,
   runtimeStateFile,
 } from "../service/dev/devProcess";
 import {
   stopChildTree,
+  stopPidTree,
   type ISpareStopOptions,
   type SpareStopOutcome,
 } from "./stopChildTree";
@@ -342,6 +345,53 @@ export function runningAppPort(root: string = process.cwd()): number {
     );
   }
   return port;
+}
+
+/**
+ * Dossier d'état de la suite de bout en bout, relatif à la racine de
+ * l'application — à poser dans `NF_RUNTIME_STATE_DIR` AVANT tout démarrage.
+ *
+ * Le serveur de la suite y publie ses ports ; celui du développement garde le
+ * sien. C'est ce qui permet de lancer `npm run test:e2e` sans arrêter
+ * `nodefony development` : chacun lit l'état du serveur que SON environnement
+ * désigne, et la suite n'interroge jamais celui de l'autre — même si le serveur
+ * de développement se recharge pendant le run.
+ */
+export const E2E_RUNTIME_STATE_DIR = "node_modules/.cache/nodefony/e2e";
+
+/**
+ * Arrête l'application démarrée sous `root` — et SEULEMENT elle.
+ *
+ * `nodefony stop` arrête tous les process du projet : appelé en fin de suite,
+ * il emportait le serveur de développement lancé depuis le même dossier. Ici
+ * l'arrêt vise le pid que l'état d'exécution désigne (celui que
+ * `NF_RUNTIME_STATE_DIR` choisit), puis efface cet état.
+ *
+ * ```ts
+ * // tests/e2e.setup.ts
+ * export async function teardown() {
+ *   await stopRunningApp();
+ * }
+ * ```
+ *
+ * @param root - racine de l'application (défaut : le répertoire courant).
+ * @param options - arrêt gracieux par défaut (`SIGTERM`, puis `SIGKILL`
+ *   après `graceMs`) : un serveur de production ferme ses bases proprement.
+ * @returns le verdict ; `already-exited` quand rien n'était publié ou que
+ *   le process ne vivait plus.
+ */
+export async function stopRunningApp(
+  root: string = process.cwd(),
+  options: ISpareStopOptions = { graceful: true },
+): Promise<SpareStopOutcome> {
+  const state = readRuntimeState(root);
+  const outcome =
+    state !== null && state.pid > 0
+      ? await stopPidTree(state.pid, options)
+      : "already-exited";
+  clearRuntimeState(root);
+  clearReadinessState(root);
+  return outcome;
 }
 
 /** Réponse d'une {@link navigate} : ce qu'un navigateur aurait vu AVANT de suivre. */
