@@ -106,7 +106,7 @@ import type {
   StageShape,
 } from "../../model/spatial";
 import { RAMP_TAU_S, clampDb, dbToGain } from "../../model/units";
-import { MediaGraphError, isChannelPermutation } from "../engine/AudioGraph";
+import { MediaGraphError, checkPatch } from "../engine/AudioGraph";
 import type {
   IAudioGraph,
   IBus,
@@ -449,8 +449,6 @@ export interface IConsole {
    * @throws MediaGraphError `unsupported` : `map` n'est pas une permutation
    */
   speakerPatch(map: readonly number[] | null): void;
-  /** Le brassage demandé (`null` : aucun), en service ou non selon le mode. */
-  readonly speakerPatchMap: readonly number[] | null;
   /** Retire tout ce que la console a posé dans le graphe. */
   dispose(): void;
 }
@@ -1938,24 +1936,9 @@ export function createConsole(
       return masterOut.output;
     },
 
-    get speakerPatchMap() {
-      return wantedPatch;
-    },
-
     speakerPatch(map) {
-      if (map !== null && !isChannelPermutation(map))
-        throw new MediaGraphError(
-          "unsupported",
-          "un brassage de sortie est une permutation des canaux (chacun une fois, 1 à 32)",
-        );
-      wantedPatch = map === null ? null : Object.freeze([...map]);
-      const next = patchFor();
-      const now = graph.speakerPatch;
-      const same =
-        next === null || next.every((c, k) => c === k)
-          ? now === null
-          : now !== null && now.length === next.length && next.every((c, k) => c === now[k]);
-      if (same) return;
+      wantedPatch = checkPatch(map);
+      if (String(checkPatch(patchFor())) === String(graph.speakerPatch)) return;
       // Comme un changement de mode : le creux, et le rebranchement au fond.
       master.dip(LISTEN_DIP_S);
       soloBus.dip(LISTEN_DIP_S);

@@ -320,24 +320,20 @@ export interface IAudioGraph {
 }
 
 /**
- * `map` est-il un brassage valable : une permutation de 0 … N − 1, 1 à 32
- * canaux ? (cf {@link IAudioGraph.patchSpeakers})
+ * Le brassage vérifié et réduit : `null` pour aucun ou l'identité.
+ *
+ * @throws MediaGraphError `unsupported` : pas une permutation
  */
-export function isChannelPermutation(map: readonly number[]): boolean {
-  const n = map.length;
-  if (n < 1 || n > 32) return false;
-  let seen = 0;
-  for (const c of map) {
-    if (!Number.isInteger(c) || c < 0 || c >= n) return false;
-    const bit = 2 ** c;
-    if (Math.floor(seen / bit) % 2 === 1) return false;
-    seen += bit;
-  }
-  return true;
+export function checkPatch(map: readonly number[] | null): readonly number[] | null {
+  const n = map?.length ?? 1;
+  // Une permutation de 0 … N − 1 (1 à 32 canaux) : chaque canal une fois.
+  if (
+    map !== null &&
+    (n < 1 || n > 32 || new Set(map).size !== n || !map.every((c) => Number.isInteger(c) && c >= 0 && c < n))
+  )
+    throw new MediaGraphError("unsupported", "brassage invalide");
+  return map === null || map.every((c, k) => c === k) ? null : map;
 }
-
-/** `map` ne change-t-il rien (chaque canal sur lui-même) ? */
-const isIdentity = (map: readonly number[]): boolean => map.every((c, k) => c === k);
 
 interface IWire {
   from: IOutlet;
@@ -921,20 +917,9 @@ export function createAudioGraph(
     },
 
     patchSpeakers(map) {
-      if (map !== null && !isChannelPermutation(map))
-        throw new MediaGraphError(
-          "unsupported",
-          "un brassage de sortie est une permutation des canaux (chacun une fois, 1 à 32)",
-        );
-      const want = map === null || isIdentity(map) ? null : map;
-      if (
-        (want === null && patch === null) ||
-        (want !== null &&
-          patch !== null &&
-          want.length === patch.map.length &&
-          want.every((c, k) => c === patch?.map[k]))
-      )
-        return;
+      const want = checkPatch(map);
+      // Le même brassage (deux réduits se comparent en texte) : rien à refaire.
+      if (String(want) === String(patch?.map ?? null)) return;
       const was = speakersIn;
       const old = patch;
       patch = null;
@@ -942,9 +927,9 @@ export function createAudioGraph(
         const n = want.length;
         const split = ctx.createChannelSplitter(n);
         const merge = ctx.createChannelMerger(n);
-        for (let k = 0; k < n; k++) split.connect(merge, want[k] ?? k, k);
+        want.forEach((c, k) => split.connect(merge, c, k));
         merge.connect(ctx.destination);
-        patch = { map: Object.freeze([...want]), split, merge };
+        patch = { map: [...want], split, merge };
       }
       speakersIn = patch?.split ?? ctx.destination;
       // Ce qui va aux haut-parleurs passe à la nouvelle entrée : le câble

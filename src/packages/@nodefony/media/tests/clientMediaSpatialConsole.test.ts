@@ -3012,7 +3012,6 @@ describe("console spatialisée — brassage de sortie (speakerPatch)", () => {
       for (const bad of [[0, 1, 2, 2, 4, 5, 6, 7], [0, 1, 2, 3, 4, 5, 6, 8], [], [0.5]])
         expect(() => desk.speakerPatch(bad)).toThrow(MediaGraphError);
       expect(graph.speakerPatch).toBeNull();
-      expect(desk.speakerPatchMap).toBeNull();
     });
   });
 });
