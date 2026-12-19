@@ -42,9 +42,10 @@ Inventaire EXHAUSTIF des dépendances en retard — remplaçant de `npm outdated
 - **Option** `--all` — + les pins déjà à jour (implique --strict)
 - **Option** `--json` — sortie machine
 - **Option** `--gate` — GARDE : code non nul si l'arbre se dédoublerait
+- **Option** `--release` — avec --gate : la quarantaine d'une application générée
 - **Variable** `NF_DEPS_REGISTRY`
 - **Variable** `NF_DEPS_ROOT`
-- **Appelé par** : `npm run deps:check` · `npm run deps:gate` · `node.js.yml`
+- **Appelé par** : `npm run deps:check` · `npm run deps:gate` · `node.js.yml` · `release/release.mjs`
 - **Testé par** : `deps/deps-gate.test.mjs`
 - **Utilise** : `lib/repo-root.mjs` · `deps/lib/deprecations.mjs` · `deps/lib/engines.mjs` · `deps/lib/overrides.mjs` · `deps/lib/reconcile-versions.mjs`
 

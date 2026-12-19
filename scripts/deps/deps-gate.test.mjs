@@ -267,7 +267,7 @@ const CATALOGUE = (entrees) =>
   "};\n";
 
 describe("la quarantaine d'une application générée", () => {
-  it("un plancher du CATALOGUE publié il y a moins de 3 jours rougit la garde, et le plancher à poser est calculé", async () => {
+  it("un plancher du CATALOGUE publié il y a moins de 3 jours rougit la garde de PUBLICATION, et le plancher à poser est calculé", async () => {
     const reg = await registreDate({ truc: { "1.1.0": 240, "1.2.0": 5 } });
     try {
       const dir = decor("quarantaine-catalogue", {
@@ -276,7 +276,7 @@ describe("la quarantaine d'une application générée", () => {
           ["truc", "^1.2.0"],
         ]),
       });
-      const r = await lancerAvecRegistre(dir, reg.url, ["--gate"]);
+      const r = await lancerAvecRegistre(dir, reg.url, ["--gate", "--release"]);
       expect(r.err).toContain("sous quarantaine");
       expect(r.err).toContain("truc ^1.2.0");
       expect(r.err).toContain("poser ^1.1.0");
@@ -295,7 +295,7 @@ describe("la quarantaine d'une application générée", () => {
           ["truc", "1.2.0"],
         ]),
       });
-      const r = await lancerAvecRegistre(dir, reg.url, ["--gate"]);
+      const r = await lancerAvecRegistre(dir, reg.url, ["--gate", "--release"]);
       expect(r.err).toContain("poser ^1.1.0");
       expect(r.code).toBe(1);
     } finally {
@@ -339,6 +339,47 @@ describe("la quarantaine d'une application générée", () => {
       expect(r.out).toContain("pkg/a/package.json");
       expect(r.out).not.toContain("faux"); // la racine privée n'est pas citée
       expect(r.code).toBe(0);
+    } finally {
+      await reg.close();
+    }
+  });
+
+  it("sur dev (`--gate` seul), un plancher du catalogue en quarantaine est NOMMÉ sans rougir", async () => {
+    const reg = await registreDate({ truc: { "1.1.0": 240, "1.2.0": 5 } });
+    try {
+      const dir = decor("quarantaine-dev", {
+        "package.json": manifeste({ devDependencies: { truc: "1.2.0" } }),
+        "src/nodefony/src/cli/scaffold/versions.ts": CATALOGUE([
+          ["truc", "^1.2.0"],
+        ]),
+      });
+      const r = await lancerAvecRegistre(dir, reg.url, ["--gate"]);
+      expect(r.out).toContain("catalogue du scaffold sous quarantaine");
+      expect(r.out).toContain("truc ^1.2.0");
+      expect(r.code).toBe(0);
+    } finally {
+      await reg.close();
+    }
+  });
+
+  it("à la PUBLICATION, la dépendance d'un paquet publié en quarantaine rougit aussi", async () => {
+    const reg = await registreDate({ truc: { "1.1.0": 240, "1.2.0": 5 } });
+    try {
+      const dir = decor("quarantaine-publie-release", {
+        "package.json": manifeste({
+          private: true,
+          devDependencies: { truc: "1.2.0" },
+        }),
+        "pkg/a/package.json": manifeste({
+          name: "a",
+          dependencies: { truc: "1.2.0" },
+        }),
+        "src/nodefony/src/cli/scaffold/versions.ts": CATALOGUE([]),
+      });
+      const r = await lancerAvecRegistre(dir, reg.url, ["--gate", "--release"]);
+      expect(r.err).toContain("garde de publication");
+      expect(r.err).toContain("pkg/a/package.json");
+      expect(r.code).toBe(1);
     } finally {
       await reg.close();
     }

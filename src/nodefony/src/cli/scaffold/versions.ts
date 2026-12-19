@@ -90,7 +90,7 @@ export const SCAFFOLD_VERSIONS: Record<string, string> = {
   // sur une erreur qui le redéclare (`ConnectError`, une interface `ICoded…`)
   // devenait rouge, et une application neuve échouait à son propre lint (#1332).
   // Repasser en caret quand une 7.1 corrigée est publiée.
-  "oxlint-tsgolint": "~7.0.2009",
+  "oxlint-tsgolint": "~7.1.2000",
   prettier: "^3.10.3",
   rolldown: "^1.5.1",
   typescript: "^6.0.3",
@@ -127,15 +127,15 @@ export const SCAFFOLD_VERSIONS: Record<string, string> = {
   // par `import()` au premier bloc qui en a besoin.
   "highlight.js": "^11.13.0",
   katex: "^0.19.1",
-  vue: "^3.5.47",
-  "@vitejs/plugin-vue": "^6.1.1",
-  svelte: "^5.61.0",
+  vue: "^3.5.48",
+  "@vitejs/plugin-vue": "^6.1.2",
+  svelte: "^5.62.0",
   "@sveltejs/vite-plugin-svelte": "^7.3.3",
   // Contrôle de l'INTÉRIEUR des composants, enchaîné par le script `typecheck`
   // (`FRONTEND_PARAMS.componentTypecheck`) : `tsgo` ne lit ni un `.vue` ni un
   // `.svelte`. Tous deux chargent le paquet `typescript`, que l'application
   // déclare déjà — pairs `typescript >=5` et `^5 || ^6`.
-  "vue-tsc": "^3.4.1",
+  "vue-tsc": "^3.4.3",
   "svelte-check": "^4.8.1",
   // Prettier 3 ne lit un `.svelte` qu'avec ce greffon, DÉCLARÉ dans la config
   // (`plugins`) : sans lui, `format:check` passait sans regarder les composants.
@@ -148,12 +148,12 @@ export const SCAFFOLD_VERSIONS: Record<string, string> = {
   // Un caret laisserait une application générée tirer la mineure suivante
   // avant qu'analogjs l'ait suivie. Monter les deux ENSEMBLE, et prouver par
   // `frontend-families.test.ts` sur le serveur de développement.
-  "@angular/core": "~22.3.3",
-  "@angular/common": "~22.3.3",
-  "@angular/platform-browser": "~22.3.3",
+  "@angular/core": "~22.3.4",
+  "@angular/common": "~22.3.4",
+  "@angular/platform-browser": "~22.3.4",
   "@analogjs/vite-plugin-angular": "^3.2.0",
-  "@angular/build": "~22.3.1",
-  "@angular/compiler-cli": "~22.3.3",
+  "@angular/build": "~22.3.2",
+  "@angular/compiler-cli": "~22.3.4",
 };
 
 /**
