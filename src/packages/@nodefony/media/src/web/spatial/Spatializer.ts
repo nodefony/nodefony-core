@@ -6,7 +6,7 @@
  * Trois rendus, un par mode d'écoute DÉCLARÉ :
  *
  *   "stereo"   entrée ─ niveau ─ StereoPannerNode ─────────────────── 2 canaux
- *   "binaural"     entrée ─ encodeur (16 gains par canal source) ─ bus de 18 canaux
+ *   "binaural" entrée ─ encodeur (16 gains par canal source) ─ bus de 18 canaux
  *              (2 directs + ambisonie d'ordre 3, D22) ─ [décodeur] ─ 2 canaux
  *   "speakers" entrée ─ ┬─ gain enceinte 1 ─┐
  *                       ├─ gain enceinte 2 ─┼─ ChannelMergerNode ─── N canaux

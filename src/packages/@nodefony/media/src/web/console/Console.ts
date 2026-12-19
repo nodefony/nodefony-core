@@ -273,7 +273,7 @@ export interface IConsoleChannel {
   duck(spec: IDuckingSpec | null): Promise<void>;
   /**
    * Place la tranche (champs absents : inchangés ; D14). Rendue selon le mode
-   * d'écoute : balance `sin(azimut)` et distance en stéréo, BINAURAL au casque
+   * d'écoute : balance `sin(azimut)` et distance en stéréo, HRTF au casque
    * pour une voix (balance pour une musique), VBAP sur les enceintes. Le
    * DERNIER étage de la tranche, après le mute, dans tous les modes : PFL,
    * AFL, envois et mix-minus ne le voient pas (la tranche y est au centre).
