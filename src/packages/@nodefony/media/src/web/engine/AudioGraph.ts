@@ -23,7 +23,7 @@
 import { MediaPolicyError } from "../../model/policy";
 import type { ChannelLayout, Gain, SourceKind } from "../../model/types";
 import { RAMP_TAU_S, dbToGain } from "../../model/units";
-import { holdAt, rampAt, rampTo } from "./Ramp";
+import { rampAt, rampTo } from "./Ramp";
 
 /**
  * Comment un `<audio>`/`<video>` est nourri, tel que le lecteur le nomme :
@@ -824,16 +824,12 @@ export function createAudioGraph(
         const level = dbToGain(w.gainDb);
         const delay = opts.delayS ?? 0;
         if (delay > 0) {
-          // Tenu maintenant, à zéro au fond (en ligne droite : un câble neuf
-          // ou éteint y est déjà, un câble encore en fondu y descend), puis
-          // la montée. Pas de `setTargetAtTime` vers 0 suivi d'un autre
-          // événement : node-web-audio-api 2.2.0 en rend des valeurs fausses
-          // quand la valeur de départ est déjà 0 (−1747, mesuré).
-          const p = w.node.gain;
+          // Vers zéro (ou y rester) d'ici là, puis la montée : deux
+          // `setTargetAtTime` enchaînés (node-web-audio-api ≥ 2.3.0 : avant,
+          // le second faisait diverger le premier, web-audio-api-rs#658).
           const t = ctx.currentTime;
-          holdAt(p, t);
-          p.linearRampToValueAtTime(0, t + delay);
-          p.setTargetAtTime(level, t + delay, RAMP_TAU_S);
+          rampAt(w.node.gain, 0, t);
+          w.node.gain.setTargetAtTime(level, t + delay, RAMP_TAU_S);
         } else rampTo(ctx, w.node.gain, level);
       }
       return {

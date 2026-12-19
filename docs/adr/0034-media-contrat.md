@@ -4881,10 +4881,11 @@ coupure 2 kHz, calculé depuis les 9201 directions de la KU100 à 48 kHz
     creux (`graph.connect(…, { delayS })`, programmé dans le moteur) ;
     avant, W et Y du bus fuyaient dans le centre et le LFE à −36,6 dBFS
     (−18 dB sous le signal) ; après, sous −100 dB ;
-  - le moteur de test (node-web-audio-api 2.2.0) rend des valeurs fausses
-    pour un `setTargetAtTime` qui part déjà de sa cible suivi d'un autre
-    événement (−1747 au lieu de 0, mesuré) : le câble retardé est tenu, mené
-    à zéro en ligne droite, puis monte (`setTargetAtTime`) ;
+  - le moteur de test (node-web-audio-api 2.2.0) rendait des valeurs fausses
+    pour un `setTargetAtTime` posé dans le futur derrière un autre événement
+    (−1747 au lieu de 0, mesuré ; `web-audio-api-rs#658`, corrigé en 2.3.0) :
+    l'application passe à 2.3.0 (accord de l'auteur), et le câble retardé
+    garde la forme simple — deux `setTargetAtTime` enchaînés ;
   - rééchantillonnage (44,1 et 96 kHz) : la réponse de l'oreille décodée
     reste à 0,008 et 0,020 dB du jeu à 48 kHz au pire tiers d'octave (0,08 dB
     au pire point au-dessus de −20 dB). Le filtre reste causal et aligné (le
