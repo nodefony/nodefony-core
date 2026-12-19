@@ -3665,7 +3665,15 @@ verrouillage de sa référence : un manque, pas un modèle.
 
 **Où la montrer** [proposé le 2026-12-17, à essayer sur une maquette ; maquette
 `maquettes/horloge-regie.html` (2026-12-19) : le fil de temps et sa fenêtre,
-soumise à l'auteur].
+validée par l'auteur le 2026-12-19 ; FAIT le 2026-12-19 dans la console :
+`ConsoleClock.svelte`, `consoleClock.ts` — la fenêtre est sa propre
+documentation (chaque élément expliqué au survol, au doigt ou au clavier,
+chiffres lus des constantes de la lib) ; alarmes : ROUE LIBRE (le son pris au
+moins une fois, hors veille voulue), RECALAGE hors échauffement, calages à
+partir de 3 par minute, tenues 3 s, acquittables ; le frame sync par source
+vient de `IMixerStats.sources`. Pas encore : l'écart son/image (banc
+« synchro », D19), le prochain geste daté (étape 3), le lien du journal vers
+la prise, la tuile HORLOGE du multiviewer (étape « écrans »)].
 L'auteur, le 2026-12-17 : « […] ». Une régie n'a pas UNE horloge : il y en a une
 au-dessus du multiviewer et une à la console son. Les multiviewers en font
 une tuile : Ross règle une horloge et un timecode hh:mm:ss:ff, en place et en
@@ -4077,7 +4085,8 @@ tas sans pente nouvelle, `getOutputTimestamp` à 1 par seconde au plus.
    neuve : Safari tient 20 s et 62 s d'image arrêtée, Chrome repasse. Les
    images sautées sont dites par cause (`droppedBy`). À mesurer : banc Safari (image
    arrêtée répétée, WebKit #335907), charge d'encodage Mac et Pi, tampons des
-   sources. Reste : 2b-3, le fil de temps et sa fenêtre (maquette d'abord).
+   sources. 2b-3 FAIT le 2026-12-19 : le fil de temps et sa fenêtre
+   (`ConsoleClock.svelte`), le frame sync par source (`IMixerStats.sources`).
 
    **Banc Pi 3, le 2026-12-18** [Chromium 156, kiosque, sortie HDMI par
    PipeWire, 48 kHz, paquets de 1024 échantillons] :
