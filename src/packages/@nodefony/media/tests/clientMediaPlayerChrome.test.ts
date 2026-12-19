@@ -28,8 +28,8 @@ import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import type { LoadPolicy } from "hls.js";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { LIVE_PLAYLIST_POLICY } from "../livePolicy";
 import {
   CHROME_REQUIRED_ENV,
   findChrome,
@@ -76,6 +76,22 @@ interface ISnap {
   /** Création du lecteur, horloge de la page. */
   t0: number;
 }
+
+/**
+ * Une politique de relecture des manifestes d'un direct (`playlistLoadPolicy`
+ * de hls.js, niveaux ET pistes son) : les 503 d'une source qui redémarre sont
+ * réessayés, tenus ~15 s (0,5 + 1 + 2 + 4 + 4 + 4). hls.js ne réessaie pas un
+ * 404 (`retryForHttpStatus`, 1.7.4). Un exemple de réglage d'application,
+ * passé par `hlsConfig` : la lib n'en impose aucun.
+ */
+const LIVE_PLAYLIST_POLICY: LoadPolicy = {
+  default: {
+    maxTimeToFirstByteMs: 10_000,
+    maxLoadTimeMs: 20_000,
+    timeoutRetry: { maxNumRetry: 2, retryDelayMs: 0, maxRetryDelayMs: 0 },
+    errorRetry: { maxNumRetry: 6, retryDelayMs: 500, maxRetryDelayMs: 4000 },
+  },
+};
 
 /**
  * Le banc côté page : une `<video>` dans le document, un lecteur, ses

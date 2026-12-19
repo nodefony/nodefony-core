@@ -43,7 +43,7 @@ import type {
   ITrackDescriptor,
   IVoiceActivityOptions,
 } from "../src/index";
-import { pinkNoiseLoop } from "../consoleDemo/loops";
+import { calibrationNoise } from "../src/generate";
 import {
   VOICE_ACTIVITY_PROCESSOR,
   voiceActivityWorkletSource,
@@ -99,6 +99,13 @@ import {
  * est prouvé dans Chrome (banc Playwright, cf le rapport). Ce fichier éprouve
  * en revanche le calcul LUFS TEL QU'IL PART au fil audio (texte du worklet).
  */
+
+/** Le bruit rose de la lib (`generate`, ST 2095-1), à `rmsDbfs` : une voie. */
+function pinkNoise(sampleRate: number, rmsDbfs: number): Float32Array {
+  const [pink] = calibrationNoise({ sampleRate, rmsDbfs }).channels;
+  if (pink === undefined) throw new Error("bruit rose : aucune voie");
+  return pink;
+}
 
 describe("unités — dB et gain linéaire", () => {
   it("convertit les repères connus", () => {
@@ -1157,7 +1164,7 @@ describe("détection de parole — le noyau (nodefony-core#1097)", () => {
 
   it("un bruit rose à −20 dBFS n'est jamais une voix (16 et 48 kHz)", () => {
     for (const rate of [16000, 48000]) {
-      const pink = pinkNoiseLoop(rate, 4, -20).left;
+      const pink = pinkNoise(rate, -20);
       const r = detect(pink, rate);
       expect(r.speaking).toBe(0);
       expect(r.transitions).toBe(0);
@@ -1171,7 +1178,7 @@ describe("détection de parole — le noyau (nodefony-core#1097)", () => {
   });
 
   it("la voix dans le bruit rose (rapport signal sur bruit 10 dB) reste une voix", () => {
-    const pink = pinkNoiseLoop(voice.sampleRate, 4, -33).left;
+    const pink = pinkNoise(voice.sampleRate, -33);
     const mixed = voice.samples.map((x, i) => x + (pink[i] ?? 0));
     expect(detect(mixed, voice.sampleRate).speaking).toBeGreaterThan(0.75);
   });

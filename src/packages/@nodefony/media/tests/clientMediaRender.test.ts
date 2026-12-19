@@ -57,7 +57,7 @@ import { createRecorderTap } from "../src/web/engine/taps/RecorderTap";
 import type { IRecordingDevice } from "../src/web/engine/taps/RecorderTap";
 import { createVoiceActivityTap } from "../src/web/engine/taps/VoiceActivityTap";
 import { MediaGraphError } from "../src/web/engine/AudioGraph";
-import { pinkNoiseLoop } from "../consoleDemo/loops";
+import { calibrationNoise } from "../src/generate";
 import { renderChannels, renderScene } from "./offlineRender";
 import type { At } from "./offlineRender";
 import { VOICE_SECONDS, voiceTrack } from "./referenceVoice";
@@ -1810,7 +1810,10 @@ describe(VAD_SUITE, HEAVY, () => {
   });
 
   it("VoiceActivityTap : un bruit rose et un silence ne disent rien", async () => {
-    const pink = await transitions(pinkNoiseLoop(SR, 4, -20).left, 4);
+    // Le bruit rose de la lib (ST 2095-1), 4 s de sa période.
+    const [rose] = calibrationNoise({ sampleRate: SR, rmsDbfs: -20 }).channels;
+    if (rose === undefined) throw new Error("bruit rose : aucune voie");
+    const pink = await transitions(rose.subarray(0, 4 * SR), 4);
     const silent = await transitions(new Float32Array(SR * 2), 2);
     // Rien ne doit arriver : on laisse au port le temps qu'il faudrait.
     await new Promise((r) => setTimeout(r, 300));
