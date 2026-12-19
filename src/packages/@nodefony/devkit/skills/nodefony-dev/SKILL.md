@@ -511,6 +511,13 @@ npm run verify        # types, style, mise en forme, build, tests, .env.example,
 npm run test:e2e      # boot réel + HTTP/WS — le gate LENT, hors `verify` ; tourne à côté du serveur de dev, sans l'arrêter
 ```
 
+Ton application a un front ? `test:e2e` porte aussi `tests/front.e2e.test.ts` : la page
+ouverte dans un VRAI navigateur, sur le bundle bâti (`openPage` de `nodefony/testing`). Une page
+de plus = un `it` de plus, avec un texte que SEULE cette page affiche une fois montée — jamais un
+texte de la coquille HTML, qui passerait sur une page vide. Le pilote se pose une fois, hors du
+projet : `npx nodefony see --install`. Rouge « n'est jamais apparu » : lis les « Erreurs
+JavaScript non rattrapées » qu'il cite — le plus souvent un composant qui lève au montage.
+
 `doctor` rougit « Fraîcheur du build » quand une source est plus récente que `dist/` : ce
 rouge dit VRAI — le runtime sert l'ancien code. Le geste dépend de qui tient le build, et le
 message le nomme. Sous `nodefony development`, le build suit chaque modification : un rouge

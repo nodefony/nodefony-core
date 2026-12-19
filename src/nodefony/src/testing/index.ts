@@ -79,6 +79,13 @@ import { appEnvironment } from "../kernel/checks/projectScope";
 // sous-chemin « testing », elle était inatteignable pour son usage principal.
 // Ré-exportée ici : les suites qui l'importent de `nodefony/testing` ne bougent pas.
 export { nodefonyBin } from "../cli/nodefonyBin";
+export { openPage, parsePageReport } from "./openPage";
+export type {
+  ICspViolation,
+  IFailedRequest,
+  IOpenPageOptions,
+  IPageReport,
+} from "./openPage";
 export type { ISpareStopOptions, SpareStopOutcome } from "./stopChildTree";
 
 /** Les bases du décor e2e d'une application — cf {@link e2eDatabases}. */

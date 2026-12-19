@@ -12,6 +12,8 @@ import {
   browserDependencyCache,
   cachePackageName,
   installIntoCache,
+  isInstallOnly,
+  locateBrowserProbe,
   missingDependencies,
   pickMode,
   renderDependencyLoader,
@@ -80,6 +82,26 @@ describe("commande see — lecture de la ligne de commande", () => {
   });
 });
 
+describe("commande see — --install sans page n'ouvre rien", () => {
+  const argv = (...rest: string[]) => ["node", "nodefony", "see", ...rest];
+
+  it("--install seul : installer, puis s'arrêter — le geste d'une CI, serveur absent", () => {
+    expect(isInstallOnly(argv("--install"))).toBe(true);
+    expect(isInstallOnly(argv("--watch", "--install"))).toBe(true);
+    expect(isInstallOnly(argv("--install", "--debug"))).toBe(true);
+  });
+
+  it("une page donnée garde le geste complet : installer, PUIS ouvrir", () => {
+    expect(isInstallOnly(argv("--install", "/connexion"))).toBe(false);
+    expect(isInstallOnly(argv("/", "--install"))).toBe(false);
+  });
+
+  it("sans --install, rien n'est « installation seule »", () => {
+    expect(isInstallOnly(argv())).toBe(false);
+    expect(isInstallOnly(argv("/"))).toBe(false);
+  });
+});
+
 describe("commande see — contrat avec le paquet qui publie les sondes", () => {
   // Ce cas est la RAISON du test. Le cœur compose un chemin dans un AUTRE
   // paquet ; rien dans TypeScript ne le vérifie. Une réorganisation du devkit
@@ -100,6 +122,10 @@ describe("commande see — contrat avec le paquet qui publie les sondes", () => 
       fs.readFileSync(path.join(DEVKIT, "package.json"), "utf8"),
     );
     expect(manifest.files).toContain(BROWSER_SCRIPTS_DIR[0]);
+  });
+
+  it("locateBrowserProbe rend null quand le paquet est absent — openPage et see le disent", () => {
+    expect(locateBrowserProbe(VIDE, "inspect")).toBeNull();
   });
 
   it("rend null quand le paquet est absent", () => {

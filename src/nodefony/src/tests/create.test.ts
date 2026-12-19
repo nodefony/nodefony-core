@@ -1464,6 +1464,67 @@ describe("nodefony create — scaffold 3 fronts (spec + moteur + CLI)", () => {
     });
   });
 
+  describe("test du front — la page ouverte dans un navigateur (#891)", () => {
+    for (const frontend of ["react", "vue", "svelte", "angular"] as const) {
+      it(`${frontend} : un test de page lancé par test:e2e, sur un texte que seul le composant rend`, () => {
+        const name = `fronttest${frontend}`;
+        const dest = path.join(tmp, name);
+        scaffold(dest, { name, preset: "minimal", frontend });
+        const file = path.join(dest, "tests", "front.e2e.test.ts");
+        assert.isTrue(existsSync(file), "le test du front doit être généré");
+        const test = readFileSync(file, "utf8");
+        assert.include(test, 'from "nodefony/testing"');
+        assert.include(test, "openPage(");
+        assert.include(test, `expect: "${name}"`);
+        // Un texte que la COQUILLE porterait passerait sur une page vide : il
+        // doit n'exister que dans ce que le composant rend.
+        const shell = readFileSync(
+          path.join(dest, "frontend", "index.html"),
+          "utf8",
+        );
+        assert.notInclude(shell.slice(shell.indexOf("<body")), name);
+        // Lancé par un script du projet : le glob de la suite e2e le ramasse.
+        const e2e = readFileSync(
+          path.join(dest, "vitest.e2e.config.ts"),
+          "utf8",
+        );
+        assert.include(e2e, '"tests/**/*.e2e.test.ts"');
+        // La CI pose le pilote AVANT la suite, sur les deux forges.
+        for (const ci of [
+          readFileSync(
+            path.join(dest, ".github", "workflows", "ci.yml"),
+            "utf8",
+          ),
+          readFileSync(path.join(dest, ".gitlab-ci.yml"), "utf8"),
+        ]) {
+          assert.include(ci, "nodefony see --install");
+          assert.isBelow(
+            ci.indexOf("see --install"),
+            ci.indexOf("npm run test:e2e"),
+          );
+        }
+      });
+    }
+
+    it("sans front : ni test de page, ni pilote posé en CI", () => {
+      const dest = path.join(tmp, "front-none");
+      scaffold(dest, {
+        name: "frontnone",
+        preset: "minimal",
+        frontend: "none",
+      });
+      assert.isFalse(existsSync(path.join(dest, "tests", "front.e2e.test.ts")));
+      assert.notInclude(
+        readFileSync(path.join(dest, ".github", "workflows", "ci.yml"), "utf8"),
+        "see --install",
+      );
+      assert.notInclude(
+        readFileSync(path.join(dest, ".gitlab-ci.yml"), "utf8"),
+        "see --install",
+      );
+    });
+  });
+
   describe(".prettierrc + CI générée (le filet complet vit en forge)", () => {
     it("🔴 l'app naît avec .prettierrc.json et un workflow CI qui joue verify + e2e", () => {
       const dest = path.join(tmp, "ci-sqlite");
