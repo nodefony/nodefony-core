@@ -32,6 +32,10 @@ import {
   isVerbose,
 } from "./announce";
 import type {
+  NodefonyAppEvent,
+  NodefonyBusEvent,
+  NodefonyEventArgs,
+  NodefonyEventHandler,
   NodefonyKernelIdentity,
   NodefonyKernelEvent,
   NodefonyKernelOptions,
@@ -39,6 +43,23 @@ import type {
   INodefonyKernel,
   NodefonyKernelServices,
 } from "./INodefonyKernel";
+
+/**
+ * Les noms réservés au noyau, vérifiés à l'exécution par {@link NodefonyKernel.fire}.
+ *
+ * Un enregistrement typé plutôt qu'un `Set` : le compilateur exige ainsi les
+ * six noms, et un événement ajouté au noyau sans être réservé ici ne compile pas.
+ * Six clés, lecture ponctuelle — l'objet littéral suffit.
+ */
+const RESERVED_EVENTS: Readonly<Record<NodefonyKernelEvent, true>> =
+  Object.freeze({
+    onBoot: true,
+    onReady: true,
+    onIdentityChange: true,
+    onVisibility: true,
+    onOnline: true,
+    onTerminate: true,
+  });
 
 /** Un débranchement de listener navigateur, mémorisé pour être défait. */
 type Unbind = () => void;
@@ -357,12 +378,16 @@ export class NodefonyKernel implements INodefonyKernel {
   // ── Événements ─────────────────────────────────────────────────────────────
 
   /**
-   * Abonne un handler à un événement du kernel (bus `Event` du cœur, chaînable).
+   * Abonne un handler à un événement du bus — du noyau ou de l'application
+   * (bus `Event` du cœur, chaînable). Les arguments sont typés par le nom.
    *
    * Sans effet sur un kernel terminé : il n'émettra plus rien, et son bus a été
    * détaché par `terminate()` — l'atteindre lèverait.
    */
-  on(event: NodefonyKernelEvent, handler: (...args: unknown[]) => void): this {
+  on<K extends NodefonyBusEvent>(
+    event: K,
+    handler: NodefonyEventHandler<K>,
+  ): this {
     if (this.#state === "terminated") return this;
     this.#service.on(event, handler);
     return this;
@@ -374,10 +399,40 @@ export class NodefonyKernel implements INodefonyKernel {
    * Sans effet sur un kernel terminé : `terminate()` a déjà retiré tous les
    * handlers, et un composant démonté après le `pagehide` ne doit pas lever.
    */
-  off(event: NodefonyKernelEvent, handler: (...args: unknown[]) => void): this {
+  off<K extends NodefonyBusEvent>(
+    event: K,
+    handler: NodefonyEventHandler<K>,
+  ): this {
     if (this.#state === "terminated") return this;
     this.#service.removeListener(event, handler);
     return this;
+  }
+
+  /**
+   * Publie un événement d'APPLICATION sur le bus du noyau, de façon synchrone.
+   *
+   * Les noms du noyau sont refusés — au compilateur par le type, ici pour le
+   * code non typé : seul le noyau dit qu'il démarre, change d'identité ou se
+   * termine, et ceux qui l'écoutent libèrent leurs ressources sur sa parole.
+   * Lever plutôt qu'ignorer : une émission avalée en silence cacherait le bug.
+   *
+   * @returns `true` si au moins un handler a reçu l'événement
+   * @throws TypeError Si le nom est réservé au noyau
+   */
+  fire<K extends NodefonyAppEvent>(
+    event: K,
+    ...args: NodefonyEventArgs<K>
+  ): boolean;
+  // Signature d'implémentation : le rest typé par un type conditionnel générique
+  // ne s'étale pas (TS2488) — la surcharge ci-dessus porte le typage public.
+  fire(event: string, ...args: unknown[]): boolean {
+    if (Object.hasOwn(RESERVED_EVENTS, event)) {
+      throw new TypeError(
+        `NodefonyKernel.fire : « ${event} » est réservé au noyau — une application l'écoute, elle ne l'émet pas.`,
+      );
+    }
+    if (this.#state === "terminated") return false;
+    return this.#service.fire(event, ...args);
   }
 
   // ── Pont d'événements navigateur (D5) ──────────────────────────────────────
