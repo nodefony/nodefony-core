@@ -242,12 +242,14 @@ if (!stateFile) {
         say(`   ${c.hash} ${clip(c.subject, 80)}`);
     }
   }
-  // ── 3 bis. La Priorité 1 du `_state` : sans ticket, le tableau l'ignore.
+  // ── 3 bis. La Priorité 1 du `_state` = ce qui a été CONVENU : elle passe avant ➡️,
+  // avec ou sans ticket (`board-next` ne lit que l'ordre du tableau). Sans ticket,
+  // le tableau l'ignore en plus.
   const priority = firstPriority(text);
   if (priority) {
     say(
       priority.tickets.length
-        ? `📌 Priorité 1 du _state (${priority.tickets.map((n) => `#${n}`).join(" ")}) : ${clip(priority.text, 90)}`
+        ? `📌 Priorité 1 du _state (${priority.tickets.map((n) => `#${n}`).join(" ")}) — convenue : la présenter AVANT ➡️ : ${clip(priority.text, 90)}`
         : `🧷 Priorité 1 du _state SANS ticket — le tableau l'ignore : la présenter AVANT ➡️, et lui ouvrir un ticket`,
     );
     if (!priority.tickets.length) say(`   ${clip(priority.text, 110)}`);

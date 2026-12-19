@@ -51,7 +51,7 @@ contrôles que personne ne faisait. Ses règles vivent dans
 | ---------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `Git … non poussés N ⚠️`                 | un commit non poussé n'a PAS de CI — la ligne CI porte alors sur un commit plus ancien                                                                                                                                                                                                                                                                                                                                                                         |
 | `🚨 _state PÉRIMÉ`                       | le garde-fou `_state` ↔ commits, **calculé** : des `feat`/`fix` postérieurs au `_state` qu'il ne cite pas. La suite se lit sur EUX, pas sur sa « Priorité 1 » — et on propose de réécrire le `_state`                                                                                                                                                                                                                                                          |
-| `🧷 Priorité 1 … SANS ticket`            | la Priorité 1 du `_state` n'a aucun ticket, donc le tableau ne la voit pas et `➡️` ne la proposera jamais. On la présente EN PREMIER, avec un ticket à ouvrir. `📌` = elle a un ticket                                                                                                                                                                                                                                                                         |
+| `🧷` / `📌 Priorité 1 du _state`         | la Priorité 1 du `_state` = ce qui a été CONVENU avec l'auteur en fin de session ; elle se présente EN PREMIER, avant `➡️`, dans les deux cas. `🧷` = sans ticket : le tableau ne la voit pas, lui en ouvrir un. `📌` = avec ticket : le tableau le connaît, mais son ordre ne sait pas qu'il a été convenu                                                                                                                                                    |
 | `CI <sha> ✅/⏳/❌`                      | le dernier commit poussé qui a des runs. `⏳` = en cours : `conclusion` y vaut `""`, seul `status` fait foi                                                                                                                                                                                                                                                                                                                                                    |
 | `❌ toujours rouge` / `🩹 rouge corrigé` | verdict PAR WORKFLOW sur les 5 derniers commits poussés : un workflow muet sur le dernier commit garde son rouge d'avant ; un rouge corrigé se nomme avec son correctif. Une annulation porte le dernier verdict réel du workflow                                                                                                                                                                                                                              |
 | `PR #N → <base>`                         | les PR ouvertes et leurs checks rouges — Dependabot vise `main`, invisible aux runs de `dev` comme au tableau                                                                                                                                                                                                                                                                                                                                                  |
@@ -73,6 +73,9 @@ contrôles que personne ne faisait. Ses règles vivent dans
   IGNORE le travail. Un chantier sans ticket est invisible pour `➡️` : c'est la ligne `🧷` qui le
   rattrape, et elle passe avant. Vécu : le vidage du cliquet de typage, Priorité 1 sans ticket,
   relégué derrière un ticket de release.
+- **Une Priorité 1 AVEC ticket (`📌`) passe AUSSI avant `➡️`.** `board-next` ne lit que l'ordre du
+  tableau, jamais ce qui a été convenu en session. Vécu : « livrer la version au Pi », Priorité 1
+  avec son ticket, relégué derrière le ticket suivant du jalon — l'auteur a dû le rappeler.
 - **L'empreinte n'est PAS versionnée** (`.ai/BOARD.md`, `.ai/board.json` ignorés par git) :
   la régénérer ne salit pas l'arbre, et deux PR n'entrent plus en conflit dessus.
 
@@ -80,8 +83,8 @@ contrôles que personne ne faisait. Ses règles vivent dans
 
 1. **Dernière session** : date + focus
 2. **Décisions prises** (extraites du `_state.md`)
-3. **➡️ Prochaine étape** : la ligne `🧷` si elle est là (priorité sans ticket, à présenter en
-   premier), sinon la ligne `➡️` du script, jamais une déduction personnelle sur une liste de
+3. **➡️ Prochaine étape** : la ligne `🧷` ou `📌` si elle est là (Priorité 1 convenue avec
+   l'auteur, à présenter en premier, avec ou sans ticket), sinon la ligne `➡️` du script, jamais une déduction personnelle sur une liste de
    tickets. `_state` PÉRIMÉ ou contredit → le DIRE, le ticket gagne. ⚠️ L'ordre encode les
    **dépendances**, pas le moment : un petit ticket dont le contexte vient d'être chargé se prend
    **maintenant** — skill `nodefony-ticket`.
