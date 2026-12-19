@@ -442,17 +442,12 @@ Trois choses que ce banc fait, et qu'il ne faut pas défaire :
 Ce banc élimine les fuites GROSSIÈRES. Il ne remplace pas une observation de plusieurs
 jours en production, et le dit dans sa propre sortie.
 
-## Ce qu'un module COÛTE en mémoire : par son ABSENCE — `scripts/module-absence.mjs`
+## Mesurer la mémoire d'un process — par ABSENCE, et après un PIC
 
-`inspect memory modules` compte le CODE d'un paquet, pas ce que le module crée et fait tourner. Le
-coût se lit en le retirant : `node …/scripts/module-absence.mjs --modules @nodefony/studio,@nodefony/ai`
-(docker, `npm run build` puis `npm run release:pack`) génère l'application hors du dépôt, bâtit une
-image Linux par variante (`base`, `without-<module>`, `without-all`), lance 5 démarrages
-**entrelacés** par variante et rend les médianes du RSS au repos (9 min).
-🔴 **Jamais une mesure par côté** : sous glibc, la mémoire native qu'un pic laisse reste dans le RSS,
-et deux mesures isolées d'une même liste de modules ont différé de plus de 10 Mo — Studio et `ai`
-ont été chiffrés 37 Mo ainsi, ≈ 1,4 Mo sur cinq démarrages. Sous ≈ 1 Mo (l'écart entre deux
-démarrages à vide), un gain n'est pas lisible. Au repos ne dit rien de l'usage.
+Deux bancs Docker sur l'application générée, médiane de 5 démarrages entrelacés :
+`scripts/module-absence.mjs` (ce qu'un module coûte, en le retirant — jamais une mesure par côté)
+et `scripts/native-peak.mjs` (ce qu'un pic natif laisse, par allocateur). Protocole, gardes et
+pièges : [`references/memoire-process.md`](references/memoire-process.md).
 
 ## Publier les résultats (HTML) — et la question à poser AVANT
 
@@ -504,6 +499,7 @@ rejoue et se compare.
 - `references/protocoles-bancs-charge.md` — protocole détaillé des 9 bancs de charge les plus utilisés
 - `references/ab-perf-mono-prod.md` — détail du Niveau 3 (cible dédiée, diff structurel, matrice store, comparatif frameworks)
 - `references/reperes-empiriques.md` — chiffres de référence pour situer un résultat
+- `references/memoire-process.md` — coût mémoire d'un module par absence, mémoire native gardée après un pic
 
 ## Liens
 

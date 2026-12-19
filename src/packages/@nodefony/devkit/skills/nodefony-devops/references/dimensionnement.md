@@ -164,3 +164,42 @@ fixent le tien : ce repère dit l'ordre de grandeur du socle, pas ta limite.
 ⚠️ **Pas d'instantané du tas sur un serveur de production pour « voir ».** Sous glibc, il gonfle le
 RSS jusqu'au redémarrage (mesuré : 147 → 302 Mo) et fige le processus le temps de l'écrire. C'est
 un geste de diagnostic, sur un exemplaire qu'on peut redémarrer ensuite.
+
+### Rendre au système la mémoire native après un pic
+
+glibc garde le haut de son tas après un pic de mémoire native, et Node n'expose pas `malloc_trim`.
+Mesuré (application `complete`, Node 26, Debian 13 / glibc 2.41, x86_64, médiane de 5 démarrages ;
+pic provoqué par un instantané du tas, RSS relevé 60 s après) :
+
+| Allocateur                                          | RSS au repos | Gardé après le pic                            |
+| --------------------------------------------------- | -----------: | --------------------------------------------- |
+| glibc (défaut)                                      |     125,5 Mo | ≈ 179 Mo                                      |
+| glibc + `MALLOC_ARENA_MAX=2`                        |     122,2 Mo | ≈ 176 Mo                                      |
+| glibc + `MALLOC_TRIM_THRESHOLD_=131072`             |     122,9 Mo | ≈ 159 Mo                                      |
+| jemalloc 5.3                                        |     164,2 Mo | ≈ 10 Mo — mais ≈ 170 Mo sur 1 démarrage sur 5 |
+| jemalloc 5.3 + `MALLOC_CONF=background_thread:true` |       138 Mo | **≈ 18 Mo, sur 5 démarrages sur 5**           |
+| mimalloc 3.0                                        |     140,2 Mo | ≈ 219 Mo                                      |
+
+Les deux réglages de glibc ne rendent presque rien. Sans son fil de fond, jemalloc ne purge
+qu'au fil des allocations : un processus qui se tait après le pic garde tout. Après une simple
+rafale HTTP, sans pic natif, l'écart est faible (glibc garde ≈ 53 Mo, jemalloc avec fil ≈ 38).
+
+**Pas de réglage par défaut.** jemalloc avec son fil de fond coûte ≈ 12 Mo au repos, et son effet
+sur le débit n'est pas établi (mesures sous réserve, machine non calme). Le poser quand le service
+subit des pics natifs répétés (gros tampons, compression, instantanés) sous une limite mémoire
+serrée, et mesurer sur ta propre charge. Sur l'image générée (le `runtime` distroless n'a pas
+`apt`, on copie la bibliothèque d'un étage Debian) :
+
+```dockerfile
+FROM node:26-slim AS jemalloc
+RUN apt-get update && apt-get install -y --no-install-recommends libjemalloc2 \
+ && cp /usr/lib/*-linux-gnu/libjemalloc.so.2 /opt/
+
+# … dans l'étage runtime :
+COPY --from=jemalloc /opt/libjemalloc.so.2 /usr/lib/libjemalloc.so.2
+ENV LD_PRELOAD=/usr/lib/libjemalloc.so.2 MALLOC_CONF=background_thread:true
+```
+
+Hors conteneur (systemd) : `Environment=LD_PRELOAD=… MALLOC_CONF=background_thread:true` dans
+l'unité. Dans les deux cas, **prouver qu'il est chargé** : `grep -c libjemalloc /proc/<pid>/maps`
+doit rendre un nombre non nul. Une variable mal orthographiée ne lève rien, et l'on garde glibc.

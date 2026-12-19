@@ -126,6 +126,7 @@
     "scripts/site/render-og-image.mjs",
     "scripts/test/realtime-coverage-map.mjs",
     "scripts/test/testbed-report.ts",
-    ".claude/skills/nodefony-load-test/scripts/module-absence.mjs"
+    ".claude/skills/nodefony-load-test/scripts/module-absence.mjs",
+    ".claude/skills/nodefony-load-test/scripts/native-peak.mjs"
   ]
 }
