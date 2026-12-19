@@ -4634,6 +4634,151 @@ au-delà du 5.1 retombe sur `"discrete"`, D14).
 Maquette : `maquettes/tranche-multicanale.html` (ce n'est pas une
 spécification : la référence reste `ConsoleStrip.svelte`).
 
+### D22 — Le rendu binaural de la lib : une scène ambisonique, un décodeur fixe [proposé le 2026-12-19 ; à valider par l'auteur avant tout code]
+
+**Le problème, mesuré.** Au casque, la lib rend aujourd'hui chaque source
+(voix placée, enceinte virtuelle d'une tranche 5.1/7.1, D21) par un
+`PannerNode` `"HRTF"`. Immobile, il est juste. Dès qu'il bouge (glisser une
+voix, tourner une scène), il claque : dérivée seconde × 48 à 97 à 250 Hz,
+quelle que soit la vitesse. La cause est lue dans le code, et c'est la même
+dans Chromium, WebKit et Gecko, qui partagent un algorithme de 2010 :
+- position lue une fois par bloc de 128 ;
+- noyau arrondi à la case la plus proche ;
+- un seul fondu linéaire de 43 ms à la fois, les positions reçues pendant ce
+  fondu étant ignorées ;
+- convolveur repris avec un état périmé ;
+- retard interaural en escalier, une marche par bloc.
+
+La spécification n'exige rien de la continuité d'un panoramique HRTF en
+mouvement ; elle le fixe en k-rate. Mozilla a le même défaut en ticket depuis
+2013 (924291).
+
+Deux contournements ont été mesurés et ne suffisent pas :
+- **deux `PannerNode` immobiles en fondu** : plus de clic, mais deux HRIR
+  complètes sommées font un peigne, soit 4,5 dB de creux à 8 kHz pour un pas
+  de 5° et 15 dB pour 15° ;
+- **le coût du `PannerNode` qui bouge** : 14,7 % d'un cœur pour 18 sources
+  en mouvement, contre 1,9 % immobiles.
+
+Enfin, chaque moteur porte ses propres données : la « Composite » des
+navigateurs n'a aucune licence dans Chromium, et `node-web-audio-api` utilise
+un autre sujet et commute sans fondu. Le rendu au casque diffère donc entre
+Node et les navigateurs, et D5 (aucun saut) n'y est pas démontrable en Node.
+
+Veille : `veille-binaural-2026-12-19.md` (code des moteurs, spécification,
+méthodes, jeux de réponses et licences, coûts).
+
+**Les options comparées** (coûts mesurés dans Chrome, hors ligne, en % d'un
+cœur, 18 sources : 11 voix et une scène 7.1).
+
+| | Clics en mouvement | Coloration | Coût fixe / en mouvement | Fil principal pendant un geste | Même rendu partout |
+|---|---|---|---|---|---|
+| A. `PannerNode` (aujourd'hui) | oui (× 48–97) | celle des données du moteur | 1,9 / **14,7** | non | **non** |
+| A'. Deux `PannerNode` en fondu | non | **peigne** pendant le fondu (jusqu'à 15 dB) | ≈ 3,7 (calculé : deux fois A fixe) | un fondu par pas | non |
+| B. HRIR directe par source, retard a-rate (`DelayNode`), filtres à phase minimale, paire de convolveurs en fondu | non (à vérifier) | interpolation de filtres alignés : faible | 4,2 / 8,5 | **un tampon neuf par pas** (allocation, fil principal) | oui |
+| B'. Même chose en `AudioWorklet` | non | idem, interpolation fine | à mesurer (JS ou WASM) | non | oui |
+| **C. Ambisonie d'ordre 3, décodeur binaural fixe (MagLS)** | **non, par construction** | flou et coloration propres à l'ordre 3, fixes | **5,3 / 6,5** | **non** | **oui** |
+
+**Décision proposée : C.**
+
+1. **Au casque, tout passe par un bus ambisonique d'ordre 3** : 16 canaux, AmbiX
+   (ACN, SN3D). Une voix placée y est encodée à son azimut et à son élévation ;
+   une tranche 5.1/7.1 y place chacun de ses canaux principaux à l'angle de
+   son enceinte (les enceintes virtuelles de D21). La musique non spatialisée
+   (D14) et le mode `"stereo"` ne changent pas. Le LFE suit la règle de D21.
+2. **Bouger, c'est changer des gains**, en rampe (D5). Placer une voix, ce sont
+   ses 16 gains d'encodage. Tourner une scène (D21), ce sont les gains de ses
+   canaux recalculés à leurs azimuts tournés. Une rotation de toute la scène
+   (une tête suivie, un jour) serait une matrice de gains par blocs devant le
+   décodeur. Aucun filtre ne change pendant un geste. Or une convolution est
+   linéaire : la somme de signaux variés en gains lisses, passés par des
+   filtres fixes, reste continue. Aucun tampon n'est créé, rien ne passe par
+   le fil principal.
+3. **Un décodeur fixe** : 16 filtres, des canaux ambisoniques vers les deux
+   oreilles. Avec des données symétriques gauche/droite, ce sont 16
+   convolutions mono, rangées en 8 `ConvolverNode` stéréo (la disposition
+   d'Omnitone). Les filtres sont calculés par MagLS (Schörkhuber, Zaunschirm,
+   Höldrich, DAGA 2018) à partir de **SADIE II v2-2**, tête KU100 (8802
+   directions, 256 prises, 44,1 et 48 kHz), sous **Apache 2.0**, la licence
+   de la lib. On les prend sur Zenodo, jamais sur la copie sofacoustics, qui
+   est sous licence non commerciale. Le calcul est fait par un script du
+   dépôt, à partir des WAV de SADIE (sans dépendance), et il est relu. Les
+   données pèsent 16 × 256 flottants par fréquence d'échantillonnage, soit
+   16 Ko. Le jeu doit être cité (« The original dataset must be referenced »)
+   dans un fichier `NOTICE`.
+4. **Le `PannerNode` ne sert plus au casque.** Le rendu devient le même dans
+   Chrome, Safari, Firefox et Node, et D5 au casque se démontre en Node.
+   L'élévation n'est plus bornée à −45° : cette borne venait des données des
+   navigateurs. Le mode enceintes (VBAP, D14) ne change pas.
+5. **Par défaut, pas d'interdit** (D17, point 9) :
+   - l'ordre (1 à 3) est une option ;
+   - les filtres du décodeur sont remplaçables : un jeu personnel en SOFA
+     viendra plus tard, avec un lecteur HDF5, hors de ce lot ;
+   - B' reste la voie documentée si l'étape 1 juge l'ordre 3 insuffisant
+     pour la voix de face.
+
+**Pourquoi C plutôt que B.**
+- C est sans clic par construction, là où B l'est seulement s'il est bien fait.
+- Le coût de C ne dépend ni du nombre de sources ni du mouvement. Le pire cas
+  est ce qui compte en temps réel : C en rotation coûte 6,5 % pour 18
+  sources, contre 8,5 % pour B en fondu et 14,7 % pour A.
+- C ne fait rien sur le fil principal pendant un geste.
+- C est ce que fait la pratique pour tourner une scène : Resonance Audio et
+  YouTube, Omnitone, IEM, SPARTA.
+- C ouvre trois suites sans refonte : les sources ambisoniques (fichiers
+  AmbiX), une tête suivie, et l'ambisonie vers les enceintes.
+
+Le prix de C, c'est la résolution de l'ordre 3. Une source est moins nette
+qu'avec sa HRIR exacte, surtout dans l'aigu. MagLS réduit la coloration, pas
+le flou. Ce prix est mesuré à l'étape 1, avant toute ligne de la lib.
+
+**Étapes.**
+1. **Banc, sans code de lib.**
+   - Script de calcul des filtres MagLS depuis SADIE II.
+   - Comparaison hors ligne avec la HRIR directe, aux angles des enceintes
+     7.1 et au centre : écart spectral par tiers d'octave, retard et
+     différence de niveau interauraux.
+   - Clics en rotation, avec le critère de D5 (dérivée seconde rapportée à
+     celle d'un sinus).
+   - Latence d'un `ConvolverNode` dans les trois navigateurs et dans Node ;
+     elle entre dans l'horloge D18.
+   - Coût en temps réel sur la machine de l'auteur, et coût d'un encodeur en
+     `AudioWorklet` comparé à 16 `GainNode` par source.
+   - Écoute de l'auteur au casque : A, B (si besoin) et C, sur une voix de
+     face, une table ronde et une scène 7.1.
+   - **L'auteur tranche** à la fin de cette étape.
+2. **Lib** : le bus binaural (encodeur et décodeur) dans `web/spatial` ; le mode
+   `"hrtf"` de `Spatializer` et la scène de `ConsolePlacement` passent dessus.
+   Tests en Node (D5 au casque, rendu identique à la référence) et dans
+   Chrome.
+3. **Console** : rien ne change à l'écran (VIRTUEL, ROT.) ; l'aide est mise à
+   jour.
+4. **Docs et budgets** : `api.md`, `MIGRATION.md`, skill. Le budget du code et
+   la place des 16 Ko de filtres sont soumis à l'auteur : soit un fichier
+   chargé, soit dans le paquet.
+
+**Critères de test.** Hors ligne :
+- encodage puis décodage d'une source à l'angle d'une mesure de SADIE : écart
+  à la HRIR mesurée sous le seuil fixé à l'étape 1 ;
+- rotation de 0° identique à l'absence de rotation ; de 360°, identique à 0° ;
+- aucun saut (D5) en glissant une voix ou en tournant une scène, en Node comme
+  dans Chrome ;
+- même sortie en Node et dans Chrome, à l'arrondi flottant près ;
+- une tranche retirée rend ses nœuds ;
+- aucune allocation pendant un geste.
+
+**Écarté** :
+- **garder le `PannerNode`** : il claque, et c'est le même code dans les trois
+  moteurs ;
+- **le fondu de deux `PannerNode`** : le peigne ;
+- **les enceintes virtuelles avec VBAP** (méthode 2 de la veille) : le même
+  peigne, permanent ;
+- **embarquer la « Composite » des navigateurs** : sans licence lisible.
+
+**Hors périmètre** : la HRTF personnelle (SOFA), la distance et le champ
+proche, la salle (réverbération), la tête suivie. Signaler le défaut à
+Chromium (rien trouvé sur le mouvement en azimut) se fera avec l'auteur.
+
 ## Capture minimale de la voix (exigée par #624 pour la transcription, Epic #621) [conçu, non instruit ici]
 
 l'application d'origine n'a pas de micro en production. Cette section fixe l'emplacement et
@@ -4770,5 +4915,11 @@ Ces sujets sont écartés par décision, pas par oubli :
   du 2026-12-18 : `veille-reglage-2026-12-18.md`.
 - D20 (forme d'onde et vecteurscope) : SMPTE RP 219-1 annexe B (cases) ;
   UER R 103 à lire ; maquette `maquettes/mesures-image.html`.
+- D22 (rendu binaural) : W3C Web Audio API (§ automationRate constraints,
+  §6.3.2, `DelayNode`, `ConvolverNode`) ; Schörkhuber, Zaunschirm, Höldrich,
+  « Binaural Rendering of Ambisonic Signals via Magnitude Least Squares »,
+  DAGA 2018 ; Engel, Goodman, Picinali, Acta Acustica 6 (2022) ; SADIE II
+  (University of York, Zenodo 12092466, Apache 2.0) ; AES69 (SOFA) ; veille du
+  2026-12-19 : `veille-binaural-2026-12-19.md`.
 - Code : `client/media/` ; tests : `tests/clientMedia*.test.ts` ; migration :
   `client/media/MIGRATION.md`.
