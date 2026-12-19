@@ -153,8 +153,40 @@ export function detachedLogFile(cwd: string): string {
  *
  * À côté du pidfile, même dossier déjà gitignoré.
  */
-export function runtimeStateFile(cwd: string): string {
-  return path.join(cwd, "node_modules", ".cache", "nodefony", "runtime.json");
+export function runtimeStateFile(
+  cwd: string,
+  env: Record<string, string | undefined> = process.env,
+): string {
+  return path.join(runtimeStateDir(cwd, env), "runtime.json");
+}
+
+/**
+ * Dossier où un runtime PUBLIE son état (ports, disponibilité) — par défaut
+ * `node_modules/.cache/nodefony/`, à côté du pidfile.
+ *
+ * `NF_RUNTIME_STATE_DIR` le déplace, et c'est ce qui permet à DEUX runtimes du
+ * même projet de coexister : la suite de bout en bout démarre son propre
+ * serveur de production pendant que le serveur de développement tourne. Sur un
+ * fichier commun, le second écrasait l'état du premier — `status` décrivait le
+ * mauvais serveur, et la suite risquait d'interroger celui du développement si
+ * celui-ci se rechargeait pendant le run. Chacun publie désormais chez lui, et
+ * chaque lecteur lit l'état du runtime que SON environnement désigne.
+ *
+ * Seul l'état publié se déplace : le pidfile et le verrou du superviseur restent
+ * à leur place, ils appartiennent au serveur de développement.
+ *
+ * @param cwd - racine du projet ; un chemin relatif dans la variable s'y résout.
+ * @param env - l'environnement lu (défaut : `process.env`).
+ * @returns le chemin absolu du dossier d'état.
+ */
+export function runtimeStateDir(
+  cwd: string,
+  env: Record<string, string | undefined> = process.env,
+): string {
+  const dir = env.NF_RUNTIME_STATE_DIR;
+  return dir
+    ? path.resolve(cwd, dir)
+    : path.join(cwd, "node_modules", ".cache", "nodefony");
 }
 
 /**
@@ -180,8 +212,11 @@ export function runtimeStateFile(cwd: string): string {
  *
  * À côté du pidfile et du state file runtime, même dossier déjà gitignoré.
  */
-export function readinessStateFile(cwd: string): string {
-  return path.join(cwd, "node_modules", ".cache", "nodefony", "readiness.json");
+export function readinessStateFile(
+  cwd: string,
+  env: Record<string, string | undefined> = process.env,
+): string {
+  return path.join(runtimeStateDir(cwd, env), "readiness.json");
 }
 
 /** Un contributeur de disponibilité, tel que le serveur le publie. */
@@ -880,14 +915,21 @@ export function declaredPorts(
  *
  * @param cwd - racine du projet (le fichier d'état est par projet).
  * @param env - l'environnement du lancement (défaut `process.env`).
- * @returns les ports déclarés, ou à défaut ceux de {@link defaultDevPorts}.
+ * @returns les ports déclarés hors `0` — liste VIDE quand tous sont attribués
+ *   par le noyau —, ou à défaut ceux de {@link defaultDevPorts}.
  */
 export function launchPorts(
   cwd: string = process.cwd(),
   env: Record<string, string | undefined> = process.env,
 ): number[] {
-  const declares = declaredPorts(env);
-  return declares.length > 0 ? declares : defaultDevPorts(cwd, env);
+  // Un `0` déclaré est une DÉCLARATION : le noyau attribuera un port libre, ce
+  // lancement n'en convoite aucun. L'ignorer faisait retomber sur les ports du
+  // runtime déjà en marche, et refuser le démarrage comme un doublon — la
+  // suite de bout en bout ne pouvait pas tourner à côté du serveur de dev.
+  const declares = declaredPorts(env, { kernelAssigned: true });
+  return declares.length > 0
+    ? declares.filter((port) => port > 0)
+    : defaultDevPorts(cwd, env);
 }
 
 /** Lit le PID du superviseur depuis le pidfile, ou `null` si absent / illisible. */

@@ -358,6 +358,10 @@ export const RESERVED_ENV = Object.freeze({
       placement: "workstation",
     },
   },
+  NF_RUNTIME_STATE_DIR: {
+    name: "NF_RUNTIME_STATE_DIR",
+    role: "dossier où un runtime publie son état (ports, disponibilité) — posé par la config de la suite e2e pour tourner à côté du serveur de développement sans écraser le sien",
+  },
   NF_DETACH_CHILD: {
     name: "NF_DETACH_CHILD",
     role: "posée par `--detach` dans le serveur qu'il lance en arrière-plan (garde anti-boucle)",

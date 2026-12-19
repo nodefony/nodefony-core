@@ -15,7 +15,7 @@
 | Infrastructure | 14 |
 | Interrupteur de coût | 9 |
 | Décor de banc | 47 |
-| Runtime produit | 103 |
+| Runtime produit | 104 |
 
 ## Décor de banc
 
@@ -191,7 +191,7 @@ déclarée n'a pas été exercée.
 | `NF_RUN_PERF` | micro-bancs de performance (seuils non déterministes) |
 | `NF_RUN_WS_RUPTURE` | sondes de rupture WebSocket (épuisent les ports) |
 
-## Runtime produit (103)
+## Runtime produit (104)
 
 Lues par le produit : leur vérité est le TSDoc de leur site de lecture, et
 c'est là qu'elle doit rester — la recopier ici en ferait une seconde vérité.
@@ -256,7 +256,7 @@ Ce relevé donne le premier site de lecture, pour y aller directement.
 | `NF_DEPS_REGISTRY` | `scripts/deps/check-deps-latest.mjs:86` |
 | `NF_DEPS_ROOT` | `scripts/deps/check-deps-latest.mjs:84` |
 | `NF_DEV_CHILD` | `src/nodefony/src/kernel/supervisorLink.ts:237` |
-| `NF_DEV_PORTS` | `src/nodefony/src/tests/devProcess.test.ts:384` |
+| `NF_DEV_PORTS` | `src/nodefony/src/tests/devProcess.test.ts:386` |
 | `NF_DOCKERHUB_TOKEN` | `scripts/release/hub-description.mjs:277` |
 | `NF_DOCKERHUB_USER` | `scripts/release/hub-description.mjs:276` |
 | `NF_ENV` | `src/nodefony/src/bin/nodefony.ts:104` |
@@ -279,8 +279,8 @@ Ce relevé donne le premier site de lecture, pour y aller directement.
 | `NF_ORM_HEARTBEAT_MS` | `src/packages/@nodefony/orm-core/nodefony/src/Orm.ts:23` |
 | `NF_PERF_PROBE` | `src/packages/@nodefony/http/nodefony/service/http-kernel.ts:201` |
 | `NF_POD_NAME` | `src/packages/@nodefony/realtime/nodefony/src/backplane/originId.ts:25` |
-| `NF_PORT` | `src/nodefony/src/tests/devProcess.test.ts:448` |
-| `NF_PORT_HTTPS` | `src/nodefony/src/tests/devProcess.test.ts:449` |
+| `NF_PORT` | `src/nodefony/src/tests/devProcess.test.ts:450` |
+| `NF_PORT_HTTPS` | `src/nodefony/src/tests/devProcess.test.ts:451` |
 | `NF_README_ROOT` | `scripts/release/readme-gate.mjs:101` |
 | `NF_REALTIME_BACKPLANE_NAMESPACE` | `src/packages/@nodefony/realtime/nodefony/tests/unit/defineRealtimeConfig.test.ts:166` |
 | `NF_REALTIME_BACKPLANE_SECRET` | `src/packages/@nodefony/realtime/nodefony/tests/unit/defineRealtimeConfig.test.ts:167` |
@@ -291,6 +291,7 @@ Ce relevé donne le premier site de lecture, pour y aller directement.
 | `NF_RELEASE_REPO` | `scripts/release/pack-all.mjs:105` |
 | `NF_RUN_ATTEMPT` | `scripts/ci/rerun-unacquired.mjs:184` |
 | `NF_RUN_ID` | `scripts/ci/rerun-unacquired.mjs:183` |
+| `NF_RUNTIME_STATE_DIR` | `src/nodefony/src/tests/devProcess.test.ts:695` |
 | `NF_SMS_FREE_MOBILE_KEY` | `src/modules/sms-free-mobile/tests/realSms.test.ts:52` |
 | `NF_SMS_FREE_MOBILE_OWNER` | `src/modules/sms-free-mobile/tests/realSms.test.ts:61` |
 | `NF_SMS_FREE_MOBILE_USER` | `src/modules/sms-free-mobile/tests/realSms.test.ts:48` |

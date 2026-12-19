@@ -508,7 +508,7 @@ widget vivant → [`references/ecran-vivant.md`](references/ecran-vivant.md).
 
 ```bash
 npm run verify        # types, style, mise en forme, build, tests, .env.example, câblage
-npm run test:e2e      # boot réel + HTTP/WS — le gate LENT, hors `verify` ; refusé AVANT le build si l'app tourne déjà (`nodefony stop` d'abord)
+npm run test:e2e      # boot réel + HTTP/WS — le gate LENT, hors `verify` ; tourne à côté du serveur de dev, sans l'arrêter
 ```
 
 `doctor` rougit « Fraîcheur du build » quand une source est plus récente que `dist/` : ce

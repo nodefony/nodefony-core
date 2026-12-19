@@ -307,12 +307,7 @@ describe("create app / create module — gabarit par gestionnaire", () => {
       }
       assert.match(
         before["test:e2e"]!,
-        // La précondition AVANT le build : un serveur de dev qui tourne
-        // ferait refuser le lanceur APRÈS une construction complète.
-        new RegExp(
-          `^nodefony status --require-stopped && ${pm} run build && `,
-          "u",
-        ),
+        new RegExp(`^${pm} run build && `, "u"),
       );
       if (pm !== "npm") {
         assert.notMatch(JSON.stringify(before), /\bnpm (run|test|audit)\b/u);

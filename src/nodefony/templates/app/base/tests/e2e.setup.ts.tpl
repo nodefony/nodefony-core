@@ -1,8 +1,7 @@
 import { execFileSync, type ExecFileSyncOptions } from "node:child_process";
 import { randomBytes } from "node:crypto";
 <% if (!it.mongo) { %>import { rmSync } from "node:fs";
-<% } %>import { readRuntimeState } from "nodefony";
-import {
+<% } %>import {
 <% if (it.hasSecurity) { %>  adminLogin as loginAdmin,
   E2E_ADMIN_PASSWORD,
   E2E_USER_IDENTIFIER,
@@ -10,6 +9,7 @@ import {
 <% } %><% if (!it.mongo) { %>  e2eDatabases,
 <% } %>  nodefonyBin,
   runningAppPort,
+  stopRunningApp,
 } from "nodefony/testing";
 import type { TestProject } from "vitest/node";
 
@@ -41,7 +41,12 @@ declare module "vitest" {
  * La mécanique est 100 % native Nodefony :
  *   - `nodefony production --detach --wait` : lancement détaché, exit 0 seulement
  *     quand la readiness est sondée (ports ouverts) — aucun sleep arbitraire ;
- *   - `nodefony stop` : arrêt propre de tout runtime de l'application.
+ *   - `stopRunningApp()` : arrêt propre de CE serveur, et de lui seul.
+ *
+ * Elle tourne À CÔTÉ de `nodefony development` : `vitest.e2e.config.ts` donne
+ * à la suite son propre dossier d'état (`NF_RUNTIME_STATE_DIR`), le serveur de
+ * la suite prend des ports libres (`NF_PORT=0`) et une base à part. Rien à
+ * arrêter avant de lancer la suite, rien d'arrêté par elle en partant.
  *
  * Les tests ne reçoivent pas le port par ce fichier : ils le lisent eux-mêmes
  * avec `runningAppPort()`. Un port écrit en dur casse dès que l'application
@@ -240,26 +245,6 @@ export const isExternalTarget = Boolean(EXTERNAL_BASE_URL);
 export const isTlsTarget =
   isExternalTarget && appBaseUrl().startsWith("https:");
 
-/**
- * Vrai dès que CETTE suite a tenté de lancer son exemplaire de production — et
- * que rien de ce projet ne tournait avant.
- *
- * Vitest appelle `teardown` même quand `setup` a échoué. Deux échecs, deux
- * gestes opposés :
- *   - le lanceur REFUSE de démarrer parce qu'un runtime de ce projet tourne
- *     déjà — typiquement `npm run dev` : un `stop` tuerait ce serveur de
- *     développement, que la suite n'a pas lancé ;
- *   - le lanceur a DÉMARRÉ le serveur, puis son appel a échoué (délai dépassé,
- *     poste mis en veille pendant l'attente) : le serveur tourne, détaché, et
- *     personne d'autre que cette suite ne l'arrêtera. Orphelin, il tient les
- *     ports et fait échouer le run suivant sur « port déjà en écoute ».
- *
- * Ce qui les sépare se constate AVANT le lancement, pas après : un état
- * d'exécution vivant de ce projet. `nodefony stop` sans rien à arrêter ne fait
- * rien, l'arrêt est donc sûr dans tous les autres cas.
- */
-let started = false;
-
 export async function setup(project: TestProject): Promise<void> {
   project.provide("e2eExternalTarget", isExternalTarget);
   // MongoDB compris : un exemplaire de la démo sur une autre base y semait
@@ -334,7 +319,10 @@ export async function setup(project: TestProject): Promise<void> {
       ...PRODUCTION_SECRETS,
     },
   });
-<% } %>  started = readRuntimeState(process.cwd()) === null;
+<% } %>  // Un exemplaire laissé par un run INTERROMPU (Ctrl+C, poste mis en veille) :
+  // publié dans le dossier d'état de la suite, il ne peut être que le sien.
+  // L'arrêter avant de démarrer, sinon il tourne pour toujours, détaché.
+  await stopRunningApp();
   runNodefony(["production", "--detach", "--wait"], {
     stdio: "inherit",
     timeout: 120_000,
@@ -406,13 +394,11 @@ export async function setup(project: TestProject): Promise<void> {
 <% } %>}
 
 export async function teardown(): Promise<void> {
-  // Rien à arrêter : cette suite n'a rien démarré (cf `EXTERNAL_BASE_URL`), et
-  // un `stop` ici tuerait un runtime local sans rapport avec ce qu'on mesure.
-  if (EXTERNAL_BASE_URL || !started) return;
-  // Jamais de serveur laissé derrière : un runtime orphelin tient les ports et
-  // fait échouer le run suivant sur une erreur qui ne parle pas de lui.
-  runNodefony(["stop"], {
-    stdio: "inherit",
-    timeout: 30_000,
-  });
+  // Rien à arrêter : cette suite n'a rien démarré (cf `EXTERNAL_BASE_URL`).
+  if (EXTERNAL_BASE_URL) return;
+  // Vitest appelle `teardown` même quand `setup` a échoué : un serveur démarré
+  // puis abandonné (délai dépassé) tournerait détaché sans personne pour
+  // l'arrêter. `stopRunningApp` ne vise que le serveur de la suite — jamais
+  // `nodefony stop`, qui emporterait le serveur de développement.
+  await stopRunningApp();
 }

@@ -11,7 +11,13 @@ import { once } from "node:events";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { stopChildTree } from "../testing/stopChildTree";
+import { stopChildTree, stopPidTree } from "../testing/stopChildTree";
+import { stopRunningApp } from "../testing/index";
+import {
+  isPidAlive,
+  readRuntimeState,
+  writeRuntimeState,
+} from "../service/dev/devProcess";
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "nf-stop-tree-"));
 afterAll(() => fs.rmSync(dir, { recursive: true, force: true }));
@@ -73,6 +79,43 @@ describe("stopChildTree — arrêter l'exemplaire, et lui seul", () => {
     });
     expect(outcome).to.equal("forced");
     expect(fs.existsSync(marker)).to.equal(false);
+  });
+
+  it("par pid seul (lancé par un autre process) : même verdict", async () => {
+    const { proc, marker } = await child("by-pid", "onTerm");
+    expect(await stopPidTree(proc.pid ?? 0, { graceful: true })).to.equal(
+      posix ? "graceful" : "forced",
+    );
+    expect(isPidAlive(proc.pid ?? 0)).to.equal(false);
+    expect(fs.existsSync(marker)).to.equal(posix);
+    expect(await stopPidTree(proc.pid ?? 0)).to.equal("already-exited");
+  });
+
+  it("stopRunningApp : arrête le serveur de la suite, JAMAIS celui du développement (#1339)", async () => {
+    const root = fs.mkdtempSync(path.join(dir, "app-"));
+    const dev = await child("dev", "onTerm");
+    const e2e = await child("e2e", "onTerm");
+    // Le serveur de dev publie à l'emplacement par défaut…
+    writeRuntimeState(root, { pid: dev.proc.pid ?? 0, ports: [5151] });
+    const saved = process.env.NF_RUNTIME_STATE_DIR;
+    // …celui de la suite dans SON dossier, que l'environnement désigne.
+    process.env.NF_RUNTIME_STATE_DIR = "e2e-state";
+    try {
+      writeRuntimeState(root, { pid: e2e.proc.pid ?? 0, ports: [6000] });
+      expect(await stopRunningApp(root)).to.equal(
+        posix ? "graceful" : "forced",
+      );
+      expect(isPidAlive(e2e.proc.pid ?? 0)).to.equal(false);
+      expect(readRuntimeState(root)).to.equal(null);
+      // Rien de publié : rien à arrêter, et aucune erreur.
+      expect(await stopRunningApp(root)).to.equal("already-exited");
+    } finally {
+      if (saved === undefined) delete process.env.NF_RUNTIME_STATE_DIR;
+      else process.env.NF_RUNTIME_STATE_DIR = saved;
+    }
+    expect(isPidAlive(dev.proc.pid ?? 0)).to.equal(true);
+    expect(readRuntimeState(root)?.ports).to.deep.equal([5151]);
+    await stopChildTree(dev.proc);
   });
 
   it("déjà sorti : constaté, sans attendre un `exit` passé", async () => {

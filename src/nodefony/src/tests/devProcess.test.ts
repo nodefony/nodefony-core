@@ -52,6 +52,8 @@ import {
   runtimeModes,
   servedUrl,
   runtimeStateFile,
+  runtimeStateDir,
+  readinessStateFile,
   splitByProject,
   writeRuntimeState,
   type DevProcessInfo,
@@ -653,6 +655,54 @@ describe("devProcess — state file runtime (ports effectifs)", () => {
       launchPorts(cwd, { NF_PORT: "6151", NF_PORT_HTTPS: "6152" }),
       [6151, 6152],
     );
+  });
+
+  it("launchPorts : un `0` déclaré ne convoite AUCUN port — la suite e2e démarre à côté du serveur de dev (#1339)", () => {
+    // Vécu : NF_PORT=0 était ignoré, le lanceur retombait sur les ports du
+    // serveur de dev et refusait le démarrage comme un doublon.
+    writeRuntimeState(cwd, { pid: process.pid, ports: [5153, 5154] });
+    assert.deepStrictEqual(
+      launchPorts(cwd, { NF_PORT: "0", NF_PORT_HTTPS: "0" }),
+      [],
+    );
+    assert.deepStrictEqual(
+      launchPorts(cwd, { NF_PORT: "0", NF_PORT_HTTPS: "6152" }),
+      [6152],
+    );
+  });
+
+  it("NF_RUNTIME_STATE_DIR déplace l'état publié — deux runtimes du projet ne s'écrasent plus (#1339)", () => {
+    const defaultDir = path.join(cwd, "node_modules", ".cache", "nodefony");
+    assert.strictEqual(runtimeStateDir(cwd, {}), defaultDir);
+    assert.strictEqual(
+      runtimeStateFile(cwd, {}),
+      path.join(defaultDir, "runtime.json"),
+    );
+    const env = { NF_RUNTIME_STATE_DIR: path.join("var", "e2e-state") };
+    const moved = path.join(cwd, "var", "e2e-state");
+    assert.strictEqual(runtimeStateDir(cwd, env), moved);
+    assert.strictEqual(
+      runtimeStateFile(cwd, env),
+      path.join(moved, "runtime.json"),
+    );
+    assert.strictEqual(
+      readinessStateFile(cwd, env),
+      path.join(moved, "readiness.json"),
+    );
+    // Lecture et écriture suivent l'environnement du PROCESS : le serveur de dev
+    // et celui de la suite publient chacun chez lui.
+    writeRuntimeState(cwd, { pid: process.pid, ports: [5151] });
+    const saved = process.env.NF_RUNTIME_STATE_DIR;
+    process.env.NF_RUNTIME_STATE_DIR = env.NF_RUNTIME_STATE_DIR;
+    try {
+      assert.strictEqual(readRuntimeState(cwd), null);
+      writeRuntimeState(cwd, { pid: process.pid, ports: [6000] });
+      assert.deepStrictEqual(readRuntimeState(cwd)?.ports, [6000]);
+    } finally {
+      if (saved === undefined) delete process.env.NF_RUNTIME_STATE_DIR;
+      else process.env.NF_RUNTIME_STATE_DIR = saved;
+    }
+    assert.deepStrictEqual(readRuntimeState(cwd)?.ports, [5151]);
   });
 
   it("launchPorts sans déclaration : la même source que status et stop", () => {
