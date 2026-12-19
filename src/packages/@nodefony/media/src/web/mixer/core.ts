@@ -142,10 +142,25 @@ export interface IMixerCoreHost<F extends ICoreImage> {
   fault(id: string, fault: Fault): void;
 }
 
+/**
+ * Le frame sync d'une source (ADR D18, « La voir ») : ce que le cœur a fait
+ * de ses images depuis son entrée.
+ */
+export interface IMixerSourceStats {
+  /** Images reçues. */
+  readonly received: number;
+  /** Images remplacées par la suivante avant d'être vues (la source va plus vite que la grille). */
+  readonly unseen: number;
+  /** Cases de l'antenne comblées par la dernière image, elle à l'antenne (la source va moins vite). */
+  readonly repeated: number;
+}
+
 /** Ce que le cœur a fait depuis son départ. */
 export interface IMixerCoreStats {
   /** Images reçues, par source. */
   readonly received: Readonly<Record<string, number>>;
+  /** Le frame sync de chaque source présente. */
+  readonly sources: Readonly<Record<string, IMixerSourceStats>>;
   /** Images fermées sans être vues : remplacées avant le dessin, ou arrivées le cœur arrêté. */
   readonly unseen: number;
   /** Images de sources hors écran envoyées au GPU pour garder leur texture fraîche. */
@@ -207,6 +222,10 @@ interface ISlot<F> {
   lastAt: number;
   /** Images reçues. */
   received: number;
+  /** Images remplacées avant d'être vues. */
+  unseen: number;
+  /** Cases comblées par sa dernière image, elle à l'antenne. */
+  repeated: number;
   /** Dernier envoi au rendu principal d'une image hors de l'antenne (ms). */
   warmAt: number;
 }
@@ -395,17 +414,18 @@ export function createMixerCore<F extends ICoreImage>(
     // dernière image dessinée, et une source immobile (la mire) ne lui
     // arrive jamais.
     let fresh = false;
-    if (img !== null) {
-      const slot = slots.get(sw.program ?? "");
-      if (slot !== undefined) {
-        fresh = !slot.out;
-        slot.out = true;
-      }
+    const slot = slots.get(sw.program ?? "");
+    if (img !== null && slot !== undefined) {
+      fresh = !slot.out;
+      slot.out = true;
     }
     if (fresh) {
       direct++;
       dirty = false;
-    } else repeated++;
+    } else {
+      repeated++;
+      if (slot !== undefined) slot.repeated++;
+    }
     host.output(stamp, img, !fresh);
   };
 
@@ -562,6 +582,8 @@ export function createMixerCore<F extends ICoreImage>(
         out: false,
         lastAt: -Infinity,
         received: 0,
+        unseen: 0,
+        repeated: 0,
         warmAt: -Infinity,
       });
       // Surveillée dès son entrée : une source qui ne donne jamais d'image est en défaut.
@@ -621,7 +643,10 @@ export function createMixerCore<F extends ICoreImage>(
       }
       if (slot.pending !== null) {
         // Sortie en passage direct, elle a été vue.
-        if (!slot.out) unseen++;
+        if (!slot.out) {
+          unseen++;
+          slot.unseen++;
+        }
         slot.pending.close();
       }
       slot.pending = image;
@@ -707,9 +732,18 @@ export function createMixerCore<F extends ICoreImage>(
     },
     get stats() {
       const received: Record<string, number> = {};
-      for (const [id, slot] of slots) received[id] = slot.received;
+      const sources: Record<string, IMixerSourceStats> = {};
+      for (const [id, slot] of slots) {
+        received[id] = slot.received;
+        sources[id] = {
+          received: slot.received,
+          unseen: slot.unseen,
+          repeated: slot.repeated,
+        };
+      }
       return {
         received,
+        sources,
         unseen,
         warmed,
         direct,

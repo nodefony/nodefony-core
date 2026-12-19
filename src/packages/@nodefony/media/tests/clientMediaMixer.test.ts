@@ -1058,6 +1058,30 @@ describe("mélangeur — une antenne sort sa cadence (cases comblées, sortie lu
     expect(b.repeats.filter((t) => t > 200)).toEqual([]);
   });
 
+  it("le frame sync par source : une source lente à l'antenne porte ses cases comblées", () => {
+    const { b } = feed(10, 5000);
+    const s = b.core.stats.sources.s;
+    expect(s?.received).toBe(b.core.stats.received.s);
+    expect(s?.repeated).toBeGreaterThan(0);
+    // Seule à l'antenne : toutes les cases comblées sont les siennes.
+    expect(s?.repeated).toBe(b.core.stats.repeated);
+    expect(s?.unseen).toBe(b.core.stats.unseen);
+  });
+
+  it("le frame sync par source : une source plus rapide que la grille perd des images, comptées chez elle", () => {
+    const { b } = feed(50, 3000);
+    const s = b.core.stats.sources.s;
+    expect(s?.unseen).toBeGreaterThan(0);
+    expect(s?.unseen).toBe(b.core.stats.unseen);
+    expect(s?.repeated).toBe(0);
+  });
+
+  it("le frame sync par source : une source retirée n'est plus dans les stats", () => {
+    const { b } = feed(10, 1000);
+    b.core.remove("s");
+    expect(b.core.stats.sources).toEqual({});
+  });
+
   it("personne ne lit la sortie : rien de répété (la source seule)", () => {
     const { b } = feed(2, 5000, false);
     expect(b.core.stats.repeated).toBe(0);
