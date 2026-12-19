@@ -243,7 +243,8 @@ const ZONES: {
       ),
     inside: ["web/spatial", "model"],
     // La fenêtre de placement est une entrée à part : le rendu ne la tire pas.
-    outside: ["web/spatial/ui"],
+    // Les filtres du décodeur (D22) non plus : l'application les charge.
+    outside: ["web/spatial/ui", "web/spatial/ku100"],
   },
   {
     // La fenêtre de placement : la géométrie pure du modèle, et rien d'autre
@@ -697,6 +698,10 @@ describe(
       // La géométrie sert aussi sans DOM : un serveur vérifie une scène.
       expect(spatial.vbapGains(90, "7.1")[7]).toBeCloseTo(1, 12);
       expect(typeof ui.createPlacementController).toBe("function");
+      // Les filtres du décodeur binaural se déballent sans DOM (`atob`).
+      const { KU100 } = await import("../src/web/spatial/ku100");
+      expect(KU100.left.length).toBe(16);
+      expect(KU100.right[15]?.length).toBe(256);
       // La géométrie de la fenêtre aussi : un texte de position sans DOM.
       expect(
         ui.placementText(
@@ -822,6 +827,7 @@ const ENTRY_FILES = [
   "web/video/index.ts",
   "web/spatial/index.ts",
   "web/spatial/ui/index.ts",
+  "web/spatial/ku100.ts",
   "web/player/index.ts",
   "web/player/element/index.ts",
   "web/capture/index.ts",

@@ -56,8 +56,38 @@ export interface ISourcePosition {
 
 /** Distance de référence, en m : à cette distance (et en deçà), gain 1. */
 export const REFERENCE_DISTANCE_M = 1;
-/** Plus basse élévation que rend la base HRTF des navigateurs (IRCAM : −45°). */
-export const HRTF_MIN_ELEVATION = -45;
+/**
+ * Ordre de l'ambisonie du mode casque (ADR D22) : 3, soit (3 + 1)² = 16
+ * canaux, au format AmbiX — ordre ACN, normalisation SN3D, sans phase de
+ * Condon-Shortley (Nachbar, Zotter, Deleflie, Sontacchi, « AmbiX – A
+ * Suggested Ambisonics Format », Ambisonics Symposium 2011).
+ */
+export const AMBISONIC_ORDER = 3;
+/**
+ * Un décodeur binaural FIXE (D22) : pour chaque canal ambisonique (ACN,
+ * SN3D) un filtre par oreille, que le moteur convolue (`ConvolverNode`). Des
+ * données seules : celles de la tête KU100 vivent dans
+ * `media/web/spatial/ku100` ; tout autre jeu de même forme les remplace.
+ */
+export interface IBinauralFilters {
+  /**
+   * Ordre ambisonique du décodeur : (N + 1)² filtres par oreille. L'encodeur,
+   * lui, est toujours d'ordre {@link AMBISONIC_ORDER} ; un décodeur d'ordre
+   * plus bas ne lit que les premiers canaux du bus.
+   */
+  readonly order: 1 | 2 | 3;
+  /** Fréquence des filtres, en Hz ; un contexte à une autre fréquence les rééchantillonne. */
+  readonly rate: number;
+  /** Oreille gauche, un filtre par canal ACN (tous de même longueur). */
+  readonly left: readonly Float32Array[];
+  /** Oreille droite, idem. */
+  readonly right: readonly Float32Array[];
+}
+/** Canaux directs du bus casque, devant les canaux ambisoniques : une stéréo non placée. */
+export const HEADPHONE_DIRECT = 2;
+/** Canaux du bus casque (D22) : 2 directs, puis les 16 de l'ambisonie. */
+export const HEADPHONE_BUS_CHANNELS =
+  HEADPHONE_DIRECT + (AMBISONIC_ORDER + 1) ** 2;
 /**
  * Largeur par défaut d'une tranche STÉRÉO placée, en degrés : ses deux canaux
  * sont posés à `azimut ± largeur/2` — 60°, l'ouverture de la paire avant.
@@ -206,6 +236,14 @@ export function modeChannels(mode: ListeningMode): number {
 }
 
 /**
+ * Nombre de canaux des bus d'un mode : ceux de la sortie, sauf au casque —
+ * {@link HEADPHONE_BUS_CHANNELS}, décodés une fois à la sortie (D22).
+ */
+export function busChannels(mode: ListeningMode): number {
+  return mode.mode === "hrtf" ? HEADPHONE_BUS_CHANNELS : modeChannels(mode);
+}
+
+/**
  * La sortie peut-elle porter ce mode ? `maxChannelCount` vient de la
  * destination. Lève {@link SpatialError} (`channels`) sinon : aucun repli
  * silencieux, le repli est une décision de l'application (D14).
@@ -309,9 +347,74 @@ export function distanceGain(
   return reference / distance;
 }
 
-/** Élévation que rend le mode casque : bornée à la base HRTF (−45° … +90°). */
-export function hrtfElevation(elevation: number): number {
-  return bounded(elevation, HRTF_MIN_ELEVATION, 90, 0);
+/**
+ * Les normalisations SN3D jusqu'à l'ordre {@link AMBISONIC_ORDER}, rangées à
+ * `n² + n + m` (`m ≥ 0`) : √((2 − δ_m) (n − m)! / (n + m)!). Calculées une
+ * fois au chargement : le chemin chaud ne les refait pas.
+ */
+const SN3D = new Float64Array((AMBISONIC_ORDER + 1) ** 2);
+for (let n = 0; n <= AMBISONIC_ORDER; n++)
+  for (let m = 0; m <= n; m++) {
+    let ratio = 1;
+    for (let i = n - m + 1; i <= n + m; i++) ratio /= i;
+    SN3D[n * n + n + m] = Math.sqrt((m === 0 ? 1 : 2) * ratio);
+  }
+
+/**
+ * Les harmoniques sphériques réelles d'une direction de la LIB (degrés,
+ * azimut positif à droite), jusqu'à l'ordre `order` (borné à
+ * {@link AMBISONIC_ORDER}), au format AmbiX (ACN, SN3D, sans Condon-Shortley) :
+ * `out[n² + n + m]`, les `m < 0` en sinus. Récurrence des fonctions de
+ * Legendre associées, et des multiples de l'azimut (quatre appels
+ * trigonométriques en tout) ; rien d'alloué (chemin chaud de l'encodeur).
+ * Aux pôles (±90°), `cos` vaut exactement 0 : aucune courbe de gains à
+ * 10⁻¹⁷ n'est programmée pour rien.
+ */
+export function sphericalHarmonics(
+  order: number,
+  azimuth: number,
+  elevation: number,
+  out: Float32Array | Float64Array,
+): void {
+  const top = Math.min(order, AMBISONIC_ORDER);
+  // AmbiX compte l'azimut positif à GAUCHE.
+  const a = -azimuth * RAD;
+  const c1 = Math.cos(a);
+  const s1 = Math.sin(a);
+  const x = Math.sin(elevation * RAD);
+  const c =
+    elevation === 90 || elevation === -90 ? 0 : Math.cos(elevation * RAD);
+  // cos(m·a), sin(m·a) ; P_m^m sans Condon-Shortley.
+  let cm = 1;
+  let sm = 0;
+  let pmm = 1;
+  for (let m = 0; m <= top; m++) {
+    if (m > 0) {
+      pmm *= (2 * m - 1) * c;
+      const t = cm * c1 - sm * s1;
+      sm = sm * c1 + cm * s1;
+      cm = t;
+    }
+    let prev = 0;
+    let cur = pmm;
+    for (let n = m; n <= top; n++) {
+      let p = pmm;
+      if (n === m + 1) p = x * (2 * m + 1) * pmm;
+      else if (n > m + 1)
+        p = ((2 * n - 1) * x * cur - (n + m - 1) * prev) / (n - m);
+      if (n > m) {
+        prev = cur;
+        cur = p;
+      }
+      const at = n * n + n;
+      const v = (SN3D[at + m] ?? 0) * p;
+      if (m === 0) out[at] = v;
+      else {
+        out[at + m] = v * cm;
+        out[at - m] = v * sm;
+      }
+    }
+  }
 }
 
 /** Les enceintes de placement (ni LFE, ni en hauteur), triées par azimut croissant. */
@@ -564,8 +667,9 @@ export interface IMatrixOptions {
 }
 
 /**
- * Une source multicanale au casque (ADR D21, point 5) : `virtual`, un HRTF
- * par canal à l'angle de son enceinte (le défaut, décidé par l'auteur) ;
+ * Une source multicanale au casque (ADR D21, point 5) : `virtual`, chaque
+ * canal encodé à l'angle de son enceinte puis rendu par le décodeur binaural
+ * (D22 ; le défaut, décidé par l'auteur) ;
  * `downmix`, la descente stéréo (`downmixMatrix`), sans filtre de tête.
  */
 export type HeadphonesRender = "virtual" | "downmix";

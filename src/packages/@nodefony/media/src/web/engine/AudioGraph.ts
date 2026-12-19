@@ -23,7 +23,7 @@
 import { MediaPolicyError } from "../../model/policy";
 import type { ChannelLayout, Gain, SourceKind } from "../../model/types";
 import { RAMP_TAU_S, dbToGain } from "../../model/units";
-import { rampAt, rampTo } from "./Ramp";
+import { holdAt, rampAt, rampTo } from "./Ramp";
 
 /**
  * Comment un `<audio>`/`<video>` est nourri, tel que le lecteur le nomme :
@@ -198,6 +198,13 @@ export interface IConnectOptions {
   gainDb?: Gain;
   /** Câble fixe : branché d'un coup, sans `GainNode` (une source vers SA tranche). */
   fixed?: boolean;
+  /**
+   * Le câble va à zéro (ou y reste), puis monte après `delayS` secondes du
+   * moteur (programmé dans le moteur : rien ne dépend d'un minuteur). La moitié montante d'un fondu
+   * croisé qui attend le fond d'un creux : ce que porte encore la sortie
+   * avant ce fond n'y passe pas. Sans effet sur un câble fixe.
+   */
+  delayS?: number;
 }
 
 export interface IConnection {
@@ -813,7 +820,22 @@ export function createAudioGraph(
       w.timer = null;
       w.live = true;
       w.gainDb = opts.gainDb ?? w.gainDb;
-      if (w.node !== null) rampTo(ctx, w.node.gain, dbToGain(w.gainDb));
+      if (w.node !== null) {
+        const level = dbToGain(w.gainDb);
+        const delay = opts.delayS ?? 0;
+        if (delay > 0) {
+          // Tenu maintenant, à zéro au fond (en ligne droite : un câble neuf
+          // ou éteint y est déjà, un câble encore en fondu y descend), puis
+          // la montée. Pas de `setTargetAtTime` vers 0 suivi d'un autre
+          // événement : node-web-audio-api 2.2.0 en rend des valeurs fausses
+          // quand la valeur de départ est déjà 0 (−1747, mesuré).
+          const p = w.node.gain;
+          const t = ctx.currentTime;
+          holdAt(p, t);
+          p.linearRampToValueAtTime(0, t + delay);
+          p.setTargetAtTime(level, t + delay, RAMP_TAU_S);
+        } else rampTo(ctx, w.node.gain, level);
+      }
       return {
         from: from.id,
         to: to.id,

@@ -11,4 +11,6 @@
  */
 export * from "../../model/spatial";
 export * from "./Spatializer";
+export { binauralFiltersAt, createBinauralDecoder } from "./Binaural";
+export type { IBinauralDecoder } from "./Binaural";
 export * from "./ConsolePlacement";

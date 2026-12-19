@@ -4634,7 +4634,7 @@ au-delà du 5.1 retombe sur `"discrete"`, D14).
 Maquette : `maquettes/tranche-multicanale.html` (ce n'est pas une
 spécification : la référence reste `ConsoleStrip.svelte`).
 
-### D22 — Le rendu binaural de la lib : une scène ambisonique, un décodeur fixe [option C, ordre 3, validée par l'auteur le 2026-12-19 ; étape 1 (banc) faite le même jour ; première écoute favorable, écoute de référence au DT 770 à faire]
+### D22 — Le rendu binaural de la lib : une scène ambisonique, un décodeur fixe [option C, ordre 3, décodeur complet, validée par l'auteur le 2026-12-19 ; étape 1 (banc) faite et écoutée (DT 770 : « […] », sans clic) ; étape 2 faite et relue par Fable : bus ambisonique à 18 canaux, module `ku100`, application branchée]
 
 **Le problème, mesuré.** Au casque, la lib rend aujourd'hui chaque source
 (voix placée, enceinte virtuelle d'une tranche 5.1/7.1, D21) par un
@@ -4642,6 +4642,7 @@ spécification : la référence reste `ConsoleStrip.svelte`).
 voix, tourner une scène), il claque : dérivée seconde × 48 à 97 à 250 Hz,
 quelle que soit la vitesse. La cause est lue dans le code, et c'est la même
 dans Chromium, WebKit et Gecko, qui partagent un algorithme de 2010 :
+
 - position lue une fois par bloc de 128 ;
 - noyau arrondi à la case la plus proche ;
 - un seul fondu linéaire de 43 ms à la fois, les positions reçues pendant ce
@@ -4654,6 +4655,7 @@ mouvement ; elle le fixe en k-rate. Mozilla a le même défaut en ticket depuis
 2013 (924291).
 
 Deux contournements ont été mesurés et ne suffisent pas :
+
 - **deux `PannerNode` immobiles en fondu** : plus de clic, mais deux HRIR
   complètes sommées font un peigne, soit 4,5 dB de creux à 8 kHz pour un pas
   de 5° et 15 dB pour 15° ;
@@ -4671,13 +4673,13 @@ méthodes, jeux de réponses et licences, coûts).
 **Les options comparées** (coûts mesurés dans Chrome, hors ligne, en % d'un
 cœur, 18 sources : 11 voix et une scène 7.1).
 
-| | Clics en mouvement | Coloration | Coût fixe / en mouvement | Fil principal pendant un geste | Même rendu partout |
-|---|---|---|---|---|---|
-| A. `PannerNode` (aujourd'hui) | oui (× 48–97) | celle des données du moteur | 1,9 / **14,7** | non | **non** |
-| A'. Deux `PannerNode` en fondu | non | **peigne** pendant le fondu (jusqu'à 15 dB) | ≈ 3,7 (calculé : deux fois A fixe) | un fondu par pas | non |
-| B. HRIR directe par source, retard a-rate (`DelayNode`), filtres à phase minimale, paire de convolveurs en fondu | non (à vérifier) | interpolation de filtres alignés : faible | 4,2 / 8,5 | **un tampon neuf par pas** (allocation, fil principal) | oui |
-| B'. Même chose en `AudioWorklet` | non | idem, interpolation fine | à mesurer (JS ou WASM) | non | oui |
-| **C. Ambisonie d'ordre 3, décodeur binaural fixe (MagLS)** | **non, par construction** | flou et coloration propres à l'ordre 3, fixes | **5,3 / 6,5** | **non** | **oui** |
+|                                                                                                                  | Clics en mouvement        | Coloration                                    | Coût fixe / en mouvement           | Fil principal pendant un geste                         | Même rendu partout |
+| ---------------------------------------------------------------------------------------------------------------- | ------------------------- | --------------------------------------------- | ---------------------------------- | ------------------------------------------------------ | ------------------ |
+| A. `PannerNode` (aujourd'hui)                                                                                    | oui (× 48–97)             | celle des données du moteur                   | 1,9 / **14,7**                     | non                                                    | **non**            |
+| A'. Deux `PannerNode` en fondu                                                                                   | non                       | **peigne** pendant le fondu (jusqu'à 15 dB)   | ≈ 3,7 (calculé : deux fois A fixe) | un fondu par pas                                       | non                |
+| B. HRIR directe par source, retard a-rate (`DelayNode`), filtres à phase minimale, paire de convolveurs en fondu | non (à vérifier)          | interpolation de filtres alignés : faible     | 4,2 / 8,5                          | **un tampon neuf par pas** (allocation, fil principal) | oui                |
+| B'. Même chose en `AudioWorklet`                                                                                 | non                       | idem, interpolation fine                      | à mesurer (JS ou WASM)             | non                                                    | oui                |
+| **C. Ambisonie d'ordre 3, décodeur binaural fixe (MagLS)**                                                       | **non, par construction** | flou et coloration propres à l'ordre 3, fixes | **5,3 / 6,5**                      | **non**                                                | **oui**            |
 
 **Décision proposée : C.**
 
@@ -4718,6 +4720,7 @@ cœur, 18 sources : 11 voix et une scène 7.1).
      pour la voix de face.
 
 **Pourquoi C plutôt que B.**
+
 - C est sans clic par construction, là où B l'est seulement s'il est bien fait.
 - Le coût de C ne dépend ni du nombre de sources ni du mouvement. Le pire cas
   est ce qui compte en temps réel : C en rotation coûte 6,5 % pour 18
@@ -4733,6 +4736,7 @@ qu'avec sa HRIR exacte, surtout dans l'aigu. MagLS réduit la coloration, pas
 le flou. Ce prix est mesuré à l'étape 1, avant toute ligne de la lib.
 
 **Étapes.**
+
 1. **Banc, sans code de lib.**
    - Script de calcul des filtres MagLS depuis SADIE II.
    - Comparaison hors ligne avec la HRIR directe, aux angles des enceintes
@@ -4762,6 +4766,7 @@ le flou. Ce prix est mesuré à l'étape 1, avant toute ligne de la lib.
 SADIE II v2-2, `D1.zip` de Zenodo, hors dépôt). Décodeur MagLS d'ordre 3,
 coupure 2 kHz, calculé depuis les 9201 directions de la KU100 à 48 kHz
 (quadrature par anneaux, Σ poids = 4π à 10⁻⁵), 256 prises :
+
 - **Un piège, corrigé** : au-dessus de la coupure, MagLS fige la phase. Sans
   précaution, l'aigu tombe alors avant l'instant zéro, et 73 % de l'énergie
   des filtres sort des 256 prises. Le retard d'arrivée commun (première
@@ -4793,29 +4798,112 @@ coupure 2 kHz, calculé depuis les 9201 directions de la KU100 à 48 kHz
 - **Coût** (Chrome hors ligne, % d'un cœur, 18 sources), immobiles puis en
   mouvement :
 
-  | Rendu | Immobiles | En mouvement |
-  |---|---|---|
-  | `PannerNode` | 2,0 % | 18,3 % |
-  | C complet, `GainNode` | 7,0 % | 8,6 % |
-  | C symétrique, `GainNode` | 6,4 % | 8,5 % |
-  | C, encodeur en `AudioWorklet` | 10,2–13,1 % | 10,9–11,9 % |
+  | Rendu                         | Immobiles   | En mouvement |
+  | ----------------------------- | ----------- | ------------ |
+  | `PannerNode`                  | 2,0 %       | 18,3 %       |
+  | C complet, `GainNode`         | 7,0 %       | 8,6 %        |
+  | C symétrique, `GainNode`      | 6,4 %       | 8,5 %        |
+  | C, encodeur en `AudioWorklet` | 10,2–13,1 % | 10,9–11,9 %  |
 
   L'encodeur en `AudioWorklet` coûte **plus** que 16 `GainNode` par source :
   il est écarté.
+
 - **Écoute** : les fichiers A / C / REF (la HRIR mesurée, immobile) sont
   dans `~/.cache/nodefony-media/ecoute-binaural/index.html` (`BINAURAL_LISTEN=1`),
   au même niveau efficace : voix de face, voix qui tourne, table ronde à
   5 voix, chaque enceinte du 7.1, scène 7.1 qui tourne.
 - **Première écoute de l'auteur** (2026-12-19, casque Bluetooth grand public,
   pas une écoute de référence) : C « […] »
-  que A. L'écoute de référence se fera au casque fermé DT 770, avant de
-  livrer l'étape 2.
+  que A. Écoute de référence au casque fermé DT 770, le même jour : « […] », sans clic.
+- **Tranché par l'auteur le 2026-12-19** : décodeur complet ; en mode
+  casque, les bus de la console passent à 18 canaux (2 directs + 16
+  ambisoniques, ACN/SN3D) et un seul décodeur se pose à la sortie du master ;
+  les filtres vivent dans un module de données à part,
+  `#media/web/spatial/ku100`, chargé par l'application (la lib accepte tout
+  décodeur).
+- **Les suites, tranchées par l'auteur le 2026-12-19** (« […] ») :
+  1. filtres en entiers 16 bits si le banc ne mesure aucun écart avec les
+     flottants (sinon flottants 32 bits) ;
+  2. l'application charge `ku100` au premier passage en mode casque
+     (`import()`), pas au chargement de la page ;
+  3. mode casque sans décodeur fourni : refus codé (`SpatialError`), ni
+     repli stéréo silencieux, ni retour au `PannerNode` ;
+  4. un seul jeu de filtres à 48 kHz, rééchantillonné par la lib une fois
+     pour un contexte à une autre fréquence (vérifié au banc contre le jeu
+     calculé à 44,1 kHz) ;
+  5. vumètres : le master se mesure après le décodeur (G/D exacts) ; un
+     sous-groupe en mode casque montre deux colonnes approchées (directs +
+     canal omnidirectionnel), pour le niveau et l'écrêtage seulement ;
+  6. sorties en flux et enregistrement : le rendu stéréo parallèle (jumeau)
+     comme aujourd'hui ; un choix par sortie relève du chantier des sorties ;
+  7. `createSpatializer` seul : une option `decoder` ; avec elle, il sort
+     en stéréo ; sans elle, en mode casque, les 18 canaux du bus ;
+  8. l'élévation n'est plus bornée à −45° au casque (toute la sphère) ;
+  9. la rampe d'entrée de l'étage casque disparaît si le test sans clic
+     (D5) passe sans elle ;
+  10. budgets mesurés après le code et soumis à l'auteur ;
+  11. la référence de SADIE II, vérifiée à la source, va dans l'en-tête de
+      `ku100` et dans un fichier `NOTICE`.
+  12. l'application donne le décodeur avec le mode :
+      `console.listen({ mode: "hrtf" }, { decoder })` (même forme que
+      l'option `decoder` de `createSpatializer`) ; casque sans décodeur :
+      refus codé, rien ne change. API non figée avant la migration.
+  13. étape 3 : dans l'application, le bouton « Casque » devient
+      « Binaural », avec un bouton d'information (i) qui explique
+      précisément le rendu (ce qu'il fait, la tête KU100, le casque
+      requis, la musique laissée en balance, le décodeur remplaçable).
+- **Relecture de Fable (2026-12-19)** : tous les choix validés, aucun défaut
+  bloquant. Tranché par l'auteur ensuite (« […] ») : 14. `listen({ mode: "hrtf" })` sans `decoder` reprend le décodeur en
+  service (un choix explicite déjà fait, pas un repli) ; sans décodeur en
+  service, le refus codé reste ; 15. l'écart de gain gauche/droite de SADIE dans le grave (+0,2 dB de 125 Hz
+  à 2 kHz, de face) se mesure au banc ; s'il vient de la chaîne de
+  mesure, les deux oreilles sont égalisées avant le calcul du décodeur
+  (le décodeur reste complet) ; 16. le mode `"hrtf"` de la lib devient `"binaural"`, dans un commit à
+  part, après l'étape 2 et avant la migration.
+- **Contraintes du bus casque** (relevées par Fable) : seul du linéaire
+  identique sur tous les canaux (fader, mute) vit sur un bus à 18 canaux ;
+  un limiteur ou un compresseur de master se pose APRÈS le décodeur
+  (`DynamicsCompressorNode` plafonne d'ailleurs à 2 canaux). L'encodeur
+  est toujours d'ordre 3 ; seul le décodeur porte l'ordre (1 à 3). Le
+  chemin ambisonique a 1,27 ms de retard de groupe, le chemin direct aucun :
+  un même signal par les deux (un auxiliaire « sec » renvoyé avec sa voix
+  placée) ferait un peigne (≈ 394 Hz) — à éviter.
+- **Mesures de l'étape 2 (2026-12-19)** :
+  - temps réel (banc Chrome `clientMediaSpatialChrome`, une place par
+    quantum, `playback` puis `interactive`) : une voix (16 gains), 209 et
+    483 places, 67 et 50 µs chacune sur le fil principal ; une scène 7.1 qui
+    tourne (7 × 16 gains, le pire geste de la console), 216 et 485 places,
+    280 µs chacune ; aucune refusée, la dernière atteinte ; les seuls sauts
+    sont le verrou de Chromium (un quantum figé) — vérifié avec une seule
+    source non nulle. Le repli proposé par Fable (encodeurs fixes et
+    rotation par `ConstantSourceNode`) n'est pas nécessaire ;
+  - passage casque → 7.1 : le câble du nouveau rendu ne monte qu'au fond du
+    creux (`graph.connect(…, { delayS })`, programmé dans le moteur) ;
+    avant, W et Y du bus fuyaient dans le centre et le LFE à −36,6 dBFS
+    (−18 dB sous le signal) ; après, sous −100 dB ;
+  - le moteur de test (node-web-audio-api 2.2.0) rend des valeurs fausses
+    pour un `setTargetAtTime` qui part déjà de sa cible suivi d'un autre
+    événement (−1747 au lieu de 0, mesuré) : le câble retardé est tenu, mené
+    à zéro en ligne droite, puis monte (`setTargetAtTime`) ;
+  - rééchantillonnage (44,1 et 96 kHz) : la réponse de l'oreille décodée
+    reste à 0,008 et 0,020 dB du jeu à 48 kHz au pire tiers d'octave (0,08 dB
+    au pire point au-dessus de −20 dB). Le filtre reste causal et aligné (le
+    même retard à toute fréquence) : l'oscillation de l'interpolation avant
+    t = 0 est perdue (la tête des filtres est à −38 dB). La garder donnerait
+    0,002 dB, au prix de 0,33 ms de retard en plus hors 48 kHz. **Tranché par
+    l'auteur (2026-12-19) : garder l'actuel** — le même retard à toute
+    fréquence (la compensation du lip-sync des sorties en dépend).
+- **Budgets (accord de l'auteur, 2026-12-19)** : `web/spatial` 6,5 → 7,5 Ko
+  (7,20 mesurés : encodeur ambisonique, décodeur) ; `web` 25,5 → 26 Ko
+  (25,65 : câble retardé du graphe, décodeur dans la console) ; entrée
+  nouvelle `web/spatial/ku100` à 17,5 Ko (17,3 : les données du décodeur).
 - **Reste à trancher par l'auteur, après écoute** :
   - le décodeur **complet** (de face, 1,8 dB au pire au lieu de 3,8) ou
     **symétrique** (moitié moins de convolutions, 0,6 point de cœur de moins) ;
   - la coupure (1,5 kHz mesuré : à peu près la même chose).
 
 **Critères de test.** Hors ligne :
+
 - encodage puis décodage d'une source à l'angle d'une mesure de SADIE : écart
   à la HRIR mesurée sous le seuil fixé à l'étape 1 ;
 - rotation de 0° identique à l'absence de rotation ; de 360°, identique à 0° ;
@@ -4826,6 +4914,7 @@ coupure 2 kHz, calculé depuis les 9201 directions de la KU100 à 48 kHz
 - aucune allocation pendant un geste.
 
 **Écarté** :
+
 - **garder le `PannerNode`** : il claque, et c'est le même code dans les trois
   moteurs ;
 - **le fondu de deux `PannerNode`** : le peigne ;

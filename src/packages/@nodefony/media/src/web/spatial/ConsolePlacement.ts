@@ -14,7 +14,9 @@
  *  - `pan` : la place en balance — en mode stéréo, et pour une musique au
  *    casque : `sin(azimut)` et la distance. La balance de la tranche reste
  *    au centre (D14, 3b) : PFL, AFL et envois ne voient pas la place ;
- *  - `hrtf` : une voix au casque ({@link createSpatializer}) ;
+ *  - `hrtf` : une voix au casque ({@link createSpatializer}), encodée sur le
+ *    bus casque (18 canaux, D22) que le décodeur du master rend aux oreilles
+ *    ({@link consolePlacement.decoder}) ;
  *  - `place` : VBAP sur les enceintes ({@link createSpatializer}) ;
  *  - `front`, `matrix`, `all` : la diffusion d'une stéréo `music`
  *    ({@link createDiffusion}) ;
@@ -35,13 +37,18 @@ import {
   distanceGain,
   layoutChannels,
   modeChannels,
+  busChannels,
   assertChannels,
+  HEADPHONE_BUS_CHANNELS,
+  HEADPHONE_DIRECT,
+  SpatialError,
   nextPosition,
   stereoPair,
   stereoPan,
   FRONT,
 } from "../../model/spatial";
 import type {
+  IBinauralFilters,
   IMatrixOptions,
   IPlacementSpec,
   ISourcePosition,
@@ -51,6 +58,7 @@ import type {
 } from "../../model/spatial";
 import type { SourceKind } from "../../model/types";
 import { RAMP_TAU_S } from "../../model/units";
+import { createBinauralDecoder } from "./Binaural";
 import { createDiffusion, createSpatializer } from "./Spatializer";
 
 /** Un étage de nœuds : une entrée, une sortie. */
@@ -181,8 +189,8 @@ export function createDiscrete(
 /**
  * La SCÈNE d'une source multicanale, qui tourne (D21, points 5 et 10) :
  * chaque canal principal est un point à l'angle de son enceinte plus la
- * rotation — VBAP sur les enceintes, un `PannerNode` HRTF par canal au
- * casque (les enceintes virtuelles). Le glissement est celui de
+ * rotation — VBAP sur les enceintes, l'encodeur ambisonique au casque
+ * (les enceintes virtuelles, rendues par le décodeur du master, D22). Le glissement est celui de
  * {@link createSpatializer} (D14 : la puissance reste constante pendant le
  * trajet ; rien d'alloué par geste). Le LFE ne tourne pas : au LFE du mode
  * par un câble nu, omis au casque (comme dans la descente §4.5).
@@ -214,11 +222,6 @@ export function createScene(
       : undefined;
   if (lfe !== undefined && to !== undefined)
     split.connect(s.output, lfe.channel, to.channel);
-  // Le HRTF a une latence : l'entrée monte en rampe (comme l'étage `hrtf`).
-  if (mode.mode === "hrtf") {
-    input.gain.value = 0;
-    ramp(ctx, input.gain, 1);
-  }
   // La console ne lui donne qu'un azimut (distance de référence, au plan) :
   // la place passe telle quelle, sans objet alloué.
   return stage(input, s.output, [input, split, gather, s], (p) => s.place(p));
@@ -251,14 +254,22 @@ export function meterChannels(
   from: AudioNode,
   mode: ListeningMode | number,
 ): IChannelMeters {
+  // Un bus casque (D22) : deux colonnes APPROCHÉES, chaque direct plus le
+  // canal omnidirectionnel (W) — le niveau et l'écrêtage, pas la place ; le
+  // master se mesure, lui, après le décodeur (un nombre : 2).
+  const ambisonic = typeof mode !== "number" && mode.mode === "hrtf";
   const count = typeof mode === "number" ? mode : modeChannels(mode);
-  const split = ctx.createChannelSplitter(count);
+  const split = ctx.createChannelSplitter(
+    ambisonic ? HEADPHONE_BUS_CHANNELS : count,
+  );
   from.connect(split);
   const taps: AudioNode[] = [];
   const slots: IPeakSlot[] = [];
   for (let c = 0; c < count; c++) {
     const g = passage(ctx, 1);
     split.connect(g, c);
+    // W, le premier canal ambisonique, après les directs.
+    if (ambisonic) split.connect(g, HEADPHONE_DIRECT);
     taps.push(g);
     slots.push(bank.attach(g));
   }
@@ -308,10 +319,36 @@ function ramp(ctx: BaseAudioContext, p: AudioParam, v: number): void {
  * sont pures ou fabriquent des nœuds ; aucune ne garde d'état.
  */
 export const consolePlacement = {
-  /** Canaux du mode, disposition vérifiée ; `SpatialError` `channels` si la sortie n'en a pas assez. */
+  /**
+   * Canaux des BUS du mode (au casque, le bus de D22 : 18), disposition
+   * vérifiée ; `SpatialError` `channels` si la sortie n'en a pas assez.
+   */
   channels(mode: ListeningMode, maxChannelCount: number): number {
     assertChannels(mode, maxChannelCount);
-    return modeChannels(mode);
+    return busChannels(mode);
+  },
+  /**
+   * Le décodeur du bus casque (D22), posé une fois derrière le master.
+   * `SpatialError` `option` si le jeu de filtres est mal formé.
+   */
+  decoder(
+    ctx: BaseAudioContext,
+    filters: IBinauralFilters | undefined,
+  ): IAudioStage {
+    if (filters === undefined)
+      throw new SpatialError(
+        "option",
+        "mode casque : décodeur binaural absent (`listen(mode, { decoder })`)",
+      );
+    // Un filtre a une mémoire : une entrée branchée d'un coup y lancerait un
+    // transitoire que le fondu de sa sortie n'efface pas (mesuré sous Node,
+    // stéréo → 7.1 → casque : dérivée seconde × 2,07 à 2,6 ms). L'entrée
+    // du décodeur monte donc en rampe (τ de D5) ; un étage de gains seuls
+    // n'en a pas besoin.
+    const d = createBinauralDecoder(ctx, filters);
+    d.input.gain.value = 0;
+    ramp(ctx, d.input.gain, 1);
+    return stage(d.input, d.output, [d]);
   },
   /** La balance d'un azimut : `sin(azimut)`, l'arrière replié sur l'avant. */
   pan: stereoPan,
@@ -411,16 +448,9 @@ export const consolePlacement = {
         channels: spec.channels,
         position,
       });
-      if (shape === "place")
-        return stage(s.input, s.output, [s], (p) => s.place(p));
-      // Le HRTF a une latence (un filtre de tête) : branché d'un coup, sa
-      // sortie démarrerait net APRÈS le début du fondu croisé (mesuré sous
-      // Node : dérivée seconde × 2,6). L'entrée monte donc en rampe.
-      const fade = passage(ctx, spec.channels);
-      fade.gain.value = 0;
-      ramp(ctx, fade.gain, 1);
-      fade.connect(s.input);
-      return stage(fade, s.output, [fade, s], (p) => s.place(p));
+      // Au casque, ni latence ni filtre ici (D22 : l'encodeur n'est que des
+      // gains) : l'étage entre par le fondu croisé de la console, sans rampe.
+      return stage(s.input, s.output, [s], (p) => s.place(p));
     }
     if (mode.mode !== "speakers" || spec.diffusion === null) return null;
     const d = createDiffusion(

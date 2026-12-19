@@ -355,13 +355,16 @@ describe("placement — clavier", () => {
     ).toBeNull();
   });
 
-  it("hauteur : au casque seulement (−45° … +90°), grisée ailleurs", () => {
+  it("hauteur : au casque seulement (−90° … +90°, toute la sphère : D22), grisée ailleurs", () => {
     expect(stepPlacement("up", at(0, 1, 0), "hrtf")).toEqual({ elevation: 5 });
     expect(stepPlacement("down", at(0, 1, 0), "hrtf")).toEqual({
       elevation: -5,
     });
     expect(stepPlacement("up", at(0, 1, 90), "hrtf")).toBeNull();
-    expect(stepPlacement("down", at(0, 1, -45), "hrtf")).toBeNull();
+    expect(stepPlacement("down", at(0, 1, -90), "hrtf")).toBeNull();
+    expect(stepPlacement("down", at(0, 1, -45), "hrtf")).toEqual({
+      elevation: -50,
+    });
     expect(stepPlacement("up", at(0, 1, 0), "speakers")).toBeNull();
     expect(stepPlacement("up", at(0, 1, 0), "stereo")).toBeNull();
   });
@@ -471,7 +474,7 @@ describe("placement — clavier", () => {
     expect(e("increaseLarge")).toEqual({ elevation: 15 });
     expect(e("decreaseLarge")).toEqual({ elevation: 0 });
     expect(e("max")).toEqual({ elevation: 90 });
-    expect(e("min")).toEqual({ elevation: -45 });
+    expect(e("min")).toEqual({ elevation: -90 });
     expect(e("increase", "speakers")).toBeNull();
     expect(e("max", "speakers")).toBeNull();
     expect(() =>
@@ -1907,7 +1910,7 @@ describe("PlacementController — gestes, clavier, ARIA", () => {
     const e = t.elevationEl.attrs;
     expect(e.get("aria-label")).toBe("Élévation");
     expect([e.get("aria-valuemin"), e.get("aria-valuemax")]).toEqual([
-      "-45",
+      "-90",
       "90",
     ]);
     expect(e.get("aria-valuetext")).toBe("10° au-dessus");

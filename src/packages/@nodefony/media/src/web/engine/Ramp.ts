@@ -35,6 +35,15 @@ export function rampAt(
   at: number,
   tau = RAMP_TAU_S,
 ): void {
+  holdAt(param, at);
+  param.setTargetAtTime(target, at, tau);
+}
+
+/**
+ * Fige `param` à l'instant `at` : la suite de son automatisation part de
+ * la valeur qu'il a alors.
+ */
+export function holdAt(param: AudioParam, at: number): void {
   // `cancelAndHoldAtTime` fige la valeur en cours ; sans lui (Firefox), on
   // repart de la valeur lue, ce qui revient au même à l'instant présent.
   if (typeof param.cancelAndHoldAtTime === "function")
@@ -43,5 +52,4 @@ export function rampAt(
     param.cancelScheduledValues(at);
     param.setValueAtTime(param.value, at);
   }
-  param.setTargetAtTime(target, at, tau);
 }

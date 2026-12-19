@@ -80,6 +80,9 @@ describe.skipIf(!runnable)(
       await chrome.evaluate(
         await bundleIife(entry("generate/index.ts"), "Generate"),
       );
+      await chrome.evaluate(
+        await bundleIife(entry("web/spatial/ku100.ts"), "Ku100"),
+      );
     }, 120_000);
 
     afterAll(async () => {
@@ -113,7 +116,7 @@ describe.skipIf(!runnable)(
           const skip = Math.round(0.25 * rate);
           const ctx = new OfflineAudioContext(outs, skip + len, rate);
           const desk = MediaWeb.createConsole(MediaWeb.createAudioGraph(ctx), { spatial: Spatial.consolePlacement });
-          if (mode.mode !== "stereo") desk.listen(mode);
+          if (mode.mode !== "stereo") desk.listen(mode, { decoder: Ku100.KU100 });
           const buffer = ctx.createBuffer(n, len, rate);
           s.channels.forEach((c, i) => buffer.getChannelData(i).set(c));
           const node = ctx.createBufferSource();
@@ -194,8 +197,10 @@ describe.skipIf(!runnable)(
      * en enceintes virtuelles (`voice` : une voix mono placée, le témoin).
      * `turns` : des places pendant le son. Rend la plus grande dérivée
      * seconde de chaque oreille, rapportée à celle d'un sinus de même crête
-     * (D5 : × 1,44 au plus, la borne de la console), et l'écart à des
-     * `PannerNode` HRTF posés à la main (le 5.1 sans rotation).
+     * (D5 : × 1,44 au plus, la borne de la console), et l'écart à la
+     * référence (le 5.1 sans rotation) : pour chaque enceinte, UN
+     * `ConvolverNode` portant la HRIR que rend le décodeur à son angle,
+     * Σ_k y_k(azimut) · filtre_k (D22) — ni encodeur, ni bus, ni décodeur.
      */
     const headphones = (
       turns: readonly [number, number][],
@@ -217,7 +222,7 @@ describe.skipIf(!runnable)(
           };
           const ctx = new OfflineAudioContext(2, len, rate);
           const desk = MediaWeb.createConsole(MediaWeb.createAudioGraph(ctx), { spatial: Spatial.consolePlacement });
-          desk.listen({ mode: "hrtf" });
+          desk.listen({ mode: "hrtf" }, { decoder: Ku100.KU100 });
           const voice = ${JSON.stringify(what)} === "voice";
           const ch = voice
             ? desk.addChannel("voix", { node: play(ctx, 1), kind: "voice", layout: "mono" })
@@ -226,21 +231,21 @@ describe.skipIf(!runnable)(
           for (const [t, azimuth] of ${JSON.stringify(turns)})
             void ctx.suspend(t).then(() => { ch.place({ azimuth }); void ctx.resume(); });
           const out = await ctx.startRendering();
-          // La référence : un PannerNode HRTF par canal principal, à la main.
+          // La référence : par canal principal, la HRIR du décodeur à son angle.
           const ref = new OfflineAudioContext(2, len, rate);
+          const F = Ku100.KU100, taps = F.left[0].length, y = new Float64Array(16);
           for (const s of Spatial.SPEAKER_LAYOUTS["5.1"]) {
             if (s.lfe) continue;
-            const p = ref.createPanner();
-            p.panningModel = "HRTF";
-            p.distanceModel = "inverse";
-            p.refDistance = 1;
-            p.rolloffFactor = 1;
-            p.maxDistance = 10000;
-            const a = s.azimuth * Math.PI / 180;
-            p.positionX.value = Math.sin(a);
-            p.positionY.value = 0;
-            p.positionZ.value = -Math.cos(a);
-            play(ref, 1).connect(p).connect(ref.destination);
+            Spatial.sphericalHarmonics(3, s.azimuth, 0, y);
+            const ir = ref.createBuffer(2, taps, rate);
+            for (const [c, bank] of [[0, F.left], [1, F.right]]) {
+              const d = ir.getChannelData(c);
+              for (let k = 0; k < 16; k++) for (let i = 0; i < taps; i++) d[i] += y[k] * bank[k][i];
+            }
+            const conv = ref.createConvolver();
+            conv.normalize = false;
+            conv.buffer = ir;
+            play(ref, 1).connect(conv).connect(ref.destination);
           }
           const want = await ref.startRendering();
           const from = Math.round(0.3 * rate);
@@ -263,20 +268,21 @@ describe.skipIf(!runnable)(
       );
     };
 
-    it("au casque, les enceintes virtuelles : chaque canal un HRTF à l'angle de son enceinte (le moteur de Blink)", async () => {
+    it("au casque, les enceintes virtuelles : chaque canal rendu par le décodeur binaural à l'angle de son enceinte (D22)", async () => {
       const r = await headphones([]);
-      for (const e of r.error) expect(e).toBeLessThan(1e-6);
+      // Encoder puis convoluer, ou convoluer la somme : le même calcul, dans
+      // un autre ordre (arrondis du flottant 32 bits ; signal à 0,1 de crête).
+      for (const e of r.error) expect(e).toBeLessThan(1e-5);
       for (const v of r.ratio) expect(v).toBeLessThanOrEqual(1.44);
     }, 120_000);
 
     /*
-     * Mesuré le 2026-12-19 (Chrome, hors ligne) : sous un glissement, le
-     * `PannerNode` HRTF de Blink sort de D5 — une VOIX déplacée de même
-     * monte à × 6,9, la scène 5.1 à × 4,0. C'est le rendu HRTF d'un point
-     * qui bouge (D14), pas la scène : elle fait au plus aussi mal que la voix.
-     * Le défaut du casque en mouvement est à traiter pour lui-même.
+     * Mesuré le 2026-12-19 (Chrome, hors ligne) avec le `PannerNode` HRTF de
+     * Blink : une VOIX déplacée de même montait à × 6,9, la scène 5.1 à
+     * × 4,0. Avec l'encodeur ambisonique (D22), un déplacement n'est plus
+     * qu'une rampe de gains : D5 tient, pour la voix comme pour la scène.
      */
-    it("au casque, la scène qui tourne sous le son : pas plus de saut qu'une voix déplacée de même (le HRTF de Blink en mouvement, D14)", async () => {
+    it("au casque, la scène qui tourne sous le son et une voix déplacée de même : sans saut (D5, D22)", async () => {
       const turns: [number, number][] = [
         [0.4, 90],
         [0.7, -120],
@@ -287,9 +293,8 @@ describe.skipIf(!runnable)(
         headphones(turns),
         headphones(turns, "voice"),
       ]);
-      expect(Math.max(...film.ratio)).toBeLessThanOrEqual(
-        Math.max(...voice.ratio),
-      );
+      for (const v of [...film.ratio, ...voice.ratio])
+        expect(v).toBeLessThanOrEqual(1.44);
     }, 120_000);
 
     it("BLITS 5.1 et séquence 7.1 en stéréo : le repli §4.5 (et sa règle étendue), LFE omis", async () => {

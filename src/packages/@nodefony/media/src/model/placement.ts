@@ -10,7 +10,6 @@
  * devant, positif à droite (`model/spatial.ts`).
  */
 import {
-  HRTF_MIN_ELEVATION,
   REFERENCE_DISTANCE_M,
   SpatialError,
   isPlaneSpeaker,
@@ -506,8 +505,8 @@ export interface IPlacementPatch {
   readonly distance?: number;
 }
 
-/** Bornes de la hauteur réglable : celles de la base HRTF (−45° … +90°). */
-export const PLACEMENT_MIN_ELEVATION = HRTF_MIN_ELEVATION;
+/** Bornes de la hauteur réglable : toute la sphère (le décodeur binaural de D22 la rend entière). */
+export const PLACEMENT_MIN_ELEVATION = -90;
 export const PLACEMENT_MAX_ELEVATION = 90;
 
 /** La hauteur se règle-t-elle dans ce fond ? Au casque seulement : ailleurs, elle est grisée et GARDÉE. */
@@ -552,7 +551,7 @@ function towards(
  * (`previous`, `next`, à l'appelant), une hauteur grisée, une borne atteinte.
  * L'azimut tourne en rond (en stéréo : replié d'abord sur l'arc avant
  * ({@link foldFront}), puis borné à ±90°) ; la distance reste dans
- * `[minDistance, maxDistance]`, la hauteur dans −45° … +90°. `front` ne
+ * `[minDistance, maxDistance]`, la hauteur dans −90° … +90° (D22). `front` ne
  * touche que l'azimut : la distance et la hauteur (peut-être grisée) restent.
  * Pas invalides : {@link SpatialError} `option` ({@link placementSteps}).
  */

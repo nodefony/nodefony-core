@@ -17,10 +17,14 @@
  *
  * Ce qui se prouve ici, en `playback` puis en `interactive` :
  * - aucune exception, sur des centaines de places à un quantum d'écart ;
- * - la DERNIÈRE place est atteinte (les `PannerNode` HRTF regardent
- *   l'azimut demandé ∓ 30°, demi-largeur d'une stéréo) ;
- * - en balance stéréo, la sortie d'une source constante (les gains du
- *   panoramique, eux-mêmes) n'a aucun saut (D5) : tout écart d'un
+ * - la DERNIÈRE place est atteinte (au casque, le canal Y du bus
+ *   ambisonique, ACN 1, vaut ce que dit `sphericalHarmonics`) ;
+ * - au casque (D22) une voix (16 gains) puis une SCÈNE 7.1 qui tourne (7
+ *   canaux × 16 gains : le pire geste de la console, relevé par Fable, I-1),
+ *   relevées sur Y avant le décodeur — linéaire et invariant, il ne crée
+ *   pas de saut que les gains n'ont pas ;
+ * - au casque comme en balance, la sortie d'une source constante (les
+ *   gains eux-mêmes) n'a aucun saut (D5) : tout écart d'un
  *   échantillon au suivant au-delà de 10⁻³ (hors des jonctions des tampons
  *   de la capture, un `ScriptProcessorNode`, qui peut en perdre un) doit
  *   être un QUANTUM FIGÉ — 128 échantillons égaux, puis la reprise, au plus
@@ -63,8 +67,9 @@ interface IDragResult {
   first: string | null;
   /** Azimut de la dernière place, en degrés. */
   last: number;
-  /** Ce que regardent les `PannerNode` (casque), en degrés ; vide en balance. */
-  heard: number[];
+  /** Au casque : Y à la fin, et ce qu'il doit valoir ; `null` en balance. */
+  heard: number | null;
+  wanted: number | null;
   /** La balance finale (`StereoPannerNode.pan`) ; `null` au casque. */
   pan: number | null;
   /** Coût moyen d'une place, en µs. */
@@ -126,24 +131,31 @@ describe.skipIf(!runnable)(
      */
     const drag = (
       latencyHint: AudioContextLatencyCategory,
-      mode: "hrtf" | "stereo",
+      mode: "hrtf" | "scene" | "stereo",
     ): Promise<IDragResult> => {
       if (chrome === null) throw new Error("Chrome n'est pas lancé");
       return chrome.evaluate<IDragResult>(
         `(async () => {
           const ctx = new AudioContext({ sampleRate: 44100, latencyHint: ${JSON.stringify(latencyHint)} });
           await ctx.resume();
-          const panners = [];
-          const createPanner = ctx.createPanner.bind(ctx);
-          ctx.createPanner = () => { const p = createPanner(); panners.push(p); return p; };
           let balance = null;
           const createStereoPanner = ctx.createStereoPanner.bind(ctx);
           ctx.createStereoPanner = () => (balance = createStereoPanner());
-          const hrtf = ${JSON.stringify(mode)} === "hrtf";
-          const s = Spatial.createSpatializer(ctx, "voice", { mode: ${JSON.stringify(mode)} },
-            hrtf ? { channels: 2 } : {});
-          const src = new ConstantSourceNode(ctx, { offset: 1 });
-          src.connect(s.input);
+          const kind = ${JSON.stringify(mode)};
+          const hrtf = kind !== "stereo";
+          // Au casque, sans décodeur : la sortie est le bus de 18 canaux.
+          const s = kind === "scene"
+            ? Spatial.createScene(ctx, "music", "7.1", { mode: "hrtf" }, 0)
+            : Spatial.createSpatializer(ctx, "voice", { mode: hrtf ? "hrtf" : "stereo" }, {});
+          // Des sources constantes : une par canal de la scène, d'un niveau différent.
+          const offsets = kind === "scene" ? [0.3, 0.25, 0.2, 0.15, 0.1, 0.12, 0.08, 0.05] : [1];
+          const merge = ctx.createChannelMerger(offsets.length);
+          offsets.forEach((offset, c) => {
+            const k = new ConstantSourceNode(ctx, { offset });
+            k.connect(merge, 0, c);
+            k.start();
+          });
+          merge.connect(s.input);
           // Le relevé du son, SUR LE FIL AUDIO (un worklet) : un
           // ScriptProcessor, sur le fil principal, perd des morceaux quand la
           // page est étouffée (charge 40, mesuré le 12/12 : des « sauts » de
@@ -170,8 +182,15 @@ describe.skipIf(!runnable)(
           let recording = true;
           const capture = new AudioWorkletNode(ctx, "bench-rec", { numberOfInputs: 1, numberOfOutputs: 1, channelCount: 1, channelCountMode: "explicit" });
           capture.port.onmessage = (e) => { if (recording) rec.push(e.data); };
-          s.output.connect(capture).connect(ctx.destination);
-          src.start();
+          if (hrtf) {
+            // Y (ACN 1), le canal 3 du bus : il suit l'azimut.
+            const split = ctx.createChannelSplitter(18);
+            const pick = new GainNode(ctx, { channelCount: 1, channelCountMode: "explicit" });
+            s.output.connect(split);
+            split.connect(pick, 3);
+            pick.connect(capture);
+          } else s.output.connect(capture);
+          capture.connect(ctx.destination);
           const channel = new MessageChannel();
           const tick = () => new Promise((r) => { channel.port1.onmessage = r; channel.port2.postMessage(0); });
           let calls = 0, errors = 0, first = null, seen = -1, az = 0, dir = 1, cost = 0;
@@ -193,7 +212,8 @@ describe.skipIf(!runnable)(
             if (Math.abs(az) >= 150) dir = -dir;
             try {
               const t = performance.now();
-              s.place({ azimuth: az });
+              if (kind === "scene") s.place({ azimuth: az, elevation: 0, distance: Spatial.REFERENCE_DISTANCE_M });
+              else s.place({ azimuth: az });
               cost += performance.now() - t;
               calls++;
             }
@@ -202,9 +222,7 @@ describe.skipIf(!runnable)(
           // Deux glissements au plus, et de la marge.
           await new Promise((r) => setTimeout(r, 400));
           recording = false;
-          const heard = panners.map((p) =>
-            Math.atan2(p.positionX.value, -p.positionZ.value) * 180 / Math.PI);
-          const pan = balance === null ? null : balance.pan.value;
+          const pan = hrtf ? null : balance.pan.value;
           await ctx.close();
           const y = new Float32Array(rec.length * ${CAPTURE});
           rec.forEach((b, j) => y.set(b.data, j * ${CAPTURE}));
@@ -221,7 +239,17 @@ describe.skipIf(!runnable)(
             if (still && d <= 1.5 * 128 * Math.abs(y[i + 2] - y[i + 1]) + 1e-4) frozen++;
             else { jumps++; worst = Math.max(worst, d); }
           }
-          return { calls, errors, first, last: az, heard, pan,
+          // Ce que Y doit valoir à la dernière place : Σ niveau × Y(angle + rotation).
+          let heard = null, wanted = null;
+          if (hrtf) {
+            const sh = new Float64Array(16);
+            const at = (a) => { Spatial.sphericalHarmonics(3, a, 0, sh); return sh[1]; };
+            wanted = kind === "scene"
+              ? Spatial.SPEAKER_LAYOUTS["7.1"].reduce((sum, sp) => sp.lfe ? sum : sum + offsets[sp.channel] * at(sp.azimuth + az), 0)
+              : at(az);
+            heard = y[y.length - 1];
+          }
+          return { calls, errors, first, last: az, heard, wanted, pan,
             us: Math.round((cost / Math.max(1, calls)) * 1000), frozen, jumps, worst };
         })()`,
         4 * DRAG_MS + 20_000,
@@ -229,19 +257,30 @@ describe.skipIf(!runnable)(
     };
 
     for (const hint of ["playback", "interactive"] as const) {
-      it(`casque (HRTF, stéréo) en « ${hint} » : une place par quantum, aucune exception, la dernière atteinte`, async () => {
-        const r = await drag(hint, "hrtf");
-        measures.push(
-          `casque, ${hint} : ${r.calls} places, ${r.us} µs chacune, ${r.errors} refusées`,
-        );
-        expect(r.first).toBeNull();
-        expect(r.errors).toBe(0);
-        expect(r.calls).toBeGreaterThan(100);
-        expect(r.heard).toHaveLength(2);
-        const [left = NaN, right = NaN] = r.heard;
-        expect(Math.abs(left - (r.last - 30))).toBeLessThan(0.5);
-        expect(Math.abs(right - (r.last + 30))).toBeLessThan(0.5);
-      }, 40_000);
+      for (const [kind, label] of [
+        ["hrtf", "casque, une voix (16 gains)"],
+        ["scene", "casque, une scène 7.1 qui tourne (7 × 16 gains)"],
+      ] as const)
+        it(`${label} en « ${hint} » : une place par quantum, aucune exception, la dernière atteinte, aucun saut (D5)`, async () => {
+          const r = await drag(hint, kind);
+          measures.push(
+            `${label}, ${hint} : ${r.calls} places, ${r.us} µs chacune, ${r.errors} refusées, ${r.frozen} quantums figés (verrou), ${r.jumps} autres sauts (pire ${r.worst.toFixed(4)})`,
+          );
+          expect(r.first).toBeNull();
+          expect(r.errors).toBe(0);
+          expect(r.calls).toBeGreaterThan(100);
+          expect(Math.abs((r.heard ?? NaN) - (r.wanted ?? NaN))).toBeLessThan(
+            1e-3,
+          );
+          // Le critère de la balance, ci-dessous (et ses raisons). Dans la
+          // scène, Y somme 7 gains : le verrou de Chromium en fige une partie
+          // seulement, le quantum n'est pas plat et compte en « autres
+          // sauts » (mesuré le 19/12 en « interactive » : 6, pire 0,0067).
+          // Vérifié : une seule source non nulle, et ce sont 5 à 7 quantums
+          // figés, aucun autre saut.
+          expect(r.jumps).toBeLessThanOrEqual(Math.floor(r.calls / 50));
+          expect(r.worst).toBeLessThan(0.05);
+        }, 40_000);
 
       it(`balance stéréo en « ${hint} » : une place par quantum, aucune exception, la dernière atteinte, aucun saut (D5)`, async () => {
         const r = await drag(hint, "stereo");

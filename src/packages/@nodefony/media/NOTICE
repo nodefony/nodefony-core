@@ -1,0 +1,20 @@
+Lib média de Nodefony
+Copyright Christophe Camensuli et les contributeurs de Nodefony.
+Sous licence Apache 2.0.
+
+Cette lib contient des données dérivées d'une œuvre tierce :
+
+web/spatial/ku100.ts — le décodeur binaural de la tête Neumann KU100 (ADR
+0034-media-contrat.md, D22). Il est CALCULÉ depuis les HRIR du sujet D1 de :
+
+  SADIE II Database, version 2-2. AudioLab, University of York
+  (G. Kearney ; mesures C. Armstrong, L. Thresh). Zenodo, 2024.
+  doi:10.5281/zenodo.12092466
+  Licence : Apache License 2.0.
+
+  C. Armstrong, L. Thresh, D. Murphy, G. Kearney, « A Perceptual Evaluation
+  of Individual and Non-Individual HRTFs: A Case Study of the SADIE II
+  Database », Applied Sciences 8(11), 2029, 2018. doi:10.3390/app8112029
+
+Aucune HRIR n'est redistribuée. Les modifications (Apache 2.0, § 4 b) sont
+décrites en tête de web/spatial/ku100.ts.

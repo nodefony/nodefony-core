@@ -10,6 +10,7 @@
  *   BINAURAL_BENCH=1 npx vitest run frontend/src/tests/clientMediaBinauralBench.test.ts
  *   BINAURAL_LISTEN=1 … : écrit aussi les fichiers d'écoute (macOS : `say`)
  *     dans ~/.cache/nodefony-media/ecoute-binaural/
+ *   BINAURAL_WRITE=1 … : régénère `web/spatial/ku100.ts` (D22, étape 2)
  */
 import { execFileSync } from "node:child_process";
 import {
@@ -38,6 +39,7 @@ import {
   sine,
   sweep,
   THIRDS,
+  thirdOctaves,
   WORKLET_JS,
   writeWav,
   type IBenchSource,
@@ -51,6 +53,8 @@ import {
   type IHeadlessChrome,
 } from "./headlessChrome";
 import { openBenchPage, serve } from "./playerBench";
+import { binauralFiltersAt } from "../src/web/spatial/Binaural";
+import type { IBinauralFilters } from "../src/model/spatial";
 
 const ON = process.env["BINAURAL_BENCH"] === "1";
 const LISTEN = process.env["BINAURAL_LISTEN"] === "1";
@@ -674,5 +678,267 @@ ${html.join("\n")}</body>`,
         600_000,
       );
     });
+  },
+);
+
+/** Les filtres d'un décodeur du banc, sous la forme de la lib. */
+const asFilters = (d: IDecoder): IBinauralFilters => ({
+  order: d.order === 1 ? 1 : d.order === 2 ? 2 : 3,
+  rate: d.rate,
+  left: d.left,
+  right: d.right,
+});
+/** Un décodeur du banc depuis des filtres de la lib. */
+const asDecoder = (f: IBinauralFilters, from: IDecoder): IDecoder => ({
+  ...from,
+  rate: f.rate,
+  taps: f.left[0]?.length ?? 0,
+  left: [...f.left],
+  right: [...f.right],
+});
+/** Entiers 16 bits, un facteur par filtre (la crête du filtre ↦ 32 767). */
+function quantize(d: IDecoder): { scales: Float64Array; data: Int16Array } {
+  const all = [...d.left, ...d.right];
+  const scales = new Float64Array(all.length);
+  const data = new Int16Array(all.length * d.taps);
+  all.forEach((h, f) => {
+    let peak = 0;
+    for (const v of h) peak = Math.max(peak, Math.abs(v));
+    const s = peak / 32767;
+    scales[f] = s;
+    for (let i = 0; i < d.taps; i++)
+      data[f * d.taps + i] = s === 0 ? 0 : Math.round((h[i] ?? 0) / s);
+  });
+  return { scales, data };
+}
+function dequantize(d: IDecoder, q: ReturnType<typeof quantize>): IDecoder {
+  const k = d.left.length;
+  const at = (f: number): Float32Array =>
+    Float32Array.from(
+      q.data.subarray(f * d.taps, (f + 1) * d.taps),
+      (v) => v * (q.scales[f] ?? 0),
+    );
+  return {
+    ...d,
+    left: Array.from({ length: k }, (_, f) => at(f)),
+    right: Array.from({ length: k }, (_, f) => at(k + f)),
+  };
+}
+/** Le pire écart par tiers d'octave (dB) entre deux décodeurs, sur une grille de directions, et l'erreur d'énergie (dB sous le signal). */
+function compare(a: IDecoder, b: IDecoder): { worst: number; error: number } {
+  let worst = 0;
+  let sig = 0;
+  let err = 0;
+  for (let el = -80; el <= 80; el += 20)
+    for (let az = -180; az < 180; az += 15) {
+      const [al, ar] = decodedHrir(a, az, el);
+      const [bl, br] = decodedHrir(b, az, el);
+      for (const [x, y] of [
+        [al, bl],
+        [ar, br],
+      ] as const) {
+        const tx = thirdOctaves(x, a.rate);
+        const ty = thirdOctaves(y, b.rate);
+        for (let i = 0; i < tx.length; i++)
+          worst = Math.max(worst, Math.abs((tx[i] ?? 0) - (ty[i] ?? 0)));
+        if (a.rate === b.rate)
+          for (let i = 0; i < x.length; i++) {
+            sig += (x[i] ?? 0) ** 2;
+            err += ((x[i] ?? 0) - (y[i] ?? 0)) ** 2;
+          }
+      }
+    }
+  return { worst, error: sig === 0 ? 0 : 10 * Math.log10(err / sig) };
+}
+
+describe.skipIf(SADIE === null)(
+  "binaural — les filtres livrés (D22, étape 2)",
+  () => {
+    let full: IDecoder;
+    let set48Count = 0;
+    beforeAll(() => {
+      const set = readSadie(SADIE ?? "", SR);
+      set48Count = set.az.length;
+      full = designDecoder(set, {
+        order: 3,
+        cutoff: 2000,
+        symmetric: false,
+      });
+    }, 60_000);
+
+    it.skipIf(process.env["BINAURAL_WRITE"] !== "1")(
+      "écrit web/spatial/ku100.ts (BINAURAL_WRITE=1)",
+      () => {
+        const q = quantize(full);
+        const bytes = new Uint8Array(q.data.length * 2);
+        const view = new DataView(bytes.buffer);
+        q.data.forEach((v, i) => view.setInt16(2 * i, v, true));
+        const b64 = Buffer.from(bytes).toString("base64");
+        const lines = b64.match(/.{1,96}/g) ?? [];
+        const scales = Array.from(q.scales, (s) => `  ${s},`).join("\n");
+        const src = `/**
+ * \`media/web/spatial/ku100\` — le décodeur binaural de la tête Neumann
+ * KU100 (ADR \`0034-media-contrat.md\`, D22) : 16 filtres par oreille, un par
+ * canal ambisonique d'ordre 3 (AmbiX : ACN, SN3D), à donner au mode casque :
+ *
+ *   const { KU100 } = await import("#media/web/spatial/ku100");
+ *   console.listen({ mode: "hrtf" }, { decoder: KU100 });
+ *
+ * Une entrée à part : chargée au premier passage au casque, elle ne pèse
+ * rien sur une console qui n'y va pas. Tout \`IBinauralFilters\` la remplace
+ * (une autre tête, des HRTF mesurées sur l'auditeur).
+ *
+ * Données dérivées de : SADIE II Database, version 2-2, AudioLab, University
+ * of York (G. Kearney ; mesures C. Armstrong, L. Thresh), Zenodo, 2024,
+ * doi:10.5281/zenodo.12092466 — Apache License 2.0. Article : C. Armstrong,
+ * L. Thresh, D. Murphy, G. Kearney, « A Perceptual Evaluation of Individual
+ * and Non-Individual HRTFs: A Case Study of the SADIE II Database », Applied
+ * Sciences 8(11), 2029, 2018, doi:10.3390/app8112029.
+ *
+ * Modifications (Apache 2.0, § 4 b) : aucune HRIR n'est redistribuée. Ce
+ * fichier porte un décodeur CALCULÉ depuis les ${set48Count} HRIR du sujet D1
+ * (KU100) à 48 kHz : moindres carrés pondérés par l'angle solide, MagLS
+ * au-dessus de 2 kHz (Schörkhuber, Zaunschirm, Höldrich, DAGA 2018), retard
+ * commun retiré puis rendu, ${full.taps} points, entiers 16 bits avec un
+ * facteur par filtre (écart mesuré aux flottants : ${compare(full, dequantize(full, q)).worst.toFixed(3)} dB au pire tiers
+ * d'octave). Attribution : le fichier NOTICE à la racine de la lib.
+ *
+ * FICHIER GÉNÉRÉ — ne pas modifier à la main :
+ *   BINAURAL_BENCH=1 BINAURAL_WRITE=1 npx vitest run frontend/src/tests/clientMediaBinauralBench.test.ts
+ */
+import type { IBinauralFilters } from "../../model/spatial";
+
+/** Le facteur de chaque filtre (gauche 0 à 15, puis droite 0 à 15). */
+const SCALES = [
+${scales}
+];
+
+/** Les filtres, entiers 16 bits petit-boutistes, à la suite ; base64. */
+const DATA = \`
+${lines.join("\n")}
+\`;
+
+function unpack(): IBinauralFilters {
+  // \`atob\` ignore les blancs (« forgiving-base64 decode », HTML Living Standard).
+  const bin = atob(DATA);
+  const taps = bin.length / 2 / SCALES.length;
+  const filters = SCALES.map((scale, f) => {
+    const h = new Float32Array(taps);
+    for (let i = 0; i < taps; i++) {
+      const at = 2 * (f * taps + i);
+      const v = bin.charCodeAt(at) | (bin.charCodeAt(at + 1) << 8);
+      h[i] = (v < 0x8000 ? v : v - 0x10000) * scale;
+    }
+    return h;
+  });
+  return Object.freeze({
+    order: 3,
+    rate: ${full.rate},
+    left: Object.freeze(filters.slice(0, 16)),
+    right: Object.freeze(filters.slice(16)),
+  });
+}
+
+/** Le décodeur de la tête KU100 (SADIE II), ordre 3, 48 kHz. */
+export const KU100: IBinauralFilters = unpack();
+`;
+        writeFileSync(
+          join(import.meta.dirname, "../src/web/spatial/ku100.ts"),
+          src,
+        );
+        log(`ku100.ts écrit : ${src.length} octets`);
+      },
+      120_000,
+    );
+
+    it("entiers 16 bits face aux flottants : aucun écart mesurable", () => {
+      const q = quantize(full);
+      const c = compare(full, dequantize(full, q));
+      log(
+        `16 bits : pire tiers d'octave ${c.worst.toFixed(4)} dB, erreur ${c.error.toFixed(1)} dB sous le signal`,
+      );
+      expect(c.worst).toBeLessThan(0.05);
+      expect(c.error).toBeLessThan(-80);
+    }, 120_000);
+
+    it("48 kHz rééchantillonné vers 44,1 kHz face au jeu calculé à 44,1 kHz", () => {
+      // SADIE a converti son jeu à 44,1 kHz comme un SIGNAL (l'amplitude des
+      // échantillons gardée) : la réponse de chaque filtre y perd 44 100/48 000
+      // (−0,74 dB, gain continu 0,651 contre 0,712 de face). Un filtre doit
+      // garder sa réponse en fréquence : le jeu est remis à ce gain.
+      const raw44 = readSadie(SADIE ?? "", 44100);
+      const k = 48000 / 44100;
+      const set44 = {
+        ...raw44,
+        left: raw44.left.map((h) => h.map((v) => v * k)),
+        right: raw44.right.map((h) => h.map((v) => v * k)),
+      };
+      // Le rééchantillonneur seul, sur les HRIR mesurées.
+      const set48 = readSadie(SADIE ?? "", SR);
+      let worstHrir = 0;
+      for (let q = 0; q < set48.az.length; q += 97) {
+        const one = {
+          order: 1 as const,
+          rate: SR,
+          left: [0, 1, 2, 3].map(() => set48.left[q] ?? new Float32Array(1)),
+          right: [0, 1, 2, 3].map(() => set48.right[q] ?? new Float32Array(1)),
+        };
+        const r = binauralFiltersAt(one, 44100);
+        // Le MÊME fichier (même azimut, même élévation) : au pôle, tous les
+        // azimuts sont la même direction et le plus proche en prendrait un autre.
+        let p = -1;
+        for (let j = 0; j < set44.az.length && p < 0; j++)
+          if (set44.az[j] === set48.az[q] && set44.el[j] === set48.el[q]) p = j;
+        if (p < 0) continue;
+        for (const [x, y] of [
+          [r.left[0], set44.left[p]],
+          [r.right[0], set44.right[p]],
+        ] as const) {
+          const tx = thirdOctaves(x ?? [], 44100);
+          const ty = thirdOctaves(y ?? [], 44100);
+          for (let i = 0; i < tx.length; i++) {
+            const d = Math.abs((tx[i] ?? 0) - (ty[i] ?? 0));
+            worstHrir = Math.max(worstHrir, d);
+          }
+        }
+      }
+      log(
+        `HRIR mesurées, 48 kHz rééchantillonnées face au jeu à 44,1 kHz : pire tiers d'octave ${worstHrir.toFixed(3)} dB`,
+      );
+      expect(worstHrir).toBeLessThan(0.1);
+      const dec44 = designDecoder(set44, {
+        order: 3,
+        cutoff: 2000,
+        symmetric: false,
+      });
+      const res = asDecoder(binauralFiltersAt(asFilters(full), 44100), full);
+      // Deux décodeurs calculés chacun de son côté : ils diffèrent sur
+      // quelques creux (le pire tiers ci-dessous) ; ce qui compte, c'est leur
+      // écart à la MESURE, plus bas.
+      const c = compare(dec44, res);
+      const d44 = diffuseError(set44, dec44);
+      const dRes = diffuseError(set44, res);
+      log(
+        `rééchantillonné (${res.taps} points) : pire tiers d'octave face au jeu à 44,1 kHz ${c.worst.toFixed(2)} dB`,
+      );
+      log(
+        `champ diffus face à la mesure à 44,1 kHz : calculé ${Array.from(d44, (x) => x.toFixed(1)).join(" ")}`,
+      );
+      log(
+        `                                         rééchantillonné ${Array.from(dRes, (x) => x.toFixed(1)).join(" ")}`,
+      );
+      for (const [, az] of SPEAKERS) {
+        const a = directionError(set44, dec44, az);
+        const b = directionError(set44, res, az);
+        const mean = (e: Float64Array): number =>
+          e.reduce((s, x) => s + Math.abs(x), 0) / e.length;
+        log(
+          `  ${az}° : écart moyen à la mesure, calculé ${mean(a.left).toFixed(2)}/${mean(a.right).toFixed(2)} dB, rééchantillonné ${mean(b.left).toFixed(2)}/${mean(b.right).toFixed(2)} dB ; ITD ${a.itdDecoded.toFixed(0)} / ${b.itdDecoded.toFixed(0)} µs`,
+        );
+        expect(Math.abs(a.itdDecoded - b.itdDecoded)).toBeLessThan(10);
+      }
+      for (let i = 0; i < dRes.length; i++)
+        expect(Math.abs(dRes[i] ?? 0)).toBeLessThanOrEqual(1);
+    }, 180_000);
   },
 );
