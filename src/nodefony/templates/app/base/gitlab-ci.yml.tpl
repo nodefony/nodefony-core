@@ -90,6 +90,13 @@ verify:
     # retiré aussitôt : il ne doit finir dans aucun artefact.
     - <%= it.pmExec("nodefony") %> security:secrets --env > .ci-secrets.env
     - while IFS= read -r ligne; do export "$ligne"; done < .ci-secrets.env; rm -f .ci-secrets.env
+<% } %><% if (it.front) { %>    # Le test du front ouvre la page dans un navigateur : l'image node n'en a
+    # aucun. Chrome stable, celui que la sonde vise après le Chromium du pilote ;
+    # le pilote se pose HORS du projet, sans toucher au verrou.
+    - apt-get update -qq && apt-get install -y -qq --no-install-recommends wget ca-certificates
+    - wget -q -O /tmp/chrome.deb https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb
+    - apt-get install -y -qq --no-install-recommends /tmp/chrome.deb && rm -f /tmp/chrome.deb
+    - <%= it.pmExec("nodefony") %> see --install
 <% } %>    # L'application DÉMARRE et répond en HTTP : la seule preuve qui compte.
     - <%= it.pmRun %> test:e2e
 

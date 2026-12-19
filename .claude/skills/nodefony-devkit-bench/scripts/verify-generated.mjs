@@ -2245,6 +2245,42 @@ export const UserEntity = defineEntity({
 const BRIQUE_DESACTIVEE = /(?:totp|webhooks): AUCUNE clé de chiffrement[^\n]*/u;
 
 /**
+ * Rejoue l'étape qui pose le pilote du navigateur, TELLE QU'ÉCRITE dans le
+ * `ci.yml` rendu (#891) : le témoin naît avec un front, et sa suite e2e ouvre
+ * la page dans un navigateur. Une commande recopiée ici resterait verte le
+ * jour où le gabarit perdrait l'étape — et la CI de l'utilisateur rougirait.
+ *
+ * @throws {Error} quand le `ci.yml` n'a pas l'étape, ou qu'elle échoue
+ */
+function piloteDuNavigateurDeLaCi() {
+  const ci = readFileSync(
+    path.join(APP, ".github", "workflows", "ci.yml"),
+    "utf8",
+  );
+  const etape = ci.match(/^\s+- run: (.*\bsee --install)$/mu);
+  if (etape === null) {
+    throw new Error(
+      "le ci.yml rendu n'a pas l'étape qui pose le pilote du navigateur : " +
+        "le test du front de l'application rougirait dans sa CI.",
+    );
+  }
+  const [cmd, ...args] = etape[1].trim().split(/\s+/u);
+  const res = spawnSync(cmd, args, {
+    cwd: APP,
+    encoding: "utf8",
+    timeout: 600_000,
+    env: envDecor(PORTS, {}),
+    shell: needsShell(cmd),
+  });
+  process.stdout.write(`   · $ ${etape[1]} → code ${res.status}\n`);
+  if (res.status !== 0) {
+    throw new Error(
+      `${etape[1]} → code ${res.status}\n${res.stdout ?? ""}${res.stderr ?? ""}${res.error?.message ?? ""}`,
+    );
+  }
+}
+
+/**
  * Rejoue l'étape « clés de production » du `ci.yml` rendu, comme la forge.
  *
  * La commande est lue dans le fichier et lancée telle quelle ; la redirection
@@ -2336,6 +2372,7 @@ if (withE2e) {
         // le second facteur et les webhooks DÉSACTIVÉS, et l'e2e passe quand
         // même : seul le journal le dit.
         const cles = clesDeProductionDeLaCi();
+        piloteDuNavigateurDeLaCi();
         run("npm", ["run", "test:e2e"], APP, cles);
         const journal = readFileSync(stepCommands.at(-1).log, "utf8");
         const amputee = journal.match(BRIQUE_DESACTIVEE);

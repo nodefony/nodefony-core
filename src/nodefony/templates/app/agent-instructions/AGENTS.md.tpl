@@ -215,7 +215,7 @@ npm run format:check  # mise en forme — `npm run format` la corrige
 npm run env:check     # `.env.example` à jour avec `env.ts` — `npx nodefony env --example` le réécrit
 npm test              # unitaires, rapides, zéro serveur
 npm run doctor        # diagnostic : câblage, install, + BILAN du dernier démarrage
-npm run test:e2e      # boot RÉEL + HTTP/WS (build inclus) — HORS `verify` : c'est le gate LENT
+npm run test:e2e      # boot RÉEL + HTTP/WS<% if (it.front) { %> + page en navigateur<% } %> (build inclus) — HORS `verify` : c'est le gate LENT
 ```
 
 ### `doctor` — le premier réflexe quand quelque chose ne va pas

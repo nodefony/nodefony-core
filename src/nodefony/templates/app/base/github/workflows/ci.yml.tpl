@@ -170,6 +170,10 @@ jobs:
         shell: bash
         run: <%= it.pmExec("nodefony") %> security:secrets --env >> "$GITHUB_ENV"
 
+<% } %><% if (it.front) { %>      # Le test du front ouvre la page dans un navigateur. Chrome est déjà sur
+      # le runner ; le pilote se pose HORS du projet, sans toucher au verrou.
+      - run: <%= it.pmExec("nodefony") %> see --install
+
 <% } %>      # L'application DÉMARRE et répond en HTTP : la seule preuve qui compte.
       - run: <%= it.pmRun %> test:e2e
 

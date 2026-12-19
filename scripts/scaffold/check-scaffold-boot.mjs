@@ -315,6 +315,15 @@ function runE2e() {
     tailOf(`${listing.stdout}${listing.stderr}`, 40, "rejouer avec --keep"),
   );
 
+  // Le test du front ouvre la page dans un navigateur (#891) : le pilote se
+  // pose d'abord, comme dans la CI que l'application reçoit.
+  const pilot = runLine(`${lines.exec("nodefony")} see --install`);
+  check(
+    "le pilote du navigateur est posé (see --install)",
+    pilot.status === 0,
+    tailOf(`${pilot.stdout}${pilot.stderr}`, 20, "rejouer avec --keep"),
+  );
+
   const line = lines.run("test:e2e");
   const e2e = runLine(line);
   const output = `${e2e.stdout}${e2e.stderr}`;
