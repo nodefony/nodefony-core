@@ -106,11 +106,12 @@ function whoamiUrl(resource: string, base: string | undefined): URL {
 }
 
 /**
- * Une erreur qui PEUT porter un `code` système, lu à travers ce type et non par
- * le champ déprécié que le cœur ajoute au type global `Error` (retiré en 11.0.0).
+ * Ce qui PEUT porter un `code` système, lu à travers ce type et non par le champ
+ * déprécié que le cœur ajoute au type global `Error` (retiré en 11.0.0). Il
+ * n'étend PAS `Error` : une redéclaration hérite de la dépréciation.
  */
-interface ICodedError extends Error {
-  code?: unknown;
+interface ICoded {
+  readonly code?: unknown;
 }
 
 /** Le premier code d'erreur système (`ECONNREFUSED`, certificat…) d'une chaîne de causes. */
@@ -119,7 +120,7 @@ function systemCode(error: unknown): string | null {
     /\b(ECONNREFUSED|ENOTFOUND|ETIMEDOUT|SELF_SIGNED_CERT_IN_CHAIN|DEPTH_ZERO_SELF_SIGNED_CERT|UNABLE_TO_VERIFY_LEAF_SIGNATURE|UNABLE_TO_GET_ISSUER_CERT_LOCALLY|ERR_TLS_CERT_ALTNAME_INVALID)\b/u;
   let current: unknown = error;
   for (let depth = 0; current instanceof Error && depth < 5; depth++) {
-    const coded: ICodedError = current;
+    const coded: ICoded = current;
     const code: unknown = coded.code;
     if (typeof code === "string" && known.test(code)) return code;
     // La découverte de l'émetteur range le code DANS son message.
@@ -315,8 +316,9 @@ class PartnerCallCommand extends Command {
       return tokens.accessToken();
     } catch (error) {
       if (error instanceof OAuth2RequestError) {
+        const refused: ICoded = error;
         throw new CallFailure(
-          `Keycloak refuse le client ${MACHINE_CLIENT_ID} (${error.code}).`,
+          `Keycloak refuse le client ${MACHINE_CLIENT_ID} (${String(refused.code)}).`,
           "vérifie NF_KEYCLOAK_MACHINE_SECRET dans .env (console Keycloak, " +
             `client ${MACHINE_CLIENT_ID}, onglet « Credentials »)`,
         );
