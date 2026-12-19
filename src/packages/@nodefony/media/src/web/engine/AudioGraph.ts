@@ -301,8 +301,43 @@ export interface IAudioGraph {
   connected(from: IOutlet, to: IInlet): boolean;
   /** Retire tout ce qui touche à ce point (tranche qui s'en va). */
   isolate(id: string): void;
+  /**
+   * Le BRASSAGE de sortie, comme la baie d'une régie : `map[k]` est le canal
+   * qui sort sur le canal `k` de la sortie physique. `null`, ou l'identité :
+   * aucun nœud, tout va droit à la destination. Sinon un `ChannelSplitter`
+   * et un `ChannelMerger` (N canaux, sans mixage) devant la destination, et
+   * tout ce qui va aux haut-parleurs y est rebranché. Corrige un câblage dont
+   * les canaux sont inversés sans toucher au système. Franc : à poser quand
+   * ce qui va aux haut-parleurs est muet (la console le fait au fond d'un creux).
+   *
+   * @throws MediaGraphError `unsupported` : `map` n'est pas une permutation
+   *   de 0 … N − 1 (1 à 32 canaux) — deux canaux sur la même sortie, un perdu
+   */
+  patchSpeakers(map: readonly number[] | null): void;
+  /** Le brassage en service ; `null` : direct. */
+  readonly speakerPatch: readonly number[] | null;
   dump(): IGraphDump;
 }
+
+/**
+ * `map` est-il un brassage valable : une permutation de 0 … N − 1, 1 à 32
+ * canaux ? (cf {@link IAudioGraph.patchSpeakers})
+ */
+export function isChannelPermutation(map: readonly number[]): boolean {
+  const n = map.length;
+  if (n < 1 || n > 32) return false;
+  let seen = 0;
+  for (const c of map) {
+    if (!Number.isInteger(c) || c < 0 || c >= n) return false;
+    const bit = 2 ** c;
+    if (Math.floor(seen / bit) % 2 === 1) return false;
+    seen += bit;
+  }
+  return true;
+}
+
+/** `map` ne change-t-il rien (chaque canal sur lui-même) ? */
+const isIdentity = (map: readonly number[]): boolean => map.every((c, k) => c === k);
 
 interface IWire {
   from: IOutlet;
@@ -377,10 +412,19 @@ export function createAudioGraph(
   const buses = new Map<string, IBus>();
   const wires = new Map<string, IWire>();
   const labels = new Map<string, string>();
+  /** Où vont les haut-parleurs : la destination, ou l'entrée du brassage. */
+  let speakersIn: AudioNode = ctx.destination;
+  let patch: {
+    readonly map: readonly number[];
+    readonly split: ChannelSplitterNode;
+    readonly merge: ChannelMergerNode;
+  } | null = null;
   const speakers: ISpeakers = {
     id: "speakers",
     role: "speakers",
-    input: ctx.destination,
+    get input() {
+      return speakersIn;
+    },
   };
 
   const taken = (id: string) =>
@@ -874,6 +918,51 @@ export function createAudioGraph(
 
     connected(from, to) {
       return wires.get(key(from.id, to.id))?.live === true;
+    },
+
+    patchSpeakers(map) {
+      if (map !== null && !isChannelPermutation(map))
+        throw new MediaGraphError(
+          "unsupported",
+          "un brassage de sortie est une permutation des canaux (chacun une fois, 1 à 32)",
+        );
+      const want = map === null || isIdentity(map) ? null : map;
+      if (
+        (want === null && patch === null) ||
+        (want !== null &&
+          patch !== null &&
+          want.length === patch.map.length &&
+          want.every((c, k) => c === patch?.map[k]))
+      )
+        return;
+      const was = speakersIn;
+      const old = patch;
+      patch = null;
+      if (want !== null) {
+        const n = want.length;
+        const split = ctx.createChannelSplitter(n);
+        const merge = ctx.createChannelMerger(n);
+        for (let k = 0; k < n; k++) split.connect(merge, want[k] ?? k, k);
+        merge.connect(ctx.destination);
+        patch = { map: Object.freeze([...want]), split, merge };
+      }
+      speakersIn = patch?.split ?? ctx.destination;
+      // Ce qui va aux haut-parleurs passe à la nouvelle entrée : le câble
+      // lui-même (direct) ou son gain.
+      for (const w of wires.values())
+        if (w.to.id === speakers.id) {
+          const out = w.node ?? w.from.output;
+          out.connect(speakersIn);
+          out.disconnect(was);
+        }
+      if (old !== null) {
+        old.split.disconnect();
+        old.merge.disconnect();
+      }
+    },
+
+    get speakerPatch() {
+      return patch?.map ?? null;
     },
 
     isolate(id) {

@@ -106,7 +106,7 @@ import type {
   StageShape,
 } from "../../model/spatial";
 import { RAMP_TAU_S, clampDb, dbToGain } from "../../model/units";
-import { MediaGraphError } from "../engine/AudioGraph";
+import { MediaGraphError, isChannelPermutation } from "../engine/AudioGraph";
 import type {
   IAudioGraph,
   IBus,
@@ -436,6 +436,21 @@ export interface IConsole {
    * après chaque changement de mode.
    */
   readonly masterOutput: AudioNode;
+  /**
+   * Le brassage de sortie des enceintes (la baie de la régie) : `map[k]` est
+   * le canal de la console qui sort sur le canal `k` de la sortie. Il vaut
+   * en mode `speakers` dont la disposition a `map.length` canaux ;
+   * ailleurs la sortie va droit (stéréo, casque). Posé au fond d'un creux du
+   * master (D5), comme un changement de mode, et seulement s'il change ce qui
+   * est en service. `null` : aucun brassage. Sert à corriger un câblage
+   * dont les canaux sont inversés (test des enceintes) sans toucher au
+   * système. Retenu d'un mode à l'autre.
+   *
+   * @throws MediaGraphError `unsupported` : `map` n'est pas une permutation
+   */
+  speakerPatch(map: readonly number[] | null): void;
+  /** Le brassage demandé (`null` : aucun), en service ou non selon le mode. */
+  readonly speakerPatchMap: readonly number[] | null;
   /** Retire tout ce que la console a posé dans le graphe. */
   dispose(): void;
 }
@@ -545,6 +560,10 @@ export function createConsole(
   let modeGeneration = 0;
   /** Canaux du master et des sous-groupes. */
   let busCount = 2;
+  /** Le brassage de sortie demandé (`speakerPatch`) ; `null` : aucun. */
+  let wantedPatch: readonly number[] | null = null;
+  /** Canaux de la sortie du mode en service (posés au fond du creux). */
+  let modeChannels = 2;
   /** La destination telle qu'avant le premier mode d'enceintes. */
   let destination: {
     count: number;
@@ -981,6 +1000,14 @@ export function createConsole(
       }
     d.channelInterpretation =
       speakers && n > 2 ? "discrete" : destination.interpretation;
+  };
+  /** Le brassage en service : celui demandé, si le mode d'enceintes a ses canaux. */
+  const patchFor = (): readonly number[] | null =>
+    listening.mode === "speakers" && wantedPatch?.length === modeChannels
+      ? wantedPatch
+      : null;
+  const applyPatch = (): void => {
+    graph.patchSpeakers(patchFor());
   };
   /** Les écoutes AFL de sous-groupes vers le point du moment (bus ou jumeau). */
   const reAfl = (): void => {
@@ -1911,6 +1938,31 @@ export function createConsole(
       return masterOut.output;
     },
 
+    get speakerPatchMap() {
+      return wantedPatch;
+    },
+
+    speakerPatch(map) {
+      if (map !== null && !isChannelPermutation(map))
+        throw new MediaGraphError(
+          "unsupported",
+          "un brassage de sortie est une permutation des canaux (chacun une fois, 1 à 32)",
+        );
+      wantedPatch = map === null ? null : Object.freeze([...map]);
+      const next = patchFor();
+      const now = graph.speakerPatch;
+      const same =
+        next === null || next.every((c, k) => c === k)
+          ? now === null
+          : now !== null && now.length === next.length && next.every((c, k) => c === now[k]);
+      if (same) return;
+      // Comme un changement de mode : le creux, et le rebranchement au fond.
+      master.dip(LISTEN_DIP_S);
+      soloBus.dip(LISTEN_DIP_S);
+      if (realtime) atAudio(modeGeneration, ctx.currentTime + LISTEN_DIP_S, applyPatch);
+      else applyPatch();
+    },
+
     listen(mode, listenOptions = {}) {
       if (kit === null) {
         if (mode.mode === "stereo") return;
@@ -1984,6 +2036,8 @@ export function createConsole(
       // nœud qui perd des canaux pendant le rendu les couperait net.
       const settle = (): void => {
         setDestination(now, n);
+        modeChannels = n;
+        applyPatch();
         if (realtime && n < busCount) setBusChannels(n);
       };
       if (realtime) atAudio(gen, start + LISTEN_DIP_S, settle);
@@ -2026,6 +2080,7 @@ export function createConsole(
       unstage(masterOut, master.output, masterStage);
       graph.removeBus(SOLO_BUS);
       graph.removeBus(MASTER_BUS);
+      graph.patchSpeakers(null);
       // La destination rendue telle qu'avant le premier mode d'enceintes.
       if (destination !== null) {
         setDestination({ mode: "stereo" }, 2);

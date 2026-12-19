@@ -2958,3 +2958,61 @@ describe("console spatialisée — D22 : le décodeur binaural du master (relect
     desk.dispose();
   });
 });
+
+describe("console spatialisée — brassage de sortie (speakerPatch)", () => {
+  /** C (2) et SR (7) échangés : ce qui va à C sort sur la 7, et l'inverse. */
+  const SWAP_C_SR = [0, 1, 7, 3, 4, 5, 6, 2] as const;
+
+  it("en 7.1 : une voix à 0° (C) sort sur le canal 7 ; à +90° (SR), sur le canal 2", async () => {
+    for (const [azimuth, channel] of [
+      [0, 7],
+      [90, 2],
+      [30, 1],
+    ] as const) {
+      const x = await render(0.3, ({ desk, voice }) => {
+        desk.listen(SEVEN_ONE, HP);
+        desk.speakerPatch(SWAP_C_SR);
+        voice("a", 1000).place({ azimuth });
+      });
+      expect(live(x)).toEqual([channel]);
+      expect(db(ampIn(x[channel], 1000, 0.2, 0.3))).toBeCloseTo(-20, 1);
+    }
+  });
+
+  it("retenu d'un mode à l'autre : demandé en stéréo, rien n'est posé ; posé au passage en 7.1", async () => {
+    let graphOf: IAudioGraph | null = null;
+    let seen: readonly number[] | null = [];
+    const x = await render(0.3, ({ desk, graph, voice }) => {
+      graphOf = graph;
+      desk.speakerPatch(SWAP_C_SR);
+      seen = graph.speakerPatch;
+      desk.listen(SEVEN_ONE, HP);
+      voice("a", 1000).place({ azimuth: 0 });
+    });
+    expect(seen).toBeNull();
+    expect((graphOf as IAudioGraph | null)?.speakerPatch).toEqual(SWAP_C_SR);
+    expect(live(x)).toEqual([7]);
+  });
+
+  it("l'identité et null : aucun nœud, la sortie va droit", async () => {
+    let patch: readonly number[] | null = [];
+    const x = await render(0.3, ({ desk, graph, voice }) => {
+      desk.listen(SEVEN_ONE, HP);
+      desk.speakerPatch([0, 1, 2, 3, 4, 5, 6, 7]);
+      patch = graph.speakerPatch;
+      voice("a", 1000).place({ azimuth: 0 });
+    });
+    expect(patch).toBeNull();
+    expect(live(x)).toEqual([2]);
+  });
+
+  it("refusé s'il n'est pas une permutation (deux canaux sur la même sortie, un perdu, hors bornes)", async () => {
+    await render(0.1, ({ desk, graph }) => {
+      desk.listen(SEVEN_ONE, HP);
+      for (const bad of [[0, 1, 2, 2, 4, 5, 6, 7], [0, 1, 2, 3, 4, 5, 6, 8], [], [0.5]])
+        expect(() => desk.speakerPatch(bad)).toThrow(MediaGraphError);
+      expect(graph.speakerPatch).toBeNull();
+      expect(desk.speakerPatchMap).toBeNull();
+    });
+  });
+});

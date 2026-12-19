@@ -1424,7 +1424,7 @@ Un fondu sans clic se prouve par `maxStep` du rendu : pas plus grand que la pent
 | `composeMedia(kernel \| null, options?)`   | `MediaService`  | **le point d'entrée** : un service par kernel (rappelé, rend le même) ; `.audio` (`IPlayerAudio`), `.meters` (`IMeterFeed`), `.subscribe(event, handler)`, `.announceTrack(programId, tracks, id)`                                                                                                                            |
 | `createAudioSession(bus, options?)`        | `IAudioSession` | `unlock()` (dans un geste, ne lève jamais, rend l'état), `suspend()`, `close()` (définitif), `state`, `latency`, `context` (`null` avant le premier `unlock()`)                                                                                                                                                               |
 | `createAudioEngine(bus, options?)`         | `IAudioEngine`  | `session`, `attach(element, { kind, transport }, into)`, `refusal(element, { kind, transport })`, `detach()`, `release()`, `close()`, `attached`, `graph` (`null` avant `unlock()`), `speakers`, `attachSource(id, spec)`, `detachSource(id)`, `createBus(id, label?)`, `connect(from, to, options?)`, `disconnect(from, to)` |
-| `createAudioGraph(ctx, options?)`          | `IAudioGraph`   | `attachSource`, `detachSource`, `createBus`, `removeBus`, `connect`, `disconnect`, `connected`, `isolate(id)`, `dump()` ; refuse doublon, inconnu, cycle (`MediaGraphError.fault`)                                                                                                                                            |
+| `createAudioGraph(ctx, options?)`          | `IAudioGraph`   | `attachSource`, `detachSource`, `createBus`, `removeBus`, `connect`, `disconnect`, `connected`, `isolate(id)`, `patchSpeakers(map)` (brassage de sortie : un `ChannelSplitter` et un `ChannelMerger` devant la destination, aucun nœud à l'identité ; `isChannelPermutation`), `dump()` ; refuse doublon, inconnu, cycle (`MediaGraphError.fault`)                                                                                                                                            |
 | `rampTo(ctx, param, target, tau?, delay?)` | —               | **le seul** moyen de changer un gain : jamais `.value =` ; `tau` vaut `RAMP_TAU_S` (10 ms) par défaut                                                                                                                                                                                                                         |
 | `rampAt(param, target, at, tau?)`          | —               | `rampTo` à un instant `at` déjà lu (temps du contexte) : plusieurs paramètres menés ensemble lisent l'horloge une fois                                                                                                                                                                                                        |
 
@@ -1520,6 +1520,14 @@ options?)` (rend aussi `members` et `exclude(ids)`), `removeOutput(id)`, `output
   - `masterOutput` : ce que les haut-parleurs reçoivent — le master, ou au casque la sortie du
     décodeur. Change à chaque `listen`, sans événement : vumètre et sonie posés dessus se
     reposent après chaque changement de mode ;
+  - `speakerPatch(map | null)` : le **brassage de sortie** (la baie de la régie) — `map[k]` est
+    le canal de la console qui sort sur le canal `k` de la sortie. Il vaut en mode `speakers` dont
+    la disposition a `map.length` canaux ; ailleurs, la sortie va droit. Retenu d'un mode à
+    l'autre, posé au fond d'un creux (D5), et seulement s'il change ce qui est en service.
+    Corrige un câblage aux canaux inversés (test des enceintes) sans toucher au système ; ce
+    qui joue sur `ctx.destination` en direct (une sonde de test) n'y passe pas. Refus codé
+    `MediaGraphError` `unsupported` si `map` n'est pas une permutation ; `speakerPatchMap` le
+    relit. Coût : aucun nœud sans brassage ; sinon un `ChannelSplitter` et un `ChannelMerger` ;
   - le mode est celui du **master** : un master envoyé aux haut-parleurs d'une salle en
     `binaural` y porte un rendu fait pour un casque. Un choix binaural par sortie (auxiliaire,
     solo) n'existe pas encore (chantier des sorties) ;
