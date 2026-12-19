@@ -46,6 +46,24 @@ const typed = (rules: Record<string, unknown> = {}): Record<string, unknown> =>
     Object.entries(rules).filter(([k]) => k.startsWith("typescript/")),
   );
 
+/**
+ * Règles dont l'OPTION reste propre au dépôt : seule leur sévérité se compare.
+ * `no-deprecated` porte une exemption TEMPORAIRE (#1345) — le dépôt lit encore
+ * les champs dépréciés du type `Error`, qu'une application générée, elle,
+ * doit voir rayés. À retirer avec #1345.
+ */
+const REPO_ONLY_OPTIONS = new Set(["typescript/no-deprecated"]);
+
+const severityOnly = (
+  rules: Record<string, unknown>,
+): Record<string, unknown> =>
+  Object.fromEntries(
+    Object.entries(rules).map(([k, v]) => [
+      k,
+      REPO_ONLY_OPTIONS.has(k) && Array.isArray(v) ? v[0] : v,
+    ]),
+  );
+
 /** La surcharge dont les motifs `files` contiennent `pattern`. */
 const overrideFor = (cfg: ILintConfig, pattern: string) =>
   cfg.overrides?.find((o) => o.files.includes(pattern));
@@ -62,7 +80,7 @@ describe("gabarit d'application — même rigueur de typage que le dépôt", () 
   });
 
   it("règle chaque règle typée du dépôt à l'identique", () => {
-    expect(typed(template.rules)).toEqual(typed(repo.rules));
+    expect(typed(template.rules)).toEqual(severityOnly(typed(repo.rules)));
   });
 
   it("assouplit les tests exactement comme le dépôt", () => {

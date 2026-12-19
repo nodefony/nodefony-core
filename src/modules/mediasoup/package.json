@@ -25,7 +25,7 @@
     "orm"
   ],
   "dependencies": {
-    "vue": "3.5.47"
+    "vue": "3.5.48"
   },
   "peerDependencies": {
     "@nodefony/drizzle": "*",
@@ -45,7 +45,7 @@
     "@nodefony/http": "*",
     "@nodefony/orm-core": "*",
     "@types/node": "26.6.12",
-    "@vitejs/plugin-vue": "^6.1.1",
+    "@vitejs/plugin-vue": "^6.1.2",
     "@vitest/coverage-v8": "5.1.2",
     "nodefony": "*",
     "vitest": "5.1.2"
