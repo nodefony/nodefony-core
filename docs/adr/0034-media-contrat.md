@@ -3620,8 +3620,8 @@ de la conception (validé par l'auteur) :
   seule la **tête de file** des gestes armés est posée ;
 - **annuler** une courbe sans `cancelAndHoldAtTime` (absent de Firefox,
   défaut Chromium déjà signalé) : `cancelScheduledValues(départ de la
-  courbe)`, puis, si elle est partie, `setValueAtTime(valeur calculée,
-  maintenant)` et une rampe qui converge (la timeline se vide) ;
+courbe)`, puis, si elle est partie, `setValueAtTime(valeur calculée,
+maintenant)` et une rampe qui converge (la timeline se vide) ;
 - **dans l'ordre** : (1) les champs de l'état, l'émission par image gardée ;
   (2) le son programmé sur ces champs ; (3) la fin de l'émission par image
   (critère 7 : la page calcule la position ; la T-bar par une transition CSS,
@@ -3634,7 +3634,7 @@ titre provisoire, à revoir en direct sur la console) :
 - **une seule recette de pose**, au lieu de l'annulation ci-dessus :
   `cancelScheduledValues(0)`, `setValueAtTime(v, maintenant)` où `v` est
   la valeur CALCULÉE par la lib (ancre, rampe `cible + (départ − cible)·
-  exp(−t/τ)`, ou interpolation de sa copie de la courbe — jamais
+exp(−t/τ)`, ou interpolation de sa copie de la courbe — jamais
   `param.value` : Firefox rend la valeur par défaut d'une timeline vidée
   [NV]), puis la courbe ou `setTargetAtTime` ; le premier point de la
   courbe est la valeur qu'aura le gain à son départ ; ni
@@ -3667,8 +3667,21 @@ titre provisoire, à revoir en direct sur la console) :
   pas », et la tranche à l'antenne ne paie rien) ; la banque WebAssembly
   porte l'AFV sur le gain de sortie de l'emplacement (aucun nœud).
 - **à mesurer au banc navigateur** : Firefox (valeur après
-  `cancelScheduledValues`), Chrome (purge des événements finis : coût par
-  bloc nul hors mouvement ?), Safari (`baseLatency`).
+  `cancelScheduledValues`), Safari (`baseLatency`).
+- **mesuré dans Chrome 159 macOS le 2026-12-20** (`tests/afvChrome.mts`,
+  moteur audio de Chrome hors ligne, à l'échantillon) : courbe d'AUTO 65
+  points 7,5·10⁻⁵ de la cible ; coupe pendant la courbe : marche 0,023
+  (borne pente × LEAD / 2), trajectoire calculée = rendue à 4·10⁻⁵ ; courbe
+  future après une courbe finie : tenue exacte ; coupe armée : rampe à
+  2·10⁻⁷ du calcul ; départ demandé dans le passé : repoussé, sans marche
+  (7·10⁻⁵) ; 2 000 reposes (AUTO de 0,5 s interrompus, coupes) : timeline
+  bornée (213 s rendues en 0,3 s), marche max 0,030 pour 0,031 permis,
+  calcul = rendu à 4·10⁻⁵. Coût (Mac i9, 64 tranches) : gain tenu +0,46 µs
+  par bloc et par tranche, courbe en cours +0,78 µs ; au repos, nœud
+  débranché, rien. **La borne vaut pour toute trajectoire** : une rampe de
+  coupe (τ = 10 ms) interrompue dans ses premières 10 ms a une pente de
+  Δ/τ·e^(−t/τ), la marche peut y dépasser celle d'un AUTO — mesuré
+  jusqu'à 0,16 avec des gestes toutes les 10 ms, cas sans réalité de régie.
 
 **Deux lectures de la même horloge, et les sorties** (F8).
 
@@ -4218,7 +4231,7 @@ tas sans pente nouvelle, `getOutputTimestamp` à 1 par seconde au plus.
    `afvCurve` sur les tranches (stéréo, multicanale, programme protégé,
    banque WebAssembly), `followImage(…, clock)` programmé, `IRegie.offset`
    et `context` ; tests hors ligne (node-web-audio-api) et de forme ; banc
-   Chromium (conflits, départ en retard, coût par bloc) à faire.
+   Chromium fait le 2026-12-20 (`tests/afvChrome.mts`, mesures en F7).
    `#media/web` : 26,79 Ko gzip ; budget relevé de 26 à 27 Ko (accord de
    l'auteur, 2026-12-20).
 4. Timecode de régie à l'écran, puis LTC en sortie (essai réel avec une
