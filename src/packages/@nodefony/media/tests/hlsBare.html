@@ -1,0 +1,36 @@
+<!doctype html>
+<!-- Page de hlsBare.mts : un direct lu par hls.js NU (sans la lib). -->
+<meta charset="utf-8" />
+<body style="margin: 0; background: #000">
+  <video id="v" muted autoplay playsinline style="width: 100vw"></video>
+  <script src="../../../node_modules/hls.js/dist/hls.min.js"></script>
+  <script>
+    const v = document.getElementById("v");
+    window.frames5 = 0;
+    window.errs = [];
+    window.lastFrame = 0;
+    const tick = (now, m) => {
+      window.frames5++;
+      window.lastFrame = m.presentedFrames;
+      v.requestVideoFrameCallback(tick);
+    };
+    v.requestVideoFrameCallback(tick);
+    v.addEventListener("error", () =>
+      errs.push(
+        "video error " +
+          (v.error && v.error.code) +
+          " " +
+          (v.error && v.error.message),
+      ),
+    );
+    v.addEventListener("waiting", () =>
+      errs.push("waiting @" + v.currentTime.toFixed(1)),
+    );
+    const h = new Hls({ lowLatencyMode: false });
+    h.on(Hls.Events.ERROR, (e, d) =>
+      errs.push("hls " + d.type + " " + d.details + (d.fatal ? " FATAL" : "")),
+    );
+    h.loadSource(location.hash.slice(1));
+    h.attachMedia(v);
+  </script>
+</body>
