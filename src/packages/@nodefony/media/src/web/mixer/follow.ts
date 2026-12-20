@@ -1,21 +1,46 @@
 /**
- * Le son qui suit l'image (AFV, ADR D16) : le mélangeur MÈNE la tranche. À
- * chaque état du mélangeur, chaque tranche qui suit reçoit le gain de son
- * image (`afvGainIn` : sa part à puissance constante, le fondu au noir
- * compris) — et rien ne part au fil audio si ce gain n'a pas changé (l'état
- * arrive à chaque image d'une transition ; hors transition, rien).
+ * Le son qui suit l'image (AFV, ADR D16, D18 F7) : le mélangeur MÈNE la
+ * tranche. La lib ne sait pas QUELLE tranche suit QUELLE image : l'application
+ * le dit (même identifiant, et `channel(id)` rend la tranche, ou `null`).
+ * Une tranche qui ne suit pas n'est jamais touchée ; une qui cesse de suivre,
+ * ou qu'on oublie, retrouve son son (`afv(1)`) ; le fader ne bouge jamais.
  *
- * La lib ne sait pas QUELLE tranche suit QUELLE image : l'application le dit
- * (même identifiant, et `channel(id)` rend la tranche, ou `null`). Une
- * tranche qui cesse de suivre, ou qu'on oublie, retrouve son son (`afv(1)`) ;
- * le fader ne bouge jamais.
+ * Deux façons, selon l'horloge :
+ *
+ * - **programmé** (une horloge du son est donnée, `clock` : le temps de
+ *   régie et son contexte audio) : un AUTO, un fondu au noir — à la main ou
+ *   armés — sont POSÉS d'avance sur le gain de chaque tranche qui suit, en
+ *   UNE courbe (`afvCurve`, la part de l'image × (1 − noir), `afvGainAt`) :
+ *   le son bascule à l'échantillon, au même instant que l'image. L'état reçu
+ *   à chaque image n'y coûte qu'une comparaison : sa SIGNATURE (ce qui fait
+ *   le mouvement : départs, durée, sources, levier, tête des gestes armés,
+ *   décalage de la régie) ne change pas. Seule la TÊTE de la file armée est
+ *   posée, et seulement dans l'horizon {@link AFV_HORIZON_S} : un seul
+ *   minuteur réveille le suivi à `tête − horizon` (il couvre le bridage à
+ *   une fois par seconde d'un onglet caché). Une coupe armée est une marche
+ *   posée d'avance (`afv(g, at)`) ; si elle tombe pendant un mouvement, elle
+ *   n'est pas posée (une marche ne tient pas dans une courbe) : l'état de
+ *   son départ la fait, sans la précision à l'échantillon.
+ * - **par messages** (sans horloge du son, ou en ROUE LIBRE) : le gain de
+ *   l'état reçu (`afvGainIn`), en rampe — et le levier tiré à la main dans
+ *   tous les cas.
  */
-import { afvGainIn } from "../../switcher/view";
+import {
+  AFV_POINTS,
+  afvGainAt,
+  afvGainIn,
+  afvLead,
+  blackAt,
+} from "../../switcher/view";
+import type { ISwitcherMotion, ISwitcherView } from "../../switcher/view";
 import type { ISwitcherState } from "../../switcher/switcher";
 
 /** Ce qu'il faut d'une tranche : `IConsoleChannel` (`media/web`) l'est. */
 export interface IFollowTarget {
-  afv(gain: number): void;
+  /** À la main, en rampe ; `at` (temps du contexte) : posé d'avance. */
+  afv(gain: number, at?: number): void;
+  /** Programmé : la courbe de `at` à `at + durationS` (temps du contexte). Absent : par messages. */
+  afvCurve?(values: Float32Array, at: number, durationS: number): void;
 }
 
 /** Ce qu'il faut du mélangeur : son état et son événement `state` (`IMixer` l'est). */
@@ -24,57 +49,330 @@ export interface IFollowSource {
   on(type: "state", listener: (s: ISwitcherState) => void): () => void;
 }
 
+/**
+ * L'horloge du son : `IRegie` (`media/web/clock`) l'est. Les instants de
+ * l'état du mélangeur sont en temps de régie ; `régie − offset` est le temps
+ * du contexte où se posent les courbes.
+ */
+export interface IFollowClock {
+  readonly context: BaseAudioContext;
+  /** régie − contexte (s) ; NaN (roue libre) : par messages. */
+  readonly offset: number;
+}
+
+const leadOf = (ctx: BaseAudioContext): number =>
+  afvLead(ctx.sampleRate, "baseLatency" in ctx ? Number(ctx.baseLatency) : 0);
+
+/** Un geste armé est posé sur le son tant (s) avant son départ, pas avant. */
+export const AFV_HORIZON_S = 2;
+
 export interface IFollowImage {
   /** La tranche `id` suit l'image `id`, ou plus (son son revient). */
   set(id: string, on: boolean): void;
   follows(id: string): boolean;
   /** Oublie `id` (image ou tranche retirée) : son son revient s'il suivait. */
   forget(id: string): void;
+  /** L'horloge du son, ou `null` (par messages). */
+  clock(clock: IFollowClock | null): void;
+  /** L'horloge a changé d'état (roue libre, recalage) : ce qui doit l'être est reposé. */
+  resync(): void;
   /** Ne mène plus rien : chaque tranche menée retrouve son son. */
   stop(): void;
 }
+
+/** Par tranche qui suit : la génération de signature appliquée, le dernier gain tenu (NaN : une courbe). */
+interface IRecord {
+  gen: number;
+  g: number;
+}
+
+/** Égaux, NaN compris. */
+const same = (a: number, b: number): boolean =>
+  a === b || (Number.isNaN(a) && Number.isNaN(b));
 
 export function followImage(
   mixer: IFollowSource,
   channel: (id: string) => IFollowTarget | null,
   initial: Iterable<readonly [string, boolean]> = [],
+  clock: IFollowClock | null = null,
 ): IFollowImage {
-  const follows = new Map<string, boolean>(initial);
-  /** Le dernier gain envoyé à chaque tranche menée. */
-  const sent = new Map<string, number>();
+  const follows = new Map<string, boolean>();
+  const records = new Map<string, IRecord>();
+  let clk = clock;
+  let lead = clk === null ? 0 : leadOf(clk.context);
   let stopped = false;
-  const send = (id: string, gain: number): void => {
-    if (sent.get(id) === gain) return;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const work = new Float32Array(AFV_POINTS);
+
+  // La signature du mouvement (champs scalaires, aucune allocation par état).
+  let gen = 0;
+  let sProgram: string | null = null;
+  let sPreview: string | null = null;
+  let sTransition = "";
+  let sDuration = Number.NaN;
+  let sAutoFrom = Number.NaN;
+  let sAutoSince = Number.NaN;
+  let sLever = Number.NaN;
+  let sToBlack = false;
+  let sBlackFrom = Number.NaN;
+  let sBlackSince = Number.NaN;
+  let sHeadAt = Number.NaN;
+  let sHeadTo: string | null = null;
+  let sHeadCut = false;
+  let sOffset = Number.NaN;
+
+  // Le plan de la génération : le mouvement [start, end] (régie) lu dans
+  // `view` ; une coupe armée à poser (cutAt, cutTo).
+  let start = Infinity;
+  let end = -Infinity;
+  let view: ISwitcherView & ISwitcherMotion = mixer.state;
+  let cutAt = Number.NaN;
+  let cutTo: string | null = null;
+  /** La vue prédite d'un AUTO armé : un seul objet, réécrit. */
+  const predicted = {
+    program: null as string | null,
+    preview: null as string | null,
+    position: 0,
+    transition: "mix" as ISwitcherState["transition"],
+    black: 0,
+    durationS: 1,
+    autoFrom: 0,
+    autoSince: Number.NaN,
+    toBlack: false,
+    blackFrom: 0,
+    blackSince: 0,
+  };
+
+  /** Rend vrai si la signature a changé (et la retient). */
+  const changed = (s: ISwitcherState, offset: number): boolean => {
+    const head = s.armed.at(0);
+    const lever = Number.isNaN(s.autoSince) ? s.position : Number.NaN;
+    const headAt = head === undefined ? Number.NaN : head.at;
+    const headTo = head === undefined ? null : head.to;
+    const headCut = head?.gesture === "cut";
+    if (
+      s.program === sProgram &&
+      s.preview === sPreview &&
+      s.transition === sTransition &&
+      same(s.durationS, sDuration) &&
+      same(s.autoFrom, sAutoFrom) &&
+      same(s.autoSince, sAutoSince) &&
+      same(lever, sLever) &&
+      s.toBlack === sToBlack &&
+      same(s.blackFrom, sBlackFrom) &&
+      same(s.blackSince, sBlackSince) &&
+      same(headAt, sHeadAt) &&
+      headTo === sHeadTo &&
+      headCut === sHeadCut &&
+      same(offset, sOffset)
+    )
+      return false;
+    sProgram = s.program;
+    sPreview = s.preview;
+    sTransition = s.transition;
+    sDuration = s.durationS;
+    sAutoFrom = s.autoFrom;
+    sAutoSince = s.autoSince;
+    sLever = lever;
+    sToBlack = s.toBlack;
+    sBlackFrom = s.blackFrom;
+    sBlackSince = s.blackSince;
+    sHeadAt = headAt;
+    sHeadTo = headTo;
+    sHeadCut = headCut;
+    sOffset = offset;
+    return true;
+  };
+
+  const unwake = (): void => {
+    if (timer !== undefined) clearTimeout(timer);
+    timer = undefined;
+  };
+  /** Réveille le suivi dans `s` secondes : la tête armée entre dans l'horizon, ou un mouvement finit. */
+  const wake = (s: number): void => {
+    unwake();
+    timer = setTimeout(() => {
+      timer = undefined;
+      gen++;
+      apply(mixer.state);
+    }, s * 1000);
+  };
+
+  /** Le mouvement de l'état à `nowR` (régie), et la tête armée dans l'horizon. */
+  const plan = (s: ISwitcherState, nowR: number): void => {
+    const dur = s.durationS;
+    start = Infinity;
+    end = -Infinity;
+    view = s;
+    cutAt = Number.NaN;
+    cutTo = null;
+    unwake();
+    if (!Number.isNaN(s.autoSince)) {
+      start = s.autoSince;
+      end = s.autoSince + (1 - s.autoFrom) * dur;
+    }
+    const blackEnd = s.blackSince + dur;
+    if (blackEnd > nowR && (s.toBlack ? s.blackFrom < 1 : s.blackFrom > 0)) {
+      start = Math.min(start, s.blackSince);
+      end = Math.max(end, blackEnd);
+    }
+    // À l'ouverture, un état peut porter encore des instants de l'horloge du
+    // système : un mouvement qui partirait plus d'une seconde après
+    // maintenant passe par messages (l'état du `rebase` corrige).
+    if (start > nowR + 1 && start !== Infinity) {
+      start = Infinity;
+      end = -Infinity;
+    }
+    const head = s.armed.at(0);
+    if (head === undefined || head.to === s.program) return;
+    if (head.at > nowR + AFV_HORIZON_S) {
+      wake(head.at - AFV_HORIZON_S - nowR);
+      return;
+    }
+    // Trop tard pour le poser : l'état de son départ le fera.
+    if (head.at < nowR + lead) return;
+    if (head.gesture === "auto") {
+      if (!Number.isNaN(s.autoSince) || s.position !== 0) return;
+      const p = predicted;
+      p.program = s.program;
+      p.preview = head.to;
+      p.position = 0;
+      p.transition = s.transition;
+      p.black = s.black;
+      p.durationS = dur;
+      p.autoFrom = 0;
+      p.autoSince = head.at;
+      p.toBlack = s.toBlack;
+      p.blackFrom = s.blackFrom;
+      p.blackSince = s.blackSince;
+      view = p;
+      start = Math.min(start, head.at);
+      end = Math.max(end, head.at + dur);
+    } else if (end > nowR) {
+      // Une coupe pendant un mouvement : reprise à sa fin.
+      wake(end - nowR);
+    } else {
+      cutAt = head.at;
+      cutTo = head.to;
+    }
+  };
+
+  const hold = (r: IRecord, target: IFollowTarget, g: number): void => {
+    if (r.g === g) return;
+    r.g = g;
+    target.afv(g);
+  };
+
+  /** Mène la tranche `id` selon le plan (programmé) ou l'état (messages). */
+  const lead1 = (id: string, r: IRecord, s: ISwitcherState): void => {
+    const c = clk;
+    const offset = c === null ? Number.NaN : c.offset;
     const target = channel(id);
-    // Pas (encore) de tranche : rien n'est noté — elle recevra son gain au
-    // prochain `set` ou au prochain état.
+    // Pas (encore) de tranche : rien n'est noté, elle recevra son gain plus tard.
     if (target === null) return;
-    sent.set(id, gain);
-    target.afv(gain);
+    if (c === null || Number.isNaN(offset) || target.afvCurve === undefined) {
+      r.gen = -1;
+      hold(r, target, afvGainIn(s, id));
+      return;
+    }
+    if (r.gen === gen) return;
+    r.gen = gen;
+    const nowR = c.context.currentTime + offset;
+    if (!Number.isNaN(cutAt)) {
+      const g = (id === cutTo ? 1 : 0) * (1 - blackAt(s, cutAt));
+      hold(r, target, afvGainAt(s, id, nowR));
+      if (g !== r.g) {
+        r.g = Number.NaN;
+        target.afv(g, cutAt - offset);
+      }
+      return;
+    }
+    const w0 = Math.max(start, nowR + lead);
+    if (end <= w0) {
+      hold(r, target, afvGainAt(s, id, nowR));
+      return;
+    }
+    const span = end - w0;
+    const step = span / (AFV_POINTS - 1);
+    const v0 = afvGainAt(view, id, w0);
+    let flat = true;
+    for (let i = 0; i < AFV_POINTS; i++) {
+      const v = i === 0 ? v0 : afvGainAt(view, id, w0 + i * step);
+      work[i] = v;
+      if (v !== v0) flat = false;
+    }
+    if (flat) {
+      hold(r, target, v0);
+      return;
+    }
+    r.g = Number.NaN;
+    target.afvCurve(work, w0 - offset, span);
   };
+
+  const record = (id: string): IRecord => {
+    let r = records.get(id);
+    if (r === undefined) records.set(id, (r = { gen: -1, g: Number.NaN }));
+    return r;
+  };
+
   const apply = (s: ISwitcherState): void => {
-    for (const [id, on] of follows) send(id, on ? afvGainIn(s, id) : 1);
+    if (stopped) return;
+    const c = clk;
+    const offset = c === null ? Number.NaN : c.offset;
+    if (changed(s, offset)) gen++;
+    if (c !== null && !Number.isNaN(offset) && r0 !== gen) {
+      r0 = gen;
+      plan(s, c.context.currentTime + offset);
+    }
+    for (const [id, on] of follows) if (on) lead1(id, record(id), s);
   };
+  /** La génération dont le plan est fait. */
+  let r0 = -1;
+
+  /** Rend son son à une tranche qui suivait. */
+  const release = (id: string): void => {
+    const r = records.get(id);
+    records.delete(id);
+    if (r !== undefined && r.g !== 1) channel(id)?.afv(1);
+  };
+
+  for (const [id, on] of initial) follows.set(id, on);
   const off = mixer.on("state", apply);
   apply(mixer.state);
   return {
     set(id, on) {
       if (stopped) return;
+      const was = follows.get(id) === true;
       follows.set(id, on);
-      send(id, on ? afvGainIn(mixer.state, id) : 1);
+      if (on) {
+        // Toujours reposé, même s'il suivait déjà : une tranche créée après
+        // (une webcam d'abord sans son, une piste de plus) reçoit son gain.
+        const r = record(id);
+        r.gen = -1;
+        r.g = Number.NaN;
+        lead1(id, r, mixer.state);
+      } else if (was) release(id);
     },
     follows: (id) => follows.get(id) === true,
     forget(id) {
-      if (follows.get(id) === true) channel(id)?.afv(1);
+      if (follows.get(id) === true) release(id);
       follows.delete(id);
-      sent.delete(id);
+    },
+    clock(next) {
+      clk = next;
+      lead = next === null ? 0 : leadOf(next.context);
+      apply(mixer.state);
+    },
+    resync() {
+      apply(mixer.state);
     },
     stop() {
       if (stopped) return;
       stopped = true;
       off();
-      for (const [id, gain] of sent) if (gain !== 1) channel(id)?.afv(1);
-      sent.clear();
+      unwake();
+      // Retirer l'entrée en cours de parcours est permis (itérateur de Map).
+      for (const id of records.keys()) release(id);
     },
   };
 }

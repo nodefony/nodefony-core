@@ -68,7 +68,10 @@ interface IFakeParam {
   /** Dernière cible demandée par une rampe. */
   target: number | null;
   cancelAndHoldAtTime(): void;
+  cancelScheduledValues(): void;
+  setValueAtTime(): void;
   setTargetAtTime(target: number): void;
+  setValueCurveAtTime(values: Float32Array): void;
 }
 interface IFakeNode {
   type: string;
@@ -96,9 +99,14 @@ const fakeParam = (value: number): IFakeParam => ({
   value,
   target: null,
   cancelAndHoldAtTime: () => undefined,
+  cancelScheduledValues: () => undefined,
+  setValueAtTime: () => undefined,
   setTargetAtTime(target) {
     rampCount++;
     this.target = target;
+  },
+  setValueCurveAtTime(values) {
+    this.target = values.at(-1) ?? null;
   },
 });
 

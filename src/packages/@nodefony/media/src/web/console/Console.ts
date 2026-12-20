@@ -123,6 +123,8 @@ import {
   loadVoiceActivityWorklet,
 } from "../engine/taps/VoiceActivityTap";
 import { FLAT_EQ, createChannelStrip } from "./ChannelStrip";
+import { afvBetween } from "./afv";
+import type { IAfv } from "./afv";
 import type { IChannelStrip, IEqSettings, StripFactory } from "./ChannelStrip";
 import { monitorSource } from "./SoloLogic";
 import type { MonitorSource, SoloMode } from "./SoloLogic";
@@ -238,13 +240,20 @@ export interface IConsoleChannel {
   pan(value: number): void;
   mute(on: boolean): void;
   /**
-   * Le son suit l'image (AFV, ADR D16) : gain 0 … 1 donné par la régie
-   * d'image (`afvGain` du mélangeur), en rampe. Permis à tout `kind` — un
+   * Le son suit l'image (AFV, ADR D16, D18 F7) : gain 0 … 1 donné par la
+   * régie d'image (`afvGain` du mélangeur), en rampe ; `at` (temps du
+   * contexte) : à cet instant, posé d'avance. Permis à tout `kind` — un
    * programme protégé compris : c'est une décision d'antenne, pas un
-   * traitement. Après le fader, avec le mute : l'écoute AFL l'entend encore,
-   * les envois pré-fader aussi.
+   * traitement. Un gain à lui, entre le fader et le mute, branché hors du
+   * repos seulement : l'écoute AFL l'entend encore, les envois pré-fader aussi.
    */
-  afv(gain: number): void;
+  afv(gain: number, at?: number): void;
+  /**
+   * Le son suit l'image, programmé (ADR D18, F7) : la courbe `values`
+   * (`AFV_POINTS` gains, copiés) de `at` à `at + durationS` (temps du
+   * contexte), posée d'avance — un AUTO, un fondu au noir, à l'échantillon.
+   */
+  afvCurve(values: Float32Array, at: number, durationS: number): void;
   /**
    * Change l'ENTRÉE de la tranche en direct (un micro pour un autre) : fondu
    * enchaîné de 30 ms à puissance constante, sans clic ; fader, EQ, AFV,
@@ -1515,13 +1524,27 @@ export function createConsole(
         if (at.gain !== feedTo.gain)
           rampTo(ctx, feed.gain.gain, (at.gain = feedTo.gain));
       };
-      /** Gain du son qui suit l'image (AFV) : 1 hors régie. */
-      let follow = 1;
+      /** Le son qui suit l'image d'un programme protégé : entre son niveau et son mute, créé à la première demande. */
+      let afv: IAfv | null = null;
+      const follow = (): IAfv => {
+        if (afv !== null) return afv;
+        if (level === null || gate === null)
+          throw new Error("sans programme protégé");
+        const g = gate;
+        afv = afvBetween(ctx, level, g, () => {
+          const n = ctx.createGain();
+          n.channelCount = g.channelCount;
+          n.channelCountMode = g.channelCountMode;
+          n.channelInterpretation = g.channelInterpretation;
+          return n;
+        });
+        return afv;
+      };
       /** Le niveau d'un programme protégé : son fader puis son mute, en rampe. */
       const applyLevel = () => {
         if (level === null || gate === null) return;
         rampTo(ctx, level.gain, dbToGain(state.faderDb));
-        rampTo(ctx, gate.gain, state.muted ? 0 : follow);
+        rampTo(ctx, gate.gain, state.muted ? 0 : 1);
       };
       /** Les deux prises d'envoi : avant le fader (celle du PFL), après le mute. */
       const sendTap = (pre: boolean): IOutlet => (pre ? tap.pfl : post);
@@ -1627,13 +1650,13 @@ export function createConsole(
           s.pan(value);
           state.pan = s.panValue;
         },
-        afv(gain) {
-          if (level === null) {
-            need("mute").afv(gain);
-            return;
-          }
-          follow = Math.min(1, Math.max(0, gain));
-          applyLevel();
+        afv(gain, at) {
+          if (level === null) need("mute").afv(gain, at);
+          else follow().set(gain, at);
+        },
+        afvCurve(values, at, durationS) {
+          if (level === null) need("mute").afvCurve(values, at, durationS);
+          else follow().curve(values, at, durationS);
         },
         replaceInput(input) {
           // La tranche ne bouge pas : seule l'entrée de sa source change.
@@ -1942,7 +1965,8 @@ export function createConsole(
       // Comme un changement de mode : le creux, et le rebranchement au fond.
       master.dip(LISTEN_DIP_S);
       soloBus.dip(LISTEN_DIP_S);
-      if (realtime) atAudio(modeGeneration, ctx.currentTime + LISTEN_DIP_S, applyPatch);
+      if (realtime)
+        atAudio(modeGeneration, ctx.currentTime + LISTEN_DIP_S, applyPatch);
       else applyPatch();
     },
 

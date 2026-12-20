@@ -106,3 +106,18 @@ export function formatDb(db: number, digits = 0): string {
   const zero = Number(abs) === 0;
   return `${zero ? "" : db > 0 ? "+" : "−"}${abs} dB`;
 }
+
+/**
+ * Points d'une courbe du son qui suit, posée d'avance (ADR D18, F7) : 64
+ * segments, ≈ −82 dB d'erreur sur un AUTO d'une seconde.
+ */
+export const AFV_POINTS = 65;
+
+/**
+ * L'avance d'une pose sur le temps du contexte (s) : le fil de rendu calcule
+ * par rafales d'un tampon de rappel (`baseLatency`) ; au moins 20 ms, là où
+ * le moteur ne le dit pas. Large ne coûte rien (le gain est tenu, le premier
+ * segment rejoint la trajectoire) ; court, une courbe tomberait dans le passé.
+ */
+export const afvLead = (sampleRate: number, baseLatency: number): number =>
+  Math.max(0.02, (baseLatency || 0) + 256 / sampleRate);

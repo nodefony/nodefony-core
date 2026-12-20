@@ -29,6 +29,7 @@ export * from "./engine/worklets/voiceActivity.worklet";
 export * from "./engine/worklets/levels.worklet";
 export * from "./console/presets";
 export * from "./console/ChannelStrip";
+export * from "./console/afv";
 export * from "./console/SoloLogic";
 export * from "./console/Console";
 export * from "./ui/LedMeter";

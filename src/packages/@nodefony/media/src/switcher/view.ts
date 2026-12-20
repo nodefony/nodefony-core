@@ -6,6 +6,8 @@
  * n'en charge rien d'autre.
  */
 import type { SourceKind } from "../model/types";
+
+export { AFV_POINTS, afvLead } from "../model/units";
 import type { ISwitcherState, Tally } from "./switcher";
 
 /**

@@ -42,6 +42,8 @@ import { MediaPolicyError, assertAllowed } from "../../model/policy";
 import type { Gain, SourceKind } from "../../model/types";
 import { clampDb, dbToGain } from "../../model/units";
 import { CROSSFADE_TAU_S, rampTo } from "../engine/Ramp";
+import { afvBetween } from "./afv";
+import type { IAfv } from "./afv";
 import {
   DIALOGUE,
   LOW_CUT,
@@ -248,11 +250,19 @@ export interface IChannelStrip {
   /** Coupe la tranche ; le fader garde sa position. */
   mute(on: boolean): void;
   /**
-   * Le son suit l'image (AFV, ADR D16) : gain 0 … 1 que la régie donne à la
-   * tranche selon la place de son image à l'antenne, en rampe. Porté par le
-   * gain du mute (aucun nœud de plus) ; le fader garde sa position.
+   * Le son suit l'image (AFV, ADR D16, D18 F7) : gain 0 … 1 que la régie
+   * donne à la tranche selon la place de son image à l'antenne, en rampe ;
+   * `at` (temps du contexte) : à cet instant, posé d'avance. Un gain à lui,
+   * entre le fader et le mute, branché seulement hors du repos (≠ 1) ; le
+   * fader garde sa position. Voir {@link IAfv}.
    */
-  afv(gain: number): void;
+  afv(gain: number, at?: number): void;
+  /**
+   * Le son suit l'image, programmé (ADR D18, F7) : la courbe `values`
+   * (`AFV_POINTS` gains, copiés) de `at` à `at + durationS` (temps du
+   * contexte) — un AUTO, un fondu au noir, à l'échantillon.
+   */
+  afvCurve(values: Float32Array, at: number, durationS: number): void;
   dialogue(on: boolean): void;
   night(on: boolean): void;
   lowCut(on: boolean): void;
@@ -266,7 +276,8 @@ export interface IChannelStrip {
   reduction(): number;
   /**
    * Rend ce que la tranche occupe hors du graphe (l'emplacement d'une banque
-   * WebAssembly). Absent : rien à rendre, débrancher suffit.
+   * WebAssembly, le débranchement en attente du gain AFV). Absent : rien à
+   * rendre, débrancher suffit.
    */
   dispose?(): void;
 }
@@ -298,8 +309,10 @@ export function createChannelStrip(
   let inputDb = 0;
   let panValue = 0;
   let muted = false;
-  /** Gain du son qui suit l'image (AFV) : 1 hors régie. */
-  let follow = 1;
+  /** Le son qui suit l'image (AFV) : créé à la première demande. */
+  let afv: IAfv | null = null;
+  const follow = (): IAfv =>
+    (afv ??= afvBetween(ctx, fader, gate, () => ctx.createGain()));
   const clampFader =
     options.faderMinDb === undefined && options.faderMaxDb === undefined
       ? clampGainDb
@@ -334,6 +347,7 @@ export function createChannelStrip(
       // (fader, mute) est porté par la console, pas par elle.
       mute: () => assertAllowed(kind, "gain"),
       afv: () => assertAllowed(kind, "gain"),
+      afvCurve: () => assertAllowed(kind, "gain"),
       dialogue: refuse,
       night: refuse,
       lowCut: refuse,
@@ -514,11 +528,16 @@ export function createChannelStrip(
     mute(on) {
       assertAllowed(kind, "mute");
       muted = on;
-      rampTo(ctx, gate.gain, on ? 0 : follow);
+      rampTo(ctx, gate.gain, on ? 0 : 1);
     },
-    afv(gain) {
-      follow = Math.min(1, Math.max(0, gain));
-      if (!muted) rampTo(ctx, gate.gain, follow);
+    afv(gain, at) {
+      follow().set(gain, at);
+    },
+    afvCurve(values, at, durationS) {
+      follow().curve(values, at, durationS);
+    },
+    dispose() {
+      afv?.dispose();
     },
     dialogue(on) {
       assertAllowed(kind, "insert");
@@ -715,7 +734,9 @@ function createMultichannelStrip(
   let trimDb = 0;
   let inputDb = 0;
   let muted = false;
-  let follow = 1;
+  /** Le son qui suit l'image (AFV) : créé à la première demande, à N canaux fixes. */
+  let afv: IAfv | null = null;
+  const follow = (): IAfv => (afv ??= afvBetween(ctx, fader, gate, gain));
   const eq = createEq(ctx, channels, (low, high) => {
     level.connect(low);
     high.connect(pre);
@@ -758,11 +779,16 @@ function createMultichannelStrip(
     mute(on) {
       assertAllowed(kind, "mute");
       muted = on;
-      rampTo(ctx, gate.gain, on ? 0 : follow);
+      rampTo(ctx, gate.gain, on ? 0 : 1);
     },
-    afv(g) {
-      follow = Math.min(1, Math.max(0, g));
-      if (!muted) rampTo(ctx, gate.gain, follow);
+    afv(g, at) {
+      follow().set(g, at);
+    },
+    afvCurve(values, at, durationS) {
+      follow().curve(values, at, durationS);
+    },
+    dispose() {
+      afv?.dispose();
     },
     dialogue(on) {
       assertAllowed(kind, "insert");

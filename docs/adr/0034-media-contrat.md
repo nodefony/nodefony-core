@@ -3627,6 +3627,49 @@ de la conception (validé par l'auteur) :
   (critère 7 : la page calcule la position ; la T-bar par une transition CSS,
   pas `requestAnimationFrame`).
 
+**Amendé le 2026-12-20** d'après la relecture de la conception détaillée
+(Fable : « tient, cinq corrections » ; décisions validées par l'auteur à
+titre provisoire, à revoir en direct sur la console) :
+
+- **une seule recette de pose**, au lieu de l'annulation ci-dessus :
+  `cancelScheduledValues(0)`, `setValueAtTime(v, maintenant)` où `v` est
+  la valeur CALCULÉE par la lib (ancre, rampe `cible + (départ − cible)·
+  exp(−t/τ)`, ou interpolation de sa copie de la courbe — jamais
+  `param.value` : Firefox rend la valeur par défaut d'une timeline vidée
+  [NV]), puis la courbe ou `setTargetAtTime` ; le premier point de la
+  courbe est la valeur qu'aura le gain à son départ ; ni
+  `cancelAndHoldAtTime` ni `rampTo` (`web/console/afv.ts`, `createAfv`) ;
+- **horizon de pose : 2 s** (`AFV_HORIZON_S`). La règle « jamais un
+  événement passé devant une courbe future » devient « jamais plus de
+  2 s » : un geste armé n'est posé que 2 s avant son départ, par UN
+  minuteur de page pour tout le suivi (il couvre le bridage à 1/s d'un
+  onglet caché) ; un mouvement en cours qui chevauche un AUTO armé : une
+  courbe sur l'union. Minuteur manqué : l'état du départ pose la courbe
+  depuis maintenant + avance (juste, plus à l'échantillon) ;
+- **limite** : une coupe armée qui tombe pendant un mouvement n'est pas
+  posée d'avance (une marche ne tient pas dans 65 points) ; l'état de son
+  départ la fait ;
+- **limite** : une courbe interrompue en route (une coupe pendant un AUTO)
+  laisse une marche d'au plus pente × avance / 2 (≈ 0,8 % pour un AUTO
+  d'une seconde), le rendu étant en avance de `currentTime` ;
+- **avance** `max(20 ms, baseLatency + 256 / sampleRate)` (`afvLead`) ;
+  les gestes armés n'en ont pas besoin ;
+- **conversion par le décalage** `off` de `createRegie` (`IRegie.offset`,
+  NaN en roue libre) : un calage fait sauter la droite sans toucher
+  `off`, les courbes restent justes ; recalage sur `regie.onState`, pas
+  `onLine` (qui reposerait chaque courbe une fois par seconde) ;
+- **une signature pour tout le suivi** (sources, levier hors AUTO,
+  départs, durée, tête armée, décalage) et une génération ; par tranche,
+  la génération appliquée et le dernier gain tenu ; une tranche absente
+  n'est pas marquée ; une tranche qui ne suit pas n'est jamais touchée ;
+- **le nœud AFV est débranché** quand il revient au repos à 1 (décision
+  provisoire de l'auteur : conforme à « une tranche qui ne suit pas n'en a
+  pas », et la tranche à l'antenne ne paie rien) ; la banque WebAssembly
+  porte l'AFV sur le gain de sortie de l'emplacement (aucun nœud).
+- **à mesurer au banc navigateur** : Firefox (valeur après
+  `cancelScheduledValues`), Chrome (purge des événements finis : coût par
+  bloc nul hors mouvement ?), Safari (`baseLatency`).
+
 **Deux lectures de la même horloge, et les sorties** (F8).
 
 - La **trame calculée** (ce que le graphe produit : prise, `AudioParam`) et
@@ -4170,7 +4213,14 @@ tas sans pente nouvelle, `getOutputTimestamp` à 1 par seconde au plus.
    `blackSince`) ; `positionAt`, `blackAt`, `afvGainAt` (`switcher/view.ts`)
    les lisent à tout instant — le calcul même du `Switcher` à chaque image,
    prouvé égal en test ; `rebase` annonce l'état. L'émission par image est
-   gardée. Worker du mélangeur : +34 octets gzip.
+   gardée. Worker du mélangeur : +34 octets gzip. **3b, deuxième temps, codé
+   le 2026-12-20** : `createAfv` / `afvBetween` (`web/console/afv.ts`),
+   `afvCurve` sur les tranches (stéréo, multicanale, programme protégé,
+   banque WebAssembly), `followImage(…, clock)` programmé, `IRegie.offset`
+   et `context` ; tests hors ligne (node-web-audio-api) et de forme ; banc
+   Chromium (conflits, départ en retard, coût par bloc) à faire.
+   `#media/web` : 26,79 Ko gzip ; budget relevé de 26 à 27 Ko (accord de
+   l'auteur, 2026-12-20).
 4. Timecode de régie à l'écran, puis LTC en sortie (essai réel avec une
    console lumière si l'auteur en a une).
 5. MTC en sortie (Web MIDI).

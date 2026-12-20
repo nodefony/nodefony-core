@@ -711,7 +711,10 @@ const gain = sw.afvGain("tv"); // le son qui suit l'image, à puissance constant
 Le mélangeur d'images calcule le gain (`afvGain(id)`), la console le porte (`channel.afv(gain)`).
 La lib ne sait pas QUELLE tranche suit QUELLE image : l'application le dit, par le même `id`
 pour la tranche et l'image. `followImage` (`nodefony/media/web/mixer`) fait la liaison : à
-chaque état, chaque tranche qui suit reçoit son gain, et seulement s'il a changé.
+chaque état, chaque tranche qui suit reçoit son gain, et seulement s'il a changé. Avec une
+horloge du son (`clock` : `createRegie(ctx)` de `nodefony/media/web/clock`), un AUTO et un fondu
+au noir — à la main ou armés — sont **posés d'avance** en une courbe (`afvCurve`) : le son
+bascule à l'échantillon, avec l'image (ADR D18, F7).
 
 ```ts
 import { afvDefault } from "nodefony/media/switcher";
@@ -726,10 +729,16 @@ follow.set("cam", true); // la webcam suit aussi
 follow.set("tv", false); // ne plus suivre : le son revient (afv(1)), le fader ne bouge pas
 follow.forget("cam"); // image retirée : sa tranche retrouve son son si elle suivait
 follow.stop(); // mélangeur fermé : chaque tranche menée retrouve son son
+
+// Programmé : le temps de régie et son contexte ; recalé quand la régie change d'état.
+follow.clock(regie);
+regie.onState(() => follow.resync());
 ```
 
-`followImage(mixer, channel, initial?)` ne demande au mélangeur que `state` et `on("state")`
-(`IFollowSource`), et à la tranche que `afv(gain)` (`IFollowTarget`). `channel(id)` peut
+`followImage(mixer, channel, initial?, clock?)` ne demande au mélangeur que `state` et
+`on("state")` (`IFollowSource`), et à la tranche que `afv(gain, at?)` et, pour le programmé,
+`afvCurve(values, at, durationS)` (`IFollowTarget`) ; à l'horloge, `context` et `offset`
+(régie − contexte, NaN en roue libre : par messages) — `IRegie` l'est. `channel(id)` peut
 rendre `null` (pas de tranche : rien n'est appelé). La recette à la main, si l'application
 veut autre chose : `desk.channel(id).afv(on ? mixer.afvGain(id) : 1)` à chaque `state`, en
 n'appelant que si la valeur change.
@@ -741,9 +750,17 @@ n'appelant que si la valeur change.
   vont ensemble) ; `voice` et `music` non (on entend qui parle quelle que soit l'image ; le fond
   reste). Un défaut, jamais une règle : chaque tranche se règle. Une tranche sans image (son seul)
   ne suit rien : ne pas l'appeler.
-- **Ce qui ne bouge pas** : le fader (sa position reste celle de l'opérateur) ; aucun nœud de plus
-  (le gain du mute porte l'AFV). Le **mute l'emporte** : `afv(1)` sous un mute laisse la tranche
-  coupée, et la réouverture revient au gain AFV tenu, pas à 1.
+- **Ce qui ne bouge pas** : le fader (sa position reste celle de l'opérateur). L'AFV a son gain à
+  lui, entre le fader et le mute, BRANCHÉ seulement hors du repos (≠ 1) : une tranche à l'antenne
+  ou qui ne suit pas n'en paie pas le nœud ; sur la banque WebAssembly, c'est le gain de sortie de
+  l'emplacement (aucun nœud). Le **mute l'emporte** : un gain à part, le produit des deux.
+- **Le programmé** (`createAfv`, `AFV_POINTS` = 65, `afvLead`) : une seule recette de pose —
+  `cancelScheduledValues(0)`, `setValueAtTime(valeur calculée, maintenant)`, puis la courbe ou la
+  rampe ; jamais de courbe dans le passé (avance `max(20 ms, baseLatency + 256/sr)`). Un geste
+  armé est posé 2 s avant son départ (`AFV_HORIZON_S`), pas avant. Limites : une coupe armée qui
+  tombe pendant un mouvement n'est pas posée d'avance (l'état de son départ la fait) ; une
+  courbe interrompue en route laisse une marche d'au plus pente × avance / 2 (≈ 0,8 % sur un
+  AUTO d'une seconde).
 - **Ce qui le suit** : tout ce qui part de la sortie de la tranche — le mix, les envois post-fader,
   les mix-minus. **Ce qui l'ignore** : les écoutes PFL et AFL et les envois pré-fader (un retour de
   scène ne se coupe pas quand la caméra change de plan), comme sur une console dont le fader est
@@ -1554,9 +1571,10 @@ options?)` (rend aussi `members` et `exclude(ids)`), `removeOutput(id)`, `output
   `allows(traitement)`, `state` (dont `position`, `diffusion`), `locked`, `meterIn`, `meterOut` ;
   `id`, `label`, `kind`, `source`, `strip` (`null` sur une `broadcast` : rien n'y est inséré). Sur une source `broadcast` (`locked`), seuls `fader`, `mute`, `afv`, `solo`, `send` et `assign`
   passent ; le reste lève `MediaPolicyError`.
-- `afv(gain)` : le son qui suit l'image (D16) — le gain `afvGain(id)` du mélangeur, 0 … 1, en rampe ;
-  porté par le gain du mute (aucun nœud de plus), le fader garde sa position ; l'écoute AFL et les
-  envois pré-fader l'ignorent.
+- `afv(gain, at?)` : le son qui suit l'image (D16) — le gain `afvGain(id)` du mélangeur, 0 … 1, en
+  rampe (`at` : posée d'avance) ; `afvCurve(values, at, durationS)` : la courbe d'un AUTO ou d'un
+  fondu au noir, posée d'avance (D18, F7). Un gain à lui entre le fader et le mute, branché hors du
+  repos seulement ; le fader garde sa position ; l'écoute AFL et les envois pré-fader l'ignorent.
 
 - `eq` : grave en plateau (repère `EQ_LOW_HZ`, 80 Hz), médium en cloche (100 Hz à 8 kHz), aigu en
   plateau (repère `EQ_HIGH_HZ`, 12 kHz), ±15 dB. Pour Web Audio, la fréquence d'un plateau est le

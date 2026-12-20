@@ -102,6 +102,14 @@ export interface IRegie {
     fn: (perfMs: number, regieS: number, rate: number) => void,
   ): () => void;
   onState(fn: (state: RegieState) => void): () => void;
+  /** Le contexte audio dont la carte son bat la régie. */
+  readonly context: AudioContext;
+  /**
+   * régie − contexte (s) : un instant de régie moins lui est un temps du
+   * contexte, celui des `AudioParam` (le son programmé, ADR D18 F7). Il ne
+   * change qu'au retour de ROUE LIBRE ; NaN en ROUE LIBRE (le son ne joue pas).
+   */
+  readonly offset: number;
   close(): void;
 }
 
@@ -445,6 +453,10 @@ export function createRegie(
     now: (perfMs = performance.now()) => read(perfMs),
     get state() {
       return state;
+    },
+    context: ctx,
+    get offset() {
+      return state === "freewheel" ? Number.NaN : off;
     },
     info() {
       const p = performance.now();

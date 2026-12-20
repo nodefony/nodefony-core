@@ -15,8 +15,10 @@
 import { afvGainIn, clamp01, shareIn, tallyIn } from "./view";
 
 export {
+  AFV_POINTS,
   afvDefault,
   afvGainAt,
+  afvLead,
   afvGainIn,
   blackAt,
   positionAt,
