@@ -6,7 +6,7 @@ audience: [developer]
 topic: skills
 tests: none
 status: stable
-updated: 2026-12-19
+updated: 2026-12-20
 generated: .claude/skills/nodefony-skill/scripts/skills-doc.mjs
 source: "docs/skills/index.md"
 ---
@@ -246,7 +246,7 @@ source: "docs/skills/index.md"
 | [`nodefony-add-service`](nodefony-add-service.md) | — | 120 | 0 | 0 | ✅ |
 | [`nodefony-authentication`](nodefony-authentication.md) | 1.0.1 | 223 | 0 | 0 | ✅ |
 | [`nodefony-client`](nodefony-client.md) | 1.3.0 | 374 | 0 | 0 | ✅ |
-| [`nodefony-dev`](nodefony-dev.md) | 1.4.3 | 541 | 2 | 1 | ✅ |
+| [`nodefony-dev`](nodefony-dev.md) | 1.4.3 | 544 | 2 | 1 | ✅ |
 | [`nodefony-notification`](nodefony-notification.md) | 1.4.2 | 489 | 3 | 1 | ✅ |
 | [`nodefony-protect-route`](nodefony-protect-route.md) | — | 366 | 0 | 0 | ✅ |
 | [`nodefony-troubleshoot`](nodefony-troubleshoot.md) | 1.3.0 | 212 | 0 | 1 | ✅ |

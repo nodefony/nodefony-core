@@ -94,4 +94,13 @@ export interface IFirewallGate {
   ): void;
   /** Retire la contribution CSP de `moduleName`. */
   unregisterCspOrigins?(moduleName: string): void;
+  /**
+   * Origines autorisées à LIRE la sonde de mise en service (`GET` sur
+   * `health.readinessPath`), calculées une fois au démarrage du pare-feu.
+   *
+   * Lue par le noyau HTTP à `onReady` : la sonde est servie avant le pipeline,
+   * le pare-feu n'y passe jamais. `null` : sonde fermée (le défaut). La chaîne
+   * `"null"` n'y figure que si l'application l'a demandée pour la sonde seule.
+   */
+  readinessCorsOrigins?(): readonly string[] | null;
 }

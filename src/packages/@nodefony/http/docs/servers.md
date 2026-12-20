@@ -875,6 +875,35 @@ rate-limit**. Un kubelet qui reçoit un `429` croit le pod mort → cascade de r
 | `readinessPath` | string | `/readyz` | Chemin de la sonde de disponibilité.                                   |
 | `shutdownDelay` | ms     | `0`       | Délai entre la bascule `503` et le début du drain (propagation du LB). |
 
+### Lire `/readyz` depuis une page — `cors.readiness`
+
+Une page d'attente qui affiche le démarrage (écran d'un appareil, page servie sur un autre port)
+ne peut pas lire `/readyz` : la sonde passe avant le pipeline, donc avant la politique CORS de
+l'application, et le navigateur bloque la réponse. L'ouverture se règle dans la section `cors` de
+`@nodefony/security` — une seule liste d'origines, celle de `cors.origins` :
+
+```ts
+use("@nodefony/security", {
+  cors: {
+    origins: ["http://localhost:8080"], // la page d'attente
+    readiness: { enabled: true }, // GET /readyz lisible par ces origines, /livez reste fermé
+  },
+});
+```
+
+- **Fermé par défaut** : sans l'option, la sonde ne porte aucun en-tête CORS et ne fait pas une
+  comparaison de plus (`compileReadinessCors`, `readinessCors.ts#compileReadinessCors`, rend `null`).
+- **`GET` seulement**, jamais `*`, jamais `Access-Control-Allow-Credentials` ; `Vary: Origin` sur toute
+  réponse `GET`. Le `503` porte les mêmes en-têtes que le `200` : la page distingue « pas prêt »
+  d'« injoignable ». Appeler `fetch(url)` sans en-tête ajouté : une requête simple n'a pas de
+  préflight, et la sonde n'en sert aucun.
+- **Page ouverte en `file://`** : elle envoie `Origin: null`, refusé sauf
+  `readiness: { enabled: true, allowNullOrigin: true }`. `null` n'identifie personne (iframe en bac à
+  sable, `data:`) : c'est laisser **tout site** lire l'état prêt / pas prêt. À réserver à un appareil
+  kiosque ; ne jamais écrire `"null"` dans `cors.origins`, qui ouvrirait l'application entière.
+- Ce que l'option révèle : un booléen. Qu'un serveur écoute en local, une page quelconque peut déjà
+  le deviner (requête `no-cors`, chronométrage) ; CORS n'ajoute que la LECTURE de l'état.
+
 ### Retenir la mise en service — `kernel.setReadiness()`
 
 Un pod peut être parfaitement démarré et incapable de servir : son schéma de base est en retard,
@@ -1137,20 +1166,20 @@ fonctionnent donc même après un décalage de port.
 Les chiffres exacts vivent dans la carte de tests de cette page (régénérée depuis vitest, jamais figés
 dans le Markdown).
 
-| Type                 | Où                                                                                                                                                     |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Unitaires            | `unit/certificates.test.ts` (stratégies, conformité), `unit/trustProxy.test.ts` (CIDR, préréglages, `BlockList`), `unit/generateProxyConfig.test.ts`   |
-| Unitaires — ports    | `unit/portBinder.test.ts` — repli sur de **vraies** sockets (un `listen` simulé ne prouverait rien du noyau)                                           |
-| Intégration HTTP     | `http/http.test.ts`, `http/http1.test.ts`, `http/httpKernel.test.ts` (pipeline, en-têtes, `X-Request-Id`)                                              |
-| Intégration TLS      | `http/https.test.ts` — handshake, version TLS, chiffrement, SAN `localhost`, HSTS                                                                      |
-| Intégration santé    | `http/health.test.ts` — `/livez` et `/readyz` sur HTTP **et** HTTPS, absence de `Set-Cookie`                                                           |
-| Intégration Host     | `http/host-misdirected.test.ts` — barrière `trustedHosts`                                                                                              |
-| **Résilience**       | `http/resilience.test.ts` — déconnexions abruptes, corps surdimensionnés, en-têtes malformés (`clientError`), rafales, aborts en pleine réponse HTTP/2 |
-| Timeouts / aborts    | `http/timeout-abort.test.ts`, `http/abort-cleanup.test.ts`, `http/client-abort-499.test.ts`                                                            |
-| WebSocket            | `websockets/websocket.test.ts`, `websocket-protocol.test.ts`, `websocket-limits.test.ts`, `websocket-binary-broadcast.test.ts`                         |
-| **Charge / mémoire** | `tests/load/ws-connections-load.test.ts` (plafond de sockets), `ws-messages-load.test.ts` (débit + diffusion), `http/memory.test.ts` (gate mémoire)    |
-| **E2E d'arrêt**      | `nodefony-load-test` → `run.sh graceful` — `readyz` à 503, requête en vol servie, WS fermé en 1001, port libéré                                        |
-| **E2E de bornes**    | `run.sh ws-handshake-rl` (rate-limit du handshake), `run.sh ws-conn-cap` (plafond de connexions par IP)                                                |
+| Type                 | Où                                                                                                                                                                                             |
+| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Unitaires            | `unit/certificates.test.ts` (stratégies, conformité), `unit/trustProxy.test.ts` (CIDR, préréglages, `BlockList`), `unit/generateProxyConfig.test.ts`                                           |
+| Unitaires — ports    | `unit/portBinder.test.ts` — repli sur de **vraies** sockets (un `listen` simulé ne prouverait rien du noyau)                                                                                   |
+| Intégration HTTP     | `http/http.test.ts`, `http/http1.test.ts`, `http/httpKernel.test.ts` (pipeline, en-têtes, `X-Request-Id`)                                                                                      |
+| Intégration TLS      | `http/https.test.ts` — handshake, version TLS, chiffrement, SAN `localhost`, HSTS                                                                                                              |
+| Intégration santé    | `http/health.test.ts` — `/livez` et `/readyz` sur HTTP **et** HTTPS, absence de `Set-Cookie`, `/readyz` lisible depuis une page (`cors.readiness`) ; règle pure : `unit/readinessCors.test.ts` |
+| Intégration Host     | `http/host-misdirected.test.ts` — barrière `trustedHosts`                                                                                                                                      |
+| **Résilience**       | `http/resilience.test.ts` — déconnexions abruptes, corps surdimensionnés, en-têtes malformés (`clientError`), rafales, aborts en pleine réponse HTTP/2                                         |
+| Timeouts / aborts    | `http/timeout-abort.test.ts`, `http/abort-cleanup.test.ts`, `http/client-abort-499.test.ts`                                                                                                    |
+| WebSocket            | `websockets/websocket.test.ts`, `websocket-protocol.test.ts`, `websocket-limits.test.ts`, `websocket-binary-broadcast.test.ts`                                                                 |
+| **Charge / mémoire** | `tests/load/ws-connections-load.test.ts` (plafond de sockets), `ws-messages-load.test.ts` (débit + diffusion), `http/memory.test.ts` (gate mémoire)                                            |
+| **E2E d'arrêt**      | `nodefony-load-test` → `run.sh graceful` — `readyz` à 503, requête en vol servie, WS fermé en 1001, port libéré                                                                                |
+| **E2E de bornes**    | `run.sh ws-handshake-rl` (rate-limit du handshake), `run.sh ws-conn-cap` (plafond de connexions par IP)                                                                                        |
 
 Ce qui **manque** aujourd'hui : aucun test d'intégration ne couvre le décalage de port de bout en bout
 (le repli est prouvé unitairement sur de vraies sockets, pas via un boot complet), et il n'existe pas de

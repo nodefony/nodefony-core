@@ -225,6 +225,9 @@ class Firewall extends Service implements IFirewall {
   #csrfTokens: CsrfTokenManager | null = null;
   // Politique CORS — null tant que la config CORS est désactivée.
   #cors: Cors | null = null;
+  // Origines qui peuvent LIRE la sonde de mise en service (`cors.readiness`),
+  // composées une fois au démarrage — null : sonde fermée (le défaut).
+  #readinessOrigins: readonly string[] | null = null;
   // En-têtes de sécurité applicatifs (CSP, Referrer-Policy, COOP/COEP/CORP…) —
   // null si désactivés. Le socle transport (nosniff/frame/HSTS) reste dans http.
   #securityHeaders: SecurityHeaders | null = null;
@@ -302,6 +305,58 @@ class Firewall extends Service implements IFirewall {
     );
   }
 
+  /**
+   * Origines autorisées à lire la sonde de mise en service, ou `null`.
+   *
+   * Origines NOMMÉES de `cors.origins` seulement : `*` n'est pas une origine
+   * nommée, et `"null"` écrit dans `origins` est ignoré — il n'entre que par
+   * `readiness.allowNullOrigin`, borné à la sonde.
+   */
+  #composeReadinessOrigins(
+    cors: ISecurityConfig["cors"],
+  ): readonly string[] | null {
+    if (!cors.readiness.enabled) return null;
+    const origins: string[] = [];
+    for (const origin of cors.origins) {
+      if (origin === "*") {
+        this.log(
+          "cors.readiness : « * » ignoré pour la sonde de mise en service — elle ne s'ouvre qu'à des origines nommées.",
+          "WARNING",
+        );
+      } else if (origin !== "null" && !origins.includes(origin)) {
+        origins.push(origin);
+      }
+    }
+    if (cors.readiness.allowNullOrigin) origins.push("null");
+    if (origins.length === 0) {
+      this.log(
+        "cors.readiness activé sans origine nommée dans cors.origins — la sonde de mise en service reste fermée.",
+        "WARNING",
+      );
+      return null;
+    }
+    this.log(
+      `Sonde de mise en service lisible par : ${origins.join(", ")}${
+        cors.readiness.allowNullOrigin
+          ? " — « null » accepte TOUTE page sans origine (file://, iframe en bac à sable)"
+          : ""
+      }`,
+      cors.readiness.allowNullOrigin ? "WARNING" : "INFO",
+    );
+    return origins;
+  }
+
+  /**
+   * Origines autorisées à LIRE la sonde de mise en service, calculées au
+   * démarrage — `null` quand `cors.readiness` est éteint, CORS désactivé ou
+   * la configuration invalide.
+   *
+   * @returns la liste figée, ou `null` : sonde fermée.
+   */
+  readinessCorsOrigins(): readonly string[] | null {
+    return this.#readinessOrigins;
+  }
+
   // Compile config (Zod fail-fast) + zones + hiérarchie de rôles +
   // authenticators référencés (via le registre de fabriques) — au boot.
   #build(): void {
@@ -364,6 +419,7 @@ class Firewall extends Service implements IFirewall {
     // rejetée au boot (refine Zod) → ici `#cors` est toujours sûr.
     if (this.#config.cors.enabled) {
       this.#cors = new Cors(this.#config.cors);
+      this.#readinessOrigins = this.#composeReadinessOrigins(this.#config.cors);
     }
     // En-têtes de sécurité APPLICATIFS (CSP/Referrer/COOP…). Le socle transport
     // (nosniff/frame/HSTS) est posé par @nodefony/http sur toute réponse (couvre

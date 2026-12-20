@@ -203,6 +203,33 @@ const corsSchema = z
       .int()
       .default(600)
       .describe("Cache préflight (secondes)."),
+    readiness: z
+      .strictObject({
+        enabled: z
+          .boolean()
+          .default(false)
+          .describe(
+            "Laisse les origines de `origins` LIRE la sonde de mise en service " +
+              "(`GET` sur `health.readinessPath` de @nodefony/http) — pour une page " +
+              "d'attente qui affiche le démarrage. `/livez` reste fermé. Fermé par " +
+              "défaut : une page autorisée apprend si un serveur tourne ET s'il est prêt.",
+          ),
+        allowNullOrigin: z
+          .boolean()
+          .default(false)
+          .describe(
+            "Accepte aussi `Origin: null` (page ouverte en `file://`) sur la SEULE " +
+              "sonde. `null` n'identifie personne — iframe en bac à sable, `data:` — : " +
+              "l'activer revient à laisser TOUT site lire l'état prêt / pas prêt. À " +
+              "réserver à un appareil kiosque ; préférer une page servie sur une " +
+              'origine nommée. Ne jamais écrire "null" dans `origins`.',
+          ),
+      })
+      .default(() => ({ enabled: false, allowNullOrigin: false }))
+      .describe(
+        "Sonde de mise en service lisible depuis une page (GET seulement, jamais " +
+          "`*`, jamais de credentials). Origines = `origins`, privée de `*` et de `null`.",
+      ),
   })
   .describe("Cross-Origin Resource Sharing.")
   .refine((c) => !(c.credentials && c.origins.includes("*")), {
