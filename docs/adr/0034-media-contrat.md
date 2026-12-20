@@ -4247,6 +4247,28 @@ tas sans pente nouvelle, `getOutputTimestamp` à 1 par seconde au plus.
    délai par voyant) et ce qui reste (`@property --left <integer>`,
    `mod()`) en CSS, remontés à chaque état reçu (délai négatif : jamais de
    décalage cumulé). Vérifié dans Chrome 159 ; Safari à voir en direct.
+   **3c faite le 2026-12-20** (conception relue par Fable : principe tenu,
+   trois failles hautes corrigées avant le code). Lib : la fin de
+   présentation (`IVideoTrack.endS`, `IContainerSource.end` bornée par la
+   fin du son qui mène) — le repli sur la durée tombait 2 images trop tôt ;
+   `contextTimeAt(s)`, NaN quand l'horloge du fichier ne court pas ; un
+   `setLever` qui ne déplace rien ne désarme plus ; un `arm` refusé est dit
+   (`armed`, `void`). Application (`consoleFileGestures.ts`) : **SORTIE
+   CALÉE** = `arm("sortie", "auto", contextTimeAt(end) + offset, { to,
+end: true })`, réarmée à chaque lecture, pause, saut, attente, PRÊT,
+   horloge, cible figée à l'armement ; **LANCER** = un CUT ou un AUTO vers
+   le fichier arrêté devient une coupe armée **2 cases plus tard**, le
+   fichier programmé au même instant (`play(at − offset)`) — le
+   pré-roulage d'une régie, décidé par l'auteur le 2026-12-20 ; levier à la
+   main, ROUE LIBRE ou fichier pas prêt : l'ancien chemin. Moins d'une durée
+   d'AUTO restante à l'armement : l'AUTO part en route (position déjà
+   avancée) et **finit sur la dernière image** (décision de l'auteur,
+   2026-12-20). Le minuteur de page de 8055812 est retiré. La fenêtre de
+   l'horloge montre le prochain geste et alarme un geste parti plus d'une
+   case en retard. Limites écrites : montage vide en tête et `media_rate`
+   non lus ; fragmenté à images B sans `elst` : image et son partent à
+   2 images (LANCER montre 2 cases sans image du fichier). Banc Chromium de
+   la sortie calée à faire.
 4. Timecode de régie à l'écran, puis LTC en sortie (essai réel avec une
    console lumière si l'auteur en a une).
 5. MTC en sortie (Web MIDI).

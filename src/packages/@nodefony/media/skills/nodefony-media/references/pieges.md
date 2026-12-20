@@ -55,6 +55,12 @@ signe)`, jamais `stepPlacement` puis `place` à la main — sans quoi ni rond po
     (mesuré le 2026-12-11). Le PCM n'a rien à décompresser : convertir ses octets soi-même.
   - **Chrome lit le FLAC, il ne l'écrit pas** : `AudioEncoder` refuse `flac` (mesuré, 44,1 à
     96 kHz). Le décodage, lui, est sans perte en 2, 6 et 8 canaux, 16 et 24 bits.
+  - **La fin d'un fichier n'est pas sa durée** : `duration` est celle du film (`mvhd`) ; la
+    dernière image finit à `end` (la dernière MONTRÉE plus sa durée, pas la dernière décodée :
+    images B), et le son le plus long arrête l'horloge. Replier sur `durationTicks − startTicks`
+    tombe 2 images trop tôt sur un fragmenté de ffmpeg (aucun `elst`) ou un montage de deux
+    entrées (mesuré le 2026-12-20). Une sortie calée se pose sur `contextTimeAt(end)`, qui vaut NaN
+    pendant un saut : l'état dit encore `playing` alors que l'horloge du fichier ne court pas.
   - **L'amorçage n'est pas appliqué** : `track.delay.primingFrames` (Opus, AAC) est rendu, à
     l'appelant de jeter ces trames — sinon le son est décalé et commence par un clic.
   - **L'ordre des canaux est celui du fichier** (`track.channelOrder`), jamais réordonné : un
