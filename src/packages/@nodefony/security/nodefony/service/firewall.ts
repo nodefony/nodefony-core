@@ -306,6 +306,36 @@ class Firewall extends Service implements IFirewall {
   }
 
   /**
+   * Origines de confiance CSRF : `csrf.trustedOrigins` ∪ `cors.origins`, privées
+   * de `"null"`.
+   *
+   * `Origin: null` n'identifie personne (origine opaque du Fetch Standard) : un
+   * formulaire posté depuis un iframe en bac à sable le porte. Gardé, il
+   * effacerait la défense pour tout site (#1362). Retiré et dit au démarrage —
+   * jamais bloquant ; la lecture CORS de `"null"` reste le choix de l'application.
+   */
+  #composeCsrfOrigins(config: ISecurityConfig): string[] {
+    const origins: string[] = [];
+    const lists = [
+      ["csrf.trustedOrigins", config.csrf.trustedOrigins],
+      ["cors.origins", config.cors.origins],
+    ] as const;
+    for (const [key, list] of lists) {
+      for (const origin of list) {
+        if (origin !== "null") {
+          origins.push(origin);
+          continue;
+        }
+        this.log(
+          `${key} : « null » retiré des origines de confiance CSRF — une origine opaque (iframe en bac à sable, file://, data:) vaut tout site ; un formulaire tiers passerait la défense avec les cookies de la victime.`,
+          "WARNING",
+        );
+      }
+    }
+    return origins;
+  }
+
+  /**
    * Origines autorisées à lire la sonde de mise en service, ou `null`.
    *
    * Origines NOMMÉES de `cors.origins` seulement : `*` n'est pas une origine
@@ -393,12 +423,12 @@ class Firewall extends Service implements IFirewall {
     // Défense CSRF : globale (pas liée aux zones — toute mutation cross-site est
     // bloquée), instanciée une fois si activée. Origines de confiance = alias
     // multi-domaine (`csrf.trustedOrigins`) ∪ whitelist CORS (ce que CORS autorise
-    // explicitement n'est pas du CSRF) — toutes deux traversent la défense.
+    // explicitement n'est pas du CSRF), privées de `"null"`.
     if (this.#config.csrf.enabled) {
-      this.#csrf = new Csrf(this.#config.csrf, [
-        ...this.#config.csrf.trustedOrigins,
-        ...this.#config.cors.origins,
-      ]);
+      this.#csrf = new Csrf(
+        this.#config.csrf,
+        this.#composeCsrfOrigins(this.#config),
+      );
       // Synchronizer token (`@CsrfProtect`) : secret config en prod (PARTAGÉ entre
       // process), sinon secret éphémère + avertissement (dev — re-généré au restart,
       // invalide les tokens en cours ; non sûr en cluster). Construit dès que CSRF
@@ -858,7 +888,9 @@ class Firewall extends Service implements IFirewall {
         checkOrigin: config.csrf.checkOrigin,
         strictSameSite: config.csrf.strictSameSite,
         sameSite: config.csrf.sameSite,
-        trustedOrigins: [...config.csrf.trustedOrigins],
+        // Les origines EFFECTIVES : « null » est retiré au démarrage
+        // (`#composeCsrfOrigins`) — l'afficher ferait mentir l'écran.
+        trustedOrigins: config.csrf.trustedOrigins.filter((o) => o !== "null"),
         // PRÉSENCE du synchronizer (secret armé), jamais la valeur du secret.
         synchronizerToken: this.#csrfTokens !== null,
       },

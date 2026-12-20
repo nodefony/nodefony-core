@@ -317,8 +317,10 @@ cors: {
 ```
 
 `"null"` ne s'écrit **jamais** dans `origins` : la liste des origines de confiance CSRF reprend
-`cors.origins` (`firewall.ts#Firewall.#build`), et une origine opaque y passerait les mutations de
-n'importe quel site depuis un iframe en bac à sable. Pour la sonde seule, c'est `allowNullOrigin`.
+`cors.origins`, et une origine opaque y passerait les mutations de n'importe quel site depuis un
+iframe en bac à sable. Le pare-feu l'en retire au démarrage, avec un WARNING
+(`firewall.ts#Firewall.#composeCsrfOrigins`) — mais `origins` continue d'ouvrir la LECTURE CORS à
+`null`, donc à tout site. Pour la sonde seule, c'est `allowNullOrigin`.
 Détail et garanties : doc `servers.md` de `@nodefony/http`, § « Lire `/readyz` depuis une page ».
 
 ## 🏗️ Architecture interne — où la politique s'insère

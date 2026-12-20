@@ -184,7 +184,11 @@ const corsSchema = z
     origins: z
       .array(z.string())
       .default([])
-      .describe("Whitelist d'origines. JAMAIS '*' avec credentials."),
+      .describe(
+        "Whitelist d'origines. JAMAIS '*' avec credentials. Ces origines sont AUSSI " +
+          'de confiance pour le CSRF — sauf "null", retiré avec un WARNING : une ' +
+          "origine opaque (iframe en bac à sable, file://) vaut tout site.",
+      ),
     credentials: z
       .boolean()
       .default(false)
@@ -268,7 +272,7 @@ const csrfSchema = z
       .array(z.string())
       .default([])
       .describe(
-        "Origines ALIAS légitimes de l'app (façades multi-domaine, ex. ['https://app.example.org']) — autorisées MÊME en cross-site, sur Fetch Metadata ET fallback. Distinct de `cors.origins` (qui, lui, ouvre AUSSI la lecture CORS des réponses) : un simple alias de domaine ne doit pas exposer les réponses au JS tiers. Match exact d'origine (scheme://host[:port]).",
+        "Origines ALIAS légitimes de l'app (façades multi-domaine, ex. ['https://app.example.org']) — autorisées MÊME en cross-site, sur Fetch Metadata ET fallback. Distinct de `cors.origins` (qui, lui, ouvre AUSSI la lecture CORS des réponses) : un simple alias de domaine ne doit pas exposer les réponses au JS tiers. Match exact d'origine (scheme://host[:port]). \"null\" est retiré au démarrage avec un WARNING : une origine opaque vaut tout site.",
       ),
     secret: z
       .string()
