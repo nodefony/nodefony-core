@@ -3,15 +3,30 @@
  * D15 « Symbiose console ↔ conteneur », D16) : la piste vidéo est lue par le
  * MÊME lecteur que les pistes son (`openContainerSource`), décodée par
  * WebCodecs (`VideoDecoder`, matériel quand le navigateur le peut), et
- * chaque image est donnée au mélangeur à l'instant où le graphe calcule le
- * son de cette image (`graphTimeAt`, l'heure dont la prise REC MP4 date ses
- * images). Pas de `<video>` : pas de seconde lecture du fichier, pas de
- * seconde horloge à recaler — l'image et le son ne peuvent pas dériver.
+ * chaque image est DATÉE de l'instant où le graphe calcule le son de cette
+ * image (`graphTimeAt`, l'heure dont la prise REC MP4 date ses images). Pas
+ * de `<video>` : pas de seconde lecture du fichier, pas de seconde horloge à
+ * recaler — l'image et le son ne peuvent pas dériver.
+ *
+ * Donnée D'AVANCE (ADR D18, « L'image d'un fichier sur les cases de la
+ * régie ») : un fichier connaît ses images avant leur instant. Chacune part
+ * au mélangeur dès qu'elle est à moins de {@link AHEAD_MAX_MS} de son instant
+ * ({@link AHEAD_FRAMES} au plus), avec sa date à venir et son instant EXACT
+ * sur l'horloge du son (`contextAt`, des échantillons : aucun relevé
+ * d'horloge dedans). Le mélangeur la garde jusqu'à sa case : le choix de
+ * l'image d'une case ne dépend plus du trajet d'un message (page → Worker),
+ * ni du retard d'un minuteur de la page. L'horloge du fichier change (pause,
+ * attente de données, saut) : l'image tenue repart, datée de maintenant et
+ * sans instant du son — le mélangeur jette ce qu'il gardait d'avance.
  *
  * Coût (le chemin chaud) :
  *  - au plus `maxFrames` images décodées d'avance (4 par défaut : une image
- *    1080p ≈ 3 Mo de mémoire graphique) — plus, un instant, ce qu'un décodeur
- *    qui réordonne rend d'un coup ; l'anneau est FIXE, rien ne grandit ;
+ *    1080p ≈ 3 Mo de mémoire graphique), ce que le décodeur a REÇU sans
+ *    l'avoir rendu compris (`decodeQueueSize`, W3C WebCodecs §4.2, ne
+ *    compte que ce qu'il n'a pas encore pris : Chrome prend tout aussitôt —
+ *    il rendait d'un coup plus que l'anneau, et l'image la plus proche de
+ *    son instant était jetée) ; ce qu'il GARDE pour réordonner (images B)
+ *    s'apprend et ne compte pas ; l'anneau est FIXE, rien ne grandit ;
  *  - par image, rien d'autre que ce que WebCodecs impose : le morceau encodé
  *    (`EncodedVideoChunk`) et le `clone()` donné au mélangeur (une
  *    référence, pas une copie de pixels) ; un seul minuteur, une seule
@@ -80,6 +95,12 @@ export interface IVideoLane extends IContainerVideo {
 export interface IVideoLaneOptions {
   /** L'instant du fichier (s) que le graphe calcule à l'instant `perfMs`. */
   readonly clock: (perfMs: number) => number;
+  /**
+   * L'instant du contexte audio (s) où l'instant `seconds` du fichier joue,
+   * à l'échantillon ; NaN quand le son n'avance pas. Absent : les images ne
+   * portent que leur date sur l'horloge de la page.
+   */
+  readonly contextAt?: (seconds: number) => number;
   /** Le son avance (sinon : à l'arrêt, l'image tient). */
   readonly running: () => boolean;
   /** Images décodées vivantes au plus ; 4 par défaut. */
@@ -93,6 +114,12 @@ const IDLE_MS = 250;
 /** En lecture, sans image décodée encore : le décodeur réveille avant. */
 const STARVED_MS = 100;
 const THUMB_MS = 250;
+/** Une image part au mélangeur au plus tant de ms avant son instant… */
+export const AHEAD_MAX_MS = 100;
+/** … au moins tant (un fichier lent : un réveil exprès)… */
+export const AHEAD_MIN_MS = 20;
+/** … et jamais plus de tant d'images d'avance (la file du mélangeur est bornée). */
+export const AHEAD_FRAMES = 3;
 
 /** La configuration WebCodecs d'une piste (W3C WebCodecs §7.3, `VideoDecoderConfig`). */
 export function videoDecoderConfig(track: IVideoTrack): VideoDecoderConfig {
@@ -129,6 +156,8 @@ export function videoLane(
   options: IVideoLaneOptions,
 ): IVideoLane {
   const { clock, running } = options;
+  const whenOf = (us: number): number =>
+    options.contextAt?.(us / 1e6) ?? Number.NaN;
   const max = Math.max(1, options.maxFrames ?? 4);
   const scale = 1e6 / track.timescale;
   const start = track.startTicks ?? 0;
@@ -145,7 +174,7 @@ export function videoLane(
   // L'anneau des images décodées, dans l'ordre d'affichage (WebCodecs les rend
   // ainsi) ; deux fois `max` de place : un décodeur qui réordonne (images B)
   // peut rendre d'un coup ce qu'il tenait. On ne lui DONNE à décoder que
-  // tant que `count + decodeQueueSize < max`.
+  // tant que `count + inside − hold < max`.
   const cap = max * 2;
   const ring: (VideoFrame | null)[] = Array.from(
     { length: cap },
@@ -160,13 +189,28 @@ export function videoLane(
   let lastUs = -Infinity;
   /** Après un saut, les morceaux jusqu'à la prochaine image clé sont jetés. */
   let needKey = true;
+  /** Morceaux donnés au décodeur dont l'image n'est pas encore rendue. */
+  let inside = 0;
+  /**
+   * Ce que le décodeur GARDE sans le rendre (il réordonne) : le plus petit
+   * reste vu après une image rendue ; relevé quand l'anneau reste vide alors
+   * qu'il a tout pris (il en garde plus).
+   */
+  let hold = 0;
+  let primed = false;
+  /** Une image rendue depuis le dernier passage du minuteur. */
+  let outs = false;
+  /** L'instant (µs) de la dernière image donnée au mélangeur ; `given` : l'une l'a été d'avance, pas encore échue. */
+  let sentUs = -Infinity;
+  let given = false;
 
   let held: VideoFrame | null = null;
   /** `held` n'a pas encore été donnée au mélangeur. */
   let fresh = false;
   let heldAt = 0;
   let lastAt = -Infinity;
-  let push: ((frame: VideoFrame, at: number) => void) | null = null;
+  let push:
+    ((frame: VideoFrame, at: number, contextS?: number) => void) | null = null;
   let wants: (() => boolean) | null = null;
   let timer: ReturnType<typeof setTimeout> | null = null;
   let closed = false;
@@ -222,9 +266,13 @@ export function videoLane(
     thumbDirty = false;
   };
 
-  /** Montre l'image due à `now`, la donne au mélangeur s'il la veut. */
+  /**
+   * Montre l'image due à `now`, la donne au mélangeur s'il la veut ; en
+   * lecture, lui donne d'avance celles qui suivent.
+   */
   const advance = (now: number): void => {
     const t = clock(now) * 1e6;
+    const on = running();
     while (count > 0) {
       const f = ring[head] ?? null;
       if (f === null || f.timestamp > t) break;
@@ -233,24 +281,39 @@ export function videoLane(
       count--;
       drop(held);
       held = f;
-      fresh = true;
+      // Donnée d'avance : le mélangeur l'a déjà, à sa date.
+      fresh = f.timestamp > sentUs;
+      if (!fresh && f.timestamp === sentUs) given = false;
       thumbDirty = true;
       // L'instant de `performance` où le graphe calcule cette image.
-      heldAt = running() ? now - (t - f.timestamp) / 1000 : now;
+      heldAt = on ? now - (t - f.timestamp) / 1000 : now;
     }
-    const on = running();
     // À l'arrêt (après un saut), l'image tenue n'est sûrement LA bonne que si
     // la suivante est déjà là (après le point), ou si rien ne vient plus :
     // sinon chaque image décodée depuis l'image clé défilerait à l'écran.
     if (!on && count === 0 && !drained()) return;
     drawThumb(now, !on);
-    if (held === null || !fresh || push === null) return;
-    if (wants !== null && !wants()) return;
-    // Jamais une date qui recule : le mélangeur et la prise les ordonnent.
-    const at = heldAt > lastAt ? heldAt : now;
-    lastAt = at;
-    fresh = false;
-    push(held.clone(), at);
+    if (push === null) return;
+    if (held !== null && fresh && (wants === null || wants())) {
+      // Jamais une date qui recule : le mélangeur et la prise les ordonnent.
+      const at = heldAt > lastAt ? heldAt : now;
+      lastAt = at;
+      fresh = false;
+      if (held.timestamp > sentUs) sentUs = held.timestamp;
+      push(held.clone(), at, on ? whenOf(held.timestamp) : Number.NaN);
+    }
+    if (!on) return;
+    // D'avance : l'horloge court droit, l'instant de chacune est connu.
+    for (let i = 0; i < count && i < AHEAD_FRAMES; i++) {
+      const f = ring[(head + i) % cap] ?? null;
+      if (f === null) break;
+      if (f.timestamp <= sentUs) continue;
+      const lead = (f.timestamp - t) / 1000;
+      if (lead > AHEAD_MAX_MS || (wants !== null && !wants())) break;
+      sentUs = f.timestamp;
+      given = true;
+      push(f.clone(), now + lead, whenOf(f.timestamp));
+    }
   };
 
   let decoder: IVideoDecoderLike | null = null;
@@ -262,13 +325,14 @@ export function videoLane(
   const feed = (): void => {
     const d = decoder;
     if (d?.state !== "configured" || closed) return;
-    while (read < waiting.length && count + d.decodeQueueSize < max) {
+    while (read < waiting.length && count + inside - hold < max) {
       // `at` : `undefined` possible sous les deux configurations (paquet, appli).
       const s = waiting.at(read++);
       if (s === undefined) break;
       if (needKey && !s.key) continue;
       needKey = false;
       const pts = s.pts ?? s.dts ?? 0;
+      inside++;
       d.decode(
         new EncodedVideoChunk({
           type: s.key ? "key" : "delta",
@@ -292,6 +356,11 @@ export function videoLane(
     timer = null;
     if (closed) return;
     advance(performance.now());
+    // L'anneau vide, rien de rendu depuis le dernier passage, et le décodeur
+    // a tout pris : il garde ses images (il réordonne plus qu'on ne croyait).
+    if (count === 0 && !outs && inside > hold && decoder?.decodeQueueSize === 0)
+      hold = inside;
+    outs = false;
     feed();
     schedule();
   };
@@ -302,7 +371,18 @@ export function videoLane(
       const f = count > 0 ? (ring[head] ?? null) : null;
       if (f === null) delay = STARVED_MS;
       else {
-        const dueMs = (f.timestamp - clock(performance.now()) * 1e6) / 1000;
+        const t = clock(performance.now()) * 1e6;
+        let dueMs = (f.timestamp - t) / 1000;
+        // La première image trop loin encore pour partir d'avance : un
+        // réveil exprès, AHEAD_MIN_MS avant son instant (un fichier lent).
+        for (let i = 0; i < count && i < AHEAD_FRAMES; i++) {
+          const u = ring[(head + i) % cap] ?? null;
+          if (u === null || u.timestamp <= sentUs) continue;
+          const lead = (u.timestamp - t) / 1000;
+          if (lead > AHEAD_MAX_MS && lead - AHEAD_MIN_MS < dueMs)
+            dueMs = lead - AHEAD_MIN_MS;
+          break;
+        }
         delay = dueMs <= 0 ? 0 : dueMs < STARVED_MS ? dueMs : STARVED_MS;
       }
     }
@@ -325,6 +405,12 @@ export function videoLane(
           frame.close();
           return;
         }
+        inside--;
+        outs = true;
+        // Ce qu'il garde : ce qu'il a pris sans le rendre, au plus bas vu.
+        const kept = inside - d.decodeQueueSize;
+        if (!primed || kept < hold) hold = kept > 0 ? kept : 0;
+        primed = true;
         if (count === cap) {
           // Ne devrait pas arriver (on ne décode pas au-delà) : la plus ancienne cède.
           drop(ring[head] ?? null);
@@ -349,6 +435,8 @@ export function videoLane(
     d.addEventListener("dequeue", onDequeue);
     d.configure(config);
     decoder = d;
+    inside = hold = 0;
+    primed = false;
   };
   const shut = (): void => {
     const d = decoder;
@@ -366,7 +454,8 @@ export function videoLane(
       wants = w ?? null;
       // Le mélangeur repart (un autre mélangeur, un zap) : l'image tenue lui est due.
       fresh = held !== null;
-      lastAt = -Infinity;
+      lastAt = sentUs = -Infinity;
+      given = false;
       advance(performance.now());
       rearm();
     },
@@ -421,7 +510,7 @@ export function videoLane(
       lastUs = -Infinity;
       needKey = true;
       eof = flushing = false;
-      lastAt = -Infinity;
+      lastAt = sentUs = -Infinity;
       if (failed === null) open();
       rearm();
     },
@@ -430,7 +519,16 @@ export function videoLane(
       feed();
     },
     wake() {
-      rearm();
+      // L'horloge du fichier n'est plus celle des images données d'avance :
+      // l'image tenue repart, et les retire du mélangeur.
+      if (given) fresh = held !== null;
+      given = false;
+      sentUs = held === null ? -Infinity : held.timestamp;
+      // Tout de suite : attendre l'échéance de l'image suivante la donnerait
+      // à son instant, plus d'avance (et un arrêt laisserait courir les
+      // images données).
+      if (timer !== null) clearTimeout(timer);
+      tick();
     },
     close() {
       if (closed) return;

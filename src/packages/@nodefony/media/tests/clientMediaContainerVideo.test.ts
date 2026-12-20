@@ -2,7 +2,11 @@
  * L'image d'un fichier sur l'horloge de son son (`media/web/container/video`,
  * ADR `0034-media-contrat.md` D15, D16), sous Node : un faux décodeur WebCodecs,
  * une horloge pilotée. Ce qui se prouve ici — le chemin chaud :
- * - chaque image part au mélangeur à SON instant, jamais avant, dans l'ordre ;
+ * - chaque image part au mélangeur DATÉE de son instant, dans l'ordre —
+ *   d'avance en lecture (ADR D18 : 100 ms au plus), avec l'instant du contexte
+ *   où son son joue ; un arrêt le dit (l'image tenue, sans instant) ;
+ * - aucune image perdue face à un décodeur qui prend tout sans le dire
+ *   (`decodeQueueSize` nul) et en garde pour les réordonner ;
  * - les images vivantes restent bornées, et TOUTES sont fermées (saut, fin,
  *   fermeture, erreur) ;
  * - le saut montre l'image exacte, les images décodées avant le point jetées ;
@@ -13,12 +17,13 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ISample, IVideoTrack } from "../src/format/core/index";
-import { videoLane } from "../src/web/container/video";
+import { AHEAD_MAX_MS, videoLane } from "../src/web/container/video";
 import type { IVideoDecoderLike } from "../src/web/container/video";
 
 // oxlint-disable-next-line typescript/no-unnecessary-type-parameters -- le type visé est le seul sens de l'appel
 const as = <T>(fake: object): T => fake as unknown as T;
 
+const CTX0 = 100;
 const FPS = 25;
 const TICK = 1 / FPS;
 const TIMESCALE = 12_800;
@@ -108,6 +113,25 @@ class FakeDecoder implements IVideoDecoderLike {
   }
 }
 
+/**
+ * Un décodeur comme celui de Chrome (mesuré, ADR D18) : il prend tout ce qu'on
+ * lui donne (`decodeQueueSize` reste nul) et garde `keep` images pour les
+ * réordonner.
+ */
+class GreedyDecoder extends FakeDecoder {
+  keep = 2;
+  override decode(chunk: EncodedVideoChunk): void {
+    super.decode(chunk);
+    this.decodeQueueSize = 0;
+  }
+  override emit(): void {
+    while (this.queue.length > this.keep) {
+      const ts = this.queue.shift() ?? 0;
+      this.init.output(as<VideoFrame>(this.frames.make(ts)));
+    }
+  }
+}
+
 /** Une piste de `n` images à 25 i/s, une image clé toutes les `gop`. */
 const samples = (n: number, gop = 25, from = 0): ISample[] =>
   Array.from({ length: n }, (_, i) => {
@@ -123,7 +147,15 @@ const samples = (n: number, gop = 25, from = 0): ISample[] =>
     };
   });
 
-function rig(options: { startTicks?: number; maxFrames?: number } = {}) {
+function rig(
+  options: {
+    startTicks?: number;
+    maxFrames?: number;
+    /** Le contexte audio vaut `CTX0` + l'instant du fichier en lecture. */
+    context?: boolean;
+    greedy?: boolean;
+  } = {},
+) {
   const frames = new Frames();
   let media = 0;
   let running = false;
@@ -136,24 +168,42 @@ function rig(options: { startTicks?: number; maxFrames?: number } = {}) {
       // L'horloge du son : `media` à l'arrêt, qui avance avec `performance` en lecture.
       clock: (perf) => (running ? media + (perf - base) / 1000 : media),
       running: () => running,
+      ...(options.context === true
+        ? {
+            contextAt: (s: number) =>
+              running ? CTX0 + base / 1000 + (s - media) : Number.NaN,
+          }
+        : {}),
       ...(options.maxFrames === undefined
         ? {}
         : { maxFrames: options.maxFrames }),
       decoder: (init) => {
-        const d = new FakeDecoder(init, frames);
+        const d =
+          options.greedy === true
+            ? new GreedyDecoder(init, frames)
+            : new FakeDecoder(init, frames);
         decoders.push(d);
         return d;
       },
     },
   );
-  const pushed: { ts: number; at: number; media: number }[] = [];
+  const pushed: {
+    ts: number;
+    at: number;
+    media: number;
+    /** L'avance : la date de l'image moins l'instant où elle est donnée (ms). */
+    lead: number;
+    context: number | undefined;
+  }[] = [];
   let want = true;
   lane.image.start(
-    (frame, at) => {
+    (frame, at, context) => {
       pushed.push({
         ts: frame.timestamp,
         at,
         media: running ? media + (at - base) / 1000 : media,
+        lead: at - performance.now(),
+        context,
       });
       frame.close(); // le mélangeur ferme ce qu'il reçoit
     },
@@ -226,6 +276,57 @@ describe("l'image d'un fichier — sur l'horloge du son", () => {
       expect(p.media * 1e6 - p.ts).toBeLessThan(TICK * 1e6);
     }
     r.lane.close();
+  });
+
+  it("en lecture, donnée D'AVANCE (AHEAD_MAX_MS au plus), datée de son instant, avec l'instant du contexte où son son joue ; dès le départ, sans attendre l'échéance", () => {
+    const r = rig({ context: true });
+    for (const s of samples(50)) r.lane.submit(s);
+    r.dec().emit();
+    vi.advanceTimersByTime(50);
+    r.play();
+    const t0 = performance.now();
+    // L'image tenue (0) y est déjà ; au départ même, les deux suivantes (40, 80 ms).
+    expect(r.pushed.map((p) => p.ts)).toEqual([0, 40_000, 80_000]);
+    for (let i = 0; i < 60; i++) {
+      vi.advanceTimersByTime(10);
+      r.dec().emit();
+    }
+    const play = r.pushed.slice(1);
+    expect(new Set(play.map((p) => p.ts)).size).toBe(play.length);
+    for (const p of play) {
+      // Sa date : l'instant où le son la joue ; son instant du contexte : exact.
+      expect(p.at - t0).toBeCloseTo(p.ts / 1000, 6);
+      expect(p.context).toBeCloseTo(CTX0 + t0 / 1000 + p.ts / 1e6, 9);
+      expect(p.lead).toBeLessThanOrEqual(AHEAD_MAX_MS);
+      expect(p.lead).toBeGreaterThanOrEqual(0);
+    }
+    // En régime : chacune une image au moins avant son instant.
+    expect(Math.min(...play.slice(3).map((p) => p.lead))).toBeGreaterThan(39);
+    // L'arrêt : l'image tenue repart, sans instant — ce qui était donné d'avance ne vaut plus.
+    r.pause();
+    const last = r.pushed.at(-1);
+    expect(last?.context).toBeNaN();
+    expect(last?.ts).toBeLessThan(play.at(-1)?.ts ?? 0);
+    r.lane.close();
+    expect(r.frames.alive).toBe(0);
+  });
+
+  it("un décodeur qui prend tout sans le dire et garde deux images (Chrome) : aucune image perdue, l'anneau jamais débordé", () => {
+    const r = rig({ greedy: true });
+    for (const s of samples(200)) r.lane.submit(s);
+    r.dec().emit();
+    r.play();
+    for (let i = 0; i < 300; i++) {
+      vi.advanceTimersByTime(10);
+      r.dec().emit();
+      expect(r.frames.alive).toBeLessThanOrEqual(8 + 2 + 4);
+    }
+    // 3 s de lecture : les images 0 … 75, CHACUNE, dans l'ordre.
+    const ts = [...new Set(r.pushed.map((p) => p.ts))];
+    expect(ts.length).toBeGreaterThanOrEqual(75);
+    expect(ts).toEqual(ts.map((_, i) => i * 40_000));
+    r.lane.close();
+    expect(r.frames.alive).toBe(0);
   });
 
   it("mémoire : au plus maxFrames décodées d'avance, et TOUTES fermées à la fermeture", () => {

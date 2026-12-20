@@ -870,12 +870,14 @@ describe.skipIf(!runnable)(
       expect(r.half).toBeGreaterThan(r.full * 0.9);
     });
 
-    it("l'image du fichier (`video: true`) : décodée par WebCodecs, poussée à son instant sur l'horloge du son ; saut exact à l'arrêt ; sans `video`, aucune image lue", async () => {
+    it("l'image du fichier (`video: true`) : décodée par WebCodecs, donnée d'avance, DATÉE de son instant sur l'horloge du son ; saut exact à l'arrêt ; sans `video`, aucune image lue", async () => {
       const r = await run<{
         plain: boolean;
         first: number;
         size: string;
         lags: number[];
+        ahead: number;
+        exact: number;
         count: number;
         seeked: number[];
         thumb: boolean;
@@ -887,8 +889,17 @@ describe.skipIf(!runnable)(
         for (const t of src.tracks) t.node.connect(ctx.destination);
         const v = src.video;
         const got = [];
-        v.image.start((f, at) => {
-          got.push([f.timestamp / 1e6, src.position, at]);
+        let ahead = 0;
+        let exact = 0;
+        v.image.start((f, at, contextS) => {
+          // D'avance : l'instant que le son jouera à la DATE de l'image.
+          const lead = (at - performance.now()) / 1000;
+          ahead = Math.max(ahead, lead);
+          const s = f.timestamp / 1e6;
+          // En lecture, l'instant du contexte est celui du son, à l'échantillon.
+          if (!Number.isNaN(contextS))
+            exact = Math.max(exact, Math.abs(contextS - src.contextTimeAt(s)));
+          got.push([s, src.position + (Number.isNaN(contextS) ? 0 : lead), at]);
           f.close();
         });
         const thumb = new OffscreenCanvas(92, 52);
@@ -905,14 +916,14 @@ describe.skipIf(!runnable)(
         const px = thumb.getContext("2d").getImageData(46, 26, 1, 1).data;
         await src.close();
         await ctx.close();
-        // L'écart (s) entre l'instant que le son joue (rendu) et l'image poussée.
+        // L'écart (s) entre l'instant que le son joue (rendu) à la date de l'image, et l'image.
         const lags = played.slice(1).map((g) => g[1] - g[0]);
-        return { plain, first: played[0]?.[0] ?? -1, size: v.width + "×" + v.height, lags, count: played.length, seeked, thumb: px[0] + px[1] + px[2] > 0 };
+        return { plain, first: played[0]?.[0] ?? -1, size: v.width + "×" + v.height, lags, ahead, exact, count: played.length, seeked, thumb: px[0] + px[1] + px[2] > 0 };
       `);
       const sorted = r.lags.toSorted((a, b) => a - b);
       const median = sorted[sorted.length >> 1] ?? NaN;
       measures.push(
-        `image du fichier : ${r.size}, ${String(r.count)} images en 1,5 s ; écart son rendu − image poussée : médiane ${(median * 1000).toFixed(1)} ms, de ${((sorted[0] ?? NaN) * 1000).toFixed(1)} à ${((sorted.at(-1) ?? NaN) * 1000).toFixed(1)} ms`,
+        `image du fichier : ${r.size}, ${String(r.count)} images en 1,5 s, données jusqu'à ${(r.ahead * 1000).toFixed(0)} ms d'avance ; écart son rendu à la date de l'image − image : médiane ${(median * 1000).toFixed(1)} ms, de ${((sorted[0] ?? NaN) * 1000).toFixed(1)} à ${((sorted.at(-1) ?? NaN) * 1000).toFixed(1)} ms`,
       );
       expect(r.plain).toBe(true);
       // Liste de montage appliquée : la première image est à 0.
@@ -924,6 +935,11 @@ describe.skipIf(!runnable)(
       expect(r.count).toBeGreaterThanOrEqual(10);
       // Jamais plus d'une image d'écart avec le son (40 ms), dans un sens ou l'autre.
       expect(Math.max(...r.lags.map(Math.abs))).toBeLessThan(0.08);
+      // Données d'avance (ADR D18), 100 ms au plus (un relevé d'horloge de jeu).
+      expect(r.ahead).toBeGreaterThan(0.02);
+      expect(r.ahead).toBeLessThan(0.11);
+      // L'instant du contexte porté par l'image : celui du son, exactement.
+      expect(r.exact).toBeLessThan(1e-9);
       // Le saut à l'arrêt : UNE image poussée, l'exacte (n° 63).
       expect(r.seeked).toHaveLength(1);
       expect(r.seeked[0]).toBeCloseTo(2.52, 3);

@@ -22,8 +22,10 @@
  * Messages reçus : `{ t: "data", k, at, d, e }` (piste `k`, première trame
  * `at` dans la fréquence de la piste, canaux bout à bout, époque `e`),
  * `{ t: "end", k, at, e }` (la piste finit à `at`), `{ t: "play", at? }`
- * (part dès que les données sont là ; avec `at`, pas avant la trame `at` du
- * contexte, au quantum de rendu le plus proche : ±64 trames),
+ * (part dès que les données sont là ; avec `at`, À la trame `at` du contexte
+ * si les données sont là — à l'échantillon : la première trame du fichier
+ * est écrite à sa place DANS le quantum de rendu, ADR D18 —, sinon dès
+ * qu'elles le sont),
  * `{ t: "pause" }`, `{ t: "seek", n, e }` (repartir à la trame `n` du
  * contexte, nouvelle époque), `{ t: "stop" }`.
  * Messages postés : `{ t: "pos", n, at, s, run, want, e }` — la trame de
@@ -207,9 +209,15 @@ export function containerWorkletMain(
     /**
      * Les adresses de la quantité (une par trame : début dans l'anneau, rangée
      * de la table) d'abord, puis chaque canal d'un trait : le calcul ne fait
-     * plus que multiplier et additionner.
+     * plus que multiplier et additionner. `from` : la première trame du quantum à
+     * écrire (un départ programmé tombe dans le quantum, pas à son bord).
      */
-    render(out: Float32Array[], gain: Float32Array, q: number): void {
+    render(
+      out: Float32Array[],
+      gain: Float32Array,
+      q: number,
+      from: number,
+    ): void {
       const {
         cap,
         taps: T,
@@ -222,8 +230,8 @@ export function containerWorkletMain(
         rows,
       } = this;
       let { ip, frac } = this;
-      let live = 0;
-      for (let j = 0; j < q; j++) {
+      let live = from;
+      for (let j = from; j < q; j++) {
         const lo = ip - H + 1;
         if (lo < this.last) live = j + 1;
         let b = ((lo % cap) + cap) % cap;
@@ -248,7 +256,7 @@ export function containerWorkletMain(
         const ring = this.ring.at(c);
         const o = out.at(c);
         if (!ring || !o) continue;
-        for (let j = 0; j < live; j++) {
+        for (let j = from; j < live; j++) {
           const b = bases[j] ?? 0;
           if (copy) {
             o[j] = (ring[b] ?? 0) * (gain[j] ?? 0);
@@ -350,29 +358,33 @@ export function containerWorkletMain(
       const q = outputs[0]?.[0]?.length ?? 128;
       const was = this.run;
       let target = 0;
+      /** La première trame de ce quantum à jouer (un départ programmé). */
+      let o = 0;
       if (this.pending === null && this.want) {
         const ok = (frames: number): boolean =>
           this.tracks.every((t) => t.ready(frames));
         if (
           !this.run &&
-          scope.currentFrame + (q >> 1) >= this.due &&
+          scope.currentFrame + q > this.due &&
           ok(q + this.fade + (OUT >> 3))
-        )
+        ) {
           this.run = true;
+          o = Math.max(0, this.due - scope.currentFrame);
+        }
         if (this.run && ok(q + this.fade)) target = 1;
       }
       if (this.run) {
         const gains = this.gains;
         let g = this.g;
-        for (let j = 0; j < q; j++) {
+        for (let j = o; j < q; j++) {
           g += (target - g) * this.k;
           if (target === 0 && g < 3.4e-4) g = 0;
           else if (target === 1 && g > 1 - 3.4e-4) g = 1;
           gains[j] = g;
         }
         this.g = g;
-        this.tracks.forEach((t, i) => t.render(outputs[i] ?? [], gains, q));
-        this.n += q;
+        this.tracks.forEach((t, i) => t.render(outputs[i] ?? [], gains, q, o));
+        this.n += q - o;
         if (g === 0) this.run = false;
       }
       if (this.g === 0) this.apply();

@@ -168,9 +168,10 @@ export interface IContainerSource {
   contextTimeAt(seconds: number): number;
   /**
    * Lit (après la fin : depuis le début). Fondu d'entrée, τ = 10 ms (D5).
-   * `atContextTime` : pas avant cet instant du contexte (s), au quantum de
-   * rendu près (128 trames) — un départ programmé, qui ne dépend plus du
-   * temps de décodage ; sans : dès que les données sont là.
+   * `atContextTime` : À cet instant du contexte (s), à l'échantillon près
+   * (ADR D18) si les données sont là, sinon dès qu'elles le sont — un départ
+   * programmé, qui ne dépend plus du temps de décodage ; sans : dès que les
+   * données sont là.
    */
   play(atContextTime?: number): void;
   /** Fondu de sortie (8 τ ≈ 80 ms), puis arrêt. */
@@ -390,6 +391,7 @@ export async function openContainerSource(
       : lane.videoLane(videoTrack, videoCfg, {
           clock: (perfMs) => timeAt(graphTimeAt(ctx, perfMs)),
           running: () => anchor.run,
+          contextAt: (seconds) => handle.contextTimeAt(seconds),
           ...(options.videoFrames === undefined
             ? {}
             : { maxFrames: options.videoFrames }),

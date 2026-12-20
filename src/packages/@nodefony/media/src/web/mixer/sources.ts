@@ -43,13 +43,20 @@ export interface IImageSource {
   readonly generated?: IGeneratedImage;
   /**
    * Commence à donner ses images : chacune, une `VideoFrame` que le
-   * destinataire FERME, datée sur l'horloge de la page (ms). `wants` dit si
+   * destinataire FERME, datée sur l'horloge de la page (ms). Une source qui
+   * connaît ses images AVANT leur instant (un fichier) peut les donner
+   * d'avance, à leur date à venir : le mélangeur les garde jusque-là (ADR
+   * D18). `contextS` : l'instant de l'image en secondes du contexte audio
+   * de la régie, pour qui la date ainsi (un fichier lu sur ce contexte : à
+   * l'échantillon) — sa case de régie est alors exacte ; NaN : la source ne
+   * court pas (l'image tenue d'une pause retire ce qui était donné
+   * d'avance). `wants` dit si
    * une image est voulue maintenant (sinon elle n'est pas tirée : le
    * mélangeur ne prend à pleine cadence que l'antenne et la PRÊTE). Une
    * source non « origin-clean » est refusée ici (`MixerError` `origin`).
    */
   start(
-    push: (frame: VideoFrame, at: number) => void,
+    push: (frame: VideoFrame, at: number, contextS?: number) => void,
     wants?: () => boolean,
   ): void;
   stop(): void;
