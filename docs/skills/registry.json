@@ -14836,8 +14836,8 @@
       ],
       "description": "Fait évoluer le schéma d'une base Nodefony et le porte en production, par `orm:generate` et `orm:migrate` — jamais par un `ALTER` à la main ni en supprimant la base. Porte la lecture de l'état, le plan avant le geste, chaque code de refus et son geste, le renommage déclaré, les trois interdits qui cassent un historique, et le déploiement où les migrations passent AVANT les exemplaires. À charger AVANT de modifier une entité déjà en base, ou de déployer un schéma changé. Déclencheurs : \"j'ai ajouté un champ à une entité\", \"la colonne n'existe pas en base\", \"migrer le schéma\", \"orm:migrate\", \"orm:generate\", \"déployer un changement de schéma\", \"no such column\", \"column does not exist\", \"ma base ne correspond plus au code\", \"adopter une base existante\", \"réparer une migration en échec\", \"éprouver une migration sans casser ma base\", \"rejouer les migrations depuis zéro\", \"renommer une colonne ou une table\", \"changer le type ou la longueur d'une colonne\", \"changer de base\", \"passer à PostgreSQL ou MySQL\".",
       "cost": {
-        "bodyLines": 468,
-        "approxTokens": 8104
+        "bodyLines": 487,
+        "approxTokens": 8437
       },
       "requires": [],
       "resources": {
@@ -14908,7 +14908,7 @@
           {
             "key": "corps < 500 lignes",
             "ok": true,
-            "detail": "468",
+            "detail": "487",
             "advisory": true
           }
         ]

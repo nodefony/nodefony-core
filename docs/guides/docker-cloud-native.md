@@ -290,6 +290,39 @@ dedans. Après une retouche, `systemd-analyze verify <app>.service` le relit.
 
 > Avec **plusieurs** exemplaires derrière un équilibreur, retirer la ligne `ExecStartPre` : la
 > migration se lance une seule fois, avant eux (`nodefony orm:migrate`), jamais dans chaque unité.
+> Avec un **seul** exemplaire, la retirer au profit de `ddl: "migrate"` évite de charger
+> l'application deux fois à chaque démarrage (page `migrations.md` de `@nodefony/drizzle`,
+> section « Une seule machine »).
+
+## Démarrer plus vite — le cache de compilation de Node
+
+À chaque lancement, Node recompile le JavaScript de l'application et du framework. Node sait
+garder ce travail sur disque, et le reprendre au lancement suivant : c'est le **cache de
+compilation**, et il s'allume par **une variable d'environnement, sans une ligne de code** :
+`NODE_COMPILE_CACHE=<dossier>`. Il vaut pour tout ce que lance `node` : le serveur, et chaque
+commande (`orm:migrate`, `orm:migrate:status`…).
+
+Mesuré sur un Mac (Node 26.14, `orm:migrate:status --json`, médiane de 3 à 5 passes) : **−4,5 %**,
+pour un cache de 9,5 Mo. Sur une machine lente (Raspberry Pi, carte SD), le gain reste à mesurer :
+c'est là qu'il compte, et c'est à mesurer sur la vôtre avant de le garder.
+
+Le dossier doit être **inscriptible par l'utilisateur du service**, et c'est la seule règle :
+
+- **systemd** — l'unité générée rend tout le système en lecture seule (`ProtectSystem=strict`).
+  `CacheDirectory=` crée un dossier à lui et l'ouvre en écriture :
+
+  ```ini
+  CacheDirectory=<app>
+  Environment=NODE_COMPILE_CACHE=/var/cache/<app>
+  ```
+
+- **conteneur** — sous `/app/tmp`, le seul dossier inscriptible de l'image avec `var/` :
+  `NODE_COMPILE_CACHE=/app/tmp/node-compile-cache`. Le cache vit autant que ce dossier : rempli au
+  premier démarrage, perdu avec le conteneur (ou le volume `emptyDir`). Le gain ne vaut donc que
+  pour les redémarrages en place.
+
+Un dossier qui n'est pas inscriptible ne casse rien : Node démarre sans cache, sans un mot.
+Vérifier qu'il se remplit (`ls /var/cache/<app>`) après un premier démarrage.
 
 ## 📖 Lexique
 
