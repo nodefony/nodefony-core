@@ -10,6 +10,10 @@ import {
   Switcher,
   Watchdog,
   afvDefault,
+  afvGainAt,
+  blackAt,
+  positionAt,
+  type ISwitcherState,
   type ITake,
 } from "../src/switcher";
 
@@ -431,5 +435,94 @@ describe("media/switcher — les gestes datés (ADR D18)", () => {
     expect(s.armed[0]?.at).toBe(110);
     s.tick(101.5);
     expect(s.black).toBeCloseTo(0.5, 12);
+  });
+});
+
+describe("media/switcher — l'état dit la position et le noir à tout instant (ADR D18, F7)", () => {
+  it("AUTO : son départ (position et instant) est dans l'état ; positionAt rend ce que le Switcher calcule à chaque image ; NaN une fois pris", () => {
+    const s = rig();
+    s.setLever(0.3, 1);
+    s.auto(2);
+    const st = s.state;
+    expect([st.autoFrom, st.autoSince]).toEqual([0.3, 2]);
+    for (const t of [2, 2.1, 2.35, 2.69]) {
+      s.tick(t);
+      expect(positionAt(st, t)).toBeCloseTo(s.position, 12);
+    }
+    // Au-delà de la fin : borné à 1 (la prise suit).
+    expect(positionAt(st, 5)).toBe(1);
+    s.tick(2.7);
+    expect(s.state.autoSince).toBeNaN();
+    expect(positionAt(s.state, 9)).toBe(0);
+  });
+
+  it("le levier à la main : pas d'AUTO, la position est celle de l'état à tout instant", () => {
+    const s = rig();
+    s.setLever(0.4, 1);
+    expect(s.state.autoSince).toBeNaN();
+    expect(positionAt(s.state, 50)).toBeCloseTo(0.4, 12);
+  });
+
+  it("le fondu au noir : son départ (valeur et instant) ; blackAt rend ce que le Switcher calcule, aller comme retour à mi-course", () => {
+    const s = rig();
+    s.fadeToBlack(1);
+    let st = s.state;
+    expect([st.blackFrom, st.blackSince, st.toBlack]).toEqual([0, 1, true]);
+    for (const t of [1, 1.2, 1.5]) {
+      s.tick(t);
+      expect(blackAt(st, t)).toBeCloseTo(s.black, 12);
+    }
+    s.fadeToBlack(1.5);
+    st = s.state;
+    expect([st.blackFrom, st.blackSince, st.toBlack]).toEqual([
+      0.5,
+      1.5,
+      false,
+    ]);
+    for (const t of [1.6, 1.9, 3]) {
+      s.tick(t);
+      expect(blackAt(st, t)).toBeCloseTo(s.black, 12);
+    }
+    expect(blackAt(st, 10)).toBe(0);
+  });
+
+  it("afvGainAt : le gain du son qui suit à l'instant t, AUTO et noir mêlés, fondu comme passage par le noir", () => {
+    for (const kind of ["mix", "dip"] as const) {
+      const s = rig();
+      s.transition = kind;
+      s.auto(0);
+      s.fadeToBlack(0.4);
+      const st = s.state;
+      for (const t of [0, 0.25, 0.5, 0.75, 0.99]) {
+        s.tick(t);
+        for (const id of ["tv", "cam", "guest"]) {
+          expect(afvGainAt(st, id, t)).toBeCloseTo(s.afvGain(id), 12);
+        }
+      }
+    }
+  });
+
+  it("un AUTO armé parti en retard : son départ est SON instant, pas celui de l'image qui l'a vu", () => {
+    const s = rig();
+    s.arm("a", "auto", 10);
+    s.tick(10.3);
+    expect([s.state.autoFrom, s.state.autoSince]).toEqual([0, 10]);
+    expect(positionAt(s.state, 10.3)).toBeCloseTo(0.3, 12);
+  });
+
+  it("rebase décale les départs et l'annonce : l'état reçu reste juste", () => {
+    const s = rig();
+    s.auto(1);
+    s.fadeToBlack(1);
+    const seen: ISwitcherState[] = [];
+    s.onChange((st) => seen.push(st));
+    s.rebase(100);
+    const st = seen.at(-1);
+    expect([st?.autoSince, st?.blackSince]).toEqual([101, 101]);
+    s.tick(101.25);
+    if (st !== undefined) {
+      expect(positionAt(st, 101.25)).toBeCloseTo(s.position, 12);
+      expect(blackAt(st, 101.25)).toBeCloseTo(s.black, 12);
+    }
   });
 });

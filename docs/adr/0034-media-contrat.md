@@ -4164,7 +4164,13 @@ tas sans pente nouvelle, `getOutputTimestamp` à 1 par seconde au plus.
    `afvDefault`) passent dans `switcher/view.ts` : la page du mélangeur
    chargeait toute la classe `Switcher` sans s'en servir (7,41 → 6,72 Ko).
    Worker du mélangeur : 6,63 → 7,43 Ko ; budget relevé de 7 à 7,5 Ko
-   (accord de l'auteur, 2026-12-19).
+   (accord de l'auteur, 2026-12-19). **3b, premier temps, fait le
+   2026-12-20** : l'état porte le départ de l'AUTO (`autoFrom`,
+   `autoSince`, NaN sans AUTO) et le dernier départ du noir (`blackFrom`,
+   `blackSince`) ; `positionAt`, `blackAt`, `afvGainAt` (`switcher/view.ts`)
+   les lisent à tout instant — le calcul même du `Switcher` à chaque image,
+   prouvé égal en test ; `rebase` annonce l'état. L'émission par image est
+   gardée. Worker du mélangeur : +34 octets gzip.
 4. Timecode de régie à l'écran, puis LTC en sortie (essai réel avec une
    console lumière si l'auteur en a une).
 5. MTC en sortie (Web MIDI).

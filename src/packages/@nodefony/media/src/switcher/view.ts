@@ -41,7 +41,11 @@ export type ISwitcherView = Pick<
  * d'un autre fil se lit comme celui du `Switcher`.
  */
 export function shareIn(s: ISwitcherView, id: string): number {
-  const p = s.position;
+  return shareAt(s, id, s.position);
+}
+
+/** La part de `id` à la position `p` de la transition (pour {@link shareIn} et {@link afvGainAt}). */
+function shareAt(s: ISwitcherView, id: string, p: number): number {
   const out = id === s.program;
   const inc = id === s.preview && p > 0;
   if (!out && !inc) return 0;
@@ -59,6 +63,55 @@ export function shareIn(s: ISwitcherView, id: string): number {
  */
 export function afvGainIn(s: ISwitcherView, id: string): number {
   return Math.sin((shareIn(s, id) * Math.PI) / 2) * (1 - s.black);
+}
+
+/**
+ * Ce qu'il faut lire pour dire la position et le noir à TOUT instant, sans
+ * attendre l'état suivant (ADR D18, F7) : le départ de l'AUTO et celui du
+ * fondu au noir, avec la durée réglée.
+ */
+export type ISwitcherMotion = Pick<
+  ISwitcherState,
+  | "position"
+  | "autoFrom"
+  | "autoSince"
+  | "durationS"
+  | "toBlack"
+  | "blackFrom"
+  | "blackSince"
+>;
+
+/**
+ * La position de la transition à l'instant `t` (sur l'horloge des gestes :
+ * le temps de régie dans la console). Hors AUTO, celle de l'état (le levier
+ * ne bouge qu'à la main) ; un AUTO avance seul depuis son départ, borné à 1
+ * — la prise, qui échange PRÊT et ANTENNE, garde la même part à chacun.
+ * Le calcul même du `Switcher` à chaque image.
+ */
+export function positionAt(s: ISwitcherMotion, t: number): number {
+  return Number.isNaN(s.autoSince)
+    ? s.position
+    : clamp01(s.autoFrom + (t - s.autoSince) / s.durationS);
+}
+
+/** Le fondu au noir à l'instant `t`, 0 … 1 : le calcul même du `Switcher` à chaque image. */
+export function blackAt(s: ISwitcherMotion, t: number): number {
+  const p = clamp01((t - s.blackSince) / s.durationS);
+  return s.toBlack
+    ? s.blackFrom + (1 - s.blackFrom) * p
+    : s.blackFrom * (1 - p);
+}
+
+/** {@link afvGainIn} à l'instant `t` : la part de l'image à `positionAt`, le noir à `blackAt`. */
+export function afvGainAt(
+  s: ISwitcherView & ISwitcherMotion,
+  id: string,
+  t: number,
+): number {
+  return (
+    Math.sin((shareAt(s, id, positionAt(s, t)) * Math.PI) / 2) *
+    (1 - blackAt(s, t))
+  );
 }
 
 /** Le témoin : à l'antenne pour les DEUX sources d'une transition (les deux sont vues). */

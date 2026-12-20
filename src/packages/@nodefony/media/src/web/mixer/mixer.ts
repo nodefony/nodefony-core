@@ -179,8 +179,12 @@ const initialState = (options: IMixerOptions): ISwitcherState => ({
   transition: options.transition ?? "mix",
   durationS: options.durationS ?? 1,
   auto: false,
+  autoFrom: 0,
+  autoSince: Number.NaN,
   black: 0,
   toBlack: false,
+  blackFrom: 0,
+  blackSince: 0,
   programSince: 0,
   armed: [],
 });

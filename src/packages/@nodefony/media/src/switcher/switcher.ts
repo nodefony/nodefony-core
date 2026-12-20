@@ -14,8 +14,16 @@
  */
 import { afvGainIn, clamp01, shareIn, tallyIn } from "./view";
 
-export { afvDefault, afvGainIn, shareIn, tallyIn } from "./view";
-export type { ISwitcherView } from "./view";
+export {
+  afvDefault,
+  afvGainAt,
+  afvGainIn,
+  blackAt,
+  positionAt,
+  shareIn,
+  tallyIn,
+} from "./view";
+export type { ISwitcherMotion, ISwitcherView } from "./view";
 
 /** La transition : fondu enchaîné, passage par le noir, volet. */
 export type TransitionKind = "mix" | "dip" | "wipe";
@@ -108,10 +116,23 @@ export interface ISwitcherState {
   readonly durationS: number;
   /** Un AUTO est en cours. */
   readonly auto: boolean;
+  /**
+   * L'AUTO en cours : la position d'où il est parti, et son instant (NaN
+   * sans AUTO). Avec `durationS`, de quoi dire sa position à tout instant
+   * sans attendre l'état suivant : {@link positionAt} (ADR D18, F7).
+   */
+  readonly autoFrom: number;
+  readonly autoSince: number;
   /** Le fondu au noir de tout l'écran, 0 … 1. */
   readonly black: number;
   /** Le fondu au noir va vers le noir (vrai) ou en revient (faux). */
   readonly toBlack: boolean;
+  /**
+   * Le dernier départ du fondu au noir : sa valeur et son instant — arrivé,
+   * il ne bouge plus. Avec `toBlack` et `durationS` : {@link blackAt}.
+   */
+  readonly blackFrom: number;
+  readonly blackSince: number;
   /** Depuis quand la source à l'antenne y est (instant de la dernière prise). */
   readonly programSince: number;
   /**
@@ -126,11 +147,12 @@ export class Switcher {
   #preview: string | null = null;
   #position = 0;
   #direction: 1 | -1 = 1;
-  /** AUTO : l'avancement au départ et son instant. */
-  #auto: { readonly from: number; readonly at: number } | null = null;
+  /** AUTO : l'avancement au départ et son instant (NaN : aucun AUTO). */
+  #autoFrom = 0;
+  #autoSince = Number.NaN;
   #black = 0;
   #toBlack = false;
-  #blackAt = 0;
+  #blackSince = 0;
   #blackFrom = 0;
   #since = 0;
   #transition: TransitionKind;
@@ -198,7 +220,7 @@ export class Switcher {
       !this.#sources.has(id) ||
       id === this.#program ||
       this.#position > 0 ||
-      this.#auto !== null
+      this.#autoOn()
     )
       return false;
     if (this.#preview === id) return true;
@@ -222,15 +244,16 @@ export class Switcher {
   cutTo(id: string, now: number): boolean {
     if (id === this.#program || !this.#sources.has(id)) return false;
     this.#override(now);
-    if (this.#position > 0 || this.#auto !== null) this.cut(now);
+    if (this.#position > 0 || this.#autoOn()) this.cut(now);
     return this.setPreview(id) && this.cut(now);
   }
 
   /** AUTO : la transition se joue seule, depuis où en est le levier, à la durée réglée. */
   auto(now: number): boolean {
-    if (this.#auto !== null || this.#preview === null) return false;
+    if (this.#autoOn() || this.#preview === null) return false;
     this.#override(now);
-    this.#auto = { from: this.#position, at: now };
+    this.#autoFrom = this.#position;
+    this.#autoSince = now;
     this.#emit();
     return true;
   }
@@ -241,7 +264,7 @@ export class Switcher {
    * abandonnée. Ignoré pendant un AUTO.
    */
   setLever(lever: number, now: number): void {
-    if (this.#auto !== null || this.#preview === null) return;
+    if (this.#autoOn() || this.#preview === null) return;
     this.#override(now);
     const l = clamp01(lever);
     this.#position = this.#direction === 1 ? l : 1 - l;
@@ -254,7 +277,7 @@ export class Switcher {
     this.#settleBlack(now);
     this.#toBlack = !this.#toBlack;
     this.#blackFrom = this.#black;
-    this.#blackAt = now;
+    this.#blackSince = now;
     this.#emit();
   }
 
@@ -298,13 +321,16 @@ export class Switcher {
     const first = this.#armed.at(0);
     if (first !== undefined && first.at <= now + ARMED_EPS)
       changed = this.#fire(now) || changed;
-    if (this.#auto !== null) {
-      const { from, at } = this.#auto;
-      const p = clamp01(from + (now - at) / this.#durationS);
+    if (this.#autoOn()) {
+      const from = this.#autoFrom;
+      const p = clamp01(from + (now - this.#autoSince) / this.#durationS);
       // La prise annonce l'état entier, fondu au noir compris ; datée de la
       // fin de la transition, pas de l'image qui l'a vue.
       if (p >= 1)
-        return this.#swap(at + (1 - from) * this.#durationS, this.#transition);
+        return this.#swap(
+          this.#autoSince + (1 - from) * this.#durationS,
+          this.#transition,
+        );
       this.#position = p;
       changed = true;
     }
@@ -391,19 +417,19 @@ export class Switcher {
    * L'horloge des gestes change d'origine (un mélangeur qui reçoit le temps
    * de régie après l'horloge du système) : tout instant gardé est décalé de
    * `ds` — une transition, un fondu au noir, un geste armé continuent là où
-   * ils en étaient.
+   * ils en étaient. Annoncé : les instants de l'état ont changé.
    */
   rebase(ds: number): void {
     if (!Number.isFinite(ds) || ds === 0) return;
-    if (this.#auto !== null)
-      this.#auto = { from: this.#auto.from, at: this.#auto.at + ds };
-    this.#blackAt += ds;
+    this.#autoSince += ds;
+    this.#blackSince += ds;
     this.#since += ds;
     this.#armed = this.#armed.map((a) => ({
       ...a,
       at: a.at + ds,
       end: a.end + ds,
     }));
+    this.#emit();
   }
 
   get state(): ISwitcherState {
@@ -415,9 +441,13 @@ export class Switcher {
       direction: this.#direction,
       transition: this.#transition,
       durationS: this.#durationS,
-      auto: this.#auto !== null,
+      auto: this.#autoOn(),
+      autoFrom: this.#autoFrom,
+      autoSince: this.#autoSince,
       black: this.#black,
       toBlack: this.#toBlack,
+      blackFrom: this.#blackFrom,
+      blackSince: this.#blackSince,
       programSince: this.#since,
       armed: this.#armed,
     };
@@ -477,7 +507,11 @@ export class Switcher {
 
   #reset(): void {
     this.#position = 0;
-    this.#auto = null;
+    this.#autoSince = Number.NaN;
+  }
+
+  #autoOn(): boolean {
+    return !Number.isNaN(this.#autoSince);
   }
 
   /** Le départ d'un geste calé sur sa fin : un AUTO dure ce qu'il dure, une coupe est instantanée. */
@@ -535,10 +569,7 @@ export class Switcher {
       changed = true;
       let fired = false;
       if (a.gesture === "cut") {
-        if (
-          (this.#position > 0 || this.#auto !== null) &&
-          this.#preview !== null
-        )
+        if ((this.#position > 0 || this.#autoOn()) && this.#preview !== null)
           this.#swap(now, "cut");
         if (a.to !== this.#program && this.#sources.has(a.to)) {
           this.#preview = a.to;
@@ -546,13 +577,14 @@ export class Switcher {
           fired = true;
         }
       } else if (
-        this.#auto === null &&
+        !this.#autoOn() &&
         this.#position === 0 &&
         a.to !== this.#program &&
         this.#sources.has(a.to)
       ) {
         this.#preview = a.to;
-        this.#auto = { from: 0, at: a.at };
+        this.#autoFrom = 0;
+        this.#autoSince = a.at;
         fired = true;
       }
       this.#ended(a, fired ? "fired" : "void", now);
@@ -561,7 +593,7 @@ export class Switcher {
   }
 
   #settleBlack(now: number): void {
-    const p = clamp01((now - this.#blackAt) / this.#durationS);
+    const p = clamp01((now - this.#blackSince) / this.#durationS);
     this.#black = this.#toBlack
       ? this.#blackFrom + (1 - this.#blackFrom) * p
       : this.#blackFrom * (1 - p);
