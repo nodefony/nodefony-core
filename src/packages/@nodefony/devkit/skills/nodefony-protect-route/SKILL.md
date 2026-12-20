@@ -208,7 +208,10 @@ Deux précisions qui décident du résultat :
   `https://api.x.example` ;
 - `cors.origins` n'est **pas** la même clé et ne remplace pas celle-ci : elle autorise EN PLUS
   le JS du tiers à **lire** tes réponses. Un partenaire qui POSTE n'en a pas besoin — et les deux
-  se traversent sans se suppléer.
+  se traversent sans se suppléer ;
+- `"null"` n'est **jamais** une origine de confiance : une page en `file://` ou un iframe en bac à
+  sable le portent, donc tout site. Écrit dans l'une ou l'autre clé, il est retiré au démarrage
+  avec un WARNING — servir la page sur une origine nommée.
 
 Détail : `node_modules/@nodefony/security/docs/csrf.md`.
 
