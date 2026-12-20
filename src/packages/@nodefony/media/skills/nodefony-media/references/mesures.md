@@ -135,6 +135,38 @@ de pixels, le coût d'un mélange hors GPU, où dessiner (Worker ou page), le d�
 selon la source, le canal entre Workers, les vumètres, et la reproduction du bogue WebKit
 #335907.
 
+### L'horloge à l'image près : le banc `calee`
+
+Mesuré le 2026-12-20 (Mac Intel, Chrome 159), relevés dans l'ADR D18, « Amendement du
+2026-12-20 — l'image d'un fichier sur les cases de la régie ».
+
+```sh
+node frontend/src/tests/benches/mixer/run.mjs calee \
+  --q "mode=sortie&phase=0,mode=sortie&phase=0.5,mode=lancer&phase=0,mode=lancer&phase=0.5"
+```
+
+- **Un fichier qui porte son numéro d'image** (20 pavés : 10 bits et leur complément, un pavé
+  mêlé ne se lit pas de travers), généré par le lanceur ; la cible est un gris uni. Chaque image
+  de SORTIE est relue : on sait laquelle est sortie à quelle case, pas seulement combien.
+- **Le critère est strict** : du départ à la prise, chaque image une fois et dans l'ordre ; la
+  dernière vue ; la cible seule à la première case qui atteint la fin, pas avant ; LANCER :
+  l'image 0 à la case de la coupe, puis 25 cases de suite. Aucun seuil de tolérance sur les
+  images ; 1 ms sur la lecture d'un instant (la droite de la page contre celle du Worker).
+- **Le seuil de lecture compte** : à la dernière case d'un AUTO d'une seconde, la source
+  sortante ne pèse plus que 4 % (2 % à mi-case) — 9 puis 4 niveaux d'écart entre pavés. Un seuil
+  « image unie » trop large la prend pour la cible et accuse l'horloge à tort.
+- **Deux phases** : le fichier calé sur les cases de la régie, et à mi-case (le pire : toute
+  comparaison d'instants y est au rasoir). Un défaut qui n'apparaît qu'une fois sur cinq est une
+  course : le rejouer 5 fois au moins, la charge notée.
+- **La sonde** (`&sonde=1`) : ce que le décodeur rend, ce que la source donne (date, avance,
+  instant de régie lu par la date et par le son), ce qui sort, et les compteurs du mélangeur.
+  C'est elle qui a montré les images jamais données (toujours les mêmes numéros) : une perte
+  reproductible n'est pas du bruit.
+- **Avant / après** d'un changement d'horloge : rejouer aussi `run.mjs mixer` et
+  `run.mjs horloge --q "s=60"`, plusieurs fois des deux côtés — la latence du banc `mixer` a deux
+  régimes (0,6 et 1,8 ms de médiane) selon la phase des vidéos : un seul passage de chaque côté
+  fait croire à une régression.
+
 ## Prouver sous Node et au navigateur
 
 Détail du § 7 du `SKILL.md`.

@@ -182,6 +182,25 @@ timestamp: t2 })` avec `t2 ≠ t1` (même d'1 µs), puis `VideoEncoder.encode()`
   - **Deux gestes à moins de 10 ms l'un de l'autre** marquent le son : la rampe d'une coupe
     (τ = 10 ms) interrompue tôt laisse une marche jusqu'à 0,16 (banc `afvChrome.mts`) ; à
     plus d'une image d'écart, 0,03 au plus. Aucune régie ne le fait ; un script de test, si.
+  - **`VideoDecoder.decodeQueueSize` ne borne rien dans Chrome** : il reste à 0, le décodeur
+    prend tout ce qu'on lui donne et garde des images pour les réordonner (mesuré, Chrome 159).
+    Borner un tampon d'images décodées sur lui le fait déborder — et « la plus ancienne cède »
+    jette alors la prochaine image due (une image sautée toutes les 70 environ). Compter soi-même
+    ce qui est entré et pas encore rendu (`web/container/video.ts`).
+  - **Une image « donnée à son instant » par un minuteur de page arrive APRÈS le tic de sa
+    case** (minuteur en retard de 0,6 ms en médiane, 11 ms au pire, puis un message) : pendant
+    une transition, la case dessine l'image d'avant. Une source qui connaît ses images d'avance
+    les DONNE d'avance, avec l'instant du contexte audio (`push(frame, at, contextS)`) ; le
+    mélangeur les garde. Ne jamais corriger cela par une case de marge ou un seuil.
+  - **Passer les QUATRE nombres d'`onLine` à `mixer.clock`** : sans `offset`, l'image d'un
+    fichier retombe sur sa date (un relevé d'horloge), plus sur l'instant de son son.
+  - **Comparer deux instants de régie** : jamais avec `===` ni 1 µs de jeu — un instant né d'un
+    compte d'échantillons est arrondi à 20,8 µs (48 kHz). `INSTANT_EPS` (0,1 ms, `switcher`),
+    le même partout : deux tolérances différentes font une course à la frontière.
+  - **Un fichier calé à mi-case de la régie** (lancé à un instant quelconque) : au départ d'un
+    AUTO la sortie passe de sa grille aux cases de la régie — une image répétée, une fois ; une
+    prise calée sur sa fin tombe à la case suivante (une demi-case). C'est la conception (ADR
+    D18, « Deux grilles »). LANCER part sur une case : rien de tel.
 - **Appareils de capture, changement en direct** (`references/api.md` « Changer de micro ou de
   caméra en direct », `…/web/engine/Devices.ts`, `AudioGraph.replaceInput`) :
   - **Safari ne tient qu'UNE capture par type** : ouvrir un 2ᵉ micro termine ou coupe le premier

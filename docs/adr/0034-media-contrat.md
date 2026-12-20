@@ -4268,7 +4268,9 @@ end: true })`, réarmée à chaque lecture, pause, saut, attente, PRÊT,
    case en retard. Limites écrites : montage vide en tête et `media_rate`
    non lus ; fragmenté à images B sans `elst` : image et son partent à
    2 images (LANCER montre 2 cases sans image du fichier). Banc Chromium de
-   la sortie calée à faire.
+   la sortie calée : fait (`calee`), et l'horloge de l'image corrigée d'après
+   lui — voir « Amendement du 2026-12-20 — l'image d'un fichier sur les cases
+   de la régie ».
 4. Timecode de régie à l'écran, puis LTC en sortie (essai réel avec une
    console lumière si l'auteur en a une).
 5. MTC en sortie (Web MIDI).
@@ -4295,6 +4297,131 @@ la liste est dans la revue, elle fait foi.
 défaut (départ du son ou heure du jour) ; les seuils d'alerte et
 d'asservissement (bruit mesuré au Mac : 0,06 ms) ; la forme du fil de temps et de
 la tuile (maquette) ; la prise pendant une suspension (trou, ou silence).
+
+#### Amendement du 2026-12-20 — l'image d'un fichier sur les cases de la régie (l'horloge à l'image près)
+
+Le banc `calee` (SORTIE CALÉE et LANCER, chaque image de sortie relue) montrait
+des images tenues, sautées, et la dernière image du fichier manquée. Cause
+cherchée par la mesure, pas par l'intuition ; corrigée sans tolérance élargie
+ni case ajoutée.
+
+**La carte — trois horloges, une seule vérité.** Le compteur d'échantillons
+du contexte audio est la vérité (D18, point 1). La régie en fait une droite
+(`createRegie` : régie = contexte + `offset`). Le fichier compte ses
+échantillons dans le processeur (`container.worklet.ts` : l'ancre `{ n, at,
+run }`), donc `contextTimeAt(s)` est exact. Jusqu'ici l'IMAGE du fichier
+quittait cette vérité : un minuteur de la page la donnait « à son instant »,
+datée d'un relevé `performance.now()`, puis un message la portait au Worker,
+qui la prenait « quand elle arrivait ».
+
+**Les causes, mesurées** [Mac Intel i9-8950HK, Chrome 159, sortie intégrée
+48 kHz, charge 2,6 à 2,9 ; sonde `calee?sonde=1`] :
+
+1. **Une image perdue en pleine lecture** (150 images dans le fichier, 149
+   puis 147 reçues par le mélangeur ; toujours les mêmes : la 71, la 141).
+   `VideoDecoder.decodeQueueSize` reste à 0 dans Chrome — il prend tout ce
+   qu'on lui donne (W3C WebCodecs §4.3 [NV : numéro], `decodeQueueSize` ne
+   compte que ce qui n'est pas encore « soumis au codec ») et garde des images
+   pour les réordonner. La voie comptait sur lui pour borner l'anneau : cinq
+   morceaux partaient d'un coup, la 9ᵉ image arrivait dans un anneau de 8, et
+   « la plus ancienne cède » jetait la prochaine image due.
+2. **La dernière image manquée, des images tenues ou sautées dans la
+   transition.** Pendant un AUTO l'horloge mène : le tic tombe sur la case de
+   régie et dessine « la dernière image arrivée ». L'image due à cette case
+   partait de la page à ce même instant (minuteur : retard médian 0,6 ms, p95
+   4,5 ms, max 11 ms ; WHATWG HTML §8.6 [NV : numéro], un minuteur n'est pas
+   garanti à l'heure), puis traversait un message : elle arrivait APRÈS le tic.
+   Une course, pas un décalage — d'où le caractère intermittent.
+3. **LANCER montrait l'image 1 au lieu de la 0.** La dernière sortie de
+   l'ancienne source (un canvas à 60 i/s) tombait à moins d'une demi-période de
+   la coupe : la règle « jamais deux sorties à moins d'une demi-case » écartait
+   l'image 0.
+4. **Le départ programmé partait au quantum** (`play(at)` : ± 64 trames,
+   ± 1,33 ms), donc une fin « sur une case » tombait un rien avant ou après —
+   le geste calé partait à la case k ou k + 1.
+5. **Des comparaisons au rasoir** : un instant né d'un compte d'échantillons
+   (1/48000 s = 20,8 µs) comparé à un instant de case avec 1 µs de jeu ; la
+   règle de la demi-case comparée sans jeu (20 ms − 5 µs refusés, 20 ms
+   acceptés), dans `render` ET dans le recalage de la grille (`anchor`).
+6. **La voie n'était réveillée qu'à l'échéance de l'image suivante** quand
+   l'horloge du fichier changeait d'état (`wake`) : au départ, l'image 1
+   partait à son instant au lieu d'être donnée d'avance.
+
+**Le choix : l'image porte l'instant de son son, et le mélangeur la garde.**
+
+- **La voie image** (`web/container/video.ts`) compte elle-même ce que le
+  décodeur détient (`inside`, ce qu'il garde pour réordonner : `hold`, appris
+  au plus bas observé) : l'anneau ne déborde plus, quel que soit le décodeur.
+  En lecture elle donne ses images **d'avance** (100 ms au plus,
+  `AHEAD_MAX_MS` ; trois au plus), chacune avec sa date ET l'instant du
+  contexte où son son joue (`contextAt`, à l'échantillon). Un arrêt, un saut :
+  l'image tenue repart sans instant et retire ce qui était donné. `wake()`
+  agit tout de suite.
+- **Le mélangeur** (`IImageSource.start(push(frame, at, contextS?))`) fait de
+  cet instant un instant de régie (`contextS + offset`, le quatrième nombre
+  d'`IRegie.onLine`, passé à `IMixer.clock`). Le Worker reçoit toujours trois
+  nombres ; l'image porte `when`.
+- **Le cœur** (`web/mixer/core.ts`) garde ces images par source (`AHEAD` = 4)
+  et les sert : à la case dont l'instant de régie les atteint (la règle des
+  gestes : première case ≥ instant − `INSTANT_EPS`) quand l'horloge mène ; à
+  leur date quand la source mène hors des cases. Leur date de sortie est
+  recalculée de l'instant du son sur la droite des tics — plus un relevé
+  d'horloge de la page. Un seul minuteur (le tic, ou une image gardée si elle
+  vient avant).
+- **Le départ à l'échantillon** : le processeur commence au milieu du quantum
+  (`AudioWorkletGlobalScope.currentFrame`, Web Audio API §1.32) ; mesuré :
+  départ réel − départ demandé = 0 et −5 µs.
+- **Une seule finesse d'instant** : `INSTANT_EPS` = 0,1 ms (`switcher`),
+  pour le départ d'un geste, la fin d'un AUTO, la case d'une image gardée et la
+  demi-case. 0,1 ms : cinq échantillons à 48 kHz, 1/400 de case — au-dessus de
+  l'arrondi d'un instant d'échantillon, très en dessous de ce qui se voit.
+- **Une coupe armée** : la sortie de l'ancienne source à moins d'une demi-case
+  avant elle est retenue (la case est à la source qui entre) ; une prise faite
+  par un geste daté ou la fin d'un AUTO dessine tout de suite (la source qui
+  entre est voulue à pleine cadence une seconde avant, sa texture rafraîchie à
+  l'armement).
+
+**Ce qui n'a pas été fait, et pourquoi** : pas de case d'avance sur la fin,
+pas de seuil élargi au banc, aucun cas particulier par machine. La
+correspondance des époques page / Worker reste une hypothèse du transport des
+dates (mesurée au banc `horloge` : écart ± 0,05 à 0,15 ms), mais l'image d'un
+fichier n'en dépend plus.
+
+**La preuve** [même machine, charge 2,4 à 3,6, 6 passages × 4 variantes, banc
+rendu strict : chaque image du fichier une fois et dans l'ordre] :
+
+| Variante            | Avant (2 passages)                                            | Après (6 passages)                                                                 |
+| ------------------- | ------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| sortie, phase 0     | dernière image vue : 148 ; 1 tenue, 1 sautée ; retard 39,2 ms | 150 images, 0 tenue, 0 sautée ; la 149 sur sa case ; cible seule à 0 ms ; retard 0 |
+| sortie, phase ½     | dernière image non lue ; 1 tenue, 1 sautée ; retard 21,1 ms   | 0 sautée ; 1 répétée (voir plus bas) ; la 149 vue ; cible seule à +20 ms           |
+| lancer (2 passages) | n° 1 : image 0 à +2 ms ; n° 2 : première image = 1, à +41 ms  | image 0 sur la case de la coupe (0 ms), 25 cases de suite, écart max 0 ms          |
+| images reçues       | 149 et 147 sur 150                                            | 150 sur 150 (`unseen` 0)                                                           |
+
+24 passages sur 24 au vert, identiques. En phase ½ (le fichier calé à mi-case
+de la régie) : une image est répétée au départ de l'AUTO — la sortie passe de
+la grille du fichier aux cases de la régie, une demi-case plus loin (« Deux
+grilles ») — et la prise tombe à la première case qui atteint la fin (+20 ms,
+moins d'une case). C'est la conception, pas un défaut d'horloge.
+
+**Non-régression** : `vitest` complet (1 rouge, connu d'avant :
+`mediaImports`) ; banc `mixer` (écarts de sortie 39,6 / 40,1 / 40,7 ms contre
+39,6 / 40 / 40,5 avant ; latence médiane 1,7 à 1,9 ms avant comme après, sur 6
+et 9 passages) ; banc `horloge` 60 s (tics du Worker : médiane 6,8 ms, max
+10,0 contre 6,9 et 10,2 ; aucun tic en retard). Le passage `rec=1` du banc
+`mixer` rend parfois « capture : empty » quand il suit les deux autres : 2 fois
+sur 4 AVANT ce travail, 3 sur 4 après, jamais seul (10 sur 10) — un défaut du
+banc ou de la prise, antérieur, à instruire à part.
+
+**Budgets** (gzip) : Worker du mélangeur 7,56 → 7,97 / 8 Ko ; `web/mixer`
+8,11 → 8,19 / 8,5 ; `web/container` 5,15 → 5,18 / 5,2 ; `switcher` 2,54 →
+2,56 / 3 ; `web/clock` 2,22 → 2,23 / 2,5. Aucun relevé, mais le Worker du
+mélangeur et `web/container` n'ont plus de marge (29 et 17 octets).
+
+**Limites** : une source qui ne connaît pas ses images d'avance (webcam,
+`<video>`, canvas) reste datée à l'arrivée — rien d'autre n'est possible sans
+tampon, donc sans latence : un choix de l'auteur, pas pris ici. Une image
+donnée par une page en retard de plus de son avance (100 ms) sort à son
+arrivée. Pi 3 et Safari : non mesurés.
 
 ### D19 — Les sources générées : la mire et le décompte [les six points validés par l'auteur le 2026-12-18 ; étapes 1 à 3 faites le 2026-12-18 : `media/generate`, le calcul pur ; la mire faite par le cœur du mélangeur, `colorBarsSource` ; les signaux de réglage de la console, voir l'amendement]
 
