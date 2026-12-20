@@ -21,17 +21,18 @@
  *   posée d'avance (`afv(g, at)`) ; si elle tombe pendant un mouvement, elle
  *   n'est pas posée (une marche ne tient pas dans une courbe) : l'état de
  *   son départ la fait, sans la précision à l'échantillon.
- * - **par messages** (sans horloge du son, ou en ROUE LIBRE) : le gain de
- *   l'état reçu (`afvGainIn`), en rampe — et le levier tiré à la main dans
- *   tous les cas.
+ *   En ROUE LIBRE (la régie ne sait plus où est le contexte : `offset`
+ *   NaN), la même courbe, sur un décalage pris à l'instant (`mixer.now()`
+ *   − `currentTime`), gardé jusqu'au prochain recalage.
+ * - **par messages** (sans horloge du son, ou une tranche sans
+ *   `afvCurve`) : le gain à l'instant (`afvGainAt` à `mixer.now()`), en
+ *   rampe ; l'état ne dit plus le mouvement image par image (ADR D18,
+ *   critère 7) : tant qu'il dure, UN minuteur de page le relit toutes les
+ *   {@link AFV_MESSAGE_MS} ms (bridé à une fois par seconde dans un onglet
+ *   caché : l'état d'arrivée pose la valeur exacte). Le levier tiré à la
+ *   main passe par ses états, dans tous les cas.
  */
-import {
-  AFV_POINTS,
-  afvGainAt,
-  afvGainIn,
-  afvLead,
-  blackAt,
-} from "../../switcher/view";
+import { AFV_POINTS, afvGainAt, afvLead, blackAt } from "../../switcher/view";
 import type { ISwitcherMotion, ISwitcherView } from "../../switcher/view";
 import type { ISwitcherState } from "../../switcher/switcher";
 
@@ -43,9 +44,11 @@ export interface IFollowTarget {
   afvCurve?(values: Float32Array, at: number, durationS: number): void;
 }
 
-/** Ce qu'il faut du mélangeur : son état et son événement `state` (`IMixer` l'est). */
+/** Ce qu'il faut du mélangeur : son état, son horloge et son événement `state` (`IMixer` l'est). */
 export interface IFollowSource {
   readonly state: ISwitcherState;
+  /** Maintenant sur l'horloge des gestes, celle des instants de l'état (s). */
+  now(): number;
   on(type: "state", listener: (s: ISwitcherState) => void): () => void;
 }
 
@@ -65,6 +68,9 @@ const leadOf = (ctx: BaseAudioContext): number =>
 
 /** Un geste armé est posé sur le son tant (s) avant son départ, pas avant. */
 export const AFV_HORIZON_S = 2;
+
+/** Par messages, pendant un mouvement : le gain relu tous les tant de ms (une image à 25 i/s). */
+export const AFV_MESSAGE_MS = 40;
 
 export interface IFollowImage {
   /** La tranche `id` suit l'image `id`, ou plus (son son revient). */
@@ -102,6 +108,10 @@ export function followImage(
   let lead = clk === null ? 0 : leadOf(clk.context);
   let stopped = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  /** Par messages : le minuteur d'un mouvement en cours. */
+  let ticker: ReturnType<typeof setInterval> | undefined;
+  /** En roue libre : le décalage pris à l'instant, gardé jusqu'au recalage (NaN : à prendre). */
+  let freeOffset = Number.NaN;
   const work = new Float32Array(AFV_POINTS);
 
   // La signature du mouvement (champs scalaires, aucune allocation par état).
@@ -263,19 +273,27 @@ export function followImage(
     target.afv(g);
   };
 
-  /** Mène la tranche `id` selon le plan (programmé) ou l'état (messages). */
-  const lead1 = (id: string, r: IRecord, s: ISwitcherState): void => {
+  /** régie − contexte : celui de la régie ; en roue libre, celui pris à l'instant, gardé jusqu'au recalage. */
+  const offsetOf = (c: IFollowClock): number => {
+    if (!Number.isNaN(c.offset)) return c.offset;
+    if (Number.isNaN(freeOffset))
+      freeOffset = mixer.now() - c.context.currentTime;
+    return freeOffset;
+  };
+
+  /** Mène la tranche `id` selon le plan (programmé) ou l'état (messages) ; vrai : par messages. */
+  const lead1 = (id: string, r: IRecord, s: ISwitcherState): boolean => {
     const c = clk;
-    const offset = c === null ? Number.NaN : c.offset;
     const target = channel(id);
     // Pas (encore) de tranche : rien n'est noté, elle recevra son gain plus tard.
-    if (target === null) return;
-    if (c === null || Number.isNaN(offset) || target.afvCurve === undefined) {
+    if (target === null) return false;
+    if (c === null || target.afvCurve === undefined) {
       r.gen = -1;
-      hold(r, target, afvGainIn(s, id));
-      return;
+      hold(r, target, afvGainAt(s, id, mixer.now()));
+      return true;
     }
-    if (r.gen === gen) return;
+    const offset = offsetOf(c);
+    if (r.gen === gen) return false;
     r.gen = gen;
     const nowR = c.context.currentTime + offset;
     if (!Number.isNaN(cutAt)) {
@@ -285,12 +303,12 @@ export function followImage(
         r.g = Number.NaN;
         target.afv(g, cutAt - offset);
       }
-      return;
+      return false;
     }
     const w0 = Math.max(start, nowR + lead);
     if (end <= w0) {
       hold(r, target, afvGainAt(s, id, nowR));
-      return;
+      return false;
     }
     const span = end - w0;
     const step = span / (AFV_POINTS - 1);
@@ -303,10 +321,11 @@ export function followImage(
     }
     if (flat) {
       hold(r, target, v0);
-      return;
+      return false;
     }
     r.g = Number.NaN;
     target.afvCurve(work, w0 - offset, span);
+    return false;
   };
 
   const record = (id: string): IRecord => {
@@ -315,16 +334,36 @@ export function followImage(
     return r;
   };
 
+  /** Un AUTO, ou le noir pas encore à son bout, à l'instant `t`. */
+  const moving = (s: ISwitcherState, t: number): boolean =>
+    !Number.isNaN(s.autoSince) || blackAt(s, t) !== (s.toBlack ? 1 : 0);
+
+  const unticker = (): void => {
+    if (ticker !== undefined) clearInterval(ticker);
+    ticker = undefined;
+  };
+  /** Chaque tranche qui suit, menée ; par messages pendant un mouvement : le minuteur. */
+  const pass = (s: ISwitcherState): void => {
+    let messages = false;
+    for (const [id, on] of follows)
+      if (on) messages = lead1(id, record(id), s) || messages;
+    if (!messages || !moving(s, mixer.now())) unticker();
+    else
+      ticker ??= setInterval(() => {
+        pass(mixer.state);
+      }, AFV_MESSAGE_MS);
+  };
+
   const apply = (s: ISwitcherState): void => {
     if (stopped) return;
     const c = clk;
-    const offset = c === null ? Number.NaN : c.offset;
+    const offset = c === null ? Number.NaN : offsetOf(c);
     if (changed(s, offset)) gen++;
-    if (c !== null && !Number.isNaN(offset) && r0 !== gen) {
+    if (c !== null && r0 !== gen) {
       r0 = gen;
       plan(s, c.context.currentTime + offset);
     }
-    for (const [id, on] of follows) if (on) lead1(id, record(id), s);
+    pass(s);
   };
   /** La génération dont le plan est fait. */
   let r0 = -1;
@@ -350,7 +389,7 @@ export function followImage(
         const r = record(id);
         r.gen = -1;
         r.g = Number.NaN;
-        lead1(id, r, mixer.state);
+        pass(mixer.state);
       } else if (was) release(id);
     },
     follows: (id) => follows.get(id) === true,
@@ -361,9 +400,11 @@ export function followImage(
     clock(next) {
       clk = next;
       lead = next === null ? 0 : leadOf(next.context);
+      freeOffset = Number.NaN;
       apply(mixer.state);
     },
     resync() {
+      freeOffset = Number.NaN;
       apply(mixer.state);
     },
     stop() {
@@ -371,6 +412,7 @@ export function followImage(
       stopped = true;
       off();
       unwake();
+      unticker();
       // Retirer l'entrée en cours de parcours est permis (itérateur de Map).
       for (const id of records.keys()) release(id);
     },

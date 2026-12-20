@@ -9,14 +9,16 @@
  * où il ne démarre pas (pas de Worker, pas d'`OffscreenCanvas`, script
  * refusé), sur place, sans le dire (`inWorker`). L'ÉTAT de la régie
  * (`media/switcher`) vit avec le cœur : une transition avance image par image
- * là où les images se font ; la page en reçoit chaque changement et le lit
- * (`state`, `tally`, `share`, `afvGain`).
+ * là où les images se font ; la page en reçoit chaque CHANGEMENT — un AUTO,
+ * un fondu au noir : leur départ et leur fin, jamais une image (ADR D18, F7,
+ * critère 7) — et lit la position à tout instant (`now`, `positionAt`,
+ * `tally`, `share`, `afvGain`).
  *
  * Aucun effet à l'import, aucun geste requis : le mélangeur ne lance aucune
  * lecture. Ce qui exige le geste de la personne (lancer une `<video>`,
  * `getDisplayMedia`) reste à la page.
  */
-import { afvGainIn, shareIn, tallyIn } from "../../switcher/view";
+import { afvGainAt, shareAt, tallyIn } from "../../switcher/view";
 import type {
   DatedGesture,
   IArmOptions,
@@ -125,10 +127,27 @@ export interface IMixer {
    */
   clock(perfMs: number, regieS: number, rate: number): void;
 
-  /** Le dernier état reçu. */
+  /**
+   * Le dernier état reçu : un AUTO, un fondu au noir y sont dits par leur
+   * départ (`autoSince`, `blackSince`…) ; `position` et `black` y sont
+   * ceux de l'instant de l'état, pas de maintenant — `positionAt(state,
+   * now())`, `blackAt(state, now())`.
+   */
   readonly state: ISwitcherState;
+  /**
+   * Maintenant sur l'horloge des gestes (s) : le temps de régie de la
+   * droite reçue par `clock`, l'horloge du système sans elle. Le cœur
+   * avance sur la case de la régie (`k / cadence`) : il s'écarte de cet
+   * instant d'une image au plus (plus, si une case est tenue). Une droite
+   * qui passe du système à la régie (ou l'inverse) est adoptée avec l'état
+   * qui en suit (son `rebase`) : jamais un état lu sur l'autre horloge.
+   */
+  now(): number;
+  /** Le témoin, à cet instant. */
   tally(id: string): Tally;
+  /** La part de l'image, à cet instant. */
   share(id: string): number;
+  /** Le gain du son qui suit, à cet instant. */
   afvGain(id: string): number;
   /** Le défaut d'une source : `stalled` (aucune image depuis `stallS`), `null` sinon — un canvas, l'image d'un fichier ne sont jamais en défaut ; une mire seulement si son image n'a pu être faite. */
   fault(id: string): Fault;
@@ -368,6 +387,11 @@ export async function createMixer(
   const health = new Map<string, () => void>();
   let previewShown = false;
   let state = initialState(options);
+  /** La droite de régie lue par `now` (ms de `performance` ; NaN : le système), et celle qui attend l'état de son `rebase`. */
+  let lineAt = Number.NaN;
+  let lineS = 0;
+  let lineRate = 1;
+  let nextLine: readonly [number, number, number] | null = null;
   let outputs = 0;
   let pipes = 0;
   let closed = false;
@@ -378,6 +402,11 @@ export async function createMixer(
   const feeds = new Map<(frame: VideoFrame, at: number) => void, boolean>();
   /** Ceux qui veulent les répétitions, comptés (pas de parcours à chaque image). */
   let repeatFeeds = 0;
+  /** Voir `IMixer.now` : le cœur, dans un Worker, compte en ms d'époque ; sur place, en ms de la page. */
+  const now = (): number =>
+    Number.isNaN(lineAt)
+      ? (engine.inWorker ? epoch(performance.now()) : performance.now()) / 1000
+      : lineS + ((performance.now() - lineAt) / 1000) * lineRate;
   const wantNow = (joined = false): void => {
     if (!closed) engine.want(feeds.size > 0, repeatFeeds > 0, joined);
   };
@@ -385,6 +414,10 @@ export async function createMixer(
     state(s) {
       const was = state;
       state = s;
+      if (nextLine !== null) {
+        [lineAt, lineS, lineRate] = nextLine;
+        nextLine = null;
+      }
       // Une source qui devient voulue donne son image MAINTENANT : une source
       // immobile (un écran partagé fixe) ne rappelle sinon qu'au prochain
       // changement, et l'écran restait noir.
@@ -514,7 +547,8 @@ export async function createMixer(
         // Lu à chaque image : l'état reçu, sans copie ni allocation.
         () =>
           state.program === id ||
-          (state.preview === id && (state.position > 0 || previewShown)) ||
+          (state.preview === id &&
+            (state.position > 0 || state.auto || previewShown)) ||
           performance.now() - sentAt >= WARM_MS,
       );
       sources.set(id, source);
@@ -575,7 +609,16 @@ export async function createMixer(
       engine.gesture({ g: "arm", name, gesture, at, options: opts }),
     disarm: (name) => engine.gesture({ g: "disarm", name: name ?? null }),
     clock: (perfMs, regieS, rate) => {
-      if (!closed) engine.clock(perfMs, regieS, rate);
+      if (closed) return;
+      // Même horloge (système, ou régie recalée) : adoptée d'un coup ; une
+      // autre : à l'état de son `rebase`, qui suit (synchrone sur place).
+      if (Number.isNaN(perfMs) === Number.isNaN(lineAt)) {
+        lineAt = perfMs;
+        lineS = regieS;
+        lineRate = rate;
+        nextLine = null;
+      } else nextLine = [perfMs, regieS, rate];
+      engine.clock(perfMs, regieS, rate);
     },
     setDuration(s) {
       if (!Number.isFinite(s) || s <= 0)
@@ -585,9 +628,10 @@ export async function createMixer(
     get state() {
       return state;
     },
+    now,
     tally: (id) => tallyIn(state, id),
-    share: (id) => shareIn(state, id),
-    afvGain: (id) => afvGainIn(state, id),
+    share: (id) => shareAt(state, id, now()),
+    afvGain: (id) => afvGainAt(state, id, now()),
     fault: (id) => faults.get(id) ?? null,
     async showPreview(canvas) {
       if (closed) throw new MixerError("state");

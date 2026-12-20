@@ -28,10 +28,16 @@ const base: ISwitcherState = {
 
 function fakeMixer() {
   let state = base;
+  /** Maintenant sur l'horloge des gestes. */
+  let t = 0;
   const listeners = new Set<(s: ISwitcherState) => void>();
   return {
     get state() {
       return state;
+    },
+    now: () => t,
+    set time(v: number) {
+      t = v;
     },
     on(_type: "state", l: (s: ISwitcherState) => void) {
       listeners.add(l);
@@ -90,8 +96,53 @@ describe("followImage — le son qui suit l'image", () => {
     const s = strips();
     followImage(m, s.channel, [["tv", true]]);
     s.calls.length = 0;
-    m.push({ black: 1 });
+    // L'état d'arrivée du noir : la seule chose que le suivi lit est son départ.
+    m.time = 2;
+    m.push({ black: 1, toBlack: true, blackFrom: 0, blackSince: 1 });
     expect(s.calls).toEqual(["tv=0.000"]);
+  });
+
+  it("sans horloge du son, un AUTO dit par ses deux états seulement : le gain relu à l'instant tant qu'il dure, puis plus aucun minuteur", () => {
+    vi.useFakeTimers();
+    try {
+      const m = fakeMixer();
+      const s = strips();
+      const f = followImage(m, s.channel, [
+        ["tv", true],
+        ["cam", true],
+      ]);
+      s.calls.length = 0;
+      m.time = 10;
+      m.push({ auto: true, autoFrom: 0, autoSince: 10 });
+      expect(s.calls).toEqual([]);
+      m.time = 10.5;
+      vi.advanceTimersByTime(40);
+      expect(s.calls).toEqual(["tv=0.707", "cam=0.707"]);
+      s.calls.length = 0;
+      m.time = 10.75;
+      vi.advanceTimersByTime(40);
+      expect(s.calls).toEqual([
+        `tv=${afvGainAt(m.state, "tv", 10.75).toFixed(3)}`,
+        `cam=${afvGainAt(m.state, "cam", 10.75).toFixed(3)}`,
+      ]);
+      // La prise : l'état d'arrivée, puis le minuteur s'arrête.
+      m.time = 11;
+      m.push({
+        program: "cam",
+        preview: "tv",
+        auto: false,
+        autoSince: Number.NaN,
+      });
+      expect(vi.getTimerCount()).toBe(0);
+      expect(s.calls.slice(-2)).toEqual(["tv=0.000", "cam=1.000"]);
+      // Un fondu au noir aussi ; arrêter le suivi arrête le minuteur.
+      m.push({ toBlack: true, blackFrom: 0, blackSince: 11 });
+      expect(vi.getTimerCount()).toBe(1);
+      f.stop();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("ne plus suivre : le son revient aussitôt ; oublier une tranche qui suivait : idem ; arrêter : tout revient, plus rien n'écoute", () => {
@@ -201,6 +252,38 @@ describe("followImage — programmé : le son posé d'avance sur le temps de ré
     t.calls.length = 0;
     for (const p of [0.1, 0.2, 0.3]) m.push({ position: p });
     expect(t.calls).toEqual([]);
+  });
+
+  it("en roue libre (offset NaN) : la même courbe, sur le décalage pris à l'instant — gardé jusqu'au recalage", () => {
+    const m = fakeMixer();
+    const t = targets();
+    const context = { currentTime: 2, sampleRate: 48_000 };
+    const c = {
+      context: context as unknown as BaseAudioContext,
+      offset: Number.NaN,
+    };
+    m.time = 50;
+    const f = followImage(
+      m,
+      t.channel,
+      [
+        ["tv", true],
+        ["cam", true],
+      ],
+      c,
+    );
+    t.calls.length = 0;
+    m.push({ auto: true, autoFrom: 0, autoSince: 50.5 });
+    // régie 50 ↔ contexte 2 : départ à 2,5 s du contexte.
+    expect(t.calls).toEqual(["tv~2.500+1.000", "cam~2.500+1.000"]);
+    t.calls.length = 0;
+    // Le contexte glisse : rien n'est reposé tant que la régie ne recale pas.
+    context.currentTime = 2.3;
+    m.push({ transition: "mix" });
+    expect(t.calls).toEqual([]);
+    m.time = 50.2;
+    f.resync();
+    expect(t.calls).toEqual(["tv~2.600+1.000", "cam~2.600+1.000"]);
   });
 
   it("un AUTO déjà parti : la fenêtre commence maintenant + LEAD, jamais dans le passé", () => {

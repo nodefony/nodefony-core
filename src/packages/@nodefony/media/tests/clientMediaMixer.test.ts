@@ -20,7 +20,11 @@ import {
   pipeSender,
 } from "../src/web/engine/frames";
 import { fromTrack, fromVideo } from "../src/web/mixer/sources";
-import type { IArmedEnd, ITake } from "../src/switcher";
+import type {
+  IArmedEnd,
+  ISwitcherState,
+  ITake,
+} from "../src/switcher";
 
 class FakeImage implements ICoreImage {
   closed = false;
@@ -58,6 +62,8 @@ function bench(
   let wanted = false;
   const takes: ITake[] = [];
   const ends: IArmedEnd[] = [];
+  /** Les états annoncés à la page. */
+  const states: ISwitcherState[] = [];
   const host: IMixerCoreHost<FakeImage> = {
     get wanted() {
       return wanted;
@@ -89,7 +95,9 @@ function bench(
         direct.push(image.name);
       }
     },
-    state: () => undefined,
+    state: (s) => {
+      states.push(s);
+    },
     take: (t) => takes.push(t),
     armed: (e) => ends.push(e),
     fault: (id, f) => faults.push(`${id}:${String(f)}@${String(now)}`),
@@ -122,6 +130,7 @@ function bench(
     /** Les prises d'antenne, la fin des gestes armés. */
     takes,
     ends,
+    states,
     /** Quelqu'un lit la sortie (l'enregistreur). */
     want: (on: boolean) => {
       wanted = on;
@@ -975,6 +984,35 @@ describe("mélangeur — battu par le temps de régie (D18, étape 2b-2)", () =>
     expect(mixes.every((p, i) => i === 0 || p > (mixes[i - 1] ?? 0))).toBe(
       true,
     );
+  });
+
+  it("un AUTO, un fondu au noir : deux états chacun (départ, fin), un dessin à chaque case entre les deux, plus rien après le noir arrivé (ADR D18, critère 7)", () => {
+    const b = bench({ durationS: 1 });
+    b.core.add("a");
+    b.core.add("b");
+    b.core.clock(0, 3.017, 1);
+    b.advance(100);
+    b.states.length = 0;
+    b.draws.length = 0;
+    b.core.gesture({ g: "auto" });
+    b.advance(1500);
+    expect(b.states).toHaveLength(2);
+    expect(b.states.at(-1)?.program).toBe("b");
+    expect(b.draws.filter((d) => d.b !== null).length).toBeGreaterThanOrEqual(
+      24,
+    );
+    b.states.length = 0;
+    b.core.gesture({ g: "ftb" });
+    b.draws.length = 0;
+    b.advance(2700);
+    expect(b.states.map((s) => s.black)).toEqual([0, 1]);
+    const blacks = b.draws.map((d) => d.black);
+    expect(blacks.length).toBeGreaterThanOrEqual(24);
+    expect(blacks.at(-1)).toBe(1);
+    // Au noir complet, sans image nouvelle : aucun dessin.
+    const drawn = b.draws.length;
+    b.advance(3500);
+    expect(b.draws.length).toBe(drawn);
   });
 
   it("le son perd 120 ms : le tic est tenu (l'image l'attend), jamais en arrière ; il gagne 120 ms : des cases sautées", () => {

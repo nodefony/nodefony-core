@@ -4233,7 +4233,20 @@ tas sans pente nouvelle, `getOutputTimestamp` à 1 par seconde au plus.
    et `context` ; tests hors ligne (node-web-audio-api) et de forme ; banc
    Chromium fait le 2026-12-20 (`tests/afvChrome.mts`, mesures en F7).
    `#media/web` : 26,79 Ko gzip ; budget relevé de 26 à 27 Ko (accord de
-   l'auteur, 2026-12-20).
+   l'auteur, 2026-12-20). **3b, troisième temps, codé le 2026-12-20** (relu
+   par Fable) : le `Switcher` n'annonce plus le mouvement — deux états par
+   AUTO (départ, prise) et par fondu au noir (départ, arrivée, au bout
+   exact) ; `moving` fait redessiner le cœur ; le témoin compte un AUTO dès
+   son départ (`autoSince`), un retrait pendant un AUTO à la position 0
+   l'arrête ; `IMixer.now()` (la droite de régie, adoptée avec l'état de
+   son `rebase`) et `tally` / `share` / `afvGain` à cet instant ;
+   `followImage` : en roue libre, la courbe sur un décalage pris à
+   l'instant ; sans horloge du son, un minuteur de 40 ms le temps du
+   mouvement. Le pupitre (`ConsoleMasterImage`) joue la T-bar
+   (`transform` sur le compositeur, unités `cqh`), les voyants (un
+   délai par voyant) et ce qui reste (`@property --left <integer>`,
+   `mod()`) en CSS, remontés à chaque état reçu (délai négatif : jamais de
+   décalage cumulé). Vérifié dans Chrome 159 ; Safari à voir en direct.
 4. Timecode de régie à l'écran, puis LTC en sortie (essai réel avec une
    console lumière si l'auteur en a une).
 5. MTC en sortie (Web MIDI).

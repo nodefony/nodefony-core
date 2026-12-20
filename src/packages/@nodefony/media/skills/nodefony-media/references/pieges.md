@@ -146,6 +146,36 @@ timestamp: t2 })` avec `t2 ≠ t1` (même d'1 µs), puis `VideoEncoder.encode()`
   - **Mesurer** sans la barre de développement de Nodefony (elle anime un fond sans fin : le fil
     GPU triple) et sans autre navigateur ouvert sur une page animée (le GPU est partagé) —
     `consoleTake.mjs --no-debugbar --trace 4`.
+  - **L'état n'arrive PAS à chaque image** (ADR D18, critère 7) : un AUTO, un fondu au noir
+    n'envoient que leur départ et leur fin. `state.position` et `state.black` sont ceux de
+    l'instant de l'état — lus tels quels pendant un AUTO, un levier reste figé au départ et un
+    compteur ne bouge pas. Maintenant : `positionAt(state, mixer.now())`,
+    `blackAt(state, mixer.now())` ; `mixer.tally`, `share`, `afvGain` lisent déjà à
+    `now()`. Au repos, `black` vaut exactement 0 ou 1 (l'état d'arrivée).
+  - **Un AUTO à la position 0 est déjà une transition** : son état de départ porte
+    `position = 0` (ou `autoFrom`). Tester `position > 0` seul rate tout l'AUTO jusqu'à la
+    prise (témoin, « A → B », source « seule à l'antenne », image voulue d'une source).
+    Tester `state.auto` (ou `!Number.isNaN(state.autoSince)` sur une vue) ET `position`.
+  - **Les instants de l'état sont sur l'horloge des gestes**, pas sur `performance.now()`,
+    `Date.now()` ni `currentTime` : le temps de régie une fois `clock` reçu, l'horloge du
+    système avant. Toujours `mixer.now()` ; vers le contexte audio : régie − `offset`
+    (`IRegie`). Un `IFollowSource` écrit à la main doit donner ce `now()`.
+  - **Animer un pupitre** (T-bar, voyants, compte à rebours) : en CSS, à partir de l'état
+    reçu — jamais `requestAnimationFrame` ni un état réactif mis à jour à chaque image. Une
+    `@keyframes` sur toute la course, `animation-delay` NÉGATIF calculé à `now()`, et
+    l'élément REMONTÉ à chaque état reçu (un `{#key}` sur l'objet calculé) : changer le délai
+    d'une animation qui tourne la décale (son départ ne bouge pas : le temps compte deux fois),
+    et une `transition` ne joue pas au montage (un onglet ouvert pendant un AUTO). Le levier
+    en `transform` (unités `cqh` de sa fente), joué par le compositeur ; un compte à rebours
+    par `@property --left <integer>` animé et `counter()` / `mod()` (vérifié Chrome 159 ;
+    Safari à vérifier). Modèle : `ConsoleMasterImage.svelte` de l'application d'origine.
+  - **Une tranche menée par `followImage` ne se règle pas à la main** : `channel.afv(g)` posé
+    par l'application est ignoré du suivi (il ne renvoie que ce qui change pour LUI) et le
+    gain reste faux jusqu'au geste suivant. Passer par `follow.set(id, false)` (le son revient
+    à 1), puis la régler. Le fader, lui, n'est jamais touché par le suivi.
+  - **Deux gestes à moins de 10 ms l'un de l'autre** marquent le son : la rampe d'une coupe
+    (τ = 10 ms) interrompue tôt laisse une marche jusqu'à 0,16 (banc `afvChrome.mts`) ; à
+    plus d'une image d'écart, 0,03 au plus. Aucune régie ne le fait ; un script de test, si.
 - **Appareils de capture, changement en direct** (`references/api.md` « Changer de micro ou de
   caméra en direct », `…/web/engine/Devices.ts`, `AudioGraph.replaceInput`) :
   - **Safari ne tient qu'UNE capture par type** : ouvrir un 2ᵉ micro termine ou coupe le premier

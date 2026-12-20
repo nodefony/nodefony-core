@@ -502,6 +502,82 @@ describe("media/switcher — l'état dit la position et le noir à tout instant 
     }
   });
 
+  it("un AUTO n'annonce que son départ et sa prise ; un fondu au noir, son départ et son arrivée — jamais une image (critère 7)", () => {
+    const s = rig();
+    const seen: ISwitcherState[] = [];
+    s.onChange((st) => seen.push(st));
+    s.auto(0);
+    expect(s.moving).toBe(true);
+    // L'état de départ : la PRÊTE est déjà à l'antenne, même à la position 0.
+    const st0 = seen.at(-1);
+    expect(st0?.position).toBe(0);
+    if (st0 !== undefined) expect(s.tally("cam")).toBe("program");
+    for (let k = 1; k < 25; k++) s.tick(k / 25);
+    expect(seen).toHaveLength(1);
+    expect(s.position).toBeCloseTo(24 / 25, 12);
+    s.tick(1);
+    expect(seen).toHaveLength(2);
+    expect([seen.at(-1)?.program, s.moving]).toEqual(["cam", false]);
+
+    s.fadeToBlack(2);
+    expect([seen.length, s.moving]).toEqual([3, true]);
+    for (let k = 1; k < 25; k++) s.tick(2 + k / 25);
+    expect(seen).toHaveLength(3);
+    s.tick(3);
+    expect(seen).toHaveLength(4);
+    expect([seen.at(-1)?.black, s.moving]).toEqual([1, false]);
+    s.tick(3.04);
+    expect(seen).toHaveLength(4);
+    // Le retour, interrompu à mi-course : départ, puis arrivée à 0 exact.
+    s.fadeToBlack(4);
+    s.tick(4.5);
+    s.fadeToBlack(4.5);
+    s.fadeToBlack(4.6);
+    for (const t of [4.8, 5, 5.2, 5.6, 6]) s.tick(t);
+    const blacks = seen.map((x) => x.black).slice(4);
+    expect(blacks).toHaveLength(4);
+    expect(blacks[0]).toBe(1);
+    expect(blacks[1]).toBeCloseTo(0.5, 12);
+    expect(blacks[2]).toBeCloseTo(0.55, 12);
+    expect(blacks[3]).toBe(0);
+    expect(s.moving).toBe(false);
+  });
+
+  it("la PRÊTE retirée entre le départ d'un AUTO et sa première image : l'AUTO s'arrête, l'antenne reste", () => {
+    const s = rig();
+    s.auto(0);
+    s.remove("cam", 0);
+    s.tick(2);
+    expect([s.program, s.preview, s.moving, s.transitioning]).toEqual([
+      "tv",
+      null,
+      false,
+      false,
+    ]);
+  });
+
+  it("un AUTO armé : un état à son départ, un à la prise ; une autre durée en route reste lisible à tout instant", () => {
+    const s = rig();
+    s.arm("a", "auto", 1);
+    const seen: ISwitcherState[] = [];
+    s.onChange((st) => seen.push(st));
+    for (let k = 0; k < 25; k++) s.tick(0.5 + k / 25);
+    expect(seen).toHaveLength(1);
+    const st = seen.at(-1);
+    s.tick(1.4);
+    if (st !== undefined)
+      expect(positionAt(st, 1.4)).toBeCloseTo(s.position, 12);
+    s.durationS = 2;
+    const st2 = seen.at(-1);
+    expect(seen).toHaveLength(2);
+    s.tick(1.8);
+    if (st2 !== undefined)
+      expect(positionAt(st2, 1.8)).toBeCloseTo(s.position, 12);
+    s.tick(3);
+    expect(seen).toHaveLength(3);
+    expect(seen.at(-1)?.program).toBe("cam");
+  });
+
   it("un AUTO armé parti en retard : son départ est SON instant, pas celui de l'image qui l'a vu", () => {
     const s = rig();
     s.arm("a", "auto", 10);

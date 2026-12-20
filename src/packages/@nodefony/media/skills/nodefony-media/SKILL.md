@@ -332,6 +332,11 @@ jamais un état réactif mis à jour à chaque image. Profils, à passer à
 - **Spatialisation** (placement, dispositions, fenêtre) et **conteneurs** (PCM, FLAC, amorçage,
   ordre des canaux, échantillons-vues, sous-titres) : leurs pièges sont dans
   [`references/pieges.md`](references/pieges.md) — à lire avant d'y toucher.
+- **Mélangeur d'images et son qui suit l'image** : l'état n'arrive PAS à chaque image (un AUTO,
+  un fondu au noir : leur départ et leur fin) — lire `positionAt(state, mixer.now())`, jamais
+  `state.position` comme « maintenant » ; un AUTO à la position 0 est déjà une transition ;
+  animer un pupitre en CSS depuis l'état reçu. Détail et autres pièges :
+  [`references/pieges.md`](references/pieges.md) « Mélangeur d'images ».
 - **Démontage** : `disconnect()` d'un câble absent lève `InvalidAccessError` et interrompt la
   suite du démontage. Retirer par les méthodes de la lib (`removeChannel`, `remove()`,
   `dispose()`), idempotentes ; ne pas débrancher ses nœuds à la main.

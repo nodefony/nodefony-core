@@ -567,6 +567,9 @@ export function createMixerCore<F extends ICoreImage>(
     // L'état avance au temps de régie de la case — exact (`k / cadence`) :
     // un geste armé y part, une transition s'y calcule.
     sw.tick(swNow(free ? regieAt(at) : cellK / rate));
+    // Le mouvement n'est plus annoncé à chaque image (ADR D18, critère 7) :
+    // tant qu'il dure, chaque tic redessine.
+    if (sw.moving) dirty = true;
     watch(now);
     let served = false;
     if (dirty && tickDraws(at)) {

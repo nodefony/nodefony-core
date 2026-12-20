@@ -31,7 +31,7 @@ export const clamp01 = (x: number): number => (x < 0 ? 0 : x > 1 ? 1 : x);
  */
 export type ISwitcherView = Pick<
   ISwitcherState,
-  "program" | "preview" | "position" | "transition" | "black"
+  "program" | "preview" | "position" | "transition" | "black" | "autoSince"
 >;
 
 /**
@@ -43,11 +43,20 @@ export type ISwitcherView = Pick<
  * d'un autre fil se lit comme celui du `Switcher`.
  */
 export function shareIn(s: ISwitcherView, id: string): number {
-  return shareAt(s, id, s.position);
+  return shareOf(s, id, s.position);
+}
+
+/** {@link shareIn} à l'instant `t` : la part de l'image à `positionAt`. */
+export function shareAt(
+  s: ISwitcherView & ISwitcherMotion,
+  id: string,
+  t: number,
+): number {
+  return shareOf(s, id, positionAt(s, t));
 }
 
 /** La part de `id` à la position `p` de la transition (pour {@link shareIn} et {@link afvGainAt}). */
-function shareAt(s: ISwitcherView, id: string, p: number): number {
+function shareOf(s: ISwitcherView, id: string, p: number): number {
   const out = id === s.program;
   const inc = id === s.preview && p > 0;
   if (!out && !inc) return 0;
@@ -111,14 +120,19 @@ export function afvGainAt(
   t: number,
 ): number {
   return (
-    Math.sin((shareAt(s, id, positionAt(s, t)) * Math.PI) / 2) *
+    Math.sin((shareOf(s, id, positionAt(s, t)) * Math.PI) / 2) *
     (1 - blackAt(s, t))
   );
 }
 
-/** Le témoin : à l'antenne pour les DEUX sources d'une transition (les deux sont vues). */
+/**
+ * Le témoin : à l'antenne pour les DEUX sources d'une transition (les deux
+ * sont vues) — un AUTO dès son instant, même à la position 0 : son état de
+ * départ est le seul que la page reçoit avant la prise.
+ */
 export function tallyIn(s: ISwitcherView, id: string): Tally {
   if (id === s.program) return "program";
-  if (id === s.preview) return s.position > 0 ? "program" : "preview";
+  if (id === s.preview)
+    return s.position > 0 || !Number.isNaN(s.autoSince) ? "program" : "preview";
   return null;
 }

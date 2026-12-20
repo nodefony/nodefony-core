@@ -37,7 +37,10 @@ export interface IGeneratedSources {
   set(id: string, image: IGeneratedImage | null): void;
   /** L'état de la régie a changé : l'image va à qui en a besoin. */
   state(
-    s: Pick<ISwitcherState, "program" | "preview" | "position" | "black">,
+    s: Pick<
+      ISwitcherState,
+      "program" | "preview" | "position" | "autoSince" | "black" | "toBlack"
+    >,
   ): void;
   /**
    * L'image de `id` maintenant, si elle en a une (l'écran PRÊT vient d'être
@@ -121,7 +124,11 @@ export function generatedSources<F>(io: IGeneratedIo<F>): IGeneratedSources {
     },
     state(s) {
       const clean =
-        s.program !== null && s.position === 0 && s.black === 0
+        s.program !== null &&
+        s.position === 0 &&
+        Number.isNaN(s.autoSince) &&
+        s.black === 0 &&
+        !s.toBlack
           ? s.program
           : null;
       if (clean !== lastClean) {

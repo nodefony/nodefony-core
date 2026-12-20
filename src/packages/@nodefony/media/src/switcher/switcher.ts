@@ -199,7 +199,8 @@ export class Switcher {
   remove(id: string, now: number): void {
     if (!this.#sources.delete(id)) return;
     const involved = this.#program === id || this.#preview === id;
-    if (involved && this.#position > 0) this.#reset();
+    // Un AUTO parti est une transition dès son instant, même à la position 0.
+    if (involved && (this.#position > 0 || this.#autoOn())) this.#reset();
     if (this.#program === id) {
       this.#program = null;
       this.#since = now;
@@ -315,6 +316,10 @@ export class Switcher {
   /**
    * Fait avancer ce qui se joue seul (AUTO, fondu au noir) jusqu'à `now` :
    * à appeler à chaque image du compositeur. Rien ne change entre deux appels.
+   * Le mouvement lui-même n'est PAS annoncé (ADR D18, F7, critère 7) : l'état
+   * de son départ le dit à tout instant (`positionAt`, `blackAt`) ; seuls
+   * sont annoncés un geste armé parti, la prise, le noir arrivé à son bout —
+   * deux états par geste, jamais un par image.
    */
   tick(now: number): void {
     let changed = this.#tickBlack(now);
@@ -334,7 +339,6 @@ export class Switcher {
           this.#transition,
         );
       this.#position = p;
-      changed = true;
     }
     if (changed) this.#emit();
   }
@@ -355,9 +359,21 @@ export class Switcher {
   get black(): number {
     return this.#black;
   }
+  /** L'instant de départ de l'AUTO en cours ; NaN sans AUTO. */
+  get autoSince(): number {
+    return this.#autoSince;
+  }
+  /**
+   * Quelque chose avance seul : un AUTO, ou le noir pas encore à son bout.
+   * Le compositeur redessine à chaque image tant que c'est vrai — aucun état
+   * ne le lui dit plus pendant le mouvement.
+   */
+  get moving(): boolean {
+    return this.#autoOn() || this.#black !== (this.#toBlack ? 1 : 0);
+  }
   /** Une transition est en cours (levier entre ses bouts, ou AUTO). */
   get transitioning(): boolean {
-    return this.#position > 0 && this.#position < 1;
+    return this.#autoOn() || (this.#position > 0 && this.#position < 1);
   }
 
   // ── Les gestes datés (ADR D18) ──────────────────────────────
@@ -596,16 +612,19 @@ export class Switcher {
 
   #settleBlack(now: number): void {
     const p = clamp01((now - this.#blackSince) / this.#durationS);
-    this.#black = this.#toBlack
-      ? this.#blackFrom + (1 - this.#blackFrom) * p
-      : this.#blackFrom * (1 - p);
+    // Arrivé : le bout exact (`moving`, l'annonce de l'arrivée le comparent).
+    if (p >= 1) this.#black = this.#toBlack ? 1 : 0;
+    else
+      this.#black = this.#toBlack
+        ? this.#blackFrom + (1 - this.#blackFrom) * p
+        : this.#blackFrom * (1 - p);
   }
 
-  /** Rend vrai si le noir a bougé. */
+  /** Rend vrai si le noir vient d'ARRIVER à son bout (en route, rien à annoncer). */
   #tickBlack(now: number): boolean {
     const before = this.#black;
     this.#settleBlack(now);
-    return this.#black !== before;
+    return this.#black !== before && this.#black === (this.#toBlack ? 1 : 0);
   }
 
   #emit(): void {

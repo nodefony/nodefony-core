@@ -179,7 +179,14 @@ Détail du § 7 du `SKILL.md`.
   - **sans écran ≠ cible** : Chrome sans écran décode en logiciel, dessine sur le processeur, a
     parfois une horloge audio figée et une sortie muette ; le vrai Chrome essaie le décodeur
     matériel puis le logiciel. Un refus de décodage se juge dans le vrai navigateur, par
-    `chrome://media-internals` (ou DevTools, onglet Media), seul juge.
+    `chrome://media-internals` (ou DevTools, onglet Media), seul juge ;
+  - **un banc « hls.js nu » ne disculpe pas la lib** : sans le relais du serveur, il n'a pas la
+    réparation du segment d'entrée (`prepareEntry`) — il ne lit pas le même flux. Le refus d'un
+    direct se rejoue sur ses segments capturés (même relais, même entrée), à chaque segment
+    pris comme entrée, avant d'accuser le décodeur du navigateur ;
+  - **les Chrome de banc gonflent `coreaudiod`** sur macOS (115 % de processeur mesuré après
+    une série de bancs) et faussent la mesure suivante : le relever avec la charge (ps) ; seul
+    `sudo killall coreaudiod` le remet (à demander à la personne).
 
 ## Juger une prise faite sur la machine réelle
 
