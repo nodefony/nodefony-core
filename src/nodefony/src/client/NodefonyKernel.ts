@@ -41,6 +41,7 @@ import type {
   NodefonyKernelOptions,
   NodefonyKernelState,
   INodefonyKernel,
+  INodefonyKernelService,
   NodefonyKernelServices,
 } from "./INodefonyKernel";
 
@@ -63,6 +64,17 @@ const RESERVED_EVENTS: Readonly<Record<NodefonyKernelEvent, true>> =
 
 /** Un débranchement de listener navigateur, mémorisé pour être défait. */
 type Unbind = () => void;
+
+/** Les points d'entrée de cycle qu'un service composé PEUT déclarer. */
+type ServiceHook = keyof INodefonyKernelService;
+
+/**
+ * Le service exclu du cycle des services : la socket est partagée par URL
+ * (`NodefonySocket.shared`) avec d'autres consommateurs — la barre de debug —,
+ * et son cycle est porté par le noyau lui-même (`connect` au boot,
+ * `disconnect` à l'arrêt). La libérer couperait les autres.
+ */
+const REALTIME = "realtime";
 
 /**
  * Kernel client — se construit par `new`, comme {@link NodefonySocket} et
@@ -96,10 +108,20 @@ export class NodefonyKernel implements INodefonyKernel {
   #booting: Promise<void> | null = null;
   /**
    * Registre des services composés. `null` tant que rien n'est enregistré (règle
-   * perf : pas de structure allouée « au cas où »). Un objet sans prototype
-   * plutôt qu'une `Map` — moins de trois entrées, accès ponctuel.
+   * perf : pas de structure allouée « au cas où »). Une `Map` et non un objet
+   * sans prototype : le cycle des services suit l'ordre d'ENREGISTREMENT, que
+   * seule la `Map` garantit pour toute clé — un objet range d'abord les clés
+   * numériques (`"2"` avant `"api"`), quel que soit leur ordre d'arrivée.
    */
-  #services: Record<string, unknown> | null = null;
+  #services: Map<string, unknown> | null = null;
+  /**
+   * Services qui ont reçu `onBoot` — eux seuls recevront `onTerminate`.
+   * `null` tant que l'étape des services n'est pas ouverte : c'est aussi le
+   * drapeau qui dit à `set()` de démarrer un service enregistré en retard.
+   * Un `Set` d'instances : un service remplacé sous le même nom n'hérite pas
+   * de l'état de son prédécesseur.
+   */
+  #started: Set<unknown> | null = null;
   /**
    * Instant de chaque transition du cycle — quatre `Date.now()` par vie de
    * noyau. Les outils de la page arrivent souvent APRÈS les faits : seul le
@@ -173,22 +195,121 @@ export class NodefonyKernel implements INodefonyKernel {
     name: K,
   ): NodefonyKernelServices[K] | undefined {
     if (!this.#services) return undefined;
-    return this.#services[name as string] as NodefonyKernelServices[K];
+    return this.#services.get(name) as NodefonyKernelServices[K];
   }
 
-  /** Enregistre un service sous son nom contractuel. */
+  /**
+   * Enregistre un service sous son nom contractuel, et l'intègre au cycle des
+   * services ({@link INodefonyKernelService}).
+   *
+   * Une AUTRE instance déjà enregistrée sous ce nom est arrêtée puis libérée :
+   * le registre en était responsable, et la remplacer sans un mot laisserait
+   * ses minuteurs et ses écouteurs vivre jusqu'à la fin de la page. Si les
+   * services sont déjà démarrés, le nouveau reçoit son `onBoot` aussitôt —
+   * sans cela il ne le recevrait jamais. Sans effet sur un noyau terminé : il
+   * n'arrêterait plus ce qu'on lui confie.
+   */
   set<K extends keyof NodefonyKernelServices>(
     name: K,
     svc: NodefonyKernelServices[K],
   ): void {
-    (this.#services ??= Object.create(null) as Record<string, unknown>)[
-      name as string
-    ] = svc;
+    if (this.#state === "terminated") return;
+    const services = (this.#services ??= new Map<string, unknown>());
+    const previous = services.get(name);
+    services.set(name, svc);
+    if (name === REALTIME || previous === svc) return;
+    if (previous !== undefined) this.#stopService(name, previous);
+    if (this.#started !== null) {
+      this.#started.add(svc);
+      void this.#invoke(name, svc, "onBoot");
+    }
   }
 
   /** Teste la présence d'un service — nom libre, y compris hors contrat. */
   has(name: string): boolean {
-    return this.#services?.[name] !== undefined;
+    return this.#services?.get(name) !== undefined;
+  }
+
+  // ── Cycle des services (#917) ──────────────────────────────────────────────
+  //
+  // Écrit serré à dessein : ce code part dans chaque page qui charge
+  // `nodefony/client`, sous un budget gzip (ADR-0007 D10, `npm run size:check`).
+  // Une seule porte d'appel (`#invoke`), aucune méthode à usage unique.
+
+  /**
+   * Appelle un point d'entrée s'il est déclaré, et rattrape tout : une levée
+   * synchrone comme une promesse rejetée finissent au journal, en `ERROR` et
+   * en nommant le service — jamais en `unhandledrejection` dans la page.
+   *
+   * Le contrat est structurel : on regarde au moment d'appeler. `Reflect`
+   * plutôt qu'une conversion de type : le service est `unknown` pour le
+   * registre, et le doit rester. `clean()` ne reçoit rien — un `Service` du
+   * cœur lirait le noyau comme son argument `syslog`.
+   *
+   * @returns la promesse du point d'entrée, déjà rattrapée, s'il en rend une ;
+   *   sinon `null` — l'appelant n'attend que ce qui est asynchrone
+   */
+  #invoke(name: string, svc: unknown, hook: ServiceHook): Promise<void> | null {
+    const failed = (e: unknown): void => {
+      this.syslog.log(
+        `service « ${name} » : ${hook} a échoué — ${e instanceof Error ? e.message : String(e)}`,
+        "ERROR",
+      );
+    };
+    try {
+      const fn: unknown =
+        svc !== null && (typeof svc === "object" || typeof svc === "function")
+          ? Reflect.get(svc, hook)
+          : undefined;
+      if (typeof fn !== "function") return null;
+      const result: unknown = Reflect.apply(
+        fn,
+        svc,
+        hook === "clean" ? [] : [this],
+      );
+      return result instanceof Promise
+        ? result.then(() => undefined, failed)
+        : null;
+    } catch (e) {
+      failed(e);
+      return null;
+    }
+  }
+
+  /**
+   * Démarre les services dans l'ordre d'enregistrement, chacun ATTENDU avant
+   * le suivant — un service peut compter sur ceux enregistrés avant lui.
+   *
+   * La `Map` est parcourue vivante : un service enregistré PENDANT l'étape
+   * (par un `onBoot`) est démarré aussitôt par `set()`, et marqué ; le
+   * parcours le saute. Un `terminate()` arrivé pendant un `onBoot` arrête
+   * l'étape : les services suivants ne démarrent pas.
+   *
+   * @returns `false` si le noyau a été terminé pendant l'étape — le démarrage
+   *   s'arrête là, l'état ne régresse jamais
+   */
+  async #startServices(): Promise<boolean> {
+    const started = (this.#started ??= new Set<unknown>());
+    for (const [name, svc] of this.#services ?? []) {
+      if (this.#state !== "booting") return false;
+      if (name === REALTIME || started.has(svc)) continue;
+      started.add(svc);
+      await this.#invoke(name, svc, "onBoot");
+    }
+    return this.#state === "booting";
+  }
+
+  /**
+   * Arrête un service : `onTerminate` s'il avait démarré, puis `clean()`.
+   * Un `onTerminate` asynchrone retarde le `clean()` de CE service — on ne
+   * libère pas ce qu'il est encore en train de vider —, jamais celui des autres.
+   */
+  #stopService(name: string, svc: unknown): void {
+    const pending = this.#started?.delete(svc)
+      ? this.#invoke(name, svc, "onTerminate")
+      : null;
+    if (pending === null) void this.#invoke(name, svc, "clean");
+    else void pending.then(() => this.#invoke(name, svc, "clean"));
   }
 
   // ── Lifecycle (D5) ─────────────────────────────────────────────────────────
@@ -219,6 +340,10 @@ export class NodefonyKernel implements INodefonyKernel {
     this.#timeline.booting = Date.now();
     this.#service.fire("onBoot", this);
     this.#bindBrowser();
+    // Les services AVANT la socket : un service qui rejoint ses canaux dans son
+    // `onBoot` les voit portés dès l'ouverture, et `onReady` dit « services
+    // prêts ». Un service qui a besoin de la socket ouverte écoute `onReady`.
+    if (!(await this.#startServices())) return;
     const socket =
       this.#options.connectOnBoot === false ? undefined : this.get("realtime");
     if (socket) {
@@ -281,8 +406,12 @@ export class NodefonyKernel implements INodefonyKernel {
       ["socket", socket ? socket.state : "—"],
       ["format", socket ? describeCodec(socket.codec) : "—"],
     ];
-    for (const name of this.#services ? Object.keys(this.#services) : [])
-      rows.push([`service · ${name}`, "composé"]);
+    if (this.#services)
+      for (const [name, svc] of this.#services)
+        rows.push([
+          `service · ${name}`,
+          this.#started?.has(svc) ? "démarré" : "composé",
+        ]);
     return rows;
   }
 
@@ -303,9 +432,12 @@ export class NodefonyKernel implements INodefonyKernel {
   }
 
   /**
-   * Flush l'observabilité et déconnecte. Idempotent, et **best-effort** : appelé
-   * sur `pagehide`, il n'a aucune garantie d'aller au bout — d'où l'ordre choisi,
-   * l'événement d'abord, le débranchement ensuite.
+   * Arrête les services, flush l'observabilité et déconnecte. Idempotent, et
+   * **best-effort** : appelé sur `pagehide`, il n'a aucune garantie d'aller au
+   * bout — d'où l'ordre choisi : l'événement d'abord (ses écouteurs peuvent
+   * encore se servir des services), les services ensuite en ordre inverse, le
+   * débranchement enfin. Rien n'y est attendu : le navigateur n'accorde aucun
+   * délai à une page qui se décharge.
    */
   async terminate(): Promise<void> {
     if (this.#state === "terminated") return;
@@ -314,6 +446,10 @@ export class NodefonyKernel implements INodefonyKernel {
     this.#state = "terminated";
     this.#timeline.terminated = Date.now();
     this.#service.fire("onTerminate", this);
+    // Les services en ordre INVERSE d'enregistrement — la socket exceptée.
+    if (this.#services)
+      for (const [name, svc] of [...this.#services].reverse())
+        if (name !== REALTIME) this.#stopService(name, svc);
     const socket = this.get("realtime");
     if (socket) socket.disconnect();
     this.#unbindBrowser();
@@ -323,6 +459,7 @@ export class NodefonyKernel implements INodefonyKernel {
     this.#unexpose = () => undefined;
     this.#booting = null;
     this.#services = null;
+    this.#started = null;
     // Retire les listeners trackés par `Service` et détache son container : sans
     // cela un kernel de test garderait vivants ses handlers.
     this.#service.clean();

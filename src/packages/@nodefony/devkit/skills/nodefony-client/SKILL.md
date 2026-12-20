@@ -1,7 +1,7 @@
 ---
 name: nodefony-client
 metadata:
-  version: 1.2.0
+  version: 1.3.0
 description: >
   Carte de la lib cliente d'une application Nodefony — ce qui tourne dans la page : noyau client
   et ses services, socket temps réel, flux SSE, connexion, rôles, CBOR, journaux remontés, et les
@@ -148,6 +148,8 @@ import {
   adoptStyles,
 } from "nodefony/client";
 import type {
+  INodefonyKernel,
+  INodefonyKernelService, // cycle d'un service : onBoot / onTerminate / clean
   IRealtimeContract,
   NodefonyKernelServices,
   RealtimeIdentity,
@@ -229,11 +231,49 @@ const catalog = kernel.get("catalog"); // CatalogService | undefined
 
 - `Service` est la MÊME classe de base qu'au serveur : `log()`, `fire()`, `on()`, conteneur et
   journal — la page `service` installée en donne le modèle.
-- **Le noyau ne prévient pas encore ses services** au démarrage ni à l'arrêt. Un service qui ouvre
-  une ressource (minuteur, écouteur, connexion) la libère lui-même sur l'événement du noyau :
-  `kernel.on("onTerminate", () => …)`. Les événements du noyau, typés : `onBoot`/`onReady`/
-  `onTerminate` reçoivent le noyau, `onIdentityChange` reçoit `(identity, previous)`,
-  `onVisibility` et `onOnline` un `boolean`.
+- **Le noyau prévient ses services** de son démarrage et de son arrêt, par trois méthodes
+  FACULTATIVES (contrat structurel `INodefonyKernelService`, aucun héritage demandé) :
+  `onBoot(kernel)`, `onTerminate(kernel)`, `clean()`. Un service qui n'en déclare aucune ne coûte
+  rien ; un `Service` composé tel quel est libéré par son propre `clean()`.
+
+  | Moment                                                      | Ce que le noyau appelle                                  | Ordre            | Attendu ?                                    |
+  | ----------------------------------------------------------- | -------------------------------------------------------- | ---------------- | -------------------------------------------- |
+  | `boot()`, après l'événement `onBoot`                        | `onBoot(kernel)`                                         | d'enregistrement | oui, un par un, avant la socket et `onReady` |
+  | `set()` après ce point                                      | `onBoot(kernel)` du nouveau                              | —                | non                                          |
+  | `set()` d'une AUTRE instance, même nom                      | `onTerminate` (si démarrée) puis `clean()` de l'ancienne | —                | non                                          |
+  | `terminate()` / `pagehide`, après l'événement `onTerminate` | `onTerminate(kernel)` si démarré, puis `clean()`         | INVERSE          | non — la page n'accorde aucun délai          |
+
+  ```ts
+  export class LiveCart implements INodefonyKernelService {
+    #timer: ReturnType<typeof setInterval> | null = null;
+    onBoot(kernel: INodefonyKernel): void {
+      this.#timer = setInterval(() => void this.refresh(), 30_000);
+    }
+    clean(): void {
+      if (this.#timer !== null) clearInterval(this.#timer);
+      this.#timer = null;
+    }
+    async refresh(): Promise<void> {
+      /* … */
+    }
+  }
+  kernel.set("cart", new LiveCart());
+  ```
+
+  - Quand `onReady` est émis, les services sont PRÊTS. Un `onBoot` long retarde donc la socket et
+    `onReady` : lancer le travail long sans le rendre (`void this.load()`).
+  - Un point d'entrée qui lève ou rejette est journalisé en `ERROR` dans `kernel.syslog`
+    (`service « cart » : onBoot a échoué — …`) ; les autres services sont appelés quand même.
+  - `terminate()` pendant le démarrage : les services pas encore démarrés ne reçoivent pas
+    `onTerminate`, mais TOUS reçoivent `clean()` — une ressource peut naître au constructeur.
+  - Un `onTerminate` asynchrone retarde le `clean()` de SON service seulement.
+  - La socket `realtime` n'entre PAS dans ce cycle : partagée par URL avec la barre de debug, elle
+    est connectée et déconnectée par le noyau lui-même.
+  - `set()` sur un noyau terminé n'enregistre rien.
+
+  Les événements du noyau, typés : `onBoot`/`onReady`/`onTerminate` reçoivent le noyau,
+  `onIdentityChange` reçoit `(identity, previous)`, `onVisibility` et `onOnline` un `boolean`.
+
 - **Les services se parlent par le bus du noyau** : l'application déclare ses événements par
   augmentation, comme ses services, puis `kernel.fire(nom, ...args)` publie et `kernel.on(nom, h)`
   reçoit — arguments typés aux deux bouts. Les six noms du noyau sont RÉSERVÉS : `fire` les refuse

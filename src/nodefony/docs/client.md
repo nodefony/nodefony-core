@@ -1015,6 +1015,78 @@ contrat complet est `INodefonyKernel` (`client/INodefonyKernel.ts#INodefonyKerne
 `NodefonyKernelServices` (`client/INodefonyKernel.ts#NodefonyKernelServices`) s'étend par augmentation de module,
 comme le registre de configuration côté serveur. L'ADR-0007 en donne les décisions.
 
+### Le cycle de vie des services — prévenus au démarrage, libérés à l'arrêt
+
+Un service qui ouvre une ressource — un minuteur, un écouteur, une connexion — a besoin de deux
+moments : quand commencer, et quand tout rendre. Le noyau les lui donne par trois méthodes
+**facultatives**, décrites par `INodefonyKernelService` (`client/INodefonyKernel.ts#INodefonyKernelService`) :
+`onBoot(kernel)`, `onTerminate(kernel)` et `clean()`. Le contrat est structurel : aucun héritage
+n'est demandé, le noyau regarde au moment d'appeler si la méthode existe, et un service qui n'en
+déclare aucune ne coûte rien. Le vocabulaire est celui du noyau serveur — et de `Service`, dont le
+`clean()` est appelé tel quel quand un `Service` du cœur est composé.
+
+```ts ignore
+import type { INodefonyKernel, INodefonyKernelService } from "nodefony/client";
+
+export class LiveCart implements INodefonyKernelService {
+  #timer: ReturnType<typeof setInterval> | null = null;
+
+  onBoot(kernel: INodefonyKernel): void {
+    this.#timer = setInterval(() => void this.refresh(), 30_000);
+  }
+
+  clean(): void {
+    if (this.#timer !== null) clearInterval(this.#timer);
+    this.#timer = null;
+  }
+
+  async refresh(): Promise<void> {
+    /* … */
+  }
+}
+
+kernel.set("cart", new LiveCart());
+```
+
+| Moment                                                       | Le noyau appelle                                         | Ordre            | Attendu ?                                     |
+| ------------------------------------------------------------ | -------------------------------------------------------- | ---------------- | --------------------------------------------- |
+| `boot()`, après l'événement `onBoot`                         | `onBoot(kernel)`                                         | d'enregistrement | oui, un par un — avant la socket et `onReady` |
+| `set()` une fois les services démarrés                       | `onBoot(kernel)` du nouveau                              | —                | non                                           |
+| `set()` d'une AUTRE instance sous un nom pris                | `onTerminate` (si démarrée) puis `clean()` de l'ancienne | —                | non                                           |
+| `terminate()` ou `pagehide`, après l'événement `onTerminate` | `onTerminate(kernel)` si démarré, puis `clean()`         | **inverse**      | non — une page qui se décharge n'attend rien  |
+
+**Pourquoi attendre au démarrage, et pas à l'arrêt.** Au démarrage, attendre donne un sens à
+`onReady` : quand il est émis, les services sont prêts, et un service peut compter sur ceux
+enregistrés avant lui. À l'arrêt, le navigateur n'accorde aucun délai à `pagehide` : attendre une
+promesse, c'est risquer de ne jamais libérer les suivants. L'ordre inverse est celui de toute
+pile : ce qui a démarré en dernier, et peut dépendre des autres, s'arrête en premier.
+
+**Pourquoi les services passent avant la socket.** Un service qui rejoint ses canaux dans son
+`onBoot` les voit portés dès l'ouverture. Celui qui a besoin de la socket OUVERTE écoute `onReady`.
+Corollaire : un `onBoot` long retarde la connexion — un chargement de données se lance sans être
+rendu (`void this.load()`).
+
+Les cas de bord, tous tenus par un test (`tests/clientKernelServices.test.ts`) :
+
+- **Un point d'entrée qui lève ou rejette** est journalisé en `ERROR` dans `kernel.syslog`, en
+  nommant le service (`service « cart » : onBoot a échoué — …`) ; les autres sont appelés quand
+  même, et le noyau atteint `ready`. Aucune promesse rejetée ne remonte en `unhandledrejection`.
+- **`terminate()` pendant le démarrage** arrête l'étape : les services pas encore démarrés ne
+  reçoivent pas `onTerminate` — ils n'ont rien commencé —, mais **tous** reçoivent `clean()`, car
+  une ressource peut naître dès le constructeur. Même règle pour `terminate()` sans `boot()`.
+- **Un `onTerminate` asynchrone** (vider un tampon vers le serveur) retarde le `clean()` de SON
+  service, jamais celui des autres : on ne libère pas ce qu'il est encore en train de vider.
+- **Un service enregistré par un autre `onBoot`** démarre aussitôt, une seule fois.
+- **Remplacer un service** arrête l'ancien : le registre en était responsable, et ses minuteurs
+  vivraient sinon jusqu'à la fin de la page. Réenregistrer la même instance ne fait rien.
+- **`set()` sur un noyau terminé** n'enregistre rien : il n'arrêterait plus ce qu'on lui confie.
+- **La socket `realtime` reste hors du cycle.** Elle est partagée par URL avec d'autres
+  consommateurs, dont la barre de debug ; le noyau la connecte au `boot()` et la déconnecte au
+  `terminate()`, comme avant, et ne la libère jamais.
+
+La console du navigateur, dans le détail replié du noyau, marque chaque service `démarré` ou
+`composé`.
+
 **Un composant profond doit pouvoir l'atteindre** — déclarer une connexion, lire l'état du noyau,
 suivre l'identité — sans que l'application écrive son propre contexte. C'est le rôle de la
 troisième source des fournisseurs, `kernel`, à côté de `client` et `url`. La socket se prend alors
