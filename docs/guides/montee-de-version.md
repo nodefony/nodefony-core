@@ -240,12 +240,10 @@ corrige sans décision humaine, et une vérification qui rougirait pour eux ne p
   lint livrée refuse toute lecture qui passe encore par eux (`typescript/no-deprecated`), y
   compris la tournure Node la plus courante : une garde `"code" in error` ne suffit pas, la
   lecture se résout encore sur le champ déprécié. Le geste : affecter l'erreur, sans conversion, à
-  un type qui déclare le champ, et le lire à travers lui.
+  `ICodedError` (exporté par `nodefony`), et lire `code` à travers lui.
 
   ```ts
-  interface ICodedError extends Error {
-    code?: unknown;
-  }
+  import type { ICodedError } from "nodefony";
 
   export function isMissingFile(error: unknown): boolean {
     if (!(error instanceof Error)) return false;
@@ -254,11 +252,36 @@ corrige sans décision humaine, et une vérification qui rougirait pour eux ne p
   }
   ```
 
+  Une redéclaration à vous — un autre champ, ou une classe d'erreur qui porte son propre `code`,
+  `value` ou `fields` — doit porter une **balise TSDoc**, `@remarks` suffit. Sans balise,
+  TypeScript lui fait hériter la documentation du champ de `Error`, dépréciation comprise : le
+  champ de votre classe serait barré lui aussi. Il en va de même d'un paramètre de constructeur
+  qui porte l'un de ces noms dans une classe qui étend `Error` : renommez-le.
+
+  ```ts
+  export class QuotaError extends Error {
+    /**
+     * Code machine du refus.
+     *
+     * @remarks Champ propre à cette classe, et non celui, déprécié, de `Error`.
+     */
+    override readonly code: string;
+
+    constructor(message: string, errorCode: string) {
+      super(message);
+      this.code = errorCode;
+    }
+  }
+  ```
+
+  `override` est exigé tant que `Error` porte le champ, et sera à retirer en 11.0.
+
   `NodeJS.ErrnoException` convient là où Node la fournit déjà, comme le premier argument d'un
-  rappel `node:fs` (`(error) => error?.code`). Pas pour une erreur attrapée par `catch` :
-  jusqu'à la 11.0, `errno` y est typé `string | number` d'un côté et `number` de l'autre, et
-  l'affectation échoue au `typecheck` (`TS2322`). Le code écrit avec une interface à vous reste
-  juste après le retrait.
+  rappel `node:fs` (`(error) => error?.code`) : Nodefony la redocumente, ses champs ne sont
+  pas barrés. Pas pour une erreur attrapée par `catch` : jusqu'à la 11.0, `errno` y est typé
+  `string | number` d'un côté et `number` de l'autre, et l'affectation échoue au `typecheck`
+  (`TS2322`). Une seule classe de Node reste barrée : `assert.AssertionError`, sur `actual`,
+  `expected` et `operator` — lisez-les à travers un type à vous.
 
 - **L'outillage de la ligne de commande quitte l'entrée principale** (déprécié depuis la 10.1,
   retiré de `nodefony` en 11.0.0) : le générateur (`runScaffold`, `resolveAnswers`,

@@ -12,14 +12,7 @@ import {
 } from "../../nodefony/src/migrator/adopt";
 import { writeCustomMigration } from "../../nodefony/src/migrator/appSchema";
 import { MigrationVerdictError } from "../../nodefony/src/migrator/types";
-
-/**
- * Une erreur qui PEUT porter un `code`, lu à travers ce type et non par le
- * champ déprécié que le cœur ajoute au type global `Error` (retiré en 11.0.0).
- */
-interface ICodedError extends Error {
-  code?: unknown;
-}
+import type { ICodedError } from "nodefony";
 
 /**
  * **Un journal ou un instantané ABÎMÉ se refuse en se nommant — il n'est

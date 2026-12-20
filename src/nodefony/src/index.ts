@@ -493,7 +493,7 @@ export type { IInAppNotification } from "./realtime/inAppNotification";
 
 // ─── Errors ───────────────────────────────────────────────────────────────────
 export { default as nodefonyError, registerErrorAdapter } from "./Error";
-export type { IErrorAdapter } from "./Error";
+export type { IErrorAdapter, ICodedError } from "./Error";
 
 // ─── Finder / Files ───────────────────────────────────────────────────────────
 export { default as Finder } from "./finder/Finder";

@@ -1,3 +1,5 @@
+import type { ICodedError } from "nodefony";
+
 /**
  * SQLSTATE `feature_not_supported` : PostgreSQL le lève, entre autres, quand
  * une requête préparée rendrait un autre type de ligne que celui appris.
@@ -9,8 +11,7 @@ const STALE_PLAN_CODE = "0A000";
  * `routine`), lu à travers ce type et non par le champ déprécié que le cœur
  * ajoute au type global `Error` (retiré en 11.0.0).
  */
-interface IPgErrorFields extends Error {
-  code?: unknown;
+interface IPgErrorFields extends ICodedError {
   routine?: unknown;
 }
 

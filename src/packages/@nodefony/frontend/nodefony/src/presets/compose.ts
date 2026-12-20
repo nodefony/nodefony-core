@@ -8,15 +8,7 @@ import {
   FrontendPluginExportError,
   FrontendPresetUnknownError,
 } from "../errors/FrontendError";
-
-/**
- * Une erreur qui PEUT porter un `code` (résolution de module : `ERR_MODULE_NOT_FOUND`), lu à travers ce type et non
- * par le champ déprécié que le cœur ajoute au type global `Error` (retiré en
- * 11.0.0). Une `Error` s'y affecte sans conversion.
- */
-interface ICodedError extends Error {
-  code?: unknown;
-}
+import type { ICodedError } from "nodefony";
 
 /**
  * Normalise un chemin en séparateurs `/`.

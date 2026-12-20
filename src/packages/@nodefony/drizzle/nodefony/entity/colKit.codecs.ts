@@ -25,7 +25,12 @@ export class ColumnValueError extends Error {
   override readonly name = "ColumnValueError";
   /** Genre de la colonne. */
   readonly kind: ColumnValueKind;
-  /** Valeur refusée, telle que reçue. */
+  /**
+   * Valeur refusée, telle que reçue.
+   *
+   * @remarks Champ propre à cette classe : cette balise empêche la redéclaration
+   *   d'hériter la dépréciation du `value` que Nodefony ajoute à toute `Error`.
+   */
   override readonly value: string;
   /** `table.colonne`. */
   readonly column: string;
@@ -36,19 +41,19 @@ export class ColumnValueError extends Error {
    * refuse toute syntaxe TypeScript non effaçable.
    *
    * @param kind - genre de la colonne.
-   * @param value - valeur refusée, telle que reçue.
+   * @param rejected - valeur refusée, telle que reçue.
    * @param column - `table.colonne`.
    * @param message - phrase qui dit le refus.
    */
   constructor(
     kind: ColumnValueKind,
-    value: string,
+    rejected: string,
     column: string,
     message: string,
   ) {
-    super(`[@nodefony/drizzle] colKit "${column}": "${value}" ${message}`);
+    super(`[@nodefony/drizzle] colKit "${column}": "${rejected}" ${message}`);
     this.kind = kind;
-    this.value = value;
+    this.value = rejected;
     this.column = column;
   }
 }

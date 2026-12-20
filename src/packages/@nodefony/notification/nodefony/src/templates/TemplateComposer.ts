@@ -9,15 +9,7 @@ import type {
 import { NotificationError } from "../errors/NotificationError";
 import { DEFAULT_HTML_LAYOUT } from "./defaultLayout";
 import { inlineStyles, stripCssComments } from "./inlineStyles";
-
-/**
- * Une erreur qui PEUT porter un `code` (système : `ENOENT`, `ENOTDIR`), lu à travers ce type et non
- * par le champ déprécié que le cœur ajoute au type global `Error` (retiré en
- * 11.0.0). Une `Error` s'y affecte sans conversion.
- */
-interface ICodedError extends Error {
-  code?: unknown;
-}
+import type { ICodedError } from "nodefony";
 
 /** Les parties d'un gabarit, une par fichier `<langue>.<partie>.eta`. */
 const PARTS = ["subject", "text", "html"] as const;

@@ -227,58 +227,7 @@
     "typescript/prefer-promise-reject-errors": "error",
     "typescript/only-throw-error": "error",
     "typescript/use-unknown-in-catch-callback-variable": "error",
-    // Exception TEMPORAIRE : les champs que Nodefony ajoute au type global
-    // `Error` sont dépréciés (#1255) et retirés en 11.0.0 (#893). tsgolint 7.1
-    // voit enfin ces `@deprecated` : 190 lectures dans le dépôt, que #1345
-    // migre. L'exemption ne vise QUE ces champs, déclarés dans `Error.ts`, plus
-    // le nom `code` seul (lu aussi par `NodeJS.ErrnoException` et les types
-    // bâtis, que le filtre par fichier ne rattrape pas) — toute autre
-    // dépréciation reste en erreur. À retirer avec #1345.
-    "typescript/no-deprecated": [
-      "error",
-      {
-        "allow": [
-          {
-            "from": "file",
-            "name": [
-              "message",
-              "code",
-              "value",
-              "rawPacket",
-              "bytesParsed",
-              "errno",
-              "actual",
-              "expected",
-              "operator",
-              "syscall",
-              "address",
-              "port",
-              "fields"
-            ]
-          },
-          {
-            "from": "package",
-            "package": "nodefony",
-            "name": [
-              "message",
-              "code",
-              "value",
-              "rawPacket",
-              "bytesParsed",
-              "errno",
-              "actual",
-              "expected",
-              "operator",
-              "syscall",
-              "address",
-              "port",
-              "fields"
-            ]
-          },
-          "code"
-        ]
-      }
-    ],
+    "typescript/no-deprecated": "error",
     // Coupée : neuve dans oxlint 1.95 (catégorie « suspicious »), elle prend le
     // typage des bibliothèques pour des instances mal construites — un schéma
     // Mongoose `{ type: String }`, une table Drizzle passée comme `PgTable` —

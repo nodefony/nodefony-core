@@ -34,6 +34,12 @@ import {
 import { JsonRpcError } from "../jsonrpc/index";
 import type { IRpcCall } from "../realtime/JsonRpcPeer";
 
+/**
+ * Forme attendue d'un refus JSON-RPC, typée HORS de `Error` : un littéral
+ * `{ code }` passé à `assert.rejects` lirait le `code` déprécié du type global.
+ */
+const rpcRefusal = (code: number): { readonly code: number } => ({ code });
+
 /** Les deux bouts reliés, le pair du superviseur nu (`ServerPeer`). */
 function wire(execute: LiveCommandExecutor) {
   return wireLive(execute, (child, onError) => new ServerPeer(child, onError));
@@ -146,9 +152,10 @@ describe("voie en direct — serveur ⇄ superviseur", () => {
       calls++;
       return TEXT;
     });
-    await assert.rejects(peer.execute({ ...PARAMS, columns: -1 }), {
-      code: JsonRpcError.INVALID_PARAMS,
-    });
+    await assert.rejects(
+      peer.execute({ ...PARAMS, columns: -1 }),
+      rpcRefusal(JsonRpcError.INVALID_PARAMS),
+    );
     assert.strictEqual(calls, 0);
   });
 
@@ -174,9 +181,10 @@ describe("voie en direct — serveur ⇄ superviseur", () => {
     const { peer, errors } = wire(() => {
       throw new Error("boom");
     });
-    await assert.rejects(peer.execute(PARAMS), {
-      code: JsonRpcError.INTERNAL_ERROR,
-    });
+    await assert.rejects(
+      peer.execute(PARAMS),
+      rpcRefusal(JsonRpcError.INTERNAL_ERROR),
+    );
     assert.ok(
       errors.some((c) => c.includes("command.execute")),
       errors.join(),
@@ -333,9 +341,10 @@ describe("Tab en direct — command.complete (#538)", () => {
   it("un exécuteur sans complete : la méthode n'est pas servie, Tab se rabat sur le manifeste", async () => {
     const { peer } = wire(() => NOT_LIVE);
     await until(() => peer.ready);
-    await assert.rejects(peer.complete(COMPLETE), {
-      code: JsonRpcError.METHOD_NOT_FOUND,
-    });
+    await assert.rejects(
+      peer.complete(COMPLETE),
+      rpcRefusal(JsonRpcError.METHOD_NOT_FOUND),
+    );
   });
 
   it("paramètres vérifiés : sans mot en cours, ou nom vide, refusés en -32602", async () => {
@@ -348,12 +357,14 @@ describe("Tab en direct — command.complete (#538)", () => {
     });
     const { peer } = wire(execute);
     await until(() => peer.ready);
-    await assert.rejects(peer.complete({ command: "env", arguments: [] }), {
-      code: JsonRpcError.INVALID_PARAMS,
-    });
-    await assert.rejects(peer.complete({ command: "", arguments: [""] }), {
-      code: JsonRpcError.INVALID_PARAMS,
-    });
+    await assert.rejects(
+      peer.complete({ command: "env", arguments: [] }),
+      rpcRefusal(JsonRpcError.INVALID_PARAMS),
+    );
+    await assert.rejects(
+      peer.complete({ command: "", arguments: [""] }),
+      rpcRefusal(JsonRpcError.INVALID_PARAMS),
+    );
     assert.strictEqual(calls, 0);
     assert.strictEqual(isCommandCompleteParams(COMPLETE), true);
   });

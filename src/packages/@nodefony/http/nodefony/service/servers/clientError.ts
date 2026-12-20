@@ -9,7 +9,17 @@ import type { ICodedError } from "../../src/errors/codedError";
  * ce type, et non par les champs dépréciés du type global `Error`.
  */
 interface IClientErrorFields extends ICodedError {
+  /**
+   * Octets lus avant l'échec de l'analyseur.
+   *
+   * @remarks Redéclaré ici, donc non déprécié (cf `declare global` du cœur).
+   */
   bytesParsed?: number | undefined;
+  /**
+   * Paquet brut refusé par l'analyseur.
+   *
+   * @remarks Redéclaré ici, donc non déprécié (cf `declare global` du cœur).
+   */
   rawPacket?: unknown;
 }
 

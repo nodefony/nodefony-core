@@ -101,7 +101,12 @@ const REALTIME_UNAUTHORIZED = -32001;
 // inconciliables). La prop fusionnée échappe au check et type `number` partout.
 // oxlint-disable-next-line no-unsafe-declaration-merging -- fusion VOULUE, cf ci-dessus
 export interface RpcError {
-  /** Code JSON-RPC 2.0 (`-32000`…`-32099` applicatif, ou codes protocole). */
+  /**
+   * Code JSON-RPC 2.0 (`-32000`…`-32099` applicatif, ou codes protocole).
+   *
+   * @remarks Champ propre à cette classe : cette balise empêche la redéclaration
+   *   d'hériter la dépréciation du `code` que Nodefony ajoute à toute `Error`.
+   */
   code: number;
 }
 // oxlint-disable-next-line no-unsafe-declaration-merging -- la règle vise la CLASSE (oxlint ≥ 1.96)
@@ -111,11 +116,11 @@ export class RpcError extends Error {
 
   constructor(
     message: string,
-    code: number = JsonRpcServerError.DEFAULT,
+    errorCode: number = JsonRpcServerError.DEFAULT,
     data?: unknown,
   ) {
     super(message);
-    this.code = code;
+    this.code = errorCode;
     if (data !== undefined) this.data = data;
   }
 }

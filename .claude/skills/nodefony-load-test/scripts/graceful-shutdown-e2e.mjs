@@ -160,8 +160,14 @@ const echo = createClient(
   EchoService,
   createGrpcTransport({ baseUrl: H2C_URL }),
 );
-const grpcCode = (e) =>
-  e instanceof ConnectError ? e.code : `${e?.cause ?? e}`;
+const grpcCode = (e) => {
+  if (!(e instanceof ConnectError)) return `${e?.cause ?? e}`;
+  // Lu par le type qui le redéclare : `ConnectError.code`, documenté sans
+  // balise, hérite de la dépréciation du `code` que le cœur ajoute à `Error`.
+  /** @type {{ readonly code: import("@connectrpc/connect").Code }} */
+  const coded = e;
+  return coded.code;
+};
 const settle = (promise) =>
   promise.then(
     (value) => ({ value, at: performance.now() }),
