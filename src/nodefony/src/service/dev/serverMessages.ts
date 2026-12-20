@@ -88,6 +88,8 @@ export interface IServerMessageRoutes {
   receiveRpc: (frame: object) => void;
   /** Retient le signal d'arrêt que le serveur annonce avoir capté. */
   receiveSignal: (signal: NodeJS.Signals) => void;
+  /** Relance le serveur à sa demande — le chemin de `/restart`. */
+  requestRestart: () => void;
   /** Le terminal en rendu humain, `null` ailleurs (`plain`, `json`, `--debug`). */
   terminal: Pick<
     DevTerminal,
@@ -124,6 +126,10 @@ export function routeServerMessages(
     }
     if (message.type === "signal") {
       routes.receiveSignal(message.signal);
+      return;
+    }
+    if (message.type === "restart-request") {
+      routes.requestRestart();
       return;
     }
     const terminal = routes.terminal;

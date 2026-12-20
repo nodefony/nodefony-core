@@ -223,6 +223,17 @@ export interface IDevSignal {
   signal: NodeJS.Signals;
 }
 
+/**
+ * Serveur → superviseur : « relance-moi ». L'application le demande par
+ * `SupervisorLink.requestRestart` (`kernel/supervisorLink.ts`) ; le superviseur l'exécute par le
+ * MÊME chemin que le verbe `/restart` de l'invite. Aucun champ : la demande ne
+ * porte rien que le superviseur ait à croire, donc rien à valider de plus.
+ */
+export interface IDevRestartRequest {
+  channel: typeof DEV_CHANNEL;
+  type: "restart-request";
+}
+
 /** Tout ce qui peut transiter sur le canal. */
 export type DevChannelMessage =
   | IDevStatusView
@@ -236,7 +247,8 @@ export type DevChannelMessage =
   | IDevQuestion
   | IDevAnswer
   | IDevRpc
-  | IDevSignal;
+  | IDevSignal
+  | IDevRestartRequest;
 
 /**
  * Ce que l'invite demande au serveur : les champs de
@@ -691,6 +703,7 @@ const KNOWN_TYPES: ReadonlySet<string> = new Set<DevChannelMessage["type"]>([
   "answer",
   "rpc",
   "signal",
+  "restart-request",
 ]);
 
 /**

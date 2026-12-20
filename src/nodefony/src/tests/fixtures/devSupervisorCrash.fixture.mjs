@@ -7,7 +7,8 @@
 // argv[2] = { cwd, ports, exits } — `exits[n]` dit comment finit le n-ième
 // serveur lancé : `{ code }` (sortie immédiate), `{ code, afterMs }` (sortie
 // différée), `{ signal }` (il se tue par ce signal), `{ caught }` (il capte ce
-// signal, l'ANNONCE par le vrai `SupervisorLink`, puis sort en 0). Le rang se lit dans
+// signal, l'ANNONCE par le vrai `SupervisorLink`, puis sort en 0), `{ restart }`
+// (il DEMANDE sa relance par le vrai `SupervisorLink`, puis reste en vie). Le rang se lit dans
 // `<cwd>/launches`, une ligne — son PID — par serveur né : le test y compte
 // les lancements. Passé le dernier rang, le serveur reste en vie, comme un
 // vrai. Aucun ne survit à son superviseur : la perte du canal le fait sortir.
@@ -23,6 +24,11 @@ if (process.env.NF_DEV_CHILD === "1") {
   const rank = readFileSync(ledger, "utf8").trimEnd().split("\n").length - 1;
   const exit = config.exits[rank];
   if (exit === undefined) {
+    setInterval(() => {}, 1_000);
+  } else if (exit.restart === true) {
+    // Comme un bouton de l'application : la demande part par le lien RÉEL.
+    const { SupervisorLink } = await import("../../kernel/supervisorLink.ts");
+    new SupervisorLink({}).requestRestart();
     setInterval(() => {}, 1_000);
   } else if (typeof exit.caught === "string") {
     // Comme `Cli.handleSignals` : le signal est capté, `"onSignal"` est émis,

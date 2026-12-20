@@ -497,6 +497,27 @@ describe("SupervisorLink — supervisé : la couture unique", () => {
     assert.deepStrictEqual(sent, []);
   });
 
+  // #1360 — l'application demande sa relance ; le framework n'ajoute aucune route.
+  it("requestRestart : la demande part, conforme au garde du canal, la même instance à chaque appel", () => {
+    const { endpoint, sent } = mkEndpoint(true);
+    const link = mkLink({ supervised: true, endpoint });
+    assert.strictEqual(link.requestRestart(), true);
+    assert.strictEqual(link.requestRestart(), true);
+    assert.deepStrictEqual(sent[0], {
+      channel: DEV_CHANNEL,
+      type: "restart-request",
+    });
+    assert.ok(isDevChannelMessage(sent[0]), "conforme au garde du canal");
+    assert.strictEqual(sent[1], sent[0], "aucune allocation par appel");
+  });
+
+  it("le garde du canal refuse une demande de relance hors du canal", () => {
+    assert.strictEqual(
+      isDevChannelMessage({ channel: "autre", type: "restart-request" }),
+      false,
+    );
+  });
+
   it("le garde du canal refuse un signal inconnu ou absent", () => {
     for (const signal of ["SIGUSR2", 15, undefined]) {
       assert.strictEqual(
@@ -505,6 +526,28 @@ describe("SupervisorLink — supervisé : la couture unique", () => {
         String(signal),
       );
     }
+  });
+});
+
+describe("SupervisorLink — requestRestart hors superviseur", () => {
+  it("rien ne part : false, que le canal existe ou non", () => {
+    for (const withChannel of [true, false]) {
+      const { endpoint, sent } = mkEndpoint(withChannel);
+      assert.strictEqual(
+        mkLink({ supervised: false, endpoint }).requestRestart(),
+        false,
+      );
+      assert.deepStrictEqual(sent, []);
+    }
+  });
+
+  it("supervisé mais canal fermé : false", () => {
+    const { endpoint, sent } = mkEndpoint(false);
+    assert.strictEqual(
+      mkLink({ supervised: true, endpoint }).requestRestart(),
+      false,
+    );
+    assert.deepStrictEqual(sent, []);
   });
 });
 

@@ -255,7 +255,7 @@ Ce relevé donne le premier site de lecture, pour y aller directement.
 | `NF_DATABASE_URL` | `src/nodefony/src/tests/CliIntegration.test.ts:2999` |
 | `NF_DEPS_REGISTRY` | `scripts/deps/check-deps-latest.mjs:89` |
 | `NF_DEPS_ROOT` | `scripts/deps/check-deps-latest.mjs:87` |
-| `NF_DEV_CHILD` | `src/nodefony/src/kernel/supervisorLink.ts:237` |
+| `NF_DEV_CHILD` | `src/nodefony/src/kernel/supervisorLink.ts:244` |
 | `NF_DEV_PORTS` | `src/nodefony/src/tests/devProcess.test.ts:386` |
 | `NF_DOCKERHUB_TOKEN` | `scripts/release/hub-description.mjs:277` |
 | `NF_DOCKERHUB_USER` | `scripts/release/hub-description.mjs:276` |

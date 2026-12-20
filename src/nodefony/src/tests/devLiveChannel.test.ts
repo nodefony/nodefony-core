@@ -285,6 +285,7 @@ describe("voie en direct — serveur ⇄ superviseur", () => {
       reply: () => {},
       receiveRpc: (frame: object) => void frames.push(frame),
       receiveSignal: () => {},
+      requestRestart: () => {},
       terminal: null,
     };
     const message: DevChannelMessage = {

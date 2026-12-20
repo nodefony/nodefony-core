@@ -105,6 +105,7 @@ export function wireLive(
     reply: () => {},
     receiveRpc: (frame) => peer.receive(frame),
     receiveSignal: () => {},
+    requestRestart: () => {},
     terminal: null,
   });
   endpoint.toSupervisor = (message) => {
