@@ -67,6 +67,18 @@ Codes de sortie, et ils ne changeront pas :
 | `1`  | une action humaine est requise (en attente, dérive, échec, base en écart)         |
 | `2`  | la commande n'a pas pu travailler (base injoignable, verrou tenu, usage invalide) |
 
+**Contrôler AVANT de démarrer un service** (`ExecStartPre=` d'une unité systemd, script de
+déploiement) : appelle le script du PAQUET, jamais `npx` ni `node_modules/.bin/`.
+
+```bash
+node node_modules/nodefony/bin/nodefony orm:migrate:status --json   # 0 / 1 / 2, comme ci-dessus
+```
+
+`npx` ajoute une résolution de paquet à chaque appel (+0,75 s mesuré sur un Mac, bien plus sur une
+carte SD), et sous pnpm `node_modules/.bin/nodefony` est un script shell. La commande charge
+**toute** l'application, et c'est voulu : une table d'entité absente rend `1`, et elle ne se voit
+qu'avec les entités de TOUS les modules. N'essaie pas de l'alléger ; si ce coût compte, lis le §7.
+
 Quand l'application **tourne**, le même état se lit par son plan d'administration, sous le rôle
 d'administration : `GET /nodefony/orm/api/migrations?connector=<nom>`. Une porte MCP le catalogue
 sous le domaine `orm`, chemin `migrations` — il n'y a **aucun outil dédié** à chercher.
@@ -462,6 +474,13 @@ Trois faits qui évitent trois faux diagnostics :
   pour la commande de migration seulement — c'est le véhicule du moindre privilège, et elle doit
   désigner une connexion **directe** (un répartiteur de connexions en mode transaction casse le
   verrou).
+- **Une seule machine (systemd, Raspberry Pi) : un seul chargement, pas deux.** L'unité générée
+  (`deploy/systemd/<app>.service`) migre par `ExecStartPre=… orm:migrate`, qui charge toute
+  l'application AVANT que le serveur la recharge. Pour ne la payer qu'une fois, retire cette ligne
+  et pose `ddl: "migrate"` sur le connecteur : le démarrage applique les migrations sous verrou.
+  Pour CONTRÔLER sans rien appliquer, il n'y a rien à ajouter : en production, un schéma en retard
+  retient déjà `/readyz` à `503` (`migrations.check` vaut `fail` par défaut). Le cache de
+  compilation de Node raccourcit chaque chargement : guide `docker-cloud-native.md`.
 - **Pendant un remplacement progressif, l'ancien et le nouveau code coexistent.** Une migration
   doit donc rester compatible avec la version précédente : on AJOUTE d'abord (colonne facultative,
   table, index), on retire dans une version ULTÉRIEURE.

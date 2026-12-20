@@ -204,3 +204,13 @@ Hors conteneur (systemd) : l'unité que génère `create app`, `deploy/systemd/<
 porte ces deux lignes EN COMMENTAIRE (`Environment=LD_PRELOAD=…`, `Environment=MALLOC_CONF=…`) —
 les décommenter après `apt install libjemalloc2`. Dans les deux cas, **prouver qu'il est chargé** : `grep -c libjemalloc /proc/<pid>/maps`
 doit rendre un nombre non nul. Une variable mal orthographiée ne lève rien, et l'on garde glibc.
+
+### Le temps de démarrage — le cache de compilation de Node
+
+Le démarrage d'un exemplaire, et chaque commande lancée avant lui (`orm:migrate`), passe surtout à
+CHARGER les modules (compilation ESM, résolution, lectures) ; la requête en base est négligeable.
+`NODE_COMPILE_CACHE=<dossier inscriptible>` garde la compilation sur disque. C'est une variable,
+aucun code : **−4,5 %** mesuré sur un Mac (Node 26.14, `orm:migrate:status --json`, cache de
+9,5 Mo), à mesurer sur ta machine, surtout si elle est lente. Pas de défaut posé par le framework.
+Où mettre le dossier (systemd, conteneur) : guide `docs/guides/docker-cloud-native.md`, section
+« Démarrer plus vite ».

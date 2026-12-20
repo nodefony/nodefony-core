@@ -494,6 +494,44 @@ Trois propriétés en découlent, et elles valent d'être nommées :
   redémarrer ne réparerait rien. La vérification est rejouée toutes les 15 secondes : dès que le
   schéma est à jour, l'exemplaire redevient disponible **tout seul**, sans redéploiement.
 
+### Une seule machine — systemd, Raspberry Pi
+
+Sans orchestrateur, l'unité systemd générée (`deploy/systemd/<app>.service`) migre avant le
+serveur, par la même commande que le travail Kubernetes :
+
+```ini
+ExecStartPre=node node_modules/nodefony/bin/nodefony orm:migrate
+ExecStart=node node_modules/nodefony/bin/nodefony production
+```
+
+C'est sûr, mais l'application est chargée **deux fois** à chaque démarrage : une fois pour
+migrer, une fois pour servir. Sur une machine lente, ce premier passage se compte en secondes
+(`orm:migrate` mesurée entre 14 et 36 s sur un Raspberry Pi 3 B+ et sa carte SD). Trois façons de faire, selon ce
+qu'on attend :
+
+| Ce qu'on veut                            | Ce qu'on écrit                                                     | Coût au démarrage |
+| ---------------------------------------- | ------------------------------------------------------------------ | ----------------- |
+| Appliquer les migrations avant de servir | l'`ExecStartPre` généré                                            | deux chargements  |
+| Appliquer, en un seul chargement         | retirer l'`ExecStartPre`, poser `ddl: "migrate"` sur le connecteur | un chargement     |
+| Seulement CONTRÔLER, sans appliquer      | rien : en production, `migrations.check` vaut `fail`               | un chargement     |
+
+Dans le troisième cas, un schéma en retard ne fait pas échouer le démarrage : `/readyz` répond
+`503` jusqu'à ce que les migrations soient appliquées, et l'exemplaire redevient disponible seul.
+Un contrôle explicite AVANT le démarrage (`ExecStartPre=node node_modules/nodefony/bin/nodefony
+orm:migrate:status --json`, codes ci-dessous) reste possible, mais il paye lui aussi un
+chargement complet.
+
+Trois règles pour la ligne de commande :
+
+- **Le script du paquet, jamais `npx`** : `npx` résout le paquet à chaque appel (+0,75 s mesuré
+  sur un Mac) ; sous pnpm, `node_modules/.bin/nodefony` est un script shell, pas un script Node.
+- **Ne pas alléger la commande.** Elle charge tous les modules parce que le verdict `divergent`
+  compare la base aux entités de TOUS les modules : un module écarté, c'est une table qu'on
+  n'attend plus, donc un « à jour » à tort.
+- **Le cache de compilation de Node** raccourcit chaque chargement, celui de la commande comme
+  celui du serveur : une variable d'environnement, aucun code
+  (section « Démarrer plus vite » du [guide Docker et cloud-native](../../../../../docs/guides/docker-cloud-native.md)).
+
 ### Les droits du compte qui migre ne sont pas ceux du trafic
 
 Le compte qui applique une migration a besoin de modifier le schéma. Celui qui sert les requêtes,
@@ -715,6 +753,9 @@ adossent, et en changer le sens casserait des tests que nous ne voyons pas.
 ```bash
 # Barrière d'intégration continue : la passe s'arrête si le schéma n'est pas à jour.
 nodefony orm:migrate:status --json || exit 1
+
+# Contrôle d'avant démarrage (systemd) : le script du paquet, jamais npx.
+node node_modules/nodefony/bin/nodefony orm:migrate:status --json
 
 # Ce qu'un agent lit — jamais une phrase française.
 nodefony orm:migrate:status --json | jq -r '.verdict, .nextActions[0].command'
