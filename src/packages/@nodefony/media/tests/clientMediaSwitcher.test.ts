@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest";
 import {
   ARMED_MAX,
   Director,
+  INSTANT_EPS,
   Switcher,
   Watchdog,
   afvDefault,
@@ -305,6 +306,29 @@ describe("media/switcher — les gestes datés (ADR D18)", () => {
     s.tick(20);
     expect([s.program, s.preview]).toEqual(["cam", "tv"]);
     expect(takes).toEqual([{ from: "tv", to: "cam", at: 20, by: "mix" }]);
+  });
+
+  it("à l'instant près (INSTANT_EPS, un demi-échantillon à 5 kHz… bien sous une case) : une case qui tombe un échantillon AVANT l'instant le sert — départ d'un geste, fin d'un AUTO ; une case franchement avant, non", () => {
+    expect(INSTANT_EPS).toBe(1e-4);
+    const s = rig();
+    const takes: ITake[] = [];
+    s.onTake((t) => takes.push(t));
+    const out = ends(s);
+    // Un instant né d'un compte d'échantillons : 1/48000 s après la case.
+    const at = 19 + 1 / 48_000;
+    s.arm("sortie", "auto", at);
+    s.tick(19 - 2 * INSTANT_EPS);
+    expect(s.state.auto).toBe(false);
+    s.tick(19);
+    expect(s.state).toMatchObject({ auto: true, position: 0, armed: [] });
+    expect(out).toEqual(["sortie:fired@19.00"]);
+    // Sa fin (départ + 1 s) : la case 20 la sert, sans attendre la suivante.
+    s.tick(20 - 2 * INSTANT_EPS);
+    expect(s.program).toBe("tv");
+    s.tick(20);
+    expect([s.program, s.preview]).toEqual(["cam", "tv"]);
+    // La prise est datée de la FIN de l'AUTO, pas de la case qui l'a vue.
+    expect(takes).toEqual([{ from: "tv", to: "cam", at: at + 1, by: "mix" }]);
   });
 
   it("parti en retard (une image vue tard) : la position est déjà celle de l'instant, le retard se lit dans la fin", () => {

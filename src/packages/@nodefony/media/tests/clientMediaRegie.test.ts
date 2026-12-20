@@ -128,6 +128,20 @@ describe("temps de la régie (D18, étape 2b)", () => {
     expect(n).toBeLessThanOrEqual(12);
   });
 
+  it("la droite porte son décalage régie − contexte (4ᵉ nombre) : celui de `offset`, NaN en roue libre", () => {
+    const r = open();
+    const got: number[] = [];
+    r.onLine((_at, _s, _rate, offset) => got.push(offset));
+    // Avant tout relevé : roue libre.
+    expect(got).toEqual([Number.NaN]);
+    run(WARMUP_MS + 3000);
+    expect(r.state).toBe("locked");
+    expect(got.at(-1)).toBe(r.offset);
+    expect(Number.isFinite(r.offset)).toBe(true);
+    // Sur un relevé de l'horloge de sortie (un instant du contexte → un instant de régie).
+    expect(r.offset).toBeCloseTo(r.now() - graph(), 3);
+  });
+
   it("un calage de 21 ms : suivi en moins de 1,2 s sans reculer, compté quand il a tenu, pas journalisé (sous une image)", () => {
     const r = open();
     run(WARMUP_MS + 2000);

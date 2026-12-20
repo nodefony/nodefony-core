@@ -97,9 +97,14 @@ export interface IRegie {
   info(): IRegieInfo;
   /** Le journal, du plus ancien au plus récent ({@link JOURNAL_SIZE} lignes au plus). */
   journal(): IRegieEvent[];
-  /** La droite (`régie(p) = regieS + (p − perfMs) / 1000 × rate`) : tout de suite, puis à chaque changement. */
+  /**
+   * La droite (`régie(p) = regieS + (p − perfMs) / 1000 × rate`) : tout de
+   * suite, puis à chaque changement. `offset` : régie − contexte (s), celui
+   * de {@link IRegie.offset} à cet instant (NaN en ROUE LIBRE) — ce qui fait
+   * d'un instant du son un instant de régie, sans relevé d'horloge.
+   */
   onLine(
-    fn: (perfMs: number, regieS: number, rate: number) => void,
+    fn: (perfMs: number, regieS: number, rate: number, offset: number) => void,
   ): () => void;
   onState(fn: (state: RegieState) => void): () => void;
   /** Le contexte audio dont la carte son bat la régie. */
@@ -206,7 +211,7 @@ export function createRegie(
   /** Le dernier calage journalisé (ms de `performance`). */
   let slipLineAt = -Infinity;
   const lines = new Set<
-    (perfMs: number, regieS: number, rate: number) => void
+    (perfMs: number, regieS: number, rate: number, offset: number) => void
   >();
   const states = new Set<(state: RegieState) => void>();
 
@@ -228,8 +233,10 @@ export function createRegie(
     state = s;
     for (const f of states) f(s);
   };
+  const offsetNow = (): number => (state === "freewheel" ? Number.NaN : off);
   const fireLine = (): void => {
-    for (const f of lines) f(p0, r0, rate);
+    const o = offsetNow();
+    for (const f of lines) f(p0, r0, rate, o);
   };
 
   const fitReset = (): void => {
@@ -456,7 +463,7 @@ export function createRegie(
     },
     context: ctx,
     get offset() {
-      return state === "freewheel" ? Number.NaN : off;
+      return offsetNow();
     },
     info() {
       const p = performance.now();
@@ -479,7 +486,7 @@ export function createRegie(
       lines.add(f);
       // La droite courante d'abord : un abonné tardif (le mélangeur ouvert
       // après le son) n'attend pas le relevé suivant.
-      f(p0, r0, rate);
+      f(p0, r0, rate, offsetNow());
       return () => lines.delete(f);
     },
     onState(f) {

@@ -99,10 +99,14 @@ export interface IArmedEnd {
 export const ARMED_MAX = 8;
 
 /**
- * L'instant d'une image (`k / cadence`) et celui d'un geste (`fin − durée`)
- * se calculent par deux chemins : un geste part sur une image à tant près (s).
+ * Un instant à moins de tant (s) APRÈS celui d'une image est sur elle (ADR
+ * D18) : un geste, l'image d'un fichier y tombent, pas sur la suivante. C'est
+ * la finesse de l'horloge du son, pas une marge — un fichier programmé part à
+ * l'échantillon le plus proche (½ échantillon : 10 µs à 48 kHz, 62 µs à
+ * 8 kHz), et l'instant d'une image (`k / cadence`), celui d'un geste
+ * (`fin − durée`) se calculent par des chemins différents.
  */
-const ARMED_EPS = 1e-6;
+export const INSTANT_EPS = 1e-4;
 
 /** Ce que l'état dit à un instant : de quoi peindre la régie sans rien recalculer. */
 export interface ISwitcherState {
@@ -329,19 +333,18 @@ export class Switcher {
     // Les gestes armés échus partent ici : sur l'instant de CETTE image (la
     // coupe tombe entre deux images), un AUTO depuis son propre instant.
     const first = this.#armed.at(0);
-    if (first !== undefined && first.at <= now + ARMED_EPS)
+    if (first !== undefined && first.at <= now + INSTANT_EPS)
       changed = this.#fire(now) || changed;
     if (this.#autoOn()) {
       const from = this.#autoFrom;
-      const p = clamp01(from + (now - this.#autoSince) / this.#durationS);
+      const end = this.#autoSince + (1 - from) * this.#durationS;
       // La prise annonce l'état entier, fondu au noir compris ; datée de la
-      // fin de la transition, pas de l'image qui l'a vue.
-      if (p >= 1)
-        return this.#swap(
-          this.#autoSince + (1 - from) * this.#durationS,
-          this.#transition,
-        );
-      this.#position = p;
+      // fin de la transition, pas de l'image qui l'a vue. Elle tombe sur
+      // l'image de sa fin comme un geste sur celle de son instant.
+      if (now + INSTANT_EPS >= end) return this.#swap(end, this.#transition);
+      this.#position = clamp01(
+        from + (now - this.#autoSince) / this.#durationS,
+      );
     }
     if (changed) this.#emit();
   }
@@ -583,7 +586,7 @@ export class Switcher {
     let changed = false;
     for (
       let a = this.#armed.at(0);
-      a !== undefined && a.at <= now + ARMED_EPS;
+      a !== undefined && a.at <= now + INSTANT_EPS;
       a = this.#armed.at(0)
     ) {
       this.#armed = this.#armed.slice(1);
