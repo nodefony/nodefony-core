@@ -744,9 +744,13 @@ export {
   RealtimeChannel,
   RealtimeInbound,
   RealtimePolicy,
+  RealtimeSubscribed,
   getDeclaredBroadcastPrefixes,
 } from "./nodefony/decorators/realtimeDecorators";
-export type { RealtimeChannelFactory } from "./nodefony/decorators/realtimeDecorators";
+export type {
+  RealtimeChannelFactory,
+  RealtimeSubscribedListener,
+} from "./nodefony/decorators/realtimeDecorators";
 
 // Porte du serveur d'un contrat temps réel (ADR-0022 §4) — le client entre par
 // `NodefonySocket.fromContract` (nodefony/client).

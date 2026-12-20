@@ -168,6 +168,7 @@ Détail des réglages : [`docs/configuration.md`](./docs/configuration.md).
 | `ServerRealtimeSocket` / `serverSocket` | class / fn | Façade « la socket » côté serveur |
 | `@RealtimeChannel` / `@RealtimeInbound` / `@RealtimeAction` | decorators | Canal sortant · canal entrant · action RPC |
 | `@RealtimeBroadcast` | decorator | Déclare les préfixes propagés au cluster |
+| `@RealtimeSubscribed` | decorator | Appelée à chaque client admis sur un canal (« page montée », « joueur arrivé ») |
 | `defineRealtimeConfig` / `realtimeConfigJsonSchema` | functions | Builder de config + JSON Schema (Studio) |
 | `LoopbackBackplane` / `ClusterBackplane` / `RedisBackplane` | classes | Les 3 drivers natifs |
 | `registerBackplaneDriver` / `getBackplaneDriver` / `listBackplaneDrivers` | functions | Registre ouvert de drivers |

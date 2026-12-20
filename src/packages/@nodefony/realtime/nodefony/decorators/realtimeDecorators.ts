@@ -36,6 +36,7 @@ import type {
   RealtimeInboundHandler,
 } from "../interfaces/IRealtimeController";
 import type { IChannelPolicy } from "../interfaces/IChannelPolicy";
+import type { IRealtimeConnection } from "../interfaces/IRealtimeConnection";
 import type { IRealtimeChannelProvider } from "../interfaces/IRealtimeChannelProvider";
 import type {
   ContractPolicyNames,
@@ -49,6 +50,7 @@ import { readContractMethodNames } from "../src/server/contractRoutes";
 const ACTIONS_KEY = "realtime:actions";
 const CHANNELS_KEY = "realtime:channels";
 const INBOUND_KEY = "realtime:inbound";
+const SUBSCRIBED_KEY = "realtime:subscribed";
 // Politiques d'autorisation, indexées par NOM de canal/méthode — séparées des
 // maps nom→méthode ci-dessus : la politique est attachée au NOM (ce que le
 // firewall security résout), pas à la méthode TS qui l'implémente. DEUX sortes
@@ -581,6 +583,68 @@ export function RealtimeInbound(
 }
 
 /**
+ * Écouteur d'abonnement — reçoit le nom RÉEL du canal (`chat:room:42` pour un
+ * écouteur posé sur `chat:room:*`) et la connexion qui vient d'y entrer.
+ *
+ * Une Promise rendue n'est pas attendue : l'abonnement est déjà acquitté, et
+ * son rejet est journalisé comme une exception.
+ */
+export type RealtimeSubscribedListener = (
+  channel: string,
+  connection: IRealtimeConnection,
+) => void | PromiseLike<void>;
+
+/**
+ * Décorateur **méthode** — appelle la méthode à chaque client qui ENTRE sur un canal (abonnement admis, demandé par le client ou imposé par le serveur).
+ *
+ * Le serveur publie un FAIT : « telle connexion est abonnée à tel canal ».
+ * C'est l'application qui en tire sa conclusion — « la page est montée » pour
+ * un écran de démarrage ou un kiosque, « un joueur est arrivé » pour une
+ * partie. Sans lui, il ne restait qu'à détourner la fabrique du canal, qui
+ * n'est appelée qu'au PREMIER abonné et ne voit donc pas les suivants.
+ *
+ * Garanties :
+ *  - appelée une fois par abonnement OUVERT, après l'acquittement et l'état
+ *    courant envoyés au client ; un `subscribe` répété sur un canal déjà tenu
+ *    ne la rappelle pas ;
+ *  - jamais pour un abonnement REFUSÉ — politique, `allow`, plafond de
+ *    canaux, canal inconnu : elle ne voit que des membres admis ;
+ *  - une exception (ou une Promise rejetée) est journalisée en ERROR et
+ *    n'annule pas l'abonnement.
+ *
+ * Le nom accepte un motif (`chat:room:*`, même grammaire que les
+ * politiques) ; un nom exact passe avant les motifs, puis le motif le plus
+ * spécifique. L'écouteur est cherché sur le contrôleur qui SERT le canal.
+ *
+ * Coût : rien par trame. Au `subscribe`, une lecture dans une table calculée
+ * une fois par classe ; une classe sans écouteur n'alloue rien.
+ *
+ * @param channel - nom exact du canal, ou motif d'une famille de canaux.
+ *
+ * @example
+ *   class BootController extends RealtimeController {
+ *     @RealtimeChannel("boot:screen")
+ *     screen(): () => void {
+ *       return () => {};
+ *     }
+ *
+ *     @RealtimeSubscribed("boot:screen")
+ *     onScreen(_channel: string, client: IRealtimeConnection): void {
+ *       this.log(`page montée (${client.userId ?? "anonyme"})`);
+ *     }
+ *   }
+ */
+export function RealtimeSubscribed(channel: string): MethodDecorator {
+  return function (target, propertyKey) {
+    const ctor = target.constructor;
+    // Copie : sur une sous-classe, la lecture rend l'objet du PARENT.
+    const map = { ...readMetadataMap(SUBSCRIBED_KEY, ctor) };
+    map[channel] = propertyKey;
+    Reflect.defineMetadata(SUBSCRIBED_KEY, map, ctor);
+  };
+}
+
+/**
  * Méthode d'action liée à son instance, appelable avec ses arguments réels —
  * plusieurs quand ses paramètres sont décorés (`@Body`, `@CurrentUser`…).
  */
@@ -715,6 +779,85 @@ export function patternChannelFactory(
     if (pattern.re.test(channel)) return channels[pattern.source] ?? null;
   }
   return null;
+}
+
+/** Un écouteur sous motif, compilé : son expression, sa méthode, son poids. */
+interface ISubscribedPattern {
+  readonly re: RegExp;
+  readonly prop: string | symbol;
+  readonly weight: number;
+}
+
+/** Les écouteurs d'abonnement d'une classe : noms exacts, puis motifs triés. */
+interface ISubscribedTable {
+  readonly exact: ReadonlyMap<string, string | symbol>;
+  readonly patterns: readonly ISubscribedPattern[];
+}
+
+/**
+ * Table des écouteurs `@RealtimeSubscribed` de chaque classe, calculée à son
+ * premier abonnement. `null` = la classe n'en déclare aucun : c'est ce qui
+ * rend l'abonnement gratuit pour qui ne s'en sert pas (une lecture de
+ * `WeakMap`, aucune métadonnée relue, aucune allocation).
+ */
+const subscribedTables = new WeakMap<object, ISubscribedTable | null>();
+
+/** Construit (une fois par classe) la table de ses écouteurs, ou `null`. */
+function subscribedTableOf(ctor: object): ISubscribedTable | null {
+  const known = subscribedTables.get(ctor);
+  if (known !== undefined) return known;
+  const map = readMetadataMap(SUBSCRIBED_KEY, ctor);
+  let table: ISubscribedTable | null = null;
+  if (map !== undefined) {
+    const exact = new Map<string, string | symbol>();
+    const patterns: ISubscribedPattern[] = [];
+    for (const [source, prop] of Object.entries(map)) {
+      if (typeof prop !== "string" && typeof prop !== "symbol") continue;
+      if (!source.includes("*")) {
+        exact.set(source, prop);
+        continue;
+      }
+      // Un motif que la grammaire refuse n'écoute rien — comme pour
+      // `@RealtimeChannel`, dont il ne servirait d'ailleurs aucun canal.
+      const re = compileChannelPattern(source);
+      if (re !== null)
+        patterns.push({ re, prop, weight: channelPatternWeight(source) });
+    }
+    patterns.sort((a, b) => b.weight - a.weight);
+    table = { exact, patterns };
+  }
+  subscribedTables.set(ctor, table);
+  return table;
+}
+
+/**
+ * L'écouteur `@RealtimeSubscribed` que `instance` déclare pour `channel` — nom exact d'abord, puis le motif le plus spécifique —, ou `null`.
+ *
+ * Rendu NON lié : l'appelant l'invoque avec `instance` pour `this`, ce qui
+ * n'alloue aucune fermeture. Appelé à chaque abonnement ouvert, jamais par
+ * trame.
+ *
+ * @param instance - le contrôleur qui sert le canal.
+ * @param channel - le nom réel du canal ouvert.
+ */
+export function getRealtimeSubscribed(
+  instance: object,
+  channel: string,
+): ((...args: unknown[]) => unknown) | null {
+  const table = subscribedTableOf(instance.constructor);
+  if (table === null) return null;
+  let prop = table.exact.get(channel);
+  if (prop === undefined) {
+    for (const pattern of table.patterns) {
+      if (pattern.re.test(channel)) {
+        prop = pattern.prop;
+        break;
+      }
+    }
+    if (prop === undefined) return null;
+  }
+  const fn = methodOf(instance, prop);
+  return isCallable(fn) ? fn : null;
 }
 
 /** Lecture (lazy, au handshake) du registre des canaux inbound décorés. */

@@ -29,13 +29,14 @@ Un canal ordinaire se remplit par la demande des clients : chaque navigateur env
 politique du canal (rôles, scopes, `allow`) tranche, et le serveur diffuse. Un canal **à membres**
 ajoute cinq gestes au serveur, et une règle qui les tient ensemble :
 
-| Geste                                   | Méthode du hub                          | Portée                   |
-| --------------------------------------- | --------------------------------------- | ------------------------ |
-| Lister les membres                      | `channelMembers(canal)`                 | **ce processus**         |
-| Abonner une connexion d'office          | `subscribeConnection(canal, connexion)` | **ce processus**         |
-| Éjecter une connexion                   | `evictConnection(canal, connexion)`     | **ce processus**         |
-| Éjecter un compte (tous ses onglets)    | `evictUser(canal, compte)`              | **tous les exemplaires** |
-| Terminer le canal pour tous ses membres | `closeChannel(canal)`                   | **tous les exemplaires** |
+| Geste                                   | Méthode du hub                            | Portée                   |
+| --------------------------------------- | ----------------------------------------- | ------------------------ |
+| Lister les membres                      | `channelMembers(canal)`                   | **ce processus**         |
+| Abonner une connexion d'office          | `subscribeConnection(canal, connexion)`   | **ce processus**         |
+| Éjecter une connexion                   | `evictConnection(canal, connexion)`       | **ce processus**         |
+| Éjecter un compte (tous ses onglets)    | `evictUser(canal, compte)`                | **tous les exemplaires** |
+| Terminer le canal pour tous ses membres | `closeChannel(canal)`                     | **tous les exemplaires** |
+| Être prévenu qu'un membre est entré     | `@RealtimeSubscribed(canal)` (décorateur) | **ce processus**         |
 
 Ce qui désigne une **connexion** reste local : elle n'existe que dans le processus qui tient sa
 socket. Ce qui désigne un **nom** — un canal, un compte — traverse les exemplaires par le bus.
@@ -46,6 +47,26 @@ rejoue ses abonnements à chaque reconnexion, et ce rejeu passe par `allow` : un
 `allow` ne connaît pas serait éjecté à la première coupure réseau, et un éjecté qu'`allow` connaît
 encore reviendrait au rechargement de sa page. L'application écrit donc l'appartenance **là où
 `allow` la lit** — une table, un registre partagé — et les gestes du hub ne font que la suivre.
+
+**Savoir qu'un membre est entré** : `@RealtimeSubscribed("canal")` (`realtimeDecorators.ts#RealtimeSubscribed`)
+pose une méthode appelée à chaque abonnement OUVERT — demandé ou imposé — avec le nom réel du canal
+et la poignée de la connexion. Le serveur publie un fait ; l'application en tire sa conclusion
+(« la page est montée », « un joueur est arrivé »). Jamais appelée pour un abonnement refusé
+(politique, `allow`, plafond, canal inconnu), ni pour un `subscribe` répété sur un canal déjà
+tenu ; une exception est journalisée et ne défait pas l'abonnement. Un motif (`room:*`) écoute
+toute la famille. Un canal sans écouteur ne paie rien.
+
+```typescript
+@RealtimeChannel("boot:screen")
+screen(): () => void {
+  return () => {};
+}
+
+@RealtimeSubscribed("boot:screen")
+onScreen(_channel: string, client: IRealtimeConnection): void {
+  this.log(`page montée (${client.userId ?? "anonyme"})`);
+}
+```
 
 ## 📖 Lexique
 
