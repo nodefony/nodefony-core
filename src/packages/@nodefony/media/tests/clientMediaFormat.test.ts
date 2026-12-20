@@ -349,6 +349,10 @@ describe("H.264 — point d'entrée d'un enregistrement HD réel", () => {
   });
 
   it("entrée déjà propre : rien à réécrire", () => {
-    expect(planEntry(nalsOf("propre"))).toEqual({ verdict: true, patches: [] });
+    expect(planEntry(nalsOf("propre"))).toEqual({
+      verdict: true,
+      patches: [],
+      drops: [],
+    });
   });
 });

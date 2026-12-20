@@ -94,7 +94,9 @@ Signatures qui se devinent mal :
   intact). `entrySegment(ts, videoPid, key)` ⚠ ne déplace aucun octet : ce qui précède l'entrée
   devient des paquets nuls, le premier PES audio est aligné sur une trame ADTS.
 - `isCleanEntry(nals)` → `true` · `false` · `null` (les NAL s'arrêtent avant l'image clé
-  suivante : donner plus d'octets). `planEntry(nals)` → `{ verdict, patches }` ;
+  suivante : donner plus d'octets). `planEntry(nals)` → `{ verdict, patches, drops }` (`drops` : les
+  tranches des images B de tête non référence à retirer, cf `prepareEntry` qui les passe au type
+  de NAL 30, ignoré) ;
   `patchedBytes(patch)` → `[rang dans le NAL, octet][]`, ou `null` si la réécriture toucherait un
   octet d'échappement. Pour une ENTRÉE seulement, jamais en lecture continue.
 - `readSps`, `readPps`, `readSliceMarking` **lèvent `RangeError`** sur un NAL tronqué ou une

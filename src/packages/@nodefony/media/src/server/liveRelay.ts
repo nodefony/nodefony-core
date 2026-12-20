@@ -256,7 +256,12 @@ export function liveEntrySegment(bytes: Uint8Array): Uint8Array<ArrayBuffer> {
   if (first === undefined) return ts;
   if (idrAt(first)) {
     const plan = planEntry(nalsAt(first, ts.length));
-    if (plan.verdict !== false && plan.patches.length === 0) return ts;
+    if (
+      plan.verdict !== false &&
+      plan.patches.length === 0 &&
+      plan.drops.length === 0
+    )
+      return ts;
   }
   const keys = signalled.length > 0 ? signalled : starts.filter(idrAt);
   if (keys.length === 0) return ts;

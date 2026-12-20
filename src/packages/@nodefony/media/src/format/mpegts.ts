@@ -175,11 +175,21 @@ export function stripM2ts(b: Uint8Array): Uint8Array<ArrayBuffer> {
 const ENTRY_SCAN = 3_000_000;
 
 /**
+ * `nal_unit_type` 30 (`nal_ref_idc` 0) : un type « non spécifié », qui
+ * n'affecte pas le décodage (ISO/IEC 14496-10 §7.4.1, tableau 7-1 : types 0
+ * et 24 à 31).
+ */
+const IGNORED_NAL_HEADER = 0x1e;
+
+/**
  * Rend une image clé de `ts` lisible par un décodeur qui part d'elle (cf
  * `planEntry`) : les MMCO qui visent des images d'avant elle sont réécrites
- * en place, à longueur égale — aucun octet ne bouge. Les candidates sont
- * essayées dans l'ordre (rares refus : images B de tête qui visent le groupe
- * précédent).
+ * en place, à longueur égale — aucun octet ne bouge ; les images à retirer
+ * (B de tête d'un GOP ouvert, qui visent le groupe précédent) passent, tranche
+ * par tranche, à un type de NAL que le décodeur ignore — un octet chacune :
+ * en diffusion un PES ne s'aligne pas toujours sur une image, le bourrage
+ * d'un PES entier en emporterait une autre. Les candidates sont essayées
+ * dans l'ordre.
  *
  * @param ts - paquets de 188 octets ; RÉÉCRIT en place si une candidate est retenue
  * @param videoPid - le PID de la vidéo H.264 ({@link videoPidOf})
@@ -208,6 +218,11 @@ export function prepareEntry(
         writes.push([k + v.tsOffset(base + i), value]);
     }
     if (!ok) continue;
+    for (const nal of plan.drops)
+      writes.push([
+        k + v.tsOffset(nal.byteOffset - v.es.byteOffset),
+        IGNORED_NAL_HEADER,
+      ]);
     for (const [at, value] of writes) ts[at] = value;
     return k;
   }
