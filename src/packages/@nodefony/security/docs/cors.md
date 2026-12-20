@@ -222,6 +222,8 @@ La section `cors` de la config du module (`corsSchema`, `config.ts#corsSchema` ;
 | `allowedHeaders` | `string[]` | `Authorization, Content-Type, X-Requested-With` | En-têtes de requête que le front a le droit d'envoyer. |
 | `exposedHeaders` | `string[]` | `[]` | En-têtes de **réponse** que le JS a le droit de lire. Requête réelle seulement. |
 | `maxAgeS` | `int` | `600` | Durée de cache du preflight, en secondes. |
+| `readiness.enabled` | `boolean` | `false` | Laisse les origines de `origins` (sans `*` ni `null`) LIRE `GET /readyz` de `@nodefony/http`. `/livez` reste fermé. |
+| `readiness.allowNullOrigin` | `boolean` | `false` | Accepte `Origin: null` (`file://`) sur la SEULE sonde — revient à l'ouvrir à tout site. |
 
 > [!TIP]
 > Le défaut `origins: []` avec `enabled: true` n'est pas une incohérence : la politique existe, mais
@@ -300,6 +302,24 @@ Cet en-tête n'est posé **que sur la requête réelle** (`cors.ts#Cors.actualHe
 preflight ne transporte pas de corps, il n'y a rien à exposer. Symétrie à ne pas confondre :
 `allowedHeaders` = ce que le front a le droit d'**envoyer** ; `exposedHeaders` = ce qu'il a le droit de
 **lire**.
+
+### Situation 5 — une page d'attente qui lit `/readyz`
+
+La sonde de mise en service est servie **avant** le pipeline : `handleCors` n'y passe jamais. Le
+pare-feu compose donc au démarrage la liste des origines qui peuvent la lire
+(`firewall.ts#Firewall.readinessCorsOrigins`), et le noyau HTTP en compile les en-têtes une fois.
+
+```typescript
+cors: {
+  origins: ["http://localhost:8080"],
+  readiness: { enabled: true }, // allowNullOrigin: true pour une page en file://
+}
+```
+
+`"null"` ne s'écrit **jamais** dans `origins` : la liste des origines de confiance CSRF reprend
+`cors.origins` (`firewall.ts#Firewall.#build`), et une origine opaque y passerait les mutations de
+n'importe quel site depuis un iframe en bac à sable. Pour la sonde seule, c'est `allowNullOrigin`.
+Détail et garanties : doc `servers.md` de `@nodefony/http`, § « Lire `/readyz` depuis une page ».
 
 ## 🏗️ Architecture interne — où la politique s'insère
 

@@ -442,6 +442,9 @@ ont leur skill, qui part du symptôme : **`nodefony-troubleshoot`**.
 - **Un pod dont la base est en retard répond 503 sur `/readyz`** (jamais sur `/livez`) et reste
   hors du répartiteur : c'est voulu, ce n'est pas une panne. `npx nodefony orm:migrate:status` dit
   qui est en retard ; applique les migrations, les pods se mettent en service SEULS.
+- **Une page qui doit lire `/readyz`** (écran d'attente) : `cors.readiness: { enabled: true }` dans
+  la config de `@nodefony/security`, origines de `cors.origins`. Page en `file://` →
+  `allowNullOrigin: true`, jamais `"null"` dans `origins`. Doc `servers.md` de `@nodefony/http`.
 
 ## 9. Les pièges du front
 

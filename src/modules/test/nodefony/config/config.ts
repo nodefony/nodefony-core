@@ -232,6 +232,9 @@ export default {
     // `credentials:false` → reste compatible avec `origins` non-wildcard.
     cors: {
       origins: ["https://trusted.example"],
+      // #1358 — la sonde /readyz lisible par l'origine de confiance, pour le
+      // banc live `http/health.test.ts` (refus, 503, /livez fermé, TLS).
+      readiness: { enabled: true },
     },
     // P6 J5 — en-têtes de sécurité APPLICATIFS : avancés opt-in activés pour le
     // banc `http/security-headers.test.ts` (COOP/CORP/Permissions — PAS COEP

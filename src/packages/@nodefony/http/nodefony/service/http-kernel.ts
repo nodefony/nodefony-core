@@ -97,6 +97,11 @@ import Certicates from "./certificates";
 import SessionsService from "./sessions/sessions-service";
 import Session from "../src/session/session";
 import type { IFirewallGate } from "../interfaces/ISecurity";
+import {
+  compileReadinessCors,
+  selectReadinessHeaders,
+  type IReadinessCors,
+} from "../src/health/readinessCors";
 import DefaultErrorRenderer from "./error-renderer";
 import type { IErrorRenderer } from "../interfaces/IErrorRenderer";
 import DefaultRequestLogger from "./request-logger";
@@ -452,6 +457,9 @@ class HttpKernel extends Service implements IHttpKernelInterface {
   // Probes de santé cloud-native (0.7) — null = désactivé (0 coût hot path :
   // 1 null-check + 2 comparaisons de string par requête quand actif).
   #healthPaths: { liveness: string; readiness: string } | null = null;
+  // Sonde de mise en service lisible depuis une page (`cors.readiness` du
+  // pare-feu) — null : aucun en-tête CORS, et pas une comparaison de plus.
+  #readinessCors: IReadinessCors | null = null;
   #healthShutdownDelay: number = 0;
   // Étapes de l'arrêt du trafic (ADR-0027 D2), remplies par les serveurs à leur
   // création : congé des connexions longues, puis drain. `null` tant qu'aucun
@@ -722,6 +730,15 @@ class HttpKernel extends Service implements IHttpKernelInterface {
       ? { liveness: cfg.livenessPath, readiness: cfg.readinessPath }
       : null;
     this.#healthShutdownDelay = cfg?.shutdownDelay ?? 0;
+    // Après `computeSecurityHeaderCaches` : la table repart des en-têtes de
+    // sonde à jour. Le pare-feu a composé ses origines à `onBoot`.
+    this.#readinessCors =
+      this.#healthPaths === null
+        ? null
+        : compileReadinessCors(
+            this.#healthHeaders,
+            this.firewall?.readinessCorsOrigins?.() ?? null,
+          );
   }
 
   /**
@@ -731,14 +748,24 @@ class HttpKernel extends Service implements IHttpKernelInterface {
    *
    * @param response - réponse serveur brute (HTTP/1 ou H2 compat)
    * @param ok - `true` → 200, `false` → 503 (readiness pendant boot/shutdown)
+   * @param headers - en-têtes choisis pour la sonde de mise en service ouverte
+   *   à une page ; `null` ou omis : ceux de la sonde, sans CORS.
    */
-  #respondHealth(response: httpResponse, ok: boolean, type: ServerType): void {
+  #respondHealth(
+    response: httpResponse,
+    ok: boolean,
+    type: ServerType,
+    headers: string[] | null = null,
+  ): void {
     // Même cast que le rate-limit : l'union ServerResponse|Http2ServerResponse
     // rend writeHead/end non appelables (TS2349), l'API compat H2 est identique.
     const res = response as http.ServerResponse;
     res.writeHead(
       ok ? 200 : 503,
-      type === "https" ? this.#healthHeaders.https : this.#healthHeaders.http,
+      headers ??
+        (type === "https"
+          ? this.#healthHeaders.https
+          : this.#healthHeaders.http),
     );
     res.end(ok ? HEALTH_BODY_OK : HEALTH_BODY_UNREADY);
   }
@@ -1390,10 +1417,22 @@ class HttpKernel extends Service implements IHttpKernelInterface {
         // Ce qui reste local : l'ARRÊT. C'est le transport qui draine, et il
         // bascule sa sonde AVANT de commencer — le load-balancer retire le pod
         // pendant que les requêtes en vol se terminent.
+        // Ouverte à une page (`cors.readiness`) : le 503 porte les MÊMES
+        // en-têtes que le 200, sinon la page confond « pas prêt » et
+        // « injoignable ». Fermée : un test `null`, rien d'autre.
+        const cors = this.#readinessCors;
         this.#respondHealth(
           response,
           this.kernel?.isTerminating !== true && this.kernel?.servable === true,
           type,
+          cors === null
+            ? null
+            : selectReadinessHeaders(
+                cors,
+                request.method,
+                request.headers.origin,
+                type === "https",
+              ),
         );
         return;
       }

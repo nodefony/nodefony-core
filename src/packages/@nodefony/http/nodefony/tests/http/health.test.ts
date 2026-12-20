@@ -220,3 +220,115 @@ describe("Registre de disponibilité — /readyz retenu puis libéré (S5-R)", (
     expect(readyz.body).to.deep.equal({ status: "unready" });
   });
 });
+
+/** Une sonde depuis une page : méthode et `Origin` au choix. */
+function fromPage(
+  path: string,
+  origin: string | null,
+  options: { method?: string; secure?: boolean } = {},
+): Promise<Res> {
+  return new Promise((resolve, reject) => {
+    const secure = options.secure === true;
+    const mod = secure ? https : http;
+    const headers: Record<string, string> = {};
+    if (origin !== null) headers.origin = origin;
+    const r = mod.request(
+      {
+        hostname: "localhost",
+        port: secure ? 5152 : 5151,
+        method: options.method ?? "GET",
+        path,
+        headers,
+        rejectUnauthorized: false,
+      },
+      (res) => {
+        res.resume();
+        res.on("end", () =>
+          resolve({
+            status: res.statusCode!,
+            headers: res.headers,
+            body: null,
+          }),
+        );
+      },
+    );
+    r.on("error", reject);
+    r.end();
+  });
+}
+
+/**
+ * Sonde de mise en service lisible depuis une page (#1358). Le module `test`
+ * active `cors.readiness` pour l'origine de confiance du banc CORS
+ * (`https://trusted.example`) ; `allowNullOrigin` reste éteint. La preuve que
+ * le DÉFAUT est fermé vit dans les bancs unitaires (`unit/readinessCors.test.ts`,
+ * `security/tests/unit/cors.readiness.test.ts`) : ce serveur-ci l'a ouvert.
+ *
+ * Débrancher `selectReadinessHeaders` dans `HttpKernel.dispatchHttpRequest`
+ * fait tomber le premier cas.
+ */
+describe("Sonde /readyz lisible depuis une page — cors.readiness (#1358)", () => {
+  const TRUSTED = "https://trusted.example";
+
+  afterEach(async () => {
+    await get("/nodefony/test/readiness/clear/banc:cors");
+  });
+
+  it("origine nommée → Allow-Origin reflété + Vary: Origin, sans credentials", async () => {
+    const res = await fromPage("/readyz", TRUSTED);
+    expect(res.status).to.equal(200);
+    expect(res.headers["access-control-allow-origin"]).to.equal(TRUSTED);
+    expect(res.headers["vary"]).to.equal("Origin");
+    expect(res.headers["access-control-allow-credentials"]).to.equal(undefined);
+    expect(res.headers["set-cookie"]).to.equal(undefined);
+  });
+
+  it("503 « pas prêt » : les MÊMES en-têtes (la page distingue pas prêt et injoignable)", async () => {
+    await get("/nodefony/test/readiness/set/banc:cors/blocked");
+    const res = await fromPage("/readyz", TRUSTED);
+    expect(res.status).to.equal(503);
+    expect(res.headers["access-control-allow-origin"]).to.equal(TRUSTED);
+    expect(res.headers["vary"]).to.equal("Origin");
+  });
+
+  it("origine non nommée → aucun Allow-Origin, Vary: Origin conservé", async () => {
+    const res = await fromPage("/readyz", "https://evil.example");
+    expect(res.status).to.equal(200);
+    expect(res.headers["access-control-allow-origin"]).to.equal(undefined);
+    expect(res.headers["vary"]).to.equal("Origin");
+  });
+
+  it("Origin: null (file://) refusé : allowNullOrigin éteint", async () => {
+    const res = await fromPage("/readyz", "null");
+    expect(res.headers["access-control-allow-origin"]).to.equal(undefined);
+  });
+
+  it("/livez reste FERMÉ, même pour l'origine nommée", async () => {
+    const res = await fromPage("/livez", TRUSTED);
+    expect(res.status).to.equal(200);
+    expect(res.headers["access-control-allow-origin"]).to.equal(undefined);
+    expect(res.headers["vary"]).to.equal(undefined);
+  });
+
+  it("GET seulement : POST et OPTIONS (préflight) ne portent aucun Allow-Origin", async () => {
+    for (const method of ["POST", "OPTIONS"]) {
+      const res = await fromPage("/readyz", TRUSTED, { method });
+      expect(res.headers["access-control-allow-origin"], method).to.equal(
+        undefined,
+      );
+    }
+  });
+
+  it("le kubelet (sans Origin) reçoit la sonde sans Allow-Origin", async () => {
+    const res = await fromPage("/readyz", null);
+    expect(res.status).to.equal(200);
+    expect(res.headers["access-control-allow-origin"]).to.equal(undefined);
+  });
+
+  it("HTTPS : même verdict, HSTS conservé", async () => {
+    const res = await fromPage("/readyz", TRUSTED, { secure: true });
+    expect(res.status).to.equal(200);
+    expect(res.headers["access-control-allow-origin"]).to.equal(TRUSTED);
+    expect(res.headers["strict-transport-security"]).to.be.a("string");
+  });
+});
