@@ -219,7 +219,10 @@ export class NodefonyKernel implements INodefonyKernel {
     services.set(name, svc);
     if (name === REALTIME || previous === svc) return;
     if (previous !== undefined) this.#stopService(name, previous);
-    if (this.#started !== null) this.#startLate(name, svc);
+    if (this.#started !== null) {
+      this.#started.add(svc);
+      void this.#invoke(name, svc, "onBoot");
+    }
   }
 
   /** Teste la présence d'un service — nom libre, y compris hors contrat. */
@@ -228,59 +231,49 @@ export class NodefonyKernel implements INodefonyKernel {
   }
 
   // ── Cycle des services (#917) ──────────────────────────────────────────────
+  //
+  // Écrit serré à dessein : ce code part dans chaque page qui charge
+  // `nodefony/client`, sous un budget gzip (ADR-0007 D10, `npm run size:check`).
+  // Une seule porte d'appel (`#invoke`), aucune méthode à usage unique.
 
   /**
-   * Appelle un point d'entrée s'il est déclaré — le contrat est structurel,
-   * on regarde au moment d'appeler. `Reflect` plutôt qu'une conversion de
-   * type : le service est `unknown` pour le registre, et le doit rester.
+   * Appelle un point d'entrée s'il est déclaré, et rattrape tout : une levée
+   * synchrone comme une promesse rejetée finissent au journal, en `ERROR` et
+   * en nommant le service — jamais en `unhandledrejection` dans la page.
    *
-   * @returns ce que rend le point d'entrée, ou `undefined` s'il est absent
-   * @throws ce que lève le point d'entrée — à l'appelant de le journaliser
-   */
-  #call(svc: unknown, hook: ServiceHook): unknown {
-    if (svc === null || (typeof svc !== "object" && typeof svc !== "function"))
-      return undefined;
-    const fn: unknown = Reflect.get(svc, hook);
-    if (typeof fn !== "function") return undefined;
-    return Reflect.apply(fn, svc, hook === "clean" ? [] : [this]);
-  }
-
-  /**
-   * Journalise l'échec d'un point d'entrée, en nommant le service : sans le
-   * nom, une erreur de cycle ne se rattache à rien dans la console.
-   */
-  #hookFailed(name: string, hook: ServiceHook, e: unknown): void {
-    const reason = e instanceof Error ? e.message : String(e);
-    this.syslog.log(
-      `service « ${name} » : ${hook} a échoué — ${reason}`,
-      "ERROR",
-    );
-  }
-
-  /**
-   * Appelle un point d'entrée SANS l'attendre, et rattrape tout : une levée
-   * synchrone comme une promesse rejetée finissent au journal, jamais en
-   * `unhandledrejection` dans la page.
+   * Le contrat est structurel : on regarde au moment d'appeler. `Reflect`
+   * plutôt qu'une conversion de type : le service est `unknown` pour le
+   * registre, et le doit rester. `clean()` ne reçoit rien — un `Service` du
+   * cœur lirait le noyau comme son argument `syslog`.
    *
-   * @returns la promesse du point d'entrée s'il en rend une, sinon `null`
+   * @returns la promesse du point d'entrée, déjà rattrapée, s'il en rend une ;
+   *   sinon `null` — l'appelant n'attend que ce qui est asynchrone
    */
-  #callDetached(
-    name: string,
-    svc: unknown,
-    hook: ServiceHook,
-  ): Promise<void> | null {
-    let result: unknown;
+  #invoke(name: string, svc: unknown, hook: ServiceHook): Promise<void> | null {
+    const failed = (e: unknown): void => {
+      this.syslog.log(
+        `service « ${name} » : ${hook} a échoué — ${e instanceof Error ? e.message : String(e)}`,
+        "ERROR",
+      );
+    };
     try {
-      result = this.#call(svc, hook);
+      const fn: unknown =
+        svc !== null && (typeof svc === "object" || typeof svc === "function")
+          ? Reflect.get(svc, hook)
+          : undefined;
+      if (typeof fn !== "function") return null;
+      const result: unknown = Reflect.apply(
+        fn,
+        svc,
+        hook === "clean" ? [] : [this],
+      );
+      return result instanceof Promise
+        ? result.then(() => undefined, failed)
+        : null;
     } catch (e) {
-      this.#hookFailed(name, hook, e);
+      failed(e);
       return null;
     }
-    if (!(result instanceof Promise)) return null;
-    return result.then(
-      () => undefined,
-      (e: unknown) => this.#hookFailed(name, hook, e),
-    );
   }
 
   /**
@@ -297,25 +290,13 @@ export class NodefonyKernel implements INodefonyKernel {
    */
   async #startServices(): Promise<boolean> {
     const started = (this.#started ??= new Set<unknown>());
-    const services = this.#services;
-    if (!services) return this.#state === "booting";
-    for (const [name, svc] of services) {
+    for (const [name, svc] of this.#services ?? []) {
       if (this.#state !== "booting") return false;
       if (name === REALTIME || started.has(svc)) continue;
       started.add(svc);
-      try {
-        await this.#call(svc, "onBoot");
-      } catch (e) {
-        this.#hookFailed(name, "onBoot", e);
-      }
+      await this.#invoke(name, svc, "onBoot");
     }
     return this.#state === "booting";
-  }
-
-  /** Démarre un service enregistré après l'ouverture de l'étape — sans l'attendre. */
-  #startLate(name: string, svc: unknown): void {
-    this.#started?.add(svc);
-    void this.#callDetached(name, svc, "onBoot");
   }
 
   /**
@@ -325,21 +306,10 @@ export class NodefonyKernel implements INodefonyKernel {
    */
   #stopService(name: string, svc: unknown): void {
     const pending = this.#started?.delete(svc)
-      ? this.#callDetached(name, svc, "onTerminate")
+      ? this.#invoke(name, svc, "onTerminate")
       : null;
-    if (pending === null) void this.#callDetached(name, svc, "clean");
-    else void pending.then(() => this.#callDetached(name, svc, "clean"));
-  }
-
-  /** Arrête tous les services, en ordre INVERSE de leur enregistrement. */
-  #stopServices(): void {
-    if (!this.#services) return;
-    const names = [...this.#services.keys()];
-    for (let i = names.length - 1; i >= 0; i -= 1) {
-      const name = names[i];
-      if (name === undefined || name === REALTIME) continue;
-      this.#stopService(name, this.#services.get(name));
-    }
+    if (pending === null) void this.#invoke(name, svc, "clean");
+    else void pending.then(() => this.#invoke(name, svc, "clean"));
   }
 
   // ── Lifecycle (D5) ─────────────────────────────────────────────────────────
@@ -476,7 +446,10 @@ export class NodefonyKernel implements INodefonyKernel {
     this.#state = "terminated";
     this.#timeline.terminated = Date.now();
     this.#service.fire("onTerminate", this);
-    this.#stopServices();
+    // Les services en ordre INVERSE d'enregistrement — la socket exceptée.
+    if (this.#services)
+      for (const [name, svc] of [...this.#services].reverse())
+        if (name !== REALTIME) this.#stopService(name, svc);
     const socket = this.get("realtime");
     if (socket) socket.disconnect();
     this.#unbindBrowser();
