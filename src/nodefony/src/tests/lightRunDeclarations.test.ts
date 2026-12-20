@@ -23,9 +23,10 @@ import { parseRunManifest } from "../kernel/moduleGating";
  *   `kernel.modules`, ou clé d'un autre module) est déclarée — sinon, en run
  *   allégé, elle produit en silence un résultat amputé des modules écartés
  *   (`proxy:generate` sans les statiques de la console, `security:mcp:token`
- *   sans la configuration de devkit). Les commandes qui lisent d'autres modules
- *   par un REGISTRE (entités, gabarits) échappent à cette lecture du source :
- *   elles sont déclarées à la main (`orm:*`, `notification:*`).
+ *   sans la configuration de devkit) ;
+ * - une commande qui lit d'autres modules par un REGISTRE (entités, gabarits,
+ *   canaux, outils) échappe à cette lecture du source : elle figure dans
+ *   `REGISTRY_READERS`, et le test exige sa déclaration.
  */
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -150,7 +151,49 @@ describe("déclarations de run des modules du dépôt (ADR-0032, D4)", () => {
       "sonde du run allégé : son --report RAPPORTE les modules chargés — la déclarer lui ferait tout charger",
   };
 
+  /**
+   * Commandes qui lisent d'autres modules par un REGISTRE que chaque module
+   * remplit en se chargeant — invisible à la lecture du source. Écarter un module
+   * en run allégé ne fait pas échouer la commande : il RETIRE en silence ce qu'il
+   * aurait inscrit. Le cas qui coûte : `orm:migrate:status` sans les entités d'un
+   * module rend « à jour » sur une base privée de ses tables (code 0 au lieu de 1).
+   */
+  const REGISTRY_READERS: Readonly<Record<string, string>> = {
+    "orm:generate": "génère les tables des entités de TOUS les modules",
+    "orm:migrate":
+      "verdict `divergent` : compare la base aux entités de TOUS les modules",
+    "orm:migrate:status":
+      "verdict `divergent` : une table d'entité absente rend 1 — sans le module, la table n'est plus attendue et le verdict passe à 0",
+    "orm:migrate:baseline":
+      "la référence se lit sur la base face aux entités de TOUS les modules",
+    "orm:migrate:repair":
+      "rend le même verdict que `orm:migrate:status` après réparation",
+    "orm:reset": "recrée le schéma des entités de TOUS les modules",
+    "notification:check":
+      "contrôle les gabarits que chaque module pose à `onReady`",
+    "notification:send":
+      "envoie par les canaux que d'autres modules inscrivent",
+    "ai:stdio": "sert les outils MCP de TOUS les modules chargés",
+  };
+
+  it("un lecteur de registre déclaré correspond à une commande enregistrée", () => {
+    const toutes = new Set(
+      modules.flatMap((m) => m.commandes.flatMap((c) => c.names)),
+    );
+    for (const nom of Object.keys(REGISTRY_READERS)) {
+      assert.ok(
+        toutes.has(nom),
+        `REGISTRY_READERS "${nom}" : commande introuvable — retirer l'entrée`,
+      );
+    }
+  });
+
   // `hasOwn`, jamais `in` : `in` répondrait vrai pour « constructor », hérité du prototype.
+  const lecteurDeRegistre = (c: ICommandeVue): string | null => {
+    const nom = c.names.find((n) => Object.hasOwn(REGISTRY_READERS, n));
+    return nom === undefined ? null : (REGISTRY_READERS[nom] ?? null);
+  };
+
   const estException = (c: ICommandeVue): boolean =>
     c.names.some((n) => Object.hasOwn(EXCEPTIONS, n));
 
@@ -172,7 +215,9 @@ describe("déclarations de run des modules du dépôt (ADR-0032, D4)", () => {
       m.manifest === null &&
       m.commandes.every(
         (c) =>
-          !c.servesTraffic && (c.readsOtherModules === null || estException(c)),
+          !c.servesTraffic &&
+          lecteurDeRegistre(c) === null &&
+          (c.readsOtherModules === null || estException(c)),
       )
     ) {
       continue;
@@ -201,7 +246,12 @@ describe("déclarations de run des modules du dépôt (ADR-0032, D4)", () => {
       }
       for (const c of m.commandes) {
         if (c.names.every((n) => declarees.has(n))) continue;
-        if (c.servesTraffic) {
+        const registre = lecteurDeRegistre(c);
+        if (registre !== null) {
+          problemes.push(
+            `"${c.names[0]}" lit d'autres modules par un registre (${registre}) : en run allégé, les modules écartés n'y inscrivent rien — à déclarer dans nodefony.loadAllModulesFor de ${m.rel}`,
+          );
+        } else if (c.servesTraffic) {
           problemes.push(
             `"${c.names[0]}" sert du trafic : son run allégé serait refusé — à déclarer dans nodefony.loadAllModulesFor de ${m.rel}`,
           );
