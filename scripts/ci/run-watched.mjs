@@ -96,20 +96,26 @@ const BIRTH_SLACK_MS = 1000;
  * machine) héritait sinon de tout le système — vécu en CI, l'inventaire
  * nommait des dizaines de processus innocents et le vrai coupable passait
  * sous le plafond d'affichage. Un enfant ne naît pas avant son parent.
+ *
+ * La racine peut être ABSENTE de la table : le rapport de fin se lit après
+ * l'`exit` de la commande. Sa naissance est alors bornée par `rootBornAfter`
+ * — la commande est lancée après la naissance du lanceur —, sans quoi la garde
+ * ne s'appliquait plus et tout le système rentrait dans l'arbre (#1364).
+ *
+ * @param {{pid:number, ppid:number, startedAt:number}[]} rows - la table lue.
+ * @param {number} rootPid - la racine du sous-arbre.
+ * @param {number} rootBornAfter - borne basse de la naissance de la racine (ms).
  */
-function subtree(rows, rootPid) {
+function subtree(rows, rootPid, rootBornAfter) {
   const byPid = new Map(rows.map((r) => [r.pid, r]));
   const set = new Set([rootPid]);
   for (let grew = true; grew;) {
     grew = false;
     for (const r of rows) {
       if (set.has(r.pid) || !set.has(r.ppid)) continue;
-      const parent = byPid.get(r.ppid);
-      if (
-        parent !== undefined &&
-        r.startedAt < parent.startedAt - BIRTH_SLACK_MS
-      )
-        continue;
+      // Seule la racine peut manquer : tout autre membre vient de la table.
+      const parentBorn = byPid.get(r.ppid)?.startedAt ?? rootBornAfter;
+      if (r.startedAt < parentBorn - BIRTH_SLACK_MS) continue;
       set.add(r.pid);
       grew = true;
     }
@@ -136,8 +142,8 @@ function subtree(rows, rootPid) {
  * @returns {{pid:number, ppid:number, command:string, detached:boolean}[]}
  */
 export function selectSuspects(rows, rootPid, selfPid, since) {
-  const descendants = subtree(rows, rootPid);
-  const own = subtree(rows, selfPid);
+  const descendants = subtree(rows, rootPid, since);
+  const own = subtree(rows, selfPid, since);
   const byPid = new Map(rows.map((r) => [r.pid, r]));
   for (
     let r = byPid.get(selfPid);
