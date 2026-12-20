@@ -304,6 +304,11 @@ agent est aux commandes : si tu lances `development` toi-même, ajoute **toujour
 relance le serveur dès qu'un fichier bouge : pendant un run, le redémarrage coupe les connexions
 sous les tests, et le rouge qui en sort accuse le code alors que le fautif est le décor.
 
+**Relancer le serveur depuis l'application** : au terminal, `/restart` ; depuis le code,
+`Nodefony.getKernel()?.supervisorLink.requestRestart()`, qui rend `false` hors développement. Le
+framework ne livre AUCUNE route pour ce geste : si l'application veut un bouton, la route se pose
+derrière SON pare-feu (`POST` + un rôle). Recette : `docs/kernel.md` du paquet `nodefony`.
+
 **N'invente pas d'attente** : `--wait` ne rend la main qu'une fois les ports en écoute — un `sleep`
 arbitraire est soit trop court (test rouge sans raison), soit du temps perdu à chaque exécution.
 

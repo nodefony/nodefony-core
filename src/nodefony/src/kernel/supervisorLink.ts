@@ -56,6 +56,7 @@ import {
   sendToSupervisor,
   terminateOnSupervisorLoss,
   type CommandCompleteResult,
+  type IDevRestartRequest,
   type CommandExecuteResult,
   type DevActions,
   type DevChannelMessage,
@@ -77,6 +78,12 @@ import type { ClusterType } from "./kernelCluster";
 
 /** Désinscription vide, partagée : rien n'a été attaché, rien à retirer. */
 const noop = (): void => {};
+
+/** La demande de relance : sans champ variable, donc une seule instance. */
+const RESTART_REQUEST: Readonly<IDevRestartRequest> = Object.freeze({
+  channel: DEV_CHANNEL,
+  type: "restart-request",
+});
 
 /**
  * Ce qui sert une commande en direct (ADR-0013 §6) : rend le résultat, ou
@@ -309,6 +316,26 @@ export class SupervisorLink {
       unlisten();
       peer.dispose("server stopping");
     };
+  }
+
+  /**
+   * Demande au superviseur de développement de relancer le serveur : le même
+   * redémarrage que `/restart` dans l'invite, par le même chemin.
+   *
+   * Le framework n'expose AUCUNE route pour ce geste — une route qui relance un
+   * processus est une cible (requête forgée depuis une page tierce, serveur de
+   * développement joignable du réseau local). L'application qui veut un bouton
+   * l'appelle depuis SA route, derrière SON pare-feu.
+   *
+   * La demande part sans réponse : le superviseur la laisse tomber si un
+   * rechargement est déjà en vol (il en tient lieu), suspendu, ou si un arrêt
+   * est en cours — et le dit dans le terminal. Rien n'est alloué ni attaché.
+   *
+   * @returns `true` si la demande est partie ; `false` sans superviseur
+   *   (`nodefony start`, production, `--no-watch`) — rien ne redémarrera.
+   */
+  requestRestart(): boolean {
+    return this.send(RESTART_REQUEST);
   }
 
   /**

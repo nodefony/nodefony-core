@@ -655,6 +655,7 @@ export class DevSupervisor {
         receiveSignal: (signal) => {
           this.#announcedSignal = signal;
         },
+        requestRestart: () => void this.#restartRequested(),
         terminal,
       }),
     );
@@ -901,6 +902,25 @@ export class DevSupervisor {
       if (!restarted && before !== null) this.#terminal?.setPhase(before);
     }
     return restarted;
+  }
+
+  /**
+   * Le serveur demande sa relance (`SupervisorLink.requestRestart`, appelé par
+   * l'application) : même chemin que `/restart`, et le terminal dit d'où vient
+   * le rechargement — sinon il part sans que personne ne l'ait tapé.
+   */
+  async #restartRequested(): Promise<void> {
+    this.#log("↻ redémarrage demandé par le serveur");
+    try {
+      if (!(await this.#restartFromPrompt())) {
+        this.#log(
+          "redémarrage demandé non lancé : rechargement en cours, rechargement suspendu ou arrêt",
+          "yellow",
+        );
+      }
+    } catch (err) {
+      this.#log(`redémarrage demandé en échec : ${String(err)}`, "red");
+    }
   }
 
   /** Étape « remplacement » du cycle : tue le groupe de l'enfant, attend les ports, relance. */

@@ -161,6 +161,7 @@ function wire(
       reply: (ack) => sendToServer(child, ack),
       receiveRpc: () => {},
       receiveSignal: () => {},
+      requestRestart: () => {},
       terminal,
     }),
   );
@@ -346,6 +347,7 @@ describe("superviseur — aiguillage des messages (unité)", () => {
       reply: (a) => replies.push(a),
       receiveRpc: () => {},
       receiveSignal: () => {},
+      requestRestart: () => {},
       terminal,
     });
     route(statusView);
@@ -374,6 +376,7 @@ describe("superviseur — aiguillage des messages (unité)", () => {
       reply: (a) => replies.push(a),
       receiveRpc: () => {},
       receiveSignal: () => {},
+      requestRestart: () => {},
       terminal: null,
     });
     expect(() => {
@@ -406,6 +409,7 @@ describe("superviseur — aiguillage des messages (unité)", () => {
       reply: () => {},
       receiveRpc: () => {},
       receiveSignal: () => {},
+      requestRestart: () => {},
       terminal,
     });
     route(statusView);
@@ -430,6 +434,7 @@ describe("superviseur — aiguillage des messages (unité)", () => {
       reply: (a) => replies.push(a),
       receiveRpc: () => {},
       receiveSignal: () => {},
+      requestRestart: () => {},
       terminal,
     });
     route({ channel: DEV_CHANNEL, type: "held-owners", owners: ["frontend"] });
@@ -455,10 +460,38 @@ describe("superviseur — aiguillage des messages (unité)", () => {
         reply: (a) => replies.push(a),
         receiveRpc: () => {},
         receiveSignal: (signal) => signals.push(signal),
+        requestRestart: () => {},
         terminal: withTerminal ? terminal : null,
       });
       route({ channel: DEV_CHANNEL, type: "signal", signal: "SIGTERM" });
       expect(signals).to.deep.equal(["SIGTERM"]);
+      expect(replies).to.deep.equal([]);
+      expect(calls).to.deep.equal([]);
+    });
+  }
+
+  // #1360 — l'application demande sa relance par le lien du noyau.
+  for (const current of [true, false]) {
+    it(`demande de relance d'un serveur ${current ? "courant : transmise" : "remplacé : ignorée"}, sans acquittement ni barre`, () => {
+      const { calls, terminal } = recorder();
+      const replies: unknown[] = [];
+      let requested = 0;
+      const route = routeServerMessages({
+        isCurrent: () => current,
+        applyHeldPlan: () => {
+          throw new Error("jamais appelé");
+        },
+        retainHeldOwners: () => {
+          throw new Error("jamais appelé");
+        },
+        reply: (a) => replies.push(a),
+        receiveRpc: () => {},
+        receiveSignal: () => {},
+        requestRestart: () => requested++,
+        terminal,
+      });
+      route({ channel: DEV_CHANNEL, type: "restart-request" });
+      expect(requested).to.equal(current ? 1 : 0);
       expect(replies).to.deep.equal([]);
       expect(calls).to.deep.equal([]);
     });

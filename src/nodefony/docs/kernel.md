@@ -576,6 +576,43 @@ différé` et garde la liste des fichiers touchés. Il recharge dès la levée, 
 
 Le Studio s'en sert pour la génération de code (`ScaffoldService.ts#ScaffoldService.#run`).
 
+### Redémarrer le serveur depuis l'application — `supervisorLink.requestRestart()`
+
+Au terminal, `/restart` relance le serveur. Une application peut demander le même redémarrage
+depuis son propre code, pour un bouton sur un écran de kiosque ou une page d'administration :
+`kernel.supervisorLink.requestRestart()` (`supervisorLink.ts#SupervisorLink.requestRestart`). Le
+superviseur l'exécute par le même chemin que `/restart`, et le terminal affiche
+`↻ redémarrage demandé par le serveur`.
+
+**Le framework ne livre AUCUNE route pour ce geste, et c'est voulu.** Une route qui relance un
+processus est une cible : une page tierce ouverte dans le même navigateur peut la déclencher, et un
+serveur de développement est souvent joignable depuis le réseau local. C'est donc l'application qui
+l'expose, derrière SON pare-feu, avec la méthode `POST` et un rôle :
+
+```typescript ignore
+import { Nodefony } from "nodefony";
+import { Controller, controller, Post, IsGranted } from "@nodefony/framework";
+
+@controller("/admin/server")
+class ServerController extends Controller {
+  @Post("/restart")
+  @IsGranted("ROLE_ADMIN")
+  async restart() {
+    const requested =
+      Nodefony.getKernel()?.supervisorLink.requestRestart() ?? false;
+    // Sans superviseur (production, `nodefony start`, `--no-watch`), rien ne redémarrera : le dire.
+    return this.renderJson({ requested }, requested ? 202 : 409);
+  }
+}
+```
+
+- **Le processus qui répond est celui qui va être remplacé.** La demande est un message sans
+  réponse : la page n'attend pas le résultat dans la réponse HTTP, elle attend le retour du serveur.
+- **Une demande pendant un rechargement est absorbée** : le rechargement en vol en tient lieu.
+  Pendant une suspension (§ précédent) ou un arrêt, elle n'est pas exécutée, et le terminal le dit.
+- **Hors développement, la méthode rend `false`** sans rien envoyer ni allouer : le même code
+  tourne en production sans effet.
+
 ### Configuration, environnement, container
 
 | Membre                      | Ancre                            | Note                                                                   |

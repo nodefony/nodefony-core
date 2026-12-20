@@ -32,7 +32,7 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { SysExit } from "../cli/sysexits";
 import { ANSI } from "../service/dev/ansi";
 import { waitAllDead } from "../service/dev/devProcess";
@@ -55,6 +55,8 @@ interface IServerExit {
   signal?: NodeJS.Signals;
   /** Le signal que le faux serveur CAPTE et annonce, avant de sortir en 0. */
   caught?: NodeJS.Signals;
+  /** Le faux serveur DEMANDE sa relance (`SupervisorLink.requestRestart`), puis reste en vie. */
+  restart?: true;
 }
 
 interface IBench {
@@ -66,6 +68,8 @@ interface IBench {
   verdicts: (count: number, timeoutMs?: number) => Promise<string[]>;
   /** Combien de serveurs le superviseur a lancés jusqu'ici. */
   launches: () => number;
+  /** La sortie standard du superviseur, reçue jusqu'ici. */
+  output: () => string;
 }
 
 const benches: IBench[] = [];
@@ -220,6 +224,7 @@ async function launch(exits: readonly IServerExit[]): Promise<IBench> {
     exited,
     verdicts,
     launches: () => launchedPids(dir).length,
+    output: () => out,
   };
   benches.push(bench);
   return bench;
@@ -327,3 +332,26 @@ describe.skipIf(process.platform === "win32")(
     }, 40_000);
   },
 );
+
+// #1360 — le serveur DEMANDE sa relance (un bouton de l'application, derrière
+// SON pare-feu) : le superviseur le remplace par le chemin de `/restart`, et le
+// terminal dit d'où vient le rechargement.
+describe("superviseur réel — relance demandée par le serveur — linux · macOS · Windows", () => {
+  it("un NOUVEAU serveur remplace l'ancien, mort, et le terminal nomme la demande", async () => {
+    const bench = await launch([{ restart: true }]);
+    await vi.waitFor(
+      () => {
+        expect(bench.launches()).to.equal(2);
+        expect(bench.output()).to.include("redémarrage demandé par le serveur");
+      },
+      { timeout: 20_000, interval: 50 },
+    );
+    const pids = launchedPids(bench.dir);
+    expect(new Set(pids).size, "deux pid distincts").to.equal(2);
+    expect(
+      await waitAllDead(pids.slice(0, 1), 5_000),
+      "l'ancien serveur",
+    ).to.deep.equal([]);
+    expect(bench.output()).to.not.include("non lancé");
+  }, 40_000);
+});
