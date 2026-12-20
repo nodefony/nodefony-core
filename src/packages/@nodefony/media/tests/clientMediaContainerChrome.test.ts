@@ -333,6 +333,27 @@ describe.skipIf(!runnable)(
         "aac",
         "-shortest",
       ]);
+      // Image de 2 s, son de 1,2 s : l'horloge (le son) finit avant l'image.
+      make("av-short.mp4", [
+        "-f",
+        "lavfi",
+        "-i",
+        "testsrc2=size=320x180:rate=25:d=2",
+        "-f",
+        "lavfi",
+        "-i",
+        "sine=f=440:r=48000:d=1.2",
+        "-c:v",
+        "libx264",
+        "-bf",
+        "2",
+        "-g",
+        "25",
+        "-pix_fmt",
+        "yuv420p",
+        "-c:a",
+        "aac",
+      ]);
       // 4 pistes, 4 codecs, une impulsion à la trame 48 000 de chacune ;
       // langue et nom dits par le fichier.
       const input = (expr: string): string[] => ["-f", "lavfi", "-i", expr];
@@ -907,6 +928,44 @@ describe.skipIf(!runnable)(
       expect(r.seeked).toHaveLength(1);
       expect(r.seeked[0]).toBeCloseTo(2.52, 3);
       expect(r.thumb).toBe(true);
+    });
+
+    it("la fin de la présentation (`end`) et l'instant du contexte d'un instant du fichier (`contextTimeAt`, NaN quand l'horloge ne court pas)", async () => {
+      const r = await run<{
+        end: number | null;
+        short: number | null;
+        paused: boolean;
+        back: number;
+        seeking: boolean;
+        state: string;
+      }>(`
+        const ctx = new AudioContext({ sampleRate: 48000 });
+        await ctx.resume();
+        const src = await open("av.mp4", ctx, { video: true });
+        const short = await open("av-short.mp4", ctx, { video: true });
+        const paused = Number.isNaN(src.contextTimeAt(0.5));
+        src.play();
+        await sleep(400);
+        const c = ctx.currentTime;
+        const back = src.contextTimeAt(src.timeAt(c)) - c;
+        await src.seek(1);
+        const seeking = Number.isNaN(src.contextTimeAt(1));
+        const state = src.state;
+        const out = { end: src.end, short: short.end, paused, back, seeking, state };
+        await src.close();
+        await short.close();
+        await ctx.close();
+        return out;
+      `);
+      // 4 s d'image (100 images de 40 ms), le son aussi long : la dernière image.
+      expect(r.end).toBeCloseTo(4, 2);
+      // Le son finit à 1,2 s : plus rien n'avance après, la fin est la sienne.
+      expect(r.short).toBeCloseTo(1.2, 2);
+      expect(r.paused).toBe(true);
+      // L'inverse exact de `timeAt` tant que l'horloge court.
+      expect(Math.abs(r.back)).toBeLessThan(1e-9);
+      // Juste après un saut en lecture : l'horloge ne court pas encore, quel que soit l'état dit.
+      expect(r.seeking).toBe(true);
     });
 
     it("en temps réel : latence de démarrage (`play()` → premier bloc rendu), et une prise réelle de la console si elle est là", async () => {

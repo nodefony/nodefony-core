@@ -141,6 +141,14 @@ export interface IContainerSource {
   readonly video: IContainerVideo | null;
   /** Durée, en s ; `null` si le fichier ne la dit pas. */
   readonly duration: number | null;
+  /**
+   * La fin de la présentation (s, temps du fichier ; ADR D18, point 6) : la
+   * dernière image montrée plus sa durée (`IVideoTrack.endS`), bornée par la
+   * fin de l'horloge — le son le plus long, qui mène : après lui, plus rien
+   * n'avance. Sans image : la fin du son. `null` : inconnue. Ce sur quoi une
+   * sortie calée finit, plutôt que `duration` (celle du film).
+   */
+  readonly end: number | null;
   readonly state: ContainerSourceState;
   /** L'instant de lecture, en s : `timeAt(context.currentTime)`. */
   readonly position: number;
@@ -151,6 +159,13 @@ export interface IContainerSource {
    * du contexte — ce sur quoi une image se calera.
    */
   timeAt(contextTime: number): number;
+  /**
+   * L'inverse : l'instant du contexte (s) où l'instant `seconds` du fichier
+   * joue, tant que l'horloge court ; NaN sinon (arrêt, attente de données,
+   * saut en cours — l'état peut dire encore « playing » pendant un saut).
+   * Ce sur quoi dater un geste calé sur le fichier.
+   */
+  contextTimeAt(seconds: number): number;
   /**
    * Lit (après la fin : depuis le début). Fondu d'entrée, τ = 10 ms (D5).
    * `atContextTime` : pas avant cet instant du contexte (s), au quantum de
@@ -697,6 +712,8 @@ export async function openContainerSource(
       throw new ContainerSourceError("state", { cause: failure });
   };
   const lasts = states.map((s) => s.last / s.rate);
+  const clockEnd = Math.max(...lasts);
+  const shownEnd = videoTrack?.endS;
   const handle: IContainerSource = {
     info,
     tracks,
@@ -705,6 +722,14 @@ export async function openContainerSource(
     duration:
       info.durationS ??
       (lasts.every(Number.isFinite) ? Math.max(...lasts) : null),
+    end:
+      video === null
+        ? Number.isFinite(clockEnd)
+          ? clockEnd
+          : null
+        : shownEnd === undefined
+          ? null
+          : Math.min(shownEnd, clockEnd),
     get state() {
       return state;
     },
@@ -718,6 +743,9 @@ export async function openContainerSource(
       );
     },
     timeAt,
+    contextTimeAt(seconds) {
+      return anchor.run ? (anchor.at + seconds * R - anchor.n) / R : Number.NaN;
+    },
     play(atContextTime) {
       alive();
       want = true;

@@ -358,11 +358,15 @@ export class Mp4Demuxer implements IDemuxer {
     const [timescale, duration, fragments] = this.#movie;
     let seconds = timescale > 0 ? (duration || fragments) / timescale : 0;
     const ends = new Map<number, number>();
+    /** Fragmenté : la fin de la présentation du dernier fragment, `max(cts + durée)`, en ticks. */
+    const shown = new Map<number, number>();
+    const video = this.#builds.some((t) => t.entry?.kind === "video");
     if (this.#fragmented && source.seekable) {
       await this.#index(signal);
       const last = this.#fragments?.at(-1);
       if (this.#fragments === null) this.#notes.add("no-index");
-      else if (seconds === 0 && last !== undefined) {
+      else if ((seconds === 0 || video) && last !== undefined) {
+        const estimate = seconds === 0;
         // Ni `mvhd` ni `mehd` ne donnent la durée : la fin du dernier
         // fragment de l'index la donne, piste par piste. Un fichier coupé
         // avant ce fragment s'ouvre quand même : sa durée reste inconnue.
@@ -373,13 +377,18 @@ export class Mp4Demuxer implements IDemuxer {
             throw error;
           },
         );
-        if (runs.length > 0) this.#notes.add("duration-estimated");
+        if (estimate && runs.length > 0) this.#notes.add("duration-estimated");
         for (const run of runs) {
           let end = run.dts;
-          for (let s = this.#step(run); s !== null; s = this.#step(run))
+          let top = -Infinity;
+          for (let s = this.#step(run); s !== null; s = this.#step(run)) {
             end = s.dts + s.dur;
+            top = Math.max(top, end + s.cts);
+          }
           ends.set(run.t.id, Math.max(end, ends.get(run.t.id) ?? 0));
-          seconds = Math.max(seconds, end / run.t.timescale);
+          if (top > -Infinity)
+            shown.set(run.t.id, Math.max(top, shown.get(run.t.id) ?? 0));
+          if (estimate) seconds = Math.max(seconds, end / run.t.timescale);
         }
         for (const t of this.#builds) t.next = t.base;
       }
@@ -390,7 +399,14 @@ export class Mp4Demuxer implements IDemuxer {
       tracks: this.#builds.flatMap((t) =>
         t.entry === null
           ? []
-          : [this.#track(t, t.entry, ends.get(t.id) ?? null)],
+          : [
+              this.#track(
+                t,
+                t.entry,
+                ends.get(t.id) ?? null,
+                shown.get(t.id) ?? null,
+              ),
+            ],
       ),
       tags: Object.fromEntries(this.#tags),
       seekable: source.seekable,
@@ -626,8 +642,16 @@ export class Mp4Demuxer implements IDemuxer {
       throw fail("truncated", this.#window.end);
   }
 
-  /** La piste du contrat. `end` : fin constatée dans le dernier fragment, en ticks. */
-  #track(t: IBuild, entry: Entry, end: number | null): ITrack {
+  /**
+   * La piste du contrat. `end` : fin constatée dans le dernier fragment, en
+   * ticks ; `shown` : celle de sa présentation (`max(cts + durée)`).
+   */
+  #track(
+    t: IBuild,
+    entry: Entry,
+    end: number | null,
+    shown: number | null,
+  ): ITrack {
     const base = {
       id: t.id,
       timescale: t.timescale,
@@ -658,6 +682,7 @@ export class Mp4Demuxer implements IDemuxer {
         ...(t.edit === null || t.edit.time === 0
           ? {}
           : { startTicks: t.edit.time }),
+        ...this.#shownEnd(t, base.durationTicks, shown),
       };
     // Amorçage et remplissage : `iTunSMPB` d'abord (exact), puis la liste de
     // montage, puis ce qu'en dit la configuration du codec.
@@ -693,6 +718,38 @@ export class Mp4Demuxer implements IDemuxer {
       channelOrder: entry.channelOrder,
       delay,
     };
+  }
+
+  /**
+   * La fin de la présentation d'une piste d'image (`IVideoTrack.endS`) :
+   * celle des échantillons (`shown` au dernier fragment ; sinon leur fin plus
+   * le décalage de composition du premier, 1re entrée de `ctts`), ou celle
+   * du montage d'un segment — qui l'emporte, sauf à moins d'un tick du film
+   * de la fin des échantillons (une échelle de 1000 arrondit à 0,5 ms).
+   */
+  #shownEnd(
+    t: IBuild,
+    durationTicks: number | null,
+    shown: number | null,
+  ): { endS?: number } {
+    const start = t.edit?.time ?? 0;
+    const first = t.ctts !== null && t.ctts.n > 0 ? t.ctts.v.getInt32(4) : 0;
+    const ticks =
+      shown ?? (durationTicks === null ? null : durationTicks + first);
+    const natural =
+      ticks === null || t.timescale <= 0 ? null : (ticks - start) / t.timescale;
+    const [movie] = this.#movie;
+    const edit =
+      t.edit?.plain === true && t.edit.duration > 0 && movie > 0
+        ? t.edit.duration / movie
+        : null;
+    const endS =
+      edit === null
+        ? natural
+        : natural !== null && Math.abs(edit - natural) < 1 / movie
+          ? natural
+          : edit;
+    return endS === null || !(endS > 0) ? {} : { endS };
   }
 
   /**
