@@ -75,6 +75,11 @@ const BENCHES = {
     timeoutS: 40,
     check: checkMire,
   },
+  // ADR D18 étape 3c : SORTIE CALÉE et LANCER de la console, image par image.
+  calee: {
+    q: "mode=sortie&phase=0,mode=sortie&phase=0.5,mode=lancer&phase=0,mode=lancer&phase=0.5",
+    timeoutS: 30,
+  },
   // Diagnostic D19 : l'encodeur H.264 garde-t-il le sous-noir (PLUGE) ?
   noirenc: { q: "", timeoutS: 30 },
   // Diagnostic D19 : le contournement (un codeur neuf), sa description.
@@ -139,6 +144,42 @@ for (const [file, graph] of Object.entries(VIDEOS)) {
     "-b:v",
     "6M",
     path,
+  ]);
+}
+
+// Banc « calee » : 6 s, le numéro d'image en 20 pavés (10 bits et leur
+// complément, noir 16 / blanc 235), un son de 6 s (l'horloge du fichier).
+const CALEE = join(cache, "calee.mp4");
+if (!existsSync(CALEE)) {
+  console.log("ffmpeg : calee.mp4");
+  const b = "(floor(X/128)+5*floor(Y/90))";
+  const bit = `if(lt(${b},10),mod(floor(N/pow(2,${b})),2),1-mod(floor(N/pow(2,${b}-10)),2))`;
+  execFileSync("ffmpeg", [
+    "-y",
+    "-loglevel",
+    "error",
+    "-f",
+    "lavfi",
+    "-i",
+    `nullsrc=s=640x360:r=25:d=6,geq=lum='16+219*${bit}':cb=128:cr=128`,
+    "-f",
+    "lavfi",
+    "-i",
+    "sine=f=440:r=48000:d=6",
+    "-c:v",
+    "libx264",
+    "-bf",
+    "2",
+    "-g",
+    "25",
+    "-pix_fmt",
+    "yuv420p",
+    "-crf",
+    "12",
+    "-c:a",
+    "aac",
+    "-shortest",
+    CALEE,
   ]);
 }
 
