@@ -605,6 +605,8 @@ export function createConsole(
     );
   /** Les tranches posées, pour leur rendre ce qu'elles occupent au retrait. */
   const strips = new Map<string, IChannelStrip>();
+  /** Le son qui suit l'image des programmes protégés : son débranchement en attente est rendu au retrait. */
+  const protectedAfvs = new Map<string, IAfv>();
   /** Les replis stéréo d'une tranche multicanale (D21), et ce qui les nourrit. */
   const folds = new Map<string, { from: AudioNode; stage: IConsoleStage }[]>();
   const master = graph.createBus(MASTER_BUS, "Master");
@@ -1538,6 +1540,7 @@ export function createConsole(
           n.channelInterpretation = g.channelInterpretation;
           return n;
         });
+        protectedAfvs.set(id, afv);
         return afv;
       };
       /** Le niveau d'un programme protégé : son fader puis son mute, en rampe. */
@@ -1852,6 +1855,8 @@ export function createConsole(
       graph.detachSource(id);
       strips.get(id)?.dispose?.();
       strips.delete(id);
+      protectedAfvs.get(id)?.dispose();
+      protectedAfvs.delete(id);
       applyMonitor();
     },
 
