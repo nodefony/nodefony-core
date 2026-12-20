@@ -56,6 +56,8 @@ export type ToMixer =
       readonly at: number;
       /** Envoyée à (ms, époque) : le trajet de la page au cœur. */
       readonly sent: number;
+      /** Une image datée d'avance (`IMixerCore.frame`) : son instant de régie (s), ou NaN. */
+      readonly when: number | undefined;
     }
   | {
       readonly t: "gesture";

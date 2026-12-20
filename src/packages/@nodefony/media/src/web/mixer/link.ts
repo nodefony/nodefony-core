@@ -18,7 +18,13 @@ export interface IEngineLink {
   remove(id: string): void;
   /** L'image générée d'une source, faite là où tourne le cœur ; `null` : plus d'image générée. */
   generate(id: string, image: IGeneratedImage | null): void;
-  frame(id: string, frame: VideoFrame, at: number): void;
+  /** `when` : voir `IMixerCore.frame` (une image datée d'avance). */
+  frame(
+    id: string,
+    frame: VideoFrame,
+    at: number,
+    when: number | undefined,
+  ): void;
   gesture(g: MixerGesture): void;
   /** La droite du temps de régie, `perfMs` sur l'horloge de la page. */
   clock(perfMs: number, regieS: number, rate: number): void;

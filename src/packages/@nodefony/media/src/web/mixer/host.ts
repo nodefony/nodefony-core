@@ -14,8 +14,14 @@ import { timings } from "./timing";
 
 export interface IBrowserCore {
   readonly core: IMixerCore<VideoFrame>;
-  /** Une image d'une source, envoyée à `sent` (ms, même horloge que `now`). */
-  frame(id: string, frame: VideoFrame, at: number, sent: number): void;
+  /** Une image d'une source, envoyée à `sent` (ms, même horloge que `now`) ; `when` : son instant de régie (s), si elle en a un. */
+  frame(
+    id: string,
+    frame: VideoFrame,
+    at: number,
+    sent: number,
+    when?: number,
+  ): void;
   /** L'image générée d'une source (la mire, D19), faite ici ; `null` : plus d'image générée. */
   generate(id: string, image: IGeneratedImage | null): void;
   stats(): Omit<IMixerStats, "pageDropped" | "pipeDropped">;
@@ -172,9 +178,9 @@ export function browserCore(
   };
   return {
     core,
-    frame(id, frame, at, sent) {
+    frame(id, frame, at, sent, when) {
       transit.add(now() - sent);
-      core.frame(id, frame, at);
+      core.frame(id, frame, at, when);
     },
     generate(id, image) {
       if (generated !== null) {

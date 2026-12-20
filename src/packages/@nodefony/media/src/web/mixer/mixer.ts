@@ -123,9 +123,13 @@ export interface IMixer {
    * `régie(p) = regieS + (p − perfMs) / 1000 × rate`, `p` en ms de
    * `performance`. Les tics tombent sur ses cases, une transition finit sur
    * la sienne ; le son perd du temps : l'image l'attend (tic tenu). `perfMs`
-   * NaN : l'horloge du système, comme sans régie.
+   * NaN : l'horloge du système, comme sans régie. `offset` : régie −
+   * contexte audio (s, `IRegie.offset`, le quatrième nombre d'`onLine`) —
+   * avec lui, l'image d'un fichier lu sur ce contexte tombe sur SA case de
+   * régie, à l'échantillon (elle porte l'instant du son, pas un relevé
+   * d'horloge) ; absent ou NaN : à sa date, au bruit des relevés près.
    */
-  clock(perfMs: number, regieS: number, rate: number): void;
+  clock(perfMs: number, regieS: number, rate: number, offset?: number): void;
 
   /**
    * Le dernier état reçu : un AUTO, un fondu au noir y sont dits par leur
@@ -176,6 +180,12 @@ export interface IMixer {
  * mesuré : 400 à 800 ms dans Safari sans cette borne).
  */
 const IN_FLIGHT = 2;
+/**
+ * Une image datée d'avance (un fichier, ADR D18) n'est pas du retard : sa
+ * source en donne trois au plus, plus l'image tenue, d'un coup à un départ —
+ * la borne est celle-là, avec deux de marge.
+ */
+const IN_FLIGHT_AHEAD = 6;
 
 /**
  * Une source hors de l'image de l'antenne (la PRÊTE hors transition
@@ -310,9 +320,9 @@ const workerLink = async (
         tell({ t: "preview", canvas: target }, target === null ? [] : [target]);
       });
     },
-    frame(id, frame, at) {
+    frame(id, frame, at, when) {
       const flying = inFlight.get(id) ?? 0;
-      if (flying >= IN_FLIGHT) {
+      if (flying >= (when === undefined ? IN_FLIGHT : IN_FLIGHT_AHEAD)) {
         pageDropped++;
         frame.close();
         return;
@@ -325,6 +335,7 @@ const workerLink = async (
           frame,
           at: epoch(at),
           sent: epoch(performance.now()),
+          when,
         },
         [frame],
       );
@@ -392,6 +403,8 @@ export async function createMixer(
   let lineS = 0;
   let lineRate = 1;
   let nextLine: readonly [number, number, number] | null = null;
+  /** régie − contexte audio (s) ; NaN : inconnu. */
+  let offset = Number.NaN;
   let outputs = 0;
   let pipes = 0;
   let closed = false;
@@ -407,6 +420,15 @@ export async function createMixer(
     Number.isNaN(lineAt)
       ? (engine.inWorker ? epoch(performance.now()) : performance.now()) / 1000
       : lineS + ((performance.now() - lineAt) / 1000) * lineRate;
+  /**
+   * Un geste armé part vers `id` dans moins de {@link WARM_MS} : elle est
+   * voulue à pleine cadence — à sa case, son image sera fraîche.
+   */
+  const armedSoon = (id: string): boolean => {
+    for (const a of state.armed)
+      if (a.to === id) return a.at - now() < WARM_MS / 1000;
+    return false;
+  };
   const wantNow = (joined = false): void => {
     if (!closed) engine.want(feeds.size > 0, repeatFeeds > 0, joined);
   };
@@ -425,6 +447,10 @@ export async function createMixer(
         sources.get(s.preview)?.refresh?.();
       if (s.program !== was.program && s.program !== null)
         sources.get(s.program)?.refresh?.();
+      // De même la cible d'un geste armé tout proche (un LANCER) : sa case
+      // la montrera sans attendre d'image.
+      for (const a of s.armed)
+        if (a.at - now() < WARM_MS / 1000) sources.get(a.to)?.refresh?.();
       for (const l of listeners.state) l(s);
     },
     take(t) {
@@ -536,20 +562,28 @@ export async function createMixer(
       // (une entrée déjà là garde alors sa source).
       let sentAt = -Infinity;
       source.start(
-        (frame, at) => {
+        (frame, at, contextS) => {
           if (closed || sources.get(id) !== source) {
             frame.close();
             return;
           }
           sentAt = performance.now();
-          engine.frame(id, frame, at);
+          // L'instant du son devient un instant de régie (NaN sans l'un des deux).
+          // Sans lui (une source vue maintenant) : rien de daté d'avance.
+          engine.frame(
+            id,
+            frame,
+            at,
+            contextS === undefined ? undefined : contextS + offset,
+          );
         },
         // Lu à chaque image : l'état reçu, sans copie ni allocation.
         () =>
           state.program === id ||
           (state.preview === id &&
             (state.position > 0 || state.auto || previewShown)) ||
-          performance.now() - sentAt >= WARM_MS,
+          performance.now() - sentAt >= WARM_MS ||
+          armedSoon(id),
       );
       sources.set(id, source);
       // Une entrée déjà là change de source sans quitter l'antenne : sa
@@ -608,8 +642,9 @@ export async function createMixer(
     arm: (name, gesture, at, opts = {}) =>
       engine.gesture({ g: "arm", name, gesture, at, options: opts }),
     disarm: (name) => engine.gesture({ g: "disarm", name: name ?? null }),
-    clock: (perfMs, regieS, rate) => {
+    clock: (perfMs, regieS, rate, off = Number.NaN) => {
       if (closed) return;
+      offset = off;
       // Même horloge (système, ou régie recalée) : adoptée d'un coup ; une
       // autre : à l'état de son `rebase`, qui suit (synchrone sur place).
       if (Number.isNaN(perfMs) === Number.isNaN(lineAt)) {

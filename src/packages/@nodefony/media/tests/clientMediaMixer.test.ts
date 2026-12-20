@@ -1061,6 +1061,176 @@ describe("mélangeur — battu par le temps de régie (D18, étape 2b-2)", () =>
   });
 });
 
+describe("mélangeur — les images données d'avance (un fichier, D18)", () => {
+  /** La régie vaut 10 s à 0 ms : ses cases tombent sur les multiples de 40 ms. */
+  const R0 = 10;
+  const regie = (ms: number): number => R0 + ms / 1000;
+  /** `f` à l'antenne, `g` à côté, sans canvas (passage direct). */
+  const rig = (durationS = 0.2) => {
+    const b = bench({ durationS }, () => 0, false);
+    b.core.add("f");
+    b.core.add("g");
+    b.core.clock(0, R0, 1);
+    b.advance(1);
+    return b;
+  };
+
+  it("gardée jusqu'à son instant, elle sort à SA date — celle du son, pas le relevé d'horloge de la page ; une source à mi-case mène sur sa grille", () => {
+    const b = rig();
+    b.advance(45);
+    b.outputs.length = 0;
+    b.direct.length = 0;
+    for (let i = 1; i <= 5; i++) {
+      // 80 ms d'avance ; la date de la page se trompe de 0,3 ms.
+      b.advance(i * 40 - 60);
+      const t = i * 40 + 20;
+      b.core.frame("f", new FakeImage(`f${i}`), t + 0.3, regie(t));
+      // Gardée : rien ne sort à l'arrivée.
+      expect(b.direct).not.toContain(`f${i}`);
+    }
+    b.advance(230);
+    expect(b.direct).toEqual(["f1", "f2", "f3", "f4", "f5"]);
+    expect(b.outputs.map((o) => Math.round(o * 1e6) / 1e6)).toEqual([
+      60, 100, 140, 180, 220,
+    ]);
+    expect(b.core.stats.unseen).toBe(0);
+  });
+
+  it("une demi-case juste après un tic (source calée à mi-case de la régie) : elle passe, à 5 µs près dans un sens ou l'autre", () => {
+    for (const d of [-0.005, 0, 0.005]) {
+      const b = rig();
+      // Le tic de la case 40 dessine (rien ne mène), l'image vient 20 ms après.
+      b.advance(41);
+      const before = b.outputs.length;
+      b.core.frame("f", new FakeImage("f1"), 60, regie(60 + d));
+      b.advance(61);
+      expect(b.direct).toEqual(["f1"]);
+      expect(b.outputs.length).toBe(before + 1);
+    }
+  });
+
+  it("pendant une transition l'horloge mène : l'image d'une case y est dessinée, même datée un demi-échantillon après elle", () => {
+    const b = bench({ durationS: 0.4 });
+    b.core.add("g");
+    b.core.add("f");
+    b.core.clock(0, R0, 1);
+    b.advance(1);
+    b.core.frame("g", new FakeImage("g0"), 1);
+    b.core.gesture({ g: "auto" });
+    for (let k = 2; k <= 8; k++) {
+      b.advance(k * 40 - 79);
+      b.core.frame(
+        "f",
+        new FakeImage(`f${k}`),
+        k * 40 + 0.4,
+        regie(k * 40 + 0.01),
+      );
+      // (la case, à une erreur d'arrondi près)
+      b.advance(k * 40 - 40 + 0.001);
+      if (k > 2) expect(b.uploads.at(-1)).toBe(`f:f${k - 1}`);
+    }
+    expect(b.core.stats.sources.f?.unseen).toBe(0);
+  });
+
+  it("l'image tenue d'un arrêt (sans instant de régie) retire ce qui était donné d'avance ; `AHEAD` images gardées au plus", () => {
+    const b = rig();
+    const ahead = [1, 2, 3, 4, 5].map((i) => new FakeImage(`a${i}`));
+    ahead.forEach((img, i) =>
+      b.core.frame("f", img, 100 + i * 40, regie(100 + i * 40)),
+    );
+    // La cinquième pousse la plus ancienne dehors.
+    expect(ahead.map((a) => a.closed)).toEqual([
+      true,
+      false,
+      false,
+      false,
+      false,
+    ]);
+    b.advance(50);
+    b.direct.length = 0;
+    b.core.frame("f", new FakeImage("tenue"), 50, Number.NaN);
+    expect(ahead.every((a) => a.closed)).toBe(true);
+    b.advance(400);
+    expect(b.direct).toEqual(["tenue"]);
+    expect(b.core.stats.sources.f?.unseen).toBe(5);
+  });
+
+  it("une date redonnée remplace celles qui la suivent (un saut, un nouveau départ)", () => {
+    const b = rig();
+    const old = [140, 180].map((t) => new FakeImage(`o${t}`));
+    old.forEach((img, i) =>
+      b.core.frame("f", img, 140 + i * 40, regie(140 + i * 40)),
+    );
+    b.core.frame("f", new FakeImage("n140"), 140, regie(140));
+    expect(old.every((o) => o.closed)).toBe(true);
+    b.direct.length = 0;
+    b.advance(200);
+    expect(b.direct).toEqual(["n140"]);
+  });
+
+  it("sans régie, elle sort à sa date ; sans `when`, une image est vue maintenant quelle que soit sa date", () => {
+    const b = bench({}, () => 0, false);
+    b.core.add("f");
+    b.advance(41);
+    b.outputs.length = 0;
+    b.core.frame("f", new FakeImage("f1"), 75, Number.NaN);
+    b.advance(74);
+    expect(b.direct).toEqual([]);
+    b.advance(76);
+    expect(b.direct).toEqual(["f1"]);
+    expect(b.outputs).toEqual([75]);
+    b.core.frame("f", new FakeImage("f2"), 115);
+    expect(b.direct).toEqual(["f1", "f2"]);
+  });
+
+  it("LANCER : une coupe armée sur une case — la sortie de l'ancienne source à moins d'une demi-case avant est retenue, la case de la coupe montre la première image de l'entrante", () => {
+    const b = bench({}, () => 0, false);
+    b.core.add("g");
+    b.core.add("f");
+    b.core.clock(0, R0, 1);
+    b.advance(1);
+    // `g` mène à 60 i/s environ, hors des cases.
+    let n = 0;
+    const g = (to: number): void => {
+      for (; n * 16.7 + 5 <= to; n++) {
+        b.advance(n * 16.7 + 5);
+        b.core.frame("g", new FakeImage(`g${n}`), n * 16.7 + 5);
+      }
+    };
+    g(100);
+    expect(
+      b.core.gesture({
+        g: "arm",
+        name: "lancer",
+        gesture: "cut",
+        at: regie(200),
+        options: { to: "f" },
+      }),
+    ).toBe(true);
+    g(150);
+    for (let i = 0; i < 3; i++)
+      b.core.frame(
+        "f",
+        new FakeImage(`f${i}`),
+        200.2 + i * 40,
+        regie(200 + i * 40),
+      );
+    g(199);
+    b.advance(199.9);
+    const last = b.outputs.at(-1) ?? 0;
+    // La dernière sortie de `g` : une demi-case au moins avant la coupe.
+    expect(200 - last).toBeGreaterThanOrEqual(20);
+    b.direct.length = 0;
+    b.outputs.length = 0;
+    b.advance(290);
+    expect(b.direct).toEqual(["f0", "f1", "f2"]);
+    expect(b.outputs.map((o) => Math.round(o * 1e6) / 1e6)).toEqual([
+      200, 240, 280,
+    ]);
+    expect(b.ends).toMatchObject([{ outcome: "fired", at: regie(200) }]);
+  });
+});
+
 describe("mélangeur — les gestes datés (D18, étape 3)", () => {
   /** Deux sources, l'horloge mène (aucune image), battu par une régie qui vaut `r0` à 0 ms. */
   const rig = (r0: number, durationS = 1) => {

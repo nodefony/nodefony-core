@@ -74,7 +74,7 @@ self.addEventListener("message", (e: MessageEvent<unknown>) => {
       return;
     case "frame":
       if (mixer === null) m.frame.close();
-      else mixer.frame(m.id, m.frame, m.at, m.sent);
+      else mixer.frame(m.id, m.frame, m.at, m.sent, m.when);
       post({ t: "took", id: m.id });
       return;
     case "want":
