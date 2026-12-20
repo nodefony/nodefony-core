@@ -740,11 +740,27 @@ export function createMixerCore<F extends ICoreImage>(
         case "duration":
           sw.durationS = g.s;
           return true;
-        case "arm":
+        case "arm": {
           // En secondes de régie : sans elle, l'instant ne voudrait rien dire.
-          return (
-            !Number.isNaN(lineAt) && sw.arm(g.name, g.gesture, g.at, g.options)
-          );
+          const ok =
+            !Number.isNaN(lineAt) && sw.arm(g.name, g.gesture, g.at, g.options);
+          // Un refus se DIT (sa fin `void`) : la page qui a armé ne voit pas
+          // ce retour, et a pu préparer autre chose sur cet instant (un
+          // fichier programmé pour partir).
+          if (!ok)
+            host.armed?.({
+              armed: {
+                name: g.name,
+                gesture: g.gesture,
+                to: g.options.to ?? sw.preview ?? "",
+                at: g.at,
+                end: g.options.end === true ? g.at : Number.NaN,
+              },
+              outcome: "void",
+              at: now,
+            });
+          return ok;
+        }
         case "disarm":
           return sw.disarm(g.name, now);
         default:

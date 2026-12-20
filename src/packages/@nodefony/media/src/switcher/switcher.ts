@@ -264,13 +264,16 @@ export class Switcher {
   /**
    * Le levier, tiré à la main, à `lever` (0 haut … 1 bas). Arrivé au bout de
    * sa course, la transition est prise ; ramené à son départ, elle est
-   * abandonnée. Ignoré pendant un AUTO.
+   * abandonnée. Ignoré pendant un AUTO. Un levier qui ne déplace rien (saisi
+   * au repos, relâché où il était) n'est pas un geste : rien n'est désarmé.
    */
   setLever(lever: number, now: number): void {
     if (this.#autoOn() || this.#preview === null) return;
-    this.#override(now);
     const l = clamp01(lever);
-    this.#position = this.#direction === 1 ? l : 1 - l;
+    const position = this.#direction === 1 ? l : 1 - l;
+    if (position === this.#position) return;
+    this.#override(now);
+    this.#position = position;
     if (this.#position >= 1) this.#swap(now, this.#transition);
     else this.#emit();
   }

@@ -375,6 +375,18 @@ describe("media/switcher — les gestes datés (ADR D18)", () => {
     expect(empty.arm("x", "auto", 5)).toBe(false);
   });
 
+  it("le levier saisi au repos, ou relâché où il était, n'est pas un geste : rien n'est désarmé", () => {
+    const s = rig();
+    const out = ends(s);
+    s.arm("a", "auto", 10);
+    s.setLever(0, 2);
+    expect(s.armed).toHaveLength(1);
+    expect(out).toEqual([]);
+    // Il bouge : un geste à la main, tout est désarmé.
+    s.setLever(0.1, 3);
+    expect(out).toEqual(["a:overridden@3.00"]);
+  });
+
   it("désarmer : un nom, ou tous ; dit « désarmé »", () => {
     const s = rig();
     const out = ends(s);

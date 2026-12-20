@@ -1085,6 +1085,26 @@ describe("mélangeur — les gestes datés (D18, étape 3)", () => {
       }),
     ).toBe(false);
     expect(b.core.state.armed).toEqual([]);
+    // Le refus est DIT : la page qui a armé ne voit pas le retour du Worker.
+    expect(b.ends).toMatchObject([
+      { outcome: "void", armed: { name: "x", gesture: "auto", at: 5 } },
+    ]);
+  });
+
+  it("un armement refusé par le Switcher (vers la source à l'antenne) est dit, sa fin `void`", () => {
+    const b = rig(3.017);
+    expect(
+      b.core.gesture({
+        g: "arm",
+        name: "y",
+        gesture: "cut",
+        at: 4,
+        options: { to: "a", end: true },
+      }),
+    ).toBe(false);
+    expect(b.ends).toMatchObject([
+      { outcome: "void", armed: { name: "y", to: "a", at: 4, end: 4 } },
+    ]);
   });
 
   it("l'état vit sur le temps de régie : une coupe à la main est datée en secondes de régie", () => {
