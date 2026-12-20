@@ -587,6 +587,17 @@ tarball existe et la tentation de « voir plus tard » gagne.
 > 0,6 KB). Marge laissée à la barre : 0,8 KB — le prochain ajout au client la consommera, et
 > repassera par une décision.
 >
+> **Révisé le 2026-12-20 — `nodefony/client` relevé à 41 KB** (décision de l'auteur, #917). Le
+> client pesait 39,8 KB sur `dev` (CI du commit qui ouvre le bus typé, #916) : 0,2 KB de marge.
+> Le cycle de vie des services du noyau client (`onBoot` / `onTerminate` / `clean`, #917) en
+> coûte 0,31 après compactage (une seule porte d'appel, aucune méthode à usage unique : −0,06) ;
+> arrivée **40,11 KB**. La capacité est voulue : sans elle, un service de page garde ses minuteurs
+> et ses écouteurs jusqu'à la fermeture de l'onglet. Marge laissée : 0,9 KB.
+> **La lib média n'entre PAS dans ce budget** (#1258) : elle arrive par ses PROPRES sous-chemins
+> `nodefony/media/…`, chacun avec son budget dans `.size-budgets.json`, mesuré en INCRÉMENT
+> sur le client (`base`) — une page qui ne l'importe pas n'en paie pas un octet. Ce qui la ferait
+> déborder ici, c'est une ligne qui la tire depuis le barrel du client : à refuser.
+>
 > Un dépassement de budget = blocker de release, pas un warning.
 > L'implémentation Phase 3.2 commence par un **prototype + mesure** avant tout engagement de code
 > définitif (garde-fou déjà acté dans la vision).
