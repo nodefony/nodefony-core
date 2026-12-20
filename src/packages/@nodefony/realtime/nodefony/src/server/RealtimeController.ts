@@ -80,6 +80,7 @@ import type {
 import {
   getRealtimeActions,
   getRealtimeChannels,
+  getRealtimeSubscribed,
   patternChannelFactory,
   getRealtimeInbound,
   type RealtimeChannelFactory,
@@ -88,7 +89,7 @@ import {
 import { welcomeEnv } from "./welcomeEnv";
 import { registerControllerPolicies } from "./channelPolicyRegistry";
 import { welcomeIdentityOf } from "./welcomeIdentity";
-import { isRecord } from "../guards";
+import { isRecord, isThenable } from "../guards";
 import { imposedSubscribedAckFrame, subscribedAckFrame } from "./subscribedAck";
 import { RealtimeConnection } from "./RealtimeConnection";
 import { deniedDetail, explainsDenials } from "./deniedDetail";
@@ -1717,6 +1718,11 @@ export abstract class RealtimeController<
       // publication suivante : tout ceci est synchrone.
       getRealtimeHub().sendSnapshot(channel, sink);
       this.log(`WS subscribe → ${channel}`, "DEBUG");
+      // En dernier : l'écouteur voit un membre complet (acquitté, état reçu).
+      // Un canal sans écouteur s'arrête à la lecture d'une table par classe.
+      const listener = getRealtimeSubscribed(server, channel);
+      if (listener !== null)
+        this.#notifySubscribed(server, listener, channel, ctx, state);
       return;
     }
     // Un abonnement qui n'aboutit pas se DIT — TOUJOURS. Sans réponse, le client
@@ -1747,6 +1753,42 @@ export abstract class RealtimeController<
         : `WS subscribe refusé (aucun producteur pour ce canal) → ${channel}`,
       "DEBUG",
     );
+  }
+
+  /**
+   * Appelle l'écouteur `@RealtimeSubscribed` du canal qui vient de s'ouvrir pour cette connexion ; son échec est journalisé, jamais propagé.
+   *
+   * L'abonnement est déjà acquitté : une exception, ou une Promise rejetée,
+   * ne le défait pas — un écouteur applicatif ne décide pas de l'admission.
+   *
+   * @param server - le contrôleur qui sert le canal (`this` de l'écouteur).
+   * @param listener - la méthode rendue par `getRealtimeSubscribed`.
+   */
+  #notifySubscribed(
+    server: RealtimeController,
+    listener: (...args: unknown[]) => unknown,
+    channel: string,
+    ctx: WebsocketContext,
+    state: IRealtimeConnectionState,
+  ): void {
+    const failed = (e: unknown): void => {
+      this.log(
+        `écouteur @RealtimeSubscribed de ${server.constructor.name} en échec ` +
+          `sur « ${channel} » (l'abonnement reste ouvert) : ` +
+          (e instanceof Error ? e.message : String(e)),
+        "ERROR",
+      );
+    };
+    try {
+      const done = listener.call(
+        server,
+        channel,
+        this.connectionOf(ctx, state),
+      );
+      if (isThenable(done)) done.then(undefined, failed);
+    } catch (e) {
+      failed(e);
+    }
   }
 
   /**
