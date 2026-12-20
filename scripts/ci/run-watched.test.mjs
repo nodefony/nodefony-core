@@ -162,6 +162,17 @@ describe("selectSuspects — un numéro de processus RÉUTILISÉ (Windows) n'app
       731,
     );
   });
+
+  it("la commande a déjà fini (absente de la table) : le système né avant le lanceur reste écarté", () => {
+    // Le rapport de fin se lit APRÈS l'`exit` de la commande : sa ligne n'est
+    // plus dans la table. Vécu en CI (#1364) : sans parent à comparer, csrss,
+    // wininit et leurs descendants entraient dans l'arbre, et l'orphelin
+    // passait sous le plafond d'affichage.
+    const dead = rows.filter((r) => r.pid !== 708);
+    expect(selectSuspects(dead, 708, 50, since).map((s) => s.pid)).toEqual([
+      730,
+    ]);
+  });
 });
 
 describe("runWatched — le mécanisme réel", () => {
