@@ -5,10 +5,16 @@
  */
 import { describe, expect, it } from "vitest";
 import {
+  ARMED_MAX,
   Director,
+  INSTANT_EPS,
   Switcher,
   Watchdog,
   afvDefault,
+  afvGainAt,
+  blackAt,
+  positionAt,
+  type ISwitcherState,
   type ITake,
 } from "../src/switcher";
 
@@ -81,9 +87,10 @@ describe("media/switcher — Switcher : PRÊT, ANTENNE, levier", () => {
     expect(s.state.auto).toBe(true);
     // 0,4 + 0,6 s à 1 s la course : au bout (10,7, au-delà de l'arrondi de 10,6 − 10).
     s.tick(10.7);
+    // La prise est datée de la FIN de la transition (10 + 0,6), pas de l'image qui l'a vue (ADR D18).
     expect([s.program, s.preview]).toEqual(["cam", "tv"]);
     expect(s.state).toMatchObject({ auto: false, lever: 1, direction: -1 });
-    expect(takes).toEqual([{ from: "tv", to: "cam", at: 10.7, by: "mix" }]);
+    expect(takes).toEqual([{ from: "tv", to: "cam", at: 10.6, by: "mix" }]);
   });
 
   it("les parts de l'image : fondu et volet linéaires, passage par le noir en deux moitiés", () => {
@@ -263,5 +270,371 @@ describe("media/switcher — Watchdog : le secours", () => {
     w.watch("board", 0);
     w.unwatch("board");
     expect(w.fault("board", 100)).toBeNull();
+  });
+});
+
+describe("media/switcher — les gestes datés (ADR D18)", () => {
+  const ends = (s: Switcher) => {
+    const out: string[] = [];
+    s.onArmedEnd((e) =>
+      out.push(`${e.armed.name}:${e.outcome}@${e.at.toFixed(2)}`),
+    );
+    return out;
+  };
+
+  it("un AUTO armé : rien avant son instant (ni l'état « auto », ni le levier bloqué) ; il part sur la première image qui l'atteint, la position comptée depuis SON instant, la prise datée de sa fin", () => {
+    const s = rig();
+    const takes: ITake[] = [];
+    s.onTake((t) => takes.push(t));
+    const out = ends(s);
+    expect(s.arm("sortie", "auto", 19)).toBe(true);
+    s.tick(18.96);
+    expect(s.state).toMatchObject({ auto: false, position: 0 });
+    expect(s.state.armed).toMatchObject([
+      { name: "sortie", gesture: "auto", to: "cam", at: 19 },
+    ]);
+    s.tick(19);
+    expect(s.state).toMatchObject({
+      auto: true,
+      position: 0,
+      preview: "cam",
+      armed: [],
+    });
+    expect(out).toEqual(["sortie:fired@19.00"]);
+    s.tick(19.5);
+    expect(s.position).toBeCloseTo(0.5, 12);
+    s.tick(20);
+    expect([s.program, s.preview]).toEqual(["cam", "tv"]);
+    expect(takes).toEqual([{ from: "tv", to: "cam", at: 20, by: "mix" }]);
+  });
+
+  it("à l'instant près (INSTANT_EPS, un demi-échantillon à 5 kHz… bien sous une case) : une case qui tombe un échantillon AVANT l'instant le sert — départ d'un geste, fin d'un AUTO ; une case franchement avant, non", () => {
+    expect(INSTANT_EPS).toBe(1e-4);
+    const s = rig();
+    const takes: ITake[] = [];
+    s.onTake((t) => takes.push(t));
+    const out = ends(s);
+    // Un instant né d'un compte d'échantillons : 1/48000 s après la case.
+    const at = 19 + 1 / 48_000;
+    s.arm("sortie", "auto", at);
+    s.tick(19 - 2 * INSTANT_EPS);
+    expect(s.state.auto).toBe(false);
+    s.tick(19);
+    expect(s.state).toMatchObject({ auto: true, position: 0, armed: [] });
+    expect(out).toEqual(["sortie:fired@19.00"]);
+    // Sa fin (départ + 1 s) : la case 20 la sert, sans attendre la suivante.
+    s.tick(20 - 2 * INSTANT_EPS);
+    expect(s.program).toBe("tv");
+    s.tick(20);
+    expect([s.program, s.preview]).toEqual(["cam", "tv"]);
+    // La prise est datée de la FIN de l'AUTO, pas de la case qui l'a vue.
+    expect(takes).toEqual([{ from: "tv", to: "cam", at: at + 1, by: "mix" }]);
+  });
+
+  it("parti en retard (une image vue tard) : la position est déjà celle de l'instant, le retard se lit dans la fin", () => {
+    const s = rig();
+    const out = ends(s);
+    s.arm("x", "auto", 19);
+    s.tick(19.3);
+    expect(s.position).toBeCloseTo(0.3, 12);
+    expect(out).toEqual(["x:fired@19.30"]);
+  });
+
+  it("la cible est fixée à l'armement : un autre PRÊT ne la change pas ; changer le PRÊT ne désarme rien", () => {
+    const s = rig();
+    s.arm("x", "cut", 5);
+    expect(s.setPreview("guest")).toBe(true);
+    expect(s.state.armed).toHaveLength(1);
+    s.tick(5);
+    expect(s.program).toBe("cam");
+  });
+
+  it("calé sur sa fin (la sortie calée) : il part à fin − durée ; une autre durée déplace son départ, jamais sa fin", () => {
+    const s = rig();
+    const takes: ITake[] = [];
+    s.onTake((t) => takes.push(t));
+    s.arm("sortie", "auto", 20, { end: true });
+    expect(s.armed[0]).toMatchObject({ at: 19, end: 20 });
+    s.durationS = 2;
+    expect(s.armed[0]).toMatchObject({ at: 18, end: 20 });
+    s.tick(18);
+    s.tick(20);
+    expect(takes).toEqual([{ from: "tv", to: "cam", at: 20, by: "mix" }]);
+  });
+
+  it("une coupe, un AUTO, le levier à la main avant l'échéance désarment tout (« débordé ») ; le fondu au noir, non", () => {
+    for (const hand of [
+      (s: Switcher) => s.cut(3),
+      (s: Switcher) => s.cutTo("guest", 3),
+      (s: Switcher) => s.auto(3),
+      (s: Switcher) => s.setLever(0.2, 3),
+    ]) {
+      const s = rig();
+      const out = ends(s);
+      s.arm("a", "auto", 10);
+      s.arm("b", "cut", 12, { to: "guest" });
+      hand(s);
+      expect(s.armed).toEqual([]);
+      expect(out).toEqual(["a:overridden@3.00", "b:overridden@3.00"]);
+    }
+    const s = rig();
+    s.arm("a", "auto", 10);
+    s.fadeToBlack(3);
+    expect(s.armed).toHaveLength(1);
+  });
+
+  it("refusé : instant non fini, source inconnue ou à l'antenne, pas de PRÊT ; au-delà de ARMED_MAX ; un nom déjà armé est remplacé", () => {
+    const s = rig();
+    expect(s.arm("x", "cut", Number.NaN)).toBe(false);
+    expect(s.arm("x", "cut", 5, { to: "nope" })).toBe(false);
+    expect(s.arm("x", "cut", 5, { to: "tv" })).toBe(false);
+    for (let i = 0; i < ARMED_MAX; i++)
+      expect(s.arm(`g${String(i)}`, "cut", 10 + i)).toBe(true);
+    expect(s.arm("encore", "cut", 30)).toBe(false);
+    expect(s.arm("g3", "cut", 1)).toBe(true);
+    expect(s.armed).toHaveLength(ARMED_MAX);
+    expect(s.armed[0]).toMatchObject({ name: "g3", at: 1 });
+    const empty = new Switcher();
+    empty.add("tv", 0);
+    expect(empty.arm("x", "auto", 5)).toBe(false);
+  });
+
+  it("le levier saisi au repos, ou relâché où il était, n'est pas un geste : rien n'est désarmé", () => {
+    const s = rig();
+    const out = ends(s);
+    s.arm("a", "auto", 10);
+    s.setLever(0, 2);
+    expect(s.armed).toHaveLength(1);
+    expect(out).toEqual([]);
+    // Il bouge : un geste à la main, tout est désarmé.
+    s.setLever(0.1, 3);
+    expect(out).toEqual(["a:overridden@3.00"]);
+  });
+
+  it("désarmer : un nom, ou tous ; dit « désarmé »", () => {
+    const s = rig();
+    const out = ends(s);
+    s.arm("a", "auto", 10);
+    s.arm("b", "cut", 12, { to: "guest" });
+    expect(s.disarm("a", 2)).toBe(true);
+    expect(s.disarm("a", 2)).toBe(false);
+    expect(s.disarm(null, 3)).toBe(true);
+    expect(out).toEqual(["a:disarmed@2.00", "b:disarmed@3.00"]);
+  });
+
+  it("sans objet à l'échéance : sa source retirée, ou un AUTO déjà en cours", () => {
+    const s = rig();
+    const out = ends(s);
+    s.arm("a", "cut", 10, { to: "guest" });
+    s.remove("guest", 4);
+    expect(out).toEqual(["a:void@4.00"]);
+    s.add("extra", 4);
+    s.arm("b", "auto", 10);
+    s.arm("c", "auto", 10.5, { to: "extra" });
+    s.tick(10);
+    s.tick(10.5);
+    expect(out).toEqual(["a:void@4.00", "b:fired@10.00", "c:void@10.50"]);
+  });
+
+  it("un AUTO parti est une transition dès son instant (position 0) : PRÊT refusé, une coupe à la main le finit", () => {
+    const s = rig();
+    s.auto(10);
+    expect(s.setPreview("guest")).toBe(false);
+    expect(s.cutTo("guest", 10)).toBe(true);
+    expect([s.program, s.preview]).toEqual(["guest", "cam"]);
+  });
+
+  it("une coupe armée pendant un AUTO armé : la transition est finie d'un coup, puis la coupe", () => {
+    const s = rig();
+    s.arm("a", "auto", 10);
+    s.arm("b", "cut", 10.5, { to: "guest" });
+    s.tick(10);
+    s.tick(10.5);
+    expect([s.program, s.preview]).toEqual(["guest", "cam"]);
+    expect(s.position).toBe(0);
+  });
+
+  it("la file ne change pas d'une image à l'autre : le même tableau (aucune allocation par image)", () => {
+    const s = rig();
+    s.arm("a", "auto", 10);
+    const before = s.state.armed;
+    s.tick(5);
+    s.tick(6);
+    expect(s.state.armed).toBe(before);
+  });
+
+  it("rebase : une transition, le noir, les gestes armés continuent sur la nouvelle horloge", () => {
+    const s = rig();
+    s.arm("a", "auto", 10);
+    s.fadeToBlack(1);
+    s.rebase(100);
+    expect(s.armed[0]?.at).toBe(110);
+    s.tick(101.5);
+    expect(s.black).toBeCloseTo(0.5, 12);
+  });
+});
+
+describe("media/switcher — l'état dit la position et le noir à tout instant (ADR D18, F7)", () => {
+  it("AUTO : son départ (position et instant) est dans l'état ; positionAt rend ce que le Switcher calcule à chaque image ; NaN une fois pris", () => {
+    const s = rig();
+    s.setLever(0.3, 1);
+    s.auto(2);
+    const st = s.state;
+    expect([st.autoFrom, st.autoSince]).toEqual([0.3, 2]);
+    for (const t of [2, 2.1, 2.35, 2.69]) {
+      s.tick(t);
+      expect(positionAt(st, t)).toBeCloseTo(s.position, 12);
+    }
+    // Au-delà de la fin : borné à 1 (la prise suit).
+    expect(positionAt(st, 5)).toBe(1);
+    s.tick(2.7);
+    expect(s.state.autoSince).toBeNaN();
+    expect(positionAt(s.state, 9)).toBe(0);
+  });
+
+  it("le levier à la main : pas d'AUTO, la position est celle de l'état à tout instant", () => {
+    const s = rig();
+    s.setLever(0.4, 1);
+    expect(s.state.autoSince).toBeNaN();
+    expect(positionAt(s.state, 50)).toBeCloseTo(0.4, 12);
+  });
+
+  it("le fondu au noir : son départ (valeur et instant) ; blackAt rend ce que le Switcher calcule, aller comme retour à mi-course", () => {
+    const s = rig();
+    s.fadeToBlack(1);
+    let st = s.state;
+    expect([st.blackFrom, st.blackSince, st.toBlack]).toEqual([0, 1, true]);
+    for (const t of [1, 1.2, 1.5]) {
+      s.tick(t);
+      expect(blackAt(st, t)).toBeCloseTo(s.black, 12);
+    }
+    s.fadeToBlack(1.5);
+    st = s.state;
+    expect([st.blackFrom, st.blackSince, st.toBlack]).toEqual([
+      0.5,
+      1.5,
+      false,
+    ]);
+    for (const t of [1.6, 1.9, 3]) {
+      s.tick(t);
+      expect(blackAt(st, t)).toBeCloseTo(s.black, 12);
+    }
+    expect(blackAt(st, 10)).toBe(0);
+  });
+
+  it("afvGainAt : le gain du son qui suit à l'instant t, AUTO et noir mêlés, fondu comme passage par le noir", () => {
+    for (const kind of ["mix", "dip"] as const) {
+      const s = rig();
+      s.transition = kind;
+      s.auto(0);
+      s.fadeToBlack(0.4);
+      const st = s.state;
+      for (const t of [0, 0.25, 0.5, 0.75, 0.99]) {
+        s.tick(t);
+        for (const id of ["tv", "cam", "guest"]) {
+          expect(afvGainAt(st, id, t)).toBeCloseTo(s.afvGain(id), 12);
+        }
+      }
+    }
+  });
+
+  it("un AUTO n'annonce que son départ et sa prise ; un fondu au noir, son départ et son arrivée — jamais une image (critère 7)", () => {
+    const s = rig();
+    const seen: ISwitcherState[] = [];
+    s.onChange((st) => seen.push(st));
+    s.auto(0);
+    expect(s.moving).toBe(true);
+    // L'état de départ : la PRÊTE est déjà à l'antenne, même à la position 0.
+    const st0 = seen.at(-1);
+    expect(st0?.position).toBe(0);
+    if (st0 !== undefined) expect(s.tally("cam")).toBe("program");
+    for (let k = 1; k < 25; k++) s.tick(k / 25);
+    expect(seen).toHaveLength(1);
+    expect(s.position).toBeCloseTo(24 / 25, 12);
+    s.tick(1);
+    expect(seen).toHaveLength(2);
+    expect([seen.at(-1)?.program, s.moving]).toEqual(["cam", false]);
+
+    s.fadeToBlack(2);
+    expect([seen.length, s.moving]).toEqual([3, true]);
+    for (let k = 1; k < 25; k++) s.tick(2 + k / 25);
+    expect(seen).toHaveLength(3);
+    s.tick(3);
+    expect(seen).toHaveLength(4);
+    expect([seen.at(-1)?.black, s.moving]).toEqual([1, false]);
+    s.tick(3.04);
+    expect(seen).toHaveLength(4);
+    // Le retour, interrompu à mi-course : départ, puis arrivée à 0 exact.
+    s.fadeToBlack(4);
+    s.tick(4.5);
+    s.fadeToBlack(4.5);
+    s.fadeToBlack(4.6);
+    for (const t of [4.8, 5, 5.2, 5.6, 6]) s.tick(t);
+    const blacks = seen.map((x) => x.black).slice(4);
+    expect(blacks).toHaveLength(4);
+    expect(blacks[0]).toBe(1);
+    expect(blacks[1]).toBeCloseTo(0.5, 12);
+    expect(blacks[2]).toBeCloseTo(0.55, 12);
+    expect(blacks[3]).toBe(0);
+    expect(s.moving).toBe(false);
+  });
+
+  it("la PRÊTE retirée entre le départ d'un AUTO et sa première image : l'AUTO s'arrête, l'antenne reste", () => {
+    const s = rig();
+    s.auto(0);
+    s.remove("cam", 0);
+    s.tick(2);
+    expect([s.program, s.preview, s.moving, s.transitioning]).toEqual([
+      "tv",
+      null,
+      false,
+      false,
+    ]);
+  });
+
+  it("un AUTO armé : un état à son départ, un à la prise ; une autre durée en route reste lisible à tout instant", () => {
+    const s = rig();
+    s.arm("a", "auto", 1);
+    const seen: ISwitcherState[] = [];
+    s.onChange((st) => seen.push(st));
+    for (let k = 0; k < 25; k++) s.tick(0.5 + k / 25);
+    expect(seen).toHaveLength(1);
+    const st = seen.at(-1);
+    s.tick(1.4);
+    if (st !== undefined)
+      expect(positionAt(st, 1.4)).toBeCloseTo(s.position, 12);
+    s.durationS = 2;
+    const st2 = seen.at(-1);
+    expect(seen).toHaveLength(2);
+    s.tick(1.8);
+    if (st2 !== undefined)
+      expect(positionAt(st2, 1.8)).toBeCloseTo(s.position, 12);
+    s.tick(3);
+    expect(seen).toHaveLength(3);
+    expect(seen.at(-1)?.program).toBe("cam");
+  });
+
+  it("un AUTO armé parti en retard : son départ est SON instant, pas celui de l'image qui l'a vu", () => {
+    const s = rig();
+    s.arm("a", "auto", 10);
+    s.tick(10.3);
+    expect([s.state.autoFrom, s.state.autoSince]).toEqual([0, 10]);
+    expect(positionAt(s.state, 10.3)).toBeCloseTo(0.3, 12);
+  });
+
+  it("rebase décale les départs et l'annonce : l'état reçu reste juste", () => {
+    const s = rig();
+    s.auto(1);
+    s.fadeToBlack(1);
+    const seen: ISwitcherState[] = [];
+    s.onChange((st) => seen.push(st));
+    s.rebase(100);
+    const st = seen.at(-1);
+    expect([st?.autoSince, st?.blackSince]).toEqual([101, 101]);
+    s.tick(101.25);
+    if (st !== undefined) {
+      expect(positionAt(st, 101.25)).toBeCloseTo(s.position, 12);
+      expect(blackAt(st, 101.25)).toBeCloseTo(s.black, 12);
+    }
   });
 });

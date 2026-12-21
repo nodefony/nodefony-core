@@ -10,64 +10,84 @@ import { pipeSender } from "../engine/frames";
 import type { IPipeSender } from "../engine/frames";
 
 export interface IOutlets {
-  /** La page lit-elle les sorties ? */
-  setPage(on: boolean): void;
-  /** Un canal direct, désigné par `n`. */
-  pipe(n: number, port: MessagePort): void;
+  /** La page lit-elle les sorties, et les répétitions ? `joined` : un abonné de plus. */
+  setPage(on: boolean, repeats: boolean, joined?: boolean): void;
+  /** Un canal direct, désigné par `n` (`repeats` : il veut les répétitions). */
+  pipe(n: number, port: MessagePort, repeats: boolean): void;
   unpipe(n: number): void;
-  /** Une image de sortie, datée `at` (horloge du fil) ; elle est donnée ou fermée. */
-  send(frame: VideoFrame, at: number): void;
+  /** Une image de sortie, datée `at` (horloge du fil) ; elle est donnée ou fermée. `repeat` : à ceux qui veulent les répétitions seulement. */
+  send(frame: VideoFrame, at: number, repeat?: boolean): void;
   /** Images fermées faute de place dans un canal (le fil d'en face en retard). */
   readonly dropped: number;
   close(): void;
 }
 
 export function createOutlets(
-  toPage: (frame: VideoFrame, at: number) => void,
+  toPage: (frame: VideoFrame, at: number, repeat: boolean) => void,
   /** La date d'un canal : ms depuis l'époque Unix. */
   toEpoch: (at: number) => number,
-  onWant: (on: boolean) => void,
+  /**
+   * Quelqu'un lit les sorties ; `repeats` : quelqu'un veut les répétitions ;
+   * `joined` : un lecteur de plus (un canal, un abonné), à qui ressortir
+   * l'image tenue.
+   */
+  onWant: (on: boolean, repeats: boolean, joined: boolean) => void,
 ): IOutlets {
   let page = false;
-  const pipes = new Map<number, IPipeSender>();
+  let pageRepeats = false;
+  const pipes = new Map<number, { s: IPipeSender; r: boolean }>();
   /** Les canaux en tableau, refait à chaque branchement : parcouru sans itérateur à chaque image. */
   let senders: IPipeSender[] = [];
+  /** Ceux qui veulent les répétitions (un sous-ensemble de `senders`). */
+  let repeaters: IPipeSender[] = [];
   let dropped = 0;
-  const changed = (): void => {
-    senders = [...pipes.values()];
-    onWant(page || senders.length > 0);
+  const changed = (joined: boolean): void => {
+    senders = [];
+    repeaters = [];
+    for (const p of pipes.values()) {
+      senders.push(p.s);
+      if (p.r) repeaters.push(p.s);
+    }
+    onWant(
+      page || senders.length > 0,
+      pageRepeats || repeaters.length > 0,
+      joined,
+    );
   };
   return {
-    setPage(on) {
+    setPage(on, repeats, joined = false) {
       page = on;
-      changed();
+      pageRepeats = on && repeats;
+      changed(on && joined);
     },
-    pipe(n, port) {
-      pipes.get(n)?.close();
-      pipes.set(n, pipeSender(port));
-      changed();
+    pipe(n, port, repeats) {
+      pipes.get(n)?.s.close();
+      pipes.set(n, { s: pipeSender(port), r: repeats });
+      changed(true);
     },
     unpipe(n) {
-      const s = pipes.get(n);
+      const s = pipes.get(n)?.s;
       if (s === undefined) return;
       dropped += s.dropped;
       s.close();
       pipes.delete(n);
-      changed();
+      changed(false);
     },
-    send(frame, at) {
-      let left = senders.length + (page ? 1 : 0);
+    send(frame, at, repeat = false) {
+      const to = repeat ? repeaters : senders;
+      const toP = repeat ? pageRepeats : page;
+      let left = to.length + (toP ? 1 : 0);
       if (left === 0) {
         frame.close();
         return;
       }
-      if (senders.length > 0) {
+      if (to.length > 0) {
         const epoch = toEpoch(at);
-        for (let i = 0; i < senders.length; i++) {
-          senders.at(i)?.send(--left === 0 ? frame : frame.clone(), epoch);
+        for (let i = 0; i < to.length; i++) {
+          to.at(i)?.send(--left === 0 ? frame : frame.clone(), epoch);
         }
       }
-      if (page) toPage(frame, at);
+      if (toP) toPage(frame, at, repeat);
     },
     get dropped() {
       let n = dropped;
@@ -75,9 +95,10 @@ export function createOutlets(
       return n;
     },
     close() {
-      for (const s of pipes.values()) s.close();
+      for (const p of pipes.values()) p.s.close();
       pipes.clear();
       senders = [];
+      repeaters = [];
     },
   };
 }

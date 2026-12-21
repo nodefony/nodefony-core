@@ -57,7 +57,7 @@ import { createRecorderTap } from "../src/web/engine/taps/RecorderTap";
 import type { IRecordingDevice } from "../src/web/engine/taps/RecorderTap";
 import { createVoiceActivityTap } from "../src/web/engine/taps/VoiceActivityTap";
 import { MediaGraphError } from "../src/web/engine/AudioGraph";
-import { pinkNoiseLoop } from "../consoleDemo/loops";
+import { calibrationNoise } from "../src/generate";
 import { renderChannels, renderScene } from "./offlineRender";
 import type { At } from "./offlineRender";
 import { VOICE_SECONDS, voiceTrack } from "./referenceVoice";
@@ -318,6 +318,26 @@ describe("rendu réel — aucun gain ne produit de discontinuité", () => {
     ["fader de tranche fermé (−∞)", ({ ch }) => ch.fader(-Infinity), -Infinity],
     ["gain d'entrée −12 dB", ({ ch }) => ch.gain(-12), -32],
     ["mute", ({ ch }) => ch.mute(true), -Infinity],
+    // Le son suit l'image (AFV, D16) : porté par le gain du mute.
+    ["son qui suit l'image : AFV 0", ({ ch }) => ch.afv(0), -Infinity],
+    ["son qui suit l'image : AFV 0,5 (−6 dB)", ({ ch }) => ch.afv(0.5), -26.02],
+    [
+      "AFV 1 sous un mute : la tranche reste coupée",
+      ({ ch }) => {
+        ch.mute(true);
+        ch.afv(1);
+      },
+      -Infinity,
+    ],
+    [
+      "AFV 0,5, mute puis réouverture : l'AFV est tenu",
+      ({ ch }) => {
+        ch.afv(0.5);
+        ch.mute(true);
+        ch.mute(false);
+      },
+      -26.02,
+    ],
     [
       "solo de la tranche elle-même (régie : master → bus de solo, même signal)",
       ({ ch }) => ch.solo(true),
@@ -672,6 +692,21 @@ describe("rendu réel — broadcast : programme protégé", () => {
   it.each([
     ["fader −12 dB", (ch: IConsoleChannel) => ch.fader(-12), -32],
     ["mute", (ch: IConsoleChannel) => ch.mute(true), -Infinity],
+    [
+      "son qui suit l'image : AFV 0",
+      (ch: IConsoleChannel) => ch.afv(0),
+      -Infinity,
+    ],
+    [
+      "AFV 0,5, fader −6 dB, mute puis réouverture",
+      (ch: IConsoleChannel) => {
+        ch.fader(-6);
+        ch.afv(0.5);
+        ch.mute(true);
+        ch.mute(false);
+      },
+      -32.02,
+    ],
     [
       "mute puis réouverture",
       (ch: IConsoleChannel) => {
@@ -1137,6 +1172,23 @@ describe("rendu réel — tranche du lecteur : neutre = identité", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("AFV 0 : la sortie (mix, envois post-fader, mix-minus) se tait, le point pré-fader entend tout", async () => {
+    const [pre] = await render(1, (ctx) => {
+      const strip = createChannelStrip(ctx, "music");
+      player(ctx, l0, r0).connect(strip.input);
+      strip.afv(0);
+      strip.preFader.connect(ctx.destination);
+    });
+    expect(maxDifference(pre ?? l0, l0)).toBeLessThan(1e-7);
+    const [out] = await render(1, (ctx) => {
+      const strip = createChannelStrip(ctx, "music");
+      player(ctx, l0, r0).connect(strip.input);
+      strip.afv(0);
+      strip.output.connect(ctx.destination);
+    });
+    expect(db(peakOf(out ?? l0, SR))).toBeLessThan(-100);
   });
 
   it("le point pré-fader est avant le mute", async () => {
@@ -1758,7 +1810,10 @@ describe(VAD_SUITE, HEAVY, () => {
   });
 
   it("VoiceActivityTap : un bruit rose et un silence ne disent rien", async () => {
-    const pink = await transitions(pinkNoiseLoop(SR, 4, -20).left, 4);
+    // Le bruit rose de la lib (ST 2095-1), 4 s de sa période.
+    const [rose] = calibrationNoise({ sampleRate: SR, rmsDbfs: -20 }).channels;
+    if (rose === undefined) throw new Error("bruit rose : aucune voie");
+    const pink = await transitions(rose.subarray(0, 4 * SR), 4);
     const silent = await transitions(new Float32Array(SR * 2), 2);
     // Rien ne doit arriver : on laisse au port le temps qu'il faudrait.
     await new Promise((r) => setTimeout(r, 300));

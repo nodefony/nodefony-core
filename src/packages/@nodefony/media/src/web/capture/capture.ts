@@ -26,7 +26,7 @@ import type {
 } from "../../format/core/types";
 import { textSamples } from "../../format/mp4/mux";
 import { loadWorklet } from "../engine/worklets/loadWorklet";
-import { graphTimeAt } from "../engine/clock";
+import { graphTimeAt, resampleClock } from "../engine/clock";
 import type { IFrameFeed } from "../engine/frames";
 import { CAPTURE_PROCESSOR, captureWorkletSource } from "./capture.worklet";
 import { CaptureError, createEncoderCore, readError, tagged } from "./encoder";
@@ -128,6 +128,26 @@ export interface IMp4CaptureOptions {
    * Ailleurs, et pour un canvas (lu à chaque image d'affichage) : `"display"`.
    */
   readonly videoFrames?: "auto" | "stream" | "display";
+  /**
+   * Un flux d'images (`IFrameFeed` : la sortie du mélangeur) : recevoir aussi
+   * ses images RÉPÉTÉES (une case comblée, ADR D18). Faux par défaut : la
+   * durée de l'image précédente s'allonge d'elle-même dans le MP4 (`trun`,
+   * ISO/IEC 14496-12), rien n'est encodé ni envoyé ; vrai : un fichier à
+   * cadence fixe, chaque répétition encodée.
+   */
+  readonly repeats?: boolean;
+}
+
+/** Les images sautées d'une prise, par cause. */
+export interface IDroppedFrames {
+  /** L'encodeur saturé (plus de 12 images en attente) ou relancé. */
+  readonly encoder: number;
+  /** Datées avant la précédente (l'image répétée faute de source l'a précédée). */
+  readonly late: number;
+  /** Données à l'encodeur, jamais rendues. */
+  readonly lost: number;
+  /** Perdues en route : le canal direct du mélangeur, ou le Worker de la prise en retard. */
+  readonly transport: number;
 }
 
 export interface IMp4CaptureResult {
@@ -142,6 +162,8 @@ export interface IMp4CaptureResult {
   /** Images écrites, et images que l'encodeur, trop chargé, n'a pas reçues. */
   readonly frames: number;
   readonly droppedFrames: number;
+  /** Les images sautées par cause ; leur somme : `droppedFrames`. */
+  readonly droppedBy: IDroppedFrames;
   /** Relances de l'encodeur vidéo bloqué ou en erreur. */
   readonly restarts: number;
   /** Images RÉPÉTÉES faute d'image de la source (voir `repeatedFrames` de la prise). */
@@ -576,6 +598,9 @@ export function createMp4Capture(options: IMp4CaptureOptions): IMp4Capture {
   let stats: IEncoderStats = {
     frames: 0,
     dropped: 0,
+    late: 0,
+    lost: 0,
+    pipe: 0,
     repeated: 0,
     restarts: 0,
     cues: 0,
@@ -900,8 +925,13 @@ export function createMp4Capture(options: IMp4CaptureOptions): IMp4Capture {
           graphAt(0) - performance.timeOrigin / 1000 - origin;
         const channel = new MessageChannel();
         pipe.open(channel.port2, k());
-        const stop = el.pipe(channel.port1);
-        const timer = setInterval(() => pipe.clock(k()), CLOCK_MS);
+        // Ses répétitions selon `options.repeats` (IFeedOptions).
+        const stop = el.pipe(channel.port1, options);
+        // Le battement relève l'horloge partagée (D18) : `k` est frais.
+        const timer = setInterval(() => {
+          resampleClock(ctx);
+          pipe.clock(k());
+        }, CLOCK_MS);
         unsubscribe = () => {
           clearInterval(timer);
           stop();
@@ -917,7 +947,7 @@ export function createMp4Capture(options: IMp4CaptureOptions): IMp4Capture {
           return;
         }
         encodeFrame(el, graphAt(at) - origin, undefined, frame);
-      });
+      }, options);
       return;
     }
     if (isVideo(el) && processor !== null && streamable(el)) {
@@ -1094,6 +1124,8 @@ export function createMp4Capture(options: IMp4CaptureOptions): IMp4Capture {
         // étaient de l'autre côté du saut : images de 41 à 43 ms pendant ~1,5 s.
         await running;
         check();
+        // Un autre lecteur a pu relever avant le saut : relever (D18).
+        resampleClock(ctx);
         origin = graphAt(performance.now());
         engine.origin(Math.round(origin * ctx.sampleRate));
         setState("recording");
@@ -1167,6 +1199,12 @@ export function createMp4Capture(options: IMp4CaptureOptions): IMp4Capture {
         videoCodec: result.videoCodec,
         frames: result.frames,
         droppedFrames: result.dropped + engine.pageDropped,
+        droppedBy: {
+          encoder: result.dropped - result.late - result.lost - result.pipe,
+          late: result.late,
+          lost: result.lost,
+          transport: result.pipe + engine.pageDropped,
+        },
         restarts: result.restarts,
         repeatedFrames: result.repeated,
         cues: result.cues,

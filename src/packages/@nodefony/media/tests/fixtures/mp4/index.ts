@@ -33,6 +33,12 @@ export const MP4_FIXTURES: Readonly<Record<string, string | undefined>> = {
   "avc-aac-sidx.mp4": `${VIDEO} ${TONE} ${X264} -c:a aac -b:a 48k -movflags +frag_keyframe+empty_moov+default_base_moof+global_sidx+skip_trailer`,
   "avc-aac-noindex.mp4": `${VIDEO} ${TONE} ${X264} -c:a aac -b:a 48k -movflags +frag_keyframe+empty_moov+default_base_moof+skip_trailer`,
   "avc3-fragmented.mp4": `${VIDEO} ${X264} -tag:v avc3 -movflags +frag_keyframe+empty_moov`,
+  // La fin de la présentation (`IVideoTrack.endS`) : images B sans liste de
+  // montage, à 29,97 i/s, et une image qui commence après le son (un montage
+  // vide en tête, puis le segment).
+  "avc-noelst.mp4": `${VIDEO} ${X264} -use_editlist 0`,
+  "avc-2997.mp4": `-f lavfi -i testsrc2=s=160x120:r=30000/1001:d=1 ${X264}`,
+  "avc-aac-late.mp4": `-itsoffset 0.2 ${VIDEO} ${TONE} ${X264} -c:a aac -b:a 48k`,
   "hevc-hvc1.mp4": `${VIDEO} -c:v libx265 -preset ultrafast -x265-params log-level=error -tag:v hvc1 -pix_fmt yuv420p`,
   "hevc-hev1.mp4": `${VIDEO} -c:v libx265 -preset ultrafast -x265-params log-level=error -tag:v hev1 -pix_fmt yuv420p`,
   "av1.mp4": `${VIDEO} -c:v libsvtav1 -preset 12 -svtav1-params lp=1 -g 12 -pix_fmt yuv420p`,

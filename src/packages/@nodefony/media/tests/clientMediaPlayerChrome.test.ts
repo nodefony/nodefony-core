@@ -28,8 +28,8 @@ import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import type { LoadPolicy } from "hls.js";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { LIVE_PLAYLIST_POLICY } from "../livePolicy";
 import {
   CHROME_REQUIRED_ENV,
   findChrome,
@@ -76,6 +76,22 @@ interface ISnap {
   /** Création du lecteur, horloge de la page. */
   t0: number;
 }
+
+/**
+ * Une politique de relecture des manifestes d'un direct (`playlistLoadPolicy`
+ * de hls.js, niveaux ET pistes son) : les 503 d'une source qui redémarre sont
+ * réessayés, tenus ~15 s (0,5 + 1 + 2 + 4 + 4 + 4). hls.js ne réessaie pas un
+ * 404 (`retryForHttpStatus`, 1.7.4). Un exemple de réglage d'application,
+ * passé par `hlsConfig` : la lib n'en impose aucun.
+ */
+const LIVE_PLAYLIST_POLICY: LoadPolicy = {
+  default: {
+    maxTimeToFirstByteMs: 10_000,
+    maxLoadTimeMs: 20_000,
+    timeoutRetry: { maxNumRetry: 2, retryDelayMs: 0, maxRetryDelayMs: 0 },
+    errorRetry: { maxNumRetry: 6, retryDelayMs: 500, maxRetryDelayMs: 4000 },
+  },
+};
 
 /**
  * Le banc côté page : une `<video>` dans le document, un lecteur, ses
@@ -694,6 +710,19 @@ describe.skipIf(!runnable)(
       { timeout: 40_000 },
       async () => {
         const stallMs = 3000;
+        // La panne est armée AVANT la lecture, à partir du 2e segment : le
+        // lecteur n'a jamais plus d'un segment (2 s) en tampon. Armée après la
+        // première image, elle laissait jouer jusqu'à 10 s de tampon sous
+        // charge — assez pour que Chrome sans écran, qui cessait alors de
+        // présenter les images, fasse parler la règle « le temps avance sans
+        // image » (`no-picture`, même seuil) avant `stalled`. Ici, ce temps
+        // sans image est borné à 2 s < `stallMs`.
+        if (bench !== null)
+          bench.fault = {
+            kind: "hang",
+            until: performance.now() + 60_000,
+            fromSegment: 1,
+          };
         await start({
           source: { url: url("/vod/master.m3u8"), live: false },
           stallMs,
@@ -719,8 +748,6 @@ describe.skipIf(!runnable)(
           },
         });
         await until("première image", (x) => x.firstFrameMs !== null, 5000);
-        if (bench !== null)
-          bench.fault = { kind: "hang", until: performance.now() + 60_000 };
         const s = await until(
           "`stalled`",
           (x) =>

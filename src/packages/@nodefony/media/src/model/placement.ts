@@ -10,7 +10,6 @@
  * devant, positif à droite (`model/spatial.ts`).
  */
 import {
-  HRTF_MIN_ELEVATION,
   REFERENCE_DISTANCE_M,
   SpatialError,
   isPlaneSpeaker,
@@ -120,7 +119,7 @@ export function placementGeometry(
   const { minDistance, maxDistance } = placementLimits(options);
   const edge = Math.max(0, side / 2 - puck - font * 0.4);
   const head = side * 0.062;
-  if (backdrop === "hrtf") {
+  if (backdrop === "binaural") {
     const metre = edge / maxDistance;
     return {
       backdrop,
@@ -165,7 +164,7 @@ export function placementGeometry(
 /** Rayon, en px, où se dessine une source à `distance` m (borné à la fenêtre). */
 export function radiusOf(geo: IPlacementGeometry, distance: number): number {
   const d = Number.isFinite(distance) ? distance : REFERENCE_DISTANCE_M;
-  if (geo.backdrop === "hrtf")
+  if (geo.backdrop === "binaural")
     return clamp(d * geo.metre, geo.minDistance * geo.metre, geo.edge);
   return clamp(
     geo.ring + Math.max(0, d - REFERENCE_DISTANCE_M) * geo.metre,
@@ -233,7 +232,7 @@ export function distanceAt(
   const r = Math.hypot(x - geo.cx, y - geo.cy);
   const metre = geo.metre > 0 ? geo.metre : 1;
   const d =
-    geo.backdrop === "hrtf"
+    geo.backdrop === "binaural"
       ? r / metre
       : REFERENCE_DISTANCE_M + Math.max(0, r - geo.ring) / metre;
   return clamp(d, geo.minDistance, geo.maxDistance);
@@ -506,13 +505,13 @@ export interface IPlacementPatch {
   readonly distance?: number;
 }
 
-/** Bornes de la hauteur réglable : celles de la base HRTF (−45° … +90°). */
-export const PLACEMENT_MIN_ELEVATION = HRTF_MIN_ELEVATION;
+/** Bornes de la hauteur réglable : toute la sphère (le décodeur binaural de D22 la rend entière). */
+export const PLACEMENT_MIN_ELEVATION = -90;
 export const PLACEMENT_MAX_ELEVATION = 90;
 
 /** La hauteur se règle-t-elle dans ce fond ? Au casque seulement : ailleurs, elle est grisée et GARDÉE. */
 export const elevationActive = (backdrop: PlacementBackdrop): boolean =>
-  backdrop === "hrtf";
+  backdrop === "binaural";
 
 /** Le multiple de `step` suivant (sens +1) ou précédent (−1) : les pas tombent sur la grille. */
 function snapStep(value: number, step: number, sign: 1 | -1): number {
@@ -552,7 +551,7 @@ function towards(
  * (`previous`, `next`, à l'appelant), une hauteur grisée, une borne atteinte.
  * L'azimut tourne en rond (en stéréo : replié d'abord sur l'arc avant
  * ({@link foldFront}), puis borné à ±90°) ; la distance reste dans
- * `[minDistance, maxDistance]`, la hauteur dans −45° … +90°. `front` ne
+ * `[minDistance, maxDistance]`, la hauteur dans −90° … +90° (D22). `front` ne
  * touche que l'azimut : la distance et la hauteur (peut-être grisée) restent.
  * Pas invalides : {@link SpatialError} `option` ({@link placementSteps}).
  */

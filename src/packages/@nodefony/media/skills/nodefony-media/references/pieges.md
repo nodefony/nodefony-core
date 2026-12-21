@@ -8,6 +8,18 @@
     `channels` si `destination.maxChannelCount` ne suffit pas — jamais un repli silencieux. Lire
     `maxChannelCount` d'abord : il vaut ce que le système déclare pour la sortie (un ampli en HDMI
     compris).
+  - **Le binaural est pour un casque, et c'est le mode du master** : `listen({ mode: "binaural" })`
+    rend tout le master pour deux oreilles. Envoyé aux haut-parleurs d'une salle, il sonne coloré
+    et sans effet ; le dire à l'écran (l'application de référence affiche « CASQUE SEULEMENT »
+    sur le master). Auxiliaires, N-1, solo, flux et enregistrement restent en stéréo.
+  - **Le décodeur se charge à la demande** : `await import("…/web/spatial/ku100")` au premier
+    passage au casque, jamais au démarrage (17,3 Ko gzip). Un échec de chargement : rester dans le
+    mode en cours et le dire ; `listen` sans `decoder` ni décodeur en service lève
+    `SpatialError` `option` sans rien changer.
+  - **Rien de non linéaire sur le bus casque** : ses 18 canaux ne sont pas des haut-parleurs. Un
+    compresseur, un limiteur, un vumètre de sonie se posent sur `masterOutput` (après le
+    décodeur), jamais sur `master.output`. Ne pas renvoyer un même signal par le direct ET par
+    une voix placée : 1,27 ms d'écart, un peigne vers 394 Hz.
   - **Au-delà du 5.1, le navigateur ne sait pas mélanger** : les bus multicanaux sont en
     `channelInterpretation = "discrete"`. Ne pas brancher un nœud à soi entre deux sans le
     régler pareil.
@@ -43,6 +55,12 @@ signe)`, jamais `stepPlacement` puis `place` à la main — sans quoi ni rond po
     (mesuré le 2026-12-11). Le PCM n'a rien à décompresser : convertir ses octets soi-même.
   - **Chrome lit le FLAC, il ne l'écrit pas** : `AudioEncoder` refuse `flac` (mesuré, 44,1 à
     96 kHz). Le décodage, lui, est sans perte en 2, 6 et 8 canaux, 16 et 24 bits.
+  - **La fin d'un fichier n'est pas sa durée** : `duration` est celle du film (`mvhd`) ; la
+    dernière image finit à `end` (la dernière MONTRÉE plus sa durée, pas la dernière décodée :
+    images B), et le son le plus long arrête l'horloge. Replier sur `durationTicks − startTicks`
+    tombe 2 images trop tôt sur un fragmenté de ffmpeg (aucun `elst`) ou un montage de deux
+    entrées (mesuré le 2026-12-20). Une sortie calée se pose sur `contextTimeAt(end)`, qui vaut NaN
+    pendant un saut : l'état dit encore `playing` alors que l'horloge du fichier ne court pas.
   - **L'amorçage n'est pas appliqué** : `track.delay.primingFrames` (Opus, AAC) est rendu, à
     l'appelant de jeter ces trames — sinon le son est décalé et commence par un clic.
   - **L'ordre des canaux est celui du fichier** (`track.channelOrder`), jamais réordonné : un
@@ -107,6 +125,14 @@ signe)`, jamais `stepPlacement` puis `place` à la main — sans quoi ni rond po
     (W3C WebCodecs §9.4.2 le permet ; Safari la respecte, points inchangés) — après : 25
     images/s au Worker, accusé en 2 ms, 0 sautée, image pleine.
 - **Mélangeur d'images** (`references/api.md`, `nodefony/media/web/mixer`) :
+  - **Safari dit « tainted » une `<video>` dont le flux n'a pas encore d'image** : `srcObject`
+    posé, `readyState` 0 → `new VideoFrame(video)` lève `SecurityError` (« Video element is
+    tainted »), là où la norme veut `InvalidStateError` (WebCodecs §9.4.2 : l'utilisabilité, étape
+    1, AVANT l'origine, étape 2). Sans flux : `InvalidStateError` ; une fois l'image là : rien
+    (Safari 27.2, mesuré le 2026-12-17). `fromTrack` (webcam, partage d'écran) crée sa `<video>`
+    et la confie aussitôt : elle était refusée en `origin`, et l'application perdait TOUT le
+    master image. Remède : aucun jugement d'origine tant que `readyState < HAVE_CURRENT_DATA` ;
+    et côté application, une source refusée est dite sans fermer le mélangeur.
   - **Safari tue la page qui encode une image enveloppée deux fois à des dates différentes** :
     une image d'une `<video>`, `new VideoFrame(f, { timestamp: t1 })` puis `new VideoFrame(…, {
 timestamp: t2 })` avec `t2 ≠ t1` (même d'1 µs), puis `VideoEncoder.encode()` → le processus de
@@ -126,3 +152,101 @@ timestamp: t2 })` avec `t2 ≠ t1` (même d'1 µs), puis `VideoEncoder.encode()`
   - **Mesurer** sans la barre de développement de Nodefony (elle anime un fond sans fin : le fil
     GPU triple) et sans autre navigateur ouvert sur une page animée (le GPU est partagé) —
     `consoleTake.mjs --no-debugbar --trace 4`.
+  - **L'état n'arrive PAS à chaque image** (ADR D18, critère 7) : un AUTO, un fondu au noir
+    n'envoient que leur départ et leur fin. `state.position` et `state.black` sont ceux de
+    l'instant de l'état — lus tels quels pendant un AUTO, un levier reste figé au départ et un
+    compteur ne bouge pas. Maintenant : `positionAt(state, mixer.now())`,
+    `blackAt(state, mixer.now())` ; `mixer.tally`, `share`, `afvGain` lisent déjà à
+    `now()`. Au repos, `black` vaut exactement 0 ou 1 (l'état d'arrivée).
+  - **Un AUTO à la position 0 est déjà une transition** : son état de départ porte
+    `position = 0` (ou `autoFrom`). Tester `position > 0` seul rate tout l'AUTO jusqu'à la
+    prise (témoin, « A → B », source « seule à l'antenne », image voulue d'une source).
+    Tester `state.auto` (ou `!Number.isNaN(state.autoSince)` sur une vue) ET `position`.
+  - **Les instants de l'état sont sur l'horloge des gestes**, pas sur `performance.now()`,
+    `Date.now()` ni `currentTime` : le temps de régie une fois `clock` reçu, l'horloge du
+    système avant. Toujours `mixer.now()` ; vers le contexte audio : régie − `offset`
+    (`IRegie`). Un `IFollowSource` écrit à la main doit donner ce `now()`.
+  - **Animer un pupitre** (T-bar, voyants, compte à rebours) : en CSS, à partir de l'état
+    reçu — jamais `requestAnimationFrame` ni un état réactif mis à jour à chaque image. Une
+    `@keyframes` sur toute la course, `animation-delay` NÉGATIF calculé à `now()`, et
+    l'élément REMONTÉ à chaque état reçu (un `{#key}` sur l'objet calculé) : changer le délai
+    d'une animation qui tourne la décale (son départ ne bouge pas : le temps compte deux fois),
+    et une `transition` ne joue pas au montage (un onglet ouvert pendant un AUTO). Le levier
+    en `transform` (unités `cqh` de sa fente), joué par le compositeur ; un compte à rebours
+    par `@property --left <integer>` animé et `counter()` / `mod()` (vérifié Chrome 159 ;
+    Safari à vérifier). Modèle : `ConsoleMasterImage.svelte` de l'application d'origine.
+  - **Une tranche menée par `followImage` ne se règle pas à la main** : `channel.afv(g)` posé
+    par l'application est ignoré du suivi (il ne renvoie que ce qui change pour LUI) et le
+    gain reste faux jusqu'au geste suivant. Passer par `follow.set(id, false)` (le son revient
+    à 1), puis la régler. Le fader, lui, n'est jamais touché par le suivi.
+  - **Deux gestes à moins de 10 ms l'un de l'autre** marquent le son : la rampe d'une coupe
+    (τ = 10 ms) interrompue tôt laisse une marche jusqu'à 0,16 (banc `afvChrome.mts`) ; à
+    plus d'une image d'écart, 0,03 au plus. Aucune régie ne le fait ; un script de test, si.
+  - **`VideoDecoder.decodeQueueSize` ne borne rien dans Chrome** : il reste à 0, le décodeur
+    prend tout ce qu'on lui donne et garde des images pour les réordonner (mesuré, Chrome 159).
+    Borner un tampon d'images décodées sur lui le fait déborder — et « la plus ancienne cède »
+    jette alors la prochaine image due (une image sautée toutes les 70 environ). Compter soi-même
+    ce qui est entré et pas encore rendu (`web/container/video.ts`).
+  - **Une image « donnée à son instant » par un minuteur de page arrive APRÈS le tic de sa
+    case** (minuteur en retard de 0,6 ms en médiane, 11 ms au pire, puis un message) : pendant
+    une transition, la case dessine l'image d'avant. Une source qui connaît ses images d'avance
+    les DONNE d'avance, avec l'instant du contexte audio (`push(frame, at, contextS)`) ; le
+    mélangeur les garde. Ne jamais corriger cela par une case de marge ou un seuil.
+  - **Passer les QUATRE nombres d'`onLine` à `mixer.clock`** : sans `offset`, l'image d'un
+    fichier retombe sur sa date (un relevé d'horloge), plus sur l'instant de son son.
+  - **Comparer deux instants de régie** : jamais avec `===` ni 1 µs de jeu — un instant né d'un
+    compte d'échantillons est arrondi à 20,8 µs (48 kHz). `INSTANT_EPS` (0,1 ms, `switcher`),
+    le même partout : deux tolérances différentes font une course à la frontière.
+  - **Un fichier calé à mi-case de la régie** (lancé à un instant quelconque) : au départ d'un
+    AUTO la sortie passe de sa grille aux cases de la régie — une image répétée, une fois ; une
+    prise calée sur sa fin tombe à la case suivante (une demi-case). C'est la conception (ADR
+    D18, « Deux grilles »). LANCER part sur une case : rien de tel.
+  - **Une image qui doit tomber sur UNE case ne se pousse pas sur un minuteur** (le flash d'une
+    amorce, un carton à l'heure) : un minuteur du Worker a sa gigue, un message entre fils aussi.
+    La donner d'AVANCE avec son instant de régie — le mélangeur la sert à sa case
+    (`countdownSource` le fait ; une source à soi : `push(frame, at, contextS)`).
+  - **« La source existe » n'est pas « la source donnera une image »** : avant d'armer une coupe
+    vers une source (un décompte), vérifier qu'elle a DONNÉ une image (`stats().received[id]`)
+    et qu'elle n'est pas dite figée (`fault(id)`). Une webcam qui ne démarre pas existe.
+  - **Un geste à la main déborde TOUS les gestes armés** (`overridden`) : un rendez-vous qui
+    doit tenir (un décompte pendant que le direct continue) se réarme à cette fin-là — et pas
+    à `void` (un refus qui reviendrait bouclerait).
+  - **Un minuteur ne connaît pas le temps de régie** : `setTimeout` compte sur l'horloge du
+    système, un instant de régie sur celle du son — elles s'écartent (et Safari rappelle un
+    minuteur jusqu'à 1 ms trop tôt). Un minuteur qui doit agir « à partir de tel instant de
+    régie » relit `now()` à son rappel et, en avance, attend le reste. Sinon l'action est
+    sautée sans bruit (mesuré : un fichier jamais préroulé, 2 à 3 passages sur 5 sous Safari).
+  - **Un `AudioBufferSourceNode` ne part qu'une fois** : un blip par décompte, c'est un nœud
+    par décompte (le tampon, lui, est fait une fois). L'annuler : `stop()` avant son départ.
+- **Appareils de capture, changement en direct** (`references/api.md` « Changer de micro ou de
+  caméra en direct », `…/web/engine/Devices.ts`, `AudioGraph.replaceInput`) :
+  - **Safari ne tient qu'UNE capture par type** : ouvrir un 2ᵉ micro termine ou coupe le premier
+    — celui qui est à l'antenne (WebKit bugs 179964, 235713, 180748). `exclusiveCapture()` le
+    dit : n'y ouvrir aucun candidat (ni vumètre, ni écoute), prendre directement — le son se
+    coupe un instant. Ne pas en faire un `if (Safari)` dans l'application : la lib décide.
+  - **Ouvrir un micro Bluetooth dégrade le casque** : il passe en profil mains libres (16 kHz ou
+    moins, `inputQuality().telephone`), son écoute comprise. Jamais d'ouverture d'office pour un
+    vumètre : à la demande (« Tester »). `bluetooth` vient du nom (indice de Chrome, aucune
+    norme) : un faux négatif est possible, `telephone` se lit sur la piste une fois ouverte.
+  - **Chrome ouvre `"default"`** quand on demande l'appareil par défaut : `getSettings().deviceId`
+    vaut `"default"`, que les listes de la lib ne montrent pas (pseudo-appareil). Retrouver
+    l'appareil réel par `deviceOf(piste, devices)` (même `groupId`, Media Capture §9.3) ;
+    introuvable : montrer la piste elle-même, pas « aucun micro ».
+  - **Sans permission, les listes sont vides ou anonymes** (`hidden`, §9.2.2) : Chrome cache les
+    appareils eux-mêmes. Ne pas en conclure qu'il n'y a pas de caméra.
+  - **Arrêter l'ancienne entrée APRÈS `await replaceInput()`** : avant, le fondu part d'un silence
+    (un trou de 30 ms). Le fondu en temps réel est rendu sur la date du contexte, la promesse
+    tombe une fois la nouvelle entrée branchée en direct et les gains retirés.
+  - **`stop()` ne déclenche pas `ended`** (Media Capture §4.3.1.2) : un écouteur `ended` posé sur
+    l'ancienne piste ne se déclenchera donc pas au changement — mais il la retient. Le retirer
+    (`removeEventListener`) avant `stop()` ; le poser sur la nouvelle.
+  - **Hors ligne, `replaceInput` laisse ses deux gains** (à 0 et 1 au bout du fondu) : il n'y a pas
+    d'horloge murale pour les retirer. Sans effet sur le son ; ne pas compter les nœuds d'un rendu
+    hors ligne après un changement.
+  - **`audition` passe par le solo** : en `setSoloRoute("speakers")`, la régie quitte le master le
+    temps de l'écoute, comme un PFL. Pour écouter un candidat sans priver la salle : solo
+    `separate` et une sortie casque.
+  - **Un candidat écouté puis pris** : `audition(null)` d'abord, puis `replaceInput` avec le MÊME
+    flux (pas de réouverture : un 2ᵉ `getUserMedia` du même appareil est un 2ᵉ capteur sous
+    certains systèmes). Le flux change de propriétaire : celui qui ferme le dialogue ne l'arrête
+    plus.

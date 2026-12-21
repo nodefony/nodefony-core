@@ -4,8 +4,10 @@
  * sont en ms depuis l'époque Unix (`performance.timeOrigin + now()`), seule
  * horloge que la page et le Worker partagent.
  */
-import type { ISwitcherState, ITake } from "../../switcher/switcher";
+import type { IArmedEnd, ISwitcherState, ITake } from "../../switcher/switcher";
+import type { Fault } from "../../switcher/watchdog";
 import type { IMixerCoreOptions, IMixerCoreStats, MixerGesture } from "./core";
+import type { IGeneratedImage } from "./generated";
 
 /** Ce que le mélangeur a fait : le cœur, et le coût de ses images (ms, médianes). */
 export interface IMixerStats extends IMixerCoreStats {
@@ -37,8 +39,16 @@ export type ToMixer =
       /** Le canvas est celui de la page, qui MONTRE l'antenne. */
       readonly shown: boolean;
     }
-  | { readonly t: "add"; readonly id: string }
+  | { readonly t: "add"; readonly id: string; readonly watched: boolean }
+  /** L'écran PRÊT : un canvas de la page transféré, ou `null` (débranché). */
+  | { readonly t: "preview"; readonly canvas: OffscreenCanvas | null }
   | { readonly t: "remove"; readonly id: string }
+  /** L'image générée d'une source (la mire, D19), faite par le Worker ; `null` : plus d'image générée. */
+  | {
+      readonly t: "generate";
+      readonly id: string;
+      readonly image: IGeneratedImage | null;
+    }
   | {
       readonly t: "frame";
       readonly id: string;
@@ -46,6 +56,8 @@ export type ToMixer =
       readonly at: number;
       /** Envoyée à (ms, époque) : le trajet de la page au cœur. */
       readonly sent: number;
+      /** Une image datée d'avance (`IMixerCore.frame`) : son instant de régie (s), ou NaN. */
+      readonly when: number | undefined;
     }
   | {
       readonly t: "gesture";
@@ -53,10 +65,28 @@ export type ToMixer =
       readonly gesture: MixerGesture;
     }
   | { readonly t: "stats"; readonly n: number }
+  /** La droite du temps de régie (`IMixerCore.clock`), `at` en ms d'époque. */
+  | {
+      readonly t: "clock";
+      readonly at: number;
+      readonly regieS: number;
+      readonly rate: number;
+    }
   /** La page lit-elle les images de sortie ? Sinon, aucune n'est tirée du canvas. */
-  | { readonly t: "want"; readonly on: boolean }
+  | {
+      readonly t: "want";
+      readonly on: boolean;
+      readonly repeats: boolean;
+      /** Un abonné de plus : il reçoit l'image tenue (`renew`). */
+      readonly joined?: boolean;
+    }
   /** Un canal direct vers un autre fil (`output.pipe`), désigné par `n`. */
-  | { readonly t: "pipe"; readonly n: number; readonly port: MessagePort }
+  | {
+      readonly t: "pipe";
+      readonly n: number;
+      readonly port: MessagePort;
+      readonly repeats: boolean;
+    }
   | { readonly t: "unpipe"; readonly n: number }
   | { readonly t: "stop" };
 
@@ -65,6 +95,8 @@ export type FromMixer =
   | { readonly t: "refused"; readonly reason: string }
   | { readonly t: "state"; readonly state: ISwitcherState }
   | { readonly t: "take"; readonly take: ITake }
+  /** La fin d'un geste armé (ADR D18). */
+  | { readonly t: "armed"; readonly e: IArmedEnd }
   | { readonly t: "done"; readonly n: number; readonly ok: boolean }
   /** Une image de source est arrivée au cœur (la page en tient le compte en route). */
   | { readonly t: "took"; readonly id: string }
@@ -74,7 +106,17 @@ export type FromMixer =
       /** `pageDropped` est compté dans la page. */
       readonly stats: Omit<IMixerStats, "pageDropped">;
     }
-  | { readonly t: "output"; readonly frame: VideoFrame; readonly at: number };
+  | {
+      readonly t: "output";
+      readonly frame: VideoFrame;
+      readonly at: number;
+      /** Une case comblée : aux abonnés qui veulent les répétitions. */
+      readonly repeat: boolean;
+    }
+  /** Une source surveillée entre en défaut, ou en sort. */
+  | { readonly t: "fault"; readonly id: string; readonly fault: Fault }
+  /** L'écran PRÊT a-t-il pu être branché ? */
+  | { readonly t: "previewed"; readonly ok: boolean };
 
 /** Un message à étiquette `t` (le seul contrôle : il vient de notre propre fil). */
 // oxlint-disable-next-line typescript/no-unnecessary-type-parameters -- `T` dit l'union à laquelle le message est rendu

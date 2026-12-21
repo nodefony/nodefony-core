@@ -451,6 +451,13 @@ export interface IEntryPlan {
   /** `true` : lisible (après réécriture) ; `false` : non ; `null` : groupe incomplet. */
   verdict: boolean | null;
   patches: IBitPatch[];
+  /**
+   * Tranches des images à retirer de l'entrée (la vue de chaque NAL) : des
+   * images qui ne servent de référence à aucune autre (`nal_ref_idc` 0) et
+   * dont la liste de références dépasse les images présentes à l'entrée —
+   * les images B de tête d'un GOP ouvert, qui visent le groupe précédent.
+   */
+  drops: Uint8Array[];
 }
 
 /**
@@ -563,7 +570,10 @@ function playEntry(nals: readonly INal[], patch: boolean): IEntryPlan {
   const sps = new Map<number, ISps>();
   const pps = new Map<number, IPps>();
   const patches: IBitPatch[] = [];
-  const no = (): IEntryPlan => ({ verdict: false, patches: [] });
+  const drops: Uint8Array[] = [];
+  /** L'image en cours est retirée : ses autres tranches aussi. */
+  let dropping = false;
+  const no = (): IEntryPlan => ({ verdict: false, patches: [], drops: [] });
   /** `frame_num` des images de référence à court terme, de la plus ancienne à la plus récente. */
   let refs: number[] = [];
   let entered = false;
@@ -585,6 +595,10 @@ function playEntry(nals: readonly INal[], patch: boolean): IEntryPlan {
       const m = readSliceMarking(n.data, pps, sps);
       if (m === null) continue;
       if (m.firstMb !== 0) {
+        if (dropping) {
+          drops.push(n.data);
+          continue;
+        }
         // Autre tranche de la même image : même marquage, même réécriture.
         if (fix === null) continue;
         const from = m.mmco.at(0)?.from ?? 0;
@@ -594,6 +608,7 @@ function playEntry(nals: readonly INal[], patch: boolean): IEntryPlan {
         continue;
       }
       fix = null;
+      dropping = false;
       const s = sps.get(pps.get(readPpsId(n.data))?.spsId ?? -1);
       if (s === undefined) continue;
       const refWindow = Math.max(1, s.maxRefFrames);
@@ -610,13 +625,26 @@ function playEntry(nals: readonly INal[], patch: boolean): IEntryPlan {
         // pas l'image clé suivante.
         !(m.field && refs.at(-1) === m.frameNum)
       ) {
-        return { verdict: true, patches }; // image clé suivante : tout le groupe est lisible
+        return { verdict: true, patches, drops }; // image clé suivante : tout le groupe est lisible
       }
       // Listes de références plus longues que les images présentes : ffmpeg
-      // complète (« Missing reference picture »), Chrome refuse.
-      if (m.sliceType !== I && m.sliceType !== SI) {
-        if (m.l0 > refs.length) return no();
-        if (m.sliceType === B && m.l1 > refs.length) return no();
+      // complète (« Missing reference picture »), Chrome refuse — même en
+      // décodage logiciel, même ses MMCO réécrites (mesuré le 2026-12-20).
+      if (
+        m.sliceType !== I &&
+        m.sliceType !== SI &&
+        (m.l0 > refs.length || (m.sliceType === B && m.l1 > refs.length))
+      ) {
+        // Une image qui ne sert de référence à aucune autre (`nal_ref_idc`
+        // 0 : « non-reference picture », ISO/IEC 14496-10 §3 et §7.4.1) se
+        // retire sans rien changer au décodage des suivantes : c'est la B de
+        // tête d'un GOP ouvert, qui vise le groupe d'avant l'entrée. Ses
+        // autres tranches (`fix` nul) sont ignorées ici, et retirées avec
+        // elle (cf `prepareEntry`).
+        if (!patch || ((n.data.at(0) ?? 0) & 0x60) !== 0) return no();
+        drops.push(n.data);
+        dropping = true;
+        continue;
       }
       const max = 2 ** s.frameNumBits;
       const wrap = (f: number) => (f > m.frameNum ? f - max : f);
@@ -648,7 +676,7 @@ function playEntry(nals: readonly INal[], patch: boolean): IEntryPlan {
       return no();
     }
   }
-  return { verdict: null, patches };
+  return { verdict: null, patches, drops };
 }
 
 /**

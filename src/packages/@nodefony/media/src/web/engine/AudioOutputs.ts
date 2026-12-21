@@ -29,6 +29,7 @@
  * Rien n'est lu au chargement du module : le DOM n'est touché qu'à l'appel.
  */
 import type { IInlet } from "./AudioGraph";
+import { deviceEntry } from "./deviceEntry";
 
 /** L'appareil par défaut du système (valeur `""` de la spécification). */
 export const DEFAULT_DEVICE = "";
@@ -39,6 +40,11 @@ export interface IOutputDevice {
   readonly id: string;
   /** Nom affiché ; « Entrée n » / « Sortie n » si le navigateur le tait. */
   readonly label: string;
+  /**
+   * Le même appareil physique (W3C Media Capture §9.3, `groupId`) : le micro
+   * d'une webcam, l'entrée et la sortie d'un casque. Absent si le navigateur le tait.
+   */
+  readonly groupId?: string;
 }
 
 /** Le sens d'un appareil audio. */
@@ -58,6 +64,7 @@ export interface IDeviceInfo {
   readonly deviceId: string;
   readonly kind: string;
   readonly label: string;
+  readonly groupId?: string;
 }
 
 /** Une piste ouverte le temps de l'accès au micro. */
@@ -127,10 +134,9 @@ export async function listAudioDevices(
   const fallback = kind === "audioinput" ? "Entrée" : "Sortie";
   const byDefault = all.find((d) => d.deviceId === "default")?.label ?? "";
   return {
-    devices: real.map((d, i) => ({
-      id: d.deviceId,
-      label: d.label === "" ? `${fallback} ${String(i + 1)}` : d.label,
-    })),
+    devices: real.map((d, i) =>
+      deviceEntry(d, d.label === "" ? `${fallback} ${String(i + 1)}` : d.label),
+    ),
     hidden: all.some((d) => d.deviceId === DEFAULT_DEVICE),
     defaultLabel: byDefault.replace(DEFAULT_PREFIX, ""),
   };

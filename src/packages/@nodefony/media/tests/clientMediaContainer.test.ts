@@ -117,6 +117,26 @@ function* blocks(
 }
 
 describe("source de console — le processeur, sur un faux contexte", () => {
+  it("un départ daté (`play` avec `at`) part à L'ÉCHANTILLON, au milieu d'un quantum : le premier échantillon du fichier sort à la trame `at`, le compteur y vaut 0", () => {
+    for (const at of [1000, 1024, 1087, 1151]) {
+      const b = processor([{ channels: 1, rate: RATE, capacity: RATE }]);
+      const d = new Float32Array(RATE / 2).fill(0.5);
+      b.send({ t: "data", k: 0, at: 0, d, e: 0 });
+      b.send({ t: "play", at });
+      b.render(128 * 12);
+      const out = b.channel(0);
+      // Rien avant ; dès `at`, le signal (le gain monte : non nul tout de suite après).
+      expect(out.slice(0, at).every((v) => v === 0)).toBe(true);
+      expect(out.findIndex((v) => v !== 0) - at).toBeLessThanOrEqual(1);
+      // L'ancre dite à la page : la trame 0 du fichier est la trame `at` du contexte.
+      const anchor = b.posted.findLast(
+        (m) => typeof m.n === "number" && m.run === true,
+      );
+      expect(anchor).toBeDefined();
+      expect(Number(anchor?.at) - Number(anchor?.n)).toBe(at);
+    }
+  });
+
   it("UN compteur commun : quatre pistes à 48 / 44,1 / 96 / 22,05 kHz, une impulsion au même instant de chacune → la même trame de sortie", () => {
     const rates = [48_000, 44_100, 96_000, 22_050];
     const b = processor(

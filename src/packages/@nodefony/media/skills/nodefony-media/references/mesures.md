@@ -135,6 +135,73 @@ de pixels, le coût d'un mélange hors GPU, où dessiner (Worker ou page), le d�
 selon la source, le canal entre Workers, les vumètres, et la reproduction du bogue WebKit
 #335907.
 
+### L'horloge à l'image près : le banc `calee`
+
+Mesuré le 2026-12-20 (Mac Intel, Chrome 159), relevés dans l'ADR D18, « Amendement du
+2026-12-20 — l'image d'un fichier sur les cases de la régie ».
+
+```sh
+node frontend/src/tests/benches/mixer/run.mjs calee \
+  --q "mode=sortie&phase=0,mode=sortie&phase=0.5,mode=lancer&phase=0,mode=lancer&phase=0.5"
+```
+
+- **Un fichier qui porte son numéro d'image** (20 pavés : 10 bits et leur complément, un pavé
+  mêlé ne se lit pas de travers), généré par le lanceur ; la cible est un gris uni. Chaque image
+  de SORTIE est relue : on sait laquelle est sortie à quelle case, pas seulement combien.
+- **Le critère est strict** : du départ à la prise, chaque image une fois et dans l'ordre ; la
+  dernière vue ; la cible seule à la première case qui atteint la fin, pas avant ; LANCER :
+  l'image 0 à la case de la coupe, puis 25 cases de suite. Aucun seuil de tolérance sur les
+  images ; 1 ms sur la lecture d'un instant (la droite de la page contre celle du Worker).
+- **Le seuil de lecture compte** : à la dernière case d'un AUTO d'une seconde, la source
+  sortante ne pèse plus que 4 % (2 % à mi-case) — 9 puis 4 niveaux d'écart entre pavés. Un seuil
+  « image unie » trop large la prend pour la cible et accuse l'horloge à tort.
+- **Deux phases** : le fichier calé sur les cases de la régie, et à mi-case (le pire : toute
+  comparaison d'instants y est au rasoir). Un défaut qui n'apparaît qu'une fois sur cinq est une
+  course : le rejouer 5 fois au moins, la charge notée.
+- **La sonde** (`&sonde=1`) : ce que le décodeur rend, ce que la source donne (date, avance,
+  instant de régie lu par la date et par le son), ce qui sort, et les compteurs du mélangeur.
+  C'est elle qui a montré les images jamais données (toujours les mêmes numéros) : une perte
+  reproductible n'est pas du bruit.
+- **Avant / après** d'un changement d'horloge : rejouer aussi `run.mjs mixer` et
+  `run.mjs horloge --q "s=60"`, plusieurs fois des deux côtés — la latence du banc `mixer` a deux
+  régimes (0,6 et 1,8 ms de médiane) selon la phase des vidéos : un seul passage de chaque côté
+  fait croire à une régression.
+
+### Un décompte à l'image près, un repère image/son dans une prise : `decompte`, `synchro`
+
+Mesurés le 2026-12-21 (Mac Intel, Chrome 159 et Safari 27.2), relevés dans l'ADR
+D19, « Amendement du 2026-12-21 ».
+
+```sh
+node frontend/src/tests/benches/mixer/run.mjs decompte --fois 5
+node frontend/src/tests/benches/mixer/run.mjs synchro --fois 5
+```
+
+- **`--fois <n>`** rejoue la suite des variantes et rend un bilan (verts sur total, la charge au
+  départ et à la fin) : un banc ne se croit qu'identique d'un passage à l'autre. **Un rouge
+  « sous charge » se rejoue, mais ne s'excuse pas** : celui de `decompte` (un sur 35, charge 21)
+  était un vrai défaut, que Safari a montré une fois sur deux au calme. Ce que le lanceur relit dans un fichier déposé
+  compte dans le verdict.
+- **`decompte`** relit chaque image de sortie comme `calee` (`reads.ts`) : la case du 0 montre
+  la cible (l'image 0 d'un fichier, puis une de plus par case), la précédente l'antenne d'avant.
+  Les cas « rien ne doit partir » (source jamais prête, perdue avant le 0) se jugent sur
+  l'absence : aucune prise, aucun geste armé au 0, l'antenne inchangée de bout en bout.
+- **`synchro`** enregistre une amorce entière et la relit par ffmpeg. L'image : la date de
+  chaque image (`ffprobe`, `pts_time`) et sa luminance moyenne — le flash est la seule
+  au-dessus de Y 200, elle dure une case, le noir la suit. Le son : le début du blip par DEUX
+  estimateurs qui doivent s'accorder (le filtre adapté en quadrature — la position où un 1 kHz
+  d'une case ressemble le plus au signal ; le premier échantillon au-dessus de la demi-crête,
+  moins les 83 µs qu'un sinus met à l'atteindre). Un seul estimateur ne dit pas s'il se trompe.
+- **Dater un échantillon d'une prise AAC** : le premier échantillon décodé n'est PAS à 0 —
+  l'amorce du codeur (2 112 échantillons) est retirée par la liste de montage, le reste tombe à
+  1 à 2 ms. Lire la date de la première image de son décodée (`ffprobe -show_entries
+frame=pts_time`) et compter depuis elle ; `aresample=first_pts=0` ne comble pas ce début
+  (mesuré : 2 ms d'erreur, prise pour une avance du son).
+- **Le niveau d'une voie** : `pan=mono|c0=c0`, pas `-ac 1` — le mélange en mono de deux voies
+  identiques a lu −15 dBFS pour un blip à −18.
+- **Annulée, la prise ne doit contenir ni flash ni blip** : l'absence se mesure aussi (aucune
+  image au-dessus de Y 200, crête du son sous −60 dBFS).
+
 ## Prouver sous Node et au navigateur
 
 Détail du § 7 du `SKILL.md`.
@@ -179,7 +246,14 @@ Détail du § 7 du `SKILL.md`.
   - **sans écran ≠ cible** : Chrome sans écran décode en logiciel, dessine sur le processeur, a
     parfois une horloge audio figée et une sortie muette ; le vrai Chrome essaie le décodeur
     matériel puis le logiciel. Un refus de décodage se juge dans le vrai navigateur, par
-    `chrome://media-internals` (ou DevTools, onglet Media), seul juge.
+    `chrome://media-internals` (ou DevTools, onglet Media), seul juge ;
+  - **un banc « hls.js nu » ne disculpe pas la lib** : sans le relais du serveur, il n'a pas la
+    réparation du segment d'entrée (`prepareEntry`) — il ne lit pas le même flux. Le refus d'un
+    direct se rejoue sur ses segments capturés (même relais, même entrée), à chaque segment
+    pris comme entrée, avant d'accuser le décodeur du navigateur ;
+  - **les Chrome de banc gonflent `coreaudiod`** sur macOS (115 % de processeur mesuré après
+    une série de bancs) et faussent la mesure suivante : le relever avec la charge (ps) ; seul
+    `sudo killall coreaudiod` le remet (à demander à la personne).
 
 ## Juger une prise faite sur la machine réelle
 

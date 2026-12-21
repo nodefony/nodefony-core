@@ -32,7 +32,13 @@ const COMPILE = { timeout: 60_000 };
  *     strictes que celles d'une application.
  */
 const MEDIA = path.join(import.meta.dirname, "..", "client", "media");
-const ISOMORPHIC = ["model", "format", path.join("web", "testing"), "switcher"];
+const ISOMORPHIC = [
+  "model",
+  "format",
+  path.join("web", "testing"),
+  "switcher",
+  "generate",
+];
 
 /** Les fichiers `.ts` d'un dossier de la lib, sous-dossiers compris. */
 const filesOf = (dir: string): string[] =>
@@ -44,7 +50,7 @@ const filesOf = (dir: string): string[] =>
 const show = (file: string): string =>
   path.relative(MEDIA, file).split(path.sep).join("/");
 
-/** Les sources isomorphes : `index.ts` de la lib, `model/`, `format/`, `web/testing/` (signaux purs, entrée `media/testing`) et `switcher/` (le mélangeur d'images, D16). */
+/** Les sources isomorphes : `index.ts` de la lib, `model/`, `format/`, `web/testing/` (signaux purs, entrée `media/testing`), `switcher/` (le mélangeur d'images, D16) et `generate/` (les sources générées, D19). */
 const sources = [path.join(MEDIA, "index.ts"), ...ISOMORPHIC.flatMap(filesOf)];
 
 /**
@@ -237,7 +243,8 @@ const ZONES: {
       ),
     inside: ["web/spatial", "model"],
     // La fenêtre de placement est une entrée à part : le rendu ne la tire pas.
-    outside: ["web/spatial/ui"],
+    // Les filtres du décodeur (D22) non plus : l'application les charge.
+    outside: ["web/spatial/ui", "web/spatial/ku100"],
   },
   {
     // La fenêtre de placement : la géométrie pure du modèle, et rien d'autre
@@ -259,6 +266,13 @@ const ZONES: {
     name: "media/switcher",
     files: () => filesOf("switcher"),
     inside: ["switcher", "model"],
+  },
+  {
+    // Les sources générées (D19) : des tableaux typés ; du modèle, les
+    // seules dispositions d'enceintes (D14) — ni la console, ni le mélangeur.
+    name: "media/generate",
+    files: () => filesOf("generate"),
+    inside: ["generate", "model"],
   },
   {
     // Le moteur de lecture : ni la console son ni le désentrelaceur (budget,
@@ -325,7 +339,9 @@ const ZONES: {
     // MP4, ni le lecteur.
     name: "media/web/mixer",
     files: () => filesOf(path.join("web", "mixer")),
-    inside: ["web/mixer", "switcher"],
+    // De `generate`, l'allure de la mire (`look`) dans la page ; le calcul,
+    // chargé à la demande par le cœur.
+    inside: ["web/mixer", "switcher", "generate"],
     packages: {
       "../engine/frames": [
         "web/mixer/index.ts",
@@ -346,8 +362,18 @@ const ZONES: {
     inside: ["web/container", "format/mp4", "format/core", "model"],
     packages: {
       "../engine/worklets/loadWorklet": "web/container/source.ts",
-      "../engine/clock": "web/container/live.ts",
+      // L'horloge du graphe : le direct, et l'image d'un fichier sur son son.
+      "../engine/clock": ["web/container/live.ts", "web/container/source.ts"],
+      // Le seul TYPE d'une source du mélangeur (effacé à la compilation).
+      "../mixer/sources": "web/container/video.ts",
     },
+  },
+  {
+    // Le temps de la régie (D18) : de la lib, la seule horloge du graphe.
+    name: "media/web/clock",
+    files: () => filesOf(path.join("web", "clock")),
+    inside: ["web/clock"],
+    packages: { "../engine/clock": "web/clock/clock.ts" },
   },
   {
     // Le Web Component : le moteur, rien d'autre.
@@ -366,7 +392,8 @@ const ZONES: {
           !show(f).startsWith("web/player/") &&
           !show(f).startsWith("web/capture/") &&
           !show(f).startsWith("web/container/") &&
-          !show(f).startsWith("web/mixer/"),
+          !show(f).startsWith("web/mixer/") &&
+          !show(f).startsWith("web/clock/"),
       ),
     // Le code publié ne tire pas les aides de test (`web/testing`).
     inside: ["web/console", "web/engine", "web/nodefony", "web/ui", "model"],
@@ -671,6 +698,10 @@ describe(
       // La géométrie sert aussi sans DOM : un serveur vérifie une scène.
       expect(spatial.vbapGains(90, "7.1")[7]).toBeCloseTo(1, 12);
       expect(typeof ui.createPlacementController).toBe("function");
+      // Les filtres du décodeur binaural se déballent sans DOM (`atob`).
+      const { KU100 } = await import("../src/web/spatial/ku100");
+      expect(KU100.left.length).toBe(16);
+      expect(KU100.right[15]?.length).toBe(256);
       // La géométrie de la fenêtre aussi : un texte de position sans DOM.
       expect(
         ui.placementText(
@@ -796,12 +827,15 @@ const ENTRY_FILES = [
   "web/video/index.ts",
   "web/spatial/index.ts",
   "web/spatial/ui/index.ts",
+  "web/spatial/ku100.ts",
   "web/player/index.ts",
   "web/player/element/index.ts",
   "web/capture/index.ts",
   "web/container/index.ts",
   "web/mixer/index.ts",
+  "web/clock/index.ts",
   "web/testing/index.ts",
+  "generate/index.ts",
   "server/index.ts",
 ].map((f) => path.join(MEDIA, f));
 

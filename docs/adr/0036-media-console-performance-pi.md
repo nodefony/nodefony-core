@@ -210,6 +210,83 @@ Résultats :
 Le hors-ligne du Pi a un coût fixe énorme : 99 µs pour 27 gains, soit 3,7 µs
 par gain contre 0,5 à l'unité. **Il ne prédit pas le temps réel.**
 
+### M9 — Le vrai kiosque, poste par poste (2026-12-18) [mesuré]
+
+Banc : `ISOLATE=1 WEB=1 node scripts/bench-pi-charge.mjs` (D6 réalisée :
+kiosque relancé avec son port de débogage, fenêtres de 20 s, multipiste
+11 pistes). Demande = charge du fil ÷ rapport temps audio / temps réel.
+
+| Fenêtre                                    | Fil qui rend le son | Demande   | Page      |
+| ------------------------------------------ | ------------------- | --------- | --------- |
+| Vue TV (aucun worklet)                     | sortie              | 73 %      | 1 %       |
+| Vue TV, silence                            | sortie              | 25 %      | 2 %       |
+| Console web, tout branché                  | worklet             | 161–179 % | 115–139 % |
+| — sans vumètres (worklet des crêtes)       | worklet             | 103–112 % | 37–40 %   |
+| — sans LUFS / sans détecteur de voix       | worklet             | inchangé  | inchangé  |
+| — silence                                  | worklet             | 50–60 %   | 2–31 %    |
+| Console web sans AudioWorklet (analyseurs) | sortie              | 127 %     | 91–97 %   |
+| — sans analyseurs                          | sortie              | 90 %      | 35 %      |
+| — silence                                  | sortie              | 41 %      | 35 %      |
+
+Lecture :
+
+- **Les vumètres font la saturation**, sur les deux fils : ≈ 55 points de
+  demande sur le fil du worklet (M2 en comptait 22 sans écran), et ≈ 80
+  points sur la page. Le profil de la page est à 58 % dans `(program)`
+  (Chromium natif), notre JS ≈ 3 % : ce n'est pas notre code de dessin
+  qui coûte, mais ce que Chromium fait des 27 canvas mis à jour.
+- **LUFS et détecteur de voix : aucun coût mesurable.**
+- **Le fil du worklet coûte en lui-même ≈ 20 points** : même graphe sans
+  mesure, 111 % sur le fil du worklet contre 90 % sur le fil de la sortie ;
+  au silence, 60 contre 41. Un seul worklet présent suffit à faire passer
+  tout le rendu sur ce fil.
+- **Reste ≈ 17 points entre la console web et la vue TV** à graphe égal
+  (90 contre 73 ; silence 41 contre 25), non expliqués : nœuds en plus,
+  concurrence de la page (35 % contre 1 %) sur le L2 partagé (Q1) ?
+- Le neutralisateur de dessin du banc ne coupait que `fillRect` et
+  `clearRect` : la page restait à 105–115 %. Corrigé (`drawImage`,
+  `putImageData` aussi) : le partage entre dessin et messages reste à mesurer.
+- **Incident** : deux passes enchaînées de la console web complète ont
+  bloqué le pilote `vc4` du noyau (`vc4_overflow_mem_work`, `cage` en
+  état D, image figée) : redémarrage du Pi. Le banc vérifie désormais
+  `dmesg` avant chaque fenêtre et s'arrête ; `NODRAW=1` pour la console
+  web. `CmaFree` tombe à 0–16 Mo dès que les vumètres dessinent.
+
+Deux passes de plus (même jour) :
+
+- **Dessin réellement coupé** (`NODRAW=1` : `fillRect`, `clearRect`,
+  `drawImage`, `putImageData`) : la page reste à 109–121 %, et retombe à
+  43 % sans vumètres. Ce n'est donc **pas le dessin des canvas** qui coûte à
+  la page, mais ce que fait chaque image quand les crêtes arrivent (boucle
+  `requestAnimationFrame`, puis style, mise en page et peinture par
+  Chromium : `(program)`). Faux messages sans calcul : page 66 %.
+- **Page figée** (`NOFRAME=1 NOWORKLET=1 NODRAW=1`, `requestAnimationFrame`
+  neutralisé) : page 8–14 % ; graphe seul sur le fil de la sortie **84 %**,
+  rapport 1,000 (contre 90 % page vivante, 73 % vue TV) ; silence 36 %
+  (contre 41 %, 25 %). La concurrence de la page pèse ≈ 6 points ; il reste
+  **≈ 11 points constants** (même au silence) entre la console web et la
+  vue TV à graphe égal. Piste : les 25 répartiteurs des points de mesure
+  (36 contre 11), restés branchés en amont des analyseurs coupés.
+
+Deux essais du côté de la page (même jour, dessin coupé) :
+
+- **Les textes** (`TEXTS=1`) : 18 éléments changent, surtout les afficheurs
+  des vumètres (91 changements en 5 s) et la mesure LUFS (33). Boîtes figées
+  (taille fixe, `contain: strict`) : page 110 → 108 % ; textes masqués,
+  borne du gain : page 90 %, demande du fil audio 158 → 142 %.
+- **La boucle d'images bridée** (`FPS=1`) : 25 images/s → page 93 %,
+  demande 151 % ; 15 images/s → page 85 %, demande 147 % (natif : 114 %,
+  160 %). La trace (`TRACE=1`) montrait déjà la page à ≈ 14 images/s.
+
+Aucun réglage de la page ne fait tenir la console web : chacun rend 10 à 20
+points, quand il en faut ≈ 75. **Le mur est le fil audio** : le graphe seul y
+demande déjà 84 à 111 % selon le fil qui le rend.
+
+**Tranches WASM dans le vrai kiosque** (`QUERY=strip=wasm`, même jour) :
+demande du fil audio 161–169 % tout branché (natif 162 %), 106 % sans
+vumètres (natif 107 %), **87 % au silence** (natif 57 %) : la banque calcule
+même sur du silence. M8 confirmé sur l'écran réel : aucun gain.
+
 ## Décisions
 
 ### D1 — Tranches natives TypeScript par défaut [mesuré]
@@ -375,6 +452,21 @@ Conséquences :
   n'est plus un critère d'acceptation.
 - D4, D5, D6 et C1 restent valables, mais ne bloquent plus rien. On les fera
   quand un ticket touchera les vumètres, ou si une cible plus faible apparaît.
+
+### D9 — Le Pi 3 garde la vue TV ; la console web complète vise l'ordinateur [tranché le 2026-12-18]
+
+Après les mesures du vrai kiosque (M9 : huit passes, vumètres, fil du
+worklet, textes, boucle d'images, tranches WASM), l'auteur acte que la
+console web complète ne vise pas le Pi 3. Elle vise l'ordinateur et le mini
+PC ; le Pi 3 garde la **vue TV**, qui tient le multipiste (73 % du fil de la
+sortie, aucune coupure). Cela confirme D8 et clôt la demande du 2026-12-05
+de faire tenir la console complète sur le Pi 3.
+
+- La spec ne change pas : rien n'est retiré de la console web.
+- La vue TV reste le garde-fou du Pi (D8) ; `scripts/bench-pi-charge.mjs`
+  la mesure dans le vrai kiosque.
+- C1 (le mélangeur dans un seul worklet) reste une piste, sans échéance : à
+  reprendre seulement si une cible plus faible que l'ordinateur revient.
 
 ## Pistes [conçu], à prouver en temps réel
 

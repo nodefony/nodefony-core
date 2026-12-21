@@ -1,4 +1,4 @@
-# API — `nodefony/media`, `…/format`, `…/format/core`, `…/format/mp4/demux`, `…/format/mp4/mux`, `…/web`, `…/web/video`, `…/web/spatial`, `…/web/spatial/ui`, `…/web/player`, `…/server`
+# API — `nodefony/media`, `…/format`, `…/format/core`, `…/format/mp4/demux`, `…/format/mp4/mux`, `…/web`, `…/web/video`, `…/web/spatial`, `…/web/spatial/ui`, `…/web/spatial/ku100`, `…/web/player`, `…/server`
 
 > Référence chargée à la demande depuis le `SKILL.md`. Les signatures sont relevées sur le source
 > de la lib : en cas de doute, lire le `.d.ts` du paquet installé (`node_modules/nodefony/`)
@@ -94,7 +94,9 @@ Signatures qui se devinent mal :
   intact). `entrySegment(ts, videoPid, key)` ⚠ ne déplace aucun octet : ce qui précède l'entrée
   devient des paquets nuls, le premier PES audio est aligné sur une trame ADTS.
 - `isCleanEntry(nals)` → `true` · `false` · `null` (les NAL s'arrêtent avant l'image clé
-  suivante : donner plus d'octets). `planEntry(nals)` → `{ verdict, patches }` ;
+  suivante : donner plus d'octets). `planEntry(nals)` → `{ verdict, patches, drops }` (`drops` : les
+  tranches des images B de tête non référence à retirer, cf `prepareEntry` qui les passe au type
+  de NAL 30, ignoré) ;
   `patchedBytes(patch)` → `[rang dans le NAL, octet][]`, ou `null` si la réécriture toucherait un
   octet d'échappement. Pour une ENTRÉE seulement, jamais en lecture continue.
 - `readSps`, `readPps`, `readSliceMarking` **lèvent `RangeError`** sur un NAL tronqué ou une
@@ -169,7 +171,11 @@ décrit et lu, à décoder sur le serveur). Audio : `config` (`codec`, `sampleRa
 réordonné ; `null` s'il ne dit rien, ou s'il le dit par un `chnl` de version 1, non lu), `delay` (`primingFrames`, `paddingFrames` : **rendus, jamais
 appliqués**, c'est à l'appelant de jeter l'amorçage d'Opus ou d'AAC). Vidéo : `config` (`codec`,
 `description?`, `codedWidth`, `codedHeight`, `displayAspectWidth?`, `displayAspectHeight?`,
-`colorSpace?`), `rotation` (0, 90, 180, 270, sens horaire), `interlaced`. Métadonnées (`mett`) :
+`colorSpace?`), `rotation` (0, 90, 180, 270, sens horaire), `interlaced`, `startTicks?` (le début
+de la présentation, `elst` : rendu, jamais appliqué), `endS?` (la FIN de la présentation, en s
+depuis `startTicks` : la dernière image montrée plus sa durée — montage d'un segment, sinon fin des
+échantillons + décalage de composition du premier, ou `max(cts + durée)` du dernier fragment ;
+absent : inconnue, un fragmenté sans index). Métadonnées (`mett`) :
 `mime`. Texte (sous-titres, `kind: "text"`) : `codec` (`"tx3g"` · `"wvtt"`), `role` — voir « Les
 sous-titres » plus bas.
 
@@ -504,16 +510,54 @@ src.position; // l'instant joué, s — `timeAt(contextTime)` pour caler une ima
 await src.close();
 ```
 
-| Export                                                                                               | Ce que c'est                                                                                                                                                                                                              |
-| ---------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `openContainerSource(source, { context, aheadS?, tracks?, signal?, demuxer? })` → `IContainerSource` | ouvre, décode la première fenêtre (2 s par défaut), charge le processeur ; rien ne sonne avant `play()`                                                                                                                   |
-| `IContainerSource` : `play(at?)`, `pause()`, `seek(s)`, `close()`, `timeAt(t)`                       | `info`, `tracks`, `skipped` (pistes écartées), `duration`, `state`, `position`, `buffered`, `on("state" \| "error", fn)` ; `play(at)` : pas avant l'instant `at` du contexte (départ programmé, au quantum de rendu près) |
-| `IContainerTrack`                                                                                    | `id`, `node`, `label?`, `language?` (tel que le fichier le dit), `layout`, `channels`, `sampleRate`, `codec`, `order`, `track`                                                                                            |
-| `ContainerSourceState`                                                                               | `paused` → `waiting` (données en route) ↔ `playing` → `ended` ; `error`, `closed`                                                                                                                                         |
-| `ContainerSourceError` (`fault`)                                                                     | `unsupported` (pas de WebCodecs ou d'`AudioWorklet`, aucune piste décodable), `decoder`, `state`, `limit` — `FormatError` à part                                                                                          |
-| `blobByteSource(blob)` → `IByteSource`                                                               | un `Blob` ou un `File` lu par tranches (`slice`)                                                                                                                                                                          |
-| `decodedOrder(track)` → `{ order, perm }`                                                            | l'ordre des canaux à la sortie du décodeur, et la permutation vers celui de Chromium                                                                                                                                      |
-| `containerWorkletMain`, `containerWorkletSource`, `CONTAINER_PROCESSOR`, `halfTaps`, `HALF_TAPS`     | le processeur de lecture (texte chargé par `blob:`, comme les vumètres) ; le rayon du filtre                                                                                                                              |
+| Export                                                                                                                     | Ce que c'est                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| -------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `openContainerSource(source, { context, aheadS?, tracks?, signal?, demuxer?, video?, videoFrames? })` → `IContainerSource` | ouvre, décode la première fenêtre (2 s par défaut), charge le processeur ; rien ne sonne avant `play()`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| `IContainerSource` : `play(at?)`, `pause()`, `seek(s)`, `close()`, `timeAt(t)`, `contextTimeAt(s)`                         | `info`, `tracks`, `skipped` (pistes écartées), `video` (l'image, `video: true`, sinon `null`), `duration` (celle du film), `end` (la FIN de la présentation : la dernière image plus sa durée, bornée par la fin du son qui mène ; sans image, la fin du son ; `null` inconnue — ce sur quoi caler une sortie), `state`, `position`, `buffered`, `on("state" \| "error", fn)` ; `play(at)` : pas avant l'instant `at` du contexte (départ programmé, à l'ÉCHANTILLON : au milieu d'un quantum de rendu s'il le faut) ; `contextTimeAt(s)` : l'instant du contexte où l'instant `s` du fichier joue, NaN quand l'horloge ne court pas (un saut en lecture dit encore `playing`) |
+| `IContainerTrack`                                                                                                          | `id`, `node`, `label?`, `language?` (tel que le fichier le dit), `layout`, `channels`, `sampleRate`, `codec`, `order`, `track`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| `ContainerSourceState`                                                                                                     | `paused` → `waiting` (données en route) ↔ `playing` → `ended` ; `error`, `closed`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `ContainerSourceError` (`fault`)                                                                                           | `unsupported` (pas de WebCodecs ou d'`AudioWorklet`, aucune piste décodable), `decoder`, `state`, `limit` — `FormatError` à part                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `blobByteSource(blob)` → `IByteSource`                                                                                     | un `Blob` ou un `File` lu par tranches (`slice`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `decodedOrder(track)` → `{ order, perm }`                                                                                  | l'ordre des canaux à la sortie du décodeur, et la permutation vers celui de Chromium                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `IContainerVideo` (`video: true`) : `image`, `width`, `height`, `track`, `thumbnail(canvas, everyMs?)`, `failed`           | l'image du fichier sur l'horloge de son son : `mixer.add(id, src.video.image)` ; en pause, `image.refresh()` redonne l'image tenue au mélangeur qui la veut (PRÊT, antenne) ; une vignette de tête dessinée au plus 4 fois par s ; `failed` : le décodeur d'image en erreur, le son continue                                                                                                                                                                                                                                                                                                                                                                                   |
+| `containerWorkletMain`, `containerWorkletSource`, `CONTAINER_PROCESSOR`, `halfTaps`, `HALF_TAPS`                           | le processeur de lecture (texte chargé par `blob:`, comme les vumètres) ; le rayon du filtre                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+
+- **L'image du fichier (`video: true`), sur l'horloge de SON son.** La piste vidéo est lue par le
+  MÊME lecteur que le son, décodée par `VideoDecoder` (W3C WebCodecs §4), et chaque image part au
+  mélangeur à l'instant où le graphe calcule son son (`timeAt(graphTimeAt(ctx, now))`, l'heure dont
+  la prise REC date ses images) : pas de `<video>`, pas de seconde horloge, l'image ne peut pas
+  dériver du son. Au plus `videoFrames` (4) images décodées d'avance, anneau fixe, chaque
+  `VideoFrame` fermée sur tous les chemins ; une image non voulue (ni antenne ni PRÊT) n'est pas
+  poussée. Le saut montre l'image EXACTE (les images décodées depuis l'image clé, avant le point,
+  fermées sans être montrées) ; à l'arrêt, la dernière image tient. Le début de présentation de la
+  vidéo (`elst`, `IVideoTrack.startTicks`) est appliqué. Le code n'est chargé que si l'on demande
+  l'image : une source son seul ne paie rien (budget de l'entrée inchangé). Mesuré au banc Chrome
+  (H.264 à images B + AAC) : écart son rendu − image poussée de −2,7 à +10,7 ms, médiane 0. Pas
+  encore : la rotation, le désentrelacement, un fichier sans aucune piste son.
+
+  ```ts
+  const src = await openContainerSource(file, { context: ctx, video: true });
+  if (src.video !== null) mixer.add("fichier", src.video.image);
+  src.video?.thumbnail(headCanvas); // la vignette de la tête de tranche
+  ```
+
+- **L'onde des pistes, pour les têtes de tranche.** Entrée à part,
+  `nodefony/media/web/container/waveform` (0,12 Ko ; le calcul chargé à la demande) :
+  `computeWaveform(blob, { columns?, tracks?, share?, signal?, worker? })` → une `IWaveform` par piste
+  audio décodable, `{ trackId, columns, durationS, low, mid, high }`, trois `Uint8Array` de crêtes
+  0 … 255 (255 : le plus fort de la piste). Graves sous `LOW_HZ` (250 Hz), aigus au-dessus de
+  `HIGH_HZ` (2,5 kHz), médiums entre, par deux passe-bas à un pôle (pentes de 6 dB/oct : la bonne
+  couleur domine, les autres ne sont pas nulles). Calculée UNE fois, dans un Worker (sinon sur
+  place), UNE lecture du fichier pour toutes les pistes, en ne prenant que `share` d'un cœur (0,5
+  par défaut : un Pi qui joue sa console garde la main) ; dessinée une fois par l'application, le
+  curseur de lecture en `transform`. Mesuré (Chrome, Mac) : une minute stéréo AAC en 174 à 225 ms à
+  100 % d'un cœur, le double à 50 % ; dans l'application, par le Worker, le fil de la page jamais
+  retenu plus de 2 ms.
+
+  ```ts
+  import { computeWaveform } from "nodefony/media/web/container/waveform";
+  const waves = await computeWaveform(file, { columns: 400 }); // une par piste
+  ```
 
 - **Un compteur commun.** UN `AudioWorklet` à N sorties (une par piste) lit toutes les pistes sur
   le compteur de trames du contexte, dans le même appel de `process` (Web Audio §1.32) : deux pistes
@@ -635,14 +679,16 @@ sw.tick(now);
 const gain = sw.afvGain("tv"); // le son qui suit l'image, à puissance constante
 ```
 
-| Export                                             | Ce que c'est                                                                                                                                                                                                   |
-| -------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `Switcher({ transition?, durationS? })`            | `add`, `remove`, `setPreview`, `cut`, `cutTo`, `auto`, `setLever(0…1)`, `fadeToBlack`, `tick` ; `program`, `preview`, `transitioning`, `state`, `share(id)`, `afvGain(id)`, `tally(id)` ; `onChange`, `onTake` |
-| `ISwitcherState`                                   | `program`, `preview`, `position` (0…1), `lever` (0 haut … 1 bas), `direction`, `transition`, `durationS`, `auto`, `black`, `toBlack`, `programSince`                                                           |
-| `TransitionKind`, `Tally`, `ITake`                 | `mix` \| `dip` \| `wipe` ; `program` \| `preview` \| `null` ; `{ from, to, at, by }`                                                                                                                           |
-| `afvDefault(kind)`                                 | le son suit l'image par défaut : `broadcast` oui, `voice` et `music` non (un défaut, réglable par tranche)                                                                                                     |
-| `Director({ speakS?, minShotS?, pauseS?, wide? })` | la régie auto : `voice(id, parle, now)`, `forget`, `manual(now)`, `decide(vue, now)` → `IDirectorDecision` (`reason`, `preview`, `take`, `speakers`, `waitS`) ; une décision, jamais un geste                  |
-| `Watchdog({ stallS?, blackS? })`                   | le secours : `watch`, `unwatch`, `frame(id, now, noire?)`, `fault(id, now)` → `stalled` \| `black` \| `null`                                                                                                   |
+| Export                                                                                                     | Ce que c'est                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| ---------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Switcher({ transition?, durationS? })`                                                                    | `add`, `remove`, `setPreview`, `cut`, `cutTo`, `auto`, `setLever(0…1)`, `fadeToBlack`, `tick` (un `setLever` qui ne déplace rien n'est pas un geste : rien n'est désarmé) ; gestes datés : `arm(nom, "cut" \| "auto", at, { to?, end? })`, `disarm(nom \| null, now)`, `armed`, `rebase(ds)` ; `program`, `preview`, `transitioning`, `moving` (AUTO ou noir en route : redessiner), `autoSince`, `state`, `share(id)`, `afvGain(id)`, `tally(id)` ; `onChange`, `onTake`, `onArmedEnd` |
+| `ISwitcherState`                                                                                           | `program`, `preview`, `position` (0…1), `lever` (0 haut … 1 bas), `direction`, `transition`, `durationS`, `auto`, `autoFrom` et `autoSince` (le départ de l'AUTO, NaN sans AUTO), `black`, `toBlack`, `blackFrom` et `blackSince` (le dernier départ du noir), `programSince`, `armed` (les gestes armés, par départ)                                                                                                                                                                   |
+| `shareIn`, `afvGainIn`, `tallyIn` (état) ; `positionAt`, `blackAt`, `shareAt`, `afvGainAt` (état, instant) | des fonctions de l'état seul (`switcher/view.ts`) : une page qui lit l'état reçu de son Worker ne charge pas la classe. Les secondes disent la position, le noir et le gain du son qui suit à TOUT instant, depuis les départs de l'état — le calcul même du `Switcher` à chaque image (ADR D18, F7)                                                                                                                                                                                    |
+| `IArmed`, `IArmedEnd`, `ARMED_MAX` (8)                                                                     | un geste armé `{ name, gesture, to, at, end }` (`end` NaN : calé sur son départ) ; sa fin `{ armed, outcome, at }`, `outcome` `fired` \| `disarmed` \| `overridden` \| `void`                                                                                                                                                                                                                                                                                                           |
+| `TransitionKind`, `Tally`, `ITake`                                                                         | `mix` \| `dip` \| `wipe` ; `program` \| `preview` \| `null` ; `{ from, to, at, by }` (`at` : l'instant de la coupe, la FIN d'une transition)                                                                                                                                                                                                                                                                                                                                            |
+| `afvDefault(kind)`                                                                                         | le son suit l'image par défaut : `broadcast` oui, `voice` et `music` non (un défaut, réglable par tranche)                                                                                                                                                                                                                                                                                                                                                                              |
+| `Director({ speakS?, minShotS?, pauseS?, wide? })`                                                         | la régie auto : `voice(id, parle, now)`, `forget`, `manual(now)`, `decide(vue, now)` → `IDirectorDecision` (`reason`, `preview`, `take`, `speakers`, `waitS`) ; une décision, jamais un geste                                                                                                                                                                                                                                                                                           |
+| `Watchdog({ stallS?, blackS? })`                                                                           | le secours : `watch`, `unwatch`, `frame(id, now, noire?)`, `fault(id, now)` → `stalled` \| `black` \| `null`                                                                                                                                                                                                                                                                                                                                                                            |
 
 - **Le levier** : tiré au bout, PRÊT et ANTENNE s'échangent et il RESTE au bout ; la suivante se
   tire dans l'autre sens (`direction`). Ramené à son départ, la transition est abandonnée. Un CUT
@@ -652,9 +698,97 @@ const gain = sw.afvGain("tv"); // le son qui suit l'image, à puissance constant
   `afvGain` : sin / cos de la part (−3 dB chacune à mi-fondu, niveau perçu constant pour deux
   sources sans rapport), puis le fondu au noir.
 - **Une source qui part** : à l'antenne, le noir la remplace — rien ne monte tout seul.
+- **Les gestes datés** (ADR D18) : `arm(nom, geste, at, { to, end })` arme une coupe ou un AUTO
+  qui part seul au premier `tick(now)` où `now ≥ at` — la coupe tombe sur cette image, l'AUTO
+  compte sa position depuis `at` (juste dès la première image, même vue en retard). Un état
+  distinct d'un AUTO qui joue : rien n'est bloqué en attendant. La cible (`to`, la PRÊTE par
+  défaut) est fixée à l'armement : changer le PRÊT ne la change pas. `end` : `at` est la FIN
+  (la sortie calée) — une autre durée d'AUTO déplace le départ, jamais la fin. Un nom déjà
+  armé est remplacé ; 8 au plus. Une coupe, un AUTO, le levier à la main désarment tout
+  (`overridden`) ; le fondu au noir et le PRÊT, non. Sans objet à l'échéance (source retirée
+  ou à l'antenne, un AUTO déjà en cours) : `void`. Un AUTO parti est une transition dès son
+  instant, même à la position 0 : PRÊT refusé, une coupe le finit. « Atteint » s'entend à
+  `INSTANT_EPS` près (0,1 ms, exporté) : un instant né d'un compte d'échantillons ne manque
+  pas sa case d'un arrondi ; la fin d'un AUTO aussi.
 - **Défauts** (réglables) : une voix compte après 1 s, un plan tient 3 s, un geste suspend la régie
   auto 10 s ; figée après 2 s sans image nouvelle, noire après 5 s. Seules les sources
   surveillées comptent (un canvas immobile n'est pas en défaut).
+
+### Le son suit l'image (AFV) : le mélangeur mène la tranche
+
+Le mélangeur d'images calcule le gain (`afvGain(id)`), la console le porte (`channel.afv(gain)`).
+La lib ne sait pas QUELLE tranche suit QUELLE image : l'application le dit, par le même `id`
+pour la tranche et l'image. `followImage` (`nodefony/media/web/mixer`) fait la liaison : à
+chaque état, chaque tranche qui suit reçoit son gain, et seulement s'il a changé. Avec une
+horloge du son (`clock` : `createRegie(ctx)` de `nodefony/media/web/clock`), un AUTO et un fondu
+au noir — à la main ou armés — sont **posés d'avance** en une courbe (`afvCurve`) : le son
+bascule à l'échantillon, avec l'image (ADR D18, F7).
+
+```ts
+import { afvDefault } from "nodefony/media/switcher";
+import { followImage } from "nodefony/media/web/mixer";
+
+// Par tranche à image : suit-elle l'image ? Un défaut par type, réglable (ADR D16).
+const follow = followImage(mixer, (id) => desk.channel(id), [
+  ["tv", afvDefault("broadcast")],
+  ["cam", afvDefault("voice")],
+]);
+follow.set("cam", true); // la webcam suit aussi
+follow.set("tv", false); // ne plus suivre : le son revient (afv(1)), le fader ne bouge pas
+follow.forget("cam"); // image retirée : sa tranche retrouve son son si elle suivait
+follow.stop(); // mélangeur fermé : chaque tranche menée retrouve son son
+
+// Programmé : le temps de régie et son contexte ; recalé quand la régie change d'état.
+follow.clock(regie);
+regie.onState(() => follow.resync());
+```
+
+`followImage(mixer, channel, initial?, clock?)` ne demande au mélangeur que `state`,
+`now()` et `on("state")` (`IFollowSource`), et à la tranche que `afv(gain, at?)` et, pour le
+programmé, `afvCurve(values, at, durationS)` (`IFollowTarget`) ; à l'horloge, `context` et
+`offset` (régie − contexte ; NaN en roue libre : la courbe se pose sur un décalage pris à
+l'instant, `mixer.now() − currentTime`) — `IRegie` l'est. Sans horloge, ou pour une tranche
+sans `afvCurve`, par messages : le gain à l'instant, relu toutes les 40 ms
+(`AFV_MESSAGE_MS`) tant qu'un AUTO ou un fondu au noir dure. `channel(id)` peut rendre `null`
+(pas de tranche : rien n'est appelé).
+
+L'état n'est PAS émis à chaque image : un AUTO, un fondu au noir disent leur départ et leur
+fin (deux états par geste, ADR D18 critère 7). `state.position` et `state.black` sont ceux
+de l'instant de l'état ; maintenant : `positionAt(mixer.state, mixer.now())`,
+`blackAt(…)` — `mixer.tally`, `share`, `afvGain` lisent déjà à `now()`. Une animation
+de page (levier, voyants) se fait en CSS à partir de l'état reçu, pas à chaque image.
+
+- **Le gain** : 1 à l'antenne, 0 hors antenne ; pendant une transition, sin / cos de la part
+  (−3 dB chacune à mi-fondu, niveau perçu constant) ; le fondu au noir y est compris. Une image
+  retirée du mélangeur donne 0 : sa tranche se tait si elle suit.
+- **Le défaut** : `afvDefault(kind)` — `broadcast` suit (une chaîne, un fichier : image et son
+  vont ensemble) ; `voice` et `music` non (on entend qui parle quelle que soit l'image ; le fond
+  reste). Un défaut, jamais une règle : chaque tranche se règle. Une tranche sans image (son seul)
+  ne suit rien : ne pas l'appeler.
+- **Ce qui ne bouge pas** : le fader (sa position reste celle de l'opérateur). L'AFV a son gain à
+  lui, entre le fader et le mute, BRANCHÉ seulement hors du repos (≠ 1) : une tranche à l'antenne
+  ou qui ne suit pas n'en paie pas le nœud ; sur la banque WebAssembly, c'est le gain de sortie de
+  l'emplacement (aucun nœud). Le **mute l'emporte** : un gain à part, le produit des deux.
+- **Le programmé** (`createAfv`, `AFV_POINTS` = 65, `afvLead`) : une seule recette de pose —
+  `cancelScheduledValues(0)`, `setValueAtTime(valeur calculée, maintenant)`, puis la courbe ou la
+  rampe ; jamais de courbe dans le passé (avance `max(20 ms, baseLatency + 256/sr)`). Un geste
+  armé est posé 2 s avant son départ (`AFV_HORIZON_S`), pas avant. Limites : une coupe armée qui
+  tombe pendant un mouvement n'est pas posée d'avance (l'état de son départ la fait) ; une
+  courbe interrompue en route laisse une marche d'au plus pente × avance / 2 (≈ 0,8 % sur un
+  AUTO d'une seconde).
+- **Ce qui le suit** : tout ce qui part de la sortie de la tranche — le mix, les envois post-fader,
+  les mix-minus. **Ce qui l'ignore** : les écoutes PFL et AFL et les envois pré-fader (un retour de
+  scène ne se coupe pas quand la caméra change de plan), comme sur une console dont le fader est
+  commandé par le mélangeur vidéo ; le mute, lui, ferme toujours un envoi pré-fader.
+- **Permis au programme protégé** (`broadcast`, `locked`) : une décision d'antenne, pas un
+  traitement.
+- **Sans clic** : chaque appel est une rampe (`RAMP_TAU_S`) ; 25 appels par seconde pendant une
+  transition suivent la course — mesuré au rendu réel (`tests/clientMediaRender.test.ts`).
+  N'appeler que si la valeur change : hors transition, l'état ne bouge pas et rien ne part au fil
+  audio.
+- **Le fil** : `mixer.on("state")` arrive dans la page ; aucune boucle à tenir (pas de
+  `requestAnimationFrame`), donc rien ne tourne quand rien ne change. Preuves :
+  `tests/clientMediaFollowImage.test.ts`.
 
 ## `nodefony/media/web/mixer` — le compositeur d'images (WebGL, Worker)
 
@@ -676,14 +810,93 @@ await rec.start();
 mixer.close(); // rend Worker, contexte WebGL, images tenues
 ```
 
-| Export                                                                       | Ce que c'est                                                                                                                                                                             |
-| ---------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `createMixer(options?)`                                                      | `width`, `height` (1920 × 1080), `rate` (25), `transition`, `durationS`, `canvas`, `worker` (`true`), `webgl1` ; `MixerError` `unsupported` sans WebCodecs, `webgl`                      |
-| `IMixer`                                                                     | `add(id, source)` (un `id` présent : la source est REMPLACÉE, la dernière image tient), `remove`, gestes du `Switcher`, `state`, `tally`, `share`, `afvGain`, `on`, `stats()`, `close()` |
-| `mixer.output` (`IFrameFeed`)                                                | `width`, `height`, `subscribe(listener(frame, at))` (l'abonné FERME l'image ; `at` en ms de la page), `pipe(port)` (le canal direct vers un autre fil)                                   |
-| `fromVideo(video)`, `fromTrack(track)`, `fromCanvas(canvas)`                 | les sources ; une source non « origin-clean » est refusée à `add`                                                                                                                        |
-| `pipeSender(port)`, `pipeReceiver(port, onFrame)` (`engine/frames`, interne) | le protocole du canal direct : images TRANSFÉRÉES, 3 sans accusé au plus, dates en ms de l'époque Unix                                                                                   |
-| `IMixerStats`                                                                | `drawMs`, `outputMs`, `inMs`, `received`, `unseen`, `direct` (sorties en passage direct), `pageDropped`, `pipeDropped`                                                                   |
+| Export                                                                       | Ce que c'est                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `createMixer(options?)`                                                      | `width`, `height` (1920 × 1080), `rate` (25), `transition`, `durationS`, `canvas`, `worker` (`true`), `webgl1`, `stallS` (2 : le secours) ; `MixerError` `unsupported` sans WebCodecs, `webgl`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `IMixer`                                                                     | `add(id, source)` (un `id` présent : la source est REMPLACÉE, la dernière image tient), `remove`, gestes du `Switcher`, `arm(nom, geste, at, options?)` / `disarm(nom?)` (gestes datés en secondes de RÉGIE, exécutés dans le Worker ; rien d'armé sans `clock` ; un armement refusé est dit par `armed`, issue `void`), `state` (ses instants en secondes de régie une fois `clock` reçu ; deux états par AUTO ou fondu au noir, jamais un par image), `clock(perfMs, regieS, rate, offset?)` (la droite de régie : la brancher sur `regie.onLine`, ses quatre nombres tels quels — `offset`, régie − contexte, cale l'image d'un fichier à l'échantillon), `now()` (l'horloge des gestes vue de la page), `tally`, `share`, `afvGain` (à `now()`), `fault(id)`, `showPreview(canvas)`, `on` (`state`, `take`, `armed`, `fault`), `stats()`, `close()` |
+| `mixer.output` (`IFrameFeed`)                                                | `width`, `height`, `subscribe(listener(frame, at))` (l'abonné FERME l'image ; `at` en ms de la page), `pipe(port)` (le canal direct vers un autre fil)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `fromVideo(video)`, `fromTrack(track)`, `fromCanvas(canvas)`                 | les sources ; une source non « origin-clean » est refusée à `add` ; une source à soi (`IImageSource`) : `start(push(frame, at, contextS?), wants?)` — `at` peut être À VENIR (image donnée d'avance, gardée jusque-là, 4 au plus), `contextS` l'instant du contexte audio où elle doit paraître (NaN : image tenue, retire ce qui était donné)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `pipeSender(port)`, `pipeReceiver(port, onFrame)` (`engine/frames`, interne) | le protocole du canal direct : images TRANSFÉRÉES, 3 sans accusé au plus, dates en ms de l'époque Unix                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `IMixerStats`                                                                | `drawMs`, `outputMs`, `inMs`, `received` (par source), `sources[id]` (`IMixerSourceStats` — le frame sync de chaque source : `received`, `unseen` remplacées avant d'être vues, `repeated` cases comblées par sa dernière image, elle à l'antenne), `unseen`, `warmed`, `direct` (sorties en passage direct), `led`, `ticked`, `lateTicks` (tics en retard d'une demi-case), `skipped` / `held` (cases sautées / tenues, battues par la régie), `repeated`, `pageDropped`, `pipeDropped`                                                                                                                                                                                                                                                                                                                                                                |
+
+### L'image d'un fichier tombe sur les cases de la régie
+
+`openContainerSource(…, { video: true }).video.image` donne ses images **d'avance** (100 ms au
+plus), chacune avec l'instant du contexte audio où son son joue. Avec la régie branchée
+(`regie.onLine((at, s, rate, offset) => mixer.clock(at, s, rate, offset))`), le mélangeur la
+montre à SA case : celle des gestes datés. Une sortie calée sur la fin du fichier
+(`arm(…, contextTimeAt(end) + offset, { end: true })`) montre donc la dernière image, puis la
+cible, sans image tenue ni sautée ; un fichier programmé (`play(at − offset)`) sur une coupe
+armée à `at` montre son image 0 à la case de la coupe. Sans `offset` (ou en roue libre) : à
+sa date, au bruit d'un relevé d'horloge près. Rien à faire côté application que passer les
+quatre nombres (ADR D18, amendement du 2026-12-20 ; banc `calee`).
+
+### L'amorce : `countdownSource`, `blip`, et un timecode saisi (ADR D19, étape 5)
+
+Une horloge de décompte FAITE PAR LE MÉLANGEUR, là où il tourne — comme la mire
+(`colorBarsSource`, `plugeSource`), mais qui bouge. Elle ne coupe rien : entrer à l'antenne et
+en sortir sont deux gestes armés de l'application.
+
+```ts
+import { countdownSource, createMixer } from "nodefony/media/web/mixer";
+import { blip, LEADER_FLASH_S, LEADER_S } from "nodefony/media/generate";
+import { timecodeToSeconds } from "nodefony/media/web/clock";
+
+mixer.add("amorce", countdownSource({ ident: "Sujet 3" })); // à l'arrêt : « 10 » et l'identification
+const zero = timecodeToSeconds("00:15:00:00", 25); // un instant de régie (NaN : illisible)
+mixer.add("amorce", countdownSource({ zero, ident: "Sujet 3" })); // lancée : la même entrée, recalée
+mixer.arm("amorce", "cut", zero - LEADER_S, { to: "amorce" }); // l'entrée
+mixer.arm("zero", "cut", zero, { to: "sujet" }); // le 0
+// Le blip : un tampon d'UNE image, à poser à l'échantillon sur le début de la case du flash.
+const data = blip({ sampleRate: ctx.sampleRate, rate: 25 });
+const t =
+  Math.round((zero - LEADER_FLASH_S - regie.offset) * ctx.sampleRate) /
+  ctx.sampleRate;
+source.start(t); // un AudioBufferSourceNode par décompte (il est à usage unique)
+mixer.add("amorce", countdownSource()); // arrêter : de nouveau à l'arrêt
+```
+
+| Export                                                   | Ce que c'est                                                                                                                                                                                                                                                                                                                                                                                           |
+| -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `countdownSource({ zero?, ident? })` (`web/mixer`)       | une `IImageSource` générée. Sans `zero` : « 10 » et `ident`. Avec `zero` (s de régie, `mixer.now()`) : un chiffre par seconde de 9 à 3, chacun sur SA case ; à `zero − 2`, UNE image de blanc 100 % (Y 235, le flash) ; puis le noir (Y 16), jusqu'au 0 et après. Lancer, recaler, arrêter : `mixer.add` de nouveau sous le même `id`. Image seule ; jamais en défaut (le secours ne la surveille pas) |
+| `blip({ sampleRate, rate?, crest? })` (`media/generate`) | `Float32Array` : 1 kHz pendant une image (`rate` : 25), phase 0 au premier échantillon, crête 1/8 (`EBU_R68_CREST`). À 25 et 50 i/s, un nombre entier de périodes : il finit sur un zéro. `GenerateError` `option` hors bornes                                                                                                                                                                         |
+| `LEADER_S`, `LEADER_FLASH_S`, `LEADER_LAST_DIGIT`        | 10, 2, 3 : la durée de l'amorce, le flash compté avant le 0, le dernier chiffre montré                                                                                                                                                                                                                                                                                                                 |
+| `timecodeToSeconds(text, fps = 25)` (`web/clock`)        | `hh:mm:ss:ii` → secondes de régie ; NaN si illisible ou hors bornes. L'inverse de `timecodeOf`                                                                                                                                                                                                                                                                                                         |
+
+- **Chaque image porte son instant** : le mélangeur la fait 1,5 s d'avance et la garde jusqu'à sa
+  case, comme l'image d'un fichier (voir plus haut). Le flash tombe sur la case de `zero − 2`
+  sans dépendre d'un minuteur ni d'un message entre fils. Une image et un réveil par seconde ;
+  rien par image.
+- **La règle de l'instant du blip** : `round((zero − 2 − offset) × fréquence) / fréquence`, en
+  secondes du contexte — `offset` est `regie.offset` (régie − contexte). Arrondir soi-même à
+  l'échantillon : ne pas dépendre de ce que fait le navigateur d'un départ entre deux
+  échantillons. À reprogrammer si `offset` change (`onLine`) ; sans `offset` (roue libre) :
+  aucun blip plutôt qu'un blip à côté.
+- **L'entrée et la sortie sont à l'application** : `countdownSource` n'arme rien. Entrer à
+  `zero − LEADER_S` par une coupe armée — l'image d'attente EST le « 10 », rien à synchroniser
+  pour la première case.
+- **Exactitude** : le flash et le noir sont des aplats I420 (plage réduite), exacts seuls à
+  l'antenne ; les chiffres sont dessinés (un canvas), police sans empattement du système.
+- Preuves : `tests/clientMediaMixerGenerated.test.ts` « l'amorce faite par le cœur »,
+  `tests/clientMediaGenerate.test.ts` « le blip de l'amorce » ; banc `synchro`
+  (`references/mesures.md`).
+
+### Le secours et l'écran PRÊT : le mélangeur les tient
+
+- **Le secours** : chaque source d'image (vidéo, piste) est surveillée par un `Watchdog`
+  (`nodefony/media/switcher`) DANS le mélangeur — là où les images arrivent, sans un message
+  de plus. Pas d'image depuis `stallS` (2 s ; une source qui n'en a JAMAIS donné aussi, une
+  webcam qui ne démarre pas) : `on("fault", { id, fault: "stalled" })`, une fois ; à la
+  première image revenue, `fault: null`. `mixer.fault(id)` rend l'état. Un `fromCanvas`
+  n'est pas surveillé (une scène peut ne rien redessiner sans être en panne), ni l'image d'un
+  fichier (`video.image` : en pause, elle TIENT son image ; sa panne est `video.failed`). Retirée : oubliée.
+- **L'écran PRÊT** : `await mixer.showPreview(canvas)` confie un 2ᵉ canvas au mélangeur, qui y
+  dessine la source en PRÊT à chaque image d'elle (le canvas est transféré au Worker : il ne
+  revient pas ; un canvas neuf pour un mélangeur neuf). `false` : pas de WebGL de plus —
+  l'application montre la source elle-même. `showPreview(null)` le rend. Coût : la PRÊTE est
+  décodée de toute façon (elle peut passer à l'antenne à tout instant) ; le rendu principal n'en
+  reçoit alors qu'une image par seconde (de quoi couper net), au lieu de chaque image.
+- Preuves : `tests/clientMediaMixer.test.ts` « le secours (sources surveillées) et l'écran PRÊT ».
 
 ## `nodefony/media/web/video` — le désentrelacement (WebGL)
 
@@ -713,22 +926,24 @@ appariement des trames PAFF, `ueBits`) servent aux tests de la lib et ne sont pa
 
 ## `nodefony/media/web/spatial` — la spatialisation (Web Audio ; géométrie pure)
 
-| Exports                                                                                                                                                                                                                         | Sert à                                                                         |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
-| `createSpatializer`, `ISpatializer`, `ISpatializerOptions`, `SPATIAL_GLIDE_S`, `SPATIAL_SPEED_DEG_S`                                                                                                                            | placer UNE source dans un mode d'écoute, et la déplacer (`place`)              |
-| `createDiffusion`, `IDiffusion`, `Diffusion`, `IMatrixOptions`                                                                                                                                                                  | diffuser une tranche stéréo sur des enceintes : `front`, `matrix`, `all`       |
-| `ListeningMode`, `ISourcePosition`, `ISpeaker`, `SpeakerLayoutName`, `SPEAKER_LAYOUTS`, `FRONT`                                                                                                                                 | le vocabulaire : mode déclaré, position, disposition                           |
-| `vbapPanner`, `vbapGains`, `activePair`, `frontPair`, `stereoPan`, `distanceGain`, `hrtfElevation`, `toCartesian`, `layoutPreset`, `LayoutPreset`, `ILayoutPresetOptions`                                                       | la géométrie, pure (serveur compris)                                           |
-| `resolveLayout`, `layoutChannels`, `modeChannels`, `assertChannels`, `SpatialError`, `SpatialFault`                                                                                                                             | vérifier une disposition ou une sortie, refus codés (D11)                      |
-| `stereoPair`, `downmixMatrix`, `loudnessWeights`, `SURROUND_WEIGHT`, `matrixSettings`, `carriesDiffusion`                                                                                                                       | paire stéréo, repli ITU-R BS.775, poids BS.1770-4 : purs (serveur compris)     |
-| `consolePlacement`, `createStereoRoute`, `meterChannels`, `IChannelMeters`, `IAudioStage`, `IPlacementStage`, `IPlacementSpec`, `StageShape`                                                                                    | le placement de la console (injecté), routage d'une stéréo, vumètres par canal |
-| `normalizeAzimuth`, `fromItuAzimuth`, `toItuAzimuth`, `nextPosition`, `isPlaneSpeaker`, `HEIGHT_ELEVATION`, `MAX_CHANNELS`, `REFERENCE_DISTANCE_M`, `HRTF_MIN_ELEVATION`, `DEFAULT_STEREO_WIDTH`, `FRONT_SECTOR`, `SIDE_SECTOR` | conventions et bornes                                                          |
+| Exports                                                                                                                                                                                                   | Sert à                                                                                                                      |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `createSpatializer`, `ISpatializer`, `ISpatializerOptions`, `SPATIAL_GLIDE_S`, `SPATIAL_SPEED_DEG_S`                                                                                                      | placer UNE source dans un mode d'écoute, et la déplacer (`place`)                                                           |
+| `createDiffusion`, `IDiffusion`, `Diffusion`, `IMatrixOptions`                                                                                                                                            | diffuser une tranche stéréo sur des enceintes : `front`, `matrix`, `all`                                                    |
+| `ListeningMode`, `ISourcePosition`, `ISpeaker`, `SpeakerLayoutName`, `SPEAKER_LAYOUTS`, `FRONT`                                                                                                           | le vocabulaire : mode déclaré, position, disposition                                                                        |
+| `vbapPanner`, `vbapGains`, `activePair`, `frontPair`, `stereoPan`, `distanceGain`, `toCartesian`, `layoutPreset`, `LayoutPreset`, `ILayoutPresetOptions`                                                  | la géométrie, pure (serveur compris)                                                                                        |
+| `resolveLayout`, `layoutChannels`, `modeChannels`, `assertChannels`, `SpatialError`, `SpatialFault`                                                                                                       | vérifier une disposition ou une sortie, refus codés (D11)                                                                   |
+| `stereoPair`, `downmixMatrix`, `loudnessWeights`, `SURROUND_WEIGHT`, `matrixSettings`, `IMatrixSettings`, `carriesDiffusion`                                                                              | paire stéréo, repli ITU-R BS.775, poids BS.1770-4 : purs (serveur compris)                                                  |
+| `discreteRoute`, `IDiscreteRoute`, `centreChannel`, `HeadphonesRender`, `createDiscrete`, `createScene`                                                                                                   | une source multicanale 5.1/7.1 (D21) : sa matrice vers le mode, son canal central, son rendu au casque, sa scène qui tourne |
+| `createBinauralDecoder`, `IBinauralDecoder`, `IBinauralFilters`, `binauralFiltersAt`, `sphericalHarmonics`, `AMBISONIC_ORDER`, `busChannels`, `HEADPHONE_DIRECT`, `HEADPHONE_BUS_CHANNELS`                | le binaural (D22) : encodeur ambisonique d'ordre 3, bus casque, décodeur                                                    |
+| `consolePlacement`, `createStereoRoute`, `meterChannels`, `IChannelMeters`, `IAudioStage`, `IPlacementStage`, `IPlacementSpec`, `StageShape`                                                              | le placement de la console (injecté), routage d'une stéréo, vumètres par canal                                              |
+| `normalizeAzimuth`, `fromItuAzimuth`, `toItuAzimuth`, `nextPosition`, `isPlaneSpeaker`, `HEIGHT_ELEVATION`, `MAX_CHANNELS`, `REFERENCE_DISTANCE_M`, `DEFAULT_STEREO_WIDTH`, `FRONT_SECTOR`, `SIDE_SECTOR` | conventions et bornes                                                                                                       |
 
-- Le mode est **déclaré**, jamais deviné : `{ mode: "stereo" }`, `{ mode: "hrtf" }` (casque),
+- Le mode est **déclaré**, jamais deviné : `{ mode: "stereo" }`, `{ mode: "binaural" }` (casque),
   `{ mode: "speakers", layout: "5.1" | "7.1" | ISpeaker[] }`. Azimut en degrés, 0 devant,
   **positif à droite** (l'ITU compte à gauche : `fromItuAzimuth`).
-- `createSpatializer(ctx, kind, mode, { channels?, position?, width? })` : `input` (où brancher la
-  source), `output` (2 canaux, ou ceux de la disposition), `place(patch)` (la source y glisse, sans
+- `createSpatializer(ctx, kind, mode, { channels?, position?, width?, decoder? })` : `input` (où
+  brancher la source), `output` (2 canaux, ou ceux de la disposition ; au casque, voir « Binaural »), `place(patch)` (la source y glisse, sans
   saut), `disconnect()` (le câble amont et le fondu avant retrait restent à l'appelant).
 - En mode enceintes, brancher `output` sur une destination réglée **`channelCount` = canaux de la
   disposition, `channelInterpretation = "discrete"`** : au-delà du 5.1, la spécification ne définit
@@ -754,8 +969,43 @@ appariement des trames PAFF, `ueBits`) servent aux tests de la lib et ne sont pa
     18 ms, 7 kHz) ; hors bornes : `SpatialError` `option` ;
   - `carriesDiffusion(layout)` → la disposition a-t-elle une paire avant (`frontPair`) ?
 - **Console** : `createConsole(graph, { spatial: consolePlacement })` (cf `media/web`, Console).
-  `meterChannels(bank, ctx, master.output, mode)` pose un vumètre par canal du mode
-  (`readPeaks(out)`, `count`, `remove()`) ; le LFE reste vide ; à reposer après `listen()`.
+  `meterChannels(bank, ctx, console.masterOutput, mode)` pose un vumètre par canal du mode
+  (`readPeaks(out)`, `count`, `remove()`) ; le LFE reste vide ; à reposer après `listen()` —
+  `masterOutput`, pas `master.output` : au casque, le master porte les 18 canaux du bus, et
+  seule la sortie du décodeur est ce qu'on entend.
+
+### Binaural — le casque (ADR `0034-media-contrat.md`, D22)
+
+- **Le rendu** : chaque voix est encodée en ambisonie d'ordre `AMBISONIC_ORDER` (3), au format
+  AmbiX (ordre ACN, normalisation SN3D, sans phase de Condon-Shortley ; `sphericalHarmonics`) —
+  16 gains, rien d'autre par source. Elle part sur un **bus casque** de `HEADPHONE_BUS_CHANNELS`
+  (18) canaux : `HEADPHONE_DIRECT` (2) directs, une stéréo non placée (une `music` en balance,
+  le solo), puis les 16 canaux ambisoniques. Un décodeur **fixe** rend les deux oreilles, une
+  fois pour toutes les sources : `createBinauralDecoder(ctx, filtres)` → `IBinauralDecoder`
+  (`input` : le bus, 18 canaux `discrete` ; `output` : 2 canaux ; `disconnect()`), un
+  `ConvolverNode` par canal et par oreille. Toute la sphère : hauteur −90° … +90°.
+  `busChannels(mode)` : les canaux des bus d'un mode (18 au casque, ceux de la sortie ailleurs).
+- **Les filtres** : `IBinauralFilters` = `{ order: 1 | 2 | 3, rate, left, right }`, (N + 1)²
+  filtres par oreille, un par canal ACN, tous de même longueur. Ceux de la tête Neumann KU100
+  (calculés depuis SADIE II, Apache 2.0, attribution dans `NOTICE`) sont l'entrée
+  `nodefony/media/web/spatial/ku100` (`KU100`, 48 kHz, 17,3 Ko gzip) : à charger À LA DEMANDE,
+  au premier passage au casque — `const { KU100 } = await import("nodefony/media/web/spatial/ku100")`.
+  Tout jeu de même forme la remplace : une autre tête, des HRTF mesurées sur l'auditeur. Un
+  décodeur d'ordre plus bas ne lit que les premiers canaux du bus (l'encodeur reste d'ordre 3).
+- `binauralFiltersAt(filtres, rate)` : le jeu à la fréquence du contexte (lui-même, ou sa copie
+  rééchantillonnée, calculée une fois par jeu et par fréquence) ; le même retard à toute
+  fréquence (0,02 dB au pire tiers d'octave à 44,1 et 96 kHz). Jeu mal formé : `SpatialError`
+  `option`. `createBinauralDecoder` l'appelle.
+- `createSpatializer(…, { decoder })` en mode `binaural` : avec `decoder`, la sortie est stéréo ;
+  sans, elle est le bus casque (18 canaux), à décoder plus loin, une fois pour toutes (ce que
+  fait la console).
+- **Un casque, obligatoirement** : chaque oreille doit recevoir son seul canal. Sur des
+  enceintes, chaque oreille entend les deux et l'effet disparaît (le son reste coloré).
+- **Ce que le bus casque admet** : seul du linéaire identique sur tous les canaux (gain, fader,
+  mute). Un compresseur ou un limiteur se pose APRÈS le décodeur (`DynamicsCompressorNode`
+  plafonne d'ailleurs à 2 canaux). Le chemin ambisonique a 1,27 ms de retard de groupe, le
+  chemin direct aucun : un même signal par les deux (un auxiliaire « sec » renvoyé avec sa voix
+  placée) fait un peigne (≈ 394 Hz).
 
 ## `nodefony/media/web/spatial/ui` — la fenêtre de placement (canvas 2D ; géométrie pure)
 
@@ -811,8 +1061,8 @@ undoButton.onclick = () => ui?.undo();
 - **Intentions, jamais la console** : `onPlace(id, patch)` reçoit une demande partielle, comme
   `channel.place` ; pendant un glisser, c'est **le même objet**, réutilisé (le copier pour le
   garder). Le contrôleur montre tout de suite la place demandée.
-- **Selon le mode** : casque (`hrtf`), tout le cercle, l'éloignement donne la distance, hauteur
-  −45° … +90° ; enceintes, celles de la disposition, la paire active en blanc, LFE en pointillé,
+- **Selon le mode** : casque (`binaural`), tout le cercle, l'éloignement donne la distance, hauteur
+  −90° … +90° (toute la sphère, D22) ; enceintes, celles de la disposition, la paire active en blanc, LFE en pointillé,
   le palet **tourne** juste à l'extérieur du cercle (la distance passe par un champ), hauteur
   grisée et gardée ; stéréo, l'arc avant (un point derrière se replie à la même balance),
   hauteur grisée. Une `music` au casque reste en balance : l'application lui passe
@@ -1264,14 +1514,14 @@ Un fondu sans clic se prouve par `maxStep` du rendu : pas plus grand que la pent
 
 ### Service, session et moteur
 
-| Fabrique                                   | Rend            | À savoir                                                                                                                                                                                                                                                                                                                      |
-| ------------------------------------------ | --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `composeMedia(kernel \| null, options?)`   | `MediaService`  | **le point d'entrée** : un service par kernel (rappelé, rend le même) ; `.audio` (`IPlayerAudio`), `.meters` (`IMeterFeed`), `.subscribe(event, handler)`, `.announceTrack(programId, tracks, id)`                                                                                                                            |
-| `createAudioSession(bus, options?)`        | `IAudioSession` | `unlock()` (dans un geste, ne lève jamais, rend l'état), `suspend()`, `close()` (définitif), `state`, `latency`, `context` (`null` avant le premier `unlock()`)                                                                                                                                                               |
-| `createAudioEngine(bus, options?)`         | `IAudioEngine`  | `session`, `attach(element, { kind, transport }, into)`, `refusal(element, { kind, transport })`, `detach()`, `release()`, `close()`, `attached`, `graph` (`null` avant `unlock()`), `speakers`, `attachSource(id, spec)`, `detachSource(id)`, `createBus(id, label?)`, `connect(from, to, options?)`, `disconnect(from, to)` |
-| `createAudioGraph(ctx, options?)`          | `IAudioGraph`   | `attachSource`, `detachSource`, `createBus`, `removeBus`, `connect`, `disconnect`, `connected`, `isolate(id)`, `dump()` ; refuse doublon, inconnu, cycle (`MediaGraphError.fault`)                                                                                                                                            |
-| `rampTo(ctx, param, target, tau?, delay?)` | —               | **le seul** moyen de changer un gain : jamais `.value =` ; `tau` vaut `RAMP_TAU_S` (10 ms) par défaut                                                                                                                                                                                                                         |
-| `rampAt(param, target, at, tau?)`          | —               | `rampTo` à un instant `at` déjà lu (temps du contexte) : plusieurs paramètres menés ensemble lisent l'horloge une fois                                                                                                                                                                                                        |
+| Fabrique                                   | Rend            | À savoir                                                                                                                                                                                                                                                                                                                                            |
+| ------------------------------------------ | --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `composeMedia(kernel \| null, options?)`   | `MediaService`  | **le point d'entrée** : un service par kernel (rappelé, rend le même) ; `.audio` (`IPlayerAudio`), `.meters` (`IMeterFeed`), `.subscribe(event, handler)`, `.announceTrack(programId, tracks, id)`                                                                                                                                                  |
+| `createAudioSession(bus, options?)`        | `IAudioSession` | `unlock()` (dans un geste, ne lève jamais, rend l'état), `suspend()`, `close()` (définitif), `state`, `latency`, `context` (`null` avant le premier `unlock()`)                                                                                                                                                                                     |
+| `createAudioEngine(bus, options?)`         | `IAudioEngine`  | `session`, `attach(element, { kind, transport }, into)`, `refusal(element, { kind, transport })`, `detach()`, `release()`, `close()`, `attached`, `graph` (`null` avant `unlock()`), `speakers`, `attachSource(id, spec)`, `detachSource(id)`, `createBus(id, label?)`, `connect(from, to, options?)`, `disconnect(from, to)`                       |
+| `createAudioGraph(ctx, options?)`          | `IAudioGraph`   | `attachSource`, `detachSource`, `createBus`, `removeBus`, `connect`, `disconnect`, `connected`, `isolate(id)`, `patchSpeakers(map)` (brassage de sortie : un `ChannelSplitter` et un `ChannelMerger` devant la destination, aucun nœud à l'identité ; `checkPatch` le vérifie), `dump()` ; refuse doublon, inconnu, cycle (`MediaGraphError.fault`) |
+| `rampTo(ctx, param, target, tau?, delay?)` | —               | **le seul** moyen de changer un gain : jamais `.value =` ; `tau` vaut `RAMP_TAU_S` (10 ms) par défaut                                                                                                                                                                                                                                               |
+| `rampAt(param, target, at, tau?)`          | —               | `rampTo` à un instant `at` déjà lu (temps du contexte) : plusieurs paramètres menés ensemble lisent l'horloge une fois                                                                                                                                                                                                                              |
 
 - `bus` (`IMediaBus`) est ce qui publie les événements : un `Service` Nodefony, ou tout objet à
   `fire` / `on` / `off`. `composeMedia` le fournit ; ne construis session et moteur à la main que
@@ -1342,7 +1592,8 @@ après `unlock()` :
   `channel(id)` (ou `null`), `channels` ;
 - bus : `master`, `addGroup(id, label?)`, `groups`, `addAux(id, label?)`, `removeAux(id)`, `auxes` ;
 - écoute : `channel.solo(on)`, `setSoloMode("pfl" | "afl")`, `soloGroup(id, on)` (AFL d'un
-  sous-groupe ou d'un auxiliaire), `setSoloRoute("speakers" | "separate")`, `soloBus`, `soloing`,
+  sous-groupe ou d'un auxiliaire), `audition(entrée | null)` (écouter avant de prendre), `setSoloRoute("speakers" | "separate")`, `soloBus`, `soloing`,
+  `soloMode`, `soloRoute`, `soloedGroups`, `auditioning` (l'état de l'écoute),
   `monitor` ;
 - sorties : `addOutput(id, feed, { label?, layout? })` (un `IStreamOutput` qui copie `master`, un
   sous-groupe ou un auxiliaire — **mono par défaut**), `createMixMinus(id, { from, exclude },
@@ -1351,12 +1602,29 @@ options?)` (rend aussi `members` et `exclude(ids)`), `removeOutput(id)`, `output
 - placement (D14), seulement avec `spatial: consolePlacement` (de `media/web/spatial`) ; sans lui,
   la console est la console stéréo, et `place`, `diffuse`, `listen` autre que `stereo` lèvent
   `MediaGraphError` `unsupported` :
-  - `listen(mode)` (`ListeningMode`), `listening` (une copie gelée) : creux du master et du bus de
+  - `listen(mode, { decoder? })` (`ListeningMode`, `IListenOptions`), `listening` (une copie gelée) : creux du master et du bus de
     solo (`LISTEN_DIP_S`, 80 ms = 8 τ, −69,5 dB au fond, puis la remontée), étages refaits, master et sous-groupes aux N
     canaux du mode (`IBus.channels`), destination changée au fond du creux ; places gardées ; une
     diffusion que la disposition ne porte pas (sans paire avant) retombe sur la place.
     Vérifié AVANT tout changement : `SpatialError` `channels` si `destination.maxChannelCount` ne
     suffit pas (aucun repli silencieux), ou le code d'une disposition fausse ;
+  - au casque (`binaural`, D22) : `decoder` (un `IBinauralFilters`, `KU100` par exemple) ; sans
+    lui, le décodeur en service est repris ; aucun en service : `SpatialError` `option`, rien ne
+    change. Master et sous-groupes portent alors les 18 canaux du bus casque, le décodeur est
+    posé derrière le master (son entrée monte en rampe) ;
+  - `masterOutput` : ce que les haut-parleurs reçoivent — le master, ou au casque la sortie du
+    décodeur. Change à chaque `listen`, sans événement : vumètre et sonie posés dessus se
+    reposent après chaque changement de mode ;
+  - `speakerPatch(map | null)` : le **brassage de sortie** (la baie de la régie) — `map[k]` est
+    le canal de la console qui sort sur le canal `k` de la sortie. Il vaut en mode `speakers` dont
+    la disposition a `map.length` canaux ; ailleurs, la sortie va droit. Retenu d'un mode à
+    l'autre, posé au fond d'un creux (D5), et seulement s'il change ce qui est en service.
+    Corrige un câblage aux canaux inversés (test des enceintes) sans toucher au système ; ce
+    qui joue sur `ctx.destination` en direct (une sonde de test) n'y passe pas. Refus codé
+    `MediaGraphError` `unsupported` si `map` n'est pas une permutation. Coût : aucun nœud sans brassage ; sinon un `ChannelSplitter` et un `ChannelMerger` ;
+  - le mode est celui du **master** : un master envoyé aux haut-parleurs d'une salle en
+    `binaural` y porte un rendu fait pour un casque. Un choix binaural par sortie (auxiliaire,
+    solo) n'existe pas encore (chantier des sorties) ;
   - aux, bus de solo, sorties en flux et mix-minus restent stéréo ; le solo et une tranche non
     placée sortent sur `stereoPair` de la disposition ; mix-minus et sorties d'auxiliaire sont
     pris avant la place : ils ne dépendent pas du mode ;
@@ -1373,10 +1641,17 @@ options?)` (rend aussi `members` et `exclude(ids)`), `removeOutput(id)`, `output
   - hors ligne (`OfflineAudioContext`), aucun minuteur : un mode qui demande moins de canaux laisse
     les canaux en trop au master, muets ;
 - `dispose()` retire tout ce que la console a posé, et rend à la destination ses canaux. (`IConsoleChannel`) : `gain(db)`, `lowCut(on)`, `mono(on)`, `eq(patch)`,
-  `send(auxId, { db?, pre?, muted? })`, `pan(-1…+1)`, `mute(on)`, `solo(on)`, `fader(db)`,
+  `send(auxId, { db?, pre?, muted? })`, `pan(-1…+1)`, `mute(on)`, `afv(0…1)`, `replaceInput(entrée)`, `solo(on)`, `fader(db)`,
   `assign(busId, on)`, `duck(spec | null)`, `place(patch)`, `diffuse(diffusion | null, matrix?)`,
-  `allows(traitement)`, `state` (dont `position`, `diffusion`), `locked`, `meterIn`, `meterOut`. Sur une source `broadcast` (`locked`), seuls `fader`, `mute`, `solo`, `send` et `assign`
+  `headphones("virtual" | "downmix")` (une tranche multicanale au casque, D21 : enceintes
+  virtuelles ou descente stéréo ; `MediaPolicyError` `channels` hors multicanal),
+  `allows(traitement)`, `state` (dont `position`, `diffusion`), `locked`, `meterIn`, `meterOut` ;
+  `id`, `label`, `kind`, `source`, `strip` (`null` sur une `broadcast` : rien n'y est inséré). Sur une source `broadcast` (`locked`), seuls `fader`, `mute`, `afv`, `solo`, `send` et `assign`
   passent ; le reste lève `MediaPolicyError`.
+- `afv(gain, at?)` : le son qui suit l'image (D16) — le gain `afvGain(id)` du mélangeur, 0 … 1, en
+  rampe (`at` : posée d'avance) ; `afvCurve(values, at, durationS)` : la courbe d'un AUTO ou d'un
+  fondu au noir, posée d'avance (D18, F7). Un gain à lui entre le fader et le mute, branché hors du
+  repos seulement ; le fader garde sa position ; l'écoute AFL et les envois pré-fader l'ignorent.
 
 - `eq` : grave en plateau (repère `EQ_LOW_HZ`, 80 Hz), médium en cloche (100 Hz à 8 kHz), aigu en
   plateau (repère `EQ_HIGH_HZ`, 12 kHz), ±15 dB. Pour Web Audio, la fréquence d'un plateau est le
@@ -1391,7 +1666,8 @@ options?)` (rend aussi `members` et `exclude(ids)`), `removeOutput(id)`, `output
   placée y est au centre, en stéréo aussi. En `stereo` (et pour une `music` au casque) : un étage
   `sin(azimut)` plus la distance en gain, qui sonne comme `pan(sin(azimut))` (à l'arrondi près) ;
   la balance de la tranche n'y est pour rien (centrée une fois, à la première place, si elle
-  était tournée ; cette première place part de l'azimut `asin(pan)`) ; voix au casque : HRTF ; enceintes : VBAP (une source déclarée `mono` est un
+  était tournée ; cette première place part de l'azimut `asin(pan)`) ; voix au casque : l'encodeur ambisonique (16 gains), rendu par le décodeur du master ;
+  enceintes : VBAP (une source déclarée `mono` est un
   point, une stéréo deux canaux à ±30°). Refusé à `broadcast` (`MediaPolicyError`, `placement`).
 - `diffuse("front" | "matrix" | "all" | null, matrix?)` : une stéréo `music` sur les enceintes
   (`upmix`, refusé à `voice` et `broadcast` ; `unsupported` sur une source mono) ; `null` revient
@@ -1431,6 +1707,67 @@ dans l'ordre, Opus en MP4 (`audio/mp4;codecs=opus`, `.m4a` — WebKit d'iOS reli
 WebM de `MediaRecorder`, pas ce MP4), MP4 au codec du navigateur, puis Opus en WebM.
 
 ### Périphériques
+
+| `await listVideoDevices()` | les caméras, même forme : `{ devices, hidden, defaultLabel: "" }` ; `hidden` tant que la caméra n'est pas accordée ; un nom tu devient « Caméra n » |
+| `device.groupId` | le même appareil physique (W3C Media Capture §9.3) : le micro d'une webcam, l'entrée et la sortie d'un casque ; absent si le navigateur le tait |
+| `deviceOf(piste, devices)` | l'appareil RÉEL derrière une piste ouverte : son `deviceId` s'il est listé, sinon celui du même `groupId` (Chrome ouvre `"default"` quand on demande l'appareil par défaut) ; `null` : introuvable — montrer la piste elle-même |
+| `watchDevices(onChange)` | `devicechange` (§9.5) : un casque, une webcam branchés ou retirés en direct ; rend de quoi cesser d'écouter |
+| `exclusiveCapture()` | `true` sous WebKit (`navigator.vendor`, HTML §8.10.1.1) : UNE capture par type — ouvrir un 2ᵉ micro termine ou coupe le premier (WebKit bugs 179964, 235713, 180748). N'y ouvrir aucun candidat pendant qu'un micro sert |
+| `inputQuality(piste)` | `{ sampleRate, channels, telephone, bluetooth }` lus sur la piste (`getSettings()`, §4.3.8) ; `telephone` : 16 kHz ou moins (profil mains libres d'un casque Bluetooth) ; `bluetooth` : le nom le dit (indice de Chrome, pas une norme) ; `null` quand le navigateur se tait |
+| `cameraConstraints(id, size?, strict?)`, `await openCamera(id, size?)` | une caméra à la taille et à la cadence voulues AU PLUS (défaut 1280 × 720, 25 i/s ; bornes `max`), l'offre la plus proche si l'appareil n'a rien dessous (`OverconstrainedError`) ; les autres refus remontent |
+
+#### Changer de micro ou de caméra en direct, écouter avant de prendre
+
+La régie d'une webcam (ADR D16) : l'intervenant arrive avec son casque, ou un micro de prise de son
+sérieux — on le change **sur la tranche, à l'antenne**, sans clic, sans rien perdre des réglages.
+
+```ts
+import {
+  deviceOf,
+  exclusiveCapture,
+  inputConstraints,
+  inputQuality,
+  listAudioDevices,
+  openCamera,
+} from "nodefony/media/web";
+import { fromTrack } from "nodefony/media/web/mixer";
+
+const { devices } = await listAudioDevices("audioinput");
+const live = deviceOf(micTrack, devices); // le micro en service (peut être « default »)
+// Un candidat : ouvert pour son vumètre et sa qualité (JAMAIS sous Safari, ni un Bluetooth d'office).
+if (!exclusiveCapture()) {
+  const cand = await navigator.mediaDevices.getUserMedia(inputConstraints(id));
+  const q = inputQuality(cand.getAudioTracks()[0]); // 48 kHz · mono ? mode téléphone ?
+  desk.audition({ stream: cand }); // au bus de solo, comme un PFL : le programme ne l'entend pas
+  // … « Prendre » :
+  desk.audition(null);
+  await desk.channel("cam").replaceInput({ stream: cand }); // fondu 30 ms, la tranche reste
+  for (const t of oldStream.getTracks()) t.stop(); // APRÈS la promesse
+}
+// Une autre caméra : la nouvelle remplace l'ancienne, dont la dernière image tient jusque-là.
+const [cam] = (await openCamera(camId)).getVideoTracks();
+mixer.add("cam", fromTrack(cam));
+oldCam.removeEventListener("ended", onEnded); // stop() ne déclenche pas « ended » (§4.3.1.2)…
+oldCam.stop(); // … mais un écouteur oublié retient la piste
+```
+
+- **`channel.replaceInput({ stream | track | node })`** : fondu enchaîné de 30 ms à puissance
+  constante (`INPUT_SWAP_S`), puis la nouvelle entrée est branchée en direct — **aucun nœud ne
+  reste**. Fader, EQ, AFV, envois, mute, place : inchangés. Deux appels s'enchaînent. Refusé à un
+  élément média et à un `broadcast` (la source y est sa propre sortie). Hors ligne, la promesse
+  se résout tout de suite (les gains du fondu restent, à l'identité).
+- **`desk.audition(entrée | null, { layout? })`** : l'entrée part sur le bus de solo, brute, mono
+  par défaut (somme ½(G + D)), en rampe ; un autre appel la remplace, `null` l'arrête ;
+  `desk.auditioning`. La régie bascule comme pour un PFL : en solo `speakers`, elle quitte le
+  master le temps de l'écoute — pour écouter au casque sans priver la salle, solo `separate` et
+  une sortie casque.
+- **Coût** : rien d'ouvert hors du choix ; les vumètres des candidats prennent chacun un point de la
+  banque commune (`createPeakBank`), pas d'analyseur ni de boucle à eux ; les courbes du fondu
+  sont calculées une fois pour le module (le navigateur en fait sa copie, Web Audio API,
+  `setValueCurveAtTime`).
+- Preuves : `tests/clientMediaInputSwap.test.ts` (rendu réel : aucun saut, à mi-fondu −3 dB
+  chacun, enchaînement, retrait en plein fondu, tranche intacte, écoute sur le solo seul, retour
+  de la régie), `tests/clientMediaDevices.test.ts`.
 
 | Fonction                                                | À savoir                                                                                                                                                                                                                                                                            |
 | ------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

@@ -626,7 +626,7 @@ export function createPlacementController(
     const x = lx + grabX;
     const y = ly + grabY;
     const az = snapAzimuth(azimuthAt(geo, x, y), grip.snapDegrees);
-    if (backdrop === "hrtf") {
+    if (backdrop === "binaural") {
       const d = Math.round(distanceAt(geo, x, y) * 100) / 100;
       if (az === frame.azimuth[i] && d === frame.distance[i]) return;
       dragPatch.azimuth = az;

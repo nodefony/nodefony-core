@@ -390,6 +390,12 @@ export interface IBench {
   fault: {
     kind: "503" | "hang" | "playlist503" | "playlist404";
     until: number;
+    /**
+     * Les segments numérotés AVANT celui-ci passent normalement (`3.ts` :
+     * le n° 3) ; absent, tous sont touchés. Armée avant la lecture, la panne
+     * borne ainsi ce que le lecteur a en tampon.
+     */
+    fromSegment?: number;
   } | null;
   /** Le direct repart de sa première fenêtre. */
   restartLive(): void;
@@ -451,11 +457,13 @@ export async function serve(
     res.setHeader("cache-control", "no-store");
     const segment = /\.(ts|m4s)$/.test(url.pathname);
     const fault = bench.fault;
+    const index = Number(/(\d+)\.(?:ts|m4s)$/.exec(url.pathname)?.[1] ?? NaN);
     if (
       segment &&
       fault !== null &&
       (fault.kind === "503" || fault.kind === "hang") &&
-      performance.now() < fault.until
+      performance.now() < fault.until &&
+      !(index < (fault.fromSegment ?? 0))
     ) {
       if (fault.kind === "hang") {
         hanging.add(res);

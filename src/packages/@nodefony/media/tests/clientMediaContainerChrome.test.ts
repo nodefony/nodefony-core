@@ -58,6 +58,9 @@ import {
 } from "./headlessChrome";
 import { bundleIife, ffmpeg, hasFfmpeg, openBenchPage } from "./playerBench";
 
+const WAVE = fileURLToPath(
+  new URL("../src/web/container/waveform.ts", import.meta.url),
+);
 const ENTRY = fileURLToPath(
   new URL("../src/web/container/index.ts", import.meta.url),
 );
@@ -281,6 +284,76 @@ describe.skipIf(!runnable)(
 
     beforeAll(async () => {
       dir = mkdtempSync(join(tmpdir(), "nodefony-container-"));
+      // L'onde : deux pistes AAC — 60 Hz 2 s puis silence ; 8 kHz — et une minute stéréo.
+      make("wave.mp4", [
+        "-f",
+        "lavfi",
+        "-i",
+        "aevalsrc=if(lt(t\\,2)\\,0.5*sin(2*PI*60*t)\\,0):s=48000:d=4",
+        "-f",
+        "lavfi",
+        "-i",
+        "sine=f=8000:r=48000:d=4",
+        "-map",
+        "0",
+        "-map",
+        "1",
+        "-c:a",
+        "aac",
+      ]);
+      make("minute.mp4", [
+        "-f",
+        "lavfi",
+        "-i",
+        "sine=f=440:r=48000:d=60",
+        "-ac",
+        "2",
+        "-c:a",
+        "aac",
+      ]);
+      // Image + son : H.264 à images B (liste de montage de deux images), AAC, 4 s.
+      make("av.mp4", [
+        "-f",
+        "lavfi",
+        "-i",
+        "testsrc2=size=320x180:rate=25:d=4",
+        "-f",
+        "lavfi",
+        "-i",
+        "sine=f=440:r=48000:d=4",
+        "-c:v",
+        "libx264",
+        "-bf",
+        "2",
+        "-g",
+        "25",
+        "-pix_fmt",
+        "yuv420p",
+        "-c:a",
+        "aac",
+        "-shortest",
+      ]);
+      // Image de 2 s, son de 1,2 s : l'horloge (le son) finit avant l'image.
+      make("av-short.mp4", [
+        "-f",
+        "lavfi",
+        "-i",
+        "testsrc2=size=320x180:rate=25:d=2",
+        "-f",
+        "lavfi",
+        "-i",
+        "sine=f=440:r=48000:d=1.2",
+        "-c:v",
+        "libx264",
+        "-bf",
+        "2",
+        "-g",
+        "25",
+        "-pix_fmt",
+        "yuv420p",
+        "-c:a",
+        "aac",
+      ]);
       // 4 pistes, 4 codecs, une impulsion à la trame 48 000 de chacune ;
       // langue et nom dits par le fichier.
       const input = (expr: string): string[] => ["-f", "lavfi", "-i", expr];
@@ -414,6 +487,7 @@ describe.skipIf(!runnable)(
       ]);
       await openBenchPage(chrome, home.origin);
       await page(await bundleIife(ENTRY, "Container"));
+      await page(await bundleIife(WAVE, "Wave"));
     }, 180_000);
 
     afterAll(async () => {
@@ -478,22 +552,30 @@ describe.skipIf(!runnable)(
     it.each(["flac", "pcm", "opus", "aac"])(
       "%s en 5.1 et 7.1 : chaque canal du nœud est celui de l'ordre de Chromium",
       async (codec) => {
-        const r = await run<{ order: string[]; first: number[][] }>(`
+        const r = await run<{
+          order: string[];
+          layout: string[];
+          first: number[][];
+        }>(`
           const order = [];
+          const layout = [];
           const first = [];
           for (const n of [6, 8]) {
             const ctx = offline(n === 6 ? 2.4 : 3, 48000, n);
             const src = await open("order" + n + "-${codec}.mp4", ctx);
             order.push(src.tracks[0].order);
+            layout.push(String(src.tracks[0].layout));
             wire(ctx, src);
             src.play();
             const { channels } = await render(ctx, src);
             // L'instant (s, au dixième) de la salve de chaque canal.
             first.push(channels.map((c) => Math.round(c.findIndex((v) => Math.abs(v) > 0.05) / 4800) / 10));
           }
-          return { order, first };
+          return { order, layout, first };
         `);
         expect(r.order).toEqual(["chromium", "chromium"]);
+        // Ordre établi : la disposition est NOMMÉE (tranche multicanale, D21).
+        expect(r.layout).toEqual(["5.1", "7.1"]);
         // ffmpeg écrit 5.1 = FL FR FC LFE BL BR et 7.1 = FL FR FC LFE BL BR
         // SL SR ; Chromium : L R C LFE (S|B)L (S|B)R et L R C LFE BL BR SL SR —
         // le canal c du nœud porte la salve du canal c (0,3 s × (c + 1)).
@@ -743,6 +825,163 @@ describe.skipIf(!runnable)(
           `coût (Chrome, ${load}) : 4 pistes stéréo à ${rate} Hz → 48 kHz, 20 s rendues en ${ms.toFixed(0)} ms = ${((ms / 20_000) * 100).toFixed(2)} % d'un cœur`,
         );
       expect(r).toHaveLength(2);
+    });
+
+    it("l'onde par bandes (`computeWaveform`) : la bonne couleur au bon endroit, une ligne par piste ; une minute stéréo, son coût à 100 % et à 50 % d'un cœur", async () => {
+      const r = await run<{
+        tracks: number;
+        a: [number, number, number, number];
+        b: [number, number, number];
+        full: number;
+        half: number;
+        cols: number;
+      }>(`
+        const blob = async (n) => (await fetch("/" + n)).blob();
+        const avg = (a, from, to) => { let s = 0; for (let i = from; i < to; i++) s += a[i]; return s / (to - from); };
+        const w = await Wave.computeWaveform(await blob("wave.mp4"), { columns: 40, worker: false });
+        const [A, B] = w;
+        const minute = await blob("minute.mp4");
+        let t0 = performance.now();
+        const m = await Wave.computeWaveform(minute, { columns: 400, worker: false, share: 1 });
+        const full = performance.now() - t0;
+        t0 = performance.now();
+        await Wave.computeWaveform(minute, { columns: 400, worker: false, share: 0.5 });
+        const half = performance.now() - t0;
+        return {
+          tracks: w.length,
+          a: [avg(A.low, 2, 18), avg(A.mid, 2, 18), avg(A.low, 22, 38) + avg(A.mid, 22, 38) + avg(A.high, 22, 38), A.durationS],
+          b: [avg(B.high, 2, 38), avg(B.mid, 2, 38), avg(B.low, 2, 38)],
+          full, half, cols: m[0].columns,
+        };
+      `);
+      measures.push(
+        `onde : une minute stéréo AAC, 400 colonnes, sur place — ${r.full.toFixed(0)} ms à 100 % d'un cœur (${(60_000 / r.full).toFixed(0)} × le temps réel), ${r.half.toFixed(0)} ms à 50 %`,
+      );
+      expect(r.tracks).toBe(2);
+      expect(r.a[3]).toBeCloseTo(4, 1);
+      // Piste A : les graves pendant 2 s, puis rien.
+      expect(r.a[0]).toBeGreaterThan(2.5 * r.a[1]);
+      expect(r.a[2]).toBeLessThan(3);
+      // Piste B : les aigus (pentes de 6 dB/oct : un tiers déborde en médiums).
+      expect(r.b[0]).toBeGreaterThan(2.5 * r.b[1]);
+      expect(r.b[0]).toBeGreaterThan(10 * r.b[2]);
+      expect(r.cols).toBe(400);
+      // À 50 % d'un cœur : jamais plus vite qu'à 100 %.
+      expect(r.half).toBeGreaterThan(r.full * 0.9);
+    });
+
+    it("l'image du fichier (`video: true`) : décodée par WebCodecs, donnée d'avance, DATÉE de son instant sur l'horloge du son ; saut exact à l'arrêt ; sans `video`, aucune image lue", async () => {
+      const r = await run<{
+        plain: boolean;
+        first: number;
+        size: string;
+        lags: number[];
+        ahead: number;
+        exact: number;
+        count: number;
+        seeked: number[];
+        thumb: boolean;
+      }>(`
+        const ctx = new AudioContext({ sampleRate: 48000 });
+        await ctx.resume();
+        const plain = (await open("av.mp4", ctx)).video === null;
+        const src = await open("av.mp4", ctx, { video: true });
+        for (const t of src.tracks) t.node.connect(ctx.destination);
+        const v = src.video;
+        const got = [];
+        let ahead = 0;
+        let exact = 0;
+        v.image.start((f, at, contextS) => {
+          // D'avance : l'instant que le son jouera à la DATE de l'image.
+          const lead = (at - performance.now()) / 1000;
+          ahead = Math.max(ahead, lead);
+          const s = f.timestamp / 1e6;
+          // En lecture, l'instant du contexte est celui du son, à l'échantillon.
+          if (!Number.isNaN(contextS))
+            exact = Math.max(exact, Math.abs(contextS - src.contextTimeAt(s)));
+          got.push([s, src.position + (Number.isNaN(contextS) ? 0 : lead), at]);
+          f.close();
+        });
+        const thumb = new OffscreenCanvas(92, 52);
+        v.thumbnail(thumb);
+        src.play();
+        await sleep(1500);
+        src.pause();
+        await sleep(100);
+        const played = got.slice();
+        got.length = 0;
+        await src.seek(2.52);
+        await sleep(600);
+        const seeked = got.map((g) => g[0]);
+        const px = thumb.getContext("2d").getImageData(46, 26, 1, 1).data;
+        await src.close();
+        await ctx.close();
+        // L'écart (s) entre l'instant que le son joue (rendu) à la date de l'image, et l'image.
+        const lags = played.slice(1).map((g) => g[1] - g[0]);
+        return { plain, first: played[0]?.[0] ?? -1, size: v.width + "×" + v.height, lags, ahead, exact, count: played.length, seeked, thumb: px[0] + px[1] + px[2] > 0 };
+      `);
+      const sorted = r.lags.toSorted((a, b) => a - b);
+      const median = sorted[sorted.length >> 1] ?? NaN;
+      measures.push(
+        `image du fichier : ${r.size}, ${String(r.count)} images en 1,5 s, données jusqu'à ${(r.ahead * 1000).toFixed(0)} ms d'avance ; écart son rendu à la date de l'image − image : médiane ${(median * 1000).toFixed(1)} ms, de ${((sorted[0] ?? NaN) * 1000).toFixed(1)} à ${((sorted.at(-1) ?? NaN) * 1000).toFixed(1)} ms`,
+      );
+      expect(r.plain).toBe(true);
+      // Liste de montage appliquée : la première image est à 0.
+      expect(r.first).toBeCloseTo(0, 3);
+      expect(r.size).toBe("320×180");
+      // Des images, sans compter la cadence : sous charge, une image en retard
+      // est remplacée par la suivante (c'est voulu) — ce qui se prouve ici
+      // est le calage, pas la cadence de la machine.
+      expect(r.count).toBeGreaterThanOrEqual(10);
+      // Jamais plus d'une image d'écart avec le son (40 ms), dans un sens ou l'autre.
+      expect(Math.max(...r.lags.map(Math.abs))).toBeLessThan(0.08);
+      // Données d'avance (ADR D18), 100 ms au plus (un relevé d'horloge de jeu).
+      expect(r.ahead).toBeGreaterThan(0.02);
+      expect(r.ahead).toBeLessThan(0.11);
+      // L'instant du contexte porté par l'image : celui du son, exactement.
+      expect(r.exact).toBeLessThan(1e-9);
+      // Le saut à l'arrêt : UNE image poussée, l'exacte (n° 63).
+      expect(r.seeked).toHaveLength(1);
+      expect(r.seeked[0]).toBeCloseTo(2.52, 3);
+      expect(r.thumb).toBe(true);
+    });
+
+    it("la fin de la présentation (`end`) et l'instant du contexte d'un instant du fichier (`contextTimeAt`, NaN quand l'horloge ne court pas)", async () => {
+      const r = await run<{
+        end: number | null;
+        short: number | null;
+        paused: boolean;
+        back: number;
+        seeking: boolean;
+        state: string;
+      }>(`
+        const ctx = new AudioContext({ sampleRate: 48000 });
+        await ctx.resume();
+        const src = await open("av.mp4", ctx, { video: true });
+        const short = await open("av-short.mp4", ctx, { video: true });
+        const paused = Number.isNaN(src.contextTimeAt(0.5));
+        src.play();
+        await sleep(400);
+        const c = ctx.currentTime;
+        const back = src.contextTimeAt(src.timeAt(c)) - c;
+        await src.seek(1);
+        const seeking = Number.isNaN(src.contextTimeAt(1));
+        const state = src.state;
+        const out = { end: src.end, short: short.end, paused, back, seeking, state };
+        await src.close();
+        await short.close();
+        await ctx.close();
+        return out;
+      `);
+      // 4 s d'image (100 images de 40 ms), le son aussi long : la dernière image.
+      expect(r.end).toBeCloseTo(4, 2);
+      // Le son finit à 1,2 s : plus rien n'avance après, la fin est la sienne.
+      expect(r.short).toBeCloseTo(1.2, 2);
+      expect(r.paused).toBe(true);
+      // L'inverse exact de `timeAt` tant que l'horloge court.
+      expect(Math.abs(r.back)).toBeLessThan(1e-9);
+      // Juste après un saut en lecture : l'horloge ne court pas encore, quel que soit l'état dit.
+      expect(r.seeking).toBe(true);
     });
 
     it("en temps réel : latence de démarrage (`play()` → premier bloc rendu), et une prise réelle de la console si elle est là", async () => {

@@ -214,6 +214,12 @@ if (videoPid !== null) {
 
 - `prepareEntry` rend `null` si aucune image clé du segment n'est une entrée lisible : la vidéo
   part entière (rang `0`), le décodeur se calera sur ce qu'il peut.
+- **Un relais écrit à la main avec `planEntry` applique AUSSI `drops`**, pas seulement
+  `patches` : dans un GOP ouvert, une image B de tête (non référence) peut viser plus d'images
+  que l'entrée n'en a. `planEntry` la rend dans `drops` ; ses tranches passent au type 30
+  (octet d'en-tête NAL `0x1e`, sans effet sur le décodage, H.264 §7.4.1 table 7-1), à longueur
+  égale. L'ignorer : Chrome refuse le segment (décodeur matériel ET logiciel), mesuré sur ~1,6 %
+  des entrées d'un direct HD 1440×1080 entrelacé. `prepareEntry` le fait déjà.
 - Ces fonctions lisent du TS à paquets de **188 octets** : un M2TS (192) passe d'abord par
   `stripM2ts`, et un rang dans le segment se convertit (× 188 / 192).
 - La lib n'ouvre aucun fichier et ne construit pas l'index des images clés : il vient de ton

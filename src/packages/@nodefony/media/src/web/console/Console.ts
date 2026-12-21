@@ -95,15 +95,18 @@ import type {
   SourceKind,
 } from "../../model/types";
 import type {
+  IBinauralFilters,
   Diffusion,
   IMatrixOptions,
   IPlacementSpec,
   ISourcePosition,
+  HeadphonesRender,
   ListeningMode,
+  SpeakerLayoutName,
   StageShape,
 } from "../../model/spatial";
 import { RAMP_TAU_S, clampDb, dbToGain } from "../../model/units";
-import { MediaGraphError } from "../engine/AudioGraph";
+import { MediaGraphError, checkPatch } from "../engine/AudioGraph";
 import type {
   IAudioGraph,
   IBus,
@@ -111,6 +114,7 @@ import type {
   IInlet,
   IOutlet,
   ISource,
+  SourceInput,
   SourceSpec,
 } from "../engine/AudioGraph";
 import { rampTo } from "../engine/Ramp";
@@ -119,12 +123,29 @@ import {
   loadVoiceActivityWorklet,
 } from "../engine/taps/VoiceActivityTap";
 import { FLAT_EQ, createChannelStrip } from "./ChannelStrip";
+import { afvBetween } from "./afv";
+import type { IAfv } from "./afv";
 import type { IChannelStrip, IEqSettings, StripFactory } from "./ChannelStrip";
 import { monitorSource } from "./SoloLogic";
 import type { MonitorSource, SoloMode } from "./SoloLogic";
 
 export const MASTER_BUS = "master";
+/**
+ * Ce qu'une tranche multicanale refuse (ADR D21, point 3) : balance, mono,
+ * diffusion d'une stéréo, rendu binaural d'un point. Sa place est une
+ * rotation de toute la scène (point 10).
+ */
+const MULTICHANNEL_REFUSED: ReadonlySet<Treatment> = new Set<Treatment>([
+  "pan",
+  "channels",
+  "upmix",
+  "spatial",
+]);
 export const SOLO_BUS = "solo";
+/** Le point d'écoute d'une entrée avant de la prendre (`audition`), vu par le moniteur. */
+const AUDITION = "ecoute";
+/** Un câble à gain sort en 8 τ (≈ −70 dB) : l'entrée se débranche après. */
+const AUDITION_RELEASE_MS = RAMP_TAU_S * 8 * 1000 + 50;
 /** Niveau d'envoi maximal, en dB : la course d'un fader. */
 export const SEND_MAX_DB = FADER_MAX_DB;
 
@@ -179,6 +200,10 @@ export interface IChannelState {
   position: ISourcePosition | null;
   /** Diffusion d'une stéréo `music` sur les enceintes (`null` : aucune). */
   diffusion: Diffusion | null;
+  /** Dialogue en service (la tranche le porte sur ½(G + D), ou sur C en multicanal). */
+  dialogue: boolean;
+  /** Une tranche multicanale au casque (D21, point 5) : `virtual` par défaut. */
+  headphones: HeadphonesRender;
 }
 
 export interface IConsoleChannel {
@@ -214,6 +239,31 @@ export interface IConsoleChannel {
    */
   pan(value: number): void;
   mute(on: boolean): void;
+  /**
+   * Le son suit l'image (AFV, ADR D16, D18 F7) : gain 0 … 1 donné par la
+   * régie d'image (`afvGain` du mélangeur), en rampe ; `at` (temps du
+   * contexte) : à cet instant, posé d'avance. Permis à tout `kind` — un
+   * programme protégé compris : c'est une décision d'antenne, pas un
+   * traitement. Un gain à lui, entre le fader et le mute, branché hors du
+   * repos seulement : l'écoute AFL l'entend encore, les envois pré-fader aussi.
+   */
+  afv(gain: number, at?: number): void;
+  /**
+   * Le son suit l'image, programmé (ADR D18, F7) : la courbe `values`
+   * (`AFV_POINTS` gains, copiés) de `at` à `at + durationS` (temps du
+   * contexte), posée d'avance — un AUTO, un fondu au noir, à l'échantillon.
+   */
+  afvCurve(values: Float32Array, at: number, durationS: number): void;
+  /**
+   * Change l'ENTRÉE de la tranche en direct (un micro pour un autre) : fondu
+   * enchaîné de 30 ms à puissance constante, sans clic ; fader, EQ, AFV,
+   * envois, mute et place ne bougent pas. La promesse se résout quand
+   * l'ancienne entrée est débranchée — l'appelant l'arrête alors
+   * (`track.stop()`). Voir `IAudioGraph.replaceInput`.
+   *
+   * @throws MediaGraphError `unsupported` : élément média, `broadcast`
+   */
+  replaceInput(input: SourceInput): Promise<void>;
   /** Écoute (PFL ou AFL, selon le mode) : envoie la tranche sur le bus de solo. Ne touche pas au mix. */
   solo(on: boolean): void;
   fader(db: Gain): void;
@@ -240,10 +290,32 @@ export interface IConsoleChannel {
    * azimut (`asin`) et la remet au centre. La place survit au changement de
    * mode. Annule une diffusion.
    *
+   * Une tranche MULTICANALE (D21, point 10) : seul l'azimut compte, une
+   * ROTATION de toute la scène (−180° … +180°, le LFE ne tourne pas) ; ni
+   * hauteur ni distance. Sans effet en stéréo (la descente n'a pas d'angle).
+   *
    * @throws MediaGraphError `unsupported` : console sans `spatial`
    * @throws MediaPolicyError (`placement`) sur un `broadcast`
    */
   place(patch: Partial<ISourcePosition>): void;
+  /**
+   * Le dialogue : la voix relevée, le reste baissé (`DIALOGUE`) — sur
+   * ½(G + D) d'une stéréo, sur le canal central d'une source multicanale
+   * (D21, point 9).
+   *
+   * @throws MediaPolicyError `insert` sur un `broadcast` ; `channels` sur
+   *   une source multicanale sans canal central
+   */
+  dialogue(on: boolean): void;
+  /**
+   * Une tranche multicanale au casque (D21, point 5) : enceintes virtuelles
+   * (`virtual`, le défaut) ou la descente stéréo (`downmix`). Retenu dans
+   * les autres modes, pour le prochain passage au casque.
+   *
+   * @throws MediaGraphError `unsupported` : console sans `spatial`
+   * @throws MediaPolicyError `channels` : la tranche n'est pas multicanale
+   */
+  headphones(render: HeadphonesRender): void;
   /**
    * Diffuse une stéréo `music` sur les enceintes (`front`, `matrix`, `all` ;
    * `null` : retour à la place). Sans effet audible en stéréo et au casque.
@@ -310,6 +382,22 @@ export interface IConsole {
   readonly soloedGroups: readonly string[];
   /** Écoute AFL d'un sous-groupe ou d'un auxiliaire : après son fader, avant son mute. */
   soloGroup(id: string, on: boolean): void;
+  /**
+   * Écouter avant de prendre : une entrée qui n'est sur AUCUNE tranche (le
+   * micro qu'on hésite à prendre) part sur le bus de solo, comme un PFL — la
+   * régie (ou le casque, solo `separate`) l'entend, le programme ne voit
+   * rien. Brute : ni gain, ni EQ. Un autre appel remplace l'écoute (fondu) ;
+   * `null` l'arrête. L'entrée reste à l'appelant : il l'arrête après
+   * `audition(null)`.
+   *
+   * @param options.layout - `mono` (défaut : une voix, sommée ½(G + D)) ou `stereo`
+   */
+  audition(
+    input: SourceInput | null,
+    options?: { layout?: "mono" | "stereo" },
+  ): void;
+  /** Une entrée est-elle en écoute (`audition`) ? */
+  readonly auditioning: boolean;
   /** Les auxiliaires : des bus nourris par les envois, reliés à rien. */
   readonly auxes: readonly IBus[];
   /** Un auxiliaire de plus, relié à rien (on l'écoute en solo). */
@@ -349,7 +437,27 @@ export interface IConsole {
    *   (aucun repli silencieux), ou un autre code si la disposition est fausse
    * @throws MediaGraphError `unsupported` : console sans `spatial`, mode autre que `stereo`
    */
-  listen(mode: ListeningMode): void;
+  listen(mode: ListeningMode, options?: IListenOptions): void;
+  /**
+   * Ce que les haut-parleurs reçoivent du master : le master, ou au casque la
+   * sortie de son décodeur (deux oreilles). Change à chaque `listen`, sans
+   * événement : un vumètre ou une mesure de sonie posé dessus se repose
+   * après chaque changement de mode.
+   */
+  readonly masterOutput: AudioNode;
+  /**
+   * Le brassage de sortie des enceintes (la baie de la régie) : `map[k]` est
+   * le canal de la console qui sort sur le canal `k` de la sortie. Il vaut
+   * en mode `speakers` dont la disposition a `map.length` canaux ;
+   * ailleurs la sortie va droit (stéréo, casque). Posé au fond d'un creux du
+   * master (D5), comme un changement de mode, et seulement s'il change ce qui
+   * est en service. `null` : aucun brassage. Sert à corriger un câblage
+   * dont les canaux sont inversés (test des enceintes) sans toucher au
+   * système. Retenu d'un mode à l'autre.
+   *
+   * @throws MediaGraphError `unsupported` : `map` n'est pas une permutation
+   */
+  speakerPatch(map: readonly number[] | null): void;
   /** Retire tout ce que la console a posé dans le graphe. */
   dispose(): void;
 }
@@ -367,7 +475,7 @@ export interface IConsoleStage {
  * console qui ne place rien n'en paie pas le poids.
  */
 export interface ISpatialKit {
-  /** Canaux du mode, disposition vérifiée (lève `SpatialError`). */
+  /** Canaux des BUS du mode (au casque, le bus de D22 : 18), disposition vérifiée (lève `SpatialError`). */
   channels(mode: ListeningMode, maxChannelCount: number): number;
   /** La balance d'un azimut. */
   pan(azimuth: number): number;
@@ -390,10 +498,35 @@ export interface ISpatialKit {
     mode: ListeningMode,
     spec: IPlacementSpec,
   ): (IConsoleStage & { place(position: ISourcePosition): void }) | null;
+  /**
+   * Le décodeur binaural du master au casque (D22) ; lève `SpatialError`
+   * `option` sans filtres, ou s'ils sont mal formés. `undefined` est
+   * accepté exprès : la console n'importe pas `SpatialError` (elle reste
+   * légère sans le kit), le refus vient du kit.
+   */
+  decoder(
+    ctx: BaseAudioContext,
+    filters: IBinauralFilters | undefined,
+  ): IConsoleStage;
   /** Une stéréo vers la paire stéréo du mode (`null` : inutile). */
   route(ctx: BaseAudioContext, mode: ListeningMode): IConsoleStage | null;
   /** Vérifie les réglages d'une diffusion (lève `SpatialError` `option`). */
   check(matrix: IMatrixOptions | undefined, sampleRate: number): void;
+  /** Le repli stéréo d'une source multicanale (écoutes, envois, rendu parallèle ; D21). */
+  downmix(ctx: BaseAudioContext, layout: SpeakerLayoutName): IConsoleStage;
+  /** Canaux d'une disposition nommée. */
+  layoutChannels(layout: SpeakerLayoutName): number;
+  /** Le canal central d'une disposition nommée (`-1` : aucun). */
+  centre(layout: SpeakerLayoutName): number;
+}
+
+/** Ce qui accompagne un mode d'écoute. */
+export interface IListenOptions {
+  /**
+   * Au casque, les filtres du décodeur binaural (D22 ; ceux de la tête
+   * KU100 : `media/web/spatial/ku100`). Exigés en mode `binaural`.
+   */
+  decoder?: IBinauralFilters;
 }
 
 /** Options de {@link createConsole}. */
@@ -433,7 +566,11 @@ export function createConsole(
   /** Un changement de mode de plus : les minuteurs d'un mode dépassé ne font rien. */
   let modeGeneration = 0;
   /** Canaux du master et des sous-groupes. */
-  let busChannels = 2;
+  let busCount = 2;
+  /** Le brassage de sortie demandé (`speakerPatch`) ; `null` : aucun. */
+  let wantedPatch: readonly number[] | null = null;
+  /** Canaux de la sortie du mode en service (posés au fond du creux). */
+  let modeChannels = 2;
   /** La destination telle qu'avant le premier mode d'enceintes. */
   let destination: {
     count: number;
@@ -468,6 +605,10 @@ export function createConsole(
     );
   /** Les tranches posées, pour leur rendre ce qu'elles occupent au retrait. */
   const strips = new Map<string, IChannelStrip>();
+  /** Le son qui suit l'image des programmes protégés : son débranchement en attente est rendu au retrait. */
+  const protectedAfvs = new Map<string, IAfv>();
+  /** Les replis stéréo d'une tranche multicanale (D21), et ce qui les nourrit. */
+  const folds = new Map<string, { from: AudioNode; stage: IConsoleStage }[]>();
   const master = graph.createBus(MASTER_BUS, "Master");
   const soloBus = graph.createBus(SOLO_BUS, "Solo");
   // Câble à gain (pas `fixed`) : c'est lui que le solo mène à zéro, en fondu.
@@ -475,6 +616,11 @@ export function createConsole(
   /** Ce que la régie écoute du bus de solo : lui, ou son routage vers la paire stéréo. */
   let soloOut: IOutlet = soloBus;
   let soloStage: IConsoleStage | null = null;
+  /** Ce que la régie écoute du master : lui, ou son décodeur binaural (D22). */
+  let masterOut: IOutlet = master;
+  let masterStage: IConsoleStage | null = null;
+  /** Les filtres du décodeur en service (au casque). */
+  let decoding: IBinauralFilters | null = null;
   const groups = new Map<string, IBus>();
   const auxes = new Map<string, IBus>();
   const channels = new Map<string, IConsoleChannel>();
@@ -483,6 +629,10 @@ export function createConsole(
   const soloedGroups = new Set<string>();
   let monitor: MonitorSource = "master";
   let soloing = false;
+  /** L'écoute avant de prendre (`audition`). */
+  let auditioned: { raw: AudioNode; sum: GainNode; outlet: IOutlet } | null =
+    null;
+  let auditions = 0;
   let soloRoute: SoloRoute = "speakers";
   let soloMode: SoloMode = "pfl";
   /** Les deux prises d'écoute de chaque tranche. */
@@ -694,13 +844,17 @@ export function createConsole(
     }
   };
 
-  /** Canaux d'une disposition : mono 1, stéréo 2, sinon le nombre (1 à 32). */
+  /** Canaux d'une disposition : mono 1, stéréo 2, 5.1 6, 7.1 8, sinon le nombre (1 à 32). */
   const channelCount = (layout: ChannelLayout): number =>
     layout === "mono"
       ? 1
       : layout === "stereo"
         ? 2
-        : Math.min(32, Math.max(1, Math.round(layout)));
+        : layout === "5.1"
+          ? 6
+          : layout === "7.1"
+            ? 8
+            : Math.min(32, Math.max(1, Math.round(layout)));
 
   /**
    * Ouvre une sortie : un bus, puis son flux. Mixage des canaux « speakers » :
@@ -754,17 +908,18 @@ export function createConsole(
           solo: c.state.solo,
         })),
         ...[...soloedGroups].map((id) => ({ id, solo: true })),
+        { id: AUDITION, solo: auditioned !== null },
       ]) === "solo";
     const next: MonitorSource =
       soloing && soloRoute === "speakers" ? "solo" : "master";
     if (next === monitor) return;
     monitor = next;
     if (next === "solo") {
-      graph.disconnect(master, graph.speakers);
+      graph.disconnect(masterOut, graph.speakers);
       graph.connect(soloOut, graph.speakers);
     } else {
       graph.disconnect(soloOut, graph.speakers);
-      graph.connect(master, graph.speakers);
+      graph.connect(masterOut, graph.speakers);
     }
   };
   /** Le point AFL d'un sous-groupe, vu du graphe. */
@@ -793,11 +948,19 @@ export function createConsole(
     from.connect(stage.input);
     return { id: `${name}${++serial}`, output: stage.output };
   };
-  /** Fondu croisé de `was` à `now`, vers chaque cible (D5). */
-  const swap = (was: IOutlet, now: IOutlet, targets: IInlet[]): void => {
+  /**
+   * Fondu croisé de `was` à `now`, vers chaque cible (D5). `delayS` : la
+   * nouvelle moitié monte plus tard (au fond d'un creux).
+   */
+  const swap = (
+    was: IOutlet,
+    now: IOutlet,
+    targets: IInlet[],
+    delayS = 0,
+  ): void => {
     for (const to of targets) {
       graph.disconnect(was, to);
-      graph.connect(now, to);
+      graph.connect(now, to, { delayS });
     }
   };
   /** Défait un étage et ses câbles. */
@@ -823,7 +986,7 @@ export function createConsole(
   const setBusChannels = (n: number): void => {
     master.setChannels(n);
     for (const g of groups.values()) g.setChannels(n);
-    busChannels = n;
+    busCount = n;
   };
   /**
    * La destination au mode : les canaux de la disposition (« discrete »
@@ -846,6 +1009,14 @@ export function createConsole(
       }
     d.channelInterpretation =
       speakers && n > 2 ? "discrete" : destination.interpretation;
+  };
+  /** Le brassage en service : celui demandé, si le mode d'enceintes a ses canaux. */
+  const patchFor = (): readonly number[] | null =>
+    listening.mode === "speakers" && wantedPatch?.length === modeChannels
+      ? wantedPatch
+      : null;
+  const applyPatch = (): void => {
+    graph.patchSpeakers(patchFor());
   };
   /** Les écoutes AFL de sous-groupes vers le point du moment (bus ou jumeau). */
   const reAfl = (): void => {
@@ -932,6 +1103,37 @@ export function createConsole(
     get soloing() {
       return soloing;
     },
+    get auditioning() {
+      return auditioned !== null;
+    },
+    audition(input, opts = {}) {
+      const was = auditioned;
+      auditioned = null;
+      if (was !== null) {
+        // Le câble sort en fondu ; l'entrée est débranchée de sa somme après.
+        graph.disconnect(was.outlet, soloBus);
+        setTimeout(() => {
+          was.raw.disconnect(was.sum);
+        }, AUDITION_RELEASE_MS);
+      }
+      if (input !== null) {
+        const raw = graph.inputNode(input);
+        const sum = ctx.createGain();
+        sum.channelCount = (opts.layout ?? "mono") === "mono" ? 1 : 2;
+        sum.channelCountMode = "explicit";
+        sum.channelInterpretation = "speakers";
+        raw.connect(sum);
+        auditions += 1;
+        const outlet: IOutlet = {
+          id: `${AUDITION}:${String(auditions)}`,
+          output: sum,
+        };
+        // Un câble à gain : il entre en rampe, comme un PFL.
+        graph.connect(outlet, soloBus);
+        auditioned = { raw, sum, outlet };
+      }
+      applyMonitor();
+    },
     get soloRoute() {
       return soloRoute;
     },
@@ -986,12 +1188,31 @@ export function createConsole(
     },
 
     addChannel(id, spec) {
+      /**
+       * Une disposition NOMMÉE fait une tranche multicanale (D21) : il lui
+       * faut le kit (son étage vers le mode, son repli stéréo). Refus codés,
+       * vérifiés avant que rien ne soit branché.
+       */
+      const named: SpeakerLayoutName | null =
+        spec.layout === "5.1" || spec.layout === "7.1" ? spec.layout : null;
+      if (named !== null && kit === null) throw unplaced();
+      // Une voix est un point, pas une scène : une voix multicanale n'a pas de sens.
+      if (named !== null && spec.kind === "voice")
+        throw new MediaPolicyError("voice", "channels");
       const source = graph.attachSource(id, spec);
       const { kind } = source;
       const locked = kind === "broadcast";
       const strip = locked
         ? null
-        : makeStrip(ctx, kind, { faderMaxDb: FADER_MAX_DB });
+        : makeStrip(ctx, kind, {
+            faderMaxDb: FADER_MAX_DB,
+            ...(named === null || kit === null
+              ? {}
+              : {
+                  channels: kit.layoutChannels(named),
+                  centre: kit.centre(named),
+                }),
+          });
       if (strip !== null) strips.set(id, strip);
       /**
        * Programme protégé : son niveau (fader), puis son mute — et rien
@@ -1003,9 +1224,11 @@ export function createConsole(
         // Stéréo à la sortie, comme toute tranche : un programme mono y est
         // copié G = D (l'identité devant un bus stéréo, qui le faisait déjà),
         // et un bus à N canaux « discrete » ne le met pas à gauche seule.
-        gate.channelCount = 2;
+        // Multicanal : ses N canaux, chacun à son rôle, jusqu'à son étage.
+        gate.channelCount =
+          named === null || kit === null ? 2 : kit.layoutChannels(named);
         gate.channelCountMode = "explicit";
-        gate.channelInterpretation = "speakers";
+        gate.channelInterpretation = named === null ? "speakers" : "discrete";
         level.connect(gate);
       }
       /**
@@ -1030,6 +1253,20 @@ export function createConsole(
         { fixed: true },
       );
       /**
+       * Une tranche multicanale : ce qui reste stéréo (écoutes, envois,
+       * mix-minus, rendu parallèle) en entend le repli (D21, point 6), un
+       * par prise ; sa sortie vers les bus garde ses N canaux.
+       */
+      const folded: { from: AudioNode; stage: IConsoleStage }[] = [];
+      const fold = (from: AudioNode): AudioNode => {
+        if (named === null || kit === null) return from;
+        const stage = kit.downmix(ctx, named);
+        from.connect(stage.input);
+        folded.push({ from, stage });
+        return stage.output;
+      };
+      if (named !== null) folds.set(id, folded);
+      /**
        * Les deux prises d'écoute. PFL : avant le fader et le mute. AFL : après
        * le fader (et la balance), avant le mute. Sans `kind` : l'écoute est une
        * dérivation, son câble porte un gain même pour un `broadcast`.
@@ -1037,15 +1274,22 @@ export function createConsole(
       const tap: Record<SoloMode, IOutlet> = {
         pfl: {
           id: `${id}:pfl`,
-          output: strip === null ? source.output : strip.preFader,
+          output: fold(strip === null ? source.output : strip.preFader),
         },
         afl: {
           id: `${id}:afl`,
-          output: strip === null ? (level ?? source.output) : strip.postFader,
+          output: fold(
+            strip === null ? (level ?? source.output) : strip.postFader,
+          ),
         },
       };
       taps.set(id, tap);
-      posts.set(id, out);
+      /** La sortie en stéréo : `out`, ou son repli (envois, mix-minus, rendu parallèle). */
+      const post: IOutlet =
+        named === null
+          ? out
+          : { id: `${id}:tranche:stéréo`, output: fold(out.output) };
+      posts.set(id, post);
       const state: IChannelState = {
         gainDb: 0,
         lowCut: false,
@@ -1060,11 +1304,19 @@ export function createConsole(
         ducking: null,
         position: null,
         diffusion: null,
+        dialogue: false,
+        headphones: "virtual",
       };
       /** La tranche, ou l'erreur de politique qui dit pourquoi il n'y en a pas. */
       const need = (treatment: Treatment): IChannelStrip => {
         if (strip === null || !allows(kind, treatment))
           throw new MediaPolicyError(kind, treatment);
+        if (named !== null && MULTICHANNEL_REFUSED.has(treatment))
+          throw new MediaPolicyError(
+            kind,
+            treatment,
+            kit?.layoutChannels(named),
+          );
         return strip;
       };
       /** Ce qui part vers les bus : `out`, ou l'étage de placement qui le suit. */
@@ -1074,12 +1326,16 @@ export function createConsole(
       /** Ce que la tranche dit au kit : UN objet, tenu à jour (chemin chaud). */
       const placing: {
         channels: 1 | 2;
+        layout: SpeakerLayoutName | undefined;
         position: ISourcePosition | null;
+        headphones: HeadphonesRender;
         diffusion: Diffusion | null;
         matrix: IMatrixOptions | undefined;
       } = {
         channels: source.layout.input === "mono" ? 1 : 2,
+        layout: named ?? undefined,
         position: null,
+        headphones: "virtual",
         diffusion: null,
         matrix: undefined,
       };
@@ -1138,6 +1394,10 @@ export function createConsole(
         }
         state.position = position;
         state.diffusion = diffusion;
+        // Multicanale : sa place est une rotation (D21, point 10). Le rendu
+        // stéréo parallèle et sa balance n'en voient rien : la descente n'a
+        // pas d'angle.
+        if (named !== null) return;
         if (position !== null) {
           // Placée : la balance de la tranche reste au centre (D14, 3b) ;
           // celle qu'elle avait avant sa première place y est devenue l'azimut.
@@ -1161,7 +1421,14 @@ export function createConsole(
           kit.next(null, {
             azimuth: (Math.asin(state.pan) * 180) / Math.PI,
           });
-        change(kit.next(from, patch), null, undefined);
+        // Multicanale : l'azimut seul — une scène n'a ni hauteur ni distance.
+        const asked =
+          named === null
+            ? patch
+            : patch.azimuth === undefined
+              ? {}
+              : { azimuth: patch.azimuth };
+        change(kit.next(from, asked), null, undefined);
       };
       placers.set(id, {
         plan,
@@ -1199,14 +1466,14 @@ export function createConsole(
         const pan = locked ? null : ctx.createStereoPanner();
         if (pan !== null) {
           pan.pan.value = feedTo.pan;
-          out.output.connect(pan);
+          post.output.connect(pan);
           pan.connect(gain);
-        } else out.output.connect(gain);
+        } else post.output.connect(gain);
         feed = { pan, gain, cables: new Map(), at: { ...feedTo } };
         for (const b of state.assigned) cable(b, glide);
       };
       const unfeed = (f: ITwinFeed): void => {
-        unplug(out.output, f.pan ?? f.gain);
+        unplug(post.output, f.pan ?? f.gain);
         f.pan?.disconnect();
         f.gain.disconnect();
         for (const c of f.cables.values()) c.disconnect();
@@ -1259,6 +1526,23 @@ export function createConsole(
         if (at.gain !== feedTo.gain)
           rampTo(ctx, feed.gain.gain, (at.gain = feedTo.gain));
       };
+      /** Le son qui suit l'image d'un programme protégé : entre son niveau et son mute, créé à la première demande. */
+      let afv: IAfv | null = null;
+      const follow = (): IAfv => {
+        if (afv !== null) return afv;
+        if (level === null || gate === null)
+          throw new Error("sans programme protégé");
+        const g = gate;
+        afv = afvBetween(ctx, level, g, () => {
+          const n = ctx.createGain();
+          n.channelCount = g.channelCount;
+          n.channelCountMode = g.channelCountMode;
+          n.channelInterpretation = g.channelInterpretation;
+          return n;
+        });
+        protectedAfvs.set(id, afv);
+        return afv;
+      };
       /** Le niveau d'un programme protégé : son fader puis son mute, en rampe. */
       const applyLevel = () => {
         if (level === null || gate === null) return;
@@ -1266,7 +1550,7 @@ export function createConsole(
         rampTo(ctx, gate.gain, state.muted ? 0 : 1);
       };
       /** Les deux prises d'envoi : avant le fader (celle du PFL), après le mute. */
-      const sendTap = (pre: boolean): IOutlet => (pre ? tap.pfl : out);
+      const sendTap = (pre: boolean): IOutlet => (pre ? tap.pfl : post);
       /**
        * Câbles d'envoi posés, par auxiliaire : la prise (pré ou post) et le
        * câble lui-même. Un cran de rotatif règle le câble gardé — une rampe,
@@ -1315,7 +1599,9 @@ export function createConsole(
         meterIn: strip === null ? source.output : strip.input,
         meterOut: out.output,
         state,
-        allows: (treatment) => allows(kind, treatment),
+        allows: (treatment) =>
+          allows(kind, treatment) &&
+          !(named !== null && MULTICHANNEL_REFUSED.has(treatment)),
         gain(db) {
           const s = need("gain");
           s.gain(db);
@@ -1366,6 +1652,18 @@ export function createConsole(
           }
           s.pan(value);
           state.pan = s.panValue;
+        },
+        afv(gain, at) {
+          if (level === null) need("mute").afv(gain, at);
+          else follow().set(gain, at);
+        },
+        afvCurve(values, at, durationS) {
+          if (level === null) need("mute").afvCurve(values, at, durationS);
+          else follow().curve(values, at, durationS);
+        },
+        replaceInput(input) {
+          // La tranche ne bouge pas : seule l'entrée de sa source change.
+          return graph.replaceInput(id, input);
         },
         mute(on) {
           if (level === null) need("mute").mute(on);
@@ -1471,6 +1769,24 @@ export function createConsole(
         place(patch) {
           placeAt(patch);
         },
+        dialogue(on) {
+          need("insert").dialogue(on);
+          state.dialogue = on;
+        },
+        headphones(render) {
+          if (kit === null) throw unplaced();
+          if (named === null) throw new MediaPolicyError(kind, "channels");
+          const was = placing.headphones;
+          placing.headphones = render;
+          try {
+            if (kit.shape(kind, listening, placing) !== stageShape)
+              plan(listening, false)();
+          } catch (e) {
+            placing.headphones = was;
+            throw e;
+          }
+          state.headphones = render;
+        },
         diffuse(diffusion, opts) {
           if (kit === null) throw unplaced();
           need("upmix");
@@ -1512,8 +1828,14 @@ export function createConsole(
       graph.isolate(`${id}:tranche`);
       graph.isolate(`${id}:pfl`);
       graph.isolate(`${id}:afl`);
+      graph.isolate(`${id}:tranche:stéréo`);
       taps.delete(id);
       posts.delete(id);
+      for (const { from, stage } of folds.get(id) ?? []) {
+        unplug(from, stage.input);
+        stage.disconnect();
+      }
+      folds.delete(id);
       // Ducking : la tranche baissée lâche sa commande ; une voix qui
       // commandait est débranchée des détections (la consigne reste).
       const duck = ducks.get(id);
@@ -1533,12 +1855,14 @@ export function createConsole(
       graph.detachSource(id);
       strips.get(id)?.dispose?.();
       strips.delete(id);
+      protectedAfvs.get(id)?.dispose();
+      protectedAfvs.delete(id);
       applyMonitor();
     },
 
     addGroup(id, label) {
       const bus = graph.createBus(id, label);
-      if (busChannels !== 2) bus.setChannels(busChannels);
+      if (busCount !== 2) bus.setChannels(busCount);
       groups.set(id, bus);
       graph.connect(bus, master, { fixed: true });
       const top = master.twin;
@@ -1636,14 +1960,41 @@ export function createConsole(
       return listening;
     },
 
-    listen(mode) {
+    get masterOutput() {
+      return masterOut.output;
+    },
+
+    speakerPatch(map) {
+      wantedPatch = checkPatch(map);
+      if (String(checkPatch(patchFor())) === String(graph.speakerPatch)) return;
+      // Comme un changement de mode : le creux, et le rebranchement au fond.
+      master.dip(LISTEN_DIP_S);
+      soloBus.dip(LISTEN_DIP_S);
+      if (realtime)
+        atAudio(modeGeneration, ctx.currentTime + LISTEN_DIP_S, applyPatch);
+      else applyPatch();
+    },
+
+    listen(mode, listenOptions = {}) {
       if (kit === null) {
         if (mode.mode === "stereo") return;
         throw unplaced();
       }
       // Tout se vérifie et se prépare d'abord : un refus ne change rien.
       const n = kit.channels(mode, ctx.destination.maxChannelCount);
-      if (JSON.stringify(mode) === JSON.stringify(listening)) return;
+      // Au casque sans `decoder` : celui qui est en service (un choix déjà
+      // fait explicitement, D22 point 14) ; aucun en service : refus codé.
+      const filters =
+        mode.mode === "binaural" ? (listenOptions.decoder ?? decoding) : null;
+      if (
+        JSON.stringify(mode) === JSON.stringify(listening) &&
+        filters === decoding
+      )
+        return;
+      const dec =
+        mode.mode === "binaural"
+          ? kit.decoder(ctx, filters ?? undefined)
+          : null;
       const commits = [...placers.values()].map((p) => p.plan(mode, true));
       const pair = kit.route(ctx, mode);
       // Le rendu stéréo parallèle s'ouvre AVANT tout changement (creux,
@@ -1659,7 +2010,7 @@ export function createConsole(
       master.dip(LISTEN_DIP_S);
       soloBus.dip(LISTEN_DIP_S);
       // Plus de canaux : tout de suite — ce qui sonne garde les siens.
-      if (n > busChannels) setBusChannels(n);
+      if (n > busCount) setBusChannels(n);
       for (const commit of commits) commit();
       // Le solo vers la paire stéréo de la disposition, en fondu croisé.
       if (pair !== null || soloStage !== null) {
@@ -1667,8 +2018,28 @@ export function createConsole(
         retire(was, soloBus.output, soloStage);
         soloStage = pair;
         soloOut = staged(`${SOLO_BUS}:paire`, soloBus.output, pair, soloBus);
-        if (monitor === "solo") swap(was, soloOut, [graph.speakers]);
+        if (monitor === "solo")
+          swap(was, soloOut, [graph.speakers], LISTEN_DIP_S);
       }
+      // Le master vers son décodeur au casque (ou plus), en fondu croisé.
+      if (dec !== null || masterStage !== null) {
+        const was = masterOut;
+        retire(was, master.output, masterStage);
+        masterStage = dec;
+        masterOut = staged(
+          `${MASTER_BUS}:binaural`,
+          master.output,
+          dec,
+          master,
+        );
+        // Le nouveau câble monte au fond du creux : avant, le master porte
+        // encore l'ancien format (au passage casque → 7.1, W et Y du bus
+        // ambisonique fuiraient dans le centre et le LFE, −18 dB sous le
+        // signal, mesuré) ; au fond, le creux l'a éteint (e⁻⁸).
+        if (monitor === "master")
+          swap(was, masterOut, [graph.speakers], LISTEN_DIP_S);
+      }
+      decoding = filters;
       // Au fond du creux : la destination prend ses canaux (à la montée
       // comme à la descente : jamais sous le son), les sorties en flux
       // changent de repli, le master rend ses canaux en trop, devenus
@@ -1677,7 +2048,9 @@ export function createConsole(
       // nœud qui perd des canaux pendant le rendu les couperait net.
       const settle = (): void => {
         setDestination(now, n);
-        if (realtime && n < busChannels) setBusChannels(n);
+        modeChannels = n;
+        applyPatch();
+        if (realtime && n < busCount) setBusChannels(n);
       };
       if (realtime) atAudio(gen, start + LISTEN_DIP_S, settle);
       else settle();
@@ -1708,11 +2081,18 @@ export function createConsole(
       }
       groups.clear();
       soloedGroups.clear();
+      if (auditioned !== null) {
+        graph.isolate(auditioned.outlet.id);
+        auditioned.raw.disconnect(auditioned.sum);
+        auditioned = null;
+      }
       // Les jumeaux partent avec leurs bus, les entrées avec les tranches.
       aflOuts.clear();
       unstage(soloOut, soloBus.output, soloStage);
+      unstage(masterOut, master.output, masterStage);
       graph.removeBus(SOLO_BUS);
       graph.removeBus(MASTER_BUS);
+      graph.patchSpeakers(null);
       // La destination rendue telle qu'avant le premier mode d'enceintes.
       if (destination !== null) {
         setDestination({ mode: "stereo" }, 2);

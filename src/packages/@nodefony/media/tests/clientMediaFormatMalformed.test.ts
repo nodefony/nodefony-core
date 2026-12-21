@@ -102,12 +102,17 @@ const group = (
     asNal,
   );
 
-/** Applique les réécritures d'un plan sur une copie des NAL. */
+/** Applique les réécritures d'un plan sur une copie des NAL (images retirées : type 30, ignoré). */
 function repaired(nals: readonly INal[], plan: IEntryPlan): INal[] {
   const fixed = nals.map((n) => ({ ...n, data: Uint8Array.from(n.data) }));
   for (const patch of plan.patches) {
     const target = must(fixed.at(nals.findIndex((n) => n.data === patch.nal)));
     for (const [i, value] of must(patchedBytes(patch))) target.data[i] = value;
+  }
+  for (const drop of plan.drops) {
+    const target = must(fixed.at(nals.findIndex((n) => n.data === drop)));
+    target.data[0] = 0x1e;
+    target.type = 30;
   }
   return fixed;
 }
@@ -632,7 +637,7 @@ describe("H.264 — point d'entrée, groupes fabriqués", () => {
     const nals = group(sps, {}, [I(3), P(4), P(5), I(6)]);
     expect(isCleanEntry(nals)).toBe(true);
     expect(isCleanEntry(nals.slice(0, -1))).toBeNull();
-    expect(planEntry(nals)).toEqual({ verdict: true, patches: [] });
+    expect(planEntry(nals)).toEqual({ verdict: true, patches: [], drops: [] });
   });
 
   it("rien à lire : indécis ; tranches avant l'image I, NAL étrangers, PPS inconnu : ignorés", () => {
@@ -674,6 +679,43 @@ describe("H.264 — point d'entrée, groupes fabriqués", () => {
     expect(isCleanEntry(b(3))).toBe(false);
     // Témoin : deux références de chaque côté tiennent.
     expect(isCleanEntry(b(2))).toBe(true);
+  });
+
+  it("B de tête d'un GOP ouvert (non référence), liste trop longue : retirée, le groupe devient lisible", () => {
+    // Le cas mesuré sur un direct HD (2026-12-20) : à l'entrée sur frame_num
+    // 3, deux images présentes {2, 3} ; la B de tête en vise 3.
+    const lead: ISliceSpec = {
+      type: SLICE_B,
+      frameNum: 4,
+      refIdc: 0,
+      override: [3, 1],
+    };
+    const nals = group(sps, {}, [I(3), lead, P(4), I(5)]);
+    expect(isCleanEntry(nals)).toBe(false);
+    const plan = planEntry(nals);
+    expect(plan.verdict).toBe(true);
+    expect(plan.patches).toEqual([]);
+    expect(plan.drops).toEqual([must(nals.at(3)).data]);
+    expect(isCleanEntry(repaired(nals, plan))).toBe(true);
+    // Une B en deux tranches : les deux partent, et pas la P qui suit.
+    const sliced = group(sps, {}, [
+      I(3),
+      lead,
+      { ...lead, firstMb: 40 },
+      P(4),
+      I(5),
+    ]);
+    const two = planEntry(sliced);
+    expect(two.verdict).toBe(true);
+    expect(two.drops).toEqual([
+      must(sliced.at(3)).data,
+      must(sliced.at(4)).data,
+    ]);
+    expect(isCleanEntry(repaired(sliced, two))).toBe(true);
+    // Une image de RÉFÉRENCE à la liste trop longue ne se retire pas : les
+    // suivantes s'appuieraient sur elle.
+    const ref = group(sps, {}, [I(3), { ...lead, refIdc: 1 }, P(4), I(5)]);
+    expect(planEntry(ref)).toEqual({ verdict: false, patches: [], drops: [] });
   });
 
   it("image I de frame_num 0 : aucune image à combler, la 1re P n'a qu'une référence", () => {
@@ -783,7 +825,11 @@ describe("H.264 — point d'entrée, groupes fabriqués", () => {
   it("réparation impossible : place trop courte (4 bits), impaire, ou opérations à long terme", () => {
     // I(0) puis P(2) : frame_num 1 manque. ue(1) + ue(0) = 4 bits < 6.
     const short = group(wide, {}, [I(0), P(2, { mmco: [[1, 0]] }), I(3)]);
-    expect(planEntry(short)).toEqual({ verdict: false, patches: [] });
+    expect(planEntry(short)).toEqual({
+      verdict: false,
+      patches: [],
+      drops: [],
+    });
     for (const longTerm of [
       [2, 0],
       [3, 0, 0],
@@ -795,7 +841,11 @@ describe("H.264 — point d'entrée, groupes fabriqués", () => {
         P(1, { mmco: [[1, 5], longTerm] }),
         I(2),
       ]);
-      expect(planEntry(nals)).toEqual({ verdict: false, patches: [] });
+      expect(planEntry(nals)).toEqual({
+        verdict: false,
+        patches: [],
+        drops: [],
+      });
     }
     // Témoin : sans l'opération à long terme, le même groupe se répare.
     const ok = group(wide, {}, [I(0), P(1, { mmco: [[1, 5]] }), I(2)]);
@@ -963,6 +1013,7 @@ describe("H.264 — point d'entrée, groupes fabriqués", () => {
     expect(planEntry(withNal(3, mmco7))).toEqual({
       verdict: false,
       patches: [],
+      drops: [],
     });
   });
 
@@ -1496,6 +1547,34 @@ describe("MPEG-TS — paquets malformés", () => {
         n.data.some((b, i) => b !== orig.at(k)?.data[i]) ? [k] : [],
       );
       expect(touched).toEqual([3, 4]);
+    });
+
+    it("B de tête à retirer : ses tranches passent au type 30 (ignoré), un octet chacune, en place", () => {
+      // Entrée sur frame_num 0 (I référence : 1 image présente) ; la B de
+      // tête, non référence, en vise 2.
+      const lead: ISliceSpec = {
+        type: SLICE_B,
+        frameNum: 1,
+        refIdc: 0,
+        override: [2, 1],
+        tail: Array.from({ length: 300 }, (_, i) => 0x40 | (i % 0x3f)),
+      };
+      const es = gop([I(0), lead, P(1), I(2)]);
+      const ts = packetize(0xdc, es, 150);
+      const before = Uint8Array.from(ts);
+      expect(verdict(ts, 0)).toBe(false);
+      expect(prepareEntry(ts, 0xdc, [0])).toBe(0);
+      expect(ts.length).toBe(before.length);
+      expect(verdict(ts, 0)).toBe(true);
+      const changed = [...ts.keys()].filter((i) => ts[i] !== before[i]);
+      expect(changed.length).toBe(1);
+      expect(ts[must(changed.at(0))]).toBe(0x1e);
+      const types = splitNals(elementaryStream(ts, 0xdc, 1e6)).map(
+        (n) => n.type,
+      );
+      expect(types).toEqual(
+        splitNals(es).map((n, k) => (k === 3 ? 30 : n.type)),
+      );
     });
 
     it("candidates essayées dans l'ordre : la 1re qui se répare est retenue, à son rang", () => {

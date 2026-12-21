@@ -6,7 +6,8 @@
  * Trois rendus, un par mode d'écoute DÉCLARÉ :
  *
  *   "stereo"   entrée ─ niveau ─ StereoPannerNode ─────────────────── 2 canaux
- *   "hrtf"     entrée ─ PannerNode HRTF (un par canal source) ─ somme ─ 2 canaux
+ *   "binaural" entrée ─ encodeur (16 gains par canal source) ─ bus de 18 canaux
+ *              (2 directs + ambisonie d'ordre 3, D22) ─ [décodeur] ─ 2 canaux
  *   "speakers" entrée ─ ┬─ gain enceinte 1 ─┐
  *                       ├─ gain enceinte 2 ─┼─ ChannelMergerNode ─── N canaux
  *                       └─ …               ─┘   (destination en "discrete")
@@ -32,13 +33,11 @@ import {
   DEFAULT_STEREO_WIDTH,
   FRONT,
   FRONT_SECTOR,
-  REFERENCE_DISTANCE_M,
   SIDE_SECTOR,
   SpatialError,
   assertChannels,
   distanceGain,
   frontPair,
-  hrtfElevation,
   isPlaneSpeaker,
   layoutChannels,
   matrixSettings,
@@ -47,8 +46,14 @@ import {
   resolveLayout,
   stereoPan,
   vbapPanner,
+  AMBISONIC_ORDER,
+  HEADPHONE_BUS_CHANNELS,
+  HEADPHONE_DIRECT,
+  sphericalHarmonics,
 } from "../../model/spatial";
+import { decoderNodes } from "./Binaural";
 import type {
+  IBinauralFilters,
   Diffusion,
   IMatrixOptions,
   ISourcePosition,
@@ -66,6 +71,23 @@ export interface ISpatializerOptions {
   position?: Partial<ISourcePosition>;
   /** Largeur d'une source stéréo, en degrés, 0 … 180. Défaut : 60°. */
   width?: number;
+  /**
+   * Une SCÈNE (ADR D21, points 5 et 10) : l'azimut nominal de chaque canal
+   * d'une source multicanale, LFE exclu (remplace `channels` et `width`).
+   * La place la fait tourner entière : chaque canal à son azimut plus celui
+   * de la place. Rendue sur les enceintes (VBAP) et au casque — des
+   * enceintes VIRTUELLES, une `music` comprise : ce sont des enceintes, pas
+   * une source spatialisée ; la politique est celle de l'appelant (la
+   * console, qui refuse la rotation d'un `broadcast`). Pas en stéréo : la
+   * descente n'a pas d'angle (`SpatialError` `option`).
+   */
+  azimuths?: readonly number[];
+  /**
+   * Au casque, le décodeur binaural (D22) : la sortie est alors stéréo. Sans
+   * lui, elle est le bus casque ({@link HEADPHONE_BUS_CHANNELS} canaux), à
+   * décoder plus loin — une fois pour toutes les sources (la console).
+   */
+  decoder?: IBinauralFilters;
 }
 
 export interface ISpatializer {
@@ -73,7 +95,10 @@ export interface ISpatializer {
   readonly mode: ListeningMode;
   /** Où brancher la source. */
   readonly input: AudioNode;
-  /** 2 canaux (stéréo, casque) ou ceux de la disposition (enceintes). */
+  /**
+   * 2 canaux (stéréo ; casque avec `decoder` ; musique au casque), le bus
+   * casque sans `decoder` (18), ou ceux de la disposition (enceintes).
+   */
   readonly output: AudioNode;
   /** Nombre de canaux de {@link ISpatializer.output}. */
   readonly channels: number;
@@ -115,7 +140,6 @@ const MAX_POINTS =
     ),
     Math.ceil(MAX_TURN_DEG / GLIDE_STEP_DEG),
   ) + 1;
-const RAD = Math.PI / 180;
 
 /** Un réglage numérique : absent → défaut ; non fini ou hors bornes → refus codé. */
 function option(
@@ -193,48 +217,41 @@ function stereoRenderer(
   };
 }
 
-/** Casque : un `PannerNode` HRTF par canal source, sommés sur deux canaux. */
-function hrtfRenderer(
+/**
+ * Casque (D22) : l'encodeur ambisonique — un gain par harmonique et par
+ * canal source, vers les canaux ambisoniques du bus casque (après ses deux
+ * directs). Un déplacement n'est qu'une rampe de gains : rien ne claque. La
+ * distance est le gain `inverse` de la stéréo et des enceintes.
+ */
+function ambisonicRenderer(
   ctx: BaseAudioContext,
   split: AudioNode,
   nodes: AudioNode[],
   offsets: Float64Array,
 ): IRenderer {
-  const output = passage(ctx, 2);
-  nodes.push(output);
+  const k = (AMBISONIC_ORDER + 1) ** 2;
+  const merger = ctx.createChannelMerger(HEADPHONE_BUS_CHANNELS);
+  nodes.push(merger);
   const params: AudioParam[] = [];
-  for (let c = 0; c < offsets.length; c++) {
-    const p = ctx.createPanner();
-    p.panningModel = "HRTF";
-    p.distanceModel = "inverse";
-    p.refDistance = REFERENCE_DISTANCE_M;
-    p.rolloffFactor = 1;
-    p.maxDistance = 10_000;
-    p.channelCount = 1;
-    p.channelCountMode = "explicit";
-    split.connect(p, c).connect(output);
-    nodes.push(p);
-    params.push(p.positionX, p.positionY, p.positionZ);
-  }
+  for (let c = 0; c < offsets.length; c++)
+    for (let h = 0; h < k; h++) {
+      const node = monoGain(ctx);
+      split.connect(node, c).connect(merger, 0, HEADPHONE_DIRECT + h);
+      nodes.push(node);
+      params.push(node.gain);
+    }
+  const y = new Float64Array(k);
   return {
-    output,
-    channels: 2,
+    output: merger,
+    channels: HEADPHONE_BUS_CHANNELS,
     elevation: true,
     params,
     write(az, el, d, out, i) {
-      // Sous la distance de référence, le gain reste 1 : la source est posée
-      // AU MOINS à cette distance, pour que sa direction reste définie.
-      const r = Math.max(d, REFERENCE_DISTANCE_M);
-      const e = hrtfElevation(el) * RAD;
-      const flat = r * Math.cos(e);
-      const up = r * Math.sin(e);
+      const g = distanceGain(d);
       for (let c = 0; c < offsets.length; c++) {
-        const a = (az + (offsets[c] ?? 0)) * RAD;
-        const base = 3 * c * MAX_POINTS + i;
-        // Repère Web Audio : droite +x, haut +y, devant −z.
-        out[base] = flat * Math.sin(a);
-        out[base + MAX_POINTS] = up;
-        out[base + 2 * MAX_POINTS] = -flat * Math.cos(a);
+        sphericalHarmonics(AMBISONIC_ORDER, az + (offsets[c] ?? 0), el, y);
+        for (let h = 0; h < k; h++)
+          out[(c * k + h) * MAX_POINTS + i] = (y[h] ?? 0) * g;
       }
     },
   };
@@ -287,7 +304,7 @@ function speakersRenderer(
  * s'en charge), parce que le nombre de canaux de sortie change.
  *
  * Politique (D3, D14) : `"stereo"` exige `pan` ; `"speakers"` exige
- * `placement` ; `"hrtf"` exige `spatial` — sauf pour une `music`, qui reste en
+ * `placement` ; `"binaural"` exige `spatial` — sauf pour une `music`, qui reste en
  * balance au casque (on ne spatialise pas une musique) et exige `pan`.
  * Un `broadcast` est refusé partout. La sortie doit porter le mode
  * (`destination.maxChannelCount`) : sinon {@link SpatialError} `channels`,
@@ -300,15 +317,25 @@ export function createSpatializer(
   mode: ListeningMode,
   options: ISpatializerOptions = {},
 ): ISpatializer {
-  const sourceChannels = options.channels ?? 1;
+  const scene = options.azimuths;
+  const sourceChannels = scene?.length ?? options.channels ?? 1;
   const width = option(options.width, DEFAULT_STEREO_WIDTH, 0, 180, "width");
-  /** Une musique au casque se replie en balance stéréo. */
+  /** Une musique au casque se replie en balance stéréo ; une scène, non. */
   const render =
-    mode.mode === "hrtf" && kind !== "voice" ? "stereo" : mode.mode;
-  assertAllowed(
-    kind,
-    render === "speakers" ? "placement" : render === "hrtf" ? "spatial" : "pan",
-  );
+    mode.mode === "binaural" && kind !== "voice" && scene === undefined
+      ? "stereo"
+      : mode.mode;
+  if (scene === undefined)
+    assertAllowed(
+      kind,
+      render === "speakers"
+        ? "placement"
+        : render === "binaural"
+          ? "spatial"
+          : "pan",
+    );
+  else if (render === "stereo")
+    throw new SpatialError("option", "une scène ne se place pas en stéréo");
   // Seule une disposition d'enceintes exige ses canaux : la stéréo et le
   // casque se replient en mono sur une sortie qui n'en a qu'un (le moteur
   // mélange, comme pour toute source stéréo).
@@ -319,9 +346,11 @@ export function createSpatializer(
   const nodes: AudioNode[] = [input];
   /** L'écart de chaque canal source à l'azimut : 0, ou ∓ largeur/2. */
   const offsets =
-    sourceChannels === 1
-      ? Float64Array.of(0)
-      : Float64Array.of(-width / 2, width / 2);
+    scene !== undefined
+      ? Float64Array.from(scene)
+      : sourceChannels === 1
+        ? Float64Array.of(0)
+        : Float64Array.of(-width / 2, width / 2);
   let renderer: IRenderer;
   if (render === "stereo")
     renderer = stereoRenderer(ctx, input, nodes, sourceChannels);
@@ -332,7 +361,14 @@ export function createSpatializer(
     renderer =
       mode.mode === "speakers"
         ? speakersRenderer(ctx, split, nodes, offsets, mode.layout)
-        : hrtfRenderer(ctx, split, nodes, offsets);
+        : ambisonicRenderer(ctx, split, nodes, offsets);
+  }
+  // Le décodeur demandé, au casque seulement (une disposition d'enceintes
+  // peut aussi avoir 18 canaux) : la sortie passe aux deux oreilles.
+  if (render === "binaural" && options.decoder !== undefined) {
+    const d = decoderNodes(ctx, options.decoder, nodes);
+    renderer.output.connect(d.input);
+    renderer = { ...renderer, output: d.output, channels: 2 };
   }
   const start = nextPosition(FRONT, options.position ?? {});
   return glide(ctx, kind, mode, input, nodes, renderer, start);
@@ -409,10 +445,19 @@ function glide(
   /** 1 : le paramètre a une courbe dans le glissement suivant (à retirer s'il change). */
   const queued = new Uint8Array(count);
   const next = new Float32Array(count * MAX_POINTS);
+  /**
+   * La courbe de chaque paramètre : une vue sur `next`, refaite seulement
+   * quand le nombre de points change (presque jamais : 11 points sur tout
+   * geste court) — un geste n'alloue rien. Le moteur copie la courbe
+   * (§ 1.6.2) : la même vue resert.
+   */
+  const views: Float32Array[] = [];
+  let viewPoints = 0;
   let position = start;
   r.write(start.azimuth, start.elevation, start.distance, next, 0);
   for (let k = 0; k < count; k++) {
-    // `at` : `undefined` possible sous toutes les options du compilateur.
+    // `at` : `undefined` possible sous toutes les options du compilateur
+    // (le core compile avec `noUncheckedIndexedAccess`).
     const param = params.at(k);
     if (param !== undefined) param.value = next[k * MAX_POINTS] ?? 0;
   }
@@ -474,10 +519,19 @@ function glide(
         const v = i / (n - 1);
         r.write(fromAz + dAz * v, fromEl + dEl * v, fromD + dD * v, next, i);
       }
+      if (n !== viewPoints) {
+        for (let k = 0; k < count; k++)
+          views[k] = next.subarray(k * MAX_POINTS, k * MAX_POINTS + n);
+        viewPoints = n;
+      }
       // Tout est calculé : on programme.
       for (let k = 0; k < count; k++) {
+        // `at`, comme plus haut ; son coût est noyé dans celui de
+        // `setValueCurveAtTime` (mesuré au banc Chrome : 280 µs par geste
+        // pour une scène 7.1, 112 paramètres).
         const param = params.at(k);
-        if (param === undefined) continue;
+        const curve = views.at(k);
+        if (param === undefined || curve === undefined) continue;
         if (replace && queued[k] === 1) param.cancelScheduledValues(asked);
         const base = k * MAX_POINTS;
         // Constant : le paramètre est déjà à cette valeur au départ du
@@ -487,12 +541,7 @@ function glide(
         let constant = true;
         for (let i = 1; i < n && constant; i++) constant = next[base + i] === v;
         queued[k] = constant ? 0 : 1;
-        if (!constant)
-          param.setValueCurveAtTime(
-            next.subarray(base, base + n),
-            at,
-            duration,
-          );
+        if (!constant) param.setValueCurveAtTime(curve, at, duration);
       }
       position = target;
       // Le moteur avance le départ d'une courbe posée dans son passé

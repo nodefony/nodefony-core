@@ -5,12 +5,14 @@
  *   node frontend/src/tests/benches/mixer/run.mjs <banc> [options]
  *
  *   <banc>          mixer, sortie, relecture, copie, compose, encodeur,
- *                   canal, vumetres, webkit (voir README.md)
+ *                   canal, vumetres, webkit, horloge (voir README.md)
  *   --safari        Safari par `safaridriver` (livré avec macOS ; une fois :
  *                   `safaridriver --enable`, et « Autoriser l'automatisation
  *                   à distance » dans Safari) ; défaut : Chrome
  *   --q <a,b>       les variantes, séparées par des virgules (chacune une
  *                   requête : `worker=0&rec=1`) ; défaut : celles du banc
+ *   --fois <n>      rejoue la suite des variantes n fois, et rend le bilan
+ *                   (verts sur total) des bancs qui rendent un verdict
  *   --chrome <ch>   Chrome à lancer (défaut : NODEFONY_CHROME, sinon celui
  *                   de /Applications)
  *
@@ -27,6 +29,7 @@
 import { execFileSync, spawn } from "node:child_process";
 import {
   createReadStream,
+  createWriteStream,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -39,6 +42,8 @@ import { extname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { build } from "vite";
+import { checkMire } from "./mire.check.mjs";
+import { checkSynchro } from "./synchro.check.mjs";
 
 const BENCHES = {
   mixer: { q: "worker=1,worker=0,worker=1&rec=1", timeoutS: 40 },
@@ -64,6 +69,35 @@ const BENCHES = {
   },
   // `diff` en dernier : il tue la page dans Safari 27.2.
   webkit: { q: "ts=once,ts=same,ts=clone,ts=diff", timeoutS: 20 },
+  // ADR D18. `real` : Chrome tel qu'il est (onglet caché bridé) ; `hide` : un
+  // onglet ouvert devant à mi-parcours. La durée (`s=`) s'ajoute au délai.
+  horloge: { q: "s=120", timeoutS: 30, real: true, hide: true },
+  // ADR D19 : la mire et le PLUGE exacts à la sortie, puis relus dans la prise.
+  mire: {
+    q: "worker=1,worker=0,worker=1&debut=fondu,worker=0&debut=fondu",
+    timeoutS: 40,
+    check: checkMire,
+  },
+  // ADR D18 étape 3c : SORTIE CALÉE et LANCER de la console, image par image.
+  calee: {
+    q: "mode=sortie&phase=0,mode=sortie&phase=0.5,mode=lancer&phase=0,mode=lancer&phase=0.5",
+    timeoutS: 30,
+  },
+  // ADR D19 étape 5 : le décompte de la console, mode Direct, image par image.
+  decompte: {
+    q: "cas=fichier,cas=tc,cas=canvas,cas=paspret,cas=tard,cas=perdu,cas=main",
+    timeoutS: 30,
+  },
+  // ADR D19 étape 5 : l'amorce enregistrée, le flash contre le blip (UER R 37).
+  synchro: {
+    q: "worker=1,worker=0,annule=5,pret=0",
+    timeoutS: 40,
+    check: checkSynchro,
+  },
+  // Diagnostic D19 : l'encodeur H.264 garde-t-il le sous-noir (PLUGE) ?
+  noirenc: { q: "", timeoutS: 30 },
+  // Diagnostic D19 : le contournement (un codeur neuf), sa description.
+  noirfix: { q: "", timeoutS: 60 },
 };
 
 const { values, positionals } = parseArgs({
@@ -71,6 +105,7 @@ const { values, positionals } = parseArgs({
   options: {
     safari: { type: "boolean", default: false },
     q: { type: "string" },
+    fois: { type: "string" },
     chrome: { type: "string" },
   },
 });
@@ -82,7 +117,12 @@ if (bench === undefined) {
   );
   process.exit(2);
 }
-const variants = (values.q ?? bench.q).split(",");
+const once = (values.q ?? bench.q).split(",");
+/** `--fois <n>` : la suite des variantes rejouée n fois (un banc ne se croit qu'identique d'un passage à l'autre). */
+const times = Math.max(1, Number(values.fois ?? 1) || 1);
+const variants = Array.from({ length: times }, () => once).flat();
+/** Le verdict de chaque variante qui en rend un (`ok`), pour le bilan. */
+const verdicts = [];
 const here = fileURLToPath(new URL(".", import.meta.url));
 const cache = join(tmpdir(), "nodefony-mixer-bench");
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -127,6 +167,42 @@ for (const [file, graph] of Object.entries(VIDEOS)) {
   ]);
 }
 
+// Banc « calee » : 6 s, le numéro d'image en 20 pavés (10 bits et leur
+// complément, noir 16 / blanc 235), un son de 6 s (l'horloge du fichier).
+const CALEE = join(cache, "calee.mp4");
+if (!existsSync(CALEE)) {
+  console.log("ffmpeg : calee.mp4");
+  const b = "(floor(X/128)+5*floor(Y/90))";
+  const bit = `if(lt(${b},10),mod(floor(N/pow(2,${b})),2),1-mod(floor(N/pow(2,${b}-10)),2))`;
+  execFileSync("ffmpeg", [
+    "-y",
+    "-loglevel",
+    "error",
+    "-f",
+    "lavfi",
+    "-i",
+    `nullsrc=s=640x360:r=25:d=6,geq=lum='16+219*${bit}':cb=128:cr=128`,
+    "-f",
+    "lavfi",
+    "-i",
+    "sine=f=440:r=48000:d=6",
+    "-c:v",
+    "libx264",
+    "-bf",
+    "2",
+    "-g",
+    "25",
+    "-pix_fmt",
+    "yuv420p",
+    "-crf",
+    "12",
+    "-c:a",
+    "aac",
+    "-shortest",
+    CALEE,
+  ]);
+}
+
 // ── Les pages ────────────────────────────────────────────────────────────
 const dist = join(cache, "dist");
 await build({
@@ -144,8 +220,18 @@ const TYPES = {
   ".js": "text/javascript",
   ".mp4": "video/mp4",
 };
+const uploads = join(cache, "uploads");
+mkdirSync(uploads, { recursive: true });
 const server = createServer((req, res) => {
   const url = new URL(req.url ?? "/", "http://x");
+  // Une prise déposée par la page, que le lanceur relit (banc « mire »).
+  if (req.method === "PUT" && url.pathname.startsWith("/upload/")) {
+    const target = join(uploads, url.pathname.slice(8).replace(/[^\w.-]/g, ""));
+    req
+      .pipe(createWriteStream(target))
+      .on("finish", () => res.writeHead(201).end());
+    return;
+  }
   const path = url.pathname.startsWith("/media/")
     ? join(cache, url.pathname.slice(7))
     : join(dist, url.pathname === "/" ? "index.html" : url.pathname);
@@ -176,13 +262,37 @@ const server = createServer((req, res) => {
 });
 await new Promise((resolve) => server.listen(0, "127.0.0.1", () => resolve()));
 const origin = `http://127.0.0.1:${server.address().port}`;
+/** Le délai d'une variante : celui du banc, plus sa durée (`s=`) s'il en a une. */
+const limitS = (q) =>
+  bench.timeoutS + Number(/(?:^|&)s=(\d+)/.exec(q)?.[1] ?? 0);
 const pageUrl = (q, click) =>
   `${origin}/index.html?banc=${name}${q ? `&${q}` : ""}${click ? "&click=1" : ""}`;
 
-const show = (q, value) =>
+const show = (q, value) => {
+  // Ce que le lanceur relit dans le fichier déposé compte dans le verdict.
+  let checked;
+  if (bench.check !== undefined)
+    try {
+      checked = bench.check(uploads, value);
+    } catch (e) {
+      checked = { ok: false, illisible: e.message };
+    }
+  if (typeof value === "object" && value !== null && "ok" in value)
+    verdicts.push([q, value.ok === true && checked?.ok !== false]);
+  else if (typeof value === "string") verdicts.push([q, false]);
+  // Les points à vérifier ne s'affichent pas : le lanceur les relit.
+  const shown =
+    typeof value === "object" && value !== null && "verifier" in value
+      ? { ...value, verifier: undefined }
+      : value;
   console.log(
-    `\n▸ ${name} ${q || "(défaut)"}\n${JSON.stringify(value, null, 1)}`,
+    `\n▸ ${name} ${q || "(défaut)"}\n${JSON.stringify(shown, null, 1)}`,
   );
+  if (checked !== undefined)
+    console.log(
+      `▸ ${name} ${q} — le fichier\n${JSON.stringify(checked, null, 1)}`,
+    );
+};
 
 // ── Chrome (CDP) ─────────────────────────────────────────────────────────
 async function chrome() {
@@ -204,10 +314,15 @@ async function chrome() {
       "--window-position=0,0",
       // Une fenêtre cachée ou au second plan ne doit pas ralentir la mesure :
       // Chrome y met en pause les vidéos muettes et freine les minuteurs.
-      "--disable-background-media-suspend",
-      "--disable-backgrounding-occluded-windows",
-      "--disable-renderer-backgrounding",
-      "--disable-background-timer-throttling",
+      // Sauf pour un banc `real`, qui mesure justement ce freinage.
+      ...(bench.real
+        ? []
+        : [
+            "--disable-background-media-suspend",
+            "--disable-backgrounding-occluded-windows",
+            "--disable-renderer-backgrounding",
+            "--disable-background-timer-throttling",
+          ]),
       "about:blank",
     ],
     { stdio: "ignore" },
@@ -254,11 +369,25 @@ async function chrome() {
     for (const q of variants) {
       await cdp("Page.navigate", { url: pageUrl(q, false) });
       let state = null;
-      for (let i = 0; i < bench.timeoutS * 2; i++) {
+      const limit = limitS(q);
+      const hideAt =
+        bench.hide && !q.includes("nohide")
+          ? (limit - bench.timeoutS) / 2
+          : Infinity;
+      let front = null;
+      for (let i = 0; i < limit * 2; i++) {
         await wait(500);
+        // À mi-parcours, un onglet devant : la page du banc passe « cachée ».
+        if (front === null && i / 2 >= hideAt) {
+          front = await cdp("Target.createTarget", { url: "about:blank" });
+          console.log("onglet ouvert devant : la page du banc est cachée");
+        }
         state = await evaluate("globalThis.R");
         if (state?.done) break;
       }
+      const opened = front?.result?.targetId;
+      if (opened !== undefined)
+        await cdp("Target.closeTarget", { targetId: opened });
       if (!bench.threads) {
         show(q, state?.done ? (state.error ?? state.result) : "délai dépassé");
         continue;
@@ -389,7 +518,7 @@ async function safari() {
         )[0];
         await call("POST", `${session}/element/${go}/click`, {});
         let state = null;
-        for (let i = 0; i < bench.timeoutS * 2; i++) {
+        for (let i = 0; i < limitS(q) * 2; i++) {
           await wait(500);
           state = await evaluate("return globalThis.R");
           if (state?.done) break;
@@ -438,4 +567,16 @@ try {
   await (values.safari ? safari() : chrome());
 } finally {
   server.close();
+}
+if (verdicts.length > 0) {
+  const red = verdicts.filter(([, ok]) => !ok);
+  // La charge a pu monter en route : un bilan pris sous charge ne conclut rien.
+  const [after] = loadavg();
+  const loaded = Math.max(load1, after) > cores / 2;
+  console.log(
+    `\nbilan : ${verdicts.length - red.length} verts sur ${verdicts.length}` +
+      (red.length > 0 ? ` — rouges : ${red.map(([q]) => q).join(" ; ")}` : "") +
+      ` (charge ${load1.toFixed(1)} au départ, ${after.toFixed(1)} à la fin` +
+      (loaded ? " — ⚠ sous charge : non concluant, à rejouer au calme)" : ")"),
+  );
 }

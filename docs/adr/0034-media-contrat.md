@@ -109,16 +109,16 @@ qui ne montre aucun bus.
 
 Les types du §5 de l'epic sont repris **à l'identique**, sauf deux écarts :
 
-| Type               | Contrat                                                                                                                         |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------------------- |
-| `SourceKind`       | `"voice" \| "music" \| "broadcast"`, **obligatoire, sans défaut**. Un `attachSource` sans `kind` est refusé par le compilateur. |
-| `ChannelLayout`    | `"mono" \| "stereo" \| number` ; `input` observé, `output` choisi                                                               |
-| `ILevel`           | `{ peak, rms, at }`, en dBFS et en ms. **Même échelle** que GStreamer `level`, mesurée à 0,00 dB près sur le même fichier.      |
-| `Gain`             | décibels ; `-Infinity` = fermé                                                                                                  |
-| `IMixMinusSpec`    | `{ from: busId, exclude: sourceId[] }` [conçu]                                                                                  |
-| `ITrackDescriptor` | `{ id, kind, layout, label, deviceId?, programId?, lang?, role? }` **[écart : `lang` et `role` ajoutés]**                       |
-| `IProgram`         | `{ id, label, tracks }`                                                                                                         |
-| `ILatencyReport`   | `{ base, output, roundTrip? }` en ms, **`null` admis** **[écart]**                                                              |
+| Type               | Contrat                                                                                                                                         |
+| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `SourceKind`       | `"voice" \| "music" \| "broadcast"`, **obligatoire, sans défaut**. Un `attachSource` sans `kind` est refusé par le compilateur.                 |
+| `ChannelLayout`    | `"mono" \| "stereo" \| "5.1" \| "7.1" \| number` ; `input` observé, `output` choisi ; une disposition nommée fait une tranche multicanale (D21) |
+| `ILevel`           | `{ peak, rms, at }`, en dBFS et en ms. **Même échelle** que GStreamer `level`, mesurée à 0,00 dB près sur le même fichier.                      |
+| `Gain`             | décibels ; `-Infinity` = fermé                                                                                                                  |
+| `IMixMinusSpec`    | `{ from: busId, exclude: sourceId[] }` [conçu]                                                                                                  |
+| `ITrackDescriptor` | `{ id, kind, layout, label, deviceId?, programId?, lang?, role? }` **[écart : `lang` et `role` ajoutés]**                                       |
+| `IProgram`         | `{ id, label, tracks }`                                                                                                                         |
+| `ILatencyReport`   | `{ base, output, roundTrip? }` en ms, **`null` admis** **[écart]**                                                                              |
 
 **Pourquoi `lang` et `role`.** Une même chaîne porte plusieurs pistes :
 français, VO (`qaa`), audiodescription (`qad`), allemand (`deu`). Leur ordre
@@ -2117,6 +2117,71 @@ Banc : Chrome 158 sans tête (macOS), Node 26 pour le processeur seul.
   image se calera sur `timeAt`). Les nœuds doivent mener à la destination :
   le processeur n'est tiré que par elle.
 
+#### L'image d'un fichier, sur l'horloge de son son [mesuré le 2026-12-17]
+
+`openContainerSource(source, { context, video: true })` lit aussi la
+première piste vidéo que WebCodecs décode, par le MÊME lecteur que le son
+(une boucle, un `samples()`), et la rend en `video.image`, une source du
+mélangeur (D16). Choix et raisons :
+
+- **L'horloge du son, pas un `<video>`** : chaque image part à l'instant
+  de `performance` où le graphe calcule son son, `timeAt(graphTimeAt(ctx,
+now))` — la définition dont la prise REC date ses images et que le pont
+  du son du direct emploie. Une seule lecture du fichier, une seule
+  horloge : l'image ne peut pas dériver. Un `<video>` à côté aurait été une
+  seconde lecture et une seconde horloge à recaler.
+- **Le coût borné** : `VideoDecoder` (W3C WebCodecs §4, matériel quand le
+  navigateur le peut) ; au plus 4 images décodées d'avance (`videoFrames`),
+  dans un anneau fixe ; on ne donne à décoder que tant que `images +
+decodeQueueSize < 4` (l'évènement `dequeue` relance). Un minuteur réarmé
+  à l'échéance de l'image suivante (≤ 100 ms ; 250 ms à l'arrêt) : pas de
+  boucle de rendu. Une image non voulue n'est pas poussée ; la vignette
+  d'une tête de tranche est dessinée au plus 4 fois par s.
+- **Le saut exact** : décodage depuis l'image clé, les images d'avant le
+  point fermées sans être montrées ; à l'arrêt, l'image n'est donnée que
+  lorsque la suivante est là (ou que plus rien ne vient).
+- **Le début de présentation** : la liste de montage de la vidéo (les
+  images de retard d'un encodage à images B) est rendue par le lecteur MP4
+  en `IVideoTrack.startTicks`, appliquée ici, réécrite par l'écrivain MP4.
+- **Zéro coût sans image** : le code est chargé à la demande ; le budget de
+  l'entrée (5 Ko) ne bouge pas, une source son seul ne lit pas un octet
+  d'image.
+- **Mesures** : banc Chrome (H.264 320 × 180 à 25 i/s, images B, AAC),
+  1,5 s de lecture : 37 à 38 images, écart son rendu − image poussée de
+  −2,7 à +10,7 ms (médiane 0), saut à l'arrêt à 2,52 s : UNE image
+  poussée, l'exacte. Node (faux décodeur) : images vivantes bornées, toutes
+  fermées (fin, saut, erreur), aucune image poussée non voulue.
+- **[NV] restants** : Safari, Firefox ; la rotation (`rotation`) ; une
+  piste à trames (`interlaced: "fields"`, rendue telle que décodée) ; un
+  fichier sans piste son ; le coût sur Pi 3.
+
+#### L'onde des pistes d'un fichier [mesuré le 2026-12-17]
+
+`nodefony/media/web/container/waveform` : `computeWaveform(blob)` rend,
+par piste audio, trois rangées de crêtes (graves < 250 Hz, médiums, aigus
+
+> 2,5 kHz), 0 … 255 — l'onde des têtes de tranche de la maquette validée
+> (`maquettes/tranche-fichier.html`). Choix et raisons :
+
+- **Une fois, hors du fil de la page** : un Worker (le fichier passe en
+  `Blob`, sans copie d'octets ; les ondes reviennent transférées), sinon
+  sur place. UNE lecture du fichier pour toutes les pistes ; `AudioDecoder`
+  avec au plus 16 morceaux en attente.
+- **Jamais au détriment du direct** : le travail par tranches de 8 ms,
+  suivies d'un repos à proportion de `share` (0,5 d'un cœur par défaut) ;
+  sur un Pi 3 qui joue sa console, le calcul attend son tour.
+- **Le moins cher qui se lise** : la moyenne des canaux et deux passe-bas à
+  un pôle par échantillon, aucune allocation par bloc (les plans réutilisés).
+  Pentes de 6 dB/oct : un 60 Hz laisse un quart de son amplitude aux
+  médiums, un 8 kHz un tiers — la couleur juste domine, ce que demande un
+  repérage d'un coup d'œil (voix, battement, silence).
+- **Mesures** : Chrome, Mac (charge moyenne ≈ 2,5) : une minute stéréo AAC,
+  400 colonnes, 174 à 225 ms à 100 % d'un cœur (≈ 300 × le temps réel),
+  417 à 446 ms à 50 %. Dans l'application (Vite), par le Worker : 30 s, deux
+  pistes, ≈ 330 ms, résultat identique au calcul sur place, le fil de la
+  page jamais retenu plus de 2 ms. Entrée : 0,12 Ko.
+- **[NV] restants** : Safari, Firefox ; le coût sur Pi 3.
+
 #### Les sous-titres : une piste texte [décidé par l'auteur le 2026-12-11 ; à ajuster au développement]
 
 **Le besoin** : un enregistrement de la console porte vidéo, son et
@@ -2880,6 +2945,42 @@ rejouables de l'application témoin, `frontend/src/tests/benches/mixer/`,
   ticket nodefony-core #1277) ; un onglet d'un autre navigateur saturait le
   GPU partagé (11 → 25 i/s une fois fermé).
 
+**Le master image et les tranches à image, étape 3** [proposé le 2026-12-17 ; ordre validé par l'auteur]. L'image du fichier n'existait pas encore (la source de fichier ne joue que son son) : la première livraison prend la **TV et une webcam**, le fichier suit. La webcam passe par `fromTrack` : c'est le chemin même d'un participant de visio, éprouvé dès maintenant. Ordre : (1) ce paragraphe ; (2) le son qui suit l'image dans la tranche ; (3) l'interface (tranches à image, master image, secours, REC dans le master image, clavier, écrans étroits) ; (4) l'image du fichier ; (5) la composition.
+
+- **Le son qui suit l'image** [écrit le 2026-12-17] : `IConsoleChannel.afv(gain)` reçoit `afvGain(id)` du mélangeur et le porte par le gain du mute — aucun nœud de plus ; le fader garde sa position (une régie AFV ne déplace pas le fader de l'opérateur). Permis au programme protégé : c'est une décision d'antenne, pas un traitement. Ce qui part de la sortie de la tranche le suit (mix, envois post-fader, mix-minus) ; les écoutes PFL et AFL et les envois pré-fader l'ignorent (un retour de scène ne se coupe pas quand la caméra change de plan), comme sur une console dont le fader est commandé par le mélangeur vidéo. La liaison mélangeur → tranche reste à l'application (quelle tranche suit quelle image) : recette dans le skill, `references/api.md` « Le son suit l'image ».
+- **L'interface, livrée** [écrite le 2026-12-17] : tranches à image (écran, PRÊT, ANT., son qui suit), webcam (`getUserMedia`) et partage d'écran (`getDisplayMedia`, W3C Screen Capture, son de l'onglet compris) en sources, master image (écrans PRÊT et ANTENNE, MIX, NOIR, VOLET, durées en s:images, CUT, AUTO, FONDU AU NOIR, T-bar avec afficheur du reste de la transition), REC dans le master image, clavier (1…9, Maj + chiffre, Espace, Entrée).
+- **Le secours et l'écran PRÊT dans le mélangeur** [validé par l'auteur le 2026-12-17] : le `Watchdog` tourne là où arrivent les images (le mélangeur), sans message de plus ; une source sans image depuis `stallS` est dite figée (`on("fault")`), une fois, et rétablie à sa première image ; un `fromCanvas` n'est pas surveillé. L'écran PRÊT est un 2ᵉ canvas confié au mélangeur (`showPreview`) : la PRÊTE, décodée de toute façon, y est dessinée sans repasser par la page, et le rendu principal n'en reçoit qu'une image par seconde. `followImage` fait la liaison mélangeur → tranche (`references/api.md`). Le mélangeur sur place (sans Worker) est un morceau chargé à la demande : le budget de `web/mixer` (8 Ko) tient. Suite, dans l'ordre : les sources générées (mire, décompte), la gestion des blancs (silence du master, carton de secours), l'image du fichier, la composition.
+- **Coût d'abord** [exigé par l'auteur : « […] » — la visio (WebRTC) demandera de la ressource, la console doit en laisser]. Une image ne quitte pas le GPU quand elle peut y rester ; rien ne se dessine hors de la vue ni dans un onglet caché ; une vignette de tranche se montre par l'élément lui-même quand la source est une piste (le compositeur du navigateur, sans copie), sinon à cadence réduite ; seul l'écran PRÊT suit la cadence de la source ; l'écran d'ANTENNE est le canvas du mélangeur (dessiné seulement s'il est montré). Une webcam est demandée à la taille et à la cadence de la sortie, jamais au-delà.
+
+**La composition : des calques, prête pour la visio** [proposé le 2026-12-17, avant tout code ; la crainte de l'auteur : « […] »]. Une composition est une SOURCE comme les autres (maquette, point 4) : elle se met en PRÊT, passe à l'antenne, s'enregistre. Ce qui doit être vrai dès maintenant :
+
+| Ce que la visio demandera                         | Ce qui le permet                                                                                                                                                                                                                                                           |
+| ------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| un participant = une piste vidéo                  | `fromTrack` ; la webcam l'éprouve dès l'étape 3                                                                                                                                                                                                                            |
+| des participants qui arrivent et repartent        | le mélangeur ajoute et retire ses sources par identifiant ; une composition ne fait que CITER des identifiants — une source partie laisse sa place vide, la disposition se recalcule                                                                                       |
+| 1, 4, 9 participants, l'orateur en grand          | une composition = une LISTE DE CALQUES (`{ source, rectangle, ajustement, ordre }`) ; une disposition (grille de N, orateur et vignettes, côte à côte, incrustation) est une fonction PURE qui calcule les rectangles — neuf participants n'ajoutent aucune notion         |
+| envoyer l'antenne dans la salle                   | un adaptateur de la sortie (`IFrameFeed`) en PISTE vidéo (`MediaStreamTrackGenerator` dans Chrome, `VideoTrackGenerator` dans un Worker là où il existe, sinon le `captureStream()` du canvas de l'antenne) — absent aujourd'hui, pièce OBLIGATOIRE avant le pont de visio |
+| un retour par participant, une sortie sans titres | le rendu dessine une DESCRIPTION d'image (`IDraw` : sources, transition, noir ; demain des calques) dans une cible : plusieurs sorties restent possibles (la matrice, avec mediasoup)                                                                                      |
+| la bande passante                                 | le mélangeur connaît la taille de chaque calque : le pont pourra demander à la salle une couche plus petite d'un participant affiché en vignette (simulcast)                                                                                                               |
+
+Rien de l'étape 3 ne suppose « une seule source plein écran » : le master image ne gère qu'un écran d'antenne ; la composition le remplit.
+
+**Les appareils d'une source de capture, changés en direct** (étape 3, 17/12/2026). Une webcam est
+UNE tranche, image et son ; l'intervenant arrive avec un casque ou un micro de prise de son : on
+change d'appareil à l'antenne, sans toucher à la tranche.
+
+- Le son : `channel.replaceInput(entrée)` — fondu enchaîné de 30 ms à puissance constante, puis
+  la nouvelle entrée branchée en direct ; aucun nœud ne reste. Fader, EQ, AFV, envois, place
+  inchangés. On écoute d'abord : `desk.audition(entrée)` met le candidat sur le bus de solo,
+  comme un PFL, sans qu'il atteigne le programme.
+- L'image : le mélangeur prend la nouvelle caméra sous le même identifiant ; la dernière image
+  de l'ancienne tient jusqu'à la première de la nouvelle.
+- Les différences des navigateurs sont dans la lib (`engine/Devices.ts`) : capture exclusive de
+  WebKit (`exclusiveCapture` — aucun candidat ouvert), pseudo-appareil `"default"` de Chrome
+  (`deviceOf`, par `groupId`), mode téléphone d'un casque Bluetooth (`inputQuality`, jamais
+  d'ouverture d'office). Normes : W3C Media Capture and Streams §4.3.1.2, §4.3.8, §9.2.2, §9.3,
+  §9.5 ; WHATWG HTML §8.10.1.1.
+
 ### D17 — Enregistrer : tout événement, tout support, toute durée [décidé par l'auteur le 2026-12-12 ; étapes 3a, 3b et 3c livrées]
 
 **Le besoin** [exprimé par l'auteur le 2026-12-12] : enregistrer **n'importe
@@ -3154,7 +3255,7 @@ est la recopie du serveur.
   par défaut : HLS + fMP4 ; HLS + MPEG-TS, DASH + WebM, un dossier sans
   index s'ajoutent sans toucher à l'enregistreur) ; `createMp4Capture`
   accepte une `ISegmentSink` ; dépôt côté serveur `PUT
-/api/box-disk/recordings/{nom}/{objet}` ; la console envoie pendant
+…/recordings/{nom}/{objet}` (une route de l'application) ; la console envoie pendant
   la prise, copie sur le poste en option (désactivée par défaut, point 7).
   Coût par segment constant, quelle que soit la durée : aucune allocation
   par échantillon pour les bornes, une copie par segment, file à indice,
@@ -3231,6 +3332,2022 @@ est la recopie du serveur.
   faibles et les grandes images [NV, Pi et 1080p non mesurés] ; l'onglet
   caché ne se règle qu'en décodant la source dans le Worker (étape 2, à
   concevoir).
+
+### D18 — L'horloge de la régie : une grille d'images battue par la carte son [validé par l'auteur le 2026-12-17 ; amendé le même jour d'après la revue critique (revue-d18-horloge-2026-12-17.md, 13 points) ; banc écrit, à refaire sur le contexte de la console ; le reste conçu]
+
+**Le besoin** [exprimé par l'auteur le 2026-12-17]. La tranche d'un fichier
+(D16, étape 4, 8055812) a une **SORTIE CALÉE** : l'AUTO de retour part à temps
+pour finir **sur la dernière image** du fichier. Écrite d'abord avec un
+minuteur de la page, elle a amené la question : « […] », puis « […] », « […] », et « […] ». La veille est
+rangée à part : `veille-horloge-2026-12-17.md`.
+
+#### L'état de départ [code lu le 2026-12-17]
+
+| Horloge                                    | Ce qui la fait avancer            | Qui la lit aujourd'hui                                                                                                                                                                                                                         |
+| ------------------------------------------ | --------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **carte son** (`AudioContext.currentTime`) | le quartz de l'appareil de sortie | tout le son ; l'image d'un fichier (D15 : `clock: timeAt(graphTimeAt(ctx, perf))`) ; la prise MP4 (`graphTimeAt`, asservissement époque → prise toutes les `CLOCK_MS` = 1 s, `capture.ts`) ; le son décodé d'un direct (`play(atContextTime)`) |
+| **système** (`performance.now()`, époque)  | l'horloge de l'ordinateur         | le **mélangeur d'images** et son **Switcher** (`mixer.worker.ts` : `now = timeOrigin + performance.now()`) ; les minuteurs de la page (la sortie calée de 8055812)                                                                             |
+| **chaque source en direct**                | son capteur, son émetteur         | sa cadence propre ; le mélangeur la ramène à sa grille (une image au plus par case, `core.ts`)                                                                                                                                                 |
+| **le fichier**                             | aucune : des dates                | `mdhd`/`tkhd`, liste d'édition `elst` (ISO/IEC 14496-12) ; le lecteur les pose sur l'horloge qu'on lui donne                                                                                                                                   |
+
+Trois coutures en découlent :
+
+1. Le Switcher annonce « l'horloge du contexte audio dans la console » ; le
+   Worker lui donne l'horloge **système**. Image et son ne sont pas sur la
+   même horloge : une durée d'AUTO, un instant de transition, dérivent de
+   l'écart entre les deux quartz.
+2. Le son qui suit l'image (`follow.ts`) reçoit un gain **à chaque message
+   d'état** : il suit avec le retard et la gigue du passage Worker → page →
+   fil audio, jamais à l'échantillon.
+3. Un geste « à tel instant » (la sortie calée) n'existe pas : seul un
+   minuteur de la page peut le déclencher — en retard sous charge, bridé dans
+   un onglet caché [NV, à mesurer], et lancé même quand le son est arrêté.
+
+#### Comment font les autres [veille du 2026-12-17]
+
+| Monde                                                            | Qui est maître                                                                                       | Comment le reste suit                                                                                                                                                                                        |
+| ---------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| broadcast (ATEM, Ross, consoles de car)                          | une **référence de maison** : black burst / tri-level, aujourd'hui PTP (SMPTE ST 2059-2, ST 2110-10) | les mélangeurs ont une entrée Ref ; le son est **dérivé** de la référence vidéo (AES11, ITU-R BS.2032) : 1 920 échantillons par image à 48 kHz en 25 i/s ; ce qui n'est pas calé passe par un **frame sync** |
+| consoles et réseaux audio (Yamaha CL, Lawo, Dante, AES67, Milan) | word clock, ou **PTP** (IEEE 1588 ; gPTP 802.1AS en AVB)                                             | chaque appareil cale le quartz de sa carte son ; il affiche sa source et son état                                                                                                                            |
+| logiciels de régie (vMix, OBS)                                   | l'horloge de l'**ordinateur**                                                                        | les cartes son qui dérivent sont **rééchantillonnées**                                                                                                                                                       |
+| lecteurs (ffplay, GStreamer)                                     | la **sortie audio**                                                                                  | les images sont sautées ou tenues pour suivre le son                                                                                                                                                         |
+| spectacle (grandMA, QLab)                                        | un **timecode** donne la **position** (LTC SMPTE 12M, MTC, ArtTimeCode, OSC)                         | les consoles lumière déclenchent sur le timecode ; QLab émet le LTC **par la même carte son** que le son                                                                                                     |
+
+La leçon : la synchro a **deux étages**, que tout le métier sépare. La
+**cadence** (à quelle vitesse bat le temps) vient d'une source ; la
+**position** (où en est le spectacle, hh:mm:ss:ii) d'une autre. L'intuition
+« la vidéo est maître » est celle du broadcast, où la référence de maison est
+un signal vidéo ; elle est respectée ici par la position, comptée en images.
+
+#### Pourquoi la carte son bat la cadence, ici
+
+1. **Une page ne reçoit aucune référence** : ni black burst, ni PTP, ni UDP.
+   Ses deux oscillateurs, le quartz de la carte son et l'horloge système, ne
+   se règlent ni l'un ni l'autre.
+2. **Le quartz de la carte son est ce qui sort et ce qui s'enregistre** : le
+   son du programme et celui de la prise en sont faits, échantillon par
+   échantillon. Le prendre pour maître ne demande **aucun rééchantillonnage**.
+   Prendre l'horloge système (façon vMix) obligerait à rééchantillonner
+   **tout** le son en continu — un traitement de plus, sur le Pi aussi.
+3. **Il n'oblige à rien d'autre** : les sources en direct ont déjà leur
+   frame sync (le mélangeur, une image par case) ; le fichier est déjà posé
+   sur le son (D15). (Une première version disait « il s'arrête quand le son
+   s'arrête, rien ne part à l'heure sur un programme muet » : contredit par
+   la roue libre du point 2, retiré — voir « Le temps de régie ».)
+4. **C'est la porte de la référence d'une salle** : une interface Dante, AES67
+   ou Milan cale le quartz de sa carte son sur le PTP de la salle. La régie
+   devient alors calée sur la maison **sans changer une ligne**.
+5. **Déplacer une image ne s'entend pas** : c'est ce que fait un frame sync en
+   broadcast, et ce que fait déjà le mélangeur (une image par case de sa
+   grille).
+
+#### La décision
+
+1. **L'oscillateur de la régie est la carte son** ; l'instant de la régie
+   est le **temps de régie** défini plus bas (continu, jamais en arrière),
+   battu par le quartz de la carte son. Les **cases du timecode** s'en
+   déduisent par une formule entière, pour toute cadence `num/den` :
+   case = `floor(échantillons × num / (den × sampleRate))` — 1 920
+   échantillons par image à 48 kHz en 25 i/s, 1 764 à 44,1 kHz ; aucune
+   séquence codée en dur (celle de 8 008 pour 5 images ne vaut qu'à 48 kHz en
+   29,97 i/s). La **grille de sortie** du mélangeur est une autre chose (voir
+   « Deux grilles »).
+2. **Trois états, le vocabulaire des horloges asservies** (Locked,
+   Holdover, Freerun des équipementiers ; IEEE 1588 ne définit, lui, que des
+   états de port) : **CALÉE** (l'horloge audio
+   avance, la correspondance est fraîche) ; **RECALAGE** (correspondance
+   reprise après un saut : sortie changée, reprise du contexte) ; **ROUE
+   LIBRE** (contexte suspendu ou fermé : le temps de régie continue sur
+   l'horloge système **multipliée par la pente apprise** — un maintien, pas
+   l'horloge brute —, comme un mélangeur qui perd sa Ref In, et se recale au
+   retour du son). Un passage d'un état à l'autre est **journalisé**. Un
+   **calage** du rendu (quelques ms) n'est **pas** un état : il est compté
+   (voir « L'asservissement »).
+3. **Un seul échantillonneur, `IRegieClock`** : il relève l'horloge audio
+   et publie la correspondance (instant système ↔ temps de régie) ; le
+   **mélangeur**, la **prise** et les **sources** la lisent toutes. Il
+   remplace le minuteur propre de la prise (`capture.ts`, `setInterval` de
+   `CLOCK_MS`) et les appels à `getOutputTimestamp` faits à chaque image
+   (`graphTimeAt` depuis `video.ts` et `source.ts`). Le Worker reçoit la
+   correspondance **une fois par seconde** et en déduit le temps de régie à
+   chaque tic. Les règles (sauter ou glisser) sont dans « L'asservissement ».
+   Le Switcher reçoit enfin l'horloge que son en-tête annonce.
+   **Amendé le 2026-12-19 — le flux de sortie qui se remplit.** Au démarrage
+   (et à un changement de sortie), Chrome annonce déjà la latence finale
+   (`outputLatency`) alors que l'écart réel `currentTime` − `contextTime`
+   monte encore. Mesuré au Mac, casque Bluetooth : 240 ms annoncées dès
+   200 ms, écart réel 8 → 107 → 205 → 249 ms en 400 ms, stable ensuite
+   (248 ms pour 242 + 6 annoncées ; haut-parleurs du Mac : 23,6 pour
+   18 + 5,3). Un relevé fait là, gardé une période, poussait l'image d'un
+   fichier jusqu'à 200 ms trop tôt (médiane −152 ms ; le banc
+   `clientMediaContainerChrome` rougissait sur une sortie Bluetooth). Le
+   relevé compare désormais l'écart MESURÉ à l'ANNONCÉ : d'accord à un
+   paquet près (`baseLatency` + 5 ms), l'annoncé, lisse ; sinon le mesuré,
+   juste au paquet près, et un relevé `WARM_MS` (50 ms) plus tard jusqu'à
+   l'accord. Un désaccord qui dure une période (1 s) n'est plus un
+   remplissage : un navigateur qui n'annonce pas `outputLatency` (ou mal)
+   reste sur le mesuré, relevé à la période normale. Après : médiane +2,7 ms, de −5,3 à +8 ms, sortie Bluetooth.
+   Reste hors de ce relevé, par définition : l'image est datée par le son
+   CALCULÉ ; la montrer quand le son est ENTENDU (250 ms plus tard en
+   Bluetooth) est le rôle de la sortie qui présente — chantier des sorties.
+4. **Des gestes datés** : `cut(at)`, `auto(at)` (en secondes de régie),
+   exécutés **dans le Worker** (le banc : un minuteur de page ne tient pas).
+   La position d'une transition se calcule depuis **l'instant de la case**
+   servie, jamais depuis l'instant brut du tic ni le tic précédent : un tic en
+   retard tombe à la bonne place, et les images sont reproductibles en test.
+   Le geste prend effet sur la **première case** ≥ `at` (la coupe tombe
+   entre deux images, comme au point de commutation du broadcast, SMPTE RP 168
+   [NV]). Un geste daté est **armé** (état distinct d'un AUTO qui joue),
+   nommé, et s'annule ; un geste à la main reste immédiat. Règles dans « Les
+   gestes datés ».
+5. **Le son qui suit l'image, programmé** : pour un geste daté, la courbe de
+   gain de chaque tranche qui suit (`afvGainIn`, puissance constante) est
+   **posée d'avance** sur ses `AudioParam`, de `at` à `at + durée` :
+   le son bascule à l'échantillon, au même instant que l'image. Le levier
+   tiré à la main garde le suivi par messages. Ses conflits (mute, fondu au
+   noir, suivi par messages) sont réglés dans « Le son qui suit, programmé ».
+6. **Le fichier sur la régie** : son temps de média se pose sur la régie par
+   une **ancre** (`play(atContextTime)`, reprise à chaque lecture, pause,
+   saut). Sa **fin de présentation** est la date de la dernière image affichée
+   **plus sa durée** (pas la dernière décodée : images B, cadence variable,
+   `elst`). **SORTIE CALÉE** = `auto(fin − durée de l'AUTO)` ; **LANCER** =
+   `play(at)` à l'instant de la coupe. La sortie calée de 8055812 (minuteur
+   de la page) est remplacée.
+7. **Le temps de la régie se lit en timecode** (hh:mm:ss:ii, SMPTE 12M) :
+   origine au départ du son, à l'heure du jour, ou reçue d'un timecode — un
+   réglage. Le « drop frame » (29,97 et 59,94 i/s : on saute les **numéros**
+   00 et 01 chaque minute, sauf toutes les dix) ne touche **que
+   l'affichage**, jamais les cases [NV, texte de 12M non relu]. Cadences
+   couvertes par la formule du point 1 : 23,976, 24, 25, 29,97, 30, 50, 59,94, 60.
+8. **Le timecode en sortie**, pour que la lumière suive la régie : **LTC**
+   sur une voie de la **même** sortie que le programme (jamais une seconde
+   carte son : un second quartz) ; deux façons à comparer au banc (même calcul
+   autrement) — un worklet qui l'écrit bloc par bloc, ou le signal **préparé
+   hors du fil audio** une seconde à l'avance et joué par des
+   `AudioBufferSourceNode` programmés (`start(at)` : zéro JavaScript dans le
+   fil audio, calé à l'échantillon) ; **MTC** par Web MIDI
+   (`send(octets, instant)` daté, octets dans un `Uint8Array` réutilisé ; le
+   récepteur a deux images de retard, à compenser ; MTC ne code que 24, 25,
+   29,97 DF et 30 i/s), là où le navigateur l'offre ;
+   **ArtTimeCode** et **OSC** (timetags) par le **serveur**, la page ne
+   parlant pas UDP — à l'image près, pas à la milliseconde (WebSocket puis
+   UDP). sACN n'a pas de timecode (son paquet de synchro n'en est pas un) :
+   retiré de la liste.
+9. **Le timecode en entrée** (LTC sur une entrée audio, MTC) donne la
+   **position**, jamais la cadence : la régie se recale sur lui (« jam ») et le
+   tient sur son quartz pendant une coupure (**MAINTIEN**, le « holdover »
+   des horloges asservies) ; perdu au-delà d'un délai, elle le dit.
+10. **Un réglage, pas un interdit** : l'horloge de la régie est une interface
+    (`IRegieClock`, nom provisoire). Par défaut la carte son ; l'horloge
+    système reste possible (une régie d'images sans son), en sachant qu'alors
+    le son n'est **pas** rééchantillonné et que la prise dérive de l'écart
+    des quartz — dit à l'écran.
+
+#### Les précisions de conception [amendement du 2026-12-17, d'après la revue critique]
+
+La revue (`revue-d18-horloge-2026-12-17.md`) valide le choix central et
+relève ce qui manquait pour coder sans se contredire. Chaque point ci-dessous
+répond à un point de sa liste F.
+
+**Le temps de régie** (F1). C'est **le temps du contexte audio plus un
+décalage** : `régie = contexte + décalage`. Il est **continu et ne recule
+jamais**.
+
+- Contexte suspendu : la régie passe en ROUE LIBRE (maintien sur la pente
+  apprise) ; à la reprise, le **décalage** est recalé pour que la régie
+  reprenne là où le maintien l'a menée — le timecode ne recule pas, le saut
+  du temps du contexte est absorbé par le décalage et **journalisé**.
+- Aujourd'hui `graphTimeAt` (`engine/clock.ts`) extrapole depuis le dernier
+  `performanceTime` : contexte suspendu, il avance, puis recule de la durée de
+  la suspension à la reprise. `IRegieClock` le remplace sur ce point.
+- Un geste daté qui tombe en ROUE LIBRE **s'exécute** (l'image a sa propre
+  vie) et est **journalisé** ; le son, lui, ne joue pas : c'est dit.
+- Les courbes déjà posées sur des `AudioParam` (en temps de contexte)
+  deviennent fausses après une suspension : elles sont **annulées et
+  reposées** au recalage.
+- La **prise** reste sur le temps du contexte (le son enregistré est ce que
+  la carte a produit) ; une suspension y fait un trou, marqué au journal par
+  son timecode de régie. [À confirmer à l'étape 2a, bancs de prise verts.]
+
+**Deux grilles** (F2). La revue a trouvé une contradiction : le point 1
+déduisait « la grille » de la carte son, alors que le mélangeur cale sa
+grille sur **la source qui mène** (`core.ts` : `cellOf`, `anchor`, recalage
+quand l'horloge reprend la main). Ce sont deux choses, et on garde les deux :
+
+- les **cases du timecode**, fixes, sur le temps de régie (point 1) ;
+- les **cases de sortie** du mélangeur, dont la **phase flotte** : calée sur
+  la source qui mène (latence nulle, accord son/image de la source) ; une
+  grille de sortie fixe retarderait l'image de 0 à 40 ms.
+- **Correspondance** : le timecode d'une image de sortie est la case de
+  régie **la plus proche** (± ½ image). Un fichier lancé par un geste daté
+  part sur une **frontière de case** : les deux grilles coïncident.
+- On ne promet pas « la case exacte » à une source **en direct** qui mène :
+  elle est à ½ image près.
+- **Le tic est phasé** sur les cases (aujourd'hui `next = host.now()` à la
+  création, phase arbitraire) ; la position `p` d'une transition se calcule
+  à l'**instant de la case** (arrondi, comme `cellOf`), pas à l'instant brut
+  du tic : sinon un tic à 19,9999 donne `p = 0,9999` et la transition finit
+  une image trop tard une fois sur deux.
+
+**L'asservissement** (F4). Un **calage** du rendu audio (des blocs non
+calculés à temps) est une perte réelle de temps audio : la correspondance
+**saute**, elle ne glisse pas.
+
+- **Glisser** : seulement pour le bruit du relevé et la dérive des quartz
+  (moins d'une ms) — un filtre passe-bas sur le décalage.
+- **Sauter** : si l'écart à la prédiction dépasse `max(3 ms, 4 σ)` du bruit
+  mesuré, sur deux relevés. Dans le Worker, le temps de régie **ne recule
+  jamais** : il est tenu jusqu'à ce que la prédiction le rattrape (un tic
+  prolongé, une image répétée — comme un frame sync).
+- **Compter, pas inonder** : un calage incrémente un compteur (« calages :
+  n/min, total ms ») ; état RECALAGE et ligne de journal seulement au-delà
+  d'une période (40 ms), ou sur changement d'état ou de sortie. Sans cela, le
+  journal serait inondé (sur Pi 3, 30 à 140 coupures par fenêtre, M1 de
+  `0036-media-console-performance-pi.md`).
+- **Voir vite** : relevé une fois par seconde, un calage serait vu jusqu'à
+  1 s en retard. Parade sans allocation : la page compare `currentTime` à la
+  prédiction à chaque image qu'elle traite déjà, et relève aussitôt si
+  l'écart dépasse un tampon.
+- **Seuils chiffrés** d'après le banc refait (bruit du relevé publié).
+
+**Les gestes datés** (F6). Aujourd'hui `auto(now)` pose `#auto` : armer un
+AUTO futur rendrait `state.auto` vrai dès l'armement, bloquerait le levier
+et refuserait tout autre AUTO (`switcher.ts`). Donc :
+
+- un état **armé**, distinct d'un AUTO qui joue, avec sa **cible nommée** (la
+  sortie calée revient vers une source précise, pas vers « le PRÊT du
+  moment ») ;
+- la **prise** (le moment où la source passe au programme) est datée
+  `at + durée`, pas l'instant du tic ;
+- **les conflits, tranchés** : une coupe ou un AUTO à la main avant
+  l'échéance **désarme** le geste (journalisé) ; un changement du PRÊT ne
+  change pas la cible nommée ; un changement de durée pendant l'armement
+  recalcule `at` pour la sortie calée (la fin reste sur la dernière image) ;
+- file des gestes armés **bornée** (8), vidée à l'arrêt.
+
+**Le son qui suit, programmé** (F7). Aujourd'hui l'AFV et le mute agissent
+sur le **même** gain (`ChannelStrip.ts` : `mute` et `afv` font
+`rampTo(gate.gain, …)`), et `setValueCurveAtTime` interdit tout autre
+événement dans son intervalle. **Amendé le 2026-12-19** d'après la relecture
+de la conception (validé par l'auteur) :
+
+- **deux gains, deux rôles** : le `gate` porte le **mute seul** (inchangé) ;
+  un **gain AFV** à lui, entre le fader et le mute, porte la part de l'image
+  **× (1 − noir)** en **une seule courbe calculée par la lib** — et non plus
+  deux gains en série (AFV, noir). Sans état à chaque image (critère 7), le
+  noir n'aurait plus de messages pour mener un second gain ; une courbe
+  produit n'automatise qu'un paramètre par tranche et ne peut pas faire de
+  bosse (deux rampes simultanées, l'une vers 1, l'autre vers 0 : ≈ −12 dB
+  au milieu) ;
+- le gain AFV est créé quand la tranche **se met à suivre** l'image (pas au
+  premier geste) ; une tranche qui ne suit pas n'en a pas : à gain 1 sans
+  automation, Chromium copie le bloc (`GainHandler::Process`), ≈ 4 µs par
+  bloc au Pi 3 [estimé d'après M2] ;
+- **pour tout AUTO et tout fondu au noir**, armés ou à la main : l'état porte
+  l'instant et la position de départ de l'AUTO et du noir ; la courbe se
+  pose à leur départ ; le suivi par messages (`follow.ts`) ne reste que pour
+  le levier tiré à la main ;
+- **un seul `Float32Array(65)` de travail**, rempli à chaque pose sur la
+  fenêtre `[max(départ, maintenant), fin]`, premier point = la valeur du
+  moment : il couvre le départ en retard, l'AUTO parti d'un levier à
+  mi-course, le passage par le noir, le produit avec le noir, la courbe
+  tronquée par une coupe ; le navigateur copie la courbe — aucune allocation
+  côté lib par geste (65 points : erreur ≈ −82 dB) ;
+- **règles de pose** : jamais une courbe dans le passé (Chromium la décale
+  entière, d'autres moteurs y entrent au milieu) ; jamais un événement passé
+  devant une courbe future (le paramètre passerait en calcul par
+  échantillon pendant toute l'attente) ; rien sur un gain qui ne change pas ;
+  seule la **tête de file** des gestes armés est posée ;
+- **annuler** une courbe sans `cancelAndHoldAtTime` (absent de Firefox,
+  défaut Chromium déjà signalé) : `cancelScheduledValues(départ de la
+courbe)`, puis, si elle est partie, `setValueAtTime(valeur calculée,
+maintenant)` et une rampe qui converge (la timeline se vide) ;
+- **dans l'ordre** : (1) les champs de l'état, l'émission par image gardée ;
+  (2) le son programmé sur ces champs ; (3) la fin de l'émission par image
+  (critère 7 : la page calcule la position ; la T-bar par une transition CSS,
+  pas `requestAnimationFrame`).
+
+**Amendé le 2026-12-20** d'après la relecture de la conception détaillée
+(Fable : « tient, cinq corrections » ; décisions validées par l'auteur à
+titre provisoire, à revoir en direct sur la console) :
+
+- **une seule recette de pose**, au lieu de l'annulation ci-dessus :
+  `cancelScheduledValues(0)`, `setValueAtTime(v, maintenant)` où `v` est
+  la valeur CALCULÉE par la lib (ancre, rampe `cible + (départ − cible)·
+exp(−t/τ)`, ou interpolation de sa copie de la courbe — jamais
+  `param.value` : Firefox rend la valeur par défaut d'une timeline vidée
+  [NV]), puis la courbe ou `setTargetAtTime` ; le premier point de la
+  courbe est la valeur qu'aura le gain à son départ ; ni
+  `cancelAndHoldAtTime` ni `rampTo` (`web/console/afv.ts`, `createAfv`) ;
+- **horizon de pose : 2 s** (`AFV_HORIZON_S`). La règle « jamais un
+  événement passé devant une courbe future » devient « jamais plus de
+  2 s » : un geste armé n'est posé que 2 s avant son départ, par UN
+  minuteur de page pour tout le suivi (il couvre le bridage à 1/s d'un
+  onglet caché) ; un mouvement en cours qui chevauche un AUTO armé : une
+  courbe sur l'union. Minuteur manqué : l'état du départ pose la courbe
+  depuis maintenant + avance (juste, plus à l'échantillon) ;
+- **limite** : une coupe armée qui tombe pendant un mouvement n'est pas
+  posée d'avance (une marche ne tient pas dans 65 points) ; l'état de son
+  départ la fait ;
+- **limite** : une courbe interrompue en route (une coupe pendant un AUTO)
+  laisse une marche d'au plus pente × avance / 2 (≈ 0,8 % pour un AUTO
+  d'une seconde), le rendu étant en avance de `currentTime` ;
+- **avance** `max(20 ms, baseLatency + 256 / sampleRate)` (`afvLead`) ;
+  les gestes armés n'en ont pas besoin ;
+- **conversion par le décalage** `off` de `createRegie` (`IRegie.offset`,
+  NaN en roue libre) : un calage fait sauter la droite sans toucher
+  `off`, les courbes restent justes ; recalage sur `regie.onState`, pas
+  `onLine` (qui reposerait chaque courbe une fois par seconde) ;
+- **une signature pour tout le suivi** (sources, levier hors AUTO,
+  départs, durée, tête armée, décalage) et une génération ; par tranche,
+  la génération appliquée et le dernier gain tenu ; une tranche absente
+  n'est pas marquée ; une tranche qui ne suit pas n'est jamais touchée ;
+- **le nœud AFV est débranché** quand il revient au repos à 1 (décision
+  provisoire de l'auteur : conforme à « une tranche qui ne suit pas n'en a
+  pas », et la tranche à l'antenne ne paie rien) ; la banque WebAssembly
+  porte l'AFV sur le gain de sortie de l'emplacement (aucun nœud).
+- **à mesurer au banc navigateur** : Firefox (valeur après
+  `cancelScheduledValues`), Safari (`baseLatency`).
+- **mesuré dans Chrome 159 macOS le 2026-12-20** (`tests/afvChrome.mts`,
+  moteur audio de Chrome hors ligne, à l'échantillon) : courbe d'AUTO 65
+  points 7,5·10⁻⁵ de la cible ; coupe pendant la courbe : marche 0,023
+  (borne pente × LEAD / 2), trajectoire calculée = rendue à 4·10⁻⁵ ; courbe
+  future après une courbe finie : tenue exacte ; coupe armée : rampe à
+  2·10⁻⁷ du calcul ; départ demandé dans le passé : repoussé, sans marche
+  (7·10⁻⁵) ; 2 000 reposes (AUTO de 0,5 s interrompus, coupes) : timeline
+  bornée (213 s rendues en 0,3 s), marche max 0,030 pour 0,031 permis,
+  calcul = rendu à 4·10⁻⁵. Coût (Mac i9, 64 tranches) : gain tenu +0,46 µs
+  par bloc et par tranche, courbe en cours +0,78 µs ; au repos, nœud
+  débranché, rien. **La borne vaut pour toute trajectoire** : une rampe de
+  coupe (τ = 10 ms) interrompue dans ses premières 10 ms a une pente de
+  Δ/τ·e^(−t/τ), la marche peut y dépasser celle d'un AUTO — mesuré
+  jusqu'à 0,16 avec des gestes toutes les 10 ms, cas sans réalité de régie.
+
+**Deux lectures de la même horloge, et les sorties** (F8).
+
+- La **trame calculée** (ce que le graphe produit : prise, `AudioParam`) et
+  la **trame entendue** (calculée + latences : sortie d'image, MTC, écart
+  affiché) sont nommées et jamais mêlées.
+- `outputLatency` est lu **avec garde** (absent, il rend aujourd'hui NaN dans
+  `graphTimeAt`), au même relevé que le couple horodaté, pour éviter une
+  marche fantôme.
+- `statechange` et `sinkchange` du contexte déclenchent un recalage ;
+  écouteurs retirés à la fermeture.
+- **Sortie Bluetooth** : le `sampleRate` du contexte ne change pas (le
+  navigateur rééchantillonne), `outputLatency` change : la trame entendue
+  suit.
+- **Plusieurs sorties son** : les bus secondaires (`AudioOutputs.ts` :
+  `MediaStreamAudioDestinationNode` → `<audio>` → `setSinkId`) ont un
+  autre quartz ; ils ne sont **pas** à l'échantillon, c'est dit à l'écran.
+  Le LTC va sur la sortie principale seulement. Sur Mac, un périphérique
+  agrégé (une seule horloge maître) est la piste à essayer.
+- **Sources en direct** : un **retard son/image réglable par source**
+  (toute régie en a un).
+- **Époque page / Worker** : tout repose sur l'égalité des deux
+  `timeOrigin` ; à mesurer (Chrome, Safari, Pi) par aller-retour de
+  messages, étalonnée si l'écart dépasse 1 ms.
+
+**Onglet caché** (F9). Le Worker bat (mesuré, Chrome Mac), le **son** et
+**l'état** tiennent ; mais **l'image d'un fichier** est cadencée par un
+minuteur de la page (`video.ts`), bridé à 1 par seconde caché. Une régie se
+tient onglet **visible** ; caché, l'écran l'avertit. Le bridage « une fois
+par minute » du banc ne vaut que pour une page **muette** (Chrome en exempte
+une page qui joue du son [NV]).
+
+**Performance et mémoire** (revue, G). Aucun coût par image ni par bloc
+n'est ajouté ; la D18 en retire :
+
+- le chemin chaud lit la correspondance en cache (une multiplication, une
+  addition) : plus aucun `getOutputTimestamp` par image (il rend un objet
+  neuf à chaque appel) ;
+- pendant une transition, le mélangeur n'envoie plus 25 états par seconde
+  (un objet, une enveloppe, un clone, un `rampTo` par tranche) mais **deux
+  par geste** (armement, prise) ; la page calcule `p` elle-même ;
+- texte du timecode formé **une fois par seconde**, jamais par image ;
+  `Date.now()` au plus une fois par seconde ;
+- tout ce qui est armé est **rendu** : minuteur de l'échantillonneur,
+  écouteurs `statechange`/`sinkchange`, gestes armés, courbes posées,
+  messages MIDI programmés, nœud LTC, écouteurs de la seconde fenêtre ;
+  files bornées (gestes 8, journal 256) ;
+- le timecode « à l'image » à l'écran : une bande de 25 valeurs déplacée en
+  `steps(25)`, rephasée chaque seconde — à confirmer dans l'application
+  réelle et sur le kiosque du Pi ; la lib offre la granularité (image ou
+  seconde), l'application choisit.
+
+#### La voir : d'où vient l'horloge, à la milliseconde
+
+Ce que les autres affichent [veille] : Lawo, une couleur par **source**
+(PTP, word clock, recherche, interne) ; Dante, le **rôle** (Leader,
+Follower), l'**alerte avant la perte** (orange) et un **journal** ; le PTP,
+l'**état** (Locked, Holdover, Freerun) ; vMix, les **images perdues par
+étage** (source, rendu) et le temps de rendu en ms ; grandMA3, la **source**
+du timecode (externe ou générateur) en couleur. L'ATEM n'affiche pas le
+verrouillage de sa référence : un manque, pas un modèle.
+
+**Où la montrer** [proposé le 2026-12-17, à essayer sur une maquette ; maquette
+`maquettes/horloge-regie.html` (2026-12-19) : le fil de temps et sa fenêtre,
+validée par l'auteur le 2026-12-19 ; FAIT le 2026-12-19 dans la console :
+`ConsoleClock.svelte`, `consoleClock.ts` — la fenêtre est sa propre
+documentation (chaque élément expliqué au survol, au doigt ou au clavier,
+chiffres lus des constantes de la lib) ; alarmes : ROUE LIBRE (le son pris au
+moins une fois, hors veille voulue), RECALAGE hors échauffement, calages à
+partir de 3 par minute, tenues 3 s, acquittables ; le frame sync par source
+vient de `IMixerStats.sources`. Pas encore : l'écart son/image (banc
+« synchro », D19), le prochain geste daté (étape 3), le lien du journal vers
+la prise, la tuile HORLOGE du multiviewer (étape « écrans »)].
+L'auteur, le 2026-12-17 : « […] ». Une régie n'a pas UNE horloge : il y en a une
+au-dessus du multiviewer et une à la console son. Les multiviewers en font
+une tuile : Ross règle une horloge et un timecode hh:mm:ss:ff, en place et en
+taille, sur son multiviewer [V,
+https://help.rossvideo.com/carbonite-01/Tasks/Setup/Video/MVClock-Setup.html] ;
+Kaleido-X sépare « horloges » et « alarmes », avec anti-rebond, suppression
+et alarmes globales [V, table des matières du manuel v13.2.0] ; l'ATEM
+Constellation pose sur chaque vue un cadre de tally, un nom et des vumètres,
+et a un générateur de timecode interne, entrée et sortie XLR [V, fiches
+techniques]. D'où :
+
+- **L'horloge est sur chaque écran de la régie, d'UNE seule source.**
+  - **Écran des tranches** (la console) : un **fil de temps** dans la barre du
+    haut, à côté de « le son tourne » — il y reste quand on fait défiler les
+    tranches, et c'est là que vit l'état de la session :
+    `● carte son 48 kHz · CALÉE   00:12:34:17`. Clic : la fenêtre de détail.
+  - **Écran du master image en plein écran** (le **multiviewer** de la
+    régie) : une **tuile HORLOGE**, comme celle d'un multiviewer — le
+    timecode en grand, la source et l'état, l'écart son/image, et le
+    **compte à rebours du prochain geste daté** (« AUTO dans 4,3 s · sortie
+    calée »), celui que regarde la scripte.
+  - **Tête d'un fichier** : son restant (déjà là) et, armée, l'heure de sa
+    sortie calée.
+- **Plusieurs écrans** : le master image s'ouvre dans **sa propre fenêtre**
+  (« sur l'écran 2 »), en plein écran. Chrome et Edge la posent directement
+  sur l'écran choisi (Window Management API : `getScreenDetails()`,
+  `requestFullscreen({ screen })`, sur permission) [V, MDN] ; ailleurs, on
+  la glisse à la main. La console, le son et le mélangeur restent dans la
+  fenêtre des tranches ; l'autre fenêtre ne fait que montrer (même origine :
+  la première écrit dans la seconde). À concevoir avec l'étape « écrans ».
+- **Une alarme est vue partout à la fois** (même état, plusieurs vues), avec
+  le vocabulaire des multiviewers : **anti-rebond** (une alarme tient au
+  moins quelques secondes), **acquitter** (on a vu ; elle reste au journal).
+- **Neuf : le journal est daté en timecode de régie**, pas en heure du
+  système. La prise MP4 étant sur la même horloge, chaque ligne du journal
+  (« 00:41:03:03 ROUE LIBRE ») **mène à son instant dans l'enregistrement** :
+  on revoit et on réentend ce qui s'est passé au moment de l'alerte.
+
+Ce que la fenêtre de détail et les alertes contiennent :
+
+- **La fenêtre de détail** (clic sur le fil de temps ou sur la tuile) :
+  - dérive carte son / système, en ppm, sur la dernière minute ;
+  - latence de sortie (`baseLatency` + `outputLatency`), en ms ;
+  - écart son/image du programme, mesuré, en ms (médiane, pire) ;
+  - tics du mélangeur en retard (`lateTicks`, déjà compté), images
+    répétées ou sautées **par source** (le frame sync de chaque entrée) ;
+  - prochain geste daté : « AUTO dans 4,32 s (sortie calée) » ;
+  - timecode reçu : source, état (CALÉ, MAINTIEN, PERDU), écart avec la régie ;
+  - **le journal** : « 00:41:03:03 son suspendu → ROUE LIBRE · 00:41:09:12
+    recalée, saut 6,36 s ».
+- **La source** dit d'où vient la cadence (« carte son », « carte son · PTP »
+  si l'interface le déclare, « système » en roue libre) ; l'**état** en mot,
+  jamais en rouge/vert seul (ce sont ANT. et PRÊT).
+- **Les alertes**, en mot et en couleur d'avertissement, **avant** la panne
+  quand c'est possible :
+  - écart son/image hors de la fenêtre d'EBU R 37 [chiffres NV] : averti ;
+    hors du seuil de détection de BT.1359 (+45 / −125 ms) : alerte ;
+  - dérive des quartz au-delà d'un seuil (à fixer d'après le banc) ;
+  - ROUE LIBRE, RECALAGE ;
+  - un geste daté manqué (Worker en retard de plus d'une case) ; onglet
+    caché pendant qu'un fichier est à l'antenne ;
+  - calages du son au-delà de N par minute (le compteur) ;
+  - source qui répète ou saute des images au-delà de N par minute ;
+  - timecode entrant en MAINTIEN, puis PERDU.
+- **Coût** : tout est calculé dans le Worker et dans la page **une fois par
+  seconde** ; le fil de temps et la tuile sont des textes qui changent à la
+  seconde (le timecode à l'image : une animation du compositeur relancée à la
+  seconde, aucune boucle par image) ; rien par image.
+
+#### Les usages précis : tous datés sur la régie, tous montrés [ajouté le 2026-12-17]
+
+L'auteur, le 2026-12-17 : « […] ». Chacun de ces gestes
+est un **instant de régie** (point 4 de la décision), jamais un minuteur de
+la page ; chacun se **voit** là où on agit. Ce tableau dit ce que la D18
+**permet** ; hormis LANCER et SORTIE CALÉE (étape 3), chaque usage est
+**décidé à part**, quand il vient.
+
+| Usage                                                          | L'instant                                    | Ce que la tranche (ou la tuile) montre                                  | Exigence                                                                                          |
+| -------------------------------------------------------------- | -------------------------------------------- | ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| **départ à heure fixe** d'un fichier                           | un timecode de régie, ou une heure du jour   | `DÉPART 20:30:00:00 · dans 2:14`, puis le restant                       | partir sur la case de la grille ; prêt **avant** (pré-roulage)                                    |
+| **LANCER** (départ au passage à l'antenne)                     | l'instant de la coupe, ou le début de l'AUTO | LANCER armé                                                             | la première image du fichier sur la première image à l'antenne                                    |
+| **SORTIE CALÉE**                                               | fin de présentation − durée de l'AUTO        | l'heure de la sortie, son compte à rebours ; le rouge au bout de l'onde | la fin de la transition sur la dernière image                                                     |
+| **enchaînement** de deux fichiers (sans trou)                  | la fin de présentation du premier            | « ENCHAÎNE → générique.mp4 »                                            | zéro image noire ; son à 1 bloc près (128 échantillons) ; amorce et bourrage AAC à traiter à part |
+| **DÉPART AU FADER**                                            | le bloc audio où le fader s'ouvre            | DÉPART AU FADER armé                                                    | à 1 bloc près (128 échantillons, 2,7 ms à 48 kHz)                                                 |
+| **repères** et **point d'entrée / de sortie**                  | une image du fichier                         | les traits de couleur sur l'onde, le temps du repère                    | saut à l'image exacte (`seek` à l'image)                                                          |
+| **décompte** (scripte)                                         | un timecode d'arrivée                        | 10 → 0 sur la tuile et dans la tranche visée                            | le 0 sur la case de l'instant                                                                     |
+| **coupe ou AUTO à un timecode** (conduite)                     | un timecode de régie                         | sur la tuile : « AUTO à 00:15:00:00 · dans 0:42 »                       | la case exacte (½ image pour une source en direct qui mène)                                       |
+| **prise (REC) qui démarre ou s'arrête** à un timecode          | un timecode de régie                         | sur la tuile et au bouton REC                                           | la première image de la prise sur la case                                                         |
+| **timecode reçu** (LTC, MTC) : un fichier « suit » la conduite | la position reçue                            | « SUIT LTC · 00:12:34:17 · calé »                                       | le fichier recalé sur la position reçue, tenu en MAINTIEN                                         |
+
+Ce que cela impose de plus :
+
+- **Le pré-roulage** : un fichier qui part à un instant doit être **prêt**
+  avant (décodeur chaud, premières images décodées, son en tampon). La source
+  sait déjà partir à un instant (`play(atContextTime)`, D15) ; la tranche dit
+  « PRÊT À PARTIR » ou, si ce n'est pas le cas à T − pré-roulage, une
+  **alerte** (« pas prêt : départ à 20:30:00:00 compromis »).
+- **L'heure du jour est une troisième horloge** : `Date.now()`, tenue à
+  l'heure par le réseau (NTP) — pas `performance.timeOrigin +
+performance.now()`, horloge monotone que le NTP ne recale pas. Un
+  timecode « heure du jour » garde la **cadence** de la carte son ; il est
+  calé sur l'heure **au départ**, puis **sur ordre** ou hors antenne, d'un
+  coup (comme un générateur de timecode qu'on « jam ») — jamais de glissement
+  continu par défaut ; l'écart est montré dans la fenêtre de détail, chaque
+  recalage journalisé.
+- **Le temps affiché est le temps de régie**, dans la tranche comme sur la
+  tuile : un timecode lu dans la tranche d'un fichier et celui de la tuile
+  sont la même horloge, à l'image près.
+
+#### Le chronogramme d'une sortie calée, à la milliseconde
+
+Fichier de 20,000 s à 25 i/s à l'antenne, webcam en PRÊT, AUTO réglé à
+1,000 s (25 images). Instants en secondes de régie ; le fichier, lancé sur
+une frontière de case, mène : cases de sortie et cases du timecode
+coïncident (voir « Deux grilles »).
+
+| Instant                       | Image de sortie                    | p de l'AUTO               | gain du fichier | gain de la webcam |
+| ----------------------------- | ---------------------------------- | ------------------------- | --------------- | ----------------- |
+| 18,960                        | n° 474                             | 0                         | 1               | 0                 |
+| **19,000** (= 20,000 − 1,000) | 475                                | 0 : l'AUTO part           | 1,000           | 0,000             |
+| 19,040                        | 476                                | 0,04                      | 0,998           | 0,063             |
+| 19,500                        | 487                                | 0,50                      | 0,707           | 0,707             |
+| 19,960                        | 499 : la dernière image du fichier | 0,96                      | 0,063           | 0,998             |
+| **20,000**                    | 500                                | 1 : la webcam à l'antenne | 0               | 1                 |
+
+- **Aujourd'hui (8055812)** : le minuteur de la page part à « 19,000 » de
+  l'horloge système, avec sa gigue ; le message au Worker ; puis le premier
+  tic suivant (jusqu'à 40 ms). La transition finit **jusqu'à une image et
+  quelques ms après** la dernière image — la dernière image tient, rien de
+  noir ; dans un onglet caché, beaucoup plus [NV]. Le son suit par messages.
+- **Avec D18** : `auto(19,000)` est armé une fois, dans le Worker ;
+  chaque tic calcule `p = (case − 19,000) / 1,000` à l'instant de **sa case** ; l'image n° 500 est la webcam seule. Le gain
+  des tranches est posé d'avance de 19,000 à 20,000 : écart **0 échantillon**
+  entre la courbe et l'instant de régie ; l'écart son/image restant est celui
+  de `graphTimeAt`, mesuré pour la prise : −3 à −8 ms (D15).
+
+#### Ce qui marchera, ce qui reste à prouver [A, à confirmer au banc]
+
+|                                       | Quoi                                                                                                                                                                          | Pourquoi                                                                                                                                                                          |
+| ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **sûr sur le principe, risque moyen** | asservissement du mélangeur, gestes datés, sortie calée, LANCER                                                                                                               | le procédé tourne déjà dans la prise (mesuré, D15) ; un AUTO daté n'est qu'un calcul de position ; risques : temps de régie, deux grilles, état armé — écrits dans les précisions |
+| **sûr sur le principe, risque moyen** | son qui suit, programmé                                                                                                                                                       | les `AudioParam` sont programmés à l'échantillon (Web Audio) ; la console le fait déjà (creux de D14) ; risques : mute, fondu au noir, annulation — réglés dans les précisions    |
+| **sûr**                               | bandeau, fenêtre, journal                                                                                                                                                     | des nombres que la lib a déjà (`lateTicks`, latences, ancre) ou calcule une fois par seconde                                                                                      |
+| **probable**                          | LTC en sortie                                                                                                                                                                 | un signal simple (80 bits par image) ; il lui faut une voie libre sur la **même** sortie : interface multivoie, ou une voie sacrifiée en stéréo                                   |
+| **probable**                          | MTC en sortie                                                                                                                                                                 | Web MIDI daté ; Chrome, Edge et Firefox (avec permission) [NV], pas Safari ; dans un Worker [NV]                                                                                  |
+| **à mesurer**                         | dérive réelle des quartz (Mac, Pi) ; minuteurs d'un Worker dans un onglet caché ; `getOutputTimestamp` et `outputLatency` dans Safari ; sortie Bluetooth (latence qui change) | rien de cela n'est encore mesuré ici                                                                                                                                              |
+| **plus tard**                         | timecode en entrée (décodage LTC, maintien)                                                                                                                                   | plus délicat ; utile quand une conduite extérieure mène                                                                                                                           |
+| **serveur**                           | ArtTimeCode, OSC                                                                                                                                                              | UDP : un pont du serveur, dans le core ; à l'image près, pas à la milliseconde                                                                                                    |
+| **matériel**                          | calage sur le PTP d'une salle                                                                                                                                                 | demande une interface AES67, Dante ou Milan ; non essayable avec la carte son du Mac                                                                                              |
+| **impossible**                        | caler l'écran de l'opérateur (60 Hz)                                                                                                                                          | il n'est pas la sortie : il montre, il ne fait pas foi                                                                                                                            |
+
+#### Mesures à faire avant le code (banc « horloge »)
+
+- **Dérive** carte son / système, en ppm, sur 10 min : Mac (sortie intégrée,
+  casque Bluetooth), Pi (HDMI). La valeur sans écran (1,3 ms par seconde,
+  mesurée pour la prise MP4) vient d'un appareil factice : elle ne vaut pas
+  pour une vraie carte.
+- **Gigue** des tics du mélangeur, au premier plan et en onglet caché.
+- **Sortie calée de 8055812**, mesurée telle quelle (écart fin de transition
+  / dernière image), pour avoir le « avant ».
+- Critère de l'« après » : fin de transition **sur la case** de la dernière
+  image ; courbe du son à **0 échantillon** de l'instant de régie ; aucun geste
+  daté exécuté en ROUE LIBRE sans être journalisé.
+
+#### Le « avant », mesuré [banc `horloge`, Mac Intel i9-8950HK, Chrome 159, sortie intégrée 48 kHz, le 2026-12-17]
+
+`node frontend/src/tests/benches/mixer/run.mjs horloge --q s=600` : Chrome
+**tel qu'il est** (sans les drapeaux qui empêchent de brider un onglet
+caché). Charge 3,6 sur 12 cœurs. L'onglet a été caché par moments (fenêtres
+de l'auteur devant, puis un onglet ouvert devant par le banc).
+
+| Mesure                                                     | Onglet visible                        | Onglet caché                        |
+| ---------------------------------------------------------- | ------------------------------------- | ----------------------------------- |
+| sortie calée de 8055812 : départ du minuteur, erreur       | méd. 0,6 ms, p95 5,4 ms, pire 599 ms  | méd. **500 ms**, pire **58,5 s**    |
+| sortie calée de 8055812 : **fin** de la transition, erreur | méd. 17 ms, p95 21 ms, pire 619 ms    | méd. **518 ms**, pire **58,5 s**    |
+| minuteur de la page (tic 40 ms), retard                    | méd. 0,5 ms, p99 1,8 ms, pire 204 ms  | méd. 960 ms, pire **60 s**          |
+| minuteur d'un **Worker** (tic 40 ms), retard               | méd. 3,3 ms, p99 4,9 ms, pire 10,3 ms | méd. 3,3 ms, p99 5 ms, pire 12,5 ms |
+| latence de base / de sortie                                | 5,33 ms / 16 ms, fixes                | idem                                |
+
+Ce qu'on en tire :
+
+- **Un minuteur de la page ne peut porter aucun geste daté** : caché, Chrome
+  ne le réveille qu'une fois par seconde, puis **une fois par minute** après
+  5 min (le bridage renforcé). La sortie calée actuelle peut arriver une
+  minute en retard. Le point 4 de la décision (gestes datés exécutés par le
+  mélangeur) est confirmé.
+- **Le Worker n'est pas bridé** ici : 3 à 5 ms de retard systématique, sans
+  différence visible/caché. Les gestes datés vivent donc dans le Worker du
+  mélangeur ; les 3 ms se rattrapent par le calcul de la position depuis
+  `at` (point 4).
+- **Visible, l'erreur de fin (17 ms) est faite** du minuteur (~1 ms), du
+  passage au Worker et du **tic suivant** (jusqu'à 40 ms) : c'est la
+  quantification à la grille que les gestes datés suppriment.
+- **Dérive : non établie.** La seconde passe (`--q "s=300&nohide"`, 287 s)
+  donne, hors sauts, −12,9 ppm sur la trame sortie et +11,7 ppm sur la trame
+  calculée : deux séries du **même** quartz contre la même horloge, de signes
+  opposés. C'est le **plancher de bruit** de la mesure (≈ 7 ms sur 287 s),
+  pas la dérive ; ni son signe ni sa valeur ne sont connus. (Une première
+  rédaction en tirait « ±12 ppm, ≈ 45 ms par heure » : retiré.)
+- **Des sauts, à confirmer** : 5 à 6 en 5 min, de 5 à 29 ms, tous vers
+  l'arrière (−60 à −67 ms au total), aux mêmes instants sur les deux trames.
+  Mais le banc ouvre le contexte en `latencyHint: "interactive"` (tampon
+  5,33 ms) quand la console l'ouvre en `"playback"` (`AudioSession.ts`) :
+  pas le même tampon, pas le même risque de calage. Les deux trames dérivent
+  probablement des mêmes compteurs du fil de rendu : leur accord ne prouve pas
+  que « le rendu cale ». **À refaire** sur le contexte de la console, avec un
+  son audible, et à l'oreille.
+- **Ce qu'on en garde** : si les calages se confirment, une régie sur
+  l'horloge système verrait le son prendre du retard sur l'image à chaque
+  calage, alors que sur l'horloge audio l'image suit — l'argument tient, son
+  chiffre (« 60 ms en 5 min ») attend le banc refait.
+- **Limites du banc** (revue, D) : phases visible/caché mêlées (fenêtres de
+  l'auteur devant) ; Worker mesuré **oisif** (ses 3,3 ms ne disent rien du
+  Worker du mélangeur qui dessine) ; tableaux qui grossissent pendant la
+  mesure (à préallouer) ; seuil de 5 ms qui laisse passer les petits calages
+  dans la pente « hors sauts ».
+- **Banc à refaire** : contexte `"playback"`, son audible, 30 min, résidus
+  publiés, pente robuste par segment entre sauts (Theil-Sen), `lateTicks` du
+  vrai mélangeur ; Mac au calme (`uptime` d'abord), puis Pi HDMI, Bluetooth,
+  Safari ; écart d'époque page / Worker.
+
+#### Le banc refait [Mac Intel i9-8950HK, Chrome 159, sortie intégrée 48 kHz, le 2026-12-17]
+
+Le banc corrigé d'après la revue : contexte de la console (`"playback"`), un
+son à −50 dBFS (une page qui joue du son), relevés préalloués, sauts jugés
+sur le bruit mesuré (MAD), pente Theil-Sen par segment entre sauts, résidus
+publiés, compteurs de coupures de Chrome (`AudioContext.playbackStats`,
+présent dans Chrome 159), écart d'époque page / Worker, mélangeur de la lib
+avec deux sources 1080p. Puis trois passes de 5 min pour isoler la cause des
+sauts. Charge : 6,1 au départ de la longue passe (signalée), 2,6 à 3,7
+ensuite.
+
+| Passe                                                  | Sauts (trame sortie)                   | Bruit σ d'un relevé | Dérive                                                             | Coupures (`playbackStats`)     |
+| ------------------------------------------------------ | -------------------------------------- | ------------------- | ------------------------------------------------------------------ | ------------------------------ |
+| `s=1800`, `"playback"`, −50 dBFS (caché à mi-parcours) | **0 en 30 min**                        | 0,06 ms             | **+18,3 ppm** (quartiles 18,1 / 18,5), 66 ms/h ; résidus ≤ 0,34 ms | 0                              |
+| `s=300`, `"interactive"`, −50 dBFS                     | 0                                      | 0,06 ms             | +19,5 ppm (19,2 / 19,8)                                            | 0                              |
+| `s=300`, `"interactive"`, **muet** (`tone=off`)        | **9, −210 ms au total** (de 4 à 96 ms) | **0,57 ms**         | indéterminée (−11 / +2)                                            | 0, mais 225 s comptées sur 300 |
+| `s=300`, `"interactive"`, **−140 dBFS**                | **0**                                  | 0,06 ms             | +18,6 ppm (18,3 / 18,9)                                            | 0, 301,7 s comptées sur 300    |
+
+Et, sur la longue passe :
+
+- **`currentTime` avance par paquets** de la taille du tampon (21,3 ms en
+  `"playback"`) : relevé une fois par seconde, il « saute » de −18 à −20 ms
+  toutes les 8 s environ (312 sauts apparents). Il ne se **lit** pas comme une
+  horloge ; seul `getOutputTimestamp` est lisse. Il reste l'échelle où l'on
+  **programme** (`AudioParam`, `start(at)`), exacte à l'échantillon.
+- **Latence en `"playback"`** : 21,3 ms (base) + 48 ms (sortie), fixe.
+- **Minuteurs de la page, onglet caché, page qui joue du son** : médiane
+  0,4 ms, pire 2,2 ms — **pas bridés**. Muette, ils le sont (960 ms).
+- **Sortie calée actuelle (8055812)** : fin de transition à **15-16 ms** de
+  la cible, visible comme caché (le tic suivant du mélangeur).
+- **Tics du Worker** : médiane 3-4 ms, pire 19 ms ; **vrai mélangeur** :
+  1 tic en retard sur 11 243.
+- **Époque page / Worker** : 0 à 0,05 ms d'écart (aller-retour ≤ 0,1 ms).
+- `playbackStats` a cessé de compter quand l'onglet a été caché (901 s sur
+  1 800) [observé, non expliqué].
+
+Ce qu'on en tire :
+
+- **La dérive est établie** : ≈ **+18 à +19 ppm** sur ce Mac, ≈ 66 ms par
+  heure, stable sur trois passes. Elle justifie l'asservissement ; les
+  premières valeurs (−756, ±12 ppm) étaient des sauts et du bruit.
+- **Les sauts venaient du silence, pas du rendu.** Un graphe qui ne sort que
+  des zéros exacts : Chrome ne compte plus le temps de lecture (225 s sur
+  300), le bruit du relevé décuple, l'horloge saute de dizaines de ms ; aucune
+  coupure n'est comptée. Interprétation probable : Chrome **suspend la vraie
+  sortie** pendant un silence numérique et fait tourner le graphe sur un
+  minuteur, puis rebascule (un « suspendeur de silence » dans Chromium [NV,
+  code non relu]). Un signal à **−140 dBFS** — sous le pas d'un
+  convertisseur 24 bits, donc **muet à la sortie** — suffit à l'empêcher :
+  zéro saut.
+- **Décision qui en découle** : la régie pose une **porteuse inaudible**
+  (−140 dBFS) sur la sortie principale tant que l'horloge de régie est la
+  carte son. Elle ne s'entend pas, ne coûte qu'un nœud natif, et garde
+  l'horloge lisse même quand le programme est muet (une régie d'image sans
+  son, un silence avant l'antenne). Un **réglage** de la lib (rien n'est
+  interdit), actif par défaut ; à vérifier : Safari, le Pi, une interface
+  externe.
+  **Faite le 2026-12-18** : `startCarrier` (`engine/AudioSession.ts`), une
+  `ConstantSourceNode` à 10^(−140/20) sur `destination`, posée par
+  `createAudioSession` sur le contexte qu'elle crée (option `carrier`).
+  Banc (`tone=carrier`, `"interactive"`, page muette par ailleurs, 5 min) :
+  **0 saut**, bruit 0,06 ms, dérive +19 ppm, 301,7 s comptées sur 300.
+- **Une page qui joue du son n'est pas bridée**, même cachée : le pire cas
+  de la première passe (58,5 s) était celui d'une page muette. Les gestes
+  datés restent dans le Worker : la porteuse est sous le seuil où Chrome
+  tient la page pour « audible » [NV], et les 15-16 ms d'erreur de la sortie
+  calée viennent du tic du mélangeur, pas du minuteur.
+- **L'asservissement** : bruit 0,06 ms sur la trame sortie ; le seuil
+  `max(3 ms, 4 σ)` des précisions vaut donc 3 ms. Sans silence, aucun saut
+  en 40 min de mesure : RECALAGE sera rare sur ce Mac.
+
+#### Les mesures de perf « avant », dans la console réelle [Mac, Chrome 159, le 2026-12-17]
+
+`node frontend/src/tests/consoleTake.mjs --no-debugbar [--no-rec] [--file mire.mp4] --trace 10`
+(sondes ajoutées pour D18 : appels à `getOutputTimestamp` par 5 s, coupures
+`playbackStats`, tas JS, tics en retard du mélangeur ; `--file` ouvre et
+lance un MP4 dans la tranche fichier). Source TV en HD 1080p25 ; fichier :
+mire 1080p25 H.264 + AAC, 120 s. Charge 2 à 3. Trace : temps propre par fil,
+en % d'un cœur.
+
+| Scénario                  | Fil audio (worklet) | Page  | GPU   | `getOutputTimestamp` | Tas JS           | Coupures | Mélangeur                              |
+| ------------------------- | ------------------- | ----- | ----- | -------------------- | ---------------- | -------- | -------------------------------------- |
+| TV seule                  | 1,4 %               | 1,6 % | 3,5 % | 0 /s                 | 35-45 Mo, stable | 0        | passage direct ; 1 tic en retard sur 2 |
+| TV + prise REC (60 s)     | 1,5 %               | 1,8 % | 3,4 % | 3 /s                 | voir plus bas    | 0        | 0 en retard                            |
+| TV + **fichier qui joue** | 1,8 %               | 2,3 % | 4,4 % | **≈ 240 /s**         | 38-52 Mo, stable | 0        | 0 en retard sur 3                      |
+
+- **`getOutputTimestamp`, ≈ 240 appels par seconde** quand un fichier joue
+  (≈ 10 par image, pas 2 comme l'estimait la revue) : `graphTimeAt` appelé
+  par la source fichier à chaque calcul de son minuteur d'images et de son
+  avance (`video.ts`, `source.ts`). Un appel coûte **0,30 µs** au Mac (banc
+  de 200 000 appels ; `currentTime` + `outputLatency` : 0,08 µs) : le temps
+  est négligeable, mais **chaque appel crée un objet** — 240 objets par
+  seconde pour le ramasse-miettes, à multiplier par le nombre de fichiers.
+  C'est le gain mesurable de l'étape 2a : **critère, 0 appel par image** (le
+  seul échantillonneur, une fois par seconde).
+- **La prise : 3 appels par seconde** (son asservissement, `CLOCK_MS`), pas
+  un par image.
+- **`renderCapacity`** (charge du fil audio par bloc) est **absent** de
+  Chrome 159 : la charge du fil audio se lit dans la trace (fil « Realtime
+  AudioWorklet thread »). Au Mac : 1,4 à 1,8 % d'un cœur.
+- **Tas pendant une prise de 3 min** (`--seconds 180`) : il monte de 43 à
+  103 Mo (≈ 20 Mo par minute, du même ordre que le débit de la prise : 63 Mo
+  en 2 min 59), puis **retombe à 41 Mo d'un coup** avant l'arrêt — un
+  ramasse-miettes majeur, pas une fuite. À surveiller sur le Pi (1 Go de
+  mémoire) : mesurer la même prise sur le kiosque.
+- **Aucune coupure** du son dans les quatre passes (compteur de Chrome).
+
+Ce sont les références de l'étape 2a : fil audio, page et GPU à ±1 point,
+tas sans pente nouvelle, `getOutputTimestamp` à 1 par seconde au plus.
+
+#### Dans quel ordre (une étape, un module)
+
+1. Le banc « horloge » (mesures ci-dessus) : le « avant ». **Écrit, refait
+   et mesuré au Mac** (dérive +18 ppm, sauts dus au silence, porteuse
+   inaudible) ; mesures de perf « avant » faites au Mac (console réelle) ;
+   reste Pi HDMI (banc et console), Bluetooth, Safari.
+2. a. Lib : `IRegieClock` **seul** (temps de régie, échantillonneur unique)
+   nourrit la prise, les sources et le mélangeur, **sans changer le
+   comportement** : les bancs de prise restent verts, plus de
+   `getOutputTimestamp` par image.
+   b. Lib : asservissement du mélangeur, états, compteur de calages, journal ;
+   le fil de temps de la console et sa fenêtre (voir avant de corriger) ; la
+   tuile du multiviewer vient avec l'étape « écrans » (master image dans sa
+   fenêtre, en plein écran sur un second écran).
+   **2b-1 faite le 2026-12-18** : `createRegie` (entrée `web/regie`, renommée
+   `web/clock` le même jour — l'auteur : « régie » s'y lisait comme toute la
+   régie, l'entrée n'en est que l'horloge —
+   1,82 Ko) — la droite `régie(p) = r0 + (p − p0) × pente` battue par les
+   relevés de l'horloge partagée (lue toutes les 100 ms, relevé neuf au moins
+   une fois par seconde) ; glisser sous `max(3 ms, 4 σ)` (un quart de
+   l'écart, pente = régression de la dernière minute) ; calage confirmé au
+   relevé suivant (pris 100 ms plus tard) : la droite saute, la lecture est
+   tenue (jamais de recul), compté, journalisé et RECALAGE au-delà d'une
+   image ; ROUE LIBRE (suspendu, rien de sorti, plus rien ne sort depuis
+   2,5 s), le décalage absorbe le saut au retour ; RECALAGE tenu 3 s ;
+   journal de 256 lignes en temps de régie ; origine « départ », « heure du
+   jour » ou donnée (un réglage) ; `timecodeOf`. **2b-2 faite le 2026-12-18** :
+   `IMixer.clock(perfMs, regieS, rate)` reçoit la droite (trois nombres,
+   message `clock` au Worker ; la console la branche sur `regie.onLine`, qui
+   donne la droite courante dès l'abonnement) ; le tic `k` tombe à l'instant
+   de la case `k / cadence` de la régie, la transition s'y calcule (un AUTO
+   d'une seconde = 25 images) ; une case passée de moins d'une demi-période
+   compte encore (le glissement d'une droite ne saute rien) ; le son perd du
+   temps : tic TENU (image répétée, jamais de recul, au plus 1 s, au-delà la
+   grille repart) ; il en gagne : cases sautées ; `held` / `skipped`
+   comptés dans les stats du cœur ; sans régie, rien ne change. Worker du
+   mélangeur 6,06 Ko (budget 6,5 Ko, accord de l'auteur). **Cases comblées** (2026-12-18, tranché par Fable) :
+   une prise montrait 2 à 15 i/s quand un partage d'écran peu animé était
+   seul à l'antenne — le cœur ne sortait qu'à l'image neuve, l'enregistreur
+   ne répétait qu'après 0,5 s. Désormais, sortie lue (`wanted`), chaque
+   case sans image neuve reçoit la dernière (`repeat` : la poignée de la
+   source en passage direct, sinon la dernière sortie gardée par l'hôte —
+   jamais le canvas relu) : aux tics quand l'horloge mène ; la dernière case
+   finie quand une source lente mène ; et, à l'arrivée d'une image neuve,
+   les cases restées vides derrière elle (trois au plus). La grille de la
+   source est gardée (ni trou ni case en double à son retour). Une sortie
+   menée par la source garde la date de son image (au plus une demi-case de
+   sa case). `repeated` compté. Personne ne lit : rien de répété. Le
+   `HOLD_S` de l'enregistreur reste en filet. **Les répétitions, pour qui
+   les veut** (2026-12-18, tranché par Fable après le banc Safari : la TV
+   décodée n'y donne que ≈ 18,5 i/s, l'encodeur n'en tient que ≈ 22/s ;
+   chaque répétition encodée faisait jeter ≈ 3 images/s, 121 sur 40 s) :
+   `IFeedOptions.repeats` sur `subscribe` / `pipe`, faux par défaut ;
+   personne n'en veut, le cœur n'en fait aucune (ni clone, ni message) ;
+   l'enregistreur (`IMp4CaptureOptions.repeats`, faux) allonge l'image
+   précédente (`trun`) ; un bus à cadence fixe s'abonne avec. Banc Safari
+   au calme : 741 images, 0 sautée (avant mes ajouts : 765, 1) ; Chrome :
+   0 sautée.
+   **Aucune case perdue au recalage** (2026-12-18, cause trouvée par Fable,
+   simulée puis corrigée) : la reprise de main par l'horloge recalait la
+   grille et effaçait une case (trous de 80 à 120 ms, non comptés, prise
+   réelle webcam + partage) ; désormais les cases de l'ancienne grille
+   passées d'une demi-période sont comblées avant tout recalage, et un
+   recalage à moins d'une demi-période de la dernière sortie tombe dans la
+   case servie (jamais deux dates à moins d'une demi-case). **L'enregistreur
+   compte toutes ses pertes** : image datée avant la précédente, image jamais
+   rendue par l'encodeur (`droppedFrames` ; `web/capture` 7,1 Ko, accord de
+   l'auteur). Reste non compté : les fermetures du canal direct dans les
+   derniers instants d'une prise (après la dernière image reçue).
+   **Image arrêtée, Safari** (2026-12-18) : depuis que le mélangeur ne répète
+   plus pour l'enregistreur, sa reprise (`hold`) réenveloppait la même
+   `VideoFrame` à chaque date — l'encodage de Safari tombait dès la pause
+   (WebKit #335907). Un `clone` ne suffit pas (il partage l'image : Safari
+   tombe encore, mesuré) ; une toile non plus (Chrome change de description
+   H.264, la prise s'arrête — test « la source qui CALE », et 447 images
+   sautées au banc). La dernière image est recopiée une fois en mémoire
+   (`copyTo` : même format, mêmes couleurs), chaque reprise en est une image
+   neuve : Safari tient 20 s et 62 s d'image arrêtée, Chrome repasse. Les
+   images sautées sont dites par cause (`droppedBy`). À mesurer : banc Safari (image
+   arrêtée répétée, WebKit #335907), charge d'encodage Mac et Pi, tampons des
+   sources. 2b-3 FAIT le 2026-12-19 : le fil de temps et sa fenêtre
+   (`ConsoleClock.svelte`), le frame sync par source (`IMixerStats.sources`).
+
+   **Banc Pi 3, le 2026-12-18** [Chromium 156, kiosque, sortie HDMI par
+   PipeWire, 48 kHz, paquets de 1024 échantillons] :
+   - au calme (5 min × 3, puis 3 min × 3 relevés bruts à 100 ms) : aucune
+     coupure ; l'heure de sortie (`getOutputTimestamp`) OSCILLE — deux
+     niveaux à 4,3 ms toutes les 1,5 à 3 s, une pente de −85 à −130 ppm entre
+     deux, des recalages de +6,3 ms — alors que `currentTime` reste lisse :
+     c'est la latence annoncée par PipeWire qui bouge, pas du son perdu ;
+     bruit d'un relevé 0,5 à 1,1 ms (Mac : 0,06) ; le silence ne fait pas
+     perdre de temps comme au Mac ; la porteuse ne gêne rien ;
+   - rejoués dans `createRegie`, ces relevés comptaient 64 « calages » par
+     minute (σ appris sur les seuls relevés acceptés) : corrigé — σ est
+     l'écart à la TENDANCE de la dernière minute ; un saut n'est un calage
+     que s'il tient 10 s (un aller-retour est du bruit, qui relève le seuil
+     une minute) ; les sauts des 10 premières secondes sont suivis sans être
+     comptés ; le seuil ne dépasse jamais une image. Résultat : 0 à 2
+     « calages » de 5 ms en 3 min, la droite à 7 ms du son ;
+   - sous charge, blues multipiste (11 pistes) : **vue TV du kiosque** —
+     temps audio / temps réel 1,00001, aucune coupure en 2 min, fil audio
+     72 % d'un cœur (le 2026-12-04, sans écran : 99 %, 0,847) ; **console web
+     complète** sur l'écran du Pi — 0,55, 5243 coupures en 2 min, fil audio
+     101 % (vumètres, LUFS, détecteurs de voix), page 136 %, mémoire du GPU
+     épuisée (`vc4-drm : Failed to allocate binner memory: -12`, 360 BO,
+     83 Mo) : des morceaux d'écran manquent. Rejoué, le temps de régie compte
+     48 s perdues (≈ 54 s réelles), reste en RECALAGE, une crise par ligne
+     de journal.
+   - **après le déploiement** de la 2a et de la porteuse (même passe) : vue TV
+     1,00008, aucune coupure, fil audio 72,9 % (avant 72,2 % : la porteuse ne
+     coûte rien de mesurable, sa `ConstantSource` est bien posée) ; console
+     web 0,56 (avant 0,55), fil audio 98 %, page 134 % : inchangée — la 2a
+     n'agit que sur un fichier qui joue et sur la prise.
+
+3. Lib : gestes datés, son qui suit programmé ; l'application : SORTIE
+   CALÉE et LANCER réécrits dessus. Découpée en trois : 3a (les gestes
+   datés dans le mélangeur), 3b (le son qui suit, programmé : d'abord les champs de l'état, puis les
+   courbes pour tout AUTO et tout fondu au noir, puis la fin de l'émission
+   par image — F7 amendé le 2026-12-19), 3c
+   (l'application). **3a faite le 2026-12-19** : `Switcher.arm(nom, "cut" |
+"auto", at, { to, end })`, `disarm`, `state.armed` (un tableau neuf
+   à chaque changement de la file, jamais par image), `onArmedEnd`
+   (`fired`, `disarmed`, `overridden`, `void`) ; cible fixée à
+   l'armement, calé sur sa fin (`end` : une autre durée déplace le départ),
+   8 au plus, vidée à l'arrêt ; un geste à la main (coupe, AUTO, levier)
+   désarme tout ; la prise d'une transition datée de sa FIN. Le Switcher du
+   cœur vit sur le temps de régie (point 3) : chaque image lui donne
+   l'instant exact de sa case (`k / cadence`) ; au changement d'horloge,
+   `rebase` — ce qui joue continue. Trouvé en route : un AUTO parti est une
+   transition dès la position 0 (PRÊT refusé, une coupe le finit). Les
+   lectures pures de l'état (`shareIn`, `afvGainIn`, `tallyIn`,
+   `afvDefault`) passent dans `switcher/view.ts` : la page du mélangeur
+   chargeait toute la classe `Switcher` sans s'en servir (7,41 → 6,72 Ko).
+   Worker du mélangeur : 6,63 → 7,43 Ko ; budget relevé de 7 à 7,5 Ko
+   (accord de l'auteur, 2026-12-19). **3b, premier temps, fait le
+   2026-12-20** : l'état porte le départ de l'AUTO (`autoFrom`,
+   `autoSince`, NaN sans AUTO) et le dernier départ du noir (`blackFrom`,
+   `blackSince`) ; `positionAt`, `blackAt`, `afvGainAt` (`switcher/view.ts`)
+   les lisent à tout instant — le calcul même du `Switcher` à chaque image,
+   prouvé égal en test ; `rebase` annonce l'état. L'émission par image est
+   gardée. Worker du mélangeur : +34 octets gzip. **3b, deuxième temps, codé
+   le 2026-12-20** : `createAfv` / `afvBetween` (`web/console/afv.ts`),
+   `afvCurve` sur les tranches (stéréo, multicanale, programme protégé,
+   banque WebAssembly), `followImage(…, clock)` programmé, `IRegie.offset`
+   et `context` ; tests hors ligne (node-web-audio-api) et de forme ; banc
+   Chromium fait le 2026-12-20 (`tests/afvChrome.mts`, mesures en F7).
+   `#media/web` : 26,79 Ko gzip ; budget relevé de 26 à 27 Ko (accord de
+   l'auteur, 2026-12-20). **3b, troisième temps, codé le 2026-12-20** (relu
+   par Fable) : le `Switcher` n'annonce plus le mouvement — deux états par
+   AUTO (départ, prise) et par fondu au noir (départ, arrivée, au bout
+   exact) ; `moving` fait redessiner le cœur ; le témoin compte un AUTO dès
+   son départ (`autoSince`), un retrait pendant un AUTO à la position 0
+   l'arrête ; `IMixer.now()` (la droite de régie, adoptée avec l'état de
+   son `rebase`) et `tally` / `share` / `afvGain` à cet instant ;
+   `followImage` : en roue libre, la courbe sur un décalage pris à
+   l'instant ; sans horloge du son, un minuteur de 40 ms le temps du
+   mouvement. Le pupitre (`ConsoleMasterImage`) joue la T-bar
+   (`transform` sur le compositeur, unités `cqh`), les voyants (un
+   délai par voyant) et ce qui reste (`@property --left <integer>`,
+   `mod()`) en CSS, remontés à chaque état reçu (délai négatif : jamais de
+   décalage cumulé). Vérifié dans Chrome 159 ; Safari à voir en direct.
+   **3c faite le 2026-12-20** (conception relue par Fable : principe tenu,
+   trois failles hautes corrigées avant le code). Lib : la fin de
+   présentation (`IVideoTrack.endS`, `IContainerSource.end` bornée par la
+   fin du son qui mène) — le repli sur la durée tombait 2 images trop tôt ;
+   `contextTimeAt(s)`, NaN quand l'horloge du fichier ne court pas ; un
+   `setLever` qui ne déplace rien ne désarme plus ; un `arm` refusé est dit
+   (`armed`, `void`). Application (`consoleFileGestures.ts`) : **SORTIE
+   CALÉE** = `arm("sortie", "auto", contextTimeAt(end) + offset, { to,
+end: true })`, réarmée à chaque lecture, pause, saut, attente, PRÊT,
+   horloge, cible figée à l'armement ; **LANCER** = un CUT ou un AUTO vers
+   le fichier arrêté devient une coupe armée **2 cases plus tard**, le
+   fichier programmé au même instant (`play(at − offset)`) — le
+   pré-roulage d'une régie, décidé par l'auteur le 2026-12-20 ; levier à la
+   main, ROUE LIBRE ou fichier pas prêt : l'ancien chemin. Moins d'une durée
+   d'AUTO restante à l'armement : l'AUTO part en route (position déjà
+   avancée) et **finit sur la dernière image** (décision de l'auteur,
+   2026-12-20). Le minuteur de page de 8055812 est retiré. La fenêtre de
+   l'horloge montre le prochain geste et alarme un geste parti plus d'une
+   case en retard. Limites écrites : montage vide en tête et `media_rate`
+   non lus ; fragmenté à images B sans `elst` : image et son partent à
+   2 images (LANCER montre 2 cases sans image du fichier). Banc Chromium de
+   la sortie calée : fait (`calee`), et l'horloge de l'image corrigée d'après
+   lui — voir « Amendement du 2026-12-20 — l'image d'un fichier sur les cases
+   de la régie ».
+4. Timecode de régie à l'écran, puis LTC en sortie (essai réel avec une
+   console lumière si l'auteur en a une).
+5. MTC en sortie (Web MIDI).
+6. Timecode en entrée (position, maintien).
+7. Core : ponts réseau ArtTimeCode, OSC (avec la migration).
+
+**Budgets** (D13) : `web/mixer` (8 Ko) a peu de marge ; asservissement et
+gestes datés ajouteraient ≈ 0,7 à 1,2 Ko compressés (estimé par la revue, non
+mesuré) : ils n'y tiennent probablement pas. Donc `IRegieClock`
+(échantillonneur, états, journal) dans **une entrée à part** côté page,
+partagée par prise, sources et mélangeur ; dans `web/mixer`, seulement les
+trois nombres de la correspondance et la file des gestes ; LTC et MTC dans
+leurs propres entrées, chargées à la demande. Relèvements à demander à
+l'auteur, mesures en main.
+
+**Mesures de perf** (revue, G) : douze mesures, Mac et Pi 3, avant et après
+l'étape 2, chacune avec son critère chiffré (charge du fil audio par bloc,
+allocations par image, retard des tics du vrai mélangeur, coût de la
+correspondance, messages par transition, AFV programmé, fin de transition
+sur la case, fil de temps à l'image, fuites sur 50 ouvertures, taille) :
+la liste est dans la revue, elle fait foi.
+
+**Validée par l'auteur le 2026-12-17** (« […] »), puis amendée le même jour d'après la revue critique (« […] »). **Questions ouvertes** : l'origine du timecode par
+défaut (départ du son ou heure du jour) ; les seuils d'alerte et
+d'asservissement (bruit mesuré au Mac : 0,06 ms) ; la forme du fil de temps et de
+la tuile (maquette) ; la prise pendant une suspension (trou, ou silence).
+
+#### Amendement du 2026-12-20 — l'image d'un fichier sur les cases de la régie (l'horloge à l'image près)
+
+Le banc `calee` (SORTIE CALÉE et LANCER, chaque image de sortie relue) montrait
+des images tenues, sautées, et la dernière image du fichier manquée. Cause
+cherchée par la mesure, pas par l'intuition ; corrigée sans tolérance élargie
+ni case ajoutée.
+
+**La carte — trois horloges, une seule vérité.** Le compteur d'échantillons
+du contexte audio est la vérité (D18, point 1). La régie en fait une droite
+(`createRegie` : régie = contexte + `offset`). Le fichier compte ses
+échantillons dans le processeur (`container.worklet.ts` : l'ancre `{ n, at,
+run }`), donc `contextTimeAt(s)` est exact. Jusqu'ici l'IMAGE du fichier
+quittait cette vérité : un minuteur de la page la donnait « à son instant »,
+datée d'un relevé `performance.now()`, puis un message la portait au Worker,
+qui la prenait « quand elle arrivait ».
+
+**Les causes, mesurées** [Mac Intel i9-8950HK, Chrome 159, sortie intégrée
+48 kHz, charge 2,6 à 2,9 ; sonde `calee?sonde=1`] :
+
+1. **Une image perdue en pleine lecture** (150 images dans le fichier, 149
+   puis 147 reçues par le mélangeur ; toujours les mêmes : la 71, la 141).
+   `VideoDecoder.decodeQueueSize` reste à 0 dans Chrome — il prend tout ce
+   qu'on lui donne (W3C WebCodecs §4.3 [NV : numéro], `decodeQueueSize` ne
+   compte que ce qui n'est pas encore « soumis au codec ») et garde des images
+   pour les réordonner. La voie comptait sur lui pour borner l'anneau : cinq
+   morceaux partaient d'un coup, la 9ᵉ image arrivait dans un anneau de 8, et
+   « la plus ancienne cède » jetait la prochaine image due.
+2. **La dernière image manquée, des images tenues ou sautées dans la
+   transition.** Pendant un AUTO l'horloge mène : le tic tombe sur la case de
+   régie et dessine « la dernière image arrivée ». L'image due à cette case
+   partait de la page à ce même instant (minuteur : retard médian 0,6 ms, p95
+   4,5 ms, max 11 ms ; WHATWG HTML §8.6 [NV : numéro], un minuteur n'est pas
+   garanti à l'heure), puis traversait un message : elle arrivait APRÈS le tic.
+   Une course, pas un décalage — d'où le caractère intermittent.
+3. **LANCER montrait l'image 1 au lieu de la 0.** La dernière sortie de
+   l'ancienne source (un canvas à 60 i/s) tombait à moins d'une demi-période de
+   la coupe : la règle « jamais deux sorties à moins d'une demi-case » écartait
+   l'image 0.
+4. **Le départ programmé partait au quantum** (`play(at)` : ± 64 trames,
+   ± 1,33 ms), donc une fin « sur une case » tombait un rien avant ou après —
+   le geste calé partait à la case k ou k + 1.
+5. **Des comparaisons au rasoir** : un instant né d'un compte d'échantillons
+   (1/48000 s = 20,8 µs) comparé à un instant de case avec 1 µs de jeu ; la
+   règle de la demi-case comparée sans jeu (20 ms − 5 µs refusés, 20 ms
+   acceptés), dans `render` ET dans le recalage de la grille (`anchor`).
+6. **La voie n'était réveillée qu'à l'échéance de l'image suivante** quand
+   l'horloge du fichier changeait d'état (`wake`) : au départ, l'image 1
+   partait à son instant au lieu d'être donnée d'avance.
+
+**Le choix : l'image porte l'instant de son son, et le mélangeur la garde.**
+
+- **La voie image** (`web/container/video.ts`) compte elle-même ce que le
+  décodeur détient (`inside`, ce qu'il garde pour réordonner : `hold`, appris
+  au plus bas observé) : l'anneau ne déborde plus, quel que soit le décodeur.
+  En lecture elle donne ses images **d'avance** (100 ms au plus,
+  `AHEAD_MAX_MS` ; trois au plus), chacune avec sa date ET l'instant du
+  contexte où son son joue (`contextAt`, à l'échantillon). Un arrêt, un saut :
+  l'image tenue repart sans instant et retire ce qui était donné. `wake()`
+  agit tout de suite.
+- **Le mélangeur** (`IImageSource.start(push(frame, at, contextS?))`) fait de
+  cet instant un instant de régie (`contextS + offset`, le quatrième nombre
+  d'`IRegie.onLine`, passé à `IMixer.clock`). Le Worker reçoit toujours trois
+  nombres ; l'image porte `when`.
+- **Le cœur** (`web/mixer/core.ts`) garde ces images par source (`AHEAD` = 4)
+  et les sert : à la case dont l'instant de régie les atteint (la règle des
+  gestes : première case ≥ instant − `INSTANT_EPS`) quand l'horloge mène ; à
+  leur date quand la source mène hors des cases. Leur date de sortie est
+  recalculée de l'instant du son sur la droite des tics — plus un relevé
+  d'horloge de la page. Un seul minuteur (le tic, ou une image gardée si elle
+  vient avant).
+- **Le départ à l'échantillon** : le processeur commence au milieu du quantum
+  (`AudioWorkletGlobalScope.currentFrame`, Web Audio API §1.32) ; mesuré :
+  départ réel − départ demandé = 0 et −5 µs.
+- **Une seule finesse d'instant** : `INSTANT_EPS` = 0,1 ms (`switcher`),
+  pour le départ d'un geste, la fin d'un AUTO, la case d'une image gardée et la
+  demi-case. 0,1 ms : cinq échantillons à 48 kHz, 1/400 de case — au-dessus de
+  l'arrondi d'un instant d'échantillon, très en dessous de ce qui se voit.
+- **Une coupe armée** : la sortie de l'ancienne source à moins d'une demi-case
+  avant elle est retenue (la case est à la source qui entre) ; une prise faite
+  par un geste daté ou la fin d'un AUTO dessine tout de suite (la source qui
+  entre est voulue à pleine cadence une seconde avant, sa texture rafraîchie à
+  l'armement).
+
+**Ce qui n'a pas été fait, et pourquoi** : pas de case d'avance sur la fin,
+pas de seuil élargi au banc, aucun cas particulier par machine. La
+correspondance des époques page / Worker reste une hypothèse du transport des
+dates (mesurée au banc `horloge` : écart ± 0,05 à 0,15 ms), mais l'image d'un
+fichier n'en dépend plus.
+
+**La preuve** [même machine, charge 2,4 à 3,6, 6 passages × 4 variantes, banc
+rendu strict : chaque image du fichier une fois et dans l'ordre] :
+
+| Variante            | Avant (2 passages)                                            | Après (6 passages)                                                                 |
+| ------------------- | ------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| sortie, phase 0     | dernière image vue : 148 ; 1 tenue, 1 sautée ; retard 39,2 ms | 150 images, 0 tenue, 0 sautée ; la 149 sur sa case ; cible seule à 0 ms ; retard 0 |
+| sortie, phase ½     | dernière image non lue ; 1 tenue, 1 sautée ; retard 21,1 ms   | 0 sautée ; 1 répétée (voir plus bas) ; la 149 vue ; cible seule à +20 ms           |
+| lancer (2 passages) | n° 1 : image 0 à +2 ms ; n° 2 : première image = 1, à +41 ms  | image 0 sur la case de la coupe (0 ms), 25 cases de suite, écart max 0 ms          |
+| images reçues       | 149 et 147 sur 150                                            | 150 sur 150 (`unseen` 0)                                                           |
+
+24 passages sur 24 au vert, identiques. En phase ½ (le fichier calé à mi-case
+de la régie) : une image est répétée au départ de l'AUTO — la sortie passe de
+la grille du fichier aux cases de la régie, une demi-case plus loin (« Deux
+grilles ») — et la prise tombe à la première case qui atteint la fin (+20 ms,
+moins d'une case). C'est la conception, pas un défaut d'horloge.
+
+**Non-régression** : `vitest` complet (1 rouge, connu d'avant :
+`mediaImports`) ; banc `mixer` (écarts de sortie 39,6 / 40,1 / 40,7 ms contre
+39,6 / 40 / 40,5 avant ; latence médiane 1,7 à 1,9 ms avant comme après, sur 6
+et 9 passages) ; banc `horloge` 60 s (tics du Worker : médiane 6,8 ms, max
+10,0 contre 6,9 et 10,2 ; aucun tic en retard). Le passage `rec=1` du banc
+`mixer` rend parfois « capture : empty » quand il suit les deux autres : 2 fois
+sur 4 AVANT ce travail, 3 sur 4 après, jamais seul (10 sur 10) — un défaut du
+banc ou de la prise, antérieur, à instruire à part.
+
+**Budgets** (gzip) : Worker du mélangeur 7,56 → 7,97 / 8 Ko ; `web/mixer`
+8,11 → 8,19 / 8,5 ; `web/container` 5,15 → 5,18 / 5,2 ; `switcher` 2,54 →
+2,56 / 3 ; `web/clock` 2,22 → 2,23 / 2,5. Aucun relevé, mais le Worker du
+mélangeur et `web/container` n'ont plus de marge (29 et 17 octets).
+
+**Limites** : une source qui ne connaît pas ses images d'avance (webcam,
+`<video>`, canvas) reste datée à l'arrivée — rien d'autre n'est possible sans
+tampon, donc sans latence : un choix de l'auteur, pas pris ici. Une image
+donnée par une page en retard de plus de son avance (100 ms) sort à son
+arrivée. Pi 3 et Safari : non mesurés.
+
+### D19 — Les sources générées : la mire et le décompte [les six points validés par l'auteur le 2026-12-18 ; étapes 1 à 3 faites le 2026-12-18 : `media/generate`, le calcul pur ; la mire faite par le cœur du mélangeur, `colorBarsSource` ; les signaux de réglage de la console, voir l'amendement ; étape 5 faite le 2026-12-21 : le décompte, deux modes, et les bancs « decompte » et « synchro », voir l'amendement du 2026-12-21]
+
+**Le besoin.** Une régie s'aligne sur une mire avant de prendre l'antenne, et
+part au programme sur un décompte. Dans la console, la « Mire 1 kHz » n'est
+qu'une démo de l'application (`consoleDemo/sources.ts` : un oscillateur à
+−20 dBFS de crête, sans image ni identification des voies). Ordre de D16
+(2026-12-17) : les sources générées — mire, décompte — avant la gestion des
+blancs. Veille du 2026-12-18, normes lues sur leurs textes :
+`veille-mire-2026-12-18.md`. Rien ici n'est inventé : chaque valeur cite sa
+norme ; ce qui n'en a pas est marqué [A].
+
+#### La décision
+
+1. **La mire image est SMPTE RP 219-1:2014** (reprise d'ARIB STD-B28), par
+   défaut :
+   - géométrie de l'annexe C — pour 1920 × 1080 et 1280 × 720, les tables
+     **littéralement** (jeu « entiers pairs », que le 4:2:2 exige : Tables
+     C.1 à C.4 (b), hauteurs Table C.5) ; pour toute autre taille, les mêmes
+     fractions de la ligne et de la hauteur (§C.1 : « scalable »), largeurs
+     arrondies au pair, la somme tenue égale à la largeur [A] ;
+   - valeurs Y'CbCr de l'annexe B (8 bits pour une sortie 8 bits, 10 bits
+     pour une sortie 10 bits), BT.709, plage réduite (ST 274) ;
+   - fronts de 55 ns de 10 à 90 %, forme « sinus carré intégré » (§4.2,
+     « shall ») : à 74,25 MHz (1080 et 720), ≈ 4,1 échantillons ; pour une
+     autre fréquence d'échantillonnage, la même durée en échantillons de la
+     ligne [A] ;
+   - les sous-motifs sont des **réglages** : `*1` gris 40 % et `*4` gris
+     15 % (réglables, §4.1), `*2` blanc 75 % / blanc 100 % / +I / −I,
+     `*3` noir ou +Q (−I et +Q liés, §4.1), `*5`/`*6` sous le noir et
+     au-dessus du blanc (liés, §4.1) ; défauts : ceux de la norme (gris 40 %,
+     blanc 75 %, noir, noir, blanc) ;
+   - **variante** : barres UER 100/0/75/0 (UIT-R BT.471-1, Fig. 1 b), huit
+     barres plein écran, pour qui l'attend ;
+   - **aucun texte dans la mire** : RP 219-1 n'en met pas ; un ident écrit,
+     s'il vient, est une couche à part [A].
+2. **La mire est construite en Y'CbCr, pas dessinée en RGB.** Le PLUGE −2 %
+   (Y 8 bits = 12) et les options `*5`/`*6` (1 et 254) sont hors de ce
+   qu'un R'G'B' 0–255 donne une fois converti en plage réduite : un dessin
+   WebGL ou 2D les ramène au noir (16) et au blanc (235), la mire mentirait
+   en silence. L'image est donc calculée **une fois**, plans I420 remplis
+   des codes de l'annexe B, et enveloppée dans une `VideoFrame` I420
+   (`colorSpace` : primaires, transfert et matrice BT.709,
+   `fullRange: false`). En **passage direct** (la mire seule à l'antenne,
+   à la taille de la sortie), cette image EST la sortie : les codes
+   arrivent tels quels à l'encodeur. Dans une transition (rendu WebGL, en
+   RGB), le −2 % et les options `*5`/`*6` sont écrêtés : c'est dit dans
+   la tranche (« mire exacte : seule à l'antenne »), pas caché. Ce qu'en
+   font l'encodeur de Chrome et celui de Safari (I420 reçu tel quel, ou
+   reconverti) : **non vérifié**, le banc le dit avant toute livraison.
+3. **Le son d'alignement : un tampon calculé une fois, lu en boucle.**
+   - Niveau **en crête**, comme le définissent les deux normes : **1/8 de
+     la pleine échelle** par défaut (UER R 68, Table 1 : 0FFF en 16 bits,
+     note 2 : 1:8, −18,06 dBFS), **1/10** en réglage (SMPTE RP 155 §2.1 :
+     0CCD en 16 bits, −20 dBFS) ; le niveau choisi est **déclaré** sur la
+     tranche et dans les métadonnées de la prise (UIT-R BS.1726,
+     recommande 1).
+   - Stéréo : 1 kHz, voies **cohérentes et en phase**, la gauche coupée
+     **0,25 s toutes les 3 s** (UER R 49, Table 2, notes 2 et 3), la coupure
+     en fin de période (Tech 3304, Figure 1 : tonalité de 0 à 2,75 s).
+     R 49 ne fixe pas la forme de la coupure : elle tombe sur un **passage
+     par zéro** du sinus, sans rampe, durées exactes [A]. 1 kHz fait un
+     nombre entier de périodes en 2,75 s et en 3 s, qui font un nombre
+     entier d'échantillons à 48 kHz (132 000, 144 000) comme à 44,1 kHz
+     (121 275, 132 300) : la coupure tombe sur un échantillon nul, la
+     phase comptée depuis le début du tampon [A].
+   - Un master **5.1** : la séquence **BLITS** (UER Tech 3304 §4.1 :
+     13,4 s, idents par voie à −18 dBFS, « stéréo » 1 kHz, contrôle de
+     phase 2 kHz à −24 dBFS) ; **7.1 et au-delà** : la séquence multicanal
+     UER (§4.2 : 3 s de 1 kHz cohérent, idents de 0,5 s dans l'ordre
+     horaire depuis l'avant gauche, LFE à 80 Hz continu ; la durée exacte
+     des silences est relevée sur la Figure 3 et prouvée par un test au
+     moment du code). Les voies dans l'ordre de la lib (D14).
+   - Lu par un `AudioBufferSourceNode` en boucle (3 s, ou 13,4 s pour
+     BLITS : 144 000 et 643 200 échantillons à 48 kHz, entiers aussi à
+     44,1 kHz) : la phase est continue d'un tour à l'autre, **aucun calcul
+     par bloc** sur le fil audio.
+4. **Le décompte : 10 → 0, calé sur l'amorce de R 49.** Aucune norme ouverte
+   ne décrit le décompte d'un diffuseur (veille, §4). Ce qui l'est : 8 s de
+   noir ou d'appel puis 2 s de noir et silence avant le programme (UER R 49,
+   Table 2), et la marque **flash + blip** (UER R 37 : une image de blanc
+   crête, et 1 kHz au niveau d'alignement pendant la même image). D'où :
+   - 10 → 3 affichés, un chiffre par seconde ;
+   - sur la case du « 2 » : **flash + blip** — une image de blanc 100 %, et
+     1 kHz au niveau d'alignement pendant **une période d'image** (1 920
+     échantillons à 48 kHz en 25 i/s), commençant sur l'échantillon de
+     début de la case ;
+   - 2 s de noir et silence, puis 0 = la première image du programme ;
+   - le 0 est un **instant de régie** (D18, « Les usages précis ») : le
+     décompte ne part qu'avec les gestes datés (D18, étape 3) — avant,
+     il n'est pas écrit.
+5. **Le flash + blip mesure la synchro.** Dans une prise, l'image du flash
+   et le premier échantillon du blip donnent l'écart son/image sans clap,
+   jugé contre UER R 37 (par étage : son 5 ms en avance à 15 ms en retard ;
+   bout à bout : 40 / 60 ms) et UIT-R BT.1359-1. C'est le banc « synchro »
+   qui remplace les claps du 2026-12-18 (+30 ms mesurés à l'oreille et à
+   l'œil).
+6. **Une source, une tranche** : la mire (image + son) est UNE tranche,
+   comme une webcam ; type `broadcast` — un signal d'alignement ne
+   s'égalise pas, ne se compresse pas (D3). Le décompte de même.
+
+#### Où vivent les pièces
+
+- **Le calcul est pur et isomorphe** : plans I420 de la mire, tampons des
+  sons d'alignement — des tableaux typés, sans DOM ni Web Audio, utilisables
+  aussi sous Node (fixtures de tests, serveur). Une **entrée à part**,
+  proposée `nodefony/media/generate` (budget à demander, mesure en main ;
+  `package.json` à ne toucher qu'avec l'accord de l'auteur).
+- **L'image naît dans le Worker du mélangeur**, là où bat la grille (D18) :
+  une source générée n'a pas de trajet page → Worker, et le flash tombe sur
+  sa case. Le Worker charge le calcul **à la demande** (`import()`), comme
+  `local.ts` côté page, pour que `mixer.worker` (6,26 / 6,5 Ko) ne grossisse
+  que d'un message (`add` avec la description de la source). Qu'un
+  `import()` dans le Worker sorte en morceau à part avec la construction
+  actuelle : **à vérifier** ; sinon, l'image est calculée dans la page et
+  transférée une fois (une poignée, pas de copie) — `rollup.config.ts`
+  n'est pas touché sans accord.
+- **Le son est dans la page** (Web Audio) : un `AudioBufferSourceNode`
+  branché comme source `node` de la tranche.
+- **Coût** : la mire est **une** image ; elle sort en passage direct, une
+  fois, puis l'enregistreur l'allonge (D18, « répétitions pour qui les
+  veut », faux par défaut) ; aucune allocation par image. Le secours ne la
+  surveille pas (une image fixe n'est pas une panne, comme `fromCanvas`).
+  Le décompte : une image neuve par seconde (chiffre dessiné dans un
+  `OffscreenCanvas` du Worker : le RGB y suffit, ni sous-noir ni
+  sur-blanc), plus le flash et le noir. Chaque `VideoFrame` fermée sur
+  tous les chemins.
+
+#### Critères de test
+
+- **Unitaires (vitest)** : au centre de chaque zone, les codes Y/Cb/Cr égalent
+  l'annexe B (8 et 10 bits) ; largeurs et hauteurs égalent les Tables C.1 à
+  C.5 en 1080 et 720 ; la somme des largeurs vaut la ligne pour toute
+  taille ; un front fait 55 ns ±10 % de 10 à 90 % ; liaisons −I/+Q et
+  `*5`/`*6` ; crête du son = 1/8 (ou 1/10) à un pas de quantification ;
+  coupures de 250 ms exactes (48 kHz), une toutes les 3 s, à gauche
+  seulement ; voies en phase ; BLITS : instants et fréquences du §4.1 ;
+  boucle sans saut de phase.
+- **Banc « mire »** (Chrome et Safari, Mac ; dans `app/frontend/src/tests/`) :
+  une prise de la mire seule à l'antenne, relue par ffmpeg zone par zone
+  (`signalstats`) : codes à ±1, PLUGE −2 % présent ; la même pendant un
+  fondu : l'écrêtage attendu, mesuré ; son : crête, instants des coupures.
+- **Banc « synchro »** (avec le décompte) : écart flash/blip d'une prise,
+  contre R 37 par étage.
+
+#### Dans quel ordre (une étape, un module)
+
+1. Lib : le calcul pur (mire RP 219-1 et barres UER ; sons stéréo, BLITS,
+   multicanal UER) et ses tests ; budget de l'entrée proposé à l'auteur.
+2. Lib : la source générée dans le mélangeur (message `add`, image I420,
+   passage direct) ; le chargement à la demande vérifié.
+3. Console et application : la tranche « Mire » (image + son, niveau
+   déclaré, réglages des sous-motifs) dans l'onglet Sources ; la démo
+   synthé reprend la mire de la lib. — Élargie : voir l'amendement.
+4. Banc « mire » (Chrome, Safari) : rien n'est dit livré avant.
+5. Le décompte et le banc « synchro » — après les gestes datés (D18,
+   étape 3).
+6. Skill (`references/normes.md` : les normes de la veille, références
+   seules ; `api.md`) et `MIGRATION.md`.
+
+**Écarté** : dessiner la mire dans un canvas (le −2 % disparaît) ; un
+`OscillatorNode` avec des coupures programmées (à replanifier sans fin, et
+la coupure ne tombe pas sur un zéro) ; une rampe sur les coupures (R 49 n'en
+demande pas, elle allongerait la coupure mesurée) ; la mire HDR (UIT-R
+BT.2111) tant que la lib sort du BT.709 — un chantier à part, voir
+l'amendement.
+
+**Questions ouvertes** : le nom de l'entrée et son budget ; un ident écrit
+(nom de la régie, heure) au-dessus de la mire, ou rien ; la séquence
+multicanal UER pour 7.1 (ordre exact des voies latérales et arrière : la
+Figure 3 ne montre que le 5.1).
+
+#### Amendement du 2026-12-18 — les signaux de réglage (étape 3, élargie par l'auteur)
+
+L'auteur a élargi l'étape 3 : la démo synthé ne garde que ses trois boucles ;
+la mire ET les autres signaux d'alignement vont dans l'onglet Sources, une
+section « Signaux de réglage », chacun expliqué (à quoi il sert, comment les
+régisseurs son et image s'en servent). Veille du même jour, textes lus :
+`veille-reglage-2026-12-18.md`.
+
+- **Mire** : l'image RP 219-1 (ou UER 100/0/75/0) et le son R 49 stéréo dans
+  UNE tranche `broadcast`, fader à 0 dB, le son suit l'image ; le niveau
+  d'alignement se choisit (R 68 −18 dBFS ou RP 155 −20 dBFS de crête) par un
+  gain sur le tampon calculé une fois ; les sous-motifs `*1` à `*6` réglables.
+- **PLUGE** : UIT-R BT.814-4, annexe 2 (normative), HD — niveaux de la
+  Table 2, places des Tables 4 et 5, bornes incluses (note de la Figure 2).
+  Image seule, faite par le mélangeur comme la mire (`plugeSource`,
+  `IGeneratedImage` devient une union `bars` | `pluge`). Le texte ne dit pas
+  l'ordre des fines bandes, ni la chrominance, ni le 720p : alternées clair
+  puis sombre, chrominance neutre, coordonnées mises à l'échelle [A].
+- **Bruit rose, bruit blanc** : SMPTE ST 2095-1:2023, Table 1 — bande 10 Hz à
+  22,4 kHz (−3 dB, Butterworth d'ordre 4), crête 11,5 à 12 dB, période d'au
+  moins 10 s, chaque tiers d'octave de 20 Hz à 16 kHz à ±0,25 dB.
+  `calibrationNoise` le fait dans le domaine des fréquences [A] : amplitude
+  exacte par raie, phases d'un générateur déterministe, FFT inverse sur
+  2^19 points — un bruit périodique, sans jointure à la boucle, dont les
+  tiers d'octave tombent juste par construction (un filtre rose temporel ne
+  les tient qu'à un tirage près). Le générateur d'exemple de la norme
+  (annexe, informative) n'est pas repris. Deux niveaux efficaces : −18 dBFS,
+  le niveau d'alignement de l'écoute de référence (UER Tech 3276 §2.5 ;
+  UIT-R BS.1116-3 §8.4.1), et −21,5 dBFS (ST 2095-1). Ni Tech 3276 ni
+  BS.1116-3 ne disent si leur dBFS est RMS ou AES17 (3 dB d'écart, ST 2095-1
+  §4.6 à 4.8) : RMS ici [A]. Tranches `music` mono, coupées à l'arrivée :
+  on vise une enceinte (balance, placement) avant d'ouvrir le mute.
+- **Critères de test ajoutés** : PLUGE, codes de la Table 2 aux bornes des
+  Tables 4 et 5 en 8, 10 et 12 bits, et une autre taille ; bruit rose,
+  chaque tiers d'octave de la Table 1 à ±0,25 dB, crête 11,5 à 12 dB,
+  niveau à ±0,10 dB, ±0,75 dB par seconde et ±2 dB par 125 ms, deux voies
+  décorrélées, le même signal à chaque appel ; bruit blanc, +3 dB par octave.
+- **Budget** : `media/generate` mesure 4,31 Ko gzip avec le PLUGE, le bruit et
+  sa FFT — au-dessus des 3,5 Ko ; porté à 4,5 Ko (accord de l'auteur, 2026-12-18).
+- **Le HDR, un chantier à part** (et non plus « écarté ») : HDR est un
+  concept ; ses formats ouverts sont HDR10 (PQ, SMPTE ST 2084, primaires
+  BT.2020) et HLG (UIT-R BT.2100), Dolby Vision est propriétaire. La mire HDR
+  ouverte existe (UIT-R BT.2111, variantes PQ et HLG ; BT.814-4 a ses PLUGE
+  PQ et HLG) et son calcul est du même ordre que celui-ci. Ce qui manque est
+  la chaîne : le mélangeur, l'antenne et l'enregistreur sont en BT.709 SDR —
+  une mire HDR y serait convertie, donc fausse. À ouvrir comme chantier
+  « chaîne HDR » (BT.2100 du mélangeur au fichier), dont la mire BT.2111
+  serait la première pièce ; non décidé.
+
+- **Mesuré au banc « mire »** (`benches/mixer/mire.page.ts`, 2026-12-18 ;
+  Chrome 159 et Safari 27.2, macOS, mélangeur dans le Worker) : à la sortie
+  du mélangeur, la mire et le PLUGE sont identiques octet pour octet à
+  `colorBars` / `pluge` ; dans la prise MP4, écart de 1 code au plus sur
+  la mire, 2 sur le PLUGE (dont le −2 %, Y 12), son à ±0,1 dB de son niveau
+  efficace. Le banc a trouvé trois défauts :
+  - un lecteur qui arrive (une prise lancée sur une source immobile) ne
+    recevait rien jusqu'au changement suivant — il reçoit l'image tenue ;
+  - après un fondu, la première image en passage direct sortait comme une
+    répétition, que l'enregistreur ignore — une image jamais sortie sort
+    pour tous ;
+  - l'encodeur H.264 MATÉRIEL de Chrome (macOS) qui a reçu une image RGB y
+    convertit les images I420 suivantes : le sous-noir est écrêté (Y 12 →
+    16), et pas seulement pour la mire, pour toute source en passage direct
+    après un dessin. L'encodeur logiciel et Safari restent exacts (bancs
+    `noirenc`, `noirfix`, page autonome hors de la lib). Contournement dans
+    l'enregistreur : une image YUV après une image RGB part dans un
+    encodeur NEUF (l'ancien finit de rendre, la piste reste dans l'ordre) —
+    une image clé par passage du dessin au passage direct. Ticket Chromium
+    déposé par l'auteur le 2026-12-18 : issues.chromium.org/issues/598655800 ;
+    contournement à garder tant qu'il n'est pas corrigé.
+- **Hors de ce chantier, constaté** : dans Safari 27.2, une prise du
+  mélangeur dans la PAGE (`worker: false`, le repli) fait tomber la page,
+  mire ou non (banc `mixer`, `worker=0&rec=1`) — la signature de WebKit
+  #335907 (SIGILL dans `SharedVideoFrameWriter::writeBuffer`). Le Worker,
+  chemin par défaut, n'est pas touché. À reprendre à part.
+
+#### Amendement du 2026-12-21 — le décompte (étape 5) : deux modes, DIRECT par défaut
+
+Le point 4 décrivait UN décompte, à l'antenne. L'auteur a demandé comment font
+les régies : en direct, on n'envoie pas d'amorce à l'antenne — le décompte se
+fait à l'interphone et sur les écrans de la régie [A : l'usage, aucune norme
+ouverte ne le fixe] ; l'amorce (R 49) est pour ce qui s'enregistre ou
+s'échange. D'où **deux modes, DIRECT par défaut** (décidé
+par l'auteur le 2026-12-21), sur le master image : un sélecteur DIRECT / AMORCE,
+DÉCOMPTE (le 0 dans 10 s) et DÉCOMPTE À… (le 0 à un timecode de régie saisi).
+Dans les deux, le 0 est un INSTANT DE RÉGIE et une coupe armée (D18) vers la
+source en PRÊT au clic, figée ; sa case est décidée dans le mélangeur.
+
+- **DIRECT** : rien du décompte ne va à l'antenne. Sur l'écran PRÊT (du HTML
+  par-dessus, jamais dans une image) : le chiffre entouré, puis à 3 s du 0 le
+  bandeau « AU 0 → source · PRÊT À PARTIR » ou « PAS PRÊT ». L'invariant :
+  **la coupe du 0 est armée si et seulement si la source visée est prête** —
+  armée dès qu'elle l'est, désarmée dès qu'elle ne l'est plus, réarmée si elle
+  le redevient (jusqu'à 2 cases du 0). Aucun instant de décision, donc aucune
+  course à cet instant. Pas prête au 0 : rien ne part, « 0 passé » est dit,
+  l'opérateur décide. « Prête » : le mélangeur en a reçu une image et ne la dit
+  pas figée (le secours) ; un fichier, selon sa platine — il est PRÉROULÉ à 3 s
+  du 0 (programmé à l'échantillon), son image 0 tombe sur la case du 0.
+- **AMORCE** : l'horloge de décompte passe à l'antenne. Deux coupes armées au
+  clic : l'entrée de l'amorce à 0 − 10 s, le 0 vers la source visée — qui tombe
+  QUAND MÊME (l'amorce a été vue, il faut en sortir ; une source pas prête est
+  dite, en rouge). De 10 à 3 : un chiffre par seconde, en **silence** (décidé) ;
+  à 0 − 2 s : UNE image de blanc 100 % et un blip de 1 kHz d'une image, crête
+  1/8 (R 37, R 68) ; puis noir et silence jusqu'au 0 (R 49, Table 2). L'amorce
+  entrée, PRÊT montre la source visée ; après le 0 il revient à la source
+  d'avant [A].
+- **Décidé par l'auteur le 2026-12-21** : pas de balayage du cercle en v1 (25
+  dessins par seconde dans le Worker qui bat la grille, pour aucune précision
+  de plus — le flash la donne) ; en DIRECT, un CUT à la main pendant le
+  décompte le RÉARME (le direct continue, le rendez-vous tient), sauf si la
+  source visée est passée à l'antenne (fini) ; la tranche d'amorce est créée
+  en passant en AMORCE, jamais retirée toute seule ; une AMORCE demandée à
+  moins de 10 s (et 2 images) du 0 est refusée, dite — une amorce tronquée
+  n'en est pas une.
+- **AMORCE, les cas limites** [A] : annuler à l'antenne = une coupe vers la
+  source d'avant (si elle n'est plus là : l'amorce reste, à l'arrêt, et c'est
+  dit) ; un geste à la main AVANT l'entrée réarme les deux coupes, PENDANT
+  l'amorce il la rompt, sans coupe de retour (l'opérateur a repris la main) ;
+  refusée, dit : ROUE LIBRE, transition en cours, antenne au noir, amorce pas
+  branchée ou pas encore faite.
+
+**La lib** (additif) :
+
+- `countdownSource({ zero?, ident? })` (`web/mixer`) : une image générée de
+  plus (`IGeneratedImage`, variante `countdown`), dans le morceau chargé à la
+  demande. À l'arrêt : « 10 » et l'identification. Lancée : **chaque image est
+  faite et donnée au cœur 1,5 s d'avance avec SON instant de régie** — le cœur
+  la sert à sa case, exactement comme l'image d'un fichier (amendement du
+  2026-12-20). Aucun minuteur ne décide d'une case. Une image et un réveil par
+  seconde ; le morceau tient 4 images au plus, le cœur 3 d'avance (il en garde
+  4). Le flash et le noir sont des aplats I420 (Y 235 / Y 16), exacts en
+  passage direct ; les chiffres, un canvas. Hors du morceau : une ligne dans
+  l'hôte (l'instant de l'image relayé), et la page qui joint la cadence et
+  l'instant du 0 sur l'horloge du cœur (il ne sert qu'à PRÉPARER à temps).
+- `blip({ sampleRate, rate?, crest? })`, `LEADER_S`, `LEADER_FLASH_S`,
+  `LEADER_LAST_DIGIT` (`media/generate`) ; `timecodeToSeconds` (`web/clock`).
+- Le blip est branché par l'APPLICATION : un `AudioBufferSourceNode` par
+  décompte, parti à `round((zero − 2 − offset) × fréquence) / fréquence`,
+  reprogrammé si `offset` change. La lib donne le tampon et la règle
+  (`references/api.md`).
+- Le Switcher, le cœur et le protocole ne changent pas.
+
+**Budgets** (gzip, mesurés le 2026-12-21) : `web/clock` 2,23 → 2,34 Ko (2,5) ;
+`media/generate` 4,39 → 4,49 Ko (4,5) ; `web/mixer` 8,18 → 8,31 Ko (8,5) ; son
+Worker 7,97 → 7,98 Ko (8) ; le morceau des images générées 3,2 → 4,3 Ko (hors
+budget : chargé à la demande). L'auteur avait accordé 8,1 Ko au Worker et
+4,75 Ko à `media/generate` SI la mesure dépassait : elle ne dépasse pas, aucun
+budget n'est relevé. Les deux sont au ras (21 et 7 octets) : le prochain ajout
+les relèvera.
+
+**Mesuré** (Mac Intel i9-8950HK, 12 fils, macOS ; 2026-12-21) :
+
+- **Banc « decompte »** (DIRECT) : Chrome 159 (charge 2,5 à 3,6), 5 passages
+  × 7 cas, 35 verts ; Safari 27.2 (charge 2,5 à 3,6), 35 verts. Le 0 à 0 ms de
+  son instant ; l'image 0 d'un fichier sur la case du 0, puis 25 cases de
+  suite, écart max 0 ms (Chrome) ; un canvas : la case du 0 est la cible, la
+  précédente l'antenne d'avant ; source jamais prête : rien n'est armé de bout
+  en bout, aucune prise ; prête à 1,5 s du 0 : armée à ce moment, partie sur
+  sa case ; figée avant le 0 : désarmée, aucune prise ; un CUT à la main à 3 s
+  du 0 : débordé puis réarmé, parti sur sa case.
+- **Le banc a trouvé un défaut du code** : le minuteur qui préroule le fichier
+  à 3 s du 0 compte sur l'horloge du système, le 0 est un instant de régie.
+  Rappelé une fraction de milliseconde trop tôt, le décompte jugeait « pas
+  encore » et plus rien ne préroulait : la coupe partait sur un fichier
+  arrêté, son image 0 tenue. Safari : 2 à 3 passages sur 5 ; Chrome : un sur
+  35, un jour de charge — pris d'abord pour un effet de la charge, à tort.
+  Corrigé (le minuteur attend le reste, test à l'appui) ; depuis, 35 sur 35
+  dans les deux.
+- **Banc « synchro »** (AMORCE, une prise MP4 relue par ffmpeg ; Chrome 159,
+  charge 3,0 à 3,7) : 5 passages × 4 cas, 20 verts, deux séries. Écart début
+  du blip − image du flash : **de −0,09 à +0,10 ms** sur 30 prises (5
+  échantillons au plus), les deux estimateurs à 0,02 ms l'un de l'autre —
+  contre −5 / +15 ms permis à un étage (R 37). UN flash, long d'une case,
+  suivi du noir ; silence hors du blip ; crête −17,8 à −18,0 dBFS. Cœur dans
+  le Worker ou dans la page : pareil. Annulée à 5 s du 0 : ni flash ni blip
+  dans la prise, retour à la source d'avant. Source visée sans image : le 0
+  tombe quand même.
+- **Safari 27.2, « synchro » : pas au niveau de Chrome, cause non isolée.**
+  Cœur dans le Worker, 6 prises : le son de **+0,3 à +22,7 ms** après le
+  flash (0,3 ; 3,9 ; 10,2 ; 13,7 ; 22,7) — dans la tolérance de bout de chaîne
+  (60 ms), une fois hors de celle d'un étage (15 ms). L'entrée et le 0 tombent
+  à 0 ms, le flash dure une case, la crête est juste : reste à savoir si
+  l'écart vient de la prise (Safari enregistre à cadence variable : 53 à 202
+  images pour 12,6 s, la date d'une image y est celle de sa capture) ou de
+  l'antenne. Cœur dans la PAGE (le repli, pas le chemin par défaut) : la page
+  de Safari tombe pendant la prise, 3 fois sur 3 — non diagnostiqué ; le banc
+  « mixer » dans la page, sans prise, passe.
+- **Le banc a trouvé une erreur de mesure, pas de code** : le premier
+  échantillon décodé d'une piste AAC n'est pas à 0 (l'amorce du codeur, retirée
+  par la liste de montage) ; sans en tenir compte le son paraissait 1,9 ms en
+  avance (`references/mesures.md`).
+- **Pas mesuré** : le Pi (aucun banc n'y a tourné) ; l'écart image/son de
+  Safari à l'antenne, hors de toute prise ; l'amorce avec une police absente
+  du système ; un rendez-vous à plus de quelques minutes (l'horloge de
+  l'amorce est recalée 10 s avant son entrée — testé sous Node, pas au banc).
+- **Constaté en rejouant « mixer »** (sans rapport avec le décompte) : sa
+  variante `worker=1&rec=1` rend « capture : empty » 2 fois sur 3 sous
+  Chrome 159 — autant sur le code d'avant cette étape (3 sur 3, mesuré sur
+  une copie de travail du commit précédent). À voir à part.
+
+**Écarté** : le balayage du cercle (v1, voir plus haut) ; pousser le flash sur
+un minuteur du Worker (sa gigue est celle d'une case) ; relayer la droite de
+régie au morceau des images générées (plus juste en cas de saut de l'horloge,
+mais des octets dans le Worker, qui n'en a plus — l'instant du 0 joint par la
+page suffit, la précision vient de l'instant de régie de chaque image) ;
+conditionner le 0 de l'AMORCE à « prête » (l'antenne resterait au noir).
+
+**Reste ouvert** : Safari (l'écart de « synchro », la page qui tombe en repli) ;
+l'identification montrée sous l'horloge (aujourd'hui le nom
+de la source qui partira) ; le son de 10 à 3 si une régie le veut un jour (un
+bip par seconde : R 49 dit « silence ou appel ») ; le décompte sur le Pi.
+
+### D20 — Forme d'onde et vecteurscope dans le master image [principe validé par l'auteur le 2026-12-18 ; à faire APRÈS la migration de la lib dans le core — l'idée est gardée ici]
+
+**Le besoin.** Une mire (D19) ne sert qu'avec des appareils pour la lire. En
+régie, l'ingénieur de la vision a deux écrans de mesure à côté des images :
+le **moniteur de forme d'onde** (la luminance de chaque ligne : x = position
+dans la ligne, y = niveau, de 0 % au noir à 100 % au blanc) et le
+**vecteurscope** (la couleur de chaque point : l'angle est la teinte, la
+distance au centre la saturation ; les barres d'une mire tombent dans des
+cases dessinées). Ils montrent ce que l'œil ne voit pas : un gain de trop,
+un noir relevé (plage convertie deux fois), une formule SD (BT.601) au lieu
+de HD (BT.709), une saturation fausse. Sans eux, la mire de la console ne
+peut que se regarder. Maquette : `maquettes/mesures-image.html` (elle
+simule ces quatre défauts sur une mire simplifiée).
+
+#### La décision (cinq points proposés, validés dans le principe)
+
+1. **Calculés par la carte graphique, dans le Worker du mélangeur**, sur la
+   texture de l'antenne qu'il tient déjà : chaque point d'une image réduite
+   (ordre de grandeur 480 × 270, ≈ 130 000 points [A]) est un sommet, lu
+   dans la texture par son numéro (`gl_VertexID`, `texelFetch`, aucun
+   tampon de sommets), posé à sa place de mesure et ajouté par mélange
+   additif dans une texture d'accumulation, puis affiché avec une courbe de
+   luminosité [A]. La page ne recopie aucune image.
+2. **Fermés, ils ne coûtent rien** : ni passe de rendu, ni code — le calcul
+   est un morceau chargé à l'ouverture, comme la mire (D19).
+3. **Ils lisent l'antenne**, ce qui part ; le PRÊT au choix ensuite.
+4. **Affichage** : un panneau « Mesures » sous les deux écrans du master
+   image, forme d'onde à gauche, vecteurscope à droite ; leur canvas est
+   transféré au Worker (`OffscreenCanvas`), comme l'écran d'antenne.
+   Cadence : chaque image de l'antenne ou une sur deux, à décider à la
+   mesure [A].
+5. **Graduations** : forme d'onde en % de la plage nominale (Y' 16 → 0 %,
+   235 → 100 % en 8 bits ; plage réduite de BT.709), lignes à 0, 25, 50,
+   75 et 100 %, le hors-plage marqué ; vecteurscope en Cb (horizontal) et
+   Cr (vertical), les cases aux codes des barres 75 % de SMPTE RP 219-1
+   annexe B — les valeurs que les tests de `colorBars` vérifient déjà. La
+   taille des cases n'est fixée par aucun texte lu à ce jour [NV] : [A] à
+   la veille.
+
+#### Avant le code
+
+- **Veille** : UER R 103 (tolérances de gamme du signal ; de mémoire, de
+  −1 % à 103 % [NV]) ; ce que les normes disent des graticules, s'il y en a
+  [NV].
+- **Critères de test** : la mire RP 219-1 seule à l'antenne — chaque marche
+  de la forme d'onde à la hauteur de son code (à un pas de l'image réduite
+  près), chaque maximum du vecteurscope dans sa case ; un défaut injecté
+  (gain, matrice) déplace ce qu'il doit ; coût d'une image mesuré au Mac
+  (passe de rendu, aucune allocation par image), sans recul de cadence de
+  l'antenne ; rien de calculé panneau fermé.
+
+**Plus tard, en options** : parade RGB ou Y'CbCr, histogramme, fausses
+couleurs, mesures HDR (avec le chantier « chaîne HDR », D19 amendement),
+mesure du PRÊT et des tranches.
+
+**Ordre** : après la migration de la lib dans nodefony-core (décision de
+l'auteur du 2026-12-18) ; une étape, un module : veille, puis le calcul
+dans le cœur du mélangeur et ses tests, puis le panneau.
+
+### D21 — La tranche multicanale [décidé par l'auteur le 2026-12-18]
+
+**Le besoin.** Deux sources ont plus de deux canaux qui doivent arriver
+chacun à SON enceinte : le son d'alignement d'un master 5.1 ou 7.1 (D19 : la
+séquence BLITS, UER Tech 3304 §4.1, ou la séquence multicanal de l'UER, §4.2,
+déjà calculées par `lineup`) et un fichier 5.1 ou 7.1 (tranche fichier,
+lecteur multipiste). BLITS ne sert qu'à vérifier chaque enceinte une à une :
+mélangé en stéréo, il ne prouve plus rien.
+
+**Le constat (code lu le 2026-12-18).**
+
+- `AudioGraph.attachSource` : toute source non `broadcast` sort par un
+  `GainNode` à **2 canaux `explicit`** ; `ISourceLayout.output` n'accepte que
+  `"mono"` ou `"stereo"` (`MediaGraphError` `unsupported`). Un fichier 5.1
+  est donc mélangé en stéréo dès l'entrée de sa tranche.
+- Une source `broadcast` n'a aucun nœud (sa sortie est sa source), son fader
+  et son mute sont des `GainNode` sans contrainte : ses N canaux passent. Mais
+  l'étage `route` du placement (D14, point 7) est un passage à **2 canaux** :
+  elle arrive sur la paire avant, mélangée.
+- `ChannelStrip` est construite pour la stéréo : somme et différence
+  ½(G ± D) (mono, dialogue), `StereoPannerNode` (balance),
+  `DynamicsCompressorNode` (nuit).
+
+**Ce que permet la norme** (Web Audio API 1.1, Editor's Draft du 17 novembre
+2026, copie `skill/references/w3c/webaudio.html`, tableaux « Property /
+Value » de chaque nœud) :
+
+| Nœud                                                                     | Canaux                                                                  | Dans une tranche à N canaux                   |
+| ------------------------------------------------------------------------ | ----------------------------------------------------------------------- | --------------------------------------------- |
+| `GainNode` (§1.20), `BiquadFilterNode` (§1.13), `WaveShaperNode` (§1.31) | `channelCountMode` `"max"` : autant que l'entrée                        | trim, coupe-bas, égaliseur, fader, mute, duck |
+| `DynamicsCompressorNode` (§1.19), `StereoPannerNode` (§1.30)             | « The channel count cannot be greater than two » (`NotSupportedError`)  | **non** : ni compresseur, ni balance          |
+| `PannerNode` (§1.27), `ConvolverNode` (§1.17)                            | deux au plus, même phrase                                               | un par canal (casque, ci-dessous)             |
+| `AnalyserNode` (§1.8)                                                    | mesure sur l'entrée **descendue en mono** (« Time-Domain Down-Mixing ») | un analyseur par canal, après un séparateur   |
+| `ChannelSplitterNode` (§1.15), `ChannelMergerNode` (§1.14)               | un canal par sortie, par entrée                                         | vu-mètres, routage canal par canal            |
+
+Et la descente 5.1 → stéréo de la norme (§4.5) : `L + √½·(C + SL)`,
+`R + √½·(C + SR)`, LFE omis, sans normalisation — exactement le
+`downmixMatrix` du modèle (D14 : ITU-R BS.775-3, tableau 2 ; pour le 7.1,
+que ni BS.775 ni §4.5 ne définissent, la règle du surround étendue).
+
+**Décision.**
+
+1. **Une tranche est multicanale quand sa source déclare une disposition
+   nommée** (`"5.1"`, `"7.1"`, les tables de D14, ordre de la lib) :
+   `SourceSpec.layout` l'accepte, `ISourceLayout.output` la rend (lecture
+   seule). Un simple nombre de canaux sans disposition (une piste à 6
+   canaux d'ordre inconnu) reste mélangé en stéréo comme aujourd'hui [A] :
+   sans ordre établi, envoyer le canal 3 à l'enceinte 3 serait un hasard.
+2. **La chaîne garde N canaux de bout en bout**, chaque nœud en
+   `channelCount` N `"explicit"` (aucun mixage implicite, la règle de D14) :
+   gain d'entrée, coupe-bas, égaliseur 3 bandes (les mêmes filtres, appliqués
+   à chaque canal), fader, mute, duck. Mêmes rampes (D5), mêmes bornes.
+3. **Refusés, codés** (`MediaPolicyError` `channels`, un refus et non un
+   interdit) : balance, mono, nuit, compresseur. La norme borne leurs nœuds
+   à deux canaux, et la formule du mono (½(G + D)) est celle d'une paire.
+   Le dialogue et la place ont leur forme multicanale (points 9 et 10). Un compresseur LIÉ sur N canaux (une seule réduction pour tous,
+   sinon l'image bouge) demande un `AudioWorklet` : chantier à part [A].
+4. **Vu-mètres : un par canal**, par le séparateur de canaux comme ceux du
+   master (`meterChannels`), créés quand la tranche est affichée et rendus à
+   son retrait.
+5. **Vers le master, un étage `discrete`** (nouveau nom d'étage du
+   placement, à la place de `route`, `pan`, `place`), selon le mode
+   d'écoute :
+   - **enceintes, même disposition** : canal i vers enceinte i, par un
+     passage à N canaux `"discrete"` — l'identité, sans calcul ;
+   - **enceintes, autre disposition** (5.1 sur un ampli 7.1, ou l'inverse) :
+     chaque canal principal est un point à l'angle nominal de son enceinte
+     (tables de D14), placé par le VBAP de la lib sur les enceintes
+     présentes ; un point qui tombe sur une enceinte lui donne tout (gain 1),
+     donc la même disposition retrouve l'identité. Le LFE va au LFE, ou nulle
+     part si la disposition n'en a pas [A : c'est la règle de `downmixMatrix`] ;
+   - **stéréo** : la descente §4.5 (`downmixMatrix`) ;
+   - **casque** (décidé par l'auteur) : des **enceintes virtuelles** —
+     chaque canal principal par un `PannerNode` HRTF (§1.27, deux canaux au
+     plus : un par canal) à l'angle de son enceinte (tables de D14), le
+     moteur de tête de D14 ; 5 nœuds en 5.1, 7 en 7.1 par tranche, coût
+     mesuré au banc. Le LFE est omis, comme dans la descente §4.5 [A]. La
+     descente stéréo reste un réglage de la tranche (`headphones:
+"downmix"`), défaut `"virtual"`.
+6. **Écoutes, envois, mix-minus et rendu stéréo parallèle restent
+   stéréo** (D14, choix 6 : PFL/AFL, auxiliaires, sorties en flux,
+   enregistrement « comme en mode stéréo ») : la tranche les nourrit par la
+   même descente `downmixMatrix`. Ce qu'on écoute en solo est donc ce qu'on
+   enregistre, comme pour les autres tranches.
+7. **Un `broadcast` multicanal (la mire)** ne gagne que le point 5 : aucun
+   traitement, fader et mute à N canaux, puis l'étage `discrete`.
+8. **La mire de la console suit le master** : 5.1 → BLITS (défaut, Tech 3304
+   §4.1 : « recommandé ») ou la séquence UER (§4.2) ; 7.1 → la séquence UER ;
+   stéréo et casque → R 49 stéréo. Un réglage sur la ligne « Mire » permet
+   d'en choisir une autre ; un changement de mode d'écoute remplace le son en
+   fondu (D5).
+9. **Le dialogue d'une tranche multicanale** (décidé par l'auteur : dès
+   maintenant) agit sur le **canal central** : il y porte ce que la stéréo
+   porte sur ½(G + D) — relevé `DIALOGUE.midDb` et bosse de présence
+   (`presenceHz`, `presenceQ`, `presenceDb`) sur C seul —, les autres
+   canaux (L, R, surrounds, LFE) prennent `DIALOGUE.sideDb`, le gain
+   d'entrée `trimDb`. Mêmes constantes que la stéréo, réglées à l'écoute
+   comme elles [A : aucune norme ne fixe ces valeurs]. Sans canal central
+   (une disposition qui n'en a pas), refus codé.
+10. **La place d'une tranche multicanale** (décidé par l'auteur : dès
+    maintenant) est une **rotation d'ensemble** : un angle, de −180° à
+    +180°, ajouté à celui de chaque canal principal ; le LFE ne tourne pas.
+    Rotation nulle et même disposition : l'identité (point 5). Sinon le
+    VBAP aux enceintes, les enceintes virtuelles au casque, aux angles
+    tournés. En stéréo, la descente §4.5 n'a pas d'angle : la rotation n'y
+    est pas appliquée et la tranche le dit (« sans effet en stéréo ») [A].
+    La distance ne s'applique pas : une source multicanale est une scène,
+    pas un point. Rampes de D5 sur les gains du VBAP et les positions des
+    `PannerNode` ; un glissé n'alloue rien (règle du chemin chaud).
+
+**Ordre de réalisation** (chaque étape testée et mesurée avant la suivante) :
+
+1. Lib : `layout` nommé dans `SourceSpec`, `broadcast` à N canaux, étage
+   `discrete` (enceintes, même disposition et autre disposition ; stéréo par
+   `downmixMatrix`), vu-mètres par canal ; puis la mire BLITS / UER dans la
+   console. Banc : un BLITS joué en 5.1 relu canal par canal à la
+   destination. **Fait le 2026-12-18** pour le `broadcast` (la mire) :
+   `discreteRoute` (modèle), `createDiscrete` et le repli `downmix` du kit,
+   `meterChannels` par nombre ; écoutes, envois, mix-minus et rendu
+   parallèle d'un `broadcast` multicanal déjà par le repli (point 6) ; une
+   `music` nommée est refusée (`MediaGraphError` `unsupported`) jusqu'à
+   l'étape 2. Rotation (`rotate`) prête dans le kit, branchée à l'étape 3.
+   Banc Chrome hors ligne (`clientMediaMultichannelChrome`) : Chrome sans
+   écran n'a pas de sortie à 6 ou 8 canaux ; l'essai sur l'ampli reste à
+   faire à l'oreille.
+2. Lib : la tranche `music` à N canaux (point 2), les refus (point 3), les
+   écoutes et envois par la descente (point 6) ; puis le fichier 5.1/7.1 de
+   la console. **Fait le 2026-12-18** : `createChannelStrip(…, { channels })`
+   — entrée, coupe-bas, intensité, égaliseur (même code que la stéréo),
+   pré-fader, fader, mute, chaque nœud à N canaux `explicit` `discrete` ;
+   balance, mono, nuit, diffusion et place refusées (`MediaPolicyError`,
+   message « à N canaux »), dialogue jusqu'à l'étape 3 ; `allows()` le dit
+   à l'interface ; une `voice` nommée est refusée (`channels`). Les prises
+   PFL/AFL de la tranche passent aussi par le repli. Côté graphe, une source
+   nommée sort à N canaux et garde sa disposition. Le conteneur NOMME
+   `"5.1"`/`"7.1"` une piste dont l'ordre des canaux est établi (celui de
+   Chromium) ; un ordre inconnu reste un nombre, replié. La tranche de la
+   console affiche un vu-mètre par canal en entrée et sa route au lieu de la
+   balance.
+3. Le casque (enceintes virtuelles, point 5), le dialogue (point 9) et la
+   rotation (point 10). **Fait le 2026-12-19** :
+   - casque : `createScene` du kit, un `PannerNode` HRTF par canal principal
+     par le placement de D14 (`createSpatializer` reçoit `azimuths`, une
+     SCÈNE) ; LFE omis ; `channel.headphones("downmix")` pour la descente.
+     Mesuré hors ligne, sous Node et dans Chrome : identique, à 10⁻⁶ près, à
+     des `PannerNode` posés à la main ;
+   - rotation : `channel.place({ azimuth })`, l'azimut seul (ni hauteur ni
+     distance). Le glissement est celui de D14 et non des rampes gain par
+     gain : D14 a mesuré que des rampes indépendantes font un fondu entre
+     deux paires (0,4 dB de puissance perdue sur un pas de 15°), le
+     glissement garde la puissance constante. Le LFE ne tourne pas ; sans
+     effet en stéréo et dans la descente au casque, ni dans le rendu stéréo
+     parallèle (vérifié) ;
+   - dialogue : `channel.dialogue(on)` (sur ½(G + D) d'une stéréo, sur C
+     d'une multicanale) ; C a son propre chemin (présence, `midDb`), les
+     autres canaux un gain commun à `sideDb` : C sort à l'échantillon près
+     comme le ½(G + D) d'une stéréo L = R ;
+   - D5 sous Node : rotations sur enceintes, changements de mode, dialogue
+     et descente sans saut (× 1,44 au plus). **Au casque, une rotation sous
+     le son sort de D5 dans Chrome** (mesuré le 2026-12-19, × 4,0) — comme
+     une VOIX qu'on déplace au casque depuis D14 (× 6,9 dans le même
+     essai) : c'est le `PannerNode` HRTF de Blink quand sa position glisse,
+     pas la scène. Défaut antérieur, à traiter pour lui-même (D14) ; le banc
+     vérifie que la scène ne fait pas pire que la voix.
+4. Docs : `api.md`, `MIGRATION.md`, skill ; budgets mesurés (`web`
+   25 Ko, `web/spatial` 6 Ko), un dépassement soumis à l'auteur.
+
+**Critères de test.** Hors ligne (`OfflineAudioContext`) : 5.1 sur 5.1 à
+0 dB, chaque canal identique à l'entrée (à l'arrondi flottant) et nul
+ailleurs ; 5.1 sur 7.1 et 7.1 sur 5.1, gains VBAP à puissance constante et
+LFE au LFE ; stéréo, les coefficients de §4.5 ; fader, mute et égaliseur
+appliqués à chaque canal à l'identique ; aucun saut (dérivée seconde, D5)
+aux changements de mode ; refus codés du point 3 ; une tranche retirée rend
+ses nœuds ; au casque, chaque canal identique au rendu HRTF d'une source
+mono à l'angle de son enceinte ; dialogue : C seul relevé, les autres à
+`sideDb` ; rotation de 0° identique à l'identité, de 360° identique à 0°,
+un canal tourné de l'écart entre deux enceintes arrive entier à la
+suivante.
+
+**Tranché par l'auteur le 2026-12-18** : enceintes virtuelles au casque,
+dialogue et rotation dès maintenant (points 5, 9, 10).
+
+**Écarté** : mélanger le multicanal en stéréo à l'entrée (ce que fait la lib
+aujourd'hui) ; une entrée directe du master réservée aux signaux de réglage
+(un chemin à part, sans tranche, inutile aux fichiers) ; laisser le
+navigateur faire la conversion (`channelInterpretation` `"speakers"`
+au-delà du 5.1 retombe sur `"discrete"`, D14).
+
+Maquette : `maquettes/tranche-multicanale.html` (ce n'est pas une
+spécification : la référence reste `ConsoleStrip.svelte`).
+
+### D22 — Le rendu binaural de la lib : une scène ambisonique, un décodeur fixe [option C, ordre 3, décodeur complet, validée par l'auteur le 2026-12-19 ; étape 1 (banc) faite et écoutée (DT 770 : « […] », sans clic) ; étape 2 faite et relue par Fable : bus ambisonique à 18 canaux, module `ku100`, application branchée ; étape 3 faite (« Binaural » et son bouton (i)) ; étape 4 faite (docs ; budgets tenus)]
+
+**Le problème, mesuré.** Au casque, la lib rend aujourd'hui chaque source
+(voix placée, enceinte virtuelle d'une tranche 5.1/7.1, D21) par un
+`PannerNode` `"HRTF"`. Immobile, il est juste. Dès qu'il bouge (glisser une
+voix, tourner une scène), il claque : dérivée seconde × 48 à 97 à 250 Hz,
+quelle que soit la vitesse. La cause est lue dans le code, et c'est la même
+dans Chromium, WebKit et Gecko, qui partagent un algorithme de 2010 :
+
+- position lue une fois par bloc de 128 ;
+- noyau arrondi à la case la plus proche ;
+- un seul fondu linéaire de 43 ms à la fois, les positions reçues pendant ce
+  fondu étant ignorées ;
+- convolveur repris avec un état périmé ;
+- retard interaural en escalier, une marche par bloc.
+
+La spécification n'exige rien de la continuité d'un panoramique HRTF en
+mouvement ; elle le fixe en k-rate. Mozilla a le même défaut en ticket depuis
+2013 (924291).
+
+Deux contournements ont été mesurés et ne suffisent pas :
+
+- **deux `PannerNode` immobiles en fondu** : plus de clic, mais deux HRIR
+  complètes sommées font un peigne, soit 4,5 dB de creux à 8 kHz pour un pas
+  de 5° et 15 dB pour 15° ;
+- **le coût du `PannerNode` qui bouge** : 14,7 % d'un cœur pour 18 sources
+  en mouvement, contre 1,9 % immobiles.
+
+Enfin, chaque moteur porte ses propres données : la « Composite » des
+navigateurs n'a aucune licence dans Chromium, et `node-web-audio-api` utilise
+un autre sujet et commute sans fondu. Le rendu au casque diffère donc entre
+Node et les navigateurs, et D5 (aucun saut) n'y est pas démontrable en Node.
+
+Veille : `veille-binaural-2026-12-19.md` (code des moteurs, spécification,
+méthodes, jeux de réponses et licences, coûts).
+
+**Les options comparées** (coûts mesurés dans Chrome, hors ligne, en % d'un
+cœur, 18 sources : 11 voix et une scène 7.1).
+
+|                                                                                                                  | Clics en mouvement        | Coloration                                    | Coût fixe / en mouvement           | Fil principal pendant un geste                         | Même rendu partout |
+| ---------------------------------------------------------------------------------------------------------------- | ------------------------- | --------------------------------------------- | ---------------------------------- | ------------------------------------------------------ | ------------------ |
+| A. `PannerNode` (aujourd'hui)                                                                                    | oui (× 48–97)             | celle des données du moteur                   | 1,9 / **14,7**                     | non                                                    | **non**            |
+| A'. Deux `PannerNode` en fondu                                                                                   | non                       | **peigne** pendant le fondu (jusqu'à 15 dB)   | ≈ 3,7 (calculé : deux fois A fixe) | un fondu par pas                                       | non                |
+| B. HRIR directe par source, retard a-rate (`DelayNode`), filtres à phase minimale, paire de convolveurs en fondu | non (à vérifier)          | interpolation de filtres alignés : faible     | 4,2 / 8,5                          | **un tampon neuf par pas** (allocation, fil principal) | oui                |
+| B'. Même chose en `AudioWorklet`                                                                                 | non                       | idem, interpolation fine                      | à mesurer (JS ou WASM)             | non                                                    | oui                |
+| **C. Ambisonie d'ordre 3, décodeur binaural fixe (MagLS)**                                                       | **non, par construction** | flou et coloration propres à l'ordre 3, fixes | **5,3 / 6,5**                      | **non**                                                | **oui**            |
+
+**Décision proposée : C.**
+
+1. **Au casque, tout passe par un bus ambisonique d'ordre 3** : 16 canaux, AmbiX
+   (ACN, SN3D). Une voix placée y est encodée à son azimut et à son élévation ;
+   une tranche 5.1/7.1 y place chacun de ses canaux principaux à l'angle de
+   son enceinte (les enceintes virtuelles de D21). La musique non spatialisée
+   (D14) et le mode `"stereo"` ne changent pas. Le LFE suit la règle de D21.
+2. **Bouger, c'est changer des gains**, en rampe (D5). Placer une voix, ce sont
+   ses 16 gains d'encodage. Tourner une scène (D21), ce sont les gains de ses
+   canaux recalculés à leurs azimuts tournés. Une rotation de toute la scène
+   (une tête suivie, un jour) serait une matrice de gains par blocs devant le
+   décodeur. Aucun filtre ne change pendant un geste. Or une convolution est
+   linéaire : la somme de signaux variés en gains lisses, passés par des
+   filtres fixes, reste continue. Aucun tampon n'est créé, rien ne passe par
+   le fil principal.
+3. **Un décodeur fixe** : 16 filtres, des canaux ambisoniques vers les deux
+   oreilles. Avec des données symétriques gauche/droite, ce sont 16
+   convolutions mono, rangées en 8 `ConvolverNode` stéréo (la disposition
+   d'Omnitone). Les filtres sont calculés par MagLS (Schörkhuber, Zaunschirm,
+   Höldrich, DAGA 2018) à partir de **SADIE II v2-2**, tête KU100 (8802
+   directions, 256 prises, 44,1 et 48 kHz), sous **Apache 2.0**, la licence
+   de la lib. On les prend sur Zenodo, jamais sur la copie sofacoustics, qui
+   est sous licence non commerciale. Le calcul est fait par un script du
+   dépôt, à partir des WAV de SADIE (sans dépendance), et il est relu. Les
+   données pèsent 16 × 256 flottants par fréquence d'échantillonnage, soit
+   16 Ko. Le jeu doit être cité (« The original dataset must be referenced »)
+   dans un fichier `NOTICE`.
+4. **Le `PannerNode` ne sert plus au casque.** Le rendu devient le même dans
+   Chrome, Safari, Firefox et Node, et D5 au casque se démontre en Node.
+   L'élévation n'est plus bornée à −45° : cette borne venait des données des
+   navigateurs. Le mode enceintes (VBAP, D14) ne change pas.
+5. **Par défaut, pas d'interdit** (D17, point 9) :
+   - l'ordre (1 à 3) est une option ;
+   - les filtres du décodeur sont remplaçables : un jeu personnel en SOFA
+     viendra plus tard, avec un lecteur HDF5, hors de ce lot ;
+   - B' reste la voie documentée si l'étape 1 juge l'ordre 3 insuffisant
+     pour la voix de face.
+
+**Pourquoi C plutôt que B.**
+
+- C est sans clic par construction, là où B l'est seulement s'il est bien fait.
+- Le coût de C ne dépend ni du nombre de sources ni du mouvement. Le pire cas
+  est ce qui compte en temps réel : C en rotation coûte 6,5 % pour 18
+  sources, contre 8,5 % pour B en fondu et 14,7 % pour A.
+- C ne fait rien sur le fil principal pendant un geste.
+- C est ce que fait la pratique pour tourner une scène : Resonance Audio et
+  YouTube, Omnitone, IEM, SPARTA.
+- C ouvre trois suites sans refonte : les sources ambisoniques (fichiers
+  AmbiX), une tête suivie, et l'ambisonie vers les enceintes.
+
+Le prix de C, c'est la résolution de l'ordre 3. Une source est moins nette
+qu'avec sa HRIR exacte, surtout dans l'aigu. MagLS réduit la coloration, pas
+le flou. Ce prix est mesuré à l'étape 1, avant toute ligne de la lib.
+
+**Étapes.**
+
+1. **Banc, sans code de lib.**
+   - Script de calcul des filtres MagLS depuis SADIE II.
+   - Comparaison hors ligne avec la HRIR directe, aux angles des enceintes
+     7.1 et au centre : écart spectral par tiers d'octave, retard et
+     différence de niveau interauraux.
+   - Clics en rotation, avec le critère de D5 (dérivée seconde rapportée à
+     celle d'un sinus).
+   - Latence d'un `ConvolverNode` dans les trois navigateurs et dans Node ;
+     elle entre dans l'horloge D18.
+   - Coût en temps réel sur la machine de l'auteur, et coût d'un encodeur en
+     `AudioWorklet` comparé à 16 `GainNode` par source.
+   - Écoute de l'auteur au casque : A, B (si besoin) et C, sur une voix de
+     face, une table ronde et une scène 7.1.
+   - **L'auteur tranche** à la fin de cette étape.
+2. **Lib** : le bus binaural (encodeur et décodeur) dans `web/spatial` ; le mode
+   `"hrtf"` de `Spatializer` et la scène de `ConsolePlacement` passent dessus.
+   Tests en Node (D5 au casque, rendu identique à la référence) et dans
+   Chrome.
+3. **Console** : rien ne change à l'écran (VIRTUEL, ROT.) ; l'aide est mise à
+   jour.
+4. **Docs et budgets** : `api.md`, `MIGRATION.md`, skill. Le budget du code et
+   la place des 16 Ko de filtres sont soumis à l'auteur : soit un fichier
+   chargé, soit dans le paquet.
+
+**Étape 1 — le banc, mesuré le 2026-12-19** (`tests/binaural.ts`,
+`tests/clientMediaBinauralBench.test.ts`, `BINAURAL_BENCH=1` ; données
+SADIE II v2-2, `D1.zip` de Zenodo, hors dépôt). Décodeur MagLS d'ordre 3,
+coupure 2 kHz, calculé depuis les 9201 directions de la KU100 à 48 kHz
+(quadrature par anneaux, Σ poids = 4π à 10⁻⁵), 256 prises :
+
+- **Un piège, corrigé** : au-dessus de la coupure, MagLS fige la phase. Sans
+  précaution, l'aigu tombe alors avant l'instant zéro, et 73 % de l'énergie
+  des filtres sort des 256 prises. Le retard d'arrivée commun (première
+  attaque du jeu, moins 2 échantillons) est donc retiré avant le calcul et
+  rendu après. Il reste 0,2 % d'énergie hors des filtres.
+- **Timbre en champ diffus** (moyenne sur la sphère, par tiers d'octave de
+  100 Hz à 16 kHz) : à 0,5 dB près. Les moindres carrés seuls perdent
+  20,9 dB à 16 kHz.
+- **Retard interaural** : à 30 µs près aux angles du 7.1 (par exemple
+  793 → 779 µs à 90°, −8 → −7 µs de face).
+- **Écart par oreille** (moyen / pire tiers d'octave) :
+  - de face : 0,7 / 1,8 dB (décodeur complet), 0,7–1,1 / 3,8 dB (symétrique) ;
+  - à ±30° : ≤ 1,3 / 3,6 dB ;
+  - le pire cas est l'oreille à l'ombre de la tête aux côtés et à l'arrière,
+    là où son niveau est le plus bas : jusqu'à 11 dB sur un tiers d'octave.
+    C'est la limite connue de l'ordre 3 côté contralatéral (Arend et al.,
+    2023).
+- **Clics (D5)** : en glissant une voix de −90° à +90° (2° toutes les
+  10 ms) ou en tournant une scène 7.1 de 360° en 2 s, la dérivée seconde
+  vaut × 1,000 celle du sinus, dans Node comme dans Chrome. Le `PannerNode`
+  HRTF, sur les mêmes gestes, monte à × 27,9–30,4 (glisser) et
+  × 9,7–15,6 (scène).
+- **Même rendu partout** : le graphe rend le calcul à 10⁻⁷ près, et Chrome
+  rend comme Node à 10⁻⁶ de la crête.
+- **Latence** : un `ConvolverNode` n'en ajoute aucune (0 échantillon, Node
+  et Chrome). La crête de face arrive à 1,27 ms avec C, contre 6,35 ms avec
+  le `PannerNode` de Chrome (2,10 ms pour la HRIR mesurée). C rapproche donc
+  le son de l'image de 5 ms (D18). Safari et Firefox restent à mesurer.
+- **Coût** (Chrome hors ligne, % d'un cœur, 18 sources), immobiles puis en
+  mouvement :
+
+  | Rendu                         | Immobiles   | En mouvement |
+  | ----------------------------- | ----------- | ------------ |
+  | `PannerNode`                  | 2,0 %       | 18,3 %       |
+  | C complet, `GainNode`         | 7,0 %       | 8,6 %        |
+  | C symétrique, `GainNode`      | 6,4 %       | 8,5 %        |
+  | C, encodeur en `AudioWorklet` | 10,2–13,1 % | 10,9–11,9 %  |
+
+  L'encodeur en `AudioWorklet` coûte **plus** que 16 `GainNode` par source :
+  il est écarté.
+
+- **Écoute** : les fichiers A / C / REF (la HRIR mesurée, immobile) sont
+  dans `~/.cache/nodefony-media/ecoute-binaural/index.html` (`BINAURAL_LISTEN=1`),
+  au même niveau efficace : voix de face, voix qui tourne, table ronde à
+  5 voix, chaque enceinte du 7.1, scène 7.1 qui tourne.
+- **Première écoute de l'auteur** (2026-12-19, casque Bluetooth grand public,
+  pas une écoute de référence) : C « […] »
+  que A. Écoute de référence au casque fermé DT 770, le même jour : « […] », sans clic.
+- **Tranché par l'auteur le 2026-12-19** : décodeur complet ; en mode
+  casque, les bus de la console passent à 18 canaux (2 directs + 16
+  ambisoniques, ACN/SN3D) et un seul décodeur se pose à la sortie du master ;
+  les filtres vivent dans un module de données à part,
+  `#media/web/spatial/ku100`, chargé par l'application (la lib accepte tout
+  décodeur).
+- **Les suites, tranchées par l'auteur le 2026-12-19** (« […] ») :
+  1. filtres en entiers 16 bits si le banc ne mesure aucun écart avec les
+     flottants (sinon flottants 32 bits) ;
+  2. l'application charge `ku100` au premier passage en mode casque
+     (`import()`), pas au chargement de la page ;
+  3. mode casque sans décodeur fourni : refus codé (`SpatialError`), ni
+     repli stéréo silencieux, ni retour au `PannerNode` ;
+  4. un seul jeu de filtres à 48 kHz, rééchantillonné par la lib une fois
+     pour un contexte à une autre fréquence (vérifié au banc contre le jeu
+     calculé à 44,1 kHz) ;
+  5. vumètres : le master se mesure après le décodeur (G/D exacts) ; un
+     sous-groupe en mode casque montre deux colonnes approchées (directs +
+     canal omnidirectionnel), pour le niveau et l'écrêtage seulement ;
+  6. sorties en flux et enregistrement : le rendu stéréo parallèle (jumeau)
+     comme aujourd'hui ; un choix par sortie relève du chantier des sorties ;
+  7. `createSpatializer` seul : une option `decoder` ; avec elle, il sort
+     en stéréo ; sans elle, en mode casque, les 18 canaux du bus ;
+  8. l'élévation n'est plus bornée à −45° au casque (toute la sphère) ;
+  9. la rampe d'entrée de l'étage casque disparaît si le test sans clic
+     (D5) passe sans elle ;
+  10. budgets mesurés après le code et soumis à l'auteur ;
+  11. la référence de SADIE II, vérifiée à la source, va dans l'en-tête de
+      `ku100` et dans un fichier `NOTICE`.
+  12. l'application donne le décodeur avec le mode :
+      `console.listen({ mode: "hrtf" }, { decoder })` (même forme que
+      l'option `decoder` de `createSpatializer`) ; casque sans décodeur :
+      refus codé, rien ne change. API non figée avant la migration.
+  13. étape 3 : dans l'application, le bouton « Casque » devient
+      « Binaural », avec un bouton d'information (i) qui explique
+      précisément le rendu (ce qu'il fait, la tête KU100, le casque
+      requis, la musique laissée en balance, le décodeur remplaçable).
+- **Relecture de Fable (2026-12-19)** : tous les choix validés, aucun défaut
+  bloquant. Tranché par l'auteur ensuite (« […] ») : 14. `listen({ mode: "hrtf" })` sans `decoder` reprend le décodeur en
+  service (un choix explicite déjà fait, pas un repli) ; sans décodeur en
+  service, le refus codé reste ; 15. l'écart de gain gauche/droite de SADIE dans le grave (+0,2 dB de 125 Hz
+  à 2 kHz, de face) se mesure au banc ; s'il vient de la chaîne de
+  mesure, les deux oreilles sont égalisées avant le calcul du décodeur
+  (le décodeur reste complet) ; 16. le mode `"hrtf"` de la lib devient `"binaural"`, dans un commit à
+  part, après l'étape 2 et avant la migration.
+- **Contraintes du bus casque** (relevées par Fable) : seul du linéaire
+  identique sur tous les canaux (fader, mute) vit sur un bus à 18 canaux ;
+  un limiteur ou un compresseur de master se pose APRÈS le décodeur
+  (`DynamicsCompressorNode` plafonne d'ailleurs à 2 canaux). L'encodeur
+  est toujours d'ordre 3 ; seul le décodeur porte l'ordre (1 à 3). Le
+  chemin ambisonique a 1,27 ms de retard de groupe, le chemin direct aucun :
+  un même signal par les deux (un auxiliaire « sec » renvoyé avec sa voix
+  placée) ferait un peigne (≈ 394 Hz) — à éviter.
+- **Mesures de l'étape 2 (2026-12-19)** :
+  - temps réel (banc Chrome `clientMediaSpatialChrome`, une place par
+    quantum, `playback` puis `interactive`) : une voix (16 gains), 209 et
+    483 places, 67 et 50 µs chacune sur le fil principal ; une scène 7.1 qui
+    tourne (7 × 16 gains, le pire geste de la console), 216 et 485 places,
+    280 µs chacune ; aucune refusée, la dernière atteinte ; les seuls sauts
+    sont le verrou de Chromium (un quantum figé) — vérifié avec une seule
+    source non nulle. Le repli proposé par Fable (encodeurs fixes et
+    rotation par `ConstantSourceNode`) n'est pas nécessaire ;
+  - passage casque → 7.1 : le câble du nouveau rendu ne monte qu'au fond du
+    creux (`graph.connect(…, { delayS })`, programmé dans le moteur) ;
+    avant, W et Y du bus fuyaient dans le centre et le LFE à −36,6 dBFS
+    (−18 dB sous le signal) ; après, sous −100 dB ;
+  - le moteur de test (node-web-audio-api 2.2.0) rendait des valeurs fausses
+    pour un `setTargetAtTime` posé dans le futur derrière un autre événement
+    (−1747 au lieu de 0, mesuré ; `web-audio-api-rs#658`, corrigé en 2.3.0) :
+    l'application passe à 2.3.0 (accord de l'auteur), et le câble retardé
+    garde la forme simple — deux `setTargetAtTime` enchaînés ;
+  - rééchantillonnage (44,1 et 96 kHz) : la réponse de l'oreille décodée
+    reste à 0,008 et 0,020 dB du jeu à 48 kHz au pire tiers d'octave (0,08 dB
+    au pire point au-dessus de −20 dB). Le filtre reste causal et aligné (le
+    même retard à toute fréquence) : l'oscillation de l'interpolation avant
+    t = 0 est perdue (la tête des filtres est à −38 dB). La garder donnerait
+    0,002 dB, au prix de 0,33 ms de retard en plus hors 48 kHz. **Tranché par
+    l'auteur (2026-12-19) : garder l'actuel** — le même retard à toute
+    fréquence (la compensation du lip-sync des sorties en dépend).
+- **Budgets (accord de l'auteur, 2026-12-19)** : `web/spatial` 6,5 → 7,5 Ko
+  (7,20 mesurés : encodeur ambisonique, décodeur) ; `web` 25,5 → 26 Ko
+  (25,65 : câble retardé du graphe, décodeur dans la console) ; entrée
+  nouvelle `web/spatial/ku100` à 17,5 Ko (17,3 : les données du décodeur).
+- **Reste à trancher par l'auteur, après écoute** :
+  - le décodeur **complet** (de face, 1,8 dB au pire au lieu de 3,8) ou
+    **symétrique** (moitié moins de convolutions, 0,6 point de cœur de moins) ;
+  - la coupure (1,5 kHz mesuré : à peu près la même chose).
+
+**Critères de test.** Hors ligne :
+
+- encodage puis décodage d'une source à l'angle d'une mesure de SADIE : écart
+  à la HRIR mesurée sous le seuil fixé à l'étape 1 ;
+- rotation de 0° identique à l'absence de rotation ; de 360°, identique à 0° ;
+- aucun saut (D5) en glissant une voix ou en tournant une scène, en Node comme
+  dans Chrome ;
+- même sortie en Node et dans Chrome, à l'arrondi flottant près ;
+- une tranche retirée rend ses nœuds ;
+- aucune allocation pendant un geste.
+
+**Écarté** :
+
+- **garder le `PannerNode`** : il claque, et c'est le même code dans les trois
+  moteurs ;
+- **le fondu de deux `PannerNode`** : le peigne ;
+- **les enceintes virtuelles avec VBAP** (méthode 2 de la veille) : le même
+  peigne, permanent ;
+- **embarquer la « Composite » des navigateurs** : sans licence lisible.
+
+**Hors périmètre** : la HRTF personnelle (SOFA), la distance et le champ
+proche, la salle (réverbération), la tête suivie. Signaler le défaut à
+Chromium (rien trouvé sur le mouvement en azimut) se fera avec l'auteur.
 
 ## Capture minimale de la voix (exigée par #624 pour la transcription, Epic #621) [conçu, non instruit ici]
 
@@ -3357,5 +5474,22 @@ Ces sujets sont écartés par décision, pas par oubli :
   playlist `EVENT`, D17). ISO/IEC 14496-12 (fragments de film). WICG File
   System Access, WHATWG File System (OPFS).
 - `node-web-audio-api` (IRCAM-ISMM) ; GStreamer `level`.
+- D18 (horloge de la régie) : SMPTE ST 2059-1/-2, ST 2110-10, SMPTE 12M-1
+  (timecode), ITU-R BT.1305, BS.2032, BT.1359, EBU R 37, AES11, IEEE 1588,
+  IEEE 802.1AS, OSC 1.0 ; veille du 2026-12-17 :
+  `veille-horloge-2026-12-17.md`.
+- D19 (mire et décompte) : SMPTE RP 219-1:2014, SMPTE RP 155-2004, UIT-R
+  BT.471-1, BS.1726, BT.1359-1, UER R 37, R 49, R 68, Tech 3304 ; veille du
+  2026-12-18 : `veille-mire-2026-12-18.md` ; signaux de réglage (PLUGE, bruit) :
+  UIT-R BT.814-4, UER Tech 3276, UIT-R BS.1116-3, SMPTE ST 2095-1:2023 ; veille
+  du 2026-12-18 : `veille-reglage-2026-12-18.md`.
+- D20 (forme d'onde et vecteurscope) : SMPTE RP 219-1 annexe B (cases) ;
+  UER R 103 à lire ; maquette `maquettes/mesures-image.html`.
+- D22 (rendu binaural) : W3C Web Audio API (§ automationRate constraints,
+  §6.3.2, `DelayNode`, `ConvolverNode`) ; Schörkhuber, Zaunschirm, Höldrich,
+  « Binaural Rendering of Ambisonic Signals via Magnitude Least Squares »,
+  DAGA 2018 ; Engel, Goodman, Picinali, Acta Acustica 6 (2022) ; SADIE II
+  (University of York, Zenodo 12092466, Apache 2.0) ; AES69 (SOFA) ; veille du
+  2026-12-19 : `veille-binaural-2026-12-19.md`.
 - Code : `client/media/` ; tests : `tests/clientMedia*.test.ts` ; migration :
   `client/media/MIGRATION.md`.

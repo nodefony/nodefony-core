@@ -180,6 +180,22 @@ class FakeVideoFrame {
   readonly visibleRect: { readonly width: number; readonly height: number };
   readonly source: unknown;
   closed = false;
+  /** WebCodecs §9.4 : format, place des pixels, copie en mémoire, couleurs. */
+  readonly format = "I420";
+  get codedWidth(): number {
+    return this.displayWidth;
+  }
+  get codedHeight(): number {
+    return this.displayHeight;
+  }
+  readonly colorSpace = { toJSON: () => ({ primaries: "bt709" }) };
+  allocationSize(): number {
+    return (this.displayWidth * this.displayHeight * 3) / 2;
+  }
+  copyTo(data: Uint8Array): Promise<{ offset: number; stride: number }[]> {
+    data.fill(7);
+    return Promise.resolve([{ offset: 0, stride: this.displayWidth }]);
+  }
   constructor(
     source: IFakeVideo | IFakeCanvas | FakeVideoFrame,
     init?: {
@@ -377,11 +393,16 @@ interface IFakeContext {
   modules: number;
   audioWorklet: { addModule(url: string): Promise<void> };
   getOutputTimestamp(): { contextTime: number; performanceTime: number };
+  addEventListener(type: string, l: () => void): void;
 }
 const fakeContext = (): IFakeContext => {
   const ctx: IFakeContext = {
     sampleRate: RATE,
-    currentTime: 0,
+    // Comme Chrome (mesuré, D18 amendé le 2026-12-19) : la trame calculée
+    // précède la trame sortie de `baseLatency` + `outputLatency`.
+    get currentTime() {
+      return clock.contextTime + ctx.baseLatency + ctx.outputLatency;
+    },
     baseLatency: 0.005,
     outputLatency: 0.015,
     state: "running",
@@ -396,6 +417,8 @@ const fakeContext = (): IFakeContext => {
       contextTime: clock.contextTime,
       performanceTime: clock.performanceTime,
     }),
+    // L'horloge de régie (D18) écoute `statechange` et `sinkchange`.
+    addEventListener: () => undefined,
   };
   return ctx;
 };
@@ -820,6 +843,7 @@ describe("prise MP4 — une horloge, celle du contexte", () => {
     advance(0.6);
     const result = await capture.stop();
     expect(result.droppedFrames).toBe(5);
+    expect(result.droppedBy.encoder).toBe(5);
     expect(result.frames).toBe(22);
   });
 
@@ -951,6 +975,8 @@ describe("prise MP4 — une horloge, celle du contexte", () => {
       advance(0.1);
       node().port.deliver(packet(frame, 4800));
       frame += 4800;
+      // La copie de l'image (`copyTo`) se rend entre deux paquets.
+      await Promise.resolve();
     }
     expect(capture.repeatedFrames).toBeGreaterThanOrEqual(5);
     // L'image revient.
@@ -1011,12 +1037,58 @@ describe("prise MP4 — une horloge, celle du contexte", () => {
       advance(0.1);
       node().port.deliver(packet(frame, 4800));
       frame += 4800;
+      // La copie de l'image (`copyTo`) se rend entre deux paquets.
+      await Promise.resolve();
     }
     const res2 = await c2.stop();
     expect(res2.repeatedFrames).toBeGreaterThanOrEqual(3);
     const s2 = (await reread(r2.sink)).of("video");
     const end2 = (s2.at(-1)?.dts ?? 0) + (s2.at(-1)?.duration ?? 0);
     expect(end2 / 90_000).toBeCloseTo(res2.seconds, 2);
+  });
+
+  it("une image arrêtée longtemps : chaque reprise est une image neuve tirée d'UNE copie en mémoire de la dernière (`copyTo`, même format, mêmes couleurs) — jamais la même `VideoFrame`, ni sa copie (`clone`), enveloppée à une autre date (WebKit #335907, l'encodage de Safari tombe)", async () => {
+    const listeners: ((frame: VideoFrame, at: number) => void)[] = [];
+    const feed: IFrameFeed = {
+      width: 1920,
+      height: 1080,
+      subscribe(listener) {
+        listeners.push(listener);
+        return () => {
+          listeners.length = 0;
+        };
+      },
+    };
+    const r = rig({ video: feed });
+    const capture = createMp4Capture(r.options);
+    await capture.start();
+    let frame = ORIGIN_FRAME;
+    node().port.deliver(packet(frame, 4800));
+    frame += 4800;
+    const image = new FakeVideoFrame(
+      { width: 1920, height: 1080 },
+      { timestamp: 40_000 },
+    );
+    for (const l of listeners) l(as<VideoFrame>(image), 1040);
+    // Deux secondes de son, aucune image.
+    for (let i = 0; i < 20; i++) {
+      advance(0.1);
+      node().port.deliver(packet(frame, 4800));
+      frame += 4800;
+      // La copie de l'image (`copyTo`) se rend entre deux paquets.
+      await Promise.resolve();
+    }
+    const result = await capture.stop();
+    expect(result.repeatedFrames).toBeGreaterThanOrEqual(3);
+    const encoded = FakeVideoEncoder.instances[0]?.frames ?? [];
+    const repeats = encoded.slice(1).map((e) => e.frame.source);
+    expect(repeats.length).toBeGreaterThanOrEqual(3);
+    // Une seule copie en mémoire, au format de l'image ; jamais une VideoFrame.
+    expect(new Set(repeats).size).toBe(1);
+    expect(repeats[0]).toBeInstanceOf(Uint8Array);
+    expect(encoded.slice(1).every((e) => e.frame.timestamp > 40_000)).toBe(
+      true,
+    );
   });
 
   it("une source non « origin-clean » : `CaptureError` `origin`, au départ (la prise ne part pas) comme à `setVideo` (la prise continue, l'image d'avant tient)", async () => {
@@ -1106,6 +1178,54 @@ describe("prise MP4 — une horloge, celle du contexte", () => {
     expect(frames.every((f) => f.closed)).toBe(true);
     expect(unsubscribed).toBe(1);
     expect(draws).toEqual([]);
+  });
+
+  it("une prise ne perd rien en silence : une image datée avant la précédente, une image que l'encodeur ne rend jamais — chacune comptée dans `droppedFrames`", async () => {
+    const listeners: ((frame: VideoFrame, at: number) => void)[] = [];
+    const feed: IFrameFeed = {
+      width: 1920,
+      height: 1080,
+      subscribe(listener) {
+        listeners.push(listener);
+        return () => {
+          listeners.length = 0;
+        };
+      },
+    };
+    const r = rig({ video: feed });
+    const capture = createMp4Capture(r.options);
+    await capture.start();
+    node().port.deliver(packet(ORIGIN_FRAME));
+    const give = (at: number): FakeVideoFrame => {
+      const frame = new FakeVideoFrame(
+        { width: 1920, height: 1080 },
+        { timestamp: Math.round(at * 1000) },
+      );
+      for (const l of listeners) l(as<VideoFrame>(frame), at);
+      return frame;
+    };
+    const late = [give(1040), give(1080), give(1060)];
+    expect(late[2]?.closed).toBe(true);
+    // L'encodeur avale la suivante : donnée, jamais rendue.
+    const encoder = FakeVideoEncoder.instances[0];
+    if (encoder === undefined) throw new Error("pas d'encodeur");
+    const encode = encoder.encode.bind(encoder);
+    encoder.encode = (frame) => {
+      frame.close();
+    };
+    give(1120);
+    encoder.encode = encode;
+    give(1160);
+    advance(0.2);
+    const result = await capture.stop();
+    expect(result.frames).toBe(3);
+    expect(result.droppedFrames).toBe(2);
+    expect(result.droppedBy).toEqual({
+      encoder: 0,
+      late: 1,
+      lost: 1,
+      transport: 0,
+    });
   });
 
   it("un `<canvas>` : une image par image d'affichage, à sa taille", async () => {

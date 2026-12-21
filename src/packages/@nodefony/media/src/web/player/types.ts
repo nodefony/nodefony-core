@@ -157,14 +157,14 @@ export class PlayerError extends Error {
   /** Le détail du moteur (`details` de hls.js, `MediaError.code`…), pour le diagnostic. */
   readonly detail: string;
   constructor(
-    code: PlayerErrorCode,
+    reason: PlayerErrorCode,
     message: string,
     detail = "",
     options?: ErrorOptions,
   ) {
     super(message, options);
     this.name = "PlayerError";
-    this.reason = code;
+    this.reason = reason;
     this.detail = detail;
   }
 }

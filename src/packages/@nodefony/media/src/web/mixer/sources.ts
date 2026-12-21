@@ -7,8 +7,12 @@
  * lancée par la page (le geste de la personne, qu'exige la lecture, est à la
  * page).
  */
+import type { Fault } from "../../switcher/watchdog";
 import { mediaDating, watchFrames, watchTrack } from "../engine/frames";
 import type { IFrameWatch } from "../engine/frames";
+import { checkColorBarsLook } from "../../generate/look";
+import type { IColorBarsLook } from "../../generate/look";
+import type { IGeneratedImage } from "./generated";
 
 /** Pourquoi une source ne donnera pas d'image. */
 export type MixerFault = "unsupported" | "origin" | "webgl" | "state";
@@ -26,19 +30,50 @@ export class MixerError extends Error {
 
 /** Une source d'images, quelle que soit sa forme. */
 export interface IImageSource {
-  readonly kind: "video" | "track" | "canvas";
+  /**
+   * `container` : l'image d'un fichier lue par la lib (`openContainerSource`,
+   * `video: true`) ; `generated` : une image que le mélangeur fait lui-même
+   * ({@link colorBarsSource}).
+   */
+  readonly kind: "video" | "track" | "canvas" | "container" | "generated";
+  /**
+   * Une image GÉNÉRÉE (D19) : la page n'en envoie aucune — le cœur la fait,
+   * là où il tourne, d'après cette description ; `start` ne pousse rien.
+   */
+  readonly generated?: IGeneratedImage;
   /**
    * Commence à donner ses images : chacune, une `VideoFrame` que le
-   * destinataire FERME, datée sur l'horloge de la page (ms). `wants` dit si
+   * destinataire FERME, datée sur l'horloge de la page (ms). Une source qui
+   * connaît ses images AVANT leur instant (un fichier) peut les donner
+   * d'avance, à leur date à venir : le mélangeur les garde jusque-là (ADR
+   * D18). `contextS` : l'instant de l'image en secondes du contexte audio
+   * de la régie, pour qui la date ainsi (un fichier lu sur ce contexte : à
+   * l'échantillon) — sa case de régie est alors exacte ; NaN : la source ne
+   * court pas (l'image tenue d'une pause retire ce qui était donné
+   * d'avance). `wants` dit si
    * une image est voulue maintenant (sinon elle n'est pas tirée : le
    * mélangeur ne prend à pleine cadence que l'antenne et la PRÊTE). Une
    * source non « origin-clean » est refusée ici (`MixerError` `origin`).
    */
   start(
-    push: (frame: VideoFrame, at: number) => void,
+    push: (frame: VideoFrame, at: number, contextS?: number) => void,
     wants?: () => boolean,
   ): void;
   stop(): void;
+  /**
+   * Une image maintenant, même sans nouvelle : le mélangeur l'appelle quand
+   * la source devient voulue (PRÊT, antenne). Une `<video>` ne rappelle
+   * qu'à une image NOUVELLE ; un écran partagé fixe n'en fait presque pas.
+   */
+  refresh?(): void;
+  /**
+   * Une source dont le rythme ne dit rien de sa santé (un écran partagé ne
+   * donne d'image qu'au changement : une diapositive reste immobile une
+   * minute) dit elle-même son défaut — `report` à chaque changement, puis la
+   * fonction qui la débranche. Le secours ne la juge alors pas au rythme de
+   * ses images.
+   */
+  health?(report: (fault: Fault) => void): () => void;
 }
 
 /**
@@ -46,10 +81,22 @@ export interface IImageSource {
  * « origin-clean » (`SecurityError`, W3C WebCodecs §9.4.2). Un élément sans
  * image encore (`InvalidStateError`) passe : son image viendra.
  */
+/** HTML, `HTMLMediaElement.HAVE_CURRENT_DATA` (absent hors navigateur). */
+const HAVE_CURRENT_DATA = 2;
+
 const clean = (
   el: HTMLVideoElement | HTMLCanvasElement | OffscreenCanvas,
 ): void => {
   if (typeof VideoFrame === "undefined") throw new MixerError("unsupported");
+  // Une `<video>` sans image encore : rien à juger. HTML (« check the
+  // usability of the image argument ») la dit inutilisable, d'où
+  // `InvalidStateError`, et WebCodecs le vérifie AVANT l'origine (§9.4.2,
+  // étapes 1 puis 2) ; Safari 27.2 lève à tort `SecurityError` (« Video
+  // element is tainted ») sur un flux (`srcObject`) pas encore chargé —
+  // mesuré le 2026-12-17 : la webcam et le partage d'écran (`fromTrack`)
+  // étaient refusés. Une vraie image d'une autre origine est alors tue à
+  // chaque image (le secours la voit figée), pas refusée à l'entrée.
+  if ("readyState" in el && el.readyState < HAVE_CURRENT_DATA) return;
   try {
     new VideoFrame(el, { timestamp: 0 }).close();
   } catch (e) {
@@ -98,6 +145,9 @@ export function fromVideo(
       watch?.stop();
       watch = null;
     },
+    refresh() {
+      watch?.refresh?.();
+    },
   };
 }
 
@@ -139,8 +189,28 @@ export function fromTrack(track: MediaStreamTrack): IImageSource {
   if (track.kind !== "video") throw new MixerError("state");
   let watch: IFrameWatch | null = null;
   let hidden: { video: HTMLVideoElement; source: IImageSource } | null = null;
+  // Une capture d'écran porte `displaySurface` (W3C Screen Capture §5.4) :
+  // ses images ne viennent qu'au changement. Sa santé, c'est sa piste —
+  // arrêtée (`ended`), ou muette (`muted` : la source ne peut plus donner
+  // d'image, W3C Media Capture and Streams §4.3.1) [NV Safari].
+  const health =
+    track.getSettings().displaySurface === undefined
+      ? undefined
+      : (report: (fault: Fault) => void): (() => void) => {
+          const tell = (): void =>
+            report(
+              track.readyState === "ended" || track.muted ? "stalled" : null,
+            );
+          const events = ["ended", "mute", "unmute"];
+          for (const e of events) track.addEventListener(e, tell);
+          tell();
+          return () => {
+            for (const e of events) track.removeEventListener(e, tell);
+          };
+        };
   return {
     kind: "track",
+    ...(health === undefined ? {} : { health }),
     start(push, wants) {
       if (typeof VideoFrame === "undefined")
         throw new MixerError("unsupported");
@@ -173,5 +243,78 @@ export function fromTrack(track: MediaStreamTrack): IImageSource {
         hidden = null;
       }
     },
+    refresh() {
+      hidden?.source.refresh?.();
+    },
+  };
+}
+
+/**
+ * La mire de barres (ADR `0034-media-contrat.md`, D19 ; SMPTE RP 219-1, ou UER
+ * 100/0/75/0) : faite par le mélangeur dans son Worker, à la taille de sa
+ * sortie, en I420 8 bits — à l'antenne seule, elle sort en passage direct,
+ * ses codes intacts jusqu'à l'encodeur (le PLUGE −2 % compris). Une image
+ * fixe : jamais en défaut (le secours ne la surveille pas). Le son de la mire
+ * est à part (`lineup`, `media/generate`), dans la page. Lève
+ * `GenerateError` `option` pour un réglage hors de ses bornes.
+ */
+export function colorBarsSource(look: IColorBarsLook = {}): IImageSource {
+  checkColorBarsLook(look);
+  // Une copie : le réglage de la page peut changer, l'image décrite non.
+  const generated: IGeneratedImage = { type: "bars", look: { ...look } };
+  return {
+    kind: "generated",
+    generated,
+    start: () => undefined,
+    stop: () => undefined,
+  };
+}
+
+export interface ICountdownOptions {
+  /** L'instant du 0, en secondes de régie (`IMixer.now`) ; absent : à l'arrêt. */
+  readonly zero?: number;
+  /** L'identification montrée sous l'horloge ; vide par défaut. */
+  readonly ident?: string;
+}
+
+/**
+ * L'AMORCE (D19, étape 5) : une horloge de décompte faite par le mélangeur.
+ * À l'arrêt, « 10 » et l'identification. Lancée (`zero`) : un chiffre par
+ * seconde de 9 à 3, chacun sur SA case de régie ; à `zero − 2`, UNE image de
+ * blanc 100 % (le flash, UER R 37 — le blip du son, `blip` de
+ * `nodefony/media/generate`, se pose sur le début de cette case) ; puis le
+ * noir jusqu'au 0 et après (UER R 49, Table 2). Elle ne coupe rien : entrer
+ * à `zero − 10` et sortir à `zero` sont deux gestes armés (`IMixer.arm`).
+ *
+ * Lancer, recaler, arrêter : `mixer.add(id, countdownSource({ … }))` de
+ * nouveau — une entrée déjà là change de source sans quitter sa place.
+ */
+export function countdownSource(options: ICountdownOptions = {}): IImageSource {
+  return {
+    kind: "generated",
+    generated: {
+      type: "countdown",
+      zero: options.zero ?? Number.NaN,
+      // Complétés par le mélangeur à l'envoi : il a l'horloge et la cadence.
+      zeroAt: Number.NaN,
+      rate: 0,
+      ident: options.ident ?? "",
+    },
+    start: () => undefined,
+    stop: () => undefined,
+  };
+}
+
+/**
+ * Le PLUGE (UIT-R BT.814-4, annexe 2) : le signal qui règle un écran — le
+ * noir, puis le blanc. Comme la mire : fait par le mélangeur, en I420, exact
+ * seul à l'antenne ; image seule, jamais en défaut.
+ */
+export function plugeSource(): IImageSource {
+  return {
+    kind: "generated",
+    generated: { type: "pluge" },
+    start: () => undefined,
+    stop: () => undefined,
   };
 }

@@ -86,6 +86,40 @@ export type SourceSpec =
 
 export type SourceOrigin = "element" | "stream" | "track" | "node";
 
+/**
+ * Une nouvelle entrée pour une source déjà branchée (`replaceInput`) : un
+ * flux, une piste ou un nœud — pas un élément média (tenu par le moteur, une
+ * fois pour toujours). Le `kind` et la disposition DÉCLARÉE restent ceux de
+ * la source.
+ */
+export type SourceInput =
+  | Pick<IStreamSource, "stream">
+  | Pick<ITrackSource, "track">
+  | Pick<INodeSource, "node">;
+
+/**
+ * Durée du fondu d'un changement d'entrée (30 ms, à puissance constante) :
+ * assez long pour qu'aucun échantillon ne saute (ADR D5), assez court pour
+ * qu'on n'entende pas deux micros à la fois.
+ */
+export const INPUT_SWAP_S = 0.03;
+
+/** Points des courbes de fondu (64 : la rampe est interpolée entre eux). */
+const SWAP_POINTS = 64;
+/**
+ * Les courbes du fondu à puissance constante, calculées UNE fois : le
+ * navigateur en fait sa copie à chaque appel (Web Audio API,
+ * `AudioParam.setValueCurveAtTime()`, argument `values` : « an internal copy
+ * of the curve is created »), on peut donc les partager.
+ */
+const SWAP_DOWN = new Float32Array(SWAP_POINTS);
+const SWAP_UP = new Float32Array(SWAP_POINTS);
+for (let i = 0; i < SWAP_POINTS; i++) {
+  const x = (i / (SWAP_POINTS - 1)) * (Math.PI / 2);
+  SWAP_DOWN[i] = Math.cos(x);
+  SWAP_UP[i] = Math.sin(x);
+}
+
 export interface ISourceLayout {
   /** Ce qui entre (observé ou déclaré). */
   readonly input: ChannelLayout;
@@ -93,7 +127,8 @@ export interface ISourceLayout {
    * Ce qui sort : `"stereo"` (défaut ; un mono est copié à gauche et à droite)
    * ou `"mono"` (somme normalisée `½(G + D)`, Web Audio API §4.2). Bascule
    * FRANCHE (`channelCount`) : pour un passage en fondu, le bouton mono de la
-   * tranche. Interdit sur `broadcast`.
+   * tranche. Interdit sur `broadcast`. Une source à disposition NOMMÉE
+   * (`"5.1"`, `"7.1"`, D21) sort à ses N canaux, et la garde (lecture seule).
    */
   output: ChannelLayout;
 }
@@ -163,6 +198,13 @@ export interface IConnectOptions {
   gainDb?: Gain;
   /** Câble fixe : branché d'un coup, sans `GainNode` (une source vers SA tranche). */
   fixed?: boolean;
+  /**
+   * Le câble va à zéro (ou y reste), puis monte après `delayS` secondes du
+   * moteur (programmé dans le moteur : rien ne dépend d'un minuteur). La moitié montante d'un fondu
+   * croisé qui attend le fond d'un creux : ce que porte encore la sortie
+   * avant ce fond n'y passe pas. Sans effet sur un câble fixe.
+   */
+  delayS?: number;
 }
 
 export interface IConnection {
@@ -227,6 +269,27 @@ export interface IAudioGraph {
   readonly sources: readonly ISource[];
   readonly buses: readonly IBus[];
   attachSource(id: string, spec: SourceSpec): ISource;
+  /**
+   * Change l'ENTRÉE d'une source branchée, sans rien d'autre : un micro pour
+   * un autre, en direct. Fondu enchaîné à puissance constante
+   * (`INPUT_SWAP_S`), puis la nouvelle entrée est branchée en direct — aucun
+   * nœud ne reste. Tout ce qui suit (tranche, réglages, câbles) est inchangé.
+   * Deux appels de suite s'enchaînent. La promesse se résout quand
+   * l'ancienne entrée est débranchée : c'est alors à l'appelant de l'arrêter
+   * (`track.stop()`). Dans un contexte hors ligne, elle se résout tout de
+   * suite (les deux gains du fondu restent, à l'identité une fois fini).
+   *
+   * @throws MediaGraphError `unknown` (source absente), `unsupported`
+   *   (élément média, `broadcast` : la source est sa sortie, flux hors temps réel)
+   */
+  replaceInput(id: string, input: SourceInput, fadeS?: number): Promise<void>;
+  /**
+   * Le nœud d'une entrée (flux, piste, nœud), sans le brancher : pour
+   * l'écouter à part (`IConsole.audition`).
+   *
+   * @throws MediaGraphError `unsupported` : flux hors temps réel
+   */
+  inputNode(input: SourceInput): AudioNode;
   /** Retire la source et tous ses câbles. */
   detachSource(id: string): void;
   createBus(id: string, label?: string): IBus;
@@ -238,7 +301,43 @@ export interface IAudioGraph {
   connected(from: IOutlet, to: IInlet): boolean;
   /** Retire tout ce qui touche à ce point (tranche qui s'en va). */
   isolate(id: string): void;
+  /**
+   * Le BRASSAGE de sortie, comme la baie d'une régie : `map[k]` est le canal
+   * qui sort sur le canal `k` de la sortie physique. `null`, ou l'identité :
+   * aucun nœud, tout va droit à la destination. Sinon un `ChannelSplitter`
+   * et un `ChannelMerger` (N canaux, sans mixage) devant la destination, et
+   * tout ce qui va aux haut-parleurs y est rebranché. Corrige un câblage dont
+   * les canaux sont inversés sans toucher au système. Franc : à poser quand
+   * ce qui va aux haut-parleurs est muet (la console le fait au fond d'un creux).
+   *
+   * @throws MediaGraphError `unsupported` : `map` n'est pas une permutation
+   *   de 0 … N − 1 (1 à 32 canaux) — deux canaux sur la même sortie, un perdu
+   */
+  patchSpeakers(map: readonly number[] | null): void;
+  /** Le brassage en service ; `null` : direct. */
+  readonly speakerPatch: readonly number[] | null;
   dump(): IGraphDump;
+}
+
+/**
+ * Le brassage vérifié et réduit : `null` pour aucun ou l'identité.
+ *
+ * @throws MediaGraphError `unsupported` : pas une permutation
+ */
+export function checkPatch(
+  map: readonly number[] | null,
+): readonly number[] | null {
+  const n = map?.length ?? 1;
+  // Une permutation de 0 … N − 1 (1 à 32 canaux) : chaque canal une fois.
+  if (
+    map !== null &&
+    (n < 1 ||
+      n > 32 ||
+      new Set(map).size !== n ||
+      !map.every((c) => Number.isInteger(c) && c >= 0 && c < n))
+  )
+    throw new MediaGraphError("unsupported", "brassage invalide");
+  return map === null || map.every((c, k) => c === k) ? null : map;
 }
 
 interface IWire {
@@ -255,6 +354,18 @@ interface IWire {
 interface ISourceEntry {
   source: ISource;
   raw: AudioNode;
+  /** La disposition DÉCLARÉE à l'attache (`null` : observée sur l'entrée). */
+  declared: ChannelLayout | null;
+  /**
+   * Les étages d'un changement d'entrée en cours de fondu (hors ligne : ils
+   * restent) ; le dernier porte l'entrée en service. `old` : ce qui
+   * nourrissait l'entrée de la source avant lui.
+   */
+  fades: { old: AudioNode; out: GainNode; in: GainNode }[];
+  /** Les changements d'entrée, l'un après l'autre. */
+  queue: Promise<void>;
+  /** Met à jour l'origine et la disposition d'entrée annoncées. */
+  rebind(origin: SourceOrigin, input: ChannelLayout): void;
   /** Premier nœud après `raw` : somme mono, sortie, ou `raw` lui-même. */
   inlet: AudioNode;
   element: HTMLMediaElement | null;
@@ -302,10 +413,19 @@ export function createAudioGraph(
   const buses = new Map<string, IBus>();
   const wires = new Map<string, IWire>();
   const labels = new Map<string, string>();
+  /** Où vont les haut-parleurs : la destination, ou l'entrée du brassage. */
+  let speakersIn: AudioNode = ctx.destination;
+  let patch: {
+    readonly map: readonly number[];
+    readonly split: ChannelSplitterNode;
+    readonly merge: ChannelMergerNode;
+  } | null = null;
   const speakers: ISpeakers = {
     id: "speakers",
     role: "speakers",
-    input: ctx.destination,
+    get input() {
+      return speakersIn;
+    },
   };
 
   const taken = (id: string) =>
@@ -387,8 +507,8 @@ export function createAudioGraph(
       const raw = rawNode(spec);
       /** Le nœud où la source est branchée (elle-même si rien n'est inséré). */
       let inlet: AudioNode = raw;
-      const input = inputLayout(spec);
-      const origin: SourceOrigin =
+      let input = inputLayout(spec);
+      let origin: SourceOrigin =
         "node" in spec
           ? "node"
           : "element" in spec
@@ -419,10 +539,12 @@ export function createAudioGraph(
         };
       } else {
         // Sortie stéréo explicite : un mono y est copié à gauche et à droite.
+        // Une disposition NOMMÉE (D21) garde ses N canaux, sans mixage.
+        const named = spec.layout === "5.1" ? 6 : spec.layout === "7.1" ? 8 : 0;
         const out = ctx.createGain();
-        out.channelCount = 2;
+        out.channelCount = named === 0 ? 2 : named;
         out.channelCountMode = "explicit";
-        out.channelInterpretation = "speakers";
+        out.channelInterpretation = named === 0 ? "speakers" : "discrete";
         inlet = out;
         if (spec.layout === "mono") {
           // Déclaré mono : sommé ½(G + D) (Web Audio §4.2), puis recopié G/D.
@@ -433,20 +555,30 @@ export function createAudioGraph(
           raw.connect(sum).connect(out);
           inlet = sum;
         } else raw.connect(out);
-        let output: ChannelLayout = "stereo";
+        let output: ChannelLayout =
+          named === 0 ? "stereo" : (spec.layout ?? "stereo");
         source = {
           id,
           role: "source",
           kind,
           label,
-          origin,
+          get origin() {
+            return origin;
+          },
           output: out,
           layout: {
-            input,
+            get input() {
+              return input;
+            },
             get output() {
               return output;
             },
             set output(next: ChannelLayout) {
+              // Multicanale : sa sortie EST sa disposition (D21, point 1).
+              if (named !== 0) {
+                if (next === output) return;
+                throw new MediaPolicyError(kind, "channels", named);
+              }
               if (next !== "mono" && next !== "stereo")
                 throw new MediaGraphError(
                   "unsupported",
@@ -466,8 +598,88 @@ export function createAudioGraph(
         raw,
         inlet,
         element: "element" in spec ? spec.element : null,
+        declared: spec.layout ?? null,
+        fades: [],
+        queue: Promise.resolve(),
+        rebind(o, l) {
+          origin = o;
+          input = l;
+        },
       });
       return source;
+    },
+
+    inputNode(input) {
+      // Le `kind` ne joue pas : `rawNode` ne lit que l'origine.
+      return rawNode({ ...input, kind: "voice" });
+    },
+
+    replaceInput(id, input, fadeS = INPUT_SWAP_S) {
+      const entry = sources.get(id);
+      if (entry === undefined) throw new MediaGraphError("unknown", id);
+      if (entry.element !== null || entry.source.output === entry.raw)
+        throw new MediaGraphError(
+          "unsupported",
+          `« ${id} » : l'entrée d'un élément média ou d'un programme protégé ne se change pas`,
+        );
+      // Levé tout de suite (flux hors temps réel), avant d'attendre quoi que ce soit.
+      const next = rawNode({ ...input, kind: entry.source.kind });
+      const origin: SourceOrigin =
+        "node" in input ? "node" : "stream" in input ? "stream" : "track";
+      const layout =
+        entry.declared ?? inputLayout({ ...input, kind: entry.source.kind });
+      const swap = (): Promise<void> => {
+        if (sources.get(id) !== entry) {
+          // Retirée entre-temps : la nouvelle entrée n'a nulle part où aller.
+          return Promise.resolve();
+        }
+        // Ce qui nourrit l'entrée de la source : l'entrée en service, ou le
+        // gain du fondu précédent resté branché (hors ligne).
+        const old = entry.fades.at(-1)?.in ?? entry.raw;
+        const out = ctx.createGain();
+        const inn = ctx.createGain();
+        inn.gain.value = 0;
+        // Dans la même tâche : appliqué au même quantum, aucun trou.
+        old.disconnect(entry.inlet);
+        old.connect(out).connect(entry.inlet);
+        next.connect(inn).connect(entry.inlet);
+        const t0 = ctx.currentTime;
+        if (fadeS > 0) {
+          out.gain.setValueCurveAtTime(SWAP_DOWN, t0, fadeS);
+          inn.gain.setValueCurveAtTime(SWAP_UP, t0, fadeS);
+        } else {
+          out.gain.value = 0;
+          inn.gain.value = 1;
+        }
+        entry.raw = next;
+        entry.fades.push({ old, out, in: inn });
+        entry.rebind(origin, layout);
+        // Hors ligne, le temps du rendu n'est pas celui des minuteurs : les
+        // gains restent (à l'identité une fois le fondu fini).
+        if (!isRealtime(ctx)) return Promise.resolve();
+        return new Promise<void>((resolve) => {
+          setTimeout(
+            () => {
+              // En temps réel, les changements s'enchaînent : ce fondu est le seul.
+              if (entry.fades.length === 1 && entry.fades[0]?.in === inn) {
+                // La nouvelle entrée en direct, dans la même tâche : à gain 1, le même signal.
+                next.disconnect(inn);
+                next.connect(entry.inlet);
+                old.disconnect(out);
+                out.disconnect();
+                inn.disconnect();
+                entry.fades = [];
+              }
+              resolve();
+            },
+            // Le fondu, plus une marge : le rendu peut être en avance sur
+            // `currentTime` d'un bloc ou deux.
+            (fadeS + 0.1) * 1000,
+          );
+        });
+      };
+      entry.queue = entry.queue.then(swap);
+      return entry.queue;
     },
 
     detachSource(id) {
@@ -478,7 +690,18 @@ export function createAudioGraph(
         // Le PREMIER nœud après la source (la somme mono, ou la sortie) : la
         // source n'est branchée qu'à lui. Débrancher un câble absent lève
         // (InvalidAccessError) et interromprait tout le démontage.
-        entry.raw.disconnect(entry.inlet);
+        const last = entry.fades.at(-1);
+        if (last === undefined) entry.raw.disconnect(entry.inlet);
+        else {
+          // En plein changement d'entrée : les gains des fondus partent.
+          for (const f of entry.fades) f.old.disconnect(f.out);
+          entry.raw.disconnect(last.in);
+          for (const f of entry.fades) {
+            f.out.disconnect();
+            f.in.disconnect();
+          }
+          entry.fades = [];
+        }
         if (entry.inlet !== entry.source.output) entry.inlet.disconnect();
         entry.source.output.disconnect();
       }
@@ -642,7 +865,18 @@ export function createAudioGraph(
       w.timer = null;
       w.live = true;
       w.gainDb = opts.gainDb ?? w.gainDb;
-      if (w.node !== null) rampTo(ctx, w.node.gain, dbToGain(w.gainDb));
+      if (w.node !== null) {
+        const level = dbToGain(w.gainDb);
+        const delay = opts.delayS ?? 0;
+        if (delay > 0) {
+          // Vers zéro (ou y rester) d'ici là, puis la montée : deux
+          // `setTargetAtTime` enchaînés (node-web-audio-api ≥ 2.3.0 : avant,
+          // le second faisait diverger le premier, web-audio-api-rs#658).
+          const t = ctx.currentTime;
+          rampAt(w.node.gain, 0, t);
+          w.node.gain.setTargetAtTime(level, t + delay, RAMP_TAU_S);
+        } else rampTo(ctx, w.node.gain, level);
+      }
       return {
         from: from.id,
         to: to.id,
@@ -667,7 +901,7 @@ export function createAudioGraph(
 
     disconnect(from, to) {
       const w = wires.get(key(from.id, to.id));
-      if (w === undefined || !w.live) return;
+      if (!w?.live) return;
       if (w.node === null) {
         unplug(w);
         return;
@@ -685,6 +919,40 @@ export function createAudioGraph(
 
     connected(from, to) {
       return wires.get(key(from.id, to.id))?.live === true;
+    },
+
+    patchSpeakers(map) {
+      const want = checkPatch(map);
+      // Le même brassage (deux réduits se comparent en texte) : rien à refaire.
+      if (String(want) === String(patch?.map ?? null)) return;
+      const was = speakersIn;
+      const old = patch;
+      patch = null;
+      if (want !== null) {
+        const n = want.length;
+        const split = ctx.createChannelSplitter(n);
+        const merge = ctx.createChannelMerger(n);
+        want.forEach((c, k) => split.connect(merge, c, k));
+        merge.connect(ctx.destination);
+        patch = { map: [...want], split, merge };
+      }
+      speakersIn = patch?.split ?? ctx.destination;
+      // Ce qui va aux haut-parleurs passe à la nouvelle entrée : le câble
+      // lui-même (direct) ou son gain.
+      for (const w of wires.values())
+        if (w.to.id === speakers.id) {
+          const out = w.node ?? w.from.output;
+          out.connect(speakersIn);
+          out.disconnect(was);
+        }
+      if (old !== null) {
+        old.split.disconnect();
+        old.merge.disconnect();
+      }
+    },
+
+    get speakerPatch() {
+      return patch?.map ?? null;
     },
 
     isolate(id) {

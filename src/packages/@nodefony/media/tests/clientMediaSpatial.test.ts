@@ -25,7 +25,8 @@ import {
   distanceGain,
   fromItuAzimuth,
   frontPair,
-  hrtfElevation,
+  sphericalHarmonics,
+  busChannels,
   layoutChannels,
   layoutPreset,
   modeChannels,
@@ -58,6 +59,12 @@ import {
   sine,
 } from "../src/web/testing/signals";
 import { renderChannels, renderScene } from "./offlineRender";
+import {
+  binauralFiltersAt,
+  createBinauralDecoder,
+} from "../src/web/spatial/Binaural";
+import { KU100 } from "../src/web/spatial/ku100";
+import type { IBinauralFilters } from "../src/model/spatial";
 
 vi.setConfig({ testTimeout: 30_000 });
 
@@ -157,7 +164,12 @@ async function placed(
   seconds = 0.3,
 ): Promise<Float32Array[]> {
   const ctx = offline(seconds, mode.mode === "speakers" ? 8 : 2);
-  const s = createSpatializer(ctx, kind, mode, { ...options, position });
+  // Au casque, le décodeur de la tête KU100 (D22) : la sortie est stéréo.
+  const s = createSpatializer(ctx, kind, mode, {
+    ...(mode.mode === "binaural" ? { decoder: KU100 } : {}),
+    ...options,
+    position,
+  });
   player(ctx, noise(0.25, seconds, SR)).connect(s.input);
   s.output.connect(ctx.destination);
   return renderChannels(ctx);
@@ -219,7 +231,7 @@ describe("spatialisation — modèle (pur)", () => {
   });
 
   it("une sortie trop étroite est refusée, sans repli silencieux", () => {
-    expect(modeChannels({ mode: "hrtf" })).toBe(2);
+    expect(modeChannels({ mode: "binaural" })).toBe(2);
     expect(modeChannels(SEVEN_ONE)).toBe(8);
     expect(() => assertChannels(SEVEN_ONE, 8)).not.toThrow();
     expect(() => assertChannels(SEVEN_ONE, 2)).toThrow(SpatialError);
@@ -306,12 +318,60 @@ describe("spatialisation — modèle (pur)", () => {
     expect(stereoPan(135)).toBeCloseTo(stereoPan(45), 12);
   });
 
-  it("distance : gain 1 jusqu'à la référence, puis réf/d ; élévation HRTF bornée à −45°", () => {
+  it("distance : gain 1 jusqu'à la référence, puis réf/d", () => {
     expect(distanceGain(0)).toBe(1);
     expect(distanceGain(1)).toBe(1);
     expect(distanceGain(2)).toBe(0.5);
-    expect(hrtfElevation(-80)).toBe(-45);
-    expect(hrtfElevation(30)).toBe(30);
+  });
+
+  it("harmoniques sphériques AmbiX (D22) : ACN, SN3D, sans Condon-Shortley, azimut de la lib à droite", () => {
+    const y = new Float64Array(16);
+    const az = 50;
+    const el = 20;
+    sphericalHarmonics(3, az, el, y);
+    // Formes closes (Nachbar et al. 2011, tableau des SN3D) ; azimut AmbiX = −azimut de la lib.
+    const a = (-az * Math.PI) / 180;
+    const e = (el * Math.PI) / 180;
+    const ce = Math.cos(e);
+    const se = Math.sin(e);
+    expect(y[0]).toBeCloseTo(1, 12);
+    expect(y[1]).toBeCloseTo(Math.sin(a) * ce, 12);
+    expect(y[2]).toBeCloseTo(se, 12);
+    expect(y[3]).toBeCloseTo(Math.cos(a) * ce, 12);
+    expect(y[4]).toBeCloseTo(
+      (Math.sqrt(3) / 2) * ce * ce * Math.sin(2 * a),
+      12,
+    );
+    expect(y[6]).toBeCloseTo(0.5 * (3 * se * se - 1), 12);
+    expect(y[8]).toBeCloseTo(
+      (Math.sqrt(3) / 2) * ce * ce * Math.cos(2 * a),
+      12,
+    );
+    expect(y[9]).toBeCloseTo(Math.sqrt(5 / 8) * ce ** 3 * Math.sin(3 * a), 12);
+    expect(y[12]).toBeCloseTo(0.5 * se * (5 * se * se - 3), 12);
+    expect(y[15]).toBeCloseTo(Math.sqrt(5 / 8) * ce ** 3 * Math.cos(3 * a), 12);
+    // À droite : Y (ACN 1) vaut −1 (AmbiX compte à gauche).
+    sphericalHarmonics(1, 90, 0, y);
+    expect(y[1]).toBeCloseTo(-1, 12);
+    // SN3D : ∫ Y_i Y_j dΩ = 4π/(2n + 1) δ_ij (grille de 1°).
+    const gram = new Float64Array(256);
+    for (let el2 = -89.5; el2 < 90; el2 += 1)
+      for (let az2 = -179.5; az2 < 180; az2 += 1) {
+        sphericalHarmonics(3, az2, el2, y);
+        const w = Math.cos((el2 * Math.PI) / 180) * (Math.PI / 180) ** 2;
+        for (let i = 0; i < 16; i++)
+          for (let j = 0; j < 16; j++)
+            gram[i * 16 + j] =
+              (gram[i * 16 + j] ?? 0) + w * (y[i] ?? 0) * (y[j] ?? 0);
+      }
+    for (let i = 0; i < 16; i++)
+      for (let j = 0; j < 16; j++) {
+        const n = Math.floor(Math.sqrt(i));
+        expect(gram[i * 16 + j] ?? 0).toBeCloseTo(
+          i === j ? (4 * Math.PI) / (2 * n + 1) : 0,
+          3,
+        );
+      }
   });
 
   it("repère Web Audio : devant = −z, droite = +x, haut = +y", () => {
@@ -430,14 +490,14 @@ describe("spatialisation — politique (D3, D14)", () => {
     const ctx = offline(0.1);
     for (const mode of [
       { mode: "stereo" },
-      { mode: "hrtf" },
+      { mode: "binaural" },
       SEVEN_ONE,
     ] as const)
       expect(() => createSpatializer(ctx, "broadcast", mode)).toThrow(
         MediaPolicyError,
       );
     expect(() =>
-      createSpatializer(ctx, "music", { mode: "hrtf" }),
+      createSpatializer(ctx, "music", { mode: "binaural" }),
     ).not.toThrow();
   });
 
@@ -676,6 +736,7 @@ describe("spatialisation — un glissé de souris (positions plus rapides que le
       const ctx = offline(seconds, mode.mode === "speakers" ? 8 : 2);
       const s = createSpatializer(ctx, "voice", mode, {
         position: { azimuth: -90 },
+        ...(mode.mode === "binaural" ? { decoder: KU100 } : {}),
       });
       player(ctx, sine(440, -20, seconds, SR)).connect(s.input);
       s.output.connect(ctx.destination);
@@ -715,24 +776,21 @@ describe("spatialisation — un glissé de souris (positions plus rapides que le
     });
 
   /*
-   * Au casque, le critère D5 ne se prouve PAS sous Node : le `PannerNode`
-   * HRTF de `node-web-audio-api` change de filtre de tête d'un bloc à l'autre,
-   * sans fondu. Mesuré le 2026-12-10 : un `PannerNode` nu déplacé comme ici
-   * donne une dérivée seconde × 10,5 à × 11,4 de celle du signal (× 1,0
-   * immobile) ; Chrome, lui, fond entre deux filtres. D5 au casque se mesure
-   * donc au banc Chrome. Ici, le TÉMOIN : le glissement de la lib fait au moins
-   * trois fois mieux que le nœud nu, et l'arrivée est juste.
-   * La référence est la crête de chaque oreille : une oreille reçoit PLUS que
-   * la source (filtrage de la tête).
+   * Au casque (D22), un déplacement n'est qu'une rampe de gains de
+   * l'encodeur ambisonique : le critère D5 se prouve sous Node comme sur les
+   * enceintes. Le TÉMOIN reste le `PannerNode` HRTF nu, qui change de filtre
+   * de tête d'un bloc à l'autre sans fondu (mesuré le 2026-12-10 : × 10,5 à
+   * × 11,4). La référence est la crête de chaque oreille : une oreille reçoit
+   * PLUS que la source (filtrage de la tête).
    */
-  it("casque : le glissement fait au moins 3 fois mieux qu'un PannerNode nu ; l'oreille droite finit devant", async () => {
+  it("casque : le glissé ne claque pas (D5, ≤ 1,44), là où un PannerNode nu claque ; l'oreille droite finit devant", async () => {
     const ratio = (ch: Float32Array): number => {
       let peak = 0;
       for (let i = SETTLED; i < ch.length; i++)
         peak = Math.max(peak, Math.abs(ch[i] ?? 0));
       return curve(ch, SETTLED) / sineCurve(peak, 440);
     };
-    const out = await drag({ mode: "hrtf" });
+    const out = await drag({ mode: "binaural" });
     const bare = await renderScene((at) => {
       const ctx = offline(1.2, 2);
       const p = ctx.createPanner();
@@ -750,8 +808,10 @@ describe("spatialisation — un glissé de souris (positions plus rapides que le
         });
       return ctx;
     });
-    for (const c of [0, 1])
+    for (const c of [0, 1]) {
+      expect(ratio(out[c]!)).toBeLessThanOrEqual(1.44);
       expect(ratio(out[c]!) * 3).toBeLessThan(ratio(bare[c]!));
+    }
     const from = Math.round(SR * 1.15);
     expect(db(rmsOf(out[1]!, from) / rmsOf(out[0]!, from))).toBeGreaterThan(3);
   });
@@ -772,15 +832,15 @@ describe("spatialisation — rendu réel, stéréo et casque", () => {
   });
 
   /*
-   * Devant, l'écart entre les oreilles n'est pas nul : le sujet IRC_1003 de
-   * `node-web-audio-api` est un peu asymétrique (mesuré le 2026-12-10 en bruit
-   * blanc : 1,6 dB ; 0,5 dB sur une dent de scie à 300 Hz). D'où 2 dB devant,
-   * contre ≥ 3 dB sur le côté : la direction se lit, pas la précision.
+   * Le décodeur de la tête KU100 (D22) : devant, l'écart entre les oreilles
+   * est celui d'une tête mesurée, faible mais non nul ; 2 dB devant, contre
+   * ≥ 3 dB sur le côté : la direction se lit, pas la précision (celle-ci se
+   * mesure au banc, face à la HRIR mesurée).
    */
   it("HRTF : à ±90°, l'oreille du côté de la source passe de ≥ 3 dB ; devant, ≤ 2 dB", async () => {
     const ears = async (az: number): Promise<number> => {
       const [l = 0, r = 0] = levels(
-        await placed("voice", { mode: "hrtf" }, { azimuth: az }, {}, 0.5),
+        await placed("voice", { mode: "binaural" }, { azimuth: az }, {}, 0.5),
       );
       return db(r / l);
     };
@@ -793,16 +853,22 @@ describe("spatialisation — rendu réel, stéréo et casque", () => {
   });
 
   it("HRTF : une musique au casque n'est pas spatialisée — même rendu qu'en stéréo, sur les deux canaux", async () => {
-    const hrtf = await placed("music", { mode: "hrtf" }, { azimuth: 30 });
+    const binaural = await placed(
+      "music",
+      { mode: "binaural" },
+      { azimuth: 30 },
+    );
     const stereo = await placed("music", { mode: "stereo" }, { azimuth: 30 });
     for (const c of [0, 1])
       expect(
         maxDifference(
-          hrtf[c] ?? new Float32Array(),
+          binaural[c] ?? new Float32Array(),
           stereo[c] ?? new Float32Array(1),
         ),
       ).toBe(0);
-    expect(rmsOf(hrtf[1] ?? new Float32Array(1), SETTLED)).toBeGreaterThan(0.1);
+    expect(rmsOf(binaural[1] ?? new Float32Array(1), SETTLED)).toBeGreaterThan(
+      0.1,
+    );
   });
 });
 
@@ -1071,7 +1137,12 @@ describe("spatialisation — limites du rendu", () => {
       createSpatializer(mono, "voice", { mode: "stereo" }),
     ).not.toThrow();
     expect(() =>
-      createSpatializer(mono, "voice", { mode: "hrtf" }),
+      createSpatializer(
+        mono,
+        "voice",
+        { mode: "binaural" },
+        { decoder: KU100 },
+      ),
     ).not.toThrow();
     expect(faultOf(() => createSpatializer(mono, "voice", FIVE_ONE))).toBe(
       "channels",
@@ -1124,11 +1195,11 @@ describe("spatialisation — limites du rendu", () => {
     expect(db(end / (amplitude / Math.SQRT2))).toBeCloseTo(-20, 1);
   });
 
-  it("casque, élévation ±90° : rendu fini, au zénith les deux oreilles à 3 dB près ; −90° est borné à −45°", async () => {
+  it("casque, élévation ±90° : rendu fini, au zénith comme au nadir les deux oreilles à 3 dB près (D22 : toute la sphère)", async () => {
     for (const elevation of [90, -90]) {
       const out = await placed(
         "voice",
-        { mode: "hrtf" },
+        { mode: "binaural" },
         { azimuth: 0, elevation },
         {},
         0.5,
@@ -1225,4 +1296,244 @@ describe("spatialisation — limites du rendu", () => {
       });
       steady(out, sr);
     });
+});
+
+describe("spatialisation — le rendu binaural (D22)", () => {
+  it("sans décodeur, la sortie est le bus casque : 2 directs muets, puis l'ambisonie (W = la source × la distance)", async () => {
+    const ctx = offline(0.3, 18);
+    const s = createSpatializer(
+      ctx,
+      "voice",
+      { mode: "binaural" },
+      { position: { azimuth: 40, elevation: 10, distance: 2 } },
+    );
+    expect(s.channels).toBe(18);
+    expect(busChannels({ mode: "binaural" })).toBe(18);
+    const src = noise(0.25, 0.3, SR);
+    player(ctx, src).connect(s.input);
+    s.output.connect(ctx.destination);
+    ctx.destination.channelInterpretation = "discrete";
+    const out = await renderChannels(ctx);
+    expect(rmsOf(out[0]!, 0)).toBe(0);
+    expect(rmsOf(out[1]!, 0)).toBe(0);
+    const y = new Float64Array(16);
+    sphericalHarmonics(3, 40, 10, y);
+    for (let k = 0; k < 16; k++)
+      for (let i = 0; i < out[2]!.length; i += 997)
+        expect(out[2 + k]![i] ?? 0).toBeCloseTo(
+          (src[i] ?? 0) * (y[k] ?? 0) * 0.5,
+          5,
+        );
+  });
+
+  it("le graphe rend ce que dit le calcul : une impulsion placée donne Σ y_k · filtre_k, à chaque oreille", async () => {
+    for (const [azimuth, elevation] of [
+      [0, 0],
+      [-70, 0],
+      [135, 30],
+      [10, -60],
+    ] as const) {
+      const ctx = offline(0.05, 2);
+      const s = createSpatializer(
+        ctx,
+        "voice",
+        { mode: "binaural" },
+        { decoder: KU100, position: { azimuth, elevation } },
+      );
+      const imp = new Float32Array(Math.round(0.05 * SR));
+      imp[0] = 1;
+      player(ctx, imp).connect(s.input);
+      s.output.connect(ctx.destination);
+      const out = await renderChannels(ctx);
+      const y = new Float64Array(16);
+      sphericalHarmonics(3, azimuth, elevation, y);
+      let peak = 0;
+      let err = 0;
+      for (const [c, filters] of [
+        [0, KU100.left],
+        [1, KU100.right],
+      ] as const)
+        for (let i = 0; i < 256; i++) {
+          let want = 0;
+          for (let k = 0; k < 16; k++)
+            want += (y[k] ?? 0) * (filters[k]?.[i] ?? 0);
+          peak = Math.max(peak, Math.abs(want));
+          err = Math.max(err, Math.abs((out[c]![i] ?? 0) - want));
+        }
+      expect(err / peak).toBeLessThan(1e-5);
+    }
+  });
+
+  it("à 44,1 kHz : les filtres sont rééchantillonnés une fois (même objet ensuite), le rendu est fini", async () => {
+    const a = binauralFiltersAt(KU100, 44_100);
+    expect(binauralFiltersAt(KU100, 44_100)).toBe(a);
+    expect(binauralFiltersAt(KU100, 48_000)).toBe(KU100);
+    expect(a.left[0]?.length).toBe(236);
+    const ctx = new OfflineAudioContext(2, 4410, 44_100);
+    const d = createBinauralDecoder(ctx as unknown as BaseAudioContext, KU100);
+    d.output.connect(ctx.destination);
+    const b = await ctx.startRendering();
+    expect(b.getChannelData(0).every(Number.isFinite)).toBe(true);
+  });
+
+  it("un jeu de filtres mal formé est refusé (`SpatialError` `option`), sans repli", () => {
+    const ctx = offline(0.05, 2);
+    // Un appelant JavaScript (ou des données lues d'un fichier) passe ce que
+    // le type interdit : l'ordre 4 n'est pas un `1 | 2 | 3`.
+    const bad: IBinauralFilters[] = [
+      { ...KU100, order: 4 } as unknown as IBinauralFilters,
+      { ...KU100, left: KU100.left.slice(0, 9) },
+      { ...KU100, rate: 0 },
+      { ...KU100, right: [...KU100.right.slice(1), new Float32Array(3)] },
+    ];
+    for (const f of bad) {
+      let fault = "";
+      try {
+        createSpatializer(ctx, "voice", { mode: "binaural" }, { decoder: f });
+      } catch (e) {
+        if (e instanceof SpatialError) fault = e.fault;
+      }
+      expect(fault).toBe("option");
+    }
+  });
+});
+
+describe("spatialisation — le rendu binaural (D22), relecture de Fable", () => {
+  it("I-2 : une disposition d'enceintes à 18 canaux n'est jamais décodée, même avec `decoder`", () => {
+    const ctx = offline(0.05, 18);
+    const layout = Array.from({ length: 18 }, (_, i) => ({
+      channel: i,
+      azimuth: -170 + i * 20,
+      label: `E${i}`,
+    }));
+    const s = createSpatializer(
+      ctx,
+      "voice",
+      { mode: "speakers", layout },
+      { decoder: KU100 },
+    );
+    expect(s.channels).toBe(18);
+    expect(s.output.channelCount).not.toBe(2);
+  });
+
+  it("un décodeur d'ordre 1 ou 2 ne lit que les (N + 1)² premiers canaux : Σ y_k · filtre_k, k < (N + 1)²", async () => {
+    for (const order of [1, 2] as const) {
+      const k = (order + 1) ** 2;
+      const low: IBinauralFilters = {
+        order,
+        rate: KU100.rate,
+        left: KU100.left.slice(0, k),
+        right: KU100.right.slice(0, k),
+      };
+      const ctx = offline(0.05, 2);
+      const s = createSpatializer(
+        ctx,
+        "voice",
+        { mode: "binaural" },
+        { decoder: low, position: { azimuth: 135, elevation: 30 } },
+      );
+      const imp = new Float32Array(Math.round(0.05 * SR));
+      imp[0] = 1;
+      player(ctx, imp).connect(s.input);
+      s.output.connect(ctx.destination);
+      const out = await renderChannels(ctx);
+      const y = new Float64Array(16);
+      sphericalHarmonics(3, 135, 30, y);
+      let top = 0;
+      let err = 0;
+      for (const [c, filters] of [
+        [0, low.left],
+        [1, low.right],
+      ] as const)
+        for (let i = 0; i < 256; i++) {
+          let want = 0;
+          for (let h = 0; h < k; h++)
+            want += (y[h] ?? 0) * (filters[h]?.[i] ?? 0);
+          top = Math.max(top, Math.abs(want));
+          err = Math.max(err, Math.abs((out[c]![i] ?? 0) - want));
+        }
+      expect(err / top).toBeLessThan(1e-5);
+    }
+  });
+
+  it("I-5 : rééchantillonnés à 44,1 et 96 kHz, les oreilles décodées gardent leur réponse (tiers d'octave ≤ 0,05 dB, 50 Hz – 16 kHz)", () => {
+    // Le critère du choix 4 de D22 : la réponse de l'OREILLE (Σ y_k · filtre_k)
+    // par tiers d'octave, sur une grille de directions. Point par point, un
+    // garde-fou plus large au-dessus de −20 dB : le rééchantillonnage garde
+    // le filtre causal et aligné (le même retard à toute fréquence), il perd
+    // donc l'oscillation de l'interpolation avant t = 0 — la tête des filtres
+    // est à −38 dB (mesuré : 0,08 dB au pire point à 96 kHz ; 0,002 dB en
+    // la gardant, au prix de 0,33 ms de retard en plus hors 48 kHz).
+    const power = (h: Float64Array, rate: number, f: number): number => {
+      let re = 0;
+      let im = 0;
+      const w = (2 * Math.PI * f) / rate;
+      for (let i = 0; i < h.length; i++) {
+        re += (h[i] ?? 0) * Math.cos(w * i);
+        im -= (h[i] ?? 0) * Math.sin(w * i);
+      }
+      return re * re + im * im;
+    };
+    // Tiers d'octave (CEI 61260-1, base 10), de 50 Hz à 16 kHz.
+    const centres: number[] = [];
+    for (let n = -13; n <= 12; n++) centres.push(1000 * 10 ** (n / 10));
+    const band = (h: Float64Array, rate: number, fc: number): number => {
+      const lo = fc * 10 ** -0.05;
+      const ratio = 10 ** 0.1;
+      let e = 0;
+      for (let i = 0; i < 12; i++)
+        e += power(h, rate, lo * ratio ** ((i + 0.5) / 12));
+      return e;
+    };
+    const y = new Float64Array(16);
+    const ear = (
+      filters: readonly Float32Array[],
+      azimuth: number,
+      elevation: number,
+    ): Float64Array => {
+      sphericalHarmonics(3, azimuth, elevation, y);
+      const n = filters[0]?.length ?? 0;
+      const o = new Float64Array(n);
+      for (let k = 0; k < 16; k++) {
+        const h = filters[k];
+        const g = y[k] ?? 0;
+        if (h !== undefined)
+          for (let i = 0; i < n; i++) o[i] += g * (h[i] ?? 0);
+      }
+      return o;
+    };
+    for (const rate of [44_100, 96_000]) {
+      const at = binauralFiltersAt(KU100, rate);
+      let bands = 0;
+      let points = 0;
+      for (let elevation = -45; elevation <= 45; elevation += 45)
+        for (let azimuth = -180; azimuth < 180; azimuth += 45)
+          for (const [a, b] of [
+            [KU100.left, at.left],
+            [KU100.right, at.right],
+          ] as const) {
+            const h = ear(a, azimuth, elevation);
+            const g = ear(b, azimuth, elevation);
+            let top = 0;
+            for (const f of centres)
+              top = Math.max(top, power(h, KU100.rate, f));
+            for (const f of centres) {
+              bands = Math.max(
+                bands,
+                Math.abs(
+                  10 * Math.log10(band(g, rate, f) / band(h, KU100.rate, f)),
+                ),
+              );
+              const want = power(h, KU100.rate, f);
+              if (want > top * 0.01)
+                points = Math.max(
+                  points,
+                  Math.abs(10 * Math.log10(power(g, rate, f) / want)),
+                );
+            }
+          }
+      expect(bands).toBeLessThan(0.05);
+      expect(points).toBeLessThan(0.1);
+    }
+  });
 });

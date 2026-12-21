@@ -108,6 +108,8 @@ export interface IFrameWatch {
   /** D'où viennent les images en ce moment. */
   readonly via: "display" | "stream" | null;
   stop(): void;
+  /** L'image montrée maintenant, même déjà donnée (`display` seulement ; datée de maintenant). */
+  refresh?(): void;
 }
 
 /**
@@ -325,6 +327,18 @@ export function watchFrames(
     get via() {
       return via;
     },
+    refresh() {
+      if (stopped || via !== "display" || !isVideo(el)) return;
+      if (el.readyState < 2 || (wants !== undefined && !wants())) return;
+      let frame: VideoFrame;
+      try {
+        frame = new VideoFrame(el, frameInit(el));
+      } catch {
+        return;
+      }
+      // Sans instant de média : le destinataire la date de maintenant.
+      onFrame(frame, performance.now(), NaN, NaN);
+    },
     stop() {
       if (stopped) return;
       stopped = true;
@@ -392,7 +406,10 @@ export interface IFrameFeed {
   readonly width: number;
   readonly height: number;
   /** S'abonne aux images ; rend de quoi se désabonner. */
-  subscribe(listener: (frame: VideoFrame, at: number) => void): () => void;
+  subscribe(
+    listener: (frame: VideoFrame, at: number) => void,
+    options?: IFeedOptions,
+  ): () => void;
   /**
    * Les images envoyées DROIT au fil qui tient l'autre bout de `port` (un
    * Worker d'encodage), sans passer par la page : moins de latence, et le
@@ -402,7 +419,19 @@ export interface IFrameFeed {
    * horloge que deux fils partagent. Rend de quoi arrêter. Absent : la
    * source ne sait faire que `subscribe`.
    */
-  pipe?(port: MessagePort): () => void;
+  pipe?(port: MessagePort, options?: IFeedOptions): () => void;
+}
+
+/** Ce qu'un lecteur d'un flux d'images en veut. */
+export interface IFeedOptions {
+  /**
+   * Les images RÉPÉTÉES (une case sans image neuve comblée par la dernière,
+   * ADR D18) : faux par défaut — un enregistreur n'en a pas besoin, la durée
+   * de l'image précédente s'allonge d'elle-même (`trun`, ISO/IEC 14496-12),
+   * sans rien encoder ni envoyer. Vrai : une sortie à cadence fixe (un bus
+   * vidéo, un fichier à cadence constante).
+   */
+  readonly repeats?: boolean;
 }
 
 /** Images envoyées par un canal sans accusé de réception, au plus. */

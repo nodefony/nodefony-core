@@ -38,7 +38,7 @@ export interface ISpeaker {
  */
 export type ListeningMode =
   | { readonly mode: "stereo" }
-  | { readonly mode: "hrtf" }
+  | { readonly mode: "binaural" }
   | {
       readonly mode: "speakers";
       readonly layout: SpeakerLayoutName | readonly ISpeaker[];
@@ -56,8 +56,38 @@ export interface ISourcePosition {
 
 /** Distance de référence, en m : à cette distance (et en deçà), gain 1. */
 export const REFERENCE_DISTANCE_M = 1;
-/** Plus basse élévation que rend la base HRTF des navigateurs (IRCAM : −45°). */
-export const HRTF_MIN_ELEVATION = -45;
+/**
+ * Ordre de l'ambisonie du mode casque (ADR D22) : 3, soit (3 + 1)² = 16
+ * canaux, au format AmbiX — ordre ACN, normalisation SN3D, sans phase de
+ * Condon-Shortley (Nachbar, Zotter, Deleflie, Sontacchi, « AmbiX – A
+ * Suggested Ambisonics Format », Ambisonics Symposium 2011).
+ */
+export const AMBISONIC_ORDER = 3;
+/**
+ * Un décodeur binaural FIXE (D22) : pour chaque canal ambisonique (ACN,
+ * SN3D) un filtre par oreille, que le moteur convolue (`ConvolverNode`). Des
+ * données seules : celles de la tête KU100 vivent dans
+ * `media/web/spatial/ku100` ; tout autre jeu de même forme les remplace.
+ */
+export interface IBinauralFilters {
+  /**
+   * Ordre ambisonique du décodeur : (N + 1)² filtres par oreille. L'encodeur,
+   * lui, est toujours d'ordre {@link AMBISONIC_ORDER} ; un décodeur d'ordre
+   * plus bas ne lit que les premiers canaux du bus.
+   */
+  readonly order: 1 | 2 | 3;
+  /** Fréquence des filtres, en Hz ; un contexte à une autre fréquence les rééchantillonne. */
+  readonly rate: number;
+  /** Oreille gauche, un filtre par canal ACN (tous de même longueur). */
+  readonly left: readonly Float32Array[];
+  /** Oreille droite, idem. */
+  readonly right: readonly Float32Array[];
+}
+/** Canaux directs du bus casque, devant les canaux ambisoniques : une stéréo non placée. */
+export const HEADPHONE_DIRECT = 2;
+/** Canaux du bus casque (D22) : 2 directs, puis les 16 de l'ambisonie. */
+export const HEADPHONE_BUS_CHANNELS =
+  HEADPHONE_DIRECT + (AMBISONIC_ORDER + 1) ** 2;
 /**
  * Largeur par défaut d'une tranche STÉRÉO placée, en degrés : ses deux canaux
  * sont posés à `azimut ± largeur/2` — 60°, l'ouverture de la paire avant.
@@ -146,6 +176,19 @@ export const isPlaneSpeaker = (s: ISpeaker): boolean =>
   !s.lfe && !(Math.abs(s.elevation ?? 0) >= HEIGHT_ELEVATION);
 
 /**
+ * Le canal CENTRAL d'une disposition (au plan, à 0°), `-1` sans centre : le
+ * canal du dialogue d'une source multicanale (ADR D21, point 9).
+ */
+export function centreChannel(
+  layout: SpeakerLayoutName | readonly ISpeaker[],
+): number {
+  for (const s of resolveLayout(layout))
+    if (isPlaneSpeaker(s) && normalizeAzimuth(s.azimuth) === 0)
+      return s.channel;
+  return -1;
+}
+
+/**
  * Les enceintes d'une disposition, vérifiées : canaux entiers dans 0 … 31 et
  * uniques, azimuts finis, au moins une enceinte de placement, deux enceintes
  * de placement jamais au même azimut (le VBAP n'aurait plus de solution).
@@ -190,6 +233,14 @@ export function layoutChannels(
 /** Nombre de canaux de sortie d'un mode : 2 en stéréo et au casque. */
 export function modeChannels(mode: ListeningMode): number {
   return mode.mode === "speakers" ? layoutChannels(mode.layout) : 2;
+}
+
+/**
+ * Nombre de canaux des bus d'un mode : ceux de la sortie, sauf au casque —
+ * {@link HEADPHONE_BUS_CHANNELS}, décodés une fois à la sortie (D22).
+ */
+export function busChannels(mode: ListeningMode): number {
+  return mode.mode === "binaural" ? HEADPHONE_BUS_CHANNELS : modeChannels(mode);
 }
 
 /**
@@ -296,9 +347,74 @@ export function distanceGain(
   return reference / distance;
 }
 
-/** Élévation que rend le mode casque : bornée à la base HRTF (−45° … +90°). */
-export function hrtfElevation(elevation: number): number {
-  return bounded(elevation, HRTF_MIN_ELEVATION, 90, 0);
+/**
+ * Les normalisations SN3D jusqu'à l'ordre {@link AMBISONIC_ORDER}, rangées à
+ * `n² + n + m` (`m ≥ 0`) : √((2 − δ_m) (n − m)! / (n + m)!). Calculées une
+ * fois au chargement : le chemin chaud ne les refait pas.
+ */
+const SN3D = new Float64Array((AMBISONIC_ORDER + 1) ** 2);
+for (let n = 0; n <= AMBISONIC_ORDER; n++)
+  for (let m = 0; m <= n; m++) {
+    let ratio = 1;
+    for (let i = n - m + 1; i <= n + m; i++) ratio /= i;
+    SN3D[n * n + n + m] = Math.sqrt((m === 0 ? 1 : 2) * ratio);
+  }
+
+/**
+ * Les harmoniques sphériques réelles d'une direction de la LIB (degrés,
+ * azimut positif à droite), jusqu'à l'ordre `order` (borné à
+ * {@link AMBISONIC_ORDER}), au format AmbiX (ACN, SN3D, sans Condon-Shortley) :
+ * `out[n² + n + m]`, les `m < 0` en sinus. Récurrence des fonctions de
+ * Legendre associées, et des multiples de l'azimut (quatre appels
+ * trigonométriques en tout) ; rien d'alloué (chemin chaud de l'encodeur).
+ * Aux pôles (±90°), `cos` vaut exactement 0 : aucune courbe de gains à
+ * 10⁻¹⁷ n'est programmée pour rien.
+ */
+export function sphericalHarmonics(
+  order: number,
+  azimuth: number,
+  elevation: number,
+  out: Float32Array | Float64Array,
+): void {
+  const top = Math.min(order, AMBISONIC_ORDER);
+  // AmbiX compte l'azimut positif à GAUCHE.
+  const a = -azimuth * RAD;
+  const c1 = Math.cos(a);
+  const s1 = Math.sin(a);
+  const x = Math.sin(elevation * RAD);
+  const c =
+    elevation === 90 || elevation === -90 ? 0 : Math.cos(elevation * RAD);
+  // cos(m·a), sin(m·a) ; P_m^m sans Condon-Shortley.
+  let cm = 1;
+  let sm = 0;
+  let pmm = 1;
+  for (let m = 0; m <= top; m++) {
+    if (m > 0) {
+      pmm *= (2 * m - 1) * c;
+      const t = cm * c1 - sm * s1;
+      sm = sm * c1 + cm * s1;
+      cm = t;
+    }
+    let prev = 0;
+    let cur = pmm;
+    for (let n = m; n <= top; n++) {
+      let p = pmm;
+      if (n === m + 1) p = x * (2 * m + 1) * pmm;
+      else if (n > m + 1)
+        p = ((2 * n - 1) * x * cur - (n + m - 1) * prev) / (n - m);
+      if (n > m) {
+        prev = cur;
+        cur = p;
+      }
+      const at = n * n + n;
+      const v = (SN3D[at + m] ?? 0) * p;
+      if (m === 0) out[at] = v;
+      else {
+        out[at + m] = v * cm;
+        out[at - m] = v * sm;
+      }
+    }
+  }
 }
 
 /** Les enceintes de placement (ni LFE, ni en hauteur), triées par azimut croissant. */
@@ -550,12 +666,28 @@ export interface IMatrixOptions {
   lowpassHz?: number;
 }
 
+/**
+ * Une source multicanale au casque (ADR D21, point 5) : `virtual`, chaque
+ * canal encodé à l'angle de son enceinte puis rendu par le décodeur binaural
+ * (D22 ; le défaut, décidé par l'auteur) ;
+ * `downmix`, la descente stéréo (`downmixMatrix`), sans filtre de tête.
+ */
+export type HeadphonesRender = "virtual" | "downmix";
+
 /** Ce que la console dit d'une tranche au placement, pour choisir son étage. */
 export interface IPlacementSpec {
   /** Canaux de la source : 1 (déclarée mono) ou 2. */
   readonly channels: 1 | 2;
+  /**
+   * Disposition NOMMÉE de la source (D21) : chaque canal garde son rôle, et
+   * `channels` ne joue plus. Sa place n'est qu'une ROTATION de toute la
+   * scène (l'azimut ; ni hauteur ni distance).
+   */
+  readonly layout?: SpeakerLayoutName | undefined;
   /** Sa place (`null` : jamais placée). */
   readonly position: ISourcePosition | null;
+  /** Au casque, une source multicanale (D21, point 5) : enceintes virtuelles (défaut) ou la descente stéréo. */
+  readonly headphones?: HeadphonesRender | undefined;
   /** Sa diffusion (`null` : aucune ; prime sur la place). */
   readonly diffusion: Diffusion | null;
   readonly matrix?: IMatrixOptions | undefined;
@@ -564,12 +696,22 @@ export interface IPlacementSpec {
 /**
  * Le nom de l'étage de placement d'une tranche ; deux noms égaux : même
  * étage, il suffit de le déplacer. `""` : aucun nœud ; `pan` : la place en
- * balance ; `route` : une stéréo menée à la paire stéréo du mode ; `hrtf`,
+ * balance ; `route` : une stéréo menée à la paire stéréo du mode ; `binaural`,
  * `place` : la place rendue (casque, enceintes) ; une diffusion suivie de
- * ses réglages en JSON.
+ * ses réglages en JSON ; une source multicanale (D21) : `discrete`, sa
+ * matrice fixe ({@link discreteRoute}), `rotate` (enceintes) et `virtual`
+ * (casque), sa scène qui tourne.
  */
 export type StageShape =
-  "" | "pan" | "route" | "hrtf" | "place" | `${Diffusion}${string}`;
+  | ""
+  | "pan"
+  | "route"
+  | "binaural"
+  | "place"
+  | "discrete"
+  | "rotate"
+  | "virtual"
+  | `${Diffusion}${string}`;
 
 /** Les réglages de `matrix`, résolus (défauts posés) et vérifiés. */
 export interface IMatrixSettings {
@@ -714,6 +856,103 @@ export function downmixMatrix(
     }
   }
   return out;
+}
+
+/**
+ * Où va une source MULTICANALE (disposition nommée) dans un mode d'écoute
+ * (ADR D21, point 5), préparé une fois : la matrice de ses canaux
+ * principaux (hors LFE) vers les canaux de sortie, et le sort de son LFE.
+ */
+export interface IDiscreteRoute {
+  /** Canaux de la source (6 en 5.1, 8 en 7.1). */
+  readonly inputs: number;
+  /** Canaux de sortie du mode (2 en stéréo et au casque). */
+  readonly outputs: number;
+  /** Les canaux principaux de la source (hors LFE), dans l'ordre des canaux. */
+  readonly mains: readonly number[];
+  /** Les canaux de sortie qu'ils nourrissent : enceintes de placement, ou G et D. */
+  readonly targets: readonly number[];
+  /** Le LFE de la source (−1 : aucun). */
+  readonly lfe: number;
+  /** Où il arrive : le LFE du mode, ou −1 (omis : pas de LFE, stéréo, casque). */
+  readonly lfeTo: number;
+  /** La rotation entre-t-elle dans les gains ? (Enceintes seulement.) */
+  readonly turns: boolean;
+  /**
+   * Les gains d'une rotation (degrés, ajoutés à l'azimut de chaque canal
+   * principal), écrits dans `out` : `out[i × targets.length + j]` est le gain
+   * de `mains[i]` vers `targets[j]`. Rien d'alloué : le chemin d'un glissé.
+   */
+  gains(rotation: number, out: Float64Array): Float64Array;
+}
+
+/**
+ * La matrice d'une source multicanale vers un mode (D21, point 5) :
+ *  - enceintes : chaque canal principal est un point à son azimut nominal
+ *    (plus la rotation), posé par VBAP ({@link vbapPanner}) sur les
+ *    enceintes du mode ; même disposition, sans rotation : l'identité, à
+ *    l'arrondi près (la console n'y pose alors aucun nœud). Le LFE va au LFE
+ *    du mode, ou est omis s'il n'y en a pas [A] ;
+ *  - stéréo et casque : le repli {@link downmixMatrix} (ITU-R BS.775-3,
+ *    tableau 2 ; Web Audio §4.5 pour le 5.1), LFE omis ; la rotation n'y
+ *    joue pas (« sans effet en stéréo », D21 point 10).
+ */
+export function discreteRoute(
+  source: SpeakerLayoutName,
+  mode: ListeningMode,
+): IDiscreteRoute {
+  const speakers = SPEAKER_LAYOUTS[source];
+  const inputs = layoutChannels(source);
+  const mains = speakers.filter((s) => !s.lfe).map((s) => s.channel);
+  const lfe = speakers.find((s) => s.lfe)?.channel ?? -1;
+  if (mode.mode !== "speakers") {
+    const down = downmixMatrix(source);
+    const targets = [0, 1] as const;
+    return {
+      inputs,
+      outputs: 2,
+      mains,
+      targets,
+      lfe,
+      lfeTo: -1,
+      turns: false,
+      gains(_rotation, out) {
+        for (let i = 0; i < mains.length; i++) {
+          const c = mains[i] ?? 0;
+          out[2 * i] = down[c] ?? 0;
+          out[2 * i + 1] = down[inputs + c] ?? 0;
+        }
+        return out;
+      },
+    };
+  }
+  const layout = resolveLayout(mode.layout);
+  const outputs = layoutChannels(mode.layout);
+  const targets = layout.filter(isPlaneSpeaker).map((s) => s.channel);
+  const azimuths = Float64Array.from(
+    mains,
+    (c) => speakers.find((s) => s.channel === c)?.azimuth ?? 0,
+  );
+  const pan = vbapPanner(mode.layout);
+  const scratch = new Float64Array(outputs);
+  return {
+    inputs,
+    outputs,
+    mains,
+    targets,
+    lfe,
+    lfeTo: layout.find((s) => s.lfe)?.channel ?? -1,
+    turns: true,
+    gains(rotation, out) {
+      const t = targets.length;
+      for (let i = 0; i < mains.length; i++) {
+        pan((azimuths[i] ?? 0) + rotation, scratch);
+        for (let j = 0; j < t; j++)
+          out[i * t + j] = scratch[targets[j] ?? 0] ?? 0;
+      }
+      return out;
+    },
+  };
 }
 
 /** Poids d'un canal surround dans l'intensité perçue : +1,5 dB (ITU-R BS.1770-4). */

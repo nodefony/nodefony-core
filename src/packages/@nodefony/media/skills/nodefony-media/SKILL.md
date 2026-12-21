@@ -1,7 +1,7 @@
 ---
 name: nodefony-media
 metadata:
-  version: 0.22.0
+  version: 0.27.0
 description: >
   Son, image et conteneurs d'une application Nodefony, au navigateur et au serveur, par
   `nodefony/media` plutôt qu'hls.js, un AudioContext ou un MP4 écrits à la main : lecteur
@@ -12,7 +12,7 @@ description: >
   prouve. À charger AVANT de brancher un son, un lecteur ou une piste, ou de servir une vidéo.
   Déclencheurs : "pas de son", "son muet", "vumètre", "LUFS", "langue audio", "console de mixage",
   "mix-minus", "ducking", "lecteur vidéo", "nodefony-player", "hls.js", "servir du HLS", "la vidéo
-  ne se lit pas", "zap lent", "PAFF", "AudioContext", "spatialisation", "HRTF", "5.1", "7.1",
+  ne se lit pas", "zap lent", "PAFF", "AudioContext", "spatialisation", "binaural", "HRTF", "5.1", "7.1",
   "fichier MP4", "conteneur MP4", "sous-titres", "codec audio", "WebCodecs".
 ---
 
@@ -59,26 +59,33 @@ description: >
 | des sous-titres : les montrer, les écrire          | § 6 « Lire » (sous-titres), puis `references/api.md` « Les sous-titres »                                   |
 | un chiffre de performance à annoncer               | [`references/mesures.md`](references/mesures.md) avant de mesurer quoi que ce soit                         |
 
-## 2. Seize entrées, deux natures
+## 2. Vingt-trois entrées, deux natures
 
-| Entrée                              | Nature                                     | Contient                                                                                                                                                                                                                                                              |
-| ----------------------------------- | ------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `nodefony/media`                    | **isomorphe** — Node ET navigateur, 0 DOM  | types, unités, loi des faders, politique par `kind`, LUFS, pistes et langues, rendus HLS, programmes                                                                                                                                                                  |
-| `nodefony/media/format`             | **isomorphe** — des octets, 0 DOM, 0 Node  | manifestes HLS, paquets MPEG-TS et segment d'entrée, en-têtes H.264, détection et réassemblage PAFF                                                                                                                                                                   |
-| `nodefony/media/format/core`        | **isomorphe** — des octets, 0 DOM, 0 Node  | le socle des conteneurs : contrat (`IByteSource`, `IDemuxer`, `IMuxer`, pistes, échantillons), `FormatError`, bornes, chaînes de codec                                                                                                                                |
-| `nodefony/media/format/mp4/demux`   | **isomorphe** — des octets, 0 DOM, 0 Node  | `Mp4Demuxer` : les pistes d'un MP4 (progressif ou fragmenté), leurs échantillons compressés et la configuration WebCodecs de chacune                                                                                                                                  |
-| `nodefony/media/format/mp4/mux`     | **isomorphe** — des octets, 0 DOM, 0 Node  | `Mp4Muxer` : un MP4 fragmenté, audio, vidéo et métadonnées horodatées, tout codec de sa table ; en fichier ou en segments fermés (`ISegmentSink`, D17)                                                                                                                |
-| `nodefony/media/record`             | **isomorphe** — ECMAScript + Fetch, 0 Node | `segmentRecorder` : segments et manifeste HLS `EVENT` déposés sur un support (`IRecordingTarget`), file bornée, reprise ; `httpTarget` (`PUT`)                                                                                                                        |
-| `nodefony/media/server`             | **isomorphe** — ECMAScript + Fetch, 0 Node | `createHlsAssistant`, `openTsVod` : une VOD HLS tirée d'un TS ; `createHlsLiveRelay` : le direct d'un encodeur, au contrat du lecteur                                                                                                                                 |
-| `nodefony/media/web`                | **navigateur seul** (Web Audio)            | session, moteur, graphe, console, points de mesure, son du lecteur, vumètres, `MediaService`                                                                                                                                                                          |
-| `nodefony/media/web/video`          | **navigateur seul** (WebGL)                | désentrelacement `bwdif` sur le GPU                                                                                                                                                                                                                                   |
-| `nodefony/media/web/spatial`        | **navigateur** (Web Audio), géométrie pure | placer une source au casque (HRTF), en stéréo ou sur 5.1/7.1 (VBAP) ; diffuser une stéréo sur un ampli multicanal ; refus codés                                                                                                                                       |
-| `nodefony/media/web/spatial/ui`     | **navigateur** (canvas 2D), géométrie pure | la fenêtre de placement : peintre (tête, enceintes, palets) et gestes (glisser, double-clic, clavier réglable, ARIA), sans framework                                                                                                                                  |
-| `nodefony/media/web/player`         | **navigateur seul** (MSE ou HLS natif)     | `createPlayer` : HLS (hls.js à la demande, ou natif) ou fichier, relances, chien de garde, pistes, sous-titres, différé, `probePaff`                                                                                                                                  |
-| `nodefony/media/web/player/element` | **navigateur seul** (Custom Elements)      | `defineNodefonyPlayer()` : `<nodefony-player>`, au contrat `HTMLVideoElement`, clavier et télécommande                                                                                                                                                                |
-| `nodefony/media/web/capture`        | **navigateur seul** (WebCodecs)            | `createMp4Capture` : son d'un nœud, image d'une `<video>` ou d'un canvas, sous-titres tapés, en UN MP4 (AAC, Opus en repli ; H.264) ; `fileSystemSink`, `memorySink`                                                                                                  |
-| `nodefony/media/web/container`      | **navigateur seul** (WebCodecs)            | `openContainerSource` : chaque piste audio d'un MP4 en `AudioNode` pour `addStrip` ; un compteur commun (0 trame d'écart), saut exact, rééchantillonnage ; `openLiveAudio` : le son d'un direct MSE décodé et calé sur l'image (Safari, où l'élément rend du silence) |
-| `nodefony/media/testing`            | **isomorphe** — pour les tests             | signaux de référence déterministes (sinus, bruit) et mesures de saut, pour tester TA chaîne de son                                                                                                                                                                    |
+| Entrée                                  | Nature                                     | Contient                                                                                                                                                                                                                          |
+| --------------------------------------- | ------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `nodefony/media`                        | **isomorphe** — Node ET navigateur, 0 DOM  | types, unités, loi des faders, politique par `kind`, LUFS, pistes et langues, rendus HLS, programmes                                                                                                                              |
+| `nodefony/media/format`                 | **isomorphe** — des octets, 0 DOM, 0 Node  | manifestes HLS, paquets MPEG-TS et segment d'entrée, en-têtes H.264, détection et réassemblage PAFF                                                                                                                               |
+| `nodefony/media/format/core`            | **isomorphe** — des octets, 0 DOM, 0 Node  | le socle des conteneurs : contrat (`IByteSource`, `IDemuxer`, `IMuxer`, pistes, échantillons), `FormatError`, bornes, chaînes de codec                                                                                            |
+| `nodefony/media/format/mp4/demux`       | **isomorphe** — des octets, 0 DOM, 0 Node  | `Mp4Demuxer` : les pistes d'un MP4 (progressif ou fragmenté), leurs échantillons compressés et la configuration WebCodecs de chacune                                                                                              |
+| `nodefony/media/format/mp4/mux`         | **isomorphe** — des octets, 0 DOM, 0 Node  | `Mp4Muxer` : un MP4 fragmenté, audio, vidéo et métadonnées horodatées, tout codec de sa table ; en fichier ou en segments fermés (`ISegmentSink`, D17)                                                                            |
+| `nodefony/media/record`                 | **isomorphe** — ECMAScript + Fetch, 0 Node | `segmentRecorder` : segments et manifeste HLS `EVENT` déposés sur un support (`IRecordingTarget`), file bornée, reprise ; `httpTarget` (`PUT`)                                                                                    |
+| `nodefony/media/server`                 | **isomorphe** — ECMAScript + Fetch, 0 Node | `createHlsAssistant`, `openTsVod` : une VOD HLS tirée d'un TS ; `createHlsLiveRelay` : le direct d'un encodeur, au contrat du lecteur                                                                                             |
+| `nodefony/media/web`                    | **navigateur seul** (Web Audio)            | session, moteur, graphe, console, points de mesure, son du lecteur, vumètres, `MediaService`                                                                                                                                      |
+| `nodefony/media/web/video`              | **navigateur seul** (WebGL)                | désentrelacement `bwdif` sur le GPU                                                                                                                                                                                               |
+| `nodefony/media/web/spatial`            | **navigateur** (Web Audio), géométrie pure | placer une source au casque (binaural : ambisonie d'ordre 3 et un décodeur), en stéréo ou sur 5.1/7.1 (VBAP) ; diffuser une stéréo sur un ampli multicanal ; refus codés                                                          |
+| `nodefony/media/web/spatial/ku100`      | **isomorphe** — des données                | `KU100` : le décodeur binaural de la tête KU100 (16 filtres par oreille, dérivés de SADIE II), à charger à la demande                                                                                                             |
+| `nodefony/media/web/spatial/ui`         | **navigateur** (canvas 2D), géométrie pure | la fenêtre de placement : peintre (tête, enceintes, palets) et gestes (glisser, double-clic, clavier réglable, ARIA), sans framework                                                                                              |
+| `nodefony/media/web/player`             | **navigateur seul** (MSE ou HLS natif)     | `createPlayer` : HLS (hls.js à la demande, ou natif) ou fichier, relances, chien de garde, pistes, sous-titres, différé, `probePaff`                                                                                              |
+| `nodefony/media/web/player/element`     | **navigateur seul** (Custom Elements)      | `defineNodefonyPlayer()` : `<nodefony-player>`, au contrat `HTMLVideoElement`, clavier et télécommande                                                                                                                            |
+| `nodefony/media/web/capture`            | **navigateur seul** (WebCodecs)            | `createMp4Capture` : son d'un nœud, image d'une `<video>` ou d'un canvas, sous-titres tapés, en UN MP4 (AAC, Opus en repli ; H.264) ; `fileSystemSink`, `memorySink`                                                              |
+| `nodefony/media/web/container`          | **navigateur seul** (WebCodecs)            | `openContainerSource` : chaque piste audio d'un MP4 en `AudioNode` pour `addStrip`, et son image (`video: true`) sur l'horloge de son son pour le mélangeur ; un compteur commun (0 trame d'écart), saut exact, rééchantillonnage |
+| `nodefony/media/web/container/live`     | **navigateur seul** (WebCodecs, MSE)       | `openLiveAudio` : le son d'un direct MSE décodé et calé sur l'image (Safari, où l'élément rend du silence)                                                                                                                        |
+| `nodefony/media/web/container/waveform` | **navigateur seul** (WebCodecs, Worker)    | `computeWaveform` : l'onde des pistes d'un fichier par bandes (graves, médiums, aigus), dans un Worker, chargée à la demande                                                                                                      |
+| `nodefony/media/web/mixer`              | **navigateur seul** (WebGL, WebCodecs)     | `createMixer` : le compositeur d'images (D16), WebGL dans un Worker, une sortie d'antenne                                                                                                                                         |
+| `nodefony/media/web/clock`              | **navigateur seul** (Web Audio)            | `createRegie` : le temps de la régie (D18), battu par la carte son ; `timecodeOf`                                                                                                                                                 |
+| `nodefony/media/switcher`               | **isomorphe** — ECMAScript seul            | le mélangeur d'images, son état : `Switcher`, `Director` (régie auto), `Watchdog` (secours)                                                                                                                                       |
+| `nodefony/media/generate`               | **isomorphe** — ECMAScript seul            | les sources générées (D19) : mire, PLUGE, signaux d'alignement, bruit d'étalonnage                                                                                                                                                |
+| `nodefony/media/testing`                | **isomorphe** — pour les tests             | signaux de référence déterministes (sinus, bruit) et mesures de saut, pour tester TA chaîne de son                                                                                                                                |
 
 Le serveur importe `nodefony/media` pour **parler le même vocabulaire** que le navigateur (pistes,
 niveaux à l'échelle de l'élément `level` de GStreamer), `nodefony/media/format` pour écrire ses
@@ -113,23 +120,28 @@ Chaque export, avec sa signature : [`references/api.md`](references/api.md).
 
 ## 3. Quel besoin → quelle façade
 
-| Tu veux…                                                                | La façade                                                                                                                            |
-| ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| le son d'un `<video>`/`<audio>` : vumètre, spectre, LUFS, normalisation | `composeMedia(kernel)` → `media.audio`, `media.meters`                                                                               |
-| proposer les langues (VF, VO, audiodescription)                         | `trackLabel`, `preferredTrack`, `parseAudioRenditions` ; `media.announceTrack()`                                                     |
-| basculer entre programmes en fondu                                      | `createProgramSelector(ctx, { fadeMs })` → `add(id, node, group?)`, `select(id)`                                                     |
-| écouter en contrôle sans ouvrir de micro                                | `createMonitor(ctx, programs)` → `output`, `selector`, `read(id, out)`                                                               |
-| une console : tranches, sous-groupes, auxiliaires, solo PFL/AFL         | `createConsole(graph)` → `addChannel(id, { kind, … })`                                                                               |
-| envoyer le mix ailleurs (WebRTC, enregistreur)                          | `console.addOutput(id, "master", { layout: "stereo" })` → `.stream`                                                                  |
-| un retour sans sa propre voix (N-1)                                     | `console.createMixMinus(id, { from, exclude })`                                                                                      |
-| baisser la musique quand quelqu'un parle                                | `console.channel(id).duck({ by: [idVoix], depthDb })` — tranche `music` seulement                                                    |
-| savoir si quelqu'un parle                                               | `await createVoiceActivityTap(ctx, from)` → `speaking`, `onChange`                                                                   |
-| enregistrer un mix                                                      | `createRecorderTap(ctx, from)` → `start()`, `await stop()` ; avec image et sous-titres en MP4 : `createMp4Capture` (`…/web/capture`) |
-| un routage à toi                                                        | `createAudioEngine(bus)` → `attachSource`, `createBus`, `connect`                                                                    |
-| une console spatialisée (casque, 5.1, 7.1)                              | `createConsole(graph, { spatial: consolePlacement })` → `listen("hrtf" \| "speakers" …)`                                             |
-| placer une tranche autour de l'auditeur                                 | `console.channel(id).place({ azimuth, distance?, elevation? })`                                                                      |
-| la fenêtre où l'on glisse les sources                                   | `createPlacementController({ canvas, … }, { mode, sources, onPlace })` (`…/spatial/ui`)                                              |
-| une stéréo sur toutes les enceintes                                     | `console.channel(id).diffuse("front" \| "matrix" \| "all")` — tranche `music` stéréo                                                 |
+| Tu veux…                                                                | La façade                                                                                                                             |
+| ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| le son d'un `<video>`/`<audio>` : vumètre, spectre, LUFS, normalisation | `composeMedia(kernel)` → `media.audio`, `media.meters`                                                                                |
+| proposer les langues (VF, VO, audiodescription)                         | `trackLabel`, `preferredTrack`, `parseAudioRenditions` ; `media.announceTrack()`                                                      |
+| basculer entre programmes en fondu                                      | `createProgramSelector(ctx, { fadeMs })` → `add(id, node, group?)`, `select(id)`                                                      |
+| écouter en contrôle sans ouvrir de micro                                | `createMonitor(ctx, programs)` → `output`, `selector`, `read(id, out)`                                                                |
+| une console : tranches, sous-groupes, auxiliaires, solo PFL/AFL         | `createConsole(graph)` → `addChannel(id, { kind, … })`                                                                                |
+| envoyer le mix ailleurs (WebRTC, enregistreur)                          | `console.addOutput(id, "master", { layout: "stereo" })` → `.stream`                                                                   |
+| un retour sans sa propre voix (N-1)                                     | `console.createMixMinus(id, { from, exclude })`                                                                                       |
+| le son qui suit l'image (régie vidéo, AFV)                              | `followImage(mixer, (id) => desk.channel(id), [[id, afvDefault(kind)]])` — `references/api.md` « Le son suit l'image »                |
+| une source d'image figée (le secours), l'écran PRÊT                     | `mixer.on("fault")`, `mixer.showPreview(canvas)` — `references/api.md` « Le secours et l'écran PRÊT »                                 |
+| changer de micro ou de caméra en direct, écouter avant                  | `channel.replaceInput(entrée)`, `desk.audition(entrée)`, `exclusiveCapture()`, `deviceOf` — `references/api.md` « Changer de micro… » |
+| lister les caméras, ouvrir une caméra à la bonne taille                 | `listVideoDevices()`, `watchDevices(fn)`, `openCamera(id, size?)`, `inputQuality(piste)` — `references/api.md` « Périphériques »      |
+| baisser la musique quand quelqu'un parle                                | `console.channel(id).duck({ by: [idVoix], depthDb })` — tranche `music` seulement                                                     |
+| savoir si quelqu'un parle                                               | `await createVoiceActivityTap(ctx, from)` → `speaking`, `onChange`                                                                    |
+| enregistrer un mix                                                      | `createRecorderTap(ctx, from)` → `start()`, `await stop()` ; avec image et sous-titres en MP4 : `createMp4Capture` (`…/web/capture`)  |
+| un routage à toi                                                        | `createAudioEngine(bus)` → `attachSource`, `createBus`, `connect`                                                                     |
+| une console spatialisée (casque, 5.1, 7.1)                              | `createConsole(graph, { spatial: consolePlacement })` → `listen({ mode: "speakers", layout: "5.1" })`                                 |
+| le casque en binaural (voix autour de la tête)                          | `const { KU100 } = await import("nodefony/media/web/spatial/ku100")` ; `console.listen({ mode: "binaural" }, { decoder: KU100 })`     |
+| placer une tranche autour de l'auditeur                                 | `console.channel(id).place({ azimuth, distance?, elevation? })`                                                                       |
+| la fenêtre où l'on glisse les sources                                   | `createPlacementController({ canvas, … }, { mode, sources, onPlace })` (`…/spatial/ui`)                                               |
+| une stéréo sur toutes les enceintes                                     | `console.channel(id).diffuse("front" \| "matrix" \| "all")` — tranche `music` stéréo                                                  |
 
 Et pour l'image et les flux — `nodefony/media/format` (serveur ou navigateur) et
 `nodefony/media/web/video` (navigateur) :
@@ -320,6 +332,11 @@ jamais un état réactif mis à jour à chaque image. Profils, à passer à
 - **Spatialisation** (placement, dispositions, fenêtre) et **conteneurs** (PCM, FLAC, amorçage,
   ordre des canaux, échantillons-vues, sous-titres) : leurs pièges sont dans
   [`references/pieges.md`](references/pieges.md) — à lire avant d'y toucher.
+- **Mélangeur d'images et son qui suit l'image** : l'état n'arrive PAS à chaque image (un AUTO,
+  un fondu au noir : leur départ et leur fin) — lire `positionAt(state, mixer.now())`, jamais
+  `state.position` comme « maintenant » ; un AUTO à la position 0 est déjà une transition ;
+  animer un pupitre en CSS depuis l'état reçu. Détail et autres pièges :
+  [`references/pieges.md`](references/pieges.md) « Mélangeur d'images ».
 - **Démontage** : `disconnect()` d'un câble absent lève `InvalidAccessError` et interrompt la
   suite du démontage. Retirer par les méthodes de la lib (`removeChannel`, `remove()`,
   `dispose()`), idempotentes ; ne pas débrancher ses nœuds à la main.
@@ -508,7 +525,9 @@ qui n'est que **constaté** sur un flux réel : ne présente jamais le second co
 
 - **Une façade de conférence** : pas livrée. Ne cherche pas `createConference`.
 - **Pas encore** : le signal d'identification des canaux, l'enregistrement de scène (la
-  spatialisation de la console, elle, est livrée : `…/web/spatial`, `…/web/spatial/ui`).
+  spatialisation de la console, elle, est livrée : `…/web/spatial`, `…/web/spatial/ui`), le
+  binaural par sortie (un auxiliaire ou le solo au casque pendant que la salle reste en stéréo :
+  le mode d'écoute est celui du master).
 - **La téléphonie** (DTMF, SIP) : l'affaire d'un autocommutateur et d'un pont WebRTC, pas d'un
   onglet.
 - **La sélection des orateurs** d'une conférence : côté serveur (SFU, extension RTP

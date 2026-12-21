@@ -375,6 +375,41 @@ describe("mp4 — ce que le conteneur dit des pistes", () => {
     expect((await fixture("flac.mp4")).notes).toEqual([]);
   });
 
+  it("fin de la présentation (`endS`) : la dernière image montrée plus sa durée, celle des échantillons", async () => {
+    const seen: string[] = [];
+    for (const name of Object.keys(MP4_FIXTURES)) {
+      const bytes = mp4Fixture(name);
+      const media = await info(bytes);
+      for (const t of media.tracks) {
+        if (t.kind !== "video") continue;
+        const { samples } = await read(bytes, [t.id]);
+        let top = -Infinity;
+        for (const s of samples)
+          top = Math.max(top, (s.pts ?? s.dts ?? 0) + s.duration);
+        const truth = (top - (t.startTicks ?? 0)) / t.timescale;
+        // Fragmenté sans index : le dernier fragment n'est pas lu, la fin reste inconnue.
+        if (media.notes.includes("no-index")) {
+          expect(t.endS, name).toBeUndefined();
+          continue;
+        }
+        // À un tick du film près (1 ms à l'échelle 1000 de ffmpeg).
+        expect(t.endS, name).toBeCloseTo(truth, 3);
+        seen.push(name);
+      }
+    }
+    // Les cas qui piégeaient un repli sur la durée : images B sans montage,
+    // fragmenté sans montage, montage de deux entrées, 29,97 i/s.
+    expect(seen).toEqual(
+      expect.arrayContaining([
+        "avc-noelst.mp4",
+        "avc-aac-fragmented.mp4",
+        "avc-aac-late.mp4",
+        "avc-2997.mp4",
+        "avc-aac-progressive.mp4",
+      ]),
+    );
+  });
+
   it("amorçage d'Opus sans liste de montage : le pré-saut de `dOps`", async () => {
     const bytes = replaceBox(
       mp4Fixture("opus.mp4"),

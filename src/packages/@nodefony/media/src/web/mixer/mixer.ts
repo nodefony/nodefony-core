@@ -9,26 +9,29 @@
  * où il ne démarre pas (pas de Worker, pas d'`OffscreenCanvas`, script
  * refusé), sur place, sans le dire (`inWorker`). L'ÉTAT de la régie
  * (`media/switcher`) vit avec le cœur : une transition avance image par image
- * là où les images se font ; la page en reçoit chaque changement et le lit
- * (`state`, `tally`, `share`, `afvGain`).
+ * là où les images se font ; la page en reçoit chaque CHANGEMENT — un AUTO,
+ * un fondu au noir : leur départ et leur fin, jamais une image (ADR D18, F7,
+ * critère 7) — et lit la position à tout instant (`now`, `positionAt`,
+ * `tally`, `share`, `afvGain`).
  *
  * Aucun effet à l'import, aucun geste requis : le mélangeur ne lance aucune
  * lecture. Ce qui exige le geste de la personne (lancer une `<video>`,
  * `getDisplayMedia`) reste à la page.
  */
-import { afvGainIn, shareIn, tallyIn } from "../../switcher/switcher";
+import { afvGainAt, shareAt, tallyIn } from "../../switcher/view";
 import type {
+  DatedGesture,
+  IArmOptions,
+  IArmedEnd,
   ISwitcherState,
   ITake,
   Tally,
   TransitionKind,
 } from "../../switcher/switcher";
 import type { IFrameFeed } from "../engine/frames";
-import type { IMixerCoreOptions, MixerGesture } from "./core";
-import { createRenderer } from "./gl";
-import { browserCore } from "./host";
-import type { IBrowserCore } from "./host";
-import { createOutlets } from "./outlets";
+import type { Fault } from "../../switcher/watchdog";
+import type { IMixerCoreOptions } from "./core";
+import type { IEngineIo, IEngineLink } from "./link";
 import { tagged } from "./protocol";
 import type { FromMixer, IMixerStats, ToMixer } from "./protocol";
 import { MixerError } from "./sources";
@@ -53,11 +56,17 @@ export interface IMixerOptions {
   readonly worker?: boolean;
   /** WebGL 1 même là où WebGL 2 existe (essais). */
   readonly webgl1?: boolean;
+  /** Une source surveillée sans image depuis tant de s : en défaut ; 2 par défaut. */
+  readonly stallS?: number;
 }
 
 export interface IMixerEvents {
   readonly state: ISwitcherState;
   readonly take: ITake;
+  /** La fin d'un geste armé : parti, désarmé, débordé par un geste à la main, sans objet. */
+  readonly armed: IArmedEnd;
+  /** Une source surveillée (vidéo, piste) entre en défaut (`stalled`), ou en sort (`null`). */
+  readonly fault: { readonly id: string; readonly fault: Fault };
 }
 
 export interface IMixer {
@@ -87,12 +96,73 @@ export interface IMixer {
   setPreview(id: string): void;
   setTransition(kind: TransitionKind): void;
   setDuration(s: number): void;
+  /**
+   * Arme un geste daté (ADR D18) : `gesture` part seul sur la première image
+   * de sortie dont l'instant de régie atteint `at` (s, `regie.now()` de
+   * `createRegie`) — dans le Worker, sans minuteur de la page (bridé, en
+   * retard sous charge). Vers `options.to` (la PRÊTE de l'instant par
+   * défaut : fixée à l'armement) ; `options.end` : `at` est la FIN du
+   * geste (la sortie calée : une autre durée d'AUTO déplace son départ, pas
+   * sa fin). Un nom déjà armé est remplacé. Une coupe, un AUTO, le levier à
+   * la main avant l'échéance le désarment. Il se voit dans `state.armed` ;
+   * sa fin vient par l'événement `armed`. Rien n'est armé (`state.armed`
+   * le dit) sans temps de régie (`clock`), au-delà de `ARMED_MAX` gestes,
+   * ni vers une source absente ou à l'antenne.
+   */
+  arm(
+    name: string,
+    gesture: DatedGesture,
+    at: number,
+    options?: IArmOptions,
+  ): void;
+  /** Désarme le geste `name` ; sans nom, tous. */
+  disarm(name?: string): void;
+  /**
+   * Bat le mélangeur au temps de la régie (ADR D18) : la droite que rend
+   * `createRegie(ctx).onLine` (`nodefony/media/web/clock`) —
+   * `régie(p) = regieS + (p − perfMs) / 1000 × rate`, `p` en ms de
+   * `performance`. Les tics tombent sur ses cases, une transition finit sur
+   * la sienne ; le son perd du temps : l'image l'attend (tic tenu). `perfMs`
+   * NaN : l'horloge du système, comme sans régie. `offset` : régie −
+   * contexte audio (s, `IRegie.offset`, le quatrième nombre d'`onLine`) —
+   * avec lui, l'image d'un fichier lu sur ce contexte tombe sur SA case de
+   * régie, à l'échantillon (elle porte l'instant du son, pas un relevé
+   * d'horloge) ; absent ou NaN : à sa date, au bruit des relevés près.
+   */
+  clock(perfMs: number, regieS: number, rate: number, offset?: number): void;
 
-  /** Le dernier état reçu. */
+  /**
+   * Le dernier état reçu : un AUTO, un fondu au noir y sont dits par leur
+   * départ (`autoSince`, `blackSince`…) ; `position` et `black` y sont
+   * ceux de l'instant de l'état, pas de maintenant — `positionAt(state,
+   * now())`, `blackAt(state, now())`.
+   */
   readonly state: ISwitcherState;
+  /**
+   * Maintenant sur l'horloge des gestes (s) : le temps de régie de la
+   * droite reçue par `clock`, l'horloge du système sans elle. Le cœur
+   * avance sur la case de la régie (`k / cadence`) : il s'écarte de cet
+   * instant d'une image au plus (plus, si une case est tenue). Une droite
+   * qui passe du système à la régie (ou l'inverse) est adoptée avec l'état
+   * qui en suit (son `rebase`) : jamais un état lu sur l'autre horloge.
+   */
+  now(): number;
+  /** Le témoin, à cet instant. */
   tally(id: string): Tally;
+  /** La part de l'image, à cet instant. */
   share(id: string): number;
+  /** Le gain du son qui suit, à cet instant. */
   afvGain(id: string): number;
+  /** Le défaut d'une source : `stalled` (aucune image depuis `stallS`), `null` sinon — un canvas, l'image d'un fichier ne sont jamais en défaut ; une mire seulement si son image n'a pu être faite. */
+  fault(id: string): Fault;
+  /**
+   * L'écran PRÊT : un canvas de la page où le mélangeur montre la source
+   * PRÊTE (dessinée par lui, dans son Worker : la page ne copie rien ; une
+   * composition s'y montrera comme une source). Sa taille est celle que la
+   * page lui a donnée. Un canvas donné ne revient pas (son contrôle passe au
+   * Worker) ; `null` débranche l'écran. Faux : pas d'écran PRÊT possible ici.
+   */
+  showPreview(canvas: HTMLCanvasElement | null): Promise<boolean>;
 
   on<K extends keyof IMixerEvents>(
     type: K,
@@ -110,6 +180,12 @@ export interface IMixer {
  * mesuré : 400 à 800 ms dans Safari sans cette borne).
  */
 const IN_FLIGHT = 2;
+/**
+ * Une image datée d'avance (un fichier, ADR D18) n'est pas du retard : sa
+ * source en donne trois au plus, plus l'image tenue, d'un coup à un départ —
+ * la borne est celle-là, avec deux de marge.
+ */
+const IN_FLIGHT_AHEAD = 6;
 
 /**
  * Une source hors de l'image de l'antenne (la PRÊTE hors transition
@@ -132,33 +208,15 @@ const initialState = (options: IMixerOptions): ISwitcherState => ({
   transition: options.transition ?? "mix",
   durationS: options.durationS ?? 1,
   auto: false,
+  autoFrom: 0,
+  autoSince: Number.NaN,
   black: 0,
   toBlack: false,
+  blackFrom: 0,
+  blackSince: 0,
   programSince: 0,
+  armed: [],
 });
-
-/** Ce que la page dit au cœur, où qu'il soit. */
-interface IEngineLink {
-  readonly inWorker: boolean;
-  readonly api: "webgl2" | "webgl1";
-  add(id: string): void;
-  remove(id: string): void;
-  frame(id: string, frame: VideoFrame, at: number): void;
-  gesture(g: MixerGesture): void;
-  want(on: boolean): void;
-  /** Un canal direct vers un autre fil (`output.pipe`), désigné par `n`. */
-  pipe(n: number, port: MessagePort): void;
-  unpipe(n: number): void;
-  stats(): Promise<IMixerStats | null>;
-  stop(): void;
-}
-
-interface IEngineIo {
-  state(s: ISwitcherState): void;
-  take(t: ITake): void;
-  /** Une image de sortie, datée sur l'horloge de la page (ms). */
-  output(frame: VideoFrame, at: number): void;
-}
 
 const epoch = (pageMs: number): number => performance.timeOrigin + pageMs;
 const page = (epochMs: number): number => epochMs - performance.timeOrigin;
@@ -186,6 +244,8 @@ const workerLink = async (
   };
   let n = 0;
   const asked = new Map<number, (s: IMixerStats | null) => void>();
+  /** Les branchements de l'écran PRÊT en attente de réponse, dans l'ordre. */
+  const previewing: ((ok: boolean) => void)[] = [];
   const inFlight = new Map<string, number>();
   let pageDropped = 0;
   const api = await new Promise<"webgl2" | "webgl1" | null>((resolve) => {
@@ -212,8 +272,17 @@ const workerLink = async (
         case "take":
           io.take(m.take);
           return;
+        case "armed":
+          io.armed(m.e);
+          return;
+        case "fault":
+          io.fault(m.id, m.fault);
+          return;
+        case "previewed":
+          previewing.shift()?.(m.ok);
+          return;
         case "output":
-          io.output(m.frame, page(m.at));
+          io.output(m.frame, page(m.at), m.repeat);
           return;
         case "took":
           inFlight.set(m.id, Math.max(0, (inFlight.get(m.id) ?? 0) - 1));
@@ -235,11 +304,25 @@ const workerLink = async (
   return {
     inWorker: true,
     api,
-    add: (id) => tell({ t: "add", id }),
+    add: (id, watched) => tell({ t: "add", id, watched }),
     remove: (id) => tell({ t: "remove", id }),
-    frame(id, frame, at) {
+    generate: (id, image) => tell({ t: "generate", id, image }),
+    preview(display) {
+      if (
+        display !== null &&
+        typeof display.transferControlToOffscreen !== "function"
+      )
+        return Promise.resolve(false);
+      const target =
+        display === null ? null : display.transferControlToOffscreen();
+      return new Promise((resolve) => {
+        previewing.push(resolve);
+        tell({ t: "preview", canvas: target }, target === null ? [] : [target]);
+      });
+    },
+    frame(id, frame, at, when) {
       const flying = inFlight.get(id) ?? 0;
-      if (flying >= IN_FLIGHT) {
+      if (flying >= (when === undefined ? IN_FLIGHT : IN_FLIGHT_AHEAD)) {
         pageDropped++;
         frame.close();
         return;
@@ -252,15 +335,20 @@ const workerLink = async (
           frame,
           at: epoch(at),
           sent: epoch(performance.now()),
+          when,
         },
         [frame],
       );
     },
-    want: (on) => tell({ t: "want", on }),
+    want: (on, repeats, joined) =>
+      tell({ t: "want", on, repeats, joined: joined === true }),
     // Le port part au Worker : les images iront de lui au fil d'en face.
-    pipe: (k, port) => tell({ t: "pipe", n: k, port }, [port]),
+    pipe: (k, port, repeats) =>
+      tell({ t: "pipe", n: k, port, repeats }, [port]),
     unpipe: (k) => tell({ t: "unpipe", n: k }),
     gesture: (gesture) => tell({ t: "gesture", n: ++n, gesture }),
+    clock: (perfMs, regieS, rate) =>
+      tell({ t: "clock", at: epoch(perfMs), regieS, rate }),
     stats: () =>
       new Promise((resolve) => {
         const id = ++n;
@@ -273,57 +361,10 @@ const workerLink = async (
     stop: () => {
       for (const resolve of asked.values()) resolve(null);
       asked.clear();
+      for (const resolve of previewing.splice(0)) resolve(false);
       tell({ t: "stop" });
       // Le Worker se ferme lui-même après avoir rendu ses images ; filet.
       setTimeout(() => worker.terminate(), 1000);
-    },
-  };
-};
-
-/** Le cœur sur place, sur un canvas de la page (ou à elle). */
-const localLink = (
-  canvas: HTMLCanvasElement | OffscreenCanvas,
-  options: IMixerCoreOptions,
-  webgl1: boolean,
-  shown: boolean,
-  io: IEngineIo,
-): IEngineLink => {
-  const renderer = createRenderer(canvas, { webgl1 });
-  if (renderer === null) throw new MixerError("webgl");
-  const now = (): number => performance.now();
-  let mixer: IBrowserCore | null = null;
-  const outlets = createOutlets(
-    (frame, at) => io.output(frame, at),
-    epoch,
-    (on) => mixer?.want(on),
-  );
-  const core = browserCore(canvas, renderer, options, shown, now, {
-    state: (st) => io.state(st),
-    take: (t) => io.take(t),
-    output: (frame, at) => outlets.send(frame, at),
-  });
-  mixer = core;
-  return {
-    inWorker: false,
-    api: renderer.api,
-    add: (id) => core.core.add(id),
-    remove: (id) => core.core.remove(id),
-    frame: (id, frame, at) => core.frame(id, frame, at, now()),
-    want: (on) => outlets.setPage(on),
-    pipe: (k, port) => outlets.pipe(k, port),
-    unpipe: (k) => outlets.unpipe(k),
-    gesture: (g) => {
-      core.core.gesture(g);
-    },
-    stats: () =>
-      Promise.resolve({
-        ...core.stats(),
-        pageDropped: 0,
-        pipeDropped: outlets.dropped,
-      }),
-    stop: () => {
-      outlets.close();
-      core.stop();
     },
   };
 };
@@ -347,34 +388,93 @@ export async function createMixer(
     ...(options.durationS === undefined
       ? {}
       : { durationS: options.durationS }),
+    ...(options.stallS === undefined ? {} : { stallS: options.stallS }),
   };
   const webgl1 = options.webgl1 === true;
+  /** Les défauts dits par le cœur ; l'écran PRÊT branché (la PRÊTE vient alors à pleine cadence). */
+  const faults = new Map<string, Fault>();
+  const sources = new Map<string, IImageSource>();
+  /** Les sources qui disent elles-mêmes leur santé : de quoi les débrancher. */
+  const health = new Map<string, () => void>();
+  let previewShown = false;
   let state = initialState(options);
+  /** La droite de régie lue par `now` (ms de `performance` ; NaN : le système), et celle qui attend l'état de son `rebase`. */
+  let lineAt = Number.NaN;
+  let lineS = 0;
+  let lineRate = 1;
+  let nextLine: readonly [number, number, number] | null = null;
+  /** régie − contexte audio (s) ; NaN : inconnu. */
+  let offset = Number.NaN;
   let outputs = 0;
   let pipes = 0;
   let closed = false;
   const listeners: {
     [K in keyof IMixerEvents]: Set<(value: IMixerEvents[K]) => void>;
-  } = { state: new Set(), take: new Set() };
-  const feeds = new Set<(frame: VideoFrame, at: number) => void>();
+  } = { state: new Set(), take: new Set(), armed: new Set(), fault: new Set() };
+  /** Les abonnés de la page, et s'ils veulent les répétitions. */
+  const feeds = new Map<(frame: VideoFrame, at: number) => void, boolean>();
+  /** Ceux qui veulent les répétitions, comptés (pas de parcours à chaque image). */
+  let repeatFeeds = 0;
+  /** Voir `IMixer.now` : le cœur, dans un Worker, compte en ms d'époque ; sur place, en ms de la page. */
+  const now = (): number =>
+    Number.isNaN(lineAt)
+      ? (engine.inWorker ? epoch(performance.now()) : performance.now()) / 1000
+      : lineS + ((performance.now() - lineAt) / 1000) * lineRate;
+  /**
+   * Un geste armé part vers `id` dans moins de {@link WARM_MS} : elle est
+   * voulue à pleine cadence — à sa case, son image sera fraîche.
+   */
+  const armedSoon = (id: string): boolean => {
+    for (const a of state.armed)
+      if (a.to === id) return a.at - now() < WARM_MS / 1000;
+    return false;
+  };
+  const wantNow = (joined = false): void => {
+    if (!closed) engine.want(feeds.size > 0, repeatFeeds > 0, joined);
+  };
   const io: IEngineIo = {
     state(s) {
+      const was = state;
       state = s;
+      if (nextLine !== null) {
+        [lineAt, lineS, lineRate] = nextLine;
+        nextLine = null;
+      }
+      // Une source qui devient voulue donne son image MAINTENANT : une source
+      // immobile (un écran partagé fixe) ne rappelle sinon qu'au prochain
+      // changement, et l'écran restait noir.
+      if (s.preview !== was.preview && s.preview !== null)
+        sources.get(s.preview)?.refresh?.();
+      if (s.program !== was.program && s.program !== null)
+        sources.get(s.program)?.refresh?.();
+      // De même la cible d'un geste armé tout proche (un LANCER) : sa case
+      // la montrera sans attendre d'image.
+      for (const a of s.armed)
+        if (a.at - now() < WARM_MS / 1000) sources.get(a.to)?.refresh?.();
       for (const l of listeners.state) l(s);
     },
     take(t) {
       for (const l of listeners.take) l(t);
     },
-    output(frame, at) {
+    armed(e) {
+      for (const l of listeners.armed) l(e);
+    },
+    fault(id, fault) {
+      if (fault === null) faults.delete(id);
+      else faults.set(id, fault);
+      for (const l of listeners.fault) l({ id, fault });
+    },
+    output(frame, at, repeat) {
       outputs++;
-      if (closed || feeds.size === 0) {
+      let left = repeat ? repeatFeeds : feeds.size;
+      if (closed || left === 0) {
         frame.close();
         return;
       }
       // Chaque abonné a SA image (il la ferme) ; l'original va au dernier.
       // Un seul abonné (l'enregistreur, le cas courant) : sans clone.
-      let left = feeds.size;
-      for (const feed of feeds) feed(--left === 0 ? frame : frame.clone(), at);
+      for (const [feed, rep] of feeds)
+        if (rep || !repeat) feed(--left === 0 ? frame : frame.clone(), at);
     },
   };
 
@@ -407,10 +507,10 @@ export async function createMixer(
         : typeof OffscreenCanvas !== "undefined"
           ? new OffscreenCanvas(width, height)
           : Object.assign(document.createElement("canvas"), { width, height });
+    const { localLink } = await import("./local");
     link = localLink(own, core, webgl1, own === display, io);
   }
   const engine = link;
-  const sources = new Map<string, IImageSource>();
 
   const mixer: IMixer = {
     get inWorker() {
@@ -422,18 +522,24 @@ export async function createMixer(
     output: {
       width,
       height,
-      subscribe(listener) {
-        feeds.add(listener);
-        if (feeds.size === 1) engine.want(true);
+      subscribe(listener, opts) {
+        const rep = opts?.repeats === true;
+        if (feeds.has(listener)) return () => undefined;
+        feeds.set(listener, rep);
+        if (rep) repeatFeeds++;
+        // Il reçoit l'image tenue : une antenne immobile (la mire) ne sort
+        // sinon plus rien, et une prise lancée dessus restait sans image.
+        wantNow(true);
         return () => {
-          if (feeds.delete(listener) && feeds.size === 0 && !closed)
-            engine.want(false);
+          if (!feeds.delete(listener)) return;
+          if (rep) repeatFeeds--;
+          wantNow();
         };
       },
-      pipe(port) {
+      pipe(port, opts) {
         if (closed) throw new MixerError("state");
         const k = ++pipes;
-        engine.pipe(k, port);
+        engine.pipe(k, port, opts?.repeats === true);
         return () => {
           if (!closed) engine.unpipe(k);
         };
@@ -444,36 +550,93 @@ export async function createMixer(
     },
     add(id, source) {
       if (closed) throw new MixerError("state");
+      // Une image générée est faite à la taille de la sortie, en 4:2:0 :
+      // des dimensions paires (`colorBars`, `GenerateError` `size`).
+      if (
+        source.generated !== undefined &&
+        (width % 2 !== 0 || height % 2 !== 0)
+      )
+        throw new MixerError("unsupported");
       const previous = sources.get(id);
       // `start` refuse une source non « origin-clean » AVANT qu'elle n'entre
       // (une entrée déjà là garde alors sa source).
       let sentAt = -Infinity;
       source.start(
-        (frame, at) => {
+        (frame, at, contextS) => {
           if (closed || sources.get(id) !== source) {
             frame.close();
             return;
           }
           sentAt = performance.now();
-          engine.frame(id, frame, at);
+          // L'instant du son devient un instant de régie (NaN sans l'un des deux).
+          // Sans lui (une source vue maintenant) : rien de daté d'avance.
+          engine.frame(
+            id,
+            frame,
+            at,
+            contextS === undefined ? undefined : contextS + offset,
+          );
         },
         // Lu à chaque image : l'état reçu, sans copie ni allocation.
         () =>
           state.program === id ||
-          (state.preview === id && state.position > 0) ||
-          performance.now() - sentAt >= WARM_MS,
+          (state.preview === id &&
+            (state.position > 0 || state.auto || previewShown)) ||
+          performance.now() - sentAt >= WARM_MS ||
+          armedSoon(id),
       );
       sources.set(id, source);
       // Une entrée déjà là change de source sans quitter l'antenne : sa
       // dernière image tient jusqu'à la première de la nouvelle (un zap).
-      if (previous === undefined) engine.add(id);
+      // Surveillée par le secours sauf un canvas et l'image d'un fichier :
+      // immobiles sans être en défaut (un fichier en pause TIENT son image ;
+      // sa panne, c'est son décodeur, dite par `video.failed`).
+      health.get(id)?.();
+      health.delete(id);
+      if (previous === undefined)
+        engine.add(
+          id,
+          source.kind !== "canvas" &&
+            source.kind !== "container" &&
+            source.kind !== "generated" &&
+            source.health === undefined,
+        );
       else previous.stop();
+      // Une image générée : le cœur la fait ; une source qui en remplace une
+      // ne la fait plus (avant ses images, sur le même fil de messages).
+      const g = source.generated;
+      if (g?.type === "countdown") {
+        // L'amorce : la cadence, et l'instant du 0 sur l'horloge du cœur —
+        // pour PRÉPARER ses images à temps (leur case, elle, vient de `zero`).
+        const t = performance.now();
+        engine.generate(id, {
+          ...g,
+          rate: options.rate ?? 25,
+          zeroAt: (engine.inWorker ? epoch(t) : t) + (g.zero - now()) * 1000,
+        });
+      } else if (g !== undefined) engine.generate(id, g);
+      else if (previous?.generated !== undefined) engine.generate(id, null);
+      // Une source qui dit sa santé (un écran partagé) : son défaut vient
+      // d'elle, pas du rythme de ses images.
+      const off = source.health?.((f) => {
+        if (
+          !closed &&
+          sources.get(id) === source &&
+          f !== (faults.get(id) ?? null)
+        )
+          io.fault(id, f);
+      });
+      if (off !== undefined) health.set(id, off);
     },
     remove(id) {
       const source = sources.get(id);
       if (source === undefined) return;
       sources.delete(id);
       source.stop();
+      if (source.generated !== undefined) engine.generate(id, null);
+      health.get(id)?.();
+      health.delete(id);
+      if (faults.has(id)) io.fault(id, null);
       engine.remove(id);
     },
     get sources() {
@@ -486,6 +649,22 @@ export async function createMixer(
     fadeToBlack: () => engine.gesture({ g: "ftb" }),
     setPreview: (id) => engine.gesture({ g: "preview", id }),
     setTransition: (kind) => engine.gesture({ g: "transition", kind }),
+    arm: (name, gesture, at, opts = {}) =>
+      engine.gesture({ g: "arm", name, gesture, at, options: opts }),
+    disarm: (name) => engine.gesture({ g: "disarm", name: name ?? null }),
+    clock: (perfMs, regieS, rate, off = Number.NaN) => {
+      if (closed) return;
+      offset = off;
+      // Même horloge (système, ou régie recalée) : adoptée d'un coup ; une
+      // autre : à l'état de son `rebase`, qui suit (synchrone sur place).
+      if (Number.isNaN(perfMs) === Number.isNaN(lineAt)) {
+        lineAt = perfMs;
+        lineS = regieS;
+        lineRate = rate;
+        nextLine = null;
+      } else nextLine = [perfMs, regieS, rate];
+      engine.clock(perfMs, regieS, rate);
+    },
     setDuration(s) {
       if (!Number.isFinite(s) || s <= 0)
         throw new RangeError(`durée de transition invalide : ${String(s)}`);
@@ -494,9 +673,20 @@ export async function createMixer(
     get state() {
       return state;
     },
+    now,
     tally: (id) => tallyIn(state, id),
-    share: (id) => shareIn(state, id),
-    afvGain: (id) => afvGainIn(state, id),
+    share: (id) => shareAt(state, id, now()),
+    afvGain: (id) => afvGainAt(state, id, now()),
+    fault: (id) => faults.get(id) ?? null,
+    async showPreview(canvas) {
+      if (closed) throw new MixerError("state");
+      const ok = await engine.preview(canvas);
+      const shown = ok && canvas !== null;
+      if (shown && !previewShown && state.preview !== null)
+        sources.get(state.preview)?.refresh?.();
+      previewShown = shown;
+      return ok;
+    },
     stats: () => (closed ? Promise.resolve(null) : engine.stats()),
     on(type, listener) {
       const set: Set<(value: IMixerEvents[typeof type]) => void> =
@@ -509,9 +699,13 @@ export async function createMixer(
       closed = true;
       for (const s of sources.values()) s.stop();
       sources.clear();
+      for (const off of health.values()) off();
+      health.clear();
       feeds.clear();
       listeners.state.clear();
       listeners.take.clear();
+      listeners.armed.clear();
+      listeners.fault.clear();
       engine.stop();
     },
   };

@@ -417,7 +417,7 @@ export function createPlacementPainter(
     backG.lineWidth = fs / 10;
 
     // ── Repères du mode ──
-    if (backdrop === "hrtf") {
+    if (backdrop === "binaural") {
       const step = geom.maxDistance <= 4 ? 1 : geom.maxDistance <= 10 ? 2 : 5;
       backG.font = font(400, fs * 0.9);
       backG.textAlign = "left";

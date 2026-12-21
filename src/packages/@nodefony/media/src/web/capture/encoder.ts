@@ -117,7 +117,13 @@ export interface IEncoderStart {
 /** Les compteurs, rendus à chaque changement (et à la fin). */
 export interface IEncoderStats {
   readonly frames: number;
+  /** Images sautées, toutes causes ; dont `late` et `lost`, et `pipe` (canal direct, compté par le Worker) ; le reste : encodeur saturé ou relancé. */
   readonly dropped: number;
+  /** Datées avant la précédente. */
+  readonly late: number;
+  /** Données à l'encodeur, jamais rendues. */
+  readonly lost: number;
+  readonly pipe: number;
   readonly repeated: number;
   readonly restarts: number;
   readonly cues: number;
@@ -266,11 +272,31 @@ export function createEncoderCore(
   let outputMs = 0;
   let restartMs = -Infinity;
   let restarts = 0;
+  /** La dernière image donnée était RGB (dessinée) ; `null` : aucune encore. */
+  let lastRgb: boolean | null = null;
+  /** Encodeurs remplacés qui finissent de rendre : les sorties du neuf attendent derrière. */
+  let draining = 0;
+  const waiting: [EncodedVideoChunk, EncodedVideoChunkMetadata | undefined][] =
+    [];
+  let drained: Promise<unknown> = Promise.resolve();
   let held: Omit<ISample, "trackId" | "duration"> | null = null;
   let frames = 0;
   let dropped = 0;
+  let tooLate = 0;
+  let lost = 0;
+  /** Images données à l'encodeur : celles qu'il ne rend pas sont comptées perdues à l'arrêt. */
+  let sent = 0;
   /** La dernière image donnée à l'encodeur (une copie, `clone` : sans recopie des pixels), et ses répétitions. */
   let lastImage: VideoFrame | null = null;
+  /**
+   * La dernière image recopiée en mémoire (`copyTo`), à la première reprise :
+   * chaque reprise en est une image neuve, au même format et au même espace
+   * de couleurs (l'encodeur garde sa description). Ni la même `VideoFrame`
+   * ni sa copie (`clone`) enveloppée à une autre date : l'encodage de Safari
+   * tombe (WebKit #335907) ; ni une toile : Chrome change de description.
+   */
+  let still: ((timestamp: number) => VideoFrame) | null = null;
+  let copying: VideoFrame | null = null;
   let repeated = 0;
   // Phrases.
   let cue: { start: number; text: string; maxS: number } | null = null;
@@ -279,6 +305,9 @@ export function createEncoderCore(
   const stats = (): IEncoderStats => ({
     frames,
     dropped,
+    late: tooLate,
+    lost,
+    pipe: 0,
     repeated,
     restarts,
     cues,
@@ -293,6 +322,8 @@ export function createEncoderCore(
       if (encoder !== null && encoder.state !== "closed") encoder.close();
     lastImage?.close();
     lastImage = null;
+    still = null;
+    copying = null;
   };
   const fail = (error: Error): void => {
     if (failed !== null) return;
@@ -465,6 +496,7 @@ export function createEncoderCore(
     const keyFrame = timestamp - lastKeyUs >= 1e6;
     if (keyFrame) lastKeyUs = timestamp;
     videoEncoder?.encode(out, { keyFrame });
+    sent++;
     out.close();
   };
 
@@ -481,19 +513,83 @@ export function createEncoderCore(
       videoEncoder.encodeQueueSize > maxQueue
     )
       return;
+    if (still === null) {
+      // La copie part ; la reprise suit, à un prochain appel, quand elle est
+      // prête (une image neuve arrivée entre-temps l'annule).
+      const from = lastImage;
+      const { format, visibleRect: rect } = from;
+      if (copying === from || format === null) return;
+      copying = from;
+      const data = new Uint8Array(from.allocationSize());
+      from.copyTo(data).then(
+        (layout) => {
+          const init = {
+            format,
+            codedWidth: from.codedWidth,
+            codedHeight: from.codedHeight,
+            displayWidth: from.displayWidth,
+            displayHeight: from.displayHeight,
+            ...(rect === null ? {} : { visibleRect: rect }),
+            colorSpace: from.colorSpace.toJSON(),
+            layout,
+          };
+          if (lastImage === from)
+            still = (t) => new VideoFrame(data, { ...init, timestamp: t });
+        },
+        () => undefined,
+      );
+      return;
+    }
     lastFrameUs = timestamp;
     repeated++;
-    send(new VideoFrame(lastImage, { timestamp }), timestamp);
+    send(still(timestamp), timestamp);
     tell();
   };
 
-  /** Un encodeur vidéo neuf, à la configuration de départ. */
+  /**
+   * Un encodeur vidéo neuf, à la configuration de départ. Pendant qu'un
+   * encodeur remplacé finit de rendre (`renew`), les sorties du neuf
+   * attendent : la piste reste dans l'ordre. L'erreur d'un remplacé ne
+   * relance rien (ses images non rendues sont comptées perdues à l'arrêt).
+   */
   const openVideo = (config: VideoEncoderConfig): void => {
-    videoEncoder = new VideoEncoder({
-      output: onVideoChunk,
-      error: onVideoError,
+    const encoder: VideoEncoder = new VideoEncoder({
+      output: (chunk, meta) => {
+        if (encoder === videoEncoder && draining > 0)
+          waiting.push([chunk, meta]);
+        else onVideoChunk(chunk, meta);
+      },
+      error: (e) => {
+        if (encoder === videoEncoder) onVideoError(e);
+      },
     });
-    videoEncoder.configure(config);
+    encoder.configure(config);
+    videoEncoder = encoder;
+  };
+  /**
+   * Une image YUV après une image RGB (le passage direct après un fondu
+   * dessiné) : un encodeur NEUF la reçoit, l'ancien finit de rendre les
+   * siennes. L'encodeur matériel de Chrome (macOS, VideoToolbox) qui a reçu
+   * une image RGB garde son espace (sRGB, plage complète) et y convertit les
+   * images YUV suivantes : le sous-noir est écrêté (PLUGE −2 %, Y 12 → 16),
+   * alors que l'encodeur logiciel et Safari les gardent exactes — mesuré
+   * (Chrome 159, bancs `noirenc`, `noirfix`, `mire`), crbug 598655800. Le
+   * coût : une image clé à chaque passage du dessin au passage direct.
+   */
+  const renew = (): void => {
+    const old = videoEncoder;
+    if (old === null || start.video === null) return;
+    draining++;
+    openVideo(start.video);
+    lastKeyUs = -Infinity;
+    const retire = (): void => {
+      if (old.state !== "closed") old.close();
+      draining--;
+      if (draining > 0) return;
+      const ready = waiting.splice(0);
+      if (failed === null) for (const [c, m] of ready) onVideoChunk(c, m);
+    };
+    drained = Promise.all([drained, old.flush().then(retire, retire)]);
   };
   /**
    * Relance l'encodeur vidéo : l'ancien est fermé (ses images en attente
@@ -503,6 +599,8 @@ export function createEncoderCore(
   const restart = (): void => {
     if (videoEncoder === null || start.video === null) return;
     dropped += videoEncoder.encodeQueueSize;
+    // Déjà comptées : pas une seconde fois à l'arrêt.
+    sent -= videoEncoder.encodeQueueSize;
     if (videoEncoder.state !== "closed") videoEncoder.close();
     restartMs = outputMs = performance.now();
     lastKeyUs = -Infinity;
@@ -573,7 +671,8 @@ export function createEncoderCore(
     },
 
     frame(frame, timestamp) {
-      // Déjà prise, ou avant la précédente (une image répétée compte).
+      // Déjà prise, ou avant la précédente (une image répétée compte) :
+      // perdue, et comptée — une prise ne perd rien en silence.
       if (
         failed !== null ||
         videoEncoder === null ||
@@ -581,6 +680,10 @@ export function createEncoderCore(
         timestamp <= lastFrameUs ||
         timestamp < 0
       ) {
+        if (timestamp <= lastFrameUs) {
+          dropped++;
+          tooLate++;
+        }
         frame.close();
         return;
       }
@@ -624,8 +727,14 @@ export function createEncoderCore(
       }
       const out = new VideoFrame(image, { timestamp });
       frame.close();
+      // Les formats RGB de WebCodecs (`VideoPixelFormat`) : une image dessinée.
+      const rgb = /^(RGB|BGR)/.test(out.format ?? "");
+      if (lastRgb === true && !rgb) renew();
+      lastRgb = rgb;
       lastImage?.close();
       lastImage = out.clone();
+      still = null;
+      copying = null;
       send(out, timestamp);
     },
 
@@ -698,12 +807,18 @@ export function createEncoderCore(
       try {
         await audioEncoder.flush();
         await videoEncoder?.flush();
+        // Les remplacés finissent ; les sorties du dernier, en attente, partent.
+        await drained;
       } catch (e) {
         fail(e instanceof Error ? e : new CaptureError("encoder"));
       }
       const failure = broken();
       if (failure !== null) throw failure;
       release(Math.round(end * VIDEO_SCALE));
+      // Données à l'encodeur, jamais rendues (un encodeur « temps réel » peut
+      // en sauter) : perdues, comptées.
+      lost = Math.max(0, sent - frames);
+      dropped += lost;
       closeCue(end);
       teardown();
       if (ids === null) {

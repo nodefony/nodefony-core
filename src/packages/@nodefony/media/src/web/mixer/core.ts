@@ -14,6 +14,18 @@
  *   l'instant du tic.
  * Rien ne bouge : aucune image (l'enregistreur tient la dernière).
  *
+ * Une image donnée D'AVANCE (un fichier connaît les siennes : `frame` avec
+ * une date à venir, ADR D18) est GARDÉE jusqu'à son instant, puis traitée
+ * comme si elle arrivait à cet instant — par le même minuteur que les tics.
+ * Avec son instant exact sur le temps de régie (`when`, des échantillons du
+ * son), sa case est celle des gestes : la première dont l'instant l'atteint
+ * ({@link INSTANT_EPS}). L'image d'une case ne dépend alors ni du trajet
+ * d'un message ni du retard d'un minuteur : un fichier parti sur une case
+ * montre son image n à la case n, une transition calée sur sa fin finit sur
+ * sa dernière image. Une image vue maintenant retire celles gardées pour le
+ * même instant du son ou avant — toutes, si elle n'en porte pas (l'horloge
+ * de la source a changé : pause, saut).
+ *
  * Au plus UNE sortie par case d'une grille à la cadence, calée sur la source
  * qui mène (sa première image en ouvre une) : une source à 30, 50 ou 60
  * images/s sort à la cadence, sa gigue ne double ni ne saute une image (case
@@ -39,14 +51,29 @@
  * {@link STALL_PERIODS} périodes) : sa texture peut dater d'une seconde, et
  * la montrer serait un retour en arrière visible. Une source qui n'a jamais
  * donné d'image, ou qui n'en donne plus, est dessinée tout de suite.
+ *
+ * Le SECOURS (ADR D16) : le cœur voit arriver chaque image de chaque source —
+ * il tient le `Watchdog` (`media/switcher`) des sources surveillées (une
+ * vidéo, une piste ; pas un canvas, immobile sans défaut) et dit quand l'une
+ * est figée, ou revient. Aucune mesure de plus : l'arrivée des images suffit.
+ *
+ * L'écran PRÊT (`preview`) : un second rendu, que le cœur nourrit des images
+ * de la source PRÊTE — la seule qu'il montre ; il la dessine à chaque image
+ * d'elle (la page l'envoie alors à pleine cadence). Le rendu principal n'en
+ * reçoit qu'une par seconde (sa texture reste fraîche pour une transition).
  */
-import { Switcher } from "../../switcher/switcher";
+import { INSTANT_EPS, Switcher } from "../../switcher/switcher";
 import type {
+  DatedGesture,
+  IArmOptions,
+  IArmedEnd,
   ISwitcherState,
   ITake,
   TransitionKind,
 } from "../../switcher/switcher";
 import type { IDraw } from "./gl";
+import { Watchdog } from "../../switcher/watchdog";
+import type { Fault } from "../../switcher/watchdog";
 
 /** Ce que le cœur sait d'une image : sa taille affichée ; il la ferme. */
 export interface ICoreImage {
@@ -70,6 +97,17 @@ export interface ICoreRenderer<F extends ICoreImage> {
   draw(d: IDraw): void;
 }
 
+/**
+ * L'écran PRÊT, vu du cœur : un rendu à part, qui ne montre qu'une source.
+ * `upload` ne ferme pas l'image (le cœur s'en charge).
+ */
+export interface ICorePreview<F extends ICoreImage> {
+  upload(id: string, image: F, width: number, height: number): void;
+  /** Montre la texture de `id` (noir sans texture, ou `null`). */
+  show(id: string | null): void;
+  forget(id: string): void;
+}
+
 /** Un geste de la régie, tel qu'il passe d'un fil à l'autre. */
 export type MixerGesture =
   | { readonly g: "cut" }
@@ -79,13 +117,25 @@ export type MixerGesture =
   | { readonly g: "ftb" }
   | { readonly g: "preview"; readonly id: string }
   | { readonly g: "transition"; readonly kind: TransitionKind }
-  | { readonly g: "duration"; readonly s: number };
+  | { readonly g: "duration"; readonly s: number }
+  /** Un geste daté (ADR D18) : `at` en secondes de régie ; refusé sans régie (`clock`). */
+  | {
+      readonly g: "arm";
+      readonly name: string;
+      readonly gesture: DatedGesture;
+      readonly at: number;
+      readonly options: IArmOptions;
+    }
+  /** Désarme le geste `name` (`null` : tous). */
+  | { readonly g: "disarm"; readonly name: string | null };
 
 export interface IMixerCoreOptions {
   /** Cadence de la sortie, images/s ; 25 par défaut. */
   readonly rate?: number;
   readonly transition?: TransitionKind;
   readonly durationS?: number;
+  /** Une source surveillée sans image depuis tant de s : figée ; 2 par défaut (`Watchdog`). */
+  readonly stallS?: number;
 }
 
 export interface IMixerCoreHost<F extends ICoreImage> {
@@ -100,17 +150,44 @@ export interface IMixerCoreHost<F extends ICoreImage> {
    * d'une source qui EST la sortie (passage direct), à reprendre sans la
    * garder (le cœur la ferme).
    */
-  output(at: number, direct: F | null): void;
+  output(at: number, direct: F | null, repeat?: boolean): void;
+  /**
+   * Quelqu'un lit la sortie : chaque case sans image neuve est comblée — la
+   * dernière répétée (`output` avec `repeat` : `direct`, l'image de la source
+   * en passage direct, sinon l'hôte ressort sa dernière sortie). Une antenne
+   * sort sa cadence quoi qu'il arrive (ADR D18 : image répétée, comme un
+   * synchroniseur d'images). Absent : faux.
+   */
+  readonly wanted?: boolean;
   /** L'état a changé. */
   state(s: ISwitcherState): void;
   /** Une prise d'antenne. */
   take(t: ITake): void;
+  /** La fin d'un geste armé (parti, désarmé, débordé, sans objet). Absent : non dite. */
+  armed?(e: IArmedEnd): void;
+  /** Une source surveillée entre en défaut (`stalled`), ou en sort (`null`). */
+  fault(id: string, fault: Fault): void;
+}
+
+/**
+ * Le frame sync d'une source (ADR D18, « La voir ») : ce que le cœur a fait
+ * de ses images depuis son entrée.
+ */
+export interface IMixerSourceStats {
+  /** Images reçues. */
+  readonly received: number;
+  /** Images remplacées par la suivante avant d'être vues (la source va plus vite que la grille). */
+  readonly unseen: number;
+  /** Cases de l'antenne comblées par la dernière image, elle à l'antenne (la source va moins vite). */
+  readonly repeated: number;
 }
 
 /** Ce que le cœur a fait depuis son départ. */
 export interface IMixerCoreStats {
   /** Images reçues, par source. */
   readonly received: Readonly<Record<string, number>>;
+  /** Le frame sync de chaque source présente. */
+  readonly sources: Readonly<Record<string, IMixerSourceStats>>;
   /** Images fermées sans être vues : remplacées avant le dessin, ou arrivées le cœur arrêté. */
   readonly unseen: number;
   /** Images de sources hors écran envoyées au GPU pour garder leur texture fraîche. */
@@ -122,14 +199,52 @@ export interface IMixerCoreStats {
   readonly ticked: number;
   /** Tics en retard de plus d'une demi-période. */
   readonly lateTicks: number;
+  /** Battu par le temps de régie : cases sautées (le son a gagné du temps, ou un tic très en retard). */
+  readonly skipped: number;
+  /** Battu par le temps de régie : tics tenus (le son a perdu du temps, l'image l'attend). */
+  readonly held: number;
+  /** Cases comblées par la dernière image (aucune image neuve), sortie lue. */
+  readonly repeated: number;
 }
 
 export interface IMixerCore<F extends ICoreImage> {
-  add(id: string): void;
+  /** `watched` : surveillée par le secours (une vidéo, une piste) ; vrai par défaut. */
+  add(id: string, watched?: boolean): void;
   remove(id: string): void;
-  /** Une image d'une source, vue à `at` (ms). Le cœur la ferme. */
-  frame(id: string, image: F, at: number): void;
+  /**
+   * Une image d'une source, vue à `at` (ms). Le cœur la ferme. `when` donné
+   * (une source qui date ses images d'avance, un fichier) : son instant
+   * exact sur le temps de régie (s), NaN si elle n'en a pas — alors une date
+   * `at` à venir est GARDÉE jusque-là ({@link AHEAD} au plus par source).
+   * Sans `when` : une image vue maintenant, quelle que soit sa date.
+   */
+  frame(id: string, image: F, at: number, when?: number): void;
   gesture(g: MixerGesture): boolean;
+  /** L'écran PRÊT branché, ou débranché (`null`). */
+  preview(screen: ICorePreview<F> | null): void;
+  /** Le défaut d'une source (`null` : aucun, ou non surveillée). */
+  fault(id: string): Fault;
+  /**
+   * La droite du temps de régie (ADR D18, `createRegie` de `web/clock`) :
+   * `régie(t) = regieS + (t − at) / 1000 × rate`, `at` sur l'horloge du cœur
+   * (ms). Les tics tombent alors sur les cases de la régie (`k / cadence`),
+   * et une transition se calcule à l'instant de sa case. `at` NaN : l'horloge
+   * du cœur seule, comme sans régie.
+   *
+   * L'état (`Switcher`) vit alors sur le temps de régie : l'instant d'une
+   * transition, d'une prise, d'un geste armé sont des secondes de régie (sans
+   * régie : les secondes de l'horloge du cœur). Au changement d'horloge, ce
+   * qui joue continue là où il en était (`Switcher.rebase`).
+   */
+  clock(at: number, regieS: number, rate: number): void;
+  /**
+   * Un lecteur arrive (un enregistreur qu'on lance) : la prochaine case
+   * ressort l'image tenue — en passage direct, la poignée de la source, sans
+   * dessin. Sans cela, une antenne immobile (la mire, un écran fixe) ne
+   * sortait plus rien et la prise restait sans image jusqu'au changement
+   * suivant.
+   */
+  renew(): void;
   readonly state: ISwitcherState;
   /** Images de sortie faites. */
   readonly outputs: number;
@@ -145,7 +260,27 @@ interface ISlot<F> {
   lastAt: number;
   /** Images reçues. */
   received: number;
+  /** Images remplacées avant d'être vues. */
+  unseen: number;
+  /** Cases comblées par sa dernière image, elle à l'antenne. */
+  repeated: number;
+  /** Dernier envoi au rendu principal d'une image hors de l'antenne (ms). */
+  warmAt: number;
+  /** Les images données d'avance, par date : l'image, sa date (ms), son instant de régie (s ; NaN : la date seule). */
+  readonly qf: F[];
+  readonly qa: number[];
+  readonly qw: number[];
 }
+
+/** Images gardées d'avance par source au plus : au-delà, la plus ancienne cède. */
+export const AHEAD = 4;
+
+/**
+ * Une source hors de l'antenne envoie une image au rendu principal par tant
+ * de ms au plus (la PRÊTE, montrée à pleine cadence sur l'écran PRÊT,
+ * comprise) : sa texture reste fraîche, sans 25 envois par seconde.
+ */
+const WARM_MS = 1000;
 
 type Mutable<T> = { -readonly [K in keyof T]: T[K] };
 
@@ -154,6 +289,9 @@ type Mutable<T> = { -readonly [K in keyof T]: T[K] };
  * l'horloge du mélangeur prend le relais.
  */
 const STALL_PERIODS = 2.5;
+
+/** Un tic tenu (le son a perdu du temps) au plus tant de ms : au-delà, la grille de régie repart. */
+const HOLD_MAX_MS = 1000;
 
 export function createMixerCore<F extends ICoreImage>(
   host: IMixerCoreHost<F>,
@@ -172,6 +310,13 @@ export function createMixerCore<F extends ICoreImage>(
       : { durationS: options.durationS }),
   });
   const slots = new Map<string, ISlot<F>>();
+  const watchdog = new Watchdog(
+    options.stallS === undefined ? {} : { stallS: options.stallS },
+  );
+  /** Le dernier défaut dit de chaque source surveillée. */
+  const faults = new Map<string, Fault>();
+  let screen: ICorePreview<F> | null = null;
+  let shownPreview: string | null = null;
   let dirty = true;
   let lastOut = -Infinity;
   /** La grille des sorties : son origine (ms) et la dernière case servie. */
@@ -189,6 +334,19 @@ export function createMixerCore<F extends ICoreImage>(
   let stopped = false;
   let next = host.now();
   let timer = -1;
+  // La droite du temps de régie (`clock`) ; NaN : sans régie.
+  let lineAt = Number.NaN;
+  let lineS = 0;
+  let lineRate = 1;
+  /** La dernière case de régie servie par un tic. */
+  let cellK = -Infinity;
+  /** L'instant donné à l'état au dernier tic (s) : la case en cours. */
+  let caseS = -Infinity;
+  /** Dans `sw.tick` : une prise y est celle d'un geste daté ou d'un AUTO. */
+  let ticking = false;
+  let skipped = 0;
+  let held = 0;
+  let repeated = 0;
   /** Le dessin, réutilisé (voir `ICoreRenderer`). */
   const scene: Mutable<IDraw> = {
     a: null,
@@ -204,11 +362,32 @@ export function createMixerCore<F extends ICoreImage>(
       lastProgram = s.program;
       changedAt = host.now();
     }
+    // Une autre source PRÊTE : sa texture si l'écran l'a déjà, sinon le noir
+    // jusqu'à sa prochaine image (au plus une période, la page l'envoie).
+    if (screen !== null && s.preview !== shownPreview) {
+      shownPreview = s.preview;
+      screen.show(shownPreview);
+    }
     host.state(s);
   });
-  const offTake = sw.onTake((t) => host.take(t));
+  const offTake = sw.onTake((t) => {
+    // Un geste daté, la fin d'un AUTO : la source qui entre était attendue
+    // (voulue à pleine cadence par la page, ou déjà dans l'image) — son
+    // image est fraîche, la case de la prise la montre sans l'attendre.
+    if (ticking) changedAt = -Infinity;
+    host.take(t);
+  });
+  const offArmed = sw.onArmedEnd((e) => host.armed?.(e));
 
   const sec = (ms: number): number => ms / 1000;
+  /** L'instant `ms` (horloge du cœur) en temps de régie (s) ; sans régie, en s du cœur. */
+  const regieAt = (ms: number): number =>
+    Number.isNaN(lineAt)
+      ? ms / 1000
+      : lineS + ((ms - lineAt) / 1000) * lineRate;
+  /** Le dernier instant donné au `Switcher` (s) : son temps ne recule jamais. */
+  let swT = -Infinity;
+  const swNow = (s: number): number => (s > swT ? (swT = s) : swT);
   /** Dans l'image de l'antenne : la source à l'antenne, l'entrante d'une transition. */
   const onScreen = (id: string): boolean =>
     id === sw.program || (id === sw.preview && sw.position > 0);
@@ -246,14 +425,25 @@ export function createMixerCore<F extends ICoreImage>(
     return slot !== undefined && now - slot.lastAt <= STALL_PERIODS * period;
   };
 
+  /**
+   * `at` à moins d'une demi-période de la dernière sortie — à l'instant près
+   * ({@link INSTANT_EPS}) : une demi-case juste (une source calée à mi-case
+   * de la régie) passe, toujours.
+   */
+  const tooSoon = (at: number): boolean =>
+    at - lastOut < period / 2 - INSTANT_EPS * 1000;
   /** La case d'un instant ; la grille se cale ici si elle n'a pas d'origine. */
   const cellOf = (at: number): number => {
     if (Number.isNaN(origin)) origin = at - (lastCell + 1) * period;
     return Math.round((at - origin) / period);
   };
-  /** Recale la grille pour que `at` ouvre la case suivante. */
+  /**
+   * Recale la grille pour que `at` ouvre la case suivante — ou, à moins
+   * d'une demi-période de la dernière sortie, tombe dans la case servie (son
+   * image sortira à la suivante) : jamais deux dates à moins d'une demi-case.
+   */
   const anchor = (at: number): void => {
-    origin = at - (lastCell + 1) * period;
+    origin = at - (lastCell + (tooSoon(at) ? 0 : 1)) * period;
   };
 
   /** L'image gardée d'une source part au GPU, puis est fermée. */
@@ -280,11 +470,79 @@ export function createMixerCore<F extends ICoreImage>(
       : null;
   };
 
+  /** Retire la plus ancienne image gardée d'une source, jamais vue. */
+  const shift = (slot: ISlot<F>): void => {
+    slot.qf.shift()?.close();
+    slot.qa.shift();
+    slot.qw.shift();
+    unseen++;
+    slot.unseen++;
+  };
+  /**
+   * Les images gardées d'une source dont l'instant est venu, dans l'ordre :
+   * celle d'une case de régie servie (`when`, exact) ; sinon celle dont la
+   * date est passée — sans devancer sa case.
+   */
+  let ripeAt = 0;
+  const ripen = (slot: ISlot<F>, id: string): void => {
+    for (;;) {
+      const image = slot.qf.at(0);
+      const at = slot.qa.at(0);
+      if (image === undefined || at === undefined) return;
+      const w = Number.isNaN(lineAt) ? Number.NaN : (slot.qw[0] ?? Number.NaN);
+      if (
+        !(w <= caseS + INSTANT_EPS) &&
+        (at > ripeAt || w > caseS + 1 / rate + INSTANT_EPS)
+      )
+        return;
+      slot.qf.shift();
+      slot.qa.shift();
+      slot.qw.shift();
+      accept(id, slot, image, at);
+    }
+  };
+
+  /**
+   * Comble la case `cell` (à `at`) sans dessin : `img`, l'image de la source
+   * en passage direct, sinon (`null`) la dernière sortie, que l'hôte garde.
+   */
+  const repeat = (cell: number, at: number, img: F | null): void => {
+    lastCell = cell;
+    const stamp = Math.max(at, lastOut + 1);
+    lastOut = stamp;
+    outputs++;
+    // Une image de la source jamais sortie n'est pas une répétition : arrivée
+    // dans une case déjà servie (la fin d'un fondu, une coupe), elle sort
+    // pour TOUS — sinon un lecteur sans répétitions (l'enregistreur) garde la
+    // dernière image dessinée, et une source immobile (la mire) ne lui
+    // arrive jamais.
+    let fresh = false;
+    const slot = slots.get(sw.program ?? "");
+    if (img !== null && slot !== undefined) {
+      fresh = !slot.out;
+      slot.out = true;
+    }
+    if (fresh) {
+      direct++;
+      dirty = false;
+    } else {
+      repeated++;
+      if (slot !== undefined) slot.repeated++;
+    }
+    host.output(stamp, img, !fresh);
+  };
+
+  /** Comble les cases vides jusqu'à `to` (trois au plus : au-delà, un trou assumé, pas une rafale). */
+  const fill = (to: number, img: F | null): void => {
+    for (let j = Math.max(lastCell + 1, to - 2); j <= to; j++)
+      repeat(j, origin + j * period, img);
+  };
+
   /** Dessine et sort, si la case de `at` n'est pas déjà servie ; rend vrai s'il l'a fait. */
   const render = (at: number): boolean => {
     // Jamais deux sorties à moins d'une demi-période, d'où qu'elles viennent
     // (un tic, puis la source qui reprend la main et recale la grille).
-    if (at - lastOut < period / 2) return false;
+    if (tooSoon(at)) return false;
     const cell = cellOf(at);
     if (cell <= lastCell) return false;
     lastCell = cell;
@@ -318,55 +576,248 @@ export function createMixerCore<F extends ICoreImage>(
     return true;
   };
 
+  /**
+   * Les défauts des sources surveillées, dits quand ils changent. À chaque
+   * tic, sans allocation : un rappel posé une fois (`forEach`), l'instant
+   * dans une variable.
+   */
+  let watchedAt = 0;
+  const check = (_slot: ISlot<F>, id: string): void => {
+    const f = watchdog.fault(id, watchedAt);
+    if (f === (faults.get(id) ?? null)) return;
+    faults.set(id, f);
+    host.fault(id, f);
+  };
+  const watch = (now: number): void => {
+    watchedAt = sec(now);
+    slots.forEach(check);
+  };
+
+  /** L'instant (ms, horloge du cœur) de la case `k` de la régie. */
+  const cell = (k: number): number =>
+    lineAt + ((k / rate - lineS) / lineRate) * 1000;
+  /**
+   * Le prochain tic : sur la case suivante de la régie (une case passée de
+   * moins d'une demi-période compte encore : le glissement d'une droite au
+   * ras d'une case ne la saute pas), ou une période plus loin sans régie. Une
+   * case ne recule jamais (le son a perdu du temps : le tic est TENU, l'image
+   * répétée — au plus {@link HOLD_MAX_MS}, au-delà la grille repart) ; un
+   * retard ne se rattrape pas en rafale (cases sautées).
+   */
+  const plan = (now: number): void => {
+    if (Number.isNaN(lineAt)) {
+      next += period;
+      if (now - next > period) next = now + period;
+      return;
+    }
+    let k =
+      Math.floor((lineS + ((now - lineAt) / 1000) * lineRate) * rate - 0.5) + 1;
+    if (k <= cellK) {
+      const wait = cell(cellK + 1) - now;
+      if (wait <= HOLD_MAX_MS) k = cellK + 1;
+      else {
+        // La régie a reculé de plus d'une seconde (`createRegie` ne le fait
+        // jamais : un défaut) : la grille repart, l'état avec elle — une
+        // transition, un fondu continuent au lieu de geler.
+        const ds = (k - 1 - cellK) / rate;
+        sw.rebase(ds);
+        swT += ds;
+      }
+      // Plus d'une case et demie d'attente : vraiment tenu.
+      if (wait > 1.5 * period) held++;
+    } else if (cellK > -Infinity) skipped += k - cellK - 1;
+    cellK = k;
+    next = cell(k);
+  };
+
+  /** Une image d'une source, à son instant `at` (ms) : arrivée, ou gardée jusque-là. */
+  const accept = (id: string, slot: ISlot<F>, image: F, at: number): void => {
+    watchdog.frame(id, sec(at));
+    if (screen !== null && id === sw.preview) {
+      // L'écran PRÊT la montre à chaque image (pendant une transition aussi :
+      // il montre l'entrante, comme un moniteur PRÊT de régie).
+      screen.upload(id, image, image.displayWidth, image.displayHeight);
+      screen.show(id);
+    }
+    if (!onScreen(id)) {
+      // Hors de l'image (la page n'en envoie qu'une par seconde, sauf à
+      // l'écran PRÊT) : sa texture reste fraîche, une transition vers elle
+      // ne part pas du noir.
+      slot.lastAt = at;
+      // La PRÊTE montrée à pleine cadence : une image par seconde au rendu principal.
+      if (screen !== null && id === sw.preview && at - slot.warmAt < WARM_MS) {
+        image.close();
+        return;
+      }
+      slot.warmAt = at;
+      host.renderer.upload(id, image, image.displayWidth, image.displayHeight);
+      image.close();
+      warmed++;
+      return;
+    }
+    if (slot.pending !== null) {
+      // Sortie en passage direct, elle a été vue.
+      if (!slot.out) {
+        unseen++;
+        slot.unseen++;
+      }
+      slot.pending.close();
+    }
+    slot.pending = image;
+    slot.out = false;
+    slot.lastAt = at;
+    // Au noir complet, une image de source ne change rien à l'écran : gardée, sans dessin.
+    if (sw.black >= 1) return;
+    if (id !== sw.program) {
+      // L'entrante d'une transition : vue au prochain tic.
+      if (sw.position > 0) dirty = true;
+      return;
+    }
+    dirty = true;
+    if (!leads(at)) return;
+    // Une coupe armée tombe à moins d'une demi-case après cette image : la
+    // case est à la source qui entre (jamais deux sorties à moins d'une
+    // demi-case — celle-ci écarterait la première image de l'autre).
+    const cut = sw.armed.at(0);
+    if (cut?.gesture === "cut" && (cut.at - regieAt(at)) * 1000 < period / 2)
+      return;
+    // La source reprend la main (nouvelle source à l'antenne, retour après
+    // un silence) : la grille se cale sur elle.
+    // Les cases restées vides depuis la sortie précédente (une source plus
+    // lente que la cadence, entre deux tics), sur la grille d'avant : la
+    // dernière sortie d'abord — l'image neuve a déjà pris la place.
+    if (host.wanted === true && !Number.isNaN(origin))
+      fill(cellOf(at) - 1, null);
+    if (leader !== id || at - lastOut > STALL_PERIODS * period) anchor(at);
+    leader = id;
+    if (render(at)) led++;
+  };
+
   const tick = (): void => {
     if (stopped) return;
     const now = host.now();
-    if (now - next > period / 2) lateTicks++;
-    sw.tick(sec(now));
-    if (dirty && tickDraws(now)) {
+    const late = now - next > period / 2;
+    if (late) lateTicks++;
+    // L'instant de la case (battu par la régie), sauf tic très en retard.
+    const free = Number.isNaN(lineAt) || late;
+    const at = free ? now : next;
+    // L'état avance au temps de régie de la case — exact (`k / cadence`) :
+    // un geste armé y part, une transition s'y calcule.
+    caseS = swNow(free ? regieAt(at) : cellK / rate);
+    ticking = true;
+    sw.tick(caseS);
+    ticking = false;
+    // Les images gardées dont la case est venue, avant tout dessin.
+    ripeAt = now;
+    slots.forEach(ripen);
+    // Le mouvement n'est plus annoncé à chaque image (ADR D18, critère 7) :
+    // tant qu'il dure, chaque tic redessine.
+    if (sw.moving) dirty = true;
+    watch(now);
+    let served = false;
+    if (dirty && tickDraws(at)) {
       // L'horloge reprend la main (d'une source, ou après un long silence) :
       // la grille se cale sur ses tics — calée sur la phase de la source, un
       // tic près d'une demi-case retomberait dans la case servie (sauté).
-      if (leader !== null || now - lastOut > STALL_PERIODS * period)
-        anchor(now);
+      if (leader !== null || at - lastOut > STALL_PERIODS * period) {
+        // Avant de recaler, les cases de l'ancienne grille passées d'une
+        // demi-période au moins reçoivent la dernière sortie : un recalage
+        // ne fait jamais disparaître de case (un seul écart, au plus une case
+        // et demie), seulement si quelqu'un veut les répétitions.
+        if (host.wanted === true && !Number.isNaN(origin))
+          fill(Math.floor((at - origin) / period - 0.5), null);
+        anchor(at);
+      }
       leader = null;
-      if (render(now)) ticked++;
+      if (render(at)) {
+        ticked++;
+        served = true;
+      }
     }
-    // Le tic suivant, sur la grille de la cadence ; un retard de plus d'une
-    // période (fil occupé, onglet bridé) ne se rattrape pas en rafale.
-    next += period;
-    if (now - next > period) next = now + period;
-    timer = host.later(tick, Math.max(0, next - now));
+    if (!served && host.wanted === true && !Number.isNaN(origin)) {
+      const c = Math.floor((at - origin) / period);
+      if (tickDraws(at)) {
+        // L'horloge mène, rien de neuf : les cases passées reçoivent la
+        // dernière image, sur la grille de la source qui menait — gardée
+        // (`leader` inchangé) : à son retour, ni trou ni case en double.
+        fill(c, passable());
+      } else {
+        // La source mène (lente, ou figée depuis moins de 2,5 cases) : la
+        // dernière case finie depuis une demi-période au moins, restée sans
+        // sortie, est comblée — une image en retard de transport y a eu sa
+        // chance ; la case courante reste à la source.
+        fill(c - 1, passable());
+      }
+    }
+    plan(now);
+    arm(now);
   };
+
+  /**
+   * Le réveil : le tic de la case, ou — avant lui — l'instant d'une image
+   * gardée (une source qui mène hors des cases de la régie sort à SA date).
+   */
+  const beat = (): void => {
+    if (stopped) return;
+    const now = host.now();
+    if (now < next - 0.5) {
+      ripeAt = now;
+      slots.forEach(ripen);
+      arm(now);
+    } else tick();
+  };
+  /** Le minuteur, UN seul : au prochain tic, ou à la première image gardée si elle vient avant. */
+  let soon = 0;
+  const sooner = (slot: ISlot<F>): void => {
+    const a = slot.qa.at(0);
+    if (a !== undefined && a < soon) soon = a;
+  };
+  function arm(now: number): void {
+    soon = next;
+    slots.forEach(sooner);
+    timer = host.later(beat, Math.max(0, soon - now));
+  }
 
   const close = (slot: ISlot<F>): void => {
     slot.pending?.close();
     slot.pending = null;
     slot.out = false;
+    while (slot.qf.length > 0) shift(slot);
   };
 
   tick();
 
   return {
-    add(id) {
+    add(id, watched = true) {
       if (stopped || slots.has(id)) return;
       slots.set(id, {
         pending: null,
         out: false,
         lastAt: -Infinity,
         received: 0,
+        unseen: 0,
+        repeated: 0,
+        warmAt: -Infinity,
+        qf: [],
+        qa: [],
+        qw: [],
       });
-      sw.add(id, sec(host.now()));
+      // Surveillée dès son entrée : une source qui ne donne jamais d'image est en défaut.
+      if (watched) watchdog.watch(id, sec(host.now()));
+      sw.add(id, swNow(regieAt(host.now())));
     },
     remove(id) {
       const slot = slots.get(id);
       if (slot === undefined) return;
       close(slot);
       slots.delete(id);
+      watchdog.unwatch(id);
+      faults.delete(id);
       host.renderer.forget(id);
-      sw.remove(id, sec(host.now()));
+      screen?.forget(id);
+      sw.remove(id, swNow(regieAt(host.now())));
     },
-    frame(id, image, at) {
+    frame(id, image, at, when) {
       const slot = slots.get(id);
       if (slot !== undefined) slot.received++;
       if (stopped || slot === undefined) {
@@ -374,46 +825,44 @@ export function createMixerCore<F extends ICoreImage>(
         image.close();
         return;
       }
-      if (!onScreen(id)) {
-        // Hors de l'image (la page n'en envoie qu'une par seconde) : sa
-        // texture reste fraîche, une transition vers elle ne part pas du noir.
-        slot.lastAt = at;
-        host.renderer.upload(
-          id,
-          image,
-          image.displayWidth,
-          image.displayHeight,
-        );
-        image.close();
-        warmed++;
+      if (when === undefined) {
+        accept(id, slot, image, at);
         return;
       }
-      if (slot.pending !== null) {
-        // Sortie en passage direct, elle a été vue.
-        if (!slot.out) unseen++;
-        slot.pending.close();
-      }
-      slot.pending = image;
-      slot.out = false;
-      slot.lastAt = at;
-      // Au noir complet, une image de source ne change rien à l'écran : gardée, sans dessin.
-      if (sw.black >= 1) return;
-      if (id !== sw.program) {
-        // L'entrante d'une transition : vue au prochain tic.
-        if (sw.position > 0) dirty = true;
+      // Son instant de régie connu : sa date est CELLE-LÀ, sur la droite des
+      // tics (`cell`) — pas un relevé d'horloge de la page.
+      if (!Number.isNaN(when - lineAt))
+        at = lineAt + ((when - lineS) / lineRate) * 1000;
+      const { qf, qa, qw } = slot;
+      const now = host.now();
+      if (at > now) {
+        // D'avance : gardée à sa place (une date redonnée remplace les suivantes).
+        while (qf.length > 0 && (qa.at(-1) ?? 0) >= at) {
+          qf.pop()?.close();
+          qa.pop();
+          qw.pop();
+          unseen++;
+          slot.unseen++;
+        }
+        if (qf.length === AHEAD) shift(slot);
+        qf.push(image);
+        qa.push(at);
+        qw.push(when);
+        // Avant le réveil prévu : le minuteur se replace.
+        if (timer !== -1 && at < soon) {
+          host.cancel(timer);
+          arm(now);
+        }
         return;
       }
-      dirty = true;
-      if (!leads(at)) return;
-      // La source reprend la main (nouvelle source à l'antenne, retour après
-      // un silence) : la grille se cale sur elle.
-      if (leader !== id || at - lastOut > STALL_PERIODS * period) anchor(at);
-      leader = id;
-      if (render(at)) led++;
+      // Vue maintenant : ce qui était gardé pour cet instant du son ou avant
+      // ne vaut plus — tout, si elle n'en porte pas.
+      while (qf.length > 0 && !((qw[0] ?? Number.NaN) > when)) shift(slot);
+      accept(id, slot, image, at);
     },
     gesture(g) {
       if (stopped) return false;
-      const now = sec(host.now());
+      const now = swNow(regieAt(host.now()));
       switch (g.g) {
         case "cut":
           return sw.cut(now);
@@ -435,9 +884,65 @@ export function createMixerCore<F extends ICoreImage>(
         case "duration":
           sw.durationS = g.s;
           return true;
+        case "arm": {
+          // En secondes de régie : sans elle, l'instant ne voudrait rien dire.
+          const ok =
+            !Number.isNaN(lineAt) && sw.arm(g.name, g.gesture, g.at, g.options);
+          // Un refus se DIT (sa fin `void`) : la page qui a armé ne voit pas
+          // ce retour, et a pu préparer autre chose sur cet instant (un
+          // fichier programmé pour partir).
+          if (!ok)
+            host.armed?.({
+              armed: {
+                name: g.name,
+                gesture: g.gesture,
+                to: g.options.to ?? sw.preview ?? "",
+                at: g.at,
+                end: g.options.end === true ? g.at : Number.NaN,
+              },
+              outcome: "void",
+              at: now,
+            });
+          return ok;
+        }
+        case "disarm":
+          return sw.disarm(g.name, now);
         default:
           return false;
       }
+    },
+    preview(target) {
+      if (stopped) return;
+      screen = target;
+      shownPreview = sw.preview;
+      target?.show(shownPreview);
+    },
+    fault: (id) => faults.get(id) ?? null,
+    renew() {
+      dirty = true;
+    },
+    clock(at, regieS, k) {
+      if (stopped) return;
+      const was = Number.isNaN(lineAt);
+      const before = regieAt(host.now());
+      lineAt = at;
+      lineS = regieS;
+      lineRate = k;
+      if (was !== Number.isNaN(lineAt)) {
+        // L'état change d'horloge (le système ↔ la régie) : ce qui joue
+        // continue là où il en était.
+        const ds = regieAt(host.now()) - before;
+        sw.rebase(ds);
+        swT += ds;
+      }
+      if (timer === -1) return;
+      // Le tic en attente se replace sur la nouvelle droite : sa case servie
+      // plus tôt, plus tard (tenue), ou sautée.
+      host.cancel(timer);
+      const now = host.now();
+      cellK--;
+      plan(now);
+      arm(now);
     },
     get state() {
       return sw.state;
@@ -447,8 +952,28 @@ export function createMixerCore<F extends ICoreImage>(
     },
     get stats() {
       const received: Record<string, number> = {};
-      for (const [id, slot] of slots) received[id] = slot.received;
-      return { received, unseen, warmed, direct, led, ticked, lateTicks };
+      const sources: Record<string, IMixerSourceStats> = {};
+      for (const [id, slot] of slots) {
+        received[id] = slot.received;
+        sources[id] = {
+          received: slot.received,
+          unseen: slot.unseen,
+          repeated: slot.repeated,
+        };
+      }
+      return {
+        received,
+        sources,
+        unseen,
+        warmed,
+        direct,
+        led,
+        ticked,
+        lateTicks,
+        skipped,
+        held,
+        repeated,
+      };
     },
     stop() {
       if (stopped) return;
@@ -456,8 +981,12 @@ export function createMixerCore<F extends ICoreImage>(
       if (timer !== -1) host.cancel(timer);
       offState();
       offTake();
+      offArmed();
+      // La file des gestes armés est vidée à l'arrêt (ADR D18).
+      sw.disarm(null, swT);
       for (const slot of slots.values()) close(slot);
       slots.clear();
+      screen = null;
     },
   };
 }

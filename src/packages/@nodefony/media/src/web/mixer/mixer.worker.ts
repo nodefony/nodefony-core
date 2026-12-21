@@ -21,10 +21,10 @@ const now = (): number => performance.timeOrigin + performance.now();
 let mixer: IBrowserCore | null = null;
 /** Les sorties : la page, et les canaux directs (le Worker d'encodage d'une prise). */
 const outlets = createOutlets(
-  (frame, at) => post({ t: "output", frame, at }, [frame]),
+  (frame, at, repeat) => post({ t: "output", frame, at, repeat }, [frame]),
   // L'horloge du Worker EST celle des canaux (l'époque).
   (at) => at,
-  (on) => mixer?.want(on),
+  (on, repeats, joined) => mixer?.want(on, repeats, joined),
 );
 
 self.addEventListener("message", (e: MessageEvent<unknown>) => {
@@ -38,11 +38,22 @@ self.addEventListener("message", (e: MessageEvent<unknown>) => {
           post({ t: "refused", reason: "webgl" });
           return;
         }
-        mixer = browserCore(m.canvas, renderer, m.options, m.shown, now, {
-          output: (frame, at) => outlets.send(frame, at),
-          state: (state) => post({ t: "state", state }),
-          take: (take) => post({ t: "take", take }),
-        });
+        const webgl1 = m.webgl1;
+        mixer = browserCore(
+          m.canvas,
+          renderer,
+          m.options,
+          m.shown,
+          now,
+          {
+            output: (frame, at, repeat) => outlets.send(frame, at, repeat),
+            state: (state) => post({ t: "state", state }),
+            take: (take) => post({ t: "take", take }),
+            armed: (end) => post({ t: "armed", e: end }),
+            fault: (id, fault) => post({ t: "fault", id, fault }),
+          },
+          (canvas) => createRenderer(canvas, { webgl1 }),
+        );
         post({ t: "ready", api: renderer.api });
       } catch (err) {
         post({ t: "refused", reason: String(err) });
@@ -50,21 +61,30 @@ self.addEventListener("message", (e: MessageEvent<unknown>) => {
       return;
     }
     case "add":
-      mixer?.core.add(m.id);
+      mixer?.core.add(m.id, m.watched);
+      return;
+    case "preview":
+      post({ t: "previewed", ok: mixer?.preview(m.canvas) ?? false });
       return;
     case "remove":
       mixer?.core.remove(m.id);
       return;
+    case "generate":
+      mixer?.generate(m.id, m.image);
+      return;
     case "frame":
       if (mixer === null) m.frame.close();
-      else mixer.frame(m.id, m.frame, m.at, m.sent);
+      else mixer.frame(m.id, m.frame, m.at, m.sent, m.when);
       post({ t: "took", id: m.id });
       return;
     case "want":
-      outlets.setPage(m.on);
+      outlets.setPage(m.on, m.repeats, m.joined === true);
+      return;
+    case "clock":
+      mixer?.core.clock(m.at, m.regieS, m.rate);
       return;
     case "pipe":
-      outlets.pipe(m.n, m.port);
+      outlets.pipe(m.n, m.port, m.repeats);
       return;
     case "unpipe":
       outlets.unpipe(m.n);

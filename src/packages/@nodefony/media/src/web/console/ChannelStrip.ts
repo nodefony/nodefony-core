@@ -38,10 +38,12 @@
  *    lecteur TV ne le demande jamais et n'en paie pas les nœuds. `on: false`
  *    ramène les trois gains à 0 dB en rampe, en gardant les réglages.
  */
-import { assertAllowed } from "../../model/policy";
+import { MediaPolicyError, assertAllowed } from "../../model/policy";
 import type { Gain, SourceKind } from "../../model/types";
 import { clampDb, dbToGain } from "../../model/units";
 import { CROSSFADE_TAU_S, rampTo } from "../engine/Ramp";
+import { afvBetween } from "./afv";
+import type { IAfv } from "./afv";
 import {
   DIALOGUE,
   LOW_CUT,
@@ -133,6 +135,76 @@ export interface IChannelStripOptions {
   /** Bornes du fader, en dB (défaut : celles du lecteur TV, −24 … +6). */
   faderMinDb?: number;
   faderMaxDb?: number;
+  /**
+   * Canaux d'une source MULTICANALE (disposition nommée, ADR D21 : 6 en 5.1,
+   * 8 en 7.1). Au-delà de 2, la chaîne garde ses N canaux (point 2) et
+   * refuse ce que la norme borne à deux canaux (point 3). Une fabrique qui
+   * ne sait pas le faire LÈVE : elle ne replie pas en silence.
+   */
+  channels?: number;
+  /**
+   * Le canal CENTRAL d'une source multicanale (`-1` ou absent : aucun) :
+   * celui que relève le dialogue (D21, point 9). Sans lui, le dialogue est
+   * refusé (`channels`).
+   */
+  centre?: number;
+}
+
+/**
+ * L'égaliseur 3 bandes d'une tranche, stéréo ou multicanale : trois
+ * `BiquadFilterNode` créés à la PREMIÈRE demande qui sort du plat, posés par
+ * `place(grave, aigu)` — à 0 dB, un plateau ou une cloche est l'identité, pas
+ * un échantillon ne change. Ensuite, seul ce qui change est mené en rampe
+ * (chaque paramètre en automation fait recalculer les coefficients de son
+ * filtre à chaque échantillon, pendant ≈ 7 τ). `count` : canaux fixes des
+ * filtres (multicanal) ; `0` : ceux du signal.
+ */
+function createEq(
+  ctx: BaseAudioContext,
+  count: number,
+  place: (low: AudioNode, high: AudioNode) => void,
+): { readonly high: AudioNode | null; apply(s: Readonly<IEqSettings>): void } {
+  let bands: [BiquadFilterNode, BiquadFilterNode, BiquadFilterNode] | null =
+    null;
+  /** Les cibles déjà données : grave, médium, aigu, fréquence du médium. */
+  const applied = [0, 0, 0, NaN];
+  const band = (type: BiquadFilterType, hz: number): BiquadFilterNode => {
+    const f = ctx.createBiquadFilter();
+    if (count > 0) fixed(f, count);
+    f.type = type;
+    f.frequency.value = hz;
+    f.gain.value = 0;
+    return f;
+  };
+  const lead = (i: number, param: AudioParam, target: number): void => {
+    if (target !== applied[i]) rampTo(ctx, param, target);
+    applied[i] = target;
+  };
+  return {
+    get high() {
+      return bands === null ? null : bands[2];
+    },
+    apply(s) {
+      if (bands === null) {
+        // Rien à corriger : l'égaliseur reste hors du graphe. La fréquence du
+        // médium est retenue et posée à l'insertion.
+        if (!s.on || (s.lowDb === 0 && s.midDb === 0 && s.highDb === 0)) return;
+        const low = band("lowshelf", EQ_LOW_SHELF_HZ);
+        const peak = band("peaking", s.midHz);
+        peak.Q.value = EQ_MID_Q;
+        const high = band("highshelf", EQ_HIGH_SHELF_HZ);
+        low.connect(peak).connect(high);
+        place(low, high);
+        bands = [low, peak, high];
+        applied[3] = s.midHz;
+      }
+      const [low, peak, high] = bands;
+      lead(0, low.gain, s.on ? s.lowDb : 0);
+      lead(1, peak.gain, s.on ? s.midDb : 0);
+      lead(2, high.gain, s.on ? s.highDb : 0);
+      lead(3, peak.frequency, s.midHz);
+    },
+  };
 }
 
 /** Temps laissé au compresseur fraîchement branché pour remplir son pré-retard. */
@@ -177,6 +249,20 @@ export interface IChannelStrip {
   pan(value: number): void;
   /** Coupe la tranche ; le fader garde sa position. */
   mute(on: boolean): void;
+  /**
+   * Le son suit l'image (AFV, ADR D16, D18 F7) : gain 0 … 1 que la régie
+   * donne à la tranche selon la place de son image à l'antenne, en rampe ;
+   * `at` (temps du contexte) : à cet instant, posé d'avance. Un gain à lui,
+   * entre le fader et le mute, branché seulement hors du repos (≠ 1) ; le
+   * fader garde sa position. Voir {@link IAfv}.
+   */
+  afv(gain: number, at?: number): void;
+  /**
+   * Le son suit l'image, programmé (ADR D18, F7) : la courbe `values`
+   * (`AFV_POINTS` gains, copiés) de `at` à `at + durationS` (temps du
+   * contexte) — un AUTO, un fondu au noir, à l'échantillon.
+   */
+  afvCurve(values: Float32Array, at: number, durationS: number): void;
   dialogue(on: boolean): void;
   night(on: boolean): void;
   lowCut(on: boolean): void;
@@ -190,7 +276,8 @@ export interface IChannelStrip {
   reduction(): number;
   /**
    * Rend ce que la tranche occupe hors du graphe (l'emplacement d'une banque
-   * WebAssembly). Absent : rien à rendre, débrancher suffit.
+   * WebAssembly, le débranchement en attente du gain AFV). Absent : rien à
+   * rendre, débrancher suffit.
    */
   dispose?(): void;
 }
@@ -222,6 +309,10 @@ export function createChannelStrip(
   let inputDb = 0;
   let panValue = 0;
   let muted = false;
+  /** Le son qui suit l'image (AFV) : créé à la première demande. */
+  let afv: IAfv | null = null;
+  const follow = (): IAfv =>
+    (afv ??= afvBetween(ctx, fader, gate, () => ctx.createGain()));
   const clampFader =
     options.faderMinDb === undefined && options.faderMaxDb === undefined
       ? clampGainDb
@@ -255,6 +346,8 @@ export function createChannelStrip(
       // Cette tranche-ci n'a AUCUN nœud : le niveau d'un programme protégé
       // (fader, mute) est porté par la console, pas par elle.
       mute: () => assertAllowed(kind, "gain"),
+      afv: () => assertAllowed(kind, "gain"),
+      afvCurve: () => assertAllowed(kind, "gain"),
       dialogue: refuse,
       night: refuse,
       lowCut: refuse,
@@ -266,6 +359,14 @@ export function createChannelStrip(
     };
   }
   assertAllowed(kind, "gain");
+  if ((options.channels ?? 2) > 2)
+    return createMultichannelStrip(
+      ctx,
+      kind,
+      options.channels ?? 2,
+      options.centre ?? -1,
+      { settings, clampFader },
+    );
 
   const mono = (gain: number) => {
     const g = ctx.createGain();
@@ -348,12 +449,6 @@ export function createChannelStrip(
     );
   /** La balance n'existe qu'une fois demandée : une tranche TV n'en paie pas le nœud. */
   let panner: StereoPannerNode | null = null;
-  /** L'égaliseur non plus : grave, médium, aigu, dans cet ordre. */
-  let eqBands: {
-    low: BiquadFilterNode;
-    mid: BiquadFilterNode;
-    high: BiquadFilterNode;
-  } | null = null;
   /**
    * Insère `first … last` entre `prev` et `next`, à la place de leur câble.
    * Les deux branchements se font dans le même tour, donc entre deux blocs de
@@ -370,61 +465,10 @@ export function createChannelStrip(
     last.connect(next);
     prev.disconnect(next);
   };
-  const band = (type: BiquadFilterType, hz: number): BiquadFilterNode => {
-    const f = ctx.createBiquadFilter();
-    f.type = type;
-    f.frequency.value = hz;
-    f.gain.value = 0;
-    return f;
-  };
-  /** Les cibles déjà données aux filtres (gains à 0 et médium à l'insertion). */
-  const eqApplied = { low: 0, mid: 0, high: 0, hz: NaN };
-  /** Mène `param` vers `target` s'il n'y va pas déjà ; rend la cible. */
-  const lead = (param: AudioParam, target: number, was: number): number => {
-    if (target !== was) rampTo(ctx, param, target);
-    return target;
-  };
-  /** Les gains en service : ceux des réglages, ou 0 dB si l'égaliseur est éteint. */
-  const applyEq = (): void => {
-    const neutral =
-      !eqSettings.on ||
-      (eqSettings.lowDb === 0 &&
-        eqSettings.midDb === 0 &&
-        eqSettings.highDb === 0);
-    if (eqBands === null) {
-      // Rien à corriger : l'égaliseur reste hors du graphe. La fréquence du
-      // médium est retenue et posée à l'insertion.
-      if (neutral) return;
-      const low = band("lowshelf", EQ_LOW_SHELF_HZ);
-      const peak = band("peaking", eqSettings.midHz);
-      peak.Q.value = EQ_MID_Q;
-      const high = band("highshelf", EQ_HIGH_SHELF_HZ);
-      low.connect(peak).connect(high);
-      insert(level, panner ?? pre, low, high);
-      eqBands = { low, mid: peak, high };
-      eqApplied.hz = eqSettings.midHz;
-    }
-    // Ne mener que ce qui change : un cran d'aigu ne relance pas trois autres
-    // rampes (chaque paramètre en automation fait recalculer les coefficients
-    // de son filtre à chaque échantillon, pendant ≈ 7 τ).
-    const on = eqSettings.on;
-    eqApplied.low = lead(
-      eqBands.low.gain,
-      on ? eqSettings.lowDb : 0,
-      eqApplied.low,
-    );
-    eqApplied.mid = lead(
-      eqBands.mid.gain,
-      on ? eqSettings.midDb : 0,
-      eqApplied.mid,
-    );
-    eqApplied.high = lead(
-      eqBands.high.gain,
-      on ? eqSettings.highDb : 0,
-      eqApplied.high,
-    );
-    eqApplied.hz = lead(eqBands.mid.frequency, eqSettings.midHz, eqApplied.hz);
-  };
+  /** L'égaliseur non plus : grave, médium, aigu, entre l'intensité et la balance. */
+  const eq = createEq(ctx, 0, (low, high) => {
+    insert(level, panner ?? pre, low, high);
+  });
   /** Les côtés portent deux réglages : mono (zéro) et dialogue (atténués). */
   const setSides = () =>
     rampTo(
@@ -459,7 +503,7 @@ export function createChannelStrip(
     eq(patch) {
       assertAllowed(kind, "insert");
       eqSettings = nextEq(eqSettings, patch);
-      applyEq();
+      eq.apply(eqSettings);
     },
     fader(db) {
       settings.gainDb = clampFader(db);
@@ -477,7 +521,7 @@ export function createChannelStrip(
         // Inséré au centre, où il ne change pas un échantillon d'un signal
         // stéréo (Web Audio API §1.31.2) ; après l'égaliseur s'il existe.
         panner = ctx.createStereoPanner();
-        insert(eqBands?.high ?? level, pre, panner, panner);
+        insert(eq.high ?? level, pre, panner, panner);
       }
       rampTo(ctx, panner.pan, panValue);
     },
@@ -485,6 +529,15 @@ export function createChannelStrip(
       assertAllowed(kind, "mute");
       muted = on;
       rampTo(ctx, gate.gain, on ? 0 : 1);
+    },
+    afv(gain, at) {
+      follow().set(gain, at);
+    },
+    afvCurve(values, at, durationS) {
+      follow().curve(values, at, durationS);
+    },
+    dispose() {
+      afv?.dispose();
     },
     dialogue(on) {
       assertAllowed(kind, "insert");
@@ -565,6 +618,230 @@ export function createChannelStrip(
     reduction() {
       return compressorWired ? compressor.reduction : 0;
     },
+  };
+  return strip;
+}
+
+/**
+ * Un nœud à `count` canaux FIXES, sans mixage : `explicit` et `discrete`
+ * (D14, D21 point 2) — aucun canal n'est replié ni recopié dans un autre.
+ */
+function fixed<N extends AudioNode>(node: N, count: number): N {
+  node.channelCount = count;
+  node.channelCountMode = "explicit";
+  node.channelInterpretation = "discrete";
+  return node;
+}
+
+/**
+ * La tranche d'une source MULTICANALE (ADR D21, points 2, 3 et 9) : la chaîne
+ * de la tranche stéréo, à N canaux, sans ce que la norme borne à deux canaux.
+ *
+ *   entrée (trim) ─ dialogue ─┬─ direct ────┬─ intensité ─ [égaliseur] ─ pré ─ fader ─ mute
+ *                             └─ passe-haut ┘
+ *
+ * Le dialogue (point 9) porte sur le canal CENTRAL ce que la stéréo porte
+ * sur ½(G + D) : la bosse de présence et `DIALOGUE.midDb` ; tous les autres
+ * canaux (avant, ambiances, LFE) prennent `DIALOGUE.sideDb`, le fader
+ * `DIALOGUE.trimDb`. Mêmes constantes, mêmes fondus. Ses nœuds sont en
+ * place dès la création, à l'identité (gains à 1, bosse à 0 dB), comme la
+ * matrice somme/différence de la stéréo : un séparateur ; C par la présence
+ * et son gain vers une réunion à lui ; les autres canaux vers une seconde
+ * réunion et leur gain commun (`sides`) ; les deux se somment ensuite.
+ *
+ * Chaque nœud est à N canaux `explicit` `discrete` : un `BiquadFilterNode`
+ * filtre chaque canal à part, avec les mêmes coefficients (Web Audio §1.13) ;
+ * un `GainNode` les multiplie tous par le même gain. Mêmes rampes (D5),
+ * mêmes bornes, mêmes repères que la tranche stéréo.
+ *
+ * Refusés, `MediaPolicyError` `channels` (un refus codé, pas un interdit) :
+ *  - balance et mono : leur formule (`StereoPannerNode`, ½(G + D)) est celle
+ *    d'une paire, et le `StereoPannerNode` est borné à deux canaux (§1.30) ;
+ *  - nuit : le `DynamicsCompressorNode` aussi (§1.19), et un compresseur
+ *    LIÉ sur N canaux (une seule réduction pour tous, sinon l'image bouge)
+ *    demande un `AudioWorklet` — un chantier à part ;
+ *  - dialogue sans canal central.
+ */
+function createMultichannelStrip(
+  ctx: BaseAudioContext,
+  kind: SourceKind,
+  channels: number,
+  centre: number,
+  shared: {
+    settings: IStripSettings;
+    clampFader: (db: number) => number;
+  },
+): IChannelStrip {
+  const { settings, clampFader } = shared;
+  const refuse = (): never => {
+    throw new MediaPolicyError(kind, "channels", channels);
+  };
+  const gain = (): GainNode => fixed(ctx.createGain(), channels);
+  const input = gain();
+  const highpass = fixed(ctx.createBiquadFilter(), channels);
+  highpass.type = "highpass";
+  highpass.frequency.value = LOW_CUT.hz;
+  highpass.Q.value = 20 * Math.log10(LOW_CUT.q);
+  const flat = gain();
+  const cut = gain();
+  cut.gain.value = 0;
+  const level = gain();
+  const pre = gain();
+  const fader = gain();
+  const gate = gain();
+  /** Ce qui suit le dialogue (l'entrée, s'il n'y a pas de centre). */
+  let voiced: AudioNode = input;
+  /** Le dialogue : gain commun (`sides`), présence et correction de C. */
+  let sides: GainNode | null = null;
+  let presence: BiquadFilterNode | null = null;
+  let lift: GainNode | null = null;
+  if (centre >= 0 && centre < channels) {
+    const split = ctx.createChannelSplitter(channels);
+    const merge = ctx.createChannelMerger(channels);
+    presence = ctx.createBiquadFilter();
+    presence.type = "peaking";
+    presence.frequency.value = DIALOGUE.presenceHz;
+    presence.Q.value = DIALOGUE.presenceQ;
+    presence.gain.value = 0;
+    lift = fixed(ctx.createGain(), 1);
+    sides = gain();
+    const alone = ctx.createChannelMerger(channels);
+    input.connect(split);
+    for (let c = 0; c < channels; c++)
+      if (c === centre)
+        split.connect(presence, c).connect(lift).connect(alone, 0, c);
+      else split.connect(merge, c, c);
+    merge.connect(sides);
+    // C a son propre chemin, à part du gain commun : la même rampe unique
+    // que ½(G + D) de la stéréo. Les deux se somment à l'entrée suivante
+    // (chacun est nul sur les canaux de l'autre).
+    alone.connect(flat);
+    alone.connect(highpass);
+    voiced = sides;
+  }
+  voiced.connect(flat).connect(level);
+  voiced.connect(highpass).connect(cut).connect(level);
+  level.connect(pre).connect(fader).connect(gate);
+  const setFader = (): void => {
+    rampTo(
+      ctx,
+      fader.gain,
+      dbToGain(settings.gainDb + (settings.dialogue ? DIALOGUE.trimDb : 0)),
+    );
+  };
+
+  let eqSettings: IEqSettings = { ...FLAT_EQ };
+  let trimDb = 0;
+  let inputDb = 0;
+  let muted = false;
+  /** Le son qui suit l'image (AFV) : créé à la première demande, à N canaux fixes. */
+  let afv: IAfv | null = null;
+  const follow = (): IAfv => (afv ??= afvBetween(ctx, fader, gate, gain));
+  const eq = createEq(ctx, channels, (low, high) => {
+    level.connect(low);
+    high.connect(pre);
+    level.disconnect(pre);
+  });
+  const strip: IChannelStrip = {
+    kind,
+    input,
+    preFader: pre,
+    postFader: fader,
+    output: gate,
+    settings,
+    get trimDb() {
+      return trimDb;
+    },
+    get inputDb() {
+      return inputDb;
+    },
+    panValue: 0,
+    get muted() {
+      return muted;
+    },
+    get eqSettings() {
+      return eqSettings;
+    },
+    eq(patch) {
+      assertAllowed(kind, "insert");
+      eqSettings = nextEq(eqSettings, patch);
+      eq.apply(eqSettings);
+    },
+    fader(db) {
+      settings.gainDb = clampFader(db);
+      setFader();
+    },
+    gain(db) {
+      inputDb = clampDb(db, TRIM_MIN_DB, TRIM_MAX_DB);
+      rampTo(ctx, input.gain, dbToGain(inputDb));
+    },
+    pan: refuse,
+    mute(on) {
+      assertAllowed(kind, "mute");
+      muted = on;
+      rampTo(ctx, gate.gain, on ? 0 : 1);
+    },
+    afv(g, at) {
+      follow().set(g, at);
+    },
+    afvCurve(values, at, durationS) {
+      follow().curve(values, at, durationS);
+    },
+    dispose() {
+      afv?.dispose();
+    },
+    dialogue(on) {
+      assertAllowed(kind, "insert");
+      if (sides === null || presence === null || lift === null) {
+        if (on) refuse();
+        return;
+      }
+      settings.dialogue = on;
+      rampTo(ctx, presence.gain, on ? DIALOGUE.presenceDb : 0, CROSSFADE_TAU_S);
+      rampTo(
+        ctx,
+        lift.gain,
+        on ? dbToGain(DIALOGUE.midDb) : 1,
+        CROSSFADE_TAU_S,
+      );
+      rampTo(
+        ctx,
+        sides.gain,
+        on ? dbToGain(DIALOGUE.sideDb) : 1,
+        CROSSFADE_TAU_S,
+      );
+      setFader();
+    },
+    night(on) {
+      if (on) refuse();
+    },
+    lowCut(on) {
+      assertAllowed(kind, "insert");
+      settings.lowCut = on;
+      rampTo(ctx, flat.gain, on ? 0 : 1, CROSSFADE_TAU_S);
+      rampTo(ctx, cut.gain, on ? 1 : 0, CROSSFADE_TAU_S);
+    },
+    mono(on) {
+      if (on) refuse();
+    },
+    trim(db) {
+      assertAllowed(kind, "normalize");
+      trimDb = db;
+      rampTo(ctx, level.gain, dbToGain(db), NORMALIZER.tauS);
+    },
+    apply(next) {
+      strip.dialogue(next.dialogue);
+      strip.night(next.night);
+      strip.lowCut(next.lowCut);
+      strip.mono(next.mono);
+      strip.fader(next.gainDb);
+      settings.normalize = next.normalize;
+      if (!next.normalize && trimDb !== 0) strip.trim(0);
+    },
+    bypass() {
+      strip.apply(NEUTRAL_SETTINGS);
+    },
+    reduction: () => 0,
   };
   return strip;
 }

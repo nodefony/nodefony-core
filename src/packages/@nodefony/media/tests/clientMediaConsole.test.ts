@@ -1,5 +1,5 @@
 import { Service } from "nodefony/client";
-import { describe, it, expect, expectTypeOf } from "vitest";
+import { describe, it, expect, expectTypeOf, vi } from "vitest";
 import {
   FADER_MARKS,
   FADER_MAX_DB,
@@ -68,7 +68,10 @@ interface IFakeParam {
   /** Dernière cible demandée par une rampe. */
   target: number | null;
   cancelAndHoldAtTime(): void;
+  cancelScheduledValues(): void;
+  setValueAtTime(): void;
   setTargetAtTime(target: number): void;
+  setValueCurveAtTime(values: Float32Array): void;
 }
 interface IFakeNode {
   type: string;
@@ -96,9 +99,14 @@ const fakeParam = (value: number): IFakeParam => ({
   value,
   target: null,
   cancelAndHoldAtTime: () => undefined,
+  cancelScheduledValues: () => undefined,
+  setValueAtTime: () => undefined,
   setTargetAtTime(target) {
     rampCount++;
     this.target = target;
+  },
+  setValueCurveAtTime(values) {
+    this.target = values.at(-1) ?? null;
   },
 });
 
@@ -815,6 +823,40 @@ describe("console — égaliseur 3 bandes et auxiliaires", () => {
     expect(alice.state.sends.x1?.db).toBe(-3);
     alice.mute(false);
     expect(gain()).toBe(-3);
+  });
+
+  it("AFV : l'envoi pré-fader l'ignore (le câble garde son niveau), le mute le ferme toujours", () => {
+    const { desk: d } = desk();
+    const alice = d.addChannel("alice", source("voice"));
+    d.addAux("x1");
+    alice.send("x1", { db: -3, pre: true });
+    const gain = () => d.graph.dump().edges.find((e) => e.to === "x1")?.gainDb;
+    alice.afv(0);
+    expect(gain()).toBe(-3);
+    alice.mute(true);
+    expect(gain()).toBe(-Infinity);
+    alice.mute(false);
+    expect(gain()).toBe(-3);
+  });
+
+  it("AFV d'un programme protégé : son débranchement en attente est rendu au retrait de la tranche", () => {
+    const { desk: d } = desk();
+    const tv = d.addChannel("tv", source("broadcast"));
+    vi.useFakeTimers();
+    // Le contexte factice passe pour un contexte temps réel : le gain AFV
+    // revenu à 1 se débranche par un minuteur.
+    vi.stubGlobal("AudioContext", { [Symbol.hasInstance]: () => true });
+    try {
+      tv.afv(0);
+      tv.afv(1);
+      const armed = vi.getTimerCount();
+      expect(armed).toBeGreaterThan(0);
+      d.removeChannel("tv");
+      expect(vi.getTimerCount()).toBe(armed - 1);
+    } finally {
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    }
   });
 
   it("le mute d'un envoi ferme son câble et garde le niveau du rotatif", () => {

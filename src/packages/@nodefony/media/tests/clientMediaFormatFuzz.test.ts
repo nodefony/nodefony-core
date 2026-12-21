@@ -241,9 +241,22 @@ function checkNals(nals: readonly INal[]): void {
   const plan = planEntry(nals);
   expect([true, false, null]).toContain(plan.verdict);
   // Réparer ne peut qu'aider : ce qui était propre le reste, sans réécriture.
-  if (verdict === true) expect(plan).toEqual({ verdict: true, patches: [] });
-  if (plan.verdict === false) expect(plan.patches).toEqual([]);
+  if (verdict === true)
+    expect(plan).toEqual({ verdict: true, patches: [], drops: [] });
+  if (plan.verdict === false) {
+    expect(plan.patches).toEqual([]);
+    expect(plan.drops).toEqual([]);
+  }
   const fixed = nals.map((n) => ({ ...n, data: Uint8Array.from(n.data) }));
+  // Une image retirée : chacune de ses tranches passe à un type ignoré (30).
+  for (const drop of plan.drops) {
+    const k = nals.findIndex((n) => n.data === drop);
+    expect(k).toBeGreaterThanOrEqual(0);
+    const n = must(fixed.at(k));
+    expect((n.data.at(0) ?? 0) & 0x60).toBe(0); // jamais une référence
+    n.data[0] = 0x1e;
+    n.type = 30;
+  }
   let applicable = true;
   for (const patch of plan.patches) {
     const k = nals.findIndex((n) => n.data === patch.nal);

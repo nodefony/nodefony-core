@@ -8,8 +8,9 @@
  */
 export * from "./mixer";
 export * from "./sources";
+export * from "./follow";
 export { fitRect } from "./gl";
 export type { IDraw } from "./gl";
 export type { IFrameFeed } from "../engine/frames";
-export type { IMixerCoreStats, MixerGesture } from "./core";
+export type { IMixerCoreStats, IMixerSourceStats, MixerGesture } from "./core";
 export type { IMixerStats } from "./protocol";

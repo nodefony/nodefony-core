@@ -856,6 +856,24 @@ sans `entry`, 7 en erreur de décodage sur 8 ; avec `entry`
 (`<nodefony-player live entry>`), 8 images sur 8, première image 3,4–4,7 s
 après la demande.
 
+**Amendement du 2026-12-20 — l'image B de tête.** Un direct HD diffusé
+(1080i MBAFF, GOP ouvert, segments de 1 s) gardait ~1,6 % d'arrivées
+refusées, en décodage matériel comme logiciel : une image B de tête
+(`nal_ref_idc` 0, avant l'image I en ordre de sortie) vise le groupe
+précédent, sa liste de références dépasse les images présentes à l'entrée
+(I de `frame_num` 0 ou 1). `planEntry` la refusait, `prepareEntry` rendait
+`null` et le segment partait intact. Réécrire les MMCO ne suffit pas (mesuré :
+refus au même paquet) ; il faut retirer l'image. Une image non référence
+(ISO/IEC 14496-10 §3, §7.4.1) se retire sans rien changer au décodage des
+suivantes : ses tranches passent au `nal_unit_type` 30, non spécifié, sans
+effet sur le décodage (§7.4.1, tableau 7-1) — un octet par tranche, à longueur
+égale ; pas le bourrage du PES entier, qui ne s'aligne pas toujours sur une
+image. Une image de référence à la liste trop longue reste un refus. Banc :
+111 segments réels capturés, chaque arrivée réparée lue par hls.js dans Chrome
+159 macOS (décodeur matériel, puis `--disable-accelerated-video-decode`) :
+107/108 avant, 108/108 après. Les déplacements dans un enregistrement
+(`tsVod`, même `prepareEntry`) en profitent.
+
 Banc (`clientMediaServerLiveChrome.test.ts`, ffmpeg en temps réel, hls.js
 réel ; mesures du 2026-12-07, Chrome de bureau) :
 

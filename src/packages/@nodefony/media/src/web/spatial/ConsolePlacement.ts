@@ -14,34 +14,51 @@
  *  - `pan` : la place en balance — en mode stéréo, et pour une musique au
  *    casque : `sin(azimut)` et la distance. La balance de la tranche reste
  *    au centre (D14, 3b) : PFL, AFL et envois ne voient pas la place ;
- *  - `hrtf` : une voix au casque ({@link createSpatializer}) ;
+ *  - `binaural` : une voix au casque ({@link createSpatializer}), encodée sur le
+ *    bus casque (18 canaux, D22) que le décodeur du master rend aux oreilles
+ *    ({@link consolePlacement.decoder}) ;
  *  - `place` : VBAP sur les enceintes ({@link createSpatializer}) ;
  *  - `front`, `matrix`, `all` : la diffusion d'une stéréo `music`
  *    ({@link createDiffusion}) ;
  *  - `route` : une stéréo non placée vers la paire stéréo de la disposition
- *    ({@link stereoPair}), quand ce n'est pas déjà `[0, 1]`.
+ *    ({@link stereoPair}), quand ce n'est pas déjà `[0, 1]` ;
+ *  - une source MULTICANALE (D21) : `discrete`, sa matrice fixe
+ *    ({@link createDiscrete}) ; `rotate` (enceintes) et `virtual` (casque),
+ *    sa scène qui tourne ({@link createScene}).
  */
 import {
   REFERENCE_DISTANCE_M,
+  SPEAKER_LAYOUTS,
   carriesDiffusion,
+  centreChannel,
+  resolveLayout,
+  discreteRoute,
   matrixSettings,
   distanceGain,
+  layoutChannels,
   modeChannels,
+  busChannels,
   assertChannels,
+  HEADPHONE_BUS_CHANNELS,
+  HEADPHONE_DIRECT,
+  SpatialError,
   nextPosition,
   stereoPair,
   stereoPan,
   FRONT,
 } from "../../model/spatial";
 import type {
+  IBinauralFilters,
   IMatrixOptions,
   IPlacementSpec,
   ISourcePosition,
   ListeningMode,
+  SpeakerLayoutName,
   StageShape,
 } from "../../model/spatial";
 import type { SourceKind } from "../../model/types";
 import { RAMP_TAU_S } from "../../model/units";
+import { createBinauralDecoder } from "./Binaural";
 import { createDiffusion, createSpatializer } from "./Spatializer";
 
 /** Un étage de nœuds : une entrée, une sortie. */
@@ -59,6 +76,9 @@ export interface IPlacementStage extends IAudioStage {
 
 /** Ce que la console sait d'une tranche (un type du modèle, que la console nomme aussi). */
 export type { IPlacementSpec } from "../../model/spatial";
+
+/** Le mode stéréo, pour le repli d'une source multicanale. */
+const STEREO_MODE: ListeningMode = Object.freeze({ mode: "stereo" });
 
 /** Un nœud de passage à `count` canaux fixes. */
 function passage(
@@ -130,6 +150,83 @@ export function createStereoRoute(
   return stage(input, merger, nodes);
 }
 
+/**
+ * Une source MULTICANALE vers le mode, à place fixe (D21, point 5) : la
+ * matrice de {@link discreteRoute} sans rotation. Seules les cases non
+ * nulles ont un nœud, et une case à 1 est un câble nu : la même disposition
+ * est l'identité, bit pour bit. Le LFE va au LFE du mode par un câble nu,
+ * ou nulle part.
+ */
+export function createDiscrete(
+  ctx: BaseAudioContext,
+  source: SpeakerLayoutName,
+  mode: ListeningMode,
+): IPlacementStage {
+  const r = discreteRoute(source, mode);
+  const t = r.targets.length;
+  const gains = r.gains(0, new Float64Array(r.mains.length * t));
+  const input = passage(ctx, r.inputs, "discrete");
+  const split = ctx.createChannelSplitter(r.inputs);
+  const merger = ctx.createChannelMerger(r.outputs);
+  input.connect(split);
+  const nodes: AudioNode[] = [input, split, merger];
+  let k = 0;
+  for (const from of r.mains)
+    for (const to of r.targets) {
+      const v = gains[k++] ?? 0;
+      if (v === 1) split.connect(merger, from, to);
+      else if (v !== 0) {
+        const g = passage(ctx, 1);
+        g.gain.value = v;
+        split.connect(g, from).connect(merger, 0, to);
+        nodes.push(g);
+      }
+    }
+  if (r.lfe >= 0 && r.lfeTo >= 0) split.connect(merger, r.lfe, r.lfeTo);
+  return stage(input, merger, nodes);
+}
+
+/**
+ * La SCÈNE d'une source multicanale, qui tourne (D21, points 5 et 10) :
+ * chaque canal principal est un point à l'angle de son enceinte plus la
+ * rotation — VBAP sur les enceintes, l'encodeur ambisonique au casque
+ * (les enceintes virtuelles, rendues par le décodeur du master, D22). Le glissement est celui de
+ * {@link createSpatializer} (D14 : la puissance reste constante pendant le
+ * trajet ; rien d'alloué par geste). Le LFE ne tourne pas : au LFE du mode
+ * par un câble nu, omis au casque (comme dans la descente §4.5).
+ */
+export function createScene(
+  ctx: BaseAudioContext,
+  kind: SourceKind,
+  source: SpeakerLayoutName,
+  mode: ListeningMode,
+  rotation: number,
+): IPlacementStage {
+  const speakers = SPEAKER_LAYOUTS[source];
+  const inputs = layoutChannels(source);
+  const mains = speakers.filter((s) => !s.lfe);
+  const s = createSpatializer(ctx, kind, mode, {
+    azimuths: mains.map((m) => m.azimuth),
+    position: { azimuth: rotation },
+  });
+  const input = passage(ctx, inputs, "discrete");
+  const split = ctx.createChannelSplitter(inputs);
+  const gather = ctx.createChannelMerger(mains.length);
+  input.connect(split);
+  mains.forEach((m, i) => split.connect(gather, m.channel, i));
+  gather.connect(s.input);
+  const lfe = speakers.find((x) => x.lfe);
+  const to =
+    mode.mode === "speakers"
+      ? resolveLayout(mode.layout).find((x) => x.lfe)
+      : undefined;
+  if (lfe !== undefined && to !== undefined)
+    split.connect(s.output, lfe.channel, to.channel);
+  // La console ne lui donne qu'un azimut (distance de référence, au plan) :
+  // la place passe telle quelle, sans objet alloué.
+  return stage(input, s.output, [input, split, gather, s], (p) => s.place(p));
+}
+
 /** Ce que rend un vumètre (structure de `IPeakReader`, sans en tirer le module). */
 interface IPeakSlot {
   readPeak(out: Float32Array): void;
@@ -145,24 +242,34 @@ export interface IChannelMeters {
 }
 
 /**
- * Un vumètre par canal du mode (une banque de crêtes, `createPeakBank`) :
- * `count` = les canaux de la disposition ; le LFE y est, et reste vide, la
- * console n'y écrivant jamais. À reposer après un changement de mode.
+ * Un vumètre par canal (une banque de crêtes, `createPeakBank`). D'un mode :
+ * `count` = les canaux de la disposition ; le LFE y est, et reste vide tant
+ * qu'aucune source multicanale n'y écrit ; à reposer après un changement de
+ * mode. D'un nombre : les canaux d'une tranche multicanale (D21, point 4),
+ * dans l'ordre de sa disposition.
  */
 export function meterChannels(
   bank: { attach(node: AudioNode): IPeakSlot },
   ctx: BaseAudioContext,
   from: AudioNode,
-  mode: ListeningMode,
+  mode: ListeningMode | number,
 ): IChannelMeters {
-  const count = modeChannels(mode);
-  const split = ctx.createChannelSplitter(count);
+  // Un bus casque (D22) : deux colonnes APPROCHÉES, chaque direct plus le
+  // canal omnidirectionnel (W) — le niveau et l'écrêtage, pas la place ; le
+  // master se mesure, lui, après le décodeur (un nombre : 2).
+  const ambisonic = typeof mode !== "number" && mode.mode === "binaural";
+  const count = typeof mode === "number" ? mode : modeChannels(mode);
+  const split = ctx.createChannelSplitter(
+    ambisonic ? HEADPHONE_BUS_CHANNELS : count,
+  );
   from.connect(split);
   const taps: AudioNode[] = [];
   const slots: IPeakSlot[] = [];
   for (let c = 0; c < count; c++) {
     const g = passage(ctx, 1);
     split.connect(g, c);
+    // W, le premier canal ambisonique, après les directs.
+    if (ambisonic) split.connect(g, HEADPHONE_DIRECT);
     taps.push(g);
     slots.push(bank.attach(g));
   }
@@ -212,10 +319,36 @@ function ramp(ctx: BaseAudioContext, p: AudioParam, v: number): void {
  * sont pures ou fabriquent des nœuds ; aucune ne garde d'état.
  */
 export const consolePlacement = {
-  /** Canaux du mode, disposition vérifiée ; `SpatialError` `channels` si la sortie n'en a pas assez. */
+  /**
+   * Canaux des BUS du mode (au casque, le bus de D22 : 18), disposition
+   * vérifiée ; `SpatialError` `channels` si la sortie n'en a pas assez.
+   */
   channels(mode: ListeningMode, maxChannelCount: number): number {
     assertChannels(mode, maxChannelCount);
-    return modeChannels(mode);
+    return busChannels(mode);
+  },
+  /**
+   * Le décodeur du bus casque (D22), posé une fois derrière le master.
+   * `SpatialError` `option` si le jeu de filtres est mal formé.
+   */
+  decoder(
+    ctx: BaseAudioContext,
+    filters: IBinauralFilters | undefined,
+  ): IAudioStage {
+    if (filters === undefined)
+      throw new SpatialError(
+        "option",
+        "mode casque : décodeur binaural absent (`listen(mode, { decoder })`)",
+      );
+    // Un filtre a une mémoire : une entrée branchée d'un coup y lancerait un
+    // transitoire que le fondu de sa sortie n'efface pas (mesuré sous Node,
+    // stéréo → 7.1 → casque : dérivée seconde × 2,07 à 2,6 ms). L'entrée
+    // du décodeur monte donc en rampe (τ de D5) ; un étage de gains seuls
+    // n'en a pas besoin.
+    const d = createBinauralDecoder(ctx, filters);
+    d.input.gain.value = 0;
+    ramp(ctx, d.input.gain, 1);
+    return stage(d.input, d.output, [d]);
   },
   /** La balance d'un azimut : `sin(azimut)`, l'arrière replié sur l'avant. */
   pan: stereoPan,
@@ -244,10 +377,21 @@ export const consolePlacement = {
     spec: IPlacementSpec,
   ): StageShape {
     const { position, diffusion } = spec;
+    // Une source multicanale (D21) : la descente en stéréo (et au casque si
+    // on la choisit), les enceintes virtuelles au casque ; sur les enceintes,
+    // sans place, l'identité (aucun nœud) ou sa matrice fixe, et avec une
+    // place, sa scène qui tourne.
+    if (spec.layout !== undefined) {
+      if (mode.mode === "binaural")
+        return spec.headphones === "downmix" ? "discrete" : "virtual";
+      if (mode.mode === "stereo") return "discrete";
+      if (position !== null) return "rotate";
+      return mode.layout === spec.layout ? "" : "discrete";
+    }
     if (mode.mode === "stereo")
       return position === null || kind === "broadcast" ? "" : "pan";
-    if (mode.mode === "hrtf")
-      return position === null ? "" : kind === "voice" ? "hrtf" : "pan";
+    if (mode.mode === "binaural")
+      return position === null ? "" : kind === "voice" ? "binaural" : "pan";
     // Une diffusion que la disposition ne porte pas (pas de paire avant)
     // retombe sur la place, ou sur le routage d'une stéréo.
     if (diffusion !== null && kind === "music" && carriesDiffusion(mode.layout))
@@ -272,6 +416,10 @@ export const consolePlacement = {
     const shape = consolePlacement.shape(kind, mode, spec);
     const position = spec.position ?? FRONT;
     if (shape === "") return null;
+    if (spec.layout !== undefined)
+      return shape === "discrete"
+        ? createDiscrete(ctx, spec.layout, mode)
+        : createScene(ctx, kind, spec.layout, mode, position.azimuth);
     if (shape === "pan") {
       // La place en balance (stéréo ; musique au casque), après le mute.
       const pan = ctx.createStereoPanner();
@@ -295,21 +443,14 @@ export const consolePlacement = {
       const r = createStereoRoute(ctx, mode);
       return r === null ? null : stage(r.input, r.output, [r]);
     }
-    if (shape === "hrtf" || shape === "place") {
+    if (shape === "binaural" || shape === "place") {
       const s = createSpatializer(ctx, kind, mode, {
         channels: spec.channels,
         position,
       });
-      if (shape === "place")
-        return stage(s.input, s.output, [s], (p) => s.place(p));
-      // Le HRTF a une latence (un filtre de tête) : branché d'un coup, sa
-      // sortie démarrerait net APRÈS le début du fondu croisé (mesuré sous
-      // Node : dérivée seconde × 2,6). L'entrée monte donc en rampe.
-      const fade = passage(ctx, spec.channels);
-      fade.gain.value = 0;
-      ramp(ctx, fade.gain, 1);
-      fade.connect(s.input);
-      return stage(fade, s.output, [fade, s], (p) => s.place(p));
+      // Au casque, ni latence ni filtre ici (D22 : l'encodeur n'est que des
+      // gains) : l'étage entre par le fondu croisé de la console, sans rampe.
+      return stage(s.input, s.output, [s], (p) => s.place(p));
     }
     if (mode.mode !== "speakers" || spec.diffusion === null) return null;
     const d = createDiffusion(
@@ -322,4 +463,15 @@ export const consolePlacement = {
     return stage(d.input, d.output, [d]);
   },
   route: createStereoRoute,
+  /**
+   * Le repli stéréo d'une source multicanale (D21, point 6) : ce qu'en
+   * entendent écoutes, envois, mix-minus et rendu stéréo parallèle.
+   */
+  downmix(ctx: BaseAudioContext, layout: SpeakerLayoutName): IAudioStage {
+    return createDiscrete(ctx, layout, STEREO_MODE);
+  },
+  /** Canaux d'une disposition nommée (6, 8). */
+  layoutChannels,
+  /** Le canal central d'une disposition nommée, `-1` sans centre (le dialogue, D21 point 9). */
+  centre: centreChannel,
 };

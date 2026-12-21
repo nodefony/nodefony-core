@@ -296,6 +296,10 @@ export function voiceActivityKernel(): IVoiceActivityKernel {
             if (count === 1) x = c0[i] ?? 0;
             else if (count === 2) x = ((c0[i] ?? 0) + (c1[i] ?? 0)) / 2;
             else if (count > 2) {
+              // `?.` exigé sous les options du paquet de destination
+              // (noUncheckedIndexedAccess, clientMediaIsomorphic) ; l'application
+              // compile sans elles et le juge superflu.
+              // oxlint-disable-next-line typescript/no-unnecessary-condition
               for (let c = 0; c < count; c++) x += channels[c]?.[i] ?? 0;
               x /= count;
             }

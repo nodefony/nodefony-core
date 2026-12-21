@@ -125,6 +125,24 @@ export interface IAudioTrack extends ITrackBase {
 export interface IVideoTrack extends ITrackBase {
   readonly kind: "video";
   readonly config: IVideoConfig;
+  /**
+   * Le début de la présentation, en ticks de la piste : l'instant que la liste
+   * de montage (`elst`, ISO/IEC 14496-12 §8.6.6) place à 0 — les deux images
+   * de retard d'un encodage avec images B, par exemple. Rendu, jamais
+   * appliqué (comme l'amorçage du son) ; absent : 0.
+   */
+  readonly startTicks?: number;
+  /**
+   * La fin de la présentation, en s depuis le début de la présentation
+   * (`startTicks`) : la dernière image affichée plus sa durée — pas la
+   * dernière décodée (images B). Une liste de montage d'UN segment la dit
+   * (`segment_duration` / échelle du film, ISO/IEC 14496-12 §8.6.6 [NV]) ;
+   * sinon la fin des échantillons plus le décalage de composition du premier
+   * (le premier décodé est le premier montré : une image clé fermée en tête),
+   * ou, fragmenté, `max(cts + durée)` du dernier fragment. Un montage vide en
+   * tête et `media_rate` ne sont pas lus. Absent : inconnue.
+   */
+  readonly endS?: number;
   readonly rotation: 0 | 90 | 180 | 270;
   readonly interlaced: "progressive" | "fields" | "unknown";
 }
