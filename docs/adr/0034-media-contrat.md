@@ -4083,7 +4083,44 @@ Ce qu'on en tire :
 - **Latences bien plus courtes que Chrome** (2,67 + 6,13 ms) : l'écart son / image à
   compenser n'est pas le même d'un navigateur à l'autre — la lib le lit, ne le suppose pas.
 - 338 relevés en 599 s au lieu d'un par seconde [observé, non expliqué].
-- **Reste** : la sortie Bluetooth (Chrome et Safari), le Pi en HDMI.
+- **Reste** : le Pi en HDMI (la sortie Bluetooth : section suivante).
+
+#### Le banc en Bluetooth [Mac Intel i9-8950HK, casque Bluetooth (A2DP), 44,1 kHz, le 2026-12-21]
+
+Même banc, 10 min chacun, contexte `"playback"`, son à −50 dBFS ; la sortie relue
+toutes les 50 s pendant la mesure (casque resté la sortie du début à la fin). Charge
+1,7 (Chrome) et 2,6 (Safari) sur 12 cœurs. Une première passe, le casque déconnecté
+en route, a été arrêtée et jetée.
+
+| Mesure                                | Chrome 159                                                  | Safari 27.2                     | rappel : sortie intégrée              |
+| ------------------------------------- | ----------------------------------------------------------- | ------------------------------- | ------------------------------------- |
+| dérive, trame sortie                  | **0 ppm** (quartiles −0,2 / +0,2), 0 saut, résidus ≤ 0,1 ms | **0 ppm** (−1,4 / +1,3), 0 saut | +18 ppm (les deux navigateurs)        |
+| latence de base / de sortie           | 23,2 ms / **280 ms**, fixes                                 | 2,9 ms / **230 ms**, fixes      | Chrome 21,3 / 48 ; Safari 2,67 / 6,13 |
+| minuteur d'un Worker, retard          | méd. 2,4-3,1 ms, pire 6,1 ms                                | méd. 3 ms, pire 8 ms            | idem                                  |
+| minuteur de la page, caché            | méd. 0,1 ms : pas bridé                                     | méd. 960 ms : bridé             | idem                                  |
+| vrai mélangeur, tics en retard        | 0 sur 3 874                                                 | **215 sur 2 013** (10,7 %)      | Chrome 1 / 11 243 ; Safari 2,9 %      |
+| sortie calée de 8055812, fin, visible | méd. 0,6 ms, pire 1,6 ms                                    | méd. 7 ms, pire 62 ms           | —                                     |
+
+Ce qu'on en tire :
+
+- **Une sortie Bluetooth n'a pas de dérive mesurable contre l'horloge du système** — dans les
+  deux navigateurs, quand la sortie intégrée du même Mac dérive de +18 ppm. Lecture probable :
+  le système date une sortie Bluetooth sur sa propre horloge [NV, non relu dans macOS]. Pour
+  la régie : rien à asservir ; ce qui compte est la latence.
+- **La latence change avec le navigateur, pour le MÊME casque** : 280 ms annoncés par Chrome,
+  230 ms par Safari, fixes chacun. Sept images de retard du son sur l'image à 25 i/s : la
+  compensation du lip-sync (chantier des sorties) doit LIRE `outputLatency`, jamais une
+  valeur par appareil.
+- **Les « sauts » de `currentTime`** (Chrome : ≈ 21,5 ms toutes les 15 s, 41 en 10 min) sont un
+  repliement de la mesure : relevé une fois par seconde, `currentTime` avance par paquets de
+  1 024 échantillons (23,2 ms à 44,1 kHz) ; 1 000 ms ≡ −1,5 ms modulo 23,2 ms, d'où un
+  « saut » toutes les 23,2 / 1,5 ≈ 15 s. Les 8 s de la sortie intégrée (21,3 ms à 48 kHz) en
+  sont le même effet. Seul `getOutputTimestamp` se lit comme une horloge.
+- **Safari reste en retard sur le mélangeur** (2,9 % sur la sortie intégrée, 10,7 % ici)
+  [cause non établie] ; Chrome n'en a aucun.
+- `playbackStats` de Chrome n'a compté que 27 s sur 600 (onglet caché) — même observation
+  que le 2026-12-17 [non expliqué].
+- **Reste** : le Pi en HDMI.
 
 #### Les mesures de perf « avant », dans la console réelle [Mac, Chrome 159, le 2026-12-17]
 
