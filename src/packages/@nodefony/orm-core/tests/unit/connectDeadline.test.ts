@@ -21,14 +21,7 @@ import {
   CONNECT_TIMEOUT_MS,
   withConnectDeadline,
 } from "../../nodefony/src/connectDeadline";
-
-/**
- * Une erreur qui PEUT porter un `code`, lu à travers ce type et non par le
- * champ déprécié que le cœur ajoute au type global `Error` (retiré en 11.0.0).
- */
-interface ICodedError extends Error {
-  code?: unknown;
-}
+import type { ICodedError } from "nodefony";
 
 describe("withConnectDeadline — le blocage devient une erreur qui se lit", () => {
   it("🔴 une attente SANS FIN est rejetée, et le message dit qui on attendait", async () => {

@@ -22,14 +22,7 @@ import assert from "node:assert/strict";
 import { createServer, type Server } from "node:http";
 import { AddressInfo } from "node:net";
 import { OAuth2Client } from "../../nodefony/src/oauth/oauth2Client";
-
-/**
- * Une erreur qui PEUT porter un `code`, lu à travers ce type et non par le
- * champ déprécié que le cœur ajoute au type global `Error` (retiré en 11.0.0).
- */
-interface ICodedError extends Error {
-  code?: unknown;
-}
+import type { ICodedError } from "nodefony";
 
 /** Ce que le point de jeton a REÇU — relevé pour être confronté après coup. */
 interface IRecu {

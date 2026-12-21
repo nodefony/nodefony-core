@@ -14,8 +14,13 @@ import clc from "./colors";
 // (`typescript/no-deprecated`) refuse toute lecture qui passe encore par eux ;
 // lire ces champs à travers un type qui les déclare (`NodeJS.ErrnoException`
 // quand Node la fournit — une `Error` attrapée ne s'y affecte pas, `errno`
-// diverge —, `assert.AssertionError`, une classe qui étend `nodefonyError`, ou un type
-// qui n'étend PAS `Error` — une redéclaration hérite de la dépréciation). Une garde `"code" in err` ne suffit
+// diverge —, une classe qui étend `nodefonyError`, ou un type qui n'étend PAS
+// `Error`). Une redéclaration hérite de la dépréciation quand SA documentation
+// ne porte aucune balise TSDoc (héritage de la documentation par TypeScript) :
+// toute redéclaration de ces champs porte donc une balise `@remarks`, et
+// `NodeJS.ErrnoException` est redéclarée ci-dessous pour la même raison —
+// `assert.AssertionError`, classe de `@types/node`, ne se rattrape pas ainsi.
+// Une garde `"code" in err` ne suffit
 // PAS tant que ce bloc existe : la lecture se résout encore sur le champ
 // déprécié. Le message de dépréciation est le même partout : il nomme
 // le geste, que l'éditeur affiche au survol.
@@ -23,20 +28,20 @@ declare global {
   interface Error {
     /**
      * @deprecated Ajouté par Nodefony à toute `Error`, retiré en 11.0.0 : le lire à travers un
-     * type qui n'étend pas `Error` (`{ readonly errno?: unknown }` — une redéclaration hérite de la dépréciation), sur la
+     * type qui n'étend pas `Error` (`{ readonly errno?: unknown }` — une redéclaration SANS balise TSDoc hérite de la dépréciation), sur la
      * `NodeJS.ErrnoException` que Node fournit déjà (rappel `node:fs`) — une `Error` attrapée ne
      * s'y affecte pas —, ou le déclarer sur une classe qui étend `nodefonyError`.
      */
     errno?: string | number | undefined;
     /**
      * @deprecated Ajouté par Nodefony à toute `Error`, retiré en 11.0.0 : le lire à travers un
-     * type qui n'étend pas `Error` (`{ readonly bytesParsed?: unknown }` — une redéclaration hérite de la dépréciation), ou le déclarer sur une
+     * type qui n'étend pas `Error` (`{ readonly bytesParsed?: unknown }` — une redéclaration SANS balise TSDoc hérite de la dépréciation), ou le déclarer sur une
      * classe qui étend `nodefonyError`.
      */
     bytesParsed?: number | undefined;
     /**
      * @deprecated Ajouté par Nodefony à toute `Error`, retiré en 11.0.0 : le lire à travers un
-     * type qui n'étend pas `Error` (`{ readonly errors?: unknown }` — une redéclaration hérite de la dépréciation), ou le déclarer sur une
+     * type qui n'étend pas `Error` (`{ readonly errors?: unknown }` — une redéclaration SANS balise TSDoc hérite de la dépréciation), ou le déclarer sur une
      * classe qui étend `nodefonyError`.
      */
     errors?: any;
@@ -46,83 +51,136 @@ declare global {
      */
     parent?: Error;
     /**
-     * @deprecated Ajouté par Nodefony à toute `Error`, retiré en 11.0.0 : lire `actual` sur
-     * une `assert.AssertionError` (`err instanceof AssertionError`).
+     * @deprecated Ajouté par Nodefony à toute `Error`, retiré en 11.0.0 : le lire à travers un
+     * type qui n'étend pas `Error` (`{ readonly actual?: unknown }`), ou le déclarer sur une classe
+     * qui étend `nodefonyError` — celle de `assert.AssertionError` en hérite (sans balise TSDoc).
      */
     actual?: any;
     /**
-     * @deprecated Ajouté par Nodefony à toute `Error`, retiré en 11.0.0 : lire `expected` sur
-     * une `assert.AssertionError` (`err instanceof AssertionError`).
+     * @deprecated Ajouté par Nodefony à toute `Error`, retiré en 11.0.0 : le lire à travers un
+     * type qui n'étend pas `Error` (`{ readonly expected?: unknown }`), ou le déclarer sur une classe
+     * qui étend `nodefonyError` — celle de `assert.AssertionError` en hérite (sans balise TSDoc).
      */
     expected?: any;
     /**
-     * @deprecated Ajouté par Nodefony à toute `Error`, retiré en 11.0.0 : lire `operator` sur
-     * une `assert.AssertionError` (`err instanceof AssertionError`).
+     * @deprecated Ajouté par Nodefony à toute `Error`, retiré en 11.0.0 : le lire à travers un
+     * type qui n'étend pas `Error` (`{ readonly operator?: unknown }`), ou le déclarer sur une classe
+     * qui étend `nodefonyError` — celle de `assert.AssertionError` en hérite (sans balise TSDoc).
      */
     operator?: any;
     /**
      * @deprecated Ajouté par Nodefony à toute `Error`, retiré en 11.0.0 : le lire à travers un
-     * type qui n'étend pas `Error` (`{ readonly syscall?: unknown }` — une redéclaration hérite de la dépréciation), sur la
+     * type qui n'étend pas `Error` (`{ readonly syscall?: unknown }` — une redéclaration SANS balise TSDoc hérite de la dépréciation), sur la
      * `NodeJS.ErrnoException` que Node fournit déjà (rappel `node:fs`) — une `Error` attrapée ne
      * s'y affecte pas —, ou le déclarer sur une classe qui étend `nodefonyError`.
      */
     syscall?: any;
     /**
      * @deprecated Ajouté par Nodefony à toute `Error`, retiré en 11.0.0 : le lire à travers un
-     * type qui n'étend pas `Error` (`{ readonly address?: unknown }` — une redéclaration hérite de la dépréciation), ou le déclarer sur une
+     * type qui n'étend pas `Error` (`{ readonly address?: unknown }` — une redéclaration SANS balise TSDoc hérite de la dépréciation), ou le déclarer sur une
      * classe qui étend `nodefonyError`.
      */
     address?: any;
     /**
      * @deprecated Ajouté par Nodefony à toute `Error`, retiré en 11.0.0 : le lire à travers un
-     * type qui n'étend pas `Error` (`{ readonly port?: unknown }` — une redéclaration hérite de la dépréciation), ou le déclarer sur une
+     * type qui n'étend pas `Error` (`{ readonly port?: unknown }` — une redéclaration SANS balise TSDoc hérite de la dépréciation), ou le déclarer sur une
      * classe qui étend `nodefonyError`.
      */
     port?: any;
     /**
      * @deprecated Ajouté par Nodefony à toute `Error`, retiré en 11.0.0 : le lire à travers un
-     * type qui n'étend pas `Error` (`{ readonly rawPacket?: unknown }` — une redéclaration hérite de la dépréciation), ou le déclarer sur une
+     * type qui n'étend pas `Error` (`{ readonly rawPacket?: unknown }` — une redéclaration SANS balise TSDoc hérite de la dépréciation), ou le déclarer sur une
      * classe qui étend `nodefonyError`.
      */
     rawPacket?: any;
     /**
      * @deprecated Ajouté par Nodefony à toute `Error`, retiré en 11.0.0 : le lire à travers un
-     * type qui n'étend pas `Error` (`{ readonly fields?: unknown }` — une redéclaration hérite de la dépréciation), ou le déclarer sur une
+     * type qui n'étend pas `Error` (`{ readonly fields?: unknown }` — une redéclaration SANS balise TSDoc hérite de la dépréciation), ou le déclarer sur une
      * classe qui étend `nodefonyError`.
      */
     fields?: any;
     /**
      * @deprecated Ajouté par Nodefony à toute `Error`, retiré en 11.0.0 : le lire à travers un
-     * type qui n'étend pas `Error` (`{ readonly code?: unknown }` — une redéclaration hérite de la dépréciation), sur la
+     * type qui le redéclare — `ICodedError` de `nodefony` (une redéclaration SANS balise TSDoc hérite de la dépréciation) —, sur la
      * `NodeJS.ErrnoException` que Node fournit déjà (rappel `node:fs`) — une `Error` attrapée ne
      * s'y affecte pas —, ou le déclarer sur une classe qui étend `nodefonyError`.
      */
     code?: any;
     /**
      * @deprecated Ajouté par Nodefony à toute `Error`, retiré en 11.0.0 : le lire à travers un
-     * type qui n'étend pas `Error` (`{ readonly index?: unknown }` — une redéclaration hérite de la dépréciation), ou le déclarer sur une
+     * type qui n'étend pas `Error` (`{ readonly index?: unknown }` — une redéclaration SANS balise TSDoc hérite de la dépréciation), ou le déclarer sur une
      * classe qui étend `nodefonyError`.
      */
     index?: any;
     /**
      * @deprecated Ajouté par Nodefony à toute `Error`, retiré en 11.0.0 : le lire à travers un
-     * type qui n'étend pas `Error` (`{ readonly value?: unknown }` — une redéclaration hérite de la dépréciation), ou le déclarer sur une
+     * type qui n'étend pas `Error` (`{ readonly value?: unknown }` — une redéclaration SANS balise TSDoc hérite de la dépréciation), ou le déclarer sur une
      * classe qui étend `nodefonyError`.
      */
     value?: any;
     /**
      * @deprecated Ajouté par Nodefony à toute `Error`, retiré en 11.0.0 : le lire à travers un
-     * type qui n'étend pas `Error` (`{ readonly table?: unknown }` — une redéclaration hérite de la dépréciation), ou le déclarer sur une
+     * type qui n'étend pas `Error` (`{ readonly table?: unknown }` — une redéclaration SANS balise TSDoc hérite de la dépréciation), ou le déclarer sur une
      * classe qui étend `nodefonyError`.
      */
     table?: any;
     /**
      * @deprecated Ajouté par Nodefony à toute `Error`, retiré en 11.0.0 : le lire à travers un
-     * type qui n'étend pas `Error` (`{ readonly constraint?: unknown }` — une redéclaration hérite de la dépréciation), ou le déclarer sur une
+     * type qui n'étend pas `Error` (`{ readonly constraint?: unknown }` — une redéclaration SANS balise TSDoc hérite de la dépréciation), ou le déclarer sur une
      * classe qui étend `nodefonyError`.
      */
     constraint?: any;
   }
+
+  // Redéclarés À L'IDENTIQUE de `@types/node` (une fusion exige le même type),
+  // pour leur seule balise TSDoc : sans elle, `err.code` d'une erreur système
+  // hériterait du `@deprecated` posé sur `Error` et serait barré dans toute
+  // application qui lit une `NodeJS.ErrnoException` — le geste même que le
+  // message de dépréciation recommande.
+  namespace NodeJS {
+    interface ErrnoException {
+      /**
+       * Numéro d'erreur système (négatif, propre à la plateforme).
+       *
+       * @remarks Champ de Node, pas le champ déprécié que Nodefony ajoute à toute `Error` :
+       * cette balise empêche la redéclaration d'en hériter la dépréciation.
+       */
+      errno?: number;
+      /**
+       * Code d'erreur système (`ENOENT`, `EADDRINUSE`…).
+       *
+       * @remarks Champ de Node, pas le champ déprécié que Nodefony ajoute à toute `Error` :
+       * cette balise empêche la redéclaration d'en hériter la dépréciation.
+       */
+      code?: string;
+      /**
+       * Appel système en échec (`open`, `listen`…).
+       *
+       * @remarks Champ de Node, pas le champ déprécié que Nodefony ajoute à toute `Error` :
+       * cette balise empêche la redéclaration d'en hériter la dépréciation.
+       */
+      syscall?: string;
+    }
+  }
+}
+
+/**
+ * Une erreur qui PEUT porter un `code` — système (`ENOENT`), statut HTTP
+ * (`426`), code d'un pilote ou d'une bibliothèque — lu sans en présumer le type.
+ *
+ * Une `Error` s'y affecte sans conversion (`const coded: ICodedError = error`) :
+ * c'est la voie pour lire `code` sur une erreur dont on ne connaît pas la classe,
+ * sans passer par le champ que Nodefony ajoute au type global `Error`, déprécié
+ * et retiré en 11.0.0. Une seule définition, que les paquets importent : une
+ * copie sans balise TSDoc hériterait de la dépréciation.
+ */
+export interface ICodedError extends Error {
+  /**
+   * Code porté par l'erreur, s'il y en a un — à rétrécir avant usage.
+   *
+   * @remarks Redéclaré ici, donc non déprécié (cf le bloc `declare global`).
+   */
+  code?: unknown;
 }
 
 /**
@@ -133,16 +191,60 @@ declare global {
  * conversion, et chaque lecture rend un type qui dit que le champ peut manquer.
  * Redéclarés ici pour ne plus passer par les champs dépréciés du type global.
  */
-export interface INativeErrorFields extends Error {
+export interface INativeErrorFields extends ICodedError {
+  /**
+   * Numéro d'erreur système.
+   *
+   * @remarks Redéclaré ici, donc non déprécié (cf le bloc `declare global`).
+   */
   errno?: string | number | undefined;
-  code?: unknown;
+  /**
+   * Appel système en échec.
+   *
+   * @remarks Redéclaré ici, donc non déprécié (cf le bloc `declare global`).
+   */
   syscall?: unknown;
+  /**
+   * Adresse réseau en cause.
+   *
+   * @remarks Redéclaré ici, donc non déprécié (cf le bloc `declare global`).
+   */
   address?: unknown;
+  /**
+   * Port réseau en cause.
+   *
+   * @remarks Redéclaré ici, donc non déprécié (cf le bloc `declare global`).
+   */
   port?: unknown;
+  /**
+   * Octets lus avant l'échec de l'analyseur HTTP.
+   *
+   * @remarks Redéclaré ici, donc non déprécié (cf le bloc `declare global`).
+   */
   bytesParsed?: number | undefined;
+  /**
+   * Paquet brut refusé par l'analyseur HTTP.
+   *
+   * @remarks Redéclaré ici, donc non déprécié (cf le bloc `declare global`).
+   */
   rawPacket?: unknown;
+  /**
+   * Valeur obtenue (assertion).
+   *
+   * @remarks Redéclaré ici, donc non déprécié (cf le bloc `declare global`).
+   */
   actual?: unknown;
+  /**
+   * Valeur attendue (assertion).
+   *
+   * @remarks Redéclaré ici, donc non déprécié (cf le bloc `declare global`).
+   */
   expected?: unknown;
+  /**
+   * Opérateur de comparaison (assertion).
+   *
+   * @remarks Redéclaré ici, donc non déprécié (cf le bloc `declare global`).
+   */
   operator?: unknown;
 }
 
@@ -279,6 +381,11 @@ const findErrorAdapter = function (error: Error): IErrorAdapter | null {
  *   classification générique.
  */
 class nodefonyError extends Error {
+  /**
+   * Statut HTTP ou code applicatif numérique, `null` s'il n'y en a pas.
+   *
+   * @remarks Redéclaré ici, donc non déprécié (cf le bloc `declare global`).
+   */
   public override code: number | null;
   public error?: Error;
   public errorType: string;
@@ -286,23 +393,59 @@ class nodefonyError extends Error {
   // par `toString`. Déclarés sur la classe — et non hérités du type global
   // `Error`, déprécié — pour rester lisibles sans garde sur un `nodefonyError`.
   // `override` tant que le type global les porte : à retirer avec lui (11.0.0).
-  /** Numéro d'erreur système (`SystemError`). */
+  /**
+   * Numéro d'erreur système (`SystemError`).
+   *
+   * @remarks Redéclaré ici, donc non déprécié (cf le bloc `declare global`).
+   */
   public override errno?: string | number | undefined;
-  /** Appel système en échec (`SystemError`). */
+  /**
+   * Appel système en échec (`SystemError`).
+   *
+   * @remarks Redéclaré ici, donc non déprécié (cf le bloc `declare global`).
+   */
   public override syscall?: unknown;
-  /** Adresse réseau en cause (`SystemError`). */
+  /**
+   * Adresse réseau en cause (`SystemError`).
+   *
+   * @remarks Redéclaré ici, donc non déprécié (cf le bloc `declare global`).
+   */
   public override address?: unknown;
-  /** Port réseau en cause (`SystemError`). */
+  /**
+   * Port réseau en cause (`SystemError`).
+   *
+   * @remarks Redéclaré ici, donc non déprécié (cf le bloc `declare global`).
+   */
   public override port?: unknown;
-  /** Valeur obtenue (`AssertionError`). */
+  /**
+   * Valeur obtenue (`AssertionError`).
+   *
+   * @remarks Redéclaré ici, donc non déprécié (cf le bloc `declare global`).
+   */
   public override actual?: unknown;
-  /** Valeur attendue (`AssertionError`). */
+  /**
+   * Valeur attendue (`AssertionError`).
+   *
+   * @remarks Redéclaré ici, donc non déprécié (cf le bloc `declare global`).
+   */
   public override expected?: unknown;
-  /** Opérateur de comparaison (`AssertionError`). */
+  /**
+   * Opérateur de comparaison (`AssertionError`).
+   *
+   * @remarks Redéclaré ici, donc non déprécié (cf le bloc `declare global`).
+   */
   public override operator?: unknown;
-  /** Octets lus avant l'échec de l'analyseur HTTP (`ClientError`). */
+  /**
+   * Octets lus avant l'échec de l'analyseur HTTP (`ClientError`).
+   *
+   * @remarks Redéclaré ici, donc non déprécié (cf le bloc `declare global`).
+   */
   public override bytesParsed?: number | undefined;
-  /** Paquet brut refusé par l'analyseur HTTP (`ClientError`). */
+  /**
+   * Paquet brut refusé par l'analyseur HTTP (`ClientError`).
+   *
+   * @remarks Redéclaré ici, donc non déprécié (cf le bloc `declare global`).
+   */
   public override rawPacket?: unknown;
   /** Adapter d'erreur tiers résolu (erreur ORM…) quand `errorType === "OrmError"`. */
   #errorAdapter: IErrorAdapter | null = null;
@@ -324,10 +467,11 @@ class nodefonyError extends Error {
   /**
    * @param message - string ou `Error` natif à wrapper. Si Error, ses champs
    *   (message, code, stack) sont copiés ; le type est détecté.
-   * @param code - statut HTTP ou code custom (utilisé par HttpError pour le
-   *   status code de la réponse).
+   * @param errorCode - statut HTTP ou code custom (utilisé par HttpError pour le
+   *   status code de la réponse). Nommé autrement que `code` : un paramètre de
+   *   constructeur hérite de la documentation du membre homonyme de `Error`, déprécié.
    */
-  constructor(message?: string | Error, code?: number) {
+  constructor(message?: string | Error, errorCode?: number) {
     if (message instanceof Error) {
       super(message.message);
     } else {
@@ -336,8 +480,8 @@ class nodefonyError extends Error {
     this.name = this.constructor.name;
     this.code = null;
     this.errorType = this.name;
-    if (code) {
-      this.code = code;
+    if (errorCode) {
+      this.code = errorCode;
     }
     if (message) {
       this.parseMessage(message);

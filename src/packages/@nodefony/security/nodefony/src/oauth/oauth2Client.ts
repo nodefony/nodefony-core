@@ -89,7 +89,12 @@ function formUrlencode(value: string): string {
  * code `error` normalisé — la seule partie de la réponse sûre à journaliser.
  */
 export class OAuth2RequestError extends Error {
-  /** Code normalisé (`invalid_grant`, `invalid_client`, ...) — RFC 6749 §5.2. */
+  /**
+   * Code normalisé (`invalid_grant`, `invalid_client`, ...) — RFC 6749 §5.2.
+   *
+   * @remarks Champ propre à cette classe : cette balise empêche la redéclaration
+   *   d'hériter la dépréciation du `code` que Nodefony ajoute à toute `Error`.
+   */
   override readonly code: string;
   /** Description lisible fournie par le serveur, ou `null`. */
   readonly description: string | null;
@@ -104,13 +109,13 @@ export class OAuth2RequestError extends Error {
   readonly status: number | null;
 
   constructor(
-    code: string,
+    errorCode: string,
     description: string | null,
     status: number | null = null,
   ) {
-    super(description === null ? code : `${code}: ${description}`);
+    super(description === null ? errorCode : `${errorCode}: ${description}`);
     this.name = "OAuth2RequestError";
-    this.code = code;
+    this.code = errorCode;
     this.description = description;
     this.status = status;
   }

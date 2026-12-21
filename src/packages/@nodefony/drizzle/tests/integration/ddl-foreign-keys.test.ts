@@ -4,14 +4,7 @@ import { entityRegistry, ormRegistry, defineEntity } from "@nodefony/orm-core";
 import type { AnySQLiteColumn } from "drizzle-orm/sqlite-core";
 import { sqliteTable, text } from "drizzle-orm/sqlite-core";
 import { sql } from "drizzle-orm";
-
-/**
- * Une erreur qui PEUT porter un `code`, lu à travers ce type et non par le
- * champ déprécié que le cœur ajoute au type global `Error` (retiré en 11.0.0).
- */
-interface ICodedError extends Error {
-  code?: unknown;
-}
+import type { ICodedError } from "nodefony";
 
 /**
  * Les contraintes d'intégrité arrivent-elles VRAIMENT en base, et mordent-elles ?

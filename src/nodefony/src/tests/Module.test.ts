@@ -495,7 +495,7 @@ describe("Module — getPackageJson()", () => {
       {},
     );
     // mod.path = tmpDir → pas de package.json
-    await assert.rejects(() => mod.getPackageJson(), { code: "ENOENT" });
+    await assert.rejects(() => mod.getPackageJson(), ENOENT_REFUSAL);
   });
 });
 
@@ -517,7 +517,7 @@ describe("Module — loadJson()", () => {
   it("rejette si le fichier n'existe pas", async () => {
     await assert.rejects(
       () => mod.loadJson("/tmp/__non_existent_file__.json"),
-      { code: "ENOENT" },
+      ENOENT_REFUSAL,
     );
   });
 
@@ -999,6 +999,12 @@ describe("Module — performance", () => {
 // ─────────────────────────────────────────────────────────────────────────────
 
 import type Pdu from "../syslog/Pdu";
+
+/**
+ * Refus attendu d'un fichier absent, typé HORS de `Error` : un littéral
+ * `{ code }` passé à `assert.rejects` lirait le `code` déprécié du type global.
+ */
+const ENOENT_REFUSAL: { readonly code: string } = { code: "ENOENT" };
 
 // Helper : capture tous les PDUs émis par le syslog d'un module pendant un bloc sync
 function captureLogs(mod: Module, fn: () => void): Pdu[] {

@@ -51,11 +51,11 @@ export class PaginationModeError extends nodefonyError {
  * garde serait à revoir avec lui — pas avant.
  */
 export class CursorOrderError extends nodefonyError {
-  /** @param fields - les champs de tri demandés, dans l'ordre reçu. */
-  constructor(fields: readonly string[]) {
+  /** @param requested - les champs de tri demandés, dans l'ordre reçu. */
+  constructor(requested: readonly string[]) {
     super(
       `Sorting is not supported by a cursor-paginated store (requested: ` +
-        `${fields.join(", ")}). The cursor encodes a position in the store's ` +
+        `${requested.join(", ")}). The cursor encodes a position in the store's ` +
         `own total order; changing that order would invalidate every token ` +
         `already issued. Drop "order", or use an offset-paginated backend.`,
       400,

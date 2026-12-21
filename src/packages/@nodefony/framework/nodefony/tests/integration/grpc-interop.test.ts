@@ -34,14 +34,7 @@ import { expect } from "vitest";
 import { file_connectrpc_conformance_v1_service } from "../../../../../../modules/test/nodefony/gen/connectrpc/conformance/v1/service_pb.js";
 import { file_nodefony_test_v1_echo } from "../../../../../../modules/test/nodefony/gen/nodefony/test/v1/echo_pb.js";
 import { IS_PROD_TARGET } from "../../../../http/nodefony/tests/helpers/targetEnv";
-
-/**
- * Une erreur qui PEUT porter un `code`, lu à travers ce type et non par le
- * champ déprécié que le cœur ajoute au type global `Error` (retiré en 11.0.0).
- */
-interface ICodedError extends Error {
-  code?: unknown;
-}
+import type { ICodedError } from "nodefony";
 
 const REPO_ROOT = fileURLToPath(
   new URL("../../../../../../../", import.meta.url),

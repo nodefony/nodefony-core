@@ -33,14 +33,7 @@
 import { describe, it, expect } from "vitest";
 import { readFileSync, readdirSync, existsSync } from "node:fs";
 import path from "node:path";
-
-/**
- * Une erreur qui PEUT porter un `code`, lu à travers ce type et non par le
- * champ déprécié que le cœur ajoute au type global `Error` (retiré en 11.0.0).
- */
-interface ICodedError extends Error {
-  code?: unknown;
-}
+import type { ICodedError } from "../Error";
 
 /** Racine du dépôt — ce test lit les sources de TOUS les workspaces. */
 const REPO = path.resolve(import.meta.dirname, "..", "..", "..", "..");

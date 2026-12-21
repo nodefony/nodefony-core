@@ -151,11 +151,13 @@ puis la procédure de `nodefony-migrate-schema`.
   JAMAIS rafraîchi : une option ajoutée au gabarit (`noUncheckedIndexedAccess`) s'adopte à la
   main, puis `npm run typecheck` nomme ce qu'elle révèle.
 - **Les champs ajoutés par Nodefony au type global `Error` sont dépréciés** (`code`, `errno`,
-  `syscall`…) : le lint livré refuse `"code" in error && error.code`. Affecter l'erreur à une
-  interface qui étend `Error` et redéclare le champ (`code?: unknown`), puis lire à travers
-  elle ; `NodeJS.ErrnoException` seulement quand Node la fournit (rappel `node:fs`) — une
-  `Error` attrapée ne s'y affecte pas (`TS2322`, `errno` diverge). Exemple complet : guide
-  « Monter de version », § Pièges.
+  `syscall`…) : le lint livré refuse `"code" in error && error.code`. Affecter l'erreur à
+  `ICodedError` (`import type { ICodedError } from "nodefony"`), puis lire `code` à travers
+  lui ; `NodeJS.ErrnoException` seulement quand Node la fournit (rappel `node:fs`) — une
+  `Error` attrapée ne s'y affecte pas (`TS2322`, `errno` diverge). Une redéclaration de ces
+  champs dans une classe ou une interface de l'application porte une balise TSDoc
+  (`@remarks`), sinon elle hérite de la dépréciation ; un paramètre de constructeur homonyme se
+  renomme. Exemple complet : guide « Monter de version », § Pièges.
 
 ## 4. Gate — la montée est faite quand
 

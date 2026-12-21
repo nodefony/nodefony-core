@@ -10,6 +10,7 @@ import type { IHttpContext, IWebsocketContext } from "../interfaces/IContext";
 import HttpError, { serializeHttpError } from "../src/errors/httpError";
 import { toWsCloseCode } from "../src/context/websocket/WebsocketContext";
 import { Nodefony, nodefonyError } from "nodefony";
+import type { ICodedError } from "../src/errors/codedError";
 
 /** Une donnée rejetée par la validation n'est pas une requête malformée : 422, pas 400. */
 const VALIDATION_STATUS = 422;
@@ -172,27 +173,24 @@ export function toValidationFields(error: Error): IValidationField[] | null {
 }
 
 /**
- * Construit l'erreur **422** exposée au client à partir des champs fautifs.
- *
- * Pourquoi 422 et pas 400 : la requête est syntaxiquement correcte (le corps a été
- * parsé) — c'est son **contenu** qui viole le contrat (RFC 9110 §15.5.21). Un 400
- * dirait « corps illisible » et enverrait le client chercher au mauvais endroit.
- *
- * Le message d'origine de zod (un JSON d'anomalies) est remplacé par un résumé
- * lisible ; la **stack d'origine est conservée** (débogage), et `fields` est porté par
- * l'erreur elle-même : `toJSON()` sérialise les propriétés propres, donc le client
- * reçoit `error.fields` et sait QUEL champ corriger — pas seulement que « ça a échoué ».
- */
-/**
  * Ce qu'une erreur de pilote (SQL, Mongo, validation) peut porter, lu sans en
  * présumer le type. Redéclaré ici — et non lu par une intersection
  * `Error & { code?: unknown }` — pour ne pas passer par les champs dépréciés du
  * type global `Error` : une `Error` s'y affecte sans conversion.
  */
-interface IDriverErrorFields extends Error {
-  code?: unknown;
+interface IDriverErrorFields extends ICodedError {
+  /**
+   * Numéro d'erreur du pilote (MySQL : `1062`…).
+   *
+   * @remarks Redéclaré ici, donc non déprécié (cf `declare global` du cœur).
+   */
   errno?: string | number | undefined;
   kind?: unknown;
+  /**
+   * Valeur refusée (`CastError` de Mongoose, `ColumnValueError` du kit).
+   *
+   * @remarks Redéclaré ici, donc non déprécié (cf `declare global` du cœur).
+   */
   value?: unknown;
 }
 
@@ -209,6 +207,18 @@ function driverCode(value: unknown): string | null {
     : null;
 }
 
+/**
+ * Construit l'erreur **422** exposée au client à partir des champs fautifs.
+ *
+ * Pourquoi 422 et pas 400 : la requête est syntaxiquement correcte (le corps a été
+ * parsé) — c'est son **contenu** qui viole le contrat (RFC 9110 §15.5.21). Un 400
+ * dirait « corps illisible » et enverrait le client chercher au mauvais endroit.
+ *
+ * Le message d'origine de zod (un JSON d'anomalies) est remplacé par un résumé
+ * lisible ; la **stack d'origine est conservée** (débogage), et `fields` est porté par
+ * l'erreur elle-même : `toJSON()` sérialise les propriétés propres, donc le client
+ * reçoit `error.fields` et sait QUEL champ corriger — pas seulement que « ça a échoué ».
+ */
 function toValidationError(
   error: Error,
   fields: IValidationField[],

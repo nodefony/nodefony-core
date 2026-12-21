@@ -10,15 +10,7 @@ import {
   type IMigrationFile,
   type IMigrationSource,
 } from "./types";
-
-/**
- * Une erreur qui PEUT porter un `code` (système : `ENOENT`), lu à travers ce type et non
- * par le champ déprécié que le cœur ajoute au type global `Error` (retiré en
- * 11.0.0). Une `Error` s'y affecte sans conversion.
- */
-interface ICodedError extends Error {
-  code?: unknown;
-}
+import type { ICodedError } from "nodefony";
 
 /**
  * Version du journal drizzle-kit que cet applicateur sait lire.

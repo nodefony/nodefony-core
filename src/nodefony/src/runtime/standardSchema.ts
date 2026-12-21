@@ -101,7 +101,12 @@ export interface ISchemaValidationIssue {
  * neutre (aucune dépendance Node) : elle peut naître côté navigateur.
  */
 export class SchemaValidationError extends Error {
-  /** Statut HTTP équivalent. */
+  /**
+   * Statut HTTP équivalent.
+   *
+   * @remarks Champ propre à cette classe : cette balise empêche la redéclaration
+   *   d'hériter la dépréciation du `code` que Nodefony ajoute à toute `Error`.
+   */
   override readonly code = 422;
   /** Les anomalies, toutes parties confondues. */
   readonly issues: readonly ISchemaValidationIssue[];

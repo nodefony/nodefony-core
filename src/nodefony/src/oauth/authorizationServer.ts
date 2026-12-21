@@ -262,15 +262,15 @@ export class IssuerMismatchError extends Error {
   /** Émetteur interrogé, tel que la configuration l'écrit. */
   readonly expectedIssuer: string;
 
-  constructor(declared: string, expected: string) {
+  constructor(declared: string, requested: string) {
     super(
       `métadonnées d'émetteur : le document déclare « ${declared} » alors ` +
-        `qu'il a été demandé à « ${expected} ». RFC 8414 §3.3 impose ` +
+        `qu'il a été demandé à « ${requested} ». RFC 8414 §3.3 impose ` +
         `l'égalité — un document qui parle au nom d'un autre est rejeté.`,
     );
     this.name = "IssuerMismatchError";
     this.declaredIssuer = declared;
-    this.expectedIssuer = expected;
+    this.expectedIssuer = requested;
   }
 }
 

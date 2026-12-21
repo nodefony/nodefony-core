@@ -13,6 +13,23 @@ import {
   grpcWireOf,
 } from "../src/grpc/refusal";
 
+// `ConnectError.code` est documenté SANS balise TSDoc par @connectrpc : il
+// hériterait du `@deprecated` que le cœur pose sur le `code` de toute `Error`.
+// Cette redéclaration (même type, fusion de l'interface avec la classe) porte la
+// balise qui coupe l'héritage — pour ce fichier comme pour toute application
+// qui lit le code d'une `ConnectError` à travers `@nodefony/http`.
+declare module "@connectrpc/connect" {
+  interface ConnectError {
+    /**
+     * Le code gRPC de l'erreur.
+     *
+     * @remarks Champ de `@connectrpc/connect`, pas le champ déprécié que
+     *   Nodefony ajoute à toute `Error`.
+     */
+    readonly code: Code;
+  }
+}
+
 /** Code 0 `OK` : Connect n'en a pas dans son énumération (`Code` part de 1). */
 const OK = 0;
 

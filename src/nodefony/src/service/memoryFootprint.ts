@@ -5,6 +5,7 @@ import { createRequire } from "node:module";
 import { performance } from "node:perf_hooks";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import Cli from "../Cli";
+import type { ICodedError } from "../Error";
 
 /**
  * Familles de zones mémoire d'un processus, telles que `/proc/self/smaps` les
@@ -399,17 +400,10 @@ const PROCESS_SOURCES: IMemoryFootprintSources = {
   execPath: process.execPath,
 };
 
-/** Une erreur système, dont le code (`ENOENT`…) est lu sans présumer sa forme. */
-interface ICodedFailure extends Error {
-  code?: unknown;
-}
-
 /** Message d'une erreur système, code compris quand il y en a un. */
 function describeFailure(error: unknown): string {
   if (error instanceof Error) {
-    // `code` relu par une interface qui le REDÉCLARE : celui qu'ajoute
-    // Nodefony à toute `Error` est déprécié.
-    const failure: ICodedFailure = error;
+    const failure: ICodedError = error;
     return typeof failure.code === "string" ? failure.code : error.message;
   }
   return String(error);
