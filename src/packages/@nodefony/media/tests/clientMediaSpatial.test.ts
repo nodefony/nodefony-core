@@ -594,19 +594,47 @@ describe("spatialisation — rendu réel, enceintes 7.1 (VBAP)", () => {
     expect(out[0]).toBe(0);
   });
 
-  it("distance 2 m : −6 dB ; en deçà de la référence, rien ne change", async () => {
-    const near =
-      levels(
-        await placed("voice", SEVEN_ONE, { azimuth: 0, distance: 0.3 }),
-      )[2] ?? 0;
+  it("distance 2 m : −6 dB ; en deçà de la référence, même puissance, la source s'élargit (D23)", async () => {
+    const near = levels(
+      await placed("voice", SEVEN_ONE, { azimuth: 0, distance: 0.3 }),
+    );
     const ref =
       levels(await placed("voice", SEVEN_ONE, { azimuth: 0 }))[2] ?? 0;
     const far =
       levels(
         await placed("voice", SEVEN_ONE, { azimuth: 0, distance: 2 }),
       )[2] ?? 0;
-    expect(near).toBeCloseTo(ref, 6);
+    // BS.2127 §7.3.8.2.1 : à 0,3 fois la distance des enceintes, l'étendue
+    // d'une source ponctuelle s'ouvre ; la puissance reste celle de la référence.
+    const power = near.reduce((n, x) => n + x * x, 0);
+    expect(Math.abs(10 * Math.log10(power / ref ** 2))).toBeLessThan(0.1);
+    expect(near[2] ?? 0).toBeLessThan(ref * 0.95);
+    expect(near.filter((x) => x > 0).length).toBeGreaterThan(3);
+    expect(near[3]).toBe(0);
     expect(db(far / ref)).toBeCloseTo(-6.02, 1);
+  });
+
+  it("au zénith, les 7 enceintes à égalité (BS.2127 §6.1.3, D23)", async () => {
+    const out = levels(
+      await placed("voice", SEVEN_ONE, { azimuth: 0, elevation: 90 }),
+    );
+    const solo =
+      levels(await placed("voice", SEVEN_ONE, { azimuth: 0 }))[2] ?? 0;
+    for (const c of [0, 1, 2, 4, 5, 6, 7])
+      expect(db((out[c] ?? 0) / solo)).toBeCloseTo(db(1 / Math.sqrt(7)), 1);
+    expect(out[3]).toBe(0);
+  });
+
+  it("une étendue de 360 × 360 remplit toutes les enceintes, puissance gardée (D23)", async () => {
+    const out = levels(
+      await placed("voice", SEVEN_ONE, { azimuth: 0, width: 360, height: 360 }),
+    );
+    const solo =
+      levels(await placed("voice", SEVEN_ONE, { azimuth: 0 }))[2] ?? 0;
+    for (const c of [0, 1, 2, 4, 5, 6, 7])
+      expect(out[c] ?? 0).toBeGreaterThan(0);
+    const power = out.reduce((n, x) => n + x * x, 0);
+    expect(Math.abs(10 * Math.log10(power / solo ** 2))).toBeLessThan(0.1);
   });
 
   it("une stéréo placée devant, largeur 60° : G sur L seul, D sur R seul", async () => {

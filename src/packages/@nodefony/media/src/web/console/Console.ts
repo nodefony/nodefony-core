@@ -283,7 +283,10 @@ export interface IConsoleChannel {
   /**
    * Place la tranche (champs absents : inchangés ; D14). Rendue selon le mode
    * d'écoute : balance `sin(azimut)` et distance en stéréo, HRTF au casque
-   * pour une voix (balance pour une musique), VBAP sur les enceintes. Le
+   * pour une voix (balance pour une musique), sur les enceintes le rendu des
+   * objets de l'ITU-R BS.2127 (D23 : hauteur, étendue `width` × `height`,
+   * source élargie en deçà de la référence ; VBAP à deux dimensions si la
+   * disposition ne fait pas le tour de l'auditeur). Le
    * DERNIER étage de la tranche, après le mute, dans tous les modes : PFL,
    * AFL, envois et mix-minus ne le voient pas (la tranche y est au centre).
    * La balance de la tranche n'y sert pas : la première place part de son

@@ -52,7 +52,20 @@ export interface ISourcePosition {
   readonly elevation: number;
   /** Mètres, ≥ 0. */
   readonly distance: number;
+  /**
+   * L'ÉTENDUE de la source (ADR D23 ; ITU-R BS.2127-1 §7.3.8, les paramètres
+   * `width` et `height` de l'ADM, BS.2076) : sa largeur et sa hauteur vues
+   * de l'auditeur, en degrés, 0 … 360. Absentes : 0, une source ponctuelle.
+   * Rendues sur une disposition d'enceintes qui fait le tour de l'auditeur ;
+   * ni en stéréo ni au casque (D23, limites).
+   */
+  readonly width?: number;
+  /** Voir {@link ISourcePosition.width}. */
+  readonly height?: number;
 }
+
+/** Étendue la plus grande, en degrés (BS.2076 : `width` et `height` dans 0 … 360). */
+export const MAX_EXTENT = 360;
 
 /** Distance de référence, en m : à cette distance (et en deçà), gain 1. */
 export const REFERENCE_DISTANCE_M = 1;
@@ -160,6 +173,32 @@ export class SpatialError extends Error {
     this.name = "SpatialError";
     this.fault = fault;
   }
+}
+
+/**
+ * La disposition est-elle une couche horizontale qui fait le tour de
+ * l'auditeur (au moins trois enceintes de placement, toutes sous
+ * {@link HEIGHT_ELEVATION}, aucun arc de 180° ou plus sans enceinte) ? Là,
+ * les enceintes rendent la hauteur et l'étendue d'une source (ADR D23,
+ * ITU-R BS.2127) ; ailleurs, le VBAP à deux dimensions de D14.
+ */
+export function rendersHeight(
+  layout: SpeakerLayoutName | readonly ISpeaker[],
+): boolean {
+  const all = resolveLayout(layout);
+  if (all.some((s) => !s.lfe && !isPlaneSpeaker(s))) return false;
+  const az = all
+    .filter(isPlaneSpeaker)
+    .map((s) => normalizeAzimuth(s.azimuth))
+    // oxlint-disable-next-line unicorn/no-array-sort -- `toSorted` est ES2023, le paquet compile en ES2022 ; le tableau vient de `map`.
+    .sort((a, b) => a - b);
+  if (az.length < 3) return false;
+  for (let i = 0; i < az.length; i++) {
+    const a = az[i] ?? 0;
+    const b = az[(i + 1) % az.length] ?? 0;
+    if ((i + 1 < az.length ? b - a : b + 360 - a) >= 180) return false;
+  }
+  return true;
 }
 
 /** Plus de canaux qu'une destination Web Audio n'en porte (spécification : 32). */
@@ -282,13 +321,22 @@ const bounded = (value: number, min: number, max: number, keep: number) =>
 
 /**
  * Fusionne une demande partielle dans une position, bornée : azimut ramené
- * dans ]−180, 180], élévation dans −90 … +90, distance ≥ 0. Une valeur non
- * finie garde la valeur en place.
+ * dans ]−180, 180], élévation dans −90 … +90, distance ≥ 0, étendue dans
+ * 0 … 360. Une valeur non finie garde la valeur en place. Une étendue
+ * absente des deux côtés reste absente.
  */
 export function nextPosition(
   current: ISourcePosition,
   patch: Partial<ISourcePosition>,
 ): ISourcePosition {
+  const width =
+    patch.width === undefined
+      ? current.width
+      : bounded(patch.width, 0, MAX_EXTENT, current.width ?? 0);
+  const height =
+    patch.height === undefined
+      ? current.height
+      : bounded(patch.height, 0, MAX_EXTENT, current.height ?? 0);
   return {
     azimuth:
       patch.azimuth === undefined || !Number.isFinite(patch.azimuth)
@@ -302,6 +350,8 @@ export function nextPosition(
       patch.distance === undefined
         ? current.distance
         : bounded(patch.distance, 0, Number.MAX_VALUE, current.distance),
+    ...(width === undefined ? {} : { width }),
+    ...(height === undefined ? {} : { height }),
   };
 }
 

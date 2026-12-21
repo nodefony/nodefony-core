@@ -10,6 +10,13 @@
  * que le navigateur. Le rendu ne touche au Web Audio qu'à l'appel.
  */
 export * from "../../model/spatial";
+export {
+  BS2127_LAYER_ELEVATION,
+  admDistance,
+  bs2127Panner,
+  extentMod,
+} from "../../model/bs2127";
+export type { IBs2127Panner } from "../../model/bs2127";
 export * from "./Spatializer";
 export { binauralFiltersAt, createBinauralDecoder } from "./Binaural";
 export type { IBinauralDecoder } from "./Binaural";

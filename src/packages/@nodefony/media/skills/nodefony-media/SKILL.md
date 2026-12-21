@@ -1,7 +1,7 @@
 ---
 name: nodefony-media
 metadata:
-  version: 0.27.0
+  version: 0.28.0
 description: >
   Son, image et conteneurs d'une application Nodefony, au navigateur et au serveur, par
   `nodefony/media` plutôt qu'hls.js, un AudioContext ou un MP4 écrits à la main : lecteur
@@ -72,7 +72,7 @@ description: >
 | `nodefony/media/server`                 | **isomorphe** — ECMAScript + Fetch, 0 Node | `createHlsAssistant`, `openTsVod` : une VOD HLS tirée d'un TS ; `createHlsLiveRelay` : le direct d'un encodeur, au contrat du lecteur                                                                                             |
 | `nodefony/media/web`                    | **navigateur seul** (Web Audio)            | session, moteur, graphe, console, points de mesure, son du lecteur, vumètres, `MediaService`                                                                                                                                      |
 | `nodefony/media/web/video`              | **navigateur seul** (WebGL)                | désentrelacement `bwdif` sur le GPU                                                                                                                                                                                               |
-| `nodefony/media/web/spatial`            | **navigateur** (Web Audio), géométrie pure | placer une source au casque (binaural : ambisonie d'ordre 3 et un décodeur), en stéréo ou sur 5.1/7.1 (VBAP) ; diffuser une stéréo sur un ampli multicanal ; refus codés                                                          |
+| `nodefony/media/web/spatial`            | **navigateur** (Web Audio), géométrie pure | placer une source au casque (binaural : ambisonie d'ordre 3 et un décodeur), en stéréo ou sur 5.1/7.1 (ITU-R BS.2127 : hauteur, étendue) ; diffuser une stéréo sur un ampli multicanal ; refus codés                              |
 | `nodefony/media/web/spatial/ku100`      | **isomorphe** — des données                | `KU100` : le décodeur binaural de la tête KU100 (16 filtres par oreille, dérivés de SADIE II), à charger à la demande                                                                                                             |
 | `nodefony/media/web/spatial/ui`         | **navigateur** (canvas 2D), géométrie pure | la fenêtre de placement : peintre (tête, enceintes, palets) et gestes (glisser, double-clic, clavier réglable, ARIA), sans framework                                                                                              |
 | `nodefony/media/web/player`             | **navigateur seul** (MSE ou HLS natif)     | `createPlayer` : HLS (hls.js à la demande, ou natif) ou fichier, relances, chien de garde, pistes, sous-titres, différé, `probePaff`                                                                                              |
@@ -138,6 +138,7 @@ Chaque export, avec sa signature : [`references/api.md`](references/api.md).
 | enregistrer un mix                                                      | `createRecorderTap(ctx, from)` → `start()`, `await stop()` ; avec image et sous-titres en MP4 : `createMp4Capture` (`…/web/capture`)                                         |
 | un routage à toi                                                        | `createAudioEngine(bus)` → `attachSource`, `createBus`, `connect`                                                                                                            |
 | une console spatialisée (casque, 5.1, 7.1)                              | `createConsole(graph, { spatial: consolePlacement })` → `listen({ mode: "speakers", layout: "5.1" })`                                                                        |
+| une source au-dessus, ou sur toutes les enceintes (5.1/7.1)             | `channel.place({ elevation: 90 })` ; `channel.place({ width: 360, height: 360 })` — ITU-R BS.2127 (D23, `references/bs2127.md`)                                              |
 | le casque en binaural (voix autour de la tête)                          | `const { KU100 } = await import("nodefony/media/web/spatial/ku100")` ; `console.listen({ mode: "binaural" }, { decoder: KU100 })`                                            |
 | placer une tranche autour de l'auditeur                                 | `console.channel(id).place({ azimuth, distance?, elevation? })`                                                                                                              |
 | la fenêtre où l'on glisse les sources                                   | `createPlacementController({ canvas, … }, { mode, sources, onPlace })` (`…/spatial/ui`)                                                                                      |

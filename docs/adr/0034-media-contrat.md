@@ -784,14 +784,16 @@ layoutPreset("line" | "arc" | "circle", count, options); // model/, pur
   - en `"hrtf"`, elle est utilisée entière, élévation bornée à −45° ;
   - en `"speakers"`, l'élévation est ignorée, la distance n'est qu'un gain,
     et elle ne descend pas sous le cercle des enceintes : on ne rapproche pas
-    une source en deçà.
+    une source en deçà. **Remplacé par D23** (2026-12-21) sur une couche qui
+    fait le tour de l'auditeur : élévation et étendue rendues par l'ITU-R
+    BS.2127, et une source en deçà de la référence s'élargit.
 - **Tout mouvement est un glissement** (D5) : la source va de sa place à la
   nouvelle par le plus court chemin. Chaque paramètre suit la géométrie point
   par point, un point toutes les 5 ms **et** tous les 3° (entre deux points le
   moteur suit une droite, et une droite entre deux gains VBAP perd de la
   puissance : points à 9°, −0,12 dB mesuré). Le glissement dure 50 ms, plus
   pour un grand déplacement : vitesse bornée à 1 800°/s (l'élévation ne
-  compte que là où elle est rendue, au casque) (0° → 180° en 50 ms
+  compte que là où elle est rendue : au casque, et sur les enceintes depuis D23) (0° → 180° en 50 ms
   dépassait D5, × 1,64 ; relu par Fable). [mesuré le 2026-12-10, sous Node]
   Des rampes indépendantes par gain faisaient un fondu enchaîné entre deux
   paires d'enceintes, pas un mouvement : 0,4 dB d'écart de puissance sur un
@@ -5458,6 +5460,127 @@ coupure 2 kHz, calculé depuis les 9201 directions de la KU100 à 48 kHz
 proche, la salle (réverbération), la tête suivie. Signaler le défaut à
 Chromium (rien trouvé sur le mouvement en azimut) se fera avec l'auteur.
 
+### D23 — La hauteur et l'étendue d'une source sur les enceintes : le rendu des objets de l'ITU-R BS.2127 [demandé par l'auteur le 2026-12-21 : « […] » ; fait sur les enceintes, comparé au renderer de référence de l'UER]
+
+**Le problème, entendu.** Sur un 5.1 ou un 7.1, la lib plaçait une source en
+VBAP à deux dimensions (D14) : l'élévation ignorée, la distance réduite à un
+gain. Une trajectoire qui passe au-dessus de l'auditeur (un hélicoptère qui
+survole la salle) sautait donc d'un côté à l'autre : au zénith, l'azimut
+change de 180° d'un coup, et la source traverse la salle par le cercle des
+enceintes au lieu de passer par le haut. Ce sont les « transitions étranges »
+entendues sur le Pi le 2026-12-21. Il n'y avait non plus aucun moyen de
+mettre une source sur toutes les enceintes (immobile au-dessus, puis qui part
+d'un côté), comme le font les rendus d'objets des stations de travail.
+
+Veille : `veille-taille-source-2026-12-21.md` (ADM, rendus des stations de
+travail, MPEG-H, normes).
+
+**La décision : la norme, sans écart maison.** Le rendu des objets de l'ITU-R
+BS.2127-1 (11/2023, « ADM renderer »), sur les dispositions de la lib qui
+n'ont qu'une couche d'enceintes à hauteur d'oreille (BS.2051 : 0+5+0, 0+7+0,
+et toute disposition personnalisée dont la couche fait le tour de
+l'auditeur). Aucune règle inventée ici : pas d'égalité forcée des gains, pas
+de loi de hauteur maison. Le renderer de référence de l'UER (`ear`, licence
+BSD, ebu/ebu_adm_renderer) sert de preuve : ses gains, écrits par
+`tests/bs2127/reference.py`, sont comparés à ceux de la lib à 10⁻⁶ près
+(1 664 cas, 5.1 et 7.1).
+
+1. **Le panner de point (§6.1).** La couche est complétée (§6.1.3.1.1 :
+   couches haute et basse vides) d'une copie de chaque enceinte à +30° et à
+   −30° d'élévation, dont le gain se replie, à 1, sur son enceinte, et
+   (§6.1.3.1) d'une enceinte virtuelle au zénith et au nadir, centre d'un
+   n-gone virtuel (§6.1.2.2) dont le gain se replie en 1/√n sur chacune.
+   Entre la couche et ses copies, des quadrilatères (§6.1.2.3) ; puis une
+   normalisation en puissance. Ce que cela donne, sans règle ajoutée :
+   - à hauteur d'oreille, une source ponctuelle reste sur sa paire, aux
+     mêmes gains que le VBAP de D14 (même direction, même puissance) ;
+   - jusqu'à 30° de hauteur, rien ne change : la source reste sur sa paire ;
+   - au-delà, elle s'étale peu à peu vers toutes les enceintes ;
+   - au zénith, toutes les enceintes reçoivent 1/√n, soit −8,45 dB chacune
+     en 7.1 et −6,99 dB en 5.1 ;
+   - le passage par le haut est continu : plus de saut d'un côté à l'autre.
+2. **L'étendue (§7.3.8).** Une source porte une largeur et une hauteur
+   (`width`, `height`, en degrés, 0 à 360 : les paramètres de l'ADM,
+   BS.2076). Le rendu est celui de la norme :
+   - une sphère de 1 652 directions virtuelles (§7.3.8.1 : 37 rangées, une
+     tous les 5°), chacune rendue une fois par le panner de point ;
+   - un poids par direction, en forme de « stade » au bord fondu sur 10°
+     (§7.3.8.2.3), dont la largeur se referme derrière l'auditeur au-delà de
+     180° ;
+   - la somme, puis une normalisation en puissance ;
+   - un fondu avec le point en deçà de 10° (§7.3.8.2.2).
+     Une étendue de 360 × 360 met la source sur toutes les enceintes.
+3. **La distance élargit (§7.3.8.2.1).** L'étendue vue de l'auditeur dépend
+   de la distance : 360° à distance nulle, inchangée à la distance des
+   enceintes, plus étroite au-delà. La distance de l'ADM est sans unité (1 =
+   les enceintes) ; la lib y met `distance / REFERENCE_DISTANCE_M`. Une
+   source ponctuelle plus proche que la distance de référence s'élargit donc
+   jusqu'à toutes les enceintes au centre de la salle. C'est un changement
+   de D14, où elle restait ponctuelle ; sa puissance, elle, ne change pas.
+   Le gain de distance de D14 (`1/d` au-delà de la référence) reste : la
+   norme rend le niveau par le gain de l'objet, qui n'est pas son affaire
+   ici.
+4. **Le glissement (D5) porte tout.** L'azimut, l'élévation, la distance et
+   l'étendue glissent ensemble, point par point. L'élévation allonge le
+   glissement comme au casque (la courbe garde un point tous les 3°).
+5. **Le coût.** La sphère est rendue une fois par disposition et gardée en
+   mémoire pour toutes les tranches. Une source étendue, ou plus proche que
+   la référence, coûte une pesée des 1 652 directions par point de courbe :
+   pas d'allocation, mais du calcul sur le fil principal pendant un geste.
+   Mesuré sous Node sur le Mac, le 2026-12-21, avec la stack Docker en
+   marche, donc chargé :
+   - 11 ms pour préparer le 7.1 ;
+   - 74 µs par point d'une source étendue ;
+   - 0,45 µs pour une source ponctuelle.
+     Une trajectoire à 30 images/s compte une dizaine de points par place :
+     moins d'1 ms par place et par canal. Le poids de `web/spatial` passe de
+     7,2 à 9,6 Ko gzip : budget relevé de 7,5 à 10 Ko, accord de l'auteur le
+     2026-12-21.
+6. **L'API.** Deux champs facultatifs de `ISourcePosition` :
+   - `width` et `height`, en degrés, bornés à 0 … 360 par `nextPosition` ;
+   - absents, la source est ponctuelle ;
+   - `console.place({ width, height })` les fait glisser comme le reste.
+     `bs2127Panner(layout)` (modèle, isomorphe) donne les gains, ou `null`
+     pour une disposition hors du cas traité.
+
+**Limites, écrites.**
+
+- **Couche horizontale seulement.** Une disposition qui a une enceinte haute
+  de placement, ou dont la couche ne fait pas le tour (un arc de 180° ou
+  plus sans enceinte : une paire seule), garde le VBAP à deux dimensions de
+  D14, élévation et étendue ignorées.
+- **Les couches hautes réelles** (BS.2051 : 4+5+0, 4+7+0…) ne sont pas
+  rendues. La norme les traite par la même construction, à partir d'une
+  enveloppe convexe des positions nominales ; elles viendront avec des
+  dispositions qui en ont.
+- **Rendu par la norme, mais pas encore de :**
+  - la profondeur (`depth`) ;
+  - la divergence (§7.3.7) ;
+  - les zones d'exclusion ;
+  - la correspondance écran ;
+  - la décorrélation (§7.4).
+    La décorrélation ne sert qu'aux objets `diffuse` et ne sert pas à
+    l'étendue.
+- **En stéréo**, la balance de D14 reste. La norme rend le 0+2+0 autrement :
+  un rendu 0+5+0, puis une descente BS.775 et une atténuation de l'arrière.
+  C'est une étape à décider.
+- **Au casque**, l'élévation est déjà rendue par l'ambisonie (D22).
+  L'étendue n'y est pas rendue : BS.2127 est un rendu pour enceintes, et
+  aucune norme rencontrée ne fixe l'étendue d'un objet en ambisonie.
+- **Une scène multicanale** (D21) ne reçoit qu'un azimut, sa rotation. Ses
+  canaux sont des points à hauteur d'oreille, à la distance de référence :
+  ils ont les mêmes gains qu'avant.
+
+**Preuves.**
+
+- `tests/clientMediaBs2127.test.ts` : 1 664 cas comparés au renderer de
+  référence (point et étendue, distances 0,1 à 2, élévations −90 à 90) ;
+  LFE nul et puissance 1 ; égalité au zénith ; refus des dispositions hors
+  du cas traité ; `extentMod`.
+- `tests/clientMediaSpatial.test.ts`, rendu réel en 7.1 : zénith à 1/√7 ;
+  360 × 360 sur toutes les enceintes à puissance gardée ; source proche
+  élargie à puissance gardée.
+
 ## Capture minimale de la voix (exigée par #624 pour la transcription, Epic #621) [conçu, non instruit ici]
 
 l'application d'origine n'a pas de micro en production. Cette section fixe l'emplacement et
@@ -5600,5 +5723,9 @@ Ces sujets sont écartés par décision, pas par oubli :
   DAGA 2018 ; Engel, Goodman, Picinali, Acta Acustica 6 (2022) ; SADIE II
   (University of York, Zenodo 12092466, Apache 2.0) ; AES69 (SOFA) ; veille du
   2026-12-19 : `veille-binaural-2026-12-19.md`.
+- D23 (hauteur et étendue sur les enceintes) : ITU-R BS.2127-1 (11/2023) §6.1.2,
+  §6.1.3, §7.3.8 ; ITU-R BS.2076 (ADM : `width`, `height`) ; ITU-R BS.2051-3 ;
+  renderer de référence de l'UER `ear` 2.1.0 (licence BSD) ; veille du
+  2026-12-21 : `veille-taille-source-2026-12-21.md`.
 - Code : `client/media/` ; tests : `tests/clientMedia*.test.ts` ; migration :
   `client/media/MIGRATION.md`.

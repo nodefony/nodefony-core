@@ -15,6 +15,7 @@ import {
   isPlaneSpeaker,
   layoutPreset,
   normalizeAzimuth,
+  rendersHeight,
 } from "./spatial";
 import type {
   ILayoutPresetOptions,
@@ -22,6 +23,7 @@ import type {
   ISpeaker,
   LayoutPreset,
   ListeningMode,
+  SpeakerLayoutName,
 } from "./spatial";
 
 /** Le fond de la fenêtre : celui du mode d'écoute déclaré. */
@@ -509,9 +511,18 @@ export interface IPlacementPatch {
 export const PLACEMENT_MIN_ELEVATION = -90;
 export const PLACEMENT_MAX_ELEVATION = 90;
 
-/** La hauteur se règle-t-elle dans ce fond ? Au casque seulement : ailleurs, elle est grisée et GARDÉE. */
-export const elevationActive = (backdrop: PlacementBackdrop): boolean =>
-  backdrop === "binaural";
+/**
+ * La hauteur se règle-t-elle dans ce fond ? Au casque, et sur une
+ * disposition d'enceintes qui la rend ({@link rendersHeight}, ADR D23 : 5.1,
+ * 7.1) — `layout` absent, des enceintes ne la rendent pas. Ailleurs, elle
+ * est grisée et GARDÉE.
+ */
+export const elevationActive = (
+  backdrop: PlacementBackdrop,
+  layout?: SpeakerLayoutName | readonly ISpeaker[],
+): boolean =>
+  backdrop === "binaural" ||
+  (backdrop === "speakers" && layout !== undefined && rendersHeight(layout));
 
 /** Le multiple de `step` suivant (sens +1) ou précédent (−1) : les pas tombent sur la grille. */
 function snapStep(value: number, step: number, sign: 1 | -1): number {
@@ -561,6 +572,7 @@ export function stepPlacement(
   backdrop: PlacementBackdrop,
   steps: IPlacementSteps = DEFAULT_PLACEMENT_STEPS,
   limits: IPlacementLimits = placementLimits(),
+  layout?: SpeakerLayoutName | readonly ISpeaker[],
 ): IPlacementPatch | null {
   const valid =
     steps === DEFAULT_PLACEMENT_STEPS ? steps : placementSteps(steps);
@@ -588,7 +600,7 @@ export function stepPlacement(
     }
     case "up":
     case "down": {
-      if (!elevationActive(backdrop)) return null;
+      if (!elevationActive(backdrop, layout)) return null;
       const e = towards(
         position.elevation,
         valid.elevation,
@@ -695,6 +707,7 @@ export function stepSlider(
   backdrop: PlacementBackdrop,
   steps: IPlacementSteps = DEFAULT_PLACEMENT_STEPS,
   limits: IPlacementLimits = placementLimits(),
+  layout?: SpeakerLayoutName | readonly ISpeaker[],
 ): IPlacementPatch | null {
   const valid =
     steps === DEFAULT_PLACEMENT_STEPS ? steps : placementSteps(steps);
@@ -725,7 +738,7 @@ export function stepSlider(
         : valid.azimuth;
     return azimuthStep(position.azimuth, step, sign, stereo);
   }
-  if (axis === "elevation" && !elevationActive(backdrop)) return null;
+  if (axis === "elevation" && !elevationActive(backdrop, layout)) return null;
   const min =
     axis === "distance" ? limits.minDistance : PLACEMENT_MIN_ELEVATION;
   const max =

@@ -1018,6 +1018,7 @@ appariement des trames PAFF, `ueBits`) servent aux tests de la lib et ne sont pa
 | `createDiffusion`, `IDiffusion`, `Diffusion`, `IMatrixOptions`                                                                                                                                            | diffuser une tranche stéréo sur des enceintes : `front`, `matrix`, `all`                                                    |
 | `ListeningMode`, `ISourcePosition`, `ISpeaker`, `SpeakerLayoutName`, `SPEAKER_LAYOUTS`, `FRONT`                                                                                                           | le vocabulaire : mode déclaré, position, disposition                                                                        |
 | `vbapPanner`, `vbapGains`, `activePair`, `frontPair`, `stereoPan`, `distanceGain`, `toCartesian`, `layoutPreset`, `LayoutPreset`, `ILayoutPresetOptions`                                                  | la géométrie, pure (serveur compris)                                                                                        |
+| `bs2127Panner`, `IBs2127Panner`, `extentMod`, `admDistance`, `BS2127_LAYER_ELEVATION`, `MAX_EXTENT`                                                                                                       | la hauteur et l'étendue sur les enceintes : le rendu des objets de l'ITU-R BS.2127 (D23), pur                               |
 | `resolveLayout`, `layoutChannels`, `modeChannels`, `assertChannels`, `SpatialError`, `SpatialFault`                                                                                                       | vérifier une disposition ou une sortie, refus codés (D11)                                                                   |
 | `stereoPair`, `downmixMatrix`, `loudnessWeights`, `SURROUND_WEIGHT`, `matrixSettings`, `IMatrixSettings`, `carriesDiffusion`                                                                              | paire stéréo, repli ITU-R BS.775, poids BS.1770-4 : purs (serveur compris)                                                  |
 | `discreteRoute`, `IDiscreteRoute`, `centreChannel`, `HeadphonesRender`, `createDiscrete`, `createScene`                                                                                                   | une source multicanale 5.1/7.1 (D21) : sa matrice vers le mode, son canal central, son rendu au casque, sa scène qui tourne |
@@ -1025,6 +1026,16 @@ appariement des trames PAFF, `ueBits`) servent aux tests de la lib et ne sont pa
 | `consolePlacement`, `createStereoRoute`, `meterChannels`, `IChannelMeters`, `IAudioStage`, `IPlacementStage`, `IPlacementSpec`, `StageShape`                                                              | le placement de la console (injecté), routage d'une stéréo, vumètres par canal                                              |
 | `normalizeAzimuth`, `fromItuAzimuth`, `toItuAzimuth`, `nextPosition`, `isPlaneSpeaker`, `HEIGHT_ELEVATION`, `MAX_CHANNELS`, `REFERENCE_DISTANCE_M`, `DEFAULT_STEREO_WIDTH`, `FRONT_SECTOR`, `SIDE_SECTOR` | conventions et bornes                                                                                                       |
 
+- **Hauteur et étendue sur les enceintes** (D23, [`bs2127.md`](bs2127.md)) : `ISourcePosition`
+  porte `width` et `height` (degrés, 0 … 360, absents : source ponctuelle). Sur une disposition
+  dont la couche fait le tour (5.1, 7.1), l'élévation et l'étendue sont rendues par l'ITU-R
+  BS.2127 ; au zénith, toutes les enceintes à 1/√n ; 360 × 360, toutes les enceintes ; en deçà
+  de `REFERENCE_DISTANCE_M`, la source s'élargit (§7.3.8.2.1). Ailleurs (une paire seule), le
+  VBAP à deux dimensions, hauteur et étendue ignorées. En stéréo et au casque, l'étendue est
+  ignorée (au casque, l'élévation est rendue par l'ambisonie, D22).
+  `bs2127Panner(layout)` → `{ channels, point(x, y, z, out), extent(x, y, z, width, height, out) }`
+  ou `null` (x à droite, y devant, z en haut ; la longueur du vecteur est la distance ADM, 1 aux
+  enceintes) ; préparé une fois par disposition, sans allocation par appel.
 - Le mode est **déclaré**, jamais deviné : `{ mode: "stereo" }`, `{ mode: "binaural" }` (casque),
   `{ mode: "speakers", layout: "5.1" | "7.1" | ISpeaker[] }`. Azimut en degrés, 0 devant,
   **positif à droite** (l'ITU compte à gauche : `fromItuAzimuth`).

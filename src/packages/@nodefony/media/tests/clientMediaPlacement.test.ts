@@ -80,6 +80,14 @@ import type {
 const BINAURAL: ListeningMode = { mode: "binaural" };
 const STEREO: ListeningMode = { mode: "stereo" };
 const SEVEN: ListeningMode = { mode: "speakers", layout: "7.1" };
+/** Une paire seule : la couche ne fait pas le tour, la hauteur n'est pas rendue (D23). */
+const PAIR: ListeningMode = {
+  mode: "speakers",
+  layout: [
+    { channel: 0, azimuth: -30, label: "L" },
+    { channel: 1, azimuth: 30, label: "R" },
+  ],
+};
 const at = (azimuth: number, distance = 1, elevation = 0): ISourcePosition => ({
   azimuth,
   elevation,
@@ -1922,13 +1930,16 @@ describe("PlacementController — gestes, clavier, ARIA", () => {
     expect(e.get("aria-disabled")).toBe("false");
   });
 
-  it("sur enceintes : hauteur grisée (valeur gardée), la paire dans le texte ; en stéréo, l'arc avant", () => {
+  it("sur enceintes : hauteur réglable en 7.1 (D23), grisée sur une paire seule (valeur gardée), la paire dans le texte ; en stéréo, l'arc avant", () => {
     const t = setup(SEVEN);
-    expect(t.elevationEl.attrs.get("aria-disabled")).toBe("true");
+    expect(t.elevationEl.attrs.get("aria-disabled")).toBe("false");
     expect(t.elevationEl.attrs.get("aria-valuenow")).toBe("10");
     expect(t.canvas.attrs.get("aria-valuetext")).toBe(
       "15° à gauche, 1,5 m, entre avant gauche et centre",
     );
+    t.controller.setMode(PAIR);
+    expect(t.elevationEl.attrs.get("aria-disabled")).toBe("true");
+    expect(t.elevationEl.attrs.get("aria-valuenow")).toBe("10");
     t.controller.setMode(STEREO);
     expect(t.canvas.attrs.get("aria-valuemin")).toBe("-90");
     expect(t.canvas.attrs.get("aria-valuetext")).toBe("15° à gauche, 1,5 m");
@@ -2089,10 +2100,13 @@ describe("PlacementController — gestes, clavier, ARIA", () => {
     ]);
   });
 
-  it("clavier sur enceintes : hauteur grisée, la touche reste à la page", () => {
-    const t = setup(SEVEN);
+  it("clavier sur enceintes : hauteur grisée sur une paire seule, la touche reste à la page ; réglable en 7.1 (D23)", () => {
+    const t = setup(PAIR);
     expect(t.key(t.elevationEl, "PageUp").prevented).toBe(false);
     expect(t.placed).toEqual([]);
+    const u = setup(SEVEN);
+    expect(u.key(u.elevationEl, "PageUp").prevented).toBe(true);
+    expect(u.placed).toEqual([["hugo", { elevation: 15 }]]);
   });
 
   it("une table d'application (télécommande) : ↑/↓ autre tranche, OK devant, rien au bout", () => {
@@ -2209,7 +2223,8 @@ describe("PlacementController — gestes, clavier, ARIA", () => {
     expect(() =>
       t.controller.setMode({ mode: "speakers", layout: [] }),
     ).toThrow(SpatialError);
-    expect(t.elevationEl.attrs.get("aria-disabled")).toBe("true");
+    // Le 7.1 gardé : la hauteur y reste réglable (D23).
+    expect(t.elevationEl.attrs.get("aria-disabled")).toBe("false");
     expect(t.canvas.attrs.get("aria-valuetext")).toContain("entre");
   });
 
@@ -2585,8 +2600,8 @@ describe("PlacementController — gestes, clavier, ARIA", () => {
     expect(t.placed).toHaveLength(n);
   });
 
-  it("sur enceintes : le curseur de hauteur ne règle rien, la touche reste à la page", () => {
-    const t = setup(SEVEN);
+  it("sur une paire seule : le curseur de hauteur ne règle rien, la touche reste à la page", () => {
+    const t = setup(PAIR);
     for (const k of ["ArrowUp", "PageUp", "End"])
       expect(t.key(t.elevationEl, k).prevented).toBe(false);
     expect(t.placed).toEqual([]);
@@ -2638,7 +2653,7 @@ describe("PlacementController — gestes, clavier, ARIA", () => {
     expect(u.canvas.attrs.get("aria-valuetext")).toBe(
       `15° à gauche, 1,5 m, ${elevationText(10, PLACEMENT_LABELS_FR)}`,
     );
-    const v = setup(SEVEN, {}, false);
+    const v = setup(PAIR, {}, false);
     expect(v.canvas.attrs.get("aria-valuetext")).not.toContain(
       elevationText(10, PLACEMENT_LABELS_FR),
     );
@@ -2758,8 +2773,8 @@ describe("PlacementController — gestes, clavier, ARIA", () => {
     }
   });
 
-  it("`step` : rien sans tranche ni au-delà d'une borne ; hauteur grisée sur enceintes ; `stepPauseMs` invalide refusé", () => {
-    const t = setup(SEVEN);
+  it("`step` : rien sans tranche ni au-delà d'une borne ; hauteur grisée sur une paire seule ; `stepPauseMs` invalide refusé", () => {
+    const t = setup(PAIR);
     expect(t.controller.step("elevation", 1)).toBe(false);
     t.controller.setPosition("hugo", at(-15, 2.5));
     expect(t.controller.step("distance", 1)).toBe(false);

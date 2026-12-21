@@ -51,6 +51,7 @@ import {
   HEADPHONE_DIRECT,
   sphericalHarmonics,
 } from "../../model/spatial";
+import { admDistance, bs2127Panner } from "../../model/bs2127";
 import { decoderNodes } from "./Binaural";
 import type {
   IBinauralFilters,
@@ -141,6 +142,8 @@ const MAX_POINTS =
     Math.ceil(MAX_TURN_DEG / GLIDE_STEP_DEG),
   ) + 1;
 
+const RAD = Math.PI / 180;
+
 /** Un réglage numérique : absent → défaut ; non fini ou hors bornes → refus codé. */
 function option(
   value: number | undefined,
@@ -191,7 +194,16 @@ interface IRenderer {
   /** Le rendu tient-il compte de l'élévation ? Sinon, elle n'allonge pas le glissement. */
   readonly elevation: boolean;
   readonly params: readonly AudioParam[];
-  write(az: number, el: number, d: number, out: Float32Array, i: number): void;
+  /** `w`, `h` : l'étendue (D23), en degrés ; ignorée d'un rendu qui ne la porte pas. */
+  write(
+    az: number,
+    el: number,
+    d: number,
+    w: number,
+    h: number,
+    out: Float32Array,
+    i: number,
+  ): void;
 }
 
 /** Repli stéréo : niveau de distance, puis balance `sin(azimut)`. */
@@ -210,7 +222,7 @@ function stereoRenderer(
     channels: 2,
     elevation: false,
     params: [panner.pan, level.gain],
-    write(az, _el, d, out, i) {
+    write(az, _el, d, _w, _h, out, i) {
       out[i] = stereoPan(az);
       out[MAX_POINTS + i] = distanceGain(d);
     },
@@ -246,7 +258,7 @@ function ambisonicRenderer(
     channels: HEADPHONE_BUS_CHANNELS,
     elevation: true,
     params,
-    write(az, el, d, out, i) {
+    write(az, el, d, _w, _h, out, i) {
       const g = distanceGain(d);
       for (let c = 0; c < offsets.length; c++) {
         sphericalHarmonics(AMBISONIC_ORDER, az + (offsets[c] ?? 0), el, y);
@@ -257,7 +269,15 @@ function ambisonicRenderer(
   };
 }
 
-/** Enceintes : VBAP, un gain par enceinte de placement et par canal source. */
+/**
+ * Enceintes : un gain par enceinte de placement et par canal source. Sur une
+ * couche qui fait le tour de l'auditeur (5.1, 7.1…), le rendu des objets de
+ * l'ITU-R BS.2127-1 (D23) : l'élévation et l'étendue y comptent, et une
+ * source à moins de la distance de référence s'élargit (§7.3.8.2.1) ; à
+ * hauteur d'oreille, ponctuelle, c'est le VBAP à deux dimensions. Sinon
+ * (une paire seule, un arc de 180° ou plus), le VBAP à deux dimensions de
+ * D14, élévation et étendue ignorées.
+ */
 function speakersRenderer(
   ctx: BaseAudioContext,
   split: AudioNode,
@@ -269,7 +289,8 @@ function speakersRenderer(
   const count = layoutChannels(layout);
   const merger = ctx.createChannelMerger(count);
   nodes.push(merger);
-  const pan = vbapPanner(layout);
+  const bs = bs2127Panner(layout);
+  const pan = bs === null ? vbapPanner(layout) : null;
   const gains = new Float64Array(count);
   const channelOf = Int32Array.from(speakers, (s) => s.channel);
   const params: AudioParam[] = [];
@@ -284,12 +305,19 @@ function speakersRenderer(
   return {
     output: merger,
     channels: count,
-    elevation: false,
+    elevation: bs !== null,
     params,
-    write(az, _el, d, out, i) {
+    write(az, el, d, w, h, out, i) {
       const g = distanceGain(d);
+      // La distance de l'ADM : 1 aux enceintes, ici la distance de référence.
+      const r = admDistance(d);
+      const ce = Math.cos(el * RAD) * r;
+      const z = Math.sin(el * RAD) * r;
       for (let c = 0; c < offsets.length; c++) {
-        pan(az + (offsets[c] ?? 0), gains);
+        const a = (az + (offsets[c] ?? 0)) * RAD;
+        if (bs !== null)
+          bs.extent(Math.sin(a) * ce, Math.cos(a) * ce, z, w, h, gains);
+        else pan?.(az + (offsets[c] ?? 0), gains);
         for (let k = 0; k < n; k++)
           out[(c * n + k) * MAX_POINTS + i] =
             (gains[channelOf[k] ?? 0] ?? 0) * g;
@@ -454,7 +482,15 @@ function glide(
   const views: Float32Array[] = [];
   let viewPoints = 0;
   let position = start;
-  r.write(start.azimuth, start.elevation, start.distance, next, 0);
+  r.write(
+    start.azimuth,
+    start.elevation,
+    start.distance,
+    start.width ?? 0,
+    start.height ?? 0,
+    next,
+    0,
+  );
   for (let k = 0; k < count; k++) {
     // `at` : `undefined` possible sous toutes les options du compilateur
     // (le core compile avec `noUncheckedIndexedAccess`).
@@ -476,6 +512,8 @@ function glide(
   let fromAz = start.azimuth;
   let fromEl = start.elevation;
   let fromD = start.distance;
+  let fromW = start.width ?? 0;
+  let fromH = start.height ?? 0;
   let asked = Number.NEGATIVE_INFINITY;
   let begin = Number.NEGATIVE_INFINITY;
   let span = 0;
@@ -500,12 +538,16 @@ function glide(
         fromAz = position.azimuth;
         fromEl = position.elevation;
         fromD = position.distance;
+        fromW = position.width ?? 0;
+        fromH = position.height ?? 0;
       }
       const at = replace ? asked : Math.max(now, begin + span + sample);
       const target = nextPosition(position, patch);
       const dAz = normalizeAzimuth(target.azimuth - fromAz);
       const dEl = target.elevation - fromEl;
       const dD = target.distance - fromD;
+      const dW = (target.width ?? 0) - fromW;
+      const dH = (target.height ?? 0) - fromH;
       const turn = Math.abs(dAz) + (r.elevation ? Math.abs(dEl) : 0);
       const duration = Math.max(SPATIAL_GLIDE_S, turn / SPATIAL_SPEED_DEG_S);
       const n = Math.min(
@@ -517,7 +559,15 @@ function glide(
       );
       for (let i = 0; i < n; i++) {
         const v = i / (n - 1);
-        r.write(fromAz + dAz * v, fromEl + dEl * v, fromD + dD * v, next, i);
+        r.write(
+          fromAz + dAz * v,
+          fromEl + dEl * v,
+          fromD + dD * v,
+          fromW + dW * v,
+          fromH + dH * v,
+          next,
+          i,
+        );
       }
       if (n !== viewPoints) {
         for (let k = 0; k < count; k++)

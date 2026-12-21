@@ -27,6 +27,13 @@
     compresseur, un limiteur, un vumètre de sonie se posent sur `masterOutput` (après le
     décodeur), jamais sur `master.output`. Ne pas renvoyer un même signal par le direct ET par
     une voix placée : 1,27 ms d'écart, un peigne vers 394 Hz.
+  - **Une source plus proche que 1 m s'élargit sur les enceintes** (D23, ITU-R BS.2127
+    §7.3.8.2.1) : à 0,3 m elle occupe déjà plusieurs enceintes, au centre toute la salle, à
+    puissance égale. C'est la norme, pas un défaut ; pour une source ponctuelle, la laisser à la
+    distance de référence ou au-delà.
+  - **La hauteur ne s'entend pas sous 30° sur un 5.1/7.1** : la norme garde la source sur sa
+    paire jusqu'aux copies de la couche à 30°, puis l'étale. Un survol se règle donc au-dessus
+    de 30° ; une disposition sans tour complet (une paire seule) ignore hauteur et étendue.
   - **Au-delà du 5.1, le navigateur ne sait pas mélanger** : les bus multicanaux sont en
     `channelInterpretation = "discrete"`. Ne pas brancher un nœud à soi entre deux sans le
     régler pareil.

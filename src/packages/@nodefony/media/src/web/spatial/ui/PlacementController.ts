@@ -277,6 +277,9 @@ export function createPlacementController(
   let frame: IPlacementFrame = makeFrame(0);
   let selectedId = "";
   let backdrop: PlacementBackdrop = options.mode.mode;
+  /** La disposition d'enceintes (D23 : rend-elle la hauteur ?) ; `undefined` ailleurs. */
+  let layout =
+    options.mode.mode === "speakers" ? options.mode.layout : undefined;
   const nameOf = (mode: ListeningMode) =>
     mode.mode === "speakers" && typeof mode.layout === "string"
       ? mode.layout
@@ -435,7 +438,7 @@ export function createPlacementController(
       layoutName,
     );
     // Sans curseur de hauteur, la direction la dit (au casque, où elle compte).
-    if (!withElevation && elevationActive(backdrop))
+    if (!withElevation && elevationActive(backdrop, layout))
       text = `${text}, ${elevationText(pos.elevation, labels)}`;
     // Palets confondus : qui d'autre est là (un seul nom est peint).
     told = painter.crowd(frame, i);
@@ -460,7 +463,11 @@ export function createPlacementController(
       set(eEl, "aria-valuenow", String(Math.round(pos.elevation)));
       set(eEl, "aria-valuetext", elevationText(pos.elevation, labels));
       set(eEl, "aria-orientation", "vertical");
-      set(eEl, "aria-disabled", elevationActive(backdrop) ? "false" : "true");
+      set(
+        eEl,
+        "aria-disabled",
+        elevationActive(backdrop, layout) ? "false" : "true",
+      );
     }
   };
 
@@ -683,6 +690,7 @@ export function createPlacementController(
       backdrop,
       steps,
       limits,
+      layout,
     );
     if (patch === null) return;
     e.preventDefault();
@@ -707,7 +715,14 @@ export function createPlacementController(
       return;
     }
     if (i < 0) return;
-    const patch = stepPlacement(action, positionOf(i), backdrop, steps, limits);
+    const patch = stepPlacement(
+      action,
+      positionOf(i),
+      backdrop,
+      steps,
+      limits,
+      layout,
+    );
     schedule();
     if (patch === null) return;
     e.preventDefault();
@@ -794,6 +809,7 @@ export function createPlacementController(
   const setMode = (mode: ListeningMode) => {
     painter.setMode(mode); // vérifie la disposition d'abord (SpatialError)
     backdrop = mode.mode;
+    layout = mode.mode === "speakers" ? mode.layout : undefined;
     layoutName = nameOf(mode);
     syncAria();
     schedule();
@@ -889,6 +905,7 @@ export function createPlacementController(
         backdrop,
         steps,
         limits,
+        layout,
       );
       if (patch === null) return false;
       stepBy(i, patch);
