@@ -150,12 +150,12 @@ d'abord, bords internes expérimentaux.
 
 - **Situation** : un anonyme enchaîne des questions ; l'action du POC est ouverte, sans plafond de jetons, de tours ni de débit.
 - **Tient si** : plafonds de jetons, de durée et de débit par appelant.
-- **A fait changer** : D1, D7
+- **A fait changer** : D7 ; écarté de D1 — étapes = moteur (D0), débit = transport (limiteur par IP, poignée de main WS seulement)
 
 ### S-ag-23 — Écriture par la voie en processus
 
 - **Situation** : un agent hébergé appelle 40 outils d'écriture par heure via `tools.ts#callMcpTool`, qui ne trace rien (seule la porte, `gate.ts`, audite).
-- **Tient si** : même trace et même confirmation qu'à la porte HTTP.
+- **Tient si** : même trace qu'à la porte HTTP, et la confirmation que tiendrait un client MCP — en processus, Nodefony EST le client.
 - **A fait changer** : D1
 
 ### S-ag-36 — Liste non filtrée passée à l'appel

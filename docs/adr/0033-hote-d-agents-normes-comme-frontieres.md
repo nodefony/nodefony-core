@@ -112,16 +112,36 @@ gabarits (D10).
 
 ### D1 — Une voie d'appel d'outils gouvernée, UNIQUE, en processus
 
-Ce que Nodefony apporte et qu'aucun moteur n'a : une seule fonction, liée à l'appelant, qui
-**collecte, appelle, trace, confirme et plafonne**. Elle vit dans `@nodefony/ai`, à côté de
-`audit.ts`, naît `@experimental`, et reprend la trace et la confirmation de la porte HTTP — une
-règle, une implémentation. `collectMcpTools` / `callMcpTool` restent publics mais cessent d'être
-la voie recommandée aux agents.
+**Décision (validée par l'auteur le 2026-12-21) :** `@nodefony/ai` publie UNE fonction, liée à
+l'appelant, par laquelle tout agent hébergé appelle les outils de l'application, quel que soit son
+moteur. Elle **collecte** (`collectMcpTools`), **appelle** (`callMcpTool`), **trace** et
+**demande confirmation**. Elle vit à côté de `audit.ts` et naît `@experimental`.
+`collectMcpTools` / `callMcpTool` restent publics mais cessent d'être la voie recommandée aux
+agents. Deux précisions font partie du oui :
+
+- **Pourquoi Nodefony, et seulement en processus** : derrière la porte HTTP, la trace est écrite
+  par la porte (`gate.ts`, `audit.ts#formatToolCallLine`) et la confirmation est demandée à
+  l'humain par le CLIENT MCP — la porte elle-même n'en a aucune. En processus il n'y a pas de
+  client : Nodefony EST le client, et personne d'autre ne peut tenir ces deux rôles. La trace
+  réutilise `formatToolCallLine` (une règle, une implémentation) ; la confirmation est à
+  CONCEVOIR — forme candidate : `IConfirmRequest` du Deck
+  (`src/nodefony/src/service/dev/promptAction.ts`, risque `read`/`write`/`destructive`,
+  réponses calquées sur l'élicitation MCP), déclenchée par `readOnlyHint`/`destructiveHint`.
+  Le comportement sans hôte pour répondre (agent sans page, S-ag-4) reste à trancher.
+- **Aucun plafond dans cette voie.** Le nombre d'étapes de la boucle appartient au moteur
+  (LangGraph : `DEFAULT_RECURSION_LIMIT = 25`), et le nommer dans un type publié contredirait
+  le test de D0 (« étapes de la boucle »). Le débit par appelant relève du transport : le
+  limiteur de `@nodefony/http` (`docs/rate-limit.md`) compte par IP et, côté WebSocket, à la
+  seule poignée de main — un flux de messages sur une socket ouverte n'est pas borné (S-ag-15).
+  Les jetons se comptent chez le modèle.
+
+**Garde à coder** : un test qui appelle en processus un outil d'écriture par cette voie et exige
+une ligne de trace ET le passage par la confirmation — vu rouge une fois (voie débranchée).
 
 - **Table** : attaquant, exploitant, mainteneur, contradicteur.
-- **Scénarios** : S-ag-23 (écriture sans trace), S-ag-36 (liste non filtrée), S-ag-15 (coût),
-  S-ag-4 (agent sans page), S-ag-19 et S-ag-28 (ce que voit l'exploitant), S-ag-26 (rien de
-  sensible dans le généré).
+- **Scénarios** : S-ag-23 (écriture sans trace), S-ag-36 (liste non filtrée), S-ag-4 (agent sans
+  page), S-ag-19 et S-ag-28 (ce que voit l'exploitant), S-ag-26 (rien de sensible dans le généré).
+  S-ag-15 (coût) n'est plus traité ici : moteur et transport.
 
 ### D2 — L'annulation est livrée par le transport
 
@@ -246,7 +266,7 @@ d'agent (#252).
   mainteneur seul.
 - **D — moteur propre** : parité hors de portée, jalon 12 avancé de force (D8).
 - **A pure — aucune brique, les seules normes sur le fil** : un agent hébergé ne traverse aucune
-  porte, donc chaque application recopierait le pont sans trace ni plafond (S-ag-23, S-ag-36).
+  porte, donc chaque application recopierait le pont sans trace ni confirmation (S-ag-23, S-ag-36).
   Retenue en partie : ce qui est publié vers l'extérieur reste une norme.
 - **C pure — bords publiés, ponts générés porteurs de règles** : un correctif de sécurité
   n'atteindrait pas les ponts modifiés (S-ag-26) ; retenue réduite à D1 et D10.
@@ -267,6 +287,7 @@ d'agent (#252).
 Tickets à ouvrir après validation (non ouverts) :
 
 - la voie d'outils gouvernée (D1) ;
+- le débit des messages sur une socket ouverte, que le limiteur par IP ne borne pas (S-ag-15) ;
 - le signal de fin de connexion d'une action temps réel (D2) ;
 - la porte A2A entrante (D5) ;
 - la règle d'héritage des droits (D6) ;
