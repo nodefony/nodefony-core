@@ -5532,12 +5532,12 @@ BSD, ebu/ebu_adm_renderer) sert de preuve : ses gains, écrits par
    - 11 ms pour préparer le 7.1 ;
    - 74 µs par point d'une source étendue ;
    - 0,45 µs pour une source ponctuelle.
-   Optimisé ensuite (relu par Fable, même jour, gains identiques à 4,4e-16
-   près) : poids et somme en une passe, rejet précoce des directions hors
-   de la forme, seuils comparés sur sinus et cosinus. En 7.1, médiane de 15
-   passes : de 3,1 µs (étendue de 5°) à 32,9 µs (360 × 360) par point, au
-   lieu de 75 à 91 µs ; 0,39 µs pour une source ponctuelle. Banc :
-   `tests/benches/bs2127/` (`BS2127_BENCH=1`).
+     Optimisé ensuite (relu par Fable, même jour, gains identiques à 4,4e-16
+     près) : poids et somme en une passe, rejet précoce des directions hors
+     de la forme, seuils comparés sur sinus et cosinus. En 7.1, médiane de 15
+     passes : de 3,1 µs (étendue de 5°) à 32,9 µs (360 × 360) par point, au
+     lieu de 75 à 91 µs ; 0,39 µs pour une source ponctuelle. Banc :
+     `tests/benches/bs2127/` (`BS2127_BENCH=1`).
      Une trajectoire à 30 images/s compte une dizaine de points par place :
      moins d'1 ms par place et par canal. Le poids de `web/spatial` passe de
      7,2 à 9,6 Ko gzip : budget relevé de 7,5 à 10 Ko, accord de l'auteur le
@@ -5566,7 +5566,7 @@ BSD, ebu/ebu_adm_renderer) sert de preuve : ses gains, écrits par
   - la correspondance écran ;
   - la décorrélation (§7.4).
     La décorrélation ne sert qu'aux objets `diffuse` et ne sert pas à
-    l'étendue.
+    l'étendue ; elle est faite depuis, en D23 bis.
 - **En stéréo**, la balance de D14 reste. La norme rend le 0+2+0 autrement :
   un rendu 0+5+0, puis une descente BS.775 et une atténuation de l'arrière.
   C'est une étape à décider.
@@ -5586,6 +5586,87 @@ BSD, ebu/ebu_adm_renderer) sert de preuve : ses gains, écrits par
 - `tests/clientMediaSpatial.test.ts`, rendu réel en 7.1 : zénith à 1/√7 ;
   360 × 360 sur toutes les enceintes à puissance gardée ; source proche
   élargie à puissance gardée.
+
+### D23 bis — La part diffuse d'une source : la décorrélation de l'ITU-R BS.2127 §7.4 [demandé par l'auteur le 2026-12-21 ; fait sur les enceintes, filtres comparés au renderer de référence de l'UER]
+
+**Le problème.** L'étendue (D23) dit OÙ une source est rendue. Elle envoie
+pourtant le même signal sur toutes ses enceintes, au gain près. L'oreille
+fusionne ces signaux cohérents en une image fantôme, au centre de la tête
+quand le son est partout. Dès qu'on bouge la tête, les écarts de trajet
+creusent le spectre (filtre en peigne). Une pluie, des applaudissements,
+une ambiance ne doivent pas sonner comme ça : chaque oreille doit recevoir
+un signal différent.
+
+**La décision : la norme.** Le paramètre `diffuse` de l'ADM (BS.2076),
+rendu par BS.2127 §7.4, sur les dispositions de D23 :
+
+1. **Le partage.** Chaque gain de la source se partage en deux chemins,
+   dont la somme des puissances reste celle de la source :
+   - `g·√(1 − diffuse)` vers le chemin direct ;
+   - `g·√diffuse` vers le chemin diffus.
+2. **Les filtres.** Le chemin diffus passe par un filtre de décorrélation
+   par enceinte, calculé comme dans le renderer de référence de l'UER
+   (`decorrelate.py`) :
+   - un passe-tout de 512 coefficients ;
+   - pour les fréquences 1 à 255, des phases tirées par un MT19937
+     initialisé par le rang du nom BS.2051 de l'enceinte dans la liste
+     triée de la disposition, LFE compris ;
+   - les phases de la fréquence nulle et de Nyquist valent 0 ;
+   - le filtre est la transformée inverse réelle de `e^{iφ}`.
+     L'amplitude est plate, donc aucune coloration ; d'une enceinte à
+     l'autre, les phases diffèrent.
+3. **Le retard.** Le chemin direct est retardé de (512 − 1) / 2 = 255
+   échantillons, pour rester aligné sur le chemin diffus.
+4. **Où, dans la console : dans l'étage de placement de la tranche.** La
+   référence somme le diffus de tous les objets, puis filtre une fois par
+   enceinte. Le filtre étant linéaire, filtrer chaque tranche donne le même
+   signal. La tranche garde ainsi tout son chemin : groupes, mute, solo,
+   envois. Un bus diffus au master les aurait contournés.
+   - Coût : un `ConvolverNode` de 512 points par enceinte, et seulement
+     pour les tranches qui ont déclaré une part diffuse.
+5. **Déclarée, elle construit l'étage.** Une place qui porte `diffuse`,
+   même à 0, construit l'étage `place-diffuse` (filtres et retard) ; sans
+   `diffuse`, rien ne change, aucun nœud ni retard. La valeur glisse
+   ensuite comme le reste de la place (D5). Ajouter ou retirer la
+   déclaration change d'étage, en fondu croisé (D5), comme un changement
+   de mode.
+6. **L'API.** `ISourcePosition.diffuse` (0 … 1, bornée par
+   `nextPosition`). Dans les scènes, `diffuse` est accepté dans une place
+   et dans les points de passage. Fonctions pures : `decorrelationFilters`,
+   `decorrelationFilter`, `bs2051Name`, `mt19937` (modèle,
+   `model/decorrelate.ts`).
+
+**Limites, écrites.**
+
+- **Écart avec la référence : le décalage entre tranches.** Le rendu de
+  référence retarde TOUTE sa sortie de 255 échantillons. Ici, seul le
+  direct d'une tranche diffuse l'est : elle arrive 5,3 ms (à 48 kHz) après
+  les autres. C'est le prix d'une console en direct ; retarder toute la
+  sortie enceintes ajouterait 5,3 ms de latence à tout, et il faudrait un
+  retard dans chaque étage. Pour une ambiance, c'est inaudible. Ne pas
+  envoyer un même signal par une tranche diffuse et par une autre : peigne.
+- **Les attaques s'étalent sur 512 échantillons** (10,7 ms à 48 kHz). Le
+  diffus est fait pour les ambiances, pas pour une voix ni une batterie.
+- **Les filtres ont 512 coefficients à toute fréquence d'échantillonnage**,
+  comme la référence, qui ne les adapte pas.
+- **En stéréo et au casque, la part diffuse est ignorée.** BS.2127 est un
+  rendu pour enceintes. Le rendu stéréo parallèle (enregistrement, flux)
+  reste celui de D14.
+- **Le LFE n'a pas de filtre utilisé**, comme dans la référence, où ses
+  gains sont nuls.
+
+**Preuves.**
+
+- `tests/clientMediaDecorrelate.test.ts` : les tirages du MT19937 sont
+  égaux bit à bit à ceux de numpy (graines 0 à 7) ; les filtres du 5.1 et du
+  7.1 sont égaux à ceux de `ear` à 10⁻¹² près
+  (`tests/bs2127/decorrelate.py` → `decorrelate.json`) ; énergie 1, deux
+  enceintes peu corrélées.
+- `tests/clientMediaSpatial.test.ts`, rendu réel en 7.1 :
+  - à `diffuse` 0, les mêmes niveaux que sans diffus ;
+  - à 1, le niveau gardé et le LFE nul ;
+  - pour une source étalée à 360 × 360, la corrélation entre deux enceintes
+    passe de plus de 0,99 (cohérente) à moins de 0,2 (diffuse).
 
 ## Capture minimale de la voix (exigée par #624 pour la transcription, Epic #621) [conçu, non instruit ici]
 
@@ -5732,6 +5813,8 @@ Ces sujets sont écartés par décision, pas par oubli :
 - D23 (hauteur et étendue sur les enceintes) : ITU-R BS.2127-1 (11/2023) §6.1.2,
   §6.1.3, §7.3.8 ; ITU-R BS.2076 (ADM : `width`, `height`) ; ITU-R BS.2051-3 ;
   renderer de référence de l'UER `ear` 2.1.0 (licence BSD) ; veille du
-  2026-12-21 : `veille-taille-source-2026-12-21.md`.
+  2026-12-21 : `veille-taille-source-2026-12-21.md`. D23 bis (part diffuse) :
+  BS.2127-1 §7.4, `decorrelate.py` de `ear` ; M. Matsumoto et T. Nishimura,
+  « Mersenne Twister », ACM TOMACS 8(1), 1998.
 - Code : `client/media/` ; tests : `tests/clientMedia*.test.ts` ; migration :
   `client/media/MIGRATION.md`.

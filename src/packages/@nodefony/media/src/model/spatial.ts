@@ -62,6 +62,14 @@ export interface ISourcePosition {
   readonly width?: number;
   /** Voir {@link ISourcePosition.width}. */
   readonly height?: number;
+  /**
+   * La part DIFFUSE de la source (ADR D23 bis ; ITU-R BS.2127 §7.4, le
+   * paramètre `diffuse` de l'ADM, BS.2076), 0 … 1 : décorrélée, enceinte par
+   * enceinte, pour entourer au lieu de se fondre en une image. Absente : 0.
+   * Rendue sur une disposition d'enceintes qui fait le tour, par une tranche
+   * qui l'a déclarée dès sa place (la console construit alors ses filtres).
+   */
+  readonly diffuse?: number;
 }
 
 /** Étendue la plus grande, en degrés (BS.2076 : `width` et `height` dans 0 … 360). */
@@ -337,6 +345,10 @@ export function nextPosition(
     patch.height === undefined
       ? current.height
       : bounded(patch.height, 0, MAX_EXTENT, current.height ?? 0);
+  const diffuse =
+    patch.diffuse === undefined
+      ? current.diffuse
+      : bounded(patch.diffuse, 0, 1, current.diffuse ?? 0);
   return {
     azimuth:
       patch.azimuth === undefined || !Number.isFinite(patch.azimuth)
@@ -352,6 +364,7 @@ export function nextPosition(
         : bounded(patch.distance, 0, Number.MAX_VALUE, current.distance),
     ...(width === undefined ? {} : { width }),
     ...(height === undefined ? {} : { height }),
+    ...(diffuse === undefined ? {} : { diffuse }),
   };
 }
 
@@ -758,6 +771,7 @@ export type StageShape =
   | "route"
   | "binaural"
   | "place"
+  | "place-diffuse"
   | "discrete"
   | "rotate"
   | "virtual"

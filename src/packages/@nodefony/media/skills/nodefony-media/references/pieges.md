@@ -31,6 +31,11 @@
     §7.3.8.2.1) : à 0,3 m elle occupe déjà plusieurs enceintes, au centre toute la salle, à
     puissance égale. C'est la norme, pas un défaut ; pour une source ponctuelle, la laisser à la
     distance de référence ou au-delà.
+  - **Une part `diffuse` retarde sa tranche de 255 échantillons** (5,3 ms à 48 kHz, D23 bis) :
+    ne pas envoyer le même signal par une tranche diffuse et par une autre (peigne). Et ses
+    attaques s'étalent sur 512 échantillons : le diffus est pour une ambiance (pluie, foule),
+    pas pour une voix ni une batterie. Déclarer `diffuse` dès la place : l'ajouter plus tard
+    change d'étage (fondu croisé).
   - **La hauteur ne s'entend pas sous 30° sur un 5.1/7.1** : la norme garde la source sur sa
     paire jusqu'aux copies de la couche à 30°, puis l'étale. Un survol se règle donc au-dessus
     de 30° ; une disposition sans tour complet (une paire seule) ignore hauteur et étendue.

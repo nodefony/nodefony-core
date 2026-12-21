@@ -1018,6 +1018,7 @@ appariement des trames PAFF, `ueBits`) servent aux tests de la lib et ne sont pa
 | `createDiffusion`, `IDiffusion`, `Diffusion`, `IMatrixOptions`                                                                                                                                            | diffuser une tranche stéréo sur des enceintes : `front`, `matrix`, `all`                                                    |
 | `ListeningMode`, `ISourcePosition`, `ISpeaker`, `SpeakerLayoutName`, `SPEAKER_LAYOUTS`, `FRONT`                                                                                                           | le vocabulaire : mode déclaré, position, disposition                                                                        |
 | `vbapPanner`, `vbapGains`, `activePair`, `frontPair`, `stereoPan`, `distanceGain`, `toCartesian`, `layoutPreset`, `LayoutPreset`, `ILayoutPresetOptions`                                                  | la géométrie, pure (serveur compris)                                                                                        |
+| `decorrelationFilters`, `decorrelationFilter`, `IDecorrelationFilter`, `bs2051Name`, `DECORRELATION_SIZE`, `DECORRELATION_DELAY`                                                                          | la part diffuse : les filtres de décorrélation de l'ITU-R BS.2127 §7.4 (D23 bis), purs                                      |
 | `bs2127Panner`, `IBs2127Panner`, `extentMod`, `admDistance`, `BS2127_LAYER_ELEVATION`, `MAX_EXTENT`                                                                                                       | la hauteur et l'étendue sur les enceintes : le rendu des objets de l'ITU-R BS.2127 (D23), pur                               |
 | `resolveLayout`, `layoutChannels`, `modeChannels`, `assertChannels`, `SpatialError`, `SpatialFault`                                                                                                       | vérifier une disposition ou une sortie, refus codés (D11)                                                                   |
 | `stereoPair`, `downmixMatrix`, `loudnessWeights`, `SURROUND_WEIGHT`, `matrixSettings`, `IMatrixSettings`, `carriesDiffusion`                                                                              | paire stéréo, repli ITU-R BS.775, poids BS.1770-4 : purs (serveur compris)                                                  |
@@ -1033,6 +1034,10 @@ appariement des trames PAFF, `ueBits`) servent aux tests de la lib et ne sont pa
   de `REFERENCE_DISTANCE_M`, la source s'élargit (§7.3.8.2.1). Ailleurs (une paire seule), le
   VBAP à deux dimensions, hauteur et étendue ignorées. En stéréo et au casque, l'étendue est
   ignorée (au casque, l'élévation est rendue par l'ambisonie, D22).
+  `diffuse` (0 … 1, D23 bis, BS.2127 §7.4) : la part décorrélée, enceinte par enceinte ;
+  `createSpatializer(…, { diffuse: true })` construit les filtres (un `ConvolverNode` de 512
+  points par enceinte) et retarde le direct de `DECORRELATION_DELAY` (255) échantillons ; la
+  console le fait d'elle-même pour une place qui déclare `diffuse` (étage `place-diffuse`).
   `bs2127Panner(layout)` → `{ channels, point(x, y, z, out), extent(x, y, z, width, height, out) }`
   ou `null` (x à droite, y devant, z en haut ; la longueur du vecteur est la distance ADM, 1 aux
   enceintes) ; préparé une fois par disposition, sans allocation par appel.

@@ -17,6 +17,14 @@ export {
   extentMod,
 } from "../../model/bs2127";
 export type { IBs2127Panner } from "../../model/bs2127";
+export {
+  DECORRELATION_DELAY,
+  DECORRELATION_SIZE,
+  bs2051Name,
+  decorrelationFilter,
+  decorrelationFilters,
+} from "../../model/decorrelate";
+export type { IDecorrelationFilter } from "../../model/decorrelate";
 export * from "./Spatializer";
 export { binauralFiltersAt, createBinauralDecoder } from "./Binaural";
 export type { IBinauralDecoder } from "./Binaural";

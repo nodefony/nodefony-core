@@ -396,7 +396,10 @@ export const consolePlacement = {
     // retombe sur la place, ou sur le routage d'une stéréo.
     if (diffusion !== null && kind === "music" && carriesDiffusion(mode.layout))
       return `${diffusion}${JSON.stringify(spec.matrix ?? {})}`;
-    if (position !== null && kind !== "broadcast") return "place";
+    // Une part diffuse déclarée (D23 bis) : ses filtres et son retard sont
+    // des nœuds, donc un autre étage — la console fond de l'un à l'autre.
+    if (position !== null && kind !== "broadcast")
+      return position.diffuse === undefined ? "place" : "place-diffuse";
     return needsRoute(mode) ? "route" : "";
   },
   /**
@@ -443,10 +446,15 @@ export const consolePlacement = {
       const r = createStereoRoute(ctx, mode);
       return r === null ? null : stage(r.input, r.output, [r]);
     }
-    if (shape === "binaural" || shape === "place") {
+    if (
+      shape === "binaural" ||
+      shape === "place" ||
+      shape === "place-diffuse"
+    ) {
       const s = createSpatializer(ctx, kind, mode, {
         channels: spec.channels,
         position,
+        diffuse: shape === "place-diffuse",
       });
       // Au casque, ni latence ni filtre ici (D22 : l'encodeur n'est que des
       // gains) : l'étage entre par le fondu croisé de la console, sans rampe.

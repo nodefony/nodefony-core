@@ -52,6 +52,11 @@ import {
   sphericalHarmonics,
 } from "../../model/spatial";
 import { admDistance, bs2127Panner } from "../../model/bs2127";
+import {
+  DECORRELATION_DELAY,
+  DECORRELATION_SIZE,
+  decorrelationFilters,
+} from "../../model/decorrelate";
 import { decoderNodes } from "./Binaural";
 import type {
   IBinauralFilters,
@@ -89,6 +94,14 @@ export interface ISpatializerOptions {
    * décoder plus loin — une fois pour toutes les sources (la console).
    */
   decoder?: IBinauralFilters;
+  /**
+   * Le chemin DIFFUS de l'ITU-R BS.2127 §7.4 (ADR D23 bis), sur une
+   * disposition d'enceintes qui fait le tour : un filtre de décorrélation
+   * par enceinte, le chemin direct retardé de {@link DECORRELATION_DELAY}
+   * échantillons. La part diffuse est `position.diffuse` (0 … 1). Ignoré en
+   * stéréo et au casque. Défaut : `false` (aucun filtre, aucun retard).
+   */
+  diffuse?: boolean;
 }
 
 export interface ISpatializer {
@@ -194,13 +207,17 @@ interface IRenderer {
   /** Le rendu tient-il compte de l'élévation ? Sinon, elle n'allonge pas le glissement. */
   readonly elevation: boolean;
   readonly params: readonly AudioParam[];
-  /** `w`, `h` : l'étendue (D23), en degrés ; ignorée d'un rendu qui ne la porte pas. */
+  /**
+   * `w`, `h` : l'étendue (D23), en degrés ; `f` : la part diffuse (D23 bis),
+   * 0 … 1 ; ignorées d'un rendu qui ne les porte pas.
+   */
   write(
     az: number,
     el: number,
     d: number,
     w: number,
     h: number,
+    f: number,
     out: Float32Array,
     i: number,
   ): void;
@@ -222,7 +239,7 @@ function stereoRenderer(
     channels: 2,
     elevation: false,
     params: [panner.pan, level.gain],
-    write(az, _el, d, _w, _h, out, i) {
+    write(az, _el, d, _w, _h, _f, out, i) {
       out[i] = stereoPan(az);
       out[MAX_POINTS + i] = distanceGain(d);
     },
@@ -258,7 +275,7 @@ function ambisonicRenderer(
     channels: HEADPHONE_BUS_CHANNELS,
     elevation: true,
     params,
-    write(az, el, d, _w, _h, out, i) {
+    write(az, el, d, _w, _h, _f, out, i) {
       const g = distanceGain(d);
       for (let c = 0; c < offsets.length; c++) {
         sphericalHarmonics(AMBISONIC_ORDER, az + (offsets[c] ?? 0), el, y);
@@ -277,6 +294,15 @@ function ambisonicRenderer(
  * hauteur d'oreille, ponctuelle, c'est le VBAP à deux dimensions. Sinon
  * (une paire seule, un arc de 180° ou plus), le VBAP à deux dimensions de
  * D14, élévation et étendue ignorées.
+ *
+ * Avec `diffuse` (D23 bis, BS.2127 §7.4, sur une couche qui fait le tour) :
+ * chaque gain se partage en `g·√(1 − f)` vers le chemin direct, retardé de
+ * {@link DECORRELATION_DELAY} échantillons, et `g·√f` vers le chemin
+ * diffus, où un `ConvolverNode` par enceinte applique son filtre de
+ * décorrélation. Le rendu de référence somme le diffus de tous les objets
+ * avant de filtrer ; le filtre étant linéaire, filtrer par tranche donne le
+ * même signal, et la tranche garde son chemin dans la console (groupes,
+ * mute, solo).
  */
 function speakersRenderer(
   ctx: BaseAudioContext,
@@ -284,30 +310,72 @@ function speakersRenderer(
   nodes: AudioNode[],
   offsets: Float64Array,
   layout: SpeakerLayoutName | readonly ISpeaker[],
+  withDiffuse: boolean,
 ): IRenderer {
   const speakers = resolveLayout(layout).filter(isPlaneSpeaker);
   const count = layoutChannels(layout);
   const merger = ctx.createChannelMerger(count);
   nodes.push(merger);
   const bs = bs2127Panner(layout);
+  const diffuse = withDiffuse && bs !== null;
+  /** La sortie : le direct seul, ou le direct retardé plus le diffus filtré. */
+  let output: AudioNode = merger;
+  let wet: ChannelMergerNode | null = null;
+  if (diffuse) {
+    const sum = ctx.createGain();
+    sum.channelCount = count;
+    sum.channelCountMode = "explicit";
+    sum.channelInterpretation = "discrete";
+    const delay = ctx.createDelay(1);
+    delay.delayTime.value = DECORRELATION_DELAY / ctx.sampleRate;
+    delay.channelCount = count;
+    delay.channelCountMode = "explicit";
+    delay.channelInterpretation = "discrete";
+    merger.connect(delay).connect(sum);
+    wet = ctx.createChannelMerger(count);
+    const wetSplit = ctx.createChannelSplitter(count);
+    const filtered = ctx.createChannelMerger(count);
+    wet.connect(wetSplit);
+    filtered.connect(sum);
+    nodes.push(sum, delay, wet, wetSplit, filtered);
+    const filters = decorrelationFilters(layout);
+    for (const s of speakers) {
+      const h = filters.find((x) => x.channel === s.channel)?.filter;
+      if (h === undefined) continue;
+      const buffer = ctx.createBuffer(1, DECORRELATION_SIZE, ctx.sampleRate);
+      buffer.copyToChannel(Float32Array.from(h), 0);
+      const conv = ctx.createConvolver();
+      // La réponse est déjà à l'échelle (passe-tout, énergie 1) : aucune normalisation.
+      conv.normalize = false;
+      conv.buffer = buffer;
+      conv.channelCount = 1;
+      conv.channelCountMode = "explicit";
+      wetSplit.connect(conv, s.channel).connect(filtered, 0, s.channel);
+      nodes.push(conv);
+    }
+    output = sum;
+  }
   const pan = bs === null ? vbapPanner(layout) : null;
   const gains = new Float64Array(count);
   const channelOf = Int32Array.from(speakers, (s) => s.channel);
   const params: AudioParam[] = [];
-  for (let c = 0; c < offsets.length; c++)
-    for (const speaker of speakers) {
-      const node = monoGain(ctx);
-      split.connect(node, c).connect(merger, 0, speaker.channel);
-      nodes.push(node);
-      params.push(node.gain);
-    }
+  // Les gains directs d'abord (`c · n + k`), puis les diffus (`(C + c) · n + k`).
+  for (const to of wet === null ? [merger] : [merger, wet])
+    for (let c = 0; c < offsets.length; c++)
+      for (const speaker of speakers) {
+        const node = monoGain(ctx);
+        split.connect(node, c).connect(to, 0, speaker.channel);
+        nodes.push(node);
+        params.push(node.gain);
+      }
   const n = channelOf.length;
+  const wetBase = offsets.length * n;
   return {
-    output: merger,
+    output,
     channels: count,
     elevation: bs !== null,
     params,
-    write(az, el, d, w, h, out, i) {
+    write(az, el, d, w, h, f, out, i) {
       const g = distanceGain(d);
       // La distance de l'ADM : 1 aux enceintes, ici la distance de référence.
       const r = admDistance(d);
@@ -318,9 +386,19 @@ function speakersRenderer(
         if (bs !== null)
           bs.extent(Math.sin(a) * ce, Math.cos(a) * ce, z, w, h, gains);
         else pan?.(az + (offsets[c] ?? 0), gains);
-        for (let k = 0; k < n; k++)
-          out[(c * n + k) * MAX_POINTS + i] =
-            (gains[channelOf[k] ?? 0] ?? 0) * g;
+        if (!diffuse) {
+          for (let k = 0; k < n; k++)
+            out[(c * n + k) * MAX_POINTS + i] =
+              (gains[channelOf[k] ?? 0] ?? 0) * g;
+          continue;
+        }
+        const dry = Math.sqrt(1 - f) * g;
+        const damp = Math.sqrt(f) * g;
+        for (let k = 0; k < n; k++) {
+          const v = gains[channelOf[k] ?? 0] ?? 0;
+          out[(c * n + k) * MAX_POINTS + i] = v * dry;
+          out[(wetBase + c * n + k) * MAX_POINTS + i] = v * damp;
+        }
       }
     },
   };
@@ -388,7 +466,14 @@ export function createSpatializer(
     nodes.push(split);
     renderer =
       mode.mode === "speakers"
-        ? speakersRenderer(ctx, split, nodes, offsets, mode.layout)
+        ? speakersRenderer(
+            ctx,
+            split,
+            nodes,
+            offsets,
+            mode.layout,
+            options.diffuse === true,
+          )
         : ambisonicRenderer(ctx, split, nodes, offsets);
   }
   // Le décodeur demandé, au casque seulement (une disposition d'enceintes
@@ -488,6 +573,7 @@ function glide(
     start.distance,
     start.width ?? 0,
     start.height ?? 0,
+    start.diffuse ?? 0,
     next,
     0,
   );
@@ -514,6 +600,7 @@ function glide(
   let fromD = start.distance;
   let fromW = start.width ?? 0;
   let fromH = start.height ?? 0;
+  let fromF = start.diffuse ?? 0;
   let asked = Number.NEGATIVE_INFINITY;
   let begin = Number.NEGATIVE_INFINITY;
   let span = 0;
@@ -540,6 +627,7 @@ function glide(
         fromD = position.distance;
         fromW = position.width ?? 0;
         fromH = position.height ?? 0;
+        fromF = position.diffuse ?? 0;
       }
       const at = replace ? asked : Math.max(now, begin + span + sample);
       const target = nextPosition(position, patch);
@@ -548,6 +636,7 @@ function glide(
       const dD = target.distance - fromD;
       const dW = (target.width ?? 0) - fromW;
       const dH = (target.height ?? 0) - fromH;
+      const dF = (target.diffuse ?? 0) - fromF;
       const turn = Math.abs(dAz) + (r.elevation ? Math.abs(dEl) : 0);
       const duration = Math.max(SPATIAL_GLIDE_S, turn / SPATIAL_SPEED_DEG_S);
       const n = Math.min(
@@ -565,6 +654,7 @@ function glide(
           fromD + dD * v,
           fromW + dW * v,
           fromH + dH * v,
+          fromF + dF * v,
           next,
           i,
         );

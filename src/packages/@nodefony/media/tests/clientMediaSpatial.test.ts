@@ -625,6 +625,72 @@ describe("spatialisation — rendu réel, enceintes 7.1 (VBAP)", () => {
     expect(out[3]).toBe(0);
   });
 
+  it("diffus (D23 bis, BS.2127 §7.4) : à 0, le direct seul, retardé de 255 échantillons ; à 1, le direct éteint, la puissance gardée", async () => {
+    const solo = levels(await placed("voice", SEVEN_ONE, { azimuth: 0 }));
+    const dry = levels(
+      await placed(
+        "voice",
+        SEVEN_ONE,
+        { azimuth: 0, diffuse: 0 },
+        { diffuse: true },
+      ),
+    );
+    // Même rendu, le direct seul (retardé : les niveaux ne bougent pas).
+    for (let c = 0; c < 8; c++)
+      expect(dry[c] ?? 0).toBeCloseTo(solo[c] ?? 0, 3);
+    const wet = levels(
+      await placed(
+        "voice",
+        SEVEN_ONE,
+        { azimuth: 0, diffuse: 1 },
+        { diffuse: true },
+      ),
+    );
+    // Le filtre est un passe-tout : le centre garde son niveau, décorrélé.
+    expect(db((wet[2] ?? 0) / (solo[2] ?? 1))).toBeCloseTo(0, 0);
+    expect(wet[3]).toBe(0);
+  });
+
+  it("diffus : une source étalée sur toutes les enceintes y devient décorrélée (cohérente sans lui)", async () => {
+    const corr = (a: Float32Array, b: Float32Array): number => {
+      let ab = 0;
+      let aa = 0;
+      let bb = 0;
+      for (let i = SETTLED; i < a.length; i++) {
+        const x = a[i] ?? 0;
+        const y = b[i] ?? 0;
+        ab += x * y;
+        aa += x * x;
+        bb += y * y;
+      }
+      return ab / Math.sqrt(aa * bb);
+    };
+    const wide = { azimuth: 0, width: 360, height: 360 };
+    const coherent = await placed(
+      "voice",
+      SEVEN_ONE,
+      { ...wide, diffuse: 0 },
+      { diffuse: true },
+    );
+    const diffuse = await placed(
+      "voice",
+      SEVEN_ONE,
+      { ...wide, diffuse: 1 },
+      { diffuse: true },
+    );
+    const [l0, r0] = coherent;
+    const [l1, r1] = diffuse;
+    if (
+      l0 === undefined ||
+      r0 === undefined ||
+      l1 === undefined ||
+      r1 === undefined
+    )
+      throw new Error("canaux");
+    expect(corr(l0, r0)).toBeGreaterThan(0.99);
+    expect(Math.abs(corr(l1, r1))).toBeLessThan(0.2);
+  });
+
   it("une étendue de 360 × 360 remplit toutes les enceintes, puissance gardée (D23)", async () => {
     const out = levels(
       await placed("voice", SEVEN_ONE, { azimuth: 0, width: 360, height: 360 }),
