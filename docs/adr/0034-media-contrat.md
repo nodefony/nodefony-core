@@ -3629,7 +3629,9 @@ maintenant)` et une rampe qui converge (la timeline se vide) ;
 
 **Amendé le 2026-12-20** d'après la relecture de la conception détaillée
 (Fable : « tient, cinq corrections » ; décisions validées par l'auteur à
-titre provisoire, à revoir en direct sur la console) :
+titre provisoire le 2026-12-20, puis **définitivement le 2026-12-21**, sur
+leur explication écrite, sans la démonstration en direct ; elles sont
+dans le skill, `references/pieges.md`, pour qui cherche un défaut) :
 
 - **une seule recette de pose**, au lieu de l'annulation ci-dessus :
   `cancelScheduledValues(0)`, `setValueAtTime(v, maintenant)` où `v` est
@@ -3663,7 +3665,7 @@ exp(−t/τ)`, ou interpolation de sa copie de la courbe — jamais
   la génération appliquée et le dernier gain tenu ; une tranche absente
   n'est pas marquée ; une tranche qui ne suit pas n'est jamais touchée ;
 - **le nœud AFV est débranché** quand il revient au repos à 1 (décision
-  provisoire de l'auteur : conforme à « une tranche qui ne suit pas n'en a
+  de l'auteur, définitive le 2026-12-21 : conforme à « une tranche qui ne suit pas n'en a
   pas », et la tranche à l'antenne ne paie rien) ; la banque WebAssembly
   porte l'AFV sur le gain de sortie de l'emplacement (aucun nœud).
 - **à mesurer au banc navigateur** : Firefox (valeur après

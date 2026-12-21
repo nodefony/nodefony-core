@@ -179,6 +179,22 @@ timestamp: t2 })` avec `t2 ≠ t1` (même d'1 µs), puis `VideoEncoder.encode()`
     par l'application est ignoré du suivi (il ne renvoie que ce qui change pour LUI) et le
     gain reste faux jusqu'au geste suivant. Passer par `follow.set(id, false)` (le son revient
     à 1), puis la régler. Le fader, lui, n'est jamais touché par le suivi.
+  - **Le son qui suit l'image a QUATRE limites voulues** (ADR D18, F7 ; validées par l'auteur le
+    2026-12-21). Avant de chercher un défaut, voir si le symptôme est l'une d'elles :
+    - _le son d'une coupe armée arrive ~20 ms après l'image_, quand la coupe tombe PENDANT un
+      AUTO ou un fondu au noir : elle n'est pas posée d'avance (une marche ne tient pas dans les
+      65 points d'une courbe) ; l'état de son départ la fait, avec l'avance `afvLead`
+      (`max(20 ms, baseLatency + 256 / sampleRate)`). L'image, elle, coupe sur sa case ;
+    - _une petite marche de gain_ quand on coupe un AUTO en route : au plus pente × avance / 2
+      (≈ 0,8 % pour un AUTO d'une seconde, ≈ 0,07 dB) — la courbe était posée en avance de
+      `currentTime` ;
+    - _un geste armé lointain suivi un peu tard par le son, onglet caché, surtout sous Safari_ :
+      un geste armé n'est posé que 2 s avant son départ (`AFV_HORIZON_S`), par un minuteur de
+      page. Safari bride ce minuteur à ~1 s une fois l'onglet caché, même quand la page joue du
+      son (banc `horloge`, 2026-12-21) : ça tient dans les 2 s ; minuteur manqué, l'état du
+      départ pose la courbe depuis maintenant + avance — juste, plus à l'échantillon ;
+    - _le nœud AFV absent du graphe_ (`graph.dump()`) : il est débranché quand il revient au repos
+      à 1, rebranché au geste suivant ; une tranche à l'antenne ou qui ne suit pas n'en paie rien.
   - **Deux gestes à moins de 10 ms l'un de l'autre** marquent le son : la rampe d'une coupe
     (τ = 10 ms) interrompue tôt laisse une marche jusqu'à 0,16 (banc `afvChrome.mts`) ; à
     plus d'une image d'écart, 0,03 au plus. Aucune régie ne le fait ; un script de test, si.
