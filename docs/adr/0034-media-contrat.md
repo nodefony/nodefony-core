@@ -2880,7 +2880,7 @@ image sera conçu hors du fil principal (worker), l'enregistreur y prenant
 ses images.
 
 **Ordre, revu par l'auteur le 2026-12-13** (étapes 1 à 3 livrées) : 4. master
-image et tranches à image ; 5. le partage d'écran seul, en version courte ; 6. la scène (#1229, son et placements), toujours avant la migration ; 7. la
+image et tranches à image ; 5. le partage d'écran seul, en version courte ; 6. la scène (#1229, son et placements), toujours avant la migration [revu par l'auteur le 2026-12-21 : APRÈS la migration, dans le core] ; 7. la
 migration vers le core. Pourquoi la scène passe après l'image : le
 scénario phare enregistre le mix (image du master image, son du master),
 pas les sources séparées ; le master image en est le cœur — une prise
