@@ -72,7 +72,7 @@ Détail déporté hors du corps — chargé seulement quand la tâche l'exige (d
 
 | Fichier | Ce qu'il couvre | Lignes |
 | --- | --- | --: |
-| `references/contrat.md` | Un contrat, déclaré UNE fois — typer les deux bouts | 34 |
+| `references/contrat.md` | Un contrat, déclaré UNE fois — typer les deux bouts | 35 |
 | `references/production.md` | Ce qui ne se voit qu'en production — plusieurs serveurs, réseau, révocation, charge | 143 |
 | `references/prouver.md` | Prouver un canal temps réel — le harnais, l'identité, la base | 81 |
 | `references/zones.md` | Zones du pare-feu et temps réel — qui joint quoi, et comment traverser | 83 |

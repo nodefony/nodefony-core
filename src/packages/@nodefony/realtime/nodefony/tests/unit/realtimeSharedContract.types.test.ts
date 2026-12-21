@@ -12,9 +12,13 @@ import {
   type ContractServerEmit,
   type ContractRouteSchemas,
   type ContractMethodNames,
+  type IRpcCall,
 } from "nodefony";
 import { z } from "zod";
-import { ContractRealtimeController } from "../../src/server/ContractRealtimeController.js";
+import {
+  ContractRealtimeController,
+  type ContractRealtimeMethodHandlers,
+} from "../../src/server/ContractRealtimeController.js";
 import {
   RealtimeChannel,
   RealtimePolicy,
@@ -24,7 +28,10 @@ import {
   type IContractRealtimeHub,
   type RealtimeHub,
 } from "../../src/server/RealtimeHub.js";
-import type { ContractRealtimePublish } from "../../interfaces/IRealtimeController.js";
+import type {
+  ContractRealtimePublish,
+  RealtimeActionHandler,
+} from "../../interfaces/IRealtimeController.js";
 import { NodefonySocket } from "../../../../../../nodefony/src/client/realtime/NodefonySocket.js";
 // Par la SOURCE, comme `NodefonySocket` : via `"nodefony"`, le contrat serait lu
 // dans `dist/types`, et la garde `@ts-expect-error` ci-dessous jugerait un build.
@@ -260,6 +267,21 @@ function _contractOnly(): void {
     }
   }
   void WrongShapeRt;
+
+  // ANNULATION (#1377) : la méthode qui DÉCLARE l'appel le reçoit typé ; la
+  // table s'appelle encore sans lui, à la main (un test qui sert une méthode).
+  const served: ContractRealtimeMethodHandlers<ChatContract> = {
+    "chat:send": (_p, call) => {
+      expectType<IRpcCall | undefined>(call);
+      expectType<AbortSignal | undefined>(call?.signal);
+      return { id: "1" };
+    },
+    "chat:history": () => ({ last: new Date() }),
+  };
+  void served["chat:send"]({ text: "t", at: new Date().toISOString() });
+  const plain: RealtimeActionHandler = (_p: unknown, call: IRpcCall) =>
+    call.signal.aborted;
+  void plain(undefined);
 
   class WrongParamsRt extends ContractRealtimeController<ChatContract> {
     // @ts-expect-error FORME FAUSSE : `at` arrive en `string`, pas en `Date`

@@ -102,7 +102,7 @@ value }` jusqu'à la réponse. Côté répondant, seul `registerCall((params, ca
   `Function.length` tranche (défaut et `...reste` non comptés → le paramètre se déclare nu). Le signal tombe à
   l'abandon/délai client, à la fermeture (`onFinish` → `dispose`), à l'arrêt (1001). Même règle pour
   `@RealtimeAction`, la table `realtimeActions()` (`RealtimeActionHandler` porte `call`), une table de contrat
-  (`TypedRpcCallHandler`) et les actions d'un voisin de zone (le crochet `resolveAction` les enregistre
+  (`ContractRealtimeMethodHandlers`, forme FONCTION — paramètres stricts —, `call?` → `call?.signal`) et les actions d'un voisin de zone (le crochet `resolveAction` les enregistre
   lui-même). 🔴 Jamais « toutes les actions annulables » : +125 ns/appel mesurés même sans lire le signal.
   Preuves : `realtime/…/tests/integration/realtimeActionCancel.e2e.test.ts`.
 

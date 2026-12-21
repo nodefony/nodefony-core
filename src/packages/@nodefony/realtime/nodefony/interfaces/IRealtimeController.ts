@@ -106,10 +106,12 @@ export type RealtimeInboundHandlers<
  *
  * Le second paramètre, l'appel en cours (`signal`, `progress`), n'est passé
  * qu'au handler qui le DÉCLARE : un handler à un paramètre reste valide et ne
- * paie rien de plus.
+ * paie rien de plus. Il est FACULTATIF dans le type, pour qu'une action
+ * s'appelle encore à la main (un test) ; le handler qui le veut l'annote
+ * `call: IRpcCall`, et le framework le lui passe toujours.
  */
 export type RealtimeActionHandler = {
-  handle(params: unknown, call: IRpcCall): unknown;
+  handle(params: unknown, call?: IRpcCall): unknown;
 }["handle"];
 
 /**

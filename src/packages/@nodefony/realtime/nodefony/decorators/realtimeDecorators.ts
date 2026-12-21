@@ -25,13 +25,10 @@ import {
   channelPatternWeight,
   compileChannelPattern,
 } from "nodefony";
-import type {
-  ChannelAdmissionClass,
-  ChannelAllow,
-  RpcCallHandler,
-} from "nodefony";
+import type { ChannelAdmissionClass, ChannelAllow } from "nodefony";
 import { isRealtimePayload, realtimePayloadError } from "nodefony";
 import type {
+  RealtimeActionHandler,
   RealtimePublish,
   RealtimeInboundHandler,
 } from "../interfaces/IRealtimeController";
@@ -672,7 +669,7 @@ export type RealtimeActionMethod = (...args: unknown[]) => unknown;
 export type RealtimeActionWrapper = (
   method: RealtimeActionMethod,
   propertyKey: string | symbol,
-) => RpcCallHandler;
+) => RealtimeActionHandler;
 
 /**
  * Lecture (lazy, au handshake) du registre des actions décorées.
@@ -685,10 +682,10 @@ export type RealtimeActionWrapper = (
 export function getRealtimeActions(
   instance: object,
   wrap?: RealtimeActionWrapper,
-): Record<string, RpcCallHandler> | null {
+): Record<string, RealtimeActionHandler> | null {
   const map = readMetadataMap(ACTIONS_KEY, instance.constructor);
   if (!map) return null;
-  const out: Record<string, RpcCallHandler> = {};
+  const out: Record<string, RealtimeActionHandler> = {};
   for (const [name, prop] of Object.entries(map)) {
     if (typeof prop !== "string" && typeof prop !== "symbol") continue;
     const fn = methodOf(instance, prop);

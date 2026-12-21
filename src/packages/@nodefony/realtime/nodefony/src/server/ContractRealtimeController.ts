@@ -6,7 +6,10 @@ import type {
   ContractServerListen,
   ContractServerMethods,
   EventNames,
+  ActionNames,
+  ActionsMap,
   IRealtimeContract,
+  IRpcCall,
   TypedRpcCallHandler,
 } from "nodefony";
 import { RealtimeController } from "./RealtimeController";
@@ -24,11 +27,22 @@ declare const contractType: unique symbol;
  * fausse ne compilent pas.
  */
 export type ContractRealtimeMethodHandlers<C extends IRealtimeContract> = {
-  [K in ContractActionNames<ContractServerMethods<C>>]: TypedRpcCallHandler<
+  [K in ContractActionNames<ContractServerMethods<C>>]: ContractMethodHandler<
     ContractServerMethods<C>,
     K
   >;
 };
+
+/**
+ * Une méthode du contrat côté serveur : ses paramètres lus, et l'appel en cours
+ * (`signal`, `progress`) pour la méthode qui le DÉCLARE. L'appel est facultatif
+ * dans le type, pour qu'une méthode s'appelle encore à la main (un test) ; le
+ * framework le passe toujours à qui l'annote `call: IRpcCall`.
+ */
+type ContractMethodHandler<M extends ActionsMap, K extends ActionNames<M>> = (
+  params: Parameters<TypedRpcCallHandler<M, K>>[0],
+  call?: IRpcCall,
+) => ReturnType<TypedRpcCallHandler<M, K>>;
 
 /**
  * Noms qu'un contrat déclare et qu'une politique peut garder : ses méthodes
