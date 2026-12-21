@@ -6,7 +6,7 @@ audience: [developer]
 topic: skills
 tests: none
 status: stable
-updated: 2026-12-20
+updated: 2026-12-21
 generated: .claude/skills/nodefony-skill/scripts/skills-doc.mjs
 source: "docs/skills/index.md"
 ---
@@ -174,7 +174,7 @@ source: "docs/skills/index.md"
     "meta": "🟢 conforme v1.1.1 · 📎 2 réf" },
   { "icon": "🔧", "title": "add-realtime-channel", "href": "nodefony-add-realtime-channel.md",
     "desc": "Branche le temps réel d'une application Nodefony par ses briques — canal, route appelée par la socket, entrée client, action, canal personnel, flux SSE, contrat typé — au lieu d'un WebSocket ou d'un contrôle d'accès écrits à la main.",
-    "meta": "🟢 conforme v3.3.0 · 📎 3 réf" },
+    "meta": "🟢 conforme v3.4.0 · 📎 4 réf" },
   { "icon": "🔧", "title": "add-realtime-presence", "href": "nodefony-add-realtime-presence.md",
     "desc": "Affiche qui est là sur un canal temps réel Nodefony — qui est en ligne dans un salon, combien de spectateurs, dans combien d'onglets — par l'option de présence que le framework tient lui-même, au lieu d'une liste de connectés écrite à la main qui ment dès deux serveurs.",
     "meta": "🟢 conforme v1.2.2" },
@@ -186,7 +186,7 @@ source: "docs/skills/index.md"
     "meta": "🟢 conforme v1.0.1" },
   { "icon": "🔧", "title": "client", "href": "nodefony-client.md",
     "desc": "Carte de la lib cliente d'une application Nodefony — ce qui tourne dans la page : noyau client et ses services, socket temps réel, flux SSE, connexion, rôles, CBOR, journaux remontés, et les liaisons React, Vue, Svelte et Angular.",
-    "meta": "🟢 conforme v1.3.0" },
+    "meta": "🟢 conforme v1.4.0" },
   { "icon": "🔧", "title": "dev", "href": "nodefony-dev.md",
     "desc": "Conduit une tâche de développement de bout en bout dans une application Nodefony — comprendre le code en place, choisir la bonne façade, générer plutôt qu'écrire à la main, retrouver la référence installée qu'une recherche ordinaire ne voit pas, puis prouver que c'est fait — et se charge AVANT…",
     "meta": "🟢 conforme v1.4.3 · ⚙️ 1 script · 📎 2 réf" },
@@ -241,11 +241,11 @@ source: "docs/skills/index.md"
 | [`nodefony-add-crud`](nodefony-add-crud.md) | — | 287 | 0 | 0 | ✅ |
 | [`nodefony-add-grpc-service`](nodefony-add-grpc-service.md) | 1.0.0 | 166 | 0 | 1 | ✅ |
 | [`nodefony-add-realtime-binary`](nodefony-add-realtime-binary.md) | 1.1.1 | 287 | 2 | 0 | ✅ |
-| [`nodefony-add-realtime-channel`](nodefony-add-realtime-channel.md) | 3.3.0 | 513 | 3 | 0 | ✅ |
+| [`nodefony-add-realtime-channel`](nodefony-add-realtime-channel.md) | 3.4.0 | 455 | 4 | 0 | ✅ |
 | [`nodefony-add-realtime-presence`](nodefony-add-realtime-presence.md) | 1.2.2 | 328 | 0 | 0 | ✅ |
 | [`nodefony-add-service`](nodefony-add-service.md) | — | 120 | 0 | 0 | ✅ |
 | [`nodefony-authentication`](nodefony-authentication.md) | 1.0.1 | 223 | 0 | 0 | ✅ |
-| [`nodefony-client`](nodefony-client.md) | 1.3.0 | 374 | 0 | 0 | ✅ |
+| [`nodefony-client`](nodefony-client.md) | 1.4.0 | 375 | 0 | 0 | ✅ |
 | [`nodefony-dev`](nodefony-dev.md) | 1.4.3 | 549 | 2 | 1 | ✅ |
 | [`nodefony-notification`](nodefony-notification.md) | 1.4.2 | 489 | 3 | 1 | ✅ |
 | [`nodefony-protect-route`](nodefony-protect-route.md) | — | 369 | 0 | 0 | ✅ |

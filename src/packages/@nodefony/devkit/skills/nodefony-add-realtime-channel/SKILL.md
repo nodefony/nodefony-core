@@ -1,7 +1,7 @@
 ---
 name: nodefony-add-realtime-channel
 metadata:
-  version: 3.3.0
+  version: 3.4.0
 description: >
   Branche le temps réel d'une application Nodefony par ses briques — canal, route appelée par la
   socket, entrée client, action, canal personnel, flux SSE, contrat typé — au lieu d'un WebSocket
@@ -44,25 +44,26 @@ description: >
 
 ## 1. Quel besoin → quelle brique
 
-| Je veux…                                                    | La brique (et rien d'autre)                                                                                          | Où le voir                                                                               |
-| ----------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| un **chat** : des messages gardés, des salons, des droits   | lire par un **canal**, écrire par une **route** appelée par la socket (§3)                                           | `cookbook-chat.md`, le chat de la démo                                                   |
-| pousser un flux que des écrans lisent                       | `@RealtimeChannel("nom")` ; un producteur par canal et par serveur, créé au premier abonné                           | `cas-d-usage.md` (tableau de bord)                                                       |
-| le réserver à un rôle                                       | `@RealtimeChannel("nom", { roles: ["ROLE_X"] })`                                                                     | `securite.md`                                                                            |
-| une famille de canaux (`room:<id>`, `task:<id>`)            | motif `"room:*"` — il sert chaque nom ; `createRealtimeChannel()` seulement pour FILTRER (`null` = refus)            | §4                                                                                       |
-| **ce compte-là et lui seul** (salon privé, invitation)      | `allow` sur le motif, écrit en **classe d'admission** qui lit la base (§5)                                           | `cas-d-usage.md` (salon privé : son ADMISSION ; l'écriture suit §3, pas son `room:send`) |
-| exclure quelqu'un, pour de bon                              | retirer l'appartenance (`allow` dira non), PUIS `getRealtimeHub().evictUser(canal, id)` — jamais de liste noire      | `canaux-a-membres.md`                                                                    |
-| placer quelqu'un dans un canal sans qu'il s'abonne          | `getRealtimeHub().subscribeConnection(canal, connection)` depuis une entrée client, après avoir écrit l'appartenance | `cas-d-usage.md` (recherche de partie)                                                   |
-| **qui est en ligne**, combien, « en train d'écrire »        | l'option `presence` du canal                                                                                         | skill `nodefony-add-realtime-presence`                                                   |
-| prévenir UNE personne, tous ses onglets, tous les serveurs  | `getRealtimeHub().publishToUser(id, charge)` / `socket.onUser(h)` — rien à déclarer                                  | `cas-d-usage.md` (notification)                                                          |
-| suivre une tâche longue (agent, export)                     | le serveur nomme `task:<uuid>`, impose l'abonnement, publie, puis `closeChannel()` → `ended`                         | `cas-d-usage.md` (tâche d'agent)                                                         |
-| recevoir un flux FRÉQUENT du client (coups de jeu, mesures) | `@RealtimeInbound("game:steer", politique)` — sans réponse ; seule la dernière valeur compte (§4)                    | `cas-d-usage.md` (jeu, sondes)                                                           |
-| savoir qu'un client est ENTRÉ sur un canal (page montée)    | `@RealtimeSubscribed("nom")` — appelée par abonnement admis, jamais sur un refus ; ne détourne pas la fabrique       | `canaux-a-membres.md`                                                                    |
-| un appel avec réponse qui ne change rien (un devis)         | `@RealtimeAction("x:y")` (fermée par défaut) — ou une route `GET`                                                    | `actions.md`                                                                             |
-| le serveur pousse, le client écoute, sur UNE requête        | `this.renderSse()` dans une action ordinaire ; `new NodefonySse(url)` côté client (§8)                               | `http/docs/sse.md`                                                                       |
-| typer les deux bouts une fois                               | `interface C extends IRealtimeContract` + `NodefonySocket.fromContract<C>()` + `ContractRealtimeController<C>` (§9)  | `actions.md` (contrat)                                                                   |
-| des **octets** (image, audio, mesures binaires, document)   | le codec CBOR et un `Uint8Array` dans la charge                                                                      | skill `nodefony-add-realtime-binary`                                                     |
-| ça marche avec deux onglets, plus en cluster                | `@RealtimeBroadcast("prefix:")` sur la classe (défaut : un canal reste sur son serveur)                              | `references/production.md`                                                               |
+| Je veux…                                                    | La brique (et rien d'autre)                                                                                              | Où le voir                                                                               |
+| ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------- |
+| un **chat** : des messages gardés, des salons, des droits   | lire par un **canal**, écrire par une **route** appelée par la socket (§3)                                               | `cookbook-chat.md`, le chat de la démo                                                   |
+| pousser un flux que des écrans lisent                       | `@RealtimeChannel("nom")` ; un producteur par canal et par serveur, créé au premier abonné                               | `cas-d-usage.md` (tableau de bord)                                                       |
+| le réserver à un rôle                                       | `@RealtimeChannel("nom", { roles: ["ROLE_X"] })`                                                                         | `securite.md`                                                                            |
+| une famille de canaux (`room:<id>`, `task:<id>`)            | motif `"room:*"` — il sert chaque nom ; `createRealtimeChannel()` seulement pour FILTRER (`null` = refus)                | §4                                                                                       |
+| **ce compte-là et lui seul** (salon privé, invitation)      | `allow` sur le motif, écrit en **classe d'admission** qui lit la base (§5)                                               | `cas-d-usage.md` (salon privé : son ADMISSION ; l'écriture suit §3, pas son `room:send`) |
+| exclure quelqu'un, pour de bon                              | retirer l'appartenance (`allow` dira non), PUIS `getRealtimeHub().evictUser(canal, id)` — jamais de liste noire          | `canaux-a-membres.md`                                                                    |
+| placer quelqu'un dans un canal sans qu'il s'abonne          | `getRealtimeHub().subscribeConnection(canal, connection)` depuis une entrée client, après avoir écrit l'appartenance     | `cas-d-usage.md` (recherche de partie)                                                   |
+| **qui est en ligne**, combien, « en train d'écrire »        | l'option `presence` du canal                                                                                             | skill `nodefony-add-realtime-presence`                                                   |
+| prévenir UNE personne, tous ses onglets, tous les serveurs  | `getRealtimeHub().publishToUser(id, charge)` / `socket.onUser(h)` — rien à déclarer                                      | `cas-d-usage.md` (notification)                                                          |
+| suivre une tâche longue (agent, export)                     | le serveur nomme `task:<uuid>`, impose l'abonnement, publie, puis `closeChannel()` → `ended`                             | `cas-d-usage.md` (tâche d'agent)                                                         |
+| recevoir un flux FRÉQUENT du client (coups de jeu, mesures) | `@RealtimeInbound("game:steer", politique)` — sans réponse ; seule la dernière valeur compte (§4)                        | `cas-d-usage.md` (jeu, sondes)                                                           |
+| savoir qu'un client est ENTRÉ sur un canal (page montée)    | `@RealtimeSubscribed("nom")` — appelée par abonnement admis, jamais sur un refus ; ne détourne pas la fabrique           | `canaux-a-membres.md`                                                                    |
+| un appel avec réponse qui ne change rien (un devis)         | `@RealtimeAction("x:y")` (fermée par défaut) — ou une route `GET`                                                        | `actions.md`                                                                             |
+| une action LONGUE qui doit s'arrêter si le client part      | `@RealtimeAction` dont le DERNIER paramètre, nu, est `call: IRpcCall` → passer `call.signal` (abandon, fermeture, arrêt) | `actions.md` (abandon)                                                                   |
+| le serveur pousse, le client écoute, sur UNE requête        | `this.renderSse()` dans une action ordinaire ; `new NodefonySse(url)` côté client (§8)                                   | `http/docs/sse.md`                                                                       |
+| typer les deux bouts une fois                               | `interface C extends IRealtimeContract` + `NodefonySocket.fromContract<C>()` + `ContractRealtimeController<C>` (§9)      | `actions.md` (contrat)                                                                   |
+| des **octets** (image, audio, mesures binaires, document)   | le codec CBOR et un `Uint8Array` dans la charge                                                                          | skill `nodefony-add-realtime-binary`                                                     |
+| ça marche avec deux onglets, plus en cluster                | `@RealtimeBroadcast("prefix:")` sur la classe (défaut : un canal reste sur son serveur)                                  | `references/production.md`                                                               |
 
 Chemins complets : `node_modules/@nodefony/realtime/docs/<page>.md`,
 `node_modules/@nodefony/http/docs/sse.md`, `node_modules/nodefony/docs/client.md`.
@@ -447,72 +448,13 @@ npx nodefony inspect routes --json
 
 Le harnais `createRealtimeHarness` (`@nodefony/realtime/testing`) parle le protocole sans serveur
 ni navigateur ; l'identité et le VRAI verrou de trames viennent de `@nodefony/security/testing`.
-Le patron (salon privé, cas exécuté complet dans `cas-d-usage.md`) :
-
-<!-- excerpt: privateRoom.test.ts -->
-
-```ts
-/** Une connexion par compte, identifiée par son identifiant EN BASE. */
-async function connect(name: string): Promise<IRealtimeHarness<RoomRealtime>> {
-  // Le service et l'admission passés à la main, comme l'injecteur en production.
-  const h = createRealtimeHarness((ctx) => new RoomRealtime(ctx, rooms), {
-    identity: createTestIdentity({ identifier: name, id: idOf(name) }),
-    admissions: [new RoomAdmission(rooms)],
-    resetHub: open.length === 0,
-  });
-  await h.connect();
-  open.push(h);
-  return h;
-}
-```
-
-<!-- excerpt: privateRoom.test.ts -->
-
-```ts
-it("exclu : `evicted` tout de suite, puis refusé à la page rechargée", async () => {
-  const carol = await connect("carol");
-  await carol.subscribe(channel);
-  await flush();
-  await rooms.exclude(channel, idOf("carol"));
-  expect(closedOf(carol)).toEqual([{ channel, reason: "evicted" }]);
-  const reloaded = await connect("carol"); // une page rechargée refait `subscribe`
-  await reloaded.subscribe(channel);
-  await flush();
-  expect(reloaded.denials()).toHaveLength(1);
-});
-```
-
-- Sans `identity` : **anonyme**. `subscriptions()`, `denials()`, `messages(canal)` : acquittés,
-  refus, reçus.
-- **Deux connexions sur le même hub : `resetHub: false` dès la seconde.** `resetHub` (défaut
-  `true`) VIDE le hub à la création du harnais : laissé au défaut sur le deuxième écran, il efface
-  canaux et connexions du premier, et le second redevient « premier abonné » — un faux rouge. Le
-  patron ci-dessus l'écrit `resetHub: open.length === 0`.
-- **`roles` / `authenticated` ne sont jugés qu'avec un verrou** : passe
-  `frameAuthorizer: createTestFrameAuthorizer(getRealtimeHub())` au harnais, sinon la politique
-  n'est appliquée par personne — et le test est vert pour la mauvaise raison.
-- 🔴 **`allow` lit la base ? Le test MONTE la base**, sur le connecteur que lit le service
-  (`const CONNECTOR = "default"`) — sinon `aucun connecteur « default »`, et le harnais rend
-  `socket fermée (code 1011)` : ni l'Origin ni l'authentification, le service est sans base.
-  Dans le `beforeAll` :
-
-<!-- excerpt: privateRoom.test.ts -->
-
-```ts
-for (const entity of ENTITIES) {
-  entityRegistry.register({ ...entity, connector: CONNECTOR });
-}
-orm = new DrizzleOrm(CONNECTOR, { filename: ":memory:" }); // en mémoire, rien à installer
-await orm.connect();
-```
-
-Puis sème les PARENTS (`seedEntityRow`) : `FOREIGN KEY constraint failed` = un parent non
-semé, jamais une raison de retirer le test. Fichier complet : salon privé de `cas-d-usage.md`.
+Le patron complet, les trois pièges qui font un faux vert ou un faux rouge (`resetHub` sur la
+seconde connexion, politique jugée seulement avec un verrou, base à monter quand `allow` la lit)
+et la preuve d'une exclusion : [`references/prouver.md`](references/prouver.md).
 
 - **Vois le test rouge une fois** : retire `allow` (ou `roles`), l'intrus doit entrer ; remets-le.
-  L'exclusion se prouve par `evicted` PUIS un `subscribe` refusé — un refus opposé à qui n'a jamais
-  été membre ne prouve rien.
-- Une route du pont se prouve aussi en HTTP (même route, `POST`).
+- Une action annulable se prouve par l'abandon : `socket.request(nom, params, { signal })`, puis
+  `abort()` — l'action voit `call.signal.aborted`, le client a reçu `-32800`.
 - La santé en marche : `GET /nodefony/realtime/api/health` (rôle d'administration) —
   `publishTotal` qui monte sans `fanoutTotal` = tu publies dans le vide (nom mal orthographié).
 

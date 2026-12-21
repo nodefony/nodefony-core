@@ -421,6 +421,11 @@ export interface IJsonRpcPeerHooks<
    * par une action enregistrée : le crochet n'est lu que sur le chemin
    * « méthode introuvable ». `undefined` rendu = `-32601`, comme sans crochet.
    *
+   * Le crochet peut aussi enregistrer l'action LUI-MÊME
+   * ({@link JsonRpcPeer.register} ou {@link JsonRpcPeer.registerCall}, pour en
+   * choisir la variante, annulable ou non) et rendre `undefined` : le pair
+   * relit alors sa table avant de conclure à `-32601`.
+   *
    * Sert au serveur temps réel : une socket atteint les actions des autres
    * contrôleurs de sa zone, dont l'instance n'est créée qu'à leur premier
    * appel (ADR-0022 §11). Appelé APRÈS `beforeDispatch`, qui a jugé la trame.
@@ -1205,15 +1210,19 @@ export class JsonRpcPeer<
    * Action fournie tard par {@link IJsonRpcPeerHooks.resolveAction}, enregistrée
    * pour les appels suivants. Chemin froid : une action inconnue seulement.
    */
-  private resolveLateAction(method: string): RpcActionHandler | undefined {
+  private resolveLateAction(
+    method: string,
+  ): RpcActionHandler | CallHandler | undefined {
     const resolve = this.opts.resolveAction;
     if (resolve === undefined) return undefined;
     const late = resolve(method);
-    if (late !== undefined)
-      (this.actions ??= new Map<string, RpcActionHandler | CallHandler>()).set(
-        method,
-        late,
-      );
+    // Rien de rendu : le crochet a pu enregistrer l'action lui-même, sous la
+    // variante qu'il a choisie (`registerCall` pour une action annulable).
+    if (late === undefined) return this.actions?.get(method);
+    (this.actions ??= new Map<string, RpcActionHandler | CallHandler>()).set(
+      method,
+      late,
+    );
     return late;
   }
 

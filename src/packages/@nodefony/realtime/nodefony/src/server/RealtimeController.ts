@@ -10,6 +10,8 @@ import {
   isPromise,
   type RequestContextPayload,
   type RpcActionHandler,
+  type RpcCallHandler,
+  type IRpcCall,
   type JsonRpcPeerOptions,
   type IRealtimeWelcome,
   type IFrameCodec,
@@ -109,6 +111,39 @@ import {
  * lisent cet objet vide.
  */
 const NO_ROUTE_PARAMS: Record<string, unknown> = Object.freeze({});
+
+/**
+ * Le gestionnaire d'action ignore-t-il l'appel en cours ? Vrai quand il ne le
+ * DÉCLARE pas : moins de deux paramètres (`Function.length`, qui ne compte ni
+ * un paramètre par défaut ni un reste — l'appel se déclare nu).
+ */
+function ignoresCall(handler: RpcCallHandler): handler is RpcActionHandler {
+  return handler.length < 2;
+}
+
+/**
+ * Enregistre une action sur le pair d'une connexion : ANNULABLE quand son
+ * gestionnaire déclare l'appel en cours (`(params, call)`), simple sinon.
+ *
+ * Annulable : le gestionnaire reçoit `IRpcCall` — `signal` abattu quand le
+ * client abandonne sa requête (`$/cancelRequest`, réponse `-32800`) ou que la
+ * connexion se ferme, `progress` pour un flux. Simple : rien n'est suivi, et
+ * la réponse part comme avant. Le tri se fait UNE fois par connexion ; une
+ * action qui ne déclare pas l'appel ne paie ni l'objet ni l'entrée de table
+ * que le suivi coûte à chaque appel (~125 ns mesurés au pair, #1377).
+ *
+ * @param peer - le pair de la connexion
+ * @param name - nom de l'action
+ * @param handler - le gestionnaire, à un ou deux paramètres
+ */
+function registerAction(
+  peer: JsonRpcPeer,
+  name: string,
+  handler: RpcCallHandler,
+): void {
+  if (ignoresCall(handler)) peer.register(name, handler);
+  else peer.registerCall(name, handler);
+}
 
 /**
  * Préfixe de la ligne `ERROR` écrite quand la poignée de main lève (socket fermée
@@ -960,9 +995,15 @@ export abstract class RealtimeController<
     // gardée — et rien de ce qui suit ne coûte alors quoi que ce soit.
     const doorView = hub.zoneDoorOf(this.constructor, ctx.security ?? null);
     // Leurs actions : demandées au pair au PREMIER appel d'un nom qu'il ne
-    // connaît pas, jamais enregistrées d'avance.
+    // connaît pas, jamais enregistrées d'avance. Enregistrées ICI, sous la
+    // même règle que les actions de la route (annulables si elles déclarent
+    // l'appel) : le pair relit alors sa table.
     if (doorView !== null)
-      peerOptions.resolveAction = (method) => this.zoneAction(ctx, method);
+      peerOptions.resolveAction = (method) => {
+        const handler = this.zoneAction(ctx, method);
+        if (handler !== undefined) registerAction(peer, method, handler);
+        return undefined;
+      };
     const peer = new JsonRpcPeer(peerOptions);
     // Pose `peer → token` AVANT le welcome → voters/audit lookup garanti dès
     // la 1ʳᵉ frame entrante (hot-path O(1) via WeakMap).
@@ -997,7 +1038,7 @@ export abstract class RealtimeController<
     // gagne en cas de conflit (un user peut volontairement écraser un décorateur hérité).
     const allActions = this.actionTable(ctx);
     for (const [name, handler] of Object.entries(allActions)) {
-      peer.register(name, handler);
+      registerAction(peer, name, handler);
       // Défaut FERMÉ pour TOUTE action, quelle que soit sa voie de déclaration :
       // l'override `realtimeActions()` n'a aucun endroit où écrire une
       // politique — sans ce repli, il resterait la porte ouverte d'à côté (le
@@ -1796,7 +1837,7 @@ export abstract class RealtimeController<
    * surcharge `realtimeActions()`, qui gagne en cas de conflit (un utilisateur
    * peut écraser volontairement un décorateur hérité). Une fois par connexion.
    */
-  private actionTable(ctx: WebsocketContext): Record<string, RpcActionHandler> {
+  private actionTable(ctx: WebsocketContext): Record<string, RpcCallHandler> {
     return {
       ...getRealtimeActions(this, this.actionParamsWrapper(ctx)),
       ...this.realtimeActions(),
@@ -1897,7 +1938,7 @@ export abstract class RealtimeController<
   private zoneAction(
     ctx: WebsocketContext,
     method: string,
-  ): RpcActionHandler | undefined {
+  ): RpcCallHandler | undefined {
     const state = ctx.__nfRealtime;
     if (state === undefined) return undefined;
     const owner = state.zone?.share.actions.get(method);
@@ -1983,7 +2024,8 @@ export abstract class RealtimeController<
    *
    * Une action sans paramètre décoré est rendue telle quelle : rien ne change
    * pour elle, ni comportement ni coût. Les métadonnées se lisent ICI, une fois
-   * par connexion.
+   * par connexion. Son DERNIER paramètre, s'il n'est pas décoré, reçoit l'appel
+   * en cours (`IRpcCall`) : l'action devient annulable, comme la forme nue.
    *
    * @param ctx - le contexte de la connexion
    * @returns l'enveloppe passée à {@link getRealtimeActions}
@@ -1994,24 +2036,31 @@ export abstract class RealtimeController<
       if (proto === null) return method;
       const metas = getParamArgsMeta(proto, propertyKey);
       if (metas === null) return method;
-      return (params: unknown) => {
+      // L'appel en cours : le DERNIER paramètre déclaré, quand il n'est pas
+      // décoré — la règle de la forme nue `(params, call)`. Lu une fois par
+      // connexion ; l'enveloppe rendue en porte la marque (deux paramètres),
+      // que `registerAction` lit pour choisir la variante annulable.
+      const callIndex = method.length - 1;
+      const declaresCall =
+        callIndex >= 0 && metas.every((meta) => meta.index !== callIndex);
+      const invoke = (params: unknown, call: IRpcCall | null): unknown => {
         const store: RequestContextPayload = {
           requestId: ctx.requestId,
           ...RequestContext.get(),
           body: params,
         };
-        const result = RequestContext.run(store, () =>
-          method(
-            ...buildContextParamArgs(
-              metas,
-              ctx,
-              NO_ROUTE_PARAMS,
-              // Une action n'a pas d'URL : `@Query` y lit un objet vide,
-              // jamais la query du handshake.
-              NO_ROUTE_PARAMS,
-            ),
-          ),
-        );
+        const result = RequestContext.run(store, () => {
+          const args = buildContextParamArgs(
+            metas,
+            ctx,
+            NO_ROUTE_PARAMS,
+            // Une action n'a pas d'URL : `@Query` y lit un objet vide,
+            // jamais la query du handshake.
+            NO_ROUTE_PARAMS,
+          );
+          if (call !== null) args[callIndex] = call;
+          return method(...args);
+        });
         // Cette bulle est une COPIE du magasin de la connexion, identité
         // comprise : vider celui de la connexion ne la touche pas. Elle est
         // vidée à la fin de l'appel (#571).
@@ -2026,6 +2075,9 @@ export abstract class RealtimeController<
         RequestContext.release(store);
         return result;
       };
+      return declaresCall
+        ? (params: unknown, call: IRpcCall): unknown => invoke(params, call)
+        : (params: unknown): unknown => invoke(params, null);
     };
   }
 

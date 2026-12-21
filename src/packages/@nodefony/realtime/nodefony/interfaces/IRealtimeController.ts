@@ -4,6 +4,7 @@ import type {
   EventPayload,
   EventsMap,
   IRealtimeContract,
+  IRpcCall,
 } from "nodefony";
 import type { IRealtimeConnection } from "./IRealtimeConnection";
 import type { IRealtimeChannelProvider } from "./IRealtimeChannelProvider";
@@ -102,9 +103,15 @@ export type RealtimeInboundHandlers<
  * de MÉTHODE (paramètre comparé de façon bivariante) : une table typée par le
  * contrat, dont chaque handler attend sa forme, remplace ainsi la table
  * permissive de la base.
+ *
+ * Le second paramètre, l'appel en cours (`signal`, `progress`), n'est passé
+ * qu'au handler qui le DÉCLARE : un handler à un paramètre reste valide et ne
+ * paie rien de plus. Il est FACULTATIF dans le type, pour qu'une action
+ * s'appelle encore à la main (un test) ; le handler qui le veut l'annote
+ * `call: IRpcCall`, et le framework le lui passe toujours.
  */
 export type RealtimeActionHandler = {
-  handle(params: unknown): unknown;
+  handle(params: unknown, call?: IRpcCall): unknown;
 }["handle"];
 
 /**

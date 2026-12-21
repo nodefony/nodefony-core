@@ -5,7 +5,7 @@ lang: fr
 audience: [developer]
 topic: skills
 status: stable
-updated: 2026-12-20
+updated: 2026-12-21
 generated: .claude/skills/nodefony-skill/scripts/skills-doc.mjs
 source: "src/packages/@nodefony/devkit/skills/nodefony-add-realtime-channel/SKILL.md"
 ---
@@ -18,7 +18,7 @@ source: "src/packages/@nodefony/devkit/skills/nodefony-add-realtime-channel/SKIL
 
 > [!TIP]
 > 🟢 **Conforme** au standard [Agent Skills](https://agentskills.io/specification.md) — _Anthropic (standard ouvert)_.
-> ℹ️ **6/6** contrôles normatifs (MUST) · 🛡️ **3/3** projet · 💡 **0/1** recommandé (SHOULD) · 🏷️ `v3.3.0`.
+> ℹ️ **6/6** contrôles normatifs (MUST) · 🛡️ **3/3** projet · 💡 **1/1** recommandé (SHOULD) · 🏷️ `v3.4.0`.
 
 > [!NOTE]
 > Fiche **générée** par `.claude/skills/nodefony-skill/scripts/skills-doc.mjs` à partir du `SKILL.md`. Ne pas l'éditer :
@@ -26,13 +26,13 @@ source: "src/packages/@nodefony/devkit/skills/nodefony-add-realtime-channel/SKIL
 
 | | |
 | --- | --- |
-| Version | `3.3.0` |
+| Version | `3.4.0` |
 | Famille | Autres |
-| Corps | 513 lignes |
-| Coût d'activation | ~8 737 tokens (le corps est chargé à l'invocation) |
+| Corps | 455 lignes |
+| Coût d'activation | ~8 234 tokens (le corps est chargé à l'invocation) |
 | Description | 1024 / 1024 caractères |
 | Déclencheurs | 18 |
-| Ressources `references/` | 3 page(s) |
+| Ressources `references/` | 4 page(s) |
 | Scripts | 0 |
 | Conformité | ✅ conforme au standard |
 
@@ -72,8 +72,9 @@ Détail déporté hors du corps — chargé seulement quand la tâche l'exige (d
 
 | Fichier | Ce qu'il couvre | Lignes |
 | --- | --- | --: |
-| `references/contrat.md` | Un contrat, déclaré UNE fois — typer les deux bouts | 30 |
+| `references/contrat.md` | Un contrat, déclaré UNE fois — typer les deux bouts | 35 |
 | `references/production.md` | Ce qui ne se voit qu'en production — plusieurs serveurs, réseau, révocation, charge | 143 |
+| `references/prouver.md` | Prouver un canal temps réel — le harnais, l'identité, la base | 81 |
 | `references/zones.md` | Zones du pare-feu et temps réel — qui joint quoi, et comment traverser | 83 |
 
 
@@ -96,7 +97,7 @@ Détail déporté hors du corps — chargé seulement quand la tâche l'exige (d
 | aucun renvoi vers un skill inexistant | projet | ✅ |  | Nodefony : un renvoi vers un skill fusionné/retiré envoie dans le vide |
 | aucun renvoi vers une ressource inexistante | projet | ✅ |  | Nodefony : un renvoi `references/x.md` vers un fichier absent envoie l'agent dans le vide |
 | aucun numéro de ticket dans la prose | projet | ✅ |  | Nodefony : un numéro d'issue est un pointeur MORT dans un skill — la règle s'y écrit intemporelle (anti-journal) |
-| corps < 500 lignes | recommandé | ❌ | 513 | best-practices : corps court (index) + détail en `references/` (divulgation progressive) |
+| corps < 500 lignes | recommandé | ✅ | 455 | best-practices : corps court (index) + détail en `references/` (divulgation progressive) |
 
 _Le validateur officiel `skills-ref validate` couvre les règles normatives ; ce gate y ajoute les contrôles projet et un rappel des recommandations._
 
