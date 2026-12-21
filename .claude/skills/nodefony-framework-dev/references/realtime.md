@@ -96,6 +96,15 @@ value }` jusqu'à la réponse. Côté répondant, seul `registerCall((params, ca
   `beforeDispatch` et `onNotification` (une requête `$/` → `-32601`). Une action rend toujours UNE valeur finale :
   les étapes la précèdent. Mesuré (`micro/micro-jsonrpc-peer-ab.mjs`) : aller-retour ≈ 1 µs, `registerCall` +0,2 µs,
   `signal` +0,9 µs (EventTarget). Flux de canal (LLM, export long) → motif « travail + canal » inchangé.
+- **Actions d'un `RealtimeController` (#1377)** : `RealtimeController.ts#registerAction` choisit UNE fois par
+  connexion — un handler qui DÉCLARE l'appel en DERNIER paramètre nu (`(params, call: IRpcCall)`, ou
+  `(@Body() b, @CurrentUser() u, call: IRpcCall)`) passe par `registerCall` ; sinon `register`, coût nul.
+  `Function.length` tranche (défaut et `...reste` non comptés → le paramètre se déclare nu). Le signal tombe à
+  l'abandon/délai client, à la fermeture (`onFinish` → `dispose`), à l'arrêt (1001). Même règle pour
+  `@RealtimeAction`, la table `realtimeActions()` (`RealtimeActionHandler` porte `call`), une table de contrat
+  (`ContractRealtimeMethodHandlers`, forme FONCTION — paramètres stricts —, `call?` → `call?.signal`) et les actions d'un voisin de zone (le crochet `resolveAction` les enregistre
+  lui-même). 🔴 Jamais « toutes les actions annulables » : +125 ns/appel mesurés même sans lire le signal.
+  Preuves : `realtime/…/tests/integration/realtimeActionCancel.e2e.test.ts`.
 
 **`IRealtimeTransport` (core, seam)** — `connect/send/close/readyState` + `onOpen/onMessage/onClose/onError`.
 `TransportState` (0..3, aligné WebSocket). `BrowserWsTransport` (navigateur, wrap `WebSocket`) ; `WsConnectionTransport`
@@ -432,7 +441,7 @@ Types : `ChannelSink = (payload: unknown) => void` · `ChannelFactory = (channel
 | Hook | Signature | Rôle |
 | --- | --- | --- |
 | `createRealtimeChannel` | `(channel, publish: RealtimePublish): (() => void) \| IRealtimeChannelProvider \| null` | Provider d'un canal (regex/suffixe `:<ms>`, ou FILTRE d'une famille décorée). `null` = inconnu — surchargée, elle seule décide, un motif décoré ne la contourne pas. **public** (sur `IRealtimeController`). |
-| `realtimeActions` | `(): Record<string, RpcActionHandler>` | Actions RPC requête→réponse. |
+| `realtimeActions` | `(): Record<string, RealtimeActionHandler>` | Actions RPC requête→réponse. Un handler `(params, call)` reçoit l'appel en cours : annulable (`call.signal`), flux (`call.progress`). |
 | `realtimeChannels` | `(): string[]` | Canaux annoncés au welcome. |
 | `realtimeBroadcastChannels` | `(): string[]` | Préfixes cross-process de cet endpoint. |
 | `realtimeInbound` | `(): Record<string, RealtimeInboundHandler>` | Canaux **full-duplex entrants** (client→serveur). Défaut vide = aucun (sûr). |

@@ -74,7 +74,7 @@ l'app. Config invalide → boot FATAL, champ nommé.
 - **Nom ET description d'outil dans la MÊME langue (anglais).** `weather` + description française : `llama3.2` n'appelle jamais l'outil et écrit en texte un faux appel dont le nom est la description. Mesuré, reproductible.
 - `llama3.2` appelle parfois un outil sans raison (« qui es-tu ? » → `weather`) : la consigne n'y peut rien. Ce qui doit être GARANTI (qui a droit à quel outil) vit à la collecte, pas dans le prompt.
 - L'appelant de l'agent n'a AUCUN scope (pas de jeton délégué) : un outil à `scopes` reste retenu pour tous. Comment un agent hébergé hérite des droits de l'utilisateur n'est pas tranché.
-- Le client parti, la boucle va à son terme : la socket n'expose pas de signal de fin de connexion à une action.
+- Le client parti, la boucle s'arrête : `ask(params, call)` déclare l'appel en cours et passe `call.signal` à `agent.ask` (abandon du client, socket fermée, arrêt de l'application). Retirer le second paramètre rend l'action non annulable, sans erreur.
 - Ne pas redéclarer `options` dans le service (la classe `Service` l'assigne via `super()`).
 - Ajouter un controller/front : `nodefony create controller|front <nom> --module langchain` (câble l'`index.ts` seul).
 - Ajouter une commande CLI : `nodefony create command <action> --module @nodefony/langchain` → `nodefony langchain:<action>` (le préfixe est ajouté seul, le `this.addCommand(…)` aussi).

@@ -784,42 +784,83 @@ drapeau d'interface. Cacher un bouton n'empêche personne de forger la frame. Le
 
 ## ⏱️ Délai, abandon et rejeu
 
-### Le délai d'expiration est la seule libération automatique
+### Le délai d'expiration
 
-`request()` prend le délai en **troisième argument positionnel**, en millisecondes — il n'y a pas
-d'objet d'options (`NodefonySocket.request()`, `NodefonySocket.ts#NodefonySocket.request`) :
+`request()` prend en troisième argument le délai en millisecondes, ou un objet d'options
+`{ timeoutMs, signal, onProgress }` (`JsonRpcPeer.ts#IRpcRequestOptions`,
+`NodefonySocket.ts#NodefonySocket.request`) :
 
 ```ts ignore
 await socket.request("orders:quote", { orderId }); // 30 000 ms par défaut
 await socket.request("orders:export", { scope }, 120_000); // action longue
+await socket.request(
+  "orders:export",
+  { scope },
+  { timeoutMs: 120_000, signal },
+);
 ```
 
 | Défaut    | Valeur    | Ancrage                              |
 | --------- | --------- | ------------------------------------ |
 | `request` | 30 000 ms | `JsonRpcPeer.ts#JsonRpcPeer.request` |
 
-À l'expiration, l'entrée en attente est **retirée** et la `Promise` rejetée avec
-`RPC timeout: <méthode>` (`JsonRpcPeer.ts#JsonRpcPeer.startCall`). Conséquence à connaître : une réponse qui
+À l'expiration, l'entrée en attente est **retirée**, la `Promise` rejetée avec
+`RPC timeout: <méthode>`, et la requête **annulée chez le serveur** (`$/cancelRequest`, comme un
+abandon — voir ci-dessous) (`JsonRpcPeer.ts#JsonRpcPeer.startCall`). Conséquence à connaître : une réponse qui
 arriverait après coup ne trouve plus personne et est ignorée en silence
 (`JsonRpcPeer.ts#JsonRpcPeer.handleResponse`) — pas de résolution tardive, pas de fuite.
 
-### Abandonner : ce qui existe vraiment
+### Abandonner : le client lâche, l'action le sait
 
-> [!CAUTION]
-> **Il n'y a pas d'annulation d'un appel en cours.** La socket n'expose ni `AbortController` ni
-> `signal` : cherche-les, tu ne les trouveras pas. Et même s'ils existaient, ils ne changeraient
-> rien au fait capital — **abandonner l'attente n'arrête pas l'exécution serveur**. Si le handler
-> a commencé à modifier l'état, il finira son travail, seul.
+Côté navigateur, on abandonne une requête par un `AbortSignal` : la `Promise` rejette tout de
+suite avec la raison du signal, et la socket prévient le serveur (`$/cancelRequest`).
 
-Trois leviers existent, et ils ne font pas la même chose :
+```ts ignore
+const abandon = new AbortController();
+const devis = socket.request(
+  "orders:export",
+  { scope },
+  { signal: abandon.signal },
+);
+abandon.abort(); // l'utilisateur ferme le panneau
+```
 
-1. **Le délai d'expiration** — libère le client, laisse le serveur travailler.
-2. **La fermeture de la connexion** — `dispose()` rejette **tous** les appels en attente d'un
-   coup (`JsonRpcPeer.ts#JsonRpcPeer.dispose`), appelé au nettoyage de la socket
-   (`RealtimeController.ts#RealtimeController.onHandshake`). Là encore : côté client seulement.
-3. **Une action compagnon** — la seule vraie annulation. On expose une seconde action qui prend
-   l'identifiant du travail et l'interrompt côté serveur. Le modèle du dépôt est
-   `nodefony:scaffold:cancel` (`StudioRealtimeController.ts#StudioRealtimeController.actionScaffoldRun`), pendant de `nodefony:scaffold:run`.
+Côté serveur, l'action ne l'apprend que si elle **déclare l'appel en cours** — un second
+paramètre, `IRpcCall` (`JsonRpcPeer.ts#IRpcCall`). Son `signal` tombe dans trois cas : le client
+abandonne (ou son délai expire), la connexion se ferme, l'application s'arrête (la socket est
+congédiée en `1001`). Il suffit de le passer à ce que l'action appelle :
+
+```ts ignore
+@RealtimeAction("orders:export")
+async export(params: unknown, call: IRpcCall): Promise<string> {
+  return this.reports.render(params, { signal: call.signal }); // fetch, requête SQL, agent…
+}
+```
+
+Ce que l'action rend après l'abandon est **jeté** : le client a déjà reçu la réponse `-32800`
+(`REQUEST_CANCELLED`). L'annulation reste **coopérative** — un travail qui ne lit pas le signal
+va à son terme.
+
+Une action à **un seul paramètre** n'est pas suivie : sa réponse part comme avant, et elle ne paie
+rien de plus. Le tri se fait une fois par connexion, sur le nombre de paramètres déclarés
+(`RealtimeController.ts#registerAction`). Le paramètre de l'appel se déclare **nu** (ni valeur par défaut, ni `...reste`, que ce compte
+ignore). Une action à **paramètres décorés** suit la même règle : l'appel est son **dernier**
+paramètre, quand il n'est pas décoré.
+
+```ts ignore
+@RealtimeAction("agent:ask")
+async ask(@Body() question: IQuestion, @CurrentUser() user: IUser, call: IRpcCall) {
+  return this.agent.ask(question, user, { signal: call.signal });
+}
+```
+
+Les actions de la table `realtimeActions()` et celles d'un autre contrôleur de la zone suivent la
+même règle.
+
+Pour arrêter un travail **après** la réponse (un job lancé, puis annulé plus tard), il faut une
+action compagnon qui prend l'identifiant du travail — le modèle du dépôt est
+`nodefony:scaffold:cancel` (`StudioRealtimeController.ts#StudioRealtimeController.actionScaffoldRun`),
+pendant de `nodefony:scaffold:run`.
 
 ### Rejouer : idempotence par action
 

@@ -64,6 +64,9 @@ paint = `GET /nodefony/realtime/api/health`. Panneau « Hub » = KpiCard canaux/
   du contrat oubliée ne compile pas. Les handlers reçoivent `params: unknown` et le lisent par
   `nodefony/src/actionParams.ts#parseActionParams` contre un SCHÉMA zod (`-32602` + `data.fields` si
   invalide) : le type `in` du contrat ne décrit qu’un client conforme, jamais ce qui arrive du réseau.
+  Un handler LONG déclare l'appel en second paramètre (`(params, call) => …`) et passe `call?.signal` à ce qu'il
+  lance : l'écran fermé ou la socket coupée l'arrêtent (#1377). Facultatif dans le type de la table (une méthode
+  s'appelle encore à la main), le framework le passe toujours. Sans lui, aucun suivi.
   Schéma et `in` sont confrontés par `nodefony/tests/unit/studioContract.types.test.ts`
   (`nodefony:kernel:ping`/`nodefony:kernel:gc`, et `nodefony:realtime:throughput` → `StudioRealtimeController.ts#StudioRealtimeController.actionThroughput` :
   rend `{ size, bytes }`, tailles FERMÉES 1 Ko / 64 Ko / 1 Mo — sonde du coût d'un codec sur le fil). Inconnu → `-32601` ; throw → `-32603` générique. **Pour ajouter une action serveur
