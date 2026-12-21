@@ -52,15 +52,30 @@ runs:
         #
         # `rs.initiate()` puis `rs.status()` : idempotent, exactement la sonde du
         # compose — une seule définition de ce qu'« être prêt » veut dire.
+        #
+        # `HOME=/tmp` : le HOME de l'image est `/data/db`, où mongosh pose ses
+        # fichiers (verrous compris) — sous root. Sondé dès la première seconde,
+        # il croise le `chown` de `/data/db` du script d'entrée : un verrou
+        # disparu entre la liste et le `chown` fait sortir ce script, le
+        # conteneur meurt, et l'attente s'épuise sur un serveur absent. Le
+        # healthcheck du compose n'y est pas exposé : il ne sonde qu'après son
+        # intervalle, le script d'entrée a fini depuis longtemps.
         for i in $(seq 1 45); do
-          if docker exec "$NF_MONGO_NAME" mongosh --quiet --eval \
+          # Conteneur mort : le dire tout de suite, journal à l'appui, plutôt
+          # que sonder 45 s un serveur qui ne reviendra pas.
+          if [ "$(docker inspect -f '{{.State.Running}}' "$NF_MONGO_NAME" 2>/dev/null)" != true ]; then
+            echo "::error::le conteneur MongoDB s'est arrêté au démarrage"
+            docker logs "$NF_MONGO_NAME" 2>&1 | tail -30
+            exit 1
+          fi
+          if docker exec -e HOME=/tmp "$NF_MONGO_NAME" mongosh --quiet --eval \
             'try { rs.status().ok } catch (e) { rs.initiate({_id:"'"$NF_MONGO_REPLSET"'",members:[{_id:0,host:"127.0.0.1:27017"}]}).ok }' 2>/dev/null | grep -q 1; then
 
             # Répondre n'est pas savoir transiger : l'élection du primaire suit
             # l'initiation de quelques secondes, et un banc lancé dans cet
             # intervalle échoue sur « not primary » — un rouge qui accuse le code.
             for j in $(seq 1 30); do
-              if docker exec "$NF_MONGO_NAME" mongosh --quiet --eval \
+              if docker exec -e HOME=/tmp "$NF_MONGO_NAME" mongosh --quiet --eval \
                 'db.hello().isWritablePrimary' 2>/dev/null | grep -q true; then
                 echo "✅ MongoDB prêt et primaire (port $NF_MONGO_PORT, replSet $NF_MONGO_REPLSET)"
                 exit 0
