@@ -234,14 +234,46 @@ A2A reste-t-il la **frontière externe** seulement, le chat passant par la socke
 Le développeur y voit un aller-retour A2A « juste pour afficher des jetons » ; le coût n'est pas
 mesuré (S-ag-7).
 
-### D6 — Droits : jamais de scopes déduits des rôles
+### D6 — Droits : ceux de qui parle, en processus ; rôles du compte ∧ scopes du jeton, au-dehors
 
-- **Une règle unique**, dans `src/packages/@nodefony/ai/nodefony/mcp/caller.ts`, la plus restrictive.
-- **Élargir** exige un jeton délégué, à scopes explicites et à audience liée.
-- **Même identité ⇒ même ensemble d'outils**, quelle que soit la porte (S-ag-40).
-- **Couverture** : les deux sens — une session donne des rôles sans scope, un jeton A2A des scopes
-  sans rôle (S-ag-13).
-- **L'héritage actuel** (rôles de session, aucun scope) reste fermé : il échoue du côté sûr.
+**Décision (validée par l'auteur le 2026-12-21) :** ce qui sépare les deux cas, c'est le JETON.
+
+- **En processus, dans la session d'un utilisateur** (le chat, l'assistant du Deck) : l'agent n'est
+  pas un tiers — aucun jeton, l'humain est là et confirme toute écriture (D1). Il a **les droits de
+  qui lui parle**, ses rôles. C'est déjà ce que fait le POC
+  (`LangchainController.ts#LangchainController`). Un outil à scope lui est ouvert si ces rôles
+  couvrent déjà ce que le scope ouvrirait — la règle que `tools.ts#withholdReason` applique
+  aujourd'hui au SEUL opérateur d'une porte non protégée, étendue à l'appelant de session, au même
+  endroit. Doctrine du cœur (`adminCaller.ts#rolesFromScopes`) : un scope borne un jeton
+  délégué ; en session directe, le rôle suffit.
+- **Avec un jeton** (agent extérieur, un agent qui en appelle un autre) : c'est un **tiers**. Un
+  jeton n'a pas de rôle ; l'application le rattache à un compte — celui qu'il désigne
+  (`subjectPolicy: "require"`), ou un compte jetable aux rôles ÉCRITS dans la configuration
+  (`ephemeralRoles`) — et ses droits sont **rôles du compte ∧ scopes du jeton**. Aucun scope ne
+  se déduit jamais des rôles.
+- **Au nom d'un utilisateur** (un agent tiers qui agit pour Alice) : échange de jetons RFC 8693,
+  chaîne `act` — `tokenExchange` n'est qu'un emplacement de configuration, non implémenté.
+  Renvoyé à D5.
+- **Même identité ⇒ même ensemble d'outils** (S-ag-40) : `users` (garde de rôle) et
+  `nodefony_admin_call` (scope `admin:read`) lisent le même plan d'administration ; ils
+  répondent pareil à un même appelant.
+
+**Pourquoi** : la recommandation de la table (« jamais de scope déduit des rôles, élargir exige un
+jeton délégué », pour tout agent) contredisait le code — un administrateur au chat lisait les
+comptes par `users` et se voyait refuser `nodefony_admin_call`, pour les mêmes données. Le
+risque réel d'un agent en processus n'est pas l'agent, c'est le texte qu'il lit (injection) :
+D1 y répond par la confirmation de toute écriture, et par le refus sans humain.
+
+**Risque nommé, non tranché ici** : un outil en lecture ouvert sur l'extérieur
+(`openWorldHint`) pourrait faire sortir ce que l'agent a lu — à poser dans la conception de la
+confirmation de D1.
+
+**Garde à coder** : par la voie de D1, un administrateur de session voit `users` ET
+`nodefony_admin_call` ouverts ; un utilisateur ordinaire les voit fermés tous deux — vu rouge
+une fois (règle de l'opérateur non étendue).
+
+- **Scénarios** : S-ag-13 (héritage des droits, les deux sens), S-ag-40 (deux portes, deux
+  générosités).
 
 ### D7 — Le POC reste un exemple privé
 
